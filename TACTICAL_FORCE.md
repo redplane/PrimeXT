@@ -56,6 +56,28 @@ A circular, rotating HUD minimap in the top-left corner, generated automatically
 - `gl_renderer 0` hands rendering to the engine: the minimap is hidden (one `Minimap: disabled` log line).
 - With `TF_DEV_TESTS`: `tf_minimap_selftest` (client) and `tf_test_radar <client#> <teammate_far|enemy|oversize|truncated|clear>`.
 
+## Half-Life weapons removed (P11a)
+
+The 14 Half-Life player weapons (crowbar, 9mm handgun, .357, MP5, shotgun, crossbow, RPG, gauss, egon, hornet
+gun, hand grenade, satchel, tripmine, snark), their ammo pickups, their client fire events and their
+prediction contexts are gone. Weapon IDs 1-4 and 6-15 and the HL ammo IDs 1-12 are **not reused**.
+
+- **Map filter** (`game_shared/weapons/tf_map_filter.{h,cpp}`, `server/entities/tf_removed_item.cpp`): the list
+  `TF_REMOVED_HL_CLASSNAMES` (17 weapon and 13 ammo classnames, matched case-insensitively) drives both the
+  exports (every name maps to the tombstone class `CTFRemovedItem`) and the filter at the top of
+  `DispatchSpawn`, which counts the entity, removes it (`FL_KILLME`) and returns -1. The filter works for map
+  entities and for run-time creation (`give`, `game_player_equip`, `CBaseEntity::Create`). To remove another
+  class, add one `X( classname, Kind )` row: nothing else changes.
+- **Log:** `ServerActivate` prints one line per map at `developer 1`: `TF map filter: removed N Half-Life
+  entities (W weapons, A ammo, H HEV items)`. `developer 2` also prints `removed <classname> at (x y z)` per
+  entity. The counters restart at each world spawn.
+- **Kept (not on the list):** `monster_tripmine`, `monster_snark`, `func_tankrocket`, `rpg_rocket` (it now flies
+  straight: there is no launcher and no laser guidance), `weaponbox`, `cycler_weapon`, `weapon_question`, every
+  NPC. NPCs (Barney, human grunt, alien grunt) drop nothing.
+- **Accuracy:** `tf_accuracy::GetProfile` has an empty registry (one `{0, nullptr}` sentinel row) until P11c. The
+  CS profiles of the old weapons live only in `client/tf_accuracy_selftest.cpp` as test fixtures.
+- With `TF_DEV_TESTS`: `tf_weapons_selftest` (client) checks the filter list.
+
 ## Licence
 
 PrimeXT has no top-level LICENSE file; files carry their own headers (Valve HLSDK licence and GPLv3+).

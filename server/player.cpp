@@ -38,8 +38,6 @@
 #include "user_messages.h"
 #include "ropes/CRope.h"
 #include "mathlib.h"
-#include "weapons/egon.h"
-#include "weapons/gauss.h"
 #include "cycler_weapon.h"
 #include <algorithm>
 
@@ -2629,24 +2627,6 @@ void CBasePlayer::UpdateWeaponTimers()
 						ctx->m_flTimeWeaponIdle = std::max(ctx->m_flTimeWeaponIdle - gpGlobals->frametime, -0.001f);
 					}
 
-					if (ctx->m_iId == WEAPON_EGON)
-					{
-						CEgonWeaponContext *pEgon = ctx->As<CEgonWeaponContext>();
-						if (pEgon->m_flAttackCooldown != 1000)
-						{
-							pEgon->m_flAttackCooldown = std::max(pEgon->m_flAttackCooldown - gpGlobals->frametime, -0.001f);
-						}
-					}
-					else if (ctx->m_iId == WEAPON_GAUSS)
-					{
-						CGaussWeaponContext *pGauss = ctx->As<CGaussWeaponContext>();
-						if (pGauss->m_flNextAmmoBurn != 1000) {
-							pGauss->m_flNextAmmoBurn = std::max(pGauss->m_flNextAmmoBurn - gpGlobals->frametime, -0.001f);
-						}
-						if (pGauss->m_flAmmoStartCharge != 1000) {
-							pGauss->m_flAmmoStartCharge = std::max(pGauss->m_flAmmoStartCharge - gpGlobals->frametime, -0.001f);
-						}
-					}
 				}
 				pPlayerItem = pPlayerItem->m_pNext;
 			}
@@ -3644,8 +3624,11 @@ void CBasePlayer::GiveNamedItem( const char *pszName )
 	pEnt->SetAbsOrigin( GetAbsOrigin() );
 	pEnt->pev->spawnflags |= SF_NORESPAWN;
 
-	DispatchSpawn( pEnt->edict() );
-	DispatchTouch( pEnt->edict(), ENT( pev ) );
+	// P11a: a removed Half-Life class is refused by DispatchSpawn (-1): nothing to touch
+	if( DispatchSpawn( pEnt->edict() ) < 0 )
+		return;
+
+	DispatchTouch( pEnt->edict(), ENT( pev ));
 }
 
 CBaseEntity *FindEntityForward( CBaseEntity *pMe )
@@ -3865,29 +3848,7 @@ void CBasePlayer::CheatImpulseCommands( int iImpulse )
 	case 101:
 		gEvilImpulse101 = TRUE;
 		GiveNamedItem( "item_suit" );
-		GiveNamedItem( "item_battery" );
-		GiveNamedItem( "weapon_crowbar" );
-		GiveNamedItem( "weapon_9mmhandgun" );
-		GiveNamedItem( "ammo_9mmclip" );
-		GiveNamedItem( "weapon_shotgun" );
-		GiveNamedItem( "ammo_buckshot" );
-		GiveNamedItem( "weapon_9mmAR" );
-		GiveNamedItem( "ammo_9mmAR" );
-		GiveNamedItem( "ammo_ARgrenades" );
-		GiveNamedItem( "weapon_handgrenade" );
-		GiveNamedItem( "weapon_tripmine" );
-		GiveNamedItem( "weapon_357" );
-		GiveNamedItem( "ammo_357" );
-		GiveNamedItem( "weapon_crossbow" );
-		GiveNamedItem( "ammo_crossbow" );
-		GiveNamedItem( "weapon_egon" );
-		GiveNamedItem( "weapon_gauss" );
-		GiveNamedItem( "ammo_gaussclip" );
-		GiveNamedItem( "weapon_rpg" );
-		GiveNamedItem( "ammo_rpgclip" );
-		GiveNamedItem( "weapon_satchel" );
-		GiveNamedItem( "weapon_snark" );
-		GiveNamedItem( "weapon_hornetgun" );
+		GiveNamedItem( "item_battery" );  // P11b removes these; P11c adds the USP
 		gEvilImpulse101 = FALSE;
 		break;
 	case 102:

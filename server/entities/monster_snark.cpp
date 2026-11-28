@@ -14,7 +14,8 @@
 ****/
 
 #include "monster_snark.h"
-#include "weapons/snark.h"
+// P11a: the world model sequence used to come from weapons/snark.h (the weapon is gone)
+enum { WSQUEAK_RUN = 3 };
 
 #define SQUEEK_DETONATE_DELAY		15.0
 

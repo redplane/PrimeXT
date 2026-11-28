@@ -37,6 +37,7 @@
 #include "meshdesc_factory.h"
 #include "sv_materials.h"
 #include "env_message.h"
+#include "weapons/tf_map_filter.h"
 
 extern CGraph WorldGraph;
 extern CSoundEnt *pSoundEnt;
@@ -643,6 +644,7 @@ void CWorld :: Spawn( void )
 {
 	LIGHT_STYLE(LS_SKY, "m"); // important! without it all studiomodel don't became darker in dynamic sun mode
 	g_fGameOver = FALSE;
+	tf_map_filter::ResetCounters();	// P11a: the per-map removal count starts at 0
 	Precache();
 	SetModel(GetModel());
 

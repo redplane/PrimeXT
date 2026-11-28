@@ -24,7 +24,6 @@
 #include "gamerules.h"
 #include "user_messages.h"
 #include "ggrenade.h"
-#include "weapon_rpg.h"
 
 class CRpgRocket : public CGrenade
 {
@@ -34,15 +33,13 @@ public:
 	void Precache();
 	void FollowThink();
 	void IgniteThink();
-	static CRpgRocket *CreateRpgRocket(Vector vecOrigin, Vector vecAngles, CBaseEntity *pOwner, CRpg *pLauncher);
+	static CRpgRocket *CreateRpgRocket(Vector vecOrigin, Vector vecAngles, CBaseEntity *pOwner);
 	void CreateTrail();
 	void OnTeleport() override;
 	void Explode( TraceResult *pTrace, int bitsDamageType ) override;
-	CRpg *GetLauncher();
 
 	DECLARE_DATADESC();
 
 	int m_iTrail;
 	float m_flIgniteTime;
-	EHANDLE m_hLauncher;
 };

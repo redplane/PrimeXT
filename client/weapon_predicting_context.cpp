@@ -20,20 +20,7 @@ GNU General Public License for more details.
 #include "parsemsg.h"
 #include "event_api.h"
 #include <math.h>
-#include "weapons/glock.h"
-#include "weapons/crossbow.h"
-#include "weapons/python.h"
-#include "weapons/mp5.h"
-#include "weapons/shotgun.h"
-#include "weapons/crowbar.h"
-#include "weapons/tripmine.h"
-#include "weapons/snark.h"
-#include "weapons/hornetgun.h"
-#include "weapons/handgrenade.h"
-#include "weapons/satchel.h"
-#include "weapons/rpg.h"
-#include "weapons/egon.h"
-#include "weapons/gauss.h"
+#include "weapons/tf_accuracy.h"
 #include <cstring>
 
 CWeaponPredictingContext::CWeaponPredictingContext()
@@ -157,25 +144,6 @@ void CWeaponPredictingContext::UpdateWeaponTimers(CBaseWeaponContext *weapon, co
 		weapon->m_flTimeWeaponIdle = -0.001;
 
 	tf_accuracy::AdvanceAge(weapon->m_accuracy, cmd->msec / 1000.0f);
-
-	if (weapon->m_iId == WEAPON_EGON)
-	{
-		CEgonWeaponContext *ctx = weapon->As<CEgonWeaponContext>();
-		ctx->m_flAttackCooldown -= cmd->msec / 1000.0;
-		if (ctx->m_flAttackCooldown < -0.001)
-			ctx->m_flAttackCooldown = -0.001;
-	}
-	else if (weapon->m_iId == WEAPON_GAUSS)
-	{
-		CGaussWeaponContext *ctx = weapon->As<CGaussWeaponContext>();
-		ctx->m_flNextAmmoBurn -= cmd->msec / 1000.0;
-		if (ctx->m_flNextAmmoBurn < -0.001)
-			ctx->m_flNextAmmoBurn = -0.001;
-
-		ctx->m_flAmmoStartCharge -= cmd->msec / 1000.0;
-		if (ctx->m_flAmmoStartCharge < -0.001)
-			ctx->m_flAmmoStartCharge = -0.001;
-	}
 }
 
 void CWeaponPredictingContext::ReadWeaponsState(const local_state_t *from)
@@ -239,36 +207,6 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 		weapon->m_accuracy.shots = data.iuser1;
 		weapon->m_accuracy.age = data.fuser4;
 	}
-
-	if (weapon->m_iId == WEAPON_RPG)
-	{
-		CRpgWeaponContext *ctx = weapon->As<CRpgWeaponContext>();
-		ctx->m_fSpotActive = static_cast<int>(from->client.vuser2.y);
-		ctx->m_cActiveRockets = static_cast<int>(from->client.vuser2.z);
-	}
-	else if (weapon->m_iId == WEAPON_SATCHEL)
-	{
-		CSatchelWeaponContext *ctx = weapon->As<CSatchelWeaponContext>();
-		ctx->m_chargeReady = data.iuser1;
-	}
-	else if (weapon->m_iId == WEAPON_HANDGRENADE)
-	{
-		CHandGrenadeWeaponContext *ctx = weapon->As<CHandGrenadeWeaponContext>();
-		ctx->m_flStartThrow = data.fuser1;
-		ctx->m_flReleaseThrow = data.fuser2;
-	}
-	else if (weapon->m_iId == WEAPON_EGON)
-	{
-		CEgonWeaponContext *ctx = weapon->As<CEgonWeaponContext>();
-		ctx->m_flAttackCooldown = data.fuser1;
-	}
-	else if (weapon->m_iId == WEAPON_GAUSS)
-	{
-		CGaussWeaponContext *ctx = weapon->As<CGaussWeaponContext>();
-		ctx->m_flAmmoStartCharge = data.fuser1;
-		ctx->m_flNextAmmoBurn = data.fuser2;
-		ctx->m_fInAttack = data.iuser1;
-	}
 }
 
 void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapon, local_state_t *to)
@@ -279,36 +217,6 @@ void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapo
 		data.fuser1 = weapon->m_accuracy.accuracy;
 		data.iuser1 = weapon->m_accuracy.shots;
 		data.fuser4 = weapon->m_accuracy.age;
-	}
-
-	if (weapon->m_iId == WEAPON_RPG)
-	{
-		CRpgWeaponContext *ctx = weapon->As<CRpgWeaponContext>();
-		to->client.vuser2.y = ctx->m_fSpotActive;
-		to->client.vuser2.z = ctx->m_cActiveRockets;
-	}
-	else if (weapon->m_iId == WEAPON_SATCHEL)
-	{
-		CSatchelWeaponContext *ctx = weapon->As<CSatchelWeaponContext>();
-		data.iuser1 = ctx->m_chargeReady;
-	}
-	else if (weapon->m_iId == WEAPON_HANDGRENADE)
-	{
-		CHandGrenadeWeaponContext *ctx = weapon->As<CHandGrenadeWeaponContext>();
-		data.fuser1 = ctx->m_flStartThrow;
-		data.fuser2 = ctx->m_flReleaseThrow;
-	}
-	else if (weapon->m_iId == WEAPON_EGON)
-	{
-		CEgonWeaponContext *ctx = weapon->As<CEgonWeaponContext>();
-		data.fuser1 = ctx->m_flAttackCooldown;
-	}
-	else if (weapon->m_iId == WEAPON_GAUSS)
-	{
-		CGaussWeaponContext *ctx = weapon->As<CGaussWeaponContext>();
-		data.fuser1 = ctx->m_flAmmoStartCharge;
-		data.fuser2 = ctx->m_flNextAmmoBurn;
-		data.iuser1 = ctx->m_fInAttack;
 	}
 }
 
@@ -346,48 +254,6 @@ CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID
 	{
 		switch (weaponID)
 		{
-			case WEAPON_GLOCK:  
-				m_weaponsState[weaponID] = std::make_unique<CGlockWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
-				break;
-			case WEAPON_CROSSBOW:
-				m_weaponsState[weaponID] = std::make_unique<CCrossbowWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
-				break;
-			case WEAPON_PYTHON:
-				m_weaponsState[weaponID] = std::make_unique<CPythonWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
-				break;
-			case WEAPON_MP5:
-				m_weaponsState[weaponID] = std::make_unique<CMP5WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
-				break;
-			case WEAPON_SHOTGUN:
-				m_weaponsState[weaponID] = std::make_unique<CShotgunWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
-				break;
-			case WEAPON_CROWBAR:
-				m_weaponsState[weaponID] = std::make_unique<CCrowbarWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
-				break;
-			case WEAPON_TRIPMINE:
-				m_weaponsState[weaponID] = std::make_unique<CTripmineWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
-				break;
-			case WEAPON_SNARK:
-				m_weaponsState[weaponID] = std::make_unique<CSqueakWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
-				break;
-			case WEAPON_HORNETGUN:
-				m_weaponsState[weaponID] = std::make_unique<CHornetgunWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
-				break;
-			case WEAPON_HANDGRENADE:
-				m_weaponsState[weaponID] = std::make_unique<CHandGrenadeWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
-				break;
-			case WEAPON_SATCHEL:
-				m_weaponsState[weaponID] = std::make_unique<CSatchelWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
-				break;
-			case WEAPON_RPG:
-				m_weaponsState[weaponID] = std::make_unique<CRpgWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
-				break;
-			case WEAPON_EGON:
-				m_weaponsState[weaponID] = std::make_unique<CEgonWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
-				break;
-			case WEAPON_GAUSS:
-				m_weaponsState[weaponID] = std::make_unique<CGaussWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
-				break;
 			default: 
 				return nullptr;
 		}

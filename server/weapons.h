@@ -23,7 +23,6 @@
 
 class CBasePlayer;
 
-void DeactivateSatchels( CBasePlayer *pOwner );
 
 // constant items
 #define ITEM_HEALTHKIT		1

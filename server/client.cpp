@@ -36,15 +36,11 @@
 #include "customentity.h"
 #include "weapons.h"
 #include "weaponinfo.h"
-#include "weapons/rpg.h"
-#include "weapons/satchel.h"
-#include "weapons/handgrenade.h"
-#include "weapons/egon.h"
-#include "weapons/gauss.h"
 #include "usercmd.h"
 #include "netadr.h"
 #include "user_messages.h"
 #include "tf_radar.h"
+#include "weapons/tf_map_filter.h"
 #include "beam.h"
 #include <algorithm>
 #include <locale>
@@ -131,13 +127,6 @@ void ClientDisconnect( edict_t *pEdict )
 	pEntity->pev->flags = 0;
 	pEntity->RelinkEntity( TRUE );
 
-	if ( pEntity->IsPlayer() )
-	{
-		CBasePlayer *pl = (CBasePlayer *)pEntity;
-
-		if ( pl->HasNamedPlayerItem( "weapon_satchel" ))
-			DeactivateSatchels( pl );
-	}
 
 	g_pGameRules->ClientDisconnected( pEdict );
 }
@@ -637,6 +626,13 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 			ALERT( at_console, "Can't instance %s\n", STRING(pEdictList[i].v.classname) );
 		}
 	}
+
+	// P11a: one line per map, developer 1 and up (the per-entity lines are at developer 2)
+	ALERT( at_console, "TF map filter: removed %d Half-Life entities (%d weapons, %d ammo, %d HEV items)\n",
+		tf_map_filter::RemovedTotal(), tf_map_filter::RemovedCount( tf_map_filter::RemovedKind::HLWeapon ),
+		tf_map_filter::RemovedCount( tf_map_filter::RemovedKind::HLAmmo ),
+		tf_map_filter::RemovedCount( tf_map_filter::RemovedKind::HEVItem ));
+	tf_map_filter::ResetCounters();
 }
 
 
@@ -1672,29 +1668,6 @@ int GetWeaponData( struct edict_s *player, struct weapon_data_s *info )
 							data->fuser4 = ctx->m_accuracy.age + 0.0004f;
 						}
 
-						if (itemInfo.iId == WEAPON_SATCHEL)
-						{
-							CSatchelWeaponContext *pSatchel = ctx->As<CSatchelWeaponContext>();
-							data->iuser1 = pSatchel->m_chargeReady;
-						}
-						else if (itemInfo.iId == WEAPON_HANDGRENADE)
-						{
-							CHandGrenadeWeaponContext *pHandGrenade = ctx->As<CHandGrenadeWeaponContext>();
-							data->fuser1 = pHandGrenade->m_flStartThrow;
-							data->fuser2 = pHandGrenade->m_flReleaseThrow;
-						}
-						else if (itemInfo.iId == WEAPON_EGON)
-						{
-							CEgonWeaponContext *pEgon = ctx->As<CEgonWeaponContext>();
-							data->fuser1 = std::max(pEgon->m_flAttackCooldown, -0.001f);
-						}
-						else if (itemInfo.iId == WEAPON_GAUSS)
-						{
-							CGaussWeaponContext *pGauss = ctx->As<CGaussWeaponContext>();
-							data->fuser1 = std::max(pGauss->m_flAmmoStartCharge, -0.001f);
-							data->fuser2 = std::max(pGauss->m_flNextAmmoBurn, -0.001f);
-							data->iuser1 = pGauss->m_fInAttack;
-						}
 					}
 				}
 				item = item->m_pNext;
@@ -1766,12 +1739,6 @@ void UpdateClientData ( const struct edict_s *ent, int sendweapons, struct clien
 				cd->vuser4.y = player->m_rgAmmo[weapon->m_pWeaponContext->m_iPrimaryAmmoType];
 				cd->vuser4.z = player->m_rgAmmo[weapon->m_pWeaponContext->m_iSecondaryAmmoType];
 
-				if (itemInfo.iId == WEAPON_RPG)
-				{
-					CRpgWeaponContext *ctx = weapon->m_pWeaponContext->As<CRpgWeaponContext>();
-					cd->vuser2.y = ctx->m_fSpotActive;
-					cd->vuser2.z = ctx->m_cActiveRockets;
-				}
 			}
 		}
 	}
