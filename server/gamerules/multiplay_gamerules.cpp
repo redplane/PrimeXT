@@ -672,7 +672,7 @@ void CHalfLifeMultiplay::DeathNotice( CBasePlayer *pVictim, entvars_t *pKiller, 
 			}
 		}
 	}
-	else
+	else if ( pevInflictor )
 	{
 		killer_weapon_name = STRING( pevInflictor->classname );
 	}
