@@ -278,7 +278,7 @@ void CHudAmmo::Reset( void )
 	gWR.Reset();
 	gHR.Reset();
 
-	SetCrosshair( 0, nullRc, 0, 0, 0 );	// reset crosshair
+	gHUD.m_Crosshair.SetStockSprites( NULL, false );	// reset crosshair (P10b: recorded only; the HUD element owns what the engine draws)
 	m_pWeapon = NULL;			// reset last weapon
 }
 
@@ -518,11 +518,11 @@ int CHudAmmo::MsgFunc_HideWeapon( const char *pszName, int iSize, void *pbuf )
 	if(( m_pWeapon == NULL ) || ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL )))
 	{
 		gpActiveSel = NULL;
-		SetCrosshair( 0, nullRc, 0, 0, 0 );
+		gHUD.m_Crosshair.SetStockSprites( NULL, false );
 	}
 	else
 	{
-		SetCrosshair( m_pWeapon->hCrosshair, m_pWeapon->rcCrosshair, 255, 255, 255 );
+		gHUD.m_Crosshair.SetStockSprites( m_pWeapon, false );
 	}
 
 	END_READ();
@@ -553,7 +553,7 @@ int CHudAmmo::MsgFunc_CurWeapon(const char *pszName, int iSize, void *pbuf )
 
 	if( iId < 1 )
 	{
-		SetCrosshair( 0, nullRc, 0, 0, 0 );
+		gHUD.m_Crosshair.SetStockSprites( NULL, false );
 		m_pWeapon = NULL;
 		return 0;
 	}
@@ -583,21 +583,8 @@ int CHudAmmo::MsgFunc_CurWeapon(const char *pszName, int iSize, void *pbuf )
 		return 1;
 
 	m_pWeapon = pWeapon;
-
-	if( gHUD.m_iFOV >= 90 )
-	{ 
-		// normal crosshairs
-		if( fOnTarget && m_pWeapon->hAutoaim )
-			SetCrosshair( m_pWeapon->hAutoaim, m_pWeapon->rcAutoaim, 255, 255, 255 );
-		else SetCrosshair( m_pWeapon->hCrosshair, m_pWeapon->rcCrosshair, 255, 255, 255 );
-	}
-	else
-	{	// zoomed crosshairs
-		if( fOnTarget && m_pWeapon->hZoomedAutoaim )
-			SetCrosshair( m_pWeapon->hZoomedAutoaim, m_pWeapon->rcZoomedAutoaim, 255, 255, 255 );
-		else SetCrosshair( m_pWeapon->hZoomedCrosshair, m_pWeapon->rcZoomedCrosshair, 255, 255, 255 );
-
-	}
+	// P10b: only record the zoomed sprite; CHudCrosshair::UpdateStock() decides what the engine draws
+	gHUD.m_Crosshair.SetStockSprites( m_pWeapon, fOnTarget != 0 );
 
 	m_fFade = 200.0f; //!!!
 	m_iFlags |= HUD_ACTIVE;

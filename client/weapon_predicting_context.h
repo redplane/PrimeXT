@@ -35,6 +35,7 @@ struct LocalAccuracySample
 	bool predicted;			// true = cl_lw prediction, false = TFAccuracy message fallback
 	double sampleTime;		// gEngfuncs.GetClientTime() of the last runfuncs command (or message)
 	float lastShotSpread;		// spread of the last counted local shot (0 = none yet)
+	unsigned shotCounter;		// counted local shots of this weapon (predicted samples only; P10b shot detection)
 };
 
 bool GetLocalAccuracySample( LocalAccuracySample &out );

@@ -109,6 +109,7 @@ public:
 	int	m_iDefaultAmmo;					// how much ammo you get when you pick up this weapon as placed by a level designer.
 	tf_accuracy::State m_accuracy;		// P10a: networked via weapon_data_t (fuser1, iuser1, fuser4); not saved
 	float m_flLastShotSpread;			// P10a: spread of the last counted shot (readout, local only)
+	unsigned m_uShotCounter;			// P10b: counted local shots (shots with ShouldRunFuncs), for the crosshair shot detection
 	tf_accuracy::FireMode m_lastShotMode;
 	struct {
 		bool pending;

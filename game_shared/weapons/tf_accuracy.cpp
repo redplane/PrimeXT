@@ -113,8 +113,37 @@ float ShotsAccuracy( const Profile &p, int k )
 }
 }
 
+#ifdef TF_DEV_TESTS
+// Dev-only (P10b E14): lets a test give any weapon id a profile at run time. Empty by default.
+static int g_overrideId[8];
+static const Profile *g_overrideProfile[8];
+static int g_overrideCount = 0;
+
+void DevSetProfileOverride( int weaponId, const Profile *profile )
+{
+	for( int i = 0; i < g_overrideCount; i++ )
+	{
+		if( g_overrideId[i] == weaponId )
+		{
+			g_overrideProfile[i] = profile;
+			return;
+		}
+	}
+	if( profile && g_overrideCount < 8 )
+	{
+		g_overrideId[g_overrideCount] = weaponId;
+		g_overrideProfile[g_overrideCount++] = profile;
+	}
+}
+#endif
+
 const Profile *GetProfile( int weaponId )
 {
+#ifdef TF_DEV_TESTS
+	for( int i = 0; i < g_overrideCount; i++ )
+		if( g_overrideId[i] == weaponId && g_overrideProfile[i] )
+			return g_overrideProfile[i];
+#endif
 	for( const RegistryEntry &e : kRegistry )
 		if( e.weaponId == weaponId )
 			return e.profile;

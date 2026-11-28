@@ -57,6 +57,7 @@ int CHud :: Redraw( float flTime, int intermission )
 	if( m_flTimeDelta < 0 ) m_flTimeDelta = 0;
 
 	m_iIntermission = intermission;
+	m_Crosshair.UpdateStock();	// P10b: the one owner of the stock crosshair, before the element loop
 
 	if( m_pCvarDraw->value )
 	{

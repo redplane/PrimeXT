@@ -68,6 +68,9 @@ constexpr float kRunRef = 250.0f;	// CS pistol/MP5 max speed, [RGD] weapons.h *_
 constexpr float kAgeCap = 10.0f;
 
 const Profile *GetProfile( int weaponId );	// nullptr = not a bullet weapon (behaviour unchanged)
+#ifdef TF_DEV_TESTS
+void DevSetProfileOverride( int weaponId, const Profile *profile );	// dev only: nullptr clears
+#endif
 void ResetState( const Profile &p, State &s );	// deploy / reload / holster / construction
 float NextAccuracy( const Profile &p, const State &s );	// accuracy term the next shot would use
 float SpeedBlend( float speed2D );	// 0 up to the 1 u/s dead zone, 1 at kRunRef and above
