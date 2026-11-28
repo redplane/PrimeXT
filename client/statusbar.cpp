@@ -30,6 +30,7 @@ DECLARE_MESSAGE( m_StatusBar, StatusValue );
 
 float *GetClientColor( int clientIndex );
 extern float g_ColorYellow[3];
+extern float *TF_NoTeamColor( void );
 
 int CHudStatusBar :: Init( void )
 {
@@ -64,7 +65,7 @@ void CHudStatusBar :: Reset( void )
 
 	// reset our colors for the status bar lines (yellow is default)
 	for( i = 0; i < MAX_STATUSBAR_LINES; i++ )
-		m_pflNameColors[i] = g_ColorYellow;
+		m_pflNameColors[i] = TF_NoTeamColor();
 }
 
 void CHudStatusBar :: ParseStatusString( int line_num )
@@ -180,7 +181,7 @@ int CHudStatusBar :: Draw( float fTime )
 	{
 		for( int i = 0; i < MAX_STATUSBAR_LINES; i++ )
 		{
-			m_pflNameColors[i] = g_ColorYellow;
+			m_pflNameColors[i] = TF_NoTeamColor();
 			ParseStatusString( i );
 		}
 		m_bReparseString = FALSE;

@@ -74,6 +74,28 @@ int CHud :: Redraw( float flTime, int intermission )
 		s_dropBindFrames = 0;
 	}
 
+	// P12a (H6): the HUD default colour changed from yellow to soft white. Reset the saved colour once, on the first redraw
+	// (after config.cfg ran). tf_hud_color_rev is archived, so the reset never repeats and a colour chosen later is kept.
+	static bool s_colorChecked = false;
+	if( !s_colorChecked )
+	{
+		s_colorChecked = true;
+		const float oldRev = m_pCvarColorRev ? m_pCvarColorRev->value : 0.0f;
+		if( hud_style::NeedsColorReset( oldRev ))
+		{
+			gEngfuncs.Cvar_Set( "hud_color_red", TF_HUD_DEFAULT_COLOR_STR );
+			gEngfuncs.Cvar_Set( "hud_color_green", TF_HUD_DEFAULT_COLOR_STR );
+			gEngfuncs.Cvar_Set( "hud_color_blue", TF_HUD_DEFAULT_COLOR_STR );
+			gEngfuncs.Cvar_Set( "tf_hud_color_rev", "1" );
+			m_color.r = hud_style::kDefaultColor.r;
+			m_color.g = hud_style::kDefaultColor.g;
+			m_color.b = hud_style::kDefaultColor.b;
+			gEngfuncs.Con_Printf( "TFHUD colour reset once to 235 235 235 (rev %g -> 1)\n", oldRev );
+		}
+		else
+			gEngfuncs.Con_DPrintf( "TFHUD colour kept %d %d %d (rev %g)\n", m_color.r, m_color.g, m_color.b, oldRev );
+	}
+
 	m_fOldTime = m_flTime;	// save time of previous redraw
 	m_flTime = flTime;
 	m_flTimeDelta = (double)m_flTime - m_fOldTime;

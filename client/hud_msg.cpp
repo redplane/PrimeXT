@@ -74,9 +74,10 @@ int CHud :: InitHUDMessages( void )
 	CVAR_REGISTER( "zoom_sensitivity_ratio", "1.2", 0 );
 	default_fov = CVAR_REGISTER( "default_fov", "90", 0 );
 	m_pCvarDraw = CVAR_REGISTER( "hud_draw", "1", FCVAR_ARCHIVE );
-	m_pCvarColorRed = CVAR_REGISTER( "hud_color_red", "255", FCVAR_ARCHIVE );
-	m_pCvarColorGreen = CVAR_REGISTER( "hud_color_green", "160", FCVAR_ARCHIVE );
-	m_pCvarColorBlue = CVAR_REGISTER( "hud_color_blue", "0", FCVAR_ARCHIVE );
+	m_pCvarColorRed = CVAR_REGISTER( "hud_color_red", TF_HUD_DEFAULT_COLOR_STR, FCVAR_ARCHIVE );
+	m_pCvarColorGreen = CVAR_REGISTER( "hud_color_green", TF_HUD_DEFAULT_COLOR_STR, FCVAR_ARCHIVE );
+	m_pCvarColorBlue = CVAR_REGISTER( "hud_color_blue", TF_HUD_DEFAULT_COLOR_STR, FCVAR_ARCHIVE );
+	m_pCvarColorRev = CVAR_REGISTER( "tf_hud_color_rev", "0", FCVAR_ARCHIVE );
 	m_pSpriteList = NULL;
 
 	// clear any old HUD list
@@ -248,7 +249,7 @@ int CHud :: MsgFunc_Concuss( const char *pszName, int iSize, void *pbuf )
 	m_iConcussionEffect = READ_BYTE();
 
 	if( m_iConcussionEffect )
-		m_StatusIcons.EnableIcon("dmg_concuss", 255, 160, 0 );
+		m_StatusIcons.EnableIcon("dmg_concuss", m_color.r, m_color.g, m_color.b );
 	else m_StatusIcons.DisableIcon( "dmg_concuss" );
 
 	END_READ();

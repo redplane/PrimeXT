@@ -6,9 +6,16 @@
 #include "utils.h"
 #include "parsemsg.h"
 
+#ifdef TF_DEV_TESTS
+extern void TF_HudStyle_RegisterSelfTest( void );
+#endif
+
 void CHud :: Init( void )
 {
 	InitHUDMessages();
+#ifdef TF_DEV_TESTS
+	TF_HudStyle_RegisterSelfTest();
+#endif
 
 	m_Ammo.Init();
 	m_Health.Init();
@@ -44,6 +51,7 @@ CHud :: CHud() :
 	m_pCvarColorRed(nullptr),
 	m_pCvarColorGreen(nullptr),
 	m_pCvarColorBlue(nullptr),
+	m_pCvarColorRev(nullptr),
 	default_fov(nullptr),
 	m_rghSprites(nullptr),
 	m_rgrcRects(nullptr),

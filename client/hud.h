@@ -22,7 +22,6 @@
 #ifndef HUD_H
 #define HUD_H
 
-#define RGB_YELLOWISH	0x00FFA000 // 255, 160, 0
 #define RGB_REDISH		0x00FF1010 // 255, 160, 0
 #define RGB_GREENISH	0x0000A000 // 0, 160, 0
 
@@ -36,6 +35,7 @@
 #include "randomrange.h"
 #include "screenfade.h"
 #include "r_view.h"
+#include "hud_style.h"
 #include "ammo.h"
 #include "color24.h"
 
@@ -575,6 +575,7 @@ public:
 	cvar_t *m_pCvarColorRed;
 	cvar_t *m_pCvarColorGreen;
 	cvar_t *m_pCvarColorBlue;
+	cvar_t *m_pCvarColorRev;
 	cvar_t *default_fov;
 	int	m_iViewModelIndex;
 	int m_iCameraMode;
