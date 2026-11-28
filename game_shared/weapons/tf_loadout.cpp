@@ -25,4 +25,94 @@ const LoadoutItem *DefaultLoadout( int &count )
 	return kItems;
 }
 
+namespace
+{
+// Primary 1, Secondary 1, Melee 1 (not droppable), Grenade 4 (one per type, not dropped by G or on death, designed later),
+// Equipment 1. OQ-P7: both the primary and the secondary drop on a multiplayer death, primary first.
+const SlotRule kRules[] = {
+	{ Slot::Primary,   1, true,  true,  0, "Primary" },
+	{ Slot::Secondary, 1, true,  true,  1, "Secondary" },
+	{ Slot::Melee,     1, false, false, 0, "Melee" },
+	{ Slot::Grenade,   4, false, false, 0, "Grenade" },
+	{ Slot::Equipment, 1, true,  true,  2, "Equipment" },
+};
+constexpr int kUnknownSlotOrder = 100;	// legacy items with no rule drop last
+}
+
+const SlotRule *GetSlotRule( int itemSlot )
+{
+	for( const SlotRule &r : kRules )
+		if( (int)r.slot == itemSlot )
+			return &r;
+	return nullptr;
+}
+
+PickupDecision CanCarry( int itemSlot, int itemsInSlot )
+{
+	const SlotRule *r = GetSlotRule( itemSlot );
+	if( !r )
+		return PickupDecision::Allow;
+	return itemsInSlot >= r->maxItems ? PickupDecision::DenySlotFull : PickupDecision::Allow;
+}
+
+bool CanDrop( int itemSlot )
+{
+	const SlotRule *r = GetSlotRule( itemSlot );
+	return !r || r->droppable;
+}
+
+int ChooseDeathDrops( const int *itemSlots, int count, int *outIndices, int maxOut )
+{
+	if( !itemSlots || !outIndices || count <= 0 || maxOut <= 0 )
+		return 0;
+
+	// insertion sort by order; equal orders keep the input order. The cut to maxOut happens after sorting.
+	int orders[64], indices[64];
+	int n = 0;
+	for( int i = 0; i < count && n < 64; i++ )
+	{
+		const SlotRule *r = GetSlotRule( itemSlots[i] );
+		if( r && !r->dropOnDeath )
+			continue;
+		const int order = r ? r->deathDropOrder : kUnknownSlotOrder;
+		int pos = n;
+		while( pos > 0 && orders[pos - 1] > order )
+		{
+			orders[pos] = orders[pos - 1];
+			indices[pos] = indices[pos - 1];
+			pos--;
+		}
+		orders[pos] = order;
+		indices[pos] = i;
+		n++;
+	}
+
+	if( n > maxOut )
+		n = maxOut;
+	for( int i = 0; i < n; i++ )
+		outIndices[i] = indices[i];
+	return n;
+}
+
+void AssignReserveAmmo( const int *ammoIds, int count, bool *carriesReserve )
+{
+	if( !ammoIds || !carriesReserve )
+		return;
+	for( int i = 0; i < count; i++ )
+	{
+		bool first = ammoIds[i] >= 0;
+		for( int j = 0; j < i && first; j++ )
+			if( ammoIds[j] == ammoIds[i] )
+				first = false;
+		carriesReserve[i] = first;
+	}
+}
+
+float ClampStayTime( float seconds )
+{
+	if( !( seconds > 0.0f ))	// negative, zero and NaN
+		return 0.0f;
+	return seconds > 3600.0f ? 3600.0f : seconds;
+}
+
 }

@@ -22,6 +22,7 @@ GNU General Public License for more details.
 #include <math.h>
 #include "weapons/tf_accuracy.h"
 #include "weapons/hk_usp.h"
+#include "weapons/tf_dev_primary.h"
 #include <cstring>
 
 CWeaponPredictingContext::CWeaponPredictingContext()
@@ -264,6 +265,11 @@ CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID
 			case WEAPON_HKUSP:
 				m_weaponsState[weaponID] = std::make_unique<CHKUSPWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
 				break;
+#ifdef TF_DEV_TESTS
+			case WEAPON_TF_DEVPRIMARY:
+				m_weaponsState[weaponID] = std::make_unique<CTFDevPrimaryWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+				break;
+#endif
 			default: 
 				return nullptr;
 		}

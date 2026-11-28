@@ -49,6 +49,31 @@ void CHud::Think( void )
 
 int CHud :: Redraw( float flTime, int intermission )
 {
+	// P11d (OQ-P9): bind G to drop once per game start, only if no key is bound to drop yet. Done on the first redraw, i.e.
+	// in game and after config.cfg ran, so a player who already bound drop to another key keeps that binding.
+	// (The command is queued; the engine runs it a little later, so the result is logged ~2 s afterwards.)
+	static bool s_dropBindChecked = false;
+	static int s_dropBindFrames = 0;
+	if( !s_dropBindChecked )
+	{
+		s_dropBindChecked = true;
+		const char *dropKey = gEngfuncs.Key_LookupBinding( "drop" );
+		if( !dropKey || !*dropKey )
+		{
+			gEngfuncs.pfnClientCmd( "bind g drop" );
+			gEngfuncs.Con_DPrintf( "TF: nothing was bound to drop, binding G to drop\n" );
+		}
+		else
+			gEngfuncs.Con_DPrintf( "TF: drop is already bound to %s, G left alone\n", dropKey );
+		s_dropBindFrames = 1;
+	}
+	else if( s_dropBindFrames > 0 && ++s_dropBindFrames == 120 )
+	{
+		const char *dropKey = gEngfuncs.Key_LookupBinding( "drop" );
+		gEngfuncs.Con_DPrintf( "TF: drop is bound to %s\n", ( dropKey && *dropKey ) ? dropKey : "(nothing)" );
+		s_dropBindFrames = 0;
+	}
+
 	m_fOldTime = m_flTime;	// save time of previous redraw
 	m_flTime = flTime;
 	m_flTimeDelta = (double)m_flTime - m_fOldTime;

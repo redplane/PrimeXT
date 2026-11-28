@@ -119,6 +119,28 @@ P10a Pistol profile `kUSP`. Every number is cited `[RGD] file:line` (ReGameDLL_C
 - With `TF_DEV_TESTS`: `tf_accuracy_selftest` (USP cases) and `tf_weapons_selftest` (ammo table, ballistics, loadout,
   path macros, semi-auto latch).
 
+## Drop, pick-up and one weapon per slot (P11d)
+
+- **G = `drop`.** `kb_def.lst` / `kb_act.lst` carry `g` = `drop`. On the first redraw of a game start the client binds G to
+  `drop` only if `Key_LookupBinding( "drop" )` is empty, so a player who bound `drop` elsewhere keeps that key. `drop` drops the
+  active weapon (`drop <classname>` drops a named one) in SP and MP, forward at 400 u/s, with its loaded rounds and **all**
+  reserve ammo of its type. It does nothing when dead, spectating, observing, at intermission, or with no weapon. When no weapon
+  is left the server sends `CurWeapon 0 0 0` so the HUD ammo counter, ammo icon and crosshair hide (before P11d the console
+  `drop` in MP left them on screen).
+- **Slot rules are data** (`tf_loadout`): Primary 1, Secondary 1, Melee 1 (not droppable), Grenade 4 (not droppable), Equipment 1.
+  The slot is `ItemInfo::iSlot` (HUD key minus one), not the server item-list index. `CGameRules::CanHavePlayerItem` refuses a
+  weapon whose slot is full (map items, `give`, loadout); `CWeaponBox::Touch` leaves a box intact, ammo included, when the player
+  can take none of its weapons, takes what fits, gives only the ammo that fits (measured by before/after counts) and keeps the rest.
+- **Boxes** show the weapon's own world model (`CBasePlayerItem::m_iszWorldModel`, saved at `FallInit`). `weaponbox` is always
+  precached. SP boxes stay and are saved in save games.
+- **MP death:** every weapon whose slot rule has `dropOnDeath` (primary, then secondary) goes into its own box, side by side; the
+  whole reserve of each ammo type goes with the first dropped weapon that uses it; ammo nothing carries is lost. SP is unchanged.
+- **`tf_weapon_staytime`** (server, default 300): seconds a dropped weapon stays in MP. Clamped by `ClampStayTime`: negative and
+  0 mean never expire (no think is set), above 3600 becomes 3600.
+- **Dev only (`TF_DEV_TESTS`)**: `weapon_tf_devprimary` (id 30, Primary slot, same models as the USP), server commands
+  `tf_test_tp`, `tf_test_give`, `tf_test_ammo`, `tf_test_kill`, `tf_test_drop`. None is in a release build.
+- Developer 2 logs: `TFDROP ...` lines (drops, box taken, slot refused, box expired).
+
 ## Licence
 
 PrimeXT has no top-level LICENSE file; files carry their own headers (Valve HLSDK licence and GPLv3+).

@@ -26,6 +26,7 @@
 #include	"skill.h"
 #include	"game.h"
 #include "user_messages.h"
+#include "weapons/tf_loadout.h"
 
 extern edict_t *EntSelectSpawnPoint( CBaseEntity *pPlayer );
 
@@ -81,6 +82,34 @@ BOOL CGameRules::CanHavePlayerItem( CBasePlayer *pPlayer, CBasePlayerItem *pWeap
 	// only living players can have items
 	if ( pPlayer->pev->deadflag != DEAD_NO )
 		return FALSE;
+
+	// P11d: at most one weapon per slot (tf_loadout slot rules). The slot is the HUD slot (ItemInfo::iSlot), not the
+	// server item-list index. The same weapon class counts as occupying the slot, so a second USP is refused with its ammo.
+	{
+		const int iNewId = pWeapon->iWeaponID();
+		const int iNewSlot = ( iNewId >= 0 && iNewId < MAX_WEAPONS ) ? CBaseWeaponContext::ItemInfoArray[ iNewId ].iSlot : -1;
+		int iInSlot = 0;
+
+		for ( int i = 0; i < MAX_ITEM_TYPES; i++ )
+		{
+			for ( CBasePlayerItem *pItem = pPlayer->m_rgpPlayerItems[ i ]; pItem; pItem = pItem->m_pNext )
+			{
+				if ( pItem != pWeapon && CBaseWeaponContext::ItemInfoArray[ pItem->iWeaponID() ].iSlot == iNewSlot )
+					iInSlot++;
+			}
+		}
+
+		if ( tf_loadout::CanCarry( iNewSlot, iInSlot ) == tf_loadout::PickupDecision::DenySlotFull )
+		{
+			static float s_flNextLog = 0;	// a refused weapon is touched every frame: log it once a second
+			if ( gpGlobals->time >= s_flNextLog )
+			{
+				s_flNextLog = gpGlobals->time + 1.0f;
+				ALERT( at_aiconsole, "TFDROP slot %d is full: %s refused\n", iNewSlot, STRING( pWeapon->pev->classname ));
+			}
+			return FALSE;
+		}
+	}
 
 	if ( pWeapon->pszAmmo1() )
 	{

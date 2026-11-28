@@ -230,6 +230,72 @@ static void TestSemiAutoLatch( void )
 	Check( shots == 2, "latch: two presses, each held for 100 frames -> exactly 2 shots" );
 }
 
+// ---- P11d: slot rules, death drop choice, reserve ammo assignment, stay time ----
+
+static void TestSlotRules( void )
+{
+	using namespace tf_loadout;
+	const SlotRule *p = GetSlotRule( 0 ), *s = GetSlotRule( 1 ), *m = GetSlotRule( 2 ), *g = GetSlotRule( 3 ), *e = GetSlotRule( 4 );
+	Check( p && p->slot == Slot::Primary && p->maxItems == 1 && p->droppable && p->dropOnDeath, "GetSlotRule 0 -> Primary, max 1, droppable" );
+	Check( s && s->slot == Slot::Secondary && s->maxItems == 1 && s->droppable && s->dropOnDeath, "GetSlotRule 1 -> Secondary, max 1, droppable" );
+	Check( m && m->slot == Slot::Melee && !m->droppable && !m->dropOnDeath, "GetSlotRule 2 -> Melee, not droppable" );
+	Check( g && g->slot == Slot::Grenade && g->maxItems == 4 && !g->droppable, "GetSlotRule 3 -> Grenade, max 4" );
+	Check( e && e->slot == Slot::Equipment && e->maxItems == 1 && e->droppable && e->dropOnDeath, "GetSlotRule 4 -> Equipment, droppable" );
+	Check( GetSlotRule( -1 ) == NULL && GetSlotRule( 5 ) == NULL && GetSlotRule( 99 ) == NULL, "GetSlotRule -1, 5, 99 -> nullptr" );
+
+	Check( CanCarry( 0, 0 ) == PickupDecision::Allow && CanCarry( 0, 1 ) == PickupDecision::DenySlotFull, "CanCarry Primary: 0 allows, 1 denies" );
+	Check( CanCarry( 1, 0 ) == PickupDecision::Allow && CanCarry( 1, 1 ) == PickupDecision::DenySlotFull, "CanCarry Secondary: 0 allows, 1 denies" );
+	Check( CanCarry( 3, 3 ) == PickupDecision::Allow && CanCarry( 3, 4 ) == PickupDecision::DenySlotFull, "CanCarry Grenade: 3 allows, 4 denies" );
+	Check( CanCarry( 99, 10 ) == PickupDecision::Allow && CanCarry( -1, 10 ) == PickupDecision::Allow, "CanCarry unknown slot -> Allow" );
+
+	Check( CanDrop( 0 ) && CanDrop( 1 ) && CanDrop( 4 ), "CanDrop slots 0, 1, 4 -> true" );
+	Check( !CanDrop( 2 ) && !CanDrop( 3 ), "CanDrop slots 2, 3 -> false" );
+	Check( CanDrop( 99 ) && CanDrop( -1 ), "CanDrop unknown slot -> true" );
+}
+
+static bool SameInts( const int *a, int na, const int *b, int nb )
+{
+	if( na != nb )
+		return false;
+	for( int i = 0; i < na; i++ )
+		if( a[i] != b[i] )
+			return false;
+	return true;
+}
+
+static void TestDeathDrops( void )
+{
+	using tf_loadout::ChooseDeathDrops;
+	int out[8];
+	int n;
+	{ const int in[] = { 1 }; const int ex[] = { 0 }; n = ChooseDeathDrops( in, 1, out, 8 ); Check( SameInts( out, n, ex, 1 ), "ChooseDeathDrops {1} -> [0]" ); }
+	{ const int in[] = { 0, 1 }; const int ex[] = { 0, 1 }; n = ChooseDeathDrops( in, 2, out, 8 ); Check( SameInts( out, n, ex, 2 ), "ChooseDeathDrops {0, 1} -> [0, 1]" ); }
+	{ const int in[] = { 1, 0 }; const int ex[] = { 1, 0 }; n = ChooseDeathDrops( in, 2, out, 8 ); Check( SameInts( out, n, ex, 2 ), "ChooseDeathDrops {1, 0} -> [1, 0] (the primary first)" ); }
+	{ const int in[] = { 2 }; n = ChooseDeathDrops( in, 1, out, 8 ); Check( n == 0, "ChooseDeathDrops {2} (melee) -> []" ); }
+	{ n = ChooseDeathDrops( NULL, 0, out, 8 ); Check( n == 0, "ChooseDeathDrops {} -> []" ); }
+	{ const int in[] = { 3, 1 }; const int ex[] = { 1 }; n = ChooseDeathDrops( in, 2, out, 8 ); Check( SameInts( out, n, ex, 1 ), "ChooseDeathDrops {3, 1} -> [1]" ); }
+	{ const int in[] = { 0, 1, 4 }; const int ex[] = { 0, 1, 2 }; n = ChooseDeathDrops( in, 3, out, 8 ); Check( SameInts( out, n, ex, 3 ), "ChooseDeathDrops {0, 1, 4} -> [0, 1, 2]" ); }
+	{ const int in[] = { 0, 1 }; const int ex[] = { 0 }; n = ChooseDeathDrops( in, 2, out, 1 ); Check( SameInts( out, n, ex, 1 ), "ChooseDeathDrops maxOut 1 with {0, 1} -> [0]" ); }
+	{ const int in[] = { 1, 0 }; const int ex[] = { 1 }; n = ChooseDeathDrops( in, 2, out, 1 ); Check( SameInts( out, n, ex, 1 ), "ChooseDeathDrops maxOut 1 with {1, 0} keeps the highest priority (the primary, index 1)" ); }
+	{ const int in[] = { 1, 99, 0 }; const int ex[] = { 2, 0, 1 }; n = ChooseDeathDrops( in, 3, out, 8 ); Check( SameInts( out, n, ex, 3 ), "ChooseDeathDrops an unknown slot drops last" ); }
+}
+
+static void TestReserveAmmoAndStayTime( void )
+{
+	using tf_loadout::AssignReserveAmmo;
+	bool c[4];
+	{ const int a[] = { 16 }; AssignReserveAmmo( a, 1, c ); Check( c[0], "AssignReserveAmmo {16} -> {true}" ); }
+	{ const int a[] = { -1, 16 }; AssignReserveAmmo( a, 2, c ); Check( !c[0] && c[1], "AssignReserveAmmo {-1, 16} -> {false, true}" ); }
+	{ const int a[] = { 16, 16 }; AssignReserveAmmo( a, 2, c ); Check( c[0] && !c[1], "AssignReserveAmmo {16, 16} -> {true, false}" ); }
+	{ const int a[] = { 7, 16 }; AssignReserveAmmo( a, 2, c ); Check( c[0] && c[1], "AssignReserveAmmo {7, 16} -> {true, true}" ); }
+	{ c[0] = true; AssignReserveAmmo( NULL, 0, c ); const int a[] = { 16 }; AssignReserveAmmo( a, 0, c ); Check( c[0], "AssignReserveAmmo count 0 writes nothing" ); }
+
+	using tf_loadout::ClampStayTime;
+	Check( ClampStayTime( -5.0f ) == 0.0f && ClampStayTime( -0.0f ) == 0.0f && ClampStayTime( 0.0f ) == 0.0f, "ClampStayTime -5, -0.0, 0 -> 0 (never expire)" );
+	Check( ClampStayTime( (float)nan( "" )) == 0.0f, "ClampStayTime NaN -> 0" );
+	Check( ClampStayTime( 10.0f ) == 10.0f && ClampStayTime( 3600.0f ) == 3600.0f && ClampStayTime( 9999.0f ) == 3600.0f, "ClampStayTime 10 -> 10, 3600 -> 3600, 9999 -> 3600" );
+}
+
 static void WeaponsSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -241,6 +307,9 @@ static void WeaponsSelfTest_f( void )
 	TestBallistics();
 	TestLoadoutAndPaths();
 	TestSemiAutoLatch();
+	TestSlotRules();
+	TestDeathDrops();
+	TestReserveAmmoAndStayTime();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

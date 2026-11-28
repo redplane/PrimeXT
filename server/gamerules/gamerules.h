@@ -45,6 +45,8 @@ enum
 	GR_PLR_DROP_AMMO_ALL,
 	GR_PLR_DROP_AMMO_ACTIVE,
 	GR_PLR_DROP_AMMO_NO,
+
+	GR_PLR_DROP_GUN_TF,	// P11d: multiplayer death: drop every weapon whose slot rule says dropOnDeath, one box each
 };
 
 // Player relationship return codes
