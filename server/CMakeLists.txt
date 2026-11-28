@@ -209,7 +209,7 @@ endif()
 
 # copy .pdb files to install directory too
 if(MSVC)
-	install(FILES $<TARGET_PDB_FILE:${PROJECT_NAME}> DESTINATION "${GAMEDIR}/${SERVER_INSTALL_DIR}/")
+	install(FILES $<TARGET_PDB_FILE:${PROJECT_NAME}> DESTINATION "${GAMEDIR}/${SERVER_INSTALL_DIR}/" OPTIONAL)
 endif()
 
 install(TARGETS ${PROJECT_NAME}
