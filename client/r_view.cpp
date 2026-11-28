@@ -990,11 +990,14 @@ void V_CalcFirstPersonRefdef( struct ref_params_s *pparams )
 //==========================
 // V_CalcRefdef
 //==========================
+extern void TF_NoteViewMovement( const float *simvel, int onground );
+
 void V_CalcRefdef( struct ref_params_s *pparams )
 {
 	// store a local copy in case we need to calc firstperson later
 	memcpy( &tr.viewparams, pparams, sizeof( ref_params_t ));
 
+	TF_NoteViewMovement( pparams->simvel, pparams->onground );	// P10a: cl_lw 0 accuracy fallback
 	is_paused = pparams->paused != 0;
 	if( is_paused ) 
 		return;

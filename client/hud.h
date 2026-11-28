@@ -419,6 +419,19 @@ public:
 //
 //-----------------------------------------------------
 //
+// Tactical Force P10a: tester readout of the current bullet spread (hud_spread_debug.cpp)
+class CHudSpreadDebug: public CHudBase
+{
+public:
+	int Init( void );
+	int VidInit( void );
+	int Draw( float flTime );
+	int MsgFunc_TFAccuracy( const char *pszName, int iSize, void *pbuf );
+};
+
+//
+//-----------------------------------------------------
+//
 const int maxHUDMessages = 16;
 
 struct message_parms_t
@@ -583,6 +596,7 @@ public:
 	CHudTrain		m_Train;
 	CHudFlashlight	m_Flash;
 	CHudMinimap	m_Minimap;
+	CHudSpreadDebug	m_SpreadDebug;
 	CHudMessage	m_Message;
 	CHudScoreboard	m_Scoreboard;
 	CHudStatusBar	m_StatusBar;

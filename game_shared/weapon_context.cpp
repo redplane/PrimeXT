@@ -34,6 +34,7 @@ GNU General Public License for more details.
 #include "soundent.h"
 #include "decals.h"
 #include "gamerules.h"
+#include "user_messages.h"
 #endif
 
 ItemInfo CBaseWeaponContext::ItemInfoArray[ MAX_WEAPONS ];
@@ -57,8 +58,12 @@ CBaseWeaponContext::CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer) :
 	m_iPlayEmptySound(false),
 	m_iPrimaryAmmoType(0),
 	m_iSecondaryAmmoType(0),
-	m_iId(-1)
+	m_iId(-1),
+	m_accuracy{ 0.9f, 0, tf_accuracy::kAgeCap },
+	m_flLastShotSpread(0.0f),
+	m_lastShotMode(tf_accuracy::FireMode::Primary)
 {
+	m_shotLog.pending = false;
 }
 
 CBaseWeaponContext::~CBaseWeaponContext()
@@ -148,6 +153,7 @@ void CBaseWeaponContext::ItemPostFrame()
 void CBaseWeaponContext::Holster()
 { 
 	m_fInReload = FALSE; // cancel any reload in progress.
+	ResetAccuracy( "holster", false );
 	m_pLayer->DisablePlayerViewmodel();
 #ifndef CLIENT_DLL
 	m_pLayer->GetWeaponEntity()->m_pPlayer->pev->weaponmodel = 0;
@@ -220,6 +226,7 @@ bool CBaseWeaponContext :: DefaultDeploy( char *szViewModel, char *szWeaponModel
 	m_pLayer->SetPlayerNextAttackTime(m_pLayer->GetWeaponTimeBase(UsePredicting()) + 0.5);
 	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase(UsePredicting()) + 1.0;
 	m_flLastFireTime = 0.0f;
+	ResetAccuracy( "deploy" );
 	return TRUE;
 }
 
@@ -239,6 +246,7 @@ BOOL CBaseWeaponContext :: DefaultReload( int iClipSize, int iAnim, float fDelay
 	SendWeaponAnim( iAnim, body );
 
 	m_fInReload = TRUE;
+	ResetAccuracy( "reload" );
 
 	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase(UsePredicting()) + 3;
 	return TRUE;
@@ -339,3 +347,137 @@ const char *CBaseWeaponContext::pszName() 		{ return CBaseWeaponContext::ItemInf
 int	CBaseWeaponContext::iMaxClip() 				{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].iMaxClip; }
 int	CBaseWeaponContext::iWeight() 				{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].iWeight; }
 int CBaseWeaponContext::iFlags() 				{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].iFlags; }
+
+//=========================================================
+// Tactical Force P10a: accuracy model glue (the model itself is tf_accuracy.cpp, shared and pure)
+//=========================================================
+const tf_accuracy::Profile *CBaseWeaponContext::AccuracyProfile() const
+{
+	return tf_accuracy::GetProfile( m_iId );
+}
+
+tf_accuracy::Movement CBaseWeaponContext::GetAccuracyMovement()
+{
+	tf_accuracy::Movement mv;
+	const int flags = m_pLayer->GetPlayerFlags();
+	const Vector vel = m_pLayer->GetPlayerVelocity();
+	mv.onGround = ( flags & FL_ONGROUND ) != 0;
+	mv.ducking = ( flags & FL_DUCKING ) != 0;
+	mv.speed2D = sqrtf( vel.x * vel.x + vel.y * vel.y );
+	return mv;
+}
+
+static bool SpreadLogEnabled( void )
+{
+#ifdef CLIENT_DLL
+	return gEngfuncs.pfnGetCvarFloat( "tf_spread_debug" ) != 0.0f;
+#else
+	return CVAR_GET_FLOAT( "tf_spread_log" ) != 0.0f;
+#endif
+}
+
+static void SpreadLogPrint( const char *line )
+{
+#ifdef CLIENT_DLL
+	gEngfuncs.Con_Printf( "%s", line );
+#else
+	ALERT( at_console, "%s", line );
+#endif
+}
+
+#ifndef CLIENT_DLL
+// The client does not predict (cl_lw 0): tell it the accuracy state so the readout and P10b still work.
+static void SendAccuracyMessage( CBasePlayer *player, int weaponId, const tf_accuracy::State &s, float lastSpread )
+{
+	if( ENGINE_CANSKIP( player->edict() ))
+		return;
+	MESSAGE_BEGIN( MSG_ONE_UNRELIABLE, gmsgTFAccuracy, NULL, player->pev );
+		WRITE_BYTE( weaponId );
+		WRITE_SHORT( (int)floorf( s.accuracy * 1000.0f + 0.5f ));
+		WRITE_BYTE( s.shots );
+		WRITE_SHORT( (int)floorf( lastSpread * 10000.0f + 0.5f ));
+	MESSAGE_END();
+}
+#endif
+
+float CBaseWeaponContext::ConsumeShotSpread( tf_accuracy::FireMode mode )
+{
+	const tf_accuracy::Profile *p = AccuracyProfile();
+	if( !p )
+		return 0.0f;
+
+	const tf_accuracy::Movement mv = GetAccuracyMovement();
+	m_shotLog.before = m_accuracy;
+	m_shotLog.mv = mv;
+	m_shotLog.pending = m_pLayer->ShouldRunFuncs() && SpreadLogEnabled();
+
+	float spread = tf_accuracy::ConsumeShot( *p, mode, m_accuracy, mv );
+	if( m_pLayer->ShouldRunFuncs() )
+	{
+		m_flLastShotSpread = spread;
+		m_lastShotMode = mode;
+	}
+#ifndef CLIENT_DLL
+	SendAccuracyMessage( m_pLayer->GetWeaponEntity()->m_pPlayer, m_iId, m_accuracy, spread );
+#endif
+	return spread;
+}
+
+void CBaseWeaponContext::NoteShotResult( const Vector &dir )
+{
+	if( !m_shotLog.pending )
+		return;
+	m_shotLog.pending = false;
+
+	const tf_accuracy::Profile *p = AccuracyProfile();
+	if( !p )
+		return;
+
+	char line[320];
+#ifdef CLIENT_DLL
+	const int player = 0;
+	const char *side = "client";
+#else
+	const int player = m_pLayer->GetWeaponEntity()->m_pPlayer->entindex();
+	const char *side = "server";
+#endif
+	sprintf_s( line, sizeof( line ), "TFSPREAD %s p=%d w=%s mode=%s tier=%s acc=%.3f shots=%d age=%.3f spread=%.4f dx=%.5f dy=%.5f speed=%.1f\n",
+		side, player, p->csName, m_lastShotMode == tf_accuracy::FireMode::Secondary ? "sec" : "pri",
+		tf_accuracy::TierName( m_shotLog.mv ), m_shotLog.before.accuracy, m_shotLog.before.shots, m_shotLog.before.age,
+		m_flLastShotSpread, dir.x, dir.y, m_shotLog.mv.speed2D );
+	SpreadLogPrint( line );
+}
+
+void CBaseWeaponContext::ResetAccuracy( const char *reason, bool notify )
+{
+	const tf_accuracy::Profile *p = AccuracyProfile();
+	if( !p )
+	{
+#ifndef CLIENT_DLL
+		// not a bullet weapon: still tell a non-predicting client which weapon is active
+		if( notify )
+		{
+			tf_accuracy::State none = { 0.0f, 0, 0.0f };
+			SendAccuracyMessage( m_pLayer->GetWeaponEntity()->m_pPlayer, m_iId, none, 0.0f );
+		}
+#endif
+		return;
+	}
+
+	tf_accuracy::ResetState( *p, m_accuracy );
+	m_flLastShotSpread = 0.0f;
+	if( m_pLayer->ShouldRunFuncs() && SpreadLogEnabled() )
+	{
+		char line[160];
+#ifdef CLIENT_DLL
+		sprintf_s( line, sizeof( line ), "TFSPREAD client p=0 w=%s reset=%s\n", p->csName, reason );
+#else
+		sprintf_s( line, sizeof( line ), "TFSPREAD server p=%d w=%s reset=%s\n", m_pLayer->GetWeaponEntity()->m_pPlayer->entindex(), p->csName, reason );
+#endif
+		SpreadLogPrint( line );
+	}
+#ifndef CLIENT_DLL
+	if( notify )
+		SendAccuracyMessage( m_pLayer->GetWeaponEntity()->m_pPlayer, m_iId, m_accuracy, 0.0f );
+#endif
+}

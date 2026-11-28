@@ -103,6 +103,7 @@ public:
 	virtual void DisablePlayerViewmodel() = 0;
 	virtual int GetPlayerViewmodel() = 0;
 	virtual int GetPlayerWaterlevel() = 0;
+	virtual int GetPlayerFlags() = 0;	// pev->flags (FL_ONGROUND, FL_DUCKING), post-move on both sides (P10a)
 	virtual bool CheckPlayerButtonFlag(int buttonMask) = 0;
 	virtual void ClearPlayerButtonFlag(int buttonMask) = 0;
 	virtual float GetPlayerNextAttackTime() = 0;

@@ -23,6 +23,7 @@
 #include "tf_radar.h"
 
 cvar_t	displaysoundlist = {"displaysoundlist","0"};
+cvar_t	tf_spread_log = { "tf_spread_log", "0", FCVAR_SERVER | FCVAR_UNLOGGED };	// P10a: one console line per counted shot
 
 // multiplayer server rules
 cvar_t	fragsleft	= {"mp_fragsleft","0", FCVAR_SERVER | FCVAR_UNLOGGED };	  // Don't spam console/log files/users with this changing
@@ -621,6 +622,7 @@ void GameDLLInit( void )
 	CVAR_REGISTER (&displaysoundlist);
 
 	TFRadar_RegisterCvars();
+	CVAR_REGISTER (&tf_spread_log);
 	CVAR_REGISTER (&teamplay);
 	CVAR_REGISTER (&fraglimit);
 	CVAR_REGISTER (&timelimit);

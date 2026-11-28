@@ -18,6 +18,7 @@ GNU General Public License for more details.
 #include "item_info.h"
 #include "cdll_dll.h"
 #include "weapon_layer.h"
+#include "weapons/tf_accuracy.h"
 #include <memory>
 #include <stdint.h>
 
@@ -79,6 +80,13 @@ public:
 	bool PlayEmptySound();
 	void ResetEmptySound();
 
+	// Tactical Force P10a: accuracy model (shared by client prediction and server)
+	const tf_accuracy::Profile *AccuracyProfile() const;
+	float ConsumeShotSpread( tf_accuracy::FireMode mode );	// spread for the shot about to fire; updates m_accuracy
+	void NoteShotResult( const Vector &dir );	// after FireBullets: completes the tf_spread_log line
+	void ResetAccuracy( const char *reason, bool notify = true );
+	tf_accuracy::Movement GetAccuracyMovement();
+
 	static ItemInfo ItemInfoArray[ MAX_WEAPONS ];
 	static AmmoInfo AmmoInfoArray[ MAX_AMMO_SLOTS ];
 
@@ -99,5 +107,13 @@ public:
 	int	m_iClientWeaponState;			// the last version of the weapon state sent to hud dll (is current weapon, is on target)
 	int	m_fInReload;					// Are we in the middle of a reload;
 	int	m_iDefaultAmmo;					// how much ammo you get when you pick up this weapon as placed by a level designer.
+	tf_accuracy::State m_accuracy;		// P10a: networked via weapon_data_t (fuser1, iuser1, fuser4); not saved
+	float m_flLastShotSpread;			// P10a: spread of the last counted shot (readout, local only)
+	tf_accuracy::FireMode m_lastShotMode;
+	struct {
+		bool pending;
+		tf_accuracy::State before;
+		tf_accuracy::Movement mv;
+	} m_shotLog;						// P10a: data for the tf_spread_log line, completed by NoteShotResult
 	std::unique_ptr<IWeaponLayer> m_pLayer;
 };

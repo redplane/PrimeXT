@@ -86,8 +86,9 @@ void CMP5WeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 cameraTransform = m_pLayer->GetCameraOrientation();
 	cameraTransform.SetForward(m_pLayer->GetAutoaimVector(AUTOAIM_5DEGREES));
-	Vector spread = m_pLayer->IsMultiplayer() ? VECTOR_CONE_6DEGREES : VECTOR_CONE_3DEGREES;
-	Vector vecDir = m_pLayer->FireBullets(1, vecSrc, cameraTransform, 8192, spread.x, BULLET_PLAYER_MP5, m_pLayer->GetRandomSeed());
+	const float spreadCoef = ConsumeShotSpread(tf_accuracy::FireMode::Primary);
+	Vector vecDir = m_pLayer->FireBullets(1, vecSrc, cameraTransform, 8192, spreadCoef, BULLET_PLAYER_MP5, m_pLayer->GetRandomSeed());
+	NoteShotResult(vecDir);
 
 	WeaponEventParams params;
 	params.flags = WeaponEventFlags::NotHost;

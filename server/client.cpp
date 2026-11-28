@@ -1663,6 +1663,15 @@ int GetWeaponData( struct edict_s *player, struct weapon_data_s *info )
 						data->m_fInReload = ctx->m_fInReload;
 						data->m_fInSpecialReload = ctx->m_fInSpecialReload;
 
+						if (tf_accuracy::GetProfile(itemInfo.iId))
+						{
+							// P10a: accuracy state for client prediction
+							// the engine delta encoder truncates float * 1000, so bias by 0.4 of a step to make it round
+							data->fuser1 = ctx->m_accuracy.accuracy + 0.0004f;
+							data->iuser1 = ctx->m_accuracy.shots;
+							data->fuser4 = ctx->m_accuracy.age + 0.0004f;
+						}
+
 						if (itemInfo.iId == WEAPON_SATCHEL)
 						{
 							CSatchelWeaponContext *pSatchel = ctx->As<CSatchelWeaponContext>();

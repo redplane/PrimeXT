@@ -72,6 +72,7 @@ bool CPythonWeaponContext::Deploy()
 void CPythonWeaponContext::Holster()
 {
 	m_fInReload = FALSE; // cancel any reload in progress.
+	ResetAccuracy("holster", false);
 
 	if (m_fInZoom) {
 		SecondaryAttack();
@@ -132,7 +133,9 @@ void CPythonWeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 cameraTransform = m_pLayer->GetCameraOrientation();
 	cameraTransform.SetForward(m_pLayer->GetAutoaimVector(AUTOAIM_10DEGREES));
-	Vector spread = m_pLayer->FireBullets(1, vecSrc, cameraTransform, 8192, CONE_1DEGREES, BULLET_PLAYER_357, m_pLayer->GetRandomSeed());
+	const float spreadCoef = ConsumeShotSpread(tf_accuracy::FireMode::Primary);
+	Vector spread = m_pLayer->FireBullets(1, vecSrc, cameraTransform, 8192, spreadCoef, BULLET_PLAYER_357, m_pLayer->GetRandomSeed());
+	NoteShotResult(spread);
 
 	WeaponEventParams params;
 	params.flags = WeaponEventFlags::NotHost;

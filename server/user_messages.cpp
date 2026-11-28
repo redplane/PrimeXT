@@ -27,6 +27,7 @@ int gmsgDeathMsg = 0;
 int gmsgScoreInfo = 0;
 int gmsgTeamInfo = 0;
 int gmsgTFRadar = 0;
+int gmsgTFAccuracy = 0;
 int gmsgTeamScore = 0;
 int gmsgGameMode = 0;
 int gmsgMOTD = 0;
@@ -113,4 +114,5 @@ void LinkUserMessages()
 	gmsgSetupBones = REG_USER_MSG("SetupBones", -1);
 	gmsgPostFxSettings = REG_USER_MSG("PostFxSettings", -1);
 	gmsgTFRadar = REG_USER_MSG("TFRadar", -1);
+	gmsgTFAccuracy = REG_USER_MSG("TFAccuracy", 6);
 }

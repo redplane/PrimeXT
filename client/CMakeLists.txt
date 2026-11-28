@@ -22,6 +22,8 @@ list(APPEND CLDLL_SOURCES
 	"hud_update.cpp"
 	"hud_flashlight.cpp"
 	"hud_minimap.cpp"
+	"hud_spread_debug.cpp"
+	"tf_accuracy_selftest.cpp"
 	"minimap_markers.cpp"
 	"minimap_selftest.cpp"
 	"input.cpp"

@@ -237,6 +237,11 @@ int CServerWeaponLayerImpl::GetPlayerViewmodel()
 	return m_pWeapon->m_pPlayer->pev->viewmodel;
 }
 
+int CServerWeaponLayerImpl::GetPlayerFlags()
+{
+	return m_pWeapon->m_pPlayer->pev->flags;
+}
+
 int CServerWeaponLayerImpl::GetPlayerWaterlevel()
 {
 	return m_pWeapon->m_pPlayer->pev->waterlevel;
