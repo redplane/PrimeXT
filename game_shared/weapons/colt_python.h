@@ -60,6 +60,7 @@ inline const char *FireSoundForRoll( int roll )
 }
 }
 
+// P11p: no GetSpeedPenalty() override: penalty 0, top speed 250 (a pistol, human OQ-S2; [RGD] DEAGLE_MAX_SPEED 250)
 class CColtPythonWeaponContext : public CBaseWeaponContext
 {
 public:

@@ -41,6 +41,7 @@ enum hkusp_e
 	HKUSP_INSPECT
 };
 
+// P11p: no GetSpeedPenalty() override: penalty 0, top speed 250 ([RGD] USP_MAX_SPEED 250 = tf_speed::kBaseMaxSpeed)
 class CHKUSPWeaponContext : public CBaseWeaponContext
 {
 public:

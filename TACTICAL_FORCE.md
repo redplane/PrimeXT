@@ -271,3 +271,22 @@ The mod filters Half-Life NPCs, items, grenades and the campaign announcer at sp
   `tf_loadout::DecideBoxFate`.
 - Kept on purpose (not filtered): the TF classes, every `func_*`, `trigger_*`, `env_*` (except `env_beverage`), `info_*` (except `info_bigmomma`),
   `monster_generic/furniture/player/sprite`, `monster_mortar`, `cycler*`, `item_generic`, the scripted entities and `monstermaker`.
+
+## Counter-Strike movement speed (P11p)
+
+A living player's top speed is `tf_speed::EffectiveMaxSpeed`: the base speed **250** (`kBaseMaxSpeed`, was Half-Life's 320) minus the
+held weapon's `GetSpeedPenalty()`, held between the walking floor **120** (`kMinMaxSpeed`, = `cl_forwardspeed` 400 x `cl_movespeedkey` 0.3) and 250.
+- A weapon never sets an absolute speed: override `CBaseWeaponContext::GetSpeedPenalty()` (u/s taken from 250, default 0). A negative,
+  NaN or missing penalty counts as 0; a huge or infinite one gives 120, never 0 (0 would mean "no limit" to `pev->maxspeed`).
+- No weapon: 250. Dead or observing: 0 (no clamp; spectators use `sv_spectatormaxspeed`).
+- The same function runs on the server (`CBasePlayer::PostThink`, after `ItemPostFrame`, `pfnSetClientMaxspeed`, only when the value changes) and
+  in client prediction (`CWeaponPredictingContext::PostThink`, using the weapon after any switch in that command), so they agree.
+  `developer 2` logs `TFSPEED max=<v> penalty=<p> weapon=<id>` on each change.
+- Only the top speed changes: `sv_maxspeed` stays 320 (a lower server value still wins), acceleration, stopping speed and the walk key are
+  Half-Life's. Crouch-running is 250 x 1/3 (about 83); the walk key gives 120.
+
+| Holding | Penalty | Top speed |
+|---|---|---|
+| no weapon, HK USP, Colt Python, dev primary | 0 | 250 |
+| AWP (P11o) | 40, zoomed 100 | 210, zoomed 150 |
+| any penalty of 130 or more | | 120 (floor) |
