@@ -1,0 +1,78 @@
+/*
+hud_spread_debug.cpp - Tactical Force P10a: tester readout of the current bullet spread
+Off by default (tf_spread_debug 1). Draws text at the top right; it is not a crosshair change.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#include "hud.h"
+#include "utils.h"
+#include "parsemsg.h"
+#include "weapon_predicting_context.h"
+#include <math.h>
+#include <stdio.h>
+
+DECLARE_MESSAGE( m_SpreadDebug, TFAccuracy )
+
+#ifdef TF_DEV_TESTS
+extern void TF_Accuracy_RegisterSelfTest( void );
+#endif
+
+static cvar_t *tf_spread_debug = NULL;
+
+int CHudSpreadDebug::Init( void )
+{
+	HOOK_MESSAGE( TFAccuracy );
+	tf_spread_debug = CVAR_REGISTER( "tf_spread_debug", "0", FCVAR_CLIENTDLL );
+#ifdef TF_DEV_TESTS
+	TF_Accuracy_RegisterSelfTest();
+#endif
+	m_iFlags |= HUD_ACTIVE;
+	gHUD.AddHudElem( this );
+	return 1;
+}
+
+int CHudSpreadDebug::VidInit( void )
+{
+	return 1;
+}
+
+int CHudSpreadDebug::MsgFunc_TFAccuracy( const char *pszName, int iSize, void *pbuf )
+{
+	return TF_MsgFunc_TFAccuracy( pszName, iSize, pbuf );
+}
+
+int CHudSpreadDebug::Draw( float flTime )
+{
+	if( !tf_spread_debug || tf_spread_debug->value == 0.0f )
+		return 1;
+
+	LocalAccuracySample s;
+	if( !GetLocalAccuracySample( s ) || !s.valid )
+		return 1;
+
+	const double now = gEngfuncs.GetClientTime();
+	const float spread = LocalNextSpread( s, now );
+	const float deg = (float)( atan( spread ) * 180.0 / M_PI );
+	const bool sec = s.secondaryHeld && s.profile && s.profile->kind != tf_accuracy::ProfileKind::Shots;
+	const double age = fmin( (double)s.state.age + ( now - s.sampleTime ), (double)tf_accuracy::kAgeCap );
+
+	char line[4][160];
+	sprintf_s( line[0], sizeof( line[0] ), "TF spread  [%s]   weapon: %d (%s)   mode: %s",
+		s.predicted ? "predicted" : "server", s.weaponId, s.profile ? s.profile->csName : "no profile", sec ? "secondary" : "primary" );
+	sprintf_s( line[1], sizeof( line[1] ), "state: %s   speed: %.0f   onground: %d   duck: %d",
+		tf_accuracy::TierName( s.movement ), s.movement.speed2D, s.movement.onGround ? 1 : 0, s.movement.ducking ? 1 : 0 );
+	sprintf_s( line[2], sizeof( line[2] ), "acc: %.3f   shots: %d   age: %.2f s", s.state.accuracy, s.state.shots, age );
+	sprintf_s( line[3], sizeof( line[3] ), "next shot: %.4f (%.2f deg)   last shot: %.4f", spread, deg, s.lastShotSpread );
+
+	int y = 8;
+	for( int i = 0; i < 4; i++ )
+	{
+		gHUD.DrawHudStringReverse( ScreenWidth - 8, y, 0, line[i], 255, 220, 120 );
+		y += 14;
+	}
+	return 1;
+}

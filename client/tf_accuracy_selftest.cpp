@@ -1,0 +1,389 @@
+/*
+tf_accuracy_selftest.cpp - tf_accuracy_selftest console command (Tactical Force P10a)
+Compiled only when TF_DEV_TESTS is defined (never in release builds). Prints PASS or FAIL per case
+and a summary line. Exercises the pure model in game_shared/weapons/tf_accuracy.cpp.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#ifdef TF_DEV_TESTS
+
+#include "hud.h"
+#include "utils.h"
+#include "weapons/tf_accuracy.h"
+#include "weapons/glock.h"
+#include "weapons/python.h"
+#include "weapons/mp5.h"
+#include "weapons/shotgun.h"
+#include "weapons/crowbar.h"
+#include "weapons/satchel.h"
+#include "weapons/snark.h"
+#include "weapons/tripmine.h"
+#include "weapons/egon.h"
+#include "weapons/gauss.h"
+#include "weapons/crossbow.h"
+#include "weapons/rpg.h"
+#include "weapons/hornetgun.h"
+#include "weapons/handgrenade.h"
+#include <math.h>
+#include <string.h>
+
+using namespace tf_accuracy;
+
+static int g_passed, g_failed;
+
+static void Check( bool ok, const char *name )
+{
+	if( ok ) { g_passed++; gEngfuncs.Con_Printf( "PASS %s\n", name ); }
+	else { g_failed++; gEngfuncs.Con_Printf( "FAIL %s\n", name ); }
+}
+
+static bool Near( float a, float b, float eps = 0.0001f ) { return fabsf( a - b ) <= eps; }
+
+static const Movement STILL = { true, false, 0.0f };
+static const Movement DUCK = { true, true, 0.0f };
+static const Movement RUN = { true, false, 300.0f };
+static const Movement AIR = { false, false, 0.0f };
+
+// fires `count` shots `interval` seconds apart, advancing the age in `steps` equal parts; returns the last spread
+static float FireBurst( const Profile &p, FireMode m, State &s, const Movement &mv, int count, float interval, int steps, float *out = NULL )
+{
+	float last = 0.0f;
+	for( int i = 0; i < count; i++ )
+	{
+		for( int k = 0; k < steps; k++ )
+			AdvanceAge( s, interval / steps );
+		last = ConsumeShot( p, m, s, mv );
+		if( out )
+			out[i] = last;
+	}
+	return last;
+}
+
+static void TestGetProfile( void )
+{
+	const Profile *g = GetProfile( WEAPON_GLOCK ), *py = GetProfile( WEAPON_PYTHON );
+	const Profile *mp = GetProfile( WEAPON_MP5 ), *sg = GetProfile( WEAPON_SHOTGUN );
+	Check( g && g->kind == ProfileKind::Pistol, "GetProfile glock pistol" );
+	Check( py && py->kind == ProfileKind::Pistol, "GetProfile python pistol" );
+	Check( mp && mp->kind == ProfileKind::Shots, "GetProfile mp5 shots" );
+	Check( sg && sg->kind == ProfileKind::Fixed, "GetProfile shotgun fixed" );
+
+	const int others[] = { WEAPON_CROWBAR, WEAPON_SATCHEL, WEAPON_SNARK, WEAPON_TRIPMINE, WEAPON_EGON, WEAPON_GAUSS,
+		WEAPON_CROSSBOW, WEAPON_RPG, WEAPON_HORNETGUN, WEAPON_HANDGRENADE, 0, -1, MAX_WEAPONS };
+	bool allNull = true;
+	for( int i = 0; i < (int)( sizeof( others ) / sizeof( others[0] )); i++ )
+		if( GetProfile( others[i] ) != NULL )
+			allNull = false;
+	Check( allNull, "GetProfile other weapons, 0, -1, MAX_WEAPONS -> nullptr" );
+}
+
+static void TestTierBase( void )
+{
+	const Profile &g = *GetProfile( WEAPON_GLOCK );
+	Movement airDuckFast = { false, true, 400.0f };
+	Check( Near( TierBase( g, FireMode::Primary, AIR ), 1.0f ), "TierBase air" );
+	Check( Near( TierBase( g, FireMode::Primary, airDuckFast ), 1.0f ), "TierBase air ignores duck and speed" );
+	Check( Near( TierBase( g, FireMode::Primary, STILL ), 0.1f ), "TierBase still standing" );
+	Check( Near( TierBase( g, FireMode::Primary, DUCK ), 0.075f ), "TierBase still ducking" );
+	Movement s1 = { true, false, 1.0f };
+	Check( Near( TierBase( g, FireMode::Primary, s1 ), 0.1f ), "TierBase speed 1 (t = 0)" );
+	Movement s05 = { true, false, 0.5f };
+	Check( Near( TierBase( g, FireMode::Primary, s05 ), 0.1f ), "TierBase speed 0.5 (below dead zone)" );
+	Movement half = { true, false, 125.5f };
+	Check( Near( TierBase( g, FireMode::Primary, half ), 0.1f + ( 0.165f - 0.1f ) * 0.5f ), "TierBase speed 125.5 (t = 0.5)" );
+	Movement s250 = { true, false, 250.0f }, s400 = { true, false, 400.0f };
+	Check( Near( TierBase( g, FireMode::Primary, s250 ), 0.165f ), "TierBase speed 250 (t = 1)" );
+	Check( Near( TierBase( g, FireMode::Primary, s400 ), 0.165f ), "TierBase speed 400 (clamped)" );
+	Movement duckRun = { true, true, 300.0f }, duckHalf = { true, true, 125.5f };
+	Check( Near( TierBase( g, FireMode::Primary, duckRun ), 0.165f ), "TierBase ducking + running reaches move tier" );
+	Check( Near( TierBase( g, FireMode::Primary, duckHalf ), 0.075f + ( 0.165f - 0.075f ) * 0.5f ), "TierBase ducking + moving blends from duck" );
+	Check( Near( TierBase( g, FireMode::Secondary, STILL ), 0.3f ), "TierBase secondary uses the secondary tier" );
+	Check( Near( SpeedBlend( 1.0f ), 0.0f ) && Near( SpeedBlend( 250.0f ), 1.0f ) && Near( SpeedBlend( 999.0f ), 1.0f ), "SpeedBlend bounds" );
+}
+
+static void TestNextAccuracyPistol( void )
+{
+	const Profile &g = *GetProfile( WEAPON_GLOCK );
+	State s;
+	ResetState( g, s );
+	Check( Near( NextAccuracy( g, s ), 0.9f ), "NextAccuracy pistol: first shot after reset = accMax" );
+	s.accuracy = 0.1f; s.age = 0.0f;
+	Check( Near( NextAccuracy( g, s ), 0.6f ), "NextAccuracy pistol: below min clamps to accMin" );
+	s.accuracy = 0.5f; s.age = 0.2f;	// 0.5 + 0.275 * 0.2 = 0.555 -> clamped to 0.6
+	Check( Near( NextAccuracy( g, s ), 0.6f ), "NextAccuracy pistol: still below min after 0.2 s" );
+	s.accuracy = 0.6f; s.age = 0.5f;	// 0.6 + 0.1375 = 0.7375
+	Check( Near( NextAccuracy( g, s ), 0.7375f ), "NextAccuracy pistol: partial age is linear" );
+	s.age = 9.0f;
+	Check( Near( NextAccuracy( g, s ), 0.9f ), "NextAccuracy pistol: long age clamps to accMax" );
+	const Profile &py = *GetProfile( WEAPON_PYTHON );
+	ResetState( py, s );
+	Check( Near( NextAccuracy( py, s ), 0.9f ), "NextAccuracy python: first shot = accMax" );
+	s.accuracy = 0.1f; s.age = 0.0f;
+	Check( Near( NextAccuracy( py, s ), 0.55f ), "NextAccuracy python: floor is 0.55" );
+}
+
+static void TestNextAccuracyShots( void )
+{
+	const Profile &m = *GetProfile( WEAPON_MP5 );
+	State s;
+	ResetState( m, s );
+	Check( Near( NextAccuracy( m, s ), 0.0f ), "NextAccuracy shots: kEff 0 -> 0 (first shot perfect)" );
+	s.shots = 5; s.age = 0.39f;
+	Check( Near( NextAccuracy( m, s ), 0.45f + 25.0f / 220.1f ), "NextAccuracy shots: age < 0.4 no decay" );
+	s.age = 0.47f;	// (0.47 - 0.4) / 0.0225 = 3.11 -> 3 fewer
+	Check( Near( NextAccuracy( m, s ), 0.45f + 4.0f / 220.1f ), "NextAccuracy shots: 3 decayed after 0.47 s" );
+	s.age = 5.0f;
+	Check( Near( NextAccuracy( m, s ), 0.0f ), "NextAccuracy shots: decay below 0 -> 0" );
+	s.shots = 9; s.age = 0.0f;
+	Check( Near( NextAccuracy( m, s ), 0.75f ), "NextAccuracy shots: cap 0.75 at k = 9" );
+	s.shots = 15;
+	Check( Near( NextAccuracy( m, s ), 0.75f ), "NextAccuracy shots: cap 0.75 at k = 15" );
+	s.shots = 8;
+	Check( Near( NextAccuracy( m, s ), 0.45f + 64.0f / 220.1f ), "NextAccuracy shots: k = 8 below cap" );
+	const Profile &sg = *GetProfile( WEAPON_SHOTGUN );
+	ResetState( sg, s );
+	Check( Near( NextAccuracy( sg, s ), 1.0f ), "NextAccuracy fixed -> 1" );
+}
+
+static void TestConsumeShot( void )
+{
+	const Profile &g = *GetProfile( WEAPON_GLOCK );
+	State s;
+	ResetState( g, s );
+	float before = NextSpread( g, FireMode::Primary, s, STILL );
+	float spread = ConsumeShot( g, FireMode::Primary, s, STILL );
+	Check( Near( spread, before ) && Near( spread, 0.01f ), "ConsumeShot pistol: spread equals NextSpread, resting 0.0100" );
+	Check( Near( s.accuracy, Quantize( 0.9f - 0.325f * 0.275f ), 0.0005f ) && s.age == 0.0f, "ConsumeShot pistol: stores accNext - W*K, age 0" );
+
+	const Profile &m = *GetProfile( WEAPON_MP5 );
+	ResetState( m, s );
+	Check( Near( ConsumeShot( m, FireMode::Primary, s, STILL ), 0.0f ) && s.shots == 1 && s.age == 0.0f, "ConsumeShot shots: first shot 0, shots = 1" );
+	s.shots = 15; s.age = 0.0f;
+	ConsumeShot( m, FireMode::Primary, s, STILL );
+	Check( s.shots == 15, "ConsumeShot shots: capped at 15" );
+	s.shots = 3; s.age = 0.47f;
+	ConsumeShot( m, FireMode::Primary, s, STILL );
+	Check( s.shots == 1, "ConsumeShot shots: stores kEff + 1 after decay" );
+
+	const Profile &sg = *GetProfile( WEAPON_SHOTGUN );
+	ResetState( sg, s );
+	State copy = s;
+	ConsumeShot( sg, FireMode::Primary, s, STILL );
+	Check( memcmp( &copy, &s, sizeof( State )) == 0, "ConsumeShot fixed: state untouched" );
+}
+
+static void TestProfileTable( void )
+{
+	const Profile &g = *GetProfile( WEAPON_GLOCK ), &py = *GetProfile( WEAPON_PYTHON );
+	const Profile &m = *GetProfile( WEAPON_MP5 ), &sg = *GetProfile( WEAPON_SHOTGUN );
+	State s;
+
+	// resting (first shot after reset) and maximum (accuracy at accMin)
+	ResetState( g, s );
+	Check( Near( NextSpread( g, FireMode::Primary, s, STILL ), 0.0100f ) && Near( NextSpread( g, FireMode::Primary, s, DUCK ), 0.0075f )
+		&& Near( NextSpread( g, FireMode::Primary, s, RUN ), 0.0165f ) && Near( NextSpread( g, FireMode::Primary, s, AIR ), 0.1000f ), "table: Glock primary resting" );
+	Check( Near( NextSpread( g, FireMode::Secondary, s, STILL ), 0.0300f ) && Near( NextSpread( g, FireMode::Secondary, s, DUCK ), 0.0095f )
+		&& Near( NextSpread( g, FireMode::Secondary, s, RUN ), 0.0185f ) && Near( NextSpread( g, FireMode::Secondary, s, AIR ), 0.1200f ), "table: Glock secondary resting" );
+	s.accuracy = 0.0f; s.age = 0.0f;	// clamps to accMin 0.6
+	Check( Near( NextSpread( g, FireMode::Primary, s, STILL ), 0.0400f ) && Near( NextSpread( g, FireMode::Primary, s, DUCK ), 0.0300f )
+		&& Near( NextSpread( g, FireMode::Primary, s, RUN ), 0.0660f ) && Near( NextSpread( g, FireMode::Primary, s, AIR ), 0.4000f ), "table: Glock primary maximum" );
+	Check( Near( NextSpread( g, FireMode::Secondary, s, STILL ), 0.1200f ) && Near( NextSpread( g, FireMode::Secondary, s, DUCK ), 0.0380f )
+		&& Near( NextSpread( g, FireMode::Secondary, s, RUN ), 0.0740f ) && Near( NextSpread( g, FireMode::Secondary, s, AIR ), 0.4800f ), "table: Glock secondary maximum" );
+
+	ResetState( py, s );
+	Check( Near( NextSpread( py, FireMode::Primary, s, STILL ), 0.0130f ) && Near( NextSpread( py, FireMode::Primary, s, DUCK ), 0.0115f )
+		&& Near( NextSpread( py, FireMode::Primary, s, RUN ), 0.0250f ) && Near( NextSpread( py, FireMode::Primary, s, AIR ), 0.1500f ), "table: Python resting" );
+	s.accuracy = 0.0f; s.age = 0.0f;
+	Check( Near( NextSpread( py, FireMode::Primary, s, STILL ), 0.0585f ) && Near( NextSpread( py, FireMode::Primary, s, DUCK ), 0.05175f )
+		&& Near( NextSpread( py, FireMode::Primary, s, RUN ), 0.1125f ) && Near( NextSpread( py, FireMode::Primary, s, AIR ), 0.6750f ), "table: Python maximum" );
+
+	// MP5 ground: 0 then 0.0182 .. 0.0296, then 0.0300 from the 10th shot
+	const float mp5Expect[] = { 0.0f, 0.0182f, 0.0187f, 0.0196f, 0.0209f, 0.0225f, 0.0245f, 0.0269f, 0.0296f, 0.0300f, 0.0300f };
+	bool ok = true;
+	ResetState( m, s );
+	for( int i = 0; i < 11; i++ )
+	{
+		float sp = NextSpread( m, FireMode::Primary, s, STILL );
+		if( !Near( sp, mp5Expect[i], 0.00006f ))
+			ok = false;
+		s.shots = i + 1 > 15 ? 15 : i + 1;
+		s.age = 0.0f;
+	}
+	Check( ok, "table: MP5 ground spread by shot 0..10" );
+	s.shots = 15; s.age = 0.0f;
+	Check( Near( NextSpread( m, FireMode::Primary, s, AIR ), 0.1500f ) && Near( NextSpread( m, FireMode::Primary, s, RUN ), 0.0450f )
+		&& Near( NextSpread( m, FireMode::Primary, s, DUCK ), 0.0150f ), "table: MP5 maximum air 0.15, TF moving 0.045, ducking 0.015" );
+	ResetState( m, s );
+	s.shots = 1; s.age = 0.0f;
+	Check( Near( NextSpread( m, FireMode::Primary, s, AIR ), 5.0f * 0.0182f, 0.0003f ), "table: MP5 air is x5 of ground" );
+
+	ResetState( sg, s );
+	Check( Near( NextSpread( sg, FireMode::Primary, s, STILL ), 0.0675f ) && Near( NextSpread( sg, FireMode::Secondary, s, STILL ), 0.1345f, 0.0002f ), "table: Shotgun resting primary 0.0675, secondary 0.1345" );
+	float ratio = NextSpread( sg, FireMode::Secondary, s, STILL ) / NextSpread( sg, FireMode::Primary, s, STILL );
+	Check( Near( ratio, 1.992f, 0.001f ), "table: Shotgun secondary/primary ratio 1.992 (criterion 9)" );
+	Check( Near( NextSpread( sg, FireMode::Primary, s, RUN ), 0.10125f ) && Near( NextSpread( sg, FireMode::Primary, s, DUCK ), 0.03375f )
+		&& Near( NextSpread( sg, FireMode::Primary, s, AIR ), 0.1350f ), "table: Shotgun TF extension moving x1.5, ducking x0.5, air x2" );
+	Check( Near( NextSpread( sg, FireMode::Secondary, s, RUN ) / NextSpread( sg, FireMode::Primary, s, RUN ), ratio, 0.0005f )
+		&& Near( NextSpread( sg, FireMode::Secondary, s, AIR ) / NextSpread( sg, FireMode::Primary, s, AIR ), ratio, 0.0005f ), "table: Shotgun secondary keeps its ratio in every state" );
+
+	// criterion 8: Glock secondary > primary in every tier at resting accuracy
+	ResetState( g, s );
+	const Movement states[4] = { STILL, DUCK, RUN, AIR };
+	bool secWider = true;
+	for( int i = 0; i < 4; i++ )
+		if( !( NextSpread( g, FireMode::Secondary, s, states[i] ) > NextSpread( g, FireMode::Primary, s, states[i] )))
+			secWider = false;
+	Check( secWider, "table: Glock secondary > primary in all four tiers (criterion 8)" );
+
+	// criteria 2-4 ordering at resting accuracy for the pistols and the shotgun, on the second shot for MP5
+	const Profile *profs[4] = { &g, &py, &m, &sg };
+	bool order = true;
+	for( int i = 0; i < 4; i++ )
+	{
+		ResetState( *profs[i], s );
+		if( profs[i]->kind == ProfileKind::Shots ) { s.shots = 1; s.age = 0.0f; }
+		float duck = NextSpread( *profs[i], FireMode::Primary, s, DUCK );
+		float stand = NextSpread( *profs[i], FireMode::Primary, s, STILL );
+		Movement walkMv = { true, false, 96.0f };
+		float walk = NextSpread( *profs[i], FireMode::Primary, s, walkMv );
+		float run = NextSpread( *profs[i], FireMode::Primary, s, RUN );
+		float air = NextSpread( *profs[i], FireMode::Primary, s, AIR );
+		if( !( duck < stand && stand < walk && walk < run && run < air ))
+			order = false;
+	}
+	Check( order, "table: crouched < standing < walking < running < airborne for every weapon (criteria 2-4)" );
+}
+
+static void TestSequences( void )
+{
+	const Profile &g = *GetProfile( WEAPON_GLOCK ), &py = *GetProfile( WEAPON_PYTHON ), &m = *GetProfile( WEAPON_MP5 );
+	State s;
+	float out[40];
+
+	// Glock secondary 10 shots at 0.2 s
+	ResetState( g, s );
+	FireBurst( g, FireMode::Secondary, s, STILL, 10, 0.2f, 1, out );
+	Check( Near( out[0], 0.03f ) && out[9] > out[8] && Near( out[9], 0.12f, 0.0005f ), "sequence: Glock secondary reaches the 0.1200 maximum by shot 10" );
+	bool mono = true;
+	for( int i = 1; i < 10; i++ )
+		if( out[i] < out[i - 1] - 0.0001f ) mono = false;
+	Check( mono, "sequence: Glock secondary spread rises monotonically" );
+	State rec = s;
+	AdvanceAge( rec, 1.42f );
+	Check( Near( NextAccuracy( g, rec ), 0.9f, 0.002f ), "sequence: Glock recovers to 0.9 at 1.42 s" );
+	rec = s;
+	AdvanceAge( rec, 0.7f );
+	float partial = NextAccuracy( g, rec );
+	Check( partial > 0.6f + 0.05f && partial < 0.9f - 0.05f, "sequence: Glock partial recovery at 0.7 s is partial" );
+
+	// Glock primary 17 shots at 0.3 s: widens, never reaches the maximum in a magazine (OQ-A2)
+	ResetState( g, s );
+	FireBurst( g, FireMode::Primary, s, STILL, 17, 0.3f, 1, out );
+	mono = true;
+	for( int i = 1; i < 17; i++ )
+		if( out[i] < out[i - 1] - 0.00005f ) mono = false;
+	Check( mono && out[16] > out[0] + 0.005f && out[16] < 0.0400f, "sequence: Glock primary widens slightly, below the maximum within a magazine (OQ-A2)" );
+
+	// Python at 0.75 s stays at the resting spread (OQ-A2)
+	ResetState( py, s );
+	FireBurst( py, FireMode::Primary, s, STILL, 6, 0.75f, 1, out );
+	bool flat = true;
+	for( int i = 0; i < 6; i++ )
+		if( !Near( out[i], 0.013f, 0.00005f ) ) flat = false;
+	Check( flat, "sequence: Python at 0.75 s stays at 0.0130 (OQ-A2)" );
+	// Python fired at 0.2 s does widen
+	ResetState( py, s );
+	FireBurst( py, FireMode::Primary, s, STILL, 3, 0.2f, 1, out );
+	Check( out[2] > out[0], "sequence: Python widens when fired faster than 0.4 s apart" );
+
+	// MP5 30 shots at 0.1 s
+	ResetState( m, s );
+	FireBurst( m, FireMode::Primary, s, STILL, 30, 0.1f, 1, out );
+	Check( Near( out[0], 0.0f ) && Near( out[29], 0.03f, 0.00005f ) && Near( out[9], 0.03f, 0.00005f ), "sequence: MP5 30 shots hit the 0.0300 cap from the 10th shot" );
+	State hold = s;
+	AdvanceAge( hold, 0.2f );
+	Check( Near( NextSpread( m, FireMode::Primary, hold, STILL ), 0.03f, 0.00005f ), "sequence: MP5 0.2 s pause is unchanged" );
+	hold = s;
+	AdvanceAge( hold, 0.6f );	// (0.6 - 0.4) / 0.0225 = 8.9 -> 8 decayed, kEff 7
+	Check( Near( NextSpread( m, FireMode::Primary, hold, STILL ), 0.0269f, 0.00006f ), "sequence: MP5 0.6 s pause is partial (kEff 7, 0.0269)" );
+	hold = s;
+	AdvanceAge( hold, 0.8f );	// 17 decayed >= 15 -> resting
+	Check( Near( NextSpread( m, FireMode::Primary, hold, STILL ), 0.0f ), "sequence: MP5 0.8 s pause is resting (spread 0)" );
+}
+
+static void TestFrameRate( void )
+{
+	const Profile &g = *GetProfile( WEAPON_GLOCK ), &m = *GetProfile( WEAPON_MP5 );
+	const int stepsPerInterval[] = { 3, 6, 14, 100 };	// 0.1 s split as 1/30 .. 1/1000 s frames (rounded to whole steps)
+	float refG[10], refM[10], g2[10], m2[10];
+	bool okG = true, okM = true;
+	for( int v = 0; v < 4; v++ )
+	{
+		State sg, sm;
+		ResetState( g, sg );
+		ResetState( m, sm );
+		FireBurst( g, FireMode::Secondary, sg, STILL, 10, 0.2f, stepsPerInterval[v], v == 0 ? refG : g2 );
+		FireBurst( m, FireMode::Primary, sm, STILL, 10, 0.1f, stepsPerInterval[v], v == 0 ? refM : m2 );
+		if( v == 0 )
+			continue;
+		for( int i = 0; i < 10; i++ )
+		{
+			if( fabsf( g2[i] - refG[i] ) > 0.0011f ) okG = false;
+			if( fabsf( m2[i] - refM[i] ) > 0.000001f ) okM = false;
+		}
+	}
+	Check( okG, "frame rate: Glock secondary burst identical across 30/60/144/1000 Hz stepping (0.001)" );
+	Check( okM, "frame rate: MP5 burst identical across 30/60/144/1000 Hz stepping (1e-6)" );
+}
+
+static void TestHelpers( void )
+{
+	State s = { 0.5f, 0, 9.5f };
+	AdvanceAge( s, -1.0f );
+	Check( Near( s.age, 9.5f ), "AdvanceAge negative ignored" );
+	AdvanceAge( s, 0.0f );
+	Check( Near( s.age, 9.5f ), "AdvanceAge zero ignored" );
+	AdvanceAge( s, 5.0f );
+	Check( Near( s.age, kAgeCap ), "AdvanceAge caps at 10" );
+	Check( Near( Quantize( 0.12345f ), 0.123f, 0.00001f ), "Quantize 0.12345 -> 0.123" );
+	Check( Near( Quantize( 0.12355f ), 0.124f, 0.00001f ), "Quantize 0.12355 -> 0.124" );
+	Check( Near( Quantize( Quantize( 0.12355f )), Quantize( 0.12355f ), 0.000001f ), "Quantize idempotent" );
+
+	State r;
+	ResetState( *GetProfile( WEAPON_GLOCK ), r );
+	Check( Near( r.accuracy, 0.9f ) && r.shots == 0 && Near( r.age, kAgeCap ), "ResetState pistol" );
+	ResetState( *GetProfile( WEAPON_MP5 ), r );
+	Check( Near( r.accuracy, 0.0f ) && r.shots == 0 && Near( r.age, kAgeCap ), "ResetState shots" );
+	ResetState( *GetProfile( WEAPON_SHOTGUN ), r );
+	Check( r.shots == 0 && Near( r.age, kAgeCap ), "ResetState fixed" );
+
+	Movement walk = { true, false, 96.0f }, slow = { true, false, 0.5f };
+	Check( !strcmp( TierName( AIR ), "air" ) && !strcmp( TierName( RUN ), "move" ) && !strcmp( TierName( walk ), "walk" )
+		&& !strcmp( TierName( DUCK ), "duck" ) && !strcmp( TierName( STILL ), "stand" ) && !strcmp( TierName( slow ), "stand" ), "TierName all tiers" );
+}
+
+static void AccuracySelfTest_f( void )
+{
+	g_passed = g_failed = 0;
+	TestGetProfile();
+	TestTierBase();
+	TestNextAccuracyPistol();
+	TestNextAccuracyShots();
+	TestConsumeShot();
+	TestProfileTable();
+	TestSequences();
+	TestFrameRate();
+	TestHelpers();
+	gEngfuncs.Con_Printf( "tf_accuracy_selftest: %d passed, %d failed\n", g_passed, g_failed );
+}
+
+void TF_Accuracy_RegisterSelfTest( void )
+{
+	gEngfuncs.pfnAddCommand( "tf_accuracy_selftest", AccuracySelfTest_f );
+}
+
+#endif // TF_DEV_TESTS
