@@ -118,8 +118,8 @@ void GameEventUtils::CreateTracer(int entIndex, bool isLocal, const matrix3x3 &c
 		break;
 	default:
 	{
-		const cvar_t *hand = gEngfuncs.pfnGetCvarPointer( "cl_righthand" );
-		muzzle = tf_tracer::EyeFallbackMuzzle( eye, forward, right, up, isLocal && hand && hand->value != 0.0f );
+		// TF (P11g): the mirrored CS view model is drawn on the right, so the fallback is on the right for every shooter
+		muzzle = tf_tracer::EyeFallbackMuzzle( eye, forward, right, up, false );
 		sourceName = "eye";
 		break;
 	}
