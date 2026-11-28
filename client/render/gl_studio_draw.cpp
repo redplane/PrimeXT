@@ -1518,6 +1518,45 @@ void CStudioModelRenderer :: StudioCalcAttachments( matrix3x4 bones[] )
 		if( i < 4 ) e->attachment[i] = att[i].origin;
 		att[i].dir = (att[i].origin - p1).Normalize(); // forward vec
 	}
+
+	// P11e: remember where the barrel tip is drawn, relative to the rendered view. The event rebuilds the point from the
+	// current eye, so the tracer does not lag during a fast turn.
+	if(( m_iDrawModelType == DRAWSTUDIO_VIEWMODEL || m_iDrawModelType == DRAWSTUDIO_RUNEVENTS ) && m_pStudioHeader->numattachments > 0 && e == GET_VIEWMODEL())
+	{
+		const Vector d = att[0].origin - GetVieworg();
+		m_vmMuzzleRel = Vector( DotProduct( d, GetVForward()), DotProduct( d, GetVRight()), DotProduct( d, GetVUp()));
+		m_vmMuzzleFrame = tr.realframecount;
+	}
+}
+
+bool CStudioModelRenderer :: StudioGetViewModelMuzzleRel( Vector &rel, int &ageFrames ) const
+{
+	if( m_vmMuzzleFrame <= 0 )
+	{
+		ageFrames = -1;
+		return false;
+	}
+
+	rel = m_vmMuzzleRel;
+	ageFrames = tr.realframecount - m_vmMuzzleFrame;
+	return true;
+}
+
+bool CStudioModelRenderer :: StudioGetWeaponMuzzle( const cl_entity_t *ent, Vector &pos, int &ageFrames )
+{
+	ageFrames = -1;
+
+	if( !ent || ent->modelhandle == INVALID_HANDLE )
+		return false;
+
+	ModelInstance_t *inst = &m_ModelInstances[ent->modelhandle];
+
+	if( inst->weaponMuzzleFrame <= 0 )
+		return false;
+
+	pos = inst->weaponMuzzle;
+	ageFrames = tr.realframecount - inst->weaponMuzzleFrame;
+	return true;
 }
 
 /*
@@ -2402,6 +2441,18 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 			m_pStudioHeader = (studiohdr_t *)IEngineStudio.Mod_Extradata( pweaponmodel );
 
 			StudioMergeBones( m_pModelInstance->m_protationmatrix, m_pModelInstance->m_pwpnbones, m_pModelInstance->m_pbones, pweaponmodel, RI->currentmodel );
+
+			// P11e: the weapon (p_) model's attachment 0 is its muzzle (asset convention); without one use the body's attachment 0
+			{
+				mstudioattachment_t *pwa = (mstudioattachment_t *)((byte *)m_pStudioHeader + m_pStudioHeader->attachmentindex);
+
+				if( m_pStudioHeader->numattachments > 0 && pwa[0].bone >= 0 && pwa[0].bone < m_pStudioHeader->numbones )
+					m_pModelInstance->weaponMuzzle = m_pModelInstance->m_pwpnbones[pwa[0].bone].VectorTransform( Vector( pwa[0].org ));
+				else
+					m_pModelInstance->weaponMuzzle = m_pModelInstance->attachment[0].origin;
+
+				m_pModelInstance->weaponMuzzleFrame = tr.realframecount;
+			}
 
 			mposetobone_t *m = pweaponmodel->poseToBone;
 

@@ -405,6 +405,10 @@ private:
 		Vector			m_weaponpos[MAXSTUDIOBONES];
 		GLfloat			m_glmatrix[16];
 
+		// P11e: world position of the weapon (p_) model's attachment 0 (the muzzle) and the frame it was computed
+		Vector			weaponMuzzle;
+		int			weaponMuzzleFrame;	// tr.realframecount, 0 = never
+
 		unsigned int		cached_frame;			// to avoid compute bones more than once per frame
 		unsigned int		visframe;				// model is visible this frame
 	};
@@ -544,6 +548,10 @@ private:
 	cvar_t			*m_pCvarHiModels;	// Use high quality models?	
 	cvar_t			*m_pCvarDrawViewModel;
 	cvar_t			*m_pCvarHand;	// handness
+
+	// P11e: the view model's muzzle (attachment 0) relative to the rendered view, for the bullet tracer
+	Vector			m_vmMuzzleRel;
+	int			m_vmMuzzleFrame;	// tr.realframecount when it was stored, 0 = never
 	cvar_t			*m_pCvarViewmodelFov;
 	cvar_t			*m_pCvarViewmodelZNear;
 	cvar_t			*m_pCvarCompatible;
@@ -619,6 +627,10 @@ public:
 	void	StudioGetAttachment(const cl_entity_t *ent, int iAttachment, Vector *pos, Vector *ang, Vector *dir);
 
 	int		StudioGetAttachmentNumber(const cl_entity_t *ent, const char *attachment);
+
+	// P11e: muzzle positions for the bullet tracer
+	bool	StudioGetViewModelMuzzleRel( Vector &rel, int &ageFrames ) const;
+	bool	StudioGetWeaponMuzzle( const cl_entity_t *ent, Vector &pos, int &ageFrames );
 
 	void	StudioSetBonesExternal(const cl_entity_t *ent, const Vector pos[], const Radian ang[]);
 
@@ -732,6 +744,18 @@ inline void R_StudioClearLightCache( void )
 inline void R_StudioAttachmentPosAng( const cl_entity_t *ent, int num, Vector *pos, Vector *ang )
 {
 	g_StudioRenderer.StudioGetAttachment( ent, num, pos, ang, NULL );
+}
+
+// P11e: the view model's attachment 0 (the muzzle) relative to the rendered view (forward, right, up), and its age in frames
+inline bool R_StudioGetViewModelMuzzleRel( Vector &rel, int &ageFrames )
+{
+	return g_StudioRenderer.StudioGetViewModelMuzzleRel( rel, ageFrames );
+}
+
+// P11e: world position of the weapon (p_) model's muzzle of a player entity, and its age in frames
+inline bool R_StudioGetWeaponMuzzle( const cl_entity_t *ent, Vector &pos, int &ageFrames )
+{
+	return g_StudioRenderer.StudioGetWeaponMuzzle( ent, pos, ageFrames );
 }
 
 inline void R_StudioAttachmentPosDir( const cl_entity_t *ent, int num, Vector *pos, Vector *dir )
