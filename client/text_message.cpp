@@ -161,23 +161,23 @@ int CHudTextMessage::MsgFunc_TextMsg( const char *pszName, int iSize, void *pbuf
 
 	int msg_dest = READ_BYTE();
 
-	static char szBuf[6][128];
-	char *msg_text = LookupString( READ_STRING(), &msg_dest );
-	msg_text = strcpy( szBuf[0], msg_text );
+	char szBuf[6][128];
+	char *msg_text = szBuf[0];
+
+	// copy every server-supplied string with a bound: LookupString can return a string of any length
+	Q_strncpy( szBuf[0], LookupString( READ_STRING(), &msg_dest ), sizeof( szBuf[0] ));
 
 	// keep reading strings and using C format strings for subsituting the strings into the localised text string
-	char *sstr1 = LookupString( READ_STRING() );
-	sstr1 = strcpy( szBuf[1], sstr1 );
-	StripEndNewlineFromString( sstr1 );  // these strings are meant for subsitution into the main strings, so cull the automatic end newlines
-	char *sstr2 = LookupString( READ_STRING() );
-	sstr2 = strcpy( szBuf[2], sstr2 );
-	StripEndNewlineFromString( sstr2 );
-	char *sstr3 = LookupString( READ_STRING() );
-	sstr3 = strcpy( szBuf[3], sstr3 );
-	StripEndNewlineFromString( sstr3 );
-	char *sstr4 = LookupString( READ_STRING() );
-	sstr4 = strcpy( szBuf[4], sstr4 );
-	StripEndNewlineFromString( sstr4 );
+	for( int i = 1; i <= 4; i++ )
+	{
+		Q_strncpy( szBuf[i], LookupString( READ_STRING() ), sizeof( szBuf[i] ));
+		StripEndNewlineFromString( szBuf[i] );  // these strings are meant for subsitution into the main strings, so cull the automatic end newlines
+	}
+
+	char *sstr1 = szBuf[1];
+	char *sstr2 = szBuf[2];
+	char *sstr3 = szBuf[3];
+	char *sstr4 = szBuf[4];
 	char *psz = szBuf[5];
 
 	switch ( msg_dest )
@@ -188,7 +188,7 @@ int CHudTextMessage::MsgFunc_TextMsg( const char *pszName, int iSize, void *pbuf
 		break;
 	case HUD_PRINTNOTIFY:
 		psz[0] = 1;  // mark this message to go into the notify buffer
-		Q_snprintf( psz + 1, sizeof( szBuf[5] ), msg_text, sstr1, sstr2, sstr3, sstr4 );
+		Q_snprintf( psz + 1, sizeof( szBuf[5] ) - 1, msg_text, sstr1, sstr2, sstr3, sstr4 );
 		ConsolePrint( ConvertCRtoNL( psz ) );
 		break;
 

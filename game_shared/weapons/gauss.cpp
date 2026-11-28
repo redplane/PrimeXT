@@ -392,7 +392,8 @@ void CGaussWeaponContext::Fire( Vector vecOrigSrc, Vector vecDir, float flDamage
 	// This reliable event is used to stop the spinning sound
 	// It's delayed by a fraction of second to make sure it is delayed by 1 frame on the client
 	// It's sent reliably anyway, which could lead to other delays
-	params.flags = WeaponEventFlags::NotHost | WeaponEventFlags::Reliable;
+	// Global: players outside the PAS must also get the stop event, or the spin sound never ends
+	params.flags = WeaponEventFlags::NotHost | WeaponEventFlags::Reliable | WeaponEventFlags::Global;
 	params.eventindex = m_usGaussFire;
 	params.delay = 0.01f;
 	params.origin = m_pLayer->GetGunPosition();

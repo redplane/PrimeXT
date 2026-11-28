@@ -402,7 +402,7 @@ void GetSequenceInfo( void *pmodel, int sequence, float *pflFrameRate, float *pf
 
 	mstudioseqdesc_t *pseqdesc;
 
-	if( sequence >= pstudiohdr->numseq )
+	if( sequence < 0 || sequence >= pstudiohdr->numseq )
 	{
 		*pflFrameRate = 0.0f;
 		*pflGroundSpeed = 0.0f;
@@ -431,7 +431,7 @@ int GetSequenceFlags( void *pmodel, int sequence )
 	
 	pstudiohdr = (studiohdr_t *)pmodel;
 
-	if( !pstudiohdr || sequence >= pstudiohdr->numseq )
+	if( !pstudiohdr || sequence < 0 || sequence >= pstudiohdr->numseq )
 		return 0;
 
 	mstudioseqdesc_t *pseqdesc;
@@ -444,7 +444,7 @@ int GetAnimationEvent( void *pmodel, int sequence, MonsterEvent_t *pMonsterEvent
 {
 	studiohdr_t *pstudiohdr = (studiohdr_t *)pmodel;
 
-	if( !pstudiohdr || sequence >= pstudiohdr->numseq || !pMonsterEvent )
+	if( !pstudiohdr || sequence < 0 || sequence >= pstudiohdr->numseq || !pMonsterEvent )
 		return 0;
 
 	int events = 0;
@@ -538,7 +538,7 @@ float SetBlending( void *pmodel, int sequence, byte *blending, int iBlender, flo
 {
 	studiohdr_t *pstudiohdr;
 	
-	if( !( pstudiohdr = (studiohdr_t *)pmodel ))
+	if( !( pstudiohdr = (studiohdr_t *)pmodel ) || sequence < 0 || sequence >= pstudiohdr->numseq )
 		return flValue;
 
 	mstudioseqdesc_t *pseqdesc;

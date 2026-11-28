@@ -403,12 +403,13 @@ void CHalfLifeMultiplay :: InitHUD( CBasePlayer *pl )
 
 	// sending just one score makes the hud scoreboard active;  otherwise
 	// it is just disabled for single play
-	MESSAGE_BEGIN( MSG_ONE, gmsgScoreInfo, NULL, pl->edict() );
+	// send it to everyone so other clients drop a departed player's score from this slot
+	MESSAGE_BEGIN( MSG_ALL, gmsgScoreInfo );
 		WRITE_BYTE( ENTINDEX(pl->edict()) );
+		WRITE_SHORT( (int)pl->pev->frags );
+		WRITE_SHORT( pl->m_iDeaths );
 		WRITE_SHORT( 0 );
-		WRITE_SHORT( 0 );
-		WRITE_SHORT( 0 );
-		WRITE_SHORT( 0 );
+		WRITE_SHORT( GetTeamIndex( pl->m_szTeamName ) + 1 );
 	MESSAGE_END();
 
 	SendMOTDToClient( pl->edict() );
@@ -672,7 +673,7 @@ void CHalfLifeMultiplay::DeathNotice( CBasePlayer *pVictim, entvars_t *pKiller, 
 			}
 		}
 	}
-	else
+	else if ( pevInflictor )
 	{
 		killer_weapon_name = STRING( pevInflictor->classname );
 	}
@@ -1197,7 +1198,7 @@ int ReloadMapCycleFile( char *filename, mapcycle_t *cycle )
 			if ( strlen( szToken ) <= 0 )
 				break;
 
-			strcpy( szMap, szToken );
+			Q_strncpy( szMap, szToken, sizeof( szMap ));
 
 			// Any more tokens on this line?
 			if ( COM_TokenWaiting( pFileList ) )
@@ -1206,7 +1207,7 @@ int ReloadMapCycleFile( char *filename, mapcycle_t *cycle )
 				if ( strlen( szToken ) > 0 )
 				{
 					hasbuffer = 1;
-					strcpy( szBuffer, szToken );
+					Q_strncpy( szBuffer, szToken, sizeof( szBuffer ));
 				}
 			}
 

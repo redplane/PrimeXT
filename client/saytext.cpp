@@ -196,7 +196,8 @@ void CHudSayText :: SayTextPrint( const char *pszBuf, int iBufSize, int clientIn
 		}
 	}
 
-	Q_strncpy( g_szLineBuffer[i], pszBuf, Q_max( iBufSize - 1, MAX_CHARS_PER_LINE - 1 ));
+	// the destination size is the whole buffer (strlcpy semantics); a longer SayText is truncated
+	Q_strncpy( g_szLineBuffer[i], pszBuf, Q_min( iBufSize, MAX_CHARS_PER_LINE ));
 
 	// make sure the text fits in one line
 	EnsureTextFitsInOneLineAndWrapIfHaveTo( i );
@@ -297,14 +298,14 @@ void CHudSayText :: EnsureTextFitsInOneLineAndWrapIfHaveTo( int line )
 					int remaininglen = Q_strlen( last_break );
 
 					if(( linelen - remaininglen ) <= MAX_CHARS_PER_LINE )
-						Q_strcat( g_szLineBuffer[j], last_break );
+						Q_strncat( g_szLineBuffer[j], last_break, sizeof( g_szLineBuffer[j] ));
 				}
 				else
 				{
 					if(( Q_strlen( g_szLineBuffer[j] ) - Q_strlen( last_break ) - 2 ) < MAX_CHARS_PER_LINE )
 					{
-						Q_strcat( g_szLineBuffer[j], " " );
-						Q_strcat( g_szLineBuffer[j], last_break );
+						Q_strncat( g_szLineBuffer[j], " ", sizeof( g_szLineBuffer[j] ));
+						Q_strncat( g_szLineBuffer[j], last_break, sizeof( g_szLineBuffer[j] ));
 					}
 				}
 

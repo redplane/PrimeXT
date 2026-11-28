@@ -279,7 +279,7 @@ void CBreakable::MaterialSoundRandom( edict_t *pEdict, Materials soundMaterial, 
 
 void CBreakable::Precache( void )
 {
-	const char *pGibName;
+	const char *pGibName = NULL;
 
 	switch (m_Material) 
 	{
@@ -339,7 +339,9 @@ void CBreakable::Precache( void )
 	if ( m_iszGibModel )
 		pGibName = STRING(m_iszGibModel);
 
-	m_idShard = PRECACHE_MODEL( (char *)pGibName );
+	// an unknown material leaves no gib model: do not precache garbage
+	if ( pGibName )
+		m_idShard = PRECACHE_MODEL( (char *)pGibName );
 
 	// Precache the spawn item's data
 	if ( m_iszSpawnObject )

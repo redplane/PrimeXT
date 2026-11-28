@@ -55,7 +55,7 @@ void CMultiMaster :: KeyValue( KeyValueData *pkvd )
 		{
 			char tmp[128];
 			
-			UTIL_StripToken( pkvd->szKeyName, tmp );
+			UTIL_StripToken( pkvd->szKeyName, tmp, sizeof( tmp ));
 			m_iTargetName[m_cTargets] = ALLOC_STRING( tmp );
 			m_iTargetState[m_cTargets] = GetStateForString( pkvd->szValue );
 			m_cTargets++;

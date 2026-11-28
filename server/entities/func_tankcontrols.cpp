@@ -58,7 +58,7 @@ void CFuncTankControls :: KeyValue( KeyValueData *pkvd )
 		// add this field to the target list
 		// this assumes that additional fields are targetnames and their values are delay values.
 		char tmp[128];
-		UTIL_StripToken( pkvd->szKeyName, tmp );
+		UTIL_StripToken( pkvd->szKeyName, tmp, sizeof( tmp ));
 		m_iTankName[m_cTanks] = ALLOC_STRING( tmp );
 		m_cTanks++;
 		pkvd->fHandled = TRUE;

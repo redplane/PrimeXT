@@ -38,7 +38,7 @@ void CSwitcher :: KeyValue( KeyValueData *pkvd )
 		{
 			// only unhandled keys are custom target entries.
 			char tmp[128];
-			UTIL_StripToken(pkvd->szKeyName, tmp);
+			UTIL_StripToken( pkvd->szKeyName, tmp, sizeof( tmp ));
 			m_iTargetName[m_cTargets] = ALLOC_STRING(tmp);
 			m_iTargetOrder[m_cTargets] = Q_atoi(pkvd->szValue);
 			m_cTargets++;

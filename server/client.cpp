@@ -125,7 +125,18 @@ void ClientDisconnect( edict_t *pEdict )
 	// since the edict doesn't get deleted, fix it so it doesn't interfere.
 	pEntity->pev->takedamage = DAMAGE_NO;// don't attract autoaim
 	pEntity->pev->solid = SOLID_NOT;// nonsolid
+	pEntity->pev->effects = 0;// clear any effects (flashlight, dlight)
+	// the engine does not clear flags before ClientConnect, so the next client in this slot would inherit them
+	pEntity->pev->flags = 0;
 	pEntity->RelinkEntity( TRUE );
+
+	if ( pEntity->IsPlayer() )
+	{
+		CBasePlayer *pl = (CBasePlayer *)pEntity;
+
+		if ( pl->HasNamedPlayerItem( "weapon_satchel" ))
+			DeactivateSatchels( pl );
+	}
 
 	g_pGameRules->ClientDisconnected( pEdict );
 }
@@ -491,6 +502,13 @@ void ClientCommand( edict_t *pEntity )
 		strncpy( command, pcmd, 127 );
 		command[127] = '\0';
 
+		// the text is echoed to the client and used there as a printf format string: neutralise '%'
+		for( char *pPercent = command; *pPercent; pPercent++ )
+		{
+			if( *pPercent == '%' )
+				*pPercent = ' ';
+		}
+
 		// tell the user they entered an unknown command
 		ClientPrint( &pEntity->v, HUD_PRINTCONSOLE, UTIL_VarArgs( "Unknown command: %s\n", command ) );
 	}
@@ -604,7 +622,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 			continue;
 		
 		// Clients aren't necessarily initialized until ClientPutInServer()
-		if ( i < clientMax || !pEdictList[i].pvPrivateData )
+		if (( i > 0 && i <= clientMax ) || !pEdictList[i].pvPrivateData )
 			continue;
 
 		pClass = CBaseEntity::Instance( &pEdictList[i] );
@@ -1826,18 +1844,18 @@ int GetHullBounds( int hullnumber, float *mins, float *maxs )
 	switch ( hullnumber )
 	{
 	case 0:				// Normal player
-		mins = VEC_HULL_MIN;
-		maxs = VEC_HULL_MAX;
+		VEC_HULL_MIN.CopyToArray( mins );
+		VEC_HULL_MAX.CopyToArray( maxs );
 		iret = 1;
 		break;
 	case 1:				// Crouched player
-		mins = VEC_DUCK_HULL_MIN;
-		maxs = VEC_DUCK_HULL_MAX;
+		VEC_DUCK_HULL_MIN.CopyToArray( mins );
+		VEC_DUCK_HULL_MAX.CopyToArray( maxs );
 		iret = 1;
 		break;
 	case 2:				// Point based hull
-		mins = Vector( 0, 0, 0 );
-		maxs = Vector( 0, 0, 0 );
+		g_vecZero.CopyToArray( mins );
+		g_vecZero.CopyToArray( maxs );
 		iret = 1;
 		break;
 	}

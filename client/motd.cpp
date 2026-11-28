@@ -116,7 +116,7 @@ int CHudMOTD :: MsgFunc_MOTD( const char *pszName, int iSize, void *pbuf )
 	BEGIN_READ( pszName, pbuf, iSize );
 
 	int is_finished = READ_BYTE();
-	Q_strcat( m_szMOTD, READ_STRING( ));
+	Q_strncat( m_szMOTD, READ_STRING( ), sizeof( m_szMOTD ));
 
 	if( is_finished )
 	{
