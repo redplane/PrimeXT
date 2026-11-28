@@ -165,3 +165,15 @@ bool DetectShot( ShotTracker &t, const LocalAccuracySample &s )
 }
 
 }
+
+namespace crosshair_math
+{
+
+float MinRadiusPx( float dotPx, float thicknessPx, float scale )
+{
+	const float fixedMin = kMinRadius * scale;
+	const float clearOfDot = dotPx * 0.5f + thicknessPx + 2.0f;
+	return fixedMin > clearOfDot ? fixedMin : clearOfDot;
+}
+
+}

@@ -86,6 +86,9 @@ static void TestLineLength( void )
 
 static void TestMath( void )
 {
+	Check( Near( MinRadiusPx( 4.5f, 2.25f, 2.25f ), 11.25f ), "MinRadiusPx default at 1080p = 11.25 px" );
+	Check( Near( MinRadiusPx( 4.5f, 2.25f, 1.5f ), 7.5f ), "MinRadiusPx scales with height (720p = 7.5 px)" );
+	Check( Near( MinRadiusPx( 18.0f, 22.5f, 2.25f ), 33.5f ) && MinRadiusPx( 18.0f, 22.5f, 2.25f ) > 11.25f, "MinRadiusPx never inside a big dot and ring" );
 	Check( Near( SpreadToPixels( 0.0f, 73.74f, 1080 ), 0.0f ), "SpreadToPixels spread 0 -> 0" );
 	Check( Near( SpreadToPixels( 0.75f, 73.74f, 1080 ), 540.0f, 0.5f ), "SpreadToPixels 0.75 at fovY 73.74, H 1080 -> 540" );
 	Check( Near( SpreadToPixels( 0.1f, 73.74f, 2160 ), 2.0f * SpreadToPixels( 0.1f, 73.74f, 1080 ), 0.01f ), "SpreadToPixels doubling H doubles px" );
