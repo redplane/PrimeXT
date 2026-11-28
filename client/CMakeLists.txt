@@ -10,7 +10,6 @@ list(APPEND CLDLL_SOURCES
 	"ammo.cpp"
 	"ammo_secondary.cpp"
 	"ammohistory.cpp"
-	"battery.cpp"
 	"cdll_int.cpp"
 	"death.cpp"
 	"geiger.cpp"

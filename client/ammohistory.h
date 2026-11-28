@@ -42,7 +42,6 @@ public:
 	{
 		memset( rgWeapons, 0, sizeof rgWeapons );
 		memset( nullbits, 0, MAX_WEAPON_BYTES );
-		SetBits( nullbits[WEAPON_SUIT >> 3], BIT( WEAPON_SUIT & 7 ));
 		Reset();
 	}
 

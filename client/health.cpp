@@ -195,8 +195,8 @@ int CHudHealth::Draw( float flTime )
 	GetPainColor( r, g, b );
 	ScaleColors( r, g, b, a );
 
-	// Only draw health if we have the suit.
-	if (gHUD.HasWeapon( WEAPON_SUIT ))
+	// P11b: no suit needed, health is always drawn
+	// (block kept to leave the indentation unchanged)
 	{
 		HealthWidth = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).right - gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).left;
 		int CrossWidth = gHUD.GetSpriteRect( m_HUD_cross ).right - gHUD.GetSpriteRect( m_HUD_cross ).left;

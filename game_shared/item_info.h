@@ -23,7 +23,6 @@
 #define ITEM_FLAG_EXHAUSTIBLE		16 // A player can totally exhaust their ammo supply and lose this weapon
 
 #define WEAPON_NOCLIP			-1
-#define WEAPON_ALLWEAPONS		(~(1<<WEAPON_SUIT))
 
 // pre-defined vectors for weapon spread calculations
 #define VECTOR_CONE_1DEGREES	Vector( 0.00873, 0.00873, 0.00873 )

@@ -35,18 +35,14 @@ BOOL CItemLongJump::MyTouch( CBasePlayer *pPlayer )
 		return FALSE;
 	}
 
-	if ( pPlayer->HasWeapon( WEAPON_SUIT ))
-	{
-		pPlayer->m_fLongJump = TRUE;// player now has longjump module
+	// P11b: no suit needed and no HEV voice
+	pPlayer->m_fLongJump = TRUE;// player now has longjump module
 
-		g_engfuncs.pfnSetPhysicsKeyValue( pPlayer->edict(), "slj", "1" );
+	g_engfuncs.pfnSetPhysicsKeyValue( pPlayer->edict(), "slj", "1" );
 
-		MESSAGE_BEGIN( MSG_ONE, gmsgItemPickup, NULL, pPlayer->pev );
-			WRITE_STRING( STRING(pev->classname) );
-		MESSAGE_END();
+	MESSAGE_BEGIN( MSG_ONE, gmsgItemPickup, NULL, pPlayer->pev );
+		WRITE_STRING( STRING(pev->classname) );
+	MESSAGE_END();
 
-		EMIT_SOUND_SUIT( pPlayer->edict(), "!HEV_A1" );	// Play the longjump sound UNDONE: Kelly? correct sound?
-		return TRUE;		
-	}
-	return FALSE;
+	return TRUE;
 }

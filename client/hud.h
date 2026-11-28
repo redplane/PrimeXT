@@ -353,28 +353,6 @@ private:
 	struct cvar_s *m_HUD_saytext;
 	struct cvar_s *m_HUD_saytext_time;
 };
-
-//
-//-----------------------------------------------------
-//
-class CHudBattery: public CHudBase
-{
-public:
-	int Init( void );
-	int VidInit( void );
-	int Draw(float flTime);
-	int MsgFunc_Battery(const char *pszName,  int iSize, void *pbuf );
-
-private:
-	SpriteHandle m_hSprite1;
-	SpriteHandle m_hSprite2;
-	wrect_t *m_prc1;
-	wrect_t *m_prc2;
-	int m_iBat;
-	float m_fFade;
-	int m_iHeight;		// width of the battery innards
-};
-
 //
 //-----------------------------------------------------
 //
@@ -611,7 +589,6 @@ public:
 	CHudAmmo		m_Ammo;
 	CHudHealth	m_Health;
 	CHudGeiger	m_Geiger;
-	CHudBattery	m_Battery;
 	CHudTrain		m_Train;
 	CHudFlashlight	m_Flash;
 	CHudMinimap	m_Minimap;

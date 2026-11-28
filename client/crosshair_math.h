@@ -44,7 +44,6 @@ struct VisState
 	bool intermission;
 	bool observing;
 	bool hudHidden;		// HIDEHUD_WEAPONS or HIDEHUD_ALL
-	bool hasSuit;
 	bool hasWeapon;
 	bool zoomed;
 	bool hasZoomSprite;

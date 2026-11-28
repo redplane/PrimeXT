@@ -53,8 +53,17 @@ static void TestFind( void )
 	Check( mixed && mixed->kind == RemovedKind::HLWeapon, "Find: mixed case WEAPON_9mmHandgun" );
 	Check( Find( "WEAPON_9MMHANDGUN" ) != NULL && Find( "Ammo_357" ) != NULL, "Find: upper case and Ammo_357" );
 
+	const RemovedClass *suit = Find( "item_suit" ), *battery = Find( "item_battery" ), *suitMixed = Find( "ITEM_Suit" );
+	Check( suit && suit->kind == RemovedKind::HEVItem && battery && battery->kind == RemovedKind::HEVItem, "Find: item_suit and item_battery are HEVItem" );
+	Check( suitMixed && suitMixed->kind == RemovedKind::HEVItem, "Find: mixed case ITEM_Suit" );
+	int hev = 0;
+	for( int i = 0; i < Count(); i++ )
+		if( At( i )->kind == RemovedKind::HEVItem )
+			hev++;
+	Check( hev == 2, "Find: exactly 2 HEVItem rows" );
+
 	const char *kept[] = { "monster_tripmine", "monster_snark", "func_tankrocket", "rpg_rocket", "weaponbox", "cycler_weapon",
-		"weapon_question", "monster_human_grunt", "item_healthkit", "weapon_hkusp", "ammo_45acp", "weapon_9mm", "weapon_9mmhandgunx" };
+		"weapon_question", "monster_human_grunt", "item_healthkit", "item_longjump", "item_antidote", "item_security", "item_generic", "func_recharge", "func_healthcharger", "weapon_hkusp", "ammo_45acp", "weapon_9mm", "weapon_9mmhandgunx" };
 	bool allKept = true;
 	for( int i = 0; i < (int)( sizeof( kept ) / sizeof( kept[0] )); i++ )
 		if( Find( kept[i] ) != NULL )
@@ -65,7 +74,7 @@ static void TestFind( void )
 
 static void TestCountAndAt( void )
 {
-	Check( Count() == 30, "Count == 30 (P11b makes it 32)" );
+	Check( Count() == 32, "Count == 32 (17 weapons, 13 ammo, 2 HEV items)" );
 	Check( At( 0 ) != NULL && At( Count() - 1 ) != NULL, "At: first and last rows" );
 	Check( At( -1 ) == NULL && At( Count() ) == NULL, "At: out of range -> nullptr" );
 }
@@ -82,9 +91,11 @@ static void TestCounters( void )
 		&& RemovedCount( RemovedKind::HEVItem ) == 0 && RemovedTotal() == 3, "counters: 2 weapons, 1 ammo, 0 HEV, total 3" );
 	NoteRemoved( RemovedKind::HEVItem );
 	Check( RemovedCount( RemovedKind::HEVItem ) == 1, "counters: HEVItem counted" );
+	NoteRemoved( RemovedKind::HEVItem );
+	Check( RemovedCount( RemovedKind::HEVItem ) == 2 && RemovedTotal() == 5, "counters: two HEV items counted, total 5" );
 	NoteRemoved( (RemovedKind)99 );
 	NoteRemoved( (RemovedKind)-1 );
-	Check( RemovedTotal() == 4 && RemovedCount( (RemovedKind)99 ) == 0, "counters: out-of-range kind ignored" );
+	Check( RemovedTotal() == 5 && RemovedCount( (RemovedKind)99 ) == 0, "counters: out-of-range kind ignored" );
 	ResetCounters();
 	Check( RemovedTotal() == 0, "counters: reset again gives 0" );
 }
@@ -98,14 +109,14 @@ static void TestIntegrity( void )
 		for( int j = i + 1; j < Count(); j++ )
 			if( EqNoCase( a->classname, At( j )->classname ))
 				unique = false;
-		bool isWeapon = !strncmp( a->classname, "weapon_", 7 ), isAmmo = !strncmp( a->classname, "ammo_", 5 );
-		if( !isWeapon && !isAmmo )	// P11b adds the item_ prefix
+		bool isWeapon = !strncmp( a->classname, "weapon_", 7 ), isAmmo = !strncmp( a->classname, "ammo_", 5 ), isItem = !strncmp( a->classname, "item_", 5 );
+		if( !isWeapon && !isAmmo && !isItem )
 			prefix = false;
-		if(( isWeapon && a->kind != RemovedKind::HLWeapon ) || ( isAmmo && a->kind != RemovedKind::HLAmmo ))
+		if(( isWeapon && a->kind != RemovedKind::HLWeapon ) || ( isAmmo && a->kind != RemovedKind::HLAmmo ) || ( isItem && a->kind != RemovedKind::HEVItem ))
 			kindMatches = false;
 	}
 	Check( unique, "list integrity: no duplicate names (case-insensitive)" );
-	Check( prefix, "list integrity: every name starts with weapon_ or ammo_" );
+	Check( prefix, "list integrity: every name starts with weapon_, ammo_ or item_" );
 	Check( kindMatches, "list integrity: kind matches the prefix" );
 }
 

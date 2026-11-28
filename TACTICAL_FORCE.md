@@ -78,6 +78,23 @@ prediction contexts are gone. Weapon IDs 1-4 and 6-15 and the HL ammo IDs 1-12 a
   CS profiles of the old weapons live only in `client/tf_accuracy_selftest.cpp` as test fixtures.
 - With `TF_DEV_TESTS`: `tf_weapons_selftest` (client) checks the filter list.
 
+## HEV suit removed (P11b)
+
+There is no suit: `WEAPON_SUIT` is gone (weapon bit 63 is reserved, do not reuse it). Every player spawns with 100
+health and 0 armour, and the HUD, weapon selection and flashlight work from the first frame.
+
+- `item_suit` and `item_battery` are two `HEVItem` rows of the P11a map-filter list: refused at map load and at run
+  time, counted under "HEV items" in the developer log. Their classes were deleted.
+- All HEV voice is gone (`SetSuitUpdate`, the playlist, the `EMIT_*_SUIT` helpers, the death flatline).
+- The `Battery` user message is no longer registered or sent, and the client armour HUD (`CHudBattery`) is removed.
+- `func_recharge` stays in maps but only plays its deny sound. `func_healthcharger` and `item_healthkit` heal
+  anyone. `item_longjump`, `item_antidote`, `item_security` and `item_generic` work with no suit
+  (`SF_ONLY_IF_IN_SUIT` is ignored).
+- The "start with suit" flag on spawn points and "remove suit" on `player_weaponstrip` are ignored.
+  `RemoveAllItems( BOOL removeCycler )` has no suit parameter.
+- The geiger counter still clicks near radiation (an environmental cue, not HEV voice). Impulse 101 gives nothing yet
+  (P11c adds the loadout).
+
 ## Licence
 
 PrimeXT has no top-level LICENSE file; files carry their own headers (Valve HLSDK licence and GPLv3+).
