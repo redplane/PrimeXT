@@ -13,9 +13,10 @@ namespace tf_loadout
 {
 namespace
 {
-// OQ-P1 (approved): every spawn gives the USP with a full magazine (12, from the weapon) and 24 in reserve
+// P12c (OQ-C2, human 2026-11-29): 12 loaded + 60 reserve = HKUSP_MAX_CLIP 12 x tf_magazines::kDefaultMagazines 5; the
+// self-test cross-checks the value (a literal keeps tf_loadout free of weapon headers)
 const LoadoutItem kItems[] = {
-	{ "weapon_hkusp", "45acp", 24 },
+	{ "weapon_hkusp", "45acp", 60 },
 };
 }
 

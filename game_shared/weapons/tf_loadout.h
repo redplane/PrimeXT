@@ -15,7 +15,7 @@ struct LoadoutItem
 {
 	const char *classname;
 	const char *ammoName;	// a tf_ammo name
-	int reserveAmmo;	// in addition to the weapon's own magazine
+	int reserveAmmo;	// the reserve the player has at least after the loadout (P12c)
 };
 
 const LoadoutItem *DefaultLoadout( int &count );

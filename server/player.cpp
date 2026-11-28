@@ -3349,7 +3349,13 @@ void TF_GiveDefaultLoadout( CBasePlayer *pPlayer )
 
 		const tf_ammo::AmmoType *ammo = tf_ammo::ByName( items[i].ammoName );
 		if( ammo )
-			pPlayer->GiveAmmo( items[i].reserveAmmo, (char *)ammo->name, ammo->maxCarry );
+		{
+			// P12c: the new weapon already brings its DefaultMagazines; top up only what is missing
+			const int idx = CBasePlayer::GetAmmoIndex( ammo->name );
+			const int have = ( idx >= 0 ) ? pPlayer->AmmoInventory( idx ) : 0;
+			if( have < items[i].reserveAmmo )
+				pPlayer->GiveAmmo( items[i].reserveAmmo - have, (char *)ammo->name, ammo->maxCarry );
+		}
 	}
 }
 

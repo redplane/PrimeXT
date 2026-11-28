@@ -78,6 +78,7 @@ public:
 	virtual int	iMaxAmmo2();
 	virtual const char *pszName();
 	virtual int	iMaxClip();
+	int DefaultMagazines() const;	// P12c: spare magazines a new weapon brings (tf_magazines)
 	virtual int	iWeight();
 	virtual	int iFlags();
 
