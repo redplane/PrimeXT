@@ -125,7 +125,18 @@ void ClientDisconnect( edict_t *pEdict )
 	// since the edict doesn't get deleted, fix it so it doesn't interfere.
 	pEntity->pev->takedamage = DAMAGE_NO;// don't attract autoaim
 	pEntity->pev->solid = SOLID_NOT;// nonsolid
+	pEntity->pev->effects = 0;// clear any effects (flashlight, dlight)
+	// the engine does not clear flags before ClientConnect, so the next client in this slot would inherit them
+	pEntity->pev->flags = 0;
 	pEntity->RelinkEntity( TRUE );
+
+	if ( pEntity->IsPlayer() )
+	{
+		CBasePlayer *pl = (CBasePlayer *)pEntity;
+
+		if ( pl->HasNamedPlayerItem( "weapon_satchel" ))
+			DeactivateSatchels( pl );
+	}
 
 	g_pGameRules->ClientDisconnected( pEdict );
 }
