@@ -1197,7 +1197,7 @@ int ReloadMapCycleFile( char *filename, mapcycle_t *cycle )
 			if ( strlen( szToken ) <= 0 )
 				break;
 
-			strcpy( szMap, szToken );
+			Q_strncpy( szMap, szToken, sizeof( szMap ));
 
 			// Any more tokens on this line?
 			if ( COM_TokenWaiting( pFileList ) )
@@ -1206,7 +1206,7 @@ int ReloadMapCycleFile( char *filename, mapcycle_t *cycle )
 				if ( strlen( szToken ) > 0 )
 				{
 					hasbuffer = 1;
-					strcpy( szBuffer, szToken );
+					Q_strncpy( szBuffer, szToken, sizeof( szBuffer ));
 				}
 			}
 
