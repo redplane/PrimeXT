@@ -18,6 +18,7 @@
 //=========================================================
 
 #include "monstermaker.h"
+#include "tf_removed_item.h"
 
 LINK_ENTITY_TO_CLASS( monstermaker, CMonsterMaker );
 
@@ -62,6 +63,7 @@ void CMonsterMaker :: Spawn( )
 	pev->solid = SOLID_NOT;
 
 	m_cLiveChildren = 0;
+	m_fFilteredLogged = FALSE;
 	Precache();
 	if ( !FStringNull ( pev->targetname ) )
 	{
@@ -140,6 +142,17 @@ void CMonsterMaker::MakeMonster( void )
 	if ( count )
 	{
 		// don't build a stack of monsters!
+		return;
+	}
+
+	// P11l: a filtered monster type creates nothing (no phantom live child, no target fired)
+	if ( TF_FilterBlocks( STRING( m_iszMonsterClassname )))
+	{
+		if ( !m_fFilteredLogged )
+		{
+			ALERT( at_aiconsole, "TF map filter: monstermaker makes no %s\n", STRING( m_iszMonsterClassname ));
+			m_fFilteredLogged = TRUE;
+		}
 		return;
 	}
 

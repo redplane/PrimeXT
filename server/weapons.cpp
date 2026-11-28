@@ -33,6 +33,7 @@
 #include "sv_materials.h"
 #include "user_messages.h"
 #include "weapons/tf_ammo.h"
+#include "weapons/tf_loadout.h"
 
 extern int gEvilImpulse101;
 
@@ -925,7 +926,7 @@ END_DATADESC()
 //=========================================================
 void CWeaponBox::Precache( void )
 {
-	PRECACHE_MODEL("models/w_weaponbox.mdl");
+	// P11l: the box has no model of its own; it shows the world model of the weapon it holds (that weapon precaches it)
 }
 
 //=========================================================
@@ -966,12 +967,20 @@ void CWeaponBox::Spawn( void )
 {
 	Precache( );
 
+	// P11l: a box placed by a map has no owner and can only hold ammo, so it would be a box without a weapon: not shown
+	if ( tf_loadout::DecideBoxFate( 0, 1, FNullEnt( pev->owner ) ) == tf_loadout::BoxFate::RemoveMapBox )
+	{
+		ALERT( at_aiconsole, "TFDROP map weaponbox removed (ammo only)\n" );
+		UTIL_Remove( this );
+		return;
+	}
+
 	pev->movetype = MOVETYPE_TOSS;
 	pev->solid = SOLID_TRIGGER;
 
 	UTIL_SetSize( pev, g_vecZero, g_vecZero );
 
-	SET_MODEL( ENT(pev), "models/w_weaponbox.mdl");
+	// P11l: no SET_MODEL here; the caller packs a weapon and then calls SetModelOfContents()
 }
 
 //=========================================================
@@ -1126,9 +1135,16 @@ void CWeaponBox::Touch( CBaseEntity *pOther )
 		SetTouch( NULL );
 		UTIL_Remove( this );
 	}
-	else
+	else if ( HasAnyWeapon() )
 	{
 		SetModelOfContents();	// the first remaining weapon may have changed
+	}
+	else
+	{
+		// P11l: only ammo is left. A box without a weapon is never shown: the rest of the ammo is discarded
+		ALERT( at_aiconsole, "TFDROP box without a weapon removed after a partial take (ammo discarded)\n" );
+		SetTouch( NULL );
+		UTIL_Remove( this );
 	}
 }
 
@@ -1147,9 +1163,9 @@ BOOL CWeaponBox::HasAnyWeapon( void )
 
 //=========================================================
 // CWeaponBox - SetModelOfContents: the box looks like the first packed weapon (its world model). The fallback
-// is the stock weaponbox model.
+// is gone (P11l): a box with no weapon model is removed.
 //=========================================================
-void CWeaponBox::SetModelOfContents( void )
+BOOL CWeaponBox::SetModelOfContents( void )
 {
 	const char *szModel = NULL;
 
@@ -1166,11 +1182,16 @@ void CWeaponBox::SetModelOfContents( void )
 		}
 	}
 
-	if ( !szModel )
-		szModel = "models/w_weaponbox.mdl";
+	if ( tf_loadout::DecideBoxFate( szModel ? 1 : 0, IsEmpty() ? 0 : 1, FALSE ) != tf_loadout::BoxFate::Show )
+	{
+		ALERT( at_aiconsole, "TFDROP box without a weapon removed (ammo discarded)\n" );
+		Kill();	// also removes any packed weapon that has no world model
+		return FALSE;
+	}
 
 	SET_MODEL( ENT(pev), szModel );
 	UTIL_SetSize( pev, g_vecZero, g_vecZero );
+	return TRUE;
 }
 
 //=========================================================

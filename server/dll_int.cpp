@@ -29,6 +29,7 @@
 #include	"gamerules.h"
 #include	"build.h"
 #include	"weapons/tf_map_filter.h"
+#include	"entities/tf_removed_item.h"
 #include	"filesystem_utils.h"
 
 // Holds engine functionality callbacks
@@ -199,7 +200,7 @@ int DispatchSpawn( edict_t *pent )
 	if( pEntity )
 	{
 		// P11a: refuse the removed Half-Life classnames before any precache or Spawn() (map load and run time)
-		const tf_map_filter::RemovedClass *removed = tf_map_filter::Find( STRING( pEntity->pev->classname ));
+		const tf_map_filter::RemovedClass *removed = TF_FilterBlocks( STRING( pEntity->pev->classname ));
 		if( removed )
 		{
 			tf_map_filter::NoteRemoved( removed->kind );

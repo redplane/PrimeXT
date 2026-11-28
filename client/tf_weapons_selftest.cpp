@@ -571,6 +571,121 @@ static void TestGive( void )
 		&& !strcmp( tf_loadout::GiveActionName( GiveAction::RemoveThenGive ), "RemoveThenGive" ) && !strcmp( tf_loadout::GiveActionName( GiveAction::Refuse ), "Refuse" ), "GiveActionName covers every action" );
 }
 
+// P11l: the filter-only list, the group setting, Blocks and the weapon box decision
+static void TestFilteredRows( void )
+{
+	using namespace tf_map_filter;
+	int n[7] = { 0, 0, 0, 0, 0, 0, 0 };
+	bool rowsOk = FilteredCount() == 68, dupFree = true;
+	for( int i = 0; i < FilteredCount(); i++ )
+	{
+		const RemovedClass *r = FilteredAt( i );
+		if( !r )
+		{
+			rowsOk = false;
+			continue;
+		}
+		const RemovedClass *any = FindAny( r->classname );
+		if( !any || any->kind != r->kind || any != r )
+			rowsOk = false;
+		if( Find( r->classname ) != NULL )
+			rowsOk = false;	// the old Find searches the tombstone list only
+		n[(int)r->kind]++;
+		for( int j = i + 1; j < FilteredCount(); j++ )
+			if( EqNoCase( r->classname, FilteredAt( j )->classname ))
+				dupFree = false;
+	}
+	for( int i = 0; i < Count(); i++ )
+		if( FindAny( At( i )->classname ) != At( i ))
+			rowsOk = false;
+	Check( rowsOk && dupFree, "filter-only list: 68 rows, found by FindAny with their kind, none in the tombstone list, no duplicates" );
+	Check( n[3] == 56 && n[4] == 8 && n[5] == 3 && n[6] == 1 && n[0] == 0 && n[1] == 0 && n[2] == 0, "filter-only list per kind: 56 NPCs, 8 items, 3 grenades, 1 voice" );
+	Check( FilteredAt( -1 ) == NULL && FilteredAt( 68 ) == NULL && Count() == 32, "FilteredAt out of range -> nullptr; the tombstone Count stays 32" );
+	const RemovedClass *mixed = FindAny( "MONSTER_Scientist" );
+	Check( mixed && mixed->kind == RemovedKind::HLNpc, "FindAny: mixed case MONSTER_Scientist" );
+	const char *kept[] = { "monster_generic", "monster_furniture", "monster_player", "monster_sprite", "monster_mortar", "cycler", "cycler_sprite",
+		"item_generic", "weaponbox", "func_healthcharger", "func_recharge", "func_breakable", "func_tankrocket", "trigger_once", "env_sprite",
+		"ambient_generic", "scripted_sequence", "monstermaker", "rpg_rocket", "spark_shower", "weapon_hkusp", "weapon_coltpython", "ammo_45acp",
+		"ammo_357mag", "weapon_question" };
+	bool allKept = true;
+	for( int i = 0; i < (int)( sizeof( kept ) / sizeof( kept[0] )); i++ )
+		if( FindAny( kept[i] ) != NULL )
+			allKept = false;
+	Check( allKept, "FindAny: generic props, brush entities, scripted entities, TF classes -> nullptr" );
+}
+
+static void TestAllowList( void )
+{
+	using namespace tf_map_filter;
+	const unsigned npcs = 1u << (int)RemovedKind::HLNpc, items = 1u << (int)RemovedKind::HLItem;
+	const unsigned grenades = 1u << (int)RemovedKind::HLGrenade, voice = 1u << (int)RemovedKind::HLVoice;
+	int unknown = -1;
+	Check( ParseAllowList( "" ) == 0 && ParseAllowList( NULL, &unknown ) == 0 && unknown == 0, "ParseAllowList empty and nullptr -> 0, no unknown" );
+	Check( ParseAllowList( "npcs" ) == npcs, "ParseAllowList npcs -> the npcs bit only" );
+	Check( ParseAllowList( "NPCS, items;grenades voice", &unknown ) == ( npcs | items | grenades | voice ) && unknown == 0, "ParseAllowList mixed case and separators -> 4 bits" );
+	Check( ParseAllowList( "all" ) == ( npcs | items | grenades | voice ), "ParseAllowList all -> the 4 restorable bits" );
+	Check( ParseAllowList( "zombies", &unknown ) == 0 && unknown == 1, "ParseAllowList zombies -> 0, 1 unknown" );
+	Check( ParseAllowList( "weapons ammo hev", &unknown ) == 0 && unknown == 3, "ParseAllowList weapons ammo hev -> 0, 3 unknown (not restorable)" );
+	Check( IsRestorable( RemovedKind::HLNpc ) && IsRestorable( RemovedKind::HLItem ) && IsRestorable( RemovedKind::HLGrenade ) && IsRestorable( RemovedKind::HLVoice )
+		&& !IsRestorable( RemovedKind::HLWeapon ) && !IsRestorable( RemovedKind::HLAmmo ) && !IsRestorable( RemovedKind::HEVItem ), "IsRestorable: the 4 filter-only kinds only" );
+	Check( !strcmp( GroupName( RemovedKind::HLWeapon ), "weapons" ) && !strcmp( GroupName( RemovedKind::HLAmmo ), "ammo" ) && !strcmp( GroupName( RemovedKind::HEVItem ), "hev" )
+		&& !strcmp( GroupName( RemovedKind::HLNpc ), "npcs" ) && !strcmp( GroupName( RemovedKind::HLItem ), "items" ) && !strcmp( GroupName( RemovedKind::HLGrenade ), "grenades" )
+		&& !strcmp( GroupName( RemovedKind::HLVoice ), "voice" ) && !strcmp( GroupName( (RemovedKind)99 ), "" ), "GroupName for the 7 kinds and \"\" for 99" );
+}
+
+static void TestBlocks( void )
+{
+	using namespace tf_map_filter;
+	const unsigned npcs = 1u << (int)RemovedKind::HLNpc, items = 1u << (int)RemovedKind::HLItem, voice = 1u << (int)RemovedKind::HLVoice;
+	const unsigned all = ParseAllowList( "all" );
+	Check( Blocks( "weapon_crowbar", 0 ) && Blocks( "item_suit", 0 ) && Blocks( "weapon_crowbar", all ) && Blocks( "item_suit", all ), "Blocks: tombstone rows are blocked with mask 0 and with all" );
+	Check( Blocks( "monster_scientist", 0 ) && !Blocks( "monster_scientist", npcs ) && Blocks( "monster_scientist", items ), "Blocks: monster_scientist blocked with 0, allowed with npcs, blocked with items" );
+	Check( Blocks( "speaker", 0 ) && !Blocks( "speaker", voice ), "Blocks: speaker allowed with voice" );
+	Check( Blocks( "weapon_hkusp", 0 ) == NULL && Blocks( NULL, 0 ) == NULL && Blocks( "", all ) == NULL, "Blocks: a TF class, nullptr and empty -> nullptr" );
+}
+
+static void TestCountersNewKinds( void )
+{
+	using namespace tf_map_filter;
+	ResetCounters();
+	for( int k = 0; k < 7; k++ )
+		NoteRemoved( (RemovedKind)k );
+	NoteRemoved( (RemovedKind)99 );
+	NoteRemoved( (RemovedKind)-1 );
+	bool each = true;
+	for( int k = 0; k < 7; k++ )
+		if( RemovedCount( (RemovedKind)k ) != 1 )
+			each = false;
+	Check( each && RemovedTotal() == 7 && RemovedCount( (RemovedKind)99 ) == 0, "counters: 7 kinds counted once each, total 7, 99 and -1 ignored" );
+	ResetCounters();
+	Check( RemovedTotal() == 0, "counters reset -> 0" );
+}
+
+static void TestBoxFate( void )
+{
+	using tf_loadout::BoxFate;
+	using tf_loadout::DecideBoxFate;
+	Check( DecideBoxFate( 1, 0, false ) == BoxFate::Show && DecideBoxFate( 1, 2, false ) == BoxFate::Show, "DecideBoxFate: a weapon with a model -> Show" );
+	Check( DecideBoxFate( 0, 2, false ) == BoxFate::DiscardAmmo && DecideBoxFate( 0, 0, false ) == BoxFate::RemoveEmpty, "DecideBoxFate: ammo only -> DiscardAmmo; nothing -> RemoveEmpty" );
+	Check( DecideBoxFate( 0, 2, true ) == BoxFate::RemoveMapBox && DecideBoxFate( 1, 0, true ) == BoxFate::RemoveMapBox, "DecideBoxFate: a map-placed box -> RemoveMapBox" );
+	Check( !strcmp( tf_loadout::BoxFateName( BoxFate::Show ), "show" ) && !strcmp( tf_loadout::BoxFateName( BoxFate::RemoveMapBox ), "remove-map-box" )
+		&& !strcmp( tf_loadout::BoxFateName( BoxFate::DiscardAmmo ), "discard-ammo" ) && !strcmp( tf_loadout::BoxFateName( BoxFate::RemoveEmpty ), "remove-empty" )
+		&& !strcmp( tf_loadout::BoxFateName( (BoxFate)99 ), "" ), "BoxFateName for each fate and \"\" for 99" );
+	// every TF weapon has a world model path, so SetModelOfContents always has a model for them
+	bool models = tf_weapon_registry::Count() >= 2;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const char *code = tf_weapon_registry::At( i ).code;
+		if( !strcmp( code, HKUSP_CODE ))
+			models = models && sizeof( TF_WEAPON_MODEL( HKUSP_CODE, "w" )) > 1;
+		else if( !strcmp( code, COLTPYTHON_CODE ))
+			models = models && sizeof( TF_WEAPON_MODEL( COLTPYTHON_CODE, "w" )) > 1;
+		else
+			models = false;	// a new weapon must be added here
+	}
+	Check( models, "every registry weapon has a world model path" );
+}
+
 static void TestShells( void )
 {
 	using namespace tf_shells;
@@ -611,6 +726,11 @@ static void WeaponsSelfTest_f( void )
 	TestShells();
 	TestColtPython();
 	TestGive();
+	TestFilteredRows();
+	TestAllowList();
+	TestBlocks();
+	TestCountersNewKinds();
+	TestBoxFate();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

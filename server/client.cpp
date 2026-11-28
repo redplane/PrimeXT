@@ -655,10 +655,14 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	}
 
 	// P11a: one line per map, developer 1 and up (the per-entity lines are at developer 2)
-	ALERT( at_console, "TF map filter: removed %d Half-Life entities (%d weapons, %d ammo, %d HEV items)\n",
+	ALERT( at_console, "TF map filter: removed %d Half-Life entities (%d weapons, %d ammo, %d HEV items, %d NPCs, %d items, %d grenades, %d voice)\n",
 		tf_map_filter::RemovedTotal(), tf_map_filter::RemovedCount( tf_map_filter::RemovedKind::HLWeapon ),
 		tf_map_filter::RemovedCount( tf_map_filter::RemovedKind::HLAmmo ),
-		tf_map_filter::RemovedCount( tf_map_filter::RemovedKind::HEVItem ));
+		tf_map_filter::RemovedCount( tf_map_filter::RemovedKind::HEVItem ),
+		tf_map_filter::RemovedCount( tf_map_filter::RemovedKind::HLNpc ),
+		tf_map_filter::RemovedCount( tf_map_filter::RemovedKind::HLItem ),
+		tf_map_filter::RemovedCount( tf_map_filter::RemovedKind::HLGrenade ),
+		tf_map_filter::RemovedCount( tf_map_filter::RemovedKind::HLVoice ));
 	tf_map_filter::ResetCounters();
 }
 

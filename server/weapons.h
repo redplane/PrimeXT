@@ -252,7 +252,7 @@ public:
 	BOOL HasAnyWeapon( void );	// P11d: is any weapon packed in this box?
 	BOOL PackWeapon( CBasePlayerItem *pWeapon );
 	BOOL PackAmmo( int iszName, int iCount );
-	void SetModelOfContents( void );	// P11d: show the first packed weapon's world model
+	BOOL SetModelOfContents( void );	// P11d: show the first packed weapon's world model. P11l: FALSE (box removed) if no weapon has one
 	
 	CBasePlayerItem	*m_rgpPlayerItems[MAX_ITEM_TYPES];// one slot for each 
 
