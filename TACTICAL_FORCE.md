@@ -29,6 +29,34 @@ Skipped as not applicable: `c2bd17f9` (death notice order; PrimeXT has no vehicl
 sends oversized or out-of-range user messages to a client. It exists only when `TF_DEV_TESTS` is
 defined (e.g. `CXXFLAGS=-DTF_DEV_TESTS` at first configure) and is never in a normal build.
 
+## Minimap (P9, tf-base-3)
+
+A circular, rotating HUD minimap in the top-left corner, generated automatically from the loaded BSP
+(no overview TGA, no spectator capture).
+
+- **Bake** (`client/render/gl_minimap.{h,cpp}`): the world is rendered top-down through the existing
+  `RP_DRAW_OVERVIEW` path with its own ortho parameters (new pass flag `RP_MINIMAPVIEW`) into an RGBA8 +
+  depth target, once per map after the lightstyles are animated. Sky, water, translucent surfaces and models
+  are skipped. Height bands (`tf_minimap_slice_*`) are baked per player height, stylised by
+  `game_dir/glsl/common/minimap_compose_{vp,fp}.glsl` and kept in an LRU cache (`tf_minimap_cache`).
+- **HUD** (`client/hud_minimap.cpp`): a TriAPI textured fan (the rim vertices carry the UV rotation), rim,
+  N/E/S/W, player arrow, view cone, teammate dots, spotted enemy diamonds, A/B objective badges, markers
+  pinned to the rim when out of range, and the heading label `<zone> . <cardinal> <bearing>`.
+- **Markers** (`client/minimap_markers.{h,cpp}`): objectives (`func_bomb_target`, `info_bomb_target`,
+  `info_tf_objective`) and zones (`func_tf_zone`, key `zonename`) are read from the BSP entity lump on the
+  client. Zone name order: zone brush, `Bombsite X` within 384 units of an objective, compass sector.
+- **Radar** (`server/tf_radar.{h,cpp}`): user message `TFRadar` (unreliable, `tf_radar_hz` per second):
+  `BYTE count (0..64)`, then per entry `SHORT entindex, BYTE flags (1 teammate, 2 spotted enemy, 4 monster),
+  SHORT x, y, z`. Each message is the complete list. Spotted = inside the view cone of the client or a
+  teammate (`tf_radar_fov`) with a clear line of sight. `func_bomb_target`, `info_bomb_target`,
+  `info_tf_objective` and `func_tf_zone` are inert server classes (no game logic).
+- **Cvars** (client, archived): `tf_minimap`, `tf_minimap_size`, `tf_minimap_zoom`, `tf_minimap_rotate`,
+  `tf_minimap_alpha`, `tf_minimap_texel`, `tf_minimap_slice_step/above/below`, `tf_minimap_cache`,
+  `tf_minimap_debug` (1 logs, 2 shows the unsliced pass). Server: `tf_radar`, `tf_radar_hz`, `tf_radar_fov`.
+  Commands: `tf_minimap_rebake`, `tf_minimap_dump` (writes `minimap_dump/<map>_full.tga` and the current slice).
+- `gl_renderer 0` hands rendering to the engine: the minimap is hidden (one `Minimap: disabled` log line).
+- With `TF_DEV_TESTS`: `tf_minimap_selftest` (client) and `tf_test_radar <client#> <teammate_far|enemy|oversize|truncated|clear>`.
+
 ## Licence
 
 PrimeXT has no top-level LICENSE file; files carry their own headers (Valve HLSDK licence and GPLv3+).
