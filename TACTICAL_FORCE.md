@@ -40,8 +40,8 @@ A circular, rotating HUD minimap in the top-left corner, generated automatically
   are skipped. Height bands (`tf_minimap_slice_*`) are baked per player height, stylised by
   `game_dir/glsl/common/minimap_compose_{vp,fp}.glsl` and kept in an LRU cache (`tf_minimap_cache`).
 - **HUD** (`client/hud_minimap.cpp`): a TriAPI textured fan (the rim vertices carry the UV rotation), rim,
-  N/E/S/W, player arrow, view cone, teammate dots, spotted enemy diamonds, A/B objective badges, markers
-  pinned to the rim when out of range. There is no text label under the disc.
+  player arrow, view cone, teammate dots, spotted enemy diamonds, A/B objective badges, markers
+  pinned to the rim when out of range. There is no text label under the disc. (P12b, 2026-11-29: no compass letters on the rim.)
 - **Markers** (`client/minimap_markers.{h,cpp}`): objectives (`func_bomb_target`, `info_bomb_target`,
   `info_tf_objective`, key `label`) are read from the BSP entity lump on the client.
 - **Radar** (`server/tf_radar.{h,cpp}`): user message `TFRadar` (unreliable, `tf_radar_hz` per second):
