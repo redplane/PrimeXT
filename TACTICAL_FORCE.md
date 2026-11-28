@@ -161,6 +161,21 @@ world `-4`, `forward * 10`) and was about 480 units long, because `R_TracerEffec
   ages). Out-of-range values are clamped; a non-numeric value uses the default.
 - The tracer counter is per shooter. Pure math is in `client/tracer_math.h` (self-tested in `tf_weapons_selftest`).
 
+## Round in the chamber (P11f)
+
+`CBaseWeaponContext` has a read-only per-weapon flag: `protected: const bool m_fCanChamberRound`, set once by the constructor
+(default `tf_reload::kDefaultCanChamberRound` = false), with a public `CanChamberRound()` and a forwarding
+`CBasePlayerWeapon::CanChamberRound()`. The flag lives in the shared context so the server and client prediction use the same value.
+The HK USP sets `HKUSP_CHAMBER` = true, a **deliberate deviation from CS 1.6** (CS has no chambered round).
+
+- Reload arithmetic is `game_shared/weapons/tf_reload.h` (pure): with a chamber and at least 1 round loaded the target is
+  magazine + 1 (USP: 13), from empty it is the magazine size (12); a reload adds `clamp( target - clip, 0, reserve )` and starts
+  only if that is at least 1. `DefaultReload` (start) and the `ItemPostFrame` completion use the same function.
+- Examples (USP): 5 + 30 gives 13 + 22; 12 + 30 gives 13 + 29; 0 + 30 gives 12 + 18; 5 + 3 gives 8 + 0; 13 loaded does not reload.
+- A fresh weapon (loadout, `give`, map) still has the magazine size (12). Reload animation and time (2.7 s) are the same for every reload.
+- **The clip may be `iMaxClip() + 1` for a chamber weapon**; `iMaxClip()` stays the magazine size.
+- Developer 2 logs: `TFRELOAD start clip= reserve= target= load=` and `TFRELOAD done clip= reserve=` (server side).
+
 ## Licence
 
 PrimeXT has no top-level LICENSE file; files carry their own headers (Valve HLSDK licence and GPLv3+).

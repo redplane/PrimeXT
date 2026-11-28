@@ -41,7 +41,7 @@ GNU General Public License for more details.
 ItemInfo CBaseWeaponContext::ItemInfoArray[ MAX_WEAPONS ];
 AmmoInfo CBaseWeaponContext::AmmoInfoArray[ MAX_AMMO_SLOTS ];
 
-CBaseWeaponContext::CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer) :
+CBaseWeaponContext::CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, bool canChamberRound) :
 	m_pLayer(std::move(layer)),
 	m_fFireOnEmpty(false),
 	m_fTriggerLatched(0),
@@ -64,7 +64,8 @@ CBaseWeaponContext::CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer) :
 	m_accuracy{ 0.9f, 0, tf_accuracy::kAgeCap },
 	m_flLastShotSpread(0.0f),
 	m_uShotCounter(0),
-	m_lastShotMode(tf_accuracy::FireMode::Primary)
+	m_lastShotMode(tf_accuracy::FireMode::Primary),
+	m_fCanChamberRound(canChamberRound)
 {
 	m_shotLog.pending = false;
 }
@@ -78,7 +79,11 @@ void CBaseWeaponContext::ItemPostFrame()
 	if ((m_fInReload) && m_pLayer->GetPlayerNextAttackTime() <= m_pLayer->GetWeaponTimeBase(false))
 	{
 		// complete the reload. 
-		int j = Q_min( iMaxClip() - m_iClip, m_pLayer->GetPlayerAmmo(m_iPrimaryAmmoType) );	
+		// P11f: the same arithmetic as when the reload started (the clip does not change in between), with the chamber rule
+		int j = tf_reload::RoundsToLoad( iMaxClip(), m_fCanChamberRound, m_iClip, m_pLayer->GetPlayerAmmo(m_iPrimaryAmmoType) );
+#ifndef CLIENT_DLL
+		ALERT( at_aiconsole, "TFRELOAD done clip=%d reserve=%d\n", m_iClip + j, m_pLayer->GetPlayerAmmo(m_iPrimaryAmmoType) - j );
+#endif
 
 		// Add them to the clip
 		m_iClip += j;
@@ -236,13 +241,14 @@ bool CBaseWeaponContext :: DefaultDeploy( char *szViewModel, char *szWeaponModel
 
 BOOL CBaseWeaponContext :: DefaultReload( int iClipSize, int iAnim, float fDelay, int body )
 {
-	if (m_pLayer->GetPlayerAmmo(m_iPrimaryAmmoType) <= 0)
+	// P11f: a reload starts only if it adds at least 1 round and there is reserve (the chamber adds 1 to a non-empty magazine)
+	const int reserve = m_pLayer->GetPlayerAmmo(m_iPrimaryAmmoType);
+	if (!tf_reload::CanReload( iClipSize, m_fCanChamberRound, m_iClip, reserve ))
 		return FALSE;
-
-	int j = Q_min(iClipSize - m_iClip, m_pLayer->GetPlayerAmmo(m_iPrimaryAmmoType));	
-
-	if (j == 0)
-		return FALSE;
+#ifndef CLIENT_DLL
+	ALERT( at_aiconsole, "TFRELOAD start clip=%d reserve=%d target=%d load=%d\n", m_iClip, reserve,
+		tf_reload::ReloadTarget( iClipSize, m_fCanChamberRound, m_iClip ), tf_reload::RoundsToLoad( iClipSize, m_fCanChamberRound, m_iClip, reserve ));
+#endif
 
 	m_pLayer->SetPlayerNextAttackTime(m_pLayer->GetWeaponTimeBase(UsePredicting()) + fDelay);
 

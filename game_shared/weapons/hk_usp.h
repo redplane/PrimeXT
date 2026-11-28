@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define HKUSP_CODE		"hk-usp"
 #define HKUSP_CLASSNAME		weapon_hkusp
 #define HKUSP_MAX_CLIP		12	// [RGD] weapontype.h:202
+#define HKUSP_CHAMBER		true	// a reload with a round loaded gives 12 + 1. TF deviation from CS 1.6 (CS has no chambered round); human request 2026-11-28
 #define HKUSP_DEFAULT_GIVE	12	// [RGD] weapontype.h:172
 #define HKUSP_AMMO		"45acp"	// a tf_ammo name; the carry limit comes from the ammo table
 #define HKUSP_WEIGHT		5	// [RGD] weapontype.h:233
