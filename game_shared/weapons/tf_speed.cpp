@@ -1,0 +1,32 @@
+/*
+tf_speed.cpp - Tactical Force P11p: Counter-Strike movement speed (see tf_speed.h)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "tf_speed.h"
+
+namespace tf_speed
+{
+
+float SpeedFromPenalty( float penalty )
+{
+	if( !( penalty > 0.0f ))	// negative, zero or NaN
+		return kBaseMaxSpeed;
+
+	const float speed = kBaseMaxSpeed - penalty;	// +inf gives -inf
+	if( !( speed > kMinMaxSpeed ))
+		return kMinMaxSpeed;
+	return speed;
+}
+
+float EffectiveMaxSpeed( bool alive, bool observing, bool hasActiveWeapon, float weaponPenalty )
+{
+	if( !alive || observing )
+		return 0.0f;
+	return SpeedFromPenalty( hasActiveWeapon ? weaponPenalty : 0.0f );
+}
+
+}

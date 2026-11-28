@@ -21,6 +21,7 @@ GNU General Public License for more details.
 #include "event_api.h"
 #include <math.h>
 #include "weapons/tf_accuracy.h"
+#include "weapons/tf_speed.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/tf_dev_primary.h"
@@ -71,6 +72,12 @@ void CWeaponPredictingContext::PostThink(local_state_t *from, local_state_t *to,
 			m_playerState.activeWeaponanim = m_playerState.weaponanim;
 		}
 	}
+
+	// P11p: the same top speed rule as the server (CBasePlayer::PostThink). Spectators do not run weapon
+	// prediction, so "observing" is false here; a dead player gets 0 (no clamp), as on the server.
+	CBaseWeaponContext *speedWeapon = GetWeaponContext(to->client.m_iId);	// the weapon after a switch in this command
+	m_playerState.maxSpeed = tf_speed::EffectiveMaxSpeed(playerAlive, false, speedWeapon != nullptr,
+		speedWeapon ? speedWeapon->GetSpeedPenalty() : 0.0f);
 
 	UpdatePlayerTimers(cmd);
 	WritePlayerState(to);

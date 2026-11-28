@@ -89,6 +89,9 @@ public:
 	bool CanChamberRound() const { return m_fCanChamberRound; }
 	// Tactical Force P11h: does this weapon eject a shell when it fires? Fixed per weapon, set by its constructor, read-only.
 	bool EjectsShells() const { return m_fEjectsShells; }
+	// Tactical Force P11p: u/s taken from the base speed (tf_speed::kBaseMaxSpeed) while this weapon is the active item.
+	// 0 by default; a negative value counts as 0 and the total is held at the walking floor (tf_speed::SpeedFromPenalty).
+	virtual float GetSpeedPenalty() const { return 0.0f; }
 	bool PlayEmptySound();
 	void ResetEmptySound();
 

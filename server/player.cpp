@@ -43,6 +43,7 @@
 #include "weapons/tf_loadout.h"
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_ballistics.h"
+#include "weapons/tf_speed.h"
 
 // #define DUCKFIX
 
@@ -2357,6 +2358,25 @@ void CBasePlayer::PostThink()
 
 // do weapon stuff
 	ItemPostFrame();
+
+	// P11p: the top speed is the base 250 minus the held weapon's penalty, held at the walking floor
+	{
+		float penalty = 0.0f;
+		int weaponId = 0;
+		CBasePlayerWeapon *pWeapon = ( m_pActiveItem != NULL ) ? (CBasePlayerWeapon *)m_pActiveItem->GetWeaponPtr() : NULL;
+		if ( pWeapon != NULL && pWeapon->m_pWeaponContext )
+		{
+			penalty = pWeapon->m_pWeaponContext->GetSpeedPenalty();
+			weaponId = pWeapon->m_pWeaponContext->m_iId;
+		}
+		const float maxspeed = tf_speed::EffectiveMaxSpeed( IsAlive(), ( m_afPhysicsFlags & PFLAG_OBSERVER ) != 0,
+			m_pActiveItem != NULL, penalty );
+		if ( maxspeed != pev->maxspeed )
+		{
+			g_engfuncs.pfnSetClientMaxspeed( edict(), maxspeed );
+			ALERT( at_aiconsole, "TFSPEED max=%g penalty=%g weapon=%d\n", maxspeed, penalty, weaponId );
+		}
+	}
 
 // check to see if player landed hard enough to make a sound
 // falling farther than half of the maximum safe distance, but not as far a max safe distance will

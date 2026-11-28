@@ -27,6 +27,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "render/tf_viewmodel_hand.h"
 #include "weapons/tf_reload.h"
 #include "weapons/tf_shells.h"
+#include "weapons/tf_speed.h"
+#include <limits>
 #include <string.h>
 #include <math.h>
 
@@ -702,6 +704,51 @@ static void TestShells( void )
 	Check( HKUSP_EJECTS_SHELLS == true, "tf_shells: HKUSP_EJECTS_SHELLS is true" );
 }
 
+static void TestSpeed( void )
+{
+	using namespace tf_speed;
+	const float inf = std::numeric_limits<float>::infinity();
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+
+	Check( kBaseMaxSpeed == 250.0f, "tf_speed: base is 250" );
+	Check( kMinMaxSpeed == 120.0f, "tf_speed: floor is 120" );
+	Check( kMinMaxSpeed < kBaseMaxSpeed, "tf_speed: floor below base" );
+
+	Check( SpeedFromPenalty( 0.0f ) == 250.0f, "tf_speed: penalty 0 -> 250" );
+	Check( SpeedFromPenalty( 40.0f ) == 210.0f, "tf_speed: penalty 40 -> 210" );
+	Check( SpeedFromPenalty( 100.0f ) == 150.0f, "tf_speed: penalty 100 -> 150" );
+	Check( SpeedFromPenalty( 129.0f ) == 121.0f, "tf_speed: penalty 129 -> 121" );
+	Check( SpeedFromPenalty( 130.0f ) == 120.0f, "tf_speed: penalty 130 -> exactly the floor" );
+	Check( SpeedFromPenalty( 131.0f ) == 120.0f, "tf_speed: penalty 131 -> floor" );
+	Check( SpeedFromPenalty( 1000.0f ) == 120.0f, "tf_speed: penalty 1000 -> floor, never 0" );
+	Check( SpeedFromPenalty( inf ) == 120.0f, "tf_speed: penalty +inf -> floor" );
+	Check( SpeedFromPenalty( -50.0f ) == 250.0f, "tf_speed: negative penalty -> base" );
+	Check( SpeedFromPenalty( -inf ) == 250.0f, "tf_speed: penalty -inf -> base" );
+	Check( SpeedFromPenalty( nan ) == 250.0f, "tf_speed: penalty NaN -> base" );
+
+	Check( EffectiveMaxSpeed( true, false, false, 0.0f ) == 250.0f, "tf_speed: no weapon -> 250" );
+	Check( EffectiveMaxSpeed( true, false, false, 100.0f ) == 250.0f, "tf_speed: no weapon ignores the penalty" );
+	Check( EffectiveMaxSpeed( true, false, true, 0.0f ) == 250.0f, "tf_speed: weapon without penalty -> 250" );
+	Check( EffectiveMaxSpeed( true, false, true, 40.0f ) == 210.0f, "tf_speed: weapon penalty 40 -> 210" );
+	Check( EffectiveMaxSpeed( true, false, true, 100.0f ) == 150.0f, "tf_speed: weapon penalty 100 -> 150" );
+	Check( EffectiveMaxSpeed( true, false, true, 500.0f ) == 120.0f, "tf_speed: weapon penalty 500 -> floor" );
+	Check( EffectiveMaxSpeed( true, false, true, -10.0f ) == 250.0f, "tf_speed: weapon penalty -10 -> base" );
+	Check( EffectiveMaxSpeed( false, false, true, 0.0f ) == 0.0f, "tf_speed: dead -> no clamp" );
+	Check( EffectiveMaxSpeed( false, false, false, 100.0f ) == 0.0f, "tf_speed: dead, no weapon -> no clamp" );
+	Check( EffectiveMaxSpeed( true, true, true, 0.0f ) == 0.0f, "tf_speed: observing -> no clamp" );
+	Check( EffectiveMaxSpeed( false, true, true, 40.0f ) == 0.0f, "tf_speed: dead and observing -> no clamp" );
+
+	bool inRange = true;
+	for( int p = -1000; p <= 1000; p += 7 )
+	{
+		const float v = EffectiveMaxSpeed( true, false, true, (float)p );
+		if( v < kMinMaxSpeed || v > kBaseMaxSpeed ) inRange = false;
+	}
+	Check( inRange, "tf_speed: a living player's speed stays in [120, 250] for penalties -1000..1000" );
+
+	// the base-class default of GetSpeedPenalty() (0) cannot be built here (a context needs a weapon layer): checked in game, TFSPEED penalty=0 for the USP and the Colt
+}
+
 static void WeaponsSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -731,6 +778,7 @@ static void WeaponsSelfTest_f( void )
 	TestBlocks();
 	TestCountersNewKinds();
 	TestBoxFate();
+	TestSpeed();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 
