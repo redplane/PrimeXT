@@ -16,6 +16,7 @@ void CHud :: Init( void )
 	m_Train.Init();
 	m_Battery.Init();
 	m_Flash.Init();
+	m_Minimap.Init();
 	m_Message.Init();
 	m_Scoreboard.Init();
 	m_StatusBar.Init();
@@ -177,6 +178,7 @@ void CHud :: VidInit( void )
 	m_Train.VidInit();
 	m_Battery.VidInit();
 	m_Flash.VidInit();
+	m_Minimap.VidInit();
 	m_MOTD.VidInit();
 	m_Message.VidInit();
 	m_Scoreboard.VidInit();

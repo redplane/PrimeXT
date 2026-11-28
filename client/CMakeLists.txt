@@ -21,6 +21,7 @@ list(APPEND CLDLL_SOURCES
 	"hud_redraw.cpp"
 	"hud_update.cpp"
 	"hud_flashlight.cpp"
+	"hud_minimap.cpp"
 	"input.cpp"
 	"input_xash3d.cpp"
 	"input_mouse.cpp"

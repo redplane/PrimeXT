@@ -405,6 +405,19 @@ private:
 //
 //-----------------------------------------------------
 //
+// Tactical Force P9: circular minimap (hud_minimap.cpp)
+class CHudMinimap: public CHudBase
+{
+public:
+	int Init( void );
+	int VidInit( void );
+	int Draw( float flTime );
+	void Reset( void );
+};
+
+//
+//-----------------------------------------------------
+//
 const int maxHUDMessages = 16;
 
 struct message_parms_t
@@ -568,6 +581,7 @@ public:
 	CHudBattery	m_Battery;
 	CHudTrain		m_Train;
 	CHudFlashlight	m_Flash;
+	CHudMinimap	m_Minimap;
 	CHudMessage	m_Message;
 	CHudScoreboard	m_Scoreboard;
 	CHudStatusBar	m_StatusBar;

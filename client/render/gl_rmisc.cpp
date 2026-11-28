@@ -25,6 +25,7 @@ GNU General Public License for more details.
 #include "gl_grass.h"
 #include "gl_shader.h"
 #include "gl_cvars.h"
+#include "gl_minimap.h"
 #include "gl_debug.h"
 #include "gl_unit_cube.h"
 #include "gl_debug_visualizer_backend.h"
@@ -903,6 +904,9 @@ void R_NewMap( void )
 		tr.ambient_color = g_vecZero;
 		tr.smoothing_threshold = 0.642788f; // 50 degrees
 	}
+
+	// Tactical Force: bake the top-down minimap for this world
+	g_Minimap.OnWorldLoaded();
 }
 
 /*
