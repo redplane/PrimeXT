@@ -491,6 +491,13 @@ void ClientCommand( edict_t *pEntity )
 		strncpy( command, pcmd, 127 );
 		command[127] = '\0';
 
+		// the text is echoed to the client and used there as a printf format string: neutralise '%'
+		for( char *pPercent = command; *pPercent; pPercent++ )
+		{
+			if( *pPercent == '%' )
+				*pPercent = ' ';
+		}
+
 		// tell the user they entered an unknown command
 		ClientPrint( &pEntity->v, HUD_PRINTCONSOLE, UTIL_VarArgs( "Unknown command: %s\n", command ) );
 	}
