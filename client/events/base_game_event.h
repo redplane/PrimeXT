@@ -32,5 +32,10 @@ protected:
 	bool IsEventLocal() const;
 	bool IsEntityPlayer() const;
 
+	// Tactical Force P11h: the shooter's weapon flag, carried in bparam2 by CBaseWeaponContext::PlaybackFireEvent
+	bool ShouldEjectShell() const;
+	// The only way a fire event spawns a shell. Does nothing (no model lookup, no tempent) when ShouldEjectShell() is false.
+	void EjectShell(const Vector &origin, const Vector &angles, const Vector &velocity, const char *modelName, int soundType);
+
 	event_args_t *m_arguments;
 };

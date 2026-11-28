@@ -18,6 +18,8 @@ GNU General Public License for more details.
 #include "utils.h"
 #include "event_api.h"
 #include "event_args.h"
+#include "game_event_utils.h"
+#include "weapons/tf_shells.h"
 
 CBaseGameEvent::CBaseGameEvent(event_args_s *args) :
 	m_arguments(args)
@@ -32,4 +34,19 @@ bool CBaseGameEvent::IsEventLocal() const
 bool CBaseGameEvent::IsEntityPlayer() const
 {
 	return (m_arguments->entindex >= 1) && (m_arguments->entindex <= gEngfuncs.GetMaxClients());
+}
+
+bool CBaseGameEvent::ShouldEjectShell() const
+{
+	return tf_shells::DecodeEventFlag(m_arguments->bparam2);
+}
+
+void CBaseGameEvent::EjectShell(const Vector &origin, const Vector &angles, const Vector &velocity, const char *modelName, int soundType)
+{
+	const bool eject = ShouldEjectShell();
+	ALERT(at_aiconsole, "TFSHELL %s ent=%d\n", eject ? "eject" : "skip", m_arguments->entindex);
+	if (!eject)
+		return;
+	int modelIndex = gEngfuncs.pEventAPI->EV_FindModelIndex(modelName);
+	GameEventUtils::EjectBrass(origin, angles, velocity, modelIndex, soundType);
 }

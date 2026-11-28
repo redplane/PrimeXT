@@ -25,7 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #endif
 
 CHKUSPWeaponContext::CHKUSPWeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), HKUSP_CHAMBER )
+	CBaseWeaponContext( std::move( layer ), HKUSP_CHAMBER, HKUSP_EJECTS_SHELLS )
 {
 	m_iDefaultAmmo = HKUSP_DEFAULT_GIVE;
 	m_iId = WEAPON_HKUSP;
@@ -126,10 +126,7 @@ void CHKUSPWeaponContext::PrimaryAttack()
 	params.iparam1 = anim;
 	params.iparam2 = 0;
 	params.bparam1 = ( m_iClip == 0 ) ? 1 : 0;
-	params.bparam2 = 0;
-
-	if( m_pLayer->ShouldRunFuncs() )
-		m_pLayer->PlaybackWeaponEvent( params );
+	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
 	m_pLayer->AddPlayerPunchangle( -2.0f, 0.0f, 0.0f );	// [RGD] wpn_usp.cpp: punchangle.x -= 2
 

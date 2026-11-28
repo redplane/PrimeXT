@@ -194,3 +194,19 @@ The HK USP sets `HKUSP_CHAMBER` = true, a **deliberate deviation from CS 1.6** (
 
 PrimeXT has no top-level LICENSE file; files carry their own headers (Valve HLSDK licence and GPLv3+).
 See upstream. The licence texts shipped with Tactical Force are added by the Tactical Force repository.
+
+## Weapons that eject shells (P11h)
+
+`CBaseWeaponContext` has a read-only per-weapon flag: `protected: const bool m_fEjectsShells`, set once by the constructor
+(third parameter, default `tf_shells::kDefaultEjectsShells` = true), with a public `EjectsShells()` and a forwarding
+`CBasePlayerWeapon::EjectsShells()`. The flag lives in the shared context so the server and client prediction agree.
+The HK USP sets `HKUSP_EJECTS_SHELLS` = true. A weapon that ejects no shell (a revolver) passes false.
+
+- **`bparam2` is reserved.** Every fire event is played with `CBaseWeaponContext::PlaybackFireEvent()`, which writes the
+  flag into `event_args_t.bparam2` (1 bit, already in the network delta). A weapon must not set `bparam2` itself.
+  So a client spawns another player's shell from the shooter's weapon value, not from its own weapon.
+- **One shell path.** A fire event spawns shells only through `CBaseGameEvent::EjectShell()`. It skips everything (no model
+  lookup, no tempent) when the flag is false, and logs `TFSHELL eject|skip ent=N` at `developer 2`.
+  `GameEventUtils::EjectBrass` stays the low-level utility and only `EjectShell` calls it.
+- The model events 5006/5009/5010 in `client/entity.cpp` are dead code. If a task enables them, it must check the
+  weapon's `EjectsShells()` first.

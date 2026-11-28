@@ -73,7 +73,7 @@ struct WeaponEventParams
 	int iparam1;
 	int iparam2; 
 	int bparam1; 
-	int bparam2;
+	int bparam2;	// P11h: reserved by Tactical Force for the shell flag. CBaseWeaponContext::PlaybackFireEvent overwrites it; weapons must not set it.
 	uint16_t eventindex;
 };
 

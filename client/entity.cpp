@@ -380,12 +380,12 @@ void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct
 	case 5008:		 		
 		g_pParticles.GunSmoke(entity->attachment[1], 2);
 		break;
-	case 5009: // custom shell ejection
+	case 5009: // custom shell ejection (P11h: dead code; if enabled, check the weapon's EjectsShells() first)
 		shell = gEngfuncs.pEventAPI->EV_FindModelIndex( event->options );
 		R_StudioAttachmentPosDir( entity, 2, &pos, &dir );
 		//EV_EjectBrass( pos, dir, 0, shell, TE_BOUNCE_SHELL );
 		break;
-	case 5010: // custom shell ejection, no velocity
+	case 5010: // custom shell ejection, no velocity (P11h: dead code; if enabled, check EjectsShells() first)
 		shell = gEngfuncs.pEventAPI->EV_FindModelIndex( event->options );
 		R_StudioAttachmentPosDir( entity, 2, &pos, &dir );
 		//EV_EjectBrass( pos, (float *)&g_vecZero, 0, shell, TE_BOUNCE_SHELL );
@@ -471,7 +471,7 @@ void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct
 			}
 			break;
 		}
-	case 5006: // buz: shell at 2nd attachment flying to 3rd
+	case 5006: // buz: shell at 2nd attachment flying to 3rd (P11h: dead code; if enabled, check EjectsShells() first)
 		{
 			int shell = gEngfuncs.pEventAPI->EV_FindModelIndex ("models/shell.mdl");
 			vec3_t	VecDir = entity->attachment[2] - entity->attachment[1];
