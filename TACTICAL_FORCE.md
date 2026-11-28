@@ -151,7 +151,7 @@ world `-4`, `forward * 10`) and was about 480 units long, because `R_TracerEffec
   view model's attachment 0, stored relative to the rendered view in `StudioCalcAttachments` and rebuilt from the current eye and
   axes by the event (so it does not lag during a fast turn; it follows the mirrored view model and `cl_viewmodel_fov`). Other players and
   third person: the weapon (`p_`) model's attachment 0, computed after the bone merge (`R_StudioGetWeaponMuzzle`). If that was not
-  drawn in the last 2 frames: a fixed point near the shooter's right hand (eye + 4 right, -4 up, +16 forward in camera axes), for every shooter, the local player included.
+  drawn in the last 2 frames: a fixed point near the shooter's right hand (eye + 4 to the true right, -4 up, +16 forward), for every shooter, the local player included (before P11g it was on the left for other players: `GetRight()` is the left).
 - **End:** the impact point (the decal point). The streak front never passes it (`lengthFactor <= 1`). No tracer when the impact is
   closer than the offset + 16 units.
 - **Asset convention (OQ-E4):** in `v_` / `p_` models attachment 0 is the muzzle and attachment 1 the shell ejection.
@@ -185,7 +185,7 @@ The HK USP sets `HKUSP_CHAMBER` = true, a **deliberate deviation from CS 1.6** (
   `cl_righthand 0` changes nothing ("Unknown command"); `set cl_righthand 0` only creates an unused user cvar.
 - An old `config.cfg` that still has `cl_righthand "0"` is harmless: one `Unknown command "cl_righthand"` warning at the first start,
   and the line is gone after the next config save.
-- The muzzle flash and the tracer start (attachment 0) follow the mirrored bones. Shells come from a fixed origin 4 units to the right.
+- The muzzle flash and the tracer start (attachment 0) follow the mirrored bones. Shells come from a fixed origin 4 units to the true right of the shooter (`matrix3x3::GetRight()` is the Quake +Y axis, the shooter's left, so the event negates it).
   Other players' `p_` models and the local player in third person are not mirrored.
 - **Asset rule:** `v_` models must use Counter-Strike handedness (they are always mirrored). A model made for the Half-Life hand shows on the left.
 - Known limit: with `gl_renderer 0` (the engine's own renderer, a debug fallback) the view model is not mirrored.

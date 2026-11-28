@@ -118,8 +118,9 @@ void GameEventUtils::CreateTracer(int entIndex, bool isLocal, const matrix3x3 &c
 		break;
 	default:
 	{
-		// TF (P11g): the mirrored CS view model is drawn on the right, so the fallback is on the right for every shooter
-		muzzle = tf_tracer::EyeFallbackMuzzle( eye, forward, right, up, false );
+		// TF (P11g): the fallback is on the true right of the shooter, for every shooter (the mirrored CS view model is on the right).
+		// matrix3x3::GetRight() is the Quake +Y axis, which is the player's LEFT, so it is negated here.
+		muzzle = tf_tracer::EyeFallbackMuzzle( eye, forward, -right, up, false );
 		sourceName = "eye";
 		break;
 	}

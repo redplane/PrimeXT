@@ -31,7 +31,8 @@ void CHKUSPFireEvent::Execute()
 
 	matrix3x3 cameraMatrix(GetAngles());
 	Vector up = cameraMatrix.GetUp();
-	Vector right = cameraMatrix.GetRight();
+	// matrix3x3::GetRight() is the Quake +Y axis = the shooter's left; the shell goes to the true right (TF P11g)
+	Vector right = -cameraMatrix.GetRight();
 	Vector forward = cameraMatrix.GetForward();
 	int brassModelIndex = gEngfuncs.pEventAPI->EV_FindModelIndex("models/shell.mdl");
 	Vector shellVelocity = GetVelocity() + right * gEngfuncs.pfnRandomFloat(50, 70) + up * gEngfuncs.pfnRandomFloat(100, 150) + forward * 25.0f;
