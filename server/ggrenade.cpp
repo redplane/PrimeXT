@@ -65,6 +65,11 @@ void CGrenade::Explode( TraceResult *pTrace, int bitsDamageType )
 	Vector absOrigin = GetAbsOrigin();
 
 	int iContents = UTIL_PointContents ( absOrigin );
+
+	// the scale is a byte on the wire: keep it in 1..255 for any damage value
+	int exploScale = (int)( ( pev->dmg - 50 ) * 0.6f );
+	exploScale = Q_max( exploScale, 1 );
+	exploScale = Q_min( exploScale, 255 );
 	
 	MESSAGE_BEGIN( MSG_PAS, SVC_TEMPENTITY, absOrigin );
 		WRITE_BYTE( TE_EXPLOSION );		// This makes a dynamic light and the explosion sprites/sound
@@ -80,7 +85,7 @@ void CGrenade::Explode( TraceResult *pTrace, int bitsDamageType )
 		{
 			WRITE_SHORT( g_sModelIndexWExplosion );
 		}
-		WRITE_BYTE( (pev->dmg - 50) * .60  ); // scale * 10
+		WRITE_BYTE( exploScale ); // scale * 10
 		WRITE_BYTE( 15  ); // framerate
 		WRITE_BYTE( TE_EXPLFLAG_NONE );
 	MESSAGE_END();
@@ -138,13 +143,17 @@ void CGrenade :: Smoke( void )
 	}
 	else
 	{
+		int smokeScale = (int)( ( pev->dmg - 50 ) * 0.8f );
+		smokeScale = Q_max( smokeScale, 1 );
+		smokeScale = Q_min( smokeScale, 255 );
+
 		MESSAGE_BEGIN( MSG_PVS, SVC_TEMPENTITY, absOrigin );
 			WRITE_BYTE( TE_SMOKE );
 			WRITE_COORD( absOrigin.x );
 			WRITE_COORD( absOrigin.y );
 			WRITE_COORD( absOrigin.z );
 			WRITE_SHORT( g_sModelIndexSmoke );
-			WRITE_BYTE( (pev->dmg - 50) * 0.80 ); // scale * 10
+			WRITE_BYTE( smokeScale ); // scale * 10
 			WRITE_BYTE( 12  ); // framerate
 		MESSAGE_END();
 	}
