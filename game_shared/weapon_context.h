@@ -19,6 +19,7 @@ GNU General Public License for more details.
 #include "cdll_dll.h"
 #include "weapon_layer.h"
 #include "weapons/tf_accuracy.h"
+#include "weapons/tf_reload.h"
 #include <memory>
 #include <stdint.h>
 
@@ -38,7 +39,7 @@ public:
 		std::terminate();
 	}
 
-	CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer);
+	CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, bool canChamberRound = tf_reload::kDefaultCanChamberRound);
 	virtual ~CBaseWeaponContext();
 
 	// called by CBasePlayerWeapons ItemPostFrame()
@@ -80,6 +81,10 @@ public:
 	void SendWeaponAnim( int iAnim, int body = 0 );  // skiplocal is 1 if client is predicting weapon animations
 	float GetNextPrimaryAttackDelay(float delay);
 	bool CanAttack(float attack_time);
+
+	// Tactical Force P11f: can this weapon keep one round in the chamber? Fixed per weapon, set by its constructor, read-only.
+	// With a chamber, a reload with at least 1 round loaded fills to magazine + 1; from empty it fills to the magazine.
+	bool CanChamberRound() const { return m_fCanChamberRound; }
 	bool PlayEmptySound();
 	void ResetEmptySound();
 
@@ -121,4 +126,7 @@ public:
 		tf_accuracy::Movement mv;
 	} m_shotLog;						// P10a: data for the tf_spread_log line, completed by NoteShotResult
 	std::unique_ptr<IWeaponLayer> m_pLayer;
+
+protected:
+	const bool m_fCanChamberRound;	// P11f: set once by the constructor, never written afterwards (const)
 };

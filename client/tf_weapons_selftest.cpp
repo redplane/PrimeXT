@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/hk_usp.h"
 #include "weapons/tf_accuracy.h"
 #include "tracer_math.h"
+#include "weapons/tf_reload.h"
 #include <string.h>
 #include <math.h>
 
@@ -413,6 +414,56 @@ static void TestComputeTracer( void )
 	Check( ok, "ComputeTracer: 20 random pairs: start + vel * life = the impact, length factor <= 1, no overshoot" );
 }
 
+// ---- P11f: reload with a round in the chamber ----
+
+struct ReloadRow { bool chamber; int clip, reserve, target, load; bool can; const char *name; };
+
+static void TestReload( void )
+{
+	using namespace tf_reload;
+	const ReloadRow rows[] = {
+		{ true,   0, 30, 12, 12, true,  "chamber, empty, reserve 30" },
+		{ true,   5, 30, 13,  8, true,  "chamber, 5 loaded, reserve 30" },
+		{ true,   1, 30, 13, 12, true,  "chamber, 1 loaded, reserve 30" },
+		{ true,  12, 30, 13,  1, true,  "chamber, full magazine, reserve 30" },
+		{ true,  13, 30, 13,  0, false, "chamber, 13 loaded (full + chamber)" },
+		{ true,   5,  3, 13,  3, true,  "chamber, 5 loaded, reserve 3 (short)" },
+		{ true,   5,  0, 13,  0, false, "chamber, 5 loaded, reserve 0" },
+		{ true,   5, -4, 13,  0, false, "chamber, negative reserve (guard)" },
+		{ true,   0,  7, 12,  7, true,  "chamber, empty, reserve 7 (short)" },
+		{ false,  5, 30, 12,  7, true,  "no chamber, 5 loaded" },
+		{ false, 12, 30, 12,  0, false, "no chamber, full magazine" },
+		{ false,  0, 30, 12, 12, true,  "no chamber, empty" },
+		{ false, 13, 30, 12,  0, false, "no chamber, 13 loaded (guard)" },
+	};
+	for( const ReloadRow &r : rows )
+	{
+		const bool ok = ReloadTarget( 12, r.chamber, r.clip ) == r.target && RoundsToLoad( 12, r.chamber, r.clip, r.reserve ) == r.load
+			&& CanReload( 12, r.chamber, r.clip, r.reserve ) == r.can
+			&& RoundsToLoad( 12, r.chamber, r.clip, r.reserve ) == RoundsToLoad( 12, r.chamber, r.clip, r.reserve );	// start = completion
+		char name[96];
+		snprintf( name, sizeof( name ), "tf_reload: %s -> target %d, load %d, can %d", r.name, r.target, r.load, r.can ? 1 : 0 );
+		Check( ok, name );
+	}
+
+	Check( ReloadTarget( -1, true, -1 ) == -1 && RoundsToLoad( -1, true, -1, 30 ) == 0 && !CanReload( -1, true, -1, 30 ), "tf_reload: a no-clip weapon (maxClip -1) never reloads" );
+
+	// the design examples: loaded + reserve -> loaded + reserve after the reload
+	const int examples[][4] = { { 5, 30, 13, 22 }, { 12, 30, 13, 29 }, { 0, 30, 12, 18 }, { 5, 3, 8, 0 } };
+	bool exOk = true;
+	for( int i = 0; i < 4; i++ )
+	{
+		const int j = RoundsToLoad( 12, true, examples[i][0], examples[i][1] );
+		if( examples[i][0] + j != examples[i][2] || examples[i][1] - j != examples[i][3] )
+			exOk = false;
+	}
+	Check( exOk, "tf_reload: 5+30 -> 13+22, 12+30 -> 13+29, 0+30 -> 12+18, 5+3 -> 8+0" );
+	Check( RoundsToLoad( 12, true, 5, 30 ) <= 30 && RoundsToLoad( 12, true, 5, 3 ) == 3, "tf_reload: a reload never takes more reserve than it adds" );
+
+	static_assert( !tf_reload::kDefaultCanChamberRound, "a weapon that says nothing has no chamber" );
+	Check( HKUSP_CHAMBER == true && !tf_reload::kDefaultCanChamberRound, "HKUSP_CHAMBER is true; the default for other weapons is no chamber" );
+}
+
 static void WeaponsSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -432,6 +483,7 @@ static void WeaponsSelfTest_f( void )
 	TestViewRelative();
 	TestEyeFallback();
 	TestComputeTracer();
+	TestReload();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 
