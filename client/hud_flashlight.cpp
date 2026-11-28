@@ -93,9 +93,6 @@ int CHudFlashlight::Draw( float flTime )
 	if( gHUD.m_iHideHUDDisplay & ( HIDEHUD_FLASHLIGHT|HIDEHUD_ALL ))
 		return 1;
 
-	if (!gHUD.HasWeapon( WEAPON_SUIT ))
-		return 1;
-
 	int r, g, b, x, y, a;
 	wrect_t rc;
 

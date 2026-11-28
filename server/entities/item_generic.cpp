@@ -32,16 +32,12 @@ void CItemGeneric::Precache( void )
 
 BOOL CItemGeneric::MyTouch( CBasePlayer *pPlayer )
 {
-	if ( pPlayer->HasWeapon( WEAPON_SUIT ))
-	{
-		MESSAGE_BEGIN( MSG_ONE, gmsgItemPickup, NULL, pPlayer->pev );
-			if( pev->netname != NULL_STRING )
-				WRITE_STRING( STRING( pev->netname ));
-			else WRITE_STRING( STRING( pev->classname )); 			
-		MESSAGE_END();
-	}
-	else if( FBitSet( pev->spawnflags, SF_ONLY_IF_IN_SUIT ))
-		return FALSE;
+	// P11b: the HEV suit is gone, so the pickup message is always sent and SF_ONLY_IF_IN_SUIT is ignored
+	MESSAGE_BEGIN( MSG_ONE, gmsgItemPickup, NULL, pPlayer->pev );
+		if( pev->netname != NULL_STRING )
+			WRITE_STRING( STRING( pev->netname ));
+		else WRITE_STRING( STRING( pev->classname ));
+	MESSAGE_END();
 
 	if( pev->noise )
 		EMIT_SOUND( pPlayer->edict(), CHAN_ITEM, STRING( pev->noise ), 1, ATTN_NORM );

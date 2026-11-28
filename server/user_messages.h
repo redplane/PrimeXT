@@ -13,7 +13,6 @@ extern int gmsgCurWeapon;
 extern int gmsgWeapons;
 extern int gmsgHealth;
 extern int gmsgDamage;
-extern int gmsgBattery;
 extern int gmsgTrain;
 extern int gmsgLogo;
 extern int gmsgWeaponList;

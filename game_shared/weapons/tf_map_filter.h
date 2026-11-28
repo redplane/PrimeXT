@@ -35,7 +35,8 @@ struct RemovedClass
 	X( ammo_9mmclip, HLAmmo )   X( ammo_glockclip, HLAmmo )  X( ammo_9mmAR, HLAmmo )    X( ammo_mp5clip, HLAmmo ) \
 	X( ammo_9mmbox, HLAmmo )    X( ammo_ARgrenades, HLAmmo ) X( ammo_mp5grenades, HLAmmo ) X( ammo_357, HLAmmo ) \
 	X( ammo_buckshot, HLAmmo )  X( ammo_crossbow, HLAmmo )   X( ammo_rpgclip, HLAmmo )  X( ammo_gaussclip, HLAmmo ) \
-	X( ammo_egonclip, HLAmmo )
+	X( ammo_egonclip, HLAmmo ) \
+	X( item_suit, HEVItem )     X( item_battery, HEVItem )
 
 // nullptr = keep the entity. The match is case-insensitive, as the engine matches classnames.
 const RemovedClass *Find( const char *classname );

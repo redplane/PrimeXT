@@ -523,7 +523,6 @@ void CHalfLifeMultiplay :: PlayerSpawn( CBasePlayer *pPlayer )
 	BOOL		addDefault;
 	CBaseEntity	*pWeaponEntity = NULL;
 
-	pPlayer->AddWeapon( WEAPON_SUIT );
 	
 	addDefault = TRUE;
 

@@ -77,8 +77,8 @@ void CWallHealth::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE u
 
 	CBasePlayer *pPlayer = (CBasePlayer *)pActivator;
 
-	// if the player doesn't have the suit, or there is no juice left, make the deny noise
-	if(( m_iJuice <= 0 ) || !pPlayer->HasWeapon( WEAPON_SUIT ))
+	// if there is no juice left, make the deny noise
+	if( m_iJuice <= 0 )
 	{
 		if (m_flSoundTime <= gpGlobals->time)
 		{

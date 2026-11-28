@@ -131,7 +131,6 @@ void CHudCrosshair::UpdateStock( void )
 	vs.intermission = gHUD.m_iIntermission != 0;
 	vs.observing = gHUD.m_fPlayerDead || ( gHUD.m_iLocalFlags & ( FL_SPECTATOR | FL_PROXY )) || gHUD.m_iObserverMode != 0;
 	vs.hudHidden = ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL )) != 0;
-	vs.hasSuit = gHUD.HasWeapon( WEAPON_SUIT ) != 0;
 	vs.hasWeapon = p->hasWeapon;
 	vs.zoomed = gHUD.m_zoomMode;
 	vs.hasZoomSprite = p->hZoom != 0;

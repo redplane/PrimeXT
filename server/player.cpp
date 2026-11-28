@@ -93,11 +93,6 @@ BEGIN_DATADESC( CBasePlayer )
 	DEFINE_FIELD( m_flDuckTime, FIELD_TIME ),
 	DEFINE_FIELD( m_flWallJumpTime, FIELD_TIME ),
 
-	DEFINE_FIELD( m_flSuitUpdate, FIELD_TIME ),
-	DEFINE_AUTO_ARRAY( m_rgSuitPlayList, FIELD_INTEGER ),
-	DEFINE_FIELD( m_iSuitPlayNext, FIELD_INTEGER ),
-	DEFINE_AUTO_ARRAY( m_rgiSuitNoRepeat, FIELD_INTEGER ),
-	DEFINE_AUTO_ARRAY( m_rgflSuitNoRepeatTime, FIELD_TIME ),
 	DEFINE_FIELD( m_lastDamageAmount, FIELD_INTEGER ),
 
 	DEFINE_AUTO_ARRAY( m_rgpPlayerItems, FIELD_CLASSPTR ),
@@ -248,14 +243,7 @@ void CBasePlayer :: DeathSound( void )
 		EMIT_SOUND(ENT(pev), CHAN_VOICE, "player/pl_pain7.wav", 1, ATTN_NORM);
 		break;
 	}
-
-	// play one of the suit death alarms
-	//LRC- if no suit, then no flatline sound. (unless it's a deathmatch.)
-	if ( !HasWeapon( WEAPON_SUIT ) && !g_pGameRules->IsDeathmatch() )
-		return;
-
-	// play one of the suit death alarms
-	EMIT_GROUPNAME_SUIT(ENT(pev), "HEV_DEAD");
+	// P11b: no HEV death flatline
 }
 
 // override takehealth
@@ -324,16 +312,10 @@ void CBasePlayer :: TraceAttack( entvars_t *pevAttacker, float flDamage, Vector 
 
 int CBasePlayer :: TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
 {
-	// have suit diagnose the problem - ie: report damage type
-	int bitsDamage = bitsDamageType;
-	int ffound = TRUE;
-	int fmajor;
-	int fcritical;
+	// the HEV suit voice and its diagnosis were removed in P11b
 	int fTookDamage;
-	int ftrivial;
 	float flRatio;
 	float flBonus;
-	float flHealthPrev = pev->health;
 
 	flBonus = ARMOR_BONUS;
 	flRatio = ARMOR_RATIO;
@@ -406,150 +388,11 @@ int CBasePlayer :: TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, 
 	MESSAGE_END();
 
 
-	// how bad is it, doc?
-
-	ftrivial = (pev->health > 75 || m_lastDamageAmount < 5);
-	fmajor = (m_lastDamageAmount > 25);
-	fcritical = (pev->health < 30);
-
-	// handle all bits set in this damage message,
-	// let the suit give player the diagnosis
-
-	// UNDONE: add sounds for types of damage sustained (ie: burn, shock, slash )
-
-	// UNDONE: still need to record damage and heal messages for the following types
-
-		// DMG_BURN	
-		// DMG_FREEZE
-		// DMG_BLAST
-		// DMG_SHOCK
-
-	m_bitsDamageType |= bitsDamage; // Save this so we can report it to the client
-	m_bitsHUDDamage = -1;  // make sure the damage bits get resent
-
-	while (fTookDamage && (!ftrivial || (bitsDamage & DMG_TIMEBASED)) && ffound && bitsDamage)
-	{
-		ffound = FALSE;
-
-		if (bitsDamage & DMG_CLUB)
-		{
-			if (fmajor)
-				SetSuitUpdate("!HEV_DMG4", FALSE, SUIT_NEXT_IN_30SEC);	// minor fracture
-			bitsDamage &= ~DMG_CLUB;
-			ffound = TRUE;
-		}
-		if (bitsDamage & (DMG_FALL | DMG_CRUSH))
-		{
-			if (fmajor)
-				SetSuitUpdate("!HEV_DMG5", FALSE, SUIT_NEXT_IN_30SEC);	// major fracture
-			else
-				SetSuitUpdate("!HEV_DMG4", FALSE, SUIT_NEXT_IN_30SEC);	// minor fracture
-	
-			bitsDamage &= ~(DMG_FALL | DMG_CRUSH);
-			ffound = TRUE;
-		}
-		
-		if (bitsDamage & DMG_BULLET)
-		{
-			if (m_lastDamageAmount > 5)
-				SetSuitUpdate("!HEV_DMG6", FALSE, SUIT_NEXT_IN_30SEC);	// blood loss detected
-			//else
-			//	SetSuitUpdate("!HEV_DMG0", FALSE, SUIT_NEXT_IN_30SEC);	// minor laceration
-			
-			bitsDamage &= ~DMG_BULLET;
-			ffound = TRUE;
-		}
-
-		if (bitsDamage & DMG_SLASH)
-		{
-			if (fmajor)
-				SetSuitUpdate("!HEV_DMG1", FALSE, SUIT_NEXT_IN_30SEC);	// major laceration
-			else
-				SetSuitUpdate("!HEV_DMG0", FALSE, SUIT_NEXT_IN_30SEC);	// minor laceration
-
-			bitsDamage &= ~DMG_SLASH;
-			ffound = TRUE;
-		}
-		
-		if (bitsDamage & DMG_SONIC)
-		{
-			if (fmajor)
-				SetSuitUpdate("!HEV_DMG2", FALSE, SUIT_NEXT_IN_1MIN);	// internal bleeding
-			bitsDamage &= ~DMG_SONIC;
-			ffound = TRUE;
-		}
-
-		if (bitsDamage & (DMG_POISON | DMG_PARALYZE))
-		{
-			SetSuitUpdate("!HEV_DMG3", FALSE, SUIT_NEXT_IN_1MIN);	// blood toxins detected
-			bitsDamage &= ~(DMG_POISON | DMG_PARALYZE);
-			ffound = TRUE;
-		}
-
-		if (bitsDamage & DMG_ACID)
-		{
-			SetSuitUpdate("!HEV_DET1", FALSE, SUIT_NEXT_IN_1MIN);	// hazardous chemicals detected
-			bitsDamage &= ~DMG_ACID;
-			ffound = TRUE;
-		}
-
-		if (bitsDamage & DMG_NERVEGAS)
-		{
-			SetSuitUpdate("!HEV_DET0", FALSE, SUIT_NEXT_IN_1MIN);	// biohazard detected
-			bitsDamage &= ~DMG_NERVEGAS;
-			ffound = TRUE;
-		}
-
-		if (bitsDamage & DMG_RADIATION)
-		{
-			SetSuitUpdate("!HEV_DET2", FALSE, SUIT_NEXT_IN_1MIN);	// radiation detected
-			bitsDamage &= ~DMG_RADIATION;
-			ffound = TRUE;
-		}
-		if (bitsDamage & DMG_SHOCK)
-		{
-			bitsDamage &= ~DMG_SHOCK;
-			ffound = TRUE;
-		}
-	}
+	// P11b: the HEV suit diagnosis voice is gone. Remember the damage bits for the client HUD.
+	m_bitsDamageType |= bitsDamageType;
+	m_bitsHUDDamage = -1;
 
 	pev->punchangle.x = -2;
-
-	if (fTookDamage && !ftrivial && fmajor && flHealthPrev >= 75) 
-	{
-		// first time we take major damage...
-		// turn automedic on if not on
-		SetSuitUpdate("!HEV_MED1", FALSE, SUIT_NEXT_IN_30MIN);	// automedic on
-
-		// give morphine shot if not given recently
-		SetSuitUpdate("!HEV_HEAL7", FALSE, SUIT_NEXT_IN_30MIN);	// morphine shot
-	}
-	
-	if (fTookDamage && !ftrivial && fcritical && flHealthPrev < 75)
-	{
-
-		// already took major damage, now it's critical...
-		if (pev->health < 6)
-			SetSuitUpdate("!HEV_HLTH3", FALSE, SUIT_NEXT_IN_10MIN);	// near death
-		else if (pev->health < 20)
-			SetSuitUpdate("!HEV_HLTH2", FALSE, SUIT_NEXT_IN_10MIN);	// health critical
-	
-		// give critical health warnings
-		if (!RANDOM_LONG(0,3) && flHealthPrev < 50)
-			SetSuitUpdate("!HEV_DMG7", FALSE, SUIT_NEXT_IN_5MIN); //seek medical attention
-	}
-
-	// if we're taking time based damage, warn about its continuing effects
-	if (fTookDamage && (bitsDamageType & DMG_TIMEBASED) && flHealthPrev < 75)
-		{
-			if (flHealthPrev < 50)
-			{
-				if (!RANDOM_LONG(0,3))
-					SetSuitUpdate("!HEV_DMG7", FALSE, SUIT_NEXT_IN_5MIN); //seek medical attention
-			}
-			else
-				SetSuitUpdate("!HEV_HLTH1", FALSE, SUIT_NEXT_IN_10MIN);	// health dropping
-		}
 
 	return fTookDamage;
 }
@@ -689,7 +532,7 @@ void CBasePlayer::PackDeadPlayerItems( void )
 	RemoveAllItems( TRUE );// now strip off everything that wasn't handled by the code above.
 }
 
-void CBasePlayer::RemoveAllItems( BOOL removeSuit, BOOL removeCycler )
+void CBasePlayer::RemoveAllItems( BOOL removeCycler )
 {
 	if (m_pActiveItem)
 	{
@@ -718,57 +561,15 @@ void CBasePlayer::RemoveAllItems( BOOL removeSuit, BOOL removeCycler )
 	pev->viewmodel	= 0;
 	pev->weaponmodel	= 0;
 	
-	if ( removeSuit && removeCycler )
+	// P11b: there is no suit to keep. Only the cycler weapon can survive a strip.
+	if( !removeCycler && HasWeapon( WEAPON_CYCLER ))
 	{
-		RemoveAllWeapons();	// clear all the weapons
-	}
-	else if( removeCycler )
-	{
-		if( HasWeapon( WEAPON_SUIT ))
-		{
-			RemoveAllWeapons();		// clear all the weapons
-			AddWeapon( WEAPON_SUIT );	// leave only suit
-		}
-		else
-		{
-			RemoveAllWeapons();		// clear all the weapons
-		}
-	}
-	else if( removeSuit )
-	{
-		if( HasWeapon( WEAPON_CYCLER ))
-		{
-			RemoveAllWeapons();		// clear all the weapons
-			AddWeapon( WEAPON_CYCLER );	// leave only cycler
-		}
-		else
-		{
-			RemoveAllWeapons();		// clear all the weapons
-		}
+		RemoveAllWeapons();
+		AddWeapon( WEAPON_CYCLER );	// leave only cycler
 	}
 	else
 	{
-		if( HasWeapon( WEAPON_SUIT ) && HasWeapon( WEAPON_CYCLER ))
-		{
-			// leave both cycler and suit
-			RemoveAllWeapons();		// clear all the weapons
-			AddWeapon( WEAPON_CYCLER );
-			AddWeapon( WEAPON_SUIT );
-		}
-		else if( HasWeapon( WEAPON_SUIT ))
-		{
-			RemoveAllWeapons();		// clear all the weapons
-			AddWeapon( WEAPON_SUIT );	// leave only suit
-		}
-		else if( HasWeapon( WEAPON_CYCLER ))
-		{
-			RemoveAllWeapons();		// clear all the weapons
-			AddWeapon( WEAPON_CYCLER );	// leave only cycler
-		}
-		else
-		{
-			RemoveAllWeapons();		// clear all the weapons
-		}
+		RemoveAllWeapons();		// clear all the weapons
 	}
 
 	for ( i = 0; i < MAX_AMMO_SLOTS;i++)
@@ -839,8 +640,6 @@ void CBasePlayer::Killed( entvars_t *pevAttacker, int iGib )
 	if (GetAbsVelocity().z < 10)
 		ApplyAbsVelocityImpulse( Vector( 0, 0, RANDOM_FLOAT(0,300)));
 
-	// clear out the suit message cache so we don't keep chattering
-	SetSuitUpdate(NULL, FALSE, 0);
 
 	// send "health" update message to zero
 	m_iClientHealth = 0;
@@ -1787,7 +1586,7 @@ void CBasePlayer::PreThink(void)
 	
 	CheckTimeBasedDamage();
 
-	CheckSuitUpdate();
+	CheckGeiger();
 
 	if (pev->deadflag >= DEAD_DYING)
 	{
@@ -2181,7 +1980,6 @@ void CBasePlayer::CheckTimeBasedDamage()
 					{
 						m_rgbTimeBasedDamage[i] = 0;
 						m_rgItems[ITEM_ANTIDOTE]--;
-						SetSuitUpdate("!HEV_HEAL4", FALSE, SUIT_REPEAT_OK);
 					}
 				}
 
@@ -2300,170 +2098,18 @@ void CBasePlayer :: UpdateGeigerCounter( void )
 		m_flgeigerRange = 1000;
 
 }
-
+/*
 /*
 ================
-CheckSuitUpdate
+CheckGeiger
 
-Play suit update if it's time
+Ping the geiger counter when in range of a radiation source. P11b: this is an environmental cue and stays
+without the HEV suit; the HEV voice that used to share this function is gone.
 ================
 */
-
-#define SUITUPDATETIME	3.5
-#define SUITFIRSTUPDATETIME 0.1
-
-void CBasePlayer::CheckSuitUpdate()
+void CBasePlayer::CheckGeiger()
 {
-	int i;
-	int isentence = 0;
-	int isearch = m_iSuitPlayNext;
-	
-	// Ignore suit updates if no suit
-	if ( !HasWeapon( WEAPON_SUIT ))
-		return;
-
-	// if in range of radiation source, ping geiger counter
 	UpdateGeigerCounter();
-
-	if ( g_pGameRules->IsMultiplayer() )
-	{
-		// don't bother updating HEV voice in multiplayer.
-		return;
-	}
-
-	if ( gpGlobals->time >= m_flSuitUpdate && m_flSuitUpdate > 0)
-	{
-		// play a sentence off of the end of the queue
-		for (i = 0; i < CSUITPLAYLIST; i++)
-			{
-			if ( (isentence = m_rgSuitPlayList[isearch] ))
-				break;
-			
-			if (++isearch == CSUITPLAYLIST)
-				isearch = 0;
-			}
-
-		if (isentence)
-		{
-			m_rgSuitPlayList[isearch] = 0;
-			if (isentence > 0)
-			{
-				// play sentence number
-
-				char sentence[CBSENTENCENAME_MAX+1];
-				strcpy(sentence, "!");
-				strcat(sentence, gszallsentencenames[isentence]);
-				EMIT_SOUND_SUIT(ENT(pev), sentence);
-			}
-			else
-			{
-				// play sentence group
-				EMIT_GROUPID_SUIT(ENT(pev), -isentence);
-			}
-		m_flSuitUpdate = gpGlobals->time + SUITUPDATETIME;
-		}
-		else
-			// queue is empty, don't check 
-			m_flSuitUpdate = 0;
-	}
-}
- 
-// add sentence to suit playlist queue. if fgroup is true, then
-// name is a sentence group (HEV_AA), otherwise name is a specific
-// sentence name ie: !HEV_AA0.  If iNoRepeat is specified in
-// seconds, then we won't repeat playback of this word or sentence
-// for at least that number of seconds.
-
-void CBasePlayer::SetSuitUpdate(char *name, int fgroup, int iNoRepeatTime)
-{
-	int i;
-	int isentence;
-	int iempty = -1;
-	
-	// Ignore suit updates if no suit
-	if ( !HasWeapon( WEAPON_SUIT ))
-		return;
-
-	if ( g_pGameRules->IsMultiplayer() )
-	{
-		// due to static channel design, etc. We don't play HEV sounds in multiplayer right now.
-		return;
-	}
-
-	// if name == NULL, then clear out the queue
-
-	if (!name)
-	{
-		for (i = 0; i < CSUITPLAYLIST; i++)
-			m_rgSuitPlayList[i] = 0;
-		return;
-	}
-	// get sentence or group number
-	if (!fgroup)
-	{
-		isentence = SENTENCEG_Lookup(name, NULL);
-		if (isentence < 0)
-			return;
-	}
-	else
-		// mark group number as negative
-		isentence = -SENTENCEG_GetIndex(name);
-
-	// check norepeat list - this list lets us cancel
-	// the playback of words or sentences that have already
-	// been played within a certain time.
-
-	for (i = 0; i < CSUITNOREPEAT; i++)
-	{
-		if (isentence == m_rgiSuitNoRepeat[i])
-			{
-			// this sentence or group is already in 
-			// the norepeat list
-
-			if (m_rgflSuitNoRepeatTime[i] < gpGlobals->time)
-				{
-				// norepeat time has expired, clear it out
-				m_rgiSuitNoRepeat[i] = 0;
-				m_rgflSuitNoRepeatTime[i] = 0.0;
-				iempty = i;
-				break;
-				}
-			else
-				{
-				// don't play, still marked as norepeat
-				return;
-				}
-			}
-		// keep track of empty slot
-		if (!m_rgiSuitNoRepeat[i])
-			iempty = i;
-	}
-
-	// sentence is not in norepeat list, save if norepeat time was given
-
-	if (iNoRepeatTime)
-	{
-		if (iempty < 0)
-			iempty = RANDOM_LONG(0, CSUITNOREPEAT-1); // pick random slot to take over
-		m_rgiSuitNoRepeat[iempty] = isentence;
-		m_rgflSuitNoRepeatTime[iempty] = iNoRepeatTime + gpGlobals->time;
-	}
-
-	// find empty spot in queue, or overwrite last spot
-	
-	m_rgSuitPlayList[m_iSuitPlayNext++] = isentence;
-	if (m_iSuitPlayNext == CSUITPLAYLIST)
-		m_iSuitPlayNext = 0;
-
-	if (m_flSuitUpdate <= gpGlobals->time)
-	{
-		if (m_flSuitUpdate == 0)
-			// play queue is empty, don't delay too long before playback
-			m_flSuitUpdate = gpGlobals->time + SUITFIRSTUPDATETIME;
-		else 
-			m_flSuitUpdate = gpGlobals->time + SUITUPDATETIME; 
-	}
-
 }
 
 /*
@@ -2971,7 +2617,6 @@ void CBasePlayer::Spawn( void )
 	m_iClientHideHUD = -1;  // force this to be recalculated
 	m_fWeapon = FALSE;
 	m_pClientActiveItem = NULL;
-	m_iClientBattery = -1;
 	m_iClientSndRoomtype = -1;
 
 	UpdateKeyCatchers ();
@@ -3054,7 +2699,6 @@ void CBasePlayer :: Precache( void )
 	m_bitsDamageType = 0;
 	m_bitsHUDDamage = -1;
 
-	m_iClientBattery = -1;
 	m_iClientSndRoomtype = -1;
 	m_flFlashLightTime = 1;
 
@@ -3660,18 +3304,15 @@ void CBasePlayer :: FlashlightTurnOn( void )
 		return;
 	}
 
-	if ( HasWeapon( WEAPON_SUIT ))
-	{
-		EMIT_SOUND_DYN( ENT(pev), CHAN_WEAPON, SOUND_FLASHLIGHT_ON, 1.0, ATTN_NORM, 0, PITCH_NORM );
-		SetBits(pev->effects, EF_DIMLIGHT);
-		MESSAGE_BEGIN( MSG_ONE, gmsgFlashlight, NULL, pev );
-		WRITE_BYTE(1);
-		WRITE_BYTE(m_iFlashBattery);
-		MESSAGE_END();
+	// P11b: the flashlight no longer needs the HEV suit
+	EMIT_SOUND_DYN( ENT(pev), CHAN_WEAPON, SOUND_FLASHLIGHT_ON, 1.0, ATTN_NORM, 0, PITCH_NORM );
+	SetBits(pev->effects, EF_DIMLIGHT);
+	MESSAGE_BEGIN( MSG_ONE, gmsgFlashlight, NULL, pev );
+	WRITE_BYTE(1);
+	WRITE_BYTE(m_iFlashBattery);
+	MESSAGE_END();
 
-		m_flFlashLightTime = FLASH_DRAIN_TIME + gpGlobals->time;
-
-	}
+	m_flFlashLightTime = FLASH_DRAIN_TIME + gpGlobals->time;
 }
 
 
@@ -3700,7 +3341,6 @@ Reset stuff so that the state is transmitted.
 void CBasePlayer :: ForceClientDllUpdate( void )
 {
 	m_iClientHealth  = -1;
-	m_iClientBattery = -1;
 	m_iClientSndRoomtype = -1;
 	memset( m_iClientWeapons, -1, MAX_WEAPON_BYTES );
 	m_iStartMessage = 1; // send player init messages
@@ -3847,8 +3487,7 @@ void CBasePlayer::CheatImpulseCommands( int iImpulse )
 		break;
 	case 101:
 		gEvilImpulse101 = TRUE;
-		GiveNamedItem( "item_suit" );
-		GiveNamedItem( "item_battery" );  // P11b removes these; P11c adds the USP
+		// P11b: no suit items. P11c adds the Tactical Force loadout here.
 		gEvilImpulse101 = FALSE;
 		break;
 	case 102:
@@ -4306,16 +3945,6 @@ void CBasePlayer :: UpdateClientData( void )
 		m_iClientHealth = pev->health;
 	}
 
-	if (pev->armorvalue != m_iClientBattery)
-	{
-		m_iClientBattery = pev->armorvalue;
-
-		ASSERT( gmsgBattery > 0 );
-		// send "health" update message
-		MESSAGE_BEGIN( MSG_ONE, gmsgBattery, NULL, pev );
-			WRITE_SHORT( (int)pev->armorvalue);
-		MESSAGE_END();
-	}
 
 	if (pev->dmg_take || pev->dmg_save || m_bitsHUDDamage != m_bitsDamageType)
 	{
@@ -5205,7 +4834,7 @@ void CStripWeapons :: Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TY
 	}
 
 	if ( pPlayer )
-		pPlayer->RemoveAllItems( FBitSet( pev->spawnflags, SF_REMOVE_SUIT ), FBitSet( pev->spawnflags, SF_REMOVE_CYCLER ));
+		pPlayer->RemoveAllItems( FBitSet( pev->spawnflags, SF_REMOVE_CYCLER ));	// P11b: SF_REMOVE_SUIT is ignored (no suit)
 }
 
 

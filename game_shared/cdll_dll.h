@@ -22,7 +22,7 @@
 
 #define MAX_WEAPONS			64
 #define MAX_WEAPON_BYTES		(( MAX_WEAPONS + 7 ) / 8 )
-#define WEAPON_SUIT			(MAX_WEAPONS - 1)
+// P11b: bit (MAX_WEAPONS - 1) used to be the HEV suit. It is reserved and unused: do not reuse it.
 
 #define MAX_WEAPON_SLOTS		5	// hud item selection slots
 #define MAX_ITEM_TYPES		6	// hud item selection slots

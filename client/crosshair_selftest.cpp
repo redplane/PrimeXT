@@ -144,7 +144,7 @@ static void TestSanitize( void )
 
 static void TestVisibility( void )
 {
-	VisState ok = { true, true, false, false, false, false, true, true, false, false };
+	VisState ok = { true, true, false, false, false, false, true, false, false };
 	Check( ComputeVisibility( ok ) == Visibility::Dynamic, "Visibility normal -> Dynamic" );
 	VisState s;
 	s = ok; s.crosshairCvar = false; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility crosshair 0 -> Hidden" );
@@ -153,7 +153,6 @@ static void TestVisibility( void )
 	s = ok; s.intermission = true; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility intermission -> Hidden" );
 	s = ok; s.observing = true; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility observing -> Hidden" );
 	s = ok; s.hudHidden = true; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility HIDEHUD -> Hidden" );
-	s = ok; s.hasSuit = false; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility no suit -> Hidden" );
 	s = ok; s.hasWeapon = false; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility no weapon -> Hidden" );
 	s = ok; s.zoomed = true; s.hasZoomSprite = true; Check( ComputeVisibility( s ) == Visibility::StockZoom, "Visibility zoomed with sprite -> StockZoom" );
 	s = ok; s.zoomed = true; s.hasZoomSprite = false; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility zoomed without sprite -> Hidden" );

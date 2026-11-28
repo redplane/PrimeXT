@@ -70,12 +70,7 @@ edict_t *CGameRules :: GetPlayerSpawnSpot( CBasePlayer *pPlayer )
 	pPlayer->SetAbsAngles( pSpawnSpot->GetAbsAngles() );
 	pPlayer->pev->punchangle = g_vecZero;
 	pPlayer->pev->fixangle = TRUE;
-
-	if( FBitSet( pSpawnSpot->pev->spawnflags, 1 )) // the START WITH SUIT flag
-	{
-		pPlayer->AddWeapon( WEAPON_SUIT );
-	}
-	
+	// P11b: the START WITH SUIT spawn flag (1) is ignored: there is no suit
 	return pentSpawnSpot;
 }
 

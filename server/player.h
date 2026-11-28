@@ -43,20 +43,9 @@
 //-----------------------------------------------------
 //This is Half-Life player entity
 //-----------------------------------------------------
-#define CSUITPLAYLIST		4		// max of 4 suit sentences queued up at any time
 
-#define SUIT_GROUP			TRUE
-#define SUIT_SENTENCE		FALSE
 
-#define SUIT_REPEAT_OK		0
-#define SUIT_NEXT_IN_30SEC		30
-#define SUIT_NEXT_IN_1MIN		60
-#define SUIT_NEXT_IN_5MIN		300
-#define SUIT_NEXT_IN_10MIN		600
-#define SUIT_NEXT_IN_30MIN		1800
-#define SUIT_NEXT_IN_1HOUR		3600
 
-#define CSUITNOREPEAT		32
 
 #define SOUND_FLASHLIGHT_ON		"items/flashlight1.wav"
 #define SOUND_FLASHLIGHT_OFF		"items/flashlight1.wav"
@@ -154,11 +143,6 @@ public:
 	float		m_flDuckTime;		// how long we've been ducking
 	float		m_flWallJumpTime;	// how long until next walljump
 
-	float		m_flSuitUpdate;					// when to play next suit update
-	int		m_rgSuitPlayList[CSUITPLAYLIST];// next sentencenum to play for suit update
-	int		m_iSuitPlayNext;				// next sentence slot for queue storage;
-	int		m_rgiSuitNoRepeat[CSUITNOREPEAT];		// suit sentence no repeat list
-	float		m_rgflSuitNoRepeatTime[CSUITNOREPEAT];	// how long to wait before allowing repeat
 	int		m_lastDamageAmount;		// Last damage taken
 	float		m_tbdPrev;				// Time-based damage timer
 
@@ -192,7 +176,6 @@ public:
 	float		m_tSneaking;
 	int		m_iUpdateTime;		// stores the number of frame ticks before sending HUD update messages
 	int		m_iClientHealth;	// the health currently known by the client.  If this changes, send a new
-	int		m_iClientBattery;	// the Battery currently known by the client.  If this changes, send a new
 	int		m_iHideHUD;		// the players hud weapon info is to be hidden
 	int		m_iClientHideHUD;
 	int		m_iFOV;			// field of view
@@ -255,7 +238,7 @@ public:
 
 	void RenewItems(void);
 	void PackDeadPlayerItems( void );
-	void RemoveAllItems( BOOL removeSuit, BOOL removeCycler = TRUE );
+	void RemoveAllItems( BOOL removeCycler = TRUE );
 	BOOL SwitchWeapon( CBasePlayerItem *pWeapon );
 
 	// JOHN:  sends custom messages if player HUD data has changed  (eg health, ammo)
@@ -317,8 +300,7 @@ public:
 	void PlayerDeathThink( void );
 	void PlayerUse( void );
 
-	void CheckSuitUpdate();
-	void SetSuitUpdate(char *name, int fgroup, int iNoRepeat);
+	void CheckGeiger();
 	void UpdateGeigerCounter( void );
 	void CheckTimeBasedDamage( void );
 
