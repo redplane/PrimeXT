@@ -496,14 +496,6 @@ static int Minimap_DrawImpl( void )
 		}
 	}
 
-	// N/E/S/W backing quads
-	for( int i = 0; i < 4; i++ )
-	{
-		float ang = ( i * 90.0f - ( rotate ? viewBearing : 0.0f )) * (float)M_PI / 180.0f;
-		float lx = cx + sinf( ang ) * ( R - 14.0f ), ly = cy - cosf( ang ) * ( R - 14.0f );
-		Tri_FillCircle( lx, ly, 8.0f, 16, 0.03f, 0.04f, 0.06f, 0.75f );
-	}
-
 	// player arrow (dark outline, then white)
 	Tri_Arrow( cx, cy, facingScreen, 11.0f, 0.03f, 0.04f, 0.06f, 0.95f );
 	Tri_Arrow( cx, cy, facingScreen, 8.5f, 1.0f, 1.0f, 1.0f, 1.0f );
@@ -512,16 +504,8 @@ static int Minimap_DrawImpl( void )
 	gEngfuncs.pTriAPI->CullFace( TRI_FRONT );
 	gEngfuncs.pTriAPI->RenderMode( kRenderNormal );
 
-	// --- text: N/E/S/W on the rim and the objective letters
-	static const char *letters[4] = { "N", "E", "S", "W" };
-	for( int i = 0; i < 4; i++ )
-	{
-		float ang = ( i * 90.0f - ( rotate ? viewBearing : 0.0f )) * (float)M_PI / 180.0f;
-		float lx = cx + sinf( ang ) * ( R - 14.0f ), ly = cy - cosf( ang ) * ( R - 14.0f );
-		const bool north = ( i == 0 );
-		DrawCenteredString( lx, ly - gHUD.m_scrinfo.iCharHeight * 0.5f, letters[i], north ? 255 : 220, north ? 190 : 230, north ? 60 : 255 );
-	}
-
+	// --- text: the objective badge letters
+	// P12b (human, 2026-11-29): no N/E/S/W letters or backing discs on the rim, in either mode
 	// badge letters
 	for( size_t i = 0; i < badges.size(); i++ )
 		DrawCenteredString( badges[i].x, badges[i].y - gHUD.m_scrinfo.iCharHeight * 0.5f, badges[i].label, 255, 200, 50 );
