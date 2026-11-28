@@ -22,6 +22,8 @@ list(APPEND CLDLL_SOURCES
 	"hud_update.cpp"
 	"hud_flashlight.cpp"
 	"hud_minimap.cpp"
+	"minimap_markers.cpp"
+	"minimap_selftest.cpp"
 	"input.cpp"
 	"input_xash3d.cpp"
 	"input_mouse.cpp"

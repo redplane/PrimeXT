@@ -17,8 +17,12 @@ GNU General Public License for more details.
 #ifndef GL_MINIMAP_H
 #define GL_MINIMAP_H
 
+#include "cvardef.h"
 #include "gl_local.h"
 #include "texture_handle.h"
+
+#define MINIMAP_MAX_SLICES	16
+#define MINIMAP_BAND_FULL	(-1)	// special band: the unsliced full pass (tf_minimap_debug 2)
 
 // world rectangle and texture mapping (north = +Y, east = +X, texture row 0 is south)
 struct MinimapFrame
@@ -27,6 +31,16 @@ struct MinimapFrame
 	Vector2D	worldSize;
 	float		texelSize;	// world units per texel
 	int		width, height;	// texture size in texels
+};
+
+// one composed height slice: RGBA8, mipmapped
+struct MinimapSlice
+{
+	TextureHandle	texture;
+	int		band = 0;
+	float		zTop = 0.0f, zBottom = 0.0f, refZ = 0.0f;
+	unsigned int	lastUsed = 0;
+	bool		used = false;
 };
 
 // an off-screen RGBA8 colour target with a readable depth texture
@@ -60,17 +74,32 @@ public:
 	bool IsMinimapPass() const { return m_bBaking; }
 	bool GetOrthoRect( Vector2D &center, Vector2D &half ) const;
 
+	// returns the slice for the player's height: the current one, or the last good one while a new band bakes
+	const MinimapSlice *AcquireSlice( float feetZ );
 	const MinimapFrame &GetFrame() const { return m_frame; }
 	bool HasWorld() const { return m_bHasWorld; }
 	bool IsAvailable() const;			// false with gl_renderer 0
-	const CMinimapTarget &GetFull() const { return m_full; }
 	bool HasFullPass() const { return m_full.Valid() && m_fullBaked; }
+	float GetWorldMinZ() const { return m_worldMinZ; }
+	Vector2D GetWorldMaxXY() const { return Vector2D( m_frame.worldMins.x + m_frame.worldSize.x, m_frame.worldMins.y + m_frame.worldSize.y ); }
 
 	void Rebake();
 	void Dump();					// tf_minimap_dump
 private:
 	void ComputeFrame();
-	void BakeFullPass( RefParams params );
+	void CheckCvarChanges();
+	void SetOrtho( float zTop, float zBottom );
+	void RenderPass( CMinimapTarget &target, float zTop, float zBottom );
+	void BakeFullPass();
+	void BakeBand( int band );
+	bool EnsureComposeShader();
+	void FreeComposeShader();
+	void Compose( MinimapSlice &slice, const CMinimapTarget &bandTarget, float bandZTop, float bandD );
+	MinimapSlice *FindSlice( int band );
+	MinimapSlice *AllocSlice();
+	void FreeSlices();
+	void QueueBand( int band );
+	void WriteTga( CMinimapTarget &target, const char *path );
 
 	bool		m_bHasWorld = false;
 	bool		m_bBaking = false;
@@ -78,8 +107,29 @@ private:
 	bool		m_fullQueued = false;
 	MinimapFrame	m_frame;
 	ref_overview_t	m_ortho;
-	float		m_zTop = 0.0f, m_zBottom = 0.0f;
+	float		m_worldMinZ = 0.0f, m_worldMaxZ = 0.0f;
+	float		m_fullZTop = 0.0f, m_fullD = 1.0f;
 	CMinimapTarget	m_full;
+	CMinimapTarget	m_scratch;
+
+	// slices: LRU cache
+	MinimapSlice	m_slices[MINIMAP_MAX_SLICES];
+	unsigned int	m_useCounter = 0;
+	int		m_curBand = -2;
+	int		m_maxBand = 0;
+	const MinimapSlice *m_lastGood = NULL;
+	int		m_jobs[4];			// queued band jobs
+	int		m_numJobs = 0;
+
+	// compose shader
+	GLuint		m_composeProg = 0;
+	GLuint		m_composeVAO = 0, m_composeVBO = 0, m_composeFBO = 0;
+	bool		m_composeFailed = false;
+	GLint		m_uBandColor = -1, m_uBandDepth = -1, m_uFullColor = -1, m_uFullDepth = -1;
+	GLint		m_uTexel = -1, m_uBandRange = -1, m_uFullRange = -1, m_uBandInfo = -1;
+
+	// cvar snapshot for change detection
+	float		m_oldTexel = 0.0f, m_oldStep = 0.0f, m_oldAbove = 0.0f, m_oldBelow = 0.0f, m_oldCache = 0.0f, m_oldDebug = 0.0f;
 };
 
 extern CMinimapBaker g_Minimap;
@@ -87,5 +137,9 @@ extern CMinimapBaker g_Minimap;
 extern cvar_t *tf_minimap;
 extern cvar_t *tf_minimap_texel;
 extern cvar_t *tf_minimap_debug;
+extern cvar_t *tf_minimap_slice_step;
+extern cvar_t *tf_minimap_slice_above;
+extern cvar_t *tf_minimap_slice_below;
+extern cvar_t *tf_minimap_cache;
 
 #endif // GL_MINIMAP_H
