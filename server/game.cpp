@@ -492,6 +492,109 @@ void Cmd_ShowTriggers_f( void )
 
 // Register your console variables here
 // This gets called one time when the game is initialied
+
+#ifdef TF_DEV_TESTS
+/*
+=================
+tf_test_usermsg <motd|textmsg|weaponlist|hudmsg|saytext> <client#>
+
+Debug-only (compiled in only when TF_DEV_TESTS is defined, never in release builds).
+Sends oversized or out-of-range user messages to one client to prove the receiver-side
+hardening (P7). Before the fixes the same command corrupts memory on the client.
+=================
+*/
+static void BuildTestString( char *dst, int len, char fill )
+{
+	for ( int i = 0; i < len; i++ )
+		dst[i] = fill;
+	dst[len] = 0;
+}
+
+static void Cmd_TestUserMsg_f( void )
+{
+	char buf[1024];
+
+	if ( CMD_ARGC() < 3 )
+	{
+		ALERT( at_console, "usage: tf_test_usermsg <motd|textmsg|weaponlist|hudmsg|saytext> <client#>\n" );
+		return;
+	}
+
+	const char *what = CMD_ARGV( 1 );
+	edict_t *pent = INDEXENT( atoi( CMD_ARGV( 2 )));
+
+	if ( FNullEnt( pent ) || !( pent->v.flags & FL_CLIENT ))
+	{
+		ALERT( at_console, "tf_test_usermsg: client %s not found\n", CMD_ARGV( 2 ));
+		return;
+	}
+
+	if ( !strcmp( what, "motd" ))
+	{
+		// 4 KB in chunks: the client buffer holds 1536 bytes
+		BuildTestString( buf, 200, 'M' );
+		for ( int i = 0; i < 20; i++ )
+		{
+			MESSAGE_BEGIN( MSG_ONE, gmsgMOTD, NULL, pent );
+				WRITE_BYTE( i == 19 ? 1 : 0 );
+				WRITE_STRING( buf );
+			MESSAGE_END();
+		}
+	}
+	else if ( !strcmp( what, "textmsg" ))
+	{
+		// 1 KB of text in the format string and in every substitution argument
+		BuildTestString( buf, 600, 'T' );
+		MESSAGE_BEGIN( MSG_ONE, gmsgTextMsg, NULL, pent );
+			WRITE_BYTE( HUD_PRINTCONSOLE );
+			WRITE_STRING( buf );
+			for ( int i = 0; i < 4; i++ )
+				WRITE_STRING( buf + 300 );
+		MESSAGE_END();
+	}
+	else if ( !strcmp( what, "weaponlist" ))
+	{
+		// id 200 (out of range) and a 300-character name
+		BuildTestString( buf, 300, 'W' );
+		MESSAGE_BEGIN( MSG_ONE, gmsgWeaponList, NULL, pent );
+			WRITE_STRING( buf );
+			WRITE_BYTE( 0 );	// ammo type
+			WRITE_BYTE( 10 );	// max ammo 1
+			WRITE_BYTE( 255 );	// ammo2 type (-1)
+			WRITE_BYTE( 255 );	// max ammo 2
+			WRITE_BYTE( 0 );	// slot
+			WRITE_BYTE( 0 );	// position
+			WRITE_BYTE( 200 );	// id
+			WRITE_BYTE( 0 );	// flags
+		MESSAGE_END();
+	}
+	else if ( !strcmp( what, "hudmsg" ))
+	{
+		// a 200-character line without a newline
+		BuildTestString( buf, 200, 'H' );
+		MESSAGE_BEGIN( MSG_ONE, gmsgHudText, NULL, pent );
+			WRITE_STRING( buf );
+		MESSAGE_END();
+	}
+	else if ( !strcmp( what, "saytext" ))
+	{
+		// 1000 bytes (the client line buffer holds 256)
+		BuildTestString( buf, 1000, 'S' );
+		MESSAGE_BEGIN( MSG_ONE, gmsgSayText, NULL, pent );
+			WRITE_BYTE( 1 );
+			WRITE_STRING( buf );
+		MESSAGE_END();
+	}
+	else
+	{
+		ALERT( at_console, "tf_test_usermsg: unknown test '%s'\n", what );
+		return;
+	}
+
+	ALERT( at_console, "tf_test_usermsg: %s sent to client %s\n", what, CMD_ARGV( 2 ));
+}
+#endif // TF_DEV_TESTS
+
 void GameDLLInit( void )
 {
 	// Register cvars here:
@@ -503,6 +606,10 @@ void GameDLLInit( void )
 	CVAR_REGISTER( &g_sync_physic );
 
 	g_engfuncs.pfnAddServerCommand( "showtriggers_toggle", Cmd_ShowTriggers_f );
+
+#ifdef TF_DEV_TESTS
+	g_engfuncs.pfnAddServerCommand( "tf_test_usermsg", Cmd_TestUserMsg_f );
+#endif
 
 	g_engfuncs.pfnAddServerCommand( "dump_entity_sizes", DumpEntitySizes_f );
 	g_engfuncs.pfnAddServerCommand( "dump_entity_names", DumpEntityNames_f );
