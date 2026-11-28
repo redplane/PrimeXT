@@ -187,12 +187,12 @@ static void TestProfileTable( void )
 	Check( Near( NextSpread( g, FireMode::Primary, s, STILL ), 0.0100f ) && Near( NextSpread( g, FireMode::Primary, s, DUCK ), 0.0075f )
 		&& Near( NextSpread( g, FireMode::Primary, s, RUN ), 0.0165f ) && Near( NextSpread( g, FireMode::Primary, s, AIR ), 0.1000f ), "table: Glock primary resting" );
 	Check( Near( NextSpread( g, FireMode::Secondary, s, STILL ), 0.0300f ) && Near( NextSpread( g, FireMode::Secondary, s, DUCK ), 0.0095f )
-		&& Near( NextSpread( g, FireMode::Secondary, s, RUN ), 0.0185f ) && Near( NextSpread( g, FireMode::Secondary, s, AIR ), 0.1200f ), "table: Glock secondary resting" );
+		&& Near( NextSpread( g, FireMode::Secondary, s, RUN ), 0.0450f ) && Near( NextSpread( g, FireMode::Secondary, s, AIR ), 0.1200f ), "table: Glock secondary resting (moving is the TF extension x1.5)" );
 	s.accuracy = 0.0f; s.age = 0.0f;	// clamps to accMin 0.6
 	Check( Near( NextSpread( g, FireMode::Primary, s, STILL ), 0.0400f ) && Near( NextSpread( g, FireMode::Primary, s, DUCK ), 0.0300f )
 		&& Near( NextSpread( g, FireMode::Primary, s, RUN ), 0.0660f ) && Near( NextSpread( g, FireMode::Primary, s, AIR ), 0.4000f ), "table: Glock primary maximum" );
 	Check( Near( NextSpread( g, FireMode::Secondary, s, STILL ), 0.1200f ) && Near( NextSpread( g, FireMode::Secondary, s, DUCK ), 0.0380f )
-		&& Near( NextSpread( g, FireMode::Secondary, s, RUN ), 0.0740f ) && Near( NextSpread( g, FireMode::Secondary, s, AIR ), 0.4800f ), "table: Glock secondary maximum" );
+		&& Near( NextSpread( g, FireMode::Secondary, s, RUN ), 0.1800f ) && Near( NextSpread( g, FireMode::Secondary, s, AIR ), 0.4800f ), "table: Glock secondary maximum" );
 
 	ResetState( py, s );
 	Check( Near( NextSpread( py, FireMode::Primary, s, STILL ), 0.0130f ) && Near( NextSpread( py, FireMode::Primary, s, DUCK ), 0.0115f )
@@ -256,6 +256,15 @@ static void TestProfileTable( void )
 			order = false;
 	}
 	Check( order, "table: crouched < standing < walking < running < airborne for every weapon (criteria 2-4)" );
+	// same ordering for the Glock secondary tiers
+	{
+		ResetState( g, s );
+		Movement walkMv = { true, false, 96.0f };
+		float duck = NextSpread( g, FireMode::Secondary, s, DUCK ), stand = NextSpread( g, FireMode::Secondary, s, STILL );
+		float walk = NextSpread( g, FireMode::Secondary, s, walkMv ), run = NextSpread( g, FireMode::Secondary, s, RUN );
+		float air = NextSpread( g, FireMode::Secondary, s, AIR );
+		Check( duck < stand && stand < walk && walk < run && run < air && Near( run, stand * 1.5f ), "table: Glock secondary crouched < standing < walking < running < airborne, running = standing x1.5" );
+	}
 }
 
 static void TestSequences( void )
