@@ -17,6 +17,8 @@ namespace crosshair_math
 constexpr float kBaseGap = 4.0f;	// [CSC] cs16-client default minGap, in 480-line units
 constexpr float kMaxGap = 15.0f;	// [CSC] ammo.cpp:1283 MAX_XHAIR_GAP, the largest gap CS shows (480-line units; the CS path scales by height / 480)
 constexpr float kMinRadius = 5.0f;	// circle minimum radius, 480-line units (11.25 px at 1080p): clearly outside the dot, well under kMaxGap
+constexpr int kAlphaLevels = 12;	// pre-baked alpha textures between kDipFloor x alpha and alpha (the CS fire dip picks one)
+constexpr float kDipFloor = 0.6f;
 
 enum class Visibility { Hidden, Dynamic, StockZoom };
 
@@ -66,6 +68,8 @@ float DecayExcess( float excess, float dt );	// CS decay curve, frame-rate indep
 float LineLength( float shownGap, float restGap, float size );	// [size, 3 * size]
 float SpreadToPixels( float spread, float fovYDeg, int screenH );
 float MinRadiusPx( float dotPx, float thicknessPx, float scale );	// circle floor: kMinRadius * scale, never inside dot + ring + 2 px
+int AlphaLevelIndex( float alphaCur, float baseAlpha );	// 0 .. kAlphaLevels - 1: which baked texture is closest to alphaCur
+int AlphaLevelByte( int level, float baseAlpha );	// alpha byte baked into texture `level` (level kAlphaLevels - 1 = baseAlpha)
 float FovYFallback( float fovXDeg );	// 4:3 rule, degrees
 int ClampStyle( float v );	// 0..2, anything else (or NaN) -> 0
 bool ParseColor( const char *s, int &r, int &g, int &b );	// false -> caller uses the default

@@ -108,6 +108,26 @@ static void TestMath( void )
 		&& Near( ClampSetting( nanv, 0.0f, 10.0f, 5.0f ), 5.0f ) && Near( ClampSetting( inf, 0.0f, 10.0f, 5.0f ), 5.0f ) && Near( ClampSetting( -inf, 0.0f, 10.0f, 5.0f ), 5.0f ), "ClampSetting below, inside, above, NaN, +-inf" );
 }
 
+static void TestAlphaBake( void )
+{
+	Check( AlphaLevelByte( kAlphaLevels - 1, 130.0f ) == 130, "AlphaLevelByte top level = the alpha setting" );
+	Check( AlphaLevelByte( 0, 130.0f ) == 78, "AlphaLevelByte bottom level = 0.6 x alpha (78 at 130)" );
+	bool mono = true;
+	for( int i = 1; i < kAlphaLevels; i++ )
+		if( AlphaLevelByte( i, 130.0f ) < AlphaLevelByte( i - 1, 130.0f )) mono = false;
+	Check( mono, "AlphaLevelByte is monotone" );
+	Check( AlphaLevelByte( -3, 130.0f ) == 78 && AlphaLevelByte( 99, 130.0f ) == 130, "AlphaLevelByte clamps the level" );
+	Check( AlphaLevelByte( kAlphaLevels - 1, 255.0f ) == 255 && AlphaLevelByte( 0, 25.0f ) == 15, "AlphaLevelByte at the cvar limits 255 and 25" );
+	Check( AlphaLevelIndex( 130.0f, 130.0f ) == kAlphaLevels - 1 && AlphaLevelIndex( 78.0f, 130.0f ) == 0, "AlphaLevelIndex full alpha and the dip floor" );
+	Check( AlphaLevelIndex( 104.0f, 130.0f ) > 0 && AlphaLevelIndex( 104.0f, 130.0f ) < kAlphaLevels - 1, "AlphaLevelIndex mid dip is a middle level" );
+	Check( AlphaLevelIndex( 10.0f, 130.0f ) == 0 && AlphaLevelIndex( 500.0f, 130.0f ) == kAlphaLevels - 1, "AlphaLevelIndex clamps" );
+	bool roundTrip = true;
+	for( int i = 0; i < kAlphaLevels; i++ )
+		if( AlphaLevelIndex( (float)AlphaLevelByte( i, 130.0f ), 130.0f ) != i ) roundTrip = false;
+	Check( roundTrip, "AlphaLevelIndex picks the level whose byte was given" );
+	Check( AlphaLevelIndex( nanf( "" ), 130.0f ) == kAlphaLevels - 1 && AlphaLevelIndex( 50.0f, 0.0f ) == kAlphaLevels - 1, "AlphaLevelIndex NaN and zero base are safe" );
+}
+
 static void TestSanitize( void )
 {
 	Settings d = Sanitize( 0, 5, 1, 0, "50 250 50", 200, 0, 2, 1 );
@@ -208,6 +228,7 @@ static void Crosshair_SelfTest_f( void )
 	TestDecay();
 	TestLineLength();
 	TestMath();
+	TestAlphaBake();
 	TestSanitize();
 	TestVisibility();
 	TestDetectShot();
