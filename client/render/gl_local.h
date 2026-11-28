@@ -489,6 +489,7 @@ typedef struct
 	double		frametime;			// special frametime for multipass rendering (will set to 0 on a nextview)
 	double		saved_frametime;			// push\pop
 	ref_params_t viewparams;
+	float		mainFovY;				// P10b: vertical FOV of the main view pass (the crosshair circle projection)
 
 	cl_entity_t	*draw_entities[MAX_VISIBLE_ENTS];	// list of all pending entities for current frame
 	int		num_draw_entities;			// count for actual rendering frame

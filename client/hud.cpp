@@ -18,6 +18,7 @@ void CHud :: Init( void )
 	m_Flash.Init();
 	m_Minimap.Init();
 	m_SpreadDebug.Init();
+	m_Crosshair.Init();
 	m_Message.Init();
 	m_Scoreboard.Init();
 	m_StatusBar.Init();
@@ -37,6 +38,8 @@ CHud :: CHud() :
 	m_pHudList(nullptr),
 	m_pSpriteList(nullptr),
 	m_pCvarDraw(nullptr),
+	m_iObserverMode(0),
+	m_iLocalFlags(0),
 	m_pCvarColorRed(nullptr),
 	m_pCvarColorGreen(nullptr),
 	m_pCvarColorBlue(nullptr),
@@ -181,6 +184,7 @@ void CHud :: VidInit( void )
 	m_Flash.VidInit();
 	m_Minimap.VidInit();
 	m_SpreadDebug.VidInit();
+	m_Crosshair.VidInit();
 	m_MOTD.VidInit();
 	m_Message.VidInit();
 	m_Scoreboard.VidInit();

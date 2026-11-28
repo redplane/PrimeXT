@@ -475,6 +475,8 @@ void GL_BackendEndFrame( ref_viewpass_t *rvp, RefParams params )
 	RI->params = params;
 	RI->view.fov_x = rvp->fov_x;
 	RI->view.fov_y = rvp->fov_y; 
+	if( RP_NORMALPASS( ))
+		tr.mainFovY = rvp->fov_y;
 
 	R_DrawViewModel();		// 3D
 

@@ -432,6 +432,24 @@ public:
 //
 //-----------------------------------------------------
 //
+// Tactical Force P10b: dynamic crosshair (hud_crosshair.cpp)
+class CHudCrosshair: public CHudBase
+{
+public:
+	struct Impl;
+	int Init( void );
+	int VidInit( void );
+	int Draw( float flTime );
+	void SetStockSprites( const WEAPON *weapon, bool onTarget );	// called by CHudAmmo instead of SetCrosshair
+	void UpdateStock( void );	// CHud::Redraw, once per frame before the element loop: owns the stock crosshair
+private:
+	Impl *P( void );
+	Impl *m_p = nullptr;
+};
+
+//
+//-----------------------------------------------------
+//
 const int maxHUDMessages = 16;
 
 struct message_parms_t
@@ -597,6 +615,9 @@ public:
 	CHudFlashlight	m_Flash;
 	CHudMinimap	m_Minimap;
 	CHudSpreadDebug	m_SpreadDebug;
+	CHudCrosshair	m_Crosshair;
+	int m_iObserverMode;	// iuser1 of the local clientdata (P10b)
+	int m_iLocalFlags;	// flags of the local clientdata (P10b)
 	CHudMessage	m_Message;
 	CHudScoreboard	m_Scoreboard;
 	CHudStatusBar	m_StatusBar;

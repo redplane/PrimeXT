@@ -61,6 +61,7 @@ CBaseWeaponContext::CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer) :
 	m_iId(-1),
 	m_accuracy{ 0.9f, 0, tf_accuracy::kAgeCap },
 	m_flLastShotSpread(0.0f),
+	m_uShotCounter(0),
 	m_lastShotMode(tf_accuracy::FireMode::Primary)
 {
 	m_shotLog.pending = false;
@@ -415,6 +416,7 @@ float CBaseWeaponContext::ConsumeShotSpread( tf_accuracy::FireMode mode )
 	if( m_pLayer->ShouldRunFuncs() )
 	{
 		m_flLastShotSpread = spread;
+		m_uShotCounter++;
 		m_lastShotMode = mode;
 	}
 #ifndef CLIENT_DLL

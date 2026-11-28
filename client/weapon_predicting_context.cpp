@@ -437,6 +437,7 @@ void CWeaponPredictingContext::CaptureAccuracySample(const local_state_t *to, co
 	s.predicted = true;
 	s.sampleTime = gEngfuncs.GetClientTime();
 	s.lastShotSpread = weapon->m_flLastShotSpread;
+	s.shotCounter = weapon->m_uShotCounter;
 }
 
 void TF_NoteViewMovement(const float *simvel, int onground)

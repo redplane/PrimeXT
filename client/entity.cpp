@@ -98,6 +98,8 @@ void DLLEXPORT HUD_TxferLocalOverrides( struct entity_state_s *state, const stru
 
 	// Spectator
 	state->iuser1 = client->iuser1;
+	gHUD.m_iObserverMode = client->iuser1;	// P10b
+	gHUD.m_iLocalFlags = client->flags;
 	state->iuser2 = client->iuser2;
 
 	// Duck prevention
