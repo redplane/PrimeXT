@@ -17,6 +17,8 @@ namespace
 // .45 ACP: [RGD] weapontype.h MAX_AMMO_45ACP 100 (:256), AMMO_45ACP_BUY 12 (:308); ammo entity ammo_45acp (ammo.cpp:165-178)
 const AmmoType kTypes[] = {
 	{ 16, "45acp", ".45 ACP", 100, "ammo_45acp", 12, TF_AMMO_MODEL( "45acp" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "45acp" ), "45ACP" },
+	// .357 Magnum (P11i): carry 36 and box 6 = HL _357_MAX_CARRY / AMMO_357BOX_GIVE (six full cylinders); no CS ammo name
+	{ 17, "357mag", ".357 Magnum", 36, "ammo_357mag", 6, TF_AMMO_MODEL( "357mag" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "357mag" ), "" },
 };
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }

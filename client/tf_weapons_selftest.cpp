@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_semiauto.h"
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/hk_usp.h"
+#include "weapons/colt_python.h"
 #include "weapons/tf_accuracy.h"
 #include "tracer_math.h"
 #include "render/tf_viewmodel_hand.h"
@@ -146,11 +147,11 @@ static void TestAmmo( void )
 	const tf_ammo::AmmoType *byId = tf_ammo::ById( 16 );
 	Check( byId && !strcmp( byId->name, "45acp" ), "tf_ammo::ById 16 -> 45acp" );
 	bool noneElse = true;
-	const int others[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 17, 32, -1 };
+	const int others[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 18, 32, -1 };
 	for( int i = 0; i < (int)( sizeof( others ) / sizeof( others[0] )); i++ )
 		if( tf_ammo::ById( others[i] ) != NULL )
 			noneElse = false;
-	Check( noneElse, "tf_ammo::ById 0, 1..12 (old HL range), 15, 17, 32, -1 -> nullptr" );
+	Check( noneElse, "tf_ammo::ById 0, 1..12 (old HL range), 15, 18, 32, -1 -> nullptr" );
 
 	bool integrity = tf_ammo::Count() > 0;
 	for( int i = 0; i < tf_ammo::Count(); i++ )
@@ -475,6 +476,49 @@ static void TestReload( void )
 }
 
 // P11h: the shell flag and its fire-event encoding
+// P11i: the Colt Python and the .357 Magnum ammo
+static void TestColtPython( void )
+{
+	const tf_ammo::AmmoType *a = tf_ammo::ByName( "357mag" ), *b = tf_ammo::ByName( "357MAG" );
+	Check( a && a == b && a->id == 17 && a->maxCarry == 36 && a->pickupAmount == 6 && !strcmp( a->pickupClass, "ammo_357mag" )
+		&& !strcmp( a->displayName, ".357 Magnum" ), "tf_ammo::ByName 357mag / 357MAG -> id 17, max 36, pickup 6, ammo_357mag, .357 Magnum" );
+	Check( tf_ammo::ByName( "357" ) == NULL && tf_ammo::ByName( ".357" ) == NULL, "tf_ammo::ByName 357 and .357 -> nullptr" );
+	const tf_ammo::AmmoType *i17 = tf_ammo::ById( 17 ), *i16 = tf_ammo::ById( 16 );
+	Check( i17 && !strcmp( i17->name, "357mag" ) && i16 && !strcmp( i16->name, "45acp" ) && tf_ammo::ById( 18 ) == NULL, "tf_ammo::ById 17 -> 357mag, 16 -> 45acp, 18 -> nullptr" );
+	Check( tf_ammo::Count() == 2, "tf_ammo has two rows (the integrity loop covers both)" );
+
+	const tf_ballistics::BulletDef *d = tf_ballistics::GetBulletDef( BULLET_PLAYER_357MAG );
+	Check( d && d->baseDamage == 54 && Near( d->rangeModifier, 0.81f ) && Near( d->maxDistance, 4096.0f ), "GetBulletDef 357MAG -> 54 / 0.81 / 4096" );
+	if( d )
+	{
+		Check( tf_ballistics::DamageAtDistance( *d, 0 ) == 54 && tf_ballistics::DamageAtDistance( *d, 250 ) == 48
+			&& tf_ballistics::DamageAtDistance( *d, 500 ) == 43 && tf_ballistics::DamageAtDistance( *d, 1000 ) == 35, "Colt DamageAtDistance 0 / 250 / 500 / 1000 -> 54 / 48 / 43 / 35" );
+		Check( tf_ballistics::DamageAtDistance( *d, 2000 ) == 23 && tf_ballistics::DamageAtDistance( *d, 4096 ) == 9
+			&& tf_ballistics::DamageAtDistance( *d, -1 ) == 54, "Colt DamageAtDistance 2000 / 4096 / negative -> 23 / 9 / 54" );
+	}
+
+	Check( !strcmp( TF_WEAPON_MODEL( "colt-python", "v" ), "models/weapons/colt-python/v_colt-python.mdl" )
+		&& !strcmp( TF_AMMO_MODEL( "357mag" ), "models/ammo/357mag/w_357mag.mdl" )
+		&& !strcmp( TF_WEAPON_SOUND( "colt-python", "fire2" ), "weapons/colt-python/fire2_colt-python.wav" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( "colt-python" ), "weapons/colt-python/colt-python.wav" ), "Colt asset path macros expand as the convention says" );
+	Check( sizeof( TF_WEAPON_MODEL( "colt-python", "v" )) < 64 && sizeof( TF_WEAPON_MODEL( "colt-python", "p" )) < 64 && sizeof( TF_WEAPON_MODEL( "colt-python", "w" )) < 64
+		&& sizeof( TF_WEAPON_SOUND( "colt-python", "fire2" )) < 64 && sizeof( TF_WEAPON_SOUND( "colt-python", "dryfire" )) < 64
+		&& sizeof( TF_AMMO_MODEL( "357mag" )) < 64 && sizeof( "models/ammo/357mag/w_357magT.mdl" ) < 64, "every Colt and 357mag path is shorter than MAX_QPATH (64), including the T.mdl name" );
+
+	Check( !strcmp( coltpython::FireSoundForRoll( 0 ), "weapons/colt-python/colt-python.wav" )
+		&& !strcmp( coltpython::FireSoundForRoll( 1 ), "weapons/colt-python/fire2_colt-python.wav" ), "FireSoundForRoll 0 -> main, 1 -> fire2" );
+	Check( !strcmp( coltpython::FireSoundForRoll( -1 ), "weapons/colt-python/colt-python.wav" ) && !strcmp( coltpython::FireSoundForRoll( 2 ), "weapons/colt-python/colt-python.wav" )
+		&& !strcmp( coltpython::FireSoundForRoll( 99 ), "weapons/colt-python/colt-python.wav" ) && coltpython::kFireSoundCount == 2, "FireSoundForRoll -1, 2, 99 -> main; two fire sounds" );
+
+	static_assert( !COLTPYTHON_CHAMBER && !COLTPYTHON_EJECTS_SHELLS && COLTPYTHON_MAX_CLIP == 6, "the Colt has no chamber, no shells and 6 rounds" );
+	Check( COLTPYTHON_CHAMBER == false && COLTPYTHON_EJECTS_SHELLS == false && COLTPYTHON_MAX_CLIP == 6 && COLTPYTHON_DRAW == 5 && COLTPYTHON_RELOAD == 4
+		&& WEAPON_COLTPYTHON == 26, "Colt constants: no chamber, no shells, 6 rounds, DRAW 5, RELOAD 4, id 26" );
+	Check( tf_reload::RoundsToLoad( 6, false, 0, 36 ) == 6 && tf_reload::RoundsToLoad( 6, false, 3, 36 ) == 3 && tf_reload::RoundsToLoad( 6, false, 6, 36 ) == 0
+		&& tf_reload::ReloadTarget( 6, false, 3 ) == 6, "Colt reload math: clip 0 / 3 / 6 with reserve 36 -> load 6 / 3 / 0, never 7" );
+	Check( tf_map_filter::Find( "weapon_coltpython" ) == NULL && tf_map_filter::Find( "ammo_357mag" ) == NULL && tf_map_filter::Find( "ammo_357" ) != NULL,
+		"Find: weapon_coltpython and ammo_357mag are not filtered; the removed ammo_357 still is" );
+}
+
 static void TestShells( void )
 {
 	using namespace tf_shells;
@@ -513,6 +557,7 @@ static void WeaponsSelfTest_f( void )
 	TestComputeTracer();
 	TestReload();
 	TestShells();
+	TestColtPython();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

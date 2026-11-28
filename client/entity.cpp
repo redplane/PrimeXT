@@ -413,6 +413,7 @@ void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct
 		break;
 	// Client side sound
 	case 5004:		
+		ALERT( at_aiconsole, "TFMODELSOUND %s\n", event->options );	// P11i: model-baked sounds (bull_draw, bull_reload), for the smoke logs
 		gEngfuncs.pfnPlaySoundByNameAtLocation( (char *)event->options, 1.0, (float *)&entity->attachment[0] );
 		break;
 	case 5005: // buz: left foot step (attach 3)

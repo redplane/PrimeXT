@@ -20,6 +20,7 @@ GNU General Public License for more details.
 #include "event_api.h"
 #include "event_args.h"
 #include "hkusp_fire_event.h"
+#include "coltpython_fire_event.h"
 #include "game_event_utils.h"
 #include "weapons/tf_weapon_assets.h"
 
@@ -29,6 +30,15 @@ CGameEventManager::CGameEventManager()
 {
 	GameEventUtils::RegisterTracerCvars();	// P11e
 	RegisterHKUSPEvents();
+	RegisterColtPythonEvents();
+}
+
+void CGameEventManager::RegisterColtPythonEvents()
+{
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("coltpython"), [](event_args_s *args) {
+		CColtPythonFireEvent event(args);
+		event.Execute();
+	});
 }
 
 void CGameEventManager::RegisterHKUSPEvents()
