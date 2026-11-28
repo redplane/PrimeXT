@@ -1,0 +1,68 @@
+/*
+tf_weapon_registry.cpp - Tactical Force P11j: the table of TF weapon codes
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#include "weapons/tf_weapon_registry.h"
+#include "weapons/hk_usp.h"
+#include "weapons/colt_python.h"
+
+namespace tf_weapon_registry
+{
+namespace
+{
+const WeaponEntry kEntries[] = {
+	{ HKUSP_CODE, "weapon_hkusp", WEAPON_HKUSP },
+	{ COLTPYTHON_CODE, "weapon_coltpython", WEAPON_COLTPYTHON },
+};
+
+char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }
+
+bool EqualNoCase( const char *a, const char *b )
+{
+	while( *a && *b )
+	{
+		if( Lower( *a ) != Lower( *b ))
+			return false;
+		a++;
+		b++;
+	}
+	return *a == *b;
+}
+}
+
+const WeaponEntry *FindByCode( const char *code )
+{
+	if( !code || !*code )
+		return nullptr;
+	for( const WeaponEntry &e : kEntries )
+		if( EqualNoCase( e.code, code ))
+			return &e;
+	return nullptr;
+}
+
+const WeaponEntry *FindByClassname( const char *classname )
+{
+	if( !classname || !*classname )
+		return nullptr;
+	for( const WeaponEntry &e : kEntries )
+		if( EqualNoCase( e.classname, classname ))
+			return &e;
+	return nullptr;
+}
+
+const WeaponEntry *Resolve( const char *arg )
+{
+	const WeaponEntry *e = FindByCode( arg );
+	return e ? e : FindByClassname( arg );
+}
+
+int Count( void ) { return (int)( sizeof( kEntries ) / sizeof( kEntries[0] )); }
+
+const WeaponEntry &At( int index ) { return kEntries[index]; }
+
+}

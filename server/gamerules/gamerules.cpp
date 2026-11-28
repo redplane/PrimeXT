@@ -88,16 +88,7 @@ BOOL CGameRules::CanHavePlayerItem( CBasePlayer *pPlayer, CBasePlayerItem *pWeap
 	{
 		const int iNewId = pWeapon->iWeaponID();
 		const int iNewSlot = ( iNewId >= 0 && iNewId < MAX_WEAPONS ) ? CBaseWeaponContext::ItemInfoArray[ iNewId ].iSlot : -1;
-		int iInSlot = 0;
-
-		for ( int i = 0; i < MAX_ITEM_TYPES; i++ )
-		{
-			for ( CBasePlayerItem *pItem = pPlayer->m_rgpPlayerItems[ i ]; pItem; pItem = pItem->m_pNext )
-			{
-				if ( pItem != pWeapon && CBaseWeaponContext::ItemInfoArray[ pItem->iWeaponID() ].iSlot == iNewSlot )
-					iInSlot++;
-			}
-		}
+		const int iInSlot = pPlayer->TF_CountItemsInSlot( iNewSlot, NULL, 0, pWeapon );	// P11j: shared with give
 
 		if ( tf_loadout::CanCarry( iNewSlot, iInSlot ) == tf_loadout::PickupDecision::DenySlotFull )
 		{

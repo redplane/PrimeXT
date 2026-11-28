@@ -234,3 +234,19 @@ It is semi-automatic, Secondary slot (key 2, position 1), and sets `COLTPYTHON_C
   `weapons/bull_draw.wav` and `weapons/bull_reload.wav` keep their names because the v_ model plays them (event 5004).
 - **Model:** attachment 0 is the muzzle; attachment 1 is parked 170 units away on purpose (no shells).
 - The spawn loadout is unchanged (HK USP). Impulse 101 is unchanged.
+
+## `give <weapon-code>` (P11j)
+
+`give` extends the existing server handler in `server/client.cpp` (the engine forwards the console command; no engine change).
+- A TF weapon **code** (`hk-usp`, `colt-python`, case-insensitive) or **classname** (`weapon_hkusp`, `weapon_coltpython`) takes the
+  TF path `CBasePlayer::TF_GiveWeapon`: the weapon in the same HUD slot is dropped exactly like the G key (`TF_DropItem`: clip and all
+  reserve inside, a box that can be picked up again), or removed when the slot is not droppable (`tf_loadout::DecideGive` ->
+  `RemoveThenGive`), then the new weapon is given and selected. Giving the weapon you hold drops it and gives a fresh one.
+- Any other argument keeps the old behaviour (`GiveNamedItem`; removed Half-Life classnames are still refused by the P11a filter).
+  `give` with no argument prints the usage and the TF weapon codes.
+- **Cheats:** `give` needs `sv_cheats 1`, read live (`TF_CheatsAllowed`, no map reload), for any player in single-player and multiplayer.
+  Without it: `give: requires sv_cheats 1`. Impulse 101 and `fov` still read it at map load. Dead, spectating, observing or intermission:
+  `give: not now`. Logs at `developer 2`: `TFGIVE player=N code=... slot=N action=...`.
+- The code table is `game_shared/weapons/tf_weapon_registry.{h,cpp}`: a new weapon adds one row. Console autocompletion lists classnames.
+- P11d's smoke case "give weapon_hkusp while holding one is refused" no longer holds for `give` (it replaces); map pick-ups and boxes
+  still use the slot rule.

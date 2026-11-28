@@ -40,6 +40,14 @@ enum class PickupDecision { Allow, DenySlotFull };
 PickupDecision CanCarry( int itemSlot, int itemsInSlot );	// itemsInSlot = items the player already carries in that slot
 bool CanDrop( int itemSlot );
 
+// P11j: what give <weapon> does first. itemsInSlot = items the player carries in the weapon's slot.
+// Unknown slot or room left -> Give; full and droppable -> DropThenGive (thrown like G); full and not droppable -> RemoveThenGive
+// (a future knife is replaced, not thrown). Refuse is reserved for the state guards (dead, observer, intermission); this
+// pure function never returns it.
+enum class GiveAction { Give, DropThenGive, RemoveThenGive, Refuse };
+GiveAction DecideGive( int itemSlot, int itemsInSlot );
+const char *GiveActionName( GiveAction action );
+
 // Items to drop on death, in deathDropOrder (ties keep the input order). Writes indices into outIndices; returns how many (<= maxOut).
 int ChooseDeathDrops( const int *itemSlots, int count, int *outIndices, int maxOut );
 

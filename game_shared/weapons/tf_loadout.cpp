@@ -61,6 +61,25 @@ bool CanDrop( int itemSlot )
 	return !r || r->droppable;
 }
 
+GiveAction DecideGive( int itemSlot, int itemsInSlot )
+{
+	const SlotRule *r = GetSlotRule( itemSlot );
+	if( !r || itemsInSlot < r->maxItems )
+		return GiveAction::Give;
+	return r->droppable ? GiveAction::DropThenGive : GiveAction::RemoveThenGive;
+}
+
+const char *GiveActionName( GiveAction action )
+{
+	switch( action )
+	{
+	case GiveAction::Give: return "Give";
+	case GiveAction::DropThenGive: return "DropThenGive";
+	case GiveAction::RemoveThenGive: return "RemoveThenGive";
+	default: return "Refuse";
+	}
+}
+
 int ChooseDeathDrops( const int *itemSlots, int count, int *outIndices, int maxOut )
 {
 	if( !itemSlots || !outIndices || count <= 0 || maxOut <= 0 )

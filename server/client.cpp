@@ -41,6 +41,7 @@
 #include "user_messages.h"
 #include "tf_radar.h"
 #include "weapons/tf_map_filter.h"
+#include "weapons/tf_weapon_registry.h"
 #include "beam.h"
 #include <algorithm>
 #include <locale>
@@ -363,6 +364,12 @@ called each time a player uses a "cmd" command
 */
 extern float g_flWeaponCheat;
 
+// P11j: give reads sv_cheats live, so turning it on or off takes effect at once (impulse 101 and fov still read it at map load)
+static bool TF_CheatsAllowed( void )
+{
+	return g_flWeaponCheat != 0.0f || CVAR_GET_FLOAT( "sv_cheats" ) != 0.0f;
+}
+
 // Use CMD_ARGV,  CMD_ARGV, and CMD_ARGC to get pointers the character string command.
 void ClientCommand( edict_t *pEntity )
 {
@@ -400,10 +407,30 @@ void ClientCommand( edict_t *pEntity )
 */
 	else if ( FStrEq(pcmd, "give" ) )
 	{
-		if ( g_flWeaponCheat != 0.0)
+		// P11j: give needs sv_cheats 1, read live (no map reload), for any player. A TF weapon code or classname replaces the
+		// weapon in that slot; any other argument keeps the old behaviour.
+		if ( TF_CheatsAllowed() )
 		{
-			int iszItem = ALLOC_STRING( CMD_ARGV(1) );	// Make a copy of the classname
-			GetClassPtr((CBasePlayer *)pev)->GiveNamedItem( STRING(iszItem) );
+			CBasePlayer *pPlayer = GetClassPtr((CBasePlayer *)pev);
+			if ( CMD_ARGC() < 2 )
+			{
+				ClientPrint( pev, HUD_PRINTCONSOLE, "usage: give <weapon-code or classname>\n" );
+				for ( int i = 0; i < tf_weapon_registry::Count(); i++ )
+					ClientPrint( pev, HUD_PRINTCONSOLE, UTIL_VarArgs( "TF weapons: %s\n", tf_weapon_registry::At( i ).code ));
+			}
+			else if ( const tf_weapon_registry::WeaponEntry *entry = tf_weapon_registry::Resolve( CMD_ARGV(1) ) )
+			{
+				pPlayer->TF_GiveWeapon( *entry );
+			}
+			else
+			{
+				int iszItem = ALLOC_STRING( CMD_ARGV(1) );	// Make a copy of the classname
+				pPlayer->GiveNamedItem( STRING(iszItem) );
+			}
+		}
+		else
+		{
+			ClientPrint( pev, HUD_PRINTCONSOLE, "give: requires sv_cheats 1\n" );
 		}
 	}
 	else if ( FStrEq(pcmd, "fire") )
