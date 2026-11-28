@@ -21,9 +21,11 @@
 #include "user_messages.h"
 #include "sv_materials.h"
 #include "tf_radar.h"
+#include "player.h"
 
 cvar_t	displaysoundlist = {"displaysoundlist","0"};
 cvar_t	tf_spread_log = { "tf_spread_log", "0", FCVAR_SERVER | FCVAR_UNLOGGED };	// P10a: one console line per counted shot
+cvar_t	tf_weapon_staytime = { "tf_weapon_staytime", "300", FCVAR_SERVER };	// P11d: seconds a dropped weapon stays in multiplayer (0 = never, negative = 0, max 3600)
 
 // multiplayer server rules
 cvar_t	fragsleft	= {"mp_fragsleft","0", FCVAR_SERVER | FCVAR_UNLOGGED };	  // Don't spam console/log files/users with this changing
@@ -595,6 +597,83 @@ static void Cmd_TestUserMsg_f( void )
 
 	ALERT( at_console, "tf_test_usermsg: %s sent to client %s\n", what, CMD_ARGV( 2 ));
 }
+
+// tf_test_tp <from client#> <to client#> [dx dy dz]: P11d dev helper, moves one player onto another (two players on one box, E14).
+static void Cmd_TestTeleport_f( void )
+{
+	if ( CMD_ARGC() < 3 )
+	{
+		ALERT( at_console, "usage: tf_test_tp <from client#> <to client#> [dx dy dz]\n" );
+		return;
+	}
+
+	edict_t *pFrom = INDEXENT( atoi( CMD_ARGV( 1 )));
+	edict_t *pTo = INDEXENT( atoi( CMD_ARGV( 2 )));
+
+	if ( FNullEnt( pFrom ) || FNullEnt( pTo ) || !( pFrom->v.flags & FL_CLIENT ) || !( pTo->v.flags & FL_CLIENT ))
+	{
+		ALERT( at_console, "tf_test_tp: not a client\n" );
+		return;
+	}
+
+	Vector offset( CMD_ARGC() > 3 ? atof( CMD_ARGV( 3 )) : 0.0, CMD_ARGC() > 4 ? atof( CMD_ARGV( 4 )) : 0.0, CMD_ARGC() > 5 ? atof( CMD_ARGV( 5 )) : 0.0 );
+	CBaseEntity *pPlayer = CBaseEntity::Instance( pFrom );
+	pPlayer->SetAbsOrigin( pTo->v.origin + offset );
+	pPlayer->SetAbsVelocity( g_vecZero );
+	ALERT( at_console, "tf_test_tp: client %s moved to client %s\n", CMD_ARGV( 1 ), CMD_ARGV( 2 ));
+}
+
+// P11d dev helpers (TF_DEV_TESTS only): act on another client so a two-player test can be scripted from the host
+static CBasePlayer *TestClientArg( int argIndex )
+{
+	edict_t *pent = INDEXENT( atoi( CMD_ARGV( argIndex )));
+	if ( FNullEnt( pent ) || !( pent->v.flags & FL_CLIENT ))
+	{
+		ALERT( at_console, "not a client: %s\n", CMD_ARGV( argIndex ));
+		return NULL;
+	}
+	return (CBasePlayer *)CBaseEntity::Instance( pent );
+}
+
+// tf_test_give <client#> <classname>
+static void Cmd_TestGive_f( void )
+{
+	if ( CMD_ARGC() < 3 )
+		return;
+	CBasePlayer *pPlayer = TestClientArg( 1 );
+	if ( pPlayer )
+		pPlayer->GiveNamedItem( CMD_ARGV( 2 ));
+}
+
+// tf_test_ammo <client#> <ammo name> <count>
+static void Cmd_TestAmmo_f( void )
+{
+	if ( CMD_ARGC() < 4 )
+		return;
+	CBasePlayer *pPlayer = TestClientArg( 1 );
+	if ( pPlayer )
+		pPlayer->GiveAmmo( atoi( CMD_ARGV( 3 )), (char *)CMD_ARGV( 2 ), 100 );
+}
+
+// tf_test_kill <client#>
+static void Cmd_TestKill_f( void )
+{
+	if ( CMD_ARGC() < 2 )
+		return;
+	CBasePlayer *pPlayer = TestClientArg( 1 );
+	if ( pPlayer )
+		pPlayer->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 10000, DMG_GENERIC );
+}
+
+// tf_test_drop <client#> [classname]: runs the G drop for another client
+static void Cmd_TestDrop_f( void )
+{
+	if ( CMD_ARGC() < 2 )
+		return;
+	CBasePlayer *pPlayer = TestClientArg( 1 );
+	if ( pPlayer )
+		pPlayer->DropPlayerItem( (char *)( CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "" ));
+}
 #endif // TF_DEV_TESTS
 
 void GameDLLInit( void )
@@ -611,6 +690,11 @@ void GameDLLInit( void )
 
 #ifdef TF_DEV_TESTS
 	g_engfuncs.pfnAddServerCommand( "tf_test_usermsg", Cmd_TestUserMsg_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_tp", Cmd_TestTeleport_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_give", Cmd_TestGive_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_ammo", Cmd_TestAmmo_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_kill", Cmd_TestKill_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_drop", Cmd_TestDrop_f );
 #endif
 
 	g_engfuncs.pfnAddServerCommand( "dump_entity_sizes", DumpEntitySizes_f );
@@ -623,6 +707,7 @@ void GameDLLInit( void )
 
 	TFRadar_RegisterCvars();
 	CVAR_REGISTER (&tf_spread_log);
+	CVAR_REGISTER (&tf_weapon_staytime);
 	CVAR_REGISTER (&teamplay);
 	CVAR_REGISTER (&fraglimit);
 	CVAR_REGISTER (&timelimit);

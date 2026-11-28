@@ -103,6 +103,10 @@ public:
 	virtual int	iWeight() = 0;
 	virtual int	iFlags() = 0;
 	virtual int	iWeaponID() = 0;
+
+	// P11d: the world (w_) model, saved when the item spawns because it is cleared while carried. Used for the weaponbox
+	string_t m_iszWorldModel;
+	virtual const char *GetWorldModel( void ) { return STRING( m_iszWorldModel ); }
 };
 
 // inventory items that 
@@ -241,8 +245,10 @@ public:
 	DECLARE_DATADESC();
 
 	BOOL HasWeapon( CBasePlayerItem *pCheckItem );
+	BOOL HasAnyWeapon( void );	// P11d: is any weapon packed in this box?
 	BOOL PackWeapon( CBasePlayerItem *pWeapon );
 	BOOL PackAmmo( int iszName, int iCount );
+	void SetModelOfContents( void );	// P11d: show the first packed weapon's world model
 	
 	CBasePlayerItem	*m_rgpPlayerItems[MAX_ITEM_TYPES];// one slot for each 
 

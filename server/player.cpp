@@ -403,6 +403,52 @@ void CBasePlayer::PackDeadPlayerItems( void )
 	iWeaponRules = g_pGameRules->DeadPlayerWeapons( this );
  	iAmmoRules = g_pGameRules->DeadPlayerAmmo( this );
 
+	// P11d: the Tactical Force multiplayer death drop. Every weapon whose slot rule says dropOnDeath (primary, then
+	// secondary) goes into its own box with its loaded rounds; the whole reserve of each ammo type goes with the first
+	// dropped weapon that uses it (never duplicated). Ammo that no dropped weapon carries is lost (OQ-P11), as in CS.
+	if ( iWeaponRules == GR_PLR_DROP_GUN_TF )
+	{
+		CBasePlayerItem *rgpItems[ 20 ];
+		int rgSlots[ 20 ];
+		int nItems = 0;
+
+		for ( i = 0 ; i < MAX_ITEM_TYPES ; i++ )
+		{
+			for ( CBasePlayerItem *pCarried = m_rgpPlayerItems[ i ] ; pCarried && nItems < 20 ; pCarried = pCarried->m_pNext )
+			{
+				const int iId = pCarried->iWeaponID();
+				rgpItems[ nItems ] = pCarried;
+				rgSlots[ nItems ] = ( iId >= 0 && iId < MAX_WEAPONS ) ? CBaseWeaponContext::ItemInfoArray[ iId ].iSlot : -1;
+				nItems++;
+			}
+		}
+
+		int rgDrop[ 8 ];
+		const int nDrop = tf_loadout::ChooseDeathDrops( rgSlots, nItems, rgDrop, 8 );
+
+		int rgAmmoIds[ 8 ];
+		bool rgCarries[ 8 ];
+		for ( i = 0 ; i < nDrop ; i++ )
+			rgAmmoIds[ i ] = GetAmmoIndex( rgpItems[ rgDrop[ i ] ]->pszAmmo1() );
+		tf_loadout::AssignReserveAmmo( rgAmmoIds, nDrop, rgCarries );
+
+		UTIL_MakeVectors( Vector( 0, GetAbsAngles().y, 0 ));	// yaw only, so the boxes sit side by side
+
+		for ( i = 0 ; i < nDrop ; i++ )
+		{
+			// box 0 left, box 1 right (a lone box in the middle), so two boxes neither overlap nor trigger each other
+			const float flSide = ( nDrop == 1 ) ? 0.0f : ( ( i % 2 == 0 ) ? -12.0f : 12.0f ) * ( 1 + i / 2 );
+			const Vector vecOrigin = GetAbsOrigin() + gpGlobals->v_right * flSide;
+			const Vector vecVelocity = GetAbsVelocity() * 1.2f + gpGlobals->v_right * ( flSide < 0 ? -40.0f : ( flSide > 0 ? 40.0f : 0.0f ));
+
+			TF_DropWeaponInBox( rgpItems[ rgDrop[ i ] ], vecOrigin, vecVelocity, rgCarries[ i ] );
+		}
+
+		ALERT( at_aiconsole, "TFDROP death: %d weapon(s) dropped\n", nDrop );
+		RemoveAllItems( TRUE );	// whatever was not dropped (and the ammo nothing carries) is lost
+		return;
+	}
+
 	if ( iWeaponRules == GR_PLR_DROP_GUN_NO && iAmmoRules == GR_PLR_DROP_AMMO_NO )
 	{
 		// nothing to pack. Remove the weapons and return. Don't call create on the box!
@@ -4485,24 +4531,23 @@ int CBasePlayer :: GetCustomDecalFrames( void )
 //=========================================================
 void CBasePlayer::DropPlayerItem ( char *pszItemName )
 {
-	if ( !g_pGameRules->IsMultiplayer() || (weaponstay.value > 0) )
+	// P11d (criterion 7): nothing happens when dead, spectating, observing or at intermission
+	if ( !IsAlive() || ( pev->flags & FL_SPECTATOR ) || ( m_afPhysicsFlags & PFLAG_OBSERVER ) || g_fGameOver )
 	{
-		// no dropping in single player.
 		return;
 	}
 
-	if ( !strlen( pszItemName ) )
+	if ( pszItemName && !strlen( pszItemName ) )
 	{
 		// if this string has no length, the client didn't type a name!
 		// assume player wants to drop the active item.
-		// make the string null to make future operations in this function easier
 		pszItemName = NULL;
 	} 
 
-	CBasePlayerItem *pWeapon;
+	CBasePlayerItem *pWeapon = NULL;
 	int i;
 
-	for ( i = 0 ; i < MAX_ITEM_TYPES ; i++ )
+	for ( i = 0 ; i < MAX_ITEM_TYPES && !pWeapon ; i++ )
 	{
 		pWeapon = m_rgpPlayerItems[ i ];
 
@@ -4512,70 +4557,111 @@ void CBasePlayer::DropPlayerItem ( char *pszItemName )
 			{
 				// try to match by name. 
 				if ( !strcmp( pszItemName, STRING( pWeapon->pev->classname ) ) )
-				{
-					// match! 
 					break;
-				}
 			}
-			else
+			else if ( pWeapon == m_pActiveItem )
 			{
 				// trying to drop active item
-				if ( pWeapon == m_pActiveItem )
-				{
-					// active item!
-					break;
-				}
+				break;
 			}
 
 			pWeapon = pWeapon->m_pNext; 
 		}
+	}
 
-		
-		// if we land here with a valid pWeapon pointer, that's because we found the 
-		// item we want to drop and hit a BREAK;  pWeapon is the item.
-		if ( pWeapon )
+	if ( !pWeapon )
+	{
+		return;	// no active weapon, or no weapon of that name
+	}
+
+	// the slot rule says whether this slot may be dropped by G (a future knife may not)
+	const int iId = pWeapon->iWeaponID();
+	const int iSlot = ( iId >= 0 && iId < MAX_WEAPONS ) ? CBaseWeaponContext::ItemInfoArray[ iId ].iSlot : -1;
+	if ( !tf_loadout::CanDrop( iSlot ) )
+	{
+		return;
+	}
+
+	// dropping during a reload cancels it; the clip keeps the rounds it had before the reload (CS)
+	CBasePlayerWeapon *pGun = (CBasePlayerWeapon *)pWeapon->GetWeaponPtr();
+	if ( pGun && pGun->m_pWeaponContext && pGun->m_pWeaponContext->m_fInReload )
+	{
+		pGun->m_pWeaponContext->m_fInReload = FALSE;
+		ALERT( at_aiconsole, "TFDROP reload cancelled by the drop\n" );
+	}
+
+	g_pGameRules->GetNextBestWeapon( this, pWeapon );
+
+	UTIL_MakeVectors( GetAbsAngles() ); 
+
+	RemoveWeapon( iId );	// take item off hud
+
+	// thrown forward in the look direction. All reserve ammo of its type goes with it (CS)
+	TF_DropWeaponInBox( pWeapon, GetAbsOrigin() + gpGlobals->v_forward * 10, gpGlobals->v_forward * 400, true );
+
+	if ( !m_pActiveItem )
+	{
+		// no weapon left: tell the HUD (ammo counter and crosshair hide, as P10b "no weapon")
+		MESSAGE_BEGIN( MSG_ONE, gmsgCurWeapon, NULL, pev );
+			WRITE_BYTE( 0 );
+			WRITE_BYTE( 0 );
+			WRITE_BYTE( 0 );
+		MESSAGE_END();
+	}
+}
+
+//=========================================================
+// TF_DropWeaponInBox - P11d: pack one weapon (and optionally all the reserve ammo of its type) into its own weaponbox.
+// Used by the G drop and by the multiplayer death drop. The box shows the weapon's world model and, in multiplayer, expires
+// after tf_weapon_staytime (0 = never; no think is set at all).
+//=========================================================
+CWeaponBox *CBasePlayer::TF_DropWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, const Vector &velocity, bool packReserveAmmo )
+{
+	CWeaponBox *pWeaponBox = (CWeaponBox *)CBaseEntity::Create( "weaponbox", origin, GetAbsAngles(), edict() );
+	if ( !pWeaponBox )
+		return NULL;
+
+	Vector vecAngles = pWeaponBox->GetAbsAngles();
+	vecAngles.x = 0;	// don't let the weaponbox tilt
+	vecAngles.z = 0;
+	pWeaponBox->SetAbsAngles( vecAngles );
+
+	const char *szAmmo = pItem->pszAmmo1();
+	const int iClip = ( pItem->GetWeaponPtr() && ((CBasePlayerWeapon *)pItem->GetWeaponPtr())->m_pWeaponContext ) ? ((CBasePlayerWeapon *)pItem->GetWeaponPtr())->m_pWeaponContext->m_iClip : -1;
+	int iReserve = 0;
+
+	pWeaponBox->PackWeapon( pItem );
+
+	if ( packReserveAmmo && szAmmo && *szAmmo )
+	{
+		const int iAmmoIndex = GetAmmoIndex( szAmmo );
+		if ( iAmmoIndex != -1 && m_rgAmmo[ iAmmoIndex ] > 0 )
 		{
-			g_pGameRules->GetNextBestWeapon( this, pWeapon );
-
-			UTIL_MakeVectors ( GetAbsAngles() ); 
-
-			RemoveWeapon( pWeapon->iWeaponID() );	// take item off hud
-
-			CWeaponBox *pWeaponBox = (CWeaponBox *)CBaseEntity::Create( "weaponbox", GetAbsOrigin() + gpGlobals->v_forward * 10, GetAbsAngles(), edict() );
-			Vector vecAngles = pWeaponBox->GetAbsAngles();
-			vecAngles.x = 0;
-			vecAngles.z = 0;
-			pWeaponBox->SetAbsAngles( vecAngles );
-			pWeaponBox->PackWeapon( pWeapon );
-			pWeaponBox->SetAbsVelocity( gpGlobals->v_forward * 400 );
-			
-			// drop half of the ammo for this weapon.
-			int	iAmmoIndex;
-
-			iAmmoIndex = GetAmmoIndex ( pWeapon->pszAmmo1() ); // ???
-			
-			if ( iAmmoIndex != -1 )
-			{
-				// this weapon weapon uses ammo, so pack an appropriate amount.
-				if ( pWeapon->iFlags() & ITEM_FLAG_EXHAUSTIBLE )
-				{
-					// pack up all the ammo, this weapon is its own ammo type
-					pWeaponBox->PackAmmo( MAKE_STRING(pWeapon->pszAmmo1()), m_rgAmmo[ iAmmoIndex ] );
-					m_rgAmmo[ iAmmoIndex ] = 0; 
-
-				}
-				else
-				{
-					// pack half of the ammo
-					pWeaponBox->PackAmmo( MAKE_STRING(pWeapon->pszAmmo1()), m_rgAmmo[ iAmmoIndex ] / 2 );
-					m_rgAmmo[ iAmmoIndex ] /= 2; 
-				}
-
-			}
-
-			return;// we're done, so stop searching with the FOR loop.
+			iReserve = m_rgAmmo[ iAmmoIndex ];
+			pWeaponBox->PackAmmo( MAKE_STRING( szAmmo ), iReserve );
+			m_rgAmmo[ iAmmoIndex ] = 0;
 		}
 	}
+
+	pWeaponBox->SetModelOfContents();
+	pWeaponBox->SetAbsVelocity( velocity );
+
+	if ( g_pGameRules->IsMultiplayer() )
+	{
+		const float flStay = tf_loadout::ClampStayTime( tf_weapon_staytime.value );
+		if ( flStay > 0.0f )
+		{
+			pWeaponBox->SetThink( &CWeaponBox::Kill );
+			pWeaponBox->SetNextThink( flStay );
+		}
+		ALERT( at_aiconsole, "TFDROP %s clip=%d reserve=%d staytime=%g (0 = never)\n", STRING( pItem->pev->classname ), iClip, iReserve, flStay );
+	}
+	else
+	{
+		ALERT( at_aiconsole, "TFDROP %s clip=%d reserve=%d (single-player: stays)\n", STRING( pItem->pev->classname ), iClip, iReserve );
+	}
+
+	return pWeaponBox;
 }
 
 //=========================================================

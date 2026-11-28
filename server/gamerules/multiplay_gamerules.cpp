@@ -1031,7 +1031,7 @@ float CHalfLifeMultiplay::FlHEVChargerRechargeTime( void )
 //=========================================================
 int CHalfLifeMultiplay::DeadPlayerWeapons( CBasePlayer *pPlayer )
 {
-	return GR_PLR_DROP_GUN_ACTIVE;
+	return GR_PLR_DROP_GUN_TF;	// P11d: primary and secondary, each in its own box (OQ-P7)
 }
 
 //=========================================================

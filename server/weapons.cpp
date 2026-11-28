@@ -323,11 +323,12 @@ void W_Precache(void)
 	// Tactical Force (P11c): the HK USP and its ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_hkusp" );
 	UTIL_PrecacheOther( "ammo_45acp" );
+#ifdef TF_DEV_TESTS
+	UTIL_PrecacheOtherWeapon( "weapon_tf_devprimary" );	// P11d: dev-only dummy primary (never in a release build)
+#endif
 
-	if ( g_pGameRules->IsDeathmatch() )
-	{
-		UTIL_PrecacheOther( "weaponbox" );// container for dropped deathmatch weapons
-	}
+	// P11d: dropped weapons exist in single-player too, so the weaponbox is always precached
+	UTIL_PrecacheOther( "weaponbox" );// container for dropped weapons
 
 	g_sModelIndexFireball = PRECACHE_MODEL ("sprites/zerogxplode.spr");// fireball
 	g_sModelIndexWExplosion = PRECACHE_MODEL ("sprites/WXplo1.spr");// underwater fireball
@@ -362,6 +363,7 @@ void W_Precache(void)
 BEGIN_DATADESC( CBasePlayerItem )
 	DEFINE_FIELD( m_pPlayer, FIELD_CLASSPTR ),
 	DEFINE_FIELD( m_pNext, FIELD_CLASSPTR ),
+	DEFINE_FIELD( m_iszWorldModel, FIELD_STRING ),
 	DEFINE_FUNCTION( DestroyItem ),
 	DEFINE_FUNCTION( DefaultTouch ),
 	DEFINE_FUNCTION( FallThink ),
@@ -403,6 +405,10 @@ void CBasePlayerItem :: SetObjectCollisionBox( void )
 //=========================================================
 void CBasePlayerItem :: FallInit( void )
 {
+	// P11d: remember the world model (a weapon calls SET_MODEL in Spawn before FallInit). It is cleared while carried.
+	if ( FStringNull( m_iszWorldModel ) && !FStringNull( pev->model ))
+		m_iszWorldModel = pev->model;
+
 	pev->movetype = MOVETYPE_TOSS;
 	pev->solid = SOLID_BBOX;
 
@@ -973,6 +979,7 @@ void CWeaponBox::Kill( void )
 {
 	CBasePlayerItem *pWeapon;
 	int i;
+	ALERT( at_aiconsole, "TFDROP box expired or removed (contents: weapon %d)\n", HasAnyWeapon() ? 1 : 0 );
 
 	// destroy the weapons
 	for ( i = 0 ; i < MAX_ITEM_TYPES ; i++ )
@@ -1002,6 +1009,12 @@ void CWeaponBox::Touch( CBaseEntity *pOther )
 		return;
 	}
 
+	// P11d: a box that was already taken or is expiring cannot be taken again (two players in one frame)
+	if ( pev->flags & FL_KILLME )
+	{
+		return;
+	}
+
 	if ( !pOther->IsPlayer() )
 	{
 		// only players may touch a weaponbox.
@@ -1016,51 +1029,145 @@ void CWeaponBox::Touch( CBaseEntity *pOther )
 
 	CBasePlayer *pPlayer = (CBasePlayer *)pOther;
 	int i;
+	int iWeaponsTaken = 0;
+	int iAmmoTaken = 0;
 
-// dole out ammo
-	for ( i = 0 ; i < MAX_AMMO_SLOTS ; i++ )
+	// P11d: the slot rule. If the box holds weapons and the player can take none of them, leave the whole box intact:
+	// no weapon and no ammo is taken (CS behaviour, OQ-P8).
+	if ( HasAnyWeapon() )
 	{
-		if ( !FStringNull( m_rgiszAmmo[ i ] ) )
+		BOOL bAnyUsable = FALSE;
+
+		for ( i = 0 ; i < MAX_ITEM_TYPES && !bAnyUsable ; i++ )
 		{
-			// there's some ammo of this type. 
-			pPlayer->GiveAmmo( m_rgAmmo[ i ], (char *)STRING( m_rgiszAmmo[ i ] ), MaxAmmoCarry( m_rgiszAmmo[ i ] ) );
-
-			//ALERT ( at_console, "Gave %d rounds of %s\n", m_rgAmmo[i], STRING(m_rgiszAmmo[i]) );
-
-			// now empty the ammo from the weaponbox since we just gave it to the player
-			m_rgiszAmmo[ i ] = iStringNull;
-			m_rgAmmo[ i ] = 0;
-		}
-	}
-
-// go through my weapons and try to give the usable ones to the player. 
-// it's important the the player be given ammo first, so the weapons code doesn't refuse 
-// to deploy a better weapon that the player may pick up because he has no ammo for it.
-	for ( i = 0 ; i < MAX_ITEM_TYPES ; i++ )
-	{
-		if ( m_rgpPlayerItems[ i ] )
-		{
-			CBasePlayerItem *pItem;
-
-			// have at least one weapon in this slot
-			while ( m_rgpPlayerItems[ i ] )
+			for ( CBasePlayerItem *pCheck = m_rgpPlayerItems[ i ] ; pCheck ; pCheck = pCheck->m_pNext )
 			{
-				//ALERT ( at_console, "trying to give %s\n", STRING( m_rgpPlayerItems[ i ]->pev->classname ) );
+				if ( g_pGameRules->CanHavePlayerItem( pPlayer, pCheck ) )
+				{
+					bAnyUsable = TRUE;
+					break;
+				}
+			}
+		}
 
-				pItem = m_rgpPlayerItems[ i ];
-				m_rgpPlayerItems[ i ] = m_rgpPlayerItems[ i ]->m_pNext;// unlink this weapon from the box
+		if ( !bAnyUsable )
+		{
+			return;
+		}
+
+		// give the weapons the player can take. Each one is checked again after the previous was added, so two weapons
+		// of one slot in a box can never both be taken. The rest stay in the box.
+		for ( i = 0 ; i < MAX_ITEM_TYPES ; i++ )
+		{
+			CBasePlayerItem **ppLink = &m_rgpPlayerItems[ i ];
+
+			while ( *ppLink )
+			{
+				CBasePlayerItem *pItem = *ppLink;
+
+				if ( !g_pGameRules->CanHavePlayerItem( pPlayer, pItem ) )
+				{
+					ppLink = &pItem->m_pNext;	// stays in the box
+					continue;
+				}
+
+				*ppLink = pItem->m_pNext;	// unlink this weapon from the box
 
 				if ( pPlayer->AddPlayerItem( pItem ) )
 				{
 					pItem->AttachToPlayer( pPlayer );
+					iWeaponsTaken++;
+					ALERT( at_aiconsole, "TFDROP box taken: %s by %s\n", STRING( pItem->pev->classname ), STRING( pPlayer->pev->netname ));
 				}
+			}
+		}
+
+		if ( !iWeaponsTaken )
+		{
+			return;
+		}
+	}
+
+	// dole out ammo (with a weapon, or when the box holds only ammo). GiveAmmo returns the index even when nothing fits, so
+	// the amount taken is measured by the player's count before and after; the rest stays in the box.
+	for ( i = 0 ; i < MAX_AMMO_SLOTS ; i++ )
+	{
+		if ( !FStringNull( m_rgiszAmmo[ i ] ) )
+		{
+			const char *szAmmo = STRING( m_rgiszAmmo[ i ] );
+			const int iIndex = pPlayer->GetAmmoIndex( szAmmo );
+			const int iBefore = ( iIndex >= 0 ) ? pPlayer->AmmoInventory( iIndex ) : 0;
+
+			pPlayer->GiveAmmo( m_rgAmmo[ i ], (char *)szAmmo, MaxAmmoCarry( m_rgiszAmmo[ i ] ) );
+
+			const int iTaken = ( iIndex >= 0 ) ? ( pPlayer->AmmoInventory( iIndex ) - iBefore ) : 0;
+			iAmmoTaken += iTaken;
+			if ( iTaken > 0 )
+				ALERT( at_aiconsole, "TFDROP box ammo: %s %d of %d taken\n", szAmmo, iTaken, m_rgAmmo[ i ] );
+
+			m_rgAmmo[ i ] -= iTaken;
+			if ( m_rgAmmo[ i ] <= 0 )
+			{
+				m_rgiszAmmo[ i ] = iStringNull;
+				m_rgAmmo[ i ] = 0;
 			}
 		}
 	}
 
-	EMIT_SOUND( pOther->edict(), CHAN_ITEM, "items/gunpickup2.wav", 1, ATTN_NORM );
-	SetTouch( NULL);
-	UTIL_Remove(this);
+	if ( iWeaponsTaken || iAmmoTaken > 0 )
+		EMIT_SOUND( pOther->edict(), CHAN_ITEM, "items/gunpickup2.wav", 1, ATTN_NORM );
+
+	// remove the box only when it is empty; otherwise it stays with what the player could not take
+	if ( IsEmpty() )
+	{
+		SetTouch( NULL );
+		UTIL_Remove( this );
+	}
+	else
+	{
+		SetModelOfContents();	// the first remaining weapon may have changed
+	}
+}
+
+//=========================================================
+// CWeaponBox - HasAnyWeapon
+//=========================================================
+BOOL CWeaponBox::HasAnyWeapon( void )
+{
+	for ( int i = 0 ; i < MAX_ITEM_TYPES ; i++ )
+	{
+		if ( m_rgpPlayerItems[ i ] )
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//=========================================================
+// CWeaponBox - SetModelOfContents: the box looks like the first packed weapon (its world model). The fallback
+// is the stock weaponbox model.
+//=========================================================
+void CWeaponBox::SetModelOfContents( void )
+{
+	const char *szModel = NULL;
+
+	for ( int i = 0 ; i < MAX_ITEM_TYPES && !szModel ; i++ )
+	{
+		for ( CBasePlayerItem *pItem = m_rgpPlayerItems[ i ] ; pItem ; pItem = pItem->m_pNext )
+		{
+			const char *szWorld = pItem->GetWorldModel();
+			if ( szWorld && *szWorld )
+			{
+				szModel = szWorld;
+				break;
+			}
+		}
+	}
+
+	if ( !szModel )
+		szModel = "models/w_weaponbox.mdl";
+
+	SET_MODEL( ENT(pev), szModel );
+	UTIL_SetSize( pev, g_vecZero, g_vecZero );
 }
 
 //=========================================================

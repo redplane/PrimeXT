@@ -20,4 +20,34 @@ struct LoadoutItem
 
 const LoadoutItem *DefaultLoadout( int &count );
 
+// ---- P11d: slot rules (data) ----
+// Slot numbers are ItemInfo::iSlot (the HUD key minus one), NOT the server item-list index iItemSlot().
+enum class Slot { Primary = 0, Secondary = 1, Melee = 2, Grenade = 3, Equipment = 4 };
+
+struct SlotRule
+{
+	Slot slot;
+	int maxItems;		// how many items of this slot a player may carry
+	bool droppable;		// the G key may drop it
+	bool dropOnDeath;	// dropped when a multiplayer player dies
+	int deathDropOrder;	// lower is dropped (and carries the reserve ammo) first
+	const char *name;
+};
+
+const SlotRule *GetSlotRule( int itemSlot );	// nullptr for an unknown slot: no limit, droppable (legacy items)
+
+enum class PickupDecision { Allow, DenySlotFull };
+PickupDecision CanCarry( int itemSlot, int itemsInSlot );	// itemsInSlot = items the player already carries in that slot
+bool CanDrop( int itemSlot );
+
+// Items to drop on death, in deathDropOrder (ties keep the input order). Writes indices into outIndices; returns how many (<= maxOut).
+int ChooseDeathDrops( const int *itemSlots, int count, int *outIndices, int maxOut );
+
+// The whole reserve of an ammo type goes with the first dropped item that uses it (ammo is never duplicated).
+// ammoIds[i] = ammo id of dropped item i (-1 = none). Writes carriesReserve[i].
+void AssignReserveAmmo( const int *ammoIds, int count, bool *carriesReserve );
+
+// tf_weapon_staytime: negative or NaN gives 0 (never expire), above 3600 gives 3600
+float ClampStayTime( float seconds );
+
 }
