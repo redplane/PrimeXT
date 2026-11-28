@@ -118,7 +118,8 @@ enum RefParams
 	RP_WATERPASS		= BIT(12),	// it's mirorring plane for water surface
 	RP_NOGRASS			= BIT(13),	// don't draw grass
 	RP_THIRDPERSON		= BIT(14),	// camera is thirdperson
-	RP_FORCE_NOPLAYER	= BIT(15)	// ignore player drawing in some special cases
+	RP_FORCE_NOPLAYER	= BIT(15),	// ignore player drawing in some special cases
+	RP_MINIMAPVIEW		= BIT(16)	// Tactical Force: top-down minimap bake (uses the overview ortho path)
 };
 
 inline RefParams operator|(RefParams a, RefParams b)
@@ -139,7 +140,7 @@ inline RefParams operator|(RefParams a, RefParams b)
 #define RF_SKYVISIBLE	BIT( 0 )	// sky is visible for this frame
 #define RF_HASDYNLIGHTS	BIT( 1 )	// pass have dynlights
 
-#define RP_NONVIEWERREF	(RP_MIRRORVIEW|RP_PORTALVIEW|RP_SCREENVIEW|RP_ENVVIEW|RP_SHADOWVIEW|RP_SKYVIEW)
+#define RP_NONVIEWERREF	(RP_MIRRORVIEW|RP_PORTALVIEW|RP_SCREENVIEW|RP_ENVVIEW|RP_SHADOWVIEW|RP_SKYVIEW|RP_MINIMAPVIEW)
 #define RP_LOCALCLIENT( e )	(gEngfuncs.GetLocalPlayer() && ((e)->index == gEngfuncs.GetLocalPlayer()->index && e->curstate.entityType == ET_PLAYER ))
 #define RP_NORMALPASS()	( FBitSet( RI->params, RP_NONVIEWERREF ) == 0 )
 #define RP_CUBEPASS()	( FBitSet( RI->params, RP_SKYVIEW|RP_ENVVIEW ))

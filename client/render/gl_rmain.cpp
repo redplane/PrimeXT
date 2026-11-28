@@ -29,6 +29,7 @@ GNU General Public License for more details.
 #include "gl_debug.h"
 #include "r_weather.h"
 #include "tri.h"
+#include "gl_minimap.h"
 
 ref_globals_t	tr;
 ref_instance_t	*RI = NULL;
@@ -333,7 +334,7 @@ check for changes and build visibility
 */
 static void R_SetupViewCache( const ref_viewpass_t *rvp )
 {
-	const ref_overview_t *ov = GET_OVERVIEW_PARMS();
+	const ref_overview_t *ov = FBitSet( RI->params, RP_MINIMAPVIEW ) ? g_Minimap.GetOrthoParms() : GET_OVERVIEW_PARMS();
 	model_t *model = worldmodel;
 
 	RI->view.changed = 0; // always clearing changes at start of frame
@@ -514,7 +515,7 @@ static void R_SetupViewCache( const ref_viewpass_t *rvp )
 		}
 
 		// we have dynamic lights for this frame
-		if( HasDynamicLights( )) SetBits( RI->view.flags, RF_HASDYNLIGHTS );
+		if( !FBitSet( RI->params, RP_MINIMAPVIEW ) && HasDynamicLights( )) SetBits( RI->view.flags, RF_HASDYNLIGHTS );
 		else ClearBits( RI->view.flags, RF_HASDYNLIGHTS );
 
 		R_MarkWorldVisibleFaces( model );
@@ -571,9 +572,12 @@ static void R_SetupViewCache( const ref_viewpass_t *rvp )
 		// don't draw the entities while render skybox
 		if (!FBitSet(RI->params, (RP_SKYVIEW)))
 		{
+			const bool minimapPass = FBitSet( RI->params, RP_MINIMAPVIEW ) ? true : false;
+
 			// before process of tr.draw_entities
 			// we can add muzzleflashes here
-			R_RunViewmodelEvents();
+			if( !minimapPass )
+				R_RunViewmodelEvents();
 
 			// brush faces not added here!
 			// only marks as visible in RI->view.visfaces array
@@ -581,6 +585,11 @@ static void R_SetupViewCache( const ref_viewpass_t *rvp )
 			{
 				RI->currententity = tr.draw_entities[i];
 				RI->currentmodel = RI->currententity->model;
+
+				// minimap bake: only opaque brush entities that stand still at the map origin
+				if( minimapPass && ( RI->currentmodel->type != mod_brush
+					|| !R_OpaqueEntity( RI->currententity ) || !R_StaticEntity( RI->currententity )))
+					continue;
 
 				switch( RI->currentmodel->type )
 				{
@@ -600,8 +609,11 @@ static void R_SetupViewCache( const ref_viewpass_t *rvp )
 			}
 
 			// add particles to deferred list
-			g_pParticleSystems.UpdateSystems();
-			g_pParticles.Update();
+			if( !minimapPass )
+			{
+				g_pParticleSystems.UpdateSystems();
+				g_pParticles.Update();
+			}
 		}
 
 		// create drawlist for faces, do additional culling for world faces
@@ -646,6 +658,14 @@ static void R_SetupViewCache( const ref_viewpass_t *rvp )
 					// surface has passed all visibility checks
 					// and can be update some data (lightmaps, mirror matrix, etc)
 					R_UpdateSurfaceParams(surf);
+				}
+
+				// minimap bake: no sky, no water, nothing translucent (water shows the floor below it)
+				if (FBitSet(RI->params, RP_MINIMAPVIEW))
+				{
+					if (!FBitSet(surf->flags, SURF_DRAWTURB|SURF_DRAWSKY) && R_OpaqueEntity(RI->currententity))
+						R_AddSurfaceToDrawList(surf, DRAWLIST_SOLID);
+					continue;
 				}
 
 				// water should be always placed to translucent list
@@ -779,13 +799,15 @@ void R_Clear( int bitMask, bool skyPortalRendered )
 	// NOTE: mask should be enabled to properly clear buffer
 	GL_DepthMask( GL_TRUE );
 
-	if( FBitSet( RI->params, RP_DRAW_OVERVIEW ))
+	if( FBitSet( RI->params, RP_MINIMAPVIEW ))
+		pglClearColor( 0.0f, 0.0f, 0.0f, 0.0f ); // alpha 0 means "no surface" for the minimap
+	else if( FBitSet( RI->params, RP_DRAW_OVERVIEW ))
 		pglClearColor( 0.0f, 1.0f, 0.0f, 1.0f ); // green background (Valve rules)
 	else pglClearColor( 0.5f, 0.5f, 0.5f, 1.0f );
 
 	// force to clearing screen to avoid ugly blur
 	bool forceClear = CVAR_TO_BOOL(r_clear) && !skyPortalRendered;
-	if (tr.fClearScreen || forceClear) {
+	if (tr.fClearScreen || forceClear || FBitSet(RI->params, RP_MINIMAPVIEW)) {
 		bits |= GL_COLOR_BUFFER_BIT;
 	}
 
@@ -956,6 +978,18 @@ void R_RenderScene( const ref_viewpass_t *rvp, RefParams params )
 	GL_DEBUG_SCOPE();
 	R_BuildViewPassHierarchy();
 	R_SetupViewCache( rvp );
+
+	if( FBitSet( RI->params, RP_MINIMAPVIEW ))
+	{
+		// minimap bake: opaque world and static brush entities only
+		R_SetupGLstate();
+		R_Clear( ~0, false );
+		R_RenderSolidBrushList();
+		GL_CheckForErrors();
+		GL_BindShader( NULL );
+		R_ResetGLstate();
+		return;
+	}
 
 	R_CheckSkyPortal(tr.sky_camera);
 	R_RenderSubview(); // prepare subview frames

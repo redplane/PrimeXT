@@ -15,6 +15,7 @@ GNU General Public License for more details.
 
 #include "gl_cvars.h"
 #include "enginecallback.h"
+#include "gl_minimap.h"
 
 cvar_t *r_test;	// just cvar for testify new effects
 cvar_t *r_stencilbits;
@@ -197,5 +198,7 @@ void R_InitializeConVars()
 	r_grass_shadows = CVAR_REGISTER("r_grass_shadows", "1", FCVAR_ARCHIVE);
 	r_grass_fade_start = CVAR_REGISTER("r_grass_fade_start", "1024", FCVAR_ARCHIVE);
 	r_grass_fade_dist = CVAR_REGISTER("r_grass_fade_dist", "2048", FCVAR_ARCHIVE);
+
+	g_Minimap.Init();
 }
 

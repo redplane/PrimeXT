@@ -4599,3 +4599,11 @@
 @PointClass base(Targetname, Reflection, RenderFields, Angles) size(-90 -90 0, 90 90 220 ) studio("models/fungus(large).mdl") = xen_spore_large : "Xen Spore (large)" []
 
 //@SolidClass base(Targetname, Reflection, RenderFields, Angles) = func_physbox : "PhysX box" []
+
+//
+// Tactical Force (P9): minimap markers. Data for the client minimap only, no game logic.
+//
+@PointClass base(Targetname) size(-8 -8 -8, 8 8 8) color(255 200 50) = info_tf_objective : "Minimap objective badge"
+[
+	label(string) : "Badge letter (A, B, ...)" : ""
+]

@@ -1,0 +1,326 @@
+/*
+minimap_markers.cpp - minimap maths, marker data (Tactical Force P9)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+*/
+
+#include "minimap_markers.h"
+#include "hud.h"
+#include "utils.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+namespace MinimapMath
+{
+
+static float WrapDegrees( float deg )
+{
+	deg = fmodf( deg, 360.0f );
+	if( deg < 0.0f ) deg += 360.0f;
+	return deg;
+}
+
+float BearingFromYaw( float yawDeg )
+{
+	return WrapDegrees( 90.0f - yawDeg );
+}
+
+int BandIndex( float feetZ, float worldMinZ, float step )
+{
+	int band = (int)floorf(( feetZ - worldMinZ ) / step );
+	return band < 0 ? 0 : band;
+}
+
+bool KeepBand( int band, float feetZ, float worldMinZ, float step, float hysteresis )
+{
+	float lower = worldMinZ + band * step - hysteresis;
+	float upper = worldMinZ + ( band + 1 ) * step + hysteresis;
+
+	// everything below the world belongs to band 0
+	if( band == 0 )
+		lower = -FLT_MAX;
+
+	return feetZ >= lower && feetZ <= upper;
+}
+
+Vector2D WorldToUV( const Vector2D &w, const MinimapFrame &f )
+{
+	return Vector2D(( w.x - f.worldMins.x ) / f.worldSize.x, ( w.y - f.worldMins.y ) / f.worldSize.y );
+}
+
+static Vector2D Rotate( const Vector2D &v, float deg )
+{
+	float s = sinf( deg * (float)M_PI / 180.0f );
+	float c = cosf( deg * (float)M_PI / 180.0f );
+	return Vector2D( v.x * c - v.y * s, v.x * s + v.y * c );
+}
+
+Vector2D WorldToDisc( const Vector2D &w, const Vector2D &player, float thetaDeg, float zoom, float radiusPx )
+{
+	Vector2D off = Vector2D(( w.x - player.x ) / zoom * radiusPx, ( w.y - player.y ) / zoom * radiusPx );
+	return Rotate( off, -thetaDeg );
+}
+
+Vector2D DiscToWorld( const Vector2D &disc, const Vector2D &player, float thetaDeg, float zoom, float radiusPx )
+{
+	Vector2D off = Rotate( disc, thetaDeg );
+	return Vector2D( player.x + off.x * zoom / radiusPx, player.y + off.y * zoom / radiusPx );
+}
+
+Vector2D PinToRim( const Vector2D &discPos, float radiusPx, float marginPx, bool *pinned )
+{
+	float limit = radiusPx - marginPx;
+	float len = sqrtf( discPos.x * discPos.x + discPos.y * discPos.y );
+
+	if( len > limit && len > 0.0f )
+	{
+		if( pinned ) *pinned = true;
+		return Vector2D( discPos.x / len * limit, discPos.y / len * limit );
+	}
+
+	if( pinned ) *pinned = false;
+	return discPos;
+}
+
+} // namespace MinimapMath
+
+/*
+=============================================================================
+
+  BSP entity lump reader (objectives)
+
+=============================================================================
+*/
+namespace
+{
+	struct KeyValue { char key[48]; char value[160]; };
+	struct LumpEntity { std::vector<KeyValue> kv; };
+
+	// reads one quoted string; returns false at the end of the text or on a malformed token
+	bool ReadQuoted( const char *&p, char *out, int outSize )
+	{
+		while( *p && *p != '"' && *p != '{' && *p != '}' )
+			p++;
+		if( *p != '"' )
+			return false;
+		p++;
+		int n = 0;
+		while( *p && *p != '"' )
+		{
+			if( n < outSize - 1 ) out[n++] = *p;
+			p++;
+		}
+		out[n] = 0;
+		if( *p != '"' )
+			return false;	// unterminated string
+		p++;
+		return true;
+	}
+
+	// { "key" "value" ... } blocks; a malformed lump ends the parse early, it never crashes
+	bool NextEntity( const char *&p, LumpEntity &ent )
+	{
+		ent.kv.clear();
+		while( *p && *p != '{' )
+			p++;
+		if( *p != '{' )
+			return false;
+		p++;
+
+		for( ;; )
+		{
+			while( *p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' )
+				p++;
+			if( *p == '}' ) { p++; return true; }
+			if( *p != '"' ) return false;	// garbage or the end of the text
+
+			KeyValue kv;
+			if( !ReadQuoted( p, kv.key, sizeof( kv.key ))) return false;
+			if( !ReadQuoted( p, kv.value, sizeof( kv.value ))) return false;
+			ent.kv.push_back( kv );
+		}
+	}
+
+	const char *Find( const LumpEntity &ent, const char *key )
+	{
+		for( size_t i = 0; i < ent.kv.size(); i++ )
+		{
+			if( !Q_stricmp( ent.kv[i].key, key ))
+				return ent.kv[i].value;
+		}
+		return NULL;
+	}
+
+	bool ParseVector( const char *s, Vector &out )
+	{
+		float x, y, z;
+		if( !s || sscanf( s, "%f %f %f", &x, &y, &z ) != 3 )
+			return false;
+		out = Vector( x, y, z );
+		return true;
+	}
+
+	// "*N" -> the bounds of submodel N
+	bool SubmodelBounds( const char *model, const dmodel_t *submodels, int numSubmodels, Vector &mins, Vector &maxs )
+	{
+		if( !model || model[0] != '*' || !submodels )
+			return false;
+		int n = atoi( model + 1 );
+		if( n <= 0 || n >= numSubmodels )
+			return false;
+		mins = Vector( submodels[n].mins[0], submodels[n].mins[1], submodels[n].mins[2] );
+		maxs = Vector( submodels[n].maxs[0], submodels[n].maxs[1], submodels[n].maxs[2] );
+		return true;
+	}
+}
+
+CMinimapMarkers g_MinimapMarkers;
+
+/*
+=============================================================================
+
+  CMinimapMarkers
+
+=============================================================================
+*/
+void CMinimapMarkers::Reset( void )
+{
+	m_objectives.clear();
+	m_radar.clear();
+}
+
+void CMinimapMarkers::ParseWorldEntities( const char *entities, const dmodel_t *submodels, int numSubmodels )
+{
+	m_objectives.clear();
+
+	if( !entities )
+		return;
+
+	const char *p = entities;
+	LumpEntity ent;
+
+	while( NextEntity( p, ent ))
+	{
+		const char *classname = Find( ent, "classname" );
+		if( !classname )
+			continue;
+
+		MinimapMarker m;
+		memset( &m, 0, sizeof( m ));
+		m.type = MinimapMarkerType::Objective;
+
+		if( !Q_stricmp( classname, "func_bomb_target" ))
+		{
+			Vector mins, maxs;
+			if( !SubmodelBounds( Find( ent, "model" ), submodels, numSubmodels, mins, maxs ))
+				continue;
+			m.origin = ( mins + maxs ) * 0.5f;
+		}
+		else if( !Q_stricmp( classname, "info_bomb_target" ) || !Q_stricmp( classname, "info_tf_objective" ))
+		{
+			if( !ParseVector( Find( ent, "origin" ), m.origin ))
+				continue;
+		}
+		else continue;
+
+		// letter: key label, otherwise A, B, C ... in lump order
+		const char *label = Find( ent, "label" );
+		int index = (int)m_objectives.size();
+		if( label && label[0] )
+			m.label[0] = label[0];
+		else m.label[0] = (char)( 'A' + ( index % 26 ));
+		m.label[1] = 0;
+
+		m_objectives.push_back( m );
+	}
+}
+
+/*
+==================
+ParseRadar
+
+only whole entries are read: a message that declares more entries than it carries (or more than the
+64 limit) is cut and logged once, it never reads past the buffer. The message is the complete list:
+anything not in it is dropped, which gives "shown only while seen".
+==================
+*/
+int CMinimapMarkers::ParseRadar( const byte *data, int size )
+{
+	m_radar.clear();
+
+	if( !data || size < 1 )
+		return 1;
+
+	int count = data[0];
+	int available = ( size - 1 ) / MINIMAP_RADAR_ENTRY_SIZE;
+	int use = count;
+
+	if( use > MINIMAP_MAX_RADAR_ENTRIES )
+		use = MINIMAP_MAX_RADAR_ENTRIES;
+	if( use > available )
+		use = available;
+
+	if( use < count )
+		gEngfuncs.Con_DPrintf( "TFRadar: message declares %i entries, reading %i\n", count, use );
+
+	const byte *p = data + 1;
+	for( int i = 0; i < use; i++, p += MINIMAP_RADAR_ENTRY_SIZE )
+	{
+		RadarEntry e;
+		e.entindex = (short)( p[0] | ( p[1] << 8 ));
+		e.flags = p[2];	// unknown bits are ignored by the consumers
+		e.origin = Vector( (short)( p[3] | ( p[4] << 8 )), (short)( p[5] | ( p[6] << 8 )), (short)( p[7] | ( p[8] << 8 )));
+		m_radar.push_back( e );
+	}
+
+	return 1;
+}
+
+int CMinimapMarkers::MsgFunc_TFRadar( const char *name, int size, void *buf )
+{
+	return ParseRadar( (const byte *)buf, size );
+}
+
+void CMinimapMarkers::Collect( std::vector<MinimapMarker> &out ) const
+{
+	out = m_objectives;
+
+	cl_entity_t *local = gEngfuncs.GetLocalPlayer();
+
+	for( size_t i = 0; i < m_radar.size(); i++ )
+	{
+		const RadarEntry &e = m_radar[i];
+
+		if( local && e.entindex == local->index )
+			continue;
+
+		bool teammate = FBitSet( e.flags, 1 );
+		bool enemy = FBitSet( e.flags, 2 );
+		if( !teammate && !enemy )
+			continue;
+
+		MinimapMarker m;
+		memset( &m, 0, sizeof( m ));
+		m.type = teammate ? MinimapMarkerType::Teammate : MinimapMarkerType::SpottedEnemy;
+		m.entindex = e.entindex;
+		m.origin = e.origin;
+
+		// in the PVS the entity origin is interpolated at frame rate (the radar is 5 Hz)
+		cl_entity_t *ent = gEngfuncs.GetEntityByIndex( e.entindex );
+		if( ent && ent->curstate.messagenum == r_currentMessageNum && ent->model )
+			m.origin = ent->origin;
+
+		out.push_back( m );
+	}
+}
+

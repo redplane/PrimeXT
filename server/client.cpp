@@ -44,6 +44,7 @@
 #include "usercmd.h"
 #include "netadr.h"
 #include "user_messages.h"
+#include "tf_radar.h"
 #include "beam.h"
 #include <algorithm>
 #include <locale>
@@ -608,7 +609,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	int				i;
 	CBaseEntity		*pClass;
 
-//	ALERT( at_console, "ServerActivate()\n" );
+	g_TFRadar.Reset();
 
 	// Every call to ServerActivate should be matched by a call to ServerDeactivate
 	g_serveractive = 1;
@@ -701,6 +702,9 @@ void StartFrame( void )
 
 	if ( g_pGameRules )
 		g_pGameRules->Think();
+
+	// Tactical Force: minimap radar data (teammates and spotted enemies)
+	g_TFRadar.Think();
 
 	if ( g_fGameOver )
 		return;

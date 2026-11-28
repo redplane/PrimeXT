@@ -25,6 +25,7 @@ GNU General Public License for more details.
 #include "gl_grass.h"
 #include "gl_occlusion.h"
 #include "gl_cvars.h"
+#include "gl_minimap.h"
 #include "vertex_fmt.h"
 #include "brush_material.h"
 
@@ -2155,6 +2156,7 @@ static void Mod_LoadWorld( model_t *mod, const byte *buf )
 
 static void Mod_FreeWorld( model_t *mod )
 {
+	g_Minimap.OnWorldFreed();
 	Mod_FreeCubemaps();
 
 	// destroy VBO & VAO

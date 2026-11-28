@@ -21,6 +21,7 @@ GNU General Public License for more details.
 #include "gl_world.h"
 #include "gl_grass.h"
 #include "gl_cvars.h"
+#include "gl_minimap.h"
 
 /*
 =============
@@ -228,10 +229,17 @@ bool R_CullNodeTopView( mnode_t *node )
 	half = maxs - center;
 
 	// cull against the screen frustum or the appropriate area's frustum.
-	delta.x = center.x - world->orthocenter.x;
-	delta.y = center.y - world->orthocenter.y;
-	size.x = half.x + world->orthohalf.x;
-	size.y = half.y + world->orthohalf.y;
+	Vector2D	orthoCenter = Vector2D( world->orthocenter.x, world->orthocenter.y );
+	Vector2D	orthoHalf = Vector2D( world->orthohalf.x, world->orthohalf.y );
+
+	// the minimap bake owns its own rectangle (the engine owns the dev_overview one)
+	if( FBitSet( RI->params, RP_MINIMAPVIEW ))
+		g_Minimap.GetOrthoRect( orthoCenter, orthoHalf );
+
+	delta.x = center.x - orthoCenter.x;
+	delta.y = center.y - orthoCenter.y;
+	size.x = half.x + orthoHalf.x;
+	size.y = half.y + orthoHalf.y;
 
 	return ( fabs( delta.x ) > size.x ) || ( fabs( delta.y ) > size.y );
 }

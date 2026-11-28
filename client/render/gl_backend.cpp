@@ -32,6 +32,7 @@ GNU General Public License for more details.
 #include "gl_grass.h"
 #include "gl_shader.h"
 #include "gl_cvars.h"
+#include "gl_minimap.h"
 #include "gl_debug.h"
 #include "gl_debug_visualizer_backend.h"
 #include "imgui_manager.h"
@@ -420,6 +421,9 @@ bool GL_BackendStartFrame( ref_viewpass_t *rvp, RefParams params )
 
 	// setup light animation tables
 	R_AnimateLight();
+
+	// Tactical Force: bake the minimap after the lightstyles are valid (at most one job per frame)
+	g_Minimap.RunPendingBakes( params );
 
 	return 1;
 }

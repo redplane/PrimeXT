@@ -20,6 +20,7 @@
 #include "client.h"
 #include "user_messages.h"
 #include "sv_materials.h"
+#include "tf_radar.h"
 
 cvar_t	displaysoundlist = {"displaysoundlist","0"};
 
@@ -619,6 +620,7 @@ void GameDLLInit( void )
 #endif
 	CVAR_REGISTER (&displaysoundlist);
 
+	TFRadar_RegisterCvars();
 	CVAR_REGISTER (&teamplay);
 	CVAR_REGISTER (&fraglimit);
 	CVAR_REGISTER (&timelimit);
