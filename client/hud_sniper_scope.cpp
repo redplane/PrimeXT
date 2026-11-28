@@ -1,0 +1,316 @@
+/*
+hud_sniper_scope.cpp - Tactical Force P11o: the scope overlay, the scope state and the overlay-only movement blur
+
+Look (the [CSC] sniperscope.cpp layout, drawn in code, no scope picture files for the circle, OQ-W9): a centred square of side = screen
+height with a round view (black outside a circle of radius height / 2, feathered edge) and black bars left and right of the square. The
+reticle is the third-party sprite scope_awp.spr (556x556, imported as sprites/weapons/awp/scope_awp.spr), drawn as a square the size of the
+scope square; no code-drawn cross lines (human change 2026-11-29).
+
+The movement blur (human change 2026-11-29: only the scope blurs, never the 3D world seen through it and never the rest of the HUD) is
+done on the overlay pictures: kBlurLevels pre-blurred copies of the circle mask and of the reticle are baked once, and the copy for the
+current blur amount is drawn. It needs no shader and no setting: the overlay is drawn from CHud::Redraw before the hud_draw check.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#include "hud_sniper_scope.h"
+#include "utils.h"
+#include "triangleapi.h"
+#include "weapon_predicting_context.h"
+#include "scope_math.h"
+#include "tf_delayed_shells.h"
+#include "weapons/tf_scope.h"
+#include "weapons/awp.h"
+#include "render/gl_local.h"
+#include <math.h>
+#include <string.h>
+
+#ifdef TF_DEV_TESTS
+extern void TF_Scope_RegisterSelfTest( void );
+#endif
+
+namespace
+{
+const int kMaskSize = 512;
+const float kMaskFeather = 0.006f;	// unit space (circle radius 1): a soft edge of about 6 px at 1080p when sharp
+const float kSolidU = 0.02f, kSolidV = 0.02f;	// a corner texel of the mask: fully black at every blur level
+const char *kReticleSprite = "sprites/" TF_WEAPON_SPRITE( AWP_CODE, "scope" ) ".spr";	// scope_awp.spr, imported by import-dev-assets.bat
+const int kReticleMax = 1024;	// largest reticle side the baker accepts
+
+struct ScopeState
+{
+	bool active = false;
+	const tf_scope::ScopeDef *scope = nullptr;
+	float blurAmount = 0.0f;
+	bool steady = true;
+	int lastSteady = -1;
+	double prevTime = 0.0;
+	int lastViewModelHidden = -1;
+	TextureHandle hMask[scope_math::kBlurLevels], hCross[scope_math::kBlurLevels];
+	bool texturesBuilt = false;
+	float bakedTap = -1.0f;
+#ifdef TF_DEV_TESTS
+	cvar_t *cDevBlur = nullptr;
+#endif
+};
+
+ScopeState g_s;
+
+void FreeTex( TextureHandle &h )
+{
+	if( h.Initialized( ))
+		FREE_TEXTURE( h );
+	h = TextureHandle::Null();
+}
+
+void FreeAllTex( void )
+{
+	for( int i = 0; i < scope_math::kBlurLevels; i++ )
+	{
+		FreeTex( g_s.hMask[i] );
+		FreeTex( g_s.hCross[i] );
+	}
+	g_s.texturesBuilt = false;
+}
+
+// pixels per tap at 1080 lines for the blur at full amount: the table value (the dev tuning cvar can change it, never to 0)
+float TapPx( const tf_scope::ScopeDef *scope )
+{
+#ifdef TF_DEV_TESTS
+	if( g_s.cDevBlur && g_s.cDevBlur->value >= 0.0f )
+	{
+		const float v = g_s.cDevBlur->value;
+		return v < 0.25f ? 0.25f : ( v > 6.0f ? 6.0f : v );
+	}
+#endif
+	return scope ? scope->blurTapPx : scope_math::kReferenceTapPx;
+}
+
+void BakeTextures( float tapPx )
+{
+	FreeAllTex();
+	const float sigmaFrac = scope_math::SigmaFraction( tapPx );
+	const float featherBlur = scope_math::BlurFeather( sigmaFrac );
+
+	// the circle: level k is the sharp mask cross-faded towards the blurred one (a wider soft edge)
+	int minMask = 255, minReticle = 255;	// the least alpha of a pixel that is opaque when sharp, over all levels (logged: the opacity floor)
+	static byte mask[kMaskSize * kMaskSize * 4];
+	for( int level = 0; level < scope_math::kBlurLevels; level++ )
+	{
+		const float t = (float)level / (float)( scope_math::kBlurLevels - 1 );
+		for( int row = 0; row < kMaskSize; row++ )
+		{
+			for( int col = 0; col < kMaskSize; col++ )
+			{
+				const float x = ( col + 0.5f ) / kMaskSize * 2.0f - 1.0f;
+				const float y = ( row + 0.5f ) / kMaskSize * 2.0f - 1.0f;
+				const float sharp = scope_math::MaskAlpha( x, y, kMaskFeather );
+				const float blur = featherBlur > 0.0f ? scope_math::BlurredMaskAlpha( x, y, kMaskFeather, featherBlur ) : sharp;
+				byte *m = &mask[( row * kMaskSize + col ) * 4];
+				m[0] = m[1] = m[2] = 0;
+				m[3] = scope_math::BlendBlurredAlpha( (byte)( sharp + 0.5f ), (byte)( blur + 0.5f ), t );
+				if( m[3] < minMask && sharp >= 255.0f )
+					minMask = m[3];
+			}
+		}
+		char name[32];
+		Q_snprintf( name, sizeof( name ), "*tfscope_mask%d", level );
+		g_s.hMask[level] = CREATE_TEXTURE( name, kMaskSize, kMaskSize, mask, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
+	}
+
+	// the reticle: the first frame of the sprite; the blurred copy is a gaussian of the same size relative to the screen height
+	int len = 0;
+	byte *file = (byte *)LOAD_FILE( (char *)kReticleSprite, &len );
+	if( !file )
+	{
+		ALERT( at_aiconsole, "TFSCOPE reticle sprite %s is missing (no reticle)\n", kReticleSprite );
+	}
+	else
+	{
+		static byte alpha[kReticleMax * kReticleMax], blurred[kReticleMax * kReticleMax], tmp[kReticleMax * kReticleMax];
+		static byte rgba[kReticleMax * kReticleMax * 4];
+		int w = 0, h = 0;
+		if( scope_math::DecodeSpriteAlpha( file, len, alpha, (int)sizeof( alpha ), w, h ))
+		{
+			scope_math::BlurAlpha( alpha, blurred, tmp, w, h, sigmaFrac * (float)h );
+			for( int level = 0; level < scope_math::kBlurLevels; level++ )
+			{
+				const float t = (float)level / (float)( scope_math::kBlurLevels - 1 );
+				for( int i = 0; i < w * h; i++ )
+				{
+					rgba[i * 4 + 0] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 255;
+					rgba[i * 4 + 3] = scope_math::BlendBlurredAlpha( alpha[i], blurred[i], t );
+					if( alpha[i] == 255 && rgba[i * 4 + 3] < minReticle )
+						minReticle = rgba[i * 4 + 3];
+				}
+				char name[32];
+				Q_snprintf( name, sizeof( name ), "*tfscope_cross%d", level );
+				g_s.hCross[level] = CREATE_TEXTURE( name, w, h, rgba, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
+			}
+		}
+		else
+			ALERT( at_aiconsole, "TFSCOPE reticle sprite %s could not be decoded\n", kReticleSprite );
+		FREE_FILE( file );
+	}
+
+	g_s.bakedTap = tapPx;
+	g_s.texturesBuilt = true;
+	ALERT( at_aiconsole, "TFSCOPE baked tap=%.2f sigma=%.2f px at 1080 reticle=%d min_alpha_surround=%.3f min_alpha_reticle=%.3f floor=%.2f\n", tapPx, sigmaFrac * 1080.0f,
+		g_s.hCross[0].Initialized() ? 1 : 0, minMask / 255.0f, g_s.hCross[0].Initialized() ? minReticle / 255.0f : 1.0f, scope_math::kMinOpacity );
+}
+
+inline void V( float x, float y, float u, float v )
+{
+	gEngfuncs.pTriAPI->TexCoord2f( u, v );
+	gEngfuncs.pTriAPI->Vertex3f( x, y, 0.0f );
+}
+
+// a solid black rectangle from a corner texel of the mask (needs the mask bound)
+void SolidRect( float x0, float y0, float x1, float y1 )
+{
+	if( x1 <= x0 || y1 <= y0 )
+		return;
+	gEngfuncs.pTriAPI->Begin( TRI_QUADS );
+	V( x0, y0, kSolidU, kSolidV );
+	V( x1, y0, kSolidU, kSolidV );
+	V( x1, y1, kSolidU, kSolidV );
+	V( x0, y1, kSolidU, kSolidV );
+	gEngfuncs.pTriAPI->End();
+}
+
+bool CurrentSteady( void )
+{
+	tf_accuracy::Movement mv;
+	if( TF_GetViewMovement( mv ))
+		return tf_scope::IsSteady( mv );
+
+	LocalAccuracySample s;
+	if( GetLocalAccuracySample( s ) && s.valid )
+		return tf_scope::IsSteady( s.movement );
+
+	return true;	// no valid sample: no blur
+}
+}
+
+int CHudSniperScope::Init( void )
+{
+#ifdef TF_DEV_TESTS
+	g_s.cDevBlur = CVAR_REGISTER( "tf_dev_scope_blur", "-1", FCVAR_CLIENTDLL );
+	TF_Scope_RegisterSelfTest();
+#endif
+	m_iFlags |= HUD_ACTIVE;
+	gHUD.AddHudElem( this );
+	return 1;
+}
+
+int CHudSniperScope::VidInit( void )
+{
+	FreeAllTex();	// GL textures are freed by a video restart: rebuilt on the first draw
+	g_s.blurAmount = 0.0f;
+	g_s.prevTime = 0.0;
+	tf_delayed_shells::Clear();	// no shell survives a map change
+	return 1;
+}
+
+void CHudSniperScope::Think( void )
+{
+	// the scope state: nothing here reads hud_draw, crosshair, gl_posteffects or any other display setting
+	const bool observing = gHUD.m_fPlayerDead || ( gHUD.m_iLocalFlags & ( FL_SPECTATOR | FL_PROXY )) || gHUD.m_iObserverMode != 0;
+	g_s.scope = tf_scope::GetScope( gHUD.m_iCurWeaponId );
+	g_s.active = g_s.scope && gHUD.m_zoomMode && !observing && !CL_IsDead() && !gHUD.m_iIntermission;
+
+	const double now = gEngfuncs.GetClientTime();
+	const float dt = g_s.prevTime > 0.0 ? (float)( now - g_s.prevTime ) : 0.0f;
+	g_s.prevTime = now;
+
+	const bool steady = g_s.active ? CurrentSteady() : true;
+	g_s.blurAmount = scope_math::StepBlurAmount( g_s.blurAmount, g_s.active, steady, dt, tf_scope::kBlurFadeTime );
+
+	if( g_s.active && ( (int)steady != g_s.lastSteady ))
+		ALERT( at_aiconsole, "TFSCOPE blur steady=%d amount=%.3f\n", steady ? 1 : 0, g_s.blurAmount );
+	g_s.lastSteady = g_s.active ? (int)steady : -1;
+	g_s.steady = steady;
+}
+
+bool TF_ScopeOverlayActive( void )
+{
+	return g_s.active;
+}
+
+bool TF_ScopeHidesViewModel( void )
+{
+	const bool hide = g_s.active && g_s.scope && g_s.scope->hideViewModelZoomed;
+	if( (int)hide != g_s.lastViewModelHidden )
+	{
+		g_s.lastViewModelHidden = (int)hide;
+		ALERT( at_aiconsole, "TFSCOPE viewmodel hidden=%d\n", hide ? 1 : 0 );
+	}
+	return hide;
+}
+
+void CHudSniperScope::DrawOverlay( float flTime )
+{
+	if( !g_s.active || ScreenWidth <= 0 || ScreenHeight <= 0 )
+		return;
+
+	const float tap = TapPx( g_s.scope );
+	if( !g_s.texturesBuilt || tap != g_s.bakedTap )
+		BakeTextures( tap );
+
+	const int level = scope_math::BlurLevel( g_s.blurAmount );
+	static int s_lastLevel = -1;
+	if( level != s_lastLevel )
+	{
+		s_lastLevel = level;
+		ALERT( at_aiconsole, "TFSCOPE overlay level=%d amount=%.2f floor=%.2f\n", level, g_s.blurAmount, scope_math::kMinOpacity );
+	}
+	const scope_math::Layout lay = scope_math::ComputeLayout( ScreenWidth, ScreenHeight );
+	const float W = (float)ScreenWidth, H = (float)ScreenHeight;
+
+	if( !g_s.hMask[level].Initialized( ))
+	{
+		// no mask texture: the black bars only (the square stays clear)
+		gEngfuncs.pTriAPI->RenderMode( kRenderNormal );
+		gEngfuncs.pTriAPI->CullFace( TRI_NONE );
+		gEngfuncs.pTriAPI->Color4f( 0.0f, 0.0f, 0.0f, 1.0f );
+		gEngfuncs.pTriAPI->Begin( TRI_QUADS );
+		V( 0, 0, 0, 0 ); V( lay.left, 0, 0, 0 ); V( lay.left, H, 0, 0 ); V( 0, H, 0, 0 );
+		V( lay.right, 0, 0, 0 ); V( W, 0, 0, 0 ); V( W, H, 0, 0 ); V( lay.right, H, 0, 0 );
+		gEngfuncs.pTriAPI->End();
+		return;
+	}
+
+	GL_Bind( 0, g_s.hMask[level] );
+	gEngfuncs.pTriAPI->RenderMode( kRenderTransTexture );
+	gEngfuncs.pTriAPI->CullFace( TRI_NONE );
+	gEngfuncs.pTriAPI->Color4f( 0.0f, 0.0f, 0.0f, 1.0f );	// black; the alpha comes from the mask texture
+
+	// the round view: the mask over the square
+	gEngfuncs.pTriAPI->Begin( TRI_QUADS );
+	V( lay.left, 0.0f, 0.0f, 0.0f );
+	V( lay.right, 0.0f, 1.0f, 0.0f );
+	V( lay.right, H, 1.0f, 1.0f );
+	V( lay.left, H, 0.0f, 1.0f );
+	gEngfuncs.pTriAPI->End();
+
+	// the black bars left and right of the square
+	SolidRect( 0.0f, 0.0f, lay.left, H );
+	SolidRect( lay.right, 0.0f, W, H );
+
+	// the reticle: a square the size of the scope square, centred, black
+	if( g_s.hCross[level].Initialized( ))
+	{
+		const float s = scope_math::CrosshairSize( ScreenHeight ) * 0.5f;
+		GL_Bind( 0, g_s.hCross[level] );
+		gEngfuncs.pTriAPI->Color4f( 0.0f, 0.0f, 0.0f, 1.0f );
+		gEngfuncs.pTriAPI->Begin( TRI_QUADS );
+		V( lay.cx - s, lay.cy - s, 0.0f, 0.0f );
+		V( lay.cx + s, lay.cy - s, 1.0f, 0.0f );
+		V( lay.cx + s, lay.cy + s, 1.0f, 1.0f );
+		V( lay.cx - s, lay.cy + s, 0.0f, 1.0f );
+		gEngfuncs.pTriAPI->End();
+	}
+}

@@ -21,6 +21,8 @@ GNU General Public License for more details.
 #include "event_args.h"
 #include "hkusp_fire_event.h"
 #include "coltpython_fire_event.h"
+#include "awp_fire_event.h"
+#include "awp_zoom_event.h"
 #include "game_event_utils.h"
 #include "weapons/tf_weapon_assets.h"
 
@@ -31,6 +33,7 @@ CGameEventManager::CGameEventManager()
 	GameEventUtils::RegisterTracerCvars();	// P11e
 	RegisterHKUSPEvents();
 	RegisterColtPythonEvents();
+	RegisterAWPEvents();
 }
 
 void CGameEventManager::RegisterColtPythonEvents()
@@ -45,6 +48,18 @@ void CGameEventManager::RegisterHKUSPEvents()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("hkusp"), [](event_args_s *args) {
 		CHKUSPFireEvent event(args);
+		event.Execute();
+	});
+}
+
+void CGameEventManager::RegisterAWPEvents()
+{
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("awp"), [](event_args_s *args) {
+		CAWPFireEvent event(args);
+		event.Execute();
+	});
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("awpzoom"), [](event_args_s *args) {
+		CAWPZoomEvent event(args);
 		event.Execute();
 	});
 }

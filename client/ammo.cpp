@@ -551,6 +551,7 @@ int CHudAmmo::MsgFunc_CurWeapon(const char *pszName, int iSize, void *pbuf )
 	if( iId < 1 )
 	{
 		gHUD.m_Crosshair.SetStockSprites( NULL, false );
+		gHUD.m_iCurWeaponId = 0;
 		m_pWeapon = NULL;
 		return 0;
 	}
@@ -580,6 +581,7 @@ int CHudAmmo::MsgFunc_CurWeapon(const char *pszName, int iSize, void *pbuf )
 		return 1;
 
 	m_pWeapon = pWeapon;
+	gHUD.m_iCurWeaponId = iId;	// P11o: the scope reads the weapon id from here, not from the hide-able crosshair state
 	// P10b: only record the zoomed sprite; CHudCrosshair::UpdateStock() decides what the engine draws
 	gHUD.m_Crosshair.SetStockSprites( m_pWeapon, fOnTarget != 0 );
 

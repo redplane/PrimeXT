@@ -19,6 +19,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "triangleapi.h"
 #include "weapon_predicting_context.h"
 #include "crosshair_math.h"
+#include "weapons/tf_scope.h"
+#include "hud_sniper_scope.h"
 #include "render/gl_local.h"
 #include <math.h>
 #include <string.h>
@@ -134,6 +136,9 @@ void CHudCrosshair::UpdateStock( void )
 	vs.hasWeapon = p->hasWeapon;
 	vs.zoomed = gHUD.m_zoomMode;
 	vs.hasZoomSprite = p->hZoom != 0;
+	const tf_scope::ScopeDef *scope = tf_scope::GetScope( gHUD.m_iCurWeaponId );
+	vs.hipHidden = scope && scope->hideHipCrosshair;
+	vs.scopeActive = TF_ScopeOverlayActive();
 
 	p->visibility = ComputeVisibility( vs );
 

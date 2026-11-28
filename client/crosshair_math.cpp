@@ -123,10 +123,14 @@ Settings Sanitize( float style, float size, float thickness, float gap, const ch
 
 Visibility ComputeVisibility( const VisState &s )
 {
+	if( s.scopeActive )
+		return Visibility::Hidden;
 	if( !s.crosshairCvar || !s.hudDraw || s.dead || s.intermission || s.observing || s.hudHidden || !s.hasWeapon )
 		return Visibility::Hidden;
 	if( s.zoomed )
 		return s.hasZoomSprite ? Visibility::StockZoom : Visibility::Hidden;
+	if( s.hipHidden )
+		return Visibility::Hidden;
 	return Visibility::Dynamic;
 }
 

@@ -32,6 +32,7 @@ GNU General Public License for more details.
 #include "gl_world.h"
 #include "gl_cvars.h"
 #include "visualizer/debug_visualizer.h"
+#include "hud_sniper_scope.h"
 
 #define LIGHT_INTERP_UPDATE	0.1f
 #define LIGHT_INTERP_FACTOR	(1.0f / LIGHT_INTERP_UPDATE)
@@ -2648,6 +2649,11 @@ void CStudioModelRenderer :: DrawViewModel( void )
 		return;
 
 	if( !RP_NORMALPASS( ) )
+		return;
+
+	// TF P11o (human requirement): the v_ model is not drawn while the scope zoom is shown. The same scope state as the overlay,
+	// so it is never visible inside the scope and never missing outside it.
+	if( TF_ScopeHidesViewModel( ))
 		return;
 
 	// tell the particle system about visibility

@@ -24,6 +24,8 @@ GNU General Public License for more details.
 #include "weapons/tf_speed.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
+#include "weapons/awp.h"
+#include "weapons/tf_scope.h"
 #include "weapons/tf_dev_primary.h"
 #include <cstring>
 
@@ -220,6 +222,9 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 
 	if (weapon->IsSemiAuto())
 		weapon->m_fTriggerLatched = data.iuser2;	// P11c: the semi-auto trigger latch
+
+	if (tf_scope::GetScope(weapon->m_iId))
+		weapon->As<CAWPWeaponContext>()->m_fResumeZoom = data.iuser3;	// P11o: the scope resume flag
 }
 
 void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapon, local_state_t *to)
@@ -234,6 +239,9 @@ void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapo
 
 	if (weapon->IsSemiAuto())
 		data.iuser2 = weapon->m_fTriggerLatched;	// P11c: the semi-auto trigger latch
+
+	if (tf_scope::GetScope(weapon->m_iId))
+		data.iuser3 = weapon->As<CAWPWeaponContext>()->m_fResumeZoom;	// P11o: the scope resume flag
 }
 
 void CWeaponPredictingContext::HandlePlayerSpawnDeath(local_state_t *to, CBaseWeaponContext *weapon)
@@ -273,6 +281,9 @@ CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID
 			case WEAPON_HKUSP:
 				m_weaponsState[weaponID] = std::make_unique<CHKUSPWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
 				break;
+			case WEAPON_AWP:
+				m_weaponsState[weaponID] = std::make_unique<CAWPWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+				break;
 			case WEAPON_COLTPYTHON:
 				m_weaponsState[weaponID] = std::make_unique<CColtPythonWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
 				break;
@@ -308,6 +319,7 @@ static struct {
 
 static struct {
 	float speed2D;
+	float velocity[3];
 	bool onGround;
 	double time;
 } g_viewMove;
@@ -327,6 +339,7 @@ void CWeaponPredictingContext::CaptureAccuracySample(const local_state_t *to, co
 	s.movement.ducking = (m_playerState.flags & FL_DUCKING) != 0;
 	s.movement.speed2D = sqrtf(m_playerState.velocity.x * m_playerState.velocity.x + m_playerState.velocity.y * m_playerState.velocity.y);
 	s.secondaryHeld = (cmd->buttons & IN_ATTACK2) != 0;
+	s.zoomed = tf_scope::IsZoomedFov(to->client.fov);	// P11o: scoped weapons pick the spread tier by the zoom
 	s.predicted = true;
 	s.sampleTime = gEngfuncs.GetClientTime();
 	s.lastShotSpread = weapon->m_flLastShotSpread;
@@ -336,6 +349,9 @@ void CWeaponPredictingContext::CaptureAccuracySample(const local_state_t *to, co
 void TF_NoteViewMovement(const float *simvel, int onground)
 {
 	g_viewMove.speed2D = sqrtf(simvel[0] * simvel[0] + simvel[1] * simvel[1]);
+	g_viewMove.velocity[0] = simvel[0];
+	g_viewMove.velocity[1] = simvel[1];
+	g_viewMove.velocity[2] = simvel[2];
 	g_viewMove.onGround = onground != 0;
 	g_viewMove.time = gEngfuncs.GetClientTime();
 }
@@ -380,6 +396,7 @@ bool GetLocalAccuracySample(LocalAccuracySample &out)
 	out.movement.ducking = gEngfuncs.pEventAPI->EV_LocalPlayerDucking() != 0;
 	out.movement.speed2D = g_viewMove.speed2D;
 	out.secondaryHeld = false;
+	out.zoomed = gHUD.m_zoomMode;
 	out.predicted = false;
 	out.sampleTime = g_msgSample.time;
 	out.lastShotSpread = g_msgSample.lastShotSpread;
@@ -395,5 +412,21 @@ float LocalNextSpread(const LocalAccuracySample &s, double now)
 	double dt = now - s.sampleTime;
 	if (dt > 0.0)
 		tf_accuracy::AdvanceAge(st, (float)dt);
-	return tf_accuracy::NextSpread(*s.profile, s.secondaryHeld ? tf_accuracy::FireMode::Secondary : tf_accuracy::FireMode::Primary, st, s.movement);
+	return tf_accuracy::NextSpread(*s.profile, tf_scope::AccuracyMode(s.weaponId, s.secondaryHeld, s.zoomed), st, s.movement);
+}
+
+bool TF_GetViewVelocity(Vector &out)
+{
+	out = Vector(g_viewMove.velocity[0], g_viewMove.velocity[1], g_viewMove.velocity[2]);
+	return g_viewMove.time > 0.0;
+}
+
+bool TF_GetViewMovement(tf_accuracy::Movement &out)
+{
+	if (g_viewMove.time <= 0.0 || (gEngfuncs.GetClientTime() - g_viewMove.time) > 0.5)
+		return false;
+	out.onGround = g_viewMove.onGround;
+	out.ducking = gEngfuncs.pEventAPI->EV_LocalPlayerDucking() != 0;
+	out.speed2D = g_viewMove.speed2D;
+	return true;
 }

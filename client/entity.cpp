@@ -22,6 +22,7 @@
 #include "gl_cvars.h"
 #include "gl_rpart.h"
 #include "exportdef.h"
+#include "tf_delayed_shells.h"
 
 void Game_AddObjects( void );
 
@@ -270,6 +271,8 @@ void DLLEXPORT HUD_CreateEntities( void )
 	// Call gEngfuncs.CL_CreateVisibleEntity to add it to the visedicts list
 
 	//GetClientVoiceMgr()->CreateEntities();
+
+	tf_delayed_shells::Process( gEngfuncs.GetClientTime());	// P11o: spawn the shells that are due (AWP, 0.55 s after the shot)
 
 	// used to draw legs
 	HUD_AddEntity( ET_PLAYER, GET_LOCAL_PLAYER(), GET_LOCAL_PLAYER()->model->name );

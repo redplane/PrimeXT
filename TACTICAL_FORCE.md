@@ -290,3 +290,31 @@ held weapon's `GetSpeedPenalty()`, held between the walking floor **120** (`kMin
 | no weapon, HK USP, Colt Python, dev primary | 0 | 250 |
 | AWP (P11o) | 40, zoomed 100 | 210, zoomed 150 |
 | any penalty of 130 or more | | 120 (floor) |
+
+## AWP, the .338 Lapua Magnum ammo and the scope (P11o)
+
+`weapon_awp` (code `awp`, weapon ID 18) is a bolt-action sniper rifle in the Primary slot (key 1, `iSlot` 0, position 1; the dev primary is position 0). CS 1.6 values, each cited
+`[RGD] file:line` in `game_shared/weapons/awp.{h,cpp}` (ReGameDLL_CS `1f16a7f2`): 115 damage with 0.99x range falloff per 500 units (`BULLET_PLAYER_338MAG`, range 8192), a 1.45 s
+cycle, one shot per press, a -2 degree view punch, 10 rounds. Deviations: a 2.9 s reload (the animation is 2.96 s, CS 2.5 s) that always fills to 10 (`AWP_CHAMBER` false, P11f), and no
+wall penetration (CS: 3; TF bullets stop at the first surface). One big rifle shell (`models/ammo/338mag/shell_338mag.mdl`) is ejected 0.55 s after the shot
+(`client/tf_delayed_shells.{h,cpp}`, the shell flag of P11h). The ammo is `338mag` (ID 18, carry 30, `ammo_338mag` gives 10).
+- **Scope data** is one row in `game_shared/weapons/tf_scope.cpp` (`{ WEAPON_AWP, 40, hideHipCrosshair, hideViewModelZoomed, resumeAfterShot, blurTapPx }`); nothing else keys on the weapon ID.
+- **Zoom.** Secondary attack toggles ONE level (FOV 40), +0.3 s, click `weapons/awp/zoom_awp.wav`. A scoped shot drops the zoom and `m_fResumeZoom` (networked in `weapon_data_t.iuser3`)
+  brings it back when the next shot is allowed (`CBaseWeaponContext::ItemPostFrameBegin`). Reload, holster, drop and death end it. A dry fire keeps it.
+- **Spread.** Scoped = the Primary tiers of the Fixed `kAWP` profile (stand 0.001, duck 0, move 0.25, air 0.85, blended by speed), unscoped = the Secondary tiers = scoped + 0.08
+  (`tf_scope::AccuracyMode`; the readout and the crosshair use it too).
+- **Speed (P11p rule).** `GetSpeedPenalty()` is 40 (210) and 100 zoomed (150), derived from the (predicted) FOV.
+- **Overlay.** While the zoomed FOV is shown (`TF_ScopeOverlayActive`: alive, not observing, the weapon has a scope row) `CHudSniperScope::DrawOverlay` (called by `CHud::Redraw` BEFORE the `hud_draw`
+  check, so it ignores `hud_draw` and every other display setting; the rest of the HUD obeys `hud_draw` and is drawn after it) draws a round view (black outside a circle of radius = screen height / 2, over the
+  centred square), black bars left and right, and the reticle sprite `sprites/weapons/awp/scope_awp.spr` (the third-party 556x556 `scope_awp`, a square the size of the scope square, black). No code-drawn cross
+  lines (human change 2026-11-29). The `v_` model is not drawn while zoomed (`CStudioModelRenderer::DrawViewModel`). The stock Half-Life crosshair and the dynamic crosshair are never drawn while the scope
+  is shown (`VisState::scopeActive`), and not zoomed the AWP has no crosshair (`hipHidden`).
+- **Movement blur (mandatory; the scope only, human change 2026-11-29).** While zoomed and moving (in the air, on a ladder, or upright above 10 u/s; crouched on the ground is sharp) `scope_math::StepBlurAmount` fades an
+  amount over 0.15 s. Only the OVERLAY blurs: `kBlurLevels` (6) pre-blurred copies of the circle mask and of the reticle are baked once (a gaussian of about 5 px at 1080 lines, `scope_math::BlurAlpha`) and the copy for the
+  current amount is drawn. The 3D world seen through the scope and the rest of the HUD are never blurred. It needs no shader and no setting, so no `gl_posteffects`, `hud_draw` or other cvar can turn it off,
+  and it works on any renderer (the earlier full-screen `RenderScopeBlur` pass and its veil fallback were removed).
+- **Opacity floor (human change 2026-11-29).** While blurring, a pixel of the reticle that is drawn when sharp never goes below 0.25 opacity (`scope_math::kMinOpacity`, `BlendBlurredAlpha`); the black surround beyond
+  the circle stays fully opaque at every level (`BlurredMaskAlpha` widens the circle edge only inward). The bake logs the measured minimum (`TFSCOPE baked ... min_alpha_surround=1.000 min_alpha_reticle=0.251 floor=0.25`).
+- **Logs (`developer 2`):** `TFSCOPE zoom=... fov=...`, `TFSCOPE resume`, `TFSCOPE blur steady=...`, `TFSCOPE viewmodel hidden=...`, `TFSCOPE overlay level=<n> amount=<a> floor=0.25` (on a level change),
+  `TFSPEED ... zoomed=<0|1>`, `TFSHELL queue/eject ... t=`. Dev builds (`TF_DEV_TESTS`): `tf_scope_selftest` and the cvar `tf_dev_scope_blur` (px per tap, clamped to [0.25, 6]).
+- **Assets** (never committed) come from `scripts\import-dev-assets.bat` (54 files): the CSO2 AWP model set (`TF_AWP_ADDON_DIR`), the Counter-Strike install, and the high resolution scopes pack (`TF_SCOPE_ADDON_DIR`).

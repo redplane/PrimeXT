@@ -32,6 +32,7 @@ struct LocalAccuracySample
 	tf_accuracy::State state;		// as of sampleTime
 	tf_accuracy::Movement movement;
 	bool secondaryHeld;		// IN_ATTACK2 in the last command -> show the secondary mode
+	bool zoomed;			// P11o: the scope is shown; a scoped weapon uses the scoped tiers (tf_scope::AccuracyMode)
 	bool predicted;			// true = cl_lw prediction, false = TFAccuracy message fallback
 	double sampleTime;		// gEngfuncs.GetClientTime() of the last runfuncs command (or message)
 	float lastShotSpread;		// spread of the last counted local shot (0 = none yet)
@@ -41,6 +42,8 @@ struct LocalAccuracySample
 bool GetLocalAccuracySample( LocalAccuracySample &out );
 float LocalNextSpread( const LocalAccuracySample &s, double now );	// ages the state by (now - sampleTime), then NextSpread
 void TF_NoteViewMovement( const float *simvel, int onground );	// from V_CalcRefdef, used by the cl_lw 0 fallback
+bool TF_GetViewVelocity( Vector &out );	// P11o: the last view velocity noted by TF_NoteViewMovement (false = none yet)
+bool TF_GetViewMovement( tf_accuracy::Movement &out );	// P11o: this frame movement for the scope blur, independent of cl_lw (false = no fresh sample)
 int TF_MsgFunc_TFAccuracy( const char *pszName, int iSize, void *pbuf );
 
 class CWeaponPredictingContext

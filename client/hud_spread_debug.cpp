@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "parsemsg.h"
 #include "weapon_predicting_context.h"
+#include "weapons/tf_scope.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -60,7 +61,8 @@ int CHudSpreadDebug::Draw( float flTime )
 	const double now = gEngfuncs.GetClientTime();
 	const float spread = LocalNextSpread( s, now );
 	const float deg = (float)( atan( spread ) * 180.0 / M_PI );
-	const bool sec = s.secondaryHeld && s.profile && memcmp( &s.profile->primary, &s.profile->secondary, sizeof( tf_accuracy::Tier )) != 0;
+	const bool sec = s.profile && memcmp( &s.profile->primary, &s.profile->secondary, sizeof( tf_accuracy::Tier )) != 0
+		&& tf_scope::AccuracyMode( s.weaponId, s.secondaryHeld, s.zoomed ) == tf_accuracy::FireMode::Secondary;
 	const double age = fmin( (double)s.state.age + ( now - s.sampleTime ), (double)tf_accuracy::kAgeCap );
 
 	char line[4][160];

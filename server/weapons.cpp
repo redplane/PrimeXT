@@ -327,6 +327,9 @@ void W_Precache(void)
 	// Tactical Force (P11i): the Colt Python and its ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_coltpython" );
 	UTIL_PrecacheOther( "ammo_357mag" );
+	// Tactical Force (P11o): the AWP and its ammo box
+	UTIL_PrecacheOtherWeapon( "weapon_awp" );
+	UTIL_PrecacheOther( "ammo_338mag" );
 #ifdef TF_DEV_TESTS
 	UTIL_PrecacheOtherWeapon( "weapon_tf_devprimary" );	// P11d: dev-only dummy primary (never in a release build)
 #endif
