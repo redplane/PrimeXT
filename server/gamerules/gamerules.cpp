@@ -27,6 +27,7 @@
 #include	"game.h"
 #include "user_messages.h"
 #include "weapons/tf_loadout.h"
+#include "weapons/tf_magazines.h"
 
 extern edict_t *EntSelectSpawnPoint( CBaseEntity *pPlayer );
 
@@ -83,20 +84,25 @@ BOOL CGameRules::CanHavePlayerItem( CBasePlayer *pPlayer, CBasePlayerItem *pWeap
 	if ( pPlayer->pev->deadflag != DEAD_NO )
 		return FALSE;
 
-	// P11d: at most one weapon per slot (tf_loadout slot rules). The slot is the HUD slot (ItemInfo::iSlot), not the
-	// server item-list index. The same weapon class counts as occupying the slot, so a second USP is refused with its ammo.
+	// P11d + P12c: at most one weapon per slot (tf_loadout slot rules), and a NEW duplicate of a held weapon brings its
+	// reserve only (D4). The slot is the HUD slot (ItemInfo::iSlot), not the server item-list index. A dropped duplicate
+	// (m_iDefaultAmmo == 0) and a different weapon in the slot stay refused (F11.4 unchanged).
 	{
 		const int iNewId = pWeapon->iWeaponID();
 		const int iNewSlot = ( iNewId >= 0 && iNewId < MAX_WEAPONS ) ? CBaseWeaponContext::ItemInfoArray[ iNewId ].iSlot : -1;
-		const int iInSlot = pPlayer->TF_CountItemsInSlot( iNewSlot, NULL, 0, pWeapon );	// P11j: shared with give
+		const bool bSameHeld = pPlayer->HasPlayerItem( pWeapon ) ? true : false;
+		CBasePlayerWeapon *pGun = (CBasePlayerWeapon *)pWeapon->GetWeaponPtr();
+		const bool bNew = pGun && pGun->m_pWeaponContext && pGun->m_pWeaponContext->m_iDefaultAmmo > 0;
+		const int iInSlot = pPlayer->TF_CountItemsInSlot( iNewSlot, NULL, 0, pWeapon ) - ( bSameHeld ? 1 : 0 );	// P11j: shared with give
+		const tf_magazines::PickupKind kind = tf_magazines::DecidePickup( iNewSlot, iInSlot, bSameHeld, bNew );
 
-		if ( tf_loadout::CanCarry( iNewSlot, iInSlot ) == tf_loadout::PickupDecision::DenySlotFull )
+		if ( kind == tf_magazines::PickupKind::Refuse )
 		{
 			static float s_flNextLog = 0;	// a refused weapon is touched every frame: log it once a second
 			if ( gpGlobals->time >= s_flNextLog )
 			{
 				s_flNextLog = gpGlobals->time + 1.0f;
-				ALERT( at_aiconsole, "TFDROP slot %d is full: %s refused\n", iNewSlot, STRING( pWeapon->pev->classname ));
+				ALERT( at_aiconsole, "TFDROP slot %d: %s refused (%s)\n", iNewSlot, STRING( pWeapon->pev->classname ), tf_magazines::PickupKindName( kind ));
 			}
 			return FALSE;
 		}

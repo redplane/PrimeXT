@@ -34,6 +34,7 @@
 #include "user_messages.h"
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_loadout.h"
+#include "weapons/tf_magazines.h"
 
 extern int gEvilImpulse101;
 
@@ -862,7 +863,44 @@ int CBasePlayerWeapon::ExtractAmmo( CBasePlayerWeapon *pWeapon )
 {
 	int	iReturn = 0;
 
-	if ( pszAmmo1() != NULL )
+	if ( pszAmmo1() != NULL && m_pWeaponContext->m_iDefaultAmmo > 0 && tf_ammo::ByName( pszAmmo1() ) != NULL && pWeapon->m_pPlayer )
+	{
+		// P12c: a NEW Tactical Force weapon (m_iDefaultAmmo > 0; a dropped one has 0) brings its DefaultMagazines.
+		CBasePlayer *pPlayer = pWeapon->m_pPlayer;
+		const int iAmmoIdx = CBasePlayer::GetAmmoIndex( pszAmmo1() );
+		const int iBefore = ( iAmmoIdx >= 0 ) ? pPlayer->AmmoInventory( iAmmoIdx ) : 0;
+		const int iMags = m_pWeaponContext->DefaultMagazines();
+		const int iMaxCarry = iMaxAmmo1();
+		const int iMag = iMaxClip();
+		const bool bFirst = ( pWeapon == this );
+		int iAdd;
+
+		if ( bFirst )
+		{
+			// the unchanged HL call: m_iDefaultAmmo (the magazine size) fills the empty clip
+			pWeapon->AddPrimaryAmmo( m_pWeaponContext->m_iDefaultAmmo, (char *)pszAmmo1(), iMag, iMaxCarry );
+			iAdd = tf_magazines::ForNewWeapon( iMag, iMags, ( iAmmoIdx >= 0 ) ? pPlayer->AmmoInventory( iAmmoIdx ) : 0, iMaxCarry ).reserveAdded;
+			if ( iAdd > 0 )
+				pPlayer->GiveAmmo( iAdd, (char *)pszAmmo1(), iMaxCarry );
+			iReturn = TRUE;
+		}
+		else
+		{
+			// a duplicate: the held weapon's clip is not touched, only the capped reserve is added
+			iAdd = tf_magazines::ForDuplicate( iMag, iMags, iBefore, iMaxCarry );
+			if ( iAdd > 0 )
+			{
+				pPlayer->GiveAmmo( iAdd, (char *)pszAmmo1(), iMaxCarry );
+				EMIT_SOUND( ENT( pPlayer->pev ), CHAN_ITEM, "items/9mmclip1.wav", 1, ATTN_NORM );
+			}
+			iReturn = iAdd > 0 ? TRUE : FALSE;
+		}
+
+		ALERT( at_aiconsole, "TFMAG %s %s clip=%d reserve=%d->%d mags=%d cap=%d\n", bFirst ? "new" : "duplicate", STRING( pev->classname ),
+			pWeapon->m_pWeaponContext->m_iClip, iBefore, ( iAmmoIdx >= 0 ) ? pPlayer->AmmoInventory( iAmmoIdx ) : 0, iMags, iMaxCarry );
+		m_pWeaponContext->m_iDefaultAmmo = 0;
+	}
+	else if ( pszAmmo1() != NULL )
 	{
 		// blindly call with m_iDefaultAmmo. It's either going to be a value or zero. If it is zero,
 		// we only get the ammo in the weapon's clip, which is what we want. 

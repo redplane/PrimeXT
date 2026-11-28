@@ -29,6 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_reload.h"
 #include "weapons/tf_shells.h"
 #include "weapons/tf_speed.h"
+#include "weapons/tf_magazines.h"
 #include <limits>
 #include <string.h>
 #include <math.h>
@@ -197,7 +198,7 @@ static void TestLoadoutAndPaths( void )
 	int count = 0;
 	const tf_loadout::LoadoutItem *items = tf_loadout::DefaultLoadout( count );
 	Check( count == 1 && items && !strcmp( items[0].classname, "weapon_hkusp" ) && !strcmp( items[0].ammoName, "45acp" )
-		&& items[0].reserveAmmo == 24 && tf_ammo::ByName( items[0].ammoName ) != NULL, "DefaultLoadout: weapon_hkusp, 45acp, 24; the ammo resolves" );
+		&& items[0].reserveAmmo == 60 && tf_ammo::ByName( items[0].ammoName ) != NULL, "DefaultLoadout: weapon_hkusp, 45acp, 60; the ammo resolves" );
 
 	Check( !strcmp( TF_WEAPON_MODEL( "hk-usp", "v" ), "models/weapons/hk-usp/v_hk-usp.mdl" )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( "hk-usp" ), "weapons/hk-usp/hk-usp.wav" )
@@ -798,6 +799,50 @@ static void TestSpeed( void )
 	// the base-class default of GetSpeedPenalty() (0) cannot be built here (a context needs a weapon layer): checked in game, TFSPEED penalty=0 for the USP and the Colt
 }
 
+// P12c: DefaultMagazines (pure rules; the server glue is covered by the TFMAG smoke runs)
+static void TestDefaultMagazines( void )
+{
+	using namespace tf_magazines;
+	Check( DefaultMagazinesFor( WEAPON_HKUSP ) == 5 && DefaultMagazinesFor( WEAPON_COLTPYTHON ) == 5 && DefaultMagazinesFor( WEAPON_AWP ) == 3,
+		"DefaultMagazinesFor: USP 5, Colt 5, AWP 3" );
+	Check( DefaultMagazinesFor( 0 ) == 5 && DefaultMagazinesFor( 31 ) == 5 && DefaultMagazinesFor( 99 ) == 5 && DefaultMagazinesFor( -1 ) == 5,
+		"DefaultMagazinesFor: unknown ids 0, 31, 99, -1 -> 5" );
+	Check( ReserveFor( 12, 5 ) == 60 && ReserveFor( 6, 5 ) == 30 && ReserveFor( 10, 3 ) == 30, "ReserveFor: USP 60, Colt 30, AWP 30" );
+	Check( ReserveFor( 12, 0 ) == 0 && ReserveFor( 12, -1 ) == 0 && ReserveFor( 0, 5 ) == 0 && ReserveFor( -1, 5 ) == 0,
+		"ReserveFor: invalid DefaultMagazines or a no-clip weapon -> 0" );
+	Check( ReserveFor( 100000, 100000 ) == 999 && ReserveFor( 2000000000, 2000000000 ) == 999, "ReserveFor: absurd input is clamped to 999 without overflow" );
+	Check( ReserveFor( HKUSP_MAX_CLIP, 5 ) == 60 && ReserveFor( HKUSP_MAX_CLIP, 5 ) != ( HKUSP_MAX_CLIP + 1 ) * 5, "the chambered round is not part of the magazine: 12 x 5 = 60, not 13 x 5" );
+	Check( CappedAdd( 60, 0, 100 ) == 60 && CappedAdd( 60, 60, 100 ) == 40 && CappedAdd( 60, 100, 100 ) == 0 && CappedAdd( 60, 120, 100 ) == 0,
+		"CappedAdd: room, partial room (D7), at the limit, over the limit" );
+	Check( CappedAdd( 30, 0, 30 ) == 30 && CappedAdd( -5, 0, 100 ) == 0 && CappedAdd( 10, 0, -1 ) == 0, "CappedAdd: exact fit, negative wanted, negative limit" );
+	Grant g = ForNewWeapon( 12, 5, 0, 100 );
+	Check( g.loaded == 12 && g.reserveAdded == 60, "ForNewWeapon: USP 12 + 60" );
+	g = ForNewWeapon( 6, 5, 0, 36 );
+	Check( g.loaded == 6 && g.reserveAdded == 30, "ForNewWeapon: Colt 6 + 30" );
+	g = ForNewWeapon( 10, 3, 0, 30 );
+	Check( g.loaded == 10 && g.reserveAdded == 30, "ForNewWeapon: AWP 10 + 30" );
+	g = ForNewWeapon( 12, 5, 100, 100 );
+	Check( g.loaded == 12 && g.reserveAdded == 0, "ForNewWeapon: at the cap the magazine is still full, no reserve" );
+	g = ForNewWeapon( 6, 5, 30, 36 );
+	Check( g.loaded == 6 && g.reserveAdded == 6, "ForNewWeapon: near the cap adds only what fits" );
+	g = ForNewWeapon( 12, -1, 0, 100 );
+	Check( g.loaded == 12 && g.reserveAdded == 0, "ForNewWeapon: invalid DefaultMagazines gives no reserve" );
+	g = ForNewWeapon( -1, 5, 0, 100 );
+	Check( g.loaded == 0 && g.reserveAdded == 0, "ForNewWeapon: a no-clip weapon" );
+	Check( ForDuplicate( 12, 5, 24, 100 ) == 60 && ForDuplicate( 12, 5, 80, 100 ) == 20 && ForDuplicate( 12, 5, 100, 100 ) == 0 && ForDuplicate( 10, 3, 0, 30 ) == 30,
+		"ForDuplicate: 60, capped 20, at the cap 0, AWP 30" );
+	Check( DecidePickup( 1, 0, false, true ) == PickupKind::Take && DecidePickup( 1, 1, false, true ) == PickupKind::Refuse
+		&& DecidePickup( 1, 0, true, true ) == PickupKind::AmmoOnly && DecidePickup( 1, 0, true, false ) == PickupKind::Refuse,
+		"DecidePickup: free slot takes, another weapon refuses, new duplicate ammo-only, dropped duplicate refuses" );
+	Check( DecidePickup( 0, 1, false, false ) == PickupKind::Refuse && DecidePickup( 0, 0, false, false ) == PickupKind::Take && DecidePickup( -1, 5, false, true ) == PickupKind::Take,
+		"DecidePickup: primary slot full refuses, a dropped weapon into a free slot takes, unknown slot takes" );
+	Check( !strcmp( PickupKindName( PickupKind::Take ), "take" ) && !strcmp( PickupKindName( PickupKind::AmmoOnly ), "ammo-only" )
+		&& !strcmp( PickupKindName( PickupKind::Refuse ), "refuse" ) && !strcmp( PickupKindName( (PickupKind)99 ), "" ), "PickupKindName" );
+	int count = 0;
+	const tf_loadout::LoadoutItem *items = tf_loadout::DefaultLoadout( count );
+	Check( count == 1 && items[0].reserveAmmo == ReserveFor( HKUSP_MAX_CLIP, DefaultMagazinesFor( WEAPON_HKUSP )), "loadout reserve equals the USP magazine x DefaultMagazines" );
+}
+
 static void WeaponsSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -829,6 +874,7 @@ static void WeaponsSelfTest_f( void )
 	TestCountersNewKinds();
 	TestBoxFate();
 	TestSpeed();
+	TestDefaultMagazines();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

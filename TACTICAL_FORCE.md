@@ -105,7 +105,7 @@ multipliers (head x4, stomach x1.25, legs x0.75). Each shot kicks the view up 2 
 P10a Pistol profile `kUSP`. Every number is cited `[RGD] file:line` (ReGameDLL_CS `1f16a7f2`) in `hk_usp.cpp`,
 `tf_accuracy.cpp`, `tf_ballistics.cpp` and `tf_ammo.cpp`.
 
-- **Spawn loadout** (`tf_loadout`): every spawn gives the USP, 12 loaded and 24 in reserve, in SP and MP (impulse 101 too).
+- **Spawn loadout** (`tf_loadout`): every spawn gives the USP, 12 loaded and 60 in reserve (P12c: 12 x DefaultMagazines 5), in SP and MP (impulse 101 too).
 - **Ammo as data** (`game_shared/weapons/tf_ammo.{h,cpp}`): one row per type with a fixed ID (16 for `45acp`; the old HL ids
   are never reused), carry limit (100), pickup class (`ammo_45acp`, 12 rounds, stays on the ground when full), model,
   sound and HUD icon. `AmmoInfoArray` is filled from the table (`RegisterTFAmmoTypes`), `AddAmmoNameToAmmoRegistry` only
@@ -326,3 +326,12 @@ wall penetration (CS: 3; TF bullets stop at the first surface). One big rifle sh
 - **Backing boxes.** The health read-out and the ammo read-out each get one box: vertical grey gradient (96 at the top, 32 at the bottom), 60 % opaque (153), corner radius 8 px at 1080 lines scaled with the screen height (5 at 720, 11 at 1440), pad 6 px at 1080. Drawn with `pfnFillRGBABlend` (normal alpha blending; the additive `FillRGBA` cannot darken a bright wall), one row at a time, before the digits. The box is sized from the same arithmetic as the read-out (`hud_style::HealthContent`, `AmmoContent`), so it always contains it; no weapon or no ammo type means no ammo box. `developer 2` logs `TFHUD box <health|ammo> x= y= w= h= radius= screen=`.
 - **Dead.** The health read-out (and its box) is hidden while dead (it showed 0 before); damage and pain overlays still draw.
 - **Dev build.** `tf_hud_selftest` (`TF_DEV_TESTS`) checks the default colour, the reset rule and the box geometry.
+
+## DefaultMagazines: a new weapon brings spare magazines (P12c)
+
+- **Rule** (`game_shared/weapons/tf_magazines.{h,cpp}`, `CBaseWeaponContext::DefaultMagazines()`): a new weapon arrives with a full magazine and the reserve of its ammo type grows by magazine size x DefaultMagazines, capped by the ammo's carry limit. DefaultMagazines is 5 for every weapon and 3 for the AWP (`AWP_DEFAULT_MAGAZINES`, one table row); fixed in code, no cvar. The chambered round is not part of the magazine: USP 12 + 60, Colt Python 6 + 30, AWP 10 + 30.
+- **New vs dropped.** A new weapon is one whose `m_iDefaultAmmo` is above 0 (map pick-up, `give`, impulse 101, the spawn loadout). Once it reaches a player it is 0 forever, so a weapon dropped by G, death or the `give` swap brings nothing extra: F11.4 (its clip plus the reserve that travelled in its box) is unchanged. `CBasePlayerWeapon::ExtractAmmo` does the grant; `ForNewWeapon` / `ForDuplicate` compute it.
+- **Duplicate.** A new weapon of a class the player already holds is not refused any more (`tf_magazines::DecidePickup`, used by `CGameRules::CanHavePlayerItem`): the item is consumed, the reserve grows by the same amount (capped), the held clip is not touched. At the carry limit nothing is added and the item stays where it is (R1). A dropped duplicate (`m_iDefaultAmmo == 0`) and a different weapon in the slot stay refused. This replaces P11d's "a second USP is refused with its ammo" for new weapons.
+- **Spawn loadout.** `tf_loadout` USP reserve 24 became 60. `TF_GiveDefaultLoadout` only tops up what is missing after the weapon's own grant.
+- **Two weapons of one ammo type** each add their own reserve under the one carry limit.
+- **Logs (`developer 2`):** `TFMAG new|duplicate <classname> clip=<n> reserve=<before>-><after> mags=<n> cap=<n>`; `TFDROP slot <n>: <classname> refused (refuse)`. Dev build: `tf_weapons_selftest` covers the pure rules.
