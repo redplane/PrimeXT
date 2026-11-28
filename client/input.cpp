@@ -404,8 +404,16 @@ void IN_GraphDown( void )	{ KeyDown( &in_graph ); }
 void IN_GraphUp( void )	{ KeyUp( &in_graph ); }
 void IN_AttackDown( void )	{ KeyDown( &in_attack ); }
 void IN_AttackUp( void )	{ KeyUp( &in_attack ); in_cancel = 0; }
-void IN_ScoreDown(void)	{ KeyDown(&in_score); }
-void IN_ScoreUp(void)	{ KeyUp(&in_score); }
+void IN_ScoreDown(void)
+{
+	KeyDown(&in_score);
+	gHUD.m_Scoreboard.UserCmd_ShowScores();
+}
+void IN_ScoreUp(void)
+{
+	KeyUp(&in_score);
+	gHUD.m_Scoreboard.UserCmd_HideScores();
+}
 void IN_Cancel( void )	{ in_cancel = 1; }	// Special handling
 void IN_Impulse( void )	{ in_impulse = Q_atoi( CMD_ARGV( 1 )); }
 
@@ -825,6 +833,8 @@ void InitInput( void )
 	ADD_COMMAND ("-graph", IN_GraphUp);
 	ADD_COMMAND ("+score", IN_ScoreDown);
 	ADD_COMMAND ("-score", IN_ScoreUp);
+	ADD_COMMAND ("+showscores", IN_ScoreDown);
+	ADD_COMMAND ("-showscores", IN_ScoreUp);
 	ADD_COMMAND ("+break", IN_BreakDown);
 	ADD_COMMAND ("-break", IN_BreakUp);
 
