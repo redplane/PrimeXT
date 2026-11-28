@@ -1121,7 +1121,7 @@ float AngleBetweenVectors( const Vector v1, const Vector v2 )
 	if( !l1 || !l2 )
 		return 0.0f;
 
-	float angle = acos( DotProduct( v1, v2 )) / (l1 * l2);
+	float angle = acos( DotProduct( v1, v2 ) / (l1 * l2) );
 
 	return RAD2DEG( angle );
 }
