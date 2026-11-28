@@ -66,9 +66,17 @@ edict_t *EHANDLE::Get(void)
 
 edict_t *EHANDLE::Set(edict_t *pent)
 {
-	m_pent = pent;
 	if (pent)
+	{
+		m_pent = pent;
 		m_serialnumber = m_pent->serialnumber;
+	}
+	else
+	{
+		// reset the serial number too, or the stale handle may validate against a reused edict
+		m_pent = NULL;
+		m_serialnumber = 0;
+	}
 	return pent;
 }
 
