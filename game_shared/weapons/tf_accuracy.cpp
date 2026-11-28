@@ -44,7 +44,8 @@ constexpr Tier ScaleTier( const Tier &t, float k ) { return Tier{ t.air * k, t.m
 constexpr Profile kGlock = {
 	ProfileKind::Pistol,
 	{ 1.0f, 0.165f, 0.075f, 0.1f },		// primary: air, moving, ducking, standing
-	{ 1.2f, 0.185f, 0.095f, 0.3f },		// secondary
+	{ 1.2f, 0.3f * 1.5f, 0.095f, 0.3f },	// secondary. moving = standing x1.5 is a TF EXTENSION (CS burst moving is 0.185, tighter than standing 0.3,
+									// which breaks "moving is wider than standing"); air 1.2, ducking 0.095 and standing 0.3 are [RGD]
 	0.6f, 0.9f, 0.325f, 0.275f,		// accMin accMax window rate  [RGD] wpn_glock18.cpp:178-186
 	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
 	"Glock-18"
