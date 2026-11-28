@@ -20,6 +20,7 @@ GNU General Public License for more details.
 #include "weapon_layer.h"
 #include "weapons/tf_accuracy.h"
 #include "weapons/tf_reload.h"
+#include "weapons/tf_shells.h"
 #include <memory>
 #include <stdint.h>
 
@@ -39,7 +40,8 @@ public:
 		std::terminate();
 	}
 
-	CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, bool canChamberRound = tf_reload::kDefaultCanChamberRound);
+	CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, bool canChamberRound = tf_reload::kDefaultCanChamberRound,
+		bool ejectsShells = tf_shells::kDefaultEjectsShells);
 	virtual ~CBaseWeaponContext();
 
 	// called by CBasePlayerWeapons ItemPostFrame()
@@ -85,6 +87,8 @@ public:
 	// Tactical Force P11f: can this weapon keep one round in the chamber? Fixed per weapon, set by its constructor, read-only.
 	// With a chamber, a reload with at least 1 round loaded fills to magazine + 1; from empty it fills to the magazine.
 	bool CanChamberRound() const { return m_fCanChamberRound; }
+	// Tactical Force P11h: does this weapon eject a shell when it fires? Fixed per weapon, set by its constructor, read-only.
+	bool EjectsShells() const { return m_fEjectsShells; }
 	bool PlayEmptySound();
 	void ResetEmptySound();
 
@@ -128,5 +132,10 @@ public:
 	std::unique_ptr<IWeaponLayer> m_pLayer;
 
 protected:
+	// P11h: every fire event goes through this. It writes the shell flag into params.bparam2, then plays the event
+	// (only when m_pLayer->ShouldRunFuncs()).
+	void PlaybackFireEvent( WeaponEventParams &params );
+
+	const bool m_fEjectsShells;		// P11h: set once by the constructor, never written afterwards (const)
 	const bool m_fCanChamberRound;	// P11f: set once by the constructor, never written afterwards (const)
 };

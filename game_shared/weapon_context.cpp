@@ -41,7 +41,7 @@ GNU General Public License for more details.
 ItemInfo CBaseWeaponContext::ItemInfoArray[ MAX_WEAPONS ];
 AmmoInfo CBaseWeaponContext::AmmoInfoArray[ MAX_AMMO_SLOTS ];
 
-CBaseWeaponContext::CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, bool canChamberRound) :
+CBaseWeaponContext::CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, bool canChamberRound, bool ejectsShells) :
 	m_pLayer(std::move(layer)),
 	m_fFireOnEmpty(false),
 	m_fTriggerLatched(0),
@@ -65,9 +65,18 @@ CBaseWeaponContext::CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, bo
 	m_flLastShotSpread(0.0f),
 	m_uShotCounter(0),
 	m_lastShotMode(tf_accuracy::FireMode::Primary),
+	m_fEjectsShells(ejectsShells),
 	m_fCanChamberRound(canChamberRound)
 {
 	m_shotLog.pending = false;
+}
+
+void CBaseWeaponContext::PlaybackFireEvent( WeaponEventParams &params )
+{
+	params.bparam2 = tf_shells::EncodeEventFlag( m_fEjectsShells );	// P11h: reserved for the shell flag
+
+	if( m_pLayer->ShouldRunFuncs() )
+		m_pLayer->PlaybackWeaponEvent( params );
 }
 
 CBaseWeaponContext::~CBaseWeaponContext()

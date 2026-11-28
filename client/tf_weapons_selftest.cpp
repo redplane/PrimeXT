@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tracer_math.h"
 #include "render/tf_viewmodel_hand.h"
 #include "weapons/tf_reload.h"
+#include "weapons/tf_shells.h"
 #include <string.h>
 #include <math.h>
 
@@ -473,6 +474,23 @@ static void TestReload( void )
 	Check( HKUSP_CHAMBER == true && !tf_reload::kDefaultCanChamberRound, "HKUSP_CHAMBER is true; the default for other weapons is no chamber" );
 }
 
+// P11h: the shell flag and its fire-event encoding
+static void TestShells( void )
+{
+	using namespace tf_shells;
+	Check( EncodeEventFlag( true ) == 1, "tf_shells: encode true -> 1" );
+	Check( EncodeEventFlag( false ) == 0, "tf_shells: encode false -> 0" );
+	Check( DecodeEventFlag( 1 ), "tf_shells: decode 1 -> ejects" );
+	Check( !DecodeEventFlag( 0 ), "tf_shells: decode 0 -> no shells" );
+	Check( DecodeEventFlag( 2 ) && DecodeEventFlag( -1 ), "tf_shells: decode 2 and -1 -> ejects (any non-zero)" );
+	Check( DecodeEventFlag( EncodeEventFlag( true ) ) == true && DecodeEventFlag( EncodeEventFlag( false ) ) == false, "tf_shells: decode(encode(b)) == b for both values" );
+
+	// the base context's constructor default is kDefaultEjectsShells (CBaseWeaponContext cannot be built without a weapon layer here)
+	static_assert( tf_shells::kDefaultEjectsShells, "a weapon that says nothing ejects shells" );
+	Check( kDefaultEjectsShells == true, "tf_shells: the default for a weapon that says nothing is ejects shells" );
+	Check( HKUSP_EJECTS_SHELLS == true, "tf_shells: HKUSP_EJECTS_SHELLS is true" );
+}
+
 static void WeaponsSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -494,6 +512,7 @@ static void WeaponsSelfTest_f( void )
 	TestViewModelHand();
 	TestComputeTracer();
 	TestReload();
+	TestShells();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 
