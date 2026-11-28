@@ -177,3 +177,28 @@ float MinRadiusPx( float dotPx, float thicknessPx, float scale )
 }
 
 }
+
+namespace crosshair_math
+{
+
+int AlphaLevelIndex( float alphaCur, float baseAlpha )
+{
+	const float lo = baseAlpha * kDipFloor;
+	if( baseAlpha <= lo || !Finite( alphaCur ))
+		return kAlphaLevels - 1;
+	float f = ( alphaCur - lo ) / ( baseAlpha - lo ) * (float)( kAlphaLevels - 1 );
+	int i = (int)( f + 0.5f );
+	return i < 0 ? 0 : ( i > kAlphaLevels - 1 ? kAlphaLevels - 1 : i );
+}
+
+int AlphaLevelByte( int level, float baseAlpha )
+{
+	if( level < 0 ) level = 0;
+	if( level > kAlphaLevels - 1 ) level = kAlphaLevels - 1;
+	const float lo = baseAlpha * kDipFloor;
+	float a = lo + ( baseAlpha - lo ) * (float)level / (float)( kAlphaLevels - 1 );
+	int b = (int)( a + 0.5f );
+	return b < 0 ? 0 : ( b > 255 ? 255 : b );
+}
+
+}

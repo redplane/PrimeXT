@@ -443,6 +443,7 @@ public:
 	void SetStockSprites( const WEAPON *weapon, bool onTarget );	// called by CHudAmmo instead of SetCrosshair
 	void UpdateStock( void );	// CHud::Redraw, once per frame before the element loop: owns the stock crosshair
 private:
+	int DrawBody( float flTime );
 	Impl *P( void );
 	Impl *m_p = nullptr;
 };
