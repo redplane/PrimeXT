@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
+#include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_accuracy.h"
 #include "tracer_math.h"
 #include "render/tf_viewmodel_hand.h"
@@ -519,6 +520,57 @@ static void TestColtPython( void )
 		"Find: weapon_coltpython and ammo_357mag are not filtered; the removed ammo_357 still is" );
 }
 
+// P11j: the weapon code registry and the give decision
+static void TestGive( void )
+{
+	using namespace tf_weapon_registry;
+	const WeaponEntry *usp = FindByCode( "hk-usp" ), *uspUp = FindByCode( "HK-USP" ), *colt = FindByCode( "colt-python" );
+	Check( usp && usp == uspUp && usp->weaponId == WEAPON_HKUSP && !strcmp( usp->classname, "weapon_hkusp" ), "FindByCode hk-usp / HK-USP -> the USP (id 16)" );
+	Check( colt && colt->weaponId == WEAPON_COLTPYTHON && colt->weaponId == 26, "FindByCode colt-python -> id 26" );
+	Check( FindByCode( "hkusp" ) == NULL && FindByCode( "weapon_hkusp" ) == NULL && FindByCode( "" ) == NULL && FindByCode( NULL ) == NULL
+		&& FindByCode( "crowbar" ) == NULL, "FindByCode hkusp, weapon_hkusp, empty, nullptr, crowbar -> nullptr" );
+	Check( FindByClassname( "weapon_hkusp" ) == usp && FindByClassname( "WEAPON_COLTPYTHON" ) == colt, "FindByClassname weapon_hkusp / WEAPON_COLTPYTHON -> found" );
+	Check( FindByClassname( "hk-usp" ) == NULL && FindByClassname( "weapon_9mmhandgun" ) == NULL && FindByClassname( NULL ) == NULL && FindByClassname( "" ) == NULL,
+		"FindByClassname hk-usp, weapon_9mmhandgun, nullptr, empty -> nullptr" );
+	Check( Resolve( "colt-python" ) == colt && Resolve( "weapon_hkusp" ) == usp && Resolve( "ammo_45acp" ) == NULL && Resolve( NULL ) == NULL, "Resolve code and classname -> found; ammo_45acp -> nullptr (legacy path)" );
+
+	bool integrity = tf_weapon_registry::Count() >= 2;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const WeaponEntry &e = tf_weapon_registry::At( i );
+		const int len = (int)strlen( e.code );
+		bool ok = len >= 1 && len <= 20 && e.weaponId >= 16 && e.weaponId < MAX_WEAPONS && tf_map_filter::Find( e.classname ) == NULL;
+		for( int k = 0; k < len; k++ )
+			if( !(( e.code[k] >= 'a' && e.code[k] <= 'z' ) || ( e.code[k] >= '0' && e.code[k] <= '9' ) || e.code[k] == '-' ))
+				ok = false;
+		char expect[64] = "weapon_";
+		size_t n = strlen( expect );
+		for( int k = 0; k < len && n < sizeof( expect ) - 1; k++ )
+			if( e.code[k] != '-' )
+				expect[n++] = e.code[k];
+		expect[n] = 0;
+		if( strcmp( expect, e.classname ))
+			ok = false;
+		for( int j = i + 1; j < tf_weapon_registry::Count(); j++ )
+			if( !strcmp( e.code, tf_weapon_registry::At( j ).code ) || e.weaponId == tf_weapon_registry::At( j ).weaponId || !strcmp( e.classname, tf_weapon_registry::At( j ).classname ))
+				ok = false;
+		if( !ok )
+			integrity = false;
+	}
+	Check( integrity, "tf_weapon_registry integrity: codes [a-z0-9-] 1..20, classname = weapon_ + code without hyphens, ids unique in [16, 32), not on the filter list" );
+
+	using tf_loadout::GiveAction;
+	using tf_loadout::DecideGive;
+	Check( DecideGive( 1, 0 ) == GiveAction::Give && DecideGive( 1, 1 ) == GiveAction::DropThenGive, "DecideGive Secondary: 0 -> Give, 1 -> DropThenGive" );
+	Check( DecideGive( 0, 1 ) == GiveAction::DropThenGive && DecideGive( 4, 1 ) == GiveAction::DropThenGive, "DecideGive Primary 1 and Equipment 1 -> DropThenGive" );
+	Check( DecideGive( 2, 1 ) == GiveAction::RemoveThenGive && DecideGive( 2, 0 ) == GiveAction::Give, "DecideGive Melee: 1 -> RemoveThenGive, 0 -> Give" );
+	Check( DecideGive( 3, 3 ) == GiveAction::Give && DecideGive( 3, 4 ) == GiveAction::RemoveThenGive, "DecideGive Grenade: 3 -> Give, 4 -> RemoveThenGive (not droppable by G)" );
+	Check( DecideGive( 9, 5 ) == GiveAction::Give && DecideGive( -1, 1 ) == GiveAction::Give, "DecideGive unknown slot 9 and -1 -> Give" );
+	Check( DecideGive( 1, 1 ) != GiveAction::Refuse && DecideGive( 2, 1 ) != GiveAction::Refuse, "DecideGive never returns Refuse" );
+	Check( !strcmp( tf_loadout::GiveActionName( GiveAction::DropThenGive ), "DropThenGive" ) && !strcmp( tf_loadout::GiveActionName( GiveAction::Give ), "Give" )
+		&& !strcmp( tf_loadout::GiveActionName( GiveAction::RemoveThenGive ), "RemoveThenGive" ) && !strcmp( tf_loadout::GiveActionName( GiveAction::Refuse ), "Refuse" ), "GiveActionName covers every action" );
+}
+
 static void TestShells( void )
 {
 	using namespace tf_shells;
@@ -558,6 +610,7 @@ static void WeaponsSelfTest_f( void )
 	TestReload();
 	TestShells();
 	TestColtPython();
+	TestGive();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

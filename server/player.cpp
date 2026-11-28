@@ -4574,12 +4574,20 @@ void CBasePlayer::DropPlayerItem ( char *pszItemName )
 		return;	// no active weapon, or no weapon of that name
 	}
 
+	TF_DropItem( pWeapon );
+}
+
+//=========================================================
+// TF_DropItem - P11j: the second half of the G drop (P11d), for one specific item. Used by DropPlayerItem and by give.
+//=========================================================
+bool CBasePlayer::TF_DropItem( CBasePlayerItem *pWeapon )
+{
 	// the slot rule says whether this slot may be dropped by G (a future knife may not)
 	const int iId = pWeapon->iWeaponID();
 	const int iSlot = ( iId >= 0 && iId < MAX_WEAPONS ) ? CBaseWeaponContext::ItemInfoArray[ iId ].iSlot : -1;
 	if ( !tf_loadout::CanDrop( iSlot ) )
 	{
-		return;
+		return false;
 	}
 
 	// dropping during a reload cancels it; the clip keeps the rounds it had before the reload (CS)
@@ -4608,6 +4616,88 @@ void CBasePlayer::DropPlayerItem ( char *pszItemName )
 			WRITE_BYTE( 0 );
 		MESSAGE_END();
 	}
+
+	return true;
+}
+
+//=========================================================
+// TF_CountItemsInSlot - P11j: the items the player carries in a HUD slot (ItemInfo::iSlot), optionally leaving one out.
+// Writes up to iMaxOut items to ppOut (may be NULL); returns the full count.
+//=========================================================
+int CBasePlayer::TF_CountItemsInSlot( int iSlot, CBasePlayerItem **ppOut, int iMaxOut, CBasePlayerItem *pExclude )
+{
+	int iCount = 0;
+
+	for ( int i = 0; i < MAX_ITEM_TYPES; i++ )
+	{
+		for ( CBasePlayerItem *pItem = m_rgpPlayerItems[ i ]; pItem; pItem = pItem->m_pNext )
+		{
+			const int iId = pItem->iWeaponID();
+			if ( pItem != pExclude && iId >= 0 && iId < MAX_WEAPONS && CBaseWeaponContext::ItemInfoArray[ iId ].iSlot == iSlot )
+			{
+				if ( ppOut && iCount < iMaxOut )
+					ppOut[ iCount ] = pItem;
+				iCount++;
+			}
+		}
+	}
+
+	return iCount;
+}
+
+//=========================================================
+// TF_GiveWeapon - P11j: give <weapon>. If the weapon's slot is occupied, drop (or remove) the occupant, then give the new
+// weapon and select it. The caller has already checked sv_cheats.
+//=========================================================
+bool CBasePlayer::TF_GiveWeapon( const tf_weapon_registry::WeaponEntry &entry )
+{
+	if ( !IsAlive() || ( pev->flags & FL_SPECTATOR ) || ( m_afPhysicsFlags & PFLAG_OBSERVER ) || g_fGameOver )
+	{
+		ClientPrint( pev, HUD_PRINTCONSOLE, "give: not now\n" );
+		return false;
+	}
+
+	const int iSlot = CBaseWeaponContext::ItemInfoArray[ entry.weaponId ].iSlot;
+	CBasePlayerItem *occupants[ 8 ];
+	const int iCount = TF_CountItemsInSlot( iSlot, occupants, 8 );
+	const tf_loadout::GiveAction action = tf_loadout::DecideGive( iSlot, iCount );
+	ALERT( at_aiconsole, "TFGIVE player=%d code=%s slot=%d action=%s\n", entindex(), entry.code, iSlot, tf_loadout::GiveActionName( action ));
+
+	char szOld[ 64 ] = "";
+	const int iToClear = iCount < 8 ? iCount : 8;
+	for ( int i = 0; i < iToClear && action != tf_loadout::GiveAction::Give; i++ )
+	{
+		CBasePlayerItem *pOld = occupants[ i ];
+		const tf_weapon_registry::WeaponEntry *oldEntry = tf_weapon_registry::FindByClassname( STRING( pOld->pev->classname ));
+		const char *szOldName = oldEntry ? oldEntry->code : STRING( pOld->pev->classname );
+
+		if ( action == tf_loadout::GiveAction::DropThenGive )
+		{
+			if ( !TF_DropItem( pOld ))
+			{
+				ClientPrint( pev, HUD_PRINTCONSOLE, UTIL_VarArgs( "give: cannot drop %s\n", szOldName ));
+				return false;
+			}
+		}
+		else
+		{
+			// not droppable (a future knife): replaced, nothing reaches the floor
+			g_pGameRules->GetNextBestWeapon( this, pOld );
+			RemoveWeapon( pOld->iWeaponID() );
+			RemovePlayerItem( pOld );
+			pOld->Kill();
+		}
+		strncpy( szOld, szOldName, sizeof( szOld ) - 1 );
+	}
+
+	GiveNamedItem( entry.classname );
+	SelectItem( entry.classname );
+
+	if ( szOld[ 0 ] )
+		ClientPrint( pev, HUD_PRINTCONSOLE, UTIL_VarArgs( "give: dropped %s, gave %s\n", szOld, entry.code ));
+	else
+		ClientPrint( pev, HUD_PRINTCONSOLE, UTIL_VarArgs( "give: gave %s\n", entry.code ));
+	return true;
 }
 
 //=========================================================
