@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "tf_accuracy.h"
 #include "weapons/hk_usp.h"
+#include "weapons/colt_python.h"
 #include <math.h>
 
 namespace tf_accuracy
@@ -38,10 +39,24 @@ constexpr Profile kUSP = {
 	"USP"
 };
 
+// Colt Python: Half-Life weapon_357 spread. Fixed archetype: one constant cone for every tier (no movement, jump or burst
+// penalty, no recovery). HL python.cpp PrimaryAttack FireBullets( ..., VECTOR_CONE_1DEGREES = 0.00873, ... ); git a56747f^ (before
+// P11a removed it) game_shared/weapons/python.cpp:29-30 and item_info.h:28. Human requirement 2026-11-28 (replaces the CS Deagle model).
+constexpr Tier kColtPythonTier = { COLTPYTHON_CONE, COLTPYTHON_CONE, COLTPYTHON_CONE, COLTPYTHON_CONE };
+constexpr Profile kColtPython = {
+	ProfileKind::Fixed,
+	kColtPythonTier,
+	kColtPythonTier,
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"Colt Python"
+};
+
 // Profile registry: one row per bullet weapon. Adding a weapon = add its Profile above and one row here.
 struct RegistryEntry { int weaponId; const Profile *profile; };
 constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_HKUSP, &kUSP },
+	{ WEAPON_COLTPYTHON, &kColtPython },
 };
 
 float Clampf( float v, float lo, float hi ) { return v < lo ? lo : ( v > hi ? hi : v ); }

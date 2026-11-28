@@ -210,3 +210,27 @@ The HK USP sets `HKUSP_EJECTS_SHELLS` = true. A weapon that ejects no shell (a r
   `GameEventUtils::EjectBrass` stays the low-level utility and only `EjectShell` calls it.
 - The model events 5006/5009/5010 in `client/entity.cpp` are dead code. If a task enables them, it must check the
   weapon's `EjectsShells()` first.
+
+## Colt Python and the .357 Magnum ammo (P11i)
+
+`weapon_coltpython` (code `colt-python`, id `WEAPON_COLTPYTHON` 26, files `game_shared/weapons/colt_python.{h,cpp}`,
+`server/weapons/weapon_coltpython.*`, client event `coltpython_fire_event.*`) is the second TF weapon. It copies the HK USP's
+structure and the CS 1.6 Desert Eagle's values (damage 54, range modifier 0.81, distance 4096), **except** recoil, spread and
+fire interval, which are Half-Life weapon_357 values (human requirement 2026-11-28; source: `git show a56747f^:game_shared/weapons/python.cpp`,
+lines 135-172 and 29-30, and `item_info.h:28`): recoil `punchangle.x -= 10` (COLTPYTHON_PUNCH_X, shared by the server and the
+client prediction; the client half `V_PunchAxis( 0, -10 )` of HL's EV_FirePython is the same punch), a fixed 1 degree cone
+`VECTOR_CONE_1DEGREES` = 0.00873 (COLTPYTHON_CONE) and 0.75 s between shots. The P10a accuracy model expresses the cone as a
+`ProfileKind::Fixed` profile with all four tiers 0.00873: no movement, ducking, jump or burst penalty, and no recovery. The P10b
+crosshair reads the same `NextSpread`, so it shows a constant cone. No other weapon's profile changed.
+It is semi-automatic, Secondary slot (key 2, position 1), and sets `COLTPYTHON_CHAMBER` false (P11f) and
+`COLTPYTHON_EJECTS_SHELLS` false (P11h).
+
+- **Deliberate deviations from the CS Desert Eagle:** 6 rounds (CS 7), reload 2.7 s (CS 2.2 s; the model's animation is 2.74 s),
+  no wall penetration (CS 2), ammo carry 36 and box 6 (CS 35 and 7), and the HL weapon_357 recoil, cone and 0.75 s cycle above.
+- **Ammo:** `357mag` (id 17, `.357 Magnum`, pickup `ammo_357mag`). The old `ammo_357` stays on the removed Half-Life list.
+  `BULLET_PLAYER_357MAG` is appended to the `Bullet` enum.
+- **Fire sounds:** each client picks `colt-python.wav` or `fire2_colt-python.wav` at random for every shot
+  (`coltpython::FireSoundForRoll`), as the CS client does. `developer 2` logs `TFSOUND <file> ent=N`.
+  `weapons/bull_draw.wav` and `weapons/bull_reload.wav` keep their names because the v_ model plays them (event 5004).
+- **Model:** attachment 0 is the muzzle; attachment 1 is parked 170 units away on purpose (no shells).
+- The spawn loadout is unchanged (HK USP). Impulse 101 is unchanged.

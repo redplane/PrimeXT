@@ -18,6 +18,8 @@ namespace
 // USP .45 ACP: [RGD] weapons.h:513 USP_DAMAGE 34, :515 USP_RANGE_MODIFER 0.79, wpn_usp.cpp USPFire distance 4096
 const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_45ACP, 34, 0.79f, 4096.0f, "USP .45 ACP" },
+	// Colt Python .357 (CS Desert Eagle values): [RGD] weapons.h DEAGLE_DAMAGE 54, DEAGLE_RANGE_MODIFER 0.81, distance 4096
+	{ BULLET_PLAYER_357MAG, 54, 0.81f, 4096.0f, "Colt Python .357" },
 };
 }
 

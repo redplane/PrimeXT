@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "weapons/tf_accuracy.h"
 #include "weapons/hk_usp.h"
+#include "weapons/colt_python.h"
 #include <math.h>
 #include <string.h>
 
@@ -114,9 +115,9 @@ static void TestGetProfile( void )
 {
 	bool othersNull = true;
 	for( int i = 0; i < 32; i++ )
-		if( i != WEAPON_HKUSP && GetProfile( i ) != NULL )
+		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && GetProfile( i ) != NULL )
 			othersNull = false;
-	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP)" );
+	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP) and 26 (Colt Python)" );
 	const Profile *usp = GetProfile( WEAPON_HKUSP );
 	Check( usp && usp->kind == ProfileKind::Pistol && !strcmp( usp->csName, "USP" ), "GetProfile 16 -> the USP, Pistol archetype" );
 	Check( GetProfile( -1 ) == NULL && GetProfile( MAX_WEAPONS ) == NULL, "GetProfile -1 and MAX_WEAPONS -> nullptr" );
@@ -448,6 +449,33 @@ static void TestUSP( void )
 	Check( fpsOk, "USP burst identical across 30/60/144/1000 Hz stepping (0.001)" );
 }
 
+// P11i: the Colt Python (CS Desert Eagle handling)
+static void TestColtPython( void )
+{
+	const Profile *pp = GetProfile( WEAPON_COLTPYTHON );
+	Check( pp && pp->kind == ProfileKind::Fixed && !strcmp( pp->csName, "Colt Python" ), "GetProfile 26 -> the Colt Python, Fixed archetype (HL weapon_357 cone)" );
+	if( !pp )
+		return;
+	const Profile &c = *pp;
+	State s;
+	ResetState( c, s );
+	// HL weapon_357: VECTOR_CONE_1DEGREES 0.00873 in every tier, at rest and after a burst, primary and secondary
+	const float k = 0.00873f;
+	Check( Near( NextSpread( c, FireMode::Primary, s, STILL ), k, 1e-6f ) && Near( NextSpread( c, FireMode::Primary, s, DUCK ), k, 1e-6f )
+		&& Near( NextSpread( c, FireMode::Primary, s, RUN ), k, 1e-6f ) && Near( NextSpread( c, FireMode::Primary, s, AIR ), k, 1e-6f ), "Colt resting: stand, duck, move, air all 0.00873 (fixed 1 degree cone)" );
+	float out[6];
+	ResetState( c, s );
+	FireBurst( c, FireMode::Primary, s, STILL, 6, 0.75f, 1, out );
+	bool burstOk = true;
+	for( int n = 0; n < 6; n++ )
+		if( !Near( out[n], k, 1e-6f ))
+			burstOk = false;
+	Check( burstOk, "Colt 6 shots at 0.75 s: every shot 0.00873 (no burst penalty)" );
+	FireBurst( c, FireMode::Primary, s, RUN, 6, 0.1f, 1, out );
+	Check( Near( out[5], k, 1e-6f ) && Near( NextSpread( c, FireMode::Secondary, s, AIR ), k, 1e-6f ), "Colt fast fire, moving: still 0.00873; secondary tier equal" );
+	Check( COLTPYTHON_CONE == 0.00873f && COLTPYTHON_PUNCH_X == -10.0f && COLTPYTHON_CYCLE_TIME == 0.75f, "Colt HL constants: cone 0.00873, punch -10, cycle 0.75 s" );
+}
+
 static void TestHelpers( void )
 {
 	State s = { 0.5f, 0, 9.5f };
@@ -487,6 +515,7 @@ static void AccuracySelfTest_f( void )
 	TestFrameRate();
 	TestHelpers();
 	TestUSP();
+	TestColtPython();
 	gEngfuncs.Con_Printf( "tf_accuracy_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

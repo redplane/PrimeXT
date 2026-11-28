@@ -1,0 +1,80 @@
+/*
+colt_python.h - Tactical Force P11i: the Colt Python weapon context (CS 1.6 Desert Eagle handling, six-round revolver)
+Recoil, spread and fire interval are Half-Life weapon_357 values (human requirement 2026-11-28); the rest follows the CS Desert Eagle.
+Secondary slot (key 2), semi-automatic, 6 round cylinder of .357 Magnum (a tf_ammo type), no secondary fire,
+no chambered round (P11f flag false) and no shell ejection (P11h flag false).
+Values: [RGD] ReGameDLL_CS 1f16a7f2 wpn_deagle.cpp / weapontype.h (cited per value in colt_python.cpp).
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#pragma once
+#include "weapon_context.h"
+#include "weapon_layer.h"
+#include "weapons/tf_weapon_assets.h"
+#include <memory>
+
+#define WEAPON_COLTPYTHON		26	// CS 1.6 WEAPON_DEAGLE id
+#define COLTPYTHON_CODE			"colt-python"
+#define COLTPYTHON_CLASSNAME		weapon_coltpython
+#define COLTPYTHON_MAX_CLIP		6	// six-round cylinder (CS Deagle: 7), OQ-I2
+#define COLTPYTHON_DEFAULT_GIVE		6
+#define COLTPYTHON_AMMO			"357mag"	// a tf_ammo name; the carry limit comes from the ammo table
+#define COLTPYTHON_WEIGHT		7	// [RGD] weapontype.h DEAGLE_WEIGHT
+#define COLTPYTHON_CYCLE_TIME		0.75f	// Half-Life weapon_357: python.cpp PrimaryAttack m_flNextPrimaryAttack + 0.75 (human requirement, 2026-11-28; CS Deagle 0.225)
+#define COLTPYTHON_CONE			0.00873f	// Half-Life weapon_357: VECTOR_CONE_1DEGREES (item_info.h), a fixed cone: no movement, jump or burst penalty
+#define COLTPYTHON_PUNCH_X		-10.0f	// Half-Life weapon_357: m_pPlayer->pev->punchangle.x -= 10 (EV_FirePython V_PunchAxis( 0, -10.0 ) is the client half)
+#define COLTPYTHON_RELOAD_TIME		2.7f	// the model's reload animation is 2.74 s (CS: 2.2 s), OQ-I3
+#define COLTPYTHON_DEPLOY_DELAY		0.75f	// CS DefaultDeploy
+#define COLTPYTHON_CHAMBER		false	// revolver: no round in a chamber (P11f)
+#define COLTPYTHON_EJECTS_SHELLS	false	// revolver: no shell ejection (P11h)
+
+// Sequence order of the v_ model (the CS Deagle set)
+enum coltpython_e
+{
+	COLTPYTHON_IDLE1 = 0,
+	COLTPYTHON_SHOOT1,
+	COLTPYTHON_SHOOT2,
+	COLTPYTHON_SHOOT_EMPTY,	// last round
+	COLTPYTHON_RELOAD,
+	COLTPYTHON_DRAW
+};
+
+namespace coltpython
+{
+constexpr int kFireSoundCount = 2;
+
+// 0 -> the main fire sound, 1 -> the second fire sound, any other value -> the main sound
+inline const char *FireSoundForRoll( int roll )
+{
+	return ( roll == 1 ) ? TF_WEAPON_SOUND( COLTPYTHON_CODE, "fire2" ) : TF_WEAPON_FIRE_SOUND( COLTPYTHON_CODE );
+}
+}
+
+class CColtPythonWeaponContext : public CBaseWeaponContext
+{
+public:
+	CColtPythonWeaponContext() = delete;
+	CColtPythonWeaponContext( std::unique_ptr<IWeaponLayer> &&layer );
+	~CColtPythonWeaponContext() = default;
+
+	int iItemSlot() override { return 2; }	// server item-list index, as the USP; the HUD slot is ItemInfo::iSlot = 1 (key 2)
+	int GetItemInfo( ItemInfo *p ) const override;
+	bool Deploy() override;
+	void PrimaryAttack() override;
+	void SecondaryAttack() override {}
+	void Reload() override;
+	void WeaponIdle() override;
+	bool IsSemiAuto() const override { return true; }
+	const char *EmptySound() const override;
+
+	uint16_t m_usFireColtPython;
+};
+
+template<>
+struct CBaseWeaponContext::AssignedWeaponID<CColtPythonWeaponContext> {
+	static constexpr int32_t value = WEAPON_COLTPYTHON;
+};

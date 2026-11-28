@@ -28,5 +28,6 @@ private:
 	CGameEventManager& operator=(CGameEventManager&&) = delete;
 
 	void RegisterHKUSPEvents();
+	void RegisterColtPythonEvents();
 
 };
