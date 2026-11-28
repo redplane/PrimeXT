@@ -89,7 +89,7 @@ int CHudMOTD :: Draw( float fTime )
 		// find where to start drawing the line
 		int xpos = (ScreenWidth - line_length) / 2;
 
-		gHUD.DrawHudString( xpos, ypos, ScreenWidth, ch, 255, 180, 0 );
+		gHUD.DrawHudString( xpos, ypos, ScreenWidth, ch, gHUD.m_color.r, gHUD.m_color.g, gHUD.m_color.b );
 
 		ypos += LINE_HEIGHT;
 

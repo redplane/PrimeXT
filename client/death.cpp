@@ -44,6 +44,16 @@ float g_ColorGreen[3] = { 0.6, 1.0, 0.6 };
 float g_ColorYellow[3] = { 1.0, 0.7, 0.0 };
 float g_ColorGrey[3] = { 0.8, 0.8, 0.8 };
 
+// P12a: the "no team" name colour follows the HUD colour (soft white) instead of the old yellow
+float *TF_NoTeamColor( void )
+{
+	static float s_color[3];
+	s_color[0] = gHUD.m_color.r / 255.0f;
+	s_color[1] = gHUD.m_color.g / 255.0f;
+	s_color[2] = gHUD.m_color.b / 255.0f;
+	return s_color;
+}
+
 float *GetClientColor( int clientIndex )
 {
 	switch( g_PlayerExtraInfo[clientIndex].teamnumber )
@@ -52,7 +62,7 @@ float *GetClientColor( int clientIndex )
 	case 2: return g_ColorRed;
 	case 3: return g_ColorYellow;
 	case 4: return g_ColorGreen;
-	case 0: return g_ColorYellow;
+	case 0: return TF_NoTeamColor();
 	default: return g_ColorGrey;
 	}
 	return NULL;

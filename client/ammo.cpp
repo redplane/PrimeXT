@@ -851,7 +851,11 @@ int CHudAmmo::Draw( float flTime )
 	if( m_pWeapon->iAmmoType > 0 )
 	{
 		int iIconWidth = m_pWeapon->rcAmmo.right - m_pWeapon->rcAmmo.left;
-		
+
+		// P12a: grey backing box behind the ammo read-out
+		HUD_DrawBackingBox( hud_style::AmmoContent( ScreenWidth, ScreenHeight, AmmoWidth, gHUD.m_iFontHeight, iIconWidth,
+			m_pWeapon->rcAmmo.bottom - m_pWeapon->rcAmmo.top, pw->iClip >= 0 ), "ammo" );
+
 		if( pw->iClip >= 0 )
 		{
 			// room for the number and the '|' and the current ammo

@@ -196,13 +196,19 @@ int CHudHealth::Draw( float flTime )
 	ScaleColors( r, g, b, a );
 
 	// P11b: no suit needed, health is always drawn
-	// (block kept to leave the indentation unchanged)
+	// P12a: not while dead (the read-out and its box are hidden then)
+	if( m_iHealth > 0 && !gHUD.m_fPlayerDead )
 	{
 		HealthWidth = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).right - gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).left;
 		int CrossWidth = gHUD.GetSpriteRect( m_HUD_cross ).right - gHUD.GetSpriteRect( m_HUD_cross ).left;
 
 		y = ScreenHeight - gHUD.m_iFontHeight - gHUD.m_iFontHeight / 2;
 		x = CrossWidth /2;
+
+		{
+			const wrect_t &rcCross = gHUD.GetSpriteRect( m_HUD_cross );
+			HUD_DrawBackingBox( hud_style::HealthContent( ScreenHeight, HealthWidth, gHUD.m_iFontHeight, CrossWidth, rcCross.bottom - rcCross.top ), "health" );
+		}
 
 		SPR_Set( gHUD.GetSprite(m_HUD_cross ), r, g, b );
 		SPR_DrawAdditive( 0, x, y, &gHUD.GetSpriteRect( m_HUD_cross ));
