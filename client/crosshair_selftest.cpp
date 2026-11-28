@@ -14,6 +14,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud.h"
 #include "utils.h"
 #include "crosshair_math.h"
+#include "weapons/tf_accuracy.h"
+#include "weapons/colt_python.h"
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
@@ -219,6 +221,29 @@ static void TestFutureWeapon( void )
 	Check( TargetGap( SpreadToPixels( tf_accuracy::NextSpread( m1911, tf_accuracy::FireMode::Primary, st, run ), 73.74f, 1080 ) / 2.25f, run, 0.0f, true ) > gap, "future weapon: running widens the gap" );
 }
 
+// P11m: the Colt's gaps at rest, 2x and 3x come from its profile (the same NextSpread as the bullet), strictly increase and never clip
+static void TestColtPythonGap( void )
+{
+	const tf_accuracy::Profile *p = tf_accuracy::GetProfile( WEAPON_COLTPYTHON );
+	Check( p != NULL, "Colt gap: the Colt has an accuracy profile" );
+	if( !p )
+		return;
+	float gap[3];
+	for( int i = 0; i < 3; i++ )
+	{
+		tf_accuracy::State st;
+		tf_accuracy::ResetState( *p, st );
+		if( i > 0 )
+			tf_accuracy::ConsumeShot( *p, tf_accuracy::FireMode::Primary, st, STILL );	// one shot
+		if( i == 1 )
+			tf_accuracy::AdvanceAge( st, 0.75f );	// 0.75 s later: 2x. Right after the shot (i == 2): the 3x cap
+		const float spread = tf_accuracy::NextSpread( *p, tf_accuracy::FireMode::Primary, st, STILL );
+		gap[i] = TargetGap( SpreadToPixels( spread, 73.74f, 1080 ) / 2.25f, STILL, 0.0f, true );
+	}
+	Check( Near( gap[0], 6.79f, 0.02f ) && Near( gap[1], 9.59f, 0.02f ) && Near( gap[2], 12.38f, 0.02f ), "Colt gap at 1080p: rest 6.79, 2x 9.59, 3x 12.38" );
+	Check( gap[0] < gap[1] && gap[1] < gap[2] && gap[2] < 15.0f, "Colt gaps strictly increase and stay below the maximum gap 15" );
+}
+
 static void Crosshair_SelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -232,6 +257,7 @@ static void Crosshair_SelfTest_f( void )
 	TestVisibility();
 	TestDetectShot();
 	TestFutureWeapon();
+	TestColtPythonGap();
 	gEngfuncs.Con_Printf( "tf_crosshair_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

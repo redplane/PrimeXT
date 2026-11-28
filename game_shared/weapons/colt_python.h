@@ -25,7 +25,13 @@ the Free Software Foundation, either version 3 of the License, or
 #define COLTPYTHON_AMMO			"357mag"	// a tf_ammo name; the carry limit comes from the ammo table
 #define COLTPYTHON_WEIGHT		7	// [RGD] weapontype.h DEAGLE_WEIGHT
 #define COLTPYTHON_CYCLE_TIME		0.75f	// Half-Life weapon_357: python.cpp PrimaryAttack m_flNextPrimaryAttack + 0.75 (human requirement, 2026-11-28; CS Deagle 0.225)
-#define COLTPYTHON_CONE			0.00873f	// Half-Life weapon_357: VECTOR_CONE_1DEGREES (item_info.h), a fixed cone: no movement, jump or burst penalty
+#define COLTPYTHON_CONE			0.00873f	// Half-Life weapon_357: VECTOR_CONE_1DEGREES (item_info.h). P11m: the REST cone, i.e. the first shot after full recovery
+// P11m (human, 2026-11-29): a real per-shot accuracy penalty on the P10a Pistol model. A shot at the fastest rate (0.75 s) is 2x the rest
+// cone, the next 3x (the cap); full recovery takes 1.0 s after one shot and at most 1.5 s after rapid fire. No movement/jump term.
+#define COLTPYTHON_ACC_MAX		0.875f	// P11m: rest accuracy; 1 - 0.875 = 1/8 keeps the rest cone exact in float
+#define COLTPYTHON_ACC_MIN		0.625f	// P11m: floor, which caps the spread at 3 x COLTPYTHON_CONE
+#define COLTPYTHON_RECOVERY_RATE	0.5f	// P11m: accuracy recovered per second
+#define COLTPYTHON_RECOVERY_TIME	1.0f	// P11m: Pistol window; one shot costs window * rate = 0.5, recovered in 1.0 s
 #define COLTPYTHON_PUNCH_X		-10.0f	// Half-Life weapon_357: m_pPlayer->pev->punchangle.x -= 10 (EV_FirePython V_PunchAxis( 0, -10.0 ) is the client half)
 #define COLTPYTHON_RELOAD_TIME		2.7f	// the model's reload animation is 2.74 s (CS: 2.2 s), OQ-I3
 #define COLTPYTHON_DEPLOY_DELAY		0.75f	// CS DefaultDeploy

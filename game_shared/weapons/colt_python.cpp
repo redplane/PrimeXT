@@ -107,7 +107,7 @@ void CColtPythonWeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );	// Fixed profile: always COLTPYTHON_CONE
+	const float flSpread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );	// Pistol profile: 0.00873 at rest, widens per shot, recovers in 1 s (P11m)
 	// distance 4096, one hit (no wall penetration). [RGD] wpn_deagle.cpp DeagleFire FireBullets3( ..., 4096, 1, ... )
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, 4096, flSpread, BULLET_PLAYER_357MAG, seed );
 	NoteShotResult( vecDir );

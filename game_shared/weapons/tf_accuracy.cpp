@@ -39,15 +39,19 @@ constexpr Profile kUSP = {
 	"USP"
 };
 
-// Colt Python: Half-Life weapon_357 spread. Fixed archetype: one constant cone for every tier (no movement, jump or burst
-// penalty, no recovery). HL python.cpp PrimaryAttack FireBullets( ..., VECTOR_CONE_1DEGREES = 0.00873, ... ); git a56747f^ (before
-// P11a removed it) game_shared/weapons/python.cpp:29-30 and item_info.h:28. Human requirement 2026-11-28 (replaces the CS Deagle model).
-constexpr Tier kColtPythonTier = { COLTPYTHON_CONE, COLTPYTHON_CONE, COLTPYTHON_CONE, COLTPYTHON_CONE };
+// Colt Python: the REST cone is Half-Life weapon_357's VECTOR_CONE_1DEGREES = 0.00873 (python.cpp PrimaryAttack; git a56747f^ before P11a
+// removed it, game_shared/weapons/python.cpp:29-30 and item_info.h:28; human requirement 2026-11-28). P11m (human, 2026-11-29): a real
+// per-shot penalty on the Pistol archetype: spread = base * ( 1 - accuracy ), a shot costs window * rate = 0.5 accuracy, recovery 1.0 s.
+// base = cone / ( 1 - accMax ) with 1 - accMax = 1/8 (a power of two), so the rested shot is exactly the HL cone. All four tiers are equal:
+// no movement, ducking or jump term (OQ-M2).
+constexpr float kColtPythonBase = COLTPYTHON_CONE / ( 1.0f - COLTPYTHON_ACC_MAX );	// 0.06984
+static_assert( kColtPythonBase * ( 1.0f - COLTPYTHON_ACC_MAX ) == COLTPYTHON_CONE, "P11m: the rested Colt shot is exactly HL's 1 degree cone" );
+constexpr Tier kColtPythonTier = { kColtPythonBase, kColtPythonBase, kColtPythonBase, kColtPythonBase };
 constexpr Profile kColtPython = {
-	ProfileKind::Fixed,
+	ProfileKind::Pistol,
 	kColtPythonTier,
 	kColtPythonTier,
-	0.0f, 0.0f, 0.0f, 0.0f,
+	COLTPYTHON_ACC_MIN, COLTPYTHON_ACC_MAX, COLTPYTHON_RECOVERY_TIME, COLTPYTHON_RECOVERY_RATE,	// accMin accMax window rate
 	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
 	"Colt Python"
 };
