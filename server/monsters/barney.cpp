@@ -589,18 +589,8 @@ void CBarney::Killed( entvars_t *pevAttacker, int iGib )
 {
 	if ( pev->body < m_iBaseBody + BARNEY_BODY_GUNGONE && !(pev->spawnflags & SF_MONSTER_NO_WPN_DROP))
 	{// drop the gun!
-		Vector vecGunPos;
-		Vector vecGunAngles;
-
+		// P11a: the gun is gone from the model, but no Half-Life weapon is dropped
 		pev->body = m_iBaseBody + BARNEY_BODY_GUNGONE;
-
-		GetAttachment( 0, vecGunPos, vecGunAngles );
-		
-		CBaseEntity *pGun;
-		if (pev->frags)
-			pGun = DropItem( "weapon_357", vecGunPos, vecGunAngles );
-		else
-			pGun = DropItem( "weapon_9mmhandgun", vecGunPos, vecGunAngles );
 	}
 
 	SetUse( NULL );	

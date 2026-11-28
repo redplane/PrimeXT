@@ -22,7 +22,6 @@
 #include "gl_cvars.h"
 #include "gl_rpart.h"
 #include "exportdef.h"
-#include "events/egon_fire_event.h"
 
 void Game_AddObjects( void );
 
@@ -271,7 +270,6 @@ void DLLEXPORT HUD_CreateEntities( void )
 	// Call gEngfuncs.CL_CreateVisibleEntity to add it to the visedicts list
 
 	//GetClientVoiceMgr()->CreateEntities();
-	CEgonFireEvent::UpdateBeams();
 
 	// used to draw legs
 	HUD_AddEntity( ET_PLAYER, GET_LOCAL_PLAYER(), GET_LOCAL_PLAYER()->model->name );

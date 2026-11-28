@@ -27,16 +27,4 @@ private:
 	CGameEventManager& operator=(const CGameEventManager&) = delete;
 	CGameEventManager& operator=(CGameEventManager&&) = delete;
 
-	void RegisterGlockEvents();
-	void RegisterCrossbowEvents();
-	void RegisterPythonEvents();
-	void RegisterMP5Events();
-	void RegisterShotgunEvents();
-	void RegisterCrowbarEvents();
-	void RegisterTripmineEvents();
-	void RegisterSnarkEvents();
-	void RegisterHornetgunEvents();
-	void RegisterRPGEvents();
-	void RegisterEgonEvents();
-	void RegisterGaussEvents();
 };

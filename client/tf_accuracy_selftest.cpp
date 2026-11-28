@@ -14,24 +14,69 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud.h"
 #include "utils.h"
 #include "weapons/tf_accuracy.h"
-#include "weapons/glock.h"
-#include "weapons/python.h"
-#include "weapons/mp5.h"
-#include "weapons/shotgun.h"
-#include "weapons/crowbar.h"
-#include "weapons/satchel.h"
-#include "weapons/snark.h"
-#include "weapons/tripmine.h"
-#include "weapons/egon.h"
-#include "weapons/gauss.h"
-#include "weapons/crossbow.h"
-#include "weapons/rpg.h"
-#include "weapons/hornetgun.h"
-#include "weapons/handgrenade.h"
 #include <math.h>
 #include <string.h>
 
 using namespace tf_accuracy;
+
+// P11a: TEST-ONLY fixtures. These were the Counter-Strike profiles of the removed Half-Life weapons
+// (Glock-18, Desert Eagle, MP5 Navy, M3). They exercise every archetype; no weapon uses them in the game.
+namespace {
+// HL's shotgun double/single spread ratio, VECTOR_CONE_DM_DOUBLESHOTGUN / VECTOR_CONE_DM_SHOTGUN
+// (0.17365 / 0.08716). Used for the secondary resting spread (criterion 9).
+constexpr float kShotgunSecondaryRatio = 0.17365f / 0.08716f;
+constexpr float kM3Cone = 0.0675f;	// [RGD] wpn_m3.cpp:3
+// TF extension factors, [CSC] crosshair rules (OQ-A1)
+constexpr float kExtMove = 1.5f;
+constexpr float kExtDuck = 0.5f;
+constexpr float kExtAir = 2.0f;
+
+constexpr Tier ScaleTier( const Tier &t, float k ) { return Tier{ t.air * k, t.move * k, t.duck * k, t.stand * k }; }
+
+// Glock-18: semi-auto -> primary, burst -> secondary. [RGD] wpn_glock18.cpp:120-151
+constexpr Profile kFixtureGlock18 = {
+	ProfileKind::Pistol,
+	{ 1.0f, 0.165f, 0.075f, 0.1f },		// primary: air, moving, ducking, standing
+	{ 1.2f, 0.3f * 1.5f, 0.095f, 0.3f },	// secondary. moving = standing x1.5 is a TF EXTENSION (CS burst moving is 0.185, tighter than standing 0.3,
+									// which breaks "moving is wider than standing"); air 1.2, ducking 0.095 and standing 0.3 are [RGD]
+	0.6f, 0.9f, 0.325f, 0.275f,		// accMin accMax window rate  [RGD] wpn_glock18.cpp:178-186
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"Glock-18"
+};
+
+// Desert Eagle -> Python. [RGD] wpn_deagle.cpp:78-90, :113-121
+constexpr Profile kFixtureDeagle = {
+	ProfileKind::Pistol,
+	{ 1.5f, 0.25f, 0.115f, 0.13f },
+	{ 1.5f, 0.25f, 0.115f, 0.13f },
+	0.55f, 0.9f, 0.4f, 0.35f,
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"Desert Eagle"
+};
+
+// MP5 Navy -> MP5 bullets. [RGD] wpn_mp5navy.cpp:72 (air 0.2 * acc), :76 (ground 0.04 * acc).
+// moving 0.04 * 1.5 and ducking 0.04 * 0.5 are TF extensions (OQ-A1).
+constexpr Profile kFixtureMP5Navy = {
+	ProfileKind::Shots,
+	{ 0.2f, 0.04f * kExtMove, 0.04f * kExtDuck, 0.04f },
+	{ 0.2f, 0.04f * kExtMove, 0.04f * kExtDuck, 0.04f },
+	0.0f, 0.0f, 0.0f, 0.0f,
+	220.1f, 0.45f, 0.75f, 0.4f, 0.0225f, 15,	// [RGD] weapons.h:600, wpn_mp5navy.cpp:88-91, weapons.cpp:1124-1154
+	"MP5 Navy"
+};
+
+// M3 -> Shotgun. [RGD] wpn_m3.cpp:3 fixed cone 0.0675, no state term and no sustained term (OQ-A4);
+// moving, ducking and air factors are TF extensions (OQ-A1); secondary = primary * HL double/single ratio.
+constexpr Tier kShotgunPrimary = { kM3Cone * kExtAir, kM3Cone * kExtMove, kM3Cone * kExtDuck, kM3Cone };
+constexpr Profile kFixtureM3 = {
+	ProfileKind::Fixed,
+	kShotgunPrimary,
+	ScaleTier( kShotgunPrimary, kShotgunSecondaryRatio ),
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"M3"
+};
+}
 
 static int g_passed, g_failed;
 
@@ -63,27 +108,26 @@ static float FireBurst( const Profile &p, FireMode m, State &s, const Movement &
 	return last;
 }
 
+// The registry is empty after P11a (P11c adds the HK USP): no weapon id has a profile.
 static void TestGetProfile( void )
 {
-	const Profile *g = GetProfile( WEAPON_GLOCK ), *py = GetProfile( WEAPON_PYTHON );
-	const Profile *mp = GetProfile( WEAPON_MP5 ), *sg = GetProfile( WEAPON_SHOTGUN );
-	Check( g && g->kind == ProfileKind::Pistol, "GetProfile glock pistol" );
-	Check( py && py->kind == ProfileKind::Pistol, "GetProfile python pistol" );
-	Check( mp && mp->kind == ProfileKind::Shots, "GetProfile mp5 shots" );
-	Check( sg && sg->kind == ProfileKind::Fixed, "GetProfile shotgun fixed" );
-
-	const int others[] = { WEAPON_CROWBAR, WEAPON_SATCHEL, WEAPON_SNARK, WEAPON_TRIPMINE, WEAPON_EGON, WEAPON_GAUSS,
-		WEAPON_CROSSBOW, WEAPON_RPG, WEAPON_HORNETGUN, WEAPON_HANDGRENADE, 0, -1, MAX_WEAPONS };
 	bool allNull = true;
-	for( int i = 0; i < (int)( sizeof( others ) / sizeof( others[0] )); i++ )
-		if( GetProfile( others[i] ) != NULL )
+	for( int i = 0; i < 32; i++ )
+		if( GetProfile( i ) != NULL )
 			allNull = false;
-	Check( allNull, "GetProfile other weapons, 0, -1, MAX_WEAPONS -> nullptr" );
+	Check( allNull, "GetProfile ids 0..31 -> nullptr (empty registry after P11a)" );
+	Check( GetProfile( -1 ) == NULL && GetProfile( MAX_WEAPONS ) == NULL, "GetProfile -1 and MAX_WEAPONS -> nullptr" );
+	Check( kFixtureGlock18.kind == ProfileKind::Pistol && kFixtureDeagle.kind == ProfileKind::Pistol
+		&& kFixtureMP5Navy.kind == ProfileKind::Shots && kFixtureM3.kind == ProfileKind::Fixed, "fixtures keep the Pistol, Shots and Fixed archetypes" );
+	DevSetProfileOverride( 7, &kFixtureM3 );
+	Check( GetProfile( 7 ) == &kFixtureM3, "GetProfile dev override returns the override" );
+	DevSetProfileOverride( 7, NULL );
+	Check( GetProfile( 7 ) == NULL, "GetProfile dev override cleared -> nullptr" );
 }
 
 static void TestTierBase( void )
 {
-	const Profile &g = *GetProfile( WEAPON_GLOCK );
+	const Profile &g = kFixtureGlock18;
 	Movement airDuckFast = { false, true, 400.0f };
 	Check( Near( TierBase( g, FireMode::Primary, AIR ), 1.0f ), "TierBase air" );
 	Check( Near( TierBase( g, FireMode::Primary, airDuckFast ), 1.0f ), "TierBase air ignores duck and speed" );
@@ -107,7 +151,7 @@ static void TestTierBase( void )
 
 static void TestNextAccuracyPistol( void )
 {
-	const Profile &g = *GetProfile( WEAPON_GLOCK );
+	const Profile &g = kFixtureGlock18;
 	State s;
 	ResetState( g, s );
 	Check( Near( NextAccuracy( g, s ), 0.9f ), "NextAccuracy pistol: first shot after reset = accMax" );
@@ -119,7 +163,7 @@ static void TestNextAccuracyPistol( void )
 	Check( Near( NextAccuracy( g, s ), 0.7375f ), "NextAccuracy pistol: partial age is linear" );
 	s.age = 9.0f;
 	Check( Near( NextAccuracy( g, s ), 0.9f ), "NextAccuracy pistol: long age clamps to accMax" );
-	const Profile &py = *GetProfile( WEAPON_PYTHON );
+	const Profile &py = kFixtureDeagle;
 	ResetState( py, s );
 	Check( Near( NextAccuracy( py, s ), 0.9f ), "NextAccuracy python: first shot = accMax" );
 	s.accuracy = 0.1f; s.age = 0.0f;
@@ -128,7 +172,7 @@ static void TestNextAccuracyPistol( void )
 
 static void TestNextAccuracyShots( void )
 {
-	const Profile &m = *GetProfile( WEAPON_MP5 );
+	const Profile &m = kFixtureMP5Navy;
 	State s;
 	ResetState( m, s );
 	Check( Near( NextAccuracy( m, s ), 0.0f ), "NextAccuracy shots: kEff 0 -> 0 (first shot perfect)" );
@@ -144,14 +188,14 @@ static void TestNextAccuracyShots( void )
 	Check( Near( NextAccuracy( m, s ), 0.75f ), "NextAccuracy shots: cap 0.75 at k = 15" );
 	s.shots = 8;
 	Check( Near( NextAccuracy( m, s ), 0.45f + 64.0f / 220.1f ), "NextAccuracy shots: k = 8 below cap" );
-	const Profile &sg = *GetProfile( WEAPON_SHOTGUN );
+	const Profile &sg = kFixtureM3;
 	ResetState( sg, s );
 	Check( Near( NextAccuracy( sg, s ), 1.0f ), "NextAccuracy fixed -> 1" );
 }
 
 static void TestConsumeShot( void )
 {
-	const Profile &g = *GetProfile( WEAPON_GLOCK );
+	const Profile &g = kFixtureGlock18;
 	State s;
 	ResetState( g, s );
 	float before = NextSpread( g, FireMode::Primary, s, STILL );
@@ -159,7 +203,7 @@ static void TestConsumeShot( void )
 	Check( Near( spread, before ) && Near( spread, 0.01f ), "ConsumeShot pistol: spread equals NextSpread, resting 0.0100" );
 	Check( Near( s.accuracy, Quantize( 0.9f - 0.325f * 0.275f ), 0.0005f ) && s.age == 0.0f, "ConsumeShot pistol: stores accNext - W*K, age 0" );
 
-	const Profile &m = *GetProfile( WEAPON_MP5 );
+	const Profile &m = kFixtureMP5Navy;
 	ResetState( m, s );
 	Check( Near( ConsumeShot( m, FireMode::Primary, s, STILL ), 0.0f ) && s.shots == 1 && s.age == 0.0f, "ConsumeShot shots: first shot 0, shots = 1" );
 	s.shots = 15; s.age = 0.0f;
@@ -169,7 +213,7 @@ static void TestConsumeShot( void )
 	ConsumeShot( m, FireMode::Primary, s, STILL );
 	Check( s.shots == 1, "ConsumeShot shots: stores kEff + 1 after decay" );
 
-	const Profile &sg = *GetProfile( WEAPON_SHOTGUN );
+	const Profile &sg = kFixtureM3;
 	ResetState( sg, s );
 	State copy = s;
 	ConsumeShot( sg, FireMode::Primary, s, STILL );
@@ -178,8 +222,8 @@ static void TestConsumeShot( void )
 
 static void TestProfileTable( void )
 {
-	const Profile &g = *GetProfile( WEAPON_GLOCK ), &py = *GetProfile( WEAPON_PYTHON );
-	const Profile &m = *GetProfile( WEAPON_MP5 ), &sg = *GetProfile( WEAPON_SHOTGUN );
+	const Profile &g = kFixtureGlock18, &py = kFixtureDeagle;
+	const Profile &m = kFixtureMP5Navy, &sg = kFixtureM3;
 	State s;
 
 	// resting (first shot after reset) and maximum (accuracy at accMin)
@@ -269,7 +313,7 @@ static void TestProfileTable( void )
 
 static void TestSequences( void )
 {
-	const Profile &g = *GetProfile( WEAPON_GLOCK ), &py = *GetProfile( WEAPON_PYTHON ), &m = *GetProfile( WEAPON_MP5 );
+	const Profile &g = kFixtureGlock18, &py = kFixtureDeagle, &m = kFixtureMP5Navy;
 	State s;
 	float out[40];
 
@@ -326,7 +370,7 @@ static void TestSequences( void )
 
 static void TestFrameRate( void )
 {
-	const Profile &g = *GetProfile( WEAPON_GLOCK ), &m = *GetProfile( WEAPON_MP5 );
+	const Profile &g = kFixtureGlock18, &m = kFixtureMP5Navy;
 	const int stepsPerInterval[] = { 3, 6, 14, 100 };	// 0.1 s split as 1/30 .. 1/1000 s frames (rounded to whole steps)
 	float refG[10], refM[10], g2[10], m2[10];
 	bool okG = true, okM = true;
@@ -363,11 +407,11 @@ static void TestHelpers( void )
 	Check( Near( Quantize( Quantize( 0.12355f )), Quantize( 0.12355f ), 0.000001f ), "Quantize idempotent" );
 
 	State r;
-	ResetState( *GetProfile( WEAPON_GLOCK ), r );
+	ResetState( kFixtureGlock18, r );
 	Check( Near( r.accuracy, 0.9f ) && r.shots == 0 && Near( r.age, kAgeCap ), "ResetState pistol" );
-	ResetState( *GetProfile( WEAPON_MP5 ), r );
+	ResetState( kFixtureMP5Navy, r );
 	Check( Near( r.accuracy, 0.0f ) && r.shots == 0 && Near( r.age, kAgeCap ), "ResetState shots" );
-	ResetState( *GetProfile( WEAPON_SHOTGUN ), r );
+	ResetState( kFixtureM3, r );
 	Check( r.shots == 0 && Near( r.age, kAgeCap ), "ResetState fixed" );
 
 	Movement walk = { true, false, 96.0f }, slow = { true, false, 0.5f };

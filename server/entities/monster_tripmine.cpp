@@ -13,7 +13,8 @@
 *
 ****/
 #include "monster_tripmine.h"
-#include "weapons/tripmine.h"
+// P11a: the world model sequence used to come from weapons/tripmine.h (the weapon is gone)
+enum { TRIPMINE_WORLD = 7 };
 
 LINK_ENTITY_TO_CLASS(monster_tripmine, CTripmineGrenade);
 

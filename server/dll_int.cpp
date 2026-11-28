@@ -28,6 +28,7 @@
 #include	"game.h"
 #include	"gamerules.h"
 #include	"build.h"
+#include	"weapons/tf_map_filter.h"
 #include	"filesystem_utils.h"
 
 // Holds engine functionality callbacks
@@ -197,6 +198,17 @@ int DispatchSpawn( edict_t *pent )
 
 	if( pEntity )
 	{
+		// P11a: refuse the removed Half-Life classnames before any precache or Spawn() (map load and run time)
+		const tf_map_filter::RemovedClass *removed = tf_map_filter::Find( STRING( pEntity->pev->classname ));
+		if( removed )
+		{
+			tf_map_filter::NoteRemoved( removed->kind );
+			ALERT( at_aiconsole, "TF map filter: removed %s at (%g %g %g)\n", removed->classname,
+				pEntity->GetAbsOrigin().x, pEntity->GetAbsOrigin().y, pEntity->GetAbsOrigin().z );
+			UTIL_Remove( pEntity );	// sets FL_KILLME
+			return -1;
+		}
+
 //		ALERT( at_aiconsole, "DispatchSpawn: %s\n", pEntity->GetClassname());
 		// Initialize these or entities who don't link to the world won't have anything in here
 		pEntity->pev->absmin = pEntity->GetAbsOrigin() - Vector( 1.0f, 1.0f, 1.0f );

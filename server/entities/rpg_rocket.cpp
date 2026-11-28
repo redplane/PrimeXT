@@ -19,7 +19,7 @@ LINK_ENTITY_TO_CLASS(rpg_rocket, CRpgRocket);
 
 BEGIN_DATADESC(CRpgRocket)
 	DEFINE_FIELD(m_flIgniteTime, FIELD_TIME),
-	DEFINE_FIELD(m_hLauncher, FIELD_EHANDLE),
+	
 	DEFINE_FUNCTION(FollowThink),
 	DEFINE_FUNCTION(IgniteThink),
 END_DATADESC()
@@ -27,15 +27,13 @@ END_DATADESC()
 
 //=========================================================
 //=========================================================
-CRpgRocket *CRpgRocket::CreateRpgRocket(Vector vecOrigin, Vector vecAngles, CBaseEntity *pOwner, CRpg *pLauncher)
+CRpgRocket *CRpgRocket::CreateRpgRocket(Vector vecOrigin, Vector vecAngles, CBaseEntity *pOwner)
 {
 	CRpgRocket *pRocket = GetClassPtr((CRpgRocket *)NULL);
-	pLauncher->AddActiveRocket(); // register this missile as active for the launcher
 
 	UTIL_SetOrigin(pRocket, vecOrigin);
 	pRocket->SetLocalAngles(vecAngles);
 	pRocket->Spawn();
-	pRocket->m_hLauncher = pLauncher; // remember what RPG fired me. 
 	pRocket->pev->owner = pOwner->edict();
 	return pRocket;
 }
@@ -54,7 +52,6 @@ void CRpgRocket::Spawn(void)
 	RelinkEntity(TRUE);
 
 	pev->classname = MAKE_STRING("rpg_rocket");
-	m_hLauncher = NULL;
 	SetThink(&CRpgRocket::IgniteThink);
 	SetTouch(&CGrenade::ExplodeTouch);
 
@@ -132,55 +129,18 @@ void CRpgRocket::OnTeleport(void)
 
 void CRpgRocket::Explode(TraceResult *pTrace, int bitsDamageType)
 {
-	CRpg *pLauncher = GetLauncher();
-	if (pLauncher)
-	{
-		// my launcher is still around, tell it I'm dead.
-		pLauncher->RemoveActiveRocket();
-		m_hLauncher = NULL;
-	}
-
 	STOP_SOUND( edict(), CHAN_VOICE, "weapons/rocket1.wav" );
 	CGrenade::Explode( pTrace, bitsDamageType );
 }
 
-CRpg *CRpgRocket::GetLauncher()
-{
-	return static_cast<CRpg*>(static_cast<CBaseEntity*>(m_hLauncher));
-}
-
 void CRpgRocket::FollowThink(void)
 {
-	CBaseEntity *pOther = NULL;
 	Vector vecTarget;
-	Vector vecDir;
-	float flDist, flMax, flDot;
-	TraceResult tr;
 
 	Vector angles = GetLocalAngles();
 	UTIL_MakeVectors(angles);
 
 	vecTarget = gpGlobals->v_forward;
-	flMax = 4096;
-
-	// Examine all entities within a reasonable radius
-	while ((pOther = UTIL_FindEntityByClassname(pOther, "laser_spot")) != NULL)
-	{
-		UTIL_TraceLine(GetAbsOrigin(), pOther->GetAbsOrigin(), dont_ignore_monsters, ENT(pev), &tr);
-		// ALERT( at_console, "%f\n", tr.flFraction );
-		if (tr.flFraction >= 0.90)
-		{
-			vecDir = pOther->GetAbsOrigin() - GetAbsOrigin();
-			flDist = vecDir.Length();
-			vecDir = vecDir.Normalize();
-			flDot = DotProduct(gpGlobals->v_forward, vecDir);
-			if ((flDot > 0) && (flDist * (1 - flDot) < flMax))
-			{
-				flMax = flDist * (1 - flDot);
-				vecTarget = vecDir;
-			}
-		}
-	}
 
 	SetLocalAngles(UTIL_VecToAngles(vecTarget));
 
@@ -222,15 +182,6 @@ void CRpgRocket::FollowThink(void)
 		}
 	}
 
-	CRpg *pLauncher = GetLauncher();
-	if (pLauncher)
-	{
-		const float flightTime = gpGlobals->time - m_flIgniteTime;
-		const float rocketDistance = (pev->origin - pLauncher->pev->origin).Length();
-		if (rocketDistance > 92680 || flightTime > 6.0f) {
-			Detonate();
-		}
-	}
 
 	if (UTIL_PointContents(pev->origin) == CONTENTS_SKY)
 		Detonate();

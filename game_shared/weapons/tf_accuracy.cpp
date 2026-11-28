@@ -18,10 +18,6 @@ the Free Software Foundation, either version 3 of the License, or
 */
 
 #include "tf_accuracy.h"
-#include "glock.h"
-#include "python.h"
-#include "mp5.h"
-#include "shotgun.h"
 #include <math.h>
 
 namespace tf_accuracy
@@ -29,68 +25,10 @@ namespace tf_accuracy
 
 namespace
 {
-// HL's shotgun double/single spread ratio, VECTOR_CONE_DM_DOUBLESHOTGUN / VECTOR_CONE_DM_SHOTGUN
-// (0.17365 / 0.08716). Used for the secondary resting spread (criterion 9).
-constexpr float kShotgunSecondaryRatio = 0.17365f / 0.08716f;
-constexpr float kM3Cone = 0.0675f;	// [RGD] wpn_m3.cpp:3
-// TF extension factors, [CSC] crosshair rules (OQ-A1)
-constexpr float kExtMove = 1.5f;
-constexpr float kExtDuck = 0.5f;
-constexpr float kExtAir = 2.0f;
-
-constexpr Tier ScaleTier( const Tier &t, float k ) { return Tier{ t.air * k, t.move * k, t.duck * k, t.stand * k }; }
-
-// Glock-18: semi-auto -> primary, burst -> secondary. [RGD] wpn_glock18.cpp:120-151
-constexpr Profile kGlock = {
-	ProfileKind::Pistol,
-	{ 1.0f, 0.165f, 0.075f, 0.1f },		// primary: air, moving, ducking, standing
-	{ 1.2f, 0.3f * 1.5f, 0.095f, 0.3f },	// secondary. moving = standing x1.5 is a TF EXTENSION (CS burst moving is 0.185, tighter than standing 0.3,
-									// which breaks "moving is wider than standing"); air 1.2, ducking 0.095 and standing 0.3 are [RGD]
-	0.6f, 0.9f, 0.325f, 0.275f,		// accMin accMax window rate  [RGD] wpn_glock18.cpp:178-186
-	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
-	"Glock-18"
-};
-
-// Desert Eagle -> Python. [RGD] wpn_deagle.cpp:78-90, :113-121
-constexpr Profile kPython = {
-	ProfileKind::Pistol,
-	{ 1.5f, 0.25f, 0.115f, 0.13f },
-	{ 1.5f, 0.25f, 0.115f, 0.13f },
-	0.55f, 0.9f, 0.4f, 0.35f,
-	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
-	"Desert Eagle"
-};
-
-// MP5 Navy -> MP5 bullets. [RGD] wpn_mp5navy.cpp:72 (air 0.2 * acc), :76 (ground 0.04 * acc).
-// moving 0.04 * 1.5 and ducking 0.04 * 0.5 are TF extensions (OQ-A1).
-constexpr Profile kMP5 = {
-	ProfileKind::Shots,
-	{ 0.2f, 0.04f * kExtMove, 0.04f * kExtDuck, 0.04f },
-	{ 0.2f, 0.04f * kExtMove, 0.04f * kExtDuck, 0.04f },
-	0.0f, 0.0f, 0.0f, 0.0f,
-	220.1f, 0.45f, 0.75f, 0.4f, 0.0225f, 15,	// [RGD] weapons.h:600, wpn_mp5navy.cpp:88-91, weapons.cpp:1124-1154
-	"MP5 Navy"
-};
-
-// M3 -> Shotgun. [RGD] wpn_m3.cpp:3 fixed cone 0.0675, no state term and no sustained term (OQ-A4);
-// moving, ducking and air factors are TF extensions (OQ-A1); secondary = primary * HL double/single ratio.
-constexpr Tier kShotgunPrimary = { kM3Cone * kExtAir, kM3Cone * kExtMove, kM3Cone * kExtDuck, kM3Cone };
-constexpr Profile kShotgun = {
-	ProfileKind::Fixed,
-	kShotgunPrimary,
-	ScaleTier( kShotgunPrimary, kShotgunSecondaryRatio ),
-	0.0f, 0.0f, 0.0f, 0.0f,
-	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
-	"M3"
-};
-
 // Profile registry: one row per bullet weapon. Adding a weapon = add its Profile above and one row here.
 struct RegistryEntry { int weaponId; const Profile *profile; };
 constexpr RegistryEntry kRegistry[] = {
-	{ WEAPON_GLOCK, &kGlock },
-	{ WEAPON_PYTHON, &kPython },
-	{ WEAPON_MP5, &kMP5 },
-	{ WEAPON_SHOTGUN, &kShotgun },
+	{ 0, nullptr },	// sentinel: a zero-length array is ill-formed. P11c adds the first real row (the HK USP).
 };
 
 float Clampf( float v, float lo, float hi ) { return v < lo ? lo : ( v > hi ? hi : v ); }
