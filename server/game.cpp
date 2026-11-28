@@ -25,6 +25,7 @@
 
 cvar_t	displaysoundlist = {"displaysoundlist","0"};
 cvar_t	tf_spread_log = { "tf_spread_log", "0", FCVAR_SERVER | FCVAR_UNLOGGED };	// P10a: one console line per counted shot
+cvar_t	tf_hl_allow = { "tf_hl_allow", "", FCVAR_SERVER };	// P11l: "npcs items grenades voice" or "all": groups the Half-Life filter lets spawn again (restore their files first; set before the map loads)
 cvar_t	tf_weapon_staytime = { "tf_weapon_staytime", "300", FCVAR_SERVER };	// P11d: seconds a dropped weapon stays in multiplayer (0 = never, negative = 0, max 3600)
 
 // multiplayer server rules
@@ -707,6 +708,7 @@ void GameDLLInit( void )
 
 	TFRadar_RegisterCvars();
 	CVAR_REGISTER (&tf_spread_log);
+	CVAR_REGISTER (&tf_hl_allow);
 	CVAR_REGISTER (&tf_weapon_staytime);
 	CVAR_REGISTER (&teamplay);
 	CVAR_REGISTER (&fraglimit);

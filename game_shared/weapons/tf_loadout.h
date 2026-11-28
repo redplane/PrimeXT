@@ -44,6 +44,12 @@ bool CanDrop( int itemSlot );
 // Unknown slot or room left -> Give; full and droppable -> DropThenGive (thrown like G); full and not droppable -> RemoveThenGive
 // (a future knife is replaced, not thrown). Refuse is reserved for the state guards (dead, observer, intermission); this
 // pure function never returns it.
+// P11l: what happens to a weapon box. The box has no model of its own: it always shows a weapon's world model, so a box that
+// holds no weapon with a model is not shown and its ammo is discarded. placedByMap wins, then weapons, then ammo.
+enum class BoxFate { Show = 0, RemoveMapBox = 1, DiscardAmmo = 2, RemoveEmpty = 3 };
+BoxFate DecideBoxFate( int weaponsWithModel, int ammoTypes, bool placedByMap );
+const char *BoxFateName( BoxFate fate );	// "show", "remove-map-box", "discard-ammo", "remove-empty"; "" if out of range
+
 enum class GiveAction { Give, DropThenGive, RemoveThenGive, Refuse };
 GiveAction DecideGive( int itemSlot, int itemsInSlot );
 const char *GiveActionName( GiveAction action );

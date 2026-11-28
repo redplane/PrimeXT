@@ -250,3 +250,22 @@ It is semi-automatic, Secondary slot (key 2, position 1), and sets `COLTPYTHON_C
 - The code table is `game_shared/weapons/tf_weapon_registry.{h,cpp}`: a new weapon adds one row. Console autocompletion lists classnames.
 - P11d's smoke case "give weapon_hkusp while holding one is refused" no longer holds for `give` (it replaces); map pick-ups and boxes
   still use the slot rule.
+
+## Minimal Half-Life base (P11l)
+
+The mod filters Half-Life NPCs, items, grenades and the campaign announcer at spawn, so their model and sound files can be removed from
+`valve` (the `scripts\clean-hl-dev-install.bat` tool in the `hl` repo). The classes stay compiled; nothing is deleted from the source.
+- `tf_map_filter.h` has a second list, `TF_FILTERED_HL_CLASSNAMES` (68 rows: 56 `npcs`, 8 `items`, 3 `grenades`, 1 `voice`), which is **never
+  exported** (the classes keep their own `LINK_ENTITY_TO_CLASS`). `Find` still searches the tombstone list only (P11a/P11b); `FindAny` searches
+  both lists; `Blocks( classname, allowMask )` is what the server uses.
+- **`tf_hl_allow`** (server cvar, default empty, not archived): `npcs items grenades voice` or `all`. Listed groups spawn again. It is read live
+  but the precaches run at world spawn, so set it **before** the map loads (`+tf_hl_allow npcs +map <map>`), and restore the group's files
+  first (`clean-hl-dev-install.bat --restore-group npcs`). Unknown or non-restorable names are ignored and reported once.
+- The filter acts in `DispatchSpawn`, in `UTIL_PrecacheOther` (`TF map filter: not precaching <class>`) and in `CMonsterMaker::MakeMonster`
+  (a maker of a filtered type creates nothing). The map summary line counts all seven kinds.
+- **The weapon box has no model of its own** (`w_weaponbox` is no longer used): `SetModelOfContents` shows the first packed weapon's world model
+  and returns FALSE (box removed, ammo discarded) if there is none; a box placed by a map (no owner, ammo only) is removed at spawn; a box that is
+  left with only ammo after a partial take is removed; the legacy death-box path creates no box without a weapon. The decision is
+  `tf_loadout::DecideBoxFate`.
+- Kept on purpose (not filtered): the TF classes, every `func_*`, `trigger_*`, `env_*` (except `env_beverage`), `info_*` (except `info_bigmomma`),
+  `monster_generic/furniture/player/sprite`, `monster_mortar`, `cycler*`, `item_generic`, the scripted entities and `monstermaker`.

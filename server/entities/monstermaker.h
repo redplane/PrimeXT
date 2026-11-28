@@ -56,4 +56,5 @@ public:
 	float	m_flGround; // z coord of the ground under me, used to make sure no monsters are under the maker when it drops a new child
 	BOOL	m_fActive;
 	BOOL	m_fFadeChildren;// should we make the children fadeout?
+	BOOL	m_fFilteredLogged;// P11l: the "filtered monster type" line was logged once
 };

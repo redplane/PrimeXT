@@ -35,6 +35,7 @@
 #include "utldict.h"
 #include "render_api.h"
 #include "user_messages.h"
+#include "entities/tf_removed_item.h"
 
 //-----------------------------------------------------------------------------
 // Entity creation factory
@@ -1823,7 +1824,7 @@ void UTIL_BloodStudioDecalTrace(TraceResult *pTrace, int bloodColor)
 	}
 }
 
-bool UTIL_TraceCustomDecal(TraceResult *pTrace, const char *name, float angle, int persistent) // Wargon: Значение по умолчанию прописано в util.h.
+bool UTIL_TraceCustomDecal(TraceResult *pTrace, const char *name, float angle, int persistent) // Wargon: пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ util.h.
 {
 	short entityIndex;
 	short modelIndex = 0;
@@ -2387,6 +2388,13 @@ BOOL UTIL_IsValidEntity( edict_t *pent )
 
 void UTIL_PrecacheOther( const char *szClassname )
 {
+	// P11l: a filtered class precaches nothing (its files may be out of the install)
+	if( TF_FilterBlocks( szClassname ))
+	{
+		ALERT( at_aiconsole, "TF map filter: not precaching %s\n", szClassname );
+		return;
+	}
+
 	CBaseEntity *pEntity = CreateEntityByName( szClassname );
 
 	if( !pEntity )

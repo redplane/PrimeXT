@@ -61,6 +61,27 @@ bool CanDrop( int itemSlot )
 	return !r || r->droppable;
 }
 
+BoxFate DecideBoxFate( int weaponsWithModel, int ammoTypes, bool placedByMap )
+{
+	if( placedByMap )
+		return BoxFate::RemoveMapBox;
+	if( weaponsWithModel > 0 )
+		return BoxFate::Show;
+	return ammoTypes > 0 ? BoxFate::DiscardAmmo : BoxFate::RemoveEmpty;
+}
+
+const char *BoxFateName( BoxFate fate )
+{
+	switch( fate )
+	{
+	case BoxFate::Show: return "show";
+	case BoxFate::RemoveMapBox: return "remove-map-box";
+	case BoxFate::DiscardAmmo: return "discard-ammo";
+	case BoxFate::RemoveEmpty: return "remove-empty";
+	}
+	return "";
+}
+
 GiveAction DecideGive( int itemSlot, int itemsInSlot )
 {
 	const SlotRule *r = GetSlotRule( itemSlot );

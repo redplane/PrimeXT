@@ -523,6 +523,14 @@ void CBasePlayer::PackDeadPlayerItems( void )
 		}
 	}
 
+	// P11l: a box with no weapon in it is never created; the ammo is discarded
+	if ( iPW == 0 )
+	{
+		ALERT( at_aiconsole, "TFDROP legacy death box skipped: no weapon to pack (ammo discarded)\n" );
+		RemoveAllItems( TRUE );
+		return;
+	}
+
 	// create a box to pack the stuff into.
 	CWeaponBox *pWeaponBox = (CWeaponBox *)CBaseEntity::Create( "weaponbox", GetAbsOrigin(), GetAbsAngles(), edict() );
 
@@ -555,6 +563,7 @@ void CBasePlayer::PackDeadPlayerItems( void )
 		iPW++;
 	}
 
+	pWeaponBox->SetModelOfContents();	// P11l: show the first packed weapon (removes the box if none has a model)
 	pWeaponBox->SetAbsVelocity( GetAbsVelocity() * 1.2 ); // weaponbox has player's velocity, then some.
 
 	RemoveAllItems( TRUE );// now strip off everything that wasn't handled by the code above.
@@ -4733,7 +4742,8 @@ CWeaponBox *CBasePlayer::TF_DropWeaponInBox( CBasePlayerItem *pItem, const Vecto
 		}
 	}
 
-	pWeaponBox->SetModelOfContents();
+	if ( !pWeaponBox->SetModelOfContents() )
+		return NULL;	// P11l: a box without a weapon model is removed (never happens for a TF weapon)
 	pWeaponBox->SetAbsVelocity( velocity );
 
 	if ( g_pGameRules->IsMultiplayer() )
