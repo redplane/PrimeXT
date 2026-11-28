@@ -730,7 +730,7 @@ static void TestBoxFate( void )
 		else if( !strcmp( code, COLTPYTHON_CODE ))
 			models = models && sizeof( TF_WEAPON_MODEL( COLTPYTHON_CODE, "w" )) > 1;
 		else if( !strcmp( code, AWP_CODE ))
-			models = models && sizeof( TF_WEAPON_MODEL( AWP_CODE, "w" )) > 1;	// P11o: PENDING human approval (a fifth existing-test change, not in OQ-W14)
+			models = models && sizeof( TF_WEAPON_MODEL( AWP_CODE, "w" )) > 1;	// P11o: extends this existing guard for the AWP; approved by the human 2026-11-29 (a fifth existing-test change beyond OQ-W14)
 		else
 			models = false;	// a new weapon must be added here
 	}
