@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "minimap_markers.h"
 #include <math.h>
 #include <string.h>
+#include <vector>
 
 static int g_passed, g_failed;
 
@@ -157,6 +158,132 @@ static void TestSectors( void )
 	Check( !strcmp( CMinimapZones::SectorName( Vector2D( 10.0f, 10.0f ), mins, mins ), "Middle" ), "SectorName empty world" );
 }
 
+// builds a TFRadar payload: count byte, then entries; declaredCount lets a test lie about the count
+static int BuildRadar( byte *buf, int declaredCount, int entries, int firstIndex, int flags )
+{
+	int n = 0;
+	buf[n++] = (byte)declaredCount;
+	for( int i = 0; i < entries; i++ )
+	{
+		int idx = firstIndex + i;
+		buf[n++] = idx & 0xFF; buf[n++] = ( idx >> 8 ) & 0xFF;
+		buf[n++] = (byte)flags;
+		for( int c = 0; c < 3; c++ )
+		{
+			short v = (short)( 100 * ( i + 1 ) + c );
+			buf[n++] = v & 0xFF; buf[n++] = ( v >> 8 ) & 0xFF;
+		}
+	}
+	return n;
+}
+
+static void TestRadarParse( void )
+{
+	CMinimapMarkers mm;
+	byte buf[1024];
+	std::vector<MinimapMarker> out;
+
+	int size = BuildRadar( buf, 0, 0, 50, 1 );
+	mm.ParseRadar( buf, size );
+	Check( mm.NumRadar() == 0, "ParseRadar 0 entries" );
+
+	size = BuildRadar( buf, 64, 64, 50, 1 );
+	mm.ParseRadar( buf, size );
+	Check( mm.NumRadar() == 64, "ParseRadar 64 entries" );
+
+	size = BuildRadar( buf, 100, 100, 50, 1 );
+	mm.ParseRadar( buf, size );
+	Check( mm.NumRadar() == 64, "ParseRadar more than 64 is capped" );
+
+	size = BuildRadar( buf, 10, 2, 50, 1 ) + 3;	// declares 10, carries 2 whole entries and a stub
+	mm.ParseRadar( buf, size );
+	Check( mm.NumRadar() == 2, "ParseRadar count > payload reads whole entries only" );
+
+	mm.ParseRadar( NULL, 0 );
+	Check( mm.NumRadar() == 0, "ParseRadar empty payload" );
+
+	size = BuildRadar( buf, 2, 2, 50, 0xF8 );	// none of the known flag bits
+	mm.ParseRadar( buf, size );
+	mm.Collect( out );
+	Check( mm.NumRadar() == 2 && out.empty(), "ParseRadar unknown flag bits are ignored" );
+
+	size = BuildRadar( buf, 3, 3, 50, 1 );
+	mm.ParseRadar( buf, size );
+	size = BuildRadar( buf, 1, 1, 60, 2 );
+	mm.ParseRadar( buf, size );
+	mm.Collect( out );
+	Check( out.size() == 1 && out[0].type == MinimapMarkerType::SpottedEnemy && out[0].entindex == 60, "ParseRadar complete list drops stale entries" );
+}
+
+static dmodel_t TestSubmodel( float x0, float y0, float z0, float x1, float y1, float z1 )
+{
+	dmodel_t m;
+	memset( &m, 0, sizeof( m ));
+	m.mins[0] = x0; m.mins[1] = y0; m.mins[2] = z0;
+	m.maxs[0] = x1; m.maxs[1] = y1; m.maxs[2] = z1;
+	return m;
+}
+
+static void TestEntityLump( void )
+{
+	dmodel_t sub[3];
+	sub[0] = TestSubmodel( 0, 0, 0, 1, 1, 1 );
+	sub[1] = TestSubmodel( 100, 200, 0, 300, 400, 64 );
+	sub[2] = TestSubmodel( -50, -50, 0, 50, 50, 10 );
+
+	CMinimapMarkers mm;
+	mm.ParseWorldEntities( "{\n\"classname\" \"func_bomb_target\"\n\"model\" \"*1\"\n}\n", sub, 3 );
+	Check( mm.NumObjectives() == 1 && NearV( Vector2D( mm.Objectives()[0].origin.x, mm.Objectives()[0].origin.y ), 200.0f, 300.0f ), "ParseWorldEntities func_bomb_target uses the centre of *N" );
+	Check( !strcmp( mm.Objectives()[0].label, "A" ), "ParseWorldEntities first objective is A" );
+
+	mm.ParseWorldEntities( "{ \"classname\" \"info_bomb_target\" \"origin\" \"10 20 30\" }", sub, 3 );
+	Check( mm.NumObjectives() == 1 && Near( mm.Objectives()[0].origin.z, 30.0f ), "ParseWorldEntities info_bomb_target origin" );
+
+	mm.ParseWorldEntities( "{ \"classname\" \"info_tf_objective\" \"origin\" \"1 2 3\" \"label\" \"X\" }", sub, 3 );
+	Check( mm.NumObjectives() == 1 && !strcmp( mm.Objectives()[0].label, "X" ), "ParseWorldEntities info_tf_objective with a label" );
+
+	mm.ParseWorldEntities( "{ \"classname\" \"info_tf_objective\" \"origin\" \"1 2 3\" } { \"classname\" \"info_tf_objective\" \"origin\" \"4 5 6\" \"label\" \"Q\" } { \"classname\" \"info_bomb_target\" \"origin\" \"7 8 9\" }", sub, 3 );
+	Check( mm.NumObjectives() == 3 && !strcmp( mm.Objectives()[0].label, "A" ) && !strcmp( mm.Objectives()[1].label, "Q" ) && !strcmp( mm.Objectives()[2].label, "C" ), "ParseWorldEntities automatic lettering in lump order" );
+
+	mm.ParseWorldEntities( "{ \"classname\" \"func_bomb_target\" \"model\" \"*9\" }", sub, 3 );
+	Check( mm.NumObjectives() == 0, "ParseWorldEntities brush index out of range is skipped" );
+
+	mm.ParseWorldEntities( "{ \"classname\" \"info_bomb_target\" \"origin\" \"1 2", sub, 3 );
+	Check( mm.NumObjectives() == 0, "ParseWorldEntities malformed lump does not crash" );
+	mm.ParseWorldEntities( "{{{ \"\"\" } }", sub, 3 );
+	mm.ParseWorldEntities( "", sub, 3 );
+	mm.ParseWorldEntities( NULL, sub, 3 );
+	Check( mm.NumObjectives() == 0, "ParseWorldEntities garbage, empty and NULL text" );
+}
+
+static void TestZones( void )
+{
+	dmodel_t sub[3];
+	sub[0] = TestSubmodel( 0, 0, 0, 1, 1, 1 );
+	sub[1] = TestSubmodel( 0, 0, 0, 1000, 1000, 500 );	// big zone
+	sub[2] = TestSubmodel( 100, 100, 0, 200, 200, 100 );	// nested small zone
+
+	CMinimapZones z;
+	z.ParseWorldEntities( "{ \"classname\" \"func_tf_zone\" \"model\" \"*1\" \"zonename\" \"Yard\" } { \"classname\" \"func_tf_zone\" \"model\" \"*2\" \"zonename\" \"Shed\" }", sub, 3, Vector2D( 0, 0 ), Vector2D( 3000, 3000 ));
+	std::vector<MinimapMarker> objectives;
+
+	Check( !strcmp( z.Resolve( Vector( 500, 500, 100 ), objectives ), "Yard" ), "Resolve inside a zone" );
+	Check( !strcmp( z.Resolve( Vector( 150, 150, 50 ), objectives ), "Shed" ), "Resolve nested zones: the smallest wins" );
+
+	MinimapMarker obj;
+	memset( &obj, 0, sizeof( obj ));
+	obj.type = MinimapMarkerType::Objective;
+	obj.origin = Vector( 2500, 2500, 0 );
+	obj.label[0] = 'B';
+	objectives.push_back( obj );
+	Check( !strcmp( z.Resolve( Vector( 2400, 2500, 0 ), objectives ), "Bombsite B" ), "Resolve near an objective" );
+	Check( !strcmp( z.Resolve( Vector( 2500, 500, 0 ), objectives ), "South-East" ), "Resolve falls back to the compass sector" );
+
+	CMinimapZones none;
+	none.ParseWorldEntities( "", NULL, 0, Vector2D( 0, 0 ), Vector2D( 300, 300 ));
+	Check( !strcmp( none.Resolve( Vector( 150, 150, 0 ), std::vector<MinimapMarker>() ), "Middle" ), "Resolve without zones or objectives" );
+}
+
 static void Minimap_SelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -168,6 +295,9 @@ static void Minimap_SelfTest_f( void )
 	TestDisc();
 	TestPin();
 	TestSectors();
+	TestRadarParse();
+	TestEntityLump();
+	TestZones();
 
 	gEngfuncs.Con_Printf( "tf_minimap_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }

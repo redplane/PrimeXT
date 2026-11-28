@@ -32,11 +32,66 @@ namespace MinimapMath
 	Vector2D	PinToRim( const Vector2D &discPos, float radiusPx, float marginPx, bool *pinned );
 }
 
+#include <vector>
+
+enum class MinimapMarkerType { Teammate, SpottedEnemy, Objective };
+
+struct MinimapMarker
+{
+	MinimapMarkerType	type;
+	int			entindex;	// 0 for objectives
+	Vector			origin;
+	char			label[4];	// objective letter ("A", "B", ...), empty otherwise
+};
+
+// a func_tf_zone brush: a named box
+struct MinimapZone
+{
+	Vector	mins, maxs;
+	char	name[48];
+};
+
+#define MINIMAP_MAX_RADAR_ENTRIES	64
+#define MINIMAP_RADAR_ENTRY_SIZE	9	// short entindex, byte flags, 3 x short origin
+
 class CMinimapZones
 {
 public:
 	// 3x3 compass sector of the world rectangle ("North-West", "North", ..., "Middle")
 	static const char *SectorName( const Vector2D &p, const Vector2D &worldMins, const Vector2D &worldMaxs );
+
+	// func_tf_zone brushes (key zonename), from the BSP entity lump
+	void ParseWorldEntities( const char *entities, const dmodel_t *submodels, int numSubmodels, const Vector2D &worldMins, const Vector2D &worldMaxs );
+	// 1. the smallest zone that contains the feet, 2. "Bombsite X" within 384 units of an objective, 3. the compass sector
+	const char *Resolve( const Vector &feet, const std::vector<MinimapMarker> &objectives ) const;
+	void Reset();
+private:
+	std::vector<MinimapZone> m_zones;
+	Vector2D m_worldMins, m_worldMaxs;
+	mutable char m_name[64];
 };
+
+class CMinimapMarkers
+{
+public:
+	// objectives: func_bomb_target (*N brush, centre of its bounds), info_bomb_target, info_tf_objective (key label)
+	void ParseWorldEntities( const char *entities, const dmodel_t *submodels, int numSubmodels );
+	// TFRadar message payload: byte count, then count x (short entindex, byte flags, 3 x short origin)
+	int  ParseRadar( const byte *data, int size );
+	int  MsgFunc_TFRadar( const char *name, int size, void *buf );
+	// objectives plus the latest radar list (the PVS entity origin replaces the radar origin when it is newer)
+	void Collect( std::vector<MinimapMarker> &out ) const;
+	void Reset();
+	int  NumObjectives() const { return (int)m_objectives.size(); }
+	int  NumRadar() const { return (int)m_radar.size(); }
+	const std::vector<MinimapMarker> &Objectives() const { return m_objectives; }
+private:
+	struct RadarEntry { int entindex; int flags; Vector origin; };
+	std::vector<MinimapMarker> m_objectives;
+	std::vector<RadarEntry> m_radar;
+};
+
+extern CMinimapMarkers g_MinimapMarkers;
+extern CMinimapZones g_MinimapZones;
 
 #endif // MINIMAP_MARKERS_H

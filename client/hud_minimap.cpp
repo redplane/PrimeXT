@@ -18,6 +18,8 @@ GNU General Public License for more details.
 #include "hud.h"
 #include "utils.h"
 #include "triangleapi.h"
+#include "parsemsg.h"
+#include <vector>
 #include "gl_minimap.h"
 #include "minimap_markers.h"
 #include <math.h>
@@ -29,6 +31,8 @@ void Minimap_RegisterSelfTest( void );
 #define DISC_SEGMENTS	64
 #define MARGIN_PX	16.0f
 #define RIM_WIDTH	3.0f
+
+DECLARE_MESSAGE( m_Minimap, TFRadar )
 
 static cvar_t *tf_minimap_size = NULL;
 static cvar_t *tf_minimap_zoom = NULL;
@@ -122,6 +126,29 @@ static void Tri_Arrow( float cx, float cy, float angDeg, float size, float cr, f
 	gEngfuncs.pTriAPI->End();
 }
 
+static void Tri_Diamond( float cx, float cy, float r, float cr, float cg, float cb, float ca )
+{
+	gEngfuncs.pTriAPI->Color4f( cr, cg, cb, ca );
+	gEngfuncs.pTriAPI->Begin( TRI_QUADS );
+	Tri_Vertex( cx, cy - r );
+	Tri_Vertex( cx + r, cy );
+	Tri_Vertex( cx, cy + r );
+	Tri_Vertex( cx - r, cy );
+	gEngfuncs.pTriAPI->End();
+}
+
+// small height chevron: up when the marker is above the player, down when below
+static void Tri_Chevron( float cx, float cy, bool up )
+{
+	float d = up ? -1.0f : 1.0f;
+	gEngfuncs.pTriAPI->Color4f( 1.0f, 1.0f, 1.0f, 0.95f );
+	gEngfuncs.pTriAPI->Begin( TRI_TRIANGLES );
+	Tri_Vertex( cx, cy + d * 3.0f );
+	Tri_Vertex( cx - 3.0f, cy - d * 2.0f );
+	Tri_Vertex( cx + 3.0f, cy - d * 2.0f );
+	gEngfuncs.pTriAPI->End();
+}
+
 static int StringWidth( const char *s )
 {
 	int w = 0;
@@ -147,6 +174,7 @@ static void DrawCenteredString( float cx, float y, const char *s, int r, int g, 
 */
 int CHudMinimap::Init( void )
 {
+	HOOK_MESSAGE( TFRadar );
 	tf_minimap_size = CVAR_REGISTER( "tf_minimap_size", "0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
 	tf_minimap_zoom = CVAR_REGISTER( "tf_minimap_zoom", "1500", FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
 	tf_minimap_rotate = CVAR_REGISTER( "tf_minimap_rotate", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
@@ -271,6 +299,55 @@ static int Minimap_DrawImpl( void )
 		Tri_RadialQuad( cx, cy, ang, R - ( major ? 9.0f : 5.0f ), R - 1.0f, major ? 1.2f : 0.7f, 0.72f, 0.82f, 1.0f, major ? 0.95f : 0.6f );
 	}
 
+	// markers: teammates (blue dots), spotted enemies (orange diamonds), objectives (lettered badges).
+	// Out of range teammates and objectives are pinned to the rim, enemies are not.
+	struct Badge { float x, y; char label[4]; };
+	std::vector<Badge> badges;
+	{
+		std::vector<MinimapMarker> markers;
+		g_MinimapMarkers.Collect( markers );
+
+		for( size_t i = 0; i < markers.size(); i++ )
+		{
+			const MinimapMarker &m = markers[i];
+			Vector2D off = MinimapMath::WorldToDisc( Vector2D( m.origin.x, m.origin.y ), playerXY, theta, zoom, R );
+			float radius = m.type == MinimapMarkerType::Objective ? 8.0f : ( m.type == MinimapMarkerType::Teammate ? 3.5f : 5.0f );
+			bool pinned = false;
+			Vector2D pos = MinimapMath::PinToRim( off, R, radius + RIM_WIDTH, &pinned );
+
+			if( m.type == MinimapMarkerType::SpottedEnemy && pinned )
+				continue;
+
+			float sx = cx + pos.x, sy = cy - pos.y;
+
+			if( m.type == MinimapMarkerType::Teammate )
+			{
+				float r = pinned ? 2.5f : 3.5f;
+				Tri_FillCircle( sx, sy, r + 1.0f, 12, 0.03f, 0.04f, 0.06f, 0.95f );
+				Tri_FillCircle( sx, sy, r, 12, 0.25f, 0.55f, 1.0f, 1.0f );
+			}
+			else if( m.type == MinimapMarkerType::SpottedEnemy )
+			{
+				Tri_Diamond( sx, sy, 6.0f, 0.03f, 0.04f, 0.06f, 0.95f );
+				Tri_Diamond( sx, sy, 4.5f, 1.0f, 0.55f, 0.1f, 1.0f );
+			}
+			else
+			{
+				Tri_FillCircle( sx, sy, 9.0f, 16, 0.03f, 0.04f, 0.06f, 0.95f );
+				Tri_FillCircle( sx, sy, 7.5f, 16, 1.0f, 0.78f, 0.2f, 1.0f );
+				Badge b;
+				b.x = sx; b.y = sy;
+				Q_strncpy( b.label, m.label, sizeof( b.label ));
+				badges.push_back( b );
+			}
+
+			// height hint: the marker is more than 96 units above or below the player
+			float dz = m.origin.z - player->origin.z;
+			if( fabsf( dz ) > 96.0f )
+				Tri_Chevron( sx + radius + 4.0f, sy, dz > 0.0f );
+		}
+	}
+
 	// N/E/S/W backing quads
 	for( int i = 0; i < 4; i++ )
 	{
@@ -297,9 +374,22 @@ static int Minimap_DrawImpl( void )
 		DrawCenteredString( lx, ly - gHUD.m_scrinfo.iCharHeight * 0.5f, letters[i], north ? 255 : 220, north ? 190 : 230, north ? 60 : 255 );
 	}
 
+	// badge letters
+	for( size_t i = 0; i < badges.size(); i++ )
+		DrawCenteredString( badges[i].x, badges[i].y - gHUD.m_scrinfo.iCharHeight * 0.5f, badges[i].label, 20, 20, 30 );
+
+	// zone name, resolved at 4 Hz
 	{
-		const Vector2D worldMaxXY = g_Minimap.GetWorldMaxXY();
-		const char *zone = CMinimapZones::SectorName( playerXY, frame.worldMins, worldMaxXY );
+		static char zone[64] = "";
+		static float nextResolve = 0.0f;
+		float now = gEngfuncs.GetClientTime();
+		if( now >= nextResolve || now < nextResolve - 1.0f )
+		{
+			nextResolve = now + 0.25f;
+			const char *name = g_MinimapZones.Resolve( Vector( player->origin.x, player->origin.y, feetZ ), g_MinimapMarkers.Objectives( ));
+			Q_strncpy( zone, name, sizeof( zone ));
+		}
+
 		char label[96];
 		Q_snprintf( label, sizeof( label ), "%s \xB7 %s %03d\xB0", zone, MinimapMath::Cardinal8( viewBearing ), (int)( viewBearing + 0.5f ) % 360 );
 		DrawCenteredString( cx, cy + R + RIM_WIDTH + 4.0f, label, 220, 230, 255 );
@@ -332,4 +422,9 @@ int CHudMinimap::Draw( float flTime )
 	}
 
 	return result;
+}
+
+int CHudMinimap::MsgFunc_TFRadar( const char *pszName, int iSize, void *pbuf )
+{
+	return g_MinimapMarkers.MsgFunc_TFRadar( pszName, iSize, pbuf );
 }

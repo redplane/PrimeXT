@@ -413,6 +413,7 @@ public:
 	int VidInit( void );
 	int Draw( float flTime );
 	void Reset( void );
+	int MsgFunc_TFRadar( const char *pszName, int iSize, void *pbuf );
 };
 
 //

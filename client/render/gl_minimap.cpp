@@ -222,12 +222,27 @@ void CMinimapBaker::OnWorldLoaded( void )
 	}
 
 	ComputeFrame();
+
+	// objectives and zones come from the BSP entity lump (no network message needed)
+	g_MinimapMarkers.ParseWorldEntities( worldmodel->entities, worldmodel->submodels, worldmodel->numsubmodels );
+	g_MinimapZones.ParseWorldEntities( worldmodel->entities, worldmodel->submodels, worldmodel->numsubmodels,
+		Vector2D( worldmodel->mins.x, worldmodel->mins.y ), Vector2D( worldmodel->maxs.x, worldmodel->maxs.y ));
+
+	if( Minimap_LogEnabled( ))
+	{
+		const std::vector<MinimapMarker> &obj = g_MinimapMarkers.Objectives();
+		ALERT( at_console, "Minimap: %i objective(s) in the entity lump\n", (int)obj.size( ));
+		for( size_t i = 0; i < obj.size(); i++ )
+			ALERT( at_console, "Minimap: objective %s at (%.0f %.0f %.0f)\n", obj[i].label, obj[i].origin.x, obj[i].origin.y, obj[i].origin.z );
+	}
 	m_bHasWorld = true;
 	m_fullQueued = true;
 }
 
 void CMinimapBaker::OnWorldFreed( void )
 {
+	g_MinimapMarkers.Reset();
+	g_MinimapZones.Reset();
 	FreeSlices();
 	FreeComposeShader();
 	m_scratch.Free();
