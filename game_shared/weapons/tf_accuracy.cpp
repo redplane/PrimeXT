@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_accuracy.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
+#include "weapons/awp.h"
 #include <math.h>
 
 namespace tf_accuracy
@@ -56,11 +57,25 @@ constexpr Profile kColtPython = {
 	"Colt Python"
 };
 
+// AWP (P11o). Fixed archetype: a constant cone per tier, no sustained term. [RGD] wpn_awp.cpp:97-116 PrimaryAttack, scoped values:
+// in the air 0.85; above 140 u/s 0.25; above 10 u/s 0.1; ducking 0.0; standing 0.001. TF blends standing/ducking -> moving by SpeedBlend (1..250 u/s)
+// instead of CS's steps (the deviation every P10a weapon has). Unscoped (Secondary tiers) = scoped + 0.08, [RGD] wpn_awp.cpp:133-137
+// (tf_scope::AccuracyMode picks Primary when zoomed, Secondary otherwise).
+constexpr Profile kAWP = {
+	ProfileKind::Fixed,
+	{ 0.85f, 0.25f, 0.0f, 0.001f },	// primary (scoped): air, moving, ducking, standing
+	{ 0.93f, 0.33f, 0.08f, 0.081f },	// secondary (unscoped): + 0.08
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"AWP"
+};
+
 // Profile registry: one row per bullet weapon. Adding a weapon = add its Profile above and one row here.
 struct RegistryEntry { int weaponId; const Profile *profile; };
 constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_HKUSP, &kUSP },
 	{ WEAPON_COLTPYTHON, &kColtPython },
+	{ WEAPON_AWP, &kAWP },
 };
 
 float Clampf( float v, float lo, float hi ) { return v < lo ? lo : ( v > hi ? hi : v ); }

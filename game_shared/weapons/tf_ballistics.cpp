@@ -20,6 +20,8 @@ const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_45ACP, 34, 0.79f, 4096.0f, "USP .45 ACP" },
 	// Colt Python .357 (CS Desert Eagle values): [RGD] weapons.h DEAGLE_DAMAGE 54, DEAGLE_RANGE_MODIFER 0.81, distance 4096
 	{ BULLET_PLAYER_357MAG, 54, 0.81f, 4096.0f, "Colt Python .357" },
+	// AWP .338 Lapua Magnum: [RGD] weapons.h AWP_DAMAGE 115, AWP_RANGE_MODIFER 0.99, wpn_awp.cpp FireBullets3 distance 8192 (penetration 3 is not modelled)
+	{ BULLET_PLAYER_338MAG, 115, 0.99f, 8192.0f, "AWP .338" },
 };
 }
 

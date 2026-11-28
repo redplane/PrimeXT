@@ -159,6 +159,14 @@ static void TestVisibility( void )
 	s = ok; s.zoomed = true; s.hasZoomSprite = true; Check( ComputeVisibility( s ) == Visibility::StockZoom, "Visibility zoomed with sprite -> StockZoom" );
 	s = ok; s.zoomed = true; s.hasZoomSprite = false; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility zoomed without sprite -> Hidden" );
 	s = ok; s.zoomed = true; s.hasZoomSprite = true; s.dead = true; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility zoomed and dead -> Hidden" );
+	// P11o: a sniper weapon shows no dynamic crosshair while not zoomed
+	s = ok; s.hipHidden = true; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility hipHidden and not zoomed -> Hidden" );
+	s = ok; s.hipHidden = true; s.zoomed = true; s.hasZoomSprite = false; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility hipHidden and zoomed without a zoom sprite -> Hidden" );
+	s = ok; s.hipHidden = false; Check( ComputeVisibility( s ) == Visibility::Dynamic, "Visibility hipHidden false -> Dynamic as before" );
+	// P11o (human 2026-11-29): while the scope is shown no stock or dynamic crosshair is drawn, whatever else is set
+	s = ok; s.scopeActive = true; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility scopeActive -> Hidden" );
+	s = ok; s.scopeActive = true; s.zoomed = true; s.hasZoomSprite = true; Check( ComputeVisibility( s ) == Visibility::Hidden, "Visibility scopeActive and a zoom sprite -> Hidden (never the stock crosshair)" );
+	s = ok; s.scopeActive = false; Check( ComputeVisibility( s ) == Visibility::Dynamic, "Visibility scopeActive false -> Dynamic as before" );
 }
 
 static LocalAccuracySample Sample( int weapon, bool predicted, unsigned counter, int shots, double t, float lastSpread )

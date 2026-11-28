@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
+#include "weapons/awp.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_accuracy.h"
 #include "tracer_math.h"
@@ -150,11 +151,11 @@ static void TestAmmo( void )
 	const tf_ammo::AmmoType *byId = tf_ammo::ById( 16 );
 	Check( byId && !strcmp( byId->name, "45acp" ), "tf_ammo::ById 16 -> 45acp" );
 	bool noneElse = true;
-	const int others[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 18, 32, -1 };
+	const int others[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 19, 32, -1 };
 	for( int i = 0; i < (int)( sizeof( others ) / sizeof( others[0] )); i++ )
 		if( tf_ammo::ById( others[i] ) != NULL )
 			noneElse = false;
-	Check( noneElse, "tf_ammo::ById 0, 1..12 (old HL range), 15, 18, 32, -1 -> nullptr" );
+	Check( noneElse, "tf_ammo::ById 0, 1..12 (old HL range), 15, 19, 32, -1 -> nullptr" );
 
 	bool integrity = tf_ammo::Count() > 0;
 	for( int i = 0; i < tf_ammo::Count(); i++ )
@@ -487,8 +488,8 @@ static void TestColtPython( void )
 		&& !strcmp( a->displayName, ".357 Magnum" ), "tf_ammo::ByName 357mag / 357MAG -> id 17, max 36, pickup 6, ammo_357mag, .357 Magnum" );
 	Check( tf_ammo::ByName( "357" ) == NULL && tf_ammo::ByName( ".357" ) == NULL, "tf_ammo::ByName 357 and .357 -> nullptr" );
 	const tf_ammo::AmmoType *i17 = tf_ammo::ById( 17 ), *i16 = tf_ammo::ById( 16 );
-	Check( i17 && !strcmp( i17->name, "357mag" ) && i16 && !strcmp( i16->name, "45acp" ) && tf_ammo::ById( 18 ) == NULL, "tf_ammo::ById 17 -> 357mag, 16 -> 45acp, 18 -> nullptr" );
-	Check( tf_ammo::Count() == 2, "tf_ammo has two rows (the integrity loop covers both)" );
+	Check( i17 && !strcmp( i17->name, "357mag" ) && i16 && !strcmp( i16->name, "45acp" ) && tf_ammo::ById( 19 ) == NULL, "tf_ammo::ById 17 -> 357mag, 16 -> 45acp, 19 -> nullptr" );
+	Check( tf_ammo::Count() == 3, "tf_ammo has three rows (the integrity loop covers all three)" );
 
 	const tf_ballistics::BulletDef *d = tf_ballistics::GetBulletDef( BULLET_PLAYER_357MAG );
 	Check( d && d->baseDamage == 54 && Near( d->rangeModifier, 0.81f ) && Near( d->maxDistance, 4096.0f ), "GetBulletDef 357MAG -> 54 / 0.81 / 4096" );
@@ -520,6 +521,52 @@ static void TestColtPython( void )
 		&& tf_reload::ReloadTarget( 6, false, 3 ) == 6, "Colt reload math: clip 0 / 3 / 6 with reserve 36 -> load 6 / 3 / 0, never 7" );
 	Check( tf_map_filter::Find( "weapon_coltpython" ) == NULL && tf_map_filter::Find( "ammo_357mag" ) == NULL && tf_map_filter::Find( "ammo_357" ) != NULL,
 		"Find: weapon_coltpython and ammo_357mag are not filtered; the removed ammo_357 still is" );
+}
+
+// P11o: the AWP and the .338 Lapua Magnum
+static void TestAWP( void )
+{
+	const tf_ammo::AmmoType *a = tf_ammo::ByName( "338mag" ), *b = tf_ammo::ByName( "338MAG" );
+	Check( a && a == b && a->id == 18 && a->maxCarry == 30 && a->pickupAmount == 10 && !strcmp( a->pickupClass, "ammo_338mag" )
+		&& !strcmp( a->displayName, ".338 Lapua Magnum" ), "tf_ammo::ByName 338mag / 338MAG -> id 18, max 30, pickup 10, ammo_338mag, .338 Lapua Magnum" );
+	Check( tf_ammo::ByName( "338" ) == NULL && tf_ammo::ByName( ".338" ) == NULL, "tf_ammo::ByName 338 and .338 -> nullptr" );
+	const tf_ammo::AmmoType *i18 = tf_ammo::ById( 18 ), *i17 = tf_ammo::ById( 17 );
+	Check( i18 && !strcmp( i18->name, "338mag" ) && i17 && !strcmp( i17->name, "357mag" ), "tf_ammo::ById 18 -> 338mag, 17 still 357mag" );
+
+	const tf_ballistics::BulletDef *d = tf_ballistics::GetBulletDef( BULLET_PLAYER_338MAG );
+	Check( d && d->baseDamage == 115 && Near( d->rangeModifier, 0.99f ) && Near( d->maxDistance, 8192.0f ), "GetBulletDef 338MAG -> 115 / 0.99 / 8192" );
+	if( d )
+	{
+		Check( tf_ballistics::DamageAtDistance( *d, 0 ) == 115 && tf_ballistics::DamageAtDistance( *d, 250 ) == 114
+			&& tf_ballistics::DamageAtDistance( *d, 500 ) == 113 && tf_ballistics::DamageAtDistance( *d, 1000 ) == 112, "AWP DamageAtDistance 0 / 250 / 500 / 1000 -> 115 / 114 / 113 / 112" );
+		Check( tf_ballistics::DamageAtDistance( *d, 2000 ) == 110 && tf_ballistics::DamageAtDistance( *d, 4096 ) == 105
+			&& tf_ballistics::DamageAtDistance( *d, 8192 ) == 97 && tf_ballistics::DamageAtDistance( *d, -1 ) == 115, "AWP DamageAtDistance 2000 / 4096 / 8192 / negative -> 110 / 105 / 97 / 115" );
+	}
+
+	Check( !strcmp( TF_WEAPON_MODEL( "awp", "v" ), "models/weapons/awp/v_awp.mdl" )
+		&& !strcmp( TF_WEAPON_SOUND( "awp", "zoom" ), "weapons/awp/zoom_awp.wav" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( "awp" ), "weapons/awp/awp.wav" )
+		&& !strcmp( TF_AMMO_SHELL( "338mag" ), "models/ammo/338mag/shell_338mag.mdl" )
+		&& !strcmp( TF_AMMO_MODEL( "338mag" ), "models/ammo/338mag/w_338mag.mdl" ), "AWP asset path macros expand as the convention says (TF_AMMO_SHELL included)" );
+	Check( sizeof( TF_WEAPON_MODEL( "awp", "v" )) < 64 && sizeof( TF_WEAPON_MODEL( "awp", "p" )) < 64 && sizeof( TF_WEAPON_MODEL( "awp", "w" )) < 64
+		&& sizeof( TF_WEAPON_SOUND( "awp", "zoom" )) < 64 && sizeof( TF_WEAPON_SOUND( "awp", "dryfire" )) < 64
+		&& sizeof( TF_AMMO_SHELL( "338mag" )) < 64 && sizeof( TF_AMMO_MODEL( "338mag" )) < 64 && sizeof( "models/ammo/338mag/w_338magT.mdl" ) < 64
+		&& sizeof( "sprites/weapons/awp/select-active_awp.spr" ) < 64, "every AWP and 338mag path is shorter than MAX_QPATH (64), including the T.mdl name" );
+
+	const tf_weapon_registry::WeaponEntry *e1 = tf_weapon_registry::FindByCode( "awp" ), *e2 = tf_weapon_registry::FindByCode( "AWP" ), *e3 = tf_weapon_registry::Resolve( "weapon_awp" );
+	Check( e1 && e1 == e2 && e1 == e3 && e1->weaponId == WEAPON_AWP && !strcmp( e1->classname, "weapon_awp" ), "registry: FindByCode awp / AWP, Resolve weapon_awp -> the AWP row (id 18)" );
+
+	static_assert( !AWP_CHAMBER && AWP_EJECTS_SHELLS && AWP_MAX_CLIP == 10, "the AWP has no chamber, ejects shells and has 10 rounds" );
+	Check( AWP_CHAMBER == false && AWP_EJECTS_SHELLS == true && AWP_MAX_CLIP == 10 && AWP_SHOOT1 == 1 && AWP_RELOAD == 4 && AWP_DRAW == 5 && WEAPON_AWP == 18
+		&& AWP_SPEED_PENALTY == 40.0f && AWP_SPEED_PENALTY_ZOOM == 100.0f, "AWP constants: no chamber, shells, 10 rounds, SHOOT1 1, RELOAD 4, DRAW 5, id 18, penalty 40 / 100" );
+	Check( tf_reload::RoundsToLoad( 10, false, 0, 30 ) == 10 && tf_reload::RoundsToLoad( 10, false, 4, 30 ) == 6 && tf_reload::RoundsToLoad( 10, false, 10, 30 ) == 0
+		&& tf_reload::ReloadTarget( 10, false, 4 ) == 10, "AWP reload math: clip 0 / 4 / 10 with reserve 30 -> load 10 / 6 / 0, never 11" );
+
+	Check( awp::SpeedPenaltyFor( false ) == 40.0f && awp::SpeedPenaltyFor( true ) == 100.0f, "awp::SpeedPenaltyFor false -> 40, true -> 100" );
+	Check( tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( false )) == 210.0f && tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( true )) == 150.0f
+		&& tf_speed::SpeedFromPenalty( AWP_SPEED_PENALTY_ZOOM ) > tf_speed::kMinMaxSpeed, "AWP speed through P11p: penalty 40 -> 210, 100 -> 150, above the floor 120" );
+
+	Check( tf_map_filter::Find( "weapon_awp" ) == NULL && tf_map_filter::Find( "ammo_338mag" ) == NULL, "Find: weapon_awp and ammo_338mag are not filtered" );
 }
 
 // P11j: the weapon code registry and the give decision
@@ -682,6 +729,8 @@ static void TestBoxFate( void )
 			models = models && sizeof( TF_WEAPON_MODEL( HKUSP_CODE, "w" )) > 1;
 		else if( !strcmp( code, COLTPYTHON_CODE ))
 			models = models && sizeof( TF_WEAPON_MODEL( COLTPYTHON_CODE, "w" )) > 1;
+		else if( !strcmp( code, AWP_CODE ))
+			models = models && sizeof( TF_WEAPON_MODEL( AWP_CODE, "w" )) > 1;	// P11o: extends this existing guard for the AWP; approved by the human 2026-11-29 (a fifth existing-test change beyond OQ-W14)
 		else
 			models = false;	// a new weapon must be added here
 	}
@@ -772,6 +821,7 @@ static void WeaponsSelfTest_f( void )
 	TestReload();
 	TestShells();
 	TestColtPython();
+	TestAWP();
 	TestGive();
 	TestFilteredRows();
 	TestAllowList();

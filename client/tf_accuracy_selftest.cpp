@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_accuracy.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
+#include "weapons/awp.h"
 #include <math.h>
 #include <string.h>
 
@@ -115,9 +116,9 @@ static void TestGetProfile( void )
 {
 	bool othersNull = true;
 	for( int i = 0; i < 32; i++ )
-		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && GetProfile( i ) != NULL )
+		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && GetProfile( i ) != NULL )
 			othersNull = false;
-	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP) and 26 (Colt Python)" );
+	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 18 (AWP) and 26 (Colt Python)" );
 	const Profile *usp = GetProfile( WEAPON_HKUSP );
 	Check( usp && usp->kind == ProfileKind::Pistol && !strcmp( usp->csName, "USP" ), "GetProfile 16 -> the USP, Pistol archetype" );
 	Check( GetProfile( -1 ) == NULL && GetProfile( MAX_WEAPONS ) == NULL, "GetProfile -1 and MAX_WEAPONS -> nullptr" );
@@ -602,6 +603,36 @@ static void TestHelpers( void )
 		&& !strcmp( TierName( DUCK ), "duck" ) && !strcmp( TierName( STILL ), "stand" ) && !strcmp( TierName( slow ), "stand" ), "TierName all tiers" );
 }
 
+// P11o: the AWP profile (Fixed archetype; the Primary tiers are the scoped values, the Secondary tiers the unscoped ones = scoped + 0.08)
+static void TestAWP( void )
+{
+	const Profile *pp = GetProfile( WEAPON_AWP );
+	Check( pp && pp->kind == ProfileKind::Fixed && !strcmp( pp->csName, "AWP" ), "GetProfile 18 -> the AWP, Fixed archetype" );
+	if( !pp )
+		return;
+	const Profile &a = *pp;
+	State s;
+	ResetState( a, s );
+	const Movement WALK125 = { true, false, 125.0f };
+	const Movement RUN150 = { true, false, 150.0f };
+	const Movement RUN210 = { true, false, 210.0f };
+	Check( Near( NextSpread( a, FireMode::Primary, s, STILL ), 0.001f ) && Near( NextSpread( a, FireMode::Primary, s, DUCK ), 0.0f )
+		&& Near( NextSpread( a, FireMode::Primary, s, RUN ), 0.25f ) && Near( NextSpread( a, FireMode::Primary, s, AIR ), 0.85f ), "AWP scoped: stand 0.001, duck 0.0, run 0.25, air 0.85" );
+	Check( Near( NextSpread( a, FireMode::Primary, s, WALK125 ), 0.1250f ) && Near( NextSpread( a, FireMode::Primary, s, RUN150 ), 0.1500f ), "AWP scoped: walking 125 u/s 0.1250, scoped top speed 150 u/s 0.1500" );
+	Check( Near( NextSpread( a, FireMode::Secondary, s, STILL ), 0.081f ) && Near( NextSpread( a, FireMode::Secondary, s, DUCK ), 0.08f )
+		&& Near( NextSpread( a, FireMode::Secondary, s, RUN ), 0.33f ) && Near( NextSpread( a, FireMode::Secondary, s, AIR ), 0.93f ), "AWP unscoped: stand 0.081, duck 0.08, run 0.33, air 0.93" );
+	Check( Near( NextSpread( a, FireMode::Secondary, s, WALK125 ), 0.2050f ) && Near( NextSpread( a, FireMode::Secondary, s, RUN210 ), 0.2900f ), "AWP unscoped: walking 125 u/s 0.2050, unscoped top speed 210 u/s 0.2900" );
+	bool plus008 = true;
+	const Movement all[] = { STILL, DUCK, AIR };
+	for( const Movement &m : all )
+		if( !Near( NextSpread( a, FireMode::Secondary, s, m ) - NextSpread( a, FireMode::Primary, s, m ), 0.08f, 1e-4f ))
+			plus008 = false;
+	Check( plus008, "AWP unscoped = scoped + 0.08 for stand, duck and air" );
+	for( int i = 0; i < 5; i++ )
+		ConsumeShot( a, FireMode::Primary, s, STILL );
+	Check( Near( NextSpread( a, FireMode::Primary, s, STILL ), 0.001f ) && Near( NextSpread( a, FireMode::Secondary, s, RUN ), 0.33f ), "AWP spread is unchanged after 5 consumed shots (no burst term)" );
+}
+
 static void AccuracySelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -616,6 +647,7 @@ static void AccuracySelfTest_f( void )
 	TestHelpers();
 	TestUSP();
 	TestColtPython();
+	TestAWP();
 	gEngfuncs.Con_Printf( "tf_accuracy_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

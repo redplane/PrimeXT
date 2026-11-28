@@ -44,6 +44,7 @@
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_ballistics.h"
 #include "weapons/tf_speed.h"
+#include "weapons/tf_scope.h"
 
 // #define DUCKFIX
 
@@ -2374,7 +2375,10 @@ void CBasePlayer::PostThink()
 		if ( maxspeed != pev->maxspeed )
 		{
 			g_engfuncs.pfnSetClientMaxspeed( edict(), maxspeed );
-			ALERT( at_aiconsole, "TFSPEED max=%g penalty=%g weapon=%d\n", maxspeed, penalty, weaponId );
+			if ( tf_scope::GetScope( weaponId ))
+				ALERT( at_aiconsole, "TFSPEED max=%g penalty=%g weapon=%d zoomed=%d\n", maxspeed, penalty, weaponId, tf_scope::IsZoomedFov( pev->fov ) ? 1 : 0 );	// P11o
+			else
+				ALERT( at_aiconsole, "TFSPEED max=%g penalty=%g weapon=%d\n", maxspeed, penalty, weaponId );
 		}
 	}
 

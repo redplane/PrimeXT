@@ -1,0 +1,262 @@
+/*
+scope_selftest.cpp - tf_scope_selftest console command (Tactical Force P11o)
+Compiled only when TF_DEV_TESTS is defined (never in release builds). Prints PASS or FAIL per case and a summary line.
+Exercises the pure scope data (tf_scope), the blur and layout maths (scope_math) and the delayed shell queue.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#ifdef TF_DEV_TESTS
+
+#include "hud.h"
+#include "utils.h"
+#include "scope_math.h"
+#include "tf_delayed_shells.h"
+#include "weapons/tf_scope.h"
+#include "weapons/awp.h"
+#include "weapons/hk_usp.h"
+#include "weapons/colt_python.h"
+#include <limits>
+#include <math.h>
+#include <string.h>
+
+static int g_passed, g_failed;
+
+static void Check( bool ok, const char *name )
+{
+	if( ok ) { g_passed++; gEngfuncs.Con_Printf( "PASS %s\n", name ); }
+	else { g_failed++; gEngfuncs.Con_Printf( "FAIL %s\n", name ); }
+}
+
+static bool Near( float a, float b, float eps = 0.0001f ) { return fabsf( a - b ) <= eps; }
+
+static void TestScope( void )
+{
+	using namespace tf_scope;
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+
+	const ScopeDef *s = GetScope( WEAPON_AWP );
+	Check( s && s->weaponId == 18 && s->zoomFov == 40 && s->hideHipCrosshair && s->hideViewModelZoomed && s->resumeAfterShot && Near( s->blurTapPx, 1.5f ),
+		"GetScope 18 -> FOV 40, hides hip crosshair and view model, resumes after a shot, 1.5 px tap" );
+	Check( GetScope( WEAPON_HKUSP ) == NULL && GetScope( WEAPON_COLTPYTHON ) == NULL && GetScope( 0 ) == NULL && GetScope( -1 ) == NULL && GetScope( 99 ) == NULL,
+		"GetScope 16 / 26 / 0 / -1 / 99 -> nullptr" );
+
+	Check( !IsZoomedFov( 0.0f ) && !IsZoomedFov( 90.0f ) && !IsZoomedFov( 120.0f ) && !IsZoomedFov( -5.0f ) && !IsZoomedFov( nan ), "IsZoomedFov 0, 90, 120, -5, NaN -> false" );
+	Check( IsZoomedFov( 40.0f ) && IsZoomedFov( 10.0f ) && IsZoomedFov( 89.9f ), "IsZoomedFov 40, 10, 89.9 -> true" );
+	Check( ToggleFov( 0.0f, 40 ) == 40.0f && ToggleFov( 90.0f, 40 ) == 40.0f && ToggleFov( 40.0f, 40 ) == 0.0f && ToggleFov( 10.0f, 40 ) == 0.0f,
+		"ToggleFov 0 -> 40, 90 -> 40, 40 -> 0, 10 -> 0 (never a second level)" );
+
+	using tf_accuracy::FireMode;
+	Check( AccuracyMode( WEAPON_AWP, false, true ) == FireMode::Primary && AccuracyMode( WEAPON_AWP, true, true ) == FireMode::Primary, "AccuracyMode AWP zoomed -> Primary" );
+	Check( AccuracyMode( WEAPON_AWP, false, false ) == FireMode::Secondary && AccuracyMode( WEAPON_AWP, true, false ) == FireMode::Secondary, "AccuracyMode AWP not zoomed -> Secondary (also with secondaryHeld)" );
+	Check( AccuracyMode( WEAPON_HKUSP, true, false ) == FireMode::Secondary && AccuracyMode( WEAPON_HKUSP, false, false ) == FireMode::Primary
+		&& AccuracyMode( WEAPON_HKUSP, false, true ) == FireMode::Primary, "AccuracyMode USP: secondaryHeld -> Secondary, otherwise Primary (zoom ignored)" );
+
+	const tf_accuracy::Movement still = { true, false, 0.0f }, duckStill = { true, true, 0.0f }, duckRun = { true, true, 200.0f }, edge = { true, false, 10.0f };
+	const tf_accuracy::Movement over = { true, false, 10.1f }, scopedMax = { true, false, 150.0f }, run = { true, false, 250.0f };
+	const tf_accuracy::Movement airStill = { false, false, 0.0f }, airDuck = { false, true, 0.0f };
+	Check( IsSteady( still ) && IsSteady( duckStill ) && IsSteady( duckRun ) && IsSteady( edge ), "IsSteady: still standing, still ducking, ducking at 200 u/s, standing at exactly 10 -> true" );
+	Check( !IsSteady( over ) && !IsSteady( scopedMax ) && !IsSteady( run ) && !IsSteady( airStill ) && !IsSteady( airDuck ),
+		"IsSteady: standing at 10.1, 150, 250, airborne still, airborne ducking -> false" );
+}
+
+static void TestScopeMath( void )
+{
+	using namespace scope_math;
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	const float tf = 0.15f;
+
+	Check( StepBlurAmount( 1.0f, false, false, 0.016f, tf ) == 0.0f && StepBlurAmount( 0.4f, false, true, 0.0f, tf ) == 0.0f, "StepBlurAmount: not zoomed -> 0 at once" );
+	Check( Near( StepBlurAmount( 1.0f, true, true, 0.075f, tf ), 0.5f ) && StepBlurAmount( 1.0f, true, true, 1.0f, tf ) == 0.0f, "StepBlurAmount: zoomed steady from 1: 0.075 s -> 0.5, 1 s -> 0 (floor)" );
+	Check( Near( StepBlurAmount( 0.0f, true, false, 0.075f, tf ), 0.5f ) && StepBlurAmount( 0.0f, true, false, 1.0f, tf ) == 1.0f, "StepBlurAmount: zoomed moving from 0: 0.075 s -> 0.5, 1 s -> 1 (cap)" );
+	Check( StepBlurAmount( 0.3f, true, false, 0.0f, tf ) == 0.3f && StepBlurAmount( 0.3f, true, false, -1.0f, tf ) == 0.3f && StepBlurAmount( 0.3f, true, false, nan, tf ) == 0.3f
+		&& StepBlurAmount( 0.3f, true, true, std::numeric_limits<float>::infinity(), tf ) == 0.3f, "StepBlurAmount: dt 0, -1, NaN, inf -> unchanged" );
+	Check( StepBlurAmount( 0.3f, true, false, 0.016f, 0.0f ) == 1.0f && StepBlurAmount( 0.7f, true, true, 0.016f, 0.0f ) == 0.0f, "StepBlurAmount: fade time 0 jumps to the target" );
+	Check( StepBlurAmount( nan, true, false, 0.0f, tf ) == 0.0f && StepBlurAmount( 5.0f, true, false, 0.0f, tf ) == 1.0f, "StepBlurAmount: a NaN amount counts as 0, an amount above 1 is clamped" );
+	float a = 0.0f, b = 0.0f;
+	a = StepBlurAmount( a, true, false, 0.06f, tf );
+	for( int i = 0; i < 10; i++ )
+		b = StepBlurAmount( b, true, false, 0.006f, tf );
+	Check( Near( a, b, 1e-5f ), "StepBlurAmount: 1 x 0.06 s equals 10 x 0.006 s (frame-rate independent)" );
+
+	Check( BlurLevel( 0.0f ) == 0 && BlurLevel( 1.0f ) == kBlurLevels - 1 && BlurLevel( 0.5f ) == 3 && BlurLevel( 0.1f ) == 1 && BlurLevel( 0.09f ) == 0,
+		"BlurLevel: 0 -> 0, 1 -> the last level, 0.5 -> 3, rounded" );
+	Check( BlurLevel( -1.0f ) == 0 && BlurLevel( 7.0f ) == kBlurLevels - 1 && BlurLevel( nan ) == 0 && BlurLevel( std::numeric_limits<float>::infinity() ) == 0,
+		"BlurLevel: below 0 -> 0, above 1 -> the last level, NaN and inf -> 0" );
+	Check( Near( SigmaFraction( 1.5f ) * 1080.0f, 5.0f ) && Near( SigmaFraction( 3.0f ) * 1080.0f, 10.0f ) && SigmaFraction( 0.0f ) == 0.0f
+		&& SigmaFraction( -2.0f ) == 0.0f && SigmaFraction( nan ) == 0.0f, "SigmaFraction: the table tap 1.5 -> 5 px at 1080 lines, scales with the tap, non-positive or NaN -> 0" );
+	Check( Near( BlurFeather( 5.0f / 1080.0f ), 0.01667f, 1e-4f ) && BlurFeather( 0.0f ) == 0.0f && BlurFeather( nan ) == 0.0f, "BlurFeather: 5 px at 1080 lines -> 0.0167 unit, 0 -> 0" );
+
+	// BlurAlpha: a gaussian of an 8 bit mask
+	unsigned char src[9 * 9], dst[9 * 9], tmp[9 * 9];
+	memset( src, 0, sizeof( src ));
+	src[4 * 9 + 4] = 255;
+	Check( BlurAlpha( src, dst, tmp, 9, 9, 0.0f ) && !memcmp( src, dst, sizeof( src )), "BlurAlpha: sigma 0 copies" );
+	Check( BlurAlpha( src, dst, tmp, 9, 9, nan ) && !memcmp( src, dst, sizeof( src )), "BlurAlpha: NaN sigma copies" );
+	Check( BlurAlpha( src, dst, tmp, 9, 9, 1.0f ) && dst[4 * 9 + 4] < 255 && dst[4 * 9 + 4] > dst[4 * 9 + 5] && dst[4 * 9 + 5] > 0 && dst[4 * 9 + 5] == dst[4 * 9 + 3]
+		&& dst[3 * 9 + 4] == dst[5 * 9 + 4], "BlurAlpha: a single pixel spreads, symmetrically, and its peak drops" );
+	memset( src, 200, sizeof( src ));
+	Check( BlurAlpha( src, dst, tmp, 9, 9, 2.0f ) && dst[0] == 200 && dst[4 * 9 + 4] == 200 && dst[80] == 200, "BlurAlpha: a flat mask stays flat (clamped edges)" );
+	Check( !BlurAlpha( src, dst, tmp, 0, 9, 1.0f ) && !BlurAlpha( src, dst, tmp, 9, -1, 1.0f ) && !BlurAlpha( NULL, dst, tmp, 9, 9, 1.0f ), "BlurAlpha: a non-positive size or nullptr -> false" );
+
+	// opacity floor (human change 2026-11-29): a drawn pixel never gets less opaque than 0.25 while it blurs
+	Check( kMinOpacity == 0.25f && kMinOpacityByte == 64 && (float)kMinOpacityByte / 255.0f >= kMinOpacity, "opacity floor: 0.25 = 64 / 255, never below" );
+	bool floorHolds = true, cleanStaysClean = true, maxKept = true;	// cleanStaysClean: a clear pixel only ever gets the blurred halo
+	for( int sharp = 0; sharp <= 255; sharp += 5 )
+	{
+		for( int blurred = 0; blurred <= 255; blurred += 5 )
+		{
+			for( float t = -0.5f; t <= 1.5f; t += 0.05f )
+			{
+				const int v = BlendBlurredAlpha( (unsigned char)sharp, (unsigned char)blurred, t );
+				const int fl = sharp < kMinOpacityByte ? sharp : kMinOpacityByte;
+				if( v < fl )
+					floorHolds = false;
+				if( sharp == 0 && v > blurred )
+					cleanStaysClean = false;
+				if( sharp == 255 && v < 64 )
+					maxKept = false;
+			}
+		}
+	}
+	Check( floorHolds, "BlendBlurredAlpha: sweep over sharp, blurred and t -> never below min( sharp, 64 )" );
+	Check( cleanStaysClean, "BlendBlurredAlpha: a clear pixel (sharp 0) never gets more than the blurred value (0 stays 0)" );
+	Check( maxKept, "BlendBlurredAlpha: an opaque pixel (sharp 255) keeps at least 0.25 for any blurred value and any t" );
+	Check( BlendBlurredAlpha( 255, 255, 0.5f ) == 255 && BlendBlurredAlpha( 255, 0, 0.0f ) == 255 && BlendBlurredAlpha( 255, 0, 1.0f ) == 64 && BlendBlurredAlpha( 100, 200, 0.5f ) == 150
+		&& BlendBlurredAlpha( 255, 0, nan ) == 255, "BlendBlurredAlpha: t 0 = sharp, a fully faded opaque pixel -> 64, plain lerp above the floor, NaN t = sharp" );
+	// the full chain a fading overlay goes through: the amount over time, then the level, then the alpha of an opaque reticle pixel
+	bool chainOk = true;
+	for( float fade = 0.01f; fade <= 1.0f; fade += 0.03f )
+	{
+		float amount = 0.0f;
+		for( int i = 0; i < 400; i++ )
+		{
+			amount = StepBlurAmount( amount, true, ( i / 40 ) % 2 == 0, 0.016f, fade );
+			const float t = (float)BlurLevel( amount ) / (float)( kBlurLevels - 1 );
+			if( BlendBlurredAlpha( 255, 0, t ) < 64 )
+				chainOk = false;
+		}
+	}
+	Check( chainOk, "overlay chain: sweep over fade time and a toggling moving state -> an opaque pixel is never below 0.25" );
+	// the black surround stays fully opaque at every blur size: nothing outside the circle (d >= 1.03) is ever see-through
+	bool surroundOpaque = true;
+	for( float feather = 0.002f; feather <= 0.04f; feather += 0.002f )
+		for( float d = 1.03f; d < 1.6f; d += 0.01f )
+			if( BlurredMaskAlpha( d, 0.0f, 0.006f, feather ) != 255.0f || BlurredMaskAlpha( 0.0f, -d, 0.006f, feather ) != 255.0f )
+				surroundOpaque = false;
+	Check( surroundOpaque, "BlurredMaskAlpha: beyond the circle (d >= 1.03) the surround stays fully black for every blur feather" );
+	Check( BlurredMaskAlpha( 0.5f, 0.0f, 0.006f, 0.02f ) == 0.0f && BlurredMaskAlpha( 0.9f, 0.0f, 0.006f, 0.0167f ) == 0.0f, "BlurredMaskAlpha: well inside the circle stays clear" );
+	Check( BlurredMaskAlpha( 0.99f, 0.0f, 0.006f, 0.0167f ) > MaskAlpha( 0.99f, 0.0f, 0.006f ), "BlurredMaskAlpha: the blur only widens the edge inward (darker just inside)" );
+
+	Layout l = ComputeLayout( 1920, 1080 );
+	Check( l.left == 420.0f && l.right == 1500.0f && l.cx == 960.0f && l.cy == 540.0f && l.radius == 540.0f, "ComputeLayout 1920x1080: left 420, right 1500, centre 960 / 540, radius 540 (no cross lines)" );
+	l = ComputeLayout( 1080, 1080 );
+	Check( l.left == 0.0f && l.right == 1080.0f, "ComputeLayout 1080x1080: no bars" );
+	l = ComputeLayout( 800, 1000 );
+	Check( l.left == 0.0f && l.right == 800.0f, "ComputeLayout: a portrait screen has no bars (left 0, right = width)" );
+
+	const float f = 0.006f;
+	Check( MaskAlpha( 0.0f, 0.0f, f ) == 0.0f && MaskAlpha( 1.0f, 1.0f, f ) == 255.0f, "MaskAlpha: centre 0, far corner 255" );
+	Check( Near( MaskAlpha( 1.0f, 0.0f, f ), 127.5f, 0.5f ) && MaskAlpha( 0.5f, 0.0f, f ) == 0.0f && MaskAlpha( 0.0f, 1.2f, f ) == 255.0f, "MaskAlpha: about half on the radius, clear inside, black outside" );
+	Check( MaskAlpha( 0.9f, 0.0f, 0.0f ) == 0.0f && MaskAlpha( 1.1f, 0.0f, 0.0f ) == 255.0f, "MaskAlpha: feather 0 is a hard edge" );
+}
+
+// P11o (human change 2026-11-29): the sniper crosshair sprite
+static void TestCrosshairSprite( void )
+{
+	using namespace scope_math;
+	Check( Near( CrosshairSize( 480 ), 480.0f ) && Near( CrosshairSize( 1080 ), 1080.0f ) && Near( CrosshairSize( 720 ), 720.0f ) && CrosshairSize( 0 ) == 0.0f && CrosshairSize( -3 ) == 0.0f,
+		"CrosshairSize: the scope square (= the screen height), 0 for a non-positive height" );
+
+	// a synthetic 2x2 version 2 sprite, texFormat 3 (alpha texture), one single frame
+	unsigned char spr[40 + 770 + 20 + 4];
+	memset( spr, 0, sizeof( spr ));
+	const int hdr[10] = { 0x50534449, 2, 2, 3, 0, 2, 2, 1, 0, 1 };
+	memcpy( spr, hdr, sizeof( hdr ));
+	const int frame[5] = { 0, 0, 0, 2, 2 };
+	memcpy( spr + 40 + 770, frame, sizeof( frame ));
+	spr[40 + 770 + 20 + 0] = 0; spr[40 + 770 + 20 + 1] = 10; spr[40 + 770 + 20 + 2] = 128; spr[40 + 770 + 20 + 3] = 255;
+	unsigned char a[16];
+	int w = 0, h = 0;
+	Check( DecodeSpriteAlpha( spr, (int)sizeof( spr ), a, 16, w, h ) && w == 2 && h == 2 && a[0] == 255 && a[1] == 255 && a[2] == 255 && a[3] == 0, "DecodeSpriteAlpha: alpha-test sprite (texFormat 3, like scope_awp) -> opaque except index 255" );
+
+	unsigned char t2[sizeof( spr )];
+	memcpy( t2, spr, sizeof( spr ));
+	const int tex2 = 2;	// SPR_INDEXALPHA
+	memcpy( t2 + 12, &tex2, 4 );
+	Check( DecodeSpriteAlpha( t2, (int)sizeof( t2 ), a, 16, w, h ) && a[0] == 0 && a[1] == 10 && a[2] == 128 && a[3] == 255, "DecodeSpriteAlpha: index-alpha sprite (texFormat 2) -> the palette index is the alpha" );
+	const int tex0 = 0;
+	memcpy( t2 + 12, &tex0, 4 );
+	Check( DecodeSpriteAlpha( t2, (int)sizeof( t2 ), a, 16, w, h ) && a[0] == 255 && a[3] == 255, "DecodeSpriteAlpha: a normal sprite -> opaque" );
+
+	Check( !DecodeSpriteAlpha( NULL, 100, a, 16, w, h ) && !DecodeSpriteAlpha( spr, (int)sizeof( spr ), NULL, 16, w, h ) && !DecodeSpriteAlpha( spr, 10, a, 16, w, h ),
+		"DecodeSpriteAlpha: nullptr and a too short file -> false" );
+	Check( !DecodeSpriteAlpha( spr, (int)sizeof( spr ) - 1, a, 16, w, h ), "DecodeSpriteAlpha: a truncated frame -> false" );
+	Check( !DecodeSpriteAlpha( spr, (int)sizeof( spr ), a, 3, w, h ), "DecodeSpriteAlpha: a frame larger than the capacity -> false" );
+	memcpy( t2, spr, sizeof( spr ));
+	t2[0] = 'X';
+	Check( !DecodeSpriteAlpha( t2, (int)sizeof( t2 ), a, 16, w, h ), "DecodeSpriteAlpha: a bad magic -> false" );
+	memcpy( t2, spr, sizeof( spr ));
+	t2[4] = 1;
+	Check( !DecodeSpriteAlpha( t2, (int)sizeof( t2 ), a, 16, w, h ), "DecodeSpriteAlpha: version 1 -> false" );
+	memcpy( t2, spr, sizeof( spr ));
+	t2[28] = 0;
+	Check( !DecodeSpriteAlpha( t2, (int)sizeof( t2 ), a, 16, w, h ), "DecodeSpriteAlpha: zero frames -> false" );
+	memcpy( t2, spr, sizeof( spr ));
+	t2[40 + 770] = 1;
+	Check( !DecodeSpriteAlpha( t2, (int)sizeof( t2 ), a, 16, w, h ), "DecodeSpriteAlpha: a frame group instead of a single frame -> false" );
+}
+
+static void TestDelayedShells( void )
+{
+	using namespace tf_delayed_shells;
+	Pending out[kCapacity];
+
+	Clear();
+	Queue( 1, 0.0, 0.55f, "a.mdl", 1 );
+	Queue( 2, 0.1, 0.55f, "b.mdl", 1 );
+	Queue( 3, 0.2, 0.55f, "c.mdl", 1 );
+	Check( Count() == 3, "tf_delayed_shells: 3 entries queued" );
+	int n = TakeDue( 0.6, out, kCapacity );
+	Check( n == 1 && out[0].entindex == 1 && Count() == 2, "tf_delayed_shells: TakeDue 0.6 -> the first entry only" );
+	n = TakeDue( 0.76, out, kCapacity );
+	Check( n == 2 && out[0].entindex == 2 && out[1].entindex == 3 && Count() == 0, "tf_delayed_shells: TakeDue 0.76 -> the other two, in order" );
+	Check( TakeDue( 9.0, out, kCapacity ) == 0, "tf_delayed_shells: TakeDue 9 on an empty queue -> 0" );
+
+	Clear();
+	for( int i = 0; i < kCapacity + 1; i++ )
+		Queue( i + 1, 0.0, 1.0f, "m.mdl", 0 );
+	n = TakeDue( 5.0, out, kCapacity );
+	Check( Count() == 0 && n == kCapacity && out[0].entindex == 2, "tf_delayed_shells: 17 queued -> 16 kept, the oldest dropped" );
+
+	Clear();
+	Queue( 1, 0.0, 1.0f, "m.mdl", 0 );
+	Queue( 2, 0.0, 1.0f, "m.mdl", 0 );
+	Check( TakeDue( 5.0, out, 1 ) == 1 && Count() == 1, "tf_delayed_shells: TakeDue honours maxOut, the rest stays queued" );
+	Clear();
+	Check( Count() == 0, "tf_delayed_shells: Clear() empties the queue" );
+
+	Queue( 7, 3.0, -2.0f, "m.mdl", 0 );
+	Check( TakeDue( 3.0, out, kCapacity ) == 1 && out[0].entindex == 7, "tf_delayed_shells: a negative delay is due at once" );
+	Clear();
+}
+
+static void ScopeSelfTest_f( void )
+{
+	g_passed = g_failed = 0;
+	TestScope();
+	TestScopeMath();
+	TestCrosshairSprite();
+	TestDelayedShells();
+	gEngfuncs.Con_Printf( "tf_scope_selftest: %d passed, %d failed\n", g_passed, g_failed );
+}
+
+void TF_Scope_RegisterSelfTest( void )
+{
+	gEngfuncs.pfnAddCommand( "tf_scope_selftest", ScopeSelfTest_f );
+}
+
+#endif // TF_DEV_TESTS

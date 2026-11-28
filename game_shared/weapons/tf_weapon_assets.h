@@ -18,3 +18,4 @@ the Free Software Foundation, either version 3 of the License, or
 #define TF_WEAPON_EVENT( classcode )	"events/" classcode ".sc"
 #define TF_AMMO_MODEL( ammo )		"models/ammo/" ammo "/w_" ammo ".mdl"
 #define TF_AMMO_SPRITE( ammo )		"ammo/" ammo "/hud_" ammo		// as written in sprites/weapon_*.txt
+#define TF_AMMO_SHELL( ammo )		"models/ammo/" ammo "/shell_" ammo ".mdl"	// P11o: a shell belongs to its ammo type, like the pick-up model

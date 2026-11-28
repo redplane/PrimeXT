@@ -50,6 +50,9 @@ public:
 	virtual void Reload() {}			// do "+RELOAD"
 	virtual void WeaponIdle() {}		// called when no buttons pressed
 
+	// Tactical Force P11o: called first by ItemPostFrame(); a weapon that must act every frame (the AWP zoom resume) overrides it
+	virtual void ItemPostFrameBegin() {}
+
 	void ItemPostFrame();
 
 	virtual bool ShouldWeaponIdle() { return false; };

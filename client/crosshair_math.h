@@ -47,6 +47,8 @@ struct VisState
 	bool hasWeapon;
 	bool zoomed;
 	bool hasZoomSprite;
+	bool hipHidden;		// P11o: the weapon shows no dynamic crosshair while not zoomed (CS 1.6 snipers); trailing, false in older initialisers
+	bool scopeActive;	// P11o: the scope overlay is shown: the stock and the dynamic crosshair are never drawn (the scope has its own sniper crosshair)
 };
 
 // shot detection state, one per HUD element

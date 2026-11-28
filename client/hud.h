@@ -429,6 +429,20 @@ private:
 //
 //-----------------------------------------------------
 //
+// Tactical Force P11o: the scope overlay and the mandatory movement blur state (hud_sniper_scope.cpp)
+class CHudSniperScope: public CHudBase
+{
+public:
+	int Init( void );
+	int VidInit( void );
+	int Draw( float flTime ) { return 0; }	// the overlay is drawn by DrawOverlay (before the hud_draw check in CHud::Redraw)
+	void Think( void );
+	void DrawOverlay( float flTime );
+};
+
+//
+//-----------------------------------------------------
+//
 const int maxHUDMessages = 16;
 
 struct message_parms_t
@@ -594,6 +608,8 @@ public:
 	CHudMinimap	m_Minimap;
 	CHudSpreadDebug	m_SpreadDebug;
 	CHudCrosshair	m_Crosshair;
+	CHudSniperScope	m_SniperScope;	// P11o
+	int m_iCurWeaponId;	// P11o: the id of the current weapon (CurWeapon message), 0 = none
 	int m_iObserverMode;	// iuser1 of the local clientdata (P10b)
 	int m_iLocalFlags;	// flags of the local clientdata (P10b)
 	CHudMessage	m_Message;

@@ -85,6 +85,8 @@ CBaseWeaponContext::~CBaseWeaponContext()
 
 void CBaseWeaponContext::ItemPostFrame()
 {
+	ItemPostFrameBegin();	// P11o: per-weapon hook, a no-op for every weapon but the AWP
+
 	if ((m_fInReload) && m_pLayer->GetPlayerNextAttackTime() <= m_pLayer->GetWeaponTimeBase(false))
 	{
 		// complete the reload. 

@@ -10,6 +10,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
+#include "weapons/awp.h"
 
 namespace tf_weapon_registry
 {
@@ -18,6 +19,7 @@ namespace
 const WeaponEntry kEntries[] = {
 	{ HKUSP_CODE, "weapon_hkusp", WEAPON_HKUSP },
 	{ COLTPYTHON_CODE, "weapon_coltpython", WEAPON_COLTPYTHON },
+	{ AWP_CODE, "weapon_awp", WEAPON_AWP },
 };
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }

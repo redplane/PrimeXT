@@ -29,5 +29,6 @@ private:
 
 	void RegisterHKUSPEvents();
 	void RegisterColtPythonEvents();
+	void RegisterAWPEvents();
 
 };
