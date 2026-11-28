@@ -689,6 +689,23 @@ void CMinimapBaker::BakeBand( int band )
 	if( FindSlice( band ))
 		return;
 
+	// developer log only: drain the frame that is still queued first. With vsync on, the first draw of a bake
+	// otherwise waits for the previous frame (about 14 ms) and that wait would be logged as bake time.
+	if( Minimap_LogEnabled( ))
+	{
+		pglFinish();
+		start = Sys_DoubleTime();
+	}
+
+	// developer log: GPU time of this bake alone (timer query), next to the old synchronised wall time
+	static GLuint timerQuery = 0;
+	const bool timed = Minimap_LogEnabled();
+	if( timed )
+	{
+		if( !timerQuery ) pglGenQueriesARB( 1, &timerQuery );
+		pglBeginQueryARB( 0x88BF, timerQuery ); // GL_TIME_ELAPSED
+	}
+
 	MinimapSlice *slice = AllocSlice();
 	slice->band = band;
 	slice->used = false;
@@ -701,18 +718,20 @@ void CMinimapBaker::BakeBand( int band )
 		slice->refZ = ( m_worldMinZ + m_worldMaxZ ) * 0.5f;
 		Compose( *slice, m_full, m_fullZTop, m_fullD );
 	}
+	else if( !m_scratch.Valid() && !m_scratch.Init( "band", m_frame.width, m_frame.height ))
+	{
+		ALERT( at_warning, "Minimap: failed to create the band target\n" );
+	}
 	else
 	{
-		if( !m_scratch.Valid() && !m_scratch.Init( "band", m_frame.width, m_frame.height ))
-		{
-			ALERT( at_warning, "Minimap: failed to create the band target\n" );
-			return;
-		}
-
 		Minimap_BandRange( band, m_worldMinZ, slice->refZ, slice->zTop, slice->zBottom );
 		RenderPass( m_scratch, slice->zTop, slice->zBottom );
 		Compose( *slice, m_scratch, slice->zTop, slice->zTop - slice->zBottom );
 	}
+
+	double cpuMs = ( Sys_DoubleTime() - start ) * 1000.0;
+	if( timed )
+		pglEndQueryARB( 0x88BF );
 
 	if( !slice->texture.Initialized( ))
 		return;
@@ -720,15 +739,18 @@ void CMinimapBaker::BakeBand( int band )
 	slice->used = true;
 	slice->lastUsed = ++m_useCounter;
 
-	if( Minimap_LogEnabled( ))
+	if( timed )
 	{
 		int used = 0;
 		for( int i = 0; i < MINIMAP_MAX_SLICES; i++ )
 			used += m_slices[i].used ? 1 : 0;
 
+		GLuint ns = 0;
+		pglGetQueryObjectuivARB( timerQuery, 0x8866, &ns ); // GL_QUERY_RESULT, waits for this bake only
+		double gpuMs = ns / 1.0e6;
 		pglFinish();
-		ALERT( at_console, "Minimap: band %i (z %.0f..%.0f) %.1f ms, cache %i/%i\n", band, slice->zBottom, slice->zTop,
-			( Sys_DoubleTime() - start ) * 1000.0, used, Minimap_CacheSize( ));
+		ALERT( at_console, "Minimap: band %i (z %.0f..%.0f) cpu %.1f ms gpu %.1f ms synced %.1f ms, cache %i/%i\n", band, slice->zBottom, slice->zTop,
+			cpuMs, gpuMs, ( Sys_DoubleTime() - start ) * 1000.0, used, Minimap_CacheSize( ));
 	}
 }
 
@@ -743,6 +765,11 @@ const MinimapSlice *CMinimapBaker::AcquireSlice( float feetZ )
 {
 	if( !m_bHasWorld || !m_fullBaked )
 		return NULL;
+
+	// direction of travel for the pre-warm order
+	if( feetZ > m_lastFeetZ + 4.0f ) m_travelDir = 1;
+	else if( feetZ < m_lastFeetZ - 4.0f ) m_travelDir = -1;
+	if( fabsf( feetZ - m_lastFeetZ ) > 4.0f ) m_lastFeetZ = feetZ;
 
 	int band;
 	if( tf_minimap_debug && tf_minimap_debug->value >= 2.0f )
@@ -828,15 +855,20 @@ void CMinimapBaker::RunPendingBakes( RefParams params )
 		return;
 	}
 
-	// pre-warm the neighbour bands, one per frame (needs room in the cache)
+	// pre-warm the bands ahead, one per frame (needs room in the cache). The direction of travel decides
+	// which neighbour comes first, so the band the player is about to enter is ready before the switch;
+	// with a large cache the band after it is warmed too.
 	if( m_curBand >= 0 && Minimap_CacheSize() >= 3 && FindSlice( m_curBand ))
 	{
-		const int neighbours[2] = { m_curBand + 1, m_curBand - 1 };
-		for( int i = 0; i < 2; i++ )
+		const int dir = m_travelDir >= 0 ? 1 : -1;
+		int ahead[3] = { m_curBand + dir, m_curBand - dir, m_curBand + 2 * dir };
+		const int count = Minimap_CacheSize() >= 5 ? 3 : 2;
+
+		for( int i = 0; i < count; i++ )
 		{
-			if( neighbours[i] >= 0 && neighbours[i] <= m_maxBand && !FindSlice( neighbours[i] ))
+			if( ahead[i] >= 0 && ahead[i] <= m_maxBand && !FindSlice( ahead[i] ))
 			{
-				BakeBand( neighbours[i] );
+				BakeBand( ahead[i] );
 				return;
 			}
 		}

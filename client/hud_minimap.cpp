@@ -28,7 +28,9 @@ GNU General Public License for more details.
 void Minimap_RegisterSelfTest( void );
 #endif
 
-#define DISC_SEGMENTS	64
+#define DISC_SEGMENTS	96
+#define CONE_STRENGTH	0.12f	// additive strength of the view cone tint
+#define WEDGE_ALPHA	1.0f	// the wedge texture keeps full alpha: low alpha values would fail the TriAPI alpha test
 #define MARGIN_PX	16.0f
 #define RIM_WIDTH	3.0f
 
@@ -40,6 +42,166 @@ static cvar_t *tf_minimap_rotate = NULL;
 static cvar_t *tf_minimap_alpha = NULL;
 
 static TextureHandle g_hWhite;	// 1x1 white texture for untextured TriAPI draws
+
+/*
+=============================================================================
+
+  Anti-aliased shapes
+
+  Raw TriAPI polygons have stair-stepped edges. Every shape is instead a quad textured with a small RGBA
+  mask whose alpha falls off smoothly (about 1.2 pixel wide) at the edge; bilinear filtering then gives
+  smooth edges at any size. Masks are built once in VidInit. A mask draws a shape of "radius" r with a
+  quad of half size r / MASK_FILL.
+
+=============================================================================
+*/
+#define MASK_SIZE	64
+#define MASK_FILL	0.8f		// the shape fills 80 percent of the half size, the rest is the feather
+#define FEATHER_PX	1.2f		// width of the soft edge on screen
+
+static TextureHandle g_hCircleS, g_hCircleL, g_hDiamond, g_hArrow, g_hTriangle, g_hLine3, g_hLine5, g_hWedge;
+static int g_iWedgeFov = -1;
+
+// signed distance (unit space, negative inside)
+typedef float (*MaskShapeFn)( float x, float y );
+
+static float PolyDistance( const float *pts, int n, float x, float y )
+{
+	float best = 1.0e9f;
+	bool inside = false;
+
+	for( int i = 0, j = n - 1; i < n; j = i++ )
+	{
+		float ax = pts[j * 2], ay = pts[j * 2 + 1], bx = pts[i * 2], by = pts[i * 2 + 1];
+		float ex = bx - ax, ey = by - ay;
+		float t = ( ( x - ax ) * ex + ( y - ay ) * ey ) / ( ex * ex + ey * ey );
+		t = t < 0.0f ? 0.0f : ( t > 1.0f ? 1.0f : t );
+		float dx = x - ( ax + ex * t ), dy = y - ( ay + ey * t );
+		float d = sqrtf( dx * dx + dy * dy );
+		if( d < best ) best = d;
+
+		if(( ay > y ) != ( by > y ) && x < ( bx - ax ) * ( y - ay ) / ( by - ay ) + ax )
+			inside = !inside;
+	}
+
+	return inside ? -best : best;
+}
+
+static float ShapeCircle( float x, float y ) { return sqrtf( x * x + y * y ) - MASK_FILL; }
+static float ShapeDiamond( float x, float y ) { return ( fabsf( x ) + fabsf( y ) - MASK_FILL ) * 0.70710678f; }
+
+// notched arrow, tip up (y up in unit space)
+static float ShapeArrow( float x, float y )
+{
+	static const float pts[8] = { 0.0f, 0.8f, -0.52f, -0.56f, 0.0f, -0.2f, 0.52f, -0.56f };
+	return PolyDistance( pts, 4, x, y );
+}
+
+// small triangle, tip up
+static float ShapeTriangle( float x, float y )
+{
+	static const float pts[6] = { 0.0f, 0.8f, -0.8f, -0.6f, 0.8f, -0.6f };
+	return PolyDistance( pts, 3, x, y );
+}
+
+// shape mask: white, alpha = soft coverage. halfPx is the on-screen half size the mask is made for.
+static TextureHandle MakeMask( const char *name, MaskShapeFn shape, float halfPx )
+{
+	static byte pixels[MASK_SIZE * MASK_SIZE * 4];
+	const float feather = FEATHER_PX / halfPx;	// in unit space
+
+	for( int row = 0; row < MASK_SIZE; row++ )
+	{
+		for( int col = 0; col < MASK_SIZE; col++ )
+		{
+			float x = ( col + 0.5f ) / MASK_SIZE * 2.0f - 1.0f;
+			float y = ( row + 0.5f ) / MASK_SIZE * 2.0f - 1.0f;	// row 0 is the bottom of the texture
+			float a = 0.5f - shape( x, y ) / feather;
+			a = a < 0.0f ? 0.0f : ( a > 1.0f ? 1.0f : a );
+			byte *p = &pixels[( row * MASK_SIZE + col ) * 4];
+			p[0] = p[1] = p[2] = 255;
+			p[3] = (byte)( a * 255.0f + 0.5f );
+		}
+	}
+
+	return CREATE_TEXTURE( name, MASK_SIZE, MASK_SIZE, pixels, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
+}
+
+// cross-section of a line of the given width: soft ramps of FEATHER_PX at both sides (u across the quad)
+static TextureHandle MakeLineProfile( const char *name, float widthPx )
+{
+	const int W = 32, H = 2;
+	byte pixels[W * H * 4];
+
+	for( int col = 0; col < W; col++ )
+	{
+		float u = ( col + 0.5f ) / W * widthPx;	// pixels from the left edge
+		float d = u < widthPx - u ? u : widthPx - u;
+		float a = d / FEATHER_PX;
+		a = a > 1.0f ? 1.0f : a;
+		for( int row = 0; row < H; row++ )
+		{
+			byte *p = &pixels[( row * W + col ) * 4];
+			p[0] = p[1] = p[2] = 255;
+			p[3] = (byte)( a * 255.0f + 0.5f );
+		}
+	}
+
+	return CREATE_TEXTURE( name, W, H, pixels, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
+}
+
+// the view cone: a wedge of half angle halfDeg pointing up, fading out towards the tip of the cone
+static TextureHandle MakeWedge( const char *name, float halfDeg )
+{
+	const int S = 128;
+	static byte pixels[S * S * 4];
+	const float len = MASK_FILL;
+	const float feather = 0.03f;
+
+	for( int row = 0; row < S; row++ )
+	{
+		for( int col = 0; col < S; col++ )
+		{
+			float x = ( col + 0.5f ) / S * 2.0f - 1.0f;
+			float y = ( row + 0.5f ) / S * 2.0f - 1.0f;
+			float r = sqrtf( x * x + y * y );
+			float ang = atan2f( x, y ) * 180.0f / (float)M_PI;	// from up
+			float dAng = ( fabsf( ang ) - halfDeg ) * (float)M_PI / 180.0f * r;
+			float sd = dAng > r - len ? dAng : r - len;
+			float a = 0.5f - sd / feather;
+			a = a < 0.0f ? 0.0f : ( a > 1.0f ? 1.0f : a );
+			a *= WEDGE_ALPHA * ( 1.0f - 0.5f * ( r / len > 1.0f ? 1.0f : r / len ));	// strongest at the player
+			byte *p = &pixels[( row * S + col ) * 4];
+			p[0] = p[1] = p[2] = 255;
+			p[3] = (byte)( a * 255.0f + 0.5f );
+		}
+	}
+
+	return CREATE_TEXTURE( name, S, S, pixels, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
+}
+
+static void FreeMask( TextureHandle &h )
+{
+	if( h.Initialized( ))
+		FREE_TEXTURE( h );
+	h = TextureHandle::Null();
+}
+
+static void BuildMasks( void )
+{
+	FreeMask( g_hCircleS ); FreeMask( g_hCircleL ); FreeMask( g_hDiamond ); FreeMask( g_hArrow );
+	FreeMask( g_hTriangle ); FreeMask( g_hLine3 ); FreeMask( g_hLine5 ); FreeMask( g_hWedge );
+
+	g_hCircleS = MakeMask( "*minimap_circle_s", ShapeCircle, 5.5f );
+	g_hCircleL = MakeMask( "*minimap_circle_l", ShapeCircle, 11.0f );
+	g_hDiamond = MakeMask( "*minimap_diamond", ShapeDiamond, 7.0f );
+	g_hArrow = MakeMask( "*minimap_arrow", ShapeArrow, 13.0f );
+	g_hTriangle = MakeMask( "*minimap_triangle", ShapeTriangle, 4.0f );
+	g_hLine3 = MakeLineProfile( "*minimap_line3", 3.0f );
+	g_hLine5 = MakeLineProfile( "*minimap_line5", 5.0f );
+	g_hWedge = MakeWedge( "*minimap_wedge", 45.0f );	// the default FOV (90); rebuilt on a FOV change
+	g_iWedgeFov = 90;
+}
 
 /*
 =============================================================================
@@ -61,93 +223,82 @@ static void Tri_BindWhite( void )
 	gEngfuncs.pTriAPI->CullFace( TRI_NONE );
 }
 
-static void Tri_FillCircle( float cx, float cy, float r, int segs, float cr, float cg, float cb, float ca )
+// a mask quad of the given half size, rotated clockwise by angDeg (0 = shape points up)
+static void Tri_Sprite( TextureHandle tex, float cx, float cy, float half, float angDeg, float cr, float cg, float cb, float ca )
 {
+	float a = angDeg * (float)M_PI / 180.0f;
+	float c = cosf( a ), s = sinf( a );
+	// corners in screen space (y down): top-left, top-right, bottom-right, bottom-left
+	static const float corner[4][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
+	static const float uv[4][2] = { { 0, 1 }, { 1, 1 }, { 1, 0 }, { 0, 0 } };
+
+	GL_Bind( 0, tex );
 	gEngfuncs.pTriAPI->Color4f( cr, cg, cb, ca );
-	gEngfuncs.pTriAPI->Begin( TRI_TRIANGLE_FAN );
-	Tri_Vertex( cx, cy );
-	for( int i = 0; i <= segs; i++ )
+	gEngfuncs.pTriAPI->Begin( TRI_QUADS );
+	for( int i = 0; i < 4; i++ )
 	{
-		float a = (float)i / segs * 2.0f * (float)M_PI;
-		Tri_Vertex( cx + cosf( a ) * r, cy + sinf( a ) * r );
+		float x = corner[i][0] * half, y = corner[i][1] * half;
+		Tri_Vertex( cx + x * c - y * s, cy + x * s + y * c, uv[i][0], uv[i][1] );
 	}
 	gEngfuncs.pTriAPI->End();
 }
 
-static void Tri_Ring( float cx, float cy, float rIn, float rOut, int segs, float cr, float cg, float cb, float ca )
+// the segs argument is kept from the old polygon version and ignored
+static void Tri_FillCircle( float cx, float cy, float r, int segs, float cr, float cg, float cb, float ca )
 {
+	Tri_Sprite( r < 6.5f ? g_hCircleS : g_hCircleL, cx, cy, r / MASK_FILL, 0.0f, cr, cg, cb, ca );
+}
+
+// a ring of the given width centred on radius rc, soft on both sides (line profile across the strip)
+static void Tri_SoftRing( float cx, float cy, float rc, float width, int segs, float cr, float cg, float cb, float ca )
+{
+	GL_Bind( 0, width > 4.0f ? g_hLine5 : g_hLine3 );
 	gEngfuncs.pTriAPI->Color4f( cr, cg, cb, ca );
 	gEngfuncs.pTriAPI->Begin( TRI_TRIANGLE_STRIP );
 	for( int i = 0; i <= segs; i++ )
 	{
 		float a = (float)i / segs * 2.0f * (float)M_PI;
 		float c = cosf( a ), s = sinf( a );
-		Tri_Vertex( cx + c * rOut, cy + s * rOut );
-		Tri_Vertex( cx + c * rIn, cy + s * rIn );
+		Tri_Vertex( cx + c * ( rc + width * 0.5f ), cy + s * ( rc + width * 0.5f ), 1.0f, 0.5f );
+		Tri_Vertex( cx + c * ( rc - width * 0.5f ), cy + s * ( rc - width * 0.5f ), 0.0f, 0.5f );
 	}
 	gEngfuncs.pTriAPI->End();
 }
 
-// a radial line segment (a tick) at a screen angle (0 = up, clockwise)
-static void Tri_RadialQuad( float cx, float cy, float angDeg, float r0, float r1, float halfWidth, float cr, float cg, float cb, float ca )
+// a radial tick (soft 3 px wide line) at a screen angle (0 = up, clockwise)
+static void Tri_RadialQuad( float cx, float cy, float angDeg, float r0, float r1, float cr, float cg, float cb, float ca )
 {
 	float a = angDeg * (float)M_PI / 180.0f;
 	float dx = sinf( a ), dy = -cosf( a );	// outward direction
-	float px = -dy, py = dx;		// perpendicular
+	float px = -dy * 1.5f, py = dx * 1.5f;	// half width 1.5 px
 
+	GL_Bind( 0, g_hLine3 );
 	gEngfuncs.pTriAPI->Color4f( cr, cg, cb, ca );
 	gEngfuncs.pTriAPI->Begin( TRI_QUADS );
-	Tri_Vertex( cx + dx * r0 + px * halfWidth, cy + dy * r0 + py * halfWidth );
-	Tri_Vertex( cx + dx * r1 + px * halfWidth, cy + dy * r1 + py * halfWidth );
-	Tri_Vertex( cx + dx * r1 - px * halfWidth, cy + dy * r1 - py * halfWidth );
-	Tri_Vertex( cx + dx * r0 - px * halfWidth, cy + dy * r0 - py * halfWidth );
+	Tri_Vertex( cx + dx * r0 + px, cy + dy * r0 + py, 0.0f, 0.5f );
+	Tri_Vertex( cx + dx * r1 + px, cy + dy * r1 + py, 0.0f, 0.5f );
+	Tri_Vertex( cx + dx * r1 - px, cy + dy * r1 - py, 1.0f, 0.5f );
+	Tri_Vertex( cx + dx * r0 - px, cy + dy * r0 - py, 1.0f, 0.5f );
 	gEngfuncs.pTriAPI->End();
 }
 
-// the player arrow: a notched triangle pointing at a screen angle
+// the player arrow: a notched triangle pointing at a screen angle; size is the tip distance
 static void Tri_Arrow( float cx, float cy, float angDeg, float size, float cr, float cg, float cb, float ca )
 {
-	float a = angDeg * (float)M_PI / 180.0f;
-	float dx = sinf( a ), dy = -cosf( a );
-	float px = -dy, py = dx;
-
-	// tip, left, notch, right
-	float tx = cx + dx * size, ty = cy + dy * size;
-	float lx = cx - dx * size * 0.7f + px * size * 0.65f, ly = cy - dy * size * 0.7f + py * size * 0.65f;
-	float nx = cx - dx * size * 0.25f, ny = cy - dy * size * 0.25f;
-	float rx = cx - dx * size * 0.7f - px * size * 0.65f, ry = cy - dy * size * 0.7f - py * size * 0.65f;
-
-	gEngfuncs.pTriAPI->Color4f( cr, cg, cb, ca );
-	gEngfuncs.pTriAPI->Begin( TRI_TRIANGLE_FAN );
-	Tri_Vertex( tx, ty );
-	Tri_Vertex( lx, ly );
-	Tri_Vertex( nx, ny );
-	Tri_Vertex( rx, ry );
-	gEngfuncs.pTriAPI->End();
+	Tri_Sprite( g_hArrow, cx, cy, size / MASK_FILL, angDeg, cr, cg, cb, ca );
 }
 
 static void Tri_Diamond( float cx, float cy, float r, float cr, float cg, float cb, float ca )
 {
-	gEngfuncs.pTriAPI->Color4f( cr, cg, cb, ca );
-	gEngfuncs.pTriAPI->Begin( TRI_QUADS );
-	Tri_Vertex( cx, cy - r );
-	Tri_Vertex( cx + r, cy );
-	Tri_Vertex( cx, cy + r );
-	Tri_Vertex( cx - r, cy );
-	gEngfuncs.pTriAPI->End();
+	Tri_Sprite( g_hDiamond, cx, cy, r / MASK_FILL, 0.0f, cr, cg, cb, ca );
 }
 
 // small height chevron: up when the marker is above the player, down when below
 static void Tri_Chevron( float cx, float cy, bool up )
 {
-	float d = up ? -1.0f : 1.0f;
-	gEngfuncs.pTriAPI->Color4f( 1.0f, 1.0f, 1.0f, 0.95f );
-	gEngfuncs.pTriAPI->Begin( TRI_TRIANGLES );
-	Tri_Vertex( cx, cy + d * 3.0f );
-	Tri_Vertex( cx - 3.0f, cy - d * 2.0f );
-	Tri_Vertex( cx + 3.0f, cy - d * 2.0f );
-	gEngfuncs.pTriAPI->End();
+	Tri_Sprite( g_hTriangle, cx, cy, 3.5f / MASK_FILL, up ? 0.0f : 180.0f, 1.0f, 1.0f, 1.0f, 0.95f );
 }
+
 
 static int StringWidth( const char *s )
 {
@@ -196,6 +347,7 @@ int CHudMinimap::VidInit( void )
 
 	const byte white[4] = { 255, 255, 255, 255 };
 	g_hWhite = CREATE_TEXTURE( "*minimap_white", 1, 1, white, TF_NOMIPMAP | TF_NEAREST | TF_CLAMP | TF_HAS_ALPHA );
+	BuildMasks();
 	return 1;
 }
 
@@ -266,33 +418,33 @@ static int Minimap_DrawImpl( void )
 	// --- everything else is untextured
 	Tri_BindWhite();
 
-	// view cone: half-angle = half of the horizontal FOV, one soft warm yellow fill. Additive: the TriAPI
-	// premultiplies the colour by its alpha, so alpha blending would give a dark opaque wedge.
+	// view cone: half-angle = half of the horizontal FOV, a soft wedge texture drawn additively at a low strength
+	// (CONE_STRENGTH), a light warm tint that keeps the contrast under it. Rebuilt when the integer FOV changes.
 	{
-		float fov = gHUD.m_iFOV ? (float)gHUD.m_iFOV : 90.0f;
-		float half = bound( 10.0f, fov, 160.0f ) * 0.5f;
-		float len = R * 0.5f;
-		gEngfuncs.pTriAPI->RenderMode( kRenderTransAdd );
-		gEngfuncs.pTriAPI->Color4f( 1.0f, 0.85f, 0.3f, 0.3f );
-		gEngfuncs.pTriAPI->Begin( TRI_TRIANGLE_FAN );
-		Tri_Vertex( cx, cy );
-		for( int i = 0; i <= 16; i++ )
+		int fov = gHUD.m_iFOV ? gHUD.m_iFOV : 90;
+		fov = bound( 10, fov, 160 );
+		if( fov != g_iWedgeFov || !g_hWedge.Initialized( ))
 		{
-			float a = ( facingScreen - half + ( 2.0f * half ) * i / 16.0f ) * (float)M_PI / 180.0f;
-			Tri_Vertex( cx + sinf( a ) * len, cy - cosf( a ) * len );
+			FreeMask( g_hWedge );
+			g_hWedge = MakeWedge( "*minimap_wedge", fov * 0.5f );
+			g_iWedgeFov = fov;
+			if( tf_minimap_debug && tf_minimap_debug->value >= 1.0f )
+				ALERT( at_console, "Minimap: cone wedge fov %i, texture %s\n", fov, g_hWedge.Initialized() ? "ok" : "FAILED" );
 		}
-		gEngfuncs.pTriAPI->End();
+
+		gEngfuncs.pTriAPI->RenderMode( kRenderTransAdd );
+		Tri_Sprite( g_hWedge, cx, cy, R * 0.5f / MASK_FILL, facingScreen, 1.0f, 0.88f, 0.45f, CONE_STRENGTH );
 		gEngfuncs.pTriAPI->RenderMode( kRenderTransTexture );
 	}
 
-	// rim: dark outline, light inner line, ticks
-	Tri_Ring( cx, cy, R - 1.0f, R + RIM_WIDTH, DISC_SEGMENTS, 0.03f, 0.04f, 0.06f, 0.95f );
-	Tri_Ring( cx, cy, R - 1.0f, R + 0.5f, DISC_SEGMENTS, 0.72f, 0.82f, 1.0f, 0.9f );
+	// rim: dark outline (5 px), light inner line (3 px), ticks, all with soft edges
+	Tri_SoftRing( cx, cy, R + 1.0f, 5.0f, DISC_SEGMENTS, 0.03f, 0.04f, 0.06f, 0.95f );
+	Tri_SoftRing( cx, cy, R - 0.25f, 3.0f, DISC_SEGMENTS, 0.72f, 0.82f, 1.0f, 0.9f );
 	for( int i = 0; i < 24; i++ )
 	{
 		float ang = i * 15.0f - ( rotate ? viewBearing : 0.0f );
 		bool major = ( i % 6 ) == 0;
-		Tri_RadialQuad( cx, cy, ang, R - ( major ? 9.0f : 5.0f ), R - 1.0f, major ? 1.2f : 0.7f, 0.72f, 0.82f, 1.0f, major ? 0.95f : 0.6f );
+		Tri_RadialQuad( cx, cy, ang, R - ( major ? 9.0f : 5.0f ), R - 1.5f, 0.72f, 0.82f, 1.0f, major ? 0.95f : 0.6f );
 	}
 
 	// markers: teammates (blue dots), spotted enemies (orange diamonds), objectives (lettered badges).

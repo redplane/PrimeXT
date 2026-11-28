@@ -116,6 +116,8 @@ private:
 	MinimapSlice	m_slices[MINIMAP_MAX_SLICES];
 	unsigned int	m_useCounter = 0;
 	int		m_curBand = -2;
+	int		m_travelDir = 0;		// +1 climbing, -1 descending (last significant height change)
+	float		m_lastFeetZ = 0.0f;
 	int		m_maxBand = 0;
 	const MinimapSlice *m_lastGood = NULL;
 	int		m_jobs[4];			// queued band jobs
