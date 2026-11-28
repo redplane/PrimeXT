@@ -330,7 +330,7 @@ int CHudCrosshair::Draw( float flTime )
 	// --- circle radius (pixels). Weapons without a profile: the line gap (movement only).
 	const float dotPx = st.dot * s;
 	const float thPx = st.thickness * s > 1.0f ? st.thickness * s : 1.0f;
-	const float rMin = dotPx * 0.5f + thPx + 2.0f;
+	const float rMin = MinRadiusPx( dotPx, thPx, s );
 	float r;
 	if( sample.profile )
 		r = spreadPx + ( st.gap > 0.0f ? st.gap * s : 0.0f );

@@ -16,6 +16,7 @@ namespace crosshair_math
 
 constexpr float kBaseGap = 4.0f;	// [CSC] cs16-client default minGap, in 480-line units
 constexpr float kMaxGap = 15.0f;	// [CSC] ammo.cpp:1283 MAX_XHAIR_GAP, the largest gap CS shows (480-line units; the CS path scales by height / 480)
+constexpr float kMinRadius = 5.0f;	// circle minimum radius, 480-line units (11.25 px at 1080p): clearly outside the dot, well under kMaxGap
 
 enum class Visibility { Hidden, Dynamic, StockZoom };
 
@@ -64,6 +65,7 @@ float TargetGap( float spreadPx480, const tf_accuracy::Movement &m, float userGa
 float DecayExcess( float excess, float dt );	// CS decay curve, frame-rate independent, never below 0
 float LineLength( float shownGap, float restGap, float size );	// [size, 3 * size]
 float SpreadToPixels( float spread, float fovYDeg, int screenH );
+float MinRadiusPx( float dotPx, float thicknessPx, float scale );	// circle floor: kMinRadius * scale, never inside dot + ring + 2 px
 float FovYFallback( float fovXDeg );	// 4:3 rule, degrees
 int ClampStyle( float v );	// 0..2, anything else (or NaN) -> 0
 bool ParseColor( const char *s, int &r, int &g, int &b );	// false -> caller uses the default
