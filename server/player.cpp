@@ -707,13 +707,13 @@ void CBasePlayer::RemoveAllItems( BOOL removeSuit, BOOL removeCycler )
 	for (i = 0; i < MAX_ITEM_TYPES; i++)
 	{
 		m_pActiveItem = m_rgpPlayerItems[i];
+		m_rgpPlayerItems[i] = NULL; // clear first: Drop() can re-enter and walk this list
 		while (m_pActiveItem)
 		{
 			pPendingItem = m_pActiveItem->m_pNext; 
 			m_pActiveItem->Drop( );
 			m_pActiveItem = pPendingItem;
 		}
-		m_rgpPlayerItems[i] = NULL;
 	}
 	m_pActiveItem = NULL;
 
@@ -3361,6 +3361,9 @@ int CBasePlayer::Restore( CRestore &restore )
 	//			as just a counter.  Ideally, this needs its own variable that's saved as a plain float.
 	//			Barring that, we clear it out here instead of using the incorrect restored time value.
 	m_flNextAttack = 0.0f;
+
+	if ( m_flFlashLightTime == 0.0f )
+		m_flFlashLightTime = 1.0f; // the restored time-based value 0 would stop the flashlight battery updating
 
 	return status;
 }
