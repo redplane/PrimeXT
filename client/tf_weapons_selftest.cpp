@@ -14,7 +14,15 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud.h"
 #include "utils.h"
 #include "weapons/tf_map_filter.h"
+#include "weapons/tf_ammo.h"
+#include "weapons/tf_ballistics.h"
+#include "weapons/tf_loadout.h"
+#include "weapons/tf_semiauto.h"
+#include "weapons/tf_weapon_assets.h"
+#include "weapons/hk_usp.h"
+#include "weapons/tf_accuracy.h"
 #include <string.h>
+#include <math.h>
 
 using namespace tf_map_filter;
 
@@ -120,6 +128,108 @@ static void TestIntegrity( void )
 	Check( kindMatches, "list integrity: kind matches the prefix" );
 }
 
+static bool Near( float a, float b, float eps = 0.0001f ) { return fabsf( a - b ) <= eps; }
+
+// ---- P11c: ammo types, ballistics, loadout, asset paths, semi-auto latch ----
+
+static void TestAmmo( void )
+{
+	const tf_ammo::AmmoType *a = tf_ammo::ByName( "45acp" ), *b = tf_ammo::ByName( "45ACP" );
+	Check( a && a == b && a->id == 16 && a->maxCarry == 100 && a->pickupAmount == 12 && !strcmp( a->pickupClass, "ammo_45acp" )
+		&& !strcmp( a->displayName, ".45 ACP" ), "tf_ammo::ByName 45acp / 45ACP -> id 16, max 100, pickup 12, ammo_45acp, .45 ACP" );
+	Check( tf_ammo::ByName( "9mm" ) == NULL && tf_ammo::ByName( "buckshot" ) == NULL && tf_ammo::ByName( "" ) == NULL
+		&& tf_ammo::ByName( NULL ) == NULL, "tf_ammo::ByName unknown, empty and nullptr -> nullptr" );
+	const tf_ammo::AmmoType *byId = tf_ammo::ById( 16 );
+	Check( byId && !strcmp( byId->name, "45acp" ), "tf_ammo::ById 16 -> 45acp" );
+	bool noneElse = true;
+	const int others[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 17, 32, -1 };
+	for( int i = 0; i < (int)( sizeof( others ) / sizeof( others[0] )); i++ )
+		if( tf_ammo::ById( others[i] ) != NULL )
+			noneElse = false;
+	Check( noneElse, "tf_ammo::ById 0, 1..12 (old HL range), 15, 17, 32, -1 -> nullptr" );
+
+	bool integrity = tf_ammo::Count() > 0;
+	for( int i = 0; i < tf_ammo::Count(); i++ )
+	{
+		const tf_ammo::AmmoType &t = tf_ammo::At( i );
+		if( t.id < tf_ammo::kFirstTFAmmoId || t.id >= MAX_AMMO_SLOTS || t.maxCarry <= 0 || strncmp( t.pickupClass, "ammo_", 5 ) != 0
+			|| tf_map_filter::Find( t.pickupClass ) != NULL )
+			integrity = false;
+		for( int j = i + 1; j < tf_ammo::Count(); j++ )
+			if( t.id == tf_ammo::At( j ).id || !strcmp( t.name, tf_ammo::At( j ).name ))
+				integrity = false;
+	}
+	Check( integrity, "tf_ammo table integrity: ids in [16, 32), unique, ammo_ pickups not on the map filter list, max > 0" );
+}
+
+static void TestBallistics( void )
+{
+	const tf_ballistics::BulletDef *d = tf_ballistics::GetBulletDef( BULLET_PLAYER_45ACP );
+	Check( d && d->baseDamage == 34 && Near( d->rangeModifier, 0.79f ) && Near( d->maxDistance, 4096.0f ), "GetBulletDef 45ACP -> 34 / 0.79 / 4096" );
+	Check( tf_ballistics::GetBulletDef( BULLET_PLAYER_9MM ) == NULL && tf_ballistics::GetBulletDef( BULLET_NONE ) == NULL
+		&& tf_ballistics::GetBulletDef( -1 ) == NULL && tf_ballistics::GetBulletDef( 999 ) == NULL, "GetBulletDef 9MM, NONE, -1, 999 -> nullptr" );
+	if( !d )
+		return;
+	Check( tf_ballistics::DamageAtDistance( *d, 0 ) == 34 && tf_ballistics::DamageAtDistance( *d, 250 ) == 30
+		&& tf_ballistics::DamageAtDistance( *d, 500 ) == 26 && tf_ballistics::DamageAtDistance( *d, 1000 ) == 21, "DamageAtDistance 0 / 250 / 500 / 1000 -> 34 / 30 / 26 / 21" );
+	Check( tf_ballistics::DamageAtDistance( *d, 2000 ) == 13 && tf_ballistics::DamageAtDistance( *d, 4096 ) == 4
+		&& tf_ballistics::DamageAtDistance( *d, -100 ) == 34, "DamageAtDistance 2000 / 4096 / negative -> 13 / 4 / 34" );
+
+	using namespace tf_ballistics;
+	Check( Near( PlayerHitgroupMultiplier( kHitGeneric ), 1.0f ) && Near( PlayerHitgroupMultiplier( kHitHead ), 4.0f )
+		&& Near( PlayerHitgroupMultiplier( kHitChest ), 1.0f ) && Near( PlayerHitgroupMultiplier( kHitStomach ), 1.25f ), "PlayerHitgroupMultiplier generic 1, head 4, chest 1, stomach 1.25" );
+	Check( Near( PlayerHitgroupMultiplier( kHitLeftArm ), 1.0f ) && Near( PlayerHitgroupMultiplier( kHitRightArm ), 1.0f )
+		&& Near( PlayerHitgroupMultiplier( kHitLeftLeg ), 0.75f ) && Near( PlayerHitgroupMultiplier( kHitRightLeg ), 0.75f )
+		&& Near( PlayerHitgroupMultiplier( 10 ), 1.0f ), "PlayerHitgroupMultiplier arms 1, legs 0.75, unknown 10 -> 1" );
+}
+
+static void TestLoadoutAndPaths( void )
+{
+	int count = 0;
+	const tf_loadout::LoadoutItem *items = tf_loadout::DefaultLoadout( count );
+	Check( count == 1 && items && !strcmp( items[0].classname, "weapon_hkusp" ) && !strcmp( items[0].ammoName, "45acp" )
+		&& items[0].reserveAmmo == 24 && tf_ammo::ByName( items[0].ammoName ) != NULL, "DefaultLoadout: weapon_hkusp, 45acp, 24; the ammo resolves" );
+
+	Check( !strcmp( TF_WEAPON_MODEL( "hk-usp", "v" ), "models/weapons/hk-usp/v_hk-usp.mdl" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( "hk-usp" ), "weapons/hk-usp/hk-usp.wav" )
+		&& !strcmp( TF_WEAPON_SOUND( "hk-usp", "dryfire" ), "weapons/hk-usp/dryfire_hk-usp.wav" )
+		&& !strcmp( TF_AMMO_MODEL( "45acp" ), "models/ammo/45acp/w_45acp.mdl" ), "asset path macros expand as the convention says" );
+	Check( sizeof( TF_WEAPON_MODEL( "hk-usp", "v" )) < 64 && sizeof( TF_WEAPON_MODEL( "hk-usp", "p" )) < 64 && sizeof( TF_WEAPON_MODEL( "hk-usp", "w" )) < 64
+		&& sizeof( TF_WEAPON_FIRE_SOUND( "hk-usp" )) < 64 && sizeof( TF_WEAPON_SOUND( "hk-usp", "dryfire" )) < 64
+		&& sizeof( TF_AMMO_MODEL( "45acp" )) < 64 && sizeof( "models/ammo/45acp/w_45acpT.mdl" ) < 64, "every USP and ammo path is shorter than MAX_QPATH (64), including the T.mdl name" );
+	Check( HKUSP_DRAW == 6 && HKUSP_INSPECT == 7 && HKUSP_SHOOT_EMPTY == 4 && WEAPON_HKUSP == 16, "hkusp_e order guards the addon model sequences" );
+	Check( tf_map_filter::Find( "weapon_hkusp" ) == NULL && tf_map_filter::Find( "ammo_45acp" ) == NULL, "Find: weapon_hkusp and ammo_45acp are not filtered" );
+	Check( tf_accuracy::GetProfile( WEAPON_HKUSP ) != NULL, "the USP has an accuracy profile" );
+}
+
+static void TestSemiAutoLatch( void )
+{
+	using tf_semiauto::NextTriggerLatch;
+	Check( NextTriggerLatch( 0, true, true ) == 1, "latch: pressed and fired -> 1" );
+	Check( NextTriggerLatch( 1, true, false ) == 1, "latch: still held after the 0.15 s cycle, no shot -> stays 1" );
+	Check( NextTriggerLatch( 0, true, false ) == 0, "latch: held, never fired -> 0 (a fresh press may fire)" );
+	Check( NextTriggerLatch( 1, false, false ) == 0 && NextTriggerLatch( 0, false, false ) == 0, "latch: released -> 0 from 1 and from 0" );
+	Check( NextTriggerLatch( 0, false, true ) == 1, "latch: a scripted shot without the button still latches" );
+	// a hold of many frames then release and press again: exactly one shot per press
+	int latch = 0, shots = 0;
+	for( int frame = 0; frame < 100; frame++ )
+	{
+		bool fired = ( latch == 0 );	// what ItemPostFrame does when the weapon is ready
+		if( fired )
+			shots++;
+		latch = NextTriggerLatch( latch, true, fired );
+	}
+	latch = NextTriggerLatch( latch, false, false );
+	for( int frame = 0; frame < 100; frame++ )
+	{
+		bool fired = ( latch == 0 );
+		if( fired )
+			shots++;
+		latch = NextTriggerLatch( latch, true, fired );
+	}
+	Check( shots == 2, "latch: two presses, each held for 100 frames -> exactly 2 shots" );
+}
+
 static void WeaponsSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -127,6 +237,10 @@ static void WeaponsSelfTest_f( void )
 	TestCountAndAt();
 	TestCounters();
 	TestIntegrity();
+	TestAmmo();
+	TestBallistics();
+	TestLoadoutAndPaths();
+	TestSemiAutoLatch();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

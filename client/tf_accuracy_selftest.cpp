@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud.h"
 #include "utils.h"
 #include "weapons/tf_accuracy.h"
+#include "weapons/hk_usp.h"
 #include <math.h>
 #include <string.h>
 
@@ -108,14 +109,16 @@ static float FireBurst( const Profile &p, FireMode m, State &s, const Movement &
 	return last;
 }
 
-// The registry is empty after P11a (P11c adds the HK USP): no weapon id has a profile.
+// After P11c the registry holds one weapon: the HK USP (id 16). Every other id has no profile.
 static void TestGetProfile( void )
 {
-	bool allNull = true;
+	bool othersNull = true;
 	for( int i = 0; i < 32; i++ )
-		if( GetProfile( i ) != NULL )
-			allNull = false;
-	Check( allNull, "GetProfile ids 0..31 -> nullptr (empty registry after P11a)" );
+		if( i != WEAPON_HKUSP && GetProfile( i ) != NULL )
+			othersNull = false;
+	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP)" );
+	const Profile *usp = GetProfile( WEAPON_HKUSP );
+	Check( usp && usp->kind == ProfileKind::Pistol && !strcmp( usp->csName, "USP" ), "GetProfile 16 -> the USP, Pistol archetype" );
 	Check( GetProfile( -1 ) == NULL && GetProfile( MAX_WEAPONS ) == NULL, "GetProfile -1 and MAX_WEAPONS -> nullptr" );
 	Check( kFixtureGlock18.kind == ProfileKind::Pistol && kFixtureDeagle.kind == ProfileKind::Pistol
 		&& kFixtureMP5Navy.kind == ProfileKind::Shots && kFixtureM3.kind == ProfileKind::Fixed, "fixtures keep the Pistol, Shots and Fixed archetypes" );
@@ -393,6 +396,58 @@ static void TestFrameRate( void )
 	Check( okM, "frame rate: MP5 burst identical across 30/60/144/1000 Hz stepping (1e-6)" );
 }
 
+// P11c: the HK USP profile (CS USP, unsilenced), [RGD] wpn_usp.cpp. Cell values from design 3.1.
+static void TestUSP( void )
+{
+	const Profile &u = *GetProfile( WEAPON_HKUSP );
+	State s;
+	ResetState( u, s );
+	Check( Near( NextSpread( u, FireMode::Primary, s, STILL ), 0.0080f ) && Near( NextSpread( u, FireMode::Primary, s, DUCK ), 0.0064f )
+		&& Near( NextSpread( u, FireMode::Primary, s, RUN ), 0.0180f ) && Near( NextSpread( u, FireMode::Primary, s, AIR ), 0.0960f ), "USP resting: stand 0.0080, duck 0.0064, move 0.0180, air 0.0960" );
+	s.accuracy = 0.0f; s.age = 0.0f;	// clamps to accMin 0.6
+	Check( Near( NextSpread( u, FireMode::Primary, s, STILL ), 0.0400f ) && Near( NextSpread( u, FireMode::Primary, s, DUCK ), 0.0320f )
+		&& Near( NextSpread( u, FireMode::Primary, s, RUN ), 0.0900f ) && Near( NextSpread( u, FireMode::Primary, s, AIR ), 0.4800f ), "USP maximum: stand 0.0400, duck 0.0320, move 0.0900, air 0.4800" );
+	Check( Near( NextSpread( u, FireMode::Secondary, s, STILL ), NextSpread( u, FireMode::Primary, s, STILL ))
+		&& Near( NextSpread( u, FireMode::Secondary, s, AIR ), NextSpread( u, FireMode::Primary, s, AIR )), "USP secondary tier equals primary (one bullet mode)" );
+
+	// sustained fire at the fastest CS rate, one press every 0.15 s, standing
+	const float expect[] = { 0.0080f, 0.0121f, 0.0162f, 0.0203f, 0.0244f, 0.0285f, 0.0326f, 0.0367f, 0.0400f, 0.0400f };
+	float out[10];
+	ResetState( u, s );
+	FireBurst( u, FireMode::Primary, s, STILL, 10, 0.15f, 1, out );
+	bool seqOk = true;
+	for( int i = 0; i < 10; i++ )
+		if( !Near( out[i], expect[i], 0.0002f ))
+			seqOk = false;
+	Check( seqOk, "USP 10 shots at 0.15 s: 0.0080 ... 0.0367, then 0.0400 from the 9th" );
+
+	// recovery after a 9-shot burst: 1.464 s to rest
+	ResetState( u, s );
+	FireBurst( u, FireMode::Primary, s, STILL, 9, 0.15f, 1 );
+	State half = s, full = s;
+	AdvanceAge( half, 0.732f );
+	AdvanceAge( full, 1.464f );
+	float partial = NextSpread( u, FireMode::Primary, half, STILL );
+	Check( partial > 0.0085f && partial < 0.0395f, "USP recovery at 0.732 s is partial" );
+	Check( Near( NextSpread( u, FireMode::Primary, full, STILL ), 0.0080f, 0.0002f ), "USP recovery at 1.464 s is resting (0.0080)" );
+
+	// frame rate independence: the same burst stepped in 1/30, 1/60, 1/144 and 1/1000 s frames
+	const int stepsPerInterval[] = { 5, 9, 22, 150 };	// 0.15 s split in whole steps
+	float ref[10], other[10];
+	bool fpsOk = true;
+	for( int v = 0; v < 4; v++ )
+	{
+		ResetState( u, s );
+		FireBurst( u, FireMode::Primary, s, STILL, 10, 0.15f, stepsPerInterval[v], v == 0 ? ref : other );
+		if( v == 0 )
+			continue;
+		for( int i = 0; i < 10; i++ )
+			if( fabsf( other[i] - ref[i] ) > 0.001f )
+				fpsOk = false;
+	}
+	Check( fpsOk, "USP burst identical across 30/60/144/1000 Hz stepping (0.001)" );
+}
+
 static void TestHelpers( void )
 {
 	State s = { 0.5f, 0, 9.5f };
@@ -431,6 +486,7 @@ static void AccuracySelfTest_f( void )
 	TestSequences();
 	TestFrameRate();
 	TestHelpers();
+	TestUSP();
 	gEngfuncs.Con_Printf( "tf_accuracy_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

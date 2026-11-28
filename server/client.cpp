@@ -1667,6 +1667,8 @@ int GetWeaponData( struct edict_s *player, struct weapon_data_s *info )
 							data->iuser1 = ctx->m_accuracy.shots;
 							data->fuser4 = ctx->m_accuracy.age + 0.0004f;
 						}
+						if (ctx->IsSemiAuto())
+							data->iuser2 = ctx->m_fTriggerLatched;	// P11c: the semi-auto trigger latch (prediction)
 
 					}
 				}

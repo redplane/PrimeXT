@@ -95,6 +95,30 @@ health and 0 armour, and the HUD, weapon selection and flashlight work from the 
 - The geiger counter still clicks near radiation (an environmental cue, not HEV voice). Impulse 101 gives nothing yet
   (P11c adds the loadout).
 
+## HK USP and the .45 ACP ammo type (P11c)
+
+`weapon_hkusp` (id 16, Secondary slot, key 2) follows the CS 1.6 unsilenced USP: semi-automatic (one shot per press,
+`m_fTriggerLatched` networked in `weapon_data_t.iuser2`), at most one shot per 0.15 s, 12 round magazine, reload 2.7 s,
+deploy 0.75 s, no holster animation, no silencer and no secondary fire. Damage 34 with the CS range modifier 0.79 per
+500 units (`tf_ballistics`, truncated like CS), max range 4096, no wall penetration; hits on players use the CS hitgroup
+multipliers (head x4, stomach x1.25, legs x0.75). Each shot kicks the view up 2 degrees. Spread and recovery come from the
+P10a Pistol profile `kUSP`. Every number is cited `[RGD] file:line` (ReGameDLL_CS `1f16a7f2`) in `hk_usp.cpp`,
+`tf_accuracy.cpp`, `tf_ballistics.cpp` and `tf_ammo.cpp`.
+
+- **Spawn loadout** (`tf_loadout`): every spawn gives the USP, 12 loaded and 24 in reserve, in SP and MP (impulse 101 too).
+- **Ammo as data** (`game_shared/weapons/tf_ammo.{h,cpp}`): one row per type with a fixed ID (16 for `45acp`; the old HL ids
+  are never reused), carry limit (100), pickup class (`ammo_45acp`, 12 rounds, stays on the ground when full), model,
+  sound and HUD icon. `AmmoInfoArray` is filled from the table (`RegisterTFAmmoTypes`), `AddAmmoNameToAmmoRegistry` only
+  checks, and `MaxAmmoCarry` reads the table. A weapon that shares an ammo type needs no new ammo code.
+- **Asset convention** (`tf_weapon_assets.h`, see `CLAUDE.md`): `models/weapons/<code>/{v,p,w}_<code>.mdl`,
+  `sound/weapons/<code>/<code>.wav`, `sprites/weapons/<code>/<role>_<code>.spr`, `models/ammo/<ammo>/w_<ammo>.mdl`.
+  The USP's models, sounds and HUD sprites are third-party or Valve-derived and are **not committed**:
+  `scripts\import-dev-assets.bat` in the `hl` repository copies and renames them into a dev install after checking SHA-256.
+- **Dev logs** (`developer 2`): `TFSHOT fire clip=N`, `TFSHOT dry click`, `TFSHOT hit <class> hitgroup distance damage`,
+  `TFSHOT punch`, `TF ammo pickup: ...`, `TF ammo registry: <name> at index <n>`.
+- With `TF_DEV_TESTS`: `tf_accuracy_selftest` (USP cases) and `tf_weapons_selftest` (ammo table, ballistics, loadout,
+  path macros, semi-auto latch).
+
 ## Licence
 
 PrimeXT has no top-level LICENSE file; files carry their own headers (Valve HLSDK licence and GPLv3+).

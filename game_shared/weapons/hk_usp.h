@@ -1,0 +1,65 @@
+/*
+hk_usp.h - Tactical Force P11c: the HK USP weapon context (CS 1.6 unsilenced USP behaviour)
+Secondary slot (key 2), semi-automatic, 12 round magazine of .45 ACP (a tf_ammo type), no secondary fire.
+Values: [RGD] ReGameDLL_CS 1f16a7f2 wpn_usp.cpp / weapontype.h (cited per value in hk_usp.cpp).
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#pragma once
+#include "weapon_context.h"
+#include "weapon_layer.h"
+#include "weapons/tf_weapon_assets.h"
+#include <memory>
+
+#define WEAPON_HKUSP		16	// CS 1.6 WEAPON_USP id; the Half-Life ids 1-15 are not reused (P11a)
+#define HKUSP_CODE		"hk-usp"
+#define HKUSP_CLASSNAME		weapon_hkusp
+#define HKUSP_MAX_CLIP		12	// [RGD] weapontype.h:202
+#define HKUSP_DEFAULT_GIVE	12	// [RGD] weapontype.h:172
+#define HKUSP_AMMO		"45acp"	// a tf_ammo name; the carry limit comes from the ammo table
+#define HKUSP_WEIGHT		5	// [RGD] weapontype.h:233
+#define HKUSP_CYCLE_TIME	0.15f	// [RGD] wpn_usp.cpp USPFire: 0.225 - 0.075
+#define HKUSP_RELOAD_TIME	2.7f	// [RGD] weapons.h:516
+#define HKUSP_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp:1509 (CS DefaultDeploy)
+
+// Sequence order of the addon v_ model (it follows the CS P228 set, design 2.2). INSPECT is never played.
+enum hkusp_e
+{
+	HKUSP_IDLE = 0,
+	HKUSP_SHOOT1,
+	HKUSP_SHOOT2,
+	HKUSP_SHOOT3,
+	HKUSP_SHOOT_EMPTY,	// last round
+	HKUSP_RELOAD,
+	HKUSP_DRAW,
+	HKUSP_INSPECT
+};
+
+class CHKUSPWeaponContext : public CBaseWeaponContext
+{
+public:
+	CHKUSPWeaponContext() = delete;
+	CHKUSPWeaponContext( std::unique_ptr<IWeaponLayer> &&layer );
+	~CHKUSPWeaponContext() = default;
+
+	int iItemSlot() override { return 2; }	// server item-list index (as the Glock); the HUD slot is ItemInfo::iSlot = 1 (key 2)
+	int GetItemInfo( ItemInfo *p ) const override;
+	bool Deploy() override;
+	void PrimaryAttack() override;
+	void SecondaryAttack() override {}	// no silencer, no secondary fire
+	void Reload() override;
+	void WeaponIdle() override;
+	bool IsSemiAuto() const override { return true; }
+	const char *EmptySound() const override;
+
+	uint16_t m_usFireHKUSP;
+};
+
+template<>
+struct CBaseWeaponContext::AssignedWeaponID<CHKUSPWeaponContext> {
+	static constexpr int32_t value = WEAPON_HKUSP;
+};

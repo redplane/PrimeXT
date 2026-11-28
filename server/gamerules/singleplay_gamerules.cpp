@@ -127,6 +127,9 @@ void CHalfLifeRules :: PlayerSpawn( CBasePlayer *pPlayer )
 	{
 		pWeaponEntity->Touch( pPlayer );
 	}
+
+	// P11c: the Tactical Force loadout (the HK USP with 12 loaded and 24 in reserve), after game_player_equip
+	TF_GiveDefaultLoadout( pPlayer );
 }
 
 //=========================================================

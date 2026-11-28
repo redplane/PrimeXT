@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 
 #include "tf_accuracy.h"
+#include "weapons/hk_usp.h"
 #include <math.h>
 
 namespace tf_accuracy
@@ -25,10 +26,22 @@ namespace tf_accuracy
 
 namespace
 {
+// HK USP (CS USP, unsilenced). Pistol archetype with one bullet mode (the secondary tier equals the primary).
+// [RGD] wpn_usp.cpp PrimaryAttack: air 1.2, moving 0.225, ducking 0.08, standing 0.1 (each * (1 - accuracy));
+// USPFire: accuracy window 0.3, rate 0.275, clamp [0.6, 0.92]; Deploy and Reload set accuracy 0.92.
+constexpr Profile kUSP = {
+	ProfileKind::Pistol,
+	{ 1.2f, 0.225f, 0.08f, 0.1f },	// primary: air, moving, ducking, standing
+	{ 1.2f, 0.225f, 0.08f, 0.1f },	// secondary = primary (no secondary fire)
+	0.6f, 0.92f, 0.3f, 0.275f,	// accMin accMax window rate
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"USP"
+};
+
 // Profile registry: one row per bullet weapon. Adding a weapon = add its Profile above and one row here.
 struct RegistryEntry { int weaponId; const Profile *profile; };
 constexpr RegistryEntry kRegistry[] = {
-	{ 0, nullptr },	// sentinel: a zero-length array is ill-formed. P11c adds the first real row (the HK USP).
+	{ WEAPON_HKUSP, &kUSP },
 };
 
 float Clampf( float v, float lo, float hi ) { return v < lo ? lo : ( v > hi ? hi : v ); }

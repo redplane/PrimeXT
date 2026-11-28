@@ -64,6 +64,7 @@ typedef	enum
 	BULLET_MONSTER_9MM,
 	BULLET_MONSTER_MP5,
 	BULLET_MONSTER_12MM,
+	BULLET_PLAYER_45ACP, // HK USP (P11c). Appended: the older values keep their numbers
 } Bullet;
 
 typedef struct
