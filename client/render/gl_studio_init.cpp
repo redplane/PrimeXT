@@ -118,6 +118,8 @@ void CStudioModelRenderer :: Init( void )
 	m_pCvarHiModels		= IEngineStudio.GetCvar( "cl_himodels" );
 	m_pCvarDrawViewModel	= IEngineStudio.GetCvar( "r_drawviewmodel" );
 	m_pCvarHand		= CVAR_REGISTER( "cl_righthand", "0", FCVAR_ARCHIVE );
+	m_vmMuzzleFrame	= 0;	// P11e
+	m_vmMuzzleRel	= g_vecZero;
 	m_pCvarViewmodelFov		= CVAR_REGISTER( "cl_viewmodel_fov", "90", FCVAR_ARCHIVE );
 	m_pCvarViewmodelZNear	= CVAR_REGISTER( "cl_viewmodel_znear", "4.0", FCVAR_ARCHIVE );
 	m_pCvarCompatible		= CVAR_REGISTER( "r_studio_compatible", "1", FCVAR_ARCHIVE );
@@ -395,6 +397,7 @@ void CStudioModelRenderer :: UpdateInstanceMaterials( void )
 
 void CStudioModelRenderer :: ClearInstanceData( bool create )
 {
+	m_pModelInstance->weaponMuzzleFrame = 0;	// P11e: no weapon muzzle computed yet
 	if( create )
 	{
 		m_pModelInstance->m_DecalList.Purge();

@@ -141,6 +141,26 @@ P10a Pistol profile `kUSP`. Every number is cited `[RGD] file:line` (ReGameDLL_C
   `tf_test_tp`, `tf_test_give`, `tf_test_ammo`, `tf_test_kill`, `tf_test_drop`. None is in a release build.
 - Developer 2 logs: `TFDROP ...` lines (drops, box taken, slot refused, box expired).
 
+## Bullet tracer from the muzzle (P11e)
+
+The HK USP tracer used to start from a fixed point 6 units to the **left** of the eye (`GameEventUtils::CreateTracer`: `right * -6`,
+world `-4`, `forward * 10`) and was about 480 units long, because `R_TracerEffect` uses the engine tracer cvars (speed 6000 x length
+0.8 x 0.1 s). Now `FireBullet` builds the tracer itself with `R_UserTracerParticle` (no engine cvars, no random offset):
+
+- **Start:** the muzzle the player sees, plus `tf_tracer_offset` units along the line to the impact point. First person: the
+  view model's attachment 0, stored relative to the rendered view in `StudioCalcAttachments` and rebuilt from the current eye and
+  axes by the event (so it does not lag during a fast turn; it follows `cl_righthand` and `cl_viewmodel_fov`). Other players and
+  third person: the weapon (`p_`) model's attachment 0, computed after the bone merge (`R_StudioGetWeaponMuzzle`). If that was not
+  drawn in the last 2 frames: a fixed point near the shooter's right hand (eye + 4 right, -4 up, +16 forward in camera axes).
+- **End:** the impact point (the decal point). The streak front never passes it (`lengthFactor <= 1`). No tracer when the impact is
+  closer than the offset + 16 units.
+- **Asset convention (OQ-E4):** in `v_` / `p_` models attachment 0 is the muzzle and attachment 1 the shell ejection.
+- **Cvars** (client; the first three are saved): `tf_tracer_offset` (default 32, 0..256), `tf_tracer_length` (default 64, 8..600
+  and at most speed * 0.1), `tf_tracer_speed` (default 6000, 1000..20000), `tf_tracer_debug` (1 prints one `TFTRACER` line per
+  tracer: source `viewmodel` / `weaponmodel` / `eye`, eye, muzzle, start, impact, offset, life, length, factor, and the muzzle
+  ages). Out-of-range values are clamped; a non-numeric value uses the default.
+- The tracer counter is per shooter. Pure math is in `client/tracer_math.h` (self-tested in `tf_weapons_selftest`).
+
 ## Licence
 
 PrimeXT has no top-level LICENSE file; files carry their own headers (Valve HLSDK licence and GPLv3+).

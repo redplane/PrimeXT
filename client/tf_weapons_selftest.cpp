@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/hk_usp.h"
 #include "weapons/tf_accuracy.h"
+#include "tracer_math.h"
 #include <string.h>
 #include <math.h>
 
@@ -296,6 +297,122 @@ static void TestReserveAmmoAndStayTime( void )
 	Check( ClampStayTime( 10.0f ) == 10.0f && ClampStayTime( 3600.0f ) == 3600.0f && ClampStayTime( 9999.0f ) == 3600.0f, "ClampStayTime 10 -> 10, 3600 -> 3600, 9999 -> 3600" );
 }
 
+// ---- P11e: tracer math ----
+
+static void TestSanitizeTracer( void )
+{
+	using namespace tf_tracer;
+	TracerParams d = SanitizeTracerParams( kTracerStartOffset, kTracerLength, kTracerSpeed );
+	Check( Near( d.startOffset, 32.0f ) && Near( d.length, 64.0f ) && Near( d.speed, 6000.0f ), "SanitizeTracerParams: the defaults stay (32 / 64 / 6000)" );
+	TracerParams o = SanitizeTracerParams( -5.0f, 64.0f, 6000.0f ), o2 = SanitizeTracerParams( 999.0f, 64.0f, 6000.0f );
+	Check( Near( o.startOffset, 0.0f ) && Near( o2.startOffset, 256.0f ), "SanitizeTracerParams: offset -5 -> 0, 999 -> 256" );
+	TracerParams l = SanitizeTracerParams( 32.0f, 1.0f, 6000.0f ), l2 = SanitizeTracerParams( 32.0f, 9999.0f, 6000.0f ), l3 = SanitizeTracerParams( 32.0f, 9999.0f, 2000.0f );
+	Check( Near( l.length, 8.0f ) && Near( l2.length, 600.0f ) && Near( l3.length, 200.0f ), "SanitizeTracerParams: length 1 -> 8, 9999 -> 600, capped at speed * 0.1 (200 at speed 2000)" );
+	TracerParams s = SanitizeTracerParams( 32.0f, 64.0f, 10.0f ), s2 = SanitizeTracerParams( 32.0f, 64.0f, 1.0e6f );
+	Check( Near( s.speed, 1000.0f ) && Near( s2.speed, 20000.0f ), "SanitizeTracerParams: speed 10 -> 1000, 1e6 -> 20000" );
+	const float nan = (float)::nan( "" );
+	TracerParams n = SanitizeTracerParams( nan, nan, nan );
+	Check( Near( n.startOffset, 32.0f ) && Near( n.length, 64.0f ) && Near( n.speed, 6000.0f ), "SanitizeTracerParams: NaN in every field -> the defaults" );
+	TracerParams n1 = SanitizeTracerParams( nan, 64.0f, 6000.0f ), n2 = SanitizeTracerParams( 32.0f, nan, 6000.0f ), n3 = SanitizeTracerParams( 32.0f, 64.0f, nan );
+	Check( Near( n1.startOffset, 32.0f ) && Near( n2.length, 64.0f ) && Near( n3.speed, 6000.0f ), "SanitizeTracerParams: NaN in one field -> that default only" );
+}
+
+static void TestMuzzleSource( void )
+{
+	using namespace tf_tracer;
+	Check( ChooseMuzzleSource( true, false, 0, 0 ) == MuzzleSource::ViewModel, "ChooseMuzzleSource: local first person, view model age 0 -> ViewModel" );
+	Check( ChooseMuzzleSource( true, false, 2, 0 ) == MuzzleSource::ViewModel, "ChooseMuzzleSource: view model age 2 -> ViewModel" );
+	Check( ChooseMuzzleSource( true, false, 3, 0 ) == MuzzleSource::WeaponModel, "ChooseMuzzleSource: view model age 3, weapon age 0 -> WeaponModel" );
+	Check( ChooseMuzzleSource( true, false, 3, 5 ) == MuzzleSource::EyeFallback, "ChooseMuzzleSource: both stale -> EyeFallback" );
+	Check( ChooseMuzzleSource( true, false, -1, 0 ) == MuzzleSource::WeaponModel && ChooseMuzzleSource( true, false, -1, -1 ) == MuzzleSource::EyeFallback, "ChooseMuzzleSource: age -1 (never) counts as stale" );
+	Check( ChooseMuzzleSource( true, true, 0, 0 ) == MuzzleSource::WeaponModel, "ChooseMuzzleSource: local in third person -> WeaponModel (view model ignored)" );
+	Check( ChooseMuzzleSource( false, false, 0, 1 ) == MuzzleSource::WeaponModel, "ChooseMuzzleSource: remote, weapon age 1 -> WeaponModel (view model ignored)" );
+	Check( ChooseMuzzleSource( false, false, 0, 9 ) == MuzzleSource::EyeFallback, "ChooseMuzzleSource: remote, stale weapon -> EyeFallback" );
+}
+
+static Vector AxesForwardFromAngles( float pitch, float yaw, Vector &right, Vector &up )
+{
+	const float p = pitch * 3.14159265f / 180.0f, y = yaw * 3.14159265f / 180.0f;
+	Vector f( cosf( p ) * cosf( y ), cosf( p ) * sinf( y ), -sinf( p ));
+	right = Vector( sinf( y ), -cosf( y ), 0.0f );
+	up = Vector( sinf( p ) * cosf( y ), sinf( p ) * sinf( y ), cosf( p ));
+	return f;
+}
+
+static bool NearV( const Vector &a, const Vector &b, float eps = 0.0001f ) { return Near( a.x, b.x, eps ) && Near( a.y, b.y, eps ) && Near( a.z, b.z, eps ); }
+
+static void TestViewRelative( void )
+{
+	using namespace tf_tracer;
+	const Vector origin( 100, -50, 20 );
+	const float angs[][2] = { { 0, 0 }, { 0, 90 }, { -30, 45 } };
+	bool roundTrip = true;
+	for( int i = 0; i < 3; i++ )
+	{
+		Vector r, u;
+		Vector f = AxesForwardFromAngles( angs[i][0], angs[i][1], r, u );
+		const Vector world( 400, 300, -80 );
+		const Vector rel = ViewRelative( world, origin, f, r, u );
+		if( !NearV( FromViewRelative( rel, origin, f, r, u ), world ))
+			roundTrip = false;
+	}
+	Check( roundTrip, "ViewRelative / FromViewRelative: round trip (identity, yaw 90, pitch -30 + yaw 45)" );
+	Vector r, u;
+	Vector f = AxesForwardFromAngles( 0, 0, r, u );
+	const Vector rel = ViewRelative( origin + f * 10.0f + r * 5.0f + u * -3.0f, origin, f, r, u );
+	Check( NearV( rel, Vector( 10, 5, -3 )), "ViewRelative: 10 forward, 5 right, -3 up -> (10, 5, -3)" );
+}
+
+static void TestEyeFallback( void )
+{
+	using namespace tf_tracer;
+	const Vector eye( 0, 0, 0 );
+	Vector r, u;
+	Vector f = AxesForwardFromAngles( 0, 0, r, u );
+	Check( NearV( EyeFallbackMuzzle( eye, f, r, u, false ), eye + f * 16.0f + r * 4.0f + u * -4.0f ), "EyeFallbackMuzzle: right-handed +4 right, -4 up, +16 forward" );
+	Check( NearV( EyeFallbackMuzzle( eye, f, r, u, true ), eye + f * 16.0f + r * -4.0f + u * -4.0f ), "EyeFallbackMuzzle: left-handed -4 right" );
+	Vector r2, u2;
+	Vector f2 = AxesForwardFromAngles( 60, 0, r2, u2 );
+	const Vector m = EyeFallbackMuzzle( eye, f2, r2, u2, false );
+	Check( NearV( m, f2 * 16.0f + r2 * 4.0f + u2 * -4.0f ) && !Near( m.z, -4.0f, 0.5f ), "EyeFallbackMuzzle: at pitch 60 the down offset follows the camera up, not world Z" );
+}
+
+static void TestComputeTracer( void )
+{
+	using namespace tf_tracer;
+	const TracerParams p = { kTracerStartOffset, kTracerLength, kTracerSpeed };
+	TracerSpec t = ComputeTracer( Vector( 0, 0, 0 ), Vector( 1000, 0, 0 ), p );
+	Check( t.draw && NearV( t.start, Vector( 32, 0, 0 ) ) && NearV( t.vel, Vector( 6000, 0, 0 ) ) && Near( t.life, 968.0f / 6000.0f, 0.00001f )
+		&& Near( t.lengthFactor, 64.0f / 600.0f, 0.00001f ), "ComputeTracer: impact at 1000, defaults -> start 32, vel 6000, life 0.16133, length factor 0.10667" );
+	Check( !ComputeTracer( Vector( 0, 0, 0 ), Vector( 40, 0, 0 ), p ).draw, "ComputeTracer: impact at 40 (8 left, under 16) -> no tracer" );
+	TracerSpec t48 = ComputeTracer( Vector( 0, 0, 0 ), Vector( 48, 0, 0 ), p );
+	Check( t48.draw && Near( t48.life, 16.0f / 6000.0f, 0.00001f ), "ComputeTracer: impact at 48 -> draws, life 16 / 6000 (the point-blank limit is offset + 16)" );
+	const TracerParams longp = { 32.0f, 700.0f, 6000.0f };
+	Check( Near( ComputeTracer( Vector( 0, 0, 0 ), Vector( 1000, 0, 0 ), longp ).lengthFactor, 1.0f ), "ComputeTracer: length 700 at speed 6000 -> length factor capped at 1" );
+	TracerSpec z = ComputeTracer( Vector( 5, 5, 5 ), Vector( 5, 5, 5 ), p );
+	Check( !z.draw && z.life == z.life && z.lengthFactor == z.lengthFactor, "ComputeTracer: zero distance -> no tracer, no NaN" );
+
+	// no overshoot: start + vel * life is the impact, and the front of the streak stays behind it
+	bool ok = true;
+	unsigned seed = 12345u;
+	for( int i = 0; i < 20; i++ )
+	{
+		float v[6];
+		for( int k = 0; k < 6; k++ )
+		{
+			seed = seed * 1664525u + 1013904223u;
+			v[k] = ( (float)( seed >> 8 ) / 16777216.0f - 0.5f ) * 4000.0f;
+		}
+		const Vector m( v[0], v[1], v[2] ), im( v[3], v[4], v[5] );
+		TracerSpec s = ComputeTracer( m, im, p );
+		if( !s.draw )
+			continue;
+		if( !NearV( s.start + s.vel * s.life, im, 0.05f ) || s.lengthFactor > 1.0f )
+			ok = false;
+	}
+	Check( ok, "ComputeTracer: 20 random pairs: start + vel * life = the impact, length factor <= 1, no overshoot" );
+}
+
 static void WeaponsSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -310,6 +427,11 @@ static void WeaponsSelfTest_f( void )
 	TestSlotRules();
 	TestDeathDrops();
 	TestReserveAmmoAndStayTime();
+	TestSanitizeTracer();
+	TestMuzzleSource();
+	TestViewRelative();
+	TestEyeFallback();
+	TestComputeTracer();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

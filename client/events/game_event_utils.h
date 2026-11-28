@@ -20,7 +20,10 @@ GNU General Public License for more details.
 namespace GameEventUtils
 {
 	void EjectBrass(const Vector &origin, const Vector &angles, const Vector &velocity, int modelIndex, int soundType);
-	void FireBullet(int entIndex, const matrix3x3 &camera, const Vector &origin, const Vector &direction, int tracerFreq);
-	void CreateTracer(const matrix3x3 &camera, const Vector &origin, const Vector &end, int frequency);
+	// P11e: isLocal = the shooter is the local player. The tracer starts at the muzzle the player sees (view model, or the weapon
+	// in the shooter's hand), a start offset in front of it, and ends at the impact point. origin is the eye.
+	void FireBullet(int entIndex, bool isLocal, const matrix3x3 &camera, const Vector &origin, const Vector &direction, int tracerFreq);
+	void CreateTracer(int entIndex, bool isLocal, const matrix3x3 &camera, const Vector &eye, const Vector &end, int frequency);
+	void RegisterTracerCvars();	// tf_tracer_offset, tf_tracer_length, tf_tracer_speed, tf_tracer_debug
 	void SpawnMuzzleflash();
 }

@@ -20,12 +20,14 @@ GNU General Public License for more details.
 #include "event_api.h"
 #include "event_args.h"
 #include "hkusp_fire_event.h"
+#include "game_event_utils.h"
 #include "weapons/tf_weapon_assets.h"
 
 // P11a: every Half-Life weapon fire event handler was removed with the weapons. Tactical Force weapons
 // (P11c onwards) register their events here, one RegisterXxxEvents() per weapon.
 CGameEventManager::CGameEventManager()
 {
+	GameEventUtils::RegisterTracerCvars();	// P11e
 	RegisterHKUSPEvents();
 }
 

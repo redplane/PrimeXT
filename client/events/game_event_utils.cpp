@@ -20,6 +20,12 @@ GNU General Public License for more details.
 #include "event_api.h"
 #include "event_args.h"
 #include "pm_defs.h"
+#include "tracer_math.h"
+#include <stdlib.h>
+#include <math.h>
+#include <stdlib.h>
+#include <math.h>
+#include "render/gl_studio.h"
 
 void GameEventUtils::EjectBrass(const Vector &origin, const Vector &angles, const Vector &velocity, int modelIndex, int soundType)
 {
@@ -30,7 +36,7 @@ void GameEventUtils::EjectBrass(const Vector &origin, const Vector &angles, cons
 		2.5, modelIndex, soundType);
 }
 
-void GameEventUtils::FireBullet(int entIndex, const matrix3x3 &camera, const Vector &origin, const Vector &direction, int tracerFreq)
+void GameEventUtils::FireBullet(int entIndex, bool isLocal, const matrix3x3 &camera, const Vector &origin, const Vector &direction, int tracerFreq)
 {
 	pmtrace_t tr;
 	Vector endPos = origin + direction * 8196.f;
@@ -40,20 +46,106 @@ void GameEventUtils::FireBullet(int entIndex, const matrix3x3 &camera, const Vec
 	gEngfuncs.pEventAPI->EV_SetSolidPlayers(entIndex - 1);
 	gEngfuncs.pEventAPI->EV_SetTraceHull(2); // 2 is a point hull
 	gEngfuncs.pEventAPI->EV_PlayerTrace(const_cast<float*>(&origin.x), endPos, PM_NORMAL, -1, &tr);
-	CreateTracer(camera, origin, tr.endpos, tracerFreq);
+	CreateTracer(entIndex, isLocal, camera, origin, tr.endpos, tracerFreq);
 	gEngfuncs.pEventAPI->EV_PopPMStates();
 }
 
-void GameEventUtils::CreateTracer(const matrix3x3 &camera, const Vector &origin, const Vector &end, int frequency)
+static cvar_t *g_pTracerOffset, *g_pTracerLength, *g_pTracerSpeed, *g_pTracerDebug;
+
+// a non-numeric cvar string reads as NaN, so SanitizeTracerParams falls back to the default
+static float TracerCvarValue( const cvar_t *cv, float fallback )
 {
-	static int32_t count = 0;
-	if (count % frequency == 0) 
+	if( !cv )
+		return fallback;
+	char *end = NULL;
+	const double v = strtod( cv->string, &end );
+	if( end == cv->string )
+		return (float)nan( "" );
+	while( *end == ' ' || *end == '\t' )
+		end++;
+	return *end ? (float)nan( "" ) : (float)v;
+}
+
+void GameEventUtils::RegisterTracerCvars()
+{
+	// client-only visuals: the server and the prediction are not involved. The defaults are the named constants.
+	char def[32];
+	Q_snprintf( def, sizeof( def ), "%g", tf_tracer::kTracerStartOffset );
+	g_pTracerOffset = gEngfuncs.pfnRegisterVariable( "tf_tracer_offset", def, FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
+	Q_snprintf( def, sizeof( def ), "%g", tf_tracer::kTracerLength );
+	g_pTracerLength = gEngfuncs.pfnRegisterVariable( "tf_tracer_length", def, FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
+	Q_snprintf( def, sizeof( def ), "%g", tf_tracer::kTracerSpeed );
+	g_pTracerSpeed = gEngfuncs.pfnRegisterVariable( "tf_tracer_speed", def, FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
+	g_pTracerDebug = gEngfuncs.pfnRegisterVariable( "tf_tracer_debug", "0", FCVAR_CLIENTDLL );
+}
+
+void GameEventUtils::CreateTracer(int entIndex, bool isLocal, const matrix3x3 &camera, const Vector &eye, const Vector &end, int frequency)
+{
+	// the counter is per shooter, so another player's shots never shift yours
+	static int32_t count[65];
+	const int slot = ( entIndex >= 0 && entIndex <= 64 ) ? entIndex : 0;
+	if( frequency < 1 )
+		frequency = 1;
+	const bool allowed = ( count[slot]++ % frequency ) == 0;
+	if( !allowed )
+		return;
+
+	const Vector forward = camera.GetForward(), right = camera.GetRight(), up = camera.GetUp();
+	const bool thirdPerson = gHUD.m_iCameraMode != 0;
+
+	// where is the muzzle the player sees?
+	Vector viewRel = g_vecZero, weaponPos = g_vecZero;
+	int vmAge = -1, wmAge = -1;
+	if( isLocal )
+		R_StudioGetViewModelMuzzleRel( viewRel, vmAge );
+	cl_entity_t *shooter = gEngfuncs.GetEntityByIndex( entIndex );
+	if( shooter )
+		R_StudioGetWeaponMuzzle( shooter, weaponPos, wmAge );
+
+	const tf_tracer::MuzzleSource source = tf_tracer::ChooseMuzzleSource( isLocal, thirdPerson, vmAge, wmAge );
+	Vector muzzle;
+	const char *sourceName;
+	switch( source )
 	{
-		const Vector offset = Vector(0.f, 0.f, -4.f);
-		Vector startPos = origin + offset + camera.GetRight() * -6.f + camera.GetForward() * 10.f;
-		gEngfuncs.pEfxAPI->R_TracerEffect(startPos, const_cast<float*>(&end.x));
+	case tf_tracer::MuzzleSource::ViewModel:
+		// rebuilt from the current eye and axes: the barrel stays where it is drawn during view motion
+		muzzle = tf_tracer::FromViewRelative( viewRel, eye, forward, right, up );
+		sourceName = "viewmodel";
+		break;
+	case tf_tracer::MuzzleSource::WeaponModel:
+		muzzle = weaponPos;
+		sourceName = "weaponmodel";
+		break;
+	default:
+	{
+		const cvar_t *hand = gEngfuncs.pfnGetCvarPointer( "cl_righthand" );
+		muzzle = tf_tracer::EyeFallbackMuzzle( eye, forward, right, up, isLocal && hand && hand->value != 0.0f );
+		sourceName = "eye";
+		break;
 	}
-	count++;
+	}
+
+	const tf_tracer::TracerParams params = tf_tracer::SanitizeTracerParams(
+		TracerCvarValue( g_pTracerOffset, tf_tracer::kTracerStartOffset ),
+		TracerCvarValue( g_pTracerLength, tf_tracer::kTracerLength ),
+		TracerCvarValue( g_pTracerSpeed, tf_tracer::kTracerSpeed ));
+	const tf_tracer::TracerSpec spec = tf_tracer::ComputeTracer( muzzle, end, params );
+
+	if( g_pTracerDebug && g_pTracerDebug->value != 0.0f )
+	{
+		if( spec.draw )
+			gEngfuncs.Con_Printf( "TFTRACER %s shooter=%d eye=(%.1f %.1f %.1f) muzzle=(%.1f %.1f %.1f) start=(%.1f %.1f %.1f) impact=(%.1f %.1f %.1f) offset=%.1f life=%.4f length=%.1f factor=%.4f vmAge=%d wmAge=%d\n",
+				sourceName, entIndex, eye.x, eye.y, eye.z, muzzle.x, muzzle.y, muzzle.z, spec.start.x, spec.start.y, spec.start.z, end.x, end.y, end.z,
+				params.startOffset, spec.life, params.length, spec.lengthFactor, vmAge, wmAge );
+		else
+			gEngfuncs.Con_Printf( "TFTRACER %s shooter=%d no tracer (impact closer than offset + %g)\n", sourceName, entIndex, tf_tracer::kMinTravel );
+	}
+
+	if( !spec.draw )
+		return;
+
+	gEngfuncs.pEfxAPI->R_UserTracerParticle( const_cast<float*>( &spec.start.x ), const_cast<float*>( &spec.vel.x ), spec.life,
+		4 /* TRACER_COLORINDEX_DEFAULT: the colour of the tracer cvars */, spec.lengthFactor, 0, NULL );
 }
 
 void GameEventUtils::SpawnMuzzleflash()
