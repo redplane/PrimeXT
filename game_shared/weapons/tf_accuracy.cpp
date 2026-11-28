@@ -83,6 +83,15 @@ constexpr Profile kShotgun = {
 	"M3"
 };
 
+// Profile registry: one row per bullet weapon. Adding a weapon = add its Profile above and one row here.
+struct RegistryEntry { int weaponId; const Profile *profile; };
+constexpr RegistryEntry kRegistry[] = {
+	{ WEAPON_GLOCK, &kGlock },
+	{ WEAPON_PYTHON, &kPython },
+	{ WEAPON_MP5, &kMP5 },
+	{ WEAPON_SHOTGUN, &kShotgun },
+};
+
 float Clampf( float v, float lo, float hi ) { return v < lo ? lo : ( v > hi ? hi : v ); }
 
 // shots-fired still counted after the decay of `age` seconds since the last shot
@@ -105,14 +114,10 @@ float ShotsAccuracy( const Profile &p, int k )
 
 const Profile *GetProfile( int weaponId )
 {
-	switch( weaponId )
-	{
-	case WEAPON_GLOCK: return &kGlock;
-	case WEAPON_PYTHON: return &kPython;
-	case WEAPON_MP5: return &kMP5;
-	case WEAPON_SHOTGUN: return &kShotgun;
-	default: return nullptr;
-	}
+	for( const RegistryEntry &e : kRegistry )
+		if( e.weaponId == weaponId )
+			return e.profile;
+	return nullptr;
 }
 
 void ResetState( const Profile &p, State &s )

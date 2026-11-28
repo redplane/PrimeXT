@@ -14,6 +14,29 @@ the Free Software Foundation, either version 3 of the License, or
 
 #pragma once
 
+
+/*
+Adding a weapon's accuracy profile (documentation only, nothing here is compiled)
+1. In tf_accuracy.cpp add a constexpr Profile and one row in kRegistry (weapon id + &profile). Nothing else in
+   the model, networking, prediction, readout or the P10b crosshair changes: they read Profile data through
+   GetProfile( weaponId ) and the generic functions below.
+2. In the weapon's fire code call `float spread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );`
+   after the empty/underwater/clip checks and pass it to FireBullets, then `NoteShotResult( dir )`.
+Archetypes (ProfileKind): Pistol = Glock/Desert Eagle formula (accuracy recovers with time, each shot costs
+`window * rate`); Shots = MP5/rifle formula (shots-fired counter, acc = min(base + k^2 / divisor, accMax),
+decays after decayDelay, one shot per decayStep); Fixed = constant cone per tier, no sustained term.
+Hypothetical Colt M1911 (a Pistol archetype, CS USP-like numbers; the values are an example, not a CS source):
+	constexpr Profile kM1911 = {
+		ProfileKind::Pistol,
+		{ 1.3f, 0.225f, 0.08f, 0.1f },	// primary: air, moving, ducking, standing
+		{ 1.3f, 0.225f, 0.08f, 0.1f },	// secondary (same: one bullet mode)
+		0.55f, 0.92f, 0.3f, 0.3f,	// accMin accMax window rate
+		0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+		"M1911" };
+	// ... and in kRegistry:  { WEAPON_M1911, &kM1911 },
+Hypothetical M4A1 (Shots archetype): { ProfileKind::Shots, { 0.4f, 0.07f, 0.02f, 0.035f }, same,
+	0,0,0,0, 220.0f, 0.3f, 0.75f, 0.4f, 0.0225f, 15, "M4A1" }.
+*/
 namespace tf_accuracy
 {
 
