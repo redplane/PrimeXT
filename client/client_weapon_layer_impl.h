@@ -40,6 +40,7 @@ public:
 	void DisablePlayerViewmodel() override;
 	int GetPlayerViewmodel() override;
 	int GetPlayerWaterlevel() override;
+	int GetPlayerFlags() override;
 	bool CheckPlayerButtonFlag(int buttonMask) override;
 	void ClearPlayerButtonFlag(int buttonMask) override;
 	float GetPlayerNextAttackTime() override;

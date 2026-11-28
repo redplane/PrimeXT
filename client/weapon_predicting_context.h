@@ -23,6 +23,25 @@ GNU General Public License for more details.
 #include <memory>
 #include <unordered_map>
 
+// Tactical Force P10a: client accuracy sample for the tester readout and the P10b crosshair.
+struct LocalAccuracySample
+{
+	bool valid;			// false: no weapon / dead / no data yet
+	int weaponId;
+	const tf_accuracy::Profile *profile;	// nullptr for non-bullet weapons (P10b: movement-only crosshair)
+	tf_accuracy::State state;		// as of sampleTime
+	tf_accuracy::Movement movement;
+	bool secondaryHeld;		// IN_ATTACK2 in the last command -> show the secondary mode
+	bool predicted;			// true = cl_lw prediction, false = TFAccuracy message fallback
+	double sampleTime;		// gEngfuncs.GetClientTime() of the last runfuncs command (or message)
+	float lastShotSpread;		// spread of the last counted local shot (0 = none yet)
+};
+
+bool GetLocalAccuracySample( LocalAccuracySample &out );
+float LocalNextSpread( const LocalAccuracySample &s, double now );	// ages the state by (now - sampleTime), then NextSpread
+void TF_NoteViewMovement( const float *simvel, int onground );	// from V_CalcRefdef, used by the cl_lw 0 fallback
+int TF_MsgFunc_TFAccuracy( const char *pszName, int iSize, void *pbuf );
+
 class CWeaponPredictingContext
 {
 public:
@@ -73,6 +92,7 @@ private:
 	void WriteWeaponSpecificData(CBaseWeaponContext *weapon, local_state_t *to);
 	void HandlePlayerSpawnDeath(local_state_t *to, CBaseWeaponContext *weapon);
 	void HandleWeaponSwitch(const local_state_t *from, local_state_t *to, const usercmd_t *cmd, CBaseWeaponContext *weapon);
+	void CaptureAccuracySample(const local_state_t *to, const usercmd_t *cmd, bool playerAlive);
 	CBaseWeaponContext* GetWeaponContext(uint32_t weaponID);
 
 	PlayerState m_playerState;

@@ -111,6 +111,11 @@ int CClientWeaponLayerImpl::GetPlayerViewmodel()
 	return m_playerState.viewmodel;
 }
 
+int CClientWeaponLayerImpl::GetPlayerFlags()
+{
+	return m_playerState.flags;
+}
+
 int CClientWeaponLayerImpl::GetPlayerWaterlevel()
 {
 	return m_playerState.waterlevel;

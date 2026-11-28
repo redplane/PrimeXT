@@ -52,7 +52,7 @@ public:
 	bool Deploy() override;
 	void Reload() override;
 	void WeaponIdle() override;
-	void GlockFire( float flSpread, float flCycleTime, bool fUseAutoAim );
+	void GlockFire( tf_accuracy::FireMode mode, float flCycleTime, bool fUseAutoAim );
 
 	uint16_t m_usFireGlock1;
 	uint16_t m_usFireGlock2;

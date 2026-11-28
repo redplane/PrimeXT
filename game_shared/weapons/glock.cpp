@@ -60,15 +60,15 @@ bool CGlockWeaponContext::Deploy( )
 
 void CGlockWeaponContext::SecondaryAttack( void )
 {
-	GlockFire( 0.1, 0.2, FALSE );
+	GlockFire( tf_accuracy::FireMode::Secondary, 0.2, FALSE );
 }
 
 void CGlockWeaponContext::PrimaryAttack( void )
 {
-	GlockFire( 0.01, 0.3, TRUE );
+	GlockFire( tf_accuracy::FireMode::Primary, 0.3, TRUE );
 }
 
-void CGlockWeaponContext::GlockFire( float flSpread , float flCycleTime, bool fUseAutoAim )
+void CGlockWeaponContext::GlockFire( tf_accuracy::FireMode mode, float flCycleTime, bool fUseAutoAim )
 {
 	if (m_iClip <= 0)
 	{
@@ -113,7 +113,9 @@ void CGlockWeaponContext::GlockFire( float flSpread , float flCycleTime, bool fU
 		aimMatrix.SetForward(m_pLayer->GetAutoaimVector(AUTOAIM_10DEGREES));
 	}
 
+	const float flSpread = ConsumeShotSpread(mode);
 	Vector vecDir = m_pLayer->FireBullets(1, vecSrc, aimMatrix, 8192, flSpread, BULLET_PLAYER_9MM, m_pLayer->GetRandomSeed());
+	NoteShotResult(vecDir);
 	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay(flCycleTime);
 	m_flNextSecondaryAttack = m_pLayer->GetWeaponTimeBase(UsePredicting()) + flCycleTime;
 

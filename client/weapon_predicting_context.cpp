@@ -17,6 +17,9 @@ GNU General Public License for more details.
 #include "client_weapon_layer_impl.h"
 #include "hud.h"
 #include "utils.h"
+#include "parsemsg.h"
+#include "event_api.h"
+#include <math.h>
 #include "weapons/glock.h"
 #include "weapons/crossbow.h"
 #include "weapons/python.h"
@@ -82,6 +85,10 @@ void CWeaponPredictingContext::PostThink(local_state_t *from, local_state_t *to,
 	UpdatePlayerTimers(cmd);
 	WritePlayerState(to);
 	WriteWeaponsState(to, cmd);
+
+	if (runfuncs) {
+		CaptureAccuracySample(to, cmd, playerAlive);
+	}
 }
 
 void CWeaponPredictingContext::ReadPlayerState(const local_state_t *from, const local_state_t *to, usercmd_t *cmd)
@@ -93,7 +100,9 @@ void CWeaponPredictingContext::ReadPlayerState(const local_state_t *from, const 
 
 	m_playerState.viewAngles = cmd->viewangles;
 	m_playerState.buttons = cmd->buttons;
-	m_playerState.flags = from->client.flags;
+	// P10a: post-move flags (FL_ONGROUND/FL_DUCKING), the same state the server sees in PostThink.
+	// CL_FinishPMove writes pmove->flags into to->client.flags; nothing else reads m_playerState.flags.
+	m_playerState.flags = to->client.flags;
 
 	m_playerState.deadflag = from->client.deadflag;
 	m_playerState.waterlevel = from->client.waterlevel;
@@ -146,6 +155,8 @@ void CWeaponPredictingContext::UpdateWeaponTimers(CBaseWeaponContext *weapon, co
 
 	if (weapon->m_flTimeWeaponIdle < -0.001)
 		weapon->m_flTimeWeaponIdle = -0.001;
+
+	tf_accuracy::AdvanceAge(weapon->m_accuracy, cmd->msec / 1000.0f);
 
 	if (weapon->m_iId == WEAPON_EGON)
 	{
@@ -221,6 +232,14 @@ void CWeaponPredictingContext::WriteWeaponsState(local_state_t *to, const usercm
 void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon, const local_state_t *from)
 {
 	const weapon_data_t &data = from->weapondata[weapon->m_iId];
+	if (tf_accuracy::GetProfile(weapon->m_iId))
+	{
+		// P10a: networked at x1000, so re-quantise to get exactly the server value
+		weapon->m_accuracy.accuracy = tf_accuracy::Quantize(data.fuser1);
+		weapon->m_accuracy.shots = data.iuser1;
+		weapon->m_accuracy.age = data.fuser4;
+	}
+
 	if (weapon->m_iId == WEAPON_RPG)
 	{
 		CRpgWeaponContext *ctx = weapon->As<CRpgWeaponContext>();
@@ -255,6 +274,13 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapon, local_state_t *to)
 {
 	weapon_data_t &data = to->weapondata[weapon->m_iId];
+	if (tf_accuracy::GetProfile(weapon->m_iId))
+	{
+		data.fuser1 = weapon->m_accuracy.accuracy;
+		data.iuser1 = weapon->m_accuracy.shots;
+		data.fuser4 = weapon->m_accuracy.age;
+	}
+
 	if (weapon->m_iId == WEAPON_RPG)
 	{
 		CRpgWeaponContext *ctx = weapon->As<CRpgWeaponContext>();
@@ -371,4 +397,109 @@ CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID
 		CBaseWeaponContext::ItemInfoArray[weaponID] = itemInfo;
 		return m_weaponsState[weaponID].get();
 	}
+}
+
+//=========================================================
+// Tactical Force P10a: local accuracy sample (tester readout, P10b crosshair)
+//=========================================================
+static LocalAccuracySample g_predictedSample;	// last runfuncs command with cl_lw prediction
+
+// cl_lw 0 fallback: the server sends TFAccuracy on every counted shot and on deploy/reload
+static struct {
+	bool valid;
+	int weaponId;
+	tf_accuracy::State state;
+	float lastShotSpread;
+	double time;
+} g_msgSample;
+
+static struct {
+	float speed2D;
+	bool onGround;
+	double time;
+} g_viewMove;
+
+void CWeaponPredictingContext::CaptureAccuracySample(const local_state_t *to, const usercmd_t *cmd, bool playerAlive)
+{
+	LocalAccuracySample &s = g_predictedSample;
+	CBaseWeaponContext *weapon = GetWeaponContext(to->client.m_iId);
+	s.valid = (weapon != nullptr) && playerAlive;
+	if (!s.valid)
+		return;
+
+	s.weaponId = weapon->m_iId;
+	s.profile = tf_accuracy::GetProfile(weapon->m_iId);
+	s.state = weapon->m_accuracy;
+	s.movement.onGround = (m_playerState.flags & FL_ONGROUND) != 0;
+	s.movement.ducking = (m_playerState.flags & FL_DUCKING) != 0;
+	s.movement.speed2D = sqrtf(m_playerState.velocity.x * m_playerState.velocity.x + m_playerState.velocity.y * m_playerState.velocity.y);
+	s.secondaryHeld = (cmd->buttons & IN_ATTACK2) != 0;
+	s.predicted = true;
+	s.sampleTime = gEngfuncs.GetClientTime();
+	s.lastShotSpread = weapon->m_flLastShotSpread;
+}
+
+void TF_NoteViewMovement(const float *simvel, int onground)
+{
+	g_viewMove.speed2D = sqrtf(simvel[0] * simvel[0] + simvel[1] * simvel[1]);
+	g_viewMove.onGround = onground != 0;
+	g_viewMove.time = gEngfuncs.GetClientTime();
+}
+
+int TF_MsgFunc_TFAccuracy(const char *pszName, int iSize, void *pbuf)
+{
+	BEGIN_READ(pszName, pbuf, iSize);
+	g_msgSample.weaponId = READ_BYTE();
+	g_msgSample.state.accuracy = READ_SHORT() / 1000.0f;
+	g_msgSample.state.shots = READ_BYTE();
+	g_msgSample.lastShotSpread = READ_SHORT() / 10000.0f;
+	g_msgSample.state.age = 0.0f;
+	g_msgSample.time = gEngfuncs.GetClientTime();
+	g_msgSample.valid = true;
+	END_READ();
+	return 1;
+}
+
+bool GetLocalAccuracySample(LocalAccuracySample &out)
+{
+	const double now = gEngfuncs.GetClientTime();
+
+	// prediction runs: use the latest predicted command while it is fresh
+	if (g_predictedSample.valid && g_predictedSample.predicted && (now - g_predictedSample.sampleTime) < 0.5 && CVAR_GET_FLOAT("cl_lw") > 0.0f)
+	{
+		out = g_predictedSample;
+		return true;
+	}
+
+	if (!g_msgSample.valid || CVAR_GET_FLOAT("cl_lw") > 0.0f)
+	{
+		out = LocalAccuracySample();
+		out.valid = false;
+		return false;
+	}
+
+	out.valid = true;
+	out.weaponId = g_msgSample.weaponId;
+	out.profile = tf_accuracy::GetProfile(g_msgSample.weaponId);
+	out.state = g_msgSample.state;
+	out.movement.onGround = g_viewMove.onGround;
+	out.movement.ducking = gEngfuncs.pEventAPI->EV_LocalPlayerDucking() != 0;
+	out.movement.speed2D = g_viewMove.speed2D;
+	out.secondaryHeld = false;
+	out.predicted = false;
+	out.sampleTime = g_msgSample.time;
+	out.lastShotSpread = g_msgSample.lastShotSpread;
+	return true;
+}
+
+float LocalNextSpread(const LocalAccuracySample &s, double now)
+{
+	if (!s.valid || !s.profile)
+		return 0.0f;
+
+	tf_accuracy::State st = s.state;
+	double dt = now - s.sampleTime;
+	if (dt > 0.0)
+		tf_accuracy::AdvanceAge(st, (float)dt);
+	return tf_accuracy::NextSpread(*s.profile, s.secondaryHeld ? tf_accuracy::FireMode::Secondary : tf_accuracy::FireMode::Primary, st, s.movement);
 }

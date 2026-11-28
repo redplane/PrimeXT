@@ -84,8 +84,9 @@ void CShotgunWeaponContext::PrimaryAttack()
 	cameraTransform.SetForward(m_pLayer->GetAutoaimVector(AUTOAIM_5DEGREES));
 
 	const int32_t bulletsCount = m_pLayer->IsMultiplayer() ? 4 : 6;
-	const float spreadCoef = m_pLayer->IsMultiplayer() ? VECTOR_CONE_DM_SHOTGUN.x : VECTOR_CONE_10DEGREES.x;
+	const float spreadCoef = ConsumeShotSpread(tf_accuracy::FireMode::Primary);
 	Vector spread = m_pLayer->FireBullets(bulletsCount, vecSrc, cameraTransform, 2048, spreadCoef, BULLET_PLAYER_BUCKSHOT, m_pLayer->GetRandomSeed());
+	NoteShotResult(spread);
 
 	WeaponEventParams params;
 	params.flags = WeaponEventFlags::NotHost;
@@ -154,8 +155,9 @@ void CShotgunWeaponContext::SecondaryAttack()
 	cameraTransform.SetForward(m_pLayer->GetAutoaimVector(AUTOAIM_5DEGREES));
 	
 	const int32_t bulletsCount = m_pLayer->IsMultiplayer() ? 8 : 12;
-	const float spreadCoef = m_pLayer->IsMultiplayer() ? VECTOR_CONE_DM_DOUBLESHOTGUN.x : VECTOR_CONE_10DEGREES.x;
+	const float spreadCoef = ConsumeShotSpread(tf_accuracy::FireMode::Secondary);
 	Vector spread = m_pLayer->FireBullets(bulletsCount, vecSrc, cameraTransform, 2048, spreadCoef, BULLET_PLAYER_BUCKSHOT, m_pLayer->GetRandomSeed());
+	NoteShotResult(spread);
 
 	WeaponEventParams params;
 	params.flags = WeaponEventFlags::NotHost;
