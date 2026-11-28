@@ -117,7 +117,6 @@ void CStudioModelRenderer :: Init( void )
 	// Set up some variables shared with engine
 	m_pCvarHiModels		= IEngineStudio.GetCvar( "cl_himodels" );
 	m_pCvarDrawViewModel	= IEngineStudio.GetCvar( "r_drawviewmodel" );
-	m_pCvarHand		= CVAR_REGISTER( "cl_righthand", "0", FCVAR_ARCHIVE );
 	m_vmMuzzleFrame	= 0;	// P11e
 	m_vmMuzzleRel	= g_vecZero;
 	m_pCvarViewmodelFov		= CVAR_REGISTER( "cl_viewmodel_fov", "90", FCVAR_ARCHIVE );
@@ -149,7 +148,6 @@ CStudioModelRenderer :: CStudioModelRenderer( void )
 	m_pCurrentMaterial	= NULL;
 	m_pCvarHiModels	= NULL;
 	m_pCvarDrawViewModel= NULL;
-	m_pCvarHand	= NULL;
 	m_pStudioHeader	= NULL;
 	m_pVboModel	= NULL;
 	m_pSubModel	= NULL;

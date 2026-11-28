@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/hk_usp.h"
 #include "weapons/tf_accuracy.h"
 #include "tracer_math.h"
+#include "render/tf_viewmodel_hand.h"
 #include "weapons/tf_reload.h"
 #include <string.h>
 #include <math.h>
@@ -378,6 +379,14 @@ static void TestEyeFallback( void )
 	Check( NearV( m, f2 * 16.0f + r2 * 4.0f + u2 * -4.0f ) && !Near( m.z, -4.0f, 0.5f ), "EyeFallbackMuzzle: at pitch 60 the down offset follows the camera up, not world Z" );
 }
 
+// P11g: the view model is always mirrored and the game registers no cl_righthand
+static void TestViewModelHand( void )
+{
+	static_assert( tf_viewmodel::kMirrored, "P11g: the view model must stay mirrored" );
+	Check( tf_viewmodel::kMirrored, "view model is mirrored" );
+	Check( gEngfuncs.pfnGetCvarPointer( "cl_righthand" ) == NULL, "cl_righthand is not registered by the game (fails only after a manual set cl_righthand)" );
+}
+
 static void TestComputeTracer( void )
 {
 	using namespace tf_tracer;
@@ -482,6 +491,7 @@ static void WeaponsSelfTest_f( void )
 	TestMuzzleSource();
 	TestViewRelative();
 	TestEyeFallback();
+	TestViewModelHand();
 	TestComputeTracer();
 	TestReload();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );

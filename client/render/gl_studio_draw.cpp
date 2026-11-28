@@ -20,6 +20,7 @@ GNU General Public License for more details.
 #include "r_studioint.h"
 #include "pm_movevars.h"
 #include "gl_studio.h"
+#include "tf_viewmodel_hand.h"
 #include "gl_sprite.h"
 #include "event_api.h"
 #include <mathlib.h>
@@ -468,7 +469,8 @@ void CStudioModelRenderer :: StudioSetUpTransform( void )
 	// build the rotation matrix
 	m_pModelInstance->m_protationmatrix = matrix3x4( origin, angles, scale );
 
-	if( RI->currententity == GET_VIEWMODEL() && CVAR_TO_BOOL( m_pCvarHand ))
+	// TF (P11g): the view model is always mirrored
+	if( RI->currententity == GET_VIEWMODEL() && tf_viewmodel::kMirrored )
 	{
 		// inverse the right vector
 		m_pModelInstance->m_protationmatrix.SetRight( -m_pModelInstance->m_protationmatrix.GetRight() );
@@ -2655,7 +2657,8 @@ void CStudioModelRenderer :: DrawViewModel( void )
 	GL_DepthRange( gldepthmin, gldepthmin + 0.3f * ( gldepthmax - gldepthmin ));
 
 	// backface culling for left-handed weapons
-	if( CVAR_TO_BOOL( m_pCvarHand ))
+	// TF (P11g): always mirrored
+	if( tf_viewmodel::kMirrored )
 		GL_FrontFace( !glState.frontFace );
 
 	m_iDrawModelType = DRAWSTUDIO_VIEWMODEL;
@@ -2690,7 +2693,8 @@ void CStudioModelRenderer :: DrawViewModel( void )
 	GL_DepthRange( gldepthmin, gldepthmax );
 
 	// backface culling for left-handed weapons
-	if( CVAR_TO_BOOL( m_pCvarHand ))
+	// TF (P11g): always mirrored
+	if( tf_viewmodel::kMirrored )
 		GL_FrontFace( !glState.frontFace );
 
 	m_iDrawModelType = DRAWSTUDIO_NORMAL;

@@ -149,12 +149,13 @@ world `-4`, `forward * 10`) and was about 480 units long, because `R_TracerEffec
 
 - **Start:** the muzzle the player sees, plus `tf_tracer_offset` units along the line to the impact point. First person: the
   view model's attachment 0, stored relative to the rendered view in `StudioCalcAttachments` and rebuilt from the current eye and
-  axes by the event (so it does not lag during a fast turn; it follows `cl_righthand` and `cl_viewmodel_fov`). Other players and
+  axes by the event (so it does not lag during a fast turn; it follows the mirrored view model and `cl_viewmodel_fov`). Other players and
   third person: the weapon (`p_`) model's attachment 0, computed after the bone merge (`R_StudioGetWeaponMuzzle`). If that was not
-  drawn in the last 2 frames: a fixed point near the shooter's right hand (eye + 4 right, -4 up, +16 forward in camera axes).
+  drawn in the last 2 frames: a fixed point near the shooter's right hand (eye + 4 to the true right, -4 up, +16 forward), for every shooter, the local player included (before P11g it was on the left for other players: `GetRight()` is the left).
 - **End:** the impact point (the decal point). The streak front never passes it (`lengthFactor <= 1`). No tracer when the impact is
   closer than the offset + 16 units.
 - **Asset convention (OQ-E4):** in `v_` / `p_` models attachment 0 is the muzzle and attachment 1 the shell ejection.
+- **Asset convention (P11g):** `v_` models must use Counter-Strike handedness (they are always mirrored, see below).
 - **Cvars** (client; the first three are saved): `tf_tracer_offset` (default 32, 0..256), `tf_tracer_length` (default 64, 8..600
   and at most speed * 0.1), `tf_tracer_speed` (default 6000, 1000..20000), `tf_tracer_debug` (1 prints one `TFTRACER` line per
   tracer: source `viewmodel` / `weaponmodel` / `eye`, eye, muzzle, start, impact, offset, life, length, factor, and the muzzle
@@ -175,6 +176,19 @@ The HK USP sets `HKUSP_CHAMBER` = true, a **deliberate deviation from CS 1.6** (
 - A fresh weapon (loadout, `give`, map) still has the magazine size (12). Reload animation and time (2.7 s) are the same for every reload.
 - **The clip may be `iMaxClip() + 1` for a chamber weapon**; `iMaxClip()` stays the magazine size.
 - Developer 2 logs: `TFRELOAD start clip= reserve= target= load=` and `TFRELOAD done clip= reserve=` (server side).
+
+## View model always mirrored (P11g)
+
+- The first-person view model is always drawn mirrored (the former `cl_righthand 1` path, `tf_viewmodel::kMirrored` in
+  `client/render/tf_viewmodel_hand.h`). The Counter-Strike `v_` models are made for the other hand; the mirror puts them on the right.
+- **`cl_righthand` is removed.** The game does not register it, it is not saved to `config.cfg` and is in no menu. Typing
+  `cl_righthand 0` changes nothing ("Unknown command"); `set cl_righthand 0` only creates an unused user cvar.
+- An old `config.cfg` that still has `cl_righthand "0"` is harmless: one `Unknown command "cl_righthand"` warning at the first start,
+  and the line is gone after the next config save.
+- The muzzle flash and the tracer start (attachment 0) follow the mirrored bones. Shells come from a fixed origin 4 units to the true right of the shooter (`matrix3x3::GetRight()` is the Quake +Y axis, the shooter's left, so the event negates it).
+  Other players' `p_` models and the local player in third person are not mirrored.
+- **Asset rule:** `v_` models must use Counter-Strike handedness (they are always mirrored). A model made for the Half-Life hand shows on the left.
+- Known limit: with `gl_renderer 0` (the engine's own renderer, a debug fallback) the view model is not mirrored.
 
 ## Licence
 
