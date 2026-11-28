@@ -218,10 +218,12 @@ The HK USP sets `HKUSP_EJECTS_SHELLS` = true. A weapon that ejects no shell (a r
 structure and the CS 1.6 Desert Eagle's values (damage 54, range modifier 0.81, distance 4096), **except** recoil, spread and
 fire interval, which are Half-Life weapon_357 values (human requirement 2026-11-28; source: `git show a56747f^:game_shared/weapons/python.cpp`,
 lines 135-172 and 29-30, and `item_info.h:28`): recoil `punchangle.x -= 10` (COLTPYTHON_PUNCH_X, shared by the server and the
-client prediction; the client half `V_PunchAxis( 0, -10 )` of HL's EV_FirePython is the same punch), a fixed 1 degree cone
-`VECTOR_CONE_1DEGREES` = 0.00873 (COLTPYTHON_CONE) and 0.75 s between shots. The P10a accuracy model expresses the cone as a
-`ProfileKind::Fixed` profile with all four tiers 0.00873: no movement, ducking, jump or burst penalty, and no recovery. The P10b
-crosshair reads the same `NextSpread`, so it shows a constant cone. No other weapon's profile changed.
+client prediction; the client half `V_PunchAxis( 0, -10 )` of HL's EV_FirePython is the same punch), a REST cone of 1 degree
+`VECTOR_CONE_1DEGREES` = 0.00873 (COLTPYTHON_CONE) and 0.75 s between shots. **P11m (human, 2026-11-29): a real per-shot penalty.** The P10a
+`Pistol` profile (accMax 0.875, accMin 0.625, rate 0.5, window 1.0; base = cone / 0.125 so the rested shot is exactly 0.00873): a shot at the fastest
+rate (0.75 s) is 2x the rest cone, the next 3x, and 3x is the cap (0.02619); full recovery takes 1.0 s after one shot and at most 1.5 s after rapid
+fire. No movement, ducking or jump term. The P10b crosshair reads the same `NextSpread`, so it opens after a shot and closes during recovery. The
+HK USP and every other profile are unchanged.
 It is semi-automatic, Secondary slot (key 2, position 1), and sets `COLTPYTHON_CHAMBER` false (P11f) and
 `COLTPYTHON_EJECTS_SHELLS` false (P11h).
 

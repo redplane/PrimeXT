@@ -25,6 +25,7 @@ Adding a weapon's accuracy profile (documentation only, nothing here is compiled
 Archetypes (ProfileKind): Pistol = Glock/Desert Eagle formula (accuracy recovers with time, each shot costs
 `window * rate`); Shots = MP5/rifle formula (shots-fired counter, acc = min(base + k^2 / divisor, accMax),
 decays after decayDelay, one shot per decayStep); Fixed = constant cone per tier, no sustained term.
+To keep an exact HL cone at rest on a Pistol profile, use base = cone / ( 1 - accMax ) with ( 1 - accMax ) a power of two (see kColtPython).
 Hypothetical Colt M1911 (a Pistol archetype, CS USP-like numbers; the values are an example, not a CS source):
 	constexpr Profile kM1911 = {
 		ProfileKind::Pistol,

@@ -449,30 +449,130 @@ static void TestUSP( void )
 	Check( fpsOk, "USP burst identical across 30/60/144/1000 Hz stepping (0.001)" );
 }
 
-// P11i: the Colt Python (CS Desert Eagle handling)
+// P11i/P11m: the Colt Python. Rest cone = Half-Life weapon_357 (0.00873); P11m adds a real per-shot penalty (human, 2026-11-29)
 static void TestColtPython( void )
 {
 	const Profile *pp = GetProfile( WEAPON_COLTPYTHON );
-	Check( pp && pp->kind == ProfileKind::Fixed && !strcmp( pp->csName, "Colt Python" ), "GetProfile 26 -> the Colt Python, Fixed archetype (HL weapon_357 cone)" );
+	Check( pp && pp->kind == ProfileKind::Pistol && !strcmp( pp->csName, "Colt Python" ), "GetProfile 26 -> the Colt Python, Pistol archetype (rest cone HL weapon_357)" );
 	if( !pp )
 		return;
 	const Profile &c = *pp;
+	Check( c.accMin == 0.625f && c.accMax == 0.875f && c.window == 1.0f && c.rate == 0.5f && COLTPYTHON_ACC_MAX == 0.875f && COLTPYTHON_ACC_MIN == 0.625f
+		&& COLTPYTHON_RECOVERY_RATE == 0.5f && COLTPYTHON_RECOVERY_TIME == 1.0f, "Colt profile numbers: accMin 0.625, accMax 0.875, window 1.0, rate 0.5" );
+	const float k = COLTPYTHON_CONE;
 	State s;
 	ResetState( c, s );
-	// HL weapon_357: VECTOR_CONE_1DEGREES 0.00873 in every tier, at rest and after a burst, primary and secondary
-	const float k = 0.00873f;
-	Check( Near( NextSpread( c, FireMode::Primary, s, STILL ), k, 1e-6f ) && Near( NextSpread( c, FireMode::Primary, s, DUCK ), k, 1e-6f )
-		&& Near( NextSpread( c, FireMode::Primary, s, RUN ), k, 1e-6f ) && Near( NextSpread( c, FireMode::Primary, s, AIR ), k, 1e-6f ), "Colt resting: stand, duck, move, air all 0.00873 (fixed 1 degree cone)" );
+	// the rested spread is EXACTLY the HL cone, and no tier differs (no movement, ducking or jump term)
+	Check( NextSpread( c, FireMode::Primary, s, STILL ) == k && NextSpread( c, FireMode::Primary, s, DUCK ) == k && NextSpread( c, FireMode::Primary, s, RUN ) == k
+		&& NextSpread( c, FireMode::Primary, s, AIR ) == k && NextSpread( c, FireMode::Secondary, s, STILL ) == k, "Colt resting: stand, duck, move, air and secondary are exactly 0.00873" );
 	float out[6];
 	ResetState( c, s );
 	FireBurst( c, FireMode::Primary, s, STILL, 6, 0.75f, 1, out );
-	bool burstOk = true;
-	for( int n = 0; n < 6; n++ )
-		if( !Near( out[n], k, 1e-6f ))
-			burstOk = false;
-	Check( burstOk, "Colt 6 shots at 0.75 s: every shot 0.00873 (no burst penalty)" );
+	Check( out[0] == k && Near( out[1], 2.0f * k, 1e-6f ) && Near( out[2], 3.0f * k, 1e-6f ) && Near( out[3], 3.0f * k, 1e-6f )
+		&& Near( out[4], 3.0f * k, 1e-6f ) && Near( out[5], 3.0f * k, 1e-6f ), "Colt 6 shots at 0.75 s: 1x, 2x, 3x, then the 3x cap (0.00873 / 0.01746 / 0.02619)" );
+	bool rising = true;
+	for( int n = 1; n < 6; n++ )
+		if( out[n] < out[n - 1] )
+			rising = false;
+	Check( rising, "Colt burst spreads never decrease" );
+
+	// recovery after one shot, then after three
+	ResetState( c, s );
+	ConsumeShot( c, FireMode::Primary, s, STILL );
+	const float ages1[] = { 0.0f, 0.5f, 0.75f, 1.0f };
+	const float want1[] = { 3.0f * k, 3.0f * k, 2.0f * k, k };
+	bool rec1 = true;
+	for( int n = 0; n < 4; n++ )
+	{
+		State t = s;
+		AdvanceAge( t, ages1[n] );
+		const float got = NextSpread( c, FireMode::Primary, t, STILL );
+		if( n == 3 ? got != k : !Near( got, want1[n], 1e-6f ))
+			rec1 = false;
+	}
+	Check( rec1, "Colt after 1 shot: age 0 / 0.5 / 0.75 / 1.0 s -> 3x / 3x / 2x / exactly rest" );
+	ResetState( c, s );
+	FireBurst( c, FireMode::Primary, s, STILL, 3, 0.75f, 1 );
+	const float ages3[] = { 1.0f, 1.25f, 1.5f };
+	const float want3[] = { 3.0f * k, 2.0f * k, k };
+	bool rec3 = true;
+	for( int n = 0; n < 3; n++ )
+	{
+		State t = s;
+		AdvanceAge( t, ages3[n] );
+		const float got = NextSpread( c, FireMode::Primary, t, STILL );
+		if( n == 2 ? got != k : !Near( got, want3[n], 1e-6f ))
+			rec3 = false;
+	}
+	Check( rec3, "Colt after 3 shots: age 1.0 / 1.25 / 1.5 s -> 3x / 2x / exactly rest" );
+	ResetState( c, s );
+	FireBurst( c, FireMode::Primary, s, STILL, 6, 0.75f, 1 );
+	AdvanceAge( s, 1.5f );
+	Check( ConsumeShot( c, FireMode::Primary, s, STILL ) == k, "Colt first shot after recovery from a 6-shot burst is exactly 0.00873" );
+	ResetState( c, s );
+	ConsumeShot( c, FireMode::Primary, s, STILL );
+	AdvanceAge( s, 0.9f );
+	const float part = NextSpread( c, FireMode::Primary, s, STILL );
+	Check( part > k && part < 2.0f * k, "Colt shot part-way through recovery (0.9 s): wider than rest, narrower than 2x" );
+
+	// fast fire while moving reaches the cap and never exceeds it; secondary equals primary
+	ResetState( c, s );
 	FireBurst( c, FireMode::Primary, s, RUN, 6, 0.1f, 1, out );
-	Check( Near( out[5], k, 1e-6f ) && Near( NextSpread( c, FireMode::Secondary, s, AIR ), k, 1e-6f ), "Colt fast fire, moving: still 0.00873; secondary tier equal" );
+	bool capped = true;
+	for( int n = 0; n < 6; n++ )
+		if( out[n] > 3.0f * k + 1e-6f )
+			capped = false;
+	Check( Near( out[5], 3.0f * k, 1e-6f ) && capped && Near( NextSpread( c, FireMode::Secondary, s, AIR ), NextSpread( c, FireMode::Primary, s, AIR ), 1e-9f ),
+		"Colt fast fire while moving reaches the 3x cap and never exceeds it; secondary equals primary" );
+
+	// movement off: in the 2x state every movement tier is equal
+	ResetState( c, s );
+	ConsumeShot( c, FireMode::Primary, s, STILL );
+	AdvanceAge( s, 0.75f );
+	const Movement walk = { true, false, 96.0f };
+	const float two = NextSpread( c, FireMode::Primary, s, STILL );
+	Check( Near( two, 2.0f * k, 1e-6f ) && NextSpread( c, FireMode::Primary, s, DUCK ) == two && NextSpread( c, FireMode::Primary, s, RUN ) == two
+		&& NextSpread( c, FireMode::Primary, s, walk ) == two && NextSpread( c, FireMode::Primary, s, AIR ) == two, "Colt 2x state: standing, ducking, walking, running and jumping give the same spread" );
+
+	// frame rate independence
+	const int steps[] = { 23, 45, 108, 750 };
+	float ref[6], other[6];
+	ResetState( c, s );
+	FireBurst( c, FireMode::Primary, s, STILL, 6, 0.75f, 1, ref );
+	bool fpsOk = true;
+	for( int v = 0; v < 4; v++ )
+	{
+		ResetState( c, s );
+		FireBurst( c, FireMode::Primary, s, STILL, 6, 0.75f, steps[v], other );
+		for( int n = 0; n < 6; n++ )
+			if( fabsf( other[n] - ref[n] ) > 0.0001f )
+				fpsOk = false;
+	}
+	Check( fpsOk, "Colt burst within 0.0001 across 30/60/144/1000 Hz stepping" );
+
+	// prediction round trip: what the server writes (+0.0004 against the x1000 truncation) and the client reads
+	ResetState( c, s );
+	bool predOk = true;
+	for( int shot = 0; shot < 3; shot++ )
+	{
+		ConsumeShot( c, FireMode::Primary, s, STILL );
+		const float ageList[] = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f };
+		for( int n = 0; n < 5; n++ )
+		{
+			State server = s;
+			AdvanceAge( server, ageList[n] );
+			State client;
+			client.accuracy = Quantize( floorf(( server.accuracy + 0.0004f ) * 1000.0f ) / 1000.0f );
+			client.shots = server.shots;
+			client.age = floorf(( server.age + 0.0004f ) * 1000.0f ) / 1000.0f;
+			if( fabsf( NextSpread( c, FireMode::Primary, client, STILL ) - NextSpread( c, FireMode::Primary, server, STILL )) > 0.0001f )
+				predOk = false;
+			if( n == 0 && client.accuracy != server.accuracy )
+				predOk = false;	// exact at the cadence points
+		}
+		AdvanceAge( s, 0.75f );
+	}
+	Check( predOk, "Colt prediction round trip: client spread within 0.0001 of the server's after each of 3 quick shots" );
 	Check( COLTPYTHON_CONE == 0.00873f && COLTPYTHON_PUNCH_X == -10.0f && COLTPYTHON_CYCLE_TIME == 0.75f, "Colt HL constants: cone 0.00873, punch -10, cycle 0.75 s" );
 }
 
