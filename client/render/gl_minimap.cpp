@@ -223,10 +223,8 @@ void CMinimapBaker::OnWorldLoaded( void )
 
 	ComputeFrame();
 
-	// objectives and zones come from the BSP entity lump (no network message needed)
+	// objectives come from the BSP entity lump (no network message needed)
 	g_MinimapMarkers.ParseWorldEntities( worldmodel->entities, worldmodel->submodels, worldmodel->numsubmodels );
-	g_MinimapZones.ParseWorldEntities( worldmodel->entities, worldmodel->submodels, worldmodel->numsubmodels,
-		Vector2D( worldmodel->mins.x, worldmodel->mins.y ), Vector2D( worldmodel->maxs.x, worldmodel->maxs.y ));
 
 	if( Minimap_LogEnabled( ))
 	{
@@ -242,7 +240,6 @@ void CMinimapBaker::OnWorldLoaded( void )
 void CMinimapBaker::OnWorldFreed( void )
 {
 	g_MinimapMarkers.Reset();
-	g_MinimapZones.Reset();
 	FreeSlices();
 	FreeComposeShader();
 	m_scratch.Free();

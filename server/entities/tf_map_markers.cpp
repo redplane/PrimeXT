@@ -1,7 +1,6 @@
 /*
 tf_map_markers.cpp - inert map marker entities for Tactical Force (P9)
 
-func_bomb_target, info_bomb_target, info_tf_objective and func_tf_zone are only data for the client
 minimap (it reads them from the BSP entity lump). On the server they are no-op classes: not solid, never
 drawn, no game logic (no plant or capture state, there is no game mode yet).
 
@@ -34,4 +33,3 @@ public:
 LINK_ENTITY_TO_CLASS( func_bomb_target, CTFMapMarker );
 LINK_ENTITY_TO_CLASS( info_bomb_target, CTFMapMarker );
 LINK_ENTITY_TO_CLASS( info_tf_objective, CTFMapMarker );
-LINK_ENTITY_TO_CLASS( func_tf_zone, CTFMapMarker );

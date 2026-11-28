@@ -266,27 +266,23 @@ static int Minimap_DrawImpl( void )
 	// --- everything else is untextured
 	Tri_BindWhite();
 
-	// view cone: half-angle = half of the horizontal FOV, fading out in steps (constant colour per step,
-	// the TriAPI does not take per-vertex colour reliably)
+	// view cone: half-angle = half of the horizontal FOV, one soft warm yellow fill. Additive: the TriAPI
+	// premultiplies the colour by its alpha, so alpha blending would give a dark opaque wedge.
 	{
 		float fov = gHUD.m_iFOV ? (float)gHUD.m_iFOV : 90.0f;
 		float half = bound( 10.0f, fov, 160.0f ) * 0.5f;
-		float len = R * 0.45f;
-		const int steps = 6, arcs = 12;
-
-		for( int k = 0; k < steps; k++ )
+		float len = R * 0.5f;
+		gEngfuncs.pTriAPI->RenderMode( kRenderTransAdd );
+		gEngfuncs.pTriAPI->Color4f( 1.0f, 0.85f, 0.3f, 0.3f );
+		gEngfuncs.pTriAPI->Begin( TRI_TRIANGLE_FAN );
+		Tri_Vertex( cx, cy );
+		for( int i = 0; i <= 16; i++ )
 		{
-			float r0 = len * k / steps, r1 = len * ( k + 1 ) / steps;
-			gEngfuncs.pTriAPI->Color4f( 1.0f, 1.0f, 1.0f, 0.34f * ( 1.0f - (float)k / steps ));
-			gEngfuncs.pTriAPI->Begin( TRI_TRIANGLE_STRIP );
-			for( int i = 0; i <= arcs; i++ )
-			{
-				float a = ( facingScreen - half + ( 2.0f * half ) * i / arcs ) * (float)M_PI / 180.0f;
-				Tri_Vertex( cx + sinf( a ) * r1, cy - cosf( a ) * r1 );
-				Tri_Vertex( cx + sinf( a ) * r0, cy - cosf( a ) * r0 );
-			}
-			gEngfuncs.pTriAPI->End();
+			float a = ( facingScreen - half + ( 2.0f * half ) * i / 16.0f ) * (float)M_PI / 180.0f;
+			Tri_Vertex( cx + sinf( a ) * len, cy - cosf( a ) * len );
 		}
+		gEngfuncs.pTriAPI->End();
+		gEngfuncs.pTriAPI->RenderMode( kRenderTransTexture );
 	}
 
 	// rim: dark outline, light inner line, ticks
@@ -333,8 +329,8 @@ static int Minimap_DrawImpl( void )
 			}
 			else
 			{
-				Tri_FillCircle( sx, sy, 9.0f, 16, 0.03f, 0.04f, 0.06f, 0.95f );
-				Tri_FillCircle( sx, sy, 7.5f, 16, 1.0f, 0.78f, 0.2f, 1.0f );
+				Tri_FillCircle( sx, sy, 9.0f, 16, 1.0f, 0.78f, 0.2f, 1.0f );
+				Tri_FillCircle( sx, sy, 7.5f, 16, 0.06f, 0.07f, 0.1f, 0.97f );
 				Badge b;
 				b.x = sx; b.y = sy;
 				Q_strncpy( b.label, m.label, sizeof( b.label ));
@@ -364,7 +360,7 @@ static int Minimap_DrawImpl( void )
 	gEngfuncs.pTriAPI->CullFace( TRI_FRONT );
 	gEngfuncs.pTriAPI->RenderMode( kRenderNormal );
 
-	// --- text: N/E/S/W on the rim, then the heading label under the disc
+	// --- text: N/E/S/W on the rim and the objective letters
 	static const char *letters[4] = { "N", "E", "S", "W" };
 	for( int i = 0; i < 4; i++ )
 	{
@@ -376,24 +372,8 @@ static int Minimap_DrawImpl( void )
 
 	// badge letters
 	for( size_t i = 0; i < badges.size(); i++ )
-		DrawCenteredString( badges[i].x, badges[i].y - gHUD.m_scrinfo.iCharHeight * 0.5f, badges[i].label, 20, 20, 30 );
+		DrawCenteredString( badges[i].x, badges[i].y - gHUD.m_scrinfo.iCharHeight * 0.5f, badges[i].label, 255, 200, 50 );
 
-	// zone name, resolved at 4 Hz
-	{
-		static char zone[64] = "";
-		static float nextResolve = 0.0f;
-		float now = gEngfuncs.GetClientTime();
-		if( now >= nextResolve || now < nextResolve - 1.0f )
-		{
-			nextResolve = now + 0.25f;
-			const char *name = g_MinimapZones.Resolve( Vector( player->origin.x, player->origin.y, feetZ ), g_MinimapMarkers.Objectives( ));
-			Q_strncpy( zone, name, sizeof( zone ));
-		}
-
-		char label[96];
-		Q_snprintf( label, sizeof( label ), "%s \xB7 %s %03d\xB0", zone, MinimapMath::Cardinal8( viewBearing ), (int)( viewBearing + 0.5f ) % 360 );
-		DrawCenteredString( cx, cy + R + RIM_WIDTH + 4.0f, label, 220, 230, 255 );
-	}
 
 	return 1;
 }

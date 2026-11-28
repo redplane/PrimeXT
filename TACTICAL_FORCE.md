@@ -41,15 +41,14 @@ A circular, rotating HUD minimap in the top-left corner, generated automatically
   `game_dir/glsl/common/minimap_compose_{vp,fp}.glsl` and kept in an LRU cache (`tf_minimap_cache`).
 - **HUD** (`client/hud_minimap.cpp`): a TriAPI textured fan (the rim vertices carry the UV rotation), rim,
   N/E/S/W, player arrow, view cone, teammate dots, spotted enemy diamonds, A/B objective badges, markers
-  pinned to the rim when out of range, and the heading label `<zone> . <cardinal> <bearing>`.
+  pinned to the rim when out of range. There is no text label under the disc.
 - **Markers** (`client/minimap_markers.{h,cpp}`): objectives (`func_bomb_target`, `info_bomb_target`,
-  `info_tf_objective`) and zones (`func_tf_zone`, key `zonename`) are read from the BSP entity lump on the
-  client. Zone name order: zone brush, `Bombsite X` within 384 units of an objective, compass sector.
+  `info_tf_objective`, key `label`) are read from the BSP entity lump on the client.
 - **Radar** (`server/tf_radar.{h,cpp}`): user message `TFRadar` (unreliable, `tf_radar_hz` per second):
   `BYTE count (0..64)`, then per entry `SHORT entindex, BYTE flags (1 teammate, 2 spotted enemy, 4 monster),
   SHORT x, y, z`. Each message is the complete list. Spotted = inside the view cone of the client or a
   teammate (`tf_radar_fov`) with a clear line of sight. `func_bomb_target`, `info_bomb_target`,
-  `info_tf_objective` and `func_tf_zone` are inert server classes (no game logic).
+  `info_tf_objective` are inert server classes (no game logic).
 - **Cvars** (client, archived): `tf_minimap`, `tf_minimap_size`, `tf_minimap_zoom`, `tf_minimap_rotate`,
   `tf_minimap_alpha`, `tf_minimap_texel`, `tf_minimap_slice_step/above/below`, `tf_minimap_cache`,
   `tf_minimap_debug` (1 logs, 2 shows the unsliced pass). Server: `tf_radar`, `tf_radar_hz`, `tf_radar_fov`.

@@ -39,23 +39,6 @@ static void TestBearing( void )
 	Check( Near( MinimapMath::BearingFromYaw( 450.0f ), 0.0f ), "BearingFromYaw 450 -> 0" );
 }
 
-static void TestCardinal( void )
-{
-	Check( !strcmp( MinimapMath::Cardinal8( 0.0f ), "N" ), "Cardinal8 0 = N" );
-	Check( !strcmp( MinimapMath::Cardinal8( 22.4f ), "N" ), "Cardinal8 22.4 = N" );
-	Check( !strcmp( MinimapMath::Cardinal8( 22.5f ), "NE" ), "Cardinal8 22.5 = NE" );
-	Check( !strcmp( MinimapMath::Cardinal8( 45.0f ), "NE" ), "Cardinal8 45 = NE" );
-	Check( !strcmp( MinimapMath::Cardinal8( 90.0f ), "E" ), "Cardinal8 90 = E" );
-	Check( !strcmp( MinimapMath::Cardinal8( 135.0f ), "SE" ), "Cardinal8 135 = SE" );
-	Check( !strcmp( MinimapMath::Cardinal8( 180.0f ), "S" ), "Cardinal8 180 = S" );
-	Check( !strcmp( MinimapMath::Cardinal8( 225.0f ), "SW" ), "Cardinal8 225 = SW" );
-	Check( !strcmp( MinimapMath::Cardinal8( 270.0f ), "W" ), "Cardinal8 270 = W" );
-	Check( !strcmp( MinimapMath::Cardinal8( 315.0f ), "NW" ), "Cardinal8 315 = NW" );
-	Check( !strcmp( MinimapMath::Cardinal8( 337.5f ), "N" ), "Cardinal8 337.5 = N" );
-	Check( !strcmp( MinimapMath::Cardinal8( 359.9f ), "N" ), "Cardinal8 359.9 = N" );
-	Check( !strcmp( MinimapMath::Cardinal8( -45.0f ), "NW" ), "Cardinal8 -45 = NW (wraps)" );
-}
-
 static void TestBands( void )
 {
 	Check( MinimapMath::BandIndex( -5000.0f, -2000.0f, 64.0f ) == 0, "BandIndex below the world clamps to 0" );
@@ -131,31 +114,6 @@ static void TestPin( void )
 
 	p = MinimapMath::PinToRim( Vector2D( 500.0f, 0.0f ), 100.0f, 10.0f, NULL );
 	Check( NearV( p, 90.0f, 0.0f ), "PinToRim accepts a NULL flag pointer" );
-}
-
-static void TestSectors( void )
-{
-	const Vector2D mins( 0.0f, 0.0f ), maxs( 300.0f, 300.0f );
-	static const char *expect[3][3] =
-	{
-		{ "North-West", "North", "North-East" },
-		{ "West", "Middle", "East" },
-		{ "South-West", "South", "South-East" },
-	};
-
-	for( int row = 0; row < 3; row++ )
-	{
-		for( int col = 0; col < 3; col++ )
-		{
-			Vector2D p( col * 100.0f + 50.0f, ( 2 - row ) * 100.0f + 50.0f );
-			char name[64];
-			Q_snprintf( name, sizeof( name ), "SectorName %s", expect[row][col] );
-			Check( !strcmp( CMinimapZones::SectorName( p, mins, maxs ), expect[row][col] ), name );
-		}
-	}
-
-	Check( !strcmp( CMinimapZones::SectorName( Vector2D( -50.0f, 999.0f ), mins, maxs ), "North-West" ), "SectorName outside clamps" );
-	Check( !strcmp( CMinimapZones::SectorName( Vector2D( 10.0f, 10.0f ), mins, mins ), "Middle" ), "SectorName empty world" );
 }
 
 // builds a TFRadar payload: count byte, then entries; declaredCount lets a test lie about the count
@@ -256,48 +214,17 @@ static void TestEntityLump( void )
 	Check( mm.NumObjectives() == 0, "ParseWorldEntities garbage, empty and NULL text" );
 }
 
-static void TestZones( void )
-{
-	dmodel_t sub[3];
-	sub[0] = TestSubmodel( 0, 0, 0, 1, 1, 1 );
-	sub[1] = TestSubmodel( 0, 0, 0, 1000, 1000, 500 );	// big zone
-	sub[2] = TestSubmodel( 100, 100, 0, 200, 200, 100 );	// nested small zone
-
-	CMinimapZones z;
-	z.ParseWorldEntities( "{ \"classname\" \"func_tf_zone\" \"model\" \"*1\" \"zonename\" \"Yard\" } { \"classname\" \"func_tf_zone\" \"model\" \"*2\" \"zonename\" \"Shed\" }", sub, 3, Vector2D( 0, 0 ), Vector2D( 3000, 3000 ));
-	std::vector<MinimapMarker> objectives;
-
-	Check( !strcmp( z.Resolve( Vector( 500, 500, 100 ), objectives ), "Yard" ), "Resolve inside a zone" );
-	Check( !strcmp( z.Resolve( Vector( 150, 150, 50 ), objectives ), "Shed" ), "Resolve nested zones: the smallest wins" );
-
-	MinimapMarker obj;
-	memset( &obj, 0, sizeof( obj ));
-	obj.type = MinimapMarkerType::Objective;
-	obj.origin = Vector( 2500, 2500, 0 );
-	obj.label[0] = 'B';
-	objectives.push_back( obj );
-	Check( !strcmp( z.Resolve( Vector( 2400, 2500, 0 ), objectives ), "Bombsite B" ), "Resolve near an objective" );
-	Check( !strcmp( z.Resolve( Vector( 2500, 500, 0 ), objectives ), "South-East" ), "Resolve falls back to the compass sector" );
-
-	CMinimapZones none;
-	none.ParseWorldEntities( "", NULL, 0, Vector2D( 0, 0 ), Vector2D( 300, 300 ));
-	Check( !strcmp( none.Resolve( Vector( 150, 150, 0 ), std::vector<MinimapMarker>() ), "Middle" ), "Resolve without zones or objectives" );
-}
-
 static void Minimap_SelfTest_f( void )
 {
 	g_passed = g_failed = 0;
 
 	TestBearing();
-	TestCardinal();
 	TestBands();
 	TestUV();
 	TestDisc();
 	TestPin();
-	TestSectors();
 	TestRadarParse();
 	TestEntityLump();
-	TestZones();
 
 	gEngfuncs.Con_Printf( "tf_minimap_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }

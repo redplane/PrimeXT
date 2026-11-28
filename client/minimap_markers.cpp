@@ -1,5 +1,5 @@
 /*
-minimap_markers.cpp - minimap maths, zone names and marker data (Tactical Force P9)
+minimap_markers.cpp - minimap maths, marker data (Tactical Force P9)
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -33,13 +33,6 @@ static float WrapDegrees( float deg )
 float BearingFromYaw( float yawDeg )
 {
 	return WrapDegrees( 90.0f - yawDeg );
-}
-
-const char *Cardinal8( float bearingDeg )
-{
-	static const char *names[8] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
-	int index = (int)floorf(( WrapDegrees( bearingDeg ) + 22.5f ) / 45.0f ) % 8;
-	return names[index];
 }
 
 int BandIndex( float feetZ, float worldMinZ, float step )
@@ -101,31 +94,10 @@ Vector2D PinToRim( const Vector2D &discPos, float radiusPx, float marginPx, bool
 
 } // namespace MinimapMath
 
-const char *CMinimapZones::SectorName( const Vector2D &p, const Vector2D &worldMins, const Vector2D &worldMaxs )
-{
-	static const char *names[3][3] =
-	{
-		{ "North-West", "North", "North-East" },
-		{ "West", "Middle", "East" },
-		{ "South-West", "South", "South-East" },
-	};
-
-	float w = worldMaxs.x - worldMins.x;
-	float h = worldMaxs.y - worldMins.y;
-	int col = 1, row = 1;
-
-	if( w > 0.0f ) col = (int)floorf(( p.x - worldMins.x ) / w * 3.0f );
-	if( h > 0.0f ) row = 2 - (int)floorf(( p.y - worldMins.y ) / h * 3.0f ); // north (+Y) is the top row
-
-	col = col < 0 ? 0 : ( col > 2 ? 2 : col );
-	row = row < 0 ? 0 : ( row > 2 ? 2 : row );
-	return names[row][col];
-}
-
 /*
 =============================================================================
 
-  BSP entity lump reader (objectives and zones)
+  BSP entity lump reader (objectives)
 
 =============================================================================
 */
@@ -213,7 +185,6 @@ namespace
 }
 
 CMinimapMarkers g_MinimapMarkers;
-CMinimapZones g_MinimapZones;
 
 /*
 =============================================================================
@@ -353,94 +324,3 @@ void CMinimapMarkers::Collect( std::vector<MinimapMarker> &out ) const
 	}
 }
 
-/*
-=============================================================================
-
-  CMinimapZones
-
-=============================================================================
-*/
-void CMinimapZones::Reset( void )
-{
-	m_zones.clear();
-}
-
-void CMinimapZones::ParseWorldEntities( const char *entities, const dmodel_t *submodels, int numSubmodels, const Vector2D &worldMins, const Vector2D &worldMaxs )
-{
-	m_zones.clear();
-	m_worldMins = worldMins;
-	m_worldMaxs = worldMaxs;
-
-	if( !entities )
-		return;
-
-	const char *p = entities;
-	LumpEntity ent;
-
-	while( NextEntity( p, ent ))
-	{
-		const char *classname = Find( ent, "classname" );
-		const char *zonename = Find( ent, "zonename" );
-		if( !classname || Q_stricmp( classname, "func_tf_zone" ) || !zonename || !zonename[0] )
-			continue;
-
-		MinimapZone z;
-		memset( &z, 0, sizeof( z ));
-		if( !SubmodelBounds( Find( ent, "model" ), submodels, numSubmodels, z.mins, z.maxs ))
-			continue;
-
-		Q_strncpy( z.name, zonename, sizeof( z.name ));
-		m_zones.push_back( z );
-	}
-}
-
-const char *CMinimapZones::Resolve( const Vector &feet, const std::vector<MinimapMarker> &objectives ) const
-{
-	// 1. the smallest zone that contains the feet
-	const MinimapZone *best = NULL;
-	float bestVolume = 0.0f;
-
-	for( size_t i = 0; i < m_zones.size(); i++ )
-	{
-		const MinimapZone &z = m_zones[i];
-		if( feet.x < z.mins.x || feet.x > z.maxs.x || feet.y < z.mins.y || feet.y > z.maxs.y || feet.z < z.mins.z || feet.z > z.maxs.z )
-			continue;
-
-		Vector size = z.maxs - z.mins;
-		float volume = size.x * size.y * size.z;
-		if( !best || volume < bestVolume )
-		{
-			best = &z;
-			bestVolume = volume;
-		}
-	}
-
-	if( best )
-		return best->name;
-
-	// 2. close to an objective: "Bombsite X" (distance to the centre of its bounds)
-	const MinimapMarker *nearest = NULL;
-	float nearestDist = 384.0f;
-
-	for( size_t i = 0; i < objectives.size(); i++ )
-	{
-		if( objectives[i].type != MinimapMarkerType::Objective )
-			continue;
-		Vector2D d( objectives[i].origin.x - feet.x, objectives[i].origin.y - feet.y );
-		float dist = sqrtf( d.x * d.x + d.y * d.y );
-		if( dist <= nearestDist )
-		{
-			nearest = &objectives[i];
-			nearestDist = dist;
-		}
-	}
-
-	if( nearest )
-	{
-		Q_snprintf( m_name, sizeof( m_name ), "Bombsite %s", nearest->label );
-		return m_name;
-	}
-
-	// 3. the compass sector of the world rectangle
-	return SectorName( Vector2D( feet.x, feet.y ), m_worldMins, m_worldMaxs );
-}

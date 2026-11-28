@@ -4607,8 +4607,3 @@
 [
 	label(string) : "Badge letter (A, B, ...)" : ""
 ]
-
-@SolidClass base(Targetname) = func_tf_zone : "Minimap zone (named box shown under the minimap)"
-[
-	zonename(string) : "Zone name" : ""
-]

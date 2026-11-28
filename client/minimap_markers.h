@@ -1,5 +1,5 @@
 /*
-minimap_markers.h - minimap maths, zone names and marker data (Tactical Force P9)
+minimap_markers.h - minimap maths, marker data (Tactical Force P9)
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -21,7 +21,6 @@ GNU General Public License for more details.
 namespace MinimapMath
 {
 	float		BearingFromYaw( float yawDeg );			// (90 - yaw) mod 360
-	const char	*Cardinal8( float bearingDeg );			// "N","NE",...
 	int		BandIndex( float feetZ, float worldMinZ, float step );
 	bool		KeepBand( int band, float feetZ, float worldMinZ, float step, float hysteresis );
 	Vector2D	WorldToUV( const Vector2D &w, const MinimapFrame &f );
@@ -44,32 +43,8 @@ struct MinimapMarker
 	char			label[4];	// objective letter ("A", "B", ...), empty otherwise
 };
 
-// a func_tf_zone brush: a named box
-struct MinimapZone
-{
-	Vector	mins, maxs;
-	char	name[48];
-};
-
 #define MINIMAP_MAX_RADAR_ENTRIES	64
 #define MINIMAP_RADAR_ENTRY_SIZE	9	// short entindex, byte flags, 3 x short origin
-
-class CMinimapZones
-{
-public:
-	// 3x3 compass sector of the world rectangle ("North-West", "North", ..., "Middle")
-	static const char *SectorName( const Vector2D &p, const Vector2D &worldMins, const Vector2D &worldMaxs );
-
-	// func_tf_zone brushes (key zonename), from the BSP entity lump
-	void ParseWorldEntities( const char *entities, const dmodel_t *submodels, int numSubmodels, const Vector2D &worldMins, const Vector2D &worldMaxs );
-	// 1. the smallest zone that contains the feet, 2. "Bombsite X" within 384 units of an objective, 3. the compass sector
-	const char *Resolve( const Vector &feet, const std::vector<MinimapMarker> &objectives ) const;
-	void Reset();
-private:
-	std::vector<MinimapZone> m_zones;
-	Vector2D m_worldMins, m_worldMaxs;
-	mutable char m_name[64];
-};
 
 class CMinimapMarkers
 {
@@ -92,6 +67,5 @@ private:
 };
 
 extern CMinimapMarkers g_MinimapMarkers;
-extern CMinimapZones g_MinimapZones;
 
 #endif // MINIMAP_MARKERS_H
