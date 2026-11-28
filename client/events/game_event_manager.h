@@ -27,4 +27,6 @@ private:
 	CGameEventManager& operator=(const CGameEventManager&) = delete;
 	CGameEventManager& operator=(CGameEventManager&&) = delete;
 
+	void RegisterHKUSPEvents();
+
 };

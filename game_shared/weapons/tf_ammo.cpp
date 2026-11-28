@@ -1,0 +1,59 @@
+/*
+tf_ammo.cpp - Tactical Force P11c: the ammo type table (see tf_ammo.h)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#include "weapons/tf_ammo.h"
+#include "weapons/tf_weapon_assets.h"
+
+namespace tf_ammo
+{
+namespace
+{
+// .45 ACP: [RGD] weapontype.h MAX_AMMO_45ACP 100 (:256), AMMO_45ACP_BUY 12 (:308); ammo entity ammo_45acp (ammo.cpp:165-178)
+const AmmoType kTypes[] = {
+	{ 16, "45acp", ".45 ACP", 100, "ammo_45acp", 12, TF_AMMO_MODEL( "45acp" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "45acp" ), "45ACP" },
+};
+
+char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }
+
+bool EqualNoCase( const char *a, const char *b )
+{
+	while( *a && *b )
+	{
+		if( Lower( *a ) != Lower( *b ))
+			return false;
+		a++;
+		b++;
+	}
+	return *a == *b;
+}
+}
+
+const AmmoType *ByName( const char *name )
+{
+	if( !name || !*name )
+		return nullptr;
+	for( const AmmoType &t : kTypes )
+		if( EqualNoCase( t.name, name ))
+			return &t;
+	return nullptr;
+}
+
+const AmmoType *ById( int id )
+{
+	for( const AmmoType &t : kTypes )
+		if( t.id == id )
+			return &t;
+	return nullptr;
+}
+
+int Count( void ) { return (int)( sizeof( kTypes ) / sizeof( kTypes[0] )); }
+
+const AmmoType &At( int index ) { return kTypes[index]; }
+
+}

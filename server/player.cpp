@@ -40,6 +40,9 @@
 #include "mathlib.h"
 #include "cycler_weapon.h"
 #include <algorithm>
+#include "weapons/tf_loadout.h"
+#include "weapons/tf_ammo.h"
+#include "weapons/tf_ballistics.h"
 
 // #define DUCKFIX
 
@@ -269,30 +272,9 @@ void CBasePlayer :: TraceAttack( entvars_t *pevAttacker, float flDamage, Vector 
 	{
 		m_LastHitGroup = ptr->iHitgroup;
 
-		switch ( ptr->iHitgroup )
-		{
-		case HITGROUP_GENERIC:
-			break;
-		case HITGROUP_HEAD:
-			flDamage *= gSkillData.plrHead;
-			break;
-		case HITGROUP_CHEST:
-			flDamage *= gSkillData.plrChest;
-			break;
-		case HITGROUP_STOMACH:
-			flDamage *= gSkillData.plrStomach;
-			break;
-		case HITGROUP_LEFTARM:
-		case HITGROUP_RIGHTARM:
-			flDamage *= gSkillData.plrArm;
-			break;
-		case HITGROUP_LEFTLEG:
-		case HITGROUP_RIGHTLEG:
-			flDamage *= gSkillData.plrLeg;
-			break;
-		default:
-			break;
-		}
+		// P11c: CS hit group multipliers (head x4, stomach x1.25, legs x0.75, others x1) for every bullet hitting a
+		// player. [RGD] player.cpp:722-790; OQ-P3 approved.
+		flDamage *= tf_ballistics::PlayerHitgroupMultiplier( ptr->iHitgroup );
 
 		SpawnBlood(ptr->vecEndPos, BloodColor(), flDamage);// a little surface blood.
 		TraceBleed( flDamage, vecDir, ptr, bitsDamageType );
@@ -3275,6 +3257,23 @@ void CBasePlayer::GiveNamedItem( const char *pszName )
 	DispatchTouch( pEnt->edict(), ENT( pev ));
 }
 
+// P11c: the default Tactical Force loadout (OQ-P1): every spawn gives each item of tf_loadout, then its reserve ammo
+void TF_GiveDefaultLoadout( CBasePlayer *pPlayer )
+{
+	int count = 0;
+	const tf_loadout::LoadoutItem *items = tf_loadout::DefaultLoadout( count );
+
+	for( int i = 0; i < count; i++ )
+	{
+		if( !pPlayer->HasNamedPlayerItem( items[i].classname ))
+			pPlayer->GiveNamedItem( items[i].classname );
+
+		const tf_ammo::AmmoType *ammo = tf_ammo::ByName( items[i].ammoName );
+		if( ammo )
+			pPlayer->GiveAmmo( items[i].reserveAmmo, (char *)ammo->name, ammo->maxCarry );
+	}
+}
+
 CBaseEntity *FindEntityForward( CBaseEntity *pMe )
 {
 	TraceResult tr;
@@ -3487,7 +3486,10 @@ void CBasePlayer::CheatImpulseCommands( int iImpulse )
 		break;
 	case 101:
 		gEvilImpulse101 = TRUE;
-		// P11b: no suit items. P11c adds the Tactical Force loadout here.
+		// P11c: the USP, .45 ACP up to its maximum, and one ammo box
+		GiveNamedItem( "weapon_hkusp" );
+		GiveAmmo( tf_ammo::ByName( "45acp" )->maxCarry, (char *)"45acp", tf_ammo::ByName( "45acp" )->maxCarry );
+		GiveNamedItem( "ammo_45acp" );
 		gEvilImpulse101 = FALSE;
 		break;
 	case 102:

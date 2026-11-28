@@ -520,22 +520,17 @@ void CHalfLifeMultiplay :: PlayerThink( CBasePlayer *pPlayer )
 //=========================================================
 void CHalfLifeMultiplay :: PlayerSpawn( CBasePlayer *pPlayer )
 {
-	BOOL		addDefault;
 	CBaseEntity	*pWeaponEntity = NULL;
 
 	
-	addDefault = TRUE;
 
 	while ( (pWeaponEntity = UTIL_FindEntityByClassname( pWeaponEntity, "game_player_equip" )))
 	{
 		pWeaponEntity->Touch( pPlayer );
-		addDefault = FALSE;
 	}
 
-	if ( addDefault )
-	{
-		// P11a: no default weapon. P11c gives the Tactical Force loadout here.
-	}
+	// P11c: the Tactical Force loadout is always given, also when a game_player_equip exists
+	TF_GiveDefaultLoadout( pPlayer );
 }
 
 //=========================================================

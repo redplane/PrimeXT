@@ -21,6 +21,7 @@ GNU General Public License for more details.
 #include "event_api.h"
 #include <math.h>
 #include "weapons/tf_accuracy.h"
+#include "weapons/hk_usp.h"
 #include <cstring>
 
 CWeaponPredictingContext::CWeaponPredictingContext()
@@ -207,6 +208,9 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 		weapon->m_accuracy.shots = data.iuser1;
 		weapon->m_accuracy.age = data.fuser4;
 	}
+
+	if (weapon->IsSemiAuto())
+		weapon->m_fTriggerLatched = data.iuser2;	// P11c: the semi-auto trigger latch
 }
 
 void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapon, local_state_t *to)
@@ -218,6 +222,9 @@ void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapo
 		data.iuser1 = weapon->m_accuracy.shots;
 		data.fuser4 = weapon->m_accuracy.age;
 	}
+
+	if (weapon->IsSemiAuto())
+		data.iuser2 = weapon->m_fTriggerLatched;	// P11c: the semi-auto trigger latch
 }
 
 void CWeaponPredictingContext::HandlePlayerSpawnDeath(local_state_t *to, CBaseWeaponContext *weapon)
@@ -254,6 +261,9 @@ CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID
 	{
 		switch (weaponID)
 		{
+			case WEAPON_HKUSP:
+				m_weaponsState[weaponID] = std::make_unique<CHKUSPWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+				break;
 			default: 
 				return nullptr;
 		}

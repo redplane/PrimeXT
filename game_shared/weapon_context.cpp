@@ -14,6 +14,7 @@ GNU General Public License for more details.
 */
 
 #include "weapon_context.h"
+#include "weapons/tf_semiauto.h"
 #include <cmath>
 #include <utility>
 
@@ -43,6 +44,7 @@ AmmoInfo CBaseWeaponContext::AmmoInfoArray[ MAX_AMMO_SLOTS ];
 CBaseWeaponContext::CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer) :
 	m_pLayer(std::move(layer)),
 	m_fFireOnEmpty(false),
+	m_fTriggerLatched(0),
 	m_fInReload(false),
 	m_fInSpecialReload(false),
 	m_flNextPrimaryAttack(0.0f),
@@ -88,6 +90,7 @@ void CBaseWeaponContext::ItemPostFrame()
 	if (!m_pLayer->CheckPlayerButtonFlag(IN_ATTACK))
 	{
 		m_flLastFireTime = 0.0f;
+		m_fTriggerLatched = tf_semiauto::NextTriggerLatch( m_fTriggerLatched, false, false );	// P11c: released, so the next press may fire (semi-auto)
 	}
 
 	if (m_pLayer->CheckPlayerButtonFlag(IN_ATTACK2) && CanAttack(m_flNextSecondaryAttack))
@@ -100,7 +103,7 @@ void CBaseWeaponContext::ItemPostFrame()
 		SecondaryAttack();
 		m_pLayer->ClearPlayerButtonFlag(IN_ATTACK2);
 	}
-	else if (m_pLayer->CheckPlayerButtonFlag(IN_ATTACK) && CanAttack(m_flNextPrimaryAttack))
+	else if (m_pLayer->CheckPlayerButtonFlag(IN_ATTACK) && CanAttack(m_flNextPrimaryAttack) && !(IsSemiAuto() && m_fTriggerLatched))
 	{
 		if ( (m_iClip == 0 && pszAmmo1()) || (iMaxClip() == -1 && !m_pLayer->GetPlayerAmmo(PrimaryAmmoIndex())) )
 		{
@@ -312,10 +315,10 @@ bool CBaseWeaponContext :: PlayEmptySound()
 	{
 #ifdef CLIENT_DLL
 		if (m_pLayer->ShouldRunFuncs()) {
-			gEngfuncs.pfnPlaySoundByNameAtLocation("weapons/357_cock1.wav", 0.8, m_pLayer->GetGunPosition());
+			gEngfuncs.pfnPlaySoundByNameAtLocation((char *)EmptySound(), 0.8, m_pLayer->GetGunPosition());
 		}
 #else
-		EMIT_SOUND(ENT(m_pLayer->GetWeaponEntity()->m_pPlayer->pev), CHAN_WEAPON, "weapons/357_cock1.wav", 0.8, ATTN_NORM);
+		EMIT_SOUND(ENT(m_pLayer->GetWeaponEntity()->m_pPlayer->pev), CHAN_WEAPON, EmptySound(), 0.8, ATTN_NORM);
 #endif
 		m_iPlayEmptySound = 0;
 		return 0;

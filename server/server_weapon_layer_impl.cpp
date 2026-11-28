@@ -13,6 +13,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 GNU General Public License for more details.
 */
 
+#include "weapons/tf_ballistics.h"
 #include "server_weapon_layer_impl.h"
 #include "gamerules.h"
 #include "game.h"
@@ -161,7 +162,18 @@ Vector CServerWeaponLayerImpl::FireBullets(int bullets, Vector origin, matrix3x3
 		{
 			CBaseEntity *pEntity = CBaseEntity::Instance(tr.pHit);
 
-			if ( damage )
+			const tf_ballistics::BulletDef *bulletDef = tf_ballistics::GetBulletDef( bulletType );
+			if ( bulletDef )
+			{
+				// P11c: CS range falloff. The hit group multipliers are applied in CBasePlayer::TraceAttack.
+				const int hitDamage = tf_ballistics::DamageAtDistance( *bulletDef, tr.flFraction * distance );
+				ALERT( at_aiconsole, "TFSHOT hit %s hitgroup=%d distance=%.0f damage=%d\n", STRING( pEntity->pev->classname ), tr.iHitgroup, tr.flFraction * distance, hitDamage );
+				pEntity->TraceAttack( player->pev, hitDamage, vecDir, &tr, DMG_BULLET | DMG_NEVERGIB );
+
+				TEXTURETYPE_PlaySound( &tr, origin, vecEnd, bulletType );
+				DecalGunshot( &tr, bulletType, origin, vecEnd );
+			}
+			else if ( damage )
 			{
 				pEntity->TraceAttack(player->pev, damage, vecDir, &tr, DMG_BULLET | ((damage > 16) ? DMG_ALWAYSGIB : DMG_NEVERGIB) );
 				
@@ -291,6 +303,7 @@ void CServerWeaponLayerImpl::SetPlayerVelocity(Vector value)
 void CServerWeaponLayerImpl::AddPlayerPunchangle(float pitch, float yaw, float roll)
 {
 	m_pWeapon->m_pPlayer->pev->punchangle += Vector(pitch, yaw, roll);
+	ALERT( at_aiconsole, "TFSHOT punch pitch=%g now=%g\n", pitch, m_pWeapon->m_pPlayer->pev->punchangle.x );
 }
 
 float CServerWeaponLayerImpl::GetWeaponTimeBase(bool usePredicting)

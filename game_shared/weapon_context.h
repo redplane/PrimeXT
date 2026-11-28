@@ -56,6 +56,9 @@ public:
 	virtual void Holster();
 	virtual bool IsUseable();
 	virtual bool UsePredicting() { return true; }; // always true because weapon prediction enabled regardless of anything
+	// Tactical Force P11c: semi-automatic weapons fire once per trigger press (CS m_iShotsFired behaviour)
+	virtual bool IsSemiAuto() const { return false; }
+	virtual const char *EmptySound() const { return "weapons/357_cock1.wav"; }
 	
 	virtual int GetItemInfo(ItemInfo *p) const { return 0; };	// returns 0 if struct not filled out
 	virtual int	PrimaryAmmoIndex(); 
@@ -93,6 +96,7 @@ public:
 	int	m_iId;							// WEAPON_???
 	int m_iPlayEmptySound;
 	int m_fFireOnEmpty;					// True when the gun is empty and the player is still holding down the attack key(s)
+	int m_fTriggerLatched;				// P11c: semi-auto only. 1 after a shot or a dry click until IN_ATTACK is released (weapon_data_t.iuser2)
 	float m_flPumpTime;
 	int	m_fInSpecialReload;				// Are we in the middle of a reload for the shotguns
 	float m_flNextPrimaryAttack;		// soonest time ItemPostFrame will call PrimaryAttack

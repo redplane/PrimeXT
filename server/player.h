@@ -396,5 +396,8 @@ public:
 
 extern BOOL gInitHUD;
 
+// P11c: gives the default Tactical Force loadout (tf_loadout.h) to a spawning player
+void TF_GiveDefaultLoadout( CBasePlayer *pPlayer );
+
 #endif // PLAYER_H
 

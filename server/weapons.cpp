@@ -32,6 +32,7 @@
 #include "gamerules.h"
 #include "sv_materials.h"
 #include "user_messages.h"
+#include "weapons/tf_ammo.h"
 
 extern int gEvilImpulse101;
 
@@ -59,6 +60,11 @@ MULTIDAMAGE gMultiDamage;
 //=========================================================
 int MaxAmmoCarry( int iszName )
 {
+	// P11c: the carry limit belongs to the ammo type (tf_ammo), so weapons sharing a type agree on one maximum
+	const tf_ammo::AmmoType *tfAmmo = tf_ammo::ByName( STRING( iszName ));
+	if ( tfAmmo )
+		return tfAmmo->maxCarry;
+
 	for ( int i = 0;  i < MAX_WEAPONS; i++ )
 	{
 		if ( CBaseWeaponContext::ItemInfoArray[i].pszAmmo1 && !strcmp( STRING(iszName), CBaseWeaponContext::ItemInfoArray[i].pszAmmo1 ) )
@@ -232,29 +238,37 @@ void EjectBrass ( const Vector &vecOrigin, const Vector &vecVelocity, float rota
 
 int giAmmoIndex = 0;
 
-// Precaches the ammo and queues the ammo info for sending to clients
+// P11c: ammo types have fixed IDs from tf_ammo (never the dynamic Half-Life order). This fills AmmoInfoArray.
+void RegisterTFAmmoTypes( void )
+{
+	for ( int i = 0; i < tf_ammo::Count(); i++ )
+	{
+		const tf_ammo::AmmoType &type = tf_ammo::At( i );
+		ASSERT( type.id >= 0 && type.id < MAX_AMMO_SLOTS );
+		CBaseWeaponContext::AmmoInfoArray[type.id].pszName = type.name;
+		CBaseWeaponContext::AmmoInfoArray[type.id].iId = type.id;
+	}
+
+	// developer 2: the registry, for the log
+	for ( int i = 0; i < MAX_AMMO_SLOTS; i++ )
+		if ( CBaseWeaponContext::AmmoInfoArray[i].pszName )
+			ALERT( at_aiconsole, "TF ammo registry: %s at index %d\n", CBaseWeaponContext::AmmoInfoArray[i].pszName, i );
+}
+
+// A weapon's ammo must be in tf_ammo (and so registered by RegisterTFAmmoTypes). This only checks: it never assigns an ID.
 void AddAmmoNameToAmmoRegistry( const char *szAmmoname )
 {
-	// make sure it's not already in the registry
 	for ( int i = 0; i < MAX_AMMO_SLOTS; i++ )
 	{
-		if ( !CBaseWeaponContext::AmmoInfoArray[i].pszName)
+		if ( !CBaseWeaponContext::AmmoInfoArray[i].pszName )
 			continue;
 
 		if ( stricmp( CBaseWeaponContext::AmmoInfoArray[i].pszName, szAmmoname ) == 0 )
-			return; // ammo already in registry, just quite
+			return; // known
 	}
 
-
-	giAmmoIndex++;
-	ASSERT( giAmmoIndex < MAX_AMMO_SLOTS );
-	if ( giAmmoIndex >= MAX_AMMO_SLOTS )
-		giAmmoIndex = 0;
-
-	CBaseWeaponContext::AmmoInfoArray[giAmmoIndex].pszName = szAmmoname;
-	CBaseWeaponContext::AmmoInfoArray[giAmmoIndex].iId = giAmmoIndex;   // yes, this info is redundant
+	ALERT( at_error, "weapon uses unknown ammo %s\n", szAmmoname );
 }
-
 
 // Precaches the weapon and queues the weapon info for sending to clients
 void UTIL_PrecacheOtherWeapon( const char *szClassname )
@@ -297,6 +311,7 @@ void W_Precache(void)
 	memset( CBaseWeaponContext::ItemInfoArray, 0, sizeof(CBaseWeaponContext::ItemInfoArray) );
 	memset( CBaseWeaponContext::AmmoInfoArray, 0, sizeof(CBaseWeaponContext::AmmoInfoArray) );
 	giAmmoIndex = 0;
+	RegisterTFAmmoTypes();
 
 	// custom items...
 
@@ -304,6 +319,10 @@ void W_Precache(void)
 	UTIL_PrecacheOther( "item_antidote" );
 	UTIL_PrecacheOther( "item_security" );
 	UTIL_PrecacheOther( "item_longjump" );
+
+	// Tactical Force (P11c): the HK USP and its ammo box
+	UTIL_PrecacheOtherWeapon( "weapon_hkusp" );
+	UTIL_PrecacheOther( "ammo_45acp" );
 
 	if ( g_pGameRules->IsDeathmatch() )
 	{
