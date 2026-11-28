@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
+#include "weapons/m3.h"
 #include <math.h>
 #include <string.h>
 
@@ -116,9 +117,9 @@ static void TestGetProfile( void )
 {
 	bool othersNull = true;
 	for( int i = 0; i < 32; i++ )
-		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && GetProfile( i ) != NULL )
+		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && GetProfile( i ) != NULL )
 			othersNull = false;
-	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 18 (AWP) and 26 (Colt Python)" );
+	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 18 (AWP), 21 (M3) and 26 (Colt Python)" );
 	const Profile *usp = GetProfile( WEAPON_HKUSP );
 	Check( usp && usp->kind == ProfileKind::Pistol && !strcmp( usp->csName, "USP" ), "GetProfile 16 -> the USP, Pistol archetype" );
 	Check( GetProfile( -1 ) == NULL && GetProfile( MAX_WEAPONS ) == NULL, "GetProfile -1 and MAX_WEAPONS -> nullptr" );
@@ -633,6 +634,29 @@ static void TestAWP( void )
 	Check( Near( NextSpread( a, FireMode::Primary, s, STILL ), 0.001f ) && Near( NextSpread( a, FireMode::Secondary, s, RUN ), 0.33f ), "AWP spread is unchanged after 5 consumed shots (no burst term)" );
 }
 
+// P12d: the M3 profile (the P10a shotgun numbers, now a real weapon)
+static void TestM3Profile( void )
+{
+	const Profile *m3 = GetProfile( WEAPON_M3 );
+	Check( m3 && m3->kind == ProfileKind::Fixed && !strcmp( m3->csName, "M3" ), "GetProfile 21 -> the M3, Fixed archetype" );
+	if( !m3 )
+		return;
+	const Tier &p = m3->primary, &f = kFixtureM3.primary, &sc = m3->secondary;
+	Check( Near( p.air, f.air, 1e-6f ) && Near( p.move, f.move, 1e-6f ) && Near( p.duck, f.duck, 1e-6f ) && Near( p.stand, f.stand, 1e-6f ), "M3 primary tiers equal the P10a shotgun fixture" );
+	Check( Near( sc.air, p.air, 1e-6f ) && Near( sc.move, p.move, 1e-6f ) && Near( sc.duck, p.duck, 1e-6f ) && Near( sc.stand, p.stand, 1e-6f ), "M3 secondary = primary (no second fire mode)" );
+	State s;
+	ResetState( *m3, s );
+	const Movement WALK = { true, false, 125.0f }, TOP = { true, false, 230.0f };
+	Check( Near( NextSpread( *m3, FireMode::Primary, s, STILL ), 0.0675f, 1e-6f ) && Near( NextSpread( *m3, FireMode::Primary, s, DUCK ), 0.03375f, 1e-6f )
+		&& Near( NextSpread( *m3, FireMode::Primary, s, RUN ), 0.10125f, 1e-6f ) && Near( NextSpread( *m3, FireMode::Primary, s, AIR ), 0.135f, 1e-6f ), "M3 spread: stand 0.0675, duck 0.03375, run 0.10125, air 0.135" );
+	const float kWalk = 0.0675f + ( 0.10125f - 0.0675f ) * SpeedBlend( 125.0f ), kTop = 0.0675f + ( 0.10125f - 0.0675f ) * SpeedBlend( 230.0f );
+	Check( Near( NextSpread( *m3, FireMode::Primary, s, WALK ), kWalk, 1e-4f ) && Near( kWalk, 0.0843f, 1e-3f ), "M3 spread at 125 u/s is about 0.0843" );
+	Check( Near( NextSpread( *m3, FireMode::Primary, s, TOP ), kTop, 1e-4f ) && Near( kTop, 0.0985f, 1e-3f ), "M3 spread at its top speed 230 u/s is about 0.0985" );
+	for( int i = 0; i < 10; i++ )
+		ConsumeShot( *m3, FireMode::Primary, s, STILL );
+	Check( Near( NextSpread( *m3, FireMode::Primary, s, STILL ), 0.0675f, 1e-6f ), "M3 spread is unchanged after 10 consumed shots (no widening, criterion 12)" );
+}
+
 static void AccuracySelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -648,6 +672,7 @@ static void AccuracySelfTest_f( void )
 	TestUSP();
 	TestColtPython();
 	TestAWP();
+	TestM3Profile();
 	gEngfuncs.Con_Printf( "tf_accuracy_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

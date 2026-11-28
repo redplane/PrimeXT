@@ -21,6 +21,8 @@ const AmmoType kTypes[] = {
 	{ 17, "357mag", ".357 Magnum", 36, "ammo_357mag", 6, TF_AMMO_MODEL( "357mag" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "357mag" ), "" },
 	// .338 Lapua Magnum (P11o): [RGD] weapontype.h MAX_AMMO_338MAGNUM 30, AMMO_338MAG_BUY 10; the CS ammo name is 338Magnum
 	{ 18, "338mag", ".338 Lapua Magnum", 30, "ammo_338mag", 10, TF_AMMO_MODEL( "338mag" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "338mag" ), "338Magnum" },
+	// 12-gauge (P12d): carry 40 = 8 x DefaultMagazines 5 (CS MAX_AMMO_BUCKSHOT 32 would cut the reserve, OQ-M12); box 8 = [RGD] AMMO_BUCKSHOT_BUY
+	{ 19, "12gauge", "12-gauge", 40, "ammo_12gauge", 8, TF_AMMO_MODEL( "12gauge" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "12gauge" ), "buckshot" },
 };
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }

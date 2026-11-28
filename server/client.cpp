@@ -44,6 +44,7 @@
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_scope.h"
 #include "weapons/awp.h"
+#include "weapons/m3.h"
 #include "beam.h"
 #include <algorithm>
 #include <locale>
@@ -1704,6 +1705,8 @@ int GetWeaponData( struct edict_s *player, struct weapon_data_s *info )
 							data->iuser2 = ctx->m_fTriggerLatched;	// P11c: the semi-auto trigger latch (prediction)
 						if (tf_scope::GetScope(itemInfo.iId))
 							data->iuser3 = ctx->As<CAWPWeaponContext>()->m_fResumeZoom;	// P11o: the scope resume flag (prediction)
+						else if (itemInfo.iId == WEAPON_M3)
+							data->iuser3 = ctx->As<CM3WeaponContext>()->m_fReloadInterrupt;	// P12d: the reload interrupt flag (prediction)
 
 					}
 				}

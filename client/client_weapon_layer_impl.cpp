@@ -14,6 +14,7 @@ GNU General Public License for more details.
 */
 
 #include "client_weapon_layer_impl.h"
+#include "weapons/tf_pellets.h"
 #include "hud.h"
 #include "utils.h"
 #include "event_api.h"
@@ -65,8 +66,8 @@ Vector CClientWeaponLayerImpl::FireBullets(int bullets, Vector origin, matrix3x3
 	{
 		// use player's random seed, get circular gaussian spread
 		// TODO: reimplement it for proper uniform-distributed generating of points within circle
-		x = m_randomGenerator.GetFloat(seed + i, -0.5f, 0.5f) + m_randomGenerator.GetFloat(seed + 1 + i, -0.5f, 0.5f);
-		y = m_randomGenerator.GetFloat(seed + 2 + i, -0.5f, 0.5f) + m_randomGenerator.GetFloat(seed + 3 + i, -0.5f, 0.5f);
+		x = m_randomGenerator.GetFloat(tf_pellets::Seed(seed, i, 1), -0.5f, 0.5f) + m_randomGenerator.GetFloat(tf_pellets::Seed(seed, i, 2), -0.5f, 0.5f);	// P12d: pellet seeds
+		y = m_randomGenerator.GetFloat(tf_pellets::Seed(seed, i, 3), -0.5f, 0.5f) + m_randomGenerator.GetFloat(tf_pellets::Seed(seed, i, 4), -0.5f, 0.5f);
 		z = x * x + y * y;
 	}
 

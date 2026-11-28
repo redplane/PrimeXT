@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
+#include "weapons/m3.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_accuracy.h"
 #include "tracer_math.h"
@@ -30,6 +31,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_shells.h"
 #include "weapons/tf_speed.h"
 #include "weapons/tf_magazines.h"
+#include "weapons/tf_pellets.h"
+#include "weapons/tf_shotgun_reload.h"
 #include <limits>
 #include <string.h>
 #include <math.h>
@@ -152,11 +155,11 @@ static void TestAmmo( void )
 	const tf_ammo::AmmoType *byId = tf_ammo::ById( 16 );
 	Check( byId && !strcmp( byId->name, "45acp" ), "tf_ammo::ById 16 -> 45acp" );
 	bool noneElse = true;
-	const int others[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 19, 32, -1 };
+	const int others[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 20, 32, -1 };
 	for( int i = 0; i < (int)( sizeof( others ) / sizeof( others[0] )); i++ )
 		if( tf_ammo::ById( others[i] ) != NULL )
 			noneElse = false;
-	Check( noneElse, "tf_ammo::ById 0, 1..12 (old HL range), 15, 19, 32, -1 -> nullptr" );
+	Check( noneElse, "tf_ammo::ById 0, 1..12 (old HL range), 15, 20, 32, -1 -> nullptr" );
 
 	bool integrity = tf_ammo::Count() > 0;
 	for( int i = 0; i < tf_ammo::Count(); i++ )
@@ -489,8 +492,8 @@ static void TestColtPython( void )
 		&& !strcmp( a->displayName, ".357 Magnum" ), "tf_ammo::ByName 357mag / 357MAG -> id 17, max 36, pickup 6, ammo_357mag, .357 Magnum" );
 	Check( tf_ammo::ByName( "357" ) == NULL && tf_ammo::ByName( ".357" ) == NULL, "tf_ammo::ByName 357 and .357 -> nullptr" );
 	const tf_ammo::AmmoType *i17 = tf_ammo::ById( 17 ), *i16 = tf_ammo::ById( 16 );
-	Check( i17 && !strcmp( i17->name, "357mag" ) && i16 && !strcmp( i16->name, "45acp" ) && tf_ammo::ById( 19 ) == NULL, "tf_ammo::ById 17 -> 357mag, 16 -> 45acp, 19 -> nullptr" );
-	Check( tf_ammo::Count() == 3, "tf_ammo has three rows (the integrity loop covers all three)" );
+	Check( i17 && !strcmp( i17->name, "357mag" ) && i16 && !strcmp( i16->name, "45acp" ) && tf_ammo::ById( 20 ) == NULL, "tf_ammo::ById 17 -> 357mag, 16 -> 45acp, 20 -> nullptr" );
+	Check( tf_ammo::Count() == 4, "tf_ammo has four rows (the integrity loop covers all four)" );
 
 	const tf_ballistics::BulletDef *d = tf_ballistics::GetBulletDef( BULLET_PLAYER_357MAG );
 	Check( d && d->baseDamage == 54 && Near( d->rangeModifier, 0.81f ) && Near( d->maxDistance, 4096.0f ), "GetBulletDef 357MAG -> 54 / 0.81 / 4096" );
@@ -732,6 +735,8 @@ static void TestBoxFate( void )
 			models = models && sizeof( TF_WEAPON_MODEL( COLTPYTHON_CODE, "w" )) > 1;
 		else if( !strcmp( code, AWP_CODE ))
 			models = models && sizeof( TF_WEAPON_MODEL( AWP_CODE, "w" )) > 1;	// P11o: extends this existing guard for the AWP; approved by the human 2026-11-29 (a fifth existing-test change beyond OQ-W14)
+		else if( !strcmp( code, M3_CODE ))
+			models = models && sizeof( TF_WEAPON_MODEL( M3_CODE, "w" )) > 1;	// P12d R1: the M3 branch of this guard; approved by the main session under the human standing instruction 2026-11-29
 		else
 			models = false;	// a new weapon must be added here
 	}
@@ -843,6 +848,221 @@ static void TestDefaultMagazines( void )
 	Check( count == 1 && items[0].reserveAmmo == ReserveFor( HKUSP_MAX_CLIP, DefaultMagazinesFor( WEAPON_HKUSP )), "loadout reserve equals the USP magazine x DefaultMagazines" );
 }
 
+// ---- P12d: the M3 pump shotgun and the 12-gauge ammo ----
+
+static void TestM3Data( void )
+{
+	const tf_ammo::AmmoType *a = tf_ammo::ByName( "12gauge" ), *b = tf_ammo::ByName( "12GAUGE" );
+	Check( a && a == b && a->id == 19 && a->maxCarry == 40 && a->pickupAmount == 8 && !strcmp( a->pickupClass, "ammo_12gauge" )
+		&& !strcmp( a->displayName, "12-gauge" ) && !strcmp( a->csName, "buckshot" ), "tf_ammo::ByName 12gauge / 12GAUGE -> id 19, max 40, box 8, ammo_12gauge, 12-gauge, csName buckshot" );
+	Check( tf_ammo::ByName( "buckshot" ) == NULL, "tf_ammo::ByName buckshot -> nullptr (the CS name is not the TF name)" );
+	const tf_ammo::AmmoType *i19 = tf_ammo::ById( 19 ), *i18 = tf_ammo::ById( 18 );
+	Check( i19 && !strcmp( i19->name, "12gauge" ) && i18 && !strcmp( i18->name, "338mag" ), "tf_ammo::ById 19 -> 12gauge, 18 still 338mag" );
+
+	const tf_ballistics::BulletDef *d = tf_ballistics::GetBulletDef( BULLET_PLAYER_12GAUGE );
+	Check( d && d->baseDamage == 15 && d->falloff == tf_ballistics::Falloff::Linear && Near( d->fullDamageDistance, 590.0f )
+		&& Near( d->minDamageDistance, 1969.0f ) && d->minDamage == 1 && Near( d->maxDistance, 3000.0f ), "GetBulletDef 12GAUGE -> 15 / Linear / 590 / 1969 / 1 / 3000" );
+	Check( d && d->baseDamage == M3_PELLET_DAMAGE && Near( d->fullDamageDistance, M3_FULL_DAMAGE_DISTANCE ) && Near( d->minDamageDistance, M3_MIN_DAMAGE_DISTANCE )
+		&& d->minDamage == M3_MIN_PELLET_DAMAGE && Near( d->maxDistance, M3_DISTANCE ), "the 12GAUGE row equals the M3_* constants" );
+	Check( Near( 15.0f * 39.37f, 590.55f, 0.6f ) && Near( 50.0f * 39.37f, 1968.5f, 0.6f ), "590 and 1969 are 15 m and 50 m at 39.37 units per metre" );
+	const tf_ballistics::BulletDef *u = tf_ballistics::GetBulletDef( BULLET_PLAYER_45ACP ), *c = tf_ballistics::GetBulletDef( BULLET_PLAYER_357MAG ), *w = tf_ballistics::GetBulletDef( BULLET_PLAYER_338MAG );
+	Check( u && c && w && u->falloff == tf_ballistics::Falloff::CsPower && c->falloff == tf_ballistics::Falloff::CsPower && w->falloff == tf_ballistics::Falloff::CsPower,
+		"the USP, Colt and AWP rows keep the CsPower falloff" );
+
+	Check( tf_weapon_registry::FindByCode( "m3" ) && tf_weapon_registry::FindByCode( "M3" ) == tf_weapon_registry::FindByCode( "m3" )
+		&& tf_weapon_registry::Resolve( "weapon_m3" ) == tf_weapon_registry::FindByCode( "m3" ) && tf_weapon_registry::FindByCode( "m3" )->weaponId == WEAPON_M3,
+		"registry: m3 / M3 / weapon_m3 -> the M3 row (id 21)" );
+	Check( !strcmp( TF_WEAPON_MODEL( "m3", "v" ), "models/weapons/m3/v_m3.mdl" ) && !strcmp( TF_WEAPON_FIRE_SOUND( "m3" ), "weapons/m3/m3.wav" )
+		&& !strcmp( TF_WEAPON_SOUND( "m3", "dryfire" ), "weapons/m3/dryfire_m3.wav" ) && !strcmp( TF_AMMO_MODEL( "12gauge" ), "models/ammo/12gauge/w_12gauge.mdl" )
+		&& !strcmp( TF_AMMO_SHELL( "12gauge" ), "models/ammo/12gauge/shell_12gauge.mdl" ) && !strcmp( TF_AMMO_SPRITE( "12gauge" ), "ammo/12gauge/hud_12gauge" ),
+		"M3 and 12gauge asset path macros expand as the convention" );
+	Check( sizeof( "models/ammo/12gauge/w_12gaugeT.mdl" ) <= 64 && sizeof( TF_WEAPON_MODEL( "m3", "v" )) <= 64 && sizeof( "sound/weapons/m3_insertshell.wav" ) <= 64,
+		"every M3 / 12gauge path is shorter than MAX_QPATH" );
+	Check( M3_MAX_CLIP == 8 && M3_PELLETS == 6 && Near( M3_CYCLE_TIME, 0.875f ) && !M3_CHAMBER && M3_EJECTS_SHELLS && Near( M3_SHELL_DELAY, 0.45f ), "M3 constants: 8, 6 pellets, 0.875 s, no chamber, ejects, shell delay 0.45" );
+	Check( M3_IDLE == 0 && M3_SHOOT1 == 1 && M3_SHOOT2 == 2 && M3_INSERT == 3 && M3_AFTER_RELOAD == 4 && M3_START_RELOAD == 5 && M3_DRAW == 6, "m3_e matches the model's sequence order" );
+	Check( Near( tf_speed::SpeedFromPenalty( M3_SPEED_PENALTY ), 230.0f ), "speed: penalty 20 -> 230 (criterion 11)" );
+
+	using namespace tf_magazines;
+	Check( DefaultMagazinesFor( WEAPON_M3 ) == 5, "DefaultMagazinesFor M3 -> 5" );
+	Grant g = ForNewWeapon( M3_MAX_CLIP, DefaultMagazinesFor( WEAPON_M3 ), 0, 40 );
+	Grant g2 = ForNewWeapon( M3_MAX_CLIP, DefaultMagazinesFor( WEAPON_M3 ), 40, 40 );
+	Check( g.loaded == 8 && g.reserveAdded == 40 && g2.loaded == 8 && g2.reserveAdded == 0, "ForNewWeapon M3: 8 + 40; at the cap 8 + 0" );
+	Check( Find( "weapon_m3" ) == NULL && Find( "ammo_12gauge" ) == NULL && Find( "ammo_buckshot" ) != NULL, "map filter: weapon_m3 and ammo_12gauge pass, ammo_buckshot stays blocked" );
+}
+
+static void TestM3Damage( void )
+{
+	const tf_ballistics::BulletDef *d = tf_ballistics::GetBulletDef( BULLET_PLAYER_12GAUGE );
+	if( !d )
+	{
+		Check( false, "M3 damage: the 12GAUGE row exists" );
+		return;
+	}
+	using tf_ballistics::DamageAtDistance;
+	Check( DamageAtDistance( *d, 0 ) == 15 && DamageAtDistance( *d, -10 ) == 15, "M3 damage: 0 and a negative distance -> 15" );
+	Check( DamageAtDistance( *d, 197 ) == 15 && DamageAtDistance( *d, 590 ) == 15, "M3 damage: 5 m (197) and 15 m (590) -> 15" );
+	Check( DamageAtDistance( *d, 787 ) == 13 && DamageAtDistance( *d, 984 ) == 11, "M3 damage: 20 m -> 13, 25 m -> 11" );
+	Check( DamageAtDistance( *d, 1279.5f ) == 8, "M3 damage: 32.5 m -> 8" );
+	Check( DamageAtDistance( *d, 1575 ) == 5 && DamageAtDistance( *d, 1772 ) == 3, "M3 damage: 40 m -> 5, 45 m -> 3" );
+	Check( DamageAtDistance( *d, 1969 ) == 1 && DamageAtDistance( *d, 2362 ) == 1 && DamageAtDistance( *d, 3000 ) == 1, "M3 damage: 50 m, 60 m and 3000 u -> 1" );
+	Check( DamageAtDistance( *d, 3000.5f ) == 0 && DamageAtDistance( *d, 5000 ) == 0, "M3 damage: beyond 3000 units -> 0 (nothing)" );
+	Check( DamageAtDistance( *d, 590.5f ) == 15 && DamageAtDistance( *d, 591 ) == 15 && DamageAtDistance( *d, 1968.5f ) == 1, "M3 damage: the ends of the slope round to 15 and 1" );
+	bool mono = true, bounded = true;
+	int prev = 15;
+	for( int dist = 0; dist <= 3000; dist += 10 )
+	{
+		const int v = DamageAtDistance( *d, (float)dist );
+		if( v > prev )
+			mono = false;
+		if( v > 15 || v < 1 )
+			bounded = false;
+		prev = v;
+	}
+	Check( mono, "M3 damage: never increases with distance (0..3000 step 10)" );
+	Check( bounded, "M3 damage: never above 15 and never below 1 inside 3000" );
+
+	int six = 0;
+	for( int i = 0; i < M3_PELLETS; i++ )
+		six += DamageAtDistance( *d, 0 );
+	Check( six == 90, "six body pellets at point blank = 90" );
+	Check( (int)( 15 * tf_ballistics::PlayerHitgroupMultiplier( tf_ballistics::kHitHead )) == 60 && (int)( 15 * tf_ballistics::PlayerHitgroupMultiplier( tf_ballistics::kHitStomach )) == 18
+		&& (int)( 15 * tf_ballistics::PlayerHitgroupMultiplier( tf_ballistics::kHitLeftLeg )) == 11, "M3 damage: head 60, stomach 18, leg 11 per pellet at point blank" );
+	// the distance test the design asks for (criterion 4): logged so the run keeps the numbers
+	const float meters[] = { 5.0f, 15.0f, 32.5f, 50.0f, 60.0f };
+	const int expect[] = { 15, 15, 8, 1, 1 };
+	bool curve = true;
+	for( int i = 0; i < 5; i++ )
+	{
+		const float units = meters[i] * 39.37f;
+		const int dmg = DamageAtDistance( *d, units );
+		gEngfuncs.Con_Printf( "TFM3DAMAGE %.1f m = %.1f units -> %d HP per body pellet\n", meters[i], units, dmg );
+		if( dmg != expect[i] )
+			curve = false;
+	}
+	Check( curve, "M3 damage at 5 / 15 / 32.5 / 50 / 60 m (x 39.37) -> 15 / 15 / 8 / 1 / 1" );
+}
+
+static void TestPelletSeeds( void )
+{
+	bool one = true;
+	const uint32_t seeds[] = { 0u, 1234u, 0x7FFFu };
+	for( uint32_t s : seeds )
+		for( int part = 1; part <= 4; part++ )
+			if( tf_pellets::Seed( s, 1, part ) != s + (uint32_t)part )
+				one = false;
+	Check( one, "tf_pellets::Seed pellet 1 = seed + 1..4 (one-bullet weapons unchanged)" );
+	bool distinct = true;
+	for( int a = 1; a <= 6; a++ )
+		for( int pa = 1; pa <= 4; pa++ )
+			for( int b = 1; b <= 6; b++ )
+				for( int pb = 1; pb <= 4; pb++ )
+					if(( a != b || pa != pb ) && tf_pellets::Seed( 77u, a, pa ) == tf_pellets::Seed( 77u, b, pb ))
+						distinct = false;
+	Check( distinct, "tf_pellets::Seed: the 24 seeds of pellets 1..6 are distinct" );
+}
+
+static bool SameOut( const tf_shotgun_reload::Out &o, int phase, bool interrupt, bool addShell, tf_shotgun_reload::Anim anim, float delay, bool sets, bool hold )
+{
+	return o.phase == phase && o.interrupt == interrupt && o.addShell == addShell && o.anim == anim && Near( o.delay, delay ) && o.setsAttackTime == sets && o.holdLatch == hold;
+}
+
+static tf_shotgun_reload::In MakeIn( int phase, bool interrupt, bool held, bool done, int clip, int reserve )
+{
+	tf_shotgun_reload::In in;
+	in.phase = phase;
+	in.interrupt = interrupt;
+	in.fireHeld = held;
+	in.phaseDone = done;
+	in.clip = clip;
+	in.maxClip = 8;
+	in.reserve = reserve;
+	return in;
+}
+
+static void TestShotgunReload( void )
+{
+	using namespace tf_shotgun_reload;
+	const Timing &t = m3::kReloadTiming;
+	Check( Near( t.start, 0.55f ) && Near( t.insert, 0.45f ) && Near( t.after, 1.0f ) && Near( t.idleAfter, 1.5f ), "M3 reload timing 0.55 / 0.45 / 1.0 / 1.5" );
+	Check( CanStart( 0, 8, 40 ) && CanStart( 7, 8, 1 ) && !CanStart( 8, 8, 40 ) && !CanStart( 3, 8, 0 ) && !CanStart( -1, 8, 5 ) && !CanStart( 3, 0, 5 ), "CanStart: (0,8,40) T (7,8,1) T (8,8,40) F (3,8,0) F (-1,8,5) F (3,0,5) F" );
+	Check( SameOut( Begin( t ), kStart, false, false, Anim::Start, 0.55f, true, false ), "Begin: phase Start, anim Start, 0.55, sets the attack time" );
+
+	// Idle and invalid phases
+	Check( SameOut( Step( MakeIn( kIdle, true, true, true, 3, 9 ), t ), kIdle, false, false, Anim::None, 0.0f, false, false ), "Step Idle: stays Idle, nothing" );
+	Check( SameOut( Step( MakeIn( 7, false, false, true, 3, 9 ), t ), kIdle, false, false, Anim::None, 0.0f, false, false )
+		&& SameOut( Step( MakeIn( -1, false, true, true, 3, 9 ), t ), kIdle, false, false, Anim::None, 0.0f, false, false ), "Step: invalid phases 7 and -1 -> Idle" );
+	// Start
+	Check( SameOut( Step( MakeIn( kStart, false, true, false, 3, 9 ), t ), kAfter, false, false, Anim::After, 1.0f, true, true ), "Step Start + Fire: straight to After, no shell, latch held (criterion 7)" );
+	Check( SameOut( Step( MakeIn( kStart, false, true, true, 3, 9 ), t ), kAfter, false, false, Anim::After, 1.0f, true, true ), "Step Start + Fire at the deadline: still no shell" );
+	Check( SameOut( Step( MakeIn( kStart, false, false, false, 3, 9 ), t ), kStart, false, false, Anim::None, 0.0f, false, false ), "Step Start, not done: stays" );
+	Check( SameOut( Step( MakeIn( kStart, false, false, true, 3, 9 ), t ), kInsert, false, false, Anim::Insert, 0.45f, true, false ), "Step Start done, can start: Insert, no shell yet" );
+	Check( SameOut( Step( MakeIn( kStart, false, false, true, 8, 9 ), t ), kAfter, false, false, Anim::After, 1.0f, true, false )
+		&& SameOut( Step( MakeIn( kStart, false, false, true, 3, 0 ), t ), kAfter, false, false, Anim::After, 1.0f, true, false ), "Step Start done, full or no reserve: After" );
+	// Insert
+	Check( SameOut( Step( MakeIn( kInsert, false, false, false, 3, 9 ), t ), kInsert, false, false, Anim::None, 0.0f, false, false ), "Step Insert, not done, no input: stays, no flag" );
+	Check( SameOut( Step( MakeIn( kInsert, false, true, false, 3, 9 ), t ), kInsert, true, false, Anim::None, 0.0f, false, false ), "Step Insert + Fire mid-insert: sets the interrupt, keeps Insert, no anim (criterion 6)" );
+	Check( SameOut( Step( MakeIn( kInsert, true, false, false, 3, 9 ), t ), kInsert, true, false, Anim::None, 0.0f, false, false ), "Step Insert, flag already set and Fire released: the flag stays" );
+	Check( SameOut( Step( MakeIn( kInsert, false, false, true, 3, 9 ), t ), kInsert, false, true, Anim::Insert, 0.45f, true, false ), "Step Insert done, no input: +1 shell and the next Insert" );
+	Check( SameOut( Step( MakeIn( kInsert, true, false, true, 3, 9 ), t ), kAfter, false, true, Anim::After, 1.0f, true, false ), "Step Insert done with the interrupt: the insert counts, then After" );
+	Check( SameOut( Step( MakeIn( kInsert, false, true, true, 3, 9 ), t ), kAfter, false, true, Anim::After, 1.0f, true, true ), "Step Insert done with Fire held: the insert counts, After, latch held" );
+	Check( SameOut( Step( MakeIn( kInsert, false, false, true, 7, 9 ), t ), kAfter, false, true, Anim::After, 1.0f, true, false ), "Step Insert done at clip 7: the 8th shell, then After" );
+	Check( SameOut( Step( MakeIn( kInsert, false, false, true, 3, 1 ), t ), kAfter, false, true, Anim::After, 1.0f, true, false ), "Step Insert done with reserve 1: the last shell, then After" );
+	Check( SameOut( Step( MakeIn( kInsert, false, false, true, 3, 0 ), t ), kAfter, false, false, Anim::After, 1.0f, true, false ), "Step Insert done with reserve 0: no shell, After" );
+	Check( SameOut( Step( MakeIn( kInsert, false, false, true, 8, 5 ), t ), kAfter, false, false, Anim::After, 1.0f, true, false ), "Step Insert done with a full clip: no shell, After" );
+	// After
+	Check( SameOut( Step( MakeIn( kAfter, false, false, false, 8, 5 ), t ), kAfter, false, false, Anim::None, 0.0f, false, false ), "Step After, not done: stays" );
+	Check( SameOut( Step( MakeIn( kAfter, false, true, false, 8, 5 ), t ), kAfter, false, false, Anim::None, 0.0f, false, true ), "Step After + clicks: ignored, the latch is held (criterion 8)" );
+	Check( SameOut( Step( MakeIn( kAfter, false, false, true, 8, 5 ), t ), kIdle, false, false, Anim::None, 1.5f, false, false ), "Step After done: Idle, idle in 1.5 s, no latch (a fresh press fires)" );
+	Check( SameOut( Step( MakeIn( kAfter, false, true, true, 8, 5 ), t ), kIdle, false, false, Anim::None, 1.5f, false, true ), "Step After done with Fire held: Idle with the latch held (no shot)" );
+	Check( !strcmp( PhaseName( 0 ), "idle" ) && !strcmp( PhaseName( 1 ), "start" ) && !strcmp( PhaseName( 2 ), "insert" ) && !strcmp( PhaseName( 3 ), "after" ) && !strcmp( PhaseName( 4 ), "?" ) && !strcmp( PhaseName( -1 ), "?" ), "PhaseName for 0..3 and ?" );
+
+	// simulations: a frame loop with the real timings
+	struct Sim { int phase, clip, reserve, shells, afterCount; bool interrupt, latchEnd; float deadline; };
+	auto run = [&]( int clip, int reserve, int pressFromInsert, bool pressAtStart, bool holdThroughAfter, bool *latchedAtEnd ) -> Sim {
+		Sim s = { kIdle, clip, reserve, 0, 0, false, false, 0.0f };
+		float now = 0.0f;
+		Out b = Begin( t );
+		s.phase = b.phase;
+		s.deadline = now + b.delay;
+		int inserts = 0;
+		for( int frame = 0; frame < 2000 && s.phase != kIdle; frame++ )
+		{
+			now = frame * 0.01f;
+			const bool held = ( s.phase == kStart && pressAtStart ) || ( s.phase == kInsert && pressFromInsert >= 0 && inserts >= pressFromInsert ) || ( s.phase == kAfter && holdThroughAfter );
+			const bool done = now >= s.deadline - 0.0001f;
+			Out o = Step( MakeIn( s.phase, s.interrupt, held, done, s.clip, s.reserve ), t );
+			if( o.addShell )
+			{
+				s.clip++;
+				s.reserve--;
+				s.shells++;
+			}
+			if( o.anim == Anim::Insert )
+				inserts++;
+			if( o.anim == Anim::After )
+				s.afterCount++;
+			if( o.anim != Anim::None )
+				s.deadline = now + o.delay;
+			if( o.phase == kIdle && latchedAtEnd )
+				*latchedAtEnd = o.holdLatch;
+			s.interrupt = o.interrupt;
+			s.phase = o.phase;
+		}
+		return s;
+	};
+	Sim a = run( 2, 40, -1, false, false, NULL );
+	Check( a.phase == kIdle && a.clip == 8 && a.reserve == 34 && a.shells == 6 && a.afterCount == 1, "simulation: clip 2 / reserve 40, no input -> 8 / 34, 6 shells, one After, Idle" );
+	Sim b = run( 2, 40, 3, false, false, NULL );
+	Check( b.phase == kIdle && b.clip == 5 && b.reserve == 37 && b.shells == 3 && b.afterCount == 1, "simulation: Fire held from the 3rd insert -> the insert finishes: clip 5 / reserve 37, After, Idle" );
+	bool latched = false;
+	Sim c = run( 2, 40, 3, false, true, &latched );
+	Check( c.phase == kIdle && c.clip == 5 && latched, "simulation: Fire held through after_reload -> Idle with the latch held (no shot)" );
+	Sim d = run( 2, 40, -1, true, false, NULL );
+	Check( d.phase == kIdle && d.clip == 2 && d.reserve == 40 && d.shells == 0 && d.afterCount == 1, "simulation: Fire during start -> clip 2 / reserve 40, no shell, After" );
+	Sim e = run( 6, 1, -1, false, false, NULL );
+	Check( e.clip == 7 && e.reserve == 0 && e.afterCount == 1, "simulation: the reserve runs out part-way -> After and ready" );
+}
+
 static void WeaponsSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -875,6 +1095,10 @@ static void WeaponsSelfTest_f( void )
 	TestBoxFate();
 	TestSpeed();
 	TestDefaultMagazines();
+	TestM3Data();
+	TestM3Damage();
+	TestPelletSeeds();
+	TestShotgunReload();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

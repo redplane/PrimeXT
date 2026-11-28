@@ -22,6 +22,9 @@ const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_357MAG, 54, 0.81f, 4096.0f, "Colt Python .357" },
 	// AWP .338 Lapua Magnum: [RGD] weapons.h AWP_DAMAGE 115, AWP_RANGE_MODIFER 0.99, wpn_awp.cpp FireBullets3 distance 8192 (penetration 3 is not modelled)
 	{ BULLET_PLAYER_338MAG, 115, 0.99f, 8192.0f, "AWP .338" },
+	// M3 12-gauge pellet (P12d, human 2026-11-29): 15 HP up to 15 m (590 u = 15 x 39.37), linear to 1 HP at 50 m (1969 u), 1 HP to the
+	// trace length 3000 u ([RGD] wpn_m3.cpp:132), nothing beyond. Head and limb multipliers apply on top (PlayerHitgroupMultiplier).
+	{ BULLET_PLAYER_12GAUGE, 15, 1.0f, 3000.0f, "M3 12-gauge pellet", Falloff::Linear, 590.0f, 1969.0f, 1 },
 };
 }
 
@@ -38,6 +41,17 @@ int DamageAtDistance( const BulletDef &def, float distance )
 {
 	if( distance < 0.0f )
 		distance = 0.0f;
+	if( def.falloff == Falloff::Linear )
+	{
+		if( distance > def.maxDistance )
+			return 0;
+		if( distance <= def.fullDamageDistance )
+			return def.baseDamage;
+		if( distance >= def.minDamageDistance )
+			return def.minDamage;
+		const float t = ( distance - def.fullDamageDistance ) / ( def.minDamageDistance - def.fullDamageDistance );
+		return (int)floorf( (float)def.baseDamage - (float)( def.baseDamage - def.minDamage ) * t + 0.5f );
+	}
 	return (int)( (float)def.baseDamage * powf( def.rangeModifier, distance / 500.0f ));
 }
 

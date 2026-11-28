@@ -25,6 +25,7 @@ GNU General Public License for more details.
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
+#include "weapons/m3.h"
 #include "weapons/tf_scope.h"
 #include "weapons/tf_dev_primary.h"
 #include <cstring>
@@ -225,6 +226,8 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 
 	if (tf_scope::GetScope(weapon->m_iId))
 		weapon->As<CAWPWeaponContext>()->m_fResumeZoom = data.iuser3;	// P11o: the scope resume flag
+	else if (weapon->m_iId == WEAPON_M3)
+		weapon->As<CM3WeaponContext>()->m_fReloadInterrupt = data.iuser3;	// P12d: the reload interrupt flag
 }
 
 void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapon, local_state_t *to)
@@ -242,6 +245,8 @@ void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapo
 
 	if (tf_scope::GetScope(weapon->m_iId))
 		data.iuser3 = weapon->As<CAWPWeaponContext>()->m_fResumeZoom;	// P11o: the scope resume flag
+	else if (weapon->m_iId == WEAPON_M3)
+		data.iuser3 = weapon->As<CM3WeaponContext>()->m_fReloadInterrupt;	// P12d: the reload interrupt flag
 }
 
 void CWeaponPredictingContext::HandlePlayerSpawnDeath(local_state_t *to, CBaseWeaponContext *weapon)
@@ -283,6 +288,9 @@ CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID
 				break;
 			case WEAPON_AWP:
 				m_weaponsState[weaponID] = std::make_unique<CAWPWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+				break;
+			case WEAPON_M3:
+				m_weaponsState[weaponID] = std::make_unique<CM3WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
 				break;
 			case WEAPON_COLTPYTHON:
 				m_weaponsState[weaponID] = std::make_unique<CColtPythonWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));

@@ -30,5 +30,6 @@ private:
 	void RegisterHKUSPEvents();
 	void RegisterColtPythonEvents();
 	void RegisterAWPEvents();
+	void RegisterM3Events();
 
 };
