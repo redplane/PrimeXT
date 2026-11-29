@@ -47,6 +47,10 @@ void BakeDigit( unsigned char *rgba, int w, int h, int digit );
 int  CrossCoverage( int px, int py, int s );
 void BakeCross( unsigned char *rgba, int s );
 
+// P12o: the fire-mode indicator bullet, drawn in code, horizontal (w = length, tip left, base right; h = thickness): coverage 0..255 of pixel (px,py) (top / bottom symmetric), and the RGBA bake (alpha 255)
+int  BulletCoverage( int px, int py, int w, int h );
+void BakeBullet( unsigned char *rgba, int w, int h );
+
 // Smooth resample for icons: bicubic (Catmull-Rom, texel-centre aligned) when both sizes grow, else the area resample.
 bool ResampleSmooth( const unsigned char *rgb, int w, const hud_style::Rect &src, unsigned char *rgba, int dw, int dh );
 

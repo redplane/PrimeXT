@@ -17,6 +17,7 @@ GNU General Public License for more details.
 #include "weapons/tf_semiauto.h"
 #include "weapons/tf_carry.h"
 #include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_weapon_assets.h"
 #include <cmath>
 #include <utility>
 
@@ -39,6 +40,8 @@ GNU General Public License for more details.
 #include "gamerules.h"
 #include "user_messages.h"
 #endif
+
+static void TriggerLog( CBaseWeaponContext *ctx, const char *line );
 
 ItemInfo CBaseWeaponContext::ItemInfoArray[ MAX_WEAPONS ];
 AmmoInfo CBaseWeaponContext::AmmoInfoArray[ MAX_AMMO_SLOTS ];
@@ -67,6 +70,11 @@ CBaseWeaponContext::CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, bo
 	m_flLastShotSpread(0.0f),
 	m_uShotCounter(0),
 	m_lastShotMode(tf_accuracy::FireMode::Primary),
+	m_iBurstLeft(0),
+	m_flBurstNext(-0.001f),
+	m_flBurstSpread(0.0f),
+	m_fSwitchLatched(0),
+	m_usTriggerSwitch(0),
 	m_flShootAnimEnd(-0.001f),
 	m_fReloadQueued(0),
 	m_triggerDef(triggerModes),
@@ -75,6 +83,7 @@ CBaseWeaponContext::CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, bo
 	m_iTriggerMode(triggerModes.defaultMode)
 {
 	m_shotLog.pending = false;
+	m_usTriggerSwitch = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "firemode" ));	// P12o: the switch click (every weapon)
 }
 
 void CBaseWeaponContext::PlaybackFireEvent( WeaponEventParams &params )
@@ -92,6 +101,32 @@ CBaseWeaponContext::~CBaseWeaponContext()
 void CBaseWeaponContext::ItemPostFrame()
 {
 	ItemPostFrameBegin();	// P11o: per-weapon hook, a no-op for every weapon but the AWP
+
+	// P12o step 1b: the running burst. One round per command at most (the gap is measured from the previous round's frame).
+	switch( tf_trigger::NextBurstStep( m_iBurstLeft, tf_reload_gate::Due( m_flBurstNext ), m_iClip ))
+	{
+	case tf_trigger::BurstStep::Fire:
+	{
+		const float late = -m_flBurstNext;
+		FireBurstRound();
+		--m_iBurstLeft;
+		m_flBurstNext = m_iBurstLeft > 0 ? m_pLayer->GetWeaponTimeBase( UsePredicting() ) + m_triggerDef.burst.laterGap : -0.001f;
+		char line[96];
+		sprintf_s( line, sizeof( line ), "TFBURST round w=%s left=%d late=%.3f", WeaponLogName(), m_iBurstLeft, late );
+		TriggerLog( this, line );
+		if( m_iBurstLeft == 0 )
+		{
+			sprintf_s( line, sizeof( line ), "TFBURST done w=%s", WeaponLogName() );
+			TriggerLog( this, line );
+		}
+		break;
+	}
+	case tf_trigger::BurstStep::EndEmpty:
+		EndBurst( "empty" );	// no dry click (CS weapons.cpp FireRemaining)
+		break;
+	case tf_trigger::BurstStep::Wait:
+		break;
+	}
 
 	if ((m_fInReload) && m_pLayer->GetPlayerNextAttackTime() <= m_pLayer->GetWeaponTimeBase(false))
 	{
@@ -140,7 +175,7 @@ void CBaseWeaponContext::ItemPostFrame()
 		m_fTriggerLatched = tf_trigger::LatchAfterAttack( GetTriggerMode(), m_fTriggerLatched );
 
 		// R held in the very frame of the shot: queued (the animation has just started). A dry click starts no animation, so nothing is queued there.
-		if (reloadHeld && !ShootAnimOver())
+		if (reloadHeld && !ReloadAnimOver())
 		{
 			const tf_reload_gate::Out out = tf_reload_gate::Decide( { true, m_fReloadQueued != 0, false, m_fInReload != 0 } );
 			m_fReloadQueued = out.queued ? 1 : 0;
@@ -152,11 +187,11 @@ void CBaseWeaponContext::ItemPostFrame()
 			}
 		}
 	}
-	else if ( reloadHeld || ( m_fReloadQueued && ShootAnimOver() ))
+	else if ( reloadHeld || ( m_fReloadQueued && ReloadAnimOver() ))
 	{
 		// reload when reload is pressed, or if no buttons are down and weapon is empty.
 		// P12i: no reload during the shoot animation. An earlier request is queued and starts by itself when the animation has finished.
-		const bool animOver = ShootAnimOver();
+		const bool animOver = ReloadAnimOver();
 		const tf_reload_gate::Out out = tf_reload_gate::Decide( { reloadHeld, m_fReloadQueued != 0, animOver, m_fInReload != 0 } );
 		m_fReloadQueued = out.queued ? 1 : 0;
 		if (out.newlyQueued)
@@ -198,7 +233,7 @@ void CBaseWeaponContext::ItemPostFrame()
 		{
 			// weapon is useable. Reload if empty and weapon has waited as long as it has to after firing
 			// P12i A10: the automatic reload of an empty weapon waits for the last-round shoot animation as well
-			if ( tf_reload_gate::AutoReloadDue( m_iClip, ( iFlags() & ITEM_FLAG_NOAUTORELOAD ) != 0, m_flNextPrimaryAttack < m_pLayer->GetWeaponTimeBase(UsePredicting()), ShootAnimOver() ))
+			if ( tf_reload_gate::AutoReloadDue( m_iClip, ( iFlags() & ITEM_FLAG_NOAUTORELOAD ) != 0, m_flNextPrimaryAttack < m_pLayer->GetWeaponTimeBase(UsePredicting()), ReloadAnimOver() ))
 			{
 				const bool wasReloading = m_fInReload || m_fInSpecialReload;
 				Reload();
@@ -221,6 +256,7 @@ void CBaseWeaponContext::ItemPostFrame()
 
 void CBaseWeaponContext::Holster()
 { 
+	EndBurst( "holster" );		// P12o: the remaining rounds are never fired (switch, drop, give, death)
 	CancelQueuedReload( "holster" );	// P12i A8: any weapon change, drop, death or give cancels a queued reload (switching away and back too)
 	m_flShootAnimEnd = -0.001f;		// P12i A9: the shoot animation is gone, no block carries over
 	m_fInReload = FALSE; // cancel any reload in progress.
@@ -297,6 +333,8 @@ bool CBaseWeaponContext :: DefaultDeploy( char *szViewModel, char *szWeaponModel
 	m_pLayer->SetPlayerNextAttackTime(m_pLayer->GetWeaponTimeBase(UsePredicting()) + 0.5);
 	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase(UsePredicting()) + 1.0;
 	m_flLastFireTime = 0.0f;
+	EndBurst( "deploy" );			// P12o
+	m_fSwitchLatched = 0;
 	CancelQueuedReload( "deploy" );		// P12i A8/A9: a redeployed weapon carries no queue and no block
 	m_flShootAnimEnd = -0.001f;
 	ResetAccuracy( "deploy" );
@@ -490,6 +528,90 @@ void CBaseWeaponContext::ApplyTriggerModeState( int raw, bool warn )
 	}
 }
 
+//=========================================================
+// Tactical Force P12o: Burst and the switch_fire_mode command
+//=========================================================
+void CBaseWeaponContext::StartBurst()
+{
+	const tf_trigger::BurstDef &b = m_triggerDef.burst;
+	if( !tf_trigger::IsValidBurst( b ))
+		return;
+	m_iBurstLeft = b.rounds - 1;
+	m_flBurstNext = m_pLayer->GetWeaponTimeBase( UsePredicting() ) + b.firstGap;
+	m_flBurstSpread = tf_accuracy::Quantize( m_flPendingBurstSpread );
+	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( b.cycle );
+	char line[96];
+	sprintf_s( line, sizeof( line ), "TFBURST start w=%s left=%d spread=%.4f", WeaponLogName(), m_iBurstLeft, m_flBurstSpread );
+	TriggerLog( this, line );
+}
+
+void CBaseWeaponContext::EndBurst( const char *reason )
+{
+	const bool wasRunning = m_iBurstLeft > 0;
+	m_iBurstLeft = 0;
+	m_flBurstNext = -0.001f;
+	if( wasRunning )
+	{
+		char line[96];
+		sprintf_s( line, sizeof( line ), "TFBURST end w=%s reason=%s", WeaponLogName(), reason );
+		TriggerLog( this, line );
+	}
+}
+
+tf_trigger::IdleIn CBaseWeaponContext::GetIdleIn()
+{
+	tf_trigger::IdleIn in;
+	in.inReload = m_fInReload != 0;
+	in.inSpecialReload = m_fInSpecialReload != 0;
+	in.burstLeft = m_iBurstLeft;
+	// the player next attack is a countdown (the same test as the ItemPostFrame gates on both sides: server m_flNextAttack > 0, client nextAttack <= 0).
+	// NOT compared with GetWeaponTimeBase( false ): that is the absolute time, which would make the test always true.
+	in.playerReady = m_pLayer->GetPlayerNextAttackTime() <= 0.0f;
+	in.primaryReady = CanAttack( m_flNextPrimaryAttack );
+	in.secondaryReady = CanAttack( m_flNextSecondaryAttack );
+	in.shootAnimOver = ShootAnimOver();
+	in.attackHeld = m_pLayer->CheckPlayerButtonFlag( IN_ATTACK );
+	in.attack2Held = m_pLayer->CheckPlayerButtonFlag( IN_ATTACK2 );
+	return in;
+}
+
+void CBaseWeaponContext::TriggerSwitchFrame()
+{
+	const tf_trigger::SwitchOut out = tf_trigger::DecideSwitch( m_triggerDef, m_iTriggerMode, m_pLayer->CheckPlayerButtonFlag( IN_ALT1 ), m_fSwitchLatched, GetIdleIn() );
+	m_fSwitchLatched = out.latch;
+	if( !out.press )
+		return;
+
+	char line[160];
+	if( !out.switched )
+	{
+		// silent for the player (no sound, no text, no HUD change); developer 2 only
+		sprintf_s( line, sizeof( line ), "TFTRIGGER switch-refused w=%s reason=%s", WeaponLogName(), tf_trigger::SwitchBlockName( out.block ));
+		TriggerLog( this, line );
+		return;
+	}
+
+	const tf_trigger::TriggerMode before = m_iTriggerMode;
+	SetTriggerMode( out.mode );	// cannot fail: NextSupported only returns supported modes
+	sprintf_s( line, sizeof( line ), "TFTRIGGER switch w=%s from=%s to=%s", WeaponLogName(), tf_trigger::ModeName( before ), tf_trigger::ModeName( m_iTriggerMode ));
+	TriggerLog( this, line );
+
+	WeaponEventParams params;
+	params.flags = WeaponEventFlags::NotHost;
+	params.eventindex = m_usTriggerSwitch;
+	params.delay = 0.0f;
+	params.origin = m_pLayer->GetGunPosition();
+	params.angles = m_pLayer->GetCameraOrientation().GetAngles();
+	params.fparam1 = 0.0f;
+	params.fparam2 = 0.0f;
+	params.iparam1 = m_iTriggerMode;
+	params.iparam2 = 0;
+	params.bparam1 = 0;
+	params.bparam2 = 0;	// not a fire event: no shell flag
+	if( m_pLayer->ShouldRunFuncs() )
+		m_pLayer->PlaybackWeaponEvent( params );
+}
+
 bool CBaseWeaponContext::ShootAnimOver()
 {
 	return tf_reload_gate::Due( m_flShootAnimEnd );
@@ -616,6 +738,7 @@ float CBaseWeaponContext::ConsumeShotSpread( tf_accuracy::FireMode mode )
 	m_shotLog.pending = m_pLayer->ShouldRunFuncs() && SpreadLogEnabled();
 
 	float spread = tf_accuracy::ConsumeShot( *p, mode, m_accuracy, mv );
+	m_flPendingBurstSpread = spread;	// P12o: StartBurst reuses it
 	if( m_pLayer->ShouldRunFuncs() )
 	{
 		m_flLastShotSpread = spread;
@@ -626,6 +749,19 @@ float CBaseWeaponContext::ConsumeShotSpread( tf_accuracy::FireMode mode )
 	SendAccuracyMessage( m_pLayer->GetWeaponEntity()->m_pPlayer, m_iId, m_accuracy, spread );
 #endif
 	return spread;
+}
+
+float CBaseWeaponContext::BurstRoundSpread()
+{
+	if( m_pLayer->ShouldRunFuncs() )
+	{
+		m_flLastShotSpread = m_flBurstSpread;	// a burst round counts as a shot for the crosshair (P10b)
+		m_uShotCounter++;
+	}
+#ifndef CLIENT_DLL
+	SendAccuracyMessage( m_pLayer->GetWeaponEntity()->m_pPlayer, m_iId, m_accuracy, m_flBurstSpread );
+#endif
+	return m_flBurstSpread;
 }
 
 void CBaseWeaponContext::NoteShotResult( const Vector &dir )

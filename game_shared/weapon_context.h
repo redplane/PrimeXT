@@ -111,6 +111,21 @@ public:
 	bool SetTriggerMode( int requested );				// A2: refused -> unchanged, developer 2 warning; returns accepted
 	void ApplyTriggerModeState( int raw, bool warn );		// A2: save / network value; an invalid one becomes the default
 
+	// Tactical Force P12o burst (A-2). Rounds 2..n run from ItemPostFrame on both sides; the weapon fires each one in FireBurstRound().
+	int m_iBurstLeft;			// rounds still to fire in the running burst, 0 = none (weapon_data_t.m_iWeaponState bits 4-5)
+	float m_flBurstNext;			// countdown to the next burst round (weapon time base); -0.001 = none (weapon_data_t.m_flPumpTime)
+	float m_flBurstSpread;			// the 1st round's spread, quantised to 0.001, reused by every later round (weapon_data_t.m_fNextAimBonus)
+	int m_fSwitchLatched;			// IN_ALT1 was down in the previous command (weapon_data_t.m_iWeaponState bit 3)
+	uint16_t m_usTriggerSwitch;		// events/firemode.sc, precached by the constructor (every context)
+	bool BurstRunning() const { return m_iBurstLeft > 0; }
+	void StartBurst();			// call right after the 1st round in kBurst: rounds-1 left, the gap timer, the spread, the burst cycle
+	virtual void FireBurstRound() {}	// a weapon with kBurst fires ONE later round: bullet, shoot animation, fire event; no accuracy update, no kick
+	float BurstRoundSpread();		// m_flBurstSpread; counts the round for the crosshair (shot counter, last spread, TFAccuracy message)
+	void EndBurst( const char *reason );	// left = 0, timer off; logs when a burst was running
+	void TriggerSwitchFrame();		// P12o: once per command, BEFORE the player next-attack gate (switch_fire_mode / IN_ALT1)
+	tf_trigger::IdleIn GetIdleIn();
+	bool ReloadAnimOver() { return ShootAnimOver() && !BurstRunning(); }	// the reload gate input: no reload before the burst and its animation end
+
 	// Tactical Force P12i shoot-animation reload rule (A6 to A12): a reload starts only after the last shoot animation has played to its last frame
 	float m_flShootAnimEnd;			// countdown to the end of the last shoot animation (weapon time base); -0.001 = none (weapon_data_t.m_flNextReload)
 	int m_fReloadQueued;			// 1 = R was pressed during the shoot animation; the reload starts when it ends (weapon_data_t.m_fInZoom)
@@ -173,5 +188,6 @@ protected:
 	const bool m_fCanChamberRound;	// P11f: set once by the constructor, never written afterwards (const)
 
 private:
+	float m_flPendingBurstSpread = 0.0f;	// P12o: the spread ConsumeShotSpread returned last, taken by StartBurst
 	tf_trigger::TriggerMode m_iTriggerMode;	// P12i: always exactly one flag inside m_triggerDef.supported (the default after construction, A3)
 };

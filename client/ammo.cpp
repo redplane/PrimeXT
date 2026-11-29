@@ -867,7 +867,7 @@ int CHudAmmo::Draw( float flTime )
 		if(( pw->iAmmo2Type != 0 ) && ( gWR.CountAmmo(pw->iAmmo2Type ) > 0))
 		{
 			// P12f: above the AMMO panel (SecondaryRowY keeps it clear of the tallest panel)
-			y = hud_panels::SecondaryRowY( hud_panels::ReservedAmmoTop( HUD_PanelMetrics(), gHR.iHistoryGap, gHR.iAmmoIconMaxH ), hud_style::Pad( ScreenHeight ), gHUD.m_iFontHeight );
+			y = hud_panels::SecondaryRowY( hud_panels::ReservedAboveAmmo( HUD_PanelMetrics() ), hud_style::Pad( ScreenHeight ), gHUD.m_iFontHeight );
 			x = ScreenWidth - 4 * AmmoWidth - iIconWidth;
 			x = gHUD.DrawHudNumber( x, y, iFlags|DHN_3DIGITS, gWR.CountAmmo( pw->iAmmo2Type ), r, g, b );
 

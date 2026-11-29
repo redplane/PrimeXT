@@ -24,6 +24,7 @@ GNU General Public License for more details.
 #include "awp_fire_event.h"
 #include "awp_zoom_event.h"
 #include "m3_fire_event.h"
+#include "firemode_event.h"
 #include "game_event_utils.h"
 #include "weapons/tf_weapon_assets.h"
 
@@ -36,6 +37,7 @@ CGameEventManager::CGameEventManager()
 	RegisterColtPythonEvents();
 	RegisterAWPEvents();
 	RegisterM3Events();
+	RegisterFireModeEvents();
 }
 
 void CGameEventManager::RegisterColtPythonEvents()
@@ -70,6 +72,15 @@ void CGameEventManager::RegisterM3Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("m3"), [](event_args_s *args) {
 		CM3FireEvent event(args);
+		event.Execute();
+	});
+}
+
+void CGameEventManager::RegisterFireModeEvents()
+{
+	// P12o: the switch_fire_mode click, shared by every weapon
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("firemode"), [](event_args_s *args) {
+		CFireModeEvent event(args);
 		event.Execute();
 	});
 }

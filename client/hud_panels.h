@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define HUD_PANELS_H
 
 #include "hud_style.h"
+#include "weapons/tf_trigger_mode.h"
 
 namespace hud_panels
 {
@@ -112,6 +113,21 @@ int SlashCoverageWH( int px, int py, int w, int h );	// coverage 0..255 of a w x
 
 // ---- neighbours ----
 int ReservedAmmoTop( const Metrics &m, int maxSilH, int maxIconH = 0 );	// HUD space; both ignored since P12k
+
+// ---- P12o: the fire-mode indicator, a strip of bullet icons above the ammo box ----
+constexpr float kBulletOfPanel = 0.50f;	// bullet LENGTH (long axis, horizontal) / ammo panel (box) height: human amendments, follows the screen size and the HUD scale
+constexpr float kBulletAspect = 0.34f;	// bullet thickness / bullet length
+constexpr float kBulletGap = 0.20f;	// horizontal gap between bullets / bullet length
+constexpr int   kFireModeCells = 3;	// the strip always has 3 cells; 1 bullet = Semi, 2 = Full-Auto, 3 = Burst (tf_trigger::BulletCount)
+struct FireModeLayout
+{
+	Rect strip;		// the whole 3-cell row (fixed size, whatever the mode), right aligned above the ammo box
+	Rect cell[kFireModeCells];	// cell[0] is the rightmost; the bullets fill from the right, so the right edge never moves with the mode
+	int bullets;		// tf_trigger::BulletCount( mode ): 0 = nothing drawn
+	int bulletW, bulletH, gap;	// length (horizontal), thickness, horizontal spacing
+};
+FireModeLayout LayoutFireMode( const Metrics &m, const AmmoLayout &a, int mode );	// REAL screen pixels
+int ReservedAboveAmmo( const Metrics &m );	// HUD space: the top of the indicator strip minus one RowPad (always reserved, even for 0 bullets)
 int PickupHistoryBase( int screenH, int reservedTop, int pad, int gap );
 int SecondaryRowY( int reservedTop, int pad, int fontH );
 int AmmoSecondaryIconY( int reservedTop, int pad, int fontH );

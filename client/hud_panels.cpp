@@ -319,6 +319,39 @@ int ReservedAmmoTop( const Metrics &m, int maxSilH, int maxIconH )
 	return (int)floorf( (float)top / hs );	// HUD space: the neighbours are drawn by engine calls
 }
 
+// ---- P12o: fire-mode indicator (human amendments: length = 50 % of the ammo panel height, horizontal bullets in one row) ----
+// bw = the bullet LENGTH (its long axis, horizontal, base right, tip left toward the screen centre), bh = its thickness, gap = horizontal spacing
+static void BulletSize( int ammoBoxH, int &bw, int &bh, int &gap )
+{
+	bw = MaxI( kMinDigit, RoundI( kBulletOfPanel * (float)ammoBoxH ));	// length = 50 % of the ammo panel height
+	bh = MaxI( 2, RoundI( kBulletAspect * (float)bw ));
+	gap = MaxI( 2, RoundI( kBulletGap * (float)bw ));
+}
+
+FireModeLayout LayoutFireMode( const Metrics &m, const AmmoLayout &a, int mode )
+{
+	FireModeLayout L;
+	BulletSize( a.box.h, L.bulletW, L.bulletH, L.gap );
+	L.bullets = tf_trigger::BulletCount( mode );
+	const int stripW = kFireModeCells * L.bulletW + ( kFireModeCells - 1 ) * L.gap;
+	const int right = a.box.x + a.box.w - a.radius;
+	const int y = a.box.y - RowPad( m.screenH ) - L.bulletH;
+	L.strip = Rect{ right - stripW, y, stripW, L.bulletH };
+	for( int i = 0; i < kFireModeCells; i++ )	// cell 0 is the rightmost
+		L.cell[i] = Rect{ right - ( i + 1 ) * L.bulletW - i * L.gap, y, L.bulletW, L.bulletH };
+	return L;
+}
+
+int ReservedAboveAmmo( const Metrics &m )
+{
+	int bw, bh, gap;
+	BulletSize( BoxH( m.screenH ) - BoxH( m.screenH ) / 2, bw, bh, gap );
+	const int boxTop = m.screenH - Margin( m.screenH ) - ( BoxH( m.screenH ) - BoxH( m.screenH ) / 2 );
+	const int top = boxTop - RowPad( m.screenH ) - bh - RowPad( m.screenH );
+	const float hs = m.hudScale < 1.0f ? 1.0f : m.hudScale;
+	return (int)floorf( (float)top / hs );
+}
+
 int PickupHistoryBase( int screenH, int reservedTop, int pad, int gap )
 {
 	return MinI( screenH, reservedTop - pad + kHistoryLead + gap );

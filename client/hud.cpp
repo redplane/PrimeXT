@@ -6,10 +6,33 @@
 #include "utils.h"
 #include "parsemsg.h"
 #include "hud_panels.h"
+#include "hud_firemode.h"
 
 #ifdef TF_DEV_TESTS
 extern void TF_HudStyle_RegisterSelfTest( void );
 #endif
+
+// Tactical Force P12o: one-time bind migration. T becomes switch_fire_mode; if T was the spray logo (impulse 201, the HL default),
+// the spray moves to J. config.cfg runs after the first VidInit, so the migration runs on the first redraw (CHud::Redraw); the engine writes config.cfg on quit.
+static cvar_t *tf_binds_version = NULL;
+
+void TF_MigrateBinds( void )
+{
+	static bool checked = false;
+	if( checked || !tf_binds_version )
+		return;
+	checked = true;
+	if( tf_binds_version->value >= 1.0f )
+		return;
+
+	const char *spray = gEngfuncs.Key_LookupBinding( "impulse 201" );
+	const bool sprayOnT = spray && !Q_stricmp( spray, "t" );
+	gEngfuncs.pfnClientCmd( "bind t switch_fire_mode\n" );
+	if( sprayOnT )
+		gEngfuncs.pfnClientCmd( "bind j \"impulse 201\"\n" );
+	gEngfuncs.pfnClientCmd( "tf_binds_version 1\n" );
+	gEngfuncs.Con_DPrintf( "TFBINDS migrated t=switch_fire_mode spray=%s\n", sprayOnT ? "j" : "unchanged" );
+}
 
 void CHud :: Init( void )
 {
@@ -26,6 +49,8 @@ void CHud :: Init( void )
 	m_Minimap.Init();
 	m_SpreadDebug.Init();
 	m_Crosshair.Init();
+	HUD_FireModeInit();	// P12o
+	tf_binds_version = CVAR_REGISTER( "tf_binds_version", "0", FCVAR_ARCHIVE | FCVAR_CLIENTDLL );
 	m_SniperScope.Init();
 	m_Message.Init();
 	m_Scoreboard.Init();

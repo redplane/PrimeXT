@@ -33,6 +33,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <string.h>
 #include <type_traits>
 #include <memory>
+#include <vector>
 
 using namespace tf_trigger;
 
@@ -82,7 +83,29 @@ public:
 	int m_shots, m_dry;
 };
 
-// one frame of the weapon time base, in the order of the client prediction: ItemPostFrame, then the timers count down
+// P12o: a test weapon with Burst. Round 1 is the normal PrimaryAttack plus StartBurst; every later round is FireBurstRound (clip - 1, shoot animation).
+class CBurstTestWeapon : public CTestWeapon
+{
+public:
+	CBurstTestWeapon( State &state, ModeDef modes, float shootLen, float cycle ) : CTestWeapon( state, modes, shootLen, cycle ), m_burstRounds( 0 ) {}
+	void PrimaryAttack() override
+	{
+		const int before = m_shots;
+		CTestWeapon::PrimaryAttack();
+		if( m_shots != before && GetTriggerMode() == kBurst )
+			StartBurst();
+	}
+	void FireBurstRound() override
+	{
+		BurstRoundSpread();
+		m_iClip--;
+		m_shots++;
+		m_burstRounds++;
+		SendShootAnim( 1 );
+	}
+	int m_burstRounds;
+};
+// one frame of the weapon time base, in the order of the client prediction: switch_fire_mode decision, ItemPostFrame, then the timers count down
 struct Sim
 {
 	State state;
@@ -91,13 +114,16 @@ struct Sim
 	int frame;
 	int shotFrame, reloadFrame, reloadStarts;	// first shot frame, frame of the first reload start (-1 none), number of starts
 	int lastShots;
+	std::vector<int> shotFrames;	// P12o: the frame of every shot
+	int maxPerFrame;			// P12o: the most shots in one frame
 
-	Sim( ModeDef modes, float len, float cycle, float frameTime, int clip = 10, int reserve = 30 ) :
-		state(), dt( frameTime ), frame( 0 ), shotFrame( -1 ), reloadFrame( -1 ), reloadStarts( 0 ), lastShots( 0 )
+	Sim( ModeDef modes, float len, float cycle, float frameTime, int clip = 10, int reserve = 30, bool burst = false ) :
+		state(), dt( frameTime ), frame( 0 ), shotFrame( -1 ), reloadFrame( -1 ), reloadStarts( 0 ), lastShots( 0 ), maxPerFrame( 0 )
 	{
 		state.runfuncs = false;
 		state.time = 0.0;
-		w = std::make_unique<CTestWeapon>( state, modes, len, cycle );
+		if( burst ) w = std::make_unique<CBurstTestWeapon>( state, modes, len, cycle );
+		else w = std::make_unique<CTestWeapon>( state, modes, len, cycle );
 		w->m_iClip = clip;
 		w->m_iPrimaryAmmoType = 0;
 		state.ammo[0] = reserve;
@@ -107,10 +133,13 @@ struct Sim
 	{
 		state.buttons = buttons;
 		const bool was = w->m_fInReload != 0;
+		w->TriggerSwitchFrame();	// P12o: as the game does, before the next-attack gate
 		w->ItemPostFrame();
 		if( w->m_shots != lastShots )
 		{
 			if( shotFrame < 0 ) shotFrame = frame;
+			for( int n = lastShots; n < w->m_shots; n++ ) shotFrames.push_back( frame );
+			if( w->m_shots - lastShots > maxPerFrame ) maxPerFrame = w->m_shots - lastShots;
 			lastShots = w->m_shots;
 		}
 		if( !was && w->m_fInReload )
@@ -122,6 +151,7 @@ struct Sim
 		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
 		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
 		w->m_flShootAnimEnd -= dt; if( w->m_flShootAnimEnd < -0.001f ) w->m_flShootAnimEnd = -0.001f;
+		w->m_flBurstNext -= dt; if( w->m_flBurstNext < -0.001f ) w->m_flBurstNext = -0.001f;
 		state.nextAttack -= dt; if( state.nextAttack < -0.001f ) state.nextAttack = -0.001f;
 		frame++;
 	}
@@ -140,16 +170,20 @@ const WeaponCase kCases[] = {
 
 void TestModeFlags( void )
 {
-	Check( kSemi == 1 && kFullAuto == 2 && ( kSemi & kFullAuto ) == 0 && kKnownModes == 3 && kNone == 0, "modes: Semi 1, Full-Auto 2, disjoint, known mask 3, none 0" );
-	Check( !IsSingleKnownMode( 0 ) && IsSingleKnownMode( 1 ) && IsSingleKnownMode( 2 ) && !IsSingleKnownMode( 3 ) && !IsSingleKnownMode( 4 ) && !IsSingleKnownMode( 255 ),
-		"IsSingleKnownMode: 0 F, 1 T, 2 T, 3 F, 4 F, 255 F" );
-	Check( !strcmp( ModeName( 0 ), "none" ) && !strcmp( ModeName( 1 ), "semi" ) && !strcmp( ModeName( 2 ), "full-auto" ) && !strcmp( ModeName( 3 ), "invalid" ),
-		"ModeName: none, semi, full-auto, invalid" );
+	// P12o (approved, D 8.1 rows 1-3): Burst = 4 joins the known modes
+	Check( kSemi == 1 && kFullAuto == 2 && kBurst == 4 && ( kSemi & kFullAuto ) == 0 && ( kBurst & ( kSemi | kFullAuto )) == 0 && kKnownModes == 7 && kNone == 0,
+		"modes: Semi 1, Full-Auto 2, Burst 4, disjoint, known mask 7, none 0" );
+	Check( !IsSingleKnownMode( 0 ) && IsSingleKnownMode( 1 ) && IsSingleKnownMode( 2 ) && !IsSingleKnownMode( 3 ) && IsSingleKnownMode( 4 ) && !IsSingleKnownMode( 8 ) && !IsSingleKnownMode( 255 ),
+		"IsSingleKnownMode: 0 F, 1 T, 2 T, 3 F, 4 T, 8 F, 255 F" );
+	Check( !strcmp( ModeName( 0 ), "none" ) && !strcmp( ModeName( 1 ), "semi" ) && !strcmp( ModeName( 2 ), "full-auto" ) && !strcmp( ModeName( 3 ), "invalid" )
+		&& !strcmp( ModeName( 4 ), "burst" ) && !strcmp( ModeName( 8 ), "invalid" ),
+		"ModeName: none, semi, full-auto, invalid, burst, invalid" );
 	const ModeDef both = { 3, kSemi }, bothFa = { 3, kFullAuto };
 	Check( IsValidDef( kSemiOnly ) && IsValidDef( kLegacyAuto ) && IsValidDef( both ) && IsValidDef( bothFa ), "IsValidDef: kSemiOnly, kLegacyAuto, {3,Semi}, {3,Full-Auto} are valid" );
-	const ModeDef emptyNone = { 0, kNone }, emptySemi = { 0, kSemi }, outside = { kSemi, kFullAuto }, unknownBit = { 4, kSemi }, mixedUnknown = { 5, kSemi };
-	Check( !IsValidDef( emptyNone ) && !IsValidDef( emptySemi ) && !IsValidDef( outside ) && !IsValidDef( unknownBit ) && !IsValidDef( mixedUnknown ),
-		"IsValidDef: empty mask, default outside the mask, unknown bits are invalid" );
+	const ModeDef emptyNone = { 0, kNone }, emptySemi = { 0, kSemi }, outside = { kSemi, kFullAuto }, unknownBit = { 8, kSemi }, mixedUnknown = { 9, kSemi };
+	const ModeDef burstOutside = { 4, kSemi };	// P12o: 4 is a known bit now; the default is outside the mask
+	Check( !IsValidDef( emptyNone ) && !IsValidDef( emptySemi ) && !IsValidDef( outside ) && !IsValidDef( unknownBit ) && !IsValidDef( mixedUnknown ) && !IsValidDef( burstOutside ),
+		"IsValidDef: empty mask, default outside the mask (also { 4, Semi }), unknown bits are invalid" );
 }
 
 void TestModeTable( void )
@@ -568,6 +602,354 @@ void TestShootAnimLength( void )
 	}
 }
 
+// =====================================================================================================================
+// P12o: Burst, the cycle order, the idle rule and switch_fire_mode
+// =====================================================================================================================
+const BurstDef kBurst3 = { 3, 0.05f, 0.10f, 0.55f };
+const ModeDef kAllModes = { 7, kFullAuto, kBurst3 };	// the FAMAS-like row: Semi, Full-Auto, Burst, default Full-Auto
+
+void TestBurstDef( void )
+{
+	Check( IsValidBurst( kBurst3 ) && IsValidBurst( { 2, 0.05f, 0.10f, 0.05f } ), "IsValidBurst: {3, .05, .10, .55} and {2, .05, .10, .05} are valid" );
+	Check( !IsValidBurst( {} ) && !IsValidBurst( { 1, 0.05f, 0.10f, 0.55f } ) && !IsValidBurst( { 4, 0.05f, 0.10f, 0.55f } ), "IsValidBurst: rounds 0, 1 and 4 are invalid" );
+	Check( !IsValidBurst( { 3, 0.0f, 0.10f, 0.55f } ) && !IsValidBurst( { 3, 0.05f, 0.0f, 0.55f } ) && !IsValidBurst( { 3, -0.05f, 0.10f, 0.55f } ) && !IsValidBurst( { 3, 0.05f, -0.1f, 0.55f } ),
+		"IsValidBurst: a gap of 0 or less is invalid" );
+	Check( !IsValidBurst( { 3, 0.05f, 0.10f, 0.10f } ), "IsValidBurst: a cycle shorter than the rounds (0.10 < 0.15) is invalid" );
+	Check( IsValidDef( kAllModes ) && !IsValidDef( { 7, kFullAuto, {} } ) && IsValidDef( { 3, kSemi, {} } ) && IsValidDef( { 5, kBurst, kBurst3 } ) && !IsValidDef( { 4, kBurst, {} } ),
+		"IsValidDef: a mask with Burst needs a valid burst definition; without Burst the definition is ignored" );
+	Check( BulletCount( 0 ) == 0 && BulletCount( 1 ) == 1 && BulletCount( 2 ) == 2 && BulletCount( 4 ) == 3 && BulletCount( 3 ) == 0 && BulletCount( 8 ) == 0,
+		"BulletCount: none 0, Semi 1, Full-Auto 2, Burst 3, 3 -> 0, 8 -> 0" );
+	Check( LatchAfterAttack( kBurst, 0 ) == 1 && LatchAfterAttack( kSemi, 0 ) == 1 && LatchAfterAttack( kFullAuto, 0 ) == 0 && LatchAfterAttack( kFullAuto, 1 ) == 1,
+		"LatchAfterAttack: Burst and Semi latch, Full-Auto keeps what it had" );
+	Check( ShouldFire( kBurst, true, 0, true ) && !ShouldFire( kBurst, true, 1, true ) && !ShouldFire( kBurst, true, 0, false ) && !ShouldFire( kBurst, false, 0, true ),
+		"ShouldFire: Burst fires with Fire held, no latch, cycle ready" );
+	bool accepted = false;
+	Check( TrySet( kAllModes, kFullAuto, kBurst, accepted ) == kBurst && accepted, "TrySet: Burst is accepted inside the mask" );
+	TrySet( kSemiOnly, kSemi, kBurst, accepted );
+	Check( !accepted, "TrySet: Burst is refused outside the mask" );
+	bool replaced = false;
+	Check( FromState( kAllModes, 4, replaced ) == kBurst && !replaced, "FromState: Burst (4) is taken by a Burst weapon" );
+	FromState( kSemiOnly, 4, replaced );
+	Check( replaced, "FromState: Burst (4) is replaced by the default on a Semi weapon" );
+}
+
+void TestCycleOrder( void )
+{
+	const ModeDef m7 = kAllModes, m5 = { 5, kSemi, kBurst3 }, m6 = { 6, kFullAuto, kBurst3 };
+	Check( NextSupported( m7, kSemi ) == kFullAuto && NextSupported( m7, kFullAuto ) == kBurst && NextSupported( m7, kBurst ) == kSemi, "NextSupported mask 7: Semi -> Full-Auto -> Burst -> Semi" );
+	Check( NextSupported( m5, kSemi ) == kBurst && NextSupported( m5, kBurst ) == kSemi, "NextSupported mask 5: Semi -> Burst -> Semi" );
+	Check( NextSupported( m6, kFullAuto ) == kBurst && NextSupported( m6, kBurst ) == kFullAuto, "NextSupported mask 6: Full-Auto -> Burst -> Full-Auto" );
+	const ModeDef a = { 1, kSemi }, b = { 2, kFullAuto }, c = { 4, kBurst, kBurst3 };
+	Check( NextSupported( a, kSemi ) == kSemi && NextSupported( b, kFullAuto ) == kFullAuto && NextSupported( c, kBurst ) == kBurst, "NextSupported: a single-mode mask returns the current mode" );
+	Check( NextSupported( m6, kSemi ) == kFullAuto && NextSupported( m5, kFullAuto ) == kSemi && NextSupported( c, kSemi ) == kBurst, "NextSupported: an unsupported current mode gives the lowest supported flag" );
+	TriggerMode cur = kFullAuto;
+	cur = NextSupported( m7, cur ); const TriggerMode first = cur;
+	cur = NextSupported( m7, cur ); const TriggerMode second = cur;
+	cur = NextSupported( m7, cur );
+	Check( first == kBurst && second == kSemi && cur == kFullAuto, "cycle walk from the default Full-Auto: Burst, Semi, Full-Auto (indicator 2 -> 3 -> 1 -> 2)" );
+}
+
+void TestPackState( void )
+{
+	bool roundTrip = true, fits = true;
+	for( int mode = 0; mode < 8; mode++ )
+		for( int latch = 0; latch < 2; latch++ )
+			for( int left = 0; left < 4; left++ )
+			{
+				const int raw = PackNetState( mode, latch, left );
+				int m = -1, l = -1, r = -1;
+				UnpackNetState( raw, m, l, r );
+				roundTrip = roundTrip && m == mode && l == latch && r == left;
+				fits = fits && raw >= 0 && raw < 64;
+			}
+	Check( roundTrip, "PackNetState / UnpackNetState: round trip for every mode 0-7 x latch 0-1 x left 0-3 (64 values)" );
+	Check( fits, "PackNetState: every packed value fits the 6 bits of delta.lst" );
+	int m = -1, l = -1, r = -1;
+	UnpackNetState( 0, m, l, r );
+	Check( m == 0 && l == 0 && r == 0, "UnpackNetState( 0 ): mode 0 (a weapon the server did not send: the default applies), no latch, no burst" );
+	UnpackNetState( 255, m, l, r );
+	Check( m == 7 && l == 1 && r == 3, "UnpackNetState: out-of-range input is masked, never fails" );
+	Check( PackNetState( 12, 5, 7 ) == PackNetState( 4, 1, 3 ), "PackNetState: each part is masked" );
+}
+
+void TestIdleRule( void )
+{
+	const IdleIn ready = { false, false, 0, true, true, true, true, false, false };
+	Check( IdleBlock( ready ) == SwitchBlock::None, "IdleBlock: all conditions met -> None" );
+	IdleIn i = ready; i.inReload = true;
+	Check( IdleBlock( i ) == SwitchBlock::Reload, "IdleBlock: m_fInReload -> Reload" );
+	i = ready; i.inSpecialReload = true;
+	Check( IdleBlock( i ) == SwitchBlock::Reload, "IdleBlock: m_fInSpecialReload -> Reload" );
+	i = ready; i.burstLeft = 2;
+	Check( IdleBlock( i ) == SwitchBlock::Burst, "IdleBlock: a running burst -> Burst" );
+	i = ready; i.playerReady = false;
+	Check( IdleBlock( i ) == SwitchBlock::Deploy, "IdleBlock: the player next attack pending -> Deploy" );
+	i = ready; i.attackHeld = true;
+	Check( IdleBlock( i ) == SwitchBlock::FireHeld, "IdleBlock: IN_ATTACK held -> FireHeld" );
+	i = ready; i.attack2Held = true;
+	Check( IdleBlock( i ) == SwitchBlock::FireHeld, "IdleBlock: IN_ATTACK2 held -> FireHeld" );
+	i = ready; i.primaryReady = false;
+	Check( IdleBlock( i ) == SwitchBlock::Cycle, "IdleBlock: the primary timer pending -> Cycle" );
+	i = ready; i.secondaryReady = false;
+	Check( IdleBlock( i ) == SwitchBlock::Cycle, "IdleBlock: the secondary timer pending -> Cycle" );
+	i = ready; i.shootAnimOver = false;
+	Check( IdleBlock( i ) == SwitchBlock::Animation, "IdleBlock: the shoot animation still playing -> Animation" );
+	i = ready; i.inReload = true; i.burstLeft = 1; i.playerReady = false; i.attackHeld = true; i.primaryReady = false; i.shootAnimOver = false;
+	Check( IdleBlock( i ) == SwitchBlock::Reload, "IdleBlock: with every condition failing the first in order (Reload) is reported" );
+	i = ready; i.burstLeft = 1; i.playerReady = false; i.attackHeld = true;
+	Check( IdleBlock( i ) == SwitchBlock::Burst, "IdleBlock: Burst before Deploy before FireHeld" );
+	i = ready; i.playerReady = false; i.attackHeld = true; i.primaryReady = false;
+	Check( IdleBlock( i ) == SwitchBlock::Deploy, "IdleBlock: Deploy before FireHeld before Cycle" );
+	i = ready; i.attackHeld = true; i.primaryReady = false; i.shootAnimOver = false;
+	Check( IdleBlock( i ) == SwitchBlock::FireHeld, "IdleBlock: FireHeld before Cycle before Animation" );
+	i = ready; i.primaryReady = false; i.shootAnimOver = false;
+	Check( IdleBlock( i ) == SwitchBlock::Cycle, "IdleBlock: Cycle before Animation" );
+	bool names = !strcmp( SwitchBlockName( SwitchBlock::None ), "none" ) && !strcmp( SwitchBlockName( SwitchBlock::Reload ), "reload" ) && !strcmp( SwitchBlockName( SwitchBlock::Burst ), "burst" )
+		&& !strcmp( SwitchBlockName( SwitchBlock::Deploy ), "deploy" ) && !strcmp( SwitchBlockName( SwitchBlock::FireHeld ), "fire-held" ) && !strcmp( SwitchBlockName( SwitchBlock::Cycle ), "cycle" )
+		&& !strcmp( SwitchBlockName( SwitchBlock::Animation ), "animation" ) && !strcmp( SwitchBlockName( SwitchBlock::SingleMode ), "single-mode" ) && !strcmp( SwitchBlockName( (SwitchBlock)99 ), "" );
+	Check( names, "SwitchBlockName: every reason has its name, an out-of-range value gives an empty string" );
+}
+
+void TestDecideSwitch( void )
+{
+	const IdleIn ready = { false, false, 0, true, true, true, true, false, false };
+	SwitchOut o = DecideSwitch( kAllModes, kFullAuto, true, 0, ready );
+	Check( o.press && o.switched && o.mode == kBurst && o.latch == 1 && o.block == SwitchBlock::None, "DecideSwitch: idle + a fresh press switches to the next mode and sets the latch" );
+	o = DecideSwitch( kAllModes, kBurst, true, 1, ready );
+	Check( !o.press && !o.switched && o.mode == kBurst && o.latch == 1, "DecideSwitch: the bit still down with the latch set is not a press (a held +alt1 switches once)" );
+	o = DecideSwitch( kAllModes, kBurst, false, 1, ready );
+	Check( !o.press && !o.switched && o.latch == 0, "DecideSwitch: releasing the bit clears the latch" );
+	o = DecideSwitch( kAllModes, kBurst, true, 0, ready );
+	Check( o.press && o.switched && o.mode == kSemi, "DecideSwitch: the press after the release switches again" );
+	o = DecideSwitch( kAllModes, kFullAuto, false, 0, ready );
+	Check( !o.press && !o.switched && o.mode == kFullAuto && o.latch == 0 && o.block == SwitchBlock::None, "DecideSwitch: no bit, nothing happens" );
+	const SwitchBlock expect[7] = { SwitchBlock::Reload, SwitchBlock::Reload, SwitchBlock::Burst, SwitchBlock::Deploy, SwitchBlock::FireHeld, SwitchBlock::Cycle, SwitchBlock::Animation };
+	bool all = true;
+	for( int k = 0; k < 7; k++ )
+	{
+		IdleIn in = ready;
+		switch( k )
+		{
+		case 0: in.inReload = true; break;
+		case 1: in.inSpecialReload = true; break;
+		case 2: in.burstLeft = 1; break;
+		case 3: in.playerReady = false; break;
+		case 4: in.attackHeld = true; break;
+		case 5: in.primaryReady = false; break;
+		case 6: in.shootAnimOver = false; break;
+		}
+		o = DecideSwitch( kAllModes, kFullAuto, true, 0, in );
+		all = all && o.press && !o.switched && o.mode == kFullAuto && o.block == expect[k] && o.latch == 1;
+	}
+	Check( all, "DecideSwitch: a press in each blocked state is refused with that reason, the mode unchanged and press = true" );
+	o = DecideSwitch( kSemiOnly, kSemi, true, 0, ready );
+	Check( o.press && !o.switched && o.block == SwitchBlock::SingleMode && o.mode == kSemi, "DecideSwitch: a single-mode weapon refuses with single-mode" );
+	IdleIn busy = ready; busy.inReload = true;
+	o = DecideSwitch( kSemiOnly, kSemi, true, 0, busy );
+	Check( o.block == SwitchBlock::Reload, "DecideSwitch: the idle rule is checked before the single-mode rule" );
+}
+
+void TestNextBurstStep( void )
+{
+	Check( NextBurstStep( 0, true, 10 ) == BurstStep::Wait && NextBurstStep( 0, false, 10 ) == BurstStep::Wait, "NextBurstStep: no burst running -> Wait" );
+	Check( NextBurstStep( 2, false, 10 ) == BurstStep::Wait && NextBurstStep( 2, false, 0 ) == BurstStep::Wait, "NextBurstStep: not due -> Wait" );
+	Check( NextBurstStep( 2, true, 0 ) == BurstStep::EndEmpty && NextBurstStep( 1, true, -1 ) == BurstStep::EndEmpty, "NextBurstStep: due with an empty clip -> EndEmpty" );
+	Check( NextBurstStep( 2, true, 1 ) == BurstStep::Fire && NextBurstStep( 1, true, 25 ) == BurstStep::Fire, "NextBurstStep: due with ammo -> Fire" );
+}
+
+void TestBurstSimulation( void )
+{
+	// 1. a pull with Fire held for 2 s: rounds at 0, 0.05, 0.15 s (+-1 frame), then nothing
+	{
+		Sim s( kAllModes, 1.0f, 0.0825f, 0.01f, 25, 90, true );
+		s.w->SetTriggerMode( kBurst );
+		s.Run( 200, kFire );
+		const bool timesOk = s.shotFrames.size() == 3 && abs( s.shotFrames[0] - 0 ) <= 1 && abs( s.shotFrames[1] - 5 ) <= 1 && abs( s.shotFrames[2] - 15 ) <= 1;
+		Check( timesOk, "burst: Fire held 2 s gives exactly 3 rounds, at 0, 0.05 and 0.15 s (+-1 frame)" );
+		Check( s.w->m_iClip == 22 && s.w->m_iBurstLeft == 0 && s.maxPerFrame == 1, "burst: 3 rounds taken from the clip, the burst ended, never 2 rounds in one frame" );
+	}
+	// 2. release, pull again: nothing inside the 0.55 s cycle, a new burst after it
+	{
+		Sim s( kAllModes, 1.0f, 0.0825f, 0.01f, 25, 90, true );
+		s.w->SetTriggerMode( kBurst );
+		s.Frame( kFire ); s.Run( 29, 0 );
+		s.Frame( kFire );
+		const int atCycle = s.w->m_shots;
+		s.Frame( 0 ); s.Run( 24, 0 );
+		s.Frame( kFire );
+		const int atNext = s.w->m_shots;
+		s.Run( 60, 0 );
+		Check( atCycle == 3 && atNext == 4 && s.w->m_shots == 6, "burst: a pull 0.30 s after the first fires nothing (0.55 s cycle); a pull at 0.56 s starts the next burst of 3" );
+	}
+	// 3. the clip runs out mid-burst: the burst ends silently, no dry click
+	{
+		Sim s( kAllModes, 1.0f, 0.0825f, 0.01f, 2, 90, true );
+		s.w->SetTriggerMode( kBurst );
+		s.Run( 100, kFire );
+		Check( s.w->m_shots == 2 && s.w->m_dry == 0 && s.w->m_iBurstLeft == 0 && s.w->m_iClip == 0, "burst: clip 2 gives 2 rounds then ends empty, no dry click" );
+		Sim t( kAllModes, 1.0f, 0.0825f, 0.01f, 1, 90, true );
+		t.w->SetTriggerMode( kBurst );
+		t.Run( 100, kFire );
+		Check( t.w->m_shots == 1 && t.w->m_dry == 0 && t.w->m_iBurstLeft == 0, "burst: clip 1 gives 1 round and no dry click" );
+	}
+	// 4. a holster mid-burst: the rest is never fired, also after a redeploy
+	{
+		Sim s( kAllModes, 1.0f, 0.0825f, 0.01f, 25, 90, true );
+		s.w->SetTriggerMode( kBurst );
+		s.Frame( kFire ); s.Run( 7, 0 );
+		const int before = s.w->m_shots;
+		s.w->Holster();
+		const bool ended = s.w->m_iBurstLeft == 0;
+		s.Run( 40, 0 );
+		s.w->DefaultDeploy( (char *)"models/v_test.mdl", (char *)"models/p_test.mdl", 0, (char *)"mp5" );
+		s.state.nextAttack = 0.0f;
+		s.Run( 80, 0 );
+		Check( before == 2 && ended && s.w->m_shots == 2, "burst: Holster at 0.07 s ends the burst; round 3 is never fired, not after a redeploy either" );
+	}
+	// 5. R pressed right after the pull: no reload before the last round animation has ended
+	{
+		Sim s( kAllModes, 1.0f, 0.0825f, 0.01f, 6, 90, true );
+		s.w->SetTriggerMode( kBurst );
+		s.Frame( kFire ); s.Frame( 0 );
+		s.Run( 400, kReload );
+		Check( s.shotFrames.size() == 3 && s.reloadStarts == 1 && s.reloadFrame >= 113 && s.reloadFrame <= 118,
+			"burst: R pressed at 0.02 s queues; the reload starts only after the last round 1.0 s animation (frame 113-118)" );
+	}
+	// 6. frame rates
+	{
+		const float dts[2] = { 0.05f, 1.0f / 300.0f };
+		bool ok = true;
+		for( float dt : dts )
+		{
+			Sim s( kAllModes, 1.0f, 0.0825f, dt, 25, 90, true );
+			s.w->SetTriggerMode( kBurst );
+			s.Run( (int)( 3.0f / dt ), kFire );
+			ok = ok && s.shotFrames.size() == 3 && s.maxPerFrame == 1;
+		}
+		Check( ok, "burst: 20 fps and 300 fps both give 3 rounds, never 2 in one frame" );
+	}
+	// 7. prediction: a copy rebuilt from the networked fields mid-burst gives the same remaining rounds
+	{
+		Sim a( kAllModes, 1.0f, 0.0825f, 0.01f, 25, 90, true ), b( kAllModes, 1.0f, 0.0825f, 0.01f, 25, 90, true );
+		a.w->SetTriggerMode( kBurst );
+		a.Frame( kFire ); a.Run( 2, kFire );
+		int mode, latch, left;
+		UnpackNetState( PackNetState( a.w->GetTriggerMode(), a.w->m_fSwitchLatched, a.w->m_iBurstLeft ), mode, latch, left );
+		b.w->ApplyTriggerModeState( mode, false );
+		b.w->m_fSwitchLatched = latch;
+		b.w->m_iBurstLeft = left;
+		b.w->m_flBurstNext = a.w->m_flBurstNext;
+		b.w->m_flBurstSpread = a.w->m_flBurstSpread;
+		b.w->m_iClip = a.w->m_iClip;
+		b.w->m_flNextPrimaryAttack = a.w->m_flNextPrimaryAttack;
+		b.w->m_flShootAnimEnd = a.w->m_flShootAnimEnd;
+		b.w->m_fTriggerLatched = a.w->m_fTriggerLatched;
+		b.frame = a.frame;
+		a.Run( 200, kFire ); b.Run( 200, kFire );
+		bool same = a.shotFrames.size() == b.shotFrames.size() + 1;
+		for( size_t k = 0; same && k < b.shotFrames.size(); k++ )
+			same = a.shotFrames[k + 1] == b.shotFrames[k];
+		Check( same && a.w->m_iClip == b.w->m_iClip, "burst: a context rebuilt from the networked state mid-burst fires the same remaining rounds in the same frames (prediction)" );
+	}
+}
+
+// presses switch_fire_mode (IN_ALT1 for one command) with the other buttons, then releases it
+void PressSwitch( Sim &s, int otherButtons = 0 )
+{
+	s.state.buttons = IN_ALT1 | otherButtons;
+	s.w->TriggerSwitchFrame();
+	s.state.buttons = otherButtons;
+	s.w->TriggerSwitchFrame();
+}
+
+void TestSwitchOnContexts( void )
+{
+	// a single-mode weapon: an idle press changes nothing
+	{
+		State state = State();
+		CHKUSPWeaponContext usp( std::make_unique<CClientWeaponLayerImpl>( state ));
+		state.buttons = IN_ALT1;
+		usp.TriggerSwitchFrame();
+		Check( usp.GetTriggerMode() == kSemi && usp.m_fSwitchLatched == 1, "USP: an idle press stays Semi (single-mode), the latch is set" );
+		state.buttons = 0;
+		usp.TriggerSwitchFrame();
+		Check( usp.m_fSwitchLatched == 0, "USP: the release clears the latch" );
+	}
+
+	// the three-mode test weapon: every blocked state is set up for real
+	const int kStates = 9;
+	const char *names[kStates] = { "a reload", "an M3 shell-by-shell reload", "a running burst", "the player next attack 0.5 s away", "Fire held", "Attack2 held",
+		"the primary timer 0.05 s", "the secondary timer 0.2 s", "the shoot animation 0.4 s left" };
+	const SwitchBlock expect[kStates] = { SwitchBlock::Reload, SwitchBlock::Reload, SwitchBlock::Burst, SwitchBlock::Deploy, SwitchBlock::FireHeld, SwitchBlock::FireHeld,
+		SwitchBlock::Cycle, SwitchBlock::Cycle, SwitchBlock::Animation };
+	for( int k = 0; k < kStates; k++ )
+	{
+		Sim s( kAllModes, 1.0f, 0.0825f, 0.01f, 25, 90, true );
+		int other = 0;
+		switch( k )
+		{
+		case 0: s.w->m_fInReload = 1; break;
+		case 1: s.w->m_fInSpecialReload = 1; break;
+		case 2: s.w->m_iBurstLeft = 2; break;
+		case 3: s.state.nextAttack = 0.5f; break;
+		case 4: other = IN_ATTACK; break;
+		case 5: other = IN_ATTACK2; break;
+		case 6: s.w->m_flNextPrimaryAttack = 0.05f; break;
+		case 7: s.w->m_flNextSecondaryAttack = 0.2f; break;
+		case 8: s.w->m_flShootAnimEnd = 0.4f; break;
+		}
+		s.state.buttons = other;
+		const SwitchBlock got = IdleBlock( s.w->GetIdleIn() );
+		const TriggerMode before = s.w->GetTriggerMode();
+		PressSwitch( s, other );
+		char name[128];
+		snprintf( name, sizeof( name ), "switch refused during %s: reason %s, the mode is unchanged", names[k], SwitchBlockName( expect[k] ));
+		Check( got == expect[k] && s.w->GetTriggerMode() == before && before == kFullAuto, name );
+	}
+
+	// all clear: every transition Full-Auto -> Burst -> Semi -> Full-Auto
+	{
+		Sim s( kAllModes, 1.0f, 0.0825f, 0.01f, 25, 90, true );
+		Check( s.w->GetTriggerMode() == kFullAuto, "switch: the three-mode weapon starts in Full-Auto" );
+		PressSwitch( s );
+		const TriggerMode a = s.w->GetTriggerMode();
+		PressSwitch( s );
+		const TriggerMode b = s.w->GetTriggerMode();
+		PressSwitch( s );
+		const TriggerMode c = s.w->GetTriggerMode();
+		Check( a == kBurst && b == kSemi && c == kFullAuto, "switch: idle presses cycle Full-Auto -> Burst -> Semi -> Full-Auto" );
+
+		// a held +alt1 switches once
+		s.state.buttons = IN_ALT1;
+		s.w->TriggerSwitchFrame(); s.w->TriggerSwitchFrame(); s.w->TriggerSwitchFrame();
+		const TriggerMode held = s.w->GetTriggerMode();
+		s.state.buttons = 0;
+		s.w->TriggerSwitchFrame();
+		Check( held == kBurst, "switch: +alt1 held for 3 commands switches exactly once" );
+
+		// a switch does not touch the trigger latch or the queue; a redeploy clears the switch latch
+		s.w->m_fTriggerLatched = 1;
+		s.w->m_fReloadQueued = 1;
+		PressSwitch( s );
+		Check( s.w->m_fTriggerLatched == 1 && s.w->m_fReloadQueued == 1 && s.w->GetTriggerMode() == kSemi, "switch: the trigger latch and the reload queue are not touched" );
+		s.state.buttons = IN_ALT1;
+		s.w->TriggerSwitchFrame();
+		s.w->DefaultDeploy( (char *)"models/v_test.mdl", (char *)"models/p_test.mdl", 0, (char *)"mp5" );
+		Check( s.w->m_fSwitchLatched == 0, "switch: a deploy clears the switch latch" );
+	}
+
+	// the burst follows the mode: Semi and Full-Auto never start one
+	{
+		Sim s( kAllModes, 1.0f, 0.0825f, 0.01f, 25, 90, true );
+		s.Run( 100, kFire );
+		Check( static_cast<CBurstTestWeapon *>( s.w.get())->m_burstRounds == 0 && s.w->m_iBurstLeft == 0 && s.w->m_shots >= 10, "Full-Auto on a Burst-capable weapon fires singly (no burst rounds)" );
+		Sim t( kAllModes, 1.0f, 0.0825f, 0.01f, 25, 90, true );
+		t.w->SetTriggerMode( kSemi );
+		t.Run( 100, kFire );
+		Check( static_cast<CBurstTestWeapon *>( t.w.get())->m_burstRounds == 0 && t.w->m_shots == 1, "Semi on a Burst-capable weapon fires one round per pull" );
+	}
+}
+
 void TestNoClash( void )
 {
 	static_assert( !std::is_same_v< tf_trigger::TriggerMode, tf_accuracy::FireMode >, "P12i: the trigger mode is a different type from the accuracy fire mode" );
@@ -590,6 +972,14 @@ void TriggerSelfTest_f( void )
 	TestReloadGate();
 	TestZoomResume();
 	TestShootAnimLength();
+	TestBurstDef();
+	TestCycleOrder();
+	TestPackState();
+	TestIdleRule();
+	TestDecideSwitch();
+	TestNextBurstStep();
+	TestBurstSimulation();
+	TestSwitchOnContexts();
 	TestNoClash();
 
 	CBaseWeaponContext::ItemInfoArray[kTestId] = saved;

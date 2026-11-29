@@ -31,6 +31,7 @@
 "+attack2"		"#Valve_Secondary_Attack"
 "+reload"		"#Valve_Reload_Weapon"
 "drop"			"Drop weapon"
+"switch_fire_mode"	"Switch fire mode"
 "+speed"		"#Valve_Walk"
 "impulse 100"	"#Valve_Flashlight"
 "impulse 201"	"#Valve_Spray_Logo"

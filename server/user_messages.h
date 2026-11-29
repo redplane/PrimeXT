@@ -23,6 +23,7 @@ extern int gmsgScoreInfo;
 extern int gmsgTeamInfo;
 extern int gmsgTFRadar;
 extern int gmsgTFAccuracy;
+extern int gmsgTFTrigger;
 extern int gmsgTeamScore;
 extern int gmsgGameMode;
 extern int gmsgMOTD;

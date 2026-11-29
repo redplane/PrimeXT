@@ -31,5 +31,6 @@ private:
 	void RegisterColtPythonEvents();
 	void RegisterAWPEvents();
 	void RegisterM3Events();
+	void RegisterFireModeEvents();
 
 };

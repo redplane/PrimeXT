@@ -45,6 +45,7 @@ void TF_NoteViewMovement( const float *simvel, int onground );	// from V_CalcRef
 bool TF_GetViewVelocity( Vector &out );	// P11o: the last view velocity noted by TF_NoteViewMovement (false = none yet)
 bool TF_GetViewMovement( tf_accuracy::Movement &out );	// P11o: this frame movement for the scope blur, independent of cl_lw (false = no fresh sample)
 int TF_MsgFunc_TFAccuracy( const char *pszName, int iSize, void *pbuf );
+bool TF_GetPredictedTriggerMode( int weaponId, int &mode, int &mask );	// P12o: the predicted firing mode of the active weapon (false = none fresh, use the TFTrigger message)
 
 class CWeaponPredictingContext
 {

@@ -35,6 +35,7 @@
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_loadout.h"
 #include "weapons/tf_carry.h"
+#include "weapons/tf_weapon_assets.h"
 
 extern int gEvilImpulse101;
 
@@ -321,6 +322,9 @@ void W_Precache(void)
 	UTIL_PrecacheOther( "item_antidote" );
 	UTIL_PrecacheOther( "item_security" );
 	UTIL_PrecacheOther( "item_longjump" );
+
+	// Tactical Force (P12o): the sound every weapon plays when its firing mode changes (switch_fire_mode); a missing dev asset only logs
+	PRECACHE_SOUND( (char *)TF_SHARED_WEAPON_SOUND( "select-fire-mode" ));
 
 	// Tactical Force (P11c): the HK USP and its ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_hkusp" );

@@ -179,6 +179,7 @@ public:
 	int		m_iClientHealth;	// the health currently known by the client.  If this changes, send a new
 	int		m_iHideHUD;		// the players hud weapon info is to be hidden
 	int		m_iClientHideHUD;
+	int		m_iClientTriggerState;	// P12o: (weapon id << 8 | mode) last sent in TFTrigger, -1 = resend
 	int		m_iFOV;			// field of view
 	int		m_iClientFOV;	// client's known FOV
 	byte		m_iClientWeapons[MAX_WEAPON_BYTES];	// client's known weapon flags

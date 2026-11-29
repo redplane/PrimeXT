@@ -22,6 +22,7 @@ list(APPEND CLDLL_SOURCES
 	"hud_flashlight.cpp"
 	"hud_minimap.cpp"
 	"hud_spread_debug.cpp"
+	"hud_firemode.cpp"
 	"hud_crosshair.cpp"
 	"hud_sniper_scope.cpp"
 	"scope_math.cpp"

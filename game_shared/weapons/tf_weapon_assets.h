@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define TF_WEAPON_FIRE_SOUND( code )	"weapons/" code "/" code ".wav"
 #define TF_WEAPON_SOUND( code, role )	"weapons/" code "/" role "_" code ".wav"
 #define TF_WEAPON_SPRITE( code, role )	"weapons/" code "/" role "_" code	// as written in sprites/weapon_*.txt
+#define TF_SHARED_WEAPON_SOUND( role )	"weapons/" role ".wav"	// P12o: a sound shared by every weapon (no <code>), e.g. select-fire-mode
 #define TF_WEAPON_EVENT( classcode )	"events/" classcode ".sc"
 #define TF_AMMO_MODEL( ammo )		"models/ammo/" ammo "/w_" ammo ".mdl"
 #define TF_AMMO_SPRITE( ammo )		"ammo/" ammo "/hud_" ammo		// as written in sprites/weapon_*.txt

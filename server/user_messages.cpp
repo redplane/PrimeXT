@@ -27,6 +27,7 @@ int gmsgScoreInfo = 0;
 int gmsgTeamInfo = 0;
 int gmsgTFRadar = 0;
 int gmsgTFAccuracy = 0;
+int gmsgTFTrigger = 0;
 int gmsgTeamScore = 0;
 int gmsgGameMode = 0;
 int gmsgMOTD = 0;
@@ -113,4 +114,5 @@ void LinkUserMessages()
 	gmsgPostFxSettings = REG_USER_MSG("PostFxSettings", -1);
 	gmsgTFRadar = REG_USER_MSG("TFRadar", -1);
 	gmsgTFAccuracy = REG_USER_MSG("TFAccuracy", 8);
+	gmsgTFTrigger = REG_USER_MSG("TFTrigger", 3);	// P12o: weapon id, firing mode, supported mask
 }
