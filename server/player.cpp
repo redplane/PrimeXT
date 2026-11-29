@@ -41,6 +41,7 @@
 #include "cycler_weapon.h"
 #include <algorithm>
 #include "weapons/tf_loadout.h"
+#include "weapons/tf_back_weapon.h"
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_ballistics.h"
 #include "weapons/tf_speed.h"
@@ -4789,6 +4790,26 @@ int CBasePlayer::TF_CountItemsInSlot( int iSlot, CBasePlayerItem **ppOut, int iM
 	}
 
 	return iCount;
+}
+
+//=========================================================
+// TF_BackWeaponId - P13e: the weapon shown on the back: the carried Primary-slot weapon (HUD slot 1, ItemInfo::iSlot 0) while it is not
+// the active item. The rule is tf_back_weapon::Decide (pure, self-tested).
+//=========================================================
+int CBasePlayer::TF_BackWeaponId( void )
+{
+	tf_back_weapon::Input in;
+	in.alive = pev->deadflag == DEAD_NO && pev->health > 0;
+	in.observer = ( pev->flags & FL_SPECTATOR ) != 0 || ( m_afPhysicsFlags & PFLAG_OBSERVER ) != 0;
+	in.noDraw = ( pev->effects & EF_NODRAW ) != 0;
+	in.primaryId = 0;
+	in.activeId = m_pActiveItem ? m_pActiveItem->iWeaponID() : 0;
+
+	CBasePlayerItem *primary[ 2 ];
+	if ( TF_CountItemsInSlot( 0, primary, 2 ) > 0 )
+		in.primaryId = primary[ 0 ]->iWeaponID();
+
+	return tf_back_weapon::Decide( in );
 }
 
 //=========================================================

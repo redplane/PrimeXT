@@ -29,6 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
+#include "weapons/tf_back_weapon.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_scope.h"
 #include "client_weapon_layer_impl.h"
@@ -1239,6 +1240,77 @@ static void TestDragunov( void )
 	Check( e && tf_weapon_registry::HidesHipCrosshair( e->weaponClass ), "Dragunov class rule: a sniper rifle shows no crosshair unscoped (P12q)" );
 }
 
+// ---- P13e: the primary weapon on the player's back (the pure rule and the placement table) ----
+
+static void TestBackWeapon( void )
+{
+	using namespace tf_back_weapon;
+	const Input base = { true, false, false, WEAPON_AWP, WEAPON_HKUSP };	// alive, a primary carried, the pistol in hand
+	Check( Decide( base ) == WEAPON_AWP, "back weapon: a carried primary with the pistol in hand -> its id" );
+	Input in = base; in.activeId = 0;
+	Check( Decide( in ) == WEAPON_AWP, "back weapon: a carried primary with no active item -> its id" );
+	in = base; in.activeId = WEAPON_AWP;
+	Check( Decide( in ) == 0, "back weapon: the primary is the active item -> 0 (it is in the hand)" );
+	in = base; in.primaryId = 0;
+	Check( Decide( in ) == 0, "back weapon: no primary carried -> 0" );
+	in = base; in.alive = false;
+	Check( Decide( in ) == 0, "back weapon: dead -> 0" );
+	in = base; in.observer = true;
+	Check( Decide( in ) == 0, "back weapon: observing or spectating -> 0" );
+	in = base; in.noDraw = true;
+	Check( Decide( in ) == 0, "back weapon: EF_NODRAW -> 0" );
+	in = base; in.primaryId = kMaxId + 1;
+	Check( Decide( in ) == 0, "back weapon: an id above 31 (5 bits in delta.lst) is refused -> 0" );
+	in = base; in.primaryId = -3;
+	Check( Decide( in ) == 0, "back weapon: a negative id is refused -> 0" );
+	in = base; in.primaryId = kMaxId; in.activeId = 0;
+	Check( Decide( in ) == kMaxId, "back weapon: id 31 (the highest) is shown" );
+
+	// every real primary and pistol combination through the pure rule
+	bool combos = true;
+	const int primaries[] = { WEAPON_AWP, WEAPON_M3, WEAPON_FAMASG2, WEAPON_AUGA2, WEAPON_AR10, WEAPON_MP7, WEAPON_P90, WEAPON_DRAGUNOV };
+	for( int p : primaries )
+	{
+		Input a = { true, false, false, p, WEAPON_HKUSP }, b = { true, false, false, p, p };
+		combos = combos && Decide( a ) == p && Decide( b ) == 0;
+	}
+	Check( combos, "back weapon: every primary shows with the pistol in hand and is hidden when selected" );
+
+	// the placement table
+	Check( PlacementCount() >= 2 && PlacementAt( 0 ).weaponId == 0 && &PlacementFor( 0 ) == &PlacementAt( 0 ) && &PlacementFor( 99 ) == &PlacementAt( 0 ) && &PlacementFor( -1 ) == &PlacementAt( 0 ),
+		"back weapon: PlacementFor( unknown ) returns the default row (weaponId 0)" );
+	Check( &PlacementFor( WEAPON_AWP ) != &PlacementAt( 0 ) && PlacementFor( WEAPON_AWP ).weaponId == WEAPON_AWP && HasOwnPlacement( WEAPON_AWP ) && !HasOwnPlacement( 0 ) && !HasOwnPlacement( 99 ),
+		"back weapon: PlacementFor( AWP ) is the AWP row; HasOwnPlacement is false for the default and an unknown id" );
+	bool guard = true, primaryClass = false;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		if( e.weaponClass != tf_weapon_registry::WeaponClass::Pistol )
+		{
+			primaryClass = true;
+			guard = guard && HasOwnPlacement( e.weaponId );
+		}
+	}
+	Check( primaryClass && guard, "back weapon: every non-pistol registry weapon has its own placement row (a new Primary-slot weapon adds one)" );
+	bool finite = true, unique = true;
+	for( int i = 0; i < PlacementCount(); i++ )
+	{
+		const Placement &p = PlacementAt( i );
+		for( int k = 0; k < 3; k++ )
+			finite = finite && p.origin[k] == p.origin[k] && p.angles[k] == p.angles[k] && p.origin[k] > -200.0f && p.origin[k] < 200.0f && p.angles[k] >= -360.0f && p.angles[k] <= 360.0f;
+		for( int j = i + 1; j < PlacementCount(); j++ )
+			unique = unique && PlacementAt( j ).weaponId != p.weaponId;
+	}
+	Check( finite && unique, "back weapon: every placement value is finite and in range, and no weapon has two rows" );
+
+	// the render tag
+	bool tagOk = true;
+	for( int id = 1; id <= kMaxId; id++ )
+		tagOk = tagOk && IsTag( MakeTag( id )) && TagWeaponId( MakeTag( id )) == id && !IsTag( id );
+	Check( tagOk && kRenderTag > kMaxId && ( kRenderTag & kMaxId ) == 0 && !IsTag( 0 ), "back weapon: the render tag never collides with a weapon id and round-trips the id" );
+	Check( !strcmp( kAnchorBones[0], "Bomb" ) && !strcmp( kAnchorBones[1], "Bip01 Spine2" ) && !strcmp( kAnchorBones[2], "Bip01 Spine" ) && kAnchorBoneCount == 3, "back weapon: the anchor bone chain is Bomb, Bip01 Spine2, Bip01 Spine" );
+}
+
 static void TestShells( void )
 {
 	using namespace tf_shells;
@@ -1770,6 +1842,7 @@ static void WeaponsSelfTest_f( void )
 	TestMP7();
 	TestP90();
 	TestDragunov();
+	TestBackWeapon();
 	TestWeaponClasses();
 	TestNetExtraRoundTrip();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );

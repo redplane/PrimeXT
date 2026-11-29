@@ -288,6 +288,8 @@ public:
 	BOOL RemovePlayerItem( CBasePlayerItem *pItem );
 	void DropPlayerItem ( char *pszItemName );
 	bool TF_DropItem( CBasePlayerItem *pItem );		// P11j: drop one specific item exactly as the G key does; false if a rule refused
+	int TF_BackWeaponId( void );		// P13e: the Primary-slot weapon id shown on this player's back (0 = none), see game_shared/weapons/tf_back_weapon.h
+	int m_iTfBackWeaponLogged;		// P13e: the last id logged by TFBACK (not saved)
 	int TF_CountItemsInSlot( int iSlot, CBasePlayerItem **ppOut, int iMaxOut, CBasePlayerItem *pExclude = NULL );	// P11j: items in a HUD slot
 	bool TF_GiveWeapon( const tf_weapon_registry::WeaponEntry &entry );	// P11j: the TF give path; false (with a console message) if refused
 	bool TF_GiveNewItem( const char *classname, bool armouryMode = false );	// P12e: GiveNamedItem that reports whether anything was taken (weapon or reserve); a refused leftover is removed

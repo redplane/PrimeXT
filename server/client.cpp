@@ -1382,6 +1382,16 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 //		
 		state->usehull      = ( ent->v.flags & FL_DUCKING ) ? 1 : 0;
 		state->health		= ent->v.health;
+
+		// P13e: the weapon shown on this player's back travels in playerclass (5 bits in delta.lst; unused for players otherwise)
+		CBasePlayer *pBackPlayer = (CBasePlayer *)pEntity;
+		const int iBackId = pBackPlayer->IsPlayer() ? pBackPlayer->TF_BackWeaponId() : 0;
+		state->playerclass = iBackId;
+		if ( pBackPlayer->IsPlayer() && iBackId != pBackPlayer->m_iTfBackWeaponLogged )
+		{
+			ALERT( at_aiconsole, "TFBACK player=%d id=%d->%d\n", ENTINDEX( ent ), pBackPlayer->m_iTfBackWeaponLogged, iBackId );
+			pBackPlayer->m_iTfBackWeaponLogged = iBackId;
+		}
 	}
 
 	state->weaponmodel  = MODEL_INDEX( STRING( ent->v.weaponmodel ) );
