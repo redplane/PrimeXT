@@ -128,13 +128,12 @@ int RowPad( int screenH )
 int LabelScale( int digitH ) { return MaxI( 1, ( digitH + 7 ) / 14 ); }
 int SlashScale( int digitH ) { return MaxI( 1, digitH / kSlashH ); }
 
-// A straight diagonal from the top right to the bottom left, about 1.8 px thick, with 4x4 supersampling per pixel.
-// Replaces the 2 px stair steps of kSlashRows, which looked jagged (P12h human requirement).
-int SlashCoverage( int px, int py, int scale )
+// A straight diagonal from the top right to the bottom left, about 0.9 * h / 8 px thick, with 4x4 supersampling per pixel.
+// Replaces the 2 px stair steps of kSlashRows, which looked jagged (P12h human requirement). P12j: any cell size w x h.
+int SlashCoverageWH( int px, int py, int w, int h )
 {
-	const int w = kSlashW * scale, h = kSlashH * scale;
-	if( scale < 1 || px < 0 || py < 0 || px >= w || py >= h ) return 0;
-	const float hw = 0.45f * scale;	// half the horizontal thickness
+	if( w < 2 || h < 2 || px < 0 || py < 0 || px >= w || py >= h ) return 0;
+	const float hw = 0.45f * ( (float)h / 8.0f );	// half the horizontal thickness
 	int hit = 0;
 	for( int j = 0; j < 4; j++ )
 		for( int i = 0; i < 4; i++ )
@@ -145,6 +144,12 @@ int SlashCoverage( int px, int py, int scale )
 			if( d >= -hw && d <= hw ) hit++;
 		}
 	return ( hit * 255 + 8 ) / 16;
+}
+
+int SlashCoverage( int px, int py, int scale )
+{
+	if( scale < 1 ) return 0;
+	return SlashCoverageWH( px, py, kSlashW * scale, kSlashH * scale );
 }
 int DisplayValue( int v ) { return v < 0 ? 0 : ( v > kMaxDisplay ? kMaxDisplay : v ); }
 
@@ -172,7 +177,99 @@ int DigitX( const Rect &field, int digitW, int value, int index, bool rightAlign
 	return field.x + index * digitW;
 }
 
+
+// ---- P12j: scale ----
+ScaledGlyph ScaleGlyph( const GlyphSrc &g, float scale )
+{
+	ScaledGlyph o = { 0, 0, 0.0f, 0.0f };
+	if( g.cropW <= 0 || g.cropH <= 0 || !( scale > 0.0f )) return o;
+	o.texW = MaxI( 1, RoundI( g.cropW * scale ));
+	o.texH = MaxI( 1, RoundI( g.cropH * scale ));
+	const bool ink = g.inkW > 0 && g.inkH > 0;
+	const float ix = ink ? (float)g.inkX : 0.0f, iy = ink ? (float)g.inkY : 0.0f;
+	const float iw = ink ? (float)g.inkW : (float)g.cropW, ih = ink ? (float)g.inkH : (float)g.cropH;
+	o.inkCX = ( ix + iw * 0.5f ) * (float)o.texW / (float)g.cropW;
+	o.inkCY = ( iy + ih * 0.5f ) * (float)o.texH / (float)g.cropH;
+	return o;
+}
+
+float AmmoScale( const Scaled &s, const GlyphSrc &icon )
+{
+	if( icon.cropW <= 0 || icon.cropH <= 0 ) return 0.0f;
+	const float inkH = (float)( icon.inkH > 0 ? icon.inkH : icon.cropH );
+	float a = kAmmoCellOfRow * (float)s.R / (float)kAmmoCell;
+	const float b = kAmmoInkMaxOfRow * (float)s.R / inkH;
+	const float c = (float)RoundI( kAmmoCellOfRow * (float)s.R ) / (float)icon.cropW;
+	if( b < a ) a = b;
+	if( c < a ) a = c;
+	return a;
+}
+
+int HealthWidth( const Scaled &s )
+{
+	const int colW = MaxI( s.cross.texW, s.suit.texW );
+	return s.pad + colW + ( colW > 0 ? s.iconGap : 0 ) + 3 * s.digitW + s.pad;
+}
+
+int AmmoWorstWidth( const Scaled &s )
+{
+	const GlyphSrc cell = { kAmmoCell, kAmmoCell, 0, 0, 0, 0 };
+	const ScaledGlyph ic = ScaleGlyph( cell, AmmoScale( s, cell ));
+	const int group = 3 * s.digitW + s.sp + s.slashW + s.sp + 3 * s.digitW;
+	return s.pad + ic.texW + s.pad + group + s.pad;
+}
+
+static Scaled Derive( const Metrics &m, int R, float sh )
+{
+	Scaled s;
+	const int srcW = m.digitW > 0 ? m.digitW : 12, srcH = m.digitH > 0 ? m.digitH : 16;
+	s.R = R;
+	s.hudScale = sh;
+	s.digitH = MaxI( 1, RoundI( 2.0f * (float)R / 3.0f ));
+	s.digitW = MaxI( 1, RoundI( (float)s.digitH * (float)srcW / (float)srcH ));
+	s.digitScale = (float)s.digitH / (float)srcH;
+	s.slashH = s.digitH;
+	s.slashW = MaxI( 2, RoundI( (float)s.digitH * 0.5f ));
+	s.sp = MaxI( 1, RoundI( (float)s.digitW / 3.0f ));
+	s.pad = MaxI( 2, RoundI( (float)R / 8.0f ));
+	s.iconGap = MaxI( 2, RoundI( (float)R / 6.0f ));
+	s.margin = MaxI( 2, RoundI( (float)R / 3.0f ));
+	s.radius = MaxI( 2, RoundI( (float)R / 6.0f ));
+	{
+		const float inkH = (float)( m.cross.inkH > 0 ? m.cross.inkH : m.cross.cropH );
+		s.cross = inkH > 0.0f ? ScaleGlyph( m.cross, (float)s.digitH / inkH ) : ScaleGlyph( m.cross, 0.0f );
+		// the armour vest has no source art: it is rasterised at digit height, ink = the whole cell
+		s.suit = ScaledGlyph{ 0, 0, 0.0f, 0.0f };
+		if( m.suit.cropW > 0 )
+		{
+			s.suit.texH = s.digitH;
+			s.suit.texW = MaxI( 2, RoundI( (float)s.digitH * kVestAspect ));
+			s.suit.inkCX = (float)s.suit.texW * 0.5f;
+			s.suit.inkCY = (float)s.suit.texH * 0.5f;
+		}
+	}
+	const float inkCY = m.digitInkH > 0 ? ( (float)m.digitInkY + (float)m.digitInkH * 0.5f ) * (float)s.digitH / (float)srcH : (float)s.digitH * 0.5f;
+	s.digitY = RoundI( (float)R * 0.5f - inkCY );
+	s.capW = m.screenW / 4;
+	s.capH = m.screenH / 4;
+	return s;
+}
+
+Scaled PanelScale( const Metrics &m )
+{
+	const float sh = m.hudScale < 1.0f ? 1.0f : m.hudScale;
+	const int R0 = MaxI( kMinRow, RoundI( (float)m.screenH * sh / kRowDivisor ));
+	for( int R = R0; R >= kMinRow; R-- )
+	{
+		const Scaled s = Derive( m, R, sh );
+		if( HealthWidth( s ) <= s.capW && 2 * R <= s.capH && AmmoWorstWidth( s ) <= s.capW && R <= s.capH )
+			return s;
+	}
+	return Derive( m, kMinRow, sh );
+}
+
 // ---- layout ----
+static const Rect kNoRect = { 0, 0, 0, 0 };
 static Rect Centered( const Rect &strip, int x, int w, int h, int dy = 0 )
 {
 	return Rect{ x, strip.y + ( strip.h - h ) / 2 + dy, w, h };
@@ -180,43 +277,56 @@ static Rect Centered( const Rect &strip, int x, int w, int h, int dy = 0 )
 
 HealthLayout LayoutHealth( const Metrics &m )
 {
-	const int P = hud_style::Pad( m.screenH ), M = Margin( m.screenH ), RP = RowPad( m.screenH );
-	const int k = LabelScale( m.digitH ), Lh = kGlyphH * k;
-	const int labelW = MaxI( TextWidth( "AC", k ), TextWidth( "HP", k ));
-	const int numW = 3 * m.digitW;
-	const int rowH = MaxI( m.digitH, Lh ) + 2 * RP;
-
 	HealthLayout L;
-	L.box = Rect{ M, m.screenH - M - 2 * rowH, P + labelW + P + numW + P, 2 * rowH };
+	const Scaled s = PanelScale( m );
+	L.s = s;
+	const int R = s.R, P = s.pad, M = s.margin;
+	const int colW = MaxI( s.cross.texW, s.suit.texW );
+	const int gapH = colW > 0 ? s.iconGap : 0;
+	const int numW = 3 * s.digitW;
+
+	L.box = Rect{ M, m.screenH - M - 2 * R, P + colW + gapH + numW + P, 2 * R };
 	RowLayout *rows[2] = { &L.ac, &L.hp };
-	const char *texts[2] = { "AC", "HP" };
 	for( int i = 0; i < 2; i++ )
 	{
 		RowLayout &r = *rows[i];
-		r.strip = Rect{ L.box.x, L.box.y + i * rowH, L.box.w, rowH };
-		r.label = Centered( r.strip, L.box.x + P, TextWidth( texts[i], k ), Lh );
-		r.field1 = Centered( r.strip, L.box.x + L.box.w - P - numW, numW, m.digitH, kSmallDigitInkDy );
-		r.slash = Rect{ 0, 0, 0, 0 };
-		r.field2 = Rect{ 0, 0, 0, 0 };
+		r.strip = Rect{ L.box.x, L.box.y + i * R, L.box.w, R };
+		r.label = kNoRect;
+		r.field1 = Rect{ L.box.x + P + colW + gapH, r.strip.y + s.digitY, numW, s.digitH };
+		r.slash = kNoRect;
+		r.field2 = kNoRect;
+	}
+	const ScaledGlyph *g[2] = { &s.suit, &s.cross };
+	Rect *out[2] = { &L.acIcon, &L.hpIcon };
+	const Rect *strips[2] = { &L.ac.strip, &L.hp.strip };
+	for( int i = 0; i < 2; i++ )
+	{
+		if( g[i]->texW <= 0 ) { *out[i] = kNoRect; continue; }
+		*out[i] = Rect{ L.box.x + P + RoundI( (float)colW * 0.5f - g[i]->inkCX ), strips[i]->y + RoundI( (float)R * 0.5f - g[i]->inkCY ), g[i]->texW, g[i]->texH };
 	}
 	return L;
 }
 
 AmmoLayout LayoutAmmo( const Metrics &m, const AmmoInput &in )
 {
-	const int P = hud_style::Pad( m.screenH ), M = Margin( m.screenH ), RP = RowPad( m.screenH );
-	const int k = LabelScale( m.digitH ), Lh = kGlyphH * k;
-	const int ks = SlashScale( m.digitH ), Sw = kSlashW * ks, Sh = kSlashH * ks;
-	const int sp = MaxI( 1, m.digitW / 3 );
-	const bool hasIcon = in.iconW > 0 && in.iconH > 0;
-	const int iconW = hasIcon ? in.iconW : 0, iconH = hasIcon ? in.iconH : 0;
-	const int rowH = MaxI( MaxI( m.digitH, Lh ), iconH ) + 2 * RP;
-
 	AmmoLayout L;
+	const Scaled s = PanelScale( m );
+	L.s = s;
+	const int R = s.R, P = s.pad, M = s.margin, RP = RowPad( m.screenH );
+	const int k = LabelScale( m.digitH ), Lh = kGlyphH * k;
+	const int sp = s.sp, Sw = s.slashW, Sh = s.slashH;
+	ScaledGlyph ic = { 0, 0, 0.0f, 0.0f };
+	if( in.iconW > 0 && in.iconH > 0 )
+	{
+		const GlyphSrc src = { in.iconW, in.iconH, in.iconInkX, in.iconInkY, in.iconInkW, in.iconInkH };
+		ic = ScaleGlyph( src, AmmoScale( s, src ));
+	}
+	const bool hasIcon = ic.texW > 0;
+
 	L.clipCells = in.hasClip ? MaxI( kMinClipCells, Digits( in.clip )) : 0;
 	L.reserveCells = MaxI( Digits( in.reserve ), Digits( in.maxReserve ));
-	const int group = in.hasClip ? L.clipCells * m.digitW + sp + Sw + sp + L.reserveCells * m.digitW : L.reserveCells * m.digitW;
-	const int rowW = P + ( hasIcon ? iconW + P : 0 ) + group + P;
+	const int group = in.hasClip ? L.clipCells * s.digitW + sp + Sw + sp + L.reserveCells * s.digitW : L.reserveCells * s.digitW;
+	const int rowW = P + ( hasIcon ? ic.texW + P : 0 ) + group + P;
 
 	const bool hasName = kDrawWeaponStrip && in.nameW > 0;
 	const bool hasSil = kDrawWeaponStrip && in.silW > 0 && in.silH > 0;
@@ -226,31 +336,32 @@ AmmoLayout LayoutAmmo( const Metrics &m, const AmmoInput &in )
 	int w = rowW;
 	if( hasName ) w = MaxI( w, P + in.nameW + P );
 	if( hasSil ) w = MaxI( w, P + in.silW + P );
-	const int h = nameH + silH + rowH;
+	const int h = nameH + silH + R;
 	L.box = Rect{ m.screenW - M - w, m.screenH - M - h, w, h };
 
 	L.nameStrip = Rect{ L.box.x, L.box.y, w, nameH };
 	L.silStrip = Rect{ L.box.x, L.box.y + nameH, w, silH };
-	L.ammo.strip = Rect{ L.box.x, L.box.y + nameH + silH, w, rowH };
+	L.ammo.strip = Rect{ L.box.x, L.box.y + nameH + silH, w, R };
 	const int right = L.box.x + L.box.w - P;
-	L.name = hasName ? Centered( L.nameStrip, right - in.nameW, in.nameW, Lh ) : Rect{ 0, 0, 0, 0 };
-	L.silhouette = hasSil ? Centered( L.silStrip, right - in.silW, in.silW, in.silH ) : Rect{ 0, 0, 0, 0 };
+	L.name = hasName ? Centered( L.nameStrip, right - in.nameW, in.nameW, Lh ) : kNoRect;
+	L.silhouette = hasSil ? Centered( L.silStrip, right - in.silW, in.silW, in.silH ) : kNoRect;
 
 	RowLayout &r = L.ammo;
-	r.label = Rect{ 0, 0, 0, 0 };
-	L.icon = hasIcon ? Centered( r.strip, L.box.x + P, iconW, iconH ) : Rect{ 0, 0, 0, 0 };
+	r.label = kNoRect;
+	L.icon = hasIcon ? Rect{ L.box.x + P, r.strip.y + RoundI( (float)R * 0.5f - ic.inkCY ), ic.texW, ic.texH } : kNoRect;
 	const int gx = right - group;
+	const int fy = r.strip.y + s.digitY;
 	if( in.hasClip )
 	{
-		r.field1 = Centered( r.strip, gx, L.clipCells * m.digitW, m.digitH, kSmallDigitInkDy );
-		r.slash = Centered( r.strip, gx + L.clipCells * m.digitW + sp, Sw, Sh );
-		r.field2 = Centered( r.strip, r.slash.x + Sw + sp, L.reserveCells * m.digitW, m.digitH, kSmallDigitInkDy );
+		r.field1 = Rect{ gx, fy, L.clipCells * s.digitW, s.digitH };
+		r.slash = Rect{ gx + L.clipCells * s.digitW + sp, r.strip.y + ( R - Sh ) / 2, Sw, Sh };
+		r.field2 = Rect{ r.slash.x + Sw + sp, fy, L.reserveCells * s.digitW, s.digitH };
 	}
 	else
 	{
-		r.field1 = Rect{ 0, 0, 0, 0 };
-		r.slash = Rect{ 0, 0, 0, 0 };
-		r.field2 = Centered( r.strip, gx, L.reserveCells * m.digitW, m.digitH, kSmallDigitInkDy );
+		r.field1 = kNoRect;
+		r.slash = kNoRect;
+		r.field2 = Rect{ gx, fy, L.reserveCells * s.digitW, s.digitH };
 	}
 	return L;
 }
@@ -258,16 +369,16 @@ AmmoLayout LayoutAmmo( const Metrics &m, const AmmoInput &in )
 // ---- neighbours ----
 int ReservedAmmoTop( const Metrics &m, int maxSilH, int maxIconH )
 {
-	const int M = Margin( m.screenH ), RP = RowPad( m.screenH );
-	const int k = LabelScale( m.digitH ), Lh = kGlyphH * k;
-	const int rowH = MaxI( MaxI( m.digitH, Lh ), maxIconH > 0 ? maxIconH : 0 ) + 2 * RP;
-	int top = m.screenH - M - rowH;
+	( void )maxIconH;
+	const Scaled s = PanelScale( m );
+	int top = m.screenH - s.margin - s.R;
 	if( kDrawWeaponStrip )
 	{
+		const int Lh = kGlyphH * LabelScale( m.digitH ), RP = RowPad( m.screenH );
 		top -= Lh + 2 * RP;
 		if( maxSilH > 0 ) top -= maxSilH + 2 * RP;
 	}
-	return top;
+	return (int)floorf( (float)top / s.hudScale );	// HUD space: the neighbours are drawn by engine calls
 }
 
 int PickupHistoryBase( int screenH, int reservedTop, int pad, int gap )
