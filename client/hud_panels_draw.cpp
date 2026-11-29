@@ -1,8 +1,9 @@
 /*
-hud_panels_draw.cpp - draws the HUD corner panels (Tactical Force P12f, P12j)
-Box: gradient rows as TriAPI quads in real screen pixels. Digits, slash, health cross and ammo icons: decoded from the
-HUD .spr files, area-resampled on the CPU to their exact pixel size (hud_glyph_bake), uploaded as nearest-filtered textures and
-drawn 1:1 with TriAPI quads (additive, tinted), so every screen pixel samples exactly one texel.
+hud_panels_draw.cpp - draws the HUD corner panels (Tactical Force P12f, P12j, P12k)
+Box: gradient rows as TriAPI quads in real screen pixels; each panel is 10 % of the screen width x 10 % of its height (P12k).
+Digits, slash, vest and cross are rasterised in code (hud_glyph_bake) at their exact pixel size, uploaded as nearest-filtered
+textures and drawn 1:1 with TriAPI quads at integer pixels (additive, tinted): every screen pixel samples exactly one texel and
+every stroke has the same width at every resolution. The ammo icons come from the HUD .spr files, smooth-resampled to size.
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -14,8 +15,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "triangleapi.h"
 #include "hud_panels.h"
 #include "hud_glyph_bake.h"
-#include "weapons/tf_weapon_registry.h"
 #include <string.h>
+#include <stdio.h>
 
 using namespace hud_panels;
 using hud_style::Rect;
@@ -24,26 +25,21 @@ namespace
 {
 struct BakedGlyph { TextureHandle tex; int w = 0, h = 0; };
 
-// where a glyph comes from: the .spr file, the rect resampled (src) and the measured crop / ink
-struct SrcRec { char path[128]; Rect src; GlyphSrc g; bool ok; };
-
-SrcRec s_digitSrc[10], s_crossSrc;
-int s_digitCellW = 12, s_digitCellH = 16, s_digitInkY = 0, s_digitInkH = 0;
-bool s_digitsOk = false, s_digitsFrom320 = false;
-
-BakedGlyph s_digit[10], s_slash, s_cross, s_suit, s_white;
-struct BakeKey { int R, dw, dh, sw, sh, cw, ch, uw, uh; };
-BakeKey s_key = { -1, 0, 0, 0, 0, 0, 0, 0, 0 };
-bool s_baked = false;
+BakedGlyph s_hDigit[10], s_aDigit[10], s_slash, s_cross, s_suit, s_white;	// health digits, ammo digits
+struct HKey { int dw, dh, vestW; };
+struct AKey { int dw, dh, sw, sh; };
+HKey s_hKey = { 0, 0, 0 };
+AKey s_aKey = { 0, 0, 0, 0 };
 
 struct AmmoSrc { bool measured, ok; char sprite[64]; wrect_t rc; GlyphSrc g; Rect crop; };
 AmmoSrc s_ammoSrc[MAX_WEAPONS];
 BakedGlyph s_ammoTex[MAX_WEAPONS];
 
-// one decoded sprite at a time (the digits share a file)
+// one decoded sprite at a time
 byte s_rgb[256 * 256 * 3];
 char s_rgbPath[128];
 int s_rgbW = 0, s_rgbH = 0;
+byte s_rgba[256 * 256 * 4];
 
 bool LoadRgb( const char *path )
 {
@@ -75,30 +71,12 @@ bool MakeTexture( BakedGlyph &g, const char *name, int w, int h, const byte *rgb
 	return true;
 }
 
-bool BakeFromRec( const SrcRec &rec, int dw, int dh, BakedGlyph &out, const char *name )
+// every TriAPI render mode change goes through here so the exit state of a panel draw can be checked (P12k guard)
+int s_mode = -1, s_exitMode[2] = { -1, -1 };
+void SetMode( int mode )
 {
-	static byte rgba[256 * 256 * 4];
-	FreeGlyph( out );
-	if( !rec.ok || dw <= 0 || dh <= 0 || !LoadRgb( rec.path )) return false;
-	if( !hud_bake::AreaResample( s_rgb, s_rgbW, rec.src, rgba, dw, dh )) return false;
-	return MakeTexture( out, name, dw, dh, rgba );
-}
-
-// the source record of a glyph: file, rect, crop and ink from the decoded pixels
-bool MeasureRec( SrcRec &rec, const client_sprite_t *p, bool wholeRect )
-{
-	rec.ok = false;
-	memset( &rec.g, 0, sizeof( rec.g ));
-	if( !p ) return false;
-	Q_snprintf( rec.path, sizeof( rec.path ), "sprites/%s.spr", p->szSprite );
-	if( !LoadRgb( rec.path )) return false;
-	const Rect r = { p->rc.left, p->rc.top, p->rc.right - p->rc.left, p->rc.bottom - p->rc.top };
-	Rect crop;
-	rec.g = hud_bake::MeasureGlyph( s_rgb, s_rgbW, s_rgbH, r, crop );
-	if( rec.g.cropW <= 0 ) return false;
-	rec.src = wholeRect ? r : crop;
-	rec.ok = true;
-	return true;
+	s_mode = mode;
+	gEngfuncs.pTriAPI->RenderMode( mode );
 }
 
 void Vertex( float x, float y, float u, float v )
@@ -114,7 +92,7 @@ void DrawGlyph( const BakedGlyph &g, int x, int y, int r, int gr, int b )
 {
 	if( !g.tex.Initialized( ) || g.w <= 0 ) return;
 	GL_Bind( 0, g.tex );
-	gEngfuncs.pTriAPI->RenderMode( kRenderTransAdd );
+	SetMode( kRenderTransAdd );
 	gEngfuncs.pTriAPI->CullFace( TRI_NONE );
 	gEngfuncs.pTriAPI->Color4ub( (byte)Clamp255( r ), (byte)Clamp255( gr ), (byte)Clamp255( b ), 255 );
 	gEngfuncs.pTriAPI->Begin( TRI_QUADS );
@@ -127,7 +105,7 @@ void DrawGlyph( const BakedGlyph &g, int x, int y, int r, int gr, int b )
 
 void FreeAllGlyphs( void )
 {
-	for( int i = 0; i < 10; i++ ) FreeGlyph( s_digit[i] );
+	for( int i = 0; i < 10; i++ ) { FreeGlyph( s_hDigit[i] ); FreeGlyph( s_aDigit[i] ); }
 	FreeGlyph( s_slash );
 	FreeGlyph( s_cross );
 	FreeGlyph( s_suit );
@@ -136,14 +114,28 @@ void FreeAllGlyphs( void )
 		FreeGlyph( s_ammoTex[i] );
 		s_ammoSrc[i].measured = false;
 	}
-	s_baked = false;
-	s_key.R = -1;
+	s_hKey = HKey{ 0, 0, 0 };
+	s_aKey = AKey{ 0, 0, 0, 0 };
 }
 
 int RealParm( int parm, int fallback )
 {
 	const int v = RENDER_GET_PARM( parm, 0 );
 	return v > 0 ? v : fallback;
+}
+
+bool BakeDigits( BakedGlyph *set, const char *prefix, int dw, int dh )
+{
+	if( dw > 256 || dh > 256 ) return false;
+	bool ok = true;
+	for( int n = 0; n < 10; n++ )
+	{
+		char name[24];
+		Q_snprintf( name, sizeof( name ), "*tfhud_%s%d", prefix, n );
+		hud_bake::BakeDigit( s_rgba, dw, dh, n );
+		ok = MakeTexture( set[n], name, dw, dh, s_rgba ) && ok;
+	}
+	return ok;
 }
 }
 
@@ -158,77 +150,7 @@ void HUD_PanelsVidInit( void )
 	s_white.w = 256;
 	s_white.h = 1;
 	s_rgbPath[0] = 0;
-
-	// digits: the small 320 set, else the 640 set, else none
-	s_digitsOk = false;
-	s_digitsFrom320 = false;
-	const int resOrder[2] = { kSmallDigitRes, 640 };
-	for( int ri = 0; ri < 2 && !s_digitsOk; ri++ )
-	{
-		bool all = true;
-		int minY = 1 << 20, maxY = -1;
-		for( int n = 0; n < 10 && all; n++ )
-		{
-			char name[16];
-			Q_snprintf( name, sizeof( name ), "number_%d", n );
-			const client_sprite_t *p = gHUD.FindListSprite( name, resOrder[ri] );
-			if( !MeasureRec( s_digitSrc[n], p, true ))
-			{
-				// a digit with no visible pixels is a broken file: this set is not usable
-				all = false;
-				break;
-			}
-			// the union of the ink rows over the whole cell
-			const Rect r = s_digitSrc[n].src;
-			const Rect ink = hud_bake::InkBox( s_rgb, s_rgbW, s_rgbH, r, kInkThreshold );
-			if( ink.w > 0 )
-			{
-				if( ink.y - r.y < minY ) minY = ink.y - r.y;
-				if( ink.y - r.y + ink.h > maxY ) maxY = ink.y - r.y + ink.h;
-			}
-			if( n == 0 )
-			{
-				s_digitCellW = r.w;
-				s_digitCellH = r.h;
-			}
-		}
-		if( all )
-		{
-			s_digitsOk = true;
-			s_digitsFrom320 = resOrder[ri] == kSmallDigitRes;
-			s_digitInkY = maxY > minY ? minY : 0;
-			s_digitInkH = maxY > minY ? maxY - minY : 0;
-		}
-		else
-			gEngfuncs.Con_Printf( "TFHUD small digits: res %d missing or unreadable\n", resOrder[ri] );
-	}
-	if( !s_digitsOk )
-	{
-		s_digitCellW = 12;
-		s_digitCellH = 16;
-		s_digitInkY = s_digitInkH = 0;
-		gEngfuncs.Con_Printf( "TFHUD panels: no digits\n" );
-	}
-
-	// the health icons: the 640 art (more detail), else the 320 art, else none
-	const int iconRes[2] = { 640, kSmallDigitRes };
-	SrcRec *recs[1] = { &s_crossSrc };
-	const char *names[1] = { "cross" };
-	for( int i = 0; i < 1; i++ )
-	{
-		recs[i]->ok = false;
-		for( int ri = 0; ri < 2 && !recs[i]->ok; ri++ )
-			MeasureRec( *recs[i], gHUD.FindListSprite( names[i], iconRes[ri] ), false );
-		if( recs[i]->ok )
-			gEngfuncs.Con_DPrintf( "TFHUD live glyph %s src %s rect %d %d %d %d crop %dx%d ink %dx%d\n", names[i], recs[i]->path, recs[i]->src.x, recs[i]->src.y, recs[i]->src.w, recs[i]->src.h,
-				recs[i]->g.cropW, recs[i]->g.cropH, recs[i]->g.inkW, recs[i]->g.inkH );
-		else
-			gEngfuncs.Con_Printf( "TFHUD panels: health icon %s missing (no icon)\n", names[i] );
-	}
-	gEngfuncs.Con_DPrintf( "TFHUD digits %dx%d ink rows %d+%d from res %d\n", s_digitCellW, s_digitCellH, s_digitInkY, s_digitInkH, s_digitsFrom320 ? kSmallDigitRes : 640 );
 }
-
-bool HUD_SmallDigitsLoaded( void ) { return s_digitsOk && s_digitsFrom320; }
 
 Metrics HUD_PanelMetrics( void )
 {
@@ -237,72 +159,60 @@ Metrics HUD_PanelMetrics( void )
 	m.screenW = RealParm( PARM_SCREEN_WIDTH, ScreenWidth );
 	m.screenH = RealParm( PARM_SCREEN_HEIGHT, ScreenHeight );
 	m.hudScale = ScreenHeight > 0 ? (float)m.screenH / (float)ScreenHeight : 1.0f;
-	m.digitW = s_digitCellW;
-	m.digitH = s_digitCellH;
-	m.digitInkY = s_digitInkY;
-	m.digitInkH = s_digitInkH;
-	if( s_crossSrc.ok ) m.cross = s_crossSrc.g;
-	m.suit = GlyphSrc{ 1, 1, 0, 0, 0, 0 };	// the vest is drawn in code (always available): a non-zero crop only switches it on
 	return m;
 }
 
-// bake the digits, slash, cross and suit for this scale when it is not the baked one (first use, resolution change)
-static void EnsureBaked( const Scaled &s, const Metrics &m )
+static void EnsureHealthBaked( const HealthLayout &L )
 {
-	const BakeKey key = { s.R, s.digitW, s.digitH, s.slashW, s.slashH, s.cross.texW * 4096 + s.cross.texH, 0, s.suit.texW * 4096 + s.suit.texH, m.screenW * 8192 + m.screenH };
-	if( s_baked && !memcmp( &key, &s_key, sizeof( key ))) return;
-	s_key = key;
-	s_baked = true;
-
-	char name[24];
-	int ok = 0;
-	if( s_digitsOk )
-		for( int n = 0; n < 10; n++ )
-		{
-			Q_snprintf( name, sizeof( name ), "*tfhud_d%d", n );
-			ok += BakeFromRec( s_digitSrc[n], s.digitW, s.digitH, s_digit[n], name ) ? 1 : 0;
-		}
-	static byte slash[256 * 256 * 4];
-	if( s.slashW <= 256 && s.slashH <= 256 )
+	const HKey key = { L.digitW, L.digitH, L.acIcon.w };
+	if( !memcmp( &key, &s_hKey, sizeof( key )) && s_hDigit[0].tex.Initialized( )) return;
+	s_hKey = key;
+	const bool ok = BakeDigits( s_hDigit, "hd", L.digitW, L.digitH );
+	if( L.hpIcon.w <= 256 && L.hpIcon.h <= 256 )
 	{
-		hud_bake::BakeSlash( slash, s.slashW, s.slashH );
-		MakeTexture( s_slash, "*tfhud_slash", s.slashW, s.slashH, slash );
+		hud_bake::BakeCross( s_rgba, L.hpIcon.w );
+		MakeTexture( s_cross, "*tfhud_cross", L.hpIcon.w, L.hpIcon.h, s_rgba );
 	}
-	const bool crossOk = s.cross.texW > 0 && BakeFromRec( s_crossSrc, s.cross.texW, s.cross.texH, s_cross, "*tfhud_cross" );
-	bool suitOk = false;
-	if( s.suit.texW > 0 )
+	if( L.acIcon.w <= 256 && L.acIcon.h <= 256 )
 	{
-		static byte vest[256 * 256 * 4];
-		if( s.suit.texW <= 256 && s.suit.texH <= 256 )
-		{
-			hud_bake::BakeVest( vest, s.suit.texW, s.suit.texH );
-			suitOk = MakeTexture( s_suit, "*tfhud_vest", s.suit.texW, s.suit.texH, vest );
-		}
+		hud_bake::BakeVest( s_rgba, L.acIcon.w, L.acIcon.h );
+		MakeTexture( s_suit, "*tfhud_vest", L.acIcon.w, L.acIcon.h, s_rgba );
 	}
-	if( !crossOk ) FreeGlyph( s_cross );
-	if( !suitOk ) FreeGlyph( s_suit );
-	// the weapon icons follow the scale: forget them, they are baked again on first use
-	for( int i = 0; i < MAX_WEAPONS; i++ ) FreeGlyph( s_ammoTex[i] );
+	gEngfuncs.Con_DPrintf( "TFHUD health glyphs digits %dx%d (%s) cross %dx%d vest %dx%d\n", L.digitW, L.digitH, ok ? "baked" : "FAILED", L.hpIcon.w, L.hpIcon.h, L.acIcon.w, L.acIcon.h );
+}
 
-	char cross[16] = "none", suit[16] = "none";
-	if( crossOk ) Q_snprintf( cross, sizeof( cross ), "%dx%d", s.cross.texW, s.cross.texH );
-	if( suitOk ) Q_snprintf( suit, sizeof( suit ), "%dx%d", s.suit.texW, s.suit.texH );
-	gEngfuncs.Con_DPrintf( "TFHUD scale R=%d hud=%.2f digits %dx%d (%d baked) slash %dx%d cross %s vest %s caps %dx%d screen %dx%d\n", s.R, s.hudScale, s.digitW, s.digitH, ok, s.slashW, s.slashH, cross, suit, s.capW, s.capH, m.screenW, m.screenH );
+static void EnsureAmmoBaked( const AmmoLayout &L )
+{
+	const AKey key = { L.digitW, L.digitH, L.slashW, L.slashH };
+	if( !memcmp( &key, &s_aKey, sizeof( key )) && s_aDigit[0].tex.Initialized( ) && s_slash.tex.Initialized( )) return;
+	s_aKey = key;
+	const bool ok = BakeDigits( s_aDigit, "ad", L.digitW, L.digitH );
+	if( L.slashW <= 256 && L.slashH <= 256 )
+	{
+		hud_bake::BakeSlash( s_rgba, L.slashW, L.slashH );
+		MakeTexture( s_slash, "*tfhud_slash", L.slashW, L.slashH, s_rgba );
+	}
+	for( int i = 0; i < MAX_WEAPONS; i++ ) FreeGlyph( s_ammoTex[i] );	// icons are baked again on first use
+	gEngfuncs.Con_DPrintf( "TFHUD ammo glyphs digits %dx%d (%s) slash %dx%d\n", L.digitW, L.digitH, ok ? "baked" : "FAILED", L.slashW, L.slashH );
 }
 
 void HUD_PanelEnsureBaked( void )
 {
-	const Metrics m = HUD_PanelMetrics();
-	EnsureBaked( PanelScale( m ), m );
+	EnsureHealthBaked( LayoutHealth( HUD_PanelMetrics( )));
+	AmmoInput in;
+	memset( &in, 0, sizeof( in ));
+	in.hasClip = true;
+	EnsureAmmoBaked( LayoutAmmo( HUD_PanelMetrics( ), in ));
 }
 
 bool HUD_PanelTexInfo( int which, int &w, int &h, int &engineW, int &engineH )
 {
 	const BakedGlyph *g = nullptr;
-	if( which >= 0 && which < 10 ) g = &s_digit[which];
+	if( which >= 0 && which < 10 ) g = &s_hDigit[which];
 	else if( which == 10 ) g = &s_slash;
 	else if( which == 11 ) g = &s_cross;
 	else if( which == 12 ) g = &s_suit;
+	else if( which >= 20 && which < 30 ) g = &s_aDigit[which - 20];
 	w = h = engineW = engineH = 0;
 	if( !g || !g->tex.Initialized( )) return false;
 	w = g->w;
@@ -328,7 +238,7 @@ void HUD_DrawPanelBox( const hud_style::Rect &box, const char *name, int radius 
 	}
 
 	GL_Bind( 0, s_white.tex );
-	gEngfuncs.pTriAPI->RenderMode( kRenderTransTexture );
+	SetMode( kRenderTransTexture );
 	gEngfuncs.pTriAPI->CullFace( TRI_NONE );
 	gEngfuncs.pTriAPI->Begin( TRI_QUADS );
 	for( int r = 0; r < box.h; r++ )
@@ -361,7 +271,7 @@ void HUD_DrawPanelBox( const hud_style::Rect &box, const char *name, int radius 
 
 #ifdef TF_DEV_TESTS
 // Dev guard (human requirement 2026-11-29: smooth, no jitter): the drawn rects of a panel never change between frames unless the
-// screen size, R or the slot (weapon, digit cells, icon size) changes. Counted and logged as "TFHUD JITTER".
+// screen size or the slot (weapon, digit cells, icon size) changes. Counted and logged as "TFHUD JITTER".
 static int s_jitter = 0;
 int HUD_PanelJitterCount( void ) { return s_jitter; }
 static void JitterGuard( int panel, const int *key, int nkey, const Rect *rects, int n )
@@ -374,67 +284,71 @@ static void JitterGuard( int panel, const int *key, int nkey, const Rect *rects,
 			if( memcmp( &lastRects[panel][i], &rects[i], sizeof( Rect )))
 			{
 				s_jitter++;
-				gEngfuncs.Con_Printf( "TFHUD JITTER panel %d rect %d moved (%d,%d %dx%d -> %d,%d %dx%d) with an unchanged screen, R and slot\n", panel, i,
+				gEngfuncs.Con_Printf( "TFHUD JITTER panel %d rect %d moved (%d,%d %dx%d -> %d,%d %dx%d) with an unchanged screen and slot\n", panel, i,
 					lastRects[panel][i].x, lastRects[panel][i].y, lastRects[panel][i].w, lastRects[panel][i].h, rects[i].x, rects[i].y, rects[i].w, rects[i].h );
 			}
 	memcpy( lastKey[panel], key, nkey * sizeof( int ));
 	memcpy( lastRects[panel], rects, n * sizeof( Rect ));
 	valid[panel] = true;
 }
+#else
+int HUD_PanelJitterCount( void ) { return 0; }
 #endif
 
 // the digits of DisplayValue( value ); a value of 0 draws a single "0"
-static void DrawNumber( const hud_style::Rect &field, int dw, int value, bool rightAlign, int r, int g, int b )
+static void DrawNumber( const BakedGlyph *set, const hud_style::Rect &field, int dw, int value, bool rightAlign, int r, int g, int b, bool clip = false )
 {
 	if( field.w <= 0 || field.h <= 0 ) return;
-	const int v = DisplayValue( value );
+	const int v = clip ? DisplayClip( value ) : DisplayValue( value );
 	const int n = Digits( v );
-	int div = n == 3 ? 100 : ( n == 2 ? 10 : 1 );
+	int div = n == 4 ? 1000 : ( n == 3 ? 100 : ( n == 2 ? 10 : 1 ));
 	for( int i = 0; i < n; i++, div /= 10 )
-		DrawGlyph( s_digit[( v / div ) % 10], DigitX( field, dw, v, i, rightAlign ), field.y, r, g, b );
+		DrawGlyph( set[( v / div ) % 10], DigitX( field, dw, v, i, rightAlign ), field.y, r, g, b );
 }
+
+#ifdef TF_DEV_TESTS
+// dev only: tf_hud_test "hp ac clip reserve" overrides the shown values for screenshots (-1 or missing = keep)
+static void TestValues( int &hp, int &ac, int &clip, int &reserve )
+{
+	static cvar_t *cv = nullptr;
+	if( !cv ) cv = CVAR_REGISTER( "tf_hud_test", "", FCVAR_CLIENTDLL );
+	int v[4] = { -1, -1, -1, -1 };
+	if( !cv || !cv->string[0] || sscanf( cv->string, "%d %d %d %d", &v[0], &v[1], &v[2], &v[3] ) < 1 ) return;
+	if( v[0] >= 0 ) hp = v[0];
+	if( v[1] >= 0 ) ac = v[1];
+	if( v[2] >= 0 ) clip = v[2];
+	if( v[3] >= 0 ) reserve = v[3];
+}
+#endif
 
 void HUD_DrawHealthPanel( int health, int hpR, int hpG, int hpB )
 {
 	const Metrics m = HUD_PanelMetrics();
 	const HealthLayout L = LayoutHealth( m );
-	EnsureBaked( L.s, m );
+	EnsureHealthBaked( L );
 
 #ifdef TF_DEV_TESTS
 	{
-		const int key[3] = { m.screenW, m.screenH, L.s.R };
-		const Rect rs[5] = { L.box, L.acIcon, L.hpIcon, L.ac.field1, L.hp.field1 };
-		JitterGuard( 0, key, 3, rs, 5 );
+		const int key[2] = { m.screenW, m.screenH };
+		const Rect rs[7] = { L.box, L.acIcon, L.hpIcon, L.acField, L.hpField, L.acStrip, L.hpStrip };
+		JitterGuard( 0, key, 2, rs, 7 );
 	}
 #endif
-	HUD_DrawPanelBox( L.box, "health", L.s.radius );
+	HUD_DrawPanelBox( L.box, "health", L.radius );
 
-	// AC row keeps P12f's colour (placeholder 0, not wired to armour); HP row is red at low health, cross and number together
+	// AC row keeps the P12f colour (placeholder 0, not wired to armour); HP row is red at low health, cross and number together
 	int ar = gHUD.m_color.r, ag = gHUD.m_color.g, ab = gHUD.m_color.b;
 	ScaleColors( ar, ag, ab, MIN_ALPHA );
 	DrawGlyph( s_suit, L.acIcon.x, L.acIcon.y, ar, ag, ab );
-	DrawNumber( L.ac.field1, L.s.digitW, kArmorPlaceholder, false, ar, ag, ab );
+	int shownAc = kArmorPlaceholder;
+#ifdef TF_DEV_TESTS
+	{ int c = -1, rs = -1; TestValues( health, shownAc, c, rs ); }
+#endif
+	DrawNumber( s_hDigit, L.acField, L.digitW, shownAc, true, ar, ag, ab );
 	DrawGlyph( s_cross, L.hpIcon.x, L.hpIcon.y, hpR, hpG, hpB );
-	DrawNumber( L.hp.field1, L.s.digitW, health, false, hpR, hpG, hpB );
-	gEngfuncs.pTriAPI->RenderMode( kRenderNormal );
-}
-
-static void DrawGlyphText( int x, int y, const char *s, int scale, int r, int g, int b, int a )
-{
-	if( !s ) return;
-	for( ; *s; s++ )
-	{
-		const Glyph *gl = FindGlyph( *s );
-		if( !gl ) gl = FindGlyph( ' ' );
-		for( int row = 0; row < kGlyphH; row++ )
-		{
-			Run runs[5];
-			const int n = RowRuns( gl->rows[row], gl->width, runs, 5 );
-			for( int i = 0; i < n; i++ )
-				gEngfuncs.pfnFillRGBABlend( x + runs[i].x * scale, y + row * scale, runs[i].w * scale, scale, r, g, b, a );
-		}
-		x += ( gl->width + 1 ) * scale;
-	}
+	DrawNumber( s_hDigit, L.hpField, L.digitW, health, true, hpR, hpG, hpB );
+	SetMode( kRenderNormal );
+	s_exitMode[0] = s_mode;
 }
 
 // the held weapon's ammo icon: measured once from the decoded .spr; false when it has none or the file is missing (P12h A5)
@@ -468,12 +382,8 @@ static bool AmmoIconSrc( const WEAPON *pw, AmmoSrc *&out )
 void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int a )
 {
 	if( !pw ) return;
+	( void )a;
 	const Metrics m = HUD_PanelMetrics();
-	const int k = LabelScale( m.digitH );
-
-	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( pw->szName );
-	const char *name = ( e && IsCovered( e->hudName )) ? e->hudName : nullptr;
-	const bool haveSil = pw->hInactive && pw->hInactive != gHUD.m_hHudError;
 	AmmoSrc *icon = nullptr;
 	const bool hasIcon = AmmoIconSrc( pw, icon );
 
@@ -483,9 +393,9 @@ void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int 
 	in.reserve = reserve;
 	in.maxReserve = pw->iMax1;
 	in.hasClip = pw->iClip >= 0;
-	in.nameW = name ? TextWidth( name, k ) : 0;
-	in.silW = haveSil ? pw->rcInactive.right - pw->rcInactive.left : 0;
-	in.silH = haveSil ? pw->rcInactive.bottom - pw->rcInactive.top : 0;
+#ifdef TF_DEV_TESTS
+	{ int h = -1, ac = -1, c = in.clip, rs = reserve; TestValues( h, ac, c, rs ); if( in.hasClip ) in.clip = c; reserve = rs; in.reserve = rs; }
+#endif
 	if( hasIcon )
 	{
 		in.iconW = icon->g.cropW;
@@ -496,7 +406,7 @@ void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int 
 		in.iconInkH = icon->g.inkH;
 	}
 	const AmmoLayout L = LayoutAmmo( m, in );
-	EnsureBaked( L.s, m );
+	EnsureAmmoBaked( L );
 
 	// bake the weapon's icon at the shared scale when it is missing or has another size
 	bool iconDrawn = false;
@@ -505,72 +415,61 @@ void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int 
 		BakedGlyph &t = s_ammoTex[pw->iId];
 		if( !t.tex.Initialized( ) || t.w != L.icon.w || t.h != L.icon.h )
 		{
-			SrcRec rec;
-			memset( &rec, 0, sizeof( rec ));
-			Q_snprintf( rec.path, sizeof( rec.path ), "sprites/%s.spr", pw->szAmmoSprite );
-			rec.src = icon->crop;
-			rec.g = icon->g;
-			rec.ok = true;
+			FreeGlyph( t );
 			char tn[24];
 			Q_snprintf( tn, sizeof( tn ), "*tfhud_ammo%d", pw->iId );
-			BakeFromRec( rec, L.icon.w, L.icon.h, t, tn );
+			char path[128];
+			Q_snprintf( path, sizeof( path ), "sprites/%s.spr", pw->szAmmoSprite );
+			if( L.icon.w <= 256 && L.icon.h <= 256 && LoadRgb( path ) && hud_bake::ResampleSmooth( s_rgb, s_rgbW, icon->crop, s_rgba, L.icon.w, L.icon.h ))
+				MakeTexture( t, tn, L.icon.w, L.icon.h, s_rgba );
 		}
 		iconDrawn = t.tex.Initialized();
 	}
 
 	static char s_lastName[MAX_WEAPON_NAME];
-	static int s_lastW = -1, s_lastH = -1, s_lastIW = -1, s_lastIH = -1, s_lastR = -1;
-	if( Q_strcmp( s_lastName, pw->szName ) || s_lastW != in.silW || s_lastH != in.silH || s_lastIW != L.icon.w || s_lastIH != L.icon.h || s_lastR != L.s.R )
+	static int s_lastIW = -1, s_lastIH = -1;
+	if( Q_strcmp( s_lastName, pw->szName ) || s_lastIW != L.icon.w || s_lastIH != L.icon.h )
 	{
 		Q_strncpy( s_lastName, pw->szName, sizeof( s_lastName ));
-		s_lastW = in.silW;
-		s_lastH = in.silH;
 		s_lastIW = L.icon.w;
 		s_lastIH = L.icon.h;
-		s_lastR = L.s.R;
 		char ic[24];
 		if( iconDrawn ) Q_snprintf( ic, sizeof( ic ), "%dx%d", L.icon.w, L.icon.h );
 		else Q_strncpy( ic, "none", sizeof( ic ));
-		if( in.silW > 0 )
-			gEngfuncs.Con_DPrintf( "TFHUD ammo panel %s name=%s silhouette=%dx%d icon=%s\n", pw->szName, name ? name : "-", in.silW, in.silH, ic );
-		else
-			gEngfuncs.Con_DPrintf( "TFHUD ammo panel %s name=%s silhouette=none icon=%s\n", pw->szName, name ? name : "-", ic );
+		gEngfuncs.Con_DPrintf( "TFHUD ammo panel %s icon=%s digits %dx%d\n", pw->szName, ic, L.digitW, L.digitH );
 	}
 
 #ifdef TF_DEV_TESTS
 	{
-		const int key[9] = { m.screenW, m.screenH, L.s.R, pw->iId, L.clipCells, L.reserveCells, in.hasClip ? 1 : 0, L.icon.w, L.icon.h };
-		const Rect rs[5] = { L.box, L.icon, L.ammo.field1, L.ammo.slash, L.ammo.field2 };
-		JitterGuard( 1, key, 9, rs, 5 );
+		const int key[8] = { m.screenW, m.screenH, pw->iId, L.clipCells, L.reserveCells, in.hasClip ? 1 : 0, L.icon.w, L.icon.h };
+		const Rect rs[5] = { L.box, L.icon, L.clip, L.slash, L.reserve };
+		JitterGuard( 1, key, 8, rs, 5 );
 	}
 #endif
-	HUD_DrawPanelBox( L.box, "ammo", L.s.radius );
-
-	const int lr = gHUD.m_color.r, lg = gHUD.m_color.g, lb = gHUD.m_color.b;
-	if( L.name.w > 0 )
-		DrawGlyphText( L.name.x, L.name.y, name, k, lr, lg, lb, kLabelAlpha );
-	if( L.silhouette.w > 0 )
-	{
-		int sr = lr, sg = lg, sb = lb;
-		ScaleColors( sr, sg, sb, kSilhouetteAlpha );
-		SPR_Set( pw->hInactive, sr, sg, sb );
-		SPR_DrawAdditive( 0, L.silhouette.x, L.silhouette.y, &pw->rcInactive );
-	}
+	HUD_DrawPanelBox( L.box, "ammo", L.radius );
 
 	if( AmmoIsEmpty( in.hasClip, in.clip, reserve ))
 	{
 		r = 250;
 		g = 0;
 		b = 0;
-		a = 255;
 	}
 	if( iconDrawn )
 		DrawGlyph( s_ammoTex[pw->iId], L.icon.x, L.icon.y, r, g, b );
 	if( in.hasClip )
 	{
-		DrawNumber( L.ammo.field1, L.s.digitW, in.clip, true, r, g, b );
-		DrawGlyph( s_slash, L.ammo.slash.x, L.ammo.slash.y, r, g, b );	// r,g,b are already scaled by the fade alpha
+		DrawNumber( s_aDigit, L.clip, L.digitW, in.clip, true, r, g, b, true );
+		DrawGlyph( s_slash, L.slash.x, L.slash.y, r, g, b );	// r,g,b are already scaled by the fade alpha
 	}
-	DrawNumber( L.ammo.field2, L.s.digitW, reserve, false, r, g, b );
-	gEngfuncs.pTriAPI->RenderMode( kRenderNormal );
+	DrawNumber( s_aDigit, L.reserve, L.digitW, reserve, false, r, g, b );
+	SetMode( kRenderNormal );
+	s_exitMode[1] = s_mode;
+}
+
+// the render mode each panel draw left behind (-1 = not drawn yet): must be kRenderNormal, the state every other HUD element starts from
+bool HUD_PanelExitModes( int &health, int &ammo )
+{
+	health = s_exitMode[0];
+	ammo = s_exitMode[1];
+	return health >= 0 || ammo >= 0;
 }
