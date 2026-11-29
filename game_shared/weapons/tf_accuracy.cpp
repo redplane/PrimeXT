@@ -157,6 +157,7 @@ constexpr RegistryEntry kRegistry[] = {
 // P12u: the weapons that override the CBaseWeaponContext defaults (kDefaultSustained); one row each, the same constants as the weapon's constructor
 struct SustainedEntry { int weaponId; Sustained su; };
 constexpr SustainedEntry kSustainedRegistry[] = {
+	{ WEAPON_FAMASG2, { FAMASG2_MIN_ACCURACY, FAMASG2_ACCURACY_DROP, FAMASG2_ACCURACY_STABLE_TIME, kSustainedMaxSpread } },
 	{ WEAPON_AR10, { AR10_MIN_ACCURACY, AR10_ACCURACY_DROP, AR10_ACCURACY_STABLE_TIME, kSustainedMaxSpread } },
 };
 

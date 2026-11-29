@@ -46,6 +46,7 @@ CFamasG2WeaponContext::CFamasG2WeaponContext( std::unique_ptr<IWeaponLayer> &&la
 {
 	m_iDefaultAmmo = FAMASG2_DEFAULT_GIVE;
 	m_iId = WEAPON_FAMASG2;
+	SetSustainedAccuracy( FAMASG2_MIN_ACCURACY, FAMASG2_ACCURACY_DROP, FAMASG2_ACCURACY_STABLE_TIME );	// P12x: 2 % per shot
 	m_usFireFamasG2 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "famasg2" ));
 }
 

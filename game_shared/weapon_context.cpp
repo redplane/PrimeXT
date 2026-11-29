@@ -757,7 +757,8 @@ float CBaseWeaponContext::ConsumeShotSpread( tf_accuracy::FireMode mode )
 
 	const tf_accuracy::Sustained su = GetSustained();
 	float spread = tf_accuracy::ConsumeShot( *p, mode, m_accuracy, mv, &su );	// P12u: the sustained term, then the drop (once per trigger pull)
-	m_flPendingBurstSpread = spread;	// P12o: StartBurst reuses it
+	// P12o: StartBurst reuses it. P12x: without the sustained term (the one thing that changes inside the burst): round k adds the term of the accuracy it is fired with
+	m_flPendingBurstSpread = spread - tf_accuracy::SustainedSpread( su, m_shotLog.before.sustained );
 	if( m_pLayer->ShouldRunFuncs() )
 	{
 		m_flLastShotSpread = spread;
@@ -772,18 +773,33 @@ float CBaseWeaponContext::ConsumeShotSpread( tf_accuracy::FireMode mode )
 
 float CBaseWeaponContext::BurstRoundSpread()
 {
-	// P12w (human 2026-11-30): every round of a burst is a shot for the sustained-fire accuracy: the later rounds drop it too. Only rounds actually fired get here
-	// (an empty magazine ends the burst before FireBurstRound), so a cut-short burst costs only its fired rounds. A multi-pellet shotgun pull stays one shot.
-	tf_accuracy::NoteSustainedShot( GetSustained(), m_accuracy );
+	// P12w/P12x (human 2026-11-30): every round a burst fires is a shot for the sustained-fire accuracy, and a round is fired with the accuracy left by the
+	// previous rounds: spread = the 1st round's spread without its sustained term + the term of the current accuracy, then the drop. So a FAMAS burst at 2 % per
+	// shot goes 100 -> 98 -> 96, and rounds 2 and 3 spread wider (capped by the minimum accuracy, since the accuracy never goes below it). Only rounds actually
+	// fired get here (an empty magazine ends the burst before FireBurstRound). The Rifle shots-fired counter and the kick still belong to the 1st round only.
+	const tf_accuracy::Sustained su = GetSustained();
+	const float sustainedBefore = m_accuracy.sustained;
+	const float spread = m_flBurstSpread + tf_accuracy::SustainedSpread( su, sustainedBefore );
+	tf_accuracy::NoteSustainedShot( su, m_accuracy );
 	if( m_pLayer->ShouldRunFuncs() )
 	{
-		m_flLastShotSpread = m_flBurstSpread;	// a burst round counts as a shot for the crosshair (P10b)
+		m_flLastShotSpread = spread;	// a burst round counts as a shot for the crosshair (P10b)
 		m_uShotCounter++;
+		if( SpreadLogEnabled() )
+		{
+			char line[160];
+#ifdef CLIENT_DLL
+			sprintf_s( line, sizeof( line ), "TFSPREAD client p=0 w=%s burst-round spread=%.4f sust=%.2f\n", WeaponLogName(), spread, sustainedBefore );
+#else
+			sprintf_s( line, sizeof( line ), "TFSPREAD server p=%d w=%s burst-round spread=%.4f sust=%.2f\n", m_pLayer->GetWeaponEntity()->m_pPlayer->entindex(), WeaponLogName(), spread, sustainedBefore );
+#endif
+			SpreadLogPrint( line );
+		}
 	}
 #ifndef CLIENT_DLL
-	SendAccuracyMessage( m_pLayer->GetWeaponEntity()->m_pPlayer, m_iId, m_accuracy, m_flBurstSpread );
+	SendAccuracyMessage( m_pLayer->GetWeaponEntity()->m_pPlayer, m_iId, m_accuracy, spread );
 #endif
-	return m_flBurstSpread;
+	return spread;
 }
 
 void CBaseWeaponContext::NoteShotResult( const Vector &dir )
