@@ -25,7 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define AWP_CLASSNAME			weapon_awp
 #define AWP_MAX_CLIP			10	// [RGD] weapontype.h AWP_MAX_CLIP
 #define AWP_DEFAULT_GIVE		10	// [RGD] weapontype.h AWP_DEFAULT_GIVE
-#define AWP_DEFAULT_MAGAZINES	3	// human 2026-11-29 (D2): the AWP brings 3 magazines
+#define AWP_DEFAULT_CARRY	30	// P12m (human 2026-11-29): reserve a new AWP brings
 #define AWP_AMMO		"338mag"	// a tf_ammo name; the carry limit comes from the ammo table
 #define AWP_WEIGHT			30	// [RGD] weapontype.h AWP_WEIGHT
 #define AWP_CYCLE_TIME			1.45f	// [RGD] wpn_awp.cpp AWPFire( ..., 1.45 )

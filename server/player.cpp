@@ -406,8 +406,8 @@ void CBasePlayer::PackDeadPlayerItems( void )
  	iAmmoRules = g_pGameRules->DeadPlayerAmmo( this );
 
 	// P11d: the Tactical Force multiplayer death drop. Every weapon whose slot rule says dropOnDeath (primary, then
-	// secondary) goes into its own box with its loaded rounds; the whole reserve of each ammo type goes with the first
-	// dropped weapon that uses it (never duplicated). Ammo that no dropped weapon carries is lost (OQ-P11), as in CS.
+	// secondary) goes into its own box with its loaded rounds only (P12m: clip-only; the reserve is lost with the dead player, as the
+	// respawn gives the loadout).
 	if ( iWeaponRules == GR_PLR_DROP_GUN_TF )
 	{
 		CBasePlayerItem *rgpItems[ 20 ];
@@ -428,12 +428,6 @@ void CBasePlayer::PackDeadPlayerItems( void )
 		int rgDrop[ 8 ];
 		const int nDrop = tf_loadout::ChooseDeathDrops( rgSlots, nItems, rgDrop, 8 );
 
-		int rgAmmoIds[ 8 ];
-		bool rgCarries[ 8 ];
-		for ( i = 0 ; i < nDrop ; i++ )
-			rgAmmoIds[ i ] = GetAmmoIndex( rgpItems[ rgDrop[ i ] ]->pszAmmo1() );
-		tf_loadout::AssignReserveAmmo( rgAmmoIds, nDrop, rgCarries );
-
 		UTIL_MakeVectors( Vector( 0, GetAbsAngles().y, 0 ));	// yaw only, so the boxes sit side by side
 
 		for ( i = 0 ; i < nDrop ; i++ )
@@ -443,7 +437,7 @@ void CBasePlayer::PackDeadPlayerItems( void )
 			const Vector vecOrigin = GetAbsOrigin() + gpGlobals->v_right * flSide;
 			const Vector vecVelocity = GetAbsVelocity() * 1.2f + gpGlobals->v_right * ( flSide < 0 ? -40.0f : ( flSide > 0 ? 40.0f : 0.0f ));
 
-			TF_DropWeaponInBox( rgpItems[ rgDrop[ i ] ], vecOrigin, vecVelocity, rgCarries[ i ] );
+			TF_DropWeaponInBox( rgpItems[ rgDrop[ i ] ], vecOrigin, vecVelocity );
 		}
 
 		ALERT( at_aiconsole, "TFDROP death: %d weapon(s) dropped\n", nDrop );
@@ -3351,7 +3345,7 @@ void TF_GiveDefaultLoadout( CBasePlayer *pPlayer )
 		const tf_ammo::AmmoType *ammo = tf_ammo::ByName( items[i].ammoName );
 		if( ammo )
 		{
-			// P12c: the new weapon already brings its DefaultMagazines; top up only what is missing
+			// P12c: the new weapon already brings its DefaultCarry (P12m); top up only what is missing
 			const int idx = CBasePlayer::GetAmmoIndex( ammo->name );
 			const int have = ( idx >= 0 ) ? pPlayer->AmmoInventory( idx ) : 0;
 			if( have < items[i].reserveAmmo )
@@ -4644,8 +4638,8 @@ bool CBasePlayer::TF_DropItem( CBasePlayerItem *pWeapon )
 
 	RemoveWeapon( iId );	// take item off hud
 
-	// thrown forward in the look direction. All reserve ammo of its type goes with it (CS)
-	TF_DropWeaponInBox( pWeapon, GetAbsOrigin() + gpGlobals->v_forward * 10, gpGlobals->v_forward * 400, true );
+	// thrown forward in the look direction. P12m: only the loaded rounds go with it; the reserve stays with the player
+	TF_DropWeaponInBox( pWeapon, GetAbsOrigin() + gpGlobals->v_forward * 10, gpGlobals->v_forward * 400 );
 
 	if ( !m_pActiveItem )
 	{
@@ -4741,11 +4735,11 @@ bool CBasePlayer::TF_GiveWeapon( const tf_weapon_registry::WeaponEntry &entry )
 }
 
 //=========================================================
-// TF_DropWeaponInBox - P11d: pack one weapon (and optionally all the reserve ammo of its type) into its own weaponbox.
+// TF_DropWeaponInBox - P11d: pack one weapon into its own weaponbox. P12m: only its loaded rounds go with it; the reserve stays.
 // Used by the G drop and by the multiplayer death drop. The box shows the weapon's world model and, in multiplayer, expires
 // after tf_weapon_staytime (0 = never; no think is set at all).
 //=========================================================
-CWeaponBox *CBasePlayer::TF_DropWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, const Vector &velocity, bool packReserveAmmo )
+CWeaponBox *CBasePlayer::TF_DropWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, const Vector &velocity )
 {
 	CWeaponBox *pWeaponBox = (CWeaponBox *)CBaseEntity::Create( "weaponbox", origin, GetAbsAngles(), edict() );
 	if ( !pWeaponBox )
@@ -4762,15 +4756,12 @@ CWeaponBox *CBasePlayer::TF_DropWeaponInBox( CBasePlayerItem *pItem, const Vecto
 
 	pWeaponBox->PackWeapon( pItem );
 
-	if ( packReserveAmmo && szAmmo && *szAmmo )
+	// P12m: the box holds the weapon and its own clip only; the player's reserve is not touched (only logged)
+	if ( szAmmo && *szAmmo )
 	{
 		const int iAmmoIndex = GetAmmoIndex( szAmmo );
-		if ( iAmmoIndex != -1 && m_rgAmmo[ iAmmoIndex ] > 0 )
-		{
+		if ( iAmmoIndex != -1 )
 			iReserve = m_rgAmmo[ iAmmoIndex ];
-			pWeaponBox->PackAmmo( MAKE_STRING( szAmmo ), iReserve );
-			m_rgAmmo[ iAmmoIndex ] = 0;
-		}
 	}
 
 	if ( !pWeaponBox->SetModelOfContents() )
@@ -4785,11 +4776,11 @@ CWeaponBox *CBasePlayer::TF_DropWeaponInBox( CBasePlayerItem *pItem, const Vecto
 			pWeaponBox->SetThink( &CWeaponBox::Kill );
 			pWeaponBox->SetNextThink( flStay );
 		}
-		ALERT( at_aiconsole, "TFDROP %s clip=%d reserve=%d staytime=%g (0 = never)\n", STRING( pItem->pev->classname ), iClip, iReserve, flStay );
+		ALERT( at_aiconsole, "TFDROP %s clip=%d reserve-kept=%d staytime=%g (0 = never)\n", STRING( pItem->pev->classname ), iClip, iReserve, flStay );
 	}
 	else
 	{
-		ALERT( at_aiconsole, "TFDROP %s clip=%d reserve=%d (single-player: stays)\n", STRING( pItem->pev->classname ), iClip, iReserve );
+		ALERT( at_aiconsole, "TFDROP %s clip=%d reserve-kept=%d (single-player: stays)\n", STRING( pItem->pev->classname ), iClip, iReserve );
 	}
 
 	return pWeaponBox;

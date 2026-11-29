@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define COLTPYTHON_CLASSNAME		weapon_coltpython
 #define COLTPYTHON_MAX_CLIP		6	// six-round cylinder (CS Deagle: 7), OQ-I2
 #define COLTPYTHON_DEFAULT_GIVE		6
+#define COLTPYTHON_DEFAULT_CARRY	30	// P12m (human 2026-11-29): reserve a new Colt Python brings
 #define COLTPYTHON_AMMO			"357mag"	// a tf_ammo name; the carry limit comes from the ammo table
 #define COLTPYTHON_WEIGHT		7	// [RGD] weapontype.h DEAGLE_WEIGHT
 #define COLTPYTHON_CYCLE_TIME		0.75f	// Half-Life weapon_357: python.cpp PrimaryAttack m_flNextPrimaryAttack + 0.75 (human requirement, 2026-11-28; CS Deagle 0.225)

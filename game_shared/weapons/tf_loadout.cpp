@@ -13,10 +13,10 @@ namespace tf_loadout
 {
 namespace
 {
-// P12c (OQ-C2, human 2026-11-29): 12 loaded + 60 reserve = HKUSP_MAX_CLIP 12 x tf_magazines::kDefaultMagazines 5; the
-// self-test cross-checks the value (a literal keeps tf_loadout free of weapon headers)
+// P12m (human 2026-11-29): 12 loaded + HKUSP_DEFAULT_CARRY 100 reserve; the self-test cross-checks the value
+// (a literal keeps tf_loadout free of weapon headers)
 const LoadoutItem kItems[] = {
-	{ "weapon_hkusp", "45acp", 60 },
+	{ "weapon_hkusp", "45acp", 100 },
 };
 }
 
@@ -135,18 +135,10 @@ int ChooseDeathDrops( const int *itemSlots, int count, int *outIndices, int maxO
 	return n;
 }
 
-void AssignReserveAmmo( const int *ammoIds, int count, bool *carriesReserve )
+
+bool ShouldDeployOnPickup( bool hasActiveItem, bool newCanDeploy )
 {
-	if( !ammoIds || !carriesReserve )
-		return;
-	for( int i = 0; i < count; i++ )
-	{
-		bool first = ammoIds[i] >= 0;
-		for( int j = 0; j < i && first; j++ )
-			if( ammoIds[j] == ammoIds[i] )
-				first = false;
-		carriesReserve[i] = first;
-	}
+	return !hasActiveItem && newCanDeploy;
 }
 
 float ClampStayTime( float seconds )

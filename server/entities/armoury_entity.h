@@ -22,7 +22,7 @@ class CArmoury : public CBaseEntity
 public:
 	void Spawn( void ) override;
 	void Precache( void ) override;
-	void KeyValue( KeyValueData *pkvd ) override;	// "item" -> m_iItem, "count" -> m_iCount; others go to the base class
+	void KeyValue( KeyValueData *pkvd ) override;	// "item" -> m_iItem, "count" -> m_iMapCount (ignored); others go to the base class
 	void ArmouryTouch( CBaseEntity *pOther );
 	DECLARE_DATADESC();
 
@@ -30,5 +30,6 @@ private:
 	void Hide( void );
 	int m_iItem = 0;
 	int m_iCount = 0;
+	int m_iMapCount = 0;	// P12m: the map's count key; logged only, not saved
 	float m_flNextRefuseLog = 0.0f;	// touch runs every frame: at most one refusal line per second
 };

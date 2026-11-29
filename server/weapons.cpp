@@ -34,7 +34,7 @@
 #include "user_messages.h"
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_loadout.h"
-#include "weapons/tf_magazines.h"
+#include "weapons/tf_carry.h"
 
 extern int gEvilImpulse101;
 
@@ -882,11 +882,11 @@ int CBasePlayerWeapon::ExtractAmmo( CBasePlayerWeapon *pWeapon )
 
 	if ( pszAmmo1() != NULL && m_pWeaponContext->m_iDefaultAmmo > 0 && tf_ammo::ByName( pszAmmo1() ) != NULL && pWeapon->m_pPlayer )
 	{
-		// P12c: a NEW Tactical Force weapon (m_iDefaultAmmo > 0; a dropped one has 0) brings its DefaultMagazines.
+		// P12c: a NEW Tactical Force weapon (m_iDefaultAmmo > 0; a dropped one has 0) brings its DefaultCarry (P12m).
 		CBasePlayer *pPlayer = pWeapon->m_pPlayer;
 		const int iAmmoIdx = CBasePlayer::GetAmmoIndex( pszAmmo1() );
 		const int iBefore = ( iAmmoIdx >= 0 ) ? pPlayer->AmmoInventory( iAmmoIdx ) : 0;
-		const int iMags = m_pWeaponContext->DefaultMagazines();
+		const int iCarry = m_pWeaponContext->DefaultCarry();
 		const int iMaxCarry = iMaxAmmo1();
 		const int iMag = iMaxClip();
 		const bool bFirst = ( pWeapon == this );
@@ -896,7 +896,7 @@ int CBasePlayerWeapon::ExtractAmmo( CBasePlayerWeapon *pWeapon )
 		{
 			// the unchanged HL call: m_iDefaultAmmo (the magazine size) fills the empty clip
 			pWeapon->AddPrimaryAmmo( m_pWeaponContext->m_iDefaultAmmo, (char *)pszAmmo1(), iMag, iMaxCarry );
-			iAdd = tf_magazines::ForNewWeapon( iMag, iMags, ( iAmmoIdx >= 0 ) ? pPlayer->AmmoInventory( iAmmoIdx ) : 0, iMaxCarry ).reserveAdded;
+			iAdd = tf_carry::ForNewWeapon( iMag, iCarry, ( iAmmoIdx >= 0 ) ? pPlayer->AmmoInventory( iAmmoIdx ) : 0, iMaxCarry ).reserveAdded;
 			if ( iAdd > 0 )
 				pPlayer->GiveAmmo( iAdd, (char *)pszAmmo1(), iMaxCarry );
 			iReturn = TRUE;
@@ -904,7 +904,7 @@ int CBasePlayerWeapon::ExtractAmmo( CBasePlayerWeapon *pWeapon )
 		else
 		{
 			// a duplicate: the held weapon's clip is not touched, only the capped reserve is added
-			iAdd = tf_magazines::ForDuplicate( iMag, iMags, iBefore, iMaxCarry );
+			iAdd = tf_carry::ForDuplicate( iCarry, iBefore, iMaxCarry );
 			if ( iAdd > 0 )
 			{
 				pPlayer->GiveAmmo( iAdd, (char *)pszAmmo1(), iMaxCarry );
@@ -913,8 +913,8 @@ int CBasePlayerWeapon::ExtractAmmo( CBasePlayerWeapon *pWeapon )
 			iReturn = iAdd > 0 ? TRUE : FALSE;
 		}
 
-		ALERT( at_aiconsole, "TFMAG %s %s clip=%d reserve=%d->%d mags=%d cap=%d\n", bFirst ? "new" : "duplicate", STRING( pev->classname ),
-			pWeapon->m_pWeaponContext->m_iClip, iBefore, ( iAmmoIdx >= 0 ) ? pPlayer->AmmoInventory( iAmmoIdx ) : 0, iMags, iMaxCarry );
+		ALERT( at_aiconsole, "TFCARRY %s %s clip=%d reserve=%d->%d carry=%d cap=%d\n", bFirst ? "new" : "duplicate", STRING( pev->classname ),
+			pWeapon->m_pWeaponContext->m_iClip, iBefore, ( iAmmoIdx >= 0 ) ? pPlayer->AmmoInventory( iAmmoIdx ) : 0, iCarry, iMaxCarry );
 		m_pWeaponContext->m_iDefaultAmmo = 0;
 	}
 	else if ( pszAmmo1() != NULL )

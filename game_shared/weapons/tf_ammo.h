@@ -21,6 +21,7 @@ struct AmmoType
 	int id;			// fixed index into AmmoInfoArray / m_rgAmmo (< MAX_AMMO_SLOTS = 32)
 	const char *name;	// "45acp": the key used by ItemInfo::pszAmmo1, GiveAmmo and weaponbox packing
 	const char *displayName;	// ".45 ACP": console and log messages
+	// MaxCarry (P12m): the most reserve rounds of this type a player holds; the clip is not counted. iMaxAmmo1, the HUD and every GiveAmmo cap read it
 	int maxCarry;
 	const char *pickupClass;	// "ammo_45acp"
 	int pickupAmount;

@@ -30,7 +30,7 @@ CM3WeaponContext::CM3WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
 	CBaseWeaponContext( std::move( layer ), M3_CHAMBER, M3_EJECTS_SHELLS, M3_TRIGGER_MODES ),
 	m_fReloadInterrupt( 0 )
 {
-	m_iDefaultAmmo = M3_DEFAULT_GIVE;	// P12c: the new-weapon grant is this full magazine plus 5 x 8 reserve
+	m_iDefaultAmmo = M3_DEFAULT_GIVE;	// P12m: the new-weapon grant is this full magazine plus M3_DEFAULT_CARRY reserve
 	m_iId = WEAPON_M3;
 	m_usFireM3 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "m3" ));
 }

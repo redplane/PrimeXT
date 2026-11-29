@@ -42,10 +42,6 @@ const ItemMap *Find( int item )
 int Count( void ) { return kItemCount; }
 const ItemMap &At( int index ) { return kItems[index]; }
 
-int SanitizeCount( int count )
-{
-	return count <= 0 ? 1 : count;
-}
 
 TouchResult Decide( int remaining, int itemSlot, bool sameClassHeld, int otherClassInSlot, bool reserveAtCap )
 {

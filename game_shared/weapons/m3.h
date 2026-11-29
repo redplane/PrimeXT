@@ -23,7 +23,8 @@ the Free Software Foundation, either version 3 of the License, or
 #define M3_CODE				"m3"
 #define M3_CLASSNAME			weapon_m3
 #define M3_MAX_CLIP			8	// [RGD] weapontype.h:206
-#define M3_DEFAULT_GIVE			8	// [RGD] weapontype.h:176 (P12c adds 8 x 5 = 40 reserve)
+#define M3_DEFAULT_GIVE			8	// [RGD] weapontype.h:176 (P12m: plus M3_DEFAULT_CARRY reserve)
+#define M3_DEFAULT_CARRY		32	// P12m (human 2026-11-29): reserve a new M3 brings
 #define M3_AMMO				"12gauge"	// a tf_ammo name; the carry limit comes from the ammo table
 #define M3_WEIGHT			20	// [RGD] weapontype.h:237
 #define M3_PELLETS			6	// [human] 2026-11-29 (CS fires 9)
