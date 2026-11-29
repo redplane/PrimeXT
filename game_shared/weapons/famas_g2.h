@@ -36,6 +36,9 @@ the Free Software Foundation, either version 3 of the License, or
 #define FAMASG2_IDLE_AFTER_SHOT	1.1f	// [RGD] wpn_famas.cpp:190
 #define FAMASG2_IDLE_TIME	20.0f	// [RGD] wpn_famas.cpp:246
 #define FAMASG2_SPEED_PENALTY	10.0f	// 250 - [RGD] weapons.h:2082 FAMAS_MAX_SPEED 240
+#define FAMASG2_MIN_ACCURACY	70.0f	// P12x sustained-fire accuracy: the default
+#define FAMASG2_ACCURACY_DROP	2.0f	// P12x [human 2026-11-30]: 2 percentage points per shot (every round fired, a burst of 3 = 6); the default is 1
+#define FAMASG2_ACCURACY_STABLE_TIME	1.5f	// the default
 #define FAMASG2_CHAMBER		true	// [human] 2026-11-29: a reload with a round loaded gives 30 + 1, from empty 30 (P11f flag, as the HK USP)
 #define FAMASG2_EJECTS_SHELLS	true
 #define FAMASG2_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto | tf_trigger::kBurst, tf_trigger::kFullAuto, FAMASG2_BURST_DEF }	// default = CS auto

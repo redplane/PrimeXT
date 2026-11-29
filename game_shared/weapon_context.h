@@ -125,7 +125,7 @@ public:
 	// Tactical Force P12o burst (A-2). Rounds 2..n run from ItemPostFrame on both sides; the weapon fires each one in FireBurstRound().
 	int m_iBurstLeft;			// rounds still to fire in the running burst, 0 = none (weapon_data_t.m_iWeaponState bits 4-5)
 	float m_flBurstNext;			// countdown to the next burst round (weapon time base); -0.001 = none (weapon_data_t.m_flPumpTime)
-	float m_flBurstSpread;			// the 1st round's spread, quantised to 0.001, reused by every later round (weapon_data_t.m_fNextAimBonus)
+	float m_flBurstSpread;			// the 1st round's spread WITHOUT its sustained term, quantised to 0.001; round k adds the term of its own accuracy (P12x) (weapon_data_t.m_fNextAimBonus)
 	int m_fSwitchLatched;			// IN_ALT1 was down in the previous command (weapon_data_t.m_iWeaponState bit 3)
 	uint16_t m_usTriggerSwitch;		// events/firemode.sc, precached by the constructor (every context)
 	bool BurstRunning() const { return m_iBurstLeft > 0; }
