@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
+#include "weapons/mp7.h"
 #include "weapons/tf_recoil.h"
 #include "seeded_random_generator.h"
 #include <math.h>
@@ -122,9 +123,9 @@ static void TestGetProfile( void )
 {
 	bool othersNull = true;
 	for( int i = 0; i < 32; i++ )
-		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA2 && i != WEAPON_AR10 && GetProfile( i ) != NULL )
+		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA2 && i != WEAPON_AR10 && i != WEAPON_MP7 && GetProfile( i ) != NULL )	/* P13b: id 22 is the MP7 (NOT in D 8.1, flagged in the PR) */
 			othersNull = false;
-	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 19 (AUG A2), 20 (AR-10), 21 (M3) and 26 (Colt Python)" );
+	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 19 (AUG A2), 20 (AR-10), 21 (M3), 22 (MP7) and 26 (Colt Python)" );
 	const Profile *usp = GetProfile( WEAPON_HKUSP );
 	Check( usp && usp->kind == ProfileKind::Pistol && !strcmp( usp->csName, "USP" ), "GetProfile 16 -> the USP, Pistol archetype" );
 	Check( GetProfile( -1 ) == NULL && GetProfile( MAX_WEAPONS ) == NULL, "GetProfile -1 and MAX_WEAPONS -> nullptr" );
@@ -1048,6 +1049,55 @@ static void TestAR10Profile( void )
 	Check( Near( first, 0.001f, 1e-5f ) && c.age == 0.0f && c.shots == 0 && Near( NextSpread( a, P, c, STILL ), 0.0175f, 1e-5f ), "P12s AR-10 ConsumeShot( rested ): 0.001, then age 0 and the next spread 0.0175" );
 }
 
+// P13b: the HK MP7 profile (Shots archetype, the CS MP5 Navy formula, [RGD] wpn_mp5navy.cpp:72,76,88-91; the live profile equals the fixture kFixtureMP5Navy)
+static void TestMP7Profile( void )
+{
+	const Profile *p = GetProfile( WEAPON_MP7 );
+	Check( p && p->kind == ProfileKind::Shots && !strcmp( p->csName, "MP7" ) && p->shotsDivisor == 220.1f && p->shotsBase == 0.45f && p->shotsAccMax == 0.75f
+		&& p->decayDelay == 0.4f && p->decayStep == 0.0225f && p->shotsCap == 15, "P13b GetProfile 22 -> the MP7, Shots archetype with the CS numbers (220.1, 0.45, 0.75, 0.4 s, 0.0225 s, cap 15)" );
+	if( !p )
+		return;
+	const Profile &m = *p;
+	const FireMode P = FireMode::Primary;
+	const float mp5Expect[] = { 0.0f, 0.0182f, 0.0187f, 0.0196f, 0.0209f, 0.0225f, 0.0245f, 0.0269f, 0.0296f, 0.0300f, 0.0300f };
+	State s;
+	ResetState( m, s );
+	bool ok = true;
+	for( int i = 0; i < 11; i++ )
+	{
+		if( !Near( NextSpread( m, P, s, STILL ), mp5Expect[i], 0.00006f ))
+			ok = false;
+		s.shots = i + 1 > 15 ? 15 : i + 1;
+		s.age = 0.0f;
+	}
+	Check( ok, "P13b MP7 standing spread by shot 0..10 equals the CS MP5 Navy table (0, 0.0182 .. 0.0296, 0.0300)" );
+	s.shots = 15; s.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, AIR ), 0.1500f ) && Near( NextSpread( m, P, s, RUN ), 0.0450f ) && Near( NextSpread( m, P, s, DUCK ), 0.0150f ),
+		"P13b MP7 maximum: air 0.15, moving 0.045 (x1.5), ducking 0.015 (x0.5)" );
+	s.shots = 5; s.age = 0.4f + 0.0225f * 2.0f + 0.001f;
+	State k;
+	ResetState( m, k );
+	k.shots = 3; k.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, STILL ), NextSpread( m, P, k, STILL ), 1e-6f ), "P13b MP7 decay: 5 shots, 0.4 s + two steps later -> counted as 3 shots" );
+	s.shots = 40; s.age = 0.0f;
+	k.shots = 15;
+	Check( Near( NextSpread( m, P, s, STILL ), 0.0300f ) && Near( NextSpread( m, P, s, STILL ), NextSpread( m, P, k, STILL ), 1e-6f ), "P13b MP7 cap: 40 counted shots give the 15 shot spread (0.0300)" );
+	bool same = true;
+	for( int shots = 0; shots <= 15; shots++ )
+		for( float age : { 0.0f, 0.3f, 0.5f, 1.0f } )
+		{
+			State a, b;
+			ResetState( m, a ); ResetState( kFixtureMP5Navy, b );
+			a.shots = b.shots = shots; a.age = b.age = age;
+			for( const Movement &mv : { STILL, DUCK, RUN, AIR } )
+				same = same && Near( NextSpread( m, P, a, mv ), NextSpread( kFixtureMP5Navy, P, b, mv ), 1e-7f ) && Near( NextSpread( m, FireMode::Secondary, a, mv ), NextSpread( m, P, a, mv ), 1e-7f );
+		}
+	Check( same, "P13b MP7 equals the MP5 Navy fixture in every tier, shot count and age; Secondary equals Primary (one bullet mode)" );
+	const Sustained su = SustainedFor( WEAPON_MP7 );
+	Check( su.minAccuracy == kDefaultMinAccuracy && su.drop == kDefaultAccuracyDrop && su.stableTime == kDefaultAccuracyStableTime && su.burstDrop == kDefaultAccuracyDrop,
+		"P13b SustainedFor( MP7 ) -> the defaults (min 70, drop 1, stable 1.5 s)" );
+}
+
 // P12s: the CS SG550 kick ([RGD] wpn_sg550.cpp:196-199, retail branch)
 static void TestCsSniperPunch( void )
 {
@@ -1339,6 +1389,7 @@ static void AccuracySelfTest_f( void )
 	TestAugA2Profile();
 	TestCsKickBack();
 	TestAR10Profile();
+	TestMP7Profile();
 	TestCsSniperPunch();
 	TestSustained();	// P12u
 	gEngfuncs.Con_Printf( "tf_accuracy_selftest: %d passed, %d failed\n", g_passed, g_failed );

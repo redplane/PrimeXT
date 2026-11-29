@@ -527,6 +527,20 @@ A weapon never keeps its accuracy under sustained fire. Three properties on `CBa
 
 Multiplayer is always free-for-all deathmatch (P13a); there is no team play. `mp_teamplay`, `mp_friendlyfire`, `mp_teamlist`, `mp_teamoverride` and `mp_defaultteam` and `CHalfLifeTeamplay` are removed; `InstallGameRules` returns `CHalfLifeRules` or `CHalfLifeMultiplay` and logs `TFGAMERULES rules=... deathmatch=...`. The `CGameRules` team virtuals, the `game_team_*` entities and the `TeamInfo`/`TeamNames`/`TeamScore` messages stay (inert).
 
+## HK MP7 and the 4.6x30mm ammo (P13b, tf-base-52)
+
+`weapon_mp7` (code `mp7`, id 22, HUD name MP7, Primary slot position 6, class **submachine gun**) is a suppressed full-auto submachine gun that handles like the CS 1.6 MP5 Navy ([RGD] ReGameDLL `1f16a7f2` `wpn_mp5navy.cpp`, `weapons.h`, `weapontype.h`; every value is cited in `game_shared/weapons/mp7.h`). Its model is a third-party "HK MP-7 PDW" (a TMP-based pack made to replace the Condition Zero MP5); it is a dev asset, never committed.
+
+- **Magazine:** 30 rounds, chambered round (30 + 1 after a tactical reload, 30 from empty), new ammo type `46x30` ("4.6x30mm", id 21, MaxCarry 120, box 30, `ammo_46x30`), new weapon 30 + DefaultCarry 90. Reload 2.63 s (the model's is 2.314 s). Cycle 0.075 s. Modes: Semi and Full-Auto, born in Full-Auto (an armoury take gives Full-Auto, P12p); no Burst. Speed penalty 0 (250 u/s).
+- **Damage:** the CS MP5 Navy's 26, range modifier 0.84 per 500 units (`BULLET_PLAYER_46X30_MP7` = 17), distance 8192, no wall penetration (26 / 21 / 18 / 12 / 9 / 6 at 0 / 500 / 1000 / 2000 / 3000 / 4096 units; head x4, stomach x1.25, legs x0.75).
+- **Accuracy:** `tf_accuracy` `kMP7`, Shots kind, the CS formula: standing 0.04 x acc, in the air 0.2 x acc, acc = min( 0.45 + shots^2 / 220.1, 0.75 ); moving x1.5 and ducking x0.5 are the TF extensions; decay 0.4 s then one shot per 0.0225 s, cap 15. Sustained fire: the defaults (drop 1 %, min 70 %, 1.5 s), no `SustainedFor` row.
+- **Kick:** `tf_recoil::CsKickBack` with the four CS tiers (air, moving, ducking, standing), direction networked in `weapon_data_t.iuser3` (the FAMAS pattern).
+- **Suppressed:** the fire sound is the CS `tmp-1.wav`, **no tracer and no `EF_MUZZLEFLASH` light** (`MP7_TRACER false`, the model parks its muzzle attachments 200 units away), a dim flash and a quiet report for the AI. The shell is ejected (P11h).
+- **Class and third-person pose:** the new `WeaponClass::SubmachineGun` keeps the dynamic crosshair; `tf_player_anim` has a row with no hip member, so the weapon's deploy extension (`mp5`, the CS MP5 set in `terror.mdl`) is used and the reload pose plays (`ref/crouch_reload_mp5`). Pistol and Shotgun still have no row.
+- **Armoury:** CS item 0 (`ARMOURY_MP5NAVY`, also an `armoury_entity` with no `item` key) -> `weapon_mp7`, appended as the last row (`At( 7 )`). **This supersedes the P12e rule that item 0 is removed**: on `fy_dust_c11` the four item-0 displays are now kept. No `weapon_mp5navy` alias.
+- **Animation / assets:** shoot1-3 at random, seeded by the clip count (as the FAMAS). `scripts\import-dev-assets.bat` installs 14 files (all or none): the three models, the pack's `tmp_clipout/clipin/slideback.wav` under the baked `mp5_*` names, the CS `tmp-1.wav` fire sound and dry-fire click, the select icons, the 4.6x30 HUD icon, the pistol shell and the pick-up pair.
+- **Tests:** `tf_weapons_selftest` `TestMP7`, `tf_accuracy_selftest` `TestMP7Profile`, `tf_trigger_selftest` `TestMP7Context` / `TestMP7ModelLength`, `tf_player_anim_selftest` `TestSubmachineGunRow` (+ the `mp5` sequences of `terror.mdl`), `crosshair_selftest` `TestMP7Crosshair`.
+
 ## Player model and animation sets (P12z, tf-base-51)
 
 Every player is drawn with the Counter-Strike `terror.mdl` (a third-party dev asset, never committed: `scripts\import-dev-assets.bat` installs it as `models/player/terror/terror.mdl`; the layout is CS's because the stock engine draws `models/player/<model key>/<model key>.mdl` in multiplayer, and in single-player when `developer` is set). If the file is missing, `ClientPrecache` logs `TFPLAYERMODEL missing ... fallback=models/player.mdl` and the game keeps the HL model (no `Host_Error`). `CBasePlayer::Spawn` uses `g_pszTfPlayerModel` and body 0 (`terror.mdl` body 1 is the C4 backpack; the renderer's "force helmet" body 1 now applies only to `models/player.mdl`); `TF_ForcePlayerModelKey` keeps the `model` userinfo key at `terror` (single-player and multiplayer, no team play since P13a).
@@ -536,6 +550,7 @@ The third-person sequence set comes from the weapon class (`tf_player_anim::ForC
 | Class | Hip (aim, shoot, reload) | While aiming through the scope | Reload pose |
 |---|---|---|---|
 | Rifle, MarksmanRifle, SniperRifle | `ak47` | `rifle` | yes (`PLAYER_RELOAD`, `{ref,crouch}_reload_ak47`) |
+| SubmachineGun (P13b) | what the weapon deploys with (`mp5` for the MP7) | same | yes (`{ref,crouch}_reload_mp5`) |
 | Pistol, Shotgun | what the weapon deploys with (`onehanded`, `shotgun`) | same | no |
 
 "Aiming through the scope" is `CScopedWeaponContext::IsAimingScoped()` = zoomed (FOV 0 < f < 90) or the zoom resume is pending (the shouldered pose stays through the bolt cycle after a scoped shot; a reload, a holster or an unzoom returns to `ak47`). `CBasePlayer::CurrentAnimExtension()` recomputes it on every `SetAnimation` (called every frame from `PostThink`), so nothing is saved or networked; it logs `TFPANIM ext=<old>-><new> zoomed=<0|1>`. A missing sequence name is logged once (`TFPANIM missing seq=<name>`) and keeps the current sequence.

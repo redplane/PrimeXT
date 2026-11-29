@@ -345,6 +345,9 @@ void W_Precache(void)
 	UTIL_PrecacheOtherWeapon( "weapon_auga2" );
 	// Tactical Force (P12s): the AR-10 (shares the 5.56 NATO ammo)
 	UTIL_PrecacheOtherWeapon( "weapon_ar10" );
+	// Tactical Force (P13b): the HK MP7 and its 4.6x30mm ammo box
+	UTIL_PrecacheOtherWeapon( "weapon_mp7" );
+	UTIL_PrecacheOther( "ammo_46x30" );
 #ifdef TF_DEV_TESTS
 	UTIL_PrecacheOtherWeapon( "weapon_tf_devprimary" );	// P11d: dev-only dummy primary (never in a release build)
 #endif

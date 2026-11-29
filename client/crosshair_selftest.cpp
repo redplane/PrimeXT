@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
+#include "weapons/mp7.h"
 #include "weapons/tf_scope.h"
 #include <math.h>
 #include <string.h>
@@ -390,6 +391,32 @@ static void TestAR10Crosshair( void )
 	Check( ComputeVisibility( on ) == Visibility::Hidden, "P12s AR-10 crosshair: zoomed with the scope overlay on -> Hidden" );
 	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_AR10 );
 	Check( a && a->kind == tf_accuracy::ProfileKind::Settle, "P12s AR-10 crosshair: a Settle profile (the AWP kind)" );
+}
+
+// P13b: the HK MP7 crosshair: shown while not zoomed (a submachine gun does not hide it), the Spread gap model opens on shots and recovers
+static void TestMP7Crosshair( void )
+{
+	VisState ok = { true, true, false, false, false, false, true, false, false };
+	ok.hipHidden = tf_scope::GetScope( WEAPON_MP7 ) && tf_scope::GetScope( WEAPON_MP7 )->hideHipCrosshair;	// no scope row: false
+	Check( !tf_scope::GetScope( WEAPON_MP7 ) && !ok.hipHidden && ComputeVisibility( ok ) == Visibility::Dynamic, "P13b MP7 crosshair: no scope row, not hidden -> the dynamic crosshair" );
+	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_MP7 );
+	Check( a && a->kind == tf_accuracy::ProfileKind::Shots && a->crosshair.gap == tf_accuracy::CrosshairGap::Spread, "P13b MP7 crosshair: a Shots profile with the Spread gap model" );
+	if( !a )
+		return;
+	LocalAccuracySample s = Sample( WEAPON_MP7, true, 0, 0, 1.0, 0.0f );
+	s.profile = a;
+	tf_accuracy::ResetState( *a, s.state );
+	s.movement = STILL;
+	const float rest = LocalNextSpread( s, 1.0 );
+	s.state.shots = 10;
+	s.state.age = 0.0f;
+	const float firing = LocalNextSpread( s, 1.0 );
+	const float recovered = LocalNextSpread( s, 1.0 + 0.4 + 0.0225 * 10.0 + 0.01 );
+	Check( Near( rest, 0.0f, 1e-6f ) && Near( firing, 0.0300f, 1e-5f ) && firing > rest, "P13b MP7 crosshair: rest 0, ten shots open it to 0.0300" );
+	Check( Near( recovered, 0.0f, 1e-6f ), "P13b MP7 crosshair: after 0.4 s + ten steps with no shot it closes again" );
+	s.movement.onGround = true; s.movement.ducking = false; s.movement.speed2D = 250.0f;
+	s.state.shots = 10;
+	Check( LocalNextSpread( s, 1.0 ) > firing, "P13b MP7 crosshair: running widens it" );
 }
 
 // P12o-B: the FAMAS G2 crosshair (Rifle profile, Spread gap model): the firing mode picks the cone, a burst counts three shots
@@ -932,6 +959,7 @@ static void Crosshair_SelfTest_f( void )
 	TestFamasCrosshair();
 	TestAugCrosshair();
 	TestAR10Crosshair();
+	TestMP7Crosshair();
 	TestMovingAndFiring();
 	TestHostileValues();
 	TestGapModelSanitize();

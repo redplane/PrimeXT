@@ -20,14 +20,14 @@ constexpr float kTorsoYawRange = 90.0f;				// +-90 degrees of view-minus-gait ya
 
 struct AnimSet
 {
-	const char *hip;	// "ak47": aim/shoot/reload when not scoped
+	const char *hip;	// "ak47": aim/shoot/reload when not scoped; nullptr (P13b, submachine guns) = the extension the weapon deploys with
 	const char *scoped;	// "rifle": aim/shoot while aiming through the scope; nullptr = same as hip
 	bool reloadAnim;	// plays {ref,crouch}_reload_<hip> when a reload starts
 };
 
 // One row per weapon class. nullptr = the class keeps the extension its weapon passed to DefaultDeploy (pistol, shotgun).
 const AnimSet *ForClass( tf_weapon_registry::WeaponClass c );
-// set == nullptr -> deployExt; scopedAim && set->scoped -> scoped; else hip. deployExt nullptr -> "".
+// set == nullptr or set->hip == nullptr -> deployExt; scopedAim && set->scoped -> scoped; else hip. deployExt nullptr -> "".
 const char *Resolve( const AnimSet *set, bool scopedAim, const char *deployExt );
 
 enum class Gait : unsigned char { Idle, Walk, Run, CrouchIdle, CrouchMove, Jump, LongJump };
