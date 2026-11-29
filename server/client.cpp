@@ -41,6 +41,7 @@
 #include "user_messages.h"
 #include "tf_radar.h"
 #include "weapons/tf_map_filter.h"
+#include "weapons/tf_armoury.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_scope.h"
 #include "weapons/awp.h"
@@ -436,6 +437,58 @@ void ClientCommand( edict_t *pEntity )
 			ClientPrint( pev, HUD_PRINTCONSOLE, "give: requires sv_cheats 1\n" );
 		}
 	}
+#ifdef TF_DEV_TESTS
+	else if ( FStrEq( pcmd, "tf_dev_armoury" ))
+	{
+		// P12e (dev builds only): tf_dev_armoury <item> [count] [distance] spawns an armoury (default 64 units) in front of the player, so items 25 and 29,
+		// counts other than 1 and unmapped numbers can be tried on a map that has none. Needs sv_cheats 1.
+		if ( !TF_CheatsAllowed() )
+		{
+			ClientPrint( pev, HUD_PRINTCONSOLE, "tf_dev_armoury: requires sv_cheats 1\n" );
+		}
+		else if ( CMD_ARGC() < 2 )
+		{
+			ClientPrint( pev, HUD_PRINTCONSOLE, "usage: tf_dev_armoury <item> [count] [distance]\n" );
+		}
+		else
+		{
+			CBasePlayer *pPlayer = GetClassPtr((CBasePlayer *)pev);
+			UTIL_MakeVectors( pev->v_angle );
+			Vector vecStart = pev->origin + gpGlobals->v_forward * ( CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 64.0f );
+			Vector vecEnd = vecStart - Vector( 0, 0, 256 );
+			TraceResult tr;
+			UTIL_TraceLine( vecStart, vecEnd, ignore_monsters, pPlayer->edict(), &tr );
+
+			CBaseEntity *pEnt = CreateEntityByName( "armoury_entity" );
+			if ( pEnt )
+			{
+				pEnt->SetAbsOrigin( tr.vecEndPos );
+				KeyValueData kv;
+				char szKey[] = "item";
+				kv.szClassName = (char *)"armoury_entity";
+				kv.szKeyName = szKey;
+				kv.szValue = (char *)CMD_ARGV( 1 );
+				kv.fHandled = FALSE;
+				pEnt->KeyValue( &kv );
+				if ( CMD_ARGC() > 2 )
+				{
+					char szCount[] = "count";
+					kv.szKeyName = szCount;
+					kv.szValue = (char *)CMD_ARGV( 2 );
+					kv.fHandled = FALSE;
+					pEnt->KeyValue( &kv );
+				}
+				const int iNew = atoi( CMD_ARGV( 1 ));
+				ALERT( at_aiconsole, "tf_dev_armoury: player at (%g %g %g) angles (%g %g) ground=%d\n", pev->origin.x, pev->origin.y, pev->origin.z,
+					pev->v_angle.x, pev->v_angle.y, ( pev->flags & FL_ONGROUND ) ? 1 : 0 );
+				const bool bKept = tf_armoury::Find( iNew ) != NULL;
+				DispatchSpawn( pEnt->edict());
+				ClientPrint( pev, HUD_PRINTCONSOLE, UTIL_VarArgs( "tf_dev_armoury: item %d count %s -> %s\n", iNew,
+					CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "-", bKept ? "kept" : "removed" ));
+			}
+		}
+	}
+#endif // TF_DEV_TESTS
 	else if ( FStrEq(pcmd, "fire") )
 	{
 		if ( g_flWeaponCheat != 0.0)
@@ -667,6 +720,15 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 		tf_map_filter::RemovedCount( tf_map_filter::RemovedKind::HLGrenade ),
 		tf_map_filter::RemovedCount( tf_map_filter::RemovedKind::HLVoice ));
 	tf_map_filter::ResetCounters();
+
+	// P12e: one armoury summary line per map (nothing on a map without armouries)
+	if ( tf_armoury::MapTally().kept + tf_armoury::MapTally().removed > 0 )
+	{
+		char szArmoury[ 512 ];
+		tf_armoury::Format( tf_armoury::MapTally(), szArmoury, sizeof( szArmoury ));
+		ALERT( at_console, "TF armoury: %s\n", szArmoury );
+		tf_armoury::Reset( tf_armoury::MapTally());
+	}
 }
 
 

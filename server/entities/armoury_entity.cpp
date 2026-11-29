@@ -1,0 +1,128 @@
+/*
+armoury_entity.cpp - Tactical Force P12e: armoury_entity on Counter-Strike maps
+Item 10 -> weapon_awp, 11 -> weapon_m3, 25 -> weapon_hkusp, 29 -> weapon_coltpython (see game_shared/weapons/tf_armoury.h).
+Any other item is removed at map load (one summary line per map). Each pick-up takes one of `count` (default 1); at zero the
+model is hidden. There is no respawn: a map restart re-creates the entities from the BSP.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#include "armoury_entity.h"
+#include "weapons/tf_armoury.h"
+#include "weapons/tf_ammo.h"
+#include "weapons/tf_weapon_registry.h"
+
+LINK_ENTITY_TO_CLASS( armoury_entity, CArmoury );
+
+BEGIN_DATADESC( CArmoury )
+	DEFINE_FIELD( m_iItem, FIELD_INTEGER ),
+	DEFINE_FIELD( m_iCount, FIELD_INTEGER ),
+	DEFINE_FUNCTION( ArmouryTouch ),
+END_DATADESC()
+
+void CArmoury::KeyValue( KeyValueData *pkvd )
+{
+	if( FStrEq( pkvd->szKeyName, "item" ))
+	{
+		m_iItem = atoi( pkvd->szValue );
+		pkvd->fHandled = TRUE;
+	}
+	else if( FStrEq( pkvd->szKeyName, "count" ))
+	{
+		m_iCount = atoi( pkvd->szValue );
+		pkvd->fHandled = TRUE;
+	}
+	else
+		CBaseEntity::KeyValue( pkvd );
+}
+
+void CArmoury::Precache( void )
+{
+	const tf_armoury::ItemMap *map = tf_armoury::Find( m_iItem );
+	if( map )
+		PRECACHE_MODEL( (char *)map->worldModel );
+}
+
+void CArmoury::Spawn( void )
+{
+	const tf_armoury::ItemMap *map = tf_armoury::Find( m_iItem );
+
+	if( !map )
+	{
+		tf_armoury::NoteRemoved( tf_armoury::MapTally(), m_iItem );
+		ALERT( at_aiconsole, "TFARMOURY removed item=%d at (%g %g %g)\n", m_iItem, GetAbsOrigin().x, GetAbsOrigin().y, GetAbsOrigin().z );
+		UTIL_Remove( this );
+		return;
+	}
+
+	tf_armoury::NoteKept( tf_armoury::MapTally());
+	m_iCount = tf_armoury::SanitizeCount( m_iCount );
+	ALERT( at_aiconsole, "TFARMOURY kept item=%d (%s) count=%d at (%g %g %g)\n", m_iItem, map->csName, m_iCount, GetAbsOrigin().x, GetAbsOrigin().y, GetAbsOrigin().z );
+	Precache();
+
+	pev->movetype = MOVETYPE_TOSS;
+	pev->solid = SOLID_TRIGGER;
+	SET_MODEL( ENT( pev ), map->worldModel );
+	UTIL_SetSize( pev, Vector( -16, -16, 0 ), Vector( 16, 16, 16 ));
+	SetTouch( &CArmoury::ArmouryTouch );
+}
+
+void CArmoury::Hide( void )
+{
+	pev->effects |= EF_NODRAW;
+	pev->solid = SOLID_NOT;
+	SetTouch( NULL );
+	RelinkEntity( TRUE );
+}
+
+void CArmoury::ArmouryTouch( CBaseEntity *pOther )
+{
+	if( !pOther || !pOther->IsPlayer())
+		return;
+
+	CBasePlayer *pPlayer = (CBasePlayer *)pOther;
+	if( !pPlayer->IsAlive() || ( pPlayer->pev->flags & FL_SPECTATOR ) || ( pPlayer->m_afPhysicsFlags & PFLAG_OBSERVER ))
+		return;
+
+	const tf_armoury::ItemMap *map = tf_armoury::Find( m_iItem );
+	const tf_weapon_registry::WeaponEntry *entry = map ? tf_weapon_registry::FindByClassname( map->classname ) : NULL;
+	if( !entry )
+		return;
+
+	const ItemInfo &info = CBaseWeaponContext::ItemInfoArray[ entry->weaponId ];
+	const bool same = pPlayer->HasNamedPlayerItem( map->classname ) ? true : false;
+	const int other = pPlayer->TF_CountItemsInSlot( info.iSlot, NULL, 0 ) - ( same ? 1 : 0 );
+
+	bool atCap = false;
+	const tf_ammo::AmmoType *ammo = info.pszAmmo1 ? tf_ammo::ByName( info.pszAmmo1 ) : NULL;
+	if( ammo )
+		atCap = pPlayer->AmmoInventory( pPlayer->GetAmmoIndex( ammo->name )) >= ammo->maxCarry;
+
+	const tf_armoury::TouchResult r = tf_armoury::Decide( m_iCount, info.iSlot, same, other, atCap );
+	if( r == tf_armoury::TouchResult::Empty )
+		return;
+
+	if( r == tf_armoury::TouchResult::RefuseSlotFull || r == tf_armoury::TouchResult::RefuseAtCap )
+	{
+		if( gpGlobals->time >= m_flNextRefuseLog )
+		{
+			m_flNextRefuseLog = gpGlobals->time + 1.0f;
+			ALERT( at_aiconsole, "TFARMOURY refused item=%d weapon=%s player=%s reason=%s count=%d\n", m_iItem, map->classname,
+				STRING( pPlayer->pev->netname ), tf_armoury::TouchResultName( r ), m_iCount );
+		}
+		return;
+	}
+
+	if( !pPlayer->TF_GiveNewItem( map->classname ))
+		return;	// nothing taken: the count stays
+
+	m_iCount--;
+	ALERT( at_aiconsole, "TFARMOURY take item=%d weapon=%s player=%s result=%s left=%d\n", m_iItem, map->classname,
+		STRING( pPlayer->pev->netname ), tf_armoury::TouchResultName( r ), m_iCount );
+
+	if( m_iCount <= 0 )
+		Hide();
+}
