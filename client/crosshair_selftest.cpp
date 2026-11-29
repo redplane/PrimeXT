@@ -430,6 +430,365 @@ static void TestHostileValues( void )
 }
 
 
+// ---------------------------------------------------------------------------------------------------------------------
+// P12n: the M3 range model. Rest = the pellet spread at 10 m, a shot opens it to the spread at 60 m (6 x), same movement tiers.
+
+static tf_accuracy::CrosshairParams M3Params( void )
+{
+	const tf_accuracy::Profile *p = tf_accuracy::GetProfile( WEAPON_M3 );
+	return p ? p->crosshair : tf_accuracy::CrosshairParams{};
+}
+
+// like SimFrame, but with a gap model
+static FrameOut RangeFrame( FireSim &s, const tf_accuracy::Movement &mv, bool fire, float dt, const tf_accuracy::CrosshairParams &gm, float rawSpread = -1.0f, float rawRest = -1.0f )
+{
+	float spread = 0.0f, rest = 0.0f;
+	tf_accuracy::State r; tf_accuracy::ResetState( *s.p, r );
+	rest = tf_accuracy::NextSpread( *s.p, tf_accuracy::FireMode::Primary, r, STILL );
+	tf_accuracy::AdvanceAge( s.st, dt );
+	if( fire ) tf_accuracy::ConsumeShot( *s.p, tf_accuracy::FireMode::Primary, s.st, mv );
+	spread = tf_accuracy::NextSpread( *s.p, tf_accuracy::FireMode::Primary, s.st, mv );
+	FrameIn fi;
+	fi.st = s.set; fi.hasProfile = true;
+	fi.spreadPx = rawSpread >= 0.0f ? rawSpread : SpreadToPixels( spread, s.fov, s.H );
+	fi.restPx = rawRest >= 0.0f ? rawRest : SpreadToPixels( rest, s.fov, s.H );
+	fi.movement = mv; fi.shot = fire; fi.dt = dt; fi.scale = (float)s.H / 480.0f; fi.gapModel = gm;
+	FrameOut o;
+	StepFrame( s.fs, fi, o );
+	s.frames++;
+	if( !FrameIsValid( o, s.W, s.H )) s.badFrames++;
+	if( fire ) { s.shotFrames++; if( !o.outline ) s.shotFramesWithoutOutline++; }
+	if( o.gapPx > s.maxGapPx ) s.maxGapPx = (float)o.gapPx;
+	if( o.alpha < s.minAlpha ) s.minAlpha = o.alpha;
+	return o;
+}
+
+static int Px( float units, float scale ) { return (int)( units * scale + 0.5f ); }
+
+static void TestGapModelSanitize( void )
+{
+	const tf_accuracy::CrosshairParams m3 = M3Params();
+	const float nanv = nanf( "" ), infv = HUGE_VALF;
+	tf_accuracy::CrosshairParams o = SanitizeGapModel( m3 );
+	Check( o.gap == tf_accuracy::CrosshairGap::Range && Near( o.restRange, m3.restRange, 1e-3f ) && Near( o.shotRange, m3.shotRange, 1e-3f )
+		&& Near( o.anchorGap, 4.0f ) && Near( o.maxGap, 48.0f ), "SanitizeGapModel: the M3 parameters pass unchanged" );
+	bool allSpread = true;
+	for( int f = 0; f < 4; f++ )
+	{
+		const float bads[2] = { nanv, infv };
+		for( int b = 0; b < 2; b++ )
+		{
+			tf_accuracy::CrosshairParams g = m3;
+			( f == 0 ? g.restRange : f == 1 ? g.shotRange : f == 2 ? g.anchorGap : g.maxGap ) = bads[b];
+			allSpread = allSpread && SanitizeGapModel( g ).gap == tf_accuracy::CrosshairGap::Spread;
+		}
+	}
+	Check( allSpread, "SanitizeGapModel: NaN or inf in any field falls back to Spread" );
+	tf_accuracy::CrosshairParams g = m3;
+	g.gap = (tf_accuracy::CrosshairGap)7;
+	Check( SanitizeGapModel( g ).gap == tf_accuracy::CrosshairGap::Spread, "SanitizeGapModel: an unknown enum value falls back to Spread" );
+	g = m3; g.restRange = 0.0f;
+	bool a = SanitizeGapModel( g ).gap == tf_accuracy::CrosshairGap::Spread;
+	g = m3; g.restRange = -5.0f;
+	a = a && SanitizeGapModel( g ).gap == tf_accuracy::CrosshairGap::Spread;
+	Check( a, "SanitizeGapModel: restRange 0 or negative falls back to Spread" );
+	g = m3; g.shotRange = m3.restRange * 0.5f;
+	Check( SanitizeGapModel( g ).gap == tf_accuracy::CrosshairGap::Spread, "SanitizeGapModel: shotRange < restRange falls back to Spread" );
+	g = m3; g.anchorGap = 0.0f;
+	Check( SanitizeGapModel( g ).gap == tf_accuracy::CrosshairGap::Spread, "SanitizeGapModel: anchorGap 0 falls back to Spread" );
+	const tf_accuracy::CrosshairParams zero = {};
+	Check( SanitizeGapModel( zero ).gap == tf_accuracy::CrosshairGap::Spread, "SanitizeGapModel: an all-zero value is Spread" );
+	g = m3; g.maxGap = 5.0f;
+	const tf_accuracy::CrosshairParams lo = SanitizeGapModel( g );
+	g = m3; g.maxGap = 1.0e30f;
+	const tf_accuracy::CrosshairParams hi = SanitizeGapModel( g );
+	Check( Near( lo.maxGap, kMaxGap ) && Near( hi.maxGap, kRangeGapLimit ) && Near( lo.anchorGap, 4.0f ), "SanitizeGapModel: maxGap 5 -> 15 and 1e30 -> 60" );
+	g = m3; g.maxGap = 15.0f; g.anchorGap = 30.0f;
+	Check( Near( SanitizeGapModel( g ).anchorGap, 15.0f ), "SanitizeGapModel: anchorGap is clamped to maxGap" );
+}
+
+static void TestRangeGaps( void )
+{
+	const tf_accuracy::CrosshairParams m3 = M3Params();
+	float r = 0.0f, f = 0.0f;
+	const float ratios[4] = { 1.0f, 0.5f, 1.5f, 2.0f }, wantRest[4] = { 4.0f, 2.0f, 6.0f, 8.0f }, wantFired[4] = { 24.0f, 12.0f, 36.0f, 48.0f };
+	bool ok = true, six = true;
+	for( int i = 0; i < 4; i++ )
+	{
+		RangeGaps( m3, ratios[i], 0.0f, r, f );
+		ok = ok && Near( r, wantRest[i], 1e-3f ) && Near( f, wantFired[i], 1e-3f );
+		six = six && Near( f / r, 6.0f, 1e-4f );
+	}
+	Check( ok, "RangeGaps: ratios 1 / 0.5 / 1.5 / 2 -> rest 4 / 2 / 6 / 8, fired 24 / 12 / 36 / 48" );
+	Check( six, "RangeGaps: fired / rest = 6 (60 m / 10 m) in every state below the cap" );
+	RangeGaps( m3, 3.0f, 0.0f, r, f );
+	Check( Near( r, 12.0f, 1e-3f ) && Near( f, 48.0f, 1e-3f ), "RangeGaps: a ratio of 3 caps the fired gap at 48 (rest 12)" );
+	const float nanv = nanf( "" );
+	bool bad = true;
+	const float badRatios[4] = { nanv, -1.0f, 9.0f, HUGE_VALF };
+	for( int i = 0; i < 4; i++ )
+	{
+		RangeGaps( m3, badRatios[i], 0.0f, r, f );
+		bad = bad && Near( r, 4.0f, 1e-3f ) && Near( f, 24.0f, 1e-3f );
+	}
+	Check( bad, "RangeGaps: a NaN, negative, inf or > 4 ratio is treated as 1" );
+	RangeGaps( m3, 1.0f, 3.0f, r, f );
+	Check( Near( r, 7.0f, 1e-3f ) && Near( f, 27.0f, 1e-3f ), "RangeGaps: user gap 3 -> 7 / 27 (added after the cap)" );
+	RangeGaps( m3, 2.0f, 3.0f, r, f );
+	Check( Near( f, 51.0f, 1e-3f ), "RangeGaps: the user gap is added after the 48 cap" );
+	RangeGaps( m3, 1.0f, nanv, r, f );
+	Check( Near( r, 4.0f, 1e-3f ), "RangeGaps: a NaN user gap counts as 0" );
+}
+
+struct RangeCase { const char *name; const tf_accuracy::Movement *mv; float restU, firedU; };
+
+static void TestStepFrameRange( void )
+{
+	const tf_accuracy::CrosshairParams gm = M3Params();
+	const tf_accuracy::Movement WALK = { true, false, 125.0f };
+	const float walkRatio = tf_accuracy::TierBase( *tf_accuracy::GetProfile( WEAPON_M3 ), tf_accuracy::FireMode::Primary, WALK )
+		/ tf_accuracy::TierBase( *tf_accuracy::GetProfile( WEAPON_M3 ), tf_accuracy::FireMode::Primary, STILL );
+	const RangeCase cases[5] = {
+		{ "standing", &STILL, 4.0f, 24.0f }, { "ducking", &DUCK, 2.0f, 12.0f }, { "running", &RUN, 6.0f, 36.0f },
+		{ "walking 125", &WALK, 4.0f * walkRatio, 24.0f * walkRatio }, { "airborne", &AIR, 8.0f, 48.0f } };
+	const int res[2][2] = { { 1920, 1200 }, { 960, 540 } };
+	for( int r = 0; r < 2; r++ )
+	for( int c = 0; c < 5; c++ )
+	{
+		const float s = (float)res[r][1] / 480.0f;
+		FireSim sim;
+		SimInit( sim, WEAPON_M3, 0, res[r][0], res[r][1], 130.0f, 0.0f );
+		FrameOut o;
+		for( int f = 0; f < 60; f++ ) o = RangeFrame( sim, *cases[c].mv, false, 0.01f, gm );
+		const int rest = o.gapPx;
+		o = RangeFrame( sim, *cases[c].mv, true, 0.01f, gm );
+		const int fired = o.gapPx;
+		char name[160];
+		snprintf( name, sizeof( name ), "range %s %dx%d: rest = 10 m size %d px, fired = 60 m size %d px", cases[c].name, res[r][0], res[r][1], Px( cases[c].restU, s ), Px( cases[c].firedU, s ) );
+		Check( rest == Px( cases[c].restU, s ) && fired == Px( cases[c].firedU, s ) && sim.badFrames == 0, name );
+		// the world-space ratio 60 m / 10 m = 6 (within pixel rounding)
+		snprintf( name, sizeof( name ), "range %s %dx%d: fired gap / rest gap = 6 (+-1 px rounding)", cases[c].name, res[r][0], res[r][1] );
+		Check( fabsf( (float)fired - 6.0f * (float)rest ) <= 3.0f + 0.5f * 6.0f && fired > 5 * rest - 4, name );
+	}
+	// default 1920x1200, standing: the published numbers
+	{
+		FireSim sim;
+		SimInit( sim, WEAPON_M3, 0, 1920, 1200, 130.0f, 0.0f );
+		FrameOut o;
+		for( int f = 0; f < 60; f++ ) o = RangeFrame( sim, STILL, false, 0.01f, gm );
+		const int len0 = o.len;
+		o = RangeFrame( sim, STILL, true, 0.01f, gm );
+		Check( len0 == 13 && o.len == 38 && o.gapPx == 60, "range standing 1200p: gap 10 -> 60 px, lines 13 -> 38 px" );
+		// strict shrink after the shot, 13 px at 0.875 s, rest by 1.0 s
+		int prev = o.gapPx, up = 0, at875 = 0, atRest = -1;
+		for( int f = 1; f <= 120; f++ )
+		{
+			o = RangeFrame( sim, STILL, false, 0.01f, gm );
+			if( o.gapPx > prev ) up++;
+			prev = o.gapPx;
+			if( f == 87 ) at875 = o.gapPx;
+			if( atRest < 0 && o.gapPx <= 10 ) atRest = f;
+		}
+		Check( up == 0 && o.gapPx == 10, "range standing: the gap only shrinks after the shot and ends at the 10 m size" );
+		Check( at875 >= 12 && at875 <= 14, "range standing: about 13 px at 0.875 s (the next pump)" );
+		Check( atRest > 0 && atRest <= 100, "range standing: back at the 10 m size by 1.0 s" );
+	}
+	// airborne recovery by 1.4 s
+	{
+		FireSim sim;
+		SimInit( sim, WEAPON_M3, 0, 1920, 1200, 130.0f, 0.0f );
+		FrameOut o;
+		for( int f = 0; f < 60; f++ ) o = RangeFrame( sim, AIR, false, 0.01f, gm );
+		RangeFrame( sim, AIR, true, 0.01f, gm );
+		for( int f = 0; f < 140; f++ ) o = RangeFrame( sim, AIR, false, 0.01f, gm );
+		Check( o.gapPx == 20, "range airborne: back at the 20 px rest size by 1.4 s" );
+	}
+	// eight shots at the pump cycle: nothing stacks
+	{
+		FireSim sim;
+		SimInit( sim, WEAPON_M3, 0, 1920, 1200, 130.0f, 0.0f );
+		FrameOut o;
+		for( int f = 0; f < 60; f++ ) o = RangeFrame( sim, STILL, false, 0.01f, gm );
+		bool same = true;
+		for( int k = 0; k < 8; k++ )
+		{
+			o = RangeFrame( sim, STILL, true, 0.01f, gm );
+			same = same && o.gapPx == 60;
+			for( int f = 0; f < 87; f++ ) RangeFrame( sim, STILL, false, 0.01f, gm );
+		}
+		Check( same, "range: eight shots at the pump cycle all peak at 60 px (shots never stack)" );
+		RangeFrame( sim, STILL, true, 0.01f, gm );
+		o = RangeFrame( sim, STILL, true, 0.01f, gm );
+		Check( o.gapPx == 60, "range: two shots one frame apart still give 60 px" );
+	}
+	// jump during recovery snaps up; landing decays
+	{
+		FireSim sim;
+		SimInit( sim, WEAPON_M3, 0, 1920, 1200, 130.0f, 0.0f );
+		FrameOut o;
+		for( int f = 0; f < 60; f++ ) o = RangeFrame( sim, STILL, false, 0.01f, gm );
+		RangeFrame( sim, STILL, true, 0.01f, gm );
+		for( int f = 0; f < 150; f++ ) o = RangeFrame( sim, STILL, false, 0.01f, gm );
+		o = RangeFrame( sim, AIR, false, 0.01f, gm );
+		const int up = o.gapPx;
+		for( int f = 0; f < 200; f++ ) o = RangeFrame( sim, STILL, false, 0.01f, gm );
+		Check( up == 20 && o.gapPx == 10, "range: a jump snaps the rest gap up to 20 px, landing decays it back to 10" );
+	}
+	// dynamic off: constant 10 px, no shot effect, no forced outline
+	{
+		FireSim sim;
+		SimInit( sim, WEAPON_M3, 0, 1920, 1200, 130.0f, 0.0f );
+		sim.set.dynamic = false;
+		FrameOut a = RangeFrame( sim, RUN, false, 0.01f, gm );
+		FrameOut b = RangeFrame( sim, RUN, true, 0.01f, gm );
+		Check( a.gapPx == 10 && b.gapPx == 10 && !b.outline, "range dynamic off: constant 10 px, no shot effect, no forced outline" );
+	}
+	// gap 3 standing: 7 -> 27 units = 18 -> 68 px
+	{
+		FireSim sim;
+		SimInit( sim, WEAPON_M3, 0, 1920, 1200, 130.0f, 3.0f );
+		FrameOut o;
+		for( int f = 0; f < 60; f++ ) o = RangeFrame( sim, STILL, false, 0.01f, gm );
+		const int rest = o.gapPx;
+		o = RangeFrame( sim, STILL, true, 0.01f, gm );
+		Check( rest == 18 && o.gapPx == 68, "range tf_crosshair_gap 3 standing: 18 -> 68 px" );
+	}
+	// circle: 12.5 -> 60 px and recovers, never below MinRadiusPx
+	{
+		FireSim sim;
+		SimInit( sim, WEAPON_M3, 2, 1920, 1200, 130.0f, 0.0f );
+		FrameOut o;
+		for( int f = 0; f < 60; f++ ) o = RangeFrame( sim, STILL, false, 0.01f, gm );
+		const float rRest = o.radius;
+		o = RangeFrame( sim, STILL, true, 0.01f, gm );
+		const float rFired = o.radius;
+		float rMinSeen = rFired;
+		for( int f = 0; f < 200; f++ ) { o = RangeFrame( sim, STILL, false, 0.01f, gm ); if( o.radius < rMinSeen ) rMinSeen = o.radius; }
+		const float floorPx = MinRadiusPx( sim.set.dot * 2.5f, sim.set.thickness * 2.5f > 1.0f ? sim.set.thickness * 2.5f : 1.0f, 2.5f );
+		Check( Near( rRest, floorPx, 0.01f ) && Near( rFired, 60.0f, 0.01f ) && rMinSeen >= floorPx - 0.001f && Near( o.radius, floorPx, 0.05f ),
+			"range circle style: radius 12.5 -> 60 px on the shot, recovers, never below the floor" );
+	}
+	// worst case: user gap 20, size 40, airborne fired
+	{
+		bool valid = true;
+		const int wr[2][2] = { { 640, 480 }, { 1280, 720 } };
+		for( int i = 0; i < 2; i++ )
+		for( int style = 0; style < 3; style++ )
+		{
+			FireSim sim;
+			SimInit( sim, WEAPON_M3, style, wr[i][0], wr[i][1], 130.0f, 20.0f );
+			sim.set.size = 40.0f;
+			for( int f = 0; f < 30; f++ ) RangeFrame( sim, AIR, f == 10 || f == 11, 0.01f, gm );
+			valid = valid && sim.badFrames == 0;
+		}
+		Check( valid, "range worst case (user gap 20, size 40, airborne, shot) is valid at 640x480 and 1280x720, all styles" );
+	}
+}
+
+static bool SameOut( const FrameOut &a, const FrameOut &b )
+{
+	return a.gapPx == b.gapPx && a.len == b.len && a.thicknessPx == b.thicknessPx && a.radius == b.radius && a.alpha == b.alpha
+		&& a.alphaLevel == b.alphaLevel && a.outline == b.outline && a.valid == b.valid;
+}
+
+static void TestSpreadModelUnchanged( void )
+{
+	const int ids[3] = { WEAPON_HKUSP, WEAPON_COLTPYTHON, WEAPON_AWP };
+	const tf_accuracy::Movement *mvs[4] = { &STILL, &RUN, &AIR, &DUCK };
+	const tf_accuracy::CrosshairParams none = {}, explicitSpread = { tf_accuracy::CrosshairGap::Spread, 0.0f, 0.0f, 0.0f, 0.0f };
+	tf_accuracy::CrosshairParams withM3Values = M3Params();
+	withM3Values.gap = tf_accuracy::CrosshairGap::Spread;
+	int mismatches = 0, frames = 0;
+	for( int w = 0; w < 3; w++ )
+	for( int m = 0; m < 4; m++ )
+	for( int shots = 0; shots < 2; shots++ )
+	{
+		FireSim a, b, c;
+		SimInit( a, ids[w], 1, 1920, 1200, 130.0f, 0.0f ); SimInit( b, ids[w], 1, 1920, 1200, 130.0f, 0.0f ); SimInit( c, ids[w], 1, 1920, 1200, 130.0f, 0.0f );
+		for( int f = 0; f < 200; f++ )
+		{
+			const bool fire = shots && f % 40 == 0;
+			const FrameOut oa = RangeFrame( a, *mvs[m], fire, 0.01f, none ), ob = RangeFrame( b, *mvs[m], fire, 0.01f, explicitSpread ), oc = RangeFrame( c, *mvs[m], fire, 0.01f, withM3Values );
+			frames++;
+			if( !SameOut( oa, ob ) || !SameOut( oa, oc )) mismatches++;
+		}
+	}
+	char name[128];
+	snprintf( name, sizeof( name ), "Spread model: USP / Colt / AWP output identical with any gapModel parameters (%d frames)", frames );
+	Check( mismatches == 0 && frames == 3 * 4 * 2 * 200, name );
+	// and identical to the pre-P12n path (SimFrame never sets gapModel)
+	FireSim p, q;
+	SimInit( p, WEAPON_HKUSP, 1, 1920, 1200, 130.0f, 0.0f ); SimInit( q, WEAPON_HKUSP, 1, 1920, 1200, 130.0f, 0.0f );
+	int diff = 0;
+	for( int f = 0; f < 200; f++ )
+		if( !SameOut( SimFrame( p, RUN, f % 40 == 0, 0.01f ), RangeFrame( q, RUN, f % 40 == 0, 0.01f, none ))) diff++;
+	Check( diff == 0, "Spread model: the default FrameIn gives the same frames as before P12n" );
+}
+
+static void TestFiringM3Range( void )
+{
+	const tf_accuracy::CrosshairParams gm = M3Params();
+	const int res[3][2] = { { 1280, 720 }, { 1920, 1200 }, { 3440, 1440 } };
+	int bad = 0, noOutline = 0, shots = 0, frames = 0, dimmed = 0, notWider = 0;
+	for( int style = 0; style < 3; style++ )
+	for( int r = 0; r < 3; r++ )
+	for( int mode = 0; mode < 6; mode++ )
+	{
+		FireSim s;
+		SimInit( s, WEAPON_M3, style, res[r][0], res[r][1], 130.0f, 0.0f );
+		const tf_accuracy::Movement mv = ( mode == 2 || mode == 3 ) ? RUN : ( mode == 4 ? AIR : ( mode == 5 ? DUCK : STILL ));
+		const bool held = mode == 1 || mode == 3 || mode == 4;
+		float rest = 0.0f;
+		for( int f = 0; f < 60; f++ ) rest = (float)RangeFrame( s, mv, false, 0.01f, gm ).gapPx;
+		s.maxGapPx = 0.0f;
+		for( int f = 0; f < 400; f++ )
+			RangeFrame( s, mv, held ? ( f % 30 == 0 ) : ( f % 80 == 0 ), 0.01f, gm );
+		if( !( s.maxGapPx > rest )) notWider++;
+		bad += s.badFrames; noOutline += s.shotFramesWithoutOutline; shots += s.shotFrames; frames += s.frames;
+		if( s.minAlpha < 129.5f ) dimmed++;
+	}
+	Check( bad == 0 && frames == 3 * 3 * 6 * 460, "firing m3 (range model): every frame valid" );
+	Check( dimmed == 0 && noOutline == 0 && shots > 0, "firing m3 (range model): no alpha dip and the outline on every shot frame" );
+	Check( notWider == 0, "firing m3 (range model): in every mode the largest gap is greater than the rest gap" );
+}
+
+static void TestHostileRange( void )
+{
+	const tf_accuracy::CrosshairParams gm = M3Params();
+	const float nanv = nanf( "" ), infv = HUGE_VALF;
+	const float vals[6] = { nanv, infv, -infv, -5.0f, 1.0e30f, 0.0f };
+	int bad = 0;
+	for( int i = 0; i < 6; i++ )
+	for( int j = 0; j < 6; j++ )
+	{
+		FireSim s;
+		SimInit( s, WEAPON_M3, i % 3, 1920, 1200, 130.0f, 0.0f );
+		for( int f = 0; f < 20; f++ )
+			RangeFrame( s, RUN, f % 5 == 0, 0.01f, gm, vals[i], vals[j] );
+		bad += s.badFrames;
+	}
+	Check( bad == 0, "hostile spread and rest spread (NaN / inf / negative / huge / 0) with the Range model: every frame valid" );
+	// hostile dt
+	FireSim s;
+	SimInit( s, WEAPON_M3, 1, 1920, 1200, 130.0f, 0.0f );
+	const float dts[5] = { nanv, infv, -1.0f, 1000.0f, 0.0f };
+	bool ok = true;
+	for( int i = 0; i < 5; i++ )
+	{
+		FrameIn fi; memset( &fi, 0, sizeof( fi ));
+		fi.st = s.set; fi.scale = 2.5f; fi.movement = RUN; fi.hasProfile = true; fi.shot = true; fi.spreadPx = 80.0f; fi.restPx = 54.0f; fi.gapModel = gm; fi.dt = dts[i];
+		FrameOut o; StepFrame( s.fs, fi, o );
+		ok = ok && FrameIsValid( o, 1920, 1200 );
+	}
+	Check( ok, "hostile dt with the Range model: every frame valid" );
+	// hostile gap model itself
+	tf_accuracy::CrosshairParams g = gm; g.restRange = nanv;
+	FrameIn fi; memset( &fi, 0, sizeof( fi ));
+	fi.st = s.set; fi.scale = 2.5f; fi.movement = STILL; fi.hasProfile = true; fi.shot = true; fi.spreadPx = 54.0f; fi.restPx = 54.0f; fi.gapModel = g; fi.dt = 0.01f;
+	FrameOut o; StepFrame( s.fs, fi, o );
+	Check( FrameIsValid( o, 1920, 1200 ), "a NaN gap model falls back to Spread and the frame is valid" );
+}
+
 static void Crosshair_SelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -447,6 +806,12 @@ static void Crosshair_SelfTest_f( void )
 	TestFiringKeepsCrosshair();
 	TestMovingAndFiring();
 	TestHostileValues();
+	TestGapModelSanitize();
+	TestRangeGaps();
+	TestStepFrameRange();
+	TestSpreadModelUnchanged();
+	TestFiringM3Range();
+	TestHostileRange();
 	gEngfuncs.Con_Printf( "tf_crosshair_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

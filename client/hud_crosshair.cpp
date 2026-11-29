@@ -411,6 +411,7 @@ int CHudCrosshair::DrawBody( float flTime )
 	fi.shot = st.dynamic && detected;
 	fi.dt = dt;
 	fi.scale = s;
+	fi.gapModel = sample.profile ? sample.profile->crosshair : tf_accuracy::CrosshairParams{};
 	FrameOut fo;
 	StepFrame( p->fs, fi, fo );
 	if( !FrameIsValid( fo, ScreenWidth, H ))
@@ -432,8 +433,9 @@ int CHudCrosshair::DrawBody( float flTime )
 	const int cx = ScreenWidth / 2, cy = H / 2;
 
 	if( p->cDebug && p->cDebug->value >= 4.0f )	// P12l: per-frame trace of what is drawn
-		gEngfuncs.Con_Printf( "TFCROSS frame t=%.3f have=%d profile=%d moving=%.0f air=%d spread=%.5f px=%.2f gapPx=%d len=%d r=%.2f alpha=%.1f outline=%d shot=%d fovY=%.2f H=%d\n",
-			now, have ? 1 : 0, sample.profile ? 1 : 0, sample.movement.speed2D, sample.movement.onGround ? 0 : 1, spread, spreadPx, fo.gapPx, fo.len, fo.radius, fo.alpha, fo.outline ? 1 : 0, detected ? 1 : 0, fovY, H );
+		gEngfuncs.Con_Printf( "TFCROSS frame t=%.3f have=%d profile=%d moving=%.0f air=%d spread=%.5f px=%.2f gapPx=%d len=%d r=%.2f alpha=%.1f outline=%d shot=%d fovY=%.2f H=%d gm=%s ratio=%.3f\n",
+			now, have ? 1 : 0, sample.profile ? 1 : 0, sample.movement.speed2D, sample.movement.onGround ? 0 : 1, spread, spreadPx, fo.gapPx, fo.len, fo.radius, fo.alpha, fo.outline ? 1 : 0, detected ? 1 : 0, fovY, H,
+			fi.gapModel.gap == tf_accuracy::CrosshairGap::Range ? "range" : "spread", fi.restPx > 0.0f ? fi.spreadPx / fi.restPx : 1.0f );
 
 	// textures: baked for the alpha setting, rebuilt only when it changes
 	const int baseAlpha = (int)( st.alpha + 0.5f );

@@ -46,6 +46,10 @@ the Free Software Foundation, either version 3 of the License, or
 #define M3_PUNCH_AIR_MIN		8	// [RGD] wpn_m3.cpp:181, in the air
 #define M3_PUNCH_AIR_MAX		11
 #define M3_SPEED_PENALTY		20.0f	// 250 - [RGD] weapons.h:1333 M3_MAX_SPEED 230
+#define M3_XHAIR_REST_RANGE		( 10.0f * 39.37f )	// [human] P12n: at rest the crosshair shows the pellet spread at 10 m
+#define M3_XHAIR_SHOT_RANGE		( 60.0f * 39.37f )	// [human] P12n: a shot opens it to the spread at 60 m (6x)
+#define M3_XHAIR_ANCHOR_GAP		4.0f	// P12n calibration: standing rest gap = kBaseGap (480-line units); fired 24 ~ the true 21.6 cone
+#define M3_XHAIR_MAX_GAP		48.0f	// P12n: = airborne fired (4 x 2 x 6), so every fired state is visible
 #define M3_CONE				0.0675f	// [RGD] wpn_m3.cpp:3 M3_CONE_VECTOR
 #define M3_CHAMBER			false	// [human] OQ-M11
 #define M3_EJECTS_SHELLS		true	// P11h flag; the shell is delayed (client event queues it)
