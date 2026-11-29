@@ -36,6 +36,7 @@ struct LocalAccuracySample
 	bool predicted;			// true = cl_lw prediction, false = TFAccuracy message fallback
 	double sampleTime;		// gEngfuncs.GetClientTime() of the last runfuncs command (or message)
 	float lastShotSpread;		// spread of the last counted local shot (0 = none yet)
+	int triggerMode;		// P12o-B: the firing mode flag (tf_trigger) of the weapon; 0 = unknown. Only a Rifle profile reads it
 	unsigned shotCounter;		// counted local shots of this weapon (predicted samples only; P10b shot detection)
 };
 

@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
 #include "weapons/m3.h"
+#include "weapons/famas_g2.h"
 #include <math.h>
 
 namespace tf_accuracy
@@ -91,6 +92,23 @@ constexpr Profile kM3 = {
 	{ CrosshairGap::Range, M3_XHAIR_REST_RANGE, M3_XHAIR_SHOT_RANGE, M3_XHAIR_ANCHOR_GAP, M3_XHAIR_MAX_GAP }
 };
 
+// FAMAS G2 (P12o-B). Rifle archetype, the CS formula [RGD] wpn_famas.cpp:95-130: air 0.030 + 0.3 * acc, moving (> 140 u/s) 0.030 + 0.07 * acc,
+// else 0.02 * acc; full-auto adds 0.01 to every tier (:97-106), burst and (TF) semi do not. acc = shots^3 / 215 + 0.3 (max 1.0, :125-130),
+// 0.2 at rest (deploy, :68). TF keeps P10a's linear speed blend instead of CS's hard 140 u/s threshold (design R-B3) and one rested value
+// after a reload (R-B2). The decay is the P10a one ([RGD] weapons.cpp:1124-1154). The crosshair stays at the Spread default.
+constexpr Tier kFamasScale = { 0.3f, 0.07f, 0.02f, 0.02f };
+constexpr Profile kFamasG2 = {
+	ProfileKind::Rifle,
+	kFamasScale,
+	kFamasScale,
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.4f, 0.0225f, 15,
+	"FAMAS",
+	{},
+	{},
+	{ { 0.030f, 0.030f, 0.0f, 0.0f }, { 0.040f, 0.040f, 0.010f, 0.010f }, 0.2f, 0.3f, 215.0f, 1.0f, 3 }
+};
+
 // Profile registry: one row per bullet weapon. Adding a weapon = add its Profile above and one row here.
 struct RegistryEntry { int weaponId; const Profile *profile; };
 constexpr RegistryEntry kRegistry[] = {
@@ -98,6 +116,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_COLTPYTHON, &kColtPython },
 	{ WEAPON_AWP, &kAWP },
 	{ WEAPON_M3, &kM3 },
+	{ WEAPON_FAMASG2, &kFamasG2 },
 };
 
 float Clampf( float v, float lo, float hi ) { return v < lo ? lo : ( v > hi ? hi : v ); }
@@ -109,6 +128,17 @@ int EffectiveShots( const Profile &p, const State &s )
 	int decayed = over > 0.0 ? (int)floor( over / (double)p.decayStep ) : 0;
 	int k = s.shots - decayed;
 	return k > 0 ? k : 0;
+}
+
+float RifleAccuracy( const Profile &p, int k )
+{
+	if( k <= 0 )
+		return p.rifle.accRest;
+	float pw = 1.0f;
+	for( int i = 0; i < p.rifle.exponent; i++ )
+		pw *= (float)k;
+	const float acc = p.rifle.accBase + pw / p.rifle.accDivisor;
+	return acc > p.rifle.accMax ? p.rifle.accMax : acc;
 }
 
 float ShotsAccuracy( const Profile &p, int k )
@@ -213,6 +243,8 @@ float NextAccuracy( const Profile &p, const State &s )
 		return Clampf( s.accuracy + p.rate * s.age, p.accMin, p.accMax );
 	case ProfileKind::Shots:
 		return ShotsAccuracy( p, EffectiveShots( p, s ));
+	case ProfileKind::Rifle:
+		return RifleAccuracy( p, EffectiveShots( p, s ));
 	default:
 		return 1.0f;
 	}
@@ -252,6 +284,11 @@ float NextSpread( const Profile &p, FireMode m, const State &s, const Movement &
 		return base * ( 1.0f - NextAccuracy( p, s ));
 	case ProfileKind::Shots:
 		return base * NextAccuracy( p, s );
+	case ProfileKind::Rifle:
+	{
+		const Tier &o = ( m == FireMode::Secondary ) ? p.rifle.offsetSecondary : p.rifle.offsetPrimary;
+		return BlendTier( o, mv, MoveBlend( p, mv.speed2D )) + base * NextAccuracy( p, s );
+	}
 	default:
 		return base;
 	}
@@ -270,13 +307,19 @@ float ConsumeShot( const Profile &p, FireMode m, State &s, const Movement &mv )
 	{
 		s.age = 0.0f;	// P12g: the shot restarts the settle clock; accuracy and shots stay 0
 	}
-	else if( p.kind == ProfileKind::Shots )
+	else if( p.kind == ProfileKind::Shots || p.kind == ProfileKind::Rifle )
 	{
 		int k = EffectiveShots( p, s ) + 1;
 		s.shots = k > p.shotsCap ? p.shotsCap : k;
 		s.age = 0.0f;
 	}
 	return spread;
+}
+
+FireMode ModeForTrigger( const Profile &p, int triggerMode )
+{
+	// P12o-B: only the Rifle kind has a spread that depends on the firing mode; 2 = tf_trigger::kFullAuto (a literal: tf_accuracy stays free of tf_trigger)
+	return ( p.kind == ProfileKind::Rifle && triggerMode == 2 ) ? FireMode::Secondary : FireMode::Primary;
 }
 
 const char *TierName( const Movement &mv )

@@ -56,4 +56,37 @@ void Offset( const KickDef &d, const Kick &k, float t, float &pitch, float &yaw 
 		pitch = yaw = 0.0f;	// exactly +0, never -0
 }
 
+void CsKickBack( const CsKickParams &p, int shots, float unitRandomFlip, float &punchX, float &punchY, int &direction )
+{
+	float front, side;
+	if( shots <= 1 )
+	{
+		front = p.upBase;
+		side = p.latBase;
+	}
+	else
+	{
+		front = (float)shots * p.upMod + p.upBase;
+		side = (float)shots * p.latMod + p.latBase;
+	}
+	punchX -= front;
+	if( punchX < -p.upMax )
+		punchX = -p.upMax;
+	if( direction == 1 )
+	{
+		punchY += side;
+		if( punchY > p.latMax )
+			punchY = p.latMax;
+	}
+	else
+	{
+		punchY -= side;
+		if( punchY < -p.latMax )
+			punchY = -p.latMax;
+	}
+	// CS: if( !RANDOM_LONG( 0, dirChange )) m_iDirection = !m_iDirection  (one chance in dirChange + 1)
+	if( unitRandomFlip * (float)( p.dirChange + 1 ) < 1.0f )
+		direction = direction ? 0 : 1;
+}
+
 }

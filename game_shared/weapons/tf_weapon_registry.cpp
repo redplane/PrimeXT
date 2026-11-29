@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
 #include "weapons/m3.h"
+#include "weapons/famas_g2.h"
 
 namespace tf_weapon_registry
 {
@@ -22,6 +23,7 @@ const WeaponEntry kEntries[] = {
 	{ COLTPYTHON_CODE, "weapon_coltpython", WEAPON_COLTPYTHON, "COLT PYTHON", COLTPYTHON_TRIGGER_MODES },
 	{ AWP_CODE, "weapon_awp", WEAPON_AWP, "AWP", AWP_TRIGGER_MODES },
 	{ M3_CODE, "weapon_m3", WEAPON_M3, "M3", M3_TRIGGER_MODES },
+	{ FAMASG2_CODE, "weapon_famasg2", WEAPON_FAMASG2, "FAMAS G2", FAMASG2_TRIGGER_MODES },
 };
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }

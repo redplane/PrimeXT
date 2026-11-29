@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
 #include "weapons/m3.h"
+#include "weapons/famas_g2.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_accuracy.h"
 #include "tracer_math.h"
@@ -159,11 +160,11 @@ static void TestAmmo( void )
 	const tf_ammo::AmmoType *byId = tf_ammo::ById( 16 );
 	Check( byId && !strcmp( byId->name, "45acp" ), "tf_ammo::ById 16 -> 45acp" );
 	bool noneElse = true;
-	const int others[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 20, 32, -1 };
+	const int others[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 21, 32, -1 };	// P12o-B: id 20 is 5.56 NATO now (an assertion outside D 8.1: flagged in the PR)
 	for( int i = 0; i < (int)( sizeof( others ) / sizeof( others[0] )); i++ )
 		if( tf_ammo::ById( others[i] ) != NULL )
 			noneElse = false;
-	Check( noneElse, "tf_ammo::ById 0, 1..12 (old HL range), 15, 20, 32, -1 -> nullptr" );
+	Check( noneElse, "tf_ammo::ById 0, 1..12 (old HL range), 15, 21, 32, -1 -> nullptr" );
 
 	bool integrity = tf_ammo::Count() > 0;
 	for( int i = 0; i < tf_ammo::Count(); i++ )
@@ -488,8 +489,8 @@ static void TestColtPython( void )
 		&& !strcmp( a->displayName, ".357 Magnum" ), "tf_ammo::ByName 357mag / 357MAG -> id 17, max 60, pickup 6, ammo_357mag, .357 Magnum" );
 	Check( tf_ammo::ByName( "357" ) == NULL && tf_ammo::ByName( ".357" ) == NULL, "tf_ammo::ByName 357 and .357 -> nullptr" );
 	const tf_ammo::AmmoType *i17 = tf_ammo::ById( 17 ), *i16 = tf_ammo::ById( 16 );
-	Check( i17 && !strcmp( i17->name, "357mag" ) && i16 && !strcmp( i16->name, "45acp" ) && tf_ammo::ById( 20 ) == NULL, "tf_ammo::ById 17 -> 357mag, 16 -> 45acp, 20 -> nullptr" );
-	Check( tf_ammo::Count() == 4, "tf_ammo has four rows (the integrity loop covers all four)" );
+	Check( i17 && !strcmp( i17->name, "357mag" ) && i16 && !strcmp( i16->name, "45acp" ) && tf_ammo::ById( 21 ) == NULL, "tf_ammo::ById 17 -> 357mag, 16 -> 45acp, 21 -> nullptr"	/* P12o-B: id 20 is 5.56 NATO now (not in the approved list, flagged in the PR) */ );
+	Check( tf_ammo::Count() == 5, "tf_ammo has five rows (the integrity loop covers all five)" );	// P12o-B (approved, D 8.1 row 6)
 
 	const tf_ballistics::BulletDef *d = tf_ballistics::GetBulletDef( BULLET_PLAYER_357MAG );
 	Check( d && d->baseDamage == 54 && Near( d->rangeModifier, 0.81f ) && Near( d->maxDistance, 4096.0f ), "GetBulletDef 357MAG -> 54 / 0.81 / 4096" );
@@ -733,10 +734,91 @@ static void TestBoxFate( void )
 			models = models && sizeof( TF_WEAPON_MODEL( AWP_CODE, "w" )) > 1;	// P11o: extends this existing guard for the AWP; approved by the human 2026-11-29 (a fifth existing-test change beyond OQ-W14)
 		else if( !strcmp( code, M3_CODE ))
 			models = models && sizeof( TF_WEAPON_MODEL( M3_CODE, "w" )) > 1;	// P12d R1: the M3 branch of this guard; approved by the main session under the human standing instruction 2026-11-29
+		else if( !strcmp( code, FAMASG2_CODE ))
+			models = models && sizeof( TF_WEAPON_MODEL( FAMASG2_CODE, "w" )) > 1;	// P12o-B (approved, D 8.1 row 8): the FAMAS branch of this guard
 		else
 			models = false;	// a new weapon must be added here
 	}
 	Check( models, "every registry weapon has a world model path" );
+}
+
+// ---- P12o-B: the FAMAS G2 (constants, registry, 5.56 NATO, bullets, armoury item 20) ----
+
+static void TestFamasG2( void )
+{
+	Check( WEAPON_FAMASG2 == 17 && FAMASG2_MAX_CLIP == 30 && FAMASG2_DEFAULT_GIVE == 30 && FAMASG2_DEFAULT_CARRY == 90 && FAMASG2_WEIGHT == 75, "FAMAS constants: id 17, clip 30, give 30, carry 90, weight 75" );
+	Check( Near( FAMASG2_CYCLE_TIME, 0.0825f ) && Near( FAMASG2_RELOAD_TIME, 3.3f ) && Near( FAMASG2_DEPLOY_DELAY, 0.75f ) && Near( FAMASG2_DRY_DELAY, 0.2f )
+		&& Near( FAMASG2_SPEED_PENALTY, 10.0f ) && FAMASG2_CHAMBER && FAMASG2_EJECTS_SHELLS && Near( FAMASG2_DISTANCE, 8192.0f ), "FAMAS constants: cycle 0.0825, reload 3.3, deploy 0.75, dry 0.2, penalty 10, chamber (30 + 1), ejects shells" );
+	Check( FAMASG2_IDLE == 0 && FAMASG2_RELOAD == 1 && FAMASG2_DRAW == 2 && FAMASG2_SHOOT1 == 3 && FAMASG2_SHOOT2 == 4 && FAMASG2_SHOOT3 == 5, "FAMAS sequence enum: idle 0, reload 1, draw 2, shoot1-3 3-5 (the model's order)" );
+	Check( Near( FAMASG2_SHOOT_ANIM_TIME, 1.0f ), "FAMAS fallback shoot animation 1.0 s (31 frames at 30 fps)" );
+	Check( !strcmp( TF_WEAPON_MODEL( FAMASG2_CODE, "w" ), "models/weapons/famas-g2/w_famas-g2.mdl" ) && !strcmp( TF_WEAPON_FIRE_SOUND( FAMASG2_CODE ), "weapons/famas-g2/famas-g2.wav" )
+		&& !strcmp( TF_WEAPON_SOUND( FAMASG2_CODE, "dryfire" ), "weapons/famas-g2/dryfire_famas-g2.wav" ), "FAMAS asset names follow the CLAUDE.md convention" );
+
+	// registry
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "famas-g2" );
+	Check( e && !strcmp( e->classname, "weapon_famasg2" ) && e->weaponId == 17 && !strcmp( e->hudName, "FAMAS G2" ) && e->triggerModes.supported == 7
+		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && e->triggerModes.burst.rounds == 3 && tf_trigger::IsValidDef( e->triggerModes ), "registry: famas-g2 -> weapon_famasg2, id 17, FAMAS G2, modes 7, default Full-Auto, burst of 3" );
+	Check( tf_weapon_registry::Resolve( "famas-g2" ) == e && tf_weapon_registry::Resolve( "weapon_famasg2" ) == e && tf_weapon_registry::Resolve( "FAMAS-G2" ) == e, "registry: Resolve famas-g2, weapon_famasg2 and a case change -> the row" );
+	Check( tf_weapon_registry::Resolve( "famas" ) == NULL && tf_weapon_registry::Resolve( "weapon_famas" ) == NULL, "registry: no famas / weapon_famas alias (OQ-8)" );
+	Check( tf_weapon_registry::FindById( 17 ) == e, "registry: FindById 17 -> the FAMAS" );
+	bool unique = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+		for( int j = i + 1; j < tf_weapon_registry::Count(); j++ )
+			if( tf_weapon_registry::At( i ).weaponId == tf_weapon_registry::At( j ).weaponId ) unique = false;
+	Check( unique && WEAPON_FAMASG2 >= 16 && WEAPON_FAMASG2 < 32, "registry: weapon ids stay unique, the FAMAS id is in [16, 32)" );
+
+	// 5.56 NATO
+	const tf_ammo::AmmoType *a = tf_ammo::ByName( "556nato" );
+	Check( a && a->id == 20 && a->maxCarry == 180 && a->pickupAmount == 30 && !strcmp( a->pickupClass, "ammo_556nato" ) && !strcmp( a->displayName, "5.56 NATO" )
+		&& !strcmp( a->csName, "556Nato" ) && !strcmp( a->pickupModel, "models/ammo/556nato/w_556nato.mdl" ), "tf_ammo 556nato: id 20, max 180, pickup 30, ammo_556nato, 5.56 NATO, CS name 556Nato" );
+	Check( tf_ammo::ById( 20 ) == a && a && !strcmp( TF_AMMO_SHELL( "556nato" ), "models/ammo/556nato/shell_556nato.mdl" ), "tf_ammo: ById 20 -> 556nato; the shell model path" );
+	bool idsUnique = true;
+	for( int i = 0; i < tf_ammo::Count(); i++ )
+		for( int j = i + 1; j < tf_ammo::Count(); j++ )
+			if( tf_ammo::At( i ).id == tf_ammo::At( j ).id ) idsUnique = false;
+	Check( idsUnique && tf_ammo::ByName( "556NATO" ) == a, "tf_ammo: ids stay unique; 556NATO resolves case-insensitively" );
+	Check( tf_carry::DefaultCarryFor( WEAPON_FAMASG2 ) == 90 && a && 90 <= a->maxCarry, "DefaultCarryFor( FAMAS ) = 90, not above the 5.56 NATO carry limit 180" );
+	tf_carry::Grant g = tf_carry::ForNewWeapon( 30, 90, 0, 180 );
+	Check( g.loaded == 30 && g.reserveAdded == 90, "ForNewWeapon: FAMAS 30 loaded + 90 reserve (the chambered round is not added to a new weapon, as the USP)" );
+	g = tf_carry::ForNewWeapon( 30, 90, 150, 180 );
+	Check( g.loaded == 30 && g.reserveAdded == 30, "ForNewWeapon: FAMAS with 150 held -> 30 loaded + 30 (capped at 180)" );
+	Check( 180 / FAMASG2_MAX_CLIP == 6 && FAMASG2_DEFAULT_CARRY / FAMASG2_MAX_CLIP == 3, "P12m: MaxCarry 180 = 6 magazines of 30, DefaultCarry 90 = 3 magazines (kept)" );
+	// the chamber (P11f): a tactical reload gives 30 + 1, an empty reload 30
+	Check( tf_reload::ReloadTarget( FAMASG2_MAX_CLIP, FAMASG2_CHAMBER, 20 ) == 31 && tf_reload::ReloadTarget( FAMASG2_MAX_CLIP, FAMASG2_CHAMBER, 0 ) == 30
+		&& tf_reload::ReloadTarget( FAMASG2_MAX_CLIP, FAMASG2_CHAMBER, 31 ) == 31, "FAMAS chamber: reload target 31 with rounds left, 30 from empty" );
+	Check( tf_reload::RoundsToLoad( FAMASG2_MAX_CLIP, FAMASG2_CHAMBER, 20, 90 ) == 11 && tf_reload::RoundsToLoad( FAMASG2_MAX_CLIP, FAMASG2_CHAMBER, 0, 90 ) == 30
+		&& tf_reload::RoundsToLoad( FAMASG2_MAX_CLIP, FAMASG2_CHAMBER, 20, 5 ) == 5, "FAMAS chamber: rounds to load 11 from 20, 30 from empty, limited by the reserve" );
+	Check( !tf_reload::CanReload( FAMASG2_MAX_CLIP, FAMASG2_CHAMBER, 31, 90 ) && tf_reload::CanReload( FAMASG2_MAX_CLIP, FAMASG2_CHAMBER, 30, 90 )
+		&& !tf_reload::CanReload( FAMASG2_MAX_CLIP, FAMASG2_CHAMBER, 0, 0 ), "FAMAS chamber: no reload at 31, a reload at 30 (adds the chambered round), none without reserve" );
+	Check( tf_carry::ForDuplicate( 90, 100, 180 ) == 80 && tf_carry::ForDuplicate( 90, 180, 180 ) == 0, "ForDuplicate: FAMAS second copy -> reserve capped at 180, none at the cap" );
+
+	// bullets
+	const tf_ballistics::BulletDef *n = tf_ballistics::GetBulletDef( BULLET_PLAYER_556NATO ), *b = tf_ballistics::GetBulletDef( BULLET_PLAYER_556NATO_BURST );
+	Check( n && b && n->baseDamage == 30 && b->baseDamage == 34 && Near( n->rangeModifier, 0.96f ) && Near( b->rangeModifier, 0.96f ) && Near( n->maxDistance, 8192.0f ) && Near( b->maxDistance, 8192.0f ),
+		"bullets: 556NATO 30 and burst 34, range modifier 0.96, distance 8192" );
+	if( n && b )
+	{
+		Check( tf_ballistics::DamageAtDistance( *n, 0.0f ) == 30 && tf_ballistics::DamageAtDistance( *n, 500.0f ) == 28 && tf_ballistics::DamageAtDistance( *n, 1000.0f ) == 27
+			&& tf_ballistics::DamageAtDistance( *n, 2000.0f ) == 25 && tf_ballistics::DamageAtDistance( *n, 3000.0f ) == 23, "556NATO damage at 0 / 500 / 1000 / 2000 / 3000 u: 30 / 28 / 27 / 25 / 23" );
+		Check( tf_ballistics::DamageAtDistance( *b, 0.0f ) == 34 && tf_ballistics::DamageAtDistance( *b, 500.0f ) == 32 && tf_ballistics::DamageAtDistance( *b, 1000.0f ) == 31
+			&& tf_ballistics::DamageAtDistance( *b, 2000.0f ) == 28 && tf_ballistics::DamageAtDistance( *b, 3000.0f ) == 26, "burst damage at 0 / 500 / 1000 / 2000 / 3000 u: 34 / 32 / 31 / 28 / 26" );
+		Check( (int)( tf_ballistics::DamageAtDistance( *n, 0.0f ) * tf_ballistics::PlayerHitgroupMultiplier( tf_ballistics::kHitHead )) == 120, "556NATO head shot x4 -> 120" );
+	}
+	Check( BULLET_PLAYER_12GAUGE == 12 && BULLET_PLAYER_556NATO == 13 && BULLET_PLAYER_556NATO_BURST == 14, "Bullet enum: the older values keep their numbers, the 5.56 bullets are appended (13, 14)" );
+
+	// armoury item 20
+	using namespace tf_armoury;
+	const ItemMap *f = Find( 20 );
+	Check( f && !strcmp( f->classname, "weapon_famasg2" ) && !strcmp( f->worldModel, TF_WEAPON_MODEL( FAMASG2_CODE, "w" )) && !strcmp( f->csName, "FAMAS" ), "armoury: Find( 20 ) -> weapon_famasg2, its w_ model, FAMAS" );
+	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
+	Check( r == e && Find( 19 ) == NULL && Find( 21 ) == NULL && Find( 30 ) == NULL, "armoury: item 20 links to the registry row; 19, 21 and 30 stay unmapped" );
+	Check( tf_armoury::Count() == 5 && tf_armoury::At( 4 ).item == 20 && kQuantity == 1, "armoury: item 20 is the last row; quantity 1 (the count key is ignored)" );
+	const int kPrimary = (int)tf_loadout::Slot::Primary;
+	Check( Decide( 1, kPrimary, false, 0, false ) == TouchResult::TakeWeapon, "armoury FAMAS: primary free -> TakeWeapon" );
+	Check( Decide( 1, kPrimary, true, 0, false ) == TouchResult::TakeAmmo, "armoury FAMAS: FAMAS held -> TakeAmmo" );
+	Check( Decide( 1, kPrimary, true, 0, true ) == TouchResult::RefuseAtCap, "armoury FAMAS: reserve at 180 (6 magazines of 30) -> RefuseAtCap" );
+	Check( Decide( 1, kPrimary, false, 1, false ) == TouchResult::RefuseSlotFull, "armoury FAMAS: another primary held -> RefuseSlotFull" );
+	Check( Decide( 0, kPrimary, false, 0, false ) == TouchResult::Empty, "armoury FAMAS: nothing left -> Empty" );
 }
 
 static void TestShells( void )
@@ -1100,11 +1182,11 @@ static void TestArmoury( void )
 		"Find: world models are the weapons' own w_ models" );
 	bool others = true;
 	for( int i = -1; i <= 40; i++ )
-		if( i != 10 && i != 11 && i != 25 && i != 29 && Find( i ))
+		if( i != 10 && i != 11 && i != 25 && i != 29 && i != 20 && Find( i ))	/* P12o-B: item 20 is the FAMAS (the same row-7 change; not listed in D 8.1, flagged in the PR) */
 			others = false;
 	Check( others && !Find( 99 ) && !Find( 0 ) && !Find( 14 ) && !Find( 15 ) && !Find( 16 ) && !Find( 17 ) && !Find( 18 ) && !Find( 19 ),
 		"Find: every other value -1..40 and 99 (CS weapons, grenades, armour, shield) -> nullptr" );
-	Check( tf_armoury::Count() == 4 && tf_armoury::At( 0 ).item == 10 && tf_armoury::At( 3 ).item == 29, "Count 4, At" );
+	Check( tf_armoury::Count() == 5 && tf_armoury::At( 0 ).item == 10 && tf_armoury::At( 3 ).item == 29 && tf_armoury::At( 4 ).item == 20, "Count 5, At( 4 ) is item 20" );	// P12o-B (approved, D 8.1 row 7)
 	const tf_weapon_registry::WeaponEntry *ra = tf_weapon_registry::FindByClassname( a->classname ), *rm = tf_weapon_registry::FindByClassname( m->classname ),
 		*ru = tf_weapon_registry::FindByClassname( u->classname ), *rc = tf_weapon_registry::FindByClassname( c->classname );
 	Check( ra && ra->weaponId == 18 && rm && rm->weaponId == 21 && ru && ru->weaponId == 16 && rc && rc->weaponId == 26,
@@ -1192,6 +1274,7 @@ static void WeaponsSelfTest_f( void )
 	TestPelletSeeds();
 	TestShotgunReload();
 	TestArmoury();
+	TestFamasG2();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

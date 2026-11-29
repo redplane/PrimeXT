@@ -27,6 +27,11 @@ float QuantizeAngle( float deg );		// nearest multiple of kAngleStep (exact floa
 Kick Start( const KickDef &d, float unitRandom );	// pitch = QuantizeAngle( d.pitch ), yaw = QuantizeAngle( clamp( unitRandom, -1, 1 ) * d.yawMax )
 bool Active( const Kick &k );			// pitch != 0 || yaw != 0
 void Offset( const KickDef &d, const Kick &k, float t, float &pitch, float &yaw );	// k * Shape( d, t )
+// P12o-B: the CS KickBack ([RGD] weapons.cpp KickBack, used by wpn_famas.cpp:192-207). shots = the counted shots INCLUDING this one.
+// Pure; unitRandomFlip in [0, 1) comes from the shot's seed, so the client and the server agree. direction: 1 = +yaw, 0 = -yaw (CS m_iDirection).
+struct CsKickParams { float upBase, latBase, upMod, latMod, upMax, latMax; int dirChange; };
+void CsKickBack( const CsKickParams &p, int shots, float unitRandomFlip, float &punchX, float &punchY, int &direction );
+
 inline uint32_t KickSeed( uint32_t seed ) { return seed + 5u; }	// after tf_pellets::Seed( seed, 1, 1..4 ) = seed + 1..4
 
 }

@@ -26,6 +26,8 @@ GNU General Public License for more details.
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
 #include "weapons/m3.h"
+#include "weapons/famas_g2.h"
+#include "hud_firemode.h"
 #include "weapons/tf_scope.h"
 #include "weapons/tf_dev_primary.h"
 #include <cstring>
@@ -253,6 +255,8 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 	}
 	else if (weapon->m_iId == WEAPON_M3)
 		weapon->As<CM3WeaponContext>()->m_fReloadInterrupt = data.iuser3;	// P12d: the reload interrupt flag
+	else if (weapon->m_iId == WEAPON_FAMASG2)
+		weapon->As<CFamasG2WeaponContext>()->m_iKickDirection = data.iuser3;	// P12o-B: the CS kick direction
 }
 
 void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapon, local_state_t *to)
@@ -280,6 +284,8 @@ void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapo
 	}
 	else if (weapon->m_iId == WEAPON_M3)
 		data.iuser3 = weapon->As<CM3WeaponContext>()->m_fReloadInterrupt;	// P12d: the reload interrupt flag
+	else if (weapon->m_iId == WEAPON_FAMASG2)
+		data.iuser3 = weapon->As<CFamasG2WeaponContext>()->m_iKickDirection;	// P12o-B: the CS kick direction
 }
 
 void CWeaponPredictingContext::HandlePlayerSpawnDeath(local_state_t *to, CBaseWeaponContext *weapon)
@@ -324,6 +330,9 @@ CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID
 				break;
 			case WEAPON_M3:
 				m_weaponsState[weaponID] = std::make_unique<CM3WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+				break;
+			case WEAPON_FAMASG2:
+				m_weaponsState[weaponID] = std::make_unique<CFamasG2WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
 				break;
 			case WEAPON_COLTPYTHON:
 				m_weaponsState[weaponID] = std::make_unique<CColtPythonWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
@@ -396,6 +405,7 @@ void CWeaponPredictingContext::CaptureAccuracySample(const local_state_t *to, co
 	s.sampleTime = gEngfuncs.GetClientTime();
 	s.lastShotSpread = weapon->m_flLastShotSpread;
 	s.shotCounter = weapon->m_uShotCounter;
+	s.triggerMode = weapon->GetTriggerMode();	// P12o-B: a Rifle profile picks the spread tier by the firing mode
 }
 
 void TF_NoteViewMovement(const float *simvel, int onground)
@@ -452,6 +462,7 @@ bool GetLocalAccuracySample(LocalAccuracySample &out)
 	out.predicted = false;
 	out.sampleTime = g_msgSample.time;
 	out.lastShotSpread = g_msgSample.lastShotSpread;
+	out.triggerMode = HUD_FireModeFor(g_msgSample.weaponId);	// P12o-B: the last TFTrigger value (cl_lw 0)
 	return true;
 }
 
@@ -464,7 +475,10 @@ float LocalNextSpread(const LocalAccuracySample &s, double now)
 	double dt = now - s.sampleTime;
 	if (dt > 0.0)
 		tf_accuracy::AdvanceAge(st, (float)dt);
-	return tf_accuracy::NextSpread(*s.profile, tf_scope::AccuracyMode(s.weaponId, s.secondaryHeld, s.zoomed), st, s.movement);
+	const tf_accuracy::FireMode mode = ( s.profile->kind == tf_accuracy::ProfileKind::Rifle )
+		? tf_accuracy::ModeForTrigger(*s.profile, s.triggerMode)	// P12o-B: the FAMAS: Full-Auto -> Secondary, else Primary
+		: tf_scope::AccuracyMode(s.weaponId, s.secondaryHeld, s.zoomed);
+	return tf_accuracy::NextSpread(*s.profile, mode, st, s.movement);
 }
 
 bool TF_GetViewVelocity(Vector &out)

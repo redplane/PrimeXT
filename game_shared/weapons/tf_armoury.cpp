@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m3.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
+#include "weapons/famas_g2.h"
 #include "weapons/tf_loadout.h"
 #include <stdio.h>
 #include <string.h>
@@ -26,6 +27,7 @@ const ItemMap kItems[] = {
 	{ 11, "weapon_m3",         TF_WEAPON_MODEL( M3_CODE, "w" ),          "M3" },
 	{ 25, "weapon_hkusp",      TF_WEAPON_MODEL( HKUSP_CODE, "w" ),       "USP" },
 	{ 29, "weapon_coltpython", TF_WEAPON_MODEL( COLTPYTHON_CODE, "w" ),  "Desert Eagle" },
+	{ 20, "weapon_famasg2",    TF_WEAPON_MODEL( FAMASG2_CODE, "w" ),     "FAMAS" },	// P12o-B: [RGD] weapons.h:101 ARMOURY_FAMAS (ReGameDLL numbering); appended so At( 0..3 ) keep their indices
 };
 constexpr int kItemCount = (int)( sizeof( kItems ) / sizeof( kItems[0] ));
 Tally g_mapTally;

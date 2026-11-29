@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
 #include "weapons/m3.h"
+#include "weapons/famas_g2.h"
 #include "weapons/tf_recoil.h"
 #include "seeded_random_generator.h"
 #include <math.h>
@@ -119,9 +120,9 @@ static void TestGetProfile( void )
 {
 	bool othersNull = true;
 	for( int i = 0; i < 32; i++ )
-		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && GetProfile( i ) != NULL )
+		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && GetProfile( i ) != NULL )
 			othersNull = false;
-	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 18 (AWP), 21 (M3) and 26 (Colt Python)" );
+	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 21 (M3) and 26 (Colt Python)" );
 	const Profile *usp = GetProfile( WEAPON_HKUSP );
 	Check( usp && usp->kind == ProfileKind::Pistol && !strcmp( usp->csName, "USP" ), "GetProfile 16 -> the USP, Pistol archetype" );
 	Check( GetProfile( -1 ) == NULL && GetProfile( MAX_WEAPONS ) == NULL, "GetProfile -1 and MAX_WEAPONS -> nullptr" );
@@ -890,6 +891,111 @@ static void TestM3Profile( void )
 	Check( Near( NextSpread( *m3, FireMode::Primary, s, STILL ), 0.0675f, 1e-6f ), "M3 spread is unchanged after 10 consumed shots (no widening, criterion 12)" );
 }
 
+// P12o-B: the Rifle kind (the CS rifle formula, FAMAS G2 profile)
+static void TestRifleKind( void )
+{
+	const Profile *f = GetProfile( WEAPON_FAMASG2 );
+	Check( f && f->kind == ProfileKind::Rifle && !strcmp( f->csName, "FAMAS" ), "GetProfile 17 -> the FAMAS, Rifle archetype" );
+	if( !f )
+		return;
+	Check( f->crosshair.gap == CrosshairGap::Spread, "FAMAS crosshair gap model is Spread (the P10b default)" );
+	State s;
+	ResetState( *f, s );
+	Check( s.shots == 0 && s.age == kAgeCap, "Rifle ResetState: no counted shots, rested" );
+	Check( Near( NextAccuracy( *f, s ), 0.2f, 1e-6f ), "Rifle NextAccuracy k=0 -> 0.2 (rested)" );
+	State k = s;
+	k.shots = 1; k.age = 0.0f;
+	Check( Near( NextAccuracy( *f, k ), 0.30465f, 1e-4f ), "Rifle NextAccuracy k=1 -> 0.3 + 1/215 = 0.30465" );
+	k.shots = 2;
+	Check( Near( NextAccuracy( *f, k ), 0.33721f, 1e-4f ), "Rifle NextAccuracy k=2 -> 0.33721" );
+	k.shots = 5;
+	Check( Near( NextAccuracy( *f, k ), 0.88140f, 1e-4f ), "Rifle NextAccuracy k=5 -> 0.88140" );
+	k.shots = 6;
+	Check( Near( NextAccuracy( *f, k ), 1.0f, 1e-6f ), "Rifle NextAccuracy k=6 -> 1.0 (capped)" );
+	k.shots = 15;
+	Check( Near( NextAccuracy( *f, k ), 1.0f, 1e-6f ), "Rifle NextAccuracy k=15 -> 1.0" );
+
+	// spread = offset + scale * acc
+	Check( Near( NextSpread( *f, FireMode::Primary, s, STILL ), 0.004f, 1e-5f ) && Near( NextSpread( *f, FireMode::Secondary, s, STILL ), 0.014f, 1e-5f ),
+		"Rifle spread, rested, standing: Primary (semi, burst) 0.004, Secondary (full-auto, +0.01) 0.014" );
+	Check( Near( NextSpread( *f, FireMode::Primary, s, DUCK ), 0.004f, 1e-5f ) && Near( NextSpread( *f, FireMode::Secondary, s, DUCK ), 0.014f, 1e-5f ),
+		"Rifle spread, rested, ducking: the same as standing" );
+	Check( Near( NextSpread( *f, FireMode::Primary, s, RUN ), 0.030f + 0.07f * 0.2f, 1e-5f ) && Near( NextSpread( *f, FireMode::Secondary, s, RUN ), 0.040f + 0.07f * 0.2f, 1e-5f ),
+		"Rifle spread, rested, at running speed: 0.030 + 0.07 acc (Secondary +0.01)" );
+	Check( Near( NextSpread( *f, FireMode::Primary, k, AIR ), 0.030f + 0.3f * 1.0f, 1e-5f ) && Near( NextSpread( *f, FireMode::Secondary, k, AIR ), 0.040f + 0.3f * 1.0f, 1e-5f ),
+		"Rifle spread in the air, k=15: 0.030 + 0.3 acc (Secondary +0.01)" );
+	k.shots = 1;
+	Check( Near( NextSpread( *f, FireMode::Primary, k, AIR ), 0.030f + 0.3f * 0.30465f, 1e-4f ), "Rifle spread in the air, k=1: 0.030 + 0.3 x 0.30465" );
+
+	// ModeForTrigger: the mode flags are Semi 1, Full-Auto 2, Burst 4
+	const Profile *usp = GetProfile( WEAPON_HKUSP );
+	Check( ModeForTrigger( *f, 2 ) == FireMode::Secondary && ModeForTrigger( *f, 1 ) == FireMode::Primary && ModeForTrigger( *f, 4 ) == FireMode::Primary
+		&& ModeForTrigger( *f, 0 ) == FireMode::Primary, "ModeForTrigger (Rifle): Full-Auto -> Secondary, Semi, Burst and none -> Primary" );
+	Check( usp && ModeForTrigger( *usp, 2 ) == FireMode::Primary && ModeForTrigger( *usp, 1 ) == FireMode::Primary, "ModeForTrigger (a non-Rifle profile): always Primary" );
+
+	// ConsumeShot: the Shots rule (k + 1 with the P10a decay, cap 15)
+	State c;
+	ResetState( *f, c );
+	const float first = ConsumeShot( *f, FireMode::Secondary, c, STILL );
+	Check( Near( first, 0.014f, 1e-5f ) && c.shots == 1 && c.age == 0.0f, "Rifle ConsumeShot: returns the pre-shot spread (0.014), shots 1, age 0" );
+	for( int i = 0; i < 20; i++ )
+		ConsumeShot( *f, FireMode::Secondary, c, STILL );
+	Check( c.shots == 15, "Rifle ConsumeShot: the shot count stops at the cap 15" );
+	c.shots = 10; c.age = 0.4f + 3.5f * 0.0225f;
+	Check( Near( NextAccuracy( *f, c ), 1.0f, 1e-4f ), "Rifle decay: 10 shots, 0.4 s + 3 steps later -> k = 7" );
+	c.shots = 10; c.age = 0.4f + 8.5f * 0.0225f;
+	Check( Near( NextAccuracy( *f, c ), 0.3f + 8.0f / 215.0f, 1e-4f ), "Rifle decay: 10 shots, 0.4 s + 8 steps later -> k = 2 (acc 0.3 + 8/215)" );
+	c.shots = 3; c.age = 10.0f;
+	Check( Near( NextAccuracy( *f, c ), 0.2f, 1e-6f ), "Rifle decay: fully decayed -> rested 0.2" );
+	AdvanceAge( c, 1.0f );
+
+	// the other profiles are not changed by the new kind
+	const Profile *awp = GetProfile( WEAPON_AWP ), *m3 = GetProfile( WEAPON_M3 ), *colt = GetProfile( WEAPON_COLTPYTHON );
+	State u;
+	ResetState( *usp, u );
+	Check( usp && awp && m3 && colt && Near( NextSpread( *usp, FireMode::Primary, u, STILL ), 0.1f * ( 1.0f - 0.92f ), 1e-5f ) && Near( NextSpread( *m3, FireMode::Primary, u, STILL ), 0.0675f, 1e-6f )
+		&& awp->kind == ProfileKind::Settle && colt->kind == ProfileKind::Pistol, "the USP, Colt, AWP and M3 profiles are unchanged by the Rifle kind (spot values)" );
+}
+
+// P12o-B: CS KickBack ([RGD] weapons.cpp KickBack, wpn_famas.cpp:192-207)
+static void TestCsKickBack( void )
+{
+	using namespace tf_recoil;
+	const CsKickParams stand = { 0.625f, 0.375f, 0.25f, 0.0125f, 3.5f, 2.25f, 8 };
+	float px = 0.0f, py = 0.0f;
+	int dir = 1;
+	CsKickBack( stand, 1, 0.9f, px, py, dir );
+	Check( Near( px, -0.625f, 1e-6f ) && Near( py, 0.375f, 1e-6f ) && dir == 1, "CsKickBack shots 1: up = upBase 0.625, side = latBase 0.375 (direction 1 = +yaw), no flip at 0.9" );
+	px = py = 0.0f; dir = 1;
+	CsKickBack( stand, 4, 0.9f, px, py, dir );
+	Check( Near( px, -( 4.0f * 0.25f + 0.625f ), 1e-6f ) && Near( py, 4.0f * 0.0125f + 0.375f, 1e-6f ), "CsKickBack shots 4 standing: up 4 x 0.25 + 0.625, side 4 x 0.0125 + 0.375" );
+	px = -3.4f; py = 2.2f; dir = 1;
+	CsKickBack( stand, 10, 0.9f, px, py, dir );
+	Check( Near( px, -3.5f, 1e-6f ) && Near( py, 2.25f, 1e-6f ), "CsKickBack clamps at -upMax and +latMax" );
+	px = 0.0f; py = -2.2f; dir = 0;
+	CsKickBack( stand, 10, 0.9f, px, py, dir );
+	Check( Near( py, -2.25f, 1e-6f ) && dir == 0, "CsKickBack direction 0 goes to -yaw and clamps at -latMax" );
+	px = py = 0.0f; dir = 1;
+	CsKickBack( stand, 1, 1.0f / 9.0f - 0.001f, px, py, dir );
+	Check( dir == 0, "CsKickBack flips the direction when unitRandom x ( dirChange + 1 ) < 1 (dirChange 8: below 1/9)" );
+	px = py = 0.0f; dir = 1;
+	CsKickBack( stand, 1, 1.0f / 9.0f + 0.001f, px, py, dir );
+	Check( dir == 1, "CsKickBack keeps the direction at and above 1/9" );
+	px = py = 0.0f; dir = 0;
+	CsKickBack( stand, 1, 0.0f, px, py, dir );
+	Check( dir == 1, "CsKickBack flips 0 -> 1 as well" );
+	float ax = 0.5f, ay = 0.25f, bx = 0.5f, by = 0.25f;
+	int da = 1, db = 1;
+	CsKickBack( stand, 3, 0.5f, ax, ay, da );
+	CsKickBack( stand, 3, 0.5f, bx, by, db );
+	Check( ax == bx && ay == by && da == db, "CsKickBack: the same inputs give the same outputs (prediction)" );
+	// the tier tables
+	// compared by value (a constexpr table has internal linkage, so its address differs between translation units)
+	Check( famasg2::KickFor( true, false, 100.0f ).upBase == 1.0f && famasg2::KickFor( false, false, 0.0f ).upBase == 1.25f
+		&& famasg2::KickFor( false, true, 50.0f ).upBase == 1.0f && famasg2::KickFor( true, true, 0.0f ).upBase == 0.575f
+		&& famasg2::KickFor( true, false, 0.0f ).upBase == 0.625f, "famasg2::KickFor: moving, then air, then ducking, else standing (CS order)" );
+}
+
 // P12n: the crosshair gap model is profile data
 static void TestCrosshairParams( void )
 {
@@ -961,6 +1067,8 @@ static void AccuracySelfTest_f( void )
 	TestAWPKick();
 	TestM3Profile();
 	TestCrosshairParams();
+	TestRifleKind();
+	TestCsKickBack();
 	gEngfuncs.Con_Printf( "tf_accuracy_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

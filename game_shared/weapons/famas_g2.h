@@ -1,0 +1,95 @@
+/*
+famas_g2.h - Tactical Force P12o-B: the FAMAS G2 weapon context (CS 1.6 FAMAS handling; Semi, Full-Auto and Burst)
+Primary slot (key 1), 30 round magazine of 5.56 NATO (a tf_ammo type) plus a chambered round (a tactical reload gives 30 + 1), no secondary fire (modes: switch_fire_mode).
+Values: [RGD] ReGameDLL_CS 1f16a7f25c14225931f8df1abc51f68d18ded839 wpn_famas.cpp / weapons.h / weapontype.h / weapons.cpp
+(cited per value); [human] marks Tactical Force decisions (architecture-design.md of P12o).
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#pragma once
+#include "weapon_context.h"
+#include "weapon_layer.h"
+#include "weapons/tf_weapon_assets.h"
+#include "weapons/tf_trigger_mode.h"
+#include "weapons/tf_shoot_anim.h"
+#include "weapons/tf_recoil.h"
+#include <memory>
+
+#define WEAPON_FAMASG2		17	// lowest free id >= 16 (CS 15 is in the HL range TF never reuses; m_iId is 5 bits in delta.lst)
+#define FAMASG2_CODE		"famas-g2"
+#define FAMASG2_CLASSNAME	weapon_famasg2
+#define FAMASG2_MAX_CLIP	30	// [human] 2026-11-29: 30 rounds (CS has 25, [RGD] weapontype.h:201)
+#define FAMASG2_DEFAULT_GIVE	30	// [human] 2026-11-29: a new FAMAS comes with a full 30 round magazine (CS 25, [RGD] weapontype.h:171)
+#define FAMASG2_DEFAULT_CARRY	90	// P12m pattern ([human] OQ-3): the reserve a new FAMAS brings = the CS limit, [RGD] weapontype.h:253 (3 magazines of 30; MaxCarry 180 = 6)
+#define FAMASG2_AMMO		"556nato"	// a tf_ammo name; the carry limit comes from the ammo table
+#define FAMASG2_WEIGHT		75	// [RGD] weapontype.h:232
+#define FAMASG2_CYCLE_TIME	0.0825f	// [RGD] wpn_famas.cpp:97-105 (Full-Auto; [human] OQ-11 the same for Semi)
+#define FAMASG2_BURST_DEF	tf_trigger::BurstDef{ 3, 0.05f, 0.10f, 0.55f }	// [RGD] wpn_famas.cpp:117, :213; weapons.cpp:815, :861-866
+#define FAMASG2_RELOAD_TIME	3.3f	// [RGD] weapons.h:2083 (the model's one reload sequence, reload_empty, is 3.23 s; used for the tactical reload too)
+#define FAMASG2_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp:1509 (CS DefaultDeploy); the draw animation is 1.0 s
+#define FAMASG2_DRY_DELAY	0.2f	// [RGD] wpn_famas.cpp:137
+#define FAMASG2_DISTANCE	8192.0f	// [RGD] wpn_famas.cpp:165-166
+#define FAMASG2_IDLE_AFTER_SHOT	1.1f	// [RGD] wpn_famas.cpp:190
+#define FAMASG2_IDLE_TIME	20.0f	// [RGD] wpn_famas.cpp:246
+#define FAMASG2_SPEED_PENALTY	10.0f	// 250 - [RGD] weapons.h:2082 FAMAS_MAX_SPEED 240
+#define FAMASG2_CHAMBER		true	// [human] 2026-11-29: a reload with a round loaded gives 30 + 1, from empty 30 (P11f flag, as the HK USP)
+#define FAMASG2_EJECTS_SHELLS	true
+#define FAMASG2_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto | tf_trigger::kBurst, tf_trigger::kFullAuto, FAMASG2_BURST_DEF }	// default = CS auto
+static_assert( tf_trigger::IsValidDef( FAMASG2_TRIGGER_MODES ), "P12o: the FAMAS mode table is valid" );
+#define FAMASG2_SHOOT_ANIM_TIME	tf_shoot_anim::FrameLength( 31, 30.0f )	// fire1-3: 31 frames at 30 fps; used only when the model cannot be read
+
+// Sequence order of the v_ model (= [RGD] weapons.h:2093-2101 famas_e: idle, reload, draw, shoot1-3)
+enum famasg2_e
+{
+	FAMASG2_IDLE = 0,
+	FAMASG2_RELOAD,
+	FAMASG2_DRAW,
+	FAMASG2_SHOOT1,
+	FAMASG2_SHOOT2,
+	FAMASG2_SHOOT3
+};
+
+namespace famasg2
+{
+// [RGD] wpn_famas.cpp:192-207 KickBack( up_base, lat_base, up_mod, lat_mod, up_max, lat_max, dir_change )
+constexpr tf_recoil::CsKickParams kKickMove = { 1.0f, 0.45f, 0.275f, 0.05f, 4.0f, 2.5f, 7 };	// speed2D > 0
+constexpr tf_recoil::CsKickParams kKickAir = { 1.25f, 0.45f, 0.22f, 0.18f, 5.5f, 4.0f, 5 };
+constexpr tf_recoil::CsKickParams kKickDuck = { 0.575f, 0.325f, 0.2f, 0.011f, 3.25f, 2.0f, 8 };
+constexpr tf_recoil::CsKickParams kKickStand = { 0.625f, 0.375f, 0.25f, 0.0125f, 3.5f, 2.25f, 8 };
+const tf_recoil::CsKickParams &KickFor( bool onGround, bool ducking, float speed2D );	// CS order: moving, air, ducking, standing
+}
+
+class CFamasG2WeaponContext : public CBaseWeaponContext
+{
+public:
+	CFamasG2WeaponContext() = delete;
+	CFamasG2WeaponContext( std::unique_ptr<IWeaponLayer> &&layer );
+	~CFamasG2WeaponContext() = default;
+
+	int iItemSlot() override { return 1; }	// server item-list index = HUD slot + 1 (as the AWP and the M3)
+	int GetItemInfo( ItemInfo *p ) const override;
+	bool Deploy() override;
+	void PrimaryAttack() override;
+	void SecondaryAttack() override {}	// none: the mode is switched with switch_fire_mode (T), never with the secondary attack
+	void FireBurstRound() override;
+	void Reload() override;
+	void WeaponIdle() override;
+	float FallbackShootAnimLength( int iAnim ) const override;
+	const char *EmptySound() const override;
+	float GetSpeedPenalty() const override { return FAMASG2_SPEED_PENALTY; }	// P11p hook -> 240
+
+	int m_iKickDirection;		// CS m_iDirection (0/1), networked in weapon_data_t.iuser3
+	uint16_t m_usFireFamasG2;
+
+private:
+	void FireRound( bool first );	// shared by PrimaryAttack (the first / every Semi and Full-Auto round) and FireBurstRound
+};
+
+template<>
+struct CBaseWeaponContext::AssignedWeaponID<CFamasG2WeaponContext> {
+	static constexpr int32_t value = WEAPON_FAMASG2;
+};
