@@ -295,14 +295,24 @@ held weapon's `GetSpeedPenalty()`, held between the walking floor **120** (`kMin
 
 `weapon_awp` (code `awp`, weapon ID 18) is a bolt-action sniper rifle in the Primary slot (key 1, `iSlot` 0, position 1; the dev primary is position 0). CS 1.6 values, each cited
 `[RGD] file:line` in `game_shared/weapons/awp.{h,cpp}` (ReGameDLL_CS `1f16a7f2`): 115 damage with 0.99x range falloff per 500 units (`BULLET_PLAYER_338MAG`, range 8192), a 1.45 s
-cycle, one shot per press, a -2 degree view punch, 10 rounds. Deviations: a 2.9 s reload (the animation is 2.96 s, CS 2.5 s) that always fills to 10 (`AWP_CHAMBER` false, P11f), and no
+cycle, one shot per press, 10 rounds. The view kick and the spread are P12g's (see the Kick and Spread bullets below), not CS's. Deviations: a 2.9 s reload (the animation is 2.96 s, CS 2.5 s) that always fills to 10 (`AWP_CHAMBER` false, P11f), and no
 wall penetration (CS: 3; TF bullets stop at the first surface). One big rifle shell (`models/ammo/338mag/shell_338mag.mdl`) is ejected 0.55 s after the shot
 (`client/tf_delayed_shells.{h,cpp}`, the shell flag of P11h). The ammo is `338mag` (ID 18, carry 30, `ammo_338mag` gives 10).
 - **Scope data** is one row in `game_shared/weapons/tf_scope.cpp` (`{ WEAPON_AWP, 40, hideHipCrosshair, hideViewModelZoomed, resumeAfterShot, blurTapPx }`); nothing else keys on the weapon ID.
 - **Zoom.** Secondary attack toggles ONE level (FOV 40), +0.3 s, click `weapons/awp/zoom_awp.wav`. A scoped shot drops the zoom and `m_fResumeZoom` (networked in `weapon_data_t.iuser3`)
   brings it back when the next shot is allowed (`CBaseWeaponContext::ItemPostFrameBegin`). Reload, holster, drop and death end it. A dry fire keeps it.
-- **Spread.** Scoped = the Primary tiers of the Fixed `kAWP` profile (stand 0.001, duck 0, move 0.25, air 0.85, blended by speed), unscoped = the Secondary tiers = scoped + 0.08
-  (`tf_scope::AccuracyMode`; the readout and the crosshair use it too).
+- **Spread (P12g, human 2026-11-29).** The AWP is the one `Settle` profile of `tf_accuracy` (`kAWP`). Accuracy = 1 - spread / 0.25 (`kAccuracyRefSpread`, `AccuracyFromSpread`), so spread = 0.25 x (1 - accuracy).
+  Scoped, on the ground, best (settled) / worst (the shot fired the moment the bolt allows): crouched still 98 % / 95 % = 0.0050 / 0.0125, standing still 98 % / 92 % = 0.0050 / 0.0200, moving at 150 u/s
+  or faster 85 % / 70 % = 0.0375 / 0.0750, blended linearly by speed between 10 and 150 u/s (`MoveBlend`; no separate walk tier). Settle = clamp(( age - 1.45 s ) / 1.0 s, 0, 1) with `age` the time since the last
+  shot (`State::age`, networked in `weapon_data_t.fuser4`): worst until the bolt ends, fully settled 2.45 s after the shot. The clock runs while the rifle is holstered or reloading (`ResetState` keeps
+  `age` for this kind), so a quick switch does not settle it; a newly obtained AWP (spawn, give, armoury, pick-up through `MarkRested`) is settled. Unscoped = the scoped value + 0.08 at every stance,
+  speed and settle (`tf_scope::AccuracyMode` picks the tier; the readout and the crosshair use it too). In the air 0.85 scoped and 0.93 unscoped, with no settle. `tf_spread_log` / `tf_spread_debug` print
+  `TFSPREAD ... tier= acc= (A1) ... settle=` for it; the readout shows `settle` and the accuracy of the next shot.
+- **Kick (P12g).** Every real shot (scoped or not, never a dry fire) kicks the view 8 degrees up plus up to 1.5 degrees left or right (the yaw comes from the shot's seed + 5, quantised to 1/128 degree, so
+  the client and the server agree). `game_shared/weapons/tf_recoil.{h,cpp}` is the pure curve: an ease-out rise to the peak in 0.03 s, then (1 - u)^2 down to exactly 0 at 1.40 s, before the 1.45 s bolt
+  ends (the next shot is never offset). `CAWPWeaponContext::UpdateKick` SETS `punchangle` (pitch and yaw; the roll is kept) from that curve each frame, so a prediction re-run cannot stack the kick; the kick
+  amplitudes travel in `weapon_data_t.fuser3` (pitch) and `fuser2` (yaw). Holster, deploy and reload clear the kick (the engine's `PM_DropPunchAngle` takes the rest down). The scoped shot still unzooms at the shot.
+  `tf_spread_log 1` / `tf_spread_debug 1` print `TFKICK <side> start|t=|end` lines.
 - **Speed (P11p rule).** `GetSpeedPenalty()` is 40 (210) and 100 zoomed (150), derived from the (predicted) FOV.
 - **Overlay.** While the zoomed FOV is shown (`TF_ScopeOverlayActive`: alive, not observing, the weapon has a scope row) `CHudSniperScope::DrawOverlay` (called by `CHud::Redraw` BEFORE the `hud_draw`
   check, so it ignores `hud_draw` and every other display setting; the rest of the HUD obeys `hud_draw` and is drawn after it) draws a round view (black outside a circle of radius = screen height / 2, over the

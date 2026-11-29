@@ -43,7 +43,8 @@ void ScopeLog( bool runs, const char *what, float fov )
 
 CAWPWeaponContext::CAWPWeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
 	CBaseWeaponContext( std::move( layer ), AWP_CHAMBER, AWP_EJECTS_SHELLS ),
-	m_fResumeZoom( 0 )
+	m_fResumeZoom( 0 ),
+	m_kick{ 0.0f, 0.0f }
 {
 	m_iDefaultAmmo = AWP_DEFAULT_GIVE;
 	m_iId = WEAPON_AWP;
@@ -90,6 +91,7 @@ bool CAWPWeaponContext::Deploy()
 		return false;
 
 	m_fResumeZoom = 0;
+	m_kick = tf_recoil::Kick{ 0.0f, 0.0f };	// P12g: a redeployed AWP never resumes an old kick
 	// [RGD] wpn_awp.cpp Deploy: next primary +1.45 s, next secondary +1.0 s. The FOV is untouched (Holster left it at 0).
 	const float now = m_pLayer->GetWeaponTimeBase( UsePredicting());
 	m_pLayer->SetPlayerNextAttackTime( now + AWP_DEPLOY_SECONDARY );	// the draw animation is 1.03 s; the scope may be used after it
@@ -101,6 +103,7 @@ bool CAWPWeaponContext::Deploy()
 
 void CAWPWeaponContext::Holster()
 {
+	m_kick = tf_recoil::Kick{ 0.0f, 0.0f };	// P12g: the leftover punch decays by the engine's normal rule
 	if( IsZoomed())
 		ScopeLog( m_pLayer->ShouldRunFuncs(), "zoom=0 (holster)", 0.0f );
 	m_pLayer->SetPlayerFOV( 0.0f );
@@ -108,8 +111,47 @@ void CAWPWeaponContext::Holster()
 	CBaseWeaponContext::Holster();
 }
 
+// P12g: while a kick runs, SET the view punch from the curve of the time since the shot (the shared accuracy clock). Setting, not
+// adding, so a prediction re-run or a server correction cannot stack the kick. The roll (landing punch) is left alone.
+void CAWPWeaponContext::UpdateKick()
+{
+	if( !tf_recoil::Active( m_kick ))
+		return;
+
+	const float t = m_accuracy.age;
+	Vector punch = m_pLayer->GetPlayerPunchangle();
+	const bool log = m_pLayer->ShouldRunFuncs() && SpreadLogOn();
+	char line[160];
+#ifdef CLIENT_DLL
+	const char *side = "client";
+#else
+	const char *side = "server";
+#endif
+	if( t >= AWP_KICK_TIME )
+	{
+		punch.x = punch.y = 0.0f;
+		m_kick = tf_recoil::Kick{ 0.0f, 0.0f };
+		if( log )
+		{
+			sprintf_s( line, sizeof( line ), "TFKICK %s end t=%.3f\n", side, t );
+			SpreadLogLine( line );
+		}
+	}
+	else
+	{
+		tf_recoil::Offset( awp::kKick, m_kick, t, punch.x, punch.y );
+		if( log )
+		{
+			sprintf_s( line, sizeof( line ), "TFKICK %s t=%.3f pitch=%.3f yaw=%.3f\n", side, t, punch.x, punch.y );
+			SpreadLogLine( line );
+		}
+	}
+	m_pLayer->SetPlayerPunchangle( punch );
+}
+
 void CAWPWeaponContext::ItemPostFrameBegin()
 {
+	UpdateKick();
 	// resume the zoom once the bolt cycle is over (CS m_bResumeZoom). Reload, holster and deploy clear the flag.
 	if( m_fResumeZoom && CanAttack( m_flNextPrimaryAttack ))
 	{
@@ -195,7 +237,20 @@ void CAWPWeaponContext::PrimaryAttack()
 	params.bparam1 = 0;
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
-	m_pLayer->AddPlayerPunchangle( AWP_PUNCH_X, 0.0f, 0.0f );	// [RGD] wpn_awp.cpp:195
+	// P12g A7: the kick comes after the bullet, so it never moves the shot that caused it. The yaw is drawn from the shot's seed
+	// (same on both sides) and quantised to the networking step.
+	m_kick = tf_recoil::Start( awp::kKick, m_pLayer->GetRandomFloat( tf_recoil::KickSeed( seed ), -1.0f, 1.0f ));
+	if( m_pLayer->ShouldRunFuncs() && SpreadLogOn() )
+	{
+		char line[160];
+#ifdef CLIENT_DLL
+		sprintf_s( line, sizeof( line ), "TFKICK client start pitch=%.3f yaw=%.3f seed=%u\n", m_kick.pitch, m_kick.yaw, (unsigned)seed );
+#else
+		sprintf_s( line, sizeof( line ), "TFKICK server start pitch=%.3f yaw=%.3f seed=%u\n", m_kick.pitch, m_kick.yaw, (unsigned)seed );
+#endif
+		SpreadLogLine( line );
+	}
+	UpdateKick();	// writes the t = 0 value (0 degrees); the peak follows within 0.03 s
 
 	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 2.0f;	// [RGD] wpn_awp.cpp
 }
@@ -241,6 +296,7 @@ void CAWPWeaponContext::Reload()
 		ScopeLog( m_pLayer->ShouldRunFuncs(), "zoom=0 (reload)", 0.0f );
 	}
 	m_fResumeZoom = 0;
+	m_kick = tf_recoil::Kick{ 0.0f, 0.0f };	// P12g: the engine's punch decay takes the rest of the kick down smoothly
 	DefaultReload( AWP_MAX_CLIP, AWP_RELOAD, AWP_RELOAD_TIME );
 }
 

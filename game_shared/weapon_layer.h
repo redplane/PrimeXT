@@ -113,6 +113,8 @@ public:
 	virtual Vector GetPlayerVelocity() = 0;
 	virtual void SetPlayerVelocity(Vector value) = 0;
 	virtual void AddPlayerPunchangle(float pitch, float yaw, float roll) = 0;
+	virtual Vector GetPlayerPunchangle() = 0;		// P12g
+	virtual void SetPlayerPunchangle(Vector value) = 0;	// P12g: replaces the punch (AddPlayerPunchangle adds)
 
 	// miscellaneous things
 	virtual float GetWeaponTimeBase(bool usePredicting) = 0;

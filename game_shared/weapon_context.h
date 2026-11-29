@@ -139,6 +139,8 @@ public:
 	std::unique_ptr<IWeaponLayer> m_pLayer;
 
 protected:
+	static bool SpreadLogOn();			// P12g: tf_spread_log (server) / tf_spread_debug (client)
+	static void SpreadLogLine( const char *line );
 	// P11h: every fire event goes through this. It writes the shell flag into params.bparam2, then plays the event
 	// (only when m_pLayer->ShouldRunFuncs()).
 	void PlaybackFireEvent( WeaponEventParams &params );

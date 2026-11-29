@@ -112,5 +112,5 @@ void LinkUserMessages()
 	gmsgSetupBones = REG_USER_MSG("SetupBones", -1);
 	gmsgPostFxSettings = REG_USER_MSG("PostFxSettings", -1);
 	gmsgTFRadar = REG_USER_MSG("TFRadar", -1);
-	gmsgTFAccuracy = REG_USER_MSG("TFAccuracy", 6);
+	gmsgTFAccuracy = REG_USER_MSG("TFAccuracy", 8);
 }

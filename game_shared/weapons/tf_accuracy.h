@@ -24,7 +24,9 @@ Adding a weapon's accuracy profile (documentation only, nothing here is compiled
    after the empty/underwater/clip checks and pass it to FireBullets, then `NoteShotResult( dir )`.
 Archetypes (ProfileKind): Pistol = Glock/Desert Eagle formula (accuracy recovers with time, each shot costs
 `window * rate`); Shots = MP5/rifle formula (shots-fired counter, acc = min(base + k^2 / divisor, accMax),
-decays after decayDelay, one shot per decayStep); Fixed = constant cone per tier, no sustained term.
+decays after decayDelay, one shot per decayStep); Fixed = constant cone per tier, no sustained term;
+Settle (P12g, the AWP) = a settled tier and a worst tier (right after a shot) blended by the time since the last shot:
+the worst value until `holdTime`, then linearly to the settled value over `settleTime`. The clock survives holster/deploy/reload.
 To keep an exact HL cone at rest on a Pistol profile, use base = cone / ( 1 - accMax ) with ( 1 - accMax ) a power of two (see kColtPython).
 Hypothetical Colt M1911 (a Pistol archetype, CS USP-like numbers; the values are an example, not a CS source):
 	constexpr Profile kM1911 = {
@@ -41,11 +43,24 @@ Hypothetical M4A1 (Shots archetype): { ProfileKind::Shots, { 0.4f, 0.07f, 0.02f,
 namespace tf_accuracy
 {
 
-enum class ProfileKind { Pistol, Shots, Fixed };
+enum class ProfileKind { Pistol, Shots, Fixed, Settle };
 enum class FireMode { Primary, Secondary };
 
 // Spread bases per movement tier. Multiplied by the accuracy term (Fixed kind: used as is).
 struct Tier { float air, move, duck, stand; };
+
+// P12g Settle kind: the spread blends from `worst` (settle 0, right after a shot) to the settled tier (Profile::primary /
+// ::secondary, settle 1). Settle = clamp(( age - holdTime ) / settleTime, 0, 1). Speed blend: still tier at or below
+// stillSpeed, moving tier at or above moveSpeed, linear between (replaces SpeedBlend for this kind only).
+struct SettleParams
+{
+	Tier worstPrimary;		// scoped, settle 0
+	Tier worstSecondary;		// unscoped, settle 0
+	float holdTime;			// s after a shot during which settle stays 0 (AWP: AWP_CYCLE_TIME 1.45)
+	float settleTime;		// s for settle 0 -> 1 (AWP: 1.0)
+	float stillSpeed;		// u/s (AWP: 10)
+	float moveSpeed;		// u/s (AWP: 150)
+};
 
 struct Profile
 {
@@ -58,6 +73,7 @@ struct Profile
 	float shotsDivisor, shotsBase, shotsAccMax, decayDelay, decayStep;
 	int shotsCap;
 	const char *csName;	// readout and logs
+	SettleParams settle;	// P12g: Settle kind only. Last member, so every existing initializer stays valid (zero-filled)
 };
 
 struct Movement { bool onGround; bool ducking; float speed2D; };
@@ -67,6 +83,8 @@ struct State { float accuracy; int shots; float age; };
 
 constexpr float kRunRef = 250.0f;	// CS pistol/MP5 max speed, [RGD] weapons.h *_MAX_SPEED
 constexpr float kAgeCap = 10.0f;
+constexpr float kAccuracyRefSpread = 0.25f;	// P12g A1: spread of 0 % accuracy (CS scoped AWP moving spread)
+constexpr float SpreadForAccuracy( float acc ) { return kAccuracyRefSpread * ( 1.0f - acc ); }	// A1
 
 const Profile *GetProfile( int weaponId );	// nullptr = not a bullet weapon (behaviour unchanged)
 #ifdef TF_DEV_TESTS
@@ -81,5 +99,10 @@ float ConsumeShot( const Profile &p, FireMode m, State &s, const Movement &mv );
 void AdvanceAge( State &s, float seconds );	// non-positive ignored, clamped to kAgeCap
 float Quantize( float accuracy );	// round to 0.001
 const char *TierName( const Movement &mv );	// "air" | "move" | "walk" | "duck" | "stand"
+float AccuracyFromSpread( float spread );	// P12g A1: 1 - spread / 0.25, clamped to [0, 1] (air spreads read 0)
+float Settle( const Profile &p, const State &s );	// Settle kind: ( age - holdTime ) / settleTime clamped; every other kind: 1
+float MoveBlend( const Profile &p, float speed2D );	// Settle kind: ( speed - stillSpeed ) / ( moveSpeed - stillSpeed ) clamped; else SpeedBlend
+void MarkRested( State &s );	// age = kAgeCap: a newly obtained weapon (pick-up). The next shot is the rested one
+const char *TierNameFor( const Profile &p, const Movement &mv );	// TierName using MoveBlend
 
 }

@@ -58,17 +58,21 @@ constexpr Profile kColtPython = {
 	"Colt Python"
 };
 
-// AWP (P11o). Fixed archetype: a constant cone per tier, no sustained term. [RGD] wpn_awp.cpp:97-116 PrimaryAttack, scoped values:
-// in the air 0.85; above 140 u/s 0.25; above 10 u/s 0.1; ducking 0.0; standing 0.001. TF blends standing/ducking -> moving by SpeedBlend (1..250 u/s)
-// instead of CS's steps (the deviation every P10a weapon has). Unscoped (Secondary tiers) = scoped + 0.08, [RGD] wpn_awp.cpp:133-137
-// (tf_scope::AccuracyMode picks Primary when zoomed, Secondary otherwise).
+// AWP (P11o, reworked by P12g). Settle archetype (human, 2026-11-29): accuracy = 1 - spread / 0.25 (A1), so spread = 0.25 * ( 1 - accuracy ).
+// Scoped, on the ground (best = settled, worst = right after a shot, A2/A3): crouched 98 % / 95 %, standing 98 % / 92 %, moving at 150 u/s
+// or faster 85 % / 70 %. In the air 0.85 whatever the settle (A6; [RGD] wpn_awp.cpp:97 value kept). Unscoped (Secondary tiers) = scoped + 0.08,
+// [RGD] wpn_awp.cpp:133-137 (tf_scope::AccuracyMode picks Primary when zoomed, Secondary otherwise), at every stance, speed and settle (A5).
+constexpr Tier AddTier( const Tier &t, float d ) { return { t.air + d, t.move + d, t.duck + d, t.stand + d }; }
+constexpr Tier kAWPBest = { 0.85f, SpreadForAccuracy( 0.85f ), SpreadForAccuracy( 0.98f ), SpreadForAccuracy( 0.98f ) };
+constexpr Tier kAWPWorst = { 0.85f, SpreadForAccuracy( 0.70f ), SpreadForAccuracy( 0.95f ), SpreadForAccuracy( 0.92f ) };
 constexpr Profile kAWP = {
-	ProfileKind::Fixed,
-	{ 0.85f, 0.25f, 0.0f, 0.001f },	// primary (scoped): air, moving, ducking, standing
-	{ 0.93f, 0.33f, 0.08f, 0.081f },	// secondary (unscoped): + 0.08
+	ProfileKind::Settle,
+	kAWPBest,				// primary (scoped, settled): air, moving, ducking, standing
+	AddTier( kAWPBest, AWP_UNSCOPED_ADD ),	// secondary (unscoped, settled)
 	0.0f, 0.0f, 0.0f, 0.0f,
 	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
-	"AWP"
+	"AWP",
+	{ kAWPWorst, AddTier( kAWPWorst, AWP_UNSCOPED_ADD ), AWP_SETTLE_HOLD, AWP_SETTLE_TIME, AWP_STILL_SPEED, AWP_MOVE_SPEED }
 };
 
 // M3 (P12d). Fixed archetype, the P10a shotgun numbers: [RGD] wpn_m3.cpp:3 M3_CONE_VECTOR 0.0675, no state term and no sustained term
@@ -154,9 +158,34 @@ void ResetState( const Profile &p, State &s )
 {
 	s.accuracy = 0.0f;
 	s.shots = 0;
-	s.age = kAgeCap;
+	if( p.kind != ProfileKind::Settle )
+		s.age = kAgeCap;	// P12g A10: a Settle weapon keeps its clock through holster, deploy and reload
 	if( p.kind == ProfileKind::Pistol )
 		s.accuracy = p.accMax;
+}
+
+void MarkRested( State &s )
+{
+	s.age = kAgeCap;
+}
+
+float Settle( const Profile &p, const State &s )
+{
+	if( p.kind != ProfileKind::Settle )
+		return 1.0f;
+	return Clampf(( s.age - p.settle.holdTime ) / p.settle.settleTime, 0.0f, 1.0f );
+}
+
+float MoveBlend( const Profile &p, float speed2D )
+{
+	if( p.kind != ProfileKind::Settle )
+		return SpeedBlend( speed2D );
+	return Clampf(( speed2D - p.settle.stillSpeed ) / ( p.settle.moveSpeed - p.settle.stillSpeed ), 0.0f, 1.0f );
+}
+
+float AccuracyFromSpread( float spread )
+{
+	return Clampf( 1.0f - spread / kAccuracyRefSpread, 0.0f, 1.0f );
 }
 
 float Quantize( float accuracy )
@@ -191,14 +220,18 @@ float SpeedBlend( float speed2D )
 	return Clampf(( speed2D - 1.0f ) / ( kRunRef - 1.0f ), 0.0f, 1.0f );
 }
 
-float TierBase( const Profile &p, FireMode m, const Movement &mv )
+static float BlendTier( const Tier &t, const Movement &mv, float k )
 {
-	const Tier &t = ( m == FireMode::Secondary ) ? p.secondary : p.primary;
 	if( !mv.onGround )
 		return t.air;
 	float still = mv.ducking ? t.duck : t.stand;
-	float k = SpeedBlend( mv.speed2D );
 	return still + ( t.move - still ) * k;
+}
+
+float TierBase( const Profile &p, FireMode m, const Movement &mv )
+{
+	const Tier &t = ( m == FireMode::Secondary ) ? p.secondary : p.primary;
+	return BlendTier( t, mv, MoveBlend( p, mv.speed2D ));
 }
 
 float NextSpread( const Profile &p, FireMode m, const State &s, const Movement &mv )
@@ -206,6 +239,12 @@ float NextSpread( const Profile &p, FireMode m, const State &s, const Movement &
 	float base = TierBase( p, m, mv );
 	switch( p.kind )
 	{
+	case ProfileKind::Settle:
+	{
+		const Tier &w = ( m == FireMode::Secondary ) ? p.settle.worstSecondary : p.settle.worstPrimary;
+		const float worst = BlendTier( w, mv, MoveBlend( p, mv.speed2D ));
+		return worst + ( base - worst ) * Settle( p, s );
+	}
 	case ProfileKind::Pistol:
 		return base * ( 1.0f - NextAccuracy( p, s ));
 	case ProfileKind::Shots:
@@ -224,6 +263,10 @@ float ConsumeShot( const Profile &p, FireMode m, State &s, const Movement &mv )
 		s.accuracy = Quantize( accNext - p.window * p.rate );
 		s.age = 0.0f;
 	}
+	else if( p.kind == ProfileKind::Settle )
+	{
+		s.age = 0.0f;	// P12g: the shot restarts the settle clock; accuracy and shots stay 0
+	}
 	else if( p.kind == ProfileKind::Shots )
 	{
 		int k = EffectiveShots( p, s ) + 1;
@@ -238,6 +281,18 @@ const char *TierName( const Movement &mv )
 	if( !mv.onGround )
 		return "air";
 	float k = SpeedBlend( mv.speed2D );
+	if( k >= 1.0f )
+		return "move";
+	if( k > 0.0f )
+		return "walk";
+	return mv.ducking ? "duck" : "stand";
+}
+
+const char *TierNameFor( const Profile &p, const Movement &mv )
+{
+	if( !mv.onGround )
+		return "air";
+	float k = MoveBlend( p, mv.speed2D );
 	if( k >= 1.0f )
 		return "move";
 	if( k > 0.0f )

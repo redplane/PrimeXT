@@ -660,6 +660,7 @@ int CBasePlayerWeapon::AddToPlayer( CBasePlayer *pPlayer )
 	int bResult = CBasePlayerItem::AddToPlayer( pPlayer );
 
 	pPlayer->AddWeapon( m_pWeaponContext->m_iId );
+	tf_accuracy::MarkRested( m_pWeaponContext->m_accuracy );	// P12g A10: a newly obtained weapon is fully settled
 
 	if ( !m_pWeaponContext->m_iPrimaryAmmoType )
 	{
