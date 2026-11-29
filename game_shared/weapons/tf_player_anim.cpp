@@ -1,0 +1,78 @@
+/*
+tf_player_anim.cpp - Tactical Force P12z: see tf_player_anim.h
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#include "weapons/tf_player_anim.h"
+#include "../../server/activity.h"
+
+namespace tf_player_anim
+{
+namespace
+{
+const AnimSet kRifleSet = { "ak47", "rifle", true };
+
+struct ClassRow { tf_weapon_registry::WeaponClass cls; const AnimSet *set; };
+const ClassRow kRows[] =
+{
+	{ tf_weapon_registry::WeaponClass::Rifle, &kRifleSet },
+	{ tf_weapon_registry::WeaponClass::MarksmanRifle, &kRifleSet },
+	{ tf_weapon_registry::WeaponClass::SniperRifle, &kRifleSet },
+	// Pistol and Shotgun: no row, they keep the extension their weapon deploys with (onehanded, shotgun)
+};
+}
+
+const AnimSet *ForClass( tf_weapon_registry::WeaponClass c )
+{
+	for( const ClassRow &r : kRows )
+		if( r.cls == c )
+			return r.set;
+	return nullptr;
+}
+
+const char *Resolve( const AnimSet *set, bool scopedAim, const char *deployExt )
+{
+	if( !set )
+		return deployExt ? deployExt : "";
+	if( scopedAim && set->scoped )
+		return set->scoped;
+	return set->hip;
+}
+
+Gait PickGait( bool ducking, float speed2d, int airborneJump )
+{
+	if( airborneJump == 1 ) return Gait::Jump;
+	if( airborneJump == 2 ) return Gait::LongJump;
+	if( ducking ) return speed2d > 0.0f ? Gait::CrouchMove : Gait::CrouchIdle;
+	if( speed2d > kRunGaitSpeed ) return Gait::Run;
+	return speed2d > 0.0f ? Gait::Walk : Gait::Idle;
+}
+
+int GaitActivity( Gait g )
+{
+	switch( g )
+	{
+	case Gait::Walk: return ACT_WALK;
+	case Gait::Run: return ACT_RUN;
+	case Gait::CrouchIdle: return ACT_CROUCHIDLE;
+	case Gait::CrouchMove: return ACT_CROUCH;
+	case Gait::Jump: return ACT_HOP;
+	case Gait::LongJump: return ACT_LEAP;
+	default: return ACT_IDLE;
+	}
+}
+
+unsigned char TorsoYawBlend( float yaw )
+{
+	if( yaw != yaw )	// NaN
+		yaw = 0.0f;
+	float v = yaw / kTorsoYawRange * 128.0f + 127.0f;
+	if( v < 0.0f ) v = 0.0f;
+	if( v > 255.0f ) v = 255.0f;
+	return (unsigned char)( 255.0f - v );
+}
+}

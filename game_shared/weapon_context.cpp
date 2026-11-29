@@ -18,6 +18,7 @@ GNU General Public License for more details.
 #include "weapons/tf_carry.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_weapon_assets.h"
+#include "weapons/tf_player_anim.h"
 #include <cmath>
 #include <utility>
 
@@ -341,6 +342,13 @@ bool CBaseWeaponContext :: DefaultDeploy( char *szViewModel, char *szWeaponModel
 	return TRUE;
 }
 
+const char *CBaseWeaponContext::PlayerAnimExtension( const char *deployExt ) const
+{
+	const tf_weapon_registry::WeaponEntry *entry = tf_weapon_registry::FindById( m_iId );
+	const tf_player_anim::AnimSet *set = entry ? tf_player_anim::ForClass( entry->weaponClass ) : nullptr;
+	return tf_player_anim::Resolve( set, IsAimingScoped(), deployExt );
+}
+
 BOOL CBaseWeaponContext :: DefaultReload( int iClipSize, int iAnim, float fDelay, int body )
 {
 	// P11f: a reload starts only if it adds at least 1 round and there is reserve (the chamber adds 1 to a non-empty magazine)
@@ -356,6 +364,15 @@ BOOL CBaseWeaponContext :: DefaultReload( int iClipSize, int iAnim, float fDelay
 
 	//!!UNDONE -- reload sound goes here !!!
 	SendWeaponAnim( iAnim, body );
+
+#ifndef CLIENT_DLL
+	{	// P12z: the third-person reload pose, for the classes whose animation set has one
+		const tf_weapon_registry::WeaponEntry *entry = tf_weapon_registry::FindById( m_iId );
+		const tf_player_anim::AnimSet *set = entry ? tf_player_anim::ForClass( entry->weaponClass ) : nullptr;
+		if( set && set->reloadAnim )
+			m_pLayer->GetWeaponEntity()->m_pPlayer->SetAnimation( PLAYER_RELOAD );
+	}
+#endif
 
 	m_fInReload = TRUE;
 	ResetAccuracy( "reload" );

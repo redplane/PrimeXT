@@ -27,6 +27,7 @@
 #include "saverestore.h"
 #include "studio.h"
 #include "bs_defs.h"
+#include "weapons/tf_player_anim.h"
 
 BEGIN_DATADESC( CBaseAnimating )
 	DEFINE_FIELD( m_flFrameRate, FIELD_FLOAT ),
@@ -97,6 +98,7 @@ float CBaseAnimating :: StudioGaitFrameAdvance( void )
 			pev->controller[1] = 0x7F;
 			pev->controller[2] = 0x7F;
 			pev->controller[3] = 0x7F;
+			pev->blending[1] = tf_player_anim::TorsoYawBlend( 0.0f );	// P12z: the centre torso-yaw column
 		}
 		return 0.0f;
 	}
@@ -164,6 +166,9 @@ float CBaseAnimating :: StudioGaitFrameAdvance( void )
 	pev->controller[3] = iTorsoAdjust;
 
 	SetBlending( 0, (pev->angles[PITCH] * 3.0f));
+	// P12z: the CS 9-way blend: axis 1 is the torso yaw (view minus gait). SetBlending( 1, ... ) would return early (no blend type on axis 1)
+	if( IsPlayer( ))
+		pev->blending[1] = tf_player_anim::TorsoYawBlend( flYaw );
 	pev->angles[YAW] = m_flGaitYaw;
 
 	if( pev->angles[YAW] < -0.0f )

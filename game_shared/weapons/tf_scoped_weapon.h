@@ -26,6 +26,7 @@ public:
 	~CScopedWeaponContext() = default;
 
 	const tf_scope::ScopeDef *Scope() const;	// GetScope( m_iId ); a scoped weapon without a row logs once and behaves unscoped
+	bool IsAimingScoped() const override;	// P12z: IsZoomed() || m_fResumeZoom: the shouldered pose stays through the bolt cycle
 	bool IsZoomed() const;				// tf_scope::IsZoomedFov( player FOV )
 	void Holster() override;			// zoom 0 (logged when zoomed), resume 0, then CBaseWeaponContext::Holster()
 	void SecondaryAttack() override;		// one zoom level toggle, resume 0, the scopezoom event, next secondary + tf_scope::kToggleDelay

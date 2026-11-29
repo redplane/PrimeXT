@@ -45,6 +45,7 @@
 #include "weapons/tf_ballistics.h"
 #include "weapons/tf_speed.h"
 #include "weapons/tf_scope.h"
+#include "weapons/tf_player_anim.h"
 
 // #define DUCKFIX
 
@@ -718,12 +719,74 @@ void CBasePlayer::Killed( entvars_t *pevAttacker, int iGib )
 }
 
 
+// P12z: every player is the terror model. The stock engine draws models/player/<model key>/<model key>.mdl in multiplayer and
+// (with developer set, and in the menu preview) in single-player too, so the key is forced in both
+void TF_ForcePlayerModelKey( CBasePlayer *pl )
+{
+	if( !pl )
+		return;
+	if( strcmp( g_pszTfPlayerModel, tf_player_anim::kPlayerModelPath ))
+		return;		// terror.mdl is not installed: the HL model stays
+	edict_t *ent = pl->edict();
+	char *info = g_engfuncs.pfnGetInfoKeyBuffer( ent );
+	if( !info || !FStrEq( g_engfuncs.pfnInfoKeyValue( info, "model" ), tf_player_anim::kPlayerModelName ))	// the check stops any loop
+	{
+		g_engfuncs.pfnSetClientKeyValue( ENTINDEX( ent ), info, "model", (char *)tf_player_anim::kPlayerModelName );
+		ALERT( at_aiconsole, "TFPLAYERMODEL key model=%s client=%d\n", tf_player_anim::kPlayerModelName, ENTINDEX( ent ));
+	}
+}
+
+// P12z: the animation set of the active weapon: ak47 for a rifle, rifle while it aims through the scope
+const char *CBasePlayer::CurrentAnimExtension()
+{
+	const char *ext = m_szAnimExtention;
+	bool scoped = false;
+	if( m_pActiveItem )
+	{
+		CBasePlayerWeapon *weapon = dynamic_cast<CBasePlayerWeapon *>( m_pActiveItem->GetWeaponPtr() );
+		if( weapon && weapon->m_pWeaponContext )
+		{
+			ext = weapon->m_pWeaponContext->PlayerAnimExtension( m_szAnimExtention );
+			scoped = weapon->m_pWeaponContext->IsAimingScoped();
+		}
+	}
+	if( strcmp( ext, m_szLastAnimExt ))
+	{
+		ALERT( at_aiconsole, "TFPANIM ext=%s->%s zoomed=%d\n", m_szLastAnimExt[0] ? m_szLastAnimExt : "-", ext, scoped ? 1 : 0 );
+		strncpy( m_szLastAnimExt, ext, sizeof( m_szLastAnimExt ) - 1 );
+		m_szLastAnimExt[sizeof( m_szLastAnimExt ) - 1] = 0;
+	}
+	return ext;
+}
+
+// P12z: a sequence "<prefix><ext>" or -1; a missing name is logged once (never fall back to sequence 0)
+static int TF_LookupPlayerSeq( CBasePlayer *player, const char *prefix, const char *ext )
+{
+	char name[64];
+	_snprintf( name, sizeof( name ), "%s%s", prefix, ext );
+	name[sizeof( name ) - 1] = 0;
+	int seq = player->LookupSequence( name );
+	if( seq == -1 )
+	{
+		static char logged[16][64];
+		static int count = 0;
+		for( int i = 0; i < count; i++ )
+			if( !strcmp( logged[i], name ))
+				return -1;
+		if( count < 16 )
+			strcpy( logged[count++], name );
+		ALERT( at_aiconsole, "TFPANIM missing seq=%s\n", name );
+	}
+	return seq;
+}
+
 // Set the activity based on an event or current state
 void CBasePlayer::SetAnimation( PLAYER_ANIM playerAnim )
 {
 	int animDesired;
 	float speed;
-	char szAnim[64];
+	int airborne = 0;	// P12z: 1 = ACT_HOP, 2 = ACT_LEAP: the legs jump, the arms keep the weapon
+	bool doAim = false;	// P12z: the shoot/reload sequence is missing, play the aim one
 
 	speed = GetAbsVelocity().Length2D();
 
@@ -750,6 +813,7 @@ void CBasePlayer::SetAnimation( PLAYER_ANIM playerAnim )
 		m_IdealActivity = GetDeathActivity( );
 		break;
 
+	case PLAYER_RELOAD:
 	case PLAYER_ATTACK1:	
 		switch( m_Activity )
 		{
@@ -761,7 +825,7 @@ void CBasePlayer::SetAnimation( PLAYER_ANIM playerAnim )
 			m_IdealActivity = m_Activity;
 			break;
 		default:
-			m_IdealActivity = ACT_RANGE_ATTACK1;
+			m_IdealActivity = ( playerAnim == PLAYER_RELOAD ) ? ACT_RELOAD : ACT_RANGE_ATTACK1;
 			break;
 		}
 		break;
@@ -785,12 +849,30 @@ void CBasePlayer::SetAnimation( PLAYER_ANIM playerAnim )
 		break;
 	}
 
+	const char *ext = CurrentAnimExtension();
+	const bool ducking = FBitSet( pev->flags, FL_DUCKING ) != 0;
+
 	switch (m_IdealActivity)
 	{
-	case ACT_HOVER:
-	case ACT_LEAP:
-	case ACT_SWIM:
 	case ACT_HOP:
+	case ACT_LEAP:
+		{
+			// the upper body keeps the aim/shoot/reload sequence, the gait (below) plays the jump
+			const bool upperBody = ( m_Activity == ACT_WALK || m_Activity == ACT_RANGE_ATTACK1 || m_Activity == ACT_RELOAD );
+			m_Activity = m_IdealActivity;
+			airborne = ( m_IdealActivity == ACT_HOP ) ? 1 : 2;
+			animDesired = pev->sequence;
+			if( !upperBody )
+			{
+				int aim = TF_LookupPlayerSeq( this, ducking ? "crouch_aim_" : "ref_aim_", ext );
+				if( aim != -1 )
+					animDesired = aim;
+			}
+		}
+		break;
+
+	case ACT_HOVER:
+	case ACT_SWIM:
 	case ACT_DIESIMPLE:
 	default:
 		if ( m_Activity == m_IdealActivity)
@@ -809,14 +891,13 @@ void CBasePlayer::SetAnimation( PLAYER_ANIM playerAnim )
 		return;
 
 	case ACT_RANGE_ATTACK1:
-		if ( FBitSet( pev->flags, FL_DUCKING ) )	// crouching
-			strcpy( szAnim, "crouch_shoot_" );
-		else
-			strcpy( szAnim, "ref_shoot_" );
-		strcat( szAnim, m_szAnimExtention );
-		animDesired = LookupSequence( szAnim );
+		animDesired = TF_LookupPlayerSeq( this, ducking ? "crouch_shoot_" : "ref_shoot_", ext );
 		if (animDesired == -1)
-			animDesired = 0;
+		{
+			doAim = true;
+			animDesired = pev->sequence;
+			break;
+		}
 
 		if ( pev->sequence != animDesired || !m_fSequenceLoops )
 		{
@@ -834,51 +915,48 @@ void CBasePlayer::SetAnimation( PLAYER_ANIM playerAnim )
 		ResetSequenceInfo( );
 		break;
 
-	case ACT_WALK:
-		if (m_Activity != ACT_RANGE_ATTACK1 || m_fSequenceFinished)
+	case ACT_RELOAD:
+		animDesired = TF_LookupPlayerSeq( this, ducking ? "crouch_reload_" : "ref_reload_", ext );
+		if (animDesired == -1)
 		{
-			if ( FBitSet( pev->flags, FL_DUCKING ) )	// crouching
-				strcpy( szAnim, "crouch_aim_" );
-			else
-				strcpy( szAnim, "ref_aim_" );
-			strcat( szAnim, m_szAnimExtention );
-			animDesired = LookupSequence( szAnim );
-			if (animDesired == -1)
-				animDesired = 0;
+			doAim = true;
+			animDesired = pev->sequence;
+			break;
+		}
+		pev->frame = 0;
+		pev->effects |= EF_NOINTERP;
+		m_Activity = ACT_RELOAD;
+		pev->sequence = animDesired;
+		ResetSequenceInfo( );
+		break;
+
+	case ACT_WALK:
+		doAim = true;
+		animDesired = pev->sequence;
+		break;
+	}
+
+	if( doAim )
+	{
+		bool reloadActive = false;
+		if( m_Activity == ACT_RELOAD && m_pActiveItem )
+		{
+			CBasePlayerWeapon *weapon = dynamic_cast<CBasePlayerWeapon *>( m_pActiveItem->GetWeaponPtr() );
+			reloadActive = weapon && weapon->m_pWeaponContext && weapon->m_pWeaponContext->m_fInReload;
+		}
+		const bool holdShoot = ( m_Activity == ACT_RANGE_ATTACK1 && !m_fSequenceFinished );
+		const bool holdReload = ( m_Activity == ACT_RELOAD && !m_fSequenceFinished && reloadActive );
+		if( !holdShoot && !holdReload )
+		{
+			int aim = TF_LookupPlayerSeq( this, ducking ? "crouch_aim_" : "ref_aim_", ext );
+			if( aim != -1 )
+				animDesired = aim;
 			m_Activity = ACT_WALK;
 		}
-		else
-		{
-			animDesired = pev->sequence;
-		}
 	}
 
-	if ( FBitSet( pev->flags, FL_DUCKING ) )
-	{
-		if ( speed == 0)
-		{
-			pev->gaitsequence	= LookupActivity( ACT_CROUCHIDLE );
-			// pev->gaitsequence	= LookupActivity( ACT_CROUCH );
-		}
-		else
-		{
-			pev->gaitsequence	= LookupActivity( ACT_CROUCH );
-		}
-	}
-	else if ( speed > 220 )
-	{
-		pev->gaitsequence	= LookupActivity( ACT_RUN );
-	}
-	else if (speed > 0)
-	{
-		pev->gaitsequence	= LookupActivity( ACT_WALK );
-	}
-	else
-	{
-		// pev->gaitsequence	= LookupActivity( ACT_WALK );
-		pev->gaitsequence	= LookupSequence( "deep_idle" );
-	}
-
+	// P12z: the legs (gait): the CS gaits are idle1, walk, run, crouchrun, crouch_idle, jump, longjump
+	pev->gaitsequence = LookupActivity( tf_player_anim::GaitActivity( tf_player_anim::PickGait( ducking, speed, airborne )));
 
 	// Already using the desired animation?
 	if (pev->sequence == animDesired)
@@ -2649,8 +2727,15 @@ void CBasePlayer::Spawn( void )
 	g_pGameRules->SetDefaultPlayerTeam( this );
 	g_pGameRules->GetPlayerSpawnSpot( this );
 
-	SET_MODEL(ENT(pev), "models/player.mdl");
+	SET_MODEL(ENT(pev), g_pszTfPlayerModel);	// P12z: terror.mdl (models/player.mdl when it is not installed)
 	g_ulModelIndexPlayer = pev->modelindex;
+	pev->body = 0;					// terror.mdl body 1 is the C4 backpack
+	pev->blending[1] = tf_player_anim::TorsoYawBlend( 0.0f );	// the centre torso-yaw column
+	m_szLastAnimExt[0] = 0;
+	{
+		studiohdr_t *hdr = (studiohdr_t *)GetModelPtr();
+		ALERT( at_aiconsole, "TFPLAYERMODEL spawn model=%s seqs=%d\n", g_pszTfPlayerModel, hdr ? hdr->numseq : 0 );
+	}
 
 	pev->sequence = LookupActivity( ACT_IDLE );
 
