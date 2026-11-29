@@ -82,6 +82,7 @@ Visibility ComputeVisibility( const VisState &s );
 // computed here from sanitised inputs, so a shot can never produce a NaN / inf / off-screen / transparent crosshair.
 constexpr float kFireHold = 0.15f;	// seconds after a shot in which the outline is forced (keeps it readable on the muzzle-flash frame)
 constexpr float kMaxSpreadPx = 4000.0f;	// input sanity bound; the drawn gap and radius are capped far lower (kMaxGap)
+constexpr float kRangeGapLimit = 60.0f;	// P12n: hard ceiling of CrosshairParams::maxGap (480-line units); 60 + 3 x 40 + 20 < 240 keeps FrameIsValid
 struct FrameState { float shownGap; float shownRadius; float alphaCur; float fireHold; };	// persists between frames (zero it on VidInit)
 struct FrameIn
 {
@@ -92,6 +93,7 @@ struct FrameIn
 	bool shot;			// a shot was detected this frame
 	float dt;			// seconds
 	float scale;			// screen height / 480
+	tf_accuracy::CrosshairParams gapModel = {};	// P12n: trailing, default Spread (P10b)
 };
 struct FrameOut
 {
@@ -103,6 +105,8 @@ struct FrameOut
 	bool valid;			// computed (FrameIsValid checks the values)
 };
 float FiniteOr( float v, float fallback );
+tf_accuracy::CrosshairParams SanitizeGapModel( const tf_accuracy::CrosshairParams &g );	// P12n: invalid -> Spread; maxGap in [kMaxGap, kRangeGapLimit]
+void RangeGaps( const tf_accuracy::CrosshairParams &g, float coneRatio, float userGap, float &rest, float &fired );	// 480-line units
 void StepFrame( FrameState &fs, const FrameIn &in, FrameOut &out );
 bool FrameIsValid( const FrameOut &o, int screenW, int screenH );
 bool DetectShot( ShotTracker &t, const LocalAccuracySample &s );

@@ -27,6 +27,7 @@ Archetypes (ProfileKind): Pistol = Glock/Desert Eagle formula (accuracy recovers
 decays after decayDelay, one shot per decayStep); Fixed = constant cone per tier, no sustained term;
 Settle (P12g, the AWP) = a settled tier and a worst tier (right after a shot) blended by the time since the last shot:
 the worst value until `holdTime`, then linearly to the settled value over `settleTime`. The clock survives holster/deploy/reload.
+Crosshair (P12n): `crosshair` is Spread (zero) by default; set { CrosshairGap::Range, ... } only on a Fixed-kind profile (see kM3).
 To keep an exact HL cone at rest on a Pistol profile, use base = cone / ( 1 - accMax ) with ( 1 - accMax ) a power of two (see kColtPython).
 Hypothetical Colt M1911 (a Pistol archetype, CS USP-like numbers; the values are an example, not a CS source):
 	constexpr Profile kM1911 = {
@@ -62,6 +63,19 @@ struct SettleParams
 	float moveSpeed;		// u/s (AWP: 150)
 };
 
+// P12n: how the P10b dynamic crosshair derives its gap from the profile. Spread (default, every weapon but the M3) = the gap of the
+// spread the next shot would have. Range = the gap is proportional to cone x distance: it shows the pellet spread at restRange and
+// opens to the spread at shotRange on each shot. Range is exact only for a constant cone, so it is allowed for Fixed profiles only.
+enum class CrosshairGap { Spread = 0, Range };
+struct CrosshairParams
+{
+	CrosshairGap gap;
+	float restRange;	// world units: distance whose pellet spread the rest crosshair shows (Range only)
+	float shotRange;	// world units: distance shown right after a shot (Range only)
+	float anchorGap;	// 480-line units drawn for the STANDING cone at restRange (the calibration)
+	float maxGap;		// 480-line units: the Range model's cap (Spread keeps crosshair_math::kMaxGap)
+};
+
 struct Profile
 {
 	ProfileKind kind;
@@ -73,7 +87,8 @@ struct Profile
 	float shotsDivisor, shotsBase, shotsAccMax, decayDelay, decayStep;
 	int shotsCap;
 	const char *csName;	// readout and logs
-	SettleParams settle;	// P12g: Settle kind only. Last member, so every existing initializer stays valid (zero-filled)
+	SettleParams settle;	// P12g: Settle kind only. Zero-filled in every existing initializer
+	CrosshairParams crosshair;	// P12n: trailing, zero-filled = Spread (P10b behaviour)
 };
 
 struct Movement { bool onGround; bool ducking; float speed2D; };

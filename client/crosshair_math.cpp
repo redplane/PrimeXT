@@ -212,6 +212,34 @@ namespace crosshair_math
 
 float FiniteOr( float v, float fallback ) { return Finite( v ) ? v : fallback; }
 
+tf_accuracy::CrosshairParams SanitizeGapModel( const tf_accuracy::CrosshairParams &g )
+{
+	const tf_accuracy::CrosshairParams spread = {};
+	if( g.gap != tf_accuracy::CrosshairGap::Range )
+		return spread;	// Spread, or an unknown enum value
+	if( !Finite( g.restRange ) || !Finite( g.shotRange ) || !Finite( g.anchorGap ) || !Finite( g.maxGap ))
+		return spread;
+	if( g.restRange <= 0.0f || g.shotRange < g.restRange || g.anchorGap <= 0.0f )
+		return spread;
+	tf_accuracy::CrosshairParams r = g;
+	r.maxGap = ClampSetting( g.maxGap, kMaxGap, kRangeGapLimit, kMaxGap );
+	if( r.anchorGap > r.maxGap ) r.anchorGap = r.maxGap;
+	return r;
+}
+
+void RangeGaps( const tf_accuracy::CrosshairParams &g, float coneRatio, float userGap, float &rest, float &fired )
+{
+	if( !Finite( coneRatio ) || coneRatio < 0.0f || coneRatio > 4.0f )
+		coneRatio = 1.0f;
+	const float ug = Finite( userGap ) && userGap > 0.0f ? userGap : 0.0f;
+	float r = g.anchorGap * coneRatio;
+	float f = g.anchorGap * coneRatio * g.shotRange / g.restRange;
+	if( r > g.maxGap ) r = g.maxGap;
+	if( f > g.maxGap ) f = g.maxGap;
+	rest = r + ug;
+	fired = f + ug;
+}
+
 void StepFrame( FrameState &fs, const FrameIn &in, FrameOut &out )
 {
 	const Settings &st = in.st;
@@ -230,15 +258,30 @@ void StepFrame( FrameState &fs, const FrameIn &in, FrameOut &out )
 
 	// line gap (480-line units)
 	const float userGap = st.gap > 0.0f ? st.gap : 0.0f;
-	const float gapMax = kMaxGap + userGap;
-	float target = TargetGap( spreadPx / s, in.movement, st.gap, st.dynamic );
-	const float restGap = TargetGap( restPx / s, still, st.gap, false );
+	const tf_accuracy::CrosshairParams gm = SanitizeGapModel( in.gapModel );
+	const bool range = gm.gap == tf_accuracy::CrosshairGap::Range;
+	const float gapMax = ( range ? gm.maxGap : kMaxGap ) + userGap;
+	float target, restGap, firedGap = 0.0f;
+	if( range )
+	{
+		// P12n: the gap is proportional to cone x distance. For a Fixed profile spreadPx / restPx is exactly TierBase( mv ) / TierBase( stand )
+		const float coneRatio = st.dynamic && restPx > 0.0f ? spreadPx / restPx : 1.0f;
+		RangeGaps( gm, coneRatio, st.gap, target, firedGap );
+		restGap = gm.anchorGap + userGap;
+	}
+	else
+	{
+		target = TargetGap( spreadPx / s, in.movement, st.gap, st.dynamic );
+		restGap = TargetGap( restPx / s, still, st.gap, false );
+	}
 	if( target > gapMax ) target = gapMax;
 	if( target < 0.0f ) target = 0.0f;
 	if( !st.dynamic || target >= fs.shownGap )
 		fs.shownGap = target;
 	else
 		fs.shownGap = target + DecayExcess( fs.shownGap - target, dt );
+	if( range && st.dynamic && in.shot && firedGap > fs.shownGap )
+		fs.shownGap = firedGap;	// a shot sets the 60 m size; shots never stack
 	if( fs.shownGap > gapMax ) fs.shownGap = gapMax;
 
 	// shots: P12l the alpha dip is gone (it faded the crosshair to 60 % exactly while the muzzle flash lit the scene); a shot now
@@ -256,7 +299,7 @@ void StepFrame( FrameState &fs, const FrameIn &in, FrameOut &out )
 	const float dotPx = st.dot * s;
 	const float thPx = st.thickness * s > 1.0f ? st.thickness * s : 1.0f;
 	const float rMin = MinRadiusPx( dotPx, thPx, s );
-	float r = in.hasProfile ? spreadPx + userGap * s : fs.shownGap * s;
+	float r = in.hasProfile && !range ? spreadPx + userGap * s : fs.shownGap * s;
 	if( r < rMin ) r = rMin;
 	const float rMax = gapMax * s;
 	if( r > rMax ) r = rMax;

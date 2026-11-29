@@ -890,6 +890,56 @@ static void TestM3Profile( void )
 	Check( Near( NextSpread( *m3, FireMode::Primary, s, STILL ), 0.0675f, 1e-6f ), "M3 spread is unchanged after 10 consumed shots (no widening, criterion 12)" );
 }
 
+// P12n: the crosshair gap model is profile data
+static void TestCrosshairParams( void )
+{
+	const Profile *m3 = GetProfile( WEAPON_M3 );
+	if( !m3 )
+	{
+		Check( false, "CrosshairParams: the M3 profile exists" );
+		return;
+	}
+	const CrosshairParams &c = m3->crosshair;
+	Check( c.gap == CrosshairGap::Range && Near( c.restRange, 393.7f, 1e-3f ) && Near( c.shotRange, 2362.2f, 1e-3f )
+		&& Near( c.anchorGap, 4.0f, 1e-3f ) && Near( c.maxGap, 48.0f, 1e-3f ), "M3 crosshair = { Range, 393.7, 2362.2, 4, 48 } (10 m, 60 m)" );
+	Check( Near( c.shotRange / c.restRange, 6.0f, 1e-4f ), "M3 crosshair: the shot range is 6 x the rest range (60 m / 10 m)" );
+	const int others[3] = { WEAPON_HKUSP, WEAPON_COLTPYTHON, WEAPON_AWP };
+	bool spread = true;
+	for( int i = 0; i < 3; i++ )
+	{
+		const Profile *p = GetProfile( others[i] );
+		spread = spread && p && p->crosshair.gap == CrosshairGap::Spread;
+	}
+	Check( spread, "USP, Colt Python and AWP keep the Spread crosshair model" );
+	Check( kFixtureGlock18.crosshair.gap == CrosshairGap::Spread && kFixtureDeagle.crosshair.gap == CrosshairGap::Spread
+		&& kFixtureMP5Navy.crosshair.gap == CrosshairGap::Spread && kFixtureM3.crosshair.gap == CrosshairGap::Spread, "the test fixtures read Spread" );
+	bool fixedOnly = true;
+	int ranges = 0;
+	for( int id = 0; id < 32; id++ )
+	{
+		const Profile *p = GetProfile( id );
+		if( p && p->crosshair.gap == CrosshairGap::Range )
+		{
+			ranges++;
+			fixedOnly = fixedOnly && p->kind == ProfileKind::Fixed;
+		}
+	}
+	Check( fixedOnly && ranges == 1, "every Range crosshair profile (ids 0..31) is Fixed kind; only the M3 uses it" );
+	const Movement WALK = { true, false, 125.0f };
+	const float stand = TierBase( *m3, FireMode::Primary, STILL );
+	Check( Near( TierBase( *m3, FireMode::Primary, AIR ) / stand, 2.0f, 1e-4f ) && Near( TierBase( *m3, FireMode::Primary, RUN ) / stand, 1.5f, 1e-4f )
+		&& Near( TierBase( *m3, FireMode::Primary, DUCK ) / stand, 0.5f, 1e-4f ), "M3 cone ratio to standing: air 2, run 1.5, duck 0.5 (the crosshair coneRatio)" );
+	const float walk = TierBase( *m3, FireMode::Primary, WALK ) / stand;
+	Check( walk > 1.0f && walk < 1.5f, "M3 cone ratio while walking is between 1 and 1.5" );
+	State s;
+	ResetState( *m3, s );
+	for( int i = 0; i < 10; i++ )
+		ConsumeShot( *m3, FireMode::Primary, s, STILL );
+	Check( Near( NextSpread( *m3, FireMode::Primary, s, STILL ), 0.0675f, 1e-6f ) && Near( NextSpread( *m3, FireMode::Primary, s, DUCK ), 0.03375f, 1e-6f )
+		&& Near( NextSpread( *m3, FireMode::Primary, s, RUN ), 0.10125f, 1e-6f ) && Near( NextSpread( *m3, FireMode::Primary, s, AIR ), 0.135f, 1e-6f ),
+		"the M3 pellet cone is unchanged after 10 shots (P10a OQ-A4: the cone stays fixed)" );
+}
+
 static void AccuracySelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -910,6 +960,7 @@ static void AccuracySelfTest_f( void )
 	TestAWPHolster();
 	TestAWPKick();
 	TestM3Profile();
+	TestCrosshairParams();
 	gEngfuncs.Con_Printf( "tf_accuracy_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 
