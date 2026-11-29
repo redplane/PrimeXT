@@ -28,7 +28,7 @@ constexpr int   kSmallDigitInkDy = 0;	// vertical ink correction of the small di
 constexpr float kMinDigitRatio = 0.5f, kMaxDigitRatio = 0.7f;
 constexpr int   kLabelAlpha = 160;	// labels and weapon name: normal blend, soft white
 constexpr int   kSilhouetteAlpha = 160;	// silhouette: additive, soft white scaled by this
-constexpr bool  kDrawWeaponStrip = true;	// weapon name and silhouette above the AMMO row
+constexpr bool  kDrawWeaponStrip = false;	// weapon name and silhouette above the AMMO row; off since P12h (human: the ammo panel is too big). Set true to bring it back
 constexpr int   kHistoryLead = 32;	// the "32" of AMMO_PICKUP_PICK_HEIGHT (ammohistory.cpp)
 
 // ---- 5x7 code font (labels, weapon name) ----
@@ -42,13 +42,14 @@ int  RowRuns( unsigned mask, int width, Run *out, int maxRuns );	// left-to-righ
 
 // ---- the slash between clip and reserve (drawn at digit height) ----
 constexpr int kSlashW = 4, kSlashH = 8;
-extern const unsigned char kSlashRows[kSlashH];	// bit 3 = leftmost
+extern const unsigned char kSlashRows[kSlashH];	// bit 3 = leftmost // legacy stair-step shape; the drawn slash uses SlashCoverage (P12h)
 
 // ---- scale rules (HUD pixels, ScreenWidth x ScreenHeight) ----
 int  Margin( int screenH );
 int  RowPad( int screenH );
 int  LabelScale( int digitH );
 int  SlashScale( int digitH );
+int  SlashCoverage( int px, int py, int scale );	// P12h: anti-aliased slash, coverage 0..255 of pixel (px,py) of the kSlashW*scale x kSlashH*scale cell
 int  DisplayValue( int v );
 int  Digits( int v );
 bool DigitRatioOk( int smallH, int bigH );
@@ -67,12 +68,13 @@ struct AmmoInput
 	bool hasClip;
 	int nameW;			// TextWidth( hudName, LabelScale ) or 0 = no name
 	int silW, silH;			// silhouette sprite rect size or 0/0 = none
+	int iconW, iconH;		// ammo icon rect size or 0/0 = no icon (P12h)
 };
-struct AmmoLayout { Rect box, nameStrip, name, silStrip, silhouette; RowLayout ammo; int clipCells, reserveCells; };
+struct AmmoLayout { Rect box, nameStrip, name, silStrip, silhouette, icon; RowLayout ammo; int clipCells, reserveCells; };
 AmmoLayout LayoutAmmo( const Metrics &m, const AmmoInput &in );
 
 // ---- neighbours ----
-int ReservedAmmoTop( const Metrics &m, int maxSilH );
+int ReservedAmmoTop( const Metrics &m, int maxSilH, int maxIconH = 0 );
 int PickupHistoryBase( int screenH, int reservedTop, int pad, int gap );
 int SecondaryRowY( int reservedTop, int pad, int fontH );
 int AmmoSecondaryIconY( int reservedTop, int pad, int fontH );

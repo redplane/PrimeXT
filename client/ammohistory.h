@@ -147,6 +147,7 @@ public:
 	}
 
 	int iHistoryGap;
+	int iAmmoIconMaxH;	// tallest ammo icon of any weapon (P12h): the ammo row grows to it
 	int iCurrentHistorySlot;
 
 	void AddToHistory( int iType, int iId, int iCount = 0 );

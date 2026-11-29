@@ -127,6 +127,25 @@ int RowPad( int screenH )
 
 int LabelScale( int digitH ) { return MaxI( 1, ( digitH + 7 ) / 14 ); }
 int SlashScale( int digitH ) { return MaxI( 1, digitH / kSlashH ); }
+
+// A straight diagonal from the top right to the bottom left, about 1.8 px thick, with 4x4 supersampling per pixel.
+// Replaces the 2 px stair steps of kSlashRows, which looked jagged (P12h human requirement).
+int SlashCoverage( int px, int py, int scale )
+{
+	const int w = kSlashW * scale, h = kSlashH * scale;
+	if( scale < 1 || px < 0 || py < 0 || px >= w || py >= h ) return 0;
+	const float hw = 0.45f * scale;	// half the horizontal thickness
+	int hit = 0;
+	for( int j = 0; j < 4; j++ )
+		for( int i = 0; i < 4; i++ )
+		{
+			const float sx = px + ( i + 0.5f ) / 4.0f, sy = py + ( j + 0.5f ) / 4.0f;
+			const float xc = ( w - hw ) - ( w - 2.0f * hw ) * sy / (float)h;
+			const float d = sx - xc;
+			if( d >= -hw && d <= hw ) hit++;
+		}
+	return ( hit * 255 + 8 ) / 16;
+}
 int DisplayValue( int v ) { return v < 0 ? 0 : ( v > kMaxDisplay ? kMaxDisplay : v ); }
 
 int Digits( int v )
@@ -189,13 +208,15 @@ AmmoLayout LayoutAmmo( const Metrics &m, const AmmoInput &in )
 	const int k = LabelScale( m.digitH ), Lh = kGlyphH * k;
 	const int ks = SlashScale( m.digitH ), Sw = kSlashW * ks, Sh = kSlashH * ks;
 	const int sp = MaxI( 1, m.digitW / 3 );
-	const int rowH = MaxI( m.digitH, Lh ) + 2 * RP;
+	const bool hasIcon = in.iconW > 0 && in.iconH > 0;
+	const int iconW = hasIcon ? in.iconW : 0, iconH = hasIcon ? in.iconH : 0;
+	const int rowH = MaxI( MaxI( m.digitH, Lh ), iconH ) + 2 * RP;
 
 	AmmoLayout L;
 	L.clipCells = in.hasClip ? MaxI( kMinClipCells, Digits( in.clip )) : 0;
 	L.reserveCells = MaxI( Digits( in.reserve ), Digits( in.maxReserve ));
 	const int group = in.hasClip ? L.clipCells * m.digitW + sp + Sw + sp + L.reserveCells * m.digitW : L.reserveCells * m.digitW;
-	const int rowW = P + TextWidth( "AMMO", k ) + P + group + P;
+	const int rowW = P + ( hasIcon ? iconW + P : 0 ) + group + P;
 
 	const bool hasName = kDrawWeaponStrip && in.nameW > 0;
 	const bool hasSil = kDrawWeaponStrip && in.silW > 0 && in.silH > 0;
@@ -216,7 +237,8 @@ AmmoLayout LayoutAmmo( const Metrics &m, const AmmoInput &in )
 	L.silhouette = hasSil ? Centered( L.silStrip, right - in.silW, in.silW, in.silH ) : Rect{ 0, 0, 0, 0 };
 
 	RowLayout &r = L.ammo;
-	r.label = Centered( r.strip, L.box.x + P, TextWidth( "AMMO", k ), Lh );
+	r.label = Rect{ 0, 0, 0, 0 };
+	L.icon = hasIcon ? Centered( r.strip, L.box.x + P, iconW, iconH ) : Rect{ 0, 0, 0, 0 };
 	const int gx = right - group;
 	if( in.hasClip )
 	{
@@ -234,11 +256,11 @@ AmmoLayout LayoutAmmo( const Metrics &m, const AmmoInput &in )
 }
 
 // ---- neighbours ----
-int ReservedAmmoTop( const Metrics &m, int maxSilH )
+int ReservedAmmoTop( const Metrics &m, int maxSilH, int maxIconH )
 {
 	const int M = Margin( m.screenH ), RP = RowPad( m.screenH );
 	const int k = LabelScale( m.digitH ), Lh = kGlyphH * k;
-	const int rowH = MaxI( m.digitH, Lh ) + 2 * RP;
+	const int rowH = MaxI( MaxI( m.digitH, Lh ), maxIconH > 0 ? maxIconH : 0 ) + 2 * RP;
 	int top = m.screenH - M - rowH;
 	if( kDrawWeaponStrip )
 	{
