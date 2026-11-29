@@ -18,6 +18,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
 #include "weapons/m3.h"
+#include "weapons/tf_recoil.h"
+#include "seeded_random_generator.h"
 #include <math.h>
 #include <string.h>
 
@@ -604,34 +606,265 @@ static void TestHelpers( void )
 		&& !strcmp( TierName( DUCK ), "duck" ) && !strcmp( TierName( STILL ), "stand" ) && !strcmp( TierName( slow ), "stand" ), "TierName all tiers" );
 }
 
-// P11o: the AWP profile (Fixed archetype; the Primary tiers are the scoped values, the Secondary tiers the unscoped ones = scoped + 0.08)
+// P11o, reworked by P12g: the AWP profile (Settle archetype; the Primary tiers are the scoped settled values, the Secondary tiers the
+// unscoped ones = scoped + 0.08). Settled = age >= 2.45 s (State::age = kAgeCap after ResetState of a fresh state).
+static State At( float age ) { State s = { 0.0f, 0, age }; return s; }
+static const Movement STAND0 = { true, false, 0.0f };
+static const Movement DUCK0 = { true, true, 0.0f };
+static const Movement S5 = { true, false, 5.0f };
+static const Movement S10 = { true, false, 10.0f };
+static const Movement S80 = { true, false, 80.0f };
+static const Movement CW50 = { true, true, 50.0f };
+static const Movement M150 = { true, false, 150.0f };
+static const Movement M200 = { true, false, 200.0f };
+static const Movement M250 = { true, false, 250.0f };
+static const Movement M300 = { true, false, 300.0f };
+static float Sp( const Profile &a, FireMode m, float age, const Movement &mv ) { return NextSpread( a, m, At( age ), mv ); }
+
 static void TestAWP( void )
 {
 	const Profile *pp = GetProfile( WEAPON_AWP );
-	Check( pp && pp->kind == ProfileKind::Fixed && !strcmp( pp->csName, "AWP" ), "GetProfile 18 -> the AWP, Fixed archetype" );
+	Check( pp && pp->kind == ProfileKind::Settle && !strcmp( pp->csName, "AWP" ), "GetProfile 18 -> the AWP, Settle archetype" );
 	if( !pp )
 		return;
 	const Profile &a = *pp;
-	State s;
+	State s = { 0.9f, 0, kAgeCap };	// a fresh weapon, as the context constructor builds it (settled)
 	ResetState( a, s );
 	const Movement WALK125 = { true, false, 125.0f };
 	const Movement RUN150 = { true, false, 150.0f };
 	const Movement RUN210 = { true, false, 210.0f };
-	Check( Near( NextSpread( a, FireMode::Primary, s, STILL ), 0.001f ) && Near( NextSpread( a, FireMode::Primary, s, DUCK ), 0.0f )
-		&& Near( NextSpread( a, FireMode::Primary, s, RUN ), 0.25f ) && Near( NextSpread( a, FireMode::Primary, s, AIR ), 0.85f ), "AWP scoped: stand 0.001, duck 0.0, run 0.25, air 0.85" );
-	Check( Near( NextSpread( a, FireMode::Primary, s, WALK125 ), 0.1250f ) && Near( NextSpread( a, FireMode::Primary, s, RUN150 ), 0.1500f ), "AWP scoped: walking 125 u/s 0.1250, scoped top speed 150 u/s 0.1500" );
-	Check( Near( NextSpread( a, FireMode::Secondary, s, STILL ), 0.081f ) && Near( NextSpread( a, FireMode::Secondary, s, DUCK ), 0.08f )
-		&& Near( NextSpread( a, FireMode::Secondary, s, RUN ), 0.33f ) && Near( NextSpread( a, FireMode::Secondary, s, AIR ), 0.93f ), "AWP unscoped: stand 0.081, duck 0.08, run 0.33, air 0.93" );
-	Check( Near( NextSpread( a, FireMode::Secondary, s, WALK125 ), 0.2050f ) && Near( NextSpread( a, FireMode::Secondary, s, RUN210 ), 0.2900f ), "AWP unscoped: walking 125 u/s 0.2050, unscoped top speed 210 u/s 0.2900" );
+	Check( Near( NextSpread( a, FireMode::Primary, s, STILL ), 0.005f ) && Near( NextSpread( a, FireMode::Primary, s, DUCK ), 0.005f )
+		&& Near( NextSpread( a, FireMode::Primary, s, RUN ), 0.0375f ) && Near( NextSpread( a, FireMode::Primary, s, AIR ), 0.85f ), "AWP scoped settled: stand 0.0050, duck 0.0050, run 0.0375, air 0.85" );
+	Check( Near( NextSpread( a, FireMode::Primary, s, WALK125 ), 0.031696f ) && Near( NextSpread( a, FireMode::Primary, s, RUN150 ), 0.0375f ), "AWP scoped settled: walking 125 u/s 0.0317, scoped top speed 150 u/s 0.0375" );
+	Check( Near( NextSpread( a, FireMode::Secondary, s, STILL ), 0.085f ) && Near( NextSpread( a, FireMode::Secondary, s, DUCK ), 0.085f )
+		&& Near( NextSpread( a, FireMode::Secondary, s, RUN ), 0.1175f ) && Near( NextSpread( a, FireMode::Secondary, s, AIR ), 0.93f ), "AWP unscoped settled: stand 0.0850, duck 0.0850, run 0.1175, air 0.93" );
+	Check( Near( NextSpread( a, FireMode::Secondary, s, WALK125 ), 0.111696f ) && Near( NextSpread( a, FireMode::Secondary, s, RUN210 ), 0.1175f ), "AWP unscoped settled: walking 125 u/s 0.1117, 210 u/s 0.1175" );
+	Check( Near( TierBase( a, FireMode::Primary, STILL ), 0.005f ), "AWP TierBase( primary, still ) = 0.0050" );
 	bool plus008 = true;
 	const Movement all[] = { STILL, DUCK, AIR };
 	for( const Movement &m : all )
 		if( !Near( NextSpread( a, FireMode::Secondary, s, m ) - NextSpread( a, FireMode::Primary, s, m ), 0.08f, 1e-4f ))
 			plus008 = false;
 	Check( plus008, "AWP unscoped = scoped + 0.08 for stand, duck and air" );
-	for( int i = 0; i < 5; i++ )
-		ConsumeShot( a, FireMode::Primary, s, STILL );
-	Check( Near( NextSpread( a, FireMode::Primary, s, STILL ), 0.001f ) && Near( NextSpread( a, FireMode::Secondary, s, RUN ), 0.33f ), "AWP spread is unchanged after 5 consumed shots (no burst term)" );
+}
+
+// P12g criteria 1, 2, 4, 5 and A10's ConsumeShot
+static void TestAWPSettle( void )
+{
+	const Profile *pp = GetProfile( WEAPON_AWP );
+	if( !pp )
+	{
+		Check( false, "AWPSettle: the AWP profile exists" );
+		return;
+	}
+	const Profile &a = *pp;
+	const FireMode P = FireMode::Primary, U = FireMode::Secondary;
+	Check( Near( Settle( a, At( 0.0f )), 0.0f ) && Near( Settle( a, At( 1.0f )), 0.0f ) && Near( Settle( a, At( 1.45f )), 0.0f ), "Settle: 0 at ages 0, 1.0 and 1.45" );
+	Check( Near( Settle( a, At( 1.95f )), 0.5f ) && Near( Settle( a, At( 2.45f )), 1.0f ) && Near( Settle( a, At( 5.0f )), 1.0f ) && Near( Settle( a, At( 10.0f )), 1.0f ), "Settle: 0.5 at 1.95, 1 at 2.45, 5 and 10" );
+	Check( Near( Settle( a, At( 1.451f )), 0.001f, 1e-5f ), "Settle: 0.001 at 1.451 (linear)" );
+	Check( Settle( kFixtureM3, At( 0.0f )) == 1.0f && Settle( kFixtureMP5Navy, At( 0.0f )) == 1.0f, "Settle: 1 for every other archetype" );
+	Check( Near( Sp( a, P, 1.45f, STAND0 ), 0.0200f ) && Near( Sp( a, P, 1.95f, STAND0 ), 0.0125f ) && Near( Sp( a, P, 2.45f, STAND0 ), 0.0050f ) && Near( Sp( a, P, 10.0f, STAND0 ), 0.0050f ), "AWP scoped standing: 0.0200 / 0.0125 / 0.0050 at 1.45 / 1.95 / 2.45 s and 0.0050 at 10 s" );
+	bool inRange = true;
+	for( int i = 0; i <= 1000; i++ )
+	{
+		const float v = Sp( a, P, i * 0.01f, STAND0 );
+		if( v < 0.0050f - 1e-4f || v > 0.0200f + 1e-4f )
+			inRange = false;
+	}
+	Check( inRange, "AWP scoped standing: ages 0 to 10 s all within [0.0050, 0.0200]" );
+	Check( Near( Sp( a, P, 1.45f, DUCK0 ), 0.0125f ) && Near( Sp( a, P, 1.95f, DUCK0 ), 0.0088f, 1.5e-4f ) && Near( Sp( a, P, 2.45f, DUCK0 ), 0.0050f ), "AWP scoped crouched: 0.0125 / 0.0088 / 0.0050" );
+	Check( Near( Sp( a, P, 1.45f, M150 ), 0.0750f ) && Near( Sp( a, P, 1.95f, M150 ), 0.0563f, 1.5e-4f ) && Near( Sp( a, P, 2.45f, M150 ), 0.0375f ), "AWP scoped moving 150 u/s: 0.0750 / 0.0563 / 0.0375" );
+	Check( Near( Sp( a, P, 1.451f, STAND0 ), 0.0200f ) && Near( Sp( a, P, 1.451f, DUCK0 ), 0.0125f ) && Near( Sp( a, P, 1.451f, M150 ), 0.0750f ), "AWP edge: 1 ms after the bolt still gets the worst value (stand, duck, moving)" );
+	// criterion 4: unscoped = scoped + 0.08 on the ground at every settle, air constant
+	bool plus008 = true;
+	const Movement mvs[] = { STAND0, DUCK0, S80, CW50, M150, M250 };
+	const float ages[] = { 1.45f, 1.95f, 2.45f };
+	for( const Movement &m : mvs )
+		for( float age : ages )
+			if( !Near( Sp( a, U, age, m ) - Sp( a, P, age, m ), 0.08f ))
+				plus008 = false;
+	Check( plus008, "AWP unscoped = scoped + 0.08 for six stances at settle 0, 0.5 and 1" );
+	Check( Near( Sp( a, P, 0.0f, AIR ), 0.85f ) && Near( Sp( a, P, 1.95f, AIR ), 0.85f ) && Near( Sp( a, P, 10.0f, AIR ), 0.85f )
+		&& Near( Sp( a, U, 0.0f, AIR ), 0.93f ) && Near( Sp( a, U, 1.95f, AIR ), 0.93f ) && Near( Sp( a, U, 10.0f, AIR ), 0.93f ), "AWP air: 0.85 scoped, 0.93 unscoped whatever the settle" );
+	// criterion 5: the accuracy of each A2 value
+	Check( Near( AccuracyFromSpread( 0.0050f ), 0.98f ) && Near( AccuracyFromSpread( 0.0125f ), 0.95f ) && Near( AccuracyFromSpread( 0.0200f ), 0.92f )
+		&& Near( AccuracyFromSpread( 0.0375f ), 0.85f ) && Near( AccuracyFromSpread( 0.0750f ), 0.70f ), "AccuracyFromSpread: 98 / 95 / 92 / 85 / 70 percent" );
+	Check( AccuracyFromSpread( 0.0f ) == 1.0f && AccuracyFromSpread( 0.85f ) == 0.0f && AccuracyFromSpread( 0.25f ) == 0.0f, "AccuracyFromSpread: 1 at 0, clamped to 0 at 0.25 and in the air" );
+	Check( Near( SpreadForAccuracy( 0.98f ), 0.005f ) && Near( SpreadForAccuracy( 0.70f ), 0.075f ), "SpreadForAccuracy( 0.98 ) = 0.005, ( 0.70 ) = 0.075" );
+	// ConsumeShot: the shot gets the stance and settle at the moment of the shot, then the clock restarts
+	State s = At( 10.0f );
+	const float first = ConsumeShot( a, P, s, STAND0 );
+	Check( Near( first, 0.0050f ) && s.age == 0.0f && s.accuracy == 0.0f && s.shots == 0, "AWP ConsumeShot( settled ): 0.0050, then age 0, accuracy 0, shots 0" );
+	Check( Near( NextSpread( a, P, s, STAND0 ), 0.0200f ), "AWP right after a shot: next spread 0.0200" );
+	AdvanceAge( s, 1.45f );
+	const bool at145 = Near( NextSpread( a, P, s, STAND0 ), 0.0200f );
+	AdvanceAge( s, 0.5f );
+	const bool at195 = Near( NextSpread( a, P, s, STAND0 ), 0.0125f );
+	AdvanceAge( s, 0.5f );
+	Check( at145 && at195 && Near( NextSpread( a, P, s, STAND0 ), 0.0050f ), "AWP after a shot: 0.0200 at 1.45 s, 0.0125 at 1.95 s, 0.0050 at 2.45 s" );
+}
+
+// P12g criterion 3: the speed blend (10 u/s still, 150 u/s moving) and the tier names
+static void TestAWPSpeedBlend( void )
+{
+	const Profile *pp = GetProfile( WEAPON_AWP );
+	if( !pp )
+	{
+		Check( false, "AWPSpeedBlend: the AWP profile exists" );
+		return;
+	}
+	const Profile &a = *pp;
+	const FireMode P = FireMode::Primary;
+	Check( Near( MoveBlend( a, 0.0f ), 0.0f ) && Near( MoveBlend( a, 5.0f ), 0.0f ) && Near( MoveBlend( a, 10.0f ), 0.0f ) && Near( MoveBlend( a, 80.0f ), 0.5f )
+		&& Near( MoveBlend( a, 150.0f ), 1.0f ) && Near( MoveBlend( a, 200.0f ), 1.0f ) && Near( MoveBlend( a, 250.0f ), 1.0f ), "MoveBlend: 0 up to 10 u/s, 0.5 at 80, 1 from 150 u/s" );
+	Check( Near( MoveBlend( kFixtureM3, 125.5f ), SpeedBlend( 125.5f )), "MoveBlend: other archetypes use SpeedBlend" );
+	Check( Near( Sp( a, P, 10.0f, S80 ), 0.02125f, 1e-5f ) && Near( Sp( a, P, 1.45f, S80 ), 0.0475f ), "AWP scoped standing 80 u/s: 0.0213 settled, 0.0475 right after the bolt" );
+	Check( Near( Sp( a, P, 1.45f, S5 ), Sp( a, P, 1.45f, STAND0 )) && Near( Sp( a, P, 10.0f, S10 ), Sp( a, P, 10.0f, STAND0 )) && Near( Sp( a, P, 1.45f, S10 ), 0.0200f ), "AWP: 5 and 10 u/s equal the still value" );
+	Check( Near( Sp( a, P, 1.45f, M150 ), Sp( a, P, 1.45f, M250 )) && Near( Sp( a, P, 1.45f, M200 ), 0.0750f ) && Near( Sp( a, P, 10.0f, M150 ), Sp( a, P, 10.0f, M300 )) && Near( Sp( a, P, 10.0f, M200 ), 0.0375f ), "AWP: 150, 200 and 250 u/s equal the moving value" );
+	Check( Near( Sp( a, P, 10.0f, CW50 ), 0.014286f, 1e-5f ) && Near( Sp( a, P, 1.45f, CW50 ), 0.030357f, 1e-5f ), "AWP crouch-walk 50 u/s: 0.0143 settled, 0.0304 worst" );
+	const Movement WALKING = { true, false, 80.0f };
+	Check( !strcmp( TierNameFor( a, S5 ), "stand" ) && !strcmp( TierNameFor( a, DUCK0 ), "duck" ) && !strcmp( TierNameFor( a, S10 ), "stand" ) && !strcmp( TierNameFor( a, WALKING ), "walk" )
+		&& !strcmp( TierNameFor( a, M150 ), "move" ) && !strcmp( TierNameFor( a, AIR ), "air" ), "TierNameFor( AWP ): stand, duck, stand, walk, move, air" );
+	const Profile *usp = GetProfile( WEAPON_HKUSP );
+	const Movement cases[] = { STAND0, DUCK0, S80, M150, M250, AIR, { true, false, 0.5f } };
+	bool same = usp != NULL;
+	for( const Movement &m : cases )
+		if( usp && strcmp( TierNameFor( *usp, m ), TierName( m )))
+			same = false;
+	Check( same, "TierNameFor( USP ) equals TierName (unchanged readout for other weapons)" );
+}
+
+// P12g A10: holster, deploy and reload do not settle the rifle; a newly obtained AWP starts settled
+static void TestAWPHolster( void )
+{
+	const Profile *pp = GetProfile( WEAPON_AWP );
+	if( !pp )
+	{
+		Check( false, "AWPHolster: the AWP profile exists" );
+		return;
+	}
+	const Profile &a = *pp;
+	const FireMode P = FireMode::Primary;
+	State r = { 0.5f, 3, 0.5f };
+	ResetState( a, r );
+	Check( Near( r.age, 0.5f ) && r.accuracy == 0.0f && r.shots == 0, "ResetState( AWP ) keeps the age, zeroes accuracy and shots" );
+	State s = At( 10.0f );
+	ConsumeShot( a, P, s, STAND0 );
+	AdvanceAge( s, 0.5f );
+	ResetState( a, s );	// holster
+	AdvanceAge( s, 0.3f );
+	ResetState( a, s );	// deploy
+	AdvanceAge( s, 0.7f );
+	const bool at15 = Near( s.age, 1.5f ) && Near( Settle( a, s ), 0.05f, 1e-4f ) && NextSpread( a, P, s, STAND0 ) > 0.0050f + 1e-4f;
+	AdvanceAge( s, 0.94f );
+	const bool at244 = Near( s.age, 2.44f ) && NextSpread( a, P, s, STAND0 ) > 0.0050f + 1e-4f;
+	AdvanceAge( s, 0.01f );
+	Check( at15 && at244 && Near( NextSpread( a, P, s, STAND0 ), 0.0050f ), "AWP holster + redeploy 0.5 s after a shot: not settled before 2.45 s" );
+	State t = At( 10.0f );
+	ConsumeShot( a, P, t, STAND0 );
+	AdvanceAge( t, 0.2f );
+	ResetState( a, t );	// reload
+	AdvanceAge( t, 1.5f );
+	const bool at17 = NextSpread( a, P, t, STAND0 ) > 0.0050f + 1e-4f;
+	AdvanceAge( t, 0.75f );
+	Check( at17 && Near( NextSpread( a, P, t, STAND0 ), 0.0050f ), "AWP reload during the settle: same clock, settled at 2.45 s" );
+	State n = At( 0.0f );
+	MarkRested( n );
+	Check( n.age == kAgeCap && Near( NextSpread( a, P, n, STAND0 ), 0.0050f ), "MarkRested: a newly obtained AWP fires settled" );
+	State c = { 0.9f, 0, kAgeCap };
+	Check( Near( Settle( a, c ), 1.0f ), "AWP state built like the context constructor is settled" );
+	State pst = At( 0.0f );
+	ResetState( kFixtureGlock18, pst );
+	Check( pst.age == kAgeCap, "ResetState( Pistol ) still sets age = kAgeCap" );
+}
+
+// P12g criteria 7 and 8: the kick curve (pure)
+static void TestAWPKick( void )
+{
+	const tf_recoil::KickDef &k = awp::kKick;
+	Check( tf_recoil::Shape( k, -0.1f ) == 0.0f && tf_recoil::Shape( k, 0.0f ) == 0.0f, "Kick shape: 0 before and at the shot" );
+	Check( Near( tf_recoil::Shape( k, 0.03f ), 1.0f, 1e-4f ) && tf_recoil::Shape( k, 0.05f ) > 0.95f, "Kick shape: peak 1 at 0.03 s, above 0.95 at 0.05 s" );
+	Check( tf_recoil::Shape( k, 1.40f ) == 0.0f && tf_recoil::Shape( k, 1.45f ) == 0.0f && tf_recoil::Shape( k, 5.0f ) == 0.0f, "Kick shape: exactly 0 from 1.40 s" );
+	float peak = 0.0f, peakT = 0.0f;
+	for( int i = 0; i <= 1450; i++ )
+	{
+		const float v = tf_recoil::Shape( k, i * 0.001f );
+		if( v > peak ) { peak = v; peakT = i * 0.001f; }
+	}
+	Check( Near( peak, 1.0f, 1e-3f ) && peakT <= 0.05f, "Kick shape: the peak of a 1 ms sweep is 1, reached by 0.05 s" );
+	bool mono = true;
+	float prev = tf_recoil::Shape( k, 0.03f );
+	for( int i = 31; i <= 1450; i++ )
+	{
+		const float v = tf_recoil::Shape( k, i * 0.001f );
+		if( v > prev + 1e-6f || prev - v > 0.002f )
+			mono = false;
+		prev = v;
+	}
+	Check( mono, "Kick shape: after the peak it never rises and no 1 ms step exceeds 0.002 (smooth return)" );
+	Check( fabsf( 8.0f * tf_recoil::Shape( k, 1.35f )) < 0.1f, "Kick: within 0.1 degree of zero at 1.35 s" );
+	bool ok = true, whole = true;
+	const float rs[] = { -1.0f, -0.3f, 0.0f, 0.42f, 1.0f, 2.0f };
+	for( float r : rs )
+	{
+		const tf_recoil::Kick kk = tf_recoil::Start( k, r );
+		if( kk.pitch != -8.0f || fabsf( kk.yaw ) > 1.5f )
+			ok = false;
+		if( kk.yaw * 128.0f != floorf( kk.yaw * 128.0f ))
+			whole = false;
+	}
+	Check( ok, "Kick start: pitch -8, |yaw| <= 1.5 for random -1..2 (clamped)" );
+	Check( whole && tf_recoil::Start( k, 2.0f ).yaw == 1.5f && tf_recoil::Start( k, -2.0f ).yaw == -1.5f, "Kick start: yaw is a whole number of 1/128 degrees, clamped to 1.5" );
+	const tf_recoil::Kick k1 = tf_recoil::Start( k, 0.42f ), k2 = tf_recoil::Start( k, 0.42f );
+	Check( k1.pitch == k2.pitch && k1.yaw == k2.yaw, "Kick start: the same random gives the same kick" );
+	Check( !tf_recoil::Active( tf_recoil::Kick{ 0.0f, 0.0f } ) && tf_recoil::Active( k1 ), "Kick: Active( { 0, 0 } ) false, Active( started ) true" );
+	// the seeded generator, both sides use it: same seed -> same yaw, differs between shots
+	CSeededRandomGenerator gen;
+	bool seedOk = true;
+	float distinct[32];
+	int nd = 0;
+	for( uint32_t seed = 0; seed < 256; seed++ )
+	{
+		const float r1 = gen.GetFloat( tf_recoil::KickSeed( seed ), -1.0f, 1.0f ), r2 = gen.GetFloat( tf_recoil::KickSeed( seed ), -1.0f, 1.0f );
+		const tf_recoil::Kick sk = tf_recoil::Start( k, r1 );
+		if( r1 != r2 || fabsf( sk.yaw ) > 1.5f )
+			seedOk = false;
+		if( seed < 32 )
+		{
+			bool seen = false;
+			for( int i = 0; i < nd; i++ )
+				if( distinct[i] == sk.yaw )
+					seen = true;
+			if( !seen )
+				distinct[nd++] = sk.yaw;
+		}
+	}
+	Check( seedOk, "Kick yaw: the same seed gives the same yaw; seeds 0 to 255 stay within 1.5 degrees" );
+	Check( nd >= 8, "Kick yaw: at least 8 distinct yaws among seeds 0 to 31 (differs between shots)" );
+	// frame rate: the curve depends on time only
+	bool fps = true, zeros = true;
+	const float steps[] = { 1.0f / 30.0f, 1.0f / 300.0f };
+	for( float dt : steps )
+	{
+		float t = 0.0f;
+		for( int i = 0; i < 400; i++, t += dt )
+		{
+			if( t >= 1.40f && ( tf_recoil::Shape( k, t ) != 0.0f ))
+				zeros = false;
+			if( fabsf( t - 0.5f ) < dt * 0.5f || fabsf( t - 1.0f ) < dt * 0.5f )
+			{
+				float p, y;
+				tf_recoil::Offset( k, tf_recoil::Kick{ -8.0f, 0.0f }, t, p, y );
+				if( !Near( p, -8.0f * tf_recoil::Shape( k, t ), 1e-4f ))
+					fps = false;
+			}
+		}
+	}
+	Check( fps && zeros, "Kick: the same curve value at any frame time step (30 and 300 fps), exactly 0 from 1.40 s" );
+	float p1, y1, p2, y2;
+	tf_recoil::Offset( k, tf_recoil::Kick{ -8.0f, 1.5f }, 1.449f, p1, y1 );
+	tf_recoil::Offset( k, tf_recoil::Kick{ -8.0f, 1.5f }, 1.45f, p2, y2 );
+	Check( p1 == 0.0f && y1 == 0.0f && p2 == 0.0f && y2 == 0.0f && AWP_KICK_TIME < AWP_CYCLE_TIME, "Kick: no offset at 1.449 s and 1.45 s (the follow-up shot is not moved), and the kick ends before the bolt" );
 }
 
 // P12d: the M3 profile (the P10a shotgun numbers, now a real weapon)
@@ -672,6 +905,10 @@ static void AccuracySelfTest_f( void )
 	TestUSP();
 	TestColtPython();
 	TestAWP();
+	TestAWPSettle();
+	TestAWPSpeedBlend();
+	TestAWPHolster();
+	TestAWPKick();
 	TestM3Profile();
 	gEngfuncs.Con_Printf( "tf_accuracy_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }

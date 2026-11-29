@@ -225,7 +225,11 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 		weapon->m_fTriggerLatched = data.iuser2;	// P11c: the semi-auto trigger latch
 
 	if (tf_scope::GetScope(weapon->m_iId))
+	{
 		weapon->As<CAWPWeaponContext>()->m_fResumeZoom = data.iuser3;	// P11o: the scope resume flag
+		weapon->As<CAWPWeaponContext>()->m_kick.yaw = data.fuser2;	// P12g: the running kick
+		weapon->As<CAWPWeaponContext>()->m_kick.pitch = data.fuser3;
+	}
 	else if (weapon->m_iId == WEAPON_M3)
 		weapon->As<CM3WeaponContext>()->m_fReloadInterrupt = data.iuser3;	// P12d: the reload interrupt flag
 }
@@ -244,7 +248,11 @@ void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapo
 		data.iuser2 = weapon->m_fTriggerLatched;	// P11c: the semi-auto trigger latch
 
 	if (tf_scope::GetScope(weapon->m_iId))
+	{
 		data.iuser3 = weapon->As<CAWPWeaponContext>()->m_fResumeZoom;	// P11o: the scope resume flag
+		data.fuser2 = weapon->As<CAWPWeaponContext>()->m_kick.yaw;	// P12g: the running kick
+		data.fuser3 = weapon->As<CAWPWeaponContext>()->m_kick.pitch;
+	}
 	else if (weapon->m_iId == WEAPON_M3)
 		data.iuser3 = weapon->As<CM3WeaponContext>()->m_fReloadInterrupt;	// P12d: the reload interrupt flag
 }
@@ -371,7 +379,7 @@ int TF_MsgFunc_TFAccuracy(const char *pszName, int iSize, void *pbuf)
 	g_msgSample.state.accuracy = READ_SHORT() / 1000.0f;
 	g_msgSample.state.shots = READ_BYTE();
 	g_msgSample.lastShotSpread = READ_SHORT() / 10000.0f;
-	g_msgSample.state.age = 0.0f;
+	g_msgSample.state.age = READ_SHORT() / 1000.0f;	// P12g: the settle clock (was 0: the sample is taken at a shot)
 	g_msgSample.time = gEngfuncs.GetClientTime();
 	g_msgSample.valid = true;
 	END_READ();

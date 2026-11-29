@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapon_context.h"
 #include "weapon_layer.h"
 #include "weapons/tf_weapon_assets.h"
+#include "weapons/tf_recoil.h"
 #include <memory>
 
 #define WEAPON_AWP			18	// [RGD] weapontype.h WEAPON_AWP (TF reuses the CS id, as the USP 16 and the Colt 26)
@@ -29,7 +30,15 @@ the Free Software Foundation, either version 3 of the License, or
 #define AWP_RELOAD_TIME			2.9f	// the reload animation is 2.96 s (CS 2.5 s), OQ-W10
 #define AWP_DEPLOY_DELAY		1.45f	// [RGD] wpn_awp.cpp Deploy: next primary attack
 #define AWP_DEPLOY_SECONDARY		1.0f	// [RGD] wpn_awp.cpp Deploy: next secondary attack
-#define AWP_PUNCH_X			-2.0f	// [RGD] wpn_awp.cpp:195 punchangle.x -= 2
+#define AWP_KICK_PITCH		-8.0f	// P12g A7: degrees, negative = up (HL punchangle convention; CS AWP was -2)
+#define AWP_KICK_YAW_MAX	1.5f	// P12g A7: sideways part, |yaw| <= 1.5 degrees, from the shot's seed
+#define AWP_KICK_RISE		0.03f	// s to the peak (criterion 7: within 0.05 s)
+#define AWP_KICK_TIME		1.40f	// s until the kick is exactly 0 (before the 1.45 s bolt end: the next shot is never offset, A9)
+#define AWP_SETTLE_HOLD		AWP_CYCLE_TIME	// P12g A3: settle stays 0 for the bolt cycle
+#define AWP_SETTLE_TIME		1.0f	// P12g A3: then 0 -> 1 over 1.0 s (fully settled 2.45 s after the shot)
+#define AWP_STILL_SPEED		10.0f	// P12g A4: "still" up to 10 u/s (P11o scope blur and CS AWP threshold)
+#define AWP_MOVE_SPEED		150.0f	// P12g A2/A4: moving value at the zoomed top speed (P11p)
+#define AWP_UNSCOPED_ADD	0.08f	// [RGD] wpn_awp.cpp:133-137, P12g A5: unscoped = scoped + 0.08
 #define AWP_DISTANCE			8192.0f	// [RGD] wpn_awp.cpp FireBullets3 distance
 #define AWP_SHELL_DELAY			0.55f	// [RGD] wpn_awp.cpp:161 m_flEjectBrass = time + 0.55
 #define AWP_DRY_DELAY			0.2f	// [RGD] wpn_awp.cpp: dry fire delays the next attack 0.2 s
@@ -53,6 +62,8 @@ namespace awp
 {
 // pure: the speed penalty taken from the base speed 250 (P11p's rule): zoomed 100 -> 150, otherwise 40 -> 210
 inline float SpeedPenaltyFor( bool zoomed ) { return zoomed ? AWP_SPEED_PENALTY_ZOOM : AWP_SPEED_PENALTY; }
+constexpr tf_recoil::KickDef kKick = { AWP_KICK_PITCH, AWP_KICK_YAW_MAX, AWP_KICK_RISE, AWP_KICK_TIME };
+static_assert( AWP_KICK_TIME < AWP_CYCLE_TIME, "P12g A9: the kick is over before the next shot is possible" );
 }
 
 class CAWPWeaponContext : public CBaseWeaponContext
@@ -78,6 +89,9 @@ public:
 
 	int m_fResumeZoom;				// 1 = re-zoom when the next shot is allowed (networked in weapon_data_t.iuser3)
 	uint16_t m_usFireAWP, m_usZoomAWP;
+	tf_recoil::Kick m_kick;			// P12g: the running kick (networked: fuser3 = pitch, fuser2 = yaw); { 0, 0 } = none
+private:
+	void UpdateKick();			// P12g: writes the view punch from the curve while a kick runs (both sides)
 };
 
 template<>

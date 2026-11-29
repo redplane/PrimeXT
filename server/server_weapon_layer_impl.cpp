@@ -307,6 +307,16 @@ void CServerWeaponLayerImpl::AddPlayerPunchangle(float pitch, float yaw, float r
 	ALERT( at_aiconsole, "TFSHOT punch pitch=%g now=%g\n", pitch, m_pWeapon->m_pPlayer->pev->punchangle.x );
 }
 
+Vector CServerWeaponLayerImpl::GetPlayerPunchangle()
+{
+	return m_pWeapon->m_pPlayer->pev->punchangle;
+}
+
+void CServerWeaponLayerImpl::SetPlayerPunchangle(Vector value)
+{
+	m_pWeapon->m_pPlayer->pev->punchangle = value;
+}
+
 float CServerWeaponLayerImpl::GetWeaponTimeBase(bool usePredicting)
 {
 	return usePredicting ? 0.0f : gpGlobals->time;

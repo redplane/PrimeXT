@@ -408,6 +408,16 @@ static void SpreadLogPrint( const char *line )
 #endif
 }
 
+bool CBaseWeaponContext::SpreadLogOn()
+{
+	return SpreadLogEnabled();
+}
+
+void CBaseWeaponContext::SpreadLogLine( const char *line )
+{
+	SpreadLogPrint( line );
+}
+
 #ifndef CLIENT_DLL
 // The client does not predict (cl_lw 0): tell it the accuracy state so the readout and P10b still work.
 static void SendAccuracyMessage( CBasePlayer *player, int weaponId, const tf_accuracy::State &s, float lastSpread )
@@ -419,6 +429,7 @@ static void SendAccuracyMessage( CBasePlayer *player, int weaponId, const tf_acc
 		WRITE_SHORT( (int)floorf( s.accuracy * 1000.0f + 0.5f ));
 		WRITE_BYTE( s.shots );
 		WRITE_SHORT( (int)floorf( lastSpread * 10000.0f + 0.5f ));
+		WRITE_SHORT( (int)floorf( s.age * 1000.0f + 0.5f ));	// P12g: the settle clock (0 to 10000)
 	MESSAGE_END();
 }
 #endif
@@ -465,6 +476,16 @@ void CBaseWeaponContext::NoteShotResult( const Vector &dir )
 	const int player = m_pLayer->GetWeaponEntity()->m_pPlayer->entindex();
 	const char *side = "server";
 #endif
+	if( p->kind == tf_accuracy::ProfileKind::Settle )
+	{
+		// P12g: A1 accuracy of the shot spread, the tier by the profile's own speed thresholds, and the settle before the shot
+		sprintf_s( line, sizeof( line ), "TFSPREAD %s p=%d w=%s mode=%s tier=%s acc=%.3f shots=%d age=%.3f spread=%.4f dx=%.5f dy=%.5f speed=%.1f settle=%.3f\n",
+			side, player, p->csName, m_lastShotMode == tf_accuracy::FireMode::Secondary ? "sec" : "pri",
+			tf_accuracy::TierNameFor( *p, m_shotLog.mv ), tf_accuracy::AccuracyFromSpread( m_flLastShotSpread ), m_shotLog.before.shots, m_shotLog.before.age,
+			m_flLastShotSpread, dir.x, dir.y, m_shotLog.mv.speed2D, tf_accuracy::Settle( *p, m_shotLog.before ));
+		SpreadLogPrint( line );
+		return;
+	}
 	sprintf_s( line, sizeof( line ), "TFSPREAD %s p=%d w=%s mode=%s tier=%s acc=%.3f shots=%d age=%.3f spread=%.4f dx=%.5f dy=%.5f speed=%.1f\n",
 		side, player, p->csName, m_lastShotMode == tf_accuracy::FireMode::Secondary ? "sec" : "pri",
 		tf_accuracy::TierName( m_shotLog.mv ), m_shotLog.before.accuracy, m_shotLog.before.shots, m_shotLog.before.age,

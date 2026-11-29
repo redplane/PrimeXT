@@ -69,8 +69,17 @@ int CHudSpreadDebug::Draw( float flTime )
 	sprintf_s( line[0], sizeof( line[0] ), "TF spread  [%s]   weapon: %d (%s)   mode: %s",
 		s.predicted ? "predicted" : "server", s.weaponId, s.profile ? s.profile->csName : "no profile", sec ? "secondary" : "primary" );
 	sprintf_s( line[1], sizeof( line[1] ), "state: %s   speed: %.0f   onground: %d   duck: %d",
-		tf_accuracy::TierName( s.movement ), s.movement.speed2D, s.movement.onGround ? 1 : 0, s.movement.ducking ? 1 : 0 );
-	sprintf_s( line[2], sizeof( line[2] ), "acc: %.3f   shots: %d   age: %.2f s", s.state.accuracy, s.state.shots, age );
+		s.profile ? tf_accuracy::TierNameFor( *s.profile, s.movement ) : tf_accuracy::TierName( s.movement ), s.movement.speed2D, s.movement.onGround ? 1 : 0, s.movement.ducking ? 1 : 0 );
+	if( s.profile && s.profile->kind == tf_accuracy::ProfileKind::Settle )
+	{
+		// P12g: the AWP's settle (0 right after a shot, 1 settled) and the A1 accuracy of the next shot
+		tf_accuracy::State aged = s.state;
+		aged.age = (float)age;
+		sprintf_s( line[2], sizeof( line[2] ), "settle: %.2f   accuracy: %.1f %%   age: %.2f s",
+			tf_accuracy::Settle( *s.profile, aged ), tf_accuracy::AccuracyFromSpread( spread ) * 100.0f, age );
+	}
+	else
+		sprintf_s( line[2], sizeof( line[2] ), "acc: %.3f   shots: %d   age: %.2f s", s.state.accuracy, s.state.shots, age );
 	sprintf_s( line[3], sizeof( line[3] ), "next shot: %.4f (%.2f deg)   last shot: %.4f", spread, deg, s.lastShotSpread );
 
 	int y = 8;

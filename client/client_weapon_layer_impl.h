@@ -50,6 +50,8 @@ public:
 	Vector GetPlayerVelocity() override;
 	void SetPlayerVelocity(Vector value) override;
 	void AddPlayerPunchangle(float pitch, float yaw, float roll) override;
+	Vector GetPlayerPunchangle() override;
+	void SetPlayerPunchangle(Vector value) override;
 
 	float GetWeaponTimeBase(bool usePredicting) override;
 	float GetTime() override;

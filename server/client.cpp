@@ -1766,7 +1766,11 @@ int GetWeaponData( struct edict_s *player, struct weapon_data_s *info )
 						if (ctx->IsSemiAuto())
 							data->iuser2 = ctx->m_fTriggerLatched;	// P11c: the semi-auto trigger latch (prediction)
 						if (tf_scope::GetScope(itemInfo.iId))
+						{
 							data->iuser3 = ctx->As<CAWPWeaponContext>()->m_fResumeZoom;	// P11o: the scope resume flag (prediction)
+							data->fuser2 = ctx->As<CAWPWeaponContext>()->m_kick.yaw;	// P12g: the running kick (exact: whole 1/128 degrees)
+							data->fuser3 = ctx->As<CAWPWeaponContext>()->m_kick.pitch;
+						}
 						else if (itemInfo.iId == WEAPON_M3)
 							data->iuser3 = ctx->As<CM3WeaponContext>()->m_fReloadInterrupt;	// P12d: the reload interrupt flag (prediction)
 
