@@ -47,6 +47,7 @@
 #include "weapons/awp.h"
 #include "weapons/m3.h"
 #include "weapons/famas_g2.h"
+#include "weapons/aug_a2.h"
 #include "beam.h"
 #include <algorithm>
 #include <locale>

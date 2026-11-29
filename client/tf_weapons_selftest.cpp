@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/m3.h"
 #include "weapons/famas_g2.h"
+#include "weapons/aug_a2.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_scope.h"
 #include "client_weapon_layer_impl.h"
@@ -740,6 +741,8 @@ static void TestBoxFate( void )
 			models = models && sizeof( TF_WEAPON_MODEL( M3_CODE, "w" )) > 1;	// P12d R1: the M3 branch of this guard; approved by the main session under the human standing instruction 2026-11-29
 		else if( !strcmp( code, FAMASG2_CODE ))
 			models = models && sizeof( TF_WEAPON_MODEL( FAMASG2_CODE, "w" )) > 1;	// P12o-B (approved, D 8.1 row 8): the FAMAS branch of this guard
+		else if( !strcmp( code, AUGA2_CODE ))
+			models = models && sizeof( TF_WEAPON_MODEL( AUGA2_CODE, "w" )) > 1;	// P12r (approved, D 8.1 row 3): the AUG A2 branch of this guard
 		else
 			models = false;	// a new weapon must be added here
 	}
@@ -816,13 +819,83 @@ static void TestFamasG2( void )
 	Check( f && !strcmp( f->classname, "weapon_famasg2" ) && !strcmp( f->worldModel, TF_WEAPON_MODEL( FAMASG2_CODE, "w" )) && !strcmp( f->csName, "FAMAS" ), "armoury: Find( 20 ) -> weapon_famasg2, its w_ model, FAMAS" );
 	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
 	Check( r == e && Find( 19 ) == NULL && Find( 21 ) == NULL && Find( 30 ) == NULL, "armoury: item 20 links to the registry row; 19, 21 and 30 stay unmapped" );
-	Check( tf_armoury::Count() == 5 && tf_armoury::At( 4 ).item == 20 && kQuantity == 1, "armoury: item 20 is the last row; quantity 1 (the count key is ignored)" );
+	Check( tf_armoury::Count() == 6 && tf_armoury::At( 4 ).item == 20 && kQuantity == 1, "armoury: item 20 keeps index 4; quantity 1 (the count key is ignored)" );	// P12r (approved, D 8.1 row 4): item 7 is appended
 	const int kPrimary = (int)tf_loadout::Slot::Primary;
 	Check( Decide( 1, kPrimary, false, 0, false ) == TouchResult::TakeWeapon, "armoury FAMAS: primary free -> TakeWeapon" );
 	Check( Decide( 1, kPrimary, true, 0, false ) == TouchResult::TakeAmmo, "armoury FAMAS: FAMAS held -> TakeAmmo" );
 	Check( Decide( 1, kPrimary, true, 0, true ) == TouchResult::RefuseAtCap, "armoury FAMAS: reserve at 180 (6 magazines of 30) -> RefuseAtCap" );
 	Check( Decide( 1, kPrimary, false, 1, false ) == TouchResult::RefuseSlotFull, "armoury FAMAS: another primary held -> RefuseSlotFull" );
 	Check( Decide( 0, kPrimary, false, 0, false ) == TouchResult::Empty, "armoury FAMAS: nothing left -> Empty" );
+}
+
+// ---- P12r: the AUG A2 (constants, registry, bullet 15, armoury item 7, scope row) ----
+
+static void TestAugA2( void )
+{
+	Check( WEAPON_AUGA2 == 19 && AUGA2_MAX_CLIP == 30 && AUGA2_DEFAULT_GIVE == 30 && AUGA2_DEFAULT_CARRY == 90 && AUGA2_WEIGHT == 25, "AUG constants: id 19, clip 30, give 30, carry 90, weight 25" );
+	Check( Near( AUGA2_CYCLE_TIME, 0.0825f ) && Near( AUGA2_CYCLE_TIME_ZOOM, 0.135f ) && AUGA2_ZOOM_FOV == 55 && Near( AUGA2_RELOAD_TIME, 3.3f ) && Near( AUGA2_DEPLOY_DELAY, 0.75f )
+		&& Near( AUGA2_DRY_DELAY, 0.2f ) && Near( AUGA2_SPEED_PENALTY, 10.0f ) && AUGA2_CHAMBER && AUGA2_EJECTS_SHELLS && Near( AUGA2_DISTANCE, 8192.0f ),
+		"AUG constants: cycle 0.0825 / 0.135 zoomed, FOV 55, reload 3.3, deploy 0.75, dry 0.2, penalty 10, chamber (30 + 1), ejects shells" );
+	Check( Near( auga2::CycleTime( false ), 0.0825f ) && Near( auga2::CycleTime( true ), 0.135f ), "AUG CycleTime: 0.0825 s unzoomed, 0.135 s zoomed" );
+	Check( AUGA2_IDLE == 0 && AUGA2_RELOAD == 1 && AUGA2_DRAW == 2 && AUGA2_SHOOT1 == 3 && AUGA2_SHOOT2 == 4 && AUGA2_SHOOT3 == 5, "AUG sequence enum: idle 0, reload 1, draw 2, shoot1-3 3-5 (the model order)" );
+	Check( Near( AUGA2_SHOOT_ANIM_TIME, 0.4f ), "AUG fallback shoot animation 0.4 s (13 frames at 30 fps)" );
+	Check( !strcmp( TF_WEAPON_MODEL( AUGA2_CODE, "v" ), "models/weapons/aug-a2/v_aug-a2.mdl" ) && !strcmp( TF_WEAPON_MODEL( AUGA2_CODE, "p" ), "models/weapons/aug-a2/p_aug-a2.mdl" )
+		&& !strcmp( TF_WEAPON_MODEL( AUGA2_CODE, "w" ), "models/weapons/aug-a2/w_aug-a2.mdl" ) && !strcmp( TF_WEAPON_FIRE_SOUND( AUGA2_CODE ), "weapons/aug-a2/aug-a2.wav" )
+		&& !strcmp( TF_WEAPON_SOUND( AUGA2_CODE, "dryfire" ), "weapons/aug-a2/dryfire_aug-a2.wav" ) && !strcmp( TF_WEAPON_SOUND( AUGA2_CODE, "zoom" ), "weapons/aug-a2/zoom_aug-a2.wav" ),
+		"AUG asset names follow the CLAUDE.md convention" );
+	Check( sizeof( TF_WEAPON_MODEL( AUGA2_CODE, "v" )) < 64 && sizeof( TF_WEAPON_SOUND( AUGA2_CODE, "dryfire" )) < 64 && sizeof( "sprites/" TF_WEAPON_SPRITE( AUGA2_CODE, "scope" ) ".spr" ) < 64, "AUG asset paths are shorter than MAX_QPATH 64" );
+
+	// registry
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "aug-a2" );
+	Check( e && !strcmp( e->classname, "weapon_auga2" ) && e->weaponId == 19 && !strcmp( e->hudName, "AUG A2" ) && e->triggerModes.supported == 3
+		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && e->weaponClass == tf_weapon_registry::WeaponClass::MarksmanRifle && tf_trigger::IsValidDef( e->triggerModes ),
+		"registry: aug-a2 -> weapon_auga2, id 19, AUG A2, modes 3 (Semi + Full-Auto), default Full-Auto, marksman rifle" );
+	Check( tf_weapon_registry::Resolve( "aug-a2" ) == e && tf_weapon_registry::Resolve( "weapon_auga2" ) == e && tf_weapon_registry::Resolve( "AUG-A2" ) == e, "registry: Resolve aug-a2, weapon_auga2 and a case change -> the row" );
+	Check( tf_weapon_registry::Resolve( "aug" ) == NULL && tf_weapon_registry::Resolve( "weapon_aug" ) == NULL, "registry: no aug / weapon_aug alias (OQ-R7)" );
+	Check( tf_weapon_registry::FindById( 19 ) == e, "registry: FindById 19 -> the AUG A2" );
+	bool unique = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+		for( int j = i + 1; j < tf_weapon_registry::Count(); j++ )
+			if( tf_weapon_registry::At( i ).weaponId == tf_weapon_registry::At( j ).weaponId ) unique = false;
+	Check( unique && WEAPON_AUGA2 >= 16 && WEAPON_AUGA2 < 32, "registry: weapon ids stay unique, the AUG id is in [16, 32)" );
+
+	// carry and the chamber
+	const tf_ammo::AmmoType *a = tf_ammo::ByName( AUGA2_AMMO );
+	Check( a && a == tf_ammo::ByName( "556nato" ) && tf_carry::DefaultCarryFor( WEAPON_AUGA2 ) == 90 && 90 <= a->maxCarry, "DefaultCarryFor( AUG ) = 90, not above the 5.56 NATO carry limit" );
+	tf_carry::Grant g = tf_carry::ForNewWeapon( 30, 90, 0, 180 );
+	Check( g.loaded == 30 && g.reserveAdded == 90, "ForNewWeapon: AUG 30 loaded + 90 reserve" );
+	Check( tf_reload::ReloadTarget( AUGA2_MAX_CLIP, AUGA2_CHAMBER, 20 ) == 31 && tf_reload::ReloadTarget( AUGA2_MAX_CLIP, AUGA2_CHAMBER, 0 ) == 30, "AUG chamber: reload target 31 with rounds left, 30 from empty" );
+
+	// bullet 15
+	const tf_ballistics::BulletDef *b = tf_ballistics::GetBulletDef( BULLET_PLAYER_556NATO_AUG );
+	Check( BULLET_PLAYER_556NATO_BURST == 14 && BULLET_PLAYER_556NATO_AUG == 15, "Bullet enum: the AUG bullet is appended (15), the older values keep their numbers" );
+	Check( b && b->baseDamage == 32 && Near( b->rangeModifier, 0.96f ) && Near( b->maxDistance, 8192.0f ), "bullet 15: 32 damage, range modifier 0.96, distance 8192" );
+	if( b )
+	{
+		Check( tf_ballistics::DamageAtDistance( *b, 0.0f ) == 32 && tf_ballistics::DamageAtDistance( *b, 500.0f ) == 30 && tf_ballistics::DamageAtDistance( *b, 1000.0f ) == 29
+			&& tf_ballistics::DamageAtDistance( *b, 2000.0f ) == 27 && tf_ballistics::DamageAtDistance( *b, 3000.0f ) == 25, "AUG damage at 0 / 500 / 1000 / 2000 / 3000 u: 32 / 30 / 29 / 27 / 25" );
+		Check( (int)( tf_ballistics::DamageAtDistance( *b, 0.0f ) * tf_ballistics::PlayerHitgroupMultiplier( tf_ballistics::kHitHead )) == 128, "AUG head shot x4 -> 128" );
+	}
+
+	// armoury item 7
+	using namespace tf_armoury;
+	const ItemMap *f = Find( 7 );
+	Check( f && !strcmp( f->classname, "weapon_auga2" ) && !strcmp( f->worldModel, TF_WEAPON_MODEL( AUGA2_CODE, "w" )) && !strcmp( f->csName, "AUG" ) && f == &tf_armoury::At( 5 ),
+		"armoury: Find( 7 ) -> weapon_auga2, its w_ model, AUG, the last row (At( 5 ))" );
+	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
+	Check( r == e && Find( 6 ) == NULL && Find( 8 ) == NULL, "armoury: item 7 links to the registry row; 6 and 8 stay unmapped" );
+	const int kPrimary = (int)tf_loadout::Slot::Primary;
+	Check( Decide( 1, kPrimary, false, 0, false ) == TouchResult::TakeWeapon && Decide( 1, kPrimary, true, 0, false ) == TouchResult::TakeAmmo
+		&& Decide( 1, kPrimary, true, 0, true ) == TouchResult::RefuseAtCap && Decide( 1, kPrimary, false, 1, false ) == TouchResult::RefuseSlotFull,
+		"armoury AUG: primary free -> TakeWeapon, AUG held -> TakeAmmo, at the cap -> RefuseAtCap, another primary -> RefuseSlotFull" );
+	Check( e && tf_trigger::ArmouryMode( e->triggerModes ) == tf_trigger::kFullAuto, "armoury AUG: a new AUG from a display starts in Full-Auto (P12p)" );
+
+	// the scope row and the class rule
+	const tf_scope::ScopeDef *sc = tf_scope::GetScope( WEAPON_AUGA2 );
+	Check( sc && sc->zoomFov == 55 && !sc->hideHipCrosshair && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f ) && !sc->zoomSelectsTier
+		&& !strcmp( sc->reticleSprite, "sprites/weapons/aug-a2/scope_aug-a2.spr" ) && !strcmp( sc->zoomSound, "weapons/aug-a2/zoom_aug-a2.wav" ) && tf_scope::IsValidRow( *sc ),
+		"AUG scope row: FOV 55, crosshair shown unscoped, view model hidden, no resume after a shot, tap 1.5, no tier from the zoom, reticle and click paths, valid" );
+	Check( e && !tf_weapon_registry::HidesHipCrosshair( e->weaponClass ), "AUG class rule: a marksman rifle shows the dynamic crosshair unscoped" );
 }
 
 static void TestShells( void )
@@ -1186,11 +1259,11 @@ static void TestArmoury( void )
 		"Find: world models are the weapons' own w_ models" );
 	bool others = true;
 	for( int i = -1; i <= 40; i++ )
-		if( i != 10 && i != 11 && i != 25 && i != 29 && i != 20 && Find( i ))	/* P12o-B: item 20 is the FAMAS (the same row-7 change; not listed in D 8.1, flagged in the PR) */
+		if( i != 10 && i != 11 && i != 25 && i != 29 && i != 20 && i != 7 && Find( i ))	/* P12o-B: item 20 is the FAMAS (the same row-7 change; not listed in D 8.1, flagged in the PR) */
 			others = false;
 	Check( others && !Find( 99 ) && !Find( 0 ) && !Find( 14 ) && !Find( 15 ) && !Find( 16 ) && !Find( 17 ) && !Find( 18 ) && !Find( 19 ),
 		"Find: every other value -1..40 and 99 (CS weapons, grenades, armour, shield) -> nullptr" );
-	Check( tf_armoury::Count() == 5 && tf_armoury::At( 0 ).item == 10 && tf_armoury::At( 3 ).item == 29 && tf_armoury::At( 4 ).item == 20, "Count 5, At( 4 ) is item 20" );	// P12o-B (approved, D 8.1 row 7)
+	Check( tf_armoury::Count() == 6 && tf_armoury::At( 0 ).item == 10 && tf_armoury::At( 3 ).item == 29 && tf_armoury::At( 4 ).item == 20 && tf_armoury::At( 5 ).item == 7, "Count 6, At( 4 ) is item 20, At( 5 ) is item 7" );	// P12r (approved, D 8.1 row 5)	// P12o-B (approved, D 8.1 row 7)
 	const tf_weapon_registry::WeaponEntry *ra = tf_weapon_registry::FindByClassname( a->classname ), *rm = tf_weapon_registry::FindByClassname( m->classname ),
 		*ru = tf_weapon_registry::FindByClassname( u->classname ), *rc = tf_weapon_registry::FindByClassname( c->classname );
 	Check( ra && ra->weaponId == 18 && rm && rm->weaponId == 21 && ru && ru->weaponId == 16 && rc && rc->weaponId == 26,
@@ -1297,6 +1370,19 @@ static void TestNetExtraRoundTrip( void )
 	usp.WriteNetExtra( zero );
 	usp.ReadNetExtra( z );	// the default hook ignores the data
 	Check( zero.iuser3 == 0 && zero.fuser2 == 0.0f && zero.fuser3 == 0.0f, "P12q net extra: a USP writes zeros" );
+	// P12r: the AUG keeps the scope resume in iuser3 and the kick direction in fuser2
+	CAugA2WeaponContext ua( std::make_unique<CClientWeaponLayerImpl>( s1 )), ub( std::make_unique<CClientWeaponLayerImpl>( s2 ));
+	WeaponNetExtra w;
+	ua.m_iKickDirection = 1;
+	ua.WriteNetExtra( w );
+	ub.m_iKickDirection = 0;
+	ub.ReadNetExtra( w );
+	Check( w.iuser3 == 0 && w.fuser2 == 1.0f && ub.m_iKickDirection == 1, "P12r net extra: the AUG kick direction survives Write -> Read in fuser2 (resume stays 0)" );
+	ua.m_iKickDirection = 0;
+	ua.m_fResumeZoom = 1;
+	ua.WriteNetExtra( w );
+	ub.ReadNetExtra( w );
+	Check( w.iuser3 == 1 && w.fuser2 == 0.0f && ub.m_iKickDirection == 0 && ub.m_fResumeZoom == 1, "P12r net extra: the AUG scope resume flag and a direction of 0 survive Write -> Read" );
 }
 
 static void WeaponsSelfTest_f( void )
@@ -1337,6 +1423,7 @@ static void WeaponsSelfTest_f( void )
 	TestShotgunReload();
 	TestArmoury();
 	TestFamasG2();
+	TestAugA2();
 	TestWeaponClasses();
 	TestNetExtraRoundTrip();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );

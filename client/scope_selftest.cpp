@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
+#include "weapons/aug_a2.h"
 #include "weapons/tf_scoped_weapon.h"
 #include "client_weapon_layer_impl.h"
 #include "weapon_predicting_context.h"
@@ -190,6 +191,58 @@ static void TestScopedContext( void )
 	a.m_fResumeZoom = 1;
 	a.SecondaryAttack();
 	Check( a.m_fResumeZoom == 0 && a.IsZoomed(), "P12q SecondaryAttack: a manual toggle cancels a pending resume" );
+}
+
+// P12r: the AUG A2 row and its live context (the shared scoped behaviour with a row that keeps the zoom through shots)
+static void TestAugA2Scope( void )
+{
+	using namespace tf_scope;
+	const ScopeDef *r = GetScope( WEAPON_AUGA2 );
+	Check( r && r->zoomFov == 55 && !r->hideHipCrosshair && r->hideViewModelZoomed && !r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && !r->zoomSelectsTier,
+		"P12r AUG row: FOV 55, crosshair shown unscoped, view model hidden zoomed, no resume after a shot, tap 1.5, zoomSelectsTier false" );
+	Check( r && IsValidRow( *r ) && !strcmp( r->reticleSprite, "sprites/weapons/aug-a2/scope_aug-a2.spr" ) && !strcmp( r->zoomSound, "weapons/aug-a2/zoom_aug-a2.wav" ),
+		"P12r AUG row: valid, with its own reticle and click sound" );
+	Check( ToggleFov( 0.0f, r ? r->zoomFov : 55 ) == 55.0f && ToggleFov( 55.0f, 55 ) == 0.0f && IsZoomedFov( 55.0f ), "P12r AUG: ToggleFov 0 -> 55 -> 0, 55 counts as zoomed" );
+	bool same = true;
+	for( int zoomed = 0; zoomed < 2; zoomed++ )
+		for( int held = 0; held < 2; held++ )
+			same = same && AccuracyMode( WEAPON_AUGA2, held != 0, zoomed != 0 ) == ( held ? tf_accuracy::FireMode::Secondary : tf_accuracy::FireMode::Primary );
+	Check( same, "P12r AccuracyMode AUG: the zoom is ignored (secondaryHeld decides, the non-scoped rule)" );
+
+	typedef CWeaponPredictingContext::PlayerState State;
+	State sa = State();
+	sa.runfuncs = false;
+	sa.time = 0.0;
+	CAugA2WeaponContext a( std::make_unique<CClientWeaponLayerImpl>( sa ));
+	a.m_flNextSecondaryAttack = 0.0f;
+	a.SecondaryAttack();
+	const bool on = sa.fov == 55.0f && a.IsZoomed() && Near( a.m_flNextSecondaryAttack, kToggleDelay );
+	a.SecondaryAttack();
+	Check( on && sa.fov == 0.0f && !a.IsZoomed(), "P12r AUG SecondaryAttack: toggles 0 -> 55 -> 0 and sets the next secondary attack +0.3" );
+	sa.fov = 55.0f;
+	a.m_iClip = 30;
+	a.PrimaryAttack();
+	Check( sa.fov == 55.0f && a.m_fResumeZoom == 0 && a.m_iClip == 29, "P12r AUG: a shot while zoomed keeps FOV 55 and resume 0 (no drop-and-resume)" );
+	Check( Near( a.m_flNextPrimaryAttack, 0.135f, 0.001f ), "P12r AUG: the cycle after a zoomed shot is 0.135 s" );
+	sa.fov = 0.0f;
+	a.m_flNextPrimaryAttack = 0.0f;
+	a.PrimaryAttack();
+	Check( sa.fov == 0.0f && Near( a.m_flNextPrimaryAttack, 0.0825f, 0.001f ), "P12r AUG: the cycle after an unzoomed shot is 0.0825 s" );
+	sa.fov = 55.0f;
+	a.m_iClip = 20;
+	a.m_iPrimaryAmmoType = 0;
+	sa.ammo[0] = 90;
+	a.Reload();
+	Check( sa.fov == 0.0f && a.m_fInReload && a.m_fResumeZoom == 0, "P12r AUG Reload with rounds missing: FOV 0, resume 0" );
+	sa.fov = 55.0f;
+	a.Holster();
+	Check( sa.fov == 0.0f, "P12r AUG Holster: FOV 0" );
+	CAugA2WeaponContext b( std::make_unique<CClientWeaponLayerImpl>( sa ));
+	WeaponNetExtra x;
+	a.m_iKickDirection = 1;
+	a.WriteNetExtra( x );
+	b.ReadNetExtra( x );
+	Check( x.fuser2 == 1.0f && b.m_iKickDirection == 1 && b.m_fResumeZoom == 0, "P12r AUG net extra: the kick direction 1 round-trips, resume stays 0" );
 }
 
 static void TestScopeMath( void )
@@ -382,6 +435,7 @@ static void ScopeSelfTest_f( void )
 	TestAccuracyModeRowDriven();
 	TestReticleSlot();
 	TestScopedContext();
+	TestAugA2Scope();
 	TestScopeMath();
 	TestCrosshairSprite();
 	TestDelayedShells();

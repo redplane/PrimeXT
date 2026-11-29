@@ -487,3 +487,14 @@ Every scoped weapon is one row in `tf_scope` (`game_shared/weapons/tf_scope.cpp`
 - **Row fields:** `reticleSprite` = `sprites/weapons/<code>/scope_<code>.spr`, `zoomSound` = `weapons/<code>/zoom_<code>.wav`. The overlay keeps up to 4 baked reticles (least recently used evicted).
 - **Weapon classes** (`tf_weapon_registry::WeaponClass`: pistol, shotgun, rifle, marksman rifle, sniper rifle). **Rule: among guns only sniper rifles have no dynamic crosshair while not zoomed** (`HidesHipCrosshair`); the weapons self-test checks it for every registry row and that every sniper rifle has a scope row.
 - **Networking:** a weapon's own `weapon_data_t` values (`iuser3`, `fuser2`, `fuser3`) go through `CBaseWeaponContext::WriteNetExtra` / `ReadNetExtra`; the server and the predicting client no longer switch on the weapon id. A new weapon only overrides the two functions.
+
+## AUG A2 (P12r, tf-base-42)
+
+`weapon_auga2` (code `aug-a2`, id 19, HUD name AUG A2, Primary slot position 4, class marksman rifle) follows the CS 1.6 AUG ([RGD] ReGameDLL `1f16a7f2` `wpn_aug.cpp`, cited per value in `game_shared/weapons/aug_a2.h`) and is a `CScopedWeaponContext` (P12q).
+
+- **Magazine:** 30 rounds, chambered round (30 + 1 after a tactical reload), 5.56 NATO, new weapon 30 + DefaultCarry 90 (MaxCarry 180). Reload 3.3 s (the model's is 4.23 s).
+- **Modes:** Semi and Full-Auto, born in Full-Auto; a display pick-up starts in Full-Auto (P12p). Cycle 0.0825 s (Semi too), 0.135 s while zoomed. The spread ignores the mode and the zoom (CS has no full-auto penalty for the AUG): `tf_accuracy` `kAugA2` (Rifle kind, both offsets 0.035; rest standing 0.004, air 0.115). Damage 32 (`BULLET_PLAYER_556NATO_AUG` = 15), CS KickBack with the FAMAS numbers kept as the AUG's own (`auga2::kKick*`; direction networked in `weapon_data_t.fuser2`, the scope resume stays in `iuser3`).
+- **Scope row:** FOV 55, crosshair shown unscoped, view model hidden zoomed, no drop-and-resume after a shot (CS keeps the zoom through full-auto fire), blur tap 1.5, `zoomSelectsTier` false; reticle `sprites/weapons/aug-a2/scope_aug-a2.spr`, click `weapons/aug-a2/zoom_aug-a2.wav`. Move speed 240 zoomed or not.
+- **Armoury:** item 7 (`ARMOURY_AUG`, a retail CS item) -> `weapon_auga2`, appended as the last row; no `weapon_aug` alias. On `fy_dust_c11` the four item-7 displays are now kept.
+- **Animation:** shoot1-3 chosen from the clip count (equal on both sides, as the FAMAS). **Assets:** `scripts\import-dev-assets.bat` (14 AUG files); five reload sounds stay under `sound/weapons/aug_*.wav` and `mac10_boltpull.wav` (baked into the model).
+- **Tests:** `tf_weapons_selftest` `TestAugA2`, `tf_accuracy_selftest` `TestAugA2Profile`, `tf_trigger_selftest` `TestAugContext` / `TestAugModelLength`, `scope_selftest` `TestAugA2Scope`, `tf_crosshair_selftest` `TestAugCrosshair`.

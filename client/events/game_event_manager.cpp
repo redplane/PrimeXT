@@ -21,6 +21,7 @@ GNU General Public License for more details.
 #include "event_args.h"
 #include "hkusp_fire_event.h"
 #include "famasg2_fire_event.h"
+#include "auga2_fire_event.h"
 #include "coltpython_fire_event.h"
 #include "awp_fire_event.h"
 #include "scope_zoom_event.h"
@@ -39,6 +40,7 @@ CGameEventManager::CGameEventManager()
 	RegisterAWPEvents();
 	RegisterM3Events();
 	RegisterFamasG2Events();
+	RegisterAugA2Events();
 	RegisterFireModeEvents();
 	RegisterScopeEvents();
 }
@@ -55,6 +57,14 @@ void CGameEventManager::RegisterFamasG2Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("famasg2"), [](event_args_s *args) {
 		CFamasG2FireEvent event(args);
+		event.Execute();
+	});
+}
+
+void CGameEventManager::RegisterAugA2Events()
+{
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("auga2"), [](event_args_s *args) {
+		CAugA2FireEvent event(args);
 		event.Execute();
 	});
 }

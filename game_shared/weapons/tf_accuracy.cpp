@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/m3.h"
 #include "weapons/famas_g2.h"
+#include "weapons/aug_a2.h"
 #include <math.h>
 
 namespace tf_accuracy
@@ -109,6 +110,21 @@ constexpr Profile kFamasG2 = {
 	{ { 0.030f, 0.030f, 0.0f, 0.0f }, { 0.040f, 0.040f, 0.010f, 0.010f }, 0.2f, 0.3f, 215.0f, 1.0f, 3 }
 };
 
+// AUG A2 (P12r). Rifle archetype, the CS AUG formula [RGD] wpn_aug.cpp:92-103: air 0.035 + 0.4 * acc, moving (> 140 u/s) 0.035 + 0.07 * acc, else
+// 0.02 * acc; CS has no full-auto penalty and the zoom does not change the spread, so Semi and Full-Auto share one cone (both offsets equal).
+// acc = shots^3 / 215 + 0.3 (max 1.0, :114-117), 0.2 at rest (:13, :62). Linear speed blend (R-B3) and one rested value after a reload (R-B2) as the FAMAS.
+constexpr Profile kAugA2 = {
+	ProfileKind::Rifle,
+	{ 0.4f, 0.07f, 0.02f, 0.02f },
+	{ 0.4f, 0.07f, 0.02f, 0.02f },
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.4f, 0.0225f, 15,
+	"AUG",
+	{},
+	{},
+	{ { 0.035f, 0.035f, 0.0f, 0.0f }, { 0.035f, 0.035f, 0.0f, 0.0f }, 0.2f, 0.3f, 215.0f, 1.0f, 3 }
+};
+
 // Profile registry: one row per bullet weapon. Adding a weapon = add its Profile above and one row here.
 struct RegistryEntry { int weaponId; const Profile *profile; };
 constexpr RegistryEntry kRegistry[] = {
@@ -117,6 +133,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_AWP, &kAWP },
 	{ WEAPON_M3, &kM3 },
 	{ WEAPON_FAMASG2, &kFamasG2 },
+	{ WEAPON_AUGA2, &kAugA2 },
 };
 
 float Clampf( float v, float lo, float hi ) { return v < lo ? lo : ( v > hi ? hi : v ); }

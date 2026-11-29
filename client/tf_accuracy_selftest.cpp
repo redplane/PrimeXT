@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/m3.h"
 #include "weapons/famas_g2.h"
+#include "weapons/aug_a2.h"
 #include "weapons/tf_recoil.h"
 #include "seeded_random_generator.h"
 #include <math.h>
@@ -120,9 +121,9 @@ static void TestGetProfile( void )
 {
 	bool othersNull = true;
 	for( int i = 0; i < 32; i++ )
-		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && GetProfile( i ) != NULL )
+		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA2 && GetProfile( i ) != NULL )
 			othersNull = false;
-	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 21 (M3) and 26 (Colt Python)" );
+	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 19 (AUG A2), 21 (M3) and 26 (Colt Python)" );
 	const Profile *usp = GetProfile( WEAPON_HKUSP );
 	Check( usp && usp->kind == ProfileKind::Pistol && !strcmp( usp->csName, "USP" ), "GetProfile 16 -> the USP, Pistol archetype" );
 	Check( GetProfile( -1 ) == NULL && GetProfile( MAX_WEAPONS ) == NULL, "GetProfile -1 and MAX_WEAPONS -> nullptr" );
@@ -957,6 +958,40 @@ static void TestRifleKind( void )
 		&& awp->kind == ProfileKind::Settle && colt->kind == ProfileKind::Pistol, "the USP, Colt, AWP and M3 profiles are unchanged by the Rifle kind (spot values)" );
 }
 
+// P12r: the AUG A2 profile (CS AUG formula, [RGD] wpn_aug.cpp:92-117): the same cone in Semi and Full-Auto, the zoom never matters
+static void TestAugA2Profile( void )
+{
+	const Profile *a = GetProfile( WEAPON_AUGA2 );
+	Check( a && a->kind == ProfileKind::Rifle && !strcmp( a->csName, "AUG" ) && a->crosshair.gap == CrosshairGap::Spread, "P12r GetProfile 19 -> the AUG, Rifle archetype, Spread crosshair gap" );
+	if( !a )
+		return;
+	State s;
+	ResetState( *a, s );
+	Check( Near( NextAccuracy( *a, s ), 0.2f, 1e-6f ), "P12r AUG NextAccuracy k=0 -> 0.2 (rested)" );
+	State k = s;
+	k.shots = 1; k.age = 0.0f;
+	Check( Near( NextAccuracy( *a, k ), 0.30465f, 1e-4f ), "P12r AUG NextAccuracy k=1 -> 0.30465" );
+	k.shots = 5;
+	Check( Near( NextAccuracy( *a, k ), 0.88140f, 1e-4f ), "P12r AUG NextAccuracy k=5 -> 0.88140" );
+	k.shots = 6;
+	Check( Near( NextAccuracy( *a, k ), 1.0f, 1e-6f ), "P12r AUG NextAccuracy k=6 -> 1.0 (capped)" );
+	Check( Near( NextSpread( *a, FireMode::Primary, s, STILL ), 0.004f, 1e-5f ), "P12r AUG standing rest spread 0.004 (0.02 x 0.2)" );
+	Check( Near( NextSpread( *a, FireMode::Primary, s, AIR ), 0.035f + 0.4f * 0.2f, 1e-5f ), "P12r AUG air rest spread 0.035 + 0.4 x 0.2 = 0.115" );
+	Check( Near( NextSpread( *a, FireMode::Primary, s, RUN ), 0.035f + 0.07f * 0.2f, 1e-5f ), "P12r AUG running rest spread 0.035 + 0.07 x 0.2" );
+	bool same = true;
+	const Movement tiers[] = { STILL, DUCK, RUN, AIR };
+	for( const Movement &mv : tiers )
+		for( int shots = 0; shots <= 15; shots += 5 )
+		{
+			State t = s;
+			t.shots = shots; t.age = 0.0f;
+			same = same && NextSpread( *a, ModeForTrigger( *a, 2 ), t, mv ) == NextSpread( *a, ModeForTrigger( *a, 1 ), t, mv );
+		}
+	Check( same, "P12r AUG: Full-Auto and Semi give the same spread in every tier and at every shot count (CS has no full-auto penalty for the AUG)" );
+	Check( auga2::KickFor( true, false, 100.0f ).upBase == 1.0f && auga2::KickFor( false, false, 0.0f ).upBase == 1.25f && auga2::KickFor( false, true, 50.0f ).upBase == 1.0f
+		&& auga2::KickFor( true, true, 0.0f ).upBase == 0.575f && auga2::KickFor( true, false, 0.0f ).upBase == 0.625f, "P12r auga2::KickFor: moving, then air, then ducking, else standing (CS order)" );
+}
+
 // P12o-B: CS KickBack ([RGD] weapons.cpp KickBack, wpn_famas.cpp:192-207)
 static void TestCsKickBack( void )
 {
@@ -1068,6 +1103,7 @@ static void AccuracySelfTest_f( void )
 	TestM3Profile();
 	TestCrosshairParams();
 	TestRifleKind();
+	TestAugA2Profile();
 	TestCsKickBack();
 	gEngfuncs.Con_Printf( "tf_accuracy_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
