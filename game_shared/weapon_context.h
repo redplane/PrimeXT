@@ -26,6 +26,15 @@ GNU General Public License for more details.
 #include <memory>
 #include <stdint.h>
 
+// Tactical Force P12q: the weapon-owned part of weapon_data_t (iuser3, fuser2, fuser3). A weapon with state to predict overrides
+// WriteNetExtra / ReadNetExtra; the server and the predicting client call them instead of switching on the weapon id.
+struct WeaponNetExtra
+{
+	int iuser3 = 0;
+	float fuser2 = 0.0f;
+	float fuser3 = 0.0f;
+};
+
 class CBaseWeaponContext
 {
 public:
@@ -98,6 +107,8 @@ public:
 	// Tactical Force P11p: u/s taken from the base speed (tf_speed::kBaseMaxSpeed) while this weapon is the active item.
 	// 0 by default; a negative value counts as 0 and the total is held at the walking floor (tf_speed::SpeedFromPenalty).
 	virtual float GetSpeedPenalty() const { return 0.0f; }
+	virtual void WriteNetExtra( WeaponNetExtra &out ) const {}	// P12q: default, nothing to network (out stays zero)
+	virtual void ReadNetExtra( const WeaponNetExtra &in ) {}
 	bool PlayEmptySound();
 	void ResetEmptySound();
 

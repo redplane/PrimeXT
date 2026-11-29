@@ -65,5 +65,9 @@ float CrosshairSize( int screenH );
 // the palette index as the alpha, texFormat 3 (SPR_ALPHTEST, like scope_awp) is opaque except index 255 (transparent),
 // every other format is opaque. Returns false (and touches nothing) for a bad header, a truncated file, a frame that is
 // not a single frame or one larger than capacity pixels. w and h are the frame size.
+// P12q: which reticle cache slot a weapon uses. ids[i] = the weapon id baked in slot i (0 = empty), lastUse[i] = the frame counter of its
+// last draw. Returns the slot holding weaponId, else the first empty slot, else the slot with the smallest lastUse (evicted). n <= 0 or null -> -1.
+int PickReticleSlot( const int *ids, const unsigned *lastUse, int n, int weaponId );
+
 bool DecodeSpriteAlpha( const unsigned char *data, int size, unsigned char *alpha, int capacity, int &w, int &h );
 }

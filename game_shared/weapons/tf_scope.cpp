@@ -14,14 +14,55 @@ namespace tf_scope
 {
 namespace
 {
-// weaponId, zoomFov, hideHipCrosshair, hideViewModelZoomed, resumeAfterShot, blurTapPx
+// weaponId, zoomFov, hideHipCrosshair, hideViewModelZoomed, resumeAfterShot, blurTapPx, zoomSelectsTier, reticleSprite, zoomSound
 const ScopeDef kScopes[] = {
-	{ WEAPON_AWP, 40, true, true, true, 1.5f },
+	{ WEAPON_AWP, 40, true, true, true, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AWP_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AWP_CODE, "zoom" ) },
 };
+
+#ifdef TF_DEV_TESTS
+const int kMaxOverrides = 4;
+int g_overrideId[kMaxOverrides];
+const ScopeDef *g_overrideRow[kMaxOverrides];
+int g_overrideCount = 0;
+#endif
 }
+
+int Count( void ) { return (int)( sizeof( kScopes ) / sizeof( kScopes[0] )); }
+
+const ScopeDef &At( int index ) { return kScopes[index]; }
+
+bool IsValidRow( const ScopeDef &s )
+{
+	return s.zoomFov > 0 && s.zoomFov < 90 && s.blurTapPx > 0.0f && s.hideViewModelZoomed
+		&& s.reticleSprite && *s.reticleSprite && s.zoomSound && *s.zoomSound;
+}
+
+#ifdef TF_DEV_TESTS
+void DevSetScopeOverride( int weaponId, const ScopeDef *row )
+{
+	for( int i = 0; i < g_overrideCount; i++ )
+	{
+		if( g_overrideId[i] == weaponId )
+		{
+			g_overrideRow[i] = row;
+			return;
+		}
+	}
+	if( row && g_overrideCount < kMaxOverrides )
+	{
+		g_overrideId[g_overrideCount] = weaponId;
+		g_overrideRow[g_overrideCount++] = row;
+	}
+}
+#endif
 
 const ScopeDef *GetScope( int weaponId )
 {
+#ifdef TF_DEV_TESTS
+	for( int i = 0; i < g_overrideCount; i++ )
+		if( g_overrideId[i] == weaponId && g_overrideRow[i] )
+			return g_overrideRow[i];
+#endif
 	for( const ScopeDef &s : kScopes )
 		if( s.weaponId == weaponId )
 			return &s;
@@ -40,7 +81,8 @@ float ToggleFov( float currentFov, int zoomFov )
 
 tf_accuracy::FireMode AccuracyMode( int weaponId, bool secondaryHeld, bool zoomed )
 {
-	if( GetScope( weaponId ))
+	const ScopeDef *scope = GetScope( weaponId );
+	if( scope && scope->zoomSelectsTier )
 		return zoomed ? tf_accuracy::FireMode::Primary : tf_accuracy::FireMode::Secondary;
 	return secondaryHeld ? tf_accuracy::FireMode::Secondary : tf_accuracy::FireMode::Primary;
 }

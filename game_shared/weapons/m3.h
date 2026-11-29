@@ -92,6 +92,8 @@ public:
 	float FallbackShootAnimLength( int iAnim ) const override;
 	const char *EmptySound() const override;
 	float GetSpeedPenalty() const override { return M3_SPEED_PENALTY; }	// P11p hook -> 230
+	void WriteNetExtra( WeaponNetExtra &out ) const override { out.iuser3 = m_fReloadInterrupt; }	// P12d flag, P12q hook
+	void ReadNetExtra( const WeaponNetExtra &in ) override { m_fReloadInterrupt = in.iuser3; }
 
 	int m_fReloadInterrupt;				// 1 = Fire was pressed or held during the current insert (networked in weapon_data_t.iuser3)
 	uint16_t m_usFireM3;

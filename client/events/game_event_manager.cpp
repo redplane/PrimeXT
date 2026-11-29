@@ -23,7 +23,7 @@ GNU General Public License for more details.
 #include "famasg2_fire_event.h"
 #include "coltpython_fire_event.h"
 #include "awp_fire_event.h"
-#include "awp_zoom_event.h"
+#include "scope_zoom_event.h"
 #include "m3_fire_event.h"
 #include "firemode_event.h"
 #include "game_event_utils.h"
@@ -40,6 +40,7 @@ CGameEventManager::CGameEventManager()
 	RegisterM3Events();
 	RegisterFamasG2Events();
 	RegisterFireModeEvents();
+	RegisterScopeEvents();
 }
 
 void CGameEventManager::RegisterColtPythonEvents()
@@ -72,8 +73,13 @@ void CGameEventManager::RegisterAWPEvents()
 		CAWPFireEvent event(args);
 		event.Execute();
 	});
-	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("awpzoom"), [](event_args_s *args) {
-		CAWPZoomEvent event(args);
+}
+
+void CGameEventManager::RegisterScopeEvents()
+{
+	// P12q: the zoom click of every scoped weapon (iparam1 = weapon id, the sound comes from its tf_scope row)
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("scopezoom"), [](event_args_s *args) {
+		CScopeZoomEvent event(args);
 		event.Execute();
 	});
 }

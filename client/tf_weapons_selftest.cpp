@@ -25,6 +25,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m3.h"
 #include "weapons/famas_g2.h"
 #include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_scope.h"
+#include "client_weapon_layer_impl.h"
+#include "weapon_predicting_context.h"
+#include <memory>
 #include "weapons/tf_accuracy.h"
 #include "tracer_math.h"
 #include "render/tf_viewmodel_hand.h"
@@ -1237,6 +1241,64 @@ static void TestArmoury( void )
 	Check( Format( t, NULL, 10 ) == 0 && Format( t, small, 0 ) == 0, "Format: no buffer -> 0" );
 }
 
+// P12q: weapon classes and the crosshair rule
+static void TestWeaponClasses( void )
+{
+	namespace R = tf_weapon_registry;
+	using R::WeaponClass; using R::WeaponEntry; using R::HidesHipCrosshair; using R::WeaponClassName;
+	bool names = true, rule = true, sniperRows = true;
+	for( int i = 0; i < R::Count(); i++ )
+	{
+		const WeaponEntry &e = R::At( i );
+		names = names && *WeaponClassName( e.weaponClass );
+		const tf_scope::ScopeDef *sc = tf_scope::GetScope( e.weaponId );
+		rule = rule && ( sc && sc->hideHipCrosshair ) == HidesHipCrosshair( e.weaponClass );
+		if( e.weaponClass == WeaponClass::SniperRifle )
+			sniperRows = sniperRows && sc != NULL;
+	}
+	Check( names, "P12q classes: every registry row has a class name" );
+	Check( rule, "P12q classes: a weapon hides its crosshair unscoped exactly when it is a sniper rifle (every registry row)" );
+	Check( sniperRows, "P12q classes: every sniper rifle has a scope row" );
+	Check( R::FindByCode( "hk-usp" )->weaponClass == WeaponClass::Pistol && R::FindByCode( "colt-python" )->weaponClass == WeaponClass::Pistol
+		&& R::FindByCode( "m3" )->weaponClass == WeaponClass::Shotgun && R::FindByCode( "famas-g2" )->weaponClass == WeaponClass::Rifle
+		&& R::FindByCode( "awp" )->weaponClass == WeaponClass::SniperRifle, "P12q classes: USP and Colt pistol, M3 shotgun, FAMAS rifle, AWP sniper rifle" );
+	Check( HidesHipCrosshair( WeaponClass::SniperRifle ) && !HidesHipCrosshair( WeaponClass::MarksmanRifle ) && !HidesHipCrosshair( WeaponClass::Rifle )
+		&& !HidesHipCrosshair( WeaponClass::Pistol ) && !HidesHipCrosshair( WeaponClass::Shotgun ), "P12q classes: only SniperRifle hides the crosshair (a marksman rifle does not)" );
+	Check( !strcmp( WeaponClassName( WeaponClass::Pistol ), "pistol" ) && !strcmp( WeaponClassName( WeaponClass::Shotgun ), "shotgun" ) && !strcmp( WeaponClassName( WeaponClass::Rifle ), "rifle" )
+		&& !strcmp( WeaponClassName( WeaponClass::MarksmanRifle ), "marksman-rifle" ) && !strcmp( WeaponClassName( WeaponClass::SniperRifle ), "sniper-rifle" ),
+		"P12q classes: the five class names" );
+	Check( !strcmp( WeaponClassName( (WeaponClass)99 ), "" ), "P12q classes: an out of range class has the empty name" );
+}
+
+// P12q: the weapon-owned weapon_data_t part goes through WriteNetExtra / ReadNetExtra
+static void TestNetExtraRoundTrip( void )
+{
+	typedef CWeaponPredictingContext::PlayerState State;
+	State s1 = State(), s2 = State();
+	CM3WeaponContext m3a( std::make_unique<CClientWeaponLayerImpl>( s1 )), m3b( std::make_unique<CClientWeaponLayerImpl>( s2 ));
+	CFamasG2WeaponContext fa( std::make_unique<CClientWeaponLayerImpl>( s1 )), fb( std::make_unique<CClientWeaponLayerImpl>( s2 ));
+	CHKUSPWeaponContext usp( std::make_unique<CClientWeaponLayerImpl>( s1 ));
+
+	WeaponNetExtra x;
+	m3a.m_fReloadInterrupt = 1;
+	m3a.WriteNetExtra( x );
+	m3b.m_fReloadInterrupt = 0;
+	m3b.ReadNetExtra( x );
+	Check( x.iuser3 == 1 && m3b.m_fReloadInterrupt == 1, "P12q net extra: the M3 reload interrupt survives Write -> Read" );
+	WeaponNetExtra y;
+	fa.m_iKickDirection = 1;
+	fa.WriteNetExtra( y );
+	fb.m_iKickDirection = 0;
+	fb.ReadNetExtra( y );
+	Check( y.iuser3 == 1 && fb.m_iKickDirection == 1, "P12q net extra: the FAMAS kick direction survives Write -> Read" );
+	WeaponNetExtra z;
+	z.iuser3 = 5; z.fuser2 = 5.0f; z.fuser3 = 5.0f;
+	WeaponNetExtra zero;
+	usp.WriteNetExtra( zero );
+	usp.ReadNetExtra( z );	// the default hook ignores the data
+	Check( zero.iuser3 == 0 && zero.fuser2 == 0.0f && zero.fuser3 == 0.0f, "P12q net extra: a USP writes zeros" );
+}
+
 static void WeaponsSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1275,6 +1337,8 @@ static void WeaponsSelfTest_f( void )
 	TestShotgunReload();
 	TestArmoury();
 	TestFamasG2();
+	TestWeaponClasses();
+	TestNetExtraRoundTrip();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

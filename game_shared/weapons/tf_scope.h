@@ -22,7 +22,24 @@ struct ScopeDef
 	bool hideViewModelZoomed;	// the v_ model is not drawn while zoomed (human requirement)
 	bool resumeAfterShot;		// fire unzooms; re-zoom when the next shot is allowed (CS m_bResumeZoom, OQ-W2)
 	float blurTapPx;		// moving blur: pixels per gaussian tap at 1080 lines (OQ-W7)
+	// P12q, appended (the AWP initializer and the P11o self-test stay valid)
+	bool zoomSelectsTier;		// AccuracyMode: zoomed -> Primary, else Secondary (snipers); false = the weapon chooses its own tier (AUG: by firing mode)
+	const char *reticleSprite;	// "sprites/weapons/<code>/scope_<code>.spr", decoded by the overlay
+	const char *zoomSound;		// TF_WEAPON_SOUND( code, "zoom" ), played by events/scopezoom.sc
 };
+
+// P12i A12 rule, moved here from awp.h (unchanged): what the zoom resume does this frame. pending: the resume flag; cycleOver: the next
+// shot is allowed; inReload: m_fInReload; reloadPending: a reload is queued, or the magazine is empty with reserve (the reload would
+// drop the zoom again: a flash)
+enum class ZoomResume { Wait, Resume, Drop };
+constexpr ZoomResume DecideZoomResume( bool pending, bool cycleOver, bool inReload, bool reloadPending )
+{
+	if( !pending || !cycleOver )
+		return ZoomResume::Wait;
+	if( reloadPending )
+		return ZoomResume::Wait;
+	return inReload ? ZoomResume::Drop : ZoomResume::Resume;
+}
 
 constexpr float kSteadySpeed = 10.0f;	// u/s; [RGD] wpn_awp.cpp:105 (the "> 10" moving tier). OQ-W6
 constexpr float kBlurFadeTime = 0.15f;	// s, the blur fades in and out over this time
@@ -31,8 +48,14 @@ constexpr float kToggleDelay = 0.3f;	// [RGD] wpn_awp.cpp:92
 const ScopeDef *GetScope( int weaponId );		// nullptr = the weapon has no scope
 bool IsZoomedFov( float fov );				// true when 0 < fov < 90 (0 = default FOV); NaN -> false
 float ToggleFov( float currentFov, int zoomFov );	// zoomed -> 0; otherwise -> zoomFov (one level, no second step)
+int Count( void );					// P12q: rows
+const ScopeDef &At( int index );			// P12q: 0 <= index < Count()
+bool IsValidRow( const ScopeDef &s );			// 0 < zoomFov < 90, blurTapPx > 0, hideViewModelZoomed, reticleSprite and zoomSound non-empty
 tf_accuracy::FireMode AccuracyMode( int weaponId, bool secondaryHeld, bool zoomed );
-	// scoped weapon: zoomed -> Primary (scoped tiers), else Secondary (unscoped tiers);
-	// any other weapon: secondaryHeld ? Secondary : Primary (today's rule, unchanged)
+	// a scoped weapon whose row has zoomSelectsTier: zoomed -> Primary (scoped tiers), else Secondary (unscoped tiers);
+	// any other weapon (no row, or zoomSelectsTier false): secondaryHeld ? Secondary : Primary (today's rule, unchanged)
+#ifdef TF_DEV_TESTS
+void DevSetScopeOverride( int weaponId, const ScopeDef *row );	// dev only: a row for any weapon id at run time; nullptr clears
+#endif
 bool IsSteady( const tf_accuracy::Movement &mv );	// onGround && ( ducking || speed2D <= kSteadySpeed )
 }

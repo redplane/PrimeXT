@@ -1,5 +1,5 @@
 /*
-awp_zoom_event.h - Tactical Force P11o: the AWP zoom click (events/awpzoom.sc)
+scope_zoom_event.h - Tactical Force P12q: the zoom click of every scoped weapon (events/scopezoom.sc)
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -10,11 +10,11 @@ the Free Software Foundation, either version 3 of the License, or
 #pragma once
 #include "base_game_event.h"
 
-class CAWPZoomEvent : public CBaseGameEvent
+class CScopeZoomEvent : public CBaseGameEvent
 {
 public:
-	CAWPZoomEvent(event_args_t *args);
-	~CAWPZoomEvent() = default;
+	CScopeZoomEvent(event_args_t *args);
+	~CScopeZoomEvent() = default;
 
 	void Execute();
 };

@@ -27,29 +27,13 @@ the Free Software Foundation, either version 3 of the License, or
 #include "player.h"
 #endif
 
-namespace
-{
-void ScopeLog( bool runs, const char *what, float fov )
-{
-	if( !runs )
-		return;
-#ifdef CLIENT_DLL
-	gEngfuncs.Con_DPrintf( "TFSCOPE %s fov=%g side=client\n", what, fov );
-#else
-	ALERT( at_aiconsole, "TFSCOPE %s fov=%g side=server\n", what, fov );
-#endif
-}
-}
-
 CAWPWeaponContext::CAWPWeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), AWP_CHAMBER, AWP_EJECTS_SHELLS, AWP_TRIGGER_MODES ),
-	m_fResumeZoom( 0 ),
+	CScopedWeaponContext( std::move( layer ), AWP_CHAMBER, AWP_EJECTS_SHELLS, AWP_TRIGGER_MODES ),
 	m_kick{ 0.0f, 0.0f }
 {
 	m_iDefaultAmmo = AWP_DEFAULT_GIVE;
 	m_iId = WEAPON_AWP;
 	m_usFireAWP = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "awp" ));
-	m_usZoomAWP = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "awpzoom" ));
 }
 
 int CAWPWeaponContext::GetItemInfo( ItemInfo *p ) const
@@ -75,11 +59,6 @@ const char *CAWPWeaponContext::EmptySound() const
 	return TF_WEAPON_SOUND( AWP_CODE, "dryfire" );	// the CS rifle dry-fire click, [RGD] weapons.cpp:1650
 }
 
-bool CAWPWeaponContext::IsZoomed() const
-{
-	return tf_scope::IsZoomedFov( m_pLayer->GetPlayerFOV());
-}
-
 float CAWPWeaponContext::GetSpeedPenalty() const
 {
 	return awp::SpeedPenaltyFor( IsZoomed());
@@ -90,7 +69,7 @@ bool CAWPWeaponContext::Deploy()
 	if( !DefaultDeploy( TF_WEAPON_MODEL( AWP_CODE, "v" ), TF_WEAPON_MODEL( AWP_CODE, "p" ), AWP_DRAW, "bow" ))
 		return false;
 
-	m_fResumeZoom = 0;
+	ScopedDeploy();
 	m_kick = tf_recoil::Kick{ 0.0f, 0.0f };	// P12g: a redeployed AWP never resumes an old kick
 	// [RGD] wpn_awp.cpp Deploy: next primary +1.45 s, next secondary +1.0 s. The FOV is untouched (Holster left it at 0).
 	const float now = m_pLayer->GetWeaponTimeBase( UsePredicting());
@@ -104,11 +83,7 @@ bool CAWPWeaponContext::Deploy()
 void CAWPWeaponContext::Holster()
 {
 	m_kick = tf_recoil::Kick{ 0.0f, 0.0f };	// P12g: the leftover punch decays by the engine's normal rule
-	if( IsZoomed())
-		ScopeLog( m_pLayer->ShouldRunFuncs(), "zoom=0 (holster)", 0.0f );
-	m_pLayer->SetPlayerFOV( 0.0f );
-	m_fResumeZoom = 0;
-	CBaseWeaponContext::Holster();
+	CScopedWeaponContext::Holster();	// the zoom drop (logged), the resume flag
 }
 
 // P12g: while a kick runs, SET the view punch from the curve of the time since the shot (the shared accuracy clock). Setting, not
@@ -152,35 +127,21 @@ void CAWPWeaponContext::UpdateKick()
 void CAWPWeaponContext::ItemPostFrameBegin()
 {
 	UpdateKick();
-	// resume the zoom once the bolt cycle is over (CS m_bResumeZoom). Reload, holster and deploy clear the flag.
-	// P12i A12: not while a reload is queued or pending (the reload would drop the zoom again 0.46 s later: a flash). A queued reload that is
-	// cancelled or does nothing leaves the flag set, so today's rules apply from the next frame.
-	switch( awp::DecideZoomResume( m_fResumeZoom != 0, CanAttack( m_flNextPrimaryAttack ), m_fInReload != 0, ReloadPending()))
-	{
-	case awp::ZoomResume::Wait:
-		break;
-	case awp::ZoomResume::Drop:
-		m_fResumeZoom = 0;
-		break;
-	case awp::ZoomResume::Resume:
-		{
-			const tf_scope::ScopeDef *scope = tf_scope::GetScope( WEAPON_AWP );
-			m_fResumeZoom = 0;
-			if( scope )
-			{
-				m_pLayer->SetPlayerFOV( (float)scope->zoomFov );
-				ScopeLog( m_pLayer->ShouldRunFuncs(), "resume", (float)scope->zoomFov );
-			}
-		}
-		break;
-	}
+	CScopedWeaponContext::ItemPostFrameBegin();	// the zoom resume once the bolt cycle is over
 }
 
-bool CAWPWeaponContext::ReloadPending()
+void CAWPWeaponContext::WriteNetExtra( WeaponNetExtra &out ) const
 {
-	if( m_fReloadQueued )
-		return true;
-	return m_iClip == 0 && !( iFlags() & ITEM_FLAG_NOAUTORELOAD ) && m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType ) > 0;
+	CScopedWeaponContext::WriteNetExtra( out );
+	out.fuser2 = m_kick.yaw;	// P12g: the running kick (exact: whole 1/128 degrees)
+	out.fuser3 = m_kick.pitch;
+}
+
+void CAWPWeaponContext::ReadNetExtra( const WeaponNetExtra &in )
+{
+	CScopedWeaponContext::ReadNetExtra( in );
+	m_kick.yaw = in.fuser2;
+	m_kick.pitch = in.fuser3;
 }
 
 float CAWPWeaponContext::FallbackShootAnimLength( int iAnim ) const
@@ -212,13 +173,7 @@ void CAWPWeaponContext::PrimaryAttack()
 	const tf_accuracy::FireMode mode = tf_scope::AccuracyMode( WEAPON_AWP, false, zoomed );
 	const float flSpread = ConsumeShotSpread( mode );
 
-	const tf_scope::ScopeDef *scope = tf_scope::GetScope( WEAPON_AWP );
-	if( zoomed && scope && scope->resumeAfterShot )
-	{
-		m_pLayer->SetPlayerFOV( 0.0f );
-		m_fResumeZoom = 1;
-		ScopeLog( m_pLayer->ShouldRunFuncs(), "zoom=0 (shot)", 0.0f );
-	}
+	ScopedShot();	// a scoped shot drops the zoom and arms the resume (row.resumeAfterShot)
 
 	m_iClip--;
 #ifndef CLIENT_DLL
@@ -278,47 +233,13 @@ void CAWPWeaponContext::PrimaryAttack()
 	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 2.0f;	// [RGD] wpn_awp.cpp
 }
 
-void CAWPWeaponContext::SecondaryAttack()
-{
-	const tf_scope::ScopeDef *scope = tf_scope::GetScope( WEAPON_AWP );
-	if( !scope )
-		return;
-
-	const float fov = tf_scope::ToggleFov( m_pLayer->GetPlayerFOV(), scope->zoomFov );
-	m_pLayer->SetPlayerFOV( fov );
-	m_fResumeZoom = 0;	// a manual toggle cancels a pending resume
-	ScopeLog( m_pLayer->ShouldRunFuncs(), fov > 0.0f ? "zoom=1" : "zoom=0", fov );
-
-	WeaponEventParams params;
-	params.flags = WeaponEventFlags::NotHost;
-	params.eventindex = m_usZoomAWP;
-	params.delay = 0.0f;
-	params.origin = m_pLayer->GetGunPosition();
-	params.angles = m_pLayer->GetCameraOrientation().GetAngles();
-	params.fparam1 = 0.0f;
-	params.fparam2 = 0.0f;
-	params.iparam1 = 0;
-	params.iparam2 = 0;
-	params.bparam1 = fov > 0.0f ? 1 : 0;
-	params.bparam2 = 0;	// not a fire event: no shell flag
-	if( m_pLayer->ShouldRunFuncs())
-		m_pLayer->PlaybackWeaponEvent( params );
-
-	m_flNextSecondaryAttack = m_pLayer->GetWeaponTimeBase( UsePredicting()) + tf_scope::kToggleDelay;	// [RGD] wpn_awp.cpp:92
-}
-
 void CAWPWeaponContext::Reload()
 {
 	// a reload with a full magazine or no reserve does nothing, and the zoom stays
 	if( !tf_reload::CanReload( AWP_MAX_CLIP, AWP_CHAMBER, m_iClip, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType )))
 		return;
 
-	if( IsZoomed())
-	{
-		m_pLayer->SetPlayerFOV( 0.0f );
-		ScopeLog( m_pLayer->ShouldRunFuncs(), "zoom=0 (reload)", 0.0f );
-	}
-	m_fResumeZoom = 0;
+	ScopedReload();
 	m_kick = tf_recoil::Kick{ 0.0f, 0.0f };	// P12g: the engine's punch decay takes the rest of the kick down smoothly
 	DefaultReload( AWP_MAX_CLIP, AWP_RELOAD, AWP_RELOAD_TIME );
 }

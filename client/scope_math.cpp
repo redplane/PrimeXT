@@ -204,4 +204,21 @@ float BlurredMaskAlpha( float x, float y, float sharpFeather, float blurFeather 
 	const float b = MaskAlpha( x, y, blurFeather );
 	return b > s ? b : s;
 }
+
+int PickReticleSlot( const int *ids, const unsigned *lastUse, int n, int weaponId )
+{
+	if( !ids || !lastUse || n <= 0 )
+		return -1;
+	for( int i = 0; i < n; i++ )
+		if( ids[i] == weaponId )
+			return i;
+	for( int i = 0; i < n; i++ )
+		if( ids[i] == 0 )
+			return i;
+	int best = 0;
+	for( int i = 1; i < n; i++ )
+		if( lastUse[i] < lastUse[best] )
+			best = i;
+	return best;
+}
 }
