@@ -583,6 +583,91 @@ static void TestNeighbours( void )
 	Check( ReservedAmmoTop( MAt( 1920, 1080, 0.0f ), 0, 0 ) == 1080 - 16 - 54, "ReservedAmmoTop treats hudScale 0 as 1" );
 }
 
+
+// ---- P12o: the fire-mode indicator (horizontal bullets in one row, bullet length = 0.5 x the ammo panel height) ----
+static void TestFireModeLayout( void )
+{
+	const int resW[5] = { 960, 1280, 1920, 2560, 3840 }, resH[5] = { 540, 720, 1080, 1440, 2160 };
+	const float scales[2] = { 1.0f, 2.0f };
+	const int modes[5] = { 0, 1, 2, 4, 3 };	// none, Semi, Full-Auto, Burst, an invalid combination
+	const int expect[5] = { 0, 1, 2, 3, 0 };
+	bool half = true, onScreen = true, horizontal = true, counts = true, fixedStrip = true, inside = true, inRow = true, noOverlap = true, bottom = true, rightAligned = true;
+	bool minSize = true, reserved = true, history = true, clearOfBox = true;
+	for( int r = 0; r < 5; r++ )
+		for( int s = 0; s < 2; s++ )
+		{
+			const Metrics m = MAt( resW[r], resH[r], scales[s] );
+			const AmmoLayout A = LayoutAmmo( m, InOf( 12, 60, 100, true, kAmmoCrops[0] ));
+			const FireModeLayout ref = LayoutFireMode( m, A, 2 );
+			for( int k = 0; k < 5; k++ )
+			{
+				const FireModeLayout F = LayoutFireMode( m, A, modes[k] );
+				counts = counts && F.bullets == expect[k];
+				fixedStrip = fixedStrip && F.strip.x == ref.strip.x && F.strip.y == ref.strip.y && F.strip.w == ref.strip.w && F.strip.h == ref.strip.h
+					&& F.cell[0].x == ref.cell[0].x && F.cell[0].y == ref.cell[0].y;
+				half = half && fabsf( (float)F.bulletW - 0.5f * (float)A.box.h ) <= 0.5f + 1e-3f;	// the LENGTH is 50 % of the ammo panel height
+				horizontal = horizontal && F.bulletW > F.bulletH;
+				minSize = minSize && F.bulletW >= kMinDigit && F.bulletH >= 2 && F.gap >= 1;
+				bottom = bottom && F.strip.y + F.strip.h == A.box.y - RowPad( resH[r] ) && F.strip.h == F.bulletH;
+				rightAligned = rightAligned && F.strip.x + F.strip.w == A.box.x + A.box.w - A.radius;
+				clearOfBox = clearOfBox && F.strip.y + F.strip.h <= A.box.y;
+				onScreen = onScreen && F.strip.x >= 0 && F.strip.y >= 0 && F.strip.x + F.strip.w <= resW[r] && F.strip.y + F.strip.h <= resH[r];
+				for( int i = 0; i < kFireModeCells; i++ )
+				{
+					const Rect &c = F.cell[i];
+					inside = inside && c.y == F.strip.y && c.h == F.strip.h && c.x >= F.strip.x && c.x + c.w <= F.strip.x + F.strip.w && c.w == F.bulletW && c.h == F.bulletH && c.x >= A.box.x;
+					if( i > 0 )
+					{
+						inRow = inRow && c.x + c.w + F.gap == F.cell[i - 1].x;	// cell 0 is the rightmost, even gaps going left
+						noOverlap = noOverlap && c.x + c.w <= F.cell[i - 1].x;
+					}
+				}
+				inRow = inRow && F.cell[0].x + F.cell[0].w == F.strip.x + F.strip.w && F.cell[2].x == F.strip.x;
+			}
+			const int top = ReservedAboveAmmo( m );
+			const int pad = hud_style::Pad( resH[r] );
+			reserved = reserved && top < ReservedAmmoTop( m, 0, 0 ) && top * (int)scales[s] <= ref.strip.y;
+			const int base = PickupHistoryBase( resH[r], top, pad, 20 );
+			history = history && base - 32 - 20 < ref.strip.y;	// the lowest pick-up entry starts above the strip
+			const int sec = SecondaryRowY( top, pad, 24 );
+			history = history && sec + 24 <= ref.strip.y;	// the secondary-ammo row clears the strip
+		}
+	Check( counts, "fire-mode layout: 1 / 2 / 3 bullets for Semi / Full-Auto / Burst, 0 for mode 0 and an invalid mode (960x540 .. 3840x2160 x hudScale 1 / 2)" );
+	Check( half, "fire-mode layout: the bullet LENGTH is 0.5 x the ammo panel height (+-0.5 px) at 960x540 .. 3840x2160 and hudScale 1 / 2" );
+	Check( horizontal && minSize, "fire-mode layout: every bullet is horizontal (length > thickness), length >= kMinDigit, thickness >= 2, gap >= 1" );
+	Check( fixedStrip, "fire-mode layout: the strip and the rightmost cell do not move with the mode (no jitter)" );
+	Check( inside && inRow && noOverlap, "fire-mode layout: the cells are one horizontal row with even gaps, filled from the right, inside the strip and the ammo box width, no overlap" );
+	Check( rightAligned && bottom && clearOfBox, "fire-mode layout: right aligned to the ammo box, the strip bottom is the box top minus RowPad, nothing overlaps the ammo box" );
+	Check( onScreen, "fire-mode layout: the strip is on screen (960x540 included)" );
+	Check( reserved, "ReservedAboveAmmo is above the ammo box top and not below the strip top" );
+	Check( history, "the pick-up history and the secondary-ammo row built from ReservedAboveAmmo clear the indicator strip" );
+
+	// the bullet glyph: horizontal, tip left, base right, a w x h cell with w = length
+	const int w = 50, h = 10;
+	bool symmetric = true, alpha = true;
+	unsigned char rgba[50 * 10 * 4];
+	hud_bake::BakeBullet( rgba, w, h );
+	for( int y = 0; y < h; y++ )
+		for( int x = 0; x < w; x++ )
+		{
+			symmetric = symmetric && hud_bake::BulletCoverage( x, y, w, h ) == hud_bake::BulletCoverage( x, h - 1 - y, w, h );
+			alpha = alpha && rgba[( y * w + x ) * 4 + 3] == 255 && rgba[( y * w + x ) * 4] == hud_bake::BulletCoverage( x, y, w, h );
+		}
+	Check( symmetric, "bullet glyph: top / bottom symmetric" );
+	Check( alpha, "bullet glyph: BakeBullet alpha is 255 everywhere and the grey equals BulletCoverage" );
+	const int neckCol = 20;	// inside the 6 % neck gap (columns 19 .. 21 of 50)
+	bool neckEmpty = true;
+	for( int y = 0; y < h; y++ )
+		neckEmpty = neckEmpty && hud_bake::BulletCoverage( neckCol, y, w, h ) == 0;
+	Check( hud_bake::BulletCoverage( w * 3 / 4, h / 2, w, h ) == 255 && hud_bake::BulletCoverage( 2, h / 2, w, h ) > 0 && neckEmpty,
+		"bullet glyph: ink in the middle of the case and in the tip, nothing in the neck gap" );
+	// the tip is on the left: the left end is narrower than the case on the right
+	int tipInk = 0, caseInk = 0;
+	for( int y = 0; y < h; y++ ) { tipInk += hud_bake::BulletCoverage( 1, y, w, h ); caseInk += hud_bake::BulletCoverage( w - 4, y, w, h ); }
+	Check( tipInk > 0 && tipInk < caseInk, "bullet glyph: horizontal, the tip (narrow) points left and the base (full thickness) is on the right" );
+	Check( hud_bake::BulletCoverage( -1, 0, w, h ) == 0 && hud_bake::BulletCoverage( 0, 0, w, 1 ) == 0 && hud_bake::BulletCoverage( 0, 0, w, h ) == 0, "bullet glyph: out of range and the tip corner give 0" );
+}
+
 // ---- live: the textures the draw code uploaded match the layout, texel for texel ----
 static void TestLive( void )
 {
@@ -653,6 +738,7 @@ void TF_HudPanelsSelfTest( int &passed, int &failed )
 	TestValueRanges();
 	TestSweep();
 	TestNeighbours();
+	TestFireModeLayout();	// P12o
 	TestLive();
 	TestWeaponNames();
 	passed += s_passed;

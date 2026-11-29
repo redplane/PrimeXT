@@ -47,8 +47,12 @@ void CHud::Think( void )
 	m_color.b = static_cast<uint8_t>(m_pCvarColorBlue->value);
 }
 
+extern void TF_MigrateBinds( void );	// hud.cpp (P12o)
+
 int CHud :: Redraw( float flTime, int intermission )
 {
+	TF_MigrateBinds();	// P12o: once per start, in game (config.cfg has run)
+
 	// P11d (OQ-P9): bind G to drop once per game start, only if no key is bound to drop yet. Done on the first redraw, i.e.
 	// in game and after config.cfg ran, so a player who already bound drop to another key keeps that binding.
 	// (The command is queued; the engine runs it a little later, so the result is logged ~2 s afterwards.)

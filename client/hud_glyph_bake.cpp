@@ -453,3 +453,50 @@ bool ResampleSmooth( const unsigned char *rgb, int w, const Rect &src, unsigned 
 	return true;
 }
 }
+
+// ---- P12o: the fire-mode bullet, drawn in code (original art) ----
+namespace hud_bake
+{
+// A cartridge lying horizontally, base on the right and tip on the left (toward the screen centre, the ammo panel is bottom right).
+// In the unit square (u along the length, 0 = tip end; v across, 0 = top): the ogive tip is a half-ellipse over the first 38 % of the length
+// (base half-width 0.40 of the thickness, so 80 % thick), a 6 %-long neck gap (nothing drawn), the case at full thickness,
+// and a 7 %-long rim groove at 85 % of the length.
+static bool InBullet( float u, float v )
+{
+	const float kTip = 0.38f, kNeckEnd = 0.44f, kGrooveStart = 0.85f, kGrooveEnd = 0.92f, kTipHalf = 0.40f;
+	if( u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f ) return false;
+	if( u < kTip )
+	{
+		const float t = ( kTip - u ) / kTip;	// 0 at the tip base, 1 at the very tip
+		const float hw = kTipHalf * sqrtf( 1.0f - t * t );
+		return fabsf( v - 0.5f ) <= hw;
+	}
+	if( u < kNeckEnd ) return false;
+	if( u >= kGrooveStart && u < kGrooveEnd ) return false;
+	return true;
+}
+
+// coverage 0..255 of pixel (px,py) of a w x h cell, w = the length, h = the thickness (top / bottom symmetric)
+int BulletCoverage( int px, int py, int w, int h )
+{
+	if( w < 2 || h < 2 || px < 0 || py < 0 || px >= w || py >= h ) return 0;
+	if( py > h - 1 - py ) py = h - 1 - py;	// mirror symmetric: the lower half is the upper half, exactly
+	const int N = 6;
+	int hit = 0;
+	for( int j = 0; j < N; j++ )
+		for( int i = 0; i < N; i++ )
+			if( InBullet(( px + ( i + 0.5f ) / N ) / (float)w, ( py + ( j + 0.5f ) / N ) / (float)h )) hit++;
+	return ( hit * 255 + N * N / 2 ) / ( N * N );
+}
+
+void BakeBullet( unsigned char *rgba, int w, int h )
+{
+	for( int y = 0; y < h; y++ )
+		for( int x = 0; x < w; x++ )
+		{
+			unsigned char *o = &rgba[( y * w + x ) * 4];
+			o[0] = o[1] = o[2] = (unsigned char)BulletCoverage( x, y, w, h );
+			o[3] = 255;
+		}
+}
+}

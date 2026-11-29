@@ -1784,7 +1784,9 @@ int GetWeaponData( struct edict_s *player, struct weapon_data_s *info )
 						data->iuser2 = ctx->m_fTriggerLatched;	// P11c: the trigger latch (prediction); P12i: every weapon
 						data->m_flNextReload = std::max(ctx->m_flShootAnimEnd, -0.001f);	// P12i: the end of the shoot animation (prediction)
 						data->m_fInZoom = ctx->m_fReloadQueued;	// P12i: a reload is queued
-						data->m_iWeaponState = ctx->GetTriggerMode();	// P12i: the current firing mode
+						data->m_iWeaponState = tf_trigger::PackNetState( ctx->GetTriggerMode(), ctx->m_fSwitchLatched, ctx->m_iBurstLeft );	// P12i / P12o: mode, switch latch, burst rounds left
+						data->m_flPumpTime = std::max(ctx->m_flBurstNext, -0.001f);	// P12o: the burst timer
+						data->m_fNextAimBonus = ctx->m_flBurstSpread + 0.0004f;	// P12o: the burst spread (the delta encoder truncates x1000)
 						if (tf_scope::GetScope(itemInfo.iId))
 						{
 							data->iuser3 = ctx->As<CAWPWeaponContext>()->m_fResumeZoom;	// P11o: the scope resume flag (prediction)

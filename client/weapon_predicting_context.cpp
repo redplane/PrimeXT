@@ -52,6 +52,7 @@ void CWeaponPredictingContext::PostThink(local_state_t *from, local_state_t *to,
 
 		if (playerAlive && m_playerState.viewmodel)
 		{
+			currWeapon->TriggerSwitchFrame();	// P12o: switch_fire_mode (IN_ALT1), decided before the next-attack gate as on the server
 			if (m_playerState.nextAttack <= 0.0f) {
 				currWeapon->ItemPostFrame();
 			}
@@ -148,6 +149,7 @@ void CWeaponPredictingContext::UpdateWeaponTimers(CBaseWeaponContext *weapon, co
 	weapon->m_flNextSecondaryAttack		-= cmd->msec / 1000.0;
 	weapon->m_flTimeWeaponIdle			-= cmd->msec / 1000.0;
 	weapon->m_flShootAnimEnd			-= cmd->msec / 1000.0;	// P12i
+	weapon->m_flBurstNext			-= cmd->msec / 1000.0;	// P12o
 
 	if (weapon->m_flNextPrimaryAttack < -1.0)
 		weapon->m_flNextPrimaryAttack = -1.0;
@@ -157,6 +159,9 @@ void CWeaponPredictingContext::UpdateWeaponTimers(CBaseWeaponContext *weapon, co
 
 	if (weapon->m_flTimeWeaponIdle < -0.001)
 		weapon->m_flTimeWeaponIdle = -0.001;
+
+	if (weapon->m_flBurstNext < -0.001)
+		weapon->m_flBurstNext = -0.001;
 
 	if (weapon->m_flShootAnimEnd < -0.001)
 		weapon->m_flShootAnimEnd = -0.001;
@@ -229,7 +234,16 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 	weapon->m_fTriggerLatched = data.iuser2;	// P11c: the trigger latch (P12i: every weapon, the base class honours it for every mode)
 	weapon->m_flShootAnimEnd = data.m_flNextReload;	// P12i: the end of the shoot animation
 	weapon->m_fReloadQueued = data.m_fInZoom;		// P12i: a reload is queued
-	weapon->ApplyTriggerModeState(data.m_iWeaponState, data.m_iWeaponState != 0);	// P12i: 0 = a weapon the server did not send: the default, silently
+	{
+		// P12o: m_iWeaponState is packed (mode, switch latch, burst rounds left); the burst timer and spread ride in m_flPumpTime / m_fNextAimBonus
+		int mode = 0, latch = 0, left = 0;
+		tf_trigger::UnpackNetState(data.m_iWeaponState, mode, latch, left);
+		weapon->ApplyTriggerModeState(mode, mode != 0);	// P12i: 0 = a weapon the server did not send: the default, silently
+		weapon->m_fSwitchLatched = latch;
+		weapon->m_iBurstLeft = left;
+		weapon->m_flBurstNext = data.m_flPumpTime;
+		weapon->m_flBurstSpread = tf_accuracy::Quantize(data.m_fNextAimBonus);
+	}
 
 	if (tf_scope::GetScope(weapon->m_iId))
 	{
@@ -254,7 +268,9 @@ void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapo
 	data.iuser2 = weapon->m_fTriggerLatched;	// P11c: the trigger latch (P12i: every weapon)
 	data.m_flNextReload = weapon->m_flShootAnimEnd;	// P12i
 	data.m_fInZoom = weapon->m_fReloadQueued;		// P12i
-	data.m_iWeaponState = weapon->GetTriggerMode();	// P12i
+	data.m_iWeaponState = tf_trigger::PackNetState(weapon->GetTriggerMode(), weapon->m_fSwitchLatched, weapon->m_iBurstLeft);	// P12i / P12o
+	data.m_flPumpTime = weapon->m_flBurstNext;
+	data.m_fNextAimBonus = weapon->m_flBurstSpread;
 
 	if (tf_scope::GetScope(weapon->m_iId))
 	{
@@ -333,6 +349,9 @@ CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID
 //=========================================================
 static LocalAccuracySample g_predictedSample;	// last runfuncs command with cl_lw prediction
 
+// P12o: the firing mode of the active weapon as of the last runfuncs command (the HUD indicator, cl_lw 1)
+static struct { bool valid; int weaponId; int mode; int mask; double time; } g_predictedMode;
+
 // cl_lw 0 fallback: the server sends TFAccuracy on every counted shot and on deploy/reload
 static struct {
 	bool valid;
@@ -353,6 +372,14 @@ void CWeaponPredictingContext::CaptureAccuracySample(const local_state_t *to, co
 {
 	LocalAccuracySample &s = g_predictedSample;
 	CBaseWeaponContext *weapon = GetWeaponContext(to->client.m_iId);
+	g_predictedMode.valid = (weapon != nullptr) && playerAlive;
+	if (g_predictedMode.valid)
+	{
+		g_predictedMode.weaponId = weapon->m_iId;
+		g_predictedMode.mode = weapon->GetTriggerMode();
+		g_predictedMode.mask = weapon->SupportedTriggerModes();
+		g_predictedMode.time = gEngfuncs.GetClientTime();
+	}
 	s.valid = (weapon != nullptr) && playerAlive;
 	if (!s.valid)
 		return;
@@ -453,5 +480,14 @@ bool TF_GetViewMovement(tf_accuracy::Movement &out)
 	out.onGround = g_viewMove.onGround;
 	out.ducking = gEngfuncs.pEventAPI->EV_LocalPlayerDucking() != 0;
 	out.speed2D = g_viewMove.speed2D;
+	return true;
+}
+
+bool TF_GetPredictedTriggerMode(int weaponId, int &mode, int &mask)
+{
+	if (!g_predictedMode.valid || g_predictedMode.weaponId != weaponId || (gEngfuncs.GetClientTime() - g_predictedMode.time) > 0.5)
+		return false;
+	mode = g_predictedMode.mode;
+	mask = g_predictedMode.mask;
 	return true;
 }

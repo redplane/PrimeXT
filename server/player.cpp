@@ -2301,6 +2301,7 @@ void CBasePlayer::UpdateWeaponTimers()
 					ctx->m_flNextPrimaryAttack = std::max(ctx->m_flNextPrimaryAttack - gpGlobals->frametime, -1.0f);
 					ctx->m_flNextSecondaryAttack = std::max(ctx->m_flNextSecondaryAttack - gpGlobals->frametime, -0.001f);
 					ctx->m_flShootAnimEnd = std::max(ctx->m_flShootAnimEnd - gpGlobals->frametime, -0.001f);	// P12i
+					ctx->m_flBurstNext = std::max(ctx->m_flBurstNext - gpGlobals->frametime, -0.001f);	// P12o
 
 					if (ctx->m_flTimeWeaponIdle != 1000)
 					{
@@ -3858,6 +3859,14 @@ void CBasePlayer::ItemPostFrame()
 
 	ImpulseCommands();
 
+	// P12o: switch_fire_mode (IN_ALT1) is decided before the next-attack gate so a press during deploy / reload is logged and refused, not lost
+	if( m_pActiveItem && !FBitSet( m_iHideHUD, HIDEHUD_WEAPONS ))
+	{
+		CBasePlayerWeapon *pw = dynamic_cast<CBasePlayerWeapon *>( m_pActiveItem->GetWeaponPtr() );
+		if( pw && pw->m_pWeaponContext )
+			pw->m_pWeaponContext->TriggerSwitchFrame();
+	}
+
 	if ( m_flNextAttack > 0.0f )
 		return;
 
@@ -3937,6 +3946,7 @@ void CBasePlayer :: UpdateClientData( void )
 	if (m_fInitHUD)
 	{
 		m_fInitHUD = FALSE;
+		m_iClientTriggerState = -1;	// P12o: resend the TFTrigger state (join, respawn, level change, load)
 		gInitHUD = FALSE;
 
 		MESSAGE_BEGIN( MSG_ONE, gmsgResetHUD, NULL, pev );
@@ -4000,6 +4010,22 @@ void CBasePlayer :: UpdateClientData( void )
           	m_iClientSndRoomtype = m_iSndRoomtype;
           }
   
+	// P12o: the active weapon firing mode for the HUD (cl_lw 0 and server refusals)
+	{
+		CBasePlayerWeapon *pw = m_pActiveItem ? dynamic_cast<CBasePlayerWeapon *>( m_pActiveItem->GetWeaponPtr() ) : nullptr;
+		CBaseWeaponContext *tctx = pw ? pw->m_pWeaponContext.get() : nullptr;
+		const int state = tctx ? ( tctx->m_iId << 8 | (int)tctx->GetTriggerMode() ) : 0;
+		if( state != m_iClientTriggerState )
+		{
+			m_iClientTriggerState = state;
+			MESSAGE_BEGIN( MSG_ONE, gmsgTFTrigger, NULL, pev );
+				WRITE_BYTE( tctx ? tctx->m_iId : 0 );
+				WRITE_BYTE( tctx ? (int)tctx->GetTriggerMode() : 0 );
+				WRITE_BYTE( tctx ? (int)tctx->SupportedTriggerModes() : 0 );
+			MESSAGE_END();
+		}
+	}
+
 	// HACKHACK -- send the message to display the game title
 	if (gDisplayTitle)
 	{

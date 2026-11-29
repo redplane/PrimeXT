@@ -49,6 +49,7 @@
 "ESCAPE"		"escape"
 "~"				"toggleconsole"
 "`"				"toggleconsole"
-"t"				"impulse 201"
+"t"				"switch_fire_mode"
+"j"				"impulse 201"
 "y"				"messagemode"
 "u"				"messagemode2"

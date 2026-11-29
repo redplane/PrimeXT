@@ -15,6 +15,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "triangleapi.h"
 #include "hud_panels.h"
 #include "hud_glyph_bake.h"
+#include "hud_firemode.h"
+#include "weapons/tf_trigger_mode.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -26,6 +28,8 @@ namespace
 struct BakedGlyph { TextureHandle tex; int w = 0, h = 0; };
 
 BakedGlyph s_hDigit[10], s_aDigit[10], s_slash, s_cross, s_suit, s_white;	// health digits, ammo digits
+BakedGlyph s_bullet;	// P12o: the fire-mode indicator bullet
+int s_lastFireMode = -1;
 struct HKey { int dw, dh, vestW; };
 struct AKey { int dw, dh, sw, sh; };
 HKey s_hKey = { 0, 0, 0 };
@@ -107,6 +111,7 @@ void FreeAllGlyphs( void )
 {
 	for( int i = 0; i < 10; i++ ) { FreeGlyph( s_hDigit[i] ); FreeGlyph( s_aDigit[i] ); }
 	FreeGlyph( s_slash );
+	FreeGlyph( s_bullet );
 	FreeGlyph( s_cross );
 	FreeGlyph( s_suit );
 	for( int i = 0; i < MAX_WEAPONS; i++ )
@@ -379,6 +384,27 @@ static bool AmmoIconSrc( const WEAPON *pw, AmmoSrc *&out )
 	return a.ok;
 }
 
+
+// P12o: the fire-mode indicator: 1 bullet = Semi, 2 = Full-Auto, 3 = Burst, above the ammo box, same colour as the ammo panel
+static void HUD_DrawFireModeIndicator( const WEAPON *pw, const AmmoLayout &L, int r, int g, int b )
+{
+	const int mode = HUD_FireModeFor( pw->iId );
+	const FireModeLayout fm = LayoutFireMode( HUD_PanelMetrics( ), L, mode );
+	if( fm.bullets <= 0 || fm.bulletW > 256 || fm.bulletH > 256 ) return;
+	if( !s_bullet.tex.Initialized( ) || s_bullet.w != fm.bulletW || s_bullet.h != fm.bulletH )
+	{
+		hud_bake::BakeBullet( s_rgba, fm.bulletW, fm.bulletH );
+		MakeTexture( s_bullet, "*tfhud_bullet", fm.bulletW, fm.bulletH, s_rgba );
+		gEngfuncs.Con_DPrintf( "TFHUD bullet glyph %dx%d\n", fm.bulletW, fm.bulletH );
+	}
+	if( s_lastFireMode != mode )
+	{
+		s_lastFireMode = mode;
+		gEngfuncs.Con_DPrintf( "TFHUD firemode %s mode=%d bullets=%d\n", tf_trigger::ModeName( mode ), mode, fm.bullets );
+	}
+	for( int i = 0; i < fm.bullets; i++ )
+		DrawGlyph( s_bullet, fm.cell[i].x, fm.cell[i].y, r, g, b );
+}
 void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int a )
 {
 	if( !pw ) return;
@@ -441,9 +467,10 @@ void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int 
 
 #ifdef TF_DEV_TESTS
 	{
-		const int key[8] = { m.screenW, m.screenH, pw->iId, L.clipCells, L.reserveCells, in.hasClip ? 1 : 0, L.icon.w, L.icon.h };
-		const Rect rs[5] = { L.box, L.icon, L.clip, L.slash, L.reserve };
-		JitterGuard( 1, key, 8, rs, 5 );
+		const hud_panels::FireModeLayout fm = LayoutFireMode( m, L, HUD_FireModeFor( pw->iId ));
+		const int key[9] = { m.screenW, m.screenH, pw->iId, L.clipCells, L.reserveCells, in.hasClip ? 1 : 0, L.icon.w, L.icon.h, fm.bullets };
+		const Rect rs[7] = { L.box, L.icon, L.clip, L.slash, L.reserve, fm.strip, fm.cell[0] };
+		JitterGuard( 1, key, 9, rs, 7 );
 	}
 #endif
 	HUD_DrawPanelBox( L.box, "ammo", L.radius );
@@ -462,6 +489,7 @@ void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int 
 		DrawGlyph( s_slash, L.slash.x, L.slash.y, r, g, b );	// r,g,b are already scaled by the fade alpha
 	}
 	DrawNumber( s_aDigit, L.reserve, L.digitW, reserve, false, r, g, b );
+	HUD_DrawFireModeIndicator( pw, L, r, g, b );	// P12o: after the numbers, same colour (red when empty)
 	SetMode( kRenderNormal );
 	s_exitMode[1] = s_mode;
 }

@@ -400,6 +400,7 @@ void IN_ReloadDown( void )	{ KeyDown( &in_reload ); }
 void IN_ReloadUp( void )	{ KeyUp( &in_reload ); }
 void IN_Alt1Down( void )	{ KeyDown( &in_alt1 ); }
 void IN_Alt1Up( void )	{ KeyUp( &in_alt1 ); }
+void IN_SwitchFireMode( void )	{ in_alt1.state |= IMPULSE_DOWN; }	// P12o: one IN_ALT1 in exactly one usercmd (CL_ButtonBits clears IMPULSE_DOWN after the first command)
 void IN_GraphDown( void )	{ KeyDown( &in_graph ); }
 void IN_GraphUp( void )	{ KeyUp( &in_graph ); }
 void IN_AttackDown( void )	{ KeyDown( &in_attack ); }
@@ -829,6 +830,7 @@ void InitInput( void )
 	ADD_COMMAND ("-reload", IN_ReloadUp);
 	ADD_COMMAND ("+alt1", IN_Alt1Down);
 	ADD_COMMAND ("-alt1", IN_Alt1Up);
+	ADD_COMMAND ("switch_fire_mode", IN_SwitchFireMode);	// P12o
 	ADD_COMMAND ("+graph", IN_GraphDown);
 	ADD_COMMAND ("-graph", IN_GraphUp);
 	ADD_COMMAND ("+score", IN_ScoreDown);
