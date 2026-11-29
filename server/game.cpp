@@ -666,6 +666,21 @@ static void Cmd_TestKill_f( void )
 		pPlayer->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 10000, DMG_GENERIC );
 }
 
+// tf_test_hurt <client#> <amount>: P12f, deals DMG_GENERIC damage from the world (low-health screenshots)
+static void Cmd_TestHurt_f( void )
+{
+	if ( CMD_ARGC() < 3 )
+		return;
+	CBasePlayer *pPlayer = TestClientArg( 1 );
+	if ( !pPlayer )
+		return;
+	int amount = atoi( CMD_ARGV( 2 ));
+	if ( amount < 1 ) amount = 1;
+	if ( amount > 1000 ) amount = 1000;
+	pPlayer->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), amount, DMG_GENERIC );
+	ALERT( at_console, "TFDEV hurt %s %d -> health %g\n", CMD_ARGV( 1 ), amount, pPlayer->pev->health );
+}
+
 // tf_test_health <client#>: P12e, prints the client's health and armour to the server log
 static void Cmd_TestHealth_f( void )
 {
@@ -707,6 +722,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_kill", Cmd_TestKill_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_drop", Cmd_TestDrop_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_health", Cmd_TestHealth_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_hurt", Cmd_TestHurt_f );
 #endif
 
 	g_engfuncs.pfnAddServerCommand( "dump_entity_sizes", DumpEntitySizes_f );

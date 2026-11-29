@@ -24,7 +24,12 @@
 
 #define AMMO_PICKUP_GAP		(gHR.iHistoryGap + 5)
 #define AMMO_PICKUP_PICK_HEIGHT	(32 + (gHR.iHistoryGap * 2))
-#define AMMO_PICKUP_HEIGHT_MAX	(ScreenHeight - 100)
+// P12f: the history starts above the tallest possible AMMO panel
+static int HistoryBase( void )
+{
+	return hud_panels::PickupHistoryBase( ScreenHeight, hud_panels::ReservedAmmoTop( HUD_PanelMetrics(), gHR.iHistoryGap ), hud_style::Pad( ScreenHeight ), gHR.iHistoryGap );
+}
+#define AMMO_PICKUP_HEIGHT_MAX	(HistoryBase() - 100)
 #define MAX_ITEM_NAME		32
 
 HistoryResource gHR;
@@ -127,7 +132,7 @@ int HistoryResource :: DrawAmmoHistory( float flTime )
 				ScaleColors(r, g, b, Q_min( scale, 255 ));
 
 				// Draw the pic
-				int ypos = ScreenHeight - (AMMO_PICKUP_PICK_HEIGHT + (AMMO_PICKUP_GAP * i));
+				int ypos = HistoryBase() - (AMMO_PICKUP_PICK_HEIGHT + (AMMO_PICKUP_GAP * i));
 				int xpos = ScreenWidth - 24;
 
 				if( spr && *spr )
@@ -159,7 +164,7 @@ int HistoryResource :: DrawAmmoHistory( float flTime )
 				float scale = (rgAmmoHistory[i].DisplayTime - flTime) * 80;
 				ScaleColors( r, g, b, Q_min( scale, 255 ));
 
-				int ypos = ScreenHeight - ( AMMO_PICKUP_PICK_HEIGHT + ( AMMO_PICKUP_GAP * i ));
+				int ypos = HistoryBase() - ( AMMO_PICKUP_PICK_HEIGHT + ( AMMO_PICKUP_GAP * i ));
 				int xpos = ScreenWidth - ( weap->rcInactive.right - weap->rcInactive.left );
 				SPR_Set( weap->hInactive, r, g, b );
 				SPR_DrawAdditive( 0, xpos, ypos, &weap->rcInactive );
@@ -178,7 +183,7 @@ int HistoryResource :: DrawAmmoHistory( float flTime )
 				float scale = ( rgAmmoHistory[i].DisplayTime - flTime ) * 80;
 				ScaleColors( r, g, b, Q_min( scale, 255 ));
 
-				int ypos = ScreenHeight - ( AMMO_PICKUP_PICK_HEIGHT + ( AMMO_PICKUP_GAP * i ));
+				int ypos = HistoryBase() - ( AMMO_PICKUP_PICK_HEIGHT + ( AMMO_PICKUP_GAP * i ));
 				int xpos = ScreenWidth - (rect.right - rect.left) - 10;
 
 				SPR_Set( gHUD.GetSprite( rgAmmoHistory[i].iId ), r, g, b );

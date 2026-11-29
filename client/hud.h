@@ -36,6 +36,7 @@
 #include "screenfade.h"
 #include "r_view.h"
 #include "hud_style.h"
+#include "hud_panels.h"
 #include "ammo.h"
 #include "color24.h"
 
@@ -600,6 +601,7 @@ public:
 	wrect_t& GetSpriteRect( int index ) { return m_rgrcRects[index]; }
     int InitHUDMessages( void ); // init hud messages
 	int GetSpriteIndex( const char *SpriteName ); // gets a sprite index, for use in the m_rghSprites[] array
+	const client_sprite_t *FindListSprite( const char *name, int res ) const;	// P12f: hud.txt entry of any resolution; nullptr if absent
 
 	CHudAmmo		m_Ammo;
 	CHudHealth	m_Health;

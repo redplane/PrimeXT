@@ -850,54 +850,8 @@ int CHudAmmo::Draw( float flTime )
 	// Does weapon have any ammo at all?
 	if( m_pWeapon->iAmmoType > 0 )
 	{
-		int iIconWidth = m_pWeapon->rcAmmo.right - m_pWeapon->rcAmmo.left;
-
-		// P12a: grey backing box behind the ammo read-out
-		HUD_DrawBackingBox( hud_style::AmmoContent( ScreenWidth, ScreenHeight, AmmoWidth, gHUD.m_iFontHeight, iIconWidth,
-			m_pWeapon->rcAmmo.bottom - m_pWeapon->rcAmmo.top, pw->iClip >= 0 ), "ammo" );
-
-		if( pw->iClip >= 0 )
-		{
-			// room for the number and the '|' and the current ammo
-			x = ScreenWidth - ( 8 * AmmoWidth ) - iIconWidth;
-			x = gHUD.DrawHudNumber( x, y, iFlags | DHN_3DIGITS, pw->iClip, r, g, b );
-
-			wrect_t rc;
-			rc.top = 0;
-			rc.left = 0;
-			rc.right = AmmoWidth;
-			rc.bottom = 100;
-
-			int iBarWidth =  AmmoWidth / 10;
-
-			x += AmmoWidth / 2;
-
-			r = gHUD.m_color.r;
-			g = gHUD.m_color.g;
-			b = gHUD.m_color.b;
-
-			// draw the | bar
-			FillRGBA( x, y, iBarWidth, gHUD.m_iFontHeight, r, g, b, a );
-
-			x += iBarWidth + AmmoWidth / 2;
-
-			// GL Seems to need this
-			ScaleColors( r, g, b, a );
-			x = gHUD.DrawHudNumber( x, y, iFlags | DHN_3DIGITS, gWR.CountAmmo( pw->iAmmoType ), r, g, b );		
-
-
-		}
-		else
-		{
-			// SPR_Draw a bullets only line
-			x = ScreenWidth - 4 * AmmoWidth - iIconWidth;
-			x = gHUD.DrawHudNumber(x, y, iFlags | DHN_3DIGITS, gWR.CountAmmo( pw->iAmmoType ), r, g, b );
-		}
-
-		// Draw the ammo Icon
-		int iOffset = ( m_pWeapon->rcAmmo.bottom - m_pWeapon->rcAmmo.top ) / 8;
-		SPR_Set( m_pWeapon->hAmmo, r, g, b );
-		SPR_DrawAdditive( 0, x, y - iOffset, &m_pWeapon->rcAmmo );
+		// P12f: one AMMO panel (weapon name, silhouette, clip / reserve); no "|" bar, no ammo icon
+		HUD_DrawAmmoPanel( pw, gWR.CountAmmo( pw->iAmmoType ), r, g, b, a );
 	}
 
 	// Does weapon have seconday ammo?
@@ -908,7 +862,8 @@ int CHudAmmo::Draw( float flTime )
 		// Do we have secondary ammo?
 		if(( pw->iAmmo2Type != 0 ) && ( gWR.CountAmmo(pw->iAmmo2Type ) > 0))
 		{
-			y -= gHUD.m_iFontHeight + gHUD.m_iFontHeight / 4;
+			// P12f: above the AMMO panel (SecondaryRowY keeps it clear of the tallest panel)
+			y = hud_panels::SecondaryRowY( hud_panels::ReservedAmmoTop( HUD_PanelMetrics(), gHR.iHistoryGap ), hud_style::Pad( ScreenHeight ), gHUD.m_iFontHeight );
 			x = ScreenWidth - 4 * AmmoWidth - iIconWidth;
 			x = gHUD.DrawHudNumber( x, y, iFlags|DHN_3DIGITS, gWR.CountAmmo( pw->iAmmo2Type ), r, g, b );
 

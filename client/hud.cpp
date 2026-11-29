@@ -5,6 +5,7 @@
 #include "hud.h"
 #include "utils.h"
 #include "parsemsg.h"
+#include "hud_panels.h"
 
 #ifdef TF_DEV_TESTS
 extern void TF_HudStyle_RegisterSelfTest( void );
@@ -93,6 +94,18 @@ int CHud :: GetSpriteIndex( const char *SpriteName )
 	return -1; // invalid sprite
 }
 
+const client_sprite_t *CHud :: FindListSprite( const char *name, int res ) const
+{
+	if( !m_pSpriteList || !name ) return nullptr;
+	for( int i = 0; i < m_iSpriteCountAllRes; i++ )
+	{
+		const client_sprite_t *p = &m_pSpriteList[i];
+		if( p->iRes == res && !Q_strncmp( name, p->szName, MAX_SPRITE_NAME_LENGTH ))
+			return p;
+	}
+	return nullptr;
+}
+
 void CHud :: VidInit( void )
 {
 	int j;
@@ -179,6 +192,7 @@ void CHud :: VidInit( void )
 	// assumption: number_1, number_2, etc, are all listed and loaded sequentially
 	m_HUD_number_0 = GetSpriteIndex( "number_0" );
 	m_iFontHeight = m_rgrcRects[m_HUD_number_0].bottom - m_rgrcRects[m_HUD_number_0].top;
+	HUD_PanelsVidInit();	// P12f: small digits for the corner panels
 	m_zoomMode = false;
 
 	// loading error sprite

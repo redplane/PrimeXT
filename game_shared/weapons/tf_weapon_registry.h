@@ -19,6 +19,7 @@ struct WeaponEntry
 	const char *code;		// "hk-usp"
 	const char *classname;		// "weapon_hkusp"
 	int weaponId;			// WEAPON_HKUSP
+	const char *hudName;		// short name on the HUD ammo panel (P12f); A-Z 0-9 space only
 };
 
 const WeaponEntry *FindByCode( const char *code );		// case-insensitive; nullptr or "" -> nullptr
