@@ -36,9 +36,6 @@ int CornerRadius( const Rect &box, int screenH );
 Rect Union( const Rect &a, const Rect &b );
 Rect BoxAround( const Rect &content, int screenW, int screenH );
 
-// The two read-outs, with exactly the arithmetic of CHudHealth::Draw and CHudAmmo::Draw (3-digit cells)
-Rect HealthContent( int screenH, int digitW, int fontH, int crossW, int crossH );
-Rect AmmoContent( int screenW, int screenH, int digitW, int fontH, int iconW, int iconH, bool hasClip );
 
 // One row of the box, top row 0. inset = whole pixels cut from each side by the rounded corner;
 // edgeAlpha = alpha (0..alpha) of the single anti-aliasing pixel just inside the inset on each side (0 = none).
@@ -47,7 +44,5 @@ RowSpan Row( int row, int height, int radius, int alpha );
 int RowGrey( int row, int height );
 }
 
-// Draws the box around a read-out (hud_style_draw.cpp). name is "health" or "ammo" (log only). Empty rect draws nothing.
-void HUD_DrawBackingBox( const hud_style::Rect &content, const char *name );
 
 #endif // HUD_STYLE_H

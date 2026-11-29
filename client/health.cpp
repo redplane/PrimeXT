@@ -160,8 +160,7 @@ void CHudHealth::GetPainColor( int &r, int &g, int &b )
 int CHudHealth::Draw( float flTime )
 {
 	int r, g, b;
-	int a = 0, x, y;
-	int HealthWidth;
+	int a = 0;
 
 	if(( gHUD.m_iHideHUDDisplay & HIDEHUD_HEALTH ) || gEngfuncs.IsSpectateOnly() )
 		return 1;
@@ -199,33 +198,8 @@ int CHudHealth::Draw( float flTime )
 	// P12a: not while dead (the read-out and its box are hidden then)
 	if( m_iHealth > 0 && !gHUD.m_fPlayerDead )
 	{
-		HealthWidth = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).right - gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).left;
-		int CrossWidth = gHUD.GetSpriteRect( m_HUD_cross ).right - gHUD.GetSpriteRect( m_HUD_cross ).left;
-
-		y = ScreenHeight - gHUD.m_iFontHeight - gHUD.m_iFontHeight / 2;
-		x = CrossWidth /2;
-
-		{
-			const wrect_t &rcCross = gHUD.GetSpriteRect( m_HUD_cross );
-			HUD_DrawBackingBox( hud_style::HealthContent( ScreenHeight, HealthWidth, gHUD.m_iFontHeight, CrossWidth, rcCross.bottom - rcCross.top ), "health" );
-		}
-
-		SPR_Set( gHUD.GetSprite(m_HUD_cross ), r, g, b );
-		SPR_DrawAdditive( 0, x, y, &gHUD.GetSpriteRect( m_HUD_cross ));
-
-		x = CrossWidth + HealthWidth / 2;
-
-		x = gHUD.DrawHudNumber( x, y, DHN_3DIGITS | DHN_DRAWZERO, m_iHealth, r, g, b );
-
-		x += HealthWidth / 2;
-
-		int iHeight = gHUD.m_iFontHeight;
-		int iWidth = HealthWidth / 10;
-
-		r = gHUD.m_color.r;
-		g = gHUD.m_color.g;
-		b = gHUD.m_color.b;
-		FillRGBA( x, y, iWidth, iHeight, r, g, b, a );
+		// P12f: one panel with the AC and HP rows. No divider bar is drawn next to HP.
+		HUD_DrawHealthPanel( m_iHealth, r, g, b );
 	}
 
 	DrawDamage( flTime );

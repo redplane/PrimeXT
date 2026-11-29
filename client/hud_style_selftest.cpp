@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 using namespace hud_style;
 
 static int g_passed, g_failed;
+extern void TF_HudPanelsSelfTest( int &passed, int &failed );
 
 static void Check( bool ok, const char *name )
 {
@@ -71,37 +72,6 @@ static void TestBoxAround( void )
 	const Rect b = BoxAround( Rect{ 1900, 1060, 20, 20 }, 1920, 1080 );
 	Check( b.x + b.w == 1920 && b.y + b.h == 1080 && b.w > 0 && b.h > 0, "BoxAround clipped to the screen" );
 	Check( BoxAround( Rect{ 10, 10, 0, 5 }, 1920, 1080 ).w == 0, "BoxAround empty -> empty" );
-}
-
-static void TestHealth( void )
-{
-	const Rect r = HealthContent( 1080, 20, 24, 24, 24 );
-	Check( Eq( r, 12, 1044, 94, 24 ), "HealthContent 1920x1080 synthetic sprites exact" );
-	// digits start at crossW + digitW/2 = 34 and take 3 cells; the divider bar ends at x1
-	Check( r.x <= 24 && r.x + r.w >= 34 + 60 + 10 + 2, "HealthContent contains cross, three digit cells and divider (same width for 1-3 digits)" );
-}
-
-static void TestAmmo( void )
-{
-	const int W[3] = { 1280, 1920, 2560 }, H[3] = { 720, 1080, 1440 };
-	bool inside = true, clipOk = true;
-	for( int i = 0; i < 3; i++ )
-	{
-		for( int c = 0; c < 2; c++ )
-		{
-			const Rect a = AmmoContent( W[i], H[i], 20, 24, 24, 24, c == 1 );
-			const Rect box = BoxAround( a, W[i], H[i] );
-			inside = inside && Inside( box, Rect{ 0, 0, W[i], H[i] } ) && Inside( a, box );
-		}
-		const Rect a = AmmoContent( W[i], H[i], 20, 24, 24, 24, true );
-		clipOk = clipOk && a.x == W[i] - 8 * 20 - 24 && a.w == 60 + 10 + 2 + 10 + 60 + 24;
-	}
-	Check( inside, "AmmoContent boxes inside the screen and contain the read-out at 720/1080/1440, with and without clip" );
-	Check( clipOk, "AmmoContent clip rect exact (clip cells, bar, reserve cells, icon)" );
-	const Rect nc = AmmoContent( 1920, 1080, 20, 24, 24, 24, false );
-	Check( Eq( nc, 1920 - 80 - 24, 1041, 60 + 24, 27 ), "AmmoContent without clip exact" );
-	const Rect box = BoxAround( AmmoContent( 1920, 1080, 20, 24, 24, 24, true ), 1920, 1080 );
-	Check( box.y > 1080 - 4 * 24 + 24, "AmmoContent box does not reach the secondary-ammo row" );
 }
 
 static void TestRow( void )
@@ -159,10 +129,9 @@ static void HudSelfTest_f( void )
 	TestRadius();
 	TestUnion();
 	TestBoxAround();
-	TestHealth();
-	TestAmmo();
 	TestRow();
 	TestGrey();
+	TF_HudPanelsSelfTest( g_passed, g_failed );	// P12f: replaces TestHealth and TestAmmo (A9)
 	gEngfuncs.Con_Printf( "tf_hud_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

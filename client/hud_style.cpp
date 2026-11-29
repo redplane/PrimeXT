@@ -60,34 +60,6 @@ Rect BoxAround( const Rect &content, int screenW, int screenH )
 	return Rect{ x0, y0, x1 - x0, y1 - y0 };
 }
 
-Rect HealthContent( int screenH, int digitW, int fontH, int crossW, int crossH )
-{
-	const int y = screenH - fontH - fontH / 2;
-	const int x0 = crossW / 2;
-	const int x1 = crossW + digitW / 2 + 3 * digitW + digitW / 2 + digitW / 10;
-	return Rect{ x0, y, x1 - x0, MaxI( fontH, crossH ) };
-}
-
-Rect AmmoContent( int screenW, int screenH, int digitW, int fontH, int iconW, int iconH, bool hasClip )
-{
-	const int y = screenH - fontH - fontH / 2;
-	const int iOffset = iconH / 8;
-	int x0, w;
-	if( hasClip )
-	{
-		x0 = screenW - 8 * digitW - iconW;
-		w = 3 * digitW + digitW / 2 + digitW / 10 + digitW / 2 + 3 * digitW + iconW;
-	}
-	else
-	{
-		x0 = screenW - 4 * digitW - iconW;
-		w = 3 * digitW + iconW;
-	}
-	const int top = MinI( y, y - iOffset );
-	const int bottom = MaxI( y + fontH, y - iOffset + iconH );
-	return Rect{ x0, top, w, bottom - top };
-}
-
 RowSpan Row( int row, int height, int radius, int alpha )
 {
 	const RowSpan none = { 0, 0 };

@@ -21,6 +21,7 @@
 #include "hud.h"
 #include "utils.h"
 #include "parsemsg.h"
+#include "ammohistory.h"
 
 DECLARE_MESSAGE( m_AmmoSecondary, SecAmmoVal );
 DECLARE_MESSAGE( m_AmmoSecondary, SecAmmoIcon );
@@ -71,7 +72,8 @@ int CHudAmmoSecondary :: Draw( float flTime )
 
 	AmmoWidth = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).right - gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).left;
 
-	y = ScreenHeight - (gHUD.m_iFontHeight * 4);  // this is one font height higher than the weapon ammo values
+	// P12f: above the AMMO panel
+	y = hud_panels::AmmoSecondaryIconY( hud_panels::ReservedAmmoTop( HUD_PanelMetrics(), gHR.iHistoryGap ), hud_style::Pad( ScreenHeight ), gHUD.m_iFontHeight );
 	x = ScreenWidth - AmmoWidth;
 
 	if( m_HUD_ammoicon )

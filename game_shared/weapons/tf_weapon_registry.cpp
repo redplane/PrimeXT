@@ -18,10 +18,10 @@ namespace tf_weapon_registry
 namespace
 {
 const WeaponEntry kEntries[] = {
-	{ HKUSP_CODE, "weapon_hkusp", WEAPON_HKUSP },
-	{ COLTPYTHON_CODE, "weapon_coltpython", WEAPON_COLTPYTHON },
-	{ AWP_CODE, "weapon_awp", WEAPON_AWP },
-	{ M3_CODE, "weapon_m3", WEAPON_M3 },
+	{ HKUSP_CODE, "weapon_hkusp", WEAPON_HKUSP, "USP" },
+	{ COLTPYTHON_CODE, "weapon_coltpython", WEAPON_COLTPYTHON, "COLT PYTHON" },
+	{ AWP_CODE, "weapon_awp", WEAPON_AWP, "AWP" },
+	{ M3_CODE, "weapon_m3", WEAPON_M3, "M3" },
 };
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }
