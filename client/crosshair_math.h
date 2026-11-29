@@ -77,6 +77,34 @@ bool ParseColor( const char *s, int &r, int &g, int &b );	// false -> caller use
 float ClampSetting( float v, float lo, float hi, float fallback );	// non-finite -> fallback
 Settings Sanitize( float style, float size, float thickness, float gap, const char *color, float alpha, float outline, float dot, float dynamic );
 Visibility ComputeVisibility( const VisState &s );
+
+// P12l: one frame of the dynamic crosshair as pure data. Everything that decides what is drawn (gap, radius, alpha, outline) is
+// computed here from sanitised inputs, so a shot can never produce a NaN / inf / off-screen / transparent crosshair.
+constexpr float kFireHold = 0.15f;	// seconds after a shot in which the outline is forced (keeps it readable on the muzzle-flash frame)
+constexpr float kMaxSpreadPx = 4000.0f;	// input sanity bound; the drawn gap and radius are capped far lower (kMaxGap)
+struct FrameState { float shownGap; float shownRadius; float alphaCur; float fireHold; };	// persists between frames (zero it on VidInit)
+struct FrameIn
+{
+	Settings st;
+	bool hasProfile;		// the weapon has an accuracy profile (circle follows the spread); else the line gap
+	float spreadPx, restPx;		// pixels
+	tf_accuracy::Movement movement;
+	bool shot;			// a shot was detected this frame
+	float dt;			// seconds
+	float scale;			// screen height / 480
+};
+struct FrameOut
+{
+	int gapPx, len, thicknessPx;	// line style (pixels)
+	float radius;			// circle style (pixels)
+	float alpha;			// absolute 0..255
+	int alphaLevel;
+	bool outline;
+	bool valid;			// computed (FrameIsValid checks the values)
+};
+float FiniteOr( float v, float fallback );
+void StepFrame( FrameState &fs, const FrameIn &in, FrameOut &out );
+bool FrameIsValid( const FrameOut &o, int screenW, int screenH );
 bool DetectShot( ShotTracker &t, const LocalAccuracySample &s );
 
 }

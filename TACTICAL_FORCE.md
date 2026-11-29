@@ -424,3 +424,14 @@ The health and ammo read-outs are two compact panels in the bottom corners, each
 - **AWP zoom.** `awp::DecideZoomResume`: the zoom does not come back at the end of the 1.45 s bolt while a reload is queued or pending (queued, or an empty magazine with reserve), which would flash it 0.46 s before the reload drops it.
 - **Logs** (developer 2): `TFANIM shoot w= seq= len= src=<model|fallback> t= side=`, `TFRELOADQ queued|moved|start|nothing|cancel|auto`, `TFTRIGGER refused|replaced|state`, and `TFANIMSYNC from= to= side=client` when the client's animation desync corrector fires.
 - **Dev only.** `tf_trigger_selftest` (run in a map) and the `tf_dev_trigger` server command that prints each owned weapon's mode.
+
+### P12l: the dynamic crosshair stays readable while firing (tf-base-35)
+Reported: the crosshair is visible at rest and "disappears" when the weapon is fired. Measured with a per-frame trace (`tf_spread_debug 4`)
+and screenshots on every frame after a shot (SP, listen server, USP / Colt / M3, standing, running, jumping, ducking): the crosshair is
+drawn and its geometry is valid on every frame (never NaN, inf, off screen or hidden). What went wrong was visual: each shot (a) dipped the
+alpha from 130 to about 90 (floor 78) and (b) the muzzle flash lights the world for one frame, so a 30 % thinner green line on a white
+frame has almost no contrast. Fix: no alpha dip any more; for 0.15 s after a shot the black outline is forced (readable on the flash
+frame). All frame maths moved into the pure `crosshair_math::StepFrame` (finite and clamped inputs, gap and radius capped at the CS maximum,
+a damaged state is repaired), and `FrameIsValid` guards the draw. `tf_spread_debug 4` logs every drawn frame. AWP: hidden at the hip and under
+the scope overlay by design (P11o), unchanged. Tests: `tf_crosshair_selftest` 112 (31 new: firing on every weapon / style / resolution,
+running + firing, hostile values, recovery after stopping).

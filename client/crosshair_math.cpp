@@ -206,3 +206,84 @@ int AlphaLevelByte( int level, float baseAlpha )
 }
 
 }
+
+namespace crosshair_math
+{
+
+float FiniteOr( float v, float fallback ) { return Finite( v ) ? v : fallback; }
+
+void StepFrame( FrameState &fs, const FrameIn &in, FrameOut &out )
+{
+	const Settings &st = in.st;
+	float dt = FiniteOr( in.dt, 0.0f );
+	dt = dt < 0.0f ? 0.0f : ( dt > 0.25f ? 0.25f : dt );
+	float s = FiniteOr( in.scale, 1.0f );
+	if( s < 0.1f ) s = 0.1f;
+	const float spreadPx = ClampSetting( in.spreadPx, 0.0f, kMaxSpreadPx, 0.0f );
+	const float restPx = ClampSetting( in.restPx, 0.0f, kMaxSpreadPx, 0.0f );
+	const tf_accuracy::Movement still = { true, false, 0.0f };
+
+	// a state damaged by an earlier bad value never survives
+	if( !Finite( fs.shownGap ) || fs.shownGap < 0.0f ) fs.shownGap = 0.0f;
+	if( !Finite( fs.shownRadius ) || fs.shownRadius < 0.0f ) fs.shownRadius = 0.0f;
+	if( !Finite( fs.fireHold ) || fs.fireHold < 0.0f ) fs.fireHold = 0.0f;
+
+	// line gap (480-line units)
+	const float userGap = st.gap > 0.0f ? st.gap : 0.0f;
+	const float gapMax = kMaxGap + userGap;
+	float target = TargetGap( spreadPx / s, in.movement, st.gap, st.dynamic );
+	const float restGap = TargetGap( restPx / s, still, st.gap, false );
+	if( target > gapMax ) target = gapMax;
+	if( target < 0.0f ) target = 0.0f;
+	if( !st.dynamic || target >= fs.shownGap )
+		fs.shownGap = target;
+	else
+		fs.shownGap = target + DecayExcess( fs.shownGap - target, dt );
+	if( fs.shownGap > gapMax ) fs.shownGap = gapMax;
+
+	// shots: P12l the alpha dip is gone (it faded the crosshair to 60 % exactly while the muzzle flash lit the scene); a shot now
+	// holds the outline for kFireHold seconds instead, so the crosshair stays readable on the flash frame
+	if( !st.dynamic ) fs.fireHold = 0.0f;
+	else if( in.shot ) fs.fireHold = kFireHold;
+	out.outline = st.outline || fs.fireHold > 0.0f;
+	fs.fireHold -= dt;
+	if( fs.fireHold < 0.0f ) fs.fireHold = 0.0f;
+	fs.alphaCur = st.alpha;
+	out.alpha = fs.alphaCur;
+	out.alphaLevel = AlphaLevelIndex( fs.alphaCur, st.alpha );
+
+	// circle radius (pixels)
+	const float dotPx = st.dot * s;
+	const float thPx = st.thickness * s > 1.0f ? st.thickness * s : 1.0f;
+	const float rMin = MinRadiusPx( dotPx, thPx, s );
+	float r = in.hasProfile ? spreadPx + userGap * s : fs.shownGap * s;
+	if( r < rMin ) r = rMin;
+	const float rMax = gapMax * s;
+	if( r > rMax ) r = rMax;
+	if( r >= fs.shownRadius || !st.dynamic )
+		fs.shownRadius = r;
+	else
+		fs.shownRadius = r + ( fs.shownRadius - r ) * expf( -dt / 0.04f );
+	if( fs.shownRadius > rMax ) fs.shownRadius = rMax;
+	out.radius = fs.shownRadius;
+
+	// lines
+	out.thicknessPx = (int)( st.thickness * s + 0.5f );
+	if( out.thicknessPx < 1 ) out.thicknessPx = 1;
+	out.gapPx = (int)( fs.shownGap * s + 0.5f );
+	out.len = (int)( LineLength( fs.shownGap, restGap, st.size ) * s + 0.5f );
+	if( out.len < 1 ) out.len = 1;
+	out.valid = true;
+}
+
+bool FrameIsValid( const FrameOut &o, int screenW, int screenH )
+{
+	if( !o.valid || !Finite( o.radius ) || !Finite( o.alpha ) || o.alpha < 1.0f || o.alpha > 255.0f )
+		return false;
+	if( o.alphaLevel < 0 || o.alphaLevel >= kAlphaLevels || o.thicknessPx < 1 || o.len < 1 || o.gapPx < 0 || o.radius < 0.0f )
+		return false;
+	const int halfExtent = o.gapPx + o.len;	// the centred crosshair stays on screen
+	return halfExtent < screenW / 2 && halfExtent < screenH / 2 && o.radius < (float)( screenH / 2 );
+}
+
+}

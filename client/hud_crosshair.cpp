@@ -48,9 +48,7 @@ struct CHudCrosshair::Impl
 	cvar_t *cAlpha = nullptr, *cOutline = nullptr, *cDot = nullptr, *cDynamic = nullptr;
 	cvar_t *cCrosshair = nullptr, *cDebug = nullptr;
 
-	float shownGap = 0.0f;		// 480-line units
-	float shownRadius = 0.0f;	// pixels
-	float alphaCur = -1.0f;		// absolute alpha 0..255
+	FrameState fs = {};		// P12l: shown gap (480-line units), radius (pixels), alpha, fire hold
 	double prevTime = 0.0;
 	ShotTracker tracker = {};
 };
@@ -96,9 +94,7 @@ int CHudCrosshair::VidInit( void )
 
 	P()->hZoom = 0;
 	P()->stockApplied = -1;
-	P()->shownGap = 0.0f;
-	P()->shownRadius = 0.0f;
-	P()->alphaCur = -1.0f;
+	memset( &P()->fs, 0, sizeof( P()->fs ));
 	P()->tracker.init = false;
 	P()->prevTime = 0.0;
 	return 1;
@@ -404,85 +400,66 @@ int CHudCrosshair::DrawBody( float flTime )
 	const float spreadPx = SpreadToPixels( spread, fovY, H );
 	const float restPx = SpreadToPixels( restSpread, fovY, H );
 
-	// --- line gap (480-line units)
-	const float target = TargetGap( spreadPx / s, sample.movement, st.gap, st.dynamic );
-	const float restGap = TargetGap( restPx / s, still, st.gap, false );
-	if( !st.dynamic || target >= p->shownGap )
-		p->shownGap = target;
-	else
-		p->shownGap = target + DecayExcess( p->shownGap - target, dt );
-
-	// --- shots: alpha dip (CS) and the E4 log line
+	// P12l: the whole frame (gap, radius, alpha, outline, line geometry) comes from the pure, sanitised StepFrame
 	const bool detected = DetectShot( p->tracker, sample );
-	const bool shot = st.dynamic && detected;
-	if( p->alphaCur < 0.0f || !st.dynamic )
-		p->alphaCur = st.alpha;
-	if( shot )
+	FrameIn fi;
+	fi.st = st;
+	fi.hasProfile = sample.profile != NULL;
+	fi.spreadPx = FiniteOr( spreadPx, 0.0f );
+	fi.restPx = FiniteOr( restPx, 0.0f );
+	fi.movement = sample.movement;
+	fi.shot = st.dynamic && detected;
+	fi.dt = dt;
+	fi.scale = s;
+	FrameOut fo;
+	StepFrame( p->fs, fi, fo );
+	if( !FrameIsValid( fo, ScreenWidth, H ))
 	{
-		const float floorA = st.alpha * 0.6f;
-		p->alphaCur = p->alphaCur - 40.0f;
-		if( p->alphaCur < floorA ) p->alphaCur = floorA;
+		// never draw broken geometry; restart from the rest state and log it once per occurrence
+		gEngfuncs.Con_Printf( "TFCROSS invalid frame (gap %d len %d r %.1f alpha %.1f): state reset\n", fo.gapPx, fo.len, fo.radius, fo.alpha );
+		memset( &p->fs, 0, sizeof( p->fs ));
+		return 1;
 	}
 	if( detected && p->cDebug && p->cDebug->value != 0.0f )
 	{
 		const float tanHalf = tanf( fovY * 0.5f * kPi / 180.0f );
 		gEngfuncs.Con_Printf( "TFCROSS shot w=%d style=%d radius_px=%.2f circle_tan=%.5f fovY=%.2f H=%d last_spread=%.5f\n",
-			sample.weaponId, st.style, p->shownRadius, p->shownRadius * tanHalf / ( (float)H * 0.5f ), fovY, H, sample.lastShotSpread );
+			sample.weaponId, st.style, fo.radius, fo.radius * tanHalf / ( (float)H * 0.5f ), fovY, H, sample.lastShotSpread );
 	}
-	p->alphaCur += 200.0f * dt;
-	if( p->alphaCur > st.alpha ) p->alphaCur = st.alpha;
 	const float cr = st.r / 255.0f, cg = st.g / 255.0f, cb = st.b / 255.0f;
-
-	// --- circle radius (pixels). Weapons without a profile: the line gap (movement only).
 	const float dotPx = st.dot * s;
 	const float thPx = st.thickness * s > 1.0f ? st.thickness * s : 1.0f;
-	const float rMin = MinRadiusPx( dotPx, thPx, s );
-	float r;
-	if( sample.profile )
-		r = spreadPx + ( st.gap > 0.0f ? st.gap * s : 0.0f );
-	else
-		r = p->shownGap * s;
-	if( r < rMin ) r = rMin;
-	// the circle is capped at the largest CS line gap (kMaxGap, plus a positive user gap): above it the circle is no longer exact
-	const float rMax = ( kMaxGap + ( st.gap > 0.0f ? st.gap : 0.0f )) * s;
-	if( r > rMax ) r = rMax;
-	if( r >= p->shownRadius || !st.dynamic )
-		p->shownRadius = r;
-	else
-		p->shownRadius = r + ( p->shownRadius - r ) * expf( -dt / 0.04f );
-
 	const int cx = ScreenWidth / 2, cy = H / 2;
 
-	// textures: baked for the alpha setting, rebuilt only when it changes; the fire dip picks another level
+	if( p->cDebug && p->cDebug->value >= 4.0f )	// P12l: per-frame trace of what is drawn
+		gEngfuncs.Con_Printf( "TFCROSS frame t=%.3f have=%d profile=%d moving=%.0f air=%d spread=%.5f px=%.2f gapPx=%d len=%d r=%.2f alpha=%.1f outline=%d shot=%d fovY=%.2f H=%d\n",
+			now, have ? 1 : 0, sample.profile ? 1 : 0, sample.movement.speed2D, sample.movement.onGround ? 0 : 1, spread, spreadPx, fo.gapPx, fo.len, fo.radius, fo.alpha, fo.outline ? 1 : 0, detected ? 1 : 0, fovY, H );
+
+	// textures: baked for the alpha setting, rebuilt only when it changes
 	const int baseAlpha = (int)( st.alpha + 0.5f );
 	if( g_iBakedBaseAlpha != baseAlpha )
 		BakeAlphaTextures( baseAlpha );
-	BindAlpha( AlphaLevelIndex( p->alphaCur, (float)baseAlpha ));
+	BindAlpha( fo.alphaLevel );
 
 	if( st.style == 2 )
 	{
-		if( st.outline )
+		if( fo.outline )
 		{
-			DrawRingOutline( (float)cx, (float)cy, p->shownRadius, thPx );
+			DrawRingOutline( (float)cx, (float)cy, fo.radius, thPx );
 			DrawDotOutline( (float)cx, (float)cy, dotPx );
 		}
-		DrawRingShape( (float)cx, (float)cy, p->shownRadius, thPx, cr, cg, cb );
+		DrawRingShape( (float)cx, (float)cy, fo.radius, thPx, cr, cg, cb );
 		DrawDotShape( (float)cx, (float)cy, dotPx, cr, cg, cb );
 	}
 	else
 	{
-		int t = (int)( st.thickness * s + 0.5f );
-		if( t < 1 ) t = 1;
-		const int gapPx = (int)( p->shownGap * s + 0.5f );
-		int len = (int)( LineLength( p->shownGap, restGap, st.size ) * s + 0.5f );
-		if( len < 1 ) len = 1;
-		if( st.outline )
+		if( fo.outline )
 		{
-			DrawLineOutline( cx, cy, gapPx, len, t );
+			DrawLineOutline( cx, cy, fo.gapPx, fo.len, fo.thicknessPx );
 			if( st.style == 1 )
 				DrawDotOutline( (float)cx, (float)cy, dotPx );
 		}
-		DrawLineShapes( cx, cy, gapPx, len, t, cr, cg, cb );
+		DrawLineShapes( cx, cy, fo.gapPx, fo.len, fo.thicknessPx, cr, cg, cb );
 		if( st.style == 1 )
 			DrawDotShape( (float)cx, (float)cy, dotPx, cr, cg, cb );
 	}
