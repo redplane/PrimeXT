@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "weapons/tf_scope.h"
 #include "weapons/awp.h"
+#include "weapons/aug_a2.h"
 
 namespace tf_scope
 {
@@ -17,6 +18,9 @@ namespace
 // weaponId, zoomFov, hideHipCrosshair, hideViewModelZoomed, resumeAfterShot, blurTapPx, zoomSelectsTier, reticleSprite, zoomSound
 const ScopeDef kScopes[] = {
 	{ WEAPON_AWP, 40, true, true, true, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AWP_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AWP_CODE, "zoom" ) },
+	// AUG A2 (P12r): FOV 55 ([RGD] wpn_aug.cpp:72); the dynamic crosshair stays while not zoomed; no drop-and-resume after a shot (CS keeps the zoom through
+	// full-auto fire, OQ-R4); the CS spread ignores the zoom, so the accuracy tier does not follow it (the firing mode picks it)
+	{ WEAPON_AUGA2, AUGA2_ZOOM_FOV, false, true, false, 1.5f, false, "sprites/" TF_WEAPON_SPRITE( AUGA2_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AUGA2_CODE, "zoom" ) },
 };
 
 #ifdef TF_DEV_TESTS

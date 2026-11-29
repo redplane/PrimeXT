@@ -20,6 +20,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/m3.h"
 #include "weapons/famas_g2.h"
+#include "weapons/aug_a2.h"
+#include "weapons/tf_scope.h"
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
@@ -336,6 +338,41 @@ static void TestFiringKeepsCrosshair( void )
 		snprintf( name, sizeof( name ), "firing %s: no alpha dip (always the full alpha) and the outline on all %d shot frames", names[w], shots );
 		Check( dimmed == 0 && noOutline == 0 && shots > 0, name );
 	}
+}
+
+// P12r: the AUG A2 crosshair: shown while not zoomed (marksman rifle row), hidden by the scope overlay, the cone never follows the zoom
+static void TestAugCrosshair( void )
+{
+	const tf_scope::ScopeDef *row = tf_scope::GetScope( WEAPON_AUGA2 );
+	VisState ok = { true, true, false, false, false, false, true, false, false };
+	ok.hipHidden = row && row->hideHipCrosshair;	// what the HUD derives from the scope row of the weapon
+	Check( row && !ok.hipHidden && ComputeVisibility( ok ) == Visibility::Dynamic, "P12r AUG crosshair: not zoomed, overlay off -> the dynamic crosshair" );
+	VisState on = ok;
+	on.zoomed = true;
+	on.scopeActive = true;
+	Check( ComputeVisibility( on ) == Visibility::Hidden, "P12r AUG crosshair: scope overlay on -> Hidden (no stock and no dynamic crosshair)" );
+
+	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_AUGA2 );
+	Check( a && a->kind == tf_accuracy::ProfileKind::Rifle && a->crosshair.gap == tf_accuracy::CrosshairGap::Spread, "P12r AUG crosshair: a Rifle profile with the Spread gap model" );
+	if( !a )
+		return;
+	LocalAccuracySample s = Sample( WEAPON_AUGA2, true, 0, 0, 1.0, 0.0f );
+	s.profile = a;
+	tf_accuracy::ResetState( *a, s.state );
+	s.movement = STILL;
+	s.triggerMode = 2;
+	s.zoomed = false;
+	const float unzoomed = LocalNextSpread( s, 1.0 );
+	s.zoomed = true;
+	const float zoomed = LocalNextSpread( s, 1.0 );
+	s.triggerMode = 1;
+	const float semi = LocalNextSpread( s, 1.0 );
+	Check( Near( unzoomed, 0.004f, 1e-5f ) && unzoomed == zoomed && unzoomed == semi, "P12r AUG crosshair: the rest spread is 0.004 zoomed or not, in Full-Auto and in Semi" );
+	s.zoomed = false;
+	s.movement.onGround = true; s.movement.ducking = false; s.movement.speed2D = 250.0f;
+	const float run = LocalNextSpread( s, 1.0 );
+	s.zoomed = true;
+	Check( run > unzoomed && LocalNextSpread( s, 1.0 ) == run, "P12r AUG crosshair: running widens it, and the zoom still changes nothing" );
 }
 
 // P12o-B: the FAMAS G2 crosshair (Rifle profile, Spread gap model): the firing mode picks the cone, a burst counts three shots
@@ -876,6 +913,7 @@ static void Crosshair_SelfTest_f( void )
 	TestColtPythonGap();
 	TestFiringKeepsCrosshair();
 	TestFamasCrosshair();
+	TestAugCrosshair();
 	TestMovingAndFiring();
 	TestHostileValues();
 	TestGapModelSanitize();

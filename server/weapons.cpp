@@ -341,6 +341,8 @@ void W_Precache(void)
 	// Tactical Force (P12o-B): the FAMAS G2 and its 5.56 NATO ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_famasg2" );
 	UTIL_PrecacheOther( "ammo_556nato" );
+	// Tactical Force (P12r): the AUG A2 (shares the 5.56 NATO ammo)
+	UTIL_PrecacheOtherWeapon( "weapon_auga2" );
 #ifdef TF_DEV_TESTS
 	UTIL_PrecacheOtherWeapon( "weapon_tf_devprimary" );	// P11d: dev-only dummy primary (never in a release build)
 #endif
