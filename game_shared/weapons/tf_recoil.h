@@ -32,6 +32,9 @@ void Offset( const KickDef &d, const Kick &k, float t, float &pitch, float &yaw 
 struct CsKickParams { float upBase, latBase, upMod, latMod, upMax, latMax; int dirChange; };
 void CsKickBack( const CsKickParams &p, int shots, float unitRandomFlip, float &punchX, float &punchY, int &direction );
 
+// P12s: CS 1.6 SG550 (retail branch, [RGD] wpn_sg550.cpp:196-199): punchX -= up + punchX * 0.25; punchY += side. Pure; up and side come from the shot's seed.
+void CsSniperPunch( float up, float side, float &punchX, float &punchY );
+
 inline uint32_t KickSeed( uint32_t seed ) { return seed + 5u; }	// after tf_pellets::Seed( seed, 1, 1..4 ) = seed + 1..4
 
 }

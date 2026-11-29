@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m3.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
+#include "weapons/ar10.h"
 #include "weapons/tf_recoil.h"
 #include "seeded_random_generator.h"
 #include <math.h>
@@ -121,9 +122,9 @@ static void TestGetProfile( void )
 {
 	bool othersNull = true;
 	for( int i = 0; i < 32; i++ )
-		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA2 && GetProfile( i ) != NULL )
+		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA2 && i != WEAPON_AR10 && GetProfile( i ) != NULL )
 			othersNull = false;
-	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 19 (AUG A2), 21 (M3) and 26 (Colt Python)" );
+	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 19 (AUG A2), 20 (AR-10), 21 (M3) and 26 (Colt Python)" );
 	const Profile *usp = GetProfile( WEAPON_HKUSP );
 	Check( usp && usp->kind == ProfileKind::Pistol && !strcmp( usp->csName, "USP" ), "GetProfile 16 -> the USP, Pistol archetype" );
 	Check( GetProfile( -1 ) == NULL && GetProfile( MAX_WEAPONS ) == NULL, "GetProfile -1 and MAX_WEAPONS -> nullptr" );
@@ -992,6 +993,79 @@ static void TestAugA2Profile( void )
 		&& auga2::KickFor( true, true, 0.0f ).upBase == 0.575f && auga2::KickFor( true, false, 0.0f ).upBase == 0.625f, "P12r auga2::KickFor: moving, then air, then ducking, else standing (CS order)" );
 }
 
+// P12s: the AR-10 profile (Settle archetype reproducing the CS SG550 formula, [RGD] wpn_sg550.cpp:96-136)
+static void TestAR10Profile( void )
+{
+	const Profile *p = GetProfile( WEAPON_AR10 );
+	Check( p && p->kind == ProfileKind::Settle && !strcmp( p->csName, "SG550" ), "P12s GetProfile 20 -> the AR-10, Settle archetype" );
+	if( !p )
+		return;
+	const Profile &a = *p;
+	const FireMode P = FireMode::Primary, U = FireMode::Secondary;
+	const float u = 0.025f;
+	const Movement RUN150 = { true, false, 150.0f };
+	const Movement DUCKRUN = { true, true, 200.0f };
+	State s;
+	ResetState( a, s );
+	s.age = 0.0f;
+	Check( Near( NextSpread( a, P, s, STILL ), 0.0175f, 1e-5f ) && Near( NextSpread( a, P, s, DUCK ), 0.014f, 1e-5f ), "P12s AR-10 scoped right after a shot: standing 0.0175, ducking 0.014" );
+	s.age = 0.25f;
+	Check( Near( NextSpread( a, P, s, STILL ), 0.013125f, 2e-5f ), "P12s AR-10 scoped standing 0.25 s after a shot: 0.0131 (CS acc 0.7375)" );
+	s.age = AR10_SETTLE_TIME;
+	Check( Near( NextSpread( a, P, s, STILL ), 0.001f, 1e-5f ) && Near( NextSpread( a, P, s, DUCK ), 0.0008f, 1e-5f ), "P12s AR-10 scoped settled (0.943 s): standing 0.001, ducking 0.0008" );
+	s.age = 5.0f;
+	Check( Near( NextSpread( a, P, s, STILL ), 0.001f, 1e-5f ), "P12s AR-10 scoped standing at 5 s: still 0.001" );
+	bool unscoped = true, moving = true, air = true;
+	const float ages[] = { 0.0f, 0.25f, 0.5f, AR10_SETTLE_TIME, 3.0f };
+	for( float age : ages )
+	{
+		State t;
+		ResetState( a, t );
+		t.age = age;
+		unscoped = unscoped && Near( NextSpread( a, U, t, STILL ), NextSpread( a, P, t, STILL ) + u, 1e-5f ) && Near( NextSpread( a, U, t, DUCK ), NextSpread( a, P, t, DUCK ) + u, 1e-5f );
+		moving = moving && Near( NextSpread( a, P, t, RUN150 ), 0.15f, 1e-5f ) && Near( NextSpread( a, P, t, RUN ), 0.15f, 1e-5f ) && Near( NextSpread( a, P, t, DUCKRUN ), 0.15f, 1e-5f )
+			&& Near( NextSpread( a, U, t, RUN150 ), 0.15f + u, 1e-5f );
+		air = air && Near( NextSpread( a, P, t, AIR ), 0.1575f, 1e-5f ) && Near( NextSpread( a, U, t, AIR ), 0.1575f + u, 1e-5f );
+	}
+	Check( unscoped, "P12s AR-10 unscoped = scoped + 0.025 (standing and ducking, at five ages)" );
+	Check( moving, "P12s AR-10 moving at 150 u/s or faster: 0.15 at every age (+ 0.025 unscoped)" );
+	Check( air, "P12s AR-10 air: 0.1575 at every age (TF deviation, OQ-S4), + 0.025 unscoped" );
+	State m;
+	ResetState( a, m );
+	m.age = AR10_SETTLE_TIME;
+	Check( Near( NextSpread( a, P, m, { true, false, 80.0f } ), 0.001f + ( 0.15f - 0.001f ) * ( 70.0f / 140.0f ), 1e-4f ), "P12s AR-10 80 u/s settled: the AWP movement blend (10 -> 150 u/s)" );
+	State k;
+	ResetState( a, k );
+	k.age = 0.0f;
+	ResetState( a, k );
+	Check( k.age == 0.0f, "P12s AR-10 ResetState keeps the age (Settle: the clock survives holster, deploy and reload)" );
+	MarkRested( k );
+	Check( Near( NextSpread( a, P, k, STILL ), 0.001f, 1e-5f ), "P12s AR-10 MarkRested: the next shot is the settled one" );
+	State c;
+	ResetState( a, c );
+	MarkRested( c );
+	const float first = ConsumeShot( a, P, c, STILL );
+	Check( Near( first, 0.001f, 1e-5f ) && c.age == 0.0f && c.shots == 0 && Near( NextSpread( a, P, c, STILL ), 0.0175f, 1e-5f ), "P12s AR-10 ConsumeShot( rested ): 0.001, then age 0 and the next spread 0.0175" );
+}
+
+// P12s: the CS SG550 kick ([RGD] wpn_sg550.cpp:196-199, retail branch)
+static void TestCsSniperPunch( void )
+{
+	float x = 0.0f, y = 0.0f;
+	tf_recoil::CsSniperPunch( 1.0f, 0.5f, x, y );
+	Check( Near( x, -1.0f ) && Near( y, 0.5f ), "P12s CsSniperPunch: punch ( 0, 0 ), up 1, side 0.5 -> ( -1, 0.5 )" );
+	x = -4.0f; y = 1.0f;
+	tf_recoil::CsSniperPunch( 1.0f, -0.5f, x, y );
+	Check( Near( x, -4.0f ) && Near( y, 0.5f ), "P12s CsSniperPunch: punch ( -4, 1 ), up 1, side -0.5 -> ( -4 - ( 1 + -1 ), 0.5 )" );
+	x = -2.0f; y = 0.0f;
+	tf_recoil::CsSniperPunch( 0.75f, 0.0f, x, y );
+	Check( Near( x, -2.0f - ( 0.75f - 0.5f ) ) && Near( y, 0.0f ), "P12s CsSniperPunch: punch ( -2, 0 ), up 0.75 -> -2.25" );
+	float x1 = 0.3f, y1 = -0.2f, x2 = 0.3f, y2 = -0.2f;
+	tf_recoil::CsSniperPunch( 1.1f, 0.4f, x1, y1 );
+	tf_recoil::CsSniperPunch( 1.1f, 0.4f, x2, y2 );
+	Check( x1 == x2 && y1 == y2, "P12s CsSniperPunch: identical inputs give identical outputs (pure)" );
+}
+
 // P12o-B: CS KickBack ([RGD] weapons.cpp KickBack, wpn_famas.cpp:192-207)
 static void TestCsKickBack( void )
 {
@@ -1105,6 +1179,8 @@ static void AccuracySelfTest_f( void )
 	TestRifleKind();
 	TestAugA2Profile();
 	TestCsKickBack();
+	TestAR10Profile();
+	TestCsSniperPunch();
 	gEngfuncs.Con_Printf( "tf_accuracy_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

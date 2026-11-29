@@ -498,3 +498,15 @@ Every scoped weapon is one row in `tf_scope` (`game_shared/weapons/tf_scope.cpp`
 - **Armoury:** item 7 (`ARMOURY_AUG`, a retail CS item) -> `weapon_auga2`, appended as the last row; no `weapon_aug` alias. On `fy_dust_c11` the four item-7 displays are now kept.
 - **Animation:** shoot1-3 chosen from the clip count (equal on both sides, as the FAMAS). **Assets:** `scripts\import-dev-assets.bat` (14 AUG files); five reload sounds stay under `sound/weapons/aug_*.wav` and `mac10_boltpull.wav` (baked into the model).
 - **Tests:** `tf_weapons_selftest` `TestAugA2`, `tf_accuracy_selftest` `TestAugA2Profile`, `tf_trigger_selftest` `TestAugContext` / `TestAugModelLength`, `scope_selftest` `TestAugA2Scope`, `tf_crosshair_selftest` `TestAugCrosshair`.
+
+## AR-10 (P12s, tf-base-43)
+
+`weapon_ar10` (code `ar-10`, id 20, HUD name AR-10, Primary slot position 5, class sniper rifle) is a semi-automatic sniper rifle that handles like the CS 1.6 SG550 ([RGD] ReGameDLL `1f16a7f2` `wpn_sg550.cpp`, cited per value in `game_shared/weapons/ar10.h`) and is a `CScopedWeaponContext` (P12q).
+
+- **Magazine:** 30 rounds, chambered round (30 + 1 after a tactical reload, 30 from empty), 5.56 NATO, new weapon 30 + DefaultCarry 90 (MaxCarry 180). Reload 3.35 s (the model's is 3.81 s). Semi only (`tf_trigger::kSemiOnly`; T is refused as single-mode); cycle 0.25 s. Damage 70 (`BULLET_PLAYER_556NATO_AR10` = 16, range modifier 0.98). Move speed 210, 150 zoomed.
+- **Scope row:** FOV 40 (one level, like the AWP), no crosshair while not zoomed (sniper rifle class), view model hidden zoomed, no drop-and-resume after a shot (the CS SG550 keeps the zoom), blur tap 1.5, `zoomSelectsTier` true (zoomed = Primary tiers, unzoomed = Secondary = + 0.025); reticle `sprites/weapons/ar-10/scope_ar-10.spr`, click `weapons/ar-10/zoom_ar-10.wav`.
+- **Accuracy:** `tf_accuracy` `kAR10`, Settle kind: the CS SG550 spread is linear in `1 - acc` and acc is linear in the time since the previous shot (0.65 -> 0.98 over 0.943 s), so the AWP's Settle blend reproduces it. Scoped standing 0.0175 right after a shot -> 0.001 settled, ducking 0.014 -> 0.0008, moving 0.15, air 0.1575 always (TF deviation: CS's air value would be best when rested).
+- **Kick:** `tf_recoil::CsSniperPunch` (CS retail branch: `punch.x -= up + punch.x * 0.25; punch.y += side`, up 0.75..1.25, side -0.75..0.75 from the shot's seed).
+- **Armoury:** item 21 (`ARMOURY_SG550`, a ReGameDLL addition: retail maps never contain it) -> `weapon_ar10`, appended as the last row; no `weapon_sg550` alias. Tested with `tf_dev_armoury 21`.
+- **Animation / assets:** shoot1-2 at random (command seed). `scripts\import-dev-assets.bat` installs 12 files; the draw sound `weapons/sbr_forearm.wav` is not in the pack (the draw is silent, one missing-sound warning per map).
+- **Tests:** `tf_weapons_selftest` `TestAR10`, `tf_accuracy_selftest` `TestAR10Profile` / `TestCsSniperPunch`, `tf_trigger_selftest` `TestAR10Context` / `TestAR10ModelLength`, `scope_selftest` `TestAR10Scope`, `crosshair_selftest` `TestAR10Crosshair`.

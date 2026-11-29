@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m3.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
+#include "weapons/ar10.h"
 
 namespace tf_weapon_registry
 {
@@ -26,6 +27,7 @@ const WeaponEntry kEntries[] = {
 	{ M3_CODE, "weapon_m3", WEAPON_M3, "M3", M3_TRIGGER_MODES, WeaponClass::Shotgun },
 	{ FAMASG2_CODE, "weapon_famasg2", WEAPON_FAMASG2, "FAMAS G2", FAMASG2_TRIGGER_MODES, WeaponClass::Rifle },
 	{ AUGA2_CODE, "weapon_auga2", WEAPON_AUGA2, "AUG A2", AUGA2_TRIGGER_MODES, WeaponClass::MarksmanRifle },
+	{ AR10_CODE, "weapon_ar10", WEAPON_AR10, "AR-10", AR10_TRIGGER_MODES, WeaponClass::SniperRifle },
 };
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }

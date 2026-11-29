@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m3.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
+#include "weapons/ar10.h"
 #include "weapons/tf_scope.h"
 #include <math.h>
 #include <string.h>
@@ -373,6 +374,21 @@ static void TestAugCrosshair( void )
 	const float run = LocalNextSpread( s, 1.0 );
 	s.zoomed = true;
 	Check( run > unzoomed && LocalNextSpread( s, 1.0 ) == run, "P12r AUG crosshair: running widens it, and the zoom still changes nothing" );
+}
+
+// P12s: the AR-10 crosshair: none while not zoomed (sniper rifle row), none zoomed (the scope overlay)
+static void TestAR10Crosshair( void )
+{
+	const tf_scope::ScopeDef *row = tf_scope::GetScope( WEAPON_AR10 );
+	VisState ok = { true, true, false, false, false, false, true, false, false };
+	ok.hipHidden = row && row->hideHipCrosshair;	// what the HUD derives from the scope row of the weapon
+	Check( row && ok.hipHidden && ComputeVisibility( ok ) == Visibility::Hidden, "P12s AR-10 crosshair: not zoomed -> Hidden (hipHidden, no dynamic crosshair)" );
+	VisState on = ok;
+	on.zoomed = true;
+	on.scopeActive = true;
+	Check( ComputeVisibility( on ) == Visibility::Hidden, "P12s AR-10 crosshair: zoomed with the scope overlay on -> Hidden" );
+	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_AR10 );
+	Check( a && a->kind == tf_accuracy::ProfileKind::Settle, "P12s AR-10 crosshair: a Settle profile (the AWP kind)" );
 }
 
 // P12o-B: the FAMAS G2 crosshair (Rifle profile, Spread gap model): the firing mode picks the cone, a burst counts three shots
@@ -914,6 +930,7 @@ static void Crosshair_SelfTest_f( void )
 	TestFiringKeepsCrosshair();
 	TestFamasCrosshair();
 	TestAugCrosshair();
+	TestAR10Crosshair();
 	TestMovingAndFiring();
 	TestHostileValues();
 	TestGapModelSanitize();

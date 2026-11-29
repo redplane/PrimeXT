@@ -31,6 +31,8 @@ const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_556NATO_BURST, 34, 0.96f, 8192.0f, "FAMAS 5.56 burst" },
 	// AUG A2 5.56 NATO (P12r): [RGD] weapons.h:755-756 AUG_DAMAGE 32, AUG_RANGE_MODIFER 0.96, wpn_aug.cpp:152-153 distance 8192 (penetration 2 is not modelled)
 	{ BULLET_PLAYER_556NATO_AUG, 32, 0.96f, 8192.0f, "AUG 5.56" },
+	// AR-10 (P12s): [RGD] weapons.h:1984-1985 SG550_DAMAGE 70, SG550_RANGE_MODIFER 0.98, wpn_sg550.cpp distance 8192 (penetration 2 is not modelled)
+	{ BULLET_PLAYER_556NATO_AR10, 70, 0.98f, 8192.0f, "AR-10" },
 	{ BULLET_PLAYER_12GAUGE, 15, 1.0f, 3000.0f, "M3 12-gauge pellet", Falloff::Linear, 590.0f, 1969.0f, 1 },
 };
 }

@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/colt_python.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
+#include "weapons/ar10.h"
 #include "weapons/tf_loadout.h"
 #include <stdio.h>
 #include <string.h>
@@ -30,6 +31,7 @@ const ItemMap kItems[] = {
 	{ 29, "weapon_coltpython", TF_WEAPON_MODEL( COLTPYTHON_CODE, "w" ),  "Desert Eagle" },
 	{ 20, "weapon_famasg2",    TF_WEAPON_MODEL( FAMASG2_CODE, "w" ),     "FAMAS" },	// P12o-B: [RGD] weapons.h:101 ARMOURY_FAMAS (ReGameDLL numbering); appended so At( 0..3 ) keep their indices
 	{ 7, "weapon_auga2",       TF_WEAPON_MODEL( AUGA2_CODE, "w" ),       "AUG" },	// P12r: [RGD] weapons.h:79-88 ARMOURY_AUG = 7 (a retail CS 1.6 item); appended so At( 0..4 ) keep their indices
+	{ 21, "weapon_ar10",       TF_WEAPON_MODEL( AR10_CODE, "w" ),        "SG550" },	// P12s: [RGD] weapons.h:102 ARMOURY_SG550 = 21 (a ReGameDLL addition like the FAMAS 20: retail maps never contain it); appended so At( 0..5 ) keep their indices
 };
 constexpr int kItemCount = (int)( sizeof( kItems ) / sizeof( kItems[0] ));
 Tally g_mapTally;

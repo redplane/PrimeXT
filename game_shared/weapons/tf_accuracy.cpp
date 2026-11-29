@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m3.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
+#include "weapons/ar10.h"
 #include <math.h>
 
 namespace tf_accuracy
@@ -125,6 +126,22 @@ constexpr Profile kAugA2 = {
 	{ { 0.035f, 0.035f, 0.0f, 0.0f }, { 0.035f, 0.035f, 0.0f, 0.0f }, 0.2f, 0.3f, 215.0f, 1.0f, 3 }
 };
 
+// AR-10 (P12s). Settle archetype, the P12g sniper model: the CS SG550 accuracy is a pure function of the time since the previous shot, linear from 0.65 to 0.98
+// over 0.943 s ([RGD] wpn_sg550.cpp:126-136), and every spread is linear in 1 - acc, so the Settle blend reproduces it exactly: standing 0.05 * ( 1 - acc ),
+// ducking 0.04 * ( 1 - acc ), moving 0.15, unscoped + 0.025 ([RGD] :96-124). Air: TF keeps the CS right-after-a-shot value 0.45 * 0.35 = 0.1575 in both columns
+// (CS's 0.45 * ( 1 - acc ) would make a rested rifle more accurate in the air than standing, OQ-S4). Hold time 0, the AWP's movement blend (10 -> 150 u/s).
+constexpr Tier kAR10Best = { 0.1575f, 0.15f, 0.04f * ( 1.0f - 0.98f ), 0.05f * ( 1.0f - 0.98f ) };	// settled (acc 0.98): 0.0008, 0.001
+constexpr Tier kAR10Worst = { 0.1575f, 0.15f, 0.04f * ( 1.0f - 0.65f ), 0.05f * ( 1.0f - 0.65f ) };	// right after a shot (acc 0.65): 0.014, 0.0175
+constexpr Profile kAR10 = {
+	ProfileKind::Settle,
+	kAR10Best,				// primary (scoped, settled): air, moving, ducking, standing
+	AddTier( kAR10Best, AR10_UNSCOPED_ADD ),	// secondary (unscoped, settled)
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"SG550",
+	{ kAR10Worst, AddTier( kAR10Worst, AR10_UNSCOPED_ADD ), 0.0f, AR10_SETTLE_TIME, AR10_STILL_SPEED, AR10_MOVE_SPEED }
+};
+
 // Profile registry: one row per bullet weapon. Adding a weapon = add its Profile above and one row here.
 struct RegistryEntry { int weaponId; const Profile *profile; };
 constexpr RegistryEntry kRegistry[] = {
@@ -134,6 +151,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_M3, &kM3 },
 	{ WEAPON_FAMASG2, &kFamasG2 },
 	{ WEAPON_AUGA2, &kAugA2 },
+	{ WEAPON_AR10, &kAR10 },
 };
 
 float Clampf( float v, float lo, float hi ) { return v < lo ? lo : ( v > hi ? hi : v ); }

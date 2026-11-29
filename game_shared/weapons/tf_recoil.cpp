@@ -89,4 +89,10 @@ void CsKickBack( const CsKickParams &p, int shots, float unitRandomFlip, float &
 		direction = direction ? 0 : 1;
 }
 
+void CsSniperPunch( float up, float side, float &punchX, float &punchY )
+{
+	punchX -= up + punchX * 0.25f;
+	punchY += side;
+}
+
 }
