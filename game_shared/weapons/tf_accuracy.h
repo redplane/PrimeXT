@@ -107,12 +107,35 @@ struct Profile
 struct Movement { bool onGround; bool ducking; float speed2D; };
 
 // Networked weapon state (weapon_data_t: fuser1 = accuracy, iuser1 = shots, fuser4 = age).
-struct State { float accuracy; int shots; float age; };
+// P12u: sustained-fire accuracy. `sustained` is a percentage (100 = the bullet goes where the crosshair centre is, the term adds no spread).
+struct State { float accuracy; int shots; float age; float sustained = 100.0f; };
 
 constexpr float kRunRef = 250.0f;	// CS pistol/MP5 max speed, [RGD] weapons.h *_MAX_SPEED
 constexpr float kAgeCap = 10.0f;
 constexpr float kAccuracyRefSpread = 0.25f;	// P12g A1: spread of 0 % accuracy (CS scoped AWP moving spread)
 constexpr float SpreadForAccuracy( float acc ) { return kAccuracyRefSpread * ( 1.0f - acc ); }	// A1
+
+// P12u sustained-fire accuracy ("a weapon never keeps its accuracy under sustained fire"). The three per-weapon properties live on CBaseWeaponContext
+// (m_flMinAccuracy, m_flAccuracyDrop, m_flAccuracyStableTime; SetSustainedAccuracy clamps them) and are passed here as a Sustained.
+// Each shot: sustained = max( minAccuracy, sustained - drop ). Recovery: only while the player stands still on the ground (speed2D < kStillSpeed) and
+// kRecoveryHold seconds after the last shot, linear: the whole range minAccuracy -> 100 takes stableTime (x kCrouchRecoveryFactor ducking, i.e. 20 % faster).
+// Moving (or being in the air) PAUSES the recovery; it does not reset it. Spread added = maxSpread * ( 1 - sustained / 100 ), on top of every other term.
+constexpr float kDefaultMinAccuracy = 70.0f;	// percent, human 2026-11-30
+constexpr float kDefaultAccuracyDrop = 1.0f;	// percentage points per shot (once per trigger pull: the M3 pellets and a FAMAS burst count once)
+constexpr float kDefaultAccuracyStableTime = 1.5f;	// seconds for min -> 100 standing still
+constexpr float kCrouchRecoveryFactor = 0.8f;	// the effective stable time while ducking
+constexpr float kStillSpeed = 10.0f;		// u/s: "standing still" (the AWP / AR-10 still speed)
+constexpr float kRecoveryHold = 0.3f;		// s after a shot before the recovery runs, so a weapon fired at its cycle rate keeps losing accuracy
+constexpr float kSustainedMaxSpread = 0.10f;	// spread at 0 % sustained accuracy (the term is linear in the loss; at the 70 % default floor 0.03)
+struct Sustained { float minAccuracy; float drop; float stableTime; float maxSpread; };
+constexpr Sustained kDefaultSustained = { kDefaultMinAccuracy, kDefaultAccuracyDrop, kDefaultAccuracyStableTime, kSustainedMaxSpread };
+Sustained MakeSustained( float minAccuracy, float drop, float stableTime );	// clamps: min [0,100], drop [0,100], stable >= 0; maxSpread the default
+Sustained SustainedFor( int weaponId );	// the weapon's values (the defaults, the AR-10 row): for the HUD, which has no context in cl_lw 0
+float SustainedSpread( const Sustained &su, float sustained );	// maxSpread * ( 1 - sustained / 100 ), sustained clamped to [0,100]
+bool IsStill( const Movement &mv );	// on the ground and below kStillSpeed
+void NoteSustainedShot( const Sustained &su, State &s );	// the drop, floored at minAccuracy, quantised to 0.01
+void AdvanceSustained( const Sustained &su, State &s, float seconds, const Movement &mv );	// recovery; call BEFORE AdvanceAge (uses s.age as the time since the shot)
+float QuantizeSustained( float percent );	// round to 0.01 (the network scale)
 
 const Profile *GetProfile( int weaponId );	// nullptr = not a bullet weapon (behaviour unchanged)
 #ifdef TF_DEV_TESTS
@@ -122,8 +145,8 @@ void ResetState( const Profile &p, State &s );	// deploy / reload / holster / co
 float NextAccuracy( const Profile &p, const State &s );	// accuracy term the next shot would use
 float SpeedBlend( float speed2D );	// 0 up to the 1 u/s dead zone, 1 at kRunRef and above
 float TierBase( const Profile &p, FireMode m, const Movement &mv );
-float NextSpread( const Profile &p, FireMode m, const State &s, const Movement &mv );	// spread if fired now
-float ConsumeShot( const Profile &p, FireMode m, State &s, const Movement &mv );	// the shot's spread, updates s
+float NextSpread( const Profile &p, FireMode m, const State &s, const Movement &mv, const Sustained *su = nullptr );	// spread if fired now; su = P12u term added
+float ConsumeShot( const Profile &p, FireMode m, State &s, const Movement &mv, const Sustained *su = nullptr );	// the shot's spread, updates s (su: P12u term + drop)
 void AdvanceAge( State &s, float seconds );	// non-positive ignored, clamped to kAgeCap
 float Quantize( float accuracy );	// round to 0.001
 const char *TierName( const Movement &mv );	// "air" | "move" | "walk" | "duck" | "stand"

@@ -510,3 +510,15 @@ Every scoped weapon is one row in `tf_scope` (`game_shared/weapons/tf_scope.cpp`
 - **Armoury:** item 21 (`ARMOURY_SG550`, a ReGameDLL addition: retail maps never contain it) -> `weapon_ar10`, appended as the last row; no `weapon_sg550` alias. Tested with `tf_dev_armoury 21`.
 - **Animation / assets:** shoot1-2 at random (command seed). `scripts\import-dev-assets.bat` installs 12 files; the draw sound `weapons/sbr_forearm.wav` is not in the pack (the draw is silent, one missing-sound warning per map).
 - **Tests:** `tf_weapons_selftest` `TestAR10`, `tf_accuracy_selftest` `TestAR10Profile` / `TestCsSniperPunch`, `tf_trigger_selftest` `TestAR10Context` / `TestAR10ModelLength`, `scope_selftest` `TestAR10Scope`, `crosshair_selftest` `TestAR10Crosshair`.
+
+## Sustained-fire accuracy (P12u, human 2026-11-30)
+
+A weapon never keeps its accuracy under sustained fire. Three properties on `CBaseWeaponContext` (the shared, predicted weapon base that the server `CBasePlayerWeapon` wraps), set with `SetSustainedAccuracy( min, drop, stable )` (clamped):
+
+| Property | Default (every weapon) | AR-10 | Meaning |
+|---|---|---|---|
+| `m_flMinAccuracy` | 70 | 70 | percent, 0 to 100: the floor |
+| `m_flAccuracyDrop` | 1 | 5 | percentage points lost per trigger pull (an M3 volley or a FAMAS burst counts once) |
+| `m_flAccuracyStableTime` | 1.5 | 1.5 | seconds standing still to recover min -> 100; crouching x0.8 (1.2 s) |
+
+`tf_accuracy::State::sustained` starts at 100. A shot is fired with the value before its own drop, then `sustained = max( min, sustained - drop )`. Spread added = `kSustainedMaxSpread` (0.10) x ( 1 - sustained / 100 ), on top of every other term (movement, jump, crouch, Settle, Rifle), so 100 % adds exactly zero. Recovery is linear and runs only while the player is on the ground below `kStillSpeed` (10 u/s) and `kRecoveryHold` (0.3 s) after the last shot (so a weapon fired at its cycle rate keeps losing accuracy); moving or being in the air pauses it, it does not reset it. It survives holster, deploy and reload. Networked in `weapon_data_t::m_fReloadTime` (x100) and the `TFAccuracy` message; `tf_spread_log` prints `sust=`. The AR-10 row of `tf_accuracy::SustainedFor` (used by the HUD when `cl_lw 0`) must match the AR-10 constructor (a self-test checks it). A new sniper or marksman weapon sets these three properties.

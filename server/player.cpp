@@ -2297,6 +2297,7 @@ void CBasePlayer::UpdateWeaponTimers()
 
 				if (gun && ctx->UsePredicting())
 				{
+					tf_accuracy::AdvanceSustained(ctx->GetSustained(), ctx->m_accuracy, gpGlobals->frametime, ctx->GetAccuracyMovement());	// P12u: before AdvanceAge (uses the age)
 					tf_accuracy::AdvanceAge(ctx->m_accuracy, gpGlobals->frametime);	// P10a
 					ctx->m_flNextPrimaryAttack = std::max(ctx->m_flNextPrimaryAttack - gpGlobals->frametime, -1.0f);
 					ctx->m_flNextSecondaryAttack = std::max(ctx->m_flNextSecondaryAttack - gpGlobals->frametime, -0.001f);
