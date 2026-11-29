@@ -18,10 +18,10 @@ namespace tf_weapon_registry
 namespace
 {
 const WeaponEntry kEntries[] = {
-	{ HKUSP_CODE, "weapon_hkusp", WEAPON_HKUSP, "USP" },
-	{ COLTPYTHON_CODE, "weapon_coltpython", WEAPON_COLTPYTHON, "COLT PYTHON" },
-	{ AWP_CODE, "weapon_awp", WEAPON_AWP, "AWP" },
-	{ M3_CODE, "weapon_m3", WEAPON_M3, "M3" },
+	{ HKUSP_CODE, "weapon_hkusp", WEAPON_HKUSP, "USP", HKUSP_TRIGGER_MODES },
+	{ COLTPYTHON_CODE, "weapon_coltpython", WEAPON_COLTPYTHON, "COLT PYTHON", COLTPYTHON_TRIGGER_MODES },
+	{ AWP_CODE, "weapon_awp", WEAPON_AWP, "AWP", AWP_TRIGGER_MODES },
+	{ M3_CODE, "weapon_m3", WEAPON_M3, "M3", M3_TRIGGER_MODES },
 };
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }
@@ -55,6 +55,14 @@ const WeaponEntry *FindByClassname( const char *classname )
 		return nullptr;
 	for( const WeaponEntry &e : kEntries )
 		if( EqualNoCase( e.classname, classname ))
+			return &e;
+	return nullptr;
+}
+
+const WeaponEntry *FindById( int weaponId )
+{
+	for( const WeaponEntry &e : kEntries )
+		if( e.weaponId == weaponId )
 			return &e;
 	return nullptr;
 }

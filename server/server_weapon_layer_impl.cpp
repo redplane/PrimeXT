@@ -15,6 +15,8 @@ GNU General Public License for more details.
 
 #include "weapons/tf_ballistics.h"
 #include "weapons/tf_pellets.h"
+#include "weapons/tf_shoot_anim.h"
+#include "physcallback.h"
 #include "server_weapon_layer_impl.h"
 #include "gamerules.h"
 #include "game.h"
@@ -305,6 +307,20 @@ void CServerWeaponLayerImpl::AddPlayerPunchangle(float pitch, float yaw, float r
 {
 	m_pWeapon->m_pPlayer->pev->punchangle += Vector(pitch, yaw, roll);
 	ALERT( at_aiconsole, "TFSHOT punch pitch=%g now=%g\n", pitch, m_pWeapon->m_pPlayer->pev->punchangle.x );
+}
+
+// P12i: the same file, the same arithmetic as the client (CBaseAnimating::GetModelPtr( int ) reaches the header the same way)
+float CServerWeaponLayerImpl::GetViewModelSequenceLength(int seq)
+{
+	if( !m_pWeapon->m_pPlayer || !m_pWeapon->m_pPlayer->pev->viewmodel )
+		return -1.0f;
+	const int modelIndex = MODEL_INDEX( STRING( m_pWeapon->m_pPlayer->pev->viewmodel ));
+	if( !g_fPhysicInitialized || modelIndex <= 1 )
+		return -1.0f;
+	model_t *mod = (model_t *)MODEL_HANDLE( modelIndex );
+	if( !mod || mod->type != mod_studio )
+		return -1.0f;
+	return tf_shoot_anim::SequenceLength( (const studiohdr_t *)mod->cache.data, seq );
 }
 
 Vector CServerWeaponLayerImpl::GetPlayerPunchangle()

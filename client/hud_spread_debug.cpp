@@ -22,6 +22,7 @@ DECLARE_MESSAGE( m_SpreadDebug, TFAccuracy )
 #ifdef TF_DEV_TESTS
 extern void TF_Accuracy_RegisterSelfTest( void );
 extern void TF_Weapons_RegisterSelfTest( void );
+extern void TF_Trigger_RegisterSelfTest( void );
 #endif
 
 static cvar_t *tf_spread_debug = NULL;
@@ -33,6 +34,7 @@ int CHudSpreadDebug::Init( void )
 #ifdef TF_DEV_TESTS
 	TF_Accuracy_RegisterSelfTest();
 	TF_Weapons_RegisterSelfTest();
+	TF_Trigger_RegisterSelfTest();
 #endif
 	m_iFlags |= HUD_ACTIVE;
 	gHUD.AddHudElem( this );

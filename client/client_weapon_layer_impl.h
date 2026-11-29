@@ -18,6 +18,9 @@ GNU General Public License for more details.
 #include "weapon_predicting_context.h"
 #include "seeded_random_generator.h"
 
+// P12i: ( numframes - 1 ) / fps of a sequence of the model with this index, -1 when the model or the sequence is unknown (also used by the self-test)
+float TF_ClientSequenceLength(int modelIndex, int seq);
+
 class CClientWeaponLayerImpl : public IWeaponLayer
 {
 public:
@@ -50,6 +53,7 @@ public:
 	Vector GetPlayerVelocity() override;
 	void SetPlayerVelocity(Vector value) override;
 	void AddPlayerPunchangle(float pitch, float yaw, float roll) override;
+	float GetViewModelSequenceLength(int seq) override;
 	Vector GetPlayerPunchangle() override;
 	void SetPlayerPunchangle(Vector value) override;
 

@@ -402,6 +402,19 @@ BEGIN_DATADESC( CBasePlayerWeapon )
 	DEFINE_BASEPLAYERWEAPON_FIELD( m_iDefaultAmmo, FIELD_INTEGER ),
 	DEFINE_BASEPLAYERWEAPON_FIELD( m_iId, FIELD_INTEGER ),
 	DEFINE_BASEPLAYERWEAPON_FIELD( m_fInSpecialReload, FIELD_INTEGER ),
+	// P12i A15: the current firing mode (private in the context, so through its accessors). An old save has no such field: the constructor's default stays.
+	// The queued reload and the shoot-animation timer are not saved: a load starts with nothing queued.
+	DEFINE_CUSTOM_FIELD( m_iTriggerMode, FIELD_INTEGER, [](CBaseEntity *pEntity, void *pData, size_t dataSize) {
+		CBasePlayerWeapon *p = reinterpret_cast<CBasePlayerWeapon*>(pEntity);
+		const int v = (int)p->m_pWeaponContext->GetTriggerMode();
+		std::memcpy(pData, &v, dataSize);
+	},
+	[](CBaseEntity *pEntity, const void *pData, size_t dataSize) {
+		CBasePlayerWeapon *p = reinterpret_cast<CBasePlayerWeapon*>(pEntity);
+		int v = 0;
+		std::memcpy(&v, pData, dataSize);
+		p->m_pWeaponContext->ApplyTriggerModeState(v, true);
+	}),
 END_DATADESC()
 
 void CBasePlayerItem :: SetObjectCollisionBox( void )

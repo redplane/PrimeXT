@@ -13,6 +13,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapon_context.h"
 #include "weapon_layer.h"
 #include "weapons/tf_weapon_assets.h"
+#include "weapons/tf_trigger_mode.h"
+#include "weapons/tf_shoot_anim.h"
 #include <memory>
 
 #define WEAPON_HKUSP		16	// CS 1.6 WEAPON_USP id; the Half-Life ids 1-15 are not reused (P11a)
@@ -27,6 +29,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define HKUSP_CYCLE_TIME	0.15f	// [RGD] wpn_usp.cpp USPFire: 0.225 - 0.075
 #define HKUSP_RELOAD_TIME	2.7f	// [RGD] weapons.h:516
 #define HKUSP_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp:1509 (CS DefaultDeploy)
+#define HKUSP_TRIGGER_MODES	tf_trigger::kSemiOnly	// P12i A4: supported Semi, default Semi
+static_assert( tf_trigger::IsValidDef( HKUSP_TRIGGER_MODES ), "P12i A3: the default mode is in the supported mask" );
+// P12i A6: ( numframes - 1 ) / fps of the shoot animations, measured on the dev v_ model; used only when the model cannot be read
+#define HKUSP_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 12, 30.0f )	// shoot1-3
+#define HKUSP_SHOOT_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 12, 30.0f )	// shoot_empty (last round)
 
 // Sequence order of the addon v_ model (it follows the CS P228 set, design 2.2). INSPECT is never played.
 enum hkusp_e
@@ -56,7 +63,7 @@ public:
 	void SecondaryAttack() override {}	// no silencer, no secondary fire
 	void Reload() override;
 	void WeaponIdle() override;
-	bool IsSemiAuto() const override { return true; }
+	float FallbackShootAnimLength( int iAnim ) const override;
 	const char *EmptySound() const override;
 
 	uint16_t m_usFireHKUSP;

@@ -25,7 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #endif
 
 CHKUSPWeaponContext::CHKUSPWeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), HKUSP_CHAMBER, HKUSP_EJECTS_SHELLS )
+	CBaseWeaponContext( std::move( layer ), HKUSP_CHAMBER, HKUSP_EJECTS_SHELLS, HKUSP_TRIGGER_MODES )
 {
 	m_iDefaultAmmo = HKUSP_DEFAULT_GIVE;
 	m_iId = WEAPON_HKUSP;
@@ -94,7 +94,7 @@ void CHKUSPWeaponContext::PrimaryAttack()
 	int anim = HKUSP_SHOOT_EMPTY;
 	if( m_iClip > 0 )
 		anim = HKUSP_SHOOT1 + m_pLayer->GetRandomInt( seed, 0, 2 );
-	SendWeaponAnim( anim );
+	SendShootAnim( anim );	// P12i: also starts the reload block for the length of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -131,6 +131,15 @@ void CHKUSPWeaponContext::PrimaryAttack()
 	m_pLayer->AddPlayerPunchangle( -2.0f, 0.0f, 0.0f );	// [RGD] wpn_usp.cpp: punchangle.x -= 2
 
 	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 2.0f;	// [RGD] wpn_usp.cpp
+}
+
+float CHKUSPWeaponContext::FallbackShootAnimLength( int iAnim ) const
+{
+	if( iAnim == HKUSP_SHOOT_EMPTY )
+		return HKUSP_SHOOT_EMPTY_ANIM_TIME;
+	if( iAnim >= HKUSP_SHOOT1 && iAnim <= HKUSP_SHOOT3 )
+		return HKUSP_SHOOT_ANIM_TIME;
+	return 0.0f;
 }
 
 void CHKUSPWeaponContext::Reload()

@@ -27,7 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #endif
 
 CM3WeaponContext::CM3WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), M3_CHAMBER, M3_EJECTS_SHELLS ),
+	CBaseWeaponContext( std::move( layer ), M3_CHAMBER, M3_EJECTS_SHELLS, M3_TRIGGER_MODES ),
 	m_fReloadInterrupt( 0 )
 {
 	m_iDefaultAmmo = M3_DEFAULT_GIVE;	// P12c: the new-weapon grant is this full magazine plus 5 x 8 reserve
@@ -161,12 +161,19 @@ void CM3WeaponContext::Reload()
 		return;
 	if( !CanStart( m_iClip, M3_MAX_CLIP, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType )))
 		return;
-	if( !CanAttack( m_flNextPrimaryAttack ))
+	// the deploy delay and the pump: the secondary timer. A dry click sets only the primary one, so R right after a dry click reloads at once (P12i A9);
+	// the shot's pump is inside the shoot animation that the base class gate already waits for (P12i)
+	if( !CanAttack( m_flNextSecondaryAttack ))
 		return;
 
 	ResetAccuracy( "reload" );
 	m_fReloadInterrupt = 0;
 	ApplyReload( Begin( m3::kReloadTiming ), kIdle, false );
+}
+
+float CM3WeaponContext::FallbackShootAnimLength( int iAnim ) const
+{
+	return ( iAnim == M3_SHOOT1 || iAnim == M3_SHOOT2 ) ? M3_SHOOT_ANIM_TIME : 0.0f;
 }
 
 void CM3WeaponContext::WeaponIdle()
@@ -205,7 +212,7 @@ void CM3WeaponContext::PrimaryAttack()
 		return;
 	}
 
-	// a normal shot does not latch the trigger: holding Fire repeats every 0.875 s, as in CS
+	// P12i: Semi, one shot per click: the base class latches the trigger after every attack, so a held Fire does not repeat (CS repeats it)
 	const float flSpread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );
 	m_iClip--;
 #ifndef CLIENT_DLL
@@ -214,7 +221,7 @@ void CM3WeaponContext::PrimaryAttack()
 
 	const uint32_t seed = m_pLayer->GetRandomSeed() & 0x7FFF;
 	const int anim = M3_SHOOT1 + m_pLayer->GetRandomInt( seed, 0, 1 );
-	SendWeaponAnim( anim );
+	SendShootAnim( anim );	// P12i: also starts the reload block for the length of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;

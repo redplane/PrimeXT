@@ -16,6 +16,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapon_layer.h"
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/tf_recoil.h"
+#include "weapons/tf_trigger_mode.h"
+#include "weapons/tf_shoot_anim.h"
 #include <memory>
 
 #define WEAPON_AWP			18	// [RGD] weapontype.h WEAPON_AWP (TF reuses the CS id, as the USP 16 and the Colt 26)
@@ -46,6 +48,9 @@ the Free Software Foundation, either version 3 of the License, or
 #define AWP_SPEED_PENALTY_ZOOM		100.0f	// 250 - [RGD] weapons.h AWP_MAX_SPEED_ZOOM 150
 #define AWP_CHAMBER			false	// TF: the AWP reloads to 10, never 10 + 1 (P11f flag; CS has no chamber), OQ-W10
 #define AWP_EJECTS_SHELLS		true	// P11h flag; the shell is delayed (client event queues it)
+#define AWP_TRIGGER_MODES		tf_trigger::kSemiOnly	// P12i A4: supported Semi, default Semi (a bolt action is a Semi weapon with a long shoot animation)
+static_assert( tf_trigger::IsValidDef( AWP_TRIGGER_MODES ), "P12i A3: the default mode is in the supported mask" );
+#define AWP_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 68, 35.0f )	// P12i A6: awm_fire1-3, used only when the model cannot be read
 
 // Sequence order of the v_ model (the CS AWP set, [RGD] weapons.h)
 enum awp_e
@@ -64,6 +69,18 @@ namespace awp
 inline float SpeedPenaltyFor( bool zoomed ) { return zoomed ? AWP_SPEED_PENALTY_ZOOM : AWP_SPEED_PENALTY; }
 constexpr tf_recoil::KickDef kKick = { AWP_KICK_PITCH, AWP_KICK_YAW_MAX, AWP_KICK_RISE, AWP_KICK_TIME };
 static_assert( AWP_KICK_TIME < AWP_CYCLE_TIME, "P12g A9: the kick is over before the next shot is possible" );
+
+// P12i A12: what the zoom resume does this frame. pending: m_fResumeZoom; cycleOver: the next shot is allowed; inReload: m_fInReload;
+// reloadPending: a reload is queued, or the magazine is empty with reserve (the reload would drop the zoom again: a flash)
+enum class ZoomResume { Wait, Resume, Drop };
+constexpr ZoomResume DecideZoomResume( bool pending, bool cycleOver, bool inReload, bool reloadPending )
+{
+	if( !pending || !cycleOver )
+		return ZoomResume::Wait;
+	if( reloadPending )
+		return ZoomResume::Wait;
+	return inReload ? ZoomResume::Drop : ZoomResume::Resume;
+}
 }
 
 class CAWPWeaponContext : public CBaseWeaponContext
@@ -82,7 +99,7 @@ public:
 	void Reload() override;
 	void WeaponIdle() override;
 	void ItemPostFrameBegin() override;
-	bool IsSemiAuto() const override { return true; }	// bolt action: one shot per press
+	float FallbackShootAnimLength( int iAnim ) const override;
 	const char *EmptySound() const override;
 	bool IsZoomed() const;
 	float GetSpeedPenalty() const override;		// P11p hook: 100 while zoomed, 40 otherwise
@@ -91,6 +108,7 @@ public:
 	uint16_t m_usFireAWP, m_usZoomAWP;
 	tf_recoil::Kick m_kick;			// P12g: the running kick (networked: fuser3 = pitch, fuser2 = yaw); { 0, 0 } = none
 private:
+	bool ReloadPending();		// P12i A12: a reload is queued, or the magazine is empty with reserve
 	void UpdateKick();			// P12g: writes the view punch from the curve while a kick runs (both sides)
 };
 

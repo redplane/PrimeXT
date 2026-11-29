@@ -71,6 +71,7 @@ void CWeaponPredictingContext::PostThink(local_state_t *from, local_state_t *to,
 		// check for desync between local & server-side weapon animation
 		if (runfuncs && (m_playerState.activeWeaponanim != m_playerState.weaponanim))
 		{
+			gEngfuncs.Con_DPrintf( "TFANIMSYNC from=%d to=%d side=client\n", m_playerState.activeWeaponanim, m_playerState.weaponanim );	// P12i: the desync corrector fired
 			gEngfuncs.pfnWeaponAnim( m_playerState.weaponanim, 0 );
 			m_playerState.activeWeaponanim = m_playerState.weaponanim;
 		}
@@ -146,6 +147,7 @@ void CWeaponPredictingContext::UpdateWeaponTimers(CBaseWeaponContext *weapon, co
 	weapon->m_flNextPrimaryAttack		-= cmd->msec / 1000.0;
 	weapon->m_flNextSecondaryAttack		-= cmd->msec / 1000.0;
 	weapon->m_flTimeWeaponIdle			-= cmd->msec / 1000.0;
+	weapon->m_flShootAnimEnd			-= cmd->msec / 1000.0;	// P12i
 
 	if (weapon->m_flNextPrimaryAttack < -1.0)
 		weapon->m_flNextPrimaryAttack = -1.0;
@@ -155,6 +157,9 @@ void CWeaponPredictingContext::UpdateWeaponTimers(CBaseWeaponContext *weapon, co
 
 	if (weapon->m_flTimeWeaponIdle < -0.001)
 		weapon->m_flTimeWeaponIdle = -0.001;
+
+	if (weapon->m_flShootAnimEnd < -0.001)
+		weapon->m_flShootAnimEnd = -0.001;
 
 	tf_accuracy::AdvanceAge(weapon->m_accuracy, cmd->msec / 1000.0f);
 }
@@ -221,8 +226,10 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 		weapon->m_accuracy.age = data.fuser4;
 	}
 
-	if (weapon->IsSemiAuto())
-		weapon->m_fTriggerLatched = data.iuser2;	// P11c: the semi-auto trigger latch
+	weapon->m_fTriggerLatched = data.iuser2;	// P11c: the trigger latch (P12i: every weapon, the base class honours it for every mode)
+	weapon->m_flShootAnimEnd = data.m_flNextReload;	// P12i: the end of the shoot animation
+	weapon->m_fReloadQueued = data.m_fInZoom;		// P12i: a reload is queued
+	weapon->ApplyTriggerModeState(data.m_iWeaponState, data.m_iWeaponState != 0);	// P12i: 0 = a weapon the server did not send: the default, silently
 
 	if (tf_scope::GetScope(weapon->m_iId))
 	{
@@ -244,8 +251,10 @@ void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapo
 		data.fuser4 = weapon->m_accuracy.age;
 	}
 
-	if (weapon->IsSemiAuto())
-		data.iuser2 = weapon->m_fTriggerLatched;	// P11c: the semi-auto trigger latch
+	data.iuser2 = weapon->m_fTriggerLatched;	// P11c: the trigger latch (P12i: every weapon)
+	data.m_flNextReload = weapon->m_flShootAnimEnd;	// P12i
+	data.m_fInZoom = weapon->m_fReloadQueued;		// P12i
+	data.m_iWeaponState = weapon->GetTriggerMode();	// P12i
 
 	if (tf_scope::GetScope(weapon->m_iId))
 	{

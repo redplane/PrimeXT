@@ -25,7 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #endif
 
 CColtPythonWeaponContext::CColtPythonWeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), COLTPYTHON_CHAMBER, COLTPYTHON_EJECTS_SHELLS )
+	CBaseWeaponContext( std::move( layer ), COLTPYTHON_CHAMBER, COLTPYTHON_EJECTS_SHELLS, COLTPYTHON_TRIGGER_MODES )
 {
 	m_iDefaultAmmo = COLTPYTHON_DEFAULT_GIVE;
 	m_iId = WEAPON_COLTPYTHON;
@@ -94,7 +94,7 @@ void CColtPythonWeaponContext::PrimaryAttack()
 	int anim = COLTPYTHON_SHOOT_EMPTY;
 	if( m_iClip > 0 )
 		anim = COLTPYTHON_SHOOT1 + m_pLayer->GetRandomInt( seed, 0, 1 );
-	SendWeaponAnim( anim );
+	SendShootAnim( anim );	// P12i: also starts the reload block for the length of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -131,6 +131,15 @@ void CColtPythonWeaponContext::PrimaryAttack()
 	m_pLayer->AddPlayerPunchangle( COLTPYTHON_PUNCH_X, 0.0f, 0.0f );	// HL weapon_357: punchangle.x -= 10 (shared by the server and the client prediction)
 
 	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 2.0f;	// [RGD] wpn_deagle.cpp
+}
+
+float CColtPythonWeaponContext::FallbackShootAnimLength( int iAnim ) const
+{
+	if( iAnim == COLTPYTHON_SHOOT_EMPTY )
+		return COLTPYTHON_SHOOT_EMPTY_ANIM_TIME;
+	if( iAnim == COLTPYTHON_SHOOT1 || iAnim == COLTPYTHON_SHOOT2 )
+		return COLTPYTHON_SHOOT_ANIM_TIME;
+	return 0.0f;
 }
 
 void CColtPythonWeaponContext::Reload()

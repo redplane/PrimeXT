@@ -10,6 +10,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 
 #pragma once
+#include "weapons/tf_trigger_mode.h"
 
 namespace tf_weapon_registry
 {
@@ -20,10 +21,12 @@ struct WeaponEntry
 	const char *classname;		// "weapon_hkusp"
 	int weaponId;			// WEAPON_HKUSP
 	const char *hudName;		// short name on the HUD ammo panel (P12f); A-Z 0-9 space only
+	tf_trigger::ModeDef triggerModes;	// P12i: the supported firing modes and the default (the same constant the weapon's constructor passes)
 };
 
 const WeaponEntry *FindByCode( const char *code );		// case-insensitive; nullptr or "" -> nullptr
 const WeaponEntry *FindByClassname( const char *classname );	// case-insensitive
+const WeaponEntry *FindById( int weaponId );			// P12i: nullptr for an id with no row (log names, self-test)
 const WeaponEntry *Resolve( const char *arg );			// FindByCode, then FindByClassname
 int Count( void );
 const WeaponEntry &At( int index );

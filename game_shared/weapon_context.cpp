@@ -16,6 +16,7 @@ GNU General Public License for more details.
 #include "weapon_context.h"
 #include "weapons/tf_semiauto.h"
 #include "weapons/tf_magazines.h"
+#include "weapons/tf_weapon_registry.h"
 #include <cmath>
 #include <utility>
 
@@ -42,7 +43,7 @@ GNU General Public License for more details.
 ItemInfo CBaseWeaponContext::ItemInfoArray[ MAX_WEAPONS ];
 AmmoInfo CBaseWeaponContext::AmmoInfoArray[ MAX_AMMO_SLOTS ];
 
-CBaseWeaponContext::CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, bool canChamberRound, bool ejectsShells) :
+CBaseWeaponContext::CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, bool canChamberRound, bool ejectsShells, tf_trigger::ModeDef triggerModes) :
 	m_pLayer(std::move(layer)),
 	m_fFireOnEmpty(false),
 	m_fTriggerLatched(0),
@@ -66,8 +67,12 @@ CBaseWeaponContext::CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, bo
 	m_flLastShotSpread(0.0f),
 	m_uShotCounter(0),
 	m_lastShotMode(tf_accuracy::FireMode::Primary),
+	m_flShootAnimEnd(-0.001f),
+	m_fReloadQueued(0),
+	m_triggerDef(triggerModes),
 	m_fEjectsShells(ejectsShells),
-	m_fCanChamberRound(canChamberRound)
+	m_fCanChamberRound(canChamberRound),
+	m_iTriggerMode(triggerModes.defaultMode)
 {
 	m_shotLog.pending = false;
 }
@@ -110,6 +115,9 @@ void CBaseWeaponContext::ItemPostFrame()
 		m_fTriggerLatched = tf_semiauto::NextTriggerLatch( m_fTriggerLatched, false, false );	// P11c: released, so the next press may fire (semi-auto)
 	}
 
+	// P12i: R held with a clip and no reload running (a reload that is waiting for the shoot animation is decided by tf_reload_gate)
+	const bool reloadHeld = m_pLayer->CheckPlayerButtonFlag(IN_RELOAD) && iMaxClip() != WEAPON_NOCLIP && !m_fInReload;
+
 	if (m_pLayer->CheckPlayerButtonFlag(IN_ATTACK2) && CanAttack(m_flNextSecondaryAttack))
 	{
 		if ( pszAmmo2() && !m_pLayer->GetPlayerAmmo(SecondaryAmmoIndex()) )
@@ -120,7 +128,7 @@ void CBaseWeaponContext::ItemPostFrame()
 		SecondaryAttack();
 		m_pLayer->ClearPlayerButtonFlag(IN_ATTACK2);
 	}
-	else if (m_pLayer->CheckPlayerButtonFlag(IN_ATTACK) && CanAttack(m_flNextPrimaryAttack) && !(IsSemiAuto() && m_fTriggerLatched))
+	else if (tf_trigger::ShouldFire(GetTriggerMode(), m_pLayer->CheckPlayerButtonFlag(IN_ATTACK), m_fTriggerLatched, CanAttack(m_flNextPrimaryAttack)))
 	{
 		if ( (m_iClip == 0 && pszAmmo1()) || (iMaxClip() == -1 && !m_pLayer->GetPlayerAmmo(PrimaryAmmoIndex())) )
 		{
@@ -128,11 +136,47 @@ void CBaseWeaponContext::ItemPostFrame()
 		}
 
 		PrimaryAttack();
+		// P12i: Semi latches after every attack (one shot per click, for every weapon). Full-Auto keeps what the weapon code latched (a dry click)
+		m_fTriggerLatched = tf_trigger::LatchAfterAttack( GetTriggerMode(), m_fTriggerLatched );
+
+		// R held in the very frame of the shot: queued (the animation has just started). A dry click starts no animation, so nothing is queued there.
+		if (reloadHeld && !ShootAnimOver())
+		{
+			const tf_reload_gate::Out out = tf_reload_gate::Decide( { true, m_fReloadQueued != 0, false, m_fInReload != 0 } );
+			m_fReloadQueued = out.queued ? 1 : 0;
+			if (out.newlyQueued)
+			{
+				char detail[48];
+				sprintf_s( detail, sizeof( detail ), "left=%.3f", m_flShootAnimEnd );
+				ReloadQLog( "queued", detail );
+			}
+		}
 	}
-	else if ( m_pLayer->CheckPlayerButtonFlag(IN_RELOAD) && iMaxClip() != WEAPON_NOCLIP && !m_fInReload ) 
+	else if ( reloadHeld || ( m_fReloadQueued && ShootAnimOver() ))
 	{
 		// reload when reload is pressed, or if no buttons are down and weapon is empty.
-		Reload();
+		// P12i: no reload during the shoot animation. An earlier request is queued and starts by itself when the animation has finished.
+		const bool animOver = ShootAnimOver();
+		const tf_reload_gate::Out out = tf_reload_gate::Decide( { reloadHeld, m_fReloadQueued != 0, animOver, m_fInReload != 0 } );
+		m_fReloadQueued = out.queued ? 1 : 0;
+		if (out.newlyQueued)
+		{
+			char detail[48];
+			sprintf_s( detail, sizeof( detail ), "left=%.3f", m_flShootAnimEnd );
+			ReloadQLog( "queued", detail );
+		}
+		if (out.startReload)
+		{
+			const bool wasReloading = m_fInReload || m_fInSpecialReload;
+			Reload();
+			if (out.fromQueue)
+			{
+				const bool began = !wasReloading && ( m_fInReload || m_fInSpecialReload );
+				char detail[96];
+				sprintf_s( detail, sizeof( detail ), "late=%.3f clip=%d reserve=%d", -m_flShootAnimEnd, m_iClip, m_pLayer->GetPlayerAmmo(m_iPrimaryAmmoType) );
+				ReloadQLog( began ? "start" : "nothing", detail );
+			}
+		}
 	}
 	else if ( !(m_pLayer->CheckPlayerButtonFlag(IN_ATTACK|IN_ATTACK2) ) )
 	{
@@ -153,9 +197,13 @@ void CBaseWeaponContext::ItemPostFrame()
 #endif
 		{
 			// weapon is useable. Reload if empty and weapon has waited as long as it has to after firing
-			if ( m_iClip == 0 && !(iFlags() & ITEM_FLAG_NOAUTORELOAD) && m_flNextPrimaryAttack < m_pLayer->GetWeaponTimeBase(UsePredicting()) )
+			// P12i A10: the automatic reload of an empty weapon waits for the last-round shoot animation as well
+			if ( tf_reload_gate::AutoReloadDue( m_iClip, ( iFlags() & ITEM_FLAG_NOAUTORELOAD ) != 0, m_flNextPrimaryAttack < m_pLayer->GetWeaponTimeBase(UsePredicting()), ShootAnimOver() ))
 			{
+				const bool wasReloading = m_fInReload || m_fInSpecialReload;
 				Reload();
+				if ( !wasReloading && ( m_fInReload || m_fInSpecialReload ))
+					ReloadQLog( "auto" );
 				return;
 			}
 		}
@@ -173,6 +221,8 @@ void CBaseWeaponContext::ItemPostFrame()
 
 void CBaseWeaponContext::Holster()
 { 
+	CancelQueuedReload( "holster" );	// P12i A8: any weapon change, drop, death or give cancels a queued reload (switching away and back too)
+	m_flShootAnimEnd = -0.001f;		// P12i A9: the shoot animation is gone, no block carries over
 	m_fInReload = FALSE; // cancel any reload in progress.
 	ResetAccuracy( "holster", false );
 	m_pLayer->DisablePlayerViewmodel();
@@ -247,6 +297,8 @@ bool CBaseWeaponContext :: DefaultDeploy( char *szViewModel, char *szWeaponModel
 	m_pLayer->SetPlayerNextAttackTime(m_pLayer->GetWeaponTimeBase(UsePredicting()) + 0.5);
 	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase(UsePredicting()) + 1.0;
 	m_flLastFireTime = 0.0f;
+	CancelQueuedReload( "deploy" );		// P12i A8/A9: a redeployed weapon carries no queue and no block
+	m_flShootAnimEnd = -0.001f;
 	ResetAccuracy( "deploy" );
 	return TRUE;
 }
@@ -370,6 +422,124 @@ int	CBaseWeaponContext::iMaxClip() 				{ return CBaseWeaponContext::ItemInfoArra
 int	CBaseWeaponContext::iWeight() 				{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].iWeight; }
 int CBaseWeaponContext::DefaultMagazines() const { return tf_magazines::DefaultMagazinesFor( m_iId ); }
 int CBaseWeaponContext::iFlags() 				{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].iFlags; }
+
+
+//=========================================================
+// Tactical Force P12i: firing modes, the shoot animation and the queued reload
+//=========================================================
+const char *CBaseWeaponContext::WeaponLogName() const
+{
+	static char fallback[24];
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( m_iId );
+	if( e )
+		return e->code;
+	sprintf_s( fallback, sizeof( fallback ), "id%d", m_iId );
+	return fallback;
+}
+
+void CBaseWeaponContext::ReloadQLog( const char *what, const char *detail )
+{
+	char line[256];
+#ifdef CLIENT_DLL
+	if( !m_pLayer->ShouldRunFuncs() )
+		return;
+	sprintf_s( line, sizeof( line ), "TFRELOADQ %s w=%s %s t=%.3f side=client\n", what, WeaponLogName(), detail, m_pLayer->GetTime() );
+	gEngfuncs.Con_DPrintf( "%s", line );
+#else
+	CBasePlayerWeapon *ent = m_pLayer->GetWeaponEntity();
+	sprintf_s( line, sizeof( line ), "TFRELOADQ %s w=%s %s t=%.3f side=server p=%d\n", what, WeaponLogName(), detail, m_pLayer->GetTime(),
+		( ent && ent->m_pPlayer ) ? ent->m_pPlayer->entindex() : 0 );
+	ALERT( at_aiconsole, "%s", line );
+#endif
+}
+
+static void TriggerLog( CBaseWeaponContext *ctx, const char *line )
+{
+#ifdef CLIENT_DLL
+	if( ctx->m_pLayer->ShouldRunFuncs() )
+		gEngfuncs.Con_DPrintf( "%s side=client\n", line );
+#else
+	ALERT( at_aiconsole, "%s side=server\n", line );
+#endif
+}
+
+bool CBaseWeaponContext::SetTriggerMode( int requested )
+{
+	bool accepted = false;
+	const tf_trigger::TriggerMode before = m_iTriggerMode;
+	m_iTriggerMode = tf_trigger::TrySet( m_triggerDef, m_iTriggerMode, requested, accepted );
+	if( !accepted )
+	{
+		char line[160];
+		sprintf_s( line, sizeof( line ), "TFTRIGGER refused w=%s requested=%d mask=%d current=%s", WeaponLogName(), requested, (int)m_triggerDef.supported,
+			tf_trigger::ModeName( before ));
+		TriggerLog( this, line );
+	}
+	return accepted;
+}
+
+void CBaseWeaponContext::ApplyTriggerModeState( int raw, bool warn )
+{
+	bool replaced = false;
+	m_iTriggerMode = tf_trigger::FromState( m_triggerDef, raw, replaced );
+	if( replaced && warn )
+	{
+		char line[160];
+		sprintf_s( line, sizeof( line ), "TFTRIGGER replaced w=%s raw=%d default=%s source=state", WeaponLogName(), raw, tf_trigger::ModeName( m_triggerDef.defaultMode ));
+		TriggerLog( this, line );
+	}
+}
+
+bool CBaseWeaponContext::ShootAnimOver()
+{
+	return tf_reload_gate::Due( m_flShootAnimEnd );
+}
+
+float CBaseWeaponContext::ShootAnimLength( int iAnim, bool *fromModel )
+{
+	const float len = m_pLayer->GetViewModelSequenceLength( iAnim );
+	if( fromModel )
+		*fromModel = len >= 0.0f;
+	return len >= 0.0f ? len : FallbackShootAnimLength( iAnim );
+}
+
+void CBaseWeaponContext::SendShootAnim( int iAnim, int body )
+{
+	SendWeaponAnim( iAnim, body );
+
+	bool fromModel = false;
+	const float len = ShootAnimLength( iAnim, &fromModel );
+	m_flShootAnimEnd = m_pLayer->GetWeaponTimeBase( UsePredicting() ) + len;
+
+	char line[160];
+#ifdef CLIENT_DLL
+	if( m_pLayer->ShouldRunFuncs() )
+	{
+		sprintf_s( line, sizeof( line ), "TFANIM shoot w=%s seq=%d len=%.4f src=%s t=%.3f side=client\n", WeaponLogName(), iAnim, len, fromModel ? "model" : "fallback", m_pLayer->GetTime() );
+		gEngfuncs.Con_DPrintf( "%s", line );
+	}
+#else
+	sprintf_s( line, sizeof( line ), "TFANIM shoot w=%s seq=%d len=%.4f src=%s t=%.3f side=server p=%d\n", WeaponLogName(), iAnim, len, fromModel ? "model" : "fallback", m_pLayer->GetTime(),
+		m_pLayer->GetWeaponEntity()->m_pPlayer->entindex() );
+	ALERT( at_aiconsole, "%s", line );
+#endif
+	if( m_fReloadQueued )	// A8: a shot does not cancel the queue, it moves it to the end of its own animation
+	{
+		char detail[48];
+		sprintf_s( detail, sizeof( detail ), "left=%.3f", m_flShootAnimEnd );
+		ReloadQLog( "moved", detail );
+	}
+}
+
+void CBaseWeaponContext::CancelQueuedReload( const char *reason )
+{
+	if( !m_fReloadQueued )
+		return;
+	m_fReloadQueued = 0;
+	char detail[48];
+	sprintf_s( detail, sizeof( detail ), "reason=%s", reason );
+	ReloadQLog( "cancel", detail );
+}
 
 //=========================================================
 // Tactical Force P10a: accuracy model glue (the model itself is tf_accuracy.cpp, shared and pure)

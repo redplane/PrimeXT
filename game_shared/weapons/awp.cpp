@@ -42,7 +42,7 @@ void ScopeLog( bool runs, const char *what, float fov )
 }
 
 CAWPWeaponContext::CAWPWeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), AWP_CHAMBER, AWP_EJECTS_SHELLS ),
+	CBaseWeaponContext( std::move( layer ), AWP_CHAMBER, AWP_EJECTS_SHELLS, AWP_TRIGGER_MODES ),
 	m_fResumeZoom( 0 ),
 	m_kick{ 0.0f, 0.0f }
 {
@@ -153,16 +153,39 @@ void CAWPWeaponContext::ItemPostFrameBegin()
 {
 	UpdateKick();
 	// resume the zoom once the bolt cycle is over (CS m_bResumeZoom). Reload, holster and deploy clear the flag.
-	if( m_fResumeZoom && CanAttack( m_flNextPrimaryAttack ))
+	// P12i A12: not while a reload is queued or pending (the reload would drop the zoom again 0.46 s later: a flash). A queued reload that is
+	// cancelled or does nothing leaves the flag set, so today's rules apply from the next frame.
+	switch( awp::DecideZoomResume( m_fResumeZoom != 0, CanAttack( m_flNextPrimaryAttack ), m_fInReload != 0, ReloadPending()))
 	{
-		const tf_scope::ScopeDef *scope = tf_scope::GetScope( WEAPON_AWP );
+	case awp::ZoomResume::Wait:
+		break;
+	case awp::ZoomResume::Drop:
 		m_fResumeZoom = 0;
-		if( scope && !m_fInReload )
+		break;
+	case awp::ZoomResume::Resume:
 		{
-			m_pLayer->SetPlayerFOV( (float)scope->zoomFov );
-			ScopeLog( m_pLayer->ShouldRunFuncs(), "resume", (float)scope->zoomFov );
+			const tf_scope::ScopeDef *scope = tf_scope::GetScope( WEAPON_AWP );
+			m_fResumeZoom = 0;
+			if( scope )
+			{
+				m_pLayer->SetPlayerFOV( (float)scope->zoomFov );
+				ScopeLog( m_pLayer->ShouldRunFuncs(), "resume", (float)scope->zoomFov );
+			}
 		}
+		break;
 	}
+}
+
+bool CAWPWeaponContext::ReloadPending()
+{
+	if( m_fReloadQueued )
+		return true;
+	return m_iClip == 0 && !( iFlags() & ITEM_FLAG_NOAUTORELOAD ) && m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType ) > 0;
+}
+
+float CAWPWeaponContext::FallbackShootAnimLength( int iAnim ) const
+{
+	return ( iAnim >= AWP_SHOOT1 && iAnim <= AWP_SHOOT3 ) ? AWP_SHOOT_ANIM_TIME : 0.0f;
 }
 
 void CAWPWeaponContext::PrimaryAttack()
@@ -204,7 +227,7 @@ void CAWPWeaponContext::PrimaryAttack()
 
 	const uint32_t seed = m_pLayer->GetRandomSeed();
 	const int anim = AWP_SHOOT1 + m_pLayer->GetRandomInt( seed, 0, 2 );
-	SendWeaponAnim( anim );
+	SendShootAnim( anim );	// P12i: also starts the reload block for the length of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;

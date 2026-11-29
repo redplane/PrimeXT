@@ -15,6 +15,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapon_layer.h"
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/tf_shotgun_reload.h"
+#include "weapons/tf_trigger_mode.h"
+#include "weapons/tf_shoot_anim.h"
 #include <memory>
 
 #define WEAPON_M3			21	// [RGD] weapontype.h:54 (TF reuses the CS id, as the USP 16, the AWP 18 and the Colt 26)
@@ -46,6 +48,9 @@ the Free Software Foundation, either version 3 of the License, or
 #define M3_CONE				0.0675f	// [RGD] wpn_m3.cpp:3 M3_CONE_VECTOR
 #define M3_CHAMBER			false	// [human] OQ-M11
 #define M3_EJECTS_SHELLS		true	// P11h flag; the shell is delayed (client event queues it)
+#define M3_TRIGGER_MODES		tf_trigger::kSemiOnly	// P12i A4: supported Semi, default Semi (a pump shotgun: one shot per click)
+static_assert( tf_trigger::IsValidDef( M3_TRIGGER_MODES ), "P12i A3: the default mode is in the supported mask" );
+#define M3_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 39, 36.0f )	// P12i A6: shoot1-2, used only when the model cannot be read
 
 // Sequence order of the v_ model (the CS M3 set without a holster, [RGD] weapons.h:1336-1345)
 enum m3_e
@@ -79,7 +84,7 @@ public:
 	void Reload() override;
 	void WeaponIdle() override;
 	void ItemPostFrameBegin() override;
-	bool IsSemiAuto() const override { return true; }	// the base honours m_fTriggerLatched (iuser2 networked): set by a dry click and by the reload rule
+	float FallbackShootAnimLength( int iAnim ) const override;
 	const char *EmptySound() const override;
 	float GetSpeedPenalty() const override { return M3_SPEED_PENALTY; }	// P11p hook -> 230
 

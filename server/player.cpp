@@ -2306,6 +2306,7 @@ void CBasePlayer::UpdateWeaponTimers()
 					tf_accuracy::AdvanceAge(ctx->m_accuracy, gpGlobals->frametime);	// P10a
 					ctx->m_flNextPrimaryAttack = std::max(ctx->m_flNextPrimaryAttack - gpGlobals->frametime, -1.0f);
 					ctx->m_flNextSecondaryAttack = std::max(ctx->m_flNextSecondaryAttack - gpGlobals->frametime, -0.001f);
+					ctx->m_flShootAnimEnd = std::max(ctx->m_flShootAnimEnd - gpGlobals->frametime, -0.001f);	// P12i
 
 					if (ctx->m_flTimeWeaponIdle != 1000)
 					{

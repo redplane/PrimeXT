@@ -488,6 +488,24 @@ void ClientCommand( edict_t *pEntity )
 			}
 		}
 	}
+	else if ( FStrEq( pcmd, "tf_dev_trigger" ))
+	{
+		// P12i (dev builds only): prints the firing mode state of every weapon the calling player owns. A test aid only: there is no set (P12i A14).
+		CBasePlayer *pPlayer = GetClassPtr( (CBasePlayer *)pev );
+		for ( int i = 0; i < MAX_ITEM_TYPES; i++ )
+		{
+			for ( CBasePlayerItem *item = pPlayer->m_rgpPlayerItems[i]; item; item = item->m_pNext )
+			{
+				CBasePlayerWeapon *weapon = dynamic_cast<CBasePlayerWeapon *>( item->GetWeaponPtr() );
+				if ( !weapon || !weapon->m_pWeaponContext )
+					continue;
+				CBaseWeaponContext *ctx = weapon->m_pWeaponContext.get();
+				const tf_weapon_registry::WeaponEntry *row = tf_weapon_registry::FindById( ctx->m_iId );
+				ALERT( at_aiconsole, "TFTRIGGER state w=%s mode=%s mask=%d default=%s queued=%d\n", row ? row->code : ( ctx->WeaponLogName()), tf_trigger::ModeName( ctx->GetTriggerMode()),
+					(int)ctx->SupportedTriggerModes(), tf_trigger::ModeName( ctx->DefaultTriggerMode()), ctx->m_fReloadQueued );
+			}
+		}
+	}
 #endif // TF_DEV_TESTS
 	else if ( FStrEq(pcmd, "fire") )
 	{
@@ -1763,8 +1781,10 @@ int GetWeaponData( struct edict_s *player, struct weapon_data_s *info )
 							data->iuser1 = ctx->m_accuracy.shots;
 							data->fuser4 = ctx->m_accuracy.age + 0.0004f;
 						}
-						if (ctx->IsSemiAuto())
-							data->iuser2 = ctx->m_fTriggerLatched;	// P11c: the semi-auto trigger latch (prediction)
+						data->iuser2 = ctx->m_fTriggerLatched;	// P11c: the trigger latch (prediction); P12i: every weapon
+						data->m_flNextReload = std::max(ctx->m_flShootAnimEnd, -0.001f);	// P12i: the end of the shoot animation (prediction)
+						data->m_fInZoom = ctx->m_fReloadQueued;	// P12i: a reload is queued
+						data->m_iWeaponState = ctx->GetTriggerMode();	// P12i: the current firing mode
 						if (tf_scope::GetScope(itemInfo.iId))
 						{
 							data->iuser3 = ctx->As<CAWPWeaponContext>()->m_fResumeZoom;	// P11o: the scope resume flag (prediction)
