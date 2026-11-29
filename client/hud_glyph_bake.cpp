@@ -258,3 +258,198 @@ void BakeVest( unsigned char *rgba, int w, int h )
 		}
 }
 }
+
+// ---- P12k: digits and cross drawn in code ----
+namespace hud_bake
+{
+struct Pt { float x, y; };
+struct Path { Pt p[96]; int n; };
+
+static void Add( Path &s, float x, float y ) { if( s.n < 96 ) { s.p[s.n].x = x; s.p[s.n].y = y; s.n++; } }
+// ellipse arc, angles in degrees (0 = right, 90 = down, 270 = up), a0 -> a1 (either direction)
+static void Arc( Path &s, float cx, float cy, float rx, float ry, float a0, float a1 )
+{
+	const int steps = (int)( fabsf( a1 - a0 ) / 6.0f ) + 2;
+	for( int i = 0; i <= steps; i++ )
+	{
+		const float a = ( a0 + ( a1 - a0 ) * (float)i / (float)steps ) * 3.14159265f / 180.0f;
+		Add( s, cx + rx * cosf( a ), cy + ry * sinf( a ));
+	}
+}
+
+// the strokes of a digit in the unit square (centre lines, y down); returns the stroke count
+static int BuildDigit( int d, Path *s )
+{
+	for( int i = 0; i < 3; i++ ) s[i].n = 0;
+	switch( d )
+	{
+	case 0: Arc( s[0], 0.5f, 0.5f, 0.5f, 0.5f, 0.0f, 360.0f ); return 1;
+	case 1: Add( s[0], 0.12f, 0.24f ); Add( s[0], 0.62f, 0.0f ); Add( s[0], 0.62f, 1.0f ); return 1;
+	case 2: Arc( s[0], 0.5f, 0.27f, 0.5f, 0.27f, 190.0f, 400.0f ); Add( s[0], 0.0f, 1.0f ); Add( s[0], 1.0f, 1.0f ); return 1;
+	case 3: Arc( s[0], 0.5f, 0.25f, 0.46f, 0.25f, 200.0f, 450.0f ); Arc( s[0], 0.5f, 0.75f, 0.5f, 0.25f, 270.0f, 520.0f ); return 1;
+	case 4: Add( s[0], 0.74f, 1.0f ); Add( s[0], 0.74f, 0.0f ); Add( s[0], 0.0f, 0.70f ); Add( s[0], 1.0f, 0.70f ); return 1;
+	case 5: Add( s[0], 0.92f, 0.0f ); Add( s[0], 0.12f, 0.0f ); Add( s[0], 0.08f, 0.46f ); Arc( s[0], 0.5f, 0.71f, 0.5f, 0.29f, 235.0f, 510.0f ); return 1;
+	case 6: Arc( s[0], 0.5f, 0.32f, 0.5f, 0.32f, 330.0f, 180.0f ); Add( s[0], 0.0f, 0.68f ); Arc( s[1], 0.5f, 0.68f, 0.5f, 0.32f, 0.0f, 360.0f ); return 2;
+	case 7: Add( s[0], 0.0f, 0.0f ); Add( s[0], 1.0f, 0.0f ); Add( s[0], 0.36f, 1.0f ); return 1;
+	case 8: Arc( s[0], 0.5f, 0.26f, 0.42f, 0.26f, 0.0f, 360.0f ); Arc( s[1], 0.5f, 0.74f, 0.5f, 0.26f, 0.0f, 360.0f ); return 2;
+	case 9: Arc( s[0], 0.5f, 0.68f, 0.5f, 0.32f, 150.0f, 0.0f ); Add( s[0], 1.0f, 0.32f ); Arc( s[1], 0.5f, 0.32f, 0.5f, 0.32f, 0.0f, 360.0f ); return 2;
+	default: return 0;
+	}
+}
+
+static float SegDist( float px, float py, const Pt &a, const Pt &b )
+{
+	const float vx = b.x - a.x, vy = b.y - a.y, wx = px - a.x, wy = py - a.y;
+	const float l2 = vx * vx + vy * vy;
+	float t = l2 > 0.0f ? ( wx * vx + wy * vy ) / l2 : 0.0f;
+	t = t < 0.0f ? 0.0f : ( t > 1.0f ? 1.0f : t );
+	const float dx = wx - t * vx, dy = wy - t * vy;
+	return sqrtf( dx * dx + dy * dy );
+}
+
+namespace
+{
+struct DigitShape { Path s[3]; Pt pts[3][96]; int n; float t; };
+void Shape( int digit, int w, int h, DigitShape &o )
+{
+	o.n = BuildDigit( digit, o.s );
+	o.t = kDigitStroke * (float)h;
+	if( o.t < 1.5f ) o.t = 1.5f;
+	const float inset = 0.07f * (float)w;
+	const float left = inset + o.t * 0.5f, right = (float)w - inset - o.t * 0.5f;
+	const float top = o.t * 0.5f, bot = (float)h - o.t * 0.5f;
+	for( int k = 0; k < o.n; k++ )
+		for( int i = 0; i < o.s[k].n; i++ )
+		{
+			o.pts[k][i].x = left + o.s[k].p[i].x * ( right - left );
+			o.pts[k][i].y = top + o.s[k].p[i].y * ( bot - top );
+		}
+}
+int ShapeCoverage( const DigitShape &sh, int px, int py )
+{
+	const float cx = (float)px + 0.5f, cy = (float)py + 0.5f;
+	float best = 1e9f;
+	for( int k = 0; k < sh.n; k++ )
+		for( int i = 0; i + 1 < sh.s[k].n; i++ )
+		{
+			const float d = SegDist( cx, cy, sh.pts[k][i], sh.pts[k][i + 1] );
+			if( d < best ) best = d;
+		}
+	float c = 0.5f + sh.t * 0.5f - best;	// analytic coverage of a straight edge
+	c = c < 0.0f ? 0.0f : ( c > 1.0f ? 1.0f : c );
+	return (int)( c * 255.0f + 0.5f );
+}
+}
+
+int DigitCoverage( int digit, int px, int py, int w, int h )
+{
+	if( digit < 0 || digit > 9 || w < 2 || h < 2 || px < 0 || py < 0 || px >= w || py >= h ) return 0;
+	static DigitShape sh;
+	Shape( digit, w, h, sh );
+	return ShapeCoverage( sh, px, py );
+}
+
+void BakeDigit( unsigned char *rgba, int w, int h, int digit )
+{
+	if( w < 2 || h < 2 || digit < 0 || digit > 9 ) return;
+	static DigitShape sh;
+	Shape( digit, w, h, sh );
+	for( int y = 0; y < h; y++ )
+		for( int x = 0; x < w; x++ )
+		{
+			unsigned char *o = &rgba[( y * w + x ) * 4];
+			o[0] = o[1] = o[2] = (unsigned char)ShapeCoverage( sh, x, y );
+			o[3] = 255;
+		}
+}
+
+// signed distance to a rounded box (negative inside)
+static float RoundBox( float px, float py, float cx, float cy, float hx, float hy, float r )
+{
+	const float qx = fabsf( px - cx ) - ( hx - r ), qy = fabsf( py - cy ) - ( hy - r );
+	const float mx = qx > 0.0f ? qx : 0.0f, my = qy > 0.0f ? qy : 0.0f;
+	const float inner = qx > qy ? qx : qy;
+	return sqrtf( mx * mx + my * my ) + ( inner < 0.0f ? inner : 0.0f ) - r;
+}
+
+int CrossCoverage( int px, int py, int s )
+{
+	if( s < 4 || px < 0 || py < 0 || px >= s || py >= s ) return 0;
+	const float c = (float)s * 0.5f, arm = 0.36f * (float)s * 0.5f, r0 = 0.12f * (float)s, r = r0 < arm ? r0 : arm;
+	const float x = (float)px + 0.5f, y = (float)py + 0.5f;
+	const float d1 = RoundBox( x, y, c, c, c, arm, r );
+	const float d2 = RoundBox( x, y, c, c, arm, c, r );
+	const float d = d1 < d2 ? d1 : d2;
+	float cov = 0.5f - d;
+	cov = cov < 0.0f ? 0.0f : ( cov > 1.0f ? 1.0f : cov );
+	return (int)( cov * 255.0f + 0.5f );
+}
+
+void BakeCross( unsigned char *rgba, int s )
+{
+	for( int y = 0; y < s; y++ )
+		for( int x = 0; x < s; x++ )
+		{
+			unsigned char *o = &rgba[( y * s + x ) * 4];
+			o[0] = o[1] = o[2] = (unsigned char)CrossCoverage( x, y, s );
+			o[3] = 255;
+		}
+}
+
+static float CatmullRom( float t )
+{
+	t = fabsf( t );
+	if( t < 1.0f ) return 1.5f * t * t * t - 2.5f * t * t + 1.0f;
+	if( t < 2.0f ) return -0.5f * t * t * t + 2.5f * t * t - 4.0f * t + 2.0f;
+	return 0.0f;
+}
+
+bool ResampleSmooth( const unsigned char *rgb, int w, const Rect &src, unsigned char *rgba, int dw, int dh )
+{
+	if( !rgb || !rgba || dw <= 0 || dh <= 0 || src.w <= 0 || src.h <= 0 || src.w > 256 || src.h > 256 || dw > 256 || dh > 256 )
+		return false;
+	if( dw < src.w || dh < src.h )
+		return AreaResample( rgb, w, src, rgba, dw, dh );
+	static float tmp[256 * 256 * 3];
+	for( int y = 0; y < src.h; y++ )
+		for( int i = 0; i < dw; i++ )
+		{
+			const float sx = ( (float)i + 0.5f ) * (float)src.w / (float)dw - 0.5f;
+			const int k0 = (int)floorf( sx );
+			float acc[3] = { 0, 0, 0 }, ws = 0.0f;
+			for( int k = k0 - 1; k <= k0 + 2; k++ )
+			{
+				const float wt = CatmullRom( sx - (float)k );
+				const int kc = k < 0 ? 0 : ( k >= src.w ? src.w - 1 : k );
+				const unsigned char *p = &rgb[( ( src.y + y ) * w + src.x + kc ) * 3];
+				for( int c = 0; c < 3; c++ ) acc[c] += wt * p[c];
+				ws += wt;
+			}
+			for( int c = 0; c < 3; c++ ) tmp[( y * dw + i ) * 3 + c] = acc[c] / ws;
+		}
+	for( int j = 0; j < dh; j++ )
+	{
+		const float sy = ( (float)j + 0.5f ) * (float)src.h / (float)dh - 0.5f;
+		const int k0 = (int)floorf( sy );
+		for( int i = 0; i < dw; i++ )
+		{
+			float acc[3] = { 0, 0, 0 }, ws = 0.0f;
+			for( int k = k0 - 1; k <= k0 + 2; k++ )
+			{
+				const float wt = CatmullRom( sy - (float)k );
+				const int kc = k < 0 ? 0 : ( k >= src.h ? src.h - 1 : k );
+				for( int c = 0; c < 3; c++ ) acc[c] += wt * tmp[( kc * dw + i ) * 3 + c];
+				ws += wt;
+			}
+			unsigned char *o = &rgba[( j * dw + i ) * 4];
+			for( int c = 0; c < 3; c++ )
+			{
+				const int v = (int)( acc[c] / ws + 0.5f );
+				o[c] = (unsigned char)( v < 0 ? 0 : ( v > 255 ? 255 : v ));
+			}
+			o[3] = 255;
+		}
+	}
+	return true;
+}
+}

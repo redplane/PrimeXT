@@ -133,7 +133,7 @@ int SlashScale( int digitH ) { return MaxI( 1, digitH / kSlashH ); }
 int SlashCoverageWH( int px, int py, int w, int h )
 {
 	if( w < 2 || h < 2 || px < 0 || py < 0 || px >= w || py >= h ) return 0;
-	const float hw = 0.45f * ( (float)h / 8.0f );	// half the horizontal thickness
+	const float hw = 0.09f * (float)h;	// half the horizontal thickness: 0.18 h, the bold digit stroke (P12k)
 	int hit = 0;
 	for( int j = 0; j < 4; j++ )
 		for( int i = 0; i < 4; i++ )
@@ -152,11 +152,12 @@ int SlashCoverage( int px, int py, int scale )
 	return SlashCoverageWH( px, py, kSlashW * scale, kSlashH * scale );
 }
 int DisplayValue( int v ) { return v < 0 ? 0 : ( v > kMaxDisplay ? kMaxDisplay : v ); }
+int DisplayClip( int v ) { return v < 0 ? 0 : ( v > kMaxClip ? kMaxClip : v ); }
 
 int Digits( int v )
 {
 	v = DisplayValue( v );
-	return v >= 100 ? 3 : ( v >= 10 ? 2 : 1 );
+	return v >= 1000 ? 4 : ( v >= 100 ? 3 : ( v >= 10 ? 2 : 1 ));
 }
 
 bool DigitRatioOk( int smallH, int bigH )
@@ -178,7 +179,10 @@ int DigitX( const Rect &field, int digitW, int value, int index, bool rightAlign
 }
 
 
-// ---- P12j: scale ----
+// ---- P12k: boxes are 10 % x 10 % of the screen ----
+int BoxW( int screenW ) { return MaxI( 1, RoundI( kBoxFraction * (float)screenW )); }
+int BoxH( int screenH ) { return MaxI( 1, RoundI( kBoxFraction * (float)screenH )); }
+
 ScaledGlyph ScaleGlyph( const GlyphSrc &g, float scale )
 {
 	ScaledGlyph o = { 0, 0, 0.0f, 0.0f };
@@ -193,116 +197,61 @@ ScaledGlyph ScaleGlyph( const GlyphSrc &g, float scale )
 	return o;
 }
 
-float AmmoScale( const Scaled &s, const GlyphSrc &icon )
+static int DigitW( int digitH ) { return MaxI( 2, RoundI( (float)digitH * kDigitAspect )); }
+static int PadOf( int boxH ) { return MaxI( 2, RoundI( (float)boxH * 0.08f )); }
+static int GapOf( int digitH ) { return MaxI( 2, RoundI( (float)digitH * 0.30f )); }
+static int SlashWOf( int digitH ) { return MaxI( 2, RoundI( (float)digitH * kSlashOfDigit )); }
+static int SpOf( int digitW ) { return MaxI( 1, RoundI( (float)digitW * 0.25f )); }
+static int IconMaxH( int digitH ) { return MaxI( 1, RoundI( kAmmoIconMaxH * (float)digitH )); }
+static int IconMaxW( int digitH ) { return MaxI( 1, RoundI( kAmmoIconMaxW * (float)digitH )); }
+
+int AmmoWorstWidth( int digitH )
 {
-	if( icon.cropW <= 0 || icon.cropH <= 0 ) return 0.0f;
-	const float inkH = (float)( icon.inkH > 0 ? icon.inkH : icon.cropH );
-	float a = kAmmoCellOfRow * (float)s.R / (float)kAmmoCell;
-	const float b = kAmmoInkMaxOfRow * (float)s.R / inkH;
-	const float c = (float)RoundI( kAmmoCellOfRow * (float)s.R ) / (float)icon.cropW;
-	if( b < a ) a = b;
-	if( c < a ) a = c;
-	return a;
+	const int dw = DigitW( digitH ), sp = SpOf( dw );
+	return IconMaxW( digitH ) + GapOf( digitH ) + kClipCells * dw + sp + SlashWOf( digitH ) + sp + kReserveCells * dw;
 }
 
-int HealthWidth( const Scaled &s )
+static int HealthContentWidth( int digitH )
 {
-	const int colW = MaxI( s.cross.texW, s.suit.texW );
-	return s.pad + colW + ( colW > 0 ? s.iconGap : 0 ) + 3 * s.digitW + s.pad;
+	const int vestW = MaxI( 2, RoundI( (float)digitH * kVestAspect ));
+	return MaxI( digitH, vestW ) + GapOf( digitH ) + kHealthCells * DigitW( digitH );
 }
 
-int AmmoWorstWidth( const Scaled &s )
+// the one digit height of both panels: from the health row, shrunk until the health content and the worst-case ammo row (3 / 3 digits) fit the box width
+int CommonDigit( int screenW, int screenH )
 {
-	const GlyphSrc cell = { kAmmoCell, kAmmoCell, 0, 0, 0, 0 };
-	const ScaledGlyph ic = ScaleGlyph( cell, AmmoScale( s, cell ));
-	const int group = 3 * s.digitW + s.sp + s.slashW + s.sp + 3 * s.digitW;
-	return s.pad + ic.texW + s.pad + group + s.pad;
-}
-
-static Scaled Derive( const Metrics &m, int R, float sh )
-{
-	Scaled s;
-	const int srcW = m.digitW > 0 ? m.digitW : 12, srcH = m.digitH > 0 ? m.digitH : 16;
-	s.R = R;
-	s.hudScale = sh;
-	s.digitH = MaxI( 1, RoundI( 2.0f * (float)R / 3.0f ));
-	s.digitW = MaxI( 1, RoundI( (float)s.digitH * (float)srcW / (float)srcH ));
-	s.digitScale = (float)s.digitH / (float)srcH;
-	s.slashH = s.digitH;
-	s.slashW = MaxI( 2, RoundI( (float)s.digitH * 0.5f ));
-	s.sp = MaxI( 1, RoundI( (float)s.digitW / 3.0f ));
-	s.pad = MaxI( 2, RoundI( (float)R / 8.0f ));
-	s.iconGap = MaxI( 2, RoundI( (float)R / 6.0f ));
-	s.margin = MaxI( 2, RoundI( (float)R / 3.0f ));
-	s.radius = MaxI( 2, RoundI( (float)R / 6.0f ));
-	{
-		const float inkH = (float)( m.cross.inkH > 0 ? m.cross.inkH : m.cross.cropH );
-		s.cross = inkH > 0.0f ? ScaleGlyph( m.cross, (float)s.digitH / inkH ) : ScaleGlyph( m.cross, 0.0f );
-		// the armour vest has no source art: it is rasterised at digit height, ink = the whole cell
-		s.suit = ScaledGlyph{ 0, 0, 0.0f, 0.0f };
-		if( m.suit.cropW > 0 )
-		{
-			s.suit.texH = s.digitH;
-			s.suit.texW = MaxI( 2, RoundI( (float)s.digitH * kVestAspect ));
-			s.suit.inkCX = (float)s.suit.texW * 0.5f;
-			s.suit.inkCY = (float)s.suit.texH * 0.5f;
-		}
-	}
-	const float inkCY = m.digitInkH > 0 ? ( (float)m.digitInkY + (float)m.digitInkH * 0.5f ) * (float)s.digitH / (float)srcH : (float)s.digitH * 0.5f;
-	s.digitY = RoundI( (float)R * 0.5f - inkCY );
-	s.capW = m.screenW / 4;
-	s.capH = m.screenH / 4;
-	return s;
-}
-
-Scaled PanelScale( const Metrics &m )
-{
-	const float sh = m.hudScale < 1.0f ? 1.0f : m.hudScale;
-	const int R0 = MaxI( kMinRow, RoundI( (float)m.screenH * sh / kRowDivisor ));
-	for( int R = R0; R >= kMinRow; R-- )
-	{
-		const Scaled s = Derive( m, R, sh );
-		if( HealthWidth( s ) <= s.capW && 2 * R <= s.capH && AmmoWorstWidth( s ) <= s.capW && R <= s.capH )
-			return s;
-	}
-	return Derive( m, kMinRow, sh );
-}
-
-// ---- layout ----
-static const Rect kNoRect = { 0, 0, 0, 0 };
-static Rect Centered( const Rect &strip, int x, int w, int h, int dy = 0 )
-{
-	return Rect{ x, strip.y + ( strip.h - h ) / 2 + dy, w, h };
+	const int bw = BoxW( screenW ), bh = BoxH( screenH ), P = PadOf( bh );
+	int D = MaxI( kMinDigit, RoundI( kHealthDigitOfRow * (float)( bh / 2 )));
+	while( D > kMinDigit && ( HealthContentWidth( D ) + 2 * P > bw || AmmoWorstWidth( D ) + 2 * P > bw )) D--;
+	return D;
 }
 
 HealthLayout LayoutHealth( const Metrics &m )
 {
 	HealthLayout L;
-	const Scaled s = PanelScale( m );
-	L.s = s;
-	const int R = s.R, P = s.pad, M = s.margin;
-	const int colW = MaxI( s.cross.texW, s.suit.texW );
-	const int gapH = colW > 0 ? s.iconGap : 0;
-	const int numW = 3 * s.digitW;
+	const int bw = BoxW( m.screenW ), bh = BoxH( m.screenH ), M = Margin( m.screenH );
+	L.box = Rect{ M, m.screenH - M - bh, bw, bh };
+	const int h1 = bh / 2;
+	L.acStrip = Rect{ L.box.x, L.box.y, bw, h1 };
+	L.hpStrip = Rect{ L.box.x, L.box.y + h1, bw, bh - h1 };
+	const int D = CommonDigit( m.screenW, m.screenH );
+	L.digitH = D;
+	L.digitW = DigitW( D );
+	L.radius = MaxI( 2, RoundI( (float)bh / 12.0f ));
 
-	L.box = Rect{ M, m.screenH - M - 2 * R, P + colW + gapH + numW + P, 2 * R };
-	RowLayout *rows[2] = { &L.ac, &L.hp };
+	const int vestW = MaxI( 2, RoundI( (float)D * kVestAspect ));
+	const int colW = MaxI( D, vestW );
+	const int content = HealthContentWidth( D );
+	const int x0 = L.box.x + ( bw - content ) / 2;
+	const Rect *strips[2] = { &L.acStrip, &L.hpStrip };
+	Rect *icons[2] = { &L.acIcon, &L.hpIcon };
+	Rect *fields[2] = { &L.acField, &L.hpField };
+	const int iw[2] = { vestW, D };
 	for( int i = 0; i < 2; i++ )
 	{
-		RowLayout &r = *rows[i];
-		r.strip = Rect{ L.box.x, L.box.y + i * R, L.box.w, R };
-		r.label = kNoRect;
-		r.field1 = Rect{ L.box.x + P + colW + gapH, r.strip.y + s.digitY, numW, s.digitH };
-		r.slash = kNoRect;
-		r.field2 = kNoRect;
-	}
-	const ScaledGlyph *g[2] = { &s.suit, &s.cross };
-	Rect *out[2] = { &L.acIcon, &L.hpIcon };
-	const Rect *strips[2] = { &L.ac.strip, &L.hp.strip };
-	for( int i = 0; i < 2; i++ )
-	{
-		if( g[i]->texW <= 0 ) { *out[i] = kNoRect; continue; }
-		*out[i] = Rect{ L.box.x + P + RoundI( (float)colW * 0.5f - g[i]->inkCX ), strips[i]->y + RoundI( (float)R * 0.5f - g[i]->inkCY ), g[i]->texW, g[i]->texH };
+		const Rect &s = *strips[i];
+		*icons[i] = Rect{ x0 + ( colW - iw[i] ) / 2, s.y + ( s.h - D ) / 2, iw[i], D };
+		*fields[i] = Rect{ x0 + colW + GapOf( D ), s.y + ( s.h - D ) / 2, kHealthCells * L.digitW, D };
 	}
 	return L;
 }
@@ -310,58 +259,52 @@ HealthLayout LayoutHealth( const Metrics &m )
 AmmoLayout LayoutAmmo( const Metrics &m, const AmmoInput &in )
 {
 	AmmoLayout L;
-	const Scaled s = PanelScale( m );
-	L.s = s;
-	const int R = s.R, P = s.pad, M = s.margin, RP = RowPad( m.screenH );
-	const int k = LabelScale( m.digitH ), Lh = kGlyphH * k;
-	const int sp = s.sp, Sw = s.slashW, Sh = s.slashH;
+	const Rect none = { 0, 0, 0, 0 };
+	const int bw = BoxW( m.screenW ), bh = BoxH( m.screenH ), M = Margin( m.screenH );
+	const int rowH = bh - bh / 2;	// P12k human correction: the ammo box is one health row high (the HP row)
+	L.box = Rect{ m.screenW - M - bw, m.screenH - M - rowH, bw, rowH };
+	L.strip = L.box;
+	const int D = CommonDigit( m.screenW, m.screenH );
+	L.digitH = D;
+	L.digitW = DigitW( D );
+	L.radius = MaxI( 2, RoundI( (float)bh / 12.0f ));
+	const int dw = L.digitW, sp = SpOf( dw ), Sw = SlashWOf( D );
+	L.slashW = Sw;
+	L.slashH = D;
+
 	ScaledGlyph ic = { 0, 0, 0.0f, 0.0f };
 	if( in.iconW > 0 && in.iconH > 0 )
 	{
 		const GlyphSrc src = { in.iconW, in.iconH, in.iconInkX, in.iconInkY, in.iconInkW, in.iconInkH };
-		ic = ScaleGlyph( src, AmmoScale( s, src ));
+		float sc = (float)IconMaxH( D ) / (float)in.iconH;
+		const float sw = (float)IconMaxW( D ) / (float)in.iconW;
+		if( sw < sc ) sc = sw;
+		ic = ScaleGlyph( src, sc );
 	}
 	const bool hasIcon = ic.texW > 0;
 
-	L.clipCells = in.hasClip ? MaxI( kMinClipCells, Digits( in.clip )) : 0;
-	L.reserveCells = MaxI( Digits( in.reserve ), Digits( in.maxReserve ));
-	const int group = in.hasClip ? L.clipCells * s.digitW + sp + Sw + sp + L.reserveCells * s.digitW : L.reserveCells * s.digitW;
-	const int rowW = P + ( hasIcon ? ic.texW + P : 0 ) + group + P;
-
-	const bool hasName = kDrawWeaponStrip && in.nameW > 0;
-	const bool hasSil = kDrawWeaponStrip && in.silW > 0 && in.silH > 0;
-	const int nameH = hasName ? Lh + 2 * RP : 0;
-	const int silH = hasSil ? in.silH + 2 * RP : 0;
-
-	int w = rowW;
-	if( hasName ) w = MaxI( w, P + in.nameW + P );
-	if( hasSil ) w = MaxI( w, P + in.silW + P );
-	const int h = nameH + silH + R;
-	L.box = Rect{ m.screenW - M - w, m.screenH - M - h, w, h };
-
-	L.nameStrip = Rect{ L.box.x, L.box.y, w, nameH };
-	L.silStrip = Rect{ L.box.x, L.box.y + nameH, w, silH };
-	L.ammo.strip = Rect{ L.box.x, L.box.y + nameH + silH, w, R };
-	const int right = L.box.x + L.box.w - P;
-	L.name = hasName ? Centered( L.nameStrip, right - in.nameW, in.nameW, Lh ) : kNoRect;
-	L.silhouette = hasSil ? Centered( L.silStrip, right - in.silW, in.silW, in.silH ) : kNoRect;
-
-	RowLayout &r = L.ammo;
-	r.label = kNoRect;
-	L.icon = hasIcon ? Rect{ L.box.x + P, r.strip.y + RoundI( (float)R * 0.5f - ic.inkCY ), ic.texW, ic.texH } : kNoRect;
-	const int gx = right - group;
-	const int fy = r.strip.y + s.digitY;
+	// fixed slots (P12k): clip 3 cells right aligned, reserve 4 cells left aligned, the icon centred in a fixed slot: nothing moves with a value or a weapon
+	L.clipCells = in.hasClip ? kClipCells : 0;
+	L.reserveCells = kReserveCells;
+	const int slotW = IconMaxW( D );
+	const int group = in.hasClip ? L.clipCells * dw + sp + Sw + sp + L.reserveCells * dw : L.reserveCells * dw;
+	const int rowW = ( hasIcon ? slotW + GapOf( D ) : 0 ) + group;
+	const int x0 = L.box.x + ( bw - rowW ) / 2;
+	const int fy = L.box.y + ( rowH - D ) / 2;
+	L.iconSlot = hasIcon ? Rect{ x0, L.box.y, slotW, rowH } : none;
+	L.icon = hasIcon ? Rect{ x0 + ( slotW - ic.texW ) / 2, L.box.y + RoundI( (float)rowH * 0.5f - ic.inkCY ), ic.texW, ic.texH } : none;
+	const int gx = x0 + ( hasIcon ? slotW + GapOf( D ) : 0 );
 	if( in.hasClip )
 	{
-		r.field1 = Rect{ gx, fy, L.clipCells * s.digitW, s.digitH };
-		r.slash = Rect{ gx + L.clipCells * s.digitW + sp, r.strip.y + ( R - Sh ) / 2, Sw, Sh };
-		r.field2 = Rect{ r.slash.x + Sw + sp, fy, L.reserveCells * s.digitW, s.digitH };
+		L.clip = Rect{ gx, fy, L.clipCells * dw, D };
+		L.slash = Rect{ gx + L.clipCells * dw + sp, fy, Sw, D };
+		L.reserve = Rect{ L.slash.x + Sw + sp, fy, L.reserveCells * dw, D };
 	}
 	else
 	{
-		r.field1 = kNoRect;
-		r.slash = kNoRect;
-		r.field2 = Rect{ gx, fy, L.reserveCells * s.digitW, s.digitH };
+		L.clip = none;
+		L.slash = none;
+		L.reserve = Rect{ gx, fy, L.reserveCells * dw, D };
 	}
 	return L;
 }
@@ -369,16 +312,11 @@ AmmoLayout LayoutAmmo( const Metrics &m, const AmmoInput &in )
 // ---- neighbours ----
 int ReservedAmmoTop( const Metrics &m, int maxSilH, int maxIconH )
 {
+	( void )maxSilH;
 	( void )maxIconH;
-	const Scaled s = PanelScale( m );
-	int top = m.screenH - s.margin - s.R;
-	if( kDrawWeaponStrip )
-	{
-		const int Lh = kGlyphH * LabelScale( m.digitH ), RP = RowPad( m.screenH );
-		top -= Lh + 2 * RP;
-		if( maxSilH > 0 ) top -= maxSilH + 2 * RP;
-	}
-	return (int)floorf( (float)top / s.hudScale );	// HUD space: the neighbours are drawn by engine calls
+	const int top = m.screenH - Margin( m.screenH ) - ( BoxH( m.screenH ) - BoxH( m.screenH ) / 2 );
+	const float hs = m.hudScale < 1.0f ? 1.0f : m.hudScale;
+	return (int)floorf( (float)top / hs );	// HUD space: the neighbours are drawn by engine calls
 }
 
 int PickupHistoryBase( int screenH, int reservedTop, int pad, int gap )

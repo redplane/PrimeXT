@@ -90,6 +90,9 @@ int CHudCrosshair::Init( void )
 int CHudCrosshair::VidInit( void )
 {
 	FreeAlphaTextures();	// the textures are rebuilt on the first Draw (video restart frees GL textures)
+	// P12k: a faint crosshair is easy to mistake for a missing one (a test run once left tf_crosshair_alpha 60 in a saved config)
+	if( P()->cAlpha && P()->cAlpha->value < 90.0f )
+		gEngfuncs.Con_Printf( "TFCROSS: tf_crosshair_alpha is %.0f (default 130): the crosshair is drawn but faint, set tf_crosshair_alpha 130 to restore it\n", P()->cAlpha->value );
 
 	P()->hZoom = 0;
 	P()->stockApplied = -1;

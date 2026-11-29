@@ -39,6 +39,17 @@ void BakeSlash( unsigned char *rgba, int w, int h );
 int VestCoverage( int px, int py, int w, int h );
 void BakeVest( unsigned char *rgba, int w, int h );
 
+// P12k: digits and the health cross are drawn in code (no source art): uniform stroke, round caps, analytic anti-aliasing at
+// exactly w x h (w x h is the advance cell; the ink fills the whole cell height and is centred in x). Grey = coverage, alpha 255.
+constexpr float kDigitStroke = 0.17f;	// stroke width of the code-drawn digits, in digit heights (P12k: bold, human requirement)
+int  DigitCoverage( int digit, int px, int py, int w, int h );
+void BakeDigit( unsigned char *rgba, int w, int h, int digit );
+int  CrossCoverage( int px, int py, int s );
+void BakeCross( unsigned char *rgba, int s );
+
+// Smooth resample for icons: bicubic (Catmull-Rom, texel-centre aligned) when both sizes grow, else the area resample.
+bool ResampleSmooth( const unsigned char *rgb, int w, const hud_style::Rect &src, unsigned char *rgba, int dw, int dh );
+
 // Ink centre (rows / columns with max channel > threshold) of an RGBA buffer, -1 if empty: for the self-test.
 float InkCentreY( const unsigned char *rgba, int w, int h, int threshold );
 float InkCentreX( const unsigned char *rgba, int w, int h, int threshold );

@@ -21,7 +21,9 @@ using hud_style::Rect;
 constexpr int   kArmorPlaceholder = 0;	// AC always shows 0 (not wired to armour)
 constexpr float kMarginAt1080 = 16.0f;	// panel distance from the screen edges at 1080 lines
 constexpr float kRowPadAt1080 = 4.0f;	// space above and below the tallest item of a strip at 1080 lines
-constexpr int   kMaxDisplay = 999;	// shown values are clamped to 0..999
+constexpr int   kMaxDisplay = 1000;	// HP, AC and reserve ammo are shown 0..1000 (4 digits); larger values clamp to 1000
+constexpr int   kMaxClip = 999;	// the clip is shown 0..999 (3 digits)
+constexpr int   kHealthCells = 4, kClipCells = 3, kReserveCells = 4;	// fixed digit cells of each field (P12k): nothing shifts as a value changes
 constexpr int   kMinClipCells = 2;	// clip field is at least 2 digit cells (no width jump 10 -> 9)
 constexpr int   kSmallDigitRes = 320;	// hud.txt resolution whose number_0..9 are the small digits (12x16)
 constexpr int   kSmallDigitInkDy = 0;	// vertical ink correction of the small digits, px
@@ -50,65 +52,66 @@ int  RowPad( int screenH );
 int  LabelScale( int digitH );
 int  SlashScale( int digitH );
 int  SlashCoverage( int px, int py, int scale );	// P12h: anti-aliased slash, coverage 0..255 of pixel (px,py) of the kSlashW*scale x kSlashH*scale cell
-int  DisplayValue( int v );
+int  DisplayValue( int v );	// clamp 0..1000
+int  DisplayClip( int v );	// clamp 0..999
 int  Digits( int v );
 bool DigitRatioOk( int smallH, int bigH );
 bool AmmoIsEmpty( bool hasClip, int clip, int reserve );
 int  DigitX( const Rect &field, int digitW, int value, int index, bool rightAlign );
 
-// ---- P12j scale constants ----
-constexpr float kRowDivisor = 22.5f;	// R = round( screenH * hudScale / 22.5 )
-constexpr int   kMinRow = 8;
-constexpr float kCapFraction = 0.25f;	// each panel <= floor( W / 4 ) x floor( H / 4 )
-constexpr int   kAmmoCell = 24;		// HL ammo icon cell; drawn at 0.75 R
-constexpr float kAmmoCellOfRow = 0.75f, kAmmoInkMaxOfRow = 0.8f;
-constexpr int   kCropThreshold = 16, kInkThreshold = 48;	// max(R,G,B) above this = crop / ink
-constexpr float kVestAspect = 0.9f;	// P12j: the armour vest is drawn in code, width = 0.9 x height, ink fills the whole cell
+// ---- P12k: each panel box is 10 % of the screen width x 10 % of the screen height (human requirement 2026-11-29) ----
+constexpr float kBoxFraction = 0.10f;	// box = round( 0.10 W ) x round( 0.10 H ), real screen pixels
+constexpr float kDigitAspect = 0.60f;	// digit cell width / height (the digits are drawn in code, so the aspect is free)
+constexpr float kHealthDigitOfRow = 0.66f;	// digit height / row height (health panel: two rows)
+constexpr float kSlashOfDigit = 0.40f;	// slash width / digit height
+constexpr float kAmmoIconMaxH = 1.00f, kAmmoIconMaxW = 1.10f;	// ammo icon bounds, in digit heights
+constexpr float kVestAspect = 0.9f;	// the armour vest is drawn in code, width = 0.9 x height
+constexpr int   kMinDigit = 6;		// smallest digit height
+constexpr int   kCropThreshold = 16, kInkThreshold = 48;	// max(R,G,B) above this = crop / ink (ammo icons)
+
+int BoxW( int screenW );	// round( 0.10 * W )
+int BoxH( int screenH );	// round( 0.10 * H )
 
 struct GlyphSrc { int cropW, cropH, inkX, inkY, inkW, inkH; };	// source px; crop 0 = absent; ink 0 = whole crop
 struct ScaledGlyph { int texW, texH; float inkCX, inkCY; };	// texW/H 0 = absent
 ScaledGlyph ScaleGlyph( const GlyphSrc &g, float scale );
 
-// ---- layout (REAL screen pixels since P12j) ----
+// ---- layout (REAL screen pixels) ----
 struct Metrics
 {
-	int screenW, screenH, digitW, digitH;	// real screen size; digitW/H = SOURCE digit cell (12x16)
-	float hudScale;				// effective hud scale (real / HUD height); 0 or < 1 = 1
-	int digitInkY, digitInkH;		// union ink rows of 0-9 in the source cell; 0/0 = whole cell
-	GlyphSrc cross, suit;			// health icons; zero = not loaded
+	int screenW, screenH;		// real screen size
+	float hudScale;			// effective hud scale (real / HUD height); 0 or < 1 = 1
 };
-struct Scaled
-{
-	int R, digitW, digitH, slashW, slashH, sp, pad, iconGap, margin, radius;
-	float digitScale, hudScale;
-	ScaledGlyph cross, suit;
-	int digitY;				// round( R/2 - digit inkCY ): digit field offset inside a strip
-	int capW, capH;
-};
-Scaled PanelScale( const Metrics &m );			// R, cap shrink, all derived sizes
-int HealthWidth( const Scaled &s );			// P + colW + gap + 3 digitW + P
-int AmmoWorstWidth( const Scaled &s );			// 24 px cell icon, 3 + 3 cells, slash
-float AmmoScale( const Scaled &s, const GlyphSrc &icon );	// min( 0.75R/24, 0.8R/inkH, round(0.75R)/cropW )
-int SlashCoverageWH( int px, int py, int w, int h );	// coverage 0..255 of a w x h slash cell, thickness 0.9*h/8
 
-struct RowLayout { Rect strip, label, field1, slash, field2; };	// an empty Rect (w or h <= 0) = not drawn
-struct HealthLayout { Rect box; RowLayout ac, hp; Rect acIcon, hpIcon; Scaled s; };
+struct HealthLayout
+{
+	Rect box, acStrip, hpStrip;	// strips: the two rows of the box (top = AC, bottom = HP)
+	Rect acIcon, hpIcon;		// vest, cross: whole-pixel rects, ink = the whole texture
+	Rect acField, hpField;		// 3 digit cells each, left aligned
+	int digitW, digitH, radius;
+};
 HealthLayout LayoutHealth( const Metrics &m );
 
 struct AmmoInput
 {
 	int clip, reserve, maxReserve;
 	bool hasClip;
-	int nameW;			// TextWidth( hudName, LabelScale ) or 0 = no name
-	int silW, silH;			// silhouette sprite rect size or 0/0 = none
-	int iconW, iconH;		// ammo icon CROP size in source px, 0/0 = no icon (P12h)
-	int iconInkX, iconInkY, iconInkW, iconInkH;	// P12j: ink box inside the crop; 0 = whole crop
+	int iconW, iconH;		// ammo icon CROP size in source px, 0/0 = no icon
+	int iconInkX, iconInkY, iconInkW, iconInkH;	// ink box inside the crop; 0 = whole crop
 };
-struct AmmoLayout { Rect box, nameStrip, name, silStrip, silhouette, icon; RowLayout ammo; int clipCells, reserveCells; Scaled s; };
+struct AmmoLayout
+{
+	Rect box, strip, iconSlot, icon, clip, slash, reserve;	// empty (w or h <= 0) = not drawn
+	int clipCells, reserveCells, digitW, digitH, slashW, slashH, radius;
+};
 AmmoLayout LayoutAmmo( const Metrics &m, const AmmoInput &in );
+int AmmoWorstWidth( int digitH );	// icon slot + 3 + 3 digits + slash and gaps (no side pads)
+int CommonDigit( int screenW, int screenH );	// P12k: the digit height shared by the health rows and the ammo row
+
+int SlashCoverageWH( int px, int py, int w, int h );	// coverage 0..255 of a w x h slash cell, thickness 0.18 h
 
 // ---- neighbours ----
-int ReservedAmmoTop( const Metrics &m, int maxSilH, int maxIconH = 0 );	// HUD space; maxIconH ignored since P12j
+int ReservedAmmoTop( const Metrics &m, int maxSilH, int maxIconH = 0 );	// HUD space; both ignored since P12k
 int PickupHistoryBase( int screenH, int reservedTop, int pad, int gap );
 int SecondaryRowY( int reservedTop, int pad, int fontH );
 int AmmoSecondaryIconY( int reservedTop, int pad, int fontH );
@@ -118,10 +121,11 @@ int AmmoSecondaryIconY( int reservedTop, int pad, int fontH );
 struct WEAPON;
 void HUD_PanelsVidInit( void );
 hud_panels::Metrics HUD_PanelMetrics( void );
-bool HUD_SmallDigitsLoaded( void );
-void HUD_PanelEnsureBaked( void );	// bake the glyphs for the current screen now (self-test)
-bool HUD_PanelTexInfo( int which, int &w, int &h, int &engineW, int &engineH );	// 0-9 digits, 10 slash, 11 cross, 12 suit (self-test)
-int HUD_PanelJitterCount( void );	// dev builds: number of frames in which a drawn rect moved without a screen, R or slot change
+void HUD_PanelEnsureBaked( void );	// bake the health glyphs for the current screen now (self-test)
+// 0-9 health digits, 10 slash, 11 cross, 12 vest, 20-29 ammo digits (self-test)
+bool HUD_PanelTexInfo( int which, int &w, int &h, int &engineW, int &engineH );
+int HUD_PanelJitterCount( void );	// dev builds: number of frames in which a drawn rect moved without a screen or slot change
+bool HUD_PanelExitModes( int &health, int &ammo );	// the TriAPI render mode the last health / ammo panel draw left behind (-1 = none yet)
 void HUD_DrawPanelBox( const hud_style::Rect &box, const char *name, int radius = -1 );
 void HUD_DrawHealthPanel( int health, int hpR, int hpG, int hpB );
 void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int a );
