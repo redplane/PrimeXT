@@ -32,7 +32,6 @@
 #include "player.h"
 #include "weapons.h"
 #include "gamerules.h"
-#include "teamplay_gamerules.h"
 #include "physcallback.h"
 #include "meshdesc_factory.h"
 #include "sv_materials.h"
@@ -636,7 +635,7 @@ LINK_ENTITY_TO_CLASS( worldspawn, CWorld );
 
 #define SF_WORLD_DARK		0x0001		// Fade from black at startup
 #define SF_WORLD_TITLE		0x0002		// Display game title at startup
-#define SF_WORLD_FORCETEAM	0x0004		// Force teams
+#define SF_WORLD_FORCETEAM	0x0004		// Force teams: parsed, ignored (P13a)
 
 extern DLL_GLOBAL BOOL		g_fGameOver;
 float g_flWeaponCheat; 
@@ -831,15 +830,6 @@ void CWorld :: Precache( void )
 
 	pev->spawnflags &= ~SF_WORLD_TITLE;		// g-cont. don't show logo after save\restore
 	
-	if ( pev->spawnflags & SF_WORLD_FORCETEAM )
-	{
-		CVAR_SET_FLOAT( "mp_defaultteam", 1 );
-	}
-	else
-	{
-		CVAR_SET_FLOAT( "mp_defaultteam", 0 );
-	}
-
 	// g-cont. moved here so cheats will working on restore level
 	g_flWeaponCheat = CVAR_GET_FLOAT( "sv_cheats" );  // Is the impulse 101 command allowed?
 	UPDATE_PACKED_FOG( pev->impulse );

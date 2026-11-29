@@ -33,19 +33,14 @@ cvar_t	fragsleft	= {"mp_fragsleft","0", FCVAR_SERVER | FCVAR_UNLOGGED };	  // Do
 cvar_t	timeleft	= {"mp_timeleft","0" , FCVAR_SERVER | FCVAR_UNLOGGED };	  // "      "
 
 // multiplayer server rules
-cvar_t	teamplay	= {"mp_teamplay","0", FCVAR_SERVER };
 cvar_t	fraglimit	= {"mp_fraglimit","0", FCVAR_SERVER };
 cvar_t	timelimit	= {"mp_timelimit","0", FCVAR_SERVER };
-cvar_t	friendlyfire= {"mp_friendlyfire","0", FCVAR_SERVER };
 cvar_t	falldamage	= {"mp_falldamage","0", FCVAR_SERVER };
 cvar_t	weaponstay	= {"mp_weaponstay","0", FCVAR_SERVER };
 cvar_t	forcerespawn= {"mp_forcerespawn","1", FCVAR_SERVER };
 cvar_t	flashlight	= {"mp_flashlight","0", FCVAR_SERVER };
 cvar_t	aimcrosshair= {"mp_autocrosshair","1", FCVAR_SERVER };
 cvar_t	decalfrequency = {"decalfrequency","1", FCVAR_SERVER };
-cvar_t	teamlist = {"mp_teamlist","hgrunt;scientist", FCVAR_SERVER };
-cvar_t	teamoverride = {"mp_teamoverride","1" };
-cvar_t	defaultteam = {"mp_defaultteam","0" };
 cvar_t	allowmonsters={"mp_allowmonsters","0", FCVAR_SERVER };
 
 cvar_t	mp_chattime = {"mp_chattime","10", FCVAR_SERVER };
@@ -737,7 +732,6 @@ void GameDLLInit( void )
 	CVAR_REGISTER (&tf_spread_log);
 	CVAR_REGISTER (&tf_hl_allow);
 	CVAR_REGISTER (&tf_weapon_staytime);
-	CVAR_REGISTER (&teamplay);
 	CVAR_REGISTER (&fraglimit);
 	CVAR_REGISTER (&timelimit);
 
@@ -747,16 +741,12 @@ void GameDLLInit( void )
 	CVAR_REGISTER (&physstats);
 	CVAR_REGISTER (&physdebug);
 
-	CVAR_REGISTER (&friendlyfire);
 	CVAR_REGISTER (&falldamage);
 	CVAR_REGISTER (&weaponstay);
 	CVAR_REGISTER (&forcerespawn);
 	CVAR_REGISTER (&flashlight);
 	CVAR_REGISTER (&aimcrosshair);
 	CVAR_REGISTER (&decalfrequency);
-	CVAR_REGISTER (&teamlist);
-	CVAR_REGISTER (&teamoverride);
-	CVAR_REGISTER (&defaultteam);
 	CVAR_REGISTER (&allowmonsters);
 
 	CVAR_REGISTER (&mp_chattime);
