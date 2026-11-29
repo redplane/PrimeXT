@@ -61,6 +61,7 @@ void WeaponsResource :: LoadWeaponSprites( WEAPON *pWeapon )
 	pWeapon->hInactive = 0;
 	pWeapon->hActive = 0;
 	pWeapon->hAmmo = 0;
+	pWeapon->szAmmoSprite[0] = 0;
 	pWeapon->hAmmo2 = 0;
 	
 	Q_snprintf( sz, sizeof( sz ), "sprites/%s.txt", pWeapon->szName );
@@ -147,6 +148,7 @@ void WeaponsResource :: LoadWeaponSprites( WEAPON *pWeapon )
 	{
 		Q_snprintf( sz, sizeof( sz ), "sprites/%s.spr", p->szSprite );
 		pWeapon->hAmmo = SPR_Load( sz );
+		Q_strncpy( pWeapon->szAmmoSprite, p->szSprite, sizeof( pWeapon->szAmmoSprite ));
 		pWeapon->rcAmmo = p->rc;
 		if( pWeapon->hAmmo && pWeapon->rcAmmo.bottom > pWeapon->rcAmmo.top )
 			gHR.iAmmoIconMaxH = Q_max( gHR.iAmmoIconMaxH, pWeapon->rcAmmo.bottom - pWeapon->rcAmmo.top );

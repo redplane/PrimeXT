@@ -42,6 +42,7 @@ struct WEAPON
 	SpriteHandle	hInactive;
 	wrect_t	rcInactive;
 	SpriteHandle	hAmmo;
+	char	szAmmoSprite[64];	// P12j: sprite name (without sprites/ and .spr) of the ammo entry, empty = none
 	wrect_t	rcAmmo;
 	SpriteHandle	hAmmo2;
 	wrect_t	rcAmmo2;

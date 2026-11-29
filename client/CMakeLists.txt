@@ -28,6 +28,7 @@ list(APPEND CLDLL_SOURCES
 	"scope_selftest.cpp"
 	"hud_style.cpp"
 	"hud_panels.cpp"
+	"hud_glyph_bake.cpp"
 	"hud_panels_draw.cpp"
 	"hud_style_selftest.cpp"
 	"hud_panels_selftest.cpp"
