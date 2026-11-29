@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
+#include "weapons/dragunov.h"
 #include <math.h>
 
 namespace tf_accuracy
@@ -172,6 +173,22 @@ constexpr Profile kP90 = {
 	{ { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f }, 0.2f, 0.45f, 175.0f, 1.0f, 2 }
 };
 
+// Dragunov (P13d). Settle archetype built like the AR-10 from the CS G3SG1 ([RGD] wpn_g3sg1.cpp:91-131): the accuracy is a pure function of the time since the previous shot, linear
+// from 0.55 to 0.98 at 0.3 per second (1.433 s), and the spreads are linear in 1 - acc: standing 0.055 * ( 1 - acc ), ducking 0.035 * ( 1 - acc ), moving 0.15 (flat), unscoped + 0.025
+// (flat, [RGD] :114-117). Air: as the AR-10 (OQ-S4), TF keeps the right-after-a-shot value 0.45 * ( 1 - 0.55 ) = 0.2025 in both columns. Hold time 0, the AWP's movement blend (10 -> 150 u/s).
+// Deviation from the design table D4, which scaled the moving and the unscoped terms by ( 1 - acc ) too: the CS source (and so the AR-10 pattern D4 asks for) does not.
+constexpr Tier kDragunovBest = { 0.45f * ( 1.0f - DRAGUNOV_ACC_WORST ), 0.15f, 0.035f * ( 1.0f - DRAGUNOV_ACC_BEST ), 0.055f * ( 1.0f - DRAGUNOV_ACC_BEST ) };	// settled (acc 0.98): 0.2025, 0.15, 0.0007, 0.0011
+constexpr Tier kDragunovWorst = { 0.45f * ( 1.0f - DRAGUNOV_ACC_WORST ), 0.15f, 0.035f * ( 1.0f - DRAGUNOV_ACC_WORST ), 0.055f * ( 1.0f - DRAGUNOV_ACC_WORST ) };	// right after a shot (acc 0.55): 0.2025, 0.15, 0.01575, 0.02475
+constexpr Profile kDragunov = {
+	ProfileKind::Settle,
+	kDragunovBest,				// primary (scoped, settled): air, moving, ducking, standing
+	AddTier( kDragunovBest, DRAGUNOV_UNSCOPED_ADD ),	// secondary (unscoped, settled)
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"G3SG1",
+	{ kDragunovWorst, AddTier( kDragunovWorst, DRAGUNOV_UNSCOPED_ADD ), 0.0f, DRAGUNOV_SETTLE_TIME, DRAGUNOV_STILL_SPEED, DRAGUNOV_MOVE_SPEED }
+};
+
 // Profile registry: one row per bullet weapon. Adding a weapon = add its Profile above and one row here.
 struct RegistryEntry { int weaponId; const Profile *profile; };
 constexpr RegistryEntry kRegistry[] = {
@@ -184,6 +201,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_AR10, &kAR10 },
 	{ WEAPON_MP7, &kMP7 },
 	{ WEAPON_P90, &kP90 },
+	{ WEAPON_DRAGUNOV, &kDragunov },
 };
 
 // P12u: the weapons that override the CBaseWeaponContext defaults (kDefaultSustained); one row each, the same constants as the weapon's constructor
@@ -191,6 +209,7 @@ struct SustainedEntry { int weaponId; Sustained su; };
 constexpr SustainedEntry kSustainedRegistry[] = {
 	{ WEAPON_FAMASG2, { FAMASG2_MIN_ACCURACY, FAMASG2_ACCURACY_DROP, FAMASG2_ACCURACY_STABLE_TIME, kSustainedMaxSpread, FAMASG2_ACCURACY_BURST_DROP } },
 	{ WEAPON_AR10, { AR10_MIN_ACCURACY, AR10_ACCURACY_DROP, AR10_ACCURACY_STABLE_TIME, kSustainedMaxSpread, AR10_ACCURACY_DROP } },
+	{ WEAPON_DRAGUNOV, { DRAGUNOV_MIN_ACCURACY, DRAGUNOV_ACCURACY_DROP, DRAGUNOV_ACCURACY_STABLE_TIME, kSustainedMaxSpread, DRAGUNOV_ACCURACY_DROP } },
 };
 
 float Clampf( float v, float lo, float hi ) { return v < lo ? lo : ( v > hi ? hi : v ); }

@@ -51,6 +51,7 @@
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
+#include "weapons/dragunov.h"
 #include "beam.h"
 #include <algorithm>
 #include "weapons/tf_player_anim.h"

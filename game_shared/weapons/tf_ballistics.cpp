@@ -37,6 +37,8 @@ const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_46X30_MP7, 26, 0.84f, 8192.0f, "MP7 4.6x30" },
 	// FN P90 (P13c, [human] OQ-P2: the CS P90): [RGD] weapons.h:1564-1565 P90_DAMAGE 21, P90_RANGE_MODIFIER 0.885, wpn_p90.cpp:133 distance 8192 (penetration 1 is not modelled)
 	{ BULLET_PLAYER_57MM, 21, 0.885f, 8192.0f, "P90 5.7x28" },
+	// Dragunov (P13d, [human] "damage should be the same as g3sg1"): [RGD] weapons.h:1015-1016 G3SG1_DAMAGE 80, G3SG1_RANGE_MODIFER 0.98, wpn_g3sg1.cpp:168 distance 8192 (penetration 3 is not modelled)
+	{ BULLET_PLAYER_762NATO_DRAGUNOV, 80, 0.98f, 8192.0f, "Dragunov 7.62" },
 	{ BULLET_PLAYER_12GAUGE, 15, 1.0f, 3000.0f, "M3 12-gauge pellet", Falloff::Linear, 590.0f, 1969.0f, 1 },
 };
 }

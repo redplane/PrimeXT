@@ -32,6 +32,8 @@ const AmmoType kTypes[] = {
 	{ 21, "46x30", "4.6x30mm", 120, "ammo_46x30", 30, TF_AMMO_MODEL( "46x30" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "46x30" ), "" },
 	// 5.7x28 mm (P13c): [RGD] weapontype.h:259 MAX_AMMO_57MM 100, :312 AMMO_57MM_BUY 50; the CS ammo name is 57mm
 	{ 22, "57mm", "5.7x28mm", 100, "ammo_57mm", 50, TF_AMMO_MODEL( "57mm" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "57mm" ), "57mm" },
+	// 7.62 NATO (P13d): [RGD] weapontype.h:255 MAX_AMMO_762NATO 90 ([human] F-1: keep 90, now 9 magazines of 10); the box is one 10 round magazine (the TF pattern; CS buys 30, :313); the CS ammo name is 762Nato
+	{ 23, "762nato", "7.62 NATO", 90, "ammo_762nato", 10, TF_AMMO_MODEL( "762nato" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "762nato" ), "762Nato" },
 };
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }

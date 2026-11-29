@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
+#include "weapons/dragunov.h"
 #include "weapons/tf_recoil.h"
 #include "seeded_random_generator.h"
 #include <math.h>
@@ -124,9 +125,9 @@ static void TestGetProfile( void )
 {
 	bool othersNull = true;
 	for( int i = 0; i < 32; i++ )
-		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA2 && i != WEAPON_AR10 && i != WEAPON_MP7 && i != WEAPON_P90 && GetProfile( i ) != NULL )	/* P13b / P13c: ids 22 and 23 are the MP7 and the P90 (NOT in D 8.1, flagged in the PR) */
+		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA2 && i != WEAPON_AR10 && i != WEAPON_MP7 && i != WEAPON_P90 && i != WEAPON_DRAGUNOV && GetProfile( i ) != NULL )	/* P13b / P13c / P13d: ids 22, 23 and 24 are the MP7, the P90 and the Dragunov (NOT in D 8.1, flagged in the PR) */
 			othersNull = false;
-	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 19 (AUG A2), 20 (AR-10), 21 (M3), 22 (MP7), 23 (P90) and 26 (Colt Python)" );
+	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 19 (AUG A2), 20 (AR-10), 21 (M3), 22 (MP7), 23 (P90), 24 (Dragunov) and 26 (Colt Python)" );
 	const Profile *usp = GetProfile( WEAPON_HKUSP );
 	Check( usp && usp->kind == ProfileKind::Pistol && !strcmp( usp->csName, "USP" ), "GetProfile 16 -> the USP, Pistol archetype" );
 	Check( GetProfile( -1 ) == NULL && GetProfile( MAX_WEAPONS ) == NULL, "GetProfile -1 and MAX_WEAPONS -> nullptr" );
@@ -1150,6 +1151,109 @@ static void TestP90Profile( void )
 	Check( su.minAccuracy == kDefaultMinAccuracy && su.drop == kDefaultAccuracyDrop && su.stableTime == kDefaultAccuracyStableTime && su.burstDrop == kDefaultAccuracyDrop, "P13c SustainedFor( P90 ) -> the defaults (min 70, drop 1, stable 1.5 s)" );
 }
 
+// P13d: the Dragunov profile (Settle archetype reproducing the CS G3SG1 formula, [RGD] wpn_g3sg1.cpp:91-131, built like the AR-10) and its sustained-fire properties
+static void TestDragunovProfile( void )
+{
+	const Profile *p = GetProfile( WEAPON_DRAGUNOV );
+	Check( p && p->kind == ProfileKind::Settle && !strcmp( p->csName, "G3SG1" ), "P13d GetProfile 24 -> the Dragunov, Settle archetype" );
+	if( !p )
+		return;
+	const Profile &d = *p;
+	const FireMode P = FireMode::Primary, U = FireMode::Secondary;
+	const float u = 0.025f;
+	const Movement RUN150 = { true, false, 150.0f };
+	const Movement DUCKRUN = { true, true, 200.0f };
+	State s;
+	ResetState( d, s );
+	s.age = 0.0f;
+	Check( Near( NextSpread( d, P, s, STILL ), 0.02475f, 1e-5f ) && Near( NextSpread( d, P, s, DUCK ), 0.01575f, 1e-5f ), "P13d Dragunov scoped right after a shot: standing 0.02475, ducking 0.01575 (acc 0.55)" );
+	s.age = 0.5f;
+	Check( Near( NextSpread( d, P, s, STILL ), 0.055f * 0.30f, 2e-5f ), "P13d Dragunov scoped standing 0.5 s after a shot: 0.0165 (CS acc 0.70)" );
+	s.age = DRAGUNOV_SETTLE_TIME;
+	Check( Near( NextSpread( d, P, s, STILL ), 0.0011f, 1e-5f ) && Near( NextSpread( d, P, s, DUCK ), 0.0007f, 1e-5f ), "P13d Dragunov scoped settled (1.433 s): standing 0.0011, ducking 0.0007 (acc 0.98)" );
+	s.age = 5.0f;
+	Check( Near( NextSpread( d, P, s, STILL ), 0.0011f, 1e-5f ), "P13d Dragunov scoped standing at 5 s: still 0.0011" );
+	bool unscoped = true, moving = true, air = true;
+	const float ages[] = { 0.0f, 0.25f, 0.5f, DRAGUNOV_SETTLE_TIME, 3.0f };
+	for( float age : ages )
+	{
+		State t;
+		ResetState( d, t );
+		t.age = age;
+		unscoped = unscoped && Near( NextSpread( d, U, t, STILL ), NextSpread( d, P, t, STILL ) + u, 1e-5f ) && Near( NextSpread( d, U, t, DUCK ), NextSpread( d, P, t, DUCK ) + u, 1e-5f );
+		moving = moving && Near( NextSpread( d, P, t, RUN150 ), 0.15f, 1e-5f ) && Near( NextSpread( d, P, t, RUN ), 0.15f, 1e-5f ) && Near( NextSpread( d, P, t, DUCKRUN ), 0.15f, 1e-5f )
+			&& Near( NextSpread( d, U, t, RUN150 ), 0.15f + u, 1e-5f );
+		air = air && Near( NextSpread( d, P, t, AIR ), 0.2025f, 1e-5f ) && Near( NextSpread( d, U, t, AIR ), 0.2025f + u, 1e-5f );
+	}
+	Check( unscoped, "P13d Dragunov unscoped = scoped + 0.025 (standing and ducking, at five ages)" );
+	Check( moving, "P13d Dragunov moving at 150 u/s or faster: 0.15 at every age (+ 0.025 unscoped)" );
+	Check( air, "P13d Dragunov air: 0.2025 at every age (the right-after-a-shot value, as the AR-10), + 0.025 unscoped" );
+	Check( Near( DRAGUNOV_SETTLE_TIME, 1.4333f, 1e-3f ), "P13d Dragunov settle time 1.433 s (0.43 / 0.3)" );
+	State m;
+	ResetState( d, m );
+	m.age = DRAGUNOV_SETTLE_TIME;
+	Check( Near( NextSpread( d, P, m, { true, false, 80.0f } ), 0.0011f + ( 0.15f - 0.0011f ) * ( 70.0f / 140.0f ), 1e-4f ), "P13d Dragunov 80 u/s settled: the AWP movement blend (10 -> 150 u/s)" );
+	State c;
+	ResetState( d, c );
+	MarkRested( c );
+	const float first = ConsumeShot( d, P, c, STILL );
+	Check( Near( first, 0.0011f, 1e-5f ) && c.age == 0.0f && c.shots == 0 && Near( NextSpread( d, P, c, STILL ), 0.02475f, 1e-5f ), "P13d Dragunov ConsumeShot( rested ): 0.0011, then age 0 and the next spread 0.02475" );
+}
+
+// P13d: the sustained-fire properties of the Dragunov (sniper rule: all three explicit): drop 5 %, min 65 %, stable 1.5 s (1.2 s crouched), paused while moving
+static void TestDragunovSustained( void )
+{
+	const Sustained su = SustainedFor( WEAPON_DRAGUNOV );
+	Check( Near( su.minAccuracy, 65.0f ) && Near( su.drop, 5.0f ) && Near( su.stableTime, 1.5f ) && Near( su.burstDrop, 5.0f ) && Near( su.maxSpread, kSustainedMaxSpread ), "P13d SustainedFor( Dragunov ) = { 65, 5, 1.5, burst 5 }" );
+	Check( Near( SustainedFor( WEAPON_AR10 ).minAccuracy, 70.0f ) && Near( SustainedFor( WEAPON_DRAGUNOV ).drop, SustainedFor( WEAPON_AR10 ).drop ) && Near( SustainedFor( WEAPON_DRAGUNOV ).stableTime, SustainedFor( WEAPON_AR10 ).stableTime ),
+		"P13d the Dragunov takes the AR-10's drop and stable time; the AR-10 keeps its 70 % floor" );
+	State s;
+	s.accuracy = 0.0f; s.shots = 0; s.age = 0.0f; s.sustained = 100.0f;
+	float seq[10];
+	for( int i = 0; i < 10; i++ )
+	{
+		NoteSustainedShot( su, s );
+		seq[i] = s.sustained;
+	}
+	Check( Near( seq[0], 95.0f ) && Near( seq[1], 90.0f ) && Near( seq[2], 85.0f ) && Near( seq[3], 80.0f ) && Near( seq[4], 75.0f ) && Near( seq[5], 70.0f ) && Near( seq[6], 65.0f ) && Near( seq[7], 65.0f ) && Near( seq[9], 65.0f ),
+		"P13d 10 shots from 100 %: 95, 90, 85, 80, 75, 70, 65, then the floor holds at 65" );
+	State r = s;
+	r.age = 0.0f;
+	AdvanceSustained( su, r, 1.8f, STILL );
+	Check( Near( r.sustained, 100.0f ), "P13d recovery standing still: 65 -> 100 after 0.3 s hold + 1.5 s" );
+	State h = s;
+	h.age = 0.0f;
+	AdvanceSustained( su, h, 0.9f, STILL );
+	Check( Near( h.sustained, 65.0f + 35.0f / 1.5f * 0.6f, 1e-3f ), "P13d recovery is linear: 0.6 s after the hold gives 14 points" );
+	State k = s;
+	k.age = 0.0f;
+	AdvanceSustained( su, k, 1.5f, DUCK );
+	Check( Near( k.sustained, 100.0f ), "P13d recovery crouched: the whole range takes 1.2 s (1.2 + 0.3 hold = 1.5 s)" );
+	State mv = s;
+	mv.age = 0.0f;
+	AdvanceSustained( su, mv, 3.0f, RUN );
+	Check( Near( mv.sustained, 65.0f ), "P13d recovery is paused while moving" );
+	State ar = s;
+	ar.sustained = 100.0f;
+	for( int i = 0; i < 10; i++ )
+		NoteSustainedShot( SustainedFor( WEAPON_AR10 ), ar );
+	Check( Near( ar.sustained, 70.0f ), "P13d (control) the AR-10 floors at 70 with the same drop" );
+}
+
+// P13d: the CS G3SG1 kick range through CsSniperPunch (up 0.75..1.75, side +-0.75): deterministic and bounded
+static void TestDragunovPunch( void )
+{
+	float x = 0.0f, y = 0.0f;
+	tf_recoil::CsSniperPunch( DRAGUNOV_KICK_UP_MAX, DRAGUNOV_KICK_SIDE, x, y );
+	Check( Near( x, -1.75f ) && Near( y, 0.75f ), "P13d CsSniperPunch with the Dragunov maximum: ( 0, 0 ) -> ( -1.75, 0.75 )" );
+	x = 0.0f; y = 0.0f;
+	tf_recoil::CsSniperPunch( DRAGUNOV_KICK_UP_MIN, -DRAGUNOV_KICK_SIDE, x, y );
+	Check( Near( x, -0.75f ) && Near( y, -0.75f ), "P13d CsSniperPunch with the Dragunov minimum: ( 0, 0 ) -> ( -0.75, -0.75 )" );
+	x = -1.0f; y = 0.0f;
+	tf_recoil::CsSniperPunch( 1.25f, 0.0f, x, y );
+	Check( Near( x, -1.0f - ( 1.25f - 0.25f ) ), "P13d CsSniperPunch: a second shot adds up + punch.x * 0.25 ( -1 - ( 1.25 - 0.25 ) = -2 )" );
+}
+
 // P12s: the CS SG550 kick ([RGD] wpn_sg550.cpp:196-199, retail branch)
 static void TestCsSniperPunch( void )
 {
@@ -1443,6 +1547,9 @@ static void AccuracySelfTest_f( void )
 	TestAR10Profile();
 	TestMP7Profile();
 	TestP90Profile();
+	TestDragunovProfile();
+	TestDragunovSustained();
+	TestDragunovPunch();
 	TestCsSniperPunch();
 	TestSustained();	// P12u
 	gEngfuncs.Con_Printf( "tf_accuracy_selftest: %d passed, %d failed\n", g_passed, g_failed );

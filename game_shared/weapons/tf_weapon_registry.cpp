@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
+#include "weapons/dragunov.h"
 
 namespace tf_weapon_registry
 {
@@ -32,6 +33,7 @@ const WeaponEntry kEntries[] = {
 	{ AR10_CODE, "weapon_ar10", WEAPON_AR10, "AR-10", AR10_TRIGGER_MODES, WeaponClass::SniperRifle },
 	{ MP7_CODE, "weapon_mp7", WEAPON_MP7, "MP7", MP7_TRIGGER_MODES, WeaponClass::SubmachineGun },
 	{ P90_CODE, "weapon_p90", WEAPON_P90, "P90", P90_TRIGGER_MODES, WeaponClass::SubmachineGun },
+	{ DRAGUNOV_CODE, "weapon_dragunov", WEAPON_DRAGUNOV, "DRAGUNOV", DRAGUNOV_TRIGGER_MODES, WeaponClass::SniperRifle },
 };
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }

@@ -25,6 +25,7 @@ GNU General Public License for more details.
 #include "ar10_fire_event.h"
 #include "mp7_fire_event.h"
 #include "p90_fire_event.h"
+#include "dragunov_fire_event.h"
 #include "coltpython_fire_event.h"
 #include "awp_fire_event.h"
 #include "scope_zoom_event.h"
@@ -47,6 +48,7 @@ CGameEventManager::CGameEventManager()
 	RegisterAR10Events();
 	RegisterMP7Events();
 	RegisterP90Events();
+	RegisterDragunovEvents();
 	RegisterFireModeEvents();
 	RegisterScopeEvents();
 }
@@ -95,6 +97,14 @@ void CGameEventManager::RegisterP90Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("p90"), [](event_args_s *args) {
 		CP90FireEvent event(args);
+		event.Execute();
+	});
+}
+
+void CGameEventManager::RegisterDragunovEvents()
+{
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("dragunov"), [](event_args_s *args) {
+		CDragunovFireEvent event(args);
 		event.Execute();
 	});
 }

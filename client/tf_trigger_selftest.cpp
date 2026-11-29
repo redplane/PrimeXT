@@ -33,6 +33,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
+#include "weapons/dragunov.h"
 #include "weapons/tf_accuracy.h"
 #include <math.h>
 #include <string.h>
@@ -209,7 +210,7 @@ void TestModeTable( void )
 		else
 			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
-	Check( rowsOk && tf_weapon_registry::Count() == 9, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (9 rows)" );	// P13b / P13c (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth; P12s: the AR-10 was the seventh
+	Check( rowsOk && tf_weapon_registry::Count() == 10, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (10 rows)" );	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
 	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 2, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (the FAMAS, AUG, MP7 and P90 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
@@ -1881,6 +1882,186 @@ void TestP90ModelLength( void )
 	Check( ok, name );
 }
 
+// =====================================================================================================================
+// P13d: the real Dragunov context (Semi only, the zoom, the cycle, the CS kick, the chamber 10 + 1, the sustained-fire properties)
+// =====================================================================================================================
+struct DragunovSim
+{
+	State state;
+	std::unique_ptr<CDragunovWeaponContext> w;
+	float dt;
+	int frame;
+	int lastClip;
+	std::vector<int> shotFrames;	// the frame of every round (the clip dropped)
+
+	DragunovSim( float frameTime, int clip, int reserve ) : state(), dt( frameTime ), frame( 0 ), lastClip( clip )
+	{
+		state.runfuncs = false;
+		state.time = 0.0;
+		state.flags = FL_ONGROUND;
+		state.randomSeed = 6543;
+		w = std::make_unique<CDragunovWeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w->m_iClip = clip;
+		w->m_iPrimaryAmmoType = 0;
+		state.ammo[0] = reserve;
+	}
+	void Frame( int buttons )
+	{
+		state.buttons = buttons;
+		state.randomSeed += 31;	// a new seed per command, as the game
+		w->TriggerSwitchFrame();
+		if( state.nextAttack <= 0.0f )	// the game gate: no ItemPostFrame while the player next attack is pending
+			w->ItemPostFrame();
+		for( int n = w->m_iClip; n < lastClip; n++ ) shotFrames.push_back( frame );
+		lastClip = w->m_iClip;
+		w->m_flNextPrimaryAttack -= dt; if( w->m_flNextPrimaryAttack < -1.0f ) w->m_flNextPrimaryAttack = -1.0f;
+		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
+		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
+		w->m_flShootAnimEnd -= dt; if( w->m_flShootAnimEnd < -0.001f ) w->m_flShootAnimEnd = -0.001f;
+		state.nextAttack -= dt; if( state.nextAttack < -0.001f ) state.nextAttack = -0.001f;
+		frame++;
+	}
+	void Run( int frames, int buttons ) { for( int i = 0; i < frames; i++ ) Frame( buttons ); }
+	bool Gaps( float cycle ) const
+	{
+		for( size_t i = 1; i < shotFrames.size(); i++ )
+			if(( shotFrames[i] - shotFrames[i - 1] ) * dt < cycle - 0.0101f ) return false;
+		return true;
+	}
+};
+
+void TestDragunovContext( void )
+{
+	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_DRAGUNOV];
+	{
+		State st = State();
+		CDragunovWeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_DRAGUNOV] );
+		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_DRAGUNOV];
+		Check( ii.iId == WEAPON_DRAGUNOV && ii.iSlot == 0 && ii.iPosition == 8 && ii.iMaxClip == 10 && ii.iWeight == 20 && !strcmp( ii.pszAmmo1, "762nato" ) && ii.iMaxAmmo1 == 90,
+			"Dragunov ItemInfo: id 24, slot 0, position 8, clip 10, weight 20, 762nato, max 90" );
+		Check( probe.GetTriggerMode() == kSemi && probe.SupportedTriggerModes() == kSemi && probe.GetSpeedPenalty() == 40.0f, "Dragunov: born in Semi, modes 1 (Semi only), speed penalty 40 (210 u/s)" );
+		Check( probe.m_iId == WEAPON_DRAGUNOV && probe.Scope() == tf_scope::GetScope( WEAPON_DRAGUNOV ) && !strcmp( probe.EmptySound(), "weapons/dragunov/dryfire_dragunov.wav" ),
+			"Dragunov: weapon id 24, its own scope row, the dry-fire click path" );
+		// the sniper rule: all three sustained properties set explicitly, equal to the HUD registry row
+		Check( probe.m_flMinAccuracy == 65.0f && probe.m_flAccuracyDrop == 5.0f && probe.m_flAccuracyStableTime == 1.5f, "Dragunov sustained fire: min 65, drop 5, stable 1.5 s (human)" );
+		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_DRAGUNOV ), got = probe.GetSustained();
+		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.burstDrop == got.burstDrop && reg.minAccuracy == 65.0f && reg.drop == 5.0f && reg.burstDrop == 5.0f,
+			"Dragunov sustained fire: the HUD registry row ( 65, 5, 1.5, burst 5 ) equals the constructor values" );
+	}
+	{
+		DragunovSim s( 0.01f, 10, 30 );
+		Check( !s.w->SetTriggerMode( kFullAuto ) && !s.w->SetTriggerMode( kBurst ) && !s.w->SetTriggerMode( 0 ) && !s.w->SetTriggerMode( 3 ) && s.w->GetTriggerMode() == kSemi,
+			"Dragunov: SetTriggerMode refuses Full-Auto (2), Burst (4), 0 and 3, the mode stays Semi" );
+		s.state.buttons = IN_ALT1;
+		s.w->TriggerSwitchFrame();
+		Check( s.w->GetTriggerMode() == kSemi && s.w->m_fSwitchLatched == 1, "Dragunov: the T key is refused as single-mode, the mode stays Semi, the latch is set" );
+		Check( Near( s.w->FallbackShootAnimLength( DRAGUNOV_SHOOT1 ), 31.0 / 30.0 ) && Near( s.w->FallbackShootAnimLength( DRAGUNOV_SHOOT2 ), 31.0 / 30.0 )
+			&& s.w->FallbackShootAnimLength( DRAGUNOV_IDLE ) == 0.0f && s.w->FallbackShootAnimLength( DRAGUNOV_RELOAD ) == 0.0f && s.w->FallbackShootAnimLength( DRAGUNOV_DRAW ) == 0.0f,
+			"Dragunov: FallbackShootAnimLength of shoot1-2 is 1.033 s, the others 0" );
+	}
+	// Semi: Fire held 2 s gives one round; clicks at the maximum rate are 0.25 s apart
+	{
+		DragunovSim s( 0.01f, 10, 30 );
+		s.Run( 200, IN_ATTACK );
+		Check( s.shotFrames.size() == 1, "Dragunov Semi: Fire held 2 s -> exactly 1 round" );
+		DragunovSim c( 0.01f, 10, 30 );
+		for( int i = 0; i < 20; i++ ) { c.Run( 1, 0 ); c.Run( 5, IN_ATTACK ); }
+		Check( c.shotFrames.size() >= 4 && c.shotFrames.size() <= 5 && c.Gaps( DRAGUNOV_CYCLE_TIME ), "Dragunov Semi: a click every 0.06 s for 1.2 s -> 4 to 5 rounds, each at least 0.25 s (+-1 frame) after the last" );
+	}
+	// the zoom: right click toggles one level (FOV 40), 0.3 s apart; a shot keeps it; a reload and a holster drop it; the speed follows
+	{
+		DragunovSim s( 0.01f, 10, 30 );
+		s.Run( 1, IN_ATTACK2 );
+		Check( s.state.fov == 40.0f && s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 100.0f ), "Dragunov zoom: the secondary attack zooms to FOV 40, the speed penalty is 100 (150 u/s)" );
+		s.Run( 1, 0 ); s.Run( 10, IN_ATTACK2 );
+		Check( s.state.fov == 40.0f, "Dragunov zoom: a second press 0.1 s later is ignored (0.3 s between toggles)" );
+		s.Run( 1, 0 ); s.Run( 30, 0 );
+		s.Run( 1, IN_ATTACK );
+		Check( s.shotFrames.size() == 1 && s.state.fov == 40.0f && s.w->m_fResumeZoom == 0 && s.w->IsZoomed(), "Dragunov: a zoomed shot keeps FOV 40, no resume flag (no drop-and-resume)" );
+		s.Run( 1, 0 ); s.Run( 30, 0 ); s.Run( 1, IN_ATTACK2 );
+		Check( s.state.fov == 0.0f && !s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 40.0f ), "Dragunov zoom: the next press after 0.3 s zooms out, the penalty is 40 (210 u/s)" );
+		DragunovSim r( 0.01f, 5, 30 );
+		r.state.fov = 40.0f;
+		r.Run( 1, IN_RELOAD );
+		Check( r.w->m_fInReload && r.state.fov == 0.0f && r.w->m_fResumeZoom == 0, "Dragunov reload with rounds missing: FOV 0, no resume" );
+		r.Run( 450, 0 );
+		Check( r.state.fov == 0.0f && r.w->m_iClip == 11 && r.state.ammo[0] == 24, "Dragunov tactical reload: the zoom does not come back; clip 5 -> 11 (10 + chambered), reserve 30 -> 24" );
+		DragunovSim f( 0.01f, 11, 30 );
+		f.state.fov = 40.0f;
+		f.Run( 1, IN_RELOAD ); f.Run( 50, 0 );
+		Check( !f.w->m_fInReload && f.w->m_iClip == 11 && f.state.fov == 40.0f, "Dragunov: no reload at 11, and the zoom stays" );
+		DragunovSim h( 0.01f, 10, 30 );
+		h.state.fov = 40.0f;
+		h.w->Holster();
+		Check( h.state.fov == 0.0f && h.w->m_fResumeZoom == 0, "Dragunov Holster: zoom 0" );
+		DragunovSim e( 0.01f, 0, 30 );
+		e.Run( 1, IN_RELOAD ); e.Run( 450, 0 );
+		Check( e.w->m_iClip == 10 && e.state.ammo[0] == 20, "Dragunov empty reload: clip 0 -> 10, reserve 30 -> 20" );
+		DragunovSim t( 0.01f, 10, 30 );
+		t.Run( 1, IN_RELOAD ); t.Run( 450, 0 );
+		Check( t.w->m_iClip == 11 && t.state.ammo[0] == 29, "Dragunov reload at a full 10: clip 10 -> 11 (the chambered round), reserve 30 -> 29" );
+		DragunovSim low( 0.01f, 5, 3 );
+		low.Run( 1, IN_RELOAD ); low.Run( 450, 0 );
+		Check( low.w->m_iClip == 8 && low.state.ammo[0] == 0, "Dragunov reload with a short reserve: clip 5 + 3 -> 8, reserve 0" );
+	}
+	// the CS kick: up 0.75 .. 1.75 and side -0.75 .. 0.75 on a first shot from rest; the second shot follows punch.x -= up + punch.x * 0.25
+	{
+		DragunovSim s( 0.01f, 10, 30 );
+		s.Run( 1, IN_ATTACK );
+		const float x1 = s.state.punchAngle.x, y1 = s.state.punchAngle.y;
+		Check( x1 <= -0.75f && x1 >= -1.75f && fabs( y1 ) <= 0.75f, "Dragunov: the first shot kicks up 0.75 to 1.75 and sideways at most 0.75 (CS G3SG1)" );
+		s.Run( 1, 0 ); s.Run( 30, 0 );
+		s.Run( 1, IN_ATTACK );
+		const float x2 = s.state.punchAngle.x;
+		Check( s.shotFrames.size() == 2 && x2 < x1 && x2 >= x1 - ( 1.75f + x1 * 0.25f ) - 1e-4f && x2 <= x1 - ( 0.75f + x1 * 0.25f ) + 1e-4f, "Dragunov: the second shot adds up + punch.x * 0.25 (up 0.75 to 1.75)" );
+	}
+	// sustained-fire accuracy on the live context: 5 % per shot down to the 65 % floor, then stays
+	{
+		DragunovSim s( 0.01f, 10, 30 );
+		float after1 = 0.0f, after7 = 0.0f;
+		for( int i = 0; i < 10; i++ )
+		{
+			s.Run( 1, IN_ATTACK ); s.Run( 1, 0 ); s.Run( 25, 0 );
+			if( i == 0 ) after1 = s.w->m_accuracy.sustained;
+			if( i == 6 ) after7 = s.w->m_accuracy.sustained;
+		}
+		Check( s.shotFrames.size() == 10 && Near( after1, 95.0f ) && Near( after7, 65.0f ) && Near( s.w->m_accuracy.sustained, 65.0f ), "Dragunov sustained fire: 10 shots 0.27 s apart go 95 ... 65 after the 7th and stay at the 65 % floor" );
+	}
+	// the dry click: one per press, the zoom stays
+	{
+		DragunovSim s( 0.01f, 0, 0 );
+		s.state.fov = 40.0f;
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.empty() && s.w->m_fTriggerLatched == 1 && s.state.fov == 40.0f, "Dragunov empty: no round fires, the dry click latches, the zoom stays" );
+	}
+	CBaseWeaponContext::ItemInfoArray[WEAPON_DRAGUNOV] = saved;
+}
+
+// P13d: the installed v_ model (dev install): the shoot sequences equal the fallback constant within 1 ms. A missing model is reported as SKIP, not a failure.
+void TestDragunovModelLength( void )
+{
+	char path[96];
+	sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", DRAGUNOV_CODE, DRAGUNOV_CODE );
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( path, &idx );
+	if( idx <= 0 )
+	{
+		gEngfuncs.Con_Printf( "SKIP installed model: Dragunov shoot1-2 length (dev assets missing, run scripts\\import-dev-assets.bat)\n" );
+		return;
+	}
+	bool ok = true;
+	float len = -1.0f;
+	for( int s = DRAGUNOV_SHOOT1; ok && s <= DRAGUNOV_SHOOT2; s++ )
+	{
+		len = TF_ClientSequenceLength( idx, s );
+		ok = len >= 0.0f && fabs( len - DRAGUNOV_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep;
+	}
+	char name[160];
+	sprintf_s( name, sizeof( name ), "installed model: Dragunov shoot1-2 length %.4f s is within 1 ms of the fallback constant %.4f", len, (float)DRAGUNOV_SHOOT_ANIM_TIME );
+	Check( ok, name );
+}
+
 void TestNoClash( void )
 {
 	static_assert( !std::is_same_v< tf_trigger::TriggerMode, tf_accuracy::FireMode >, "P12i: the trigger mode is a different type from the accuracy fire mode" );
@@ -1921,6 +2102,8 @@ void TriggerSelfTest_f( void )
 	TestMP7ModelLength();
 	TestP90Context();
 	TestP90ModelLength();
+	TestDragunovContext();
+	TestDragunovModelLength();
 	TestSustainedContext();	// P12u
 	TestNoClash();
 

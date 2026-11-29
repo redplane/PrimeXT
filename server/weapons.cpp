@@ -351,6 +351,9 @@ void W_Precache(void)
 	// Tactical Force (P13c): the FN P90 and its 5.7x28mm ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_p90" );
 	UTIL_PrecacheOther( "ammo_57mm" );
+	// Tactical Force (P13d): the Dragunov and its 7.62 NATO ammo box
+	UTIL_PrecacheOtherWeapon( "weapon_dragunov" );
+	UTIL_PrecacheOther( "ammo_762nato" );
 #ifdef TF_DEV_TESTS
 	UTIL_PrecacheOtherWeapon( "weapon_tf_devprimary" );	// P11d: dev-only dummy primary (never in a release build)
 #endif
