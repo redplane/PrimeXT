@@ -28,6 +28,8 @@ const AmmoType kTypes[] = {
 	{ 19, "12gauge", "12-gauge", 64, "ammo_12gauge", 8, TF_AMMO_MODEL( "12gauge" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "12gauge" ), "buckshot" },
 	// 5.56 NATO (P12o-B): [RGD] weapontype.h:253 MAX_AMMO_556NATO 90, :310 AMMO_556NATO_BUY 30. P12m pattern (human, OQ-3): MaxCarry = 2 x the CS limit
 	{ 20, "556nato", "5.56 NATO", 180, "ammo_556nato", 30, TF_AMMO_MODEL( "556nato" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "556nato" ), "556Nato" },
+	// 4.6x30 mm (P13b, [human] OQ-M3): the MP7's own cartridge. MaxCarry 120 = [RGD] weapontype.h:252 MAX_AMMO_9MM, box 30 = AMMO_9MM_BUY (:314); no CS ammo name
+	{ 21, "46x30", "4.6x30mm", 120, "ammo_46x30", 30, TF_AMMO_MODEL( "46x30" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "46x30" ), "" },
 };
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }

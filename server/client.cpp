@@ -49,6 +49,7 @@
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
+#include "weapons/mp7.h"
 #include "beam.h"
 #include <algorithm>
 #include "weapons/tf_player_anim.h"

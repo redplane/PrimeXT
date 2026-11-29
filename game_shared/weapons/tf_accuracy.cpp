@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
+#include "weapons/mp7.h"
 #include <math.h>
 
 namespace tf_accuracy
@@ -142,6 +143,18 @@ constexpr Profile kAR10 = {
 	{ kAR10Worst, AddTier( kAR10Worst, AR10_UNSCOPED_ADD ), 0.0f, AR10_SETTLE_TIME, AR10_STILL_SPEED, AR10_MOVE_SPEED }
 };
 
+// HK MP7 (P13b). Shots archetype, the CS MP5 Navy formula: [RGD] wpn_mp5navy.cpp:72 air 0.2 * acc, :76 ground 0.04 * acc; acc = min( 0.45 + k^2 / 220.1, 0.75 )
+// ([RGD] :88-91, weapons.h:600), 0 with no counted shots; the decay is the P10a one ([RGD] weapons.cpp:1124-1154). Moving x1.5 and ducking x0.5 are the
+// TF extensions (P10a OQ-A1), the same as the fixture kFixtureMP5Navy of the self-test. Sustained-fire accuracy: the defaults (no SustainedFor row).
+constexpr Profile kMP7 = {
+	ProfileKind::Shots,
+	{ 0.2f, 0.04f * 1.5f, 0.04f * 0.5f, 0.04f },
+	{ 0.2f, 0.04f * 1.5f, 0.04f * 0.5f, 0.04f },
+	0.0f, 0.0f, 0.0f, 0.0f,
+	220.1f, 0.45f, 0.75f, 0.4f, 0.0225f, 15,
+	"MP7"
+};
+
 // Profile registry: one row per bullet weapon. Adding a weapon = add its Profile above and one row here.
 struct RegistryEntry { int weaponId; const Profile *profile; };
 constexpr RegistryEntry kRegistry[] = {
@@ -152,6 +165,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_FAMASG2, &kFamasG2 },
 	{ WEAPON_AUGA2, &kAugA2 },
 	{ WEAPON_AR10, &kAR10 },
+	{ WEAPON_MP7, &kMP7 },
 };
 
 // P12u: the weapons that override the CBaseWeaponContext defaults (kDefaultSustained); one row each, the same constants as the weapon's constructor

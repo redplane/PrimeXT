@@ -31,6 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
+#include "weapons/mp7.h"
 #include "weapons/tf_accuracy.h"
 #include <math.h>
 #include <string.h>
@@ -193,7 +194,7 @@ void TestModeTable( void )
 {
 	// every registry row
 	bool rowsOk = true, semiOk = true;
-	int famasRows = 0, augRows = 0;
+	int famasRows = 0, augRows = 0, mp7Rows = 0;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
@@ -202,11 +203,13 @@ void TestModeTable( void )
 			famasRows++;	// P12o-B (approved, D 8.1 row 4): the FAMAS row is checked on its own below
 		else if( e.weaponId == WEAPON_AUGA2 )
 			augRows++;	// P12r (approved, D 8.1 row 1): the AUG row is checked on its own in TestAugA2Modes
+		else if( e.weaponId == WEAPON_MP7 )
+			mp7Rows++;	// P13b (NOT in D 8.1, flagged in the PR): the MP7 supports Semi and Full-Auto, so it is checked on its own in TestMP7Context
 		else
 			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
-	Check( rowsOk && tf_weapon_registry::Count() == 7, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (7 rows)" );	// P12s (approved, D 8.1 row 1): the AR-10 is the seventh row
-	Check( semiOk && famasRows == 1 && augRows == 1, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (the FAMAS and AUG rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
+	Check( rowsOk && tf_weapon_registry::Count() == 8, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (8 rows)" );	// P13b (approved, D 8.1 row 1): the MP7 is the eighth row; P12s: the AR-10 was the seventh
+	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 1, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (the FAMAS, AUG and MP7 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
 
@@ -675,11 +678,11 @@ void TestArmouryMode( void )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
 		rowsOk = rowsOk && IsSupported( e.triggerModes, ArmouryMode( e.triggerModes ));
-		const TriggerMode want = ( e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_AUGA2 ) ? kFullAuto : kSemi;	// P12r (approved beyond D 8.1): the AUG A2 supports Full-Auto too
+		const TriggerMode want = ( e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_AUGA2 || e.weaponId == WEAPON_MP7 ) ? kFullAuto : kSemi;	// P12r (approved beyond D 8.1): the AUG A2 supports Full-Auto too
 		namedOk = namedOk && ArmouryMode( e.triggerModes ) == want;
 	}
 	Check( rowsOk, "ArmouryMode: every registry row gets a mode its row supports" );
-	Check( namedOk, "ArmouryMode: USP, Colt, AWP and M3 give Semi, the FAMAS and the AUG A2 give Full-Auto" );
+	Check( namedOk, "ArmouryMode: USP, Colt, AWP, M3 and AR-10 give Semi, the FAMAS, the AUG A2 and the MP7 give Full-Auto" );
 
 	Sim s( { kSemi | kFullAuto, kSemi }, 1.0f, 0.0825f, 0.01f );
 	Check( s.w->GetTriggerMode() == kSemi, "ArmouryMode context: born in Semi" );
@@ -1563,6 +1566,163 @@ void TestAR10ModelLength( void )
 	Check( ok, name );
 }
 
+// =====================================================================================================================
+// P13b: the real HK MP7 context (the registry row, Semi and Full-Auto, the cycle, the CS kick, the chamber, no speed penalty)
+// =====================================================================================================================
+struct MP7Sim
+{
+	State state;
+	std::unique_ptr<CMP7WeaponContext> w;
+	float dt;
+	int frame;
+	int lastClip;
+	std::vector<int> shotFrames;	// the frame of every round (the clip dropped)
+
+	MP7Sim( float frameTime, int clip, int reserve ) : state(), dt( frameTime ), frame( 0 ), lastClip( clip )
+	{
+		state.runfuncs = false;
+		state.time = 0.0;
+		state.flags = FL_ONGROUND;
+		state.randomSeed = 7531;
+		w = std::make_unique<CMP7WeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w->m_iClip = clip;
+		w->m_iPrimaryAmmoType = 0;
+		state.ammo[0] = reserve;
+	}
+	void Frame( int buttons )
+	{
+		state.buttons = buttons;
+		state.randomSeed += 19;	// a new seed per command, as the game
+		w->TriggerSwitchFrame();
+		if( state.nextAttack <= 0.0f )	// the game gate: no ItemPostFrame while the player next attack is pending
+			w->ItemPostFrame();
+		for( int n = w->m_iClip; n < lastClip; n++ ) shotFrames.push_back( frame );
+		lastClip = w->m_iClip;
+		w->m_flNextPrimaryAttack -= dt; if( w->m_flNextPrimaryAttack < -1.0f ) w->m_flNextPrimaryAttack = -1.0f;
+		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
+		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
+		w->m_flShootAnimEnd -= dt; if( w->m_flShootAnimEnd < -0.001f ) w->m_flShootAnimEnd = -0.001f;
+		state.nextAttack -= dt; if( state.nextAttack < -0.001f ) state.nextAttack = -0.001f;
+		frame++;
+	}
+	void Run( int frames, int buttons ) { for( int i = 0; i < frames; i++ ) Frame( buttons ); }
+	bool SetMode( int m ) { return w->SetTriggerMode( m ); }
+	bool Gaps( float cycle ) const
+	{
+		for( size_t i = 1; i < shotFrames.size(); i++ )
+			if(( shotFrames[i] - shotFrames[i - 1] ) * dt < cycle - 0.0101f ) return false;
+		return true;
+	}
+};
+
+void TestMP7Context( void )
+{
+	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_MP7];
+	{
+		State st = State();
+		CMP7WeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_MP7] );
+		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_MP7];
+		Check( ii.iId == WEAPON_MP7 && ii.iSlot == 0 && ii.iPosition == 6 && ii.iMaxClip == 30 && ii.iWeight == 25 && !strcmp( ii.pszAmmo1, "46x30" ) && ii.iMaxAmmo1 == 120,
+			"MP7 ItemInfo: id 22, slot 0 (primary, human), position 6, clip 30, weight 25, 46x30, max 120" );
+		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == 3 && probe.GetSpeedPenalty() == 0.0f, "MP7: born in Full-Auto, modes 3 (Semi + Full-Auto), speed penalty 0 (250 u/s)" );
+		Check( probe.m_iId == WEAPON_MP7 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/mp7/dryfire_mp7.wav" ), "MP7: weapon id 22, item slot 1, the dry-fire click path" );
+		Check( probe.m_flMinAccuracy == 70.0f && probe.m_flAccuracyDrop == 1.0f && probe.m_flAccuracyStableTime == 1.5f, "MP7 sustained fire: the defaults (min 70, drop 1, stable 1.5 s)" );
+		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_MP7 ), got = probe.GetSustained();
+		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.burstDrop == got.burstDrop, "MP7 sustained fire: the HUD registry agrees with the context" );
+		Check( mp7::KickFor( false, false, 0.0f ).dirChange == 6 && mp7::KickFor( true, false, 5.0f ).dirChange == 10 && mp7::KickFor( true, false, 5.0f ).upBase == 0.5f
+			&& mp7::KickFor( true, true, 0.0f ).upBase == 0.225f && mp7::KickFor( true, false, 0.0f ).upBase == 0.25f && mp7::KickFor( false, true, 200.0f ).upBase == 0.9f,
+			"MP7 KickFor: air first (0.9), then moving (0.5), ducking (0.225), standing (0.25)" );
+	}
+	{
+		MP7Sim s( 0.01f, 30, 90 );
+		Check( s.SetMode( kSemi ) && s.w->GetTriggerMode() == kSemi && s.SetMode( kFullAuto ) && s.w->GetTriggerMode() == kFullAuto, "MP7: SetTriggerMode accepts 1 and 2" );
+		Check( !s.SetMode( kBurst ) && !s.SetMode( 0 ) && !s.SetMode( 3 ) && !s.SetMode( 8 ) && s.w->GetTriggerMode() == kFullAuto, "MP7: SetTriggerMode refuses Burst (4), 0, 3 and 8, the mode stays" );
+		Check( NextSupported( s.w->TriggerModeDef(), kFullAuto ) == kSemi && NextSupported( s.w->TriggerModeDef(), kSemi ) == kFullAuto, "MP7: the T cycle is Full-Auto -> Semi -> Full-Auto (no Burst)" );
+		Check( Near( s.w->FallbackShootAnimLength( MP7_SHOOT1 ), 20.0 / 30.0 ) && Near( s.w->FallbackShootAnimLength( MP7_SHOOT3 ), 20.0 / 30.0 )
+			&& s.w->FallbackShootAnimLength( MP7_IDLE ) == 0.0f && s.w->FallbackShootAnimLength( MP7_RELOAD ) == 0.0f && s.w->FallbackShootAnimLength( MP7_DRAW ) == 0.0f,
+			"MP7: FallbackShootAnimLength of shoot1-3 is 0.667 s, the others 0" );
+	}
+	// Full-Auto, Fire held 1 s: 0.075 s per round
+	{
+		MP7Sim s( 0.01f, 30, 90 );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.size() >= 12 && s.shotFrames.size() <= 14 && s.Gaps( MP7_CYCLE_TIME ), "MP7 Full-Auto: Fire held 1 s -> 12 to 14 rounds, each at least 0.075 s (+-1 frame) after the last" );
+		Check( s.w->m_accuracy.shots == (int)s.shotFrames.size() || s.w->m_accuracy.shots == 15, "MP7 Full-Auto: every round counts as a shot for the accuracy" );
+		Check( s.w->m_accuracy.sustained < 100.0f && s.w->m_accuracy.sustained >= 70.0f, "MP7 Full-Auto: sustained accuracy fell below 100 % and not below the 70 % floor" );
+		MP7Sim e( 0.01f, 30, 90 );
+		e.Run( 600, IN_ATTACK );
+		Check( e.w->m_iClip == 0 && e.shotFrames.size() == 30, "MP7 Full-Auto: Fire held to the end fires the 30 rounds and stops (the dry click does not fire)" );
+	}
+	// Semi: one round per click
+	{
+		MP7Sim s( 0.01f, 30, 90 );
+		s.SetMode( kSemi );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.size() == 1, "MP7 Semi: Fire held 1 s -> exactly 1 round" );
+		for( int i = 0; i < 10; i++ ) { s.Run( 1, 0 ); s.Run( 12, IN_ATTACK ); }
+		Check( s.shotFrames.size() == 11, "MP7 Semi: ten more releases and clicks 0.12 s apart -> one round per click (11 in all)" );
+	}
+	// the chamber: reload with rounds left -> 31, from empty -> 30, no reload at 31
+	{
+		MP7Sim r( 0.01f, 20, 90 );
+		r.Run( 1, IN_RELOAD );
+		Check( r.w->m_fInReload, "MP7 reload with rounds missing: the reload starts" );
+		r.Run( 400, 0 );
+		Check( r.w->m_iClip == 31 && r.state.ammo[0] == 79, "MP7 tactical reload: clip 20 -> 31 (30 + the chambered round), reserve 90 -> 79" );
+		MP7Sim e( 0.01f, 0, 90 );
+		e.Run( 1, IN_RELOAD ); e.Run( 400, 0 );
+		Check( e.w->m_iClip == 30 && e.state.ammo[0] == 60, "MP7 empty reload: clip 0 -> 30, reserve 90 -> 60" );
+		MP7Sim f( 0.01f, 31, 90 );
+		f.Run( 1, IN_RELOAD ); f.Run( 50, 0 );
+		Check( !f.w->m_fInReload && f.w->m_iClip == 31, "MP7: no reload at 31 (full with the chambered round)" );
+		MP7Sim n( 0.01f, 12, 0 );
+		n.Run( 1, IN_RELOAD ); n.Run( 50, 0 );
+		Check( !n.w->m_fInReload && n.w->m_iClip == 12, "MP7: no reload without a reserve" );
+	}
+	// the CS kick: standing first round 0.25, the second adds 2 x 0.125 + 0.25
+	{
+		MP7Sim s( 0.01f, 30, 90 );
+		s.SetMode( kSemi );
+		s.Run( 1, IN_ATTACK );
+		Check( Near( s.state.punchAngle.x, -0.25f ), "MP7 Semi: a standing first round kicks up 0.25 (CS up_base)" );
+		s.Run( 1, 0 ); s.Run( 12, 0 );
+		s.Run( 1, IN_ATTACK );
+		Check( Near( s.state.punchAngle.x, -0.25f - ( 2.0f * 0.125f + 0.25f )), "MP7 Semi: the 2nd round kicks up 2 x 0.125 + 0.25 more (CS up_mod, shots 2)" );
+	}
+	// the dry click: one per press
+	{
+		MP7Sim s( 0.01f, 0, 0 );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.empty() && s.w->m_fTriggerLatched == 1, "MP7 empty: no round fires, the dry click latches until the trigger is released" );
+	}
+	CBaseWeaponContext::ItemInfoArray[WEAPON_MP7] = saved;
+}
+
+// P13b: the installed v_ model (dev install): the shoot sequences equal the fallback constant within 1 ms. A missing model is reported as SKIP, not a failure.
+void TestMP7ModelLength( void )
+{
+	char path[96];
+	sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", MP7_CODE, MP7_CODE );
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( path, &idx );
+	if( idx <= 0 )
+	{
+		gEngfuncs.Con_Printf( "SKIP installed model: MP7 shoot1-3 length (dev assets missing, run scripts\\import-dev-assets.bat)\n" );
+		return;
+	}
+	bool ok = true;
+	float len = -1.0f;
+	for( int s = MP7_SHOOT1; ok && s <= MP7_SHOOT3; s++ )
+	{
+		len = TF_ClientSequenceLength( idx, s );
+		ok = len >= 0.0f && fabs( len - MP7_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep;
+	}
+	char name[160];
+	sprintf_s( name, sizeof( name ), "installed model: MP7 shoot1-3 length %.4f s is within 1 ms of the fallback constant %.4f", len, (float)MP7_SHOOT_ANIM_TIME );
+	Check( ok, name );
+}
+
 void TestNoClash( void )
 {
 	static_assert( !std::is_same_v< tf_trigger::TriggerMode, tf_accuracy::FireMode >, "P12i: the trigger mode is a different type from the accuracy fire mode" );
@@ -1599,6 +1759,8 @@ void TriggerSelfTest_f( void )
 	TestAugModelLength();
 	TestAR10Context();
 	TestAR10ModelLength();
+	TestMP7Context();
+	TestMP7ModelLength();
 	TestSustainedContext();	// P12u
 	TestNoClash();
 

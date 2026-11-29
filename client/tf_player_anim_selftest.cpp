@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapon_predicting_context.h"
 #include "weapons/tf_player_anim.h"
 #include "weapons/tf_weapon_registry.h"
+#include "weapons/mp7.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
@@ -70,6 +71,17 @@ void TestClassRows( void )
 	Check( ForClass( (WeaponClass)99 ) == nullptr, "ForClass( out of range ) = nullptr" );
 	Check( SetOfId( WEAPON_FAMASG2 ) && SetOfId( WEAPON_AUGA2 ) && SetOfId( WEAPON_AWP ) && SetOfId( WEAPON_AR10 ), "registry: FAMAS, AUG, AWP and AR-10 have a set" );
 	Check( !SetOfId( WEAPON_HKUSP ) && !SetOfId( WEAPON_COLTPYTHON ) && !SetOfId( WEAPON_M3 ), "registry: USP, Colt and M3 have no set" );
+}
+
+// P13b: the submachine gun row keeps the extension the weapon deploys with (mp5) and plays the reload pose
+void TestSubmachineGunRow( void )
+{
+	const AnimSet *smg = ForClass( WeaponClass::SubmachineGun );
+	Check( smg && smg->hip == nullptr && smg->scoped == nullptr && smg->reloadAnim, "ForClass( SubmachineGun ) = { hip null, scoped null, reload }" );
+	Check( !strcmp( Resolve( smg, false, "mp5" ), "mp5" ) && !strcmp( Resolve( smg, true, "carbine" ), "carbine" ) && !strcmp( Resolve( smg, false, nullptr ), "" ),
+		"Resolve: a set with no hip member -> the deploy extension (scoped or not), none -> empty string" );
+	Check( SetOfId( WEAPON_MP7 ) == smg, "registry: the MP7 is a submachine gun and has the set" );
+	Check( ForClass( WeaponClass::Pistol ) == nullptr && ForClass( WeaponClass::Shotgun ) == nullptr, "SubmachineGun row: Pistol and Shotgun still have no set (regression)" );
 }
 
 void TestResolve( void )
@@ -196,6 +208,8 @@ void TestModelSequences( void )
 	const char *const two[] = { "aim", "shoot" };
 	Check( AllExist( hdr, all3, 3, sets, 2 ), "terror.mdl: {ref,crouch} x {aim,shoot,reload} x {ak47,rifle} all exist" );
 	Check( AllExist( hdr, two, 2, others, 2 ), "terror.mdl: {ref,crouch} x {aim,shoot} x {onehanded,shotgun} all exist" );
+	const char *const mp5set[] = { "mp5" };
+	Check( AllExist( hdr, all3, 3, mp5set, 1 ), "terror.mdl (P13b): {ref,crouch} x {aim,shoot,reload} x mp5 all exist" );
 	bool blends = true;
 	for( int s = 0; s < 2; s++ )
 		for( int a = 0; a < 2; a++ )
@@ -229,6 +243,7 @@ void PlayerAnimSelfTest_f( void )
 	TestPickGait();
 	TestTorsoYawBlend();
 	TestScopedAim();
+	TestSubmachineGunRow();
 	TestModelSequences();
 	gEngfuncs.Con_Printf( "tf_player_anim_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }

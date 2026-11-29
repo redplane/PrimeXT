@@ -15,6 +15,8 @@ namespace tf_player_anim
 namespace
 {
 const AnimSet kRifleSet = { "ak47", "rifle", true };
+// P13b: hip == nullptr = the extension the weapon deploys with ("mp5" for the CS MP5 Navy / the MP7, "carbine" for the P90 of P13c), plus the reload pose
+const AnimSet kSubmachineGunSet = { nullptr, nullptr, true };
 
 struct ClassRow { tf_weapon_registry::WeaponClass cls; const AnimSet *set; };
 const ClassRow kRows[] =
@@ -22,6 +24,7 @@ const ClassRow kRows[] =
 	{ tf_weapon_registry::WeaponClass::Rifle, &kRifleSet },
 	{ tf_weapon_registry::WeaponClass::MarksmanRifle, &kRifleSet },
 	{ tf_weapon_registry::WeaponClass::SniperRifle, &kRifleSet },
+	{ tf_weapon_registry::WeaponClass::SubmachineGun, &kSubmachineGunSet },	// P13b
 	// Pistol and Shotgun: no row, they keep the extension their weapon deploys with (onehanded, shotgun)
 };
 }
@@ -36,7 +39,7 @@ const AnimSet *ForClass( tf_weapon_registry::WeaponClass c )
 
 const char *Resolve( const AnimSet *set, bool scopedAim, const char *deployExt )
 {
-	if( !set )
+	if( !set || !set->hip )	// P13b: a set with no hip member keeps the deploy extension
 		return deployExt ? deployExt : "";
 	if( scopedAim && set->scoped )
 		return set->scoped;

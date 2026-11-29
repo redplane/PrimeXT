@@ -29,6 +29,7 @@ GNU General Public License for more details.
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
+#include "weapons/mp7.h"
 #include "hud_firemode.h"
 #include "weapons/tf_scope.h"
 #include "weapons/tf_dev_primary.h"
@@ -340,6 +341,9 @@ CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID
 				break;
 			case WEAPON_AR10:
 				m_weaponsState[weaponID] = std::make_unique<CAR10WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+				break;
+			case WEAPON_MP7:
+				m_weaponsState[weaponID] = std::make_unique<CMP7WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
 				break;
 			case WEAPON_COLTPYTHON:
 				m_weaponsState[weaponID] = std::make_unique<CColtPythonWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));

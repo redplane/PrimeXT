@@ -34,6 +34,7 @@ private:
 	void RegisterFamasG2Events();
 	void RegisterAugA2Events();
 	void RegisterAR10Events();
+	void RegisterMP7Events();
 	void RegisterFireModeEvents();
 	void RegisterScopeEvents();
 

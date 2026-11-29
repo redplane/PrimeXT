@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
+#include "weapons/mp7.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_scope.h"
 #include "client_weapon_layer_impl.h"
@@ -166,11 +167,11 @@ static void TestAmmo( void )
 	const tf_ammo::AmmoType *byId = tf_ammo::ById( 16 );
 	Check( byId && !strcmp( byId->name, "45acp" ), "tf_ammo::ById 16 -> 45acp" );
 	bool noneElse = true;
-	const int others[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 21, 32, -1 };	// P12o-B: id 20 is 5.56 NATO now (an assertion outside D 8.1: flagged in the PR)
+	const int others[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 22, 32, -1 };	// P13b (NOT in D 8.1, flagged in the PR): id 21 is 4.6x30 now, 22 is the next free id	// P12o-B: id 20 is 5.56 NATO now (an assertion outside D 8.1: flagged in the PR)
 	for( int i = 0; i < (int)( sizeof( others ) / sizeof( others[0] )); i++ )
 		if( tf_ammo::ById( others[i] ) != NULL )
 			noneElse = false;
-	Check( noneElse, "tf_ammo::ById 0, 1..12 (old HL range), 15, 21, 32, -1 -> nullptr" );
+	Check( noneElse, "tf_ammo::ById 0, 1..12 (old HL range), 15, 22, 32, -1 -> nullptr" );
 
 	bool integrity = tf_ammo::Count() > 0;
 	for( int i = 0; i < tf_ammo::Count(); i++ )
@@ -495,8 +496,8 @@ static void TestColtPython( void )
 		&& !strcmp( a->displayName, ".357 Magnum" ), "tf_ammo::ByName 357mag / 357MAG -> id 17, max 60, pickup 6, ammo_357mag, .357 Magnum" );
 	Check( tf_ammo::ByName( "357" ) == NULL && tf_ammo::ByName( ".357" ) == NULL, "tf_ammo::ByName 357 and .357 -> nullptr" );
 	const tf_ammo::AmmoType *i17 = tf_ammo::ById( 17 ), *i16 = tf_ammo::ById( 16 );
-	Check( i17 && !strcmp( i17->name, "357mag" ) && i16 && !strcmp( i16->name, "45acp" ) && tf_ammo::ById( 21 ) == NULL, "tf_ammo::ById 17 -> 357mag, 16 -> 45acp, 21 -> nullptr"	/* P12o-B: id 20 is 5.56 NATO now (not in the approved list, flagged in the PR) */ );
-	Check( tf_ammo::Count() == 5, "tf_ammo has five rows (the integrity loop covers all five)" );	// P12o-B (approved, D 8.1 row 6)
+	Check( i17 && !strcmp( i17->name, "357mag" ) && i16 && !strcmp( i16->name, "45acp" ) && tf_ammo::ById( 22 ) == NULL, "tf_ammo::ById 17 -> 357mag, 16 -> 45acp, 22 -> nullptr"	/* P12o-B: id 20 is 5.56 NATO now (not in the approved list, flagged in the PR); P13b (approved, D 8.1 row 2): id 21 is 4.6x30 now */ );
+	Check( tf_ammo::Count() == 6, "tf_ammo has six rows (the integrity loop covers all six)" );	// P12o-B (approved, D 8.1 row 6)
 
 	const tf_ballistics::BulletDef *d = tf_ballistics::GetBulletDef( BULLET_PLAYER_357MAG );
 	Check( d && d->baseDamage == 54 && Near( d->rangeModifier, 0.81f ) && Near( d->maxDistance, 4096.0f ), "GetBulletDef 357MAG -> 54 / 0.81 / 4096" );
@@ -746,6 +747,8 @@ static void TestBoxFate( void )
 			models = models && sizeof( TF_WEAPON_MODEL( AUGA2_CODE, "w" )) > 1;	// P12r (approved, D 8.1 row 3): the AUG A2 branch of this guard
 		else if( !strcmp( code, AR10_CODE ))
 			models = models && sizeof( TF_WEAPON_MODEL( AR10_CODE, "w" )) > 1;	// P12s (approved, D 8.1 row 3): the AR-10 branch of this guard
+		else if( !strcmp( code, MP7_CODE ))
+			models = models && sizeof( TF_WEAPON_MODEL( MP7_CODE, "w" )) > 1;	// P13b (NOT in D 8.1, flagged in the PR): the MP7 branch of this guard
 		else
 			models = false;	// a new weapon must be added here
 	}
@@ -822,7 +825,7 @@ static void TestFamasG2( void )
 	Check( f && !strcmp( f->classname, "weapon_famasg2" ) && !strcmp( f->worldModel, TF_WEAPON_MODEL( FAMASG2_CODE, "w" )) && !strcmp( f->csName, "FAMAS" ), "armoury: Find( 20 ) -> weapon_famasg2, its w_ model, FAMAS" );
 	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
 	Check( r == e && Find( 19 ) == NULL && Find( 30 ) == NULL, "armoury: item 20 links to the registry row; 19 and 30 stay unmapped" );	// P12s (approved, D 8.1 row 4): item 21 is the AR-10 (checked in TestAR10)
-	Check( tf_armoury::Count() == 7 && tf_armoury::At( 4 ).item == 20 && kQuantity == 1, "armoury: item 20 keeps index 4; quantity 1 (the count key is ignored)" );	// P12r / P12s (approved, D 8.1 row 4): items 7 and 21 are appended
+	Check( tf_armoury::Count() == 8 && tf_armoury::At( 4 ).item == 20 && kQuantity == 1, "armoury: item 20 keeps index 4; quantity 1 (the count key is ignored)" );	// P12r / P12s (approved, D 8.1 row 4): items 7 and 21 are appended
 	const int kPrimary = (int)tf_loadout::Slot::Primary;
 	Check( Decide( 1, kPrimary, false, 0, false ) == TouchResult::TakeWeapon, "armoury FAMAS: primary free -> TakeWeapon" );
 	Check( Decide( 1, kPrimary, true, 0, false ) == TouchResult::TakeAmmo, "armoury FAMAS: FAMAS held -> TakeAmmo" );
@@ -975,6 +978,87 @@ static void TestAR10( void )
 		&& !strcmp( sc->reticleSprite, "sprites/weapons/ar-10/scope_ar-10.spr" ) && !strcmp( sc->zoomSound, "weapons/ar-10/zoom_ar-10.wav" ) && tf_scope::IsValidRow( *sc ),
 		"AR-10 scope row: FOV 40, no crosshair unscoped, view model hidden, no resume after a shot, tap 1.5, zoom picks the tier, reticle and click paths, valid" );
 	Check( e && tf_weapon_registry::HidesHipCrosshair( e->weaponClass ), "AR-10 class rule: a sniper rifle shows no crosshair unscoped (P12q)" );
+}
+
+// ---- P13b: the HK MP7 (constants, registry, bullet 17, ammo 21, chamber, armoury item 0) ----
+
+static void TestMP7( void )
+{
+	Check( WEAPON_MP7 == 22 && MP7_MAX_CLIP == 30 && MP7_DEFAULT_GIVE == 30 && MP7_DEFAULT_CARRY == 90 && MP7_WEIGHT == 25, "MP7 constants: id 22, clip 30, give 30, carry 90, weight 25" );
+	Check( Near( MP7_CYCLE_TIME, 0.075f ) && Near( MP7_RELOAD_TIME, 2.63f ) && Near( MP7_DEPLOY_DELAY, 0.75f ) && Near( MP7_DRY_DELAY, 0.2f ) && Near( MP7_SPEED_PENALTY, 0.0f )
+		&& MP7_CHAMBER && MP7_EJECTS_SHELLS && !MP7_TRACER && Near( MP7_DISTANCE, 8192.0f ) && Near( MP7_DAMAGE, 26.0f ) && Near( MP7_RANGE_MODIFIER, 0.84f ),
+		"MP7 constants: cycle 0.075, reload 2.63, deploy 0.75, dry 0.2, penalty 0, chamber (30 + 1), ejects shells, no tracer, damage 26 / 0.84 / 8192" );
+	Check( MP7_IDLE == 0 && MP7_RELOAD == 1 && MP7_DRAW == 2 && MP7_SHOOT1 == 3 && MP7_SHOOT2 == 4 && MP7_SHOOT3 == 5, "MP7 sequence enum: idle 0, reload 1, draw 2, shoot1-3 3-5 (the model order)" );
+	Check( Near( MP7_SHOOT_ANIM_TIME, 20.0f / 30.0f ), "MP7 fallback shoot animation 0.667 s (21 frames at 30 fps)" );
+	Check( !strcmp( TF_WEAPON_MODEL( MP7_CODE, "v" ), "models/weapons/mp7/v_mp7.mdl" ) && !strcmp( TF_WEAPON_MODEL( MP7_CODE, "p" ), "models/weapons/mp7/p_mp7.mdl" )
+		&& !strcmp( TF_WEAPON_MODEL( MP7_CODE, "w" ), "models/weapons/mp7/w_mp7.mdl" ) && !strcmp( TF_WEAPON_FIRE_SOUND( MP7_CODE ), "weapons/mp7/mp7.wav" )
+		&& !strcmp( TF_WEAPON_SOUND( MP7_CODE, "dryfire" ), "weapons/mp7/dryfire_mp7.wav" ) && !strcmp( TF_AMMO_SHELL( MP7_AMMO ), "models/ammo/46x30/shell_46x30.mdl" ),
+		"MP7 asset names follow the CLAUDE.md convention" );
+	Check( sizeof( TF_WEAPON_MODEL( MP7_CODE, "v" )) < 64 && sizeof( TF_WEAPON_SOUND( MP7_CODE, "dryfire" )) < 64 && sizeof( "sprites/" TF_WEAPON_SPRITE( MP7_CODE, "select-active" ) ".spr" ) < 64
+		&& sizeof( "sprites/" TF_AMMO_SPRITE( "46x30" ) ".spr" ) < 64, "MP7 asset paths are shorter than MAX_QPATH 64" );
+
+	// registry
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "mp7" );
+	Check( e && !strcmp( e->classname, "weapon_mp7" ) && e->weaponId == 22 && !strcmp( e->hudName, "MP7" ) && e->triggerModes.supported == 3
+		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && e->weaponClass == tf_weapon_registry::WeaponClass::SubmachineGun && tf_trigger::IsValidDef( e->triggerModes ),
+		"registry: mp7 -> weapon_mp7, id 22, MP7, modes 3 (Semi + Full-Auto), default Full-Auto, submachine gun" );
+	Check( tf_weapon_registry::Resolve( "mp7" ) == e && tf_weapon_registry::Resolve( "weapon_mp7" ) == e && tf_weapon_registry::Resolve( "MP7" ) == e, "registry: Resolve mp7, weapon_mp7 and a case change -> the row" );
+	Check( tf_weapon_registry::Resolve( "mp5navy" ) == NULL && tf_weapon_registry::Resolve( "weapon_mp5navy" ) == NULL && tf_weapon_registry::Resolve( "mp5" ) == NULL, "registry: no mp5navy / weapon_mp5navy alias (OQ-M1)" );
+	Check( tf_weapon_registry::FindById( 22 ) == e, "registry: FindById 22 -> the MP7" );
+	bool unique = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+		for( int j = i + 1; j < tf_weapon_registry::Count(); j++ )
+			if( tf_weapon_registry::At( i ).weaponId == tf_weapon_registry::At( j ).weaponId ) unique = false;
+	Check( unique && WEAPON_MP7 >= 16 && WEAPON_MP7 < 32, "registry: weapon ids stay unique, the MP7 id is in [16, 32)" );
+
+	// ammo row 21
+	const tf_ammo::AmmoType *a = tf_ammo::ByName( MP7_AMMO ), *byId = tf_ammo::ById( 21 );
+	Check( a && a == byId && a->id == 21 && a->maxCarry == 120 && a->pickupAmount == 30 && !strcmp( a->pickupClass, "ammo_46x30" ) && !strcmp( a->displayName, "4.6x30mm" )
+		&& !strcmp( a->pickupModel, "models/ammo/46x30/w_46x30.mdl" ), "tf_ammo 46x30: id 21, max 120, box 30, ammo_46x30, 4.6x30mm, pick-up model" );
+	bool uniq = true;
+	for( int i = 0; i < tf_ammo::Count(); i++ )
+		for( int j = i + 1; j < tf_ammo::Count(); j++ )
+			if( tf_ammo::At( i ).id == tf_ammo::At( j ).id || !strcmp( tf_ammo::At( i ).name, tf_ammo::At( j ).name )) uniq = false;
+	Check( uniq, "tf_ammo: ids and names stay unique with the 46x30 row" );
+
+	// carry and the chamber
+	Check( a && tf_carry::DefaultCarryFor( WEAPON_MP7 ) == 90 && 90 <= a->maxCarry, "DefaultCarryFor( MP7 ) = 90, not above the 4.6x30 carry limit" );
+	tf_carry::Grant g = tf_carry::ForNewWeapon( 30, 90, 0, 120 );
+	Check( g.loaded == 30 && g.reserveAdded == 90, "ForNewWeapon: MP7 30 loaded + 90 reserve" );
+	Check( tf_reload::ReloadTarget( MP7_MAX_CLIP, MP7_CHAMBER, 20 ) == 31 && tf_reload::ReloadTarget( MP7_MAX_CLIP, MP7_CHAMBER, 0 ) == 30 && tf_reload::ReloadTarget( MP7_MAX_CLIP, MP7_CHAMBER, 31 ) == 31,
+		"MP7 chamber: reload target 31 with rounds left, 30 from empty, 31 stays 31" );
+	Check( tf_reload::RoundsToLoad( MP7_MAX_CLIP, MP7_CHAMBER, 5, 30 ) == 26 && tf_reload::RoundsToLoad( MP7_MAX_CLIP, MP7_CHAMBER, 0, 30 ) == 30 && tf_reload::RoundsToLoad( MP7_MAX_CLIP, MP7_CHAMBER, 20, 5 ) == 5,
+		"MP7 chamber: RoundsToLoad 26 from 5 (31 - 5), 30 from empty, 5 with only 5 in reserve" );
+	Check( !tf_reload::CanReload( MP7_MAX_CLIP, MP7_CHAMBER, 31, 90 ) && tf_reload::CanReload( MP7_MAX_CLIP, MP7_CHAMBER, 30, 90 ) && !tf_reload::CanReload( MP7_MAX_CLIP, MP7_CHAMBER, 12, 0 ),
+		"MP7 chamber: CanReload false at 31, true at 30 with a reserve, false without a reserve" );
+
+	// bullet 17
+	const tf_ballistics::BulletDef *b = tf_ballistics::GetBulletDef( BULLET_PLAYER_46X30_MP7 );
+	Check( BULLET_PLAYER_556NATO_AR10 == 16 && BULLET_PLAYER_46X30_MP7 == 17, "Bullet enum: the MP7 bullet is appended (17), the older values keep their numbers" );
+	Check( b && b->baseDamage == 26 && Near( b->rangeModifier, 0.84f ) && Near( b->maxDistance, 8192.0f ), "bullet 17: 26 damage, range modifier 0.84, distance 8192" );
+	if( b )
+	{
+		Check( tf_ballistics::DamageAtDistance( *b, 0.0f ) == 26 && tf_ballistics::DamageAtDistance( *b, 500.0f ) == 21 && tf_ballistics::DamageAtDistance( *b, 1000.0f ) == 18
+			&& tf_ballistics::DamageAtDistance( *b, 2000.0f ) == 12 && tf_ballistics::DamageAtDistance( *b, 3000.0f ) == 9 && tf_ballistics::DamageAtDistance( *b, 4096.0f ) == 6,
+			"MP7 damage at 0 / 500 / 1000 / 2000 / 3000 / 4096 u: 26 / 21 / 18 / 12 / 9 / 6" );
+		const int d0 = tf_ballistics::DamageAtDistance( *b, 0.0f );
+		Check( (int)( d0 * tf_ballistics::PlayerHitgroupMultiplier( tf_ballistics::kHitHead )) == 104 && (int)( d0 * tf_ballistics::PlayerHitgroupMultiplier( tf_ballistics::kHitStomach )) == 32
+			&& (int)( d0 * tf_ballistics::PlayerHitgroupMultiplier( tf_ballistics::kHitLeftLeg )) == 19, "MP7 point blank: head 104, stomach 32, leg 19" );
+	}
+
+	// armoury item 0
+	using namespace tf_armoury;
+	const ItemMap *f = Find( 0 );
+	Check( f && !strcmp( f->classname, "weapon_mp7" ) && !strcmp( f->worldModel, TF_WEAPON_MODEL( MP7_CODE, "w" )) && !strcmp( f->csName, "MP5 Navy" ) && f == &tf_armoury::At( 7 ),
+		"armoury: Find( 0 ) -> weapon_mp7, its w_ model, MP5 Navy, the last row (At( 7 ))" );
+	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
+	Check( r == e && Find( 1 ) == NULL && Find( 3 ) == NULL, "armoury: item 0 links to the registry row; 1 and 3 stay unmapped" );
+	const int kPrimary = (int)tf_loadout::Slot::Primary;
+	Check( Decide( 1, kPrimary, false, 0, false ) == TouchResult::TakeWeapon && Decide( 1, kPrimary, true, 0, false ) == TouchResult::TakeAmmo
+		&& Decide( 1, kPrimary, true, 0, true ) == TouchResult::RefuseAtCap && Decide( 1, kPrimary, false, 1, false ) == TouchResult::RefuseSlotFull && Decide( 0, kPrimary, false, 0, false ) == TouchResult::Empty,
+		"armoury MP7: primary free -> TakeWeapon, held -> TakeAmmo, at the cap -> RefuseAtCap, another primary -> RefuseSlotFull, none left -> Empty" );
+	Check( e && tf_trigger::ArmouryMode( e->triggerModes ) == tf_trigger::kFullAuto, "armoury MP7: a new MP7 from a display starts in Full-Auto (P12p)" );
+	Check( !tf_scope::GetScope( WEAPON_MP7 ) && e && !tf_weapon_registry::HidesHipCrosshair( e->weaponClass ), "MP7: no scope row; a submachine gun shows the dynamic crosshair" );
 }
 
 static void TestShells( void )
@@ -1338,11 +1422,11 @@ static void TestArmoury( void )
 		"Find: world models are the weapons' own w_ models" );
 	bool others = true;
 	for( int i = -1; i <= 40; i++ )
-		if( i != 10 && i != 11 && i != 25 && i != 29 && i != 20 && i != 7 && i != 21 && Find( i ))	/* P12o-B: item 20 is the FAMAS (the same row-7 change; not listed in D 8.1, flagged in the PR) */
+		if( i != 0 && i != 10 && i != 11 && i != 25 && i != 29 && i != 20 && i != 7 && i != 21 && Find( i ))	/* P13b (approved, D 8.1 row 3): item 0 is the MP7 */	/* P12o-B: item 20 is the FAMAS (the same row-7 change; not listed in D 8.1, flagged in the PR) */
 			others = false;
-	Check( others && !Find( 99 ) && !Find( 0 ) && !Find( 14 ) && !Find( 15 ) && !Find( 16 ) && !Find( 17 ) && !Find( 18 ) && !Find( 19 ),
+	Check( others && !Find( 99 ) && !Find( 14 ) && !Find( 15 ) && !Find( 16 ) && !Find( 17 ) && !Find( 18 ) && !Find( 19 ),
 		"Find: every other value -1..40 and 99 (CS weapons, grenades, armour, shield) -> nullptr" );
-	Check( tf_armoury::Count() == 7 && tf_armoury::At( 0 ).item == 10 && tf_armoury::At( 3 ).item == 29 && tf_armoury::At( 4 ).item == 20 && tf_armoury::At( 5 ).item == 7 && tf_armoury::At( 6 ).item == 21, "Count 7, At( 4 ) is item 20, At( 5 ) is item 7, At( 6 ) is item 21" );	// P12s (approved, D 8.1 row 5); P12r (approved, D 8.1 row 5)	// P12o-B (approved, D 8.1 row 7)
+	Check( tf_armoury::Count() == 8 && tf_armoury::At( 0 ).item == 10 && tf_armoury::At( 3 ).item == 29 && tf_armoury::At( 4 ).item == 20 && tf_armoury::At( 5 ).item == 7 && tf_armoury::At( 6 ).item == 21 && tf_armoury::At( 7 ).item == 0, "Count 8, At( 4 ) is item 20, At( 5 ) is item 7, At( 6 ) is item 21, At( 7 ) is item 0" );	// P13b (approved, D 8.1 row 4)	// P12s (approved, D 8.1 row 5); P12r (approved, D 8.1 row 5)	// P12o-B (approved, D 8.1 row 7)
 	const tf_weapon_registry::WeaponEntry *ra = tf_weapon_registry::FindByClassname( a->classname ), *rm = tf_weapon_registry::FindByClassname( m->classname ),
 		*ru = tf_weapon_registry::FindByClassname( u->classname ), *rc = tf_weapon_registry::FindByClassname( c->classname );
 	Check( ra && ra->weaponId == 18 && rm && rm->weaponId == 21 && ru && ru->weaponId == 16 && rc && rc->weaponId == 26,
@@ -1413,12 +1497,13 @@ static void TestWeaponClasses( void )
 	Check( sniperRows, "P12q classes: every sniper rifle has a scope row" );
 	Check( R::FindByCode( "hk-usp" )->weaponClass == WeaponClass::Pistol && R::FindByCode( "colt-python" )->weaponClass == WeaponClass::Pistol
 		&& R::FindByCode( "m3" )->weaponClass == WeaponClass::Shotgun && R::FindByCode( "famas-g2" )->weaponClass == WeaponClass::Rifle
-		&& R::FindByCode( "awp" )->weaponClass == WeaponClass::SniperRifle, "P12q classes: USP and Colt pistol, M3 shotgun, FAMAS rifle, AWP sniper rifle" );
+		&& R::FindByCode( "awp" )->weaponClass == WeaponClass::SniperRifle && R::FindByCode( "mp7" )->weaponClass == WeaponClass::SubmachineGun, "P12q classes: USP and Colt pistol, M3 shotgun, FAMAS rifle, AWP sniper rifle, MP7 submachine gun" );	// P13b (approved, D 8.1 row 5)
 	Check( HidesHipCrosshair( WeaponClass::SniperRifle ) && !HidesHipCrosshair( WeaponClass::MarksmanRifle ) && !HidesHipCrosshair( WeaponClass::Rifle )
-		&& !HidesHipCrosshair( WeaponClass::Pistol ) && !HidesHipCrosshair( WeaponClass::Shotgun ), "P12q classes: only SniperRifle hides the crosshair (a marksman rifle does not)" );
+		&& !HidesHipCrosshair( WeaponClass::Pistol ) && !HidesHipCrosshair( WeaponClass::Shotgun ) && !HidesHipCrosshair( WeaponClass::SubmachineGun ), "P12q classes: only SniperRifle hides the crosshair (a marksman rifle and a submachine gun do not)" );
 	Check( !strcmp( WeaponClassName( WeaponClass::Pistol ), "pistol" ) && !strcmp( WeaponClassName( WeaponClass::Shotgun ), "shotgun" ) && !strcmp( WeaponClassName( WeaponClass::Rifle ), "rifle" )
-		&& !strcmp( WeaponClassName( WeaponClass::MarksmanRifle ), "marksman-rifle" ) && !strcmp( WeaponClassName( WeaponClass::SniperRifle ), "sniper-rifle" ),
-		"P12q classes: the five class names" );
+		&& !strcmp( WeaponClassName( WeaponClass::MarksmanRifle ), "marksman-rifle" ) && !strcmp( WeaponClassName( WeaponClass::SniperRifle ), "sniper-rifle" )
+		&& !strcmp( WeaponClassName( WeaponClass::SubmachineGun ), "submachine-gun" ),
+		"P12q classes: the six class names" );
 	Check( !strcmp( WeaponClassName( (WeaponClass)99 ), "" ), "P12q classes: an out of range class has the empty name" );
 }
 
@@ -1504,6 +1589,7 @@ static void WeaponsSelfTest_f( void )
 	TestFamasG2();
 	TestAugA2();
 	TestAR10();
+	TestMP7();
 	TestWeaponClasses();
 	TestNetExtraRoundTrip();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
