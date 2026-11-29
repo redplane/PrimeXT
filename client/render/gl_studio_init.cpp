@@ -198,11 +198,14 @@ bool CStudioModelRenderer :: StudioSetEntity( cl_entity_t *pEnt )
 
 			RI->currentmodel = IEngineStudio.SetupPlayerModel( iPlayerIndex );
 
+			// P12z: the HL body hacks must not touch terror.mdl (its body 1 is the C4 backpack)
+			const bool isTerror = RI->currentmodel && !strcmp( RI->currentmodel->name, "models/player/terror/terror.mdl" );
+
 			// show highest resolution multiplayer model
-			if( CVAR_TO_BOOL( m_pCvarHiModels ) && RI->currentmodel != RI->currententity->model )
+			if( !isTerror && CVAR_TO_BOOL( m_pCvarHiModels ) && RI->currentmodel != RI->currententity->model )
 				RI->currententity->curstate.body = 255;
 
-			if( !( !developer_level && GET_MAX_CLIENTS() == 1 ) && ( RI->currentmodel == RI->currententity->model ))
+			if( !isTerror && !( !developer_level && GET_MAX_CLIENTS() == 1 ) && ( RI->currentmodel == RI->currententity->model ))
 				RI->currententity->curstate.body = 1; // force helmet
 		}
 	}

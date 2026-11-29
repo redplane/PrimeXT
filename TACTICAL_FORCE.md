@@ -526,3 +526,20 @@ A weapon never keeps its accuracy under sustained fire. Three properties on `CBa
 ## Free-for-all only (P13a, tf-base-50)
 
 Multiplayer is always free-for-all deathmatch (P13a); there is no team play. `mp_teamplay`, `mp_friendlyfire`, `mp_teamlist`, `mp_teamoverride` and `mp_defaultteam` and `CHalfLifeTeamplay` are removed; `InstallGameRules` returns `CHalfLifeRules` or `CHalfLifeMultiplay` and logs `TFGAMERULES rules=... deathmatch=...`. The `CGameRules` team virtuals, the `game_team_*` entities and the `TeamInfo`/`TeamNames`/`TeamScore` messages stay (inert).
+
+## Player model and animation sets (P12z, tf-base-51)
+
+Every player is drawn with the Counter-Strike `terror.mdl` (a third-party dev asset, never committed: `scripts\import-dev-assets.bat` installs it as `models/player/terror/terror.mdl`; the layout is CS's because the stock engine draws `models/player/<model key>/<model key>.mdl` in multiplayer, and in single-player when `developer` is set). If the file is missing, `ClientPrecache` logs `TFPLAYERMODEL missing ... fallback=models/player.mdl` and the game keeps the HL model (no `Host_Error`). `CBasePlayer::Spawn` uses `g_pszTfPlayerModel` and body 0 (`terror.mdl` body 1 is the C4 backpack; the renderer's "force helmet" body 1 now applies only to `models/player.mdl`); `TF_ForcePlayerModelKey` keeps the `model` userinfo key at `terror` (single-player and multiplayer, no team play since P13a).
+
+The third-person sequence set comes from the weapon class (`tf_player_anim::ForClass`, data in `game_shared/weapons/tf_player_anim.{h,cpp}`):
+
+| Class | Hip (aim, shoot, reload) | While aiming through the scope | Reload pose |
+|---|---|---|---|
+| Rifle, MarksmanRifle, SniperRifle | `ak47` | `rifle` | yes (`PLAYER_RELOAD`, `{ref,crouch}_reload_ak47`) |
+| Pistol, Shotgun | what the weapon deploys with (`onehanded`, `shotgun`) | same | no |
+
+"Aiming through the scope" is `CScopedWeaponContext::IsAimingScoped()` = zoomed (FOV 0 < f < 90) or the zoom resume is pending (the shouldered pose stays through the bolt cycle after a scoped shot; a reload, a holster or an unzoom returns to `ak47`). `CBasePlayer::CurrentAnimExtension()` recomputes it on every `SetAnimation` (called every frame from `PostThink`), so nothing is saved or networked; it logs `TFPANIM ext=<old>-><new> zoomed=<0|1>`. A missing sequence name is logged once (`TFPANIM missing seq=<name>`) and keeps the current sequence.
+
+Gait: `idle1`, `walk`, `run` (2D speed above 135), `crouchrun`, `crouch_idle`, `jump`/`longjump` (the legs play the jump while the arms keep the weapon); `terror.mdl` has no `deep_idle` and no bone controllers. CS's 9-way aim/shoot blends: `blending[0]` is the pitch (`angles.x * 3`), `blending[1]` the torso yaw column (`tf_player_anim::TorsoYawBlend( view yaw - gait yaw )`, centre 128), written in `StudioGaitFrameAdvance`.
+
+Dev self-test: `tf_player_anim_selftest` (class rows, resolver, gait, torso yaw, the scoped contexts, and the `terror.mdl` sequence table; SKIP when the model is not installed).

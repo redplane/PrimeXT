@@ -51,6 +51,7 @@
 #include "weapons/ar10.h"
 #include "beam.h"
 #include <algorithm>
+#include "weapons/tf_player_anim.h"
 #include <locale>
 
 extern DLL_GLOBAL ULONG		g_ulModelIndexPlayer;
@@ -62,13 +63,15 @@ extern void CopyToBodyQue( CBaseEntity *pCorpse );
 
 void LinkUserMessages();
 
+const char *g_pszTfPlayerModel = "models/player.mdl";	// P12z: set by ClientPrecache()
+
 /*
  * used by kill command and disconnect command
  * ROBIN: Moved here from player.cpp, to allow multiple player models
  */
 void set_suicide_frame(entvars_t* pev)
 {       
-	if (!FStrEq(STRING(pev->model), "models/player.mdl"))
+	if (!FStrEq(STRING(pev->model), g_pszTfPlayerModel) && !FStrEq(STRING(pev->model), "models/player.mdl"))
 		return; // allready gibbed
 
 //	pev->frame		= $deatha11;
@@ -202,6 +205,7 @@ void ClientPutInServer( edict_t *pEntity )
 
 	// Allocate a CBasePlayer for pev, and call spawn
 	pPlayer->Spawn() ;
+	TF_ForcePlayerModelKey( pPlayer );	// P12z
 
 	// Reset interpolation during first frame
 	pPlayer->pev->effects |= EF_NOINTERP;
@@ -644,6 +648,7 @@ void ClientUserInfoChanged( edict_t *pEntity, char *infobuffer )
 	}
 
 	g_pGameRules->ClientUserInfoChanged( GetClassPtr((CBasePlayer *)&pEntity->v), infobuffer );
+	TF_ForcePlayerModelKey( GetClassPtr((CBasePlayer *)&pEntity->v) );	// P12z
 }
 
 static int g_serveractive = 0;
@@ -898,7 +903,19 @@ void ClientPrecache( void )
 	PRECACHE_SOUND("player/pl_pain6.wav");
 	PRECACHE_SOUND("player/pl_pain7.wav");
 
-	PRECACHE_MODEL("models/player.mdl");
+	PRECACHE_MODEL("models/player.mdl");	// the fallback, and the HL corpse/monster model
+
+	// P12z: the Counter-Strike player model (a dev asset: installed by scripts\import-dev-assets.bat, never committed)
+	if( g_engfuncs.pfnGetFileSize( tf_player_anim::kPlayerModelPath ) > 0 )
+	{
+		PRECACHE_MODEL( tf_player_anim::kPlayerModelPath );
+		g_pszTfPlayerModel = tf_player_anim::kPlayerModelPath;
+	}
+	else
+	{
+		g_pszTfPlayerModel = "models/player.mdl";
+		ALERT( at_console, "TFPLAYERMODEL missing path=%s fallback=models/player.mdl\n", tf_player_anim::kPlayerModelPath );
+	}
 
 	// hud sounds
 

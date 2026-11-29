@@ -71,6 +71,8 @@ public:
 	virtual bool Deploy() { return true; };		// returns is deploy was successful	 
 	virtual bool CanHolster() { return true; };		// can this weapon be put away right nxow?
 	virtual void Holster();
+	virtual bool IsAimingScoped() const { return false; }	// P12z: the player is aiming through a scope (CScopedWeaponContext overrides)
+	const char *PlayerAnimExtension( const char *deployExt ) const;	// P12z: the third-person animation set, see tf_player_anim.h
 	virtual bool IsUseable();
 	virtual bool UsePredicting() { return true; }; // always true because weapon prediction enabled regardless of anything
 	// Tactical Force P11c: semi-automatic weapons fire once per trigger press (CS m_iShotsFired behaviour). P12i: derived from the firing mode.

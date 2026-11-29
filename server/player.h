@@ -61,7 +61,11 @@ typedef enum
 	PLAYER_SUPERJUMP,
 	PLAYER_DIE,
 	PLAYER_ATTACK1,
+	PLAYER_RELOAD,		// P12z: the third-person reload pose
 } PLAYER_ANIM;
+
+void TF_ForcePlayerModelKey( CBasePlayer *pl );	// P12z: the "model" userinfo key is always terror
+extern const char *g_pszTfPlayerModel;	// P12z: the model every player uses (terror.mdl, or models/player.mdl when it is not installed)
 
 #define MAX_ID_RANGE 2048
 #define SBAR_STRING_SIZE 128
@@ -266,8 +270,10 @@ public:
 
 	int Classify ( void );
 	void SetAnimation( PLAYER_ANIM playerAnim );
+	const char *CurrentAnimExtension();		// P12z: the animation set of the active weapon (ak47, or rifle while scoped)
 	void SetWeaponAnimType( const char *szExtention );
 	char m_szAnimExtention[32];
+	char m_szLastAnimExt[32];			// P12z: last value CurrentAnimExtension() returned (log only, not saved)
 
 	// custom player functions
 	virtual void ImpulseCommands( void );

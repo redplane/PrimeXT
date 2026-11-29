@@ -64,6 +64,11 @@ bool CScopedWeaponContext::IsZoomed() const
 	return tf_scope::IsZoomedFov( m_pLayer->GetPlayerFOV());
 }
 
+bool CScopedWeaponContext::IsAimingScoped() const
+{
+	return IsZoomed() || m_fResumeZoom != 0;
+}
+
 void CScopedWeaponContext::Holster()
 {
 	if( IsZoomed())
