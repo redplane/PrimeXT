@@ -25,6 +25,10 @@ float StepBlurAmount( float amount, bool zoomed, bool steady, float dt, float fa
 // amount (clamped to [0,1], NaN = 0) -> the pre-blurred level 0 .. kBlurLevels - 1 (rounded)
 int BlurLevel( float amount );
 
+// P12v (human 2026-11-30): the reticle sprite is never blurred. The pre-blurred level the reticle is drawn from, whatever the mask level
+// (the blur applies to the rest of the overlay only): always level 0, the sharp copy.
+constexpr int ReticleLevel( int /*maskLevel*/ ) { return 0; }
+
 // The blur size of the overlay as a fraction of the screen height: tapPx (pixels per tap at 1080 lines, table or dev value)
 // scales kReferenceSigmaPx / 1080. Non-positive or non-finite tap -> 0 (no blur).
 float SigmaFraction( float tapPx1080 );

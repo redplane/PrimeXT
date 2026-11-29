@@ -164,7 +164,8 @@ ReticleSet &EnsureReticle( const tf_scope::ScopeDef *scope, float tapPx )
 
 	const float sigmaFrac = scope_math::SigmaFraction( tapPx );
 	int minReticle = 255;	// the least alpha of a pixel that is opaque when sharp, over all levels (logged: the opacity floor)
-	// the reticle: the first frame of the sprite; the blurred copy is a gaussian of the same size relative to the screen height
+	// the reticle: the first frame of the sprite. P12v (human 2026-11-30): the reticle is never blurred, so only the sharp copy (level 0) is baked
+	// and DrawOverlay draws it whatever the mask level; the rest of the overlay (the round mask) keeps its blur levels
 	int len = 0;
 	byte *file = (byte *)LOAD_FILE( (char *)scope->reticleSprite, &len );
 	if( !file )
@@ -173,26 +174,21 @@ ReticleSet &EnsureReticle( const tf_scope::ScopeDef *scope, float tapPx )
 	}
 	else
 	{
-		static byte alpha[kReticleMax * kReticleMax], blurred[kReticleMax * kReticleMax], tmp[kReticleMax * kReticleMax];
+		static byte alpha[kReticleMax * kReticleMax];
 		static byte rgba[kReticleMax * kReticleMax * 4];
 		int w = 0, h = 0;
 		if( scope_math::DecodeSpriteAlpha( file, len, alpha, (int)sizeof( alpha ), w, h ))
 		{
-			scope_math::BlurAlpha( alpha, blurred, tmp, w, h, sigmaFrac * (float)h );
-			for( int level = 0; level < scope_math::kBlurLevels; level++ )
+			for( int i = 0; i < w * h; i++ )
 			{
-				const float t = (float)level / (float)( scope_math::kBlurLevels - 1 );
-				for( int i = 0; i < w * h; i++ )
-				{
-					rgba[i * 4 + 0] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 255;
-					rgba[i * 4 + 3] = scope_math::BlendBlurredAlpha( alpha[i], blurred[i], t );
-					if( alpha[i] == 255 && rgba[i * 4 + 3] < minReticle )
-						minReticle = rgba[i * 4 + 3];
-				}
-				char name[40];
-				Q_snprintf( name, sizeof( name ), "*tfscope_cross%d_%d", scope->weaponId, level );
-				r.h[level] = CREATE_TEXTURE( name, w, h, rgba, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
+				rgba[i * 4 + 0] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 255;
+				rgba[i * 4 + 3] = alpha[i];
+				if( alpha[i] == 255 && rgba[i * 4 + 3] < minReticle )
+					minReticle = rgba[i * 4 + 3];
 			}
+			char name[40];
+			Q_snprintf( name, sizeof( name ), "*tfscope_cross%d_%d", scope->weaponId, scope_math::ReticleLevel( 0 ));
+			r.h[scope_math::ReticleLevel( 0 )] = CREATE_TEXTURE( name, w, h, rgba, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
 		}
 		else
 			ALERT( at_aiconsole, "TFSCOPE reticle sprite %s could not be decoded\n", scope->reticleSprite );
@@ -346,10 +342,11 @@ void CHudSniperScope::DrawOverlay( float flTime )
 	SolidRect( lay.right, 0.0f, W, H );
 
 	// the reticle: a square the size of the scope square, centred, black
-	if( reticle.h[level].Initialized( ))
+	const int reticleLevel = scope_math::ReticleLevel( level );	// P12v: always the sharp copy
+	if( reticle.h[reticleLevel].Initialized( ))
 	{
 		const float s = scope_math::CrosshairSize( ScreenHeight ) * 0.5f;
-		GL_Bind( 0, reticle.h[level] );
+		GL_Bind( 0, reticle.h[reticleLevel] );
 		gEngfuncs.pTriAPI->Color4f( 0.0f, 0.0f, 0.0f, 1.0f );
 		gEngfuncs.pTriAPI->Begin( TRI_QUADS );
 		V( lay.cx - s, lay.cy - s, 0.0f, 0.0f );

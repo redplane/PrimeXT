@@ -422,6 +422,17 @@ static void TestCrosshairSprite( void )
 	Check( !DecodeSpriteAlpha( NULL, 100, a, 16, w, h ) && !DecodeSpriteAlpha( spr, (int)sizeof( spr ), NULL, 16, w, h ) && !DecodeSpriteAlpha( spr, 10, a, 16, w, h ),
 		"DecodeSpriteAlpha: nullptr and a too short file -> false" );
 	Check( !DecodeSpriteAlpha( spr, (int)sizeof( spr ) - 1, a, 16, w, h ), "DecodeSpriteAlpha: a truncated frame -> false" );
+
+	// P12v (human 2026-11-30): the reticle sprite is never blurred; only the mask keeps its levels
+	bool sharp = true;
+	for( int lvl = -2; lvl < kBlurLevels + 3; lvl++ )
+		sharp = sharp && ReticleLevel( lvl ) == 0;
+	Check( sharp && ReticleLevel( BlurLevel( 1.0f )) == 0 && ReticleLevel( BlurLevel( 0.5f )) == 0, "P12v ReticleLevel: the reticle is always drawn from level 0 (the sharp copy), whatever the blur amount" );
+	Check( BlurLevel( 1.0f ) == kBlurLevels - 1 && BlurLevel( 0.5f ) == 3, "P12v: the mask keeps all its blur levels (BlurLevel unchanged)" );
+	bool exact = true;
+	for( int v = 0; v < 256; v++ )
+		exact = exact && BlendBlurredAlpha( (unsigned char)v, (unsigned char)( 255 - v ), 0.0f ) == v;
+	Check( exact, "P12v: the sharp copy of a reticle texel is its sprite alpha, bit for bit, for every alpha 0 to 255" );
 	Check( !DecodeSpriteAlpha( spr, (int)sizeof( spr ), a, 3, w, h ), "DecodeSpriteAlpha: a frame larger than the capacity -> false" );
 	memcpy( t2, spr, sizeof( spr ));
 	t2[0] = 'X';

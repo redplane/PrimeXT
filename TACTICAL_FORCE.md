@@ -318,7 +318,7 @@ wall penetration (CS: 3; TF bullets stop at the first surface). One big rifle sh
   lines (human change 2026-11-29). The `v_` model is not drawn while zoomed (`CStudioModelRenderer::DrawViewModel`). The stock Half-Life crosshair and the dynamic crosshair are never drawn while the scope
   is shown (`VisState::scopeActive`), and not zoomed the AWP has no crosshair (`hipHidden`).
 - **Movement blur (mandatory; the scope only, human change 2026-11-29).** While zoomed and moving (in the air, on a ladder, or upright above 10 u/s; crouched on the ground is sharp) `scope_math::StepBlurAmount` fades an
-  amount over 0.15 s. Only the OVERLAY blurs: `kBlurLevels` (6) pre-blurred copies of the circle mask and of the reticle are baked once (a gaussian of about 5 px at 1080 lines, `scope_math::BlurAlpha`) and the copy for the
+  amount over 0.15 s. Only the OVERLAY blurs: `kBlurLevels` (6) pre-blurred copies of the circle mask are baked once (P12v, human 2026-11-30: the reticle sprite is NOT blurred; only its sharp copy is baked and `scope_math::ReticleLevel` always selects it) (a gaussian of about 5 px at 1080 lines, `scope_math::BlurAlpha`) and the copy for the
   current amount is drawn. The 3D world seen through the scope and the rest of the HUD are never blurred. It needs no shader and no setting, so no `gl_posteffects`, `hud_draw` or other cvar can turn it off,
   and it works on any renderer (the earlier full-screen `RenderScopeBlur` pass and its veil fallback were removed).
 - **Opacity floor (human change 2026-11-29).** While blurring, a pixel of the reticle that is drawn when sharp never goes below 0.25 opacity (`scope_math::kMinOpacity`, `BlendBlurredAlpha`); the black surround beyond
