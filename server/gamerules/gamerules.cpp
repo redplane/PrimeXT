@@ -22,7 +22,6 @@
 #include	"player.h"
 #include	"weapons.h"
 #include	"gamerules.h"
-#include	"teamplay_gamerules.h"
 #include	"skill.h"
 #include	"game.h"
 #include "user_messages.h"
@@ -34,7 +33,6 @@ extern edict_t *EntSelectSpawnPoint( CBaseEntity *pPlayer );
 DLL_GLOBAL CGameRules*	g_pGameRules = NULL;
 extern DLL_GLOBAL BOOL	g_fGameOver;
 
-int g_teamplay = 0;
 
 //=========================================================
 //=========================================================
@@ -341,32 +339,12 @@ CGameRules *InstallGameRules( void )
 
 	if ( !gpGlobals->deathmatch )
 	{
-		// generic half-life
-		g_teamplay = 0;
+		ALERT( at_console, "TFGAMERULES rules=singleplay deathmatch=%d\n", (int)gpGlobals->deathmatch );
 		return new CHalfLifeRules;
 	}
-	else
-	{
-		if ( teamplay.value > 0 )
-		{
-			// teamplay
 
-			g_teamplay = 1;
-			return new CHalfLifeTeamplay;
-		}
-		if ((int)gpGlobals->deathmatch == 1)
-		{
-			// vanilla deathmatch
-			g_teamplay = 0;
-			return new CHalfLifeMultiplay;
-		}
-		else
-		{
-			// vanilla deathmatch??
-			g_teamplay = 0;
-			return new CHalfLifeMultiplay;
-		}
-	}
+	ALERT( at_console, "TFGAMERULES rules=multiplay deathmatch=%d\n", (int)gpGlobals->deathmatch );
+	return new CHalfLifeMultiplay;
 }
 
 
