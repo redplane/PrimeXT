@@ -348,6 +348,9 @@ void W_Precache(void)
 	// Tactical Force (P13b): the HK MP7 and its 4.6x30mm ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_mp7" );
 	UTIL_PrecacheOther( "ammo_46x30" );
+	// Tactical Force (P13c): the FN P90 and its 5.7x28mm ammo box
+	UTIL_PrecacheOtherWeapon( "weapon_p90" );
+	UTIL_PrecacheOther( "ammo_57mm" );
 #ifdef TF_DEV_TESTS
 	UTIL_PrecacheOtherWeapon( "weapon_tf_devprimary" );	// P11d: dev-only dummy primary (never in a release build)
 #endif

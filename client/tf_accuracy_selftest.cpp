@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
+#include "weapons/p90.h"
 #include "weapons/tf_recoil.h"
 #include "seeded_random_generator.h"
 #include <math.h>
@@ -123,9 +124,9 @@ static void TestGetProfile( void )
 {
 	bool othersNull = true;
 	for( int i = 0; i < 32; i++ )
-		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA2 && i != WEAPON_AR10 && i != WEAPON_MP7 && GetProfile( i ) != NULL )	/* P13b: id 22 is the MP7 (NOT in D 8.1, flagged in the PR) */
+		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA2 && i != WEAPON_AR10 && i != WEAPON_MP7 && i != WEAPON_P90 && GetProfile( i ) != NULL )	/* P13b / P13c: ids 22 and 23 are the MP7 and the P90 (NOT in D 8.1, flagged in the PR) */
 			othersNull = false;
-	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 19 (AUG A2), 20 (AR-10), 21 (M3), 22 (MP7) and 26 (Colt Python)" );
+	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 19 (AUG A2), 20 (AR-10), 21 (M3), 22 (MP7), 23 (P90) and 26 (Colt Python)" );
 	const Profile *usp = GetProfile( WEAPON_HKUSP );
 	Check( usp && usp->kind == ProfileKind::Pistol && !strcmp( usp->csName, "USP" ), "GetProfile 16 -> the USP, Pistol archetype" );
 	Check( GetProfile( -1 ) == NULL && GetProfile( MAX_WEAPONS ) == NULL, "GetProfile -1 and MAX_WEAPONS -> nullptr" );
@@ -1098,6 +1099,57 @@ static void TestMP7Profile( void )
 		"P13b SustainedFor( MP7 ) -> the defaults (min 70, drop 1, stable 1.5 s)" );
 }
 
+// P13c: the FN P90 profile (Rifle archetype with no offsets, the CS P90 formula, [RGD] wpn_p90.cpp:73-84, :95-98)
+static void TestP90Profile( void )
+{
+	const Profile *p = GetProfile( WEAPON_P90 );
+	Check( p && p->kind == ProfileKind::Rifle && !strcmp( p->csName, "P90" ) && p->rifle.accRest == 0.2f && p->rifle.accBase == 0.45f && p->rifle.accDivisor == 175.0f
+		&& p->rifle.accMax == 1.0f && p->rifle.exponent == 2 && p->decayDelay == 0.4f && p->decayStep == 0.0225f && p->shotsCap == 15, "P13c GetProfile 23 -> the P90, Rifle archetype with the CS numbers (rest 0.2, 0.45 + k^2 / 175, max 1.0, decay 0.4 s / 0.0225 s, cap 15)" );
+	if( !p )
+		return;
+	const Profile &m = *p;
+	const FireMode P = FireMode::Primary;
+	const float expect[] = { 0.009f, 0.02051f, 0.02128f, 0.02256f, 0.02436f, 0.02668f, 0.02951f, 0.03285f, 0.03671f, 0.04108f, 0.045f, 0.045f };
+	State s;
+	ResetState( m, s );
+	bool ok = true;
+	for( int i = 0; i < 12; i++ )
+	{
+		if( !Near( NextSpread( m, P, s, STILL ), expect[i], 0.00002f ))
+			ok = false;
+		s.shots = i + 1 > 15 ? 15 : i + 1;
+		s.age = 0.0f;
+	}
+	Check( ok, "P13c P90 standing spread by shot 0..11: 0.009 at rest (acc 0.2), 0.0205 .. 0.0411, then 0.045 (acc capped at 1.0)" );
+	s.shots = 15; s.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, AIR ), 0.3f ) && Near( NextSpread( m, P, s, RUN ), 0.115f ) && Near( NextSpread( m, P, s, DUCK ), 0.045f ) && Near( NextSpread( m, P, s, STILL ), 0.045f ),
+		"P13c P90 maximum: air 0.3, moving 0.115 (at 250 u/s or more), ducking and standing 0.045 (CS has no ducking term)" );
+	const Movement WALK125 = { true, false, 125.0f };
+	Check( Near( NextSpread( m, P, s, WALK125 ), 0.045f + ( 0.115f - 0.045f ) * ( 124.0f / 249.0f ), 1e-5f ), "P13c P90 125 u/s: the linear speed blend of the Rifle kind (not the CS step above 170 u/s)" );
+	s.shots = 0; s.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, AIR ), 0.06f ) && Near( NextSpread( m, P, s, RUN ), 0.023f ), "P13c P90 rested: air 0.06, moving 0.023 (acc 0.2)" );
+	State k;
+	ResetState( m, k );
+	s.shots = 5; s.age = 0.4f + 0.0225f * 2.0f + 0.001f;
+	k.shots = 3; k.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, STILL ), NextSpread( m, P, k, STILL ), 1e-6f ), "P13c P90 decay: 5 shots, 0.4 s + two steps later -> counted as 3 shots" );
+	s.shots = 40; s.age = 0.0f;
+	k.shots = 15; k.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, STILL ), NextSpread( m, P, k, STILL ), 1e-6f ) && Near( NextSpread( m, P, s, STILL ), 0.045f ), "P13c P90 cap: 40 counted shots give the 15 shot spread (0.045)" );
+	bool same = true;
+	for( int shots = 0; shots <= 15; shots++ )
+		for( const Movement &mv : { STILL, DUCK, RUN, AIR } )
+		{
+			State b;
+			ResetState( m, b );
+			b.shots = shots; b.age = 0.0f;
+			same = same && Near( NextSpread( m, FireMode::Secondary, b, mv ), NextSpread( m, P, b, mv ), 1e-7f ) && Near( ModeForTrigger( m, 2 ) == FireMode::Secondary ? NextSpread( m, FireMode::Secondary, b, mv ) : 0.0f, NextSpread( m, P, b, mv ), 1e-7f );
+		}
+	Check( same, "P13c P90: Full-Auto (Secondary) and Semi (Primary) share one cone in every tier and at every shot count" );
+	const Sustained su = SustainedFor( WEAPON_P90 );
+	Check( su.minAccuracy == kDefaultMinAccuracy && su.drop == kDefaultAccuracyDrop && su.stableTime == kDefaultAccuracyStableTime && su.burstDrop == kDefaultAccuracyDrop, "P13c SustainedFor( P90 ) -> the defaults (min 70, drop 1, stable 1.5 s)" );
+}
+
 // P12s: the CS SG550 kick ([RGD] wpn_sg550.cpp:196-199, retail branch)
 static void TestCsSniperPunch( void )
 {
@@ -1390,6 +1442,7 @@ static void AccuracySelfTest_f( void )
 	TestCsKickBack();
 	TestAR10Profile();
 	TestMP7Profile();
+	TestP90Profile();
 	TestCsSniperPunch();
 	TestSustained();	// P12u
 	gEngfuncs.Con_Printf( "tf_accuracy_selftest: %d passed, %d failed\n", g_passed, g_failed );

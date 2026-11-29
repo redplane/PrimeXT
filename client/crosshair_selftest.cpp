@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
+#include "weapons/p90.h"
 #include "weapons/tf_scope.h"
 #include <math.h>
 #include <string.h>
@@ -417,6 +418,32 @@ static void TestMP7Crosshair( void )
 	s.movement.onGround = true; s.movement.ducking = false; s.movement.speed2D = 250.0f;
 	s.state.shots = 10;
 	Check( LocalNextSpread( s, 1.0 ) > firing, "P13b MP7 crosshair: running widens it" );
+}
+
+// P13c: the FN P90 crosshair: shown while not zoomed, the Spread gap model opens on shots and recovers
+static void TestP90Crosshair( void )
+{
+	VisState ok = { true, true, false, false, false, false, true, false, false };
+	Check( !tf_scope::GetScope( WEAPON_P90 ) && ComputeVisibility( ok ) == Visibility::Dynamic, "P13c P90 crosshair: no scope row, not hidden -> the dynamic crosshair" );
+	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_P90 );
+	Check( a && a->kind == tf_accuracy::ProfileKind::Rifle && a->crosshair.gap == tf_accuracy::CrosshairGap::Spread, "P13c P90 crosshair: a Rifle profile with the Spread gap model" );
+	if( !a )
+		return;
+	LocalAccuracySample s = Sample( WEAPON_P90, true, 0, 0, 1.0, 0.0f );
+	s.profile = a;
+	tf_accuracy::ResetState( *a, s.state );
+	s.movement = STILL;
+	s.triggerMode = 2;
+	const float rest = LocalNextSpread( s, 1.0 );
+	s.state.shots = 10;
+	s.state.age = 0.0f;
+	const float firing = LocalNextSpread( s, 1.0 );
+	const float recovered = LocalNextSpread( s, 1.0 + 0.4 + 0.0225 * 10.0 + 0.01 );
+	Check( Near( rest, 0.009f, 1e-5f ) && Near( firing, 0.045f, 1e-5f ) && firing > rest, "P13c P90 crosshair: rest 0.009, ten shots open it to 0.045" );
+	Check( Near( recovered, 0.009f, 1e-5f ), "P13c P90 crosshair: after 0.4 s + ten steps with no shot it closes to the rest value again" );
+	s.movement.onGround = true; s.movement.ducking = false; s.movement.speed2D = 250.0f;
+	s.state.shots = 10;
+	Check( LocalNextSpread( s, 1.0 ) > firing, "P13c P90 crosshair: running widens it" );
 }
 
 // P12o-B: the FAMAS G2 crosshair (Rifle profile, Spread gap model): the firing mode picks the cone, a burst counts three shots
@@ -960,6 +987,7 @@ static void Crosshair_SelfTest_f( void )
 	TestAugCrosshair();
 	TestAR10Crosshair();
 	TestMP7Crosshair();
+	TestP90Crosshair();
 	TestMovingAndFiring();
 	TestHostileValues();
 	TestGapModelSanitize();

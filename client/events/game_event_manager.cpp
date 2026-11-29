@@ -24,6 +24,7 @@ GNU General Public License for more details.
 #include "auga2_fire_event.h"
 #include "ar10_fire_event.h"
 #include "mp7_fire_event.h"
+#include "p90_fire_event.h"
 #include "coltpython_fire_event.h"
 #include "awp_fire_event.h"
 #include "scope_zoom_event.h"
@@ -45,6 +46,7 @@ CGameEventManager::CGameEventManager()
 	RegisterAugA2Events();
 	RegisterAR10Events();
 	RegisterMP7Events();
+	RegisterP90Events();
 	RegisterFireModeEvents();
 	RegisterScopeEvents();
 }
@@ -85,6 +87,14 @@ void CGameEventManager::RegisterMP7Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("mp7"), [](event_args_s *args) {
 		CMP7FireEvent event(args);
+		event.Execute();
+	});
+}
+
+void CGameEventManager::RegisterP90Events()
+{
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("p90"), [](event_args_s *args) {
+		CP90FireEvent event(args);
 		event.Execute();
 	});
 }
