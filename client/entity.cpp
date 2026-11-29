@@ -23,6 +23,7 @@
 #include "gl_rpart.h"
 #include "exportdef.h"
 #include "tf_delayed_shells.h"
+#include "tf_back_weapon_draw.h"
 
 void Game_AddObjects( void );
 
@@ -273,6 +274,8 @@ void DLLEXPORT HUD_CreateEntities( void )
 	//GetClientVoiceMgr()->CreateEntities();
 
 	tf_delayed_shells::Process( gEngfuncs.GetClientTime());	// P11o: spawn the shells that are due (AWP, 0.55 s after the shot)
+
+	TF_BackWeapon_CreateEntities();	// P13e: the primary weapon on the back of every player that does not hold it
 
 	// used to draw legs
 	HUD_AddEntity( ET_PLAYER, GET_LOCAL_PLAYER(), GET_LOCAL_PLAYER()->model->name );

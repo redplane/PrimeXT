@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
+#include "tf_back_weapon_draw.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
@@ -191,6 +192,32 @@ bool AllExist( const studiohdr_t *hdr, const char *const *acts, int nActs, const
 	return all;
 }
 
+// P13e: the anchor bone of the back weapon in terror.mdl: "Bomb" (the C4 backpack, child of "Bip01 Spine2"); the fallback chain on a header without it
+void TestBackAnchor( void )
+{
+	int len = 0;
+	byte *file = gEngfuncs.COM_LoadFile( kPlayerModelPath, 5, &len );
+	if( !file )
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP TestBackAnchor: %s is not installed (run scripts\\import-dev-assets.bat)\n", kPlayerModelPath );
+		return;
+	}
+	const studiohdr_t *hdr = (const studiohdr_t *)file;
+	const mstudiobone_t *bones = (const mstudiobone_t *)( file + hdr->boneindex );
+	const char *name = NULL;
+	const int idx = TF_BackWeapon_FindAnchorBone( hdr, &name );
+	Check( idx >= 0 && name && !strcmp( name, "Bomb" ) && !strcmp( bones[idx].name, "Bomb" ), "terror.mdl (P13e): the anchor bone is Bomb" );
+	Check( idx >= 0 && bones[idx].parent >= 0 && !strcmp( bones[bones[idx].parent].name, "Bip01 Spine2" ), "terror.mdl (P13e): Bomb hangs on Bip01 Spine2" );
+	Check( FindSeq( hdr, "idle1" ) >= 0 || FindSeq( hdr, "ref_aim_ak47" ) >= 0, "terror.mdl (P13e): sanity, the model has sequences" );
+	// a header cut so that the first bones are not found: the lookup returns -1 for a null header and an empty bone list
+	Check( TF_BackWeapon_FindAnchorBone( NULL, &name ) == -1 && name == NULL, "FindAnchorBone( NULL ) -> -1 and no name" );
+	studiohdr_t copy = *hdr;
+	copy.numbones = 0;
+	Check( TF_BackWeapon_FindAnchorBone( &copy, &name ) == -1, "FindAnchorBone( a header with no bones ) -> -1" );
+	gEngfuncs.COM_FreeFile( file );
+}
+
 void TestModelSequences( void )
 {
 	int len = 0;
@@ -248,6 +275,7 @@ void PlayerAnimSelfTest_f( void )
 	TestScopedAim();
 	TestSubmachineGunRow();
 	TestModelSequences();
+	TestBackAnchor();
 	gEngfuncs.Con_Printf( "tf_player_anim_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }
 }

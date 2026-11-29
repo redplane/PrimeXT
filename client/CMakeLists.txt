@@ -34,6 +34,7 @@ list(APPEND CLDLL_SOURCES
 	"hud_style_selftest.cpp"
 	"hud_panels_selftest.cpp"
 	"tf_delayed_shells.cpp"
+	"tf_back_weapon_draw.cpp"
 	"crosshair_math.cpp"
 	"crosshair_selftest.cpp"
 	"tf_accuracy_selftest.cpp"

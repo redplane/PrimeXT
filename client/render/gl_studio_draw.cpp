@@ -33,6 +33,7 @@ GNU General Public License for more details.
 #include "gl_cvars.h"
 #include "visualizer/debug_visualizer.h"
 #include "hud_sniper_scope.h"
+#include "tf_back_weapon_draw.h"
 
 #define LIGHT_INTERP_UPDATE	0.1f
 #define LIGHT_INTERP_FACTOR	(1.0f / LIGHT_INTERP_UPDATE)
@@ -2386,6 +2387,54 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 			if( parent != NULL && parent->modelhandle != INVALID_HANDLE )
 			{
 				ModelInstance_t *inst = &m_ModelInstances[parent->modelhandle];
+
+				// TF (P13e): the back weapon. The w_ model of a carried primary hangs on an anchor bone of the player (terror.mdl "Bomb"): the root matrix is the
+				// parent's bone matrix times the weapon's placement, and the model's own bones (sequence 0) are set up from it. A plain merge would find no bone of
+				// the same name and leave the model at the player's feet.
+				if( TF_BackWeapon_IsBackEntity( RI->currententity ))
+				{
+					// the same rule as the body of the local player: no weapon in the first person view, but in the other passes (shadows, mirrors)
+					if( RP_NORMALPASS() && RP_LOCALCLIENT( parent ) && !FBitSet( RI->params, RP_THIRDPERSON ))
+						return;
+
+					// the parent's bones of this frame (players come first in the visible list, so they are computed before this entity)
+					if( inst->cached_frame != tr.realframecount || parent->model == NULL || parent->model->type != mod_studio )
+						return;
+
+					studiohdr_t *phdr = (studiohdr_t *)IEngineStudio.Mod_Extradata( parent->model );
+					static model_t *s_anchorModel = NULL;
+					static int s_anchorBone = -1;
+					if( s_anchorModel != parent->model )
+					{
+						const char *name = NULL;
+						s_anchorModel = parent->model;
+						s_anchorBone = TF_BackWeapon_FindAnchorBone( phdr, &name );
+						ALERT( at_aiconsole, "TFBACK anchor model=%s bone=%s (%d)\n", parent->model->name, name ? name : "none", s_anchorBone );
+					}
+					if( s_anchorBone < 0 || s_anchorBone >= phdr->numbones )
+						return;
+
+					float ofs[3], ang[3];
+					TF_BackWeapon_GetPlacement( RI->currententity, ofs, ang );
+					matrix3x4 placement( Vector( ofs[0], ofs[1], ofs[2] ), Vector( ang[0], ang[1], ang[2] ), Vector( 1.0f, 1.0f, 1.0f ));
+					m_pModelInstance->m_protationmatrix = inst->m_pbones[s_anchorBone].ConcatTransforms( placement );
+					if( gEngfuncs.pfnGetCvarFloat( "tf_backweapon_debug" ) >= 2.0f )
+					{
+						static float s_dbgTime = 0.0f;
+						if( tr.time - s_dbgTime > 1.0f )
+						{
+							s_dbgTime = tr.time;
+							const matrix3x4 &am = inst->m_pbones[s_anchorBone];
+							Vector o = am.GetOrigin() - parent->origin;
+							ALERT( at_console, "TFBACK anchor: origin-player=(%.1f %.1f %.1f) fwd=(%.2f %.2f %.2f) right=(%.2f %.2f %.2f) up=(%.2f %.2f %.2f) playerYaw=%.1f\n", o.x, o.y, o.z,
+								am.GetForward().x, am.GetForward().y, am.GetForward().z, am.GetRight().x, am.GetRight().y, am.GetRight().z, am.GetUp().x, am.GetUp().y, am.GetUp().z, parent->angles.y );
+						}
+					}
+
+					StudioSetupBones(); // the model's own bones from the new root (the bone cache compares the root, so a moving player recomputes them)
+				}
+				else
+				{
 				StudioMergeBones( m_pModelInstance->m_protationmatrix, m_pModelInstance->m_pbones, inst->m_pbones, RI->currentmodel, parent->model );
 
 				mposetobone_t *m = m_pModelInstance->m_pModel->poseToBone;
@@ -2410,9 +2459,12 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 						m_pModelInstance->m_studiopos[i] = m_pModelInstance->m_pbones[i].GetOrigin();
 					}
 				}
+				}
 			}
 			else
 			{
+				if( TF_BackWeapon_IsBackEntity( RI->currententity ))
+					return; // P13e: the player has no model instance yet (not drawn this frame): nothing to hang the weapon on, no error
 				ALERT( at_error, "FollowEntity: %i with model %s has missed parent!\n",
 				RI->currententity->index, RI->currentmodel->name );
 				return;

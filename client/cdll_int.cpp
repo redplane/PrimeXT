@@ -35,6 +35,7 @@
 #include "filesystem_utils.h"
 #include "build_info.h"
 #include "visualizer/debug_visualizer.h"
+#include "tf_back_weapon_draw.h"
 #include <memory>
 
 int developer_level;
@@ -173,6 +174,7 @@ extern "C" int DLLEXPORT HUD_VidInit( void )
 {
 	gHUD.VidInit();
 	R_VidInit();
+	TF_BackWeapon_VidInit();	// P13e: after R_VidInit, which resets the model instances
 	g_ImGuiManager.VidInitialize();
 	return 1;
 }
@@ -190,6 +192,7 @@ void DLLEXPORT HUD_Init( void )
 {
 	InitInput();
 	gHUD.Init();
+	TF_BackWeapon_Init();	// P13e
 
 	if (g_fRenderInitialized)
 		GL_Init();
