@@ -285,7 +285,7 @@ public:
 	bool TF_GiveWeapon( const tf_weapon_registry::WeaponEntry &entry );	// P11j: the TF give path; false (with a console message) if refused
 	bool TF_GiveNewItem( const char *classname );	// P12e: GiveNamedItem that reports whether anything was taken (weapon or reserve); a refused leftover is removed
 	// P11d: packs one weapon (and optionally the reserve ammo of its type) into its own weaponbox, shared by G and the death drop
-	class CWeaponBox *TF_DropWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, const Vector &velocity, bool packReserveAmmo );
+	class CWeaponBox *TF_DropWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, const Vector &velocity );
 	BOOL HasPlayerItem( CBasePlayerItem *pCheckItem );
 	BOOL HasNamedPlayerItem( const char *pszItemName );
 	BOOL HasWeapons( void );// do I have ANY weapons?

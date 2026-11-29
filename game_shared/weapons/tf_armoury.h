@@ -26,7 +26,7 @@ const ItemMap *Find( int item );	// nullptr = not a TF item (removed at map load
 int Count( void );
 const ItemMap &At( int index );
 
-int SanitizeCount( int count );		// count <= 0 (0, negative, missing) -> 1; otherwise unchanged
+constexpr int kQuantity = 1;	// P12m (human 2026-11-29): one armoury = one item; the map's "count" key is ignored
 
 enum class TouchResult { TakeWeapon = 0, TakeAmmo = 1, RefuseSlotFull = 2, RefuseAtCap = 3, Empty = 4 };
 // remaining = items left; sameClassHeld = the player carries this weapon class; otherClassInSlot = other classes in its HUD

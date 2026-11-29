@@ -1,5 +1,5 @@
 /*
-tf_magazines.cpp - Tactical Force P12c: DefaultMagazines (see tf_magazines.h)
+tf_carry.cpp - Tactical Force P12m: DefaultCarry (see tf_carry.h)
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -7,36 +7,39 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 
-#include "weapons/tf_magazines.h"
+#include "weapons/tf_carry.h"
+#include "weapons/hk_usp.h"
+#include "weapons/colt_python.h"
 #include "weapons/awp.h"
+#include "weapons/m3.h"
 #include "weapons/tf_loadout.h"
+#ifdef TF_DEV_TESTS
+#include "weapons/tf_dev_primary.h"
+#endif
 
-namespace tf_magazines
+namespace tf_carry
 {
 namespace
 {
-struct Row { int weaponId; int magazines; };
-// one row per exception to kDefaultMagazines
+struct Row { int weaponId; int carry; };
+// one row per weapon
 constexpr Row kRows[] = {
-	{ WEAPON_AWP, AWP_DEFAULT_MAGAZINES },
+	{ WEAPON_HKUSP, HKUSP_DEFAULT_CARRY },
+	{ WEAPON_COLTPYTHON, COLTPYTHON_DEFAULT_CARRY },
+	{ WEAPON_AWP, AWP_DEFAULT_CARRY },
+	{ WEAPON_M3, M3_DEFAULT_CARRY },
+#ifdef TF_DEV_TESTS
+	{ WEAPON_TF_DEVPRIMARY, HKUSP_DEFAULT_CARRY },	// a USP in the primary slot
+#endif
 };
 }
 
-int DefaultMagazinesFor( int weaponId )
+int DefaultCarryFor( int weaponId )
 {
 	for( const Row &r : kRows )
 		if( r.weaponId == weaponId )
-			return r.magazines;
-	return kDefaultMagazines;
-}
-
-int ReserveFor( int magazineSize, int magazines )
-{
-	if( magazineSize < 1 || magazines < 1 )
-		return 0;
-	// 64-bit product: no overflow for absurd inputs
-	const long long total = (long long)magazineSize * (long long)magazines;
-	return total > kMaxReserve ? kMaxReserve : (int)total;
+			return r.carry;
+	return 0;
 }
 
 int CappedAdd( int wanted, int reserveNow, int maxCarry )
@@ -47,17 +50,22 @@ int CappedAdd( int wanted, int reserveNow, int maxCarry )
 	return wanted < room ? wanted : room;
 }
 
-Grant ForNewWeapon( int magazineSize, int magazines, int reserveNow, int maxCarry )
+namespace
+{
+int Wanted( int defaultCarry ) { return defaultCarry > kMaxReserve ? kMaxReserve : defaultCarry; }
+}
+
+Grant ForNewWeapon( int magazineSize, int defaultCarry, int reserveNow, int maxCarry )
 {
 	Grant g;
 	g.loaded = magazineSize > 0 ? magazineSize : 0;
-	g.reserveAdded = CappedAdd( ReserveFor( magazineSize, magazines ), reserveNow, maxCarry );
+	g.reserveAdded = CappedAdd( Wanted( defaultCarry ), reserveNow, maxCarry );
 	return g;
 }
 
-int ForDuplicate( int magazineSize, int magazines, int reserveNow, int maxCarry )
+int ForDuplicate( int defaultCarry, int reserveNow, int maxCarry )
 {
-	return CappedAdd( ReserveFor( magazineSize, magazines ), reserveNow, maxCarry );
+	return CappedAdd( Wanted( defaultCarry ), reserveNow, maxCarry );
 }
 
 PickupKind DecidePickup( int itemSlot, int otherClassInSlot, bool sameClassHeld, bool isNewWeapon )

@@ -27,7 +27,7 @@
 #include	"game.h"
 #include "user_messages.h"
 #include "weapons/tf_loadout.h"
-#include "weapons/tf_magazines.h"
+#include "weapons/tf_carry.h"
 
 extern edict_t *EntSelectSpawnPoint( CBaseEntity *pPlayer );
 
@@ -84,7 +84,7 @@ BOOL CGameRules::CanHavePlayerItem( CBasePlayer *pPlayer, CBasePlayerItem *pWeap
 	if ( pPlayer->pev->deadflag != DEAD_NO )
 		return FALSE;
 
-	// P11d + P12c: at most one weapon per slot (tf_loadout slot rules), and a NEW duplicate of a held weapon brings its
+	// P11d + P12c (P12m: tf_carry): at most one weapon per slot (tf_loadout slot rules), and a NEW duplicate of a held weapon brings its
 	// reserve only (D4). The slot is the HUD slot (ItemInfo::iSlot), not the server item-list index. A dropped duplicate
 	// (m_iDefaultAmmo == 0) and a different weapon in the slot stay refused (F11.4 unchanged).
 	{
@@ -94,15 +94,15 @@ BOOL CGameRules::CanHavePlayerItem( CBasePlayer *pPlayer, CBasePlayerItem *pWeap
 		CBasePlayerWeapon *pGun = (CBasePlayerWeapon *)pWeapon->GetWeaponPtr();
 		const bool bNew = pGun && pGun->m_pWeaponContext && pGun->m_pWeaponContext->m_iDefaultAmmo > 0;
 		const int iInSlot = pPlayer->TF_CountItemsInSlot( iNewSlot, NULL, 0, pWeapon ) - ( bSameHeld ? 1 : 0 );	// P11j: shared with give
-		const tf_magazines::PickupKind kind = tf_magazines::DecidePickup( iNewSlot, iInSlot, bSameHeld, bNew );
+		const tf_carry::PickupKind kind = tf_carry::DecidePickup( iNewSlot, iInSlot, bSameHeld, bNew );
 
-		if ( kind == tf_magazines::PickupKind::Refuse )
+		if ( kind == tf_carry::PickupKind::Refuse )
 		{
 			static float s_flNextLog = 0;	// a refused weapon is touched every frame: log it once a second
 			if ( gpGlobals->time >= s_flNextLog )
 			{
 				s_flNextLog = gpGlobals->time + 1.0f;
-				ALERT( at_aiconsole, "TFDROP slot %d: %s refused (%s)\n", iNewSlot, STRING( pWeapon->pev->classname ), tf_magazines::PickupKindName( kind ));
+				ALERT( at_aiconsole, "TFDROP slot %d: %s refused (%s)\n", iNewSlot, STRING( pWeapon->pev->classname ), tf_carry::PickupKindName( kind ));
 			}
 			return FALSE;
 		}

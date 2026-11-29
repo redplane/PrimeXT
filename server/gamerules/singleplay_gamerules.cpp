@@ -21,6 +21,7 @@
 #include	"player.h"
 #include	"weapons.h"
 #include	"gamerules.h"
+#include "weapons/tf_loadout.h"
 #include	"skill.h"
 #include	"items.h"
 #include "user_messages.h"
@@ -67,18 +68,11 @@ BOOL CHalfLifeRules::IsCoOp( void )
 //=========================================================
 BOOL CHalfLifeRules::FShouldSwitchWeapon( CBasePlayer *pPlayer, CBasePlayerItem *pWeapon )
 {
-	if ( !pPlayer->m_pActiveItem )
-	{
-		// player doesn't have an active item!
-		return TRUE;
-	}
-
-	if ( !pPlayer->m_pActiveItem->CanHolster() )
-	{
-		return FALSE;
-	}
-
-	return TRUE;
+	// P12m (human 2026-11-29): picking a weapon up never switches away from the weapon in hand (tf_loadout)
+	const bool bDeploy = tf_loadout::ShouldDeployOnPickup( pPlayer->m_pActiveItem != NULL, pWeapon->CanDeploy() ? true : false );
+	if ( !bDeploy && pPlayer->m_pActiveItem )
+		ALERT( at_aiconsole, "TFPICKUP %s added, still holding %s (no auto-switch)\n", STRING( pWeapon->pev->classname ), STRING( pPlayer->m_pActiveItem->pev->classname ));
+	return bDeploy ? TRUE : FALSE;
 }
 
 //=========================================================

@@ -17,12 +17,15 @@ namespace
 // .45 ACP: [RGD] weapontype.h MAX_AMMO_45ACP 100 (:256), AMMO_45ACP_BUY 12 (:308); ammo entity ammo_45acp (ammo.cpp:165-178)
 const AmmoType kTypes[] = {
 	{ 16, "45acp", ".45 ACP", 100, "ammo_45acp", 12, TF_AMMO_MODEL( "45acp" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "45acp" ), "45ACP" },
-	// .357 Magnum (P11i): carry 36 and box 6 = HL _357_MAX_CARRY / AMMO_357BOX_GIVE (six full cylinders); no CS ammo name
-	{ 17, "357mag", ".357 Magnum", 36, "ammo_357mag", 6, TF_AMMO_MODEL( "357mag" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "357mag" ), "" },
+	// .357 Magnum (P11i): box 6 = AMMO_357BOX_GIVE (six full cylinders); no CS ammo name
+	// P12m (human 2026-11-29): MaxCarry 60
+	{ 17, "357mag", ".357 Magnum", 60, "ammo_357mag", 6, TF_AMMO_MODEL( "357mag" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "357mag" ), "" },
 	// .338 Lapua Magnum (P11o): [RGD] weapontype.h MAX_AMMO_338MAGNUM 30, AMMO_338MAG_BUY 10; the CS ammo name is 338Magnum
-	{ 18, "338mag", ".338 Lapua Magnum", 30, "ammo_338mag", 10, TF_AMMO_MODEL( "338mag" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "338mag" ), "338Magnum" },
-	// 12-gauge (P12d): carry 40 = 8 x DefaultMagazines 5 (CS MAX_AMMO_BUCKSHOT 32 would cut the reserve, OQ-M12); box 8 = [RGD] AMMO_BUCKSHOT_BUY
-	{ 19, "12gauge", "12-gauge", 40, "ammo_12gauge", 8, TF_AMMO_MODEL( "12gauge" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "12gauge" ), "buckshot" },
+	// P12m (human 2026-11-29): MaxCarry 60
+	{ 18, "338mag", ".338 Lapua Magnum", 60, "ammo_338mag", 10, TF_AMMO_MODEL( "338mag" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "338mag" ), "338Magnum" },
+	// 12-gauge (P12d): box 8 = [RGD] AMMO_BUCKSHOT_BUY
+	// P12m (human 2026-11-29): MaxCarry 64
+	{ 19, "12gauge", "12-gauge", 64, "ammo_12gauge", 8, TF_AMMO_MODEL( "12gauge" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "12gauge" ), "buckshot" },
 };
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }

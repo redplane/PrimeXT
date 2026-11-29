@@ -15,7 +15,7 @@ GNU General Public License for more details.
 
 #include "weapon_context.h"
 #include "weapons/tf_semiauto.h"
-#include "weapons/tf_magazines.h"
+#include "weapons/tf_carry.h"
 #include "weapons/tf_weapon_registry.h"
 #include <cmath>
 #include <utility>
@@ -420,7 +420,7 @@ int	CBaseWeaponContext::iMaxAmmo2() 			{ return CBaseWeaponContext::ItemInfoArra
 const char *CBaseWeaponContext::pszName() 		{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].pszName; }
 int	CBaseWeaponContext::iMaxClip() 				{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].iMaxClip; }
 int	CBaseWeaponContext::iWeight() 				{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].iWeight; }
-int CBaseWeaponContext::DefaultMagazines() const { return tf_magazines::DefaultMagazinesFor( m_iId ); }
+int CBaseWeaponContext::DefaultCarry() const { return tf_carry::DefaultCarryFor( m_iId ); }
 int CBaseWeaponContext::iFlags() 				{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].iFlags; }
 
 

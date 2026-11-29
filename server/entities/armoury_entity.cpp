@@ -1,7 +1,7 @@
 /*
 armoury_entity.cpp - Tactical Force P12e: armoury_entity on Counter-Strike maps
 Item 10 -> weapon_awp, 11 -> weapon_m3, 25 -> weapon_hkusp, 29 -> weapon_coltpython (see game_shared/weapons/tf_armoury.h).
-Any other item is removed at map load (one summary line per map). Each pick-up takes one of `count` (default 1); at zero the
+Any other item is removed at map load (one summary line per map). One pick-up uses an armoury up (P12m: quantity 1, the `count` key is ignored); then the
 model is hidden. There is no respawn: a map restart re-creates the entities from the BSP.
 
 This program is free software: you can redistribute it and/or modify
@@ -32,7 +32,7 @@ void CArmoury::KeyValue( KeyValueData *pkvd )
 	}
 	else if( FStrEq( pkvd->szKeyName, "count" ))
 	{
-		m_iCount = atoi( pkvd->szValue );
+		m_iMapCount = atoi( pkvd->szValue );	// P12m: read for the log only; the quantity is always 1
 		pkvd->fHandled = TRUE;
 	}
 	else
@@ -59,8 +59,8 @@ void CArmoury::Spawn( void )
 	}
 
 	tf_armoury::NoteKept( tf_armoury::MapTally());
-	m_iCount = tf_armoury::SanitizeCount( m_iCount );
-	ALERT( at_aiconsole, "TFARMOURY kept item=%d (%s) count=%d at (%g %g %g)\n", m_iItem, map->csName, m_iCount, GetAbsOrigin().x, GetAbsOrigin().y, GetAbsOrigin().z );
+	m_iCount = tf_armoury::kQuantity;	// P12m (human 2026-11-29): one armoury = one item
+	ALERT( at_aiconsole, "TFARMOURY kept item=%d (%s) count=%d (ignored, quantity 1) at (%g %g %g)\n", m_iItem, map->csName, m_iMapCount, GetAbsOrigin().x, GetAbsOrigin().y, GetAbsOrigin().z );
 	Precache();
 
 	pev->movetype = MOVETYPE_TOSS;
@@ -119,7 +119,7 @@ void CArmoury::ArmouryTouch( CBaseEntity *pOther )
 	if( !pPlayer->TF_GiveNewItem( map->classname ))
 		return;	// nothing taken: the count stays
 
-	m_iCount--;
+	m_iCount = 0;	// P12m: one successful take uses the armoury up (also an old save with a larger count)
 	ALERT( at_aiconsole, "TFARMOURY take item=%d weapon=%s player=%s result=%s left=%d\n", m_iItem, map->classname,
 		STRING( pPlayer->pev->netname ), tf_armoury::TouchResultName( r ), m_iCount );
 

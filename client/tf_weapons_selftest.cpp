@@ -30,10 +30,13 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_reload.h"
 #include "weapons/tf_shells.h"
 #include "weapons/tf_speed.h"
-#include "weapons/tf_magazines.h"
+#include "weapons/tf_carry.h"
 #include "weapons/tf_pellets.h"
 #include "weapons/tf_shotgun_reload.h"
 #include "weapons/tf_armoury.h"
+#ifdef TF_DEV_TESTS
+#include "weapons/tf_dev_primary.h"
+#endif
 #include <limits>
 #include <string.h>
 #include <math.h>
@@ -202,7 +205,7 @@ static void TestLoadoutAndPaths( void )
 	int count = 0;
 	const tf_loadout::LoadoutItem *items = tf_loadout::DefaultLoadout( count );
 	Check( count == 1 && items && !strcmp( items[0].classname, "weapon_hkusp" ) && !strcmp( items[0].ammoName, "45acp" )
-		&& items[0].reserveAmmo == 60 && tf_ammo::ByName( items[0].ammoName ) != NULL, "DefaultLoadout: weapon_hkusp, 45acp, 60; the ammo resolves" );
+		&& items[0].reserveAmmo == 100 && tf_ammo::ByName( items[0].ammoName ) != NULL, "DefaultLoadout: weapon_hkusp, 45acp, 100; the ammo resolves" );
 
 	Check( !strcmp( TF_WEAPON_MODEL( "hk-usp", "v" ), "models/weapons/hk-usp/v_hk-usp.mdl" )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( "hk-usp" ), "weapons/hk-usp/hk-usp.wav" )
@@ -296,14 +299,6 @@ static void TestDeathDrops( void )
 
 static void TestReserveAmmoAndStayTime( void )
 {
-	using tf_loadout::AssignReserveAmmo;
-	bool c[4];
-	{ const int a[] = { 16 }; AssignReserveAmmo( a, 1, c ); Check( c[0], "AssignReserveAmmo {16} -> {true}" ); }
-	{ const int a[] = { -1, 16 }; AssignReserveAmmo( a, 2, c ); Check( !c[0] && c[1], "AssignReserveAmmo {-1, 16} -> {false, true}" ); }
-	{ const int a[] = { 16, 16 }; AssignReserveAmmo( a, 2, c ); Check( c[0] && !c[1], "AssignReserveAmmo {16, 16} -> {true, false}" ); }
-	{ const int a[] = { 7, 16 }; AssignReserveAmmo( a, 2, c ); Check( c[0] && c[1], "AssignReserveAmmo {7, 16} -> {true, true}" ); }
-	{ c[0] = true; AssignReserveAmmo( NULL, 0, c ); const int a[] = { 16 }; AssignReserveAmmo( a, 0, c ); Check( c[0], "AssignReserveAmmo count 0 writes nothing" ); }
-
 	using tf_loadout::ClampStayTime;
 	Check( ClampStayTime( -5.0f ) == 0.0f && ClampStayTime( -0.0f ) == 0.0f && ClampStayTime( 0.0f ) == 0.0f, "ClampStayTime -5, -0.0, 0 -> 0 (never expire)" );
 	Check( ClampStayTime( (float)nan( "" )) == 0.0f, "ClampStayTime NaN -> 0" );
@@ -489,8 +484,8 @@ static void TestReload( void )
 static void TestColtPython( void )
 {
 	const tf_ammo::AmmoType *a = tf_ammo::ByName( "357mag" ), *b = tf_ammo::ByName( "357MAG" );
-	Check( a && a == b && a->id == 17 && a->maxCarry == 36 && a->pickupAmount == 6 && !strcmp( a->pickupClass, "ammo_357mag" )
-		&& !strcmp( a->displayName, ".357 Magnum" ), "tf_ammo::ByName 357mag / 357MAG -> id 17, max 36, pickup 6, ammo_357mag, .357 Magnum" );
+	Check( a && a == b && a->id == 17 && a->maxCarry == 60 && a->pickupAmount == 6 && !strcmp( a->pickupClass, "ammo_357mag" )
+		&& !strcmp( a->displayName, ".357 Magnum" ), "tf_ammo::ByName 357mag / 357MAG -> id 17, max 60, pickup 6, ammo_357mag, .357 Magnum" );
 	Check( tf_ammo::ByName( "357" ) == NULL && tf_ammo::ByName( ".357" ) == NULL, "tf_ammo::ByName 357 and .357 -> nullptr" );
 	const tf_ammo::AmmoType *i17 = tf_ammo::ById( 17 ), *i16 = tf_ammo::ById( 16 );
 	Check( i17 && !strcmp( i17->name, "357mag" ) && i16 && !strcmp( i16->name, "45acp" ) && tf_ammo::ById( 20 ) == NULL, "tf_ammo::ById 17 -> 357mag, 16 -> 45acp, 20 -> nullptr" );
@@ -532,8 +527,8 @@ static void TestColtPython( void )
 static void TestAWP( void )
 {
 	const tf_ammo::AmmoType *a = tf_ammo::ByName( "338mag" ), *b = tf_ammo::ByName( "338MAG" );
-	Check( a && a == b && a->id == 18 && a->maxCarry == 30 && a->pickupAmount == 10 && !strcmp( a->pickupClass, "ammo_338mag" )
-		&& !strcmp( a->displayName, ".338 Lapua Magnum" ), "tf_ammo::ByName 338mag / 338MAG -> id 18, max 30, pickup 10, ammo_338mag, .338 Lapua Magnum" );
+	Check( a && a == b && a->id == 18 && a->maxCarry == 60 && a->pickupAmount == 10 && !strcmp( a->pickupClass, "ammo_338mag" )
+		&& !strcmp( a->displayName, ".338 Lapua Magnum" ), "tf_ammo::ByName 338mag / 338MAG -> id 18, max 60, pickup 10, ammo_338mag, .338 Lapua Magnum" );
 	Check( tf_ammo::ByName( "338" ) == NULL && tf_ammo::ByName( ".338" ) == NULL, "tf_ammo::ByName 338 and .338 -> nullptr" );
 	const tf_ammo::AmmoType *i18 = tf_ammo::ById( 18 ), *i17 = tf_ammo::ById( 17 );
 	Check( i18 && !strcmp( i18->name, "338mag" ) && i17 && !strcmp( i17->name, "357mag" ), "tf_ammo::ById 18 -> 338mag, 17 still 357mag" );
@@ -805,38 +800,58 @@ static void TestSpeed( void )
 	// the base-class default of GetSpeedPenalty() (0) cannot be built here (a context needs a weapon layer): checked in game, TFSPEED penalty=0 for the USP and the Colt
 }
 
-// P12c: DefaultMagazines (pure rules; the server glue is covered by the TFMAG smoke runs)
-static void TestDefaultMagazines( void )
+// P12m: MaxCarry and DefaultCarry (pure rules; the server glue is covered by the TFCARRY / TFDROP smoke runs)
+static void TestDefaultCarry( void )
 {
-	using namespace tf_magazines;
-	Check( DefaultMagazinesFor( WEAPON_HKUSP ) == 5 && DefaultMagazinesFor( WEAPON_COLTPYTHON ) == 5 && DefaultMagazinesFor( WEAPON_AWP ) == 3,
-		"DefaultMagazinesFor: USP 5, Colt 5, AWP 3" );
-	Check( DefaultMagazinesFor( 0 ) == 5 && DefaultMagazinesFor( 31 ) == 5 && DefaultMagazinesFor( 99 ) == 5 && DefaultMagazinesFor( -1 ) == 5,
-		"DefaultMagazinesFor: unknown ids 0, 31, 99, -1 -> 5" );
-	Check( ReserveFor( 12, 5 ) == 60 && ReserveFor( 6, 5 ) == 30 && ReserveFor( 10, 3 ) == 30, "ReserveFor: USP 60, Colt 30, AWP 30" );
-	Check( ReserveFor( 12, 0 ) == 0 && ReserveFor( 12, -1 ) == 0 && ReserveFor( 0, 5 ) == 0 && ReserveFor( -1, 5 ) == 0,
-		"ReserveFor: invalid DefaultMagazines or a no-clip weapon -> 0" );
-	Check( ReserveFor( 100000, 100000 ) == 999 && ReserveFor( 2000000000, 2000000000 ) == 999, "ReserveFor: absurd input is clamped to 999 without overflow" );
-	Check( ReserveFor( HKUSP_MAX_CLIP, 5 ) == 60 && ReserveFor( HKUSP_MAX_CLIP, 5 ) != ( HKUSP_MAX_CLIP + 1 ) * 5, "the chambered round is not part of the magazine: 12 x 5 = 60, not 13 x 5" );
+	using namespace tf_carry;
+	Check( DefaultCarryFor( WEAPON_HKUSP ) == 100 && DefaultCarryFor( WEAPON_COLTPYTHON ) == 30 && DefaultCarryFor( WEAPON_AWP ) == 30 && DefaultCarryFor( WEAPON_M3 ) == 32,
+		"DefaultCarryFor: USP 100, Colt 30, AWP 30, M3 32" );
+#ifdef TF_DEV_TESTS
+	Check( DefaultCarryFor( WEAPON_TF_DEVPRIMARY ) == 100, "DefaultCarryFor: the dev primary (a USP) 100" );
+#endif
+	Check( DefaultCarryFor( 0 ) == 0 && DefaultCarryFor( 31 ) == 0 && DefaultCarryFor( 99 ) == 0 && DefaultCarryFor( -1 ) == 0, "DefaultCarryFor: unknown ids 0, 31, 99, -1 -> 0" );
+
+	bool rowsOk = tf_weapon_registry::Count() > 0;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+		if( DefaultCarryFor( tf_weapon_registry::At( i ).weaponId ) <= 0 )
+			rowsOk = false;
+	Check( rowsOk, "every registry weapon has a DefaultCarry row > 0" );
+	const tf_ammo::AmmoType *a45 = tf_ammo::ByName( "45acp" ), *a357 = tf_ammo::ByName( "357mag" ), *a338 = tf_ammo::ByName( "338mag" ), *a12 = tf_ammo::ByName( "12gauge" );
+	Check( a45 && a357 && a338 && a12 && a45->maxCarry == 100 && a357->maxCarry == 60 && a338->maxCarry == 60 && a12->maxCarry == 64, "MaxCarry: .45 100, .357 60, .338 60, 12-gauge 64" );
+	Check( a45 && a357 && a338 && a12 && DefaultCarryFor( WEAPON_HKUSP ) <= a45->maxCarry && DefaultCarryFor( WEAPON_COLTPYTHON ) <= a357->maxCarry
+		&& DefaultCarryFor( WEAPON_AWP ) <= a338->maxCarry && DefaultCarryFor( WEAPON_M3 ) <= a12->maxCarry, "DefaultCarry <= MaxCarry of the weapon's ammo" );
+	Check( HKUSP_DEFAULT_CARRY == 100 && COLTPYTHON_DEFAULT_CARRY == 30 && AWP_DEFAULT_CARRY == 30 && M3_DEFAULT_CARRY == 32, "DEFAULT_CARRY constants 100, 30, 30, 32" );
+	Check( HKUSP_DEFAULT_GIVE == HKUSP_MAX_CLIP && COLTPYTHON_DEFAULT_GIVE == COLTPYTHON_MAX_CLIP && AWP_DEFAULT_GIVE == AWP_MAX_CLIP && M3_DEFAULT_GIVE == M3_MAX_CLIP,
+		"a new weapon is still loaded full (DEFAULT_GIVE == MAX_CLIP)" );
+
 	Check( CappedAdd( 60, 0, 100 ) == 60 && CappedAdd( 60, 60, 100 ) == 40 && CappedAdd( 60, 100, 100 ) == 0 && CappedAdd( 60, 120, 100 ) == 0,
-		"CappedAdd: room, partial room (D7), at the limit, over the limit" );
+		"CappedAdd: room, partial room, at the limit, over the limit" );
 	Check( CappedAdd( 30, 0, 30 ) == 30 && CappedAdd( -5, 0, 100 ) == 0 && CappedAdd( 10, 0, -1 ) == 0, "CappedAdd: exact fit, negative wanted, negative limit" );
-	Grant g = ForNewWeapon( 12, 5, 0, 100 );
-	Check( g.loaded == 12 && g.reserveAdded == 60, "ForNewWeapon: USP 12 + 60" );
-	g = ForNewWeapon( 6, 5, 0, 36 );
+	Grant g = ForNewWeapon( 12, 100, 0, 100 );
+	Check( g.loaded == 12 && g.reserveAdded == 100, "ForNewWeapon: USP 12 + 100" );
+	g = ForNewWeapon( 6, 30, 0, 60 );
 	Check( g.loaded == 6 && g.reserveAdded == 30, "ForNewWeapon: Colt 6 + 30" );
-	g = ForNewWeapon( 10, 3, 0, 30 );
+	g = ForNewWeapon( 10, 30, 0, 60 );
 	Check( g.loaded == 10 && g.reserveAdded == 30, "ForNewWeapon: AWP 10 + 30" );
-	g = ForNewWeapon( 12, 5, 100, 100 );
+	g = ForNewWeapon( 8, 32, 0, 64 );
+	Check( g.loaded == 8 && g.reserveAdded == 32, "ForNewWeapon: M3 8 + 32" );
+	g = ForNewWeapon( 12, 100, 100, 100 );
 	Check( g.loaded == 12 && g.reserveAdded == 0, "ForNewWeapon: at the cap the magazine is still full, no reserve" );
-	g = ForNewWeapon( 6, 5, 30, 36 );
-	Check( g.loaded == 6 && g.reserveAdded == 6, "ForNewWeapon: near the cap adds only what fits" );
-	g = ForNewWeapon( 12, -1, 0, 100 );
-	Check( g.loaded == 12 && g.reserveAdded == 0, "ForNewWeapon: invalid DefaultMagazines gives no reserve" );
-	g = ForNewWeapon( -1, 5, 0, 100 );
-	Check( g.loaded == 0 && g.reserveAdded == 0, "ForNewWeapon: a no-clip weapon" );
-	Check( ForDuplicate( 12, 5, 24, 100 ) == 60 && ForDuplicate( 12, 5, 80, 100 ) == 20 && ForDuplicate( 12, 5, 100, 100 ) == 0 && ForDuplicate( 10, 3, 0, 30 ) == 30,
-		"ForDuplicate: 60, capped 20, at the cap 0, AWP 30" );
+	g = ForNewWeapon( 6, 30, 45, 60 );
+	Check( g.loaded == 6 && g.reserveAdded == 15, "ForNewWeapon: near the cap adds only what fits" );
+	g = ForNewWeapon( 12, 100, 40, 100 );
+	Check( g.loaded == 12 && g.reserveAdded == 60, "ForNewWeapon: with 40 already the grant adds, capped (60)" );
+	g = ForNewWeapon( 12, 0, 0, 100 );
+	Check( g.loaded == 12 && g.reserveAdded == 0, "ForNewWeapon: DefaultCarry 0 gives no reserve" );
+	g = ForNewWeapon( 12, -5, 0, 100 );
+	Check( g.loaded == 12 && g.reserveAdded == 0, "ForNewWeapon: negative DefaultCarry gives no reserve" );
+	g = ForNewWeapon( 12, 100000, 0, 100 );
+	Check( g.loaded == 12 && g.reserveAdded == 100, "ForNewWeapon: absurd DefaultCarry is clamped, then capped" );
+	g = ForNewWeapon( -1, 30, 0, 60 );
+	Check( g.loaded == 0 && g.reserveAdded == 30, "ForNewWeapon: a no-clip weapon" );
+	Check( ForDuplicate( 100, 24, 100 ) == 76 && ForDuplicate( 100, 100, 100 ) == 0 && ForDuplicate( 30, 50, 60 ) == 10 && ForDuplicate( 32, 0, 64 ) == 32
+		&& ForDuplicate( 0, 0, 64 ) == 0 && ForDuplicate( 30, 0, -1 ) == 0, "ForDuplicate: 76, at the cap 0, capped 10, M3 32, no carry 0, negative limit 0" );
+
 	Check( DecidePickup( 1, 0, false, true ) == PickupKind::Take && DecidePickup( 1, 1, false, true ) == PickupKind::Refuse
 		&& DecidePickup( 1, 0, true, true ) == PickupKind::AmmoOnly && DecidePickup( 1, 0, true, false ) == PickupKind::Refuse,
 		"DecidePickup: free slot takes, another weapon refuses, new duplicate ammo-only, dropped duplicate refuses" );
@@ -846,7 +861,15 @@ static void TestDefaultMagazines( void )
 		&& !strcmp( PickupKindName( PickupKind::Refuse ), "refuse" ) && !strcmp( PickupKindName( (PickupKind)99 ), "" ), "PickupKindName" );
 	int count = 0;
 	const tf_loadout::LoadoutItem *items = tf_loadout::DefaultLoadout( count );
-	Check( count == 1 && items[0].reserveAmmo == ReserveFor( HKUSP_MAX_CLIP, DefaultMagazinesFor( WEAPON_HKUSP )), "loadout reserve equals the USP magazine x DefaultMagazines" );
+	Check( count == 1 && items[0].reserveAmmo == DefaultCarryFor( WEAPON_HKUSP ), "loadout reserve equals the USP DefaultCarry" );
+
+	using tf_loadout::ShouldDeployOnPickup;
+	Check( ShouldDeployOnPickup( false, true ) && !ShouldDeployOnPickup( false, false ) && !ShouldDeployOnPickup( true, true ) && !ShouldDeployOnPickup( true, false ),
+		"ShouldDeployOnPickup: only an empty-handed player with a deployable weapon (the held weapon is never replaced)" );
+
+	static_assert( tf_armoury::kQuantity == 1, "one armoury is one item" );
+	Check( tf_armoury::Decide( tf_armoury::kQuantity, 1, false, 0, false ) != tf_armoury::TouchResult::Empty && tf_armoury::Decide( 0, 1, false, 0, false ) == tf_armoury::TouchResult::Empty,
+		"armoury: quantity 1 is takeable, then empty" );
 }
 
 // ---- P12d: the M3 pump shotgun and the 12-gauge ammo ----
@@ -854,8 +877,8 @@ static void TestDefaultMagazines( void )
 static void TestM3Data( void )
 {
 	const tf_ammo::AmmoType *a = tf_ammo::ByName( "12gauge" ), *b = tf_ammo::ByName( "12GAUGE" );
-	Check( a && a == b && a->id == 19 && a->maxCarry == 40 && a->pickupAmount == 8 && !strcmp( a->pickupClass, "ammo_12gauge" )
-		&& !strcmp( a->displayName, "12-gauge" ) && !strcmp( a->csName, "buckshot" ), "tf_ammo::ByName 12gauge / 12GAUGE -> id 19, max 40, box 8, ammo_12gauge, 12-gauge, csName buckshot" );
+	Check( a && a == b && a->id == 19 && a->maxCarry == 64 && a->pickupAmount == 8 && !strcmp( a->pickupClass, "ammo_12gauge" )
+		&& !strcmp( a->displayName, "12-gauge" ) && !strcmp( a->csName, "buckshot" ), "tf_ammo::ByName 12gauge / 12GAUGE -> id 19, max 64, box 8, ammo_12gauge, 12-gauge, csName buckshot" );
 	Check( tf_ammo::ByName( "buckshot" ) == NULL, "tf_ammo::ByName buckshot -> nullptr (the CS name is not the TF name)" );
 	const tf_ammo::AmmoType *i19 = tf_ammo::ById( 19 ), *i18 = tf_ammo::ById( 18 );
 	Check( i19 && !strcmp( i19->name, "12gauge" ) && i18 && !strcmp( i18->name, "338mag" ), "tf_ammo::ById 19 -> 12gauge, 18 still 338mag" );
@@ -883,11 +906,11 @@ static void TestM3Data( void )
 	Check( M3_IDLE == 0 && M3_SHOOT1 == 1 && M3_SHOOT2 == 2 && M3_INSERT == 3 && M3_AFTER_RELOAD == 4 && M3_START_RELOAD == 5 && M3_DRAW == 6, "m3_e matches the model's sequence order" );
 	Check( Near( tf_speed::SpeedFromPenalty( M3_SPEED_PENALTY ), 230.0f ), "speed: penalty 20 -> 230 (criterion 11)" );
 
-	using namespace tf_magazines;
-	Check( DefaultMagazinesFor( WEAPON_M3 ) == 5, "DefaultMagazinesFor M3 -> 5" );
-	Grant g = ForNewWeapon( M3_MAX_CLIP, DefaultMagazinesFor( WEAPON_M3 ), 0, 40 );
-	Grant g2 = ForNewWeapon( M3_MAX_CLIP, DefaultMagazinesFor( WEAPON_M3 ), 40, 40 );
-	Check( g.loaded == 8 && g.reserveAdded == 40 && g2.loaded == 8 && g2.reserveAdded == 0, "ForNewWeapon M3: 8 + 40; at the cap 8 + 0" );
+	using namespace tf_carry;
+	Check( DefaultCarryFor( WEAPON_M3 ) == 32, "DefaultCarryFor M3 -> 32" );
+	Grant g = ForNewWeapon( M3_MAX_CLIP, DefaultCarryFor( WEAPON_M3 ), 0, 64 );
+	Grant g2 = ForNewWeapon( M3_MAX_CLIP, DefaultCarryFor( WEAPON_M3 ), 64, 64 );
+	Check( g.loaded == 8 && g.reserveAdded == 32 && g2.loaded == 8 && g2.reserveAdded == 0, "ForNewWeapon M3: 8 + 32; at the cap 8 + 0" );
 	Check( Find( "weapon_m3" ) == NULL && Find( "ammo_12gauge" ) == NULL && Find( "ammo_buckshot" ) != NULL, "map filter: weapon_m3 and ammo_12gauge pass, ammo_buckshot stays blocked" );
 }
 
@@ -1086,7 +1109,7 @@ static void TestArmoury( void )
 		*ru = tf_weapon_registry::FindByClassname( u->classname ), *rc = tf_weapon_registry::FindByClassname( c->classname );
 	Check( ra && ra->weaponId == 18 && rm && rm->weaponId == 21 && ru && ru->weaponId == 16 && rc && rc->weaponId == 26,
 		"registry link: awp 18, m3 21, hkusp 16, coltpython 26" );
-	Check( SanitizeCount( 0 ) == 1 && SanitizeCount( -3 ) == 1 && SanitizeCount( 1 ) == 1 && SanitizeCount( 3 ) == 3, "SanitizeCount: 0 -> 1, -3 -> 1, 1, 3" );
+	Check( kQuantity == 1, "kQuantity is 1 (the count key is ignored)" );
 
 	const int kPrimary = (int)tf_loadout::Slot::Primary, kSecondary = (int)tf_loadout::Slot::Secondary;
 	Check( Decide( 0, kPrimary, false, 0, false ) == TouchResult::Empty && Decide( -1, kPrimary, true, 0, false ) == TouchResult::Empty, "Decide: remaining 0 -> Empty" );
@@ -1163,7 +1186,7 @@ static void WeaponsSelfTest_f( void )
 	TestCountersNewKinds();
 	TestBoxFate();
 	TestSpeed();
-	TestDefaultMagazines();
+	TestDefaultCarry();
 	TestM3Data();
 	TestM3Damage();
 	TestPelletSeeds();
