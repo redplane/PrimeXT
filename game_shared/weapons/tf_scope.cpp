@@ -10,6 +10,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_scope.h"
 #include "weapons/awp.h"
 #include "weapons/aug_a2.h"
+#include "weapons/ar10.h"
 
 namespace tf_scope
 {
@@ -21,6 +22,9 @@ const ScopeDef kScopes[] = {
 	// AUG A2 (P12r): FOV 55 ([RGD] wpn_aug.cpp:72); the dynamic crosshair stays while not zoomed; no drop-and-resume after a shot (CS keeps the zoom through
 	// full-auto fire, OQ-R4); the CS spread ignores the zoom, so the accuracy tier does not follow it (the firing mode picks it)
 	{ WEAPON_AUGA2, AUGA2_ZOOM_FOV, false, true, false, 1.5f, false, "sprites/" TF_WEAPON_SPRITE( AUGA2_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AUGA2_CODE, "zoom" ) },
+	// AR-10 (P12s): FOV 40 (the AWP's single level, OQ-S5); no crosshair unscoped; view model hidden zoomed; no drop-and-resume after a shot (the CS SG550 keeps the zoom, OQ-S6);
+	// the zoom picks the accuracy tier (CS adds 0.025 unscoped)
+	{ WEAPON_AR10, AR10_ZOOM_FOV, true, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AR10_CODE, "zoom" ) },
 };
 
 #ifdef TF_DEV_TESTS

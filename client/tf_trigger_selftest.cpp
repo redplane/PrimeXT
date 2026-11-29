@@ -30,6 +30,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m3.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
+#include "weapons/ar10.h"
 #include "weapons/tf_accuracy.h"
 #include <math.h>
 #include <string.h>
@@ -204,8 +205,8 @@ void TestModeTable( void )
 		else
 			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
-	Check( rowsOk && tf_weapon_registry::Count() == 6, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (6 rows)" );
-	Check( semiOk && famasRows == 1 && augRows == 1, "registry: HK USP, Colt Python, AWP and M3 support exactly Semi and default to Semi (the FAMAS and AUG rows are separate)" );
+	Check( rowsOk && tf_weapon_registry::Count() == 7, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (7 rows)" );	// P12s (approved, D 8.1 row 1): the AR-10 is the seventh row
+	Check( semiOk && famasRows == 1 && augRows == 1, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (the FAMAS and AUG rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
 
@@ -1314,6 +1315,162 @@ void TestAugModelLength( void )
 	Check( ok, name );
 }
 
+// =====================================================================================================================
+// P12s: the real AR-10 context (the registry row, Semi only, the zoom, the cycle, the kick, the chamber, the speed)
+// =====================================================================================================================
+struct AR10Sim
+{
+	State state;
+	std::unique_ptr<CAR10WeaponContext> w;
+	float dt;
+	int frame;
+	int lastClip;
+	std::vector<int> shotFrames;	// the frame of every round (the clip dropped)
+
+	AR10Sim( float frameTime, int clip, int reserve ) : state(), dt( frameTime ), frame( 0 ), lastClip( clip )
+	{
+		state.runfuncs = false;
+		state.time = 0.0;
+		state.flags = FL_ONGROUND;
+		state.randomSeed = 8765;
+		w = std::make_unique<CAR10WeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w->m_iClip = clip;
+		w->m_iPrimaryAmmoType = 0;
+		state.ammo[0] = reserve;
+	}
+	void Frame( int buttons )
+	{
+		state.buttons = buttons;
+		state.randomSeed += 23;	// a new seed per command, as the game
+		w->TriggerSwitchFrame();
+		if( state.nextAttack <= 0.0f )	// the game gate: no ItemPostFrame while the player next attack is pending
+			w->ItemPostFrame();
+		for( int n = w->m_iClip; n < lastClip; n++ ) shotFrames.push_back( frame );
+		lastClip = w->m_iClip;
+		w->m_flNextPrimaryAttack -= dt; if( w->m_flNextPrimaryAttack < -1.0f ) w->m_flNextPrimaryAttack = -1.0f;
+		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
+		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
+		w->m_flShootAnimEnd -= dt; if( w->m_flShootAnimEnd < -0.001f ) w->m_flShootAnimEnd = -0.001f;
+		state.nextAttack -= dt; if( state.nextAttack < -0.001f ) state.nextAttack = -0.001f;
+		frame++;
+	}
+	void Run( int frames, int buttons ) { for( int i = 0; i < frames; i++ ) Frame( buttons ); }
+	bool Gaps( float cycle ) const
+	{
+		for( size_t i = 1; i < shotFrames.size(); i++ )
+			if(( shotFrames[i] - shotFrames[i - 1] ) * dt < cycle - 0.0101f ) return false;
+		return true;
+	}
+};
+
+void TestAR10Context( void )
+{
+	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_AR10];
+	{
+		State st = State();
+		CAR10WeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_AR10] );
+		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_AR10];
+		Check( ii.iId == WEAPON_AR10 && ii.iSlot == 0 && ii.iPosition == 5 && ii.iMaxClip == 30 && ii.iWeight == 20 && !strcmp( ii.pszAmmo1, "556nato" ) && ii.iMaxAmmo1 == 180,
+			"AR-10 ItemInfo: id 20, slot 0, position 5, clip 30, weight 20, 556nato, max 180" );
+		Check( probe.GetTriggerMode() == kSemi && probe.SupportedTriggerModes() == kSemi && probe.GetSpeedPenalty() == 40.0f, "AR-10: born in Semi, modes 1 (Semi only), speed penalty 40 (210 u/s)" );
+		Check( probe.m_iId == WEAPON_AR10 && probe.Scope() == tf_scope::GetScope( WEAPON_AR10 ) && !strcmp( probe.EmptySound(), "weapons/ar-10/dryfire_ar-10.wav" ),
+			"AR-10: weapon id 20, its own scope row, the dry-fire click path" );
+	}
+	{
+		AR10Sim s( 0.01f, 30, 90 );
+		Check( !s.w->SetTriggerMode( kFullAuto ) && !s.w->SetTriggerMode( kBurst ) && !s.w->SetTriggerMode( 0 ) && !s.w->SetTriggerMode( 3 ) && s.w->GetTriggerMode() == kSemi,
+			"AR-10: SetTriggerMode refuses Full-Auto (2), Burst (4), 0 and 3, the mode stays Semi" );
+		s.state.buttons = IN_ALT1;
+		s.w->TriggerSwitchFrame();
+		Check( s.w->GetTriggerMode() == kSemi && s.w->m_fSwitchLatched == 1, "AR-10: the T key is refused as single-mode, the mode stays Semi, the latch is set" );
+		Check( Near( s.w->FallbackShootAnimLength( AR10_SHOOT1 ), 31.0 / 35.0 ) && Near( s.w->FallbackShootAnimLength( AR10_SHOOT2 ), 31.0 / 35.0 )
+			&& s.w->FallbackShootAnimLength( AR10_IDLE ) == 0.0f && s.w->FallbackShootAnimLength( AR10_RELOAD ) == 0.0f && s.w->FallbackShootAnimLength( AR10_DRAW ) == 0.0f,
+			"AR-10: FallbackShootAnimLength of shoot1-2 is 0.886 s, the others 0" );
+	}
+
+	// Semi: Fire held 2 s gives one round; clicks at the maximum rate are 0.25 s apart
+	{
+		AR10Sim s( 0.01f, 30, 90 );
+		s.Run( 200, IN_ATTACK );
+		Check( s.shotFrames.size() == 1, "AR-10 Semi: Fire held 2 s -> exactly 1 round" );
+		AR10Sim c( 0.01f, 30, 90 );
+		for( int i = 0; i < 20; i++ ) { c.Run( 1, 0 ); c.Run( 5, IN_ATTACK ); }
+		Check( c.shotFrames.size() >= 4 && c.shotFrames.size() <= 5 && c.Gaps( AR10_CYCLE_TIME ), "AR-10 Semi: a click every 0.06 s for 1.2 s -> 4 to 5 rounds, each at least 0.25 s (+-1 frame) after the last" );
+	}
+
+	// the zoom: right click toggles one level (FOV 40), 0.3 s apart; a shot keeps it; a reload and a holster drop it; the speed follows
+	{
+		AR10Sim s( 0.01f, 30, 90 );
+		s.Run( 1, IN_ATTACK2 );
+		Check( s.state.fov == 40.0f && s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 100.0f ), "AR-10 zoom: the secondary attack zooms to FOV 40, the speed penalty is 100 (150 u/s)" );
+		s.Run( 1, 0 ); s.Run( 10, IN_ATTACK2 );
+		Check( s.state.fov == 40.0f, "AR-10 zoom: a second press 0.1 s later is ignored (0.3 s between toggles)" );
+		s.Run( 1, 0 ); s.Run( 30, 0 );
+		s.Run( 1, IN_ATTACK );
+		Check( s.shotFrames.size() == 1 && s.state.fov == 40.0f && s.w->m_fResumeZoom == 0 && s.w->IsZoomed(), "AR-10: a zoomed shot keeps FOV 40, no resume flag (no drop-and-resume)" );
+		s.Run( 1, 0 ); s.Run( 30, 0 ); s.Run( 1, IN_ATTACK2 );
+		Check( s.state.fov == 0.0f && !s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 40.0f ), "AR-10 zoom: the next press after 0.3 s zooms out, the penalty is 40 (210 u/s)" );
+		AR10Sim r( 0.01f, 20, 90 );
+		r.state.fov = 40.0f;
+		r.Run( 1, IN_RELOAD );
+		Check( r.w->m_fInReload && r.state.fov == 0.0f && r.w->m_fResumeZoom == 0, "AR-10 reload with rounds missing: FOV 0, no resume" );
+		r.Run( 400, 0 );
+		Check( r.state.fov == 0.0f && r.w->m_iClip == 31 && r.state.ammo[0] == 79, "AR-10 tactical reload: the zoom does not come back; clip 20 -> 31 (30 + chambered), reserve 90 -> 79" );
+		AR10Sim f( 0.01f, 31, 90 );
+		f.state.fov = 40.0f;
+		f.Run( 1, IN_RELOAD ); f.Run( 50, 0 );
+		Check( !f.w->m_fInReload && f.w->m_iClip == 31 && f.state.fov == 40.0f, "AR-10: no reload at 31, and the zoom stays" );
+		AR10Sim h( 0.01f, 30, 90 );
+		h.state.fov = 40.0f;
+		h.w->Holster();
+		Check( h.state.fov == 0.0f && h.w->m_fResumeZoom == 0, "AR-10 Holster: zoom 0" );
+		AR10Sim e( 0.01f, 0, 90 );
+		e.Run( 1, IN_RELOAD ); e.Run( 400, 0 );
+		Check( e.w->m_iClip == 30 && e.state.ammo[0] == 60, "AR-10 empty reload: clip 0 -> 30, reserve 90 -> 60" );
+	}
+
+	// the CS kick: up 0.75 .. 1.25 and side -0.75 .. 0.75 on a first shot from rest; the second shot follows punch.x -= up + punch.x * 0.25
+	{
+		AR10Sim s( 0.01f, 30, 90 );
+		s.Run( 1, IN_ATTACK );
+		const float x1 = s.state.punchAngle.x, y1 = s.state.punchAngle.y;
+		Check( x1 <= -0.75f && x1 >= -1.25f && fabs( y1 ) <= 0.75f, "AR-10: the first shot kicks up 0.75 to 1.25 and sideways at most 0.75 (CS SG550)" );
+		s.Run( 1, 0 ); s.Run( 30, 0 );
+		s.Run( 1, IN_ATTACK );
+		const float x2 = s.state.punchAngle.x;
+		Check( s.shotFrames.size() == 2 && x2 < x1 && x2 >= x1 - ( 1.25f + x1 * 0.25f ) - 1e-4f && x2 <= x1 - ( 0.75f + x1 * 0.25f ) + 1e-4f, "AR-10: the second shot adds up + punch.x * 0.25 (up 0.75 to 1.25)" );
+	}
+	// the dry click: one per press, the zoom stays
+	{
+		AR10Sim s( 0.01f, 0, 0 );
+		s.state.fov = 40.0f;
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.empty() && s.w->m_fTriggerLatched == 1 && s.state.fov == 40.0f, "AR-10 empty: no round fires, the dry click latches, the zoom stays" );
+	}
+	CBaseWeaponContext::ItemInfoArray[WEAPON_AR10] = saved;
+}
+
+// P12s: the installed v_ model (dev install): the shoot sequences equal the fallback constant within 1 ms. A missing model fails (run scripts\import-dev-assets.bat).
+void TestAR10ModelLength( void )
+{
+	char path[96];
+	sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", AR10_CODE, AR10_CODE );
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( path, &idx );
+	bool ok = idx > 0;
+	float len = -1.0f;
+	for( int s = AR10_SHOOT1; ok && s <= AR10_SHOOT2; s++ )
+	{
+		len = TF_ClientSequenceLength( idx, s );
+		ok = len >= 0.0f && fabs( len - AR10_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep;
+	}
+	char name[160];
+	sprintf_s( name, sizeof( name ), "installed model: AR-10 shoot1-2 length %.4f s is within 1 ms of the fallback constant %.4f%s", len, (float)AR10_SHOOT_ANIM_TIME,
+		idx > 0 ? "" : " (dev assets missing, run scripts\\import-dev-assets.bat)" );
+	Check( ok, name );
+}
+
 void TestNoClash( void )
 {
 	static_assert( !std::is_same_v< tf_trigger::TriggerMode, tf_accuracy::FireMode >, "P12i: the trigger mode is a different type from the accuracy fire mode" );
@@ -1348,6 +1505,8 @@ void TriggerSelfTest_f( void )
 	TestFamasContext();
 	TestAugContext();
 	TestAugModelLength();
+	TestAR10Context();
+	TestAR10ModelLength();
 	TestNoClash();
 
 	CBaseWeaponContext::ItemInfoArray[kTestId] = saved;

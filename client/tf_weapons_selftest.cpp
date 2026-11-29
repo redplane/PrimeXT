@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m3.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
+#include "weapons/ar10.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_scope.h"
 #include "client_weapon_layer_impl.h"
@@ -743,6 +744,8 @@ static void TestBoxFate( void )
 			models = models && sizeof( TF_WEAPON_MODEL( FAMASG2_CODE, "w" )) > 1;	// P12o-B (approved, D 8.1 row 8): the FAMAS branch of this guard
 		else if( !strcmp( code, AUGA2_CODE ))
 			models = models && sizeof( TF_WEAPON_MODEL( AUGA2_CODE, "w" )) > 1;	// P12r (approved, D 8.1 row 3): the AUG A2 branch of this guard
+		else if( !strcmp( code, AR10_CODE ))
+			models = models && sizeof( TF_WEAPON_MODEL( AR10_CODE, "w" )) > 1;	// P12s (approved, D 8.1 row 3): the AR-10 branch of this guard
 		else
 			models = false;	// a new weapon must be added here
 	}
@@ -818,8 +821,8 @@ static void TestFamasG2( void )
 	const ItemMap *f = Find( 20 );
 	Check( f && !strcmp( f->classname, "weapon_famasg2" ) && !strcmp( f->worldModel, TF_WEAPON_MODEL( FAMASG2_CODE, "w" )) && !strcmp( f->csName, "FAMAS" ), "armoury: Find( 20 ) -> weapon_famasg2, its w_ model, FAMAS" );
 	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
-	Check( r == e && Find( 19 ) == NULL && Find( 21 ) == NULL && Find( 30 ) == NULL, "armoury: item 20 links to the registry row; 19, 21 and 30 stay unmapped" );
-	Check( tf_armoury::Count() == 6 && tf_armoury::At( 4 ).item == 20 && kQuantity == 1, "armoury: item 20 keeps index 4; quantity 1 (the count key is ignored)" );	// P12r (approved, D 8.1 row 4): item 7 is appended
+	Check( r == e && Find( 19 ) == NULL && Find( 30 ) == NULL, "armoury: item 20 links to the registry row; 19 and 30 stay unmapped" );	// P12s (approved, D 8.1 row 4): item 21 is the AR-10 (checked in TestAR10)
+	Check( tf_armoury::Count() == 7 && tf_armoury::At( 4 ).item == 20 && kQuantity == 1, "armoury: item 20 keeps index 4; quantity 1 (the count key is ignored)" );	// P12r / P12s (approved, D 8.1 row 4): items 7 and 21 are appended
 	const int kPrimary = (int)tf_loadout::Slot::Primary;
 	Check( Decide( 1, kPrimary, false, 0, false ) == TouchResult::TakeWeapon, "armoury FAMAS: primary free -> TakeWeapon" );
 	Check( Decide( 1, kPrimary, true, 0, false ) == TouchResult::TakeAmmo, "armoury FAMAS: FAMAS held -> TakeAmmo" );
@@ -896,6 +899,82 @@ static void TestAugA2( void )
 		&& !strcmp( sc->reticleSprite, "sprites/weapons/aug-a2/scope_aug-a2.spr" ) && !strcmp( sc->zoomSound, "weapons/aug-a2/zoom_aug-a2.wav" ) && tf_scope::IsValidRow( *sc ),
 		"AUG scope row: FOV 55, crosshair shown unscoped, view model hidden, no resume after a shot, tap 1.5, no tier from the zoom, reticle and click paths, valid" );
 	Check( e && !tf_weapon_registry::HidesHipCrosshair( e->weaponClass ), "AUG class rule: a marksman rifle shows the dynamic crosshair unscoped" );
+}
+
+// ---- P12s: the AR-10 (constants, registry, bullet 16, chamber, armoury item 21, scope row) ----
+
+static void TestAR10( void )
+{
+	Check( WEAPON_AR10 == 20 && AR10_MAX_CLIP == 30 && AR10_DEFAULT_GIVE == 30 && AR10_DEFAULT_CARRY == 90 && AR10_WEIGHT == 20, "AR-10 constants: id 20, clip 30, give 30, carry 90, weight 20" );
+	Check( Near( AR10_CYCLE_TIME, 0.25f ) && AR10_ZOOM_FOV == 40 && Near( AR10_RELOAD_TIME, 3.35f ) && Near( AR10_DEPLOY_DELAY, 0.75f ) && Near( AR10_DRY_DELAY, 0.2f )
+		&& Near( AR10_SPEED_PENALTY, 40.0f ) && Near( AR10_SPEED_PENALTY_ZOOM, 100.0f ) && AR10_CHAMBER && AR10_EJECTS_SHELLS && Near( AR10_DISTANCE, 8192.0f ),
+		"AR-10 constants: cycle 0.25, FOV 40, reload 3.35, deploy 0.75, dry 0.2, penalties 40 / 100, chamber (30 + 1), ejects shells" );
+	Check( Near( 250.0f - ar10::SpeedPenaltyFor( false ), 210.0f ) && Near( 250.0f - ar10::SpeedPenaltyFor( true ), 150.0f ), "AR-10 SpeedPenaltyFor: 210 u/s unzoomed, 150 u/s zoomed" );
+	Check( AR10_IDLE == 0 && AR10_SHOOT1 == 1 && AR10_SHOOT2 == 2 && AR10_RELOAD == 3 && AR10_DRAW == 4, "AR-10 sequence enum: idle 0, shoot1-2 1-2, reload 3, draw 4 (the model order)" );
+	Check( Near( AR10_SHOOT_ANIM_TIME, 31.0f / 35.0f ), "AR-10 fallback shoot animation 0.886 s (32 frames at 35 fps: ( 32 - 1 ) / 35)" );
+	Check( !strcmp( TF_WEAPON_MODEL( AR10_CODE, "v" ), "models/weapons/ar-10/v_ar-10.mdl" ) && !strcmp( TF_WEAPON_MODEL( AR10_CODE, "p" ), "models/weapons/ar-10/p_ar-10.mdl" )
+		&& !strcmp( TF_WEAPON_MODEL( AR10_CODE, "w" ), "models/weapons/ar-10/w_ar-10.mdl" ) && !strcmp( TF_WEAPON_FIRE_SOUND( AR10_CODE ), "weapons/ar-10/ar-10.wav" )
+		&& !strcmp( TF_WEAPON_SOUND( AR10_CODE, "dryfire" ), "weapons/ar-10/dryfire_ar-10.wav" ) && !strcmp( TF_WEAPON_SOUND( AR10_CODE, "zoom" ), "weapons/ar-10/zoom_ar-10.wav" ),
+		"AR-10 asset names follow the CLAUDE.md convention" );
+	Check( sizeof( TF_WEAPON_MODEL( AR10_CODE, "v" )) < 64 && sizeof( TF_WEAPON_SOUND( AR10_CODE, "dryfire" )) < 64 && sizeof( "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "scope" ) ".spr" ) < 64
+		&& sizeof( "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "select-active" ) ".spr" ) < 64, "AR-10 asset paths are shorter than MAX_QPATH 64" );
+
+	// registry
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "ar-10" );
+	Check( e && !strcmp( e->classname, "weapon_ar10" ) && e->weaponId == 20 && !strcmp( e->hudName, "AR-10" ) && e->triggerModes.supported == tf_trigger::kSemi
+		&& e->triggerModes.defaultMode == tf_trigger::kSemi && e->weaponClass == tf_weapon_registry::WeaponClass::SniperRifle && tf_trigger::IsValidDef( e->triggerModes ),
+		"registry: ar-10 -> weapon_ar10, id 20, AR-10, Semi only, sniper rifle" );
+	Check( tf_weapon_registry::Resolve( "ar-10" ) == e && tf_weapon_registry::Resolve( "weapon_ar10" ) == e && tf_weapon_registry::Resolve( "AR-10" ) == e, "registry: Resolve ar-10, weapon_ar10 and a case change -> the row" );
+	Check( tf_weapon_registry::Resolve( "sg550" ) == NULL && tf_weapon_registry::Resolve( "weapon_sg550" ) == NULL && tf_weapon_registry::Resolve( "ar10" ) == NULL, "registry: no sg550 / weapon_sg550 alias (OQ-S10)" );
+	Check( tf_weapon_registry::FindById( 20 ) == e, "registry: FindById 20 -> the AR-10" );
+	bool unique = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+		for( int j = i + 1; j < tf_weapon_registry::Count(); j++ )
+			if( tf_weapon_registry::At( i ).weaponId == tf_weapon_registry::At( j ).weaponId ) unique = false;
+	Check( unique && WEAPON_AR10 >= 16 && WEAPON_AR10 < 32, "registry: weapon ids stay unique, the AR-10 id is in [16, 32)" );
+
+	// carry and the chamber
+	const tf_ammo::AmmoType *a = tf_ammo::ByName( AR10_AMMO );
+	Check( a && a == tf_ammo::ByName( "556nato" ) && tf_carry::DefaultCarryFor( WEAPON_AR10 ) == 90 && 90 <= a->maxCarry, "DefaultCarryFor( AR-10 ) = 90, not above the 5.56 NATO carry limit" );
+	tf_carry::Grant g = tf_carry::ForNewWeapon( 30, 90, 0, 180 );
+	Check( g.loaded == 30 && g.reserveAdded == 90, "ForNewWeapon: AR-10 30 loaded + 90 reserve (no chambered round on a new weapon)" );
+	Check( tf_reload::ReloadTarget( AR10_MAX_CLIP, AR10_CHAMBER, 20 ) == 31 && tf_reload::ReloadTarget( AR10_MAX_CLIP, AR10_CHAMBER, 0 ) == 30 && tf_reload::ReloadTarget( AR10_MAX_CLIP, AR10_CHAMBER, 31 ) == 31,
+		"AR-10 chamber: reload target 31 with rounds left, 30 from empty, 31 stays 31" );
+	Check( tf_reload::RoundsToLoad( AR10_MAX_CLIP, AR10_CHAMBER, 20, 90 ) == 11 && tf_reload::RoundsToLoad( AR10_MAX_CLIP, AR10_CHAMBER, 0, 90 ) == 30 && tf_reload::RoundsToLoad( AR10_MAX_CLIP, AR10_CHAMBER, 20, 5 ) == 5,
+		"AR-10 chamber: RoundsToLoad 11 from 20, 30 from empty, 5 with only 5 in reserve" );
+	Check( !tf_reload::CanReload( AR10_MAX_CLIP, AR10_CHAMBER, 31, 90 ) && tf_reload::CanReload( AR10_MAX_CLIP, AR10_CHAMBER, 30, 90 ) && !tf_reload::CanReload( AR10_MAX_CLIP, AR10_CHAMBER, 12, 0 ),
+		"AR-10 chamber: CanReload false at 31, true at 30 with a reserve, false without a reserve" );
+
+	// bullet 16
+	const tf_ballistics::BulletDef *b = tf_ballistics::GetBulletDef( BULLET_PLAYER_556NATO_AR10 );
+	Check( BULLET_PLAYER_556NATO_AUG == 15 && BULLET_PLAYER_556NATO_AR10 == 16, "Bullet enum: the AR-10 bullet is appended (16), the older values keep their numbers" );
+	Check( b && b->baseDamage == 70 && Near( b->rangeModifier, 0.98f ) && Near( b->maxDistance, 8192.0f ), "bullet 16: 70 damage, range modifier 0.98, distance 8192" );
+	if( b )
+	{
+		Check( tf_ballistics::DamageAtDistance( *b, 0.0f ) == 70 && tf_ballistics::DamageAtDistance( *b, 500.0f ) == 68 && tf_ballistics::DamageAtDistance( *b, 1000.0f ) == 67
+			&& tf_ballistics::DamageAtDistance( *b, 2000.0f ) == 64 && tf_ballistics::DamageAtDistance( *b, 3000.0f ) == 62, "AR-10 damage at 0 / 500 / 1000 / 2000 / 3000 u: 70 / 68 / 67 / 64 / 62" );
+		Check( (int)( tf_ballistics::DamageAtDistance( *b, 0.0f ) * tf_ballistics::PlayerHitgroupMultiplier( tf_ballistics::kHitHead )) == 280, "AR-10 head shot x4 -> 280" );
+	}
+
+	// armoury item 21
+	using namespace tf_armoury;
+	const ItemMap *f = Find( 21 );
+	Check( f && !strcmp( f->classname, "weapon_ar10" ) && !strcmp( f->worldModel, TF_WEAPON_MODEL( AR10_CODE, "w" )) && !strcmp( f->csName, "SG550" ) && f == &tf_armoury::At( 6 ),
+		"armoury: Find( 21 ) -> weapon_ar10, its w_ model, SG550, the last row (At( 6 ))" );
+	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
+	Check( r == e && Find( 22 ) == NULL, "armoury: item 21 links to the registry row; 22 stays unmapped" );
+	const int kPrimary = (int)tf_loadout::Slot::Primary;
+	Check( Decide( 1, kPrimary, false, 0, false ) == TouchResult::TakeWeapon && Decide( 1, kPrimary, true, 0, false ) == TouchResult::TakeAmmo
+		&& Decide( 1, kPrimary, true, 0, true ) == TouchResult::RefuseAtCap && Decide( 1, kPrimary, false, 1, false ) == TouchResult::RefuseSlotFull && Decide( 0, kPrimary, false, 0, false ) == TouchResult::Empty,
+		"armoury AR-10: primary free -> TakeWeapon, held -> TakeAmmo, at the cap -> RefuseAtCap, another primary -> RefuseSlotFull, none left -> Empty" );
+	Check( e && tf_trigger::ArmouryMode( e->triggerModes ) == tf_trigger::kSemi, "armoury AR-10: a new AR-10 from a display starts in Semi (P12p, Semi-only rule)" );
+
+	// the scope row and the class rule
+	const tf_scope::ScopeDef *sc = tf_scope::GetScope( WEAPON_AR10 );
+	Check( sc && sc->zoomFov == 40 && sc->hideHipCrosshair && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f ) && sc->zoomSelectsTier
+		&& !strcmp( sc->reticleSprite, "sprites/weapons/ar-10/scope_ar-10.spr" ) && !strcmp( sc->zoomSound, "weapons/ar-10/zoom_ar-10.wav" ) && tf_scope::IsValidRow( *sc ),
+		"AR-10 scope row: FOV 40, no crosshair unscoped, view model hidden, no resume after a shot, tap 1.5, zoom picks the tier, reticle and click paths, valid" );
+	Check( e && tf_weapon_registry::HidesHipCrosshair( e->weaponClass ), "AR-10 class rule: a sniper rifle shows no crosshair unscoped (P12q)" );
 }
 
 static void TestShells( void )
@@ -1259,11 +1338,11 @@ static void TestArmoury( void )
 		"Find: world models are the weapons' own w_ models" );
 	bool others = true;
 	for( int i = -1; i <= 40; i++ )
-		if( i != 10 && i != 11 && i != 25 && i != 29 && i != 20 && i != 7 && Find( i ))	/* P12o-B: item 20 is the FAMAS (the same row-7 change; not listed in D 8.1, flagged in the PR) */
+		if( i != 10 && i != 11 && i != 25 && i != 29 && i != 20 && i != 7 && i != 21 && Find( i ))	/* P12o-B: item 20 is the FAMAS (the same row-7 change; not listed in D 8.1, flagged in the PR) */
 			others = false;
 	Check( others && !Find( 99 ) && !Find( 0 ) && !Find( 14 ) && !Find( 15 ) && !Find( 16 ) && !Find( 17 ) && !Find( 18 ) && !Find( 19 ),
 		"Find: every other value -1..40 and 99 (CS weapons, grenades, armour, shield) -> nullptr" );
-	Check( tf_armoury::Count() == 6 && tf_armoury::At( 0 ).item == 10 && tf_armoury::At( 3 ).item == 29 && tf_armoury::At( 4 ).item == 20 && tf_armoury::At( 5 ).item == 7, "Count 6, At( 4 ) is item 20, At( 5 ) is item 7" );	// P12r (approved, D 8.1 row 5)	// P12o-B (approved, D 8.1 row 7)
+	Check( tf_armoury::Count() == 7 && tf_armoury::At( 0 ).item == 10 && tf_armoury::At( 3 ).item == 29 && tf_armoury::At( 4 ).item == 20 && tf_armoury::At( 5 ).item == 7 && tf_armoury::At( 6 ).item == 21, "Count 7, At( 4 ) is item 20, At( 5 ) is item 7, At( 6 ) is item 21" );	// P12s (approved, D 8.1 row 5); P12r (approved, D 8.1 row 5)	// P12o-B (approved, D 8.1 row 7)
 	const tf_weapon_registry::WeaponEntry *ra = tf_weapon_registry::FindByClassname( a->classname ), *rm = tf_weapon_registry::FindByClassname( m->classname ),
 		*ru = tf_weapon_registry::FindByClassname( u->classname ), *rc = tf_weapon_registry::FindByClassname( c->classname );
 	Check( ra && ra->weaponId == 18 && rm && rm->weaponId == 21 && ru && ru->weaponId == 16 && rc && rc->weaponId == 26,
@@ -1424,6 +1503,7 @@ static void WeaponsSelfTest_f( void )
 	TestArmoury();
 	TestFamasG2();
 	TestAugA2();
+	TestAR10();
 	TestWeaponClasses();
 	TestNetExtraRoundTrip();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );

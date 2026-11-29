@@ -1,0 +1,92 @@
+/*
+ar10.h - Tactical Force P12s: the AR-10 weapon context (CS 1.6 SG550 handling; semi-automatic sniper rifle; one-level scope like the AWP's)
+Primary slot (key 1), 30 round magazine of 5.56 NATO (a tf_ammo type) plus a chambered round (a tactical reload gives 30 + 1), Semi only.
+The secondary attack toggles ONE zoom level (FOV 40); the scope overlay, blur, hidden view model and hidden crosshairs are the AWP's
+(CScopedWeaponContext, tf_scope row). No crosshair while not zoomed (sniper rifle class). A shot keeps the zoom (CS SG550).
+Values: [RGD] ReGameDLL_CS 1f16a7f25c14225931f8df1abc51f68d18ded839 wpn_sg550.cpp / weapons.h / weapontype.h / weapons.cpp (cited per value);
+[human] marks Tactical Force decisions (architecture-design.md of P12s).
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#pragma once
+#include "weapon_context.h"
+#include "weapon_layer.h"
+#include "weapons/tf_weapon_assets.h"
+#include "weapons/tf_trigger_mode.h"
+#include "weapons/tf_shoot_anim.h"
+#include "weapons/tf_recoil.h"
+#include "weapons/tf_scoped_weapon.h"
+#include <memory>
+
+#define WEAPON_AR10		20	// lowest free id in [16, 32) after the AUG's 19 (CS 13 is in the HL range TF never reuses); m_iId is 5 bits in delta.lst
+#define AR10_CODE		"ar-10"
+#define AR10_CLASSNAME		weapon_ar10
+#define AR10_MAX_CLIP		30	// [RGD] weapontype.h:199 (OQ-S2)
+#define AR10_DEFAULT_GIVE	30	// [RGD] weapontype.h:169
+#define AR10_DEFAULT_CARRY	90	// P12m pattern: 3 magazines of 30 (the 5.56 NATO MaxCarry is 180)
+#define AR10_AMMO		"556nato"	// a tf_ammo name; the carry limit comes from the ammo table (OQ-S1)
+#define AR10_WEIGHT		20	// [RGD] weapontype.h:230
+#define AR10_CYCLE_TIME		0.25f	// [RGD] wpn_sg550.cpp:100-112
+#define AR10_ZOOM_FOV		40	// the AWP's single level (OQ-S5; CS has 40 / 15)
+#define AR10_RELOAD_TIME	3.35f	// [RGD] weapons.h:1986 (the model's reload is 3.81 s, its sounds all start by 2.53 s; OQ-S9)
+#define AR10_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp DefaultDeploy: next attack +0.75 s
+#define AR10_DRY_DELAY		0.2f	// [RGD] wpn_sg550.cpp:202-218
+#define AR10_IDLE_AFTER_SHOT	1.8f	// [RGD] wpn_sg550.cpp:189
+#define AR10_IDLE_TIME		60.0f	// [RGD] wpn_sg550.cpp:233
+#define AR10_DISTANCE		8192.0f	// [RGD] weapons.h:1984-1985
+#define AR10_SPEED_PENALTY	40.0f	// 250 - [RGD] weapons.h:1982 SG550_MAX_SPEED 210
+#define AR10_SPEED_PENALTY_ZOOM	100.0f	// 250 - [RGD] weapons.h:1983 SG550_MAX_SPEED_ZOOM 150
+#define AR10_UNSCOPED_ADD	0.025f	// [RGD] wpn_sg550.cpp:121-124: unscoped adds 0.025 to every tier
+#define AR10_SETTLE_TIME	( 0.33f / 0.35f )	// 0.943 s: CS accuracy 0.65 -> 0.98 at 0.35 per s ([RGD] wpn_sg550.cpp:126-136)
+#define AR10_STILL_SPEED	10.0f	// the AWP's blend: "still" up to 10 u/s ...
+#define AR10_MOVE_SPEED		150.0f	// ... fully moving at the zoomed top speed
+#define AR10_CHAMBER		true	// [human] 2026-11-29 (OQ-S3): a reload with a round loaded gives 30 + 1, from empty 30 (the FAMAS / AUG rule, P11f)
+#define AR10_EJECTS_SHELLS	true
+#define AR10_TRIGGER_MODES	tf_trigger::kSemiOnly	// [human]: semi-automatic only
+static_assert( tf_trigger::IsValidDef( AR10_TRIGGER_MODES ), "P12s: the AR-10 mode table is valid" );
+#define AR10_SHOOT_ANIM_TIME	tf_shoot_anim::FrameLength( 32, 35.0f )	// shoot1-2: 32 frames at 35 fps = 0.886 s; used only when the model cannot be read
+
+// Sequence order of the v_ model (= [RGD] weapons.h:1988-1994 sg550_e: idle, shoot1-2, reload, draw)
+enum ar10_e
+{
+	AR10_IDLE = 0,
+	AR10_SHOOT1,
+	AR10_SHOOT2,
+	AR10_RELOAD,
+	AR10_DRAW
+};
+
+namespace ar10
+{
+// pure: the speed penalty taken from the base speed 250 (P11p's rule): zoomed 100 -> 150, otherwise 40 -> 210
+inline float SpeedPenaltyFor( bool zoomed ) { return zoomed ? AR10_SPEED_PENALTY_ZOOM : AR10_SPEED_PENALTY; }
+}
+
+class CAR10WeaponContext : public CScopedWeaponContext
+{
+public:
+	CAR10WeaponContext() = delete;
+	CAR10WeaponContext( std::unique_ptr<IWeaponLayer> &&layer );
+	~CAR10WeaponContext() = default;
+
+	int iItemSlot() override { return 1; }	// server item-list index = HUD slot + 1 (as the AWP and the AUG)
+	int GetItemInfo( ItemInfo *p ) const override;
+	bool Deploy() override;
+	void PrimaryAttack() override;
+	void Reload() override;
+	void WeaponIdle() override;
+	float FallbackShootAnimLength( int iAnim ) const override;
+	const char *EmptySound() const override;
+	float GetSpeedPenalty() const override { return ar10::SpeedPenaltyFor( IsZoomed()); }	// P11p hook: 100 while zoomed, 40 otherwise
+
+	uint16_t m_usFireAR10;
+};
+
+template<>
+struct CBaseWeaponContext::AssignedWeaponID<CAR10WeaponContext> {
+	static constexpr int32_t value = WEAPON_AR10;
+};

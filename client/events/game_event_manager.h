@@ -33,6 +33,7 @@ private:
 	void RegisterM3Events();
 	void RegisterFamasG2Events();
 	void RegisterAugA2Events();
+	void RegisterAR10Events();
 	void RegisterFireModeEvents();
 	void RegisterScopeEvents();
 

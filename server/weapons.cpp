@@ -343,6 +343,8 @@ void W_Precache(void)
 	UTIL_PrecacheOther( "ammo_556nato" );
 	// Tactical Force (P12r): the AUG A2 (shares the 5.56 NATO ammo)
 	UTIL_PrecacheOtherWeapon( "weapon_auga2" );
+	// Tactical Force (P12s): the AR-10 (shares the 5.56 NATO ammo)
+	UTIL_PrecacheOtherWeapon( "weapon_ar10" );
 #ifdef TF_DEV_TESTS
 	UTIL_PrecacheOtherWeapon( "weapon_tf_devprimary" );	// P11d: dev-only dummy primary (never in a release build)
 #endif

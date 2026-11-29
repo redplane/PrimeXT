@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/aug_a2.h"
+#include "weapons/ar10.h"
 #include "weapons/tf_scoped_weapon.h"
 #include "client_weapon_layer_impl.h"
 #include "weapon_predicting_context.h"
@@ -245,6 +246,50 @@ static void TestAugA2Scope( void )
 	Check( x.fuser2 == 1.0f && b.m_iKickDirection == 1 && b.m_fResumeZoom == 0, "P12r AUG net extra: the kick direction 1 round-trips, resume stays 0" );
 }
 
+// P12s: the AR-10 row and its live context (the AWP-style scope that keeps the zoom through shots)
+static void TestAR10Scope( void )
+{
+	using namespace tf_scope;
+	const ScopeDef *r = GetScope( WEAPON_AR10 );
+	Check( r && r->zoomFov == 40 && r->hideHipCrosshair && r->hideViewModelZoomed && !r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && r->zoomSelectsTier,
+		"P12s AR-10 row: FOV 40, no crosshair unscoped, view model hidden zoomed, no resume after a shot, tap 1.5, zoomSelectsTier true" );
+	Check( r && IsValidRow( *r ) && !strcmp( r->reticleSprite, "sprites/weapons/ar-10/scope_ar-10.spr" ) && !strcmp( r->zoomSound, "weapons/ar-10/zoom_ar-10.wav" ),
+		"P12s AR-10 row: valid, with its own reticle and click sound" );
+	Check( ToggleFov( 0.0f, r ? r->zoomFov : 40 ) == 40.0f && ToggleFov( 40.0f, 40 ) == 0.0f && IsZoomedFov( 40.0f ), "P12s AR-10: ToggleFov 0 -> 40 -> 0, 40 counts as zoomed" );
+	bool tier = true;
+	for( int held = 0; held < 2; held++ )
+		tier = tier && AccuracyMode( WEAPON_AR10, held != 0, true ) == tf_accuracy::FireMode::Primary && AccuracyMode( WEAPON_AR10, held != 0, false ) == tf_accuracy::FireMode::Secondary;
+	Check( tier, "P12s AccuracyMode AR-10: zoomed -> Primary (scoped tiers), unzoomed -> Secondary, secondaryHeld ignored" );
+
+	typedef CWeaponPredictingContext::PlayerState State;
+	State sa = State();
+	sa.runfuncs = false;
+	sa.time = 0.0;
+	CAR10WeaponContext a( std::make_unique<CClientWeaponLayerImpl>( sa ));
+	a.m_flNextSecondaryAttack = 0.0f;
+	a.SecondaryAttack();
+	const bool on = sa.fov == 40.0f && a.IsZoomed() && Near( a.m_flNextSecondaryAttack, kToggleDelay );
+	a.SecondaryAttack();
+	Check( on && sa.fov == 0.0f && !a.IsZoomed(), "P12s AR-10 SecondaryAttack: toggles 0 -> 40 -> 0 and sets the next secondary attack +0.3" );
+	sa.fov = 40.0f;
+	a.m_iClip = 30;
+	a.PrimaryAttack();
+	Check( sa.fov == 40.0f && a.m_fResumeZoom == 0 && a.m_iClip == 29, "P12s AR-10: a shot while zoomed keeps FOV 40 and resume 0" );
+	Check( Near( a.m_flNextPrimaryAttack, 0.25f, 0.001f ), "P12s AR-10: the cycle after a shot is 0.25 s" );
+	Check( Near( a.GetSpeedPenalty(), 100.0f ), "P12s AR-10: GetSpeedPenalty is 100 while zoomed (150 u/s)" );
+	sa.fov = 0.0f;
+	Check( Near( a.GetSpeedPenalty(), 40.0f ), "P12s AR-10: GetSpeedPenalty is 40 while not zoomed (210 u/s)" );
+	sa.fov = 40.0f;
+	a.m_iClip = 20;
+	a.m_iPrimaryAmmoType = 0;
+	sa.ammo[0] = 90;
+	a.Reload();
+	Check( sa.fov == 0.0f && a.m_fInReload && a.m_fResumeZoom == 0, "P12s AR-10 Reload with rounds missing: FOV 0, resume 0" );
+	sa.fov = 40.0f;
+	a.Holster();
+	Check( sa.fov == 0.0f, "P12s AR-10 Holster: FOV 0" );
+}
+
 static void TestScopeMath( void )
 {
 	using namespace scope_math;
@@ -436,6 +481,7 @@ static void ScopeSelfTest_f( void )
 	TestReticleSlot();
 	TestScopedContext();
 	TestAugA2Scope();
+	TestAR10Scope();
 	TestScopeMath();
 	TestCrosshairSprite();
 	TestDelayedShells();

@@ -1,0 +1,53 @@
+/*
+weapon_ar10.cpp - Tactical Force P12s: the AR-10 server entity
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#include "weapon_ar10.h"
+#include "weapon_layer.h"
+#include "weapons/ar10.h"
+#include "weapons/tf_ammo.h"
+#include "weapons/tf_scope.h"
+#include "server_weapon_layer_impl.h"
+
+LINK_ENTITY_TO_CLASS( weapon_ar10, CAR10 );
+
+CAR10::CAR10()
+{
+	auto layerImpl = std::make_unique<CServerWeaponLayerImpl>( this );
+	auto contextImpl = std::make_unique<CAR10WeaponContext>( std::move( layerImpl ));
+	m_pWeaponContext = std::move( contextImpl );
+}
+
+void CAR10::Spawn()
+{
+	pev->classname = MAKE_STRING( CLASSNAME_STR( AR10_CLASSNAME ));
+	Precache();
+	SET_MODEL( edict(), TF_WEAPON_MODEL( AR10_CODE, "w" ));
+	FallInit();	// get ready to fall down
+}
+
+void CAR10::Precache( void )
+{
+	// The models and sounds are dev assets (scripts\import-dev-assets.bat). Without them the engine only logs a
+	// missing file: the game still runs, the weapon is just invisible and silent (P12d criterion 14).
+	PRECACHE_MODEL( TF_WEAPON_MODEL( AR10_CODE, "v" ));
+	PRECACHE_MODEL( TF_WEAPON_MODEL( AR10_CODE, "w" ));
+	PRECACHE_MODEL( TF_WEAPON_MODEL( AR10_CODE, "p" ));
+	PRECACHE_MODEL( TF_AMMO_SHELL( "556nato" ));	// the rifle shell the client event ejects
+
+	PRECACHE_SOUND( TF_WEAPON_FIRE_SOUND( AR10_CODE ));
+	if( const tf_scope::ScopeDef *scope = tf_scope::GetScope( WEAPON_AR10 ))
+		PRECACHE_SOUND( scope->zoomSound );	// P12q: the scopezoom click comes from the row
+	PRECACHE_SOUND( TF_WEAPON_SOUND( AR10_CODE, "dryfire" ));
+	// sounds the model itself plays (baked into the addon model's events, kept under their original names, as the AWP)
+	PRECACHE_SOUND( "weapons/sbr_clipout.wav" );
+	PRECACHE_SOUND( "weapons/sbr_clipin.wav" );
+	PRECACHE_SOUND( "weapons/sbr_boltpull.wav" );
+	// weapons/sbr_forearm.wav (the draw sound) is not in the pack: the draw is silent (OQ-S7)
+	// the event events/ar10.sc is precached by the weapon context constructor (as every TF weapon)
+}

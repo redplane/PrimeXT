@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m3.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
+#include "weapons/ar10.h"
 #include "weapons/tf_loadout.h"
 #ifdef TF_DEV_TESTS
 #include "weapons/tf_dev_primary.h"
@@ -32,6 +33,7 @@ constexpr Row kRows[] = {
 	{ WEAPON_M3, M3_DEFAULT_CARRY },
 	{ WEAPON_FAMASG2, FAMASG2_DEFAULT_CARRY },
 	{ WEAPON_AUGA2, AUGA2_DEFAULT_CARRY },
+	{ WEAPON_AR10, AR10_DEFAULT_CARRY },
 #ifdef TF_DEV_TESTS
 	{ WEAPON_TF_DEVPRIMARY, HKUSP_DEFAULT_CARRY },	// a USP in the primary slot
 #endif
