@@ -15,6 +15,7 @@ GNU General Public License for more details.
 
 #include "client_weapon_layer_impl.h"
 #include "weapons/tf_pellets.h"
+#include "weapons/tf_shoot_anim.h"
 #include "hud.h"
 #include "utils.h"
 #include "event_api.h"
@@ -165,6 +166,21 @@ void CClientWeaponLayerImpl::SetPlayerVelocity(Vector value)
 void CClientWeaponLayerImpl::AddPlayerPunchangle(float pitch, float yaw, float roll)
 {
 	m_playerState.punchAngle += Vector(pitch, yaw, roll);
+}
+
+float TF_ClientSequenceLength(int modelIndex, int seq)
+{
+	if( modelIndex <= 0 )
+		return -1.0f;
+	model_t *mod = IEngineStudio.GetModelByIndex( modelIndex );
+	if( !mod || mod->type != mod_studio )
+		return -1.0f;
+	return tf_shoot_anim::SequenceLength( (const studiohdr_t *)IEngineStudio.Mod_Extradata( mod ), seq );
+}
+
+float CClientWeaponLayerImpl::GetViewModelSequenceLength(int seq)
+{
+	return TF_ClientSequenceLength( m_playerState.viewmodel, seq );
 }
 
 Vector CClientWeaponLayerImpl::GetPlayerPunchangle()

@@ -21,6 +21,8 @@ GNU General Public License for more details.
 #include "weapons/tf_accuracy.h"
 #include "weapons/tf_reload.h"
 #include "weapons/tf_shells.h"
+#include "weapons/tf_trigger_mode.h"
+#include "weapons/tf_reload_gate.h"
 #include <memory>
 #include <stdint.h>
 
@@ -41,7 +43,7 @@ public:
 	}
 
 	CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, bool canChamberRound = tf_reload::kDefaultCanChamberRound,
-		bool ejectsShells = tf_shells::kDefaultEjectsShells);
+		bool ejectsShells = tf_shells::kDefaultEjectsShells, tf_trigger::ModeDef triggerModes = tf_trigger::kLegacyAuto);
 	virtual ~CBaseWeaponContext();
 
 	// called by CBasePlayerWeapons ItemPostFrame()
@@ -62,8 +64,8 @@ public:
 	virtual void Holster();
 	virtual bool IsUseable();
 	virtual bool UsePredicting() { return true; }; // always true because weapon prediction enabled regardless of anything
-	// Tactical Force P11c: semi-automatic weapons fire once per trigger press (CS m_iShotsFired behaviour)
-	virtual bool IsSemiAuto() const { return false; }
+	// Tactical Force P11c: semi-automatic weapons fire once per trigger press (CS m_iShotsFired behaviour). P12i: derived from the firing mode.
+	bool IsSemiAuto() const { return m_iTriggerMode == tf_trigger::kSemi; }
 	virtual const char *EmptySound() const { return "weapons/357_cock1.wav"; }
 	
 	virtual int GetItemInfo(ItemInfo *p) const { return 0; };	// returns 0 if struct not filled out
@@ -98,6 +100,27 @@ public:
 	virtual float GetSpeedPenalty() const { return 0.0f; }
 	bool PlayEmptySound();
 	void ResetEmptySound();
+
+	// Tactical Force P12i firing modes (A1 to A3). The supported mask and the default are fixed per weapon type (const, set by the
+	// constructor); the current mode is per instance and private, so the invariant "exactly one flag, inside the mask" can only be
+	// broken by going around these functions.
+	const tf_trigger::ModeDef &TriggerModeDef() const { return m_triggerDef; }
+	tf_trigger::ModeMask SupportedTriggerModes() const { return m_triggerDef.supported; }
+	tf_trigger::TriggerMode DefaultTriggerMode() const { return m_triggerDef.defaultMode; }
+	tf_trigger::TriggerMode GetTriggerMode() const { return m_iTriggerMode; }
+	bool SetTriggerMode( int requested );				// A2: refused -> unchanged, developer 2 warning; returns accepted
+	void ApplyTriggerModeState( int raw, bool warn );		// A2: save / network value; an invalid one becomes the default
+
+	// Tactical Force P12i shoot-animation reload rule (A6 to A12): a reload starts only after the last shoot animation has played to its last frame
+	float m_flShootAnimEnd;			// countdown to the end of the last shoot animation (weapon time base); -0.001 = none (weapon_data_t.m_flNextReload)
+	int m_fReloadQueued;			// 1 = R was pressed during the shoot animation; the reload starts when it ends (weapon_data_t.m_fInZoom)
+	bool ShootAnimOver();			// tf_reload_gate::Due( m_flShootAnimEnd )
+	void SendShootAnim( int iAnim, int body = 0 );	// SendWeaponAnim + the end of the animation; real shots only (a dry click blocks nothing)
+	float ShootAnimLength( int iAnim, bool *fromModel = nullptr );	// the model's length of the sequence, else FallbackShootAnimLength
+	virtual float FallbackShootAnimLength( int iAnim ) const { return 0.0f; }	// a weapon with no shoot animation blocks nothing
+	void CancelQueuedReload( const char *reason );	// clears the queue (logs "cancel" when one was set)
+	const char *WeaponLogName() const;		// the registry code for the id, else "id<N>"
+	void ReloadQLog( const char *what, const char *detail = "" );	// a TFRELOADQ line (developer 2)
 
 	// Tactical Force P10a: accuracy model (shared by client prediction and server)
 	const tf_accuracy::Profile *AccuracyProfile() const;
@@ -145,6 +168,10 @@ protected:
 	// (only when m_pLayer->ShouldRunFuncs()).
 	void PlaybackFireEvent( WeaponEventParams &params );
 
+	const tf_trigger::ModeDef m_triggerDef;	// P12i: set once by the constructor
 	const bool m_fEjectsShells;		// P11h: set once by the constructor, never written afterwards (const)
 	const bool m_fCanChamberRound;	// P11f: set once by the constructor, never written afterwards (const)
+
+private:
+	tf_trigger::TriggerMode m_iTriggerMode;	// P12i: always exactly one flag inside m_triggerDef.supported (the default after construction, A3)
 };

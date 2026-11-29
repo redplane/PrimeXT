@@ -15,6 +15,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapon_context.h"
 #include "weapon_layer.h"
 #include "weapons/tf_weapon_assets.h"
+#include "weapons/tf_trigger_mode.h"
+#include "weapons/tf_shoot_anim.h"
 #include <memory>
 
 #define WEAPON_COLTPYTHON		26	// CS 1.6 WEAPON_DEAGLE id
@@ -37,6 +39,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define COLTPYTHON_DEPLOY_DELAY		0.75f	// CS DefaultDeploy
 #define COLTPYTHON_CHAMBER		false	// revolver: no round in a chamber (P11f)
 #define COLTPYTHON_EJECTS_SHELLS	false	// revolver: no shell ejection (P11h)
+#define COLTPYTHON_TRIGGER_MODES	tf_trigger::kSemiOnly	// P12i A4: supported Semi, default Semi
+static_assert( tf_trigger::IsValidDef( COLTPYTHON_TRIGGER_MODES ), "P12i A3: the default mode is in the supported mask" );
+// P12i A6: ( numframes - 1 ) / fps of the shoot animations, measured on the dev v_ model; used only when the model cannot be read
+#define COLTPYTHON_SHOOT_ANIM_TIME	tf_shoot_anim::FrameLength( 27, 35.0f )	// shoot1-2
+#define COLTPYTHON_SHOOT_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 27, 40.0f )	// shoot_empty (last round)
 
 // Sequence order of the v_ model (the CS Deagle set)
 enum coltpython_e
@@ -75,7 +82,7 @@ public:
 	void SecondaryAttack() override {}
 	void Reload() override;
 	void WeaponIdle() override;
-	bool IsSemiAuto() const override { return true; }
+	float FallbackShootAnimLength( int iAnim ) const override;
 	const char *EmptySound() const override;
 
 	uint16_t m_usFireColtPython;

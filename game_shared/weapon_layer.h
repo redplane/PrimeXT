@@ -113,6 +113,7 @@ public:
 	virtual Vector GetPlayerVelocity() = 0;
 	virtual void SetPlayerVelocity(Vector value) = 0;
 	virtual void AddPlayerPunchangle(float pitch, float yaw, float roll) = 0;
+	virtual float GetViewModelSequenceLength(int seq) = 0;	// P12i: (numframes - 1) / fps of a sequence of the current view model, -1 when unknown
 	virtual Vector GetPlayerPunchangle() = 0;		// P12g
 	virtual void SetPlayerPunchangle(Vector value) = 0;	// P12g: replaces the punch (AddPlayerPunchangle adds)
 
