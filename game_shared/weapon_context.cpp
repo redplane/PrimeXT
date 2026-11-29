@@ -671,11 +671,12 @@ const tf_accuracy::Profile *CBaseWeaponContext::AccuracyProfile() const
 	return tf_accuracy::GetProfile( m_iId );
 }
 
-void CBaseWeaponContext::SetSustainedAccuracy( float minAccuracy, float drop, float stableTime )
+void CBaseWeaponContext::SetSustainedAccuracy( float minAccuracy, float drop, float stableTime, float burstDrop )
 {
-	const tf_accuracy::Sustained su = tf_accuracy::MakeSustained( minAccuracy, drop, stableTime );
+	const tf_accuracy::Sustained su = tf_accuracy::MakeSustained( minAccuracy, drop, stableTime, burstDrop );
 	m_flMinAccuracy = su.minAccuracy;
 	m_flAccuracyDrop = su.drop;
+	m_flAccuracyBurstDrop = su.burstDrop;
 	m_flAccuracyStableTime = su.stableTime;
 }
 
@@ -684,7 +685,16 @@ tf_accuracy::Sustained CBaseWeaponContext::GetSustained() const
 	tf_accuracy::Sustained su = tf_accuracy::kDefaultSustained;
 	su.minAccuracy = m_flMinAccuracy;
 	su.drop = m_flAccuracyDrop;
+	su.burstDrop = m_flAccuracyBurstDrop;
 	su.stableTime = m_flAccuracyStableTime;
+	return su;
+}
+
+tf_accuracy::Sustained CBaseWeaponContext::GetSustainedActive() const
+{
+	tf_accuracy::Sustained su = GetSustained();
+	if( GetTriggerMode() == tf_trigger::kBurst )
+		su.drop = su.burstDrop;	// P12y: per-mode drop; only a weapon that overrides burstDrop differs
 	return su;
 }
 
@@ -755,7 +765,7 @@ float CBaseWeaponContext::ConsumeShotSpread( tf_accuracy::FireMode mode )
 	m_shotLog.mv = mv;
 	m_shotLog.pending = m_pLayer->ShouldRunFuncs() && SpreadLogEnabled();
 
-	const tf_accuracy::Sustained su = GetSustained();
+	const tf_accuracy::Sustained su = GetSustainedActive();
 	float spread = tf_accuracy::ConsumeShot( *p, mode, m_accuracy, mv, &su );	// P12u: the sustained term, then the drop (once per trigger pull)
 	// P12o: StartBurst reuses it. P12x: without the sustained term (the one thing that changes inside the burst): round k adds the term of the accuracy it is fired with
 	m_flPendingBurstSpread = spread - tf_accuracy::SustainedSpread( su, m_shotLog.before.sustained );
@@ -777,7 +787,7 @@ float CBaseWeaponContext::BurstRoundSpread()
 	// previous rounds: spread = the 1st round's spread without its sustained term + the term of the current accuracy, then the drop. So a FAMAS burst at 2 % per
 	// shot goes 100 -> 98 -> 96, and rounds 2 and 3 spread wider (capped by the minimum accuracy, since the accuracy never goes below it). Only rounds actually
 	// fired get here (an empty magazine ends the burst before FireBurstRound). The Rifle shots-fired counter and the kick still belong to the 1st round only.
-	const tf_accuracy::Sustained su = GetSustained();
+	const tf_accuracy::Sustained su = GetSustainedActive();
 	const float sustainedBefore = m_accuracy.sustained;
 	const float spread = m_flBurstSpread + tf_accuracy::SustainedSpread( su, sustainedBefore );
 	tf_accuracy::NoteSustainedShot( su, m_accuracy );

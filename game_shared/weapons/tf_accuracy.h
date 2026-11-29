@@ -127,9 +127,9 @@ constexpr float kCrouchRecoveryFactor = 0.8f;	// the effective stable time while
 constexpr float kStillSpeed = 10.0f;		// u/s: "standing still" (the AWP / AR-10 still speed)
 constexpr float kRecoveryHold = 0.3f;		// s after a shot before the recovery runs, so a weapon fired at its cycle rate keeps losing accuracy
 constexpr float kSustainedMaxSpread = 0.10f;	// spread at 0 % sustained accuracy (the term is linear in the loss; at the 70 % default floor 0.03)
-struct Sustained { float minAccuracy; float drop; float stableTime; float maxSpread; };
-constexpr Sustained kDefaultSustained = { kDefaultMinAccuracy, kDefaultAccuracyDrop, kDefaultAccuracyStableTime, kSustainedMaxSpread };
-Sustained MakeSustained( float minAccuracy, float drop, float stableTime );	// clamps: min [0,100], drop [0,100], stable >= 0; maxSpread the default
+struct Sustained { float minAccuracy; float drop; float stableTime; float maxSpread; float burstDrop; };	// P12y: burstDrop = the drop per round fired in Burst trigger mode (equal to drop unless a weapon overrides it)
+constexpr Sustained kDefaultSustained = { kDefaultMinAccuracy, kDefaultAccuracyDrop, kDefaultAccuracyStableTime, kSustainedMaxSpread, kDefaultAccuracyDrop };
+Sustained MakeSustained( float minAccuracy, float drop, float stableTime, float burstDrop = -1.0f );	// clamps: min [0,100], drop and burstDrop [0,100] (burstDrop < 0 = same as drop), stable >= 0; maxSpread the default
 Sustained SustainedFor( int weaponId );	// the weapon's values (the defaults, the AR-10 row): for the HUD, which has no context in cl_lw 0
 float SustainedSpread( const Sustained &su, float sustained );	// maxSpread * ( 1 - sustained / 100 ), sustained clamped to [0,100]
 bool IsStill( const Movement &mv );	// on the ground and below kStillSpeed

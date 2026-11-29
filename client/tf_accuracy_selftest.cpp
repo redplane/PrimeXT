@@ -1183,13 +1183,23 @@ static void TestSustained( void )
 		Check( Near( c.minAccuracy, 100.0f ) && Near( c.drop, 100.0f ) && Near( c.stableTime, 0.0f ) && Near( d.minAccuracy, 0.0f ) && Near( d.drop, 0.0f ) && Near( d.stableTime, 2.0f ), "P12u MakeSustained clamps min to [0,100], drop to [0,100], stable time to >= 0" );
 	}
 
+	// P12y: the per-mode drop: burstDrop follows drop unless set; clamped to [0,100]
+	{
+		const Sustained a = MakeSustained( 70.0f, 3.0f, 1.5f ), b = MakeSustained( 70.0f, 2.0f, 1.5f, 4.0f ), c = MakeSustained( 70.0f, 2.0f, 1.5f, 400.0f );
+		Check( Near( a.burstDrop, 3.0f ) && Near( b.drop, 2.0f ) && Near( b.burstDrop, 4.0f ) && Near( c.burstDrop, 100.0f ) && Near( kDefaultSustained.burstDrop, kDefaultSustained.drop ), "P12y MakeSustained: burstDrop = drop when not given, else its own clamped value; the default row has burstDrop = drop 1" );
+		State st = State(); st.sustained = 100.0f;
+		Sustained burst = b; burst.drop = b.burstDrop;
+		NoteSustainedShot( b, st ); NoteSustainedShot( burst, st );
+		Check( Near( st.sustained, 94.0f ), "P12y: a shot with the normal drop (2) then one with the burst drop (4) -> 94" );
+	}
+
 	// the drop per shot and the floor; the shot uses the accuracy before its own drop
 	{
 		const Profile *p = GetProfile( WEAPON_AR10 );
 		const Sustained a = SustainedFor( WEAPON_AR10 );
-		State st; ResetState( *p, st );
+		State st = State(); ResetState( *p, st );
 		Check( Near( st.sustained, 100.0f ), "P12u: a new state starts at 100 %" );
-		State zero; ResetState( *p, zero );
+		State zero = State(); ResetState( *p, zero );
 		const float first = ConsumeShot( *p, FireMode::Primary, st, STILL, &a );
 		Check( Near( first, NextSpread( *p, FireMode::Primary, zero, STILL ), 1e-7f ) && Near( st.sustained, 95.0f ), "P12u AR-10: the first shot has no sustained spread, then 100 -> 95" );
 		float prev = 95.0f;
@@ -1198,13 +1208,13 @@ static void TestSustained( void )
 		Check( steps && Near( st.sustained, 70.0f ), "P12u AR-10: -5 per shot down to the 70 % floor in six shots" );
 		ConsumeShot( *p, FireMode::Primary, st, STILL, &a );
 		Check( Near( st.sustained, 70.0f ), "P12u: the floor holds (a seventh shot stays at 70 %)" );
-		State fresh; ResetState( *p, fresh );
+		State fresh = State(); ResetState( *p, fresh );
 		const float rested = NextSpread( *p, FireMode::Primary, fresh, STILL, &a );
 		const float sustained = NextSpread( *p, FireMode::Primary, st, STILL, &a );
 		Check( Near( sustained - rested, 0.03f, 1e-6f ), "P12u: at the floor the next shot is 0.03 wider than a rested one, on top of the Settle spread" );
 		Check( Near( NextSpread( *p, FireMode::Primary, st, STILL ), rested, 1e-7f ), "P12u: NextSpread without a Sustained argument ignores the term (existing callers unchanged)" );
 		// a floor of 100 % or a drop of 0 never loses accuracy
-		State z; ResetState( *p, z );
+		State z = State(); ResetState( *p, z );
 		const Sustained none = MakeSustained( 100.0f, 5.0f, 1.5f ), nodrop = MakeSustained( 70.0f, 0.0f, 1.5f );
 		ConsumeShot( *p, FireMode::Primary, z, STILL, &none ); ConsumeShot( *p, FireMode::Primary, z, STILL, &nodrop );
 		Check( Near( z.sustained, 100.0f ), "P12u: min 100 % or drop 0 keeps 100 %" );
@@ -1212,7 +1222,7 @@ static void TestSustained( void )
 	// drop 1 (the default): 30 shots reach the floor, quantised to 0.01
 	{
 		const Profile *p = GetProfile( WEAPON_HKUSP );
-		State st; ResetState( *p, st );
+		State st = State(); ResetState( *p, st );
 		for( int i = 0; i < 12; i++ ) ConsumeShot( *p, FireMode::Primary, st, STILL, &dflt );
 		Check( Near( st.sustained, 88.0f ), "P12u default: 12 shots at 1 per shot -> 88 %" );
 		for( int i = 0; i < 40; i++ ) ConsumeShot( *p, FireMode::Primary, st, STILL, &dflt );
@@ -1223,23 +1233,23 @@ static void TestSustained( void )
 	// recovery
 	{
 		const Sustained a = SustainedFor( WEAPON_AR10 );
-		State st; st.sustained = 70.0f; st.age = 10.0f;
+		State st = State(); st.sustained = 70.0f; st.age = 10.0f;
 		AdvanceSustained( a, st, 0.75f, STILL );
 		Check( Near( st.sustained, 85.0f, 1e-3f ), "P12u recovery: standing still, 0.75 s of 1.5 s -> 70 + 15 = 85 % (linear)" );
 		AdvanceSustained( a, st, 0.75f, STILL );
 		Check( Near( st.sustained, 100.0f, 1e-3f ), "P12u recovery: the full range 70 -> 100 takes the stable time 1.5 s" );
 		AdvanceSustained( a, st, 5.0f, STILL );
 		Check( Near( st.sustained, 100.0f ), "P12u recovery: never above 100 %" );
-		State d; d.sustained = 70.0f; d.age = 10.0f;
+		State d = State(); d.sustained = 70.0f; d.age = 10.0f;
 		AdvanceSustained( a, d, 1.2f, DUCK );
 		Check( Near( d.sustained, 100.0f, 1e-3f ), "P12u recovery: crouching, 1.2 s (0.8 x 1.5) restores the full range" );
-		State d2; d2.sustained = 70.0f; d2.age = 10.0f;
+		State d2 = State(); d2.sustained = 70.0f; d2.age = 10.0f;
 		AdvanceSustained( a, d2, 0.6f, DUCK );
-		State s2; s2.sustained = 70.0f; s2.age = 10.0f;
+		State s2 = State(); s2.sustained = 70.0f; s2.age = 10.0f;
 		AdvanceSustained( a, s2, 0.6f, STILL );
 		Check( Near( d2.sustained, 85.0f, 1e-3f ) && Near( s2.sustained, 82.0f, 1e-3f ), "P12u recovery: 0.6 s crouched 70 -> 85, standing 70 -> 82 (the crouch is 1.25 x as fast)" );
 		// moving pauses it (does not reset it)
-		State m; m.sustained = 80.0f; m.age = 10.0f;
+		State m = State(); m.sustained = 80.0f; m.age = 10.0f;
 		AdvanceSustained( a, m, 2.0f, RUN );
 		Check( Near( m.sustained, 80.0f ), "P12u recovery: moving pauses it, the value is kept" );
 		const Movement walk = { true, false, 9.0f }, slow = { true, false, 10.0f }, crouchWalk = { true, true, 60.0f };
@@ -1248,20 +1258,20 @@ static void TestSustained( void )
 		AdvanceSustained( a, m, 0.15f, walk );
 		Check( m.sustained > 80.0f && IsStill( walk ) && !IsStill( slow ) && !IsStill( AIR ) && IsStill( DUCK ), "P12u recovery: below 10 u/s on the ground counts as still" );
 		// the hold after a shot: a weapon fired at its cycle rate keeps losing accuracy
-		State h; h.sustained = 70.0f; h.age = 0.0f;
+		State h = State(); h.sustained = 70.0f; h.age = 0.0f;
 		AdvanceSustained( a, h, 0.25f, STILL );
 		Check( Near( h.sustained, 70.0f ), "P12u recovery: nothing runs in the first 0.3 s after a shot (0.25 s)" );
 		h.age = 0.25f;
 		AdvanceSustained( a, h, 0.15f, STILL );
 		Check( Near( h.sustained, 70.0f + 30.0f / 1.5f * 0.1f, 1e-3f ), "P12u recovery: only the part of a step beyond the hold counts (0.1 s of 0.15 s)" );
 		// a floor above the value lifts it; stable time 0 = instant
-		State f; f.sustained = 10.0f; f.age = 10.0f;
+		State f = State(); f.sustained = 10.0f; f.age = 10.0f;
 		AdvanceSustained( a, f, 0.0f, STILL );
 		Check( Near( f.sustained, 70.0f ), "P12u: a value below the floor is lifted to it" );
 		const Sustained instant = MakeSustained( 70.0f, 5.0f, 0.0f );
 		AdvanceSustained( instant, f, 0.01f, STILL );
 		Check( Near( f.sustained, 100.0f ), "P12u: stable time 0 recovers at once while still" );
-		State neg; neg.sustained = 70.0f; neg.age = 10.0f;
+		State neg = State(); neg.sustained = 70.0f; neg.age = 10.0f;
 		AdvanceSustained( a, neg, -1.0f, STILL );
 		Check( Near( neg.sustained, 70.0f ), "P12u recovery: a non-positive step is ignored" );
 	}
@@ -1269,7 +1279,7 @@ static void TestSustained( void )
 	{
 		const Profile *p = GetProfile( WEAPON_AR10 );
 		const Sustained a = SustainedFor( WEAPON_AR10 );
-		State st; ResetState( *p, st ); MarkRested( st );
+		State st = State(); ResetState( *p, st ); MarkRested( st );
 		for( int shot = 0; shot < 8; shot++ )
 		{
 			ConsumeShot( *p, FireMode::Primary, st, STILL, &a );
@@ -1292,12 +1302,12 @@ static void TestSustained( void )
 	}
 	// the other kinds: the term adds to Pistol / Fixed too; one ConsumeShot = one trigger pull = one drop
 	{
-		State st; st.sustained = 70.0f;
+		State st = State(); st.sustained = 70.0f;
 		const Profile *m3 = GetProfile( WEAPON_M3 ), *usp = GetProfile( WEAPON_HKUSP );
-		State r; ResetState( *m3, r );
+		State r = State(); ResetState( *m3, r );
 		Check( Near( NextSpread( *m3, FireMode::Primary, st, STILL, &dflt ) - NextSpread( *m3, FireMode::Primary, r, STILL, &dflt ), 0.03f, 1e-6f )
 			&& Near( NextSpread( *usp, FireMode::Primary, st, STILL, &dflt ) - NextSpread( *usp, FireMode::Primary, st, STILL ), 0.03f, 1e-6f ), "P12u: the term is added on the Fixed (M3) and Pistol (USP) kinds as well" );
-		State s1; ResetState( *m3, s1 );
+		State s1 = State(); ResetState( *m3, s1 );
 		ConsumeShot( *m3, FireMode::Primary, s1, STILL, &dflt );
 		Check( Near( s1.sustained, 99.0f ), "P12u: one ConsumeShot (one trigger pull, 8 M3 pellets) drops 1 point once" );
 	}
