@@ -16,6 +16,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "crosshair_math.h"
 #include "weapons/tf_accuracy.h"
 #include "weapons/colt_python.h"
+#include "weapons/hk_usp.h"
+#include "weapons/awp.h"
+#include "weapons/m3.h"
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
@@ -252,6 +255,181 @@ static void TestColtPythonGap( void )
 	Check( gap[0] < gap[1] && gap[1] < gap[2] && gap[2] < 15.0f, "Colt gaps strictly increase and stay below the maximum gap 15" );
 }
 
+// P12l regression: the crosshair stays drawn, finite, on screen and opaque while firing, also while running (Semi clicks and a held
+// button), for every weapon profile, every style and several resolutions. The simulation is the real accuracy model + StepFrame.
+struct FireSim
+{
+	const tf_accuracy::Profile *p;
+	tf_accuracy::State st;
+	FrameState fs;
+	Settings set;
+	int W, H;
+	float fov;
+	int badFrames, frames, shotFrames, shotFramesWithoutOutline;
+	float maxGapPx, minAlpha;
+};
+
+static void SimInit( FireSim &s, int weaponId, int style, int W, int H, float alpha, float userGap )
+{
+	memset( &s, 0, sizeof( s ));
+	s.p = tf_accuracy::GetProfile( weaponId );
+	if( s.p ) tf_accuracy::ResetState( *s.p, s.st );
+	s.set = Sanitize( (float)style, 5.0f, 1.0f, userGap, "50 250 50", alpha, 0.0f, 2.0f, 1.0f );
+	s.W = W; s.H = H; s.fov = 73.74f; s.minAlpha = 1000.0f;
+}
+
+// one frame: `fire` = a shot this frame; a negative or NaN spreadOverride replaces the model spread (hostile inputs)
+static FrameOut SimFrame( FireSim &s, const tf_accuracy::Movement &mv, bool fire, float dt, bool useOverride = false, float spreadOverride = 0.0f )
+{
+	float spread = 0.0f, rest = 0.0f;
+	if( s.p )
+	{
+		tf_accuracy::State r; tf_accuracy::ResetState( *s.p, r );
+		rest = tf_accuracy::NextSpread( *s.p, tf_accuracy::FireMode::Primary, r, STILL );
+		tf_accuracy::AdvanceAge( s.st, dt );
+		if( fire ) tf_accuracy::ConsumeShot( *s.p, tf_accuracy::FireMode::Primary, s.st, mv );
+		spread = tf_accuracy::NextSpread( *s.p, tf_accuracy::FireMode::Primary, s.st, mv );
+	}
+	if( useOverride ) spread = spreadOverride;
+	FrameIn fi;
+	fi.st = s.set; fi.hasProfile = s.p != NULL; fi.spreadPx = SpreadToPixels( spread, s.fov, s.H ); fi.restPx = SpreadToPixels( rest, s.fov, s.H );
+	fi.movement = mv; fi.shot = fire; fi.dt = dt; fi.scale = (float)s.H / 480.0f;
+	FrameOut o;
+	StepFrame( s.fs, fi, o );
+	s.frames++;
+	if( !FrameIsValid( o, s.W, s.H )) s.badFrames++;
+	if( fire ) { s.shotFrames++; if( !o.outline ) s.shotFramesWithoutOutline++; }
+	if( o.gapPx > s.maxGapPx ) s.maxGapPx = (float)o.gapPx;
+	if( o.alpha < s.minAlpha ) s.minAlpha = o.alpha;
+	return o;
+}
+
+static void TestFiringKeepsCrosshair( void )
+{
+	const int ids[4] = { WEAPON_HKUSP, WEAPON_COLTPYTHON, WEAPON_AWP, WEAPON_M3 };
+	const char *names[4] = { "hkusp", "coltpython", "awp", "m3" };
+	const int res[3][2] = { { 1280, 720 }, { 1920, 1200 }, { 3440, 1440 } };
+	const float dt = 0.01f;
+	for( int w = 0; w < 4; w++ )
+	{
+		int bad = 0, noOutline = 0, shots = 0, frames = 0, dimmed = 0;
+		for( int style = 0; style < 3; style++ )
+		for( int r = 0; r < 3; r++ )
+		for( int mode = 0; mode < 6; mode++ )	// 0 standing clicks, 1 standing held, 2 running clicks, 3 running held, 4 airborne held, 5 ducking clicks
+		{
+			FireSim s;
+			SimInit( s, ids[w], style, res[r][0], res[r][1], 130.0f, 0.0f );
+			const tf_accuracy::Movement mv = ( mode == 2 || mode == 3 ) ? RUN : ( mode == 4 ? AIR : ( mode == 5 ? DUCK : STILL ));
+			const bool held = mode == 1 || mode == 3 || mode == 4;
+			for( int f = 0; f < 400; f++ )
+			{
+				const bool fire = held ? ( f % 30 == 0 ) : ( f % 80 == 0 );	// 3.3 shots/s held (a full-auto weapon), 1.25/s clicks
+				SimFrame( s, mv, fire, dt );
+			}
+			bad += s.badFrames; noOutline += s.shotFramesWithoutOutline; shots += s.shotFrames; frames += s.frames;
+			if( s.minAlpha < 129.5f ) dimmed++;
+		}
+		char name[128];
+		snprintf( name, sizeof( name ), "firing %s: %d frames, every frame valid (finite, on screen, alpha > 0)", names[w], frames );
+		Check( bad == 0 && frames == 3 * 3 * 6 * 400, name );
+		snprintf( name, sizeof( name ), "firing %s: no alpha dip (always the full alpha) and the outline on all %d shot frames", names[w], shots );
+		Check( dimmed == 0 && noOutline == 0 && shots > 0, name );
+	}
+}
+
+static void TestMovingAndFiring( void )
+{
+	// running widens the crosshair, firing widens it more, and it recovers after the player stops (USP: pistol archetype)
+	FireSim s;
+	SimInit( s, WEAPON_HKUSP, 0, 1920, 1200, 130.0f, 0.0f );
+	FrameOut o = SimFrame( s, STILL, false, 0.01f );
+	for( int f = 0; f < 50; f++ ) o = SimFrame( s, STILL, false, 0.01f );
+	const int stillGap = o.gapPx;
+	for( int f = 0; f < 50; f++ ) o = SimFrame( s, RUN, false, 0.01f );
+	const int runGap = o.gapPx;
+	Check( runGap > stillGap, "moving+firing: running widens the lines (gap)" );
+	int peak = 0; bool outlineOnShot = false;
+	for( int f = 0; f < 100; f++ )
+	{
+		const bool fire = f % 30 == 0;
+		o = SimFrame( s, RUN, fire, 0.01f );
+		if( fire && o.outline ) outlineOnShot = true;
+		if( o.gapPx > peak ) peak = o.gapPx;
+	}
+	Check( peak >= runGap, "moving+firing: running and firing never narrows below running alone" );
+	Check( outlineOnShot && s.badFrames == 0, "moving+firing: valid frames, outline on the shot frame" );
+	for( int f = 0; f < 400; f++ ) o = SimFrame( s, STILL, false, 0.01f );
+	Check( o.gapPx == stillGap && s.badFrames == 0, "moving+firing: the crosshair recovers to its rest size after the player stops" );
+	// the circle follows the same rule
+	FireSim c;
+	SimInit( c, WEAPON_COLTPYTHON, 2, 1920, 1200, 130.0f, 0.0f );
+	float rStill = 0.0f, rShot = 0.0f;
+	for( int f = 0; f < 50; f++ ) rStill = SimFrame( c, STILL, false, 0.01f ).radius;
+	rShot = SimFrame( c, STILL, true, 0.01f ).radius;
+	Check( rShot > rStill, "Colt circle: expands on the shot" );
+	for( int f = 0; f < 300; f++ ) rStill = SimFrame( c, STILL, false, 0.01f ).radius;
+	Check( rStill < rShot && c.badFrames == 0, "Colt circle: recovers after the shot" );
+}
+
+static void TestHostileValues( void )
+{
+	const float nanv = nanf( "" ), infv = HUGE_VALF;
+	const float bad[6] = { nanv, infv, -infv, -5.0f, 1.0e30f, 0.0f };
+	for( int i = 0; i < 6; i++ )
+	{
+		FireSim s;
+		SimInit( s, WEAPON_M3, i % 3, 1920, 1200, 130.0f, 0.0f );
+		for( int f = 0; f < 20; f++ )
+			SimFrame( s, RUN, f % 5 == 0, 0.01f, true, bad[i] );
+		char name[128];
+		snprintf( name, sizeof( name ), "hostile spread %d (NaN / inf / -inf / negative / huge / 0): every frame valid", i );
+		Check( s.badFrames == 0, name );
+	}
+	// hostile dt
+	FireSim s;
+	SimInit( s, WEAPON_HKUSP, 1, 1920, 1200, 130.0f, 0.0f );
+	FrameIn fi; memset( &fi, 0, sizeof( fi ));
+	fi.st = s.set; fi.scale = 2.5f; fi.movement = STILL; fi.hasProfile = true; fi.shot = true;
+	const float dts[5] = { nanv, infv, -1.0f, 1000.0f, 0.0f };
+	bool ok = true;
+	for( int i = 0; i < 5; i++ )
+	{
+		fi.dt = dts[i]; fi.spreadPx = 10.0f;
+		FrameOut o; StepFrame( s.fs, fi, o );
+		ok = ok && FrameIsValid( o, 1920, 1200 );
+	}
+	Check( ok, "hostile dt (NaN / inf / negative / huge / 0): every frame valid" );
+	// a state damaged by NaN recovers
+	s.fs.shownGap = nanv; s.fs.shownRadius = infv; s.fs.fireHold = nanv;
+	FrameOut o; fi.dt = 0.01f; StepFrame( s.fs, fi, o );
+	Check( FrameIsValid( o, 1920, 1200 ), "a NaN / inf frame state is repaired" );
+	// an invalid frame is detected
+	FrameOut badO = o; badO.alpha = 0.0f;
+	Check( !FrameIsValid( badO, 1920, 1200 ), "FrameIsValid rejects alpha 0" );
+	badO = o; badO.gapPx = 5000;
+	Check( !FrameIsValid( badO, 1920, 1200 ), "FrameIsValid rejects an off-screen gap" );
+	badO = o; badO.radius = nanv;
+	Check( !FrameIsValid( badO, 1920, 1200 ), "FrameIsValid rejects a NaN radius" );
+	badO = o; badO.alphaLevel = kAlphaLevels;
+	Check( !FrameIsValid( badO, 1920, 1200 ), "FrameIsValid rejects an alpha level out of range" );
+	badO = o; badO.valid = false;
+	Check( !FrameIsValid( badO, 1920, 1200 ), "FrameIsValid rejects an unset frame" );
+	// the outline: off at rest (setting off), on for kFireHold after a shot, off again after
+	FireSim h;
+	SimInit( h, WEAPON_HKUSP, 0, 1920, 1200, 130.0f, 0.0f );
+	Check( !SimFrame( h, STILL, false, 0.01f ).outline, "outline off at rest (setting off)" );
+	Check( SimFrame( h, STILL, true, 0.01f ).outline && SimFrame( h, STILL, false, 0.01f ).outline, "outline on at the shot and just after" );
+	FrameOut late = o;
+	for( int f = 0; f < 20; f++ ) late = SimFrame( h, STILL, false, 0.01f );
+	Check( !late.outline, "outline off again after the fire hold" );
+	// dynamic off: no outline flash
+	FireSim d;
+	SimInit( d, WEAPON_HKUSP, 0, 1920, 1200, 130.0f, 0.0f );
+	d.set.dynamic = false;
+	Check( !SimFrame( d, STILL, true, 0.01f ).outline, "dynamic off: a shot does not force the outline" );
+}
+
+
 static void Crosshair_SelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -266,6 +444,9 @@ static void Crosshair_SelfTest_f( void )
 	TestDetectShot();
 	TestFutureWeapon();
 	TestColtPythonGap();
+	TestFiringKeepsCrosshair();
+	TestMovingAndFiring();
+	TestHostileValues();
 	gEngfuncs.Con_Printf( "tf_crosshair_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 
