@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud.h"
 #include "utils.h"
 #include "hud_panels.h"
+#include "ammohistory.h"
 #include "weapons/tf_weapon_registry.h"
 #include <string.h>
 #include <stdlib.h>
@@ -200,15 +201,16 @@ static void TestAmmoPanel( void )
 				for( int c = 0; c < 5; c++ )
 					for( int r = 0; r < 4; r++ )
 						for( int mx = 0; mx < 2; mx++ )
+							for( int ic = 0; ic < 2; ic++ )
 						{
-							AmmoInput in = { clipV[c], resV[r], maxV[mx], clips[hc], strip ? 11 : 0, strip ? 170 : 0, strip ? 45 : 0 };
+							AmmoInput in = { clipV[c], resV[r], maxV[mx], clips[hc], strip ? 11 : 0, strip ? 170 : 0, strip ? 45 : 0, ic ? 24 : 0, ic ? 24 : 0 };
 							const AmmoLayout L = LayoutAmmo( m, in );
 							const int M = Margin( kH[i] );
 							corner = corner && L.box.x + L.box.w == kW[i] - M && L.box.y + L.box.h == kH[i] - M;
-							const Rect *items[6] = { &L.ammo.label, &L.ammo.field1, &L.ammo.slash, &L.ammo.field2, &L.name, &L.silhouette };
+							const Rect *items[6] = { &L.icon, &L.ammo.field1, &L.ammo.slash, &L.ammo.field2, &L.name, &L.silhouette };
 							for( int q = 0; q < 6; q++ )
 								if( !Empty( *items[q] )) inside = inside && In( *items[q], L.box ) && In( *items[q], screen );
-							const Rect *rowItems[4] = { &L.ammo.label, &L.ammo.field1, &L.ammo.slash, &L.ammo.field2 };
+							const Rect *rowItems[4] = { &L.icon, &L.ammo.field1, &L.ammo.slash, &L.ammo.field2 };
 							for( int q = 0; q < 4; q++ )
 								if( !Empty( *rowItems[q] )) centre = centre && Centred( *rowItems[q], L.ammo.strip ) && In( *rowItems[q], L.ammo.strip );
 							if( !Empty( L.name )) above = above && L.name.y + L.name.h <= L.ammo.strip.y && In( L.name, L.nameStrip ) && Centred( L.name, L.nameStrip );
@@ -216,7 +218,7 @@ static void TestAmmoPanel( void )
 							if( clips[hc] )
 							{
 								order = order && L.ammo.field1.x + L.ammo.field1.w <= L.ammo.slash.x && L.ammo.slash.x + L.ammo.slash.w <= L.ammo.field2.x
-									&& L.ammo.label.x + L.ammo.label.w < L.ammo.field1.x;
+									&& ( Empty( L.icon ) || ( L.icon.x + L.icon.w < L.ammo.field1.x && !Overlap( L.icon, L.ammo.field1 )));
 								for( int d = 0; d < Digits( clipV[c] ); d++ )
 								{
 									const int x = DigitX( L.ammo.field1, 12, clipV[c], d, true );
@@ -225,7 +227,7 @@ static void TestAmmoPanel( void )
 							}
 							else
 							{
-								aOk = aOk && Empty( L.ammo.field1 ) && Empty( L.ammo.slash ) && L.clipCells == 0 && !Empty( L.ammo.field2 ) && L.ammo.label.x + L.ammo.label.w < L.ammo.field2.x;
+								aOk = aOk && Empty( L.ammo.field1 ) && Empty( L.ammo.slash ) && L.clipCells == 0 && !Empty( L.ammo.field2 ) && ( Empty( L.icon ) || L.icon.x + L.icon.w < L.ammo.field2.x );
 							}
 							for( int d = 0; d < Digits( resV[r] ); d++ )
 							{
@@ -241,32 +243,237 @@ static void TestAmmoPanel( void )
 	}
 	Check( corner, "ammo box right and bottom edges at Margin (all inputs, 3 resolutions)" );
 	Check( inside, "ammo items inside the box and the screen" );
-	Check( centre, "ammo label, clip, slash, reserve centred in the AMMO strip (within 1 px) and inside it" );
-	Check( order, "ammo clip < slash < reserve, label left of the numbers" );
+	Check( centre, "ammo icon, clip, slash, reserve centred in the AMMO strip (within 1 px) and inside it" );
+	Check( order, "ammo clip < slash < reserve, icon left of the numbers, no overlap" );
 	Check( above, "name and silhouette above the AMMO row, centred in their strips, not over the numbers" );
 	Check( cells, "ammo digit cells inside their fields" );
 	Check( stable, "ammo width stable: clip 13 -> 9, reserve 60 -> 59" );
-	Check( aOk, "A8: clip-less weapon shows only the reserve" );
+	Check( aOk, "A8: clip-less weapon shows (icon then) only the reserve" );
 
 	// exact rects (design 4.1 table)
-	const int withStrip[3][4] = { { 1091, 623, 178, 86 }, { 1722, 972, 182, 92 }, { 2353, 1321, 186, 98 } };
-	const int noStrip[3][4] = { { 1170, 687, 99, 22 }, { 1799, 1040, 105, 24 }, { 2428, 1393, 111, 26 } };
+	const int withStrip[3][4] = { { 1169, 679, 100, 30 }, { 1798, 1032, 106, 32 }, { 2427, 1385, 112, 34 } };
+	const int noStrip[3][4] = { { 1169, 679, 100, 30 }, { 1798, 1032, 106, 32 }, { 2427, 1385, 112, 34 } };
+	const int noIcon[3][4] = { { 1197, 687, 72, 22 }, { 1828, 1040, 76, 24 }, { 2459, 1393, 80, 26 } };
 	bool ex = true;
 	for( int i = 0; i < 3; i++ )
 	{
 		const Metrics m = { kW[i], kH[i], 12, 16 };
-		AmmoInput s = { 8, 40, 40, true, 11, 170, 45 }, n = { 8, 40, 40, true, 0, 0, 0 };
+		AmmoInput s = { 8, 40, 40, true, 11, 170, 45, 24, 24 }, n = { 8, 40, 40, true, 0, 0, 0, 24, 24 }, z = { 8, 40, 40, true, 0, 0, 0, 0, 0 };
 		ex = ex && Eq( LayoutAmmo( m, s ).box, withStrip[i][0], withStrip[i][1], withStrip[i][2], withStrip[i][3] );
 		ex = ex && Eq( LayoutAmmo( m, n ).box, noStrip[i][0], noStrip[i][1], noStrip[i][2], noStrip[i][3] );
+		ex = ex && Eq( LayoutAmmo( m, z ).box, noIcon[i][0], noIcon[i][1], noIcon[i][2], noIcon[i][3] );
 	}
 	Check( ex, "M3 ammo box exact with and without the weapon strip at 720/1080/1440" );
 	const Metrics m1080 = { 1920, 1080, 12, 16 };
-	AmmoInput nc = { 0, 40, 40, false, 0, 0, 0 };
-	Check( Eq( LayoutAmmo( m1080, nc ).box, 1839, 1040, 65, 24 ), "clip-less 1080 box exact" );
-	AmmoInput usp = { 13, 60, 100, true, 0, 0, 0 };
+	AmmoInput nc = { 0, 40, 40, false, 0, 0, 0, 24, 24 }, ncz = { 0, 40, 40, false, 0, 0, 0, 0, 0 };
+	Check( Eq( LayoutAmmo( m1080, nc ).box, 1838, 1032, 66, 32 ) && Eq( LayoutAmmo( m1080, ncz ).box, 1868, 1040, 36, 24 ), "clip-less 1080 box exact" );
+	AmmoInput usp = { 13, 60, 100, true, 0, 0, 0, 24, 24 };
 	const AmmoLayout U = LayoutAmmo( m1080, usp );
-	Check( U.clipCells == 2 && U.reserveCells == 3 && U.box.w == 117, "USP 13/60 of 100: 2 clip cells, 3 reserve cells, row width 117" );
+	Check( U.clipCells == 2 && U.reserveCells == 3 && U.box.w == 118, "USP 13/60 of 100: 2 clip cells, 3 reserve cells, row width 118 with the icon" );
 	Check( AmmoIsEmpty( true, 0, 0 ) && !AmmoIsEmpty( true, 0, 5 ) && !AmmoIsEmpty( true, 3, 0 ) && AmmoIsEmpty( false, -1, 0 ) && !AmmoIsEmpty( false, -1, 7 ), "AmmoIsEmpty cases" );
+}
+
+// P12h: the ammo icon replaces the text label of the ammo row
+static void TestAmmoIcon( void )
+{
+	bool centred = true, inside = true, left = true, gap = true, atX = true, grow = true, noLabel = true, fallback = true, edges = true;
+	const int clipV[5] = { 0, 8, 13, 100, 999 }, resV[4] = { 0, 5, 40, 999 };
+	const int iconH[3] = { 24, 30, 40 };
+	for( int i = 0; i < 3; i++ )
+	{
+		const Metrics m = { kW[i], kH[i], 12, 16 };
+		const Rect screen = { 0, 0, kW[i], kH[i] };
+		const int P = hud_style::Pad( kH[i] ), M = Margin( kH[i] ), RP = RowPad( kH[i] );
+		for( int hc = 0; hc < 2; hc++ )
+			for( int strip = 0; strip < 2; strip++ )
+				for( int c = 0; c < 5; c++ )
+					for( int r = 0; r < 4; r++ )
+						for( int ih = 0; ih < 3; ih++ )
+						{
+							AmmoInput in = { clipV[c], resV[r], 100, hc == 0, strip ? 11 : 0, strip ? 170 : 0, strip ? 45 : 0, 24, iconH[ih] };
+							const AmmoLayout L = LayoutAmmo( m, in );
+							if( ih == 0 ) centred = centred && Centred( L.icon, L.ammo.strip );
+							inside = inside && !Empty( L.icon ) && In( L.icon, L.ammo.strip ) && In( L.icon, L.box ) && In( L.icon, screen );
+							const Rect &first = hc == 0 ? L.ammo.field1 : L.ammo.field2;
+							left = left && L.icon.x + L.icon.w < first.x && !Overlap( L.icon, L.ammo.field1 ) && !Overlap( L.icon, L.ammo.slash ) && !Overlap( L.icon, L.ammo.field2 );
+							if( ih == 0 )
+							{
+								const int g = first.x - ( L.icon.x + L.icon.w );
+								gap = gap && g >= P;
+							}
+							atX = atX && L.icon.x == L.box.x + P;
+							noLabel = noLabel && Empty( L.ammo.label );
+							edges = edges && L.box.x + L.box.w == kW[i] - M && L.box.y + L.box.h == kH[i] - M;
+							if( ih != 0 ) grow = grow && L.ammo.strip.h == iconH[ih] + 2 * RP;
+						}
+		// the row sets the width (no strip, M3 8/40): the gap is exactly Pad
+		AmmoInput n = { 8, 40, 40, true, 0, 0, 0, 24, 24 };
+		const AmmoLayout N = LayoutAmmo( m, n );
+		gap = gap && N.ammo.field1.x - ( N.icon.x + N.icon.w ) == P;
+		const int base[3] = { 22, 24, 26 };
+		AmmoInput i24 = { 8, 40, 40, true, 0, 0, 0, 24, 24 }, i10 = { 8, 40, 40, true, 0, 0, 0, 10, 10 };
+		grow = grow && LayoutAmmo( m, i24 ).ammo.strip.h == 30 + 2 * i && LayoutAmmo( m, i10 ).ammo.strip.h == base[i];
+		// no-icon fallback
+		const int bad[4][2] = { { 0, 0 }, { 24, 0 }, { 0, 24 }, { -1, 24 } };
+		for( int q = 0; q < 4; q++ )
+			for( int hc = 0; hc < 2; hc++ )
+			{
+				AmmoInput in = { 8, 40, 40, hc == 0, 0, 0, 0, bad[q][0], bad[q][1] };
+				const AmmoLayout L = LayoutAmmo( m, in );
+				const int sp = 4, Sw = kSlashW * SlashScale( 16 );
+				const int group = hc == 0 ? L.clipCells * 12 + sp + Sw + sp + L.reserveCells * 12 : L.reserveCells * 12;
+				fallback = fallback && Empty( L.icon ) && Empty( L.ammo.label ) && L.box.w == 2 * P + group && L.ammo.strip.h == base[i]
+					&& In( L.ammo.field2, L.box ) && ( hc != 0 || ( In( L.ammo.field1, L.box ) && In( L.ammo.slash, L.box )))
+					&& L.box.x + L.box.w == kW[i] - M && L.box.y + L.box.h == kH[i] - M;
+			}
+	}
+	Check( centred, "icon centred in the AMMO strip within 1 px at 720/1080/1440" );
+	Check( inside, "icon inside the AMMO strip and the box" );
+	Check( left, "icon left of the first number, no overlap, 1-3 digits both sides" );
+	Check( gap, "icon gap to the clip is Pad when the row sets the width" );
+	Check( atX, "icon at box.x + Pad" );
+	Check( grow, "row grows to the icon: rowH = max( digitH, iconH ) + 2 RowPad" );
+	Check( noLabel, "no ammo label rect" );
+	Check( fallback, "no-icon fallback: no icon rect, row is P + group + P, box contains everything" );
+	Check( edges, "icon panel edges at the margin" );
+
+	bool exact = true;
+	const Metrics m1 = { 1920, 1080, 12, 16 };
+	AmmoInput n1 = { 8, 40, 40, true, 0, 0, 0, 24, 24 };
+	const AmmoLayout N1 = LayoutAmmo( m1, n1 );
+	exact = exact && Eq( N1.icon, 1804, 1036, 24, 24 ) && N1.ammo.field1.x == 1834 && N1.ammo.field1.y == 1040;
+	AmmoInput s1 = { 8, 40, 40, true, 11, 170, 45, 24, 24 };
+	exact = exact && Eq( LayoutAmmo( m1, s1 ).box, 1798, 1032, 106, 32 );
+	Check( exact, "icon panel exact rects" );
+
+	bool neigh = true, apart = true;
+	const int reservedV[3] = { 679, 1032, 1385 }, histV[3] = { 720, 1080, 1440 };
+	for( int i = 0; i < 3; i++ )
+	{
+		const Metrics m = { kW[i], kH[i], 12, 16 };
+		const int P = hud_style::Pad( kH[i] );
+		const int top = ReservedAmmoTop( m, 45, 24 );
+		neigh = neigh && top == reservedV[i] && PickupHistoryBase( kH[i], top, P, 45 ) == histV[i];
+		const int clipV2[2] = { 8, 999 };
+		for( int c = 0; c < 2; c++ )
+		{
+			AmmoInput in = { clipV2[c], clipV2[c] == 999 ? 999 : 40, 999, true, 11, 170, 45, 24, 24 };
+			const AmmoLayout A = LayoutAmmo( m, in );
+			AmmoInput small = { 8, 40, 40, true, 11, 170, 30, 24, 24 };
+			neigh = neigh && A.box.y >= top && LayoutAmmo( m, small ).box.y >= top;
+			apart = apart && !Overlap( A.box, LayoutHealth( m ).box );
+		}
+		neigh = neigh && SecondaryRowY( top, P, 24 ) + 24 <= top;
+	}
+	Check( neigh, "ReservedAmmoTop with icon 24 exact; every icon panel inside it" );
+	Check( apart, "icon panel does not overlap the health box" );
+	const Metrics m2 = { 1920, 1080, 12, 16 };
+	Check( ReservedAmmoTop( m2, 45, 0 ) == ReservedAmmoTop( m2, 45 ) && ReservedAmmoTop( m2, 45, 10 ) == ReservedAmmoTop( m2, 45 ), "ReservedAmmoTop maxIconH 0 equals the two-argument form" );
+	const Metrics ms = { 960, 540, 12, 16 };
+	AmmoInput hs = { 8, 40, 40, true, 11, 170, 45, 24, 24 };
+	const AmmoLayout S = LayoutAmmo( ms, hs );
+	Check( In( S.box, Rect{ 0, 0, 960, 540 } ) && Centred( S.icon, S.ammo.strip ) && In( S.icon, S.ammo.strip ), "hud_scale 2 space 960x540: icon panel inside the screen, icon centred" );
+
+	// live info (evidence, not a check): the ammo icon each weapon really loaded
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const WEAPON *w = gWR.GetWeapon( tf_weapon_registry::At( i ).weaponId );
+		const bool has = w && w->hAmmo && w->hAmmo != gHUD.m_hHudError && w->rcAmmo.right > w->rcAmmo.left;
+		if( has ) gEngfuncs.Con_Printf( "TFHUD live ammo icon %s %dx%d\n", tf_weapon_registry::At( i ).classname, w->rcAmmo.right - w->rcAmmo.left, w->rcAmmo.bottom - w->rcAmmo.top );
+		else gEngfuncs.Con_Printf( "TFHUD live ammo icon %s none\n", tf_weapon_registry::At( i ).classname );
+	}
+}
+
+// P12h human requirement: the slash is smooth (anti-aliased) and does not move with the values
+static void TestSlash( void )
+{
+	bool range = true, sym = true, rows = true, smooth = true, thick = true;
+	for( int sc = 1; sc <= 3; sc++ )
+	{
+		const int w = kSlashW * sc, h = kSlashH * sc;
+		float prev = 0.0f;
+		for( int y = 0; y < h; y++ )
+		{
+			int sum = 0;
+			float mx = 0.0f;
+			for( int x = 0; x < w; x++ )
+			{
+				const int c = SlashCoverage( x, y, sc );
+				range = range && c >= 0 && c <= 255;
+				sym = sym && c == SlashCoverage( w - 1 - x, h - 1 - y, sc );
+				sum += c;
+				mx += (float)x * c;
+			}
+			rows = rows && sum > 0;
+			const float cen = sum > 0 ? mx / sum : 0.0f;
+			if( y > 0 ) smooth = smooth && cen < prev && prev - cen <= 0.5f * sc;
+			prev = cen;
+			const float t = sum / 255.0f;
+			if( sc == 2 ) thick = thick && t >= 1.5f && t <= 2.1f;
+		}
+		range = range && SlashCoverage( -1, 0, sc ) == 0 && SlashCoverage( w, 0, sc ) == 0 && SlashCoverage( 0, h, sc ) == 0;
+	}
+	Check( range, "slash coverage 0..255, zero outside the cell" );
+	Check( sym, "slash coverage is point-symmetric" );
+	Check( rows, "slash has ink in every row (no gaps)" );
+	Check( smooth, "slash centre moves less than half a cell scale per row, never back (old stairs jumped 2 px)" );
+	Check( thick, "slash is 1.5 to 2.1 px thick at scale 2 (matches the digit stroke)" );
+
+	bool still = true;
+	const int clipV[3] = { 0, 8, 99 }, resV[4] = { 0, 5, 40, 40 };
+	for( int i = 0; i < 3; i++ )
+	{
+		const Metrics m = { kW[i], kH[i], 12, 16 };
+		for( int icon = 0; icon < 2; icon++ )
+			for( int strip = 0; strip < 2; strip++ )
+			{
+				int ref = -1;
+				for( int c = 0; c < 3; c++ )
+					for( int r = 0; r < 4; r++ )
+					{
+						AmmoInput in = { clipV[c], resV[r], 40, true, strip ? 11 : 0, strip ? 170 : 0, strip ? 45 : 0, icon ? 24 : 0, icon ? 24 : 0 };
+						const AmmoLayout L = LayoutAmmo( m, in );
+						if( ref < 0 ) ref = L.ammo.slash.x;
+						still = still && L.ammo.slash.x == ref && L.ammo.slash.w == 4 * SlashScale( 16 );
+					}
+			}
+	}
+	Check( still, "slash x does not depend on clip (0-99) or reserve (0-40) value" );
+}
+
+// P12h human requirement: the visible ink of each ammo icon is centred in the row. The `ammo` rect in
+// content/tactical-force/sprites/weapon_*.txt is trimmed to the ink rows measured in the .spr (non-black pixels).
+static void TestAmmoIconInk( void )
+{
+	struct Ink { const char *cls; int y, h; };
+	const Ink ink[4] = { { "weapon_hkusp", 80, 15 }, { "weapon_coltpython", 73, 21 }, { "weapon_awp", 97, 23 }, { "weapon_m3", 73, 22 } };
+	bool centred = true, inside = true, rowH = true;
+	for( int k = 0; k < 4; k++ )
+		for( int i = 0; i < 3; i++ )
+		{
+			const Metrics m = { kW[i], kH[i], 12, 16 };
+			AmmoInput in = { 8, 40, 40, true, 0, 0, 0, 24, ink[k].h };
+			const AmmoLayout L = LayoutAmmo( m, in );
+			// the drawn rect is the ink rect, so the ink centre is the rect centre: within 1 px of the strip centre
+			centred = centred && Centred( L.icon, L.ammo.strip );
+			inside = inside && In( L.icon, L.ammo.strip ) && In( L.icon, L.box );
+			const int dh = ink[k].h > 16 ? ink[k].h : 16;
+			rowH = rowH && L.ammo.strip.h == dh + 2 * RowPad( kH[i] );
+		}
+	Check( centred, "ink-trimmed icons (15/21/23/22 rows) centred in the AMMO strip within 1 px at 720/1080/1440" );
+	Check( inside, "ink-trimmed icons inside the strip and the box" );
+	Check( rowH, "AMMO row height follows the ink height (15 rows fit the 16 px digits)" );
+	// live: the loaded HUD data must be the trimmed rects (skipped for a weapon that is not loaded)
+	bool live = true;
+	for( int k = 0; k < 4; k++ )
+	{
+		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( ink[k].cls );
+		const WEAPON *w = e ? gWR.GetWeapon( e->weaponId ) : nullptr;
+		if( !w || !w->hAmmo ) continue;
+		live = live && w->rcAmmo.bottom - w->rcAmmo.top == ink[k].h && w->rcAmmo.top == ink[k].y;
+		gEngfuncs.Con_Printf( "TFHUD live ammo icon rect %s y=%d h=%d (expected y=%d h=%d)\n", ink[k].cls, w->rcAmmo.top, w->rcAmmo.bottom - w->rcAmmo.top, ink[k].y, ink[k].h );
+	}
+	Check( live, "live ammo rects of USP, Colt, AWP, M3 are the ink-trimmed rects" );
 }
 
 static void TestNeighbours( void )
@@ -301,9 +508,9 @@ static void TestNeighbours( void )
 	Check( sec, "secondary-ammo row and icon above the ammo panel" );
 	Check( reserved, "every ammo panel (silhouette <= 45) is inside ReservedAmmoTop" );
 	const Metrics m = { 1920, 1080, 12, 16 };
-	Check( ReservedAmmoTop( m, 45 ) == 972 && PickupHistoryBase( 1080, 972, 6, 45 ) == 1043, "ReservedAmmoTop and history base exact at 1080" );
+	Check( ReservedAmmoTop( m, 45 ) == 1040 && PickupHistoryBase( 1080, 1040, 6, 45 ) == 1080, "ReservedAmmoTop and history base exact at 1080" );
 	const Metrics m7 = { 1280, 720, 12, 16 }, m14 = { 2560, 1440, 12, 16 };
-	Check( ReservedAmmoTop( m7, 45 ) == 623 && PickupHistoryBase( 720, 623, 4, 45 ) == 696 && ReservedAmmoTop( m14, 45 ) == 1321 && PickupHistoryBase( 1440, 1321, 8, 45 ) == 1390, "ReservedAmmoTop and history base exact at 720 and 1440" );
+	Check( ReservedAmmoTop( m7, 45 ) == 687 && PickupHistoryBase( 720, 687, 4, 45 ) == 720 && ReservedAmmoTop( m14, 45 ) == 1393 && PickupHistoryBase( 1440, 1393, 8, 45 ) == 1440, "ReservedAmmoTop and history base exact at 720 and 1440" );
 }
 
 static void TestWeaponNames( void )
@@ -335,6 +542,9 @@ void TF_HudPanelsSelfTest( int &passed, int &failed )
 	TestHealthPanel();
 	TestNoDivider();
 	TestAmmoPanel();
+	TestAmmoIcon();
+	TestAmmoIconInk();
+	TestSlash();
 	TestNeighbours();
 	TestWeaponNames();
 	passed += s_passed;

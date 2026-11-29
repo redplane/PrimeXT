@@ -73,7 +73,7 @@ int CHudAmmoSecondary :: Draw( float flTime )
 	AmmoWidth = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).right - gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).left;
 
 	// P12f: above the AMMO panel
-	y = hud_panels::AmmoSecondaryIconY( hud_panels::ReservedAmmoTop( HUD_PanelMetrics(), gHR.iHistoryGap ), hud_style::Pad( ScreenHeight ), gHUD.m_iFontHeight );
+	y = hud_panels::AmmoSecondaryIconY( hud_panels::ReservedAmmoTop( HUD_PanelMetrics(), gHR.iHistoryGap, gHR.iAmmoIconMaxH ), hud_style::Pad( ScreenHeight ), gHUD.m_iFontHeight );
 	x = ScreenWidth - AmmoWidth;
 
 	if( m_HUD_ammoicon )

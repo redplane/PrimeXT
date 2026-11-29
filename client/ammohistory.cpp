@@ -27,7 +27,7 @@
 // P12f: the history starts above the tallest possible AMMO panel
 static int HistoryBase( void )
 {
-	return hud_panels::PickupHistoryBase( ScreenHeight, hud_panels::ReservedAmmoTop( HUD_PanelMetrics(), gHR.iHistoryGap ), hud_style::Pad( ScreenHeight ), gHR.iHistoryGap );
+	return hud_panels::PickupHistoryBase( ScreenHeight, hud_panels::ReservedAmmoTop( HUD_PanelMetrics(), gHR.iHistoryGap, gHR.iAmmoIconMaxH ), hud_style::Pad( ScreenHeight ), gHR.iHistoryGap );
 }
 #define AMMO_PICKUP_HEIGHT_MAX	(HistoryBase() - 100)
 #define MAX_ITEM_NAME		32

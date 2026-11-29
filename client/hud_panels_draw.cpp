@@ -147,17 +147,17 @@ static void DrawGlyphText( int x, int y, const char *s, int scale, int r, int g,
 	}
 }
 
-// the slash is additive, like the digits, so it takes the same colour (including red)
+// the slash is additive, like the digits, so it takes the same colour (including red); anti-aliased by scaling the colour with the pixel coverage
 static void DrawSlash( const hud_style::Rect &slash, int scale, int r, int g, int b, int a )
 {
 	if( slash.w <= 0 || slash.h <= 0 ) return;
-	for( int row = 0; row < kSlashH; row++ )
-	{
-		Run runs[kSlashW];
-		const int n = RowRuns( kSlashRows[row], kSlashW, runs, kSlashW );
-		for( int i = 0; i < n; i++ )
-			FillRGBA( slash.x + runs[i].x * scale, slash.y + row * scale, runs[i].w * scale, scale, r, g, b, a );
-	}
+	for( int py = 0; py < slash.h; py++ )
+		for( int px = 0; px < slash.w; px++ )
+		{
+			const int c = SlashCoverage( px, py, scale );
+			if( c > 0 )
+				FillRGBA( slash.x + px, slash.y + py, 1, 1, r * c / 255, g * c / 255, b * c / 255, a );
+		}
 }
 
 void HUD_DrawHealthPanel( int health, int hpR, int hpG, int hpB )
@@ -178,6 +178,18 @@ void HUD_DrawHealthPanel( int health, int hpR, int hpG, int hpB )
 	DrawSmallNumber( L.hp.field1, health, true, hpR, hpG, hpB );
 }
 
+// P12h: the held weapon's ammo icon (WEAPON::hAmmo) and its rect size; false when it has none or the file is missing
+static bool AmmoIcon( const WEAPON *pw, int &w, int &h )
+{
+	w = h = 0;
+	if( !pw->hAmmo || pw->hAmmo == gHUD.m_hHudError ) return false;
+	const int iw = pw->rcAmmo.right - pw->rcAmmo.left, ih = pw->rcAmmo.bottom - pw->rcAmmo.top;
+	if( iw <= 0 || ih <= 0 ) return false;
+	w = iw;
+	h = ih;
+	return true;
+}
+
 void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int a )
 {
 	if( !pw ) return;
@@ -187,6 +199,8 @@ void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int 
 	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( pw->szName );
 	const char *name = ( e && IsCovered( e->hudName )) ? e->hudName : nullptr;
 	const bool haveSil = pw->hInactive && pw->hInactive != gHUD.m_hHudError;
+	int iconW, iconH;
+	AmmoIcon( pw, iconW, iconH );
 
 	AmmoInput in;
 	in.clip = pw->iClip;
@@ -196,19 +210,26 @@ void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int 
 	in.nameW = name ? TextWidth( name, k ) : 0;
 	in.silW = haveSil ? pw->rcInactive.right - pw->rcInactive.left : 0;
 	in.silH = haveSil ? pw->rcInactive.bottom - pw->rcInactive.top : 0;
+	in.iconW = iconW;
+	in.iconH = iconH;
 	const AmmoLayout L = LayoutAmmo( m, in );
 
 	static char s_lastName[MAX_WEAPON_NAME];
-	static int s_lastW = -1, s_lastH = -1;
-	if( Q_strcmp( s_lastName, pw->szName ) || s_lastW != in.silW || s_lastH != in.silH )
+	static int s_lastW = -1, s_lastH = -1, s_lastIW = -1, s_lastIH = -1;
+	if( Q_strcmp( s_lastName, pw->szName ) || s_lastW != in.silW || s_lastH != in.silH || s_lastIW != iconW || s_lastIH != iconH )
 	{
 		Q_strncpy( s_lastName, pw->szName, sizeof( s_lastName ));
 		s_lastW = in.silW;
 		s_lastH = in.silH;
+		s_lastIW = iconW;
+		s_lastIH = iconH;
+		char icon[24];
+		if( iconW > 0 ) Q_snprintf( icon, sizeof( icon ), "%dx%d", iconW, iconH );
+		else Q_strncpy( icon, "none", sizeof( icon ));
 		if( in.silW > 0 )
-			gEngfuncs.Con_DPrintf( "TFHUD ammo panel %s name=%s silhouette=%dx%d\n", pw->szName, name ? name : "-", in.silW, in.silH );
+			gEngfuncs.Con_DPrintf( "TFHUD ammo panel %s name=%s silhouette=%dx%d icon=%s\n", pw->szName, name ? name : "-", in.silW, in.silH, icon );
 		else
-			gEngfuncs.Con_DPrintf( "TFHUD ammo panel %s name=%s silhouette=none\n", pw->szName, name ? name : "-" );
+			gEngfuncs.Con_DPrintf( "TFHUD ammo panel %s name=%s silhouette=none icon=%s\n", pw->szName, name ? name : "-", icon );
 	}
 
 	HUD_DrawPanelBox( L.box, "ammo" );
@@ -223,7 +244,6 @@ void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int 
 		SPR_Set( pw->hInactive, sr, sg, sb );
 		SPR_DrawAdditive( 0, L.silhouette.x, L.silhouette.y, &pw->rcInactive );
 	}
-	DrawGlyphText( L.ammo.label.x, L.ammo.label.y, "AMMO", k, lr, lg, lb, kLabelAlpha );
 
 	if( AmmoIsEmpty( in.hasClip, in.clip, reserve ))
 	{
@@ -231,6 +251,11 @@ void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int 
 		g = 0;
 		b = 0;
 		a = 255;
+	}
+	if( L.icon.w > 0 )
+	{
+		SPR_Set( pw->hAmmo, r, g, b );
+		SPR_DrawAdditive( 0, L.icon.x, L.icon.y, &pw->rcAmmo );
 	}
 	if( in.hasClip )
 	{

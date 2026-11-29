@@ -148,6 +148,8 @@ void WeaponsResource :: LoadWeaponSprites( WEAPON *pWeapon )
 		Q_snprintf( sz, sizeof( sz ), "sprites/%s.spr", p->szSprite );
 		pWeapon->hAmmo = SPR_Load( sz );
 		pWeapon->rcAmmo = p->rc;
+		if( pWeapon->hAmmo && pWeapon->rcAmmo.bottom > pWeapon->rcAmmo.top )
+			gHR.iAmmoIconMaxH = Q_max( gHR.iAmmoIconMaxH, pWeapon->rcAmmo.bottom - pWeapon->rcAmmo.top );
 		gHR.iHistoryGap = Q_max( gHR.iHistoryGap, pWeapon->rcActive.bottom - pWeapon->rcActive.top );
 	}
 	else pWeapon->hAmmo = 0;
@@ -850,7 +852,7 @@ int CHudAmmo::Draw( float flTime )
 	// Does weapon have any ammo at all?
 	if( m_pWeapon->iAmmoType > 0 )
 	{
-		// P12f: one AMMO panel (weapon name, silhouette, clip / reserve); no "|" bar, no ammo icon
+		// P12f: one AMMO panel (weapon name, silhouette, clip / reserve); no "|" bar. P12h: the ammo icon leads the row
 		HUD_DrawAmmoPanel( pw, gWR.CountAmmo( pw->iAmmoType ), r, g, b, a );
 	}
 
@@ -863,7 +865,7 @@ int CHudAmmo::Draw( float flTime )
 		if(( pw->iAmmo2Type != 0 ) && ( gWR.CountAmmo(pw->iAmmo2Type ) > 0))
 		{
 			// P12f: above the AMMO panel (SecondaryRowY keeps it clear of the tallest panel)
-			y = hud_panels::SecondaryRowY( hud_panels::ReservedAmmoTop( HUD_PanelMetrics(), gHR.iHistoryGap ), hud_style::Pad( ScreenHeight ), gHUD.m_iFontHeight );
+			y = hud_panels::SecondaryRowY( hud_panels::ReservedAmmoTop( HUD_PanelMetrics(), gHR.iHistoryGap, gHR.iAmmoIconMaxH ), hud_style::Pad( ScreenHeight ), gHUD.m_iFontHeight );
 			x = ScreenWidth - 4 * AmmoWidth - iIconWidth;
 			x = gHUD.DrawHudNumber( x, y, iFlags|DHN_3DIGITS, gWR.CountAmmo( pw->iAmmo2Type ), r, g, b );
 
