@@ -35,6 +35,13 @@ struct ModeDef { ModeMask supported; TriggerMode defaultMode; BurstDef burst = {
 constexpr bool IsSingleKnownMode( int v ) { return v != 0 && ( v & ( v - 1 )) == 0 && ( v & ~(int)kKnownModes ) == 0; }
 constexpr bool IsSupported( const ModeDef &d, int v ) { return IsSingleKnownMode( v ) && ( v & d.supported ) == v; }
 // rounds in [2, 3] (the net field holds 0..3 rounds left), positive gaps, the cycle covers the rounds
+// P12p: the mode of a weapon taken NEW from an armoury_entity. Priority Full-Auto > Semi; a mask with neither (a Burst-only
+// weapon, none exists) keeps the weapon's own default. Always returns a supported flag for a valid def.
+constexpr TriggerMode ArmouryMode( const ModeDef &d )
+{
+	return IsSupported( d, kFullAuto ) ? kFullAuto : IsSupported( d, kSemi ) ? kSemi : d.defaultMode;
+}
+
 constexpr bool IsValidBurst( const BurstDef &b )
 {
 	return b.rounds >= 2 && b.rounds <= 3 && b.firstGap > 0.0f && b.laterGap > 0.0f
