@@ -1,0 +1,101 @@
+/*
+dragunov.h - Tactical Force P13d: the Dragunov SVD weapon context (CS 1.6 G3SG1 role: damage, spread formula and handling; semi-automatic scoped sniper rifle)
+Primary slot (key 1), 10 round magazine of 7.62 NATO (a tf_ammo type) plus a chambered round (a tactical reload gives 10 + 1), one zoom level (right click, FOV 40).
+Sustained-fire accuracy (sniper rule): drop 5 %, min 65 %, stable time 1.5 s (design D3). It is also the weapon of the armoury's CS item 9 (G3SG1).
+Values: [RGD] ReGameDLL_CS 1f16a7f25c14225931f8df1abc51f68d18ded839 wpn_g3sg1.cpp / weapons.h / weapontype.h / weapons.cpp
+(cited per value); [human] marks Tactical Force decisions (architecture-design.md of P13d).
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#pragma once
+#include "weapon_context.h"
+#include "weapon_layer.h"
+#include "weapons/tf_weapon_assets.h"
+#include "weapons/tf_trigger_mode.h"
+#include "weapons/tf_shoot_anim.h"
+#include "weapons/tf_recoil.h"
+#include "weapons/tf_scoped_weapon.h"
+#include <memory>
+
+#define WEAPON_DRAGUNOV		24	// [RGD] weapontype.h WEAPON_G3SG1 = 24, free in TF (m_iId is 5 bits in delta.lst)
+#define DRAGUNOV_CODE		"dragunov"
+#define DRAGUNOV_CLASSNAME	weapon_dragunov
+#define DRAGUNOV_MAX_CLIP	10	// [human] 2026-11-30 (CS G3SG1 20, [RGD] weapontype.h:209)
+#define DRAGUNOV_DEFAULT_GIVE	10	// = DRAGUNOV_MAX_CLIP (CS 20, [RGD] weapontype.h:179)
+#define DRAGUNOV_DEFAULT_CARRY	30	// P12m pattern: 3 magazines of 10 (the 7.62 NATO MaxCarry is 90)
+#define DRAGUNOV_AMMO		"762nato"	// a tf_ammo name; the carry limit comes from the ammo table
+#define DRAGUNOV_WEIGHT		20	// [RGD] weapontype.h G3SG1_WEIGHT
+#define DRAGUNOV_DAMAGE		80.0f	// [RGD] weapons.h:1015 G3SG1_DAMAGE (the bullet table row is BULLET_PLAYER_762NATO_DRAGUNOV)
+#define DRAGUNOV_RANGE_MODIFIER	0.98f	// [RGD] weapons.h:1016 G3SG1_RANGE_MODIFER
+#define DRAGUNOV_CYCLE_TIME	0.25f	// [RGD] wpn_g3sg1.cpp:91-106
+#define DRAGUNOV_ZOOM_FOV	40	// the AWP's single level (OQ-D3; CS has 40 / 15)
+#define DRAGUNOV_RELOAD_TIME	3.5f	// [RGD] weapons.h:1017 (the model's reload is 2.684 s; OQ-D5)
+#define DRAGUNOV_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp DefaultDeploy: next attack +0.75 s
+#define DRAGUNOV_DRY_DELAY	0.2f	// CS sniper dry-fire delay, as the AR-10 ([RGD] wpn_sg550.cpp:202-218)
+#define DRAGUNOV_IDLE_AFTER_SHOT	1.8f	// as the AR-10 ([RGD] wpn_sg550.cpp:189)
+#define DRAGUNOV_IDLE_TIME	60.0f	// as the AR-10 ([RGD] wpn_sg550.cpp:233)
+#define DRAGUNOV_DISTANCE	8192.0f	// [RGD] wpn_g3sg1.cpp:168
+#define DRAGUNOV_SPEED_PENALTY	40.0f	// 250 - [RGD] weapons.h:1013 G3SG1_MAX_SPEED 210
+#define DRAGUNOV_SPEED_PENALTY_ZOOM	100.0f	// 250 - [RGD] weapons.h:1014 G3SG1_MAX_SPEED_ZOOM 150
+#define DRAGUNOV_UNSCOPED_ADD	0.025f	// [RGD] wpn_g3sg1.cpp:114-117: unscoped adds 0.025 to every tier
+#define DRAGUNOV_ACC_WORST	0.55f	// [RGD] wpn_g3sg1.cpp:119-131: the accuracy right after a shot ...
+#define DRAGUNOV_ACC_BEST	0.98f	// ... rising at 0.3 per second up to 0.98
+#define DRAGUNOV_SETTLE_TIME	( ( DRAGUNOV_ACC_BEST - DRAGUNOV_ACC_WORST ) / 0.3f )	// 1.433 s
+#define DRAGUNOV_STILL_SPEED	10.0f	// the AWP / AR-10 blend: "still" up to 10 u/s ...
+#define DRAGUNOV_MOVE_SPEED	150.0f	// ... fully moving at the zoomed top speed
+#define DRAGUNOV_KICK_UP_MIN	0.75f	// [RGD] wpn_g3sg1.cpp:193-196 (retail branch): punch.x -= rand( 0.75, 1.75 ) + punch.x * 0.25
+#define DRAGUNOV_KICK_UP_MAX	1.75f
+#define DRAGUNOV_KICK_SIDE	0.75f	// punch.y += rand( -0.75, 0.75 )
+#define DRAGUNOV_MIN_ACCURACY	65.0f	// P12u sustained-fire accuracy (percent) [human 2026-11-30]: the AR-10's tuning with a 65 % floor
+#define DRAGUNOV_ACCURACY_DROP	5.0f	// [human 2026-11-30]: 5 percentage points per shot, the AR-10's
+#define DRAGUNOV_ACCURACY_STABLE_TIME	1.5f	// [human 2026-11-30]: s standing still for min -> 100 % (crouching: x0.8), the AR-10's
+#define DRAGUNOV_CHAMBER	true	// [human] 2026-11-30: a reload with a round loaded gives 10 + 1, from empty 10 (P11f flag)
+#define DRAGUNOV_EJECTS_SHELLS	true
+#define DRAGUNOV_TRIGGER_MODES	tf_trigger::kSemiOnly	// [human]: semi-automatic only
+static_assert( tf_trigger::IsValidDef( DRAGUNOV_TRIGGER_MODES ), "P13d: the Dragunov mode table is valid" );
+#define DRAGUNOV_SHOOT_ANIM_TIME	tf_shoot_anim::FrameLength( 32, 30.0f )	// fire1-2: 32 frames at 30 fps = 1.033 s; used only when the model cannot be read
+
+// Sequence order of the v_ model (= [RGD] weapons.h:1021-1025 g3sg1_e: idle, shoot1-2, reload, draw)
+enum dragunov_e
+{
+	DRAGUNOV_IDLE = 0,
+	DRAGUNOV_SHOOT1,
+	DRAGUNOV_SHOOT2,
+	DRAGUNOV_RELOAD,
+	DRAGUNOV_DRAW
+};
+
+namespace dragunov
+{
+// pure: the speed penalty taken from the base speed 250 (P11p's rule): zoomed 100 -> 150, otherwise 40 -> 210
+inline float SpeedPenaltyFor( bool zoomed ) { return zoomed ? DRAGUNOV_SPEED_PENALTY_ZOOM : DRAGUNOV_SPEED_PENALTY; }
+}
+
+class CDragunovWeaponContext : public CScopedWeaponContext
+{
+public:
+	CDragunovWeaponContext() = delete;
+	CDragunovWeaponContext( std::unique_ptr<IWeaponLayer> &&layer );
+	~CDragunovWeaponContext() = default;
+
+	int iItemSlot() override { return 1; }	// server item-list index = HUD slot + 1 (as the AWP and the AR-10)
+	int GetItemInfo( ItemInfo *p ) const override;
+	bool Deploy() override;
+	void PrimaryAttack() override;
+	void Reload() override;
+	void WeaponIdle() override;
+	float FallbackShootAnimLength( int iAnim ) const override;
+	const char *EmptySound() const override;
+	float GetSpeedPenalty() const override { return dragunov::SpeedPenaltyFor( IsZoomed()); }	// P11p hook: 100 while zoomed, 40 otherwise
+
+	uint16_t m_usFireDragunov;
+};
+
+template<>
+struct CBaseWeaponContext::AssignedWeaponID<CDragunovWeaponContext> {
+	static constexpr int32_t value = WEAPON_DRAGUNOV;
+};

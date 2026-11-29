@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
+#include "weapons/dragunov.h"
 #include "weapons/tf_scope.h"
 #include <math.h>
 #include <string.h>
@@ -444,6 +445,21 @@ static void TestP90Crosshair( void )
 	s.movement.onGround = true; s.movement.ducking = false; s.movement.speed2D = 250.0f;
 	s.state.shots = 10;
 	Check( LocalNextSpread( s, 1.0 ) > firing, "P13c P90 crosshair: running widens it" );
+}
+
+// P13d: the Dragunov crosshair: none while not zoomed (sniper rifle row), none zoomed (the scope overlay), a Settle profile
+static void TestDragunovCrosshair( void )
+{
+	const tf_scope::ScopeDef *row = tf_scope::GetScope( WEAPON_DRAGUNOV );
+	VisState ok = { true, true, false, false, false, false, true, false, false };
+	ok.hipHidden = row && row->hideHipCrosshair;	// what the HUD derives from the scope row of the weapon
+	Check( row && ok.hipHidden && ComputeVisibility( ok ) == Visibility::Hidden, "P13d Dragunov crosshair: not zoomed -> Hidden (hipHidden, no dynamic crosshair)" );
+	VisState on = ok;
+	on.zoomed = true;
+	on.scopeActive = true;
+	Check( ComputeVisibility( on ) == Visibility::Hidden, "P13d Dragunov crosshair: zoomed with the scope overlay on -> Hidden" );
+	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_DRAGUNOV );
+	Check( a && a->kind == tf_accuracy::ProfileKind::Settle, "P13d Dragunov crosshair: a Settle profile (the AWP and AR-10 kind)" );
 }
 
 // P12o-B: the FAMAS G2 crosshair (Rifle profile, Spread gap model): the firing mode picks the cone, a burst counts three shots
@@ -988,6 +1004,7 @@ static void Crosshair_SelfTest_f( void )
 	TestAR10Crosshair();
 	TestMP7Crosshair();
 	TestP90Crosshair();
+	TestDragunovCrosshair();
 	TestMovingAndFiring();
 	TestHostileValues();
 	TestGapModelSanitize();

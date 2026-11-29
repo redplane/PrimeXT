@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/colt_python.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
+#include "weapons/dragunov.h"
 #include "weapons/tf_scoped_weapon.h"
 #include "client_weapon_layer_impl.h"
 #include "weapon_predicting_context.h"
@@ -290,6 +291,49 @@ static void TestAR10Scope( void )
 	Check( sa.fov == 0.0f, "P12s AR-10 Holster: FOV 0" );
 }
 
+// P13d: the Dragunov row and its live context (the AR-10 scope: the AWP-style overlay that keeps the zoom through shots)
+static void TestDragunovScope( void )
+{
+	using namespace tf_scope;
+	const ScopeDef *r = GetScope( WEAPON_DRAGUNOV );
+	Check( r && r->zoomFov == 40 && r->hideHipCrosshair && r->hideViewModelZoomed && !r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && r->zoomSelectsTier,
+		"P13d Dragunov row: FOV 40, no crosshair unscoped, view model hidden zoomed, no resume after a shot, tap 1.5, zoomSelectsTier true" );
+	Check( r && IsValidRow( *r ) && !strcmp( r->reticleSprite, "sprites/weapons/dragunov/scope_dragunov.spr" ) && !strcmp( r->zoomSound, "weapons/dragunov/zoom_dragunov.wav" ),
+		"P13d Dragunov row: valid, with its own reticle and click sound" );
+	bool tier = true;
+	for( int held = 0; held < 2; held++ )
+		tier = tier && AccuracyMode( WEAPON_DRAGUNOV, held != 0, true ) == tf_accuracy::FireMode::Primary && AccuracyMode( WEAPON_DRAGUNOV, held != 0, false ) == tf_accuracy::FireMode::Secondary;
+	Check( tier, "P13d AccuracyMode Dragunov: zoomed -> Primary (scoped tiers), unzoomed -> Secondary, secondaryHeld ignored" );
+
+	typedef CWeaponPredictingContext::PlayerState State;
+	State sa = State();
+	sa.runfuncs = false;
+	sa.time = 0.0;
+	CDragunovWeaponContext a( std::make_unique<CClientWeaponLayerImpl>( sa ));
+	a.m_flNextSecondaryAttack = 0.0f;
+	a.SecondaryAttack();
+	const bool on = sa.fov == 40.0f && a.IsZoomed() && Near( a.m_flNextSecondaryAttack, kToggleDelay );
+	a.SecondaryAttack();
+	Check( on && sa.fov == 0.0f && !a.IsZoomed(), "P13d Dragunov SecondaryAttack: toggles 0 -> 40 -> 0 and sets the next secondary attack +0.3" );
+	sa.fov = 40.0f;
+	a.m_iClip = 10;
+	a.PrimaryAttack();
+	Check( sa.fov == 40.0f && a.m_fResumeZoom == 0 && a.m_iClip == 9, "P13d Dragunov: a shot while zoomed keeps FOV 40 and resume 0" );
+	Check( Near( a.m_flNextPrimaryAttack, 0.25f, 0.001f ), "P13d Dragunov: the cycle after a shot is 0.25 s" );
+	Check( Near( a.GetSpeedPenalty(), 100.0f ), "P13d Dragunov: GetSpeedPenalty is 100 while zoomed (150 u/s)" );
+	sa.fov = 0.0f;
+	Check( Near( a.GetSpeedPenalty(), 40.0f ), "P13d Dragunov: GetSpeedPenalty is 40 while not zoomed (210 u/s)" );
+	sa.fov = 40.0f;
+	a.m_iClip = 5;
+	a.m_iPrimaryAmmoType = 0;
+	sa.ammo[0] = 30;
+	a.Reload();
+	Check( sa.fov == 0.0f && a.m_fInReload && a.m_fResumeZoom == 0, "P13d Dragunov Reload with rounds missing: FOV 0, resume 0" );
+	sa.fov = 40.0f;
+	a.Holster();
+	Check( sa.fov == 0.0f, "P13d Dragunov Holster: FOV 0" );
+}
+
 static void TestScopeMath( void )
 {
 	using namespace scope_math;
@@ -493,6 +537,7 @@ static void ScopeSelfTest_f( void )
 	TestScopedContext();
 	TestAugA2Scope();
 	TestAR10Scope();
+	TestDragunovScope();
 	TestScopeMath();
 	TestCrosshairSprite();
 	TestDelayedShells();

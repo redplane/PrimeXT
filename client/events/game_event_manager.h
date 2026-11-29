@@ -36,6 +36,7 @@ private:
 	void RegisterAR10Events();
 	void RegisterMP7Events();
 	void RegisterP90Events();
+	void RegisterDragunovEvents();
 	void RegisterFireModeEvents();
 	void RegisterScopeEvents();
 

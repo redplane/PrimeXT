@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
+#include "weapons/dragunov.h"
 #include "weapons/tf_loadout.h"
 #include <stdio.h>
 #include <string.h>
@@ -36,6 +37,7 @@ const ItemMap kItems[] = {
 	{ 21, "weapon_ar10",       TF_WEAPON_MODEL( AR10_CODE, "w" ),        "SG550" },	// P12s: [RGD] weapons.h:102 ARMOURY_SG550 = 21 (a ReGameDLL addition like the FAMAS 20: retail maps never contain it); appended so At( 0..5 ) keep their indices
 	{ 0, "weapon_mp7",         TF_WEAPON_MODEL( MP7_CODE, "w" ),         "MP5 Navy" },	// P13b: [RGD] weapons.h:81 ARMOURY_MP5NAVY = 0 (a retail CS 1.6 item; an entity with no item key is item 0); appended so At( 0..6 ) keep their indices
 	{ 2, "weapon_p90",         TF_WEAPON_MODEL( P90_CODE, "w" ),         "P90" },	// P13c: [RGD] weapons.h:83 ARMOURY_P90 = 2 (a retail CS 1.6 item); appended so At( 0..7 ) keep their indices
+	{ 9, "weapon_dragunov",    TF_WEAPON_MODEL( DRAGUNOV_CODE, "w" ),    "G3SG1" },	// P13d: [RGD] weapons.h:90 ARMOURY_G3SG1 = 9 (a retail CS 1.6 item; fy_dust_c11 has none, test with tf_dev_armoury 9); appended so At( 0..8 ) keep their indices
 };
 constexpr int kItemCount = (int)( sizeof( kItems ) / sizeof( kItems[0] ));
 Tally g_mapTally;

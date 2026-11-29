@@ -74,6 +74,7 @@ typedef	enum
 	BULLET_PLAYER_556NATO_AR10, // AR-10 (P12s): CS SG550 damage 70
 	BULLET_PLAYER_46X30_MP7, // HK MP7 (P13b): CS MP5 Navy damage 26
 	BULLET_PLAYER_57MM, // FN P90 (P13c): CS P90 damage 21
+	BULLET_PLAYER_762NATO_DRAGUNOV, // Dragunov (P13d): CS G3SG1 damage 80
 } Bullet;
 
 typedef struct

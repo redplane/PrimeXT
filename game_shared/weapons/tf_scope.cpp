@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
+#include "weapons/dragunov.h"
 
 namespace tf_scope
 {
@@ -25,6 +26,8 @@ const ScopeDef kScopes[] = {
 	// AR-10 (P12s): FOV 40 (the AWP's single level, OQ-S5); no crosshair unscoped; view model hidden zoomed; no drop-and-resume after a shot (the CS SG550 keeps the zoom, OQ-S6);
 	// the zoom picks the accuracy tier (CS adds 0.025 unscoped)
 	{ WEAPON_AR10, AR10_ZOOM_FOV, true, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( AR10_CODE, "zoom" ) },
+	// Dragunov (P13d): as the AR-10 (FOV 40, one level, OQ-D3): no crosshair unscoped, view model hidden zoomed, a shot keeps the zoom (the CS G3SG1), the zoom picks the accuracy tier
+	{ WEAPON_DRAGUNOV, DRAGUNOV_ZOOM_FOV, true, true, false, 1.5f, true, "sprites/" TF_WEAPON_SPRITE( DRAGUNOV_CODE, "scope" ) ".spr", TF_WEAPON_SOUND( DRAGUNOV_CODE, "zoom" ) },
 };
 
 #ifdef TF_DEV_TESTS
