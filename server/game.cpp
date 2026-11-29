@@ -666,6 +666,16 @@ static void Cmd_TestKill_f( void )
 		pPlayer->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 10000, DMG_GENERIC );
 }
 
+// tf_test_health <client#>: P12e, prints the client's health and armour to the server log
+static void Cmd_TestHealth_f( void )
+{
+	if ( CMD_ARGC() < 2 )
+		return;
+	CBasePlayer *pPlayer = TestClientArg( 1 );
+	if ( pPlayer )
+		ALERT( at_console, "tf_test_health: client %s health=%g armor=%g\n", CMD_ARGV( 1 ), pPlayer->pev->health, pPlayer->pev->armorvalue );
+}
+
 // tf_test_drop <client#> [classname]: runs the G drop for another client
 static void Cmd_TestDrop_f( void )
 {
@@ -696,6 +706,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_ammo", Cmd_TestAmmo_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_kill", Cmd_TestKill_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_drop", Cmd_TestDrop_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_health", Cmd_TestHealth_f );
 #endif
 
 	g_engfuncs.pfnAddServerCommand( "dump_entity_sizes", DumpEntitySizes_f );

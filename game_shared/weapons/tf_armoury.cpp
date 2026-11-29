@@ -1,0 +1,125 @@
+/*
+tf_armoury.cpp - Tactical Force P12e: armoury_entity item mapping, touch rule and summary (see tf_armoury.h)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#include "weapons/tf_armoury.h"
+#include "weapons/tf_weapon_assets.h"
+#include "weapons/awp.h"
+#include "weapons/m3.h"
+#include "weapons/hk_usp.h"
+#include "weapons/colt_python.h"
+#include "weapons/tf_loadout.h"
+#include <stdio.h>
+#include <string.h>
+
+namespace tf_armoury
+{
+namespace
+{
+const ItemMap kItems[] = {
+	{ 10, "weapon_awp",        TF_WEAPON_MODEL( AWP_CODE, "w" ),         "AWP" },
+	{ 11, "weapon_m3",         TF_WEAPON_MODEL( M3_CODE, "w" ),          "M3" },
+	{ 25, "weapon_hkusp",      TF_WEAPON_MODEL( HKUSP_CODE, "w" ),       "USP" },
+	{ 29, "weapon_coltpython", TF_WEAPON_MODEL( COLTPYTHON_CODE, "w" ),  "Desert Eagle" },
+};
+constexpr int kItemCount = (int)( sizeof( kItems ) / sizeof( kItems[0] ));
+Tally g_mapTally;
+}
+
+const ItemMap *Find( int item )
+{
+	for( const ItemMap &m : kItems )
+		if( m.item == item )
+			return &m;
+	return nullptr;
+}
+
+int Count( void ) { return kItemCount; }
+const ItemMap &At( int index ) { return kItems[index]; }
+
+int SanitizeCount( int count )
+{
+	return count <= 0 ? 1 : count;
+}
+
+TouchResult Decide( int remaining, int itemSlot, bool sameClassHeld, int otherClassInSlot, bool reserveAtCap )
+{
+	if( remaining <= 0 )
+		return TouchResult::Empty;
+	if( sameClassHeld )
+		return reserveAtCap ? TouchResult::RefuseAtCap : TouchResult::TakeAmmo;
+	if( tf_loadout::CanCarry( itemSlot, otherClassInSlot ) == tf_loadout::PickupDecision::DenySlotFull )
+		return TouchResult::RefuseSlotFull;
+	return TouchResult::TakeWeapon;
+}
+
+const char *TouchResultName( TouchResult r )
+{
+	switch( r )
+	{
+	case TouchResult::TakeWeapon: return "take-weapon";
+	case TouchResult::TakeAmmo: return "take-ammo";
+	case TouchResult::RefuseSlotFull: return "refuse-slot-full";
+	case TouchResult::RefuseAtCap: return "refuse-at-cap";
+	case TouchResult::Empty: return "empty";
+	}
+	return "";
+}
+
+void Reset( Tally &t )
+{
+	memset( &t, 0, sizeof( t ));
+}
+
+void NoteKept( Tally &t )
+{
+	t.kept++;
+}
+
+void NoteRemoved( Tally &t, int item )
+{
+	t.removed++;
+	if( item >= 0 && item < kTrackedItems )
+		t.perItem[item]++;
+	else
+		t.other++;
+}
+
+int Format( const Tally &t, char *out, int outSize )
+{
+	if( !out || outSize <= 0 )
+		return 0;
+
+	char buf[768];
+	int n = snprintf( buf, sizeof( buf ), "kept %d of %d armoury_entity; removed %d", t.kept, t.kept + t.removed, t.removed );
+	bool first = true;
+	for( int i = 0; i < kTrackedItems && n < (int)sizeof( buf ); i++ )
+	{
+		if( !t.perItem[i] )
+			continue;
+		n += snprintf( buf + n, sizeof( buf ) - n, "%s%d x%d", first ? ": item " : ", ", i, t.perItem[i] );
+		first = false;
+	}
+	if( t.other > 0 && n < (int)sizeof( buf ))
+		n += snprintf( buf + n, sizeof( buf ) - n, "%sother x%d", first ? ": " : ", ", t.other );
+
+	// copy with truncation; the output is always NUL-terminated
+	int len = (int)strlen( buf );
+	if( len > outSize - 1 )
+		len = outSize - 1;
+	memcpy( out, buf, len );
+	out[len] = '\0';
+	return len;
+}
+
+Tally &MapTally( void )
+{
+	return g_mapTally;
+}
+
+}

@@ -5246,3 +5246,42 @@ void CHudSprite :: Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE 
 		WRITE_BYTE( pev->rendercolor.z );
 	MESSAGE_END();
 }
+
+//=========================================================
+// TF_GiveNewItem - P12e: like GiveNamedItem, but reports whether the player took anything (the weapon, or reserve ammo for a
+// held weapon) and removes the created weapon when the pick-up was refused, so the armoury can keep its count.
+//=========================================================
+bool CBasePlayer::TF_GiveNewItem( const char *classname )
+{
+	const bool had = HasNamedPlayerItem( classname ) ? true : false;
+	const tf_weapon_registry::WeaponEntry *entry = tf_weapon_registry::FindByClassname( classname );
+	const tf_ammo::AmmoType *ammo = NULL;
+	if ( entry )
+	{
+		const char *pszAmmo = CBaseWeaponContext::ItemInfoArray[ entry->weaponId ].pszAmmo1;
+		ammo = pszAmmo ? tf_ammo::ByName( pszAmmo ) : NULL;
+	}
+	const int iAmmoIndex = ammo ? GetAmmoIndex( ammo->name ) : -1;
+	const int before = iAmmoIndex >= 0 ? AmmoInventory( iAmmoIndex ) : 0;
+
+	CBaseEntity *pEnt = CreateEntityByName( classname );
+	if ( !pEnt )
+		return false;
+
+	pEnt->SetAbsOrigin( GetAbsOrigin() );
+	pEnt->pev->spawnflags |= SF_NORESPAWN;
+
+	if ( DispatchSpawn( pEnt->edict() ) < 0 )
+		return false;
+
+	DispatchTouch( pEnt->edict(), ENT( pev ));
+
+	const int after = iAmmoIndex >= 0 ? AmmoInventory( iAmmoIndex ) : 0;
+	const bool taken = ( !had && HasNamedPlayerItem( classname )) || after > before;
+
+	// a refused weapon would stay on the floor (an accepted one is owned by the player; a duplicate kills itself)
+	if ( !taken && pEnt->pev && pEnt->pev->owner != edict() )
+		UTIL_Remove( pEnt );
+
+	return taken;
+}

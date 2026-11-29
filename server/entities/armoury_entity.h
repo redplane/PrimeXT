@@ -1,0 +1,34 @@
+/*
+armoury_entity.h - Tactical Force P12e: the Counter-Strike weapon display (armoury_entity) giving Tactical Force weapons
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#pragma once
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "monsters.h"
+#include "weapons.h"
+#include "nodes.h"
+#include "player.h"
+
+class CArmoury : public CBaseEntity
+{
+	DECLARE_CLASS( CArmoury, CBaseEntity );
+public:
+	void Spawn( void ) override;
+	void Precache( void ) override;
+	void KeyValue( KeyValueData *pkvd ) override;	// "item" -> m_iItem, "count" -> m_iCount; others go to the base class
+	void ArmouryTouch( CBaseEntity *pOther );
+	DECLARE_DATADESC();
+
+private:
+	void Hide( void );
+	int m_iItem = 0;
+	int m_iCount = 0;
+	float m_flNextRefuseLog = 0.0f;	// touch runs every frame: at most one refusal line per second
+};

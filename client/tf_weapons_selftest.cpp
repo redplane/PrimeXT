@@ -33,6 +33,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_magazines.h"
 #include "weapons/tf_pellets.h"
 #include "weapons/tf_shotgun_reload.h"
+#include "weapons/tf_armoury.h"
 #include <limits>
 #include <string.h>
 #include <math.h>
@@ -1063,6 +1064,74 @@ static void TestShotgunReload( void )
 	Check( e.clip == 7 && e.reserve == 0 && e.afterCount == 1, "simulation: the reserve runs out part-way -> After and ready" );
 }
 
+// ---- P12e: armoury_entity (pure rules; the server glue is covered by the TFARMOURY smoke runs) ----
+
+static void TestArmoury( void )
+{
+	using namespace tf_armoury;
+	const ItemMap *a = Find( 10 ), *m = Find( 11 ), *u = Find( 25 ), *c = Find( 29 );
+	Check( a && !strcmp( a->classname, "weapon_awp" ) && m && !strcmp( m->classname, "weapon_m3" ) && u && !strcmp( u->classname, "weapon_hkusp" )
+		&& c && !strcmp( c->classname, "weapon_coltpython" ), "Find: 10 awp, 11 m3, 25 hkusp, 29 coltpython" );
+	Check( a && !strcmp( a->worldModel, TF_WEAPON_MODEL( AWP_CODE, "w" )) && m && !strcmp( m->worldModel, TF_WEAPON_MODEL( M3_CODE, "w" ))
+		&& u && !strcmp( u->worldModel, TF_WEAPON_MODEL( HKUSP_CODE, "w" )) && c && !strcmp( c->worldModel, TF_WEAPON_MODEL( COLTPYTHON_CODE, "w" )),
+		"Find: world models are the weapons' own w_ models" );
+	bool others = true;
+	for( int i = -1; i <= 40; i++ )
+		if( i != 10 && i != 11 && i != 25 && i != 29 && Find( i ))
+			others = false;
+	Check( others && !Find( 99 ) && !Find( 0 ) && !Find( 14 ) && !Find( 15 ) && !Find( 16 ) && !Find( 17 ) && !Find( 18 ) && !Find( 19 ),
+		"Find: every other value -1..40 and 99 (CS weapons, grenades, armour, shield) -> nullptr" );
+	Check( tf_armoury::Count() == 4 && tf_armoury::At( 0 ).item == 10 && tf_armoury::At( 3 ).item == 29, "Count 4, At" );
+	const tf_weapon_registry::WeaponEntry *ra = tf_weapon_registry::FindByClassname( a->classname ), *rm = tf_weapon_registry::FindByClassname( m->classname ),
+		*ru = tf_weapon_registry::FindByClassname( u->classname ), *rc = tf_weapon_registry::FindByClassname( c->classname );
+	Check( ra && ra->weaponId == 18 && rm && rm->weaponId == 21 && ru && ru->weaponId == 16 && rc && rc->weaponId == 26,
+		"registry link: awp 18, m3 21, hkusp 16, coltpython 26" );
+	Check( SanitizeCount( 0 ) == 1 && SanitizeCount( -3 ) == 1 && SanitizeCount( 1 ) == 1 && SanitizeCount( 3 ) == 3, "SanitizeCount: 0 -> 1, -3 -> 1, 1, 3" );
+
+	const int kPrimary = (int)tf_loadout::Slot::Primary, kSecondary = (int)tf_loadout::Slot::Secondary;
+	Check( Decide( 0, kPrimary, false, 0, false ) == TouchResult::Empty && Decide( -1, kPrimary, true, 0, false ) == TouchResult::Empty, "Decide: remaining 0 -> Empty" );
+	Check( Decide( 1, kPrimary, true, 0, false ) == TouchResult::TakeAmmo, "Decide: same class held -> TakeAmmo" );
+	Check( Decide( 1, kPrimary, true, 0, true ) == TouchResult::RefuseAtCap, "Decide: same class at the cap -> RefuseAtCap" );
+	Check( Decide( 1, kSecondary, false, 1, false ) == TouchResult::RefuseSlotFull, "Decide: USP held, Colt armoury -> RefuseSlotFull" );
+	Check( Decide( 1, kSecondary, false, 0, false ) == TouchResult::TakeWeapon, "Decide: secondary free -> TakeWeapon" );
+	Check( Decide( 2, kPrimary, false, 1, false ) == TouchResult::RefuseSlotFull, "Decide: AWP held, M3 armoury -> RefuseSlotFull" );
+	Check( Decide( 2, kPrimary, false, 0, true ) == TouchResult::TakeWeapon, "Decide: primary free -> TakeWeapon (the cap only matters for a held weapon)" );
+	Check( !strcmp( TouchResultName( TouchResult::TakeWeapon ), "take-weapon" ) && !strcmp( TouchResultName( TouchResult::TakeAmmo ), "take-ammo" )
+		&& !strcmp( TouchResultName( TouchResult::RefuseSlotFull ), "refuse-slot-full" ) && !strcmp( TouchResultName( TouchResult::RefuseAtCap ), "refuse-at-cap" )
+		&& !strcmp( TouchResultName( TouchResult::Empty ), "empty" ) && !strcmp( TouchResultName( (TouchResult)99 ), "" ), "TouchResultName" );
+
+	Tally t;
+	Reset( t );
+	for( int i = 0; i < 8; i++ )
+		NoteKept( t );
+	const int dust[][2] = { { 0, 4 }, { 1, 2 }, { 2, 2 }, { 3, 4 }, { 4, 12 }, { 5, 4 }, { 6, 13 }, { 7, 4 }, { 12, 1 }, { 13, 4 }, { 15, 6 } };
+	for( const auto &d : dust )
+		for( int i = 0; i < d[1]; i++ )
+			NoteRemoved( t, d[0] );
+	char buf[512];
+	int len = Format( t, buf, sizeof( buf ));
+	Check( !strcmp( buf, "kept 8 of 64 armoury_entity; removed 56: item 0 x4, 1 x2, 2 x2, 3 x4, 4 x12, 5 x4, 6 x13, 7 x4, 12 x1, 13 x4, 15 x6" ) && len == (int)strlen( buf ),
+		"Format: the fy_dust_c11 distribution" );
+	NoteRemoved( t, 99 );
+	NoteRemoved( t, -1 );
+	Format( t, buf, sizeof( buf ));
+	Check( strstr( buf, "removed 58: item 0" ) && !strcmp( buf + strlen( buf ) - 15, "15 x6, other x2" ),
+		"Format: unknown items (99, -1) are 'other x2' at the end" );
+	Reset( t );
+	for( int i = 0; i < 3; i++ )
+		NoteKept( t );
+	Format( t, buf, sizeof( buf ));
+	Check( !strcmp( buf, "kept 3 of 3 armoury_entity; removed 0" ), "Format: nothing removed" );
+	Reset( t );
+	Check( t.kept == 0 && t.removed == 0 && t.other == 0 && t.perItem[4] == 0, "Reset clears" );
+	NoteKept( t );
+	char small[16];
+	memset( small, 'x', sizeof( small ));
+	len = Format( t, small, sizeof( small ));
+	Check( len == 15 && small[15] == '\0' && !strncmp( small, "kept 1 of 1 arm", 15 ), "Format: a 16-byte buffer is truncated and NUL-terminated" );
+	Check( Format( t, NULL, 10 ) == 0 && Format( t, small, 0 ) == 0, "Format: no buffer -> 0" );
+}
+
 static void WeaponsSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1099,6 +1168,7 @@ static void WeaponsSelfTest_f( void )
 	TestM3Damage();
 	TestPelletSeeds();
 	TestShotgunReload();
+	TestArmoury();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

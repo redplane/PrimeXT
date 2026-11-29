@@ -1,0 +1,48 @@
+/*
+tf_armoury.h - Tactical Force P12e: armoury_entity item mapping, touch rule and the per-map summary (pure, no engine calls)
+Compiled into both DLLs so the client self-test can check it. The server entity (server/entities/armoury_entity.cpp) is thin
+glue over these functions.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+
+namespace tf_armoury
+{
+
+// Item numbers are the ReGameDLL ArmouryItemPack numbering: 10 AWP, 11 M3, 25 USP, 29 Desert Eagle (-> Colt Python).
+struct ItemMap
+{
+	int item;
+	const char *classname;
+	const char *worldModel;
+	const char *csName;
+};
+
+const ItemMap *Find( int item );	// nullptr = not a TF item (removed at map load)
+int Count( void );
+const ItemMap &At( int index );
+
+int SanitizeCount( int count );		// count <= 0 (0, negative, missing) -> 1; otherwise unchanged
+
+enum class TouchResult { TakeWeapon = 0, TakeAmmo = 1, RefuseSlotFull = 2, RefuseAtCap = 3, Empty = 4 };
+// remaining = items left; sameClassHeld = the player carries this weapon class; otherClassInSlot = other classes in its HUD
+// slot; reserveAtCap = the player's reserve of the weapon's ammo type is at its carry limit.
+TouchResult Decide( int remaining, int itemSlot, bool sameClassHeld, int otherClassInSlot, bool reserveAtCap );
+const char *TouchResultName( TouchResult r );	// "" out of range
+
+// Per-map tally for the one summary line
+constexpr int kTrackedItems = 32;	// items 0..31 counted one by one; anything else counts as "other"
+struct Tally { int kept; int removed; int perItem[kTrackedItems]; int other; };
+void Reset( Tally &t );
+void NoteKept( Tally &t );
+void NoteRemoved( Tally &t, int item );
+// "kept 8 of 64 armoury_entity; removed 56: item 0 x4, 1 x2, ..." (ascending, "other xN" last; "removed 0" when none).
+// Returns the length written; the output is always NUL-terminated and never overrun.
+int Format( const Tally &t, char *out, int outSize );
+Tally &MapTally( void );	// the server's per-map instance
+
+}
