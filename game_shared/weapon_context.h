@@ -179,10 +179,12 @@ public:
 	// P12u sustained-fire accuracy: per-weapon properties (percent / percentage points per shot / seconds). The defaults apply to every weapon; a weapon
 	// overrides them in its constructor with SetSustainedAccuracy. A sniper or marksman rifle never keeps its accuracy under sustained fire.
 	float m_flMinAccuracy = tf_accuracy::kDefaultMinAccuracy;		// 0 to 100: the floor the accuracy never drops below
-	float m_flAccuracyDrop = tf_accuracy::kDefaultAccuracyDrop;		// percentage points lost per trigger pull
+	float m_flAccuracyDrop = tf_accuracy::kDefaultAccuracyDrop;		// percentage points lost per shot
+	float m_flAccuracyBurstDrop = tf_accuracy::kDefaultAccuracyDrop;	// P12y: per round fired in Burst trigger mode (SetSustainedAccuracy: -1 = the same as m_flAccuracyDrop)
 	float m_flAccuracyStableTime = tf_accuracy::kDefaultAccuracyStableTime;	// s standing still to recover min -> 100 (crouching: x0.8)
-	void SetSustainedAccuracy( float minAccuracy, float drop, float stableTime );	// clamps min to [0,100], drop to [0,100], stable to >= 0
+	void SetSustainedAccuracy( float minAccuracy, float drop, float stableTime, float burstDrop = -1.0f );	// clamps min to [0,100], drop to [0,100], stable to >= 0
 	tf_accuracy::Sustained GetSustained() const;
+	tf_accuracy::Sustained GetSustainedActive() const;	// GetSustained with drop = the burst drop while the trigger mode is Burst (the drop of the shot about to fire)
 	tf_accuracy::State m_accuracy;		// P10a: networked via weapon_data_t (fuser1, iuser1, fuser4); not saved
 	float m_flLastShotSpread;			// P10a: spread of the last counted shot (readout, local only)
 	unsigned m_uShotCounter;			// P10b: counted local shots (shots with ShouldRunFuncs), for the crosshair shot detection

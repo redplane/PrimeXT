@@ -157,8 +157,8 @@ constexpr RegistryEntry kRegistry[] = {
 // P12u: the weapons that override the CBaseWeaponContext defaults (kDefaultSustained); one row each, the same constants as the weapon's constructor
 struct SustainedEntry { int weaponId; Sustained su; };
 constexpr SustainedEntry kSustainedRegistry[] = {
-	{ WEAPON_FAMASG2, { FAMASG2_MIN_ACCURACY, FAMASG2_ACCURACY_DROP, FAMASG2_ACCURACY_STABLE_TIME, kSustainedMaxSpread } },
-	{ WEAPON_AR10, { AR10_MIN_ACCURACY, AR10_ACCURACY_DROP, AR10_ACCURACY_STABLE_TIME, kSustainedMaxSpread } },
+	{ WEAPON_FAMASG2, { FAMASG2_MIN_ACCURACY, FAMASG2_ACCURACY_DROP, FAMASG2_ACCURACY_STABLE_TIME, kSustainedMaxSpread, FAMASG2_ACCURACY_BURST_DROP } },
+	{ WEAPON_AR10, { AR10_MIN_ACCURACY, AR10_ACCURACY_DROP, AR10_ACCURACY_STABLE_TIME, kSustainedMaxSpread, AR10_ACCURACY_DROP } },
 };
 
 float Clampf( float v, float lo, float hi ) { return v < lo ? lo : ( v > hi ? hi : v ); }
@@ -237,11 +237,12 @@ Sustained SustainedFor( int weaponId )
 	return kDefaultSustained;
 }
 
-Sustained MakeSustained( float minAccuracy, float drop, float stableTime )
+Sustained MakeSustained( float minAccuracy, float drop, float stableTime, float burstDrop )
 {
 	Sustained su = kDefaultSustained;
 	su.minAccuracy = Clampf( minAccuracy, 0.0f, 100.0f );
 	su.drop = Clampf( drop, 0.0f, 100.0f );
+	su.burstDrop = burstDrop < 0.0f ? su.drop : Clampf( burstDrop, 0.0f, 100.0f );
 	su.stableTime = stableTime < 0.0f ? 0.0f : stableTime;
 	return su;
 }

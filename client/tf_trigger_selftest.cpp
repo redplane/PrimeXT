@@ -1465,9 +1465,12 @@ void TestSustainedContext( void )
 			"P12u contexts: the CBaseWeaponContext defaults (min 70, drop 1, stable 1.5) for the USP, AWP and M3 (no custom AWP value)" );
 		Check( ar.m_flMinAccuracy == 70.0f && ar.m_flAccuracyDrop == 5.0f && ar.m_flAccuracyStableTime == 1.5f, "P12u contexts: the AR-10 drops 5 per shot, min 70 and stable time 1.5 s" );
 		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_AR10 ), got = ar.GetSustained();
+		CFamasG2WeaponContext famasCtx( std::make_unique<CClientWeaponLayerImpl>( st ));
 		const tf_accuracy::Sustained regU = tf_accuracy::SustainedFor( WEAPON_HKUSP ), gotU = usp.GetSustained();
 		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && regU.drop == gotU.drop && regU.minAccuracy == gotU.minAccuracy && regU.stableTime == gotU.stableTime
-			&& tf_accuracy::SustainedFor( WEAPON_FAMASG2 ).drop == 2.0f && tf_accuracy::SustainedFor( WEAPON_FAMASG2 ).minAccuracy == 70.0f,
+			&& tf_accuracy::SustainedFor( WEAPON_FAMASG2 ).drop == 2.0f && tf_accuracy::SustainedFor( WEAPON_FAMASG2 ).minAccuracy == 70.0f
+			&& tf_accuracy::SustainedFor( WEAPON_FAMASG2 ).burstDrop == 4.0f && tf_accuracy::SustainedFor( WEAPON_AR10 ).burstDrop == 5.0f && tf_accuracy::SustainedFor( WEAPON_HKUSP ).burstDrop == 1.0f
+			&& tf_accuracy::SustainedFor( WEAPON_FAMASG2 ).burstDrop == famasCtx.GetSustained().burstDrop && regU.burstDrop == gotU.burstDrop && reg.burstDrop == got.burstDrop,
 			"P12u contexts: the HUD registry (SustainedFor) agrees with the context properties (AR-10 and USP)" );
 		usp.SetSustainedAccuracy( 140.0f, -4.0f, -1.0f );
 		Check( usp.m_flMinAccuracy == 100.0f && usp.m_flAccuracyDrop == 0.0f && usp.m_flAccuracyStableTime == 0.0f, "P12u contexts: SetSustainedAccuracy clamps (min 100, drop 0, stable 0)" );
@@ -1486,13 +1489,13 @@ void TestSustainedContext( void )
 		FamasSim f( 0.01f, 30, 90 );
 		f.SetMode( kBurst );
 		f.Run( 1, 0 ); f.Run( 1, IN_ATTACK ); f.Run( 100, 0 );
-		Check( f.shotFrames.size() == 3 && Near( f.w->m_accuracy.sustained, 94.0f ), "P12x FAMAS context: a three-round burst is three shots of 2 points (100 -> 94; 97 in P12w, 99 in P12u)" );
-		Check( f.w->m_flMinAccuracy == 70.0f && f.w->m_flAccuracyDrop == 2.0f && f.w->m_flAccuracyStableTime == 1.5f, "P12x FAMAS context: the one override is the drop, 2 per shot; min 70 and stable 1.5 s are the defaults" );
+		Check( f.shotFrames.size() == 3 && Near( f.w->m_accuracy.sustained, 88.0f ), "P12y FAMAS context: a three-round burst is three rounds of 4 points (100 -> 88; 94 in P12x, 97 in P12w, 99 in P12u)" );
+		Check( f.w->m_flMinAccuracy == 70.0f && f.w->m_flAccuracyDrop == 2.0f && f.w->m_flAccuracyBurstDrop == 4.0f && f.w->m_flAccuracyStableTime == 1.5f, "P12y FAMAS context: the drop is 2 per shot and 4 per Burst round; min 70 and stable 1.5 s are the defaults" );
 		{
 			FamasSim c( 0.01f, 2, 90 );	// only 2 rounds in the magazine: the burst of 3 is cut short
 			c.SetMode( kBurst );
 			c.Run( 1, 0 ); c.Run( 1, IN_ATTACK ); c.Run( 100, 0 );
-			Check( c.shotFrames.size() == 2 && Near( c.w->m_accuracy.sustained, 96.0f ), "P12x FAMAS context: a burst cut short by an empty magazine costs only the 2 rounds fired (100 -> 96)" );
+			Check( c.shotFrames.size() == 2 && Near( c.w->m_accuracy.sustained, 92.0f ), "P12y FAMAS context: a burst cut short by an empty magazine costs only the 2 rounds fired (100 -> 92)" );
 		}
 		{
 			FamasSim a( 0.01f, 30, 90 );	// Semi: one round per pull
@@ -1501,20 +1504,30 @@ void TestSustainedContext( void )
 			Check( a.shotFrames.size() == 1 && Near( a.w->m_accuracy.sustained, 98.0f ), "P12x FAMAS context: a Semi shot is one shot of 2 points (98)" );
 		}
 		{
+			FamasSim fa( 0.01f, 30, 90 );	// Full-Auto: 2 points per round, the Burst drop does not apply
+			fa.SetMode( kFullAuto );
+			fa.Run( 1, 0 ); fa.Run( 1, IN_ATTACK ); fa.Run( 1, 0 );
+			const bool one = fa.shotFrames.size() == 1 && Near( fa.w->m_accuracy.sustained, 98.0f );
+			fa.Run( 40, IN_ATTACK );	// held: several rounds, each 2 points
+			const size_t n = fa.shotFrames.size();
+			Check( one && n >= 4 && Near( fa.w->m_accuracy.sustained, 100.0f - 2.0f * (float)n ) , "P12y FAMAS context: Full-Auto costs 2 points per round (1 round 98; every round of a held trigger 2)" );
+		}
+		{
 			FamasSim c1( 0.01f, 1, 90 );	// one round left: a burst cut short after its first round
 			c1.SetMode( kBurst );
 			c1.Run( 1, 0 ); c1.Run( 1, IN_ATTACK ); c1.Run( 100, 0 );
-			Check( c1.shotFrames.size() == 1 && Near( c1.w->m_accuracy.sustained, 98.0f ), "P12x FAMAS context: a burst cut short after one round costs 2 points (100 -> 98)" );
+			Check( c1.shotFrames.size() == 1 && Near( c1.w->m_accuracy.sustained, 96.0f ), "P12y FAMAS context: a burst cut short after one round costs 4 points (100 -> 96)" );
 		}
 		{
 			// the spread inside a burst: each round is fired with the accuracy left by the previous one (100, 98, 96), so the cone widens, capped by the minimum accuracy
 			FamasSim g( 0.01f, 30, 90 );
+			g.w->SetTriggerMode( kBurst );	// the per-mode drop follows the trigger mode
 			const float r1 = g.w->ConsumeShotSpread( tf_accuracy::FireMode::Primary );
 			g.w->StartBurst();
 			const float r2 = g.w->BurstRoundSpread();
 			const float r3 = g.w->BurstRoundSpread();
-			Check( r3 > r2 && r2 > r1 && Near( r2 - r1, 0.002f, 0.0007f ) && Near( r3 - r2, 0.002f, 1e-5f ) && Near( g.w->m_accuracy.sustained, 94.0f ),
-				"P12x FAMAS burst: the spread of round 3 is greater than round 2, which is greater than round 1 (+0.002 each: 2 points x 0.10); the accuracy ends at 94" );
+			Check( r3 > r2 && r2 > r1 && Near( r2 - r1, 0.004f, 0.0007f ) && Near( r3 - r2, 0.004f, 1e-5f ) && Near( g.w->m_accuracy.sustained, 88.0f ),
+				"P12y FAMAS burst: the spread of round 3 is greater than round 2, which is greater than round 1 (+0.004 each: 4 points x 0.10); rounds fired at 100, 96, 92 and the accuracy ends at 88" );
 			float maxTerm = 0.0f, lowest = 100.0f;
 			for( int n = 0; n < 30; n++ )
 			{
