@@ -185,6 +185,7 @@ static LocalAccuracySample Sample( int weapon, bool predicted, unsigned counter,
 	s.predicted = predicted;
 	s.shotCounter = counter;
 	s.state.shots = shots;
+	s.state.sustained = 100.0f;	// P12u: the memset left 0; a fresh weapon is at full sustained accuracy
 	s.sampleTime = t;
 	s.lastShotSpread = lastSpread;
 	s.movement = STILL;

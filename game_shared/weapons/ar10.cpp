@@ -32,6 +32,7 @@ CAR10WeaponContext::CAR10WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) 
 {
 	m_iDefaultAmmo = AR10_DEFAULT_GIVE;
 	m_iId = WEAPON_AR10;
+	SetSustainedAccuracy( AR10_MIN_ACCURACY, AR10_ACCURACY_DROP, AR10_ACCURACY_STABLE_TIME );	// P12u: 5 % per shot, the CS-style rifle never keeps its accuracy
 	m_usFireAR10 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "ar10" ));
 }
 

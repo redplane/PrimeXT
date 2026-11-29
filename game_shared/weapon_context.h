@@ -176,6 +176,13 @@ public:
 	int	m_iClientWeaponState;			// the last version of the weapon state sent to hud dll (is current weapon, is on target)
 	int	m_fInReload;					// Are we in the middle of a reload;
 	int	m_iDefaultAmmo;					// how much ammo you get when you pick up this weapon as placed by a level designer.
+	// P12u sustained-fire accuracy: per-weapon properties (percent / percentage points per shot / seconds). The defaults apply to every weapon; a weapon
+	// overrides them in its constructor with SetSustainedAccuracy. A sniper or marksman rifle never keeps its accuracy under sustained fire.
+	float m_flMinAccuracy = tf_accuracy::kDefaultMinAccuracy;		// 0 to 100: the floor the accuracy never drops below
+	float m_flAccuracyDrop = tf_accuracy::kDefaultAccuracyDrop;		// percentage points lost per trigger pull
+	float m_flAccuracyStableTime = tf_accuracy::kDefaultAccuracyStableTime;	// s standing still to recover min -> 100 (crouching: x0.8)
+	void SetSustainedAccuracy( float minAccuracy, float drop, float stableTime );	// clamps min to [0,100], drop to [0,100], stable to >= 0
+	tf_accuracy::Sustained GetSustained() const;
 	tf_accuracy::State m_accuracy;		// P10a: networked via weapon_data_t (fuser1, iuser1, fuser4); not saved
 	float m_flLastShotSpread;			// P10a: spread of the last counted shot (readout, local only)
 	unsigned m_uShotCounter;			// P10b: counted local shots (shots with ShouldRunFuncs), for the crosshair shot detection

@@ -154,6 +154,12 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_AR10, &kAR10 },
 };
 
+// P12u: the weapons that override the CBaseWeaponContext defaults (kDefaultSustained); one row each, the same constants as the weapon's constructor
+struct SustainedEntry { int weaponId; Sustained su; };
+constexpr SustainedEntry kSustainedRegistry[] = {
+	{ WEAPON_AR10, { AR10_MIN_ACCURACY, AR10_ACCURACY_DROP, AR10_ACCURACY_STABLE_TIME, kSustainedMaxSpread } },
+};
+
 float Clampf( float v, float lo, float hi ) { return v < lo ? lo : ( v > hi ? hi : v ); }
 
 // shots-fired still counted after the decay of `age` seconds since the last shot
@@ -222,6 +228,67 @@ const Profile *GetProfile( int weaponId )
 	return nullptr;
 }
 
+Sustained SustainedFor( int weaponId )
+{
+	for( const SustainedEntry &e : kSustainedRegistry )
+		if( e.weaponId == weaponId )
+			return e.su;
+	return kDefaultSustained;
+}
+
+Sustained MakeSustained( float minAccuracy, float drop, float stableTime )
+{
+	Sustained su = kDefaultSustained;
+	su.minAccuracy = Clampf( minAccuracy, 0.0f, 100.0f );
+	su.drop = Clampf( drop, 0.0f, 100.0f );
+	su.stableTime = stableTime < 0.0f ? 0.0f : stableTime;
+	return su;
+}
+
+float SustainedSpread( const Sustained &su, float sustained )
+{
+	return su.maxSpread * ( 1.0f - Clampf( sustained, 0.0f, 100.0f ) / 100.0f );
+}
+
+bool IsStill( const Movement &mv )
+{
+	return mv.onGround && mv.speed2D < kStillSpeed;
+}
+
+float QuantizeSustained( float percent )
+{
+	return (float)( floor( (double)percent * 100.0 + 0.5 ) / 100.0 );
+}
+
+void NoteSustainedShot( const Sustained &su, State &s )
+{
+	const float lo = Clampf( su.minAccuracy, 0.0f, 100.0f );
+	float v = s.sustained - su.drop;
+	s.sustained = QuantizeSustained( v < lo ? lo : v );
+}
+
+void AdvanceSustained( const Sustained &su, State &s, float seconds, const Movement &mv )
+{
+	const float lo = Clampf( su.minAccuracy, 0.0f, 100.0f );
+	if( s.sustained < lo )
+		s.sustained = lo;	// a raised floor lifts the value
+	if( seconds <= 0.0f || s.sustained >= 100.0f || !IsStill( mv ))
+		return;
+	// only the part of this step after the hold (s.age = seconds since the last shot, before this step is added)
+	float usable = seconds - ( kRecoveryHold > s.age ? kRecoveryHold - s.age : 0.0f );
+	if( usable <= 0.0f )
+		return;
+	const float stable = su.stableTime * ( mv.ducking ? kCrouchRecoveryFactor : 1.0f );
+	if( stable <= 0.0f || lo >= 100.0f )
+	{
+		s.sustained = 100.0f;
+		return;
+	}
+	s.sustained += ( 100.0f - lo ) / stable * usable;
+	if( s.sustained > 100.0f )
+		s.sustained = 100.0f;
+}
+
 void ResetState( const Profile &p, State &s )
 {
 	s.accuracy = 0.0f;
@@ -235,6 +302,7 @@ void ResetState( const Profile &p, State &s )
 void MarkRested( State &s )
 {
 	s.age = kAgeCap;
+	s.sustained = 100.0f;	// P12u: a newly obtained weapon starts at full accuracy
 }
 
 float Settle( const Profile &p, const State &s )
@@ -304,7 +372,7 @@ float TierBase( const Profile &p, FireMode m, const Movement &mv )
 	return BlendTier( t, mv, MoveBlend( p, mv.speed2D ));
 }
 
-float NextSpread( const Profile &p, FireMode m, const State &s, const Movement &mv )
+static float NextSpreadBase( const Profile &p, FireMode m, const State &s, const Movement &mv )
 {
 	float base = TierBase( p, m, mv );
 	switch( p.kind )
@@ -329,9 +397,19 @@ float NextSpread( const Profile &p, FireMode m, const State &s, const Movement &
 	}
 }
 
-float ConsumeShot( const Profile &p, FireMode m, State &s, const Movement &mv )
+float NextSpread( const Profile &p, FireMode m, const State &s, const Movement &mv, const Sustained *su )
 {
-	float spread = NextSpread( p, m, s, mv );
+	float spread = NextSpreadBase( p, m, s, mv );
+	if( su )
+		spread += SustainedSpread( *su, s.sustained );	// P12u: in addition to the movement, jump, duck and settle terms
+	return spread;
+}
+
+float ConsumeShot( const Profile &p, FireMode m, State &s, const Movement &mv, const Sustained *su )
+{
+	float spread = NextSpread( p, m, s, mv, su );
+	if( su )
+		NoteSustainedShot( *su, s );	// the shot used the accuracy before its own drop
 	if( p.kind == ProfileKind::Pistol )
 	{
 		float accNext = NextAccuracy( p, s );

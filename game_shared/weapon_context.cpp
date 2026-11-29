@@ -671,6 +671,23 @@ const tf_accuracy::Profile *CBaseWeaponContext::AccuracyProfile() const
 	return tf_accuracy::GetProfile( m_iId );
 }
 
+void CBaseWeaponContext::SetSustainedAccuracy( float minAccuracy, float drop, float stableTime )
+{
+	const tf_accuracy::Sustained su = tf_accuracy::MakeSustained( minAccuracy, drop, stableTime );
+	m_flMinAccuracy = su.minAccuracy;
+	m_flAccuracyDrop = su.drop;
+	m_flAccuracyStableTime = su.stableTime;
+}
+
+tf_accuracy::Sustained CBaseWeaponContext::GetSustained() const
+{
+	tf_accuracy::Sustained su = tf_accuracy::kDefaultSustained;
+	su.minAccuracy = m_flMinAccuracy;
+	su.drop = m_flAccuracyDrop;
+	su.stableTime = m_flAccuracyStableTime;
+	return su;
+}
+
 tf_accuracy::Movement CBaseWeaponContext::GetAccuracyMovement()
 {
 	tf_accuracy::Movement mv;
@@ -722,6 +739,7 @@ static void SendAccuracyMessage( CBasePlayer *player, int weaponId, const tf_acc
 		WRITE_BYTE( s.shots );
 		WRITE_SHORT( (int)floorf( lastSpread * 10000.0f + 0.5f ));
 		WRITE_SHORT( (int)floorf( s.age * 1000.0f + 0.5f ));	// P12g: the settle clock (0 to 10000)
+		WRITE_SHORT( (int)floorf( s.sustained * 100.0f + 0.5f ));	// P12u: the sustained-fire accuracy (0 to 10000)
 	MESSAGE_END();
 }
 #endif
@@ -737,7 +755,8 @@ float CBaseWeaponContext::ConsumeShotSpread( tf_accuracy::FireMode mode )
 	m_shotLog.mv = mv;
 	m_shotLog.pending = m_pLayer->ShouldRunFuncs() && SpreadLogEnabled();
 
-	float spread = tf_accuracy::ConsumeShot( *p, mode, m_accuracy, mv );
+	const tf_accuracy::Sustained su = GetSustained();
+	float spread = tf_accuracy::ConsumeShot( *p, mode, m_accuracy, mv, &su );	// P12u: the sustained term, then the drop (once per trigger pull)
 	m_flPendingBurstSpread = spread;	// P12o: StartBurst reuses it
 	if( m_pLayer->ShouldRunFuncs() )
 	{
@@ -785,17 +804,17 @@ void CBaseWeaponContext::NoteShotResult( const Vector &dir )
 	if( p->kind == tf_accuracy::ProfileKind::Settle )
 	{
 		// P12g: A1 accuracy of the shot spread, the tier by the profile's own speed thresholds, and the settle before the shot
-		sprintf_s( line, sizeof( line ), "TFSPREAD %s p=%d w=%s mode=%s tier=%s acc=%.3f shots=%d age=%.3f spread=%.4f dx=%.5f dy=%.5f speed=%.1f settle=%.3f\n",
+		sprintf_s( line, sizeof( line ), "TFSPREAD %s p=%d w=%s mode=%s tier=%s acc=%.3f shots=%d age=%.3f spread=%.4f dx=%.5f dy=%.5f speed=%.1f settle=%.3f sust=%.2f\n",
 			side, player, p->csName, m_lastShotMode == tf_accuracy::FireMode::Secondary ? "sec" : "pri",
 			tf_accuracy::TierNameFor( *p, m_shotLog.mv ), tf_accuracy::AccuracyFromSpread( m_flLastShotSpread ), m_shotLog.before.shots, m_shotLog.before.age,
-			m_flLastShotSpread, dir.x, dir.y, m_shotLog.mv.speed2D, tf_accuracy::Settle( *p, m_shotLog.before ));
+			m_flLastShotSpread, dir.x, dir.y, m_shotLog.mv.speed2D, tf_accuracy::Settle( *p, m_shotLog.before ), m_shotLog.before.sustained );
 		SpreadLogPrint( line );
 		return;
 	}
-	sprintf_s( line, sizeof( line ), "TFSPREAD %s p=%d w=%s mode=%s tier=%s acc=%.3f shots=%d age=%.3f spread=%.4f dx=%.5f dy=%.5f speed=%.1f\n",
+	sprintf_s( line, sizeof( line ), "TFSPREAD %s p=%d w=%s mode=%s tier=%s acc=%.3f shots=%d age=%.3f spread=%.4f dx=%.5f dy=%.5f speed=%.1f sust=%.2f\n",
 		side, player, p->csName, m_lastShotMode == tf_accuracy::FireMode::Secondary ? "sec" : "pri",
 		tf_accuracy::TierName( m_shotLog.mv ), m_shotLog.before.accuracy, m_shotLog.before.shots, m_shotLog.before.age,
-		m_flLastShotSpread, dir.x, dir.y, m_shotLog.mv.speed2D );
+		m_flLastShotSpread, dir.x, dir.y, m_shotLog.mv.speed2D, m_shotLog.before.sustained );
 	SpreadLogPrint( line );
 }
 

@@ -1451,6 +1451,44 @@ void TestAR10Context( void )
 	CBaseWeaponContext::ItemInfoArray[WEAPON_AR10] = saved;
 }
 
+// P12u: the sustained-fire properties on the real contexts (defaults, the AR-10 override, clamping, the drop per trigger pull)
+void TestSustainedContext( void )
+{
+	{
+		State st = State();
+		CHKUSPWeaponContext usp( std::make_unique<CClientWeaponLayerImpl>( st ));
+		CAWPWeaponContext awp( std::make_unique<CClientWeaponLayerImpl>( st ));
+		CM3WeaponContext m3( std::make_unique<CClientWeaponLayerImpl>( st ));
+		CAR10WeaponContext ar( std::make_unique<CClientWeaponLayerImpl>( st ));
+		Check( usp.m_flMinAccuracy == 70.0f && usp.m_flAccuracyDrop == 1.0f && usp.m_flAccuracyStableTime == 1.5f
+			&& awp.m_flMinAccuracy == 70.0f && awp.m_flAccuracyDrop == 1.0f && awp.m_flAccuracyStableTime == 1.5f && m3.m_flAccuracyDrop == 1.0f,
+			"P12u contexts: the CBaseWeaponContext defaults (min 70, drop 1, stable 1.5) for the USP, AWP and M3 (no custom AWP value)" );
+		Check( ar.m_flMinAccuracy == 70.0f && ar.m_flAccuracyDrop == 5.0f && ar.m_flAccuracyStableTime == 1.5f, "P12u contexts: the AR-10 drops 5 per shot, min 70 and stable time 1.5 s" );
+		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_AR10 ), got = ar.GetSustained();
+		const tf_accuracy::Sustained regU = tf_accuracy::SustainedFor( WEAPON_HKUSP ), gotU = usp.GetSustained();
+		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && regU.drop == gotU.drop && regU.minAccuracy == gotU.minAccuracy && regU.stableTime == gotU.stableTime,
+			"P12u contexts: the HUD registry (SustainedFor) agrees with the context properties (AR-10 and USP)" );
+		usp.SetSustainedAccuracy( 140.0f, -4.0f, -1.0f );
+		Check( usp.m_flMinAccuracy == 100.0f && usp.m_flAccuracyDrop == 0.0f && usp.m_flAccuracyStableTime == 0.0f, "P12u contexts: SetSustainedAccuracy clamps (min 100, drop 0, stable 0)" );
+		usp.SetSustainedAccuracy( -1.0f, 300.0f, 2.0f );
+		Check( usp.m_flMinAccuracy == 0.0f && usp.m_flAccuracyDrop == 100.0f && usp.m_flAccuracyStableTime == 2.0f, "P12u contexts: SetSustainedAccuracy clamps (min 0, drop 100)" );
+	}
+	{
+		AR10Sim s( 0.01f, 30, 90 );
+		Check( s.w->m_accuracy.sustained == 100.0f, "P12u AR-10 context: a new weapon starts at 100 %" );
+		s.Run( 1, IN_ATTACK );
+		Check( s.shotFrames.size() == 1 && Near( s.w->m_accuracy.sustained, 95.0f ), "P12u AR-10 context: a shot drops 5 points (100 -> 95)" );
+		for( int i = 0; i < 12; i++ ) { s.Run( 1, 0 ); s.Run( 30, 0 ); s.Run( 1, IN_ATTACK ); }
+		Check( s.shotFrames.size() == 13 && Near( s.w->m_accuracy.sustained, 70.0f ), "P12u AR-10 context: thirteen shots, never below the 70 % floor" );
+	}
+	{
+		FamasSim f( 0.01f, 30, 90 );
+		f.SetMode( kBurst );
+		f.Run( 1, 0 ); f.Run( 1, IN_ATTACK ); f.Run( 100, 0 );
+		Check( f.shotFrames.size() == 3 && Near( f.w->m_accuracy.sustained, 99.0f ), "P12u FAMAS context: a three-round burst is one trigger pull: one drop of 1 point" );
+	}
+}
+
 // P12s: the installed v_ model (dev install): the shoot sequences equal the fallback constant within 1 ms. A missing model fails (run scripts\import-dev-assets.bat).
 void TestAR10ModelLength( void )
 {
@@ -1507,6 +1545,7 @@ void TriggerSelfTest_f( void )
 	TestAugModelLength();
 	TestAR10Context();
 	TestAR10ModelLength();
+	TestSustainedContext();	// P12u
 	TestNoClash();
 
 	CBaseWeaponContext::ItemInfoArray[kTestId] = saved;

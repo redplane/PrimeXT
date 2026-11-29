@@ -1783,6 +1783,7 @@ int GetWeaponData( struct edict_s *player, struct weapon_data_s *info )
 							data->fuser1 = ctx->m_accuracy.accuracy + 0.0004f;
 							data->iuser1 = ctx->m_accuracy.shots;
 							data->fuser4 = ctx->m_accuracy.age + 0.0004f;
+							data->m_fReloadTime = ctx->m_accuracy.sustained + 0.004f;	// P12u: percent, delta scale x100 (truncates), so bias 0.4 of a step
 						}
 						data->iuser2 = ctx->m_fTriggerLatched;	// P11c: the trigger latch (prediction); P12i: every weapon
 						data->m_flNextReload = std::max(ctx->m_flShootAnimEnd, -0.001f);	// P12i: the end of the shoot animation (prediction)

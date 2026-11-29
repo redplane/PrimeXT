@@ -170,6 +170,7 @@ void CWeaponPredictingContext::UpdateWeaponTimers(CBaseWeaponContext *weapon, co
 	if (weapon->m_flShootAnimEnd < -0.001)
 		weapon->m_flShootAnimEnd = -0.001;
 
+	tf_accuracy::AdvanceSustained(weapon->GetSustained(), weapon->m_accuracy, cmd->msec / 1000.0f, weapon->GetAccuracyMovement());	// P12u: before AdvanceAge
 	tf_accuracy::AdvanceAge(weapon->m_accuracy, cmd->msec / 1000.0f);
 }
 
@@ -233,6 +234,8 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 		weapon->m_accuracy.accuracy = tf_accuracy::Quantize(data.fuser1);
 		weapon->m_accuracy.shots = data.iuser1;
 		weapon->m_accuracy.age = data.fuser4;
+		// P12u: networked at x100 in m_fReloadTime; 0 = never sent (a new context): full accuracy
+		weapon->m_accuracy.sustained = data.m_fReloadTime > 0.0f ? tf_accuracy::QuantizeSustained(data.m_fReloadTime) : 100.0f;
 	}
 
 	weapon->m_fTriggerLatched = data.iuser2;	// P11c: the trigger latch (P12i: every weapon, the base class honours it for every mode)
@@ -267,6 +270,7 @@ void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapo
 		data.fuser1 = weapon->m_accuracy.accuracy;
 		data.iuser1 = weapon->m_accuracy.shots;
 		data.fuser4 = weapon->m_accuracy.age;
+		data.m_fReloadTime = weapon->m_accuracy.sustained;	// P12u
 	}
 
 	data.iuser2 = weapon->m_fTriggerLatched;	// P11c: the trigger latch (P12i: every weapon)
@@ -429,6 +433,7 @@ int TF_MsgFunc_TFAccuracy(const char *pszName, int iSize, void *pbuf)
 	g_msgSample.state.shots = READ_BYTE();
 	g_msgSample.lastShotSpread = READ_SHORT() / 10000.0f;
 	g_msgSample.state.age = READ_SHORT() / 1000.0f;	// P12g: the settle clock (was 0: the sample is taken at a shot)
+	g_msgSample.state.sustained = READ_SHORT() / 100.0f;	// P12u
 	g_msgSample.time = gEngfuncs.GetClientTime();
 	g_msgSample.valid = true;
 	END_READ();
@@ -476,12 +481,16 @@ float LocalNextSpread(const LocalAccuracySample &s, double now)
 
 	tf_accuracy::State st = s.state;
 	double dt = now - s.sampleTime;
+	const tf_accuracy::Sustained su = tf_accuracy::SustainedFor(s.weaponId);
 	if (dt > 0.0)
+	{
+		tf_accuracy::AdvanceSustained(su, st, (float)dt, s.movement);	// P12u: before AdvanceAge
 		tf_accuracy::AdvanceAge(st, (float)dt);
+	}
 	const tf_accuracy::FireMode mode = ( s.profile->kind == tf_accuracy::ProfileKind::Rifle )
 		? tf_accuracy::ModeForTrigger(*s.profile, s.triggerMode)	// P12o-B: the FAMAS: Full-Auto -> Secondary, else Primary
 		: tf_scope::AccuracyMode(s.weaponId, s.secondaryHeld, s.zoomed);
-	return tf_accuracy::NextSpread(*s.profile, mode, st, s.movement);
+	return tf_accuracy::NextSpread(*s.profile, mode, st, s.movement, &su);
 }
 
 bool TF_GetViewVelocity(Vector &out)

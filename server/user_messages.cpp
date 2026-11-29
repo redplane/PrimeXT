@@ -113,6 +113,6 @@ void LinkUserMessages()
 	gmsgSetupBones = REG_USER_MSG("SetupBones", -1);
 	gmsgPostFxSettings = REG_USER_MSG("PostFxSettings", -1);
 	gmsgTFRadar = REG_USER_MSG("TFRadar", -1);
-	gmsgTFAccuracy = REG_USER_MSG("TFAccuracy", 8);
+	gmsgTFAccuracy = REG_USER_MSG("TFAccuracy", 10);
 	gmsgTFTrigger = REG_USER_MSG("TFTrigger", 3);	// P12o: weapon id, firing mode, supported mask
 }
