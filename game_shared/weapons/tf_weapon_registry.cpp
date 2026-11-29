@@ -19,11 +19,11 @@ namespace tf_weapon_registry
 namespace
 {
 const WeaponEntry kEntries[] = {
-	{ HKUSP_CODE, "weapon_hkusp", WEAPON_HKUSP, "USP", HKUSP_TRIGGER_MODES },
-	{ COLTPYTHON_CODE, "weapon_coltpython", WEAPON_COLTPYTHON, "COLT PYTHON", COLTPYTHON_TRIGGER_MODES },
-	{ AWP_CODE, "weapon_awp", WEAPON_AWP, "AWP", AWP_TRIGGER_MODES },
-	{ M3_CODE, "weapon_m3", WEAPON_M3, "M3", M3_TRIGGER_MODES },
-	{ FAMASG2_CODE, "weapon_famasg2", WEAPON_FAMASG2, "FAMAS G2", FAMASG2_TRIGGER_MODES },
+	{ HKUSP_CODE, "weapon_hkusp", WEAPON_HKUSP, "USP", HKUSP_TRIGGER_MODES, WeaponClass::Pistol },
+	{ COLTPYTHON_CODE, "weapon_coltpython", WEAPON_COLTPYTHON, "COLT PYTHON", COLTPYTHON_TRIGGER_MODES, WeaponClass::Pistol },
+	{ AWP_CODE, "weapon_awp", WEAPON_AWP, "AWP", AWP_TRIGGER_MODES, WeaponClass::SniperRifle },
+	{ M3_CODE, "weapon_m3", WEAPON_M3, "M3", M3_TRIGGER_MODES, WeaponClass::Shotgun },
+	{ FAMASG2_CODE, "weapon_famasg2", WEAPON_FAMASG2, "FAMAS G2", FAMASG2_TRIGGER_MODES, WeaponClass::Rifle },
 };
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }
@@ -39,6 +39,19 @@ bool EqualNoCase( const char *a, const char *b )
 	}
 	return *a == *b;
 }
+}
+
+const char *WeaponClassName( WeaponClass c )
+{
+	switch( c )
+	{
+	case WeaponClass::Pistol: return "pistol";
+	case WeaponClass::Shotgun: return "shotgun";
+	case WeaponClass::Rifle: return "rifle";
+	case WeaponClass::MarksmanRifle: return "marksman-rifle";
+	case WeaponClass::SniperRifle: return "sniper-rifle";
+	}
+	return "";
 }
 
 const WeaponEntry *FindByCode( const char *code )

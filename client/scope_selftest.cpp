@@ -19,6 +19,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
+#include "weapons/tf_scoped_weapon.h"
+#include "client_weapon_layer_impl.h"
+#include "weapon_predicting_context.h"
+#include <memory>
 #include <limits>
 #include <math.h>
 #include <string.h>
@@ -61,6 +65,131 @@ static void TestScope( void )
 	Check( IsSteady( still ) && IsSteady( duckStill ) && IsSteady( duckRun ) && IsSteady( edge ), "IsSteady: still standing, still ducking, ducking at 200 u/s, standing at exactly 10 -> true" );
 	Check( !IsSteady( over ) && !IsSteady( scopedMax ) && !IsSteady( run ) && !IsSteady( airStill ) && !IsSteady( airDuck ),
 		"IsSteady: standing at 10.1, 150, 250, airborne still, airborne ducking -> false" );
+}
+
+// P12q: the rows of the table
+static void TestScopeRows( void )
+{
+	using namespace tf_scope;
+	Check( Count() >= 1, "P12q rows: Count() >= 1" );
+	bool valid = true, unique = true, found = true;
+	for( int i = 0; i < Count(); i++ )
+	{
+		valid = valid && IsValidRow( At( i ));
+		found = found && GetScope( At( i ).weaponId ) == &At( i );
+		for( int j = i + 1; j < Count(); j++ )
+			unique = unique && At( i ).weaponId != At( j ).weaponId;
+	}
+	Check( valid, "P12q rows: every row IsValidRow" );
+	Check( unique, "P12q rows: weapon ids are unique" );
+	Check( found, "P12q rows: GetScope( At( i ).weaponId ) == &At( i )" );
+
+	const ScopeDef *awp = GetScope( WEAPON_AWP );
+	Check( awp && awp->zoomSelectsTier && !strcmp( awp->reticleSprite, "sprites/weapons/awp/scope_awp.spr" ) && !strcmp( awp->zoomSound, "weapons/awp/zoom_awp.wav" ),
+		"P12q rows: the AWP row has zoomSelectsTier, the scope_awp.spr reticle and the zoom_awp.wav click" );
+
+	ScopeDef r = *awp;
+	Check( IsValidRow( r ), "P12q IsValidRow: a copy of the AWP row is valid" );
+	r = *awp; r.zoomFov = 0;
+	Check( !IsValidRow( r ), "P12q IsValidRow: FOV 0 -> false" );
+	r = *awp; r.zoomFov = 90;
+	Check( !IsValidRow( r ), "P12q IsValidRow: FOV 90 -> false" );
+	r = *awp; r.blurTapPx = 0.0f;
+	Check( !IsValidRow( r ), "P12q IsValidRow: tap 0 -> false" );
+	r = *awp; r.hideViewModelZoomed = false;
+	Check( !IsValidRow( r ), "P12q IsValidRow: view model not hidden -> false" );
+	r = *awp; r.reticleSprite = NULL;
+	Check( !IsValidRow( r ), "P12q IsValidRow: null reticle -> false" );
+	r = *awp; r.reticleSprite = "";
+	Check( !IsValidRow( r ), "P12q IsValidRow: empty reticle -> false" );
+	r = *awp; r.zoomSound = NULL;
+	Check( !IsValidRow( r ), "P12q IsValidRow: null sound -> false" );
+	r = *awp; r.zoomSound = "";
+	Check( !IsValidRow( r ), "P12q IsValidRow: empty sound -> false" );
+}
+
+// P12q: the resume rule moved to tf_scope; awp:: keeps the names
+static void TestDecideZoomResumeMoved( void )
+{
+	bool same = true;
+	for( int m = 0; m < 16; m++ )
+	{
+		const bool a = ( m & 1 ) != 0, b = ( m & 2 ) != 0, c = ( m & 4 ) != 0, d = ( m & 8 ) != 0;
+		same = same && tf_scope::DecideZoomResume( a, b, c, d ) == awp::DecideZoomResume( a, b, c, d );
+	}
+	Check( same, "P12q DecideZoomResume: the 16 combinations of tf_scope and the awp:: alias agree" );
+	Check( awp::DecideZoomResume( true, true, false, false ) == awp::ZoomResume::Resume && awp::DecideZoomResume( true, true, true, false ) == awp::ZoomResume::Drop
+		&& awp::DecideZoomResume( true, true, true, true ) == awp::ZoomResume::Wait && awp::DecideZoomResume( false, true, false, false ) == awp::ZoomResume::Wait,
+		"P12q DecideZoomResume: resume, drop in a reload, wait for a pending reload, wait without the flag" );
+}
+
+// P12q: the accuracy tier is a row property
+static void TestAccuracyModeRowDriven( void )
+{
+	using namespace tf_scope;
+	using tf_accuracy::FireMode;
+	const int kDevId = 31;
+	static const ScopeDef noTier = { kDevId, 40, false, true, false, 1.5f, false, "sprites/dev.spr", "dev.wav" };
+	static const ScopeDef tier = { kDevId, 40, false, true, false, 1.5f, true, "sprites/dev.spr", "dev.wav" };
+	Check( GetScope( kDevId ) == NULL, "P12q AccuracyMode: the dev id has no row to begin with" );
+	DevSetScopeOverride( kDevId, &noTier );
+	Check( GetScope( kDevId ) == &noTier, "P12q AccuracyMode: the override row is found" );
+	Check( AccuracyMode( kDevId, true, true ) == FireMode::Secondary && AccuracyMode( kDevId, false, true ) == FireMode::Primary && AccuracyMode( kDevId, false, false ) == FireMode::Primary,
+		"P12q AccuracyMode: a row without zoomSelectsTier behaves as an unscoped weapon (secondaryHeld decides, the zoom is ignored)" );
+	DevSetScopeOverride( kDevId, &tier );
+	Check( AccuracyMode( kDevId, false, true ) == FireMode::Primary && AccuracyMode( kDevId, true, false ) == FireMode::Secondary,
+		"P12q AccuracyMode: a row with zoomSelectsTier follows the zoom" );
+	DevSetScopeOverride( kDevId, NULL );
+	Check( GetScope( kDevId ) == NULL && AccuracyMode( kDevId, true, true ) == FireMode::Secondary, "P12q AccuracyMode: the override is cleared" );
+	Check( AccuracyMode( WEAPON_AWP, false, true ) == FireMode::Primary && AccuracyMode( WEAPON_AWP, true, false ) == FireMode::Secondary, "P12q AccuracyMode: the AWP is unchanged" );
+}
+
+static void TestReticleSlot( void )
+{
+	using scope_math::PickReticleSlot;
+	const int ids[4] = { 18, 30, 0, 0 };
+	const unsigned use[4] = { 5, 9, 0, 0 };
+	Check( PickReticleSlot( ids, use, 4, 30 ) == 1 && PickReticleSlot( ids, use, 4, 18 ) == 0, "P12q PickReticleSlot: the slot holding the weapon is returned" );
+	Check( PickReticleSlot( ids, use, 4, 42 ) == 2, "P12q PickReticleSlot: a new weapon takes the first empty slot" );
+	const int full[3] = { 18, 30, 42 };
+	const unsigned fuse[3] = { 7, 3, 9 };
+	Check( PickReticleSlot( full, fuse, 3, 77 ) == 1, "P12q PickReticleSlot: a full cache evicts the smallest lastUse" );
+	Check( PickReticleSlot( full, fuse, 3, 42 ) == 2, "P12q PickReticleSlot: a hit in a full cache is returned" );
+	Check( PickReticleSlot( ids, use, 0, 18 ) == -1 && PickReticleSlot( NULL, use, 4, 18 ) == -1 && PickReticleSlot( ids, NULL, 4, 18 ) == -1, "P12q PickReticleSlot: n = 0 or null -> -1" );
+}
+
+// P12q: the shared scoped context, live (needs a map: the constructor precaches events)
+static void TestScopedContext( void )
+{
+	typedef CWeaponPredictingContext::PlayerState State;
+	State sa = State(), sb = State();
+	sa.runfuncs = sb.runfuncs = false;
+	sa.time = sb.time = 0.0;
+	CAWPWeaponContext a( std::make_unique<CClientWeaponLayerImpl>( sa ));
+	CAWPWeaponContext b( std::make_unique<CClientWeaponLayerImpl>( sb ));
+
+	a.m_fResumeZoom = 1;
+	a.m_kick.pitch = -8.0f;
+	a.m_kick.yaw = 1.5f;
+	WeaponNetExtra x;
+	a.WriteNetExtra( x );
+	Check( x.iuser3 == 1 && Near( x.fuser3, -8.0f ) && Near( x.fuser2, 1.5f ), "P12q AWP WriteNetExtra: iuser3 = resume, fuser3 = kick pitch, fuser2 = kick yaw" );
+	b.ReadNetExtra( x );
+	Check( b.m_fResumeZoom == 1 && Near( b.m_kick.pitch, -8.0f ) && Near( b.m_kick.yaw, 1.5f ), "P12q AWP ReadNetExtra: a second context gets the same resume flag and kick" );
+
+	sa.fov = 40.0f;
+	a.Holster();
+	Check( sa.fov == 0.0f && a.m_fResumeZoom == 0, "P12q Holster: zoomed FOV 40 -> FOV 0 and resume 0" );
+
+	sa.fov = 0.0f;
+	a.m_flNextSecondaryAttack = 0.0f;
+	a.SecondaryAttack();
+	const bool on = sa.fov == 40.0f && Near( a.m_flNextSecondaryAttack, tf_scope::kToggleDelay );
+	a.SecondaryAttack();
+	Check( on && sa.fov == 0.0f && a.IsZoomed() == false, "P12q SecondaryAttack: toggles 0 -> 40 -> 0 and sets the next secondary attack +0.3" );
+	a.m_fResumeZoom = 1;
+	a.SecondaryAttack();
+	Check( a.m_fResumeZoom == 0 && a.IsZoomed(), "P12q SecondaryAttack: a manual toggle cancels a pending resume" );
 }
 
 static void TestScopeMath( void )
@@ -248,6 +377,11 @@ static void ScopeSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
 	TestScope();
+	TestScopeRows();
+	TestDecideZoomResumeMoved();
+	TestAccuracyModeRowDriven();
+	TestReticleSlot();
+	TestScopedContext();
 	TestScopeMath();
 	TestCrosshairSprite();
 	TestDelayedShells();

@@ -33,5 +33,6 @@ private:
 	void RegisterM3Events();
 	void RegisterFamasG2Events();
 	void RegisterFireModeEvents();
+	void RegisterScopeEvents();
 
 };

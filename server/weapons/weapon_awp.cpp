@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapon_layer.h"
 #include "weapons/awp.h"
 #include "weapons/tf_ammo.h"
+#include "weapons/tf_scope.h"
 #include "server_weapon_layer_impl.h"
 
 LINK_ENTITY_TO_CLASS( weapon_awp, CAWP );
@@ -40,7 +41,8 @@ void CAWP::Precache( void )
 	PRECACHE_MODEL( TF_AMMO_SHELL( "338mag" ));	// the big rifle shell the client event ejects
 
 	PRECACHE_SOUND( TF_WEAPON_FIRE_SOUND( AWP_CODE ));
-	PRECACHE_SOUND( TF_WEAPON_SOUND( AWP_CODE, "zoom" ));
+	if( const tf_scope::ScopeDef *scope = tf_scope::GetScope( WEAPON_AWP ))
+		PRECACHE_SOUND( scope->zoomSound );	// P12q: the scopezoom click comes from the row
 	PRECACHE_SOUND( TF_WEAPON_SOUND( AWP_CODE, "dryfire" ));
 	// sounds the model itself plays (baked into the addon model's events, kept under their original names, OQ-W12)
 	PRECACHE_SOUND( "weapons/awp/boltback.wav" );
@@ -48,6 +50,6 @@ void CAWP::Precache( void )
 	PRECACHE_SOUND( "weapons/awp/draw.wav" );
 	PRECACHE_SOUND( "weapons/awp/magin.wav" );
 	PRECACHE_SOUND( "weapons/awp/magout.wav" );
-	// the events events/awp.sc and events/awpzoom.sc are precached by the weapon context constructor (as every TF weapon)
+	// the events events/awp.sc and events/scopezoom.sc are precached by the weapon context constructor (as every TF weapon)
 
 }

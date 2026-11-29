@@ -15,6 +15,11 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_weapon_registry
 {
 
+// P12q: what a weapon is. Only sniper rifles hide the dynamic crosshair while not zoomed (human 2026-11-29).
+enum class WeaponClass : unsigned char { Pistol = 0, Shotgun, Rifle, MarksmanRifle, SniperRifle };
+constexpr bool HidesHipCrosshair( WeaponClass c ) { return c == WeaponClass::SniperRifle; }
+const char *WeaponClassName( WeaponClass c );	// "pistol", "shotgun", "rifle", "marksman-rifle", "sniper-rifle"; "" out of range
+
 struct WeaponEntry
 {
 	const char *code;		// "hk-usp"
@@ -22,6 +27,7 @@ struct WeaponEntry
 	int weaponId;			// WEAPON_HKUSP
 	const char *hudName;		// short name on the HUD ammo panel (P12f); A-Z 0-9 space only
 	tf_trigger::ModeDef triggerModes;	// P12i: the supported firing modes and the default (the same constant the weapon's constructor passes)
+	WeaponClass weaponClass;	// P12q
 };
 
 const WeaponEntry *FindByCode( const char *code );		// case-insensitive; nullptr or "" -> nullptr

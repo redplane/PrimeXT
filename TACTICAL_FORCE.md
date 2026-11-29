@@ -477,3 +477,13 @@ the P10b crosshair draws from never changes on a shot (the USP and Colt widen be
 - **Ammo:** `556nato` (id 20, `ammo_556nato` gives 30).
 - **Armoury:** item 20 (ReGameDLL numbering) -> `weapon_famasg2`, quantity 1; no `weapon_famas` alias.
 - **Assets:** `scripts\import-dev-assets.bat` (14 FAMAS files, `TF_FAMAS_ADDON_DIR`); the three reload sounds stay under `sound/weapons/famas_*.wav` (baked into the model).
+
+## Scoped weapons (P12q, tf-base-41)
+
+Every scoped weapon is one row in `tf_scope` (`game_shared/weapons/tf_scope.cpp`) plus a context derived from `CScopedWeaponContext` (`tf_scoped_weapon.{h,cpp}`). The AWP is the first and behaves exactly as before.
+
+- **Shared behaviour, the same for every row** (it is the AWP's): the CS scope overlay, the row's reticle sprite, the overlay-only movement blur (`blurTapPx`, steady up to 10 u/s), the view model hidden (`IsValidRow` requires `hideViewModelZoomed`), the stock and dynamic crosshairs hidden while zoomed, the zoom click (`events/scopezoom.sc`, `iparam1` = weapon id, sound = `zoomSound`), one zoom level (`ToggleFov`), the zoom dropped by a reload start, a holster and death, 0.3 s between toggles.
+- **Per weapon (row or weapon code):** `zoomFov`, `resumeAfterShot` (drop and resume after a shot), `zoomSelectsTier` (the accuracy tier follows the zoom; false = the weapon picks its tier, as the AUG will by firing mode), the move-speed penalty, the shot cycle while zoomed.
+- **Row fields:** `reticleSprite` = `sprites/weapons/<code>/scope_<code>.spr`, `zoomSound` = `weapons/<code>/zoom_<code>.wav`. The overlay keeps up to 4 baked reticles (least recently used evicted).
+- **Weapon classes** (`tf_weapon_registry::WeaponClass`: pistol, shotgun, rifle, marksman rifle, sniper rifle). **Rule: among guns only sniper rifles have no dynamic crosshair while not zoomed** (`HidesHipCrosshair`); the weapons self-test checks it for every registry row and that every sniper rifle has a scope row.
+- **Networking:** a weapon's own `weapon_data_t` values (`iuser3`, `fuser2`, `fuser3`) go through `CBaseWeaponContext::WriteNetExtra` / `ReadNetExtra`; the server and the predicting client no longer switch on the weapon id. A new weapon only overrides the two functions.

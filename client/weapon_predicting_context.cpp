@@ -247,16 +247,14 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 		weapon->m_flBurstSpread = tf_accuracy::Quantize(data.m_fNextAimBonus);
 	}
 
-	if (tf_scope::GetScope(weapon->m_iId))
 	{
-		weapon->As<CAWPWeaponContext>()->m_fResumeZoom = data.iuser3;	// P11o: the scope resume flag
-		weapon->As<CAWPWeaponContext>()->m_kick.yaw = data.fuser2;	// P12g: the running kick
-		weapon->As<CAWPWeaponContext>()->m_kick.pitch = data.fuser3;
+		// P12q: the weapon-owned part through the virtual hook (AWP resume flag and kick, M3 reload interrupt, FAMAS kick direction)
+		WeaponNetExtra extra;
+		extra.iuser3 = data.iuser3;
+		extra.fuser2 = data.fuser2;
+		extra.fuser3 = data.fuser3;
+		weapon->ReadNetExtra(extra);
 	}
-	else if (weapon->m_iId == WEAPON_M3)
-		weapon->As<CM3WeaponContext>()->m_fReloadInterrupt = data.iuser3;	// P12d: the reload interrupt flag
-	else if (weapon->m_iId == WEAPON_FAMASG2)
-		weapon->As<CFamasG2WeaponContext>()->m_iKickDirection = data.iuser3;	// P12o-B: the CS kick direction
 }
 
 void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapon, local_state_t *to)
@@ -276,16 +274,13 @@ void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapo
 	data.m_flPumpTime = weapon->m_flBurstNext;
 	data.m_fNextAimBonus = weapon->m_flBurstSpread;
 
-	if (tf_scope::GetScope(weapon->m_iId))
 	{
-		data.iuser3 = weapon->As<CAWPWeaponContext>()->m_fResumeZoom;	// P11o: the scope resume flag
-		data.fuser2 = weapon->As<CAWPWeaponContext>()->m_kick.yaw;	// P12g: the running kick
-		data.fuser3 = weapon->As<CAWPWeaponContext>()->m_kick.pitch;
+		WeaponNetExtra extra;
+		weapon->WriteNetExtra(extra);
+		data.iuser3 = extra.iuser3;
+		data.fuser2 = extra.fuser2;
+		data.fuser3 = extra.fuser3;
 	}
-	else if (weapon->m_iId == WEAPON_M3)
-		data.iuser3 = weapon->As<CM3WeaponContext>()->m_fReloadInterrupt;	// P12d: the reload interrupt flag
-	else if (weapon->m_iId == WEAPON_FAMASG2)
-		data.iuser3 = weapon->As<CFamasG2WeaponContext>()->m_iKickDirection;	// P12o-B: the CS kick direction
 }
 
 void CWeaponPredictingContext::HandlePlayerSpawnDeath(local_state_t *to, CBaseWeaponContext *weapon)

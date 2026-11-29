@@ -18,6 +18,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_recoil.h"
 #include "weapons/tf_trigger_mode.h"
 #include "weapons/tf_shoot_anim.h"
+#include "weapons/tf_scope.h"
+#include "weapons/tf_scoped_weapon.h"
 #include <memory>
 
 #define WEAPON_AWP			18	// [RGD] weapontype.h WEAPON_AWP (TF reuses the CS id, as the USP 16 and the Colt 26)
@@ -70,20 +72,12 @@ inline float SpeedPenaltyFor( bool zoomed ) { return zoomed ? AWP_SPEED_PENALTY_
 constexpr tf_recoil::KickDef kKick = { AWP_KICK_PITCH, AWP_KICK_YAW_MAX, AWP_KICK_RISE, AWP_KICK_TIME };
 static_assert( AWP_KICK_TIME < AWP_CYCLE_TIME, "P12g A9: the kick is over before the next shot is possible" );
 
-// P12i A12: what the zoom resume does this frame. pending: m_fResumeZoom; cycleOver: the next shot is allowed; inReload: m_fInReload;
-// reloadPending: a reload is queued, or the magazine is empty with reserve (the reload would drop the zoom again: a flash)
-enum class ZoomResume { Wait, Resume, Drop };
-constexpr ZoomResume DecideZoomResume( bool pending, bool cycleOver, bool inReload, bool reloadPending )
-{
-	if( !pending || !cycleOver )
-		return ZoomResume::Wait;
-	if( reloadPending )
-		return ZoomResume::Wait;
-	return inReload ? ZoomResume::Drop : ZoomResume::Resume;
-}
+// P12q: the zoom resume rule moved to tf_scope (shared by every scoped weapon); these names keep the P12i callers compiling
+using tf_scope::ZoomResume;
+using tf_scope::DecideZoomResume;
 }
 
-class CAWPWeaponContext : public CBaseWeaponContext
+class CAWPWeaponContext : public CScopedWeaponContext
 {
 public:
 	CAWPWeaponContext() = delete;
@@ -95,20 +89,18 @@ public:
 	bool Deploy() override;
 	void Holster() override;
 	void PrimaryAttack() override;
-	void SecondaryAttack() override;
 	void Reload() override;
 	void WeaponIdle() override;
-	void ItemPostFrameBegin() override;
+	void ItemPostFrameBegin() override;		// UpdateKick(), then the shared zoom resume
+	void WriteNetExtra( WeaponNetExtra &out ) const override;	// resume (iuser3) + the kick (fuser2 = yaw, fuser3 = pitch)
+	void ReadNetExtra( const WeaponNetExtra &in ) override;
 	float FallbackShootAnimLength( int iAnim ) const override;
 	const char *EmptySound() const override;
-	bool IsZoomed() const;
 	float GetSpeedPenalty() const override;		// P11p hook: 100 while zoomed, 40 otherwise
 
-	int m_fResumeZoom;				// 1 = re-zoom when the next shot is allowed (networked in weapon_data_t.iuser3)
-	uint16_t m_usFireAWP, m_usZoomAWP;
+	uint16_t m_usFireAWP;
 	tf_recoil::Kick m_kick;			// P12g: the running kick (networked: fuser3 = pitch, fuser2 = yaw); { 0, 0 } = none
 private:
-	bool ReloadPending();		// P12i A12: a reload is queued, or the magazine is empty with reserve
 	void UpdateKick();			// P12g: writes the view punch from the curve while a kick runs (both sides)
 };
 

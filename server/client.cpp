@@ -1788,16 +1788,14 @@ int GetWeaponData( struct edict_s *player, struct weapon_data_s *info )
 						data->m_iWeaponState = tf_trigger::PackNetState( ctx->GetTriggerMode(), ctx->m_fSwitchLatched, ctx->m_iBurstLeft );	// P12i / P12o: mode, switch latch, burst rounds left
 						data->m_flPumpTime = std::max(ctx->m_flBurstNext, -0.001f);	// P12o: the burst timer
 						data->m_fNextAimBonus = ctx->m_flBurstSpread + 0.0004f;	// P12o: the burst spread (the delta encoder truncates x1000)
-						if (tf_scope::GetScope(itemInfo.iId))
 						{
-							data->iuser3 = ctx->As<CAWPWeaponContext>()->m_fResumeZoom;	// P11o: the scope resume flag (prediction)
-							data->fuser2 = ctx->As<CAWPWeaponContext>()->m_kick.yaw;	// P12g: the running kick (exact: whole 1/128 degrees)
-							data->fuser3 = ctx->As<CAWPWeaponContext>()->m_kick.pitch;
+							// P12q: the weapon-owned part (AWP resume flag and kick, M3 reload interrupt, FAMAS kick direction) through the virtual hook
+							WeaponNetExtra extra;
+							ctx->WriteNetExtra(extra);
+							data->iuser3 = extra.iuser3;
+							data->fuser2 = extra.fuser2;
+							data->fuser3 = extra.fuser3;
 						}
-						else if (itemInfo.iId == WEAPON_M3)
-							data->iuser3 = ctx->As<CM3WeaponContext>()->m_fReloadInterrupt;	// P12d: the reload interrupt flag (prediction)
-						else if (itemInfo.iId == WEAPON_FAMASG2)
-							data->iuser3 = ctx->As<CFamasG2WeaponContext>()->m_iKickDirection;	// P12o-B: the CS kick direction (prediction)
 
 					}
 				}

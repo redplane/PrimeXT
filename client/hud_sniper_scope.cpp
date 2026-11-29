@@ -23,7 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "scope_math.h"
 #include "tf_delayed_shells.h"
 #include "weapons/tf_scope.h"
-#include "weapons/awp.h"
+#include "weapons/tf_weapon_registry.h"
 #include "render/gl_local.h"
 #include <math.h>
 #include <string.h>
@@ -37,8 +37,16 @@ namespace
 const int kMaskSize = 512;
 const float kMaskFeather = 0.006f;	// unit space (circle radius 1): a soft edge of about 6 px at 1080p when sharp
 const float kSolidU = 0.02f, kSolidV = 0.02f;	// a corner texel of the mask: fully black at every blur level
-const char *kReticleSprite = "sprites/" TF_WEAPON_SPRITE( AWP_CODE, "scope" ) ".spr";	// scope_awp.spr, imported by import-dev-assets.bat
 const int kReticleMax = 1024;	// largest reticle side the baker accepts
+const int kMaxReticles = 4;	// P12q: reticle cache slots, keyed by weapon id (least recently used evicted)
+
+struct ReticleSet
+{
+	int weaponId = 0;		// 0 = empty
+	float tap = -1.0f;
+	unsigned lastUse = 0;
+	TextureHandle h[scope_math::kBlurLevels];
+};
 
 struct ScopeState
 {
@@ -49,7 +57,10 @@ struct ScopeState
 	int lastSteady = -1;
 	double prevTime = 0.0;
 	int lastViewModelHidden = -1;
-	TextureHandle hMask[scope_math::kBlurLevels], hCross[scope_math::kBlurLevels];
+	TextureHandle hMask[scope_math::kBlurLevels];
+	ReticleSet reticle[kMaxReticles];
+	unsigned drawCounter = 0;
+	int minMask = 255;	// the least alpha of a surround pixel over all levels (logged with each reticle bake)
 	bool texturesBuilt = false;
 	float bakedTap = -1.0f;
 #ifdef TF_DEV_TESTS
@@ -69,9 +80,13 @@ void FreeTex( TextureHandle &h )
 void FreeAllTex( void )
 {
 	for( int i = 0; i < scope_math::kBlurLevels; i++ )
-	{
 		FreeTex( g_s.hMask[i] );
-		FreeTex( g_s.hCross[i] );
+	for( ReticleSet &r : g_s.reticle )
+	{
+		for( int i = 0; i < scope_math::kBlurLevels; i++ )
+			FreeTex( r.h[i] );
+		r.weaponId = 0;
+		r.tap = -1.0f;
 	}
 	g_s.texturesBuilt = false;
 }
@@ -89,14 +104,15 @@ float TapPx( const tf_scope::ScopeDef *scope )
 	return scope ? scope->blurTapPx : scope_math::kReferenceTapPx;
 }
 
-void BakeTextures( float tapPx )
+// the circle mask: shared by every scoped weapon, baked per blur tap
+void BakeMask( float tapPx )
 {
 	FreeAllTex();
 	const float sigmaFrac = scope_math::SigmaFraction( tapPx );
 	const float featherBlur = scope_math::BlurFeather( sigmaFrac );
 
 	// the circle: level k is the sharp mask cross-faded towards the blurred one (a wider soft edge)
-	int minMask = 255, minReticle = 255;	// the least alpha of a pixel that is opaque when sharp, over all levels (logged: the opacity floor)
+	int minMask = 255;
 	static byte mask[kMaskSize * kMaskSize * 4];
 	for( int level = 0; level < scope_math::kBlurLevels; level++ )
 	{
@@ -120,13 +136,40 @@ void BakeTextures( float tapPx )
 		Q_snprintf( name, sizeof( name ), "*tfscope_mask%d", level );
 		g_s.hMask[level] = CREATE_TEXTURE( name, kMaskSize, kMaskSize, mask, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
 	}
+	g_s.minMask = minMask;
+	g_s.bakedTap = tapPx;
+	g_s.texturesBuilt = true;
+}
 
+// P12q: the reticle of one weapon (its row's sprite), baked lazily into a cache slot; a missing or undecodable sprite leaves the slot with no
+// texture (no reticle). Returns the slot for this weapon.
+ReticleSet &EnsureReticle( const tf_scope::ScopeDef *scope, float tapPx )
+{
+	int ids[kMaxReticles];
+	unsigned last[kMaxReticles];
+	for( int i = 0; i < kMaxReticles; i++ )
+	{
+		ids[i] = g_s.reticle[i].weaponId;
+		last[i] = g_s.reticle[i].lastUse;
+	}
+	ReticleSet &r = g_s.reticle[scope_math::PickReticleSlot( ids, last, kMaxReticles, scope->weaponId )];
+	r.lastUse = g_s.drawCounter;
+	if( r.weaponId == scope->weaponId && r.tap == tapPx )
+		return r;
+
+	for( int i = 0; i < scope_math::kBlurLevels; i++ )
+		FreeTex( r.h[i] );
+	r.weaponId = scope->weaponId;
+	r.tap = tapPx;
+
+	const float sigmaFrac = scope_math::SigmaFraction( tapPx );
+	int minReticle = 255;	// the least alpha of a pixel that is opaque when sharp, over all levels (logged: the opacity floor)
 	// the reticle: the first frame of the sprite; the blurred copy is a gaussian of the same size relative to the screen height
 	int len = 0;
-	byte *file = (byte *)LOAD_FILE( (char *)kReticleSprite, &len );
+	byte *file = (byte *)LOAD_FILE( (char *)scope->reticleSprite, &len );
 	if( !file )
 	{
-		ALERT( at_aiconsole, "TFSCOPE reticle sprite %s is missing (no reticle)\n", kReticleSprite );
+		ALERT( at_aiconsole, "TFSCOPE reticle sprite %s is missing (no reticle)\n", scope->reticleSprite );
 	}
 	else
 	{
@@ -146,20 +189,20 @@ void BakeTextures( float tapPx )
 					if( alpha[i] == 255 && rgba[i * 4 + 3] < minReticle )
 						minReticle = rgba[i * 4 + 3];
 				}
-				char name[32];
-				Q_snprintf( name, sizeof( name ), "*tfscope_cross%d", level );
-				g_s.hCross[level] = CREATE_TEXTURE( name, w, h, rgba, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
+				char name[40];
+				Q_snprintf( name, sizeof( name ), "*tfscope_cross%d_%d", scope->weaponId, level );
+				r.h[level] = CREATE_TEXTURE( name, w, h, rgba, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
 			}
 		}
 		else
-			ALERT( at_aiconsole, "TFSCOPE reticle sprite %s could not be decoded\n", kReticleSprite );
+			ALERT( at_aiconsole, "TFSCOPE reticle sprite %s could not be decoded\n", scope->reticleSprite );
 		FREE_FILE( file );
 	}
 
-	g_s.bakedTap = tapPx;
-	g_s.texturesBuilt = true;
-	ALERT( at_aiconsole, "TFSCOPE baked tap=%.2f sigma=%.2f px at 1080 reticle=%d min_alpha_surround=%.3f min_alpha_reticle=%.3f floor=%.2f\n", tapPx, sigmaFrac * 1080.0f,
-		g_s.hCross[0].Initialized() ? 1 : 0, minMask / 255.0f, g_s.hCross[0].Initialized() ? minReticle / 255.0f : 1.0f, scope_math::kMinOpacity );
+	const tf_weapon_registry::WeaponEntry *entry = tf_weapon_registry::FindById( scope->weaponId );
+	ALERT( at_aiconsole, "TFSCOPE baked w=%s tap=%.2f sigma=%.2f px at 1080 reticle=%d min_alpha_surround=%.3f min_alpha_reticle=%.3f floor=%.2f\n", entry ? entry->code : "?",
+		tapPx, sigmaFrac * 1080.0f, r.h[0].Initialized() ? 1 : 0, g_s.minMask / 255.0f, r.h[0].Initialized() ? minReticle / 255.0f : 1.0f, scope_math::kMinOpacity );
+	return r;
 }
 
 inline void V( float x, float y, float u, float v )
@@ -257,8 +300,10 @@ void CHudSniperScope::DrawOverlay( float flTime )
 		return;
 
 	const float tap = TapPx( g_s.scope );
+	g_s.drawCounter++;
 	if( !g_s.texturesBuilt || tap != g_s.bakedTap )
-		BakeTextures( tap );
+		BakeMask( tap );
+	ReticleSet &reticle = EnsureReticle( g_s.scope, tap );
 
 	const int level = scope_math::BlurLevel( g_s.blurAmount );
 	static int s_lastLevel = -1;
@@ -301,10 +346,10 @@ void CHudSniperScope::DrawOverlay( float flTime )
 	SolidRect( lay.right, 0.0f, W, H );
 
 	// the reticle: a square the size of the scope square, centred, black
-	if( g_s.hCross[level].Initialized( ))
+	if( reticle.h[level].Initialized( ))
 	{
 		const float s = scope_math::CrosshairSize( ScreenHeight ) * 0.5f;
-		GL_Bind( 0, g_s.hCross[level] );
+		GL_Bind( 0, reticle.h[level] );
 		gEngfuncs.pTriAPI->Color4f( 0.0f, 0.0f, 0.0f, 1.0f );
 		gEngfuncs.pTriAPI->Begin( TRI_QUADS );
 		V( lay.cx - s, lay.cy - s, 0.0f, 0.0f );
