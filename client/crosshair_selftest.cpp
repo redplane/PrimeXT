@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/hk_usp.h"
 #include "weapons/awp.h"
 #include "weapons/m3.h"
+#include "weapons/famas_g2.h"
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
@@ -334,6 +335,76 @@ static void TestFiringKeepsCrosshair( void )
 		Check( bad == 0 && frames == 3 * 3 * 6 * 400, name );
 		snprintf( name, sizeof( name ), "firing %s: no alpha dip (always the full alpha) and the outline on all %d shot frames", names[w], shots );
 		Check( dimmed == 0 && noOutline == 0 && shots > 0, name );
+	}
+}
+
+// P12o-B: the FAMAS G2 crosshair (Rifle profile, Spread gap model): the firing mode picks the cone, a burst counts three shots
+static void TestFamasCrosshair( void )
+{
+	const tf_accuracy::Profile *f = tf_accuracy::GetProfile( WEAPON_FAMASG2 );
+	Check( f && f->kind == tf_accuracy::ProfileKind::Rifle && f->crosshair.gap == tf_accuracy::CrosshairGap::Spread, "FAMAS crosshair: a Rifle profile with the Spread gap model" );
+	if( !f )
+		return;
+	// the size at rest per mode (LocalNextSpread is what the HUD calls): Full-Auto 0.014, Semi and Burst 0.004
+	LocalAccuracySample s = Sample( WEAPON_FAMASG2, true, 0, 0, 1.0, 0.0f );
+	s.profile = f;
+	tf_accuracy::ResetState( *f, s.state );
+	s.movement = STILL;
+	s.triggerMode = 2;
+	const float fa = LocalNextSpread( s, 1.0 );
+	s.triggerMode = 1;
+	const float semi = LocalNextSpread( s, 1.0 );
+	s.triggerMode = 4;
+	const float burst = LocalNextSpread( s, 1.0 );
+	Check( Near( fa, 0.014f, 1e-5f ) && Near( semi, 0.004f, 1e-5f ) && Near( burst, 0.004f, 1e-5f ), "FAMAS crosshair: rest spread Full-Auto 0.014, Semi 0.004, Burst 0.004" );
+	const float faPx = SpreadToPixels( fa, 73.74f, 1200 ), semiPx = SpreadToPixels( semi, 73.74f, 1200 );
+	Check( faPx > semiPx, "FAMAS crosshair: the Full-Auto rest size is larger than the Semi rest size (pixels)" );
+	s.triggerMode = 2;
+	const float before = LocalNextSpread( s, 1.0 );
+	s.triggerMode = 4;
+	const float after = LocalNextSpread( s, 1.0 );
+	Check( after < before, "FAMAS crosshair: switching Full-Auto -> Burst shrinks the size at once (the next sample)" );
+	// the other weapons keep the scope/secondary rule (a non-Rifle profile ignores triggerMode)
+	LocalAccuracySample u = Sample( WEAPON_HKUSP, true, 0, 0, 1.0, 0.0f );
+	u.profile = tf_accuracy::GetProfile( WEAPON_HKUSP );
+	tf_accuracy::ResetState( *u.profile, u.state );
+	u.triggerMode = 2;
+	const float a = LocalNextSpread( u, 1.0 );
+	u.triggerMode = 4;
+	Check( Near( a, LocalNextSpread( u, 1.0 ), 1e-7f ), "USP crosshair: the trigger mode does not change a non-Rifle profile" );
+
+	// a burst: round 1 consumes the accuracy, rounds 2 and 3 only count shots; each counted shot is a DetectShot hit
+	ShotTracker t = {};
+	unsigned counter = 0;
+	DetectShot( t, Sample( WEAPON_FAMASG2, true, counter, 1, 1.00, 0.0f ));
+	int hits = 0;
+	const double times[3] = { 1.05, 1.10, 1.15 };	// within 0.15 s, the same shots count (accuracy unchanged)
+	for( int i = 0; i < 3; i++ )
+	{
+		counter++;
+		hits += DetectShot( t, Sample( WEAPON_FAMASG2, true, counter, 1, times[i], 0.004f )) ? 1 : 0;
+	}
+	Check( hits == 3, "FAMAS burst: three shot-counter increments within 0.15 s with unchanged accuracy -> three DetectShot hits" );
+
+	// a firing sim: Semi and Full-Auto frames stay valid
+	for( int mode = 0; mode < 2; mode++ )
+	{
+		FireSim fs;
+		SimInit( fs, WEAPON_FAMASG2, 0, 1920, 1200, 130.0f, 0.0f );
+		const tf_accuracy::FireMode fm = mode ? tf_accuracy::FireMode::Secondary : tf_accuracy::FireMode::Primary;
+		for( int fr = 0; fr < 400; fr++ )
+		{
+			const bool fire = fr % 8 == 0;
+			tf_accuracy::AdvanceAge( fs.st, 0.01f );
+			float spread = fire ? tf_accuracy::ConsumeShot( *fs.p, fm, fs.st, STILL ) : tf_accuracy::NextSpread( *fs.p, fm, fs.st, STILL );
+			FrameIn fi;
+			fi.st = fs.set; fi.hasProfile = true; fi.spreadPx = SpreadToPixels( spread, fs.fov, fs.H ); fi.restPx = SpreadToPixels( 0.004f, fs.fov, fs.H );
+			fi.movement = STILL; fi.shot = fire; fi.dt = 0.01f; fi.scale = (float)fs.H / 480.0f;
+			FrameOut o;
+			StepFrame( fs.fs, fi, o );
+			if( !FrameIsValid( o, fs.W, fs.H )) fs.badFrames++;
+		}
+		Check( fs.badFrames == 0, mode ? "FAMAS firing (Full-Auto cone): 400 frames, every frame valid" : "FAMAS firing (Semi cone): 400 frames, every frame valid" );
 	}
 }
 
@@ -804,6 +875,7 @@ static void Crosshair_SelfTest_f( void )
 	TestFutureWeapon();
 	TestColtPythonGap();
 	TestFiringKeepsCrosshair();
+	TestFamasCrosshair();
 	TestMovingAndFiring();
 	TestHostileValues();
 	TestGapModelSanitize();

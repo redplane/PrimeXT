@@ -463,3 +463,16 @@ the P10b crosshair draws from never changes on a shot (the USP and Colt widen be
 - **Binds:** `kb_def.lst` T = switch_fire_mode, J = spray; `tf_binds_version` (archived) triggers a one-time migration on the first redraw. Dev builds: cvar `tf_dev_firemode` forces the indicator mode.
 - **HUD:** `hud_firemode.{h,cpp}`, `hud_panels::LayoutFireMode` / `ReservedAboveAmmo`, `hud_bake::BakeBullet`. Horizontal bullets (tip left), length 0.5 x the ammo panel height, one right-aligned row above the ammo box; 1 / 2 / 3 bullets = Semi / Full-Auto / Burst; `ReservedAmmoTop` is unchanged, the pick-up history and the secondary-ammo row use `ReservedAboveAmmo`.
 - **Tests:** `tf_trigger_selftest` (`TestBurstDef`, `TestCycleOrder`, `TestPackState`, `TestIdleRule`, `TestDecideSwitch`, `TestNextBurstStep`, `TestBurstSimulation`, `TestSwitchOnContexts`; rows 1-3 of the existing mode-flag checks changed with the human approval) and `tf_hud_selftest` `TestFireModeLayout`.
+
+## FAMAS G2 and the 5.56 NATO ammo (P12o-B, tf-base-39)
+
+`weapon_famasg2` (code `famas-g2`, id 17, HUD name FAMAS G2, Primary slot position 3) follows the CS 1.6 FAMAS ([RGD] ReGameDLL `1f16a7f2` `wpn_famas.cpp`, cited per value in `game_shared/weapons/famas_g2.h`).
+
+- **Magazine** (human 2026-11-29): 30 rounds and the P11f chambered round (`FAMASG2_CHAMBER true`): a reload with rounds left fills to 31, an empty one to 30. The model has one reload sequence (`reload_empty`, 3.23 s) which plays for both. A new weapon comes with 30 loaded (the chamber is not added to a new weapon, as the USP) plus DefaultCarry 90; MaxCarry of 5.56 NATO is 180 (6 magazines, DefaultCarry = 3): kept under the P12m rules (DefaultCarry <= MaxCarry). A Burst on a clip that holds the chambered round fires all 31 rounds and ends silently on the empty clip.
+- **Modes** (cycle Semi -> Full-Auto -> Burst, born in Full-Auto): Semi 0.0825 s per click, tight cone (no +0.01); Full-Auto 0.0825 s, cone +0.01; Burst 3 rounds at 0 / 0.05 / 0.15 s then 0.55 s, rounds 2-3 reuse round 1's cone, accuracy and kick update only for round 1. Each round has its own shoot animation (chosen from the clip count, equal on both sides) and fire sound.
+- **Damage** (CS 30, range modifier 0.96): Semi and Full-Auto 30; every Burst round 34 (human OQ-2; CS fires rounds 2-3 with 30). `Bullet` enum values 13 (`BULLET_PLAYER_556NATO`) and 14 (`..._BURST`) are appended.
+- **Accuracy** (new `ProfileKind::Rifle`, `Profile::rifle` appended after P12n's `crosshair`): spread = offset + scale x acc, acc = shots^3 / 215 + 0.3 (max 1.0), 0.2 at rest; Full-Auto picks the Secondary offsets (+0.01). The crosshair keeps the Spread gap model; `LocalAccuracySample::triggerMode` makes the HUD use the mode's cone.
+- **Kick:** the CS KickBack (`tf_recoil::CsKickBack`), direction networked in `weapon_data_t.iuser3`.
+- **Ammo:** `556nato` (id 20, `ammo_556nato` gives 30).
+- **Armoury:** item 20 (ReGameDLL numbering) -> `weapon_famasg2`, quantity 1; no `weapon_famas` alias.
+- **Assets:** `scripts\import-dev-assets.bat` (14 FAMAS files, `TF_FAMAS_ADDON_DIR`); the three reload sounds stay under `sound/weapons/famas_*.wav` (baked into the model).

@@ -28,6 +28,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
 #include "weapons/m3.h"
+#include "weapons/famas_g2.h"
 #include "weapons/tf_accuracy.h"
 #include <math.h>
 #include <string.h>
@@ -190,14 +191,18 @@ void TestModeTable( void )
 {
 	// every registry row
 	bool rowsOk = true, semiOk = true;
+	int famasRows = 0;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
 		rowsOk = rowsOk && IsValidDef( e.triggerModes ) && ( e.triggerModes.supported & ~kKnownModes ) == 0 && e.triggerModes.supported != 0;
-		semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
+		if( e.weaponId == WEAPON_FAMASG2 )
+			famasRows++;	// P12o-B (approved, D 8.1 row 4): the FAMAS row is checked on its own below
+		else
+			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
-	Check( rowsOk && tf_weapon_registry::Count() == 4, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (4 rows)" );
-	Check( semiOk, "registry: HK USP, Colt Python, AWP and M3 support exactly Semi and default to Semi" );
+	Check( rowsOk && tf_weapon_registry::Count() == 5, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (5 rows)" );
+	Check( semiOk && famasRows == 1, "registry: HK USP, Colt Python, AWP and M3 support exactly Semi and default to Semi (the FAMAS row is separate)" );
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
 
@@ -581,6 +586,7 @@ void TestShootAnimLength( void )
 		{ COLTPYTHON_CODE, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_SHOOT_EMPTY_ANIM_TIME, "Colt shoot_empty" },
 		{ AWP_CODE, AWP_SHOOT1, AWP_SHOOT3, AWP_SHOOT_ANIM_TIME, "AWP awm_fire1-3" },
 		{ M3_CODE, M3_SHOOT1, M3_SHOOT2, M3_SHOOT_ANIM_TIME, "M3 shoot1-2" },
+		{ FAMASG2_CODE, FAMASG2_SHOOT1, FAMASG2_SHOOT3, FAMASG2_SHOOT_ANIM_TIME, "FAMAS G2 fire1-3" },	// P12o-B
 	};
 	for( auto &row : rows )
 	{
@@ -950,6 +956,171 @@ void TestSwitchOnContexts( void )
 	}
 }
 
+// =====================================================================================================================
+// P12o-B: the real FAMAS G2 context (the registry row, the three modes, the burst, the kick and the accuracy steps)
+// =====================================================================================================================
+struct FamasSim
+{
+	State state;
+	std::unique_ptr<CFamasG2WeaponContext> w;
+	float dt;
+	int frame;
+	int lastClip;
+	std::vector<int> shotFrames;	// the frame of every round (the clip dropped)
+
+	FamasSim( float frameTime, int clip, int reserve ) : state(), dt( frameTime ), frame( 0 ), lastClip( clip )
+	{
+		state.runfuncs = false;
+		state.time = 0.0;
+		state.flags = FL_ONGROUND;
+		state.randomSeed = 1234;
+		w = std::make_unique<CFamasG2WeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w->m_iClip = clip;
+		w->m_iPrimaryAmmoType = 0;
+		state.ammo[0] = reserve;
+	}
+	void Frame( int buttons )
+	{
+		state.buttons = buttons;
+		state.randomSeed += 17;	// a new seed per command, as the game
+		w->TriggerSwitchFrame();
+		if( state.nextAttack <= 0.0f )	// the game gate (player.cpp / the predicting context): no ItemPostFrame while the player's next attack is pending
+			w->ItemPostFrame();
+		for( int n = w->m_iClip; n < lastClip; n++ ) shotFrames.push_back( frame );
+		lastClip = w->m_iClip;
+		w->m_flNextPrimaryAttack -= dt; if( w->m_flNextPrimaryAttack < -1.0f ) w->m_flNextPrimaryAttack = -1.0f;
+		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
+		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
+		w->m_flShootAnimEnd -= dt; if( w->m_flShootAnimEnd < -0.001f ) w->m_flShootAnimEnd = -0.001f;
+		w->m_flBurstNext -= dt; if( w->m_flBurstNext < -0.001f ) w->m_flBurstNext = -0.001f;
+		state.nextAttack -= dt; if( state.nextAttack < -0.001f ) state.nextAttack = -0.001f;
+		frame++;
+	}
+	void Run( int frames, int buttons ) { for( int i = 0; i < frames; i++ ) Frame( buttons ); }
+	bool SetMode( int m ) { return w->SetTriggerMode( m ); }
+};
+
+void TestFamasContext( void )
+{
+	// the ItemInfo row the base context reads for the weapon id
+	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_FAMASG2];
+	{
+		State st = State();
+		CFamasG2WeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_FAMASG2] );
+		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_FAMASG2];
+		Check( ii.iId == WEAPON_FAMASG2 && ii.iSlot == 0 && ii.iPosition == 3 && ii.iMaxClip == 30 && ii.iWeight == 75 && !strcmp( ii.pszAmmo1, "556nato" ) && ii.iMaxAmmo1 == 180,
+			"FAMAS ItemInfo: id 17, slot 0, position 3, clip 30, weight 75, 556nato, max 180" );
+		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == 7 && probe.TriggerModeDef().burst.rounds == 3, "FAMAS: born in Full-Auto, modes 7, burst of 3" );
+	}
+	{
+		FamasSim s( 0.01f, 25, 90 );
+		Check( s.SetMode( kSemi ) && s.w->GetTriggerMode() == kSemi && s.SetMode( kBurst ) && s.w->GetTriggerMode() == kBurst && s.SetMode( kFullAuto ) && s.w->GetTriggerMode() == kFullAuto,
+			"FAMAS: SetTriggerMode accepts 1, 2 and 4" );
+		Check( !s.SetMode( 0 ) && !s.SetMode( 3 ) && !s.SetMode( 8 ) && s.w->GetTriggerMode() == kFullAuto, "FAMAS: SetTriggerMode refuses 0, 3 and 8, the mode stays" );
+		Check( Near( s.w->FallbackShootAnimLength( FAMASG2_SHOOT1 ), 1.0 ) && Near( s.w->FallbackShootAnimLength( FAMASG2_SHOOT3 ), 1.0 )
+			&& s.w->FallbackShootAnimLength( FAMASG2_IDLE ) == 0.0f && s.w->FallbackShootAnimLength( FAMASG2_RELOAD ) == 0.0f && s.w->FallbackShootAnimLength( FAMASG2_DRAW ) == 0.0f,
+			"FAMAS: FallbackShootAnimLength of shoot1-3 is 1.0 s, the others 0" );
+	}
+
+	// every mode through the real ItemPostFrame, Fire held 1 s
+	{
+		FamasSim s( 0.01f, 25, 90 );
+		s.Run( 100, IN_ATTACK );
+		bool gaps = s.shotFrames.size() >= 11 && s.shotFrames.size() <= 13;
+		for( size_t i = 1; i < s.shotFrames.size(); i++ )
+			if(( s.shotFrames[i] - s.shotFrames[i - 1] ) * 0.01f < FAMASG2_CYCLE_TIME - 0.0101f ) gaps = false;
+		Check( gaps, "FAMAS Full-Auto: Fire held 1 s -> 11 to 13 rounds, each at least 0.0825 s (+-1 frame) after the last" );
+		Check( s.w->m_accuracy.shots == (int)s.shotFrames.size() || s.w->m_accuracy.shots == 15, "FAMAS Full-Auto: every round counts as a shot for the accuracy" );
+	}
+	{
+		FamasSim s( 0.01f, 25, 90 );
+		s.SetMode( kSemi );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.size() == 1, "FAMAS Semi: Fire held 1 s -> exactly 1 round" );
+		for( int i = 0; i < 10; i++ ) { s.Run( 1, 0 ); s.Run( 12, IN_ATTACK ); }
+		Check( s.shotFrames.size() == 11, "FAMAS Semi: ten more releases and clicks 0.12 s apart -> one round per click (11 in all)" );
+	}
+	{
+		FamasSim s( 0.01f, 25, 90 );
+		s.SetMode( kBurst );
+		s.Run( 200, IN_ATTACK );	// Fire held 2 s: one burst only
+		Check( s.shotFrames.size() == 3 && s.w->m_iClip == 22, "FAMAS Burst: Fire held 2 s -> one burst of 3 rounds, clip 22" );
+		const bool times = s.shotFrames.size() == 3 && abs( s.shotFrames[1] - s.shotFrames[0] - 5 ) <= 1 && abs( s.shotFrames[2] - s.shotFrames[0] - 15 ) <= 1;
+		Check( times, "FAMAS Burst: rounds at 0, 0.05 and 0.15 s (+-1 frame)" );
+		Check( s.w->m_accuracy.shots == 1, "FAMAS Burst: a burst counts as ONE shot for the accuracy (round 2 and 3 do not update it)" );
+		Check( s.w->m_iBurstLeft == 0 && s.w->m_flBurstNext <= 0.0f, "FAMAS Burst: nothing left running after the burst" );
+	}
+	{
+		FamasSim s( 0.01f, 25, 90 );
+		s.SetMode( kBurst );
+		s.Run( 1, IN_ATTACK ); s.Run( 29, 0 );		// pull at t=0 (round 1), release; the burst finishes
+		s.Run( 1, IN_ATTACK );				// pull again at 0.30 s: inside the 0.55 s cycle
+		Check( s.shotFrames.size() == 3, "FAMAS Burst: a pull at 0.30 s (inside the 0.55 s cycle) fires nothing more" );
+		s.Run( 1, 0 ); s.Run( 26, 0 );			// 0.58 s
+		s.Run( 1, IN_ATTACK );
+		Check( s.shotFrames.size() == 4 && s.w->m_iBurstLeft == 2, "FAMAS Burst: a pull after 0.55 s starts the next burst" );
+	}
+	{
+		FamasSim s( 0.01f, 2, 90 );
+		s.SetMode( kBurst );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.size() == 2 && s.w->m_iClip == 0 && s.w->m_iBurstLeft == 0, "FAMAS Burst: clip 2 -> 2 rounds, the burst ends silently at the empty clip" );
+	}
+	{
+		FamasSim s( 0.01f, 25, 90 );
+		s.SetMode( kBurst );
+		s.Run( 8, IN_ATTACK );				// round 1 and 2 have fired (0.05 s), round 3 is pending
+		s.w->Holster();
+		Check( s.w->m_iBurstLeft == 0, "FAMAS Burst: Holster mid-burst ends the burst" );
+		s.Run( 40, 0 );
+		Check( s.shotFrames.size() == 2, "FAMAS Burst: the 3rd round never fires after the holster" );
+	}
+
+	// the CS kick: one KickBack per pull, none for the later burst rounds
+	{
+		FamasSim s( 0.01f, 25, 90 );
+		s.SetMode( kBurst );
+		s.Run( 1, IN_ATTACK );
+		const float afterFirst = s.state.punchAngle.x;
+		s.Run( 30, IN_ATTACK );
+		Check( afterFirst < 0.0f && Near( afterFirst, -0.625f ) && Near( s.state.punchAngle.x, afterFirst ), "FAMAS Burst: a standing pull kicks up 0.625 (CS up_base), rounds 2 and 3 add nothing" );
+		FamasSim t( 0.01f, 25, 90 );
+		t.SetMode( kSemi );
+		t.Run( 1, IN_ATTACK ); t.Run( 12, 0 );
+		t.Run( 1, IN_ATTACK );
+		Check( Near( t.state.punchAngle.x, -0.625f - ( 2.0f * 0.25f + 0.625f )), "FAMAS Semi: the 2nd round kicks up 2 x 0.25 + 0.625 more (CS up_mod, shots 2)" );
+	}
+
+	// the chamber (P11f): a tactical reload (rounds left) gives 30 + 1, an empty reload 30, through the real ItemPostFrame
+	{
+		FamasSim s( 0.01f, 20, 90 );
+		s.Run( 1, IN_RELOAD ); s.Run( 400, 0 );
+		Check( s.w->m_iClip == 31 && s.state.ammo[0] == 79, "FAMAS tactical reload: clip 20 -> 31 (30 + the chambered round), reserve 90 -> 79" );
+		FamasSim e( 0.01f, 0, 90 );
+		e.Run( 1, IN_RELOAD );
+		e.Run( 400, 0 );
+		char en[128];
+		sprintf_s( en, sizeof( en ), "FAMAS empty reload: clip 0 -> 30, reserve 90 -> 60 (got %d / %d)", e.w->m_iClip, (int)e.state.ammo[0] );
+		Check( e.w->m_iClip == 30 && e.state.ammo[0] == 60, en );
+		FamasSim f( 0.01f, 31, 90 );
+		f.Run( 1, IN_RELOAD ); f.Run( 50, 0 );
+		Check( !f.w->m_fInReload && f.w->m_iClip == 31, "FAMAS: no reload at 31 (full with the chambered round)" );
+		FamasSim b( 0.01f, 31, 90 );
+		b.SetMode( kBurst );
+		for( int i = 0; i < 12; i++ ) { b.Run( 1, IN_ATTACK ); b.Run( 70, 0 ); }
+		Check( b.w->m_iClip == 0 && b.shotFrames.size() == 31, "FAMAS Burst: 31 rounds (30 + chambered) are all fired, the last burst ends silently on the empty clip" );
+	}
+
+	// the dry click: one per press
+	{
+		FamasSim s( 0.01f, 0, 0 );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.empty() && s.w->m_fTriggerLatched == 1, "FAMAS empty: no round fires, the dry click latches until the trigger is released" );
+	}
+	CBaseWeaponContext::ItemInfoArray[WEAPON_FAMASG2] = saved;
+}
+
 void TestNoClash( void )
 {
 	static_assert( !std::is_same_v< tf_trigger::TriggerMode, tf_accuracy::FireMode >, "P12i: the trigger mode is a different type from the accuracy fire mode" );
@@ -980,6 +1151,7 @@ void TriggerSelfTest_f( void )
 	TestNextBurstStep();
 	TestBurstSimulation();
 	TestSwitchOnContexts();
+	TestFamasContext();
 	TestNoClash();
 
 	CBaseWeaponContext::ItemInfoArray[kTestId] = saved;

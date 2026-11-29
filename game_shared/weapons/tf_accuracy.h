@@ -44,7 +44,7 @@ Hypothetical M4A1 (Shots archetype): { ProfileKind::Shots, { 0.4f, 0.07f, 0.02f,
 namespace tf_accuracy
 {
 
-enum class ProfileKind { Pistol, Shots, Fixed, Settle };
+enum class ProfileKind { Pistol, Shots, Fixed, Settle, Rifle };
 enum class FireMode { Primary, Secondary };
 
 // Spread bases per movement tier. Multiplied by the accuracy term (Fixed kind: used as is).
@@ -76,6 +76,18 @@ struct CrosshairParams
 	float maxGap;		// 480-line units: the Range model's cap (Spread keeps crosshair_math::kMaxGap)
 };
 
+// P12o-B Rifle kind (CS rifle formula, [RGD] wpn_famas.cpp:95-130): spread = offset + scale * acc, where scale = Profile::primary / ::secondary
+// (the same for both modes of the FAMAS) and offset is the tier of RifleParams selected by FireMode (Secondary = full-auto, +0.01).
+// acc(k) = accRest with no counted shots, else min( accBase + k^exponent / accDivisor, accMax ); k = the shots-fired count with the P10a decay
+// (Profile::decayDelay / decayStep / shotsCap are used by this kind too).
+struct RifleParams
+{
+	Tier offsetPrimary, offsetSecondary;
+	float accRest;
+	float accBase, accDivisor, accMax;
+	int exponent;
+};
+
 struct Profile
 {
 	ProfileKind kind;
@@ -89,6 +101,7 @@ struct Profile
 	const char *csName;	// readout and logs
 	SettleParams settle;	// P12g: Settle kind only. Zero-filled in every existing initializer
 	CrosshairParams crosshair;	// P12n: trailing, zero-filled = Spread (P10b behaviour)
+	RifleParams rifle;		// P12o-B: Rifle kind only, appended after `crosshair`; zero-filled in every other initializer
 };
 
 struct Movement { bool onGround; bool ducking; float speed2D; };
@@ -118,6 +131,7 @@ float AccuracyFromSpread( float spread );	// P12g A1: 1 - spread / 0.25, clamped
 float Settle( const Profile &p, const State &s );	// Settle kind: ( age - holdTime ) / settleTime clamped; every other kind: 1
 float MoveBlend( const Profile &p, float speed2D );	// Settle kind: ( speed - stillSpeed ) / ( moveSpeed - stillSpeed ) clamped; else SpeedBlend
 void MarkRested( State &s );	// age = kAgeCap: a newly obtained weapon (pick-up). The next shot is the rested one
+FireMode ModeForTrigger( const Profile &p, int triggerMode );	// P12o-B: Rifle: kFullAuto (2) -> Secondary, else Primary; every other kind: Primary
 const char *TierNameFor( const Profile &p, const Movement &mv );	// TierName using MoveBlend
 
 }

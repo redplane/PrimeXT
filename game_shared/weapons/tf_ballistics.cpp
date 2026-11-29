@@ -24,6 +24,11 @@ const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_338MAG, 115, 0.99f, 8192.0f, "AWP .338" },
 	// M3 12-gauge pellet (P12d, human 2026-11-29): 15 HP up to 15 m (590 u = 15 x 39.37), linear to 1 HP at 50 m (1969 u), 1 HP to the
 	// trace length 3000 u ([RGD] wpn_m3.cpp:132), nothing beyond. Head and limb multipliers apply on top (PlayerHitgroupMultiplier).
+	// FAMAS 5.56 NATO (P12o-B): [RGD] weapons.h:2084 FAMAS_DAMAGE 30, :2086 FAMAS_RANGE_MODIFER 0.96, wpn_famas.cpp:165-166 distance 8192
+	// (penetration 2 is not modelled). Burst: [RGD] weapons.h:2085 FAMAS_DAMAGE_BURST 34; [human] OQ-2: every burst round does 34
+	// (CS fires the 2nd and 3rd round with 30, weapons.cpp:836-840).
+	{ BULLET_PLAYER_556NATO, 30, 0.96f, 8192.0f, "FAMAS 5.56" },
+	{ BULLET_PLAYER_556NATO_BURST, 34, 0.96f, 8192.0f, "FAMAS 5.56 burst" },
 	{ BULLET_PLAYER_12GAUGE, 15, 1.0f, 3000.0f, "M3 12-gauge pellet", Falloff::Linear, 590.0f, 1969.0f, 1 },
 };
 }

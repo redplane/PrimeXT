@@ -26,6 +26,8 @@ const AmmoType kTypes[] = {
 	// 12-gauge (P12d): box 8 = [RGD] AMMO_BUCKSHOT_BUY
 	// P12m (human 2026-11-29): MaxCarry 64
 	{ 19, "12gauge", "12-gauge", 64, "ammo_12gauge", 8, TF_AMMO_MODEL( "12gauge" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "12gauge" ), "buckshot" },
+	// 5.56 NATO (P12o-B): [RGD] weapontype.h:253 MAX_AMMO_556NATO 90, :310 AMMO_556NATO_BUY 30. P12m pattern (human, OQ-3): MaxCarry = 2 x the CS limit
+	{ 20, "556nato", "5.56 NATO", 180, "ammo_556nato", 30, TF_AMMO_MODEL( "556nato" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "556nato" ), "556Nato" },
 };
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }

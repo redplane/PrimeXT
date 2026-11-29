@@ -46,6 +46,7 @@
 #include "weapons/tf_scope.h"
 #include "weapons/awp.h"
 #include "weapons/m3.h"
+#include "weapons/famas_g2.h"
 #include "beam.h"
 #include <algorithm>
 #include <locale>
@@ -1795,6 +1796,8 @@ int GetWeaponData( struct edict_s *player, struct weapon_data_s *info )
 						}
 						else if (itemInfo.iId == WEAPON_M3)
 							data->iuser3 = ctx->As<CM3WeaponContext>()->m_fReloadInterrupt;	// P12d: the reload interrupt flag (prediction)
+						else if (itemInfo.iId == WEAPON_FAMASG2)
+							data->iuser3 = ctx->As<CFamasG2WeaponContext>()->m_iKickDirection;	// P12o-B: the CS kick direction (prediction)
 
 					}
 				}
