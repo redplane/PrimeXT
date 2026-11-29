@@ -121,7 +121,7 @@ constexpr float SpreadForAccuracy( float acc ) { return kAccuracyRefSpread * ( 1
 // kRecoveryHold seconds after the last shot, linear: the whole range minAccuracy -> 100 takes stableTime (x kCrouchRecoveryFactor ducking, i.e. 20 % faster).
 // Moving (or being in the air) PAUSES the recovery; it does not reset it. Spread added = maxSpread * ( 1 - sustained / 100 ), on top of every other term.
 constexpr float kDefaultMinAccuracy = 70.0f;	// percent, human 2026-11-30
-constexpr float kDefaultAccuracyDrop = 1.0f;	// percentage points per shot (once per trigger pull: the M3 pellets and a FAMAS burst count once)
+constexpr float kDefaultAccuracyDrop = 1.0f;	// percentage points per shot (once per shot: a multi-pellet M3 pull counts once, every fired round of a FAMAS burst counts, P12w)
 constexpr float kDefaultAccuracyStableTime = 1.5f;	// seconds for min -> 100 standing still
 constexpr float kCrouchRecoveryFactor = 0.8f;	// the effective stable time while ducking
 constexpr float kStillSpeed = 10.0f;		// u/s: "standing still" (the AWP / AR-10 still speed)

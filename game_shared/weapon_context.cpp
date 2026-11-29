@@ -772,6 +772,9 @@ float CBaseWeaponContext::ConsumeShotSpread( tf_accuracy::FireMode mode )
 
 float CBaseWeaponContext::BurstRoundSpread()
 {
+	// P12w (human 2026-11-30): every round of a burst is a shot for the sustained-fire accuracy: the later rounds drop it too. Only rounds actually fired get here
+	// (an empty magazine ends the burst before FireBurstRound), so a cut-short burst costs only its fired rounds. A multi-pellet shotgun pull stays one shot.
+	tf_accuracy::NoteSustainedShot( GetSustained(), m_accuracy );
 	if( m_pLayer->ShouldRunFuncs() )
 	{
 		m_flLastShotSpread = m_flBurstSpread;	// a burst round counts as a shot for the crosshair (P10b)

@@ -1485,7 +1485,20 @@ void TestSustainedContext( void )
 		FamasSim f( 0.01f, 30, 90 );
 		f.SetMode( kBurst );
 		f.Run( 1, 0 ); f.Run( 1, IN_ATTACK ); f.Run( 100, 0 );
-		Check( f.shotFrames.size() == 3 && Near( f.w->m_accuracy.sustained, 99.0f ), "P12u FAMAS context: a three-round burst is one trigger pull: one drop of 1 point" );
+		Check( f.shotFrames.size() == 3 && Near( f.w->m_accuracy.sustained, 97.0f ), "P12w FAMAS context: a three-round burst is three shots: three drops of 1 point (100 -> 97; was 99 in P12u)" );
+		Check( f.w->m_flMinAccuracy == 70.0f && f.w->m_flAccuracyDrop == 1.0f && f.w->m_flAccuracyStableTime == 1.5f, "P12w FAMAS context: no override, the defaults min 70, drop 1, stable 1.5 s" );
+		{
+			FamasSim c( 0.01f, 2, 90 );	// only 2 rounds in the magazine: the burst of 3 is cut short
+			c.SetMode( kBurst );
+			c.Run( 1, 0 ); c.Run( 1, IN_ATTACK ); c.Run( 100, 0 );
+			Check( c.shotFrames.size() == 2 && Near( c.w->m_accuracy.sustained, 98.0f ), "P12w FAMAS context: a burst cut short by an empty magazine costs only the 2 rounds fired (100 -> 98)" );
+		}
+		{
+			FamasSim a( 0.01f, 30, 90 );	// Semi: one round per pull
+			a.SetMode( kSemi );
+			a.Run( 1, 0 ); a.Run( 1, IN_ATTACK ); a.Run( 100, 0 );
+			Check( a.shotFrames.size() == 1 && Near( a.w->m_accuracy.sustained, 99.0f ), "P12w FAMAS context: a Semi shot is one drop (99)" );
+		}
 	}
 }
 
