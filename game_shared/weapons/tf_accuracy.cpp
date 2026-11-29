@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
+#include "weapons/m3.h"
 #include <math.h>
 
 namespace tf_accuracy
@@ -70,12 +71,26 @@ constexpr Profile kAWP = {
 	"AWP"
 };
 
+// M3 (P12d). Fixed archetype, the P10a shotgun numbers: [RGD] wpn_m3.cpp:3 M3_CONE_VECTOR 0.0675, no state term and no sustained term
+// (P10a OQ-A4), so the P10b dynamic crosshair does not widen under sustained fire. The moving, ducking and air factors are TF extensions
+// (P10a OQ-A1): air x2.0, move x1.5, duck x0.5 ([CSC] cl_dll/ammo.cpp). Secondary = primary (no second fire mode).
+constexpr Tier kM3Tier = { M3_CONE * 2.0f, M3_CONE * 1.5f, M3_CONE * 0.5f, M3_CONE };	// air, moving, ducking, standing
+constexpr Profile kM3 = {
+	ProfileKind::Fixed,
+	kM3Tier,
+	kM3Tier,
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"M3"
+};
+
 // Profile registry: one row per bullet weapon. Adding a weapon = add its Profile above and one row here.
 struct RegistryEntry { int weaponId; const Profile *profile; };
 constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_HKUSP, &kUSP },
 	{ WEAPON_COLTPYTHON, &kColtPython },
 	{ WEAPON_AWP, &kAWP },
+	{ WEAPON_M3, &kM3 },
 };
 
 float Clampf( float v, float lo, float hi ) { return v < lo ? lo : ( v > hi ? hi : v ); }

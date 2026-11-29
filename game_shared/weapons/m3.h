@@ -1,0 +1,97 @@
+/*
+m3.h - Tactical Force P12d: the M3 weapon context (CS 1.6 M3 pump shotgun, 12-gauge, six pellets, interruptible shell-by-shell reload)
+Primary slot (key 1), 8 shells, no chambered round, 0.875 s between shots, one shell ejected at the pump 0.45 s after each shot.
+Values: [RGD] ReGameDLL_CS 1f16a7f25c14225931f8df1abc51f68d18ded839 wpn_m3.cpp / weapons.h / weapontype.h / weapons.cpp (cited per
+value); [human] marks Tactical Force decisions.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#pragma once
+#include "weapon_context.h"
+#include "weapon_layer.h"
+#include "weapons/tf_weapon_assets.h"
+#include "weapons/tf_shotgun_reload.h"
+#include <memory>
+
+#define WEAPON_M3			21	// [RGD] weapontype.h:54 (TF reuses the CS id, as the USP 16, the AWP 18 and the Colt 26)
+#define M3_CODE				"m3"
+#define M3_CLASSNAME			weapon_m3
+#define M3_MAX_CLIP			8	// [RGD] weapontype.h:206
+#define M3_DEFAULT_GIVE			8	// [RGD] weapontype.h:176 (P12c adds 8 x 5 = 40 reserve)
+#define M3_AMMO				"12gauge"	// a tf_ammo name; the carry limit comes from the ammo table
+#define M3_WEIGHT			20	// [RGD] weapontype.h:237
+#define M3_PELLETS			6	// [human] 2026-11-29 (CS fires 9)
+#define M3_CYCLE_TIME			0.875f	// [RGD] wpn_m3.cpp:162
+#define M3_DISTANCE			3000.0f	// [RGD] wpn_m3.cpp:132; [human] nothing beyond
+#define M3_PELLET_DAMAGE		15	// [human] OQ-M5
+#define M3_MIN_PELLET_DAMAGE		1	// [human] OQ-M5
+#define M3_FULL_DAMAGE_DISTANCE		590.0f	// 15 m x 39.37 (OQ-M4)
+#define M3_MIN_DAMAGE_DISTANCE		1969.0f	// 50 m x 39.37 (OQ-M4)
+#define M3_START_RELOAD_TIME		0.55f	// [RGD] wpn_m3.cpp:189 fStartDelay
+#define M3_INSERT_TIME			0.45f	// [RGD] wpn_m3.cpp:189 fDelay
+#define M3_AFTER_RELOAD_TIME		1.0f	// the after_reload animation, 36 frames at 36 fps
+#define M3_IDLE_AFTER_RELOAD		1.5f	// [RGD] wpn_m3.cpp:225
+#define M3_DEPLOY_DELAY			0.75f	// [RGD] weapons.cpp:1509
+#define M3_DRY_DELAY			0.2f	// TF: one dry click per press, as the USP/Colt/AWP
+#define M3_SHELL_DELAY			0.45f	// [RGD] wpn_m3.cpp:184 m_flEjectBrass
+#define M3_PUNCH_MIN			4	// [RGD] wpn_m3.cpp:179, on the ground
+#define M3_PUNCH_MAX			6
+#define M3_PUNCH_AIR_MIN		8	// [RGD] wpn_m3.cpp:181, in the air
+#define M3_PUNCH_AIR_MAX		11
+#define M3_SPEED_PENALTY		20.0f	// 250 - [RGD] weapons.h:1333 M3_MAX_SPEED 230
+#define M3_CONE				0.0675f	// [RGD] wpn_m3.cpp:3 M3_CONE_VECTOR
+#define M3_CHAMBER			false	// [human] OQ-M11
+#define M3_EJECTS_SHELLS		true	// P11h flag; the shell is delayed (client event queues it)
+
+// Sequence order of the v_ model (the CS M3 set without a holster, [RGD] weapons.h:1336-1345)
+enum m3_e
+{
+	M3_IDLE = 0,
+	M3_SHOOT1,
+	M3_SHOOT2,
+	M3_INSERT,
+	M3_AFTER_RELOAD,
+	M3_START_RELOAD,
+	M3_DRAW
+};
+
+namespace m3
+{
+constexpr tf_shotgun_reload::Timing kReloadTiming = { M3_START_RELOAD_TIME, M3_INSERT_TIME, M3_AFTER_RELOAD_TIME, M3_IDLE_AFTER_RELOAD };
+}
+
+class CM3WeaponContext : public CBaseWeaponContext
+{
+public:
+	CM3WeaponContext() = delete;
+	CM3WeaponContext( std::unique_ptr<IWeaponLayer> &&layer );
+	~CM3WeaponContext() = default;
+
+	int iItemSlot() override { return 1; }	// server item-list index = HUD slot + 1 (as the AWP)
+	int GetItemInfo( ItemInfo *p ) const override;
+	bool Deploy() override;
+	void Holster() override;
+	void PrimaryAttack() override;
+	void Reload() override;
+	void WeaponIdle() override;
+	void ItemPostFrameBegin() override;
+	bool IsSemiAuto() const override { return true; }	// the base honours m_fTriggerLatched (iuser2 networked): set by a dry click and by the reload rule
+	const char *EmptySound() const override;
+	float GetSpeedPenalty() const override { return M3_SPEED_PENALTY; }	// P11p hook -> 230
+
+	int m_fReloadInterrupt;				// 1 = Fire was pressed or held during the current insert (networked in weapon_data_t.iuser3)
+	uint16_t m_usFireM3;
+
+private:
+	void ApplyReload( const tf_shotgun_reload::Out &out, int fromPhase, bool interrupted );
+	void ReloadLog( int from, int to, bool interrupted ) const;
+};
+
+template<>
+struct CBaseWeaponContext::AssignedWeaponID<CM3WeaponContext> {
+	static constexpr int32_t value = WEAPON_M3;
+};

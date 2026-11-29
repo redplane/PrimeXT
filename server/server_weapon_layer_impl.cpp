@@ -14,6 +14,7 @@ GNU General Public License for more details.
 */
 
 #include "weapons/tf_ballistics.h"
+#include "weapons/tf_pellets.h"
 #include "server_weapon_layer_impl.h"
 #include "gamerules.h"
 #include "game.h"
@@ -144,8 +145,8 @@ Vector CServerWeaponLayerImpl::FireBullets(int bullets, Vector origin, matrix3x3
 	for (uint32_t i = 1; i <= bullets; i++)
 	{
 		// use player's random seed, get circular gaussian spread
-		x = m_randomGenerator.GetFloat(seed + i, -0.5f, 0.5f) + m_randomGenerator.GetFloat(seed + 1 + i, -0.5f, 0.5f);
-		y = m_randomGenerator.GetFloat(seed + 2 + i, -0.5f, 0.5f) + m_randomGenerator.GetFloat(seed + 3 + i, -0.5f, 0.5f);
+		x = m_randomGenerator.GetFloat(tf_pellets::Seed(seed, i, 1), -0.5f, 0.5f) + m_randomGenerator.GetFloat(tf_pellets::Seed(seed, i, 2), -0.5f, 0.5f);	// P12d: pellet seeds
+		y = m_randomGenerator.GetFloat(tf_pellets::Seed(seed, i, 3), -0.5f, 0.5f) + m_randomGenerator.GetFloat(tf_pellets::Seed(seed, i, 4), -0.5f, 0.5f);
 		z = x * x + y * y;
 
 		Vector vecDir = orientation.GetForward() +

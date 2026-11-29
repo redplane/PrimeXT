@@ -12,13 +12,21 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_ballistics
 {
 
+// CsPower: the CS rule baseDamage * rangeModifier ^ ( distance / 500 ), truncated. Linear (P12d, the M3 pellet): baseDamage up to
+// fullDamageDistance, falling linearly to minDamage at minDamageDistance, minDamage to maxDistance, nothing beyond maxDistance.
+enum class Falloff { CsPower = 0, Linear = 1 };
+
 struct BulletDef
 {
 	int bulletType;		// item_info.h Bullet enum
 	int baseDamage;
-	float rangeModifier;	// damage *= rangeModifier ^ ( distance / 500 )
+	float rangeModifier;	// CsPower: damage *= rangeModifier ^ ( distance / 500 )
 	float maxDistance;
 	const char *csName;
+	Falloff falloff = Falloff::CsPower;	// P12d: trailing members, so the three existing rows are unchanged
+	float fullDamageDistance = 0.0f;	// Linear: baseDamage up to here
+	float minDamageDistance = 0.0f;		// Linear: minDamage from here to maxDistance
+	int minDamage = 0;
 };
 
 const BulletDef *GetBulletDef( int bulletType );	// nullptr = the legacy damage path

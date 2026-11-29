@@ -23,6 +23,7 @@ GNU General Public License for more details.
 #include "coltpython_fire_event.h"
 #include "awp_fire_event.h"
 #include "awp_zoom_event.h"
+#include "m3_fire_event.h"
 #include "game_event_utils.h"
 #include "weapons/tf_weapon_assets.h"
 
@@ -34,6 +35,7 @@ CGameEventManager::CGameEventManager()
 	RegisterHKUSPEvents();
 	RegisterColtPythonEvents();
 	RegisterAWPEvents();
+	RegisterM3Events();
 }
 
 void CGameEventManager::RegisterColtPythonEvents()
@@ -60,6 +62,14 @@ void CGameEventManager::RegisterAWPEvents()
 	});
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("awpzoom"), [](event_args_s *args) {
 		CAWPZoomEvent event(args);
+		event.Execute();
+	});
+}
+
+void CGameEventManager::RegisterM3Events()
+{
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("m3"), [](event_args_s *args) {
+		CM3FireEvent event(args);
 		event.Execute();
 	});
 }
