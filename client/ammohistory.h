@@ -17,7 +17,10 @@
 #define AMMOHISTORY_H
 
 // this is the max number of items in each bucket
-#define MAX_WEAPON_POSITIONS		MAX_WEAPON_SLOTS
+// P12t: was MAX_WEAPON_SLOTS (5), so a weapon at position 5 (the AR-10, the sixth primary) was registered but skipped by every
+// position loop (GetFirstPos, the next/prev weapon keys, the weapon list): slot 1 could not select it while a secondary was carried.
+// The server sends the position in one byte; rgSlots is sized MAX_WEAPON_POSITIONS + 1.
+#define MAX_WEAPON_POSITIONS		10
 
 class WeaponsResource
 {

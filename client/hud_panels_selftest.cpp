@@ -15,6 +15,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud_glyph_bake.h"
 #include "ammohistory.h"
 #include "weapons/tf_weapon_registry.h"
+#include "weapon_context.h"
+#include "weapons/hk_usp.h"
+#include "weapons/aug_a2.h"
+#include "weapons/ar10.h"
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
@@ -722,6 +726,77 @@ static void TestWeaponNames( void )
 	Check( names, "hudName of USP, Colt Python, AWP, M3" );
 }
 
+// P12t: the HUD weapon table must hold every position a weapon uses. The AR-10 sits at position 5 of the primary slot (the sixth
+// weapon); the table used to stop at position 4, so slot 1 never found it while a secondary was carried (it only deployed by itself
+// once the secondary was dropped).
+static WEAPON MakeHudWeapon( int id, int slot, int pos, const char *name )
+{
+	WEAPON w;
+	memset( &w, 0, sizeof( w ));
+	w.iId = id;
+	w.iSlot = slot;
+	w.iSlotPos = pos;
+	w.iAmmoType = -1;	// HasAmmo: always selectable
+	w.iMax1 = -1;
+	Q_strncpy( w.szName, name, sizeof( w.szName ));
+	return w;
+}
+
+static void TestWeaponSlotTable( void )
+{
+	Check( MAX_WEAPON_POSITIONS >= 8, "weapon table: room for more than the six primary weapons of P12s" );
+
+	// save and restore the live table: this test runs on the real client
+	static byte saved[sizeof( WeaponsResource )];
+	memcpy( saved, &gWR, sizeof( gWR ));
+	gWR.Reset();
+
+	// the carried set of the bug report: a pistol (secondary, slot 1) and the new rifle (primary, slot 0 position 5)
+	WEAPON usp = MakeHudWeapon( WEAPON_HKUSP, 1, 0, "weapon_hkusp" );
+	WEAPON ar10 = MakeHudWeapon( WEAPON_AR10, 0, 5, "weapon_ar10" );
+	WEAPON aug = MakeHudWeapon( WEAPON_AUGA2, 0, 4, "weapon_auga2" );
+	gWR.PickupWeapon( &usp );
+	gWR.PickupWeapon( &ar10 );
+	Check( gWR.GetFirstPos( 0 ) == &ar10, "weapon table: pistol carried + AR-10 (slot 0, position 5): selecting the primary slot finds the AR-10" );
+	Check( gWR.GetFirstPos( 1 ) == &usp, "weapon table: the pistol is still found in the secondary slot" );
+	Check( gWR.GetWeaponSlot( 0, 5 ) == &ar10, "weapon table: the AR-10 stays registered at slot 0, position 5 (the HUD list draws it)" );
+
+	gWR.PickupWeapon( &aug );
+	Check( gWR.GetFirstPos( 0 ) == &aug, "weapon table: pistol + AUG A2 (position 4): the primary slot finds the AUG A2" );
+	Check( gWR.GetNextActivePos( 0, 4 ) == &ar10, "weapon table: the next weapon after position 4 is the AR-10 (position 5)" );
+	Check( gWR.GetNextActivePos( 0, 5 ) == NULL, "weapon table: nothing after the last position" );
+
+	// every position of every slot is reachable
+	bool reach = true;
+	for( int s = 0; s < MAX_WEAPON_SLOTS; s++ )
+	{
+		for( int p = 0; p < MAX_WEAPON_POSITIONS; p++ )
+		{
+			gWR.Reset();
+			WEAPON w = MakeHudWeapon( 1 + p, s, p, "weapon_x" );
+			gWR.PickupWeapon( &w );
+			reach = reach && gWR.GetFirstPos( s ) == &w;
+		}
+	}
+	Check( reach, "weapon table: a lone weapon at any slot 0.. and any position 0..MAX_WEAPON_POSITIONS-1 is found by GetFirstPos" );
+
+	// the real ItemInfo of every weapon the client knows fits the table
+	bool fits = true;
+	int known = 0;
+	for( int i = 1; i < MAX_WEAPONS; i++ )
+	{
+		const ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[i];
+		if( ii.iId != i )
+			continue;
+		known++;
+		fits = fits && ii.iSlot >= 0 && ii.iSlot < MAX_WEAPON_SLOTS && ii.iPosition >= 0 && ii.iPosition < MAX_WEAPON_POSITIONS;
+	}
+	Check( fits, "weapon table: every known weapon's ItemInfo slot and position fit the HUD table" );
+	gEngfuncs.Con_Printf( "TFHUD weapon table positions=%d slots=%d known weapons=%d\n", MAX_WEAPON_POSITIONS, MAX_WEAPON_SLOTS, known );
+
+	memcpy( &gWR, saved, sizeof( gWR ));
+}
+
 void TF_HudPanelsSelfTest( int &passed, int &failed )
 {
 	s_passed = s_failed = 0;
@@ -741,6 +816,7 @@ void TF_HudPanelsSelfTest( int &passed, int &failed )
 	TestFireModeLayout();	// P12o
 	TestLive();
 	TestWeaponNames();
+	TestWeaponSlotTable();	// P12t
 	passed += s_passed;
 	failed += s_failed;
 }
