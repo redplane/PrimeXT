@@ -4780,6 +4780,12 @@ CWeaponBox *CBasePlayer::TF_DropWeaponInBox( CBasePlayerItem *pItem, const Vecto
 	const int iClip = ( pItem->GetWeaponPtr() && ((CBasePlayerWeapon *)pItem->GetWeaponPtr())->m_pWeaponContext ) ? ((CBasePlayerWeapon *)pItem->GetWeaponPtr())->m_pWeaponContext->m_iClip : -1;
 	int iReserve = 0;
 
+	{	// P12p: the weapon keeps its fire mode in the box (log only)
+		CBasePlayerWeapon *pDropped = dynamic_cast<CBasePlayerWeapon *>( pItem->GetWeaponPtr() );
+		if ( pDropped && pDropped->m_pWeaponContext )
+			ALERT( at_aiconsole, "TFTRIGGER drop w=%s mode=%s player=%d\n", pDropped->m_pWeaponContext->WeaponLogName(), tf_trigger::ModeName( pDropped->m_pWeaponContext->GetTriggerMode() ), entindex() );
+	}
+
 	pWeaponBox->PackWeapon( pItem );
 
 	// P12m: the box holds the weapon and its own clip only; the player's reserve is not touched (only logged)
@@ -5269,7 +5275,7 @@ void CHudSprite :: Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE 
 // TF_GiveNewItem - P12e: like GiveNamedItem, but reports whether the player took anything (the weapon, or reserve ammo for a
 // held weapon) and removes the created weapon when the pick-up was refused, so the armoury can keep its count.
 //=========================================================
-bool CBasePlayer::TF_GiveNewItem( const char *classname )
+bool CBasePlayer::TF_GiveNewItem( const char *classname, bool armouryMode )
 {
 	const bool had = HasNamedPlayerItem( classname ) ? true : false;
 	const tf_weapon_registry::WeaponEntry *entry = tf_weapon_registry::FindByClassname( classname );
@@ -5291,6 +5297,20 @@ bool CBasePlayer::TF_GiveNewItem( const char *classname )
 
 	if ( DispatchSpawn( pEnt->edict() ) < 0 )
 		return false;
+
+	// P12p: a weapon taken NEW from an armoury starts in Full-Auto when it supports it, else Semi (set before the touch, so Deploy/HUD see it)
+	if ( armouryMode )
+	{
+		CBasePlayerWeapon *pWeapon = dynamic_cast<CBasePlayerWeapon *>( pEnt );
+		CBaseWeaponContext *ctx = pWeapon ? pWeapon->m_pWeaponContext.get() : NULL;
+		if ( ctx )
+		{
+			const tf_trigger::TriggerMode armoury = tf_trigger::ArmouryMode( ctx->TriggerModeDef() );
+			const tf_trigger::TriggerMode own = ctx->GetTriggerMode();
+			ctx->SetTriggerMode( armoury );
+			ALERT( at_aiconsole, "TFTRIGGER armoury-default w=%s mode=%s default=%s\n", ctx->WeaponLogName(), tf_trigger::ModeName( ctx->GetTriggerMode() ), tf_trigger::ModeName( own ));
+		}
+	}
 
 	DispatchTouch( pEnt->edict(), ENT( pev ));
 

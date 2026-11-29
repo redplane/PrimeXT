@@ -116,7 +116,7 @@ void CArmoury::ArmouryTouch( CBaseEntity *pOther )
 		return;
 	}
 
-	if( !pPlayer->TF_GiveNewItem( map->classname ))
+	if( !pPlayer->TF_GiveNewItem( map->classname, true ))
 		return;	// nothing taken: the count stays
 
 	m_iCount = 0;	// P12m: one successful take uses the armoury up (also an old save with a larger count)

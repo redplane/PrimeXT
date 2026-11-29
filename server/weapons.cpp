@@ -1155,6 +1155,12 @@ void CWeaponBox::Touch( CBaseEntity *pOther )
 					pItem->AttachToPlayer( pPlayer );
 					iWeaponsTaken++;
 					ALERT( at_aiconsole, "TFDROP box taken: %s by %s\n", STRING( pItem->pev->classname ), STRING( pPlayer->pev->netname ));
+					{	// P12p: the mode the new owner receives
+						CBasePlayerWeapon *pTaken = dynamic_cast<CBasePlayerWeapon *>( pItem->GetWeaponPtr() );
+						if ( pTaken && pTaken->m_pWeaponContext )
+							ALERT( at_aiconsole, "TFTRIGGER pickup w=%s mode=%s player=%d source=box\n", pTaken->m_pWeaponContext->WeaponLogName(),
+								tf_trigger::ModeName( pTaken->m_pWeaponContext->GetTriggerMode() ), pPlayer->entindex() );
+					}
 				}
 			}
 		}

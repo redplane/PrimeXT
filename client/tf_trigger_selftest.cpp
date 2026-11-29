@@ -655,6 +655,33 @@ void TestCycleOrder( void )
 	Check( first == kBurst && second == kSemi && cur == kFullAuto, "cycle walk from the default Full-Auto: Burst, Semi, Full-Auto (indicator 2 -> 3 -> 1 -> 2)" );
 }
 
+// P12p: the mode of a weapon taken NEW from an armoury_entity
+void TestArmouryMode( void )
+{
+	static_assert( ArmouryMode( { kSemi, kSemi } ) == kSemi && ArmouryMode( { 3, kSemi } ) == kFullAuto, "ArmouryMode is a constant expression" );
+	Check( ArmouryMode( { kSemi, kSemi } ) == kSemi, "ArmouryMode: a Semi-only weapon (USP-like) stays Semi" );
+	Check( ArmouryMode( { kSemi | kFullAuto, kSemi } ) == kFullAuto, "ArmouryMode: Semi + Full-Auto with default Semi gives Full-Auto" );
+	Check( ArmouryMode( { kSemi | kFullAuto, kFullAuto } ) == kFullAuto && ArmouryMode( { kFullAuto, kFullAuto } ) == kFullAuto, "ArmouryMode: default Full-Auto stays Full-Auto" );
+	Check( ArmouryMode( { 7, kSemi, kBurst3 } ) == kFullAuto && ArmouryMode( { 7, kBurst, kBurst3 } ) == kFullAuto, "ArmouryMode: all three modes give Full-Auto whatever the default" );
+	Check( ArmouryMode( { kSemi | kBurst, kBurst, kBurst3 } ) == kSemi, "ArmouryMode: Semi beats Burst" );
+	Check( ArmouryMode( { kBurst, kBurst, kBurst3 } ) == kBurst, "ArmouryMode: a Burst-only weapon keeps its own default" );
+
+	bool rowsOk = true, namedOk = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		rowsOk = rowsOk && IsSupported( e.triggerModes, ArmouryMode( e.triggerModes ));
+		const TriggerMode want = ( e.weaponId == WEAPON_FAMASG2 ) ? kFullAuto : kSemi;
+		namedOk = namedOk && ArmouryMode( e.triggerModes ) == want;
+	}
+	Check( rowsOk, "ArmouryMode: every registry row gets a mode its row supports" );
+	Check( namedOk, "ArmouryMode: USP, Colt, AWP and M3 give Semi, the FAMAS gives Full-Auto" );
+
+	Sim s( { kSemi | kFullAuto, kSemi }, 1.0f, 0.0825f, 0.01f );
+	Check( s.w->GetTriggerMode() == kSemi, "ArmouryMode context: born in Semi" );
+	Check( s.w->SetTriggerMode( ArmouryMode( s.w->TriggerModeDef() )) && s.w->GetTriggerMode() == kFullAuto, "ArmouryMode context: SetTriggerMode( ArmouryMode ) is accepted and gives Full-Auto" );
+}
+
 void TestPackState( void )
 {
 	bool roundTrip = true, fits = true;
@@ -1145,6 +1172,7 @@ void TriggerSelfTest_f( void )
 	TestShootAnimLength();
 	TestBurstDef();
 	TestCycleOrder();
+	TestArmouryMode();
 	TestPackState();
 	TestIdleRule();
 	TestDecideSwitch();
