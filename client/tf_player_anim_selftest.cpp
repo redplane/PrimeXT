@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_player_anim.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/mp7.h"
+#include "weapons/p90.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
@@ -80,7 +81,7 @@ void TestSubmachineGunRow( void )
 	Check( smg && smg->hip == nullptr && smg->scoped == nullptr && smg->reloadAnim, "ForClass( SubmachineGun ) = { hip null, scoped null, reload }" );
 	Check( !strcmp( Resolve( smg, false, "mp5" ), "mp5" ) && !strcmp( Resolve( smg, true, "carbine" ), "carbine" ) && !strcmp( Resolve( smg, false, nullptr ), "" ),
 		"Resolve: a set with no hip member -> the deploy extension (scoped or not), none -> empty string" );
-	Check( SetOfId( WEAPON_MP7 ) == smg, "registry: the MP7 is a submachine gun and has the set" );
+	Check( SetOfId( WEAPON_MP7 ) == smg && SetOfId( WEAPON_P90 ) == smg, "registry: the MP7 and the P90 (P13c) are submachine guns and have the set" );
 	Check( ForClass( WeaponClass::Pistol ) == nullptr && ForClass( WeaponClass::Shotgun ) == nullptr, "SubmachineGun row: Pistol and Shotgun still have no set (regression)" );
 }
 
@@ -210,6 +211,8 @@ void TestModelSequences( void )
 	Check( AllExist( hdr, two, 2, others, 2 ), "terror.mdl: {ref,crouch} x {aim,shoot} x {onehanded,shotgun} all exist" );
 	const char *const mp5set[] = { "mp5" };
 	Check( AllExist( hdr, all3, 3, mp5set, 1 ), "terror.mdl (P13b): {ref,crouch} x {aim,shoot,reload} x mp5 all exist" );
+	const char *const carbineset[] = { "carbine" };
+	Check( AllExist( hdr, all3, 3, carbineset, 1 ), "terror.mdl (P13c): {ref,crouch} x {aim,shoot,reload} x carbine all exist" );
 	bool blends = true;
 	for( int s = 0; s < 2; s++ )
 		for( int a = 0; a < 2; a++ )

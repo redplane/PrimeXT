@@ -541,6 +541,20 @@ Multiplayer is always free-for-all deathmatch (P13a); there is no team play. `mp
 - **Animation / assets:** shoot1-3 at random, seeded by the clip count (as the FAMAS). `scripts\import-dev-assets.bat` installs 14 files (all or none): the three models, the pack's `tmp_clipout/clipin/slideback.wav` under the baked `mp5_*` names, the CS `tmp-1.wav` fire sound and dry-fire click, the select icons, the 4.6x30 HUD icon, the pistol shell and the pick-up pair.
 - **Tests:** `tf_weapons_selftest` `TestMP7`, `tf_accuracy_selftest` `TestMP7Profile`, `tf_trigger_selftest` `TestMP7Context` / `TestMP7ModelLength`, `tf_player_anim_selftest` `TestSubmachineGunRow` (+ the `mp5` sequences of `terror.mdl`), `crosshair_selftest` `TestMP7Crosshair`.
 
+## FN P90 and the 5.7x28mm ammo (P13c, tf-base-53)
+
+`weapon_p90` (code `p90`, id 23, HUD name P90, Primary slot position 7, class **submachine gun**) is a full-auto submachine gun that handles like the CS 1.6 P90 ([RGD] ReGameDLL `1f16a7f2` `wpn_p90.cpp`, `weapons.h`, `weapontype.h`; every value is cited in `game_shared/weapons/p90.h`). Its model is a third-party download (dev asset, never committed).
+
+- **Magazine:** 50 rounds, chambered round (50 + 1 after a tactical reload, 50 from empty), new ammo type `57mm` ("5.7x28mm", id 22, MaxCarry 100, box 50, `ammo_57mm`), new weapon 50 + DefaultCarry 100. Reload 3.4 s (the model's is 3.444 s). Cycle 0.066 s. Modes: Semi and Full-Auto, born in Full-Auto; no Burst. Speed penalty 5 (245 u/s).
+- **Damage:** the CS P90's 21, range modifier 0.885 per 500 units (`BULLET_PLAYER_57MM` = 18), distance 8192, no wall penetration (21 / 18 / 16 / 12 / 10 / 7 at 0 / 500 / 1000 / 2000 / 3000 / 4096 units).
+- **Accuracy:** `tf_accuracy` `kP90`, **Rifle kind with no offsets** (it has the 0.2 rest accuracy that the Shots kind lacks): spread = tier x acc, standing and ducking 0.045, moving 0.115, in the air 0.3; acc = 0.2 at rest, else min( 0.45 + shots^2 / 175, 1.0 ); decay 0.4 s then one shot per 0.0225 s, cap 15. **Deviation:** CS has a hard step above 170 u/s; TF keeps the linear speed blend (1 to 250 u/s) of every profile, as the FAMAS (R-B3). Sustained fire: the defaults, no `SustainedFor` row.
+- **Kick:** `tf_recoil::CsKickBack` with the four CS tiers (air, moving, ducking, standing).
+- **Not suppressed:** tracer from the muzzle and the muzzle light, fire sound the pack's own 4.7 s `p90-1.wav` (a long echo tail: each shot cuts the previous one on `CHAN_WEAPON`).
+- **Class and pose:** `SubmachineGun`: the deploy extension is `carbine` (`{ref,crouch}_{aim,shoot,reload}_carbine` in `terror.mdl`).
+- **Armoury:** CS item 2 (`ARMOURY_P90`) -> `weapon_p90`, appended after the MP7's row (`At( 8 )`): on `fy_dust_c11` the two item-2 displays are now kept. **Supersedes** the P12e rule that item 2 is removed.
+- **Assets:** `scripts\import-dev-assets.bat` installs 15 files (all or none); the four reload and draw sounds keep their baked `weapons\p90_*.wav` names.
+- **Tests:** `tf_weapons_selftest` `TestP90`, `tf_accuracy_selftest` `TestP90Profile`, `tf_trigger_selftest` `TestP90Context` / `TestP90ModelLength`, `tf_player_anim_selftest` (the `carbine` sequences), `crosshair_selftest` `TestP90Crosshair`.
+
 ## Player model and animation sets (P12z, tf-base-51)
 
 Every player is drawn with the Counter-Strike `terror.mdl` (a third-party dev asset, never committed: `scripts\import-dev-assets.bat` installs it as `models/player/terror/terror.mdl`; the layout is CS's because the stock engine draws `models/player/<model key>/<model key>.mdl` in multiplayer, and in single-player when `developer` is set). If the file is missing, `ClientPrecache` logs `TFPLAYERMODEL missing ... fallback=models/player.mdl` and the game keeps the HL model (no `Host_Error`). `CBasePlayer::Spawn` uses `g_pszTfPlayerModel` and body 0 (`terror.mdl` body 1 is the C4 backpack; the renderer's "force helmet" body 1 now applies only to `models/player.mdl`); `TF_ForcePlayerModelKey` keeps the `model` userinfo key at `terror` (single-player and multiplayer, no team play since P13a).

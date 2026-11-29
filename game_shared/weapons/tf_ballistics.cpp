@@ -35,6 +35,8 @@ const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_556NATO_AR10, 70, 0.98f, 8192.0f, "AR-10" },
 	// HK MP7 (P13b, [human] OQ-M2: "the same as Counter-Strike" = the CS MP5 Navy): [RGD] weapons.h:596-597 MP5N_DAMAGE 26, MP5N_RANGE_MODIFER 0.84, wpn_mp5navy.cpp:123 distance 8192 (penetration 1 is not modelled)
 	{ BULLET_PLAYER_46X30_MP7, 26, 0.84f, 8192.0f, "MP7 4.6x30" },
+	// FN P90 (P13c, [human] OQ-P2: the CS P90): [RGD] weapons.h:1564-1565 P90_DAMAGE 21, P90_RANGE_MODIFIER 0.885, wpn_p90.cpp:133 distance 8192 (penetration 1 is not modelled)
+	{ BULLET_PLAYER_57MM, 21, 0.885f, 8192.0f, "P90 5.7x28" },
 	{ BULLET_PLAYER_12GAUGE, 15, 1.0f, 3000.0f, "M3 12-gauge pellet", Falloff::Linear, 590.0f, 1969.0f, 1 },
 };
 }

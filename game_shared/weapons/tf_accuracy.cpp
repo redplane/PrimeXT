@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
+#include "weapons/p90.h"
 #include <math.h>
 
 namespace tf_accuracy
@@ -155,6 +156,22 @@ constexpr Profile kMP7 = {
 	"MP7"
 };
 
+// FN P90 (P13c). Rifle archetype with no offsets (the CS formula, [RGD] wpn_p90.cpp:73-84): air 0.3 * acc, moving 0.115 * acc, otherwise 0.045 * acc (no ducking term in CS: ducking keeps
+// the standing value); acc = 0.2 at rest (deploy and reload, :64, :182), else min( 0.45 + shots^2 / 175, 1.0 ) ([RGD] :95-98, weapons.h:1568). The decay is the P10a one
+// ([RGD] weapons.cpp:1124-1154). TF keeps P10a's linear speed blend instead of CS's hard step above 170 u/s (the FAMAS R-B3 precedent: a walking player is between
+// the tiers). Semi and Full-Auto share one cone (CS has no full-auto term). Sustained-fire accuracy: the defaults (no SustainedFor row).
+constexpr Profile kP90 = {
+	ProfileKind::Rifle,
+	{ 0.3f, 0.115f, 0.045f, 0.045f },
+	{ 0.3f, 0.115f, 0.045f, 0.045f },
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.4f, 0.0225f, 15,
+	"P90",
+	{},
+	{},
+	{ { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f }, 0.2f, 0.45f, 175.0f, 1.0f, 2 }
+};
+
 // Profile registry: one row per bullet weapon. Adding a weapon = add its Profile above and one row here.
 struct RegistryEntry { int weaponId; const Profile *profile; };
 constexpr RegistryEntry kRegistry[] = {
@@ -166,6 +183,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_AUGA2, &kAugA2 },
 	{ WEAPON_AR10, &kAR10 },
 	{ WEAPON_MP7, &kMP7 },
+	{ WEAPON_P90, &kP90 },
 };
 
 // P12u: the weapons that override the CBaseWeaponContext defaults (kDefaultSustained); one row each, the same constants as the weapon's constructor
