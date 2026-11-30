@@ -906,11 +906,7 @@ void CBasePlayer::SetAnimation( PLAYER_ANIM playerAnim )
 			pev->frame = 0;
 		}
 
-		if (!m_fSequenceLoops)
-		{
-			pev->effects |= EF_NOINTERP;
-		}
-
+		// P13h: no EF_NOINTERP on a shot: it snapped moving remote players (their origin) on every shot; the upper-body transition is a masked blend on the client
 		m_Activity = m_IdealActivity;
 
 		pev->sequence		= animDesired;
@@ -926,8 +922,7 @@ void CBasePlayer::SetAnimation( PLAYER_ANIM playerAnim )
 			break;
 		}
 		pev->frame = 0;
-		pev->effects |= EF_NOINTERP;
-		m_Activity = ACT_RELOAD;
+		m_Activity = ACT_RELOAD;	// P13h: no EF_NOINTERP at the reload start (it snapped moving remote players)
 		pev->sequence = animDesired;
 		ResetSequenceInfo( );
 		m_flTfReloadSeqSeconds = ( m_flFrameRate > 0.0f ) ? 256.0f / m_flFrameRate : 0.0f;	// P13g: the sequence length for the rate
@@ -946,6 +941,27 @@ void CBasePlayer::SetAnimation( PLAYER_ANIM playerAnim )
 		const bool holdReload = ( m_flTfReloadPoseEnd > gpGlobals->time );
 		if( m_flTfReloadPoseEnd > 0.0f && !holdReload )
 			TF_EndReloadPose( "done" );
+		if( holdReload && m_fTfReloadDucking != ducking && m_flTfReloadSeqSeconds > 0.0f )
+		{
+			// P13h: stance change during the reload: the other stance's reload sequence, same frame and rate (the pair has equal frame counts)
+			char cur[64], other[64];
+			_snprintf( cur, sizeof( cur ), "%s%s", m_fTfReloadDucking ? "crouch_reload_" : "ref_reload_", ext );
+			cur[sizeof( cur ) - 1] = 0;
+			int seq = tf_player_anim::OtherStanceReload( cur, other, sizeof( other )) ? LookupSequence( other ) : -1;
+			if( seq != -1 )
+			{
+				const float frame = pev->frame, rate = pev->framerate;
+				pev->sequence = seq;
+				ResetSequenceInfo();
+				pev->frame = frame;
+				pev->framerate = rate;
+				animDesired = seq;
+				ALERT( at_aiconsole, "TFPANIM reload stance swap seq=%s frame=%.1f rate=%.4f p=%d\n", other, frame, rate, entindex() );
+			}
+			else
+				ALERT( at_aiconsole, "TFPANIM missing seq=%s\n", other );
+			m_fTfReloadDucking = ducking;
+		}
 		if( holdReload && m_Activity == ACT_HOP && FBitSet( pev->flags, FL_ONGROUND ))
 			m_Activity = ACT_RELOAD;	// landed: the upper body is still in the reload
 		if( !holdShoot && !holdReload )
@@ -2410,6 +2426,17 @@ void CBasePlayer::PostThink()
 	SetAbsVelocity( pev->velocity );
 
 	WorldPhysic->MoveCharacter( this );
+
+	// P13h: a duck / unduck moves the origin by the hull difference in one step; clients must not interpolate it (EF_NOINTERP for one frame)
+	{
+		const bool ducking = FBitSet( pev->flags, FL_DUCKING ) != 0;
+		if( ducking != m_fTfWasDucking )
+		{
+			m_flTfSnapUntil = gpGlobals->time + 0.12f;	// EF_NOINTERP is set in StartFrame (after SV_PrepWorldFrame has cleared the old flags)
+			ALERT( at_aiconsole, "TFDUCK snap ducking=%d z=%.1f p=%d\n", ducking ? 1 : 0, pev->origin[2], entindex() );
+		}
+		m_fTfWasDucking = ducking;
+	}
 
 	// Handle Tank controlling
 	if ( m_pTank != NULL )
@@ -4797,11 +4824,21 @@ int CBasePlayer::TF_CountItemsInSlot( int iSlot, CBasePlayerItem **ppOut, int iM
 // P13g: the third-person reload pose. TF_StartReloadPose plays the reload sequence at the rate that makes it last `duration` seconds, the pose is held until then
 // (SetAnimation), TF_RetimeReloadPose re-scales the rest of it (the M3 entering its pump early) and TF_EndReloadPose ends it at once (cancel).
 //=========================================================
+// P13h: called from StartFrame for every player: the one frame of EF_NOINTERP of a duck / unduck, set where SV_PrepWorldFrame cannot clear it before the snapshot
+void CBasePlayer::TF_NetSnapFrame( void )
+{
+	// a client gets a snapshot every 1 / cl_updaterate (20 to 60 Hz), the server runs at 100 Hz: a flag for one frame is mostly missed, so it stays on for 0.12 s
+	if( gpGlobals->time >= m_flTfSnapUntil )
+		return;
+	pev->effects |= EF_NOINTERP;
+}
+
 void CBasePlayer::TF_StartReloadPose( float duration, int weaponId )
 {
 	m_flTfReloadPoseStart = gpGlobals->time;
 	m_flTfReloadPoseEnd = gpGlobals->time + duration;
 	m_iTfReloadWeapon = weaponId;
+	m_fTfReloadDucking = FBitSet( pev->flags, FL_DUCKING ) != 0;
 	m_flTfReloadSeqSeconds = 0.0f;
 	SetAnimation( PLAYER_RELOAD );
 	if ( m_Activity == ACT_RELOAD && m_flTfReloadSeqSeconds > 0.0f )

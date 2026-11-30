@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "weapons/tf_player_anim.h"
 #include "../../server/activity.h"
+#include <string.h>
 
 namespace tf_player_anim
 {
@@ -61,6 +62,23 @@ float ReloadFramerate( float sequenceSeconds, float duration )
 	if( !Finite( sequenceSeconds ) || !Finite( duration ) || sequenceSeconds <= 0.0f || duration <= 0.0f )
 		return 1.0f;
 	return ClampRate( sequenceSeconds / duration );
+}
+
+bool OtherStanceReload( const char *name, char *out, int outSize )
+{
+	static const char kRef[] = "ref_reload_", kCrouch[] = "crouch_reload_";
+	if( !name || !out || outSize < 1 )
+		return false;
+	const char *fromPrefix, *toPrefix;
+	if( strncmp( name, kRef, sizeof( kRef ) - 1 ) == 0 ) { fromPrefix = kRef; toPrefix = kCrouch; }
+	else if( strncmp( name, kCrouch, sizeof( kCrouch ) - 1 ) == 0 ) { fromPrefix = kCrouch; toPrefix = kRef; }
+	else return false;
+	const char *ext = name + strlen( fromPrefix );
+	if( !*ext || strlen( toPrefix ) + strlen( ext ) + 1 > (size_t)outSize )
+		return false;
+	strcpy( out, toPrefix );
+	strcat( out, ext );
+	return true;
 }
 
 float RetimeFramerate( float frame256, float sequenceSeconds, float remaining )

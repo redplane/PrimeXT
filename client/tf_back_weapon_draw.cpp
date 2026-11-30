@@ -58,7 +58,7 @@ model_t *ModelFor( int id )
 	if( !e )
 		return NULL;
 	char path[96];
-	snprintf( path, sizeof( path ), "models/weapons/%s/w_%s.mdl", e->code, e->code );	// TF_WEAPON_MODEL( code, "w" ) for a runtime code
+	snprintf( path, sizeof( path ), "models/weapons/%s/p_%s.mdl", e->code, e->code );	// TF_WEAPON_MODEL( code, "p" ) for a runtime code
 	int idx = 0;
 	model_t *mod = gEngfuncs.CL_LoadModel( path, &idx );
 	if( !mod || idx <= 0 )
@@ -85,15 +85,87 @@ void ClearSlot( int i )
 }
 }
 
+namespace
+{
+#ifdef TF_DEV_TESTS
+bool g_solveAll = false;			// tf_dev_backweapon_solve all: every weapon id the renderer draws on a back
+bool g_solvePending[tf_back_weapon::kMaxId + 1];
+bool g_hasOverride[tf_back_weapon::kMaxId + 1];
+tf_back_weapon::SlingRow g_override[tf_back_weapon::kMaxId + 1];
+bool g_solvedThisRun[tf_back_weapon::kMaxId + 1];
+
+void SolveCmd_f( void )
+{
+	const char *arg = gEngfuncs.Cmd_Argc() > 1 ? gEngfuncs.Cmd_Argv( 1 ) : "all";
+	if( !strcmp( arg, "all" ))
+	{
+		g_solveAll = true;
+		memset( g_solvedThisRun, 0, sizeof( g_solvedThisRun ));
+		gEngfuncs.Con_Printf( "tf_dev_backweapon_solve: every back weapon drawn will be solved once (stand still, USP in hand, view pitch 0)\n" );
+		return;
+	}
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( arg );
+	if( !e || e->weaponId < 1 || e->weaponId > tf_back_weapon::kMaxId )
+	{
+		gEngfuncs.Con_Printf( "tf_dev_backweapon_solve [all|<code>]: unknown weapon '%s'\n", arg );
+		return;
+	}
+	g_solvePending[e->weaponId] = true;
+	gEngfuncs.Con_Printf( "tf_dev_backweapon_solve: %s pending (it must be on the back, the player standing still in the reference pose)\n", e->code );
+}
+#endif
+}
+
+void TF_BackWeapon_ApplyRowOverride( int weaponId, tf_back_weapon::SlingRow &row )
+{
+#ifdef TF_DEV_TESTS
+	if( weaponId >= 1 && weaponId <= tf_back_weapon::kMaxId && g_hasOverride[weaponId] )
+		row = g_override[weaponId];
+#else
+	( void )weaponId; ( void )row;
+#endif
+}
+
+#ifdef TF_DEV_TESTS
+bool TF_BackWeapon_SolveRequested( int weaponId )
+{
+	if( weaponId < 1 || weaponId > tf_back_weapon::kMaxId )
+		return false;
+	return g_solvePending[weaponId] || ( g_solveAll && !g_solvedThisRun[weaponId] );
+}
+
+void TF_BackWeapon_SolveDone( int weaponId, const tf_back_weapon::SlingRow &row, const tf_back_fit::Metrics &m )
+{
+	g_solvePending[weaponId] = false;
+	g_solvedThisRun[weaponId] = true;
+	g_hasOverride[weaponId] = true;
+	g_override[weaponId] = row;
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( weaponId );
+	char line[512];
+	snprintf( line, sizeof( line ), "\t{ %s, %.1ff, %.1ff, %s, %.1ff },\t// %s: gapMin %.2f med %.2f p90 %.2f stock %.2f blade %.2f lean %.1f tipR %.1f stockR %.1f top-head %+.1f bottom-knee %+.1f head %+.2f arm %.2f leg %.2f relief %.2f",
+		e ? e->code : "?", row.bladeShift, row.slide, row.flipLong ? "true" : "false", row.rollDeg, e ? e->code : "?", m.gapMin, m.gapMed, m.gapP90, m.stockGapMin, m.bladeGapMin, m.leanDeg, m.tipR, m.stockR, m.topHead, m.bottomKnee, m.headClip, m.armClip, m.legClip, m.relief );
+	ALERT( at_console, "TFBACK solved id=%d %s\n", weaponId, line );
+	char path[260];
+	snprintf( path, sizeof( path ), "%s/backweapon_rows.txt", gEngfuncs.pfnGetGameDirectory() );
+	if( FILE *f = fopen( path, "ab" ))
+	{
+		fprintf( f, "%s\r\n", line );
+		fclose( f );
+	}
+}
+#endif
+
 void TF_BackWeapon_Init( void )
 {
 	// client-only: the server and the prediction are not involved
 	g_pBackWeapon = gEngfuncs.pfnRegisterVariable( "tf_backweapon", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
 	g_pBackWeaponDebug = gEngfuncs.pfnRegisterVariable( "tf_backweapon_debug", "0", FCVAR_CLIENTDLL );
+	gEngfuncs.pfnRegisterVariable( "tf_anim_debug", "0", FCVAR_CLIENTDLL );	// P13h: 1 = one TFANIMDBG line per drawn player frame
 #ifdef TF_DEV_TESTS
 	g_pDevOfs = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_ofs", "", FCVAR_CLIENTDLL );
 	g_pDevAng = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_ang", "", FCVAR_CLIENTDLL );
-	g_pDevId = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_id", "0", FCVAR_CLIENTDLL );	// P13g: the weapon id the override applies to (0 = none)
+	g_pDevId = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_id", "0", FCVAR_CLIENTDLL );
+	gEngfuncs.pfnAddCommand( "tf_dev_backweapon_solve", SolveCmd_f );	// P13h: the in-client solver	// P13g: the weapon id the override applies to (0 = none)
 #endif
 	for( int i = 0; i <= kMaxSlot; i++ )
 		ClearSlot( i );

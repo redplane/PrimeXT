@@ -101,6 +101,8 @@ typedef struct
 	// for smooth stair climbing
 	float		stairtime;
 	float		stairoldz;
+	float		stairhold;	// P13h: stair smoothing stays off until this time after a hull change
+	int		stairhull;	// P13h: hull (0 standing, 1 ducking) of the last draw, -1 unknown
 } mstudiolerp_t;
 
 // source vertex data (106 bytes here)
@@ -148,6 +150,10 @@ CStudioModelRenderer
 class CStudioModelRenderer
 {
 public:
+	// P13h: posing with the shared CStudioBoneSetup (the sling anchors, the self-test)
+	bool StudioPoseReference( model_t *mod, matrix3x4 *out, int *aimSeq, int *gaitSeq );
+	bool StudioPoseSequence0( model_t *mod, matrix3x4 *out );
+	bool StudioPoseLayers( model_t *mod, matrix3x4 *out, int aim, float aimCycle, int gait, float gaitCycle );
 	// Construction/Destruction
 	CStudioModelRenderer( void );
 	virtual ~CStudioModelRenderer( void );
@@ -205,6 +211,8 @@ private:
 	void CalculateIKLocks( CIKContext *pIK );
 	
 	// Merge cached bones with current bones for model
+	// P13h: the two-point back-weapon sling (tf_back_fit.h): the reference pose of a player model, and the per-frame root of the back weapon
+	bool StudioBackWeaponSling( cl_entity_t *back, cl_entity_t *parent, studiohdr_t *phdr, matrix3x4 *pbones, matrix3x4 &root );
 	void StudioMergeBones( matrix3x4 &transform, matrix3x4 bones[], matrix3x4 cached_bones[], model_t *pModel, model_t *pParentModel );
 
 	// Determine interpolation fraction
@@ -542,6 +550,7 @@ private:
 
 	bool			m_fShootDecal;	// disable all interpolations and bonecache
 	float			m_flViewmodelFov;	// custom fov for viewmodel
+	float		m_flTfStairIn;	// P13h: the entity z before the stair smoothing (tf_anim_debug)
 	int			m_iDrawModelType;	// various modes of rendering
 
 	// Cvars that studio model code needs to reference

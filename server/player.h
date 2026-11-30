@@ -291,6 +291,10 @@ public:
 	float m_flTfReloadPoseEnd;		// P13g: the third-person reload pose is held until this time (0 = none); not saved
 	float m_flTfReloadPoseStart, m_flTfReloadSeqSeconds;
 	int m_iTfReloadWeapon;
+	float m_flTfSnapUntil;		// P13h: EF_NOINTERP is kept on until this time (a clients snapshot rate is below the server frame rate, a one-frame flag is missed)
+	void TF_NetSnapFrame( void );
+	bool m_fTfWasDucking;		// P13h: the previous frame's FL_DUCKING (hull change -> one frame of EF_NOINTERP); not saved
+	bool m_fTfReloadDucking;	// P13h: the stance of the reload sequence now playing; not saved
 	void TF_StartReloadPose( float duration, int weaponId );
 	void TF_RetimeReloadPose( float remaining );
 	void TF_EndReloadPose( const char *why );

@@ -16,6 +16,8 @@ GNU General Public License for more details.
 #include "hud.h"
 #include "utils.h"
 #include "gl_local.h"
+#include "tf_stair_hull.h"
+#include "tf_gait_mask.h"
 #include "com_model.h"
 #include "r_studioint.h"
 #include "pm_movevars.h"
@@ -35,6 +37,7 @@ GNU General Public License for more details.
 #include "hud_sniper_scope.h"
 #include "tf_back_weapon_draw.h"
 #include "tf_back_fit.h"
+#include <vector>
 
 #define LIGHT_INTERP_UPDATE	0.1f
 #define LIGHT_INTERP_FACTOR	(1.0f / LIGHT_INTERP_UPDATE)
@@ -373,6 +376,7 @@ void CStudioModelRenderer :: StudioSetUpTransform( void )
 		if (m_iDrawModelType == DRAWSTUDIO_RUNEVENTS)
 			e = gEngfuncs.GetLocalPlayer();
 
+		m_flTfStairIn = e->origin[2];	// P13h: the state z before the smoothing (tf_anim_debug)
 		// calculate how much time has passed since the last V_CalcRefdef
 		smoothtime = bound( 0.0f, tr.time - m_pModelInstance->lerp.stairtime, 0.1f );
 		m_pModelInstance->lerp.stairtime = tr.time;
@@ -386,7 +390,22 @@ void CStudioModelRenderer :: StudioSetUpTransform( void )
 		if( !FBitSet( m_pModelInstance->info_flags, MF_INIT_SMOOTHSTAIRS ))
 		{
 			SetBits( m_pModelInstance->info_flags, MF_INIT_SMOOTHSTAIRS );
+			m_pModelInstance->lerp.stairhull = -1;
 			disable_smooth = true;
+		}
+
+		// P13h: a duck / unduck moves the origin by the hull difference (18 units); that is not a stair
+		{
+			int hull = e->curstate.usehull;
+			if( e->index == gEngfuncs.GetLocalPlayer()->index && e->player )
+				hull = gEngfuncs.pEventAPI->EV_LocalPlayerDucking() ? 1 : 0;
+			if( tf_stair::ShouldReset( m_pModelInstance->lerp.stairhull, hull, FBitSet( e->curstate.effects, EF_NOINTERP ) != 0, e->curstate.onground != -1, e->curstate.movetype ))
+				disable_smooth = true;
+			if( m_pModelInstance->lerp.stairhull != hull )
+				m_pModelInstance->lerp.stairhold = tr.time + 0.3f;	// the engine interpolates a remote player's origin over the lerp window: the 18 unit step arrives over several frames
+			if( tr.time < m_pModelInstance->lerp.stairhold )
+				disable_smooth = true;
+			m_pModelInstance->lerp.stairhull = hull;
 		}
 
 		if( disable_smooth )
@@ -435,6 +454,8 @@ void CStudioModelRenderer :: StudioSetUpTransform( void )
 
 		if( e->curstate.gaitsequence != m_pModelInstance->lerp.gaitsequence )
 		{
+			// P13h: a snap frame (EF_NOINTERP: duck / unduck, reload start) must not blend the legs from the old stance: the origin has stepped 18 units
+			if( !FBitSet( e->curstate.effects, EF_NOINTERP ))
 			AddBlendSequence( m_pModelInstance->lerp.gaitsequence, e->curstate.gaitsequence, m_pModelInstance->lerp.gaitframe, true );
 			m_pModelInstance->lerp.gaitsequence = e->curstate.gaitsequence;
 		}
@@ -793,21 +814,14 @@ void CStudioModelRenderer :: BlendSequence( Vector pos[], Vector4D q[], mstudiob
 			s = 1.0f;
 		}
 
-		if( pseqblend->gaitseq )
 		{
+			// P13h: the gait blend keeps the gait weights; an upper-body blend on a player never touches the legs (tf_gait::BlendWeights)
 			mstudiobone_t *pbones = (mstudiobone_t *)((byte *)m_pStudioHeader + m_pStudioHeader->boneindex);
-			bool copy = true;
+			float gait[MAXSTUDIOBONES];
 
-			for( int i = 0; i < m_pStudioHeader->numbones; i++)
-			{
-				if( !Q_strcmp( pbones[i].name, "Bip01 Spine" ))
-					copy = false;
-				else if( !Q_strcmp( pbones[pbones[i].parent].name, "Bip01 Pelvis" ))
-					copy = true;
-				m_flGaitBoneWeights[i] = (copy) ? 1.0f : 0.0f;
-			}
-
-			m_boneSetup.SetBoneWeights( m_flGaitBoneWeights ); // install weightlist for gait sequence
+			tf_gait::BuildGaitWeights( pbones, m_pStudioHeader->numbones, gait );
+			if( tf_gait::BlendWeights( pseqblend->gaitseq, RI->currententity->curstate.gaitsequence != 0, gait, m_pStudioHeader->numbones, m_flGaitBoneWeights ))
+				m_boneSetup.SetBoneWeights( m_flGaitBoneWeights );
 		}
 
 		m_boneSetup.AccumulatePose( pIK, pos, q, pseqblend->sequence, pseqblend->cycle, s );
@@ -1254,7 +1268,6 @@ void CStudioModelRenderer :: StudioSetupBones( void )
 		m_boneSetup.CalcBoneAdj( adj, m_pModelInstance->m_controller, e->mouth.mouthopen );
 	m_boneSetup.AccumulatePose( pIK, pos, q, e->curstate.sequence, cycle, 1.0 );
 	m_pModelInstance->lerp.frame = f;
-
 	pbones = (mstudiobone_t *)((byte *)m_pStudioHeader + m_pStudioHeader->boneindex);
 	pboneinfo = (mstudioboneinfo_t *)((byte *)m_pStudioHeader + m_pStudioHeader->boneindex + m_pStudioHeader->numbones * sizeof( mstudiobone_t ));
 
@@ -1265,16 +1278,8 @@ void CStudioModelRenderer :: StudioSetupBones( void )
 	if( e->curstate.gaitsequence != 0 )
 	{
 		float m_flGaitBoneWeights[MAXSTUDIOBONES];
-		bool copy = true;
 
-		for( int i = 0; i < m_pStudioHeader->numbones; i++)
-		{
-			if( !Q_strcmp( pbones[i].name, "Bip01 Spine" ))
-				copy = false;
-			else if( !Q_strcmp( pbones[pbones[i].parent].name, "Bip01 Pelvis" ))
-				copy = true;
-			m_flGaitBoneWeights[i] = (copy) ? 1.0f : 0.0f;
-		}
+		tf_gait::BuildGaitWeights( pbones, m_pStudioHeader->numbones, m_flGaitBoneWeights );	// P13h: by ancestry, not by bone order (the Bomb bone is upper body)
 
 		pseqdesc = (mstudioseqdesc_t *)((byte *)m_pStudioHeader + m_pStudioHeader->seqindex) + e->curstate.gaitsequence;
 		f = StudioEstimateGaitFrame( pseqdesc );
@@ -1457,6 +1462,7 @@ void CStudioModelRenderer :: StudioMergeBones( matrix3x4 &transform, matrix3x4 b
 	}
 
 	RI->currentmodel = oldmodel;
+	m_pStudioHeader = oldheader;
 	m_pStudioHeader = oldheader;
 
 	// restore the bonesetup pointers
@@ -2351,6 +2357,330 @@ AddStudioModelToDrawList
 do culling, compute bones, add meshes to list
 =================
 */
+/*
+====================
+StudioPoseReference
+
+P13h: the reference pose of a player model (standing, idle1 gait, ref_aim_onehanded upper body, default pose parameters, frame 0) with an identity root, posed with the shared
+CStudioBoneSetup. The sling anchors are found on it once per player model.
+====================
+*/
+bool CStudioModelRenderer :: StudioPoseReference( model_t *mod, matrix3x4 *out, int *aimSeq, int *gaitSeq )
+{
+	studiohdr_t *hdr = ( mod && mod->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( mod ) : NULL;
+	if( !hdr || hdr->numbones <= 0 || hdr->numbones > MAXSTUDIOBONES )
+		return false;
+
+	int aim = -1, gait = -1;
+	mstudioseqdesc_t *seqs = (mstudioseqdesc_t *)((byte *)hdr + hdr->seqindex);
+	for( int i = 0; i < hdr->numseq; i++ )
+	{
+		if( aim < 0 && !Q_stricmp( seqs[i].label, "ref_aim_onehanded" )) aim = i;
+		if( gait < 0 && !Q_stricmp( seqs[i].label, "idle1" )) gait = i;
+	}
+	if( aim < 0 || gait < 0 )
+		return false;
+	if( aimSeq ) *aimSeq = aim;
+	if( gaitSeq ) *gaitSeq = gait;
+	return StudioPoseLayers( mod, out, aim, 0.0f, gait, 0.0f );
+}
+
+// the upper body sequence at a cycle (0..1) and the gait sequence at a cycle, default pose parameters, identity root
+bool CStudioModelRenderer :: StudioPoseLayers( model_t *mod, matrix3x4 *out, int aim, float aimCycle, int gait, float gaitCycle )
+{
+	studiohdr_t *hdr = ( mod && mod->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( mod ) : NULL;
+	static Vector	pos[MAXSTUDIOBONES];
+	static Vector4D	q[MAXSTUDIOBONES];
+	float		poseparams[MAXSTUDIOPOSEPARAM];
+
+	if( !hdr || hdr->numbones <= 0 || hdr->numbones > MAXSTUDIOBONES || aim < 0 || gait < 0 || aim >= hdr->numseq || gait >= hdr->numseq )
+		return false;
+
+	studiohdr_t *oldheader = m_pStudioHeader;
+	model_t *oldmodel = RI->currentmodel;
+	RI->currentmodel = mod;	// CBaseBoneSetup::GetAnimSourceData reads RI->currentmodel and the renderer's m_pStudioHeader (StudioGetAnim)
+	m_pStudioHeader = hdr;
+	m_boneSetup.SetStudioPointers( hdr, poseparams );
+	m_boneSetup.CalcDefaultPoseParameters( poseparams );
+	m_boneSetup.SetBoneWeights( NULL );
+	m_boneSetup.UpdateRealTime( tr.time );
+	m_boneSetup.InitPose( pos, q );
+	m_boneSetup.AccumulatePose( NULL, pos, q, aim, aimCycle, 1.0f );
+
+	float gw[MAXSTUDIOBONES];
+	mstudiobone_t *pbones = (mstudiobone_t *)((byte *)hdr + hdr->boneindex);
+	tf_gait::BuildGaitWeights( pbones, hdr->numbones, gw );
+	m_boneSetup.SetBoneWeights( gw );
+	m_boneSetup.AccumulatePose( NULL, pos, q, gait, gaitCycle, 1.0f );
+	m_boneSetup.SetBoneWeights( NULL );
+
+	for( int i = 0; i < hdr->numbones; i++ )
+	{
+		matrix3x4 bm( pos[i], q[i] );
+		out[i] = ( pbones[i].parent < 0 ) ? bm : out[pbones[i].parent].ConcatTransforms( bm );
+	}
+
+	RI->currentmodel = oldmodel;
+	m_pStudioHeader = oldheader;
+	if( m_pModelInstance )
+		m_boneSetup.SetStudioPointers( oldheader, m_pModelInstance->m_poseparameter );
+	return true;
+}
+
+/*
+====================
+StudioPoseSequence0
+
+P13h: a model posed in its sequence 0, frame 0, identity root (a weapon w_ model; the self-test uses it too).
+====================
+*/
+bool CStudioModelRenderer :: StudioPoseSequence0( model_t *mod, matrix3x4 *out )
+{
+	studiohdr_t *hdr = ( mod && mod->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( mod ) : NULL;
+	static Vector	pos[MAXSTUDIOBONES];
+	static Vector4D	q[MAXSTUDIOBONES];
+	float		poseparams[MAXSTUDIOPOSEPARAM];
+
+	if( !hdr || hdr->numbones <= 0 || hdr->numbones > MAXSTUDIOBONES || hdr->numseq <= 0 )
+		return false;
+
+	studiohdr_t *oldheader = m_pStudioHeader;
+	model_t *oldmodel = RI->currentmodel;
+	RI->currentmodel = mod;
+	m_pStudioHeader = hdr;
+	m_boneSetup.SetStudioPointers( hdr, poseparams );
+	m_boneSetup.CalcDefaultPoseParameters( poseparams );
+	m_boneSetup.InitPose( pos, q );
+	m_boneSetup.AccumulatePose( NULL, pos, q, 0, 0.0f, 1.0f );
+	mstudiobone_t *pbones = (mstudiobone_t *)((byte *)hdr + hdr->boneindex);
+	for( int i = 0; i < hdr->numbones; i++ )
+	{
+		matrix3x4 bm( pos[i], q[i] );
+		out[i] = ( pbones[i].parent < 0 ) ? bm : out[pbones[i].parent].ConcatTransforms( bm );
+	}
+	RI->currentmodel = oldmodel;
+	m_pStudioHeader = oldheader;
+	if( m_pModelInstance )
+		m_boneSetup.SetStudioPointers( oldheader, m_pModelInstance->m_poseparameter );
+	return true;
+}
+
+/*
+====================
+StudioBackWeaponSling
+
+P13h: the root matrix of the back weapon from the two skin anchors of the player (tf_back_fit.h). false = use the Placement fallback (no anchors on this model, no row, no axes).
+Also runs the dev solver request (tf_dev_backweapon_solve) and the tf_backweapon_debug 4 measurement.
+====================
+*/
+bool CStudioModelRenderer :: StudioBackWeaponSling( cl_entity_t *back, cl_entity_t *parent, studiohdr_t *phdr, matrix3x4 *pbones, matrix3x4 &root )
+{
+	// the model the player is DRAWN with (StudioSetEntity: IEngineStudio.SetupPlayerModel): a separate model_t from parent->model, and the one whose animation data is valid
+	model_t *drawModel = ( parent->index >= 1 && parent->index <= gEngfuncs.GetMaxClients()) ? IEngineStudio.SetupPlayerModel( parent->index - 1 ) : parent->model;
+	if( !drawModel || drawModel->type != mod_studio )
+		return false;
+	phdr = (studiohdr_t *)IEngineStudio.Mod_Extradata( drawModel );
+	if( !phdr )
+		return false;
+
+	struct WeaponCache { bool ready; std::vector<float> own; tf_back_fit::WeaponAxes axes; };
+	static WeaponCache s_wc[tf_back_weapon::kMaxId + 1];
+	static model_t *s_model = NULL;
+	static tf_back_fit::SlingAnchors s_anchors;
+	static bool s_have = false;
+	static int s_aimSeq = -1, s_gaitSeq = -1;
+	static studiohdr_t *s_oldHdr = NULL;
+
+	if( s_model != drawModel || s_oldHdr != phdr )
+	{
+		s_model = drawModel;
+		s_oldHdr = phdr;
+		s_have = false;
+		memset( &s_anchors, 0, sizeof( s_anchors ));
+		matrix3x4 ref[MAXSTUDIOBONES];
+		if( StudioPoseReference( drawModel, ref, &s_aimSeq, &s_gaitSeq ))
+		{
+			s_anchors = tf_back_fit::FindSlingAnchors( phdr, ref, g_vecZero, 0.0f );
+			s_have = s_anchors.valid;
+		}
+			if( s_have )
+			ALERT( at_console, "TFBACK sling anchors model=%s stock=%s(%d) blade=%s(%d)\n", parent->model->name,
+				((mstudiobone_t *)((byte *)phdr + phdr->boneindex))[s_anchors.stock.bone].name, s_anchors.stock.bone,
+				((mstudiobone_t *)((byte *)phdr + phdr->boneindex))[s_anchors.blade.bone].name, s_anchors.blade.bone );
+		else
+			ALERT( at_console, "TFBACK sling anchors missing model=%s\n", parent->model->name );
+	}
+	if( !s_have )
+		return false;
+
+	const int id = tf_back_weapon::TagWeaponId( back->curstate.iuser4 );
+	const tf_back_weapon::SlingRow *table = tf_back_weapon::SlingFor( id );
+	if( !table || id < 1 || id > tf_back_weapon::kMaxId )
+		return false;
+	tf_back_weapon::SlingRow row = *table;
+	TF_BackWeapon_ApplyRowOverride( id, row );
+
+	WeaponCache &wc = s_wc[id];
+	if( !wc.ready )
+	{
+		// the model's own vertices: the gun's bones with an identity root, skinned into the model frame
+		m_pModelInstance->m_protationmatrix = matrix3x4( 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 );
+		StudioSetupBones();
+		tf_back_fit::Frame f;
+		f.o = Vector( 0, 0, 0 ); f.x = Vector( 1, 0, 0 ); f.y = Vector( 0, 1, 0 ); f.z = Vector( 0, 0, 1 );
+		wc.own.resize( 40000 * 3 );
+		const int n = tf_back_fit::SkinFrame( m_pStudioHeader, m_pModelInstance->m_pbones, f, wc.own.data(), 40000 );
+		wc.own.resize( n * 3 );
+		wc.axes = tf_back_fit::ComputeWeaponAxes( wc.own.data(), n );
+		wc.ready = true;
+		ALERT( at_console, "TFBACK sling weapon id=%d verts=%d axes=%s long=(%.2f %.2f %.2f) len=%.1f wid=%.1f thin=%.1f\n", id, n, wc.axes.valid ? "ok" : "invalid", wc.axes.l.x, wc.axes.l.y, wc.axes.l.z,
+			wc.axes.lMax - wc.axes.lMin, wc.axes.wMax - wc.axes.wMin, wc.axes.tMax - wc.axes.tMin );
+	}
+	if( !wc.axes.valid )
+		return false;
+	if( !tf_back_fit::SlingRoot( s_anchors, pbones, wc.axes, row, tf_back_fit::kGapTarget, root ))
+		return false;
+
+	const int nOwn = (int)( wc.own.size() / 3 );
+#ifdef TF_DEV_TESTS
+	// the in-client solver: the local player standing still in the reference pose (idle1, ref_aim_onehanded, not ducking)
+	if( TF_BackWeapon_SolveRequested( id ))
+	{
+		const bool local = parent->index == gEngfuncs.GetLocalPlayer()->index;
+		const bool still = parent->curstate.gaitsequence == s_gaitSeq && parent->curstate.sequence == s_aimSeq && !gEngfuncs.pEventAPI->EV_LocalPlayerDucking();
+		if( !local || !still )
+		{
+			static float s_warn = 0.0f;
+			if( tr.time - s_warn > 2.0f ) { s_warn = tr.time; ALERT( at_console, "TFBACK solve waiting: the local player must stand still in the reference pose (idle, USP in hand, view pitch 0)\n" ); }
+		}
+		else
+		{
+			tf_back_fit::PoseCtx *ctx = tf_back_fit::CreatePoseCtx( phdr, pbones, s_anchors );
+			if( ctx )
+			{
+				tf_back_fit::SolveParams sp;
+				sp.origin = parent->origin; sp.yawDeg = parent->angles.y; sp.gapTarget = tf_back_fit::kGapTarget; sp.headMargin = 4.0f; sp.kneeMargin = 2.0f;
+				tf_back_fit::Metrics m;
+				const tf_back_weapon::SlingRow solved = tf_back_fit::SolveSling( id, ctx, wc.axes, wc.own.data(), nOwn, sp, &m );
+				tf_back_fit::DestroyPoseCtx( ctx );
+				TF_BackWeapon_SolveDone( id, solved, m );
+				row = solved;
+				tf_back_fit::SlingRoot( s_anchors, pbones, wc.axes, row, tf_back_fit::kGapTarget, root );
+			}
+		}
+	}
+#endif
+	if( gEngfuncs.pfnGetCvarFloat( "tf_backweapon_debug" ) >= 4.0f )
+	{
+		static float s_dbg[65];
+		const int si = ( parent->index > 0 && parent->index < 65 ) ? parent->index : 0;
+		if( tr.time - s_dbg[si] > 1.0f )
+		{
+			s_dbg[si] = tr.time;
+			tf_back_fit::PoseCtx *ctx = tf_back_fit::CreatePoseCtx( phdr, pbones, s_anchors );
+			if( ctx )
+			{
+				const tf_back_fit::Metrics m = tf_back_fit::MeasureSling( ctx, wc.axes, wc.own.data(), nOwn, row, tf_back_fit::kGapTarget );
+				ALERT( at_console, "TFBACK sling id=%d seq=%d gait=%d gapMin=%.2f med=%.2f p90=%.2f max=%.2f contact=%.0f stockGap=%.2f bladeGap=%.2f depth=%.2f lean=%.1f tipR=%.1f stockR=%.1f topHead=%+.1f bottomKnee=%+.1f headClip=%+.2f armClip=%.2f legClip=%.2f relief=%.2f\n",
+					id, parent->curstate.sequence, parent->curstate.gaitsequence, m.gapMin, m.gapMed, m.gapP90, m.gapMax, m.contact, m.stockGapMin, m.bladeGapMin, m.depth, m.leanDeg, m.tipR, m.stockR, m.topHead, m.bottomKnee, m.headClip, m.armClip, m.legClip, m.relief );
+				tf_back_fit::DestroyPoseCtx( ctx );
+			}
+		}
+	}
+	return true;
+}
+
+
+// P13h: tf_anim_debug 1. foot = the lowest foot bone z above the floor of the current hull (origin z + hull mins z), the direct measure of sinking.
+static void TF_AnimDebugLine( studiohdr_t *hdr, matrix3x4 *bones, cl_entity_t *e, float zState, const mstudioblendseq_t *blends, const mstudiolerp_t *lerp, int level, bool maskedUpper )
+{
+	static float s_sec = 0.0f;
+	static int s_lines = 0;
+	const float now = gEngfuncs.GetClientTime();
+	if( (int)now != (int)s_sec ) { s_sec = now; s_lines = 0; }
+	if( s_lines++ >= 200 || !hdr )
+		return;
+	const bool local = e->index == gEngfuncs.GetLocalPlayer()->index;
+	const int phull = local ? ( gEngfuncs.pEventAPI->EV_LocalPlayerDucking() ? 1 : 0 ) : -1;
+	const int hull = e->curstate.usehull;
+	const float minsZ = ( local ? phull : hull ) ? -18.0f : -36.0f;
+	float foot = 9999.0f;
+	Vector lf = g_vecZero, rf = g_vecZero;
+	mstudiobone_t *pb = (mstudiobone_t *)((byte *)hdr + hdr->boneindex);
+	for( int i = 0; i < hdr->numbones; i++ )
+	{
+		const bool l = !Q_stricmp( pb[i].name, "Bip01 L Foot" ), r = !Q_stricmp( pb[i].name, "Bip01 R Foot" );
+		if( l || r )
+		{
+			foot = Q_min( foot, bones[i].GetOrigin().z );
+			( l ? lf : rf ) = bones[i].GetOrigin() - e->origin;
+		}
+	}
+	mstudioseqdesc_t *seqs = (mstudioseqdesc_t *)((byte *)hdr + hdr->seqindex);
+	const int sq = e->curstate.sequence, gs = e->curstate.gaitsequence;
+	char extra[768];
+	extra[0] = 0;
+	if( level >= 2 && blends && lerp )
+	{
+		// level 2: the drawn gait frame, the upper-body sequence, the active fading blends, the leg bones relative to the pelvis and their change since the previous drawn frame
+		static Vector s_prev[65][5];
+		static bool s_have[65];
+		static float s_lastT[65];
+		int pel = -1, idx[5] = { -1, -1, -1, -1, -1 };
+		for( int i = 0; i < hdr->numbones; i++ )
+		{
+			if( !Q_stricmp( pb[i].name, "Bip01 Pelvis" )) pel = i;
+			else if( !Q_stricmp( pb[i].name, "Bip01 L Calf" )) idx[0] = i;
+			else if( !Q_stricmp( pb[i].name, "Bip01 R Calf" )) idx[1] = i;
+			else if( !Q_stricmp( pb[i].name, "Bip01 L Foot" )) idx[2] = i;
+			else if( !Q_stricmp( pb[i].name, "Bip01 R Foot" )) idx[3] = i;
+			else if( !Q_stricmp( pb[i].name, "Bip01 L Thigh" )) idx[4] = i;
+		}
+		char bl[256];
+		bl[0] = 0;
+		int nb = 0;
+		for( int i = 0; i < MAX_SEQBLENDS; i++ )
+		{
+			const mstudioblendseq_t *b = &blends[i];
+			if( b->blendtime && b->fadeout > 0.0f && b->blendtime + b->fadeout > tr.time && b->sequence >= 0 && b->sequence < hdr->numseq )
+			{
+				const float sw = 1.0f - ( tr.time - b->blendtime ) / b->fadeout;
+				char one[64];
+				_snprintf( one, sizeof( one ), " [%s:%.2f %s%s]", seqs[b->sequence].label, sw, b->gaitseq ? "gait" : "upper", ( !b->gaitseq && !maskedUpper ) ? "+legs" : "" );
+				one[sizeof( one ) - 1] = 0;
+				if( strlen( bl ) + strlen( one ) < sizeof( bl ))
+					strcat( bl, one );
+				nb++;
+			}
+		}
+		Vector cur[5];
+		float dmax = 0.0f;
+		char legs[200];
+		legs[0] = 0;
+		if( pel >= 0 )
+		{
+			for( int k = 0; k < 5; k++ )
+				cur[k] = idx[k] >= 0 ? bones[idx[k]].GetOrigin() - bones[pel].GetOrigin() : g_vecZero;
+			const int ei = ( e->index > 0 && e->index < 65 ) ? e->index : 0;
+			if( s_have[ei] && now - s_lastT[ei] < 0.5f )
+				for( int k = 0; k < 5; k++ )
+					dmax = Q_max( dmax, ( cur[k] - s_prev[ei][k] ).Length());
+			for( int k = 0; k < 5; k++ ) s_prev[ei][k] = cur[k];
+			s_have[ei] = true;
+			s_lastT[ei] = now;
+			_snprintf( legs, sizeof( legs ), "(%.1f %.1f %.1f)(%.1f %.1f %.1f)(%.1f %.1f %.1f)(%.1f %.1f %.1f)", cur[0].x, cur[0].y, cur[0].z, cur[1].x, cur[1].y, cur[1].z, cur[2].x, cur[2].y, cur[2].z, cur[3].x, cur[3].y, cur[3].z );
+			legs[sizeof( legs ) - 1] = 0;
+		}
+		_snprintf( extra, sizeof( extra ), " org=(%.1f %.1f) gaitframe=%.1f upper=%s:%.1f blends=%d%s legs=%s dlegs=%.2f", e->origin.x, e->origin.y, lerp->gaitframe,
+			( lerp->sequence >= 0 && lerp->sequence < hdr->numseq ) ? seqs[lerp->sequence].label : "?", lerp->frame, nb, bl, legs, dmax );
+		extra[sizeof( extra ) - 1] = 0;
+	}
+	ALERT( at_console, "TFANIMDBG t=%.3f ent=%d local=%d z_state=%.2f z_drawn=%.2f stair=%.2f hull=%d phull=%d noint=%d seq=%s:%.1f gait=%s:%.1f rate=%.4f foot=%.2f lf=(%.1f %.1f %.1f) rf=(%.1f %.1f %.1f) eff=%d%s\n",
+		now, e->index, local ? 1 : 0, zState, e->origin[2], e->origin[2] - zState, hull, phull, FBitSet( e->curstate.effects, EF_NOINTERP ) ? 1 : 0,
+		( sq >= 0 && sq < hdr->numseq ) ? seqs[sq].label : "?", e->curstate.frame, ( gs >= 0 && gs < hdr->numseq ) ? seqs[gs].label : "?", e->curstate.fuser1,
+		e->curstate.framerate, foot - ( e->origin[2] + minsZ ), lf.x, lf.y, lf.z, rf.x, rf.y, rf.z, e->curstate.effects, extra );
+}
+
 void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool update )
 {
 	if( !StudioSetEntity( e ))
@@ -2415,10 +2745,18 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 					if( s_anchorBone < 0 || s_anchorBone >= phdr->numbones )
 						return;
 
+					matrix3x4 slingRoot;
+					if( StudioBackWeaponSling( RI->currententity, parent, phdr, inst->m_pbones, slingRoot ))
+					{
+						m_pModelInstance->m_protationmatrix = slingRoot;	// P13h: the two-point sling follows the bending torso
+					}
+					else
+					{
 					float ofs[3], ang[3];
 					TF_BackWeapon_GetPlacement( RI->currententity, ofs, ang );
 					matrix3x4 placement( Vector( ofs[0], ofs[1], ofs[2] ), Vector( ang[0], ang[1], ang[2] ), Vector( 1.0f, 1.0f, 1.0f ));
 					m_pModelInstance->m_protationmatrix = inst->m_pbones[s_anchorBone].ConcatTransforms( placement );
+					}
 					if( gEngfuncs.pfnGetCvarFloat( "tf_backweapon_debug" ) >= 2.0f )
 					{
 						static float s_dbgTime = 0.0f;
@@ -2550,6 +2888,10 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 			}
 		}
 		else StudioSetupBones( );
+
+		// P13h: tf_anim_debug 1: one line per drawn player frame (the crouch-to-stand regression instrument)
+		if( RI->currententity->player && RI->currentmodel && gEngfuncs.pfnGetCvarFloat( "tf_anim_debug" ) >= 1.0f )
+			TF_AnimDebugLine( m_pStudioHeader, m_pModelInstance->m_pbones, RI->currententity, m_flTfStairIn, m_pModelInstance->m_seqblend, &m_pModelInstance->lerp, (int)gEngfuncs.pfnGetCvarFloat( "tf_anim_debug" ), true );
 
 		// calc attachments only once per frame
 		StudioCalcAttachments( m_pModelInstance->m_pbones );
