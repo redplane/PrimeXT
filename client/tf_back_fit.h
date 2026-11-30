@@ -38,7 +38,7 @@ Result Measure( const float *body3, int nBody, const float *weapon3, int nWeapon
 // body vertices (those whose bone has armMask set: the right arm) that fall inside its axis-aligned box and how deep the worst one goes.
 // P13g: the body surface rasterised from the skinned TRIANGLES (a 0.5 unit (y, z) grid keeping the back-most x of each cell): terror.mdl is low-poly, a vertex grid misses the surface.
 struct Surface { std::map<std::pair<int, int>, float> cells; };
-void BuildSurface( const studiohdr_t *hdr, const float *skinned3, int nSkinned, int bodypart, Surface &out );	// skinned3 = SkinPlayerFrame( hdr, ..., bodypart ) output
+void BuildSurface( const studiohdr_t *hdr, const float *skinned3, int nSkinned, int bodypart, Surface &out, const unsigned char *boneMask = nullptr, const int *vertBone = nullptr );	// skinned3 = SkinPlayerFrame( hdr, ..., bodypart ) output
 struct SurfaceFit { bool valid; float gapMin, gapMed, gapP90, gapMax, contact; };
 SurfaceFit MeasureSurface( const Surface &surf, const float *weapon3, int nWeapon, float bandLowZ, float bandHighZ );	// per footprint cell, inner face = the weapon's largest x; band = z limits
 
@@ -82,37 +82,63 @@ Frame TorsoFrame( const SlingAnchors &a, const matrix3x4 bones[] );
 struct WeaponAxes { Vector l, w, t; float lMin, lMax, wMin, wMax, tMin, tMax; bool valid; };
 WeaponAxes ComputeWeaponAxes( const float *own3, int n );
 
-// The root matrix of the weapon model (model space -> world) for these bones: the per-frame placement. false when the anchors or the axes are invalid.
-bool SlingRoot( const SlingAnchors &a, const matrix3x4 bones[], const WeaponAxes &w, const tf_back_weapon::SlingRow &row, float gapTarget, matrix3x4 &root );
-
 // P90 of the inner-face height variation of the gun alone (own frame, 0.5 unit cells in (l, w)); faceMin: the inner face is the t minimum side.
 float Relief( const WeaponAxes &w, const float *own3, int n, bool faceMin );
 
-struct PoseCtx;		// the posed body: skinned in the torso frame, its surface, the limits
+// ---- P13i: the probe rest ----
+// The gun pivots at the stock anchor and tilts about its width axis to rest on the outermost of the cached skin probes (torso and clavicle skin under its footprint), every frame.
+struct Probe { int bone; Vector local; };
+constexpr int kMaxProbes = 256;
+constexpr float kGapTarget = 0.5f;
+struct Rest
+{
+	bool valid;
+	float theta;		// radians, the tilt about the width axis
+	float standoff;		// units along the gun's normal from the stock anchor line
+	float gapA, gapB;	// the gaps of the highest probe in the stock half and in the muzzle half
+	Vector contactA, contactB;
+	int nUnder;
+};
+// The torso-frame pose of the gun for a row: where the stock end is and which way the long axis leans. false for invalid anchors, axes or row.
+bool SlingGeometry( const SlingAnchors &a, const matrix3x4 bones[], const WeaponAxes &w, const tf_back_weapon::SlingRow2 &row, Vector &pivot, Vector &dir0, Vector &normal0, Vector &widthAxis, float &lean );
+int BuildProbes( const studiohdr_t *body, const matrix3x4 refBones[], const SlingAnchors &a, const WeaponAxes &w, const tf_back_weapon::SlingRow2 &row, Probe *out, int maxOut );
+Rest RestOnProbes( const SlingAnchors &a, const matrix3x4 bones[], const WeaponAxes &w, const tf_back_weapon::SlingRow2 &row, const Probe *p, int n, float gapTarget );
+// The root matrix of the weapon model (model space -> world): tilt theta about the width axis, `standoff` along the gun's normal.
+bool SlingRoot2( const SlingAnchors &a, const matrix3x4 bones[], const WeaponAxes &w, const tf_back_weapon::SlingRow2 &row, float theta, float standoff, matrix3x4 &root );
+
+struct PoseCtx;		// the posed body: skinned in the torso frame, its surfaces, the limits
 struct Metrics
 {
 	bool valid;
-	float gapMin, gapMed, gapP90, gapMax, contact;	// over the footprint between the hip and the shoulder + 2
-	float stockGapMin, bladeGapMin;			// the nearest gap over the stock band (hip - 8 .. hip + 4) and the blade band (shoulder - 10 .. shoulder + 2)
-	float depth, leanDeg, tipR, stockR, topHead, bottomKnee;
-	float headClip, armClip, legClip;		// headClip: minus the deepest head vertex inside the gun's box (>= -0.5 passes); armClip, legClip: the deepest arm / leg vertex inside it
-	float relief;
+	float gapMin, gapMed, gapP90, gapMax;		// over the footprint on the torso and clavicle skin
+	float contactA, contactB;			// the nearest gap in the stock half and in the muzzle half of the footprint
+	float depth, leanDeg, tipR, stockR, stockT, theta, topHead, bottomKnee;
+	float headClip, armClip, legClip;		// headClip: minus the deepest head vertex inside the gun's box; armClip, legClip: the deepest arm / leg vertex inside it
+	float relief, thin, length;
 };
 
 struct SolveParams
 {
-	Vector origin;
-	float yawDeg;
 	float gapTarget;	// kGapTarget
-	float headMargin;	// the gun's top <= head top + headMargin
-	float kneeMargin;	// the gun's bottom >= knee + kneeMargin
 };
-constexpr float kGapTarget = 0.5f;
 
 PoseCtx *CreatePoseCtx( const studiohdr_t *body, const matrix3x4 bones[], const SlingAnchors &a );	// nullptr on failure
 void DestroyPoseCtx( PoseCtx *ctx );
-// The placement of the row on this pose, measured. m.valid false when the footprint does not touch the body surface.
-Metrics MeasureSling( const PoseCtx *ctx, const WeaponAxes &w, const float *own3, int n, const tf_back_weapon::SlingRow &row, float gapTarget );
-// The in-client solver: searches flipLong, roll, bladeShift and slide on the reference pose. Always returns a row; `out` (optional) gets its metrics.
-tf_back_weapon::SlingRow SolveSling( int weaponId, const PoseCtx *ctx, const WeaponAxes &w, const float *own3, int n, const SolveParams &params, Metrics *out );
+// The gun placed by the row with the probe rest on this pose, measured. m.valid false when the footprint does not touch the body surface.
+Metrics MeasurePlaced( const PoseCtx *ctx, const WeaponAxes &w, const float *own3, int n, const tf_back_weapon::SlingRow2 &row, const Probe *probes, int nProbes, float gapTarget );
+
+// The section 3.4 criteria (P13i I5). `hard` = penetration, flat, arms, head, stock, muzzle, legs; `snug` = contacts, median, P90, max. Messages name the first failing criterion.
+bool MeetsHard( const Metrics &m, bool crouched, const char **why );
+bool MeetsSnug( const Metrics &m, const char **why );
+
+struct SolveReport
+{
+	bool feasible;
+	float worstP90, worstMed, worstMax, worstGapMin;
+	int poseCount, failedPose;
+	const char *why;
+};
+// The in-client solver: searches tipR, slide, flipLong and rollTrim, every candidate evaluated with the probe rest in every pose. ref = the reference pose bones (probe source).
+tf_back_weapon::SlingRow2 SolveSling2( int weaponId, const studiohdr_t *body, const matrix3x4 refBones[], const SlingAnchors &a, PoseCtx *const *poses, const bool *crouched, int nPoses,
+	const WeaponAxes &w, const float *own3, int n, const SolveParams &params, SolveReport &report );
 }

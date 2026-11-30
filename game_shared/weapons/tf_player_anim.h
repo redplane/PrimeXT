@@ -42,6 +42,9 @@ const char *Resolve( const AnimSet *set, bool scopedAim, const char *deployExt )
 enum class Gait : unsigned char { Idle, Walk, Run, CrouchIdle, CrouchMove, Jump, LongJump };
 // airborneJump: 0 none, 1 hop (ACT_HOP), 2 leap (ACT_LEAP); it wins over everything else.
 Gait PickGait( bool ducking, float speed2d, int airborneJump );
+// P13i: the walk / run switch with hysteresis: run above kRunEnter, or above kRunLeave when the previous gait was Run (no flicker for a steady speed in between).
+constexpr float kRunEnter = 150.0f, kRunLeave = 120.0f;
+Gait PickGaitHysteresis( bool ducking, float speed2d, int airborneJump, Gait previous );
 int GaitActivity( Gait g );	// ACT_IDLE, ACT_WALK, ACT_RUN, ACT_CROUCHIDLE, ACT_CROUCH, ACT_HOP, ACT_LEAP
 
 // The yaw column byte for blending[1]: 255 - clamp( yaw / kTorsoYawRange * 128 + 127, 0, 255 ) (CS's mapping).

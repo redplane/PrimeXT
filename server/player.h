@@ -18,6 +18,7 @@
 
 #include "pm_materials.h"
 #include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_player_anim.h"
 
 
 #define PLAYER_FATAL_FALL_SPEED	1024	// approx 60 feet
@@ -291,6 +292,7 @@ public:
 	float m_flTfReloadPoseEnd;		// P13g: the third-person reload pose is held until this time (0 = none); not saved
 	float m_flTfReloadPoseStart, m_flTfReloadSeqSeconds;
 	int m_iTfReloadWeapon;
+	tf_player_anim::Gait m_tfLastGait;	// P13i: the gait of the previous SetAnimation (walk / run hysteresis); Idle (0) after a spawn; not saved
 	float m_flTfSnapUntil;		// P13h: EF_NOINTERP is kept on until this time (a clients snapshot rate is below the server frame rate, a one-frame flag is missed)
 	void TF_NetSnapFrame( void );
 	bool m_fTfWasDucking;		// P13h: the previous frame's FL_DUCKING (hull change -> one frame of EF_NOINTERP); not saved

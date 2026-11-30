@@ -111,6 +111,17 @@ Gait PickGait( bool ducking, float speed2d, int airborneJump )
 	return speed2d > 0.0f ? Gait::Walk : Gait::Idle;
 }
 
+Gait PickGaitHysteresis( bool ducking, float speed2d, int airborneJump, Gait previous )
+{
+	if( airborneJump != 0 || ducking )
+		return PickGait( ducking, speed2d, airborneJump );
+	if( speed2d > kRunEnter || ( previous == Gait::Run && speed2d > kRunLeave ))
+		return Gait::Run;
+	if( speed2d > 0.0f )
+		return Gait::Walk;
+	return Gait::Idle;
+}
+
 int GaitActivity( Gait g )
 {
 	switch( g )

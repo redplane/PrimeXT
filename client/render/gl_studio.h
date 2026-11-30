@@ -33,6 +33,9 @@ GNU General Public License for more details.
 #include "tbnfile.h"
 #include "studio_material.h"
 #include <stdint.h>
+#include <vector>
+#include <string>
+#include "tf_back_fit.h"
 
 #define EVENT_CLIENT	5000		// less than this value it's a server-side studio events
 #define MAX_MODEL_MESHES	(MAXSTUDIOBODYPARTS * MAXSTUDIOMODELS)
@@ -153,7 +156,8 @@ public:
 	// P13h: posing with the shared CStudioBoneSetup (the sling anchors, the self-test)
 	bool StudioPoseReference( model_t *mod, matrix3x4 *out, int *aimSeq, int *gaitSeq );
 	bool StudioPoseSequence0( model_t *mod, matrix3x4 *out );
-	bool StudioPoseLayers( model_t *mod, matrix3x4 *out, int aim, float aimCycle, int gait, float gaitCycle );
+	bool StudioPoseLayers( model_t *mod, matrix3x4 *out, int aim, float aimCycle, int gait, float gaitCycle, float pitchParam = 0.5f );
+	bool StudioBuildPoseSet( model_t *mod, const tf_back_fit::SlingAnchors &a, std::vector<tf_back_fit::PoseCtx *> &out, std::vector<char> &crouched, std::vector<std::string> *names );
 	// Construction/Destruction
 	CStudioModelRenderer( void );
 	virtual ~CStudioModelRenderer( void );

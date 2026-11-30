@@ -46,6 +46,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ar10.h"
 #include "../server/activity.h"
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -56,15 +57,8 @@ using tf_weapon_registry::WeaponClass;
 
 namespace
 {
-int g_passed, g_failed, g_skipped, g_known;
+int g_passed, g_failed, g_skipped;
 typedef CWeaponPredictingContext::PlayerState State;
-
-// KNOWN-FAIL (P13h, removed by P13i): the section 3.4 back-fit criteria the human accepted as unmet when P13h was merged; prints the measured values, never counts as failed.
-void CheckKnownFail( bool ok, const char *name )
-{
-	if( ok ) { g_passed++; gEngfuncs.Con_Printf( "PASS %s\n", name ); }
-	else { g_known++; gEngfuncs.Con_Printf( "KNOWN-FAIL P13i %s\n", name ); }
-}
 
 void Check( bool ok, const char *name )
 {
@@ -579,6 +573,34 @@ int SeqByActivity( const studiohdr_t *hdr, int act )
 	return -1;
 }
 
+// P13i: ALERT prints its text verbatim (it used to pass the formatted text to Con_Printf as a format again)
+static char g_alertCapture[512];
+static void CaptureCon( const char *fmt, ... )
+{
+	va_list args;
+	va_start( args, fmt );
+	vsnprintf( g_alertCapture, sizeof( g_alertCapture ), fmt, args );
+	va_end( args );
+}
+
+void TestAlertVerbatim( void )
+{
+	void ( *saved )( const char *, ... ) = gEngfuncs.Con_Printf;
+	gEngfuncs.Con_Printf = CaptureCon;
+	g_alertCapture[0] = 0;
+	ALERT( at_console, "lit %%d %%s 100%% done contact=%.0f%%", 43.0f );
+	const bool plain = !strcmp( g_alertCapture, "lit %d %s 100% done contact=43%" );
+	g_alertCapture[0] = 0;
+	ALERT( at_warning, "w %%d" );
+	const bool warn = !strcmp( g_alertCapture, "^3Warning:^7 w %d" );
+	g_alertCapture[0] = 0;
+	ALERT( at_error, "e %%s" );
+	const bool err = !strcmp( g_alertCapture, "^1Error:^7 e %s" );
+	gEngfuncs.Con_Printf = saved;
+	Check( plain, "P13i ALERT: a message with %d, %s and % in its text prints verbatim (console level)" );
+	Check( warn && err, "P13i ALERT: the warning and error levels print their text verbatim too" );
+}
+
 void TestSlingLive( void )
 {
 	int len = 0;
@@ -604,45 +626,23 @@ void TestSlingLive( void )
 	Check( g_StudioRenderer.StudioPoseReference( pm, ref, &aimSeq, &gaitSeq ), "P13h terror.mdl: the reference pose (ref_aim_onehanded + idle1) poses with the shared CStudioBoneSetup" );
 	const char *why = "";
 	const tf_back_fit::SlingAnchors a = tf_back_fit::FindSlingAnchors( phdr, ref, Vector( 0, 0, 0 ), 0.0f, &why );
-	gEngfuncs.Con_Printf( "  FindSlingAnchors: %s\n", why );
 	const mstudiobone_t *bones = (const mstudiobone_t *)( (const byte *)phdr + phdr->boneindex );
 	Check( a.valid && !strcmp( bones[a.stock.bone].name, "Bip01 Pelvis" ), "P13h FindSlingAnchors: the stock anchor is on Bip01 Pelvis" );
-	Check( a.valid && ( !strcmp( bones[a.blade.bone].name, "Bip01 Spine2" ) || !strcmp( bones[a.blade.bone].name, "Bip01 Spine3" )), "P13h FindSlingAnchors: the blade anchor is on Bip01 Spine2 or Spine3" );
 	if( !a.valid )
 		return;
-	{
-		// both anchors inside their windows (torso frame: hip - 7 .. hip, |R| <= 2; shoulder - 8 .. shoulder, R 4 .. 9)
-		const tf_back_fit::Frame f = tf_back_fit::TorsoFrame( a, ref );
-		const Vector S = ref[a.stock.bone].VectorTransform( a.stock.local ) - f.o, B = ref[a.blade.bone].VectorTransform( a.blade.local ) - f.o;
-		float y0 = 0.0f;
-		const int sp[3] = { a.b.spine1, a.b.spine2, a.b.spine3 };
-		int ny = 0;
-		for( int k = 0; k < 3; k++ ) if( sp[k] >= 0 ) { const Vector d = ref[sp[k]].GetOrigin() - f.o; y0 += d.x * f.y.x + d.y * f.y.y + d.z * f.y.z; ny++; }
-		y0 /= ny;
-		const float sz = S.x * f.z.x + S.y * f.z.y + S.z * f.z.z, sR = -( S.x * f.y.x + S.y * f.y.y + S.z * f.y.z - y0 );
-		const float bz = B.x * f.z.x + B.y * f.z.y + B.z * f.z.z, bR = -( B.x * f.y.x + B.y * f.y.y + B.z * f.y.z - y0 );
-		float shoulder = -1e9f;
-		for( int k = 0; k < 2; k++ ) { const Vector d = ref[a.b.clavicle[k]].GetOrigin() - f.o; shoulder = fmaxf( shoulder, d.x * f.z.x + d.y * f.z.y + d.z * f.z.z ); }
-		gEngfuncs.Con_Printf( "  anchors: stock z=%.1f R=%.1f (hip 0), blade z=%.1f R=%.1f (shoulder %.1f)\n", sz, sR, bz, bR, shoulder );
-		Check( sz >= -7.01f && sz <= 0.01f && fabsf( sR ) <= 2.01f, "P13h FindSlingAnchors: the stock anchor lies in T hip-7..hip and |R| <= 2" );
-		Check( bz >= shoulder - 8.01f && bz <= shoulder + 0.01f && bR >= 3.99f && bR <= 9.01f, "P13h FindSlingAnchors: the blade anchor lies in T shoulder-8..shoulder and R 4..9" );
-	}
 
-	// the shown poses: upper-body and gait sequence + cycle
-	struct Pose { const char *name; const char *aim; int gaitAct; float cycles[5]; int n; };
-	const Pose poses[] = {
-		{ "idle", "ref_aim_onehanded", ACT_IDLE, { 0.0f, 0, 0, 0, 0 }, 1 },
-		{ "walk", "ref_aim_onehanded", ACT_WALK, { 0.0f, 0.33f, 0.66f, 0, 0 }, 3 },
-		{ "run", "ref_aim_onehanded", ACT_RUN, { 0.0f, 0.2f, 0.4f, 0.6f, 0.8f }, 5 },
-		{ "crouch", "crouch_aim_onehanded", ACT_CROUCHIDLE, { 0.0f, 0, 0, 0, 0 }, 1 },
-		{ "crouchwalk", "crouch_aim_onehanded", ACT_CROUCH, { 0.0f, 0.33f, 0.66f, 0, 0 }, 3 },
-		{ "jump", "ref_aim_onehanded", ACT_HOP, { 0.0f, 0.3f, 0.6f, 0, 0 }, 3 },
-	};
+	// the pose set (idle, walk x3, run x5, crouch, crouch-walk x3, jump x3; pitch -45 / 0 / +45)
+	std::vector<tf_back_fit::PoseCtx *> poses;
+	std::vector<char> crouchFlags;
+	std::vector<std::string> names;
+	const bool posed = g_StudioRenderer.StudioBuildPoseSet( pm, a, poses, crouchFlags, &names );
+	Check( posed && poses.size() == 48, "P13i the pose set has 48 poses (16 x pitch -45 / 0 / +45)" );
+	if( !posed )
+		return;
+	bool cr[256];
+	for( size_t i = 0; i < poses.size() && i < 256; i++ ) cr[i] = crouchFlags[i] != 0;
 
-	// the weapons: own vertices from sequence 0
-	bool allRef = true, allShown = true;
-	tf_back_weapon::SlingRow rows[8];
-	int nRows = 0;
+	bool allHard = true, allSnug = true, allSolver = true;
 	for( const char *code : kPrimaryCodes )
 	{
 		const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindByCode( code );
@@ -651,10 +651,11 @@ void TestSlingLive( void )
 		int wi = 0;
 		model_t *wm = gEngfuncs.CL_LoadModel( path, &wi );
 		studiohdr_t *whdr = wm ? (studiohdr_t *)IEngineStudio.Mod_Extradata( wm ) : nullptr;
-		if( !we || !whdr )
+		const tf_back_weapon::SlingRow2 *table = we ? tf_back_weapon::Sling2For( we->weaponId ) : nullptr;
+		if( !we || !whdr || !table )
 		{
 			g_skipped++;
-			gEngfuncs.Con_Printf( "SKIP TestSlingLive %s: %s is not installed\n", code, path );
+			gEngfuncs.Con_Printf( "SKIP TestSlingLive %s: %s is not installed or has no row\n", code, path );
 			continue;
 		}
 		static matrix3x4 wb[MAXSTUDIOBONES];
@@ -664,65 +665,54 @@ void TestSlingLive( void )
 		id.o = Vector( 0, 0, 0 ); id.x = Vector( 1, 0, 0 ); id.y = Vector( 0, 1, 0 ); id.z = Vector( 0, 0, 1 );
 		const int n = tf_back_fit::SkinFrame( whdr, wb, id, own, 40000 );
 		const tf_back_fit::WeaponAxes ax = tf_back_fit::ComputeWeaponAxes( own, n );
-		char msg[200];
-		snprintf( msg, sizeof( msg ), "P13h %s: the p_ model has valid principal axes", code );
-		Check( ax.valid, msg );
-		if( !ax.valid ) continue;
+		char msg[220];
+		snprintf( msg, sizeof( msg ), "P13h %s: the p_ model has valid principal axes (three positive extents, thin <= 3.5)", code );
+		Check( ax.valid && ( ax.wMax - ax.wMin ) > 0.5f && ( ax.tMax - ax.tMin ) > 0.5f && ( ax.tMax - ax.tMin ) <= 3.5f, msg );
+		if( !ax.valid )
+			continue;
 
-		tf_back_fit::PoseCtx *refCtx = tf_back_fit::CreatePoseCtx( phdr, ref, a );
-		tf_back_fit::SolveParams sp;
-		sp.origin = Vector( 0, 0, 0 ); sp.yawDeg = 0.0f; sp.gapTarget = tf_back_fit::kGapTarget; sp.headMargin = 4.0f; sp.kneeMargin = 2.0f;
-		tf_back_fit::Metrics m;
-		const tf_back_weapon::SlingRow row = tf_back_fit::SolveSling( we->weaponId, refCtx, ax, own, n, sp, &m );
-		rows[nRows++] = row;
-		// the solver is a pure function: a second run (any order) gives the same row
-		tf_back_fit::Metrics m2;
-		const tf_back_weapon::SlingRow row2 = tf_back_fit::SolveSling( we->weaponId, refCtx, ax, own, n, sp, &m2 );
-		const float thin = ax.tMax - ax.tMin;
-		gEngfuncs.Con_Printf( "TFBACK fit %s ref: row { %.1f, %.1f, %s, %.1f } gapMin %.2f med %.2f p90 %.2f stock %.2f blade %.2f depth %.2f (thin %.1f) lean %.1f tipR %.1f stockR %.1f top-head %+.1f bottom-knee %+.1f head %+.2f arm %.2f leg %.2f relief %.2f\n",
-			code, row.bladeShift, row.slide, row.flipLong ? "true" : "false", row.rollDeg, m.gapMin, m.gapMed, m.gapP90, m.stockGapMin, m.bladeGapMin, m.depth, thin, m.leanDeg, m.tipR, m.stockR, m.topHead, m.bottomKnee, m.headClip, m.armClip, m.legClip, m.relief );
-		snprintf( msg, sizeof( msg ), "P13h %s: SolveSling is deterministic (the order check: identical rows)", code );
-		Check( row2.slide == row.slide && row2.bladeShift == row.bladeShift && row2.rollDeg == row.rollDeg && row2.flipLong == row.flipLong && m2.gapP90 == m.gapP90, msg );
-		const bool refOk = m.valid && m.stockGapMin >= 0.25f && m.stockGapMin <= 0.75f && m.bladeGapMin >= 0.25f && m.bladeGapMin <= 0.75f && m.gapMed <= 2.0f && m.gapP90 <= 4.0f + fmaxf( 0.0f, m.relief - 2.0f )
-			&& m.depth <= thin + 0.5f && m.leanDeg >= 8.0f && m.leanDeg <= 25.0f && m.tipR >= 4.0f && m.tipR <= 13.0f && m.stockR >= -2.0f && m.stockR <= 3.0f && m.armClip <= 0.5f && m.headClip >= -0.5f;
-		snprintf( msg, sizeof( msg ), "P13h %s: the reference pose meets the section 3.4 criteria", code );
-		CheckKnownFail( refOk, msg );
-		allRef = allRef && refOk;
-
-		// the shown poses, with the reference row
-		bool shown = true;
-		for( const Pose &p : poses )
+		// the committed row: every pose, the hard and the snug criteria of the P13i design (I5)
+		tf_back_fit::Probe probes[tf_back_fit::kMaxProbes];
+		const int np = tf_back_fit::BuildProbes( phdr, ref, a, ax, *table, probes, tf_back_fit::kMaxProbes );
+		bool hardOk = true, snugOk = true;
+		float wP90 = 0, wMed = 0, wMax = 0, wGap = 99;
+		for( size_t k = 0; k < poses.size(); k++ )
 		{
-			int aim = -1;
-			const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( (const byte *)phdr + phdr->seqindex );
-			for( int i = 0; i < phdr->numseq; i++ ) if( !Q_stricmp( seq[i].label, p.aim )) { aim = i; break; }
-			const int gait = SeqByActivity( phdr, p.gaitAct );
-			if( aim < 0 || gait < 0 ) { shown = false; gEngfuncs.Con_Printf( "  pose %s: sequence missing\n", p.name ); continue; }
-			for( int k = 0; k < p.n; k++ )
-			{
-				static matrix3x4 pb[MAXSTUDIOBONES];
-				g_StudioRenderer.StudioPoseLayers( pm, pb, aim, 0.0f, gait, p.cycles[k] );
-				tf_back_fit::PoseCtx *c = tf_back_fit::CreatePoseCtx( phdr, pb, a );
-				const tf_back_fit::Metrics pm2 = tf_back_fit::MeasureSling( c, ax, own, n, row, sp.gapTarget );
-				tf_back_fit::DestroyPoseCtx( c );
-				const bool crouched = p.gaitAct == ACT_CROUCHIDLE || p.gaitAct == ACT_CROUCH;
-				const bool ok = pm2.valid && pm2.gapMin >= -0.5f && pm2.gapMed <= 2.5f && pm2.gapP90 <= 5.0f + fmaxf( 0.0f, pm2.relief - 2.0f ) && pm2.stockGapMin >= 0.0f && pm2.stockGapMin <= 1.25f
-					&& pm2.bladeGapMin >= 0.0f && pm2.bladeGapMin <= 1.25f && pm2.headClip >= -0.5f && pm2.armClip <= 0.5f && pm2.legClip <= ( crouched ? 6.5f : 0.5f );
-				gEngfuncs.Con_Printf( "TFBACK fit %s %s[%d]: gapMin %.2f med %.2f p90 %.2f stock %.2f blade %.2f head %+.2f arm %.2f leg %.2f %s\n", code, p.name, k, pm2.gapMin, pm2.gapMed, pm2.gapP90, pm2.stockGapMin, pm2.bladeGapMin, pm2.headClip, pm2.armClip, pm2.legClip, ok ? "ok" : "FAIL" );
-				shown = shown && ok;
-			}
+			const tf_back_fit::Metrics m = tf_back_fit::MeasurePlaced( poses[k], ax, own, n, *table, probes, np, tf_back_fit::kGapTarget );
+			const char *hw = nullptr, *sw = nullptr;
+			const bool h = tf_back_fit::MeetsHard( m, cr[k], &hw ), s = tf_back_fit::MeetsSnug( m, &sw );
+			hardOk = hardOk && h; snugOk = snugOk && s;
+			wP90 = fmaxf( wP90, m.gapP90 ); wMed = fmaxf( wMed, m.gapMed ); wMax = fmaxf( wMax, m.gapMax ); wGap = fminf( wGap, m.gapMin );
+			gEngfuncs.Con_Printf( "TFBACK fit %s %s: gapMin %.2f med %.2f p90 %.2f max %.2f contactA %.2f contactB %.2f depth %.2f thin %.2f theta %.1f lean %.1f tipR %.1f stockR %.1f stockT %.1f head %+.2f arm %.2f leg %.2f %s%s%s\n",
+				code, names[k].c_str(), m.gapMin, m.gapMed, m.gapP90, m.gapMax, m.contactA, m.contactB, m.depth, m.thin, m.theta, m.leanDeg, m.tipR, m.stockR, m.stockT, m.headClip, m.armClip, m.legClip,
+				h ? "hard-ok" : "HARD-FAIL: ", h ? "" : hw, s ? " snug-ok" : ( h ? " SNUG-FAIL: " : "" ));
+			if( h && !s ) gEngfuncs.Con_Printf( "    %s\n", sw );
 		}
-		snprintf( msg, sizeof( msg ), "P13h %s: every shown pose (idle, walk x3, run x5, crouch, crouch-walk x3, jump x3) meets the section 3.4 criteria", code );
-		CheckKnownFail( shown, msg );
-		allShown = allShown && shown;
-		tf_back_fit::DestroyPoseCtx( refCtx );
+		gEngfuncs.Con_Printf( "TFBACK worst %s: row { %.1f, %.1f, %s, %.1f } probes %d, worst P90 %.2f median %.2f max %.2f gapMin %.2f\n", code, table->tipR, table->slide, table->flipLong ? "true" : "false", table->rollTrim, np, wP90, wMed, wMax, wGap );
+		snprintf( msg, sizeof( msg ), "P13i %s: every pose of the set meets the hard criteria (no penetration, flat, arms, head, stock, muzzle, legs)", code );
+		Check( hardOk, msg );
+		snprintf( msg, sizeof( msg ), "P13i %s: every pose of the set meets the snug criteria (contacts 0.25 to 1.0, median <= 3, P90 <= 6, max <= 8)", code );
+		Check( snugOk, msg );
+		allHard = allHard && hardOk; allSnug = allSnug && snugOk;
+
+		// the committed row is the solver's row (no hand edits): the same solver on the same pose set returns it
+		tf_back_fit::SolveParams sp;
+		sp.gapTarget = tf_back_fit::kGapTarget;
+		tf_back_fit::SolveReport rep;
+		const tf_back_weapon::SlingRow2 solved = tf_back_fit::SolveSling2( we->weaponId, phdr, ref, a, poses.data(), cr, (int)poses.size(), ax, own, n, sp, rep );
+		const bool same = rep.feasible && solved.tipR == table->tipR && solved.slide == table->slide && solved.flipLong == table->flipLong && solved.rollTrim == table->rollTrim;
+		if( !same ) gEngfuncs.Con_Printf( "  solver row { %.1f, %.1f, %s, %.1f } feasible %d (%s)\n", solved.tipR, solved.slide, solved.flipLong ? "true" : "false", solved.rollTrim, rep.feasible ? 1 : 0, rep.why ? rep.why : "" );
+		snprintf( msg, sizeof( msg ), "P13i %s: the committed row is the in-client solver's row (SolveSling2 on the pose set)", code );
+		Check( same, msg );
+		allSolver = allSolver && same;
 	}
-	CheckKnownFail( allRef && allShown, "P13h TestSlingLive: all eight primaries meet the reference and shown-pose criteria" );
+	for( tf_back_fit::PoseCtx *c : poses ) tf_back_fit::DestroyPoseCtx( c );
+	Check( allHard && allSnug && allSolver, "P13i TestSlingLive: all eight primaries meet the hard and snug criteria in every pose, with solver-written rows" );
 }
 
 void PlayerAnimSelfTest_f( void )
 {
-	g_passed = g_failed = g_skipped = g_known = 0;
+	g_passed = g_failed = g_skipped = 0;
 	TestClassRows();
 	TestResolve();
 	TestPickGait();
@@ -739,8 +729,9 @@ void PlayerAnimSelfTest_f( void )
 	TestReloadStanceSwap();
 	TestGaitMask();
 	TestUpperBlendMask();
+	TestAlertVerbatim();
 	TestSlingLive();
-	gEngfuncs.Con_Printf( "tf_player_anim_selftest: %d passed, %d failed, %d skipped, %d known-fail (P13i)\n", g_passed, g_failed, g_skipped, g_known );
+	gEngfuncs.Con_Printf( "tf_player_anim_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }
 }
 

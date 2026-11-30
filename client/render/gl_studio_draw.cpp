@@ -37,6 +37,7 @@ GNU General Public License for more details.
 #include "hud_sniper_scope.h"
 #include "tf_back_weapon_draw.h"
 #include "tf_back_fit.h"
+#include "weapons/tf_player_anim.h"
 #include <vector>
 
 #define LIGHT_INTERP_UPDATE	0.1f
@@ -2386,7 +2387,7 @@ bool CStudioModelRenderer :: StudioPoseReference( model_t *mod, matrix3x4 *out, 
 }
 
 // the upper body sequence at a cycle (0..1) and the gait sequence at a cycle, default pose parameters, identity root
-bool CStudioModelRenderer :: StudioPoseLayers( model_t *mod, matrix3x4 *out, int aim, float aimCycle, int gait, float gaitCycle )
+bool CStudioModelRenderer :: StudioPoseLayers( model_t *mod, matrix3x4 *out, int aim, float aimCycle, int gait, float gaitCycle, float pitchParam )
 {
 	studiohdr_t *hdr = ( mod && mod->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( mod ) : NULL;
 	static Vector	pos[MAXSTUDIOBONES];
@@ -2402,6 +2403,7 @@ bool CStudioModelRenderer :: StudioPoseLayers( model_t *mod, matrix3x4 *out, int
 	m_pStudioHeader = hdr;
 	m_boneSetup.SetStudioPointers( hdr, poseparams );
 	m_boneSetup.CalcDefaultPoseParameters( poseparams );
+	poseparams[0] = pitchParam;	// P13i: the view pitch (0 and 1 are the extremes)
 	m_boneSetup.SetBoneWeights( NULL );
 	m_boneSetup.UpdateRealTime( tr.time );
 	m_boneSetup.InitPose( pos, q );
@@ -2467,10 +2469,68 @@ bool CStudioModelRenderer :: StudioPoseSequence0( model_t *mod, matrix3x4 *out )
 
 /*
 ====================
+StudioBuildPoseSet
+
+P13i: the pose set of the criteria and of the solver, posed with the shared CStudioBoneSetup: idle, walk x3, run x5, crouch, crouch-walk x3, jump x3, each with the view pitch
+at -45, 0 and +45 (the pose parameter 0 at its extremes), the USP (onehanded) in hand. One PoseCtx per pose; the caller destroys them.
+====================
+*/
+bool CStudioModelRenderer :: StudioBuildPoseSet( model_t *mod, const tf_back_fit::SlingAnchors &a, std::vector<tf_back_fit::PoseCtx *> &out, std::vector<char> &crouched, std::vector<std::string> *names )
+{
+	studiohdr_t *hdr = ( mod && mod->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( mod ) : NULL;
+	if( !hdr || !a.valid )
+		return false;
+	struct PoseDef { const char *name; const char *aim; tf_player_anim::Gait gait; int n; float cyc[5]; bool crouch; };
+	static const PoseDef defs[] = {
+		{ "idle", "ref_aim_onehanded", tf_player_anim::Gait::Idle, 1, { 0.0f, 0, 0, 0, 0 }, false },
+		{ "walk", "ref_aim_onehanded", tf_player_anim::Gait::Walk, 3, { 0.0f, 0.33f, 0.66f, 0, 0 }, false },
+		{ "run", "ref_aim_onehanded", tf_player_anim::Gait::Run, 5, { 0.0f, 0.2f, 0.4f, 0.6f, 0.8f }, false },
+		{ "crouch", "crouch_aim_onehanded", tf_player_anim::Gait::CrouchIdle, 1, { 0.0f, 0, 0, 0, 0 }, true },
+		{ "crouchwalk", "crouch_aim_onehanded", tf_player_anim::Gait::CrouchMove, 3, { 0.0f, 0.33f, 0.66f, 0, 0 }, true },
+		{ "jump", "ref_aim_onehanded", tf_player_anim::Gait::Jump, 3, { 0.0f, 0.3f, 0.6f, 0, 0 }, false },
+	};
+	static const float pitches[3] = { 0.0f, 0.5f, 1.0f };
+	static const char *const pitchNames[3] = { "pitch-45", "pitch0", "pitch+45" };
+	mstudioseqdesc_t *seqs = (mstudioseqdesc_t *)((byte *)hdr + hdr->seqindex);
+	for( int pi = 0; pi < 3; pi++ )
+		for( const PoseDef &d : defs )
+		{
+			int aim = -1, gait = -1;
+			const int act = tf_player_anim::GaitActivity( d.gait );
+			for( int i = 0; i < hdr->numseq; i++ )
+			{
+				if( aim < 0 && !Q_stricmp( seqs[i].label, d.aim )) aim = i;
+				if( gait < 0 && seqs[i].activity == act ) gait = i;
+			}
+			if( aim < 0 || gait < 0 )
+				return false;
+			for( int k = 0; k < d.n; k++ )
+			{
+				matrix3x4 pb[MAXSTUDIOBONES];
+				if( !StudioPoseLayers( mod, pb, aim, 0.0f, gait, d.cyc[k], pitches[pi] ))
+					return false;
+				tf_back_fit::PoseCtx *c = tf_back_fit::CreatePoseCtx( hdr, pb, a );
+				if( !c )
+					return false;
+				out.push_back( c );
+				crouched.push_back( d.crouch ? 1 : 0 );
+				if( names )
+				{
+					char nm[48];
+					Q_snprintf( nm, sizeof( nm ), "%s[%d] %s", d.name, k, pitchNames[pi] );
+					names->push_back( nm );
+				}
+			}
+		}
+	return true;
+}
+
+/*
+====================
 StudioBackWeaponSling
 
-P13h: the root matrix of the back weapon from the two skin anchors of the player (tf_back_fit.h). false = use the Placement fallback (no anchors on this model, no row, no axes).
-Also runs the dev solver request (tf_dev_backweapon_solve) and the tf_backweapon_debug 4 measurement.
+P13i: the root matrix of the back weapon: pivot at the stock anchor, tilt about the width axis so it rests on the live skin probes (tf_back_fit.h RestOnProbes), smoothed over 0.05 s.
+false = use the Placement fallback (no anchors on this model, no row, no axes). Also runs the dev solver request (tf_dev_backweapon_solve) and the tf_backweapon_debug 4 measurement.
 ====================
 */
 bool CStudioModelRenderer :: StudioBackWeaponSling( cl_entity_t *back, cl_entity_t *parent, studiohdr_t *phdr, matrix3x4 *pbones, matrix3x4 &root )
@@ -2483,13 +2543,14 @@ bool CStudioModelRenderer :: StudioBackWeaponSling( cl_entity_t *back, cl_entity
 	if( !phdr )
 		return false;
 
-	struct WeaponCache { bool ready; std::vector<float> own; tf_back_fit::WeaponAxes axes; };
+	struct WeaponCache { bool ready; std::vector<float> own; tf_back_fit::WeaponAxes axes; std::vector<tf_back_fit::Probe> probes; float key[4]; int keyFlip; };
 	static WeaponCache s_wc[tf_back_weapon::kMaxId + 1];
 	static model_t *s_model = NULL;
 	static tf_back_fit::SlingAnchors s_anchors;
+	static matrix3x4 s_ref[MAXSTUDIOBONES];
 	static bool s_have = false;
-	static int s_aimSeq = -1, s_gaitSeq = -1;
 	static studiohdr_t *s_oldHdr = NULL;
+	static float s_theta[65][tf_back_weapon::kMaxId + 1], s_stand[65][tf_back_weapon::kMaxId + 1], s_stamp[65][tf_back_weapon::kMaxId + 1];
 
 	if( s_model != drawModel || s_oldHdr != phdr )
 	{
@@ -2497,27 +2558,27 @@ bool CStudioModelRenderer :: StudioBackWeaponSling( cl_entity_t *back, cl_entity
 		s_oldHdr = phdr;
 		s_have = false;
 		memset( &s_anchors, 0, sizeof( s_anchors ));
-		matrix3x4 ref[MAXSTUDIOBONES];
-		if( StudioPoseReference( drawModel, ref, &s_aimSeq, &s_gaitSeq ))
+		for( int i = 0; i <= tf_back_weapon::kMaxId; i++ ) { s_wc[i].probes.clear(); s_wc[i].key[0] = -99.0f; }
+		memset( s_stamp, 0, sizeof( s_stamp ));
+		int aimSeq = -1, gaitSeq = -1;
+		if( StudioPoseReference( drawModel, s_ref, &aimSeq, &gaitSeq ))
 		{
-			s_anchors = tf_back_fit::FindSlingAnchors( phdr, ref, g_vecZero, 0.0f );
+			s_anchors = tf_back_fit::FindSlingAnchors( phdr, s_ref, g_vecZero, 0.0f );
 			s_have = s_anchors.valid;
 		}
-			if( s_have )
-			ALERT( at_console, "TFBACK sling anchors model=%s stock=%s(%d) blade=%s(%d)\n", parent->model->name,
-				((mstudiobone_t *)((byte *)phdr + phdr->boneindex))[s_anchors.stock.bone].name, s_anchors.stock.bone,
-				((mstudiobone_t *)((byte *)phdr + phdr->boneindex))[s_anchors.blade.bone].name, s_anchors.blade.bone );
+		if( s_have )
+			ALERT( at_console, "TFBACK sling anchors model=%s stock=%s(%d)\n", drawModel->name, ((mstudiobone_t *)((byte *)phdr + phdr->boneindex))[s_anchors.stock.bone].name, s_anchors.stock.bone );
 		else
-			ALERT( at_console, "TFBACK sling anchors missing model=%s\n", parent->model->name );
+			ALERT( at_console, "TFBACK sling anchors missing model=%s\n", drawModel->name );
 	}
 	if( !s_have )
 		return false;
 
 	const int id = tf_back_weapon::TagWeaponId( back->curstate.iuser4 );
-	const tf_back_weapon::SlingRow *table = tf_back_weapon::SlingFor( id );
+	const tf_back_weapon::SlingRow2 *table = tf_back_weapon::Sling2For( id );
 	if( !table || id < 1 || id > tf_back_weapon::kMaxId )
 		return false;
-	tf_back_weapon::SlingRow row = *table;
+	tf_back_weapon::SlingRow2 row = *table;
 	TF_BackWeapon_ApplyRowOverride( id, row );
 
 	WeaponCache &wc = s_wc[id];
@@ -2533,56 +2594,84 @@ bool CStudioModelRenderer :: StudioBackWeaponSling( cl_entity_t *back, cl_entity
 		wc.own.resize( n * 3 );
 		wc.axes = tf_back_fit::ComputeWeaponAxes( wc.own.data(), n );
 		wc.ready = true;
+		wc.key[0] = -99.0f;
 		ALERT( at_console, "TFBACK sling weapon id=%d verts=%d axes=%s long=(%.2f %.2f %.2f) len=%.1f wid=%.1f thin=%.1f\n", id, n, wc.axes.valid ? "ok" : "invalid", wc.axes.l.x, wc.axes.l.y, wc.axes.l.z,
 			wc.axes.lMax - wc.axes.lMin, wc.axes.wMax - wc.axes.wMin, wc.axes.tMax - wc.axes.tMin );
 	}
 	if( !wc.axes.valid )
 		return false;
-	if( !tf_back_fit::SlingRoot( s_anchors, pbones, wc.axes, row, tf_back_fit::kGapTarget, root ))
-		return false;
-
 	const int nOwn = (int)( wc.own.size() / 3 );
+
 #ifdef TF_DEV_TESTS
-	// the in-client solver: the local player standing still in the reference pose (idle1, ref_aim_onehanded, not ducking)
+	// the in-client solver: the pose set is posed here, the player need not act it out
 	if( TF_BackWeapon_SolveRequested( id ))
 	{
-		const bool local = parent->index == gEngfuncs.GetLocalPlayer()->index;
-		const bool still = parent->curstate.gaitsequence == s_gaitSeq && parent->curstate.sequence == s_aimSeq && !gEngfuncs.pEventAPI->EV_LocalPlayerDucking();
-		if( !local || !still )
+		std::vector<tf_back_fit::PoseCtx *> poses;
+		std::vector<char> crouchFlags;
+		std::vector<std::string> names;
+		if( StudioBuildPoseSet( drawModel, s_anchors, poses, crouchFlags, &names ))
 		{
-			static float s_warn = 0.0f;
-			if( tr.time - s_warn > 2.0f ) { s_warn = tr.time; ALERT( at_console, "TFBACK solve waiting: the local player must stand still in the reference pose (idle, USP in hand, view pitch 0)\n" ); }
+			bool cr[256];
+			for( size_t i = 0; i < poses.size() && i < 256; i++ ) cr[i] = crouchFlags[i] != 0;
+			tf_back_fit::SolveParams sp;
+			sp.gapTarget = tf_back_fit::kGapTarget;
+			tf_back_fit::SolveReport rep;
+			const tf_back_weapon::SlingRow2 solved = tf_back_fit::SolveSling2( id, phdr, s_ref, s_anchors, poses.data(), cr, (int)poses.size(), wc.axes, wc.own.data(), nOwn, sp, rep );
+			TF_BackWeapon_SolveDone( id, solved, rep );
+			row = solved;
 		}
 		else
-		{
-			tf_back_fit::PoseCtx *ctx = tf_back_fit::CreatePoseCtx( phdr, pbones, s_anchors );
-			if( ctx )
-			{
-				tf_back_fit::SolveParams sp;
-				sp.origin = parent->origin; sp.yawDeg = parent->angles.y; sp.gapTarget = tf_back_fit::kGapTarget; sp.headMargin = 4.0f; sp.kneeMargin = 2.0f;
-				tf_back_fit::Metrics m;
-				const tf_back_weapon::SlingRow solved = tf_back_fit::SolveSling( id, ctx, wc.axes, wc.own.data(), nOwn, sp, &m );
-				tf_back_fit::DestroyPoseCtx( ctx );
-				TF_BackWeapon_SolveDone( id, solved, m );
-				row = solved;
-				tf_back_fit::SlingRoot( s_anchors, pbones, wc.axes, row, tf_back_fit::kGapTarget, root );
-			}
-		}
+			ALERT( at_console, "TFBACK solve: the pose set could not be posed (missing sequences?)\n" );
+		for( tf_back_fit::PoseCtx *c : poses ) tf_back_fit::DestroyPoseCtx( c );
+		wc.key[0] = -99.0f;
 	}
 #endif
+
+	if( wc.key[0] != row.tipR || wc.key[1] != row.slide || wc.key[2] != row.rollTrim || wc.keyFlip != ( row.flipLong ? 1 : 0 ) || wc.probes.empty())
+	{
+		tf_back_fit::Probe tmp[tf_back_fit::kMaxProbes];
+		const int np = tf_back_fit::BuildProbes( phdr, s_ref, s_anchors, wc.axes, row, tmp, tf_back_fit::kMaxProbes );
+		wc.probes.assign( tmp, tmp + np );
+		wc.key[0] = row.tipR; wc.key[1] = row.slide; wc.key[2] = row.rollTrim; wc.keyFlip = row.flipLong ? 1 : 0;
+		ALERT( at_console, "TFBACK sling probes id=%d count=%d\n", id, np );
+	}
+	if( wc.probes.empty())
+		return false;
+
+	const tf_back_fit::Rest rest = tf_back_fit::RestOnProbes( s_anchors, pbones, wc.axes, row, wc.probes.data(), (int)wc.probes.size(), tf_back_fit::kGapTarget );
+	if( !rest.valid )
+		return false;
+	// smoothing: theta and the standoff are low-passed per player slot and weapon (time constant 0.05 s), reset after a gap
+	const int si = ( parent->index > 0 && parent->index < 65 ) ? parent->index : 0;
+	float theta = rest.theta, stand = rest.standoff;
+	{
+		const float dt = tr.time - s_stamp[si][id];
+		if( s_stamp[si][id] > 0.0f && dt > 0.0f && dt < 0.5f )
+		{
+			const float k = 1.0f - expf( -dt / 0.05f );
+			theta = s_theta[si][id] + k * ( rest.theta - s_theta[si][id] );
+			stand = s_stand[si][id] + k * ( rest.standoff - s_stand[si][id] );
+		}
+		if( dt != 0.0f || s_stamp[si][id] == 0.0f )
+		{
+			s_theta[si][id] = theta; s_stand[si][id] = stand; s_stamp[si][id] = tr.time;
+		}
+	}
+	if( !tf_back_fit::SlingRoot2( s_anchors, pbones, wc.axes, row, theta, stand, root ))
+		return false;
+
 	if( gEngfuncs.pfnGetCvarFloat( "tf_backweapon_debug" ) >= 4.0f )
 	{
 		static float s_dbg[65];
-		const int si = ( parent->index > 0 && parent->index < 65 ) ? parent->index : 0;
 		if( tr.time - s_dbg[si] > 1.0f )
 		{
 			s_dbg[si] = tr.time;
 			tf_back_fit::PoseCtx *ctx = tf_back_fit::CreatePoseCtx( phdr, pbones, s_anchors );
 			if( ctx )
 			{
-				const tf_back_fit::Metrics m = tf_back_fit::MeasureSling( ctx, wc.axes, wc.own.data(), nOwn, row, tf_back_fit::kGapTarget );
-				ALERT( at_console, "TFBACK sling id=%d seq=%d gait=%d gapMin=%.2f med=%.2f p90=%.2f max=%.2f contact=%.0f stockGap=%.2f bladeGap=%.2f depth=%.2f lean=%.1f tipR=%.1f stockR=%.1f topHead=%+.1f bottomKnee=%+.1f headClip=%+.2f armClip=%.2f legClip=%.2f relief=%.2f\n",
-					id, parent->curstate.sequence, parent->curstate.gaitsequence, m.gapMin, m.gapMed, m.gapP90, m.gapMax, m.contact, m.stockGapMin, m.bladeGapMin, m.depth, m.leanDeg, m.tipR, m.stockR, m.topHead, m.bottomKnee, m.headClip, m.armClip, m.legClip, m.relief );
+				const tf_back_fit::Metrics m = tf_back_fit::MeasurePlaced( ctx, wc.axes, wc.own.data(), nOwn, row, wc.probes.data(), (int)wc.probes.size(), tf_back_fit::kGapTarget );
+				ALERT( at_console, "TFBACK sling id=%d seq=%d gait=%d gapMin=%.2f med=%.2f p90=%.2f max=%.2f contactA=%.2f contactB=%.2f depth=%.2f thin=%.2f theta=%.1f lean=%.1f tipR=%.1f stockR=%.1f stockT=%.1f headClip=%+.2f armClip=%.2f legClip=%.2f\n",
+					id, parent->curstate.sequence, parent->curstate.gaitsequence, m.gapMin, m.gapMed, m.gapP90, m.gapMax, m.contactA, m.contactB, m.depth, m.thin, m.theta, m.leanDeg, m.tipR, m.stockR, m.stockT, m.headClip, m.armClip, m.legClip );
 				tf_back_fit::DestroyPoseCtx( ctx );
 			}
 		}

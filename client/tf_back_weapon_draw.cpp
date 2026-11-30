@@ -91,7 +91,7 @@ namespace
 bool g_solveAll = false;			// tf_dev_backweapon_solve all: every weapon id the renderer draws on a back
 bool g_solvePending[tf_back_weapon::kMaxId + 1];
 bool g_hasOverride[tf_back_weapon::kMaxId + 1];
-tf_back_weapon::SlingRow g_override[tf_back_weapon::kMaxId + 1];
+tf_back_weapon::SlingRow2 g_override[tf_back_weapon::kMaxId + 1];
 bool g_solvedThisRun[tf_back_weapon::kMaxId + 1];
 
 void SolveCmd_f( void )
@@ -116,7 +116,7 @@ void SolveCmd_f( void )
 #endif
 }
 
-void TF_BackWeapon_ApplyRowOverride( int weaponId, tf_back_weapon::SlingRow &row )
+void TF_BackWeapon_ApplyRowOverride( int weaponId, tf_back_weapon::SlingRow2 &row )
 {
 #ifdef TF_DEV_TESTS
 	if( weaponId >= 1 && weaponId <= tf_back_weapon::kMaxId && g_hasOverride[weaponId] )
@@ -134,7 +134,7 @@ bool TF_BackWeapon_SolveRequested( int weaponId )
 	return g_solvePending[weaponId] || ( g_solveAll && !g_solvedThisRun[weaponId] );
 }
 
-void TF_BackWeapon_SolveDone( int weaponId, const tf_back_weapon::SlingRow &row, const tf_back_fit::Metrics &m )
+void TF_BackWeapon_SolveDone( int weaponId, const tf_back_weapon::SlingRow2 &row, const tf_back_fit::SolveReport &rep )
 {
 	g_solvePending[weaponId] = false;
 	g_solvedThisRun[weaponId] = true;
@@ -142,8 +142,9 @@ void TF_BackWeapon_SolveDone( int weaponId, const tf_back_weapon::SlingRow &row,
 	g_override[weaponId] = row;
 	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( weaponId );
 	char line[512];
-	snprintf( line, sizeof( line ), "\t{ %s, %.1ff, %.1ff, %s, %.1ff },\t// %s: gapMin %.2f med %.2f p90 %.2f stock %.2f blade %.2f lean %.1f tipR %.1f stockR %.1f top-head %+.1f bottom-knee %+.1f head %+.2f arm %.2f leg %.2f relief %.2f",
-		e ? e->code : "?", row.bladeShift, row.slide, row.flipLong ? "true" : "false", row.rollDeg, e ? e->code : "?", m.gapMin, m.gapMed, m.gapP90, m.stockGapMin, m.bladeGapMin, m.leanDeg, m.tipR, m.stockR, m.topHead, m.bottomKnee, m.headClip, m.armClip, m.legClip, m.relief );
+	snprintf( line, sizeof( line ), "	{ %s, %.1ff, %.1ff, %s, %.1ff },	// %s: %s, %d poses, worst P90 %.2f, median %.2f, max %.2f, gapMin %.2f%s",
+		e ? e->code : "?", row.tipR, row.slide, row.flipLong ? "true" : "false", row.rollTrim, e ? e->code : "?", rep.feasible ? "feasible" : "INFEASIBLE", rep.poseCount, rep.worstP90, rep.worstMed, rep.worstMax, rep.worstGapMin,
+		rep.feasible ? "" : rep.why );
 	ALERT( at_console, "TFBACK solved id=%d %s\n", weaponId, line );
 	char path[260];
 	snprintf( path, sizeof( path ), "%s/backweapon_rows.txt", gEngfuncs.pfnGetGameDirectory() );

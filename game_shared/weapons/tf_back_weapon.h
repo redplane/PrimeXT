@@ -45,19 +45,19 @@ bool HasOwnPlacement( int weaponId );		// true when the weapon has its own row (
 int PlacementCount( void );
 const Placement &PlacementAt( int index );
 
-// P13h: the two-point sling. Per weapon the small corrections on top of the body anchors (client/tf_back_fit.h FindSlingAnchors): the gun's inner face lies along the line from
-// the stock anchor (a skin point of the pelvis, the butt) to the blade anchor (a skin point of the upper back), recomputed every frame from the live bones.
-struct SlingRow
+// P13i: the back weapon rests on the live skin (probe rest, client/tf_back_fit.h). Per weapon the row the in-client solver writes (tf_dev_backweapon_solve):
+struct SlingRow2
 {
-	int weaponId;		// 0 = the default row
-	float bladeShift;	// units along the body's right direction moved off the blade anchor (<= 0 = toward the spine): the arm clearance
-	float slide;		// units along the S->B line: the stock end sits this far from the stock anchor (the head and knee rules)
-	bool flipLong;		// true: the other end of the model's long axis is the stock end (the narrower end is the muzzle by default)
-	float rollDeg;		// roll about the S->B line (0, or about 180 to turn the other face to the back)
+	int weaponId;
+	float tipR;		// the muzzle end's distance to the right of the spine line, in the torso frame (units; kTipRMin..kTipRMax)
+	float slide;		// units along the torso axis the stock end is moved from the stock anchor
+	bool flipLong;		// true: the other end of the model's long axis is the stock end
+	float rollTrim;		// degrees of roll about the long axis, -kRollTrimMax..kRollTrimMax (corrects the model's own asymmetry only)
 };
-const SlingRow *SlingFor( int weaponId );	// nullptr when the weapon has no row
-int SlingCount( void );
-const SlingRow &SlingAt( int index );
+constexpr float kTipRDefault = 8.0f, kTipRMax = 9.0f, kTipRMin = 3.0f, kRollTrimMax = 10.0f;
+const SlingRow2 *Sling2For( int weaponId );	// nullptr when the weapon has no row
+int Sling2Count( void );
+const SlingRow2 &Sling2At( int index );
 
 // The bone the model hangs on: the first of these found in the player model. terror.mdl has "Bomb" (the C4 backpack, child of "Bip01 Spine2"); models/player.mdl has "Bip01 Spine".
 constexpr int kAnchorBoneCount = 3;

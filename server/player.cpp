@@ -974,7 +974,7 @@ void CBasePlayer::SetAnimation( PLAYER_ANIM playerAnim )
 	}
 
 	// P12z: the legs (gait): the CS gaits are idle1, walk, run, crouchrun, crouch_idle, jump, longjump
-	pev->gaitsequence = LookupActivity( tf_player_anim::GaitActivity( tf_player_anim::PickGait( ducking, speed, airborne )));
+	pev->gaitsequence = LookupActivity( tf_player_anim::GaitActivity( m_tfLastGait = tf_player_anim::PickGaitHysteresis( ducking, speed, airborne, m_tfLastGait )));
 
 	// Already using the desired animation?
 	if (pev->sequence == animDesired)
