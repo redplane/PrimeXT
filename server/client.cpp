@@ -35,6 +35,7 @@
 #include "game.h"
 #include "tf_item_push_server.h"
 #include "tf_occlusion.h"
+#include "nav/tf_nav_world.h"
 #include "customentity.h"
 #include "weapons.h"
 #include "weaponinfo.h"
@@ -719,6 +720,7 @@ void ServerDeactivate( void )
 	g_serveractive = 0;
 
 	// Peform any shutdown operations here...
+	tf_nav_world::LevelShutdown();	// P14b
 	WorldPhysic->FreeWorld();
 
 	// purge all strings
@@ -760,6 +762,8 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 			ALERT( at_console, "Can't instance %s\n", STRING(pEdictList[i].v.classname) );
 		}
 	}
+
+	tf_nav_world::LevelInit();	// P14b: load maps/<map>.pwf (one TFNAV line)
 
 	// P11a: one line per map, developer 1 and up (the per-entity lines are at developer 2)
 	ALERT( at_console, "TF map filter: removed %d Half-Life entities (%d weapons, %d ammo, %d HEV items, %d NPCs, %d items, %d grenades, %d voice)\n",
@@ -857,6 +861,7 @@ void StartFrame( void )
 	// Tactical Force: minimap radar data (teammates and spotted enemies)
 	g_TFRadar.Think();
 	TF_Occlusion_StartFrame();	// P13q: the per frame trace budget and the TFVIS summary
+	tf_nav_world::StartFrame();	// P14b: the search budget (test build: the debug drawing)
 
 	if ( g_fGameOver )
 		return;

@@ -1,0 +1,38 @@
+/*
+tf_nav_search.h - Tactical Force P14b: A* path search over the waypoint graph (engine-free)
+Portions ported from SyPB (CCNHsK-Dev), GPL-3.0, SyPB_BOT/source/navigate.cpp (PriorityQueue, Bot::FindPath, GF_Cost).
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "tf_nav_graph.h"
+
+namespace tf_nav
+{
+class IEdgeFilter { public: virtual ~IEdgeFilter() {} virtual bool Allowed( int from, int slot ) const = 0; };
+enum class SearchResult { Found, NoPath, BadStart, BadGoal, Disabled, Busy };
+const char *SearchResultName( SearchResult r );
+struct Path { int nodes[kMaxNodes]; int count; float cost; };
+struct SearchScratch;	// opaque, sized to kMaxNodes; one per caller (no heap churn per search)
+SearchScratch *CreateScratch( void );
+void DestroyScratch( SearchScratch *s );
+constexpr float kCrouchCostScale = 3.0f;
+// Disabled: the mask cannot move at all. BadStart / BadGoal: invalid or not allowed for the mask. start == goal: a 1-node path.
+SearchResult FindPath( const Graph &g, int start, int goal, AbilityMask m, const IEdgeFilter *filter, SearchScratch &scratch, Path &out );
+
+// A short list of links an agent avoids until a time (capacity 4; the oldest entry is replaced when full)
+class EdgeBlacklist
+{
+public:
+	void Add( int from, int to, float until );
+	bool Blocked( int from, int to, float now ) const;
+	void Clear( void );
+private:
+	struct Entry { int from, to; float until; int serial; bool used; };
+	Entry m_e[4] = {};
+	int m_serial = 0;
+};
+}

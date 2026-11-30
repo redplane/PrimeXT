@@ -1,0 +1,442 @@
+/*
+tf_nav_world.cpp - Tactical Force P14b: the server adapter of the common waypoint navigation (see tf_nav_world.h)
+Portions ported from SyPB (CCNHsK-Dev), GPL-3.0, SyPB_BOT/source/waypoint.cpp (Waypoint::IsNodeReachable) and
+SyPB_BOT/source/navigate.cpp (Bot::IsDeadlyDrop), re-expressed as hull probes and a drop test on the derived floor points.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "game.h"
+#include "tf_build.h"
+#include "filesystem_utils.h"
+#include "nav/tf_nav_world.h"
+#include "nav/tf_nav_pwf.h"
+#include "nav/tf_nav_debug.h"
+#include <map>
+#include <vector>
+#include <string.h>
+#include <stdlib.h>
+
+using namespace tf_nav;
+
+// The test build registers these (an unregistered cvar_t keeps value 0, which the code below never reads in a real build)
+cvar_t tf_nav_on = { "tf_nav", "1", FCVAR_SERVER };					// 0 = agents get "not loaded"
+cvar_t tf_nav_show = { "tf_nav_show", "0", FCVAR_SERVER };			// 1 nodes + links near the host, 2 + colours and blocked links
+cvar_t tf_nav_show_radius = { "tf_nav_show_radius", "800", FCVAR_SERVER };	// u (100..4096)
+cvar_t tf_nav_debug = { "tf_nav_debug", "0", FCVAR_SERVER };		// 1 path results, 2 follower steps
+
+namespace
+{
+const int kSearchesPerFrame = 8;
+const int kLearnFailures = 2;
+
+tf_nav::Graph g_graph;
+bool g_loaded = false;
+SearchScratch *g_scratch = nullptr;
+int g_searches = 0;
+std::map<AbilityMask, std::vector<uint8_t>> g_learned;		// per ability mask: failures per from * kMaxLinks + slot
+
+tf_nav::Vec3 V( const Vector &v ) { return MakeVec3( v.x, v.y, v.z ); }
+
+bool Enabled( void ) { return !tf_build::kTestBuild || tf_nav_on.value != 0.0f; }
+int DebugLvl( void ) { return tf_build::DebugLevel( &tf_nav_debug ); }
+
+class HullReach : public IReachProbe
+{
+public:
+	edict_t *agent = nullptr;
+	bool Direct( const tf_nav::Vec3 &from, const tf_nav::Vec3 &to ) const override
+	{
+		// the human hull is centred 36 u above the feet; lift it one step so stairs do not block the trace
+		const float lift = kStandOffset + kStepHeight;
+		const Vector a( from.x, from.y, from.z + lift ), b( to.x, to.y, to.z + lift );
+		TraceResult tr;
+		UTIL_TraceHull( a, b, ignore_monsters, human_hull, agent, &tr );
+		return !tr.fAllSolid && !tr.fStartSolid && tr.flFraction >= 1.0f;
+	}
+};
+HullReach g_probe;
+
+class LearnedFilter : public IEdgeFilter
+{
+public:
+	AbilityMask mask = 0;
+	const EdgeBlacklist *own = nullptr;
+	float now = 0.0f;
+	bool Allowed( int from, int slot ) const override
+	{
+		if( tf_nav_world::LinkBlocked( mask, from, slot ))
+			return false;
+		if( own && own->Blocked( from, g_graph.At( from ).links[slot].to, now ))
+			return false;
+		return true;
+	}
+};
+LearnedFilter g_filter;
+
+bool IsWater( const Vector &p )
+{
+	const int c = UTIL_PointContents( p );
+	return c <= CONTENTS_WATER && c >= CONTENTS_LAVA;
+}
+
+// A link is a drop when the floor along it falls away by more than a step between two samples 16 u apart (a ledge, not a slope or
+// stairs): the agent would have to walk off an edge. Re-expresses SyPB's Bot::IsDeadlyDrop as a floor walk along the link.
+bool LinkDrops( const Node &a, const Node &b )
+{
+	const float dx = b.floor.x - a.floor.x, dy = b.floor.y - a.floor.y;
+	const float len = sqrtf( dx * dx + dy * dy );
+	int steps = (int)ceilf( len / 16.0f );
+	if( steps < 1 )
+		steps = 1;
+	if( steps > 64 )
+		steps = 64;
+	float prevZ = a.floor.z;
+	for( int k = 1; k <= steps; k++ )
+	{
+		const float t = (float)k / (float)steps;
+		const float x = a.floor.x + dx * t, y = a.floor.y + dy * t;
+		TraceResult tr;
+		UTIL_TraceLine( Vector( x, y, prevZ + kStepHeight ), Vector( x, y, prevZ - kStepHeight - 1.0f ), ignore_monsters, nullptr, &tr );
+		if( tr.fStartSolid || tr.fAllSolid )
+			continue;						// inside a wall or a thin brush: no verdict for this sample
+		if( tr.flFraction >= 1.0f )
+			return true;					// no floor within a step below: the edge of a drop
+		prevZ = tr.vecEndPos.z;
+	}
+	return false;
+}
+
+// floor point by a trace down from the waypoint, water test, drop links
+void Derive( void )
+{
+	for( int i = 0; i < g_graph.Count(); i++ )
+	{
+		Node &n = g_graph.Mutable( i );
+		const Vector o( n.origin.x, n.origin.y, n.origin.z );
+		TraceResult tr;
+		UTIL_TraceLine( o, o - Vector( 0, 0, 96 ), ignore_monsters, nullptr, &tr );
+		if( !tr.fAllSolid && !tr.fStartSolid && tr.flFraction < 1.0f )
+			n.floor = V( tr.vecEndPos );
+		else
+			n.derived |= kDerivedNoFloor;
+		if( IsWater( Vector( n.floor.x, n.floor.y, n.floor.z + 8.0f )) || IsWater( o ))
+			n.derived |= kDerivedInWater;
+	}
+	for( int i = 0; i < g_graph.Count(); i++ )
+	{
+		Node &n = g_graph.Mutable( i );
+		for( int s = 0; s < n.linkCount; s++ )
+		{
+			Link &l = n.links[s];
+			if( !( l.flags & ( kLinkJump | kLinkDouble )) && LinkDrops( n, g_graph.At( l.to )))
+				l.derived |= kLinkDerivedDrop;
+		}
+	}
+}
+
+int DropCount( void )
+{
+	int c = 0;
+	for( int i = 0; i < g_graph.Count(); i++ )
+		for( int s = 0; s < g_graph.At( i ).linkCount; s++ )
+			if( g_graph.At( i ).links[s].derived & kLinkDerivedDrop )
+				c++;
+	return c;
+}
+}
+
+namespace tf_nav_world
+{
+Vector ToVector( const tf_nav::Vec3 &v ) { return Vector( v.x, v.y, v.z ); }
+tf_nav::Vec3 FromVector( const Vector &v ) { return V( v ); }
+
+bool Loaded( void ) { return g_loaded && Enabled(); }
+const tf_nav::Graph &Graph( void ) { return g_graph; }
+
+const tf_nav::IReachProbe &HullProbe( edict_t *agent )
+{
+	g_probe.agent = agent;
+	return g_probe;
+}
+
+void LevelShutdown( void )
+{
+	g_graph.Clear();
+	g_loaded = false;
+	g_learned.clear();
+	if( g_scratch )
+	{
+		DestroyScratch( g_scratch );
+		g_scratch = nullptr;
+	}
+}
+
+void LevelInit( void )
+{
+	LevelShutdown();
+	g_searches = 0;
+	const char *map = STRING( gpGlobals->mapname );
+	char path[128];
+	snprintf( path, sizeof( path ), "maps/%s.pwf", map );
+	std::vector<uint8_t> buf;
+	if( !fs::LoadFileToBuffer( path, buf ) || buf.empty())
+	{
+		ALERT( at_console, "TFNAV load map=%s result=missing\n", map );
+		return;
+	}
+	tf_nav_pwf::Header h = {};
+	const tf_nav_pwf::LoadError err = tf_nav_pwf::Parse( buf.data(), buf.size(), map, g_graph, &h );
+	if( err != tf_nav_pwf::LoadError::None )
+	{
+		ALERT( at_console, "TFNAV load map=%s result=%s\n", map, tf_nav_pwf::LoadErrorName( err ));
+		g_graph.Clear();
+		return;
+	}
+	Derive();
+	g_scratch = CreateScratch();
+	g_loaded = true;
+	const LoadReport r = g_graph.Report();
+	ALERT( at_console, "TFNAV load map=%s nodes=%d links=%d jump=%d crouch=%d ladder=%d lift=%d water=%d noFloor=%d ignored=%d drop=%d author=\"%s\"\n",
+		map, r.nodes, r.links, r.jump, r.crouch, r.ladder, r.lift, r.water, r.noFloor, r.ignoredLinks, DropCount(), h.author );
+}
+
+int NearestReachableNode( const Vector &feet, tf_nav::AbilityMask m, edict_t *agent )
+{
+	if( !Loaded())
+		return -1;
+	int cand[8];
+	const int n = g_graph.NearestCandidates( V( feet ), m, 512.0f, cand, 8 );
+	g_probe.agent = agent;
+	for( int i = 0; i < n; i++ )
+	{
+		tf_nav::Vec3 to = g_graph.At( cand[i] ).floor;
+		to.z += 1.0f;
+		if( g_probe.Direct( V( feet ), to ))
+			return cand[i];
+	}
+	return -1;
+}
+
+tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out )
+{
+	out.count = 0;
+	out.cost = 0.0f;
+	if( !Loaded() || !g_scratch )
+		return SearchResult::Disabled;
+	if( g_searches >= kSearchesPerFrame )
+		return SearchResult::Busy;
+	g_searches++;
+	g_filter.mask = m;
+	g_filter.own = own;
+	g_filter.now = now;
+	const SearchResult r = tf_nav::FindPath( g_graph, from, to, m, &g_filter, *g_scratch, out );
+	if( DebugLvl() >= 1 )
+	{
+		char abil[64];
+		FormatAbilities( m, abil, sizeof( abil ));
+		ALERT( at_console, "TFNAV path from=%d to=%d abilities=%s result=%s nodes=%d cost=%.0f\n", from, to, abil, SearchResultName( r ), out.count, out.cost );
+	}
+#ifdef TF_DEV_TESTS
+	if( r == SearchResult::Found )
+		tf_nav_draw::SetPath( out, gpGlobals->time );
+#endif
+	return r;
+}
+
+bool LinkBlocked( tf_nav::AbilityMask m, int from, int slot )
+{
+	const auto it = g_learned.find( m );
+	if( it == g_learned.end() || from < 0 || slot < 0 || slot >= kMaxLinks )
+		return false;
+	const size_t idx = (size_t)from * kMaxLinks + slot;
+	return idx < it->second.size() && it->second[idx] >= kLearnFailures;
+}
+
+bool LinkBlockedForAny( int from, int slot )
+{
+	for( const auto &kv : g_learned )
+		if( LinkBlocked( kv.first, from, slot ))
+			return true;
+	return false;
+}
+
+int BlockedCount( tf_nav::AbilityMask m )
+{
+	const auto it = g_learned.find( m );
+	if( it == g_learned.end())
+		return 0;
+	int c = 0;
+	for( uint8_t f : it->second )
+		if( f >= kLearnFailures )
+			c++;
+	return c;
+}
+
+void ReportStuck( tf_nav::AbilityMask m, int from, int to )
+{
+	if( !g_loaded || !g_graph.Valid( from ))
+		return;
+	const Node &n = g_graph.At( from );
+	for( int s = 0; s < n.linkCount; s++ )
+	{
+		if( n.links[s].to != to )
+			continue;
+		std::vector<uint8_t> &t = g_learned[m];
+		if( t.empty())
+			t.assign( (size_t)g_graph.Count() * kMaxLinks, 0 );
+		uint8_t &f = t[(size_t)from * kMaxLinks + s];
+		if( f < 255 )
+			f++;
+		char abil[64];
+		FormatAbilities( m, abil, sizeof( abil ));
+		ALERT( at_console, "TFNAV stuck from=%d to=%d abilities=%s failures=%d%s\n", from, to, abil, f, f >= kLearnFailures ? " blocked" : "" );
+		return;
+	}
+}
+
+void StartFrame( void )
+{
+	g_searches = 0;
+#ifdef TF_DEV_TESTS
+	tf_nav_draw::Frame();
+#endif
+}
+}
+
+#ifdef TF_DEV_TESTS
+namespace
+{
+edict_t *HostEdict( void )
+{
+	edict_t *e = INDEXENT( 1 );
+	return ( !FNullEnt( e ) && ( e->v.flags & FL_CLIENT )) ? e : nullptr;
+}
+
+Vector HostFeet( edict_t *e )
+{
+	return Vector( e->v.origin.x, e->v.origin.y, e->v.absmin.z );
+}
+
+AbilityMask ParseMask( int argIndex, AbilityMask def )
+{
+	const char *a = CMD_ARGV( argIndex );
+	return ( a && *a ) ? (AbilityMask)strtoul( a, nullptr, 0 ) : def;
+}
+
+void Info_f( void )
+{
+	if( !tf_nav_world::Loaded())
+	{
+		ALERT( at_console, "TFNAV info: not loaded\n" );
+		return;
+	}
+	const LoadReport r = g_graph.Report();
+	ALERT( at_console, "TFNAV info: nodes=%d links=%d jump=%d crouch=%d ladder=%d lift=%d water=%d noFloor=%d ignored=%d badPathNumber=%d drop=%d\n",
+		r.nodes, r.links, r.jump, r.crouch, r.ladder, r.lift, r.water, r.noFloor, r.ignoredLinks, r.badPathNumber, DropCount());
+	const AbilityMask masks[] = { kAbilityFootOnly, kAbilityFootOnly | kAbilityJump, kAbilityFootOnly | kAbilityCrouchMove | kAbilityJump | kAbilityDrop, kAbilityPlayerLike };
+	for( AbilityMask m : masks )
+	{
+		const Graph::Coverage c = g_graph.Analyse( m );
+		char abil[96];
+		FormatAbilities( m, abil, sizeof( abil ));
+		ALERT( at_console, "TFNAV coverage mask=%u abilities=%s allowed=%d components=%d largest=%d blocked=%d\n", m, abil, c.allowedNodes, c.components, c.largest, tf_nav_world::BlockedCount( m ));
+	}
+	for( const auto &kv : g_learned )
+		for( int i = 0; i < g_graph.Count(); i++ )
+			for( int s = 0; s < g_graph.At( i ).linkCount; s++ )
+				if( tf_nav_world::LinkBlocked( kv.first, i, s ))
+					ALERT( at_console, "TFNAV blocked mask=%u from=%d to=%d\n", kv.first, i, (int)g_graph.At( i ).links[s].to );
+}
+
+void Nearest_f( void )
+{
+	edict_t *host = HostEdict();
+	if( !tf_nav_world::Loaded() || !host )
+	{
+		ALERT( at_console, "TFNAV nearest: %s\n", host ? "not loaded" : "no host player" );
+		return;
+	}
+	const AbilityMask m = ParseMask( 1, kAbilityFootOnly );
+	const Vector feet = HostFeet( host );
+	int cand[8];
+	const int n = g_graph.NearestCandidates( V( feet ), m, 512.0f, cand, 8 );
+	for( int i = 0; i < n; i++ )
+	{
+		const Node &nd = g_graph.At( cand[i] );
+		ALERT( at_console, "TFNAV nearest #%d node=%d dist=%.0f flags=0x%x radius=%.0f\n", i, cand[i], Dist3( V( feet ), nd.floor ), nd.flags, nd.radius );
+	}
+	ALERT( at_console, "TFNAV nearest reachable=%d (of %d candidates)\n", tf_nav_world::NearestReachableNode( feet, m, host ), n );
+}
+
+int NodeArg( int argIndex, AbilityMask m )
+{
+	const char *a = CMD_ARGV( argIndex );
+	if( a && !strcmp( a, "here" ))
+	{
+		edict_t *host = HostEdict();
+		return host ? tf_nav_world::NearestReachableNode( HostFeet( host ), m, host ) : -1;
+	}
+	return ( a && *a ) ? atoi( a ) : -1;
+}
+
+void Path_f( void )
+{
+	if( CMD_ARGC() < 3 )
+	{
+		ALERT( at_console, "usage: tf_nav_path <from|here> <to> [abilityMask]\n" );
+		return;
+	}
+	const AbilityMask m = ParseMask( 3, kAbilityFootOnly );
+	Path *p = new Path();
+	const int from = NodeArg( 1, m ), to = NodeArg( 2, m );
+	const SearchResult r = tf_nav_world::FindPath( from, to, m, nullptr, gpGlobals->time, *p );
+	char abil[96];
+	FormatAbilities( m, abil, sizeof( abil ));
+	ALERT( at_console, "TFNAV path from=%d to=%d abilities=%s result=%s nodes=%d cost=%.0f\n", from, to, abil, SearchResultName( r ), p->count, p->cost );
+	if( r == SearchResult::Found )
+	{
+		char line[512];
+		int len = 0;
+		line[0] = 0;
+		for( int i = 0; i < p->count && len < (int)sizeof( line ) - 12; i++ )
+			len += snprintf( line + len, sizeof( line ) - len, "%d ", p->nodes[i] );
+		ALERT( at_console, "TFNAV path nodes: %s\n", line );
+	}
+	delete p;
+}
+
+void Reload_f( void ) { tf_nav_world::LevelInit(); }
+
+void Stuck_f( void )
+{
+	if( CMD_ARGC() < 3 )
+	{
+		ALERT( at_console, "usage: tf_nav_stuck <from> <to> [abilityMask]\n" );
+		return;
+	}
+	tf_nav_world::ReportStuck( ParseMask( 3, kAbilityFootOnly ), atoi( CMD_ARGV( 1 )), atoi( CMD_ARGV( 2 )));
+}
+}
+
+#endif
+
+void tf_nav_world::RegisterCvars( void )
+{
+#ifdef TF_DEV_TESTS
+	CVAR_REGISTER( &tf_nav_on );
+	CVAR_REGISTER( &tf_nav_show );
+	CVAR_REGISTER( &tf_nav_show_radius );
+	CVAR_REGISTER( &tf_nav_debug );
+	g_engfuncs.pfnAddServerCommand( "tf_nav_info", Info_f );
+	g_engfuncs.pfnAddServerCommand( "tf_nav_nearest", Nearest_f );
+	g_engfuncs.pfnAddServerCommand( "tf_nav_path", Path_f );
+	g_engfuncs.pfnAddServerCommand( "tf_nav_reload", Reload_f );
+	g_engfuncs.pfnAddServerCommand( "tf_nav_stuck", Stuck_f );
+#endif
+}
