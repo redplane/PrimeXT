@@ -25,9 +25,16 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
 #include "tf_back_weapon_draw.h"
+#include "weapons/tf_shotgun_reload.h"
+#include "weapons/m3.h"
+#include "weapons/colt_python.h"
+#include "weapons/hk_usp.h"
+#include "weapons/awp.h"
+#include "weapons/dragunov.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
+#include "weapons/dragunov.h"
 #include "weapons/m3.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
@@ -192,6 +199,126 @@ bool AllExist( const studiohdr_t *hdr, const char *const *acts, int nActs, const
 	return all;
 }
 
+// ---- P13g: the third-person reload pose for every class, timed to the reload ----
+
+static bool Near1f( float a, float b ) { return fabsf( a - b ) <= 1e-4f; }
+
+void TestReloadPoseClasses( void )
+{
+	using namespace tf_weapon_registry;
+	Check( HasReloadPose( WeaponClass::Pistol ) && HasReloadPose( WeaponClass::Shotgun ) && HasReloadPose( WeaponClass::Rifle ) && HasReloadPose( WeaponClass::MarksmanRifle )
+		&& HasReloadPose( WeaponClass::SniperRifle ) && HasReloadPose( WeaponClass::SubmachineGun ), "P13g HasReloadPose: true for all six classes (pistol and shotgun included)" );
+	Check( ForClass( WeaponClass::Pistol ) == nullptr && ForClass( WeaponClass::Shotgun ) == nullptr, "P13g ForClass( Pistol ) and ( Shotgun ) are still nullptr (no AnimSet row)" );
+	Check( !strcmp( Resolve( ForClass( WeaponClass::Pistol ), false, "onehanded" ), "onehanded" ) && !strcmp( Resolve( ForClass( WeaponClass::Shotgun ), false, "shotgun" ), "shotgun" ),
+		"P13g Resolve: a pistol keeps onehanded and the shotgun shotgun (the reload sequences are ref_/crouch_reload_<ext>)" );
+	Check( HasReloadPose( (WeaponClass)99 ), "P13g HasReloadPose: an unknown class has a pose too (no set -> true)" );
+}
+
+void TestReloadRate( void )
+{
+	Check( Near1f( SequenceSeconds( 61, 30.0f ), 2.0f ) && Near1f( SequenceSeconds( 76, 30.0f ), 2.5f ) && SequenceSeconds( 1, 30.0f ) == 0.0f && SequenceSeconds( 0, 30.0f ) == 0.0f
+		&& SequenceSeconds( 61, 0.0f ) == 0.0f && SequenceSeconds( 61, -3.0f ) == 0.0f, "P13g SequenceSeconds( 61, 30 ) = 2.0, ( 76, 30 ) = 2.5, 0 for fewer than 2 frames or fps <= 0" );
+	struct Row { const char *name; float seq, dur, rate; };
+	const Row rows[] = { { "USP", 2.0f, 2.7f, 0.7407f }, { "Colt", 2.0f, 2.7f, 0.7407f }, { "AWP", 3.0f, 2.9f, 1.0345f }, { "FAMAS", 3.0f, 3.3f, 0.9091f }, { "AUG", 3.0f, 3.3f, 0.9091f },
+		{ "AR-10", 3.0f, 3.35f, 0.8955f }, { "Dragunov", 3.0f, 3.5f, 0.8571f }, { "MP7", 1.5f, 2.63f, 0.5703f }, { "P90", 2.0f, 3.4f, 0.5882f }, { "M3 n=1", 2.5f, 2.0f, 1.25f }, { "M3 n=8", 2.5f, 5.15f, 0.4854f } };
+	bool ok = true;
+	for( const Row &r : rows )
+	{
+		const bool good = fabsf( ReloadFramerate( r.seq, r.dur ) - r.rate ) <= 1e-4f;
+		if( !good ) gEngfuncs.Con_Printf( "  ReloadFramerate %s: %.4f, wanted %.4f\n", r.name, ReloadFramerate( r.seq, r.dur ), r.rate );
+		ok = ok && good;
+	}
+	Check( ok, "P13g ReloadFramerate: every weapon row of the design table (+-1e-4)" );
+	const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+	Check( ReloadFramerate( 2.0f, 100.0f ) == kMinReloadRate && ReloadFramerate( 2.0f, 0.01f ) == kMaxReloadRate, "P13g ReloadFramerate clamps at 0.1 and 10" );
+	Check( ReloadFramerate( 2.0f, 0.0f ) == 1.0f && ReloadFramerate( 2.0f, -1.0f ) == 1.0f && ReloadFramerate( 2.0f, nan ) == 1.0f && ReloadFramerate( 2.0f, inf ) == 1.0f && ReloadFramerate( 0.0f, 2.0f ) == 1.0f && ReloadFramerate( nan, 2.0f ) == 1.0f,
+		"P13g ReloadFramerate: 1 for a zero, negative, NaN or infinite input" );
+	Check( Near1f( RetimeFramerate( 0.0f, 2.5f, 2.5f ), 1.0f ) && Near1f( RetimeFramerate( 128.0f, 2.5f, 1.25f ), 1.0f ) && Near1f( RetimeFramerate( 128.0f, 2.5f, 2.5f ), 0.5f )
+		&& Near1f( RetimeFramerate( 255.0f, 2.5f, 0.0001f ), 10.0f ) && Near1f( RetimeFramerate( 256.0f, 2.5f, 1.0f ), 0.1f ), "P13g RetimeFramerate at frame 0 / 128 / 255 / 256 (the rest of the sequence scaled to the time left, clamped)" );
+	Check( RetimeFramerate( 100.0f, 2.5f, 0.0f ) == kMaxReloadRate && RetimeFramerate( 100.0f, 2.5f, -1.0f ) == kMaxReloadRate && RetimeFramerate( nan, 2.5f, 1.0f ) == 1.0f && RetimeFramerate( 100.0f, 0.0f, 1.0f ) == 1.0f,
+		"P13g RetimeFramerate: remaining <= 0 -> the maximum rate, NaN or no sequence -> 1" );
+}
+
+// a pose started with ReloadFramerate ends within one step of the reload time, at any frame rate of the simulation
+void TestReloadPoseSimulation( void )
+{
+	const float dts[] = { 1.0f / 100.0f, 1.0f / 60.0f, 1.0f / 30.0f };
+	const float seqs[] = { 2.0f, 3.0f, 1.5f, 2.5f };
+	const float durs[] = { 2.7f, 3.5f, 2.63f, 5.15f, 2.0f };
+	bool ok = true;
+	for( float dt : dts )
+		for( float seq : seqs )
+			for( float dur : durs )
+			{
+				const float rate = ReloadFramerate( seq, dur );
+				float frame = 0.0f, t = 0.0f;
+				while( frame < 256.0f && t < 30.0f ) { frame += rate * 256.0f / seq * dt; t += dt; }
+				ok = ok && fabsf( t - dur ) <= dt + 1e-3f;
+			}
+	Check( ok, "P13g simulation: the scaled gesture reaches the last frame within one step of the reload time (dt 1/100, 1/60, 1/30; every sequence and duration)" );
+	// the M3: the pose is retimed when the pump starts, so it ends with after_reload even when the inserts stopped early
+	bool m3 = true;
+	for( int clip = 0; clip <= 7; clip++ )
+		for( int reserve = 1; reserve <= 10; reserve++ )
+			for( int stopAfter = 0; stopAfter <= 8; stopAfter++ )
+			{
+				const tf_shotgun_reload::Timing t = { 0.55f, 0.45f, 1.0f, 1.5f };
+				const int n = ( 8 - clip < reserve ) ? 8 - clip : reserve;
+				const float plan = tf_shotgun_reload::PlannedDuration( clip, 8, reserve, t );
+				const int inserted = stopAfter < n ? stopAfter : n;	// Fire pressed during insert number stopAfter (0 = during start_reload)
+				const float pumpStart = ( stopAfter == 0 ) ? t.start : t.start + inserted * t.insert;
+				const float end = pumpStart + t.after;
+				float frame = 0.0f, now = 0.0f;
+				float rate = ReloadFramerate( 2.5f, plan );
+				bool retimed = false;
+				const float dt = 1.0f / 100.0f;
+				while( frame < 256.0f && now < 30.0f )
+				{
+					if( !retimed && stopAfter < n && now >= pumpStart ) { rate = RetimeFramerate( frame, 2.5f, t.after ); retimed = true; }
+					frame += rate * 256.0f / 2.5f * dt; now += dt;
+				}
+				const float want = ( stopAfter < n ) ? end : plan;
+				m3 = m3 && fabsf( now - want ) <= 0.06f;
+			}
+	Check( m3, "P13g M3 simulation: clip 0..7, reserve 1..10, Fire at any insert: the pose ends within 0.06 s of the end of after_reload (planned or retimed)" );
+}
+
+void TestReloadRateLive( void )
+{
+	int len = 0;
+	byte *file = gEngfuncs.COM_LoadFile( kPlayerModelPath, 5, &len );
+	if( !file )
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP TestReloadRateLive: %s is not installed (run scripts\\import-dev-assets.bat)\n", kPlayerModelPath );
+		return;
+	}
+	const studiohdr_t *hdr = (const studiohdr_t *)file;
+	const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( (const byte *)hdr + hdr->seqindex );
+	struct W { const char *name; const char *ext; float reload; };
+	const W ws[] = { { "USP", "onehanded", HKUSP_RELOAD_TIME }, { "Colt", "onehanded", COLTPYTHON_RELOAD_TIME }, { "AWP", "ak47", AWP_RELOAD_TIME }, { "FAMAS", "ak47", FAMASG2_RELOAD_TIME },
+		{ "AUG", "ak47", AUGA2_RELOAD_TIME }, { "AR-10", "ak47", AR10_RELOAD_TIME }, { "Dragunov", "ak47", DRAGUNOV_RELOAD_TIME }, { "MP7", "mp5", MP7_RELOAD_TIME }, { "P90", "carbine", P90_RELOAD_TIME },
+		{ "M3 (one shell)", "shotgun", M3_START_RELOAD_TIME + M3_INSERT_TIME + M3_AFTER_RELOAD_TIME } };
+	bool exist = true, timed = true;
+	for( const W &w : ws )
+		for( int crouch = 0; crouch < 2; crouch++ )
+		{
+			char name[64];
+			snprintf( name, sizeof( name ), "%s_reload_%s", crouch ? "crouch" : "ref", w.ext );
+			const int i = FindSeq( hdr, name );
+			if( i < 0 ) { exist = false; gEngfuncs.Con_Printf( "  missing %s\n", name ); continue; }
+			const float secs = SequenceSeconds( seq[i].numframes, seq[i].fps );
+			const float rate = ReloadFramerate( secs, w.reload );
+			const float quant = floorf( rate * 256.0f + 0.5f ) / 256.0f;	// the 1/256 network step
+			const bool ok = secs > 0.0f && fabsf( secs / rate - w.reload ) <= 0.001f && fabsf( secs / quant - w.reload ) <= 0.005f * w.reload;
+			if( !ok ) gEngfuncs.Con_Printf( "  %s %s: %.3f s sequence, rate %.4f (net %.4f) -> %.3f s, reload %.3f s\n", w.name, name, secs, rate, quant, secs / quant, w.reload );
+			timed = timed && ok;
+		}
+	Check( exist, "P13g terror.mdl: ref_ and crouch_reload_<ext> exist for onehanded, ak47, mp5, carbine and shotgun" );
+	Check( timed, "P13g every weapon: the sequence length / rate equals the reload time (+-1 ms), and within 0.5 % with the 1/256 network step" );
+	gEngfuncs.COM_FreeFile( file );
+}
+
 // P13e: the anchor bone of the back weapon in terror.mdl: "Bomb" (the C4 backpack, child of "Bip01 Spine2"); the fallback chain on a header without it
 void TestBackAnchor( void )
 {
@@ -276,6 +403,10 @@ void PlayerAnimSelfTest_f( void )
 	TestSubmachineGunRow();
 	TestModelSequences();
 	TestBackAnchor();
+	TestReloadPoseClasses();
+	TestReloadRate();
+	TestReloadPoseSimulation();
+	TestReloadRateLive();
 	gEngfuncs.Con_Printf( "tf_player_anim_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }
 }

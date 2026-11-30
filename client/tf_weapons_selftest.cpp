@@ -30,6 +30,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 #include "weapons/tf_back_weapon.h"
+#include "weapons/tf_shotgun_reload.h"
+#include "tf_back_fit.h"
+#include <vector>
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_scope.h"
 #include "client_weapon_layer_impl.h"
@@ -1311,6 +1314,50 @@ static void TestBackWeapon( void )
 	Check( !strcmp( kAnchorBones[0], "Bomb" ) && !strcmp( kAnchorBones[1], "Bip01 Spine2" ) && !strcmp( kAnchorBones[2], "Bip01 Spine" ) && kAnchorBoneCount == 3, "back weapon: the anchor bone chain is Bomb, Bip01 Spine2, Bip01 Spine" );
 }
 
+// P13g: the planned duration of the shell-by-shell reload
+static void TestShotgunPlan( void )
+{
+	const tf_shotgun_reload::Timing t = { M3_START_RELOAD_TIME, M3_INSERT_TIME, M3_AFTER_RELOAD_TIME, 1.5f };
+	bool ok = true;
+	for( int clip = 0; clip <= 7; clip++ )
+		for( int reserve = 1; reserve <= 10; reserve++ )
+		{
+			const int n = ( 8 - clip < reserve ) ? 8 - clip : reserve;
+			ok = ok && Near( tf_shotgun_reload::PlannedDuration( clip, 8, reserve, t ), 0.55f + n * 0.45f + 1.0f );
+		}
+	Check( ok, "P13g PlannedDuration clip 0..7 x reserve 1..10 = 0.55 + min( 8 - clip, reserve ) x 0.45 + 1.0" );
+	Check( Near( tf_shotgun_reload::PlannedDuration( 8, 8, 5, t ), 0.55f + 0.45f + 1.0f ) && Near( tf_shotgun_reload::PlannedDuration( 0, 8, 0, t ), 0.55f + 0.45f + 1.0f ),
+		"P13g PlannedDuration: n is at least 1 (a full clip or no reserve never starts, but the value stays sane)" );
+}
+
+// P13g: the back-fit measurement on synthetic meshes
+static void TestBackFitMath( void )
+{
+	// a body wall of vertices at x = 0 over y, z in [-10, 10]; a 3-unit plate 0.5 behind it (x -0.5 .. -3.5)
+	std::vector<float> body, plate;
+	for( int y = -10; y <= 10; y++ )
+		for( int z = -10; z <= 10; z++ ) { body.push_back( 0.0f ); body.push_back( (float)y ); body.push_back( (float)z ); }
+	for( int y = -4; y <= 4; y++ )
+		for( int z = -4; z <= 4; z++ )
+			for( int k = 0; k < 2; k++ ) { plate.push_back( k ? -3.5f : -0.5f ); plate.push_back( (float)y ); plate.push_back( (float)z ); }
+	tf_back_fit::Result r = tf_back_fit::Measure( body.data(), (int)body.size() / 3, plate.data(), (int)plate.size() / 3 );
+	Check( r.valid && Near( r.gapMin, 0.5f ) && Near( r.gapMax, 3.5f ) && Near( r.depth, 3.0f ) && Near( r.overlap, 100.0f ), "P13g Measure: a 3 unit plate 0.5 behind the wall -> gapMin 0.5, gapMax 3.5, depth 3, overlap 100 %" );
+	std::vector<float> into = plate;
+	for( size_t i = 0; i < into.size(); i += 3 ) into[i] += 1.5f;	// moved forward: x 1.0 .. -2.0
+	r = tf_back_fit::Measure( body.data(), (int)body.size() / 3, into.data(), (int)into.size() / 3 );
+	Check( r.valid && Near( r.gapMin, -1.0f ), "P13g Measure: a plate pushed 1.5 into the body -> gapMin -1.0 (negative = penetration)" );
+	std::vector<float> tilted;
+	for( int y = -4; y <= 4; y++ ) { tilted.push_back( -1.0f - y ); tilted.push_back( (float)y ); tilted.push_back( 0.0f ); }
+	r = tf_back_fit::Measure( body.data(), (int)body.size() / 3, tilted.data(), (int)tilted.size() / 3 );
+	Check( r.valid && Near( r.depth, 8.0f ) && Near( r.gapMin, -3.0f ) && Near( r.gapMax, 5.0f ), "P13g Measure: a tilted line -> depth 8, gapMin -3, gapMax 5" );
+	std::vector<float> away;
+	for( int i = 0; i < 5; i++ ) { away.push_back( -2.0f ); away.push_back( 100.0f + i ); away.push_back( 100.0f ); }
+	r = tf_back_fit::Measure( body.data(), (int)body.size() / 3, away.data(), (int)away.size() / 3 );
+	Check( !r.valid && r.overlap == 0.0f && r.gapMin == r.gapMin && r.gapMax == r.gapMax, "P13g Measure: no overlap with the body -> invalid, overlap 0, no NaN" );
+	r = tf_back_fit::Measure( NULL, 0, plate.data(), (int)plate.size() / 3 );
+	Check( !r.valid, "P13g Measure: an empty body -> invalid" );
+}
+
 static void TestShells( void )
 {
 	using namespace tf_shells;
@@ -1843,6 +1890,8 @@ static void WeaponsSelfTest_f( void )
 	TestP90();
 	TestDragunov();
 	TestBackWeapon();
+	TestShotgunPlan();
+	TestBackFitMath();
 	TestWeaponClasses();
 	TestNetExtraRoundTrip();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );

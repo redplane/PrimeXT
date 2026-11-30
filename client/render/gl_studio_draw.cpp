@@ -34,6 +34,7 @@ GNU General Public License for more details.
 #include "visualizer/debug_visualizer.h"
 #include "hud_sniper_scope.h"
 #include "tf_back_weapon_draw.h"
+#include "tf_back_fit.h"
 
 #define LIGHT_INTERP_UPDATE	0.1f
 #define LIGHT_INTERP_FACTOR	(1.0f / LIGHT_INTERP_UPDATE)
@@ -2441,7 +2442,72 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 							Vector c = ( Vector( sq->bbmin ) + Vector( sq->bbmax )) * 0.5f;
 							Vector w = m_pModelInstance->m_protationmatrix.VectorTransform( c ) - parent->origin;
 							Vector ro = m_pModelInstance->m_protationmatrix.GetOrigin() - parent->origin;
-							ALERT( at_console, "TFBACK fit id=%d bbcenter-player=(%.1f %.1f %.1f) rootorigin-player=(%.1f %.1f %.1f) playerYaw=%.1f\n", RI->currententity->curstate.iuser4 & 31, w.x, w.y, w.z, ro.x, ro.y, ro.z, parent->angles.y );
+							ALERT( at_console, "TFBACK center id=%d bbcenter-player=(%.1f %.1f %.1f) rootorigin-player=(%.1f %.1f %.1f) playerYaw=%.1f\n", RI->currententity->curstate.iuser4 & 31, w.x, w.y, w.z, ro.x, ro.y, ro.z, parent->angles.y );
+						}
+					}
+					if( gEngfuncs.pfnGetCvarFloat( "tf_backweapon_debug" ) >= 4.0f )
+					{
+						// P13g: a timer per player slot, and only after the entity has been drawn for 2 frames with the same weapon (no first frame after a swap)
+						static float s_dbg4[65];
+						static int s_age[65], s_lastFrame[65], s_lastId[65];
+						const int slotIdx = ( parent->index > 0 && parent->index < 65 ) ? parent->index : 0;
+						const int curId = RI->currententity->curstate.iuser4 & 31;
+						if( s_lastId[slotIdx] != curId || tr.realframecount - s_lastFrame[slotIdx] > 2 )
+							s_age[slotIdx] = 0;
+						if( s_lastFrame[slotIdx] != tr.realframecount )
+							s_age[slotIdx]++;
+						s_lastId[slotIdx] = curId;
+						s_lastFrame[slotIdx] = tr.realframecount;
+						if( tr.time - s_dbg4[slotIdx] > 1.0f && s_age[slotIdx] >= 3 )
+						{
+							s_dbg4[slotIdx] = tr.time;
+							StudioSetupBones();
+							static float s_body[40000 * 3], s_weap[40000 * 3];
+							static int s_bodyBone[40000];
+							static unsigned char s_arm[MAXSTUDIOBONES];
+							static model_t *s_armModel = NULL;
+							const mstudiobone_t *pb = (const mstudiobone_t *)( (const byte *)phdr + phdr->boneindex );
+							if( s_armModel != parent->model )
+							{
+								s_armModel = parent->model;
+								memset( s_arm, 0, sizeof( s_arm ));
+								for( int bi = 0; bi < phdr->numbones && bi < MAXSTUDIOBONES; bi++ )
+									if( !strncmp( pb[bi].name, "Bip01 R ", 8 ) && ( strstr( pb[bi].name, "Clavicle" ) || strstr( pb[bi].name, "UpperArm" ) || strstr( pb[bi].name, "Forearm" ) || strstr( pb[bi].name, "Hand" ) || strstr( pb[bi].name, "Finger" )))
+										s_arm[bi] = 1;
+							}
+							const int nb = tf_back_fit::SkinPlayerFrame( phdr, inst->m_pbones, parent->origin, parent->angles.y, s_body, 40000, 0, s_bodyBone );
+							const int nw = tf_back_fit::SkinPlayerFrame( m_pStudioHeader, m_pModelInstance->m_pbones, parent->origin, parent->angles.y, s_weap, 40000 );
+							const tf_back_fit::Result fr = tf_back_fit::Measure( s_body, nb, s_weap, nw );
+							static tf_back_fit::Surface s_surf;
+							tf_back_fit::BuildSurface( phdr, s_body, nb, 0, s_surf );
+							float hipZ = 0.0f, shoZ = -1e9f;
+							for( int bi = 0; bi < phdr->numbones; bi++ )
+							{
+								const float z = inst->m_pbones[bi].GetOrigin().z - parent->origin.z;
+								if( !strcmp( pb[bi].name, "Bip01 Pelvis" )) hipZ = z;
+								if( strstr( pb[bi].name, "Clavicle" ) && z > shoZ ) shoZ = z;
+							}
+							const tf_back_fit::SurfaceFit sf = tf_back_fit::MeasureSurface( s_surf, s_weap, nw, hipZ, shoZ + 2.0f );
+							ALERT( at_console, "TFBACK tri id=%d gapMin=%.2f med=%.2f p90=%.2f max=%.2f contact=%.0f%% depthX=%.2f hip=%.1f shoulder=%.1f\n", RI->currententity->curstate.iuser4 & 31, sf.gapMin, sf.gapMed, sf.gapP90, sf.gapMax, sf.contact, fr.depth, hipZ, shoZ );
+							const tf_back_fit::Shape sh = tf_back_fit::MeasureShape( s_weap, nw, s_body, s_bodyBone, nb, s_arm, MAXSTUDIOBONES );
+							float headTop = -1e9f, kneeZ = -1e9f;
+							{
+								const float yawr = parent->angles.y * 3.14159265f / 180.0f;
+								(void)yawr;
+								for( int bi = 0; bi < phdr->numbones; bi++ )
+								{
+									if( strstr( pb[bi].name, "Calf" ))
+									{
+										const float z = inst->m_pbones[bi].GetOrigin().z - parent->origin.z;
+										if( z > kneeZ ) kneeZ = z;
+									}
+								}
+								for( int vi = 0; vi < nb; vi++ )
+									if( s_body[vi * 3 + 2] > headTop ) headTop = s_body[vi * 3 + 2];
+							}
+							ALERT( at_console, "TFBACK shape id=%d vert=%.1f lat(y)=[%.1f..%.1f] top-head=%+.1f bottom-knee=%+.1f arm=%d/%.1f\n", RI->currententity->curstate.iuser4 & 31, sh.vertDeg, sh.yMin, sh.yMax, sh.zMax - headTop, sh.zMin - kneeZ, sh.armInside, sh.armDepth );
+							ALERT( at_console, "TFBACK fit id=%d seq=%d gait=%d gapMin=%.2f gapMax=%.2f depth=%.2f overlap=%.0f%% bodyVerts=%d weaponVerts=%d valid=%d\n", RI->currententity->curstate.iuser4 & 31, parent->curstate.sequence, parent->curstate.gaitsequence,
+								fr.gapMin, fr.gapMax, fr.depth, fr.overlap, fr.bodyVerts, fr.weaponVerts, fr.valid ? 1 : 0 );
 						}
 					}
 					StudioSetupBones(); // the model's own bones from the new root (the bone cache compares the root, so a moving player recomputes them)

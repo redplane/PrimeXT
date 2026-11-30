@@ -25,6 +25,13 @@ struct AnimSet
 	bool reloadAnim;	// plays {ref,crouch}_reload_<hip> when a reload starts
 };
 
+// P13g: the reload pose. Every class plays one (pistols: ref_/crouch_reload_onehanded, the M3: _shotgun): a class with no AnimSet row still has the pose.
+bool HasReloadPose( tf_weapon_registry::WeaponClass c );
+constexpr float kMinReloadRate = 0.1f, kMaxReloadRate = 10.0f;	// the clamps of the scaled gesture
+float SequenceSeconds( int numframes, float fps );		// ( numframes - 1 ) / fps, 0 for numframes < 2 or fps <= 0 (the tf_shoot_anim::FrameLength definition)
+float ReloadFramerate( float sequenceSeconds, float duration );	// sequenceSeconds / duration clamped to [min, max]; 1 for a non-positive or non-finite input
+float RetimeFramerate( float frame256, float sequenceSeconds, float remaining );	// the rest of the sequence scaled to `remaining`; remaining <= 0 -> kMaxReloadRate
+
 // One row per weapon class. nullptr = the class keeps the extension its weapon passed to DefaultDeploy (pistol, shotgun).
 const AnimSet *ForClass( tf_weapon_registry::WeaponClass c );
 // set == nullptr or set->hip == nullptr -> deployExt; scopedAim && set->scoped -> scoped; else hip. deployExt nullptr -> "".

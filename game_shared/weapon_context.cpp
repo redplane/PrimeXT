@@ -261,6 +261,7 @@ void CBaseWeaponContext::Holster()
 	CancelQueuedReload( "holster" );	// P12i A8: any weapon change, drop, death or give cancels a queued reload (switching away and back too)
 	m_flShootAnimEnd = -0.001f;		// P12i A9: the shoot animation is gone, no block carries over
 	m_fInReload = FALSE; // cancel any reload in progress.
+	EndReloadPose( "cancel" );		// P13g: switch, drop, death or give: the reload gesture ends at once
 	ResetAccuracy( "holster", false );
 	m_pLayer->DisablePlayerViewmodel();
 #ifndef CLIENT_DLL
@@ -349,6 +350,31 @@ const char *CBaseWeaponContext::PlayerAnimExtension( const char *deployExt ) con
 	return tf_player_anim::Resolve( set, IsAimingScoped(), deployExt );
 }
 
+// P13g: the third-person reload pose (server only): it lasts `duration` seconds, as long as the reload
+void CBaseWeaponContext::StartReloadPose( float duration )
+{
+#ifndef CLIENT_DLL
+	const tf_weapon_registry::WeaponEntry *entry = tf_weapon_registry::FindById( m_iId );
+	if( entry && !tf_player_anim::HasReloadPose( entry->weaponClass ))
+		return;
+	m_pLayer->GetWeaponEntity()->m_pPlayer->TF_StartReloadPose( duration, m_iId );
+#endif
+}
+
+void CBaseWeaponContext::RetimeReloadPose( float remaining )
+{
+#ifndef CLIENT_DLL
+	m_pLayer->GetWeaponEntity()->m_pPlayer->TF_RetimeReloadPose( remaining );
+#endif
+}
+
+void CBaseWeaponContext::EndReloadPose( const char *why )
+{
+#ifndef CLIENT_DLL
+	m_pLayer->GetWeaponEntity()->m_pPlayer->TF_EndReloadPose( why );
+#endif
+}
+
 BOOL CBaseWeaponContext :: DefaultReload( int iClipSize, int iAnim, float fDelay, int body )
 {
 	// P11f: a reload starts only if it adds at least 1 round and there is reserve (the chamber adds 1 to a non-empty magazine)
@@ -365,14 +391,7 @@ BOOL CBaseWeaponContext :: DefaultReload( int iClipSize, int iAnim, float fDelay
 	//!!UNDONE -- reload sound goes here !!!
 	SendWeaponAnim( iAnim, body );
 
-#ifndef CLIENT_DLL
-	{	// P12z: the third-person reload pose, for the classes whose animation set has one
-		const tf_weapon_registry::WeaponEntry *entry = tf_weapon_registry::FindById( m_iId );
-		const tf_player_anim::AnimSet *set = entry ? tf_player_anim::ForClass( entry->weaponClass ) : nullptr;
-		if( set && set->reloadAnim )
-			m_pLayer->GetWeaponEntity()->m_pPlayer->SetAnimation( PLAYER_RELOAD );
-	}
-#endif
+	StartReloadPose( fDelay );	// P13g: every class plays its reload pose, timed to the reload
 
 	m_fInReload = TRUE;
 	ResetAccuracy( "reload" );

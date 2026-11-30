@@ -111,7 +111,7 @@ void CM3WeaponContext::ApplyReload( const tf_shotgun_reload::Out &out, int fromP
 	{
 	case Anim::Start: SendWeaponAnim( M3_START_RELOAD ); break;
 	case Anim::Insert: SendWeaponAnim( M3_INSERT ); break;
-	case Anim::After: SendWeaponAnim( M3_AFTER_RELOAD ); break;
+	case Anim::After: SendWeaponAnim( M3_AFTER_RELOAD ); RetimeReloadPose( out.delay ); break;	// P13g: the gesture ends with the pump, whatever stopped the inserts
 	case Anim::None: break;
 	}
 
@@ -156,7 +156,7 @@ void CM3WeaponContext::ItemPostFrameBegin()
 void CM3WeaponContext::Reload()
 {
 	using namespace tf_shotgun_reload;
-	// (no third-person reload animation exists in PLAYER_ANIM, as for every TF weapon) a reload starts only from Idle, with room in the magazine, a reserve, and not during the pump cycle ([RGD] weapons.cpp:1582)
+	// (P13g: the third-person reload pose, ref_/crouch_reload_shotgun, is started below and timed to the whole reload) a reload starts only from Idle, with room in the magazine, a reserve, and not during the pump cycle ([RGD] weapons.cpp:1582)
 	if( m_fInSpecialReload != kIdle )
 		return;
 	if( !CanStart( m_iClip, M3_MAX_CLIP, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType )))
@@ -168,6 +168,7 @@ void CM3WeaponContext::Reload()
 
 	ResetAccuracy( "reload" );
 	m_fReloadInterrupt = 0;
+	StartReloadPose( PlannedDuration( m_iClip, M3_MAX_CLIP, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType ), m3::kReloadTiming ));	// P13g
 	ApplyReload( Begin( m3::kReloadTiming ), kIdle, false );
 }
 
