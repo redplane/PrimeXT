@@ -32,7 +32,7 @@ clientdata_t none
 	DEFINE_DELTA( view_ofs[2], DT_SIGNED | DT_FLOAT, 10, 4.0 ),
 	DEFINE_DELTA( punchangle[0], DT_SIGNED | DT_FLOAT, 16, 8.0 ),
 	DEFINE_DELTA( punchangle[1], DT_SIGNED | DT_FLOAT, 16, 8.0 ),
-	DEFINE_DELTA( viewmodel, DT_INTEGER, 10, 1.0 ),
+	DEFINE_DELTA( viewmodel, DT_INTEGER, 12, 1.0 ),	// P13n: 12 bits = FWGS MAX_MODEL_BITS (was 10: indices above 1023 were clamped to 1023)
 	DEFINE_DELTA( weapons, DT_INTEGER, 32, 1.0 ),
 
 	DEFINE_DELTA( pushmsec, DT_INTEGER, 11, 1.0 ),
@@ -98,7 +98,7 @@ entity_state_t gamedll Entity_Encode
 	DEFINE_DELTA( impacttime, DT_TIMEWINDOW_BIG, 13, 100.0 ),
 	DEFINE_DELTA( starttime, DT_TIMEWINDOW_BIG, 13, 100.0 ),
 	
-	DEFINE_DELTA( weaponmodel, DT_INTEGER, 10, 1.0 ),
+	DEFINE_DELTA( weaponmodel, DT_INTEGER, 12, 1.0 ),	// P13n: same (was 10)
 	DEFINE_DELTA( owner, DT_INTEGER, 5, 1.0 ),
 	DEFINE_DELTA( onground, DT_INTEGER, 10, 1.0 ),
 	DEFINE_DELTA( effects, DT_INTEGER, 32, 1.0 ),
@@ -172,7 +172,7 @@ entity_state_player_t gamedll Player_Encode
 	DEFINE_DELTA( maxs[0], DT_SIGNED | DT_FLOAT, 16, 8.0 ),
 	DEFINE_DELTA( maxs[1], DT_SIGNED | DT_FLOAT, 16, 8.0 ),
 	DEFINE_DELTA( maxs[2], DT_SIGNED | DT_FLOAT, 16, 8.0 ),
-	DEFINE_DELTA( weaponmodel, DT_INTEGER, 10, 1.0 ),
+	DEFINE_DELTA( weaponmodel, DT_INTEGER, 12, 1.0 ),	// P13n: same (was 10)
 	DEFINE_DELTA( team, DT_INTEGER, 4, 1.0 )
 	DEFINE_DELTA( playerclass, DT_INTEGER, 5, 1.0 )	// P13e: the back weapon id (0..31)
 	DEFINE_DELTA( weaponanim, DT_INTEGER, 12, 1.0 ),	// P13m: the back weapon's p_ model index in the server precache list (0 = none)

@@ -26,6 +26,9 @@ extern cvar_t	fraglimit;
 extern cvar_t	timelimit;
 extern cvar_t	falldamage;
 extern cvar_t	weaponstay;
+#ifdef TF_DEV_TESTS
+extern cvar_t	tf_dev_model_pad;	// P13n: number of placeholder models precached before the weapons (smoke only)
+#endif
 extern cvar_t	tf_hl_allow;		// P11l: restorable Half-Life groups that may spawn again
 extern cvar_t	tf_weapon_staytime;	// P11d
 extern cvar_t	forcerespawn;

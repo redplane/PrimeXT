@@ -303,6 +303,8 @@ public:
 	int TF_BackWeaponId( void );		// P13e: the Primary-slot weapon id shown on this player's back (0 = none), see game_shared/weapons/tf_back_weapon.h
 	int TF_BackWeaponModelIndex( int backId );	// P13m: the server precache index of the carried Primary-slot weapon's p_ model (0 = none or not precached)
 	int m_iTfBackModelLogged;	// P13m: the last model index logged by TFBACK (not saved)
+	int m_iTfNetWeaponModelLogged;	// P13n: the last pev->weaponmodel string logged by TFNET server (not saved)
+	int m_iTfNetViewModelLogged;	// P13n: the last viewmodel index logged by TFNET server (not saved)
 	int m_iTfBackWeaponLogged;		// P13e: the last id logged by TFBACK (not saved)
 	int TF_CountItemsInSlot( int iSlot, CBasePlayerItem **ppOut, int iMaxOut, CBasePlayerItem *pExclude = NULL );	// P11j: items in a HUD slot
 	bool TF_GiveWeapon( const tf_weapon_registry::WeaponEntry &entry );	// P11j: the TF give path; false (with a console message) if refused

@@ -37,6 +37,7 @@ GNU General Public License for more details.
 #include "hud_sniper_scope.h"
 #include "tf_back_weapon_draw.h"
 #include "tf_back_fit.h"
+#include "tf_model_guard.h"
 #include <vector>
 
 #define LIGHT_INTERP_UPDATE	0.1f
@@ -2738,7 +2739,11 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 		model_t *pweaponmodel = NULL;
 
 		if( RI->currententity->curstate.weaponmodel )
+		{
 			pweaponmodel = IEngineStudio.GetModelByIndex( RI->currententity->curstate.weaponmodel );
+			if( !TF_IsStudioModel( pweaponmodel ))
+				pweaponmodel = NULL;	// P13n: a sprite, a brush or an unloaded model has no studio header
+		}
 
 		if (pweaponmodel && RI->currentmodel)
 		{
@@ -2800,7 +2805,11 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 	if( update )
 	{
 		if( RI->currententity->curstate.weaponmodel )
+		{
 			pweaponmodel = IEngineStudio.GetModelByIndex( RI->currententity->curstate.weaponmodel );
+			if( !TF_IsStudioModel( pweaponmodel ))
+				pweaponmodel = NULL;	// P13n: a sprite, a brush or an unloaded model has no studio header
+		}
 		m_pModelInstance = NULL;
 		return;
 	}
@@ -2815,7 +2824,11 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 		AddBodyPartToDrawList( m_pStudioHeader, pbodyparts, i, ( RI->currentlight != NULL ));
 
 	if( RI->currententity->curstate.weaponmodel )
+	{
 		pweaponmodel = IEngineStudio.GetModelByIndex( RI->currententity->curstate.weaponmodel );
+		if( !TF_IsStudioModel( pweaponmodel ))
+			pweaponmodel = NULL;	// P13n: a sprite, a brush or an unloaded model has no studio header
+	}
 
 	if (pweaponmodel && RI->currentmodel)
 	{

@@ -34,7 +34,9 @@ cl_entity_t g_backEnts[kSlots][tf_back_weapon::kBackSlots][tf_back_weapon::kMaxI
 int g_backId[kSlots][tf_back_weapon::kBackSlots];			// the weapon id each slot shows (0 = none), for the debug log
 tf_back_weapon::OnceFlags<tf_back_weapon::kMaxId + 1> g_warnedId;			// P13m: warn once per weapon id (reset on VidInit)
 tf_back_weapon::OnceFlags<tf_back_weapon::kMaxModelIndex + 1> g_warnedModel;	// P13m: warn once per model index (reset on VidInit)
-cvar_t *g_pBackWeapon, *g_pBackWeaponDebug;
+cvar_t *g_pBackWeapon, *g_pBackWeaponDebug, *g_pNetModelDebug;
+int g_netWeaponModel[kSlots];	// P13n: the last weaponmodel index logged by TFNET client per player slot (-1 = none yet)
+int g_netViewModel = -1;
 #ifdef TF_DEV_TESTS
 cvar_t *g_pDevOfs, *g_pDevAng, *g_pDevId;
 #endif
@@ -323,6 +325,7 @@ void TF_BackWeapon_Init( void )
 	// client-only: the server and the prediction are not involved
 	g_pBackWeapon = gEngfuncs.pfnRegisterVariable( "tf_backweapon", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
 	g_pBackWeaponDebug = gEngfuncs.pfnRegisterVariable( "tf_backweapon_debug", "0", FCVAR_CLIENTDLL );
+	g_pNetModelDebug = gEngfuncs.pfnRegisterVariable( "tf_netmodel_debug", "0", FCVAR_CLIENTDLL );	// P13n: 1 = one TFNET client line per change of the in-hand p_ / v_ model index
 	gEngfuncs.pfnRegisterVariable( "tf_anim_debug", "0", FCVAR_CLIENTDLL );	// P13h: 1 = one TFANIMDBG line per drawn player frame
 #ifdef TF_DEV_TESTS
 	g_pDevOfs = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_ofs", "", FCVAR_CLIENTDLL );
@@ -342,6 +345,31 @@ void TF_BackWeapon_VidInit( void )
 		ClearSlot( i );
 	g_warnedId.Reset();
 	g_warnedModel.Reset();
+	for( int i = 0; i <= kMaxSlot; i++ )
+		g_netWeaponModel[i] = -1;
+	g_netViewModel = -1;
+}
+
+// P13n: the server logs the same indices (TFNET server), so the two logs can be compared line by line
+void TF_NetModel_LogPlayer( const cl_entity_t *e )
+{
+	if( !e || !BoolCvar( g_pNetModelDebug, false ) || e->index < 1 || e->index > kMaxSlot || !e->player )
+		return;
+	const int idx = e->curstate.weaponmodel;
+	if( g_netWeaponModel[e->index] == idx )
+		return;
+	g_netWeaponModel[e->index] = idx;
+	const model_t *m = idx > 0 ? IEngineStudio.GetModelByIndex( idx ) : NULL;
+	ALERT( at_console, "TFNET client ent=%d weaponmodel=%d %s\n", e->index, idx, m ? m->name : "-" );
+}
+
+void TF_NetModel_LogView( int viewModelIndex )
+{
+	if( !BoolCvar( g_pNetModelDebug, false ) || g_netViewModel == viewModelIndex )
+		return;
+	g_netViewModel = viewModelIndex;
+	const model_t *m = viewModelIndex > 0 ? IEngineStudio.GetModelByIndex( viewModelIndex ) : NULL;
+	ALERT( at_console, "TFNET client viewmodel=%d %s\n", viewModelIndex, m ? m->name : "-" );
 }
 
 bool TF_BackWeapon_IsBackEntity( const cl_entity_t *e )
