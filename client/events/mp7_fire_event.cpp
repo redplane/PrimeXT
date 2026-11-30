@@ -1,7 +1,7 @@
 /*
 mp7_fire_event.cpp - Tactical Force P13b: the HK MP7 fire event (events/mp7.sc)
 The shoot animation is chosen by the weapon context and passed in iparam1, so the server and the client agree.
-Every round is its own event and plays the fire sound (the CS tmp-1.wav; volume 1.0, ATTN_NORM, pitch 94 + rand(0..15), as the other TF rifles).
+Every round is its own event and plays the fire sound (the Counter Strike RED MP7-1.wav; volume 1.0, ATTN_NORM, pitch 94 + rand(0..15), as the other TF rifles).
 Suppressed (design D12): no tracer (MP7_TRACER false: the model parks its muzzle attachments 200 units away, so a tracer would start there) and no
 muzzle light. The shell is ejected unless the weapon is set not to (P11h).
 

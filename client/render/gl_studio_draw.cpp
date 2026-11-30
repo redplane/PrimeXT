@@ -2431,6 +2431,19 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 						}
 					}
 
+					if( gEngfuncs.pfnGetCvarFloat( "tf_backweapon_debug" ) >= 3.0f )
+					{
+						static float s_dbg3 = 0.0f;
+						if( tr.time - s_dbg3 > 1.0f )
+						{
+							s_dbg3 = tr.time;
+							const mstudioseqdesc_t *sq = (const mstudioseqdesc_t *)( (const byte *)m_pStudioHeader + m_pStudioHeader->seqindex );
+							Vector c = ( Vector( sq->bbmin ) + Vector( sq->bbmax )) * 0.5f;
+							Vector w = m_pModelInstance->m_protationmatrix.VectorTransform( c ) - parent->origin;
+							Vector ro = m_pModelInstance->m_protationmatrix.GetOrigin() - parent->origin;
+							ALERT( at_console, "TFBACK fit id=%d bbcenter-player=(%.1f %.1f %.1f) rootorigin-player=(%.1f %.1f %.1f) playerYaw=%.1f\n", RI->currententity->curstate.iuser4 & 31, w.x, w.y, w.z, ro.x, ro.y, ro.z, parent->angles.y );
+						}
+					}
 					StudioSetupBones(); // the model's own bones from the new root (the bone cache compares the root, so a moving player recomputes them)
 				}
 				else
