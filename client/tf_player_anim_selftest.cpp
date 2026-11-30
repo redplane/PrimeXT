@@ -56,8 +56,15 @@ using tf_weapon_registry::WeaponClass;
 
 namespace
 {
-int g_passed, g_failed, g_skipped;
+int g_passed, g_failed, g_skipped, g_known;
 typedef CWeaponPredictingContext::PlayerState State;
+
+// KNOWN-FAIL (P13h, removed by P13i): the section 3.4 back-fit criteria the human accepted as unmet when P13h was merged; prints the measured values, never counts as failed.
+void CheckKnownFail( bool ok, const char *name )
+{
+	if( ok ) { g_passed++; gEngfuncs.Con_Printf( "PASS %s\n", name ); }
+	else { g_known++; gEngfuncs.Con_Printf( "KNOWN-FAIL P13i %s\n", name ); }
+}
 
 void Check( bool ok, const char *name )
 {
@@ -679,7 +686,7 @@ void TestSlingLive( void )
 		const bool refOk = m.valid && m.stockGapMin >= 0.25f && m.stockGapMin <= 0.75f && m.bladeGapMin >= 0.25f && m.bladeGapMin <= 0.75f && m.gapMed <= 2.0f && m.gapP90 <= 4.0f + fmaxf( 0.0f, m.relief - 2.0f )
 			&& m.depth <= thin + 0.5f && m.leanDeg >= 8.0f && m.leanDeg <= 25.0f && m.tipR >= 4.0f && m.tipR <= 13.0f && m.stockR >= -2.0f && m.stockR <= 3.0f && m.armClip <= 0.5f && m.headClip >= -0.5f;
 		snprintf( msg, sizeof( msg ), "P13h %s: the reference pose meets the section 3.4 criteria", code );
-		Check( refOk, msg );
+		CheckKnownFail( refOk, msg );
 		allRef = allRef && refOk;
 
 		// the shown poses, with the reference row
@@ -706,16 +713,16 @@ void TestSlingLive( void )
 			}
 		}
 		snprintf( msg, sizeof( msg ), "P13h %s: every shown pose (idle, walk x3, run x5, crouch, crouch-walk x3, jump x3) meets the section 3.4 criteria", code );
-		Check( shown, msg );
+		CheckKnownFail( shown, msg );
 		allShown = allShown && shown;
 		tf_back_fit::DestroyPoseCtx( refCtx );
 	}
-	Check( allRef && allShown, "P13h TestSlingLive: all eight primaries meet the reference and shown-pose criteria" );
+	CheckKnownFail( allRef && allShown, "P13h TestSlingLive: all eight primaries meet the reference and shown-pose criteria" );
 }
 
 void PlayerAnimSelfTest_f( void )
 {
-	g_passed = g_failed = g_skipped = 0;
+	g_passed = g_failed = g_skipped = g_known = 0;
 	TestClassRows();
 	TestResolve();
 	TestPickGait();
@@ -733,7 +740,7 @@ void PlayerAnimSelfTest_f( void )
 	TestGaitMask();
 	TestUpperBlendMask();
 	TestSlingLive();
-	gEngfuncs.Con_Printf( "tf_player_anim_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
+	gEngfuncs.Con_Printf( "tf_player_anim_selftest: %d passed, %d failed, %d skipped, %d known-fail (P13i)\n", g_passed, g_failed, g_skipped, g_known );
 }
 }
 

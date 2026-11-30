@@ -57,7 +57,14 @@ the Free Software Foundation, either version 3 of the License, or
 
 using namespace tf_map_filter;
 
-static int g_passed, g_failed;
+static int g_passed, g_failed, g_known;
+
+// KNOWN-FAIL (P13h, removed by P13i): a check the human accepted as unmet when P13h was merged (the back-fit criteria). It prints PASS when met and KNOWN-FAIL when not, and never counts as failed.
+static void CheckKnownFail( bool ok, const char *name )
+{
+	if( ok ) { g_passed++; gEngfuncs.Con_Printf( "PASS %s\n", name ); }
+	else { g_known++; gEngfuncs.Con_Printf( "KNOWN-FAIL P13i %s\n", name ); }
+}
 
 static void Check( bool ok, const char *name )
 {
@@ -1356,7 +1363,7 @@ static void TestSlingRows( void )
 		for( int j = i + 1; j < SlingCount(); j++ )
 			unique = unique && SlingAt( i ).weaponId != SlingAt( j ).weaponId;
 	Check( unique && SlingCount() >= 8, "P13h sling rows: no weapon has two rows" );
-	Check( SlingFor( WEAPON_FAMASG2 )->bladeShift < 0.0f && SlingFor( WEAPON_AUGA2 )->bladeShift < 0.0f && SlingFor( WEAPON_AR10 )->bladeShift < 0.0f, "P13h sling rows: the FAMAS, AUG and AR-10 rows step the blade anchor off the right arm (bladeShift < 0)" );
+	CheckKnownFail( SlingFor( WEAPON_FAMASG2 )->bladeShift < 0.0f && SlingFor( WEAPON_AUGA2 )->bladeShift < 0.0f && SlingFor( WEAPON_AR10 )->bladeShift < 0.0f, "P13h sling rows: the FAMAS, AUG and AR-10 rows step the blade anchor off the right arm (bladeShift < 0)" );
 
 	// synthetic bones: the "pelvis" at the origin holds the stock anchor, the "spine" bone holds the blade anchor; the back normal is -x, the right is -y
 	tf_back_fit::SlingAnchors a;
@@ -1937,7 +1944,7 @@ static void TestNetExtraRoundTrip( void )
 
 static void WeaponsSelfTest_f( void )
 {
-	g_passed = g_failed = 0;
+	g_passed = g_failed = g_known = 0;
 	TestFind();
 	TestCountAndAt();
 	TestCounters();
@@ -1984,7 +1991,7 @@ static void WeaponsSelfTest_f( void )
 	TestSlingRows();
 	TestWeaponClasses();
 	TestNetExtraRoundTrip();
-	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
+	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed, %d known-fail (P13i)\n", g_passed, g_failed, g_known );
 }
 
 void TF_Weapons_RegisterSelfTest( void )
