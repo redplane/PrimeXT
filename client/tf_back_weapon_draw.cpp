@@ -14,11 +14,14 @@ the Free Software Foundation, either version 3 of the License, or
 #include "com_model.h"
 #include "studio.h"
 #include "gl_local.h"
+#include "gl_studio.h"
+#include "tf_back_fit.h"
 #include "tf_back_weapon_draw.h"
 #include "weapons/tf_back_weapon.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_weapon_assets.h"
 #include <string.h>
+#include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -26,8 +29,8 @@ namespace
 {
 constexpr int kMaxSlot = MAX_PLAYERS;	// hud.h: 64
 constexpr int kSlots = kMaxSlot + 1;
-cl_entity_t g_backEnts[kSlots][tf_back_weapon::kMaxId + 1];	// P13g: one entity (and so one renderer instance) per player slot AND weapon id: a swap never reuses an instance of another model
-int g_backId[kSlots];			// the weapon id each slot shows (0 = none), for the debug log
+cl_entity_t g_backEnts[kSlots][tf_back_weapon::kBackSlots][tf_back_weapon::kMaxId + 1];	// P13g: one entity (and so one renderer instance) per player slot AND weapon id: a swap never reuses an instance of another model
+int g_backId[kSlots][tf_back_weapon::kBackSlots];			// the weapon id each slot shows (0 = none), for the debug log
 model_t *g_modelCache[tf_back_weapon::kMaxId + 1];	// per weapon id
 bool g_modelMissing[tf_back_weapon::kMaxId + 1];	// logged once
 cvar_t *g_pBackWeapon, *g_pBackWeaponDebug;
@@ -76,82 +79,119 @@ model_t *ModelFor( int id )
 
 void ClearSlot( int i )
 {
-	for( int id = 0; id <= tf_back_weapon::kMaxId; id++ )
+	for( int slot = 0; slot < tf_back_weapon::kBackSlots; slot++ )
 	{
-		memset( &g_backEnts[i][id], 0, sizeof( g_backEnts[i][id] ));
-		g_backEnts[i][id].modelhandle = INVALID_HANDLE;
+		for( int id = 0; id <= tf_back_weapon::kMaxId; id++ )
+		{
+			memset( &g_backEnts[i][slot][id], 0, sizeof( g_backEnts[i][slot][id] ));
+			g_backEnts[i][slot][id].modelhandle = INVALID_HANDLE;
+		}
+		g_backId[i][slot] = 0;
 	}
-	g_backId[i] = 0;
 }
 }
 
+#ifdef TF_DEV_TESTS
 namespace
 {
-#ifdef TF_DEV_TESTS
-bool g_solveAll = false;			// tf_dev_backweapon_solve all: every weapon id the renderer draws on a back
-bool g_solvePending[tf_back_weapon::kMaxId + 1];
-bool g_hasOverride[tf_back_weapon::kMaxId + 1];
-tf_back_weapon::SlingRow g_override[tf_back_weapon::kMaxId + 1];
-bool g_solvedThisRun[tf_back_weapon::kMaxId + 1];
-
-void SolveCmd_f( void )
+// the effective row of ( weapon id, slot ): the table row, with the id-scoped dev override (tf_dev_backweapon_ofs / ang / id) applied
+void EffectiveRow( int id, int slot, float origin[3], float angles[3] )
 {
-	const char *arg = gEngfuncs.Cmd_Argc() > 1 ? gEngfuncs.Cmd_Argv( 1 ) : "all";
-	if( !strcmp( arg, "all" ))
+	const tf_back_weapon::Placement &p = tf_back_weapon::PlacementFor( id, slot );
+	for( int k = 0; k < 3; k++ ) { origin[k] = p.origin[k]; angles[k] = p.angles[k]; }
+	float v[3];
+	if( !( g_pDevId && (int)g_pDevId->value == id ))
+		return;
+	if( g_pDevOfs && g_pDevOfs->string[0] && sscanf( g_pDevOfs->string, "%f %f %f", &v[0], &v[1], &v[2] ) == 3 )
+		for( int k = 0; k < 3; k++ ) origin[k] = v[k];
+	if( g_pDevAng && g_pDevAng->string[0] && sscanf( g_pDevAng->string, "%f %f %f", &v[0], &v[1], &v[2] ) == 3 )
+		for( int k = 0; k < 3; k++ ) angles[k] = v[k];
+}
+
+void PrintRow( int id, const float o[3], const float a[3] )
+{
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( id );
+	gEngfuncs.Con_Printf( "\t{ %d, { %.1ff, %.1ff, %.1ff }, { %.1ff, %.1ff, %.1ff } },\t// %s (id %d, slot 0): paste into tf_back_weapon.cpp kRows\n", id, o[0], o[1], o[2], a[0], a[1], a[2], e ? e->code : "?", id );
+}
+
+// tf_dev_backweapon_print: the effective row of the weapon in tf_dev_backweapon_id as a C++ line
+void PrintCmd_f( void )
+{
+	const int id = g_pDevId ? (int)g_pDevId->value : 0;
+	if( id < 1 || id > tf_back_weapon::kMaxId )
 	{
-		g_solveAll = true;
-		memset( g_solvedThisRun, 0, sizeof( g_solvedThisRun ));
-		gEngfuncs.Con_Printf( "tf_dev_backweapon_solve: every back weapon drawn will be solved once (stand still, USP in hand, view pitch 0)\n" );
+		gEngfuncs.Con_Printf( "tf_dev_backweapon_print: set tf_dev_backweapon_id to a weapon id first\n" );
 		return;
 	}
-	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( arg );
+	float o[3], a[3];
+	EffectiveRow( id, 0, o, a );
+	PrintRow( id, o, a );
+}
+
+// PrimeXT's matrix3x4( origin, angles ): rows forward ( cp*cy, cp*sy, -sp ), left ( sr*sp*cy - cr*sy, sr*sp*sy + cr*cy, sr*cp ), up ( cr*sp*cy + sr*sy, cr*sp*sy - sr*cy, cr*cp )
+void MatrixAngles( const matrix3x4 &m, float out[3] )
+{
+	const Vector f = m.GetForward(), l = m.GetRight(), u = m.GetUp();
+	( void )l;
+	const float sp = -f.z;
+	out[0] = asinf( fmaxf( -1.0f, fminf( 1.0f, sp ))) * 180.0f / 3.14159265f;
+	out[1] = atan2f( f.y, f.x ) * 180.0f / 3.14159265f;
+	out[2] = atan2f( l.z, u.z ) * 180.0f / 3.14159265f;
+}
+
+// tf_dev_backweapon_start <code>: a STARTING row computed once from the p_ mesh's 3D principal axes (never the final row; the pasted rows are hand-tuned on screenshots): the thin axis on the
+// back, the long axis 15 degrees off the spine line (muzzle up, leaning to the right), the mesh centre 6 u right of the spine at the Bomb bone, in the reference pose of terror.mdl.
+void StartCmd_f( void )
+{
+	const char *code = gEngfuncs.Cmd_Argc() > 1 ? gEngfuncs.Cmd_Argv( 1 ) : "";
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( code );
 	if( !e || e->weaponId < 1 || e->weaponId > tf_back_weapon::kMaxId )
 	{
-		gEngfuncs.Con_Printf( "tf_dev_backweapon_solve [all|<code>]: unknown weapon '%s'\n", arg );
+		gEngfuncs.Con_Printf( "tf_dev_backweapon_start <code>: unknown weapon '%s'\n", code );
 		return;
 	}
-	g_solvePending[e->weaponId] = true;
-	gEngfuncs.Con_Printf( "tf_dev_backweapon_solve: %s pending (it must be on the back, the player standing still in the reference pose)\n", e->code );
-}
-#endif
-}
-
-void TF_BackWeapon_ApplyRowOverride( int weaponId, tf_back_weapon::SlingRow &row )
-{
-#ifdef TF_DEV_TESTS
-	if( weaponId >= 1 && weaponId <= tf_back_weapon::kMaxId && g_hasOverride[weaponId] )
-		row = g_override[weaponId];
-#else
-	( void )weaponId; ( void )row;
-#endif
-}
-
-#ifdef TF_DEV_TESTS
-bool TF_BackWeapon_SolveRequested( int weaponId )
-{
-	if( weaponId < 1 || weaponId > tf_back_weapon::kMaxId )
-		return false;
-	return g_solvePending[weaponId] || ( g_solveAll && !g_solvedThisRun[weaponId] );
-}
-
-void TF_BackWeapon_SolveDone( int weaponId, const tf_back_weapon::SlingRow &row, const tf_back_fit::Metrics &m )
-{
-	g_solvePending[weaponId] = false;
-	g_solvedThisRun[weaponId] = true;
-	g_hasOverride[weaponId] = true;
-	g_override[weaponId] = row;
-	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( weaponId );
-	char line[512];
-	snprintf( line, sizeof( line ), "\t{ %s, %.1ff, %.1ff, %s, %.1ff },\t// %s: gapMin %.2f med %.2f p90 %.2f stock %.2f blade %.2f lean %.1f tipR %.1f stockR %.1f top-head %+.1f bottom-knee %+.1f head %+.2f arm %.2f leg %.2f relief %.2f",
-		e ? e->code : "?", row.bladeShift, row.slide, row.flipLong ? "true" : "false", row.rollDeg, e ? e->code : "?", m.gapMin, m.gapMed, m.gapP90, m.stockGapMin, m.bladeGapMin, m.leanDeg, m.tipR, m.stockR, m.topHead, m.bottomKnee, m.headClip, m.armClip, m.legClip, m.relief );
-	ALERT( at_console, "TFBACK solved id=%d %s\n", weaponId, line );
-	char path[260];
-	snprintf( path, sizeof( path ), "%s/backweapon_rows.txt", gEngfuncs.pfnGetGameDirectory() );
-	if( FILE *f = fopen( path, "ab" ))
+	model_t *gun = ModelFor( e->weaponId );
+	model_t *pm = IEngineStudio.SetupPlayerModel( 0 );
+	studiohdr_t *ghdr = gun ? (studiohdr_t *)IEngineStudio.Mod_Extradata( gun ) : NULL;
+	studiohdr_t *phdr = ( pm && pm->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( pm ) : NULL;
+	static matrix3x4 ref[MAXSTUDIOBONES], wb[MAXSTUDIOBONES];
+	static float own[40000 * 3];
+	int aim = -1, gait = -1;
+	const int bomb = phdr ? TF_BackWeapon_FindAnchorBone( phdr, NULL ) : -1;
+	if( !ghdr || !phdr || bomb < 0 || !g_StudioRenderer.StudioPoseReference( pm, ref, &aim, &gait ) || !g_StudioRenderer.StudioPoseSequence0( gun, wb ))
 	{
-		fprintf( f, "%s\r\n", line );
-		fclose( f );
+		gEngfuncs.Con_Printf( "tf_dev_backweapon_start: the models are not loaded (run it in a map)\n" );
+		return;
 	}
+	tf_back_fit::Frame id;
+	id.o = Vector( 0, 0, 0 ); id.x = Vector( 1, 0, 0 ); id.y = Vector( 0, 1, 0 ); id.z = Vector( 0, 0, 1 );
+	const int n = tf_back_fit::SkinFrame( ghdr, wb, id, own, 40000 );
+	const tf_back_fit::WeaponAxes ax = tf_back_fit::ComputeWeaponAxes( own, n );
+	if( !ax.valid )
+	{
+		gEngfuncs.Con_Printf( "tf_dev_backweapon_start: the mesh has no principal axes\n" );
+		return;
+	}
+	// the wanted frame in the player frame at yaw 0 (forward +x, left +y, up +z, the back is -x): muzzle direction, back normal, width
+	const float lean = 15.0f * 3.14159265f / 180.0f;
+	const Vector D( 0.0f, -sinf( lean ), cosf( lean )), N( -1.0f, 0.0f, 0.0f );
+	const Vector W( N.y * D.z - N.z * D.y, N.z * D.x - N.x * D.z, N.x * D.y - N.y * D.x );
+	auto img = [&]( const Vector &v ) { return D * ( v.x * ax.l.x + v.y * ax.l.y + v.z * ax.l.z ) + W * ( v.x * ax.w.x + v.y * ax.w.y + v.z * ax.w.z ) + N * ( v.x * ax.t.x + v.y * ax.t.y + v.z * ax.t.z ); };
+	const Vector rx = img( Vector( 1, 0, 0 )), ry = img( Vector( 0, 1, 0 )), rz = img( Vector( 0, 0, 1 ));
+	const Vector cOwn = ax.l * ( 0.5f * ( ax.lMin + ax.lMax )) + ax.w * ( 0.5f * ( ax.wMin + ax.wMax )) + ax.t * ( 0.5f * ( ax.tMin + ax.tMax ));
+	const Vector bo = ref[bomb].GetOrigin();
+	const float outward = gEngfuncs.Cmd_Argc() > 2 ? (float)atof( gEngfuncs.Cmd_Argv( 2 )) : 0.0f;	// tf_dev_backweapon_start <code> [units further out from the back]
+	const Vector target( bo.x - 0.5f * ( ax.tMax - ax.tMin ) - 1.0f - outward, -6.0f, bo.z );
+	const Vector cw = img( cOwn );
+	const Vector origin = target - cw;
+	const matrix3x4 world( rx.x, rx.y, rx.z, ry.x, ry.y, ry.z, rz.x, rz.y, rz.z, origin.x, origin.y, origin.z );
+	const matrix3x4 place = ref[bomb].Invert().ConcatTransforms( world );
+	const Vector po = place.GetOrigin();
+	float ang[3], o[3] = { po.x, po.y, po.z };
+	MatrixAngles( place, ang );
+	gEngfuncs.Con_Printf( "tf_dev_backweapon_start: a STARTING row (tune it by eye with tf_dev_backweapon_id / ofs / ang):\n" );
+	PrintRow( e->weaponId, o, ang );
+}
 }
 #endif
 
@@ -165,7 +205,8 @@ void TF_BackWeapon_Init( void )
 	g_pDevOfs = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_ofs", "", FCVAR_CLIENTDLL );
 	g_pDevAng = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_ang", "", FCVAR_CLIENTDLL );
 	g_pDevId = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_id", "0", FCVAR_CLIENTDLL );
-	gEngfuncs.pfnAddCommand( "tf_dev_backweapon_solve", SolveCmd_f );	// P13h: the in-client solver	// P13g: the weapon id the override applies to (0 = none)
+	gEngfuncs.pfnAddCommand( "tf_dev_backweapon_print", PrintCmd_f );
+	gEngfuncs.pfnAddCommand( "tf_dev_backweapon_start", StartCmd_f );
 #endif
 	for( int i = 0; i <= kMaxSlot; i++ )
 		ClearSlot( i );
@@ -208,70 +249,69 @@ void TF_BackWeapon_CreateEntities( void )
 			}
 		}
 		// the player is in this frame's packet, is a player and shows a weapon (the id is entity_state_t::playerclass, see tf_back_weapon.h)
+		int networked = 0;
 		if( pl && pl->player && pl->model && pl->curstate.messagenum == local->curstate.messagenum
 			&& !FBitSet( pl->curstate.effects, EF_NODRAW ) && !pl->curstate.spectator )
-			id = pl->curstate.playerclass;
+			networked = pl->curstate.playerclass;
 
-		if( id < 1 || id > tf_back_weapon::kMaxId )
-			id = 0;
+		for( int slot = 0; slot < tf_back_weapon::kBackSlots; slot++ )
+		{
+			int id = tf_back_weapon::BackSlotId( networked, slot );	// slot 1 is unused today: 0
+			if( id < 1 || id > tf_back_weapon::kMaxId )
+				id = 0;
 
-		model_t *mod = id ? ModelFor( id ) : NULL;
-		if( g_backId[i] != ( mod ? id : 0 ) && g_pBackWeaponDebug && BoolCvar( g_pBackWeaponDebug, false ))
-			ALERT( at_console, "TFBACK draw player=%d id=%d->%d\n", i, g_backId[i], mod ? id : 0 );
-		g_backId[i] = mod ? id : 0;
-		if( !mod )
-			continue;
+			model_t *mod = id ? ModelFor( id ) : NULL;
+			if( g_backId[i][slot] != ( mod ? id : 0 ) && g_pBackWeaponDebug && BoolCvar( g_pBackWeaponDebug, false ))
+				ALERT( at_console, "TFBACK draw player=%d slot=%d id=%d->%d\n", i, slot, g_backId[i][slot], mod ? id : 0 );
+			g_backId[i][slot] = mod ? id : 0;
+			if( !mod )
+				continue;
 
-		cl_entity_t *e = &g_backEnts[i][id];
-		const int handle = e->modelhandle;	// the renderer instance survives from frame to frame
-		model_t *oldModel = e->model;
-		e->index = 0;
-		e->player = false;
-		e->model = mod;
-		e->modelhandle = ( oldModel == mod ) ? handle : (int)INVALID_HANDLE;
-		e->curstate.modelindex = 0;
-		e->curstate.sequence = 0;
-		e->curstate.frame = 0.0f;
-		e->curstate.framerate = 1.0f;
-		e->curstate.body = 0;
-		e->curstate.skin = 0;
-		e->curstate.animtime = 0.0f;
-		e->curstate.scale = 0.0f;
-		e->curstate.movetype = MOVETYPE_FOLLOW;
-		e->curstate.aiment = i;
-		e->curstate.iuser4 = tf_back_weapon::MakeTag( id );
-		e->curstate.effects = 0;
-		e->curstate.rendermode = pl->curstate.rendermode;
-		e->curstate.renderamt = pl->curstate.renderamt;
-		e->curstate.renderfx = pl->curstate.renderfx;
-		e->curstate.rendercolor = pl->curstate.rendercolor;
-		e->origin = pl->origin;		// only for culling and lighting: the renderer places the model on the parent's bone
-		e->angles = g_vecZero;
-		e->curstate.origin = pl->origin;
-		e->curstate.angles = g_vecZero;
-		e->prevstate = e->curstate;
-		gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, e );
+			cl_entity_t *e = &g_backEnts[i][slot][id];
+			const int handle = e->modelhandle;	// the renderer instance survives from frame to frame
+			model_t *oldModel = e->model;
+			e->index = 0;
+			e->player = false;
+			e->model = mod;
+			e->modelhandle = ( oldModel == mod ) ? handle : (int)INVALID_HANDLE;
+			e->curstate.modelindex = 0;
+			e->curstate.sequence = 0;
+			e->curstate.frame = 0.0f;
+			e->curstate.framerate = 1.0f;
+			e->curstate.body = 0;
+			e->curstate.skin = 0;
+			e->curstate.animtime = 0.0f;
+			e->curstate.scale = 0.0f;
+			e->curstate.movetype = MOVETYPE_FOLLOW;
+			e->curstate.aiment = i;
+			e->curstate.iuser4 = tf_back_weapon::MakeTag( id, slot );
+			e->curstate.effects = 0;
+			e->curstate.rendermode = pl->curstate.rendermode;
+			e->curstate.renderamt = pl->curstate.renderamt;
+			e->curstate.renderfx = pl->curstate.renderfx;
+			e->curstate.rendercolor = pl->curstate.rendercolor;
+			e->origin = pl->origin;		// only for culling and lighting: the renderer places the model on the parent's bone
+			e->angles = g_vecZero;
+			e->curstate.origin = pl->origin;
+			e->curstate.angles = g_vecZero;
+			e->prevstate = e->curstate;
+			gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, e );
+		}
 	}
 }
 
 void TF_BackWeapon_GetPlacement( const cl_entity_t *e, float origin[3], float angles[3] )
 {
-	const tf_back_weapon::Placement &p = tf_back_weapon::PlacementFor( e ? tf_back_weapon::TagWeaponId( e->curstate.iuser4 ) : 0 );
+	const int id = e ? tf_back_weapon::TagWeaponId( e->curstate.iuser4 ) : 0, slot = e ? tf_back_weapon::TagSlot( e->curstate.iuser4 ) : 0;
+#ifdef TF_DEV_TESTS
+	EffectiveRow( id, slot, origin, angles );
+#else
+	const tf_back_weapon::Placement &p = tf_back_weapon::PlacementFor( id, slot );
 	for( int k = 0; k < 3; k++ )
 	{
 		origin[k] = p.origin[k];
 		angles[k] = p.angles[k];
 	}
-#ifdef TF_DEV_TESTS
-	// dev tuning: tf_dev_backweapon_ofs "x y z" and tf_dev_backweapon_ang "p y r" override every back weapon while set
-	float v[3];
-	const bool scoped = g_pDevId && e && (int)g_pDevId->value == tf_back_weapon::TagWeaponId( e->curstate.iuser4 );	// P13g: only for the weapon id of tf_dev_backweapon_id
-	if( !scoped )
-		return;
-	if( g_pDevOfs && g_pDevOfs->string[0] && sscanf( g_pDevOfs->string, "%f %f %f", &v[0], &v[1], &v[2] ) == 3 )
-		for( int k = 0; k < 3; k++ ) origin[k] = v[k];
-	if( g_pDevAng && g_pDevAng->string[0] && sscanf( g_pDevAng->string, "%f %f %f", &v[0], &v[1], &v[2] ) == 3 )
-		for( int k = 0; k < 3; k++ ) angles[k] = v[k];
 #endif
 }
 

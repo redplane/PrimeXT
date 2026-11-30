@@ -32,39 +32,38 @@ struct Input
 // The weapon id to show on the back; 0 = nothing. Ids above kMaxId or below 1 are refused (0).
 int Decide( const Input &in );
 
-// Where the weapon sits, in the anchor bone's space: origin in game units, angles in degrees (pitch yaw roll, the engine order).
+// P13j: back slots. Today one primary is shown (slot 0, the right side). The structure is ready for a second back weapon (slot 1, e.g. the mirrored left side): rows are keyed by
+// ( weapon id, slot ), the client keeps kBackSlots entities per player, and AssignBackSlots picks which primary goes in which slot. Slot 1 is unused: no row, no network field.
+constexpr int kBackSlots = 2;
+
+// Where the weapon sits, in the anchor bone's space: origin in game units, angles in degrees (pitch yaw roll, the engine order). Hand-tuned on screenshots (tf_dev_backweapon_ofs / ang / print).
 struct Placement
 {
 	int weaponId;		// 0 = the default row
 	float origin[3];
 	float angles[3];
+	int slot;		// back slot (0 = the right side, today's only one); rows without it are slot 0
 };
 
-const Placement &PlacementFor( int weaponId );	// the weapon's row, or the default row (weaponId 0)
-bool HasOwnPlacement( int weaponId );		// true when the weapon has its own row (the future-weapon guard of the self-test)
+const Placement &PlacementFor( int weaponId, int slot = 0 );	// the row of ( weapon, slot ); a slot without a row uses the weapon's slot 0 row, then the default row (weaponId 0)
+bool HasOwnPlacement( int weaponId, int slot = 0 );		// true when the weapon has its own row for that slot (the future-weapon guard of the self-test)
 int PlacementCount( void );
 const Placement &PlacementAt( int index );
 
-// P13h: the two-point sling. Per weapon the small corrections on top of the body anchors (client/tf_back_fit.h FindSlingAnchors): the gun's inner face lies along the line from
-// the stock anchor (a skin point of the pelvis, the butt) to the blade anchor (a skin point of the upper back), recomputed every frame from the live bones.
-struct SlingRow
-{
-	int weaponId;		// 0 = the default row
-	float bladeShift;	// units along the body's right direction moved off the blade anchor (<= 0 = toward the spine): the arm clearance
-	float slide;		// units along the S->B line: the stock end sits this far from the stock anchor (the head and knee rules)
-	bool flipLong;		// true: the other end of the model's long axis is the stock end (the narrower end is the muzzle by default)
-	float rollDeg;		// roll about the S->B line (0, or about 180 to turn the other face to the back)
-};
-const SlingRow *SlingFor( int weaponId );	// nullptr when the weapon has no row
-int SlingCount( void );
-const SlingRow &SlingAt( int index );
+// Which primary goes in which back slot: `carried` = the ids of the carried Primary-slot weapons in priority order (today the server passes the one carried primary), `activeId` is
+// the weapon in the hand (never shown). out[slot] = the id, 0 = empty. Today only out[0] can be set.
+void AssignBackSlots( const int *carried, int nCarried, int activeId, int out[kBackSlots] );
+// The id the client draws in a slot from the networked id (playerclass): slot 0 is the networked one, slot 1 is unused until a second field exists
+// (it would be another 5-bit delta field of entity_state_player_t in delta.lst, e.g. a second `playerclass`-like field).
+inline int BackSlotId( int networkedId, int slot ) { return slot == 0 ? networkedId : 0; }
 
 // The bone the model hangs on: the first of these found in the player model. terror.mdl has "Bomb" (the C4 backpack, child of "Bip01 Spine2"); models/player.mdl has "Bip01 Spine".
 constexpr int kAnchorBoneCount = 3;
 extern const char *const kAnchorBones[kAnchorBoneCount];
 
 // The tag stored in the back entity's iuser4 and its decode (the id in the low bits)
-inline int MakeTag( int weaponId ) { return kRenderTag | ( weaponId & kMaxId ); }
+inline int MakeTag( int weaponId, int slot = 0 ) { return kRenderTag | (( slot & 1 ) << 8 ) | ( weaponId & kMaxId ); }
+inline int TagSlot( int iuser4 ) { return ( iuser4 >> 8 ) & 1; }
 inline bool IsTag( int iuser4 ) { return ( iuser4 & kRenderTag ) != 0; }
 inline int TagWeaponId( int iuser4 ) { return iuser4 & kMaxId; }
 }

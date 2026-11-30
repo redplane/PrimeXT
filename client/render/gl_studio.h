@@ -212,7 +212,6 @@ private:
 	
 	// Merge cached bones with current bones for model
 	// P13h: the two-point back-weapon sling (tf_back_fit.h): the reference pose of a player model, and the per-frame root of the back weapon
-	bool StudioBackWeaponSling( cl_entity_t *back, cl_entity_t *parent, studiohdr_t *phdr, matrix3x4 *pbones, matrix3x4 &root );
 	void StudioMergeBones( matrix3x4 &transform, matrix3x4 bones[], matrix3x4 cached_bones[], model_t *pModel, model_t *pParentModel );
 
 	// Determine interpolation fraction

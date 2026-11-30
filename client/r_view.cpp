@@ -86,6 +86,10 @@ void V_Init( void )
 	cl_viewsize = CVAR_GET_POINTER("viewsize");
 	
 	R_InitializeConVars();
+#ifdef TF_DEV_TESTS
+	CVAR_REGISTER( "tf_dev_cam_yaw", "0", 0 );		// P13j: dev aid for the back-weapon screenshots: the third person camera orbits this many degrees around the player (90 = from the right side)
+	CVAR_REGISTER( "tf_dev_cam_pitch", "0", 0 );
+#endif
 	ADD_COMMAND( "thirdperson", V_ThirdPerson );
 	ADD_COMMAND( "firstperson", V_FirstPerson );
 	ADD_COMMAND( "centerview", V_StartPitchDrift );
@@ -724,9 +728,16 @@ void V_CalcThirdPersonRefdef( struct ref_params_s * pparams )
 
 	lasttime = pparams->time;
 
-	V_GetChaseOrigin( pparams->viewangles, pparams->vieworg, cl_chasedist->value, pparams->vieworg );
+	const float ownPitch = pparams->viewangles[PITCH];
+	Vector chaseAngles = pparams->viewangles;
+#ifdef TF_DEV_TESTS
+	chaseAngles[YAW] += CVAR_GET_FLOAT( "tf_dev_cam_yaw" );
+	chaseAngles[PITCH] += CVAR_GET_FLOAT( "tf_dev_cam_pitch" );
+#endif
+	V_GetChaseOrigin( chaseAngles, pparams->vieworg, cl_chasedist->value, pparams->vieworg );
+	pparams->viewangles = chaseAngles;
 
-	float pitch = pparams->viewangles[PITCH];
+	float pitch = ownPitch;
 
 	// normalize angles
 	if( pitch > 180.0f ) 
