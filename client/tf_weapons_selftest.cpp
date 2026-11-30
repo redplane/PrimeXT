@@ -50,6 +50,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_pellets.h"
 #include "weapons/tf_shotgun_reload.h"
 #include "weapons/tf_armoury.h"
+#include "weapons/tf_item_push.h"
 #include "tf_weapon_data.h"
 #include "filesystem_utils.h"
 #include <string>
@@ -2352,6 +2353,150 @@ static void TestNetExtraRoundTrip( void )
 	Check( w.iuser3 == 1 && w.fuser2 == 0.0f && ub.m_iKickDirection == 0 && ub.m_fResumeZoom == 1, "P12r net extra: the AUG scope resume flag and a direction of 0 survive Write -> Read" );
 }
 
+// P13o: a shot pushes a weapon lying on the ground (pure math of game_shared/weapons/tf_item_push.h)
+static bool PushNear( float a, float b, float eps = 0.01f ) { return fabsf( a - b ) <= eps; }
+
+static float SimulateSlide( float speed, float dt )
+{
+	float pos = 0.0f;
+	for( int i = 0; i < 100000 && speed > 0.0f; i++ )
+	{
+		const float ns = tf_item_push::FrictionStep( speed, dt );
+		pos += 0.5f * ( speed + ns ) * dt;
+		speed = ns;
+	}
+	return pos;
+}
+
+static void TestItemPush( void )
+{
+	using namespace tf_item_push;
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+
+	Check( ClampScale( nan ) == 0.0f && ClampScale( -1.0f ) == 0.0f && ClampScale( 0.0f ) == 0.0f && PushNear( ClampScale( 2.5f ), 2.5f )
+		&& ClampScale( 11.0f ) == kMaxScale && ClampScale( kMaxScale ) == kMaxScale, "P13o ClampScale: NaN, negative, 0, default, above the maximum, the maximum" );
+	Check( ClampMaxSpeed( nan ) == 0.0f && ClampMaxSpeed( -5.0f ) == 0.0f && ClampMaxSpeed( 0.0f ) == 0.0f && ClampMaxSpeed( 200.0f ) == 200.0f
+		&& ClampMaxSpeed( 401.0f ) == kMaxMaxSpeed && ClampMaxSpeed( kMaxMaxSpeed ) == kMaxMaxSpeed, "P13o ClampMaxSpeed: NaN, negative, 0, default, above the maximum, the maximum" );
+
+	Vec3 mins, maxs;
+	ShotBox( MakeVec3( 100.0f, -50.0f, 20.0f ), mins, maxs );
+	Check( PushNear( mins.x, 88.0f ) && PushNear( mins.y, -62.0f ) && PushNear( mins.z, 19.0f ) && PushNear( maxs.x, 112.0f ) && PushNear( maxs.y, -38.0f ) && PushNear( maxs.z, 28.0f ),
+		"P13o ShotBox: constants around a non-zero origin" );
+
+	// SegmentHitsBox against the box of an item at ( 100, 0, 0 ): x 88..112, y -12..12, z -1..8
+	ShotBox( MakeVec3( 100.0f, 0.0f, 0.0f ), mins, maxs );
+	float t = -1.0f;
+	Check( SegmentHitsBox( MakeVec3( 0, 0, 4 ), MakeVec3( 200, 0, 4 ), mins, maxs, t ) && PushNear( t, 0.44f ), "P13o SegmentHitsBox: a straight hit gives the entry fraction" );
+	Check( SegmentHitsBox( MakeVec3( 100, 0, 4 ), MakeVec3( 200, 0, 4 ), mins, maxs, t ) && t == 0.0f, "P13o SegmentHitsBox: a start inside gives 0" );
+	Check( !SegmentHitsBox( MakeVec3( 0, 20, 4 ), MakeVec3( 200, 20, 4 ), mins, maxs, t ), "P13o SegmentHitsBox: a miss beside" );
+	Check( !SegmentHitsBox( MakeVec3( 0, 0, 20 ), MakeVec3( 200, 0, 20 ), mins, maxs, t ), "P13o SegmentHitsBox: a miss above" );
+	Check( !SegmentHitsBox( MakeVec3( 0, 0, 4 ), MakeVec3( 50, 0, 4 ), mins, maxs, t ), "P13o SegmentHitsBox: a segment that ends before the box" );
+	Check( SegmentHitsBox( MakeVec3( 0, 12, 4 ), MakeVec3( 200, 12, 4 ), mins, maxs, t ) && !SegmentHitsBox( MakeVec3( 0, 12.5f, 4 ), MakeVec3( 200, 12.5f, 4 ), mins, maxs, t ),
+		"P13o SegmentHitsBox: parallel to a face, on it and just outside" );
+	Check( !SegmentHitsBox( MakeVec3( 100, 0, 4 ), MakeVec3( 100, 0, 4 ), mins, maxs, t ), "P13o SegmentHitsBox: a zero length segment" );
+	Check( SegmentHitsBox( MakeVec3( 100, 0, 40 ), MakeVec3( 100, 0, -20 ), mins, maxs, t ) && t < 1.0f && PushNear( t, ( 40.0f - 8.0f ) / 60.0f ),
+		"P13o SegmentHitsBox: a downward shot into the footprint hits before the floor plane" );
+
+	Check( PushSpeed( 34.0f, 2.5f, 200.0f ) == 85.0f && PushSpeed( 80.0f, 2.5f, 200.0f ) == 200.0f && PushSpeed( 115.0f, 2.5f, 200.0f ) == 200.0f
+		&& PushSpeed( 0.0f, 2.5f, 200.0f ) == 0.0f && PushSpeed( -5.0f, 2.5f, 200.0f ) == 0.0f && PushSpeed( 50.0f, 0.0f, 200.0f ) == 0.0f && PushSpeed( 50.0f, 2.5f, 0.0f ) == 0.0f,
+		"P13o PushSpeed: below, at, above the cap; damage 0 and negative; scale 0; max 0" );
+
+	Vec3 pv = PushVector( MakeVec3( 1, 0, 0 ), 100.0f );
+	Check( PushNear( pv.x, 100.0f ) && pv.y == 0.0f && pv.z == 0.0f, "P13o PushVector: a horizontal shot has the full speed" );
+	pv = PushVector( MakeVec3( 0.70710678f, 0, -0.70710678f ), 100.0f );
+	Check( PushNear( pv.x, 70.71f, 0.05f ) && pv.z == 0.0f, "P13o PushVector: 45 degrees down gives 0.707 of the speed, z 0" );
+	pv = PushVector( MakeVec3( 0, 0, -1 ), 100.0f );
+	Check( pv.x == 0.0f && pv.y == 0.0f && pv.z == 0.0f, "P13o PushVector: straight down pushes nothing" );
+
+	Vec3 cv = CombineVelocity( MakeVec3( 10, 0, 5 ), MakeVec3( 20, 30, 0 ), 200.0f );
+	Check( PushNear( cv.x, 30.0f ) && PushNear( cv.y, 30.0f ) && cv.z == 0.0f, "P13o CombineVelocity: adds and drops z" );
+	cv = CombineVelocity( MakeVec3( 150, 0, 0 ), MakeVec3( 150, 0, 0 ), 200.0f );
+	Check( PushNear( cv.x, 200.0f ) && cv.y == 0.0f, "P13o CombineVelocity: clamps the length to the maximum" );
+	cv = CombineVelocity( MakeVec3( 100, 0, 0 ), MakeVec3( -60, 0, 0 ), 200.0f );
+	Check( PushNear( cv.x, 40.0f ), "P13o CombineVelocity: an opposite push slows the item" );
+	cv = CombineVelocity( MakeVec3( 100, 0, 0 ), MakeVec3( 50, 0, 0 ), 0.0f );
+	Check( cv.x == 0.0f && cv.y == 0.0f && cv.z == 0.0f, "P13o CombineVelocity: maximum 0 gives 0" );
+
+	const Vec3 s0 = MakeVec3( 0, 0, 0 ), east = MakeVec3( 1, 0, 0 );
+	Check( PushNear( LateralOffset( s0, east, MakeVec3( 100, 0, 0 )), 0.0f ) && PushNear( LateralOffset( s0, east, MakeVec3( 100, 6, 0 )), 6.0f )
+		&& PushNear( LateralOffset( s0, east, MakeVec3( 100, -6, 0 )), -6.0f ) && LateralOffset( s0, MakeVec3( 0, 0, -1 ), MakeVec3( 5, 5, 0 )) == 0.0f,
+		"P13o LateralOffset: on the line, left (positive), right (negative), a vertical shot" );
+	Check( SpinFor( 100.0f, 0.0f ) == 0.0f && SpinFor( 100.0f, 6.0f ) > 0.0f && SpinFor( 100.0f, -6.0f ) < 0.0f && SpinFor( 0.0f, 6.0f ) == 0.0f
+		&& SpinFor( 400.0f, 12.0f ) == kMaxYawSpeed && SpinFor( 400.0f, -12.0f ) == -kMaxYawSpeed && PushNear( SpinFor( 100.0f, 6.0f ), 0.9f * 100.0f * 0.5f ),
+		"P13o SpinFor: centre, left, right, speed 0, clamps, the formula" );
+
+	Check( PushNear( FrictionStep( 100.0f, 0.01f ), 96.0f ) && PushNear( FrictionStep( 30.0f, 0.1f ), 6.0f ) && FrictionStep( 5.0f, 1.0f ) == 0.0f && FrictionStep( 100.0f, 0.0f ) == 100.0f,
+		"P13o FrictionStep: above the stop speed, below it, reaching 0, dt 0" );
+
+	Check( PushNear( SlideDistance( 200.0f ), 42.5f ) && PushNear( SlideDistance( 85.0f ), 13.75f ) && PushNear( SlideDistance( 30.0f ), 900.0f / 480.0f )
+		&& PushNear( SlideDistance( 60.0f ), 60.0f * 60.0f / 480.0f ) && PushNear( SlideDistance( 60.0f ), ( 60.0f - 30.0f ) / 4.0f ) && SlideDistance( 0.0f ) == 0.0f,
+		"P13o SlideDistance: both branches, the joint at the stop speed, 42.5 u at the default maximum" );
+	bool simOk = true;
+	const float speeds[] = { 50.0f, 85.0f, 200.0f }, dts[] = { 0.01f, 0.05f };
+	for( float v : speeds )
+		for( float dt : dts )
+			if( fabsf( SimulateSlide( v, dt ) - SlideDistance( v )) > 0.10f * SlideDistance( v )) simOk = false;
+	Check( simOk, "P13o SlideDistance: the discrete friction simulation at dt 0.01 and 0.05 matches within 10 % (frame rate independence)" );
+
+	Vec3 wr = WallResponse( MakeVec3( 100, 0, 0 ), MakeVec3( -1, 0, 0 ));
+	Check( PushNear( wr.x, 0.0f ) && PushNear( wr.y, 0.0f ) && wr.z == 0.0f, "P13o WallResponse: head-on stops" );
+	wr = WallResponse( MakeVec3( 100, 100, 0 ), MakeVec3( -1, 0, 0 ));
+	Check( PushNear( wr.x, 0.0f ) && PushNear( wr.y, 100.0f * kWallDamp ), "P13o WallResponse: 45 degrees slides along the wall, damped" );
+	wr = WallResponse( MakeVec3( 0, 100, 0 ), MakeVec3( -1, 0, 0 ));
+	Check( PushNear( wr.x, 0.0f ) && PushNear( wr.y, 100.0f * kWallDamp ), "P13o WallResponse: parallel is only damped" );
+
+	ShotAccumulator acc;
+	Reset( acc );
+	bool six = true;
+	for( int i = 0; i < 6; i++ ) six = AddPellet( acc, 7, 15.0f, east, 2.0f ) && six;
+	Check( six && acc.count == 1 && acc.hits[0].pellets == 6 && PushNear( acc.hits[0].damage, 90.0f ), "P13o AddPellet: 6 pellets on one item make one entry with the summed damage" );
+	Push pu = Resolve( acc.hits[0], 2.5f, 200.0f );
+	Check( PushNear( pu.velocity.x, 200.0f ) && pu.velocity.z == 0.0f && PushNear( pu.yawSpeed, SpinFor( 200.0f, 2.0f )), "P13o Resolve: 90 damage is capped at 200, spin from the mean lateral offset" );
+	Reset( acc );
+	AddPellet( acc, 7, 15.0f, east, 0.0f ); AddPellet( acc, 9, 15.0f, east, 0.0f );
+	Check( acc.count == 2, "P13o AddPellet: two items make two entries" );
+	Reset( acc );
+	bool eight = true;
+	for( int k = 0; k < kMaxItemsPerShot; k++ ) eight = AddPellet( acc, k, 10.0f, east, 0.0f ) && eight;
+	Check( eight && !AddPellet( acc, 99, 10.0f, east, 0.0f ) && acc.count == kMaxItemsPerShot && AddPellet( acc, 3, 10.0f, east, 0.0f ), "P13o AddPellet: a full table rejects a new key but still sums a known one" );
+	Reset( acc );
+	AddPellet( acc, 1, 20.0f, MakeVec3( 1, 0, 0 ), 0.0f ); AddPellet( acc, 1, 20.0f, MakeVec3( 0, 1, 0 ), 0.0f );
+	pu = Resolve( acc.hits[0], 2.5f, 200.0f );
+	Check( PushNear( pu.velocity.x, 100.0f * 0.70710678f, 0.1f ) && PushNear( pu.velocity.y, 100.0f * 0.70710678f, 0.1f ), "P13o Resolve: a mixed set of directions uses the normalised sum" );
+	ShotHit empty = {}; ShotHit opposite = {};
+	opposite.pellets = 2; opposite.damage = 40.0f;
+	opposite.dirSum = MakeVec3( 0, 0, 0 );
+	pu = Resolve( empty, 2.5f, 200.0f );
+	Push po = Resolve( opposite, 2.5f, 200.0f );
+	Check( pu.velocity.x == 0.0f && po.velocity.x == 0.0f && po.yawSpeed == 0.0f, "P13o Resolve: no pellets or a zero direction sum pushes nothing" );
+
+	// the distances of the design table, from the damage of a close horizontal shot
+	const float damages[] = { 21, 26, 30, 32, 34, 54, 70, 80, 115 };
+	const float slides[] = { 5.74f, 8.75f, 11.25f, 12.5f, 13.75f, 26.25f, 36.25f, 42.5f, 42.5f };
+	bool tableOk = true;
+	for( int i = 0; i < 9; i++ )
+	{
+		const float d = SlideDistance( PushSpeed( damages[i], kSpeedPerDamage, kMaxSpeed ));
+		if( !PushNear( d, slides[i], 0.5f ) || d > SlideDistance( kMaxSpeed ) + 0.001f ) tableOk = false;
+	}
+	Check( tableOk, "P13o defaults: the slide of every damage of the design table is within 0.5 u and never above the maximum" );
+	bool bulletsOk = true;
+	int bullets = 0;
+	for( int b = 0; b < 64; b++ )
+	{
+		const tf_ballistics::BulletDef *def = tf_ballistics::GetBulletDef( b );
+		if( !def ) continue;
+		bullets++;
+		if( SlideDistance( PushSpeed( (float)tf_ballistics::DamageAtDistance( *def, 0.0f ), kSpeedPerDamage, kMaxSpeed )) > SlideDistance( kMaxSpeed ) + 0.001f ) bulletsOk = false;
+	}
+	Check( bulletsOk && bullets > 0, "P13o defaults: no Tactical Force bullet at distance 0 slides an item beyond the maximum" );
+	// a 3 pellet M3 pull
+	Reset( acc );
+	for( int i = 0; i < 3; i++ ) AddPellet( acc, 1, 15.0f, east, 0.0f );
+	pu = Resolve( acc.hits[0], kSpeedPerDamage, kMaxSpeed );
+	Check( PushNear( pu.velocity.x, 112.5f ) && PushNear( SlideDistance( pu.velocity.x ), 20.6f, 0.1f ), "P13o defaults: 3 M3 pellets push 112.5 u/s and slide about 20.6 u" );
+}
+
 static void WeaponsSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -2407,6 +2552,7 @@ static void WeaponsSelfTest_f( void )
 	TestPickGaitHysteresis();
 	TestWeaponClasses();
 	TestNetExtraRoundTrip();
+	TestItemPush();
 	TestBackDrawDecision();
 	TestBackOnceFlags();
 	TestBackModelIndexCache();

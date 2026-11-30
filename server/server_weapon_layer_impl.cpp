@@ -20,6 +20,7 @@ GNU General Public License for more details.
 #include "server_weapon_layer_impl.h"
 #include "gamerules.h"
 #include "game.h"
+#include "tf_item_push_server.h"
 
 CServerWeaponLayerImpl::CServerWeaponLayerImpl(CBasePlayerWeapon *weaponEntity) :
 	m_pWeapon(weaponEntity)
@@ -144,6 +145,9 @@ Vector CServerWeaponLayerImpl::FireBullets(int bullets, Vector origin, matrix3x3
 	ClearMultiDamage();
 	gMultiDamage.type = DMG_BULLET | DMG_NEVERGIB;
 
+	tf_item_push_server::ShotScan itemScan;	// P13o: a shot pushes a weapon lying on the ground
+	itemScan.Begin( player );
+
 	for (uint32_t i = 1; i <= bullets; i++)
 	{
 		// use player's random seed, get circular gaussian spread
@@ -214,11 +218,14 @@ Vector CServerWeaponLayerImpl::FireBullets(int bullets, Vector origin, matrix3x3
 				DecalGunshot(&tr, bulletType, origin, vecEnd);
 			}
 		}
+		itemScan.TestPellet( origin, tr.vecEndPos, vecDir, bulletType, damage );
+
 		// make bullet trails
 		UTIL_BubbleTrail( origin, tr.vecEndPos, (distance * tr.flFraction) / 64.0 );
 	}
 
 	ApplyMultiDamage(player->pev, player->pev);
+	itemScan.Apply();
 	return Vector( x * spread, y * spread, 0.0 );
 }
 

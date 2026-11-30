@@ -33,6 +33,7 @@ GNU General Public License for more details.
 #include "pm_shared.h"
 #include "player.h"
 #include "sv_materials.h"
+#include "tf_item_push_server.h"
 
 #define MOVE_EPSILON	0.01f
 #define MAX_CLIP_PLANES	5
@@ -1945,6 +1946,93 @@ void SV_Physics_Compound( CBaseEntity *pEntity )
 
 /*
 =============
+SV_Physics_TFItemSlide
+
+P13o: a weapon lying on the ground (weaponbox, armoury_entity) that a shot pushed slides on the floor with player style friction
+(frame rate independent), is damped at walls and follows a gentle downhill; at the end of a floor it falls (the toss path takes over).
+=============
+*/
+static void SV_Physics_TFItemSlide( CBaseEntity *pEntity )
+{
+	const float dt = gpGlobals->frametime;
+	Vector v = pEntity->GetAbsVelocity();
+	const float oldSpeed = sqrt( v.x * v.x + v.y * v.y );
+	const float newSpeed = tf_item_push::FrictionStep( oldSpeed, dt );
+
+	if( newSpeed <= 0.0f )
+	{
+		pEntity->SetAbsVelocity( g_vecZero );
+		pEntity->SetLocalAvelocity( g_vecZero );
+		tf_item_push_server::NoteStop( pEntity );
+		return;
+	}
+
+	const float k = newSpeed / oldSpeed;
+	v.x *= k; v.y *= k; v.z = 0.0f;
+	pEntity->SetAbsVelocity( v );
+
+	Vector av = pEntity->GetLocalAvelocity();
+	av.y *= k;
+	pEntity->SetLocalAvelocity( Vector( 0.0f, av.y, 0.0f ));
+
+	Vector angles = pEntity->GetAbsAngles();
+	angles.y = anglemod( angles.y + av.y * dt );
+	pEntity->SetAbsAngles( angles );
+
+	TraceResult trace = SV_PushEntity( pEntity, v * dt, g_vecZero, NULL );
+	if( pEntity->edict()->free || pEntity->pev->flags & FL_KILLME ) return;
+
+	if( trace.fAllSolid )
+	{
+		pEntity->SetAbsVelocity( g_vecZero );
+		pEntity->SetLocalAvelocity( g_vecZero );
+		tf_item_push_server::NoteStop( pEntity );
+		return;
+	}
+
+	if( trace.flFraction < 1.0f )
+	{
+		if( trace.vecPlaneNormal[2] > 0.7f )
+		{
+			Vector clipped;
+			SV_ClipVelocity( v, trace.vecPlaneNormal, clipped, 1.0f );
+			clipped.z = 0.0f;
+			pEntity->SetAbsVelocity( clipped );
+		}
+		else
+		{
+			tf_item_push_server::NoteBump( pEntity, newSpeed );
+			const tf_item_push::Vec3 w = tf_item_push::WallResponse( tf_item_push::MakeVec3( v.x, v.y, 0.0f ),
+				tf_item_push::MakeVec3( trace.vecPlaneNormal[0], trace.vecPlaneNormal[1], trace.vecPlaneNormal[2] ));
+			pEntity->SetAbsVelocity( Vector( w.x, w.y, 0.0f ));
+			if( fabs( w.x ) < 0.01f && fabs( w.y ) < 0.01f )
+			{
+				pEntity->SetLocalAvelocity( g_vecZero );
+				tf_item_push_server::NoteStop( pEntity );
+			}
+		}
+	}
+
+	// ground probe: stay on a gentle downhill, otherwise the toss path (gravity) takes over from the next frame
+	TraceResult probe = SV_PushEntity( pEntity, Vector( 0.0f, 0.0f, -tf_item_push::kGroundProbe ), g_vecZero, NULL );
+	if( pEntity->edict()->free || pEntity->pev->flags & FL_KILLME ) return;
+
+	if( probe.flFraction < 1.0f && probe.vecPlaneNormal[2] > 0.7f && !probe.fAllSolid )
+	{
+		pEntity->SetGroundEntity( probe.pHit );
+	}
+	else
+	{
+		pEntity->pev->flags &= ~FL_ONGROUND;
+		pEntity->ClearGroundEntity();
+		tf_item_push_server::NoteFall( pEntity );
+	}
+
+	SV_CheckWaterTransition( pEntity );
+}
+
+/*
+=============
 SV_Physics_Toss
 
 Toss, bounce, and fly movement.  When onground, do nothing.
@@ -1973,6 +2061,14 @@ void SV_Physics_Toss( CBaseEntity *pEntity )
 	{
 		pEntity->ClearGroundEntity();
 		pEntity->m_iFlags &= ~MF_GROUNDMOVE;
+	}
+
+	// P13o: a pushed weapon lying on the ground slides with friction
+	if( pEntity->TF_ShotPushState() && ( pEntity->pev->flags & FL_ONGROUND ) && pEntity->GetAbsVelocity().z <= 0.0f
+		&& ( pEntity->GetAbsVelocity().x != 0.0f || pEntity->GetAbsVelocity().y != 0.0f ))
+	{
+		SV_Physics_TFItemSlide( pEntity );
+		return;
 	}
 
 	// if on ground and not moving, return.

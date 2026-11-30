@@ -714,6 +714,8 @@ void CWorld :: Precache( void )
 
 	PRECACHE_SOUND( "items/suitchargeok1.wav" );//!!! temporary sound for respawning weapons.
 	PRECACHE_SOUND( "items/gunpickup2.wav" );// player picks up a gun.
+	PRECACHE_SOUND( "debris/metal6.wav" );	// P13o: a shot pushes a weapon lying on the ground
+	PRECACHE_SOUND( "items/weapondrop1.wav" );	// P13o: a pushed weapon bumps a wall
 
 	PRECACHE_SOUND( "common/bodydrop3.wav" );// dead bodies hitting the ground (animation events)
 	PRECACHE_SOUND( "common/bodydrop4.wav" );

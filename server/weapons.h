@@ -21,6 +21,7 @@
 #include "weapon_context.h"
 #include <memory>
 #include "weapons/tf_back_weapon.h"
+#include "weapons/tf_item_push.h"
 
 extern tf_back_weapon::ModelIndexCache g_tfBackModelIndex;	// P13m: ( weapon id -> the server precache index of its p_ model ), reset by W_Precache
 
@@ -257,6 +258,8 @@ public:
 	BOOL HasAnyWeapon( void );	// P11d: is any weapon packed in this box?
 	BOOL PackWeapon( CBasePlayerItem *pWeapon );
 	BOOL PackAmmo( int iszName, int iCount );
+	tf_item_push::SlideState *TF_ShotPushState( void ) override { return &m_tfSlide; }	// P13o
+	tf_item_push::SlideState m_tfSlide = {};	// not saved
 	BOOL SetModelOfContents( void );	// P11d: show the first packed weapon's world model. P11l: FALSE (box removed) if no weapon has one
 	
 	CBasePlayerItem	*m_rgpPlayerItems[MAX_ITEM_TYPES];// one slot for each 
