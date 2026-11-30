@@ -20,6 +20,7 @@ class CItem : public CBaseDelay
 {
 	DECLARE_CLASS( CItem, CBaseDelay );
 public:
+	int TF_OcclusionClass( void ) override { return TF_OCCLUSION_ITEM; }	// P13q: a weapon, ammo or item lying in the world is culled by line of sight
 	void		Spawn( void );
 	CBaseEntity*	Respawn( void );
 	void		ItemTouch( CBaseEntity *pOther );

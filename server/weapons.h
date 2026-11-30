@@ -57,6 +57,7 @@ class CBasePlayerItem : public CBaseAnimating
 {
 	DECLARE_CLASS( CBasePlayerItem, CBaseAnimating );
 public:
+	int TF_OcclusionClass( void ) override { return TF_OCCLUSION_ITEM; }	// P13q: a weapon, ammo or item lying in the world is culled by line of sight
 	virtual void SetObjectCollisionBox( void );
 
 	DECLARE_DATADESC();
@@ -182,6 +183,7 @@ class CBasePlayerAmmo : public CBaseEntity
 {
 	DECLARE_CLASS( CBasePlayerAmmo, CBaseEntity );
 public:
+	int TF_OcclusionClass( void ) override { return TF_OCCLUSION_ITEM; }	// P13q: a weapon, ammo or item lying in the world is culled by line of sight
 	virtual void Spawn( void );
 	void DefaultTouch( CBaseEntity *pOther ); // default weapon touch
 	virtual BOOL AddAmmo( CBaseEntity *pOther ) { return TRUE; };
@@ -262,6 +264,7 @@ public:
 	BOOL PackWeapon( CBasePlayerItem *pWeapon );
 	BOOL PackAmmo( int iszName, int iCount );
 	tf_item_push::SlideState *TF_ShotPushState( void ) override { return &m_tfSlide; }	// P13o
+	int TF_OcclusionClass( void ) override { return TF_OCCLUSION_ITEM; }	// P13q: a weapon, ammo or item lying in the world is culled by line of sight
 	tf_item_push::SlideState m_tfSlide = {};	// not saved
 	BOOL SetModelOfContents( void );	// P11d: show the first packed weapon's world model. P11l: FALSE (box removed) if no weapon has one
 	

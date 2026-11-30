@@ -113,6 +113,7 @@ class CBasePlayer : public CBaseMonster
 {
 	DECLARE_CLASS( CBasePlayer, CBaseMonster );
 public:
+	int TF_OcclusionClass( void ) override { return TF_OCCLUSION_PLAYER; }	// P13q: a player is culled by line of sight
 	int		random_seed;    // See that is shared between client & server for shared weapons code
 
 	int		m_iPlayerSound;// the index of the sound list slot reserved for this player

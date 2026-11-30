@@ -25,6 +25,8 @@
 #include "tf_delayed_shells.h"
 #include "tf_back_weapon_draw.h"
 #include "tf_ground_weapon_draw.h"
+#include "weapons/tf_occlusion.h"
+#include "weapons/tf_weapon_registry.h"
 
 void Game_AddObjects( void );
 
@@ -292,6 +294,42 @@ void DlightFlash( const Vector &origin, int index )
 	R_SetupLightParams( pl, origin, g_vecZero, 128.0f, 0.0f, LIGHT_OMNI, DLF_NOSHADOWS );
 	pl->color = Vector( 1.75f, 1.5f, 1.25f );
 	pl->die = GET_CLIENT_TIME() + 0.06f;
+}
+
+/*
+==============
+TF_RemoteMuzzleFlash
+
+P13q 4.8.4: a shooter the client does not draw (absent from the current packet, or sent shadow-only) still fires: the engine sends the gunfire event to every client
+in his PHS. Rebuild what a drawn shooter's studio event 5001 makes (the flash sprite, a short light, gun smoke) at the muzzle estimate. A drawn shooter keeps his own event
+flash, so it is never doubled.
+==============
+*/
+void HUD_MuzzleFlash( const cl_entity_t *e, const Vector &pos, const Vector &fwd, int type, float mul );
+void TF_RemoteMuzzleFlash( int entIndex, bool isLocal, const Vector &eye, const Vector &forward, const Vector &right, const Vector &up )
+{
+	cl_entity_t *e = gEngfuncs.GetEntityByIndex( entIndex );
+	if( isLocal || !e || e == gEngfuncs.GetLocalPlayer())
+		return;
+	if( e->curstate.messagenum == r_currentMessageNum && e->curstate.renderfx != tf_occlusion::kRenderFxTfShadowOnly )
+		return;	// drawn: its own studio event makes the flash
+
+	int type = 30;
+	model_t *wm = e->curstate.weaponmodel ? IEngineStudio.GetModelByIndex( e->curstate.weaponmodel ) : NULL;
+	for( int i = 0; wm && i < tf_weapon_registry::Count(); i++ )
+		if( tf_weapon_registry::At( i ).playerModel && !strcmp( wm->name, tf_weapon_registry::At( i ).playerModel ))
+			type = tf_occlusion::MuzzleFlashType( tf_weapon_registry::At( i ).weaponId );
+
+	const tf_occlusion::Vec3 m = tf_occlusion::HiddenMuzzleFromAxes( tf_occlusion::MakeVec3( eye.x, eye.y, eye.z ), tf_occlusion::MakeVec3( forward.x, forward.y, forward.z ),
+		tf_occlusion::MakeVec3( right.x, right.y, right.z ), tf_occlusion::MakeVec3( up.x, up.y, up.z ));
+	const Vector muzzle( m.x, m.y, m.z );
+	HUD_MuzzleFlash( e, muzzle, forward, type, 2.0f );
+	ALERT( at_aiconsole, "TFFLASH remote ent=%d type=%d muzzle=(%.0f %.0f %.0f) shadowonly=%d\n", entIndex, type, muzzle.x, muzzle.y, muzzle.z, e->curstate.renderfx == tf_occlusion::kRenderFxTfShadowOnly ? 1 : 0 );
+	CDynLight *pl = CL_AllocDlight( entIndex );
+	R_SetupLightParams( pl, muzzle, g_vecZero, 128.0f, 0.0f, LIGHT_OMNI, 0 );	// with shadows: it never lights the visible side of a thin wall from behind
+	pl->color = Vector( 1.75f, 1.5f, 1.25f );
+	pl->die = GET_CLIENT_TIME() + 0.06f;
+	g_pParticles.GunSmoke( muzzle, 2 );
 }
 
 /*

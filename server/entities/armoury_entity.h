@@ -27,6 +27,7 @@ public:
 	void ArmouryTouch( CBaseEntity *pOther );
 	DECLARE_DATADESC();
 	tf_item_push::SlideState *TF_ShotPushState( void ) override { return &m_tfSlide; }	// P13o
+	int TF_OcclusionClass( void ) override { return TF_OCCLUSION_ITEM; }	// P13q: a weapon, ammo or item lying in the world is culled by line of sight
 
 private:
 	tf_item_push::SlideState m_tfSlide = {};	// P13o: not saved

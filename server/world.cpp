@@ -357,6 +357,7 @@ class CCorpse : public CBaseEntity
 	DECLARE_CLASS( CCorpse, CBaseEntity );
 public:
 	virtual int ObjectCaps( void ) { return FCAP_DONT_SAVE; }	
+	int TF_OcclusionClass( void ) override { return TF_OCCLUSION_ITEM; }	// P13q: a weapon, ammo or item lying in the world is culled by line of sight
 };
 
 LINK_ENTITY_TO_CLASS( bodyque, CCorpse );

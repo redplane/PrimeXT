@@ -21,6 +21,7 @@
 #include "user_messages.h"
 #include "sv_materials.h"
 #include "tf_radar.h"
+#include "tf_occlusion.h"
 #include "player.h"
 
 cvar_t	displaysoundlist = {"displaysoundlist","0"};
@@ -735,6 +736,7 @@ void GameDLLInit( void )
 	CVAR_REGISTER (&displaysoundlist);
 
 	TFRadar_RegisterCvars();
+	TF_Occlusion_RegisterCvars();	// P13q
 	CVAR_REGISTER (&tf_spread_log);
 	CVAR_REGISTER (&tf_hl_allow);
 #ifdef TF_DEV_TESTS

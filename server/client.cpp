@@ -34,6 +34,7 @@
 #include "gamerules.h"
 #include "game.h"
 #include "tf_item_push_server.h"
+#include "tf_occlusion.h"
 #include "customentity.h"
 #include "weapons.h"
 #include "weaponinfo.h"
@@ -731,6 +732,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	CBaseEntity		*pClass;
 
 	g_TFRadar.Reset();
+	TF_Occlusion_Reset( clientMax, gpGlobals->maxEntities );	// P13q
 
 	// Every call to ServerActivate should be matched by a call to ServerDeactivate
 	g_serveractive = 1;
@@ -854,6 +856,7 @@ void StartFrame( void )
 
 	// Tactical Force: minimap radar data (teammates and spotted enemies)
 	g_TFRadar.Think();
+	TF_Occlusion_StartFrame();	// P13q: the per frame trace budget and the TFVIS summary
 
 	if ( g_fGameOver )
 		return;
@@ -1197,6 +1200,9 @@ void SetupVisibility( edict_t *pViewEntity, edict_t *pClient, unsigned char **pv
 
 	*pvs = ENGINE_SET_PVS ( (float *)&org );
 	*pas = ENGINE_SET_PAS ( (float *)&org );
+
+	if( !( pView->v.effects & EF_MERGE_VISIBILITY ))
+		TF_Occlusion_SetView( pClient, pViewEntity, org );	// P13q: the view of this packet (the portal pass does not overwrite it)
 }
 
 #include "entity_state.h"
@@ -1265,6 +1271,11 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 			return 0;
 	}
 	
+	// P13q: a player or an item lying in the world that the client cannot see is not sent (anti-wallhack); a hidden player whose shadow falls in sight is sent shadow-only
+	const tf_occlusion::Decision occlusion = TF_Occlusion_Decide( ent, pEntity, host, hostflags, pSet );
+	if ( occlusion == tf_occlusion::Decision::Culled )
+		return 0;
+
 	if ( host->v.groupinfo )
 	{
 		UTIL_SetGroupTrace( host->v.groupinfo, GROUP_OP_AND );
@@ -1459,6 +1470,9 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 
 	state->weaponmodel  = MODEL_INDEX( STRING( ent->v.weaponmodel ) );
 	state->team	= ent->v.team;
+
+	if ( occlusion == tf_occlusion::Decision::ShadowOnly )
+		state->renderfx = tf_occlusion::kRenderFxTfShadowOnly;	// P13q: the client draws only his shadow
 
 	return 1;
 }
@@ -1971,6 +1985,7 @@ void CmdStart( const edict_t *player, const struct usercmd_s *cmd, unsigned int 
 	}
 
 	pl->random_seed = random_seed;
+	TF_Occlusion_StoreLerp( pl->edict(), cmd->lerp_msec );	// P13q: the look-ahead includes the interpolation
 }
 
 /*
