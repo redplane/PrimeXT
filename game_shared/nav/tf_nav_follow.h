@@ -1,0 +1,71 @@
+/*
+tf_nav_follow.h - Tactical Force P14b: the path follower, shared by NPCs and bots (engine-free)
+It does not move anything: it tells the agent where to go next, at what move style, when it has arrived and when it is stuck.
+Portions ported from SyPB (CCNHsK-Dev), GPL-3.0, SyPB_BOT/source/navigate.cpp (Bot::DoWaypointNav, SetWaypointOrigin,
+HeadTowardWaypoint, CheckTerrain).
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "tf_nav_search.h"
+
+namespace tf_nav
+{
+// "can this hull go straight from A to B" (the server answers with a hull trace)
+class IReachProbe { public: virtual ~IReachProbe() {} virtual bool Direct( const Vec3 &from, const Vec3 &to ) const = 0; };
+
+struct AgentState { Vec3 feet; Vec3 velocity; bool onGround; float now; };
+
+struct FollowParams
+{
+	float minReach = 24.0f, reachZ = 40.0f, stuckWindow = 1.0f, stuckDistance = 8.0f;
+	int maxReplans = 3;
+	float wayzoneMinRadius = 32.0f;
+};
+
+struct Steer
+{
+	enum class Status { Idle, Moving, Arrived, Stuck, Failed } status;
+	Vec3 target;
+	MoveStyle style;
+	Vec3 jumpVelocity;
+	int node;						// the node being approached (-1 when none)
+	int blockedFrom, blockedTo;		// valid when Stuck (blockedFrom is -1 when the agent was still heading for the first node)
+};
+
+class PathFollower
+{
+public:
+	// The failed re-plan counter survives Start (the agent reports NoteReplan); Clear resets everything.
+	void Start( const Graph &g, const Path &p, AbilityMask m, const Vec3 &finalGoal, float now, unsigned randomSeed );
+	void Clear( void );
+	bool Active( void ) const { return m_active; }
+	Steer Update( const Graph &g, const AgentState &a, const IReachProbe *probe, const FollowParams &prm = FollowParams() );
+	int RemainingWindow( int *nodes, int maxNodes ) const;
+	int GoalNode( void ) const { return m_count > 0 ? m_nodes[m_count - 1] : -1; }
+	const Vec3 &FinalGoal( void ) const { return m_finalGoal; }
+	void NoteReplan( bool succeeded );
+
+private:
+	float Rand01( void );
+	void SetTarget( const Graph &g, const IReachProbe *probe, const FollowParams &prm );
+	int SlotInto( const Graph &g, int idx ) const;
+	Steer Make( Steer::Status st, const Graph &g ) const;
+
+	int m_nodes[kMaxNodes];
+	int m_count = 0, m_idx = 0;
+	bool m_active = false;
+	AbilityMask m_mask = 0;
+	Vec3 m_finalGoal = {};
+	Vec3 m_target = {};
+	unsigned m_rng = 1;
+	int m_failedReplans = 0;
+	bool m_progressInit = false;
+	Vec3 m_progressPos = {};
+	float m_progressTime = 0.0f;
+	bool m_targetSet = false;
+};
+}

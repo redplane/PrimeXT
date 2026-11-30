@@ -1,0 +1,35 @@
+/*
+tf_nav_world.h - Tactical Force P14b: the server adapter of the common waypoint navigation
+Loads maps/<map>.pwf, derives what needs the engine (floor points, water, drops), answers nearest-reachable and path queries for an
+ability mask, learns which links an agent cannot walk, and (test build only) offers the tf_nav_* commands and cvars.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "extdll.h"
+#include "util.h"
+#include "nav/tf_nav_graph.h"
+#include "nav/tf_nav_search.h"
+#include "nav/tf_nav_follow.h"
+
+namespace tf_nav_world
+{
+void RegisterCvars( void );		// GameDLLInit: test build only registers the tf_nav cvars and commands
+void LevelInit( void );			// ServerActivate: load + derive, one TFNAV line
+void LevelShutdown( void );
+void StartFrame( void );		// search budget reset (and, in the test build, the debug drawing)
+bool Loaded( void );
+const tf_nav::Graph &Graph( void );
+int NearestReachableNode( const Vector &feet, tf_nav::AbilityMask m, edict_t *agent );		// -1 if none
+tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out );
+void ReportStuck( tf_nav::AbilityMask m, int from, int to );
+bool LinkBlocked( tf_nav::AbilityMask m, int from, int slot );		// learned: blocked map-wide for this ability set
+bool LinkBlockedForAny( int from, int slot );						// blocked for at least one ability set (display)
+int BlockedCount( tf_nav::AbilityMask m );
+const tf_nav::IReachProbe &HullProbe( edict_t *agent );				// step-aware human-hull trace between two feet points
+Vector ToVector( const tf_nav::Vec3 &v );
+tf_nav::Vec3 FromVector( const Vector &v );
+}

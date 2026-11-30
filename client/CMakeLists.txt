@@ -44,6 +44,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_accuracy_selftest.cpp"
 	"tf_weapons_selftest.cpp"
 	"tf_occlusion_selftest.cpp"
+	"tf_nav_selftest.cpp"
 	"tf_trigger_selftest.cpp"
 	"tf_player_anim_selftest.cpp"
 	"minimap_markers.cpp"
@@ -107,6 +108,9 @@ file(GLOB GAME_EVENTS_SOURCES "events/*.cpp")
 # weapon shared code source files
 file(GLOB WEAPONS_SHARED_SOURCES "${CMAKE_SOURCE_DIR}/game_shared/weapons/*.cpp")
 
+# P14b: shared waypoint navigation (pure, engine-free)
+file(GLOB NAV_SHARED_SOURCES "${CMAKE_SOURCE_DIR}/game_shared/nav/*.cpp")
+
 # ImGui source files
 list(APPEND IMGUI_SOURCES
 	"ui/vgui_support_int.cpp"
@@ -123,6 +127,7 @@ list(APPEND CLDLL_SOURCES ${RENDER_SOURCES})
 list(APPEND CLDLL_SOURCES ${ENTITIES_SOURCES})
 list(APPEND CLDLL_SOURCES ${GAME_EVENTS_SOURCES})
 list(APPEND CLDLL_SOURCES ${WEAPONS_SHARED_SOURCES})
+list(APPEND CLDLL_SOURCES ${NAV_SHARED_SOURCES})
 add_library(${PROJECT_NAME} SHARED ${CLDLL_SOURCES})
 add_dependencies(${PROJECT_NAME} build_info)
 

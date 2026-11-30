@@ -23,6 +23,7 @@
 #include "tf_radar.h"
 #include "tf_occlusion.h"
 #include "tf_build.h"
+#include "nav/tf_nav_world.h"
 #include "player.h"
 
 cvar_t	displaysoundlist = {"displaysoundlist","0"};
@@ -739,6 +740,7 @@ void GameDLLInit( void )
 
 	TFRadar_RegisterCvars();
 	TF_Occlusion_RegisterCvars();	// P13q
+	tf_nav_world::RegisterCvars();	// P14b: test build only registers the tf_nav cvars and commands
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER (&tf_spread_log);	// P14e: test build only (unregistered it reads 0)
 #endif
