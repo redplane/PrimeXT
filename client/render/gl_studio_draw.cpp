@@ -1553,6 +1553,13 @@ void CStudioModelRenderer :: StudioCalcAttachments( matrix3x4 bones[] )
 		const Vector d = att[0].origin - GetVieworg();
 		m_vmMuzzleRel = Vector( DotProduct( d, GetVForward()), DotProduct( d, GetVRight()), DotProduct( d, GetVUp()));
 		m_vmMuzzleFrame = tr.realframecount;
+		Vector tipPoint;
+		if( gEngfuncs.pfnGetCvarFloat( "tf_muzzle_debug" ) >= 2.0f && StudioViewModelTip( tipPoint ))
+		{
+			const Vector dt = tipPoint - GetVieworg();
+			m_vmTipRel = Vector( DotProduct( dt, GetVForward()), DotProduct( dt, GetVRight()), DotProduct( dt, GetVUp()));
+			m_vmTipFrame = tr.realframecount;
+		}
 	}
 }
 
@@ -1566,6 +1573,42 @@ bool CStudioModelRenderer :: StudioGetViewModelMuzzleRel( Vector &rel, int &ageF
 
 	rel = m_vmMuzzleRel;
 	ageFrames = tr.realframecount - m_vmMuzzleFrame;
+	return true;
+}
+
+/*
+====================
+StudioViewModelTip
+
+P13t: the third-party v_ models do not all put attachment 0 on the barrel tip, so the muzzle flash of the view model sits at the farthest mesh vertex along the view forward (the
+barrel or its flash hider; the arms are behind). The vertices are skinned with the bones of this frame, so the point is the tip as drawn (mirror included), then formatted for the world
+projection like the attachments.
+====================
+*/
+bool CStudioModelRenderer :: StudioViewModelTip( Vector &tip )
+{
+	static float verts[60000 * 3];
+
+	if( !m_pStudioHeader || !m_pModelInstance || m_pStudioHeader->numbones <= 0 )
+		return false;
+
+	tf_back_fit::Frame f;
+	f.o = Vector( 0, 0, 0 ); f.x = Vector( 1, 0, 0 ); f.y = Vector( 0, 1, 0 ); f.z = Vector( 0, 0, 1 );
+	const int n = tf_back_fit::SkinFrame( m_pStudioHeader, m_pModelInstance->m_pbones, f, verts, 60000 );
+	if( n <= 0 )
+		return false;
+
+	const Vector org = GetVieworg(), fwd = GetVForward();
+	float best = -1e30f;
+	Vector bestPoint = g_vecZero;
+	for( int i = 0; i < n; i++ )
+	{
+		const Vector p( verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2] );
+		const float d = DotProduct( p - org, fwd );
+		if( d > best ) { best = d; bestPoint = p; }
+	}
+	StudioFormatAttachment( bestPoint );
+	tip = bestPoint;
 	return true;
 }
 

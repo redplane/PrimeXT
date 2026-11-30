@@ -1,0 +1,53 @@
+/*
+tf_muzzle_flash.cpp - Tactical Force P13t: see tf_muzzle_flash.h
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "weapons/tf_muzzle_flash.h"
+
+namespace tf_muzzle_flash
+{
+using tf_weapon_registry::WeaponClass;
+
+const char *const kSprites[kSpriteCount] = { "sprites/weapons/muzzleflash1.spr", "sprites/weapons/muzzleflash2.spr", "sprites/weapons/muzzleflash3.spr" };
+
+const ClassScale kClassScales[] = {
+	{ WeaponClass::Pistol, 0.20f },
+	{ WeaponClass::SubmachineGun, 0.30f },
+	{ WeaponClass::Shotgun, 0.40f },
+	{ WeaponClass::Rifle, 0.40f },
+	{ WeaponClass::MarksmanRifle, 0.45f },
+	{ WeaponClass::SniperRifle, 0.50f },
+};
+const int kClassScaleCount = (int)( sizeof( kClassScales ) / sizeof( kClassScales[0] ));
+
+const WeaponScale kWeaponScales[] = { { 0, 0.0f } };
+
+int SpriteIndex( int option )
+{
+	if( option < 0 ) return 0;
+	return ( option % 10 ) % kSpriteCount;
+}
+
+float ScaleForWeapon( int weaponId )
+{
+	for( const WeaponScale *w = kWeaponScales; w->weaponId != 0; w++ )
+		if( w->weaponId == weaponId )
+			return w->scale;
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( weaponId );
+	if( !e )
+		return kUnknownWeaponScale;
+	for( int i = 0; i < kClassScaleCount; i++ )
+		if( kClassScales[i].weaponClass == e->weaponClass )
+			return kClassScales[i].scale;
+	return kUnknownWeaponScale;
+}
+
+float Scale( int weaponId, bool viewModel )
+{
+	return ScaleForWeapon( weaponId ) * ( viewModel ? 1.0f : kThirdPersonFactor );
+}
+}

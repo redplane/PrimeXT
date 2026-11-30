@@ -52,6 +52,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_armoury.h"
 #include "weapons/tf_item_push.h"
 #include "weapons/tf_ground_weapon.h"
+#include "weapons/tf_muzzle_flash.h"
 #include "tf_ground_fit.h"
 #include "gl_local.h"
 #include "gl_studio.h"
@@ -2782,6 +2783,50 @@ static void TestGroundPlacedMeshes( void )
 	( void )anyModel;
 }
 
+// P13t: the muzzle flash sprite (option -> sprite) and its size (weapon class)
+static void TestMuzzleFlash( void )
+{
+	using namespace tf_muzzle_flash;
+	Check( SpriteIndex( 24 ) == 1 && SpriteIndex( 33 ) == 0 && SpriteIndex( 15 ) == 2 && SpriteIndex( 11 ) == 1 && SpriteIndex( 22 ) == 2 && SpriteIndex( 51 ) == 1 && SpriteIndex( 10 ) == 0 && SpriteIndex( -5 ) == 0,
+		"P13t SpriteIndex: 24 -> 1, 33 -> 0, 15 -> 2, 11 -> 1, 22 -> 2, 51 -> 1, 10 -> 0, -5 -> 0" );
+	// the option of each v_ model event 5001 and the sprite it gives (a model swap that changes the option shows here)
+	struct Row { int weaponId; int option; int sprite; };
+	const Row rows[] = { { WEAPON_HKUSP, 24, 1 }, { WEAPON_COLTPYTHON, 33, 0 }, { WEAPON_M3, 15, 2 }, { WEAPON_MP7, 11, 1 }, { WEAPON_P90, 22, 2 },
+		{ WEAPON_FAMASG2, 11, 1 }, { WEAPON_AUGA2, 51, 1 }, { WEAPON_AR10, 22, 2 }, { WEAPON_AWP, 51, 1 }, { WEAPON_DRAGUNOV, 22, 2 } };
+	bool table = true;
+	for( const Row &r : rows ) table = table && SpriteIndex( r.option ) == r.sprite && tf_weapon_registry::FindById( r.weaponId ) != nullptr;
+	Check( table, "P13t the 10 weapons: option -> sprite as the v_ models fire them, every weapon is in the registry" );
+
+	bool classes = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		int found = 0;
+		for( int k = 0; k < kClassScaleCount; k++ ) if( kClassScales[k].weaponClass == e.weaponClass ) found++;
+		classes = classes && found == 1 && ScaleForWeapon( e.weaponId ) > 0.0f;
+	}
+	Check( classes, "P13t ScaleForWeapon: every registered weapon resolves through exactly one class row" );
+	bool oneRow = kClassScaleCount == 6;
+	for( int c = 0; c < 6; c++ )
+	{
+		int n = 0;
+		for( int k = 0; k < kClassScaleCount; k++ ) if( (int)kClassScales[k].weaponClass == c ) n++;
+		oneRow = oneRow && n == 1;
+	}
+	Check( oneRow, "P13t every WeaponClass value has exactly one scale row" );
+
+	const float pistols = fmaxf( ScaleForWeapon( WEAPON_HKUSP ), ScaleForWeapon( WEAPON_COLTPYTHON ));
+	const int others[] = { WEAPON_M3, WEAPON_MP7, WEAPON_P90, WEAPON_FAMASG2, WEAPON_AUGA2, WEAPON_AR10, WEAPON_AWP, WEAPON_DRAGUNOV };
+	bool smaller = true;
+	for( int id : others ) smaller = smaller && pistols < ScaleForWeapon( id );
+	Check( smaller, "P13t a pistol flash is smaller than every SMG, shotgun, rifle and sniper flash" );
+	Check( ScaleForWeapon( 0 ) == kUnknownWeaponScale && ScaleForWeapon( 99 ) == kUnknownWeaponScale, "P13t ScaleForWeapon: an unknown id gives the unknown-weapon scale" );
+	Check( Scale( WEAPON_AWP, true ) == ScaleForWeapon( WEAPON_AWP ) && Scale( WEAPON_AWP, false ) == ScaleForWeapon( WEAPON_AWP ) * kThirdPersonFactor, "P13t Scale: the third person factor applies to a non view model flash" );
+	bool paths = true;
+	for( int i = 0; i < kSpriteCount; i++ ) paths = paths && !strncmp( kSprites[i], "sprites/weapons/muzzleflash", 27 ) && strstr( kSprites[i], ".spr" );
+	Check( paths && kWeaponScales[0].weaponId == 0, "P13t the sprite paths are sprites/weapons/muzzleflashN.spr and the override table is empty" );
+}
+
 static void WeaponsSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -2847,6 +2892,7 @@ static void WeaponsSelfTest_f( void )
 	TestGroundDataFiles();
 	TestGroundPrecache();
 	TestGroundPlacedMeshes();
+	TestMuzzleFlash();
 	TestBackDrawDecision();
 	TestBackOnceFlags();
 	TestBackModelIndexCache();

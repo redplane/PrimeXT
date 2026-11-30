@@ -26,6 +26,7 @@
 #include "tf_back_weapon_draw.h"
 #include "tf_ground_weapon_draw.h"
 #include "weapons/tf_occlusion.h"
+#include "weapons/tf_muzzle_flash.h"
 #include "weapons/tf_weapon_registry.h"
 
 void Game_AddObjects( void );
@@ -272,6 +273,7 @@ HUD_CreateEntities
 Gives us a chance to add additional entities to the render this frame
 =========================
 */
+void TF_MuzzleDebug_Frame( void );
 void DLLEXPORT HUD_CreateEntities( void )
 {
 	// e.g., create a persistent cl_entity_t somewhere.
@@ -283,6 +285,7 @@ void DLLEXPORT HUD_CreateEntities( void )
 	tf_delayed_shells::Process( gEngfuncs.GetClientTime());	// P11o: spawn the shells that are due (AWP, 0.55 s after the shot)
 
 	TF_BackWeapon_CreateEntities();	// P13e: the primary weapon on the back of every player that does not hold it
+	TF_MuzzleDebug_Frame();	// P13t
 
 	// used to draw legs
 	HUD_AddEntity( ET_PLAYER, GET_LOCAL_PLAYER(), GET_LOCAL_PLAYER()->model->name );
@@ -305,7 +308,7 @@ in his PHS. Rebuild what a drawn shooter's studio event 5001 makes (the flash sp
 flash, so it is never doubled.
 ==============
 */
-void HUD_MuzzleFlash( const cl_entity_t *e, const Vector &pos, const Vector &fwd, int type, float mul );
+void HUD_MuzzleFlash( const cl_entity_t *e, const Vector &pos, const Vector &fwd, int type, int weaponId );
 void TF_RemoteMuzzleFlash( int entIndex, bool isLocal, const Vector &eye, const Vector &forward, const Vector &right, const Vector &up )
 {
 	cl_entity_t *e = gEngfuncs.GetEntityByIndex( entIndex );
@@ -314,16 +317,19 @@ void TF_RemoteMuzzleFlash( int entIndex, bool isLocal, const Vector &eye, const 
 	if( e->curstate.messagenum == r_currentMessageNum && e->curstate.renderfx != tf_occlusion::kRenderFxTfShadowOnly )
 		return;	// drawn: its own studio event makes the flash
 
-	int type = 30;
+	int type = 30, weaponId = 0;
 	model_t *wm = e->curstate.weaponmodel ? IEngineStudio.GetModelByIndex( e->curstate.weaponmodel ) : NULL;
 	for( int i = 0; wm && i < tf_weapon_registry::Count(); i++ )
 		if( tf_weapon_registry::At( i ).playerModel && !strcmp( wm->name, tf_weapon_registry::At( i ).playerModel ))
-			type = tf_occlusion::MuzzleFlashType( tf_weapon_registry::At( i ).weaponId );
+		{
+			weaponId = tf_weapon_registry::At( i ).weaponId;
+			type = tf_occlusion::MuzzleFlashType( weaponId );
+		}
 
 	const tf_occlusion::Vec3 m = tf_occlusion::HiddenMuzzleFromAxes( tf_occlusion::MakeVec3( eye.x, eye.y, eye.z ), tf_occlusion::MakeVec3( forward.x, forward.y, forward.z ),
 		tf_occlusion::MakeVec3( right.x, right.y, right.z ), tf_occlusion::MakeVec3( up.x, up.y, up.z ));
 	const Vector muzzle( m.x, m.y, m.z );
-	HUD_MuzzleFlash( e, muzzle, forward, type, 2.0f );
+	HUD_MuzzleFlash( e, muzzle, forward, type, weaponId );
 	ALERT( at_aiconsole, "TFFLASH remote ent=%d type=%d muzzle=(%.0f %.0f %.0f) shadowonly=%d\n", entIndex, type, muzzle.x, muzzle.y, muzzle.z, e->curstate.renderfx == tf_occlusion::kRenderFxTfShadowOnly ? 1 : 0 );
 	CDynLight *pl = CL_AllocDlight( entIndex );
 	R_SetupLightParams( pl, muzzle, g_vecZero, 128.0f, 0.0f, LIGHT_OMNI, 0 );	// with shadows: it never lights the visible side of a thin wall from behind
@@ -339,17 +345,17 @@ CL_MuzzleFlash
 Do muzzleflash
 ==============
 */
-void HUD_MuzzleFlash( const cl_entity_t *e, const Vector &pos, const Vector &fwd, int type, float mul )
+void HUD_MuzzleFlash( const cl_entity_t *e, const Vector &pos, const Vector &fwd, int type, int weaponId )
 {
 	TEMPENTITY	*pTemp;
-	int		body, modelIndex, frameCount;
+	int		modelIndex, frameCount;
 	Vector		flash_angles;
 	int		flags = 0;
-	float		scale;
+	const bool	viewModel = ( e == gEngfuncs.GetViewModel( ));
 
 	if( RP_NORMALPASS( ))
 	{
-		if( e == gEngfuncs.GetViewModel( ))
+		if( viewModel )
 			flags |= EF_NOREFLECT|EF_NODEPTHTEST;
 		else if( e->player && RP_LOCALCLIENT( e ))
 			flags |= EF_REFLECTONLY;
@@ -360,39 +366,109 @@ void HUD_MuzzleFlash( const cl_entity_t *e, const Vector &pos, const Vector &fwd
 			flags |= EF_REFLECTONLY;
 	}
 
-	body = bound( 0, type % 5, 4 );
-	scale = (type / 5) * 0.2f;
-	if( scale == 0.0f ) scale = 0.5f;
-
-	modelIndex = gEngfuncs.pEventAPI->EV_FindModelIndex ("models/m_flash1.mdl");
-	if( !modelIndex ) return;
+	// P13t: the sprite is the Counter-Strike muzzleflash1..3.spr picked by the model option ( option % 10 ) % 3; the size comes from the weapon class
+	const char *path = tf_muzzle_flash::kSprites[tf_muzzle_flash::SpriteIndex( type )];
+	modelIndex = gEngfuncs.pEventAPI->EV_FindModelIndex( path );
+	static bool s_warned[tf_muzzle_flash::kSpriteCount];
+	if( !modelIndex )
+	{
+		const int s = tf_muzzle_flash::SpriteIndex( type );
+		if( !s_warned[s] )
+		{
+			s_warned[s] = true;
+			ALERT( at_console, "TFMUZZLE missing %s (run import-dev-assets.bat)\n", path );
+		}
+		return;
+	}
 
 	Mod_GetFrames( modelIndex, frameCount );
-
-	if( body > ( frameCount - 1 ))
-		body = frameCount - 1;
 
 	// must set position for right culling on render
 	if( !( pTemp = gEngfuncs.pEfxAPI->CL_TempEntAllocHigh((float *)&pos, MODEL_HANDLE(modelIndex))))
 		return;
 
+	const float scale = tf_muzzle_flash::Scale( weaponId, viewModel );
 	VectorAngles( -fwd, flash_angles );
-	scale *= mul;
 
-	pTemp->entity.curstate.rendermode = kRenderGlow;
+	pTemp->entity.curstate.rendermode = kRenderTransAdd;
 	pTemp->entity.curstate.renderamt = 255;
-	pTemp->entity.curstate.framerate = 10;
+	pTemp->entity.curstate.framerate = 0;
+	pTemp->entity.curstate.frame = frameCount > 1 ? RANDOM_LONG( 0, frameCount - 1 ) : 0;
 	pTemp->entity.curstate.renderfx = 0;
 	pTemp->entity.angles = flash_angles;
-	pTemp->die = tr.time + 0.015f; // die at next frame
-	pTemp->entity.curstate.body = body;
-//	pTemp->flags |= FTENT_MDLANIMATE|FTENT_MDLANIMATELOOP;
-	pTemp->entity.angles[2] = RANDOM_LONG( 0, 359 );
+	float life = tf_muzzle_flash::kLifeSeconds;	// die at next frame
+#ifdef TF_DEV_TESTS
+	if( gEngfuncs.pfnGetCvarFloat( "tf_dev_muzzle_life" ) > 0.0f )
+		life = gEngfuncs.pfnGetCvarFloat( "tf_dev_muzzle_life" );	// dev: keep the flash visible long enough for a screenshot
+#endif
+	pTemp->die = tr.time + life;
+	pTemp->entity.angles[2] = tf_muzzle_flash::SpriteIndex( type ) == 0 ? RANDOM_LONG( 0, 20 ) : RANDOM_LONG( 0, 359 );
 	pTemp->entity.curstate.scale = scale;
 	pTemp->frameMax = frameCount - 1;
 
 	gEngfuncs.CL_CreateVisibleEntity( ET_TEMPENTITY, &pTemp->entity );
 	pTemp->entity.curstate.effects |= EF_FULLBRIGHT|flags; // CL_CreateVisibleEntity clears 'effect' field, so we need add it here
+
+#ifdef TF_DEV_TESTS
+	if( viewModel && gEngfuncs.pfnGetCvarFloat( "tf_dev_muzzle_shot" ) != 0.0f )
+		gEngfuncs.pfnClientCmd( "screenshot" );	// dev: a screenshot as the flash is born, for the per-weapon size review
+#endif
+	if( gEngfuncs.pfnGetCvarFloat( "tf_muzzle_debug" ) != 0.0f )
+		ALERT( at_aiconsole, "TFMUZZLE ent=%d vm=%d weapon=%d option=%d sprite=%s scale=%.2f pos=(%.1f %.1f %.1f)\n", e->index, viewModel ? 1 : 0, weaponId, type, path, scale, pos.x, pos.y, pos.z );
+}
+
+// P13t: the weapon of a flash: the view model shows the local player's current weapon; a player model the weapon in his hand (his weaponmodel is the server's p_ model index)
+static int FlashWeaponId( const cl_entity_t *e )
+{
+	if( e == gEngfuncs.GetViewModel( ))
+		return gHUD.m_iCurWeaponId;
+	model_t *wm = e->curstate.weaponmodel ? IEngineStudio.GetModelByIndex( e->curstate.weaponmodel ) : NULL;
+	for( int i = 0; wm && i < tf_weapon_registry::Count(); i++ )
+		if( tf_weapon_registry::At( i ).playerModel && !strcmp( wm->name, tf_weapon_registry::At( i ).playerModel ))
+			return tf_weapon_registry::At( i ).weaponId;
+	return 0;
+}
+
+// P13t: tf_muzzle_debug 2: a small marker every frame at the view model muzzle the renderer computed (red: rebuilt from the drawn barrel point and the current view; green: the raw
+// attachment 0 of the view model), to compare with the drawn barrel tip on a screenshot
+static void TF_MuzzleDebugMarker( const Vector &pos, int r, int g, int b )
+{
+	const int modelIndex = gEngfuncs.pEventAPI->EV_FindModelIndex( tf_muzzle_flash::kSprites[0] );
+	if( !modelIndex ) return;
+	TEMPENTITY *pTemp = gEngfuncs.pEfxAPI->CL_TempEntAllocHigh((float *)&pos, MODEL_HANDLE( modelIndex ));
+	if( !pTemp ) return;
+	pTemp->entity.curstate.rendermode = kRenderTransAdd;
+	pTemp->entity.curstate.renderamt = 255;
+	pTemp->entity.curstate.rendercolor.r = r;
+	pTemp->entity.curstate.rendercolor.g = g;
+	pTemp->entity.curstate.rendercolor.b = b;
+	pTemp->entity.curstate.framerate = 0;
+	pTemp->entity.curstate.frame = 0;
+	pTemp->entity.curstate.scale = 0.12f;
+	pTemp->die = tr.time + 0.001f;
+	gEngfuncs.CL_CreateVisibleEntity( ET_TEMPENTITY, &pTemp->entity );
+	pTemp->entity.curstate.effects |= EF_FULLBRIGHT|EF_NOREFLECT|EF_NODEPTHTEST;
+}
+
+void TF_MuzzleDebug_Frame( void )
+{
+	if( gEngfuncs.pfnGetCvarFloat( "tf_muzzle_debug" ) < 2.0f )
+		return;
+	Vector rel;
+	int age = -1;
+	if( R_StudioGetViewModelMuzzleRel( rel, age ) && age >= 0 && age < 3 )
+		TF_MuzzleDebugMarker( GetVieworg() + GetVForward() * rel.x + GetVRight() * rel.y + GetVUp() * rel.z, 255, 0, 0 );
+	if( R_StudioGetViewModelTipRel( rel, age ) && age >= 0 && age < 3 )
+		TF_MuzzleDebugMarker( GetVieworg() + GetVForward() * rel.x + GetVRight() * rel.y + GetVUp() * rel.z, 0, 255, 0 );
+}
+
+void TF_MuzzleFlash_Init( void )
+{
+	gEngfuncs.pfnRegisterVariable( "tf_muzzle_debug", "0", FCVAR_CLIENTDLL );
+#ifdef TF_DEV_TESTS
+	gEngfuncs.pfnRegisterVariable( "tf_dev_muzzle_shot", "0", FCVAR_CLIENTDLL );	// dev: 1 = a screenshot at every first-person flash
+	gEngfuncs.pfnRegisterVariable( "tf_dev_muzzle_life", "0", FCVAR_CLIENTDLL );	// dev: flash life in seconds for screenshots (0 = one frame)
+#endif	// 1 = one TFMUZZLE line per drawn flash
 }
 
 /*
@@ -407,19 +483,17 @@ void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct
 {
 	float	rnd2 = gEngfuncs.pfnRandomFloat( -0.03, 0.03 );
 	Vector	pos, dir;
-	float	mul = 2.0f;
 	int	shell;
 
 //	ALERT( at_console, "Play event: %i, options %s, framecount %i\n", event->event, event->options, tr.realframecount );
-
-	if( entity == GET_VIEWMODEL( ))
-		mul = 8.0f;
 
 	switch( event->event )
 	{
 	case 5001:
 		R_StudioAttachmentPosDir( entity, 0, &pos, &dir );
-		HUD_MuzzleFlash( entity, pos, dir, atoi( event->options), mul );
+		if( entity == GET_VIEWMODEL( ))
+			R_StudioViewModelTip( pos );	// P13t: the drawn barrel tip (some v_ models have attachment 0 elsewhere); the attachment stays the fallback
+		HUD_MuzzleFlash( entity, pos, dir, atoi( event->options), FlashWeaponId( entity ));
 		DlightFlash((float *)&entity->attachment[0], entity->index ); 		
 		g_pParticles.GunSmoke(entity->attachment[0], 2);
 		break;
@@ -441,19 +515,19 @@ void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct
 		break;
 	case 5011:
 		R_StudioAttachmentPosDir( entity, 1, &pos, &dir );
-		HUD_MuzzleFlash( entity, pos, dir, atoi( event->options), mul );
+		HUD_MuzzleFlash( entity, pos, dir, atoi( event->options), FlashWeaponId( entity ));
 		DlightFlash((float *)&entity->attachment[1], entity->index );
 		g_pParticles.GunSmoke(entity->attachment[1], 2);
 		break;
 	case 5021:
 		R_StudioAttachmentPosDir( entity, 2, &pos, &dir );
-		HUD_MuzzleFlash( entity, pos, dir, atoi( event->options), mul );
+		HUD_MuzzleFlash( entity, pos, dir, atoi( event->options), FlashWeaponId( entity ));
 		DlightFlash((float *)&entity->attachment[2], entity->index );
 		g_pParticles.GunSmoke(entity->attachment[2], 2);
 		break;
 	case 5031:
 		R_StudioAttachmentPosDir( entity, 3, &pos, &dir );
-		HUD_MuzzleFlash( entity, pos, dir, atoi( event->options), mul );
+		HUD_MuzzleFlash( entity, pos, dir, atoi( event->options), FlashWeaponId( entity ));
 		DlightFlash((float *)&entity->attachment[3], entity->index );
 		g_pParticles.GunSmoke(entity->attachment[3], 2);
 		break;
