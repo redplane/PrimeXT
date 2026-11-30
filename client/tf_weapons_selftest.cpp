@@ -48,6 +48,11 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_pellets.h"
 #include "weapons/tf_shotgun_reload.h"
 #include "weapons/tf_armoury.h"
+#include "tf_weapon_data.h"
+#include "filesystem_utils.h"
+#include <string>
+#include <vector>
+#include <stdarg.h>
 #include "weapons/tf_player_anim.h"
 #ifdef TF_DEV_TESTS
 #include "weapons/tf_dev_primary.h"
@@ -1331,6 +1336,173 @@ static void TestShotgunPlan( void )
 		"P13g PlannedDuration: n is at least 1 (a full clip or no reserve never starts, but the value stays sane)" );
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// P13l: the per-weapon data files (data/weapons/<class>.json)
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+static char g_dataCapture[2048];
+static void CaptureDataPrintf( const char *fmt, ... )
+{
+	char tmp[512];
+	va_list args;
+	va_start( args, fmt );
+	vsnprintf( tmp, sizeof( tmp ), fmt, args );
+	va_end( args );
+	if( strlen( g_dataCapture ) + strlen( tmp ) < sizeof( g_dataCapture )) strcat( g_dataCapture, tmp );
+}
+
+static bool ParseFails( const char *json, const char *cls, const char *needle )
+{
+	tf_weapon_data::WeaponData d;
+	const tf_weapon_data::ParseResult r = tf_weapon_data::Parse( json, strlen( json ), cls, d );
+	return !r.ok && strstr( r.error, needle ) != nullptr;
+}
+
+static void TestWeaponDataParse( void )
+{
+	using namespace tf_weapon_data;
+	const char *valid = "{ \"version\": 1, \"class\": \"weapon_mp7\", \"backWeapon\": { \"slots\": [ { \"slot\": 0, \"origin\": [50.1, 11.6, -34.2], \"angles\": [-77.8, -76.4, 81.0] } ] } }";
+	WeaponData d;
+	ParseResult r = Parse( valid, strlen( valid ), "weapon_mp7", d );
+	Check( r.ok && !r.newerVersion && d.version == 1 && d.slotCount == 1 && d.slots[0].slot == 0 && d.slots[0].origin[0] == 50.1f && d.slots[0].origin[2] == -34.2f && d.slots[0].angles[0] == -77.8f && d.slots[0].angles[2] == 81.0f,
+		"P13l Parse: a valid file gives its slot 0 row (the decimals equal the float literals)" );
+	const char *extra = "{ \"version\": 1, \"class\": \"weapon_mp7\", \"damage\": { \"x\": 1 }, \"backWeapon\": { \"note\": 5, \"slots\": [ { \"slot\": 0, \"extra\": true, \"origin\": [1, 2, 3], \"angles\": [4, 5, 6] } ] } }";
+	r = Parse( extra, strlen( extra ), "weapon_mp7", d );
+	Check( r.ok && d.slots[0].origin[1] == 2.0f, "P13l Parse: unknown keys at the top level, in backWeapon and in a slot are ignored" );
+	const char *two = "{ \"version\": 1, \"class\": \"weapon_mp7\", \"backWeapon\": { \"slots\": [ { \"slot\": 0, \"origin\": [1, 2, 3], \"angles\": [4, 5, 6] }, { \"slot\": 1, \"origin\": [-1, -2, -3], \"angles\": [-4, -5, -6] } ] } }";
+	r = Parse( two, strlen( two ), "weapon_mp7", d );
+	Check( r.ok && d.slotCount == 2 && d.slots[1].slot == 1 && d.slots[1].origin[0] == -1.0f, "P13l Parse: a slot 1 row is accepted" );
+	const char *v2 = "{ \"version\": 2, \"class\": \"weapon_mp7\", \"backWeapon\": { \"slots\": [ { \"slot\": 0, \"origin\": [1, 2, 3], \"angles\": [4, 5, 6] } ] } }";
+	r = Parse( v2, strlen( v2 ), "weapon_mp7", d );
+	Check( r.ok && r.newerVersion, "P13l Parse: version 2 is read for the known keys and flagged newerVersion" );
+	Check( ParseFails( "{ \"version\": 0, \"class\": \"weapon_mp7\", \"backWeapon\": { \"slots\": [] } }", "weapon_mp7", "bad version" )
+		&& ParseFails( "{ \"class\": \"weapon_mp7\" }", "weapon_mp7", "no version" ), "P13l Parse: version 0 and a missing version are errors" );
+	Parse( valid, strlen( valid ), "WEAPON_MP7", d );
+	Check( Parse( valid, strlen( valid ), "WEAPON_MP7", d ).ok && ParseFails( valid, "weapon_p90", "class mismatch" ), "P13l Parse: the class must equal the weapon class (case-insensitive)" );
+	Check( ParseFails( "{ \"version\": 1, \"class\": ", "weapon_mp7", "offset" ) && ParseFails( "not json", "weapon_mp7", "offset" ) && ParseFails( "", "weapon_mp7", "not JSON" ) && ParseFails( "[1,2]", "weapon_mp7", "not JSON" ),
+		"P13l Parse: not JSON, a truncated buffer, an empty file and a non-object give an error (with the offset)" );
+	Check( ParseFails( "{ \"version\": 1, \"class\": \"weapon_mp7\" }", "weapon_mp7", "no backWeapon" )
+		&& ParseFails( "{ \"version\": 1, \"class\": \"weapon_mp7\", \"backWeapon\": { \"slots\": 5 } }", "weapon_mp7", "not an array" )
+		&& ParseFails( "{ \"version\": 1, \"class\": \"weapon_mp7\", \"backWeapon\": { \"slots\": [] } }", "weapon_mp7", "entries" ),
+		"P13l Parse: backWeapon missing, slots not an array and slots empty are errors" );
+	Check( ParseFails( "{ \"version\": 1, \"class\": \"weapon_mp7\", \"backWeapon\": { \"slots\": [ { \"slot\": 1, \"origin\": [1, 2, 3], \"angles\": [4, 5, 6] } ] } }", "weapon_mp7", "no slot 0" )
+		&& ParseFails( "{ \"version\": 1, \"class\": \"weapon_mp7\", \"backWeapon\": { \"slots\": [ { \"slot\": 0, \"origin\": [1, 2, 3], \"angles\": [4, 5, 6] }, { \"slot\": 0, \"origin\": [1, 2, 3], \"angles\": [4, 5, 6] } ] } }", "weapon_mp7", "duplicate slot" )
+		&& ParseFails( "{ \"version\": 1, \"class\": \"weapon_mp7\", \"backWeapon\": { \"slots\": [ { \"slot\": 2, \"origin\": [1, 2, 3], \"angles\": [4, 5, 6] } ] } }", "weapon_mp7", "out of range" ),
+		"P13l Parse: no slot 0, a duplicate slot and slot 2 are errors" );
+	const char *tail = "\"angles\": [4, 5, 6] } ] } }";
+	char buf[400];
+	bool bad = true;
+	const char *origins[] = { "[1, 2]", "[1, 2, 3, 4]", "[\"a\", 2, 3]", "[1e9, 2, 3]", "[200, 2, 3]", "[-200, 2, 3]", "5" };
+	for( const char *o : origins )
+	{
+		snprintf( buf, sizeof( buf ), "{ \"version\": 1, \"class\": \"weapon_mp7\", \"backWeapon\": { \"slots\": [ { \"slot\": 0, \"origin\": %s, %s", o, tail );
+		bad = bad && ParseFails( buf, "weapon_mp7", "bad origin" );
+	}
+	Check( bad, "P13l Parse: an origin with 2 or 4 numbers, a string, 1e9, exactly +-200 or not an array is an error with its reason" );
+	bad = true;
+	const char *angles[] = { "[361, 0, 0]", "[0, -361, 0]", "[0, 0]", "[0, 0, \"x\"]", "[0, 0, 0, 0]" };
+	for( const char *a : angles )
+	{
+		snprintf( buf, sizeof( buf ), "{ \"version\": 1, \"class\": \"weapon_mp7\", \"backWeapon\": { \"slots\": [ { \"slot\": 0, \"origin\": [1, 2, 3], \"angles\": %s } ] } }", a );
+		bad = bad && ParseFails( buf, "weapon_mp7", "bad angles" );
+	}
+	Check( bad, "P13l Parse: angles outside +-360, with 2 or 4 numbers or a string are an error with their reason" );
+	snprintf( buf, sizeof( buf ), "{ \"version\": 1, \"class\": \"weapon_mp7\", \"backWeapon\": { \"slots\": [ { \"slot\": 0, \"origin\": [199.9, -199.9, 0], \"angles\": [360, -360, 0] } ] } }" );
+	Check( Parse( buf, strlen( buf ), "weapon_mp7", d ).ok && Parse( valid, 20, "weapon_mp7", d ).ok == false, "P13l Parse: the range limits are inclusive for angles, exclusive for origins; a cut buffer is an error, not a crash" );
+}
+
+// the tf-base-61 rows: the values must not change when they moved from code to data
+static void TestWeaponDataFiles( void )
+{
+	struct Row { const char *cls; int id; float o[3]; float a[3]; };
+	static const Row fixture[] = {
+		{ "weapon_awp", WEAPON_AWP, { 4.5f, -1.6f, -3.3f }, { 17.5f, 24.4f, -81.8f } },
+		{ "weapon_m3", WEAPON_M3, { -18.7f, -42.8f, -50.8f }, { 36.4f, 13.6f, -65.7f } },
+		{ "weapon_famasg2", WEAPON_FAMASG2, { 14.4f, -44.8f, -50.8f }, { 15.8f, 30.4f, -73.8f } },
+		{ "weapon_auga2", WEAPON_AUGA2, { 41.7f, 28.1f, -19.4f }, { -69.6f, -70.2f, 92.9f } },
+		{ "weapon_ar10", WEAPON_AR10, { 20.4f, -40.0f, -58.3f }, { 11.0f, 38.6f, -71.4f } },
+		{ "weapon_mp7", WEAPON_MP7, { 50.1f, 11.6f, -34.2f }, { -77.8f, -76.4f, 81.0f } },
+		{ "weapon_p90", WEAPON_P90, { 29.2f, -51.1f, 26.0f }, { -14.3f, -164.4f, 88.8f } },
+		{ "weapon_dragunov", WEAPON_DRAGUNOV, { -14.5f, -43.6f, -59.1f }, { 28.2f, 12.9f, -69.2f } },
+	};
+	char summary[200];
+	const int problems = tf_weapon_data::LoadAll( true, summary, sizeof( summary ));
+	Check( problems == 0, "P13l the installed data/weapons files load with no problem (tf_weapondata_reload)" );
+	bool same = true;
+	for( const Row &f : fixture )
+	{
+		const tf_back_weapon::Placement &p = tf_back_weapon::PlacementFor( f.id, 0 );
+		bool eq = tf_back_weapon::HasOwnPlacement( f.id, 0 ) && p.weaponId == f.id && p.slot == 0;
+		for( int k = 0; k < 3; k++ ) eq = eq && p.origin[k] == f.o[k] && p.angles[k] == f.a[k];	// bit for bit
+		if( !eq ) { same = false; gEngfuncs.Con_Printf( "  %s differs from the tf-base-61 row\n", f.cls ); }
+	}
+	Check( same, "P13l the eight weapons' slot 0 rows equal the tf-base-61 constants bit for bit (no visual change)" );
+#ifdef TF_DEV_TESTS
+	{
+		const tf_back_weapon::Placement &d0 = tf_back_weapon::PlacementFor( WEAPON_TF_DEVPRIMARY, 0 );
+		Check( tf_back_weapon::HasOwnPlacement( WEAPON_TF_DEVPRIMARY, 0 ) && d0.origin[0] == 1.4f && d0.origin[1] == 0.8f && d0.origin[2] == -6.9f && d0.angles[0] == -70.9f && d0.angles[1] == -31.8f && d0.angles[2] == 126.6f,
+			"P13l weapon_tf_devprimary.json equals the default row" );
+	}
+#endif
+	// a missing file: the warning, no crash, and the weapon has no row of its own
+	tf_weapon_data::WeaponData wd;
+	char why[160];
+	void ( *saved )( const char *, ... ) = gEngfuncs.Con_Printf;
+	gEngfuncs.Con_Printf = CaptureDataPrintf;
+	g_dataCapture[0] = 0;
+	const bool loaded = tf_weapon_data::LoadOne( "weapon_p13l_missing", wd, why, sizeof( why ));
+	gEngfuncs.Con_Printf = saved;
+	Check( !loaded && !strcmp( why, "missing" ) && strstr( g_dataCapture, "TFDATA data/weapons/weapon_p13l_missing.json: missing" ) && strstr( g_dataCapture, "is not drawn on the back" ),
+		"P13l a missing file: the warning names the file and the weapon is not drawn" );
+#ifdef TF_DEV_TESTS
+	// deleting a real file: write a temporary one, load it, delete it, load again
+	tf_back_weapon::Placement row = { 0, { 1.5f, 2.5f, 3.5f }, { 4.5f, 5.5f, 6.5f }, 0 };
+	char path[260];
+	const bool wrote = tf_weapon_data::SaveBackRow( "weapon_p13l_temp", row, path, sizeof( path ));
+	const bool first = wrote && tf_weapon_data::LoadOne( "weapon_p13l_temp", wd, why, sizeof( why ), true );
+	fs::RemoveFile( "data/weapons/weapon_p13l_temp.json" );
+	gEngfuncs.Con_Printf = CaptureDataPrintf;
+	g_dataCapture[0] = 0;
+	const bool second = tf_weapon_data::LoadOne( "weapon_p13l_temp", wd, why, sizeof( why ));
+	gEngfuncs.Con_Printf = saved;
+	Check( first && !second && strstr( g_dataCapture, "weapon_p13l_temp.json: missing" ), "P13l a deleted file warns (missing) and does not crash; the same file loaded before it was deleted" );
+#endif
+	Check( tf_weapon_data::LoadAll( true, nullptr, 0 ) == 0 && tf_back_weapon::HasOwnPlacement( WEAPON_MP7, 0 ), "P13l tf_weapondata_reload: 0 problems and the rows are still there" );
+}
+
+#ifdef TF_DEV_TESTS
+static void TestWeaponDataSave( void )
+{
+	using namespace tf_weapon_data;
+	tf_back_weapon::Placement row = { 0, { 11.1f, -22.2f, 33.3f }, { -44.4f, 155.5f, 66.6f }, 0 };
+	char path[260];
+	// an existing file with unknown keys and a slot 1 row: only the slot 0 row changes
+	const char *orig = "{\n  \"version\": 1,\n  \"class\": \"weapon_p13l_save\",\n  \"damage\": { \"base\": 42 },\n  \"backWeapon\": {\n    \"note\": \"keep\",\n    \"slots\": [\n      { \"slot\": 0, \"keep\": 7, \"origin\": [1, 2, 3], \"angles\": [4, 5, 6] },\n      { \"slot\": 1, \"origin\": [9, 8, 7], \"angles\": [6, 5, 4] }\n    ]\n  }\n}\n";
+	fs::File f;
+	bool ok = f.Open( "data/weapons/weapon_p13l_save.json", "w" );
+	if( ok ) { f.Write( (void *)orig, (int32_t)strlen( orig )); f.Close(); }
+	ok = ok && SaveBackRow( "weapon_p13l_save", row, path, sizeof( path ));
+	std::vector<uint8_t> buf;
+	ok = ok && fs::LoadFileToBuffer( "data/weapons/weapon_p13l_save.json", buf );
+	WeaponData d;
+	ParseResult r = ok ? Parse( (const char *)buf.data(), buf.size(), "weapon_p13l_save", d ) : ParseResult();
+	Check( ok && r.ok && d.slotCount == 2 && d.slots[0].origin[0] == 11.1f && d.slots[0].origin[1] == -22.2f && d.slots[0].angles[1] == 155.5f && d.slots[1].origin[0] == 9.0f,
+		"P13l SaveBackRow: the saved file parses back to the same slot 0 row and keeps the slot 1 row" );
+	const std::string text( (const char *)buf.data(), buf.size());
+	Check( ok && text.find( "\"damage\"" ) != std::string::npos && text.find( "\"base\": 42" ) != std::string::npos && text.find( "\"note\": \"keep\"" ) != std::string::npos && text.find( "\"keep\": 7" ) != std::string::npos,
+		"P13l SaveBackRow: unknown keys (top level, backWeapon, slot object) are preserved" );
+	fs::RemoveFile( "data/weapons/weapon_p13l_save.json" );
+	// a new file
+	const bool fresh = SaveBackRow( "weapon_p13l_save", row, path, sizeof( path ));
+	std::vector<uint8_t> b2;
+	const bool read2 = fresh && fs::LoadFileToBuffer( "data/weapons/weapon_p13l_save.json", b2 );
+	const ParseResult r2 = read2 ? Parse( (const char *)b2.data(), b2.size(), "weapon_p13l_save", d ) : ParseResult();
+	if( !( read2 && r2.ok )) gEngfuncs.Con_Printf( "  fresh=%d read2=%d ok=%d error=%s text=[%.*s]\n", fresh, read2, r2.ok, r2.error, (int)b2.size(), (const char *)b2.data());
+	Check( read2 && r2.ok && d.slotCount == 1 && d.slots[0].angles[2] == 66.6f, "P13l SaveBackRow: a new file is written with version, class and slot 0" );
+	fs::RemoveFile( "data/weapons/weapon_p13l_save.json" );
+	Check( !fs::FileExists( "data/weapons/weapon_p13l_save.json" ), "P13l SaveBackRow: the temporary file is removed" );
+}
+#endif
+
 // P13j: the back slots. Only slot 0 is used; slot 1 is structure for a later second back weapon and must be inert.
 static void TestBackSlots( void )
 {
@@ -1939,6 +2111,11 @@ static void WeaponsSelfTest_f( void )
 	TestShotgunPlan();
 	TestBackFitMath();
 	TestBackSlots();
+	TestWeaponDataParse();
+	TestWeaponDataFiles();
+#ifdef TF_DEV_TESTS
+	TestWeaponDataSave();
+#endif
 	TestPickGaitHysteresis();
 	TestWeaponClasses();
 	TestNetExtraRoundTrip();

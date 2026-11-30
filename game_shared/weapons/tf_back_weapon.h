@@ -47,6 +47,9 @@ struct Placement
 
 const Placement &PlacementFor( int weaponId, int slot = 0 );	// the row of ( weapon, slot ); a slot without a row uses the weapon's slot 0 row, then the default row (weaponId 0)
 bool HasOwnPlacement( int weaponId, int slot = 0 );		// true when the weapon has its own row for that slot (the future-weapon guard of the self-test)
+// P13l: the rows come from data/weapons/<class>.json (client/tf_weapon_data.h). SetLoadedPlacements replaces the loaded table (the default row stays compiled-in); invalid rows are skipped.
+void SetLoadedPlacements( const Placement *rows, int count );
+int LoadedPlacementCount( void );
 int PlacementCount( void );
 const Placement &PlacementAt( int index );
 

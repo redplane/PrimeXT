@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gl_local.h"
 #include "gl_studio.h"
 #include "tf_back_fit.h"
+#include "tf_weapon_data.h"
 #include "tf_back_weapon_draw.h"
 #include "weapons/tf_back_weapon.h"
 #include "weapons/tf_weapon_registry.h"
@@ -114,6 +115,33 @@ void PrintRow( int id, const float o[3], const float a[3] )
 	gEngfuncs.Con_Printf( "\t{ %d, { %.1ff, %.1ff, %.1ff }, { %.1ff, %.1ff, %.1ff } },\t// %s (id %d, slot 0): paste into tf_back_weapon.cpp kRows\n", id, o[0], o[1], o[2], a[0], a[1], a[2], e ? e->code : "?", id );
 }
 
+// P13l: write the weapon's slot 0 row to data/weapons/<class>.json (other keys preserved) and reload the table
+void SaveRow( int id, const float o[3], const float a[3] )
+{
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( id );
+	if( !e )
+		return;
+	tf_back_weapon::Placement p;
+	memset( &p, 0, sizeof( p ));
+	p.weaponId = id;
+	for( int k = 0; k < 3; k++ ) { p.origin[k] = o[k]; p.angles[k] = a[k]; }
+	char path[260];
+	if( !tf_weapon_data::SaveBackRow( e->classname, p, path, sizeof( path )))
+	{
+		gEngfuncs.Con_Printf( "TFDATA could not write data/weapons/%s.json\n", e->classname );
+		return;
+	}
+	tf_weapon_data::LoadAll( true, nullptr, 0 );
+	gEngfuncs.Con_Printf( "TFDATA saved %s (copy it to content/tactical-force/data/weapons/ to commit)\n", path );
+}
+
+bool HasArg( const char *name )
+{
+	for( int i = 1; i < gEngfuncs.Cmd_Argc(); i++ )
+		if( !strcmp( gEngfuncs.Cmd_Argv( i ), name )) return true;
+	return false;
+}
+
 // tf_dev_backweapon_print: the effective row of the weapon in tf_dev_backweapon_id as a C++ line
 void PrintCmd_f( void )
 {
@@ -126,6 +154,7 @@ void PrintCmd_f( void )
 	float o[3], a[3];
 	EffectiveRow( id, 0, o, a );
 	PrintRow( id, o, a );
+	if( HasArg( "save" )) SaveRow( id, o, a );	// tf_dev_backweapon_print save
 }
 
 // PrimeXT's matrix3x4( origin, angles ): rows forward ( cp*cy, cp*sy, -sp ), left ( sr*sp*cy - cr*sy, sr*sp*sy + cr*cy, sr*cp ), up ( cr*sp*cy + sr*sy, cr*sp*sy - sr*cy, cr*cp )
@@ -236,7 +265,7 @@ void FitCmd_f( void )
 	const Vector cOwn = ax.l * ( 0.5f * ( ax.lMin + ax.lMax )) + ax.w * ( 0.5f * ( ax.wMin + ax.wMax )) + ax.t * ( 0.5f * ( ax.tMin + ax.tMax ));
 	float gap = 0.0f, flat = 0.0f, mean = 0.0f;
 	int cells = 0;
-	const float targetGap = gEngfuncs.Cmd_Argc() > 2 ? (float)atof( gEngfuncs.Cmd_Argv( 2 )) : 0.5f;	// tf_dev_backweapon_fit <code> [nearest gap, default 0.5]
+	const float targetGap = ( gEngfuncs.Cmd_Argc() > 2 && strcmp( gEngfuncs.Cmd_Argv( 2 ), "save" )) ? (float)atof( gEngfuncs.Cmd_Argv( 2 )) : 0.5f;	// tf_dev_backweapon_fit <code> [nearest gap, default 0.5]
 	for( int it = 0; it < 8; it++ )
 	{
 		for( int i = 0; i < ghdr->numbones; i++ ) gb[i] = root.ConcatTransforms( wb[i] );
@@ -286,6 +315,7 @@ void FitCmd_f( void )
 	MatrixAngles( place, ang );
 	gEngfuncs.Con_Printf( "tf_dev_backweapon_fit %s: standing idle nearest gap %.2f, mean gap over %d overlapping cells %.2f, flat side %.1f degrees off the back\n", code, gap, cells, mean, flat );
 	PrintRow( e->weaponId, out, ang );
+	if( HasArg( "save" )) SaveRow( e->weaponId, out, ang );	// tf_dev_backweapon_fit <code> [gap] [save]
 }
 }
 #endif
@@ -355,6 +385,8 @@ void TF_BackWeapon_CreateEntities( void )
 			int id = tf_back_weapon::BackSlotId( networked, slot );	// slot 1 is unused today: 0
 			if( id < 1 || id > tf_back_weapon::kMaxId )
 				id = 0;
+			if( id && !tf_back_weapon::HasOwnPlacement( id, slot ))
+				id = 0;	// P13l: no valid data/weapons file for this weapon (a warning was printed at load): it is not drawn on the back
 
 			model_t *mod = id ? ModelFor( id ) : NULL;
 			if( g_backId[i][slot] != ( mod ? id : 0 ) && g_pBackWeaponDebug && BoolCvar( g_pBackWeaponDebug, false ))

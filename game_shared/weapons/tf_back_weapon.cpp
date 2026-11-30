@@ -37,41 +37,28 @@ int Decide( const Input &in )
 
 namespace
 {
-// One row per Primary-slot weapon, hand-tuned in game on terror.mdl from screenshots (P13j, CS:S style): the weapon's p_ model rigid on the Bomb bone (a child of Bip01 Spine2), on the right side
-// of the back, muzzle up behind the right shoulder, stock leaning about 15 degrees toward the buttocks, flat against the back. Origin in the Bomb bone's frame, angles in degrees; PrimeXT's
-// matrix3x4( origin, angles ) has the columns forward, left ( sr*sp*cy - cr*sy, sr*sp*sy + cr*cy, sr*cp ) and up ( cr*sp*cy + sr*sy, cr*sp*sy - sr*cy, cr*cp ). Tune with tf_dev_backweapon_id /
-// ofs / ang, print with tf_dev_backweapon_print, a starting row with tf_dev_backweapon_start <code>. A new Primary-slot weapon adds a row here (TestBackWeapon and TestBackPenetration fail without it).
-constexpr Placement kRows[] = {
-	{ 0, { 1.4f, 0.8f, -6.9f }, { -70.9f, -31.8f, 126.6f }, },			// the default row
-	{ WEAPON_AWP, { 4.5f, -1.6f, -3.3f }, { 17.5f, 24.4f, -81.8f } },
-	{ WEAPON_M3, { -18.7f, -42.8f, -50.8f }, { 36.4f, 13.6f, -65.7f } },
-	{ WEAPON_FAMASG2, { 14.4f, -44.8f, -50.8f }, { 15.8f, 30.4f, -73.8f } },
-	{ WEAPON_AUGA2, { 41.7f, 28.1f, -19.4f }, { -69.6f, -70.2f, 92.9f } },
-	{ WEAPON_AR10, { 20.4f, -40.0f, -58.3f }, { 11.0f, 38.6f, -71.4f } },
-	{ WEAPON_MP7, { 50.1f, 11.6f, -34.2f }, { -77.8f, -76.4f, 81.0f } },
-	{ WEAPON_P90, { 29.2f, -51.1f, 26.0f }, { -14.3f, -164.4f, 88.8f } },
-	{ WEAPON_DRAGUNOV, { -14.5f, -43.6f, -59.1f }, { 28.2f, 12.9f, -69.2f } },
-#ifdef TF_DEV_TESTS
-	{ WEAPON_TF_DEVPRIMARY, { 1.4f, 0.8f, -6.9f }, { -70.9f, -31.8f, 126.6f } },
-#endif
-};
-constexpr int kRowCount = (int)( sizeof( kRows ) / sizeof( kRows[0] ));
+// P13l: the rows are DATA, not code: content/tactical-force/data/weapons/<weapon class>.json (client/tf_weapon_data.h loads them at HUD_Init and fills this table with SetLoadedPlacements).
+// Row 0 is the compiled-in default row that PlacementFor returns for a weapon without its own row (an API fallback; a weapon without a valid file is not drawn). Hand-tuned in game on
+// terror.mdl (P13j): the p_ model rigid on the Bomb bone, origin in the Bomb frame, angles in degrees, PrimeXT matrix3x4( origin, angles ).
+constexpr int kMaxLoadedRows = 32;
+Placement g_rows[1 + kMaxLoadedRows] = { { 0, { 1.4f, 0.8f, -6.9f }, { -70.9f, -31.8f, 126.6f }, 0 } };	// the default row, then the loaded rows
+int g_rowCount = 1;
 }
 
 const Placement &PlacementFor( int weaponId, int slot )
 {
-	for( int i = 1; i < kRowCount; i++ )
-		if( kRows[i].weaponId == weaponId && kRows[i].slot == slot )
-			return kRows[i];
+	for( int i = 1; i < g_rowCount; i++ )
+		if( g_rows[i].weaponId == weaponId && g_rows[i].slot == slot )
+			return g_rows[i];
 	if( slot != 0 )
 		return PlacementFor( weaponId, 0 );	// no row for this slot yet: the slot 0 row
-	return kRows[0];
+	return g_rows[0];
 }
 
 bool HasOwnPlacement( int weaponId, int slot )
 {
-	for( int i = 1; i < kRowCount; i++ )
-		if( kRows[i].weaponId == weaponId && kRows[i].slot == slot )
+	for( int i = 1; i < g_rowCount; i++ )
+		if( g_rows[i].weaponId == weaponId && g_rows[i].slot == slot )
 			return true;
 	return false;
 }
@@ -91,6 +78,23 @@ void AssignBackSlots( const int *carried, int nCarried, int activeId, int out[kB
 	}
 }
 
-int PlacementCount( void ) { return kRowCount; }
-const Placement &PlacementAt( int index ) { return kRows[index]; }
+void SetLoadedPlacements( const Placement *rows, int count )
+{
+	Placement next[1 + kMaxLoadedRows];
+	int n = 0;
+	for( int i = 0; rows && i < count && n < kMaxLoadedRows; i++ )
+	{
+		if( rows[i].weaponId < 1 || rows[i].weaponId > kMaxId || rows[i].slot < 0 || rows[i].slot >= kBackSlots )
+			continue;
+		next[1 + n++] = rows[i];
+	}
+	next[0] = g_rows[0];
+	for( int i = 0; i <= n; i++ ) g_rows[i] = next[i];
+	g_rowCount = 1 + n;
+}
+
+int LoadedPlacementCount( void ) { return g_rowCount - 1; }
+
+int PlacementCount( void ) { return g_rowCount; }
+const Placement &PlacementAt( int index ) { return g_rows[index]; }
 }
