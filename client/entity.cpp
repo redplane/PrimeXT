@@ -274,6 +274,7 @@ Gives us a chance to add additional entities to the render this frame
 =========================
 */
 void TF_MuzzleDebug_Frame( void );
+void TF_VmFlash_Frame( void );
 void DLLEXPORT HUD_CreateEntities( void )
 {
 	// e.g., create a persistent cl_entity_t somewhere.
@@ -285,6 +286,7 @@ void DLLEXPORT HUD_CreateEntities( void )
 	tf_delayed_shells::Process( gEngfuncs.GetClientTime());	// P11o: spawn the shells that are due (AWP, 0.55 s after the shot)
 
 	TF_BackWeapon_CreateEntities();	// P13e: the primary weapon on the back of every player that does not hold it
+	TF_VmFlash_Frame();	// P13u: the first-person muzzle flash, rebuilt every frame at the tracked barrel tip
 	TF_MuzzleDebug_Frame();	// P13t
 
 	// used to draw legs
@@ -338,6 +340,48 @@ void TF_RemoteMuzzleFlash( int entIndex, bool isLocal, const Vector &eye, const 
 	g_pParticles.GunSmoke( muzzle, 2 );
 }
 
+// P13u: the first-person muzzle flash state (one flash at a time)
+static struct VmFlash { bool active; float until; int modelIndex; int frame; float roll; float scale; Vector rel; int frames; float start; } g_vmFlash;
+
+// every frame, from HUD_CreateEntities: while the flash lives, a sprite at the current drawn barrel tip (view relative, so it follows the gun and the view), drawn over the view model
+void TF_VmFlash_Frame( void )
+{
+	if( !g_vmFlash.active )
+		return;
+	if( gEngfuncs.GetClientTime() > g_vmFlash.until )
+	{
+		g_vmFlash.active = false;
+		R_StudioTrackViewModelTip( false );
+		if( gEngfuncs.pfnGetCvarFloat( "tf_muzzle_debug" ) != 0.0f )
+			ALERT( at_aiconsole, "TFMUZZLE vm flash drawn %d frames in %.3f s\n", g_vmFlash.frames, gEngfuncs.GetClientTime() - g_vmFlash.start );
+		return;
+	}
+
+	g_vmFlash.frames++;
+	Vector rel = g_vmFlash.rel;
+	Vector tipRel;
+	int age = -1;
+	if( R_StudioGetViewModelTipRel( tipRel, age ) && age >= 0 && age < 2 )
+		rel = tipRel;	// the tip of the last drawn frame (the gun recoils)
+	const Vector pos = GetVieworg() + GetVForward() * rel.x + GetVRight() * rel.y + GetVUp() * rel.z;
+
+	TEMPENTITY *pTemp = gEngfuncs.pEfxAPI->CL_TempEntAllocHigh((float *)&pos, MODEL_HANDLE( g_vmFlash.modelIndex ));
+	if( !pTemp )
+		return;
+	pTemp->entity.curstate.rendermode = kRenderTransAdd;
+	pTemp->entity.curstate.renderamt = 255;
+	pTemp->entity.curstate.framerate = 0;
+	pTemp->entity.curstate.frame = g_vmFlash.frame;
+	pTemp->entity.curstate.renderfx = 0;
+	pTemp->entity.angles = g_vecZero;
+	pTemp->entity.angles[2] = g_vmFlash.roll;
+	pTemp->entity.curstate.scale = g_vmFlash.scale;
+	pTemp->die = tr.time + 0.002f;	// rebuilt every frame
+	pTemp->frameMax = 0;
+	gEngfuncs.CL_CreateVisibleEntity( ET_TEMPENTITY, &pTemp->entity );
+	pTemp->entity.curstate.effects |= EF_FULLBRIGHT|EF_NOREFLECT|EF_NODEPTHTEST;
+}
+
 /*
 ==============
 CL_MuzzleFlash
@@ -382,6 +426,31 @@ void HUD_MuzzleFlash( const cl_entity_t *e, const Vector &pos, const Vector &fwd
 	}
 
 	Mod_GetFrames( modelIndex, frameCount );
+
+	if( viewModel )
+	{
+		// P13u: the first-person flash lives about 3 frames and follows the drawn barrel tip: HUD_CreateEntities rebuilds the sprite every frame (TF_VmFlash_Frame). A temp entity
+		// that dies after 0.015 s was freed before its first render at 60 fps or less.
+		const Vector d = pos - GetVieworg();
+		g_vmFlash.active = true;
+		g_vmFlash.modelIndex = modelIndex;
+		g_vmFlash.frame = frameCount > 1 ? RANDOM_LONG( 0, frameCount - 1 ) : 0;
+		g_vmFlash.roll = tf_muzzle_flash::SpriteIndex( type ) == 0 ? RANDOM_LONG( 0, 20 ) : RANDOM_LONG( 0, 359 );
+		g_vmFlash.scale = tf_muzzle_flash::Scale( weaponId, true );
+		g_vmFlash.rel = Vector( DotProduct( d, GetVForward()), DotProduct( d, GetVRight()), DotProduct( d, GetVUp()));
+		float life = tf_muzzle_flash::kLifeSeconds;
+#ifdef TF_DEV_TESTS
+		if( gEngfuncs.pfnGetCvarFloat( "tf_dev_muzzle_life" ) > 0.0f )
+			life = gEngfuncs.pfnGetCvarFloat( "tf_dev_muzzle_life" );
+#endif
+		g_vmFlash.until = gEngfuncs.GetClientTime() + life;
+		g_vmFlash.frames = 0;
+		g_vmFlash.start = gEngfuncs.GetClientTime();
+		R_StudioTrackViewModelTip( true );
+		if( gEngfuncs.pfnGetCvarFloat( "tf_muzzle_debug" ) != 0.0f )
+			ALERT( at_aiconsole, "TFMUZZLE ent=%d vm=1 weapon=%d option=%d sprite=%s scale=%.2f pos=(%.1f %.1f %.1f) life=%.3f\n", e->index, weaponId, type, path, g_vmFlash.scale, pos.x, pos.y, pos.z, life );
+		return;
+	}
 
 	// must set position for right culling on render
 	if( !( pTemp = gEngfuncs.pEfxAPI->CL_TempEntAllocHigh((float *)&pos, MODEL_HANDLE(modelIndex))))
