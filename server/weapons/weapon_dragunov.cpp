@@ -37,7 +37,7 @@ void CDragunov::Precache( void )
 	// missing file: the game still runs, the weapon is just invisible and silent (P12d criterion 14).
 	PRECACHE_MODEL( TF_WEAPON_MODEL( DRAGUNOV_CODE, "v" ));
 	PRECACHE_MODEL( TF_WEAPON_MODEL( DRAGUNOV_CODE, "w" ));
-	PRECACHE_MODEL( TF_WEAPON_MODEL( DRAGUNOV_CODE, "p" ));
+	PRECACHE_MODEL( DRAGUNOV_P_MODEL);
 	PRECACHE_MODEL( TF_AMMO_SHELL( DRAGUNOV_AMMO ));	// the rifle shell the client event ejects
 
 	PRECACHE_SOUND( TF_WEAPON_FIRE_SOUND( DRAGUNOV_CODE ));

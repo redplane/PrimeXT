@@ -36,7 +36,7 @@ void CHKUSP::Precache( void )
 	// missing file: the game still runs, the weapon is just invisible and silent (P11c criterion 11, checked in E11).
 	PRECACHE_MODEL( TF_WEAPON_MODEL( HKUSP_CODE, "v" ));
 	PRECACHE_MODEL( TF_WEAPON_MODEL( HKUSP_CODE, "w" ));
-	PRECACHE_MODEL( TF_WEAPON_MODEL( HKUSP_CODE, "p" ));
+	PRECACHE_MODEL( HKUSP_P_MODEL);
 	PRECACHE_MODEL( "models/shell.mdl" );	// brass shell (Half-Life base)
 
 	PRECACHE_SOUND( TF_WEAPON_FIRE_SOUND( HKUSP_CODE ));

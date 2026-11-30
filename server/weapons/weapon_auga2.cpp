@@ -37,7 +37,7 @@ void CAugA2::Precache( void )
 	// missing file: the game still runs, the weapon is just invisible and silent (P12d criterion 14).
 	PRECACHE_MODEL( TF_WEAPON_MODEL( AUGA2_CODE, "v" ));
 	PRECACHE_MODEL( TF_WEAPON_MODEL( AUGA2_CODE, "w" ));
-	PRECACHE_MODEL( TF_WEAPON_MODEL( AUGA2_CODE, "p" ));
+	PRECACHE_MODEL( AUGA2_P_MODEL);
 	PRECACHE_MODEL( TF_AMMO_SHELL( "556nato" ));	// the rifle shell the client event ejects
 
 	PRECACHE_SOUND( TF_WEAPON_FIRE_SOUND( AUGA2_CODE ));

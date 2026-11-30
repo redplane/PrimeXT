@@ -76,7 +76,7 @@ const char *CMP7WeaponContext::EmptySound() const
 bool CMP7WeaponContext::Deploy()
 {
 	// the CS MP5 Navy uses the "mp5" player animation set (terror.mdl has ref/crouch_{aim,shoot,reload}_mp5); the SubmachineGun class resolves to this extension
-	if( !DefaultDeploy( TF_WEAPON_MODEL( MP7_CODE, "v" ), TF_WEAPON_MODEL( MP7_CODE, "p" ), MP7_DRAW, "mp5" ))
+	if( !DefaultDeploy( TF_WEAPON_MODEL( MP7_CODE, "v" ), MP7_P_MODEL, MP7_DRAW, "mp5" ))
 		return false;
 
 	// CS DefaultDeploy: next attack +0.75 s, idle +1.5 s. [RGD] weapons.cpp:1509-1510

@@ -4898,6 +4898,35 @@ int CBasePlayer::TF_BackWeaponId( void )
 }
 
 //=========================================================
+// TF_BackWeaponModelIndex - P13m: the server's own precache index of the p_ model of the carried Primary-slot weapon with id backId. The path is read from the
+// weapon (CBasePlayerWeapon::PlayerWeaponModel), so a model swap on that weapon is followed. 0 = no such weapon or the model is not precached (warned once per map).
+//=========================================================
+static int TF_ModelIndexOf( const char *path )
+{
+	return MODEL_INDEX( path );
+}
+
+int CBasePlayer::TF_BackWeaponModelIndex( int backId )
+{
+	if ( backId < 1 || backId > tf_back_weapon::kMaxId )
+		return 0;
+
+	CBasePlayerItem *primary[ 8 ];
+	const int nPrimary = TF_CountItemsInSlot( 0, primary, 8 );
+	for ( int i = 0; i < nPrimary && i < 8; i++ )
+	{
+		if ( primary[ i ]->iWeaponID() != backId )
+			continue;
+		bool newlyMissing = false;
+		const int idx = g_tfBackModelIndex.Resolve( backId, primary[ i ]->PlayerWeaponModel(), TF_ModelIndexOf, &newlyMissing );
+		if ( newlyMissing )
+			ALERT( at_console, "TFBACK server: %s (weapon id %d) is not precached: not drawn on the back\n", primary[ i ]->PlayerWeaponModel(), backId );
+		return idx;
+	}
+	return 0;
+}
+
+//=========================================================
 // TF_GiveWeapon - P11j: give <weapon>. If the weapon's slot is occupied, drop (or remove) the occupant, then give the new
 // weapon and select it. The caller has already checked sv_cheats.
 //=========================================================

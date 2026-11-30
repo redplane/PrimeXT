@@ -175,6 +175,7 @@ entity_state_player_t gamedll Player_Encode
 	DEFINE_DELTA( weaponmodel, DT_INTEGER, 10, 1.0 ),
 	DEFINE_DELTA( team, DT_INTEGER, 4, 1.0 )
 	DEFINE_DELTA( playerclass, DT_INTEGER, 5, 1.0 )	// P13e: the back weapon id (0..31)
+	DEFINE_DELTA( weaponanim, DT_INTEGER, 12, 1.0 ),	// P13m: the back weapon's p_ model index in the server precache list (0 = none)
 	DEFINE_DELTA( owner, DT_INTEGER, 5, 1.0 ),
 	DEFINE_DELTA( onground, DT_INTEGER, 10, 1.0 ),
 	DEFINE_DELTA( effects, DT_INTEGER, 8, 1.0 ),

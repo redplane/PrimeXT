@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #define WEAPON_DRAGUNOV		24	// [RGD] weapontype.h WEAPON_G3SG1 = 24, free in TF (m_iId is 5 bits in delta.lst)
 #define DRAGUNOV_CODE		"dragunov"
+#define DRAGUNOV_P_MODEL	TF_WEAPON_MODEL( DRAGUNOV_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
 #define DRAGUNOV_CLASSNAME	weapon_dragunov
 #define DRAGUNOV_MAX_CLIP	10	// [human] 2026-11-30 (CS G3SG1 20, [RGD] weapontype.h:209)
 #define DRAGUNOV_DEFAULT_GIVE	10	// = DRAGUNOV_MAX_CLIP (CS 20, [RGD] weapontype.h:179)
@@ -85,6 +86,7 @@ public:
 	int iItemSlot() override { return 1; }	// server item-list index = HUD slot + 1 (as the AWP and the AR-10)
 	int GetItemInfo( ItemInfo *p ) const override;
 	bool Deploy() override;
+	const char *PlayerWeaponModel() const override { return DRAGUNOV_P_MODEL; }	// P13m
 	void PrimaryAttack() override;
 	void Reload() override;
 	void WeaponIdle() override;

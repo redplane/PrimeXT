@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #define WEAPON_P90		23	// the lowest free id >= 16 after the MP7 (22); CS 30 is the dev primary
 #define P90_CODE		"p90"
+#define P90_P_MODEL	TF_WEAPON_MODEL( P90_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
 #define P90_CLASSNAME		weapon_p90
 #define P90_MAX_CLIP		50	// [RGD] weapontype.h:213
 #define P90_DEFAULT_GIVE	50	// [RGD] weapontype.h:185
@@ -76,6 +77,7 @@ public:
 	int iItemSlot() override { return 1; }	// server item-list index = HUD slot + 1 (Primary, as the AWP and the M3)
 	int GetItemInfo( ItemInfo *p ) const override;
 	bool Deploy() override;
+	const char *PlayerWeaponModel() const override { return P90_P_MODEL; }	// P13m
 	void PrimaryAttack() override;
 	void SecondaryAttack() override {}	// none: the mode is switched with switch_fire_mode (T)
 	void Reload() override;

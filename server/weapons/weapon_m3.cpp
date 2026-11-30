@@ -36,7 +36,7 @@ void CM3::Precache( void )
 	// missing file: the game still runs, the weapon is just invisible and silent (P12d criterion 14).
 	PRECACHE_MODEL( TF_WEAPON_MODEL( M3_CODE, "v" ));
 	PRECACHE_MODEL( TF_WEAPON_MODEL( M3_CODE, "w" ));
-	PRECACHE_MODEL( TF_WEAPON_MODEL( M3_CODE, "p" ));
+	PRECACHE_MODEL( M3_P_MODEL);
 	PRECACHE_MODEL( TF_AMMO_SHELL( "12gauge" ));	// the shotgun shell the client event ejects at the pump
 
 	PRECACHE_SOUND( TF_WEAPON_FIRE_SOUND( M3_CODE ));

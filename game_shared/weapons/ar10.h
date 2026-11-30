@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #define WEAPON_AR10		20	// lowest free id in [16, 32) after the AUG's 19 (CS 13 is in the HL range TF never reuses); m_iId is 5 bits in delta.lst
 #define AR10_CODE		"ar-10"
+#define AR10_P_MODEL	TF_WEAPON_MODEL( AR10_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
 #define AR10_CLASSNAME		weapon_ar10
 #define AR10_MAX_CLIP		30	// [RGD] weapontype.h:199 (OQ-S2)
 #define AR10_DEFAULT_GIVE	30	// [RGD] weapontype.h:169
@@ -79,6 +80,7 @@ public:
 	int iItemSlot() override { return 1; }	// server item-list index = HUD slot + 1 (as the AWP and the AUG)
 	int GetItemInfo( ItemInfo *p ) const override;
 	bool Deploy() override;
+	const char *PlayerWeaponModel() const override { return AR10_P_MODEL; }	// P13m
 	void PrimaryAttack() override;
 	void Reload() override;
 	void WeaponIdle() override;
