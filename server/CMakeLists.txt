@@ -50,6 +50,7 @@ list(APPEND SVDLL_SOURCES
 	"weapons.cpp"
 	"server_weapon_layer_impl.cpp"
 	"tf_radar.cpp"
+	"tf_item_push_server.cpp"
 	"world.cpp"
 )
 

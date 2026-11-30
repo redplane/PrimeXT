@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "util.h"
 #include "cbase.h"
 #include "monsters.h"
+#include "weapons/tf_item_push.h"
 #include "weapons.h"
 #include "nodes.h"
 #include "player.h"
@@ -25,8 +26,10 @@ public:
 	void KeyValue( KeyValueData *pkvd ) override;	// "item" -> m_iItem, "count" -> m_iMapCount (ignored); others go to the base class
 	void ArmouryTouch( CBaseEntity *pOther );
 	DECLARE_DATADESC();
+	tf_item_push::SlideState *TF_ShotPushState( void ) override { return &m_tfSlide; }	// P13o
 
 private:
+	tf_item_push::SlideState m_tfSlide = {};	// P13o: not saved
 	void Hide( void );
 	int m_iItem = 0;
 	int m_iCount = 0;

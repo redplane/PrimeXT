@@ -30,6 +30,9 @@ cvar_t	tf_dev_model_pad = { "tf_dev_model_pad", "0", FCVAR_SERVER };	// P13n smo
 #endif
 cvar_t	tf_hl_allow = { "tf_hl_allow", "", FCVAR_SERVER };	// P11l: "npcs items grenades voice" or "all": groups the Half-Life filter lets spawn again (restore their files first; set before the map loads)
 cvar_t	tf_weapon_staytime = { "tf_weapon_staytime", "300", FCVAR_SERVER };	// P11d: seconds a dropped weapon stays in multiplayer (0 = never, negative = 0, max 3600)
+cvar_t	tf_item_push_on = { "tf_item_push", "1", FCVAR_SERVER };	// P13o: 0 disables the shot push
+cvar_t	tf_item_push_scale = { "tf_item_push_scale", "2.5", FCVAR_SERVER };	// P13o: u/s per point of bullet damage (0..10)
+cvar_t	tf_item_push_maxspeed = { "tf_item_push_maxspeed", "200", FCVAR_SERVER };	// P13o: cap on the push speed (u/s, 0..400)
 
 // multiplayer server rules
 cvar_t	fragsleft	= {"mp_fragsleft","0", FCVAR_SERVER | FCVAR_UNLOGGED };	  // Don't spam console/log files/users with this changing
@@ -738,6 +741,9 @@ void GameDLLInit( void )
 	CVAR_REGISTER (&tf_dev_model_pad);
 #endif
 	CVAR_REGISTER (&tf_weapon_staytime);
+	CVAR_REGISTER (&tf_item_push_on);
+	CVAR_REGISTER (&tf_item_push_scale);
+	CVAR_REGISTER (&tf_item_push_maxspeed);
 	CVAR_REGISTER (&fraglimit);
 	CVAR_REGISTER (&timelimit);
 

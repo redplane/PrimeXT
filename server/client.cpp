@@ -33,6 +33,7 @@
 #include "soundent.h"
 #include "gamerules.h"
 #include "game.h"
+#include "tf_item_push_server.h"
 #include "customentity.h"
 #include "weapons.h"
 #include "weaponinfo.h"
@@ -499,6 +500,29 @@ void ClientCommand( edict_t *pEntity )
 				ALERT( at_aiconsole, "TFTRIGGER state w=%s mode=%s mask=%d default=%s queued=%d\n", row ? row->code : ( ctx->WeaponLogName()), tf_trigger::ModeName( ctx->GetTriggerMode()),
 					(int)ctx->SupportedTriggerModes(), tf_trigger::ModeName( ctx->DefaultTriggerMode()), ctx->m_fReloadQueued );
 			}
+		}
+	}
+	else if ( FStrEq( pcmd, "tf_dev_itemaim" ))
+	{
+		// P13o (dev builds only): look at the nearest weapon lying within 256 u in front of you, so a test shot hits it. Needs sv_cheats 1.
+		if ( !TF_CheatsAllowed() )
+			ClientPrint( pev, HUD_PRINTCONSOLE, "tf_dev_itemaim: requires sv_cheats 1\n" );
+		else if ( !tf_item_push_server::DevAim( GetClassPtr((CBasePlayer *)pev )))
+			ClientPrint( pev, HUD_PRINTCONSOLE, "tf_dev_itemaim: no weapon within 256 units in front of you\n" );
+	}
+	else if ( FStrEq( pcmd, "tf_dev_itempush" ))
+	{
+		// P13o (dev builds only): tf_dev_itempush <speed> [yawDeg] pushes the nearest weapon lying within 256 u in front of you along your
+		// horizontal view (or yawDeg), so the slide distance can be measured without aiming. Needs sv_cheats 1.
+		if ( !TF_CheatsAllowed() )
+			ClientPrint( pev, HUD_PRINTCONSOLE, "tf_dev_itempush: requires sv_cheats 1\n" );
+		else if ( CMD_ARGC() < 2 )
+			ClientPrint( pev, HUD_PRINTCONSOLE, "usage: tf_dev_itempush <speed> [yawDeg]\n" );
+		else
+		{
+			CBasePlayer *pPlayer = GetClassPtr((CBasePlayer *)pev);
+			if ( !tf_item_push_server::DevPush( pPlayer, (float)atof( CMD_ARGV( 1 )), CMD_ARGC() > 2 ? (float)atof( CMD_ARGV( 2 )) : -1000.0f ))
+				ClientPrint( pev, HUD_PRINTCONSOLE, "tf_dev_itempush: no weapon within 256 units in front of you\n" );
 		}
 	}
 #endif // TF_DEV_TESTS
