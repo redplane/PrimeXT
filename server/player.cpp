@@ -42,6 +42,7 @@
 #include <algorithm>
 #include "weapons/tf_loadout.h"
 #include "weapons/tf_back_weapon.h"
+#include "weapons/tf_player_anim.h"
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_ballistics.h"
 #include "weapons/tf_speed.h"
@@ -929,6 +930,7 @@ void CBasePlayer::SetAnimation( PLAYER_ANIM playerAnim )
 		m_Activity = ACT_RELOAD;
 		pev->sequence = animDesired;
 		ResetSequenceInfo( );
+		m_flTfReloadSeqSeconds = ( m_flFrameRate > 0.0f ) ? 256.0f / m_flFrameRate : 0.0f;	// P13g: the sequence length for the rate
 		break;
 
 	case ACT_WALK:
@@ -939,14 +941,13 @@ void CBasePlayer::SetAnimation( PLAYER_ANIM playerAnim )
 
 	if( doAim )
 	{
-		bool reloadActive = false;
-		if( m_Activity == ACT_RELOAD && m_pActiveItem )
-		{
-			CBasePlayerWeapon *weapon = dynamic_cast<CBasePlayerWeapon *>( m_pActiveItem->GetWeaponPtr() );
-			reloadActive = weapon && weapon->m_pWeaponContext && weapon->m_pWeaponContext->m_fInReload;
-		}
 		const bool holdShoot = ( m_Activity == ACT_RANGE_ATTACK1 && !m_fSequenceFinished );
-		const bool holdReload = ( m_Activity == ACT_RELOAD && !m_fSequenceFinished && reloadActive );
+		// P13g: the reload pose is held until the end time of the reload (a jump or the end of the sequence no longer cuts it)
+		const bool holdReload = ( m_flTfReloadPoseEnd > gpGlobals->time );
+		if( m_flTfReloadPoseEnd > 0.0f && !holdReload )
+			TF_EndReloadPose( "done" );
+		if( holdReload && m_Activity == ACT_HOP && FBitSet( pev->flags, FL_ONGROUND ))
+			m_Activity = ACT_RELOAD;	// landed: the upper body is still in the reload
 		if( !holdShoot && !holdReload )
 		{
 			int aim = TF_LookupPlayerSeq( this, ducking ? "crouch_aim_" : "ref_aim_", ext );
@@ -4790,6 +4791,47 @@ int CBasePlayer::TF_CountItemsInSlot( int iSlot, CBasePlayerItem **ppOut, int iM
 	}
 
 	return iCount;
+}
+
+//=========================================================
+// P13g: the third-person reload pose. TF_StartReloadPose plays the reload sequence at the rate that makes it last `duration` seconds, the pose is held until then
+// (SetAnimation), TF_RetimeReloadPose re-scales the rest of it (the M3 entering its pump early) and TF_EndReloadPose ends it at once (cancel).
+//=========================================================
+void CBasePlayer::TF_StartReloadPose( float duration, int weaponId )
+{
+	m_flTfReloadPoseStart = gpGlobals->time;
+	m_flTfReloadPoseEnd = gpGlobals->time + duration;
+	m_iTfReloadWeapon = weaponId;
+	m_flTfReloadSeqSeconds = 0.0f;
+	SetAnimation( PLAYER_RELOAD );
+	if ( m_Activity == ACT_RELOAD && m_flTfReloadSeqSeconds > 0.0f )
+	{
+		pev->framerate = tf_player_anim::ReloadFramerate( m_flTfReloadSeqSeconds, duration );	// after ResetSequenceInfo, which sets 1
+		ALERT( at_aiconsole, "TFPANIM reload start seq=%d seconds=%.3f rate=%.4f duration=%.3f weapon=%d p=%d\n", pev->sequence, m_flTfReloadSeqSeconds, pev->framerate, duration, weaponId, entindex() );
+	}
+	else
+	{
+		m_flTfReloadPoseEnd = 0.0f;	// no reload sequence for this model/extension: no pose
+		ALERT( at_aiconsole, "TFPANIM reload start none (no sequence) weapon=%d p=%d\n", weaponId, entindex() );
+	}
+}
+
+void CBasePlayer::TF_RetimeReloadPose( float remaining )
+{
+	if ( m_flTfReloadPoseEnd <= gpGlobals->time || m_flTfReloadSeqSeconds <= 0.0f )
+		return;
+	m_flTfReloadPoseEnd = gpGlobals->time + remaining;
+	pev->framerate = tf_player_anim::RetimeFramerate( pev->frame, m_flTfReloadSeqSeconds, remaining );
+	ALERT( at_aiconsole, "TFPANIM reload retime frame=%.1f remaining=%.3f rate=%.4f p=%d\n", pev->frame, remaining, pev->framerate, entindex() );
+}
+
+void CBasePlayer::TF_EndReloadPose( const char *why )
+{
+	if ( m_flTfReloadPoseEnd <= 0.0f )
+		return;
+	ALERT( at_aiconsole, "TFPANIM reload end why=%s t=%.3f weapon=%d p=%d\n", why, gpGlobals->time - m_flTfReloadPoseStart, m_iTfReloadWeapon, entindex() );
+	m_flTfReloadPoseEnd = 0.0f;
+	pev->framerate = 1.0f;
 }
 
 //=========================================================

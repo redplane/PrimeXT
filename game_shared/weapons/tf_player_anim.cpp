@@ -37,6 +37,44 @@ const AnimSet *ForClass( tf_weapon_registry::WeaponClass c )
 	return nullptr;
 }
 
+bool HasReloadPose( tf_weapon_registry::WeaponClass c )
+{
+	const AnimSet *set = ForClass( c );
+	return set ? set->reloadAnim : true;	// Pistol and Shotgun have no set but play their reload pose too (P13g)
+}
+
+namespace
+{
+bool Finite( float v ) { return v == v && v - v == 0.0f; }
+float ClampRate( float r ) { return r < kMinReloadRate ? kMinReloadRate : ( r > kMaxReloadRate ? kMaxReloadRate : r ); }
+}
+
+float SequenceSeconds( int numframes, float fps )
+{
+	if( numframes < 2 || !Finite( fps ) || fps <= 0.0f )
+		return 0.0f;
+	return ( numframes - 1 ) / fps;
+}
+
+float ReloadFramerate( float sequenceSeconds, float duration )
+{
+	if( !Finite( sequenceSeconds ) || !Finite( duration ) || sequenceSeconds <= 0.0f || duration <= 0.0f )
+		return 1.0f;
+	return ClampRate( sequenceSeconds / duration );
+}
+
+float RetimeFramerate( float frame256, float sequenceSeconds, float remaining )
+{
+	if( !Finite( frame256 ) || !Finite( sequenceSeconds ) || !Finite( remaining ) || sequenceSeconds <= 0.0f )
+		return 1.0f;
+	if( remaining <= 0.0f )
+		return kMaxReloadRate;
+	if( frame256 < 0.0f ) frame256 = 0.0f;
+	if( frame256 > 256.0f ) frame256 = 256.0f;
+	const float rest = ( 1.0f - frame256 / 256.0f ) * sequenceSeconds;
+	return ClampRate( rest / remaining );
+}
+
 const char *Resolve( const AnimSet *set, bool scopedAim, const char *deployExt )
 {
 	if( !set || !set->hip )	// P13b: a set with no hip member keeps the deploy extension

@@ -288,6 +288,12 @@ public:
 	BOOL RemovePlayerItem( CBasePlayerItem *pItem );
 	void DropPlayerItem ( char *pszItemName );
 	bool TF_DropItem( CBasePlayerItem *pItem );		// P11j: drop one specific item exactly as the G key does; false if a rule refused
+	float m_flTfReloadPoseEnd;		// P13g: the third-person reload pose is held until this time (0 = none); not saved
+	float m_flTfReloadPoseStart, m_flTfReloadSeqSeconds;
+	int m_iTfReloadWeapon;
+	void TF_StartReloadPose( float duration, int weaponId );
+	void TF_RetimeReloadPose( float remaining );
+	void TF_EndReloadPose( const char *why );
 	int TF_BackWeaponId( void );		// P13e: the Primary-slot weapon id shown on this player's back (0 = none), see game_shared/weapons/tf_back_weapon.h
 	int m_iTfBackWeaponLogged;		// P13e: the last id logged by TFBACK (not saved)
 	int TF_CountItemsInSlot( int iSlot, CBasePlayerItem **ppOut, int iMaxOut, CBasePlayerItem *pExclude = NULL );	// P11j: items in a HUD slot

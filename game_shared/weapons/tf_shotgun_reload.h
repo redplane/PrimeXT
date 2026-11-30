@@ -46,6 +46,15 @@ inline bool CanStart( int clip, int maxClip, int reserve )
 	return maxClip >= 1 && clip >= 0 && clip < maxClip && reserve > 0;
 }
 
+// P13g: the whole visible reload of a shell-by-shell weapon: start + one insert per shell + the pump (after_reload)
+inline float PlannedDuration( int clip, int maxClip, int reserve, const Timing &t )
+{
+	int n = maxClip - clip;
+	if( reserve < n ) n = reserve;
+	if( n < 1 ) n = 1;
+	return t.start + n * t.insert + t.after;
+}
+
 inline Out Begin( const Timing &t )
 {
 	return Out{ kStart, false, false, Anim::Start, t.start, true, false };

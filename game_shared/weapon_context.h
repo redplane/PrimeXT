@@ -97,6 +97,9 @@ public:
 
 	bool DefaultDeploy( char *szViewModel, char *szWeaponModel, int iAnim, char *szAnimExt, int body = 0 );
 	int DefaultReload( int iClipSize, int iAnim, float fDelay, int body = 0 );
+	void StartReloadPose( float duration );		// P13g: server only (no-op in the client DLL)
+	void RetimeReloadPose( float remaining );
+	void EndReloadPose( const char *why );
 	void SendWeaponAnim( int iAnim, int body = 0 );  // skiplocal is 1 if client is predicting weapon animations
 	float GetNextPrimaryAttackDelay(float delay);
 	bool CanAttack(float attack_time);

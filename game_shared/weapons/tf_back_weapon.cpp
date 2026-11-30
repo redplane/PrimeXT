@@ -37,23 +37,25 @@ int Decide( const Input &in )
 
 namespace
 {
-// One row per Primary-slot weapon (P13f fit). The w_ models are FLAT: each lies in its native X/Y plane and is only 2 to 3 units thick in Z, so a weapon sits snug against the back only when its Z axis
-// points straight back (away from the body) and its long axis runs diagonally up the back. The rows were computed from each model's bounding box (sequence 0) and the measured Bomb bone frame (x = the player's
-// right, y = forward and down, z = up and forward; Bomb is 5 units inside the back, mid back): angles per long-axis class (native X: -49.5, -112, 154.4; native Y: 16.5, 177.1, 127.8), origin per weapon so that
-// the model's bounding-box centre lies 0.5 unit behind the back surface (x = -11 in the player frame) at 14 units above the player origin (8 for the AR-10 and the Dragunov, which are long). Origin in the bone's frame, angles in degrees.
-// A new Primary-slot weapon adds a row here (TestBackWeapon fails without it); a weapon without a row uses the default.
+// One row per Primary-slot weapon (P13g fit, replaces the P13f values). Target (human, 2026-11-30): the weapon stands VERTICAL on the right side of the player's back (long axis up the back, muzzle up
+// behind the right shoulder, stock at the right hip), flat against the back. The w_ models are FLAT (2.4 to 4 units thick in native Z), and several lie diagonally in their own plane, so the long axis is the
+// principal axis of the mesh, not a box axis. PrimeXT's matrix3x4( origin, angles ) has the columns forward, left ( sr*sp*cy - cr*sy, sr*sp*sy + cr*cy, sr*cp ) and up ( cr*sp*cy + sr*sy, cr*sp*sy - sr*cy, cr*cp ):
+// the P13f triples used another roll convention and stood the models edge-on (10 to 44 units deep). Solved on the posed meshes (reference pose: standing, legs idle1, upper body ref_aim_onehanded): thin
+// axis -> straight back, long axis -> up (muzzle = the narrower end), width -> across; centre line max( 4.5, 0.5 + half the width ) units right of the spine; height centred between shoulders and hips, bottom
+// at least 2 above the knee, top at most 4 above the head (the head rule wins); slid back until the nearest vertex is 0.5 unit from the body surface; stepped toward the spine until the right arm clears.
+// Origin in the Bomb bone's frame, angles in degrees. Check in game with tf_backweapon_debug 4 (TFBACK fit / TFBACK shape). A new Primary-slot weapon adds a row here (TestBackWeapon fails without it).
 constexpr Placement kRows[] = {
-	{ 0, { -0.4f, -5.4f, -4.2f }, { -49.5f, -112.0f, 154.4f }, },			// the default row
-	{ WEAPON_AWP, { 2.3f, -6.5f, -2.1f }, { 16.5f, 177.1f, 127.8f } },
-	{ WEAPON_M3, { 5.8f, -4.9f, -3.5f }, { 16.5f, 177.1f, 127.8f } },
-	{ WEAPON_FAMASG2, { 2.0f, -6.3f, -2.5f }, { -49.5f, -112.0f, 154.4f } },
-	{ WEAPON_AUGA2, { 5.5f, -3.2f, -5.8f }, { -49.5f, -112.0f, 154.4f } },
-	{ WEAPON_AR10, { -3.9f, -7.8f, -1.8f }, { 16.5f, 177.1f, 127.8f } },
-	{ WEAPON_MP7, { -0.4f, -5.4f, -4.2f }, { -49.5f, -112.0f, 154.4f } },
-	{ WEAPON_P90, { 3.0f, -5.4f, -3.4f }, { 16.5f, 177.1f, 127.8f } },
-	{ WEAPON_DRAGUNOV, { 3.4f, -8.4f, 0.7f }, { 16.5f, 177.1f, 127.8f } },
+	{ 0, { 3.6f, -0.0f, -10.0f }, { -53.9f, -76.3f, 176.3f }, },			// the default row
+	{ WEAPON_AWP, { 7.4f, -1.9f, -6.1f }, { -11.4f, -162.4f, -126.9f } },
+	{ WEAPON_M3, { 6.1f, -3.9f, -4.4f }, { 32.5f, 36.8f, 134.2f } },
+	{ WEAPON_FAMASG2, { 8.0f, -0.4f, -8.0f }, { -39.9f, -28.2f, 140.0f } },
+	{ WEAPON_AUGA2, { 9.7f, 2.1f, -10.6f }, { -52.9f, -96.6f, -167.3f } },
+	{ WEAPON_AR10, { 6.0f, 4.7f, -17.3f }, { 27.9f, 31.8f, 131.7f } },
+	{ WEAPON_MP7, { 3.6f, -0.0f, -10.0f }, { -53.9f, -76.3f, 176.3f } },
+	{ WEAPON_P90, { 4.8f, -0.7f, -9.9f }, { -28.1f, -148.0f, -131.8f } },
+	{ WEAPON_DRAGUNOV, { 0.6f, 2.3f, -14.0f }, { 17.9f, 22.8f, 128.2f } },
 #ifdef TF_DEV_TESTS
-	{ WEAPON_TF_DEVPRIMARY, { -0.4f, -5.4f, -4.2f }, { -49.5f, -112.0f, 154.4f } },
+	{ WEAPON_TF_DEVPRIMARY, { 3.6f, -0.0f, -10.0f }, { -53.9f, -76.3f, 176.3f } },
 #endif
 };
 constexpr int kRowCount = (int)( sizeof( kRows ) / sizeof( kRows[0] ));
