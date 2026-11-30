@@ -43,14 +43,14 @@ namespace
 // ofs / ang, print with tf_dev_backweapon_print, a starting row with tf_dev_backweapon_start <code>. A new Primary-slot weapon adds a row here (TestBackWeapon and TestBackPenetration fail without it).
 constexpr Placement kRows[] = {
 	{ 0, { 1.4f, 0.8f, -6.9f }, { -70.9f, -31.8f, 126.6f }, },			// the default row
-	{ WEAPON_AWP, { 7.1f, -6.3f, -4.9f }, { 22.8f, 27.9f, -50.2f } },
-	{ WEAPON_M3, { -16.9f, -23.7f, -64.8f }, { 26.5f, 28.5f, -38.8f } },
-	{ WEAPON_FAMASG2, { -11.2f, -23.7f, -64.3f }, { 21.7f, 24.8f, -40.7f } },
-	{ WEAPON_AUGA2, { 44.9f, 23.1f, -18.7f }, { -49.4f, -71.1f, 84.0f } },
-	{ WEAPON_AR10, { -13.2f, -22.0f, -67.3f }, { 21.7f, 29.0f, -40.6f } },
-	{ WEAPON_MP7, { 42.2f, 28.8f, -38.6f }, { -49.7f, -52.8f, 66.4f } },
-	{ WEAPON_P90, { 41.6f, -60.3f, -10.1f }, { -25.7f, -150.3f, 54.3f } },
-	{ WEAPON_DRAGUNOV, { -17.3f, -19.6f, -71.5f }, { 23.2f, 28.2f, -39.6f } },
+	{ WEAPON_AWP, { 4.5f, -1.6f, -3.3f }, { 17.5f, 24.4f, -81.8f } },
+	{ WEAPON_M3, { -18.7f, -42.8f, -50.8f }, { 36.4f, 13.6f, -65.7f } },
+	{ WEAPON_FAMASG2, { 14.4f, -44.8f, -50.8f }, { 15.8f, 30.4f, -73.8f } },
+	{ WEAPON_AUGA2, { 41.7f, 28.1f, -19.4f }, { -69.6f, -70.2f, 92.9f } },
+	{ WEAPON_AR10, { 20.4f, -40.0f, -58.3f }, { 11.0f, 38.6f, -71.4f } },
+	{ WEAPON_MP7, { 50.1f, 11.6f, -34.2f }, { -77.8f, -76.4f, 81.0f } },
+	{ WEAPON_P90, { 29.2f, -51.1f, 26.0f }, { -14.3f, -164.4f, 88.8f } },
+	{ WEAPON_DRAGUNOV, { -14.5f, -43.6f, -59.1f }, { 28.2f, 12.9f, -69.2f } },
 #ifdef TF_DEV_TESTS
 	{ WEAPON_TF_DEVPRIMARY, { 1.4f, 0.8f, -6.9f }, { -70.9f, -31.8f, 126.6f } },
 #endif

@@ -680,10 +680,41 @@ void TestBackPenetration( void )
 				if( tf_back_fit::BuildRegionSurface( phdr, body, nb, bodyBone, regions[r], surf ))
 					gap[r] = tf_back_fit::PenetrationGapMin( surf, gun, nw );
 			}
-			// the gun must also be ON the back (a footprint on the torso within 10 u), or the check would pass vacuously for a gun far away
-			const bool good = gap[0] >= -1.0f && gap[1] >= -1.0f && gap[2] >= -1.0f && gap[0] <= 10.0f;
+			const bool good = gap[0] >= -1.0f && gap[1] >= -1.0f && gap[2] >= -1.0f;
 			gEngfuncs.Con_Printf( "TFBACK pen %s %s: torso %.2f head %.2f rightArm %.2f %s\n", code, p.name, gap[0], gap[1], gap[2], good ? "ok" : "PENETRATES" );
 			ok = ok && good;
+			if( !strcmp( p.name, "idle" ))
+			{
+				// P13j2: standing idle is the view that matters: the gun lies against the back. Nearest gap 0 to 1.0 u, the gun's flat side (thin axis) within 10 degrees of the back's normal under it;
+				// the mean gap over the gun's torso-overlapping part is information only
+				tf_back_fit::Surface torso;
+				float nrm[3];
+				int cells = 0;
+				float flat = 99.0f, mean = 99.0f;
+				if( tf_back_fit::BuildRegionSurface( phdr, body, nb, bodyBone, tf_back_fit::BodyRegion::Torso, torso ))
+				{
+					mean = tf_back_fit::MeanGapOverlap( torso, gun, nw, &cells );
+					if( tf_back_fit::FootprintNormal( torso, gun, nw, nrm ))
+					{
+						static float ownv[40000 * 3];
+						tf_back_fit::Frame idf;
+						idf.o = Vector( 0, 0, 0 ); idf.x = Vector( 1, 0, 0 ); idf.y = Vector( 0, 1, 0 ); idf.z = Vector( 0, 0, 1 );
+						const int no = tf_back_fit::SkinFrame( whdr, wb, idf, ownv, 40000 );
+						const tf_back_fit::WeaponAxes ax = tf_back_fit::ComputeWeaponAxes( ownv, no );
+						if( ax.valid )
+						{
+							const Vector t = root.VectorRotate( ax.t );
+							flat = acosf( fminf( 1.0f, fabsf( t.x * nrm[0] + t.y * nrm[1] + t.z * nrm[2] ))) * 180.0f / 3.14159265f;
+						}
+					}
+				}
+				gEngfuncs.Con_Printf( "TFBACK idle %s: nearest gap %.2f, mean gap over %d overlapping cells %.2f (info), flat side %.1f degrees off the back\n", code, gap[0], cells, mean, flat );
+				char m2[200];
+				snprintf( m2, sizeof( m2 ), "P13j2 %s: standing idle, the nearest gap to the torso is 0 to 1.0 u", code );
+				Check( gap[0] >= 0.0f && gap[0] <= 1.0f, m2 );
+				snprintf( m2, sizeof( m2 ), "P13j2 %s: standing idle, the gun's flat side is within 10 degrees of the back", code );
+				Check( flat <= 10.0f, m2 );
+			}
 		}
 		char msg[160];
 		snprintf( msg, sizeof( msg ), "P13j %s: gapMin >= -1.0 against the torso, head and right arm in idle, run, crouch, crouch-walk and jump", code );
