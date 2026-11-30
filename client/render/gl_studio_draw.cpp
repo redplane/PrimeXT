@@ -2447,10 +2447,20 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 					}
 					if( gEngfuncs.pfnGetCvarFloat( "tf_backweapon_debug" ) >= 4.0f )
 					{
-						static float s_dbg4 = 0.0f;
-						if( tr.time - s_dbg4 > 1.0f )
+						// P13g: a timer per player slot, and only after the entity has been drawn for 2 frames with the same weapon (no first frame after a swap)
+						static float s_dbg4[65];
+						static int s_age[65], s_lastFrame[65], s_lastId[65];
+						const int slotIdx = ( parent->index > 0 && parent->index < 65 ) ? parent->index : 0;
+						const int curId = RI->currententity->curstate.iuser4 & 31;
+						if( s_lastId[slotIdx] != curId || tr.realframecount - s_lastFrame[slotIdx] > 2 )
+							s_age[slotIdx] = 0;
+						if( s_lastFrame[slotIdx] != tr.realframecount )
+							s_age[slotIdx]++;
+						s_lastId[slotIdx] = curId;
+						s_lastFrame[slotIdx] = tr.realframecount;
+						if( tr.time - s_dbg4[slotIdx] > 1.0f && s_age[slotIdx] >= 3 )
 						{
-							s_dbg4 = tr.time;
+							s_dbg4[slotIdx] = tr.time;
 							StudioSetupBones();
 							static float s_body[40000 * 3], s_weap[40000 * 3];
 							static int s_bodyBone[40000];
@@ -2468,6 +2478,17 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 							const int nb = tf_back_fit::SkinPlayerFrame( phdr, inst->m_pbones, parent->origin, parent->angles.y, s_body, 40000, 0, s_bodyBone );
 							const int nw = tf_back_fit::SkinPlayerFrame( m_pStudioHeader, m_pModelInstance->m_pbones, parent->origin, parent->angles.y, s_weap, 40000 );
 							const tf_back_fit::Result fr = tf_back_fit::Measure( s_body, nb, s_weap, nw );
+							static tf_back_fit::Surface s_surf;
+							tf_back_fit::BuildSurface( phdr, s_body, nb, 0, s_surf );
+							float hipZ = 0.0f, shoZ = -1e9f;
+							for( int bi = 0; bi < phdr->numbones; bi++ )
+							{
+								const float z = inst->m_pbones[bi].GetOrigin().z - parent->origin.z;
+								if( !strcmp( pb[bi].name, "Bip01 Pelvis" )) hipZ = z;
+								if( strstr( pb[bi].name, "Clavicle" ) && z > shoZ ) shoZ = z;
+							}
+							const tf_back_fit::SurfaceFit sf = tf_back_fit::MeasureSurface( s_surf, s_weap, nw, hipZ, shoZ + 2.0f );
+							ALERT( at_console, "TFBACK tri id=%d gapMin=%.2f med=%.2f p90=%.2f max=%.2f contact=%.0f%% depthX=%.2f hip=%.1f shoulder=%.1f\n", RI->currententity->curstate.iuser4 & 31, sf.gapMin, sf.gapMed, sf.gapP90, sf.gapMax, sf.contact, fr.depth, hipZ, shoZ );
 							const tf_back_fit::Shape sh = tf_back_fit::MeasureShape( s_weap, nw, s_body, s_bodyBone, nb, s_arm, MAXSTUDIOBONES );
 							float headTop = -1e9f, kneeZ = -1e9f;
 							{

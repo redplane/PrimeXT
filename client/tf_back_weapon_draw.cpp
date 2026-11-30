@@ -26,13 +26,13 @@ namespace
 {
 constexpr int kMaxSlot = MAX_PLAYERS;	// hud.h: 64
 constexpr int kSlots = kMaxSlot + 1;
-cl_entity_t g_backEnts[kSlots];
+cl_entity_t g_backEnts[kSlots][tf_back_weapon::kMaxId + 1];	// P13g: one entity (and so one renderer instance) per player slot AND weapon id: a swap never reuses an instance of another model
 int g_backId[kSlots];			// the weapon id each slot shows (0 = none), for the debug log
 model_t *g_modelCache[tf_back_weapon::kMaxId + 1];	// per weapon id
 bool g_modelMissing[tf_back_weapon::kMaxId + 1];	// logged once
 cvar_t *g_pBackWeapon, *g_pBackWeaponDebug;
 #ifdef TF_DEV_TESTS
-cvar_t *g_pDevOfs, *g_pDevAng;
+cvar_t *g_pDevOfs, *g_pDevAng, *g_pDevId;
 #endif
 
 bool BoolCvar( const cvar_t *cv, bool fallback )
@@ -76,8 +76,11 @@ model_t *ModelFor( int id )
 
 void ClearSlot( int i )
 {
-	memset( &g_backEnts[i], 0, sizeof( g_backEnts[i] ));
-	g_backEnts[i].modelhandle = INVALID_HANDLE;
+	for( int id = 0; id <= tf_back_weapon::kMaxId; id++ )
+	{
+		memset( &g_backEnts[i][id], 0, sizeof( g_backEnts[i][id] ));
+		g_backEnts[i][id].modelhandle = INVALID_HANDLE;
+	}
 	g_backId[i] = 0;
 }
 }
@@ -90,6 +93,7 @@ void TF_BackWeapon_Init( void )
 #ifdef TF_DEV_TESTS
 	g_pDevOfs = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_ofs", "", FCVAR_CLIENTDLL );
 	g_pDevAng = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_ang", "", FCVAR_CLIENTDLL );
+	g_pDevId = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_id", "0", FCVAR_CLIENTDLL );	// P13g: the weapon id the override applies to (0 = none)
 #endif
 	for( int i = 0; i <= kMaxSlot; i++ )
 		ClearSlot( i );
@@ -146,7 +150,7 @@ void TF_BackWeapon_CreateEntities( void )
 		if( !mod )
 			continue;
 
-		cl_entity_t *e = &g_backEnts[i];
+		cl_entity_t *e = &g_backEnts[i][id];
 		const int handle = e->modelhandle;	// the renderer instance survives from frame to frame
 		model_t *oldModel = e->model;
 		e->index = 0;
@@ -189,6 +193,9 @@ void TF_BackWeapon_GetPlacement( const cl_entity_t *e, float origin[3], float an
 #ifdef TF_DEV_TESTS
 	// dev tuning: tf_dev_backweapon_ofs "x y z" and tf_dev_backweapon_ang "p y r" override every back weapon while set
 	float v[3];
+	const bool scoped = g_pDevId && e && (int)g_pDevId->value == tf_back_weapon::TagWeaponId( e->curstate.iuser4 );	// P13g: only for the weapon id of tf_dev_backweapon_id
+	if( !scoped )
+		return;
 	if( g_pDevOfs && g_pDevOfs->string[0] && sscanf( g_pDevOfs->string, "%f %f %f", &v[0], &v[1], &v[2] ) == 3 )
 		for( int k = 0; k < 3; k++ ) origin[k] = v[k];
 	if( g_pDevAng && g_pDevAng->string[0] && sscanf( g_pDevAng->string, "%f %f %f", &v[0], &v[1], &v[2] ) == 3 )

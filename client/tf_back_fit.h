@@ -13,6 +13,8 @@ the Free Software Foundation, either version 3 of the License, or
 #pragma once
 #include "studio.h"
 #include "matrix.h"
+#include <map>
+#include <utility>
 
 namespace tf_back_fit
 {
@@ -33,6 +35,12 @@ Result Measure( const float *body3, int nBody, const float *weapon3, int nWeapon
 
 // P13g: the shape of the weapon on the back (all in the player frame): the angle of its long axis from vertical (degrees), its extents, and the
 // body vertices (those whose bone has armMask set: the right arm) that fall inside its axis-aligned box and how deep the worst one goes.
+// P13g: the body surface rasterised from the skinned TRIANGLES (a 0.5 unit (y, z) grid keeping the back-most x of each cell): terror.mdl is low-poly, a vertex grid misses the surface.
+struct Surface { std::map<std::pair<int, int>, float> cells; };
+void BuildSurface( const studiohdr_t *hdr, const float *skinned3, int nSkinned, int bodypart, Surface &out );	// skinned3 = SkinPlayerFrame( hdr, ..., bodypart ) output
+struct SurfaceFit { bool valid; float gapMin, gapMed, gapP90, gapMax, contact; };
+SurfaceFit MeasureSurface( const Surface &surf, const float *weapon3, int nWeapon, float bandLowZ, float bandHighZ );	// per footprint cell, inner face = the weapon's largest x; band = z limits
+
 struct Shape { float vertDeg, yMin, yMax, zMin, zMax, length, armDepth; int armInside; };
 Shape MeasureShape( const float *weapon3, int nWeapon, const float *body3, const int *bodyBone, int nBody, const unsigned char *armMask, int maskCount );
 }

@@ -11,6 +11,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include <math.h>
 #include <map>
 #include <utility>
+#include <vector>
+#include <algorithm>
 
 namespace tf_back_fit
 {
@@ -40,6 +42,101 @@ int SkinPlayerFrame( const studiohdr_t *hdr, const matrix3x4 bones[], const Vect
 		}
 	}
 	return n;
+}
+
+void BuildSurface( const studiohdr_t *hdr, const float *p3, int nSkinned, int bodypart, Surface &out )
+{
+	out.cells.clear();
+	if( !hdr || !p3 || bodypart < 0 || bodypart >= hdr->numbodyparts )
+		return;
+	const float cs = 0.5f;
+	const mstudiobodyparts_t *bp = (const mstudiobodyparts_t *)( (const byte *)hdr + hdr->bodypartindex );
+	if( bp[bodypart].nummodels < 1 )
+		return;
+	const mstudiomodel_t *sub = (const mstudiomodel_t *)( (const byte *)hdr + bp[bodypart].modelindex );
+	const mstudiomesh_t *meshes = (const mstudiomesh_t *)( (const byte *)hdr + sub->meshindex );
+	for( int m = 0; m < sub->nummesh; m++ )
+	{
+		const short *cmd = (const short *)( (const byte *)hdr + meshes[m].triindex );
+		int guard = 0;
+		while( *cmd && guard++ < 100000 )
+		{
+			int n = *cmd++;
+			const bool fan = n < 0;
+			if( fan ) n = -n;
+			const short *vs = cmd;
+			cmd += n * 4;
+			for( int k = 0; k + 2 < n; k++ )
+			{
+				int ia, ib, ic;
+				if( fan ) { ia = vs[0]; ib = vs[( k + 1 ) * 4]; ic = vs[( k + 2 ) * 4]; }
+				else if( k % 2 == 0 ) { ia = vs[k * 4]; ib = vs[( k + 1 ) * 4]; ic = vs[( k + 2 ) * 4]; }
+				else { ia = vs[( k + 1 ) * 4]; ib = vs[k * 4]; ic = vs[( k + 2 ) * 4]; }
+				if( ia >= nSkinned || ib >= nSkinned || ic >= nSkinned )
+					continue;
+				const float *pa = &p3[ia * 3], *pb = &p3[ib * 3], *pc = &p3[ic * 3];
+				const float det = ( pb[1] - pa[1] ) * ( pc[2] - pa[2] ) - ( pc[1] - pa[1] ) * ( pb[2] - pa[2] );
+				if( fabsf( det ) < 1e-9f )
+					continue;
+				const float y0 = fminf( pa[1], fminf( pb[1], pc[1] )), y1 = fmaxf( pa[1], fmaxf( pb[1], pc[1] ));
+				const float z0 = fminf( pa[2], fminf( pb[2], pc[2] )), z1 = fmaxf( pa[2], fmaxf( pb[2], pc[2] ));
+				for( int iy = (int)floorf( y0 / cs ); iy <= (int)ceilf( y1 / cs ); iy++ )
+					for( int iz = (int)floorf( z0 / cs ); iz <= (int)ceilf( z1 / cs ); iz++ )
+					{
+						const float y = iy * cs, z = iz * cs;
+						const float l1 = (( y - pa[1] ) * ( pc[2] - pa[2] ) - ( pc[1] - pa[1] ) * ( z - pa[2] )) / det;
+						const float l2 = (( pb[1] - pa[1] ) * ( z - pa[2] ) - ( y - pa[1] ) * ( pb[2] - pa[2] )) / det;
+						if( l1 < -1e-6f || l2 < -1e-6f || l1 + l2 > 1.000001f )
+							continue;
+						const float x = pa[0] + l1 * ( pb[0] - pa[0] ) + l2 * ( pc[0] - pa[0] );
+						const std::pair<int, int> key( iy, iz );
+						auto it = out.cells.find( key );
+						if( it == out.cells.end() || x < it->second )
+							out.cells[key] = x;
+					}
+			}
+		}
+	}
+}
+
+SurfaceFit MeasureSurface( const Surface &surf, const float *w3, int nW, float bandLow, float bandHigh )
+{
+	SurfaceFit r;
+	r.valid = false; r.gapMin = r.gapMed = r.gapP90 = r.gapMax = r.contact = 0.0f;
+	if( !w3 || nW <= 0 )
+		return r;
+	const float cs = 0.5f;
+	std::map<std::pair<int, int>, float> inner;	// the weapon's largest x per cell
+	for( int i = 0; i < nW; i++ )
+	{
+		const std::pair<int, int> key( (int)floorf( w3[i * 3 + 1] / cs + 0.5f ), (int)floorf( w3[i * 3 + 2] / cs + 0.5f ));
+		auto it = inner.find( key );
+		if( it == inner.end() || w3[i * 3] > it->second )
+			inner[key] = w3[i * 3];
+	}
+	std::vector<float> gaps;
+	int total = 0;
+	for( const auto &c : inner )
+	{
+		const float z = c.first.second * cs;
+		if( z < bandLow || z > bandHigh )
+			continue;
+		total++;
+		auto s = surf.cells.find( c.first );
+		if( s != surf.cells.end() )
+			gaps.push_back( s->second - c.second );
+	}
+	if( gaps.empty() )
+		return r;
+	std::sort( gaps.begin(), gaps.end() );
+	const int n = (int)gaps.size();
+	r.valid = true;
+	r.gapMin = gaps[0];
+	r.gapMax = gaps[n - 1];
+	r.gapMed = gaps[(int)( 0.5f * ( n - 1 ) + 0.5f )];
+	r.gapP90 = gaps[(int)( 0.9f * ( n - 1 ) + 0.5f )];
+	r.contact = 100.0f * n / ( total ? total : 1 );
+	return r;
 }
 
 Shape MeasureShape( const float *weapon3, int nWeapon, const float *body3, const int *bodyBone, int nBody, const unsigned char *armMask, int maskCount )

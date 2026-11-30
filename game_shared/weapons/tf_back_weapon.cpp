@@ -37,25 +37,26 @@ int Decide( const Input &in )
 
 namespace
 {
-// One row per Primary-slot weapon (P13g fit, replaces the P13f values). Target (human, 2026-11-30): the weapon stands VERTICAL on the right side of the player's back (long axis up the back, muzzle up
-// behind the right shoulder, stock at the right hip), flat against the back. The w_ models are FLAT (2.4 to 4 units thick in native Z), and several lie diagonally in their own plane, so the long axis is the
-// principal axis of the mesh, not a box axis. PrimeXT's matrix3x4( origin, angles ) has the columns forward, left ( sr*sp*cy - cr*sy, sr*sp*sy + cr*cy, sr*cp ) and up ( cr*sp*cy + sr*sy, cr*sp*sy - sr*cy, cr*cp ):
-// the P13f triples used another roll convention and stood the models edge-on (10 to 44 units deep). Solved on the posed meshes (reference pose: standing, legs idle1, upper body ref_aim_onehanded): thin
-// axis -> straight back, long axis -> up (muzzle = the narrower end), width -> across; centre line max( 4.5, 0.5 + half the width ) units right of the spine; height centred between shoulders and hips, bottom
-// at least 2 above the knee, top at most 4 above the head (the head rule wins); slid back until the nearest vertex is 0.5 unit from the body surface; stepped toward the spine until the right arm clears.
-// Origin in the Bomb bone's frame, angles in degrees. Check in game with tf_backweapon_debug 4 (TFBACK fit / TFBACK shape). A new Primary-slot weapon adds a row here (TestBackWeapon fails without it).
+// One row per Primary-slot weapon (P13g fit, replaces the P13f values). Target (human, 2026-11-30): the gun lies on the right half of the back along the line from the right shoulder blade to the butt,
+// muzzle up behind the right shoulder, STOCK toward the spine at the butt (not the barrel toward the head), flat against the back and resting on its most prominent points. The w_ models are FLAT (2.4 to 4
+// units thick in native Z) and several lie diagonally in their own plane, so the long axis is the principal axis of the mesh (muzzle = the narrower end). PrimeXT's matrix3x4( origin, angles ) has the
+// columns forward, left ( sr*sp*cy - cr*sy, sr*sp*sy + cr*cy, sr*cp ) and up ( cr*sp*cy + sr*sy, cr*sp*sy - sr*cy, cr*cp ); the P13f triples used another roll convention and stood the models edge-on.
+// Solved on the posed terror.mdl TRIANGLES (reference pose: standing, legs idle1, upper body ref_aim_onehanded): stock end at the butt, slid down for the head limit (top <= head top + 4) and up for the knee
+// limit (bottom >= knee + 2), lean 8 to 25 degrees, then tilt about the width axis and roll about the long axis searched for the smallest 90th-percentile gap over the footprint between the hip and the shoulder,
+// then slid back along the back normal to a 0.5 unit nearest gap. Origin in the Bomb bone's frame, angles in degrees. Check in game with tf_backweapon_debug 4 (TFBACK tri / fit / shape). A new
+// Primary-slot weapon adds a row here (TestBackWeapon fails without it).
 constexpr Placement kRows[] = {
-	{ 0, { 3.6f, -0.0f, -10.0f }, { -53.9f, -76.3f, 176.3f }, },			// the default row
-	{ WEAPON_AWP, { 7.4f, -1.9f, -6.1f }, { -11.4f, -162.4f, -126.9f } },
-	{ WEAPON_M3, { 6.1f, -3.9f, -4.4f }, { 32.5f, 36.8f, 134.2f } },
-	{ WEAPON_FAMASG2, { 8.0f, -0.4f, -8.0f }, { -39.9f, -28.2f, 140.0f } },
-	{ WEAPON_AUGA2, { 9.7f, 2.1f, -10.6f }, { -52.9f, -96.6f, -167.3f } },
-	{ WEAPON_AR10, { 6.0f, 4.7f, -17.3f }, { 27.9f, 31.8f, 131.7f } },
-	{ WEAPON_MP7, { 3.6f, -0.0f, -10.0f }, { -53.9f, -76.3f, 176.3f } },
-	{ WEAPON_P90, { 4.8f, -0.7f, -9.9f }, { -28.1f, -148.0f, -131.8f } },
-	{ WEAPON_DRAGUNOV, { 0.6f, 2.3f, -14.0f }, { 17.9f, 22.8f, 128.2f } },
+	{ 0, { 1.4f, 0.8f, -6.9f }, { -70.9f, -31.8f, 126.6f }, },			// the default row
+	{ WEAPON_AWP, { 1.2f, 0.9f, -2.7f }, { -30.1f, -162.9f, -110.8f } },
+	{ WEAPON_M3, { 1.7f, 0.6f, -0.6f }, { 43.2f, 33.3f, 113.5f } },
+	{ WEAPON_FAMASG2, { 2.8f, 1.2f, -2.9f }, { -36.3f, -3.7f, 103.7f } },
+	{ WEAPON_AUGA2, { 4.3f, 2.2f, -8.6f }, { -80.1f, -57.9f, 156.4f } },
+	{ WEAPON_AR10, { 2.4f, 1.8f, -11.2f }, { 43.9f, 18.0f, 101.7f } },
+	{ WEAPON_MP7, { 1.4f, 0.8f, -6.9f }, { -70.9f, -31.8f, 126.6f } },
+	{ WEAPON_P90, { 0.2f, 0.6f, -4.6f }, { -47.2f, -164.4f, -106.6f } },
+	{ WEAPON_DRAGUNOV, { -4.3f, 1.3f, -7.2f }, { 33.2f, 15.1f, 117.3f } },
 #ifdef TF_DEV_TESTS
-	{ WEAPON_TF_DEVPRIMARY, { 3.6f, -0.0f, -10.0f }, { -53.9f, -76.3f, 176.3f } },
+	{ WEAPON_TF_DEVPRIMARY, { 1.4f, 0.8f, -6.9f }, { -70.9f, -31.8f, 126.6f } },
 #endif
 };
 constexpr int kRowCount = (int)( sizeof( kRows ) / sizeof( kRows[0] ));
