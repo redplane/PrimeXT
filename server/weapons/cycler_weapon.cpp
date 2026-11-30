@@ -25,7 +25,7 @@
 #include <utility>
 
 LINK_ENTITY_TO_CLASS( cycler_weapon, CWeaponCycler );
-LINK_ENTITY_TO_CLASS( weapon_question, CWeaponCycler );	// saverestore issues
+// P13f: the weapon_question entity name is no longer registered (it showed in the give list); the cycler keeps the runtime classname weapon_question (see Spawn) so the HUD can select it
 
 #define DEFINE_CYCLERWEAPON_FIELD( x, ft ) \
 	DEFINE_CUSTOM_FIELD( x, ft, [](CBaseEntity *pEntity, void *pData, size_t dataSize) { \
