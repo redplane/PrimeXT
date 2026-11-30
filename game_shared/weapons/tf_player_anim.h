@@ -30,6 +30,8 @@ bool HasReloadPose( tf_weapon_registry::WeaponClass c );
 constexpr float kMinReloadRate = 0.1f, kMaxReloadRate = 10.0f;	// the clamps of the scaled gesture
 float SequenceSeconds( int numframes, float fps );		// ( numframes - 1 ) / fps, 0 for numframes < 2 or fps <= 0 (the tf_shoot_anim::FrameLength definition)
 float ReloadFramerate( float sequenceSeconds, float duration );	// sequenceSeconds / duration clamped to [min, max]; 1 for a non-positive or non-finite input
+// P13h: ref_reload_<ext> <-> crouch_reload_<ext>. false (out untouched) for any other name, an empty extension or a buffer that is too small.
+bool OtherStanceReload( const char *name, char *out, int outSize );
 float RetimeFramerate( float frame256, float sequenceSeconds, float remaining );	// the rest of the sequence scaled to `remaining`; remaining <= 0 -> kMaxReloadRate
 
 // One row per weapon class. nullptr = the class keeps the extension its weapon passed to DefaultDeploy (pistol, shotgun).

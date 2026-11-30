@@ -60,6 +60,20 @@ constexpr Placement kRows[] = {
 #endif
 };
 constexpr int kRowCount = (int)( sizeof( kRows ) / sizeof( kRows[0] ));
+
+// P13h: the sling rows, written by tf_dev_backweapon_solve (the in-client solver, client/tf_back_fit.cpp SolveSling) on the live bones of the local player, p_ models in the reference pose
+// (standing still, USP in hand, view pitch 0): { weapon, bladeShift, slide, flipLong, rollDeg }. The measured numbers are in plans/2026-11-30_2026-12-04/p13h-back-fit-crouch-jitter/evidence/.
+constexpr SlingRow kSling[] = {
+	{ WEAPON_AWP, 0.0f, -2.0f, false, -5.0f },
+	{ WEAPON_M3, 0.0f, 1.5f, false, -15.0f },
+	{ WEAPON_FAMASG2, 0.0f, 7.0f, true, 205.0f },
+	{ WEAPON_AUGA2, -0.5f, 3.0f, false, 175.0f },
+	{ WEAPON_AR10, 0.0f, -1.0f, true, 175.0f },
+	{ WEAPON_MP7, 0.0f, -1.0f, true, -10.0f },
+	{ WEAPON_P90, 0.0f, -4.0f, true, 5.0f },
+	{ WEAPON_DRAGUNOV, 0.0f, -4.5f, true, 160.0f },
+};
+constexpr int kSlingCount = (int)( sizeof( kSling ) / sizeof( kSling[0] ));
 }
 
 const Placement &PlacementFor( int weaponId )
@@ -77,6 +91,17 @@ bool HasOwnPlacement( int weaponId )
 			return true;
 	return false;
 }
+
+const SlingRow *SlingFor( int weaponId )
+{
+	for( int i = 0; i < kSlingCount; i++ )
+		if( kSling[i].weaponId == weaponId )
+			return &kSling[i];
+	return nullptr;
+}
+
+int SlingCount( void ) { return kSlingCount; }
+const SlingRow &SlingAt( int index ) { return kSling[index]; }
 
 int PlacementCount( void ) { return kRowCount; }
 const Placement &PlacementAt( int index ) { return kRows[index]; }

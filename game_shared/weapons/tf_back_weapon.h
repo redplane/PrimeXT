@@ -1,7 +1,7 @@
 /*
 tf_back_weapon.h - Tactical Force P13e: the primary weapon shown on the player's back (CS:S style)
 Pure rule and data, compiled into both DLLs (no engine calls). The server decides which weapon id a player shows (Decide) and sends it in the
-player's entity_state_t; the client draws that weapon's w_ model on the "Bomb" bone of terror.mdl with a per-weapon Placement.
+player's entity_state_t; the client draws that weapon's p_ model on the "Bomb" bone of terror.mdl with a per-weapon Placement.
 
 Network contract (deviation from the design text, which named iuser4): the id travels in entity_state_t::playerclass of PLAYER entities
 (5 bits in delta.lst), because HUD_TxferLocalOverrides overwrites the local player's iuser1..iuser4 with clientdata, so iuser4 would never
@@ -44,6 +44,20 @@ const Placement &PlacementFor( int weaponId );	// the weapon's row, or the defau
 bool HasOwnPlacement( int weaponId );		// true when the weapon has its own row (the future-weapon guard of the self-test)
 int PlacementCount( void );
 const Placement &PlacementAt( int index );
+
+// P13h: the two-point sling. Per weapon the small corrections on top of the body anchors (client/tf_back_fit.h FindSlingAnchors): the gun's inner face lies along the line from
+// the stock anchor (a skin point of the pelvis, the butt) to the blade anchor (a skin point of the upper back), recomputed every frame from the live bones.
+struct SlingRow
+{
+	int weaponId;		// 0 = the default row
+	float bladeShift;	// units along the body's right direction moved off the blade anchor (<= 0 = toward the spine): the arm clearance
+	float slide;		// units along the S->B line: the stock end sits this far from the stock anchor (the head and knee rules)
+	bool flipLong;		// true: the other end of the model's long axis is the stock end (the narrower end is the muzzle by default)
+	float rollDeg;		// roll about the S->B line (0, or about 180 to turn the other face to the back)
+};
+const SlingRow *SlingFor( int weaponId );	// nullptr when the weapon has no row
+int SlingCount( void );
+const SlingRow &SlingAt( int index );
 
 // The bone the model hangs on: the first of these found in the player model. terror.mdl has "Bomb" (the C4 backpack, child of "Bip01 Spine2"); models/player.mdl has "Bip01 Spine".
 constexpr int kAnchorBoneCount = 3;

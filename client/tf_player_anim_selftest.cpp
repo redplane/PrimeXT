@@ -25,6 +25,11 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
 #include "tf_back_weapon_draw.h"
+#include "tf_back_fit.h"
+#include "gl_local.h"
+#include "gl_studio.h"
+#include "tf_stair_hull.h"
+#include "tf_gait_mask.h"
 #include "weapons/tf_shotgun_reload.h"
 #include "weapons/m3.h"
 #include "weapons/colt_python.h"
@@ -392,6 +397,322 @@ void TestModelSequences( void )
 	gEngfuncs.COM_FreeFile( file );
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// P13h
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+// tf_stair::ShouldReset: every branch
+void TestStairHull( void )
+{
+	using tf_stair::ShouldReset;
+	Check( ShouldReset( 0, 1, false, true, 3 ) && ShouldReset( 1, 0, false, true, 3 ), "P13h ShouldReset: a hull change in both directions resets the stair smoothing" );
+	Check( ShouldReset( 0, 0, true, true, 3 ) && ShouldReset( 1, 1, true, true, 4 ), "P13h ShouldReset: EF_NOINTERP resets" );
+	Check( ShouldReset( 0, 0, false, false, 3 ) && ShouldReset( 1, 1, false, false, 4 ), "P13h ShouldReset: airborne resets" );
+	Check( ShouldReset( 0, 0, false, true, 0 ) && ShouldReset( 0, 0, false, true, 5 ) && ShouldReset( 1, 1, false, true, 8 ), "P13h ShouldReset: a movetype that is not WALK (3) or STEP (4) resets" );
+	Check( ShouldReset( -1, 0, false, true, 3 ) && ShouldReset( -1, 1, false, true, 4 ), "P13h ShouldReset: an unknown previous hull (-1) resets" );
+	Check( !ShouldReset( 0, 0, false, true, 3 ) && !ShouldReset( 1, 1, false, true, 3 ) && !ShouldReset( 0, 0, false, true, 4 ), "P13h ShouldReset: no change, on the ground, WALK or STEP -> smoothing stays on (real stairs)" );
+}
+
+// tf_player_anim::OtherStanceReload
+void TestReloadStanceSwap( void )
+{
+	const char *exts[] = { "onehanded", "shotgun", "ak47", "mp5", "carbine" };
+	bool toCrouch = true, toRef = true;
+	char out[64];
+	for( const char *e : exts )
+	{
+		char a[64], b[64];
+		snprintf( a, sizeof( a ), "ref_reload_%s", e );
+		snprintf( b, sizeof( b ), "crouch_reload_%s", e );
+		toCrouch = toCrouch && OtherStanceReload( a, out, sizeof( out )) && !strcmp( out, b );
+		toRef = toRef && OtherStanceReload( b, out, sizeof( out )) && !strcmp( out, a );
+	}
+	Check( toCrouch && toRef, "P13h OtherStanceReload: ref_reload_<ext> <-> crouch_reload_<ext> for onehanded, shotgun, ak47, mp5 and carbine" );
+	Check( !OtherStanceReload( "ref_aim_onehanded", out, sizeof( out )) && !OtherStanceReload( "crouch_shoot_ak47", out, sizeof( out )) && !OtherStanceReload( "idle1", out, sizeof( out )), "P13h OtherStanceReload: a name that is not a reload sequence -> false" );
+	Check( !OtherStanceReload( "ref_reload_", out, sizeof( out )) && !OtherStanceReload( "crouch_reload_", out, sizeof( out )) && !OtherStanceReload( "", out, sizeof( out )), "P13h OtherStanceReload: an empty extension or an empty name -> false" );
+	Check( !OtherStanceReload( nullptr, out, sizeof( out )) && !OtherStanceReload( "ref_reload_ak47", nullptr, 8 ) && !OtherStanceReload( "ref_reload_ak47", out, 0 ), "P13h OtherStanceReload: null name, null buffer, size 0 -> false" );
+	char small[8];
+	Check( !OtherStanceReload( "ref_reload_onehanded", small, sizeof( small )) && !OtherStanceReload( "ref_reload_ak47", small, 18 ), "P13h OtherStanceReload: a buffer that is too small -> false (exact fit is 'crouch_reload_ak47' + NUL = 19)" );
+	char exact[19];
+	Check( OtherStanceReload( "ref_reload_ak47", exact, sizeof( exact )) && !strcmp( exact, "crouch_reload_ak47" ), "P13h OtherStanceReload: an exactly fitting buffer works" );
+
+	int len = 0;
+	byte *file = gEngfuncs.COM_LoadFile( kPlayerModelPath, 5, &len );
+	if( !file )
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP TestReloadStanceSwap live: %s is not installed (run scripts\\import-dev-assets.bat)\n", kPlayerModelPath );
+		return;
+	}
+	const studiohdr_t *hdr = (const studiohdr_t *)file;
+	const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( (const byte *)hdr + hdr->seqindex );
+	bool exist = true, equal = true;
+	for( const char *e : exts )
+	{
+		char a[64], b[64];
+		snprintf( a, sizeof( a ), "ref_reload_%s", e );
+		snprintf( b, sizeof( b ), "crouch_reload_%s", e );
+		const int ia = FindSeq( hdr, a ), ib = FindSeq( hdr, b );
+		if( ia < 0 || ib < 0 ) { exist = false; continue; }
+		if( seq[ia].numframes != seq[ib].numframes ) { equal = false; gEngfuncs.Con_Printf( "  %s %d frames, %s %d frames\n", a, seq[ia].numframes, b, seq[ib].numframes ); }
+	}
+	Check( exist, "P13h terror.mdl: every ref_ / crouch_reload_<ext> pair exists" );
+	Check( equal, "P13h terror.mdl: each reload pair has equal frame counts (the swap keeps the frame)" );
+	gEngfuncs.COM_FreeFile( file );
+}
+
+// tf_gait::BuildGaitWeights on synthetic skeletons and on terror.mdl
+struct TBone { char name[32]; int parent; };
+void SetBone( TBone &b, const char *n, int p ) { memset( &b, 0, sizeof( b )); strncpy( b.name, n, sizeof( b.name ) - 1 ); b.parent = p; }
+
+void TestGaitMask( void )
+{
+	// root, pelvis, spine, spine1, L thigh, L calf, L foot, L toe, head, Bomb (a child of Spine1 listed after the toes)
+	TBone s[10];
+	SetBone( s[0], "Bip01", -1 ); SetBone( s[1], "Bip01 Pelvis", 0 ); SetBone( s[2], "Bip01 Spine", 1 ); SetBone( s[3], "Bip01 Spine1", 2 );
+	SetBone( s[4], "Bip01 L Thigh", 1 ); SetBone( s[5], "Bip01 L Calf", 4 ); SetBone( s[6], "Bip01 L Foot", 5 ); SetBone( s[7], "Bip01 L Toe0", 6 );
+	SetBone( s[8], "Bip01 Head", 3 ); SetBone( s[9], "Bomb", 3 );
+	float w[10];
+	tf_gait::BuildGaitWeights( s, 10, w );
+	Check( w[0] == 1.0f && w[1] == 1.0f, "P13h BuildGaitWeights: the root and Bip01 Pelvis are gait bones" );
+	Check( w[4] == 1.0f && w[5] == 1.0f && w[6] == 1.0f && w[7] == 1.0f, "P13h BuildGaitWeights: thigh, calf, foot and toe are gait bones" );
+	Check( w[2] == 0.0f && w[3] == 0.0f && w[8] == 0.0f, "P13h BuildGaitWeights: Bip01 Spine, a spine child and the head are upper-body bones" );
+	Check( w[9] == 0.0f, "P13h BuildGaitWeights: a bone parented to the spine and listed after the toes (the Bomb case) is an upper-body bone" );
+	// the old order-based rule would have given the Bomb bone to the gait
+	{
+		bool copy = true;
+		float old[10];
+		for( int i = 0; i < 10; i++ )
+		{
+			if( !strcmp( s[i].name, "Bip01 Spine" )) copy = false;
+			else if( s[i].parent >= 0 && !strcmp( s[s[i].parent].name, "Bip01 Pelvis" )) copy = true;
+			old[i] = copy ? 1.0f : 0.0f;
+		}
+		Check( old[9] == 1.0f, "P13h BuildGaitWeights: (the old order-based loop gave the Bomb bone to the gait: why it is replaced)" );
+	}
+	// a pelvis child listed before the spine
+	TBone t[5];
+	SetBone( t[0], "Bip01", -1 ); SetBone( t[1], "Bip01 Pelvis", 0 ); SetBone( t[2], "Extra", 1 ); SetBone( t[3], "Bip01 Spine", 1 ); SetBone( t[4], "Bip01 Spine1", 3 );
+	float w2[5];
+	tf_gait::BuildGaitWeights( t, 5, w2 );
+	Check( w2[2] == 1.0f && w2[3] == 0.0f && w2[4] == 0.0f, "P13h BuildGaitWeights: a pelvis child listed before the spine is a gait bone" );
+	// no pelvis
+	TBone u[3];
+	SetBone( u[0], "Root", -1 ); SetBone( u[1], "A", 0 ); SetBone( u[2], "B", 1 );
+	float w3[3] = { 5, 5, 5 };
+	tf_gait::BuildGaitWeights( u, 3, w3 );
+	Check( w3[0] == 0.0f && w3[1] == 0.0f && w3[2] == 0.0f, "P13h BuildGaitWeights: a skeleton without Bip01 Pelvis has no gait bones" );
+
+	int len = 0;
+	byte *file = gEngfuncs.COM_LoadFile( kPlayerModelPath, 5, &len );
+	if( !file )
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP TestGaitMask live: %s is not installed (run scripts\\import-dev-assets.bat)\n", kPlayerModelPath );
+		return;
+	}
+	const studiohdr_t *hdr = (const studiohdr_t *)file;
+	const mstudiobone_t *bones = (const mstudiobone_t *)( file + hdr->boneindex );
+	float lw[MAXSTUDIOBONES];
+	tf_gait::BuildGaitWeights( bones, hdr->numbones, lw );
+	int bomb = -1, legs = 0, legGait = 0;
+	for( int i = 0; i < hdr->numbones; i++ )
+	{
+		if( !strcmp( bones[i].name, "Bomb" )) bomb = i;
+		if( strstr( bones[i].name, "Thigh" ) || strstr( bones[i].name, "Calf" ) || strstr( bones[i].name, "Foot" ) || strstr( bones[i].name, "Toe" ))
+		{
+			legs++;
+			if( lw[i] == 1.0f ) legGait++;
+		}
+	}
+	Check( bomb >= 0 && lw[bomb] == 0.0f, "P13h terror.mdl: the Bomb bone is an upper-body bone" );
+	Check( legs == 8 && legGait == 8, "P13h terror.mdl: the 8 leg bones (thigh, calf, foot, toe x 2) are gait bones" );
+	// every bone other than Bomb is decided the same as by the old loop (the change is the Bomb bone only)
+	bool same = true;
+	{
+		bool copy = true;
+		for( int i = 0; i < hdr->numbones; i++ )
+		{
+			if( !strcmp( bones[i].name, "Bip01 Spine" )) copy = false;
+			else if( bones[i].parent >= 0 && !strcmp( bones[bones[i].parent].name, "Bip01 Pelvis" )) copy = true;
+			if( i != bomb && ( copy ? 1.0f : 0.0f ) != lw[i] ) same = false;
+		}
+	}
+	Check( same, "P13h terror.mdl: every bone except Bomb gets the same weight as the old order-based loop (nothing else moved)" );
+	gEngfuncs.COM_FreeFile( file );
+}
+
+void TestUpperBlendMask( void )
+{
+	const float gait[6] = { 1, 1, 0, 0, 1, 0 };
+	float out[6];
+	Check( tf_gait::BlendWeights( true, true, gait, 6, out ) && !memcmp( out, gait, sizeof( gait )), "P13h BlendWeights: a gait blend uses the gait weights" );
+	bool ok = tf_gait::BlendWeights( false, true, gait, 6, out );
+	for( int i = 0; i < 6; i++ ) ok = ok && out[i] == 1.0f - gait[i];
+	Check( ok, "P13h BlendWeights: an upper-body blend on an entity with a gait uses exactly 1 - the gait weights" );
+	float untouched[6] = { 7, 7, 7, 7, 7, 7 };
+	Check( !tf_gait::BlendWeights( false, false, gait, 6, untouched ) && untouched[0] == 7.0f, "P13h BlendWeights: an upper-body blend on an entity without a gait keeps the default weights (unchanged)" );
+	Check( tf_gait::BlendWeights( true, false, gait, 6, out ) && out[0] == 1.0f && out[2] == 0.0f, "P13h BlendWeights: a gait blend uses the gait weights whether or not the entity has a gait sequence now" );
+	float sum[6];
+	tf_gait::UpperWeights( gait, 6, sum );
+	bool comp = true;
+	for( int i = 0; i < 6; i++ ) comp = comp && sum[i] + gait[i] == 1.0f;
+	Check( comp, "P13h UpperWeights: gait + upper = 1 for every bone (a fading upper blend never touches a leg bone)" );
+}
+
+// the two-point sling on the real model
+const char *const kPrimaryCodes[] = { "mp7", "awp", "m3", "famas-g2", "aug-a2", "ar-10", "p90", "dragunov" };
+
+int SeqByActivity( const studiohdr_t *hdr, int act )
+{
+	const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( (const byte *)hdr + hdr->seqindex );
+	for( int i = 0; i < hdr->numseq; i++ )
+		if( seq[i].activity == act ) return i;
+	return -1;
+}
+
+void TestSlingLive( void )
+{
+	int len = 0;
+	byte *file = gEngfuncs.COM_LoadFile( kPlayerModelPath, 5, &len );
+	if( !file )
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP TestSlingLive: %s is not installed (run scripts\\import-dev-assets.bat)\n", kPlayerModelPath );
+		return;
+	}
+	gEngfuncs.COM_FreeFile( file );
+	// the model the local player is drawn with (a separate model_t from the entity's, with the valid animation data)
+	model_t *pm = IEngineStudio.SetupPlayerModel( 0 );
+	studiohdr_t *phdr = ( pm && pm->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( pm ) : nullptr;
+	if( !phdr )
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP TestSlingLive: the player model could not be loaded\n" );
+		return;
+	}
+	static matrix3x4 ref[MAXSTUDIOBONES];
+	int aimSeq = -1, gaitSeq = -1;
+	Check( g_StudioRenderer.StudioPoseReference( pm, ref, &aimSeq, &gaitSeq ), "P13h terror.mdl: the reference pose (ref_aim_onehanded + idle1) poses with the shared CStudioBoneSetup" );
+	const char *why = "";
+	const tf_back_fit::SlingAnchors a = tf_back_fit::FindSlingAnchors( phdr, ref, Vector( 0, 0, 0 ), 0.0f, &why );
+	gEngfuncs.Con_Printf( "  FindSlingAnchors: %s\n", why );
+	const mstudiobone_t *bones = (const mstudiobone_t *)( (const byte *)phdr + phdr->boneindex );
+	Check( a.valid && !strcmp( bones[a.stock.bone].name, "Bip01 Pelvis" ), "P13h FindSlingAnchors: the stock anchor is on Bip01 Pelvis" );
+	Check( a.valid && ( !strcmp( bones[a.blade.bone].name, "Bip01 Spine2" ) || !strcmp( bones[a.blade.bone].name, "Bip01 Spine3" )), "P13h FindSlingAnchors: the blade anchor is on Bip01 Spine2 or Spine3" );
+	if( !a.valid )
+		return;
+	{
+		// both anchors inside their windows (torso frame: hip - 7 .. hip, |R| <= 2; shoulder - 8 .. shoulder, R 4 .. 9)
+		const tf_back_fit::Frame f = tf_back_fit::TorsoFrame( a, ref );
+		const Vector S = ref[a.stock.bone].VectorTransform( a.stock.local ) - f.o, B = ref[a.blade.bone].VectorTransform( a.blade.local ) - f.o;
+		float y0 = 0.0f;
+		const int sp[3] = { a.b.spine1, a.b.spine2, a.b.spine3 };
+		int ny = 0;
+		for( int k = 0; k < 3; k++ ) if( sp[k] >= 0 ) { const Vector d = ref[sp[k]].GetOrigin() - f.o; y0 += d.x * f.y.x + d.y * f.y.y + d.z * f.y.z; ny++; }
+		y0 /= ny;
+		const float sz = S.x * f.z.x + S.y * f.z.y + S.z * f.z.z, sR = -( S.x * f.y.x + S.y * f.y.y + S.z * f.y.z - y0 );
+		const float bz = B.x * f.z.x + B.y * f.z.y + B.z * f.z.z, bR = -( B.x * f.y.x + B.y * f.y.y + B.z * f.y.z - y0 );
+		float shoulder = -1e9f;
+		for( int k = 0; k < 2; k++ ) { const Vector d = ref[a.b.clavicle[k]].GetOrigin() - f.o; shoulder = fmaxf( shoulder, d.x * f.z.x + d.y * f.z.y + d.z * f.z.z ); }
+		gEngfuncs.Con_Printf( "  anchors: stock z=%.1f R=%.1f (hip 0), blade z=%.1f R=%.1f (shoulder %.1f)\n", sz, sR, bz, bR, shoulder );
+		Check( sz >= -7.01f && sz <= 0.01f && fabsf( sR ) <= 2.01f, "P13h FindSlingAnchors: the stock anchor lies in T hip-7..hip and |R| <= 2" );
+		Check( bz >= shoulder - 8.01f && bz <= shoulder + 0.01f && bR >= 3.99f && bR <= 9.01f, "P13h FindSlingAnchors: the blade anchor lies in T shoulder-8..shoulder and R 4..9" );
+	}
+
+	// the shown poses: upper-body and gait sequence + cycle
+	struct Pose { const char *name; const char *aim; int gaitAct; float cycles[5]; int n; };
+	const Pose poses[] = {
+		{ "idle", "ref_aim_onehanded", ACT_IDLE, { 0.0f, 0, 0, 0, 0 }, 1 },
+		{ "walk", "ref_aim_onehanded", ACT_WALK, { 0.0f, 0.33f, 0.66f, 0, 0 }, 3 },
+		{ "run", "ref_aim_onehanded", ACT_RUN, { 0.0f, 0.2f, 0.4f, 0.6f, 0.8f }, 5 },
+		{ "crouch", "crouch_aim_onehanded", ACT_CROUCHIDLE, { 0.0f, 0, 0, 0, 0 }, 1 },
+		{ "crouchwalk", "crouch_aim_onehanded", ACT_CROUCH, { 0.0f, 0.33f, 0.66f, 0, 0 }, 3 },
+		{ "jump", "ref_aim_onehanded", ACT_HOP, { 0.0f, 0.3f, 0.6f, 0, 0 }, 3 },
+	};
+
+	// the weapons: own vertices from sequence 0
+	bool allRef = true, allShown = true;
+	tf_back_weapon::SlingRow rows[8];
+	int nRows = 0;
+	for( const char *code : kPrimaryCodes )
+	{
+		const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindByCode( code );
+		char path[96];
+		snprintf( path, sizeof( path ), "models/weapons/%s/p_%s.mdl", code, code );
+		int wi = 0;
+		model_t *wm = gEngfuncs.CL_LoadModel( path, &wi );
+		studiohdr_t *whdr = wm ? (studiohdr_t *)IEngineStudio.Mod_Extradata( wm ) : nullptr;
+		if( !we || !whdr )
+		{
+			g_skipped++;
+			gEngfuncs.Con_Printf( "SKIP TestSlingLive %s: %s is not installed\n", code, path );
+			continue;
+		}
+		static matrix3x4 wb[MAXSTUDIOBONES];
+		static float own[40000 * 3];
+		g_StudioRenderer.StudioPoseSequence0( wm, wb );
+		tf_back_fit::Frame id;
+		id.o = Vector( 0, 0, 0 ); id.x = Vector( 1, 0, 0 ); id.y = Vector( 0, 1, 0 ); id.z = Vector( 0, 0, 1 );
+		const int n = tf_back_fit::SkinFrame( whdr, wb, id, own, 40000 );
+		const tf_back_fit::WeaponAxes ax = tf_back_fit::ComputeWeaponAxes( own, n );
+		char msg[200];
+		snprintf( msg, sizeof( msg ), "P13h %s: the p_ model has valid principal axes", code );
+		Check( ax.valid, msg );
+		if( !ax.valid ) continue;
+
+		tf_back_fit::PoseCtx *refCtx = tf_back_fit::CreatePoseCtx( phdr, ref, a );
+		tf_back_fit::SolveParams sp;
+		sp.origin = Vector( 0, 0, 0 ); sp.yawDeg = 0.0f; sp.gapTarget = tf_back_fit::kGapTarget; sp.headMargin = 4.0f; sp.kneeMargin = 2.0f;
+		tf_back_fit::Metrics m;
+		const tf_back_weapon::SlingRow row = tf_back_fit::SolveSling( we->weaponId, refCtx, ax, own, n, sp, &m );
+		rows[nRows++] = row;
+		// the solver is a pure function: a second run (any order) gives the same row
+		tf_back_fit::Metrics m2;
+		const tf_back_weapon::SlingRow row2 = tf_back_fit::SolveSling( we->weaponId, refCtx, ax, own, n, sp, &m2 );
+		const float thin = ax.tMax - ax.tMin;
+		gEngfuncs.Con_Printf( "TFBACK fit %s ref: row { %.1f, %.1f, %s, %.1f } gapMin %.2f med %.2f p90 %.2f stock %.2f blade %.2f depth %.2f (thin %.1f) lean %.1f tipR %.1f stockR %.1f top-head %+.1f bottom-knee %+.1f head %+.2f arm %.2f leg %.2f relief %.2f\n",
+			code, row.bladeShift, row.slide, row.flipLong ? "true" : "false", row.rollDeg, m.gapMin, m.gapMed, m.gapP90, m.stockGapMin, m.bladeGapMin, m.depth, thin, m.leanDeg, m.tipR, m.stockR, m.topHead, m.bottomKnee, m.headClip, m.armClip, m.legClip, m.relief );
+		snprintf( msg, sizeof( msg ), "P13h %s: SolveSling is deterministic (the order check: identical rows)", code );
+		Check( row2.slide == row.slide && row2.bladeShift == row.bladeShift && row2.rollDeg == row.rollDeg && row2.flipLong == row.flipLong && m2.gapP90 == m.gapP90, msg );
+		const bool refOk = m.valid && m.stockGapMin >= 0.25f && m.stockGapMin <= 0.75f && m.bladeGapMin >= 0.25f && m.bladeGapMin <= 0.75f && m.gapMed <= 2.0f && m.gapP90 <= 4.0f + fmaxf( 0.0f, m.relief - 2.0f )
+			&& m.depth <= thin + 0.5f && m.leanDeg >= 8.0f && m.leanDeg <= 25.0f && m.tipR >= 4.0f && m.tipR <= 13.0f && m.stockR >= -2.0f && m.stockR <= 3.0f && m.armClip <= 0.5f && m.headClip >= -0.5f;
+		snprintf( msg, sizeof( msg ), "P13h %s: the reference pose meets the section 3.4 criteria", code );
+		Check( refOk, msg );
+		allRef = allRef && refOk;
+
+		// the shown poses, with the reference row
+		bool shown = true;
+		for( const Pose &p : poses )
+		{
+			int aim = -1;
+			const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( (const byte *)phdr + phdr->seqindex );
+			for( int i = 0; i < phdr->numseq; i++ ) if( !Q_stricmp( seq[i].label, p.aim )) { aim = i; break; }
+			const int gait = SeqByActivity( phdr, p.gaitAct );
+			if( aim < 0 || gait < 0 ) { shown = false; gEngfuncs.Con_Printf( "  pose %s: sequence missing\n", p.name ); continue; }
+			for( int k = 0; k < p.n; k++ )
+			{
+				static matrix3x4 pb[MAXSTUDIOBONES];
+				g_StudioRenderer.StudioPoseLayers( pm, pb, aim, 0.0f, gait, p.cycles[k] );
+				tf_back_fit::PoseCtx *c = tf_back_fit::CreatePoseCtx( phdr, pb, a );
+				const tf_back_fit::Metrics pm2 = tf_back_fit::MeasureSling( c, ax, own, n, row, sp.gapTarget );
+				tf_back_fit::DestroyPoseCtx( c );
+				const bool crouched = p.gaitAct == ACT_CROUCHIDLE || p.gaitAct == ACT_CROUCH;
+				const bool ok = pm2.valid && pm2.gapMin >= -0.5f && pm2.gapMed <= 2.5f && pm2.gapP90 <= 5.0f + fmaxf( 0.0f, pm2.relief - 2.0f ) && pm2.stockGapMin >= 0.0f && pm2.stockGapMin <= 1.25f
+					&& pm2.bladeGapMin >= 0.0f && pm2.bladeGapMin <= 1.25f && pm2.headClip >= -0.5f && pm2.armClip <= 0.5f && pm2.legClip <= ( crouched ? 6.5f : 0.5f );
+				gEngfuncs.Con_Printf( "TFBACK fit %s %s[%d]: gapMin %.2f med %.2f p90 %.2f stock %.2f blade %.2f head %+.2f arm %.2f leg %.2f %s\n", code, p.name, k, pm2.gapMin, pm2.gapMed, pm2.gapP90, pm2.stockGapMin, pm2.bladeGapMin, pm2.headClip, pm2.armClip, pm2.legClip, ok ? "ok" : "FAIL" );
+				shown = shown && ok;
+			}
+		}
+		snprintf( msg, sizeof( msg ), "P13h %s: every shown pose (idle, walk x3, run x5, crouch, crouch-walk x3, jump x3) meets the section 3.4 criteria", code );
+		Check( shown, msg );
+		allShown = allShown && shown;
+		tf_back_fit::DestroyPoseCtx( refCtx );
+	}
+	Check( allRef && allShown, "P13h TestSlingLive: all eight primaries meet the reference and shown-pose criteria" );
+}
+
 void PlayerAnimSelfTest_f( void )
 {
 	g_passed = g_failed = g_skipped = 0;
@@ -407,6 +728,11 @@ void PlayerAnimSelfTest_f( void )
 	TestReloadRate();
 	TestReloadPoseSimulation();
 	TestReloadRateLive();
+	TestStairHull();
+	TestReloadStanceSwap();
+	TestGaitMask();
+	TestUpperBlendMask();
+	TestSlingLive();
 	gEngfuncs.Con_Printf( "tf_player_anim_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }
 }

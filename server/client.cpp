@@ -796,6 +796,14 @@ void StartFrame( void )
 	if ( g_pGameRules )
 		g_pGameRules->Think();
 
+	// P13h: the one frame of EF_NOINTERP after a duck / unduck (see CBasePlayer::TF_NetSnapFrame)
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *pPlayer = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( pPlayer && pPlayer->IsPlayer())
+			pPlayer->TF_NetSnapFrame();
+	}
+
 	// Tactical Force: minimap radar data (teammates and spotted enemies)
 	g_TFRadar.Think();
 

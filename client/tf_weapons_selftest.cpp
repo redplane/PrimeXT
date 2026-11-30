@@ -1330,6 +1330,95 @@ static void TestShotgunPlan( void )
 		"P13g PlannedDuration: n is at least 1 (a full clip or no reserve never starts, but the value stays sane)" );
 }
 
+// P13h: the sling rows and the two-point placement maths on synthetic bones
+static void TestSlingRows( void )
+{
+	using namespace tf_back_weapon;
+	bool have = true, finite = true, range = true, primaryClass = false;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		if( e.weaponClass == tf_weapon_registry::WeaponClass::Pistol )
+			continue;
+		primaryClass = true;
+		const SlingRow *r = SlingFor( e.weaponId );
+		have = have && r != nullptr && r->weaponId == e.weaponId;
+		if( !r ) continue;
+		finite = finite && r->bladeShift == r->bladeShift && r->slide == r->slide && r->rollDeg == r->rollDeg;
+		range = range && r->bladeShift <= 0.0f && r->bladeShift >= -6.0f && r->slide >= -30.0f && r->slide <= 30.0f && r->rollDeg >= -360.0f && r->rollDeg <= 360.0f;
+	}
+	Check( primaryClass && have, "P13h sling rows: every non-pistol registry weapon has a SlingRow (a new Primary-slot weapon adds one)" );
+	Check( finite, "P13h sling rows: every value is finite" );
+	Check( range, "P13h sling rows: bladeShift in -6..0, slide within +-30, roll within +-360" );
+	Check( SlingFor( WEAPON_HKUSP ) == nullptr && SlingFor( 0 ) == nullptr && SlingFor( 99 ) == nullptr, "P13h sling rows: no row for a pistol, id 0 or an unknown id" );
+	bool unique = true;
+	for( int i = 0; i < SlingCount(); i++ )
+		for( int j = i + 1; j < SlingCount(); j++ )
+			unique = unique && SlingAt( i ).weaponId != SlingAt( j ).weaponId;
+	Check( unique && SlingCount() >= 8, "P13h sling rows: no weapon has two rows" );
+	Check( SlingFor( WEAPON_FAMASG2 )->bladeShift < 0.0f && SlingFor( WEAPON_AUGA2 )->bladeShift < 0.0f && SlingFor( WEAPON_AR10 )->bladeShift < 0.0f, "P13h sling rows: the FAMAS, AUG and AR-10 rows step the blade anchor off the right arm (bladeShift < 0)" );
+
+	// synthetic bones: the "pelvis" at the origin holds the stock anchor, the "spine" bone holds the blade anchor; the back normal is -x, the right is -y
+	tf_back_fit::SlingAnchors a;
+	memset( &a, 0, sizeof( a ));
+	a.valid = true;
+	a.stock.bone = 0; a.stock.local = Vector( 0, 0, 0 ); a.stock.valid = true;
+	a.blade.bone = 1; a.blade.local = Vector( 0, -6, 30 ); a.blade.valid = true;
+	a.normalInBlade = Vector( -1, 0, 0 );
+	a.rightInBlade = Vector( 0, -1, 0 );
+	tf_back_fit::WeaponAxes w;
+	memset( &w, 0, sizeof( w ));
+	w.l = Vector( 1, 0, 0 ); w.w = Vector( 0, 1, 0 ); w.t = Vector( 0, 0, 1 );
+	w.lMin = 0; w.lMax = 40; w.wMin = -2; w.wMax = 2; w.tMin = 0; w.tMax = 3; w.valid = true;
+	// the distance of a point from the line through two points
+	auto lineDist = []( const Vector &p, const Vector &a0, const Vector &b0 ) {
+		const Vector d = b0 - a0;
+		const float dl = sqrtf( d.x * d.x + d.y * d.y + d.z * d.z );
+		const Vector c = Vector( ( p - a0 ).y * d.z - ( p - a0 ).z * d.y, ( p - a0 ).z * d.x - ( p - a0 ).x * d.z, ( p - a0 ).x * d.y - ( p - a0 ).y * d.x );
+		return sqrtf( c.x * c.x + c.y * c.y + c.z * c.z ) / dl;
+	};
+	bool follows = true;
+	const float angles[] = { 0.0f, 15.0f, -15.0f, 40.0f };
+	for( float ang : angles )
+		for( float shift : { 0.0f, -2.0f } )
+		{
+			// the "pelvis" bone rotated about the y axis against the "spine" bone (the bend that the Bomb-rigid rows lacked)
+			matrix3x4 bones[2];
+			bones[0] = matrix3x4( Vector( 0, 0, 0 ), Vector( ang, 0, 0 ), Vector( 1, 1, 1 ));
+			bones[1] = matrix3x4( Vector( 0, 0, 0 ), Vector( 0, 0, 0 ), Vector( 1, 1, 1 ));
+			tf_back_weapon::SlingRow row = { WEAPON_MP7, shift, 3.0f, false, 0.0f };
+			matrix3x4 root;
+			follows = follows && tf_back_fit::SlingRoot( a, bones, w, row, 0.5f, root );
+			const Vector Sw = bones[0].VectorTransform( a.stock.local );
+			const Vector Bw = bones[1].VectorTransform( a.blade.local + a.rightInBlade * shift );
+			// two points of the gun's inner face along its length (own l = 0 and l = 40, w mid, t = tMin)
+			const Vector f0 = root.VectorTransform( Vector( 0, 0, 0 )), f1 = root.VectorTransform( Vector( 40, 0, 0 ));
+			follows = follows && fabsf( lineDist( Sw, f0, f1 ) - 0.5f ) < 0.01f && fabsf( lineDist( Bw, f0, f1 ) - 0.5f ) < 0.01f;
+		}
+	Check( follows, "P13h SlingRoot: rotating the pelvis bone 0, 15, -15 and 40 degrees against the spine bone (with and without the blade shift) keeps both anchors 0.5 from the gun's inner face" );
+	matrix3x4 none;
+	tf_back_fit::SlingAnchors bad = a;
+	bad.valid = false;
+	matrix3x4 b2[2];
+	Check( !tf_back_fit::SlingRoot( bad, b2, w, SlingFor( WEAPON_MP7 ) ? *SlingFor( WEAPON_MP7 ) : tf_back_weapon::SlingRow{ 0, 0, 0, false, 0 }, 0.5f, none ), "P13h SlingRoot: invalid anchors -> false (the Placement fallback)" );
+	tf_back_fit::WeaponAxes badAxes = w;
+	badAxes.valid = false;
+	Check( !tf_back_fit::SlingRoot( a, b2, badAxes, tf_back_weapon::SlingRow{ 0, 0, 0, false, 0 }, 0.5f, none ), "P13h SlingRoot: invalid weapon axes -> false" );
+	// the flip puts the other end of the long axis at the stock anchor
+	{
+		matrix3x4 bones[2];
+		bones[0] = matrix3x4( Vector( 0, 0, 0 ), Vector( 0, 0, 0 ), Vector( 1, 1, 1 ));
+		bones[1] = bones[0];
+		matrix3x4 r0, r1;
+		tf_back_fit::SlingRoot( a, bones, w, tf_back_weapon::SlingRow{ 1, 0.0f, 0.0f, false, 0.0f }, 0.5f, r0 );
+		tf_back_fit::SlingRoot( a, bones, w, tf_back_weapon::SlingRow{ 1, 0.0f, 0.0f, true, 0.0f }, 0.5f, r1 );
+		const Vector s0 = r0.VectorTransform( Vector( 0, 0, 0 )), tip0 = r0.VectorTransform( Vector( 40, 0, 0 )), s1 = r1.VectorTransform( Vector( 40, 0, 0 )), tip1 = r1.VectorTransform( Vector( 0, 0, 0 ));
+		const Vector S = bones[0].VectorTransform( a.stock.local ), B = bones[1].VectorTransform( a.blade.local );
+		auto dist = []( const Vector &p, const Vector &q ) { const Vector d = p - q; return sqrtf( d.x * d.x + d.y * d.y + d.z * d.z ); };
+		Check( dist( s0, S ) < 1.0f && dist( s1, S ) < 1.0f && dist( tip0, B ) < 12.0f && dist( tip1, B ) < 12.0f && dist( s0, tip0 ) > 39.0f, "P13h SlingRoot: the stock end sits at the stock anchor with and without flipLong; the muzzle points toward the blade anchor" );
+	}
+}
+
 // P13g: the back-fit measurement on synthetic meshes
 static void TestBackFitMath( void )
 {
@@ -1892,6 +1981,7 @@ static void WeaponsSelfTest_f( void )
 	TestBackWeapon();
 	TestShotgunPlan();
 	TestBackFitMath();
+	TestSlingRows();
 	TestWeaponClasses();
 	TestNetExtraRoundTrip();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
