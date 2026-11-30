@@ -32,8 +32,8 @@ constexpr int kMaxSlot = MAX_PLAYERS;	// hud.h: 64
 constexpr int kSlots = kMaxSlot + 1;
 cl_entity_t g_backEnts[kSlots][tf_back_weapon::kBackSlots][tf_back_weapon::kMaxId + 1];	// P13g: one entity (and so one renderer instance) per player slot AND weapon id: a swap never reuses an instance of another model
 int g_backId[kSlots][tf_back_weapon::kBackSlots];			// the weapon id each slot shows (0 = none), for the debug log
-model_t *g_modelCache[tf_back_weapon::kMaxId + 1];	// per weapon id
-bool g_modelMissing[tf_back_weapon::kMaxId + 1];	// logged once
+tf_back_weapon::OnceFlags<tf_back_weapon::kMaxId + 1> g_warnedId;			// P13m: warn once per weapon id (reset on VidInit)
+tf_back_weapon::OnceFlags<tf_back_weapon::kMaxModelIndex + 1> g_warnedModel;	// P13m: warn once per model index (reset on VidInit)
 cvar_t *g_pBackWeapon, *g_pBackWeaponDebug;
 #ifdef TF_DEV_TESTS
 cvar_t *g_pDevOfs, *g_pDevAng, *g_pDevId;
@@ -50,33 +50,31 @@ bool BoolCvar( const cvar_t *cv, bool fallback )
 	return v != 0.0;
 }
 
-model_t *ModelFor( int id )
+// P13m: the back weapon is drawn with the SERVER's precached model: the server sends the model index (entity_state_t::weaponanim) and this is the engine's model table at that
+// index (cl.models[], the client's copy of the server's precache list: the same call the renderer uses for the in-hand weaponmodel). No path is built here.
+model_t *ServerModel( int modelIndex )
 {
-	if( id < 1 || id > tf_back_weapon::kMaxId )
+	if( modelIndex < 1 || modelIndex > tf_back_weapon::kMaxModelIndex )
 		return NULL;
-	if( g_modelCache[id] )
-		return g_modelCache[id];
-	if( g_modelMissing[id] )
-		return NULL;	// logged once; not retried until the next map (VidInit)
-	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( id );
-	if( !e )
+	return IEngineStudio.GetModelByIndex( modelIndex );
+}
+
+#ifdef TF_DEV_TESTS
+// the dev tools work on a weapon code, not on a networked player: the registry's p_ model path, looked up in the server's list by the engine (a model the server did not precache is not found)
+model_t *DevModelFor( const tf_weapon_registry::WeaponEntry *e )
+{
+	if( !e || !e->playerModel )
 		return NULL;
-	char path[96];
-	snprintf( path, sizeof( path ), "models/weapons/%s/p_%s.mdl", e->code, e->code );	// TF_WEAPON_MODEL( code, "p" ) for a runtime code
 	int idx = 0;
-	model_t *mod = gEngfuncs.CL_LoadModel( path, &idx );
+	model_t *mod = gEngfuncs.CL_LoadModel( e->playerModel, &idx );
 	if( !mod || idx <= 0 )
 	{
-		if( !g_modelMissing[id] )
-		{
-			g_modelMissing[id] = true;
-			ALERT( at_console, "TFBACK missing model %s\n", path );
-		}
+		gEngfuncs.Con_Printf( "TFBACK %s is not in the server's precache list (run the tool in a map where the weapon was precached)\n", e->playerModel );
 		return NULL;
 	}
-	g_modelCache[id] = mod;
 	return mod;
 }
+#endif
 
 void ClearSlot( int i )
 {
@@ -179,7 +177,7 @@ void StartCmd_f( void )
 		gEngfuncs.Con_Printf( "tf_dev_backweapon_start <code>: unknown weapon '%s'\n", code );
 		return;
 	}
-	model_t *gun = ModelFor( e->weaponId );
+	model_t *gun = DevModelFor( e );
 	model_t *pm = IEngineStudio.SetupPlayerModel( 0 );
 	studiohdr_t *ghdr = gun ? (studiohdr_t *)IEngineStudio.Mod_Extradata( gun ) : NULL;
 	studiohdr_t *phdr = ( pm && pm->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( pm ) : NULL;
@@ -234,7 +232,7 @@ void FitCmd_f( void )
 		gEngfuncs.Con_Printf( "tf_dev_backweapon_fit <code>: unknown weapon '%s'\n", code );
 		return;
 	}
-	model_t *gun = ModelFor( e->weaponId );
+	model_t *gun = DevModelFor( e );
 	model_t *pm = IEngineStudio.SetupPlayerModel( 0 );
 	studiohdr_t *ghdr = gun ? (studiohdr_t *)IEngineStudio.Mod_Extradata( gun ) : NULL;
 	studiohdr_t *phdr = ( pm && pm->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( pm ) : NULL;
@@ -342,8 +340,8 @@ void TF_BackWeapon_VidInit( void )
 {
 	for( int i = 0; i <= kMaxSlot; i++ )
 		ClearSlot( i );
-	memset( g_modelCache, 0, sizeof( g_modelCache ));
-	memset( g_modelMissing, 0, sizeof( g_modelMissing ));
+	g_warnedId.Reset();
+	g_warnedModel.Reset();
 }
 
 bool TF_BackWeapon_IsBackEntity( const cl_entity_t *e )
@@ -374,23 +372,45 @@ void TF_BackWeapon_CreateEntities( void )
 				ALERT( at_console, "TFBACK dbg local=%d pl=%p player=%d model=%p msg=%d/%d nodraw=%d spec=%d playerclass=%d\n", i, (void *)pl, pl ? (int)pl->player : -1, pl ? (void *)pl->model : NULL, pl ? pl->curstate.messagenum : -1, local->curstate.messagenum, pl ? (int)FBitSet( pl->curstate.effects, EF_NODRAW ) : -1, pl ? (int)pl->curstate.spectator : -1, pl ? pl->curstate.playerclass : -1 );
 			}
 		}
-		// the player is in this frame's packet, is a player and shows a weapon (the id is entity_state_t::playerclass, see tf_back_weapon.h)
-		int networked = 0;
+		// the player is in this frame's packet, is a player and shows a weapon (the id is entity_state_t::playerclass, its p_ model's server index is entity_state_t::weaponanim, see tf_back_weapon.h)
+		int networked = 0, networkedModel = 0;
 		if( pl && pl->player && pl->model && pl->curstate.messagenum == local->curstate.messagenum
 			&& !FBitSet( pl->curstate.effects, EF_NODRAW ) && !pl->curstate.spectator )
+		{
 			networked = pl->curstate.playerclass;
+			networkedModel = pl->curstate.weaponanim;
+		}
 
 		for( int slot = 0; slot < tf_back_weapon::kBackSlots; slot++ )
 		{
 			int id = tf_back_weapon::BackSlotId( networked, slot );	// slot 1 is unused today: 0
-			if( id < 1 || id > tf_back_weapon::kMaxId )
+			if( id < 0 || id > tf_back_weapon::kMaxId )
 				id = 0;
-			if( id && !tf_back_weapon::HasOwnPlacement( id, slot ))
-				id = 0;	// P13l: no valid data/weapons file for this weapon (a warning was printed at load): it is not drawn on the back
+			model_t *mod = NULL;
+			if( id )
+			{
+				const int modelIndex = tf_back_weapon::BackSlotId( networkedModel, slot );
+				mod = ServerModel( modelIndex );
+				tf_back_weapon::DrawInput in;
+				in.weaponId = id;
+				in.modelIndex = modelIndex;
+				in.hasPlacement = tf_back_weapon::HasOwnPlacement( id, slot );	// P13l: no valid data/weapons file for this weapon (a warning was printed at load): it is not drawn
+				in.modelLoaded = mod != NULL;
+				in.modelIsStudio = mod && mod->type == mod_studio;
+				const tf_back_weapon::DrawSkip skip = tf_back_weapon::DecideDraw( in );
+				if( skip != tf_back_weapon::DrawSkip::None )
+				{
+					if( skip == tf_back_weapon::DrawSkip::NoModelIndex && g_warnedId.First( id ))
+						ALERT( at_console, "TFBACK the server sent no precached p_ model for weapon id %d: not drawn\n", id );
+					else if(( skip == tf_back_weapon::DrawSkip::ModelNotLoaded || skip == tf_back_weapon::DrawSkip::NotStudio ) && g_warnedModel.First( modelIndex ))
+						ALERT( at_console, "TFBACK model index %d (%s) is not a loaded studio model: not drawn\n", modelIndex, mod ? mod->name : "not loaded" );
+					id = 0;
+					mod = NULL;
+				}
+			}
 
-			model_t *mod = id ? ModelFor( id ) : NULL;
 			if( g_backId[i][slot] != ( mod ? id : 0 ) && g_pBackWeaponDebug && BoolCvar( g_pBackWeaponDebug, false ))
-				ALERT( at_console, "TFBACK draw player=%d slot=%d id=%d->%d\n", i, slot, g_backId[i][slot], mod ? id : 0 );
+				ALERT( at_console, "TFBACK draw player=%d slot=%d id=%d->%d model=%d %s\n", i, slot, g_backId[i][slot], mod ? id : 0, mod ? networkedModel : 0, mod ? mod->name : "-" );
 			g_backId[i][slot] = mod ? id : 0;
 			if( !mod )
 				continue;

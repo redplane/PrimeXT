@@ -69,4 +69,44 @@ inline int MakeTag( int weaponId, int slot = 0 ) { return kRenderTag | (( slot &
 inline int TagSlot( int iuser4 ) { return ( iuser4 >> 8 ) & 1; }
 inline bool IsTag( int iuser4 ) { return ( iuser4 & kRenderTag ) != 0; }
 inline int TagWeaponId( int iuser4 ) { return iuser4 & kMaxId; }
+
+// P13m: the back weapon is drawn with the server's own precached p_ model. The server sends the model INDEX (entity_state_t::weaponanim, 12 bits in delta.lst = FWGS
+// MAX_MODEL_BITS) next to the weapon id (playerclass); the client draws the model at that index of the engine's model table and never builds a path.
+constexpr int kModelIndexBits = 12;
+constexpr int kMaxModelIndex = ( 1 << kModelIndexBits ) - 1;
+
+enum class DrawSkip : unsigned char { None = 0, NoWeapon, NoPlacement, NoModelIndex, ModelNotLoaded, NotStudio };
+struct DrawInput { int weaponId; int modelIndex; bool hasPlacement; bool modelLoaded; bool modelIsStudio; };
+DrawSkip DecideDraw( const DrawInput &in );	// order: NoWeapon, NoModelIndex, NoPlacement, ModelNotLoaded, NotStudio
+const char *DrawSkipName( DrawSkip s );		// "" out of range
+
+// warn-once flags; keys 0..N-1
+template<int N>
+struct OnceFlags
+{
+	bool seen[N];
+	OnceFlags() { Reset(); }
+	bool First( int key )	// true the first time per key; false for a repeat or an out-of-range key
+	{
+		if( key < 0 || key >= N || seen[key] )
+			return false;
+		seen[key] = true;
+		return true;
+	}
+	void Reset() { for( int i = 0; i < N; i++ ) seen[i] = false; }
+};
+
+// The server's cache of ( weapon id -> p_ model index ): the engine's model lookup scans the whole precache list and prints an error on every miss, so it is asked at most once per id and path.
+typedef int ( *ModelIndexFn )( const char *path );
+class ModelIndexCache
+{
+public:
+	ModelIndexCache() { Reset(); }
+	void Reset();	// W_Precache, every map
+	// 0: bad id / path, or not precached (a miss is cached; newlyMissing is true only the first time it is found)
+	int Resolve( int weaponId, const char *path, ModelIndexFn fn, bool *newlyMissing = nullptr );
+private:
+	struct Slot { char path[64]; int index; bool resolved; };
+	Slot m_slots[kMaxId + 1];
+};
 }

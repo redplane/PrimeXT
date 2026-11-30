@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #define WEAPON_AWP			18	// [RGD] weapontype.h WEAPON_AWP (TF reuses the CS id, as the USP 16 and the Colt 26)
 #define AWP_CODE			"awp"
+#define AWP_P_MODEL	TF_WEAPON_MODEL( AWP_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
 #define AWP_CLASSNAME			weapon_awp
 #define AWP_MAX_CLIP			10	// [RGD] weapontype.h AWP_MAX_CLIP
 #define AWP_DEFAULT_GIVE		10	// [RGD] weapontype.h AWP_DEFAULT_GIVE
@@ -87,6 +88,7 @@ public:
 	int iItemSlot() override { return 1; }	// server item-list index = HUD slot + 1 (as the USP and the Colt, which use 2 for HUD slot 1)
 	int GetItemInfo( ItemInfo *p ) const override;
 	bool Deploy() override;
+	const char *PlayerWeaponModel() const override { return AWP_P_MODEL; }	// P13m
 	void Holster() override;
 	void PrimaryAttack() override;
 	void Reload() override;

@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #define WEAPON_HKUSP		16	// CS 1.6 WEAPON_USP id; the Half-Life ids 1-15 are not reused (P11a)
 #define HKUSP_CODE		"hk-usp"
+#define HKUSP_P_MODEL	TF_WEAPON_MODEL( HKUSP_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
 #define HKUSP_CLASSNAME		weapon_hkusp
 #define HKUSP_MAX_CLIP		12	// [RGD] weapontype.h:202
 #define HKUSP_CHAMBER		true	// a reload with a round loaded gives 12 + 1. TF deviation from CS 1.6 (CS has no chambered round); human request 2026-11-28
@@ -60,6 +61,7 @@ public:
 	int iItemSlot() override { return 2; }	// server item-list index (as the Glock); the HUD slot is ItemInfo::iSlot = 1 (key 2)
 	int GetItemInfo( ItemInfo *p ) const override;
 	bool Deploy() override;
+	const char *PlayerWeaponModel() const override { return HKUSP_P_MODEL; }	// P13m
 	void PrimaryAttack() override;
 	void SecondaryAttack() override {}	// no silencer, no secondary fire
 	void Reload() override;

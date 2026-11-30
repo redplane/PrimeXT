@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #define WEAPON_AUGA2		19	// lowest free id in [16, 32) (used: 16, 17, 18, 21, 26, 30, 31); CS 8 is in the HL range TF never reuses; m_iId is 5 bits in delta.lst
 #define AUGA2_CODE		"aug-a2"
+#define AUGA2_P_MODEL	TF_WEAPON_MODEL( AUGA2_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
 #define AUGA2_CLASSNAME		weapon_auga2
 #define AUGA2_MAX_CLIP		30	// [RGD] weapontype.h:195
 #define AUGA2_DEFAULT_GIVE	30	// [RGD] weapontype.h:164
@@ -79,6 +80,7 @@ public:
 	int iItemSlot() override { return 1; }	// server item-list index = HUD slot + 1 (as the AWP and the FAMAS)
 	int GetItemInfo( ItemInfo *p ) const override;
 	bool Deploy() override;
+	const char *PlayerWeaponModel() const override { return AUGA2_P_MODEL; }	// P13m
 	void PrimaryAttack() override;
 	void Reload() override;
 	void WeaponIdle() override;

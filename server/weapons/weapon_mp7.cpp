@@ -36,7 +36,7 @@ void CMP7::Precache( void )
 	// missing file: the game still runs, the weapon is just invisible and silent (P12d criterion 14).
 	PRECACHE_MODEL( TF_WEAPON_MODEL( MP7_CODE, "v" ));
 	PRECACHE_MODEL( TF_WEAPON_MODEL( MP7_CODE, "w" ));
-	PRECACHE_MODEL( TF_WEAPON_MODEL( MP7_CODE, "p" ));
+	PRECACHE_MODEL( MP7_P_MODEL);
 	PRECACHE_MODEL( TF_AMMO_SHELL( MP7_AMMO ));	// the pistol-calibre shell the client event ejects
 
 	PRECACHE_SOUND( TF_WEAPON_FIRE_SOUND( MP7_CODE ));

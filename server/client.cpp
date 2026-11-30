@@ -1393,12 +1393,19 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 
 		// P13e: the weapon shown on this player's back travels in playerclass (5 bits in delta.lst; unused for players otherwise)
 		CBasePlayer *pBackPlayer = (CBasePlayer *)pEntity;
-		const int iBackId = pBackPlayer->IsPlayer() ? pBackPlayer->TF_BackWeaponId() : 0;
+		// P13m: ... and its p_ model travels as the server's own precache index in weaponanim (12 bits); no resolvable model sends id 0 too
+		int iBackId = pBackPlayer->IsPlayer() ? pBackPlayer->TF_BackWeaponId() : 0;
+		const int iBackModel = iBackId ? pBackPlayer->TF_BackWeaponModelIndex( iBackId ) : 0;
+		if ( !iBackModel )
+			iBackId = 0;
 		state->playerclass = iBackId;
-		if ( pBackPlayer->IsPlayer() && iBackId != pBackPlayer->m_iTfBackWeaponLogged )
+		state->weaponanim = iBackModel;
+		if ( pBackPlayer->IsPlayer() && ( iBackId != pBackPlayer->m_iTfBackWeaponLogged || iBackModel != pBackPlayer->m_iTfBackModelLogged ))
 		{
-			ALERT( at_aiconsole, "TFBACK player=%d id=%d->%d\n", ENTINDEX( ent ), pBackPlayer->m_iTfBackWeaponLogged, iBackId );
+			const tf_weapon_registry::WeaponEntry *pBackEntry = tf_weapon_registry::FindById( iBackId );
+			ALERT( at_aiconsole, "TFBACK player=%d id=%d->%d model=%d %s\n", ENTINDEX( ent ), pBackPlayer->m_iTfBackWeaponLogged, iBackId, iBackModel, pBackEntry && pBackEntry->playerModel ? pBackEntry->playerModel : "-" );
 			pBackPlayer->m_iTfBackWeaponLogged = iBackId;
+			pBackPlayer->m_iTfBackModelLogged = iBackModel;
 		}
 	}
 

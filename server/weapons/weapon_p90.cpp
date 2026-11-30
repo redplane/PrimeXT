@@ -36,7 +36,7 @@ void CP90::Precache( void )
 	// missing file: the game still runs, the weapon is just invisible and silent (P12d criterion 14).
 	PRECACHE_MODEL( TF_WEAPON_MODEL( P90_CODE, "v" ));
 	PRECACHE_MODEL( TF_WEAPON_MODEL( P90_CODE, "w" ));
-	PRECACHE_MODEL( TF_WEAPON_MODEL( P90_CODE, "p" ));
+	PRECACHE_MODEL( P90_P_MODEL);
 	PRECACHE_MODEL( TF_AMMO_SHELL( P90_AMMO ));	// the 5.7x28 shell the client event ejects
 
 	PRECACHE_SOUND( TF_WEAPON_FIRE_SOUND( P90_CODE ));

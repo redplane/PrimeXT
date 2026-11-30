@@ -308,9 +308,13 @@ void UTIL_PrecacheOtherWeapon( const char *szClassname )
 	REMOVE_ENTITY(pEntity->edict());
 }
 
+// P13m: the server precache index of each back weapon's p_ model, asked once per weapon and map (pfnModelIndex scans the list and logs every miss)
+tf_back_weapon::ModelIndexCache g_tfBackModelIndex;
+
 // called by worldspawn
 void W_Precache(void)
 {
+	g_tfBackModelIndex.Reset();
 	memset( CBaseWeaponContext::ItemInfoArray, 0, sizeof(CBaseWeaponContext::ItemInfoArray) );
 	memset( CBaseWeaponContext::AmmoInfoArray, 0, sizeof(CBaseWeaponContext::AmmoInfoArray) );
 	giAmmoIndex = 0;

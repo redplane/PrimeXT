@@ -28,6 +28,7 @@ struct WeaponEntry
 	const char *hudName;		// short name on the HUD ammo panel (P12f); A-Z 0-9 space only
 	tf_trigger::ModeDef triggerModes;	// P12i: the supported firing modes and the default (the same constant the weapon's constructor passes)
 	WeaponClass weaponClass;	// P12q
+	const char *playerModel;	// P13m: <W>_P_MODEL, the one source of the p_ model path
 };
 
 const WeaponEntry *FindByCode( const char *code );		// case-insensitive; nullptr or "" -> nullptr

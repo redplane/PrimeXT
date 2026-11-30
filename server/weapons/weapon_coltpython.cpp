@@ -36,7 +36,7 @@ void CColtPython::Precache( void )
 	// missing file: the game still runs, the weapon is just invisible and silent (P11i criterion 8).
 	PRECACHE_MODEL( TF_WEAPON_MODEL( COLTPYTHON_CODE, "v" ));
 	PRECACHE_MODEL( TF_WEAPON_MODEL( COLTPYTHON_CODE, "w" ));
-	PRECACHE_MODEL( TF_WEAPON_MODEL( COLTPYTHON_CODE, "p" ));
+	PRECACHE_MODEL( COLTPYTHON_P_MODEL);
 	// no models/shell.mdl: a revolver ejects no shells (P11h)
 
 	PRECACHE_SOUND( TF_WEAPON_FIRE_SOUND( COLTPYTHON_CODE ));

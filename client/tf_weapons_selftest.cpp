@@ -2023,6 +2023,162 @@ static void TestWeaponClasses( void )
 }
 
 // P12q: the weapon-owned weapon_data_t part goes through WriteNetExtra / ReadNetExtra
+// P13m: the back weapon is drawn with the server's precached model (see TACTICAL_FORCE.md)
+static int g_fakeResolveCalls, g_fakeResolveResult;
+static int FakeResolver( const char * ) { g_fakeResolveCalls++; return g_fakeResolveResult; }
+
+static void TestBackDrawDecision( void )
+{
+	using namespace tf_back_weapon;
+	const DrawInput ok = { WEAPON_MP7, 100, true, true, true };
+	DrawInput in = ok;
+	Check( DecideDraw( ok ) == DrawSkip::None, "P13m draw: everything valid -> None" );
+	bool weapon = true;
+	const int badIds[] = { 0, -1, kMaxId + 1 };
+	for( int id : badIds ) { in = ok; in.weaponId = id; weapon = weapon && DecideDraw( in ) == DrawSkip::NoWeapon; }
+	Check( weapon, "P13m draw: weapon id 0, -1 and 32 -> NoWeapon (even with a valid index)" );
+	bool idx = true;
+	const int badIdx[] = { 0, -1, kMaxModelIndex + 1 };
+	for( int m : badIdx ) { in = ok; in.modelIndex = m; idx = idx && DecideDraw( in ) == DrawSkip::NoModelIndex; }
+	Check( idx, "P13m draw: model index 0, -1 and 4096 -> NoModelIndex" );
+	in = ok; in.modelIndex = kMaxModelIndex;
+	Check( DecideDraw( in ) == DrawSkip::None, "P13m draw: model index 4095 (the boundary) -> None" );
+	in = ok; in.modelIndex = 1;
+	Check( DecideDraw( in ) == DrawSkip::None, "P13m draw: model index 1 -> None" );
+	in = ok; in.hasPlacement = false;
+	Check( DecideDraw( in ) == DrawSkip::NoPlacement, "P13m draw: no placement -> NoPlacement" );
+	in = ok; in.modelLoaded = false;
+	Check( DecideDraw( in ) == DrawSkip::ModelNotLoaded, "P13m draw: model not loaded -> ModelNotLoaded" );
+	in = ok; in.modelIsStudio = false;
+	Check( DecideDraw( in ) == DrawSkip::NotStudio, "P13m draw: loaded but not a studio model -> NotStudio" );
+	in = ok; in.weaponId = 0; in.modelIndex = 0;
+	Check( DecideDraw( in ) == DrawSkip::NoWeapon, "P13m draw order: id 0 with index 0 -> NoWeapon (first)" );
+	in = ok; in.modelIndex = 0; in.hasPlacement = false; in.modelLoaded = false;
+	Check( DecideDraw( in ) == DrawSkip::NoModelIndex, "P13m draw order: index 0 before placement and model" );
+	in = ok; in.hasPlacement = false; in.modelLoaded = false; in.modelIsStudio = false;
+	Check( DecideDraw( in ) == DrawSkip::NoPlacement, "P13m draw order: placement before the model checks" );
+	in = ok; in.modelLoaded = false; in.modelIsStudio = false;
+	Check( DecideDraw( in ) == DrawSkip::ModelNotLoaded, "P13m draw order: not loaded before not studio" );
+	bool names = true;
+	for( int s = 0; s <= (int)DrawSkip::NotStudio; s++ )
+		names = names && DrawSkipName( (DrawSkip)s )[0] != 0;
+	Check( names && DrawSkipName( (DrawSkip)99 )[0] == 0, "P13m draw: DrawSkipName is non-empty for every value and empty out of range" );
+}
+
+static void TestBackOnceFlags( void )
+{
+	tf_back_weapon::OnceFlags<4> f;
+	Check( f.First( 2 ) && !f.First( 2 ), "P13m once: First is true once, then false" );
+	Check( f.First( 0 ) && f.First( 3 ), "P13m once: different keys are independent" );
+	Check( !f.First( -1 ) && !f.First( 4 ) && !f.First( -1 ) && !f.First( 4 ), "P13m once: out-of-range keys are false every time" );
+	f.Reset();
+	Check( f.First( 2 ) && f.First( 0 ), "P13m once: Reset makes First true again" );
+}
+
+static void TestBackModelIndexCache( void )
+{
+	using namespace tf_back_weapon;
+	ModelIndexCache c;
+	bool miss = true;
+	g_fakeResolveCalls = 0; g_fakeResolveResult = 77;
+	Check( c.Resolve( 5, "models/a.mdl", FakeResolver, &miss ) == 77 && g_fakeResolveCalls == 1 && !miss, "P13m cache: the first Resolve calls the resolver once and returns its value" );
+	Check( c.Resolve( 5, "models/a.mdl", FakeResolver, &miss ) == 77 && g_fakeResolveCalls == 1, "P13m cache: a repeat does not call the resolver again" );
+	g_fakeResolveResult = 0;
+	Check( c.Resolve( 6, "models/b.mdl", FakeResolver, &miss ) == 0 && g_fakeResolveCalls == 2 && miss, "P13m cache: a miss returns 0 and is newly missing the first time" );
+	miss = true;
+	Check( c.Resolve( 6, "models/b.mdl", FakeResolver, &miss ) == 0 && g_fakeResolveCalls == 2 && !miss, "P13m cache: a miss is cached (no second resolve, not newly missing)" );
+	g_fakeResolveResult = 88;
+	Check( c.Resolve( 5, "models/c.mdl", FakeResolver ) == 88 && g_fakeResolveCalls == 3, "P13m cache: a different path for the same id resolves again (the swap case)" );
+	c.Reset();
+	Check( c.Resolve( 5, "models/c.mdl", FakeResolver ) == 88 && g_fakeResolveCalls == 4, "P13m cache: Reset resolves again" );
+	const int before = g_fakeResolveCalls;
+	char longPath[80];
+	memset( longPath, 'a', sizeof( longPath )); longPath[79] = 0;
+	char path63[64];
+	memset( path63, 'b', sizeof( path63 )); path63[63] = 0;
+	char path64[65];
+	memset( path64, 'b', sizeof( path64 )); path64[64] = 0;
+	bool guard = c.Resolve( 0, "models/a.mdl", FakeResolver ) == 0 && c.Resolve( kMaxId + 1, "models/a.mdl", FakeResolver ) == 0 && c.Resolve( 5, nullptr, FakeResolver ) == 0
+		&& c.Resolve( 5, "", FakeResolver ) == 0 && c.Resolve( 5, longPath, FakeResolver ) == 0 && c.Resolve( 5, path64, FakeResolver ) == 0 && c.Resolve( 5, "models/a.mdl", nullptr ) == 0;
+	Check( guard && g_fakeResolveCalls == before, "P13m cache: id 0 / 32, null, empty, 64+ character path or no resolver -> 0 without calling the resolver" );
+	Check( c.Resolve( 7, path63, FakeResolver ) == 88 && g_fakeResolveCalls == before + 1, "P13m cache: a 63 character path is accepted" );
+	g_fakeResolveResult = kMaxModelIndex + 1;
+	Check( c.Resolve( 8, "models/d.mdl", FakeResolver ) == 0, "P13m cache: a resolver result above 4095 is stored as 0" );
+	g_fakeResolveResult = -3;
+	Check( c.Resolve( 9, "models/e.mdl", FakeResolver ) == 0, "P13m cache: a negative resolver result is stored as 0" );
+	g_fakeResolveResult = kMaxModelIndex;
+	Check( c.Resolve( 10, "models/f.mdl", FakeResolver ) == kMaxModelIndex, "P13m cache: 4095 is a valid result" );
+}
+
+static void TestBackModelSingleSource( void )
+{
+	typedef CWeaponPredictingContext::PlayerState State;
+	State s = State();
+	auto L = [&]() { return std::make_unique<CClientWeaponLayerImpl>( s ); };
+	CHKUSPWeaponContext usp( L() );
+	CColtPythonWeaponContext colt( L() );
+	CAWPWeaponContext awp( L() );
+	CM3WeaponContext m3( L() );
+	CFamasG2WeaponContext fa( L() );
+	CAugA2WeaponContext aug( L() );
+	CAR10WeaponContext ar( L() );
+	CMP7WeaponContext mp7( L() );
+	CP90WeaponContext p90( L() );
+	CDragunovWeaponContext dr( L() );
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr };
+	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P13m source: one context per registry weapon (a new weapon must be added here)" );
+	bool rows = true, same = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		char expect[96];
+		snprintf( expect, sizeof( expect ), "models/weapons/%s/p_%s.mdl", e.code, e.code );
+		rows = rows && e.playerModel && !strcmp( e.playerModel, expect );
+		bool found = false;
+		for( CBaseWeaponContext *c : all )
+			if( c->m_iId == e.weaponId )
+			{
+				found = true;
+				const char *m = c->PlayerWeaponModel();
+				same = same && m && e.playerModel && !strcmp( m, e.playerModel );
+			}
+		same = same && found;
+	}
+	Check( rows, "P13m source: every registry row's playerModel is models/weapons/<code>/p_<code>.mdl" );
+	Check( same, "P13m source: every weapon context's PlayerWeaponModel() equals its registry row's playerModel" );
+	struct Probe : CBaseWeaponContext { Probe( std::unique_ptr<IWeaponLayer> &&l ) : CBaseWeaponContext( std::move( l )) {} };
+	Probe probe( L() );
+	Check( probe.PlayerWeaponModel() == nullptr, "P13m source: the base context has no p_ model (nullptr)" );
+}
+
+static void TestBackModelDelta( void )
+{
+	std::vector<uint8_t> buf;
+	if( !fs::LoadFileToBuffer( "delta.lst", buf ) || buf.empty())
+	{
+		gEngfuncs.Con_Printf( "SKIP P13m delta: delta.lst is not readable\n" );
+		return;
+	}
+	const std::string text( buf.begin(), buf.end());
+	const size_t blk = text.find( "entity_state_player_t" );
+	size_t end = std::string::npos;
+	if( blk != std::string::npos )
+		end = text.find( "\n}", blk );
+	const std::string body = ( blk != std::string::npos && end != std::string::npos ) ? text.substr( blk, end - blk ) : std::string();
+	auto bitsOf = [&]( const char *field ) -> int {
+		const std::string key = std::string( "DEFINE_DELTA( " ) + field + ",";
+		const size_t at = body.find( key );
+		if( at == std::string::npos ) return -1;
+		const size_t t = body.find( "DT_INTEGER,", at );
+		const size_t eol = body.find( '\n', at );
+		if( t == std::string::npos || ( eol != std::string::npos && t > eol )) return -2;	// not an integer field
+		return atoi( body.c_str() + t + strlen( "DT_INTEGER," ));
+	};
+	Check( !body.empty(), "P13m delta: delta.lst has an entity_state_player_t block" );
+	Check( bitsOf( "weaponanim" ) >= tf_back_weapon::kModelIndexBits, "P13m delta: weaponanim is a DT_INTEGER of at least 12 bits in entity_state_player_t" );
+	Check( bitsOf( "playerclass" ) == 5, "P13m delta: playerclass is still 5 bits" );
+}
+
 static void TestNetExtraRoundTrip( void )
 {
 	typedef CWeaponPredictingContext::PlayerState State;
@@ -2119,6 +2275,11 @@ static void WeaponsSelfTest_f( void )
 	TestPickGaitHysteresis();
 	TestWeaponClasses();
 	TestNetExtraRoundTrip();
+	TestBackDrawDecision();
+	TestBackOnceFlags();
+	TestBackModelIndexCache();
+	TestBackModelSingleSource();
+	TestBackModelDelta();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

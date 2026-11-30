@@ -20,6 +20,9 @@
 #include "item_info.h"
 #include "weapon_context.h"
 #include <memory>
+#include "weapons/tf_back_weapon.h"
+
+extern tf_back_weapon::ModelIndexCache g_tfBackModelIndex;	// P13m: ( weapon id -> the server precache index of its p_ model ), reset by W_Precache
 
 class CBasePlayer;
 
@@ -88,6 +91,7 @@ public:
 	virtual int UpdateClientData( CBasePlayer *pPlayer ) { return 0; }
 
 	virtual CBasePlayerItem *GetWeaponPtr( void ) { return NULL; };
+	virtual const char *PlayerWeaponModel() const { return nullptr; }	// P13m: the p_ model this item shows in the hand and on the back (nullptr = none)
 
 	CBasePlayer	*m_pPlayer;
 	CBasePlayerItem	*m_pNext;
@@ -154,6 +158,7 @@ public:
 	int	iWeight() override			{ return m_pWeaponContext->iWeight(); }
 	int	iFlags() override			{ return m_pWeaponContext->iFlags(); }
 	int iWeaponID() override		{ return m_pWeaponContext->m_iId; }
+	const char *PlayerWeaponModel() const override { return m_pWeaponContext ? m_pWeaponContext->PlayerWeaponModel() : nullptr; }	// P13m
 
 	std::unique_ptr<CBaseWeaponContext> m_pWeaponContext;
 

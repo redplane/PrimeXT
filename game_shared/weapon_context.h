@@ -68,6 +68,7 @@ public:
 
 	virtual bool ShouldWeaponIdle() { return false; };
 	virtual bool CanDeploy();
+	virtual const char *PlayerWeaponModel() const { return nullptr; }	// P13m: the p_ model Deploy sets and Precache registers; nullptr = none
 	virtual bool Deploy() { return true; };		// returns is deploy was successful	 
 	virtual bool CanHolster() { return true; };		// can this weapon be put away right nxow?
 	virtual void Holster();

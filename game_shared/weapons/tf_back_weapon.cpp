@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 
 #include "weapons/tf_back_weapon.h"
+#include <stddef.h>
 #include "weapons/awp.h"
 #include "weapons/m3.h"
 #include "weapons/famas_g2.h"
@@ -23,6 +24,77 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_back_weapon
 {
 const char *const kAnchorBones[kAnchorBoneCount] = { "Bomb", "Bip01 Spine2", "Bip01 Spine" };
+
+DrawSkip DecideDraw( const DrawInput &in )
+{
+	if( in.weaponId < 1 || in.weaponId > kMaxId )
+		return DrawSkip::NoWeapon;
+	if( in.modelIndex < 1 || in.modelIndex > kMaxModelIndex )
+		return DrawSkip::NoModelIndex;
+	if( !in.hasPlacement )
+		return DrawSkip::NoPlacement;
+	if( !in.modelLoaded )
+		return DrawSkip::ModelNotLoaded;
+	if( !in.modelIsStudio )
+		return DrawSkip::NotStudio;
+	return DrawSkip::None;
+}
+
+const char *DrawSkipName( DrawSkip s )
+{
+	switch( s )
+	{
+	case DrawSkip::None: return "none";
+	case DrawSkip::NoWeapon: return "no-weapon";
+	case DrawSkip::NoPlacement: return "no-placement";
+	case DrawSkip::NoModelIndex: return "no-model-index";
+	case DrawSkip::ModelNotLoaded: return "model-not-loaded";
+	case DrawSkip::NotStudio: return "not-studio";
+	}
+	return "";
+}
+
+void ModelIndexCache::Reset()
+{
+	for( Slot &s : m_slots )
+	{
+		s.path[0] = 0;
+		s.index = 0;
+		s.resolved = false;
+	}
+}
+
+int ModelIndexCache::Resolve( int weaponId, const char *path, ModelIndexFn fn, bool *newlyMissing )
+{
+	if( newlyMissing )
+		*newlyMissing = false;
+	if( weaponId < 1 || weaponId > kMaxId || !path || !path[0] || !fn )
+		return 0;
+	size_t len = 0;
+	while( path[len] && len < sizeof( Slot::path ))
+		len++;
+	if( len >= sizeof( Slot::path ))
+		return 0;
+	Slot &s = m_slots[weaponId];
+	if( s.resolved )
+	{
+		size_t i = 0;
+		while( s.path[i] && s.path[i] == path[i] )
+			i++;
+		if( !s.path[i] && !path[i] )
+			return s.index;	// the same path: the cached answer
+	}
+	int idx = fn( path );
+	if( idx < 1 || idx > kMaxModelIndex )
+		idx = 0;
+	for( size_t i = 0; i <= len; i++ )
+		s.path[i] = path[i];
+	s.index = idx;
+	s.resolved = true;
+	if( !idx && newlyMissing )
+		*newlyMissing = true;
+	return idx;
+}
 
 int Decide( const Input &in )
 {

@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #define WEAPON_MP7		22	// lowest free id >= 16 (16-21, 26 and 30 are taken; m_iId is 5 bits in delta.lst)
 #define MP7_CODE		"mp7"
+#define MP7_P_MODEL	TF_WEAPON_MODEL( MP7_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
 #define MP7_CLASSNAME		weapon_mp7
 #define MP7_MAX_CLIP		30	// [RGD] weapontype.h:204
 #define MP7_DEFAULT_GIVE	30	// [RGD] weapontype.h:174
@@ -76,6 +77,7 @@ public:
 	int iItemSlot() override { return 1; }	// server item-list index = HUD slot + 1 (Primary, as the AWP and the M3)
 	int GetItemInfo( ItemInfo *p ) const override;
 	bool Deploy() override;
+	const char *PlayerWeaponModel() const override { return MP7_P_MODEL; }	// P13m
 	void PrimaryAttack() override;
 	void SecondaryAttack() override {}	// none: the mode is switched with switch_fire_mode (T)
 	void Reload() override;
