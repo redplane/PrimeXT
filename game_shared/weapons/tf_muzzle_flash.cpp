@@ -26,6 +26,11 @@ const int kClassScaleCount = (int)( sizeof( kClassScales ) / sizeof( kClassScale
 
 const WeaponScale kWeaponScales[] = { { 0, 0.0f } };
 
+bool SuppressedZoomed( bool viewModel, bool zoomed )
+{
+	return viewModel && zoomed;
+}
+
 int SpriteIndex( int option )
 {
 	if( option < 0 ) return 0;
