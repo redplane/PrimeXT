@@ -143,6 +143,40 @@ void SaveRow( int id, const float o[3], const float a[3] )
 	gEngfuncs.Con_Printf( "TFDATA saved %s (copy it to content/tactical-force/data/weapons/ to commit)\n", path );
 }
 
+// tf_dev_muzzle_dump <code>: the attachments of the weapon v_ model posed in sequence 0 frame 0 (name, bone, model space position) and the farthest mesh vertices along +x, to compare
+// attachment 0 with the barrel tip (P13t)
+void MuzzleDumpCmd_f( void )
+{
+	const char *code = gEngfuncs.Cmd_Argc() > 1 ? gEngfuncs.Cmd_Argv( 1 ) : "";
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( code );
+	if( !e ) { gEngfuncs.Con_Printf( "tf_dev_muzzle_dump <code>: unknown weapon\n" ); return; }
+	char path[96];
+	snprintf( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e->code, e->code );
+	int idx = 0;
+	model_t *mod = gEngfuncs.CL_LoadModel( path, &idx );
+	studiohdr_t *hdr = ( mod && idx > 0 ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( mod ) : NULL;
+	static matrix3x4 wb[MAXSTUDIOBONES];
+	static float own[60000 * 3];
+	if( !hdr || !g_StudioRenderer.StudioPoseSequence0( mod, wb )) { gEngfuncs.Con_Printf( "tf_dev_muzzle_dump: %s not loaded\n", path ); return; }
+	const mstudioattachment_t *att = (const mstudioattachment_t *)( (const byte *)hdr + hdr->attachmentindex );
+	for( int i = 0; i < hdr->numattachments; i++ )
+	{
+		const Vector p = wb[att[i].bone].VectorTransform( Vector( att[i].org[0], att[i].org[1], att[i].org[2] ));
+		gEngfuncs.Con_Printf( "TFMUZZLEDUMP %s attachment %d name=%s bone=%d pos=(%.1f %.1f %.1f)\n", e->code, i, att[i].name, att[i].bone, p.x, p.y, p.z );
+	}
+	tf_back_fit::Frame f;
+	f.o = Vector( 0, 0, 0 ); f.x = Vector( 1, 0, 0 ); f.y = Vector( 0, 1, 0 ); f.z = Vector( 0, 0, 1 );
+	const int n = tf_back_fit::SkinFrame( hdr, wb, f, own, 60000 );
+	float maxX = -1e9f, minX = 1e9f, maxY = -1e9f, minY = 1e9f, maxZ = -1e9f, minZ = 1e9f;
+	for( int i = 0; i < n; i++ )
+	{
+		maxX = fmaxf( maxX, own[i * 3] ); minX = fminf( minX, own[i * 3] );
+		maxY = fmaxf( maxY, own[i * 3 + 1] ); minY = fminf( minY, own[i * 3 + 1] );
+		maxZ = fmaxf( maxZ, own[i * 3 + 2] ); minZ = fminf( minZ, own[i * 3 + 2] );
+	}
+	gEngfuncs.Con_Printf( "TFMUZZLEDUMP %s mesh (%d verts) x %.1f..%.1f y %.1f..%.1f z %.1f..%.1f\n", e->code, n, minX, maxX, minY, maxY, minZ, maxZ );
+}
+
 // tf_dev_groundweapon_start <code> [save]: the automatic row of the weapon (a starting point for the hand tuning)
 void StartCmd_f( void )
 {
@@ -198,6 +232,7 @@ void TF_GroundWeapon_Init( void )
 	g_pDevOfs = gEngfuncs.pfnRegisterVariable( "tf_dev_groundweapon_ofs", "", FCVAR_CLIENTDLL );
 	g_pDevAng = gEngfuncs.pfnRegisterVariable( "tf_dev_groundweapon_ang", "", FCVAR_CLIENTDLL );
 	gEngfuncs.pfnAddCommand( "tf_dev_groundweapon_start", StartCmd_f );
+	gEngfuncs.pfnAddCommand( "tf_dev_muzzle_dump", MuzzleDumpCmd_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_groundweapon_print", PrintCmd_f );
 #endif
 }

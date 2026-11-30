@@ -637,6 +637,10 @@ public:
 
 	// P11e: muzzle positions for the bullet tracer
 	bool	StudioGetViewModelMuzzleRel( Vector &rel, int &ageFrames ) const;
+	bool	StudioViewModelTip( Vector &tip );	// P13t: the farthest mesh point of the drawn view model along the view forward, in the world projection (valid inside the draw)
+	bool	StudioGetViewModelTipRel( Vector &rel, int &ageFrames ) const { rel = m_vmTipRel; ageFrames = m_vmTipFrame > 0 ? tr.realframecount - m_vmTipFrame : -1; return m_vmTipFrame > 0; }
+	Vector	m_vmTipRel;	// P13t: that point relative to the view (forward, right, up); debug only (tf_muzzle_debug 2)
+	int	m_vmTipFrame = 0;
 	bool	StudioGetWeaponMuzzle( const cl_entity_t *ent, Vector &pos, int &ageFrames );
 
 	void	StudioSetBonesExternal(const cl_entity_t *ent, const Vector pos[], const Radian ang[]);
@@ -757,6 +761,17 @@ inline void R_StudioAttachmentPosAng( const cl_entity_t *ent, int num, Vector *p
 inline bool R_StudioGetViewModelMuzzleRel( Vector &rel, int &ageFrames )
 {
 	return g_StudioRenderer.StudioGetViewModelMuzzleRel( rel, ageFrames );
+}
+
+inline bool R_StudioGetViewModelTipRel( Vector &rel, int &ageFrames )
+{
+	return g_StudioRenderer.StudioGetViewModelTipRel( rel, ageFrames );
+}
+
+// P13t: the drawn barrel tip of the view model (farthest vertex along the view forward), only while the view model is being drawn
+inline bool R_StudioViewModelTip( Vector &tip )
+{
+	return g_StudioRenderer.StudioViewModelTip( tip );
 }
 
 // P11e: world position of the weapon (p_) model's muzzle of a player entity, and its age in frames

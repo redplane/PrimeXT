@@ -38,6 +38,7 @@
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/tf_net_models.h"
 #include "weapons/tf_ground_weapon.h"
+#include "weapons/tf_muzzle_flash.h"
 #include "game.h"
 
 extern int gEvilImpulse101;
@@ -400,7 +401,8 @@ void W_Precache(void)
 	// used by explosions
 	PRECACHE_MODEL("models/grenade.mdl");
 	PRECACHE_MODEL("sprites/explode1.spr");
-	PRECACHE_MODEL("models/m_flash1.mdl");
+	for( int i = 0; i < tf_muzzle_flash::kSpriteCount; i++ )
+		PRECACHE_MODEL( tf_muzzle_flash::kSprites[i] );	// P13t: the Counter-Strike muzzle flash sprites (imported dev assets)
 
 	PRECACHE_SOUND("weapons/debris1.wav");// explosion aftermaths
 	PRECACHE_SOUND("weapons/debris2.wav");// explosion aftermaths
