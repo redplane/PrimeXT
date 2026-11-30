@@ -43,6 +43,8 @@ HUD_AddEntity
 */
 int DLLEXPORT HUD_AddEntity(int type, struct cl_entity_s *ent, const char *modelname)
 {
+	TF_NetModel_LogPlayer( ent );	// P13n
+
 	if( ent->curstate.rendermode == kRenderTransAlpha && ent->model && ent->model->type == mod_brush )
 	{
 		// fix invisible grates on fallback renderer
@@ -96,6 +98,7 @@ void DLLEXPORT HUD_TxferLocalOverrides( struct entity_state_s *state, const stru
 	state->velocity = client->velocity;
 
 	gHUD.m_iViewModelIndex = client->viewmodel;
+	TF_NetModel_LogView( client->viewmodel );	// P13n
 
 	// Spectator
 	state->iuser1 = client->iuser1;

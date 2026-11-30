@@ -30,6 +30,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 #include "weapons/tf_back_weapon.h"
+#include "weapons/tf_net_models.h"
+#include "tf_model_guard.h"
 #include "weapons/tf_shotgun_reload.h"
 #include "tf_back_fit.h"
 #include <vector>
@@ -2179,6 +2181,136 @@ static void TestBackModelDelta( void )
 	Check( bitsOf( "playerclass" ) == 5, "P13m delta: playerclass is still 5 bits" );
 }
 
+// P13n: the pure delta.lst reader, every branch, on in-memory text
+namespace
+{
+using tf_net_models::FieldStatus;
+using tf_net_models::FindField;
+static tf_net_models::FieldInfo Find( const char *text, const char *st, const char *f ) { return FindField( text, text ? strlen( text ) : 0, st, f ); }
+struct VisitLog { int calls; char last[64]; };
+static void VisitOne( const char *st, const char *f, const tf_net_models::FieldInfo &, void *user )
+{
+	VisitLog *v = (VisitLog *)user;
+	v->calls++;
+	snprintf( v->last, sizeof( v->last ), "%s.%s", st, f );
+}
+}
+
+static void TestDeltaLstReader( void )
+{
+	using namespace tf_net_models;
+	const char *a = "entity_state_t none\n{\n\tDEFINE_DELTA( weaponmodel, DT_INTEGER, 12, 1.0 ),\n\tDEFINE_DELTA( modelindex, DT_INTEGER, 18, 1.0 ),\n}\n";
+	FieldInfo r = Find( a, "entity_state_t", "weaponmodel" );
+	Check( r.status == FieldStatus::Ok && r.bits == 12 && !r.isSigned && r.multiplier == 1.0f, "P13n reader: weaponmodel is Ok, 12 bits, unsigned, multiplier 1.0" );
+	const char *two = "a none\n{\n DEFINE_DELTA( f, DT_INTEGER, 10, 1.0 ),\n}\nb none\n{\n DEFINE_DELTA( f, DT_INTEGER, 12, 1.0 ),\n}\n";
+	Check( Find( two, "a", "f" ).bits == 10 && Find( two, "b", "f" ).bits == 12, "P13n reader: the same field name in two structs returns each struct's own width" );
+	const char *trap = "custom_entity_state_t none\n{\n DEFINE_DELTA( modelindex, DT_INTEGER, 18, 1.0 ),\n}\nentity_state_t none\n{\n DEFINE_DELTA( modelindex, DT_INTEGER, 7, 1.0 ),\n}\n";
+	Check( Find( trap, "entity_state_t", "modelindex" ).bits == 7 && Find( trap, "custom_entity_state_t", "modelindex" ).bits == 18, "P13n reader: struct names match as whole tokens (custom_entity_state_t is not entity_state_t)" );
+	Check( Find( a, "nope", "weaponmodel" ).status == FieldStatus::NoStruct, "P13n reader: a missing struct is NoStruct" );
+	Check( Find( a, "entity_state_t", "nope" ).status == FieldStatus::NoField, "P13n reader: a missing field is NoField" );
+	Check( FindField( NULL, 10, "entity_state_t", "weaponmodel" ).status == FieldStatus::NoStruct && FindField( a, 0, "entity_state_t", "weaponmodel" ).status == FieldStatus::NoStruct, "P13n reader: null text or zero length is NoStruct" );
+	Check( Find( a, NULL, "weaponmodel" ).status == FieldStatus::NoStruct && Find( a, "entity_state_t", NULL ).status == FieldStatus::NoStruct, "P13n reader: null names are NoStruct" );
+	const char *kinds = "s none\n{\n DEFINE_DELTA( a, DT_SIGNED | DT_FLOAT, 12, 1.0 ),\n DEFINE_DELTA( b, DT_SHORT, 12, 1.0 ),\n DEFINE_DELTA( c, DT_TIMEWINDOW_8, 12, 1.0 ),\n DEFINE_DELTA( d, DT_SIGNED | DT_INTEGER, 9, 1.0 ),\n DEFINE_DELTA( e, DT_INTEGER | DT_SIGNED, 9, 1.0 ),\n DEFINE_DELTA( g, DT_BYTE, 8, 1.0 ),\n}\n";
+	Check( Find( kinds, "s", "a" ).status == FieldStatus::NotInteger && Find( kinds, "s", "b" ).status == FieldStatus::NotInteger && Find( kinds, "s", "c" ).status == FieldStatus::NotInteger && Find( kinds, "s", "g" ).status == FieldStatus::NotInteger, "P13n reader: DT_FLOAT, DT_SHORT, DT_TIMEWINDOW_8 and DT_BYTE are NotInteger" );
+	r = Find( kinds, "s", "d" );
+	FieldInfo r2 = Find( kinds, "s", "e" );
+	Check( r.status == FieldStatus::Ok && r.isSigned && r.bits == 9 && r2.status == FieldStatus::Ok && r2.isSigned && r2.bits == 9, "P13n reader: DT_SIGNED | DT_INTEGER in either order is Ok and signed" );
+	const char *bad = "s none\n{\n DEFINE_DELTA( a, DT_INTEGER, 0, 1.0 ),\n DEFINE_DELTA( b, DT_INTEGER, 33, 1.0 ),\n DEFINE_DELTA( c, DT_INTEGER, x, 1.0 ),\n DEFINE_DELTA( d, DT_INTEGER, 12x, 1.0 ),\n DEFINE_DELTA( e, DT_INTEGER, 32, 1.0 ),\n DEFINE_DELTA( f, DT_INTEGER, 1, 1.0 ),\n}\n";
+	Check( Find( bad, "s", "a" ).status == FieldStatus::BadBits && Find( bad, "s", "b" ).status == FieldStatus::BadBits && Find( bad, "s", "c" ).status == FieldStatus::BadBits && Find( bad, "s", "d" ).status == FieldStatus::BadBits, "P13n reader: 0, 33 and a non-number are BadBits" );
+	Check( Find( bad, "s", "e" ).status == FieldStatus::Ok && Find( bad, "s", "f" ).status == FieldStatus::Ok, "P13n reader: 1 and 32 bits are Ok" );
+	const char *dup = "s none\n{\n DEFINE_DELTA( a, DT_INTEGER, 4, 1.0 ),\n DEFINE_DELTA( a, DT_INTEGER, 5, 1.0 ),\n}\n";
+	Check( Find( dup, "s", "a" ).status == FieldStatus::Duplicate, "P13n reader: a field defined twice in one struct is Duplicate" );
+	const char *cm = "s none\n{\n// DEFINE_DELTA( weaponmodel, DT_INTEGER, 4, 1.0 )\n DEFINE_DELTA( weaponmodel, DT_INTEGER, 12, 1.0 ),\t// trailing DEFINE_DELTA( weaponmodel, DT_INTEGER, 3, 1.0 )\n}\n";
+	Check( Find( cm, "s", "weaponmodel" ).status == FieldStatus::Ok && Find( cm, "s", "weaponmodel" ).bits == 12, "P13n reader: a commented line and a trailing comment are ignored" );
+	const char *mix = "s none\r\n{\r\n\tDEFINE_DELTA( a, DT_INTEGER, 4, 1.0 )\r\n\tDEFINE_DELTA( b, DT_INTEGER, 5, 1.0 ),\r\n\tDEFINE_DELTA_POST( c, DT_INTEGER, 8, 1.0, 0.1 ),\r\n DEFINE_DELTA(d,DT_INTEGER,6,2.5)\r\n}\r\n";
+	Check( Find( mix, "s", "a" ).bits == 4 && Find( mix, "s", "b" ).bits == 5 && Find( mix, "s", "c" ).bits == 8 && Find( mix, "s", "c" ).status == FieldStatus::Ok, "P13n reader: CRLF, tabs, a missing trailing comma and DEFINE_DELTA_POST parse" );
+	Check( Find( mix, "s", "d" ).bits == 6 && Find( mix, "s", "d" ).multiplier == 2.5f, "P13n reader: no spaces and a fractional multiplier parse" );
+	const char *cut = "s none\n{\n DEFINE_DELTA( a, DT_INTEGER, 4, 1.0 ),\n DEFINE_DELTA( b, DT_INTEGER, 1";
+	Check( Find( cut, "s", "a" ).status == FieldStatus::Ok && Find( cut, "s", "b" ).status == FieldStatus::NoField, "P13n reader: truncated text (no closing brace, cut mid-field) is safe; the cut field is NoField" );
+	const char *shortCut = "s none\n{\n DEFINE_DELTA( a, DT_INTEGER, 4, 1.0 ),\n";
+	Check( FindField( shortCut, 6, "s", "a" ).status == FieldStatus::NoStruct, "P13n reader: len cuts the text (no read past len)" );
+	const char *nop = "s none\n{\n DEFINE_DELTA( a ),\n DEFINE_DELTA\n DEFINE_DELTA( , DT_INTEGER, 4, 1.0 ),\n DEFINE_X( z, DT_INTEGER, 4, 1.0 ),\n}\n\n\n";
+	Check( Find( nop, "s", "a" ).status == FieldStatus::NoField && Find( nop, "s", "z" ).status == FieldStatus::NoField, "P13n reader: a malformed definition (too few parts, no parenthesis, empty name, other keyword) is skipped" );
+	const char *vis = "s none\n{\n DEFINE_DELTA( a, DT_INTEGER, 4, 1.0 ),\n DEFINE_DELTA( b, DT_INTEGER, 5, 1.0 ),\n}\nt none\n{\n DEFINE_DELTA( c, DT_INTEGER, 6, 1.0 ),\n}\n";
+	VisitLog v = {};
+	Check( ForEachField( vis, strlen( vis ), VisitOne, &v ) == 3 && v.calls == 3 && !strcmp( v.last, "t.c" ), "P13n reader: ForEachField visits every field in file order and returns the count" );
+	v = VisitLog();
+	Check( ForEachField( vis, strlen( vis ), NULL, &v ) == 3 && v.calls == 0 && ForEachField( NULL, 0, VisitOne, &v ) == 0, "P13n reader: a null visitor only counts; null text counts 0" );
+	Check( IsModelIndexField( "entity_state_t", "modelindex" ) && IsModelIndexField( "clientdata_t", "viewmodel" ) && IsModelIndexField( "entity_state_player_t", "weaponmodel" ) && IsModelIndexField( "entity_state_player_t", "weaponanim" ), "P13n reader: modelindex, weaponmodel, viewmodel and the player's weaponanim are model-index fields" );
+	Check( !IsModelIndexField( "clientdata_t", "weaponanim" ) && !IsModelIndexField( "entity_state_t", "weaponanim" ) && !IsModelIndexField( "entity_state_t", "sequence" ) && !IsModelIndexField( NULL, "modelindex" ) && !IsModelIndexField( "entity_state_t", NULL ), "P13n reader: clientdata_t weaponanim, sequence and null arguments are not model-index fields" );
+	Check( MaxUnsigned( 10 ) == 1023u && MaxUnsigned( 12 ) == 4095u && MaxUnsigned( 32 ) == 0xFFFFFFFFu && MaxUnsigned( 1 ) == 1u && MaxUnsigned( 0 ) == 0u && MaxUnsigned( 33 ) == 0u, "P13n reader: MaxUnsigned of 10, 12, 32, 1, 0 and 33" );
+	bool names = true;
+	for( int s = (int)FieldStatus::Ok; s <= (int)FieldStatus::BadBits; s++ )
+		names = names && *FieldStatusName( (FieldStatus)s );
+	Check( names && !*FieldStatusName( (FieldStatus)99 ), "P13n reader: FieldStatusName is non-empty for every value and empty out of range" );
+}
+
+static void TestModelIndexDeltaWidths( void )
+{
+	using namespace tf_net_models;
+	static_assert( tf_net_models::kModelIndexBits == tf_back_weapon::kModelIndexBits, "P13n: one model-index width" );
+	std::vector<uint8_t> buf;
+	if( !fs::LoadFileToBuffer( "delta.lst", buf ) || buf.empty())
+	{
+		gEngfuncs.Con_Printf( "SKIP P13n delta: delta.lst is not readable\n" );
+		return;
+	}
+	const char *text = (const char *)buf.data();
+	const size_t len = buf.size();
+	bool wide = true;
+	for( int i = 0; i < kModelIndexFieldCount; i++ )
+	{
+		const FieldRef &ref = kModelIndexFields[i];
+		const FieldInfo f = FindField( text, len, ref.structName, ref.fieldName );
+		const bool ok = f.status == FieldStatus::Ok && !f.isSigned && f.multiplier == 1.0f && f.bits >= kModelIndexBits && f.bits <= 32 && MaxUnsigned( f.bits ) >= (unsigned)kMaxModelIndex && f.bits == ref.expectedBits;
+		if( !ok )
+			gEngfuncs.Con_Printf( "P13n delta: %s.%s is %s, %d bits%s (expected %d)\n", ref.structName, ref.fieldName, FieldStatusName( f.status ), f.bits, f.isSigned ? ", signed" : "", ref.expectedBits );
+		wide = wide && ok;
+	}
+	Check( wide, "P13n delta: every model-index field is an unsigned DT_INTEGER of at least 12 bits at its pinned width (weaponmodel, viewmodel, weaponanim 12; modelindex 18)" );
+	Check( FindField( text, len, "entity_state_t", "weaponmodel" ).bits == 12 && FindField( text, len, "entity_state_player_t", "weaponmodel" ).bits == 12 && FindField( text, len, "clientdata_t", "viewmodel" ).bits == 12, "P13n delta: weaponmodel (both structs) and viewmodel are 12 bits" );
+	struct Walk { int unlisted; } w = { 0 };
+	ForEachField( text, len, []( const char *st, const char *fld, const FieldInfo &, void *user ) {
+		if( !IsModelIndexField( st, fld )) return;
+		for( int i = 0; i < kModelIndexFieldCount; i++ )
+			if( !strcmp( kModelIndexFields[i].structName, st ) && !strcmp( kModelIndexFields[i].fieldName, fld )) return;
+		gEngfuncs.Con_Printf( "P13n delta: %s.%s is a model-index field missing from kModelIndexFields\n", st, fld );
+		((Walk *)user)->unlisted++;
+	}, &w );
+	Check( w.unlisted == 0, "P13n delta: every model-index field in delta.lst is listed in kModelIndexFields (so its width is checked)" );
+}
+
+static void TestModelPadHelpers( void )
+{
+	using namespace tf_net_models;
+	Check( ClampPad( -5.0f ) == 0 && ClampPad( 0.0f ) == 0 && ClampPad( 3100.0f ) == 3100 && ClampPad( 99999.0f ) == kMaxModelPad && ClampPad( 12.7f ) == 12, "P13n pad: ClampPad -5 = 0, 0 = 0, 3100 = 3100, 99999 = 3300, 12.7 = 12" );
+	volatile float zero = 0.0f;
+	Check( ClampPad( zero / zero ) == 0, "P13n pad: ClampPad of NaN is 0" );
+	char b[64];
+	Check( PadModelName( 0, b, sizeof( b )) && !strcmp( b, "models/tfpad/0000.mdl" ) && PadModelName( 3299, b, sizeof( b )) && !strcmp( b, "models/tfpad/3299.mdl" ), "P13n pad: PadModelName 0 and 3299" );
+	strcpy( b, "x" );
+	const bool lo = PadModelName( -1, b, sizeof( b ));
+	const bool loEmpty = !b[0];
+	strcpy( b, "x" );
+	const bool hi = PadModelName( kMaxModelPad, b, sizeof( b ));
+	const bool hiEmpty = !b[0];
+	char small[8] = "x";
+	const bool shortBuf = PadModelName( 5, small, sizeof( small ));
+	Check( !lo && loEmpty && !hi && hiEmpty && !shortBuf && !small[0] && !PadModelName( 5, NULL, 10 ) && !PadModelName( 5, b, 0 ), "P13n pad: PadModelName refuses -1, 3300, a short buffer, null and size 0, and leaves the buffer empty" );
+}
+
+static void TestWeaponModelGuard( void )
+{
+	static model_t mdl;
+	Check( !TF_IsStudioModel( NULL ), "P13n guard: a null model is not a studio model" );
+	const modtype_t others[] = { mod_sprite, mod_brush, mod_alias, mod_bad };
+	bool none = true;
+	for( modtype_t t : others ) { mdl.type = t; none = none && !TF_IsStudioModel( &mdl ); }
+	Check( none, "P13n guard: a sprite, a brush, an alias and a bad model are not studio models" );
+	mdl.type = mod_studio;
+	Check( TF_IsStudioModel( &mdl ), "P13n guard: a studio model is" );
+}
+
 static void TestNetExtraRoundTrip( void )
 {
 	typedef CWeaponPredictingContext::PlayerState State;
@@ -2280,6 +2412,10 @@ static void WeaponsSelfTest_f( void )
 	TestBackModelIndexCache();
 	TestBackModelSingleSource();
 	TestBackModelDelta();
+	TestDeltaLstReader();
+	TestModelIndexDeltaWidths();
+	TestModelPadHelpers();
+	TestWeaponModelGuard();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

@@ -36,6 +36,8 @@
 #include "weapons/tf_loadout.h"
 #include "weapons/tf_carry.h"
 #include "weapons/tf_weapon_assets.h"
+#include "weapons/tf_net_models.h"
+#include "game.h"
 
 extern int gEvilImpulse101;
 
@@ -315,6 +317,25 @@ tf_back_weapon::ModelIndexCache g_tfBackModelIndex;
 void W_Precache(void)
 {
 	g_tfBackModelIndex.Reset();
+#ifdef TF_DEV_TESTS
+	{
+		// P13n smoke: placeholder models first, so every weapon model below lands at a high index (scripts\dev-model-pad.bat stages the files; a missing one is optional)
+		const int pad = tf_net_models::ClampPad( tf_dev_model_pad.value );
+		char name[64], optional[80];
+		int first = 0, last = 0;
+		for( int i = 0; i < pad; i++ )
+		{
+			if( !tf_net_models::PadModelName( i, name, sizeof( name )))
+				break;
+			snprintf( optional, sizeof( optional ), "!%s", name );
+			const int idx = PRECACHE_MODEL( optional );
+			if( !first ) first = idx;
+			last = idx;
+		}
+		if( pad > 0 )
+			ALERT( at_console, "TFPAD padded %d models: indices %d..%d\n", pad, first, last );
+	}
+#endif
 	memset( CBaseWeaponContext::ItemInfoArray, 0, sizeof(CBaseWeaponContext::ItemInfoArray) );
 	memset( CBaseWeaponContext::AmmoInfoArray, 0, sizeof(CBaseWeaponContext::AmmoInfoArray) );
 	giAmmoIndex = 0;

@@ -1845,6 +1845,14 @@ void UpdateClientData ( const struct edict_s *ent, int sendweapons, struct clien
 	cd->flags			= pev->flags;
 	cd->health			= pev->health;
 	cd->viewmodel		= MODEL_INDEX(STRING(pev->viewmodel));
+
+	// P13n: the model indices this player is sent (weaponmodel is in its entity_state_player_t, viewmodel in clientdata_t): `tf_netmodel_debug 1` logs the client's copy, compare them
+	if( player && ( (int)pev->weaponmodel != player->m_iTfNetWeaponModelLogged || cd->viewmodel != player->m_iTfNetViewModelLogged ))
+	{
+		player->m_iTfNetWeaponModelLogged = (int)pev->weaponmodel;
+		player->m_iTfNetViewModelLogged = cd->viewmodel;
+		ALERT( at_aiconsole, "TFNET server player=%d weaponmodel=%d %s viewmodel=%d %s\n", ENTINDEX( const_cast<edict_t *>( ent )), pev->weaponmodel ? MODEL_INDEX( STRING( pev->weaponmodel )) : 0, pev->weaponmodel ? STRING( pev->weaponmodel ) : "-", cd->viewmodel, pev->viewmodel ? STRING( pev->viewmodel ) : "-" );
+	}
 	cd->waterlevel		= pev->waterlevel;
 	cd->watertype		= pev->watertype;
 	cd->weapons			= 0; // not used
