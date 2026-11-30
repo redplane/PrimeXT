@@ -88,7 +88,7 @@ void CArmoury::ArmouryTouch( CBaseEntity *pOther )
 		return;
 
 	CBasePlayer *pPlayer = (CBasePlayer *)pOther;
-	if( !pPlayer->IsAlive() || ( pPlayer->pev->flags & FL_SPECTATOR ) || ( pPlayer->m_afPhysicsFlags & PFLAG_OBSERVER ))
+	if( !pPlayer->IsAlive() || ( pPlayer->pev->flags & FL_SPECTATOR ) || ( pPlayer->m_afPhysicsFlags & PFLAG_OBSERVER ) || pPlayer->pev->movetype == MOVETYPE_NOCLIP )	// P13p: a noclipping (cheating or screenshot) player does not pick anything up
 		return;
 
 	const tf_armoury::ItemMap *map = tf_armoury::Find( m_iItem );

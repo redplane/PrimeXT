@@ -511,6 +511,19 @@ void ClientCommand( edict_t *pEntity )
 		else if ( !tf_item_push_server::DevAim( GetClassPtr((CBasePlayer *)pev )))
 			ClientPrint( pev, HUD_PRINTCONSOLE, "tf_dev_itemaim: no weapon within 256 units in front of you\n" );
 	}
+	else if ( FStrEq( pcmd, "tf_dev_setpos" ))
+	{
+		// P13p (dev builds only): tf_dev_setpos <x> <y> <z> [yaw] puts you (the origin, level view) at a fixed place so a scripted screenshot run starts from the same spot. Needs sv_cheats 1.
+		if ( !TF_CheatsAllowed() || CMD_ARGC() < 4 )
+			ClientPrint( pev, HUD_PRINTCONSOLE, "usage (sv_cheats 1): tf_dev_setpos <x> <y> <z> [yaw]\n" );
+		else
+		{
+			UTIL_SetOrigin( GetClassPtr((CBasePlayer *)pev ), Vector( (float)atof( CMD_ARGV( 1 )), (float)atof( CMD_ARGV( 2 )), (float)atof( CMD_ARGV( 3 ))));
+			pev->velocity = g_vecZero;
+			pev->angles = pev->v_angle = Vector( 0.0f, CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 0.0f, 0.0f );
+			pev->fixangle = 1;
+		}
+	}
 	else if ( FStrEq( pcmd, "tf_dev_itemview" ))
 	{
 		// P13p (dev builds only): tf_dev_itemview <weaponId> [distance] [elevationDeg] [yawDeg] puts you (use noclip) at that distance from the weapon lying in the world with that
