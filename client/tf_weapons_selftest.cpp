@@ -51,6 +51,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_shotgun_reload.h"
 #include "weapons/tf_armoury.h"
 #include "weapons/tf_item_push.h"
+#include "weapons/tf_ground_weapon.h"
+#include "tf_ground_fit.h"
+#include "gl_local.h"
+#include "gl_studio.h"
 #include "tf_weapon_data.h"
 #include "filesystem_utils.h"
 #include <string>
@@ -743,35 +747,11 @@ static void TestBoxFate( void )
 	Check( !strcmp( tf_loadout::BoxFateName( BoxFate::Show ), "show" ) && !strcmp( tf_loadout::BoxFateName( BoxFate::RemoveMapBox ), "remove-map-box" )
 		&& !strcmp( tf_loadout::BoxFateName( BoxFate::DiscardAmmo ), "discard-ammo" ) && !strcmp( tf_loadout::BoxFateName( BoxFate::RemoveEmpty ), "remove-empty" )
 		&& !strcmp( tf_loadout::BoxFateName( (BoxFate)99 ), "" ), "BoxFateName for each fate and \"\" for 99" );
-	// every TF weapon has a world model path, so SetModelOfContents always has a model for them
+	// P13p: the world model of a weapon is its p_ model (GetWorldModel), so every registry row must have one
 	bool models = tf_weapon_registry::Count() >= 2;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
-	{
-		const char *code = tf_weapon_registry::At( i ).code;
-		if( !strcmp( code, HKUSP_CODE ))
-			models = models && sizeof( TF_WEAPON_MODEL( HKUSP_CODE, "w" )) > 1;
-		else if( !strcmp( code, COLTPYTHON_CODE ))
-			models = models && sizeof( TF_WEAPON_MODEL( COLTPYTHON_CODE, "w" )) > 1;
-		else if( !strcmp( code, AWP_CODE ))
-			models = models && sizeof( TF_WEAPON_MODEL( AWP_CODE, "w" )) > 1;	// P11o: extends this existing guard for the AWP; approved by the human 2026-11-29 (a fifth existing-test change beyond OQ-W14)
-		else if( !strcmp( code, M3_CODE ))
-			models = models && sizeof( TF_WEAPON_MODEL( M3_CODE, "w" )) > 1;	// P12d R1: the M3 branch of this guard; approved by the main session under the human standing instruction 2026-11-29
-		else if( !strcmp( code, FAMASG2_CODE ))
-			models = models && sizeof( TF_WEAPON_MODEL( FAMASG2_CODE, "w" )) > 1;	// P12o-B (approved, D 8.1 row 8): the FAMAS branch of this guard
-		else if( !strcmp( code, AUGA2_CODE ))
-			models = models && sizeof( TF_WEAPON_MODEL( AUGA2_CODE, "w" )) > 1;	// P12r (approved, D 8.1 row 3): the AUG A2 branch of this guard
-		else if( !strcmp( code, AR10_CODE ))
-			models = models && sizeof( TF_WEAPON_MODEL( AR10_CODE, "w" )) > 1;	// P12s (approved, D 8.1 row 3): the AR-10 branch of this guard
-		else if( !strcmp( code, MP7_CODE ))
-			models = models && sizeof( TF_WEAPON_MODEL( MP7_CODE, "w" )) > 1;	// P13b (NOT in D 8.1, flagged in the PR): the MP7 branch of this guard
-		else if( !strcmp( code, P90_CODE ))
-			models = models && sizeof( TF_WEAPON_MODEL( P90_CODE, "w" )) > 1;	// P13c (NOT in D 8.1, flagged in the PR): the P90 branch of this guard
-		else if( !strcmp( code, DRAGUNOV_CODE ))
-			models = models && sizeof( TF_WEAPON_MODEL( DRAGUNOV_CODE, "w" )) > 1;	// P13d (NOT in D 8.1, flagged in the PR): the Dragunov branch of this guard
-		else
-			models = false;	// a new weapon must be added here
-	}
-	Check( models, "every registry weapon has a world model path" );
+		models = models && tf_weapon_registry::At( i ).playerModel && strlen( tf_weapon_registry::At( i ).playerModel ) > 1;
+	Check( models, "every registry weapon has a world model (its p_ model, P13p)" );
 }
 
 // ---- P12o-B: the FAMAS G2 (constants, registry, 5.56 NATO, bullets, armoury item 20) ----
@@ -841,7 +821,7 @@ static void TestFamasG2( void )
 	// armoury item 20
 	using namespace tf_armoury;
 	const ItemMap *f = Find( 20 );
-	Check( f && !strcmp( f->classname, "weapon_famasg2" ) && !strcmp( f->worldModel, TF_WEAPON_MODEL( FAMASG2_CODE, "w" )) && !strcmp( f->csName, "FAMAS" ), "armoury: Find( 20 ) -> weapon_famasg2, its w_ model, FAMAS" );
+	Check( f && !strcmp( f->classname, "weapon_famasg2" ) && !strcmp( tf_armoury::ModelFor( *f ), FAMASG2_P_MODEL) && !strcmp( f->csName, "FAMAS" ), "armoury: Find( 20 ) -> weapon_famasg2, its p_ model, FAMAS" );
 	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
 	Check( r == e && Find( 19 ) == NULL && Find( 30 ) == NULL, "armoury: item 20 links to the registry row; 19 and 30 stay unmapped" );	// P12s (approved, D 8.1 row 4): item 21 is the AR-10 (checked in TestAR10)
 	Check( tf_armoury::Count() == 10 && tf_armoury::At( 4 ).item == 20 && kQuantity == 1, "armoury: item 20 keeps index 4; quantity 1 (the count key is ignored)" );	// P12r / P12s (approved, D 8.1 row 4): items 7 and 21 are appended
@@ -905,7 +885,7 @@ static void TestAugA2( void )
 	// armoury item 7
 	using namespace tf_armoury;
 	const ItemMap *f = Find( 7 );
-	Check( f && !strcmp( f->classname, "weapon_auga2" ) && !strcmp( f->worldModel, TF_WEAPON_MODEL( AUGA2_CODE, "w" )) && !strcmp( f->csName, "AUG" ) && f == &tf_armoury::At( 5 ),
+	Check( f && !strcmp( f->classname, "weapon_auga2" ) && !strcmp( tf_armoury::ModelFor( *f ), AUGA2_P_MODEL) && !strcmp( f->csName, "AUG" ) && f == &tf_armoury::At( 5 ),
 		"armoury: Find( 7 ) -> weapon_auga2, its w_ model, AUG, the last row (At( 5 ))" );
 	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
 	Check( r == e && Find( 6 ) == NULL && Find( 8 ) == NULL, "armoury: item 7 links to the registry row; 6 and 8 stay unmapped" );
@@ -981,7 +961,7 @@ static void TestAR10( void )
 	// armoury item 21
 	using namespace tf_armoury;
 	const ItemMap *f = Find( 21 );
-	Check( f && !strcmp( f->classname, "weapon_ar10" ) && !strcmp( f->worldModel, TF_WEAPON_MODEL( AR10_CODE, "w" )) && !strcmp( f->csName, "SG550" ) && f == &tf_armoury::At( 6 ),
+	Check( f && !strcmp( f->classname, "weapon_ar10" ) && !strcmp( tf_armoury::ModelFor( *f ), AR10_P_MODEL) && !strcmp( f->csName, "SG550" ) && f == &tf_armoury::At( 6 ),
 		"armoury: Find( 21 ) -> weapon_ar10, its w_ model, SG550, the last row (At( 6 ))" );
 	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
 	Check( r == e && Find( 22 ) == NULL, "armoury: item 21 links to the registry row; 22 stays unmapped" );
@@ -1068,7 +1048,7 @@ static void TestMP7( void )
 	// armoury item 0
 	using namespace tf_armoury;
 	const ItemMap *f = Find( 0 );
-	Check( f && !strcmp( f->classname, "weapon_mp7" ) && !strcmp( f->worldModel, TF_WEAPON_MODEL( MP7_CODE, "w" )) && !strcmp( f->csName, "MP5 Navy" ) && f == &tf_armoury::At( 7 ),
+	Check( f && !strcmp( f->classname, "weapon_mp7" ) && !strcmp( tf_armoury::ModelFor( *f ), MP7_P_MODEL) && !strcmp( f->csName, "MP5 Navy" ) && f == &tf_armoury::At( 7 ),
 		"armoury: Find( 0 ) -> weapon_mp7, its w_ model, MP5 Navy, the last row (At( 7 ))" );
 	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
 	Check( r == e && Find( 1 ) == NULL && Find( 3 ) == NULL, "armoury: item 0 links to the registry row; 1 and 3 stay unmapped" );
@@ -1148,7 +1128,7 @@ static void TestP90( void )
 	// armoury item 2
 	using namespace tf_armoury;
 	const ItemMap *f = Find( 2 );
-	Check( f && !strcmp( f->classname, "weapon_p90" ) && !strcmp( f->worldModel, TF_WEAPON_MODEL( P90_CODE, "w" )) && !strcmp( f->csName, "P90" ) && f == &tf_armoury::At( 8 ),
+	Check( f && !strcmp( f->classname, "weapon_p90" ) && !strcmp( tf_armoury::ModelFor( *f ), P90_P_MODEL) && !strcmp( f->csName, "P90" ) && f == &tf_armoury::At( 8 ),
 		"armoury: Find( 2 ) -> weapon_p90, its w_ model, P90, the last row (At( 8 ))" );
 	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
 	Check( r == e && Find( 1 ) == NULL && Find( 3 ) == NULL, "armoury: item 2 links to the registry row; 1 and 3 stay unmapped" );
@@ -1234,7 +1214,7 @@ static void TestDragunov( void )
 	// armoury item 9
 	using namespace tf_armoury;
 	const ItemMap *f = Find( 9 );
-	Check( f && !strcmp( f->classname, "weapon_dragunov" ) && !strcmp( f->worldModel, TF_WEAPON_MODEL( DRAGUNOV_CODE, "w" )) && !strcmp( f->csName, "G3SG1" ) && f == &tf_armoury::At( 9 ),
+	Check( f && !strcmp( f->classname, "weapon_dragunov" ) && !strcmp( tf_armoury::ModelFor( *f ), DRAGUNOV_P_MODEL) && !strcmp( f->csName, "G3SG1" ) && f == &tf_armoury::At( 9 ),
 		"armoury: Find( 9 ) -> weapon_dragunov, its w_ model, G3SG1, the last row (At( 9 ))" );
 	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
 	Check( r == e && Find( 8 ) == NULL, "armoury: item 9 links to the registry row; 8 stays unmapped" );
@@ -1935,9 +1915,9 @@ static void TestArmoury( void )
 	const ItemMap *a = Find( 10 ), *m = Find( 11 ), *u = Find( 25 ), *c = Find( 29 );
 	Check( a && !strcmp( a->classname, "weapon_awp" ) && m && !strcmp( m->classname, "weapon_m3" ) && u && !strcmp( u->classname, "weapon_hkusp" )
 		&& c && !strcmp( c->classname, "weapon_coltpython" ), "Find: 10 awp, 11 m3, 25 hkusp, 29 coltpython" );
-	Check( a && !strcmp( a->worldModel, TF_WEAPON_MODEL( AWP_CODE, "w" )) && m && !strcmp( m->worldModel, TF_WEAPON_MODEL( M3_CODE, "w" ))
-		&& u && !strcmp( u->worldModel, TF_WEAPON_MODEL( HKUSP_CODE, "w" )) && c && !strcmp( c->worldModel, TF_WEAPON_MODEL( COLTPYTHON_CODE, "w" )),
-		"Find: world models are the weapons' own w_ models" );
+	Check( a && !strcmp( tf_armoury::ModelFor( *a ), AWP_P_MODEL) && m && !strcmp( tf_armoury::ModelFor( *m ), M3_P_MODEL)
+		&& u && !strcmp( tf_armoury::ModelFor( *u ), HKUSP_P_MODEL) && c && !strcmp( tf_armoury::ModelFor( *c ), COLTPYTHON_P_MODEL),
+		"Find: world models are the weapons' own p_ models (P13p)" );
 	bool others = true;
 	for( int i = -1; i <= 40; i++ )
 		if( i != 0 && i != 2 && i != 9 && i != 10 && i != 11 && i != 25 && i != 29 && i != 20 && i != 7 && i != 21 && Find( i ))	/* P13b (approved, D 8.1 row 3): item 0 is the MP7 */	/* P12o-B: item 20 is the FAMAS (the same row-7 change; not listed in D 8.1, flagged in the PR) */
@@ -2497,6 +2477,311 @@ static void TestItemPush( void )
 	Check( PushNear( pu.velocity.x, 112.5f ) && PushNear( SlideDistance( pu.velocity.x ), 20.6f, 0.1f ), "P13o defaults: 3 M3 pellets push 112.5 u/s and slide about 20.6 u" );
 }
 
+// P13p: the p_ model is the world model: a weapon lying in the world is drawn with its p_ model and a per-weapon ground row
+static void TestGroundTag( void )
+{
+	using namespace tf_ground_weapon;
+	static_assert( tf_ground_weapon::kMaxId == tf_back_weapon::kMaxId, "P13p: the tag and the back weapon share the weapon id range" );
+	Check( MakeTag( 0 ) == 0 && MakeTag( 1 ) == ( kTagBit | 1 ) && MakeTag( 31 ) == ( kTagBit | 31 ) && MakeTag( 32 ) == 0 && MakeTag( -1 ) == 0, "P13p MakeTag: 0, 1, 31 and out of range (32, -1)" );
+	bool round = true;
+	for( int id = 1; id <= kMaxId; id++ )
+		round = round && IsTag( MakeTag( id )) && TagWeaponId( MakeTag( id )) == id;
+	Check( round, "P13p tag: IsTag and TagWeaponId round trip for ids 1..31" );
+	Check( !IsTag( 0 ) && !IsTag( kTagBit ) && !IsTag( 5 ) && TagWeaponId( 0 ) == 0 && TagWeaponId( kTagBit ) == 0 && TagWeaponId( 7 ) == 0, "P13p tag: 0, the bare bit and an untagged value (a spectator target) are not tags" );
+	Check( MakeTag( kMaxId ) < ( 1 << kMinIuser2Bits ), "P13p tag: the largest tag fits the width the delta needs" );
+	std::vector<uint8_t> buf;
+	if( !fs::LoadFileToBuffer( "delta.lst", buf ) || buf.empty())
+	{
+		gEngfuncs.Con_Printf( "SKIP P13p delta: delta.lst is not readable\n" );
+		return;
+	}
+	const tf_net_models::FieldInfo f = tf_net_models::FindField( (const char *)buf.data(), buf.size(), "entity_state_t", "iuser2" );
+	Check( f.status == tf_net_models::FieldStatus::Ok && !f.isSigned && f.bits >= kMinIuser2Bits, "P13p tag: entity_state_t iuser2 in delta.lst is unsigned and wide enough for the tag" );
+}
+
+static void TestGroundDecide( void )
+{
+	using namespace tf_ground_weapon;
+	const int tag = MakeTag( 10 );
+	Check( Decide( 0, true, true, false ) == Source::None && Decide( 5, true, true, true ) == Source::None, "P13p Decide: no tag -> None, whatever else" );
+	Check( Decide( tag, false, true, true ) == Source::None, "P13p Decide: a tag on a model that is not a studio model -> None" );
+	Check( Decide( tag, true, true, true ) == Source::Dev && Decide( tag, true, false, true ) == Source::Dev, "P13p Decide: a dev override wins" );
+	Check( Decide( tag, true, true, false ) == Source::File, "P13p Decide: an own row -> File" );
+	Check( Decide( tag, true, false, false ) == Source::Auto, "P13p Decide: no own row -> Auto" );
+	Check( !strcmp( SourceName( Source::None ), "none" ) && !strcmp( SourceName( Source::File ), "file" ) && !strcmp( SourceName( Source::Auto ), "auto" ) && !strcmp( SourceName( Source::Dev ), "dev" )
+		&& !*SourceName( (Source)9 ), "P13p SourceName: each source and an empty name out of range" );
+}
+
+static void TestGroundParse( void )
+{
+	using namespace tf_weapon_data;
+	GroundData g;
+	auto parse = [&]( const char *json, const char *cls = "weapon_x" ) { return ParseGround( json, strlen( json ), cls, g ); };
+	ParseResult r = parse( "{\"version\":1,\"class\":\"weapon_x\",\"backWeapon\":{},\"ground\":{\"origin\":[1.5,-2,3],\"angles\":[10,20,-30]}}" );
+	Check( r.ok && g.hasGround && g.origin[0] == 1.5f && g.origin[1] == -2.0f && g.angles[2] == -30.0f, "P13p ParseGround: a valid ground row (other keys ignored)" );
+	r = parse( "{\"version\":1,\"class\":\"weapon_x\",\"backWeapon\":{\"slots\":[]}}" );
+	Check( r.ok && !g.hasGround, "P13p ParseGround: valid without a ground row (hasGround false)" );
+	r = parse( "{\"version\":1,\"class\":\"WEAPON_X\",\"ground\":{\"origin\":[0,0,0],\"angles\":[0,0,0]}}" );
+	Check( r.ok && g.hasGround, "P13p ParseGround: a file with only version, class and ground (a pistol); the class compares without case" );
+	r = parse( "{\"version\":1,\"class\":\"weapon_y\",\"ground\":{\"origin\":[0,0,0],\"angles\":[0,0,0]}}" );
+	Check( !r.ok && strstr( r.error, "class mismatch" ), "P13p ParseGround: a class mismatch" );
+	r = parse( "not json" );
+	Check( !r.ok && strstr( r.error, "not JSON" ), "P13p ParseGround: not JSON" );
+	r = ParseGround( nullptr, 0, "weapon_x", g );
+	Check( !r.ok && strstr( r.error, "empty" ), "P13p ParseGround: an empty file" );
+	r = parse( "[1]" );
+	Check( !r.ok && strstr( r.error, "not an object" ), "P13p ParseGround: the top level is not an object" );
+	r = parse( "{\"class\":\"weapon_x\"}" );
+	Check( !r.ok && strstr( r.error, "no version" ), "P13p ParseGround: no version" );
+	r = parse( "{\"version\":0,\"class\":\"weapon_x\"}" );
+	Check( !r.ok && strstr( r.error, "bad version" ), "P13p ParseGround: version 0" );
+	r = parse( "{\"version\":1}" );
+	Check( !r.ok && strstr( r.error, "no class" ), "P13p ParseGround: no class" );
+	r = parse( "{\"version\":1,\"class\":\"weapon_x\",\"ground\":5}" );
+	Check( !r.ok && strstr( r.error, "ground is not an object" ), "P13p ParseGround: ground is not an object" );
+	r = parse( "{\"version\":1,\"class\":\"weapon_x\",\"ground\":{\"origin\":[1,2],\"angles\":[0,0,0]}}" );
+	Check( !r.ok && strstr( r.error, "ground bad origin" ), "P13p ParseGround: an origin with 2 numbers" );
+	r = parse( "{\"version\":1,\"class\":\"weapon_x\",\"ground\":{\"origin\":[1,\"a\",3],\"angles\":[0,0,0]}}" );
+	Check( !r.ok && strstr( r.error, "ground bad origin" ), "P13p ParseGround: an origin with a string" );
+	r = parse( "{\"version\":1,\"class\":\"weapon_x\",\"ground\":{\"origin\":[1,2,201],\"angles\":[0,0,0]}}" );
+	Check( !r.ok && strstr( r.error, "ground bad origin" ), "P13p ParseGround: an origin of 201 (limit 200)" );
+	r = parse( "{\"version\":1,\"class\":\"weapon_x\",\"ground\":{\"origin\":[1,2,3]}}" );
+	Check( !r.ok && strstr( r.error, "ground bad angles" ), "P13p ParseGround: no angles" );
+	r = parse( "{\"version\":1,\"class\":\"weapon_x\",\"ground\":{\"origin\":[1,2,3],\"angles\":[0,361,0]}}" );
+	Check( !r.ok && strstr( r.error, "ground bad angles" ), "P13p ParseGround: an angle of 361 (limit 360)" );
+	r = parse( "{\"version\":2,\"class\":\"weapon_x\",\"ground\":{\"origin\":[1,2,3],\"angles\":[0,0,0]}}" );
+	Check( r.ok && r.newerVersion && g.hasGround, "P13p ParseGround: a newer version is read and flagged" );
+}
+
+static void TestGroundRows( void )
+{
+	using namespace tf_ground_weapon;
+	const Row save[2] = { { 10, { 1, 2, 3 }, { 4, 5, 6 } }, { 29, { 7, 8, 9 }, { 10, 11, 12 } } };
+	// keep the loaded table: the real rows come back at the end
+	Row rows[kMaxId + 1];
+	int n = 0;
+	for( int id = 1; id <= kMaxId; id++ )
+		if( const Row *r = RowFor( id )) rows[n++] = *r;
+	const Row set[4] = { { 0, { 1, 1, 1 }, { 0, 0, 0 } }, { 5, { 2, 3, 4 }, { 5, 6, 7 } }, { 32, { 9, 9, 9 }, { 0, 0, 0 } }, { 7, { 8, 8, 8 }, { 1, 2, 3 } } };
+	SetLoadedRows( set, 4 );
+	Check( HasOwnRow( 5 ) && HasOwnRow( 7 ) && !HasOwnRow( 0 ) && !HasOwnRow( 32 ) && !HasOwnRow( 6 ), "P13p SetLoadedRows: ids 5 and 7 are loaded, 0 and 32 are ignored" );
+	const Row *r5 = RowFor( 5 );
+	Check( r5 && r5->origin[0] == 2.0f && r5->angles[2] == 7.0f && !RowFor( 6 ) && !RowFor( 0 ) && !RowFor( 99 ), "P13p RowFor: the row of a loaded id; nullptr for a missing, 0 and out of range id" );
+	SetLoadedRows( save, 2 );
+	Check( HasOwnRow( 10 ) && HasOwnRow( 29 ) && !HasOwnRow( 5 ) && !HasOwnRow( 7 ), "P13p SetLoadedRows: replaces the table" );
+	SetLoadedRows( nullptr, 0 );
+	Check( !HasOwnRow( 10 ), "P13p SetLoadedRows: an empty table clears every row" );
+	SetLoadedRows( rows, n );
+}
+
+// the 8 corners of a box (a stand in for a mesh)
+static int BoxCorners( float x0, float x1, float y0, float y1, float z0, float z1, float *out )
+{
+	int n = 0;
+	for( int i = 0; i < 8; i++ )
+	{
+		out[n * 3] = ( i & 1 ) ? x1 : x0;
+		out[n * 3 + 1] = ( i & 2 ) ? y1 : y0;
+		out[n * 3 + 2] = ( i & 4 ) ? z1 : z0;
+		n++;
+	}
+	return n;
+}
+
+static void TestGroundFit( void )
+{
+	float v[8 * 3];
+	// a 40 x 4 x 4 gun along y, at hand height (0, -40, 55), the muzzle end at y = -20
+	int n = BoxCorners( -2, 2, -60, -20, 53, 57, v );
+	tf_back_fit::WeaponAxes ax;
+	ax.l = Vector( 0, 1, 0 ); ax.w = Vector( 1, 0, 0 ); ax.t = Vector( 0, 0, -1 );
+	ax.lMin = -60; ax.lMax = -20; ax.wMin = -2; ax.wMax = 2; ax.tMin = -57; ax.tMax = -53; ax.valid = true;
+	tf_ground_weapon::Row row = tf_ground_fit::RowFromAxes( 7, ax, 0.0f );
+	Vector mn, mx;
+	tf_ground_fit::PlacedBounds( v, n, row, mn, mx );
+	const Vector c = ( mn + mx ) * 0.5f;
+	Check( row.weaponId == 7 && fabsf( c.x ) < 0.01f && fabsf( c.y ) < 0.01f, "P13p RowFromAxes: a gun along y comes out centred in x and y" );
+	Check( fabsf( mn.z ) < 0.01f && fabsf( mx.z - mn.z - 4.0f ) < 0.01f, "P13p RowFromAxes: the lowest point is on the floor (gap 0) and the thin extent is along z" );
+	Check( fabsf(( mx.y - mn.y ) - 40.0f ) < 0.01f && fabsf(( mx.x - mn.x ) - 4.0f ) < 0.01f, "P13p RowFromAxes: the long extent is along y" );
+	const matrix3x4 m( Vector( row.origin[0], row.origin[1], row.origin[2] ), Vector( row.angles[0], row.angles[1], row.angles[2] ), Vector( 1, 1, 1 ));
+	Check( m.VectorTransform( Vector( 0, -20, 55 )).y > m.VectorTransform( Vector( 0, -60, 55 )).y, "P13p RowFromAxes: the muzzle end is at +y" );
+	tf_ground_weapon::Row lifted = tf_ground_fit::RowFromAxes( 7, ax, 1.5f );
+	tf_ground_fit::PlacedBounds( v, n, lifted, mn, mx );
+	Check( fabsf( mn.z - 1.5f ) < 0.01f, "P13p RowFromAxes: the gap raises the lowest point" );
+	// a gun along x at (40, 0, 46): l = +x, w = +y, t = l x w = +z
+	n = BoxCorners( 20, 60, -3, 3, 44, 48, v );
+	ax.l = Vector( 1, 0, 0 ); ax.w = Vector( 0, 1, 0 ); ax.t = Vector( 0, 0, 1 );
+	ax.lMin = 20; ax.lMax = 60; ax.wMin = -3; ax.wMax = 3; ax.tMin = 44; ax.tMax = 48;
+	row = tf_ground_fit::RowFromAxes( 9, ax, 0.0f );
+	tf_ground_fit::PlacedBounds( v, n, row, mn, mx );
+	const Vector c2 = ( mn + mx ) * 0.5f;
+	Check( fabsf( c2.x ) < 0.01f && fabsf( c2.y ) < 0.01f && fabsf( mn.z ) < 0.01f && fabsf(( mx.y - mn.y ) - 40.0f ) < 0.01f && fabsf(( mx.x - mn.x ) - 6.0f ) < 0.01f,
+		"P13p RowFromAxes: a gun along x is turned to lie along y, centred, on the floor" );
+	const matrix3x4 m2( Vector( row.origin[0], row.origin[1], row.origin[2] ), Vector( row.angles[0], row.angles[1], row.angles[2] ), Vector( 1, 1, 1 ));
+	Check( m2.VectorTransform( Vector( 60, 0, 46 )).y > m2.VectorTransform( Vector( 20, 0, 46 )).y, "P13p RowFromAxes: the muzzle end (the long axis direction) is at +y for a gun along x too" );
+	tf_back_fit::WeaponAxes bad = ax;
+	bad.valid = false;
+	const tf_ground_weapon::Row zero = tf_ground_fit::RowFromAxes( 3, bad, 0.0f );
+	Check( zero.weaponId == 3 && zero.origin[0] == 0.0f && zero.angles[1] == 0.0f, "P13p RowFromAxes: invalid axes give the identity row" );
+	// the same twice: deterministic
+	const tf_ground_weapon::Row again = tf_ground_fit::RowFromAxes( 9, ax, 0.0f );
+	Check( again.origin[0] == row.origin[0] && again.angles[2] == row.angles[2], "P13p RowFromAxes: deterministic" );
+	float angs[3];
+	tf_ground_fit::MatrixAngles( matrix3x4( Vector( 0, 0, 0 ), Vector( 10, 20, 30 ), Vector( 1, 1, 1 )), angs );
+	Check( fabsf( angs[0] - 10.0f ) < 0.01f && fabsf( angs[1] - 20.0f ) < 0.01f && fabsf( angs[2] - 30.0f ) < 0.01f, "P13p MatrixAngles: the inverse of the matrix3x4( origin, angles ) constructor" );
+}
+
+static void TestGroundModelSingleSource( void )
+{
+	bool same = tf_armoury::Count() >= 10, noW = true, hasP = true;
+	for( int i = 0; i < tf_armoury::Count(); i++ )
+	{
+		const tf_armoury::ItemMap &m = tf_armoury::At( i );
+		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( m.classname );
+		const char *model = tf_armoury::ModelFor( m );
+		same = same && e && model && e->playerModel && !strcmp( model, e->playerModel );
+		noW = noW && model && !strstr( model, "/w_" );
+		hasP = hasP && model && strstr( model, "/p_" );
+	}
+	Check( same && noW && hasP, "P13p armoury: ModelFor is the registry row's p_ model for every item (no w_ path)" );
+	bool rows = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const char *pm = tf_weapon_registry::At( i ).playerModel;
+		rows = rows && pm && strstr( pm, "/p_" ) && !strstr( pm, "/w_" );
+	}
+	Check( rows, "P13p registry: every row has a p_ model path and no w_ path" );
+	Check( !strcmp( tf_armoury::ModelFor( *tf_armoury::Find( 10 )), AWP_P_MODEL ) && !strcmp( tf_armoury::ModelFor( *tf_armoury::Find( 25 )), HKUSP_P_MODEL ), "P13p armoury: the AWP and the USP use their header's <W>_P_MODEL" );
+}
+
+static void TestGroundDataFiles( void )
+{
+	char summary[200];
+	const int problems = tf_weapon_data::LoadAllGround( false, summary, sizeof( summary ));
+	Check( problems == 0, "P13p the installed data/weapons files all hold a ground row (LoadAllGround: 0 problems)" );
+	bool own = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+		own = own && tf_ground_weapon::HasOwnRow( tf_weapon_registry::At( i ).weaponId );
+#ifdef TF_DEV_TESTS
+	own = own && tf_ground_weapon::HasOwnRow( WEAPON_TF_DEVPRIMARY );
+#endif
+	Check( own, "P13p every registry weapon (pistols too) and the dev primary has its own ground row" );
+	// a missing file: the warning, no row; a bad reload keeps the previous row; then the file is put back
+	std::vector<uint8_t> orig;
+	const char *rel = "data/weapons/weapon_coltpython.json";
+	if( !fs::LoadFileToBuffer( rel, orig ) || orig.empty())
+	{
+		gEngfuncs.Con_Printf( "SKIP P13p missing-file check: %s is not readable\n", rel );
+		return;
+	}
+	void ( *saved )( const char *, ... ) = gEngfuncs.Con_Printf;
+	fs::RemoveFile( rel );
+	gEngfuncs.Con_Printf = CaptureDataPrintf;
+	g_dataCapture[0] = 0;
+	const int p1 = tf_weapon_data::LoadAllGround( false, nullptr, 0 );
+	gEngfuncs.Con_Printf = saved;
+	Check( p1 == 1 && !tf_ground_weapon::HasOwnRow( WEAPON_COLTPYTHON ) && strstr( g_dataCapture, "weapon_coltpython.json: missing" ) && strstr( g_dataCapture, "lies on the ground with the automatic row" ),
+		"P13p a missing ground file warns (missing, automatic row) and leaves no row" );
+	const char *bad = "{ not json";
+	fs::File f;
+	bool wrote = f.Open( rel, "w" );
+	if( wrote ) { f.Write( (void *)bad, (int32_t)strlen( bad )); f.Close(); }
+	// the previous rows are gone (the reload above had no row for the Colt): load the good file first, then break it
+	if( wrote && f.Open( rel, "w" )) { f.Write( (void *)orig.data(), (int32_t)orig.size()); f.Close(); }
+	tf_weapon_data::LoadAllGround( false, nullptr, 0 );
+	const bool had = tf_ground_weapon::HasOwnRow( WEAPON_COLTPYTHON );
+	if( f.Open( rel, "w" )) { f.Write( (void *)bad, (int32_t)strlen( bad )); f.Close(); }
+	gEngfuncs.Con_Printf = CaptureDataPrintf;
+	g_dataCapture[0] = 0;
+	const int p2 = tf_weapon_data::LoadAllGround( true, nullptr, 0 );
+	gEngfuncs.Con_Printf = saved;
+	Check( had && p2 == 1 && tf_ground_weapon::HasOwnRow( WEAPON_COLTPYTHON ) && strstr( g_dataCapture, "keeps its previous row" ), "P13p a bad reload keeps the previous ground row" );
+	if( f.Open( rel, "w" )) { f.Write( (void *)orig.data(), (int32_t)orig.size()); f.Close(); }
+	Check( tf_weapon_data::LoadAllGround( true, nullptr, 0 ) == 0 && tf_ground_weapon::HasOwnRow( WEAPON_COLTPYTHON ), "P13p the restored file loads again with no problem" );
+#ifdef TF_DEV_TESTS
+	// SaveGroundRow: the other keys of a file stay
+	const char *orig2 = "{\n  \"version\": 1,\n  \"class\": \"weapon_p13p_save\",\n  \"damage\": { \"base\": 42 },\n  \"backWeapon\": { \"slots\": [ { \"slot\": 0, \"origin\": [1, 2, 3], \"angles\": [4, 5, 6] } ] }\n}\n";
+	bool ok = f.Open( "data/weapons/weapon_p13p_save.json", "w" );
+	if( ok ) { f.Write( (void *)orig2, (int32_t)strlen( orig2 )); f.Close(); }
+	tf_ground_weapon::Row row = { 0, { 11.1f, -22.2f, 33.3f }, { -44.4f, 155.5f, 66.6f } };
+	char path[260];
+	ok = ok && tf_weapon_data::SaveGroundRow( "weapon_p13p_save", row, path, sizeof( path ));
+	std::vector<uint8_t> buf;
+	ok = ok && fs::LoadFileToBuffer( "data/weapons/weapon_p13p_save.json", buf );
+	tf_weapon_data::GroundData g;
+	const tf_weapon_data::ParseResult pr = ok ? tf_weapon_data::ParseGround( (const char *)buf.data(), buf.size(), "weapon_p13p_save", g ) : tf_weapon_data::ParseResult();
+	const std::string text( (const char *)buf.data(), buf.size());
+	Check( ok && pr.ok && g.hasGround && g.origin[0] == 11.1f && g.angles[1] == 155.5f && text.find( "\"base\": 42" ) != std::string::npos && text.find( "\"backWeapon\"" ) != std::string::npos,
+		"P13p SaveGroundRow: the saved ground row parses back and the other keys stay" );
+	fs::RemoveFile( "data/weapons/weapon_p13p_save.json" );
+#endif
+}
+
+// in a map: the client's model list holds every p_ model and no weapon w_ model
+static void TestGroundPrecache( void )
+{
+	if( !IEngineStudio.GetModelByIndex( 1 ))
+	{
+		gEngfuncs.Con_Printf( "SKIP P13p precache: not in a map\n" );
+		return;
+	}
+	bool found[32] = {};
+	bool anyW = false;
+	int count = 0;
+	for( int i = 1; i < 4096; i++ )
+	{
+		model_t *mod = IEngineStudio.GetModelByIndex( i );
+		if( !mod ) continue;
+		count++;
+		if( strstr( mod->name, "models/weapons/" ) && strstr( mod->name, "/w_" ))
+		{
+			anyW = true;
+			gEngfuncs.Con_Printf( "P13p precache: %s is still precached\n", mod->name );
+		}
+		for( int r = 0; r < tf_weapon_registry::Count(); r++ )
+			if( !strcmp( mod->name, tf_weapon_registry::At( r ).playerModel )) found[r] = true;
+	}
+	bool all = count > 0;
+	for( int r = 0; r < tf_weapon_registry::Count(); r++ )
+		all = all && found[r];
+	Check( all, "P13p precache: the client's model list holds the p_ model of every registry weapon" );
+	Check( !anyW, "P13p precache: no weapon w_ model is precached (models/weapons/<code>/w_<code>.mdl)" );
+}
+
+// in a map (a sanity net only: the rows are judged on screenshots): each p_ model, posed in sequence 0 and placed by its file row, lies near the origin on the floor
+static void TestGroundPlacedMeshes( void )
+{
+	static matrix3x4 wb[MAXSTUDIOBONES];
+	static float own[40000 * 3];
+	bool anyModel = false;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		int idx = 0;
+		model_t *mod = gEngfuncs.CL_LoadModel( e.playerModel, &idx );
+		studiohdr_t *hdr = ( mod && idx > 0 ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( mod ) : nullptr;
+		if( !hdr || !g_StudioRenderer.StudioPoseSequence0( mod, wb ))
+		{
+			gEngfuncs.Con_Printf( "SKIP P13p placed mesh %s: %s is not loaded (run it in a map)\n", e.code, e.playerModel );
+			continue;
+		}
+		anyModel = true;
+		const tf_ground_weapon::Row *row = tf_ground_weapon::RowFor( e.weaponId );
+		tf_back_fit::Frame f;
+		f.o = Vector( 0, 0, 0 ); f.x = Vector( 1, 0, 0 ); f.y = Vector( 0, 1, 0 ); f.z = Vector( 0, 0, 1 );
+		const int n = tf_back_fit::SkinFrame( hdr, wb, f, own, 40000 );
+		Vector mn, mx;
+		if( row ) tf_ground_fit::PlacedBounds( own, n, *row, mn, mx );
+		const Vector c = ( mn + mx ) * 0.5f;
+		const bool ok = row && fabsf( c.x ) <= 4.0f && fabsf( c.y ) <= 4.0f && mn.z >= -1.0f && mn.z <= 1.0f && mx.z <= 12.0f;
+		if( row ) gEngfuncs.Con_Printf( "TFGROUND placed %s: centre (%.1f %.1f) low %.1f high %.1f\n", e.code, c.x, c.y, mn.z, mx.z );
+		char msg[160];
+		snprintf( msg, sizeof( msg ), "P13p %s: its p_ model placed by the ground row is centred within 4 u, lowest point within 1 u of the floor, at most 12 u high", e.code );
+		Check( ok, msg );
+	}
+	( void )anyModel;
+}
+
 static void WeaponsSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -2553,6 +2838,15 @@ static void WeaponsSelfTest_f( void )
 	TestWeaponClasses();
 	TestNetExtraRoundTrip();
 	TestItemPush();
+	TestGroundTag();
+	TestGroundDecide();
+	TestGroundParse();
+	TestGroundRows();
+	TestGroundFit();
+	TestGroundModelSingleSource();
+	TestGroundDataFiles();
+	TestGroundPrecache();
+	TestGroundPlacedMeshes();
 	TestBackDrawDecision();
 	TestBackOnceFlags();
 	TestBackModelIndexCache();

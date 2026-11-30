@@ -111,7 +111,10 @@ public:
 
 	// P11d: the world (w_) model, saved when the item spawns because it is cleared while carried. Used for the weaponbox
 	string_t m_iszWorldModel;
-	virtual const char *GetWorldModel( void ) { return STRING( m_iszWorldModel ); }
+	// P13p: the p_ model IS the world model (a weapon ships a v_ and a p_ model only); an item without a p_ model keeps the saved one
+	virtual const char *GetWorldModel( void ) { const char *p = PlayerWeaponModel(); return ( p && *p ) ? p : STRING( m_iszWorldModel ); }
+	// P13p: the weapon id tag in pev->iuser2 of an item lying in the world, so the client can place its p_ model on the floor (0 = none)
+	void TF_SetGroundTag( bool on );
 };
 
 // inventory items that 

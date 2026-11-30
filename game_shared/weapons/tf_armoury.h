@@ -18,10 +18,10 @@ struct ItemMap
 {
 	int item;
 	const char *classname;
-	const char *worldModel;
 	const char *csName;
 };
 
+const char *ModelFor( const ItemMap &m );	// P13p: the weapon's p_ model (the registry row's playerModel), the world model of the armoury; nullptr = not in the registry
 const ItemMap *Find( int item );	// nullptr = not a TF item (removed at map load)
 int Count( void );
 const ItemMap &At( int index );

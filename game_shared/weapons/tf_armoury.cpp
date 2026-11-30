@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 #include "weapons/tf_loadout.h"
+#include "weapons/tf_weapon_registry.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -28,19 +29,26 @@ namespace tf_armoury
 namespace
 {
 const ItemMap kItems[] = {
-	{ 10, "weapon_awp",        TF_WEAPON_MODEL( AWP_CODE, "w" ),         "AWP" },
-	{ 11, "weapon_m3",         TF_WEAPON_MODEL( M3_CODE, "w" ),          "M3" },
-	{ 25, "weapon_hkusp",      TF_WEAPON_MODEL( HKUSP_CODE, "w" ),       "USP" },
-	{ 29, "weapon_coltpython", TF_WEAPON_MODEL( COLTPYTHON_CODE, "w" ),  "Desert Eagle" },
-	{ 20, "weapon_famasg2",    TF_WEAPON_MODEL( FAMASG2_CODE, "w" ),     "FAMAS" },	// P12o-B: [RGD] weapons.h:101 ARMOURY_FAMAS (ReGameDLL numbering); appended so At( 0..3 ) keep their indices
-	{ 7, "weapon_auga2",       TF_WEAPON_MODEL( AUGA2_CODE, "w" ),       "AUG" },	// P12r: [RGD] weapons.h:79-88 ARMOURY_AUG = 7 (a retail CS 1.6 item); appended so At( 0..4 ) keep their indices
-	{ 21, "weapon_ar10",       TF_WEAPON_MODEL( AR10_CODE, "w" ),        "SG550" },	// P12s: [RGD] weapons.h:102 ARMOURY_SG550 = 21 (a ReGameDLL addition like the FAMAS 20: retail maps never contain it); appended so At( 0..5 ) keep their indices
-	{ 0, "weapon_mp7",         TF_WEAPON_MODEL( MP7_CODE, "w" ),         "MP5 Navy" },	// P13b: [RGD] weapons.h:81 ARMOURY_MP5NAVY = 0 (a retail CS 1.6 item; an entity with no item key is item 0); appended so At( 0..6 ) keep their indices
-	{ 2, "weapon_p90",         TF_WEAPON_MODEL( P90_CODE, "w" ),         "P90" },	// P13c: [RGD] weapons.h:83 ARMOURY_P90 = 2 (a retail CS 1.6 item); appended so At( 0..7 ) keep their indices
-	{ 9, "weapon_dragunov",    TF_WEAPON_MODEL( DRAGUNOV_CODE, "w" ),    "G3SG1" },	// P13d: [RGD] weapons.h:90 ARMOURY_G3SG1 = 9 (a retail CS 1.6 item; fy_dust_c11 has none, test with tf_dev_armoury 9); appended so At( 0..8 ) keep their indices
+	{ 10, "weapon_awp",        "AWP" },
+	{ 11, "weapon_m3",         "M3" },
+	{ 25, "weapon_hkusp",      "USP" },
+	{ 29, "weapon_coltpython", "Desert Eagle" },
+	{ 20, "weapon_famasg2",    "FAMAS" },	// P12o-B: [RGD] weapons.h:101 ARMOURY_FAMAS (ReGameDLL numbering); appended so At( 0..3 ) keep their indices
+	{ 7, "weapon_auga2",       "AUG" },	// P12r: [RGD] weapons.h:79-88 ARMOURY_AUG = 7 (a retail CS 1.6 item); appended so At( 0..4 ) keep their indices
+	{ 21, "weapon_ar10",       "SG550" },	// P12s: [RGD] weapons.h:102 ARMOURY_SG550 = 21 (a ReGameDLL addition like the FAMAS 20: retail maps never contain it); appended so At( 0..5 ) keep their indices
+	{ 0, "weapon_mp7",         "MP5 Navy" },	// P13b: [RGD] weapons.h:81 ARMOURY_MP5NAVY = 0 (a retail CS 1.6 item; an entity with no item key is item 0); appended so At( 0..6 ) keep their indices
+	{ 2, "weapon_p90",         "P90" },	// P13c: [RGD] weapons.h:83 ARMOURY_P90 = 2 (a retail CS 1.6 item); appended so At( 0..7 ) keep their indices
+	{ 9, "weapon_dragunov",    "G3SG1" },	// P13d: [RGD] weapons.h:90 ARMOURY_G3SG1 = 9 (a retail CS 1.6 item; fy_dust_c11 has none, test with tf_dev_armoury 9); appended so At( 0..8 ) keep their indices
 };
 constexpr int kItemCount = (int)( sizeof( kItems ) / sizeof( kItems[0] ));
 Tally g_mapTally;
+}
+
+// P13p: the one source of the model is the registry row (the weapon header p_ model); the armoury has no path of its own
+const char *ModelFor( const ItemMap &m )
+{
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( m.classname );
+	return e ? e->playerModel : nullptr;
 }
 
 const ItemMap *Find( int item )

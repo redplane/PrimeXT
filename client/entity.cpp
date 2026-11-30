@@ -24,6 +24,7 @@
 #include "exportdef.h"
 #include "tf_delayed_shells.h"
 #include "tf_back_weapon_draw.h"
+#include "tf_ground_weapon_draw.h"
 
 void Game_AddObjects( void );
 
@@ -44,6 +45,7 @@ HUD_AddEntity
 int DLLEXPORT HUD_AddEntity(int type, struct cl_entity_s *ent, const char *modelname)
 {
 	TF_NetModel_LogPlayer( ent );	// P13n
+	TF_GroundWeapon_Prepare( ent );	// P13p: the automatic ground row of a weapon lying in the world
 
 	if( ent->curstate.rendermode == kRenderTransAlpha && ent->model && ent->model->type == mod_brush )
 	{

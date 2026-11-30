@@ -37,6 +37,7 @@
 #include "weapons/tf_carry.h"
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/tf_net_models.h"
+#include "weapons/tf_ground_weapon.h"
 #include "game.h"
 
 extern int gEvilImpulse101;
@@ -478,6 +479,8 @@ void CBasePlayerItem :: FallInit( void )
 	if ( FStringNull( m_iszWorldModel ) && !FStringNull( pev->model ))
 		m_iszWorldModel = pev->model;
 
+	TF_SetGroundTag( true );	// P13p
+
 	pev->movetype = MOVETYPE_TOSS;
 	pev->solid = SOLID_BBOX;
 
@@ -674,8 +677,14 @@ void CBasePlayerItem::Holster( void )
 	m_pPlayer->pev->weaponmodel = 0;
 }
 
+void CBasePlayerItem::TF_SetGroundTag( bool on )
+{
+	pev->iuser2 = on ? tf_ground_weapon::MakeTag( iWeaponID()) : 0;
+}
+
 void CBasePlayerItem::AttachToPlayer ( CBasePlayer *pPlayer )
 {
+	TF_SetGroundTag( false );	// P13p: a carried weapon is not drawn on the floor
 	pev->movetype = MOVETYPE_FOLLOW;
 	pev->solid = SOLID_NOT;
 	pev->aiment = pPlayer->edict();
@@ -1277,6 +1286,7 @@ BOOL CWeaponBox::HasAnyWeapon( void )
 BOOL CWeaponBox::SetModelOfContents( void )
 {
 	const char *szModel = NULL;
+	CBasePlayerItem *pShown = NULL;
 
 	for ( int i = 0 ; i < MAX_ITEM_TYPES && !szModel ; i++ )
 	{
@@ -1286,6 +1296,7 @@ BOOL CWeaponBox::SetModelOfContents( void )
 			if ( szWorld && *szWorld )
 			{
 				szModel = szWorld;
+				pShown = pItem;
 				break;
 			}
 		}
@@ -1300,6 +1311,8 @@ BOOL CWeaponBox::SetModelOfContents( void )
 
 	SET_MODEL( ENT(pev), szModel );
 	UTIL_SetSize( pev, g_vecZero, g_vecZero );
+	pev->iuser2 = tf_ground_weapon::MakeTag( pShown ? pShown->iWeaponID() : 0 );	// P13p: the client places the p_ model on the floor with this weapon's ground row
+	ALERT( at_aiconsole, "TFGROUND box=%d weapon=%d model=%d %s tag=0x%x\n", entindex(), pShown ? pShown->iWeaponID() : 0, pev->modelindex, szModel, pev->iuser2 );
 	return TRUE;
 }
 
@@ -1342,6 +1355,7 @@ BOOL CWeaponBox::PackWeapon( CBasePlayerItem *pWeapon )
 	pWeapon->pev->movetype = MOVETYPE_NONE;
 	pWeapon->pev->solid = SOLID_NOT;
 	pWeapon->pev->effects = EF_NODRAW;
+	pWeapon->TF_SetGroundTag( false );	// P13p: the box shows the first packed weapon
 	pWeapon->pev->modelindex = 0;
 	pWeapon->pev->model = iStringNull;
 	pWeapon->pev->owner = edict();
