@@ -18,6 +18,7 @@
 // this implementation handles the linking of the engine to the DLL
 //
 
+#include "tf_weapon_data.h"
 #include "hud.h"
 #include "utils.h"
 #include "gl_local.h"
@@ -193,6 +194,7 @@ void DLLEXPORT HUD_Init( void )
 	InitInput();
 	gHUD.Init();
 	TF_BackWeapon_Init();	// P13e
+	tf_weapon_data::Init();	// P13l: data/weapons/<class>.json (the back-weapon rows)
 
 	if (g_fRenderInitialized)
 		GL_Init();

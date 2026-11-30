@@ -36,6 +36,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_delayed_shells.cpp"
 	"tf_back_weapon_draw.cpp"
 	"tf_back_fit.cpp"
+	"tf_weapon_data.cpp"
 	"crosshair_math.cpp"
 	"crosshair_selftest.cpp"
 	"tf_accuracy_selftest.cpp"
@@ -186,6 +187,8 @@ if(ENABLE_TRACY_PROFILER)
 endif()
 
 # link dependency libraries
+find_package(RapidJSON CONFIG REQUIRED)
+target_link_libraries(${PROJECT_NAME} PRIVATE rapidjson)
 find_package(imgui CONFIG REQUIRED)
 target_link_libraries(${PROJECT_NAME} PRIVATE imgui::imgui)
 

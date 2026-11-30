@@ -13,7 +13,8 @@
     "client": {
       "description": "Build client library",
       "dependencies": [
-        { "name": "imgui", "version>=": "1.89.9" }
+        { "name": "imgui", "version>=": "1.89.9" },
+        { "name": "rapidjson", "version>=": "2025-02-26#0" }
       ]
     },
     "server": {
