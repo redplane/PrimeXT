@@ -49,6 +49,9 @@ void CHud :: Init( void )
 	m_Train.Init();
 	m_Minimap.Init();
 	m_SpreadDebug.Init();
+#ifdef TF_DEV_TESTS
+	m_TestBuildTag.Init();	// P14e
+#endif
 	m_Crosshair.Init();
 	HUD_FireModeInit();	// P12o
 	tf_binds_version = CVAR_REGISTER( "tf_binds_version", "0", FCVAR_ARCHIVE | FCVAR_CLIENTDLL );
@@ -231,6 +234,9 @@ void CHud :: VidInit( void )
 	m_Train.VidInit();
 	m_Minimap.VidInit();
 	m_SpreadDebug.VidInit();
+#ifdef TF_DEV_TESTS
+	m_TestBuildTag.VidInit();
+#endif
 	m_Crosshair.VidInit();
 	m_SniperScope.VidInit();
 	m_MOTD.VidInit();

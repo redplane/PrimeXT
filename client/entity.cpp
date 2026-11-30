@@ -540,8 +540,8 @@ void TF_MuzzleDebug_Frame( void )
 
 void TF_MuzzleFlash_Init( void )
 {
-	gEngfuncs.pfnRegisterVariable( "tf_muzzle_debug", "0", FCVAR_CLIENTDLL );
 #ifdef TF_DEV_TESTS
+	gEngfuncs.pfnRegisterVariable( "tf_muzzle_debug", "0", FCVAR_CLIENTDLL );	// P14e: test build only; unregistered it reads 0
 	gEngfuncs.pfnRegisterVariable( "tf_dev_muzzle_shot", "0", FCVAR_CLIENTDLL );	// dev: 1 = a screenshot at every first-person flash
 	gEngfuncs.pfnRegisterVariable( "tf_dev_muzzle_life", "0", FCVAR_CLIENTDLL );	// dev: flash life in seconds for screenshots (0 = one frame)
 #endif	// 1 = one TFMUZZLE line per drawn flash

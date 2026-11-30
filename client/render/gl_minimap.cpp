@@ -154,14 +154,18 @@ void CMinimapBaker::Init( void )
 {
 	tf_minimap = CVAR_REGISTER( "tf_minimap", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
 	tf_minimap_texel = CVAR_REGISTER( "tf_minimap_texel", "3", FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
-	tf_minimap_debug = CVAR_REGISTER( "tf_minimap_debug", "0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
+#ifdef TF_DEV_TESTS
+	tf_minimap_debug = CVAR_REGISTER( "tf_minimap_debug", "0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE );	// P14e: test build only (null pointer reads 0)
+#endif
 	tf_minimap_slice_step = CVAR_REGISTER( "tf_minimap_slice_step", "64", FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
 	tf_minimap_slice_above = CVAR_REGISTER( "tf_minimap_slice_above", "56", FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
 	tf_minimap_slice_below = CVAR_REGISTER( "tf_minimap_slice_below", "384", FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
 	tf_minimap_cache = CVAR_REGISTER( "tf_minimap_cache", "6", FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
 
 	gEngfuncs.pfnAddCommand( "tf_minimap_rebake", Minimap_Rebake_f );
-	gEngfuncs.pfnAddCommand( "tf_minimap_dump", Minimap_Dump_f );
+#ifdef TF_DEV_TESTS
+	gEngfuncs.pfnAddCommand( "tf_minimap_dump", Minimap_Dump_f );	// P14e: test build only
+#endif
 }
 
 bool CMinimapBaker::IsAvailable( void ) const

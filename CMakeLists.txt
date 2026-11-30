@@ -20,7 +20,13 @@ set(SERVER_INSTALL_DIR "bin" CACHE STRING "Server library path relative to game 
 set(CLIENT_INSTALL_DIR "bin" CACHE STRING "Client library path relative to game directory")
 set(UTILS_INSTALL_DIR "devkit" CACHE STRING "Utilities path relative to game directory")
 set(SERVER_LIBRARY_NAME "server" CACHE STRING "Library name for Linux/MacOS/Windows")
+option(TF_TEST_BUILD "Tactical Force test game: self-tests, tf_test_*, tf_dev_*, debug tools (P14e)" OFF)
 set(CMAKE_CXX_STANDARD 17)
+
+# P14e: the real game has no test or debug command; the test game defines the macro the code already uses.
+if(TF_TEST_BUILD)
+	add_compile_definitions(TF_DEV_TESTS=1 TF_TEST_BUILD=1)
+endif()
 
 if(BUILD_CLIENT)
 	list(APPEND VCPKG_MANIFEST_FEATURES "client")

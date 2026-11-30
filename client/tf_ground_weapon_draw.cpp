@@ -226,8 +226,8 @@ void PrintCmd_f( void )
 
 void TF_GroundWeapon_Init( void )
 {
-	g_pDebug = gEngfuncs.pfnRegisterVariable( "tf_groundweapon_debug", "0", FCVAR_CLIENTDLL );	// 1 = one TFGROUND draw line per change of a floor item's source
 #ifdef TF_DEV_TESTS
+	g_pDebug = gEngfuncs.pfnRegisterVariable( "tf_groundweapon_debug", "0", FCVAR_CLIENTDLL );	// 1 = one TFGROUND draw line per change of a floor item's source
 	g_pDevId = gEngfuncs.pfnRegisterVariable( "tf_dev_groundweapon_id", "0", FCVAR_CLIENTDLL );
 	g_pDevOfs = gEngfuncs.pfnRegisterVariable( "tf_dev_groundweapon_ofs", "", FCVAR_CLIENTDLL );
 	g_pDevAng = gEngfuncs.pfnRegisterVariable( "tf_dev_groundweapon_ang", "", FCVAR_CLIENTDLL );

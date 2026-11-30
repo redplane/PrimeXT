@@ -543,16 +543,20 @@ bool SaveBackRow( const char *className, const tf_back_weapon::Placement &row, c
 
 namespace
 {
+#ifdef TF_DEV_TESTS
 void ReloadCmd_f( void )
 {
 	LoadAll( true, nullptr, 0 );
 	LoadAllGround( true, nullptr, 0 );
 }
+#endif
 }
 
 void Init( void )
 {
-	gEngfuncs.pfnAddCommand( "tf_weapondata_reload", ReloadCmd_f );
+#ifdef TF_DEV_TESTS
+	gEngfuncs.pfnAddCommand( "tf_weapondata_reload", ReloadCmd_f );	// P14e: test build only
+#endif
 	LoadAll( false, nullptr, 0 );
 	LoadAllGround( false, nullptr, 0 );
 }

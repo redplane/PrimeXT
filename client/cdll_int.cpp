@@ -20,6 +20,7 @@
 
 #include "tf_weapon_data.h"
 #include "hud.h"
+#include "tf_build.h"
 #include "utils.h"
 #include "gl_local.h"
 #include <mathlib.h>
@@ -134,6 +135,8 @@ int Initialize( cl_enginefunc_t *pEnginefuncs, int iVersion )
 		return 0;
 
 	memcpy( &gEngfuncs, pEnginefuncs, sizeof( cl_enginefunc_t ));
+
+	gEngfuncs.Con_Printf( "TFBUILD kind=%s side=client\n", tf_build::KindName() );	// P14e
 
 	// get developer level
 	developer_level = (int)CVAR_GET_FLOAT( "developer" );
