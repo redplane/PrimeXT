@@ -2822,6 +2822,7 @@ static void TestMuzzleFlash( void )
 	Check( smaller, "P13t a pistol flash is smaller than every SMG, shotgun, rifle and sniper flash" );
 	Check( ScaleForWeapon( 0 ) == kUnknownWeaponScale && ScaleForWeapon( 99 ) == kUnknownWeaponScale, "P13t ScaleForWeapon: an unknown id gives the unknown-weapon scale" );
 	Check( Scale( WEAPON_AWP, true ) == ScaleForWeapon( WEAPON_AWP ) && Scale( WEAPON_AWP, false ) == ScaleForWeapon( WEAPON_AWP ) * kThirdPersonFactor, "P13t Scale: the third person factor applies to a non view model flash" );
+	Check( SuppressedZoomed( true, true ) && !SuppressedZoomed( true, false ) && !SuppressedZoomed( false, true ) && !SuppressedZoomed( false, false ), "P13u SuppressedZoomed: only the local view model while zoomed is suppressed (another shooter keeps his flash)" );
 	bool paths = true;
 	for( int i = 0; i < kSpriteCount; i++ ) paths = paths && !strncmp( kSprites[i], "sprites/weapons/muzzleflash", 27 ) && strstr( kSprites[i], ".spr" );
 	Check( paths && kWeaponScales[0].weaponId == 0, "P13t the sprite paths are sprites/weapons/muzzleflashN.spr and the override table is empty" );

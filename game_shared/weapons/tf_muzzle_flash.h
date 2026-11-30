@@ -25,6 +25,8 @@ extern const int kClassScaleCount;
 struct WeaponScale { int weaponId; float scale; };	// a per-weapon override; the sentinel row has weaponId 0
 extern const WeaponScale kWeaponScales[];
 
+// P13u: no first-person muzzle flash (sprite, light, smoke) while the local player is zoomed; other shooters are unaffected
+bool SuppressedZoomed( bool viewModel, bool zoomed );
 int SpriteIndex( int option );				// ( option % 10 ) % kSpriteCount; negative -> 0
 float ScaleForWeapon( int weaponId );			// the override, else the class row of the registry weapon, else kUnknownWeaponScale
 float Scale( int weaponId, bool viewModel );		// ScaleForWeapon, times kThirdPersonFactor when not the view model

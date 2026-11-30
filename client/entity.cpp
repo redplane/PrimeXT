@@ -27,6 +27,7 @@
 #include "tf_ground_weapon_draw.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/tf_muzzle_flash.h"
+#include "hud_sniper_scope.h"
 #include "weapons/tf_weapon_registry.h"
 
 void Game_AddObjects( void );
@@ -348,6 +349,12 @@ void TF_VmFlash_Frame( void )
 {
 	if( !g_vmFlash.active )
 		return;
+	if( TF_ScopeOverlayActive())
+	{
+		g_vmFlash.active = false;	// zoomed while the flash lives: gone
+		R_StudioTrackViewModelTip( false );
+		return;
+	}
 	if( gEngfuncs.GetClientTime() > g_vmFlash.until )
 	{
 		g_vmFlash.active = false;
@@ -555,6 +562,15 @@ void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct
 	int	shell;
 
 //	ALERT( at_console, "Play event: %i, options %s, framecount %i\n", event->event, event->options, tr.realframecount );
+
+	// P13u: the local player is zoomed (any scoped weapon, any zoom level): no first-person flash, light or smoke (the flash would leak into the scope view)
+	if( tf_muzzle_flash::SuppressedZoomed( entity == GET_VIEWMODEL(), TF_ScopeOverlayActive())
+		&& ( event->event == 5001 || event->event == 5011 || event->event == 5021 || event->event == 5031 || event->event == 5007 || event->event == 5008 ))
+	{
+		if( gEngfuncs.pfnGetCvarFloat( "tf_muzzle_debug" ) != 0.0f && event->event != 5007 && event->event != 5008 )
+			ALERT( at_aiconsole, "TFMUZZLE skipped zoomed (event %d)\n", event->event );
+		return;
+	}
 
 	switch( event->event )
 	{
