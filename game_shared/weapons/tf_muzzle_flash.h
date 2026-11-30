@@ -15,7 +15,7 @@ namespace tf_muzzle_flash
 {
 constexpr int kSpriteCount = 3;
 extern const char *const kSprites[kSpriteCount];	// "sprites/weapons/muzzleflash1.spr" .. 3
-constexpr float kLifeSeconds = 0.015f;			// the flash dies at the next frame
+constexpr float kLifeSeconds = 0.045f;			// the flash lasts about 3 frames at 60 fps (P13u: 0.015 s died before the first render at 60 fps or less)
 constexpr float kUnknownWeaponScale = 0.3f;		// a flash whose weapon is unknown
 constexpr float kThirdPersonFactor = 1.0f;		// third person against first person (P13s tunes it)
 

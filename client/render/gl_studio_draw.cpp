@@ -1554,7 +1554,7 @@ void CStudioModelRenderer :: StudioCalcAttachments( matrix3x4 bones[] )
 		m_vmMuzzleRel = Vector( DotProduct( d, GetVForward()), DotProduct( d, GetVRight()), DotProduct( d, GetVUp()));
 		m_vmMuzzleFrame = tr.realframecount;
 		Vector tipPoint;
-		if( gEngfuncs.pfnGetCvarFloat( "tf_muzzle_debug" ) >= 2.0f && StudioViewModelTip( tipPoint ))
+		if(( m_trackTip || gEngfuncs.pfnGetCvarFloat( "tf_muzzle_debug" ) >= 2.0f ) && StudioViewModelTip( tipPoint ))
 		{
 			const Vector dt = tipPoint - GetVieworg();
 			m_vmTipRel = Vector( DotProduct( dt, GetVForward()), DotProduct( dt, GetVRight()), DotProduct( dt, GetVUp()));
