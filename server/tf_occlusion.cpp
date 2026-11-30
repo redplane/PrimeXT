@@ -194,8 +194,8 @@ void TF_Occlusion_RegisterCvars( void )
 	CVAR_REGISTER( &tf_anti_wallhack_peek );
 	CVAR_REGISTER( &tf_anti_wallhack_linger );
 	CVAR_REGISTER( &tf_anti_wallhack_shadows );
-	CVAR_REGISTER( &tf_anti_wallhack_debug );
 #ifdef TF_DEV_TESTS
+	CVAR_REGISTER( &tf_anti_wallhack_debug );	// P14e: test build only (unregistered its value stays 0)
 	g_engfuncs.pfnAddServerCommand( "tf_test_vis", TestVisCmd_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_dynlight", TestDynlightCmd_f );
 #endif

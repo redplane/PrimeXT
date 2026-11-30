@@ -80,7 +80,9 @@ void GameEventUtils::RegisterTracerCvars()
 	g_pTracerLength = gEngfuncs.pfnRegisterVariable( "tf_tracer_length", def, FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
 	Q_snprintf( def, sizeof( def ), "%g", tf_tracer::kTracerSpeed );
 	g_pTracerSpeed = gEngfuncs.pfnRegisterVariable( "tf_tracer_speed", def, FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
-	g_pTracerDebug = gEngfuncs.pfnRegisterVariable( "tf_tracer_debug", "0", FCVAR_CLIENTDLL );
+#ifdef TF_DEV_TESTS
+	g_pTracerDebug = gEngfuncs.pfnRegisterVariable( "tf_tracer_debug", "0", FCVAR_CLIENTDLL );	// P14e: test build only (null pointer reads 0)
+#endif
 }
 
 void GameEventUtils::CreateTracer(int entIndex, bool isLocal, const matrix3x3 &camera, const Vector &eye, const Vector &end, int frequency)

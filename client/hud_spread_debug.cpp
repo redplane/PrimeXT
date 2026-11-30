@@ -31,8 +31,8 @@ static cvar_t *tf_spread_debug = NULL;
 int CHudSpreadDebug::Init( void )
 {
 	HOOK_MESSAGE( TFAccuracy );
-	tf_spread_debug = CVAR_REGISTER( "tf_spread_debug", "0", FCVAR_CLIENTDLL );
 #ifdef TF_DEV_TESTS
+	tf_spread_debug = CVAR_REGISTER( "tf_spread_debug", "0", FCVAR_CLIENTDLL );	// P14e: test build only (null pointer: nothing drawn)
 	TF_Accuracy_RegisterSelfTest();
 	TF_Weapons_RegisterSelfTest();
 	TF_Trigger_RegisterSelfTest();
@@ -86,7 +86,7 @@ int CHudSpreadDebug::Draw( float flTime )
 		sprintf_s( line[2], sizeof( line[2] ), "acc: %.3f   shots: %d   age: %.2f s", s.state.accuracy, s.state.shots, age );
 	sprintf_s( line[3], sizeof( line[3] ), "next shot: %.4f (%.2f deg)   last shot: %.4f", spread, deg, s.lastShotSpread );
 
-	int y = 8;
+	int y = 24;	// P14e: below the TEST BUILD tag (this readout exists in the test build only)
 	for( int i = 0; i < 4; i++ )
 	{
 		gHUD.DrawHudStringReverse( ScreenWidth - 8, y, 0, line[i], 255, 220, 120 );

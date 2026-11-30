@@ -388,6 +388,20 @@ public:
 //
 //-----------------------------------------------------
 //
+// Tactical Force P14e: "TEST BUILD" tag, test build only (hud_test_build_tag.cpp)
+#ifdef TF_DEV_TESTS
+class CHudTestBuildTag: public CHudBase
+{
+public:
+	int Init( void );
+	int VidInit( void );
+	int Draw( float flTime );
+};
+#endif
+
+//
+//-----------------------------------------------------
+//
 // Tactical Force P10b: dynamic crosshair (hud_crosshair.cpp)
 class CHudCrosshair: public CHudBase
 {
@@ -586,6 +600,9 @@ public:
 	CHudTrain		m_Train;
 	CHudMinimap	m_Minimap;
 	CHudSpreadDebug	m_SpreadDebug;
+#ifdef TF_DEV_TESTS
+	CHudTestBuildTag	m_TestBuildTag;	// P14e
+#endif
 	CHudCrosshair	m_Crosshair;
 	CHudSniperScope	m_SniperScope;	// P11o
 	int m_iCurWeaponId;	// P11o: the id of the current weapon (CurWeapon message), 0 = none

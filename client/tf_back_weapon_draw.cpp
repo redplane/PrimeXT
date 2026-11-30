@@ -324,10 +324,11 @@ void TF_BackWeapon_Init( void )
 {
 	// client-only: the server and the prediction are not involved
 	g_pBackWeapon = gEngfuncs.pfnRegisterVariable( "tf_backweapon", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
+#ifdef TF_DEV_TESTS
+	// P14e: the debug cvars exist in the test build only (null pointer or unregistered name reads 0)
 	g_pBackWeaponDebug = gEngfuncs.pfnRegisterVariable( "tf_backweapon_debug", "0", FCVAR_CLIENTDLL );
 	g_pNetModelDebug = gEngfuncs.pfnRegisterVariable( "tf_netmodel_debug", "0", FCVAR_CLIENTDLL );	// P13n: 1 = one TFNET client line per change of the in-hand p_ / v_ model index
 	gEngfuncs.pfnRegisterVariable( "tf_anim_debug", "0", FCVAR_CLIENTDLL );	// P13h: 1 = one TFANIMDBG line per drawn player frame
-#ifdef TF_DEV_TESTS
 	g_pDevOfs = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_ofs", "", FCVAR_CLIENTDLL );
 	g_pDevAng = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_ang", "", FCVAR_CLIENTDLL );
 	g_pDevId = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_id", "0", FCVAR_CLIENTDLL );

@@ -22,6 +22,7 @@
 #include "sv_materials.h"
 #include "tf_radar.h"
 #include "tf_occlusion.h"
+#include "tf_build.h"
 #include "player.h"
 
 cvar_t	displaysoundlist = {"displaysoundlist","0"};
@@ -705,6 +706,8 @@ static void Cmd_TestDrop_f( void )
 
 void GameDLLInit( void )
 {
+	ALERT( at_console, "TFBUILD kind=%s side=server\n", tf_build::KindName() );	// P14e
+
 	// Register cvars here:
 
 	g_psv_gravity = CVAR_GET_POINTER( "sv_gravity" );
@@ -736,7 +739,9 @@ void GameDLLInit( void )
 
 	TFRadar_RegisterCvars();
 	TF_Occlusion_RegisterCvars();	// P13q
-	CVAR_REGISTER (&tf_spread_log);
+#ifdef TF_DEV_TESTS
+	CVAR_REGISTER (&tf_spread_log);	// P14e: test build only (unregistered it reads 0)
+#endif
 	CVAR_REGISTER (&tf_hl_allow);
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER (&tf_dev_model_pad);
