@@ -974,7 +974,7 @@ void CBasePlayer::SetAnimation( PLAYER_ANIM playerAnim )
 	}
 
 	// P12z: the legs (gait): the CS gaits are idle1, walk, run, crouchrun, crouch_idle, jump, longjump
-	pev->gaitsequence = LookupActivity( tf_player_anim::GaitActivity( tf_player_anim::PickGait( ducking, speed, airborne )));
+	pev->gaitsequence = LookupActivity( tf_player_anim::GaitActivity( m_tfLastGait = tf_player_anim::PickGaitHysteresis( ducking, speed, airborne, m_tfLastGait )));
 
 	// Already using the desired animation?
 	if (pev->sequence == animDesired)
@@ -4885,10 +4885,16 @@ int CBasePlayer::TF_BackWeaponId( void )
 	in.activeId = m_pActiveItem ? m_pActiveItem->iWeaponID() : 0;
 
 	CBasePlayerItem *primary[ 2 ];
-	if ( TF_CountItemsInSlot( 0, primary, 2 ) > 0 )
+	const int nPrimary = TF_CountItemsInSlot( 0, primary, 2 );
+	if ( nPrimary > 0 )
 		in.primaryId = primary[ 0 ]->iWeaponID();
 
-	return tf_back_weapon::Decide( in );
+	// P13j: which primary goes in which back slot (today only slot 0 is networked and drawn: the one carried primary)
+	const int gate = tf_back_weapon::Decide( in );
+	int carried[ 2 ] = { in.primaryId, 0 }, slots[ tf_back_weapon::kBackSlots ];
+	tf_back_weapon::AssignBackSlots( carried, 1, in.activeId, slots );
+	( void )nPrimary;
+	return gate ? slots[ 0 ] : 0;
 }
 
 //=========================================================

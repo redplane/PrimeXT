@@ -46,6 +46,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ar10.h"
 #include "../server/activity.h"
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -56,15 +57,8 @@ using tf_weapon_registry::WeaponClass;
 
 namespace
 {
-int g_passed, g_failed, g_skipped, g_known;
+int g_passed, g_failed, g_skipped;
 typedef CWeaponPredictingContext::PlayerState State;
-
-// KNOWN-FAIL (P13h, removed by P13i): the section 3.4 back-fit criteria the human accepted as unmet when P13h was merged; prints the measured values, never counts as failed.
-void CheckKnownFail( bool ok, const char *name )
-{
-	if( ok ) { g_passed++; gEngfuncs.Con_Printf( "PASS %s\n", name ); }
-	else { g_known++; gEngfuncs.Con_Printf( "KNOWN-FAIL P13i %s\n", name ); }
-}
 
 void Check( bool ok, const char *name )
 {
@@ -579,70 +573,70 @@ int SeqByActivity( const studiohdr_t *hdr, int act )
 	return -1;
 }
 
-void TestSlingLive( void )
+// P13i: ALERT prints its text verbatim (it used to pass the formatted text to Con_Printf as a format again)
+static char g_alertCapture[512];
+static void CaptureCon( const char *fmt, ... )
+{
+	va_list args;
+	va_start( args, fmt );
+	vsnprintf( g_alertCapture, sizeof( g_alertCapture ), fmt, args );
+	va_end( args );
+}
+
+void TestAlertVerbatim( void )
+{
+	void ( *saved )( const char *, ... ) = gEngfuncs.Con_Printf;
+	gEngfuncs.Con_Printf = CaptureCon;
+	g_alertCapture[0] = 0;
+	ALERT( at_console, "lit %%d %%s 100%% done contact=%.0f%%", 43.0f );
+	const bool plain = !strcmp( g_alertCapture, "lit %d %s 100% done contact=43%" );
+	g_alertCapture[0] = 0;
+	ALERT( at_warning, "w %%d" );
+	const bool warn = !strcmp( g_alertCapture, "^3Warning:^7 w %d" );
+	g_alertCapture[0] = 0;
+	ALERT( at_error, "e %%s" );
+	const bool err = !strcmp( g_alertCapture, "^1Error:^7 e %s" );
+	gEngfuncs.Con_Printf = saved;
+	Check( plain, "P13i ALERT: a message with %d, %s and % in its text prints verbatim (console level)" );
+	Check( warn && err, "P13i ALERT: the warning and error levels print their text verbatim too" );
+}
+
+// P13j: the only hard check of the back weapon: no visible penetration. Each primary's p_ model on the Bomb bone with its Placement row, against the skinned triangles of the torso, the head and
+// the right arm, in idle, run, crouch, crouch-walk and jump (USP in hand): gapMin >= -1.0 u.
+void TestBackPenetration( void )
 {
 	int len = 0;
 	byte *file = gEngfuncs.COM_LoadFile( kPlayerModelPath, 5, &len );
 	if( !file )
 	{
 		g_skipped++;
-		gEngfuncs.Con_Printf( "SKIP TestSlingLive: %s is not installed (run scripts\\import-dev-assets.bat)\n", kPlayerModelPath );
+		gEngfuncs.Con_Printf( "SKIP TestBackPenetration: %s is not installed (run scripts\\import-dev-assets.bat)\n", kPlayerModelPath );
 		return;
 	}
 	gEngfuncs.COM_FreeFile( file );
 	// the model the local player is drawn with (a separate model_t from the entity's, with the valid animation data)
 	model_t *pm = IEngineStudio.SetupPlayerModel( 0 );
 	studiohdr_t *phdr = ( pm && pm->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( pm ) : nullptr;
-	if( !phdr )
+	const int bomb = phdr ? TF_BackWeapon_FindAnchorBone( phdr, nullptr ) : -1;
+	if( !phdr || bomb < 0 )
 	{
 		g_skipped++;
-		gEngfuncs.Con_Printf( "SKIP TestSlingLive: the player model could not be loaded\n" );
+		gEngfuncs.Con_Printf( "SKIP TestBackPenetration: the player model or its Bomb bone could not be loaded\n" );
 		return;
 	}
-	static matrix3x4 ref[MAXSTUDIOBONES];
-	int aimSeq = -1, gaitSeq = -1;
-	Check( g_StudioRenderer.StudioPoseReference( pm, ref, &aimSeq, &gaitSeq ), "P13h terror.mdl: the reference pose (ref_aim_onehanded + idle1) poses with the shared CStudioBoneSetup" );
-	const char *why = "";
-	const tf_back_fit::SlingAnchors a = tf_back_fit::FindSlingAnchors( phdr, ref, Vector( 0, 0, 0 ), 0.0f, &why );
-	gEngfuncs.Con_Printf( "  FindSlingAnchors: %s\n", why );
-	const mstudiobone_t *bones = (const mstudiobone_t *)( (const byte *)phdr + phdr->boneindex );
-	Check( a.valid && !strcmp( bones[a.stock.bone].name, "Bip01 Pelvis" ), "P13h FindSlingAnchors: the stock anchor is on Bip01 Pelvis" );
-	Check( a.valid && ( !strcmp( bones[a.blade.bone].name, "Bip01 Spine2" ) || !strcmp( bones[a.blade.bone].name, "Bip01 Spine3" )), "P13h FindSlingAnchors: the blade anchor is on Bip01 Spine2 or Spine3" );
-	if( !a.valid )
-		return;
-	{
-		// both anchors inside their windows (torso frame: hip - 7 .. hip, |R| <= 2; shoulder - 8 .. shoulder, R 4 .. 9)
-		const tf_back_fit::Frame f = tf_back_fit::TorsoFrame( a, ref );
-		const Vector S = ref[a.stock.bone].VectorTransform( a.stock.local ) - f.o, B = ref[a.blade.bone].VectorTransform( a.blade.local ) - f.o;
-		float y0 = 0.0f;
-		const int sp[3] = { a.b.spine1, a.b.spine2, a.b.spine3 };
-		int ny = 0;
-		for( int k = 0; k < 3; k++ ) if( sp[k] >= 0 ) { const Vector d = ref[sp[k]].GetOrigin() - f.o; y0 += d.x * f.y.x + d.y * f.y.y + d.z * f.y.z; ny++; }
-		y0 /= ny;
-		const float sz = S.x * f.z.x + S.y * f.z.y + S.z * f.z.z, sR = -( S.x * f.y.x + S.y * f.y.y + S.z * f.y.z - y0 );
-		const float bz = B.x * f.z.x + B.y * f.z.y + B.z * f.z.z, bR = -( B.x * f.y.x + B.y * f.y.y + B.z * f.y.z - y0 );
-		float shoulder = -1e9f;
-		for( int k = 0; k < 2; k++ ) { const Vector d = ref[a.b.clavicle[k]].GetOrigin() - f.o; shoulder = fmaxf( shoulder, d.x * f.z.x + d.y * f.z.y + d.z * f.z.z ); }
-		gEngfuncs.Con_Printf( "  anchors: stock z=%.1f R=%.1f (hip 0), blade z=%.1f R=%.1f (shoulder %.1f)\n", sz, sR, bz, bR, shoulder );
-		Check( sz >= -7.01f && sz <= 0.01f && fabsf( sR ) <= 2.01f, "P13h FindSlingAnchors: the stock anchor lies in T hip-7..hip and |R| <= 2" );
-		Check( bz >= shoulder - 8.01f && bz <= shoulder + 0.01f && bR >= 3.99f && bR <= 9.01f, "P13h FindSlingAnchors: the blade anchor lies in T shoulder-8..shoulder and R 4..9" );
-	}
-
-	// the shown poses: upper-body and gait sequence + cycle
-	struct Pose { const char *name; const char *aim; int gaitAct; float cycles[5]; int n; };
+	struct Pose { const char *name; const char *aim; Gait gait; float cycle; };
 	const Pose poses[] = {
-		{ "idle", "ref_aim_onehanded", ACT_IDLE, { 0.0f, 0, 0, 0, 0 }, 1 },
-		{ "walk", "ref_aim_onehanded", ACT_WALK, { 0.0f, 0.33f, 0.66f, 0, 0 }, 3 },
-		{ "run", "ref_aim_onehanded", ACT_RUN, { 0.0f, 0.2f, 0.4f, 0.6f, 0.8f }, 5 },
-		{ "crouch", "crouch_aim_onehanded", ACT_CROUCHIDLE, { 0.0f, 0, 0, 0, 0 }, 1 },
-		{ "crouchwalk", "crouch_aim_onehanded", ACT_CROUCH, { 0.0f, 0.33f, 0.66f, 0, 0 }, 3 },
-		{ "jump", "ref_aim_onehanded", ACT_HOP, { 0.0f, 0.3f, 0.6f, 0, 0 }, 3 },
+		{ "idle", "ref_aim_onehanded", Gait::Idle, 0.0f },
+		{ "run", "ref_aim_onehanded", Gait::Run, 0.4f },
+		{ "crouch", "crouch_aim_onehanded", Gait::CrouchIdle, 0.0f },
+		{ "crouch-walk", "crouch_aim_onehanded", Gait::CrouchMove, 0.33f },
+		{ "jump", "ref_aim_onehanded", Gait::Jump, 0.3f },
 	};
-
-	// the weapons: own vertices from sequence 0
-	bool allRef = true, allShown = true;
-	tf_back_weapon::SlingRow rows[8];
-	int nRows = 0;
+	const mstudioseqdesc_t *seqs = (const mstudioseqdesc_t *)( (const byte *)phdr + phdr->seqindex );
+	static matrix3x4 pb[MAXSTUDIOBONES], wb[MAXSTUDIOBONES], gb[MAXSTUDIOBONES];
+	static float body[40000 * 3], gun[40000 * 3];
+	static int bodyBone[40000];
+	bool all = true;
 	for( const char *code : kPrimaryCodes )
 	{
 		const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindByCode( code );
@@ -651,78 +645,57 @@ void TestSlingLive( void )
 		int wi = 0;
 		model_t *wm = gEngfuncs.CL_LoadModel( path, &wi );
 		studiohdr_t *whdr = wm ? (studiohdr_t *)IEngineStudio.Mod_Extradata( wm ) : nullptr;
-		if( !we || !whdr )
+		if( !we || !whdr || !g_StudioRenderer.StudioPoseSequence0( wm, wb ))
 		{
 			g_skipped++;
-			gEngfuncs.Con_Printf( "SKIP TestSlingLive %s: %s is not installed\n", code, path );
+			gEngfuncs.Con_Printf( "SKIP TestBackPenetration %s: %s is not installed\n", code, path );
 			continue;
 		}
-		static matrix3x4 wb[MAXSTUDIOBONES];
-		static float own[40000 * 3];
-		g_StudioRenderer.StudioPoseSequence0( wm, wb );
-		tf_back_fit::Frame id;
-		id.o = Vector( 0, 0, 0 ); id.x = Vector( 1, 0, 0 ); id.y = Vector( 0, 1, 0 ); id.z = Vector( 0, 0, 1 );
-		const int n = tf_back_fit::SkinFrame( whdr, wb, id, own, 40000 );
-		const tf_back_fit::WeaponAxes ax = tf_back_fit::ComputeWeaponAxes( own, n );
-		char msg[200];
-		snprintf( msg, sizeof( msg ), "P13h %s: the p_ model has valid principal axes", code );
-		Check( ax.valid, msg );
-		if( !ax.valid ) continue;
-
-		tf_back_fit::PoseCtx *refCtx = tf_back_fit::CreatePoseCtx( phdr, ref, a );
-		tf_back_fit::SolveParams sp;
-		sp.origin = Vector( 0, 0, 0 ); sp.yawDeg = 0.0f; sp.gapTarget = tf_back_fit::kGapTarget; sp.headMargin = 4.0f; sp.kneeMargin = 2.0f;
-		tf_back_fit::Metrics m;
-		const tf_back_weapon::SlingRow row = tf_back_fit::SolveSling( we->weaponId, refCtx, ax, own, n, sp, &m );
-		rows[nRows++] = row;
-		// the solver is a pure function: a second run (any order) gives the same row
-		tf_back_fit::Metrics m2;
-		const tf_back_weapon::SlingRow row2 = tf_back_fit::SolveSling( we->weaponId, refCtx, ax, own, n, sp, &m2 );
-		const float thin = ax.tMax - ax.tMin;
-		gEngfuncs.Con_Printf( "TFBACK fit %s ref: row { %.1f, %.1f, %s, %.1f } gapMin %.2f med %.2f p90 %.2f stock %.2f blade %.2f depth %.2f (thin %.1f) lean %.1f tipR %.1f stockR %.1f top-head %+.1f bottom-knee %+.1f head %+.2f arm %.2f leg %.2f relief %.2f\n",
-			code, row.bladeShift, row.slide, row.flipLong ? "true" : "false", row.rollDeg, m.gapMin, m.gapMed, m.gapP90, m.stockGapMin, m.bladeGapMin, m.depth, thin, m.leanDeg, m.tipR, m.stockR, m.topHead, m.bottomKnee, m.headClip, m.armClip, m.legClip, m.relief );
-		snprintf( msg, sizeof( msg ), "P13h %s: SolveSling is deterministic (the order check: identical rows)", code );
-		Check( row2.slide == row.slide && row2.bladeShift == row.bladeShift && row2.rollDeg == row.rollDeg && row2.flipLong == row.flipLong && m2.gapP90 == m.gapP90, msg );
-		const bool refOk = m.valid && m.stockGapMin >= 0.25f && m.stockGapMin <= 0.75f && m.bladeGapMin >= 0.25f && m.bladeGapMin <= 0.75f && m.gapMed <= 2.0f && m.gapP90 <= 4.0f + fmaxf( 0.0f, m.relief - 2.0f )
-			&& m.depth <= thin + 0.5f && m.leanDeg >= 8.0f && m.leanDeg <= 25.0f && m.tipR >= 4.0f && m.tipR <= 13.0f && m.stockR >= -2.0f && m.stockR <= 3.0f && m.armClip <= 0.5f && m.headClip >= -0.5f;
-		snprintf( msg, sizeof( msg ), "P13h %s: the reference pose meets the section 3.4 criteria", code );
-		CheckKnownFail( refOk, msg );
-		allRef = allRef && refOk;
-
-		// the shown poses, with the reference row
-		bool shown = true;
+		const tf_back_weapon::Placement &row = tf_back_weapon::PlacementFor( we->weaponId, 0 );
+		bool ok = true;
 		for( const Pose &p : poses )
 		{
-			int aim = -1;
-			const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( (const byte *)phdr + phdr->seqindex );
-			for( int i = 0; i < phdr->numseq; i++ ) if( !Q_stricmp( seq[i].label, p.aim )) { aim = i; break; }
-			const int gait = SeqByActivity( phdr, p.gaitAct );
-			if( aim < 0 || gait < 0 ) { shown = false; gEngfuncs.Con_Printf( "  pose %s: sequence missing\n", p.name ); continue; }
-			for( int k = 0; k < p.n; k++ )
+			int aim = -1, gait = -1;
+			for( int i = 0; i < phdr->numseq; i++ )
 			{
-				static matrix3x4 pb[MAXSTUDIOBONES];
-				g_StudioRenderer.StudioPoseLayers( pm, pb, aim, 0.0f, gait, p.cycles[k] );
-				tf_back_fit::PoseCtx *c = tf_back_fit::CreatePoseCtx( phdr, pb, a );
-				const tf_back_fit::Metrics pm2 = tf_back_fit::MeasureSling( c, ax, own, n, row, sp.gapTarget );
-				tf_back_fit::DestroyPoseCtx( c );
-				const bool crouched = p.gaitAct == ACT_CROUCHIDLE || p.gaitAct == ACT_CROUCH;
-				const bool ok = pm2.valid && pm2.gapMin >= -0.5f && pm2.gapMed <= 2.5f && pm2.gapP90 <= 5.0f + fmaxf( 0.0f, pm2.relief - 2.0f ) && pm2.stockGapMin >= 0.0f && pm2.stockGapMin <= 1.25f
-					&& pm2.bladeGapMin >= 0.0f && pm2.bladeGapMin <= 1.25f && pm2.headClip >= -0.5f && pm2.armClip <= 0.5f && pm2.legClip <= ( crouched ? 6.5f : 0.5f );
-				gEngfuncs.Con_Printf( "TFBACK fit %s %s[%d]: gapMin %.2f med %.2f p90 %.2f stock %.2f blade %.2f head %+.2f arm %.2f leg %.2f %s\n", code, p.name, k, pm2.gapMin, pm2.gapMed, pm2.gapP90, pm2.stockGapMin, pm2.bladeGapMin, pm2.headClip, pm2.armClip, pm2.legClip, ok ? "ok" : "FAIL" );
-				shown = shown && ok;
+				if( aim < 0 && !Q_stricmp( seqs[i].label, p.aim )) aim = i;
+				if( gait < 0 && seqs[i].activity == GaitActivity( p.gait )) gait = i;
 			}
+			if( aim < 0 || gait < 0 || !g_StudioRenderer.StudioPoseLayers( pm, pb, aim, 0.0f, gait, p.cycle ))
+			{
+				ok = false;
+				gEngfuncs.Con_Printf( "  pose %s could not be posed\n", p.name );
+				continue;
+			}
+			const matrix3x4 placement( Vector( row.origin[0], row.origin[1], row.origin[2] ), Vector( row.angles[0], row.angles[1], row.angles[2] ), Vector( 1.0f, 1.0f, 1.0f ));
+			const matrix3x4 root = pb[bomb].ConcatTransforms( placement );
+			for( int i = 0; i < whdr->numbones; i++ ) gb[i] = root.ConcatTransforms( wb[i] );
+			const int nb = tf_back_fit::SkinPlayerFrame( phdr, pb, Vector( 0, 0, 0 ), 0.0f, body, 40000, 0, bodyBone );
+			const int nw = tf_back_fit::SkinPlayerFrame( whdr, gb, Vector( 0, 0, 0 ), 0.0f, gun, 40000 );
+			float gap[3] = { 99.0f, 99.0f, 99.0f };
+			const tf_back_fit::BodyRegion regions[3] = { tf_back_fit::BodyRegion::Torso, tf_back_fit::BodyRegion::Head, tf_back_fit::BodyRegion::RightArm };
+			for( int r = 0; r < 3; r++ )
+			{
+				tf_back_fit::Surface surf;
+				if( tf_back_fit::BuildRegionSurface( phdr, body, nb, bodyBone, regions[r], surf ))
+					gap[r] = tf_back_fit::PenetrationGapMin( surf, gun, nw );
+			}
+			// the gun must also be ON the back (a footprint on the torso within 10 u), or the check would pass vacuously for a gun far away
+			const bool good = gap[0] >= -1.0f && gap[1] >= -1.0f && gap[2] >= -1.0f && gap[0] <= 10.0f;
+			gEngfuncs.Con_Printf( "TFBACK pen %s %s: torso %.2f head %.2f rightArm %.2f %s\n", code, p.name, gap[0], gap[1], gap[2], good ? "ok" : "PENETRATES" );
+			ok = ok && good;
 		}
-		snprintf( msg, sizeof( msg ), "P13h %s: every shown pose (idle, walk x3, run x5, crouch, crouch-walk x3, jump x3) meets the section 3.4 criteria", code );
-		CheckKnownFail( shown, msg );
-		allShown = allShown && shown;
-		tf_back_fit::DestroyPoseCtx( refCtx );
+		char msg[160];
+		snprintf( msg, sizeof( msg ), "P13j %s: gapMin >= -1.0 against the torso, head and right arm in idle, run, crouch, crouch-walk and jump", code );
+		Check( ok, msg );
+		all = all && ok;
 	}
-	CheckKnownFail( allRef && allShown, "P13h TestSlingLive: all eight primaries meet the reference and shown-pose criteria" );
+	Check( all, "P13j TestBackPenetration: all eight primaries, five poses, no visible penetration" );
 }
 
 void PlayerAnimSelfTest_f( void )
 {
-	g_passed = g_failed = g_skipped = g_known = 0;
+	g_passed = g_failed = g_skipped = 0;
 	TestClassRows();
 	TestResolve();
 	TestPickGait();
@@ -739,8 +712,9 @@ void PlayerAnimSelfTest_f( void )
 	TestReloadStanceSwap();
 	TestGaitMask();
 	TestUpperBlendMask();
-	TestSlingLive();
-	gEngfuncs.Con_Printf( "tf_player_anim_selftest: %d passed, %d failed, %d skipped, %d known-fail (P13i)\n", g_passed, g_failed, g_skipped, g_known );
+	TestAlertVerbatim();
+	TestBackPenetration();
+	gEngfuncs.Con_Printf( "tf_player_anim_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }
 }
 

@@ -45,7 +45,7 @@ int SkinPlayerFrame( const studiohdr_t *hdr, const matrix3x4 bones[], const Vect
 	return n;
 }
 
-void BuildSurface( const studiohdr_t *hdr, const float *p3, int nSkinned, int bodypart, Surface &out )
+void BuildSurface( const studiohdr_t *hdr, const float *p3, int nSkinned, int bodypart, Surface &out, const unsigned char *boneMask, const int *vertBone )
 {
 	out.cells.clear();
 	if( !hdr || !p3 || bodypart < 0 || bodypart >= hdr->numbodyparts )
@@ -74,6 +74,8 @@ void BuildSurface( const studiohdr_t *hdr, const float *p3, int nSkinned, int bo
 				else if( k % 2 == 0 ) { ia = vs[k * 4]; ib = vs[( k + 1 ) * 4]; ic = vs[( k + 2 ) * 4]; }
 				else { ia = vs[( k + 1 ) * 4]; ib = vs[k * 4]; ic = vs[( k + 2 ) * 4]; }
 				if( ia >= nSkinned || ib >= nSkinned || ic >= nSkinned )
+					continue;
+				if( boneMask && vertBone && !( boneMask[vertBone[ia]] && boneMask[vertBone[ib]] && boneMask[vertBone[ic]] ))
 					continue;
 				const float *pa = &p3[ia * 3], *pb = &p3[ib * 3], *pc = &p3[ic * 3];
 				const float det = ( pb[1] - pa[1] ) * ( pc[2] - pa[2] ) - ( pc[1] - pa[1] ) * ( pb[2] - pa[2] );
@@ -240,7 +242,7 @@ Result Measure( const float *body3, int nBody, const float *weapon3, int nWeapon
 }
 
 // ===================================================================================================================================================================
-// P13h: the two-point sling (see tf_back_fit.h)
+// P13j: what stays of the fit code: the principal axes of a posed mesh (tuning aid for tf_dev_backweapon_start) and the penetration measure
 // ===================================================================================================================================================================
 namespace
 {
@@ -248,66 +250,6 @@ inline float Dot3( const Vector &a, const Vector &b ) { return a.x * b.x + a.y *
 inline Vector Cross3( const Vector &a, const Vector &b ) { return Vector( a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x ); }
 inline Vector Norm3( const Vector &a ) { const float l = sqrtf( Dot3( a, a )); return l > 1e-9f ? a * ( 1.0f / l ) : Vector( 0, 0, 1 ); }
 inline Vector Ortho3( const Vector &v, const Vector &axisUnit ) { return Norm3( v - axisUnit * Dot3( v, axisUnit )); }
-const float kPi = 3.14159265358979f;
-
-int BoneByName( const studiohdr_t *hdr, const char *name )
-{
-	const mstudiobone_t *b = (const mstudiobone_t *)( (const byte *)hdr + hdr->boneindex );
-	for( int i = 0; i < hdr->numbones; i++ )
-		if( !strcmp( b[i].name, name ))
-			return i;
-	return -1;
-}
-
-struct SkinnedVert { Vector p; int bone; Vector local; };
-
-// every vertex of body part 0 in frame f, with its bone and its model-space (bone frame) position
-void SkinWithLocal( const studiohdr_t *hdr, const matrix3x4 bones[], const Frame &f, std::vector<SkinnedVert> &out )
-{
-	out.clear();
-	if( !hdr || hdr->numbodyparts <= 0 )
-		return;
-	const mstudiobodyparts_t *bp = (const mstudiobodyparts_t *)( (const byte *)hdr + hdr->bodypartindex );
-	if( bp[0].nummodels < 1 )
-		return;
-	const mstudiomodel_t *sub = (const mstudiomodel_t *)( (const byte *)hdr + bp[0].modelindex );
-	const byte *vinfo = (const byte *)hdr + sub->vertinfoindex;
-	const Vector *verts = (const Vector *)( (const byte *)hdr + sub->vertindex );
-	out.reserve( sub->numverts );
-	for( int v = 0; v < sub->numverts; v++ )
-	{
-		const Vector w = bones[vinfo[v]].VectorTransform( verts[v] ) - f.o;
-		SkinnedVert s;
-		s.p = Vector( Dot3( w, f.x ), Dot3( w, f.y ), Dot3( w, f.z ));
-		s.bone = vinfo[v];
-		s.local = verts[v];
-		out.push_back( s );
-	}
-}
-
-void FillMask( const studiohdr_t *hdr, const char *prefix, const char *const *needles, int nNeedles, unsigned char *mask )
-{
-	const mstudiobone_t *b = (const mstudiobone_t *)( (const byte *)hdr + hdr->boneindex );
-	for( int i = 0; i < hdr->numbones && i < MAXSTUDIOBONES; i++ )
-	{
-		if( strncmp( b[i].name, prefix, strlen( prefix )))
-			continue;
-		for( int k = 0; k < nNeedles; k++ )
-			if( strstr( b[i].name, needles[k] ))
-				mask[i] = 1;
-	}
-}
-
-Frame MakeFrame( const Vector &o, const Vector &back, const Vector &up )
-{
-	Frame f;
-	f.o = o;
-	f.z = Norm3( up );
-	const Vector n = Ortho3( back, f.z );
-	f.x = n * -1.0f;
-	f.y = Cross3( f.z, f.x );
-	return f;
-}
 }
 
 int SkinFrame( const studiohdr_t *hdr, const matrix3x4 bones[], const Frame &f, float *out3, int maxOut, int onlyBodypart, int *outBone )
@@ -334,127 +276,6 @@ int SkinFrame( const studiohdr_t *hdr, const matrix3x4 bones[], const Frame &f, 
 		}
 	}
 	return n;
-}
-
-SlingAnchors FindSlingAnchors( const studiohdr_t *body, const matrix3x4 refBones[], const Vector &origin, float yawDeg, const char **why )
-{
-	if( why ) *why = "ok";
-	SlingAnchors a;
-	memset( &a, 0, sizeof( a ));
-	a.valid = false;
-	if( !body || !refBones || body->numbones <= 0 || body->numbones > MAXSTUDIOBONES || body->numbodyparts <= 0 )
-		{ if( why ) *why = "bad input"; return a; }
-	BodyBones &bb = a.b;
-	bb.pelvis = BoneByName( body, "Bip01 Pelvis" );
-	bb.spine1 = BoneByName( body, "Bip01 Spine1" );
-	bb.spine2 = BoneByName( body, "Bip01 Spine2" );
-	bb.spine3 = BoneByName( body, "Bip01 Spine3" );
-	bb.neck = BoneByName( body, "Bip01 Neck" );
-	bb.head = BoneByName( body, "Bip01 Head" );
-	bb.clavicle[0] = BoneByName( body, "Bip01 L Clavicle" );
-	bb.clavicle[1] = BoneByName( body, "Bip01 R Clavicle" );
-	bb.calf[0] = BoneByName( body, "Bip01 L Calf" );
-	bb.calf[1] = BoneByName( body, "Bip01 R Calf" );
-	if( bb.pelvis < 0 || bb.spine1 < 0 || bb.spine2 < 0 || bb.neck < 0 || bb.head < 0 || bb.clavicle[0] < 0 || bb.clavicle[1] < 0 || bb.calf[0] < 0 || bb.calf[1] < 0 )
-		{ if( why ) *why = "missing bone"; return a; }
-	static const char *const armNames[] = { "Clavicle", "UpperArm", "Forearm", "Hand", "Finger" };
-	static const char *const legNames[] = { "Thigh", "Calf", "Foot", "Toe" };
-	FillMask( body, "Bip01 R ", armNames, 5, bb.arm );
-	FillMask( body, "Bip01 L ", legNames, 4, bb.leg );
-	FillMask( body, "Bip01 R ", legNames, 4, bb.leg );
-	bb.headMask[bb.head] = 1;
-	bb.spineMask[bb.spine1] = bb.spineMask[bb.spine2] = 1;
-	if( bb.spine3 >= 0 ) bb.spineMask[bb.spine3] = 1;
-
-	// the rough frame: T from Spine1 -> Neck, the back = the player's back made orthogonal to T
-	const float yr = yawDeg * kPi / 180.0f;
-	const Vector T0 = Norm3( refBones[bb.neck].GetOrigin() - refBones[bb.spine1].GetOrigin());
-	Frame f0 = MakeFrame( refBones[bb.pelvis].GetOrigin(), Vector( -cosf( yr ), -sinf( yr ), 0.0f ), T0 );
-	( void )origin;
-	std::vector<SkinnedVert> sv;
-	SkinWithLocal( body, refBones, f0, sv );
-	if( sv.empty() )
-		{ if( why ) *why = "no vertices"; return a; }
-	std::vector<float> p3( sv.size() * 3 );
-	for( size_t i = 0; i < sv.size(); i++ ) { p3[i * 3] = sv[i].p.x; p3[i * 3 + 1] = sv[i].p.y; p3[i * 3 + 2] = sv[i].p.z; }
-	Surface surf;
-	BuildSurface( body, p3.data(), (int)sv.size(), 0, surf );
-	float hip = Dot3( refBones[bb.pelvis].GetOrigin() - f0.o, f0.z ), shoulder = -1e9f;
-	for( int c = 0; c < 2; c++ )
-		shoulder = fmaxf( shoulder, Dot3( refBones[bb.clavicle[c]].GetOrigin() - f0.o, f0.z ));
-	// the back normal: the plane x = a + b y + c z fitted on the back-most x of the cells of the right half of the back between the hip and the shoulder
-	double A[3][3] = { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } }, rhs[3] = { 0, 0, 0 };
-	int used = 0;
-	for( const auto &c : surf.cells )
-	{
-		const float y = c.first.first * 0.5f, z = c.first.second * 0.5f;
-		if( y > 0.0f || y < -10.0f || z < hip || z > shoulder )
-			continue;
-		const double v[3] = { 1.0, y, z };
-		for( int i = 0; i < 3; i++ ) { for( int j = 0; j < 3; j++ ) A[i][j] += v[i] * v[j]; rhs[i] += v[i] * c.second; }
-		used++;
-	}
-	if( used < 20 )
-		{ if( why ) *why = "too few back cells"; return a; }
-	double M[3][4];
-	for( int i = 0; i < 3; i++ ) { for( int j = 0; j < 3; j++ ) M[i][j] = A[i][j]; M[i][3] = rhs[i]; }
-	for( int i = 0; i < 3; i++ )
-	{
-		int piv = i;
-		for( int r = i + 1; r < 3; r++ ) if( fabs( M[r][i] ) > fabs( M[piv][i] )) piv = r;
-		if( fabs( M[piv][i] ) < 1e-9 )
-			{ if( why ) *why = "singular plane fit"; return a; }
-		for( int k = 0; k < 4; k++ ) { const double t = M[i][k]; M[i][k] = M[piv][k]; M[piv][k] = t; }
-		for( int r = 0; r < 3; r++ )
-		{
-			if( r == i ) continue;
-			const double fct = M[r][i] / M[i][i];
-			for( int k = i; k < 4; k++ ) M[r][k] -= fct * M[i][k];
-		}
-	}
-	const float pb = (float)( M[1][3] / M[1][1] ), pc = (float)( M[2][3] / M[2][2] );
-	const Vector nBack = f0.x * -1.0f + f0.y * pb + f0.z * pc;	// the plane's normal on the back side
-	const Frame f1 = MakeFrame( f0.o, nBack, T0 );
-	SkinWithLocal( body, refBones, f1, sv );
-
-	// the spine line's lateral position and the windows
-	float y0 = 0.0f;
-	int ny = 0;
-	const int spines[3] = { bb.spine1, bb.spine2, bb.spine3 };
-	for( int k = 0; k < 3; k++ )
-		if( spines[k] >= 0 ) { y0 += Dot3( refBones[spines[k]].GetOrigin() - f1.o, f1.y ); ny++; }
-	y0 /= ny;
-	hip = Dot3( refBones[bb.pelvis].GetOrigin() - f1.o, f1.z );
-	shoulder = -1e9f;
-	for( int c = 0; c < 2; c++ )
-		shoulder = fmaxf( shoulder, Dot3( refBones[bb.clavicle[c]].GetOrigin() - f1.o, f1.z ));
-	float bestS = 1e9f, bestB = 1e9f;
-	for( const SkinnedVert &v : sv )
-	{
-		const float R = -( v.p.y - y0 ), z = v.p.z;
-		if( v.bone == bb.pelvis && fabsf( R ) <= 2.0f && z >= hip - 7.0f && z <= hip && v.p.x < bestS )
-		{
-			bestS = v.p.x; a.stock.bone = v.bone; a.stock.local = v.local; a.stock.valid = true;
-		}
-		if(( v.bone == bb.spine2 || ( bb.spine3 >= 0 && v.bone == bb.spine3 )) && R >= 4.0f && R <= 9.0f && z >= shoulder - 8.0f && z <= shoulder && v.p.x < bestB )
-		{
-			bestB = v.p.x; a.blade.bone = v.bone; a.blade.local = v.local; a.blade.valid = true;
-		}
-	}
-	if( !a.stock.valid || !a.blade.valid )
-		{ if( why ) *why = "no stock or blade vertex in the windows"; return a; }
-	const Vector Nref = f1.x * -1.0f;
-	a.normalInBlade = refBones[a.blade.bone].VectorIRotate( Nref );
-	a.rightInBlade = refBones[a.blade.bone].VectorIRotate( f1.y * -1.0f );
-	a.valid = true;
-	return a;
-}
-
-Frame TorsoFrame( const SlingAnchors &a, const matrix3x4 bones[] )
-{
-	const Vector T = Norm3( bones[a.b.neck].GetOrigin() - bones[a.b.spine1].GetOrigin());
-	const Vector Nw = bones[a.blade.bone].VectorRotate( a.normalInBlade );
-	return MakeFrame( bones[a.b.pelvis].GetOrigin(), Nw, T );
 }
 
 WeaponAxes ComputeWeaponAxes( const float *own3, int n )
@@ -533,207 +354,58 @@ WeaponAxes ComputeWeaponAxes( const float *own3, int n )
 	return w;
 }
 
-bool SlingRoot( const SlingAnchors &a, const matrix3x4 bones[], const WeaponAxes &w, const tf_back_weapon::SlingRow &row, float gapTarget, matrix3x4 &root )
+bool RegionMask( const studiohdr_t *hdr, BodyRegion region, unsigned char *mask )
 {
-	if( !a.valid || !w.valid )
+	if( !hdr || !mask || hdr->numbones <= 0 || hdr->numbones > MAXSTUDIOBONES )
 		return false;
-	const Vector Sw = bones[a.stock.bone].VectorTransform( a.stock.local );
-	const Vector bl = a.blade.local + a.rightInBlade * row.bladeShift;
-	const Vector Bw = bones[a.blade.bone].VectorTransform( bl );
-	const Vector D = Norm3( Bw - Sw );
-	const Vector N = Ortho3( bones[a.blade.bone].VectorRotate( a.normalInBlade ), D );
-	const Vector W = Cross3( N, D );
-	const float rr = row.rollDeg * kPi / 180.0f, cr = cosf( rr ), sr = sinf( rr );
-	// the roll about D: N' = N cr + W sr, W' = W cr - N sr
-	const Vector N2 = N * cr + W * sr, W2 = W * cr - N * sr;
-	// own axes after the optional flip of the long axis (l and w change sign together: l x w = t holds)
-	const float sg = row.flipLong ? -1.0f : 1.0f;
-	const Vector l = w.l * sg, wd = w.w * sg, t = w.t;
-	const float lStock = row.flipLong ? -w.lMax : w.lMin;
-	const float wMid = sg * 0.5f * ( w.wMin + w.wMax );
-	const float face = ( cr >= 0.0f ) ? w.tMin : w.tMax;
-	// linear part A: rows are the images of the model axes ex, ey, ez
-	auto img = [&]( const Vector &e ) { return D * Dot3( e, l ) + W2 * Dot3( e, wd ) + N2 * Dot3( e, t ); };
-	const Vector rx = img( Vector( 1, 0, 0 )), ry = img( Vector( 0, 1, 0 )), rz = img( Vector( 0, 0, 1 ));
-	// world( p = 0 ) = Sw + D*slide + N*gap - ( D*lStock + W2*wMid + N2*face )
-	const Vector o = Sw + D * row.slide + N * gapTarget - ( D * lStock + W2 * wMid + N2 * face );
-	root = matrix3x4( rx.x, rx.y, rx.z, ry.x, ry.y, ry.z, rz.x, rz.y, rz.z, o.x, o.y, o.z );
-	return true;
-}
-
-float Relief( const WeaponAxes &w, const float *own3, int n, bool faceMin )
-{
-	if( !w.valid || !own3 || n <= 0 )
-		return 0.0f;
-	std::map<std::pair<int, int>, float> face;
-	for( int i = 0; i < n; i++ )
+	memset( mask, 0, MAXSTUDIOBONES );
+	const mstudiobone_t *b = (const mstudiobone_t *)( (const byte *)hdr + hdr->boneindex );
+	int found = 0;
+	for( int i = 0; i < hdr->numbones; i++ )
 	{
-		const Vector p( own3[i * 3], own3[i * 3 + 1], own3[i * 3 + 2] );
-		const std::pair<int, int> k( (int)floorf( Dot3( p, w.l ) / 0.5f + 0.5f ), (int)floorf( Dot3( p, w.w ) / 0.5f + 0.5f ));
-		const float t = Dot3( p, w.t );
-		auto it = face.find( k );
-		if( it == face.end() || ( faceMin ? t < it->second : t > it->second ))
-			face[k] = t;
+		const char *n = b[i].name;
+		bool in = false;
+		switch( region )
+		{
+		case BodyRegion::Torso: in = !strcmp( n, "Bip01 Pelvis" ) || !strcmp( n, "Bip01 Spine" ) || !strncmp( n, "Bip01 Spine", 11 ) || !strcmp( n, "Bip01 Neck" ) || strstr( n, "Clavicle" ); break;
+		case BodyRegion::Head: in = !strcmp( n, "Bip01 Head" ); break;
+		case BodyRegion::RightArm: in = !strncmp( n, "Bip01 R ", 8 ) && ( strstr( n, "UpperArm" ) || strstr( n, "Forearm" ) || strstr( n, "Hand" ) || strstr( n, "Finger" )); break;
+		}
+		if( in ) { mask[i] = 1; found++; }
 	}
-	if( face.empty() )
-		return 0.0f;
-	std::vector<float> h;
-	h.reserve( face.size() );
-	for( const auto &c : face ) h.push_back( faceMin ? c.second - w.tMin : w.tMax - c.second );
-	std::sort( h.begin(), h.end() );
-	return h[(int)( 0.9f * ( h.size() - 1 ) + 0.5f )];
+	return found > 0;
 }
 
-struct PoseCtx
+bool BuildRegionSurface( const studiohdr_t *hdr, const float *skinned3, int nSkinned, const int *vertBone, BodyRegion region, Surface &out )
 {
-	const SlingAnchors *a;
-	const matrix3x4 *bones;
-	Frame f;
-	std::vector<float> body;
-	std::vector<int> bone;
-	std::vector<Vector> bodyW;	// world positions
-	Surface surf;
-	float hip, shoulder, headTop, kneeZ, y0;
-	SlingAnchors anchors;
-	matrix3x4 boneCopy[MAXSTUDIOBONES];
-};
-
-PoseCtx *CreatePoseCtx( const studiohdr_t *body, const matrix3x4 bones[], const SlingAnchors &a )
-{
-	if( !body || !bones || !a.valid || body->numbones > MAXSTUDIOBONES )
-		return nullptr;
-	PoseCtx *c = new PoseCtx();
-	c->anchors = a;
-	c->a = &c->anchors;
-	for( int i = 0; i < body->numbones; i++ ) c->boneCopy[i] = bones[i];
-	c->bones = c->boneCopy;
-	c->f = TorsoFrame( a, c->bones );
-	c->body.resize( 40000 * 3 );
-	c->bone.resize( 40000 );
-	const int n = SkinFrame( body, c->bones, c->f, c->body.data(), 40000, 0, c->bone.data());
-	c->body.resize( n * 3 );
-	c->bone.resize( n );
-	c->bodyW.resize( n );
-	for( int i = 0; i < n; i++ )
-		c->bodyW[i] = c->f.o + c->f.x * c->body[i * 3] + c->f.y * c->body[i * 3 + 1] + c->f.z * c->body[i * 3 + 2];
-	BuildSurface( body, c->body.data(), n, 0, c->surf );
-	c->hip = Dot3( c->bones[a.b.pelvis].GetOrigin() - c->f.o, c->f.z );
-	c->shoulder = -1e9f;
-	for( int k = 0; k < 2; k++ ) c->shoulder = fmaxf( c->shoulder, Dot3( c->bones[a.b.clavicle[k]].GetOrigin() - c->f.o, c->f.z ));
-	c->headTop = -1e9f;
-	for( int i = 0; i < n; i++ ) c->headTop = fmaxf( c->headTop, c->body[i * 3 + 2] );
-	c->kneeZ = -1e9f;
-	for( int k = 0; k < 2; k++ ) c->kneeZ = fmaxf( c->kneeZ, Dot3( c->bones[a.b.calf[k]].GetOrigin() - c->f.o, c->f.z ));
-	c->y0 = 0.0f;
-	int ny = 0;
-	const int spines[3] = { a.b.spine1, a.b.spine2, a.b.spine3 };
-	for( int k = 0; k < 3; k++ )
-		if( spines[k] >= 0 ) { c->y0 += Dot3( c->bones[spines[k]].GetOrigin() - c->f.o, c->f.y ); ny++; }
-	c->y0 /= ny;
-	return c;
+	unsigned char mask[MAXSTUDIOBONES];
+	out.cells.clear();
+	if( !RegionMask( hdr, region, mask ))
+		return false;
+	BuildSurface( hdr, skinned3, nSkinned, 0, out, mask, vertBone );
+	return !out.cells.empty();
 }
 
-void DestroyPoseCtx( PoseCtx *ctx ) { delete ctx; }
-
-namespace
+float PenetrationGapMin( const Surface &surf, const float *w3, int nW )
 {
-// the deepest vertex of the masked body bones inside the gun's own box (own principal axes), 0 when none
-float DeepestInside( const PoseCtx *c, const unsigned char *mask, const WeaponAxes &w, const matrix3x4 &rootInv )
-{
-	float best = 0.0f;
-	for( size_t i = 0; i < c->bone.size(); i++ )
+	if( !w3 || nW <= 0 )
+		return 99.0f;
+	const float cs = 0.5f;
+	std::map<std::pair<int, int>, float> inner;	// the weapon's largest x (deepest toward the body) per cell
+	for( int i = 0; i < nW; i++ )
 	{
-		if( c->bone[i] < 0 || c->bone[i] >= MAXSTUDIOBONES || !mask[c->bone[i]] )
-			continue;
-		const Vector po = rootInv.VectorTransform( c->bodyW[i] );
-		const float cl = Dot3( po, w.l ), cw = Dot3( po, w.w ), ct = Dot3( po, w.t );
-		const float d = fminf( fminf( fminf( cl - w.lMin, w.lMax - cl ), fminf( cw - w.wMin, w.wMax - cw )), fminf( ct - w.tMin, w.tMax - ct ));
-		if( d > best ) best = d;
+		const std::pair<int, int> key( (int)floorf( w3[i * 3 + 1] / cs + 0.5f ), (int)floorf( w3[i * 3 + 2] / cs + 0.5f ));
+		auto it = inner.find( key );
+		if( it == inner.end() || w3[i * 3] > it->second )
+			inner[key] = w3[i * 3];
 	}
-	return best;
-}
-}
-
-Metrics MeasureSling( const PoseCtx *c, const WeaponAxes &w, const float *own3, int n, const tf_back_weapon::SlingRow &row, float gapTarget )
-{
-	Metrics m;
-	memset( &m, 0, sizeof( m ));
-	matrix3x4 root;
-	if( !c || !w.valid || !own3 || n <= 0 || !SlingRoot( *c->a, c->bones, w, row, gapTarget, root ))
-		return m;
-	std::vector<float> g( n * 3 );
-	const Vector axisMuz = root.VectorRotate( w.l * ( row.flipLong ? -1.0f : 1.0f ));	// toward the muzzle
-	float zMin = 1e9f, zMax = -1e9f, xMin = 1e9f, xMax = -1e9f, projMin = 1e9f, projMax = -1e9f, stockR = 0, tipR = 0;
-	for( int i = 0; i < n; i++ )
+	float gmin = 99.0f;
+	for( const auto &c : inner )
 	{
-		const Vector pw = root.VectorTransform( Vector( own3[i * 3], own3[i * 3 + 1], own3[i * 3 + 2] )) - c->f.o;
-		const float x = Dot3( pw, c->f.x ), y = Dot3( pw, c->f.y ), z = Dot3( pw, c->f.z );
-		g[i * 3] = x; g[i * 3 + 1] = y; g[i * 3 + 2] = z;
-		zMin = fminf( zMin, z ); zMax = fmaxf( zMax, z ); xMin = fminf( xMin, x ); xMax = fmaxf( xMax, x );
-		const float pr = Dot3( pw, axisMuz );
-		if( pr < projMin ) { projMin = pr; stockR = -( y - c->y0 ); }
-		if( pr > projMax ) { projMax = pr; tipR = -( y - c->y0 ); }
+		auto s = surf.cells.find( c.first );
+		if( s != surf.cells.end() )
+			gmin = fminf( gmin, s->second - c.second );
 	}
-	const SurfaceFit all = MeasureSurface( c->surf, g.data(), n, c->hip, c->shoulder + 2.0f );
-	const SurfaceFit st = MeasureSurface( c->surf, g.data(), n, c->hip - 8.0f, c->hip + 4.0f );
-	const SurfaceFit bl = MeasureSurface( c->surf, g.data(), n, c->shoulder - 10.0f, c->shoulder + 2.0f );
-	m.valid = all.valid;
-	m.gapMin = all.gapMin; m.gapMed = all.gapMed; m.gapP90 = all.gapP90; m.gapMax = all.gapMax; m.contact = all.contact;
-	m.stockGapMin = st.valid ? st.gapMin : 99.0f;
-	m.bladeGapMin = bl.valid ? bl.gapMin : 99.0f;
-	m.depth = xMax - xMin;
-	m.leanDeg = acosf( fminf( 1.0f, fabsf( Dot3( Norm3( axisMuz ), c->f.z )))) * 180.0f / kPi;
-	m.tipR = tipR; m.stockR = stockR;
-	m.topHead = zMax - c->headTop;
-	m.bottomKnee = zMin - c->kneeZ;
-	const matrix3x4 inv = root.Invert();
-	m.headClip = -DeepestInside( c, c->a->b.headMask, w, inv );
-	m.armClip = DeepestInside( c, c->a->b.arm, w, inv );
-	m.legClip = DeepestInside( c, c->a->b.leg, w, inv );
-	m.relief = Relief( w, own3, n, cosf( row.rollDeg * kPi / 180.0f ) >= 0.0f );
-	return m;
-}
-
-tf_back_weapon::SlingRow SolveSling( int weaponId, const PoseCtx *c, const WeaponAxes &w, const float *own3, int n, const SolveParams &p, Metrics *out )
-{
-	tf_back_weapon::SlingRow best = { weaponId, 0.0f, 0.0f, false, 0.0f };
-	Metrics bm;
-	memset( &bm, 0, sizeof( bm ));
-	auto score = [&]( const Metrics &m ) {
-		if( !m.valid )
-			return 1e9f;
-		float s = m.gapP90 + 0.5f * m.gapMed;
-		s += 20.0f * fmaxf( 0.0f, -m.gapMin );
-		s += 50.0f * fmaxf( 0.0f, m.topHead - p.headMargin ) + 50.0f * fmaxf( 0.0f, p.kneeMargin - m.bottomKnee );
-		s += 50.0f * fmaxf( 0.0f, -0.5f - m.headClip ) + 50.0f * fmaxf( 0.0f, m.armClip - 0.5f );
-		s += 5.0f * fmaxf( 0.0f, m.legClip - 0.5f );
-		s += 0.5f * ( fmaxf( 0.0f, 8.0f - m.leanDeg ) + fmaxf( 0.0f, m.leanDeg - 25.0f ));
-		s += 2.0f * ( fmaxf( 0.0f, 4.0f - m.tipR ) + fmaxf( 0.0f, m.tipR - 13.0f ) + fmaxf( 0.0f, -2.0f - m.stockR ) + fmaxf( 0.0f, m.stockR - 3.0f ));
-		return s;
-	};
-	float bestScore = 1e9f;
-	auto tryRow = [&]( const tf_back_weapon::SlingRow &r ) {
-		const Metrics m = MeasureSling( c, w, own3, n, r, p.gapTarget );
-		const float s = score( m );
-		if( s < bestScore ) { bestScore = s; best = r; bm = m; }
-	};
-	// stage 1: flip x face x slide
-	for( int fl = 0; fl < 2; fl++ )
-		for( int face = 0; face < 2; face++ )
-			for( int sl = -10; sl <= 25; sl++ )
-			{
-				tf_back_weapon::SlingRow r = { weaponId, 0.0f, (float)sl, fl != 0, face ? 180.0f : 0.0f };
-				tryRow( r );
-			}
-	// stage 2: coordinate descent on roll, blade shift, slide (3 passes)
-	for( int pass = 0; pass < 3; pass++ )
-	{
-		const tf_back_weapon::SlingRow base = best;
-		for( int d = -30; d <= 30; d += 5 ) { tf_back_weapon::SlingRow r = best; r.rollDeg = base.rollDeg + d; tryRow( r ); }
-		for( int k = 0; k <= 12; k++ ) { tf_back_weapon::SlingRow r = best; r.bladeShift = -0.5f * k; tryRow( r ); }
-		for( int k = -40; k <= 40; k++ ) { tf_back_weapon::SlingRow r = best; r.slide = base.slide + 0.5f * k; if( r.slide < -30.0f || r.slide > 30.0f ) continue; tryRow( r ); }
-	}
-	if( out ) *out = bm;
-	return best;
+	return gmin;
 }
 }
