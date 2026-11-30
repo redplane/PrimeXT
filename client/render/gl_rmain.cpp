@@ -30,6 +30,7 @@ GNU General Public License for more details.
 #include "r_weather.h"
 #include "tri.h"
 #include "gl_minimap.h"
+#include "weapons/tf_occlusion.h"
 
 ref_globals_t	tr;
 ref_instance_t	*RI = NULL;
@@ -586,6 +587,10 @@ static void R_SetupViewCache( const ref_viewpass_t *rvp )
 				RI->currententity = tr.draw_entities[i];
 				RI->currentmodel = RI->currententity->model;
 
+				// P13q: a hidden player the server sent shadow-only (renderfx 73) is drawn into the shadow maps only: no other pass draws him
+				if( RI->currententity->curstate.renderfx == tf_occlusion::kRenderFxTfShadowOnly && !FBitSet( RI->params, RP_SHADOWVIEW ))
+					continue;
+
 				// minimap bake: only opaque brush entities that stand still at the map origin
 				if( minimapPass && ( RI->currentmodel->type != mod_brush
 					|| !R_OpaqueEntity( RI->currententity ) || !R_StaticEntity( RI->currententity )))
@@ -707,6 +712,10 @@ static void R_SetupViewCache( const ref_viewpass_t *rvp )
 		{
 			RI->currententity = tr.draw_entities[i];
 			RI->currentmodel = RI->currententity->model;
+
+			// P13q: see above (a shadow-only player is not drawn outside the shadow passes)
+			if( RI->currententity->curstate.renderfx == tf_occlusion::kRenderFxTfShadowOnly && !FBitSet( RI->params, RP_SHADOWVIEW ))
+				continue;
 
 			switch( RI->currentmodel->type )
 			{

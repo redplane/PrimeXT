@@ -10,6 +10,7 @@
 
 #ifdef TF_DEV_TESTS
 extern void TF_HudStyle_RegisterSelfTest( void );
+extern void TF_Occlusion_RegisterSelfTest( void );	// P13q
 #endif
 
 // Tactical Force P12o: one-time bind migration. T becomes switch_fire_mode; if T was the spray logo (impulse 201, the HL default),
@@ -39,6 +40,7 @@ void CHud :: Init( void )
 	InitHUDMessages();
 #ifdef TF_DEV_TESTS
 	TF_HudStyle_RegisterSelfTest();
+	TF_Occlusion_RegisterSelfTest();	// P13q
 #endif
 
 	m_Ammo.Init();

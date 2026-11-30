@@ -43,6 +43,7 @@ list(APPEND CLDLL_SOURCES
 	"crosshair_selftest.cpp"
 	"tf_accuracy_selftest.cpp"
 	"tf_weapons_selftest.cpp"
+	"tf_occlusion_selftest.cpp"
 	"tf_trigger_selftest.cpp"
 	"tf_player_anim_selftest.cpp"
 	"minimap_markers.cpp"

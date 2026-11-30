@@ -36,8 +36,12 @@ void GameEventUtils::EjectBrass(const Vector &origin, const Vector &angles, cons
 		2.5, modelIndex, soundType);
 }
 
+void TF_RemoteMuzzleFlash( int entIndex, bool isLocal, const Vector &eye, const Vector &forward, const Vector &right, const Vector &up );	// entity.cpp (P13q)
+
 void GameEventUtils::FireBullet(int entIndex, bool isLocal, const matrix3x3 &camera, const Vector &origin, const Vector &direction, int tracerFreq)
 {
+	// P13q: the muzzle flash of a shooter this client does not draw (hidden or shadow-only); a drawn shooter has his own studio event flash
+	TF_RemoteMuzzleFlash( entIndex, isLocal, origin, camera.GetForward(), -camera.GetRight(), camera.GetUp());
 	pmtrace_t tr;
 	Vector endPos = origin + direction * 8196.f;
 

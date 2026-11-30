@@ -25,6 +25,7 @@ class CItemSoda : public CBaseEntity
 {
 	DECLARE_CLASS(CItemSoda, CBaseEntity);
 public:
+	int TF_OcclusionClass( void ) override { return TF_OCCLUSION_ITEM; }	// P13q: a weapon, ammo or item lying in the world is culled by line of sight
 	void	Spawn(void);
 	void	Precache(void);
 	void	CanThink(void);
