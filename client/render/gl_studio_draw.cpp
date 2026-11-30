@@ -36,6 +36,7 @@ GNU General Public License for more details.
 #include "visualizer/debug_visualizer.h"
 #include "hud_sniper_scope.h"
 #include "tf_back_weapon_draw.h"
+#include "tf_ground_weapon_draw.h"
 #include "tf_back_fit.h"
 #include "tf_model_guard.h"
 #include <vector>
@@ -263,6 +264,13 @@ int CStudioModelRenderer :: StudioComputeBBox( void )
 	origin = StudioGetOrigin();
 
 	matrix3x4 transform = matrix3x4( g_vecZero, angles, scale );
+
+	// P13p: a weapon lying in the world: the p_ model is drawn with its ground row, so its box is the sequence box moved by the same row (or the culling box sits at hand height)
+	{
+		float gofs[3], gang[3];
+		if( TF_GroundWeapon_GetPlacement( RI->currententity, gofs, gang ))
+			transform = transform.ConcatTransforms( matrix3x4( Vector( gofs[0], gofs[1], gofs[2] ), Vector( gang[0], gang[1], gang[2] ), Vector( 1.0f, 1.0f, 1.0f )));
+	}
 
 	// rotate and scale bbox for env_static
 	TransformAABB( transform, mins, maxs, mins, maxs );
@@ -499,6 +507,13 @@ void CStudioModelRenderer :: StudioSetUpTransform( void )
 	{
 		// inverse the right vector
 		m_pModelInstance->m_protationmatrix.SetRight( -m_pModelInstance->m_protationmatrix.GetRight() );
+	}
+
+	// P13p: a weapon lying in the world: the p_ model, posed for the hand, is laid on the floor by its ground row (item frame); the origin (and so the lighting) stays on the floor
+	{
+		float gofs[3], gang[3];
+		if( TF_GroundWeapon_GetPlacement( RI->currententity, gofs, gang ))
+			m_pModelInstance->m_protationmatrix = m_pModelInstance->m_protationmatrix.ConcatTransforms( matrix3x4( Vector( gofs[0], gofs[1], gofs[2] ), Vector( gang[0], gang[1], gang[2] ), Vector( 1.0f, 1.0f, 1.0f )));
 	}
 
 	StudioFxTransform( e, m_pModelInstance->m_protationmatrix );

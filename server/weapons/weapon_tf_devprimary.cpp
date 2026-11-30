@@ -27,14 +27,13 @@ void CTFDevPrimary::Spawn()
 {
 	pev->classname = MAKE_STRING( "weapon_tf_devprimary" );
 	Precache();
-	SET_MODEL( edict(), TF_WEAPON_MODEL( HKUSP_CODE, "w" ));
+	SET_MODEL( edict(), HKUSP_P_MODEL );	// P13p: the p_ model is the world model (the client lays it on the floor with the weapon ground row)
 	FallInit();
 }
 
 void CTFDevPrimary::Precache( void )
 {
 	PRECACHE_MODEL( TF_WEAPON_MODEL( HKUSP_CODE, "v" ));
-	PRECACHE_MODEL( TF_WEAPON_MODEL( HKUSP_CODE, "w" ));
 	PRECACHE_MODEL( HKUSP_P_MODEL);
 	PRECACHE_MODEL( "models/shell.mdl" );
 	PRECACHE_SOUND( TF_WEAPON_FIRE_SOUND( HKUSP_CODE ));

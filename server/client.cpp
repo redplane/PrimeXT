@@ -449,8 +449,8 @@ void ClientCommand( edict_t *pEntity )
 		else
 		{
 			CBasePlayer *pPlayer = GetClassPtr((CBasePlayer *)pev);
-			UTIL_MakeVectors( pev->v_angle );
-			Vector vecStart = pev->origin + gpGlobals->v_forward * ( CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 64.0f );
+			UTIL_MakeVectors( Vector( 0.0f, pev->v_angle.y, 0.0f ));	// P13p: level (yaw only), so a row of armouries stays level whatever the view pitch
+			Vector vecStart = pev->origin + gpGlobals->v_forward * ( CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 64.0f ) + gpGlobals->v_right * ( CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 0.0f );	// P13p: [right] offset
 			Vector vecEnd = vecStart - Vector( 0, 0, 256 );
 			TraceResult tr;
 			UTIL_TraceLine( vecStart, vecEnd, ignore_monsters, pPlayer->edict(), &tr );
@@ -459,6 +459,7 @@ void ClientCommand( edict_t *pEntity )
 			if ( pEnt )
 			{
 				pEnt->SetAbsOrigin( tr.vecEndPos );
+				pEnt->pev->targetname = ALLOC_STRING( "tf_dev_armoury" );	// P13p: tf_dev_itemview prefers these
 				KeyValueData kv;
 				char szKey[] = "item";
 				kv.szClassName = (char *)"armoury_entity";
@@ -509,6 +510,16 @@ void ClientCommand( edict_t *pEntity )
 			ClientPrint( pev, HUD_PRINTCONSOLE, "tf_dev_itemaim: requires sv_cheats 1\n" );
 		else if ( !tf_item_push_server::DevAim( GetClassPtr((CBasePlayer *)pev )))
 			ClientPrint( pev, HUD_PRINTCONSOLE, "tf_dev_itemaim: no weapon within 256 units in front of you\n" );
+	}
+	else if ( FStrEq( pcmd, "tf_dev_itemview" ))
+	{
+		// P13p (dev builds only): tf_dev_itemview <weaponId> [distance] [elevationDeg] [yawDeg] puts you (use noclip) at that distance from the weapon lying in the world with that
+		// weapon id (the newest one) and looks at it; yaw 0 = you are east of it. Needs sv_cheats 1. For the ground screenshots of every weapon.
+		if ( !TF_CheatsAllowed() )
+			ClientPrint( pev, HUD_PRINTCONSOLE, "tf_dev_itemview: requires sv_cheats 1\n" );
+		else if ( CMD_ARGC() < 2 || !tf_item_push_server::DevView( GetClassPtr((CBasePlayer *)pev ), atoi( CMD_ARGV( 1 )), CMD_ARGC() > 2 ? (float)atof( CMD_ARGV( 2 )) : 60.0f,
+			CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 35.0f, CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 0.0f ))
+			ClientPrint( pev, HUD_PRINTCONSOLE, "tf_dev_itemview <weaponId> [distance] [elevationDeg] [yawDeg]: no such weapon lying in the world\n" );
 	}
 	else if ( FStrEq( pcmd, "tf_dev_itempush" ))
 	{

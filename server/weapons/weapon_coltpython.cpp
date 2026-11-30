@@ -26,7 +26,7 @@ void CColtPython::Spawn()
 {
 	pev->classname = MAKE_STRING( CLASSNAME_STR( COLTPYTHON_CLASSNAME ));
 	Precache();
-	SET_MODEL( edict(), TF_WEAPON_MODEL( COLTPYTHON_CODE, "w" ));
+	SET_MODEL( edict(), COLTPYTHON_P_MODEL );	// P13p: the p_ model is the world model (the client lays it on the floor with the weapon ground row)
 	FallInit();	// get ready to fall down
 }
 
@@ -35,7 +35,6 @@ void CColtPython::Precache( void )
 	// The models and sounds are dev assets (scripts\import-dev-assets.bat). Without them the engine only logs a
 	// missing file: the game still runs, the weapon is just invisible and silent (P11i criterion 8).
 	PRECACHE_MODEL( TF_WEAPON_MODEL( COLTPYTHON_CODE, "v" ));
-	PRECACHE_MODEL( TF_WEAPON_MODEL( COLTPYTHON_CODE, "w" ));
 	PRECACHE_MODEL( COLTPYTHON_P_MODEL);
 	// no models/shell.mdl: a revolver ejects no shells (P11h)
 

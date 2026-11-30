@@ -27,7 +27,7 @@ void CAR10::Spawn()
 {
 	pev->classname = MAKE_STRING( CLASSNAME_STR( AR10_CLASSNAME ));
 	Precache();
-	SET_MODEL( edict(), TF_WEAPON_MODEL( AR10_CODE, "w" ));
+	SET_MODEL( edict(), AR10_P_MODEL );	// P13p: the p_ model is the world model (the client lays it on the floor with the weapon ground row)
 	FallInit();	// get ready to fall down
 }
 
@@ -36,7 +36,6 @@ void CAR10::Precache( void )
 	// The models and sounds are dev assets (scripts\import-dev-assets.bat). Without them the engine only logs a
 	// missing file: the game still runs, the weapon is just invisible and silent (P12d criterion 14).
 	PRECACHE_MODEL( TF_WEAPON_MODEL( AR10_CODE, "v" ));
-	PRECACHE_MODEL( TF_WEAPON_MODEL( AR10_CODE, "w" ));
 	PRECACHE_MODEL( AR10_P_MODEL);
 	PRECACHE_MODEL( TF_AMMO_SHELL( "556nato" ));	// the rifle shell the client event ejects
 

@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_armoury.h"
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_ground_weapon.h"
 
 LINK_ENTITY_TO_CLASS( armoury_entity, CArmoury );
 
@@ -42,8 +43,8 @@ void CArmoury::KeyValue( KeyValueData *pkvd )
 void CArmoury::Precache( void )
 {
 	const tf_armoury::ItemMap *map = tf_armoury::Find( m_iItem );
-	if( map )
-		PRECACHE_MODEL( (char *)map->worldModel );
+	if( map && tf_armoury::ModelFor( *map ))
+		PRECACHE_MODEL( (char *)tf_armoury::ModelFor( *map ));	// P13p: the p_ model is the world model
 }
 
 void CArmoury::Spawn( void )
@@ -65,7 +66,10 @@ void CArmoury::Spawn( void )
 
 	pev->movetype = MOVETYPE_TOSS;
 	pev->solid = SOLID_TRIGGER;
-	SET_MODEL( ENT( pev ), map->worldModel );
+	SET_MODEL( ENT( pev ), tf_armoury::ModelFor( *map ));	// P13p: the p_ model, laid on the floor by the client (ground row)
+	const tf_weapon_registry::WeaponEntry *entry = tf_weapon_registry::FindByClassname( map->classname );
+	pev->iuser2 = tf_ground_weapon::MakeTag( entry ? entry->weaponId : 0 );
+	ALERT( at_aiconsole, "TFGROUND armoury=%d item=%d weapon=%d model=%d %s\n", entindex(), m_iItem, entry ? entry->weaponId : 0, pev->modelindex, tf_armoury::ModelFor( *map ));
 	UTIL_SetSize( pev, Vector( -16, -16, 0 ), Vector( 16, 16, 16 ));
 	SetTouch( &CArmoury::ArmouryTouch );
 }

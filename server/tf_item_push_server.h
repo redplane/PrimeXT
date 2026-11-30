@@ -55,5 +55,7 @@ void NoteFall( CBaseEntity *item );	// the slide left the floor (a ledge): the t
 CBaseEntity *DevPush( CBasePlayer *player, float speed, float yawDeg );
 // tf_dev_itemaim: turns the player to look at the shot box centre of the nearest pushable item within 256 u (so a test shot hits it)
 CBaseEntity *DevAim( CBasePlayer *player );
+// tf_dev_itemview (P13p): moves the player (use noclip) to a viewing position around the newest weapon lying in the world with this weapon id and looks at it
+CBaseEntity *DevView( CBasePlayer *player, int weaponId, float distance, float elevationDeg, float yawDeg );
 #endif
 }

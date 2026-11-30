@@ -197,6 +197,37 @@ CBaseEntity *DevAim( CBasePlayer *player )
 	return item;
 }
 
+CBaseEntity *DevView( CBasePlayer *player, int weaponId, float distance, float elevationDeg, float yawDeg )
+{
+	CBaseEntity *best = NULL;
+	static const char *classes[] = { "weaponbox", "armoury_entity" };
+	for( const char *name : classes )
+	{
+		CBaseEntity *e = NULL;
+		while(( e = UTIL_FindEntityByClassname( e, name )) != NULL )
+		{
+			if( !IsPushable( e ) || ( e->pev->iuser2 & 31 ) != weaponId ) continue;
+			// the armouries made by tf_dev_armoury (targetname tf_dev_armoury) come first, then a dropped weapon, then the newest
+			auto rank = []( CBaseEntity *x ) { return FStrEq( STRING( x->pev->targetname ), "tf_dev_armoury" ) ? 2 : ( FStrEq( STRING( x->pev->classname ), "weaponbox" ) ? 1 : 0 ); };
+			if( !best || rank( e ) > rank( best ) || ( rank( e ) == rank( best ) && e->entindex() > best->entindex()))
+				best = e;
+		}
+	}
+	if( !best ) return NULL;
+	const float el = elevationDeg * ( M_PI / 180.0f ), yw = yawDeg * ( M_PI / 180.0f );
+	const Vector target = best->GetAbsOrigin() + Vector( 0.0f, 0.0f, 3.0f );
+	const Vector eye = target + Vector( cosf( el ) * cosf( yw ), cosf( el ) * sinf( yw ), sinf( el )) * distance;
+	UTIL_SetOrigin( player, eye - player->pev->view_ofs );
+	player->pev->velocity = g_vecZero;
+	player->pev->solid = SOLID_NOT;	// a viewer must not pick the weapon up
+	Vector angles = UTIL_VecToAngles( target - eye );
+	player->pev->angles = angles;
+	player->pev->v_angle = angles;
+	player->pev->fixangle = 1;
+	ALERT( at_aiconsole, "TFGROUND view weapon=%d item=%s#%d at (%.0f %.0f %.0f)\n", weaponId, STRING( best->pev->classname ), best->entindex(), best->GetAbsOrigin().x, best->GetAbsOrigin().y, best->GetAbsOrigin().z );
+	return best;
+}
+
 CBaseEntity *DevPush( CBasePlayer *player, float speed, float yawDeg )
 {
 	const float viewYaw = player->pev->v_angle.y;
