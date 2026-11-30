@@ -137,7 +137,7 @@ void ClientDisconnect( edict_t *pEdict )
 	// since the edict doesn't get deleted, fix it so it doesn't interfere.
 	pEntity->pev->takedamage = DAMAGE_NO;// don't attract autoaim
 	pEntity->pev->solid = SOLID_NOT;// nonsolid
-	pEntity->pev->effects = 0;// clear any effects (flashlight, dlight)
+	pEntity->pev->effects = 0;// clear any effects (dlight)
 	// the engine does not clear flags before ClientConnect, so the next client in this slot would inherit them
 	pEntity->pev->flags = 0;
 	pEntity->RelinkEntity( TRUE );
@@ -952,8 +952,6 @@ void ClientPrecache( void )
 	PRECACHE_SOUND("debris/glass2.wav");
 	PRECACHE_SOUND("debris/glass3.wav");
 
-	PRECACHE_SOUND( SOUND_FLASHLIGHT_ON );
-	PRECACHE_SOUND( SOUND_FLASHLIGHT_OFF );
 
 // player gib sounds
 	PRECACHE_SOUND("common/bodysplat.wav");		               
@@ -1438,6 +1436,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	// Special stuff for players only
 	if ( player )
 	{
+		state->effects &= ~EF_DIMLIGHT;	// P13r: no player flashlight, whatever sets the bit (the engine and the renderer never draw one)
 		memcpy( state->basevelocity, ent->v.basevelocity, 3 * sizeof( float ) );
 
 		state->weaponmodel  = MODEL_INDEX( STRING( ent->v.weaponmodel ) );

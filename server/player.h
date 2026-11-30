@@ -49,8 +49,6 @@
 
 
 
-#define SOUND_FLASHLIGHT_ON		"items/flashlight1.wav"
-#define SOUND_FLASHLIGHT_OFF		"items/flashlight1.wav"
 
 #define TEAM_NAME_LENGTH	16
 
@@ -123,8 +121,6 @@ public:
 	int		m_iWeaponFlash;// brightness of the weapon flash
 	float		m_flStopExtraSoundTime;
 	
-	float		m_flFlashLightTime;	// Time until next battery draw/Recharge
-	int		m_iFlashBattery;		// Flashlight Battery Draw
 
 	int		m_afButtonLast;
 	int		m_afButtonPressed;
@@ -258,9 +254,6 @@ public:
 	virtual int	ObjectCaps( void ) { return CBaseMonster :: ObjectCaps() & ~FCAP_ACROSS_TRANSITION; }
 	virtual void	Precache( void );
 	BOOL		IsOnLadder( void );
-	BOOL		FlashlightIsOn( void );
-	void		FlashlightTurnOn( void );
-	void		FlashlightTurnOff( void );
 	
 	void UpdatePlayerSound ( void );
 	void UpdatePlayerTimers();

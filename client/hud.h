@@ -357,29 +357,6 @@ private:
 //
 //-----------------------------------------------------
 //
-class CHudFlashlight: public CHudBase
-{
-public:
-	int Init( void );
-	int VidInit( void );
-	int Draw( float flTime );
-	void Reset( void );
-	int MsgFunc_Flashlight( const char *pszName, int iSize, void *pbuf );
-	int MsgFunc_FlashBat( const char *pszName, int iSize, void *pbuf );
-
-private:
-	SpriteHandle m_hSprite1;
-	SpriteHandle m_hSprite2;
-	SpriteHandle m_hBeam;
-	wrect_t *m_prc1;
-	wrect_t *m_prc2;
-	wrect_t *m_prcBeam;
-	float m_flBat;
-	int m_iBat;
-	int m_fOn;
-	float m_fFade;
-	int m_iWidth; // width of the battery innards
-};
 
 //
 //-----------------------------------------------------
@@ -607,7 +584,6 @@ public:
 	CHudHealth	m_Health;
 	CHudGeiger	m_Geiger;
 	CHudTrain		m_Train;
-	CHudFlashlight	m_Flash;
 	CHudMinimap	m_Minimap;
 	CHudSpreadDebug	m_SpreadDebug;
 	CHudCrosshair	m_Crosshair;

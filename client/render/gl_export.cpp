@@ -990,10 +990,6 @@ static void GL_InitTextures( void )
 		char path[256];
 
 		tr.spotlightTexture[0] = tr.defaultProjTexture;	// always present
-		tr.flashlightTexture = LOAD_TEXTURE( "gfx/flashlight", NULL, 0, TF_SPOTLIGHT );
-		if (!tr.flashlightTexture.Initialized()) {
-			tr.flashlightTexture = tr.defaultProjTexture; // fallback
-		}
 
 		// 7 custom textures allowed
 		for( int i = 1; i < 8; i++ )

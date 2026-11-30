@@ -47,7 +47,6 @@ void CHud :: Init( void )
 	m_Health.Init();
 	m_Geiger.Init();
 	m_Train.Init();
-	m_Flash.Init();
 	m_Minimap.Init();
 	m_SpreadDebug.Init();
 	m_Crosshair.Init();
@@ -230,7 +229,6 @@ void CHud :: VidInit( void )
 	m_Health.VidInit();
 	m_Geiger.VidInit();
 	m_Train.VidInit();
-	m_Flash.VidInit();
 	m_Minimap.VidInit();
 	m_SpreadDebug.VidInit();
 	m_Crosshair.VidInit();

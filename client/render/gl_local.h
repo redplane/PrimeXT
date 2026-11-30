@@ -70,7 +70,6 @@ GNU General Public License for more details.
 // defined in engine/client/client.h
 #define INVALID_HANDLE	0xFFFF
 
-#define FLASHLIGHT_KEY	-666
 #define SUNLIGHT_KEY	-777
 
 #define LM_SAMPLE_SIZE	16
@@ -506,7 +505,6 @@ typedef struct
 	TextureHandle		normalsFitting;	// best fit normals
 	TextureHandle		brdfApproxTexture; // BRDF look-up table texture for PBR lighting
 	TextureHandle		defaultProjTexture;	// fallback for missed textures
-	TextureHandle		flashlightTexture;	// flashlight projection texture
 	TextureHandle		spotlightTexture[8];// reserve for eight textures
 	TextureHandle		cinTextures[MAX_MOVIE_TEXTURES];
 	gl_texbuffer_t	subviewTextures[MAX_SUBVIEW_TEXTURES];

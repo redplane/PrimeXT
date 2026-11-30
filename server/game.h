@@ -35,7 +35,6 @@ extern cvar_t	tf_item_push_on;		// P13o: 0 disables the shot push of weapons lyi
 extern cvar_t	tf_item_push_scale;	// P13o: push speed in u/s per damage point (0..10)
 extern cvar_t	tf_item_push_maxspeed;	// P13o: cap on the push and on the item horizontal speed (u/s, 0..400)
 extern cvar_t	forcerespawn;
-extern cvar_t	flashlight;
 extern cvar_t	aimcrosshair;
 extern cvar_t	decalfrequency;
 extern cvar_t	allowmonsters;
