@@ -4,8 +4,6 @@ extern int giPrecacheGrunt;
 extern int gmsgShake;
 extern int gmsgFade;
 extern int gmsgSelAmmo;
-extern int gmsgFlashlight;
-extern int gmsgFlashBattery;
 extern int gmsgResetHUD;
 extern int gmsgInitHUD;
 extern int gmsgShowGameTitle;

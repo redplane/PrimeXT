@@ -45,13 +45,6 @@ bool R_CullModel( cl_entity_t *e, const Vector &absmin, const Vector &absmax )
 	if( FBitSet( e->curstate.effects, EF_REFLECTONLY ) && !FBitSet( RI->params, RP_MIRRORVIEW ))
 		return true;
 
-	// never draw playermodel for himself flashlight while shadowpass is active
-	if( FBitSet( RI->params, RP_SHADOWVIEW ) && RI->currentlight != NULL )
-	{
-		if( UTIL_IsLocal( e->index ) && RI->currentlight->key == FLASHLIGHT_KEY )
-			return true;
-	}
-	
 	if (RP_LOCALCLIENT(e))
 	{
 		if (FBitSet(RI->params, RP_FORCE_NOPLAYER))

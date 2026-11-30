@@ -81,7 +81,7 @@ prediction contexts are gone. Weapon IDs 1-4 and 6-15 and the HL ammo IDs 1-12 a
 ## HEV suit removed (P11b)
 
 There is no suit: `WEAPON_SUIT` is gone (weapon bit 63 is reserved, do not reuse it). Every player spawns with 100
-health and 0 armour, and the HUD, weapon selection and flashlight work from the first frame.
+health and 0 armour, and the HUD and weapon selection work from the first frame.
 
 - `item_suit` and `item_battery` are two `HEVItem` rows of the P11a map-filter list: refused at map load and at run
   time, counted under "HEV items" in the developer log. Their classes were deleted.
@@ -634,6 +634,10 @@ The server does not send a player or an item to a client that cannot see it, so 
 - **Lighting (the shadow of a hidden player and his muzzle flash):** a hidden player whose shadow falls where the client can see (a shadow casting `env_dynlight` within reach, up to 4 lights, shadow points found by tracing from his centre, head and feet away from the light) is sent **shadow-only** (`renderfx 73`): `gl_rmain.cpp` (`R_SetupViewCache`, both loops of the one function) skips such an entity in every pass except `RP_SHADOWVIEW`, so he casts his shadow but is not drawn. While his shadow is in sight a cheating client could ignore the mark and see him (accepted trade-off; `tf_anti_wallhack_shadows 0` is the strict rule). A shooter the client does not draw (absent from the packet or shadow-only) still makes his muzzle flash: `GameEventUtils::FireBullet` calls `TF_RemoteMuzzleFlash` (flash sprite, a shadowed 0.06 s light, gun smoke) at `tf_occlusion::HiddenMuzzleFromAxes` (eye + 24 forward + 6 right - 4 up); a drawn shooter keeps his studio event flash, so it is never doubled. The flash sprite model `models/m_flash1.mdl` is missing on the dev installs (Q16): light and smoke show. Sun shadows (`r_sun_allowed`) are not covered.
 - **Accepted leaks (not culled):** sounds (footsteps, reload, gunfire reach the fat PAS), gunfire events (muzzle flash origin and angles to the fat PHS), the portal pass (no Tactical Force map has a portal camera), the radar (it is its own rule, P9).
 - **Dev (`TF_DEV_TESTS`):** server `tf_test_vis <client#>` (one `TFVIS test host= ent= class= pvs= near= result=sent|shadowonly|culled traces=` line per player and item at the client's next packet), `tf_test_dynlight [radius]` (a shadow casting `env_dynlight` where client 1 looks); client `tf_dev_vis_dump` (`TFVISCL`: the entities of the current packet) and `tf_occlusion_selftest`. Client log `TFFLASH remote`.
+
+## No flashlight (P13r, tf-base-68)
+
+A player can never turn on a flashlight, in single-player or multiplayer. Removed from the game code: the `impulse 100` toggle, `FlashlightIsOn/TurnOn/TurnOff`, the battery (`m_iFlashBattery`, `m_flFlashLightTime`, the `FlashBat` and `Flashlight` user messages), the `mp_flashlight` cvar and `CGameRules::FAllowFlashlight`, the flashlight HUD (`hud_flashlight.cpp`), the client's projected flashlight (`R_SetupPlayerFlashlight`, `FLASHLIGHT_KEY`, `flashlightTexture`, `gfx/flashlight.dds`), the two flashlight sounds, and the F bind and the Controls row (`kb_def.lst`, `kb_act.lst`). `impulse 100` now falls to the cheat impulses, which ignore it: no light, no sound, no message. An old `config.cfg` with `bind f impulse 100` is left as it is (the key does nothing). `AddToFullPack` masks `EF_DIMLIGHT` out of every player state and `CBasePlayer::Restore` clears it (an older save may hold it), so neither the PrimeXT renderer nor the engine own flashlight code ever draws a player flashlight; the engine is untouched. Map lights, `env_dynlight`, projected lights and muzzle lights are unchanged. `HIDEHUD_FLASHLIGHT` stays as an unused bit of the `HideWeapon` mask.
 
 ## Player model and animation sets (P12z, tf-base-51)
 

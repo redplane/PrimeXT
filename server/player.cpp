@@ -80,13 +80,9 @@ extern CGraph	WorldGraph;
 #define TRAIN_BACK_FAST	0x07
 #define TRAIN_LOCKED	0x08
 
-#define	FLASH_DRAIN_TIME	 1.2 //100 units/3 minutes
-#define	FLASH_CHARGE_TIME	 0.2 // 100 units/20 seconds  (seconds per unit)
 
 // Global Savedata for player
 BEGIN_DATADESC( CBasePlayer )
-	DEFINE_FIELD( m_flFlashLightTime, FIELD_TIME ),
-	DEFINE_FIELD( m_iFlashBattery, FIELD_INTEGER ),
 
 	DEFINE_FIELD( m_afButtonLast, FIELD_INTEGER ),
 	DEFINE_FIELD( m_afButtonPressed, FIELD_INTEGER ),
@@ -1704,11 +1700,6 @@ void CBasePlayer::PreThink(void)
 
 	WaterMove();
 
-	if ( g_pGameRules && g_pGameRules->FAllowFlashlight() )
-		m_iHideHUD &= ~HIDEHUD_FLASHLIGHT;
-	else
-		m_iHideHUD |= HIDEHUD_FLASHLIGHT;
-
 
 	// JOHN: checks if new client data (for HUD and view control) needs to be sent to the client
 	UpdateClientData();
@@ -2746,8 +2737,6 @@ void CBasePlayer::Spawn( void )
 	m_flNextAttack	= gpGlobals->time;
 	StartSneaking();
 
-	m_iFlashBattery = 99;
-	m_flFlashLightTime = 1; // force first message
 	m_iClientSndRoomtype = -1;
 
 // dont let uninitialized value here hurt the player
@@ -2872,7 +2861,6 @@ void CBasePlayer :: Precache( void )
 	m_bitsHUDDamage = -1;
 
 	m_iClientSndRoomtype = -1;
-	m_flFlashLightTime = 1;
 
 	m_bRainNeedsUpdate = 1;
 
@@ -3159,8 +3147,7 @@ int CBasePlayer::Restore( CRestore &restore )
 	//			Barring that, we clear it out here instead of using the incorrect restored time value.
 	m_flNextAttack = 0.0f;
 
-	if ( m_flFlashLightTime == 0.0f )
-		m_flFlashLightTime = 1.0f; // the restored time-based value 0 would stop the flashlight battery updating
+	ClearBits( pev->effects, EF_DIMLIGHT );	// P13r: no player flashlight (an older save may hold it)
 
 	return status;
 }
@@ -3486,44 +3473,6 @@ CBaseEntity *FindEntityForward( CBaseEntity *pMe )
 }
 
 
-BOOL CBasePlayer :: FlashlightIsOn( void )
-{
-	return FBitSet(pev->effects, EF_DIMLIGHT);
-}
-
-
-void CBasePlayer :: FlashlightTurnOn( void )
-{
-	if ( !g_pGameRules->FAllowFlashlight() )
-	{
-		return;
-	}
-
-	// P11b: the flashlight no longer needs the HEV suit
-	EMIT_SOUND_DYN( ENT(pev), CHAN_WEAPON, SOUND_FLASHLIGHT_ON, 1.0, ATTN_NORM, 0, PITCH_NORM );
-	SetBits(pev->effects, EF_DIMLIGHT);
-	MESSAGE_BEGIN( MSG_ONE, gmsgFlashlight, NULL, pev );
-	WRITE_BYTE(1);
-	WRITE_BYTE(m_iFlashBattery);
-	MESSAGE_END();
-
-	m_flFlashLightTime = FLASH_DRAIN_TIME + gpGlobals->time;
-}
-
-
-void CBasePlayer :: FlashlightTurnOff( void )
-{
-	EMIT_SOUND_DYN( ENT(pev), CHAN_WEAPON, SOUND_FLASHLIGHT_OFF, 1.0, ATTN_NORM, 0, PITCH_NORM );
-    ClearBits(pev->effects, EF_DIMLIGHT);
-	MESSAGE_BEGIN( MSG_ONE, gmsgFlashlight, NULL, pev );
-	WRITE_BYTE(0);
-	WRITE_BYTE(m_iFlashBattery);
-	MESSAGE_END();
-
-	m_flFlashLightTime = FLASH_CHARGE_TIME + gpGlobals->time;
-
-}
-
 /*
 ===============
 ForceClientDllUpdate
@@ -3601,17 +3550,6 @@ void CBasePlayer::ImpulseCommands( )
 			gmsgLogo = 0;
 		break;
 		}
-	case 100:
-		// temporary flashlight for level designers
-		if( FlashlightIsOn() )
-		{
-			FlashlightTurnOff();
-		}
-		else 
-		{
-			FlashlightTurnOn();
-		}
-		break;
 	case 201:// paint decal
 		if ( gpGlobals->time < m_flNextDecalTime )
 		{
@@ -4201,36 +4139,6 @@ void CBasePlayer :: UpdateClientData( void )
 		
 		// Clear off non-time-based damage indicators
 		m_bitsDamageType &= DMG_TIMEBASED;
-	}
-
-	// Update Flashlight
-	if ((m_flFlashLightTime) && (m_flFlashLightTime <= gpGlobals->time))
-	{
-		if (FlashlightIsOn())
-		{
-			if (m_iFlashBattery)
-			{
-				m_flFlashLightTime = FLASH_DRAIN_TIME + gpGlobals->time;
-				m_iFlashBattery--;
-				
-				if (!m_iFlashBattery)
-					FlashlightTurnOff();
-			}
-		}
-		else
-		{
-			if (m_iFlashBattery < 100)
-			{
-				m_flFlashLightTime = FLASH_CHARGE_TIME + gpGlobals->time;
-				m_iFlashBattery++;
-			}
-			else
-				m_flFlashLightTime = 0;
-		}
-
-		MESSAGE_BEGIN( MSG_ONE, gmsgFlashBattery, NULL, pev );
-		WRITE_BYTE(m_iFlashBattery);
-		MESSAGE_END();
 	}
 
 	// calculate and update rain fading

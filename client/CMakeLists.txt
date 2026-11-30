@@ -19,7 +19,6 @@ list(APPEND CLDLL_SOURCES
 	"hud_msg.cpp"
 	"hud_redraw.cpp"
 	"hud_update.cpp"
-	"hud_flashlight.cpp"
 	"hud_minimap.cpp"
 	"hud_spread_debug.cpp"
 	"hud_firemode.cpp"
