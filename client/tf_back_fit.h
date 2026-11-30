@@ -61,4 +61,8 @@ bool RegionMask( const studiohdr_t *hdr, BodyRegion region, unsigned char *mask 
 bool BuildRegionSurface( const studiohdr_t *hdr, const float *skinned3, int nSkinned, const int *vertBone, BodyRegion region, Surface &out );
 // min over the footprint of ( the surface's back-most x - the weapon's deepest x ), player frame; negative = inside the body, 99 = no overlap.
 float PenetrationGapMin( const Surface &surf, const float *weapon3, int nWeapon );
+// P13j2: standing-idle fit measures. The mean of the gaps over the cells of the weapon's footprint that overlap the surface (information), and the outward normal of the surface over
+// the weapon's footprint (a plane x = a + b y + c z fitted on the surface cells under the footprint; false when fewer than 12 cells).
+float MeanGapOverlap( const Surface &surf, const float *weapon3, int nWeapon, int *cells = nullptr );
+bool FootprintNormal( const Surface &surf, const float *weapon3, int nWeapon, float outward[3] );
 }

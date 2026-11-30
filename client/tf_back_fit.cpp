@@ -408,4 +408,73 @@ float PenetrationGapMin( const Surface &surf, const float *w3, int nW )
 	}
 	return gmin;
 }
+
+float MeanGapOverlap( const Surface &surf, const float *w3, int nW, int *cells )
+{
+	if( cells ) *cells = 0;
+	if( !w3 || nW <= 0 )
+		return 99.0f;
+	const float cs = 0.5f;
+	std::map<std::pair<int, int>, float> inner;
+	for( int i = 0; i < nW; i++ )
+	{
+		const std::pair<int, int> key( (int)floorf( w3[i * 3 + 1] / cs + 0.5f ), (int)floorf( w3[i * 3 + 2] / cs + 0.5f ));
+		auto it = inner.find( key );
+		if( it == inner.end() || w3[i * 3] > it->second )
+			inner[key] = w3[i * 3];
+	}
+	double sum = 0.0;
+	int n = 0;
+	for( const auto &c : inner )
+	{
+		auto s = surf.cells.find( c.first );
+		if( s != surf.cells.end() ) { sum += s->second - c.second; n++; }
+	}
+	if( cells ) *cells = n;
+	return n ? (float)( sum / n ) : 99.0f;
+}
+
+bool FootprintNormal( const Surface &surf, const float *w3, int nW, float outward[3] )
+{
+	if( !w3 || nW <= 0 || !outward )
+		return false;
+	const float cs = 0.5f;
+	std::map<std::pair<int, int>, int> foot;
+	for( int i = 0; i < nW; i++ )
+		foot[std::make_pair( (int)floorf( w3[i * 3 + 1] / cs + 0.5f ), (int)floorf( w3[i * 3 + 2] / cs + 0.5f ))] = 1;
+	double A[3][3] = { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } }, rhs[3] = { 0, 0, 0 };
+	int used = 0;
+	for( const auto &c : foot )
+	{
+		auto s = surf.cells.find( c.first );
+		if( s == surf.cells.end() )
+			continue;
+		const double v[3] = { 1.0, c.first.first * cs, c.first.second * cs };
+		for( int i = 0; i < 3; i++ ) { for( int j = 0; j < 3; j++ ) A[i][j] += v[i] * v[j]; rhs[i] += v[i] * s->second; }
+		used++;
+	}
+	if( used < 12 )
+		return false;
+	double M[3][4];
+	for( int i = 0; i < 3; i++ ) { for( int j = 0; j < 3; j++ ) M[i][j] = A[i][j]; M[i][3] = rhs[i]; }
+	for( int i = 0; i < 3; i++ )
+	{
+		int piv = i;
+		for( int r = i + 1; r < 3; r++ ) if( fabs( M[r][i] ) > fabs( M[piv][i] )) piv = r;
+		if( fabs( M[piv][i] ) < 1e-9 )
+			return false;
+		for( int k = 0; k < 4; k++ ) { const double t = M[i][k]; M[i][k] = M[piv][k]; M[piv][k] = t; }
+		for( int r = 0; r < 3; r++ )
+		{
+			if( r == i ) continue;
+			const double f = M[r][i] / M[i][i];
+			for( int k = i; k < 4; k++ ) M[r][k] -= f * M[i][k];
+		}
+	}
+	const double b = M[1][3] / M[1][1], c = M[2][3] / M[2][2];
+	// the surface is x = a + b y + c z (x into the body): the outward normal is ( -1, b, c ) normalised
+	const double len = sqrt( 1.0 + b * b + c * c );
+	outward[0] = (float)( -1.0 / len ); outward[1] = (float)( b / len ); outward[2] = (float)( c / len );
+	return true;
+}
 }

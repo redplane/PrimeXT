@@ -192,6 +192,101 @@ void StartCmd_f( void )
 	gEngfuncs.Con_Printf( "tf_dev_backweapon_start: a STARTING row (tune it by eye with tf_dev_backweapon_id / ofs / ang):\n" );
 	PrintRow( e->weaponId, o, ang );
 }
+
+// tf_dev_backweapon_fit <code>: refines the weapon's CURRENT row (the table row with the dev override) in the standing idle reference pose of terror.mdl: the gun's flat side (thin axis) is turned
+// parallel to the back's normal under the gun, keeping its long axis direction projected on the back, then it is moved in along the normal until its nearest point is 0.5 u from the skin. Prints the
+// row and the standing-idle numbers. The result is judged on screenshots like every row.
+void FitCmd_f( void )
+{
+	const char *code = gEngfuncs.Cmd_Argc() > 1 ? gEngfuncs.Cmd_Argv( 1 ) : "";
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( code );
+	if( !e || e->weaponId < 1 || e->weaponId > tf_back_weapon::kMaxId )
+	{
+		gEngfuncs.Con_Printf( "tf_dev_backweapon_fit <code>: unknown weapon '%s'\n", code );
+		return;
+	}
+	model_t *gun = ModelFor( e->weaponId );
+	model_t *pm = IEngineStudio.SetupPlayerModel( 0 );
+	studiohdr_t *ghdr = gun ? (studiohdr_t *)IEngineStudio.Mod_Extradata( gun ) : NULL;
+	studiohdr_t *phdr = ( pm && pm->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( pm ) : NULL;
+	static matrix3x4 ref[MAXSTUDIOBONES], wb[MAXSTUDIOBONES], gb[MAXSTUDIOBONES];
+	static float own[40000 * 3], body[40000 * 3], gw[40000 * 3];
+	static int bodyBone[40000];
+	int aim = -1, gait = -1;
+	const int bomb = phdr ? TF_BackWeapon_FindAnchorBone( phdr, NULL ) : -1;
+	if( !ghdr || !phdr || bomb < 0 || !g_StudioRenderer.StudioPoseReference( pm, ref, &aim, &gait ) || !g_StudioRenderer.StudioPoseSequence0( gun, wb ))
+	{
+		gEngfuncs.Con_Printf( "tf_dev_backweapon_fit: the models are not loaded (run it in a map)\n" );
+		return;
+	}
+	tf_back_fit::Frame id;
+	id.o = Vector( 0, 0, 0 ); id.x = Vector( 1, 0, 0 ); id.y = Vector( 0, 1, 0 ); id.z = Vector( 0, 0, 1 );
+	const int nOwn = tf_back_fit::SkinFrame( ghdr, wb, id, own, 40000 );
+	const tf_back_fit::WeaponAxes ax = tf_back_fit::ComputeWeaponAxes( own, nOwn );
+	const int nb = tf_back_fit::SkinPlayerFrame( phdr, ref, Vector( 0, 0, 0 ), 0.0f, body, 40000, 0, bodyBone );
+	tf_back_fit::Surface torso;
+	if( !ax.valid || !tf_back_fit::BuildRegionSurface( phdr, body, nb, bodyBone, tf_back_fit::BodyRegion::Torso, torso ))
+	{
+		gEngfuncs.Con_Printf( "tf_dev_backweapon_fit: no axes or no torso surface\n" );
+		return;
+	}
+	float o[3], a[3];
+	EffectiveRow( e->weaponId, 0, o, a );
+	matrix3x4 root = ref[bomb].ConcatTransforms( matrix3x4( Vector( o[0], o[1], o[2] ), Vector( a[0], a[1], a[2] ), Vector( 1.0f, 1.0f, 1.0f )));
+	const Vector cOwn = ax.l * ( 0.5f * ( ax.lMin + ax.lMax )) + ax.w * ( 0.5f * ( ax.wMin + ax.wMax )) + ax.t * ( 0.5f * ( ax.tMin + ax.tMax ));
+	float gap = 0.0f, flat = 0.0f, mean = 0.0f;
+	int cells = 0;
+	const float targetGap = gEngfuncs.Cmd_Argc() > 2 ? (float)atof( gEngfuncs.Cmd_Argv( 2 )) : 0.5f;	// tf_dev_backweapon_fit <code> [nearest gap, default 0.5]
+	for( int it = 0; it < 8; it++ )
+	{
+		for( int i = 0; i < ghdr->numbones; i++ ) gb[i] = root.ConcatTransforms( wb[i] );
+		const int nw = tf_back_fit::SkinPlayerFrame( ghdr, gb, Vector( 0, 0, 0 ), 0.0f, gw, 40000 );
+		float n[3];
+		if( !tf_back_fit::FootprintNormal( torso, gw, nw, n ))
+		{
+			gEngfuncs.Con_Printf( "tf_dev_backweapon_fit: the gun does not overlap the torso (fix the row by hand first)\n" );
+			return;
+		}
+		const Vector nOut( n[0], n[1], n[2] );
+		const Vector D = root.VectorRotate( ax.l );
+		Vector Dp = D - nOut * ( D.x * nOut.x + D.y * nOut.y + D.z * nOut.z );
+		Dp = Dp * ( 1.0f / sqrtf( Dp.x * Dp.x + Dp.y * Dp.y + Dp.z * Dp.z ));
+		const Vector W( nOut.y * Dp.z - nOut.z * Dp.y, nOut.z * Dp.x - nOut.x * Dp.z, nOut.x * Dp.y - nOut.y * Dp.x );
+		auto img = [&]( const Vector &v ) { return Dp * ( v.x * ax.l.x + v.y * ax.l.y + v.z * ax.l.z ) + W * ( v.x * ax.w.x + v.y * ax.w.y + v.z * ax.w.z ) + nOut * ( v.x * ax.t.x + v.y * ax.t.y + v.z * ax.t.z ); };
+		const Vector c0 = root.VectorTransform( cOwn );
+		const Vector rx = img( Vector( 1, 0, 0 )), ry = img( Vector( 0, 1, 0 )), rz = img( Vector( 0, 0, 1 ));
+		Vector origin = c0 - img( cOwn );
+		root = matrix3x4( rx.x, rx.y, rx.z, ry.x, ry.y, ry.z, rz.x, rz.y, rz.z, origin.x, origin.y, origin.z );
+		// move along the normal until the nearest point is 0.5 u from the skin (the gap is measured along x)
+		for( int k = 0; k < 3; k++ )
+		{
+			for( int i = 0; i < ghdr->numbones; i++ ) gb[i] = root.ConcatTransforms( wb[i] );
+			const int nw2 = tf_back_fit::SkinPlayerFrame( ghdr, gb, Vector( 0, 0, 0 ), 0.0f, gw, 40000 );
+			gap = tf_back_fit::PenetrationGapMin( torso, gw, nw2 );
+			if( gap > 50.0f ) break;
+			const float s = ( gap - targetGap ) / ( -nOut.x > 0.3f ? -nOut.x : 0.3f );
+			origin = origin - nOut * s;
+			root = matrix3x4( rx.x, rx.y, rx.z, ry.x, ry.y, ry.z, rz.x, rz.y, rz.z, origin.x, origin.y, origin.z );
+		}
+	}
+	for( int i = 0; i < ghdr->numbones; i++ ) gb[i] = root.ConcatTransforms( wb[i] );
+	const int nwf = tf_back_fit::SkinPlayerFrame( ghdr, gb, Vector( 0, 0, 0 ), 0.0f, gw, 40000 );
+	gap = tf_back_fit::PenetrationGapMin( torso, gw, nwf );
+	mean = tf_back_fit::MeanGapOverlap( torso, gw, nwf, &cells );
+	float nf[3];
+	if( tf_back_fit::FootprintNormal( torso, gw, nwf, nf ))
+	{
+		const Vector t = root.VectorRotate( ax.t );
+		const float d = fabsf( t.x * nf[0] + t.y * nf[1] + t.z * nf[2] );
+		flat = acosf( fminf( 1.0f, d )) * 180.0f / 3.14159265f;
+	}
+	const matrix3x4 place = ref[bomb].Invert().ConcatTransforms( root );
+	const Vector po = place.GetOrigin();
+	float ang[3], out[3] = { po.x, po.y, po.z };
+	MatrixAngles( place, ang );
+	gEngfuncs.Con_Printf( "tf_dev_backweapon_fit %s: standing idle nearest gap %.2f, mean gap over %d overlapping cells %.2f, flat side %.1f degrees off the back\n", code, gap, cells, mean, flat );
+	PrintRow( e->weaponId, out, ang );
+}
 }
 #endif
 
@@ -207,6 +302,7 @@ void TF_BackWeapon_Init( void )
 	g_pDevId = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_id", "0", FCVAR_CLIENTDLL );
 	gEngfuncs.pfnAddCommand( "tf_dev_backweapon_print", PrintCmd_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_backweapon_start", StartCmd_f );
+	gEngfuncs.pfnAddCommand( "tf_dev_backweapon_fit", FitCmd_f );
 #endif
 	for( int i = 0; i <= kMaxSlot; i++ )
 		ClearSlot( i );
