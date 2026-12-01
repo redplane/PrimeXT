@@ -33,9 +33,16 @@ bool Enabled( void );			// the tf_npc server setting
 int DebugLevel( void );			// tf_npc_debug (0 outside the test build)
 bool AttackEnabled( void );		// P14d: tf_npc_attack (test build; 0 = NPCs only patrol). Always true in the real game
 bool PatrolRun( void );			// P14d: tf_npc_patrol_run (test build only): patrol and investigate at the run speed, to watch the run animation
+// P14f: mission settings (both builds)
+unsigned int TestMission( void );	// tf_npc_test_mission: the mission bit mask of the NPCs the spawner creates (0 .. 7, unknown bits dropped)
+float DefendRadius( void );		// tf_npc_defend_radius, clamped 128 .. 4096: the default defend radius
+float HuntAfter( void );		// tf_npc_hunt_after, clamped 0 .. 600: seconds without contact before a Patrol|Hunt NPC starts hunting
+float SniperSight( void );		// tf_npc_sniper_sight, clamped 500 .. 8192: the sight range of a sniper weapon NPC
+bool ShowMission( void );		// tf_npc_show_mission (test build only): draw defend areas and hunt lines
 float ReactionScale( void );		// P14d: tf_npc_reaction, clamped to 0.25 .. 4 (both builds)
 // create one NPC of the type at the spot (origin and angles); weaponCode forces the weapon (nullptr or "" = random). nullptr when refused.
 // the same at a position (the feet). P14d overrides (before Spawn): team (-2 = the type row default, -1 = no team), accuracy range in percent (< 0 = default), reserve (-2 = default, -1 = unlimited)
-CNpcHuman *SpawnAt( const char *typeCode, const Vector &feet, const Vector &angles, const char *weaponCode, int team = -2, float minAcc = -1.0f, float maxAcc = -1.0f, int reserve = -2 );
+CNpcHuman *SpawnAt( const char *typeCode, const Vector &feet, const Vector &angles, const char *weaponCode, int team = -2, float minAcc = -1.0f, float maxAcc = -1.0f, int reserve = -2, int mission = -1 );
+// mission: -1 = tf_npc_test_mission, else the bit mask
 CNpcHuman *SpawnOne( const char *typeCode, CBaseEntity *spot, const char *weaponCode );
 }

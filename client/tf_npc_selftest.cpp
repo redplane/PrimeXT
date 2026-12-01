@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/tf_npc_aim.h"
 #include "npc/tf_npc_team.h"
 #include "npc/tf_npc_goto.h"
+#include "npc/tf_npc_mission.h"
 #include "weapons/tf_accuracy.h"
 #include "weapons/tf_ballistics.h"
 #include "weapons/mp7.h"
@@ -400,6 +401,188 @@ void TestNpcGoto( void )
 	Check( Near( YawToward( 1.0f, 0.0f ), 0.0f ) && Near( YawToward( 0.0f, 1.0f ), 90.0f ) && Near( YawToward( -1.0f, 0.0f ), 180.0f ) && Near( YawToward( 0.0f, -1.0f ), 270.0f ), "TestNpcGoto: YawToward the four axes in 0..360" );
 }
 
+// ---- P14f: missions ----
+void TestMissionParse( void )
+{
+	using namespace tf_npc_mission;
+	MissionMask m = 99;
+	bool unk = true;
+	Check( Parse( "3", m, &unk ) && m == 3 && !unk, "TestMissionParse: \"3\" is Hunt|Patrol" );
+	Check( Parse( "0", m ) && m == 0, "TestMissionParse: \"0\" is the empty mission (guard)" );
+	Check( Parse( "7", m ) && m == kKnown, "TestMissionParse: \"7\" is all three" );
+	Check( Parse( "1|2", m ) && m == 3, "TestMissionParse: numbers joined with |" );
+	Check( Parse( "hunt|patrol", m ) && m == ( kHunt | kPatrol ), "TestMissionParse: names hunt|patrol" );
+	Check( Parse( "HUNT | defend", m ) && m == ( kHunt | kDefend ), "TestMissionParse: mixed case and spaces" );
+	Check( Parse( "hunt,patrol", m ) && m == ( kHunt | kPatrol ), "TestMissionParse: comma separated" );
+	Check( Parse( "  patrol\t", m ) && m == kPatrol, "TestMissionParse: leading and trailing blanks" );
+	Check( Parse( "hunt|nonsense", m, &unk ) && m == kHunt && unk, "TestMissionParse: an unknown name is skipped and reported" );
+	m = 55;
+	Check( !Parse( "nonsense", m, &unk ) && m == 55 && unk, "TestMissionParse: only unknown names -> false, out untouched" );
+	Check( !Parse( "", m ) && !Parse( nullptr, m ) && !Parse( "  |, ", m ) && m == 55, "TestMissionParse: empty, null and separators only -> false" );
+	Check( Parse( "4096", m ) && m == 4096 && ( m & kKnown ) == 0, "TestMissionParse: a number keeps unknown bits (outside kKnown)" );
+	Check( !Parse( "99999999999", m, &unk ) && unk, "TestMissionParse: a number over 32 bits is refused" );
+	Check( !Parse( "-1", m ), "TestMissionParse: a negative number is not a name or a number" );
+	Check( Parse( "3|8", m ) && m == 11, "TestMissionParse: unknown bit kept next to known ones" );
+	char buf[64];
+	Check( Format( 0, buf, sizeof( buf )) == 4 && !strcmp( buf, "none" ), "TestMissionParse: Format 0 -> none" );
+	Check( Format( kHunt, buf, sizeof( buf )) == 4 && !strcmp( buf, "hunt" ), "TestMissionParse: Format hunt" );
+	Check( Format( kPatrol, buf, sizeof( buf )) == 6 && !strcmp( buf, "patrol" ), "TestMissionParse: Format patrol" );
+	Check( Format( kDefend, buf, sizeof( buf )) == 6 && !strcmp( buf, "defend" ), "TestMissionParse: Format defend" );
+	Check( Format( 3, buf, sizeof( buf )) == 11 && !strcmp( buf, "hunt|patrol" ), "TestMissionParse: Format hunt|patrol" );
+	Check( Format( 7, buf, sizeof( buf )) > 0 && !strcmp( buf, "hunt|patrol|defend" ), "TestMissionParse: Format all three in a fixed order" );
+	Check( Format( 0x100, buf, sizeof( buf )) == 4 && !strcmp( buf, "none" ), "TestMissionParse: Format drops unknown bits" );
+	Check( Format( 7, buf, 8 ) == 7 && !strcmp( buf, "hunt|pa" ), "TestMissionParse: Format truncates and terminates" );
+	buf[0] = 'x';
+	Check( Format( 7, buf, 1 ) == 0 && buf[0] == 0 && Format( 7, buf, 0 ) == 0 && Format( 7, nullptr, 8 ) == 0, "TestMissionParse: Format size 1, size 0 and null" );
+	Check( Near( ClampRadius( 0.0f ), 128.0f ) && Near( ClampRadius( 128.0f ), 128.0f ) && Near( ClampRadius( 512.0f ), 512.0f ) && Near( ClampRadius( 4096.0f ), 4096.0f ) && Near( ClampRadius( 99999.0f ), 4096.0f )
+		&& Near( ClampRadius( std::numeric_limits<float>::quiet_NaN()), 512.0f ), "TestMissionParse: ClampRadius 128..4096, NaN -> 512" );
+	Check( Near( ClampHuntAfter( -5.0f ), 0.0f ) && Near( ClampHuntAfter( 20.0f ), 20.0f ) && Near( ClampHuntAfter( 9999.0f ), 600.0f ) && Near( ClampHuntAfter( std::numeric_limits<float>::quiet_NaN()), 20.0f ), "TestMissionParse: ClampHuntAfter 0..600, NaN -> 20" );
+}
+
+void TestIdleGoal( void )
+{
+	using namespace tf_npc_mission;
+	auto goal = [&]( MissionMask mask, float since, bool avail, bool inArea ) { Inputs in = { mask, since, 20.0f, avail, inArea }; return ChooseIdleGoal( in ); };
+	Check( goal( 0, 999, true, true ) == IdleGoal::Guard, "TestIdleGoal: no bit -> Guard, whatever else is true" );
+	Check( goal( kPatrol, 999, true, true ) == IdleGoal::Patrol, "TestIdleGoal: Patrol -> Patrol" );
+	Check( goal( kHunt, 0, true, false ) == IdleGoal::Hunt, "TestIdleGoal: Hunt hunts at once" );
+	Check( goal( kHunt, 0, false, false ) == IdleGoal::Patrol, "TestIdleGoal: Hunt with nothing to hunt patrols" );
+	Check( goal( kHunt | kPatrol, 19.9f, true, true ) == IdleGoal::Patrol, "TestIdleGoal: Patrol|Hunt just below hunt_after patrols" );
+	Check( goal( kHunt | kPatrol, 20.0f, true, true ) == IdleGoal::Hunt, "TestIdleGoal: Patrol|Hunt at hunt_after hunts" );
+	Check( goal( kHunt | kPatrol, 60.0f, true, true ) == IdleGoal::Hunt, "TestIdleGoal: Patrol|Hunt well after hunt_after hunts" );
+	Check( goal( kHunt | kPatrol, 60.0f, false, false ) == IdleGoal::Patrol, "TestIdleGoal: Patrol|Hunt with nothing to hunt patrols" );
+	{
+		Inputs in = { kHunt | kPatrol, 0.0f, 0.0f, true, true };
+		Check( ChooseIdleGoal( in ) == IdleGoal::Hunt, "TestIdleGoal: hunt_after 0 hunts at once" );
+	}
+	Check( goal( kDefend, 999, true, true ) == IdleGoal::Wander, "TestIdleGoal: Defend -> Wander" );
+	Check( goal( kDefend | kPatrol, 0, true, true ) == IdleGoal::PatrolInArea, "TestIdleGoal: Defend|Patrol -> Patrol inside the area" );
+	Check( goal( kDefend | kHunt, 0, true, true ) == IdleGoal::Hunt, "TestIdleGoal: Defend|Hunt hunts an enemy inside the area" );
+	Check( goal( kDefend | kHunt, 0, true, false ) == IdleGoal::Wander, "TestIdleGoal: Defend|Hunt ignores an enemy outside the area" );
+	Check( goal( kDefend | kHunt, 0, false, false ) == IdleGoal::Wander, "TestIdleGoal: Defend|Hunt with nobody wanders" );
+	Check( goal( kDefend | kHunt | kPatrol, 5.0f, true, true ) == IdleGoal::PatrolInArea, "TestIdleGoal: all three patrol inside the area before hunt_after" );
+	Check( goal( kDefend | kHunt | kPatrol, 25.0f, true, true ) == IdleGoal::Hunt, "TestIdleGoal: all three hunt inside the area after hunt_after" );
+	Check( goal( kDefend | kHunt | kPatrol, 25.0f, true, false ) == IdleGoal::PatrolInArea, "TestIdleGoal: all three ignore an enemy outside the area" );
+	Check( goal( kHunt | 0x100, 0, true, false ) == IdleGoal::Hunt && goal( 0x100, 0, true, true ) == IdleGoal::Guard, "TestIdleGoal: unknown bits are ignored by the rules" );
+	Check( !strcmp( IdleGoalName( IdleGoal::Guard ), "guard" ) && !strcmp( IdleGoalName( IdleGoal::Wander ), "wander" ) && !strcmp( IdleGoalName( IdleGoal::Patrol ), "patrol" )
+		&& !strcmp( IdleGoalName( IdleGoal::PatrolInArea ), "patrol_area" ) && !strcmp( IdleGoalName( IdleGoal::Hunt ), "hunt" ) && !strcmp( IdleGoalName( (IdleGoal)77 ), "?" ), "TestIdleGoal: IdleGoalName of every value and an out-of-range one" );
+}
+
+// a line of ten nodes 100 u apart on x (0..900), linked both ways (nodes 0..9); two more nodes 5000 u away form a second component (10, 11);
+// node 12 hangs 500 u above the anchor with no link (a component of one)
+tf_nav::Graph MissionGraph( void )
+{
+	tf_nav::Graph g;
+	auto add = [&]( float x, float y, float z )
+	{
+		tf_nav::Node n = {};
+		n.origin = tf_nav::MakeVec3( x, y, z );
+		n.floor = n.origin;
+		return g.AddNode( n );
+	};
+	auto link = [&]( int a, int b )
+	{
+		tf_nav::Link l = {};
+		l.to = (int16_t)b;
+		g.AddLink( a, l );
+		l.to = (int16_t)a;
+		g.AddLink( b, l );
+	};
+	for( int i = 0; i < 10; i++ )
+		add( 100.0f * i, 0.0f, 0.0f );
+	for( int i = 0; i < 9; i++ )
+		link( i, i + 1 );
+	const int a = add( 5000.0f, 0.0f, 0.0f ), b = add( 5100.0f, 0.0f, 0.0f );
+	link( a, b );
+	add( 0.0f, 0.0f, 500.0f );
+	return g;
+}
+
+void TestArea( void )
+{
+	using namespace tf_npc_mission;
+	const tf_nav::Vec3 anchor = tf_nav::MakeVec3( 0, 0, 0 );
+	Check( InsideArea( anchor, 300.0f, tf_nav::MakeVec3( 300, 0, 0 )) && !InsideArea( anchor, 300.0f, tf_nav::MakeVec3( 300.5f, 0, 0 )), "TestArea: InsideArea at the radius edge" );
+	Check( InsideArea( anchor, 300.0f, tf_nav::MakeVec3( 0, 0, 128 )) && !InsideArea( anchor, 300.0f, tf_nav::MakeVec3( 0, 0, 129 )) && InsideArea( anchor, 300.0f, tf_nav::MakeVec3( 0, 0, -128 )) && !InsideArea( anchor, 300.0f, tf_nav::MakeVec3( 0, 0, -129 )), "TestArea: InsideArea height 128 above and below" );
+	Check( InsideArea( anchor, 300.0f, tf_nav::MakeVec3( 200, 200, 0 )) && !InsideArea( anchor, 300.0f, tf_nav::MakeVec3( 220, 220, 0 )), "TestArea: InsideArea is a 2D distance (a diagonal)" );
+	Check( Near( LeashRadius( kDefend, 512.0f ), 640.0f ) && Near( LeashRadius( kDefend | kHunt, 512.0f ), 640.0f ) && LeashRadius( kHunt, 512.0f ) > 1.0e8f && LeashRadius( 0, 512.0f ) > 1.0e8f, "TestArea: LeashRadius radius + 128 with Defend, very large without" );
+
+	const tf_nav::Graph g = MissionGraph();
+	const tf_nav::AbilityMask am = tf_nav::kAbilityFootOnly;
+	Check( ClampGoal( g, anchor, 300.0f, 2, am ) == 2, "TestArea: ClampGoal leaves a goal inside the area unchanged" );
+	Check( ClampGoal( g, anchor, 300.0f, 7, am ) == 3, "TestArea: ClampGoal moves a goal outside to the nearest area node" );
+	Check( ClampGoal( g, anchor, 300.0f, -1, am ) == 0, "TestArea: ClampGoal with no desired node takes the node nearest to the anchor" );
+	Check( ClampGoal( g, anchor, 300.0f, 999, am ) == 0, "TestArea: ClampGoal with an invalid desired node takes the node nearest to the anchor" );
+	Check( ClampGoal( g, anchor, 300.0f, 12, am ) == 0, "TestArea: ClampGoal moves a goal above the area (height) down into it" );
+	Check( ClampGoal( g, tf_nav::MakeVec3( 0, 5000, 0 ), 100.0f, 2, am ) == -1, "TestArea: ClampGoal on an area with no node -> -1" );
+	Check( ClampGoal( g, anchor, 300.0f, 2, 0 ) == -1, "TestArea: ClampGoal with an ability mask that allows nothing -> -1" );
+
+	bool wanderOk = true, differ = false;
+	int first = -2;
+	for( int k = 0; k < 20; k++ )
+	{
+		const int n = PickWanderNode( g, 0, am, tf_nav::MakeVec3( 450, 0, 0 ), 1000.0f, 150.0f, 350.0f, (float)k / 20.0f );
+		const float d = n >= 0 ? tf_nav::Dist3( g.At( n ).floor, g.At( 0 ).floor ) : -1.0f;
+		wanderOk = wanderOk && n >= 0 && d >= 150.0f && d <= 350.0f;
+		if( first == -2 ) first = n; else if( n != first ) differ = true;
+	}
+	Check( wanderOk && differ, "TestArea: PickWanderNode stays in minDist..maxDist and the roll picks different nodes" );
+	{
+		bool inside = true;
+		for( int k = 0; k < 20; k++ )
+		{
+			const int n = PickWanderNode( g, 1, am, anchor, 300.0f, 64.0f, 256.0f, (float)k / 20.0f );
+			inside = inside && n >= 0 && InsideArea( anchor, 300.0f, g.At( n ).floor ) && n != 1;
+		}
+		Check( inside, "TestArea: PickWanderNode result lies inside the area" );
+	}
+	Check( PickWanderNode( g, 0, am, anchor, 300.0f, 700.0f, 900.0f, 0.5f ) >= 0, "TestArea: PickWanderNode falls back to any other area node when none is in range" );
+	Check( PickWanderNode( g, 0, am, anchor, 50.0f, 64.0f, 256.0f, 0.5f ) == -1, "TestArea: PickWanderNode with only the start node in the area -> -1" );
+	Check( PickWanderNode( g, -1, am, anchor, 300.0f, 64.0f, 256.0f, 0.5f ) == -1 && PickWanderNode( g, 0, 0, anchor, 300.0f, 64.0f, 256.0f, 0.5f ) == -1, "TestArea: PickWanderNode from an invalid or not allowed node -> -1" );
+	Check( PickWanderNode( g, 10, am, tf_nav::MakeVec3( 5050, 0, 0 ), 300.0f, 64.0f, 256.0f, 0.5f ) == 11 && PickWanderNode( g, 10, am, anchor, 300.0f, 64.0f, 256.0f, 0.5f ) == -1, "TestArea: PickWanderNode never crosses into another component" );
+	Check( PickWanderNode( g, 0, am, anchor, 300.0f, 64.0f, 256.0f, -1.0f ) >= 0 && PickWanderNode( g, 0, am, anchor, 300.0f, 64.0f, 256.0f, 5.0f ) >= 0, "TestArea: PickWanderNode clamps a roll outside [0,1)" );
+
+	bool blurOk = true;
+	for( int k = 0; k < 20; k++ )
+	{
+		const int n = BlurNode( g, 5, am, 384.0f, (float)k / 20.0f );
+		blurOk = blurOk && n >= 0 && n <= 9 && tf_nav::Dist3( g.At( n ).floor, g.At( 5 ).floor ) <= 384.0f;
+	}
+	Check( blurOk, "TestArea: BlurNode stays within 384 u and in the same component" );
+	Check( BlurNode( g, 5, am, 0.0f, 0.5f ) == 5, "TestArea: BlurNode with radius 0 returns the node itself" );
+	Check( BlurNode( g, 12, am, 384.0f, 0.5f ) == 12 && BlurNode( g, 10, am, 384.0f, 0.99f ) == 11 && BlurNode( g, 10, am, 384.0f, 0.0f ) == 10, "TestArea: BlurNode of a small component and the roll ends (0, 0.99)" );
+	Check( BlurNode( g, -1, am, 384.0f, 0.5f ) == -1 && BlurNode( g, 99, am, 384.0f, 0.5f ) == -1 && BlurNode( g, 5, 0, 384.0f, 0.5f ) == -1, "TestArea: BlurNode of an invalid node -> -1" );
+}
+
+void TestHuntTarget( void )
+{
+	using namespace tf_npc_mission;
+	HuntCandidate c[4] = { { 5, 900.0f, true, true }, { 3, 400.0f, true, false }, { 7, 400.0f, true, true }, { 2, 10.0f, false, true } };
+	Check( ChooseHuntTarget( c, 4, false ) == 1, "TestHuntTarget: lowest cost wins, an unreachable one is skipped, a tie takes the lower entity index" );
+	Check( ChooseHuntTarget( c, 4, true ) == 2, "TestHuntTarget: requireInArea skips the one outside" );
+	c[2].reachable = false;
+	Check( ChooseHuntTarget( c, 4, true ) == 0, "TestHuntTarget: requireInArea with the nearer ones unusable takes the remaining one" );
+	c[0].inArea = false;
+	Check( ChooseHuntTarget( c, 4, true ) == -1, "TestHuntTarget: nobody inside and reachable -> -1" );
+	HuntCandidate none[2] = { { 1, 5.0f, false, true }, { 2, 6.0f, false, true } };
+	Check( ChooseHuntTarget( none, 2, false ) == -1, "TestHuntTarget: all unreachable -> -1" );
+	Check( ChooseHuntTarget( none, 0, false ) == -1 && ChooseHuntTarget( nullptr, 3, false ) == -1 && ChooseHuntTarget( none, -1, false ) == -1, "TestHuntTarget: empty list, null list and negative count -> -1" );
+	HuntCandidate one[1] = { { 9, 123.0f, true, true } };
+	Check( ChooseHuntTarget( one, 1, true ) == 0 && ChooseHuntTarget( one, 1, false ) == 0, "TestHuntTarget: a single candidate" );
+	HuntCandidate tie[2] = { { 8, 50.0f, true, true }, { 4, 50.0f, true, true } };
+	Check( ChooseHuntTarget( tie, 2, false ) == 1, "TestHuntTarget: tie -> lower entity index regardless of the list order" );
+	HuntCandidate bad[2] = { { 1, -3.0f, true, true }, { 2, std::numeric_limits<float>::quiet_NaN(), true, true } };
+	Check( ChooseHuntTarget( bad, 2, false ) == -1, "TestHuntTarget: a negative or NaN cost is not a path" );
+	HuntCandidate zero[2] = { { 6, 0.0f, true, true }, { 3, 1.0f, true, true } };
+	Check( ChooseHuntTarget( zero, 2, false ) == 0, "TestHuntTarget: a zero cost (same node) is the lowest" );
+}
+
+void TestMissionTypeRow( void )
+{
+	const NpcType *t = FindType( "blackops" );
+	Check( t && t->defaultMission == tf_npc_mission::kPatrol && ( t->defaultMission & ~tf_npc_mission::kKnown ) == 0, "TestMissionTypeRow: blackops defaults to Patrol (Q7), no unknown bits" );
+}
+
 void NpcSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -416,6 +599,11 @@ void NpcSelfTest_f( void )
 	TestNpcSustained();
 	TestNpcTypeRow();
 	TestNpcGoto();
+	TestMissionParse();
+	TestIdleGoal();
+	TestArea();
+	TestHuntTarget();
+	TestMissionTypeRow();
 	gEngfuncs.Con_Printf( "tf_npc_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

@@ -33,6 +33,7 @@ struct NpcType
 	float minAccuracy, maxAccuracy;	// P14d Q7: percent 0..100, the aim error range (100 = straight at the target, 0 = up to 45 degrees off)
 	int reserveAmmo;		// P14d Q8: rounds in reserve, -1 = unlimited
 	const void *grenadeStrategy;	// P14d Q12: reserved slot for the future grenade task, null today
+	unsigned int defaultMission;	// P14f Q7: the mission bit mask of an NPC nobody configured (tf_npc_mission::kPatrol)
 	int weaponsBodygroup, weaponsBlankValue, headBodygroup, headCount;
 	AnimSet anims;
 };
