@@ -1191,7 +1191,9 @@ void CNpcHuman::LogInfo( void )
 	FormatAbilities( m_ability, abil, sizeof( abil ));
 	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( m_iTfWeaponId );
 	const int node = tf_nav_world::Loaded() ? tf_nav_world::NearestReachableNode( GetAbsOrigin(), m_ability, edict() ) : -1;
-	ALERT( at_console, "TFNPC info idx=%d type=%s weapon=%s ability=%s health=%g/%g team=%d dead=%d patrolling=%d node=%d goal=%d origin=%.0f %.0f %.0f\n", entindex(), STRING( pev->classname ),
+	static const char *states[] = { "none", "idle", "combat", "alert", "hunt", "prone", "script", "playdead", "dead" };
+	const int st = (int)m_MonsterState;
+	ALERT( at_console, "TFNPC info idx=%d type=%s weapon=%s ability=%s health=%g/%g team=%d dead=%d patrolling=%d node=%d goal=%d state=%s sched=%s clip=%d reserve=%d origin=%.0f %.0f %.0f\n", entindex(), STRING( pev->classname ),
 		e ? e->code : "none", abil, pev->health, pev->max_health, m_iTfTeam, pev->deadflag != DEAD_NO ? 1 : 0, m_navFollower.Active() ? 1 : 0, node, m_navFollower.GoalNode(),
-		GetAbsOrigin().x, GetAbsOrigin().y, GetAbsOrigin().z );
+		( st >= 0 && st < 9 ) ? states[st] : "?", m_pSchedule ? m_pSchedule->pName : "none", m_iTfClip, m_iTfReserve, GetAbsOrigin().x, GetAbsOrigin().y, GetAbsOrigin().z );
 }
