@@ -14,6 +14,13 @@ the Free Software Foundation, either version 3 of the License, or
 BEGIN_DATADESC( CNpcBase )
 	DEFINE_FIELD( m_iTfTeam, FIELD_INTEGER ),
 	DEFINE_FIELD( m_bTfTeamSet, FIELD_INTEGER ),
+	DEFINE_FIELD( m_iTfMission, FIELD_INTEGER ),
+	DEFINE_FIELD( m_bTfMissionSet, FIELD_INTEGER ),
+	DEFINE_FIELD( m_flTfDefendRadius, FIELD_FLOAT ),
+	DEFINE_FIELD( m_flTfHuntAfter, FIELD_FLOAT ),
+	DEFINE_FIELD( m_flTfLastContact, FIELD_TIME ),
+	DEFINE_FIELD( m_vecTfAnchor, FIELD_POSITION_VECTOR ),
+	DEFINE_FIELD( m_bTfAnchorSet, FIELD_INTEGER ),
 END_DATADESC()
 
 void CNpcBase::SetMaxHealth( float value )
@@ -37,6 +44,28 @@ void CNpcBase::KeyValue( KeyValueData *pkvd )
 		const float v = (float)atof( pkvd->szValue );
 		if( v > 0.0f )
 			pev->max_health = v;
+		pkvd->fHandled = TRUE;
+	}
+	else if( FStrEq( pkvd->szKeyName, "mission" ))
+	{
+		tf_npc_mission::MissionMask m = 0;
+		bool unknown = false;
+		if( tf_npc_mission::Parse( pkvd->szValue, m, &unknown ))
+			SetMission( m );
+		else
+			ALERT( at_console, "TFNPC mission keyvalue '%s' has no valid name or number, using the default\n", pkvd->szValue );
+		if( unknown )
+			ALERT( at_console, "TFNPC mission unknown name in '%s' ignored\n", pkvd->szValue );
+		pkvd->fHandled = TRUE;
+	}
+	else if( FStrEq( pkvd->szKeyName, "defend_radius" ))
+	{
+		SetDefendRadius( (float)atof( pkvd->szValue ));
+		pkvd->fHandled = TRUE;
+	}
+	else if( FStrEq( pkvd->szKeyName, "hunt_after" ))
+	{
+		SetHuntAfter( (float)atof( pkvd->szValue ));
 		pkvd->fHandled = TRUE;
 	}
 	else

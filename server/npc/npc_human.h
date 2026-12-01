@@ -30,6 +30,11 @@ enum
 	SCHED_TF_RELOAD,
 	SCHED_TF_SEARCH,
 	SCHED_TF_INVESTIGATE,
+	SCHED_TF_HUNT,		// P14f: run along the waypoints toward an enemy it has not seen (re-planned every 5 s)
+	SCHED_TF_WANDER,	// P14f: short walks inside the defend area
+	SCHED_TF_GUARD,		// P14f: stand at the anchor and look around
+	SCHED_TF_GUARD_TURN,	// P14f: turn to the last position (a sound, an enemy it will not chase)
+	SCHED_TF_RETURN,	// P14f: walk back to the anchor
 	LAST_TF_NPC_SCHEDULE
 };
 
@@ -43,6 +48,10 @@ enum
 	TASK_TF_LOOK_AROUND,
 	TASK_TF_FORGET_ENEMY,
 	TASK_TF_PICK_INVESTIGATE_GOAL,
+	TASK_TF_PICK_HUNT_GOAL,		// P14f: choose the enemy by path cost, blur its position, set the move goal
+	TASK_TF_HUNT_MOVE,		// P14f: wait for the movement, but at most the re-plan time
+	TASK_TF_PICK_WANDER_GOAL,
+	TASK_TF_PICK_RETURN_GOAL,
 	LAST_TF_NPC_TASK
 };
 
@@ -96,6 +105,14 @@ public:
 
 	void LogInfo( void );						// one tf_npc_info line
 
+	// P14f mission
+	const char *IdleGoalText( void ) const;				// the last idle goal chosen: guard, wander, patrol, patrol_area, hunt, return
+	int HuntTargetIndex( void ) const;				// entity index of the hunted enemy, 0 = none
+	bool BeyondLeash( void ) const;					// Defend only: outside the area and its leash
+	Vector FeetPos( void ) const { return Vector( GetAbsOrigin().x, GetAbsOrigin().y, GetAbsOrigin().z + pev->mins.z ); }
+	void ApplyMission( tf_npc_mission::MissionMask m );		// test command: a new mission, anchored where the NPC stands now, the contact timer restarted, the schedule dropped
+	void DrawMission( void );					// test build: the defend area and the hunt line (to the host)
+
 	DECLARE_DATADESC();
 	CUSTOM_SCHEDULES;
 
@@ -120,6 +137,17 @@ protected:
 	void StoreAccuracy( const tf_accuracy::State &s );
 	void FinishReload( void );
 	float EnemyDot( CBaseEntity *pEnemy ) const;
+
+	// P14f mission
+	bool GuardMode( void ) const { return ( m_iTfMission & tf_npc_mission::kKnown ) == 0; }
+	bool Defends( void ) const { return ( m_iTfMission & tf_npc_mission::kDefend ) != 0; }
+	tf_npc_mission::IdleGoal EvalIdleGoal( float *sinceOut = nullptr );	// the pure rules on the current state (no side effects)
+	Schedule_t *IdleSchedule( void );				// asks tf_npc_mission::ChooseIdleGoal and maps the goal to a schedule
+	int HuntEnemies( CBaseEntity **out, int max ) const;		// living enemies nearest in a straight line (inside the area with Defend), nearest first
+	bool IsHuntable( CBaseEntity *e );				// a living enemy (and, with Defend, inside the area and its leash)
+	int TryPickHunt( void );					// 1 = goal set, 0 = search budget busy (retry), -1 = nothing to hunt
+	float DistToAnchor( void ) const;
+	void ClampedLkp( void );					// Defend: m_vecEnemyLKP pulled inside the area for a chase, search or investigate path
 
 	tf_nav::AbilityMask m_ability = tf_nav::kAbilityFootOnly;
 	int m_iTfWeaponId = 0;
@@ -156,4 +184,17 @@ protected:
 	EHANDLE m_hTfAimEnemy;
 	float m_flTfAnimLog = 0.0f;		// not saved: the next TFNPC anim line (debug 3)
 	int m_iTfLoggedSched = 0;		// not saved: the last TFNPC sched line
+
+	// P14f hunt state (the mission itself is in CNpcBase)
+	EHANDLE m_hTfHuntTarget;
+	float m_flTfHuntUntil = 0.0f;		// the chosen enemy is kept until then
+	float m_flTfHuntNone = 0.0f;		// no hunt before this time (nothing to hunt, or no path)
+	float m_flTfHuntReplanAt = 0.0f;
+	int m_iTfIdleGoal = -1;			// not saved: tf_npc_mission::IdleGoal, 5 = return, -1 = none yet
+	int m_iTfLoggedGoal = -1;		// not saved
+	int m_iTfHuntPending = 0;		// not saved: the pick waits for the search budget
+	float m_flTfHuntPickStart = 0.0f;	// not saved
+	float m_flTfDrawNext = 0.0f;
+	float m_flTfGroundLog = 0.0f;
+	float m_flTfMissionCheck = 0.0f;	// not saved: the next check whether a patrol or wander walk should become a hunt		// not saved		// not saved
 };

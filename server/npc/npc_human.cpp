@@ -55,6 +55,10 @@ BEGIN_DATADESC( CNpcHuman )
 	DEFINE_FIELD( m_vecTfInvestigate, FIELD_POSITION_VECTOR ),
 	DEFINE_FIELD( m_vecTfLastOrigin, FIELD_POSITION_VECTOR ),
 	DEFINE_FIELD( m_hTfAimEnemy, FIELD_EHANDLE ),
+	DEFINE_FIELD( m_hTfHuntTarget, FIELD_EHANDLE ),
+	DEFINE_FIELD( m_flTfHuntUntil, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfHuntNone, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfHuntReplanAt, FIELD_TIME ),
 END_DATADESC()
 
 //=========================================================
@@ -187,6 +191,110 @@ static Schedule_t slTfInvestigate[] =
 	},
 };
 
+// P14f: run along the waypoints toward an enemy it has not seen; re-planned every 5 s (TASK_TF_HUNT_MOVE completes then)
+static Task_t tlTfHunt[] =
+{
+	{ TASK_TF_PICK_HUNT_GOAL,	0 },
+	{ TASK_TF_BUILD_PATH,		0 },
+	{ TASK_RUN_PATH,		0 },
+	{ TASK_TF_HUNT_MOVE,		0 },
+};
+
+static Schedule_t slTfHunt[] =
+{
+	{
+		tlTfHunt,
+		ARRAYSIZE( tlTfHunt ),
+		bits_COND_LIGHT_DAMAGE | bits_COND_HEAVY_DAMAGE | bits_COND_NEW_ENEMY | bits_COND_SEE_ENEMY | bits_COND_HEAR_SOUND,
+		bits_SOUND_COMBAT | bits_SOUND_DANGER,
+		"TfHunt"
+	},
+};
+
+// P14f: a short walk to a random node inside the defend area, then a wait of 3 to 8 s
+static Task_t tlTfWander[] =
+{
+	{ TASK_STOP_MOVING,		0 },
+	{ TASK_SET_ACTIVITY,		(float)ACT_IDLE },
+	{ TASK_WAIT,			(float)3 },
+	{ TASK_WAIT_RANDOM,		(float)5 },
+	{ TASK_TF_PICK_WANDER_GOAL,	0 },
+	{ TASK_TF_BUILD_PATH,		0 },
+	{ TASK_WALK_PATH,		0 },
+	{ TASK_WAIT_FOR_MOVEMENT,	0 },
+};
+
+static Schedule_t slTfWander[] =
+{
+	{
+		tlTfWander,
+		ARRAYSIZE( tlTfWander ),
+		bits_COND_LIGHT_DAMAGE | bits_COND_HEAVY_DAMAGE | bits_COND_NEW_ENEMY | bits_COND_HEAR_SOUND,
+		bits_SOUND_COMBAT | bits_SOUND_DANGER,
+		"TfWander"
+	},
+};
+
+// P14f: Guard (mission 0): stand at the anchor, look around, forget a lost enemy
+static Task_t tlTfGuard[] =
+{
+	{ TASK_STOP_MOVING,		0 },
+	{ TASK_SET_ACTIVITY,		(float)ACT_IDLE },
+	{ TASK_TF_LOOK_AROUND,		(float)3 },
+	{ TASK_TF_FORGET_ENEMY,		0 },
+	{ TASK_SUGGEST_STATE,		(float)MONSTERSTATE_IDLE },
+};
+
+static Schedule_t slTfGuard[] =
+{
+	{
+		tlTfGuard,
+		ARRAYSIZE( tlTfGuard ),
+		bits_COND_LIGHT_DAMAGE | bits_COND_HEAVY_DAMAGE | bits_COND_NEW_ENEMY | bits_COND_HEAR_SOUND,
+		bits_SOUND_COMBAT | bits_SOUND_DANGER,
+		"TfGuard"
+	},
+};
+
+// P14f: a guard turns to a sound or to an enemy it will not chase (m_vecLastPosition is set by GetSchedule)
+static Task_t tlTfGuardTurn[] =
+{
+	{ TASK_STOP_MOVING,		0 },
+	{ TASK_SET_ACTIVITY,		(float)ACT_IDLE },
+	{ TASK_FACE_LASTPOSITION,	0 },
+};
+
+static Schedule_t slTfGuardTurn[] =
+{
+	{
+		tlTfGuardTurn,
+		ARRAYSIZE( tlTfGuardTurn ),
+		bits_COND_NEW_ENEMY | bits_COND_HEAVY_DAMAGE,
+		0,
+		"TfGuardTurn"
+	},
+};
+
+// P14f: walk back to the anchor (Defend beyond its leash; a guard away from its post); firing at an enemy it can hit interrupts it
+static Task_t tlTfReturn[] =
+{
+	{ TASK_TF_PICK_RETURN_GOAL,	0 },
+	{ TASK_TF_BUILD_PATH,		0 },
+	{ TASK_WALK_PATH,		0 },
+	{ TASK_WAIT_FOR_MOVEMENT,	0 },
+};
+
+static Schedule_t slTfReturn[] =
+{
+	{
+		tlTfReturn,
+		ARRAYSIZE( tlTfReturn ),
+		bits_COND_CAN_RANGE_ATTACK1 | bits_COND_HEAVY_DAMAGE,
+		0,
+		"TfReturn"
+	},
+};
+
 DEFINE_CUSTOM_SCHEDULES( CNpcHuman )
 {
 	slTfPatrol,
@@ -195,6 +303,11 @@ DEFINE_CUSTOM_SCHEDULES( CNpcHuman )
 	slTfReload,
 	slTfSearch,
 	slTfInvestigate,
+	slTfHunt,
+	slTfWander,
+	slTfGuard,
+	slTfGuardTurn,
+	slTfReturn,
 };
 
 IMPLEMENT_CUSTOM_SCHEDULES( CNpcHuman, CNpcBase );
@@ -281,6 +394,21 @@ void CNpcHuman::Spawn( void )
 	if( m_iTfReserve < tf_npc_weapon::kUnlimitedReserve ) m_iTfReserve = t.reserveAmmo;
 	if( !TeamWasSet())
 		m_iTfTeam = t.defaultTeam;
+	// P14f: mission defaults (the type row, the server settings), the anchor (the floor under the spawn point) and the contact timer
+	if( !MissionWasSet())
+		m_iTfMission = t.defaultMission;
+	if( m_flTfDefendRadius < 0.0f )
+		m_flTfDefendRadius = tf_npc_spawner::DefendRadius();
+	if( m_flTfHuntAfter < 0.0f )
+		m_flTfHuntAfter = tf_npc_spawner::HuntAfter();
+	m_flTfLastContact = gpGlobals->time;
+	if( !AnchorWasSet())
+	{
+		TraceResult tr;
+		const Vector o = GetAbsOrigin();
+		UTIL_TraceLine( o + Vector( 0, 0, 40 ), o - Vector( 0, 0, 300 ), ignore_monsters, edict(), &tr );
+		SetAnchor( tr.fStartSolid ? o : tr.vecEndPos );
+	}
 	if( m_ability == 0 )
 		m_ability = t.abilities;
 	if( m_flTfSmgChance == 50.0f && t.smgChance != 50.0f )
@@ -316,8 +444,9 @@ void CNpcHuman::Spawn( void )
 	{
 		// MonsterInit sets the Half-Life default sight (2048) and "too far" (1024) distances: the weapon decides here (P14d Q2)
 		const tf_npc_weapon::CombatStyle &style = Style();
-		m_flDistLook = style.sightRange;
-		m_flDistTooFar = ( style.sightRange > style.engageRange ? style.sightRange : style.engageRange ) + 64.0f;
+		const float sight = Pose() == tf_npc::WeaponPose::Sniper ? tf_npc_spawner::SniperSight() : style.sightRange;	// P14f Q9: tf_npc_sniper_sight
+		m_flDistLook = sight;
+		m_flDistTooFar = ( sight > style.engageRange ? sight : style.engageRange ) + 64.0f;
 	}
 
 	if( !FBitSet( pev->flags, FL_KILLME ) && tf_npc_spawner::DebugLevel() >= 3 )
@@ -574,6 +703,10 @@ Schedule_t *CNpcHuman::GetSchedule( void )
 		return GetScheduleOfType( SCHED_SMALL_FLINCH );
 	}
 
+	// P14f: a Defend NPC beyond its leash walks back, unless it can hit an enemy from where it stands
+	if( BeyondLeash() && !( m_MonsterState == MONSTERSTATE_COMBAT && HasConditions( bits_COND_SEE_ENEMY ) && HasConditions( bits_COND_CAN_RANGE_ATTACK1 )))
+		return GetScheduleOfType( SCHED_TF_RETURN );
+
 	if( m_MonsterState == MONSTERSTATE_COMBAT )
 	{
 		if( HasConditions( bits_COND_ENEMY_DEAD ))
@@ -594,7 +727,7 @@ Schedule_t *CNpcHuman::GetSchedule( void )
 		if( NeedsReload())
 			return GetScheduleOfType( SCHED_TF_RELOAD );
 		if( !HasAmmoLeft())
-			return GetScheduleOfType( SCHED_TF_SEARCH );	// P14d Q17: out of ammunition it stops attacking (IRelationship makes no more enemies): search (Q11), then patrol
+			return GetScheduleOfType( GuardMode() ? SCHED_TF_GUARD : SCHED_TF_SEARCH );	// P14d Q17: out of ammunition it stops attacking (IRelationship makes no more enemies): search (Q11), then patrol
 		if( HasConditions( bits_COND_SEE_ENEMY ))
 		{
 			if( HasConditions( bits_COND_CAN_RANGE_ATTACK1 ))
@@ -602,11 +735,23 @@ Schedule_t *CNpcHuman::GetSchedule( void )
 			const float dist = ( pEnemy->GetAbsOrigin() - GetAbsOrigin()).Length();
 			if( dist <= Style().engageRange && EnemyDot( pEnemy ) < 0.9f )
 				return GetScheduleOfType( SCHED_COMBAT_FACE );		// close enough but not facing it
+			if( GuardMode())
+			{
+				m_vecLastPosition = pEnemy->GetAbsOrigin();		// P14f: a guard never leaves its post: it turns to the enemy and fires when it can
+				return GetScheduleOfType( SCHED_TF_GUARD_TURN );
+			}
 			return GetScheduleOfType( SCHED_TF_CHASE );			// too far, or no clear line from the gun
 		}
 		if( !HasConditions( bits_COND_ENEMY_OCCLUDED ))
+		{
+			if( GuardMode())
+			{
+				m_vecLastPosition = pEnemy->GetAbsOrigin();
+				return GetScheduleOfType( SCHED_TF_GUARD_TURN );
+			}
 			return GetScheduleOfType( FInViewCone( pEnemy ) ? SCHED_TF_CHASE : SCHED_COMBAT_FACE );	// in the open but not yet seen: close in; behind or beside: turn to it
-		return GetScheduleOfType( SCHED_TF_SEARCH );				// hidden: run to the last known position, look around, forget
+		}
+		return GetScheduleOfType( GuardMode() ? SCHED_TF_GUARD : SCHED_TF_SEARCH );	// hidden: run to the last known position, look around, forget (a guard only looks around)
 	}
 
 	// idle and alert: a heard combat sound or a hit from an unseen attacker is investigated; a half-empty magazine is topped up
@@ -622,7 +767,15 @@ Schedule_t *CNpcHuman::GetSchedule( void )
 			}
 		}
 		if( m_bTfInvestigate && Spec() && HasAmmoLeft() && tf_npc_spawner::AttackEnabled())
+		{
+			if( GuardMode())
+			{
+				m_vecLastPosition = m_vecTfInvestigate;		// P14f: a guard only turns to the sound
+				m_bTfInvestigate = 0;
+				return GetScheduleOfType( SCHED_TF_GUARD_TURN );
+			}
 			return GetScheduleOfType( SCHED_TF_INVESTIGATE );
+		}
 		m_bTfInvestigate = 0;
 		const tf_npc_weapon::Spec *spec = Spec();
 		if( spec && m_iTfReserve != 0 && m_iTfClip < spec->clip / 2 && gpGlobals->time - m_flTfLastSeen >= 3.0f )
@@ -630,14 +783,14 @@ Schedule_t *CNpcHuman::GetSchedule( void )
 		if( m_MonsterState == MONSTERSTATE_ALERT )
 			SetState( MONSTERSTATE_IDLE );
 	}
-	return GetScheduleOfType( SCHED_TF_PATROL );
+	return IdleSchedule();
 }
 
 Schedule_t *CNpcHuman::GetScheduleOfType( int Type )
 {
 	if( tf_npc_spawner::DebugLevel() >= 1 && Type >= SCHED_TF_PATROL && Type < LAST_TF_NPC_SCHEDULE && Type != m_iTfLoggedSched )
 	{
-		static const char *names[] = { "patrol", "chase", "engage", "reload", "search", "investigate" };
+		static const char *names[] = { "patrol", "chase", "engage", "reload", "search", "investigate", "hunt", "wander", "guard", "guard_turn", "return" };
 		CBaseEntity *pEnemy = m_hEnemy;
 		ALERT( at_console, "TFNPC sched idx=%d %s state=%d enemy=%s dist=%.0f see=%d\n", entindex(), names[Type - SCHED_TF_PATROL], (int)m_MonsterState,
 			pEnemy ? STRING( pEnemy->pev->classname ) : "none", pEnemy ? ( pEnemy->GetAbsOrigin() - GetAbsOrigin()).Length() : 0.0f, HasConditions( bits_COND_SEE_ENEMY ) ? 1 : 0 );
@@ -652,6 +805,11 @@ Schedule_t *CNpcHuman::GetScheduleOfType( int Type )
 	case SCHED_TF_RELOAD: return &slTfReload[0];
 	case SCHED_TF_SEARCH: return &slTfSearch[0];
 	case SCHED_TF_INVESTIGATE: return &slTfInvestigate[0];
+	case SCHED_TF_HUNT: return &slTfHunt[0];
+	case SCHED_TF_WANDER: return &slTfWander[0];
+	case SCHED_TF_GUARD: return &slTfGuard[0];
+	case SCHED_TF_GUARD_TURN: return &slTfGuardTurn[0];
+	case SCHED_TF_RETURN: return &slTfReturn[0];
 	default: return BaseClass::GetScheduleOfType( Type );
 	}
 }
@@ -711,6 +869,80 @@ void CNpcHuman::StartTask( Task_t *pTask )
 		if( tf_npc_spawner::PatrolRun() && LookupActivity( ACT_RUN ) >= 0 )
 			m_movementActivity = ACT_RUN;		// test build: watch the run animation without an enemy
 		break;
+	case TASK_GET_PATH_TO_ENEMY_LKP:
+	{
+		// P14f: a Defend NPC never chases, searches or investigates outside its area: the goal is the area node nearest to the position
+		Vector goal = m_vecEnemyLKP;
+		if( Defends() && tf_nav_world::Loaded())
+		{
+			const tf_nav::Vec3 anchor = tf_nav_world::FromVector( m_vecTfAnchor );
+			const tf_nav::Vec3 lkpFeet = tf_nav_world::FromVector( Vector( goal.x, goal.y, goal.z + pev->mins.z ));
+			if( !tf_npc_mission::InsideArea( anchor, DefendRadius(), lkpFeet ))
+			{
+				const tf_nav::Graph &g = tf_nav_world::Graph();
+				const int want = tf_nav_world::NearestReachableNode( goal, m_ability, edict() );
+				const int n = tf_npc_mission::ClampGoal( g, anchor, DefendRadius(), want, m_ability );
+				if( n < 0 )
+				{
+					TaskFail();
+					break;
+				}
+				goal = tf_nav_world::ToVector( g.At( n ).floor );
+				if( tf_npc_spawner::DebugLevel() >= 2 )
+					ALERT( at_console, "TFNPC leash idx=%d goal clamped to node %d\n", entindex(), n );
+			}
+		}
+		if( BuildRoute( goal, bits_MF_TO_LOCATION, nullptr ))
+			TaskComplete();
+		else
+			TaskFail();
+		break;
+	}
+	case TASK_TF_PICK_HUNT_GOAL:
+	{
+		m_iTfHuntPending = 0;
+		const int r = TryPickHunt();
+		if( r > 0 )
+			TaskComplete();
+		else if( r < 0 )
+		{
+			m_flTfHuntNone = gpGlobals->time + tf_npc_mission::kHuntReplan;
+			if( tf_npc_spawner::DebugLevel() >= 1 )
+				ALERT( at_console, "TFNPC hunt idx=%d none: no reachable enemy, patrol for %.0f s\n", entindex(), tf_npc_mission::kHuntReplan );
+			TaskFail();
+		}
+		else
+		{
+			m_iTfHuntPending = 1;
+			m_flTfHuntPickStart = gpGlobals->time;
+		}
+		break;
+	}
+	case TASK_TF_HUNT_MOVE:
+		m_flTfHuntReplanAt = gpGlobals->time + tf_npc_mission::kHuntReplan;
+		break;
+	case TASK_TF_PICK_WANDER_GOAL:
+	{
+		const int from = tf_nav_world::Loaded() ? tf_nav_world::NearestReachableNode( GetAbsOrigin(), m_ability, edict() ) : -1;
+		const int goal = from < 0 ? -1 : tf_npc_mission::PickWanderNode( tf_nav_world::Graph(), from, m_ability, tf_nav_world::FromVector( m_vecTfAnchor ), DefendRadius(),
+			64.0f, 256.0f, RANDOM_FLOAT( 0.0f, 0.9999f ));
+		if( goal < 0 )
+		{
+			TaskFail();
+			break;
+		}
+		m_vecMoveGoal = tf_nav_world::ToVector( tf_nav_world::Graph().At( goal ).floor );
+		if( tf_npc_spawner::DebugLevel() >= 2 )
+			ALERT( at_console, "TFNPC wander idx=%d from=%d goal=%d\n", entindex(), from, goal );
+		TaskComplete();
+		break;
+	}
+	case TASK_TF_PICK_RETURN_GOAL:
+		m_vecMoveGoal = m_vecTfAnchor;
+		if( tf_npc_spawner::DebugLevel() >= 1 )
+			ALERT( at_console, "TFNPC return idx=%d dist=%.0f anchor=%.0f %.0f %.0f\n", entindex(), DistToAnchor(), m_vecTfAnchor.x, m_vecTfAnchor.y, m_vecTfAnchor.z );
+		TaskComplete();
+		break;
 	case TASK_TF_PICK_PATROL_GOAL:
 	{
 		if( !tf_nav_world::Loaded())
@@ -720,7 +952,9 @@ void CNpcHuman::StartTask( Task_t *pTask )
 		}
 		const int start = tf_nav_world::NearestReachableNode( GetAbsOrigin(), m_ability, edict() );
 		int goal = -1;
-		if( start >= 0 )
+		if( start >= 0 && Defends())
+			goal = tf_npc_mission::PickWanderNode( tf_nav_world::Graph(), start, m_ability, tf_nav_world::FromVector( m_vecTfAnchor ), DefendRadius(), DefendRadius() * 0.5f, DefendRadius() * 2.0f, RANDOM_FLOAT( 0.0f, 0.9999f ));	// P14f: patrol inside the area
+		else if( start >= 0 )
 		{
 			goal = tf_nav::PickRandomNode( tf_nav_world::Graph(), start, m_ability, 512.0f, RANDOM_FLOAT( 0.0f, 0.9999f ));
 			if( goal < 0 )
@@ -795,6 +1029,32 @@ void CNpcHuman::RunTask( Task_t *pTask )
 		}
 		break;
 	}
+	case TASK_TF_PICK_HUNT_GOAL:
+		if( m_iTfHuntPending )
+		{
+			const int r = TryPickHunt();
+			if( r > 0 )
+			{
+				m_iTfHuntPending = 0;
+				TaskComplete();
+			}
+			else if( r < 0 || gpGlobals->time - m_flTfHuntPickStart > 1.0f )
+			{
+				m_iTfHuntPending = 0;
+				m_flTfHuntNone = gpGlobals->time + tf_npc_mission::kHuntReplan;
+				TaskFail();
+			}
+		}
+		break;
+	case TASK_TF_HUNT_MOVE:
+		if( gpGlobals->time >= m_flTfHuntReplanAt )
+			TaskComplete();		// the target moved: pick again (the movement goes on until the new path replaces it)
+		else if( MovementIsComplete())
+		{
+			TaskComplete();
+			RouteClear();
+		}
+		break;
 	case TASK_TF_RELOAD:
 		if( gpGlobals->time >= m_flTfReloadDone )
 		{
@@ -1001,6 +1261,8 @@ int CNpcHuman::IRelationship( CBaseEntity *pTarget )
 int CNpcHuman::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
 {
 	const int took = BaseClass::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
+	if( took )
+		NoteContact();		// P14f: damage taken
 	if( took && pev->deadflag == DEAD_NO && m_hEnemy == nullptr && !FNullEnt( pevAttacker ) && ( pevAttacker->flags & ( FL_CLIENT | FL_MONSTER )))
 	{
 		CBaseEntity *pAttacker = CBaseEntity::Instance( pevAttacker );
@@ -1068,7 +1330,7 @@ void CNpcHuman::PrescheduleThink( void )
 		m_hTfAimEnemy = pEnemy;
 		m_flTfAimTime = 0.0f;
 		if( pEnemy && tf_npc_spawner::DebugLevel() >= 1 )
-			ALERT( at_console, "TFNPC enemy idx=%d enemy=%s enemyidx=%d team=%d dist=%.0f\n", entindex(), STRING( pEnemy->pev->classname ), pEnemy->entindex(), TeamOf( pEnemy ), ( pEnemy->GetAbsOrigin() - GetAbsOrigin()).Length());
+			ALERT( at_console, "TFNPC enemy t=%.1f idx=%d enemy=%s enemyidx=%d team=%d dist=%.0f\n", entindex(), STRING( pEnemy->pev->classname ), pEnemy->entindex(), TeamOf( pEnemy ), ( pEnemy->GetAbsOrigin() - GetAbsOrigin()).Length());
 	}
 	const bool seen = pEnemy != nullptr && HasConditions( bits_COND_SEE_ENEMY );
 	if( seen )
@@ -1079,9 +1341,24 @@ void CNpcHuman::PrescheduleThink( void )
 			m_flTfReactionUntil = now + RANDOM_FLOAT( style.reactionMin, style.reactionMax ) * tf_npc_spawner::ReactionScale();
 		}
 		m_flTfLastSeen = now;
+		NoteContact();		// P14f: an enemy in sight
 	}
 	m_flTfAimTime = tf_npc_aim::AdvanceAimTime( m_flTfAimTime, dt, seen, m_flTfSpeed < tf_accuracy::kStillSpeed, now - m_flTfLastSeen );
 
+	// P14f: a patrol or wander walk ends only when it arrives; a Hunt mission must not wait for that (Patrol|Hunt after hunt_after seconds, or an enemy that appeared)
+	if(( m_iTfMission & tf_npc_mission::kHunt ) && now >= m_flTfMissionCheck && m_MonsterState != MONSTERSTATE_DEAD && m_MonsterState != MONSTERSTATE_COMBAT
+		&& ( m_pSchedule == &slTfPatrol[0] || m_pSchedule == &slTfWander[0] ))
+	{
+		m_flTfMissionCheck = now + 0.5f;
+		if( EvalIdleGoal() == tf_npc_mission::IdleGoal::Hunt )
+		{
+			if( tf_npc_spawner::DebugLevel() >= 1 )
+				ALERT( at_console, "TFNPC mission idx=%d patrol or wander ends: hunt starts (since=%.1f)\n", entindex(), SinceContact());
+			ClearSchedule();
+		}
+	}
+
+	DrawMission();
 	BaseClass::PrescheduleThink();
 }
 
@@ -1093,7 +1370,13 @@ class NpcTeamFilter : public IBulletDamageFilter
 public:
 	bool ApplyDamage( CBaseEntity *shooter, CBaseEntity *hit ) const override
 	{
-		return !tf_npc_team::SameTeam( CNpcBase::TeamOf( shooter ), CNpcBase::TeamOf( hit ));
+		const bool ok = !tf_npc_team::SameTeam( CNpcBase::TeamOf( shooter ), CNpcBase::TeamOf( hit ));
+		if( ok && hit && ( hit->IsPlayer() || dynamic_cast<CNpcBase *>( hit ) != nullptr ))
+			if( CNpcBase *npc = dynamic_cast<CNpcBase *>( shooter ))
+				npc->NoteContact();		// P14f: damage dealt
+		if( ok && hit && hit->IsPlayer() && tf_npc_spawner::DebugLevel() >= 1 )
+			ALERT( at_console, "TFNPC hitplayer t=%.2f idx=%d player=%d\n", gpGlobals->time, shooter ? shooter->entindex() : 0, hit->entindex());
+		return ok;
 	}
 };
 }
@@ -1166,7 +1449,7 @@ void CNpcHuman::TF_FireOnce( CBaseEntity *pEnemy )
 		{
 			const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( m_iTfWeaponId );
 			CBaseEntity *pHit = tr.flFraction < 1.0f ? CBaseEntity::Instance( tr.pHit ) : nullptr;
-			ALERT( at_console, "TFNPC shot idx=%d weapon=%s clip=%d reserve=%d acc=%.1f cone=%.2f spread=%.4f sustained=%.2f dist=%.0f hit=%s gun=%.0f %.0f %.0f rel=%.0f\n", entindex(), e ? e->code : "none",
+			ALERT( at_console, "TFNPC shot t=%.2f idx=%d weapon=%s clip=%d reserve=%d acc=%.1f cone=%.2f spread=%.4f sustained=%.2f dist=%.0f hit=%s gun=%.0f %.0f %.0f rel=%.0f\n", gpGlobals->time, entindex(), e ? e->code : "none",
 				m_iTfClip, m_iTfReserve, accuracy, tf_npc_aim::ConeHalfAngleDeg( accuracy ), spread, sustained, tr.flFraction * spec->distance,
 				pHit ? ( pHit->IsPlayer() ? "player" : STRING( pHit->pev->classname )) : "none", src.x, src.y, src.z, src.z - GetAbsOrigin().z );
 		}
@@ -1193,7 +1476,272 @@ void CNpcHuman::LogInfo( void )
 	const int node = tf_nav_world::Loaded() ? tf_nav_world::NearestReachableNode( GetAbsOrigin(), m_ability, edict() ) : -1;
 	static const char *states[] = { "none", "idle", "combat", "alert", "hunt", "prone", "script", "playdead", "dead" };
 	const int st = (int)m_MonsterState;
-	ALERT( at_console, "TFNPC info idx=%d type=%s weapon=%s ability=%s health=%g/%g team=%d dead=%d patrolling=%d node=%d goal=%d state=%s sched=%s clip=%d reserve=%d origin=%.0f %.0f %.0f\n", entindex(), STRING( pev->classname ),
+	char missionText[64];
+	tf_npc_mission::Format( m_iTfMission, missionText, sizeof( missionText ));
+	ALERT( at_console, "TFNPC info idx=%d type=%s weapon=%s ability=%s health=%g/%g team=%d dead=%d patrolling=%d node=%d goal=%d state=%s sched=%s clip=%d reserve=%d origin=%.0f %.0f %.0f mission=%s idlegoal=%s target=%d anchor=%.0f,%.0f,%.0f r=%.0f since=%.1f\n", entindex(), STRING( pev->classname ),
 		e ? e->code : "none", abil, pev->health, pev->max_health, m_iTfTeam, pev->deadflag != DEAD_NO ? 1 : 0, m_navFollower.Active() ? 1 : 0, node, m_navFollower.GoalNode(),
-		( st >= 0 && st < 9 ) ? states[st] : "?", m_pSchedule ? m_pSchedule->pName : "none", m_iTfClip, m_iTfReserve, GetAbsOrigin().x, GetAbsOrigin().y, GetAbsOrigin().z );
+		( st >= 0 && st < 9 ) ? states[st] : "?", m_pSchedule ? m_pSchedule->pName : "none", m_iTfClip, m_iTfReserve, GetAbsOrigin().x, GetAbsOrigin().y, GetAbsOrigin().z,
+		missionText, IdleGoalText(), HuntTargetIndex(), m_vecTfAnchor.x, m_vecTfAnchor.y, m_vecTfAnchor.z, m_flTfDefendRadius, SinceContact());
+}
+
+//=========================================================
+// Mission (P14f): the rules are pure (tf_npc_mission); this is the engine side
+//=========================================================
+const char *CNpcHuman::IdleGoalText( void ) const
+{
+	if( m_iTfIdleGoal < 0 )
+		return "none";
+	if( m_iTfIdleGoal == 5 )
+		return "return";
+	return tf_npc_mission::IdleGoalName( (tf_npc_mission::IdleGoal)m_iTfIdleGoal );
+}
+
+int CNpcHuman::HuntTargetIndex( void ) const
+{
+	CBaseEntity *t = const_cast<EHANDLE &>( m_hTfHuntTarget );
+	return ( t && gpGlobals->time < m_flTfHuntUntil ) ? t->entindex() : 0;
+}
+
+float CNpcHuman::DistToAnchor( void ) const
+{
+	return ( GetAbsOrigin() - m_vecTfAnchor ).Make2D().Length();
+}
+
+bool CNpcHuman::BeyondLeash( void ) const
+{
+	if( !Defends())
+		return false;
+	return !tf_npc_mission::InsideArea( tf_nav_world::FromVector( m_vecTfAnchor ), tf_npc_mission::LeashRadius( m_iTfMission, DefendRadius()), tf_nav_world::FromVector( FeetPos()));
+}
+
+bool CNpcHuman::IsHuntable( CBaseEntity *e )
+{
+	if( !e || e == this || !e->IsAlive())
+		return false;
+	if( !e->IsPlayer() && dynamic_cast<CNpcBase *>( e ) == nullptr )
+		return false;
+	if( IRelationship( e ) != R_HT )
+		return false;
+	if( Defends())
+	{
+		const Vector feet( e->GetAbsOrigin().x, e->GetAbsOrigin().y, e->GetAbsOrigin().z + e->pev->mins.z );
+		return tf_npc_mission::InsideArea( tf_nav_world::FromVector( m_vecTfAnchor ), tf_npc_mission::LeashRadius( m_iTfMission, DefendRadius()), tf_nav_world::FromVector( feet ));
+	}
+	return true;
+}
+
+int CNpcHuman::HuntEnemies( CBaseEntity **out, int max ) const
+{
+	if( max > tf_npc_mission::kHuntCandidates )
+		max = tf_npc_mission::kHuntCandidates;
+	float dist[tf_npc_mission::kHuntCandidates];
+	int n = 0;
+	CNpcHuman *self = const_cast<CNpcHuman *>( this );
+	for( int i = 1; i < gpGlobals->maxEntities; i++ )
+	{
+		edict_t *ed = INDEXENT( i );
+		if( FNullEnt( ed ) || ed->free || !( ed->v.flags & ( FL_CLIENT | FL_MONSTER )))
+			continue;
+		CBaseEntity *e = CBaseEntity::Instance( ed );
+		if( !self->IsHuntable( e ))
+			continue;
+		const float d = ( e->GetAbsOrigin() - GetAbsOrigin()).Length();
+		int at = n;
+		while( at > 0 && dist[at - 1] > d )
+			at--;
+		if( at >= max )
+			continue;
+		const int last = n < max ? n : max - 1;
+		for( int k = last; k > at; k-- )
+		{
+			dist[k] = dist[k - 1];
+			out[k] = out[k - 1];
+		}
+		dist[at] = d;
+		out[at] = e;
+		if( n < max )
+			n++;
+	}
+	return n;
+}
+
+// 1 = m_vecMoveGoal set, 0 = the search budget is busy this frame (retry), -1 = nothing to hunt
+int CNpcHuman::TryPickHunt( void )
+{
+	if( !tf_nav_world::Loaded())
+		return -1;
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	const int from = tf_nav_world::NearestReachableNode( GetAbsOrigin(), m_ability, edict() );
+	if( from < 0 )
+		return -1;
+
+	CBaseEntity *list[tf_npc_mission::kHuntCandidates];
+	int n = 0;
+	CBaseEntity *held = m_hTfHuntTarget;
+	const bool useHeld = held && gpGlobals->time < m_flTfHuntUntil && IsHuntable( held );
+	if( useHeld )
+		list[n++] = held;				// Q4: the chosen enemy is kept for 15 s
+	else
+		n = HuntEnemies( list, tf_npc_mission::kHuntCandidates );
+	if( n == 0 )
+		return -1;
+
+	tf_npc_mission::HuntCandidate cands[tf_npc_mission::kHuntCandidates];
+	int toNodes[tf_npc_mission::kHuntCandidates];
+	Path *path = new Path();
+	for( int i = 0; i < n; i++ )
+	{
+		toNodes[i] = tf_nav_world::NearestReachableNode( list[i]->GetAbsOrigin(), m_ability, edict() );
+		cands[i].entIndex = list[i]->entindex();
+		cands[i].pathCost = 0.0f;
+		cands[i].reachable = false;
+		cands[i].inArea = true;				// the list is already limited to the area with Defend
+		if( toNodes[i] < 0 )
+			continue;
+		const SearchResult r = tf_nav_world::FindPath( from, toNodes[i], m_ability, &m_navBlacklist, gpGlobals->time, *path );
+		if( r == SearchResult::Busy )
+		{
+			delete path;
+			return 0;
+		}
+		if( r == SearchResult::Found )
+		{
+			cands[i].reachable = true;
+			cands[i].pathCost = path->cost;
+		}
+	}
+	delete path;
+
+	const int pick = tf_npc_mission::ChooseHuntTarget( cands, n, Defends());
+	if( pick < 0 )
+		return -1;
+	int goal = tf_npc_mission::BlurNode( g, toNodes[pick], m_ability, tf_npc_mission::kBlurRadius, RANDOM_FLOAT( 0.0f, 0.9999f ));	// Q3: the position is blurred
+	if( goal >= 0 && Defends())
+		goal = tf_npc_mission::ClampGoal( g, tf_nav_world::FromVector( m_vecTfAnchor ), DefendRadius(), goal, m_ability );
+	if( goal < 0 )
+		return -1;
+
+	if( !useHeld )
+	{
+		m_hTfHuntTarget = list[pick];
+		m_flTfHuntUntil = gpGlobals->time + tf_npc_mission::kHuntHold;
+	}
+	m_vecMoveGoal = tf_nav_world::ToVector( g.At( goal ).floor );
+	if( tf_npc_spawner::DebugLevel() >= 1 )
+		ALERT( at_console, "TFNPC hunt idx=%d target=%d%s cost=%.0f from=%d node=%d goal=%d dist=%.0f\n", entindex(), list[pick]->entindex(), useHeld ? " (held)" : "", cands[pick].pathCost,
+			from, toNodes[pick], goal, ( list[pick]->GetAbsOrigin() - GetAbsOrigin()).Length());
+	return 1;
+}
+
+tf_npc_mission::IdleGoal CNpcHuman::EvalIdleGoal( float *sinceOut )
+{
+	tf_npc_mission::Inputs in = {};
+	in.mask = m_iTfMission;
+	in.sinceContact = SinceContact();
+	in.huntAfter = HuntAfter();
+	if(( m_iTfMission & tf_npc_mission::kHunt ) && tf_nav_world::Loaded() && gpGlobals->time >= m_flTfHuntNone && Spec() && HasAmmoLeft() && tf_npc_spawner::AttackEnabled())
+	{
+		CBaseEntity *list[1];
+		in.huntTargetAvailable = HuntEnemies( list, 1 ) > 0;
+		in.huntTargetInArea = in.huntTargetAvailable;		// with Defend the list is already limited to the area
+	}
+	if( sinceOut )
+		*sinceOut = in.sinceContact;
+	return tf_npc_mission::ChooseIdleGoal( in );
+}
+
+Schedule_t *CNpcHuman::IdleSchedule( void )
+{
+	float since = 0.0f;
+	const tf_npc_mission::IdleGoal goal = EvalIdleGoal( &since );
+	m_iTfIdleGoal = (int)goal;
+	if( tf_npc_spawner::DebugLevel() >= 1 && (int)goal != m_iTfLoggedGoal )
+	{
+		char text[64];
+		tf_npc_mission::Format( m_iTfMission, text, sizeof( text ));
+		ALERT( at_console, "TFNPC mission idx=%d mission=%s goal=%s since=%.1f\n", entindex(), text, tf_npc_mission::IdleGoalName( goal ), since );
+	}
+	m_iTfLoggedGoal = (int)goal;
+	switch( goal )
+	{
+	case tf_npc_mission::IdleGoal::Hunt: return GetScheduleOfType( SCHED_TF_HUNT );
+	case tf_npc_mission::IdleGoal::Wander: return GetScheduleOfType( SCHED_TF_WANDER );
+	case tf_npc_mission::IdleGoal::Guard:
+		if( DistToAnchor() > 96.0f )
+		{
+			m_iTfIdleGoal = 5;
+			return GetScheduleOfType( SCHED_TF_RETURN );		// a guard that was moved or pushed goes back to its post
+		}
+		return GetScheduleOfType( SCHED_TF_GUARD );
+	default: return GetScheduleOfType( SCHED_TF_PATROL );
+	}
+}
+
+void CNpcHuman::ApplyMission( tf_npc_mission::MissionMask m )
+{
+	SetMission( m );
+	TraceResult tr;
+	const Vector o = GetAbsOrigin();
+	UTIL_TraceLine( o + Vector( 0, 0, 8 ), o - Vector( 0, 0, 300 ), ignore_monsters, edict(), &tr );
+	SetAnchor( tr.fStartSolid ? o : tr.vecEndPos );
+	NoteContact();
+	m_hTfHuntTarget = nullptr;
+	m_flTfHuntUntil = 0.0f;
+	m_flTfHuntNone = 0.0f;
+	m_iTfLoggedGoal = -1;
+	m_bTfInvestigate = 0;
+	m_navFollower.Clear();
+	Stop();
+	ClearSchedule();
+	char text[64];
+	tf_npc_mission::Format( m, text, sizeof( text ));
+	ALERT( at_console, "TFNPC mission set idx=%d mission=%s anchor=%.0f %.0f %.0f r=%.0f hunt_after=%.0f\n", entindex(), text, m_vecTfAnchor.x, m_vecTfAnchor.y, m_vecTfAnchor.z, m_flTfDefendRadius, m_flTfHuntAfter );
+}
+
+void CNpcHuman::DrawMission( void )
+{
+#ifdef TF_DEV_TESTS
+	if( !tf_npc_spawner::ShowMission() || gpGlobals->time < m_flTfDrawNext || pev->deadflag != DEAD_NO )
+		return;
+	edict_t *host = INDEXENT( 1 );
+	if( FNullEnt( host ) || !( host->v.flags & FL_CLIENT ))
+		return;
+	m_flTfDrawNext = gpGlobals->time + 1.0f;
+	auto beam = [&]( const Vector &a, const Vector &b, int r, int gr, int bl, int width )
+	{
+		MESSAGE_BEGIN( MSG_ONE, SVC_TEMPENTITY, nullptr, host );
+			WRITE_BYTE( TE_BEAMPOINTS );
+			WRITE_COORD( a.x ); WRITE_COORD( a.y ); WRITE_COORD( a.z );
+			WRITE_COORD( b.x ); WRITE_COORD( b.y ); WRITE_COORD( b.z );
+			WRITE_SHORT( g_sModelIndexLaser );
+			WRITE_BYTE( 0 );
+			WRITE_BYTE( 10 );
+			WRITE_BYTE( 12 );
+			WRITE_BYTE( width );
+			WRITE_BYTE( 0 );
+			WRITE_BYTE( r ); WRITE_BYTE( gr ); WRITE_BYTE( bl );
+			WRITE_BYTE( 200 );
+			WRITE_BYTE( 10 );
+		MESSAGE_END();
+	};
+	if( Defends())
+	{
+		const float radii[2] = { DefendRadius(), tf_npc_mission::LeashRadius( m_iTfMission, DefendRadius()) };
+		for( int ring = 0; ring < 2; ring++ )
+		{
+			const int segs = 16;
+			for( int i = 0; i < segs; i++ )
+			{
+				const float a0 = 6.2831853f * (float)i / (float)segs, a1 = 6.2831853f * (float)( i + 1 ) / (float)segs;
+				const Vector p0 = m_vecTfAnchor + Vector( cosf( a0 ) * radii[ring], sinf( a0 ) * radii[ring], 8.0f );
+				const Vector p1 = m_vecTfAnchor + Vector( cosf( a1 ) * radii[ring], sinf( a1 ) * radii[ring], 8.0f );
+				if( ring == 0 ) beam( p0, p1, 60, 255, 60, 8 );
+				else beam( p0, p1, 255, 140, 0, 4 );
+			}
+		}
+	}
+	CBaseEntity *target = m_hTfHuntTarget;
+	if( target && gpGlobals->time < m_flTfHuntUntil && ( m_iTfMission & tf_npc_mission::kHunt ) && m_iTfIdleGoal == (int)tf_npc_mission::IdleGoal::Hunt )
+		beam( GetAbsOrigin(), target->GetAbsOrigin(), 255, 255, 0, 6 );
+#endif
 }

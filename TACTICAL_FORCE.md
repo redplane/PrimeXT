@@ -779,3 +779,38 @@ The Black Ops NPC fights with its one gun. No melee and no grenade: `CheckRangeA
 - **Build split (P14e).** Both builds: all of the above and `tf_npc_reaction`. Test build only: `tf_npc_attack` (0 = the NPCs patrol and never fire; always on in the real game), `tf_npc_patrol_run`, `tf_npc_debug 1` adds the `TFNPC enemy`,
   `TFNPC sched`, `TFNPC shot` and `TFNPC reload` lines (`tf_npc_debug 2` adds `TFNPC line blocked` and `TFNPC no attack`), `tf_npc_spawn` takes `team=<n> min=<percent> max=<percent> reserve=<n> dist=<u>`, and the
   client `tf_npc_selftest` groups for the weapon rows, combat styles, teams, aim, reserve, sustained fire and the type row.
+
+## NPC missions (P14f, tf-base-78)
+
+A **mission** is a 32 bit mask on `CNpcBase` (`Mission()` / `SetMission()`, saved in single-player) that decides what an NPC does with no enemy and how far combat may take it. The rules are pure
+(`game_shared/npc/tf_npc_mission.{h,cpp}`: `ChooseIdleGoal`, `ClampGoal`, `PickWanderNode`, `BlurNode`, `ChooseHuntTarget`); `CNpcHuman` fills `Inputs` and maps the answer to a schedule, a future bot adapter
+fills the same `Inputs`.
+
+- **Bits.** `Hunt` 1 (find and kill an enemy), `Patrol` 2 (walk the map), `Defend` 4 (stay inside a radius of an anchor, the spawn point by default). Bits 3 to 15 are reserved for later shared missions (Escort 8, HoldArea 16),
+  16 to 31 for type-specific ones. Unknown bits are kept in the property and ignored by the rules. Defend is a constraint, Hunt and Patrol are activities.
+- **What the NPC does with no enemy (table).**
+
+  | Mission | Idle goal | Combat movement (chase, search, investigate) |
+  |---|---|---|
+  | 0 (none) | Guard: stands at the anchor, looks around, turns to sounds and enemies, fires at what it can hit, walks back if moved | none |
+  | Patrol | random reachable waypoint >= 512 u away, walk, wait 2-5 s | free |
+  | Hunt | Hunt at once and always (run), Patrol while there is nothing to hunt | free |
+  | Patrol \| Hunt | Patrol; after `hunt_after` s without contact Hunt; a contact (enemy seen, damage taken or dealt) restarts the timer | free |
+  | Defend | Wander: a random node inside the area 64 to 256 u away, walk, wait 3-8 s | kept inside the area |
+  | Defend \| Patrol | Patrol inside the area (>= radius / 2 away) | inside the area |
+  | Defend \| Hunt | Hunt only enemies inside the area plus the leash, else Wander | inside the area |
+  | all three | Patrol inside the area; after `hunt_after` Hunt enemies inside the area | inside the area |
+
+- **Hunt.** `TASK_TF_PICK_HUNT_GOAL`: of the 4 living enemies (players and NPCs of another team) nearest in a straight line, the one with the lowest `tf_nav` path cost (ties: lower entity index; unreachable ones skipped);
+  it is kept for 15 s. The goal is the node of that enemy blurred to a random node within 384 u (it does not point at the player), the NPC runs the P14b path and re-plans every 5 s (`TASK_TF_HUNT_MOVE`); a seen enemy,
+  a heard combat sound or damage interrupts it and normal combat takes over. A pick that finds nothing reachable makes the NPC patrol for 5 s. The path searches share the 8-per-frame budget of `tf_nav_world`; a busy frame
+  retries on the next think.
+- **Defend area and leash.** The area is a cylinder (2D radius, 128 u above and below the anchor floor point). Leash = radius + 128 u. A chase, search or investigate goal outside the area is replaced by the area node
+  nearest to it (`ClampGoal`, in `TASK_GET_PATH_TO_ENEMY_LKP`); an NPC beyond the leash walks back (`SCHED_TF_RETURN`) unless it sees an enemy it can hit from where it stands.
+- **Settings.** Map keyvalues on every NPC: `mission` (a number or names such as `hunt|patrol`, case-insensitive), `defend_radius` (128 to 4096, default `tf_npc_defend_radius`), `hunt_after` (0 to 600 s, default
+  `tf_npc_hunt_after`). Defaults when no keyvalue sets them: the type row mission (Black Ops: Patrol) for a placed NPC, `tf_npc_test_mission` for NPCs the test spawner creates. Both builds: `tf_npc_test_mission` (3, Hunt \| Patrol),
+  `tf_npc_defend_radius` (512), `tf_npc_hunt_after` (20), `tf_npc_sniper_sight` (4096, 500 to 8192: the sight range of the sniper weapons only).
+- **Test build only (P14e).** `tf_npc_mission <index|all|nearest> <mask|names> [radius=<u>] [after=<s>]` (re-anchors the NPC where it stands and restarts the contact timer), `tf_npc_spawn ... mission=<mask|names>`,
+  `tf_npc_show_mission 1` (rings for the area and the leash, a line from a hunter to its target, to the host), `tf_npc_info` fields `mission= idlegoal= target= anchor= r= since=`, `tf_npc_debug 1` lines
+  `TFNPC mission`, `TFNPC hunt`, `TFNPC return`, `TFNPC hitplayer t=` and the client
+  `tf_npc_selftest` groups `TestMissionParse`, `TestIdleGoal`, `TestArea`, `TestHuntTarget`, `TestMissionTypeRow`.

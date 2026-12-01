@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_npc_types.h"
+#include "tf_npc_mission.h"
 #include <string.h>
 #include <math.h>
 #ifdef _MSC_VER
@@ -26,7 +27,7 @@ const NpcType kTypes[] = {
 		tf_nav::kAbilityFootOnly,
 		100.0f, 73.0f,
 		1, 50.0f,
-		60.0f, 97.0f, -1, nullptr,
+		60.0f, 97.0f, -1, nullptr, tf_npc_mission::kPatrol,
 		5, 2, 4, 3,
 		{ {
 			// Smg

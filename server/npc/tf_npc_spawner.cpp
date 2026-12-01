@@ -25,6 +25,11 @@ static cvar_t tf_npc_test_count = { "tf_npc_test_count", "4", FCVAR_SERVER };
 static cvar_t tf_npc_test_respawn = { "tf_npc_test_respawn", "0", FCVAR_SERVER };
 static cvar_t tf_npc_debug = { "tf_npc_debug", "0", FCVAR_SERVER };
 static cvar_t tf_npc_reaction = { "tf_npc_reaction", "1", FCVAR_SERVER };	// P14d: scale of the NPC reaction times (both builds)
+static cvar_t tf_npc_test_mission = { "tf_npc_test_mission", "3", FCVAR_SERVER };	// P14f: mission of the spawned NPCs (3 = Hunt | Patrol)
+static cvar_t tf_npc_defend_radius = { "tf_npc_defend_radius", "512", FCVAR_SERVER };
+static cvar_t tf_npc_hunt_after = { "tf_npc_hunt_after", "20", FCVAR_SERVER };
+static cvar_t tf_npc_sniper_sight = { "tf_npc_sniper_sight", "4096", FCVAR_SERVER };
+static cvar_t tf_npc_show_mission = { "tf_npc_show_mission", "0", FCVAR_SERVER };	// test build only
 static cvar_t tf_npc_patrol_run = { "tf_npc_patrol_run", "0", FCVAR_SERVER };	// test build only
 static cvar_t tf_npc_attack = { "tf_npc_attack", "1", FCVAR_SERVER };	// P14d: test build only; 0 = the NPCs patrol and never fire
 
@@ -198,6 +203,21 @@ bool Enabled( void ) { return tf_npc_cvar.value != 0.0f; }
 int DebugLevel( void ) { return tf_build::DebugLevel( &tf_npc_debug ); }
 bool PatrolRun( void ) { return tf_build::kTestBuild && tf_npc_patrol_run.value != 0.0f; }
 bool AttackEnabled( void ) { return !tf_build::kTestBuild || tf_npc_attack.value != 0.0f; }
+unsigned int TestMission( void )
+{
+	const float v = tf_npc_test_mission.value;
+	if( !( v == v ) || v < 0.0f ) return 0;
+	return (unsigned int)v & tf_npc_mission::kKnown;
+}
+float DefendRadius( void ) { return tf_npc_mission::ClampRadius( tf_npc_defend_radius.value ); }
+float HuntAfter( void ) { return tf_npc_mission::ClampHuntAfter( tf_npc_hunt_after.value ); }
+float SniperSight( void )
+{
+	const float v = tf_npc_sniper_sight.value;
+	if( !( v == v )) return 4096.0f;
+	return v < 500.0f ? 500.0f : ( v > 8192.0f ? 8192.0f : v );
+}
+bool ShowMission( void ) { return tf_build::kTestBuild && tf_npc_show_mission.value != 0.0f; }
 float ReactionScale( void )
 {
 	const float v = tf_npc_reaction.value;
@@ -205,7 +225,7 @@ float ReactionScale( void )
 	return v < 0.25f ? 0.25f : ( v > 4.0f ? 4.0f : v );
 }
 
-CNpcHuman *SpawnAt( const char *typeCode, const Vector &feet, const Vector &angles, const char *weaponCode, int team, float minAcc, float maxAcc, int reserve )
+CNpcHuman *SpawnAt( const char *typeCode, const Vector &feet, const Vector &angles, const char *weaponCode, int team, float minAcc, float maxAcc, int reserve, int mission )
 {
 	const tf_npc::NpcType *t = tf_npc::FindType( typeCode );
 	if( !t )
@@ -249,6 +269,10 @@ CNpcHuman *SpawnAt( const char *typeCode, const Vector &feet, const Vector &angl
 		npc->SetAccuracyRange( minAcc >= 0.0f ? minAcc : t->minAccuracy, maxAcc >= 0.0f ? maxAcc : t->maxAccuracy );
 	if( reserve > -2 )
 		npc->SetReserveAmmo( reserve );
+	if( mission >= 0 )
+		npc->SetMission( (tf_npc_mission::MissionMask)mission );		// a keyvalue cannot have set it on a spawner NPC: the spawner decides
+	else if( !npc->MissionWasSet())
+		npc->SetMission( tf_npc_spawner::TestMission());
 	if( DispatchSpawn( npc->edict()) < 0 )
 		return nullptr;
 	return npc;
@@ -292,6 +316,7 @@ void Spawn_f( void )
 	const char *code = nullptr;
 	int team = -2, reserve = -2;		// -2 = the type row default
 	float minAcc = -1.0f, maxAcc = -1.0f;
+	int mission = -1;		// mission=<mask|names>: -1 = tf_npc_test_mission
 	float dist = -1.0f;		// dist=<u>: how far in front of the host (to the wall at most)
 	for( int i = 1; i < CMD_ARGC(); i++ )
 	{
@@ -303,6 +328,12 @@ void Spawn_f( void )
 		else if( a && !strncmp( a, "max=", 4 )) maxAcc = (float)atof( a + 4 );
 		else if( a && !strncmp( a, "reserve=", 8 )) reserve = atoi( a + 8 );
 		else if( a && !strncmp( a, "dist=", 5 )) dist = (float)atof( a + 5 );
+		else if( a && !strncmp( a, "mission=", 8 ))
+		{
+			tf_npc_mission::MissionMask m = 0;
+			if( tf_npc_mission::Parse( a + 8, m )) mission = (int)m;
+			else ALERT( at_console, "tf_npc_spawn: bad mission '%s'\n", a + 8 );
+		}
 		else if( a && *a ) code = a;
 	}
 	count = count < 1 ? 1 : ( count > kMaxNpcs ? kMaxNpcs : count );
@@ -330,7 +361,7 @@ void Spawn_f( void )
 			feet = FeetOf( spot->GetAbsOrigin());
 			ang = spot->GetAbsAngles();
 		}
-		CNpcHuman *npc = tf_npc_spawner::SpawnAt( "blackops", feet, ang, code, team, minAcc, maxAcc, reserve );
+		CNpcHuman *npc = tf_npc_spawner::SpawnAt( "blackops", feet, ang, code, team, minAcc, maxAcc, reserve, mission );
 		(void)npc;
 	}
 }
@@ -432,6 +463,83 @@ void Goto_f( void )
 	ALERT( at_console, "tf_npc_goto: no free spot next to NPC %d\n", best->entindex());
 }
 
+Vector HostFloor( edict_t *host )
+{
+	TraceResult tr;
+	UTIL_TraceLine( host->v.origin, host->v.origin - Vector( 0, 0, 300 ), ignore_monsters, host, &tr );
+	return tr.vecEndPos;
+}
+
+// tf_npc_mission <index|all|nearest> <mask|names> [radius=<u>] [after=<s>]: sets the mission (a number, or names like hunt|patrol|defend; several words are joined).
+// The defend anchor becomes the spot where the NPC stands now, and the contact timer restarts.
+void Mission_f( void )
+{
+	if( CMD_ARGC() < 3 )
+	{
+		ALERT( at_console, "usage: tf_npc_mission <index|all|nearest> <mask|names> [radius=<u>] [after=<s>] [anchor=host]   (hunt=1 patrol=2 defend=4; 0 = guard)\n" );
+		return;
+	}
+	const char *who = CMD_ARGV( 1 );
+	char text[128] = "";
+	float radius = -1.0f, after = -1.0f;
+	bool anchorHost = false;		// anchor=host: the defend anchor is the floor under the host, not where the NPC stands
+	for( int i = 2; i < CMD_ARGC(); i++ )
+	{
+		const char *a = CMD_ARGV( i );
+		if( !strncmp( a, "radius=", 7 )) radius = (float)atof( a + 7 );
+		else if( !strncmp( a, "after=", 6 )) after = (float)atof( a + 6 );
+		else if( !strcmp( a, "anchor=host" )) anchorHost = true;
+		else
+		{
+			if( *text ) strncat( text, "|", sizeof( text ) - strlen( text ) - 1 );
+			strncat( text, a, sizeof( text ) - strlen( text ) - 1 );
+		}
+	}
+	tf_npc_mission::MissionMask mask = 0;
+	bool unknown = false;
+	if( !tf_npc_mission::Parse( text, mask, &unknown ))
+	{
+		ALERT( at_console, "tf_npc_mission: '%s' is not a mission (numbers or hunt|patrol|defend)\n", text );
+		return;
+	}
+	if( unknown )
+		ALERT( at_console, "tf_npc_mission: an unknown name was ignored\n" );
+	const bool all = !strcmp( who, "all" ), nearestOnly = !strcmp( who, "nearest" );
+	edict_t *host = HostEdict();
+	CNpcHuman *best = nullptr;
+	float bestDist = 1e9f;
+	int changed = 0;
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != nullptr )
+	{
+		CNpcHuman *npc = dynamic_cast<CNpcHuman *>( e );
+		if( !npc || npc->pev->deadflag != DEAD_NO ) continue;
+		if( all || ( !nearestOnly && npc->entindex() == atoi( who )))
+		{
+			if( radius > 0.0f ) npc->SetDefendRadius( radius );
+			if( after >= 0.0f ) npc->SetHuntAfter( after );
+			npc->ApplyMission( mask );
+			if( anchorHost && host ) npc->SetAnchor( HostFloor( host ));
+			changed++;
+		}
+		else if( nearestOnly )
+		{
+			const float d = host ? ( npc->GetAbsOrigin() - host->v.origin ).Length() : 0.0f;
+			if( d < bestDist ) { bestDist = d; best = npc; }
+		}
+	}
+	if( best )
+	{
+		if( radius > 0.0f ) best->SetDefendRadius( radius );
+		if( after >= 0.0f ) best->SetHuntAfter( after );
+		best->ApplyMission( mask );
+		if( anchorHost && host ) best->SetAnchor( HostFloor( host ));
+		changed++;
+	}
+	if( !changed )
+		ALERT( at_console, "tf_npc_mission: no living NPC matches '%s' (see tf_npc_info)\n", who );
+}
+
 void Info_f( void )
 {
 	int n = 0;
@@ -452,14 +560,20 @@ void tf_npc_spawner::RegisterCvars( void )
 	CVAR_REGISTER( &tf_npc_test_count );
 	CVAR_REGISTER( &tf_npc_test_respawn );
 	CVAR_REGISTER( &tf_npc_reaction );
+	CVAR_REGISTER( &tf_npc_test_mission );
+	CVAR_REGISTER( &tf_npc_defend_radius );
+	CVAR_REGISTER( &tf_npc_hunt_after );
+	CVAR_REGISTER( &tf_npc_sniper_sight );
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER( &tf_npc_debug );
 	CVAR_REGISTER( &tf_npc_attack );
 	CVAR_REGISTER( &tf_npc_patrol_run );
+	CVAR_REGISTER( &tf_npc_show_mission );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_spawn", Spawn_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_killall", KillAll_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_info", Info_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_goto", Goto_f );
+	g_engfuncs.pfnAddServerCommand( "tf_npc_mission", Mission_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_anim", Anim_f );
 #endif
 }
