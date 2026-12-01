@@ -26,6 +26,7 @@ const NpcType kTypes[] = {
 		tf_nav::kAbilityFootOnly,
 		100.0f, 73.0f,
 		1, 50.0f,
+		60.0f, 97.0f, -1, nullptr,
 		5, 2, 4, 3,
 		{ {
 			// Smg

@@ -743,4 +743,33 @@ Dev self-test: `tf_player_anim_selftest` (class rows, resolver, gait, torso yaw,
   The spot source is the `INpcSpawnSource` strategy (`PlayerSpawnSwapSource` today); a dedicated NPC spawn entity replaces it later. Settings in both builds: `tf_npc`, `tf_npc_test_count`,
   `tf_npc_test_respawn`. Test build only: `tf_npc_debug` (1: path results and stuck, 2: patrol goals and path lines), `tf_npc_spawn [count] [weapon-code]` (in front of the host), `tf_npc_killall`,
   `tf_npc_info`, and the client `tf_npc_selftest`. Log lines (`TFNPC spawn`, `TFNPC death`, `TFNPC spawn pass`) are in both builds.
-- **Not in P14c:** attacking (P14d), voice lines, an FGD entry (the later NPC spawn entity adds it).
+- **Not in P14c:** attacking (done in P14d, below), voice lines, an FGD entry (the later NPC spawn entity adds it).
+
+## NPC combat (P14d, tf-base-75)
+
+The Black Ops NPC fights with its one gun. No melee and no grenade: `CheckRangeAttack2` returns FALSE and `NpcType::grenadeStrategy` is a reserved null slot (the grenade task fills them).
+
+- **Teams (`game_shared/npc/tf_npc_team`, `CNpcBase::IRelationship`).** A team is an integer, -1 = no team. NPCs of the same team (>= 0) never attack each other and their bullets do not damage each other; every other
+  NPC pairing is hostile (a no-team NPC is hostile to every NPC, other no-team NPCs included); every living player is an enemy of every NPC (P14d Q15: `CNpcBase::TeamOf( player )` is -1, the one function a later co-op or
+  player-team task changes). Dead monsters, dead players and spectators are never targets; non-TF monsters keep the Half-Life class table. The map keyvalue `team` and the spawner choose the team (a chosen -1 stays -1).
+- **Weapon rows (`tf_npc_weapon`).** One `Spec` per NPC-usable weapon (MP7, P90, AWP, AR-10, Dragunov), built from the weapon header constants (clip, cycle time, reload time, distance, tracer; the fire sound is
+  `weapons/<code>/<code>.wav`; the bullet type is the `BULLET_PLAYER_*` row the weapon's own `.cpp` passes to `FireBullets`). A weapon without a row is never given to an NPC (`NpcCanUse`). Two `CombatStyle` rows
+  hold the tactics: **SMG** sight 2 048, fires within 1 200, reaction 0.4 to 0.7 s, bursts of 3 to 6 rounds with 0.25 to 0.5 s pauses, aim-in 2 s; **sniper** sight and range 4 096, reaction 0.8 to 1.2 s, single shots at the
+  weapon's cycle time, crouched, the scoped spread, aim-in 3 s. `tf_npc_reaction` (both builds, 1.0, 0.25 to 4) scales the reaction times.
+- **Behaviour.** `CNpcHuman` schedules: patrol (P14c), chase (run along P14b waypoints to the last known position; the attack interrupts it), engage (stop, face, settle, fire one burst), reload, search (run to the last known
+  position, look around 5 s, forget the enemy, back to patrol) and investigate (a heard combat sound or a player's gunfire, or a hit from an unseen attacker: face it, walk there, look around 3 s). It sees in a 120 degree cone
+  and, like every Half-Life monster, thinks every 0.1 s (a fast weapon fires the rounds it owes in one think). The line check of the attack starts where the gun is in the aiming pose (chest height), not at the animated
+  attachment (the gun hangs low while it runs). The shot starts at attachment 0 of the model.
+- **One shot.** `tf_accuracy::ConsumeShot` with the weapon's own profile and `SustainedFor( weaponId )` row (drop per shot, floor, recovery while still; the NPC's real movement and crouch feed `Movement`), then the NPC's aim
+  error, then `TF_FireBullets` (`server/tf_bullets.*`, the bullet loop extracted from `CServerWeaponLayerImpl::FireBullets`, so players and NPCs share seeds, range falloff, texture sounds, decals and the P13o item push) with a
+  team filter. The weapon's sustained-fire rule is never cancelled by the NPC accuracy (a 100 % NPC still loses accuracy under a long burst). Sound `EMIT_SOUND` on `CHAN_WEAPON`, `EF_MUZZLEFLASH`, a `TE_TRACER` for weapons with a
+  tracer (P90), `CSoundEnt::InsertSound( bits_SOUND_COMBAT, ..., 384 )` so other NPCs hear it.
+- **NPC accuracy (`tf_npc_aim`).** Properties `min_accuracy` / `max_accuracy` (percent; type row 60 and 97; keyvalues of the same names). 100 % aims at the target `BodyTarget`; 0 % deviates up to 45 degrees in any
+  direction (`45 x ( 1 - accuracy / 100 )` degrees, a direction uniform over the disc of the cone, drawn per shot). The current accuracy rises from min to max with `aimTime / aimInTime` (the time the enemy has been in view
+  while the NPC stood still; it pauses while the enemy is hidden for under 1 s, outside the view cone or while the NPC moves, and resets after 1 s without sight or on a new enemy).
+- **Ammunition (`reserve_ammo`, -1 = unlimited, the default).** A reload takes `min( clip size - loaded, reserve )`, lasts the weapon's reload time, plays the model's reload sequence and resets the accuracy state like a
+  player's reload; the P11f chambered round is ignored for NPCs. It reloads when the magazine is empty, or when it has seen no enemy for 3 s and the magazine is below half. With a limited reserve that runs dry it makes no
+  more enemies (`IRelationship` returns R_NO), searches and goes back to patrol; it can still be shot. The weapon it drops holds the magazine only, never the reserve.
+- **Build split (P14e).** Both builds: all of the above and `tf_npc_reaction`. Test build only: `tf_npc_attack` (0 = the NPCs patrol and never fire; always on in the real game), `tf_npc_debug 1` adds the `TFNPC enemy`,
+  `TFNPC sched`, `TFNPC shot` and `TFNPC reload` lines (`tf_npc_debug 2` adds `TFNPC line blocked` and `TFNPC no attack`), `tf_npc_spawn` takes `team=<n> min=<percent> max=<percent> reserve=<n> dist=<u>`, and the
+  client `tf_npc_selftest` groups for the weapon rows, combat styles, teams, aim, reserve, sustained fire and the type row.

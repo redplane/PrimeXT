@@ -1,5 +1,5 @@
 /*
-npc_human.cpp - Tactical Force P14c: CNpcHuman (see npc_human.h)
+npc_human.cpp - Tactical Force P14c / P14d: CNpcHuman (see npc_human.h)
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -15,7 +15,13 @@ the Free Software Foundation, either version 3 of the License, or
 #include "decals.h"
 #include "weapons/tf_ballistics.h"
 #include "weapons/tf_speed.h"
+#include "weapons/tf_accuracy.h"
+#include "npc/tf_npc_aim.h"
+#include "npc/tf_npc_team.h"
+#include "soundent.h"
+#include "tf_bullets.h"
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 
 using namespace tf_nav;
@@ -27,6 +33,28 @@ BEGIN_DATADESC( CNpcHuman )
 	DEFINE_FIELD( m_iTfHead, FIELD_INTEGER ),
 	DEFINE_FIELD( m_flTfSmgChance, FIELD_FLOAT ),
 	DEFINE_FIELD( m_flNextFlinch, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfAccuracy, FIELD_FLOAT ),
+	DEFINE_FIELD( m_iTfShots, FIELD_INTEGER ),
+	DEFINE_FIELD( m_flTfAge, FIELD_FLOAT ),
+	DEFINE_FIELD( m_flTfSustained, FIELD_FLOAT ),
+	DEFINE_FIELD( m_flTfMinAccuracy, FIELD_FLOAT ),
+	DEFINE_FIELD( m_flTfMaxAccuracy, FIELD_FLOAT ),
+	DEFINE_FIELD( m_iTfReserve, FIELD_INTEGER ),
+	DEFINE_FIELD( m_flTfAimTime, FIELD_FLOAT ),
+	DEFINE_FIELD( m_flTfNextShot, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfReactionUntil, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfReloadDone, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfLastSeen, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfLastThink, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfLastShotTime, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfLookNext, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfSpeed, FIELD_FLOAT ),
+	DEFINE_FIELD( m_iTfBurstLeft, FIELD_INTEGER ),
+	DEFINE_FIELD( m_bTfCrouched, FIELD_INTEGER ),
+	DEFINE_FIELD( m_bTfInvestigate, FIELD_INTEGER ),
+	DEFINE_FIELD( m_vecTfInvestigate, FIELD_POSITION_VECTOR ),
+	DEFINE_FIELD( m_vecTfLastOrigin, FIELD_POSITION_VECTOR ),
+	DEFINE_FIELD( m_hTfAimEnemy, FIELD_EHANDLE ),
 END_DATADESC()
 
 //=========================================================
@@ -49,15 +77,124 @@ static Schedule_t slTfPatrol[] =
 	{
 		tlTfPatrol,
 		ARRAYSIZE( tlTfPatrol ),
-		bits_COND_LIGHT_DAMAGE | bits_COND_HEAVY_DAMAGE,
-		0,
+		bits_COND_LIGHT_DAMAGE | bits_COND_HEAVY_DAMAGE | bits_COND_NEW_ENEMY | bits_COND_HEAR_SOUND,
+		bits_SOUND_COMBAT | bits_SOUND_DANGER,
 		"TfPatrol"
+	},
+};
+
+// P14d: run along the waypoints to the last known position of the enemy; the attack interrupts it as soon as it can fire
+static Task_t tlTfChase[] =
+{
+	{ TASK_GET_PATH_TO_ENEMY_LKP,	0 },
+	{ TASK_RUN_PATH,		0 },
+	{ TASK_WAIT_FOR_MOVEMENT,	0 },
+};
+
+static Schedule_t slTfChase[] =
+{
+	{
+		tlTfChase,
+		ARRAYSIZE( tlTfChase ),
+		bits_COND_NEW_ENEMY | bits_COND_ENEMY_DEAD | bits_COND_CAN_RANGE_ATTACK1 | bits_COND_NO_AMMO_LOADED | bits_COND_HEAVY_DAMAGE,
+		0,
+		"TfChase"
+	},
+};
+
+// P14d: stop, face the enemy, settle (the reaction time and the pause between bursts), fire one burst
+static Task_t tlTfEngage[] =
+{
+	{ TASK_STOP_MOVING,		0 },
+	{ TASK_FACE_ENEMY,		0 },
+	{ TASK_TF_AIM,			0 },
+	{ TASK_TF_FIRE_BURST,		0 },
+};
+
+static Schedule_t slTfEngage[] =
+{
+	{
+		tlTfEngage,
+		ARRAYSIZE( tlTfEngage ),
+		bits_COND_NEW_ENEMY | bits_COND_ENEMY_DEAD | bits_COND_ENEMY_OCCLUDED | bits_COND_HEAVY_DAMAGE | bits_COND_NO_AMMO_LOADED,
+		0,
+		"TfEngage"
+	},
+};
+
+static Task_t tlTfReload[] =
+{
+	{ TASK_STOP_MOVING,		0 },
+	{ TASK_TF_RELOAD,		0 },
+};
+
+static Schedule_t slTfReload[] =
+{
+	{
+		tlTfReload,
+		ARRAYSIZE( tlTfReload ),
+		0,
+		0,
+		"TfReload"
+	},
+};
+
+// P14d Q11: run to the last known position, look around 5 s, forget the enemy (then the state returns to patrol)
+static Task_t tlTfSearch[] =
+{
+	{ TASK_GET_PATH_TO_ENEMY_LKP,	0 },
+	{ TASK_RUN_PATH,		0 },
+	{ TASK_WAIT_FOR_MOVEMENT,	0 },
+	{ TASK_STOP_MOVING,		0 },
+	{ TASK_TF_LOOK_AROUND,		(float)5 },
+	{ TASK_TF_FORGET_ENEMY,		0 },
+	{ TASK_SUGGEST_STATE,		(float)MONSTERSTATE_IDLE },
+};
+
+static Schedule_t slTfSearch[] =
+{
+	{
+		tlTfSearch,
+		ARRAYSIZE( tlTfSearch ),
+		bits_COND_NEW_ENEMY | bits_COND_ENEMY_DEAD | bits_COND_SEE_ENEMY,
+		0,
+		"TfSearch"
+	},
+};
+
+// P14d: a combat sound or a hit from an unseen attacker: face it, walk there, look around
+static Task_t tlTfInvestigate[] =
+{
+	{ TASK_STOP_MOVING,		0 },
+	{ TASK_TF_PICK_INVESTIGATE_GOAL,0 },
+	{ TASK_FACE_LASTPOSITION,	0 },
+	{ TASK_GET_PATH_TO_ENEMY_LKP,	0 },
+	{ TASK_WALK_PATH,		0 },
+	{ TASK_WAIT_FOR_MOVEMENT,	0 },
+	{ TASK_STOP_MOVING,		0 },
+	{ TASK_TF_LOOK_AROUND,		(float)3 },
+	{ TASK_SUGGEST_STATE,		(float)MONSTERSTATE_IDLE },
+};
+
+static Schedule_t slTfInvestigate[] =
+{
+	{
+		tlTfInvestigate,
+		ARRAYSIZE( tlTfInvestigate ),
+		bits_COND_NEW_ENEMY | bits_COND_HEAVY_DAMAGE,
+		0,
+		"TfInvestigate"
 	},
 };
 
 DEFINE_CUSTOM_SCHEDULES( CNpcHuman )
 {
 	slTfPatrol,
+	slTfChase,
+	slTfEngage,
+	slTfReload,
+	slTfSearch,
+	slTfInvestigate,
 };
 
 IMPLEMENT_CUSTOM_SCHEDULES( CNpcHuman, CNpcBase );
@@ -88,6 +225,21 @@ void CNpcHuman::KeyValue( KeyValueData *pkvd )
 		m_flTfSmgChance = tf_npc::ClampChance( (float)atof( pkvd->szValue ));
 		pkvd->fHandled = TRUE;
 	}
+	else if( FStrEq( pkvd->szKeyName, "min_accuracy" ))
+	{
+		m_flTfMinAccuracy = tf_npc_aim::ClampPercent( (float)atof( pkvd->szValue ));
+		pkvd->fHandled = TRUE;
+	}
+	else if( FStrEq( pkvd->szKeyName, "max_accuracy" ))
+	{
+		m_flTfMaxAccuracy = tf_npc_aim::ClampPercent( (float)atof( pkvd->szValue ));
+		pkvd->fHandled = TRUE;
+	}
+	else if( FStrEq( pkvd->szKeyName, "reserve_ammo" ))
+	{
+		SetReserveAmmo( atoi( pkvd->szValue ));
+		pkvd->fHandled = TRUE;
+	}
 	else
 		BaseClass::KeyValue( pkvd );
 }
@@ -103,6 +255,8 @@ void CNpcHuman::Precache( void )
 	PRECACHE_SOUND( "common/bodydrop2.wav" );
 	PRECACHE_SOUND( "common/bodydrop3.wav" );
 	PRECACHE_SOUND( "common/bodydrop4.wav" );
+	for( int i = 0; i < tf_npc_weapon::Count(); i++ )	// P14d: every weapon sound an NPC can fire
+		PRECACHE_SOUND( (char *)tf_npc_weapon::At( i ).fireSound );
 }
 
 void CNpcHuman::Spawn( void )
@@ -121,7 +275,11 @@ void CNpcHuman::Spawn( void )
 	pev->view_ofs = Vector( 0, 0, 64 );
 	m_flFieldOfView = 0.5f;
 	m_MonsterState = MONSTERSTATE_NONE;
-	if( m_iTfTeam == TF_NPC_NO_TEAM )
+	m_afCapability |= bits_CAP_RANGE_ATTACK1 | bits_CAP_TURN_HEAD;	// P14d: it fires by its own timer, whatever the model's activities say
+	if( m_flTfMinAccuracy < 0.0f ) m_flTfMinAccuracy = t.minAccuracy;
+	if( m_flTfMaxAccuracy < 0.0f ) m_flTfMaxAccuracy = t.maxAccuracy;
+	if( m_iTfReserve < tf_npc_weapon::kUnlimitedReserve ) m_iTfReserve = t.reserveAmmo;
+	if( !TeamWasSet())
 		m_iTfTeam = t.defaultTeam;
 	if( m_ability == 0 )
 		m_ability = t.abilities;
@@ -135,8 +293,18 @@ void CNpcHuman::Spawn( void )
 	if( w )
 	{
 		m_iTfWeaponId = w->weaponId;
-		m_iTfClip = -1;
 		pev->weaponmodel = MAKE_STRING( w->playerModel );
+	}
+	{
+		const tf_npc_weapon::Spec *spec = Spec();
+		m_iTfClip = spec ? spec->clip : 0;
+		const tf_accuracy::Profile *profile = tf_accuracy::GetProfile( m_iTfWeaponId );
+		if( profile )
+		{
+			tf_accuracy::State st = LoadAccuracy();
+			tf_accuracy::ResetState( *profile, st );
+			StoreAccuracy( st );
+		}
 	}
 
 	// bare hands: the weapons body group blank; a random head
@@ -145,14 +313,21 @@ void CNpcHuman::Spawn( void )
 	SetBodygroup( t.headBodygroup, m_iTfHead );
 
 	MonsterInit();
+	{
+		// MonsterInit sets the Half-Life default sight (2048) and "too far" (1024) distances: the weapon decides here (P14d Q2)
+		const tf_npc_weapon::CombatStyle &style = Style();
+		m_flDistLook = style.sightRange;
+		m_flDistTooFar = ( style.sightRange > style.engageRange ? style.sightRange : style.engageRange ) + 64.0f;
+	}
 
 	if( !FBitSet( pev->flags, FL_KILLME ))
 	{
 		char abil[64];
 		FormatAbilities( m_ability, abil, sizeof( abil ));
 		const int node = tf_nav_world::Loaded() ? tf_nav_world::NearestReachableNode( GetAbsOrigin(), m_ability, edict() ) : -1;
-		ALERT( at_console, "TFNPC spawn idx=%d type=%s weapon=%s ability=%s health=%g team=%d head=%d node=%d wmodel=%d\n", entindex(), t.code,
-			w ? w->code : "none", abil, pev->max_health, m_iTfTeam, m_iTfHead, node, pev->weaponmodel ? MODEL_INDEX( STRING( pev->weaponmodel )) : 0 );
+		ALERT( at_console, "TFNPC spawn idx=%d type=%s weapon=%s ability=%s health=%g team=%d head=%d node=%d wmodel=%d acc=%g-%g reserve=%d\n", entindex(), t.code,
+			w ? w->code : "none", abil, pev->max_health, m_iTfTeam, m_iTfHead, node, pev->weaponmodel ? MODEL_INDEX( STRING( pev->weaponmodel )) : 0,
+			m_flTfMinAccuracy, m_flTfMaxAccuracy, m_iTfReserve );
 	}
 }
 
@@ -384,20 +559,137 @@ Schedule_t *CNpcHuman::GetSchedule( void )
 		m_flNextFlinch = gpGlobals->time + 1.0f;	// a small flinch at most once per second
 		return GetScheduleOfType( SCHED_SMALL_FLINCH );
 	}
+
+	if( m_MonsterState == MONSTERSTATE_COMBAT )
+	{
+		if( HasConditions( bits_COND_ENEMY_DEAD ))
+		{
+			m_hEnemy = nullptr;			// the dead one is gone: another remembered enemy, or the alert state
+			if( GetEnemy())
+				ClearConditions( bits_COND_ENEMY_DEAD );
+			else
+				SetState( MONSTERSTATE_ALERT );
+		}
+		else if( m_hEnemy == nullptr )
+			SetState( MONSTERSTATE_ALERT );
+	}
+
+	if( m_MonsterState == MONSTERSTATE_COMBAT )
+	{
+		CBaseEntity *pEnemy = m_hEnemy;
+		if( NeedsReload())
+			return GetScheduleOfType( SCHED_TF_RELOAD );
+		if( !HasAmmoLeft())
+			return GetScheduleOfType( SCHED_TF_SEARCH );	// P14d Q17: out of ammunition it stops attacking (IRelationship makes no more enemies): search (Q11), then patrol
+		if( HasConditions( bits_COND_SEE_ENEMY ))
+		{
+			if( HasConditions( bits_COND_CAN_RANGE_ATTACK1 ))
+				return GetScheduleOfType( SCHED_TF_ENGAGE );
+			const float dist = ( pEnemy->GetAbsOrigin() - GetAbsOrigin()).Length();
+			if( dist <= Style().engageRange && EnemyDot( pEnemy ) < 0.9f )
+				return GetScheduleOfType( SCHED_COMBAT_FACE );		// close enough but not facing it
+			return GetScheduleOfType( SCHED_TF_CHASE );			// too far, or no clear line from the gun
+		}
+		if( !HasConditions( bits_COND_ENEMY_OCCLUDED ))
+			return GetScheduleOfType( FInViewCone( pEnemy ) ? SCHED_TF_CHASE : SCHED_COMBAT_FACE );	// in the open but not yet seen: close in; behind or beside: turn to it
+		return GetScheduleOfType( SCHED_TF_SEARCH );				// hidden: run to the last known position, look around, forget
+	}
+
+	// idle and alert: a heard combat sound or a hit from an unseen attacker is investigated; a half-empty magazine is topped up
+	if( m_MonsterState == MONSTERSTATE_IDLE || m_MonsterState == MONSTERSTATE_ALERT )
+	{
+		if( HasConditions( bits_COND_HEAR_SOUND ))
+		{
+			CSound *pSound = PBestSound();
+			if( pSound )
+			{
+				m_vecTfInvestigate = pSound->m_vecOrigin;
+				m_bTfInvestigate = 1;
+			}
+		}
+		if( m_bTfInvestigate && Spec() && HasAmmoLeft() && tf_npc_spawner::AttackEnabled())
+			return GetScheduleOfType( SCHED_TF_INVESTIGATE );
+		m_bTfInvestigate = 0;
+		const tf_npc_weapon::Spec *spec = Spec();
+		if( spec && m_iTfReserve != 0 && m_iTfClip < spec->clip / 2 && gpGlobals->time - m_flTfLastSeen >= 3.0f )
+			return GetScheduleOfType( SCHED_TF_RELOAD );		// Q8: no enemy for 3 s and the magazine below half
+		if( m_MonsterState == MONSTERSTATE_ALERT )
+			SetState( MONSTERSTATE_IDLE );
+	}
 	return GetScheduleOfType( SCHED_TF_PATROL );
 }
 
 Schedule_t *CNpcHuman::GetScheduleOfType( int Type )
 {
-	if( Type == SCHED_TF_PATROL )
-		return &slTfPatrol[0];
-	return BaseClass::GetScheduleOfType( Type );
+	if( tf_npc_spawner::DebugLevel() >= 1 && Type >= SCHED_TF_PATROL && Type < LAST_TF_NPC_SCHEDULE && Type != m_iTfLoggedSched )
+	{
+		static const char *names[] = { "patrol", "chase", "engage", "reload", "search", "investigate" };
+		CBaseEntity *pEnemy = m_hEnemy;
+		ALERT( at_console, "TFNPC sched idx=%d %s state=%d enemy=%s dist=%.0f see=%d\n", entindex(), names[Type - SCHED_TF_PATROL], (int)m_MonsterState,
+			pEnemy ? STRING( pEnemy->pev->classname ) : "none", pEnemy ? ( pEnemy->GetAbsOrigin() - GetAbsOrigin()).Length() : 0.0f, HasConditions( bits_COND_SEE_ENEMY ) ? 1 : 0 );
+	}
+	if( Type >= SCHED_TF_PATROL && Type < LAST_TF_NPC_SCHEDULE )
+		m_iTfLoggedSched = Type;
+	switch( Type )
+	{
+	case SCHED_TF_PATROL: return &slTfPatrol[0];
+	case SCHED_TF_CHASE: return &slTfChase[0];
+	case SCHED_TF_ENGAGE: return &slTfEngage[0];
+	case SCHED_TF_RELOAD: return &slTfReload[0];
+	case SCHED_TF_SEARCH: return &slTfSearch[0];
+	case SCHED_TF_INVESTIGATE: return &slTfInvestigate[0];
+	default: return BaseClass::GetScheduleOfType( Type );
+	}
 }
 
 void CNpcHuman::StartTask( Task_t *pTask )
 {
+	if( pTask->iTask != TASK_TF_AIM && pTask->iTask != TASK_TF_FIRE_BURST )
+		m_bTfCrouched = 0;		// only the aiming and firing tasks crouch (the sniper)
+
 	switch( pTask->iTask )
 	{
+	case TASK_TF_AIM:
+	{
+		const tf_npc_weapon::CombatStyle &style = Style();
+		m_bTfCrouched = style.crouchToFire ? 1 : 0;
+		PlayPose( m_bTfCrouched ? tf_npc::AnimAction::AimCrouch : tf_npc::AnimAction::AimStand, ACT_RANGE_ATTACK1, true );
+		break;
+	}
+	case TASK_TF_FIRE_BURST:
+	{
+		const tf_npc_weapon::CombatStyle &style = Style();
+		m_iTfBurstLeft = RANDOM_LONG( style.burstMin, style.burstMax );
+		if( m_iTfBurstLeft < 1 ) m_iTfBurstLeft = 1;
+		break;
+	}
+	case TASK_TF_RELOAD:
+	{
+		const tf_npc_weapon::Spec *spec = Spec();
+		if( !spec || m_iTfReserve == 0 )
+		{
+			TaskFail();
+			break;
+		}
+		PlayPose( tf_npc::AnimAction::Reload, ACT_RELOAD, false );
+		m_flTfReloadDone = gpGlobals->time + spec->reloadTime;
+		break;
+	}
+	case TASK_TF_LOOK_AROUND:
+		m_flWaitFinished = gpGlobals->time + pTask->flData;
+		m_flTfLookNext = gpGlobals->time;
+		m_IdealActivity = ACT_IDLE;
+		break;
+	case TASK_TF_FORGET_ENEMY:
+		m_hEnemy = nullptr;
+		TaskComplete();
+		break;
+	case TASK_TF_PICK_INVESTIGATE_GOAL:
+		m_vecEnemyLKP = m_vecTfInvestigate;
+		m_vecLastPosition = m_vecTfInvestigate;
+		m_bTfInvestigate = 0;
+		TaskComplete();
+		break;
 	case TASK_TF_PICK_PATROL_GOAL:
 	{
 		if( !tf_nav_world::Loaded())
@@ -435,6 +727,421 @@ void CNpcHuman::StartTask( Task_t *pTask )
 	default:
 		BaseClass::StartTask( pTask );
 		break;
+	}
+}
+
+void CNpcHuman::RunTask( Task_t *pTask )
+{
+	switch( pTask->iTask )
+	{
+	case TASK_TF_AIM:
+	{
+		CBaseEntity *pEnemy = m_hEnemy;
+		if( !pEnemy )
+		{
+			TaskFail();
+			break;
+		}
+		MakeIdealYaw( pEnemy->GetAbsOrigin());
+		ChangeYaw( pev->yaw_speed );
+		if( gpGlobals->time >= m_flTfReactionUntil && fabsf( FlYawDiff()) <= 10.0f )
+			TaskComplete();
+		break;
+	}
+	case TASK_TF_FIRE_BURST:
+	{
+		CBaseEntity *pEnemy = m_hEnemy;
+		if( !pEnemy || !pEnemy->IsAlive() || !HasConditions( bits_COND_SEE_ENEMY ) || !HasConditions( bits_COND_CAN_RANGE_ATTACK1 ))
+		{
+			TaskComplete();		// the enemy is gone, hidden or out of range: the schedule is chosen again
+			break;
+		}
+		MakeIdealYaw( pEnemy->GetAbsOrigin());
+		ChangeYaw( pev->yaw_speed );
+		const tf_npc_weapon::Spec *spec = Spec();
+		int guard = 0;
+		// the think runs every 0.1 s, a fast weapon (MP7 0.075 s) owes more than one round per think
+		while( spec && m_iTfBurstLeft > 0 && m_iTfClip > 0 && gpGlobals->time >= m_flTfNextShot && guard++ < 3 )
+		{
+			TF_FireOnce( pEnemy );
+			m_iTfBurstLeft--;
+		}
+		if( m_iTfBurstLeft <= 0 || m_iTfClip <= 0 )
+		{
+			const tf_npc_weapon::CombatStyle &style = Style();
+			m_flTfReactionUntil = gpGlobals->time + RANDOM_FLOAT( style.burstPauseMin, style.burstPauseMax );
+			TaskComplete();
+		}
+		break;
+	}
+	case TASK_TF_RELOAD:
+		if( gpGlobals->time >= m_flTfReloadDone )
+		{
+			FinishReload();
+			TaskComplete();
+		}
+		break;
+	case TASK_TF_LOOK_AROUND:
+		if( gpGlobals->time >= m_flWaitFinished )
+		{
+			TaskComplete();
+			break;
+		}
+		if( gpGlobals->time >= m_flTfLookNext )
+		{
+			m_flTfLookNext = gpGlobals->time + RANDOM_FLOAT( 1.0f, 1.8f );
+			pev->ideal_yaw = UTIL_AngleMod( pev->ideal_yaw + RANDOM_FLOAT( -110.0f, 110.0f ));
+		}
+		ChangeYaw( pev->yaw_speed );
+		break;
+	default:
+		BaseClass::RunTask( pTask );
+		break;
+	}
+}
+
+//=========================================================
+// Combat (P14d)
+//=========================================================
+const tf_npc_weapon::CombatStyle &CNpcHuman::Style( void ) const
+{
+	return tf_npc_weapon::StyleFor( Pose());
+}
+
+tf_npc::WeaponPose CNpcHuman::Pose( void ) const
+{
+	const tf_npc_weapon::Spec *spec = Spec();
+	return spec ? spec->pose : tf_npc::WeaponPose::Smg;
+}
+
+bool CNpcHuman::HasAmmoLeft( void ) const
+{
+	return Spec() != nullptr && !tf_npc_weapon::OutOfAmmo( m_iTfClip, m_iTfReserve );
+}
+
+bool CNpcHuman::NeedsReload( void ) const
+{
+	return Spec() != nullptr && m_iTfClip <= 0 && m_iTfReserve != 0;
+}
+
+void CNpcHuman::SetAccuracyRange( float minPercent, float maxPercent )
+{
+	m_flTfMinAccuracy = tf_npc_aim::ClampPercent( minPercent );
+	m_flTfMaxAccuracy = tf_npc_aim::ClampPercent( maxPercent );
+}
+
+float CNpcHuman::CurrentAccuracy( void ) const
+{
+	return tf_npc_aim::CurrentAccuracy( m_flTfMinAccuracy, m_flTfMaxAccuracy, m_flTfAimTime, Style().aimInTime );
+}
+
+float CNpcHuman::EnemyDot( CBaseEntity *pEnemy ) const
+{
+	Vector2D los = ( pEnemy->GetAbsOrigin() - GetAbsOrigin()).Make2D();
+	if( los.Length() < 1.0f )
+		return 1.0f;
+	los = los.Normalize();
+	UTIL_MakeVectors( GetAbsAngles());
+	return DotProduct( los, gpGlobals->v_forward.Make2D());
+}
+
+tf_accuracy::State CNpcHuman::LoadAccuracy( void ) const
+{
+	tf_accuracy::State s;
+	s.accuracy = m_flTfAccuracy;
+	s.shots = m_iTfShots;
+	s.age = m_flTfAge;
+	s.sustained = m_flTfSustained;
+	return s;
+}
+
+void CNpcHuman::StoreAccuracy( const tf_accuracy::State &s )
+{
+	m_flTfAccuracy = s.accuracy;
+	m_iTfShots = s.shots;
+	m_flTfAge = s.age;
+	m_flTfSustained = s.sustained;
+}
+
+tf_accuracy::Movement CNpcHuman::TF_Movement( void ) const
+{
+	tf_accuracy::Movement mv;
+	mv.onGround = FBitSet( pev->flags, FL_ONGROUND ) != 0;
+	mv.ducking = m_bTfCrouched != 0;
+	mv.speed2D = m_flTfSpeed;
+	return mv;
+}
+
+void CNpcHuman::PlayPose( tf_npc::AnimAction action, Activity act, bool hold )
+{
+	const char *name = tf_npc::AnimName( Type(), Pose(), action, 0 );
+	const int seq = name ? LookupSequence( name ) : -1;
+	if( seq < 0 )
+		return;
+	if( pev->sequence != seq || !hold )
+	{
+		pev->sequence = seq;
+		pev->frame = 0;
+		ResetSequenceInfo();
+		SetYawSpeed();
+	}
+	m_Activity = m_IdealActivity = act;
+	pev->framerate = hold ? 0.0f : 1.0f;
+}
+
+void CNpcHuman::FinishReload( void )
+{
+	const tf_npc_weapon::Spec *spec = Spec();
+	if( !spec )
+		return;
+	const int before = m_iTfClip;
+	const int loaded = tf_npc_weapon::Reload( spec->clip, m_iTfClip, m_iTfReserve );
+	const tf_accuracy::Profile *profile = tf_accuracy::GetProfile( m_iTfWeaponId );
+	if( profile )
+	{
+		tf_accuracy::State st = LoadAccuracy();
+		tf_accuracy::ResetState( *profile, st );		// as a player reload
+		StoreAccuracy( st );
+	}
+	if( tf_npc_spawner::DebugLevel() >= 1 )
+	{
+		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( m_iTfWeaponId );
+		ALERT( at_console, "TFNPC reload idx=%d weapon=%s clip=%d->%d loaded=%d reserve=%d\n", entindex(), e ? e->code : "none", before, m_iTfClip, loaded, m_iTfReserve );
+	}
+}
+
+BOOL CNpcHuman::CheckRangeAttack1( float flDot, float flDist )
+{
+	CBaseEntity *pEnemy = m_hEnemy;
+	if( !Spec() || !pEnemy || !tf_npc_spawner::AttackEnabled() || m_iTfClip <= 0 )
+		return FALSE;
+	if( flDot < 0.9f || flDist > Style().engageRange )
+	{
+		if( tf_npc_spawner::DebugLevel() >= 2 )
+			ALERT( at_console, "TFNPC no attack idx=%d dot=%.2f dist=%.0f\n", entindex(), flDot, flDist );
+		return FALSE;
+	}
+	// a clear line from the gun to the target: the world and NPCs of the same team block it. The line starts where the gun is in the AIMING
+	// pose (chest height, 26 u above the origin standing, 13 crouched; about 40 u forward), not where the animated attachment is now: the gun
+	// hangs low while the NPC runs, and a check from there flips with every step of a chase over a ramp edge.
+	UTIL_MakeVectors( GetAbsAngles());
+	const Vector src = GetAbsOrigin() + gpGlobals->v_forward * 40.0f + Vector( 0, 0, Style().crouchToFire ? 13.0f : 26.0f );
+	const Vector target = pEnemy->BodyTarget( src );
+	TraceResult tr;
+	UTIL_TraceLine( src, target, dont_ignore_monsters, edict(), &tr );
+	if( tr.flFraction < 1.0f && tr.pHit != pEnemy->edict())
+	{
+		if( tf_npc_spawner::DebugLevel() >= 2 )
+		{
+			CBaseEntity *pBlock = CBaseEntity::Instance( tr.pHit );
+			ALERT( at_console, "TFNPC line blocked idx=%d by=%s frac=%.2f gun=%.0f %.0f %.0f\n", entindex(), pBlock ? STRING( pBlock->pev->classname ) : "world", tr.flFraction, src.x, src.y, src.z );
+		}
+		return FALSE;
+	}
+	return TRUE;
+}
+
+BOOL CNpcHuman::CheckRangeAttack2( float flDot, float flDist )
+{
+	return FALSE;		// P14d Q12: the grenade attack is a later task; the schedule selection already asks here
+}
+
+void CNpcHuman::CheckAmmo( void )
+{
+	if( Spec() && m_iTfClip <= 0 )
+		SetConditions( bits_COND_NO_AMMO_LOADED );
+	else
+		ClearConditions( bits_COND_NO_AMMO_LOADED );
+}
+
+int CNpcHuman::IgnoreConditions( void )
+{
+	int ignore = BaseClass::IgnoreConditions();
+	if( HasConditions( bits_COND_HEAR_SOUND ))
+	{
+		CSound *pSound = PBestSound();
+		// combat and danger sounds, and a player's gunfire (a player sound as loud as a shot: his steps stay well below 400); footsteps and the like do not interrupt a patrol
+		const bool shot = pSound && ( pSound->m_iType & ( bits_SOUND_COMBAT | bits_SOUND_DANGER )) != 0;
+		const bool playerShot = pSound && ( pSound->m_iType & bits_SOUND_PLAYER ) != 0 && pSound->m_iVolume >= 400;
+		if( !shot && !playerShot )
+			ignore |= bits_COND_HEAR_SOUND;
+	}
+	return ignore;
+}
+
+int CNpcHuman::IRelationship( CBaseEntity *pTarget )
+{
+	const int r = BaseClass::IRelationship( pTarget );
+	if( r == R_HT && ( !Spec() || tf_npc_weapon::OutOfAmmo( m_iTfClip, m_iTfReserve ) || !tf_npc_spawner::AttackEnabled()))
+		return R_NO;		// Q17: out of ammunition (and tf_npc_attack 0 in the test build) it makes no enemies
+	return r;
+}
+
+int CNpcHuman::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
+{
+	const int took = BaseClass::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
+	if( took && pev->deadflag == DEAD_NO && m_hEnemy == nullptr && !FNullEnt( pevAttacker ) && ( pevAttacker->flags & ( FL_CLIENT | FL_MONSTER )))
+	{
+		CBaseEntity *pAttacker = CBaseEntity::Instance( pevAttacker );
+		if( pAttacker && IRelationship( pAttacker ) == R_HT )
+		{
+			m_vecTfInvestigate = m_vecEnemyLKP;		// hurt by someone it has not seen: look in the direction of the hit
+			m_bTfInvestigate = 1;
+		}
+	}
+	return took;
+}
+
+Vector CNpcHuman::GetGunPosition( void )
+{
+	Vector origin, angles;
+	GetAttachment( 0, origin, angles );
+	if( origin == g_vecZero || ( origin - GetAbsOrigin()).Length() > 96.0f )
+		return GetAbsOrigin() + pev->view_ofs;
+	return origin;
+}
+
+void CNpcHuman::PrescheduleThink( void )
+{
+	const float now = gpGlobals->time;
+	float dt = now - m_flTfLastThink;
+	if( m_flTfLastThink <= 0.0f || dt < 0.0f || dt > 0.5f )
+		dt = 0.0f;
+	m_flTfLastThink = now;
+
+	if( dt > 0.0f )
+	{
+		Vector moved = GetAbsOrigin() - m_vecTfLastOrigin;
+		moved.z = 0.0f;
+		m_flTfSpeed = moved.Length() / dt;
+	}
+	m_vecTfLastOrigin = GetAbsOrigin();
+
+	if( now - m_flTfLastShotTime > 0.15f )
+		pev->effects &= ~EF_MUZZLEFLASH;			// the muzzle light is one flash per shot
+	if( !HasConditions( bits_COND_SEE_ENEMY ))
+		ClearConditions( bits_COND_CAN_RANGE_ATTACK1 | bits_COND_CAN_RANGE_ATTACK2 );	// CheckAttacks only runs while the enemy is in sight
+
+	// the weapon's accuracy recovers while the NPC stands still (the sustained-fire rule: moving pauses it)
+	const tf_accuracy::Profile *profile = tf_accuracy::GetProfile( m_iTfWeaponId );
+	if( profile && dt > 0.0f )
+	{
+		const tf_accuracy::Sustained su = tf_accuracy::SustainedFor( m_iTfWeaponId );
+		tf_accuracy::State st = LoadAccuracy();
+		tf_accuracy::AdvanceSustained( su, st, dt, TF_Movement());
+		tf_accuracy::AdvanceAge( st, dt );
+		StoreAccuracy( st );
+	}
+
+	// the aim-in time (Q16) and the reaction delay (Q3)
+	CBaseEntity *pEnemy = m_hEnemy;
+	if( pEnemy != (CBaseEntity *)m_hTfAimEnemy )
+	{
+		m_hTfAimEnemy = pEnemy;
+		m_flTfAimTime = 0.0f;
+		if( pEnemy && tf_npc_spawner::DebugLevel() >= 1 )
+			ALERT( at_console, "TFNPC enemy idx=%d enemy=%s enemyidx=%d team=%d dist=%.0f\n", entindex(), STRING( pEnemy->pev->classname ), pEnemy->entindex(), TeamOf( pEnemy ), ( pEnemy->GetAbsOrigin() - GetAbsOrigin()).Length());
+	}
+	const bool seen = pEnemy != nullptr && HasConditions( bits_COND_SEE_ENEMY );
+	if( seen )
+	{
+		if( now - m_flTfLastSeen > 1.0f )
+		{
+			const tf_npc_weapon::CombatStyle &style = Style();
+			m_flTfReactionUntil = now + RANDOM_FLOAT( style.reactionMin, style.reactionMax ) * tf_npc_spawner::ReactionScale();
+		}
+		m_flTfLastSeen = now;
+	}
+	m_flTfAimTime = tf_npc_aim::AdvanceAimTime( m_flTfAimTime, dt, seen, m_flTfSpeed < tf_accuracy::kStillSpeed, now - m_flTfLastSeen );
+
+	BaseClass::PrescheduleThink();
+}
+
+namespace
+{
+// Q1: a bullet that meets an NPC of the shooter's own team does no damage
+class NpcTeamFilter : public IBulletDamageFilter
+{
+public:
+	bool ApplyDamage( CBaseEntity *shooter, CBaseEntity *hit ) const override
+	{
+		return !tf_npc_team::SameTeam( CNpcBase::TeamOf( shooter ), CNpcBase::TeamOf( hit ));
+	}
+};
+}
+
+// Design 4.5: one round of the weapon, with its accuracy model on top of the aim error of the NPC
+void CNpcHuman::TF_FireOnce( CBaseEntity *pEnemy )
+{
+	const tf_npc_weapon::Spec *spec = Spec();
+	if( !spec || !pEnemy )
+		return;
+	const tf_accuracy::Profile *profile = tf_accuracy::GetProfile( m_iTfWeaponId );
+	const tf_accuracy::Sustained su = tf_accuracy::SustainedFor( m_iTfWeaponId );
+
+	float spread = 0.0f;
+	float sustained = 100.0f;
+	if( profile )
+	{
+		tf_accuracy::State st = LoadAccuracy();
+		spread = tf_accuracy::ConsumeShot( *profile, tf_accuracy::ModeForTrigger( *profile, 0 ), st, TF_Movement(), &su );
+		StoreAccuracy( st );
+		sustained = st.sustained;
+	}
+
+	const float accuracy = CurrentAccuracy();
+	const Vector src = GetGunPosition();
+	const Vector target = pEnemy->BodyTarget( src );
+	Vector axis = ( target - src );
+	if( axis.Length() < 1.0f )
+		axis = Vector( 1, 0, 0 );
+	axis = axis.Normalize();
+	const tf_nav::Vec3 dv = tf_npc_aim::Deviate( tf_nav::MakeVec3( axis.x, axis.y, axis.z ), accuracy, RANDOM_FLOAT( 0.0f, 1.0f ), RANDOM_FLOAT( 0.0f, 1.0f ));
+	const Vector dir( dv.x, dv.y, dv.z );
+
+	// the weapon spread is applied around the deviated axis by TF_FireBullets
+	Vector right = CrossProduct( Vector( 0, 0, 1 ), dir );
+	if( right.Length() < 0.001f )
+		right = Vector( 0, 1, 0 );
+	right = right.Normalize();
+	const Vector up = CrossProduct( dir, right );
+	const matrix3x3 orientation( dir.x, dir.y, dir.z, right.x, right.y, right.z, up.x, up.y, up.z );
+
+	const NpcTeamFilter filter;
+	TF_FireBullets( this, spec->pellets, src, orientation, spec->distance, spread, spec->bulletType, (uint32_t)RANDOM_LONG( 1, 0x7fffffff ), 0, &filter );
+
+	EMIT_SOUND( ENT( pev ), CHAN_WEAPON, spec->fireSound, 1.0f, ATTN_NORM );
+	pev->effects |= EF_MUZZLEFLASH;
+	m_flTfLastShotTime = gpGlobals->time;
+	if( m_iTfClip > 0 )
+		m_iTfClip--;
+	CSoundEnt::InsertSound( bits_SOUND_COMBAT, GetAbsOrigin(), 384, 0.3f );		// other NPCs hear it
+	m_flTfNextShot = gpGlobals->time + spec->cycleTime;
+
+	if( spec->tracer || tf_npc_spawner::DebugLevel() >= 1 )
+	{
+		TraceResult tr;
+		UTIL_TraceLine( src, src + dir * spec->distance, dont_ignore_monsters, edict(), &tr );
+		if( spec->tracer )
+		{
+			MESSAGE_BEGIN( MSG_PAS, SVC_TEMPENTITY, src );
+				WRITE_BYTE( TE_TRACER );
+				WRITE_COORD( src.x );
+				WRITE_COORD( src.y );
+				WRITE_COORD( src.z );
+				WRITE_COORD( tr.vecEndPos.x );
+				WRITE_COORD( tr.vecEndPos.y );
+				WRITE_COORD( tr.vecEndPos.z );
+			MESSAGE_END();
+		}
+		if( tf_npc_spawner::DebugLevel() >= 1 )
+		{
+			const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( m_iTfWeaponId );
+			CBaseEntity *pHit = tr.flFraction < 1.0f ? CBaseEntity::Instance( tr.pHit ) : nullptr;
+			ALERT( at_console, "TFNPC shot idx=%d weapon=%s clip=%d reserve=%d acc=%.1f cone=%.2f spread=%.4f sustained=%.2f dist=%.0f hit=%s gun=%.0f %.0f %.0f rel=%.0f\n", entindex(), e ? e->code : "none",
+				m_iTfClip, m_iTfReserve, accuracy, tf_npc_aim::ConeHalfAngleDeg( accuracy ), spread, sustained, tr.flFraction * spec->distance,
+				pHit ? ( pHit->IsPlayer() ? "player" : STRING( pHit->pev->classname )) : "none", src.x, src.y, src.z, src.z - GetAbsOrigin().z );
+		}
 	}
 }
 

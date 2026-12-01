@@ -31,7 +31,10 @@ void LevelInit( void );			// ServerActivate: creates the spawner think entity (o
 void LevelShutdown( void );
 bool Enabled( void );			// the tf_npc server setting
 int DebugLevel( void );			// tf_npc_debug (0 outside the test build)
+bool AttackEnabled( void );		// P14d: tf_npc_attack (test build; 0 = NPCs only patrol). Always true in the real game
+float ReactionScale( void );		// P14d: tf_npc_reaction, clamped to 0.25 .. 4 (both builds)
 // create one NPC of the type at the spot (origin and angles); weaponCode forces the weapon (nullptr or "" = random). nullptr when refused.
-CNpcHuman *SpawnAt( const char *typeCode, const Vector &feet, const Vector &angles, const char *weaponCode );	// the same at a position (the feet)
+// the same at a position (the feet). P14d overrides (before Spawn): team (-2 = the type row default, -1 = no team), accuracy range in percent (< 0 = default), reserve (-2 = default, -1 = unlimited)
+CNpcHuman *SpawnAt( const char *typeCode, const Vector &feet, const Vector &angles, const char *weaponCode, int team = -2, float minAcc = -1.0f, float maxAcc = -1.0f, int reserve = -2 );
 CNpcHuman *SpawnOne( const char *typeCode, CBaseEntity *spot, const char *weaponCode );
 }

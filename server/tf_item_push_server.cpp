@@ -32,7 +32,7 @@ static bool IsPushable( CBaseEntity *e )
 	return true;
 }
 
-void ShotScan::Begin( CBasePlayer *shooter )
+void ShotScan::Begin( CBaseEntity *shooter )
 {
 	m_shooter = shooter;
 	m_numCandidates = 0;

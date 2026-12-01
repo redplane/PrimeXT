@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #include "tf_npc_loadout.h"
 #include "tf_npc_types.h"
+#include "tf_npc_weapon.h"
 
 namespace tf_npc_loadout
 {
@@ -16,7 +17,8 @@ using tf_weapon_registry::WeaponEntry;
 
 bool NpcCanUse( const WeaponEntry &e )
 {
-	return e.weaponClass == WeaponClass::SubmachineGun || e.weaponClass == WeaponClass::SniperRifle;
+	// P14d: the class and a tf_npc_weapon row (a weapon without a row cannot be fired by an NPC)
+	return ( e.weaponClass == WeaponClass::SubmachineGun || e.weaponClass == WeaponClass::SniperRifle ) && tf_npc_weapon::SpecFor( e.weaponId ) != nullptr;
 }
 
 int CountClass( bool smg )
