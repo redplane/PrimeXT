@@ -38,6 +38,9 @@ static cvar_t tf_npc_break_max_health = { "tf_npc_break_max_health", "300", FCVA
 static cvar_t tf_npc_break_giveup = { "tf_npc_break_giveup", "15", FCVAR_SERVER };
 static cvar_t tf_npc_corpse_time = { "tf_npc_corpse_time", "15", FCVAR_SERVER };	// P14h: seconds from the end of the death animation to the removal of the corpse, 0 = keep (both builds)
 static cvar_t tf_npc_show_mission = { "tf_npc_show_mission", "0", FCVAR_SERVER };	// test build only
+static cvar_t tf_npc_run_rate_min = { "tf_npc_run_rate_min", "", FCVAR_SERVER };	// P14n, test build only: overrides the type row's run floor when set (empty = the row)
+static cvar_t tf_npc_fire_legs = { "tf_npc_fire_legs", "", FCVAR_SERVER };		// P14n, test build only: overrides the legs sequence (a name, or "none"; empty = the row)
+static cvar_t tf_npc_force_pitch = { "tf_npc_force_pitch", "", FCVAR_SERVER };	// P14n, test build only: forces the aim pitch of every NPC (degrees, + = down; empty = the enemy)
 static cvar_t tf_dev_npc_head = { "tf_dev_npc_head", "-1", FCVAR_SERVER };	// test build only (P14j)
 static cvar_t tf_npc_patrol_run = { "tf_npc_patrol_run", "0", FCVAR_SERVER };	// test build only
 static cvar_t tf_npc_attack = { "tf_npc_attack", "1", FCVAR_SERVER };	// P14d: test build only; 0 = the NPCs patrol and never fire
@@ -218,6 +221,27 @@ unsigned int TestMission( void )
 	const float v = tf_npc_test_mission.value;
 	if( !( v == v ) || v < 0.0f ) return 0;
 	return (unsigned int)v & tf_npc_mission::kKnown;
+}
+bool ForcedPitch( float &out )
+{
+	if( !tf_build::kTestBuild || !tf_npc_force_pitch.string || !*tf_npc_force_pitch.string ) return false;
+	out = (float)atof( tf_npc_force_pitch.string );
+	return true;
+}
+float RunRateMin( float rowValue )
+{
+	if( tf_build::kTestBuild && tf_npc_run_rate_min.string && *tf_npc_run_rate_min.string )
+	{
+		const float v = atof( tf_npc_run_rate_min.string );
+		if( v > 0.0f && v <= 1.0f ) return v;
+	}
+	return rowValue;
+}
+const char *FireLegsName( const char *rowValue )
+{
+	if( tf_build::kTestBuild && tf_npc_fire_legs.string && *tf_npc_fire_legs.string )
+		return !stricmp( tf_npc_fire_legs.string, "none" ) ? nullptr : tf_npc_fire_legs.string;
+	return rowValue;
 }
 float CorpseTime( void ) { return tf_npc::ClampCorpseTime( tf_npc_corpse_time.value ); }
 float DefendRadius( void ) { return tf_npc_mission::ClampRadius( tf_npc_defend_radius.value ); }
@@ -414,6 +438,7 @@ void Anim_f( void )
 		CNpcHuman *npc = dynamic_cast<CNpcHuman *>( e );
 		if( !npc ) continue;
 		npc->SetSequenceByName( (char *)name );
+		npc->TfLegsForCurrentSequence();	// P14n: the legs layer as in play
 		if( loop )
 		{
 			npc->pev->framerate = rate;
@@ -667,6 +692,9 @@ void tf_npc_spawner::RegisterCvars( void )
 	CVAR_REGISTER( &tf_npc_corpse_time );
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER( &tf_npc_debug );
+	CVAR_REGISTER( &tf_npc_run_rate_min );
+	CVAR_REGISTER( &tf_npc_fire_legs );
+	CVAR_REGISTER( &tf_npc_force_pitch );
 	CVAR_REGISTER( &tf_npc_attack );
 	CVAR_REGISTER( &tf_npc_patrol_run );
 	CVAR_REGISTER( &tf_dev_npc_head );

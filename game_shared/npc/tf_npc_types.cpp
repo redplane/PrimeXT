@@ -29,6 +29,7 @@ const NpcType kTypes[] = {
 		1, 50.0f,
 		60.0f, 97.0f, -1, nullptr, tf_npc_mission::kPatrol,
 		5, 2, 4, 3,
+		0.7f, 3.0f, "idle1",
 		{ {
 			// Smg
 			{ { "idle1", "idle2" }, { "combatidle", nullptr }, { "Walk_Fixed", nullptr }, { "Run_New", nullptr },
@@ -91,5 +92,12 @@ const char *AnimName( const NpcType &t, WeaponPose pose, AnimAction a, int alt )
 	if( (int)pose < 0 || (int)pose >= (int)WeaponPose::Count || (int)a < 0 || (int)a >= (int)AnimAction::Count || alt < 0 || alt > 1 )
 		return nullptr;
 	return t.anims.seq[(int)pose][(int)a][alt];
+}
+
+const char *FireLegsFor( const NpcType &t, AnimAction a )
+{
+	if( a != AnimAction::AimStand && a != AnimAction::Reload )
+		return nullptr;
+	return ( t.fireLegs && *t.fireLegs ) ? t.fireLegs : nullptr;
 }
 }

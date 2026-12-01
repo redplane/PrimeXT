@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "schedule.h"
 #include "nav/tf_nav_world.h"
 #include "npc/tf_npc_types.h"
+#include "npc/tf_npc_anim_rate.h"
 #include "npc/tf_npc_loadout.h"
 #include "npc/tf_npc_weapon.h"
 #include "weapons/tf_accuracy.h"
@@ -115,6 +116,7 @@ public:
 	int HuntTargetIndex( void ) const;				// entity index of the hunted enemy, 0 = none
 	bool BeyondLeash( void ) const;					// Defend only: outside the area and its leash
 	Vector FeetPos( void ) const { return Vector( GetAbsOrigin().x, GetAbsOrigin().y, GetAbsOrigin().z + pev->mins.z ); }
+	void TfLegsForCurrentSequence( void );					// P14n test aid (tf_npc_anim): the legs layer for the sequence the NPC plays now (standing aim or reload -> legs, else none)
 	void ApplyMission( tf_npc_mission::MissionMask m );		// test command: a new mission, anchored where the NPC stands now, the contact timer restarted, the schedule dropped
 	void DrawMission( void );					// test build: the defend area and the hunt line (to the host)
 
@@ -141,6 +143,7 @@ protected:
 	bool PickAimPoint( CBaseEntity *e, Vector &out ) const;
 	void TF_FireAt( const Vector &target, float accuracyOverride );	// one round at a point (accuracyOverride < 0 = CurrentAccuracy)
 	float WantedSpeed( bool run ) const;
+	float RateFor( bool run ) const;		// P14n: tf_npc::LocomotionRate on the type row (run floor, walk cap)
 
 	// P14d combat
 	const tf_npc_weapon::Spec *Spec( void ) const { return tf_npc_weapon::SpecFor( m_iTfWeaponId ); }
@@ -150,6 +153,8 @@ protected:
 	bool NeedsReload( void ) const;					// empty magazine with rounds in the reserve
 	bool Crouched( void ) const { return m_bTfCrouched != 0; }
 	void PlayPose( tf_npc::AnimAction action, Activity act, bool hold );	// the model sequence by name; hold = frozen on its first frame (the aiming pose)
+	void UpdateAimPitch( void );					// P14n: the pitch blend and the head controller toward the enemy while aiming, firing or reloading (else centred)
+	void ApplyFireLegs( tf_npc::AnimAction action );	// P14n: gaitsequence = the row's straight legs for a standing aim, fire or reload; 0 for every other action
 	void TF_FireOnce( CBaseEntity *pEnemy );
 	tf_accuracy::Movement TF_Movement( void ) const;
 	tf_accuracy::State LoadAccuracy( void ) const;
@@ -197,6 +202,7 @@ protected:
 	float m_flTfLookNext = 0.0f;
 	int m_iTfBurstLeft = 0;
 	int m_bTfCrouched = 0;
+	float m_flTfLastPitchLog = 0.0f;					// P14n: debug only
 	int m_bTfInvestigate = 0;
 	Vector m_vecTfInvestigate;
 	Vector m_vecTfLastOrigin;

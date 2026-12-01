@@ -35,6 +35,8 @@ struct NpcType
 	const void *grenadeStrategy;	// P14d Q12: reserved slot for the future grenade task, null today
 	unsigned int defaultMission;	// P14f Q7: the mission bit mask of an NPC nobody configured (tf_npc_mission::kPatrol)
 	int weaponsBodygroup, weaponsBlankValue, headBodygroup, headCount;
+	float runRateMin, walkRateMax;	// P14n: playback rate floor of the run and cap of the walk (see tf_npc_anim_rate.h)
+	const char *fireLegs;		// P14n: sequence played on the legs while aiming, firing and reloading standing (nullptr = none)
 	AnimSet anims;
 };
 
@@ -51,4 +53,6 @@ float RunSpeed( float weaponSpeedPenalty );			// tf_speed::SpeedFromPenalty( pen
 float WalkSpeed( float weaponSpeedPenalty );			// min( kWalkKeySpeed, RunSpeed( penalty ))
 float ClampChance( float percent );				// [0, 100]; NaN -> 50
 const char *AnimName( const NpcType &t, WeaponPose pose, AnimAction a, int alt );	// nullptr when none
+// P14n: the legs sequence for an action: AimStand and Reload (a standing pose) -> the row's fireLegs; every other action, the crouch included -> nullptr
+const char *FireLegsFor( const NpcType &t, AnimAction a );
 }
