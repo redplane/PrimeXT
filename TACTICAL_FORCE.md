@@ -368,7 +368,7 @@ wall penetration (CS: 3; TF bullets stop at the first surface). One big rifle sh
 - **Ammo** `12gauge` (ID 19, MaxCarry 64, box 8, `ammo_12gauge`, HUD icon `ammo/12gauge/hud_12gauge`). Half-Life's `ammo_buckshot` stays blocked by the map filter. No third-person reload animation exists in `PLAYER_ANIM`, as for every TF weapon.
 - **Existing self-test guards widened (human, 2026-11-29, via the main session; the P11i and P11o precedent):** `GetProfile` ids except 21, `tf_ammo::ById( 19 )` became `ById( 20 )` in two checks, `tf_ammo::Count()` 3 to 4, and the `TestBoxFate` registry guard gets an M3 branch.
 - **Dev build.** `tf_weapons_selftest` (`TestM3Data`, `TestM3Damage` with the logged `TFM3DAMAGE` distance table, `TestPelletSeeds`, `TestShotgunReload` with frame-loop simulations) and `tf_accuracy_selftest` (`TestM3Profile`).
-- **Assets** (never committed) come from `scripts\import-dev-assets.bat` (67 files; the 13 M3 files are all-or-nothing): the third-party Benelli Super 90 download (`TF_M3_ADDON_DIR`) and the Counter-Strike install. The sound paths baked into the model (`weapons/m3_pump.wav`, `weapons/m3_insertshell.wav`) are kept.
+- **Assets** (never committed) come from `scripts\import-dev-assets.bat` (66 files; the 12 M3 files are all-or-nothing): the third-party Benelli Super 90 download (`TF_M3_ADDON_DIR`) and the Counter-Strike install. The sound paths baked into the model (`weapons/m3_pump.wav`, `weapons/m3_insertshell.wav`) are kept.
 
 ## armoury_entity on Counter-Strike maps (P12e)
 
@@ -549,7 +549,7 @@ The Dragunov (P13d) sets all three explicitly: min **65**, drop 5, stable 1.5 s 
 - **Scope:** one level, FOV 40 (OQ-D3), no crosshair while not zoomed (sniper class), view model hidden zoomed, a shot keeps the zoom, a reload / holster / death drops it, the high resolution pack's 556 px `scope_g3sg1.spr` as the reticle, the CS `zoom.wav` click.
 - **Kick:** `tf_recoil::CsSniperPunch` with up 0.75..1.75 and side +-0.75 from the shot's seed (the CS G3SG1 retail branch; the AR-10 uses up 0.75..1.25).
 - **Armoury:** CS item 9 (`ARMOURY_G3SG1`, a retail CS item) -> `weapon_dragunov`, appended after the P90's row (`At( 9 )`); `fy_dust_c11` has none, test with `tf_dev_armoury 9`. No `weapon_g3sg1` / `weapon_svd` alias.
-- **Assets:** `scripts\import-dev-assets.bat` installs 16 files (all or none): the Model-1 models, the pack's 8-bit fire sound, the CS reload sounds (`g3sg1_slide.wav` as the baked `g3sg1_boltpull.wav`), the dry-fire and zoom clicks, the select icons, the reticle, the 7.62 HUD icon, the shell and the pick-up pair. The `w_` model of the pack is a p_-type model (13 bones): it may float or tilt on the ground (R-1).
+- **Assets:** `scripts\import-dev-assets.bat` installs 15 files (all or none): the Model-1 models, the pack's 8-bit fire sound, the CS reload sounds (`g3sg1_slide.wav` as the baked `g3sg1_boltpull.wav`), the dry-fire and zoom clicks, the select icons, the reticle, the 7.62 HUD icon, the shell and the pick-up pair.
 - **Tests:** `tf_weapons_selftest` `TestDragunov`, `tf_accuracy_selftest` `TestDragunovProfile` / `TestDragunovSustained` / `TestDragunovPunch`, `scope_selftest` `TestDragunovScope`, `tf_trigger_selftest` `TestDragunovContext` / `TestDragunovModelLength`, `crosshair_selftest` `TestDragunovCrosshair`.
 
 ## Free-for-all only (P13a, tf-base-50)
@@ -567,7 +567,7 @@ Multiplayer is always free-for-all deathmatch (P13a); there is no team play. `mp
 - **Suppressed:** the fire sound is `MP7-1.wav` from Counter Strike RED (`cstrike\sound\weapons\TFM_WPN`, P13f; PCM mono 22050 Hz 16-bit, 0.96 s), **no tracer and no `EF_MUZZLEFLASH` light** (`MP7_TRACER false`, the model parks its muzzle attachments 200 units away), a dim flash and a quiet report for the AI. The shell is ejected (P11h).
 - **Class and third-person pose:** the new `WeaponClass::SubmachineGun` keeps the dynamic crosshair; `tf_player_anim` has a row with no hip member, so the weapon's deploy extension (`mp5`, the CS MP5 set in `terror.mdl`) is used and the reload pose plays (`ref/crouch_reload_mp5`). Pistol and Shotgun still have no row.
 - **Armoury:** CS item 0 (`ARMOURY_MP5NAVY`, also an `armoury_entity` with no `item` key) -> `weapon_mp7`, appended as the last row (`At( 7 )`). **This supersedes the P12e rule that item 0 is removed**: on `fy_dust_c11` the four item-0 displays are now kept. No `weapon_mp5navy` alias.
-- **Animation / assets:** shoot1-3 at random, seeded by the clip count (as the FAMAS). `scripts\import-dev-assets.bat` installs 14 files (all or none): the three models, the pack's `tmp_clipout/clipin/slideback.wav` under the baked `mp5_*` names, the CS `tmp-1.wav` fire sound and dry-fire click, the select icons, the 4.6x30 HUD icon, the pistol shell and the pick-up pair.
+- **Animation / assets:** shoot1-3 at random, seeded by the clip count (as the FAMAS). `scripts\import-dev-assets.bat` installs 13 files (all or none): the two models, the pack's `tmp_clipout/clipin/slideback.wav` under the baked `mp5_*` names, the CS `tmp-1.wav` fire sound and dry-fire click, the select icons, the 4.6x30 HUD icon, the pistol shell and the pick-up pair.
 - **Tests:** `tf_weapons_selftest` `TestMP7`, `tf_accuracy_selftest` `TestMP7Profile`, `tf_trigger_selftest` `TestMP7Context` / `TestMP7ModelLength`, `tf_player_anim_selftest` `TestSubmachineGunRow` (+ the `mp5` sequences of `terror.mdl`), `crosshair_selftest` `TestMP7Crosshair`.
 
 ## FN P90 and the 5.7x28mm ammo (P13c, tf-base-53)
@@ -581,7 +581,7 @@ Multiplayer is always free-for-all deathmatch (P13a); there is no team play. `mp
 - **Not suppressed:** tracer from the muzzle and the muzzle light, fire sound the pack's own 4.7 s `p90-1.wav` (a long echo tail: each shot cuts the previous one on `CHAN_WEAPON`).
 - **Class and pose:** `SubmachineGun`: the deploy extension is `carbine` (`{ref,crouch}_{aim,shoot,reload}_carbine` in `terror.mdl`).
 - **Armoury:** CS item 2 (`ARMOURY_P90`) -> `weapon_p90`, appended after the MP7's row (`At( 8 )`): on `fy_dust_c11` the two item-2 displays are now kept. **Supersedes** the P12e rule that item 2 is removed.
-- **Assets:** `scripts\import-dev-assets.bat` installs 15 files (all or none); the four reload and draw sounds keep their baked `weapons\p90_*.wav` names.
+- **Assets:** `scripts\import-dev-assets.bat` installs 14 files (all or none); the four reload and draw sounds keep their baked `weapons\p90_*.wav` names.
 - **Tests:** `tf_weapons_selftest` `TestP90`, `tf_accuracy_selftest` `TestP90Profile`, `tf_trigger_selftest` `TestP90Context` / `TestP90ModelLength`, `tf_player_anim_selftest` (the `carbine` sequences), `crosshair_selftest` `TestP90Crosshair`.
 
 ## Primary weapon on the player's back (P13e, tf-base-55)
@@ -634,7 +634,7 @@ A weapon ships a v_ and a p_ model only. Everything that lies in the world (a dr
 - **Rows:** `data/weapons/<class>.json` of every registry weapon (pistols included: `weapon_hkusp.json`, `weapon_coltpython.json` hold only version, class and ground) and the dev primary. `backWeapon` stays required for Primary weapons only; `tf_weapon_data::ParseGround` / `LoadAllGround` / `SaveGroundRow` are separate from the back-row functions. The shipped rows were started with `tf_dev_groundweapon_start <code> save` and judged on screenshots.
 - **A weapon without a valid row** (a new weapon, a missing file) lies on the floor with the **automatic row** (`tf_ground_fit::RowFromAxes` on the principal axes of the p_ mesh posed in sequence 0, computed in `HUD_AddEntity` by `TF_GroundWeapon_Prepare`) and prints one warning; it never floats at hand height, vanishes or crashes.
 - **Dev aids (`TF_DEV_TESTS`):** `tf_dev_groundweapon_id <id>` with `tf_dev_groundweapon_ofs "x y z"` / `_ang "p y r"` override one row live, `tf_dev_groundweapon_print [save]`, `tf_dev_groundweapon_start <code> [save]` (the automatic row); server `tf_dev_itemview <weaponId> [distance] [elevationDeg] [yawDeg]` (noclip, looks at that weapon lying in the world) and `tf_dev_armoury <item> [count] [distance] [right]` (a level row of armouries). Client cvar `tf_groundweapon_debug 1` logs `TFGROUND draw`. Logs: `TFGROUND box`, `TFGROUND armoury` (server), `TFGROUND auto`, `TFDATA ground:`.
-- **The `w_` files** stay on the dev installs, unused; removing them (and the `"w"` macro checks) is a follow-up task.
+- **The `w_` files** were removed in P14k (tf-base-83): the import script no longer copies a weapon `w_` model, the nine `"w"` asset-path self-test operands are gone, and the ammo pick-up `w_<ammo>.mdl` models and the Half-Life item models stay.
 
 ## Anti-wallhack (P13q, tf-base-67)
 
