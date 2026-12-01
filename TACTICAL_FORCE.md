@@ -814,3 +814,5 @@ fills the same `Inputs`.
   `tf_npc_show_mission 1` (rings for the area and the leash, a line from a hunter to its target, to the host), `tf_npc_info` fields `mission= idlegoal= target= anchor= r= since=`, `tf_npc_debug 1` lines
   `TFNPC mission`, `TFNPC hunt`, `TFNPC return`, `TFNPC hitplayer t=` and `TFNPC ground` (every 0.5 s: the NPC origin above the floor below it, and the lowest foot bone above that floor), `tf_npc_anim <sequence> loop [rate]`, and the client
   `tf_npc_selftest` groups `TestMissionParse`, `TestIdleGoal`, `TestArea`, `TestHuntTarget`, `TestMissionTypeRow`.
+- **Failure schedule (P14f).** The Half-Life failure schedule (`SCHED_FAIL`) ends in `TASK_WAIT_PVS`: an NPC whose task failed (a blocked path, a busy search) stood still until a player came into its PVS, so a patrol or hunt
+  that failed far from every player never resumed (in a P14f run with the player standing at the default start, all four hunters sat in `Fail` for 170 s). `CNpcHuman` answers `SCHED_FAIL` with its own schedule (stop, idle, wait 1 s).
