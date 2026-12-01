@@ -48,9 +48,18 @@ public:
 	float SinceContact( void ) const { return gpGlobals->time - m_flTfLastContact; }
 	float LastContact( void ) const { return m_flTfLastContact; }
 
+	// P14h: the corpse is removed tf_npc_corpse_time seconds after the death animation ends (tf_npc_corpse)
+	void Killed( entvars_t *pevAttacker, int iGib ) override;
+	void RunTask( Task_t *pTask ) override;
+	void MonsterThink( void ) override;
+	void CorpseThink( void );
+	bool CorpseArmed( void ) const { return m_iTfCorpse == 2 && m_flTfCorpseRemoveAt > 0.0f; }
+
 	DECLARE_DATADESC();
 
 protected:
+	void ArmCorpseTimer( float animEndTime );
+
 	int m_iTfTeam = TF_NPC_NO_TEAM;
 	int m_bTfTeamSet = 0;
 
@@ -62,4 +71,11 @@ protected:
 	float m_flTfLastContact = 0.0f;
 	Vector m_vecTfAnchor;
 	int m_bTfAnchorSet = 0;
+
+	// P14h corpse: 0 = alive or gibbed, 1 = dead, waiting for the end of the death animation (failsafe pending), 2 = decided (a removal time, or kept).
+	// Plain states, because FIELD_TIME values are shifted on a load and so cannot hold a 0 or -1 marker.
+	int m_iTfCorpse = 0;
+	float m_flTfCorpseFailsafeAt = 0.0f;	// FIELD_TIME, valid in state 1
+	float m_flTfCorpseStart = 0.0f;	// FIELD_TIME, the end of the death animation (state 2)
+	float m_flTfCorpseRemoveAt = 0.0f;	// FIELD_TIME, the removal time (state 2; 0 when the corpse is kept)
 };

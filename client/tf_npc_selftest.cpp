@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/tf_npc_goto.h"
 #include "npc/tf_npc_mission.h"
 #include "npc/tf_npc_break.h"
+#include "npc/tf_npc_corpse.h"
 #include "weapons/tf_accuracy.h"
 #include "weapons/tf_ballistics.h"
 #include "weapons/mp7.h"
@@ -724,6 +725,20 @@ void TestAimPoints( void )
 	Check( AimPoints( flat, flat, p ) == 9 && Near( p[0].x, 5.0f ) && Near( p[8].z, 5.0f ), "TestAimPoints: a zero-size box gives its point nine times" );
 }
 
+void TestNpcCorpse( void )
+{
+	using namespace tf_npc;
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	Check( Near( ClampCorpseTime( nan ), 0.0f ) && Near( ClampCorpseTime( -1.0f ), 0.0f ) && Near( ClampCorpseTime( 0.0f ), 0.0f ), "TestNpcCorpse: ClampCorpseTime NaN, negative and 0 -> 0" );
+	Check( Near( ClampCorpseTime( 15.0f ), 15.0f ) && Near( ClampCorpseTime( 3600.0f ), 3600.0f ) && Near( ClampCorpseTime( 5000.0f ), 3600.0f ), "TestNpcCorpse: ClampCorpseTime 15 and 3600 kept, 5000 -> 3600" );
+	Check( Near( CorpseRemoveAt( 100.0f, 15.0f ), 115.0f ), "TestNpcCorpse: CorpseRemoveAt( 100, 15 ) = 115" );
+	Check( Near( CorpseRemoveAt( 100.0f, 0.0f ), -1.0f ) && Near( CorpseRemoveAt( 100.0f, -3.0f ), -1.0f ) && Near( CorpseRemoveAt( 100.0f, nan ), -1.0f ), "TestNpcCorpse: 0, negative and NaN seconds keep the corpse (-1)" );
+	Check( Near( CorpseRemoveAt( 100.0f, 9999.0f ), 3700.0f ), "TestNpcCorpse: CorpseRemoveAt( 100, 9999 ) = 3700 (clamped)" );
+	Check( CorpseFailsafeDue( 10.0f, 5.0f, false ) && CorpseFailsafeDue( 5.0f, 5.0f, false ), "TestNpcCorpse: failsafe due when not armed and the time has come" );
+	Check( !CorpseFailsafeDue( 10.0f, 5.0f, true ) && !CorpseFailsafeDue( 4.0f, 5.0f, false ) && !CorpseFailsafeDue( 10.0f, 0.0f, false ), "TestNpcCorpse: failsafe not due when armed, too early, or not set" );
+	Check( Near( kDefaultCorpseTime, 15.0f ) && Near( kCorpseFailsafe, 5.0f ), "TestNpcCorpse: default 15 s, failsafe 5 s" );
+}
+
 void TestBreakCost( void )
 {
 	using namespace tf_npc_break;
@@ -768,6 +783,7 @@ void NpcSelfTest_f( void )
 	TestGiveUp();
 	TestAimPoints();
 	TestBreakCost();
+	TestNpcCorpse();
 	gEngfuncs.Con_Printf( "tf_npc_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

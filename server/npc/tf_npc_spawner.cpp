@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "npc/tf_npc_spawner.h"
+#include "npc/tf_npc_corpse.h"
 #include "npc/npc_human.h"
 #include "npc/tf_npc_types.h"
 #include "npc/tf_npc_loadout.h"
@@ -35,6 +36,7 @@ static cvar_t tf_npc_break_cvar = { "tf_npc_break", "1", FCVAR_SERVER };	// P14g
 static cvar_t tf_npc_break_chance = { "tf_npc_break_chance", "30", FCVAR_SERVER };
 static cvar_t tf_npc_break_max_health = { "tf_npc_break_max_health", "300", FCVAR_SERVER };
 static cvar_t tf_npc_break_giveup = { "tf_npc_break_giveup", "15", FCVAR_SERVER };
+static cvar_t tf_npc_corpse_time = { "tf_npc_corpse_time", "15", FCVAR_SERVER };	// P14h: seconds from the end of the death animation to the removal of the corpse, 0 = keep (both builds)
 static cvar_t tf_npc_show_mission = { "tf_npc_show_mission", "0", FCVAR_SERVER };	// test build only
 static cvar_t tf_npc_patrol_run = { "tf_npc_patrol_run", "0", FCVAR_SERVER };	// test build only
 static cvar_t tf_npc_attack = { "tf_npc_attack", "1", FCVAR_SERVER };	// P14d: test build only; 0 = the NPCs patrol and never fire
@@ -215,6 +217,7 @@ unsigned int TestMission( void )
 	if( !( v == v ) || v < 0.0f ) return 0;
 	return (unsigned int)v & tf_npc_mission::kKnown;
 }
+float CorpseTime( void ) { return tf_npc::ClampCorpseTime( tf_npc_corpse_time.value ); }
 float DefendRadius( void ) { return tf_npc_mission::ClampRadius( tf_npc_defend_radius.value ); }
 float HuntAfter( void ) { return tf_npc_mission::ClampHuntAfter( tf_npc_hunt_after.value ); }
 float SniperSight( void )
@@ -659,6 +662,7 @@ void tf_npc_spawner::RegisterCvars( void )
 	CVAR_REGISTER( &tf_npc_break_chance );
 	CVAR_REGISTER( &tf_npc_break_max_health );
 	CVAR_REGISTER( &tf_npc_break_giveup );
+	CVAR_REGISTER( &tf_npc_corpse_time );
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER( &tf_npc_debug );
 	CVAR_REGISTER( &tf_npc_attack );
