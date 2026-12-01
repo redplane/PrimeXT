@@ -270,24 +270,37 @@ The mod filters Half-Life NPCs, items, grenades and the campaign announcer at sp
 - Kept on purpose (not filtered): the TF classes, every `func_*`, `trigger_*`, `env_*` (except `env_beverage`), `info_*` (except `info_bigmomma`),
   `monster_generic/furniture/player/sprite`, `monster_mortar`, `cycler*`, `item_generic`, the scripted entities and `monstermaker`.
 
-## Counter-Strike movement speed (P11p)
+## Counter-Strike movement speed (P11p, weight rule P14c)
 
-A living player's top speed is `tf_speed::EffectiveMaxSpeed`: the base speed **250** (`kBaseMaxSpeed`, was Half-Life's 320) minus the
-held weapon's `GetSpeedPenalty()`, held between the walking floor **120** (`kMinMaxSpeed`, = `cl_forwardspeed` 400 x `cl_movespeedkey` 0.3) and 250.
-- A weapon never sets an absolute speed: override `CBaseWeaponContext::GetSpeedPenalty()` (u/s taken from 250, default 0). A negative,
-  NaN or missing penalty counts as 0; a huge or infinite one gives 120, never 0 (0 would mean "no limit" to `pev->maxspeed`).
-- No weapon: 250. Dead or observing: 0 (no clamp; spectators use `sv_spectatormaxspeed`).
+A living player's top speed is `tf_speed::EffectiveMaxSpeed`: the base speed **225** (`kBaseMaxSpeed`; 250 until P14c, Half-Life's 320 before P11p) minus the
+held weapon's `GetSpeedPenalty()`, held between the walking floor **120** (`kMinMaxSpeed`, = `cl_forwardspeed` 400 x `cl_movespeedkey` 0.3) and the base.
+- **The penalty comes from the weapon's weight (P14c, human 2026-12-01).** A weapon never sets a speed or a penalty: it sets `WeightKg()` (the loaded weight of the
+  real firearm, header constant `<W>_WEIGHT_KG`, also a column of the weapon registry) and, for a scoped sniper rifle, `ExtraSpeedPenalty()` (+60 while zoomed).
+  `GetSpeedPenalty()` = `tf_speed::PenaltyFromWeight( kg )` + the extra. `PenaltyFromWeight` = kg x `kPenaltyPerKg` (5.714 u/s per kg), calibrated on the AWP
+  (`kAwpCalibrationWeightKg` 7.0 kg at `kAwpCalibrationPenalty` 40). A new weapon sets its weight (and the registry row's); a weight of 0 or less gives no penalty.
+  A negative, NaN or missing penalty counts as 0; a huge or infinite one gives 120, never 0 (0 would mean "no limit" to `pev->maxspeed`).
+- No weapon: 225. Dead or observing: 0 (no clamp; spectators use `sv_spectatormaxspeed`).
 - The same function runs on the server (`CBasePlayer::PostThink`, after `ItemPostFrame`, `pfnSetClientMaxspeed`, only when the value changes) and
   in client prediction (`CWeaponPredictingContext::PostThink`, using the weapon after any switch in that command), so they agree.
   `developer 2` logs `TFSPEED max=<v> penalty=<p> weapon=<id>` on each change.
 - Only the top speed changes: `sv_maxspeed` stays 320 (a lower server value still wins), acceleration, stopping speed and the walk key are
-  Half-Life's. Crouch-running is 250 x 1/3 (about 83); the walk key gives 120.
+  Half-Life's. Crouch-running is 225 x 1/3 (75); the walk key gives 120. Things that follow the base speed: the accuracy speed blend reaches "fully moving" at
+  `tf_accuracy::kRunRef` = `kBaseMaxSpeed` (225); the footstep run/walk switch (`playermove.cpp`, `velrun`) is 180, between the walk key and the slowest unscoped run speed (185).
 
-| Holding | Penalty | Top speed |
-|---|---|---|
-| no weapon, HK USP, Colt Python, dev primary | 0 | 250 |
-| AWP (P11o) | 40, zoomed 100 | 210, zoomed 150 |
-| any penalty of 130 or more | | 120 (floor) |
+| Weapon | Weight kg | Penalty | Top speed | Zoomed penalty / speed |
+|---|---|---|---|---|
+| no weapon | | 0 | 225 | |
+| HK USP | 0.9 | 5.1 | 219.9 | |
+| Colt Python | 1.2 | 6.9 | 218.1 | |
+| MP7 | 2.1 | 12.0 | 213.0 | |
+| P90 | 3.0 | 17.1 | 207.9 | |
+| M3 | 3.6 | 20.6 | 204.4 | |
+| FAMAS G2 | 3.8 | 21.7 | 203.3 | |
+| AUG A2 | 4.0 | 22.9 | 202.1 | none (no zoom penalty) |
+| AR-10 | 4.5 | 25.7 | 199.3 | 85.7 / 139.3 |
+| Dragunov | 4.7 | 26.9 | 198.1 | 86.9 / 138.1 |
+| AWP (calibration) | 7.0 | 40.0 | 185.0 | 100 / 125.0 |
+| any penalty of 105 or more | | | 120 (floor) | |
 
 ## AWP, the .338 Lapua Magnum ammo and the scope (P11o)
 
@@ -311,7 +324,7 @@ wall penetration (CS: 3; TF bullets stop at the first surface). One big rifle sh
   ends (the next shot is never offset). `CAWPWeaponContext::UpdateKick` SETS `punchangle` (pitch and yaw; the roll is kept) from that curve each frame, so a prediction re-run cannot stack the kick; the kick
   amplitudes travel in `weapon_data_t.fuser3` (pitch) and `fuser2` (yaw). Holster, deploy and reload clear the kick (the engine's `PM_DropPunchAngle` takes the rest down). The scoped shot still unzooms at the shot.
   `tf_spread_log 1` / `tf_spread_debug 1` print `TFKICK <side> start|t=|end` lines.
-- **Speed (P11p rule).** `GetSpeedPenalty()` is 40 (210) and 100 zoomed (150), derived from the (predicted) FOV.
+- **Speed (P11p rule).** the penalty is the weight penalty (4.5 kg: 25.7, 199.3 u/s) and 85.7 zoomed (139.3 u/s), derived from the (predicted) FOV (P14c).
 - **Overlay.** While the zoomed FOV is shown (`TF_ScopeOverlayActive`: alive, not observing, the weapon has a scope row) `CHudSniperScope::DrawOverlay` (called by `CHud::Redraw` BEFORE the `hud_draw`
   check, so it ignores `hud_draw` and every other display setting; the rest of the HUD obeys `hud_draw` and is drawn after it) draws a round view (black outside a circle of radius = screen height / 2, over the
   centred square), black bars left and right, and the reticle sprite `sprites/weapons/awp/scope_awp.spr` (the third-party 556x556 `scope_awp`, a square the size of the scope square, black). No code-drawn cross
@@ -347,7 +360,7 @@ wall penetration (CS: 3; TF bullets stop at the first surface). One big rifle sh
 
 ## M3 pump shotgun and the 12-gauge ammo (P12d)
 
-- **Weapon** (`game_shared/weapons/m3.{h,cpp}`, `server/weapons/weapon_m3.*`): `weapon_m3` (code `m3`, ID 21, `give m3` or `give weapon_m3`) is the Counter-Strike M3 in the Primary slot (key 1, position 2). 8 shells, no chambered round, 0.875 s between shots (Semi, P12i: one shot per click, holding Fire does not repeat; CS repeats it), a view punch of 4..6 degrees on the ground and 8..11 in the air, the P10a shotgun cone 0.0675 (stand; the Fixed archetype: the cone itself stays fixed, P10a OQ-A4). P12n: its dynamic crosshair uses the range model: it shows the pellet spread at 10 m at rest and opens to the spread at 60 m (6x) on each shot, then recovers to the 10 m size on the P10b curve, following the pellet movement tiers (duck x0.5, run x1.5, air x2), never stacking across shots, and the P11p speed penalty 20 (top speed 230). It spawns as 8 loaded + 32 reserve (P12m: `m_iDefaultAmmo` is the magazine size, M3_DEFAULT_CARRY 32 reserve). Every value cites [RGD] ReGameDLL_CS `1f16a7f2` `wpn_m3.cpp` / `weapons.h` / `weapontype.h` / `weapons.cpp` in the source.
+- **Weapon** (`game_shared/weapons/m3.{h,cpp}`, `server/weapons/weapon_m3.*`): `weapon_m3` (code `m3`, ID 21, `give m3` or `give weapon_m3`) is the Counter-Strike M3 in the Primary slot (key 1, position 2). 8 shells, no chambered round, 0.875 s between shots (Semi, P12i: one shot per click, holding Fire does not repeat; CS repeats it), a view punch of 4..6 degrees on the ground and 8..11 in the air, the P10a shotgun cone 0.0675 (stand; the Fixed archetype: the cone itself stays fixed, P10a OQ-A4). P12n: its dynamic crosshair uses the range model: it shows the pellet spread at 10 m at rest and opens to the spread at 60 m (6x) on each shot, then recovers to the 10 m size on the P10b curve, following the pellet movement tiers (duck x0.5, run x1.5, air x2), never stacking across shots, and the speed penalty 20.6 from its 3.6 kg weight (top speed 204.4, P14c). It spawns as 8 loaded + 32 reserve (P12m: `m_iDefaultAmmo` is the magazine size, M3_DEFAULT_CARRY 32 reserve). Every value cites [RGD] ReGameDLL_CS `1f16a7f2` `wpn_m3.cpp` / `weapons.h` / `weapontype.h` / `weapons.cpp` in the source.
 - **Pellets and damage.** Each shot fires 6 pellets (CS fires 9), distance 3000 units, nothing beyond. Per pellet, body hit: 15 HP up to 590 units (15 m x 39.37), linear to 1 HP at 1969 units (50 m), 1 HP to 3000 (`tf_ballistics` `Falloff::Linear`, `BULLET_PLAYER_12GAUGE`; the USP, Colt and AWP rows keep the CS power rule). Head x4, stomach x1.25, legs x0.75 apply on top; six body pellets are at most 90 HP. Logged `TFSHOT hit <class> hitgroup=<n> distance=<u> damage=<hp>` once per pellet. Body damage at 5 / 15 / 32.5 / 50 / 60 m is 15 / 15 / 8 / 1 / 1.
 - **Pellet seeds.** `game_shared/weapons/tf_pellets.h` gives each pellet its own block of four random seeds in both weapon layers. Before, pellet i used seed+i..seed+3+i, so pellets were correlated. Pellet 1 uses exactly the old seeds, so one-bullet weapons are unchanged.
 - **Reload** (`game_shared/weapons/tf_shotgun_reload.h`, a pure state machine in both DLLs; the phase is `m_fInSpecialReload`, the interrupt flag is `weapon_data_t.iuser3`). Reload starts only from Idle with fewer than 8 loaded, a reserve, and the shoot animation over (an early R is queued, P12i): start_reload 0.55 s, one shell per 0.45 s insert, then the after_reload pump (1.0 s). A full magazine or no reserve does nothing. Unlike CS: Fire pressed or held during an insert lets that insert finish (the shell counts), then after_reload plays and no shot is fired; Fire during start_reload goes straight to after_reload with no shell; clicks during after_reload are ignored; after it ends a fresh press fires and holding Fire through it does not (the trigger latch is held while Fire is down). The reserve running out part-way ends in after_reload. Switching, dropping, dying or `give` stops the reload, shells already inserted stay. Log: `TFRELOAD m3 <from>-><to> clip=<n> reserve=<n> interrupt=<0|1> side=<server|client>`.
@@ -547,7 +560,7 @@ Multiplayer is always free-for-all deathmatch (P13a); there is no team play. `mp
 
 `weapon_mp7` (code `mp7`, id 22, HUD name MP7, Primary slot position 6, class **submachine gun**) is a suppressed full-auto submachine gun that handles like the CS 1.6 MP5 Navy ([RGD] ReGameDLL `1f16a7f2` `wpn_mp5navy.cpp`, `weapons.h`, `weapontype.h`; every value is cited in `game_shared/weapons/mp7.h`). Its model is a third-party "HK MP-7 PDW" (a TMP-based pack made to replace the Condition Zero MP5); it is a dev asset, never committed.
 
-- **Magazine:** 30 rounds, chambered round (30 + 1 after a tactical reload, 30 from empty), new ammo type `46x30` ("4.6x30mm", id 21, MaxCarry 120, box 30, `ammo_46x30`), new weapon 30 + DefaultCarry 90. Reload 2.63 s (the model's is 2.314 s). Cycle 0.075 s. Modes: Semi and Full-Auto, born in Full-Auto (an armoury take gives Full-Auto, P12p); no Burst. Speed penalty 0 (250 u/s).
+- **Magazine:** 30 rounds, chambered round (30 + 1 after a tactical reload, 30 from empty), new ammo type `46x30` ("4.6x30mm", id 21, MaxCarry 120, box 30, `ammo_46x30`), new weapon 30 + DefaultCarry 90. Reload 2.63 s (the model's is 2.314 s). Cycle 0.075 s. Modes: Semi and Full-Auto, born in Full-Auto (an armoury take gives Full-Auto, P12p); no Burst. Speed penalty 12.0 from its 2.1 kg weight (213 u/s, P14c).
 - **Damage:** the CS MP5 Navy's 26, range modifier 0.84 per 500 units (`BULLET_PLAYER_46X30_MP7` = 17), distance 8192, no wall penetration (26 / 21 / 18 / 12 / 9 / 6 at 0 / 500 / 1000 / 2000 / 3000 / 4096 units; head x4, stomach x1.25, legs x0.75).
 - **Accuracy:** `tf_accuracy` `kMP7`, Shots kind, the CS formula: standing 0.04 x acc, in the air 0.2 x acc, acc = min( 0.45 + shots^2 / 220.1, 0.75 ); moving x1.5 and ducking x0.5 are the TF extensions; decay 0.4 s then one shot per 0.0225 s, cap 15. Sustained fire: the defaults (drop 1 %, min 70 %, 1.5 s), no `SustainedFor` row.
 - **Kick:** `tf_recoil::CsKickBack` with the four CS tiers (air, moving, ducking, standing), direction networked in `weapon_data_t.iuser3` (the FAMAS pattern).
@@ -561,9 +574,9 @@ Multiplayer is always free-for-all deathmatch (P13a); there is no team play. `mp
 
 `weapon_p90` (code `p90`, id 23, HUD name P90, Primary slot position 7, class **submachine gun**) is a full-auto submachine gun that handles like the CS 1.6 P90 ([RGD] ReGameDLL `1f16a7f2` `wpn_p90.cpp`, `weapons.h`, `weapontype.h`; every value is cited in `game_shared/weapons/p90.h`). Its model is a third-party download (dev asset, never committed).
 
-- **Magazine:** 50 rounds, chambered round (50 + 1 after a tactical reload, 50 from empty), new ammo type `57mm` ("5.7x28mm", id 22, MaxCarry 100, box 50, `ammo_57mm`), new weapon 50 + DefaultCarry 100. Reload 3.4 s (the model's is 3.444 s). Cycle 0.066 s. Modes: Semi and Full-Auto, born in Full-Auto; no Burst. Speed penalty 5 (245 u/s).
+- **Magazine:** 50 rounds, chambered round (50 + 1 after a tactical reload, 50 from empty), new ammo type `57mm` ("5.7x28mm", id 22, MaxCarry 100, box 50, `ammo_57mm`), new weapon 50 + DefaultCarry 100. Reload 3.4 s (the model's is 3.444 s). Cycle 0.066 s. Modes: Semi and Full-Auto, born in Full-Auto; no Burst. Speed penalty 17.1 from its 3.0 kg weight (207.9 u/s, P14c).
 - **Damage:** the CS P90's 21, range modifier 0.885 per 500 units (`BULLET_PLAYER_57MM` = 18), distance 8192, no wall penetration (21 / 18 / 16 / 12 / 10 / 7 at 0 / 500 / 1000 / 2000 / 3000 / 4096 units).
-- **Accuracy:** `tf_accuracy` `kP90`, **Rifle kind with no offsets** (it has the 0.2 rest accuracy that the Shots kind lacks): spread = tier x acc, standing and ducking 0.045, moving 0.115, in the air 0.3; acc = 0.2 at rest, else min( 0.45 + shots^2 / 175, 1.0 ); decay 0.4 s then one shot per 0.0225 s, cap 15. **Deviation:** CS has a hard step above 170 u/s; TF keeps the linear speed blend (1 to 250 u/s) of every profile, as the FAMAS (R-B3). Sustained fire: the defaults, no `SustainedFor` row.
+- **Accuracy:** `tf_accuracy` `kP90`, **Rifle kind with no offsets** (it has the 0.2 rest accuracy that the Shots kind lacks): spread = tier x acc, standing and ducking 0.045, moving 0.115, in the air 0.3; acc = 0.2 at rest, else min( 0.45 + shots^2 / 175, 1.0 ); decay 0.4 s then one shot per 0.0225 s, cap 15. **Deviation:** CS has a hard step above 170 u/s; TF keeps the linear speed blend (1 to `kRunRef`, 225 u/s since P14c) of every profile, as the FAMAS (R-B3). Sustained fire: the defaults, no `SustainedFor` row.
 - **Kick:** `tf_recoil::CsKickBack` with the four CS tiers (air, moving, ducking, standing).
 - **Not suppressed:** tracer from the muzzle and the muzzle light, fire sound the pack's own 4.7 s `p90-1.wav` (a long echo tail: each shot cuts the previous one on `CHAN_WEAPON`).
 - **Class and pose:** `SubmachineGun`: the deploy extension is `carbine` (`{ref,crouch}_{aim,shoot,reload}_carbine` in `terror.mdl`).
@@ -709,3 +722,25 @@ The third-person sequence set comes from the weapon class (`tf_player_anim::ForC
 Gait: `idle1`, `walk`, `run` (2D speed above 135), `crouchrun`, `crouch_idle`, `jump`/`longjump` (the legs play the jump while the arms keep the weapon); `terror.mdl` has no `deep_idle` and no bone controllers. CS's 9-way aim/shoot blends: `blending[0]` is the pitch (`angles.x * 3`), `blending[1]` the torso yaw column (`tf_player_anim::TorsoYawBlend( view yaw - gait yaw )`, centre 128), written in `StudioGaitFrameAdvance`.
 
 Dev self-test: `tf_player_anim_selftest` (class rows, resolver, gait, torso yaw, the scoped contexts, and the `terror.mdl` sequence table; SKIP when the model is not installed).
+
+## Human NPCs and the Black Ops soldier (P14c)
+
+- **Classes (server):** `CNpcBase : CBaseMonster` (`server/npc/npc_base.*`: the team, -1 = no team, keyvalue `team`; the max health, keyvalue `max_health`, default 100;
+  `TF_MonsterAllowed()` answers by the `tf_npc` setting, not `mp_allowmonsters`; no `TF_OcclusionClass` override: NPCs are never culled by the anti-wallhack, P13q/P14c Q12),
+  `CNpcHuman : CNpcBase` (`npc_human.*`: the **ability** bit mask of `tf_nav::Ability` (walk, run, crouch, jump, swim, ladder, drop; `HasAbility` / `SetAbility`, keyvalue
+  `ability`), one weapon, the navigation adapter, patrol, death drop), concrete `CNpcBlackOps` (`npc_blackops`). `BuildRoute` / `FRefreshRoute` are `virtual` in `CBaseMonster`
+  (and `TF_MonsterAllowed`); `CNpcHuman` feeds the standard monster movement from a P14b path planned with its ability mask only. It never uses the Half-Life node graph.
+- **Pure modules (`game_shared/npc/`):** `tf_npc_types` (the type rows, the animation names per weapon pose, `RunSpeed` / `WalkSpeed`: a player's speeds with the same weapon; walk = `min( 120, run )`),
+  `tf_npc_loadout` (an SMG with the NPC's SMG chance, default 50 %, else a sniper rifle, then a uniform pick inside the class from the registry; the AUG A2, a marksman rifle, is excluded),
+  `tf_npc_spawn_rule` (single-player players use `info_player_start`, so NPCs use `info_player_deathmatch`; multiplayer the other way round).
+- **Black Ops:** model `models/npc/blackops/blackops.mdl` (the Opposing Force Male Assassin, imported by `scripts\import-dev-assets.bat` from `TF_BLACKOPS_MODEL_DIR`, never committed),
+  body group 5 (`weapons`) set to `blank` (bare hands), a random head of 3 (group 4), abilities walk | run, health 100, team 1. The weapon is drawn by the client from `pev->weaponmodel`
+  (the weapon's p_ model on the bone `Bip01 R Hand`). Patrol: wait 2 to 5 s, a random waypoint of its component at least 512 u away, walk there, repeat; a stuck link is reported to the shared
+  learning (`tf_nav_world::ReportStuck`), blacklisted for 30 s, and the path is re-planned. Damage uses the player hit-group multipliers; a small flinch at most once a second.
+  Death: `TF_DropNpcWeapon` packs the weapon in a weaponbox (`TF_PackWeaponInBox`, shared with the player drop) with its loaded rounds only, then the model's death animations play.
+- **Spawner (`tf_npc_spawner`):** a think entity created at level activation; 1 s later it spawns `tf_npc_test_count` (4, 0..16) NPCs on distinct free spots of the swapped spawn class, only
+  on a map that has waypoints (else `TFNPC spawn skipped: no waypoints`) and only when the model is present. `tf_npc_test_respawn` (0 = never) replaces a dead one after that many seconds.
+  The spot source is the `INpcSpawnSource` strategy (`PlayerSpawnSwapSource` today); a dedicated NPC spawn entity replaces it later. Settings in both builds: `tf_npc`, `tf_npc_test_count`,
+  `tf_npc_test_respawn`. Test build only: `tf_npc_debug` (1: path results and stuck, 2: patrol goals and path lines), `tf_npc_spawn [count] [weapon-code]` (in front of the host), `tf_npc_killall`,
+  `tf_npc_info`, and the client `tf_npc_selftest`. Log lines (`TFNPC spawn`, `TFNPC death`, `TFNPC spawn pass`) are in both builds.
+- **Not in P14c:** attacking (P14d), voice lines, an FGD entry (the later NPC spawn entity adds it).

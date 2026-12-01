@@ -14,6 +14,7 @@ GNU General Public License for more details.
 */
 
 #pragma once
+#include "weapons/tf_speed.h"
 #include "vector.h"
 #include "item_info.h"
 #include "cdll_dll.h"
@@ -112,7 +113,11 @@ public:
 	bool EjectsShells() const { return m_fEjectsShells; }
 	// Tactical Force P11p: u/s taken from the base speed (tf_speed::kBaseMaxSpeed) while this weapon is the active item.
 	// 0 by default; a negative value counts as 0 and the total is held at the walking floor (tf_speed::SpeedFromPenalty).
-	virtual float GetSpeedPenalty() const { return 0.0f; }
+	// P14c (human, 2026-12-01): the penalty comes from the weapon's weight (kg, loaded; tf_speed::PenaltyFromWeight) plus an extra
+	// (a zoomed sniper scope). A weapon overrides WeightKg() (and ExtraSpeedPenalty()), never GetSpeedPenalty().
+	virtual float WeightKg() const { return 0.0f; }
+	virtual float ExtraSpeedPenalty() const { return 0.0f; }
+	float GetSpeedPenalty() const { return tf_speed::PenaltyFromWeight( WeightKg()) + ExtraSpeedPenalty(); }
 	virtual void WriteNetExtra( WeaponNetExtra &out ) const {}	// P12q: default, nothing to network (out stays zero)
 	virtual void ReadNetExtra( const WeaponNetExtra &in ) {}
 	bool PlayEmptySound();

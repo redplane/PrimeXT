@@ -36,7 +36,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define FAMASG2_DISTANCE	8192.0f	// [RGD] wpn_famas.cpp:165-166
 #define FAMASG2_IDLE_AFTER_SHOT	1.1f	// [RGD] wpn_famas.cpp:190
 #define FAMASG2_IDLE_TIME	20.0f	// [RGD] wpn_famas.cpp:246
-#define FAMASG2_SPEED_PENALTY	10.0f	// 250 - [RGD] weapons.h:2082 FAMAS_MAX_SPEED 240
+#define FAMASG2_WEIGHT_KG	3.8f	// P14c: loaded weight, FAMAS G2 3.6 kg + 25 rounds (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define FAMASG2_MIN_ACCURACY	70.0f	// P12x sustained-fire accuracy: the default
 #define FAMASG2_ACCURACY_DROP	2.0f	// P12x [human 2026-11-30]: 2 percentage points per shot (every round fired, a burst of 3 = 6); the default is 1
 #define FAMASG2_ACCURACY_BURST_DROP	4.0f	// P12y [human 2026-11-30]: 4 points per round fired in Burst mode (a burst of 3 = 12); Semi and Full-Auto keep FAMASG2_ACCURACY_DROP
@@ -86,7 +86,7 @@ public:
 	void WeaponIdle() override;
 	float FallbackShootAnimLength( int iAnim ) const override;
 	const char *EmptySound() const override;
-	float GetSpeedPenalty() const override { return FAMASG2_SPEED_PENALTY; }	// P11p hook -> 240
+	float WeightKg() const override { return FAMASG2_WEIGHT_KG; }	// P14c: the speed penalty comes from the weight
 	void WriteNetExtra( WeaponNetExtra &out ) const override { out.iuser3 = m_iKickDirection; }	// P12o-B value, P12q hook
 	void ReadNetExtra( const WeaponNetExtra &in ) override { m_iKickDirection = in.iuser3; }
 

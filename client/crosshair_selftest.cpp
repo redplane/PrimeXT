@@ -49,13 +49,13 @@ static const tf_accuracy::Movement AIR = { false, false, 0.0f };
 
 static void TestMovementFactor( void )
 {
-	tf_accuracy::Movement airDuck = { false, true, 400.0f }, duckMove = { true, true, 125.5f }, half = { true, false, 125.5f };
+	tf_accuracy::Movement airDuck = { false, true, 400.0f }, duckMove = { true, true, 113.0f }, half = { true, false, 113.0f };	// P14c: half of kRunRef 225
 	tf_accuracy::Movement fast = { true, false, 400.0f };
 	Check( Near( MovementFactor( AIR ), 2.0f ) && Near( MovementFactor( airDuck ), 2.0f ), "MovementFactor airborne x2 (any duck/speed)" );
 	Check( Near( MovementFactor( DUCK ), 0.5f ), "MovementFactor ducking still x0.5" );
-	Check( Near( MovementFactor( duckMove ), 1.0f + 0.5f * tf_accuracy::SpeedBlend( 125.5f )), "MovementFactor ducking and moving blends from 1" );
+	Check( Near( MovementFactor( duckMove ), 1.0f + 0.5f * tf_accuracy::SpeedBlend( 113.0f )), "MovementFactor ducking and moving blends from 1" );
 	Check( Near( MovementFactor( STILL ), 1.0f ), "MovementFactor still = 1" );
-	Check( Near( MovementFactor( half ), 1.25f, 0.001f ), "MovementFactor speed 125.5 = 1.25" );
+	Check( Near( MovementFactor( half ), 1.25f, 0.001f ), "MovementFactor speed 113 = 1.25" );
 	Check( Near( MovementFactor( fast ), 1.5f ), "MovementFactor speed 400 = 1.5" );
 }
 

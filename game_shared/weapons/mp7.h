@@ -38,7 +38,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define MP7_DISTANCE		8192.0f	// [RGD] wpn_mp5navy.cpp:123
 #define MP7_IDLE_AFTER_SHOT	2.0f	// [RGD] wpn_mp5navy.cpp:145
 #define MP7_IDLE_TIME		20.0f	// as the other rifles
-#define MP7_SPEED_PENALTY	0.0f	// 250 - [RGD] weapons.h:595 MP5N_MAX_SPEED 250 (P11p)
+#define MP7_WEIGHT_KG	2.1f	// P14c: loaded weight, HK MP7A1 1.9 kg + 40 rounds (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define MP7_CHAMBER		true	// [human] OQ-M5: a reload with a round loaded gives 30 + 1, from empty 30 (P11f flag)
 #define MP7_EJECTS_SHELLS	true
 #define MP7_TRACER		false	// [human] OQ-M6: suppressed, no tracer and no muzzle light (the model parks its attachment 0 200 units away)
@@ -84,7 +84,7 @@ public:
 	void WeaponIdle() override;
 	float FallbackShootAnimLength( int iAnim ) const override;
 	const char *EmptySound() const override;
-	float GetSpeedPenalty() const override { return MP7_SPEED_PENALTY; }
+	float WeightKg() const override { return MP7_WEIGHT_KG; }	// P14c: the speed penalty comes from the weight
 	void WriteNetExtra( WeaponNetExtra &out ) const override { out.iuser3 = m_iKickDirection; }
 	void ReadNetExtra( const WeaponNetExtra &in ) override { m_iKickDirection = in.iuser3; }
 

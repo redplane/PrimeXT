@@ -1562,3 +1562,45 @@ void CLaserSpot::Precache( void )
 {
 	PRECACHE_MODEL("sprites/laserdot.spr");
 }
+
+//=========================================================
+// TF_PackWeaponInBox - P11d / P14c: pack one weapon into its own weaponbox. P12m: only its loaded rounds go with it. Used by the G drop,
+// the multiplayer death drop and the NPC death drop. The box shows the weapon's p_ model (P13p); in multiplayer it expires after
+// tf_weapon_staytime (0 = never; no think is set at all).
+//=========================================================
+CWeaponBox *TF_PackWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, const Vector &angles, const Vector &velocity, edict_t *pOwner, int reserveKept )
+{
+	CWeaponBox *pWeaponBox = (CWeaponBox *)CBaseEntity::Create( "weaponbox", origin, angles, pOwner );
+	if ( !pWeaponBox )
+		return NULL;
+
+	Vector vecAngles = pWeaponBox->GetAbsAngles();
+	vecAngles.x = 0;	// don't let the weaponbox tilt
+	vecAngles.z = 0;
+	pWeaponBox->SetAbsAngles( vecAngles );
+
+	const int iClip = ( pItem->GetWeaponPtr() && ((CBasePlayerWeapon *)pItem->GetWeaponPtr())->m_pWeaponContext ) ? ((CBasePlayerWeapon *)pItem->GetWeaponPtr())->m_pWeaponContext->m_iClip : -1;
+
+	pWeaponBox->PackWeapon( pItem );
+
+	if ( !pWeaponBox->SetModelOfContents() )
+		return NULL;	// P11l: a box without a weapon model is removed (never happens for a TF weapon)
+	pWeaponBox->SetAbsVelocity( velocity );
+
+	if ( g_pGameRules->IsMultiplayer() )
+	{
+		const float flStay = tf_loadout::ClampStayTime( tf_weapon_staytime.value );
+		if ( flStay > 0.0f )
+		{
+			pWeaponBox->SetThink( &CWeaponBox::Kill );
+			pWeaponBox->SetNextThink( flStay );
+		}
+		ALERT( at_aiconsole, "TFDROP %s clip=%d reserve-kept=%d staytime=%g (0 = never)\n", STRING( pItem->pev->classname ), iClip, reserveKept, flStay );
+	}
+	else
+	{
+		ALERT( at_aiconsole, "TFDROP %s clip=%d reserve-kept=%d (single-player: stays)\n", STRING( pItem->pev->classname ), iClip, reserveKept );
+	}
+
+	return pWeaponBox;
+}

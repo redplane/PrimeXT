@@ -1461,6 +1461,10 @@ void CStudioModelRenderer :: StudioMergeBones( matrix3x4 &transform, matrix3x4 b
 
 		for( j = 0; j < m_pParentHeader->numbones; j++ )
 		{
+			// P14c: an NPC (not a player) keeps its own "flash" bone out of the match: the weapon hangs on its own flash offset from the hand,
+			// not on the NPC model's (the Opposing Force soldier's flash sits where its own MP5 muzzle is)
+			if( weapon_model && !RI->currententity->player && !Q_stricmp( pchildbones[i].name, "flash" ))
+				continue;
 			if( !Q_stricmp( pchildbones[i].name, pparentbones[j].name ))
 			{
 				bones[i] = cached_bones[j];

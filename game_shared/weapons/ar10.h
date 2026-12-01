@@ -39,8 +39,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define AR10_IDLE_AFTER_SHOT	1.8f	// [RGD] wpn_sg550.cpp:189
 #define AR10_IDLE_TIME		60.0f	// [RGD] wpn_sg550.cpp:233
 #define AR10_DISTANCE		8192.0f	// [RGD] weapons.h:1984-1985
-#define AR10_SPEED_PENALTY	40.0f	// 250 - [RGD] weapons.h:1982 SG550_MAX_SPEED 210
-#define AR10_SPEED_PENALTY_ZOOM	100.0f	// 250 - [RGD] weapons.h:1983 SG550_MAX_SPEED_ZOOM 150
+#define AR10_WEIGHT_KG	4.5f	// P14c: loaded weight, ArmaLite AR-10 3.9 kg + 20 rounds (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define AR10_UNSCOPED_ADD	0.025f	// [RGD] wpn_sg550.cpp:121-124: unscoped adds 0.025 to every tier
 #define AR10_SETTLE_TIME	( 0.33f / 0.35f )	// 0.943 s: CS accuracy 0.65 -> 0.98 at 0.35 per s ([RGD] wpn_sg550.cpp:126-136)
 #define AR10_STILL_SPEED	10.0f	// the AWP's blend: "still" up to 10 u/s ...
@@ -66,8 +65,8 @@ enum ar10_e
 
 namespace ar10
 {
-// pure: the speed penalty taken from the base speed 250 (P11p's rule): zoomed 100 -> 150, otherwise 40 -> 210
-inline float SpeedPenaltyFor( bool zoomed ) { return zoomed ? AR10_SPEED_PENALTY_ZOOM : AR10_SPEED_PENALTY; }
+// pure (P14c): the speed penalty = the weight penalty, plus the scope extra while zoomed (the AWP, 7 kg: 40, zoomed 100)
+inline float SpeedPenaltyFor( bool zoomed ) { return tf_speed::PenaltyFromWeight( AR10_WEIGHT_KG ) + ( zoomed ? tf_speed::kScopeZoomExtraPenalty : 0.0f ); }
 }
 
 class CAR10WeaponContext : public CScopedWeaponContext
@@ -86,7 +85,8 @@ public:
 	void WeaponIdle() override;
 	float FallbackShootAnimLength( int iAnim ) const override;
 	const char *EmptySound() const override;
-	float GetSpeedPenalty() const override { return ar10::SpeedPenaltyFor( IsZoomed()); }	// P11p hook: 100 while zoomed, 40 otherwise
+	float WeightKg() const override { return AR10_WEIGHT_KG; }	// P14c
+	float ExtraSpeedPenalty() const override { return IsZoomed() ? tf_speed::kScopeZoomExtraPenalty : 0.0f; }	// P14c: the scope extra while zoomed
 
 	uint16_t m_usFireAR10;
 };

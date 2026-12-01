@@ -356,7 +356,7 @@ void PM_UpdateStepSound( void )
 	else
 	{
 		velwalk = 120;
-		velrun = 210;
+		velrun = 180;		// P14c: below the slowest unscoped run speed (185, the AWP) and above the walk key (120); was 210 for the old base speed 250
 		flduck = 0;
 	}
 

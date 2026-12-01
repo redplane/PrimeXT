@@ -16,7 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #define WEAPON_TF_DEVPRIMARY	30
 
-// P11p: inherits the USP penalty 0 (top speed 250)
+// P11p: inherits the USP weight (P14c)
 class CTFDevPrimaryWeaponContext : public CHKUSPWeaponContext
 {
 public:
