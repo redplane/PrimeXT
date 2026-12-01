@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
 #include "weapons/m3.h"
+#include "weapons/xm1014.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
@@ -95,6 +96,19 @@ constexpr Profile kM3 = {
 	"M3",
 	{},
 	{ CrosshairGap::Range, M3_XHAIR_REST_RANGE, M3_XHAIR_SHOT_RANGE, M3_XHAIR_ANCHOR_GAP, M3_XHAIR_MAX_GAP }
+};
+
+// XM1014 (P14l). Fixed archetype as the M3 with the CS XM1014 cone 0.0725 ([RGD] wpn_xm1014.cpp:3); the default sustained-fire rule applies (no SustainedFor row).
+constexpr Tier kXM1014Tier = { XM1014_CONE * 2.0f, XM1014_CONE * 1.5f, XM1014_CONE * 0.5f, XM1014_CONE };	// air, moving, ducking, standing
+constexpr Profile kXM1014 = {
+	ProfileKind::Fixed,
+	kXM1014Tier,
+	kXM1014Tier,
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"XM1014",
+	{},
+	{ CrosshairGap::Range, XM1014_XHAIR_REST_RANGE, XM1014_XHAIR_SHOT_RANGE, XM1014_XHAIR_ANCHOR_GAP, XM1014_XHAIR_MAX_GAP }
 };
 
 // FAMAS G2 (P12o-B). Rifle archetype, the CS formula [RGD] wpn_famas.cpp:95-130: air 0.030 + 0.3 * acc, moving (> 140 u/s) 0.030 + 0.07 * acc,
@@ -196,6 +210,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_COLTPYTHON, &kColtPython },
 	{ WEAPON_AWP, &kAWP },
 	{ WEAPON_M3, &kM3 },
+	{ WEAPON_XM1014, &kXM1014 },
 	{ WEAPON_FAMASG2, &kFamasG2 },
 	{ WEAPON_AUGA2, &kAugA2 },
 	{ WEAPON_AR10, &kAR10 },

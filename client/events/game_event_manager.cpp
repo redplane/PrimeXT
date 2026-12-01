@@ -30,6 +30,7 @@ GNU General Public License for more details.
 #include "awp_fire_event.h"
 #include "scope_zoom_event.h"
 #include "m3_fire_event.h"
+#include "xm1014_fire_event.h"
 #include "firemode_event.h"
 #include "game_event_utils.h"
 #include "weapons/tf_weapon_assets.h"
@@ -43,6 +44,7 @@ CGameEventManager::CGameEventManager()
 	RegisterColtPythonEvents();
 	RegisterAWPEvents();
 	RegisterM3Events();
+	RegisterXM1014Events();
 	RegisterFamasG2Events();
 	RegisterAugA2Events();
 	RegisterAR10Events();
@@ -138,6 +140,14 @@ void CGameEventManager::RegisterM3Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("m3"), [](event_args_s *args) {
 		CM3FireEvent event(args);
+		event.Execute();
+	});
+}
+
+void CGameEventManager::RegisterXM1014Events()
+{
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("xm1014"), [](event_args_s *args) {
+		CXM1014FireEvent event(args);
 		event.Execute();
 	});
 }

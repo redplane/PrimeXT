@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
 #include "weapons/m3.h"
+#include "weapons/xm1014.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
@@ -34,6 +35,7 @@ constexpr Row kRows[] = {
 	{ WEAPON_COLTPYTHON, COLTPYTHON_DEFAULT_CARRY },
 	{ WEAPON_AWP, AWP_DEFAULT_CARRY },
 	{ WEAPON_M3, M3_DEFAULT_CARRY },
+	{ WEAPON_XM1014, XM1014_DEFAULT_CARRY },
 	{ WEAPON_FAMASG2, FAMASG2_DEFAULT_CARRY },
 	{ WEAPON_AUGA2, AUGA2_DEFAULT_CARRY },
 	{ WEAPON_AR10, AR10_DEFAULT_CARRY },

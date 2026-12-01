@@ -23,6 +23,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
 #include "weapons/m3.h"
+#include "weapons/xm1014.h"
+#include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
@@ -825,7 +827,7 @@ static void TestFamasG2( void )
 	Check( f && !strcmp( f->classname, "weapon_famasg2" ) && !strcmp( tf_armoury::ModelFor( *f ), FAMASG2_P_MODEL) && !strcmp( f->csName, "FAMAS" ), "armoury: Find( 20 ) -> weapon_famasg2, its p_ model, FAMAS" );
 	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
 	Check( r == e && Find( 19 ) == NULL && Find( 30 ) == NULL, "armoury: item 20 links to the registry row; 19 and 30 stay unmapped" );	// P12s (approved, D 8.1 row 4): item 21 is the AR-10 (checked in TestAR10)
-	Check( tf_armoury::Count() == 10 && tf_armoury::At( 4 ).item == 20 && kQuantity == 1, "armoury: item 20 keeps index 4; quantity 1 (the count key is ignored)" );	// P12r / P12s (approved, D 8.1 row 4): items 7 and 21 are appended
+	Check( tf_armoury::Count() == 11 && tf_armoury::At( 4 ).item == 20 && kQuantity == 1, "armoury: item 20 keeps index 4; quantity 1 (the count key is ignored)" );	// P12r / P12s (approved, D 8.1 row 4): items 7 and 21 are appended
 	const int kPrimary = (int)tf_loadout::Slot::Primary;
 	Check( Decide( 1, kPrimary, false, 0, false ) == TouchResult::TakeWeapon, "armoury FAMAS: primary free -> TakeWeapon" );
 	Check( Decide( 1, kPrimary, true, 0, false ) == TouchResult::TakeAmmo, "armoury FAMAS: FAMAS held -> TakeAmmo" );
@@ -1763,6 +1765,46 @@ static void TestM3Data( void )
 	Check( Find( "weapon_m3" ) == NULL && Find( "ammo_12gauge" ) == NULL && Find( "ammo_buckshot" ) != NULL, "map filter: weapon_m3 and ammo_12gauge pass, ammo_buckshot stays blocked" );
 }
 
+// ---- P14l: the XM1014 semi-automatic shotgun ----
+
+static void TestXM1014( void )
+{
+	using namespace tf_carry;
+	using namespace tf_ballistics;
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "xm1014" );
+	Check( e && e->weaponId == 25 && WEAPON_XM1014 == 25 && e->weaponClass == tf_weapon_registry::WeaponClass::Shotgun && e->lastShotAnim == -1 && XM1014_LAST_SHOT_ANIM == -1
+		&& !strcmp( e->playerModel, XM1014_P_MODEL ) && Near( e->weightKg, 4.1f ) && tf_weapon_registry::Resolve( "weapon_xm1014" ) == e && tf_weapon_registry::FindById( 25 ) == e,
+		"registry: xm1014 / weapon_xm1014 -> the XM1014 row (id 25, Shotgun, p_ model, 4.1 kg, no last-shot sequence)" );
+	Check( e && tf_trigger::IsValidDef( e->triggerModes ) && e->triggerModes.supported == tf_trigger::kSemi && XM1014_TRIGGER_MODES.supported == tf_trigger::kSemi, "XM1014: Semi only" );
+	Check( !strcmp( XM1014_P_MODEL, "models/weapons/xm1014/p_xm1014.mdl" ) && !strcmp( TF_WEAPON_MODEL( "xm1014", "v" ), "models/weapons/xm1014/v_xm1014.mdl" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( "xm1014" ), "weapons/xm1014/xm1014.wav" ) && !strcmp( TF_WEAPON_SOUND( "xm1014", "dryfire" ), "weapons/xm1014/dryfire_xm1014.wav" ),
+		"XM1014 asset path macros expand as the convention (v_ and p_ only, no w_)" );
+	Check( XM1014_MAX_CLIP == 7 && XM1014_DEFAULT_GIVE == 7 && XM1014_PELLETS == 6 && Near( XM1014_CYCLE_TIME, 0.25f ) && Near( XM1014_CONE, 0.0725f ) && !XM1014_CHAMBER
+		&& XM1014_EJECTS_SHELLS && !strcmp( XM1014_AMMO, "12gauge" ), "XM1014 constants: 7 rounds, 6 pellets, 0.25 s, cone 0.0725, no chamber, ejects, 12gauge" );
+	Check( XM1014_IDLE == 0 && XM1014_SHOOT1 == 1 && XM1014_SHOOT2 == 2 && XM1014_INSERT == 3 && XM1014_AFTER_RELOAD == 4 && XM1014_START_RELOAD == 5 && XM1014_DRAW == 6,
+		"xm1014_e matches the model's sequence order" );
+
+	const tf_ammo::AmmoType *a = tf_ammo::ByName( XM1014_AMMO );
+	Check( a && DefaultCarryFor( WEAPON_XM1014 ) == 32 && DefaultCarryFor( WEAPON_XM1014 ) <= a->maxCarry, "XM1014: DefaultCarry 32 <= the 12gauge carry limit" );
+	Grant g = ForNewWeapon( XM1014_MAX_CLIP, DefaultCarryFor( WEAPON_XM1014 ), 0, 64 );
+	Check( g.loaded == 7 && g.reserveAdded == 32, "ForNewWeapon XM1014: 7 + 32" );
+
+	const BulletDef *d = GetBulletDef( BULLET_PLAYER_12GAUGE_XM1014 ), *m = GetBulletDef( BULLET_PLAYER_12GAUGE );
+	Check( d && m && d->baseDamage == 12 && d->baseDamage < m->baseDamage && d->falloff == Falloff::Linear && Near( d->fullDamageDistance, 590.0f ) && Near( d->minDamageDistance, 1969.0f )
+		&& d->minDamage == 1 && Near( d->maxDistance, 3000.0f ), "GetBulletDef XM1014 -> 12 (below the M3's 15) / Linear / 590 / 1969 / 1 / 3000" );
+	Check( d && DamageAtDistance( *d, 0 ) == 12 && DamageAtDistance( *d, 590 ) == 12 && DamageAtDistance( *d, 1969 ) == 1 && DamageAtDistance( *d, 3000 ) == 1
+		&& DamageAtDistance( *d, 3000.5f ) == 0 && DamageAtDistance( *d, 5000 ) == 0, "XM1014 damage: 12 at 0 and 590 u, 1 at 1969 and 3000 u, 0 beyond" );
+	bool mono = d != NULL;
+	for( float u = 0.0f; d && u < 3000.0f; u += 10.0f )
+		mono = mono && DamageAtDistance( *d, u + 10.0f ) <= DamageAtDistance( *d, u ) && DamageAtDistance( *d, u ) <= 12 && DamageAtDistance( *d, u ) >= 1;
+	Check( mono, "XM1014 damage: never increases with distance, between 1 and 12 inside 3000 u" );
+
+	const tf_armoury::ItemMap *it = tf_armoury::Find( 12 );
+	Check( it && !strcmp( it->classname, "weapon_xm1014" ) && !strcmp( tf_armoury::ModelFor( *it ), XM1014_P_MODEL ) && tf_armoury::At( 9 ).item == 9, "armoury: item 12 -> weapon_xm1014, the p_ model; At( 9 ) is still item 9" );
+	Check( tf_occlusion::MuzzleFlashType( WEAPON_XM1014 ) == tf_occlusion::MuzzleFlashType( WEAPON_M3 ) && tf_occlusion::MuzzleFlashType( WEAPON_XM1014 ) == 50, "muzzle flash: the XM1014 uses the shotgun flash (50)" );
+	Check( Near( tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( XM1014_WEIGHT_KG )), tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( 4.1f )), 0.01f ), "speed: 4.1 kg weight" );
+}
+
 static void TestM3Damage( void )
 {
 	const tf_ballistics::BulletDef *d = tf_ballistics::GetBulletDef( BULLET_PLAYER_12GAUGE );
@@ -1949,11 +1991,11 @@ static void TestArmoury( void )
 		"Find: world models are the weapons' own p_ models (P13p)" );
 	bool others = true;
 	for( int i = -1; i <= 40; i++ )
-		if( i != 0 && i != 2 && i != 9 && i != 10 && i != 11 && i != 25 && i != 29 && i != 20 && i != 7 && i != 21 && Find( i ))	/* P13b (approved, D 8.1 row 3): item 0 is the MP7 */	/* P12o-B: item 20 is the FAMAS (the same row-7 change; not listed in D 8.1, flagged in the PR) */
+		if( i != 0 && i != 2 && i != 9 && i != 10 && i != 11 && i != 12 && i != 25 && i != 29 && i != 20 && i != 7 && i != 21 && Find( i ))	/* P13b (approved, D 8.1 row 3): item 0 is the MP7 */	/* P12o-B: item 20 is the FAMAS (the same row-7 change; not listed in D 8.1, flagged in the PR) */
 			others = false;
 	Check( others && !Find( 99 ) && !Find( 14 ) && !Find( 15 ) && !Find( 16 ) && !Find( 17 ) && !Find( 18 ) && !Find( 19 ),
 		"Find: every other value -1..40 and 99 (CS weapons, grenades, armour, shield) -> nullptr" );
-	Check( tf_armoury::Count() == 10 && tf_armoury::At( 0 ).item == 10 && tf_armoury::At( 3 ).item == 29 && tf_armoury::At( 4 ).item == 20 && tf_armoury::At( 5 ).item == 7 && tf_armoury::At( 6 ).item == 21 && tf_armoury::At( 7 ).item == 0 && tf_armoury::At( 8 ).item == 2 && tf_armoury::At( 9 ).item == 9, "Count 10, At( 4 ) is item 20, At( 5 ) is item 7, At( 6 ) is item 21, At( 7 ) is item 0, At( 8 ) is item 2, At( 9 ) is item 9" );	// P13b / P13c / P13d (approved, D 8.1 row 4)	// P12s (approved, D 8.1 row 5); P12r (approved, D 8.1 row 5)	// P12o-B (approved, D 8.1 row 7)
+	Check( tf_armoury::Count() == 11 && tf_armoury::At( 0 ).item == 10 && tf_armoury::At( 3 ).item == 29 && tf_armoury::At( 4 ).item == 20 && tf_armoury::At( 5 ).item == 7 && tf_armoury::At( 6 ).item == 21 && tf_armoury::At( 7 ).item == 0 && tf_armoury::At( 8 ).item == 2 && tf_armoury::At( 9 ).item == 9, "Count 11, At( 4 ) is item 20, At( 5 ) is item 7, At( 6 ) is item 21, At( 7 ) is item 0, At( 8 ) is item 2, At( 9 ) is item 9" );	// P13b / P13c / P13d (approved, D 8.1 row 4)	// P12s (approved, D 8.1 row 5); P12r (approved, D 8.1 row 5)	// P12o-B (approved, D 8.1 row 7)
 	const tf_weapon_registry::WeaponEntry *ra = tf_weapon_registry::FindByClassname( a->classname ), *rm = tf_weapon_registry::FindByClassname( m->classname ),
 		*ru = tf_weapon_registry::FindByClassname( u->classname ), *rc = tf_weapon_registry::FindByClassname( c->classname );
 	Check( ra && ra->weaponId == 18 && rm && rm->weaponId == 21 && ru && ru->weaponId == 16 && rc && rc->weaponId == 26,
@@ -2137,7 +2179,8 @@ static void TestBackModelSingleSource( void )
 	CMP7WeaponContext mp7( L() );
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr };
+	CXM1014WeaponContext xm( L() );
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P13m source: one context per registry weapon (a new weapon must be added here)" );
 	bool rows = true, same = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
@@ -2891,6 +2934,7 @@ static void WeaponsSelfTest_f( void )
 	TestDefaultCarry();
 	TestM3Data();
 	TestM3Damage();
+	TestXM1014();
 	TestPelletSeeds();
 	TestShotgunReload();
 	TestArmoury();

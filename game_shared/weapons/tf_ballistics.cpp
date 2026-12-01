@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 
 #include "weapons/tf_ballistics.h"
+#include "weapons/xm1014.h"
 #include "item_info.h"
 #include <math.h>
 
@@ -40,6 +41,8 @@ const BulletDef kDefs[] = {
 	// Dragunov (P13d, [human] "damage should be the same as g3sg1"): [RGD] weapons.h:1015-1016 G3SG1_DAMAGE 80, G3SG1_RANGE_MODIFER 0.98, wpn_g3sg1.cpp:168 distance 8192 (penetration 3 is not modelled)
 	{ BULLET_PLAYER_762NATO_DRAGUNOV, 80, 0.98f, 8192.0f, "Dragunov 7.62" },
 	{ BULLET_PLAYER_12GAUGE, 15, 1.0f, 3000.0f, "M3 12-gauge pellet", Falloff::Linear, 590.0f, 1969.0f, 1 },
+	// XM1014 12-gauge pellet (P14l, human Q6): floor( 0.8 x the M3 pellet damage ) = 12, the M3 curve (12 up to 15 m, linear to 1 HP at 50 m, 1 HP to 3000 u, nothing beyond)
+	{ BULLET_PLAYER_12GAUGE_XM1014, XM1014_PELLET_DAMAGE, 1.0f, XM1014_DISTANCE, "XM1014 12-gauge pellet", Falloff::Linear, XM1014_FULL_DAMAGE_DISTANCE, XM1014_MIN_DAMAGE_DISTANCE, XM1014_MIN_PELLET_DAMAGE },
 };
 }
 
