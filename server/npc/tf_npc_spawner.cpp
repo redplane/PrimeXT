@@ -390,13 +390,20 @@ void Anim_f( void )
 		ALERT( at_console, "usage: tf_npc_anim <sequence name> [freeze]\n" );
 		return;
 	}
-	const bool freeze = CMD_ARGC() > 2;
+	const bool loop = CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "loop" );		// loop [rate]: the sequence plays in place at that playback rate (default 1)
+	const float rate = CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 1.0f;
+	const bool freeze = CMD_ARGC() > 2 && !loop;
 	CBaseEntity *e = nullptr;
 	while(( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != nullptr )
 	{
 		CNpcHuman *npc = dynamic_cast<CNpcHuman *>( e );
 		if( !npc ) continue;
 		npc->SetSequenceByName( (char *)name );
+		if( loop )
+		{
+			npc->pev->framerate = rate;
+			npc->SetNextThink( 1000.0f );
+		}
 		if( freeze )
 		{
 			npc->pev->framerate = 0.0f;

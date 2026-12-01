@@ -1307,6 +1307,23 @@ void CNpcHuman::PrescheduleThink( void )
 			pev->sequence, pev->frame, pev->framerate, m_flGroundSpeed, m_flTfSpeed, m_fSequenceLoops ? 1 : 0 );
 	}
 
+	if( tf_npc_spawner::DebugLevel() >= 1 && now >= m_flTfGroundLog && pev->deadflag == DEAD_NO )
+	{
+		// P14f: how far the NPC origin (its feet) is above the floor straight below it (test build log, every 0.5 s)
+		m_flTfGroundLog = now + 0.5f;
+		TraceResult trg;
+		UTIL_TraceLine( GetAbsOrigin() + Vector( 0, 0, 8 ), GetAbsOrigin() - Vector( 0, 0, 256 ), ignore_monsters, edict(), &trg );
+		float lowFoot = 9999.0f;		// the lowest of the four foot bones (massn.mdl: L foot 4, L toe 5, R foot 8, R toe 9) above the floor under the NPC
+		for( int bone : { 4, 5, 8, 9 } )
+		{
+			Vector bo, ba;
+			GetBonePosition( bone, bo, ba );
+			if( bo.z - trg.vecEndPos.z < lowFoot )
+				lowFoot = bo.z - trg.vecEndPos.z;
+		}
+		ALERT( at_console, "TFNPC ground idx=%d t=%.1f lowfoot=%.1f gap=%.1f originz=%.1f floorz=%.1f absminz=%.1f minsz=%.1f onground=%d speed=%.0f act=%d seq=%d\n", entindex(), now, lowFoot, GetAbsOrigin().z - trg.vecEndPos.z, GetAbsOrigin().z, trg.vecEndPos.z,
+			pev->absmin.z, pev->mins.z, FBitSet( pev->flags, FL_ONGROUND ) ? 1 : 0, m_flTfSpeed, (int)m_Activity, pev->sequence );
+	}
 	if( now - m_flTfLastShotTime > 0.15f )
 		pev->effects &= ~EF_MUZZLEFLASH;			// the muzzle light is one flash per shot
 	if( !HasConditions( bits_COND_SEE_ENEMY ))

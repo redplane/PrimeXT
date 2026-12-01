@@ -812,5 +812,5 @@ fills the same `Inputs`.
   `tf_npc_defend_radius` (512), `tf_npc_hunt_after` (20), `tf_npc_sniper_sight` (4096, 500 to 8192: the sight range of the sniper weapons only).
 - **Test build only (P14e).** `tf_npc_mission <index|all|nearest> <mask|names> [radius=<u>] [after=<s>]` (re-anchors the NPC where it stands and restarts the contact timer), `tf_npc_spawn ... mission=<mask|names>`,
   `tf_npc_show_mission 1` (rings for the area and the leash, a line from a hunter to its target, to the host), `tf_npc_info` fields `mission= idlegoal= target= anchor= r= since=`, `tf_npc_debug 1` lines
-  `TFNPC mission`, `TFNPC hunt`, `TFNPC return`, `TFNPC hitplayer t=` and the client
+  `TFNPC mission`, `TFNPC hunt`, `TFNPC return`, `TFNPC hitplayer t=` and `TFNPC ground` (every 0.5 s: the NPC origin above the floor below it, and the lowest foot bone above that floor), `tf_npc_anim <sequence> loop [rate]`, and the client
   `tf_npc_selftest` groups `TestMissionParse`, `TestIdleGoal`, `TestArea`, `TestHuntTarget`, `TestMissionTypeRow`.
