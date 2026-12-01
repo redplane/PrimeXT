@@ -110,7 +110,7 @@ void CP90WeaponContext::PrimaryAttack()
 	// shoot1..3 at random. Seeded by the clip count (networked, equal on both sides) and not by the command seed: a held Full-Auto round can run in a
 	// different command on the client and the server (TFANIMSYNC, as the FAMAS)
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	const int anim = P90_SHOOT1 + m_pLayer->GetRandomInt( 0x9E3779B1u * (uint32_t)( m_iClip + 1 ), 0, 2 );
+	const int anim = tf_shoot_anim::ChooseShootAnim( PlaysLastShotAnim(), LastShotAnim(), P90_SHOOT1 + m_pLayer->GetRandomInt( 0x9E3779B1u * (uint32_t)( m_iClip + 1 ), 0, 2 ) );
 	SendShootAnim( anim );	// P12i: also moves the reload block to the end of this animation
 
 #ifndef CLIENT_DLL
@@ -170,6 +170,9 @@ void CP90WeaponContext::Reload()
 void CP90WeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
+
+	if( HoldsLastShotPose())	// P14i: the last-shot pose stays until reload or switch
+		return;
 
 	if( m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting()))
 		return;

@@ -181,7 +181,7 @@ void CAWPWeaponContext::PrimaryAttack()
 #endif
 
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	const int anim = AWP_SHOOT1 + m_pLayer->GetRandomInt( seed, 0, 2 );
+	const int anim = tf_shoot_anim::ChooseShootAnim( PlaysLastShotAnim(), LastShotAnim(), AWP_SHOOT1 + m_pLayer->GetRandomInt( seed, 0, 2 ) );
 	SendShootAnim( anim );	// P12i: also starts the reload block for the length of this animation
 
 #ifndef CLIENT_DLL
@@ -247,6 +247,9 @@ void CAWPWeaponContext::Reload()
 void CAWPWeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
+
+	if( HoldsLastShotPose())	// P14i: the last-shot pose stays until reload or switch
+		return;
 
 	if( m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting()))
 		return;

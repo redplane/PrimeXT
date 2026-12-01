@@ -30,4 +30,45 @@ inline float SequenceLength( const studiohdr_t *hdr, int seq )
 	return FrameLength( desc->numframes, desc->fps );
 }
 static_assert( sizeof( mstudioseqdesc_t ) == 176, "P12i: a v10 sequence description is 176 bytes" );
+
+constexpr int kNoSequence = -1;
+
+inline char LowerAscii( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }
+
+// P14i: the index of the sequence labelled `label` (case-insensitive, exact), kNoSequence for a null header, a wrong ident, a null label or no match
+inline int FindSequenceByLabel( const studiohdr_t *hdr, const char *label )
+{
+	if( !hdr || !label || hdr->ident != IDSTUDIOHEADER || hdr->numseq <= 0 || hdr->seqindex <= 0 )
+		return kNoSequence;
+	const mstudioseqdesc_t *desc = (const mstudioseqdesc_t *)( (const char *)hdr + hdr->seqindex );
+	for( int i = 0; i < hdr->numseq; i++ )
+	{
+		const char *a = desc[i].label;
+		const char *b = label;
+		while( *a && *b && LowerAscii( *a ) == LowerAscii( *b ))
+		{
+			a++;
+			b++;
+		}
+		if( !*a && !*b )
+			return i;
+	}
+	return kNoSequence;
+}
+
+// P14i: the model's last-shot sequence by name; the first name of the list that exists wins. kNoSequence when the model has none.
+inline int FindLastShotSequence( const studiohdr_t *hdr )
+{
+	static const char *const kNames[] = { "shoot_empty", "shootempty", "shoot_last", "shootlast", "fire_empty", "fire_last", "lastshot", "shoot_lastround" };
+	for( const char *name : kNames )
+	{
+		const int seq = FindSequenceByLabel( hdr, name );
+		if( seq >= 0 )
+			return seq;
+	}
+	return kNoSequence;
+}
+
+// P14i: the animation of a shot: the last-shot sequence on the round that empties the magazine (when the weapon has one), else the normal pick
+constexpr int ChooseShootAnim( bool lastShot, int lastShotAnim, int normalAnim ) { return ( lastShot && lastShotAnim >= 0 ) ? lastShotAnim : normalAnim; }
 }

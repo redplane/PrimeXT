@@ -178,6 +178,16 @@ float TF_ClientSequenceLength(int modelIndex, int seq)
 	return tf_shoot_anim::SequenceLength( (const studiohdr_t *)IEngineStudio.Mod_Extradata( mod ), seq );
 }
 
+const studiohdr_t *TF_ClientStudioHeader(int modelIndex)
+{
+	if( modelIndex <= 0 )
+		return nullptr;
+	model_t *mod = IEngineStudio.GetModelByIndex( modelIndex );
+	if( !mod || mod->type != mod_studio )
+		return nullptr;
+	return (const studiohdr_t *)IEngineStudio.Mod_Extradata( mod );
+}
+
 float CClientWeaponLayerImpl::GetViewModelSequenceLength(int seq)
 {
 	return TF_ClientSequenceLength( m_playerState.viewmodel, seq );

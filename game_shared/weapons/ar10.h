@@ -62,6 +62,7 @@ enum ar10_e
 	AR10_RELOAD,
 	AR10_DRAW
 };
+#define AR10_LAST_SHOT_ANIM	-1	// P14i: the v_ model's last-shot sequence, -1 = none (the normal shoot animation plays)
 
 namespace ar10
 {

@@ -57,6 +57,7 @@ enum auga2_e
 	AUGA2_SHOOT2,
 	AUGA2_SHOOT3
 };
+#define AUGA2_LAST_SHOT_ANIM	-1	// P14i: the v_ model's last-shot sequence, -1 = none (the normal shoot animation plays)
 
 namespace auga2
 {

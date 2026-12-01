@@ -155,6 +155,10 @@ public:
 	void SendShootAnim( int iAnim, int body = 0 );	// SendWeaponAnim + the end of the animation; real shots only (a dry click blocks nothing)
 	float ShootAnimLength( int iAnim, bool *fromModel = nullptr );	// the model's length of the sequence, else FallbackShootAnimLength
 	virtual float FallbackShootAnimLength( int iAnim ) const { return 0.0f; }	// a weapon with no shoot animation blocks nothing
+	// P14i: the last-shot rule. The registry row names the v_ model's last-shot sequence (-1 = none: the normal shoot animation plays)
+	int LastShotAnim() const;		// the registry row of m_iId, else -1
+	bool PlaysLastShotAnim() const { return m_iClip == 0 && LastShotAnim() >= 0; }	// call after the round was taken from the magazine
+	bool HoldsLastShotPose() const { return m_iClip == 0 && LastShotAnim() >= 0; }	// WeaponIdle returns: the last frame stays until reload or switch
 	void CancelQueuedReload( const char *reason );	// clears the queue (logs "cancel" when one was set)
 	const char *WeaponLogName() const;		// the registry code for the id, else "id<N>"
 	void ReloadQLog( const char *what, const char *detail = "" );	// a TFRELOADQ line (developer 2)

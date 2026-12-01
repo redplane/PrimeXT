@@ -102,7 +102,7 @@ void CAR10WeaponContext::PrimaryAttack()
 #endif
 
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	const int anim = AR10_SHOOT1 + m_pLayer->GetRandomInt( seed, 0, 1 );	// [CSC] event_sg550.cpp: shoot1-2 at random
+	const int anim = tf_shoot_anim::ChooseShootAnim( PlaysLastShotAnim(), LastShotAnim(), AR10_SHOOT1 + m_pLayer->GetRandomInt( seed, 0, 1 ) );	// [CSC] event_sg550.cpp: shoot1-2 at random
 	SendShootAnim( anim );	// P12i: also moves the reload block to the end of this animation
 
 #ifndef CLIENT_DLL
@@ -167,6 +167,9 @@ void CAR10WeaponContext::Reload()
 void CAR10WeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
+
+	if( HoldsLastShotPose())	// P14i: the last-shot pose stays until reload or switch
+		return;
 
 	if( m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting()))
 		return;

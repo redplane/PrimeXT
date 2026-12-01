@@ -99,7 +99,7 @@ void CFamasG2WeaponContext::FireRound( bool first )
 	// command seed: a held Full-Auto round or a burst round can run in a different command on the client and the server, and the two seeds would then
 	// pick different animations (TFANIMSYNC). Each round has its own clip count, so the sequence still looks random.
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	const int anim = FAMASG2_SHOOT1 + m_pLayer->GetRandomInt( 0x9E3779B1u * (uint32_t)( m_iClip + 1 ), 0, 2 );
+	const int anim = tf_shoot_anim::ChooseShootAnim( PlaysLastShotAnim(), LastShotAnim(), FAMASG2_SHOOT1 + m_pLayer->GetRandomInt( 0x9E3779B1u * (uint32_t)( m_iClip + 1 ), 0, 2 ) );
 	SendShootAnim( anim );	// P12i: also moves the reload block to the end of this animation
 
 #ifndef CLIENT_DLL
@@ -198,6 +198,9 @@ void CFamasG2WeaponContext::Reload()
 void CFamasG2WeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
+
+	if( HoldsLastShotPose())	// P14i: the last-shot pose stays until reload or switch
+		return;
 
 	if( m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting()))
 		return;

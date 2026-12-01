@@ -2062,6 +2062,244 @@ void TestDragunovModelLength( void )
 	Check( ok, name );
 }
 
+// =====================================================================================================================
+// P14i: the last round plays the v_ model's last-shot animation (one rule in the weapon base, declared per weapon in the registry)
+// =====================================================================================================================
+// a synthetic studio header: a header, then `n` sequence descriptions with the given labels
+struct SynthHeader
+{
+	std::vector<char> buf;
+	SynthHeader( const char *const *labels, int n ) : buf( sizeof( studiohdr_t ) + sizeof( mstudioseqdesc_t ) * ( n > 0 ? n : 1 ), 0 )
+	{
+		studiohdr_t *h = (studiohdr_t *)buf.data();
+		h->ident = IDSTUDIOHEADER;
+		h->numseq = n;
+		h->seqindex = (int)sizeof( studiohdr_t );
+		mstudioseqdesc_t *d = (mstudioseqdesc_t *)( buf.data() + sizeof( studiohdr_t ));
+		for( int i = 0; i < n; i++ )
+			strncpy_s( d[i].label, sizeof( d[i].label ), labels[i], _TRUNCATE );
+	}
+	studiohdr_t *H() { return (studiohdr_t *)buf.data(); }
+};
+
+void TestLastShotLookup( void )
+{
+	using namespace tf_shoot_anim;
+	const char *const a[] = { "idle", "Shoot_Empty", "reload" };
+	SynthHeader sa( a, 3 );
+	Check( FindSequenceByLabel( nullptr, "idle" ) == -1 && FindLastShotSequence( nullptr ) == -1, "last shot lookup: a null header finds nothing" );
+	Check( FindSequenceByLabel( sa.H(), nullptr ) == -1, "last shot lookup: a null label finds nothing" );
+	{
+		SynthHeader bad( a, 3 );
+		bad.H()->ident = 0;
+		Check( FindSequenceByLabel( bad.H(), "idle" ) == -1 && FindLastShotSequence( bad.H() ) == -1, "last shot lookup: a wrong ident finds nothing" );
+	}
+	{
+		SynthHeader none( a, 0 );
+		Check( FindSequenceByLabel( none.H(), "idle" ) == -1 && FindLastShotSequence( none.H() ) == -1, "last shot lookup: a header with no sequences finds nothing" );
+	}
+	Check( FindSequenceByLabel( sa.H(), "idle" ) == 0 && FindSequenceByLabel( sa.H(), "SHOOT_EMPTY" ) == 1 && FindSequenceByLabel( sa.H(), "reload" ) == 2, "last shot lookup: exact and case-insensitive label match" );
+	Check( FindSequenceByLabel( sa.H(), "shoot" ) == -1 && FindSequenceByLabel( sa.H(), "shoot_empty2" ) == -1 && FindSequenceByLabel( sa.H(), "" ) == -1, "last shot lookup: a prefix, a longer name and an empty label do not match" );
+	Check( FindLastShotSequence( sa.H() ) == 1, "last shot lookup: Shoot_Empty (mixed case) is the last-shot sequence" );
+	const char *const names[] = { "ShootEmpty", "Shoot_Last", "ShootLast", "Fire_Empty", "Fire_Last", "LastShot", "Shoot_LastRound" };
+	bool allNames = true;
+	for( const char *n : names )
+	{
+		const char *const l[] = { "idle", "reload", n };
+		SynthHeader h( l, 3 );
+		allNames = allNames && FindLastShotSequence( h.H() ) == 2;
+	}
+	Check( allNames, "last shot lookup: shootempty, shoot_last, shootlast, fire_empty, fire_last, lastshot and shoot_lastround are all found" );
+	{
+		const char *const l[] = { "fire_last", "idle", "shoot_empty" };	// both exist: the name earlier in the list wins, not the earlier sequence
+		SynthHeader h( l, 3 );
+		Check( FindLastShotSequence( h.H() ) == 2, "last shot lookup: two candidates, the earlier name of the list (shoot_empty) wins" );
+	}
+	{
+		const char *const l[] = { "idle", "reload_empty", "fire1", "fire2", "deploy" };	// the FAMAS: reload_empty is a reload
+		SynthHeader h( l, 5 );
+		Check( FindLastShotSequence( h.H() ) == -1, "last shot lookup: a model with only reload_empty has no last-shot sequence" );
+	}
+	Check( ChooseShootAnim( true, 4, 2 ) == 4 && ChooseShootAnim( true, -1, 2 ) == 2 && ChooseShootAnim( false, 4, 2 ) == 2 && ChooseShootAnim( false, -1, 2 ) == 2,
+		"ChooseShootAnim: the last-shot sequence only on the last round of a weapon that has one" );
+}
+
+void TestLastShotRegistry( void )
+{
+	const struct { int id; int expect; const char *what; } rows[] = {
+		{ WEAPON_HKUSP, 4, "HK USP" }, { WEAPON_COLTPYTHON, 3, "Colt Python" }, { WEAPON_AWP, -1, "AWP" }, { WEAPON_M3, -1, "M3" }, { WEAPON_FAMASG2, -1, "FAMAS G2" },
+		{ WEAPON_AUGA2, -1, "AUG A2" }, { WEAPON_AR10, -1, "AR-10" }, { WEAPON_MP7, -1, "MP7" }, { WEAPON_P90, -1, "P90" }, { WEAPON_DRAGUNOV, -1, "Dragunov" },
+	};
+	bool ok = true;
+	for( const auto &r : rows )
+	{
+		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( r.id );
+		const bool good = e && e->lastShotAnim == r.expect;
+		if( !good )
+			gEngfuncs.Con_Printf( "  last-shot registry mismatch: %s\n", r.what );
+		ok = ok && good;
+	}
+	Check( ok && tf_weapon_registry::Count() == 10, "last shot registry: USP 4 (shoot_empty), Colt 3 (shoot_empty), the other eight -1 (no last-shot sequence)" );
+	Check( HKUSP_LAST_SHOT_ANIM == HKUSP_SHOOT_EMPTY && COLTPYTHON_LAST_SHOT_ANIM == COLTPYTHON_SHOOT_EMPTY, "last shot registry: the USP and Colt constants are their existing shoot_empty enum values" );
+	{
+		State st = State();
+		CTestWeapon noRow( st, kAllModes, 0.1f, 0.1f );
+		noRow.m_iClip = 0;
+		Check( noRow.LastShotAnim() == -1 && !noRow.PlaysLastShotAnim() && !noRow.HoldsLastShotPose(), "last shot rule: a weapon id with no registry row has none (-1), never holds a pose" );
+	}
+	// a declared sequence must exist in the installed model
+	bool inRange = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		char path[128];
+		sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
+		int idx = 0;
+		gEngfuncs.CL_LoadModel( path, &idx );
+		const studiohdr_t *hdr = TF_ClientStudioHeader( idx );
+		if( !hdr )
+		{
+			gEngfuncs.Con_Printf( "SKIP installed model: %s last-shot sequence in range (dev assets missing, run scripts\\import-dev-assets.bat)\n", e.code );
+			continue;
+		}
+		inRange = inRange && e.lastShotAnim < hdr->numseq;
+	}
+	Check( inRange, "last shot registry: every declared last-shot sequence is inside its installed model's sequence count" );
+}
+
+void TestLastShotInstalledModels( void )
+{
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		char path[128];
+		sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
+		int idx = 0;
+		gEngfuncs.CL_LoadModel( path, &idx );
+		const studiohdr_t *hdr = TF_ClientStudioHeader( idx );
+		if( !hdr )
+		{
+			gEngfuncs.Con_Printf( "SKIP installed model: %s last-shot sequence (dev assets missing, run scripts\\import-dev-assets.bat)\n", e.code );
+			continue;
+		}
+		const int found = tf_shoot_anim::FindLastShotSequence( hdr );
+		char name[200];
+		sprintf_s( name, sizeof( name ), "installed model: %s v_ model last-shot sequence %d equals the declared last-shot animation %d", e.code, found, e.lastShotAnim );
+		Check( found == e.lastShotAnim, name );
+	}
+}
+
+// one real weapon context on the client layer: press the trigger once per call and watch the animation the weapon sent (State::weaponanim)
+template< class W > struct LastShotSim
+{
+	State state;
+	std::unique_ptr<W> w;
+	float dt;
+	LastShotSim( int clip, int reserve ) : state(), dt( 0.01f )
+	{
+		state.runfuncs = false;
+		state.time = 0.0;
+		state.flags = FL_ONGROUND;
+		state.randomSeed = 4242;
+		w = std::make_unique<W>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w->m_iClip = clip;
+		w->m_iPrimaryAmmoType = 0;
+		state.ammo[0] = reserve;
+	}
+	void Frame( int buttons )
+	{
+		state.buttons = buttons;
+		state.randomSeed += 19;
+		w->TriggerSwitchFrame();
+		if( state.nextAttack <= 0.0f )
+			w->ItemPostFrame();
+		w->m_flNextPrimaryAttack -= dt; if( w->m_flNextPrimaryAttack < -1.0f ) w->m_flNextPrimaryAttack = -1.0f;
+		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
+		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
+		w->m_flShootAnimEnd -= dt; if( w->m_flShootAnimEnd < -0.001f ) w->m_flShootAnimEnd = -0.001f;
+		state.nextAttack -= dt; if( state.nextAttack < -0.001f ) state.nextAttack = -0.001f;
+	}
+	void Run( int frames, int buttons ) { for( int i = 0; i < frames; i++ ) Frame( buttons ); }
+	void Pull() { state.weaponanim = -99; Frame( IN_ATTACK ); Frame( 0 ); }	// one trigger pull, then released
+};
+
+template< class W > void LastShotPistolChecks( int id, int lastSeq, int idleSeq, int shoot1, int shoot2, const char *what )
+{
+	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[id];
+	{
+		State st = State();
+		W probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[id] );
+	}
+	char name[200];
+	LastShotSim<W> s( 2, 0 );	// no reserve: the automatic reload of an empty weapon (tf_reload_gate::AutoReloadDue) must not start, so the held pose can be seen
+	s.Pull();
+	sprintf_s( name, sizeof( name ), "%s last shot: round 1 of 2 plays a normal shoot animation (%d), not the last-shot one", what, s.state.weaponanim );
+	Check( s.w->m_iClip == 1 && s.state.weaponanim >= shoot1 && s.state.weaponanim <= shoot2 && !s.w->HoldsLastShotPose() && !s.w->PlaysLastShotAnim(), name );
+	s.Run( 300, 0 );
+	sprintf_s( name, sizeof( name ), "%s last shot: with rounds left the idle still plays (anim %d)", what, s.state.weaponanim );
+	Check( s.state.weaponanim == idleSeq, name );
+	s.Pull();
+	sprintf_s( name, sizeof( name ), "%s last shot: the round that empties the magazine plays sequence %d (shoot_empty), got %d", what, lastSeq, s.state.weaponanim );
+	Check( s.w->m_iClip == 0 && s.state.weaponanim == lastSeq && s.w->HoldsLastShotPose(), name );
+	s.state.weaponanim = -99;
+	s.Run( 500, 0 );
+	sprintf_s( name, sizeof( name ), "%s last shot: 5 s after the last round no idle was sent, the pose is held (anim %d)", what, s.state.weaponanim );
+	Check( s.state.weaponanim == -99, name );
+	s.state.weaponanim = -99;
+	s.Frame( IN_ATTACK );
+	s.Frame( 0 );
+	Check( s.w->m_iClip == 0 && s.state.weaponanim == -99, "last shot: a dry click on the empty weapon plays no animation" );
+	s.state.weaponanim = -99;
+	s.state.ammo[0] = 60;	// ammo arrives: the reload releases the pose
+	s.Run( 1, IN_RELOAD );
+	s.Run( 600, 0 );
+	sprintf_s( name, sizeof( name ), "%s last shot: after the reload the magazine is refilled and the hold is released (clip %d)", what, s.w->m_iClip );
+	Check( s.w->m_iClip > 1 && !s.w->HoldsLastShotPose(), name );
+	CBaseWeaponContext::ItemInfoArray[id] = saved;
+}
+
+template< class W > void LastShotNoSequenceChecks( int id, int shoot1, int shoot2, int idleSeq, const char *what )
+{
+	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[id];
+	{
+		State st = State();
+		W probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[id] );
+	}
+	LastShotSim<W> s( 1, 60 );
+	s.Pull();
+	char name[200];
+	sprintf_s( name, sizeof( name ), "%s last shot: no last-shot sequence, the last round plays a normal shoot animation (%d)", what, s.state.weaponanim );
+	Check( s.w->m_iClip == 0 && s.state.weaponanim >= shoot1 && s.state.weaponanim <= shoot2 && !s.w->HoldsLastShotPose() && !s.w->PlaysLastShotAnim() && s.w->LastShotAnim() == -1, name );
+	(void)idleSeq;
+	CBaseWeaponContext::ItemInfoArray[id] = saved;
+}
+
+void TestLastShotContext( void )
+{
+	LastShotPistolChecks<CHKUSPWeaponContext>( WEAPON_HKUSP, HKUSP_SHOOT_EMPTY, HKUSP_IDLE, HKUSP_SHOOT1, HKUSP_SHOOT3, "USP" );
+	LastShotPistolChecks<CColtPythonWeaponContext>( WEAPON_COLTPYTHON, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_IDLE1, COLTPYTHON_SHOOT1, COLTPYTHON_SHOOT2, "Colt Python" );
+	LastShotNoSequenceChecks<CAR10WeaponContext>( WEAPON_AR10, AR10_SHOOT1, AR10_SHOOT2, AR10_IDLE, "AR-10" );
+	LastShotNoSequenceChecks<CMP7WeaponContext>( WEAPON_MP7, MP7_SHOOT1, MP7_SHOOT3, MP7_IDLE, "MP7" );
+	LastShotNoSequenceChecks<CP90WeaponContext>( WEAPON_P90, P90_SHOOT1, P90_SHOOT3, P90_IDLE, "P90" );
+	// the MP7 has no last-shot sequence: its idle still runs after the empty round (full-auto weapons idle at clip 0 as before)
+	{
+		ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_MP7];
+		{
+			State st = State();
+			CMP7WeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+			probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_MP7] );
+		}
+		LastShotSim<CMP7WeaponContext> s( 1, 60 );
+		s.Pull();
+		s.state.weaponanim = -99;
+		s.Run( 500, 0 );
+		Check( s.state.weaponanim == MP7_IDLE, "MP7 last shot: no last-shot sequence, the idle still runs after the empty round" );
+		CBaseWeaponContext::ItemInfoArray[WEAPON_MP7] = saved;
+	}
+}
+
 void TestNoClash( void )
 {
 	static_assert( !std::is_same_v< tf_trigger::TriggerMode, tf_accuracy::FireMode >, "P12i: the trigger mode is a different type from the accuracy fire mode" );
@@ -2105,6 +2343,10 @@ void TriggerSelfTest_f( void )
 	TestDragunovContext();
 	TestDragunovModelLength();
 	TestSustainedContext();	// P12u
+	TestLastShotLookup();	// P14i
+	TestLastShotRegistry();
+	TestLastShotInstalledModels();
+	TestLastShotContext();
 	TestNoClash();
 
 	CBaseWeaponContext::ItemInfoArray[kTestId] = saved;

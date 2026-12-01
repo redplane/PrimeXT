@@ -840,3 +840,13 @@ An NPC's corpse is removed `tf_npc_corpse_time` seconds (server setting, both bu
 - **Rules:** `game_shared/npc/tf_npc_corpse.h` (`ClampCorpseTime`, `CorpseRemoveAt`, `CorpseFailsafeDue`; self-test group `TestNpcCorpse`).
 - **Kept:** the weapon the NPC dropped (its own weaponbox rules); a gibbed NPC is removed by the Half-Life code as before.
 - **Save / load:** the state is a plain integer plus `FIELD_TIME` values and `CorpseThink` is a saved function, so a corpse saved 5 s into the count vanishes 10 s after the load.
+
+## Last-shot animation (P14i, tf-base-81)
+
+The round that empties the magazine plays the view model's last-shot sequence, one rule for every weapon (human 2026-12-01: "very important, especially for pistols").
+
+- **Declared once per weapon:** `<W>_LAST_SHOT_ANIM` in the weapon header (the sequence index, `-1` = none) is copied into the registry row (`WeaponEntry::lastShotAnim`). USP 4 and Colt Python 3 (`shoot_empty`); AR-10, AUG A2, AWP, Dragunov, FAMAS G2, M3, MP7 and P90 have no such sequence (`-1`).
+- **The rule** (`CBaseWeaponContext`): `LastShotAnim()` is the row's value (`-1` without a row); `PlaysLastShotAnim()` is `m_iClip == 0 && LastShotAnim() >= 0`, asked after the round was taken; every weapon picks its animation with `tf_shoot_anim::ChooseShootAnim( PlaysLastShotAnim(), LastShotAnim(), <normal pick> )`, so a weapon without one plays its normal (random) shoot animation. The fire event carries the animation, so the predicting client and the server play the same.
+- **Held pose:** `HoldsLastShotPose()` (same condition) makes `WeaponIdle` return: no idle while the magazine is empty. Held until the reload, a switch or a drop. An empty weapon that is redeployed plays its normal draw. An empty weapon with reserve ammo reloads by itself when the animation ends (`tf_reload_gate::AutoReloadDue`, unchanged); with no ammo at all the pose stays.
+- **Adding a weapon:** declare `<W>_LAST_SHOT_ANIM` (the v_ model's last-shot sequence or `-1`). The test build self-test `TestLastShotInstalledModels` compares every registry row with the installed v_ model (`tf_shoot_anim::FindLastShotSequence`: shoot_empty, shootempty, shoot_last, shootlast, fire_empty, fire_last, lastshot, shoot_lastround; first match wins) and fails a weapon that ignores a last-shot sequence its model has.
+- **Log:** the existing `TFANIM shoot w= seq=` line (both builds, client and server) shows the sequence of every round.
