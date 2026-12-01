@@ -115,6 +115,13 @@ void CBaseNpcPlayer::Precache( void )
 void CBaseNpcPlayer::Spawn( void )
 {
 	const tf_npc_player::PlayerNpcType &row = Row();
+	// the engine side of the map keyvalues "model", "health", "max_health" and "team" (entvars fields) is applied before KeyValue is called, so these are read here
+	if( !FStringNull( pev->model ) && FStringNull( m_iszTfModel ) && FStringNull( m_iszTfModelUse ))
+		m_iszTfModel = pev->model;
+	if( !( pev->max_health > 0.0f ) && pev->health > 0.0f )
+		pev->max_health = pev->health;
+	if( !TeamWasSet() && pev->team != 0 )
+		SetTeam( pev->team );		// team 0 cannot be chosen by a map keyvalue (it is the entvars default); -1 and 1 and up can
 	ChooseModel();
 	if( FStringNull( m_iszTfModelUse ))
 	{

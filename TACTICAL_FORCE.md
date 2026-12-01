@@ -1000,6 +1000,14 @@ CBaseMonster
   until it breaks (`BreakReach` 40 u, then the P14g give-up). No flinch (the model's flinch sequences have no activity).
 - **Missions.** `idle` (P14q), `hunt` (P14f, the default) and `patrol` (the P14f Defend mission around its spawn, radius 512 by default, keyvalue `patrol_radius`); the zombie's name table says `patrol` for the Defend bit (`tf_npc_mission::ZombieNames()`).
 - **Map entity** `npc_zombie`: keyvalues `team`, `mission`, `health`, `patrol_radius`, `model` (default `models/npc/zombie/zombie.mdl`; a missing file logs `TFNPC model missing` once and the default is used); in `content/tactical-force/tactical-force-cs.fgd`.
+  `team`, `health`, `max_health` and `model` are entvars keys: the engine side applies them before `KeyValue` runs, so `CBaseNpcPlayer::Spawn` reads `pev->team`, `pev->health` / `max_health` and `pev->model`
+  (team 0 is the entvars default, so a map cannot choose team 0: use -1 or 1 and up).
+- **Walking like a bot.** A waypoint walk of a player-model NPC is its own step (`WalkToward`): the desired direction first, then 25, 50 and 80 degrees to either side, so a wall corner is slid along (the stock monster walk stops at
+  it); a node 18 to 46 u above the feet and close is jumped onto (the waypoint file counts it as walkable); a walk the engine still refuses is learned as a blocked link (`TFNPC blocked`) and avoided for 30 s.
+  The route window always starts at the follower's current node. The Black Ops keeps the stock monster walk.
+- **Corpse rest.** `CNpcBase::SettleCorpse` repeats the rest move (at most 4 passes) until no bone is below the surface under it; a Black Ops never needs a second pass (restafter 0).
+- **Muzzle flash of a player-model NPC.** The shoot sequences of the player model carry the 5001 event on frame 0, which the renderer's frame window never contains for a sequence first drawn after its start: for a non-player
+  entity with a centred hull `StudioClientEvents` fires the frame-0 event once per (re)start of a sequence.
 - **Assets** (dev install only, never committed): `scripts\import-dev-assets.bat` brings `models/npc/zombie/zombie.mdl` and `sound/npc/zombie/*.wav` (13 ZP sounds, 8 knife sounds; env `TF_ZOMBIE_DIR`).
 - **Test build only:** `tf_npc_test_zombies <n>` (default 0: zombies the spawner adds after the Black Ops), `tf_npc_spawn type=<blackops|zombie|devplayer> [weapon-code] [mission=...]`, `tf_dev_npcplayer <fire|reload|crouch|stand> [index|all]`,
   `tf_dev_npc_crouch <0|1>`, `tf_npc_camside <dist> [eye height]`, `tf_npc_server_selftest` (the class tree); the client groups `TestNpcPlayerTypes`, `TestNpcPlayerAnim`, `TestNpcMelee`, `TestNpcFaction`, `TestMissionNames`.

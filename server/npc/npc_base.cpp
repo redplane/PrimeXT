@@ -290,6 +290,17 @@ void CNpcBase::SettleCorpse( bool instant, float dt )
 					pev->velocity = g_vecZero;
 				}
 				restAfter = BodyRestClearance();
+				// P14r: raising the body can bring another bone over a higher step (a stair, a ramp): the move is repeated (at most 4 passes) until no bone is below the surface under it
+				for( int pass = 0; pass < 4 && restAfter < -0.5f && m_flTfFeetDepth > 0.0f; pass++ )		// only a centred-origin body (the Black Ops keeps the single P14o move)
+				{
+					const float rdz2 = tf_npc::CorpseRestMove( restAfter );
+					if( rdz2 == 0.0f )
+						break;
+					UTIL_SetOrigin( this, GetAbsOrigin() - Vector( 0, 0, rdz2 ));
+					pev->velocity = g_vecZero;
+					rdz += rdz2;
+					restAfter = BodyRestClearance();
+				}
 			}
 		}
 		float lowBone = 9999.0f;		// the lowest of all bone origins (a lying body: about the thickness of the body above the floor)
