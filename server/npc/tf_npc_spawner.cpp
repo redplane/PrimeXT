@@ -423,6 +423,32 @@ void SetPos_f( void )
 		}
 }
 
+// tf_npc_camside [dist]: puts the host (noclip) beside the nearest NPC (dead or alive) at floor height, looking at it side-on (evidence aid)
+void CamSide_f( void )
+{
+	edict_t *host = HostEdict();
+	if( !host ) return;
+	const float dist = CMD_ARGC() > 1 ? (float)atof( CMD_ARGV( 1 )) : 90.0f;
+	CBaseEntity *best = nullptr;
+	float bestDist = 1e9f;
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != nullptr )
+	{
+		const float d = ( e->GetAbsOrigin() - host->v.origin ).Length();
+		if( d < bestDist ) { bestDist = d; best = e; }
+	}
+	if( !best ) return;
+	const float yaw = best->GetAbsAngles().y * 3.14159265f / 180.0f;
+	const Vector right( sinf( yaw ), -cosf( yaw ), 0.0f );
+	const Vector at = best->GetAbsOrigin();
+	const Vector pos = at + right * dist + Vector( 0, 0, -20.0f );	// the eye ends 8 u above the NPC origin (its feet)
+	UTIL_SetOrigin( GetClassPtr((CBasePlayer *)&host->v ), pos );
+	host->v.velocity = g_vecZero;
+	host->v.angles = host->v.v_angle = Vector( 0.0f, tf_npc_goto::YawToward( -right.x, -right.y ), 0.0f );
+	host->v.fixangle = 1;
+	ALERT( at_console, "TFNPC camside npc=%.0f %.0f %.0f cam=%.0f %.0f %.0f\n", at.x, at.y, at.z, pos.x, pos.y, pos.z );
+}
+
 void KillAll_f( void )
 {
 	int n = 0;
@@ -720,6 +746,7 @@ void tf_npc_spawner::RegisterCvars( void )
 	CVAR_REGISTER( &tf_npc_show_mission );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_spawn", Spawn_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_killall", KillAll_f );
+	g_engfuncs.pfnAddServerCommand( "tf_npc_camside", CamSide_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_setpos", SetPos_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_info", Info_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_goto", Goto_f );
