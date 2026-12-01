@@ -97,7 +97,7 @@ public:
 
 	void	LoadWeaponSprites( WEAPON* wp );
 	WEAPON	*GetFirstPos( int iSlot );
-	void	SelectSlot( int iSlot, int fAdvance, int iDirection );
+	void	SelectSlot( int iSlot );
 	WEAPON	*GetNextActivePos( int iSlot, int iSlotPos );
 
 	int	HasAmmo( WEAPON *p );

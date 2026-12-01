@@ -108,7 +108,6 @@ public:
 	int Draw( float flTime );
 	void Think( void );
 	void Reset( void );
-	int DrawWList( float flTime );
 	int MsgFunc_CurWeapon( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_WeaponList( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_AmmoPickup( const char *pszName, int iSize, void *pbuf );
@@ -131,6 +130,7 @@ public:
 	void _cdecl UserCmd_Close( void );
 	void _cdecl UserCmd_NextWeapon( void );
 	void _cdecl UserCmd_PrevWeapon( void );
+	const WEAPON *WeaponInHand( void ) const { return m_pWeapon; }	// P14p: the slot key rule needs the weapon in hand
 private:
 	float	m_fFade;
 	WEAPON	*m_pWeapon;

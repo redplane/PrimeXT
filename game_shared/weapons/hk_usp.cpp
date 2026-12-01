@@ -44,7 +44,7 @@ int CHKUSPWeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->iMaxClip = HKUSP_MAX_CLIP;
 	p->iSlot = 1;		// Secondary slot, key 2. [RGD] wpn_usp.cpp iSlot 1 (iPosition is 4 there; 0 here, the only weapon of the slot)
 	p->iPosition = 0;
-	p->iFlags = 0;
+	p->iFlags = ITEM_FLAG_SELECTONEMPTY;
 	p->iId = m_iId;
 	p->iWeight = HKUSP_WEIGHT;
 	return 1;

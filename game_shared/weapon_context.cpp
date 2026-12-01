@@ -293,6 +293,10 @@ bool CBaseWeaponContext :: CanDeploy()
 {
 	BOOL bHasAmmo = 0;
 
+	// P14p (Q3): a weapon flagged ITEM_FLAG_SELECTONEMPTY (every TF weapon) deploys with an empty magazine and no reserve
+	if ( iFlags() & ITEM_FLAG_SELECTONEMPTY )
+		return TRUE;
+
 	if ( !pszAmmo1() )
 	{
 		// this weapon doesn't use ammo, can always deploy.

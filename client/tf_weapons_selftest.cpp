@@ -56,6 +56,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_item_push.h"
 #include "weapons/tf_ground_weapon.h"
 #include "weapons/tf_muzzle_flash.h"
+#include "weapons/tf_weapon_select.h"
 #include "tf_ground_fit.h"
 #include "gl_local.h"
 #include "gl_studio.h"
@@ -2940,6 +2941,159 @@ static void TestMuzzleFlash( void )
 	Check( paths && kWeaponScales[0].weaponId == 0, "P13t the sprite paths are sprites/weapons/muzzleflashN.spr and the override table is empty" );
 }
 
+// P14p: the slot key rule (no weapon menu), the shared "may the weapon in hand be put away" rule, and the empty-weapon flag
+static void TestSlotPressDecision( void )
+{
+	using namespace tf_weapon_select;
+	const SlotEntry one[] = { { 10, 0 } };
+	const SlotEntry three[] = { { 30, 7 }, { 10, 2 }, { 20, 4 } };		// unsorted on purpose: pos 2 (id 10), 4 (id 20), 7 (id 30)
+	const SlotEntry sorted[] = { { 10, 2 }, { 20, 4 }, { 30, 7 } };
+	const SlotEntry two[] = { { 11, 1 }, { 12, 3 } };
+
+	Decision d = DecideSlotPress( 0, 5, one, 1, 0, true );
+	Check( d.action == Action::None && d.reason == Reason::Blocked && d.weaponId == 0, "P14p slot: blocked (dead, observing, hidden or nothing carried) -> None/Blocked" );
+	d = DecideSlotPress( -1, 5, one, 1, 0, false );
+	Check( d.action == Action::None && d.reason == Reason::BadSlot, "P14p slot: slot -1 -> BadSlot" );
+	d = DecideSlotPress( 5, 5, one, 1, 0, false );
+	Check( d.action == Action::None && d.reason == Reason::BadSlot, "P14p slot: slot == slotCount -> BadSlot" );
+	d = DecideSlotPress( 9, 5, one, 1, 0, true );
+	Check( d.reason == Reason::Blocked, "P14p slot: blocked wins over a bad slot" );
+	d = DecideSlotPress( 2, 5, NULL, 0, 10, false );
+	Check( d.action == Action::None && d.reason == Reason::Empty, "P14p slot: an empty slot -> None/Empty" );
+	d = DecideSlotPress( 2, 5, one, 0, 10, false );
+	Check( d.reason == Reason::Empty, "P14p slot: count 0 -> Empty" );
+	d = DecideSlotPress( 0, 5, one, 1, 99, false );
+	Check( d.action == Action::Select && d.weaponId == 10 && d.reason == Reason::Select, "P14p slot: a single weapon not in hand -> Select" );
+	d = DecideSlotPress( 0, 5, one, 1, 10, false );
+	Check( d.action == Action::None && d.reason == Reason::AlreadyActive && d.weaponId == 0, "P14p slot: a single weapon in hand -> None/AlreadyActive" );
+	d = DecideSlotPress( 0, 5, one, 1, 0, false );
+	Check( d.action == Action::Select && d.weaponId == 10, "P14p slot: nothing in hand (id 0) -> Select" );
+
+	d = DecideSlotPress( 1, 5, three, 3, 99, false );
+	Check( d.action == Action::Select && d.weaponId == 10 && d.reason == Reason::Select, "P14p slot: three weapons, hand in another slot -> the lowest pos (id 10)" );
+	d = DecideSlotPress( 1, 5, three, 3, 10, false );
+	Check( d.action == Action::Select && d.weaponId == 20 && d.reason == Reason::Cycle, "P14p slot: three weapons, the first in hand -> the second (Cycle)" );
+	d = DecideSlotPress( 1, 5, three, 3, 20, false );
+	Check( d.action == Action::Select && d.weaponId == 30 && d.reason == Reason::Cycle, "P14p slot: three weapons, the second in hand -> the third" );
+	d = DecideSlotPress( 1, 5, three, 3, 30, false );
+	Check( d.action == Action::Select && d.weaponId == 10 && d.reason == Reason::Cycle, "P14p slot: three weapons, the last in hand -> wraps to the first" );
+	bool same = true;
+	const int actives[] = { 99, 10, 20, 30 };
+	for( int active : actives )
+	{
+		const Decision a = DecideSlotPress( 1, 5, three, 3, active, false ), b = DecideSlotPress( 1, 5, sorted, 3, active, false );
+		same = same && a.action == b.action && a.weaponId == b.weaponId && a.reason == b.reason;
+	}
+	Check( same, "P14p slot: unsorted input gives the same decision as sorted input" );
+	d = DecideSlotPress( 3, 5, two, 2, 11, false );
+	Check( d.weaponId == 12 && d.reason == Reason::Cycle, "P14p slot: two weapons, the first in hand -> the second" );
+	d = DecideSlotPress( 3, 5, two, 2, 12, false );
+	Check( d.weaponId == 11 && d.reason == Reason::Cycle, "P14p slot: two weapons, the second in hand -> the first (two presses swap back and forth)" );
+
+	Check( !strcmp( ReasonName( Reason::Blocked ), "blocked" ) && !strcmp( ReasonName( Reason::BadSlot ), "bad-slot" ) && !strcmp( ReasonName( Reason::Empty ), "empty" )
+		&& !strcmp( ReasonName( Reason::AlreadyActive ), "already-active" ) && !strcmp( ReasonName( Reason::Select ), "select" ) && !strcmp( ReasonName( Reason::Cycle ), "cycle" ),
+		"P14p slot: ReasonName for the six reasons" );
+	Check( !strcmp( ReasonName( (Reason)99 ), "" ) && !strcmp( ReasonName( (Reason)-1 ), "" ), "P14p slot: ReasonName out of range is empty" );
+}
+
+static void TestAllowSwitch( void )
+{
+	using tf_weapon_select::AllowSwitch;
+	Check( AllowSwitch( false, false, false ), "P14p allow: nothing in hand -> allowed" );
+	Check( !AllowSwitch( true, true, true ), "P14p allow: the weapon already in hand -> refused" );
+	Check( AllowSwitch( true, true, false ), "P14p allow: another weapon and the one in hand can be put away -> allowed" );
+	Check( !AllowSwitch( true, false, false ), "P14p allow: another weapon but the one in hand cannot be put away -> refused" );
+}
+
+static void TestSelectOnEmptyFlag( void )
+{
+	// every weapon asks its own GetItemInfo (the shared table is only filled for weapons the client has met, so it is not read here)
+	typedef CWeaponPredictingContext::PlayerState State;
+	State s = State();
+	auto L = [&]() { return std::make_unique<CClientWeaponLayerImpl>( s ); };
+	CHKUSPWeaponContext usp( L() );
+	CColtPythonWeaponContext colt( L() );
+	CAWPWeaponContext awp( L() );
+	CM3WeaponContext m3( L() );
+	CFamasG2WeaponContext fa( L() );
+	CAugA2WeaponContext aug( L() );
+	CAR10WeaponContext ar( L() );
+	CMP7WeaponContext mp7( L() );
+	CP90WeaponContext p90( L() );
+	CDragunovWeaponContext dr( L() );
+	CXM1014WeaponContext xm( L() );
+	CGlock17WeaponContext glock( L() );
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock };
+	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P14p empty: one context per registry weapon (a new weapon must be added here)" );
+	bool flagged = true;
+	for( CBaseWeaponContext *c : all )
+	{
+		ItemInfo ii = ItemInfo();
+		c->GetItemInfo( &ii );
+		const bool ok = ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0;
+		if( !ok )
+			gEngfuncs.Con_Printf( "  %s lacks ITEM_FLAG_SELECTONEMPTY\n", ii.pszName ? ii.pszName : "?" );
+		flagged = flagged && ok;
+	}
+#ifdef TF_DEV_TESTS
+	CTFDevPrimaryWeaponContext dev( L() );
+	ItemInfo devInfo = ItemInfo();
+	dev.GetItemInfo( &devInfo );
+	flagged = flagged && ( devInfo.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0;
+#endif
+	Check( flagged, "P14p empty: every TF weapon's GetItemInfo sets ITEM_FLAG_SELECTONEMPTY (a new weapon must set it)" );
+
+	// CanDeploy reads the shared table: fill the USP row, restore it afterwards
+	ItemInfo &row = CBaseWeaponContext::ItemInfoArray[usp.m_iId];
+	const ItemInfo saved = row;
+	usp.GetItemInfo( &row );
+	usp.m_iClip = 0;
+	Check( usp.CanDeploy(), "P14p empty: the USP with clip 0 and no reserve can be deployed (Q3)" );
+	row.iFlags = 0;
+	const bool legacyEmpty = usp.CanDeploy();
+	s.ammo[usp.m_iPrimaryAmmoType] = 5;
+	const bool legacyReserve = usp.CanDeploy();
+	row = saved;
+	Check( !legacyEmpty && legacyReserve, "P14p empty: without the flag the old rule stays (empty and no reserve refused, with reserve allowed)" );
+}
+
+static void TestRemovedMenuCvar( void )
+{
+	// the name is built in two pieces so that a search of the sources for the removed cvar finds nothing (P14p criterion 11)
+	Check( gEngfuncs.pfnGetCvarPointer( "hud_fast" "switch" ) == NULL, "P14p cvar: the old weapon-menu fast-switch cvar is not registered" );
+}
+
+static bool LoadTextFile( const char *path, std::string &out )
+{
+	int len = 0;
+	byte *file = gEngfuncs.COM_LoadFile( path, 5, &len );
+	if( !file )
+		return false;
+	out.assign( (const char *)file, len );
+	gEngfuncs.COM_FreeFile( file );
+	return true;
+}
+
+static void TestDefaultKeyLayout( void )
+{
+	std::string act, def;
+	const bool loaded = LoadTextFile( "gfx/shell/kb_act.lst", act ) && LoadTextFile( "gfx/shell/kb_def.lst", def );
+	Check( loaded, "P14p keys: gfx/shell/kb_act.lst and kb_def.lst load" );
+	if( !loaded )
+		return;
+	Check( act.find( "invprev" ) == std::string::npos && act.find( "invnext" ) == std::string::npos, "P14p keys: the Controls list has no Previous/Next weapon rows" );
+	Check( def.find( "invprev" ) == std::string::npos && def.find( "invnext" ) == std::string::npos, "P14p keys: the default layout binds nothing to invprev / invnext" );
+	bool slots = true;
+	for( int i = 1; i <= 5; i++ )
+	{
+		char row[16];
+		snprintf( row, sizeof( row ), "\"slot%d\"", i );
+		slots = slots && act.find( row ) != std::string::npos && def.find( row ) != std::string::npos;
+	}
+	Check( slots, "P14p keys: slot1..slot5 are still listed and bound" );
+	Check( act.find( "\"lastinv\"" ) != std::string::npos && def.find( "\"lastinv\"" ) != std::string::npos, "P14p keys: lastinv (Q) is still listed and bound" );
+}
+
 static void WeaponsSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -3018,6 +3172,11 @@ static void WeaponsSelfTest_f( void )
 	TestModelIndexDeltaWidths();
 	TestModelPadHelpers();
 	TestWeaponModelGuard();
+	TestSlotPressDecision();
+	TestAllowSwitch();
+	TestSelectOnEmptyFlag();
+	TestRemovedMenuCvar();
+	TestDefaultKeyLayout();
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

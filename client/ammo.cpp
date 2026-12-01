@@ -22,10 +22,9 @@
 #include "utils.h"
 #include "parsemsg.h"
 #include "ammohistory.h"
+#include "weapons/tf_weapon_select.h"
 
 int		g_weaponselect = 0;
-WEAPON		*gpActiveSel;	// NULL means off, 1 means just the menu bar, otherwise
-WEAPON		*gpLastSel;	// Last weapon menu selection 
 static wrect_t	nullRc;
 WeaponsResource	gWR;
 
@@ -260,9 +259,6 @@ int CHudAmmo::Init( void )
 
 	CVAR_REGISTER( "hud_drawhistory_time", HISTORY_DRAW_TIME, 0 );
 
-	// controls whether or not weapons can be selected in one keypress
-	CVAR_REGISTER( "hud_fastswitch", "0", FCVAR_ARCHIVE );
-
 	m_iFlags |= HUD_ACTIVE; //!!!
 
 	gWR.Init();
@@ -276,7 +272,6 @@ void CHudAmmo::Reset( void )
 	m_fFade = 0;
 	m_iFlags |= HUD_ACTIVE; //!!!
 
-	gpActiveSel = NULL;
 	gHUD.m_iHideHUDDisplay = 0;
 
 	gWR.Reset();
@@ -317,7 +312,7 @@ int CHudAmmo::VidInit( void )
 
 //
 // Think:
-//  Used for selection of weapon menu item.
+//  Keeps the carried-weapon table in step with the weapon bits (P14p: there is no weapon menu any more).
 //
 void CHudAmmo::Think( void )
 {
@@ -341,26 +336,6 @@ void CHudAmmo::Think( void )
 			}
 		}
 	}
-
-	if( !gpActiveSel )
-		return;
-
-	// has the player selected one?
-	if( gHUD.m_iKeyBits & IN_ATTACK )
-	{
-		if( gpActiveSel != (WEAPON *)1 )
-		{
-			ServerCmd( gpActiveSel->szName );
-			g_weaponselect = gpActiveSel->iId;
-		}
-
-		gpLastSel = gpActiveSel;
-		gpActiveSel = NULL;
-		gHUD.m_iKeyBits &= ~IN_ATTACK;
-
-		PlaySound( "common/wpn_select.wav", 1 );
-	}
-
 }
 
 //
@@ -385,68 +360,58 @@ SpriteHandle* WeaponsResource :: GetAmmoPicFromWeapon( int iAmmoId, wrect_t& rec
 }
 
 
-// Menu Selection Code
-void WeaponsResource :: SelectSlot( int iSlot, int fAdvance, int iDirection )
+// P14p: a slot key puts that slot's weapon in hand at once (no menu). The rule is tf_weapon_select::DecideSlotPress.
+void WeaponsResource :: SelectSlot( int iSlot )
 {
-	if( gHUD.m_Menu.m_fMenuDisplayed && ( fAdvance == FALSE ) && ( iDirection == 1 ))	
+	if( gHUD.m_Menu.m_fMenuDisplayed )
 	{
-		// menu is overriding slot use commands
+		// a HUD text menu is open: it takes the number keys
 		gHUD.m_Menu.SelectMenuItem( iSlot + 1 );  // slots are one off the key numbers
 		return;
 	}
 
-	if( iSlot > MAX_WEAPON_SLOTS )
-		return;
+	using namespace tf_weapon_select;
 
-	if( gHUD.m_fPlayerDead || gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL ))
-		return;
+	const bool blocked = gHUD.m_fPlayerDead || gHUD.m_iObserverMode != 0
+		|| ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL ))
+		|| !memcmp( gHUD.m_iWeaponBits, nullbits, sizeof( gHUD.m_iWeaponBits ));
 
-	if ( !memcmp( gHUD.m_iWeaponBits, nullbits, sizeof( gHUD.m_iWeaponBits )))
-		return;
+	SlotEntry entries[MAX_WEAPON_POSITIONS];
+	WEAPON *byPos[MAX_WEAPON_POSITIONS];
+	int count = 0;
 
-	WEAPON *p = NULL;
-	bool fastSwitch = CVAR_GET_FLOAT( "hud_fastswitch" ) != 0;
-
-	if(( gpActiveSel == NULL ) || ( gpActiveSel == (WEAPON *)1 ) || ( iSlot != gpActiveSel->iSlot ))
+	if( iSlot >= 0 && iSlot < MAX_WEAPON_SLOTS )
 	{
-		PlaySound( "common/wpn_hudon.wav", 1 );
-		p = GetFirstPos( iSlot );
-
-		if( p && fastSwitch ) // check for fast weapon switch mode
+		for( int i = 0; i < MAX_WEAPON_POSITIONS; i++ )
 		{
-			// if fast weapon switch is on, then weapons can be selected in a single keypress
-			// but only if there is only one item in the bucket
-			WEAPON *p2 = GetNextActivePos( p->iSlot, p->iSlotPos );
-
-			if( !p2 )
-			{	
-				// only one active item in bucket, so change directly to weapon
-				ServerCmd( p->szName );
-				g_weaponselect = p->iId;
-				return;
-			}
+			WEAPON *p = rgSlots[iSlot][i];
+			if( !p || !p->iId )
+				continue;
+			entries[count].id = p->iId;
+			entries[count].pos = i;
+			byPos[count] = p;
+			count++;
 		}
 	}
-	else
+
+	const WEAPON *inHand = gHUD.m_Ammo.WeaponInHand();
+	const Decision d = DecideSlotPress( iSlot, MAX_WEAPON_SLOTS, entries, count, inHand ? inHand->iId : 0, blocked );
+
+	WEAPON *chosen = NULL;
+	if( d.action == Action::Select )
 	{
-		PlaySound( "common/wpn_moveselect.wav", 1 );
-		if( gpActiveSel )
-			p = GetNextActivePos( gpActiveSel->iSlot, gpActiveSel->iSlotPos );
-		if( !p )
-			p = GetFirstPos( iSlot );
+		for( int i = 0; i < count; i++ )
+			if( entries[i].id == d.weaponId )
+				chosen = byPos[i];
 	}
 
-	
-	if( !p )  // no selection found
-	{
-		// just display the weapon list, unless fastswitch is on just ignore it
-		if( !fastSwitch )
-			gpActiveSel = (WEAPON *)1;
-		else
-			gpActiveSel = NULL;
-	}
-	else 
-		gpActiveSel = p;
+	gEngfuncs.Con_DPrintf( "TFSLOT slot=%d action=%s reason=%s weapon=%s\n", iSlot + 1, chosen ? "select" : "none", ReasonName( d.reason ), chosen ? chosen->szName : "-" );
+
+	if( !chosen )
+		return;
+
+	ServerCmd( chosen->szName );
+	g_weaponselect = chosen->iId;
 }
 
 //------------------------------------------------------------------------
@@ -518,7 +483,6 @@ int CHudAmmo::MsgFunc_HideWeapon( const char *pszName, int iSize, void *pbuf )
 
 	if(( m_pWeapon == NULL ) || ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL )))
 	{
-		gpActiveSel = NULL;
 		gHUD.m_Crosshair.SetStockSprites( NULL, false );
 	}
 	else
@@ -564,7 +528,6 @@ int CHudAmmo::MsgFunc_CurWeapon(const char *pszName, int iSize, void *pbuf )
 	if(( iId == -1 ) && ( iClip == -1 ))
 	{
 		gHUD.m_fPlayerDead = TRUE;
-		gpActiveSel = NULL;
 		return 1;
 	}
 
@@ -651,7 +614,7 @@ int CHudAmmo::MsgFunc_WeaponList( const char *pszName, int iSize, void *pbuf )
 // Slot button pressed
 void CHudAmmo::SlotInput( int iSlot )
 {
-	gWR.SelectSlot( iSlot, FALSE, 1 );
+	gWR.SelectSlot( iSlot );
 }
 
 void CHudAmmo::UserCmd_Slot1( void )
@@ -704,101 +667,20 @@ void CHudAmmo::UserCmd_Slot10( void )
 	SlotInput( 9 );
 }
 
+// P14p: there is no weapon menu to close any more, so cancelselect always opens the game menu
 void CHudAmmo::UserCmd_Close( void )
 {
-	if( gpActiveSel )
-	{
-		gpLastSel = gpActiveSel;
-		gpActiveSel = NULL;
-		PlaySound( "common/wpn_hudoff.wav", 1 );
-	}
-	else
-		ClientCmd( "escape" ); // go into menu
+	ClientCmd( "escape" ); // go into menu
 }
 
-
-// Selects the next item in the weapon menu
+// P14p: invnext / invprev (the mouse wheel by default) do nothing. They stay hooked so that an old bind does not reach the
+// server as an unknown command; there is no log line (the wheel can be spun a lot).
 void CHudAmmo::UserCmd_NextWeapon( void )
 {
-	if( gHUD.m_fPlayerDead || ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL )))
-		return;
-
-	if( !gpActiveSel || gpActiveSel == (WEAPON *)1 )
-		gpActiveSel = m_pWeapon;
-
-	int pos = 0;
-	int slot = 0;
-
-	if( gpActiveSel )
-	{
-		pos = gpActiveSel->iSlotPos + 1;
-		slot = gpActiveSel->iSlot;
-	}
-
-	for( int loop = 0; loop <= 1; loop++ )
-	{
-		for( ; slot < MAX_WEAPON_SLOTS; slot++ )
-		{
-			for( ; pos < MAX_WEAPON_POSITIONS; pos++ )
-			{
-				WEAPON *wsp = gWR.GetWeaponSlot( slot, pos );
-
-				if( wsp && gWR.HasAmmo( wsp ))
-				{
-					gpActiveSel = wsp;
-					return;
-				}
-			}
-
-			pos = 0;
-		}
-
-		slot = 0;  // start looking from the first slot again
-	}
-
-	gpActiveSel = NULL;
 }
 
-// Selects the previous item in the menu
 void CHudAmmo::UserCmd_PrevWeapon( void )
 {
-	if( gHUD.m_fPlayerDead || ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL )))
-		return;
-
-	if( !gpActiveSel || gpActiveSel == (WEAPON *)1 )
-		gpActiveSel = m_pWeapon;
-
-	int pos = MAX_WEAPON_POSITIONS - 1;
-	int slot = MAX_WEAPON_SLOTS - 1;
-
-	if( gpActiveSel )
-	{
-		pos = gpActiveSel->iSlotPos - 1;
-		slot = gpActiveSel->iSlot;
-	}
-	
-	for( int loop = 0; loop <= 1; loop++ )
-	{
-		for( ; slot >= 0; slot-- )
-		{
-			for( ; pos >= 0; pos-- )
-			{
-				WEAPON *wsp = gWR.GetWeaponSlot( slot, pos );
-
-				if( wsp && gWR.HasAmmo( wsp ))
-				{
-					gpActiveSel = wsp;
-					return;
-				}
-			}
-
-			pos = MAX_WEAPON_POSITIONS - 1;
-		}
-		
-		slot = MAX_WEAPON_SLOTS - 1;
-	}
-
-	gpActiveSel = NULL;
 }
 
 //-------------------------------------------------------------------------
@@ -811,9 +693,6 @@ int CHudAmmo::Draw( float flTime )
 
 	if(( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL )))
 		return 1;
-
-	// Draw Weapon Menu
-	DrawWList( flTime );
 
 	// Draw ammo pickup history
 	gHR.DrawAmmoHistory( flTime );
@@ -936,171 +815,4 @@ void DrawAmmoBar( WEAPON *p, int x, int y, int width, int height )
 			DrawBar( x, y, width, height, f );
 		}
 	}
-}
-
-//
-// Draw Weapon Menu
-//
-int CHudAmmo::DrawWList( float flTime )
-{
-	int r, g, b, a;
-	int x, y, i;
-
-	if( !gpActiveSel )
-		return 0;
-
-	int iActiveSlot;
-
-	if( gpActiveSel == (WEAPON *)1 )
-		iActiveSlot = -1;	// current slot has no weapons
-	else 
-		iActiveSlot = gpActiveSel->iSlot;
-
-	x = 10; //!!!
-	y = 10; //!!!
-
-	// Ensure that there are available choices in the active slot
-	if( iActiveSlot > 0 )
-	{
-		if( !gWR.GetFirstPos( iActiveSlot ))
-		{
-			gpActiveSel = (WEAPON *)1;
-			iActiveSlot = -1;
-		}
-	}
-		
-	// Draw top line
-	for( i = 0; i < MAX_WEAPON_SLOTS; i++ )
-	{
-		int iWidth;
-
-		r = gHUD.m_color.r;
-		g = gHUD.m_color.g;
-		b = gHUD.m_color.b;
-	
-		if( iActiveSlot == i )
-			a = 255;
-		else
-			a = 192;
-
-		ScaleColors( r, g, b, 255 );
-		SPR_Set( gHUD.GetSprite( m_HUD_bucket0 + i ), r, g, b );
-
-		// make active slot wide enough to accomodate gun pictures
-		if( i == iActiveSlot )
-		{
-			WEAPON *p = gWR.GetFirstPos(iActiveSlot);
-
-			if( p )
-				iWidth = p->rcActive.right - p->rcActive.left;
-			else
-				iWidth = giBucketWidth;
-		}
-		else
-			iWidth = giBucketWidth;
-
-		SPR_DrawAdditive( 0, x, y, &gHUD.GetSpriteRect( m_HUD_bucket0 + i ));
-		
-		x += iWidth + 5;
-	}
-
-	a = 128; //!!!
-	x = 10;
-
-	// Draw all of the buckets
-	for( i = 0; i < MAX_WEAPON_SLOTS; i++ )
-	{
-		y = giBucketHeight + 10;
-
-		// If this is the active slot, draw the bigger pictures,
-		// otherwise just draw boxes
-		if( i == iActiveSlot )
-		{
-			WEAPON *p = gWR.GetFirstPos( i );
-			int iWidth = giBucketWidth;
-
-			if( p )
-				iWidth = p->rcActive.right - p->rcActive.left;
-
-			for( int iPos = 0; iPos < MAX_WEAPON_POSITIONS; iPos++ )
-			{
-				p = gWR.GetWeaponSlot( i, iPos );
-
-				if( !p || !p->iId )
-					continue;
-
-				r = gHUD.m_color.r;
-				g = gHUD.m_color.g;
-				b = gHUD.m_color.b;
-			
-				// if active, then we must have ammo.
-				if( gpActiveSel == p )
-				{
-					SPR_Set( p->hActive, r, g, b );
-					SPR_DrawAdditive( 0, x, y, &p->rcActive );
-
-					SPR_Set( gHUD.GetSprite( m_HUD_selection ), r, g, b );
-					SPR_DrawAdditive( 0, x, y, &gHUD.GetSpriteRect( m_HUD_selection ));
-				}
-				else
-				{
-					// Draw Weapon if Red if no ammo
-					if( gWR.HasAmmo( p ))
-					{
-						ScaleColors( r, g, b, 192 );
-					}
-					else
-					{
-						UnpackRGB( r, g, b, RGB_REDISH );
-						ScaleColors( r, g, b, 128 );
-					}
-
-					SPR_Set( p->hInactive, r, g, b );
-					SPR_DrawAdditive( 0, x, y, &p->rcInactive );
-				}
-
-				// Draw Ammo Bar
-				DrawAmmoBar( p, x + giABWidth / 2, y, giABWidth, giABHeight );
-				y += p->rcActive.bottom - p->rcActive.top + 5;
-			}
-
-			x += iWidth + 5;
-
-		}
-		else
-		{
-			// Draw Row of weapons.
-			r = gHUD.m_color.r;
-			g = gHUD.m_color.g;
-			b = gHUD.m_color.b;
-
-			for( int iPos = 0; iPos < MAX_WEAPON_POSITIONS; iPos++ )
-			{
-				WEAPON *p = gWR.GetWeaponSlot( i, iPos );
-				
-				if( !p || !p->iId )
-					continue;
-
-				if( gWR.HasAmmo( p ))
-				{
-					r = gHUD.m_color.r;
-					g = gHUD.m_color.g;
-					b = gHUD.m_color.b;
-					a = 128;
-				}
-				else
-				{
-					UnpackRGB( r, g, b, RGB_REDISH );
-					a = 96;
-				}
-
-				FillRGBA( x, y, giBucketWidth, giBucketHeight, r, g, b, a );
-				y += giBucketHeight + 5;
-			}
-			x += giBucketWidth + 5;
-		}
-	}	
-
-	return 1;
-
 }

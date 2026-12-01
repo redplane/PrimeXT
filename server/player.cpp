@@ -47,6 +47,7 @@
 #include "weapons/tf_ballistics.h"
 #include "weapons/tf_speed.h"
 #include "weapons/tf_scope.h"
+#include "weapons/tf_weapon_select.h"
 #include "weapons/tf_player_anim.h"
 
 // #define DUCKFIX
@@ -3227,7 +3228,8 @@ void CBasePlayer::SelectItem(const char *pstr)
 		return;
 
 	
-	if (pItem == m_pActiveItem)
+	// P14p (Q4): the same "may the weapon in hand be put away" rule as SelectLastItem, shared with client prediction
+	if (!tf_weapon_select::AllowSwitch( m_pActiveItem != NULL, m_pActiveItem && m_pActiveItem->CanHolster(), pItem == m_pActiveItem ))
 		return;
 
 	ResetAutoaim( );

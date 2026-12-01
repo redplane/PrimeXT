@@ -62,7 +62,7 @@ int CFamasG2WeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->iMaxClip = FAMASG2_MAX_CLIP;	// 30; the chambered round makes it 31 after a tactical reload
 	p->iSlot = 0;		// Primary slot, key 1. [RGD] wpn_famas.cpp:54 iSlot 0 (iPosition 18 there; 3 here: 0 dev primary, 1 AWP, 2 M3)
 	p->iPosition = 3;
-	p->iFlags = 0;		// CS ITEM_FLAG_NOFIREUNDERWATER is not implemented by any TF weapon (design R-B4)
+	p->iFlags = ITEM_FLAG_SELECTONEMPTY;		// CS ITEM_FLAG_NOFIREUNDERWATER is not implemented by any TF weapon (design R-B4)
 	p->iId = m_iId;
 	p->iWeight = FAMASG2_WEIGHT;
 	return 1;

@@ -48,7 +48,7 @@ int CAWPWeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->iMaxClip = AWP_MAX_CLIP;
 	p->iSlot = 0;		// Primary slot, key 1. [RGD] wpn_awp.cpp iSlot 0 (iPosition 2 there; 1 here, position 0 is the dev-only primary)
 	p->iPosition = 1;
-	p->iFlags = 0;
+	p->iFlags = ITEM_FLAG_SELECTONEMPTY;
 	p->iId = m_iId;
 	p->iWeight = AWP_WEIGHT;
 	return 1;
