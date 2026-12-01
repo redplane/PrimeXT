@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/tf_npc_weapon.h"
 #include "npc/tf_npc_aim.h"
 #include "npc/tf_npc_team.h"
+#include "npc/tf_npc_goto.h"
 #include "weapons/tf_accuracy.h"
 #include "weapons/tf_ballistics.h"
 #include "weapons/mp7.h"
@@ -374,6 +375,31 @@ void TestNpcTypeRow( void )
 	Check( t && Near( t->minAccuracy, 60.0f ) && Near( t->maxAccuracy, 97.0f ) && t->reserveAmmo == -1 && t->grenadeStrategy == nullptr && t->minAccuracy <= t->maxAccuracy, "TestNpcTypeRow: accuracy 60 / 97, unlimited reserve, null grenade slot" );
 }
 
+void TestNpcGoto( void )
+{
+	using namespace tf_npc_goto;
+	float dx, dy;
+	Candidate( 0, 0.0f, dx, dy );
+	Check( CandidateCount() == 32 && Near( dx, -170.0f ) && Near( dy, 0.0f, 0.01f ), "TestNpcGoto: candidate 0 is 170 u behind an NPC facing yaw 0" );
+	Candidate( 0, 90.0f, dx, dy );
+	Check( Near( dx, 0.0f, 0.01f ) && Near( dy, -170.0f ), "TestNpcGoto: behind follows the NPC yaw (facing north: behind is south)" );
+	bool lengths = true;
+	for( int i = 0; i < CandidateCount(); i++ )
+	{
+		Candidate( i, 37.0f, dx, dy );
+		const float len = sqrtf( dx * dx + dy * dy );
+		const float expect = i / 8 == 0 ? 170.0f : ( i / 8 == 1 ? 130.0f : ( i / 8 == 2 ? 100.0f : 220.0f ));
+		lengths = lengths && Near( len, expect, 0.01f );
+	}
+	Candidate( 7, 0.0f, dx, dy );
+	Check( lengths && Near( dx, 170.0f ) && Near( dy, 0.0f, 0.01f ), "TestNpcGoto: ring distances 170 / 130 / 100 / 220, the front comes last in a ring" );
+	float ax, ay, bx, by, cx, cy, ex, ey;
+	Candidate( -4, 0.0f, ax, ay ); Candidate( 0, 0.0f, bx, by );
+	Candidate( 999, 0.0f, cx, cy ); Candidate( CandidateCount() - 1, 0.0f, ex, ey );
+	Check( Near( ax, bx ) && Near( ay, by ) && Near( cx, ex ) && Near( cy, ey ), "TestNpcGoto: an index out of the list is clamped" );
+	Check( Near( YawToward( 1.0f, 0.0f ), 0.0f ) && Near( YawToward( 0.0f, 1.0f ), 90.0f ) && Near( YawToward( -1.0f, 0.0f ), 180.0f ) && Near( YawToward( 0.0f, -1.0f ), 270.0f ), "TestNpcGoto: YawToward the four axes in 0..360" );
+}
+
 void NpcSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -389,6 +415,7 @@ void NpcSelfTest_f( void )
 	TestNpcReserve();
 	TestNpcSustained();
 	TestNpcTypeRow();
+	TestNpcGoto();
 	gEngfuncs.Con_Printf( "tf_npc_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

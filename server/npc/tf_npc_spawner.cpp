@@ -14,6 +14,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "tf_build.h"
 #include "nav/tf_nav_world.h"
+#include "npc/tf_npc_goto.h"
+#include "player.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -372,6 +374,64 @@ void Anim_f( void )
 	}
 }
 
+// tf_npc_goto [index|nearest]: puts the host on a free spot next to that NPC (behind or beside it, hull-checked, in its line of sight), looking at it.
+// index = the entity index of the TFNPC info line; default nearest (the closest living NPC).
+void Goto_f( void )
+{
+	edict_t *host = HostEdict();
+	if( !host )
+	{
+		ALERT( at_console, "tf_npc_goto: no host player\n" );
+		return;
+	}
+	const char *arg = CMD_ARGC() > 1 ? CMD_ARGV( 1 ) : "nearest";
+	const bool nearest = !*arg || !strcmp( arg, "nearest" );
+	const int wanted = nearest ? 0 : atoi( arg );
+	CNpcHuman *best = nullptr;
+	float bestDist = 1e9f;
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != nullptr )
+	{
+		CNpcHuman *npc = dynamic_cast<CNpcHuman *>( e );
+		if( !npc || npc->pev->deadflag != DEAD_NO ) continue;
+		if( !nearest ) { if( npc->entindex() == wanted ) { best = npc; break; } continue; }
+		const float d = ( npc->GetAbsOrigin() - host->v.origin ).Length();
+		if( d < bestDist ) { bestDist = d; best = npc; }
+	}
+	if( !best )
+	{
+		ALERT( at_console, "tf_npc_goto: no living NPC%s (see tf_npc_info)\n", nearest ? "" : " with that index" );
+		return;
+	}
+	const Vector at = best->GetAbsOrigin();
+	for( int i = 0; i < tf_npc_goto::CandidateCount(); i++ )
+	{
+		float dx, dy;
+		tf_npc_goto::Candidate( i, best->GetAbsAngles().y, dx, dy );
+		const Vector pos = at + Vector( dx, dy, 36.0f );	// an NPC origin is at its feet, a player origin 36 u above them
+		TraceResult tr;
+		UTIL_TraceHull( pos, pos, ignore_monsters, human_hull, host, &tr );
+		if( tr.fStartSolid || tr.fAllSolid )
+		{
+			if( tf_npc_spawner::DebugLevel() >= 2 ) ALERT( at_console, "tf_npc_goto: candidate %d solid\n", i );
+			continue;
+		}
+		UTIL_TraceLine( pos + Vector( 0, 0, 28 ), at + Vector( 0, 0, 36 ), ignore_monsters, host, &tr );	// the player's eye to the NPC chest
+		if( tr.flFraction < 1.0f )
+		{
+			if( tf_npc_spawner::DebugLevel() >= 2 ) ALERT( at_console, "tf_npc_goto: candidate %d no line of sight (frac %.2f)\n", i, tr.flFraction );
+			continue;
+		}
+		UTIL_SetOrigin( GetClassPtr((CBasePlayer *)&host->v ), pos );
+		host->v.velocity = g_vecZero;
+		host->v.angles = host->v.v_angle = Vector( 0.0f, tf_npc_goto::YawToward( -dx, -dy ), 0.0f );
+		host->v.fixangle = 1;
+		ALERT( at_console, "TFNPC goto idx=%d candidate=%d pos=%.0f %.0f %.0f npc=%.0f %.0f %.0f\n", best->entindex(), i, pos.x, pos.y, pos.z, at.x, at.y, at.z );
+		return;
+	}
+	ALERT( at_console, "tf_npc_goto: no free spot next to NPC %d\n", best->entindex());
+}
+
 void Info_f( void )
 {
 	int n = 0;
@@ -399,6 +459,7 @@ void tf_npc_spawner::RegisterCvars( void )
 	g_engfuncs.pfnAddServerCommand( "tf_npc_spawn", Spawn_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_killall", KillAll_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_info", Info_f );
+	g_engfuncs.pfnAddServerCommand( "tf_npc_goto", Goto_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_anim", Anim_f );
 #endif
 }
