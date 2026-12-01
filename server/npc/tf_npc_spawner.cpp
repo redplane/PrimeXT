@@ -15,6 +15,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_build.h"
 #include "nav/tf_nav_world.h"
 #include "npc/tf_npc_goto.h"
+#include "npc/tf_npc_break.h"
+#include "npc/tf_npc_break_server.h"
 #include "player.h"
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +31,10 @@ static cvar_t tf_npc_test_mission = { "tf_npc_test_mission", "3", FCVAR_SERVER }
 static cvar_t tf_npc_defend_radius = { "tf_npc_defend_radius", "512", FCVAR_SERVER };
 static cvar_t tf_npc_hunt_after = { "tf_npc_hunt_after", "20", FCVAR_SERVER };
 static cvar_t tf_npc_sniper_sight = { "tf_npc_sniper_sight", "4096", FCVAR_SERVER };
+static cvar_t tf_npc_break_cvar = { "tf_npc_break", "1", FCVAR_SERVER };	// P14g: 0 = NPCs never shoot an obstacle (both builds)
+static cvar_t tf_npc_break_chance = { "tf_npc_break_chance", "30", FCVAR_SERVER };
+static cvar_t tf_npc_break_max_health = { "tf_npc_break_max_health", "300", FCVAR_SERVER };
+static cvar_t tf_npc_break_giveup = { "tf_npc_break_giveup", "15", FCVAR_SERVER };
 static cvar_t tf_npc_show_mission = { "tf_npc_show_mission", "0", FCVAR_SERVER };	// test build only
 static cvar_t tf_npc_patrol_run = { "tf_npc_patrol_run", "0", FCVAR_SERVER };	// test build only
 static cvar_t tf_npc_attack = { "tf_npc_attack", "1", FCVAR_SERVER };	// P14d: test build only; 0 = the NPCs patrol and never fire
@@ -217,6 +223,10 @@ float SniperSight( void )
 	if( !( v == v )) return 4096.0f;
 	return v < 500.0f ? 500.0f : ( v > 8192.0f ? 8192.0f : v );
 }
+bool BreakEnabled( void ) { return tf_npc_break_cvar.value != 0.0f; }
+float BreakChance( void ) { return tf_npc_break::ClampChance( tf_npc_break_chance.value ); }
+float BreakMaxHealth( void ) { return tf_npc_break::ClampMaxHealth( tf_npc_break_max_health.value ); }
+float BreakGiveUp( void ) { return tf_npc_break::ClampGiveUp( tf_npc_break_giveup.value ); }
 bool ShowMission( void ) { return tf_build::kTestBuild && tf_npc_show_mission.value != 0.0f; }
 float ReactionScale( void )
 {
@@ -547,6 +557,34 @@ void Mission_f( void )
 		ALERT( at_console, "tf_npc_mission: no living NPC matches '%s' (see tf_npc_info)\n", who );
 }
 
+// P14g: tf_npc_break_trial <n> | stop. n trials of the shortcut decision: each spawns a Hunt NPC on the first info_player_deathmatch (with the host standing
+// elsewhere), waits for its path planning to roll (TFNPC break ... roll), then removes it. Run with tf_npc_test_count 0 and tf_npc_debug 1. One summary line at the end.
+int g_trialLeft = 0, g_trialTotal = 0, g_trialSeen = 0, g_trialTimeouts = 0;
+EHANDLE g_trialNpc;
+float g_trialNext = 0.0f, g_trialSpawned = 0.0f;
+
+void Trial_f( void )
+{
+	if( CMD_ARGC() >= 2 && !strcmp( CMD_ARGV( 1 ), "stop" ))
+	{
+		g_trialLeft = 0;
+		CBaseEntity *old = g_trialNpc;
+		if( old )
+			UTIL_Remove( old );
+		g_trialNpc = nullptr;
+		ALERT( at_console, "TFNPC breaktrial stopped\n" );
+		return;
+	}
+	g_trialTotal = g_trialLeft = CMD_ARGC() >= 2 ? atoi( CMD_ARGV( 1 )) : 40;
+	if( g_trialLeft < 1 )
+		g_trialTotal = g_trialLeft = 1;
+	tf_npc_break_server::ResetDecisions();
+	g_trialSeen = 0;
+	g_trialTimeouts = 0;
+	g_trialNext = gpGlobals->time;
+	ALERT( at_console, "TFNPC breaktrial start n=%d chance=%.0f\n", g_trialTotal, tf_npc_spawner::BreakChance());
+}
+
 void Info_f( void )
 {
 	int n = 0;
@@ -561,6 +599,52 @@ void Info_f( void )
 }
 #endif
 
+#ifdef TF_DEV_TESTS
+void tf_npc_spawner::TrialFrame( void )
+{
+	if( g_trialLeft <= 0 && !g_trialNpc )
+		return;
+	const float now = gpGlobals->time;
+	CBaseEntity *n = g_trialNpc;
+	if( n )
+	{
+		const bool decided = tf_npc_break_server::Decisions() > g_trialSeen;
+		if( decided || now - g_trialSpawned > 8.0f )
+		{
+			if( !decided )
+				g_trialTimeouts++;
+			g_trialSeen = tf_npc_break_server::Decisions();
+			UTIL_Remove( n );
+			g_trialNpc = nullptr;
+			g_trialNext = now + 0.2f;
+			if( g_trialLeft <= 0 )
+				ALERT( at_console, "TFNPC breaktrial done n=%d decisions=%d breaks=%d share=%.1f timeouts=%d\n", g_trialTotal, tf_npc_break_server::Decisions(), tf_npc_break_server::DecisionBreaks(),
+					tf_npc_break_server::Decisions() > 0 ? 100.0f * tf_npc_break_server::DecisionBreaks() / tf_npc_break_server::Decisions() : 0.0f, g_trialTimeouts );
+		}
+		return;
+	}
+	if( g_trialLeft <= 0 || now < g_trialNext )
+		return;
+	CBaseEntity *spot = UTIL_FindEntityByClassname( nullptr, "info_player_deathmatch" );
+	if( !spot )
+	{
+		ALERT( at_console, "TFNPC breaktrial: no info_player_deathmatch\n" );
+		g_trialLeft = 0;
+		return;
+	}
+	CNpcHuman *npc = SpawnAt( "blackops", FeetOf( spot->GetAbsOrigin()), spot->GetAbsAngles(), "mp7", -2, -1.0f, -1.0f, -1, 1 );	// unlimited reserve, mission Hunt
+	g_trialLeft--;
+	g_trialNpc = npc;
+	g_trialSpawned = now;
+	if( !npc )
+	{
+		g_trialTimeouts++;
+		g_trialNext = now + 1.0f;
+	}
+}
+
+#endif
+
 void tf_npc_spawner::RegisterCvars( void )
 {
 	CVAR_REGISTER( &tf_npc_cvar );
@@ -571,6 +655,10 @@ void tf_npc_spawner::RegisterCvars( void )
 	CVAR_REGISTER( &tf_npc_defend_radius );
 	CVAR_REGISTER( &tf_npc_hunt_after );
 	CVAR_REGISTER( &tf_npc_sniper_sight );
+	CVAR_REGISTER( &tf_npc_break_cvar );
+	CVAR_REGISTER( &tf_npc_break_chance );
+	CVAR_REGISTER( &tf_npc_break_max_health );
+	CVAR_REGISTER( &tf_npc_break_giveup );
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER( &tf_npc_debug );
 	CVAR_REGISTER( &tf_npc_attack );
@@ -582,5 +670,6 @@ void tf_npc_spawner::RegisterCvars( void )
 	g_engfuncs.pfnAddServerCommand( "tf_npc_goto", Goto_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_mission", Mission_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_anim", Anim_f );
+	g_engfuncs.pfnAddServerCommand( "tf_npc_break_trial", Trial_f );
 #endif
 }

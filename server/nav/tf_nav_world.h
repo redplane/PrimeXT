@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_graph.h"
 #include "nav/tf_nav_search.h"
 #include "nav/tf_nav_follow.h"
+#include "nav/tf_nav_blockers.h"
 
 namespace tf_nav_world
 {
@@ -24,8 +25,15 @@ void StartFrame( void );		// search budget reset (and, in the test build, the de
 bool Loaded( void );
 const tf_nav::Graph &Graph( void );
 int NearestReachableNode( const Vector &feet, tf_nav::AbilityMask m, edict_t *agent );		// -1 if none
-tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out );
-void ReportStuck( tf_nav::AbilityMask m, int from, int to );
+// cost == nullptr: the links blocked by a destroyable entity are closed (P14g); a per-agent ILinkCost may open them
+tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out, const tf_nav::ILinkCost *cost = nullptr );
+// true when the link is blocked only by a destroyable entity (recorded as such: it does not count as a walkability failure)
+bool ReportStuck( tf_nav::AbilityMask m, int from, int to );
+// P14g: links blocked only by a breakable (scanned at level start, learned when an agent gets stuck, opened when the entity is gone)
+void ScanBreakables( void );
+const tf_nav::LinkBlockers &Blockers( void );
+bool LinkBreakable( int from, int to, tf_nav::Blocker &out );
+int OpenBreakable( const tf_nav::Blocker &b );		// the entity is gone: its links are open now (returns how many)
 bool LinkBlocked( tf_nav::AbilityMask m, int from, int slot );		// learned: blocked map-wide for this ability set
 bool LinkBlockedForAny( int from, int slot );						// blocked for at least one ability set (display)
 int BlockedCount( tf_nav::AbilityMask m );

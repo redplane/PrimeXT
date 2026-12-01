@@ -96,6 +96,8 @@ Steer PathFollower::Make( Steer::Status st, const Graph &g ) const
 	s.status = st;
 	s.node = -1;
 	s.blockedFrom = s.blockedTo = -1;
+	s.obstacle.entIndex = -1;
+	s.obstacle.serial = 0;
 	s.style = ( m_mask & kAbilityRun ) ? MoveStyle::Run : MoveStyle::Walk;
 	if( m_count > 0 && m_idx < m_count )
 	{
@@ -109,6 +111,22 @@ Steer PathFollower::Make( Steer::Status st, const Graph &g ) const
 		}
 	}
 	return s;
+}
+
+// P14g: the link into the current node is blocked by a destroyable entity: stop in front of it and tell the agent
+Steer PathFollower::ObstacleOrMoving( const Graph &g, const FollowParams &prm ) const
+{
+	Blocker b;
+	const int slot = SlotInto( g, m_idx );
+	if( prm.blockers && slot >= 0 && prm.blockers->Get( m_nodes[m_idx - 1], slot, b ))
+	{
+		Steer o = Make( Steer::Status::Obstacle, g );
+		o.blockedFrom = m_nodes[m_idx - 1];
+		o.blockedTo = m_nodes[m_idx];
+		o.obstacle = b;
+		return o;
+	}
+	return Make( Steer::Status::Moving, g );
 }
 
 Steer PathFollower::Update( const Graph &g, const AgentState &a, const IReachProbe *probe, const FollowParams &prm )
@@ -127,6 +145,16 @@ Steer PathFollower::Update( const Graph &g, const AgentState &a, const IReachPro
 	}
 	if( !m_targetSet )
 		SetTarget( g, probe, prm );
+	if( m_idx > 0 && prm.blockers )
+	{
+		const Steer ob = ObstacleOrMoving( g, prm );		// still in front of the blocked link (the agent did not act on it yet)
+		if( ob.status == Steer::Status::Obstacle )
+		{
+			const Node &prev = g.At( m_nodes[m_idx - 1] );
+			if( Dist2( a.feet, prev.floor ) <= 128.0f )
+				return ob;
+		}
+	}
 
 	if( !m_progressInit )
 	{
@@ -164,7 +192,7 @@ Steer PathFollower::Update( const Graph &g, const AgentState &a, const IReachPro
 		SetTarget( g, probe, prm );
 		m_progressPos = a.feet;
 		m_progressTime = a.now;
-		return Make( Steer::Status::Moving, g );
+		return ObstacleOrMoving( g, prm );
 	}
 
 	// stuck detection: less than stuckDistance travelled in stuckWindow while on the ground

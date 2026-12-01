@@ -17,6 +17,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_world.h"
 #include "nav/tf_nav_pwf.h"
 #include "nav/tf_nav_debug.h"
+#include "npc/tf_npc_break_server.h"
+#include "npc/tf_npc_spawner.h"
 #include <map>
 #include <vector>
 #include <string.h>
@@ -36,6 +38,8 @@ const int kSearchesPerFrame = 8;
 const int kLearnFailures = 2;
 
 tf_nav::Graph g_graph;
+tf_nav::LinkBlockers g_blockers;
+float g_nextBlockerCheck = 0.0f;
 bool g_loaded = false;
 SearchScratch *g_scratch = nullptr;
 int g_searches = 0;
@@ -78,6 +82,41 @@ public:
 	}
 };
 LearnedFilter g_filter;
+
+// P14g: without an agent view the breakable links are closed
+class ClearOnlyCost : public ILinkCost
+{
+public:
+	bool Allowed( int from, int slot ) const override
+	{
+		Blocker b;
+		return !g_blockers.Get( from, slot, b );
+	}
+	float ExtraCost( int, int ) const override { return 0.0f; }
+};
+ClearOnlyCost g_clearOnly;
+
+// The entity a human hull walking the link from -> to would run into, when it is the only thing in the way and qualifies as a breakable.
+// A second trace ignoring that entity must reach the end, otherwise the world (or another obstacle) blocks the link too.
+CBaseEntity *BreakableOnLink( int from, int slot )
+{
+	const Node &a = g_graph.At( from );
+	const Node &b = g_graph.At( a.links[slot].to );
+	const float lift = kStandOffset + kStepHeight;
+	const Vector p0( a.floor.x, a.floor.y, a.floor.z + lift ), p1( b.floor.x, b.floor.y, b.floor.z + lift );
+	TraceResult tr;
+	UTIL_TraceHull( p0, p1, ignore_monsters, human_hull, nullptr, &tr );
+	if( tr.fStartSolid || tr.fAllSolid || tr.flFraction >= 1.0f || FNullEnt( tr.pHit ))
+		return nullptr;
+	CBaseEntity *e = CBaseEntity::Instance( tr.pHit );
+	if( !e || !tf_npc_break::Qualifies( tf_npc_break_server::InfoOf( e ), tf_npc_spawner::BreakMaxHealth()))
+		return nullptr;
+	TraceResult again;
+	UTIL_TraceHull( p0, p1, ignore_monsters, human_hull, tr.pHit, &again );
+	if( again.fStartSolid || again.fAllSolid || again.flFraction < 1.0f )
+		return nullptr;
+	return e;
+}
 
 bool IsWater( const Vector &p )
 {
@@ -168,6 +207,7 @@ const tf_nav::IReachProbe &HullProbe( edict_t *agent )
 void LevelShutdown( void )
 {
 	g_graph.Clear();
+	g_blockers.Clear();
 	g_loaded = false;
 	g_learned.clear();
 	if( g_scratch )
@@ -201,6 +241,7 @@ void LevelInit( void )
 	Derive();
 	g_scratch = CreateScratch();
 	g_loaded = true;
+	tf_nav_world::ScanBreakables();
 	const LoadReport r = g_graph.Report();
 	ALERT( at_console, "TFNAV load map=%s nodes=%d links=%d jump=%d crouch=%d ladder=%d lift=%d water=%d noFloor=%d ignored=%d drop=%d author=\"%s\"\n",
 		map, r.nodes, r.links, r.jump, r.crouch, r.ladder, r.lift, r.water, r.noFloor, r.ignoredLinks, DropCount(), h.author );
@@ -223,7 +264,7 @@ int NearestReachableNode( const Vector &feet, tf_nav::AbilityMask m, edict_t *ag
 	return -1;
 }
 
-tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out )
+tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out, const tf_nav::ILinkCost *cost )
 {
 	out.count = 0;
 	out.cost = 0.0f;
@@ -235,7 +276,7 @@ tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf
 	g_filter.mask = m;
 	g_filter.own = own;
 	g_filter.now = now;
-	const SearchResult r = tf_nav::FindPath( g_graph, from, to, m, &g_filter, *g_scratch, out );
+	const SearchResult r = tf_nav::FindPath( g_graph, from, to, m, &g_filter, cost ? cost : &g_clearOnly, *g_scratch, out );
 	if( DebugLvl() >= 1 )
 	{
 		char abil[64];
@@ -278,15 +319,25 @@ int BlockedCount( tf_nav::AbilityMask m )
 	return c;
 }
 
-void ReportStuck( tf_nav::AbilityMask m, int from, int to )
+bool ReportStuck( tf_nav::AbilityMask m, int from, int to )
 {
 	if( !g_loaded || !g_graph.Valid( from ))
-		return;
+		return false;
 	const Node &n = g_graph.At( from );
 	for( int s = 0; s < n.linkCount; s++ )
 	{
 		if( n.links[s].to != to )
 			continue;
+		if( CBaseEntity *e = BreakableOnLink( from, s ))		// P14g: a breakable in the way is not a walkability failure
+		{
+			const Blocker b = tf_npc_break_server::BlockerOf( e );
+			if( g_blockers.Set( from, s, b ))
+			{
+				if( DebugLvl() >= 1 )
+					ALERT( at_console, "TFNAV breakable link=%d->%d idx=%d class=%s (learned from a stuck agent)\n", from, to, b.entIndex, STRING( e->pev->classname ));
+				return true;
+			}
+		}
 		std::vector<uint8_t> &t = g_learned[m];
 		if( t.empty())
 			t.assign( (size_t)g_graph.Count() * kMaxLinks, 0 );
@@ -296,15 +347,82 @@ void ReportStuck( tf_nav::AbilityMask m, int from, int to )
 		char abil[64];
 		FormatAbilities( m, abil, sizeof( abil ));
 		ALERT( at_console, "TFNAV stuck from=%d to=%d abilities=%s failures=%d%s\n", from, to, abil, f, f >= kLearnFailures ? " blocked" : "" );
-		return;
+		return false;
 	}
+	return false;
+}
+
+void ScanBreakables( void )
+{
+	g_blockers.Clear();
+	if( !g_loaded )
+		return;
+	int entities[64];
+	int entityCount = 0;
+	for( int i = 0; i < g_graph.Count(); i++ )
+	{
+		const Node &n = g_graph.At( i );
+		for( int s = 0; s < n.linkCount; s++ )
+		{
+			if( n.links[s].flags & ( kLinkJump | kLinkDouble ))
+				continue;
+			CBaseEntity *e = BreakableOnLink( i, s );
+			if( !e )
+				continue;
+			const Blocker b = tf_npc_break_server::BlockerOf( e );
+			if( !g_blockers.Set( i, s, b ))
+				continue;
+			bool seen = false;
+			for( int k = 0; k < entityCount; k++ )
+				if( entities[k] == b.entIndex )
+					seen = true;
+			if( !seen && entityCount < 64 )
+				entities[entityCount++] = b.entIndex;
+			if( DebugLvl() >= 1 )
+				ALERT( at_console, "TFNAV breakable link=%d->%d idx=%d class=%s health=%.0f\n", i, (int)n.links[s].to, b.entIndex, STRING( e->pev->classname ), e->pev->health );
+		}
+	}
+	ALERT( at_console, "TFNAV breakables links=%d entities=%d\n", g_blockers.Count(), entityCount );
+}
+
+const tf_nav::LinkBlockers &Blockers( void ) { return g_blockers; }
+int OpenBreakable( const tf_nav::Blocker &b ) { return g_blockers.ClearEntity( b.entIndex, b.serial ); }
+
+bool LinkBreakable( int from, int to, tf_nav::Blocker &out )
+{
+	if( !g_graph.Valid( from ))
+		return false;
+	const Node &n = g_graph.At( from );
+	for( int s = 0; s < n.linkCount; s++ )
+		if( n.links[s].to == to )
+			return g_blockers.Get( from, s, out );
+	return false;
 }
 
 void StartFrame( void )
 {
 	g_searches = 0;
+	if( g_blockers.Count() > 0 && gpGlobals->time >= g_nextBlockerCheck )
+	{
+		g_nextBlockerCheck = gpGlobals->time + 0.5f;		// P14g: a destroyed breakable opens its links for every agent
+		for( int i = 0; i < g_blockers.Count(); )
+		{
+			int from, slot;
+			Blocker b;
+			if( g_blockers.At( i, from, slot, b ) && tf_npc_break_server::Gone( b ))
+			{
+				const int opened = g_blockers.ClearEntity( b.entIndex, b.serial );
+				if( DebugLvl() >= 1 )
+					ALERT( at_console, "TFNAV breakable gone idx=%d links=%d\n", b.entIndex, opened );
+				i = 0;
+			}
+			else
+				i++;
+		}
+	}
 #ifdef TF_DEV_TESTS
 	tf_nav_draw::Frame();
+	tf_npc_spawner::TrialFrame();
 #endif
 }
 }
@@ -413,6 +531,24 @@ void Path_f( void )
 
 void Reload_f( void ) { tf_nav_world::LevelInit(); }
 
+// P14g: tf_nav_breakables lists the links a breakable blocks
+void Breakables_f( void )
+{
+	const LinkBlockers &lb = tf_nav_world::Blockers();
+	for( int i = 0; i < lb.Count(); i++ )
+	{
+		int from, slot;
+		Blocker b;
+		if( !lb.At( i, from, slot, b ))
+			continue;
+		CBaseEntity *e = tf_npc_break_server::Resolve( b );
+		const tf_npc_break::BreakableInfo info = tf_npc_break_server::InfoOf( e );
+		ALERT( at_console, "TFNAV breakable link=%d->%d breakable=%d class=%s health=%.0f material=%d explode=%.0f\n", from, (int)g_graph.At( from ).links[slot].to, b.entIndex,
+			e ? STRING( e->pev->classname ) : "gone", e ? e->pev->health : 0.0f, info.material, info.explodeMagnitude );
+	}
+	ALERT( at_console, "TFNAV breakables links=%d\n", lb.Count());
+}
+
 void Stuck_f( void )
 {
 	if( CMD_ARGC() < 3 )
@@ -438,5 +574,6 @@ void tf_nav_world::RegisterCvars( void )
 	g_engfuncs.pfnAddServerCommand( "tf_nav_path", Path_f );
 	g_engfuncs.pfnAddServerCommand( "tf_nav_reload", Reload_f );
 	g_engfuncs.pfnAddServerCommand( "tf_nav_stuck", Stuck_f );
+	g_engfuncs.pfnAddServerCommand( "tf_nav_breakables", Breakables_f );
 #endif
 }

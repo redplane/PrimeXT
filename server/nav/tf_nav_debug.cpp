@@ -115,9 +115,11 @@ void BuildShow( edict_t *host, int level, float radius )
 			if( twoWay && l.to < i )
 				continue;			// a two-way link is drawn once
 			int lr = 0, lg = 255, lb = 0;
+			tf_nav::Blocker blk;
 			if( level >= 2 )
 			{
 				if( tf_nav_world::LinkBlockedForAny( i, s )) { lr = 255; lg = 255; lb = 255; }
+				else if( tf_nav_world::Blockers().Get( i, s, blk )) { lr = 255; lg = 128; lb = 0; }		// P14g: orange = only a breakable blocks it
 				else if( l.flags & ( kLinkJump | kLinkDouble )) { lr = 255; lg = 0; lb = 0; }
 				else if(( n.flags | o.flags ) & kNodeCrouch ) { lr = 255; lg = 255; lb = 0; }
 			}

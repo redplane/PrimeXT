@@ -295,6 +295,25 @@ static Schedule_t slTfReturn[] =
 	},
 };
 
+// P14g: stop, turn to the obstacle, shoot it until it breaks; an enemy it can fire at, or a heavy hit, interrupts it (GetSchedule resumes it later)
+static Task_t tlTfBreak[] =
+{
+	{ TASK_STOP_MOVING,		0 },
+	{ TASK_TF_FACE_OBSTACLE,	0 },
+	{ TASK_TF_SHOOT_OBSTACLE,	0 },
+};
+
+static Schedule_t slTfBreak[] =
+{
+	{
+		tlTfBreak,
+		ARRAYSIZE( tlTfBreak ),
+		bits_COND_NEW_ENEMY | bits_COND_CAN_RANGE_ATTACK1 | bits_COND_HEAVY_DAMAGE,
+		0,
+		"TfBreak"
+	},
+};
+
 // P14f: the Half-Life failure schedule ends in TASK_WAIT_PVS: an NPC whose task failed (a blocked path, a busy search) stood still until a player came into its
 // PVS, so a patrol or hunt that failed far from every player never resumed. Ours waits one second and goes on.
 static Task_t tlTfFail[] =
@@ -328,6 +347,7 @@ DEFINE_CUSTOM_SCHEDULES( CNpcHuman )
 	slTfGuard,
 	slTfGuardTurn,
 	slTfReturn,
+	slTfBreak,
 };
 
 IMPLEMENT_CUSTOM_SCHEDULES( CNpcHuman, CNpcBase );
@@ -627,7 +647,7 @@ BOOL CNpcHuman::BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity *p
 	}
 
 	Path *path = new Path();
-	const SearchResult r = tf_nav_world::FindPath( from, to, m_ability, &m_navBlacklist, gpGlobals->time, *path );
+	const SearchResult r = PlanPath( from, to, *path );		// P14g: the clear route, or through a breakable
 	BOOL ok = FALSE;
 	if( r == SearchResult::Found && path->count > 0 )
 	{
@@ -654,32 +674,49 @@ void CNpcHuman::HandleStuck( const Steer &steer )
 {
 	if( steer.blockedFrom >= 0 && steer.blockedTo >= 0 )
 	{
-		tf_nav_world::ReportStuck( m_ability, steer.blockedFrom, steer.blockedTo );
+		if( tf_nav_world::ReportStuck( m_ability, steer.blockedFrom, steer.blockedTo ))
+		{
+			// P14g: a breakable stands in the way (the nav layer recorded it; it is not a walkability failure)
+			Blocker b;
+			if( tf_nav_world::LinkBreakable( steer.blockedFrom, steer.blockedTo, b ))
+			{
+				tf_npc_break_server::Context ctx;
+				MakeBreakContext( ctx );
+				CBaseEntity *e = tf_npc_break_server::Resolve( b );
+				if( e && tf_npc_break_server::MayBreak( ctx, e ) && StartBreak( e, steer.blockedFrom, steer.blockedTo ))
+					return;
+			}
+		}
 		m_navBlacklist.Add( steer.blockedFrom, steer.blockedTo, gpGlobals->time + 30.0f );
 	}
 	if( tf_npc_spawner::DebugLevel() >= 1 )
 		ALERT( at_console, "TFNPC stuck idx=%d link %d -> %d, re-planning\n", entindex(), steer.blockedFrom, steer.blockedTo );
 
+	if( Replan())
+		m_navFollower.NoteReplan( true );
+	else
+	{
+		m_navFollower.NoteReplan( false );
+		m_navFollower.Clear();
+		Stop();
+		TaskFail();
+	}
+}
+
+bool CNpcHuman::Replan( void )
+{
 	const int goalNode = m_navFollower.GoalNode();
 	const Vector goal = tf_nav_world::ToVector( m_navFollower.FinalGoal() );
 	const int from = tf_nav_world::NearestReachableNode( GetAbsOrigin(), m_ability, edict() );
 	Path *path = new Path();
 	bool ok = false;
-	if( from >= 0 && goalNode >= 0 && tf_nav_world::FindPath( from, goalNode, m_ability, &m_navBlacklist, gpGlobals->time, *path ) == SearchResult::Found && path->count > 0 )
+	if( from >= 0 && goalNode >= 0 && PlanPath( from, goalNode, *path ) == SearchResult::Found && path->count > 0 )
 	{
 		m_navFollower.Start( tf_nav_world::Graph(), *path, m_ability, tf_nav_world::FromVector( goal ), gpGlobals->time, (unsigned)RANDOM_LONG( 1, 0x7fffffff ));
-		m_navFollower.NoteReplan( true );
 		ok = FillRouteFromFollower( bits_MF_TO_LOCATION ) != FALSE;
 	}
-	else
-		m_navFollower.NoteReplan( false );
 	delete path;
-	if( !ok )
-	{
-		m_navFollower.Clear();
-		Stop();
-		TaskFail();
-	}
+	return ok;
 }
 
 void CNpcHuman::Move( float flInterval )
@@ -687,7 +724,15 @@ void CNpcHuman::Move( float flInterval )
 	if( m_navFollower.Active() && tf_nav_world::Loaded() && m_movementGoal == MOVEGOAL_LOCATION )
 	{
 		const AgentState as = { tf_nav_world::FromVector( GetAbsOrigin() ), tf_nav_world::FromVector( GetAbsVelocity() ), FBitSet( pev->flags, FL_ONGROUND ) != 0, gpGlobals->time };
-		const Steer s = m_navFollower.Update( tf_nav_world::Graph(), as, &tf_nav_world::HullProbe( edict() ));
+		FollowParams prm;
+		if( tf_npc_spawner::BreakEnabled())
+			prm.blockers = &tf_nav_world::Blockers();
+		const Steer s = m_navFollower.Update( tf_nav_world::Graph(), as, &tf_nav_world::HullProbe( edict() ), prm );
+		if( s.status == Steer::Status::Obstacle )
+		{
+			HandleObstacle( s );
+			return;
+		}
 		if( s.status == Steer::Status::Stuck )
 		{
 			HandleStuck( s );
@@ -701,6 +746,12 @@ void CNpcHuman::Move( float flInterval )
 			Stop();
 			TaskFail();
 			return;
+		}
+		if( prm.blockers && prm.blockers->Count() > 0 )
+		{
+			CheckBreakAhead();
+			if( !m_navFollower.Active())
+				return;
 		}
 		// refill early (two slots left) so the walk does not stop at the end of the 8 slot window
 		if( m_iRouteIndex >= ROUTE_SIZE - 3 && !( m_Route[m_iRouteIndex].iType & bits_MF_IS_GOAL ))
@@ -726,6 +777,19 @@ Schedule_t *CNpcHuman::GetSchedule( void )
 	// P14f: a Defend NPC beyond its leash walks back, unless it can hit an enemy from where it stands
 	if( BeyondLeash() && !( m_MonsterState == MONSTERSTATE_COMBAT && HasConditions( bits_COND_SEE_ENEMY ) && HasConditions( bits_COND_CAN_RANGE_ATTACK1 )))
 		return GetScheduleOfType( SCHED_TF_RETURN );
+
+	// P14g: an obstacle on the way is shot, unless an enemy it can fire at comes first (Q7)
+	if( BreakWanted())
+	{
+		if( HasConditions( bits_COND_SEE_ENEMY ) && HasConditions( bits_COND_CAN_RANGE_ATTACK1 ))
+		{
+			if( !m_bTfBreakIntLogged && tf_npc_spawner::DebugLevel() >= 1 )
+				ALERT( at_console, "TFNPC break idx=%d obstacle=%d result=interrupted\n", entindex(), m_tfBreakBlocker.entIndex );
+			m_bTfBreakIntLogged = true;
+		}
+		else
+			return GetScheduleOfType( SCHED_TF_BREAK );
+	}
 
 	if( m_MonsterState == MONSTERSTATE_COMBAT )
 	{
@@ -810,7 +874,7 @@ Schedule_t *CNpcHuman::GetScheduleOfType( int Type )
 {
 	if( tf_npc_spawner::DebugLevel() >= 1 && Type >= SCHED_TF_PATROL && Type < LAST_TF_NPC_SCHEDULE && Type != m_iTfLoggedSched )
 	{
-		static const char *names[] = { "patrol", "chase", "engage", "reload", "search", "investigate", "hunt", "wander", "guard", "guard_turn", "return" };
+		static const char *names[] = { "patrol", "chase", "engage", "reload", "search", "investigate", "hunt", "wander", "guard", "guard_turn", "return", "break" };
 		CBaseEntity *pEnemy = m_hEnemy;
 		ALERT( at_console, "TFNPC sched idx=%d %s state=%d enemy=%s dist=%.0f see=%d\n", entindex(), names[Type - SCHED_TF_PATROL], (int)m_MonsterState,
 			pEnemy ? STRING( pEnemy->pev->classname ) : "none", pEnemy ? ( pEnemy->GetAbsOrigin() - GetAbsOrigin()).Length() : 0.0f, HasConditions( bits_COND_SEE_ENEMY ) ? 1 : 0 );
@@ -830,6 +894,7 @@ Schedule_t *CNpcHuman::GetScheduleOfType( int Type )
 	case SCHED_TF_GUARD: return &slTfGuard[0];
 	case SCHED_TF_GUARD_TURN: return &slTfGuardTurn[0];
 	case SCHED_TF_RETURN: return &slTfReturn[0];
+	case SCHED_TF_BREAK: return &slTfBreak[0];
 	case SCHED_FAIL: return &slTfFail[0];
 	default: return BaseClass::GetScheduleOfType( Type );
 	}
@@ -855,6 +920,46 @@ void CNpcHuman::StartTask( Task_t *pTask )
 		m_iTfBurstLeft = RANDOM_LONG( style.burstMin, style.burstMax );
 		if( m_iTfBurstLeft < 1 ) m_iTfBurstLeft = 1;
 		pev->animtime = gpGlobals->time;	// the shooting sequence plays (it loops) for the length of the burst, instead of the frozen aiming pose
+		pev->framerate = 1.0f;
+		break;
+	}
+	case TASK_TF_FACE_OBSTACLE:
+	{
+		CBaseEntity *t = m_hTfBreakTarget;
+		if( !t || tf_npc_break_server::Gone( m_tfBreakBlocker ))
+		{
+			EndBreak( "broken", false );
+			TaskComplete();
+			break;
+		}
+		m_flTfBreakNoAim = 0.0f;
+		PlayPose( tf_npc::AnimAction::AimStand, ACT_RANGE_ATTACK1, true );
+		break;
+	}
+	case TASK_TF_SHOOT_OBSTACLE:
+	{
+		CBaseEntity *t = m_hTfBreakTarget;
+		if( !t )
+		{
+			TaskComplete();
+			break;
+		}
+		const float now = gpGlobals->time;
+		if( m_flTfBreakStarted <= 0.0f )
+		{
+			m_flTfBreakStarted = now;
+			m_iTfBreakShots = 0;
+			m_tfBreakGiveUp.started = now;
+			m_tfBreakGiveUp.shots = 0;
+			m_tfBreakGiveUp.magazines = 0;
+			m_tfBreakGiveUp.healthAtStart = t->pev->health;
+		}
+		else
+			m_tfBreakGiveUp.started += now - m_flTfBreakLastRun;		// the time spent fighting an enemy in between does not count against the break
+		m_flTfBreakLastRun = now;
+		m_bTfBreakReloading = false;
+		m_bTfBreakIntLogged = false;
+		pev->animtime = now;			// the shooting sequence plays (it loops) instead of the frozen aiming pose
 		pev->framerate = 1.0f;
 		break;
 	}
@@ -1083,6 +1188,107 @@ void CNpcHuman::RunTask( Task_t *pTask )
 			TaskComplete();
 		}
 		break;
+	case TASK_TF_FACE_OBSTACLE:
+	{
+		CBaseEntity *t = m_hTfBreakTarget;
+		if( !t || tf_npc_break_server::Gone( m_tfBreakBlocker ))
+		{
+			EndBreak( "broken", false );
+			TaskComplete();
+			break;
+		}
+		Vector aim;
+		if( !PickAimPoint( t, aim ))
+		{
+			m_flTfBreakNoAim += gpGlobals->frametime > 0.0f ? gpGlobals->frametime : 0.1f;
+			if( m_flTfBreakNoAim > 1.5f )
+			{
+				EndBreak( "gaveup", true );
+				TaskFail();
+			}
+			break;
+		}
+		m_flTfBreakNoAim = 0.0f;
+		MakeIdealYaw( aim );
+		ChangeYaw( pev->yaw_speed );
+		if( fabsf( FlYawDiff()) <= 10.0f )
+			TaskComplete();
+		break;
+	}
+	case TASK_TF_SHOOT_OBSTACLE:
+	{
+		CBaseEntity *t = m_hTfBreakTarget;
+		const float now = gpGlobals->time;
+		m_flTfBreakLastRun = now;
+		m_flTfBreakWant = now + 10.0f;
+		if( !t || tf_npc_break_server::Gone( m_tfBreakBlocker ))
+		{
+			EndBreak( "broken", false );
+			TaskComplete();
+			break;
+		}
+		const float healthNow = t->pev->health;
+		if( tf_npc_break::ShouldGiveUp( m_tfBreakGiveUp, now, tf_npc_spawner::BreakGiveUp(), healthNow ))
+		{
+			EndBreak( "gaveup", true );
+			TaskFail();
+			break;
+		}
+		const tf_npc_weapon::Spec *spec = Spec();
+		if( !spec )
+		{
+			EndBreak( "gaveup", true );
+			TaskFail();
+			break;
+		}
+		if( m_bTfBreakReloading )
+		{
+			if( now >= m_flTfReloadDone )
+			{
+				FinishReload();
+				m_bTfBreakReloading = false;
+				pev->animtime = now;
+				PlayPose( tf_npc::AnimAction::AimStand, ACT_RANGE_ATTACK1, false );
+			}
+			break;
+		}
+		if( m_iTfClip <= 0 )
+		{
+			tf_npc_break::NoteMagazine( m_tfBreakGiveUp, healthNow );
+			if( m_iTfReserve == 0 )
+			{
+				EndBreak( "gaveup", true );		// out of ammunition
+				TaskFail();
+				break;
+			}
+			PlayPose( tf_npc::AnimAction::Reload, ACT_RELOAD, false );
+			m_flTfReloadDone = now + spec->reloadTime;
+			m_bTfBreakReloading = true;
+			break;
+		}
+		Vector aim;
+		if( !PickAimPoint( t, aim ))
+		{
+			m_flTfBreakNoAim += 0.1f;
+			if( m_flTfBreakNoAim > 1.5f )
+			{
+				EndBreak( "gaveup", true );
+				TaskFail();
+			}
+			break;
+		}
+		m_flTfBreakNoAim = 0.0f;
+		MakeIdealYaw( aim );
+		ChangeYaw( pev->yaw_speed );
+		int guard = 0;
+		while( fabsf( FlYawDiff()) <= 10.0f && m_iTfClip > 0 && now >= m_flTfNextShot && guard++ < 3 )
+		{
+			TF_FireAt( aim, MaxAccuracy());
+			m_iTfBreakShots++;
+			m_tfBreakGiveUp.shots++;
+		}
+		break;
+	}
 	case TASK_TF_LOOK_AROUND:
 		if( gpGlobals->time >= m_flWaitFinished )
 		{
@@ -1422,8 +1628,17 @@ public:
 // Design 4.5: one round of the weapon, with its accuracy model on top of the aim error of the NPC
 void CNpcHuman::TF_FireOnce( CBaseEntity *pEnemy )
 {
+	if( !pEnemy )
+		return;
+	TF_FireAt( pEnemy->BodyTarget( GetGunPosition()), -1.0f );
+}
+
+// One round at a point: the weapon spread, the sustained-fire rule, the magazine and the sounds are the ones of a shot at an enemy. A negative accuracy
+// override uses the aim error of the moment; a still obstacle takes the NPC's best accuracy (no aim-in time).
+void CNpcHuman::TF_FireAt( const Vector &aimPoint, float accuracyOverride )
+{
 	const tf_npc_weapon::Spec *spec = Spec();
-	if( !spec || !pEnemy )
+	if( !spec )
 		return;
 	const tf_accuracy::Profile *profile = tf_accuracy::GetProfile( m_iTfWeaponId );
 	const tf_accuracy::Sustained su = tf_accuracy::SustainedFor( m_iTfWeaponId );
@@ -1438,9 +1653,9 @@ void CNpcHuman::TF_FireOnce( CBaseEntity *pEnemy )
 		sustained = st.sustained;
 	}
 
-	const float accuracy = CurrentAccuracy();
+	const float accuracy = accuracyOverride >= 0.0f ? accuracyOverride : CurrentAccuracy();
 	const Vector src = GetGunPosition();
-	const Vector target = pEnemy->BodyTarget( src );
+	const Vector target = aimPoint;
 	Vector axis = ( target - src );
 	if( axis.Length() < 1.0f )
 		axis = Vector( 1, 0, 0 );
@@ -1613,6 +1828,11 @@ int CNpcHuman::TryPickHunt( void )
 	if( from < 0 )
 		return -1;
 
+	tf_npc_break_server::Context bctx;
+	MakeBreakContext( bctx );
+	const tf_npc_break_server::NpcLinkCost bcost( bctx );
+	const bool useBreak = bctx.allowBreak && tf_nav_world::Blockers().Count() > 0;	// P14g: an enemy behind a breakable is reachable
+
 	CBaseEntity *list[tf_npc_mission::kHuntCandidates];
 	int n = 0;
 	CBaseEntity *held = m_hTfHuntTarget;
@@ -1636,7 +1856,7 @@ int CNpcHuman::TryPickHunt( void )
 		cands[i].inArea = true;				// the list is already limited to the area with Defend
 		if( toNodes[i] < 0 )
 			continue;
-		const SearchResult r = tf_nav_world::FindPath( from, toNodes[i], m_ability, &m_navBlacklist, gpGlobals->time, *path );
+		const SearchResult r = tf_nav_world::FindPath( from, toNodes[i], m_ability, &m_navBlacklist, gpGlobals->time, *path, useBreak ? &bcost : nullptr );
 		if( r == SearchResult::Busy )
 		{
 			delete path;
@@ -1782,4 +2002,254 @@ void CNpcHuman::DrawMission( void )
 	if( target && gpGlobals->time < m_flTfHuntUntil && ( m_iTfMission & tf_npc_mission::kHunt ) && m_iTfIdleGoal == (int)tf_npc_mission::IdleGoal::Hunt )
 		beam( GetAbsOrigin(), target->GetAbsOrigin(), 255, 255, 0, 6 );
 #endif
+}
+
+//=========================================================
+// Obstacles (P14g): the rules are pure (tf_npc_break); this is the engine side
+//=========================================================
+float CNpcHuman::WeaponDps( void ) const
+{
+	const tf_npc_weapon::Spec *spec = Spec();
+	if( !spec || !( spec->cycleTime > 0.0f ))
+		return 0.0f;
+	const tf_ballistics::BulletDef *def = tf_ballistics::GetBulletDef( spec->bulletType );
+	if( !def )
+		return 0.0f;
+	const float perShot = (float)tf_ballistics::DamageAtDistance( *def, 300.0f ) * (float)( spec->pellets > 0 ? spec->pellets : 1 );
+	return perShot / spec->cycleTime;
+}
+
+void CNpcHuman::MakeBreakContext( tf_npc_break_server::Context &c ) const
+{
+	c.pos = FeetPos();
+	c.defends = Defends();
+	c.anchor = tf_nav_world::FromVector( m_vecTfAnchor );
+	c.leash = tf_npc_mission::LeashRadius( m_iTfMission, DefendRadius());
+	c.dps = WeaponDps();
+	c.runSpeed = WantedSpeed( true );
+	c.maxHealth = tf_npc_spawner::BreakMaxHealth();
+	c.allowBreak = tf_npc_spawner::BreakEnabled() && Spec() != nullptr && HasAmmoLeft() && tf_npc_spawner::AttackEnabled();
+	c.allyCount = 0;
+	if( !c.allowBreak )
+		return;
+	for( int i = 1; i < gpGlobals->maxEntities && c.allyCount < tf_npc_break_server::kMaxAllies; i++ )
+	{
+		edict_t *ed = INDEXENT( i );
+		if( FNullEnt( ed ) || ed->free || !( ed->v.flags & FL_MONSTER ) || ed == const_cast<CNpcHuman *>( this )->edict())
+			continue;
+		CBaseEntity *e = CBaseEntity::Instance( ed );
+		CNpcBase *npc = e ? dynamic_cast<CNpcBase *>( e ) : nullptr;
+		if( !npc || !npc->IsAlive() || !tf_npc_team::SameTeam( m_iTfTeam, npc->Team()))
+			continue;
+		c.allies[c.allyCount++] = tf_nav_world::FromVector( Vector( npc->GetAbsOrigin().x, npc->GetAbsOrigin().y, npc->GetAbsOrigin().z + npc->pev->mins.z ));
+	}
+}
+
+tf_npc_break::GoalKind CNpcHuman::GoalKindNow( void ) const
+{
+	if( m_pSchedule == &slTfHunt[0] ) return tf_npc_break::GoalKind::Hunt;
+	if( m_pSchedule == &slTfSearch[0] ) return tf_npc_break::GoalKind::Search;
+	if( m_pSchedule == &slTfInvestigate[0] ) return tf_npc_break::GoalKind::Investigate;
+	if( m_pSchedule == &slTfReturn[0] ) return tf_npc_break::GoalKind::Return;
+	if( m_pSchedule == &slTfPatrol[0] ) return tf_npc_break::GoalKind::Patrol;
+	if( m_pSchedule == &slTfWander[0] ) return tf_npc_break::GoalKind::Wander;
+	return tf_npc_break::GoalKind::Chase;
+}
+
+// The clear search (the breakable links closed), and when a breakable is known the break search (its links open, the time to break them added as
+// walking distance); tf_npc_break::Decide chooses (Q2, Q3, Q9). The roll is kept per (breakable, goal) for 30 s.
+SearchResult CNpcHuman::PlanPath( int from, int to, Path &out )
+{
+	SearchResult rc = tf_nav_world::FindPath( from, to, m_ability, &m_navBlacklist, gpGlobals->time, out );
+	if( rc == SearchResult::Busy || !tf_npc_spawner::BreakEnabled() || tf_nav_world::Blockers().Count() == 0 )
+		return rc;
+	tf_npc_break_server::Context ctx;
+	MakeBreakContext( ctx );
+	if( !ctx.allowBreak )
+		return rc;
+	const tf_npc_break_server::NpcLinkCost cost( ctx );
+	Path *bp = new Path();
+	const SearchResult rb = tf_nav_world::FindPath( from, to, m_ability, &m_navBlacklist, gpGlobals->time, *bp, &cost );
+	Blocker bl = { -1, 0 };
+	int bf = -1, bt = -1;
+	tf_npc_break::SearchOutcome co = { rc == SearchResult::Found, out.cost, false };
+	tf_npc_break::SearchOutcome bo = { rb == SearchResult::Found, bp->cost, false };
+	bo.usesBreakable = bo.found && tf_npc_break_server::FirstBreakable( *bp, bl, bf, bt );
+	bool memo = false, memoBroke = false;
+	float roll = 0.0f;
+	const bool needRoll = tf_npc_break::NeedsRoll( co, bo );
+	const int key = bl.entIndex + bl.serial * 4096;
+	if( needRoll )
+	{
+		if( m_tfRollMemo.Lookup( key, to, gpGlobals->time, memoBroke ))
+		{
+			memo = true;
+			roll = memoBroke ? -1.0f : 101.0f;
+		}
+		else
+			roll = RANDOM_FLOAT( 0.0f, 99.999f );
+	}
+	const tf_npc_break::Choice ch = tf_npc_break::Decide( co, bo, GoalKindNow(), roll, tf_npc_spawner::BreakChance());
+	if( needRoll && !memo )
+	{
+		m_tfRollMemo.Store( key, to, gpGlobals->time, ch == tf_npc_break::Choice::Break );
+		tf_npc_break_server::NoteDecision( ch == tf_npc_break::Choice::Break );
+		if( tf_npc_spawner::DebugLevel() >= 1 )
+			ALERT( at_console, "TFNPC break idx=%d roll obstacle=%d clearcost=%.0f breakcost=%.0f chance=%.0f roll=%.1f result=%s\n", entindex(), bl.entIndex, co.cost, bo.cost,
+				tf_npc_spawner::BreakChance(), roll, ch == tf_npc_break::Choice::Break ? "break" : "detour" );
+	}
+	if( ch == tf_npc_break::Choice::Break )
+	{
+		out = *bp;
+		rc = SearchResult::Found;
+		m_iTfBreakShortcut = co.found ? 1 : 0;
+	}
+	else if( ch == tf_npc_break::Choice::NoPath )
+	{
+		out.count = 0;
+		rc = SearchResult::NoPath;
+	}
+	delete bp;
+	return rc;
+}
+
+void CNpcHuman::HandleObstacle( const Steer &steer )
+{
+	const Blocker b = steer.obstacle;
+	CBaseEntity *e = tf_npc_break_server::Resolve( b );
+	if( !e || tf_npc_break_server::Gone( b ))
+	{
+		tf_nav_world::OpenBreakable( b );		// broken already: the link is open for everyone, the walk goes on
+		return;
+	}
+	tf_npc_break_server::Context ctx;
+	MakeBreakContext( ctx );
+	if( tf_npc_break_server::MayBreak( ctx, e ) && StartBreak( e, steer.blockedFrom, steer.blockedTo ))
+		return;
+	m_navBlacklist.Add( steer.blockedFrom, steer.blockedTo, gpGlobals->time + tf_npc_break::kAvoidSeconds );		// not for this NPC now (explosive, area, no ammunition)
+	if( tf_npc_spawner::DebugLevel() >= 1 )
+		ALERT( at_console, "TFNPC break idx=%d obstacle=%d result=avoided link=%d->%d\n", entindex(), b.entIndex, steer.blockedFrom, steer.blockedTo );
+	if( !Replan())
+	{
+		m_navFollower.Clear();
+		Stop();
+		TaskFail();
+	}
+}
+
+void CNpcHuman::CheckBreakAhead( void )
+{
+	int nodes[6];
+	const int n = m_navFollower.RemainingWindow( nodes, 6 );
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	Blocker b = { -1, 0 };
+	int from = -1, to = -1;
+	for( int i = 0; i + 1 < n && from < 0; i++ )
+	{
+		if( !g.Valid( nodes[i] ))
+			continue;
+		const Node &nd = g.At( nodes[i] );
+		for( int s = 0; s < nd.linkCount; s++ )
+			if( nd.links[s].to == nodes[i + 1] && tf_nav_world::Blockers().Get( nodes[i], s, b ))
+			{
+				from = nodes[i];
+				to = nodes[i + 1];
+				break;
+			}
+	}
+	if( from < 0 )
+		return;
+	CBaseEntity *e = tf_npc_break_server::Resolve( b );
+	if( !e || tf_npc_break_server::Gone( b ))
+		return;
+	tf_npc_break_server::Context ctx;
+	MakeBreakContext( ctx );
+	if( !tf_npc_break_server::MayBreak( ctx, e ))
+		return;
+	const Vector centre = ( e->pev->absmin + e->pev->absmax ) * 0.5f;
+	const Vector half = ( e->pev->absmax - e->pev->absmin ) * 0.5f;
+	const Vector d = centre - GetAbsOrigin();
+	const Vector out( fmaxf( fabsf( d.x ) - half.x, 0.0f ), fmaxf( fabsf( d.y ) - half.y, 0.0f ), fmaxf( fabsf( d.z ) - half.z, 0.0f ));
+	if( out.Length() > tf_npc_break::kReachBreakDist )
+		return;
+	Vector aim;
+	if( !PickAimPoint( e, aim ))
+		return;
+	StartBreak( e, from, to );
+}
+
+bool CNpcHuman::StartBreak( CBaseEntity *e, int from, int to )
+{
+	if( !e )
+		return false;
+	const Blocker b = tf_npc_break_server::BlockerOf( e );
+	if( b.entIndex != m_tfBreakBlocker.entIndex || b.serial != m_tfBreakBlocker.serial )
+		m_flTfBreakStarted = 0.0f;
+	m_hTfBreakTarget = e;
+	m_tfBreakBlocker = b;
+	m_iTfBreakFrom = from;
+	m_iTfBreakTo = to;
+	m_flTfBreakWant = gpGlobals->time + 10.0f;
+	if( tf_npc_spawner::DebugLevel() >= 1 )
+		ALERT( at_console, "TFNPC break idx=%d obstacle=%d class=%s health=%.0f reason=%s result=start dist=%.0f\n", entindex(), b.entIndex, STRING( e->pev->classname ), e->pev->health,
+			m_iTfBreakShortcut ? "shortcut" : "onlyway", ( e->Center() - GetAbsOrigin()).Length());
+	m_navFollower.Clear();
+	Stop();
+	ChangeSchedule( GetScheduleOfType( SCHED_TF_BREAK ));
+	return true;
+}
+
+void CNpcHuman::EndBreak( const char *result, bool avoid )
+{
+	if( tf_npc_spawner::DebugLevel() >= 1 )
+	{
+		CBaseEntity *t = m_hTfBreakTarget;
+		ALERT( at_console, "TFNPC break idx=%d obstacle=%d reason=%s health=%.0f shots=%d result=%s\n", entindex(), m_tfBreakBlocker.entIndex, m_iTfBreakShortcut ? "shortcut" : "onlyway",
+			t ? t->pev->health : 0.0f, m_iTfBreakShots, result );
+	}
+	if( avoid && m_iTfBreakFrom >= 0 )
+		m_navBlacklist.Add( m_iTfBreakFrom, m_iTfBreakTo, gpGlobals->time + tf_npc_break::kAvoidSeconds );
+	m_hTfBreakTarget = nullptr;
+	m_flTfBreakStarted = 0.0f;
+	m_flTfBreakWant = 0.0f;
+	m_bTfBreakReloading = false;
+}
+
+bool CNpcHuman::BreakWanted( void )
+{
+	if( m_flTfBreakWant <= 0.0f )
+		return false;					// nothing was started (or it ended)
+	CBaseEntity *t = m_hTfBreakTarget;		// null as well when the broken entity was removed at once
+	if( !t || tf_npc_break_server::Gone( m_tfBreakBlocker ))
+	{
+		EndBreak( "broken", false );
+		return false;
+	}
+	if( gpGlobals->time > m_flTfBreakWant )
+	{
+		m_hTfBreakTarget = nullptr;
+		m_flTfBreakStarted = 0.0f;
+		m_flTfBreakWant = 0.0f;
+		return false;
+	}
+	return true;
+}
+
+bool CNpcHuman::PickAimPoint( CBaseEntity *e, Vector &out ) const
+{
+	tf_nav::Vec3 pts[9];
+	tf_npc_break::AimPoints( tf_nav::MakeVec3( e->pev->absmin.x, e->pev->absmin.y, e->pev->absmin.z ), tf_nav::MakeVec3( e->pev->absmax.x, e->pev->absmax.y, e->pev->absmax.z ), pts );
+	const Vector src = GetAbsOrigin() + Vector( 0, 0, 26 );
+	for( int i = 0; i < 9; i++ )
+	{
+		const Vector p( pts[i].x, pts[i].y, pts[i].z );
+		TraceResult tr;
+		UTIL_TraceLine( src, p, dont_ignore_monsters, const_cast<CNpcHuman *>( this )->edict(), &tr );
+		if( tr.flFraction >= 1.0f || tr.pHit == e->edict())
+		{
+			out = p;
+			return true;
+		}
+	}
+	return false;
 }

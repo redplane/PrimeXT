@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #pragma once
 #include "tf_nav_graph.h"
+#include "tf_nav_blockers.h"
 
 namespace tf_nav
 {
@@ -22,6 +23,8 @@ void DestroyScratch( SearchScratch *s );
 constexpr float kCrouchCostScale = 3.0f;
 // Disabled: the mask cannot move at all. BadStart / BadGoal: invalid or not allowed for the mask. start == goal: a 1-node path.
 SearchResult FindPath( const Graph &g, int start, int goal, AbilityMask m, const IEdgeFilter *filter, SearchScratch &scratch, Path &out );
+// P14g: the same with a per-agent link view: a link the cost does not allow is skipped, its ExtraCost is added to the link length (nullptr = no change)
+SearchResult FindPath( const Graph &g, int start, int goal, AbilityMask m, const IEdgeFilter *filter, const ILinkCost *cost, SearchScratch &scratch, Path &out );
 
 // A short list of links an agent avoids until a time (capacity 4; the oldest entry is replaced when full)
 class EdgeBlacklist

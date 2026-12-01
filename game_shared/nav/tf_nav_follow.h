@@ -24,16 +24,18 @@ struct FollowParams
 	float minReach = 24.0f, reachZ = 40.0f, stuckWindow = 1.0f, stuckDistance = 8.0f;
 	int maxReplans = 3;
 	float wayzoneMinRadius = 32.0f;
+	const LinkBlockers *blockers = nullptr;		// P14g: the links blocked by a destroyable entity; the follower stops in front of one (Status::Obstacle)
 };
 
 struct Steer
 {
-	enum class Status { Idle, Moving, Arrived, Stuck, Failed } status;
+	enum class Status { Idle, Moving, Arrived, Stuck, Failed, Obstacle } status;	// Obstacle (P14g) last: the numbers of the others are unchanged
 	Vec3 target;
 	MoveStyle style;
 	Vec3 jumpVelocity;
 	int node;						// the node being approached (-1 when none)
-	int blockedFrom, blockedTo;		// valid when Stuck (blockedFrom is -1 when the agent was still heading for the first node)
+	int blockedFrom, blockedTo;		// valid when Stuck (blockedFrom is -1 when the agent was still heading for the first node) and when Obstacle
+	Blocker obstacle;			// valid when Obstacle: the entity in the way of the link blockedFrom -> blockedTo
 };
 
 class PathFollower
@@ -54,6 +56,7 @@ private:
 	void SetTarget( const Graph &g, const IReachProbe *probe, const FollowParams &prm );
 	int SlotInto( const Graph &g, int idx ) const;
 	Steer Make( Steer::Status st, const Graph &g ) const;
+	Steer ObstacleOrMoving( const Graph &g, const FollowParams &prm ) const;
 
 	int m_nodes[kMaxNodes];
 	int m_count = 0, m_idx = 0;
