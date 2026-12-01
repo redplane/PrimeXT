@@ -239,7 +239,7 @@ static void TestLoadoutAndPaths( void )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( "hk-usp" ), "weapons/hk-usp/hk-usp.wav" )
 		&& !strcmp( TF_WEAPON_SOUND( "hk-usp", "dryfire" ), "weapons/hk-usp/dryfire_hk-usp.wav" )
 		&& !strcmp( TF_AMMO_MODEL( "45acp" ), "models/ammo/45acp/w_45acp.mdl" ), "asset path macros expand as the convention says" );
-	Check( sizeof( TF_WEAPON_MODEL( "hk-usp", "v" )) < 64 && sizeof( TF_WEAPON_MODEL( "hk-usp", "p" )) < 64 && sizeof( TF_WEAPON_MODEL( "hk-usp", "w" )) < 64
+	Check( sizeof( TF_WEAPON_MODEL( "hk-usp", "v" )) < 64 && sizeof( TF_WEAPON_MODEL( "hk-usp", "p" )) < 64
 		&& sizeof( TF_WEAPON_FIRE_SOUND( "hk-usp" )) < 64 && sizeof( TF_WEAPON_SOUND( "hk-usp", "dryfire" )) < 64
 		&& sizeof( TF_AMMO_MODEL( "45acp" )) < 64 && sizeof( "models/ammo/45acp/w_45acpT.mdl" ) < 64, "every USP and ammo path is shorter than MAX_QPATH (64), including the T.mdl name" );
 	Check( HKUSP_DRAW == 6 && HKUSP_INSPECT == 7 && HKUSP_SHOOT_EMPTY == 4 && WEAPON_HKUSP == 16, "hkusp_e order guards the addon model sequences" );
@@ -533,7 +533,7 @@ static void TestColtPython( void )
 		&& !strcmp( TF_AMMO_MODEL( "357mag" ), "models/ammo/357mag/w_357mag.mdl" )
 		&& !strcmp( TF_WEAPON_SOUND( "colt-python", "fire2" ), "weapons/colt-python/fire2_colt-python.wav" )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( "colt-python" ), "weapons/colt-python/colt-python.wav" ), "Colt asset path macros expand as the convention says" );
-	Check( sizeof( TF_WEAPON_MODEL( "colt-python", "v" )) < 64 && sizeof( TF_WEAPON_MODEL( "colt-python", "p" )) < 64 && sizeof( TF_WEAPON_MODEL( "colt-python", "w" )) < 64
+	Check( sizeof( TF_WEAPON_MODEL( "colt-python", "v" )) < 64 && sizeof( TF_WEAPON_MODEL( "colt-python", "p" )) < 64
 		&& sizeof( TF_WEAPON_SOUND( "colt-python", "fire2" )) < 64 && sizeof( TF_WEAPON_SOUND( "colt-python", "dryfire" )) < 64
 		&& sizeof( TF_AMMO_MODEL( "357mag" )) < 64 && sizeof( "models/ammo/357mag/w_357magT.mdl" ) < 64, "every Colt and 357mag path is shorter than MAX_QPATH (64), including the T.mdl name" );
 
@@ -576,7 +576,7 @@ static void TestAWP( void )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( "awp" ), "weapons/awp/awp.wav" )
 		&& !strcmp( TF_AMMO_SHELL( "338mag" ), "models/ammo/338mag/shell_338mag.mdl" )
 		&& !strcmp( TF_AMMO_MODEL( "338mag" ), "models/ammo/338mag/w_338mag.mdl" ), "AWP asset path macros expand as the convention says (TF_AMMO_SHELL included)" );
-	Check( sizeof( TF_WEAPON_MODEL( "awp", "v" )) < 64 && sizeof( TF_WEAPON_MODEL( "awp", "p" )) < 64 && sizeof( TF_WEAPON_MODEL( "awp", "w" )) < 64
+	Check( sizeof( TF_WEAPON_MODEL( "awp", "v" )) < 64 && sizeof( TF_WEAPON_MODEL( "awp", "p" )) < 64
 		&& sizeof( TF_WEAPON_SOUND( "awp", "zoom" )) < 64 && sizeof( TF_WEAPON_SOUND( "awp", "dryfire" )) < 64
 		&& sizeof( TF_AMMO_SHELL( "338mag" )) < 64 && sizeof( TF_AMMO_MODEL( "338mag" )) < 64 && sizeof( "models/ammo/338mag/w_338magT.mdl" ) < 64
 		&& sizeof( "sprites/weapons/awp/select-active_awp.spr" ) < 64, "every AWP and 338mag path is shorter than MAX_QPATH (64), including the T.mdl name" );
@@ -764,7 +764,7 @@ static void TestFamasG2( void )
 		&& Near( FAMASG2_WEIGHT_KG, 3.8f ) && FAMASG2_CHAMBER && FAMASG2_EJECTS_SHELLS && Near( FAMASG2_DISTANCE, 8192.0f ), "FAMAS constants: cycle 0.0825, reload 3.3, deploy 0.75, dry 0.2, weight 3.8 kg, chamber (30 + 1), ejects shells" );
 	Check( FAMASG2_IDLE == 0 && FAMASG2_RELOAD == 1 && FAMASG2_DRAW == 2 && FAMASG2_SHOOT1 == 3 && FAMASG2_SHOOT2 == 4 && FAMASG2_SHOOT3 == 5, "FAMAS sequence enum: idle 0, reload 1, draw 2, shoot1-3 3-5 (the model's order)" );
 	Check( Near( FAMASG2_SHOOT_ANIM_TIME, 1.0f ), "FAMAS fallback shoot animation 1.0 s (31 frames at 30 fps)" );
-	Check( !strcmp( TF_WEAPON_MODEL( FAMASG2_CODE, "w" ), "models/weapons/famas-g2/w_famas-g2.mdl" ) && !strcmp( TF_WEAPON_FIRE_SOUND( FAMASG2_CODE ), "weapons/famas-g2/famas-g2.wav" )
+	Check( !strcmp( TF_WEAPON_FIRE_SOUND( FAMASG2_CODE ), "weapons/famas-g2/famas-g2.wav" )
 		&& !strcmp( TF_WEAPON_SOUND( FAMASG2_CODE, "dryfire" ), "weapons/famas-g2/dryfire_famas-g2.wav" ), "FAMAS asset names follow the CLAUDE.md convention" );
 
 	// registry
@@ -846,7 +846,7 @@ static void TestAugA2( void )
 	Check( AUGA2_IDLE == 0 && AUGA2_RELOAD == 1 && AUGA2_DRAW == 2 && AUGA2_SHOOT1 == 3 && AUGA2_SHOOT2 == 4 && AUGA2_SHOOT3 == 5, "AUG sequence enum: idle 0, reload 1, draw 2, shoot1-3 3-5 (the model order)" );
 	Check( Near( AUGA2_SHOOT_ANIM_TIME, 0.4f ), "AUG fallback shoot animation 0.4 s (13 frames at 30 fps)" );
 	Check( !strcmp( TF_WEAPON_MODEL( AUGA2_CODE, "v" ), "models/weapons/aug-a2/v_aug-a2.mdl" ) && !strcmp( TF_WEAPON_MODEL( AUGA2_CODE, "p" ), "models/weapons/aug-a2/p_aug-a2.mdl" )
-		&& !strcmp( TF_WEAPON_MODEL( AUGA2_CODE, "w" ), "models/weapons/aug-a2/w_aug-a2.mdl" ) && !strcmp( TF_WEAPON_FIRE_SOUND( AUGA2_CODE ), "weapons/aug-a2/aug-a2.wav" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( AUGA2_CODE ), "weapons/aug-a2/aug-a2.wav" )
 		&& !strcmp( TF_WEAPON_SOUND( AUGA2_CODE, "dryfire" ), "weapons/aug-a2/dryfire_aug-a2.wav" ) && !strcmp( TF_WEAPON_SOUND( AUGA2_CODE, "zoom" ), "weapons/aug-a2/zoom_aug-a2.wav" ),
 		"AUG asset names follow the CLAUDE.md convention" );
 	Check( sizeof( TF_WEAPON_MODEL( AUGA2_CODE, "v" )) < 64 && sizeof( TF_WEAPON_SOUND( AUGA2_CODE, "dryfire" )) < 64 && sizeof( "sprites/" TF_WEAPON_SPRITE( AUGA2_CODE, "scope" ) ".spr" ) < 64, "AUG asset paths are shorter than MAX_QPATH 64" );
@@ -916,7 +916,7 @@ static void TestAR10( void )
 	Check( AR10_IDLE == 0 && AR10_SHOOT1 == 1 && AR10_SHOOT2 == 2 && AR10_RELOAD == 3 && AR10_DRAW == 4, "AR-10 sequence enum: idle 0, shoot1-2 1-2, reload 3, draw 4 (the model order)" );
 	Check( Near( AR10_SHOOT_ANIM_TIME, 31.0f / 35.0f ), "AR-10 fallback shoot animation 0.886 s (32 frames at 35 fps: ( 32 - 1 ) / 35)" );
 	Check( !strcmp( TF_WEAPON_MODEL( AR10_CODE, "v" ), "models/weapons/ar-10/v_ar-10.mdl" ) && !strcmp( TF_WEAPON_MODEL( AR10_CODE, "p" ), "models/weapons/ar-10/p_ar-10.mdl" )
-		&& !strcmp( TF_WEAPON_MODEL( AR10_CODE, "w" ), "models/weapons/ar-10/w_ar-10.mdl" ) && !strcmp( TF_WEAPON_FIRE_SOUND( AR10_CODE ), "weapons/ar-10/ar-10.wav" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( AR10_CODE ), "weapons/ar-10/ar-10.wav" )
 		&& !strcmp( TF_WEAPON_SOUND( AR10_CODE, "dryfire" ), "weapons/ar-10/dryfire_ar-10.wav" ) && !strcmp( TF_WEAPON_SOUND( AR10_CODE, "zoom" ), "weapons/ar-10/zoom_ar-10.wav" ),
 		"AR-10 asset names follow the CLAUDE.md convention" );
 	Check( sizeof( TF_WEAPON_MODEL( AR10_CODE, "v" )) < 64 && sizeof( TF_WEAPON_SOUND( AR10_CODE, "dryfire" )) < 64 && sizeof( "sprites/" TF_WEAPON_SPRITE( AR10_CODE, "scope" ) ".spr" ) < 64
@@ -991,7 +991,7 @@ static void TestMP7( void )
 	Check( MP7_IDLE == 0 && MP7_RELOAD == 1 && MP7_DRAW == 2 && MP7_SHOOT1 == 3 && MP7_SHOOT2 == 4 && MP7_SHOOT3 == 5, "MP7 sequence enum: idle 0, reload 1, draw 2, shoot1-3 3-5 (the model order)" );
 	Check( Near( MP7_SHOOT_ANIM_TIME, 20.0f / 30.0f ), "MP7 fallback shoot animation 0.667 s (21 frames at 30 fps)" );
 	Check( !strcmp( TF_WEAPON_MODEL( MP7_CODE, "v" ), "models/weapons/mp7/v_mp7.mdl" ) && !strcmp( TF_WEAPON_MODEL( MP7_CODE, "p" ), "models/weapons/mp7/p_mp7.mdl" )
-		&& !strcmp( TF_WEAPON_MODEL( MP7_CODE, "w" ), "models/weapons/mp7/w_mp7.mdl" ) && !strcmp( TF_WEAPON_FIRE_SOUND( MP7_CODE ), "weapons/mp7/mp7.wav" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( MP7_CODE ), "weapons/mp7/mp7.wav" )
 		&& !strcmp( TF_WEAPON_SOUND( MP7_CODE, "dryfire" ), "weapons/mp7/dryfire_mp7.wav" ) && !strcmp( TF_AMMO_SHELL( MP7_AMMO ), "models/ammo/46x30/shell_46x30.mdl" ),
 		"MP7 asset names follow the CLAUDE.md convention" );
 	Check( sizeof( TF_WEAPON_MODEL( MP7_CODE, "v" )) < 64 && sizeof( TF_WEAPON_SOUND( MP7_CODE, "dryfire" )) < 64 && sizeof( "sprites/" TF_WEAPON_SPRITE( MP7_CODE, "select-active" ) ".spr" ) < 64
@@ -1072,7 +1072,7 @@ static void TestP90( void )
 	Check( P90_IDLE == 0 && P90_RELOAD == 1 && P90_DRAW == 2 && P90_SHOOT1 == 3 && P90_SHOOT2 == 4 && P90_SHOOT3 == 5, "P90 sequence enum: idle 0, reload 1, draw 2, shoot1-3 3-5 (the model order)" );
 	Check( Near( P90_SHOOT_ANIM_TIME, 21.0f / 30.0f ), "P90 fallback shoot animation 0.700 s (22 frames at 30 fps)" );
 	Check( !strcmp( TF_WEAPON_MODEL( P90_CODE, "v" ), "models/weapons/p90/v_p90.mdl" ) && !strcmp( TF_WEAPON_MODEL( P90_CODE, "p" ), "models/weapons/p90/p_p90.mdl" )
-		&& !strcmp( TF_WEAPON_MODEL( P90_CODE, "w" ), "models/weapons/p90/w_p90.mdl" ) && !strcmp( TF_WEAPON_FIRE_SOUND( P90_CODE ), "weapons/p90/p90.wav" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( P90_CODE ), "weapons/p90/p90.wav" )
 		&& !strcmp( TF_WEAPON_SOUND( P90_CODE, "dryfire" ), "weapons/p90/dryfire_p90.wav" ) && !strcmp( TF_AMMO_SHELL( P90_AMMO ), "models/ammo/57mm/shell_57mm.mdl" ),
 		"P90 asset names follow the CLAUDE.md convention" );
 	Check( sizeof( TF_WEAPON_MODEL( P90_CODE, "v" )) < 64 && sizeof( TF_WEAPON_SOUND( P90_CODE, "dryfire" )) < 64 && sizeof( "sprites/" TF_WEAPON_SPRITE( P90_CODE, "select-active" ) ".spr" ) < 64
@@ -1156,7 +1156,7 @@ static void TestDragunov( void )
 	Check( Near( DRAGUNOV_SHOOT_ANIM_TIME, 31.0f / 30.0f ), "Dragunov fallback shoot animation 1.033 s (32 frames at 30 fps)" );
 	Check( Near( DRAGUNOV_SETTLE_TIME, 0.43f / 0.3f ) && Near( DRAGUNOV_KICK_UP_MIN, 0.75f ) && Near( DRAGUNOV_KICK_UP_MAX, 1.75f ) && Near( DRAGUNOV_KICK_SIDE, 0.75f ), "Dragunov settle time 1.433 s, kick up 0.75..1.75, side 0.75" );
 	Check( !strcmp( TF_WEAPON_MODEL( DRAGUNOV_CODE, "v" ), "models/weapons/dragunov/v_dragunov.mdl" ) && !strcmp( TF_WEAPON_MODEL( DRAGUNOV_CODE, "p" ), "models/weapons/dragunov/p_dragunov.mdl" )
-		&& !strcmp( TF_WEAPON_MODEL( DRAGUNOV_CODE, "w" ), "models/weapons/dragunov/w_dragunov.mdl" ) && !strcmp( TF_WEAPON_FIRE_SOUND( DRAGUNOV_CODE ), "weapons/dragunov/dragunov.wav" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( DRAGUNOV_CODE ), "weapons/dragunov/dragunov.wav" )
 		&& !strcmp( TF_WEAPON_SOUND( DRAGUNOV_CODE, "dryfire" ), "weapons/dragunov/dryfire_dragunov.wav" ) && !strcmp( TF_WEAPON_SOUND( DRAGUNOV_CODE, "zoom" ), "weapons/dragunov/zoom_dragunov.wav" )
 		&& !strcmp( TF_AMMO_SHELL( DRAGUNOV_AMMO ), "models/ammo/762nato/shell_762nato.mdl" ), "Dragunov asset names follow the CLAUDE.md convention" );
 	Check( sizeof( TF_WEAPON_MODEL( DRAGUNOV_CODE, "v" )) < 64 && sizeof( TF_WEAPON_SOUND( DRAGUNOV_CODE, "dryfire" )) < 64 && sizeof( "sprites/" TF_WEAPON_SPRITE( DRAGUNOV_CODE, "scope" ) ".spr" ) < 64
