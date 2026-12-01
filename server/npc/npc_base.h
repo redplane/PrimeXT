@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "schedule.h"
 #include "nav/tf_nav_world.h"
 #include "npc/tf_npc_mission.h"
+#include "npc/tf_npc_team.h"
 #include "npc/tf_npc_types.h"
 #include "npc/tf_npc_break.h"
 #include "npc/tf_npc_break_server.h"
@@ -87,6 +88,7 @@ public:
 	bool HasAbility( tf_nav::Ability a ) const { return ( m_ability & (tf_nav::AbilityMask)a ) != 0; }
 	void SetAbility( tf_nav::AbilityMask m ) { m_ability = m; }
 	bool IsPatrolling( void ) const { return m_navFollower.Active(); }
+	float TfFeetDepth( void ) const { return m_flTfFeetDepth; }		// P14r: -mins.z of the living hull, recorded at death
 	Vector FeetPos( void ) const { return Vector( GetAbsOrigin().x, GetAbsOrigin().y, GetAbsOrigin().z + pev->mins.z ); }	// the origin height of the box bottom: every nav query takes this
 
 	// P14f: the mission, a bit mask (tf_npc_mission: Hunt, Patrol, Defend, Idle) that decides the goal with no enemy and how far combat may take the NPC.
@@ -152,6 +154,13 @@ protected:
 	virtual void TypeThink( float dt );				// [note the enemy seen] PrescheduleThink, where the type's own timers run (the gunman: muzzle flash, accuracy, aim-in)
 	virtual void InfoGun( const char *&weapon, int &clip, int &reserve ) const;	// ["none", -1, -1] the gun fields of the tf_npc_info line
 	virtual bool FacesUnreachable( void ) const;			// [false] an enemy it cannot path to is faced, not chased, for 3 s (always with the Idle bit)
+	// P14r hooks
+	virtual int Faction( void ) const;				// [tf_npc_team::kFactionNone] NPCs of the same non-zero faction are allies whatever their teams
+	virtual const tf_npc_mission::NameTable &MissionNames( void ) const;	// [tf_npc_mission::DefaultNames()] the names the keyvalue and tf_npc_info use
+	virtual bool ExecuteStyle( const tf_nav::Steer &s, float interval );	// [false] Move: the type moves the NPC itself for this steer (jump, drop, swim); true = BaseClass::Move is skipped
+	virtual float BreakReach( void ) const;				// [tf_npc_break::kReachBreakDist] how close to a breakable the NPC starts attacking it (a melee type walks up to it)
+	virtual void ChaseRefresh( void );				// [nothing] PrescheduleThink: a chaser refreshes its route to a moving enemy
+	int BoneScanCount( void );					// P14r: min( kCorpseBoneScan, the model's bone count )
 
 	void ArmCorpseTimer( float animEndTime );
 	void SettleCorpse( bool instant, float dt );	// P14o: lower (or raise) a dead body onto the floor under it; instant = the final settle at the end of the death animation
@@ -247,6 +256,7 @@ protected:
 	int m_iTfCorpse = 0;
 	int m_bTfSettled = 0;			// P14o: the final settle ran
 	float m_flTfFallSpeed = 0.0f;
+	float m_flTfFeetDepth = 0.0f;		// P14r: -mins.z of the living hull at death (0 = feet origin, 36 / 18 = centred origin, standing / crouched); the settle puts the origin at floor + this
 	float m_flTfLastDeadThink = 0.0f;
 	float m_flTfCorpseFailsafeAt = 0.0f;	// FIELD_TIME, valid in state 1
 	float m_flTfCorpseStart = 0.0f;	// FIELD_TIME, the end of the death animation (state 2)

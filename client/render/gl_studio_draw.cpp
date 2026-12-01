@@ -1957,6 +1957,19 @@ void CStudioModelRenderer :: StudioClientEvents( void )
 	float frame = StudioEstimateFrame( pSeqDesc ); // get start offset
 	float start = frame - RI->currententity->curstate.framerate * tr.frametime * pSeqDesc->fps;
 	float end = frame;
+	// P14r: a player-model NPC (centred hull, not a client) plays a shoot sequence of the player model, whose muzzle flash event sits on frame 0: by the time the sequence is first drawn
+	// the estimated frame has already left 0 and the window below never contains it. The event fires once per (re)start of the sequence (a new sequence, or the frame going back).
+	const bool npcPlayerModel = !RI->currententity->player && RI->currententity->curstate.mins[2] < -17.0f;
+	bool startEventDue = false;
+	if( npcPlayerModel && ( m_pModelInstance->lerp.evseq != iSeqNum || RI->currententity->curstate.frame < m_pModelInstance->lerp.evanim - 1.0f ))
+	{
+		startEventDue = true;
+	}
+	if( npcPlayerModel )
+	{
+		m_pModelInstance->lerp.evseq = iSeqNum;
+		m_pModelInstance->lerp.evanim = RI->currententity->curstate.frame;
+	}
 
 	for( int i = 0; i < pSeqDesc->numevents; i++ )
 	{
@@ -1964,7 +1977,7 @@ void CStudioModelRenderer :: StudioClientEvents( void )
 		if( pEvent[i].event < EVENT_CLIENT )
 			continue;
 
-		if( (float)pEvent[i].frame > start && (float)pEvent[i].frame <= end )
+		if(( (float)pEvent[i].frame > start && (float)pEvent[i].frame <= end ) || ( startEventDue && pEvent[i].frame == 0 ))
 			HUD_StudioEvent( &pEvent[i], RI->currententity );
 	}
 }

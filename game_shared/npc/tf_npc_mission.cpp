@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #include "tf_npc_mission.h"
 #include <string.h>
+#include <stdio.h>
 #include <math.h>
 #include <vector>
 #ifdef _MSC_VER
@@ -20,8 +21,9 @@ namespace tf_npc_mission
 {
 namespace
 {
-struct NameBit { const char *name; MissionMask bit; };
 const NameBit kNames[] = { { "hunt", kHunt }, { "patrol", kPatrol }, { "defend", kDefend }, { "idle", kIdle } };
+const NameBit kZombieNames[] = { { "idle", kIdle }, { "hunt", kHunt }, { "patrol", kDefend } };		// P14r D7: the zombie's patrol is the Defend mission
+const NameTable kDefaultTable = { kNames, 4 }, kZombieTable = { kZombieNames, 3 };
 
 // One row per combination of the known bits. base = what it does with no hunt; hunts = a hunt may start; gated = only after huntAfter seconds
 // without contact; needInArea = only for an enemy inside the area.
@@ -63,7 +65,15 @@ const char *IdleGoalName( IdleGoal g )
 	return "?";
 }
 
+const NameTable &DefaultNames( void ) { return kDefaultTable; }
+const NameTable &ZombieNames( void ) { return kZombieTable; }
+
 bool Parse( const char *text, MissionMask &out, bool *sawUnknown )
+{
+	return Parse( text, out, kDefaultTable, sawUnknown );
+}
+
+bool Parse( const char *text, MissionMask &out, const NameTable &names, bool *sawUnknown )
 {
 	if( sawUnknown ) *sawUnknown = false;
 	if( !text ) return false;
@@ -95,8 +105,9 @@ bool Parse( const char *text, MissionMask &out, bool *sawUnknown )
 			continue;
 		}
 		bool found = false;
-		for( const NameBit &nb : kNames )
+		for( int ni = 0; ni < names.count; ni++ )
 		{
+			const NameBit &nb = names.rows[ni];
 			if( (int)strlen( nb.name ) == len && !TF_STRNICMP( s, nb.name, len ))
 			{
 				mask |= nb.bit;
@@ -114,6 +125,11 @@ bool Parse( const char *text, MissionMask &out, bool *sawUnknown )
 
 int Format( MissionMask m, char *out, int size )
 {
+	return Format( m, kDefaultTable, out, size );
+}
+
+int Format( MissionMask m, const NameTable &names, char *out, int size )
+{
 	if( !out || size <= 0 ) return 0;
 	out[0] = 0;
 	int n = 0;
@@ -123,11 +139,24 @@ int Format( MissionMask m, char *out, int size )
 		out[n] = 0;
 	};
 	bool first = true;
-	for( const NameBit &nb : kNames )
+	MissionMask named = 0;
+	for( int ni = 0; ni < names.count; ni++ )
 	{
+		const NameBit &nb = names.rows[ni];
+		named |= nb.bit;
 		if( !( m & nb.bit )) continue;
 		if( !first ) add( "|" );
 		add( nb.name );
+		first = false;
+	}
+	// P14r: a known bit this table has no name for is printed as its number (the default table names all four, so its output is unchanged)
+	for( MissionMask bit = 1u; bit != 0 && bit <= kAllKnown; bit <<= 1 )
+	{
+		if(( kAllKnown & bit ) == 0 || ( m & bit ) == 0 || ( named & bit ) != 0 ) continue;
+		char num[16];
+		snprintf( num, sizeof( num ), "%u", (unsigned)bit );
+		if( !first ) add( "|" );
+		add( num );
 		first = false;
 	}
 	if( first ) add( "none" );

@@ -48,6 +48,8 @@ public:
 	Steer Update( const Graph &g, const AgentState &a, const IReachProbe *probe, const FollowParams &prm = FollowParams() );
 	int RemainingWindow( int *nodes, int maxNodes ) const;
 	int GoalNode( void ) const { return m_count > 0 ? m_nodes[m_count - 1] : -1; }
+	int CurrentNode( void ) const { return m_active && m_idx < m_count ? m_nodes[m_idx] : -1; }	// P14r: the node it is heading for
+	int PrevNode( void ) const { return m_idx > 0 && m_idx <= m_count ? m_nodes[m_idx - 1] : -1; }	// P14r: the node it came from (the start of the link it is on)
 	const Vec3 &FinalGoal( void ) const { return m_finalGoal; }
 	void NoteReplan( bool succeeded );
 

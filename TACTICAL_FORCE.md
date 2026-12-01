@@ -959,3 +959,48 @@ memo, give-up, `SCHED_TF_BREAK`), the missions (idle goal, hunt, leash), hearing
 - **Settings.** `mission=idle` (map keyvalue), `tf_npc_test_mission idle` (both builds), test build `tf_npc_mission <index|all|nearest> idle`, `tf_npc_spawn mission=idle`; `tf_npc_info` shows `mission=idle idlegoal=idle`.
   The test commands work on every `CNpcBase` (living or dead), not only `npc_blackops`. Debug 2 logs each look direction: `TFNPC idlelook idx= yaw= next=`.
 - **Self-test** (test build): `TestIdleMission` in `tf_npc_selftest`.
+
+
+## Player-model NPCs and the zombie (P14r, tf-base-92)
+
+`CBaseNpcPlayer` (derives `CNpcBase`, not `CNpcHuman`; `server/npc/npc_player.{h,cpp}`) is the base of the NPCs that use a player model: drawn and animated like a player, moving along the P14b waypoints at player speeds, but
+**not a bot and not a client** (no player slot, no scoreboard entry, no player count, no join / leave message, no frag; `TF_OcclusionClass` is not overridden, so it is never culled, nor its weapon). The first type is the
+zombie, `CBaseNpcPlayerZombie` (classname `npc_zombie`, `server/npc/npc_zombie.{h,cpp}`); the test build adds `npc_dev_player` (`npc_dev_player.cpp`: a player-model NPC that holds a weapon, for the screenshots).
+
+```
+CBaseMonster
+  CNpcBase                         (team, mission, abilities, paths, missions, hearing, breaking pipeline, corpse)
+    CNpcHuman -> CNpcBlackOps      (npc_blackops, unchanged)
+    CBaseNpcPlayer                 (new, abstract)
+      CBaseNpcPlayerZombie         (npc_zombie)
+      CDevNpcPlayer                (npc_dev_player, test build only)
+```
+
+- **Centred origin.** A player-model NPC's origin is the CENTRE of the player hull (`-16 -16 -36 .. 16 16 36`, crouched `-18 .. 18`), like a player, because a CS player model is drawn with its origin at the hull centre.
+  The mapper's box in the FGD is the same box. `FeetPos()` (origin + mins.z) is what every nav and mission query takes; the route points are filled at origin height (floor + `-mins.z`). `tf_npc_spawner::SpawnPlayerNpcAt`
+  takes the feet and adds 36.
+- **Corpse.** `CNpcBase::Killed` records `m_flTfFeetDepth` (`-mins.z` of the living hull: 0 for the Black Ops, 36 standing / 18 crouched for a player-model NPC) and `SettleCorpse` puts the dead origin at `floor + feetDepth`
+  (the Half-Life dead box would otherwise put a centred origin on the floor). The bone scans cover `min( 27, the model's bone count )` bones (`zombie.mdl` has 24). Both are identical for the Black Ops. The client draw-only
+  grounding (P14n) measures the gap from the feet (`origin.z + curstate.mins[2]`), not from the origin. A crouched zombie dies with the sequence `crouch_die`.
+- **Animation, like a player (D4).** The server drives it: `pev->sequence` is the upper body (`ref_aim_<ext>` / `crouch_aim_<ext>`, the `*_shoot_*` / `*_reload_*` sequence while an action plays; `ext` is `knife` with no weapon, else
+  the weapon class's extension, `tf_npc_player::ExtensionFor`), `pev->gaitsequence` is the legs (`tf_player_anim::PickGaitHysteresis` from the measured 2D speed: idle, walk, run, crouch idle, crouch move, jump), `fuser1` is the gait
+  frame advanced by the distance moved (`CalcGaitFrame`), `blending[0]` the aim pitch toward the enemy it sees, `blending[1]` the centred torso column. In water the whole body plays `swim` / `treadwater`. The client draws the legs layer
+  for any entity with a gait sequence (P14n). `CBaseNpcPlayer::SetActivity` only records the activity (the animation step picks the sequences; a death activity plays whole-body), and the animation step runs after the Half-Life
+  think, which may reset the sequence for a fidget. `m_flGroundSpeed` is set from the stance every `Move` (run 250, walk 120, crouch `CrouchSpeed` = 0.333 x run, swim 0.8 x run) divided by the playback rate (`MoveExecute` multiplies it).
+- **Movement styles.** Walk, run and crouch-walk go through the monster route; a jump and a drop are flown by velocity (`ExecuteStyle`, a `CNpcBase::Move` hook: the link's `jumpVelocity` when it can reach the target, else a ballistic
+  velocity; air steering toward the target; the route window is filled again on landing; the fourth launch toward the same node reports the link stuck); swimming sets `FL_SWIM` and the 3D velocity; a ladder link is never taken (no ladder
+  ability bit). A crouch link is walked ducked: `SetDucked` switches to the duck hull (origin -18, the feet stay), and `tf_nav_world`'s `HullProbe` uses the duck hull for an agent whose box is 36 u high. The NPC stands up
+  again once the standing hull fits.
+- **Hand weapon.** `GiveHandWeapon` (the registry `playerModel`, the server's model index) supports one weapon; the zombie never holds one (its row has `holdsWeapon` false). No back weapon.
+- **Zombie.** 100 HP (`health` keyvalue), run 250 / walk 120 u/s, team -1, faction 1 (zombies are allies of every zombie, whatever the team: `tf_npc_team::Party`; it attacks every living player and every non-zombie NPC that is
+  not on its team; the Black Ops shoot it). Sight and reaction as the Black Ops (SMG style). Hit-group multipliers on the damage it takes; pain / death / idle (`brains`) / alert (`madness`) sounds.
+  **Melee** (`tf_npc_melee`): primary 15 HP at 48 u reach every 0.4 s; secondary 65 HP at 32 u reach every 1.1 s; flat damage (`TakeDamage` directly, no hit-group multiplier); the decision comes when the primary is ready: the secondary when
+  it is ready and in reach with a 1-in-3 chance, else the primary; the target must be alive, in sight, in front (`dot >= 0.7`) with no wall between. The strike is applied at once (the swing plays on the upper body, the legs keep
+  running). `SCHED_TF_MELEE` stops it within 28 u of the target's box; farther it chases (strikes happen on the way) and the route is refreshed toward a moving enemy every 0.5 s. A breakable in its path is hit with the primary attack
+  until it breaks (`BreakReach` 40 u, then the P14g give-up). No flinch (the model's flinch sequences have no activity).
+- **Missions.** `idle` (P14q), `hunt` (P14f, the default) and `patrol` (the P14f Defend mission around its spawn, radius 512 by default, keyvalue `patrol_radius`); the zombie's name table says `patrol` for the Defend bit (`tf_npc_mission::ZombieNames()`).
+- **Map entity** `npc_zombie`: keyvalues `team`, `mission`, `health`, `patrol_radius`, `model` (default `models/npc/zombie/zombie.mdl`; a missing file logs `TFNPC model missing` once and the default is used); in `content/tactical-force/tactical-force-cs.fgd`.
+- **Assets** (dev install only, never committed): `scripts\import-dev-assets.bat` brings `models/npc/zombie/zombie.mdl` and `sound/npc/zombie/*.wav` (13 ZP sounds, 8 knife sounds; env `TF_ZOMBIE_DIR`).
+- **Test build only:** `tf_npc_test_zombies <n>` (default 0: zombies the spawner adds after the Black Ops), `tf_npc_spawn type=<blackops|zombie|devplayer> [weapon-code] [mission=...]`, `tf_dev_npcplayer <fire|reload|crouch|stand> [index|all]`,
+  `tf_dev_npc_crouch <0|1>`, `tf_npc_camside <dist> [eye height]`, `tf_npc_server_selftest` (the class tree); the client groups `TestNpcPlayerTypes`, `TestNpcPlayerAnim`, `TestNpcMelee`, `TestNpcFaction`, `TestMissionNames`.
+  Debug 1 logs `TFNPC melee`, `jump`, `drop`, `landed`, `crouch`; debug 2 `TFNPC panim`.

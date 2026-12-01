@@ -117,10 +117,12 @@ void TF_NpcGroundDraw_Apply( int type, struct cl_entity_s *ent, const char *mode
 	s->lastZ = z;
 	s->lastTime = now;
 
-	// the floor straight below the centre (world only; hull 2 = a point)
+	// the floor straight below the feet (world only; hull 2 = a point). P14r: the feet are origin.z + mins.z (0 for the Black Ops, whose origin is its feet;
+	// -36 standing / -18 crouched for a player-model NPC, whose origin is the hull centre)
+	const float feetOff = ent->curstate.mins[2] < 0.0f ? ent->curstate.mins[2] : 0.0f;
 	pmtrace_t tr;
-	float start[3] = { ent->origin[0], ent->origin[1], z + 2.0f };
-	float end[3] = { ent->origin[0], ent->origin[1], z - 20.0f };
+	float start[3] = { ent->origin[0], ent->origin[1], z + feetOff + 2.0f };
+	float end[3] = { ent->origin[0], ent->origin[1], z + feetOff - 20.0f };
 	gEngfuncs.pEventAPI->EV_SetTraceHull( 2 );
 	gEngfuncs.pEventAPI->EV_PlayerTrace( start, end, PM_WORLD_ONLY, -1, &tr );
 	float gap = 0.0f;

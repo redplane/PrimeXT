@@ -23,4 +23,13 @@ Relation Relationship( int selfTeam, int otherTeam, bool otherIsNpc, bool otherA
 		return Relation::Enemy;		// a living player, whatever the NPC team (Q15)
 	return SameTeam( selfTeam, otherTeam ) ? Relation::Ally : Relation::Enemy;
 }
+
+Relation Relationship( const Party &self, const Party &other, bool otherIsNpc, bool otherAliveTarget )
+{
+	if( !otherAliveTarget )
+		return Relation::Ignore;
+	if( otherIsNpc && self.faction != kFactionNone && self.faction == other.faction )
+		return Relation::Ally;		// the same faction: allies, whatever the team
+	return Relationship( self.team, other.team, otherIsNpc, otherAliveTarget );
+}
 }

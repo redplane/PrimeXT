@@ -25,17 +25,18 @@ BOOL CNpcBase::FillRouteFromFollower( int flags )
 
 	RouteNew();
 	m_movementGoal = RouteClassify( flags );
+	const Vector lift( 0.0f, 0.0f, -pev->mins.z );		// P14r: route points are at origin height (a feet origin: no lift; a player-model NPC: 36 u standing, 18 crouched)
 	int out = 0;
 	for( int i = 0; i < n && out < ROUTE_SIZE - 1; i++ )
 	{
-		m_Route[out].vecLocation = tf_nav_world::ToVector( g.At( nodes[i] ).floor );
+		m_Route[out].vecLocation = tf_nav_world::ToVector( g.At( nodes[i] ).floor ) + lift;
 		m_Route[out].iType = flags;
 		out++;
 	}
 	const bool reachesEnd = n == 0 || nodes[n - 1] == m_navFollower.GoalNode();
 	if( reachesEnd )
 	{
-		m_Route[out].vecLocation = tf_nav_world::ToVector( m_navFollower.FinalGoal() );
+		m_Route[out].vecLocation = tf_nav_world::ToVector( m_navFollower.FinalGoal() ) + lift;
 		m_Route[out].iType = flags | bits_MF_IS_GOAL;
 		out++;
 	}
@@ -168,6 +169,8 @@ void CNpcBase::Move( float flInterval )
 			if( !m_navFollower.Active())
 				return;
 		}
+		if( ExecuteStyle( s, flInterval ))		// P14r: a jump, a drop, a swim: the type moves itself
+			return;
 		// refill early (two slots left) so the walk does not stop at the end of the 8 slot window
 		if( m_iRouteIndex >= ROUTE_SIZE - 3 && !( m_Route[m_iRouteIndex].iType & bits_MF_IS_GOAL ))
 			FillRouteFromFollower( bits_MF_TO_LOCATION );
@@ -318,7 +321,7 @@ void CNpcBase::CheckBreakAhead( void )
 	const Vector half = ( e->pev->absmax - e->pev->absmin ) * 0.5f;
 	const Vector d = centre - FeetPos();
 	const Vector out( fmaxf( fabsf( d.x ) - half.x, 0.0f ), fmaxf( fabsf( d.y ) - half.y, 0.0f ), fmaxf( fabsf( d.z ) - half.z, 0.0f ));
-	if( out.Length() > tf_npc_break::kReachBreakDist )
+	if( out.Length() > BreakReach())
 		return;
 	Vector aim;
 	if( !PickAimPoint( e, aim ))
