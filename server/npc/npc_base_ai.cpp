@@ -255,6 +255,37 @@ static Schedule_t slTfFail[] =
 	},
 };
 
+// P14q Idle: stand and turn to a new random direction every 3 to 6 s (TASK_TF_IDLE_LOOK completes after one direction, the schedule is chosen again)
+static Task_t tlTfIdle[] =
+{
+	{ TASK_STOP_MOVING,		0 },
+	{ TASK_SET_ACTIVITY,		(float)ACT_IDLE },
+	{ TASK_TF_IDLE_LOOK,		0 },
+};
+
+static Schedule_t slTfIdle[] =
+{
+	{
+		tlTfIdle,
+		ARRAYSIZE( tlTfIdle ),
+		bits_COND_LIGHT_DAMAGE | bits_COND_HEAVY_DAMAGE | bits_COND_NEW_ENEMY | bits_COND_SEE_ENEMY | bits_COND_HEAR_SOUND,
+		bits_SOUND_COMBAT | bits_SOUND_DANGER,
+		"TfIdle"
+	},
+};
+
+// P14q Idle: the walk back to the idle spot (the same tasks as TfReturn); unlike TfReturn a new enemy or a heard shot interrupts it, so it charges what it sees on the way
+static Schedule_t slTfIdleReturn[] =
+{
+	{
+		tlTfReturn,
+		ARRAYSIZE( tlTfReturn ),
+		bits_COND_CAN_RANGE_ATTACK1 | bits_COND_HEAVY_DAMAGE | bits_COND_NEW_ENEMY | bits_COND_HEAR_SOUND,
+		bits_SOUND_COMBAT | bits_SOUND_DANGER,
+		"TfIdleReturn"
+	},
+};
+
 DEFINE_CUSTOM_SCHEDULES( CNpcBase )
 {
 	slTfPatrol,
@@ -267,6 +298,8 @@ DEFINE_CUSTOM_SCHEDULES( CNpcBase )
 	slTfGuardTurn,
 	slTfReturn,
 	slTfBreak,
+	slTfIdle,
+	slTfIdleReturn,
 };
 
 IMPLEMENT_CUSTOM_SCHEDULES( CNpcBase, CBaseMonster );
@@ -295,6 +328,7 @@ void CNpcBase::TypeThink( float dt )
 		NoteContact();		// P14f: an enemy in sight
 	}
 }
+bool CNpcBase::FacesUnreachable( void ) const { return false; }
 void CNpcBase::InfoGun( const char *&weapon, int &clip, int &reserve ) const
 {
 	weapon = "none";
@@ -309,6 +343,12 @@ Schedule_t *CNpcBase::GetSchedule( void )
 {
 	if( m_MonsterState == MONSTERSTATE_DEAD || m_MonsterState == MONSTERSTATE_SCRIPT )
 		return BaseClass::GetSchedule();
+
+	if( HasConditions( bits_COND_NEW_ENEMY ))
+	{
+		m_bTfIdleHere = 0;		// P14q: after the next fight an Idle NPC tries to walk back to its spot again
+		m_iTfReturnFails = 0;
+	}
 
 	if( HasConditions( bits_COND_LIGHT_DAMAGE | bits_COND_HEAVY_DAMAGE ) && gpGlobals->time >= m_flNextFlinch )
 	{
@@ -384,11 +424,22 @@ Schedule_t *CNpcBase::GetSchedule( void )
 	return IdleSchedule();
 }
 
+// P14q: no path to the enemy (or to the sound): an Idle NPC, and a type that cannot reach what it sees, faces it for 3 s instead of trying again at once
+void CNpcBase::NoteChaseFailed( void )
+{
+	if(( m_iTfMission & tf_npc_mission::kIdle ) || FacesUnreachable())
+	{
+		m_flTfChaseBlockedUntil = gpGlobals->time + 3.0f;
+		if( tf_npc_spawner::DebugLevel() >= 1 )
+			ALERT( at_console, "TFNPC chase idx=%d no path: facing it for 3 s\n", entindex());
+	}
+}
+
 void CNpcBase::NoteSchedule( int Type )
 {
 	if( tf_npc_spawner::DebugLevel() >= 1 && Type >= SCHED_TF_PATROL && Type < LAST_TF_NPC_SCHEDULE && Type != m_iTfLoggedSched )
 	{
-		static const char *names[] = { "patrol", "chase", "engage", "reload", "search", "investigate", "hunt", "wander", "guard", "guard_turn", "return", "break" };
+		static const char *names[] = { "patrol", "chase", "engage", "reload", "search", "investigate", "hunt", "wander", "guard", "guard_turn", "return", "break", "idle", "idle_return" };
 		CBaseEntity *pEnemy = m_hEnemy;
 		ALERT( at_console, "TFNPC sched idx=%d %s state=%d enemy=%s dist=%.0f see=%d\n", entindex(), names[Type - SCHED_TF_PATROL], (int)m_MonsterState,
 			pEnemy ? STRING( pEnemy->pev->classname ) : "none", pEnemy ? ( pEnemy->GetAbsOrigin() - GetAbsOrigin()).Length() : 0.0f, HasConditions( bits_COND_SEE_ENEMY ) ? 1 : 0 );
@@ -400,6 +451,15 @@ void CNpcBase::NoteSchedule( int Type )
 Schedule_t *CNpcBase::GetScheduleOfType( int Type )
 {
 	NoteSchedule( Type );
+	if( Type == SCHED_FAIL && ( m_iTfMission & tf_npc_mission::kIdle ) && !m_bTfIdleHere && ( m_pSchedule == &slTfIdleReturn[0] || m_pSchedule == &slTfReturn[0] ))
+	{
+		// P14q: the walk back to the idle spot failed (no path, a blocked link); the second failure in a row ends the tries: it idles where it stands
+		if( ++m_iTfReturnFails >= 2 )
+		{
+			m_bTfIdleHere = 1;
+			ALERT( at_console, "TFNPC idle idx=%d return failed: idling here dist=%.0f\n", entindex(), DistToAnchor());
+		}
+	}
 	switch( Type )
 	{
 	case SCHED_TF_PATROL: return &slTfPatrol[0];
@@ -412,6 +472,8 @@ Schedule_t *CNpcBase::GetScheduleOfType( int Type )
 	case SCHED_TF_GUARD_TURN: return &slTfGuardTurn[0];
 	case SCHED_TF_RETURN: return &slTfReturn[0];
 	case SCHED_TF_BREAK: return &slTfBreak[0];
+	case SCHED_TF_IDLE: return &slTfIdle[0];
+	case SCHED_TF_IDLE_RETURN: return &slTfIdleReturn[0];
 	case SCHED_FAIL: return &slTfFail[0];
 	default: return BaseClass::GetScheduleOfType( Type );
 	}
@@ -467,6 +529,19 @@ void CNpcBase::StartTask( Task_t *pTask )
 		m_flTfLookNext = gpGlobals->time;
 		m_IdealActivity = ACT_IDLE;
 		break;
+	case TASK_TF_IDLE_LOOK:
+	{
+		// P14q: a new random direction (45 to 180 degrees to either side) held for 3 to 6 s; now and then the type's idle sound
+		const float delay = tf_npc_mission::IdleLookDelay( RANDOM_FLOAT( 0.0f, 1.0f ));
+		pev->ideal_yaw = tf_npc_mission::IdleLookYaw( GetAbsAngles().y, RANDOM_FLOAT( 0.0f, 1.0f ), RANDOM_FLOAT( 0.0f, 1.0f ));
+		m_flTfIdleLookEnd = gpGlobals->time + delay;
+		m_IdealActivity = ACT_IDLE;
+		if( RANDOM_LONG( 0, 2 ) == 0 )
+			IdleSound();
+		if( tf_npc_spawner::DebugLevel() >= 2 )
+			ALERT( at_console, "TFNPC idlelook idx=%d yaw=%.0f next=%.1f\n", entindex(), pev->ideal_yaw, delay );
+		break;
+	}
 	case TASK_TF_FORGET_ENEMY:
 		m_hEnemy = nullptr;
 		TaskComplete();
@@ -497,6 +572,7 @@ void CNpcBase::StartTask( Task_t *pTask )
 				const int n = tf_npc_mission::ClampGoal( g, anchor, DefendRadius(), want, m_ability );
 				if( n < 0 )
 				{
+					NoteChaseFailed();
 					TaskFail();
 					break;
 				}
@@ -508,7 +584,10 @@ void CNpcBase::StartTask( Task_t *pTask )
 		if( BuildRoute( goal, bits_MF_TO_LOCATION, nullptr ))
 			TaskComplete();
 		else
+		{
+			NoteChaseFailed();
 			TaskFail();
+		}
 		break;
 	}
 	case TASK_TF_PICK_HUNT_GOAL:
@@ -677,6 +756,11 @@ void CNpcBase::RunTask( Task_t *pTask )
 		BreakAttackStep( t, now );
 		break;
 	}
+	case TASK_TF_IDLE_LOOK:
+		ChangeYaw( pev->yaw_speed );
+		if( gpGlobals->time >= m_flTfIdleLookEnd )
+			TaskComplete();
+		break;
 	case TASK_TF_LOOK_AROUND:
 		if( gpGlobals->time >= m_flWaitFinished )
 		{
@@ -810,7 +894,7 @@ const char *CNpcBase::IdleGoalText( void ) const
 {
 	if( m_iTfIdleGoal < 0 )
 		return "none";
-	if( m_iTfIdleGoal == 5 )
+	if( m_iTfIdleGoal == tf_npc_mission::kIdleGoalReturn )
 		return "return";
 	return tf_npc_mission::IdleGoalName( (tf_npc_mission::IdleGoal)m_iTfIdleGoal );
 }
@@ -993,10 +1077,20 @@ Schedule_t *CNpcBase::IdleSchedule( void )
 	case tf_npc_mission::IdleGoal::Guard:
 		if( DistToAnchor() > 96.0f )
 		{
-			m_iTfIdleGoal = 5;
+			m_iTfIdleGoal = tf_npc_mission::kIdleGoalReturn;
 			return GetScheduleOfType( SCHED_TF_RETURN );		// a guard that was moved or pushed goes back to its post
 		}
 		return GetScheduleOfType( SCHED_TF_GUARD );
+	case tf_npc_mission::IdleGoal::Idle:
+		// P14q: stand at the spot (the anchor: the spawn point, or the Defend anchor) and look around; farther than 96 u it walks back first
+		if( tf_npc_mission::IdleWantsReturn( DistToAnchor(), m_bTfIdleHere != 0 ))
+		{
+			m_iTfIdleGoal = tf_npc_mission::kIdleGoalReturn;
+			return GetScheduleOfType( SCHED_TF_IDLE_RETURN );
+		}
+		if( DistToAnchor() <= tf_npc_mission::kIdleReturnDist )
+			m_iTfReturnFails = 0;		// it is back at its spot
+		return GetScheduleOfType( SCHED_TF_IDLE );
 	default: return GetScheduleOfType( SCHED_TF_PATROL );
 	}
 }
@@ -1014,6 +1108,9 @@ void CNpcBase::ApplyMission( tf_npc_mission::MissionMask m )
 	m_flTfHuntNone = 0.0f;
 	m_iTfLoggedGoal = -1;
 	m_bTfInvestigate = 0;
+	m_bTfIdleHere = 0;
+	m_iTfReturnFails = 0;
+	m_flTfChaseBlockedUntil = 0.0f;
 	m_navFollower.Clear();
 	Stop();
 	ClearSchedule();
@@ -1075,7 +1172,7 @@ tf_npc_break::GoalKind CNpcBase::GoalKindNow( void ) const
 	if( m_pSchedule == &slTfHunt[0] ) return tf_npc_break::GoalKind::Hunt;
 	if( m_pSchedule == &slTfSearch[0] ) return tf_npc_break::GoalKind::Search;
 	if( m_pSchedule == &slTfInvestigate[0] ) return tf_npc_break::GoalKind::Investigate;
-	if( m_pSchedule == &slTfReturn[0] ) return tf_npc_break::GoalKind::Return;
+	if( m_pSchedule == &slTfReturn[0] || m_pSchedule == &slTfIdleReturn[0] ) return tf_npc_break::GoalKind::Return;
 	if( m_pSchedule == &slTfPatrol[0] ) return tf_npc_break::GoalKind::Patrol;
 	if( m_pSchedule == &slTfWander[0] ) return tf_npc_break::GoalKind::Wander;
 	return tf_npc_break::GoalKind::Chase;

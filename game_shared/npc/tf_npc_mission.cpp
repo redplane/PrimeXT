@@ -21,7 +21,7 @@ namespace tf_npc_mission
 namespace
 {
 struct NameBit { const char *name; MissionMask bit; };
-const NameBit kNames[] = { { "hunt", kHunt }, { "patrol", kPatrol }, { "defend", kDefend } };
+const NameBit kNames[] = { { "hunt", kHunt }, { "patrol", kPatrol }, { "defend", kDefend }, { "idle", kIdle } };
 
 // One row per combination of the known bits. base = what it does with no hunt; hunts = a hunt may start; gated = only after huntAfter seconds
 // without contact; needInArea = only for an enemy inside the area.
@@ -58,6 +58,7 @@ const char *IdleGoalName( IdleGoal g )
 	case IdleGoal::Patrol: return "patrol";
 	case IdleGoal::PatrolInArea: return "patrol_area";
 	case IdleGoal::Hunt: return "hunt";
+	case IdleGoal::Idle: return "idle";
 	}
 	return "?";
 }
@@ -135,6 +136,8 @@ int Format( MissionMask m, char *out, int size )
 
 IdleGoal ChooseIdleGoal( const Inputs &in )
 {
+	if(( in.mask & ( kHunt | kPatrol )) == 0 && ( in.mask & kIdle ))
+		return IdleGoal::Idle;		// P14q: Idle only decides when it is the only activity (alone, or with Defend: the spot is the anchor)
 	const MissionMask k = in.mask & kKnown;
 	const Rule *rule = &kRules[0];
 	for( const Rule &r : kRules )
@@ -144,6 +147,42 @@ IdleGoal ChooseIdleGoal( const Inputs &in )
 	if( !in.huntTargetAvailable ) return rule->base;
 	if( rule->needInArea && !in.huntTargetInArea ) return rule->base;
 	return IdleGoal::Hunt;
+}
+
+float IdleLookDelay( float roll )
+{
+	if( !( roll == roll ) || roll < 0.0f ) roll = 0.0f;
+	if( roll > 1.0f ) roll = 1.0f;
+	return kIdleLookMin + roll * ( kIdleLookMax - kIdleLookMin );
+}
+
+float IdleLookYaw( float currentYaw, float rollSide, float rollTurn )
+{
+	if( !( rollSide == rollSide ) || rollSide < 0.0f ) rollSide = 0.0f;
+	if( !( rollTurn == rollTurn ) || rollTurn < 0.0f ) rollTurn = 0.0f;
+	if( rollTurn > 1.0f ) rollTurn = 1.0f;
+	if( !( currentYaw == currentYaw )) currentYaw = 0.0f;
+	const float turn = kIdleTurnMin + rollTurn * ( kIdleTurnMax - kIdleTurnMin );
+	float yaw = fmodf( currentYaw + ( rollSide < 0.5f ? turn : -turn ), 360.0f );
+	if( yaw < 0.0f ) yaw += 360.0f;
+	if( yaw >= 360.0f ) yaw = 0.0f;
+	return yaw;
+}
+
+bool IdleWantsReturn( float distToAnchor2d, bool idleHere )
+{
+	return distToAnchor2d > kIdleReturnDist && !idleHere;
+}
+
+MissionMask SettingMask( const char *text, float numericValue )
+{
+	MissionMask m = 0;
+	if( Parse( text, m ))
+		return m & kAllKnown;
+	if( !( numericValue == numericValue ) || numericValue < 0.0f )
+		return 0;
+	const MissionMask n = numericValue >= 4294967295.0f ? 0xFFFFFFFFu : (MissionMask)numericValue;
+	return n & kAllKnown;
 }
 
 float ClampRadius( float r )

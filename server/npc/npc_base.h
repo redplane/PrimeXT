@@ -4,7 +4,7 @@ A team (an integer, -1 = no team; P14d: the team decides who fights whom, see tf
 an NPC: this class does not override TF_OcclusionClass (it stays 0, always sent; P14c Q12).
 P14q: everything a non-gun NPC shares lives here, in one copy: the ability mask, the waypoint path following (BuildRoute, FRefreshRoute, Move, stuck
 handling) and its grounding, the obstacle breaking plan (the shots at the obstacle are the type's: BreakAttackStep), the mission behaviour (idle goals,
-hunt, leash, Idle), hearing, the shared schedules and tasks, the player hit-group damage and the dead body on the floor. A type derives from it,
+hunt, leash, Idle), hearing, the shared schedules and tasks, the Idle mission, the player hit-group damage and the dead body on the floor. A type derives from it,
 fills the hooks below (what it needs of a gun, a melee attack, a speed) and gets the rest. CNpcHuman (the gunman) is the first type.
 
 This program is free software: you can redistribute it and/or modify
@@ -43,6 +43,8 @@ enum
 	SCHED_TF_GUARD_TURN,	// P14f: turn to the last position (a sound, an enemy it will not chase)
 	SCHED_TF_RETURN,	// P14f: walk back to the anchor
 	SCHED_TF_BREAK,		// P14g: stop, face a destroyable obstacle in the way and shoot it until it breaks
+	SCHED_TF_IDLE,		// P14q: the Idle mission: stand, turn to a new random direction every 3 to 6 s
+	SCHED_TF_IDLE_RETURN,	// P14q: the walk back to the idle spot; a new enemy or a heard shot interrupts it
 	LAST_TF_NPC_SCHEDULE
 };
 
@@ -62,6 +64,7 @@ enum
 	TASK_TF_PICK_RETURN_GOAL,
 	TASK_TF_FACE_OBSTACLE,		// P14g: turn to an aim point of the obstacle
 	TASK_TF_SHOOT_OBSTACLE,		// P14g: attack it until it breaks (the type's BreakAttackStep: shots, reloads; gives up)
+	TASK_TF_IDLE_LOOK,		// P14q: face a new random direction for 3 to 6 s
 	LAST_TF_NPC_TASK
 };
 
@@ -148,14 +151,16 @@ protected:
 	virtual void TypeThinkEarly( float dt );			// [nothing] PrescheduleThink, right after the speed measure (the gunman: aim pitch and legs)
 	virtual void TypeThink( float dt );				// [note the enemy seen] PrescheduleThink, where the type's own timers run (the gunman: muzzle flash, accuracy, aim-in)
 	virtual void InfoGun( const char *&weapon, int &clip, int &reserve ) const;	// ["none", -1, -1] the gun fields of the tf_npc_info line
+	virtual bool FacesUnreachable( void ) const;			// [false] an enemy it cannot path to is faced, not chased, for 3 s (always with the Idle bit)
 
 	void ArmCorpseTimer( float animEndTime );
 	void SettleCorpse( bool instant, float dt );	// P14o: lower (or raise) a dead body onto the floor under it; instant = the final settle at the end of the death animation
 	float BodyRestClearance( void );			// P14o: lowest body point above the floor under its own position (0 = touching)
 
 	// P14f mission
-	bool GuardMode( void ) const { return ( m_iTfMission & tf_npc_mission::kKnown ) == 0; }
+	bool GuardMode( void ) const { return ( m_iTfMission & tf_npc_mission::kAllKnown ) == 0; }
 	bool Defends( void ) const { return ( m_iTfMission & tf_npc_mission::kDefend ) != 0; }
+	bool ChaseBlocked( void ) const { return gpGlobals->time < m_flTfChaseBlockedUntil; }	// P14q: the last path to an enemy failed (Idle bit or FacesUnreachable): face it instead of chasing
 	tf_npc_mission::IdleGoal EvalIdleGoal( float *sinceOut = nullptr );	// the pure rules on the current state (no side effects)
 	Schedule_t *IdleSchedule( void );				// asks tf_npc_mission::ChooseIdleGoal and maps the goal to a schedule
 	int HuntEnemies( CBaseEntity **out, int max ) const;		// living enemies nearest in a straight line (inside the area with Defend), nearest first
@@ -163,6 +168,7 @@ protected:
 	int TryPickHunt( void );					// 1 = goal set, 0 = search budget busy (retry), -1 = nothing to hunt
 	float DistToAnchor( void ) const;
 	void ClampedLkp( void );					// Defend: m_vecEnemyLKP pulled inside the area for a chase, search or investigate path
+	void NoteChaseFailed( void );
 	void NoteSchedule( int type );					// the TFNPC sched log line (debug 1) and the last schedule type
 
 	// the navigation adapter and the obstacle pipeline (npc_base_nav.cpp)
@@ -201,13 +207,17 @@ protected:
 	tf_nav::EdgeBlacklist m_navBlacklist;
 	float m_flTfAnimLog = 0.0f;		// the next TFNPC anim line (debug 3)
 	int m_iTfLoggedSched = 0;		// the last TFNPC sched line
-	int m_iTfIdleGoal = -1;			// tf_npc_mission::IdleGoal, 5 = return, -1 = none yet
+	int m_iTfIdleGoal = -1;			// tf_npc_mission::IdleGoal, kIdleGoalReturn = the walk back, -1 = none yet
 	int m_iTfLoggedGoal = -1;
 	int m_iTfHuntPending = 0;		// the pick waits for the search budget
 	float m_flTfHuntPickStart = 0.0f;
 	float m_flTfDrawNext = 0.0f;
 	float m_flTfGroundLog = 0.0f;
 	float m_flTfMissionCheck = 0.0f;	// the next check whether a patrol or wander walk should become a hunt
+	int m_bTfIdleHere = 0;			// P14q: the walk back to the idle spot failed twice: idle where it stands until a new enemy
+	int m_iTfReturnFails = 0;
+	float m_flTfChaseBlockedUntil = 0.0f;
+	float m_flTfIdleLookEnd = 0.0f;
 	// P14g obstacle breaking (none of it is saved: a load re-plans, the breakable keeps its own state)
 	EHANDLE m_hTfBreakTarget;
 	tf_nav::Blocker m_tfBreakBlocker = { -1, 0 };

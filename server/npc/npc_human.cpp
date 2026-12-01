@@ -368,23 +368,23 @@ Schedule_t *CNpcHuman::CombatSchedule( CBaseEntity *pEnemy )
 		const float dist = ( pEnemy->GetAbsOrigin() - GetAbsOrigin()).Length();
 		if( dist <= Style().engageRange && EnemyDot( pEnemy ) < 0.9f )
 			return GetScheduleOfType( SCHED_COMBAT_FACE );		// close enough but not facing it
-		if( GuardMode())
+		if( GuardMode() || ChaseBlocked())
 		{
-			m_vecLastPosition = pEnemy->GetAbsOrigin();		// P14f: a guard never leaves its post: it turns to the enemy and fires when it can
+			m_vecLastPosition = pEnemy->GetAbsOrigin();		// P14f: a guard never leaves its post: it turns to the enemy and fires when it can (P14q: so does an NPC with no path to the enemy, for 3 s)
 			return GetScheduleOfType( SCHED_TF_GUARD_TURN );
 		}
 		return GetScheduleOfType( SCHED_TF_CHASE );			// too far, or no clear line from the gun
 	}
 	if( !HasConditions( bits_COND_ENEMY_OCCLUDED ))
 	{
-		if( GuardMode())
+		if( GuardMode() || ChaseBlocked())
 		{
 			m_vecLastPosition = pEnemy->GetAbsOrigin();
 			return GetScheduleOfType( SCHED_TF_GUARD_TURN );
 		}
 		return GetScheduleOfType( FInViewCone( pEnemy ) ? SCHED_TF_CHASE : SCHED_COMBAT_FACE );	// in the open but not yet seen: close in; behind or beside: turn to it
 	}
-	return GetScheduleOfType( GuardMode() ? SCHED_TF_GUARD : SCHED_TF_SEARCH );	// hidden: run to the last known position, look around, forget (a guard only looks around)
+	return GetScheduleOfType(( GuardMode() || ChaseBlocked()) ? SCHED_TF_GUARD : SCHED_TF_SEARCH );	// hidden: run to the last known position, look around, forget (a guard only looks around)
 }
 
 Schedule_t *CNpcHuman::IdleTopUpSchedule( void )

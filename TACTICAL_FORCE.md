@@ -785,11 +785,11 @@ The Black Ops NPC fights with its one gun. No melee and no grenade: `CheckRangeA
 ## NPC missions (P14f, tf-base-78)
 
 A **mission** is a 32 bit mask on `CNpcBase` (`Mission()` / `SetMission()`, saved in single-player) that decides what an NPC does with no enemy and how far combat may take it. The rules are pure
-(`game_shared/npc/tf_npc_mission.{h,cpp}`: `ChooseIdleGoal`, `ClampGoal`, `PickWanderNode`, `BlurNode`, `ChooseHuntTarget`); `CNpcHuman` fills `Inputs` and maps the answer to a schedule, a future bot adapter
+(`game_shared/npc/tf_npc_mission.{h,cpp}`: `ChooseIdleGoal`, `ClampGoal`, `PickWanderNode`, `BlurNode`, `ChooseHuntTarget`); `CNpcBase` fills `Inputs` and maps the answer to a schedule (P14q: it was `CNpcHuman`), a future bot adapter
 fills the same `Inputs`.
 
-- **Bits.** `Hunt` 1 (find and kill an enemy), `Patrol` 2 (walk the map), `Defend` 4 (stay inside a radius of an anchor, the spawn point by default). Bits 3 to 15 are reserved for later shared missions (Escort 8, HoldArea 16),
-  16 to 31 for type-specific ones. Unknown bits are kept in the property and ignored by the rules. Defend is a constraint, Hunt and Patrol are activities.
+- **Bits.** `Hunt` 1 (find and kill an enemy), `Patrol` 2 (walk the map), `Defend` 4 (stay inside a radius of an anchor, the spawn point by default). `Idle` 32 (P14q, see below). Bits 3 and 4 and 6 to 15 are reserved for later shared missions (Escort 8, HoldArea 16),
+  16 to 31 for type-specific ones. Unknown bits are kept in the property and ignored by the rules. Defend is a constraint, Hunt, Patrol and Idle are activities.
 - **What the NPC does with no enemy (table).**
 
   | Mission | Idle goal | Combat movement (chase, search, investigate) |
@@ -802,6 +802,9 @@ fills the same `Inputs`.
   | Defend \| Patrol | Patrol inside the area (>= radius / 2 away) | inside the area |
   | Defend \| Hunt | Hunt only enemies inside the area plus the leash, else Wander | inside the area |
   | all three | Patrol inside the area; after `hunt_after` Hunt enemies inside the area | inside the area |
+  | Idle (P14q) | Idle: stands at the anchor, turns to a new random direction every 3 to 6 s (45 to 180 degrees, either side), a 1-in-3 chance of the type's idle sound per turn; farther than 96 u from the anchor it walks back first | free (chases, searches, investigates like Patrol) |
+  | Idle \| Defend (P14q) | Idle at the Defend anchor | inside the area |
+  | Idle with Hunt and / or Patrol (P14q) | the row without Idle: **activities win**, the Idle bit is ignored | as that row |
 
 - **Hunt.** `TASK_TF_PICK_HUNT_GOAL`: of the 4 living enemies (players and NPCs of another team) nearest in a straight line, the one with the lowest `tf_nav` path cost (ties: lower entity index; unreachable ones skipped);
   it is kept for 15 s. The goal is the node of that enemy blurred to a random node within 384 u (it does not point at the player), the NPC runs the P14b path and re-plans every 5 s (`TASK_TF_HUNT_MOVE`); a seen enemy,
@@ -810,12 +813,12 @@ fills the same `Inputs`.
 - **Defend area and leash.** The area is a cylinder (2D radius, 128 u above and below the anchor floor point). Leash = radius + 128 u. A chase, search or investigate goal outside the area is replaced by the area node
   nearest to it (`ClampGoal`, in `TASK_GET_PATH_TO_ENEMY_LKP`); an NPC beyond the leash walks back (`SCHED_TF_RETURN`) unless it sees an enemy it can hit from where it stands.
 - **Settings.** Map keyvalues on every NPC: `mission` (a number or names such as `hunt|patrol`, case-insensitive), `defend_radius` (128 to 4096, default `tf_npc_defend_radius`), `hunt_after` (0 to 600 s, default
-  `tf_npc_hunt_after`). Defaults when no keyvalue sets them: the type row mission (Black Ops: Patrol) for a placed NPC, `tf_npc_test_mission` for NPCs the test spawner creates. Both builds: `tf_npc_test_mission` (3, Hunt \| Patrol),
+  `tf_npc_hunt_after`). Defaults when no keyvalue sets them: the type row mission (Black Ops: Patrol) for a placed NPC, `tf_npc_test_mission` for NPCs the test spawner creates. Both builds: `tf_npc_test_mission` (3, Hunt \| Patrol; a number or names since P14q, e.g. `idle`),
   `tf_npc_defend_radius` (512), `tf_npc_hunt_after` (20), `tf_npc_sniper_sight` (4096, 500 to 8192: the sight range of the sniper weapons only).
 - **Test build only (P14e).** `tf_npc_mission <index|all|nearest> <mask|names> [radius=<u>] [after=<s>]` (re-anchors the NPC where it stands and restarts the contact timer), `tf_npc_spawn ... mission=<mask|names>`,
   `tf_npc_show_mission 1` (rings for the area and the leash, a line from a hunter to its target, to the host), `tf_npc_info` fields `mission= idlegoal= target= anchor= r= since=`, `tf_npc_debug 1` lines
   `TFNPC mission`, `TFNPC hunt`, `TFNPC return`, `TFNPC hitplayer t=` and `TFNPC ground` (every 0.5 s: the NPC origin above the floor below it, and the lowest foot bone above that floor), `tf_npc_anim <sequence> loop [rate]`, and the client
-  `tf_npc_selftest` groups `TestMissionParse`, `TestIdleGoal`, `TestArea`, `TestHuntTarget`, `TestMissionTypeRow`.
+  `tf_npc_selftest` groups `TestMissionParse`, `TestIdleGoal`, `TestArea`, `TestHuntTarget`, `TestMissionTypeRow`, `TestIdleMission` (P14q).
 - **Failure schedule (P14f).** The Half-Life failure schedule (`SCHED_FAIL`) ends in `TASK_WAIT_PVS`: an NPC whose task failed (a blocked path, a busy search) stood still until a player came into its PVS, so a patrol or hunt
   that failed far from every player never resumed (in a P14f run with the player standing at the default start, all four hunters sat in `Fail` for 170 s). `CNpcHuman` answers `SCHED_FAIL` with its own schedule (stop, idle, wait 1 s).
 
@@ -934,3 +937,25 @@ There is no weapon selection HUD (the Half-Life bucket menu) and the old fast-sw
   may pick an empty weapon.
 - The weapon pick-up history still draws. A line for the old fast-switch cvar in an old `config.cfg` prints the engine's one-time unknown-command line.
 - Self-tests (test build): `TestSlotPressDecision`, `TestAllowSwitch`, `TestSelectOnEmptyFlag`, `TestRemovedMenuCvar`, `TestDefaultKeyLayout` in `tf_weapons_selftest`.
+
+## Shared NPC base and the Idle mission (P14q, tf-base-91)
+
+Everything a non-gun NPC shares with the Black Ops moved from `CNpcHuman` down into `CNpcBase`, in one copy, so a new type (the P14r zombie) gets it without a copy: the ability mask (`Ability()`, keyvalue `ability`),
+the waypoint path following and its grounding while moving (`BuildRoute`, `FRefreshRoute`, `Move`, stuck handling; `npc_base_nav.cpp`, every nav query takes `FeetPos()`, the bottom of the box), the obstacle break plan (search, roll
+memo, give-up, `SCHED_TF_BREAK`), the missions (idle goal, hunt, leash), hearing (`IgnoreConditions`), the investigate memory, the player hit-group damage multipliers (`TraceAttack`), the shared schedules and tasks
+(`npc_base_ai.cpp`: patrol, chase, search, investigate, hunt, wander, guard, guard turn, return, break, fail, idle) and `GetSchedule`. The dead body on the floor (P14o) was already there and no type overrides it.
+`CNpcHuman` keeps the weapon, accuracy, magazine, reload, `TF_FireAt`, engage, the aim pose and legs and the shots at an obstacle.
+
+- **Hooks of a type** (`protected virtual` in `CNpcBase`): `DefaultAbilities`, `CanFight` and `CanHitFromHere` (pure), `CombatSchedule` (pure: the schedule while in combat), `FlinchSchedule`, `IdleTopUpSchedule`, `WantedSpeed`,
+  `BreakDps` (0 = it never breaks an obstacle), `BreakFacePose`, `BreakAttackStart`, `BreakAttackStep` (the per-think attack on the obstacle), `TypeThinkEarly` / `TypeThink` (the type's per-think work inside
+  `PrescheduleThink`), `InfoGun` (the gun fields of `tf_npc_info`), `FacesUnreachable`. A new type implements what it needs and inherits the rest.
+- **Save / restore.** The moved fields keep their names and now live in the `CNpcBase` block; a save made before P14q keeps them in the `CNpcHuman` block, so they load as 0: `CNpcBase::Restore` puts the type's
+  default ability mask back, the hunt and investigate state restarts. Missions were already in `CNpcBase` and load unchanged.
+- **Idle mission (bit 32).** Idle decides the idle goal only when it is the only activity (Idle, or Idle | Defend: the idle spot is the Defend anchor). On seeing a player (new enemy, `SEE_ENEMY`) or hearing gunfire
+  (a combat or danger sound, or a player sound of volume >= 400) the NPC leaves `SCHED_TF_IDLE`, fights, loses the target, searches the last seen spot (`SCHED_TF_SEARCH`, 5 s), then walks back
+  (`SCHED_TF_IDLE_RETURN`: like `TfReturn`, but a new enemy or a heard shot interrupts it) and idles again. Off the waypoints it idles where it stands and still fights. When the walk back fails twice in a row (no path)
+  it logs `TFNPC idle idx= return failed: idling here dist=` once and idles where it is until the next new enemy. An enemy it has no path to is faced, not chased, for 3 s (`ChaseBlocked`, Idle bit or a type
+  whose `FacesUnreachable()` is true); the Black Ops still shoots it from there. The pure rules are in `tf_npc_mission` (`IdleLookDelay`, `IdleLookYaw`, `IdleWantsReturn`, `SettingMask`, `ChooseIdleGoal`).
+- **Settings.** `mission=idle` (map keyvalue), `tf_npc_test_mission idle` (both builds), test build `tf_npc_mission <index|all|nearest> idle`, `tf_npc_spawn mission=idle`; `tf_npc_info` shows `mission=idle idlegoal=idle`.
+  The test commands work on every `CNpcBase` (living or dead), not only `npc_blackops`. Debug 2 logs each look direction: `TFNPC idlelook idx= yaw= next=`.
+- **Self-test** (test build): `TestIdleMission` in `tf_npc_selftest`.
