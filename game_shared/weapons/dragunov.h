@@ -40,8 +40,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define DRAGUNOV_IDLE_AFTER_SHOT	1.8f	// as the AR-10 ([RGD] wpn_sg550.cpp:189)
 #define DRAGUNOV_IDLE_TIME	60.0f	// as the AR-10 ([RGD] wpn_sg550.cpp:233)
 #define DRAGUNOV_DISTANCE	8192.0f	// [RGD] wpn_g3sg1.cpp:168
-#define DRAGUNOV_SPEED_PENALTY	40.0f	// 250 - [RGD] weapons.h:1013 G3SG1_MAX_SPEED 210
-#define DRAGUNOV_SPEED_PENALTY_ZOOM	100.0f	// 250 - [RGD] weapons.h:1014 G3SG1_MAX_SPEED_ZOOM 150
+#define DRAGUNOV_WEIGHT_KG	4.7f	// P14c: loaded weight, SVD 4.3 kg with PSO-1 + 10 rounds (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define DRAGUNOV_UNSCOPED_ADD	0.025f	// [RGD] wpn_g3sg1.cpp:114-117: unscoped adds 0.025 to every tier
 #define DRAGUNOV_ACC_WORST	0.55f	// [RGD] wpn_g3sg1.cpp:119-131: the accuracy right after a shot ...
 #define DRAGUNOV_ACC_BEST	0.98f	// ... rising at 0.3 per second up to 0.98
@@ -72,8 +71,8 @@ enum dragunov_e
 
 namespace dragunov
 {
-// pure: the speed penalty taken from the base speed 250 (P11p's rule): zoomed 100 -> 150, otherwise 40 -> 210
-inline float SpeedPenaltyFor( bool zoomed ) { return zoomed ? DRAGUNOV_SPEED_PENALTY_ZOOM : DRAGUNOV_SPEED_PENALTY; }
+// pure (P14c): the speed penalty = the weight penalty, plus the scope extra while zoomed (the AWP, 7 kg: 40, zoomed 100)
+inline float SpeedPenaltyFor( bool zoomed ) { return tf_speed::PenaltyFromWeight( DRAGUNOV_WEIGHT_KG ) + ( zoomed ? tf_speed::kScopeZoomExtraPenalty : 0.0f ); }
 }
 
 class CDragunovWeaponContext : public CScopedWeaponContext
@@ -92,7 +91,8 @@ public:
 	void WeaponIdle() override;
 	float FallbackShootAnimLength( int iAnim ) const override;
 	const char *EmptySound() const override;
-	float GetSpeedPenalty() const override { return dragunov::SpeedPenaltyFor( IsZoomed()); }	// P11p hook: 100 while zoomed, 40 otherwise
+	float WeightKg() const override { return DRAGUNOV_WEIGHT_KG; }	// P14c
+	float ExtraSpeedPenalty() const override { return IsZoomed() ? tf_speed::kScopeZoomExtraPenalty : 0.0f; }	// P14c: the scope extra while zoomed
 
 	uint16_t m_usFireDragunov;
 };

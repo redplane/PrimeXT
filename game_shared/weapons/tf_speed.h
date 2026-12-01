@@ -13,10 +13,20 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_speed
 {
-// the base speed (human, 2026-11-29); [RGD] weapons.h KNIFE/USP/DEAGLE_MAX_SPEED = 250
-constexpr float kBaseMaxSpeed = 250.0f;
+// the base speed: 250 (human, 2026-11-29; [RGD] weapons.h KNIFE/USP/DEAGLE_MAX_SPEED), 225 since P14c (human, 2026-12-01: "the player moves a bit fast")
+constexpr float kBaseMaxSpeed = 225.0f;
 // the walking floor (human, 2026-11-29): cl_forwardspeed 400 x cl_movespeedkey 0.3
 constexpr float kMinMaxSpeed = 120.0f;
+
+// P14c (human, 2026-12-01): a weapon's speed penalty comes from its weight. Calibrated on the AWP: its unscoped penalty (40, as before)
+// at its weight (7.0 kg) gives the penalty per kilogram; every other weapon's penalty is its weight times that.
+constexpr float kAwpCalibrationPenalty = 40.0f;
+constexpr float kAwpCalibrationWeightKg = 7.0f;
+constexpr float kPenaltyPerKg = kAwpCalibrationPenalty / kAwpCalibrationWeightKg;	// 5.714 u/s per kg
+// the extra penalty a scoped (zoomed) sniper rifle adds on top of its weight penalty (the old 100 minus the old 40)
+constexpr float kScopeZoomExtraPenalty = 60.0f;
+// weight (kg) -> penalty (u/s); a NaN, zero or negative weight gives 0
+float PenaltyFromWeight( float kg );
 
 // clamp( kBaseMaxSpeed - penalty, kMinMaxSpeed, kBaseMaxSpeed ). A NaN or negative penalty counts as 0
 // (never faster than the base); +inf or a huge penalty gives the floor.

@@ -40,7 +40,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define AUGA2_IDLE_AFTER_SHOT	1.9f	// [RGD] wpn_aug.cpp:171
 #define AUGA2_IDLE_TIME		20.0f	// [RGD] wpn_aug.cpp:223
 #define AUGA2_DISTANCE		8192.0f	// [RGD] wpn_aug.cpp:152-153
-#define AUGA2_SPEED_PENALTY	10.0f	// 250 - [RGD] weapons.h:754 AUG_MAX_SPEED 240 (zoomed too: CS has no zoom speed change, OQ-R3)
+#define AUGA2_WEIGHT_KG	4.0f	// P14c: loaded weight, Steyr AUG A2 3.6 kg + 30 rounds (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define AUGA2_CHAMBER		true	// [human] OQ-R2: a reload with a round loaded gives 30 + 1, from empty 30 (the FAMAS rule)
 #define AUGA2_EJECTS_SHELLS	true
 #define AUGA2_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto }	// [human]: Semi and Full-Auto; the CS AUG is automatic -> default Full-Auto
@@ -86,7 +86,7 @@ public:
 	void WeaponIdle() override;
 	float FallbackShootAnimLength( int iAnim ) const override;
 	const char *EmptySound() const override;
-	float GetSpeedPenalty() const override { return AUGA2_SPEED_PENALTY; }	// P11p hook -> 240, zoomed or not
+	float WeightKg() const override { return AUGA2_WEIGHT_KG; }	// P14c: the speed penalty comes from the weight
 	void WriteNetExtra( WeaponNetExtra &out ) const override;	// the scope resume (iuser3) + the kick direction (fuser2)
 	void ReadNetExtra( const WeaponNetExtra &in ) override;
 

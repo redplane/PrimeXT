@@ -1971,9 +1971,14 @@ void CBaseMonster::MoveExecute( CBaseEntity *pTargetEnt, const Vector &vecDir, f
 // initialization that should take place for all monsters
 // goes here.
 //=========================================================
+BOOL CBaseMonster :: TF_MonsterAllowed( void )
+{
+	return g_pGameRules->FAllowMonsters();
+}
+
 void CBaseMonster :: MonsterInit ( void )
 {
-	if (!g_pGameRules->FAllowMonsters())
+	if (!TF_MonsterAllowed())
 	{
 		pev->flags |= FL_KILLME;		// Post this because some monster code modifies class data after calling this function
 //		REMOVE_ENTITY(ENT(pev));

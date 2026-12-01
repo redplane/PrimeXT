@@ -47,8 +47,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define AWP_DISTANCE			8192.0f	// [RGD] wpn_awp.cpp FireBullets3 distance
 #define AWP_SHELL_DELAY			0.55f	// [RGD] wpn_awp.cpp:161 m_flEjectBrass = time + 0.55
 #define AWP_DRY_DELAY			0.2f	// [RGD] wpn_awp.cpp: dry fire delays the next attack 0.2 s
-#define AWP_SPEED_PENALTY		40.0f	// 250 - [RGD] weapons.h AWP_MAX_SPEED 210 (human 2026-11-29: base speed minus a weapon penalty)
-#define AWP_SPEED_PENALTY_ZOOM		100.0f	// 250 - [RGD] weapons.h AWP_MAX_SPEED_ZOOM 150
+#define AWP_WEIGHT_KG	7.0f	// P14c: loaded weight, Accuracy International AW 6.5 kg + scope and magazine; the speed calibration weapon (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define AWP_CHAMBER			false	// TF: the AWP reloads to 10, never 10 + 1 (P11f flag; CS has no chamber), OQ-W10
 #define AWP_EJECTS_SHELLS		true	// P11h flag; the shell is delayed (client event queues it)
 #define AWP_TRIGGER_MODES		tf_trigger::kSemiOnly	// P12i A4: supported Semi, default Semi (a bolt action is a Semi weapon with a long shoot animation)
@@ -68,8 +67,8 @@ enum awp_e
 
 namespace awp
 {
-// pure: the speed penalty taken from the base speed 250 (P11p's rule): zoomed 100 -> 150, otherwise 40 -> 210
-inline float SpeedPenaltyFor( bool zoomed ) { return zoomed ? AWP_SPEED_PENALTY_ZOOM : AWP_SPEED_PENALTY; }
+// pure (P14c): the speed penalty = the weight penalty, plus the scope extra while zoomed (the AWP, 7 kg: 40, zoomed 100)
+inline float SpeedPenaltyFor( bool zoomed ) { return tf_speed::PenaltyFromWeight( AWP_WEIGHT_KG ) + ( zoomed ? tf_speed::kScopeZoomExtraPenalty : 0.0f ); }
 constexpr tf_recoil::KickDef kKick = { AWP_KICK_PITCH, AWP_KICK_YAW_MAX, AWP_KICK_RISE, AWP_KICK_TIME };
 static_assert( AWP_KICK_TIME < AWP_CYCLE_TIME, "P12g A9: the kick is over before the next shot is possible" );
 
@@ -98,7 +97,8 @@ public:
 	void ReadNetExtra( const WeaponNetExtra &in ) override;
 	float FallbackShootAnimLength( int iAnim ) const override;
 	const char *EmptySound() const override;
-	float GetSpeedPenalty() const override;		// P11p hook: 100 while zoomed, 40 otherwise
+	float WeightKg() const override { return AWP_WEIGHT_KG; }	// P14c
+	float ExtraSpeedPenalty() const override;	// P14c: the scope extra while zoomed
 
 	uint16_t m_usFireAWP;
 	tf_recoil::Kick m_kick;			// P12g: the running kick (networked: fuser3 = pitch, fuser2 = yaw); { 0, 0 } = none

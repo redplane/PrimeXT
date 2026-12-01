@@ -294,4 +294,8 @@ public:
 	static CLaserSpot *CreateSpot( void );
 };
 
+// P14c: pack one weapon into its own weaponbox (the body of CBasePlayer::TF_DropWeaponInBox, shared with the NPC death drop). The box shows the
+// weapon's p_ model; in multiplayer it expires after tf_weapon_staytime. reserveKept is only logged (the reserve is never packed). NULL on failure.
+CWeaponBox *TF_PackWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, const Vector &angles, const Vector &velocity, edict_t *pOwner, int reserveKept = 0 );
+
 #endif // WEAPONS_H

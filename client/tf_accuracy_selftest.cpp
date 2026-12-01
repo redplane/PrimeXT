@@ -151,12 +151,12 @@ static void TestTierBase( void )
 	Check( Near( TierBase( g, FireMode::Primary, s1 ), 0.1f ), "TierBase speed 1 (t = 0)" );
 	Movement s05 = { true, false, 0.5f };
 	Check( Near( TierBase( g, FireMode::Primary, s05 ), 0.1f ), "TierBase speed 0.5 (below dead zone)" );
-	Movement half = { true, false, 125.5f };
-	Check( Near( TierBase( g, FireMode::Primary, half ), 0.1f + ( 0.165f - 0.1f ) * 0.5f ), "TierBase speed 125.5 (t = 0.5)" );
+	Movement half = { true, false, 113.0f };	// P14c: half of kRunRef 225 (was 125.5 of 250)
+	Check( Near( TierBase( g, FireMode::Primary, half ), 0.1f + ( 0.165f - 0.1f ) * 0.5f ), "TierBase speed 113 (t = 0.5)" );
 	Movement s250 = { true, false, 250.0f }, s400 = { true, false, 400.0f };
 	Check( Near( TierBase( g, FireMode::Primary, s250 ), 0.165f ), "TierBase speed 250 (t = 1)" );
 	Check( Near( TierBase( g, FireMode::Primary, s400 ), 0.165f ), "TierBase speed 400 (clamped)" );
-	Movement duckRun = { true, true, 300.0f }, duckHalf = { true, true, 125.5f };
+	Movement duckRun = { true, true, 300.0f }, duckHalf = { true, true, 113.0f };
 	Check( Near( TierBase( g, FireMode::Primary, duckRun ), 0.165f ), "TierBase ducking + running reaches move tier" );
 	Check( Near( TierBase( g, FireMode::Primary, duckHalf ), 0.075f + ( 0.165f - 0.075f ) * 0.5f ), "TierBase ducking + moving blends from duck" );
 	Check( Near( TierBase( g, FireMode::Secondary, STILL ), 0.3f ), "TierBase secondary uses the secondary tier" );
@@ -885,12 +885,12 @@ static void TestM3Profile( void )
 	Check( Near( sc.air, p.air, 1e-6f ) && Near( sc.move, p.move, 1e-6f ) && Near( sc.duck, p.duck, 1e-6f ) && Near( sc.stand, p.stand, 1e-6f ), "M3 secondary = primary (no second fire mode)" );
 	State s;
 	ResetState( *m3, s );
-	const Movement WALK = { true, false, 125.0f }, TOP = { true, false, 230.0f };
+	const Movement WALK = { true, false, 125.0f }, TOP = { true, false, 204.43f };	// P14c: the M3 top speed, 3.6 kg
 	Check( Near( NextSpread( *m3, FireMode::Primary, s, STILL ), 0.0675f, 1e-6f ) && Near( NextSpread( *m3, FireMode::Primary, s, DUCK ), 0.03375f, 1e-6f )
 		&& Near( NextSpread( *m3, FireMode::Primary, s, RUN ), 0.10125f, 1e-6f ) && Near( NextSpread( *m3, FireMode::Primary, s, AIR ), 0.135f, 1e-6f ), "M3 spread: stand 0.0675, duck 0.03375, run 0.10125, air 0.135" );
-	const float kWalk = 0.0675f + ( 0.10125f - 0.0675f ) * SpeedBlend( 125.0f ), kTop = 0.0675f + ( 0.10125f - 0.0675f ) * SpeedBlend( 230.0f );
-	Check( Near( NextSpread( *m3, FireMode::Primary, s, WALK ), kWalk, 1e-4f ) && Near( kWalk, 0.0843f, 1e-3f ), "M3 spread at 125 u/s is about 0.0843" );
-	Check( Near( NextSpread( *m3, FireMode::Primary, s, TOP ), kTop, 1e-4f ) && Near( kTop, 0.0985f, 1e-3f ), "M3 spread at its top speed 230 u/s is about 0.0985" );
+	const float kWalk = 0.0675f + ( 0.10125f - 0.0675f ) * SpeedBlend( 125.0f ), kTop = 0.0675f + ( 0.10125f - 0.0675f ) * SpeedBlend( 204.43f );
+	Check( Near( NextSpread( *m3, FireMode::Primary, s, WALK ), kWalk, 1e-4f ) && Near( kWalk, 0.0862f, 1e-3f ), "M3 spread at 125 u/s is about 0.0862 (kRunRef 225, P14c)" );
+	Check( Near( NextSpread( *m3, FireMode::Primary, s, TOP ), kTop, 1e-4f ) && Near( kTop, 0.0982f, 1e-3f ), "M3 spread at its top speed 204.4 u/s is about 0.0982 (P14c)" );
 	for( int i = 0; i < 10; i++ )
 		ConsumeShot( *m3, FireMode::Primary, s, STILL );
 	Check( Near( NextSpread( *m3, FireMode::Primary, s, STILL ), 0.0675f, 1e-6f ), "M3 spread is unchanged after 10 consumed shots (no widening, criterion 12)" );
@@ -1124,9 +1124,9 @@ static void TestP90Profile( void )
 	Check( ok, "P13c P90 standing spread by shot 0..11: 0.009 at rest (acc 0.2), 0.0205 .. 0.0411, then 0.045 (acc capped at 1.0)" );
 	s.shots = 15; s.age = 0.0f;
 	Check( Near( NextSpread( m, P, s, AIR ), 0.3f ) && Near( NextSpread( m, P, s, RUN ), 0.115f ) && Near( NextSpread( m, P, s, DUCK ), 0.045f ) && Near( NextSpread( m, P, s, STILL ), 0.045f ),
-		"P13c P90 maximum: air 0.3, moving 0.115 (at 250 u/s or more), ducking and standing 0.045 (CS has no ducking term)" );
+		"P13c P90 maximum: air 0.3, moving 0.115 (at 225 u/s or more), ducking and standing 0.045 (CS has no ducking term)" );
 	const Movement WALK125 = { true, false, 125.0f };
-	Check( Near( NextSpread( m, P, s, WALK125 ), 0.045f + ( 0.115f - 0.045f ) * ( 124.0f / 249.0f ), 1e-5f ), "P13c P90 125 u/s: the linear speed blend of the Rifle kind (not the CS step above 170 u/s)" );
+	Check( Near( NextSpread( m, P, s, WALK125 ), 0.045f + ( 0.115f - 0.045f ) * ( 124.0f / 224.0f ), 1e-5f ), "P13c P90 125 u/s: the linear speed blend of the Rifle kind (not the CS step above 170 u/s)" );
 	s.shots = 0; s.age = 0.0f;
 	Check( Near( NextSpread( m, P, s, AIR ), 0.06f ) && Near( NextSpread( m, P, s, RUN ), 0.023f ), "P13c P90 rested: air 0.06, moving 0.023 (acc 0.2)" );
 	State k;

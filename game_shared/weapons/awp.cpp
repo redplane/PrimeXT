@@ -59,9 +59,9 @@ const char *CAWPWeaponContext::EmptySound() const
 	return TF_WEAPON_SOUND( AWP_CODE, "dryfire" );	// the CS rifle dry-fire click, [RGD] weapons.cpp:1650
 }
 
-float CAWPWeaponContext::GetSpeedPenalty() const
+float CAWPWeaponContext::ExtraSpeedPenalty() const
 {
-	return awp::SpeedPenaltyFor( IsZoomed());
+	return IsZoomed() ? tf_speed::kScopeZoomExtraPenalty : 0.0f;
 }
 
 bool CAWPWeaponContext::Deploy()

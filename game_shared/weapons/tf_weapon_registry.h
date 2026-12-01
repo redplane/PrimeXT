@@ -29,6 +29,7 @@ struct WeaponEntry
 	tf_trigger::ModeDef triggerModes;	// P12i: the supported firing modes and the default (the same constant the weapon's constructor passes)
 	WeaponClass weaponClass;	// P12q
 	const char *playerModel;	// P13m: <W>_P_MODEL, the one source of the p_ model path
+	float weightKg;			// P14c: <W>_WEIGHT_KG, the loaded weight; the speed penalty is tf_speed::PenaltyFromWeight( weightKg ) (players and NPCs)
 };
 
 const WeaponEntry *FindByCode( const char *code );		// case-insensitive; nullptr or "" -> nullptr

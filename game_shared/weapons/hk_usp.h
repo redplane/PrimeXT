@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #define WEAPON_HKUSP		16	// CS 1.6 WEAPON_USP id; the Half-Life ids 1-15 are not reused (P11a)
 #define HKUSP_CODE		"hk-usp"
+#define HKUSP_WEIGHT_KG	0.9f	// P14c: loaded weight, HK USP, about 0.9 kg loaded (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define HKUSP_P_MODEL	TF_WEAPON_MODEL( HKUSP_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
 #define HKUSP_CLASSNAME		weapon_hkusp
 #define HKUSP_MAX_CLIP		12	// [RGD] weapontype.h:202
@@ -50,7 +51,7 @@ enum hkusp_e
 	HKUSP_INSPECT
 };
 
-// P11p: no GetSpeedPenalty() override: penalty 0, top speed 250 ([RGD] USP_MAX_SPEED 250 = tf_speed::kBaseMaxSpeed)
+// P14c: the speed penalty comes from the weight (WeightKg)
 class CHKUSPWeaponContext : public CBaseWeaponContext
 {
 public:
@@ -61,7 +62,8 @@ public:
 	int iItemSlot() override { return 2; }	// server item-list index (as the Glock); the HUD slot is ItemInfo::iSlot = 1 (key 2)
 	int GetItemInfo( ItemInfo *p ) const override;
 	bool Deploy() override;
-	const char *PlayerWeaponModel() const override { return HKUSP_P_MODEL; }	// P13m
+	const char *PlayerWeaponModel() const override { return HKUSP_P_MODEL; }
+	float WeightKg() const override { return HKUSP_WEIGHT_KG; }	// P14c	// P13m
 	void PrimaryAttack() override;
 	void SecondaryAttack() override {}	// no silencer, no secondary fire
 	void Reload() override;

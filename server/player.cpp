@@ -4896,28 +4896,15 @@ bool CBasePlayer::TF_GiveWeapon( const tf_weapon_registry::WeaponEntry &entry )
 //=========================================================
 CWeaponBox *CBasePlayer::TF_DropWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, const Vector &velocity )
 {
-	CWeaponBox *pWeaponBox = (CWeaponBox *)CBaseEntity::Create( "weaponbox", origin, GetAbsAngles(), edict() );
-	if ( !pWeaponBox )
-		return NULL;
-
-	Vector vecAngles = pWeaponBox->GetAbsAngles();
-	vecAngles.x = 0;	// don't let the weaponbox tilt
-	vecAngles.z = 0;
-	pWeaponBox->SetAbsAngles( vecAngles );
-
-	const char *szAmmo = pItem->pszAmmo1();
-	const int iClip = ( pItem->GetWeaponPtr() && ((CBasePlayerWeapon *)pItem->GetWeaponPtr())->m_pWeaponContext ) ? ((CBasePlayerWeapon *)pItem->GetWeaponPtr())->m_pWeaponContext->m_iClip : -1;
-	int iReserve = 0;
-
 	{	// P12p: the weapon keeps its fire mode in the box (log only)
 		CBasePlayerWeapon *pDropped = dynamic_cast<CBasePlayerWeapon *>( pItem->GetWeaponPtr() );
 		if ( pDropped && pDropped->m_pWeaponContext )
 			ALERT( at_aiconsole, "TFTRIGGER drop w=%s mode=%s player=%d\n", pDropped->m_pWeaponContext->WeaponLogName(), tf_trigger::ModeName( pDropped->m_pWeaponContext->GetTriggerMode() ), entindex() );
 	}
 
-	pWeaponBox->PackWeapon( pItem );
-
 	// P12m: the box holds the weapon and its own clip only; the player's reserve is not touched (only logged)
+	int iReserve = 0;
+	const char *szAmmo = pItem->pszAmmo1();
 	if ( szAmmo && *szAmmo )
 	{
 		const int iAmmoIndex = GetAmmoIndex( szAmmo );
@@ -4925,26 +4912,7 @@ CWeaponBox *CBasePlayer::TF_DropWeaponInBox( CBasePlayerItem *pItem, const Vecto
 			iReserve = m_rgAmmo[ iAmmoIndex ];
 	}
 
-	if ( !pWeaponBox->SetModelOfContents() )
-		return NULL;	// P11l: a box without a weapon model is removed (never happens for a TF weapon)
-	pWeaponBox->SetAbsVelocity( velocity );
-
-	if ( g_pGameRules->IsMultiplayer() )
-	{
-		const float flStay = tf_loadout::ClampStayTime( tf_weapon_staytime.value );
-		if ( flStay > 0.0f )
-		{
-			pWeaponBox->SetThink( &CWeaponBox::Kill );
-			pWeaponBox->SetNextThink( flStay );
-		}
-		ALERT( at_aiconsole, "TFDROP %s clip=%d reserve-kept=%d staytime=%g (0 = never)\n", STRING( pItem->pev->classname ), iClip, iReserve, flStay );
-	}
-	else
-	{
-		ALERT( at_aiconsole, "TFDROP %s clip=%d reserve-kept=%d (single-player: stays)\n", STRING( pItem->pev->classname ), iClip, iReserve );
-	}
-
-	return pWeaponBox;
+	return TF_PackWeaponInBox( pItem, origin, GetAbsAngles(), velocity, edict(), iReserve );	// P14c: the shared body
 }
 
 //=========================================================

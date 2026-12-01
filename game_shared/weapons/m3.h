@@ -46,7 +46,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define M3_PUNCH_MAX			6
 #define M3_PUNCH_AIR_MIN		8	// [RGD] wpn_m3.cpp:181, in the air
 #define M3_PUNCH_AIR_MAX		11
-#define M3_SPEED_PENALTY		20.0f	// 250 - [RGD] weapons.h:1333 M3_MAX_SPEED 230
+#define M3_WEIGHT_KG	3.6f	// P14c: loaded weight, Benelli M3 Super 90 3.3 kg + 7 shells (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define M3_XHAIR_REST_RANGE		( 10.0f * 39.37f )	// [human] P12n: at rest the crosshair shows the pellet spread at 10 m
 #define M3_XHAIR_SHOT_RANGE		( 60.0f * 39.37f )	// [human] P12n: a shot opens it to the spread at 60 m (6x)
 #define M3_XHAIR_ANCHOR_GAP		4.0f	// P12n calibration: standing rest gap = kBaseGap (480-line units); fired 24 ~ the true 21.6 cone
@@ -93,7 +93,7 @@ public:
 	void ItemPostFrameBegin() override;
 	float FallbackShootAnimLength( int iAnim ) const override;
 	const char *EmptySound() const override;
-	float GetSpeedPenalty() const override { return M3_SPEED_PENALTY; }	// P11p hook -> 230
+	float WeightKg() const override { return M3_WEIGHT_KG; }	// P14c: the speed penalty comes from the weight
 	void WriteNetExtra( WeaponNetExtra &out ) const override { out.iuser3 = m_fReloadInterrupt; }	// P12d flag, P12q hook
 	void ReadNetExtra( const WeaponNetExtra &in ) override { m_fReloadInterrupt = in.iuser3; }
 

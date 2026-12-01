@@ -232,14 +232,15 @@ public:
 		inline int MovementIsComplete( void ) { return (m_movementGoal == MOVEGOAL_NONE); }
 
 		int IScheduleFlags ( void );
-		BOOL FRefreshRoute( void );
+		virtual BOOL FRefreshRoute( void );
+		virtual BOOL TF_MonsterAllowed( void );	// P14c: may this monster exist? default: the game rules (mp_allowmonsters); a Tactical Force NPC answers by tf_npc
 		BOOL FRouteClear ( void );
 		void RouteSimplify( CBaseEntity *pTargetEnt );
 		void AdvanceRoute ( float distance );
 		virtual BOOL FTriangulate ( const Vector &vecStart , const Vector &vecEnd, float flDist, CBaseEntity *pTargetEnt, Vector *pApex );
 		void MakeIdealYaw( Vector vecTarget );
 		virtual void SetYawSpeed ( void ) { return; };// allows different yaw_speeds for each activity
-		BOOL BuildRoute ( const Vector &vecGoal, int iMoveFlag, CBaseEntity *pTarget );
+		virtual BOOL BuildRoute ( const Vector &vecGoal, int iMoveFlag, CBaseEntity *pTarget );
 		virtual BOOL BuildNearestRoute ( Vector vecThreat, Vector vecViewOffset, float flMinDist, float flMaxDist );
 		int RouteClassify( int iMoveFlag );
 		void InsertWaypoint ( Vector vecLocation, int afMoveFlags );

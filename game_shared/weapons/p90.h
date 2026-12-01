@@ -38,7 +38,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define P90_DISTANCE		8192.0f	// [RGD] wpn_p90.cpp:133
 #define P90_IDLE_AFTER_SHOT	2.0f	// CS submachine guns, as the MP7 ([RGD] wpn_mp5navy.cpp:145)
 #define P90_IDLE_TIME		20.0f	// as the other rifles
-#define P90_SPEED_PENALTY	5.0f	// 250 - [RGD] weapons.h:1563 P90_MAX_SPEED 245 (P11p)
+#define P90_WEIGHT_KG	3.0f	// P14c: loaded weight, FN P90 2.6 kg + 50 rounds (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define P90_CHAMBER		true	// [human] P13c OQ-M5: a reload with a round loaded gives 50 + 1, from empty 50 (P11f flag)
 #define P90_EJECTS_SHELLS	true
 #define P90_TRACER		true	// not suppressed (the model is v_p90_nosil)
@@ -84,7 +84,7 @@ public:
 	void WeaponIdle() override;
 	float FallbackShootAnimLength( int iAnim ) const override;
 	const char *EmptySound() const override;
-	float GetSpeedPenalty() const override { return P90_SPEED_PENALTY; }
+	float WeightKg() const override { return P90_WEIGHT_KG; }	// P14c: the speed penalty comes from the weight
 	void WriteNetExtra( WeaponNetExtra &out ) const override { out.iuser3 = m_iKickDirection; }
 	void ReadNetExtra( const WeaponNetExtra &in ) override { m_iKickDirection = in.iuser3; }
 

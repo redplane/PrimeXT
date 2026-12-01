@@ -1,0 +1,50 @@
+/*
+tf_npc_types.h - Tactical Force P14c: the NPC type table (pure, no engine calls)
+One row per NPC type (today: the Black Ops soldier): model, abilities, health, team, SMG chance, body groups and animation names per weapon
+pose. Speeds follow the player rule (a player holding the same weapon): run = tf_speed top speed, walk = the walk key capped by the run speed.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "nav/tf_nav_types.h"
+#include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_speed.h"
+
+namespace tf_npc
+{
+enum class AnimAction : unsigned char { Idle, CombatIdle, Walk, Run, AimStand, AimCrouch, Reload, Count };
+enum class WeaponPose : unsigned char { Smg, Sniper, Count };
+
+// up to 2 alternatives per action, nullptr = none
+struct AnimSet { const char *seq[(int)WeaponPose::Count][(int)AnimAction::Count][2]; };
+
+struct NpcType
+{
+	const char *code;		// "blackops"
+	const char *classname;		// "npc_blackops"
+	const char *model;		// "models/npc/blackops/blackops.mdl"
+	tf_nav::AbilityMask abilities;
+	float maxHealth, eyeHeight;
+	int defaultTeam;		// -1 = no team
+	float smgChance;		// percent 0..100
+	int weaponsBodygroup, weaponsBlankValue, headBodygroup, headCount;
+	AnimSet anims;
+};
+
+const NpcType *FindType( const char *code );			// case-insensitive; nullptr -> nullptr
+const NpcType *FindTypeByClassname( const char *classname );
+int TypeCount( void );
+const NpcType &TypeAt( int index );
+
+// SubmachineGun -> Smg; SniperRifle, MarksmanRifle -> Sniper; every other class -> Smg
+WeaponPose PoseFor( tf_weapon_registry::WeaponClass c );
+
+constexpr float kWalkKeySpeed = 120.0f;				// cl_forwardspeed 400 x cl_movespeedkey 0.3 (P11p)
+float RunSpeed( float weaponSpeedPenalty );			// tf_speed::SpeedFromPenalty( penalty )
+float WalkSpeed( float weaponSpeedPenalty );			// min( kWalkKeySpeed, RunSpeed( penalty ))
+float ClampChance( float percent );				// [0, 100]; NaN -> 50
+const char *AnimName( const NpcType &t, WeaponPose pose, AnimAction a, int alt );	// nullptr when none
+}

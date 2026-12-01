@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 
 #pragma once
+#include "weapons/tf_speed.h"
 
 
 /*
@@ -110,7 +111,7 @@ struct Movement { bool onGround; bool ducking; float speed2D; };
 // P12u: sustained-fire accuracy. `sustained` is a percentage (100 = the bullet goes where the crosshair centre is, the term adds no spread).
 struct State { float accuracy; int shots; float age; float sustained = 100.0f; };
 
-constexpr float kRunRef = 250.0f;	// CS pistol/MP5 max speed, [RGD] weapons.h *_MAX_SPEED
+constexpr float kRunRef = tf_speed::kBaseMaxSpeed;	// the top speed with no weapon penalty (250 until P14c, now 225: running at the top speed is fully "moving")
 constexpr float kAgeCap = 10.0f;
 constexpr float kAccuracyRefSpread = 0.25f;	// P12g A1: spread of 0 % accuracy (CS scoped AWP moving spread)
 constexpr float SpreadForAccuracy( float acc ) { return kAccuracyRefSpread * ( 1.0f - acc ); }	// A1

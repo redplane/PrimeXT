@@ -24,16 +24,16 @@ namespace tf_weapon_registry
 namespace
 {
 const WeaponEntry kEntries[] = {
-	{ HKUSP_CODE, "weapon_hkusp", WEAPON_HKUSP, "USP", HKUSP_TRIGGER_MODES, WeaponClass::Pistol, HKUSP_P_MODEL },
-	{ COLTPYTHON_CODE, "weapon_coltpython", WEAPON_COLTPYTHON, "COLT PYTHON", COLTPYTHON_TRIGGER_MODES, WeaponClass::Pistol, COLTPYTHON_P_MODEL },
-	{ AWP_CODE, "weapon_awp", WEAPON_AWP, "AWP", AWP_TRIGGER_MODES, WeaponClass::SniperRifle, AWP_P_MODEL },
-	{ M3_CODE, "weapon_m3", WEAPON_M3, "M3", M3_TRIGGER_MODES, WeaponClass::Shotgun, M3_P_MODEL },
-	{ FAMASG2_CODE, "weapon_famasg2", WEAPON_FAMASG2, "FAMAS G2", FAMASG2_TRIGGER_MODES, WeaponClass::Rifle, FAMASG2_P_MODEL },
-	{ AUGA2_CODE, "weapon_auga2", WEAPON_AUGA2, "AUG A2", AUGA2_TRIGGER_MODES, WeaponClass::MarksmanRifle, AUGA2_P_MODEL },
-	{ AR10_CODE, "weapon_ar10", WEAPON_AR10, "AR-10", AR10_TRIGGER_MODES, WeaponClass::SniperRifle, AR10_P_MODEL },
-	{ MP7_CODE, "weapon_mp7", WEAPON_MP7, "MP7", MP7_TRIGGER_MODES, WeaponClass::SubmachineGun, MP7_P_MODEL },
-	{ P90_CODE, "weapon_p90", WEAPON_P90, "P90", P90_TRIGGER_MODES, WeaponClass::SubmachineGun, P90_P_MODEL },
-	{ DRAGUNOV_CODE, "weapon_dragunov", WEAPON_DRAGUNOV, "DRAGUNOV", DRAGUNOV_TRIGGER_MODES, WeaponClass::SniperRifle, DRAGUNOV_P_MODEL },
+	{ HKUSP_CODE, "weapon_hkusp", WEAPON_HKUSP, "USP", HKUSP_TRIGGER_MODES, WeaponClass::Pistol, HKUSP_P_MODEL, HKUSP_WEIGHT_KG },
+	{ COLTPYTHON_CODE, "weapon_coltpython", WEAPON_COLTPYTHON, "COLT PYTHON", COLTPYTHON_TRIGGER_MODES, WeaponClass::Pistol, COLTPYTHON_P_MODEL, COLTPYTHON_WEIGHT_KG },
+	{ AWP_CODE, "weapon_awp", WEAPON_AWP, "AWP", AWP_TRIGGER_MODES, WeaponClass::SniperRifle, AWP_P_MODEL, AWP_WEIGHT_KG },
+	{ M3_CODE, "weapon_m3", WEAPON_M3, "M3", M3_TRIGGER_MODES, WeaponClass::Shotgun, M3_P_MODEL, M3_WEIGHT_KG },
+	{ FAMASG2_CODE, "weapon_famasg2", WEAPON_FAMASG2, "FAMAS G2", FAMASG2_TRIGGER_MODES, WeaponClass::Rifle, FAMASG2_P_MODEL, FAMASG2_WEIGHT_KG },
+	{ AUGA2_CODE, "weapon_auga2", WEAPON_AUGA2, "AUG A2", AUGA2_TRIGGER_MODES, WeaponClass::MarksmanRifle, AUGA2_P_MODEL, AUGA2_WEIGHT_KG },
+	{ AR10_CODE, "weapon_ar10", WEAPON_AR10, "AR-10", AR10_TRIGGER_MODES, WeaponClass::SniperRifle, AR10_P_MODEL, AR10_WEIGHT_KG },
+	{ MP7_CODE, "weapon_mp7", WEAPON_MP7, "MP7", MP7_TRIGGER_MODES, WeaponClass::SubmachineGun, MP7_P_MODEL, MP7_WEIGHT_KG },
+	{ P90_CODE, "weapon_p90", WEAPON_P90, "P90", P90_TRIGGER_MODES, WeaponClass::SubmachineGun, P90_P_MODEL, P90_WEIGHT_KG },
+	{ DRAGUNOV_CODE, "weapon_dragunov", WEAPON_DRAGUNOV, "DRAGUNOV", DRAGUNOV_TRIGGER_MODES, WeaponClass::SniperRifle, DRAGUNOV_P_MODEL, DRAGUNOV_WEIGHT_KG },
 };
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }

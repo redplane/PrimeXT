@@ -11,6 +11,13 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_speed
 {
 
+float PenaltyFromWeight( float kg )
+{
+	if( !( kg > 0.0f ))
+		return 0.0f;
+	return kg * kPenaltyPerKg;
+}
+
 float SpeedFromPenalty( float penalty )
 {
 	if( !( penalty > 0.0f ))	// negative, zero or NaN

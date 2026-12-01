@@ -1,0 +1,375 @@
+/*
+tf_npc_spawner.cpp - Tactical Force P14c: where and when NPCs appear (see tf_npc_spawner.h)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "npc/tf_npc_spawner.h"
+#include "npc/npc_human.h"
+#include "npc/tf_npc_types.h"
+#include "npc/tf_npc_loadout.h"
+#include "npc/tf_npc_spawn_rule.h"
+#include "gamerules.h"
+#include "tf_build.h"
+#include "nav/tf_nav_world.h"
+#include <stdlib.h>
+#include <string.h>
+
+// Server settings (both builds). tf_npc_debug is registered by the test build only (an unregistered cvar_t keeps value 0).
+static cvar_t tf_npc_cvar = { "tf_npc", "1", FCVAR_SERVER };
+static cvar_t tf_npc_test_count = { "tf_npc_test_count", "4", FCVAR_SERVER };
+static cvar_t tf_npc_test_respawn = { "tf_npc_test_respawn", "0", FCVAR_SERVER };
+static cvar_t tf_npc_debug = { "tf_npc_debug", "0", FCVAR_SERVER };
+
+namespace
+{
+constexpr int kMaxSpots = 64, kMaxNpcs = 16;
+
+// The player spawn class the rules do not use (P14c Q3 / acceptance 4)
+class PlayerSpawnSwapSource : public INpcSpawnSource
+{
+public:
+	int Collect( CBaseEntity **out, int max ) override
+	{
+		const char *cls = tf_npc_spawn_rule::TestSpawnClass( g_pGameRules && g_pGameRules->IsDeathmatch() );
+		int n = 0;
+		CBaseEntity *e = nullptr;
+		while( n < max && ( e = UTIL_FindEntityByClassname( e, cls )) != nullptr )
+			out[n++] = e;
+		return n;
+	}
+	const char *Name( void ) const override { return "player-spawn-swap"; }
+};
+
+// the spot origin is a player hull centre; an NPC stands on its feet
+Vector FeetOf( const Vector &spotOrigin ) { return spotOrigin - Vector( 0, 0, 35 ); }
+
+bool SpotFree( const Vector &feet )
+{
+	TraceResult tr;
+	UTIL_TraceHull( feet + Vector( 0, 0, 37 ), feet + Vector( 0, 0, 37 ), dont_ignore_monsters, human_hull, nullptr, &tr );	// the human hull is centred 36 u above the feet
+	return !tr.fStartSolid && !tr.fAllSolid;
+}
+
+bool ModelPresent( const char *model )
+{
+	int cmp;
+	return g_engfuncs.pfnCompareFileTime( (char *)model, (char *)model, &cmp ) != 0;
+}
+
+}	// anonymous namespace (the entity class below is global: the datadesc and link macros need it)
+
+// the spawner: one think entity per level; saved in single-player with its "done" flag so a load does not spawn a second wave
+class CNpcSpawnerEntity : public CBaseEntity
+{
+	DECLARE_CLASS( CNpcSpawnerEntity, CBaseEntity );
+public:
+	void Spawn( void ) override
+	{
+		pev->effects |= EF_NODRAW;
+		pev->solid = SOLID_NOT;
+		pev->movetype = MOVETYPE_NONE;
+		SetThink( &CNpcSpawnerEntity::SpawnThink );
+		SetNextThink( 1.0f );
+	}
+	int ObjectCaps( void ) override { return CBaseEntity::ObjectCaps() & ~FCAP_ACROSS_TRANSITION; }
+
+	void SpawnThink( void )
+	{
+		if( m_fDone )
+		{
+			Poll();
+			return;
+		}
+		m_fDone = true;
+		PopulateAll();
+		SetThink( &CNpcSpawnerEntity::Poll );
+		SetNextThink( 1.0f );
+	}
+
+	void Poll( void )
+	{
+		SetNextThink( 1.0f );
+		const float respawn = tf_npc_test_respawn.value;
+		if( !( respawn > 0.0f ) || !tf_npc_spawner::Enabled())
+			return;
+		for( int i = 0; i < kMaxNpcs; i++ )
+		{
+			if( !m_fUsed[i] )
+				continue;
+			CBaseEntity *e = m_hNpc[i];
+			const bool dead = !e || e->pev->deadflag != DEAD_NO;
+			if( !dead )
+				continue;
+			if( m_flDeadAt[i] == 0.0f )
+				m_flDeadAt[i] = gpGlobals->time;
+			else if( gpGlobals->time - m_flDeadAt[i] >= respawn )
+			{
+				m_flDeadAt[i] = 0.0f;
+				m_fUsed[i] = false;
+				m_hNpc[i] = nullptr;
+				CBaseEntity *spots[kMaxSpots];
+				PlayerSpawnSwapSource src;
+				const int n = src.Collect( spots, kMaxSpots );
+				if( n > 0 )
+					for( int tries = 0; tries < 8; tries++ )
+					{
+						CBaseEntity *spot = spots[RANDOM_LONG( 0, n - 1 )];
+						if( !SpotFree( FeetOf( spot->GetAbsOrigin())))
+							continue;
+						CNpcHuman *made = tf_npc_spawner::SpawnOne( "blackops", spot, nullptr );
+						m_hNpc[i] = made;
+						m_fUsed[i] = made != nullptr;
+						break;
+					}
+			}
+		}
+	}
+
+	void PopulateAll( void )
+	{
+		if( !tf_npc_spawner::Enabled())
+		{
+			ALERT( at_console, "TFNPC spawn skipped: tf_npc is 0\n" );
+			return;
+		}
+		if( !tf_nav_world::Loaded())
+		{
+			ALERT( at_console, "TFNPC spawn skipped: no waypoints\n" );
+			return;
+		}
+		int want = (int)tf_npc_test_count.value;
+		want = want < 0 ? 0 : ( want > kMaxNpcs ? kMaxNpcs : want );
+		if( want == 0 )
+			return;
+
+		PlayerSpawnSwapSource src;
+		CBaseEntity *spots[kMaxSpots];
+		const int total = src.Collect( spots, kMaxSpots );
+		CBaseEntity *free[kMaxSpots];
+		int nFree = 0;
+		for( int i = 0; i < total; i++ )
+			if( SpotFree( FeetOf( spots[i]->GetAbsOrigin())))
+				free[nFree++] = spots[i];
+
+		int picks[kMaxSpots];
+		const int n = tf_npc_spawn_rule::PickDistinct( want, nFree, (unsigned)RANDOM_LONG( 1, 0x7fffffff ), picks );
+		int made = 0;
+		for( int i = 0; i < n; i++ )
+		{
+			CNpcHuman *npc = tf_npc_spawner::SpawnOne( "blackops", free[picks[i]], nullptr );
+			if( npc && made < kMaxNpcs )
+			{
+				m_fUsed[made] = true;
+				m_hNpc[made++] = npc;
+			}
+		}
+		ALERT( at_console, "TFNPC spawn pass source=%s class=%s spots=%d free=%d wanted=%d spawned=%d\n", src.Name(),
+			tf_npc_spawn_rule::TestSpawnClass( g_pGameRules && g_pGameRules->IsDeathmatch() ), total, nFree, want, made );
+	}
+
+	DECLARE_DATADESC();
+
+private:
+	bool m_fDone = false;
+	EHANDLE m_hNpc[kMaxNpcs];
+	float m_flDeadAt[kMaxNpcs] = {};
+	bool m_fUsed[kMaxNpcs] = {};
+};
+
+BEGIN_DATADESC( CNpcSpawnerEntity )
+	DEFINE_FIELD( m_fDone, FIELD_BOOLEAN ),
+	DEFINE_FUNCTION( SpawnThink ),
+	DEFINE_FUNCTION( Poll ),
+END_DATADESC()
+
+LINK_ENTITY_TO_CLASS( tf_npc_manager, CNpcSpawnerEntity );
+
+namespace tf_npc_spawner
+{
+bool Enabled( void ) { return tf_npc_cvar.value != 0.0f; }
+int DebugLevel( void ) { return tf_build::DebugLevel( &tf_npc_debug ); }
+
+CNpcHuman *SpawnAt( const char *typeCode, const Vector &feet, const Vector &angles, const char *weaponCode )
+{
+	const tf_npc::NpcType *t = tf_npc::FindType( typeCode );
+	if( !t )
+	{
+		ALERT( at_console, "TFNPC spawn refused: unknown type '%s'\n", typeCode ? typeCode : "" );
+		return nullptr;
+	}
+	if( !tf_npc_spawner::Enabled())
+	{
+		ALERT( at_console, "TFNPC spawn refused: tf_npc is 0\n" );
+		return nullptr;
+	}
+	char path[128];
+	snprintf( path, sizeof( path ), "%s", t->model );
+	if( !ModelPresent( path ))
+	{
+		ALERT( at_console, "TFNPC spawn skipped: %s is missing (run scripts\\import-dev-assets.bat)\n", path );
+		return nullptr;
+	}
+	const tf_weapon_registry::WeaponEntry *forced = nullptr;
+	if( weaponCode && *weaponCode )
+	{
+		forced = tf_npc_loadout::ForCode( weaponCode );
+		if( !forced )
+		{
+			ALERT( at_console, "TFNPC spawn refused: '%s' is not an NPC weapon\n", weaponCode );
+			return nullptr;
+		}
+	}
+
+	CBaseEntity *pEnt = CreateEntityByName( t->classname );
+	CNpcHuman *npc = pEnt ? dynamic_cast<CNpcHuman *>( pEnt ) : nullptr;
+	if( !npc )
+		return nullptr;
+	npc->SetAbsOrigin( feet );
+	npc->SetAbsAngles( Vector( 0, angles.y, 0 ));
+	npc->ForceWeapon( forced );
+	if( DispatchSpawn( npc->edict()) < 0 )
+		return nullptr;
+	return npc;
+}
+
+CNpcHuman *SpawnOne( const char *typeCode, CBaseEntity *spot, const char *weaponCode )
+{
+	if( !spot )
+		return nullptr;
+	return SpawnAt( typeCode, FeetOf( spot->GetAbsOrigin()), spot->GetAbsAngles(), weaponCode );
+}
+
+void LevelInit( void )
+{
+	if( UTIL_FindEntityByClassname( nullptr, "tf_npc_manager" ))
+		return;		// restored from a save: its "done" flag decides
+	CBaseEntity *e = CreateEntityByName( "tf_npc_manager" );
+	if( e )
+		DispatchSpawn( e->edict());
+}
+
+void LevelShutdown( void )
+{
+}
+}
+
+#ifdef TF_DEV_TESTS
+namespace
+{
+edict_t *HostEdict( void )
+{
+	edict_t *e = INDEXENT( 1 );
+	return ( !FNullEnt( e ) && ( e->v.flags & FL_CLIENT )) ? e : nullptr;
+}
+
+// tf_npc_spawn [count] [weapon-code] [side]: in front of the host (or on a spawn spot with no host)
+void Spawn_f( void )
+{
+	int count = 1;
+	bool side = false;		// "side": the NPC faces 90 degrees off the host, for a side view screenshot
+	const char *code = nullptr;
+	for( int i = 1; i < CMD_ARGC(); i++ )
+	{
+		const char *a = CMD_ARGV( i );
+		if( a && *a >= '0' && *a <= '9' ) count = atoi( a );
+		else if( a && !strcmp( a, "side" )) side = true;
+		else if( a && *a ) code = a;
+	}
+	count = count < 1 ? 1 : ( count > kMaxNpcs ? kMaxNpcs : count );
+	edict_t *host = HostEdict();
+	for( int i = 0; i < count; i++ )
+	{
+		Vector feet, ang;
+		if( host )
+		{
+			UTIL_MakeVectors( host->v.v_angle );
+			const Vector eye = host->v.origin + host->v.view_ofs;
+			TraceResult tr;
+			UTIL_TraceLine( eye, eye + gpGlobals->v_forward * ( 120.0f + 40.0f * i ), ignore_monsters, host, &tr );
+			feet = tr.vecEndPos - gpGlobals->v_forward * 20.0f;
+			feet.z = host->v.absmin.z + 1.0f;
+			ang = Vector( 0, host->v.v_angle.y + ( side ? 90.0f : 180.0f ), 0 );
+		}
+		else
+		{
+			PlayerSpawnSwapSource src;
+			CBaseEntity *spots[kMaxSpots];
+			const int n = src.Collect( spots, kMaxSpots );
+			if( n == 0 ) { ALERT( at_console, "TFNPC spawn: no host and no spawn spot\n" ); return; }
+			CBaseEntity *spot = spots[RANDOM_LONG( 0, n - 1 )];
+			feet = FeetOf( spot->GetAbsOrigin());
+			ang = spot->GetAbsAngles();
+		}
+		tf_npc_spawner::SpawnAt( "blackops", feet, ang, code );
+	}
+}
+
+void KillAll_f( void )
+{
+	int n = 0;
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != nullptr )
+	{
+		if( e->pev->deadflag == DEAD_NO )
+		{
+			e->TakeDamage( e->pev, e->pev, 105.0f, DMG_BULLET );	// enough to kill 100 health without gibbing: the death animation plays
+			n++;
+		}
+	}
+	ALERT( at_console, "TFNPC killall: %d killed\n", n );
+}
+
+// tf_npc_anim <sequence name> [freeze]: every NPC plays that sequence (a screenshot aid; the next schedule change replaces it)
+void Anim_f( void )
+{
+	const char *name = CMD_ARGV( 1 );
+	if( !name || !*name )
+	{
+		ALERT( at_console, "usage: tf_npc_anim <sequence name> [freeze]\n" );
+		return;
+	}
+	const bool freeze = CMD_ARGC() > 2;
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != nullptr )
+	{
+		CNpcHuman *npc = dynamic_cast<CNpcHuman *>( e );
+		if( !npc ) continue;
+		npc->SetSequenceByName( (char *)name );
+		if( freeze )
+		{
+			npc->pev->framerate = 0.0f;
+			npc->SetNextThink( 1000.0f );	// the AI stops, so nothing replaces the pose
+		}
+	}
+}
+
+void Info_f( void )
+{
+	int n = 0;
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != nullptr )
+	{
+		CNpcHuman *npc = dynamic_cast<CNpcHuman *>( e );
+		if( npc ) { npc->LogInfo(); n++; }
+	}
+	ALERT( at_console, "TFNPC info: %d NPCs (tf_npc=%d count=%d respawn=%g)\n", n, tf_npc_spawner::Enabled() ? 1 : 0, (int)tf_npc_test_count.value, tf_npc_test_respawn.value );
+}
+}
+#endif
+
+void tf_npc_spawner::RegisterCvars( void )
+{
+	CVAR_REGISTER( &tf_npc_cvar );
+	CVAR_REGISTER( &tf_npc_test_count );
+	CVAR_REGISTER( &tf_npc_test_respawn );
+#ifdef TF_DEV_TESTS
+	CVAR_REGISTER( &tf_npc_debug );
+	g_engfuncs.pfnAddServerCommand( "tf_npc_spawn", Spawn_f );
+	g_engfuncs.pfnAddServerCommand( "tf_npc_killall", KillAll_f );
+	g_engfuncs.pfnAddServerCommand( "tf_npc_info", Info_f );
+	g_engfuncs.pfnAddServerCommand( "tf_npc_anim", Anim_f );
+#endif
+}

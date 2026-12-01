@@ -1,0 +1,37 @@
+/*
+tf_npc_spawner.h - Tactical Force P14c: where and when NPCs appear (server)
+For testing, NPCs spawn on the player spawn class the rules do not use (a replaceable INpcSpawnSource: a dedicated NPC spawn entity
+can replace it later without touching the NPC). They spawn once, 1 s after the level is activated, only on maps that have waypoints.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+
+class CNpcHuman;
+
+class INpcSpawnSource
+{
+public:
+	virtual ~INpcSpawnSource() {}
+	virtual int Collect( CBaseEntity **out, int max ) = 0;	// the spots (entities whose origin and angles mark a spawn), at most max
+	virtual const char *Name( void ) const = 0;
+};
+
+namespace tf_npc_spawner
+{
+void RegisterCvars( void );		// GameDLLInit: tf_npc, tf_npc_test_count, tf_npc_test_respawn (both builds); test build adds tf_npc_debug and the commands
+void LevelInit( void );			// ServerActivate: creates the spawner think entity (once per level)
+void LevelShutdown( void );
+bool Enabled( void );			// the tf_npc server setting
+int DebugLevel( void );			// tf_npc_debug (0 outside the test build)
+// create one NPC of the type at the spot (origin and angles); weaponCode forces the weapon (nullptr or "" = random). nullptr when refused.
+CNpcHuman *SpawnAt( const char *typeCode, const Vector &feet, const Vector &angles, const char *weaponCode );	// the same at a position (the feet)
+CNpcHuman *SpawnOne( const char *typeCode, CBaseEntity *spot, const char *weaponCode );
+}
