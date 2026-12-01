@@ -211,6 +211,7 @@ void CNpcBase::SettleCorpse( bool instant, float dt )
 		}
 		if( enabled )
 			pev->flags |= FL_ONGROUND;
+		tf_npc_spawner::NoteCorpse( GetAbsOrigin());
 		float restBefore = 0.0f, restAfter = 0.0f, rdz = 0.0f;
 		if( enabled )
 		{
@@ -283,4 +284,10 @@ float CNpcBase::BodyRestClearance( void )
 		if( c < rest ) rest = c;
 	}
 	return rest;
+}
+
+Activity CNpcBase::GetDeathActivity( void )
+{
+	const int forced = tf_npc_spawner::ForcedDeathActivity();
+	return forced > 0 ? (Activity)forced : BaseClass::GetDeathActivity();
 }

@@ -52,6 +52,7 @@ public:
 	void Killed( entvars_t *pevAttacker, int iGib ) override;
 	void RunTask( Task_t *pTask ) override;
 	void MonsterThink( void ) override;
+	Activity GetDeathActivity( void ) override;		// P14o: a test build can force the death sequence (tf_npc_force_death)
 	void CorpseThink( void );
 	bool CorpseArmed( void ) const { return m_iTfCorpse == 2 && m_flTfCorpseRemoveAt > 0.0f; }
 
