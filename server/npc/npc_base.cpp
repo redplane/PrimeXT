@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/npc_base.h"
 #include "npc/tf_npc_spawner.h"
 #include "npc/tf_npc_team.h"
+#include "npc/tf_npc_corpse.h"
 #include <stdlib.h>
 
 BEGIN_DATADESC( CNpcBase )
@@ -21,6 +22,11 @@ BEGIN_DATADESC( CNpcBase )
 	DEFINE_FIELD( m_flTfLastContact, FIELD_TIME ),
 	DEFINE_FIELD( m_vecTfAnchor, FIELD_POSITION_VECTOR ),
 	DEFINE_FIELD( m_bTfAnchorSet, FIELD_INTEGER ),
+	DEFINE_FIELD( m_iTfCorpse, FIELD_INTEGER ),
+	DEFINE_FIELD( m_flTfCorpseFailsafeAt, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfCorpseStart, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfCorpseRemoveAt, FIELD_TIME ),
+	DEFINE_FUNCTION( CorpseThink ),
 END_DATADESC()
 
 void CNpcBase::SetMaxHealth( float value )
@@ -99,4 +105,59 @@ int CNpcBase::IRelationship( CBaseEntity *pTarget )
 BOOL CNpcBase::TF_MonsterAllowed( void )
 {
 	return tf_npc_spawner::Enabled() ? TRUE : FALSE;
+}
+
+//=========================================================
+// P14h: corpse removal
+//=========================================================
+void CNpcBase::Killed( entvars_t *pevAttacker, int iGib )
+{
+	const bool first = !HasMemory( bits_MEMORY_KILLED );
+	const bool gibbed = first && ShouldGibMonster( iGib );
+	BaseClass::Killed( pevAttacker, iGib );
+	// a gibbed NPC is removed by the Half-Life code; a second Killed call keeps the first one's times
+	if( first && !gibbed && m_iTfCorpse == 0 && !FBitSet( pev->flags, FL_KILLME ))
+	{
+		m_iTfCorpse = 1;
+		m_flTfCorpseFailsafeAt = gpGlobals->time + tf_npc::kCorpseFailsafe;
+	}
+}
+
+void CNpcBase::RunTask( Task_t *pTask )
+{
+	BaseClass::RunTask( pTask );
+	// TASK_DIE sets DEAD_DEAD and clears the think when the death animation ends: the count starts here
+	if( pTask->iTask == TASK_DIE && pev->deadflag == DEAD_DEAD && m_iTfCorpse == 1 )
+		ArmCorpseTimer( gpGlobals->time );
+}
+
+void CNpcBase::MonsterThink( void )
+{
+	BaseClass::MonsterThink();
+	// the animation did not end in time: start the count anyway (the think still runs)
+	if( m_iTfCorpse == 1 && tf_npc::CorpseFailsafeDue( gpGlobals->time, m_flTfCorpseFailsafeAt, false ))
+		ArmCorpseTimer( gpGlobals->time );
+}
+
+void CNpcBase::ArmCorpseTimer( float animEndTime )
+{
+	m_iTfCorpse = 2;
+	m_flTfCorpseStart = animEndTime;
+	const float at = tf_npc::CorpseRemoveAt( animEndTime, tf_npc_spawner::CorpseTime() );	// the setting is read once, here
+	if( at < 0.0f )
+	{
+		m_flTfCorpseRemoveAt = 0.0f;	// kept
+		return;
+	}
+	m_flTfCorpseRemoveAt = at;
+	SetThink( &CNpcBase::CorpseThink );
+	pev->nextthink = at;
+	if( tf_npc_spawner::DebugLevel() >= 1 )
+		ALERT( at_console, "TFNPC corpse armed idx=%d at=%.2f in=%.1f\n", entindex(), at, at - gpGlobals->time );
+}
+
+void CNpcBase::CorpseThink( void )
+{
+	ALERT( at_console, "TFNPC corpse removed idx=%d after=%.1f\n", entindex(), gpGlobals->time - m_flTfCorpseStart );
+	UTIL_Remove( this );
 }

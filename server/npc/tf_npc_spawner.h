@@ -35,6 +35,7 @@ bool AttackEnabled( void );		// P14d: tf_npc_attack (test build; 0 = NPCs only p
 bool PatrolRun( void );			// P14d: tf_npc_patrol_run (test build only): patrol and investigate at the run speed, to watch the run animation
 // P14f: mission settings (both builds)
 unsigned int TestMission( void );	// tf_npc_test_mission: the mission bit mask of the NPCs the spawner creates (0 .. 7, unknown bits dropped)
+float CorpseTime( void );		// P14h: tf_npc_corpse_time, clamped 0 .. 3600 (0 = corpses stay): seconds from the end of the death animation to the removal
 float DefendRadius( void );		// tf_npc_defend_radius, clamped 128 .. 4096: the default defend radius
 float HuntAfter( void );		// tf_npc_hunt_after, clamped 0 .. 600: seconds without contact before a Patrol|Hunt NPC starts hunting
 float SniperSight( void );		// tf_npc_sniper_sight, clamped 500 .. 8192: the sight range of a sniper weapon NPC
