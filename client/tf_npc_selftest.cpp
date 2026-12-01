@@ -457,6 +457,38 @@ void TestNpcAimPitch( void )
 	Check( Near( PitchToward( nan, 1.0f, 45.0f ), 0.0f ) && Near( PitchToward( 1.0f, nan, 45.0f ), 0.0f ) && Near( PitchToward( 1.0f, 1.0f, nan ), 0.0f ) && Near( PitchToward( -5.0f, 1.0f, -1.0f ), 0.0f ), "TestNpcAimPitch: NaN input or a negative limit -> 0" );
 }
 
+// ---- P14o: a dead body lies on the floor ----
+void TestNpcCorpseGrounded( void )
+{
+	using namespace tf_npc;
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	Check( CorpseGrounded( 0.0f ) && CorpseGrounded( 0.5f ) && CorpseGrounded( -0.5f ) && !CorpseGrounded( 0.6f ) && !CorpseGrounded( -0.6f ) && !CorpseGrounded( nan ), "TestNpcCorpseGrounded: grounded within 0.5 u either way, not beyond, not NaN" );
+	float speed = 0.0f;
+	Check( Near( CorpseFallStep( 0.2f, speed, 0.1f ), 0.0f ) && Near( speed, 0.0f ), "TestNpcCorpseGrounded: a grounded body does not move and its fall speed is 0" );
+	speed = 99.0f;
+	Check( Near( CorpseFallStep( -5.0f, speed, 0.1f ), -5.0f ) && Near( speed, 0.0f ), "TestNpcCorpseGrounded: a sunk body (gap -5) is raised by 5 at once" );
+	speed = 0.0f;
+	const float s1 = CorpseFallStep( 16.0f, speed, 0.1f );
+	Check( Near( speed, 80.0f ) && Near( s1, 8.0f ), "TestNpcCorpseGrounded: a hanging body (gap 16) falls 8 u in the first 0.1 s (speed 80)" );
+	float gap = 16.0f;
+	int steps = 0;
+	speed = 0.0f;
+	while( !CorpseGrounded( gap ) && steps < 100 ) { gap -= CorpseFallStep( gap, speed, 0.1f ); steps++; }
+	Check( Near( gap, 0.0f, 0.001f ) && steps <= 3, "TestNpcCorpseGrounded: a 16 u hang reaches the floor exactly (never below it) within 3 steps" );
+	speed = 0.0f;
+	Check( Near( CorpseFallStep( 3.0f, speed, 1.0f ), 3.0f ), "TestNpcCorpseGrounded: one long step never passes the floor" );
+	speed = 0.0f;
+	Check( Near( CorpseFallStep( nan, speed, 0.1f ), 0.0f ) && Near( CorpseFallStep( 5.0f, speed, nan ), 0.0f ) && Near( CorpseFallStep( 5.0f, speed, 0.0f ), 0.0f ) && Near( CorpseFallStep( 5.0f, speed, -1.0f ), 0.0f ), "TestNpcCorpseGrounded: NaN gap, NaN or non-positive dt -> 0" );
+	// every human NPC type takes the shared base path: the rule has no per-type switch (the row has no field for it) and each row is a real type
+	bool all = TypeCount() > 0;
+	for( int i = 0; i < TypeCount(); i++ )
+	{
+		const NpcType &t = TypeAt( i );
+		all = all && t.classname && !strncmp( t.classname, "npc_", 4 ) && FindTypeByClassname( t.classname ) == &t && FindType( t.code ) == &t;
+	}
+	Check( all, "TestNpcCorpseGrounded: every NPC type row is a registered npc_ class (CNpcBase::SettleCorpse is the one path: no type can opt out)" );
+}
+
 void TestNpcDeltaGait( void )
 {
 	std::vector<uint8_t> buf;
@@ -867,6 +899,7 @@ void NpcSelfTest_f( void )
 	TestNpcGroundDraw();
 	TestNpcTypeAnimColumns();
 	TestNpcDeltaGait();
+	TestNpcCorpseGrounded();
 	TestNpcAimPitch();
 	TestNpcGaitNoRoot();
 	TestNpcGoto();

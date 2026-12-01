@@ -23,6 +23,9 @@ BEGIN_DATADESC( CNpcBase )
 	DEFINE_FIELD( m_vecTfAnchor, FIELD_POSITION_VECTOR ),
 	DEFINE_FIELD( m_bTfAnchorSet, FIELD_INTEGER ),
 	DEFINE_FIELD( m_iTfCorpse, FIELD_INTEGER ),
+	DEFINE_FIELD( m_bTfSettled, FIELD_INTEGER ),
+	DEFINE_FIELD( m_flTfFallSpeed, FIELD_FLOAT ),
+	DEFINE_FIELD( m_flTfLastDeadThink, FIELD_TIME ),
 	DEFINE_FIELD( m_flTfCorpseFailsafeAt, FIELD_TIME ),
 	DEFINE_FIELD( m_flTfCorpseStart, FIELD_TIME ),
 	DEFINE_FIELD( m_flTfCorpseRemoveAt, FIELD_TIME ),
@@ -127,6 +130,8 @@ void CNpcBase::RunTask( Task_t *pTask )
 {
 	BaseClass::RunTask( pTask );
 	// TASK_DIE sets DEAD_DEAD and clears the think when the death animation ends: the count starts here
+	if( pTask->iTask == TASK_DIE && pev->deadflag == DEAD_DEAD && !m_bTfSettled )
+		SettleCorpse( true, 0.0f );		// P14o: the body ends on the floor, standing or crouched, whatever the hull rested on
 	if( pTask->iTask == TASK_DIE && pev->deadflag == DEAD_DEAD && m_iTfCorpse == 1 )
 		ArmCorpseTimer( gpGlobals->time );
 }
@@ -134,6 +139,13 @@ void CNpcBase::RunTask( Task_t *pTask )
 void CNpcBase::MonsterThink( void )
 {
 	BaseClass::MonsterThink();
+	if( pev->deadflag == DEAD_DYING && !m_bTfSettled )
+	{
+		const float now = gpGlobals->time;
+		const float dt = ( m_flTfLastDeadThink > 0.0f && now > m_flTfLastDeadThink ) ? ( now - m_flTfLastDeadThink ) : 0.1f;
+		m_flTfLastDeadThink = now;
+		SettleCorpse( false, dt );		// P14o: a body hanging on an edge falls while it dies
+	}
 	// the animation did not end in time: start the count anyway (the think still runs)
 	if( m_iTfCorpse == 1 && tf_npc::CorpseFailsafeDue( gpGlobals->time, m_flTfCorpseFailsafeAt, false ))
 		ArmCorpseTimer( gpGlobals->time );
@@ -160,4 +172,68 @@ void CNpcBase::CorpseThink( void )
 {
 	ALERT( at_console, "TFNPC corpse removed idx=%d after=%.1f\n", entindex(), gpGlobals->time - m_flTfCorpseStart );
 	UTIL_Remove( this );
+}
+
+//=========================================================
+// P14o: a dead human NPC lies on the floor under it (every NPC type: this is the shared base)
+//=========================================================
+void CNpcBase::SettleCorpse( bool instant, float dt )
+{
+	const bool enabled = tf_npc_spawner::CorpseGroundEnabled();
+	if( !enabled && !instant )
+		return;
+	// the floor straight below the centre of the body (world only; start above the origin so a sunk body is found too)
+	TraceResult tr;
+	const Vector org = GetAbsOrigin();
+	float startUp = 24.0f;
+	UTIL_TraceLine( org + Vector( 0, 0, startUp ), org - Vector( 0, 0, tf_npc::kCorpseMaxDrop ), ignore_monsters, edict(), &tr );
+	if( tr.fStartSolid || tr.flFraction >= 1.0f )
+	{
+		startUp = 72.0f;
+		UTIL_TraceLine( org + Vector( 0, 0, startUp ), org - Vector( 0, 0, tf_npc::kCorpseMaxDrop ), ignore_monsters, edict(), &tr );
+	}
+	if( tr.fAllSolid || tr.fStartSolid || tr.flFraction >= 1.0f )
+	{
+		if( instant )
+			m_bTfSettled = 1;
+		return;
+	}
+	const float floorZ = tr.vecEndPos.z - pev->mins.z;	// the origin height that puts the lowest point of the box on the floor
+	const bool wasOnGround = FBitSet( pev->flags, FL_ONGROUND ) != 0;
+	const float gap = org.z - floorZ;
+	if( instant )
+	{
+		m_bTfSettled = 1;
+		if( enabled && !tf_npc::CorpseGrounded( gap ))
+		{
+			UTIL_SetOrigin( this, Vector( org.x, org.y, floorZ ));
+			pev->velocity = g_vecZero;
+		}
+		if( enabled )
+			pev->flags |= FL_ONGROUND;
+		float lowBone = 9999.0f;		// the lowest of all bone origins (a lying body: about the thickness of the body above the floor)
+		for( int bone = 0; bone < 27; bone++ )
+		{
+			Vector bo, ba;
+			GetBonePosition( bone, bo, ba );
+			if( bo.z - tr.vecEndPos.z < lowBone ) lowBone = bo.z - tr.vecEndPos.z;
+		}
+		float lowFoot = 9999.0f;		// the lowest foot bone above the floor after the settle (the drawn sole height)
+		for( int bone : { 4, 5, 8, 9 } )
+		{
+			Vector bo, ba;
+			GetBonePosition( bone, bo, ba );
+			if( bo.z - tr.vecEndPos.z < lowFoot )
+				lowFoot = bo.z - tr.vecEndPos.z;
+		}
+		ALERT( at_console, "TFNPC corpse settled idx=%d gap=%.1f after=%.1f lowfoot=%.1f lowbone=%.1f floorz=%.1f moved=%d seq=%d onground_before=%d\n", entindex(), gap, GetAbsOrigin().z - floorZ, lowFoot, lowBone,
+			tr.vecEndPos.z, ( enabled && !tf_npc::CorpseGrounded( gap )) ? 1 : 0, pev->sequence, wasOnGround ? 1 : 0 );
+		return;
+	}
+	// while dying: only a body that rests on the box (FL_ONGROUND) hangs; one in the air is already falling by the engine's gravity
+	if( !FBitSet( pev->flags, FL_ONGROUND ))
+		return;
+	const float step = tf_npc::CorpseFallStep( gap, m_flTfFallSpeed, dt );
+	if( step != 0.0f )
+		UTIL_SetOrigin( this, Vector( org.x, org.y, org.z - step ));
 }

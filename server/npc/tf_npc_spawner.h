@@ -42,6 +42,7 @@ float HuntAfter( void );		// tf_npc_hunt_after, clamped 0 .. 600: seconds withou
 float SniperSight( void );		// tf_npc_sniper_sight, clamped 500 .. 8192: the sight range of a sniper weapon NPC
 float RunRateMin( float rowValue );			// P14n: the type row value (a test build may override it with tf_npc_run_rate_min)
 bool ForcedPitch( float &out );				// P14n test build: tf_npc_force_pitch set -> true and the pitch
+bool CorpseGroundEnabled( void );			// P14o: always true in the real game; a test build may switch it off with tf_npc_corpse_ground 0
 const char *FireLegsName( const char *rowValue );	// P14n: the type row value (a test build may override it with tf_npc_fire_legs; none -> nullptr)
 // P14g: obstacle breaking (both builds)
 bool BreakEnabled( void );		// tf_npc_break (default 1)
