@@ -129,7 +129,7 @@ void CAugA2WeaponContext::PrimaryAttack()
 	// shoot1..3 at random on EVERY round, [CSC] event_aug.cpp:50. Seeded by the clip count (networked, equal on both sides) and not by the command seed:
 	// a held Full-Auto round can run in a different command on the client and the server (the FAMAS rule, TFANIMSYNC)
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	const int anim = AUGA2_SHOOT1 + m_pLayer->GetRandomInt( 0x9E3779B1u * (uint32_t)( m_iClip + 1 ), 0, 2 );
+	const int anim = tf_shoot_anim::ChooseShootAnim( PlaysLastShotAnim(), LastShotAnim(), AUGA2_SHOOT1 + m_pLayer->GetRandomInt( 0x9E3779B1u * (uint32_t)( m_iClip + 1 ), 0, 2 ) );
 	SendShootAnim( anim );	// P12i: also moves the reload block to the end of this animation
 
 #ifndef CLIENT_DLL
@@ -193,6 +193,9 @@ void CAugA2WeaponContext::Reload()
 void CAugA2WeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
+
+	if( HoldsLastShotPose())	// P14i: the last-shot pose stays until reload or switch
+		return;
 
 	if( m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting()))
 		return;

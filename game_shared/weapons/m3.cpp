@@ -181,6 +181,9 @@ void CM3WeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
 
+	if( HoldsLastShotPose())	// P14i: the last-shot pose stays until reload or switch
+		return;
+
 	if( m_fInSpecialReload != tf_shotgun_reload::kIdle )
 		return;	// the reload drives the animations and the idle time
 	if( m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting()))
@@ -221,7 +224,7 @@ void CM3WeaponContext::PrimaryAttack()
 #endif
 
 	const uint32_t seed = m_pLayer->GetRandomSeed() & 0x7FFF;
-	const int anim = M3_SHOOT1 + m_pLayer->GetRandomInt( seed, 0, 1 );
+	const int anim = tf_shoot_anim::ChooseShootAnim( PlaysLastShotAnim(), LastShotAnim(), M3_SHOOT1 + m_pLayer->GetRandomInt( seed, 0, 1 ) );
 	SendShootAnim( anim );	// P12i: also starts the reload block for the length of this animation
 
 #ifndef CLIENT_DLL

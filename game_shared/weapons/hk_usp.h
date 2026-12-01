@@ -50,6 +50,7 @@ enum hkusp_e
 	HKUSP_DRAW,
 	HKUSP_INSPECT
 };
+#define HKUSP_LAST_SHOT_ANIM	HKUSP_SHOOT_EMPTY	// P14i: the v_ model's last-shot sequence, -1 = none (the normal shoot animation plays)
 
 // P14c: the speed penalty comes from the weight (WeightKg)
 class CHKUSPWeaponContext : public CBaseWeaponContext

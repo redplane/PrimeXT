@@ -56,6 +56,7 @@ enum p90_e
 	P90_SHOOT2,
 	P90_SHOOT3
 };
+#define P90_LAST_SHOT_ANIM	-1	// P14i: the v_ model's last-shot sequence, -1 = none (the normal shoot animation plays)
 
 namespace p90
 {

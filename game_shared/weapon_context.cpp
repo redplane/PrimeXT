@@ -689,6 +689,12 @@ void CBaseWeaponContext::SendShootAnim( int iAnim, int body )
 	}
 }
 
+int CBaseWeaponContext::LastShotAnim() const
+{
+	const tf_weapon_registry::WeaponEntry *row = tf_weapon_registry::FindById( m_iId );
+	return row ? row->lastShotAnim : -1;
+}
+
 void CBaseWeaponContext::CancelQueuedReload( const char *reason )
 {
 	if( !m_fReloadQueued )

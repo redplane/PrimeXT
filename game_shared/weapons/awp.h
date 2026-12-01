@@ -64,6 +64,7 @@ enum awp_e
 	AWP_RELOAD,
 	AWP_DRAW
 };
+#define AWP_LAST_SHOT_ANIM	-1	// P14i: the v_ model's last-shot sequence, -1 = none (the normal shoot animation plays)
 
 namespace awp
 {

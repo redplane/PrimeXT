@@ -91,8 +91,8 @@ void CHKUSPWeaponContext::PrimaryAttack()
 
 	// shoot1..3 at random, the last round plays its own animation (the CS client event, [CSC] event_usp.cpp)
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	int anim = HKUSP_SHOOT_EMPTY;
-	if( m_iClip > 0 )
+	int anim = LastShotAnim();	// P14i: the shared rule, the last round plays the model's last-shot sequence
+	if( !PlaysLastShotAnim())
 		anim = HKUSP_SHOOT1 + m_pLayer->GetRandomInt( seed, 0, 2 );
 	SendShootAnim( anim );	// P12i: also starts the reload block for the length of this animation
 
@@ -151,6 +151,9 @@ void CHKUSPWeaponContext::Reload()
 void CHKUSPWeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
+
+	if( HoldsLastShotPose())	// P14i: the last-shot pose stays until reload or switch
+		return;
 
 	if( m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting()))
 		return;

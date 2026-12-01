@@ -57,6 +57,7 @@ enum famasg2_e
 	FAMASG2_SHOOT2,
 	FAMASG2_SHOOT3
 };
+#define FAMASG2_LAST_SHOT_ANIM	-1	// P14i: the v_ model's last-shot sequence, -1 = none (the normal shoot animation plays)
 
 namespace famasg2
 {

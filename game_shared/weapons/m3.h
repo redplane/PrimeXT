@@ -69,6 +69,7 @@ enum m3_e
 	M3_START_RELOAD,
 	M3_DRAW
 };
+#define M3_LAST_SHOT_ANIM	-1	// P14i: the v_ model's last-shot sequence, -1 = none (the normal shoot animation plays)
 
 namespace m3
 {

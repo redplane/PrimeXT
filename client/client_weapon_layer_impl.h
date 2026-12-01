@@ -14,12 +14,14 @@ GNU General Public License for more details.
 */
 
 #pragma once
+#include "studio.h"
 #include "weapon_layer.h"
 #include "weapon_predicting_context.h"
 #include "seeded_random_generator.h"
 
 // P12i: ( numframes - 1 ) / fps of a sequence of the model with this index, -1 when the model or the sequence is unknown (also used by the self-test)
 float TF_ClientSequenceLength(int modelIndex, int seq);
+const studiohdr_t *TF_ClientStudioHeader(int modelIndex);	// P14i: the studio header of a loaded model index, else nullptr (self-test)
 
 class CClientWeaponLayerImpl : public IWeaponLayer
 {

@@ -58,6 +58,7 @@ enum coltpython_e
 	COLTPYTHON_RELOAD,
 	COLTPYTHON_DRAW
 };
+#define COLTPYTHON_LAST_SHOT_ANIM	COLTPYTHON_SHOOT_EMPTY	// P14i: the v_ model's last-shot sequence, -1 = none (the normal shoot animation plays)
 
 namespace coltpython
 {
