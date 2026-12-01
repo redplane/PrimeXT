@@ -190,11 +190,11 @@ static void TestAmmo( void )
 	const tf_ammo::AmmoType *byId = tf_ammo::ById( 16 );
 	Check( byId && !strcmp( byId->name, "45acp" ), "tf_ammo::ById 16 -> 45acp" );
 	bool noneElse = true;
-	const int others[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 24, 32, -1 };	// P13b (NOT in D 8.1, flagged in the PR): id 21 is 4.6x30 now, 22 is the next free id	// P12o-B: id 20 is 5.56 NATO now (an assertion outside D 8.1: flagged in the PR)
+	const int others[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 25, 32, -1 };	// P13b (NOT in D 8.1, flagged in the PR): id 21 is 4.6x30 now, 22 is the next free id	// P12o-B: id 20 is 5.56 NATO now (an assertion outside D 8.1: flagged in the PR)
 	for( int i = 0; i < (int)( sizeof( others ) / sizeof( others[0] )); i++ )
 		if( tf_ammo::ById( others[i] ) != NULL )
 			noneElse = false;
-	Check( noneElse, "tf_ammo::ById 0, 1..12 (old HL range), 15, 24, 32, -1 -> nullptr" );
+	Check( noneElse, "tf_ammo::ById 0, 1..12 (old HL range), 15, 25, 32, -1 -> nullptr" );
 
 	bool integrity = tf_ammo::Count() > 0;
 	for( int i = 0; i < tf_ammo::Count(); i++ )
