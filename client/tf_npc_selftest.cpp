@@ -882,6 +882,60 @@ void TestMissionTypeRow( void )
 	Check( t && t->defaultMission == tf_npc_mission::kPatrol && ( t->defaultMission & ~tf_npc_mission::kKnown ) == 0, "TestMissionTypeRow: blackops defaults to Patrol (Q7), no unknown bits" );
 }
 
+// P14q: the Idle mission bit, its place in the combination table and the pure helpers of the behaviour
+void TestIdleMission( void )
+{
+	using namespace tf_npc_mission;
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	Check( kIdle == 32 && ( kIdle & kKnown ) == 0 && kAllKnown == ( kKnown | kIdle ) && kKnown == 7, "TestIdleMission: kIdle is bit 5, outside kKnown (the P14f table), kAllKnown adds it" );
+	MissionMask m = 0;
+	Check( Parse( "idle", m ) && m == kIdle && Parse( "IDLE", m ) && m == kIdle && Parse( "32", m ) && m == kIdle, "TestIdleMission: Parse idle, IDLE and 32" );
+	Check( Parse( "hunt|idle", m ) && m == 33 && Parse( "idle,defend", m ) && m == 36, "TestIdleMission: Parse idle next to other names" );
+	char buf[64];
+	Check( Format( kIdle, buf, sizeof( buf )) == 4 && !strcmp( buf, "idle" ), "TestIdleMission: Format idle" );
+	Check( Format( kIdle | kDefend, buf, sizeof( buf )) > 0 && !strcmp( buf, "defend|idle" ), "TestIdleMission: Format defend|idle (idle last)" );
+	Check( Format( kAllKnown, buf, sizeof( buf )) > 0 && !strcmp( buf, "hunt|patrol|defend|idle" ), "TestIdleMission: Format every known bit in a fixed order" );
+	Check( Format( 7, buf, sizeof( buf )) > 0 && !strcmp( buf, "hunt|patrol|defend" ), "TestIdleMission: Format 7 is unchanged" );
+
+	auto goal = [&]( MissionMask mask, float since, bool avail, bool inArea ) { Inputs in = { mask, since, 20.0f, avail, inArea }; return ChooseIdleGoal( in ); };
+	Check( goal( kIdle, 999, true, true ) == IdleGoal::Idle && goal( kIdle, 0, false, false ) == IdleGoal::Idle, "TestIdleMission: Idle alone -> Idle, whatever else is true" );
+	Check( goal( kIdle | kDefend, 999, true, true ) == IdleGoal::Idle, "TestIdleMission: Idle|Defend -> Idle (the spot is the Defend anchor)" );
+	Check( goal( kIdle | kPatrol, 0, true, true ) == IdleGoal::Patrol, "TestIdleMission: Idle|Patrol -> Patrol (activities win)" );
+	Check( goal( kIdle | kHunt, 0, true, false ) == IdleGoal::Hunt && goal( kIdle | kHunt, 0, false, false ) == IdleGoal::Patrol, "TestIdleMission: Idle|Hunt hunts with a target, else patrols" );
+	Check( goal( kIdle | kHunt | kPatrol, 19.9f, true, true ) == IdleGoal::Patrol && goal( kIdle | kHunt | kPatrol, 20.0f, true, true ) == IdleGoal::Hunt, "TestIdleMission: Idle|Hunt|Patrol below and at hunt_after" );
+	Check( goal( kIdle | kDefend | kHunt, 0, true, true ) == IdleGoal::Hunt && goal( kIdle | kDefend | kHunt, 0, true, false ) == IdleGoal::Wander, "TestIdleMission: Idle|Defend|Hunt in and out of the area" );
+	Check( goal( kIdle | kDefend | kPatrol, 0, true, true ) == IdleGoal::PatrolInArea, "TestIdleMission: Idle|Defend|Patrol -> Patrol inside the area" );
+	Check( goal( kIdle | 0x100, 0, true, true ) == IdleGoal::Idle && goal( 0, 999, true, true ) == IdleGoal::Guard, "TestIdleMission: an unknown bit next to Idle is ignored, mission 0 stays Guard" );
+	Check( !strcmp( IdleGoalName( IdleGoal::Idle ), "idle" ) && kIdleGoalReturn > (int)IdleGoal::Idle, "TestIdleMission: IdleGoalName idle; the return sentinel is outside the IdleGoal values" );
+
+	Check( Near( IdleLookDelay( 0.0f ), 3.0f ) && Near( IdleLookDelay( 1.0f ), 6.0f ) && Near( IdleLookDelay( 0.5f ), 4.5f ), "TestIdleMission: IdleLookDelay 3 .. 6 s" );
+	Check( Near( IdleLookDelay( -1.0f ), 3.0f ) && Near( IdleLookDelay( 2.0f ), 6.0f ) && Near( IdleLookDelay( nan ), 3.0f ), "TestIdleMission: IdleLookDelay clamps the roll, NaN -> 3 s" );
+	bool inRange = true, turnOk = true, sideOk = true;
+	for( float cur = 0.0f; cur < 360.0f; cur += 45.0f )
+		for( int a = 0; a <= 10; a++ )
+			for( int b = 0; b <= 10; b++ )
+			{
+				const float side = (float)a / 10.0f, turn = (float)b / 10.0f;
+				const float y = IdleLookYaw( cur, side, turn );
+				if( !( y >= 0.0f && y < 360.0f )) inRange = false;
+				float d = fabsf( y - cur );
+				if( d > 180.0f ) d = 360.0f - d;
+				if( d < 45.0f - 0.01f || d > 180.0f + 0.01f ) turnOk = false;
+				float signedDiff = y - cur;
+				while( signedDiff > 180.0f ) signedDiff -= 360.0f;
+				while( signedDiff <= -180.0f ) signedDiff += 360.0f;
+				if( d < 179.99f && ( side < 0.5f ) != ( signedDiff > 0.0f )) sideOk = false;	// 180 degrees has no side
+			}
+	Check( inRange, "TestIdleMission: IdleLookYaw is always in [0, 360)" );
+	Check( turnOk, "TestIdleMission: IdleLookYaw turns 45 to 180 degrees (shortest arc)" );
+	Check( sideOk, "TestIdleMission: IdleLookYaw turns left below 0.5, right from 0.5" );
+	Check( Near( IdleLookYaw( 350.0f, 0.0f, 0.0f ), 35.0f ) && Near( IdleLookYaw( 10.0f, 0.9f, 0.0f ), 325.0f ) && Near( IdleLookYaw( 0.0f, 0.2f, 1.0f ), 180.0f ), "TestIdleMission: IdleLookYaw wraps (350 + 45, 10 - 45, 0 + 180)" );
+	Check( Near( IdleLookYaw( 90.0f, nan, nan ), 135.0f ) && Near( IdleLookYaw( nan, 0.0f, 0.0f ), 45.0f ), "TestIdleMission: IdleLookYaw NaN rolls -> a 45 degree left turn, NaN yaw -> 0" );
+	Check( IdleWantsReturn( 97.0f, false ) && !IdleWantsReturn( 96.0f, false ) && !IdleWantsReturn( 500.0f, true ) && !IdleWantsReturn( nan, false ), "TestIdleMission: IdleWantsReturn beyond 96 u unless it idles here, NaN -> false" );
+	Check( SettingMask( "3", 3.0f ) == 3 && SettingMask( "3.5", 3.5f ) == 3 && SettingMask( "idle", 0.0f ) == kIdle && SettingMask( "hunt|idle", 0.0f ) == 33, "TestIdleMission: SettingMask a number, a fraction, names" );
+	Check( SettingMask( "8", 8.0f ) == 0 && SettingMask( "-1", -1.0f ) == 0 && SettingMask( "", nan ) == 0 && SettingMask( nullptr, nan ) == 0 && SettingMask( "", 1e12f ) == kAllKnown, "TestIdleMission: SettingMask drops unknown bits, negatives and NaN; a huge number is clamped" );
+}
+
 void NpcSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -910,6 +964,7 @@ void NpcSelfTest_f( void )
 	TestArea();
 	TestHuntTarget();
 	TestMissionTypeRow();
+	TestIdleMission();
 	TestBreakQualify();
 	TestBreakDecide();
 	TestRollMemo();

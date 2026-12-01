@@ -222,9 +222,7 @@ bool PatrolRun( void ) { return tf_build::kTestBuild && tf_npc_patrol_run.value 
 bool AttackEnabled( void ) { return !tf_build::kTestBuild || tf_npc_attack.value != 0.0f; }
 unsigned int TestMission( void )
 {
-	const float v = tf_npc_test_mission.value;
-	if( !( v == v ) || v < 0.0f ) return 0;
-	return (unsigned int)v & tf_npc_mission::kKnown;
+	return tf_npc_mission::SettingMask( tf_npc_test_mission.string, tf_npc_test_mission.value );	// P14q: a number or names (idle, hunt|idle ...)
 }
 int ForcedDeathActivity( void ) { return tf_build::kTestBuild ? (int)tf_npc_force_death.value : 0; }
 void NoteCorpse( const Vector &o ) { g_lastCorpse = o; g_haveCorpse = true; }
@@ -348,6 +346,22 @@ void LevelShutdown( void )
 #ifdef TF_DEV_TESTS
 namespace
 {
+// P14q: every living or dead NPC of any type, in entity order (a type is a CNpcBase; the test commands work on all of them)
+CNpcBase *NextNpc( CBaseEntity *prev )
+{
+	for( int i = prev ? prev->entindex() + 1 : 1; i < gpGlobals->maxEntities; i++ )
+	{
+		edict_t *ed = INDEXENT( i );
+		if( FNullEnt( ed ) || ed->free )
+			continue;
+		CBaseEntity *e = CBaseEntity::Instance( ed );
+		CNpcBase *npc = e ? dynamic_cast<CNpcBase *>( e ) : nullptr;
+		if( npc )
+			return npc;
+	}
+	return nullptr;
+}
+
 edict_t *HostEdict( void )
 {
 	edict_t *e = INDEXENT( 1 );
@@ -418,7 +432,7 @@ void SetPos_f( void )
 	if( CMD_ARGC() < 4 ) { ALERT( at_console, "usage: tf_npc_setpos x y z\n" ); return; }
 	const Vector p( (float)atof( CMD_ARGV( 1 )), (float)atof( CMD_ARGV( 2 )), (float)atof( CMD_ARGV( 3 )));
 	CBaseEntity *e = nullptr;
-	while(( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != nullptr )
+	while(( e = NextNpc( e )) != nullptr )
 		if( e->pev->deadflag == DEAD_NO )
 		{
 			UTIL_SetOrigin( e, p );
@@ -437,7 +451,7 @@ void CamSide_f( void )
 	CBaseEntity *best = nullptr;
 	float bestDist = 1e9f;
 	CBaseEntity *e = nullptr;
-	while(( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != nullptr )
+	while(( e = NextNpc( e )) != nullptr )
 	{
 		const float d = ( e->GetAbsOrigin() - host->v.origin ).Length();
 		if( d < bestDist ) { bestDist = d; best = e; }
@@ -460,7 +474,7 @@ void Place_f( void )
 	if( CMD_ARGC() < 5 ) { ALERT( at_console, "usage: tf_npc_place x y zhint yaw\n" ); return; }
 	const float x = (float)atof( CMD_ARGV( 1 )), y = (float)atof( CMD_ARGV( 2 )), zh = (float)atof( CMD_ARGV( 3 )), yaw = (float)atof( CMD_ARGV( 4 ));
 	CBaseEntity *e = nullptr;
-	while(( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != nullptr )
+	while(( e = NextNpc( e )) != nullptr )
 	{
 		if( e->pev->deadflag != DEAD_NO ) continue;
 		TraceResult tr;
@@ -496,7 +510,7 @@ void KillAll_f( void )
 {
 	int n = 0;
 	CBaseEntity *e = nullptr;
-	while(( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != nullptr )
+	while(( e = NextNpc( e )) != nullptr )
 	{
 		if( e->pev->deadflag == DEAD_NO )
 		{
@@ -520,7 +534,7 @@ void Anim_f( void )
 	const float rate = CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 1.0f;
 	const bool freeze = CMD_ARGC() > 2 && !loop;
 	CBaseEntity *e = nullptr;
-	while(( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != nullptr )
+	while(( e = NextNpc( e )) != nullptr )
 	{
 		CNpcHuman *npc = dynamic_cast<CNpcHuman *>( e );
 		if( !npc ) continue;
@@ -552,12 +566,12 @@ void Goto_f( void )
 	const char *arg = CMD_ARGC() > 1 ? CMD_ARGV( 1 ) : "nearest";
 	const bool nearest = !*arg || !strcmp( arg, "nearest" );
 	const int wanted = nearest ? 0 : atoi( arg );
-	CNpcHuman *best = nullptr;
+	CNpcBase *best = nullptr;
 	float bestDist = 1e9f;
 	CBaseEntity *e = nullptr;
-	while(( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != nullptr )
+	while(( e = NextNpc( e )) != nullptr )
 	{
-		CNpcHuman *npc = dynamic_cast<CNpcHuman *>( e );
+		CNpcBase *npc = dynamic_cast<CNpcBase *>( e );
 		if( !npc || npc->pev->deadflag != DEAD_NO ) continue;
 		if( !nearest ) { if( npc->entindex() == wanted ) { best = npc; break; } continue; }
 		const float d = ( npc->GetAbsOrigin() - host->v.origin ).Length();
@@ -610,7 +624,7 @@ void Mission_f( void )
 {
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_npc_mission <index|all|nearest> <mask|names> [radius=<u>] [after=<s>] [anchor=host]   (hunt=1 patrol=2 defend=4; 0 = guard)\n" );
+		ALERT( at_console, "usage: tf_npc_mission <index|all|nearest> <mask|names> [radius=<u>] [after=<s>] [anchor=host]   (hunt=1 patrol=2 defend=4 idle=32; 0 = guard)\n" );
 		return;
 	}
 	const char *who = CMD_ARGV( 1 );
@@ -633,20 +647,20 @@ void Mission_f( void )
 	bool unknown = false;
 	if( !tf_npc_mission::Parse( text, mask, &unknown ))
 	{
-		ALERT( at_console, "tf_npc_mission: '%s' is not a mission (numbers or hunt|patrol|defend)\n", text );
+		ALERT( at_console, "tf_npc_mission: '%s' is not a mission (numbers or hunt|patrol|defend|idle)\n", text );
 		return;
 	}
 	if( unknown )
 		ALERT( at_console, "tf_npc_mission: an unknown name was ignored\n" );
 	const bool all = !strcmp( who, "all" ), nearestOnly = !strcmp( who, "nearest" );
 	edict_t *host = HostEdict();
-	CNpcHuman *best = nullptr;
+	CNpcBase *best = nullptr;
 	float bestDist = 1e9f;
 	int changed = 0;
 	CBaseEntity *e = nullptr;
-	while(( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != nullptr )
+	while(( e = NextNpc( e )) != nullptr )
 	{
-		CNpcHuman *npc = dynamic_cast<CNpcHuman *>( e );
+		CNpcBase *npc = dynamic_cast<CNpcBase *>( e );
 		if( !npc || npc->pev->deadflag != DEAD_NO ) continue;
 		if( all || ( !nearestOnly && npc->entindex() == atoi( who )))
 		{
@@ -706,9 +720,9 @@ void Info_f( void )
 {
 	int n = 0;
 	CBaseEntity *e = nullptr;
-	while(( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != nullptr )
+	while(( e = NextNpc( e )) != nullptr )
 	{
-		CNpcHuman *npc = dynamic_cast<CNpcHuman *>( e );
+		CNpcBase *npc = dynamic_cast<CNpcBase *>( e );
 		if( npc ) { npc->LogInfo(); n++; }
 	}
 	ALERT( at_console, "TFNPC info: %d NPCs (tf_npc=%d count=%d respawn=%g)\n", n, tf_npc_spawner::Enabled() ? 1 : 0, (int)tf_npc_test_count.value, tf_npc_test_respawn.value );
