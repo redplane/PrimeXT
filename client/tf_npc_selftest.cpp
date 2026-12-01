@@ -486,6 +486,8 @@ void TestNpcCorpseGrounded( void )
 		const NpcType &t = TypeAt( i );
 		all = all && t.classname && !strncmp( t.classname, "npc_", 4 ) && FindTypeByClassname( t.classname ) == &t && FindType( t.code ) == &t;
 	}
+	Check( Near( CorpseRestMove( 0.3f ), 0.0f ) && Near( CorpseRestMove( 12.0f ), 12.0f ) && Near( CorpseRestMove( -15.0f ), -15.0f ) && Near( CorpseRestMove( 200.0f ), 48.0f ) && Near( CorpseRestMove( -200.0f ), -48.0f ), "TestNpcCorpseGrounded: CorpseRestMove is 0 when touching, the clearance when hanging (down) or sunk (up), clamped to 48" );
+	Check( Near( CorpseRestMove( 10000.0f ), 0.0f ) && Near( CorpseRestMove( nan ), 0.0f ), "TestNpcCorpseGrounded: CorpseRestMove with no traceable bone or NaN -> 0" );
 	Check( all, "TestNpcCorpseGrounded: every NPC type row is a registered npc_ class (CNpcBase::SettleCorpse is the one path: no type can opt out)" );
 }
 

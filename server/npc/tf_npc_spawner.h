@@ -43,6 +43,8 @@ float SniperSight( void );		// tf_npc_sniper_sight, clamped 500 .. 8192: the sig
 float RunRateMin( float rowValue );			// P14n: the type row value (a test build may override it with tf_npc_run_rate_min)
 bool ForcedPitch( float &out );				// P14n test build: tf_npc_force_pitch set -> true and the pitch
 bool CorpseGroundEnabled( void );			// P14o: always true in the real game; a test build may switch it off with tf_npc_corpse_ground 0
+int ForcedDeathActivity( void );			// P14o test build: tf_npc_force_death (an ACT_ id) or 0
+void NoteCorpse( const Vector &o );			// P14o: the last settled corpse origin, for tf_npc_camcorpse (test build)
 const char *FireLegsName( const char *rowValue );	// P14n: the type row value (a test build may override it with tf_npc_fire_legs; none -> nullptr)
 // P14g: obstacle breaking (both builds)
 bool BreakEnabled( void );		// tf_npc_break (default 1)

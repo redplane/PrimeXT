@@ -42,6 +42,9 @@ static cvar_t tf_npc_run_rate_min = { "tf_npc_run_rate_min", "", FCVAR_SERVER };
 static cvar_t tf_npc_fire_legs = { "tf_npc_fire_legs", "", FCVAR_SERVER };		// P14n, test build only: overrides the legs sequence (a name, or "none"; empty = the row)
 static cvar_t tf_npc_force_pitch = { "tf_npc_force_pitch", "", FCVAR_SERVER };	// P14n, test build only: forces the aim pitch of every NPC (degrees, + = down; empty = the enemy)
 static cvar_t tf_npc_corpse_ground = { "tf_npc_corpse_ground", "1", FCVAR_SERVER };	// P14o, test build only: 0 = the old behaviour (before / after evidence)
+static cvar_t tf_npc_force_death = { "tf_npc_force_death", "0", FCVAR_SERVER };	// P14o, test build only: the death activity of every NPC (36 diesimple, 37 dieback1 / diebackwards, 38 dieforward, 66 dieheadshot, 68 diegutshot); 0 = by the hit
+static Vector g_lastCorpse;
+static bool g_haveCorpse = false;
 static cvar_t tf_dev_npc_head = { "tf_dev_npc_head", "-1", FCVAR_SERVER };	// test build only (P14j)
 static cvar_t tf_npc_patrol_run = { "tf_npc_patrol_run", "0", FCVAR_SERVER };	// test build only
 static cvar_t tf_npc_attack = { "tf_npc_attack", "1", FCVAR_SERVER };	// P14d: test build only; 0 = the NPCs patrol and never fire
@@ -223,6 +226,8 @@ unsigned int TestMission( void )
 	if( !( v == v ) || v < 0.0f ) return 0;
 	return (unsigned int)v & tf_npc_mission::kKnown;
 }
+int ForcedDeathActivity( void ) { return tf_build::kTestBuild ? (int)tf_npc_force_death.value : 0; }
+void NoteCorpse( const Vector &o ) { g_lastCorpse = o; g_haveCorpse = true; }
 bool CorpseGroundEnabled( void ) { return !tf_build::kTestBuild || tf_npc_corpse_ground.value != 0.0f; }
 bool ForcedPitch( float &out )
 {
@@ -447,6 +452,44 @@ void CamSide_f( void )
 	host->v.angles = host->v.v_angle = Vector( 0.0f, tf_npc_goto::YawToward( -right.x, -right.y ), 0.0f );
 	host->v.fixangle = 1;
 	ALERT( at_console, "TFNPC camside npc=%.0f %.0f %.0f cam=%.0f %.0f %.0f\n", at.x, at.y, at.z, pos.x, pos.y, pos.z );
+}
+
+// tf_npc_place x y zhint yaw: every living NPC is put where its box rests on the highest floor under (x, y) (a hull trace down from zhint), facing yaw, FL_ONGROUND set (evidence aid)
+void Place_f( void )
+{
+	if( CMD_ARGC() < 5 ) { ALERT( at_console, "usage: tf_npc_place x y zhint yaw\n" ); return; }
+	const float x = (float)atof( CMD_ARGV( 1 )), y = (float)atof( CMD_ARGV( 2 )), zh = (float)atof( CMD_ARGV( 3 )), yaw = (float)atof( CMD_ARGV( 4 ));
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != nullptr )
+	{
+		if( e->pev->deadflag != DEAD_NO ) continue;
+		TraceResult tr;
+		UTIL_TraceHull( Vector( x, y, zh + 36.0f ), Vector( x, y, zh - 400.0f ), ignore_monsters, human_hull, nullptr, &tr );
+		if( tr.fStartSolid || tr.fAllSolid ) { ALERT( at_console, "tf_npc_place: start solid\n" ); continue; }
+		const Vector feet( x, y, tr.vecEndPos.z - 36.0f );
+		UTIL_SetOrigin( e, feet );
+		e->pev->angles.y = yaw;
+		e->pev->ideal_yaw = yaw;
+		e->pev->velocity = g_vecZero;
+		e->pev->flags |= FL_ONGROUND;
+		ALERT( at_console, "TFNPC place idx=%d feet=%.0f %.0f %.1f yaw=%.0f\n", e->entindex(), x, y, feet.z, yaw );
+	}
+}
+
+// tf_npc_camcorpse lookYaw dist: the host (noclip) goes to the last settled corpse, dist u behind its look direction, eye 10 u above the corpse origin, looking along lookYaw (at the corpse)
+void CamCorpse_f( void )
+{
+	edict_t *host = HostEdict();
+	if( !host || !g_haveCorpse || CMD_ARGC() < 3 ) return;
+	const float ly = (float)atof( CMD_ARGV( 1 )), dist = (float)atof( CMD_ARGV( 2 ));
+	const float r = ly * 3.14159265f / 180.0f;
+	const Vector fwd( cosf( r ), sinf( r ), 0.0f );
+	const Vector pos = g_lastCorpse - fwd * dist + Vector( 0, 0, 10.0f - 28.0f );
+	UTIL_SetOrigin( GetClassPtr((CBasePlayer *)&host->v ), pos );
+	host->v.velocity = g_vecZero;
+	host->v.angles = host->v.v_angle = Vector( 0.0f, ly, 0.0f );
+	host->v.fixangle = 1;
+	ALERT( at_console, "TFNPC camcorpse corpse=%.0f %.0f %.0f cam=%.0f %.0f %.0f\n", g_lastCorpse.x, g_lastCorpse.y, g_lastCorpse.z, pos.x, pos.y, pos.z );
 }
 
 void KillAll_f( void )
@@ -740,12 +783,15 @@ void tf_npc_spawner::RegisterCvars( void )
 	CVAR_REGISTER( &tf_npc_fire_legs );
 	CVAR_REGISTER( &tf_npc_force_pitch );
 	CVAR_REGISTER( &tf_npc_corpse_ground );
+	CVAR_REGISTER( &tf_npc_force_death );
 	CVAR_REGISTER( &tf_npc_attack );
 	CVAR_REGISTER( &tf_npc_patrol_run );
 	CVAR_REGISTER( &tf_dev_npc_head );
 	CVAR_REGISTER( &tf_npc_show_mission );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_spawn", Spawn_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_killall", KillAll_f );
+	g_engfuncs.pfnAddServerCommand( "tf_npc_place", Place_f );
+	g_engfuncs.pfnAddServerCommand( "tf_npc_camcorpse", CamCorpse_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_camside", CamSide_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_setpos", SetPos_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_info", Info_f );

@@ -52,6 +52,7 @@ public:
 	void Killed( entvars_t *pevAttacker, int iGib ) override;
 	void RunTask( Task_t *pTask ) override;
 	void MonsterThink( void ) override;
+	Activity GetDeathActivity( void ) override;		// P14o: a test build can force the death sequence (tf_npc_force_death)
 	void CorpseThink( void );
 	bool CorpseArmed( void ) const { return m_iTfCorpse == 2 && m_flTfCorpseRemoveAt > 0.0f; }
 
@@ -60,6 +61,7 @@ public:
 protected:
 	void ArmCorpseTimer( float animEndTime );
 	void SettleCorpse( bool instant, float dt );	// P14o: lower (or raise) a dead body onto the floor under it; instant = the final settle at the end of the death animation
+	float BodyRestClearance( void );			// P14o: lowest body point above the floor under its own position (0 = touching)
 
 	int m_iTfTeam = TF_NPC_NO_TEAM;
 	int m_bTfTeamSet = 0;
