@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
+#include "weapons/glock17.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
@@ -184,7 +185,7 @@ static void TestAmmo( void )
 	const tf_ammo::AmmoType *a = tf_ammo::ByName( "45acp" ), *b = tf_ammo::ByName( "45ACP" );
 	Check( a && a == b && a->id == 16 && a->maxCarry == 100 && a->pickupAmount == 12 && !strcmp( a->pickupClass, "ammo_45acp" )
 		&& !strcmp( a->displayName, ".45 ACP" ), "tf_ammo::ByName 45acp / 45ACP -> id 16, max 100, pickup 12, ammo_45acp, .45 ACP" );
-	Check( tf_ammo::ByName( "9mm" ) == NULL && tf_ammo::ByName( "buckshot" ) == NULL && tf_ammo::ByName( "" ) == NULL
+	Check( tf_ammo::ByName( "10mm" ) == NULL && tf_ammo::ByName( "buckshot" ) == NULL && tf_ammo::ByName( "" ) == NULL
 		&& tf_ammo::ByName( NULL ) == NULL, "tf_ammo::ByName unknown, empty and nullptr -> nullptr" );
 	const tf_ammo::AmmoType *byId = tf_ammo::ById( 16 );
 	Check( byId && !strcmp( byId->name, "45acp" ), "tf_ammo::ById 16 -> 45acp" );
@@ -518,8 +519,8 @@ static void TestColtPython( void )
 		&& !strcmp( a->displayName, ".357 Magnum" ), "tf_ammo::ByName 357mag / 357MAG -> id 17, max 60, pickup 6, ammo_357mag, .357 Magnum" );
 	Check( tf_ammo::ByName( "357" ) == NULL && tf_ammo::ByName( ".357" ) == NULL, "tf_ammo::ByName 357 and .357 -> nullptr" );
 	const tf_ammo::AmmoType *i17 = tf_ammo::ById( 17 ), *i16 = tf_ammo::ById( 16 );
-	Check( i17 && !strcmp( i17->name, "357mag" ) && i16 && !strcmp( i16->name, "45acp" ) && tf_ammo::ById( 24 ) == NULL, "tf_ammo::ById 17 -> 357mag, 16 -> 45acp, 24 -> nullptr"	/* P12o-B: id 20 is 5.56 NATO now (not in the approved list, flagged in the PR); P13b (approved, D 8.1 row 2): id 21 is 4.6x30 now; P13c (approved, D 8.1 row 2): id 22 is 5.7x28 now; P13d (approved, D 8.1 row 2): id 23 is 7.62 NATO now */ );
-	Check( tf_ammo::Count() == 8, "tf_ammo has eight rows (the integrity loop covers all eight)" );	// P12o-B (approved, D 8.1 row 6)
+	Check( i17 && !strcmp( i17->name, "357mag" ) && i16 && !strcmp( i16->name, "45acp" ) && tf_ammo::ById( 25 ) == NULL, "tf_ammo::ById 17 -> 357mag, 16 -> 45acp, 25 -> nullptr"	/* P12o-B: id 20 is 5.56 NATO now (not in the approved list, flagged in the PR); P13b (approved, D 8.1 row 2): id 21 is 4.6x30 now; P13c (approved, D 8.1 row 2): id 22 is 5.7x28 now; P13d (approved, D 8.1 row 2): id 23 is 7.62 NATO now */ );
+	Check( tf_ammo::Count() == 9, "tf_ammo has nine rows (the integrity loop covers all nine)" );	// P12o-B (approved, D 8.1 row 6)
 
 	const tf_ballistics::BulletDef *d = tf_ballistics::GetBulletDef( BULLET_PLAYER_357MAG );
 	Check( d && d->baseDamage == 54 && Near( d->rangeModifier, 0.81f ) && Near( d->maxDistance, 4096.0f ), "GetBulletDef 357MAG -> 54 / 0.81 / 4096" );
@@ -827,7 +828,7 @@ static void TestFamasG2( void )
 	Check( f && !strcmp( f->classname, "weapon_famasg2" ) && !strcmp( tf_armoury::ModelFor( *f ), FAMASG2_P_MODEL) && !strcmp( f->csName, "FAMAS" ), "armoury: Find( 20 ) -> weapon_famasg2, its p_ model, FAMAS" );
 	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
 	Check( r == e && Find( 19 ) == NULL && Find( 30 ) == NULL, "armoury: item 20 links to the registry row; 19 and 30 stay unmapped" );	// P12s (approved, D 8.1 row 4): item 21 is the AR-10 (checked in TestAR10)
-	Check( tf_armoury::Count() == 11 && tf_armoury::At( 4 ).item == 20 && kQuantity == 1, "armoury: item 20 keeps index 4; quantity 1 (the count key is ignored)" );	// P12r / P12s (approved, D 8.1 row 4): items 7 and 21 are appended
+	Check( tf_armoury::Count() == 12 && tf_armoury::At( 4 ).item == 20 && kQuantity == 1, "armoury: item 20 keeps index 4; quantity 1 (the count key is ignored)" );	// P12r / P12s (approved, D 8.1 row 4): items 7 and 21 are appended
 	const int kPrimary = (int)tf_loadout::Slot::Primary;
 	Check( Decide( 1, kPrimary, false, 0, false ) == TouchResult::TakeWeapon, "armoury FAMAS: primary free -> TakeWeapon" );
 	Check( Decide( 1, kPrimary, true, 0, false ) == TouchResult::TakeAmmo, "armoury FAMAS: FAMAS held -> TakeAmmo" );
@@ -1805,6 +1806,45 @@ static void TestXM1014( void )
 	Check( Near( tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( XM1014_WEIGHT_KG )), tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( 4.1f )), 0.01f ), "speed: 4.1 kg weight" );
 }
 
+// P14m: the Glock 17 (weapon id 27, 9mm ammo id 24, armoury item 24)
+static void TestGlock17( void )
+{
+	using namespace tf_carry;
+	using namespace tf_ballistics;
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "glock17" );
+	Check( e && e->weaponId == 27 && WEAPON_GLOCK17 == 27 && e->weaponClass == tf_weapon_registry::WeaponClass::Pistol && e->lastShotAnim == 6 && GLOCK17_LAST_SHOT_ANIM == 6
+		&& !strcmp( e->playerModel, GLOCK17_P_MODEL ) && Near( e->weightKg, 0.9f ) && tf_weapon_registry::Resolve( "weapon_glock17" ) == e && tf_weapon_registry::FindById( 27 ) == e,
+		"registry: glock17 / weapon_glock17 -> the Glock 17 row (id 27, Pistol, p_ model, 0.9 kg, last-shot sequence 6)" );
+	Check( e && tf_trigger::IsValidDef( e->triggerModes ) && e->triggerModes.supported == tf_trigger::kSemi && e->triggerModes.defaultMode == tf_trigger::kSemi, "Glock 17: Semi only" );
+	Check( !strcmp( GLOCK17_P_MODEL, "models/weapons/glock17/p_glock17.mdl" ) && !strcmp( TF_WEAPON_MODEL( "glock17", "v" ), "models/weapons/glock17/v_glock17.mdl" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( "glock17" ), "weapons/glock17/glock17.wav" ) && !strcmp( TF_WEAPON_SOUND( "glock17", "dryfire" ), "weapons/glock17/dryfire_glock17.wav" )
+		&& !strcmp( TF_AMMO_SHELL( GLOCK17_AMMO ), "models/ammo/9mm/shell_9mm.mdl" ), "Glock 17 asset path macros expand as the convention (v_ and p_ only, no w_)" );
+	Check( GLOCK17_MAX_CLIP == 17 && GLOCK17_DEFAULT_GIVE == 17 && GLOCK17_CHAMBER && GLOCK17_EJECTS_SHELLS && GLOCK17_DAMAGE == 28 && Near( GLOCK17_RANGE_MODIFIER, 0.75f ) && Near( GLOCK17_DISTANCE, 8192.0f )
+		&& !strcmp( GLOCK17_AMMO, "9mm" ), "Glock 17 constants: 17 rounds, chambered, ejects, damage 28, range modifier 0.75, distance 8192, 9mm" );
+
+	const tf_ammo::AmmoType *a = tf_ammo::ByName( GLOCK17_AMMO );
+	Check( a && a == tf_ammo::ById( 24 ) && a->id == 24 && a->maxCarry == 120 && a->pickupAmount == 30 && !strcmp( a->pickupClass, "ammo_9mm" ) && !strcmp( a->displayName, "9x19mm" )
+		&& !strcmp( a->pickupModel, "models/ammo/9mm/w_9mm.mdl" ), "tf_ammo 9mm: id 24, max 120, box 30, ammo_9mm, 9x19mm, pick-up model" );
+	Check( a && DefaultCarryFor( WEAPON_GLOCK17 ) == 51 && DefaultCarryFor( WEAPON_GLOCK17 ) <= a->maxCarry, "Glock 17: DefaultCarry 51 <= the 9mm carry limit" );
+	Grant g = ForNewWeapon( GLOCK17_MAX_CLIP, DefaultCarryFor( WEAPON_GLOCK17 ), 0, 120 );
+	Check( g.loaded == 17 && g.reserveAdded == 51, "ForNewWeapon Glock 17: 17 + 51" );
+	Check( tf_reload::ReloadTarget( GLOCK17_MAX_CLIP, GLOCK17_CHAMBER, 5 ) == 18 && tf_reload::ReloadTarget( GLOCK17_MAX_CLIP, GLOCK17_CHAMBER, 0 ) == 17 && tf_reload::ReloadTarget( GLOCK17_MAX_CLIP, GLOCK17_CHAMBER, 18 ) == 18
+		&& tf_reload::RoundsToLoad( GLOCK17_MAX_CLIP, GLOCK17_CHAMBER, 5, 51 ) == 13 && tf_reload::RoundsToLoad( GLOCK17_MAX_CLIP, GLOCK17_CHAMBER, 0, 51 ) == 17 && tf_reload::RoundsToLoad( GLOCK17_MAX_CLIP, GLOCK17_CHAMBER, 5, 3 ) == 3,
+		"Glock 17 chamber: a reload with rounds left gives 18, from empty 17, limited by the reserve" );
+
+	const BulletDef *d = GetBulletDef( BULLET_PLAYER_9MM_GLOCK17 );
+	Check( d && d->baseDamage == 28 && Near( d->rangeModifier, 0.75f ) && Near( d->maxDistance, 8192.0f ), "GetBulletDef 9MM_GLOCK17 -> 28 / 0.75 / 8192" );
+	Check( d && DamageAtDistance( *d, 0 ) == 28 && DamageAtDistance( *d, 250 ) == 24 && DamageAtDistance( *d, 500 ) == 21 && DamageAtDistance( *d, 1000 ) == 15 && DamageAtDistance( *d, 1500 ) == 11,
+		"Glock 17 damage at 0 / 250 / 500 / 1000 / 1500 u -> 28 / 24 / 21 / 15 / 11" );
+	Check( d && (int)( DamageAtDistance( *d, 0.0f ) * PlayerHitgroupMultiplier( kHitHead )) == 112, "Glock 17 head shot x4 -> 112" );
+	Check( BULLET_PLAYER_12GAUGE_XM1014 < BULLET_PLAYER_9MM_GLOCK17 && GetBulletDef( BULLET_PLAYER_9MM ) == NULL, "Bullet enum: the Glock bullet is appended, the legacy BULLET_PLAYER_9MM stays without a TF row" );
+
+	const tf_armoury::ItemMap *it = tf_armoury::Find( 24 );
+	Check( it && !strcmp( it->classname, "weapon_glock17" ) && !strcmp( tf_armoury::ModelFor( *it ), GLOCK17_P_MODEL ) && tf_armoury::At( 9 ).item == 9 && tf_armoury::At( 10 ).item == 12 && tf_armoury::At( 11 ).item == 24,
+		"armoury: item 24 -> weapon_glock17, the p_ model; At( 9 ) and At( 10 ) keep their items, At( 11 ) is item 24" );
+	Check( tf_occlusion::MuzzleFlashType( WEAPON_GLOCK17 ) == tf_occlusion::MuzzleFlashType( WEAPON_HKUSP ) && tf_occlusion::MuzzleFlashType( WEAPON_GLOCK17 ) == 10, "muzzle flash: the Glock 17 uses the pistol flash (10)" );
+}
+
 static void TestM3Damage( void )
 {
 	const tf_ballistics::BulletDef *d = tf_ballistics::GetBulletDef( BULLET_PLAYER_12GAUGE );
@@ -1991,11 +2031,11 @@ static void TestArmoury( void )
 		"Find: world models are the weapons' own p_ models (P13p)" );
 	bool others = true;
 	for( int i = -1; i <= 40; i++ )
-		if( i != 0 && i != 2 && i != 9 && i != 10 && i != 11 && i != 12 && i != 25 && i != 29 && i != 20 && i != 7 && i != 21 && Find( i ))	/* P13b (approved, D 8.1 row 3): item 0 is the MP7 */	/* P12o-B: item 20 is the FAMAS (the same row-7 change; not listed in D 8.1, flagged in the PR) */
+		if( i != 0 && i != 2 && i != 9 && i != 10 && i != 11 && i != 12 && i != 24 && i != 25 && i != 29 && i != 20 && i != 7 && i != 21 && Find( i ))	/* P13b (approved, D 8.1 row 3): item 0 is the MP7 */	/* P12o-B: item 20 is the FAMAS (the same row-7 change; not listed in D 8.1, flagged in the PR) */
 			others = false;
 	Check( others && !Find( 99 ) && !Find( 14 ) && !Find( 15 ) && !Find( 16 ) && !Find( 17 ) && !Find( 18 ) && !Find( 19 ),
 		"Find: every other value -1..40 and 99 (CS weapons, grenades, armour, shield) -> nullptr" );
-	Check( tf_armoury::Count() == 11 && tf_armoury::At( 0 ).item == 10 && tf_armoury::At( 3 ).item == 29 && tf_armoury::At( 4 ).item == 20 && tf_armoury::At( 5 ).item == 7 && tf_armoury::At( 6 ).item == 21 && tf_armoury::At( 7 ).item == 0 && tf_armoury::At( 8 ).item == 2 && tf_armoury::At( 9 ).item == 9, "Count 11, At( 4 ) is item 20, At( 5 ) is item 7, At( 6 ) is item 21, At( 7 ) is item 0, At( 8 ) is item 2, At( 9 ) is item 9" );	// P13b / P13c / P13d (approved, D 8.1 row 4)	// P12s (approved, D 8.1 row 5); P12r (approved, D 8.1 row 5)	// P12o-B (approved, D 8.1 row 7)
+	Check( tf_armoury::Count() == 12 && tf_armoury::At( 0 ).item == 10 && tf_armoury::At( 3 ).item == 29 && tf_armoury::At( 4 ).item == 20 && tf_armoury::At( 5 ).item == 7 && tf_armoury::At( 6 ).item == 21 && tf_armoury::At( 7 ).item == 0 && tf_armoury::At( 8 ).item == 2 && tf_armoury::At( 9 ).item == 9, "Count 11, At( 4 ) is item 20, At( 5 ) is item 7, At( 6 ) is item 21, At( 7 ) is item 0, At( 8 ) is item 2, At( 9 ) is item 9" );	// P13b / P13c / P13d (approved, D 8.1 row 4)	// P12s (approved, D 8.1 row 5); P12r (approved, D 8.1 row 5)	// P12o-B (approved, D 8.1 row 7)
 	const tf_weapon_registry::WeaponEntry *ra = tf_weapon_registry::FindByClassname( a->classname ), *rm = tf_weapon_registry::FindByClassname( m->classname ),
 		*ru = tf_weapon_registry::FindByClassname( u->classname ), *rc = tf_weapon_registry::FindByClassname( c->classname );
 	Check( ra && ra->weaponId == 18 && rm && rm->weaponId == 21 && ru && ru->weaponId == 16 && rc && rc->weaponId == 26,
@@ -2180,7 +2220,8 @@ static void TestBackModelSingleSource( void )
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm };
+	CGlock17WeaponContext glock( L() );
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P13m source: one context per registry weapon (a new weapon must be added here)" );
 	bool rows = true, same = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
@@ -2935,6 +2976,7 @@ static void WeaponsSelfTest_f( void )
 	TestM3Data();
 	TestM3Damage();
 	TestXM1014();
+	TestGlock17();
 	TestPelletSeeds();
 	TestShotgunReload();
 	TestArmoury();

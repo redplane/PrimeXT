@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
+#include "weapons/glock17.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
@@ -127,7 +128,7 @@ static void TestGetProfile( void )
 {
 	bool othersNull = true;
 	for( int i = 0; i < 32; i++ )
-		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA2 && i != WEAPON_AR10 && i != WEAPON_MP7 && i != WEAPON_P90 && i != WEAPON_DRAGUNOV && i != WEAPON_XM1014 && GetProfile( i ) != NULL )	/* P13b / P13c / P13d: ids 22, 23 and 24 are the MP7, the P90 and the Dragunov (NOT in D 8.1, flagged in the PR) */
+		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA2 && i != WEAPON_AR10 && i != WEAPON_MP7 && i != WEAPON_P90 && i != WEAPON_DRAGUNOV && i != WEAPON_XM1014 && i != WEAPON_GLOCK17 && GetProfile( i ) != NULL )	/* P13b / P13c / P13d: ids 22, 23 and 24 are the MP7, the P90 and the Dragunov (NOT in D 8.1, flagged in the PR) */
 			othersNull = false;
 	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 19 (AUG A2), 20 (AR-10), 21 (M3), 22 (MP7), 23 (P90), 24 (Dragunov) and 26 (Colt Python)" );
 	const Profile *usp = GetProfile( WEAPON_HKUSP );
@@ -893,6 +894,36 @@ static void TestXM1014Profile( void )
 	Check( Near( NextSpread( *x, FireMode::Primary, st, WALK ), c, 1e-6f ), "XM1014 spread standing still: 0.0725" );
 }
 
+// P14m: the Glock 17 profile (CS Glock 18 semi values: air 1.0, moving 0.165, ducking 0.075, standing 0.1; accuracy 0.6..0.9, default sustained-fire rule)
+static void TestGlock17Profile( void )
+{
+	const Profile *g = GetProfile( WEAPON_GLOCK17 );
+	Check( g && g->kind == ProfileKind::Pistol && !strcmp( g->csName, "Glock 17" ), "GetProfile 27 -> the Glock 17, Pistol archetype" );
+	if( !g )
+		return;
+	State s;
+	ResetState( *g, s );
+	Check( Near( NextSpread( *g, FireMode::Primary, s, STILL ), 0.0100f ) && Near( NextSpread( *g, FireMode::Primary, s, DUCK ), 0.0075f )
+		&& Near( NextSpread( *g, FireMode::Primary, s, RUN ), 0.0165f ) && Near( NextSpread( *g, FireMode::Primary, s, AIR ), 0.1000f ), "Glock 17 resting (accuracy 0.9): stand 0.0100, duck 0.0075, move 0.0165, air 0.1000" );
+	s.accuracy = 0.0f; s.age = 0.0f;	// clamps to accMin 0.6
+	Check( Near( NextSpread( *g, FireMode::Primary, s, STILL ), 0.0400f ) && Near( NextSpread( *g, FireMode::Primary, s, DUCK ), 0.0300f )
+		&& Near( NextSpread( *g, FireMode::Primary, s, RUN ), 0.0660f ) && Near( NextSpread( *g, FireMode::Primary, s, AIR ), 0.4000f ), "Glock 17 maximum (accuracy 0.6): stand 0.0400, duck 0.0300, move 0.0660, air 0.4000" );
+	Check( Near( NextSpread( *g, FireMode::Secondary, s, STILL ), NextSpread( *g, FireMode::Primary, s, STILL )) && Near( NextSpread( *g, FireMode::Secondary, s, AIR ), NextSpread( *g, FireMode::Primary, s, AIR )), "Glock 17 secondary tier equals primary (one bullet mode)" );
+	// the accuracy drops per shot at the fastest cycle (0.15 s), then clamps, and recovers at rest
+	float out[10];
+	ResetState( *g, s );
+	FireBurst( *g, FireMode::Primary, s, STILL, 10, 0.15f, 1, out );
+	bool rising = true;
+	for( int i = 1; i < 10; i++ )
+		rising = rising && out[i] >= out[i - 1] - 1e-6f;
+	Check( Near( out[0], 0.0100f, 0.0002f ) && rising && out[9] <= 0.0400f + 1e-6f && out[9] > out[0], "Glock 17 10 shots at 0.15 s: the spread grows from 0.0100 and never exceeds 0.0400" );
+	State full = s;
+	AdvanceAge( full, 3.0f );
+	Check( Near( NextSpread( *g, FireMode::Primary, full, STILL ), 0.0100f, 0.0002f ), "Glock 17 recovery after 3 s is resting (0.0100)" );
+	const Sustained su = SustainedFor( WEAPON_GLOCK17 );
+	Check( Near( su.minAccuracy, 70.0f ) && Near( su.drop, 1.0f ) && Near( su.stableTime, 1.5f ), "Glock 17 sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no SustainedFor row" );
+}
+
 // P12d: the M3 profile (the P10a shotgun numbers, now a real weapon)
 static void TestM3Profile( void )
 {
@@ -1561,6 +1592,7 @@ static void AccuracySelfTest_f( void )
 	TestAWPKick();
 	TestM3Profile();
 	TestXM1014Profile();
+	TestGlock17Profile();
 	TestCrosshairParams();
 	TestRifleKind();
 	TestAugA2Profile();

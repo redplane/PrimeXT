@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
+#include "weapons/glock17.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
@@ -1000,6 +1001,16 @@ static void TestXM1014Crosshair( void )
 	Check( sim.p && sim.p == p && Near( tf_accuracy::TierBase( *p, tf_accuracy::FireMode::Primary, STILL ), 0.0725f, 1e-6f ), "XM1014 crosshair: the simulation uses the XM1014 profile, cone 0.0725 standing" );
 }
 
+// P14m: the Glock 17 uses the pistol rule (a Spread gap model, as the USP), not the Range rule of the shotguns
+static void TestGlock17Crosshair( void )
+{
+	const tf_accuracy::Profile *p = tf_accuracy::GetProfile( WEAPON_GLOCK17 ), *u = tf_accuracy::GetProfile( WEAPON_HKUSP );
+	Check( p && u && p->kind == tf_accuracy::ProfileKind::Pistol && p->crosshair.gap == u->crosshair.gap && p->crosshair.gap != tf_accuracy::CrosshairGap::Range, "Glock 17 crosshair: the pistol rule (the USP gap model, not Range)" );
+	FireSim sim;
+	SimInit( sim, WEAPON_GLOCK17, 0, 1920, 1200, 130.0f, 0.0f );
+	Check( sim.p && sim.p == p && Near( tf_accuracy::TierBase( *p, tf_accuracy::FireMode::Primary, STILL ), 0.1f, 1e-6f ), "Glock 17 crosshair: the simulation uses the Glock profile, base 0.1 standing" );
+}
+
 static void Crosshair_SelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1029,6 +1040,7 @@ static void Crosshair_SelfTest_f( void )
 	TestSpreadModelUnchanged();
 	TestFiringM3Range();
 	TestXM1014Crosshair();
+	TestGlock17Crosshair();
 	TestHostileRange();
 	gEngfuncs.Con_Printf( "tf_crosshair_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }

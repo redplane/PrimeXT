@@ -1,6 +1,6 @@
 /*
 armoury_entity.cpp - Tactical Force P12e: armoury_entity on Counter-Strike maps
-Item 10 -> weapon_awp, 11 -> weapon_m3, 25 -> weapon_hkusp, 29 -> weapon_coltpython, 20 -> weapon_famasg2, 7 -> weapon_auga2, 21 -> weapon_ar10, 0 -> weapon_mp7, 2 -> weapon_p90, 9 -> weapon_dragunov, 12 -> weapon_xm1014 (see game_shared/weapons/tf_armoury.h).
+Item 10 -> weapon_awp, 11 -> weapon_m3, 25 -> weapon_hkusp, 29 -> weapon_coltpython, 20 -> weapon_famasg2, 7 -> weapon_auga2, 21 -> weapon_ar10, 0 -> weapon_mp7, 2 -> weapon_p90, 9 -> weapon_dragunov, 12 -> weapon_xm1014, 24 -> weapon_glock17 (see game_shared/weapons/tf_armoury.h).
 Any other item is removed at map load (one summary line per map). One pick-up uses an armoury up (P12m: quantity 1, the `count` key is ignored); then the
 model is hidden. There is no respawn: a map restart re-creates the entities from the BSP.
 

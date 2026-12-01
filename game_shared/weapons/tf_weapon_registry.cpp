@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
+#include "weapons/glock17.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
@@ -36,6 +37,7 @@ const WeaponEntry kEntries[] = {
 	{ P90_CODE, "weapon_p90", WEAPON_P90, "P90", P90_TRIGGER_MODES, WeaponClass::SubmachineGun, P90_P_MODEL, P90_WEIGHT_KG, P90_LAST_SHOT_ANIM },
 	{ DRAGUNOV_CODE, "weapon_dragunov", WEAPON_DRAGUNOV, "DRAGUNOV", DRAGUNOV_TRIGGER_MODES, WeaponClass::SniperRifle, DRAGUNOV_P_MODEL, DRAGUNOV_WEIGHT_KG, DRAGUNOV_LAST_SHOT_ANIM },
 	{ XM1014_CODE, "weapon_xm1014", WEAPON_XM1014, "XM1014", XM1014_TRIGGER_MODES, WeaponClass::Shotgun, XM1014_P_MODEL, XM1014_WEIGHT_KG, XM1014_LAST_SHOT_ANIM },
+	{ GLOCK17_CODE, "weapon_glock17", WEAPON_GLOCK17, "GLOCK 17", GLOCK17_TRIGGER_MODES, WeaponClass::Pistol, GLOCK17_P_MODEL, GLOCK17_WEIGHT_KG, GLOCK17_LAST_SHOT_ANIM },
 };
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }
