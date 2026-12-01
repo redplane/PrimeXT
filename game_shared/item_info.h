@@ -76,6 +76,7 @@ typedef	enum
 	BULLET_PLAYER_57MM, // FN P90 (P13c): CS P90 damage 21
 	BULLET_PLAYER_762NATO_DRAGUNOV, // Dragunov (P13d): CS G3SG1 damage 80
 	BULLET_PLAYER_12GAUGE_XM1014, // XM1014 (P14l): M3 pellet curve, 12 per pellet
+	BULLET_PLAYER_9MM_GLOCK17, // Glock 17 (P14m): damage 28, range modifier 0.75 (the legacy BULLET_PLAYER_9MM is not reused)
 } Bullet;
 
 typedef struct

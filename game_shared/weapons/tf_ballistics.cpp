@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "weapons/tf_ballistics.h"
 #include "weapons/xm1014.h"
+#include "weapons/glock17.h"
 #include "item_info.h"
 #include <math.h>
 
@@ -43,6 +44,8 @@ const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_12GAUGE, 15, 1.0f, 3000.0f, "M3 12-gauge pellet", Falloff::Linear, 590.0f, 1969.0f, 1 },
 	// XM1014 12-gauge pellet (P14l, human Q6): floor( 0.8 x the M3 pellet damage ) = 12, the M3 curve (12 up to 15 m, linear to 1 HP at 50 m, 1 HP to 3000 u, nothing beyond)
 	{ BULLET_PLAYER_12GAUGE_XM1014, XM1014_PELLET_DAMAGE, 1.0f, XM1014_DISTANCE, "XM1014 12-gauge pellet", Falloff::Linear, XM1014_FULL_DAMAGE_DISTANCE, XM1014_MIN_DAMAGE_DISTANCE, XM1014_MIN_PELLET_DAMAGE },
+	// Glock 17 9x19mm (P14m, [human] 2026-12-01): the CS Glock 18 25 + 10 % = 27.5 set to the whole number 28; [RGD] weapons.h:1062 range modifier 0.75, wpn_glock18.cpp distance 8192 (penetration 1 is not modelled)
+	{ BULLET_PLAYER_9MM_GLOCK17, GLOCK17_DAMAGE, GLOCK17_RANGE_MODIFIER, GLOCK17_DISTANCE, "Glock 17 9x19mm" },
 };
 }
 

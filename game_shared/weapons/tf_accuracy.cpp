@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
+#include "weapons/glock17.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
@@ -46,6 +47,18 @@ constexpr Profile kUSP = {
 	0.6f, 0.92f, 0.3f, 0.275f,	// accMin accMax window rate
 	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
 	"USP"
+};
+
+// Glock 17 (P14m). Pistol archetype with the CS Glock 18 semi-automatic values, one bullet mode (the secondary tier equals the primary).
+// [RGD] wpn_glock18.cpp GlockFire (semi): air 1.0, moving 0.165, ducking 0.075, standing 0.1 (each * (1 - accuracy));
+// accuracy 0.9 at rest, -= ( 0.325 - dt ) * 0.275 per shot, clamp [0.6, 0.9]; reset to 0.9 on reload. The default sustained-fire rule applies (no SustainedFor row).
+constexpr Profile kGlock17 = {
+	ProfileKind::Pistol,
+	{ 1.0f, 0.165f, 0.075f, 0.1f },	// primary: air, moving, ducking, standing
+	{ 1.0f, 0.165f, 0.075f, 0.1f },	// secondary = primary (no burst)
+	0.6f, 0.9f, 0.325f, 0.275f,	// accMin accMax window rate
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"Glock 17"
 };
 
 // Colt Python: the REST cone is Half-Life weapon_357's VECTOR_CONE_1DEGREES = 0.00873 (python.cpp PrimaryAttack; git a56747f^ before P11a
@@ -208,6 +221,7 @@ struct RegistryEntry { int weaponId; const Profile *profile; };
 constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_HKUSP, &kUSP },
 	{ WEAPON_COLTPYTHON, &kColtPython },
+	{ WEAPON_GLOCK17, &kGlock17 },
 	{ WEAPON_AWP, &kAWP },
 	{ WEAPON_M3, &kM3 },
 	{ WEAPON_XM1014, &kXM1014 },
