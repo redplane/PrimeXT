@@ -57,10 +57,12 @@ public:
 	bool Direct( const tf_nav::Vec3 &from, const tf_nav::Vec3 &to ) const override
 	{
 		// the human hull is centred 36 u above the feet; lift it one step so stairs do not block the trace
-		const float lift = kStandOffset + kStepHeight;
+		// P14r: a crouched agent (a ducked player-model NPC: a 36 u high box) walks with the duck hull, centred 18 u above the feet
+		const bool ducked = agent && ( agent->v.maxs.z - agent->v.mins.z ) < 50.0f && ( agent->v.maxs.z - agent->v.mins.z ) > 20.0f;
+		const float lift = ( ducked ? kCrouchOffset : kStandOffset ) + kStepHeight;
 		const Vector a( from.x, from.y, from.z + lift ), b( to.x, to.y, to.z + lift );
 		TraceResult tr;
-		UTIL_TraceHull( a, b, ignore_monsters, human_hull, agent, &tr );
+		UTIL_TraceHull( a, b, ignore_monsters, ducked ? head_hull : human_hull, agent, &tr );
 		return !tr.fAllSolid && !tr.fStartSolid && tr.flFraction >= 1.0f;
 	}
 };

@@ -39,6 +39,15 @@ constexpr int kIdleGoalReturn = 100;			// the NPC's "last idle goal" value for t
 enum class IdleGoal : uint8_t { Guard, Wander, Patrol, PatrolInArea, Hunt, Idle };	// Idle appended by P14q
 const char *IdleGoalName( IdleGoal g );			// "guard", "wander", "patrol", "patrol_area", "hunt", "idle"; "?" out of range
 
+// P14r: a name table (the zombie says "patrol" for the Defend bit). The forms without a table use DefaultNames().
+struct NameBit { const char *name; MissionMask bit; };
+struct NameTable { const NameBit *rows; int count; };
+const NameTable &DefaultNames( void );			// hunt, patrol, defend, idle
+const NameTable &ZombieNames( void );			// idle -> kIdle, hunt -> kHunt, patrol -> kDefend
+bool Parse( const char *text, MissionMask &out, const NameTable &names, bool *sawUnknown = nullptr );
+// table order; a known bit the table does not name is printed as its decimal value; "none" when no known bit
+int Format( MissionMask m, const NameTable &names, char *out, int size );
+
 // Text -> mask. Accepts a decimal number ("3"; unknown bits kept) or names ("hunt|patrol", "HUNT | defend", "hunt,patrol", spaces) or a mix.
 // Unknown names are skipped and reported through *sawUnknown. Returns false (out untouched) when no token was valid.
 bool Parse( const char *text, MissionMask &out, bool *sawUnknown = nullptr );

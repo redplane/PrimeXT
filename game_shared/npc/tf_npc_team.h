@@ -19,4 +19,9 @@ enum class Relation { Ally, Enemy, Ignore };
 // otherAliveTarget: false for a dead monster, a dead player or a spectator (never a target). otherIsNpc: false = a player.
 Relation Relationship( int selfTeam, int otherTeam, bool otherIsNpc, bool otherAliveTarget );
 bool SameTeam( int a, int b );		// a == b && a >= 0
+
+// P14r: a faction next to the team. NPCs of the same non-zero faction are allies whatever their teams (the zombies never fight each other).
+constexpr int kFactionNone = 0, kFactionZombie = 1;
+struct Party { int team; int faction; };
+Relation Relationship( const Party &self, const Party &other, bool otherIsNpc, bool otherAliveTarget );
 }

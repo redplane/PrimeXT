@@ -96,6 +96,8 @@ typedef struct
 	float	gaitframe;
 	int		gaitsequence;
 	float	lastgaitframe;
+	short	evseq;			// P14r: the sequence and animtime of the last frame-0 event a player-model NPC played
+	float	evanim;
 	float	prevgaitframe;
 
 	// for smooth stair climbing

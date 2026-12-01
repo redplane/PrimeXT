@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons.h"
 #include "player.h"
 #include "decals.h"
+#include "studio.h"
 #include <stdlib.h>
 
 BEGIN_DATADESC( CNpcBase )
@@ -43,6 +44,7 @@ BEGIN_DATADESC( CNpcBase )
 	DEFINE_FIELD( m_iTfCorpse, FIELD_INTEGER ),
 	DEFINE_FIELD( m_bTfSettled, FIELD_INTEGER ),
 	DEFINE_FIELD( m_flTfFallSpeed, FIELD_FLOAT ),
+	DEFINE_FIELD( m_flTfFeetDepth, FIELD_FLOAT ),
 	DEFINE_FIELD( m_flTfLastDeadThink, FIELD_TIME ),
 	DEFINE_FIELD( m_flTfCorpseFailsafeAt, FIELD_TIME ),
 	DEFINE_FIELD( m_flTfCorpseStart, FIELD_TIME ),
@@ -77,7 +79,7 @@ void CNpcBase::KeyValue( KeyValueData *pkvd )
 	{
 		tf_npc_mission::MissionMask m = 0;
 		bool unknown = false;
-		if( tf_npc_mission::Parse( pkvd->szValue, m, &unknown ))
+		if( tf_npc_mission::Parse( pkvd->szValue, m, MissionNames(), &unknown ))
 			SetMission( m );
 		else
 			ALERT( at_console, "TFNPC mission keyvalue '%s' has no valid name or number, using the default\n", pkvd->szValue );
@@ -124,7 +126,9 @@ int CNpcBase::IRelationship( CBaseEntity *pTarget )
 		return BaseClass::IRelationship( pTarget );		// a Half-Life monster: the class table
 
 	const bool alive = pTarget->pev->deadflag == DEAD_NO && pTarget->pev->health > 0 && !FBitSet( pTarget->pev->flags, FL_SPECTATOR );
-	switch( tf_npc_team::Relationship( m_iTfTeam, TeamOf( pTarget ), isNpc, alive ))
+	const CNpcBase *other = isNpc ? dynamic_cast<CNpcBase *>( pTarget ) : nullptr;
+	const tf_npc_team::Party self = { m_iTfTeam, Faction() }, them = { TeamOf( pTarget ), other ? other->Faction() : tf_npc_team::kFactionNone };
+	switch( tf_npc_team::Relationship( self, them, isNpc, alive ))
 	{
 	case tf_npc_team::Relation::Ally: return R_AL;
 	case tf_npc_team::Relation::Enemy: return R_HT;
@@ -185,6 +189,8 @@ void CNpcBase::Killed( entvars_t *pevAttacker, int iGib )
 	if( !HasMemory( bits_MEMORY_KILLED ))
 		m_navFollower.Clear();		// P14q: every type stops following its path when it dies (CNpcHuman did it after dropping the weapon)
 	const bool first = !HasMemory( bits_MEMORY_KILLED );
+	if( first )
+		m_flTfFeetDepth = -pev->mins.z;		// P14r: the living hull (0 for a feet origin, 36 / 18 for a player-model NPC)
 	const bool gibbed = first && ShouldGibMonster( iGib );
 	BaseClass::Killed( pevAttacker, iGib );
 	// a gibbed NPC is removed by the Half-Life code; a second Killed call keeps the first one's times
@@ -257,7 +263,7 @@ void CNpcBase::SettleCorpse( bool instant, float dt )
 			m_bTfSettled = 1;
 		return;
 	}
-	const float floorZ = tr.vecEndPos.z - pev->mins.z;	// the origin height that puts the lowest point of the box on the floor
+	const float floorZ = tr.vecEndPos.z + m_flTfFeetDepth;	// the origin height that puts the lowest point of the living box on the floor (P14r: not the dead box)
 	const bool wasOnGround = FBitSet( pev->flags, FL_ONGROUND ) != 0;
 	const float gap = org.z - floorZ;
 	if( instant )
@@ -270,7 +276,7 @@ void CNpcBase::SettleCorpse( bool instant, float dt )
 		}
 		if( enabled )
 			pev->flags |= FL_ONGROUND;
-		tf_npc_spawner::NoteCorpse( GetAbsOrigin());
+		tf_npc_spawner::NoteCorpse( GetAbsOrigin() - Vector( 0, 0, m_flTfFeetDepth ));		// P14r: the floor point under the body (the origin itself for a feet origin)
 		float restBefore = 0.0f, restAfter = 0.0f, rdz = 0.0f;
 		if( enabled )
 		{
@@ -284,10 +290,22 @@ void CNpcBase::SettleCorpse( bool instant, float dt )
 					pev->velocity = g_vecZero;
 				}
 				restAfter = BodyRestClearance();
+				// P14r: raising the body can bring another bone over a higher step (a stair, a ramp): the move is repeated (at most 4 passes) until no bone is below the surface under it
+				for( int pass = 0; pass < 4 && restAfter < -0.5f && m_flTfFeetDepth > 0.0f; pass++ )		// only a centred-origin body (the Black Ops keeps the single P14o move)
+				{
+					const float rdz2 = tf_npc::CorpseRestMove( restAfter );
+					if( rdz2 == 0.0f )
+						break;
+					UTIL_SetOrigin( this, GetAbsOrigin() - Vector( 0, 0, rdz2 ));
+					pev->velocity = g_vecZero;
+					rdz += rdz2;
+					restAfter = BodyRestClearance();
+				}
 			}
 		}
 		float lowBone = 9999.0f;		// the lowest of all bone origins (a lying body: about the thickness of the body above the floor)
-		for( int bone = 0; bone < 27; bone++ )
+		const int boneCount = BoneScanCount();
+		for( int bone = 0; bone < boneCount; bone++ )
 		{
 			Vector bo, ba;
 			GetBonePosition( bone, bo, ba );
@@ -302,7 +320,7 @@ void CNpcBase::SettleCorpse( bool instant, float dt )
 				lowFoot = bo.z - tr.vecEndPos.z;
 		}
 		float restClear = 9999.0f;		// P14o: the lowest body point above the floor UNDER ITS OWN position (every bone, radius kCorpseBoneRadius)
-		for( int bone = 0; bone < 27; bone++ )
+		for( int bone = 0; bone < boneCount; bone++ )
 		{
 			Vector bo, ba;
 			GetBonePosition( bone, bo, ba );
@@ -331,7 +349,8 @@ void CNpcBase::SettleCorpse( bool instant, float dt )
 float CNpcBase::BodyRestClearance( void )
 {
 	float rest = 10000.0f;
-	for( int bone = 0; bone < 27; bone++ )
+	const int boneCount = BoneScanCount();
+	for( int bone = 0; bone < boneCount; bone++ )
 	{
 		Vector bo, ba;
 		GetBonePosition( bone, bo, ba );
@@ -343,6 +362,15 @@ float CNpcBase::BodyRestClearance( void )
 		if( c < rest ) rest = c;
 	}
 	return rest;
+}
+
+// P14r: the bone scans cover the bones of the model, at most kCorpseBoneScan (27, massn.mdl); a smaller model (zombie.mdl: 24) must not read bones that are not there
+int CNpcBase::BoneScanCount( void )
+{
+	constexpr int kCorpseBoneScan = 27;
+	const studiohdr_t *hdr = (const studiohdr_t *)GET_MODEL_PTR( ENT( pev ));
+	const int n = hdr ? hdr->numbones : kCorpseBoneScan;
+	return n < kCorpseBoneScan ? ( n < 1 ? 1 : n ) : kCorpseBoneScan;
 }
 
 Activity CNpcBase::GetDeathActivity( void )

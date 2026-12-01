@@ -23,6 +23,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/tf_npc_mission.h"
 #include "npc/tf_npc_break.h"
 #include "npc/tf_npc_corpse.h"
+#include "npc/tf_npc_player.h"
+#include "npc/tf_npc_melee.h"
 #include "npc/tf_npc_anim_rate.h"
 #include "npc/tf_npc_ground_draw.h"
 #include "render/tf_gait_mask.h"
@@ -936,6 +938,154 @@ void TestIdleMission( void )
 	Check( SettingMask( "8", 8.0f ) == 0 && SettingMask( "-1", -1.0f ) == 0 && SettingMask( "", nan ) == 0 && SettingMask( nullptr, nan ) == 0 && SettingMask( "", 1e12f ) == kAllKnown, "TestIdleMission: SettingMask drops unknown bits, negatives and NaN; a huge number is clamped" );
 }
 
+// P14r: the player-model NPC type table
+void TestNpcPlayerTypes( void )
+{
+	using namespace tf_npc_player;
+	const PlayerNpcType *z = FindByCode( "zombie" );
+	Check( z && z == FindByClassname( "npc_zombie" ) && z == FindByCode( "ZOMBIE" ) && z == FindByClassname( "NPC_Zombie" ), "TestNpcPlayerTypes: the zombie row by code and classname, any case" );
+	Check( z && !strcmp( z->model, "models/npc/zombie/zombie.mdl" ) && !strcmp( z->classname, "npc_zombie" ), "TestNpcPlayerTypes: zombie model and classname" );
+	const tf_nav::AbilityMask want = tf_nav::kAbilityWalk | tf_nav::kAbilityRun | tf_nav::kAbilityCrouchMove | tf_nav::kAbilityJump | tf_nav::kAbilitySwim | tf_nav::kAbilityDrop;
+	Check( z && z->abilities == 0x5F && z->abilities == want && ( z->abilities & tf_nav::kAbilityLadder ) == 0, "TestNpcPlayerTypes: abilities 0x5F: walk run crouch jump swim drop, no ladder" );
+	Check( z && z->maxHealth == 100.0f && z->defaultTeam == -1 && z->defaultMission == tf_npc_mission::kHunt, "TestNpcPlayerTypes: health 100, team -1, mission hunt" );
+	Check( z && z->runSpeed == 250.0f && z->walkSpeed == 120.0f && z->faction == tf_npc_team::kFactionZombie && !z->holdsWeapon, "TestNpcPlayerTypes: run 250, walk 120, zombie faction, no weapon" );
+	Check( FindByCode( nullptr ) == nullptr && FindByCode( "" ) == nullptr && FindByCode( "nobody" ) == nullptr && FindByClassname( "npc_blackops" ) == nullptr && FindByClassname( nullptr ) == nullptr, "TestNpcPlayerTypes: unknown, empty and null -> nullptr" );
+	const PlayerNpcType *dev = FindByCode( "devplayer" );
+	Check( dev && dev->holdsWeapon && dev->faction == tf_npc_team::kFactionNone && Count() == 2, "TestNpcPlayerTypes: the test-build devplayer row holds weapons" );
+	Check( &At( -5 ) == &At( 0 ) && &At( 99 ) == &At( Count() - 1 ) && &At( 0 ) == z, "TestNpcPlayerTypes: At clamps" );
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	Check( fabsf( CrouchSpeed( 250.0f ) - 83.25f ) < 0.01f && SwimSpeed( 250.0f ) == 200.0f, "TestNpcPlayerTypes: CrouchSpeed 83.25, SwimSpeed 200" );
+	Check( CrouchSpeed( nan ) == 0.0f && SwimSpeed( nan ) == 0.0f && CrouchSpeed( -1.0f ) == 0.0f && SwimSpeed( -5.0f ) == 0.0f, "TestNpcPlayerTypes: NaN and negative speeds -> 0" );
+	Check( tf_npc::TypeCount() == 1, "TestNpcPlayerTypes: the Black Ops table still has one row" );
+}
+
+// P14r: the player animation names an NPC plays and the weapon extension rule
+void TestNpcPlayerAnim( void )
+{
+	using namespace tf_npc_player;
+	char out[64];
+	Check( UpperSequence( UpperAction::Aim, false, "knife", out, sizeof( out )) && !strcmp( out, "ref_aim_knife" ), "TestNpcPlayerAnim: ref_aim_knife" );
+	Check( UpperSequence( UpperAction::Aim, true, "knife", out, sizeof( out )) && !strcmp( out, "crouch_aim_knife" ), "TestNpcPlayerAnim: crouch_aim_knife" );
+	Check( UpperSequence( UpperAction::Shoot, false, "knife", out, sizeof( out )) && !strcmp( out, "ref_shoot_knife" ) && UpperSequence( UpperAction::Shoot, true, "mp5", out, sizeof( out )) && !strcmp( out, "crouch_shoot_mp5" ), "TestNpcPlayerAnim: shoot sequences" );
+	Check( UpperSequence( UpperAction::Reload, false, "ak47", out, sizeof( out )) && !strcmp( out, "ref_reload_ak47" ) && UpperSequence( UpperAction::Reload, true, "ak47", out, sizeof( out )) && !strcmp( out, "crouch_reload_ak47" ), "TestNpcPlayerAnim: reload sequences" );
+	Check( !UpperSequence( UpperAction::Aim, false, nullptr, out, sizeof( out )) && out[0] == 0 && !UpperSequence( UpperAction::Aim, false, "", out, sizeof( out )) && out[0] == 0, "TestNpcPlayerAnim: null and empty ext -> false and an empty string" );
+	Check( !UpperSequence( UpperAction::Aim, false, "knife", nullptr, 8 ) && !UpperSequence( UpperAction::Aim, false, "knife", out, 0 ), "TestNpcPlayerAnim: null out and a zero buffer -> false" );
+	char small[8];
+	Check( !UpperSequence( UpperAction::Aim, false, "knife", small, sizeof( small )) && small[0] == 0, "TestNpcPlayerAnim: a buffer that is too small -> false and an empty string" );
+	Check( !strcmp( ExtensionFor( nullptr ), "knife" ), "TestNpcPlayerAnim: no weapon -> knife" );
+	// every registry row against the literal list (keeps the table in step with the DefaultDeploy extensions of the weapons)
+	struct Row { const char *code, *ext; };
+	static const Row list[] = { { "hk-usp", "onehanded" }, { "colt-python", "onehanded" }, { "glock17", "onehanded" }, { "m3", "shotgun" }, { "xm1014", "shotgun" }, { "mp7", "mp5" }, { "p90", "carbine" },
+		{ "famas-g2", "ak47" }, { "aug-a2", "ak47" }, { "ar-10", "ak47" }, { "awp", "ak47" }, { "dragunov", "ak47" } };
+	bool all = true;
+	int seen = 0;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		bool found = false;
+		for( const Row &r : list )
+			if( !strcmp( r.code, e.code ))
+			{
+				found = true;
+				seen++;
+				if( strcmp( ExtensionFor( &e ), r.ext )) { all = false; gEngfuncs.Con_Printf( "  ext mismatch %s: %s (want %s)\n", e.code, ExtensionFor( &e ), r.ext ); }
+			}
+		if( !found ) { all = false; gEngfuncs.Con_Printf( "  registry weapon %s has no literal extension row\n", e.code ); }
+	}
+	Check( all && seen == (int)( sizeof( list ) / sizeof( list[0] )), "TestNpcPlayerAnim: ExtensionFor of every registry row matches the literal list" );
+}
+
+// P14r: the bare-hand attacks
+void TestNpcMelee( void )
+{
+	using namespace tf_npc_melee;
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	Check( kPrimary.damage == 15.0f && kPrimary.reach == 48.0f && kPrimary.interval == 0.4f && kSecondary.damage == 65.0f && kSecondary.reach == 32.0f && kSecondary.interval == 1.1f, "TestNpcMelee: the specs 15 / 48 / 0.4 and 65 / 32 / 1.1" );
+	Check( SpecOf( Attack::Primary ).damage == 15.0f && SpecOf( Attack::Secondary ).reach == 32.0f && SpecOf( Attack::None ).damage == 0.0f && SpecOf( Attack::None ).reach == 0.0f && SpecOf( Attack::None ).interval == 0.0f, "TestNpcMelee: SpecOf, None -> zeros" );
+	Check( Choose( 20.0f, true, true, 0.2f ) == Attack::Secondary, "TestNpcMelee: in 32 with both ready and a low roll -> secondary" );
+	Check( Choose( 20.0f, true, true, 0.34f ) == Attack::Primary && Choose( 20.0f, true, true, 0.3333f ) == Attack::Secondary, "TestNpcMelee: roll 0.34 -> primary, just under a third -> secondary" );
+	Check( Choose( 20.0f, true, false, 0.0f ) == Attack::Primary, "TestNpcMelee: secondary not ready -> primary" );
+	Check( Choose( 40.0f, true, true, 0.0f ) == Attack::Primary, "TestNpcMelee: 40 u is beyond the secondary reach -> primary even with roll 0" );
+	Check( Choose( 48.0f, true, true, 0.0f ) == Attack::Primary && Choose( 48.01f, true, true, 0.0f ) == Attack::None, "TestNpcMelee: 48 u -> primary, 48.01 -> none" );
+	Check( Choose( 32.0f, true, true, 0.0f ) == Attack::Secondary && Choose( 32.01f, true, true, 0.0f ) == Attack::Primary, "TestNpcMelee: the secondary reach is 32" );
+	Check( Choose( 20.0f, false, true, 0.9f ) == Attack::None, "TestNpcMelee: primary not ready and the roll fails -> none" );
+	Check( Choose( 20.0f, false, true, 0.1f ) == Attack::Secondary, "TestNpcMelee: primary not ready, the roll wins -> secondary" );
+	Check( Choose( 20.0f, false, false, 0.0f ) == Attack::None, "TestNpcMelee: neither ready -> none" );
+	Check( Choose( nan, true, true, 0.0f ) == Attack::None && Choose( -1.0f, true, true, 0.0f ) == Attack::None, "TestNpcMelee: NaN or negative distance -> none" );
+	Check( Choose( 30.0f, true, true, nan ) == Attack::Primary, "TestNpcMelee: NaN roll at 30 u -> primary" );
+	Check( Ready( 5.0f, 5.0f ) && Ready( 5.1f, 5.0f ) && !Ready( 4.9f, 5.0f ) && !Ready( nan, 1.0f ) && !Ready( 1.0f, nan ), "TestNpcMelee: Ready at, after, before, NaN" );
+	using tf_nav::MakeVec3;
+	const tf_nav::Vec3 lo = MakeVec3( -16, -16, -36 ), hi = MakeVec3( 16, 16, 36 );
+	Check( ReachDistance( MakeVec3( 0, 0, 0 ), lo, hi ) == 0.0f && ReachDistance( MakeVec3( 16, 16, 36 ), lo, hi ) == 0.0f, "TestNpcMelee: ReachDistance inside or on the box is 0" );
+	Check( Near( ReachDistance( MakeVec3( 46, 0, 0 ), lo, hi ), 30.0f ) && Near( ReachDistance( MakeVec3( -46, 0, 0 ), lo, hi ), 30.0f ), "TestNpcMelee: ReachDistance along x" );
+	Check( Near( ReachDistance( MakeVec3( 0, 46, 0 ), lo, hi ), 30.0f ) && Near( ReachDistance( MakeVec3( 0, 0, 66 ), lo, hi ), 30.0f ) && Near( ReachDistance( MakeVec3( 0, 0, -66 ), lo, hi ), 30.0f ), "TestNpcMelee: ReachDistance along y and z" );
+	Check( Near( ReachDistance( MakeVec3( 19, 20, 40 ), lo, hi ), sqrtf( 9.0f + 16.0f + 16.0f )), "TestNpcMelee: ReachDistance to a corner is the 3D distance" );
+	Check( Near( ReachDistance( MakeVec3( 3, 0, 0 ), MakeVec3( 1, 1, 1 ), MakeVec3( 1, 1, 1 )), sqrtf( 4.0f + 1.0f + 1.0f )) && ReachDistance( MakeVec3( 0, 0, 0 ), hi, lo ) == 0.0f, "TestNpcMelee: a degenerate box is a point; swapped corners still work" );
+	Check( !strcmp( AttackName( Attack::None ), "none" ) && !strcmp( AttackName( Attack::Primary ), "primary" ) && !strcmp( AttackName( Attack::Secondary ), "secondary" ), "TestNpcMelee: AttackName" );
+	// the rates: 10 s in 10 ms steps, each attack by its own timer (nextAt += interval)
+	int primaries = 0, secondaries = 0;
+	float nextP = 0.0f, nextS = 0.0f;
+	for( int i = 0; i < 1000; i++ )
+	{
+		const float now = (float)i * 0.01f + 0.0001f;
+		if( Ready( now, nextP ) ) { primaries++; nextP += kPrimary.interval; }
+		if( Ready( now, nextS ) ) { secondaries++; nextS += kSecondary.interval; }
+	}
+	Check( primaries >= 24 && primaries <= 25 && secondaries >= 9 && secondaries <= 10, "TestNpcMelee: 10 s of timers give 25 primaries and 9 or 10 secondaries" );
+	// the secondary share over a spread of rolls, both ready and in reach: a third
+	int sec = 0;
+	for( int i = 0; i < 3000; i++ )
+		if( Choose( 20.0f, true, true, ((float)i + 0.5f ) / 3000.0f ) == Attack::Secondary ) sec++;
+	Check( sec >= 999 && sec <= 1001, "TestNpcMelee: one roll in three picks the secondary" );
+}
+
+// P14r: zombies are allies of each other (a faction), the rest is the P14d rule
+void TestNpcFaction( void )
+{
+	using namespace tf_npc_team;
+	const Party zA = { -1, kFactionZombie }, zB = { 3, kFactionZombie }, zC = { 5, kFactionZombie }, bo = { -1, kFactionNone }, boT = { 3, kFactionNone }, boU = { 4, kFactionNone };
+	Check( Relationship( zA, zA, true, true ) == Relation::Ally && Relationship( zA, zB, true, true ) == Relation::Ally && Relationship( zB, zC, true, true ) == Relation::Ally, "TestNpcFaction: a zombie is an ally of every zombie, whatever the teams" );
+	const Party zP = { -1, kFactionZombie };
+	Check( Relationship( zA, zP, false, true ) == Relation::Enemy, "TestNpcFaction: a living player is an enemy (even with a faction number)" );
+	Check( Relationship( zA, bo, true, true ) == Relation::Enemy && Relationship( zB, boU, true, true ) == Relation::Enemy, "TestNpcFaction: a zombie attacks a non-zombie NPC of another team or none" );
+	Check( Relationship( zB, boT, true, true ) == Relation::Ally, "TestNpcFaction: a zombie spares a non-zombie NPC of its own team >= 0" );
+	Check( Relationship( bo, zA, true, true ) == Relation::Enemy && Relationship( boU, zB, true, true ) == Relation::Enemy && Relationship( boT, zB, true, true ) == Relation::Ally, "TestNpcFaction: the Black Ops shoot a zombie of another team or none, spare one of their team" );
+	Check( Relationship( zA, zA, true, false ) == Relation::Ignore && Relationship( zA, bo, true, false ) == Relation::Ignore && Relationship( zA, bo, false, false ) == Relation::Ignore, "TestNpcFaction: a dead target is ignored" );
+	Check( Relationship( bo, bo, true, true ) == Relation::Enemy && Relationship( boT, boT, true, true ) == Relation::Ally && Relationship( boT, boU, true, true ) == Relation::Enemy, "TestNpcFaction: faction 0 is no faction (the P14d rule)" );
+	bool same = true;
+	for( int s = -1; s <= 2; s++ )
+		for( int o = -1; o <= 2; o++ )
+			for( int npc = 0; npc <= 1; npc++ )
+				for( int alive = 0; alive <= 1; alive++ )
+				{
+					const Party a = { s, kFactionNone }, b = { o, kFactionNone };
+					if( Relationship( a, b, npc != 0, alive != 0 ) != Relationship( s, o, npc != 0, alive != 0 )) same = false;
+				}
+	Check( same, "TestNpcFaction: the 4-argument overload equals the Party one with faction 0" );
+}
+
+// P14r: the zombie says "patrol" for the Defend mission
+void TestMissionNames( void )
+{
+	using namespace tf_npc_mission;
+	MissionMask m = 0;
+	bool unknown = false;
+	const NameTable &z = ZombieNames();
+	Check( Parse( "idle", m, z ) && m == kIdle && Parse( "hunt", m, z ) && m == kHunt && Parse( "patrol", m, z ) && m == kDefend, "TestMissionNames: zombie idle, hunt, patrol (= Defend)" );
+	Check( Parse( "hunt|patrol", m, z ) && m == ( kHunt | kDefend ) && Parse( "PATROL", m, z ) && m == kDefend, "TestMissionNames: zombie hunt|patrol, any case" );
+	Check( Parse( "4", m, z ) && m == kDefend, "TestMissionNames: a number is a number" );
+	unknown = false;
+	Check( Parse( "hunt|defend", m, z, &unknown ) && m == kHunt && unknown, "TestMissionNames: the word defend is not a zombie name (reported, skipped)" );
+	Check( !Parse( "defend", m, z ), "TestMissionNames: defend alone parses to nothing for the zombie" );
+	char buf[64];
+	Check( Format( kDefend, z, buf, sizeof( buf )) == 6 && !strcmp( buf, "patrol" ), "TestMissionNames: Format Defend -> patrol" );
+	Check( Format( kPatrol, z, buf, sizeof( buf )) > 0 && !strcmp( buf, "2" ), "TestMissionNames: Format of the bit the table has no name for -> its number" );
+	Check( Format( kHunt | kDefend, z, buf, sizeof( buf )) > 0 && !strcmp( buf, "hunt|patrol" ) && Format( kIdle, z, buf, sizeof( buf )) > 0 && !strcmp( buf, "idle" ), "TestMissionNames: Format hunt|patrol, idle" );
+	Check( Format( 0, z, buf, sizeof( buf )) > 0 && !strcmp( buf, "none" ), "TestMissionNames: Format 0 -> none" );
+	Check( Format( kAllKnown, DefaultNames(), buf, sizeof( buf )) > 0 && !strcmp( buf, "hunt|patrol|defend|idle" ) && Format( 7, buf, sizeof( buf )) > 0 && !strcmp( buf, "hunt|patrol|defend" ), "TestMissionNames: the default table gives exactly the P14f / P14q strings" );
+	Check( Parse( "patrol", m ) && m == kPatrol && Parse( "defend", m, DefaultNames()) && m == kDefend, "TestMissionNames: the default table: patrol is Patrol, defend is Defend" );
+}
+
 void NpcSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -965,6 +1115,11 @@ void NpcSelfTest_f( void )
 	TestHuntTarget();
 	TestMissionTypeRow();
 	TestIdleMission();
+	TestNpcPlayerTypes();
+	TestNpcPlayerAnim();
+	TestNpcMelee();
+	TestNpcFaction();
+	TestMissionNames();
 	TestBreakQualify();
 	TestBreakDecide();
 	TestRollMemo();

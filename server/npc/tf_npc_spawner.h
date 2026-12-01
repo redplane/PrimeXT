@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "cbase.h"
 
 class CNpcHuman;
+class CNpcBase;
 
 class INpcSpawnSource
 {
@@ -45,6 +46,7 @@ bool ForcedPitch( float &out );				// P14n test build: tf_npc_force_pitch set ->
 bool CorpseGroundEnabled( void );			// P14o: always true in the real game; a test build may switch it off with tf_npc_corpse_ground 0
 int ForcedDeathActivity( void );			// P14o test build: tf_npc_force_death (an ACT_ id) or 0
 void NoteCorpse( const Vector &o );			// P14o: the last settled corpse origin, for tf_npc_camcorpse (test build)
+bool ModelPresent( const char *model );		// P14r: the file exists in the game's file system (the P14c spawner check, shared with the player-model NPCs)
 const char *FireLegsName( const char *rowValue );	// P14n: the type row value (a test build may override it with tf_npc_fire_legs; none -> nullptr)
 // P14g: obstacle breaking (both builds)
 bool BreakEnabled( void );		// tf_npc_break (default 1)
@@ -59,6 +61,9 @@ void TrialFrame( void );		// P14g test build: advances tf_npc_break_trial (calle
 // create one NPC of the type at the spot (origin and angles); weaponCode forces the weapon (nullptr or "" = random). nullptr when refused.
 // the same at a position (the feet). P14d overrides (before Spawn): team (-2 = the type row default, -1 = no team), accuracy range in percent (< 0 = default), reserve (-2 = default, -1 = unlimited)
 CNpcHuman *SpawnAt( const char *typeCode, const Vector &feet, const Vector &angles, const char *weaponCode, int team = -2, float minAcc = -1.0f, float maxAcc = -1.0f, int reserve = -2, int mission = -1 );
+// P14r: a player-model NPC ("zombie", or "devplayer" in the test build): the origin is the hull centre (feet + 36). weaponCode only for a type that holds a weapon (else refused). team -2 = the row default;
+// mission -1 = the row default (the zombie hunts; tf_npc_test_mission stays the Black Ops setting). nullptr when refused (unknown code, tf_npc 0, a missing model).
+CNpcBase *SpawnPlayerNpcAt( const char *code, const Vector &feet, const Vector &angles, const char *weaponCode, int team = -2, int mission = -1 );
 // mission: -1 = tf_npc_test_mission, else the bit mask
 CNpcHuman *SpawnOne( const char *typeCode, CBaseEntity *spot, const char *weaponCode );
 }
