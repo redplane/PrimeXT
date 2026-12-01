@@ -154,5 +154,6 @@ protected:
 	Vector m_vecTfInvestigate;
 	Vector m_vecTfLastOrigin;
 	EHANDLE m_hTfAimEnemy;
+	float m_flTfAnimLog = 0.0f;		// not saved: the next TFNPC anim line (debug 3)
 	int m_iTfLoggedSched = 0;		// not saved: the last TFNPC sched line
 };

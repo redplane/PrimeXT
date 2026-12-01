@@ -32,6 +32,7 @@ void LevelShutdown( void );
 bool Enabled( void );			// the tf_npc server setting
 int DebugLevel( void );			// tf_npc_debug (0 outside the test build)
 bool AttackEnabled( void );		// P14d: tf_npc_attack (test build; 0 = NPCs only patrol). Always true in the real game
+bool PatrolRun( void );			// P14d: tf_npc_patrol_run (test build only): patrol and investigate at the run speed, to watch the run animation
 float ReactionScale( void );		// P14d: tf_npc_reaction, clamped to 0.25 .. 4 (both builds)
 // create one NPC of the type at the spot (origin and angles); weaponCode forces the weapon (nullptr or "" = random). nullptr when refused.
 // the same at a position (the feet). P14d overrides (before Spawn): team (-2 = the type row default, -1 = no team), accuracy range in percent (< 0 = default), reserve (-2 = default, -1 = unlimited)
