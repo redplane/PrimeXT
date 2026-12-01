@@ -28,6 +28,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
 #include "weapons/m3.h"
+#include "weapons/xm1014.h"
+#include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
@@ -210,7 +212,7 @@ void TestModeTable( void )
 		else
 			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
-	Check( rowsOk && tf_weapon_registry::Count() == 10, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (10 rows)" );	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
+	Check( rowsOk && tf_weapon_registry::Count() == 11, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (11 rows)" );	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
 	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 2, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (the FAMAS, AUG, MP7 and P90 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
@@ -2124,11 +2126,58 @@ void TestLastShotLookup( void )
 		"ChooseShootAnim: the last-shot sequence only on the last round of a weapon that has one" );
 }
 
+// P14l: the XM1014 context: semi only, 0.25 s cycle, the shell-by-shell reload timings, the CBaseWeaponContext default sustained values
+void TestXM1014Context( void )
+{
+	using namespace tf_shotgun_reload;
+	State st = State();
+	CXM1014WeaponContext x( std::make_unique<CClientWeaponLayerImpl>( st ));
+	Check( x.m_flMinAccuracy == 70.0f && x.m_flAccuracyDrop == 1.0f && x.m_flAccuracyStableTime == 1.5f, "XM1014 context: the default sustained values (70, 1, 1.5), no override" );
+	ItemInfo ii = {};
+	x.GetItemInfo( &ii );
+	Check( ii.iSlot == 0 && ii.iPosition == 9 && ii.iMaxClip == 7 && !strcmp( ii.pszAmmo1, "12gauge" ) && ii.iId == WEAPON_XM1014 && x.iItemSlot() == 1, "XM1014 GetItemInfo: slot 0, position 9, clip 7, 12gauge, id 25" );
+	Check( Near( x.WeightKg(), 4.1f ) && !strcmp( x.PlayerWeaponModel(), XM1014_P_MODEL ) && !strcmp( x.EmptySound(), "weapons/xm1014/dryfire_xm1014.wav" ), "XM1014 context: weight, p_ model, dry-fire sound" );
+	Check( x.m_iDefaultAmmo == 7, "XM1014 context: a new weapon holds 7 shells" );
+	const Timing &t = xm1014::kReloadTiming;
+	Check( Near( t.start, 0.55f ) && Near( t.insert, 0.3f ) && Near( t.after, 1.2f, 1e-3f ) && Near( t.idleAfter, 1.5f ), "XM1014 reload timing 0.55 / 0.3 / 1.2 / 1.5" );
+	Check( CanStart( 0, XM1014_MAX_CLIP, 32 ) && CanStart( 6, XM1014_MAX_CLIP, 1 ) && !CanStart( 7, XM1014_MAX_CLIP, 32 ) && !CanStart( 3, XM1014_MAX_CLIP, 0 ), "XM1014 CanStart: room and reserve needed" );
+	{	// Semi, XM1014 cycle: Fire held for 3 s -> one shot; ten clicks 0.1 s apart -> a shot every 0.25 s at most
+		Sim s( kSemiOnly, XM1014_SHOOT_ANIM_TIME, XM1014_CYCLE_TIME, 0.01f );
+		s.Run( 300, kFire );
+		Check( s.w->m_shots == 1, "XM1014 Semi (cycle 0.25): Fire held 3 s gives exactly 1 shot" );
+	}
+	{
+		Sim s( kSemiOnly, XM1014_SHOOT_ANIM_TIME, XM1014_CYCLE_TIME, 0.01f );
+		for( int i = 0; i < 10; i++ ) { s.Frame( kFire ); s.Frame( 0 ); s.Run( 8, 0 ); }	// a click every 0.1 s for 1 s
+		Check( s.w->m_shots >= 3 && s.w->m_shots <= 4, "XM1014 Semi: clicks 0.1 s apart fire one shot per 0.25 s (3 or 4 in 1 s)" );
+	}
+}
+
+// P14l: the shoot animation of the installed v_ model equals the fallback within 1 ms (skipped when the dev assets are missing)
+void TestXM1014ModelLength( void )
+{
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( TF_WEAPON_MODEL( XM1014_CODE, "v" ), &idx );
+	if( idx <= 0 )
+	{
+		gEngfuncs.Con_Printf( "SKIP TestXM1014ModelLength: dev assets missing (run scripts\import-dev-assets.bat)\n" );
+		return;
+	}
+	bool ok = true;
+	float len = -1.0f;
+	for( int s = XM1014_SHOOT1; s <= XM1014_SHOOT2; s++ )
+	{
+		len = TF_ClientSequenceLength( idx, s );
+		ok = ok && len >= 0.0f && fabs( len - XM1014_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep;
+	}
+	Check( ok, "installed model: XM1014 shoot1-2 length is within 1 ms of the fallback constant" );
+}
+
 void TestLastShotRegistry( void )
 {
 	const struct { int id; int expect; const char *what; } rows[] = {
 		{ WEAPON_HKUSP, 4, "HK USP" }, { WEAPON_COLTPYTHON, 3, "Colt Python" }, { WEAPON_AWP, -1, "AWP" }, { WEAPON_M3, -1, "M3" }, { WEAPON_FAMASG2, -1, "FAMAS G2" },
-		{ WEAPON_AUGA2, -1, "AUG A2" }, { WEAPON_AR10, -1, "AR-10" }, { WEAPON_MP7, -1, "MP7" }, { WEAPON_P90, -1, "P90" }, { WEAPON_DRAGUNOV, -1, "Dragunov" },
+		{ WEAPON_AUGA2, -1, "AUG A2" }, { WEAPON_AR10, -1, "AR-10" }, { WEAPON_MP7, -1, "MP7" }, { WEAPON_P90, -1, "P90" }, { WEAPON_DRAGUNOV, -1, "Dragunov" }, { WEAPON_XM1014, -1, "XM1014" },
 	};
 	bool ok = true;
 	for( const auto &r : rows )
@@ -2139,7 +2188,7 @@ void TestLastShotRegistry( void )
 			gEngfuncs.Con_Printf( "  last-shot registry mismatch: %s\n", r.what );
 		ok = ok && good;
 	}
-	Check( ok && tf_weapon_registry::Count() == 10, "last shot registry: USP 4 (shoot_empty), Colt 3 (shoot_empty), the other eight -1 (no last-shot sequence)" );
+	Check( ok && tf_weapon_registry::Count() == 11, "last shot registry: USP 4 (shoot_empty), Colt 3 (shoot_empty), the other nine -1 (no last-shot sequence)" );
 	Check( HKUSP_LAST_SHOT_ANIM == HKUSP_SHOOT_EMPTY && COLTPYTHON_LAST_SHOT_ANIM == COLTPYTHON_SHOOT_EMPTY, "last shot registry: the USP and Colt constants are their existing shoot_empty enum values" );
 	{
 		State st = State();
@@ -2345,6 +2394,8 @@ void TriggerSelfTest_f( void )
 	TestSustainedContext();	// P12u
 	TestLastShotLookup();	// P14i
 	TestLastShotRegistry();
+	TestXM1014Context();
+	TestXM1014ModelLength();
 	TestLastShotInstalledModels();
 	TestLastShotContext();
 	TestNoClash();

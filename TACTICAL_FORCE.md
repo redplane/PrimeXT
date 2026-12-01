@@ -536,6 +536,8 @@ A weapon never keeps its accuracy under sustained fire. Three properties on `CBa
 
 The Dragunov (P13d) sets all three explicitly: min **65**, drop 5, stable 1.5 s (a `SustainedFor` row, like the AR-10 and the FAMAS).
 
+The XM1014 (P14l) keeps the defaults (no `SustainedFor` row).
+
 `tf_accuracy::State::sustained` starts at 100. A shot is fired with the value before its own drop, then `sustained = max( min, sustained - drop )`. Spread added = `kSustainedMaxSpread` (0.10) x ( 1 - sustained / 100 ), on top of every other term (movement, jump, crouch, Settle, Rifle), so 100 % adds exactly zero. Recovery is linear and runs only while the player is on the ground below `kStillSpeed` (10 u/s) and `kRecoveryHold` (0.3 s) after the last shot (so a weapon fired at its cycle rate keeps losing accuracy); moving or being in the air pauses it, it does not reset it. It survives holster, deploy and reload. Networked in `weapon_data_t::m_fReloadTime` (x100) and the `TFAccuracy` message; `tf_spread_log` prints `sust=`. The AR-10 row of `tf_accuracy::SustainedFor` (used by the HUD when `cl_lw 0`) must match the AR-10 constructor (a self-test checks it). A new sniper or marksman weapon sets these three properties.
 
 ## Dragunov (P13d, tf-base-54)
@@ -858,3 +860,17 @@ The round that empties the magazine plays the view model's last-shot sequence, o
 - **Additive mesh:** `LoadStudioMaterials` sets the renderer-local flag `STUDIO_NF_TF_ADDITIVE_BLEND` (bit 22 of the material flags, never written to a model file) on an embedded additive material. `AddMeshToDrawList` sends it to the translucent list (never to a shadow or a dynamic-light pass), `ShaderSceneForward` compiles the `ADDITIVE_BLENDING` directive (`scene_studio_fp.glsl`: `rgb * renderamt`, alpha 1), and the draw uses `glBlendFunc( GL_ONE, GL_ONE )` with the depth write off and the depth test on (the beam is hidden behind walls). The old `a = 0.65` additive factor is not used for it. Every other material compiles the shader it had before.
 - **Embedded masked textures:** already alpha-tested by the existing path (`GL_AlphaTest`), so they are not changed; no installed model has one.
 - **Test build:** `tf_studio_blend_selftest` (the rule, and the texture flags of `models/npc/blackops/blackops.mdl`); `tf_dev_npc_head` (-1 random, 0 to 2 forces the Black Ops head, for reproducible screenshots).
+
+## XM1014 (P14l, tf-base-84)
+
+`weapon_xm1014` (code `xm1014`, id `WEAPON_XM1014` 25, files `game_shared/weapons/xm1014.{h,cpp}`, `server/weapons/weapon_xm1014.{h,cpp}`, `client/events/xm1014_fire_event.{h,cpp}`) is the CS XM1014 on the M3's machinery:
+
+- **Slot:** Primary, HUD position 9 (the last free primary position), `iItemSlot()` 1, class `WeaponClass::Shotgun` (shotgun muzzle flash 50, the P12n crosshair range rule with cone 0.0725). Armoury item 12. Not carried by NPCs.
+- **Values ([RGD] ReGameDLL `wpn_xm1014.cpp`):** 7 rounds and 7 given, no chambered round, 32 reserve shells (12-gauge, carry limit 64), 6 pellets, cone 0.0725, 0.25 s cycle, Semi only, idle 0.75 s after a shot, punch 3 to 5 (7 to 10 in the air), top speed from the 4.1 kg loaded weight.
+- **Damage:** bullet type `BULLET_PLAYER_12GAUGE_XM1014` (appended to `Bullet`), `XM1014_PELLET_DAMAGE` = `M3_PELLET_DAMAGE * 4 / 5` = 12 (human: floor of 0.8 x the M3's 15, `static_assert`), on the M3 curve: 12 to 590 u, linear to 1 at 1969 u, 1 to 3000 u, nothing beyond.
+- **Reload:** the `tf_shotgun_reload` state machine with start 0.55 s, insert 0.3 s, after_reload 37 frames at 30 fps (1.2 s), idle 1.5 s; a shot interrupts it. The shell is ejected at once (no pump delay).
+- **Sustained fire:** the defaults (drop 1, min 70, stable 1.5 s, crouching 1.2 s); a 6-pellet pull is one shot. No `SustainedFor` row.
+- **Last shot:** `XM1014_LAST_SHOT_ANIM -1` (P14i): the model has no last-shot sequence.
+- **Data file:** `content/tactical-force/data/weapons/weapon_xm1014.json` (`backWeapon` slot 0 and `ground`).
+- **Assets** (never committed): `scripts\import-dev-assets.bat` (9 XM1014 files, `TF_XM1014_ADDON_DIR`, all-or-nothing): v_ and p_ models, the pack's `xm1014-1.wav` as `sound/weapons/xm1014/xm1014.wav`, the three sounds the model plays from baked paths (`weapons/xm1014_insertshell.wav`, `weapons/xm_cock.wav`, `weapons/de_deploy.wav`), the CS dry-fire click and the CS select icons. The 12-gauge icon and shell come from the M3 block. The import total is 172 files.
+- **Tests (test build):** `TestXM1014` (`tf_weapons_selftest.cpp`), `TestXM1014Profile` (`tf_accuracy_selftest.cpp`), `TestXM1014Context` and `TestXM1014ModelLength` (`tf_trigger_selftest.cpp`), `TestXM1014Crosshair` (`crosshair_selftest.cpp`).

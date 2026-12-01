@@ -18,6 +18,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
 #include "weapons/m3.h"
+#include "weapons/xm1014.h"
+#include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
@@ -125,7 +127,7 @@ static void TestGetProfile( void )
 {
 	bool othersNull = true;
 	for( int i = 0; i < 32; i++ )
-		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA2 && i != WEAPON_AR10 && i != WEAPON_MP7 && i != WEAPON_P90 && i != WEAPON_DRAGUNOV && GetProfile( i ) != NULL )	/* P13b / P13c / P13d: ids 22, 23 and 24 are the MP7, the P90 and the Dragunov (NOT in D 8.1, flagged in the PR) */
+		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA2 && i != WEAPON_AR10 && i != WEAPON_MP7 && i != WEAPON_P90 && i != WEAPON_DRAGUNOV && i != WEAPON_XM1014 && GetProfile( i ) != NULL )	/* P13b / P13c / P13d: ids 22, 23 and 24 are the MP7, the P90 and the Dragunov (NOT in D 8.1, flagged in the PR) */
 			othersNull = false;
 	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 19 (AUG A2), 20 (AR-10), 21 (M3), 22 (MP7), 23 (P90), 24 (Dragunov) and 26 (Colt Python)" );
 	const Profile *usp = GetProfile( WEAPON_HKUSP );
@@ -873,6 +875,24 @@ static void TestAWPKick( void )
 	Check( p1 == 0.0f && y1 == 0.0f && p2 == 0.0f && y2 == 0.0f && AWP_KICK_TIME < AWP_CYCLE_TIME, "Kick: no offset at 1.449 s and 1.45 s (the follow-up shot is not moved), and the kick ends before the bolt" );
 }
 
+// P14l: the XM1014 profile (Fixed, cone 0.0725 in every tier, default sustained-fire rule)
+static void TestXM1014Profile( void )
+{
+	const Profile *x = GetProfile( WEAPON_XM1014 );
+	Check( x && x->kind == ProfileKind::Fixed && !strcmp( x->csName, "XM1014" ), "GetProfile 25 -> the XM1014, Fixed archetype" );
+	if( !x )
+		return;
+	const float c = 0.0725f;
+	const Tier &p = x->primary, &sc = x->secondary;
+	Check( Near( p.stand, c, 1e-6f ) && Near( p.duck, c * 0.5f, 1e-6f ) && Near( p.move, c * 1.5f, 1e-6f ) && Near( p.air, c * 2.0f, 1e-6f ), "XM1014 primary tiers: stand 0.0725, duck x0.5, move x1.5, air x2" );
+	Check( Near( sc.stand, p.stand, 1e-6f ) && Near( sc.air, p.air, 1e-6f ), "XM1014 secondary = primary" );
+	const Sustained s = SustainedFor( WEAPON_XM1014 );
+	Check( Near( s.minAccuracy, 70.0f ) && Near( s.drop, 1.0f ) && Near( s.stableTime, 1.5f ), "XM1014 sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no SustainedFor row" );
+	const Movement WALK = { true, false, 0.0f };
+	State st; ResetState( *x, st );
+	Check( Near( NextSpread( *x, FireMode::Primary, st, WALK ), c, 1e-6f ), "XM1014 spread standing still: 0.0725" );
+}
+
 // P12d: the M3 profile (the P10a shotgun numbers, now a real weapon)
 static void TestM3Profile( void )
 {
@@ -1345,7 +1365,7 @@ static void TestCrosshairParams( void )
 			fixedOnly = fixedOnly && p->kind == ProfileKind::Fixed;
 		}
 	}
-	Check( fixedOnly && ranges == 1, "every Range crosshair profile (ids 0..31) is Fixed kind; only the M3 uses it" );
+	Check( fixedOnly && ranges == 2, "every Range crosshair profile (ids 0..31) is Fixed kind; only the M3 and the XM1014 (P14l) use it" );
 	const Movement WALK = { true, false, 125.0f };
 	const float stand = TierBase( *m3, FireMode::Primary, STILL );
 	Check( Near( TierBase( *m3, FireMode::Primary, AIR ) / stand, 2.0f, 1e-4f ) && Near( TierBase( *m3, FireMode::Primary, RUN ) / stand, 1.5f, 1e-4f )
@@ -1540,6 +1560,7 @@ static void AccuracySelfTest_f( void )
 	TestAWPHolster();
 	TestAWPKick();
 	TestM3Profile();
+	TestXM1014Profile();
 	TestCrosshairParams();
 	TestRifleKind();
 	TestAugA2Profile();

@@ -75,6 +75,7 @@ typedef	enum
 	BULLET_PLAYER_46X30_MP7, // HK MP7 (P13b): CS MP5 Navy damage 26
 	BULLET_PLAYER_57MM, // FN P90 (P13c): CS P90 damage 21
 	BULLET_PLAYER_762NATO_DRAGUNOV, // Dragunov (P13d): CS G3SG1 damage 80
+	BULLET_PLAYER_12GAUGE_XM1014, // XM1014 (P14l): M3 pellet curve, 12 per pellet
 } Bullet;
 
 typedef struct

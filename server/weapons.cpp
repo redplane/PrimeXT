@@ -381,6 +381,8 @@ void W_Precache(void)
 	// Tactical Force (P13d): the Dragunov and its 7.62 NATO ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_dragunov" );
 	UTIL_PrecacheOther( "ammo_762nato" );
+	// Tactical Force (P14l): the XM1014 (shares the 12-gauge ammo)
+	UTIL_PrecacheOtherWeapon( "weapon_xm1014" );
 #ifdef TF_DEV_TESTS
 	UTIL_PrecacheOtherWeapon( "weapon_tf_devprimary" );	// P11d: dev-only dummy primary (never in a release build)
 #endif

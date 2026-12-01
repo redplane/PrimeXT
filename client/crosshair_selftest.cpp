@@ -19,6 +19,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/hk_usp.h"
 #include "weapons/awp.h"
 #include "weapons/m3.h"
+#include "weapons/xm1014.h"
+#include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
@@ -984,6 +986,20 @@ static void TestHostileRange( void )
 	Check( FrameIsValid( o, 1920, 1200 ), "a NaN gap model falls back to Spread and the frame is valid" );
 }
 
+// P14l: the XM1014 uses the M3 range rule (rest = pellet spread at 10 m, a shot opens it to the spread at 60 m) with its own cone 0.0725
+static void TestXM1014Crosshair( void )
+{
+	const tf_accuracy::Profile *p = tf_accuracy::GetProfile( WEAPON_XM1014 );
+	const tf_accuracy::CrosshairParams g = p ? p->crosshair : tf_accuracy::CrosshairParams{};
+	Check( p && g.gap == tf_accuracy::CrosshairGap::Range && Near( g.restRange, 10.0f * 39.37f, 1e-3f ) && Near( g.shotRange, 60.0f * 39.37f, 1e-3f )
+		&& Near( g.anchorGap, 4.0f ) && Near( g.maxGap, 48.0f ), "XM1014 crosshair: the Range rule with rest 10 m, shot 60 m, anchor 4, max 48" );
+	const tf_accuracy::CrosshairParams o = SanitizeGapModel( g );
+	Check( o.gap == tf_accuracy::CrosshairGap::Range && Near( o.restRange, g.restRange, 1e-3f ) && Near( o.shotRange, g.shotRange, 1e-3f ), "SanitizeGapModel: the XM1014 parameters pass unchanged" );
+	FireSim sim;
+	SimInit( sim, WEAPON_XM1014, 0, 1920, 1200, 130.0f, 0.0f );
+	Check( sim.p && sim.p == p && Near( tf_accuracy::TierBase( *p, tf_accuracy::FireMode::Primary, STILL ), 0.0725f, 1e-6f ), "XM1014 crosshair: the simulation uses the XM1014 profile, cone 0.0725 standing" );
+}
+
 static void Crosshair_SelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1012,6 +1028,7 @@ static void Crosshair_SelfTest_f( void )
 	TestStepFrameRange();
 	TestSpreadModelUnchanged();
 	TestFiringM3Range();
+	TestXM1014Crosshair();
 	TestHostileRange();
 	gEngfuncs.Con_Printf( "tf_crosshair_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
