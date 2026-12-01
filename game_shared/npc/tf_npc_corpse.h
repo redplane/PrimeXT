@@ -31,6 +31,35 @@ inline float CorpseRemoveAt( float animEndTime, float seconds )
 	return s > 0.0f ? animEndTime + s : -1.0f;
 }
 
+// P14o: a dead human NPC ends on the floor under it (never hanging, never sunk). gap = origin height above the floor straight below it.
+constexpr float kCorpseGroundTol = 0.5f;
+constexpr float kCorpseFallAccel = 800.0f;	// u/s^2 of the fall of a body that hangs on a box edge
+constexpr float kCorpseMaxDrop = 2048.0f;
+
+inline bool CorpseGrounded( float gap )
+{
+	return gap == gap && gap >= -kCorpseGroundTol && gap <= kCorpseGroundTol;
+}
+
+// One step of the fall: the distance to move DOWN this frame (negative: raise a sunk body at once). speed is the fall speed (u/s), kept between calls.
+// Grounded or non-finite input -> 0 and speed 0. Never moves further than the gap.
+inline float CorpseFallStep( float gap, float &speed, float dt )
+{
+	if( !( gap == gap ) || !( dt == dt ) || CorpseGrounded( gap ) || dt <= 0.0f )
+	{
+		speed = 0.0f;
+		return 0.0f;
+	}
+	if( gap < 0.0f )
+	{
+		speed = 0.0f;
+		return gap;
+	}
+	speed += kCorpseFallAccel * dt;
+	const float step = speed * dt;
+	return step < gap ? step : gap;
+}
+
 // The failsafe starts the count when the animation did not end in time.
 inline bool CorpseFailsafeDue( float now, float failsafeAt, bool armed )
 {

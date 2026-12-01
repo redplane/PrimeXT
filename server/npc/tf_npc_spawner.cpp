@@ -41,6 +41,7 @@ static cvar_t tf_npc_show_mission = { "tf_npc_show_mission", "0", FCVAR_SERVER }
 static cvar_t tf_npc_run_rate_min = { "tf_npc_run_rate_min", "", FCVAR_SERVER };	// P14n, test build only: overrides the type row's run floor when set (empty = the row)
 static cvar_t tf_npc_fire_legs = { "tf_npc_fire_legs", "", FCVAR_SERVER };		// P14n, test build only: overrides the legs sequence (a name, or "none"; empty = the row)
 static cvar_t tf_npc_force_pitch = { "tf_npc_force_pitch", "", FCVAR_SERVER };	// P14n, test build only: forces the aim pitch of every NPC (degrees, + = down; empty = the enemy)
+static cvar_t tf_npc_corpse_ground = { "tf_npc_corpse_ground", "1", FCVAR_SERVER };	// P14o, test build only: 0 = the old behaviour (before / after evidence)
 static cvar_t tf_dev_npc_head = { "tf_dev_npc_head", "-1", FCVAR_SERVER };	// test build only (P14j)
 static cvar_t tf_npc_patrol_run = { "tf_npc_patrol_run", "0", FCVAR_SERVER };	// test build only
 static cvar_t tf_npc_attack = { "tf_npc_attack", "1", FCVAR_SERVER };	// P14d: test build only; 0 = the NPCs patrol and never fire
@@ -222,6 +223,7 @@ unsigned int TestMission( void )
 	if( !( v == v ) || v < 0.0f ) return 0;
 	return (unsigned int)v & tf_npc_mission::kKnown;
 }
+bool CorpseGroundEnabled( void ) { return !tf_build::kTestBuild || tf_npc_corpse_ground.value != 0.0f; }
 bool ForcedPitch( float &out )
 {
 	if( !tf_build::kTestBuild || !tf_npc_force_pitch.string || !*tf_npc_force_pitch.string ) return false;
@@ -403,6 +405,22 @@ void Spawn_f( void )
 		CNpcHuman *npc = tf_npc_spawner::SpawnAt( "blackops", feet, ang, code, team, minAcc, maxAcc, reserve, mission );
 		(void)npc;
 	}
+}
+
+// tf_npc_setpos x y z: every living NPC is moved there (origin only: FL_ONGROUND stays, so the box hangs where a real one would)
+void SetPos_f( void )
+{
+	if( CMD_ARGC() < 4 ) { ALERT( at_console, "usage: tf_npc_setpos x y z\n" ); return; }
+	const Vector p( (float)atof( CMD_ARGV( 1 )), (float)atof( CMD_ARGV( 2 )), (float)atof( CMD_ARGV( 3 )));
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != nullptr )
+		if( e->pev->deadflag == DEAD_NO )
+		{
+			UTIL_SetOrigin( e, p );
+			e->pev->velocity = g_vecZero;
+			if( CMD_ARGC() > 4 && !strcmp( CMD_ARGV( 4 ), "air" ))
+				e->pev->flags &= ~FL_ONGROUND;
+		}
 }
 
 void KillAll_f( void )
@@ -695,12 +713,14 @@ void tf_npc_spawner::RegisterCvars( void )
 	CVAR_REGISTER( &tf_npc_run_rate_min );
 	CVAR_REGISTER( &tf_npc_fire_legs );
 	CVAR_REGISTER( &tf_npc_force_pitch );
+	CVAR_REGISTER( &tf_npc_corpse_ground );
 	CVAR_REGISTER( &tf_npc_attack );
 	CVAR_REGISTER( &tf_npc_patrol_run );
 	CVAR_REGISTER( &tf_dev_npc_head );
 	CVAR_REGISTER( &tf_npc_show_mission );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_spawn", Spawn_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_killall", KillAll_f );
+	g_engfuncs.pfnAddServerCommand( "tf_npc_setpos", SetPos_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_info", Info_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_goto", Goto_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_mission", Mission_f );

@@ -59,6 +59,7 @@ public:
 
 protected:
 	void ArmCorpseTimer( float animEndTime );
+	void SettleCorpse( bool instant, float dt );	// P14o: lower (or raise) a dead body onto the floor under it; instant = the final settle at the end of the death animation
 
 	int m_iTfTeam = TF_NPC_NO_TEAM;
 	int m_bTfTeamSet = 0;
@@ -75,6 +76,9 @@ protected:
 	// P14h corpse: 0 = alive or gibbed, 1 = dead, waiting for the end of the death animation (failsafe pending), 2 = decided (a removal time, or kept).
 	// Plain states, because FIELD_TIME values are shifted on a load and so cannot hold a 0 or -1 marker.
 	int m_iTfCorpse = 0;
+	int m_bTfSettled = 0;			// P14o: the final settle ran
+	float m_flTfFallSpeed = 0.0f;
+	float m_flTfLastDeadThink = 0.0f;
 	float m_flTfCorpseFailsafeAt = 0.0f;	// FIELD_TIME, valid in state 1
 	float m_flTfCorpseStart = 0.0f;	// FIELD_TIME, the end of the death animation (state 2)
 	float m_flTfCorpseRemoveAt = 0.0f;	// FIELD_TIME, the removal time (state 2; 0 when the corpse is kept)
