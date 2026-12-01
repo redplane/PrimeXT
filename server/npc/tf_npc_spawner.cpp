@@ -38,6 +38,7 @@ static cvar_t tf_npc_break_max_health = { "tf_npc_break_max_health", "300", FCVA
 static cvar_t tf_npc_break_giveup = { "tf_npc_break_giveup", "15", FCVAR_SERVER };
 static cvar_t tf_npc_corpse_time = { "tf_npc_corpse_time", "15", FCVAR_SERVER };	// P14h: seconds from the end of the death animation to the removal of the corpse, 0 = keep (both builds)
 static cvar_t tf_npc_show_mission = { "tf_npc_show_mission", "0", FCVAR_SERVER };	// test build only
+static cvar_t tf_dev_npc_head = { "tf_dev_npc_head", "-1", FCVAR_SERVER };	// test build only (P14j)
 static cvar_t tf_npc_patrol_run = { "tf_npc_patrol_run", "0", FCVAR_SERVER };	// test build only
 static cvar_t tf_npc_attack = { "tf_npc_attack", "1", FCVAR_SERVER };	// P14d: test build only; 0 = the NPCs patrol and never fire
 
@@ -209,6 +210,7 @@ namespace tf_npc_spawner
 {
 bool Enabled( void ) { return tf_npc_cvar.value != 0.0f; }
 int DebugLevel( void ) { return tf_build::DebugLevel( &tf_npc_debug ); }
+int ForcedHead( void ) { return tf_build::kTestBuild ? (int)tf_dev_npc_head.value : -1; }
 bool PatrolRun( void ) { return tf_build::kTestBuild && tf_npc_patrol_run.value != 0.0f; }
 bool AttackEnabled( void ) { return !tf_build::kTestBuild || tf_npc_attack.value != 0.0f; }
 unsigned int TestMission( void )
@@ -667,6 +669,7 @@ void tf_npc_spawner::RegisterCvars( void )
 	CVAR_REGISTER( &tf_npc_debug );
 	CVAR_REGISTER( &tf_npc_attack );
 	CVAR_REGISTER( &tf_npc_patrol_run );
+	CVAR_REGISTER( &tf_dev_npc_head );
 	CVAR_REGISTER( &tf_npc_show_mission );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_spawn", Spawn_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_killall", KillAll_f );

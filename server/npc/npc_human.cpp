@@ -478,6 +478,8 @@ void CNpcHuman::Spawn( void )
 	// bare hands: the weapons body group blank; a random head
 	SetBodygroup( t.weaponsBodygroup, t.weaponsBlankValue );
 	m_iTfHead = t.headCount > 0 ? RANDOM_LONG( 0, t.headCount - 1 ) : 0;
+	if( t.headCount > 0 && tf_npc_spawner::ForcedHead() >= 0 )
+		m_iTfHead = tf_npc_spawner::ForcedHead() % t.headCount; // P14j test build: reproducible head
 	SetBodygroup( t.headBodygroup, m_iTfHead );
 
 	MonsterInit();

@@ -90,7 +90,7 @@ void main( void )
 	vec_TexDiffuse = var_TexDiffuse;
 #endif
 	albedo = colormap2D( u_ColorMap, vec_TexDiffuse );
-#if !defined( ALPHA_BLENDING )
+#if !defined( ALPHA_BLENDING ) && !defined( ADDITIVE_BLENDING )
 	albedo.a = AlphaRescaling( u_ColorMap, vec_TexDiffuse, albedo.a );
 #endif
 #if defined( ALPHA_TO_COVERAGE )
@@ -105,7 +105,7 @@ void main( void )
 	// kRenderTransColor support
 	result.rgb *= u_RenderColor.rgb;
 
-#if !defined( ALPHA_BLENDING )
+#if !defined( ALPHA_BLENDING ) && !defined( ADDITIVE_BLENDING )
 	result.a *= u_RenderColor.a;
 #endif
 
@@ -221,6 +221,11 @@ lighting.diffuse += var_AmbientLight;
 
 #if defined( APPLY_FOG_EXP )
 	result.rgb = CalculateFog(result.rgb, u_FogParams, gl_FragCoord.z / gl_FragCoord.w);
+#endif
+#if defined( ADDITIVE_BLENDING )
+	// P14j: additive (GL_ONE, GL_ONE): entity renderamt scales the colour, alpha is not used
+	result.rgb *= u_RenderColor.a;
+	result.a = 1.0;
 #endif
 	// compute final color
 	gl_FragColor = result;

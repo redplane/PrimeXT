@@ -30,6 +30,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #ifdef TF_DEV_TESTS
 extern void TF_Scope_RegisterSelfTest( void );
+extern void TF_StudioBlend_RegisterSelfTest( void );
 #endif
 
 namespace
@@ -239,6 +240,7 @@ int CHudSniperScope::Init( void )
 #ifdef TF_DEV_TESTS
 	g_s.cDevBlur = CVAR_REGISTER( "tf_dev_scope_blur", "-1", FCVAR_CLIENTDLL );
 	TF_Scope_RegisterSelfTest();
+	TF_StudioBlend_RegisterSelfTest();
 #endif
 	m_iFlags |= HUD_ACTIVE;
 	gHUD.AddHudElem( this );
