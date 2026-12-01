@@ -770,6 +770,10 @@ The Black Ops NPC fights with its one gun. No melee and no grenade: `CheckRangeA
 - **Ammunition (`reserve_ammo`, -1 = unlimited, the default).** A reload takes `min( clip size - loaded, reserve )`, lasts the weapon's reload time, plays the model's reload sequence and resets the accuracy state like a
   player's reload; the P11f chambered round is ignored for NPCs. It reloads when the magazine is empty, or when it has seen no enemy for 3 s and the magazine is below half. With a limited reserve that runs dry it makes no
   more enemies (`IRelationship` returns R_NO), searches and goes back to patrol; it can still be shot. The weapon it drops holds the magazine only, never the reserve.
-- **Build split (P14e).** Both builds: all of the above and `tf_npc_reaction`. Test build only: `tf_npc_attack` (0 = the NPCs patrol and never fire; always on in the real game), `tf_npc_debug 1` adds the `TFNPC enemy`,
+- **Animation while it fights.** The aiming pose is the first frame of the model's shooting sequence (`standing_mp5` / `standing_m40a1`, crouched for the sniper), held frozen while it settles; during a burst the (looping)
+  shooting sequence plays. Walk / run / idle / turn / reload / death use the model activities, which resolve to the same sequences as the by-name table (`Walk_Fixed` 0, `Run_New` 1, `idle1` 7: `TFNPC seqmap`, debug 3);
+  the playback rate is the wanted speed over the sequence ground speed (walk 2.85, run 0.41). Test aids: `tf_npc_attack 0` (no enemies: they only patrol) and `tf_npc_patrol_run 1` (patrol and investigate at the run speed),
+  `tf_npc_debug 3` logs `TFNPC anim` (activity, sequence, frame, framerate, ground speed) every 0.2 s.
+- **Build split (P14e).** Both builds: all of the above and `tf_npc_reaction`. Test build only: `tf_npc_attack` (0 = the NPCs patrol and never fire; always on in the real game), `tf_npc_patrol_run`, `tf_npc_debug 1` adds the `TFNPC enemy`,
   `TFNPC sched`, `TFNPC shot` and `TFNPC reload` lines (`tf_npc_debug 2` adds `TFNPC line blocked` and `TFNPC no attack`), `tf_npc_spawn` takes `team=<n> min=<percent> max=<percent> reserve=<n> dist=<u>`, and the
   client `tf_npc_selftest` groups for the weapon rows, combat styles, teams, aim, reserve, sustained fire and the type row.

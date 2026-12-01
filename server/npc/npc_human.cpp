@@ -320,6 +320,20 @@ void CNpcHuman::Spawn( void )
 		m_flDistTooFar = ( style.sightRange > style.engageRange ? style.sightRange : style.engageRange ) + 64.0f;
 	}
 
+	if( !FBitSet( pev->flags, FL_KILLME ) && tf_npc_spawner::DebugLevel() >= 3 )
+	{
+		// which model sequence each activity and each by-name animation resolves to (debug 3)
+		ALERT( at_console, "TFNPC seqmap act: idle=%d walk=%d run=%d turnL=%d turnR=%d die=%d range1=%d reload=%d | by name:", LookupActivity( ACT_IDLE ), LookupActivity( ACT_WALK ), LookupActivity( ACT_RUN ),
+			LookupActivity( ACT_TURN_LEFT ), LookupActivity( ACT_TURN_RIGHT ), LookupActivity( ACT_DIESIMPLE ), LookupActivity( ACT_RANGE_ATTACK1 ), LookupActivity( ACT_RELOAD ));
+		for( int pose = 0; pose < (int)tf_npc::WeaponPose::Count; pose++ )
+			for( int a = 0; a < (int)tf_npc::AnimAction::Count; a++ )
+			{
+				const char *nm = tf_npc::AnimName( t, (tf_npc::WeaponPose)pose, (tf_npc::AnimAction)a, 0 );
+				ALERT( at_console, " %s=%d", nm ? nm : "-", nm ? LookupSequence( nm ) : -1 );
+			}
+		ALERT( at_console, "\n" );
+	}
+
 	if( !FBitSet( pev->flags, FL_KILLME ))
 	{
 		char abil[64];
@@ -661,6 +675,8 @@ void CNpcHuman::StartTask( Task_t *pTask )
 		const tf_npc_weapon::CombatStyle &style = Style();
 		m_iTfBurstLeft = RANDOM_LONG( style.burstMin, style.burstMax );
 		if( m_iTfBurstLeft < 1 ) m_iTfBurstLeft = 1;
+		pev->animtime = gpGlobals->time;	// the shooting sequence plays (it loops) for the length of the burst, instead of the frozen aiming pose
+		pev->framerate = 1.0f;
 		break;
 	}
 	case TASK_TF_RELOAD:
@@ -689,6 +705,11 @@ void CNpcHuman::StartTask( Task_t *pTask )
 		m_vecLastPosition = m_vecTfInvestigate;
 		m_bTfInvestigate = 0;
 		TaskComplete();
+		break;
+	case TASK_WALK_PATH:
+		BaseClass::StartTask( pTask );
+		if( tf_npc_spawner::PatrolRun() && LookupActivity( ACT_RUN ) >= 0 )
+			m_movementActivity = ACT_RUN;		// test build: watch the run animation without an enemy
 		break;
 	case TASK_TF_PICK_PATROL_GOAL:
 	{
@@ -881,11 +902,11 @@ void CNpcHuman::PlayPose( tf_npc::AnimAction action, Activity act, bool hold )
 	if( pev->sequence != seq || !hold )
 	{
 		pev->sequence = seq;
-		pev->frame = 0;
 		ResetSequenceInfo();
 		SetYawSpeed();
 	}
 	m_Activity = m_IdealActivity = act;
+	pev->frame = 0;					// the aiming pose is the first frame of the shooting sequence (held until a shot plays it)
 	pev->framerate = hold ? 0.0f : 1.0f;
 }
 
@@ -1016,6 +1037,13 @@ void CNpcHuman::PrescheduleThink( void )
 		m_flTfSpeed = moved.Length() / dt;
 	}
 	m_vecTfLastOrigin = GetAbsOrigin();
+
+	if( tf_npc_spawner::DebugLevel() >= 3 && now >= m_flTfAnimLog )
+	{
+		m_flTfAnimLog = now + 0.2f;
+		ALERT( at_console, "TFNPC anim idx=%d act=%d ideal=%d seq=%d frame=%.1f framerate=%.2f groundspeed=%.1f speed=%.0f loops=%d\n", entindex(), (int)m_Activity, (int)m_IdealActivity,
+			pev->sequence, pev->frame, pev->framerate, m_flGroundSpeed, m_flTfSpeed, m_fSequenceLoops ? 1 : 0 );
+	}
 
 	if( now - m_flTfLastShotTime > 0.15f )
 		pev->effects &= ~EF_MUZZLEFLASH;			// the muzzle light is one flash per shot

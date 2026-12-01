@@ -23,6 +23,7 @@ static cvar_t tf_npc_test_count = { "tf_npc_test_count", "4", FCVAR_SERVER };
 static cvar_t tf_npc_test_respawn = { "tf_npc_test_respawn", "0", FCVAR_SERVER };
 static cvar_t tf_npc_debug = { "tf_npc_debug", "0", FCVAR_SERVER };
 static cvar_t tf_npc_reaction = { "tf_npc_reaction", "1", FCVAR_SERVER };	// P14d: scale of the NPC reaction times (both builds)
+static cvar_t tf_npc_patrol_run = { "tf_npc_patrol_run", "0", FCVAR_SERVER };	// test build only
 static cvar_t tf_npc_attack = { "tf_npc_attack", "1", FCVAR_SERVER };	// P14d: test build only; 0 = the NPCs patrol and never fire
 
 namespace
@@ -193,6 +194,7 @@ namespace tf_npc_spawner
 {
 bool Enabled( void ) { return tf_npc_cvar.value != 0.0f; }
 int DebugLevel( void ) { return tf_build::DebugLevel( &tf_npc_debug ); }
+bool PatrolRun( void ) { return tf_build::kTestBuild && tf_npc_patrol_run.value != 0.0f; }
 bool AttackEnabled( void ) { return !tf_build::kTestBuild || tf_npc_attack.value != 0.0f; }
 float ReactionScale( void )
 {
@@ -393,6 +395,7 @@ void tf_npc_spawner::RegisterCvars( void )
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER( &tf_npc_debug );
 	CVAR_REGISTER( &tf_npc_attack );
+	CVAR_REGISTER( &tf_npc_patrol_run );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_spawn", Spawn_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_killall", KillAll_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_info", Info_f );
