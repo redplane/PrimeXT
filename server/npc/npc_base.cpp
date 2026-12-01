@@ -10,9 +10,27 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/tf_npc_spawner.h"
 #include "npc/tf_npc_team.h"
 #include "npc/tf_npc_corpse.h"
+#include "weapons/tf_ballistics.h"
+#include "weapons.h"
+#include "player.h"
+#include "decals.h"
 #include <stdlib.h>
 
 BEGIN_DATADESC( CNpcBase )
+	// P14q: the shared fields moved from CNpcHuman (the same names; an old save keeps them in the CNpcHuman block, see Restore)
+	DEFINE_FIELD( m_ability, FIELD_INTEGER ),
+	DEFINE_FIELD( m_flNextFlinch, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfLastSeen, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfLastThink, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfLookNext, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfSpeed, FIELD_FLOAT ),
+	DEFINE_FIELD( m_bTfInvestigate, FIELD_INTEGER ),
+	DEFINE_FIELD( m_vecTfInvestigate, FIELD_POSITION_VECTOR ),
+	DEFINE_FIELD( m_vecTfLastOrigin, FIELD_POSITION_VECTOR ),
+	DEFINE_FIELD( m_hTfHuntTarget, FIELD_EHANDLE ),
+	DEFINE_FIELD( m_flTfHuntUntil, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfHuntNone, FIELD_TIME ),
+	DEFINE_FIELD( m_flTfHuntReplanAt, FIELD_TIME ),
 	DEFINE_FIELD( m_iTfTeam, FIELD_INTEGER ),
 	DEFINE_FIELD( m_bTfTeamSet, FIELD_INTEGER ),
 	DEFINE_FIELD( m_iTfMission, FIELD_INTEGER ),
@@ -77,6 +95,15 @@ void CNpcBase::KeyValue( KeyValueData *pkvd )
 		SetHuntAfter( (float)atof( pkvd->szValue ));
 		pkvd->fHandled = TRUE;
 	}
+	else if( FStrEq( pkvd->szKeyName, "ability" ))
+	{
+		const unsigned long v = strtoul( pkvd->szValue, nullptr, 0 );
+		if( v == 0 || v > 0x7Ful )
+			ALERT( at_console, "TFNPC keyvalue ability=%s invalid, using the type default\n", pkvd->szValue );
+		else
+			m_ability = (tf_nav::AbilityMask)v;
+		pkvd->fHandled = TRUE;
+	}
 	else
 		BaseClass::KeyValue( pkvd );
 }
@@ -110,11 +137,53 @@ BOOL CNpcBase::TF_MonsterAllowed( void )
 	return tf_npc_spawner::Enabled() ? TRUE : FALSE;
 }
 
+// P14q: a save made before this task keeps the ability mask in the CNpcHuman block, which this class does not read: the type default stands in
+int CNpcBase::Restore( CRestore &restore )
+{
+	const int ok = BaseClass::Restore( restore );
+	if( ok && m_ability == 0 )
+		m_ability = DefaultAbilities();
+	return ok;
+}
+
+//=========================================================
+// Damage: the player hit-group multipliers (P14c Q9)
+//=========================================================
+void CNpcBase::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType )
+{
+	if( !pev->takedamage )
+		return;
+	m_LastHitGroup = ptr->iHitgroup;
+	flDamage *= tf_ballistics::PlayerHitgroupMultiplier( ptr->iHitgroup );
+	SpawnBlood( ptr->vecEndPos, BloodColor(), flDamage );
+	TraceBleed( flDamage, vecDir, ptr, bitsDamageType );
+	AddMultiDamage( pevAttacker, this, flDamage, bitsDamageType );
+}
+
+int CNpcBase::TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
+{
+	const int took = BaseClass::TakeDamage( pevInflictor, pevAttacker, flDamage, bitsDamageType );
+	if( took )
+		NoteContact();		// P14f: damage taken
+	if( took && pev->deadflag == DEAD_NO && m_hEnemy == nullptr && !FNullEnt( pevAttacker ) && ( pevAttacker->flags & ( FL_CLIENT | FL_MONSTER )))
+	{
+		CBaseEntity *pAttacker = CBaseEntity::Instance( pevAttacker );
+		if( pAttacker && IRelationship( pAttacker ) == R_HT )
+		{
+			m_vecTfInvestigate = m_vecEnemyLKP;		// hurt by someone it has not seen: look in the direction of the hit
+			m_bTfInvestigate = 1;
+		}
+	}
+	return took;
+}
+
 //=========================================================
 // P14h: corpse removal
 //=========================================================
 void CNpcBase::Killed( entvars_t *pevAttacker, int iGib )
 {
+	if( !HasMemory( bits_MEMORY_KILLED ))
+		m_navFollower.Clear();		// P14q: every type stops following its path when it dies (CNpcHuman did it after dropping the weapon)
 	const bool first = !HasMemory( bits_MEMORY_KILLED );
 	const bool gibbed = first && ShouldGibMonster( iGib );
 	BaseClass::Killed( pevAttacker, iGib );
@@ -124,16 +193,6 @@ void CNpcBase::Killed( entvars_t *pevAttacker, int iGib )
 		m_iTfCorpse = 1;
 		m_flTfCorpseFailsafeAt = gpGlobals->time + tf_npc::kCorpseFailsafe;
 	}
-}
-
-void CNpcBase::RunTask( Task_t *pTask )
-{
-	BaseClass::RunTask( pTask );
-	// TASK_DIE sets DEAD_DEAD and clears the think when the death animation ends: the count starts here
-	if( pTask->iTask == TASK_DIE && pev->deadflag == DEAD_DEAD && !m_bTfSettled )
-		SettleCorpse( true, 0.0f );		// P14o: the body ends on the floor, standing or crouched, whatever the hull rested on
-	if( pTask->iTask == TASK_DIE && pev->deadflag == DEAD_DEAD && m_iTfCorpse == 1 )
-		ArmCorpseTimer( gpGlobals->time );
 }
 
 void CNpcBase::MonsterThink( void )
