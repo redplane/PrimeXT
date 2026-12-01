@@ -27,7 +27,7 @@ class ShotScan
 {
 public:
 	// No-op when tf_item_push is 0. Collects the pushable items once per call.
-	void Begin( CBasePlayer *shooter );
+	void Begin( CBaseEntity *shooter );
 	// One pellet: the nearest item whose shot box the segment start..traceEnd enters. dir is the unit shot direction.
 	void TestPellet( const Vector &start, const Vector &traceEnd, const Vector &dir, int bulletType, int legacyDamage );
 	// One push per item hit, then sound, sparks, log.
@@ -39,7 +39,7 @@ private:
 	tf_item_push::ShotAccumulator m_acc;
 	Vector m_firstHit[tf_item_push::kMaxItemsPerShot];
 	bool m_enabled = false;
-	CBasePlayer *m_shooter = NULL;
+	CBaseEntity *m_shooter = NULL;
 };
 
 // Applies one resolved push to an item (also used by the dev command).

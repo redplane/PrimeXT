@@ -22,6 +22,8 @@ static cvar_t tf_npc_cvar = { "tf_npc", "1", FCVAR_SERVER };
 static cvar_t tf_npc_test_count = { "tf_npc_test_count", "4", FCVAR_SERVER };
 static cvar_t tf_npc_test_respawn = { "tf_npc_test_respawn", "0", FCVAR_SERVER };
 static cvar_t tf_npc_debug = { "tf_npc_debug", "0", FCVAR_SERVER };
+static cvar_t tf_npc_reaction = { "tf_npc_reaction", "1", FCVAR_SERVER };	// P14d: scale of the NPC reaction times (both builds)
+static cvar_t tf_npc_attack = { "tf_npc_attack", "1", FCVAR_SERVER };	// P14d: test build only; 0 = the NPCs patrol and never fire
 
 namespace
 {
@@ -191,8 +193,15 @@ namespace tf_npc_spawner
 {
 bool Enabled( void ) { return tf_npc_cvar.value != 0.0f; }
 int DebugLevel( void ) { return tf_build::DebugLevel( &tf_npc_debug ); }
+bool AttackEnabled( void ) { return !tf_build::kTestBuild || tf_npc_attack.value != 0.0f; }
+float ReactionScale( void )
+{
+	const float v = tf_npc_reaction.value;
+	if( !( v == v ) ) return 1.0f;
+	return v < 0.25f ? 0.25f : ( v > 4.0f ? 4.0f : v );
+}
 
-CNpcHuman *SpawnAt( const char *typeCode, const Vector &feet, const Vector &angles, const char *weaponCode )
+CNpcHuman *SpawnAt( const char *typeCode, const Vector &feet, const Vector &angles, const char *weaponCode, int team, float minAcc, float maxAcc, int reserve )
 {
 	const tf_npc::NpcType *t = tf_npc::FindType( typeCode );
 	if( !t )
@@ -230,6 +239,12 @@ CNpcHuman *SpawnAt( const char *typeCode, const Vector &feet, const Vector &angl
 	npc->SetAbsOrigin( feet );
 	npc->SetAbsAngles( Vector( 0, angles.y, 0 ));
 	npc->ForceWeapon( forced );
+	if( team > -2 )
+		npc->SetTeam( team );
+	if( minAcc >= 0.0f || maxAcc >= 0.0f )
+		npc->SetAccuracyRange( minAcc >= 0.0f ? minAcc : t->minAccuracy, maxAcc >= 0.0f ? maxAcc : t->maxAccuracy );
+	if( reserve > -2 )
+		npc->SetReserveAmmo( reserve );
 	if( DispatchSpawn( npc->edict()) < 0 )
 		return nullptr;
 	return npc;
@@ -265,17 +280,25 @@ edict_t *HostEdict( void )
 	return ( !FNullEnt( e ) && ( e->v.flags & FL_CLIENT )) ? e : nullptr;
 }
 
-// tf_npc_spawn [count] [weapon-code] [side]: in front of the host (or on a spawn spot with no host)
+// tf_npc_spawn [count] [weapon-code] [side] [team=<n>] [min=<percent>] [max=<percent>] [reserve=<n>] [dist=<u>]: in front of the host (or on a spawn spot with no host)
 void Spawn_f( void )
 {
 	int count = 1;
 	bool side = false;		// "side": the NPC faces 90 degrees off the host, for a side view screenshot
 	const char *code = nullptr;
+	int team = -2, reserve = -2;		// -2 = the type row default
+	float minAcc = -1.0f, maxAcc = -1.0f;
+	float dist = -1.0f;		// dist=<u>: how far in front of the host (to the wall at most)
 	for( int i = 1; i < CMD_ARGC(); i++ )
 	{
 		const char *a = CMD_ARGV( i );
 		if( a && *a >= '0' && *a <= '9' ) count = atoi( a );
 		else if( a && !strcmp( a, "side" )) side = true;
+		else if( a && !strncmp( a, "team=", 5 )) team = atoi( a + 5 );
+		else if( a && !strncmp( a, "min=", 4 )) minAcc = (float)atof( a + 4 );
+		else if( a && !strncmp( a, "max=", 4 )) maxAcc = (float)atof( a + 4 );
+		else if( a && !strncmp( a, "reserve=", 8 )) reserve = atoi( a + 8 );
+		else if( a && !strncmp( a, "dist=", 5 )) dist = (float)atof( a + 5 );
 		else if( a && *a ) code = a;
 	}
 	count = count < 1 ? 1 : ( count > kMaxNpcs ? kMaxNpcs : count );
@@ -288,7 +311,7 @@ void Spawn_f( void )
 			UTIL_MakeVectors( host->v.v_angle );
 			const Vector eye = host->v.origin + host->v.view_ofs;
 			TraceResult tr;
-			UTIL_TraceLine( eye, eye + gpGlobals->v_forward * ( 120.0f + 40.0f * i ), ignore_monsters, host, &tr );
+			UTIL_TraceLine( eye, eye + gpGlobals->v_forward * ( dist > 0.0f ? dist + 40.0f * i : 120.0f + 40.0f * i ), ignore_monsters, host, &tr );
 			feet = tr.vecEndPos - gpGlobals->v_forward * 20.0f;
 			feet.z = host->v.absmin.z + 1.0f;
 			ang = Vector( 0, host->v.v_angle.y + ( side ? 90.0f : 180.0f ), 0 );
@@ -303,7 +326,8 @@ void Spawn_f( void )
 			feet = FeetOf( spot->GetAbsOrigin());
 			ang = spot->GetAbsAngles();
 		}
-		tf_npc_spawner::SpawnAt( "blackops", feet, ang, code );
+		CNpcHuman *npc = tf_npc_spawner::SpawnAt( "blackops", feet, ang, code, team, minAcc, maxAcc, reserve );
+		(void)npc;
 	}
 }
 
@@ -365,8 +389,10 @@ void tf_npc_spawner::RegisterCvars( void )
 	CVAR_REGISTER( &tf_npc_cvar );
 	CVAR_REGISTER( &tf_npc_test_count );
 	CVAR_REGISTER( &tf_npc_test_respawn );
+	CVAR_REGISTER( &tf_npc_reaction );
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER( &tf_npc_debug );
+	CVAR_REGISTER( &tf_npc_attack );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_spawn", Spawn_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_killall", KillAll_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_info", Info_f );
