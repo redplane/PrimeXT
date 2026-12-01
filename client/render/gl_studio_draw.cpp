@@ -1183,6 +1183,18 @@ bool CStudioModelRenderer :: CheckBoneCache( float f )
 	cache->gaitsequence = e->curstate.gaitsequence;
 	cache->gaitframe = e->curstate.fuser1;
 
+	// P14r: a pose that includes a fading blend of the previous sequence depends on the time, not only on the cached values: a body drawn for the first time inside the 0.2 s blend
+	// (a corpse first seen after its death, frozen on its last frame) would keep the blend pose in the cache for ever (a standing body). Such a pose is never reused.
+	for( int i = 0; i < MAX_SEQBLENDS; i++ )
+	{
+		const mstudioblendseq_t &sb = inst->m_seqblend[i];
+		if( sb.blendtime && sb.blendtime + sb.fadeout > tr.time )
+		{
+			cache->frame = -1.0e9f;
+			break;
+		}
+	}
+
 	return false;
 }
 

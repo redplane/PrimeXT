@@ -557,6 +557,18 @@ The entity's studio model description indicated an event was
 fired during this frame, handle the event by it's tag ( e.g., muzzleflash, sound )
 =========================
 */
+// P14r: a muzzle flash of a drawn shooter that holds a weapon (a player or a player-model NPC, not the view model) comes from the muzzle of the weapon's p_ model
+// (attachment 0 of the p_ model on the hand bone, computed by the renderer when it merges the weapon bones), not from attachment 0 of the player model, which is the hand.
+static void TF_WeaponMuzzleOr( const cl_entity_t *entity, Vector &pos )
+{
+	if( entity == GET_VIEWMODEL() || !entity->curstate.weaponmodel )
+		return;
+	Vector m;
+	int age = -1;
+	if( R_StudioGetWeaponMuzzle( entity, m, age ) && age >= 0 && age <= 2 )
+		pos = m;
+}
+
 void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct cl_entity_s *entity )
 {
 	float	rnd2 = gEngfuncs.pfnRandomFloat( -0.03, 0.03 );
@@ -578,10 +590,11 @@ void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct
 	{
 	case 5001:
 		R_StudioAttachmentPosDir( entity, 0, &pos, &dir );
+		TF_WeaponMuzzleOr( entity, pos );
 		if( entity == GET_VIEWMODEL( ))
 			R_StudioViewModelTip( pos );	// P13t: the drawn barrel tip (some v_ models have attachment 0 elsewhere); the attachment stays the fallback
 		HUD_MuzzleFlash( entity, pos, dir, atoi( event->options), FlashWeaponId( entity ));
-		DlightFlash((float *)&entity->attachment[0], entity->index ); 		
+		DlightFlash( pos, entity->index ); 		
 		g_pParticles.GunSmoke(entity->attachment[0], 2);
 		break;
 	case 5007:		 		
@@ -593,6 +606,7 @@ void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct
 	case 5009: // custom shell ejection (P11h: dead code; if enabled, check the weapon's EjectsShells() first)
 		shell = gEngfuncs.pEventAPI->EV_FindModelIndex( event->options );
 		R_StudioAttachmentPosDir( entity, 2, &pos, &dir );
+		TF_WeaponMuzzleOr( entity, pos );
 		//EV_EjectBrass( pos, dir, 0, shell, TE_BOUNCE_SHELL );
 		break;
 	case 5010: // custom shell ejection, no velocity (P11h: dead code; if enabled, check EjectsShells() first)
@@ -602,6 +616,7 @@ void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct
 		break;
 	case 5011:
 		R_StudioAttachmentPosDir( entity, 1, &pos, &dir );
+		TF_WeaponMuzzleOr( entity, pos );
 		HUD_MuzzleFlash( entity, pos, dir, atoi( event->options), FlashWeaponId( entity ));
 		DlightFlash((float *)&entity->attachment[1], entity->index );
 		g_pParticles.GunSmoke(entity->attachment[1], 2);
@@ -614,6 +629,7 @@ void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct
 		break;
 	case 5031:
 		R_StudioAttachmentPosDir( entity, 3, &pos, &dir );
+		TF_WeaponMuzzleOr( entity, pos );
 		HUD_MuzzleFlash( entity, pos, dir, atoi( event->options), FlashWeaponId( entity ));
 		DlightFlash((float *)&entity->attachment[3], entity->index );
 		g_pParticles.GunSmoke(entity->attachment[3], 2);

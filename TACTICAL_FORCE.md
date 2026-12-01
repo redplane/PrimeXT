@@ -1007,7 +1007,10 @@ CBaseMonster
   The route window always starts at the follower's current node. The Black Ops keeps the stock monster walk.
 - **Corpse rest.** `CNpcBase::SettleCorpse` repeats the rest move (at most 4 passes) until no bone is below the surface under it; a Black Ops never needs a second pass (restafter 0).
 - **Muzzle flash of a player-model NPC.** The shoot sequences of the player model carry the 5001 event on frame 0, which the renderer's frame window never contains for a sequence first drawn after its start: for a non-player
-  entity with a centred hull `StudioClientEvents` fires the frame-0 event once per (re)start of a sequence.
+  entity with a centred hull `StudioClientEvents` fires the frame-0 event once per (re)start of a sequence. The flash is placed at the muzzle of the weapon's p_ model (`HUD_StudioEvent` uses
+  `R_StudioGetWeaponMuzzle` for a drawn shooter that holds a weapon; attachment 0 of `zombie.mdl` is the right hand) (tf-base-93).
+- **Bone cache and blends (tf-base-93).** `CheckBoneCache` never keeps a pose that includes a fading sequence blend: a body first drawn inside the 0.2 s blend and then frozen on its last frame (a corpse first seen after its
+  death) kept the blended pose in the cache and was drawn standing. Debug: `tf_npc_ground_debug 2` logs `TFNPCDRAW state` (sequence, frame, gait) next to the corpse line.
 - **Assets** (dev install only, never committed): `scripts\import-dev-assets.bat` brings `models/npc/zombie/zombie.mdl` and `sound/npc/zombie/*.wav` (13 ZP sounds, 8 knife sounds; env `TF_ZOMBIE_DIR`).
 - **Test build only:** `tf_npc_test_zombies <n>` (default 0: zombies the spawner adds after the Black Ops), `tf_npc_spawn type=<blackops|zombie|devplayer> [weapon-code] [mission=...]`, `tf_dev_npcplayer <fire|reload|crouch|stand> [index|all]`,
   `tf_dev_npc_crouch <0|1>`, `tf_npc_camside <dist> [eye height]`, `tf_npc_server_selftest` (the class tree); the client groups `TestNpcPlayerTypes`, `TestNpcPlayerAnim`, `TestNpcMelee`, `TestNpcFaction`, `TestMissionNames`.
