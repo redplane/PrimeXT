@@ -19,6 +19,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_build.h"
 #include "npc/tf_npc_ground_draw.h"
 #include "tf_npc_ground_draw.h"
+#include "gl_local.h"
+#include "gl_studio.h"
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
@@ -143,6 +145,40 @@ void TF_NpcGroundDraw_Apply( int type, struct cl_entity_s *ent, const char *mode
 		{
 			nextLog = now + 0.25f;
 			gEngfuncs.Con_Printf( "TFNPCDRAW idx=%d gap=%.1f offset=%.1f target=%.1f zspeed=%.0f gait=%d\n", ent->index, gap, s->offset, target, s->zSpeed, ent->curstate.gaitsequence );
+		}
+	}
+	if( tf_build::DebugLevel( g_pDebug ) >= 2 )
+	{
+		// P14o: the drawn body against the floor under it: the renderer's world bounds of this model instance (previous frame) after the snap, and a
+		// client trace-down under the body centre and under each corner of the bounds. clear = bounds min z - floor z (0 = touching).
+		static float nextLog2 = 0.0f;
+		if( now >= nextLog2 )
+		{
+			nextLog2 = now + 0.5f;
+			Vector b[2];
+			if( R_StudioGetBounds( ent, b ))
+			{
+				auto floorAt = []( float x, float y, float z ) -> float
+				{
+					pmtrace_t t;
+					float a[3] = { x, y, z + 24.0f }, e[3] = { x, y, z - 200.0f };
+					gEngfuncs.pEventAPI->EV_SetTraceHull( 2 );
+					gEngfuncs.pEventAPI->EV_PlayerTrace( a, e, PM_WORLD_ONLY, -1, &t );
+					return ( t.fraction < 1.0f && !t.startsolid ) ? t.endpos[2] : -99999.0f;
+				};
+				const float cx = ( b[0].x + b[1].x ) * 0.5f, cy = ( b[0].y + b[1].y ) * 0.5f;
+				const float fc = floorAt( cx, cy, b[0].z );
+				float worst = 99999.0f;
+				const float xs[2] = { b[0].x, b[1].x }, ys[2] = { b[0].y, b[1].y };
+				for( int i = 0; i < 2; i++ )
+					for( int j = 0; j < 2; j++ )
+					{
+						const float f = floorAt( xs[i], ys[j], b[0].z );
+						if( f > -99000.0f && b[0].z - f < worst ) worst = b[0].z - f;
+					}
+				gEngfuncs.Con_Printf( "TFNPCDRAW corpse idx=%d seq=%d originz=%.1f snap=%.1f boundsminz=%.1f boundsmaxz=%.1f size=%.0fx%.0f floorC=%.1f clearC=%.1f clearMinCorner=%.1f\n", ent->index, ent->curstate.sequence,
+					ent->origin[2], s->offset, b[0].z, b[1].z, b[1].x - b[0].x, b[1].y - b[0].y, fc, b[0].z - fc, worst );
+			}
 		}
 	}
 }

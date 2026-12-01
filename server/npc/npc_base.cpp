@@ -211,6 +211,21 @@ void CNpcBase::SettleCorpse( bool instant, float dt )
 		}
 		if( enabled )
 			pev->flags |= FL_ONGROUND;
+		float restBefore = 0.0f, restAfter = 0.0f, rdz = 0.0f;
+		if( enabled )
+		{
+			restBefore = BodyRestClearance();
+			if( restBefore < 9000.0f )
+			{
+				rdz = tf_npc::CorpseRestMove( restBefore );
+				if( rdz != 0.0f )
+				{
+					UTIL_SetOrigin( this, GetAbsOrigin() - Vector( 0, 0, rdz ));
+					pev->velocity = g_vecZero;
+				}
+				restAfter = BodyRestClearance();
+			}
+		}
 		float lowBone = 9999.0f;		// the lowest of all bone origins (a lying body: about the thickness of the body above the floor)
 		for( int bone = 0; bone < 27; bone++ )
 		{
@@ -226,8 +241,20 @@ void CNpcBase::SettleCorpse( bool instant, float dt )
 			if( bo.z - tr.vecEndPos.z < lowFoot )
 				lowFoot = bo.z - tr.vecEndPos.z;
 		}
-		ALERT( at_console, "TFNPC corpse settled idx=%d gap=%.1f after=%.1f lowfoot=%.1f lowbone=%.1f floorz=%.1f moved=%d seq=%d onground_before=%d\n", entindex(), gap, GetAbsOrigin().z - floorZ, lowFoot, lowBone,
-			tr.vecEndPos.z, ( enabled && !tf_npc::CorpseGrounded( gap )) ? 1 : 0, pev->sequence, wasOnGround ? 1 : 0 );
+		float restClear = 9999.0f;		// P14o: the lowest body point above the floor UNDER ITS OWN position (every bone, radius kCorpseBoneRadius)
+		for( int bone = 0; bone < 27; bone++ )
+		{
+			Vector bo, ba;
+			GetBonePosition( bone, bo, ba );
+			TraceResult tb;
+			UTIL_TraceLine( bo + Vector( 0, 0, 24 ), bo - Vector( 0, 0, 200 ), ignore_monsters, edict(), &tb );
+			if( tb.fStartSolid || tb.flFraction >= 1.0f ) continue;
+			const float c = bo.z - 3.5f - tb.vecEndPos.z;
+			if( c < restClear ) restClear = c;
+		}
+		ALERT( at_console, "TFNPC corpse rest idx=%d clearance=%.1f\n", entindex(), restClear );
+		ALERT( at_console, "TFNPC corpse settled idx=%d gap=%.1f after=%.1f lowfoot=%.1f lowbone=%.1f floorz=%.1f moved=%d seq=%d onground_before=%d restbefore=%.1f restmove=%.1f restafter=%.1f\n", entindex(), gap, GetAbsOrigin().z - floorZ, lowFoot, lowBone,
+			tr.vecEndPos.z, ( enabled && !tf_npc::CorpseGrounded( gap )) ? 1 : 0, pev->sequence, wasOnGround ? 1 : 0, restBefore, rdz, restAfter );
 		return;
 	}
 	// while dying: only a body that rests on the box (FL_ONGROUND) hangs; one in the air is already falling by the engine's gravity
@@ -236,4 +263,24 @@ void CNpcBase::SettleCorpse( bool instant, float dt )
 	const float step = tf_npc::CorpseFallStep( gap, m_flTfFallSpeed, dt );
 	if( step != 0.0f )
 		UTIL_SetOrigin( this, Vector( org.x, org.y, org.z - step ));
+}
+
+// P14o: the lowest point of the lying body above the floor UNDER ITS OWN position: every bone origin minus tf_npc::kCorpseBoneRadius against a
+// world trace straight down at that bone. 0 = the body touches a step / ramp / floor; < 0 = part of it is inside the floor (a higher step);
+// > 0 = it hangs. 10000 when no bone could be traced.
+float CNpcBase::BodyRestClearance( void )
+{
+	float rest = 10000.0f;
+	for( int bone = 0; bone < 27; bone++ )
+	{
+		Vector bo, ba;
+		GetBonePosition( bone, bo, ba );
+		TraceResult tb;
+		UTIL_TraceLine( bo + Vector( 0, 0, 24 ), bo - Vector( 0, 0, 200 ), ignore_monsters, edict(), &tb );
+		if( tb.fStartSolid || tb.flFraction >= 1.0f ) continue;
+		const float c = bo.z - tf_npc::kCorpseBoneRadius - tb.vecEndPos.z;
+		if( c < -tf_npc::kCorpseIgnoreSink ) continue;	// deep inside a wall or an overhang above, not a floor under the body
+		if( c < rest ) rest = c;
+	}
+	return rest;
 }

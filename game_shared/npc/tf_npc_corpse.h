@@ -36,6 +36,10 @@ constexpr float kCorpseGroundTol = 0.5f;
 constexpr float kCorpseFallAccel = 800.0f;	// u/s^2 of the fall of a body that hangs on a box edge
 constexpr float kCorpseMaxDrop = 2048.0f;
 
+constexpr float kCorpseBoneRadius = 3.5f;	// the body thickness around a bone origin (a lying back is about this far above the floor)
+constexpr float kCorpseIgnoreSink = 24.0f;	// a bone this far below the floor trace is inside a wall or under an overhang: not counted
+constexpr float kCorpseMaxRestMove = 48.0f;	// the most the final settle moves a body up or down to make it rest
+
 inline bool CorpseGrounded( float gap )
 {
 	return gap == gap && gap >= -kCorpseGroundTol && gap <= kCorpseGroundTol;
@@ -58,6 +62,15 @@ inline float CorpseFallStep( float gap, float &speed, float dt )
 	speed += kCorpseFallAccel * dt;
 	const float step = speed * dt;
 	return step < gap ? step : gap;
+}
+
+// The move DOWN (negative: UP) that makes the lowest point of the body touch what is under it, given its clearance (see CNpcBase::BodyRestClearance).
+// Within the grounded tolerance, NaN or no clearance (>= 9000) -> 0; clamped to +-kCorpseMaxRestMove.
+inline float CorpseRestMove( float clearance )
+{
+	if( !( clearance == clearance ) || clearance >= 9000.0f || CorpseGrounded( clearance ))
+		return 0.0f;
+	return clearance > kCorpseMaxRestMove ? kCorpseMaxRestMove : ( clearance < -kCorpseMaxRestMove ? -kCorpseMaxRestMove : clearance );
 }
 
 // The failsafe starts the count when the animation did not end in time.

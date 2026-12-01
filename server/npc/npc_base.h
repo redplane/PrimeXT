@@ -60,6 +60,7 @@ public:
 protected:
 	void ArmCorpseTimer( float animEndTime );
 	void SettleCorpse( bool instant, float dt );	// P14o: lower (or raise) a dead body onto the floor under it; instant = the final settle at the end of the death animation
+	float BodyRestClearance( void );			// P14o: lowest body point above the floor under its own position (0 = touching)
 
 	int m_iTfTeam = TF_NPC_NO_TEAM;
 	int m_bTfTeamSet = 0;
