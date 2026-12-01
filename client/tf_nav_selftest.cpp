@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_pwf.h"
 #include "nav/tf_nav_search.h"
 #include "nav/tf_nav_follow.h"
+#include "nav/tf_nav_blockers.h"
 #include <string.h>
 #include <math.h>
 #include <vector>
@@ -577,6 +578,84 @@ void TestBlacklist( void )
 	Check( !b.Blocked( 9, 10, 1.0f ) && !b.Blocked( 3, 4, 1.0f ), "P14b Blacklist: Clear empties it" );
 }
 
+
+// ---- P14g: links blocked only by a breakable ----
+void TestLinkBlockers( void )
+{
+	LinkBlockers lb;
+	Blocker out = { -1, 0 };
+	Check( lb.Count() == 0 && !lb.Get( 0, 0, out ), "P14g LinkBlockers: starts empty" );
+	Check( lb.Set( 3, 1, { 20, 5 } ) && lb.Count() == 1 && lb.Get( 3, 1, out ) && out.entIndex == 20 && out.serial == 5, "P14g LinkBlockers: Set then Get" );
+	Check( !lb.Get( 3, 2, out ) && !lb.Get( 4, 1, out ) && !lb.Get( 3, kMaxLinks + 4, out ) && !lb.Get( -1, 0, out ), "P14g LinkBlockers: an unset link or slot is not blocked" );
+	Check( lb.Set( 3, 1, { 20, 5 } ) && lb.Count() == 1, "P14g LinkBlockers: the same blocker twice is idempotent" );
+	Check( !lb.Set( 3, 1, { 21, 5 } ) && lb.Count() == 1 && lb.Get( 3, 1, out ) && out.entIndex == 20, "P14g LinkBlockers: a second, different blocker on a link is refused (plain blocked)" );
+	Check( !lb.Set( 3, 1, { 20, 6 } ), "P14g LinkBlockers: the same slot with another serial is refused" );
+	lb.Set( 4, 0, { 20, 5 } );
+	lb.Set( 5, 0, { 30, 1 } );
+	Check( lb.Count() == 3 && lb.ClearEntity( 20, 4 ) == 0 && lb.Count() == 3, "P14g LinkBlockers: a stale serial clears nothing" );
+	Check( lb.ClearEntity( 20, 5 ) == 2 && lb.Count() == 1 && !lb.Get( 3, 1, out ) && lb.Get( 5, 0, out ), "P14g LinkBlockers: ClearEntity opens every link of the entity" );
+	int f, sl;
+	Check( lb.At( 0, f, sl, out ) && f == 5 && sl == 0 && out.entIndex == 30 && !lb.At( 1, f, sl, out ) && !lb.At( -1, f, sl, out ), "P14g LinkBlockers: At lists the entries, out of range is false" );
+	lb.Clear();
+	Check( lb.Count() == 0, "P14g LinkBlockers: Clear" );
+}
+
+class TestCost : public ILinkCost
+{
+public:
+	bool allow = true;
+	float extra = 0.0f;
+	int fromBlocked = 0, slotBlocked = 0;
+	bool Allowed( int from, int slot ) const override { return !( from == fromBlocked && slot == slotBlocked ) || allow; }
+	float ExtraCost( int from, int slot ) const override { return ( from == fromBlocked && slot == slotBlocked ) ? extra : 0.0f; }
+};
+
+void TestFindPathLinkCost( void )
+{
+	// 0 - 1 - 2 is the short route (200), 0 - 3 - 4 - 2 the detour (300)
+	Graph *gp = new Graph();
+	Graph &g = *gp;
+	const int a = AddN( g, 0, 0, 0 ), b = AddN( g, 100, 0, 0 ), c = AddN( g, 200, 0, 0 ), d = AddN( g, 0, 100, 0 ), e = AddN( g, 100, 150, 0 );
+	Bi( g, a, b );
+	Bi( g, b, c );
+	Bi( g, a, d );
+	Bi( g, d, e );
+	Bi( g, e, c );
+	SearchScratch *sc = CreateScratch();
+	Path *p = new Path();
+	const AbilityMask foot = kAbilityFootOnly;
+	TestCost cost;
+	cost.fromBlocked = b;
+	cost.slotBlocked = 1;		// the link b -> c is the second link of b (b -> a first)
+	Check( FindPath( g, a, c, foot, nullptr, nullptr, *sc, *p ) == SearchResult::Found && p->count == 3 && p->nodes[1] == b, "P14g FindPath: a nullptr link cost changes nothing" );
+	cost.allow = false;
+	Check( FindPath( g, a, c, foot, nullptr, &cost, *sc, *p ) == SearchResult::Found && p->count == 4 && p->nodes[1] == d, "P14g FindPath: a link the cost does not allow is avoided (the detour)" );
+	cost.allow = true;
+	cost.extra = 0.0f;
+	Check( FindPath( g, a, c, foot, nullptr, &cost, *sc, *p ) == SearchResult::Found && p->count == 3 && Near( p->cost, 200.0f ), "P14g FindPath: an allowed link with no extra cost is the short route" );
+	cost.extra = 50.0f;
+	Check( FindPath( g, a, c, foot, nullptr, &cost, *sc, *p ) == SearchResult::Found && p->count == 3 && Near( p->cost, 250.0f ), "P14g FindPath: an extra cost is added to the path cost" );
+	cost.extra = 500.0f;
+	Check( FindPath( g, a, c, foot, nullptr, &cost, *sc, *p ) == SearchResult::Found && p->count == 4 && p->nodes[1] == d, "P14g FindPath: an extra cost above the detour makes the detour win" );
+	// the only way is the link: not allowed -> NoPath
+	Graph *hp = new Graph();
+	Graph &h = *hp;
+	const int h0 = AddN( h, 0, 0, 0 ), h1 = AddN( h, 100, 0, 0 );
+	Bi( h, h0, h1 );
+	TestCost only;
+	only.fromBlocked = h0;
+	only.slotBlocked = 0;
+	only.allow = false;
+	Check( FindPath( h, h0, h1, foot, nullptr, &only, *sc, *p ) == SearchResult::NoPath, "P14g FindPath: the only link not allowed is NoPath" );
+	Check( FindPath( h, h0, h0, foot, nullptr, &only, *sc, *p ) == SearchResult::Found && p->count == 1, "P14g FindPath: start == goal is found with a cost too" );
+	only.allow = true;
+	Check( FindPath( h, h0, h1, foot, nullptr, &only, *sc, *p ) == SearchResult::Found, "P14g FindPath: the same link allowed is found" );
+	delete p;
+	delete gp;
+	delete hp;
+	DestroyScratch( sc );
+}
+
 void TestRealFile( void )
 {
 	std::vector<uint8_t> buf;
@@ -605,6 +684,8 @@ void NavSelfTest_f( void )
 	TestNearest();
 	TestFollower();
 	TestBlacklist();
+	TestLinkBlockers();
+	TestFindPathLinkCost();
 	TestRealFile();
 	gEngfuncs.Con_Printf( "tf_nav_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }

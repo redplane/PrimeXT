@@ -82,6 +82,11 @@ const char *SearchResultName( SearchResult r )
 
 SearchResult FindPath( const Graph &g, int start, int goal, AbilityMask m, const IEdgeFilter *filter, SearchScratch &s, Path &out )
 {
+	return FindPath( g, start, goal, m, filter, nullptr, s, out );
+}
+
+SearchResult FindPath( const Graph &g, int start, int goal, AbilityMask m, const IEdgeFilter *filter, const ILinkCost *linkCost, SearchScratch &s, Path &out )
+{
 	out.count = 0;
 	out.cost = 0.0f;
 	if( !( m & kAbilityFootOnly ))
@@ -134,6 +139,8 @@ SearchResult FindPath( const Graph &g, int start, int goal, AbilityMask m, const
 				continue;
 			if( filter && !filter->Allowed( v, slot ))
 				continue;
+			if( linkCost && !linkCost->Allowed( v, slot ))
+				continue;
 			const Link &l = a.links[slot];
 			const Node &b = g.At( l.to );
 			if( s.closed[l.to] )
@@ -141,6 +148,8 @@ SearchResult FindPath( const Graph &g, int start, int goal, AbilityMask m, const
 			float cost = l.distance > 0.0f ? l.distance : Dist3( a.origin, b.origin );
 			if(( a.flags | b.flags ) & kNodeCrouch )
 				cost *= kCrouchCostScale;
+			if( linkCost )
+				cost += linkCost->ExtraCost( v, slot );
 			const float ng = s.g[v] + cost;
 			if( ng < s.g[l.to] )
 			{

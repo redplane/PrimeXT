@@ -38,8 +38,16 @@ unsigned int TestMission( void );	// tf_npc_test_mission: the mission bit mask o
 float DefendRadius( void );		// tf_npc_defend_radius, clamped 128 .. 4096: the default defend radius
 float HuntAfter( void );		// tf_npc_hunt_after, clamped 0 .. 600: seconds without contact before a Patrol|Hunt NPC starts hunting
 float SniperSight( void );		// tf_npc_sniper_sight, clamped 500 .. 8192: the sight range of a sniper weapon NPC
+// P14g: obstacle breaking (both builds)
+bool BreakEnabled( void );		// tf_npc_break (default 1)
+float BreakChance( void );		// tf_npc_break_chance, 0 .. 100 (default 30): the chance to shoot through a shortcut
+float BreakMaxHealth( void );		// tf_npc_break_max_health, 1 .. 100000 (default 300)
+float BreakGiveUp( void );		// tf_npc_break_giveup, 5 .. 120 s (default 15)
 bool ShowMission( void );		// tf_npc_show_mission (test build only): draw defend areas and hunt lines
 float ReactionScale( void );		// P14d: tf_npc_reaction, clamped to 0.25 .. 4 (both builds)
+#ifdef TF_DEV_TESTS
+void TrialFrame( void );		// P14g test build: advances tf_npc_break_trial (called every frame by tf_nav_world::StartFrame)
+#endif
 // create one NPC of the type at the spot (origin and angles); weaponCode forces the weapon (nullptr or "" = random). nullptr when refused.
 // the same at a position (the feet). P14d overrides (before Spawn): team (-2 = the type row default, -1 = no team), accuracy range in percent (< 0 = default), reserve (-2 = default, -1 = unlimited)
 CNpcHuman *SpawnAt( const char *typeCode, const Vector &feet, const Vector &angles, const char *weaponCode, int team = -2, float minAcc = -1.0f, float maxAcc = -1.0f, int reserve = -2, int mission = -1 );

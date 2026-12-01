@@ -21,6 +21,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/tf_npc_loadout.h"
 #include "npc/tf_npc_weapon.h"
 #include "weapons/tf_accuracy.h"
+#include "npc/tf_npc_break.h"
+#include "npc/tf_npc_break_server.h"
 
 enum
 {
@@ -35,6 +37,7 @@ enum
 	SCHED_TF_GUARD,		// P14f: stand at the anchor and look around
 	SCHED_TF_GUARD_TURN,	// P14f: turn to the last position (a sound, an enemy it will not chase)
 	SCHED_TF_RETURN,	// P14f: walk back to the anchor
+	SCHED_TF_BREAK,		// P14g: stop, face a destroyable obstacle in the way and shoot it until it breaks
 	LAST_TF_NPC_SCHEDULE
 };
 
@@ -52,6 +55,8 @@ enum
 	TASK_TF_HUNT_MOVE,		// P14f: wait for the movement, but at most the re-plan time
 	TASK_TF_PICK_WANDER_GOAL,
 	TASK_TF_PICK_RETURN_GOAL,
+	TASK_TF_FACE_OBSTACLE,		// P14g: turn to an aim point of the obstacle
+	TASK_TF_SHOOT_OBSTACLE,		// P14g: fire at it until it breaks (reloads, gives up)
 	LAST_TF_NPC_TASK
 };
 
@@ -121,6 +126,20 @@ protected:
 	void TF_DropNpcWeapon( void );
 	BOOL FillRouteFromFollower( int flags );
 	void HandleStuck( const tf_nav::Steer &steer );
+
+	// P14g obstacles (the rules are pure, tf_npc_break; the engine side is tf_npc_break_server)
+	float WeaponDps( void ) const;						// damage per second of the current weapon on a still target
+	void MakeBreakContext( tf_npc_break_server::Context &c ) const;
+	tf_npc_break::GoalKind GoalKindNow( void ) const;			// from the schedule that asked for the path
+	tf_nav::SearchResult PlanPath( int from, int to, tf_nav::Path &out );	// the clear search, the break search and tf_npc_break::Decide
+	bool Replan( void );							// a new path to the goal of the follower; false = none (the task fails)
+	void HandleObstacle( const tf_nav::Steer &steer );			// the follower stopped in front of a breakable link
+	void CheckBreakAhead( void );						// a breakable link ahead within reach with a clear line: start shooting
+	bool StartBreak( CBaseEntity *e, int from, int to );
+	void EndBreak( const char *result, bool avoid );
+	bool BreakWanted( void );
+	bool PickAimPoint( CBaseEntity *e, Vector &out ) const;
+	void TF_FireAt( const Vector &target, float accuracyOverride );	// one round at a point (accuracyOverride < 0 = CurrentAccuracy)
 	float WantedSpeed( bool run ) const;
 
 	// P14d combat
@@ -196,5 +215,19 @@ protected:
 	float m_flTfHuntPickStart = 0.0f;	// not saved
 	float m_flTfDrawNext = 0.0f;
 	float m_flTfGroundLog = 0.0f;
+	// P14g obstacle breaking (none of it is saved: a load re-plans, the breakable keeps its own state)
+	EHANDLE m_hTfBreakTarget;
+	tf_nav::Blocker m_tfBreakBlocker = { -1, 0 };
+	int m_iTfBreakFrom = -1, m_iTfBreakTo = -1;
+	float m_flTfBreakWant = 0.0f;		// the break is wanted until this time (a path that goes through the obstacle was planned or walked)
+	tf_npc_break::GiveUp m_tfBreakGiveUp = {};
+	float m_flTfBreakStarted = 0.0f;	// > 0 while a break is in progress (survives an enemy interruption)
+	float m_flTfBreakLastRun = 0.0f;
+	float m_flTfBreakNoAim = 0.0f;
+	bool m_bTfBreakReloading = false;
+	bool m_bTfBreakIntLogged = false;
+	int m_iTfBreakShots = 0;
+	int m_iTfBreakShortcut = 0;		// 1 = chosen by the roll (a detour existed), 0 = the only way
+	tf_npc_break::RollMemo m_tfRollMemo;
 	float m_flTfMissionCheck = 0.0f;	// not saved: the next check whether a patrol or wander walk should become a hunt		// not saved		// not saved
 };

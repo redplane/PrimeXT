@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/tf_npc_team.h"
 #include "npc/tf_npc_goto.h"
 #include "npc/tf_npc_mission.h"
+#include "npc/tf_npc_break.h"
 #include "weapons/tf_accuracy.h"
 #include "weapons/tf_ballistics.h"
 #include "weapons/mp7.h"
@@ -577,6 +578,163 @@ void TestHuntTarget( void )
 	Check( ChooseHuntTarget( zero, 2, false ) == 0, "TestHuntTarget: a zero cost (same node) is the lowest" );
 }
 
+
+// ---- P14g: breaking an obstacle ----
+tf_npc_break::BreakableInfo Crate( float health = 60.0f )
+{
+	tf_npc_break::BreakableInfo b = {};
+	b.isBreakable = true;
+	b.takesDamage = true;
+	b.health = health;
+	b.material = 1;
+	return b;
+}
+
+void TestBreakQualify( void )
+{
+	using namespace tf_npc_break;
+	BreakableInfo b = Crate();
+	Check( Qualifies( b, 300.0f ), "TestBreakQualify: a func_breakable crate of 60 health qualifies" );
+	b = Crate(); b.isBreakable = false;
+	Check( !Qualifies( b, 300.0f ), "TestBreakQualify: neither a breakable nor a pushable does not" );
+	b.isPushableBreakable = true;
+	Check( Qualifies( b, 300.0f ), "TestBreakQualify: a breakable func_pushable qualifies" );
+	b = Crate(); b.triggerOnly = true;
+	Check( !Qualifies( b, 300.0f ), "TestBreakQualify: a trigger-only breakable does not" );
+	b = Crate(); b.takesDamage = false;
+	Check( !Qualifies( b, 300.0f ), "TestBreakQualify: one that takes no damage does not" );
+	Check( !Qualifies( Crate( 0.0f ), 300.0f ) && !Qualifies( Crate( -5.0f ), 300.0f ), "TestBreakQualify: health 0 or below does not" );
+	Check( Qualifies( Crate( 300.0f ), 300.0f ) && !Qualifies( Crate( 301.0f ), 300.0f ) && !Qualifies( Crate( 5000.0f ), 300.0f ), "TestBreakQualify: the health limit is inclusive" );
+	Check( Qualifies( Crate( 5000.0f ), 10000.0f ), "TestBreakQualify: a higher limit lets a strong one in" );
+	b = Crate(); b.material = kMaterialUnbreakableGlass;
+	Check( !Qualifies( b, 300.0f ), "TestBreakQualify: unbreakable glass does not" );
+	int ok = 0;
+	for( int m = 0; m <= 9; m++ )
+	{
+		b = Crate(); b.material = m;
+		if( m != kMaterialUnbreakableGlass && Qualifies( b, 300.0f )) ok++;
+	}
+	Check( ok == 9, "TestBreakQualify: every other material qualifies" );
+	Check( !Qualifies( Crate( std::numeric_limits<float>::quiet_NaN()), 300.0f ), "TestBreakQualify: NaN health does not" );
+
+	const tf_nav::Vec3 mn = tf_nav::MakeVec3( -16, -16, 0 ), mx = tf_nav::MakeVec3( 16, 16, 32 );
+	const float mag = 60.0f;		// blast radius 150
+	Check( ExplosiveSafe( tf_nav::MakeVec3( 0, 0, 0 ), mn, mx, 0.0f, nullptr, 0 ), "TestBreakQualify: magnitude 0 is never unsafe" );
+	Check( !ExplosiveSafe( tf_nav::MakeVec3( 100, 0, 0 ), mn, mx, mag, nullptr, 0 ), "TestBreakQualify: an NPC 84 u from the box edge is inside the blast" );
+	Check( ExplosiveSafe( tf_nav::MakeVec3( 300, 0, 0 ), mn, mx, mag, nullptr, 0 ), "TestBreakQualify: an NPC 284 u away is safe" );
+	Check( ExplosiveSafe( tf_nav::MakeVec3( 166, 0, 0 ), mn, mx, mag, nullptr, 0 ), "TestBreakQualify: exactly at the radius (box edge + 150) is safe" );
+	Check( !ExplosiveSafe( tf_nav::MakeVec3( 165, 0, 0 ), mn, mx, mag, nullptr, 0 ), "TestBreakQualify: just inside the radius is unsafe" );
+	const tf_nav::Vec3 inside[1] = { tf_nav::MakeVec3( 50, 0, 0 ) }, outside[1] = { tf_nav::MakeVec3( 400, 0, 0 ) };
+	Check( !ExplosiveSafe( tf_nav::MakeVec3( 300, 0, 0 ), mn, mx, mag, inside, 1 ), "TestBreakQualify: an ally inside the blast makes it unsafe" );
+	Check( ExplosiveSafe( tf_nav::MakeVec3( 300, 0, 0 ), mn, mx, mag, outside, 1 ), "TestBreakQualify: an ally outside does not" );
+	Check( ExplosiveSafe( tf_nav::MakeVec3( 300, 0, 0 ), mn, mx, mag, inside, 0 ) && ExplosiveSafe( tf_nav::MakeVec3( 300, 0, 0 ), mn, mx, mag, nullptr, 3 ), "TestBreakQualify: ally count 0 or a null list is ignored" );
+	const tf_nav::Vec3 bigMx = tf_nav::MakeVec3( 400, 16, 32 );
+	Check( !ExplosiveSafe( tf_nav::MakeVec3( 500, 0, 0 ), mn, bigMx, mag, nullptr, 0 ) && ExplosiveSafe( tf_nav::MakeVec3( 600, 0, 0 ), mn, bigMx, mag, nullptr, 0 ), "TestBreakQualify: the distance is to the nearest point of a large box, not to its centre" );
+	Check( Near( tf_npc_break::ClampChance( 30.0f ), 30.0f ) && Near( tf_npc_break::ClampChance( -4.0f ), 0.0f ) && Near( tf_npc_break::ClampChance( 400.0f ), 100.0f ) && Near( tf_npc_break::ClampChance( std::numeric_limits<float>::quiet_NaN()), kDefaultChance ), "TestBreakQualify: ClampChance" );
+	Check( Near( ClampMaxHealth( 0.0f ), 1.0f ) && Near( ClampMaxHealth( 1e9f ), 100000.0f ) && Near( ClampMaxHealth( 300.0f ), 300.0f ) && Near( ClampMaxHealth( std::numeric_limits<float>::quiet_NaN()), kDefaultMaxHealth ), "TestBreakQualify: ClampMaxHealth" );
+	Check( Near( ClampGiveUp( 1.0f ), 5.0f ) && Near( ClampGiveUp( 999.0f ), 120.0f ) && Near( ClampGiveUp( 15.0f ), 15.0f ) && Near( ClampGiveUp( std::numeric_limits<float>::quiet_NaN()), kDefaultGiveUp ), "TestBreakQualify: ClampGiveUp" );
+}
+
+void TestBreakDecide( void )
+{
+	using namespace tf_npc_break;
+	const SearchOutcome none = { false, 0.0f, false }, plain = { true, 300.0f, false }, shortcut = { true, 100.0f, true }, longer = { true, 400.0f, true }, noBreakable = { true, 100.0f, false };
+	const GoalKind kinds[] = { GoalKind::Hunt, GoalKind::Chase, GoalKind::Search, GoalKind::Investigate, GoalKind::Return, GoalKind::Patrol, GoalKind::Wander };
+	bool onlyWay = true, noWay = true, needAny = true;
+	for( GoalKind k : kinds )
+	{
+		const bool walks = k == GoalKind::Patrol || k == GoalKind::Wander;
+		onlyWay = onlyWay && Decide( none, shortcut, k, 99.0f, 0.0f ) == ( walks ? Choice::NoPath : Choice::Break );
+		noWay = noWay && Decide( none, none, k, 0.0f, 100.0f ) == Choice::NoPath;
+		needAny = needAny && Decide( plain, shortcut, k, 10.0f, 30.0f ) == Choice::Break && Decide( plain, shortcut, k, 90.0f, 30.0f ) == Choice::Detour;
+	}
+	Check( onlyWay, "TestBreakDecide: no clear route -> Break for every goal but patrol and wander (NoPath)" );
+	Check( noWay, "TestBreakDecide: no route at all -> NoPath for every goal kind" );
+	Check( needAny, "TestBreakDecide: a cheaper route through a breakable rolls for every goal kind (below the chance Break, above Detour)" );
+	Check( Decide( plain, shortcut, GoalKind::Hunt, 29.99f, 30.0f ) == Choice::Break && Decide( plain, shortcut, GoalKind::Hunt, 30.0f, 30.0f ) == Choice::Detour, "TestBreakDecide: roll equal to the chance is a Detour (Break when roll < chance)" );
+	Check( Decide( plain, shortcut, GoalKind::Hunt, 0.0f, 0.0f ) == Choice::Detour && Decide( plain, shortcut, GoalKind::Hunt, 99.99f, 100.0f ) == Choice::Break, "TestBreakDecide: chance 0 never breaks and chance 100 always does" );
+	Check( Decide( plain, shortcut, GoalKind::Hunt, 5.0f, 400.0f ) == Choice::Break && Decide( plain, shortcut, GoalKind::Hunt, 5.0f, -3.0f ) == Choice::Detour, "TestBreakDecide: the chance is clamped" );
+	Check( Decide( plain, longer, GoalKind::Hunt, 0.0f, 100.0f ) == Choice::Detour, "TestBreakDecide: a route through the breakable that is not cheaper is a Detour, no roll" );
+	Check( Decide( plain, noBreakable, GoalKind::Hunt, 0.0f, 100.0f ) == Choice::Detour, "TestBreakDecide: a break search that uses no breakable is a Detour" );
+	Check( Decide( plain, none, GoalKind::Hunt, 0.0f, 100.0f ) == Choice::Detour, "TestBreakDecide: only the clear route exists -> Detour" );
+	Check( NeedsRoll( plain, shortcut ) && !NeedsRoll( plain, longer ) && !NeedsRoll( none, shortcut ) && !NeedsRoll( plain, none ) && !NeedsRoll( plain, noBreakable ), "TestBreakDecide: NeedsRoll only when both exist and the breakable route is cheaper" );
+}
+
+void TestRollMemo( void )
+{
+	using namespace tf_npc_break;
+	RollMemo m;
+	bool broke = false;
+	Check( !m.Lookup( 7, 3, 0.0f, broke ), "TestRollMemo: empty memo misses" );
+	m.Store( 7, 3, 10.0f, true );
+	Check( m.Lookup( 7, 3, 10.0f, broke ) && broke, "TestRollMemo: the same (breakable, goal) is reused" );
+	Check( !m.Lookup( 8, 3, 10.0f, broke ) && !m.Lookup( 7, 4, 10.0f, broke ), "TestRollMemo: another breakable or goal misses" );
+	Check( m.Lookup( 7, 3, 39.9f, broke ) && !m.Lookup( 7, 3, 40.0f, broke ), "TestRollMemo: kept 30 s, gone at 30 s" );
+	Check( !m.Lookup( 7, 3, 5.0f, broke ), "TestRollMemo: time going backwards (a load) misses" );
+	m.Store( 7, 3, 20.0f, false );
+	Check( m.Lookup( 7, 3, 21.0f, broke ) && !broke, "TestRollMemo: storing the same key again overwrites it" );
+	m.Clear();
+	m.Store( 1, 1, 100.0f, true ); m.Store( 2, 1, 101.0f, true ); m.Store( 3, 1, 102.0f, false ); m.Store( 4, 1, 103.0f, true );
+	m.Store( 5, 1, 104.0f, true );
+	Check( !m.Lookup( 1, 1, 105.0f, broke ) && m.Lookup( 2, 1, 105.0f, broke ) && m.Lookup( 3, 1, 105.0f, broke ) && !broke && m.Lookup( 4, 1, 105.0f, broke ) && m.Lookup( 5, 1, 105.0f, broke ), "TestRollMemo: capacity 4, the fifth store replaces the oldest" );
+	m.Clear();
+	Check( !m.Lookup( 5, 1, 105.0f, broke ), "TestRollMemo: Clear empties it" );
+}
+
+void TestGiveUp( void )
+{
+	using namespace tf_npc_break;
+	GiveUp g = { 100.0f, 0, 0, 60.0f };
+	Check( !ShouldGiveUp( g, 100.0f, 15.0f, 60.0f ) && !ShouldGiveUp( g, 114.9f, 15.0f, 60.0f ), "TestGiveUp: before the time limit it goes on" );
+	Check( ShouldGiveUp( g, 115.0f, 15.0f, 10.0f ), "TestGiveUp: at the time limit it gives up even with progress" );
+	Check( !ShouldGiveUp( g, 103.0f, 1.0f, 60.0f ) && ShouldGiveUp( g, 105.0f, 1.0f, 60.0f ), "TestGiveUp: the limit is clamped to 5 s at the least" );
+	g.magazines = 1;
+	Check( !ShouldGiveUp( g, 101.0f, 15.0f, 60.0f ), "TestGiveUp: one magazine without damage is not enough" );
+	g.magazines = 2;
+	Check( ShouldGiveUp( g, 101.0f, 15.0f, 60.0f ) && ShouldGiveUp( g, 101.0f, 15.0f, 70.0f ), "TestGiveUp: two magazines without lowering the health give up (also when it regenerated)" );
+	Check( !ShouldGiveUp( g, 101.0f, 15.0f, 59.0f ), "TestGiveUp: two magazines but the health is below the baseline: not yet" );
+	GiveUp h = { 0.0f, 0, 0, 60.0f };
+	NoteMagazine( h, 60.0f );
+	Check( h.magazines == 1 && Near( h.healthAtStart, 60.0f ), "TestGiveUp: a magazine with no damage adds one" );
+	NoteMagazine( h, 40.0f );
+	Check( h.magazines == 0 && Near( h.healthAtStart, 40.0f ), "TestGiveUp: a magazine that lowered the health resets the count and the baseline" );
+	NoteMagazine( h, 40.0f ); NoteMagazine( h, 41.0f );
+	Check( h.magazines == 2 && ShouldGiveUp( h, 1.0f, 15.0f, 41.0f ), "TestGiveUp: two more magazines without damage give up" );
+}
+
+void TestAimPoints( void )
+{
+	using namespace tf_npc_break;
+	tf_nav::Vec3 p[9];
+	const tf_nav::Vec3 mn = tf_nav::MakeVec3( -16, -32, 0 ), mx = tf_nav::MakeVec3( 16, 32, 64 );
+	Check( AimPoints( mn, mx, p ) == 9, "TestAimPoints: 9 points" );
+	Check( Near( p[0].x, 0.0f ) && Near( p[0].y, 0.0f ) && Near( p[0].z, 32.0f ), "TestAimPoints: the centre comes first" );
+	bool inside = true, quarter = true;
+	for( int i = 1; i < 9; i++ )
+	{
+		inside = inside && p[i].x >= mn.x && p[i].x <= mx.x && p[i].y >= mn.y && p[i].y <= mx.y && p[i].z >= mn.z && p[i].z <= mx.z;
+		quarter = quarter && Near( fabsf( p[i].x ), 4.0f ) && Near( fabsf( p[i].y ), 8.0f ) && Near( fabsf( p[i].z - 32.0f ), 8.0f );
+	}
+	Check( inside && quarter, "TestAimPoints: the other 8 are at a quarter of the half extents, inside the box" );
+	int signs = 0;
+	for( int i = 1; i < 9; i++ )
+		signs |= 1 << (( p[i].x > 0 ? 1 : 0 ) | ( p[i].y > 0 ? 2 : 0 ) | ( p[i].z > 32.0f ? 4 : 0 ));
+	Check( signs == 0xFF, "TestAimPoints: every sign combination appears once" );
+	const tf_nav::Vec3 flat = tf_nav::MakeVec3( 5, 5, 5 );
+	Check( AimPoints( flat, flat, p ) == 9 && Near( p[0].x, 5.0f ) && Near( p[8].z, 5.0f ), "TestAimPoints: a zero-size box gives its point nine times" );
+}
+
+void TestBreakCost( void )
+{
+	using namespace tf_npc_break;
+	Check( Near( BreakCost( 60.0f, 400.0f, 250.0f ), 37.5f ), "TestBreakCost: 60 health at 400 dps and run speed 250 is 37.5" );
+	Check( Near( BreakCost( 0.0f, 400.0f, 250.0f ), 0.0f ) && Near( BreakCost( -3.0f, 400.0f, 250.0f ), 0.0f ), "TestBreakCost: nothing to break costs nothing" );
+	Check( Near( BreakCost( 60.0f, 0.0f, 250.0f ), kHugeCost ) && Near( BreakCost( 60.0f, -1.0f, 250.0f ), kHugeCost ) && Near( BreakCost( 60.0f, std::numeric_limits<float>::quiet_NaN(), 250.0f ), kHugeCost ), "TestBreakCost: no damage output is the huge cost" );
+	Check( BreakCost( 1e9f, 1.0f, 250.0f ) <= kHugeCost, "TestBreakCost: a very large health stays finite" );
+	Check( BreakCost( 120.0f, 400.0f, 250.0f ) > BreakCost( 60.0f, 400.0f, 250.0f ) && BreakCost( 60.0f, 800.0f, 250.0f ) < BreakCost( 60.0f, 400.0f, 250.0f ), "TestBreakCost: grows with health and shrinks with damage per second" );
+	Check( Near( BreakCost( 60.0f, 400.0f, -5.0f ), 0.0f ), "TestBreakCost: a negative run speed counts as 0" );
+}
+
 void TestMissionTypeRow( void )
 {
 	const NpcType *t = FindType( "blackops" );
@@ -604,6 +762,12 @@ void NpcSelfTest_f( void )
 	TestArea();
 	TestHuntTarget();
 	TestMissionTypeRow();
+	TestBreakQualify();
+	TestBreakDecide();
+	TestRollMemo();
+	TestGiveUp();
+	TestAimPoints();
+	TestBreakCost();
 	gEngfuncs.Con_Printf( "tf_npc_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
