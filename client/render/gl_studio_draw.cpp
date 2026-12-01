@@ -18,6 +18,7 @@ GNU General Public License for more details.
 #include "gl_local.h"
 #include "tf_stair_hull.h"
 #include "tf_gait_mask.h"
+#include "tf_npc_ground_draw.h"
 #include "com_model.h"
 #include "r_studioint.h"
 #include "pm_movevars.h"
@@ -836,7 +837,7 @@ void CStudioModelRenderer :: BlendSequence( Vector pos[], Vector4D q[], mstudiob
 			mstudiobone_t *pbones = (mstudiobone_t *)((byte *)m_pStudioHeader + m_pStudioHeader->boneindex);
 			float gait[MAXSTUDIOBONES];
 
-			tf_gait::BuildGaitWeights( pbones, m_pStudioHeader->numbones, gait );
+			tf_gait::BuildGaitWeights( pbones, m_pStudioHeader->numbones, gait, RI->currententity->player ? 1.0f : TF_NpcGaitRootWeight( ));	// P14n: an NPC legs layer keeps the root of the main sequence
 			if( tf_gait::BlendWeights( pseqblend->gaitseq, RI->currententity->curstate.gaitsequence != 0, gait, m_pStudioHeader->numbones, m_flGaitBoneWeights ))
 				m_boneSetup.SetBoneWeights( m_flGaitBoneWeights );
 		}
@@ -1296,7 +1297,7 @@ void CStudioModelRenderer :: StudioSetupBones( void )
 	{
 		float m_flGaitBoneWeights[MAXSTUDIOBONES];
 
-		tf_gait::BuildGaitWeights( pbones, m_pStudioHeader->numbones, m_flGaitBoneWeights );	// P13h: by ancestry, not by bone order (the Bomb bone is upper body)
+		tf_gait::BuildGaitWeights( pbones, m_pStudioHeader->numbones, m_flGaitBoneWeights, e->player ? 1.0f : TF_NpcGaitRootWeight( ));	// P13h: by ancestry, not by bone order (the Bomb bone is upper body)
 
 		pseqdesc = (mstudioseqdesc_t *)((byte *)m_pStudioHeader + m_pStudioHeader->seqindex) + e->curstate.gaitsequence;
 		f = StudioEstimateGaitFrame( pseqdesc );

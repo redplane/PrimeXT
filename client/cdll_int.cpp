@@ -39,6 +39,7 @@
 #include "visualizer/debug_visualizer.h"
 #include "tf_back_weapon_draw.h"
 #include "tf_ground_weapon_draw.h"
+#include "tf_npc_ground_draw.h"
 void TF_MuzzleFlash_Init( void );	// entity.cpp (P13t)
 #include <memory>
 
@@ -202,6 +203,7 @@ void DLLEXPORT HUD_Init( void )
 	TF_BackWeapon_Init();	// P13e
 	TF_GroundWeapon_Init();	// P13p
 	TF_MuzzleFlash_Init();	// P13t
+	TF_NpcGround_Init();	// P14n
 	tf_weapon_data::Init();	// P13l: data/weapons/<class>.json (the back-weapon rows)
 
 	if (g_fRenderInitialized)

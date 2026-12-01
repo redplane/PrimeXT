@@ -16,7 +16,8 @@ namespace tf_gait
 {
 // weights[i] = 1 for a gait bone, 0 for an upper-body bone. A skeleton without "Bip01 Pelvis" has no gait bones (all 0).
 template<typename Bone>
-inline void BuildGaitWeights( const Bone *bones, int numbones, float *weights )
+// rootWeight (P14n): the weight of the root bone in the gait layer. A player uses 1; an NPC legs layer uses less, so the root of the firing sequence (the lean that aims the gun) keeps part of its pose
+inline void BuildGaitWeights( const Bone *bones, int numbones, float *weights, float rootWeight = 1.0f )
 {
 	int pelvis = -1;
 	for( int i = 0; i < numbones; i++ )
@@ -27,7 +28,7 @@ inline void BuildGaitWeights( const Bone *bones, int numbones, float *weights )
 		if( pelvis >= 0 )
 		{
 			if( bones[i].parent < 0 )
-				w = 1.0f;	// the root
+				w = rootWeight;	// the root
 			else
 			{
 				int p = i, guard = 0;

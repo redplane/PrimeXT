@@ -80,4 +80,12 @@ float AdvanceAimTime( float aimTime, float dt, bool enemyVisibleInCone, bool sel
 		return aimTime + dt;
 	return aimTime;
 }
+
+float PitchToward( float dz, float horiz, float maxDeg )
+{
+	if( !isfinite( dz ) || !isfinite( horiz ) || !isfinite( maxDeg ) || maxDeg < 0.0f )
+		return 0.0f;
+	const float deg = -atan2f( dz, horiz < 0.0f ? 0.0f : horiz ) * 57.29578f;
+	return deg > maxDeg ? maxDeg : ( deg < -maxDeg ? -maxDeg : deg );
+}
 }

@@ -567,6 +567,7 @@ void CNpcHuman::TF_DropNpcWeapon( void )
 
 void CNpcHuman::Killed( entvars_t *pevAttacker, int iGib )
 {
+	pev->gaitsequence = 0;					// P14n: the death animation plays whole
 	if( !HasMemory( bits_MEMORY_KILLED ))
 	{
 		TF_DropNpcWeapon();
@@ -587,17 +588,24 @@ float CNpcHuman::WantedSpeed( bool run ) const
 	return run ? tf_npc::RunSpeed( penalty ) : tf_npc::WalkSpeed( penalty );
 }
 
+float CNpcHuman::RateFor( bool run ) const
+{
+	const tf_npc::NpcType &t = Type();
+	return tf_npc::LocomotionRate( WantedSpeed( run ), m_flGroundSpeed, run, tf_npc_spawner::RunRateMin( t.runRateMin ), t.walkRateMax );
+}
+
 void CNpcHuman::SetActivity( Activity NewActivity )
 {
 	BaseClass::SetActivity( NewActivity );
+	ApplyFireLegs( tf_npc::AnimAction::Idle );	// P14n: any activity set through here is not the firing pose (PlayPose sets it itself)
 	if(( NewActivity == ACT_WALK || NewActivity == ACT_RUN ) && m_flGroundSpeed > 1.0f )
-		pev->framerate = WantedSpeed( NewActivity == ACT_RUN ) / m_flGroundSpeed;
+		pev->framerate = RateFor( NewActivity == ACT_RUN );
 }
 
 void CNpcHuman::MoveExecute( CBaseEntity *pTargetEnt, const Vector &vecDir, float flInterval )
 {
 	if(( m_movementActivity == ACT_WALK || m_movementActivity == ACT_RUN ) && m_flGroundSpeed > 1.0f )
-		pev->framerate = WantedSpeed( m_movementActivity == ACT_RUN ) / m_flGroundSpeed;
+		pev->framerate = RateFor( m_movementActivity == ACT_RUN );
 	BaseClass::MoveExecute( pTargetEnt, vecDir, flInterval );
 }
 
@@ -1397,6 +1405,59 @@ void CNpcHuman::PlayPose( tf_npc::AnimAction action, Activity act, bool hold )
 	m_Activity = m_IdealActivity = act;
 	pev->frame = 0;					// the aiming pose is the first frame of the shooting sequence (held until a shot plays it)
 	pev->framerate = hold ? 0.0f : 1.0f;
+	ApplyFireLegs( action );				// P14n
+}
+
+void CNpcHuman::TfLegsForCurrentSequence( void )
+{
+	for( int a = 0; a < (int)tf_npc::AnimAction::Count; a++ )
+	{
+		const char *name = tf_npc::AnimName( Type(), Pose(), (tf_npc::AnimAction)a, 0 );
+		if( name && LookupSequence( name ) == pev->sequence )
+		{
+			ApplyFireLegs( (tf_npc::AnimAction)a );
+			UpdateAimPitch();
+			return;
+		}
+	}
+	ApplyFireLegs( tf_npc::AnimAction::Idle );
+}
+
+void CNpcHuman::UpdateAimPitch( void )
+{
+	float pitch = 0.0f;
+	CBaseEntity *pEnemy = m_hEnemy;
+	if( tf_npc_spawner::ForcedPitch( pitch ))
+	{
+	}
+	else 	if( pEnemy && pev->deadflag == DEAD_NO && ( m_Activity == ACT_RANGE_ATTACK1 || m_Activity == ACT_RELOAD ))
+	{
+		const Vector src = GetGunPosition();
+		const Vector d = ( pEnemy->pev->absmin + pEnemy->pev->absmax ) * 0.5f - src;		// the centre, not BodyTarget (it jitters)
+		pitch = tf_npc_aim::PitchToward( d.z, sqrtf( d.x * d.x + d.y * d.y ), 45.0f );
+	}
+	SetBlending( 0, -pitch );				// the model: a positive blend value aims UP (checked on screenshots)
+	SetBoneController( 0, -pitch );
+	if( tf_npc_spawner::DebugLevel() >= 2 && fabsf( pitch - m_flTfLastPitchLog ) > 5.0f )
+	{
+		m_flTfLastPitchLog = pitch;
+		ALERT( at_console, "TFNPC pitch idx=%d pitch=%.1f blend=%d controller=%d\n", entindex(), pitch, pev->blending[0], pev->controller[0] );
+	}
+}
+
+void CNpcHuman::ApplyFireLegs( tf_npc::AnimAction action )
+{
+	const char *name = tf_npc_spawner::FireLegsName( tf_npc::FireLegsFor( Type(), action ));
+	int seq = 0;
+	if( name && !m_bTfCrouched && pev->deadflag == DEAD_NO )
+	{
+		const int found = LookupSequence( name );
+		if( found > 0 ) seq = found;
+	}
+	pev->gaitsequence = seq;
+	pev->fuser1 = 0.0f;			// the gait frame: the still first frame (nothing else uses fuser1 on an NPC)
+	if( tf_npc_spawner::DebugLevel() >= 2 )
+		ALERT( at_console, "TFNPC pose idx=%d seq=%d gait=%d rate=%.2f\n", entindex(), pev->sequence, pev->gaitsequence, pev->framerate );
 }
 
 void CNpcHuman::FinishReload( void )
@@ -1528,6 +1589,10 @@ void CNpcHuman::PrescheduleThink( void )
 		m_flTfSpeed = moved.Length() / dt;
 	}
 	m_vecTfLastOrigin = GetAbsOrigin();
+	UpdateAimPitch();						// P14n
+
+	if( pev->gaitsequence != 0 && ( m_bTfCrouched || ( m_Activity != ACT_RANGE_ATTACK1 && m_Activity != ACT_RELOAD )))
+		ApplyFireLegs( tf_npc::AnimAction::Idle );	// P14n: the legs layer only belongs to the standing aim, fire and reload
 
 	if( tf_npc_spawner::DebugLevel() >= 3 && now >= m_flTfAnimLog )
 	{

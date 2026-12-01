@@ -1439,6 +1439,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	if ( !player )
 	{
 		state->playerclass  = ent->v.playerclass;
+		state->gaitsequence = ent->v.gaitsequence;	// P14n: an NPC firing standing plays a legs sequence (0 for every other entity)
 	}
 
 	// Special stuff for players only

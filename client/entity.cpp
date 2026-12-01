@@ -29,6 +29,7 @@
 #include "weapons/tf_muzzle_flash.h"
 #include "hud_sniper_scope.h"
 #include "weapons/tf_weapon_registry.h"
+#include "tf_npc_ground_draw.h"
 
 void Game_AddObjects( void );
 
@@ -50,6 +51,7 @@ int DLLEXPORT HUD_AddEntity(int type, struct cl_entity_s *ent, const char *model
 {
 	TF_NetModel_LogPlayer( ent );	// P13n
 	TF_GroundWeapon_Prepare( ent );	// P13p: the automatic ground row of a weapon lying in the world
+	TF_NpcGroundDraw_Apply( type, ent, modelname );	// P14n: draw-only grounding of an NPC on stairs and slopes
 
 	if( ent->curstate.rendermode == kRenderTransAlpha && ent->model && ent->model->type == mod_brush )
 	{

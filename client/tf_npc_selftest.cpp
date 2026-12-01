@@ -23,6 +23,12 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/tf_npc_mission.h"
 #include "npc/tf_npc_break.h"
 #include "npc/tf_npc_corpse.h"
+#include "npc/tf_npc_anim_rate.h"
+#include "npc/tf_npc_ground_draw.h"
+#include "render/tf_gait_mask.h"
+#include "weapons/tf_net_models.h"
+#include "filesystem_utils.h"
+#include <vector>
 #include "weapons/tf_accuracy.h"
 #include "weapons/tf_ballistics.h"
 #include "weapons/mp7.h"
@@ -376,6 +382,92 @@ void TestNpcTypeRow( void )
 {
 	const NpcType *t = FindType( "blackops" );
 	Check( t && Near( t->minAccuracy, 60.0f ) && Near( t->maxAccuracy, 97.0f ) && t->reserveAmmo == -1 && t->grenadeStrategy == nullptr && t->minAccuracy <= t->maxAccuracy, "TestNpcTypeRow: accuracy 60 / 97, unlimited reserve, null grenade slot" );
+}
+
+// ---- P14n: grounding and the firing legs ----
+void TestNpcLocomotionRate( void )
+{
+	const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+	Check( Near( LocomotionRate( 213.0f, 519.0f, true, 0.7f, 3.0f ), 0.7f ), "TestNpcLocomotionRate: a run below the floor (0.41) plays at the floor" );
+	Check( Near( LocomotionRate( 519.0f, 400.0f, true, 0.7f, 3.0f ), 1.2975f, 0.001f ) && Near( LocomotionRate( 280.0f, 400.0f, true, 0.7f, 3.0f ), 0.7f ), "TestNpcLocomotionRate: a run above the floor keeps its ratio; exactly at the floor stays" );
+	Check( Near( LocomotionRate( 120.0f, 42.0f, false, 0.7f, 3.0f ), 2.857f, 0.001f ) && Near( LocomotionRate( 200.0f, 42.0f, false, 0.7f, 3.0f ), 3.0f ), "TestNpcLocomotionRate: the walk keeps 2.85 and is capped at 3.0" );
+	Check( Near( LocomotionRate( 20.0f, 42.0f, false, 0.7f, 3.0f ), 0.476f, 0.001f ), "TestNpcLocomotionRate: a slow walk is not raised (the floor is for the run only)" );
+	Check( Near( LocomotionRate( 100.0f, 0.0f, true, 0.7f, 3.0f ), 1.0f ) && Near( LocomotionRate( 100.0f, -5.0f, false, 0.7f, 3.0f ), 1.0f ) && Near( LocomotionRate( 100.0f, 1.0f, true, 0.7f, 3.0f ), 1.0f ), "TestNpcLocomotionRate: ground speed 0, negative or 1 -> 1" );
+	Check( Near( LocomotionRate( nan, 100.0f, true, 0.7f, 3.0f ), 1.0f ) && Near( LocomotionRate( 100.0f, nan, false, 0.7f, 3.0f ), 1.0f ) && Near( LocomotionRate( inf, 100.0f, true, 0.7f, 3.0f ), 1.0f ) && Near( LocomotionRate( 100.0f, 100.0f, true, nan, 3.0f ), 1.0f ), "TestNpcLocomotionRate: NaN or infinity -> 1" );
+}
+
+void TestNpcGroundDraw( void )
+{
+	using namespace tf_npc_ground;
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	Check( IsNpcModel( "models/npc/blackops/blackops.mdl" ) && IsNpcModel( "MODELS/NPC/x.mdl" ) && IsNpcModel( "models\\npc\\x.mdl" ), "TestNpcGroundDraw: IsNpcModel true for the prefix, any case, either slash" );
+	Check( !IsNpcModel( "models/player/x.mdl" ) && !IsNpcModel( "models/npcs/x.mdl" ) && !IsNpcModel( "models/npc" ) && !IsNpcModel( "" ) && !IsNpcModel( nullptr ), "TestNpcGroundDraw: IsNpcModel false for other folders, a short name, empty and nullptr" );
+	Check( Near( TargetOffset( 0.0f, 0.0f ), 0.0f ) && Near( TargetOffset( 0.4f, 0.0f ), 0.0f ) && Near( TargetOffset( 0.5f, 0.0f ), 0.0f ), "TestNpcGroundDraw: TargetOffset 0 at gap 0, 0.4 and the 0.5 boundary" );
+	Check( Near( TargetOffset( 0.6f, 0.0f ), -0.6f ) && Near( TargetOffset( 16.0f, 0.0f ), -16.0f ) && Near( TargetOffset( 18.0f, 0.0f ), -18.0f ), "TestNpcGroundDraw: TargetOffset is -gap at 0.6, 16 and the 18 boundary" );
+	Check( Near( TargetOffset( 18.1f, 0.0f ), 0.0f ) && Near( TargetOffset( -3.0f, 0.0f ), 0.0f ), "TestNpcGroundDraw: TargetOffset 0 above one step (18.1) and below the origin" );
+	Check( Near( TargetOffset( 10.0f, 199.0f ), -10.0f ) && Near( TargetOffset( 10.0f, 200.0f ), 0.0f ) && Near( TargetOffset( 10.0f, -250.0f ), 0.0f ), "TestNpcGroundDraw: TargetOffset 0 for a fast vertical speed (199 applies, 200 and -250 do not)" );
+	Check( Near( TargetOffset( nan, 0.0f ), 0.0f ) && Near( TargetOffset( 10.0f, nan ), 0.0f ), "TestNpcGroundDraw: TargetOffset NaN -> 0" );
+	Check( Near( StepOffset( 0.0f, -16.0f, 0.05f ), -8.0f ) && Near( StepOffset( -8.0f, -16.0f, 0.05f ), -16.0f ) && Near( StepOffset( -15.0f, -16.0f, 0.05f ), -16.0f ), "TestNpcGroundDraw: StepOffset sinks at 160 u/s and never passes the target" );
+	Check( Near( StepOffset( -16.0f, 0.0f, 0.001f ), 0.0f ) && Near( StepOffset( -4.0f, -2.0f, 0.001f ), -2.0f ), "TestNpcGroundDraw: StepOffset takes a target above the current offset at once (no sinking under the floor)" );
+	Check( Near( StepOffset( -5.0f, -16.0f, 0.0f ), -5.0f ) && Near( StepOffset( -5.0f, -16.0f, -1.0f ), -5.0f ) && Near( StepOffset( -5.0f, -5.0f, 0.1f ), -5.0f ) && Near( StepOffset( nan, -5.0f, 0.0f ), 0.0f ), "TestNpcGroundDraw: StepOffset dt 0 or negative keeps, same target keeps, NaN current -> 0" );
+	Check( ShadowFloorOk( 1.0f ) && ShadowFloorOk( 0.72f ) && !ShadowFloorOk( 0.70f ) && !ShadowFloorOk( 0.0f ) && !ShadowFloorOk( -1.0f ) && !ShadowFloorOk( nan ), "TestNpcGroundDraw: ShadowFloorOk accepts a floor up to 45 degrees only" );
+}
+
+void TestNpcTypeAnimColumns( void )
+{
+	const NpcType *t = FindType( "blackops" );
+	Check( t && t->runRateMin > 0.0f && t->runRateMin <= 1.0f && t->walkRateMax >= 1.0f && t->fireLegs && *t->fireLegs, "TestNpcTypeAnimColumns: the Black Ops row has a run floor in (0, 1], a walk cap >= 1 and a legs sequence" );
+	if( !t ) return;
+	Check( FireLegsFor( *t, AnimAction::AimStand ) == t->fireLegs && FireLegsFor( *t, AnimAction::Reload ) == t->fireLegs, "TestNpcTypeAnimColumns: FireLegsFor gives the legs for the standing aim (and fire) and the reload" );
+	Check( !FireLegsFor( *t, AnimAction::AimCrouch ) && !FireLegsFor( *t, AnimAction::Idle ) && !FireLegsFor( *t, AnimAction::CombatIdle ) && !FireLegsFor( *t, AnimAction::Walk ) && !FireLegsFor( *t, AnimAction::Run ), "TestNpcTypeAnimColumns: FireLegsFor gives none for the crouch, idle, combat idle, walk and run" );
+	NpcType none = *t;
+	none.fireLegs = nullptr;
+	NpcType empty = *t;
+	empty.fireLegs = "";
+	Check( !FireLegsFor( none, AnimAction::AimStand ) && !FireLegsFor( empty, AnimAction::Reload ), "TestNpcTypeAnimColumns: a row without a legs sequence (null or empty) gives none" );
+}
+
+struct GBone { char name[32]; int parent; };
+void TestNpcGaitNoRoot( void )
+{
+	GBone s[5];
+	memset( s, 0, sizeof( s ));
+	const char *names[5] = { "Bip01", "Bip01 Pelvis", "Bip01 Spine", "Bip01 L Thigh", "Bip01 Head" };
+	const int parents[5] = { -1, 0, 1, 1, 2 };
+	for( int i = 0; i < 5; i++ ) { strncpy( s[i].name, names[i], 31 ); s[i].parent = parents[i]; }
+	float w[5], n[5];
+	tf_gait::BuildGaitWeights( s, 5, w );
+	tf_gait::BuildGaitWeights( s, 5, n, 0.0f );
+	float h[5];
+	tf_gait::BuildGaitWeights( s, 5, h, 0.5f );
+	Check( w[0] == 1.0f && w[1] == 1.0f && w[3] == 1.0f && w[2] == 0.0f && w[4] == 0.0f, "TestNpcGaitNoRoot: the default (a player) keeps the root in the gait" );
+	Check( n[0] == 0.0f && n[1] == 1.0f && n[3] == 1.0f && n[2] == 0.0f && n[4] == 0.0f, "TestNpcGaitNoRoot: root weight 0 drops only the root" );
+	Check( h[0] == 0.5f && h[1] == 1.0f && h[3] == 1.0f && h[2] == 0.0f, "TestNpcGaitNoRoot: root weight 0.5 gives the root half" );
+}
+
+void TestNpcAimPitch( void )
+{
+	using tf_npc_aim::PitchToward;
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	Check( Near( PitchToward( 0.0f, 100.0f, 45.0f ), 0.0f ), "TestNpcAimPitch: a target at the same height -> 0" );
+	Check( Near( PitchToward( -50.0f, 100.0f, 45.0f ), 26.565f, 0.01f ) && PitchToward( -50.0f, 100.0f, 45.0f ) > 0.0f, "TestNpcAimPitch: a target below -> positive (looking down)" );
+	Check( Near( PitchToward( 50.0f, 100.0f, 45.0f ), -26.565f, 0.01f ), "TestNpcAimPitch: a target above -> negative (looking up)" );
+	Check( Near( PitchToward( -500.0f, 100.0f, 45.0f ), 45.0f ) && Near( PitchToward( 500.0f, 100.0f, 30.0f ), -30.0f ), "TestNpcAimPitch: clamped to the limit both ways" );
+	Check( Near( PitchToward( -10.0f, 0.0f, 45.0f ), 45.0f ) && Near( PitchToward( -10.0f, -5.0f, 45.0f ), 45.0f ), "TestNpcAimPitch: no horizontal distance (or a negative one) -> straight down, clamped" );
+	Check( Near( PitchToward( nan, 1.0f, 45.0f ), 0.0f ) && Near( PitchToward( 1.0f, nan, 45.0f ), 0.0f ) && Near( PitchToward( 1.0f, 1.0f, nan ), 0.0f ) && Near( PitchToward( -5.0f, 1.0f, -1.0f ), 0.0f ), "TestNpcAimPitch: NaN input or a negative limit -> 0" );
+}
+
+void TestNpcDeltaGait( void )
+{
+	std::vector<uint8_t> buf;
+	if( !fs::LoadFileToBuffer( "delta.lst", buf ) || buf.empty())
+	{
+		gEngfuncs.Con_Printf( "SKIP P14n delta: delta.lst is not readable\n" );
+		return;
+	}
+	const tf_net_models::FieldInfo e = tf_net_models::FindField( (const char *)buf.data(), buf.size(), "entity_state_t", "gaitsequence" );
+	const tf_net_models::FieldInfo p = tf_net_models::FindField( (const char *)buf.data(), buf.size(), "entity_state_player_t", "gaitsequence" );
+	Check( e.status == tf_net_models::FieldStatus::Ok && !e.isSigned && e.bits >= 8 && p.status == tf_net_models::FieldStatus::Ok, "TestNpcDeltaGait: delta.lst sends gaitsequence (8 bits, unsigned) for entity_state_t as well as for the player" );
 }
 
 void TestNpcGoto( void )
@@ -771,6 +863,12 @@ void NpcSelfTest_f( void )
 	TestNpcReserve();
 	TestNpcSustained();
 	TestNpcTypeRow();
+	TestNpcLocomotionRate();
+	TestNpcGroundDraw();
+	TestNpcTypeAnimColumns();
+	TestNpcDeltaGait();
+	TestNpcAimPitch();
+	TestNpcGaitNoRoot();
 	TestNpcGoto();
 	TestMissionParse();
 	TestIdleGoal();

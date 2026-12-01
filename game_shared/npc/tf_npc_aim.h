@@ -27,4 +27,8 @@ tf_nav::Vec3 Deviate( const tf_nav::Vec3 &axis, float accuracy, float rollA, flo
 // Q16: grows while the enemy is visible inside the view cone and the NPC stands still; pauses while it is hidden for < 1 s, outside the
 // cone or while the NPC moves; resets to 0 once it has not been seen for kLostSightReset seconds. Never negative.
 float AdvanceAimTime( float aimTime, float dt, bool enemyVisibleInCone, bool selfStill, float sinceSeen );
+
+// P14n: the pitch (degrees, positive = looking DOWN like v_angle) from the gun to a point dz above (negative: below) it and horiz away; clamped to +-maxDeg.
+// Non-finite input -> 0. The model's firing sequences blend -45..45 and the head controller -30..30.
+float PitchToward( float dz, float horiz, float maxDeg );
 }

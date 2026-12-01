@@ -16,6 +16,7 @@
 #include "custom_alloc.h"
 #include "com_model.h"
 #include "gl_local.h"
+#include "tf_npc_ground_draw.h"
 
 //
 //-----------------------------------------------------
@@ -195,6 +196,7 @@ Render any triangles with transparent rendermode needs here
 */
 void DLLEXPORT HUD_DrawTransparentTriangles( void )
 {
+	TF_NpcContactShadow_Draw();	// P14n
 	gEngfuncs.pTriAPI->Begin(TRI_POLYGON);
 	gEngfuncs.pTriAPI->End();
 }
