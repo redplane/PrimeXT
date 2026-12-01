@@ -1,0 +1,107 @@
+/*
+tf_studio_blend_selftest.cpp - tf_studio_blend_selftest console command (Tactical Force P14j)
+Compiled only when TF_DEV_TESTS is defined (never in release builds). Exercises the pure studio draw class rule
+and, when installed, the texture flags of models/npc/blackops/blackops.mdl.
+*/
+
+#ifdef TF_DEV_TESTS
+
+#include "hud.h"
+#include "utils.h"
+#include "studio.h"
+#include "tf_studio_blend.h"
+#include <string.h>
+
+using tf_studio_blend::DrawClass;
+using tf_studio_blend::Classify;
+
+static int g_passed, g_failed, g_skipped;
+
+static void Check( bool ok, const char *name )
+{
+	if( ok ) { g_passed++; gEngfuncs.Con_Printf( "PASS %s\n", name ); }
+	else { g_failed++; gEngfuncs.Con_Printf( "FAIL %s\n", name ); }
+}
+
+static void TestStudioBlendClassify( void )
+{
+	static_assert( tf_studio_blend::kFlagAdditive == STUDIO_NF_ADDITIVE, "additive bit" );
+	static_assert( tf_studio_blend::kFlagMasked == STUDIO_NF_MASKED, "masked bit" );
+	static_assert( tf_studio_blend::kFlagAlphaToCoverage == STUDIO_NF_ALPHATOCOVERAGE, "a2c bit" );
+
+	Check( Classify( 0, false, false ) == DrawClass::Opaque, "P14j none, no alpha -> Opaque" );
+	Check( Classify( 0, true, false ) == DrawClass::Opaque, "P14j none, alpha -> Opaque" );
+	Check( Classify( STUDIO_NF_FLATSHADE | STUDIO_NF_CHROME | STUDIO_NF_FULLBRIGHT, false, false ) == DrawClass::Opaque, "P14j flat/chrome/fullbright alone -> Opaque" );
+	Check( Classify( STUDIO_NF_ADDITIVE, false, false ) == DrawClass::Additive, "P14j additive, no alpha -> Additive" );
+	Check( Classify( STUDIO_NF_ADDITIVE, true, false ) == DrawClass::AlphaBlend, "P14j additive + alpha -> AlphaBlend (external texture path)" );
+	Check( Classify( STUDIO_NF_ADDITIVE, true, true ) == DrawClass::Opaque, "P14j additive + alpha + a2c -> Opaque (a2c path)" );
+	Check( Classify( STUDIO_NF_ADDITIVE | STUDIO_NF_FULLBRIGHT, false, false ) == DrawClass::Additive, "P14j additive + fullbright -> Additive" );
+	Check( Classify( STUDIO_NF_ADDITIVE | STUDIO_NF_CHROME | STUDIO_NF_FLATSHADE, false, false ) == DrawClass::Additive, "P14j additive + chrome -> Additive" );
+	Check( Classify( STUDIO_NF_MASKED, false, false ) == DrawClass::AlphaTest, "P14j masked, no alpha -> AlphaTest" );
+	Check( Classify( STUDIO_NF_MASKED, true, false ) == DrawClass::AlphaBlend, "P14j masked + alpha -> AlphaBlend (current path)" );
+	Check( Classify( STUDIO_NF_MASKED, true, true ) == DrawClass::Opaque, "P14j masked + alpha + a2c -> Opaque (a2c path)" );
+	Check( Classify( STUDIO_NF_MASKED | STUDIO_NF_ADDITIVE, false, false ) == DrawClass::Additive, "P14j masked + additive, no alpha -> Additive" );
+
+	Check( tf_studio_blend::CastsShadow( DrawClass::Opaque ) && tf_studio_blend::CastsShadow( DrawClass::AlphaTest ) && tf_studio_blend::CastsShadow( DrawClass::AlphaBlend ), "P14j Opaque, AlphaTest, AlphaBlend cast a shadow" );
+	Check( !tf_studio_blend::CastsShadow( DrawClass::Additive ), "P14j Additive casts no shadow" );
+	Check( tf_studio_blend::InTransList( DrawClass::AlphaBlend ) && tf_studio_blend::InTransList( DrawClass::Additive ), "P14j AlphaBlend and Additive are in the trans list" );
+	Check( !tf_studio_blend::InTransList( DrawClass::Opaque ) && !tf_studio_blend::InTransList( DrawClass::AlphaTest ), "P14j Opaque and AlphaTest are not in the trans list" );
+}
+
+static bool IsOneOf( const char *name, const char *const *list, int n )
+{
+	// texture names in the model carry the extension ("Laser_beam.bmp")
+	char base[64];
+	Q_strncpy( base, name, sizeof( base ));
+	char *dot = strrchr( base, 46 );
+	if( dot ) *dot = 0;
+	for( int i = 0; i < n; i++ )
+		if( !Q_stricmp( base, list[i] )) return true;
+	return false;
+}
+
+static void TestStudioBlendBlackops( void )
+{
+	static const char *kPath = "models/npc/blackops/blackops.mdl";
+	int len = 0;
+	byte *file = gEngfuncs.COM_LoadFile( kPath, 5, &len );
+	if( !file )
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP TestStudioBlendBlackops: %s is not installed (run scripts\\import-dev-assets.bat)\n", kPath );
+		return;
+	}
+	const studiohdr_t *hdr = (const studiohdr_t *)file;
+	const mstudiotexture_t *tex = (const mstudiotexture_t *)( (const byte *)hdr + hdr->textureindex );
+	static const char *const kAdditive[] = { "Laser_beam", "Laserfront", "Glass2", "lens", "dot2", "nvg_beam", "GlassEfect_Chrome", "Lente_Chrome", "reflection" };
+	static const char *const kMust[] = { "Laser_beam", "Laserfront", "Glass2", "lens", "dot2", "nvg_beam" };
+	bool additiveOk = true, opaqueOk = true;
+	int found = 0;
+	for( int i = 0; i < hdr->numtextures; i++ )
+	{
+		const DrawClass c = Classify( tex[i].flags, false, false );
+		const bool want = IsOneOf( tex[i].name, kAdditive, 9 );
+		if( want ) { additiveOk = additiveOk && c == DrawClass::Additive; }
+		else opaqueOk = opaqueOk && c == DrawClass::Opaque;
+		if( IsOneOf( tex[i].name, kMust, 6 )) found++;
+	}
+	Check( found == 6, "P14j blackops has Laser_beam, Laserfront, Glass2, lens, dot2, nvg_beam" );
+	Check( additiveOk, "P14j blackops additive textures classify Additive with no external texture" );
+	Check( opaqueOk, "P14j every other blackops texture classifies Opaque" );
+	gEngfuncs.COM_FreeFile( file );
+}
+
+static void StudioBlendSelfTest_f( void )
+{
+	g_passed = g_failed = g_skipped = 0;
+	TestStudioBlendClassify();
+	TestStudioBlendBlackops();
+	gEngfuncs.Con_Printf( "tf_studio_blend_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
+}
+
+void TF_StudioBlend_RegisterSelfTest( void )
+{
+	gEngfuncs.pfnAddCommand( "tf_studio_blend_selftest", StudioBlendSelfTest_f );
+}
+
+#endif // TF_DEV_TESTS

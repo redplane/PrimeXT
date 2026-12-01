@@ -32,6 +32,7 @@ void LevelShutdown( void );
 bool Enabled( void );			// the tf_npc server setting
 int DebugLevel( void );			// tf_npc_debug (0 outside the test build)
 bool AttackEnabled( void );		// P14d: tf_npc_attack (test build; 0 = NPCs only patrol). Always true in the real game
+int ForcedHead( void );			// P14j: tf_dev_npc_head (test build only): -1 random, 0.. forces the head
 bool PatrolRun( void );			// P14d: tf_npc_patrol_run (test build only): patrol and investigate at the run speed, to watch the run animation
 // P14f: mission settings (both builds)
 unsigned int TestMission( void );	// tf_npc_test_mission: the mission bit mask of the NPCs the spawner creates (0 .. 7, unknown bits dropped)

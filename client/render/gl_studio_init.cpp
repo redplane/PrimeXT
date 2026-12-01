@@ -587,6 +587,10 @@ void CStudioModelRenderer :: LoadStudioMaterials( void )
 		{
 			// reuse original texture
 			pmaterial->gl_diffuse_id = embeddedTexture;
+			// P14j: an embedded additive texture has no alpha channel: draw it additively (GoldSrc look).
+			// An embedded masked texture keeps the existing alpha-test path (tf_studio_blend::AlphaTest).
+			if( FBitSet( pmaterial->flags, STUDIO_NF_ADDITIVE ) && !FBitSet( pmaterial->flags, STUDIO_NF_HAS_ALPHA ))
+				SetBits( pmaterial->flags, STUDIO_NF_TF_ADDITIVE_BLEND );
 		}
 
 		if( IMAGE_EXISTS( bumpmap ))

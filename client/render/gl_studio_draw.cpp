@@ -39,6 +39,7 @@ GNU General Public License for more details.
 #include "tf_ground_weapon_draw.h"
 #include "tf_back_fit.h"
 #include "tf_model_guard.h"
+#include "tf_studio_blend.h"
 #include <vector>
 
 #define LIGHT_INTERP_UPDATE	0.1f
@@ -2324,6 +2325,15 @@ void CStudioModelRenderer :: AddMeshToDrawList( studiohdr_t *phdr, vbomesh_t *me
 	bool transparent = texAlphaBlend && !texAlphaToCoverage;
 	bool solid = R_OpaqueEntity(RI->currententity) && !transparent ? true : false;
 
+	// P14j: embedded additive texture (no alpha channel): translucent pass, no shadow, no dynamic light
+	const tf_studio_blend::DrawClass drawClass = tf_studio_blend::Classify( mat->flags, FBitSet( mat->flags, STUDIO_NF_HAS_ALPHA ) != 0, texAlphaToCoverage );
+	if( drawClass == tf_studio_blend::DrawClass::Additive )
+	{
+		if( lightpass || FBitSet( RI->params, RP_SHADOWVIEW ))
+			return;
+		solid = false;
+	}
+
 	// goes into regular arrays
 	if( FBitSet( RI->params, RP_SHADOWVIEW ))
 	{
@@ -3245,6 +3255,7 @@ word CStudioModelRenderer :: ShaderSceneForward( mstudiomaterial_t *mat, int lig
 	bool texTransparent = flagAdditive || flagMasked;
 	bool texAlphaToCoverage = FBitSet(mat->flags, STUDIO_NF_ALPHATOCOVERAGE);
 	bool usingAlphaBlend = texTransparent && FBitSet(mat->flags, STUDIO_NF_HAS_ALPHA) && !texAlphaToCoverage;
+	bool usingAdditiveBlend = FBitSet( mat->flags, STUDIO_NF_TF_ADDITIVE_BLEND ) != 0; // P14j
 	bool usingAberrations = mat->aberrationScale > 0.0f;
 	bool usingRefractions = mat->refractScale > 0.0f;
 
@@ -3362,7 +3373,10 @@ word CStudioModelRenderer :: ShaderSceneForward( mstudiomaterial_t *mat, int lig
 	// mixed mode: solid & transparent controlled by alpha-channel
 	if (texTransparent && RI->currententity->curstate.rendermode != kRenderGlow)
 	{
-		if (usingAlphaBlend) {
+		if (usingAdditiveBlend) {
+			GL_AddShaderDirective(options, "ADDITIVE_BLENDING");
+		}
+		else if (usingAlphaBlend) {
 			GL_AddShaderDirective(options, "ALPHA_BLENDING");
 		}
 		else if (texAlphaToCoverage && GL_UsingAlphaToCoverage()) 
@@ -3669,6 +3683,14 @@ void CStudioModelRenderer :: DrawSingleMesh( CSolidEntry *entry, bool force, boo
 					GL_AlphaTest(GL_TRUE);
 					GL_Blend(GL_FALSE);
 				}
+				else if (FBitSet(mat->flags, STUDIO_NF_TF_ADDITIVE_BLEND))
+				{
+					// P14j: GoldSrc additive: black adds nothing, no depth write
+					GL_AlphaTest(GL_FALSE);
+					GL_Blend(GL_TRUE);
+					pglBlendFunc(GL_ONE, GL_ONE);
+					GL_DepthMask(GL_FALSE);
+				}
 				else
 				{
 					GL_AlphaTest(GL_FALSE);
@@ -3934,7 +3956,7 @@ void CStudioModelRenderer :: DrawSingleMesh( CSolidEntry *entry, bool force, boo
 				else a = 1.0f;
 			}
 
-			if( FBitSet( mat->flags, STUDIO_NF_ADDITIVE ))
+			if( FBitSet( mat->flags, STUDIO_NF_ADDITIVE ) && !FBitSet( mat->flags, STUDIO_NF_TF_ADDITIVE_BLEND ))
 				a = 0.65f; // FIXME: 0.5 looks ugly
 			u->SetValue( r, g, b, a );
 			break;
@@ -4159,6 +4181,8 @@ void CStudioModelRenderer :: RenderTransMesh( CTransEntry *entry )
 
 	DrawSingleMesh( entry, true, false );
 	GL_AlphaToCoverage( false );
+	pglBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA ); // P14j: an additive mesh changed it
+	GL_DepthMask( GL_TRUE );
 
 	// draw decals that lies on glass
 	DrawDecal( entry, GL_FRONT );

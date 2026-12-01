@@ -27,6 +27,7 @@ list(APPEND CLDLL_SOURCES
 	"hud_sniper_scope.cpp"
 	"scope_math.cpp"
 	"scope_selftest.cpp"
+	"tf_studio_blend_selftest.cpp"
 	"hud_style.cpp"
 	"hud_panels.cpp"
 	"hud_glyph_bake.cpp"

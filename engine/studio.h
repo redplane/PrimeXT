@@ -90,6 +90,7 @@ Studio models are position independent, so the cache manager can move them.
 #define STUDIO_NF_NOSUNLIGHT	(1<<18)	// failed to create sun light shader for this mesh
 
 #define STUDIO_NF_HAS_ALPHA		(1<<20)	// external texture has alpha-channel
+#define STUDIO_NF_TF_ADDITIVE_BLEND	(1<<22)	// Tactical Force P14j: renderer-local, embedded additive texture without alpha (never in a model file)
 #define STUDIO_NF_HAS_DETAIL	(1<<21)	// studiomodels has detail textures
 
 #define STUDIO_NF_COLORMAP		(1<<30)	// can changed by colormap command
