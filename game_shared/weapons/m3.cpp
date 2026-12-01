@@ -47,7 +47,7 @@ int CM3WeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->iMaxClip = M3_MAX_CLIP;
 	p->iSlot = 0;		// Primary slot, key 1. [RGD] iSlot 0 (iPosition 5 there; 2 here: 0 is the dev primary, 1 the AWP)
 	p->iPosition = 2;
-	p->iFlags = 0;
+	p->iFlags = ITEM_FLAG_SELECTONEMPTY;
 	p->iId = m_iId;
 	p->iWeight = M3_WEIGHT;
 	return 1;

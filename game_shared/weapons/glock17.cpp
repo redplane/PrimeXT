@@ -45,7 +45,7 @@ int CGlock17WeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->iMaxClip = GLOCK17_MAX_CLIP;
 	p->iSlot = 1;		// Secondary slot, key 2 (the USP is position 0, the Colt Python 1)
 	p->iPosition = 2;
-	p->iFlags = 0;
+	p->iFlags = ITEM_FLAG_SELECTONEMPTY;
 	p->iId = m_iId;
 	p->iWeight = GLOCK17_WEIGHT;
 	return 1;

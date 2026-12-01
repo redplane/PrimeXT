@@ -48,7 +48,7 @@ int CAR10WeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->iMaxClip = AR10_MAX_CLIP;	// 30; the chambered round makes it 31 after a tactical reload
 	p->iSlot = 0;		// Primary slot, key 1. [RGD] wpn_sg550.cpp:48-57 iSlot 0 (iPosition 16 there; 5 here: 0 dev primary, 1 AWP, 2 M3, 3 FAMAS, 4 AUG)
 	p->iPosition = 5;
-	p->iFlags = 0;		// CS ITEM_FLAG_NOFIREUNDERWATER is not implemented by any TF weapon
+	p->iFlags = ITEM_FLAG_SELECTONEMPTY;		// CS ITEM_FLAG_NOFIREUNDERWATER is not implemented by any TF weapon
 	p->iId = m_iId;
 	p->iWeight = AR10_WEIGHT;
 	return 1;

@@ -62,7 +62,7 @@ int CMP7WeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->iMaxClip = MP7_MAX_CLIP;	// 30; the chambered round makes it 31 after a tactical reload
 	p->iSlot = 0;		// Primary slot, key 1 ([human] 2026-11-30: "it is primary weapon")
 	p->iPosition = 6;	// the lowest free primary position: 0 dev primary, 1 AWP, 2 M3, 3 FAMAS, 4 AUG, 5 AR-10
-	p->iFlags = 0;
+	p->iFlags = ITEM_FLAG_SELECTONEMPTY;
 	p->iId = m_iId;
 	p->iWeight = MP7_WEIGHT;
 	return 1;

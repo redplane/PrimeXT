@@ -36,6 +36,7 @@ GNU General Public License for more details.
 #include "weapons/dragunov.h"
 #include "hud_firemode.h"
 #include "weapons/tf_scope.h"
+#include "weapons/tf_weapon_select.h"
 #include "weapons/tf_dev_primary.h"
 #include <cstring>
 
@@ -310,7 +311,7 @@ void CWeaponPredictingContext::HandleWeaponSwitch(const local_state_t *from, loc
 	if (from->weapondata[cmd->weaponselect].m_iId == cmd->weaponselect)
 	{
 		CBaseWeaponContext *selectedWeapon = GetWeaponContext(cmd->weaponselect);
-		if (selectedWeapon && selectedWeapon->m_iId != weapon->m_iId)
+		if (selectedWeapon && selectedWeapon->m_iId != weapon->m_iId && tf_weapon_select::AllowSwitch( true, weapon->CanHolster(), false ))	// P14p (Q4): same rule as the server
 		{
 			weapon->Holster();
 			selectedWeapon->Deploy();

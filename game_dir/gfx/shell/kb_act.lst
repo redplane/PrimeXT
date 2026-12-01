@@ -39,8 +39,6 @@
 "slot3" 		"#Valve_Weapon_Category_3"
 "slot4"			"#Valve_Weapon_Category_4"
 "slot5"			"#Valve_Weapon_Category_5"
-"invprev"		"#Valve_Previous_Weapon"
-"invnext"		"#Valve_Next_Weapon"
 "lastinv"		"#Valve_Last_Weapon_Used"
 "blank"			"=========================="
 "blank"			"#Valve_Miscellaneous_Title"

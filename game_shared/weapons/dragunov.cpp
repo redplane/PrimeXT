@@ -48,7 +48,7 @@ int CDragunovWeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->iMaxClip = DRAGUNOV_MAX_CLIP;	// 10; the chambered round makes it 11 after a tactical reload
 	p->iSlot = 0;		// Primary slot, key 1. [RGD] wpn_g3sg1.cpp iSlot 0 (a different position here: 0 dev primary, 1 AWP, 2 M3, 3 FAMAS, 4 AUG, 5 AR-10, 6 MP7, 7 P90)
 	p->iPosition = 8;
-	p->iFlags = 0;		// CS ITEM_FLAG_NOFIREUNDERWATER is not implemented by any TF weapon
+	p->iFlags = ITEM_FLAG_SELECTONEMPTY;		// CS ITEM_FLAG_NOFIREUNDERWATER is not implemented by any TF weapon
 	p->iId = m_iId;
 	p->iWeight = DRAGUNOV_WEIGHT;
 	return 1;

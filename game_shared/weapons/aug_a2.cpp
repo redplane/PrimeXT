@@ -62,7 +62,7 @@ int CAugA2WeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->iMaxClip = AUGA2_MAX_CLIP;	// 30; the chambered round makes it 31 after a tactical reload
 	p->iSlot = 0;		// Primary slot, key 1. [RGD] wpn_aug.cpp:51-52 iSlot 0 (iPosition 14 there; 4 here: 0 dev primary, 1 AWP, 2 M3, 3 FAMAS)
 	p->iPosition = 4;
-	p->iFlags = 0;		// CS ITEM_FLAG_NOFIREUNDERWATER is not implemented by any TF weapon
+	p->iFlags = ITEM_FLAG_SELECTONEMPTY;		// CS ITEM_FLAG_NOFIREUNDERWATER is not implemented by any TF weapon
 	p->iId = m_iId;
 	p->iWeight = AUGA2_WEIGHT;
 	return 1;

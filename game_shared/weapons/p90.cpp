@@ -62,7 +62,7 @@ int CP90WeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->iMaxClip = P90_MAX_CLIP;	// 30; the chambered round makes it 31 after a tactical reload
 	p->iSlot = 0;		// Primary slot, key 1
 	p->iPosition = 7;	// the lowest free primary position: 0 dev primary, 1 AWP, 2 M3, 3 FAMAS, 4 AUG, 5 AR-10, 6 MP7
-	p->iFlags = 0;
+	p->iFlags = ITEM_FLAG_SELECTONEMPTY;
 	p->iId = m_iId;
 	p->iWeight = P90_WEIGHT;
 	return 1;

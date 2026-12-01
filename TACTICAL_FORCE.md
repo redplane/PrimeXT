@@ -914,3 +914,23 @@ Human decision 2026-12-01: when a human NPC dies its body ends on the floor unde
 ### Corpse rest on stairs (P14o, tf-base-89)
 
 The model is fine (`diesimple` last frame: lowest vertex -1.4 u, lowest bone 3.7 u, measured offline); the float was the box: a body lying across 2-3 steps rests on the box centre only. At the end of the death animation `CNpcBase::SettleCorpse` now also traces down under every bone (`BodyRestClearance`, radius `kCorpseBoneRadius` 3.5, a bone more than `kCorpseIgnoreSink` 24 below its trace is ignored as inside a wall) and moves the body by `tf_npc::CorpseRestMove` (clamped +-48 u) so that its lowest-clearance point touches the step under it: a hanging body is lowered, one inside a higher step is raised. A body across several steps cannot satisfy every step: with the touching point on one step, a part of it can stay up to about 16 u inside a higher one or hang over a lower one (log `restafter`). Test build: `tf_npc_place x y zhint yaw`, `tf_npc_force_death <act>`, `tf_npc_camcorpse lookYaw dist`, `tf_npc_camside`, client `tf_npc_ground_debug 2` (`TFNPCDRAW corpse`). Log: `TFNPC corpse settled ... restbefore= restmove= restafter=`.
+
+## No weapon selection menu (P14p, F14.16)
+
+There is no weapon selection HUD (the Half-Life bucket menu) and the old fast-switch cvar is gone.
+
+- **Slot keys** (`slot1`..`slot10`) put that slot's weapon in hand in one press: `WeaponsResource::SelectSlot` (client/ammo.cpp) asks `tf_weapon_select::DecideSlotPress`
+  (game_shared/weapons/tf_weapon_select.cpp). A slot with several weapons cycles among them in position order and wraps; wrapping back to the weapon in hand
+  does nothing. Nothing happens when the slot is empty or beyond the last slot, the weapon in hand is the only one of the slot, the player is dead or observing,
+  the weapon HUD is hidden, or nothing is carried. No sound, no menu, and the fire button is never swallowed. A HUD text menu that is open still takes the number keys.
+  Each press logs `TFSLOT slot=<n> action=<select|none> reason=<reason> weapon=<classname|->` (`Con_DPrintf`, both builds).
+- **Q (lastinv)** is unchanged. **invnext / invprev** (the mouse wheel by default) stay hooked as silent no-ops so an old bind never reaches the server as an
+  unknown command. "Previous weapon" and "Next weapon" are gone from the Controls menu (`kb_act.lst`) and from the default binds (`kb_def.lst`: wheel, `[`, `]`);
+  a player's own `config.cfg` is not rewritten. `cancelselect` always opens the game menu.
+- **The server enforces the same rule** (`tf_weapon_select::AllowSwitch`): `CBasePlayer::SelectItem` and client prediction (`HandleWeaponSwitch`) refuse a switch
+  when the weapon in hand cannot be put away (`CanHolster()`), so prediction and server agree.
+- **Empty weapons are selectable (CS behaviour):** every TF weapon's `GetItemInfo` sets `p->iFlags = ITEM_FLAG_SELECTONEMPTY`, and `CBaseWeaponContext::CanDeploy`
+  returns true for it. **A new weapon must set `ITEM_FLAG_SELECTONEMPTY`** (`tf_weapons_selftest` fails otherwise). Side effect: the auto-switch after a drop or a `give` swap
+  may pick an empty weapon.
+- The weapon pick-up history still draws. A line for the old fast-switch cvar in an old `config.cfg` prints the engine's one-time unknown-command line.
+- Self-tests (test build): `TestSlotPressDecision`, `TestAllowSwitch`, `TestSelectOnEmptyFlag`, `TestRemovedMenuCvar`, `TestDefaultKeyLayout` in `tf_weapons_selftest`.

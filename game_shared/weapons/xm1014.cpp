@@ -47,7 +47,7 @@ int CXM1014WeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->iMaxClip = XM1014_MAX_CLIP;
 	p->iSlot = 0;		// Primary slot, key 1. [RGD] iSlot 0; position 9: 0 dev primary, 1 AWP, 2 M3, 3 FAMAS, 4 AUG, 5 AR-10, 6 MP7, 7 P90, 8 Dragunov
 	p->iPosition = 9;
-	p->iFlags = 0;
+	p->iFlags = ITEM_FLAG_SELECTONEMPTY;
 	p->iId = m_iId;
 	p->iWeight = XM1014_WEIGHT;
 	return 1;

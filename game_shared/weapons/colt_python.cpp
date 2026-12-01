@@ -44,7 +44,7 @@ int CColtPythonWeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->iMaxClip = COLTPYTHON_MAX_CLIP;
 	p->iSlot = 1;		// Secondary slot, key 2. [RGD] wpn_deagle.cpp iSlot 1; iPosition 1 here (the USP is 0). The P11d slot rule allows only one of the two
 	p->iPosition = 1;
-	p->iFlags = 0;
+	p->iFlags = ITEM_FLAG_SELECTONEMPTY;
 	p->iId = m_iId;
 	p->iWeight = COLTPYTHON_WEIGHT;
 	return 1;
