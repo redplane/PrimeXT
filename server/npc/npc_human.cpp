@@ -295,6 +295,26 @@ static Schedule_t slTfReturn[] =
 	},
 };
 
+// P14f: the Half-Life failure schedule ends in TASK_WAIT_PVS: an NPC whose task failed (a blocked path, a busy search) stood still until a player came into its
+// PVS, so a patrol or hunt that failed far from every player never resumed. Ours waits one second and goes on.
+static Task_t tlTfFail[] =
+{
+	{ TASK_STOP_MOVING,		0 },
+	{ TASK_SET_ACTIVITY,		(float)ACT_IDLE },
+	{ TASK_WAIT,			(float)1 },
+};
+
+static Schedule_t slTfFail[] =
+{
+	{
+		tlTfFail,
+		ARRAYSIZE( tlTfFail ),
+		bits_COND_HEAVY_DAMAGE | bits_COND_NEW_ENEMY | bits_COND_HEAR_SOUND,
+		bits_SOUND_COMBAT | bits_SOUND_DANGER,
+		"TfFail"
+	},
+};
+
 DEFINE_CUSTOM_SCHEDULES( CNpcHuman )
 {
 	slTfPatrol,
@@ -810,6 +830,7 @@ Schedule_t *CNpcHuman::GetScheduleOfType( int Type )
 	case SCHED_TF_GUARD: return &slTfGuard[0];
 	case SCHED_TF_GUARD_TURN: return &slTfGuardTurn[0];
 	case SCHED_TF_RETURN: return &slTfReturn[0];
+	case SCHED_FAIL: return &slTfFail[0];
 	default: return BaseClass::GetScheduleOfType( Type );
 	}
 }
