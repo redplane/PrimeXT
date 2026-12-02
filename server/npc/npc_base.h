@@ -186,6 +186,7 @@ protected:
 	void MakeBreakContext( tf_npc_break_server::Context &c ) const;
 	tf_npc_break::GoalKind GoalKindNow( void ) const;			// from the schedule that asked for the path
 	tf_nav::SearchResult PlanPath( int from, int to, tf_nav::Path &out );	// the clear search, the break search and tf_npc_break::Decide
+	CBaseEntity *BodyInTheWay( const Vector &toward );			// a living monster or player the current hull meets within 48 u toward the point (crowding, not a wall); null = none
 	bool Replan( void );							// a new path to the goal of the follower; false = none (the task fails)
 	void HandleObstacle( const tf_nav::Steer &steer );			// the follower stopped in front of a breakable link
 	void CheckBreakAhead( void );						// a breakable link ahead within reach with a clear line: start attacking
