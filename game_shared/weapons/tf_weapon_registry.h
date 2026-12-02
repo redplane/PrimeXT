@@ -31,6 +31,7 @@ struct WeaponEntry
 	const char *playerModel;	// P13m: <W>_P_MODEL, the one source of the p_ model path
 	float weightKg;			// P14c: <W>_WEIGHT_KG, the loaded weight; the speed penalty is tf_speed::PenaltyFromWeight( weightKg ) (players and NPCs)
 	int lastShotAnim;		// P14i: <W>_LAST_SHOT_ANIM, the v_ model's last-shot sequence, -1 = none
+	const char *holdExt;		// P14w: <W>_HOLD_EXT, the third-person extension the weapon's Deploy passes (never null); the NPC hold reads it
 };
 
 const WeaponEntry *FindByCode( const char *code );		// case-insensitive; nullptr or "" -> nullptr

@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
 #include "weapons/ak47.h"
+#include "weapons/mac10.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
@@ -217,6 +218,21 @@ constexpr Profile kAK47 = {
 	{ { 0.04f, 0.04f, 0.0f, 0.0f }, { 0.04f, 0.04f, 0.0f, 0.0f }, 0.2f, 0.35f, 200.0f, 1.25f, 3 }
 };
 
+// MAC-10 (P14w). Rifle archetype with no offsets (the P90 pattern), the CS formula [RGD] wpn_mac10.cpp:67-90: air 0.375 * acc, otherwise 0.03 * acc: CS has no moving or ducking term, so
+// moving, ducking and standing share one scale (and Semi / Full-Auto one cone); acc = 0.6 + shots^3 / 200 (max 1.65, :87-90), 0.15 at rest (deploy :60; TF keeps one rested value after a
+// reload, R-B2). The decay is the P10a one ([RGD] weapons.cpp:1124-1154). Sustained-fire accuracy: the defaults (no SustainedFor row).
+constexpr Profile kMac10 = {
+	ProfileKind::Rifle,
+	{ 0.375f, 0.03f, 0.03f, 0.03f },
+	{ 0.375f, 0.03f, 0.03f, 0.03f },
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.4f, 0.0225f, 15,
+	"MAC-10",
+	{},
+	{},
+	{ { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f }, 0.15f, 0.6f, 200.0f, 1.65f, 3 }
+};
+
 // Dragunov (P13d). Settle archetype built like the AR-10 from the CS G3SG1 ([RGD] wpn_g3sg1.cpp:91-131): the accuracy is a pure function of the time since the previous shot, linear
 // from 0.55 to 0.98 at 0.3 per second (1.433 s), and the spreads are linear in 1 - acc: standing 0.055 * ( 1 - acc ), ducking 0.035 * ( 1 - acc ), moving 0.15 (flat), unscoped + 0.025
 // (flat, [RGD] :114-117). Air: as the AR-10 (OQ-S4), TF keeps the right-after-a-shot value 0.45 * ( 1 - 0.55 ) = 0.2025 in both columns. Hold time 0, the AWP's movement blend (10 -> 150 u/s).
@@ -248,6 +264,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_MP7, &kMP7 },
 	{ WEAPON_P90, &kP90 },
 	{ WEAPON_AK47, &kAK47 },
+	{ WEAPON_MAC10, &kMac10 },
 	{ WEAPON_DRAGUNOV, &kDragunov },
 };
 

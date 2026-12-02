@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
 #include "weapons/ak47.h"
+#include "weapons/mac10.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
@@ -475,6 +476,38 @@ static void TestAK47Crosshair( void )
 	const float recovered = LocalNextSpread( s, 1.0 + 0.4 + 0.0225 * 10.0 + 0.01 );
 	Check( Near( rest, 0.0055f, 1e-5f ) && Near( firing, 0.034375f, 1e-5f ) && three > rest && firing > three, "P14v AK-47 crosshair: rest 0.0055 < three shots 0.0133 < ten shots 0.0344 (the gap grows with the counted shots)" );
 	Check( Near( recovered, 0.0055f, 1e-5f ), "P14v AK-47 crosshair: after 0.4 s + ten steps with no shot it closes to the rest value again" );
+}
+
+// P14w: the MAC-10 crosshair: shown while not zoomed, the Spread gap from the MAC-10 profile; walking does not open it beyond standing (CS has no moving term), the air tier does
+static void TestMac10Crosshair( void )
+{
+	VisState ok = { true, true, false, false, false, false, true, false, false };
+	Check( !tf_scope::GetScope( WEAPON_MAC10 ) && ComputeVisibility( ok ) == Visibility::Dynamic, "P14w MAC-10 crosshair: no scope row, not hidden -> the dynamic crosshair" );
+	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_MAC10 );
+	Check( a && a->kind == tf_accuracy::ProfileKind::Rifle && a->crosshair.gap == tf_accuracy::CrosshairGap::Spread, "P14w MAC-10 crosshair: a Rifle profile with the Spread gap model" );
+	if( !a )
+		return;
+	LocalAccuracySample s = Sample( WEAPON_MAC10, true, 0, 0, 1.0, 0.0f );
+	s.profile = a;
+	tf_accuracy::ResetState( *a, s.state );
+	s.movement = STILL;
+	s.triggerMode = 2;
+	const float rest = LocalNextSpread( s, 1.0 );
+	s.state.shots = 3;
+	s.state.age = 0.0f;
+	const float three = LocalNextSpread( s, 1.0 );
+	s.state.shots = 10;
+	s.state.age = 0.0f;
+	const float firing = LocalNextSpread( s, 1.0 );
+	s.movement = RUN;
+	const float running = LocalNextSpread( s, 1.0 );
+	s.movement = AIR;
+	const float air = LocalNextSpread( s, 1.0 );
+	s.movement = STILL;
+	const float recovered = LocalNextSpread( s, 1.0 + 0.4 + 0.0225 * 10.0 + 0.01 );
+	Check( Near( rest, 0.0045f, 1e-5f ) && Near( three, 0.02205f, 1e-5f ) && Near( firing, 0.04950f, 1e-5f ) && three > rest && firing > three, "P14w MAC-10 crosshair: rest 0.0045 < three shots 0.0221 < ten shots 0.0495 (the gap grows with the counted shots)" );
+	Check( Near( running, firing, 1e-6f ) && air > running, "P14w MAC-10 crosshair: running does not open it beyond standing (CS has no moving term), the air tier does" );
+	Check( Near( recovered, 0.0045f, 1e-5f ), "P14w MAC-10 crosshair: after 0.4 s + ten steps with no shot it closes to the rest value again" );
 }
 
 // P13d: the Dragunov crosshair: none while not zoomed (sniper rifle row), none zoomed (the scope overlay), a Settle profile
@@ -1059,6 +1092,7 @@ static void Crosshair_SelfTest_f( void )
 	TestMP7Crosshair();
 	TestP90Crosshair();
 	TestAK47Crosshair();	// P14v
+	TestMac10Crosshair();	// P14w
 	TestDragunovCrosshair();
 	TestMovingAndFiring();
 	TestHostileValues();

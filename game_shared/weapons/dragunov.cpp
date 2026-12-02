@@ -62,7 +62,7 @@ const char *CDragunovWeaponContext::EmptySound() const
 bool CDragunovWeaponContext::Deploy()
 {
 	// the SniperRifle class maps to the "ak47" / "rifle" player animation sets (tf_player_anim); "ak47" is the deploy extension
-	if( !DefaultDeploy( TF_WEAPON_MODEL( DRAGUNOV_CODE, "v" ), DRAGUNOV_P_MODEL, DRAGUNOV_DRAW, "ak47" ))
+	if( !DefaultDeploy( TF_WEAPON_MODEL( DRAGUNOV_CODE, "v" ), DRAGUNOV_P_MODEL, DRAGUNOV_DRAW, DRAGUNOV_HOLD_EXT ))
 		return false;
 
 	ScopedDeploy();	// Holster left the FOV at 0: nothing to resume

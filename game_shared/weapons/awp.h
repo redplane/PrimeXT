@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define WEAPON_AWP			18	// [RGD] weapontype.h WEAPON_AWP (TF reuses the CS id, as the USP 16 and the Colt 26)
 #define AWP_CODE			"awp"
 #define AWP_P_MODEL	TF_WEAPON_MODEL( AWP_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
+#define AWP_HOLD_EXT	"ak47"	// P14w: the third-person hold extension, the one source of this weapon's Deploy and its tf_weapon_registry row
 #define AWP_CLASSNAME			weapon_awp
 #define AWP_MAX_CLIP			10	// [RGD] weapontype.h AWP_MAX_CLIP
 #define AWP_DEFAULT_GIVE		10	// [RGD] weapontype.h AWP_DEFAULT_GIVE

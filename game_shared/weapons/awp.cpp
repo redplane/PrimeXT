@@ -66,7 +66,7 @@ float CAWPWeaponContext::ExtraSpeedPenalty() const
 
 bool CAWPWeaponContext::Deploy()
 {
-	if( !DefaultDeploy( TF_WEAPON_MODEL( AWP_CODE, "v" ), AWP_P_MODEL, AWP_DRAW, "ak47" ))
+	if( !DefaultDeploy( TF_WEAPON_MODEL( AWP_CODE, "v" ), AWP_P_MODEL, AWP_DRAW, AWP_HOLD_EXT ))
 		return false;
 
 	ScopedDeploy();

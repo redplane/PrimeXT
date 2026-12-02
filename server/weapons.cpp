@@ -389,6 +389,8 @@ void W_Precache(void)
 	// Tactical Force (P14v): the AK-47 and its 7.62x39mm ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_ak47" );
 	UTIL_PrecacheOther( "ammo_762x39" );
+	// Tactical Force (P14w): the MAC-10 (its .45 ACP ammo box is the USP's)
+	UTIL_PrecacheOtherWeapon( "weapon_mac10" );
 #ifdef TF_DEV_TESTS
 	UTIL_PrecacheOtherWeapon( "weapon_tf_devprimary" );	// P11d: dev-only dummy primary (never in a release build)
 #endif

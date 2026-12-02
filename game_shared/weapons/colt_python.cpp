@@ -57,7 +57,7 @@ const char *CColtPythonWeaponContext::EmptySound() const
 
 bool CColtPythonWeaponContext::Deploy()
 {
-	if( !DefaultDeploy( TF_WEAPON_MODEL( COLTPYTHON_CODE, "v" ), COLTPYTHON_P_MODEL, COLTPYTHON_DRAW, "onehanded" ))
+	if( !DefaultDeploy( TF_WEAPON_MODEL( COLTPYTHON_CODE, "v" ), COLTPYTHON_P_MODEL, COLTPYTHON_DRAW, COLTPYTHON_HOLD_EXT ))
 		return false;
 
 	// CS DefaultDeploy: next attack +0.75 s, idle +1.5 s. [RGD] weapons.cpp:1509-1510 (HL's base uses 0.5 and 1.0)

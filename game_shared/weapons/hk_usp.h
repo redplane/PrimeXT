@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define HKUSP_CODE		"hk-usp"
 #define HKUSP_WEIGHT_KG	0.9f	// P14c: loaded weight, HK USP, about 0.9 kg loaded (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define HKUSP_P_MODEL	TF_WEAPON_MODEL( HKUSP_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
+#define HKUSP_HOLD_EXT	"onehanded"	// P14w: the third-person hold extension, the one source of this weapon's Deploy and its tf_weapon_registry row
 #define HKUSP_CLASSNAME		weapon_hkusp
 #define HKUSP_MAX_CLIP		12	// [RGD] weapontype.h:202
 #define HKUSP_CHAMBER		true	// a reload with a round loaded gives 12 + 1. TF deviation from CS 1.6 (CS has no chambered round); human request 2026-11-28

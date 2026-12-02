@@ -60,7 +60,7 @@ const char *CXM1014WeaponContext::EmptySound() const
 
 bool CXM1014WeaponContext::Deploy()
 {
-	if( !DefaultDeploy( TF_WEAPON_MODEL( XM1014_CODE, "v" ), XM1014_P_MODEL, XM1014_DRAW, "shotgun" ))
+	if( !DefaultDeploy( TF_WEAPON_MODEL( XM1014_CODE, "v" ), XM1014_P_MODEL, XM1014_DRAW, XM1014_HOLD_EXT ))
 		return false;
 
 	m_fInSpecialReload = tf_shotgun_reload::kIdle;

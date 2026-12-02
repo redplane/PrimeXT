@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define COLTPYTHON_CODE			"colt-python"
 #define COLTPYTHON_WEIGHT_KG	1.2f	// P14c: loaded weight, Colt Python 6 in, about 1.2 kg loaded (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define COLTPYTHON_P_MODEL	TF_WEAPON_MODEL( COLTPYTHON_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
+#define COLTPYTHON_HOLD_EXT	"onehanded"	// P14w: the third-person hold extension, the one source of this weapon's Deploy and its tf_weapon_registry row
 #define COLTPYTHON_CLASSNAME		weapon_coltpython
 #define COLTPYTHON_MAX_CLIP		6	// six-round cylinder (CS Deagle: 7), OQ-I2
 #define COLTPYTHON_DEFAULT_GIVE		6

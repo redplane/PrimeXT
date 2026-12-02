@@ -62,7 +62,7 @@ const char *CAR10WeaponContext::EmptySound() const
 bool CAR10WeaponContext::Deploy()
 {
 	// the CS SG550 uses the "rifle" player animation set, which HL's player.mdl lacks: "bow" is the AWP's set
-	if( !DefaultDeploy( TF_WEAPON_MODEL( AR10_CODE, "v" ), AR10_P_MODEL, AR10_DRAW, "ak47" ))
+	if( !DefaultDeploy( TF_WEAPON_MODEL( AR10_CODE, "v" ), AR10_P_MODEL, AR10_DRAW, AR10_HOLD_EXT ))
 		return false;
 
 	ScopedDeploy();	// Holster left the FOV at 0: nothing to resume

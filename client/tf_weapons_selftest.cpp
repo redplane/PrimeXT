@@ -26,7 +26,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
 #include "weapons/ak47.h"
+#include "weapons/mac10.h"
 #include "npc/tf_npc_weapon.h"
+#include "npc/tf_npc_loadout.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
@@ -831,7 +833,7 @@ static void TestFamasG2( void )
 	Check( f && !strcmp( f->classname, "weapon_famasg2" ) && !strcmp( tf_armoury::ModelFor( *f ), FAMASG2_P_MODEL) && !strcmp( f->csName, "FAMAS" ), "armoury: Find( 20 ) -> weapon_famasg2, its p_ model, FAMAS" );
 	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
 	Check( r == e && Find( 19 ) == NULL && Find( 30 ) == NULL, "armoury: item 20 links to the registry row; 19 and 30 stay unmapped" );	// P12s (approved, D 8.1 row 4): item 21 is the AR-10 (checked in TestAR10)
-	Check( tf_armoury::Count() == 13 && tf_armoury::At( 4 ).item == 20 && kQuantity == 1, "armoury: item 20 keeps index 4; quantity 1 (the count key is ignored)" );	// P12r / P12s (approved, D 8.1 row 4): items 7 and 21 are appended
+	Check( tf_armoury::Count() == 14 && tf_armoury::At( 4 ).item == 20 && kQuantity == 1, "armoury: item 20 keeps index 4; quantity 1 (the count key is ignored)" );	// P12r / P12s (approved, D 8.1 row 4): items 7 and 21 are appended
 	const int kPrimary = (int)tf_loadout::Slot::Primary;
 	Check( Decide( 1, kPrimary, false, 0, false ) == TouchResult::TakeWeapon, "armoury FAMAS: primary free -> TakeWeapon" );
 	Check( Decide( 1, kPrimary, true, 0, false ) == TouchResult::TakeAmmo, "armoury FAMAS: FAMAS held -> TakeAmmo" );
@@ -1058,7 +1060,7 @@ static void TestMP7( void )
 	Check( f && !strcmp( f->classname, "weapon_mp7" ) && !strcmp( tf_armoury::ModelFor( *f ), MP7_P_MODEL) && !strcmp( f->csName, "MP5 Navy" ) && f == &tf_armoury::At( 7 ),
 		"armoury: Find( 0 ) -> weapon_mp7, its w_ model, MP5 Navy, the last row (At( 7 ))" );
 	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
-	Check( r == e && Find( 1 ) == NULL && Find( 3 ) == NULL, "armoury: item 0 links to the registry row; 1 and 3 stay unmapped" );
+	Check( r == e && Find( 1 ) == NULL, "armoury: item 0 links to the registry row; 1 stays unmapped (3 is the MAC-10 since P14w)" );
 	const int kPrimary = (int)tf_loadout::Slot::Primary;
 	Check( Decide( 1, kPrimary, false, 0, false ) == TouchResult::TakeWeapon && Decide( 1, kPrimary, true, 0, false ) == TouchResult::TakeAmmo
 		&& Decide( 1, kPrimary, true, 0, true ) == TouchResult::RefuseAtCap && Decide( 1, kPrimary, false, 1, false ) == TouchResult::RefuseSlotFull && Decide( 0, kPrimary, false, 0, false ) == TouchResult::Empty,
@@ -1138,7 +1140,7 @@ static void TestP90( void )
 	Check( f && !strcmp( f->classname, "weapon_p90" ) && !strcmp( tf_armoury::ModelFor( *f ), P90_P_MODEL) && !strcmp( f->csName, "P90" ) && f == &tf_armoury::At( 8 ),
 		"armoury: Find( 2 ) -> weapon_p90, its w_ model, P90, the last row (At( 8 ))" );
 	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
-	Check( r == e && Find( 1 ) == NULL && Find( 3 ) == NULL, "armoury: item 2 links to the registry row; 1 and 3 stay unmapped" );
+	Check( r == e && Find( 1 ) == NULL, "armoury: item 2 links to the registry row; 1 stays unmapped (3 is the MAC-10 since P14w)" );
 	const int kPrimary = (int)tf_loadout::Slot::Primary;
 	Check( Decide( 1, kPrimary, false, 0, false ) == TouchResult::TakeWeapon && Decide( 1, kPrimary, true, 0, false ) == TouchResult::TakeAmmo
 		&& Decide( 1, kPrimary, true, 0, true ) == TouchResult::RefuseAtCap && Decide( 1, kPrimary, false, 1, false ) == TouchResult::RefuseSlotFull && Decide( 0, kPrimary, false, 0, false ) == TouchResult::Empty,
@@ -1937,10 +1939,10 @@ static void TestAK47( void )
 
 	// armoury item 4
 	const tf_armoury::ItemMap *it = tf_armoury::Find( 4 );
-	Check( it && !strcmp( it->classname, "weapon_ak47" ) && !strcmp( tf_armoury::ModelFor( *it ), AK47_P_MODEL ) && !strcmp( it->csName, "AK-47" ) && tf_armoury::At( 11 ).item == 24 && tf_armoury::At( 12 ).item == 4,
-		"armoury: item 4 -> weapon_ak47, the p_ model, AK-47; At( 11 ) keeps item 24, At( 12 ) is item 4" );
+	Check( it && !strcmp( it->classname, "weapon_ak47" ) && !strcmp( tf_armoury::ModelFor( *it ), AK47_P_MODEL ) && !strcmp( it->csName, "AK-47" ) && tf_armoury::At( 11 ).item == 24 && tf_armoury::At( 12 ).item == 4 && tf_armoury::At( 13 ).item == 3,
+		"armoury: item 4 -> weapon_ak47, the p_ model, AK-47; At( 11 ) keeps item 24, At( 12 ) is item 4, At( 13 ) is item 3 (P14w)" );
 	const tf_weapon_registry::WeaponEntry *r = it ? tf_weapon_registry::FindByClassname( it->classname ) : NULL;
-	Check( r == e && tf_armoury::Find( 3 ) == NULL && tf_armoury::Find( 5 ) == NULL, "armoury: item 4 links to the registry row; 3 and 5 stay unmapped" );
+	Check( r == e && tf_armoury::Find( 5 ) == NULL, "armoury: item 4 links to the registry row; 5 stays unmapped (3 is the MAC-10 since P14w)" );
 	Check( e && tf_trigger::ArmouryMode( e->triggerModes ) == tf_trigger::kFullAuto, "armoury AK-47: a new AK-47 from a display starts in Full-Auto" );
 	const int kPrimary = (int)tf_loadout::Slot::Primary;
 	Check( tf_armoury::Decide( 1, kPrimary, false, 0, false ) == tf_armoury::TouchResult::TakeWeapon && tf_armoury::Decide( 1, kPrimary, true, 0, false ) == tf_armoury::TouchResult::TakeAmmo
@@ -1951,6 +1953,91 @@ static void TestAK47( void )
 	Check( !tf_scope::GetScope( WEAPON_AK47 ) && e && !tf_weapon_registry::HidesHipCrosshair( e->weaponClass ), "AK-47: no scope row; a rifle shows the dynamic crosshair" );
 	Check( tf_npc_weapon::SpecFor( WEAPON_AK47 ) == nullptr, "AK-47: not an NPC weapon (no tf_npc_weapon row)" );
 	Check( tf_occlusion::MuzzleFlashType( WEAPON_AK47 ) == 30 && tf_occlusion::MuzzleFlashType( WEAPON_AK47 ) == tf_occlusion::MuzzleFlashType( WEAPON_FAMASG2 ), "muzzle flash: the AK-47 uses the assault-rifle flash (30)" );
+}
+
+// ---- P14w: the MAC-10 (constants, registry, bullet, shared .45 ACP, no chamber, armoury item 3, no NPC row, SMG muzzle flash) ----
+
+static void TestMac10( void )
+{
+	using namespace tf_carry;
+	using namespace tf_ballistics;
+	Check( WEAPON_MAC10 == 29 && MAC10_MAX_CLIP == 30 && MAC10_DEFAULT_GIVE == 30 && MAC10_DEFAULT_CARRY == 90 && MAC10_WEIGHT == 25 && MAC10_DAMAGE == 29, "MAC-10 constants: id 29, clip 30, give 30, carry 90, weight 25, damage 29" );
+	Check( Near( MAC10_CYCLE_TIME, 0.07f ) && Near( MAC10_RELOAD_TIME, 3.15f ) && Near( MAC10_DEPLOY_DELAY, 0.75f ) && Near( MAC10_DRY_DELAY, 0.2f ) && Near( MAC10_WEIGHT_KG, 3.5f )
+		&& !MAC10_CHAMBER && MAC10_EJECTS_SHELLS && MAC10_TRACER && Near( MAC10_DISTANCE, 8192.0f ) && Near( MAC10_RANGE_MODIFIER, 0.82f ) && Near( MAC10_IDLE_AFTER_SHOT, 2.0f ) && Near( MAC10_IDLE_TIME, 20.0f ),
+		"MAC-10 constants: cycle 0.07, reload 3.15, deploy 0.75, dry 0.2, 3.5 kg, no chamber, ejects shells, tracer, 29 / 0.82 / 8192" );
+	Check( MAC10_IDLE == 0 && MAC10_RELOAD == 1 && MAC10_DRAW == 2 && MAC10_SHOOT1 == 3 && MAC10_SHOOT2 == 4 && MAC10_SHOOT3 == 5 && MAC10_IDLE_SUPP_STOCK == 6 && MAC10_SHOOT3_SUPP_STOCK == 11 && MAC10_LAST_SHOT_ANIM == -1,
+		"MAC-10 sequence enum: idle 0, reload 1, draw 2, shoot 3-5, the suppressor-stock set 6-11 (never played), no last-shot sequence" );
+	Check( Near( MAC10_SHOOT_ANIM_TIME, 22.0f / 27.0f ), "MAC-10 fallback shoot animation 0.815 s (23 frames at 27 fps)" );
+	Check( !strcmp( TF_WEAPON_MODEL( MAC10_CODE, "v" ), "models/weapons/mac10/v_mac10.mdl" ) && !strcmp( MAC10_P_MODEL, "models/weapons/mac10/p_mac10.mdl" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( MAC10_CODE ), "weapons/mac10/mac10.wav" ) && !strcmp( TF_WEAPON_SOUND( MAC10_CODE, "dryfire" ), "weapons/mac10/dryfire_mac10.wav" )
+		&& !strcmp( TF_AMMO_SHELL( MAC10_AMMO ), "models/ammo/45acp/shell_45acp.mdl" ) && !strcmp( TF_WEAPON_SPRITE( MAC10_CODE, "select-active" ), "weapons/mac10/select-active_mac10" ),
+		"MAC-10 asset names follow the CLAUDE.md convention (v_ and p_ only, no w_)" );
+	Check( sizeof( TF_WEAPON_MODEL( MAC10_CODE, "v" )) < 64 && sizeof( TF_WEAPON_SOUND( MAC10_CODE, "dryfire" )) < 64 && sizeof( "sprites/" TF_WEAPON_SPRITE( MAC10_CODE, "select-active" ) ".spr" ) < 64
+		&& sizeof( TF_AMMO_SHELL( MAC10_AMMO )) < 64, "MAC-10 asset paths are shorter than MAX_QPATH 64" );
+
+	// registry
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "mac10" );
+	Check( e && !strcmp( e->classname, "weapon_mac10" ) && e->weaponId == 29 && !strcmp( e->hudName, "MAC-10" ) && e->triggerModes.supported == tf_trigger::kFullAuto
+		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && e->weaponClass == tf_weapon_registry::WeaponClass::SubmachineGun && tf_trigger::IsValidDef( e->triggerModes )
+		&& !strcmp( e->playerModel, MAC10_P_MODEL ) && Near( e->weightKg, 3.5f ) && e->lastShotAnim == -1 && !strcmp( e->holdExt, "onehanded" ),
+		"registry: mac10 -> weapon_mac10, id 29, MAC-10, Full-Auto only, SubmachineGun, p_ model, 3.5 kg, no last-shot sequence, holdExt onehanded" );
+	Check( tf_weapon_registry::Resolve( "mac10" ) == e && tf_weapon_registry::Resolve( "weapon_mac10" ) == e && tf_weapon_registry::Resolve( "MAC10" ) == e && tf_weapon_registry::FindById( 29 ) == e,
+		"registry: Resolve mac10, weapon_mac10 and a case change -> the row; FindById 29 -> the MAC-10" );
+	bool unique = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+		for( int j = i + 1; j < tf_weapon_registry::Count(); j++ )
+			if( tf_weapon_registry::At( i ).weaponId == tf_weapon_registry::At( j ).weaponId ) unique = false;
+	Check( unique && WEAPON_MAC10 >= 16 && WEAPON_MAC10 < 31, "registry: weapon ids stay unique, the MAC-10 id is in [16, 31) (the 5-bit m_iId, 31 is the HL suit id)" );
+
+	// the .45 ACP is shared with the USP: no new ammo type
+	const tf_ammo::AmmoType *a = tf_ammo::ByName( MAC10_AMMO );
+	Check( a && a == tf_ammo::ById( 16 ) && a->id == 16 && a->maxCarry == 100 && a->pickupAmount == 12 && !strcmp( a->pickupClass, "ammo_45acp" ) && tf_ammo::Count() == 10, "tf_ammo: the MAC-10 uses the existing .45 ACP row (id 16, max 100, box 12), no new ammo type (ten rows)" );
+	{
+		CWeaponPredictingContext::PlayerState st = CWeaponPredictingContext::PlayerState();
+		CHKUSPWeaponContext usp( std::make_unique<CClientWeaponLayerImpl>( st ));
+		CMac10WeaponContext mac( std::make_unique<CClientWeaponLayerImpl>( st ));
+		ItemInfo ui = {}, mi = {};
+		usp.GetItemInfo( &ui );
+		mac.GetItemInfo( &mi );
+		Check( ui.pszAmmo1 && mi.pszAmmo1 && !strcmp( ui.pszAmmo1, mi.pszAmmo1 ) && !strcmp( mi.pszAmmo1, "45acp" ) && tf_ammo::ByName( ui.pszAmmo1 ) == tf_ammo::ByName( mi.pszAmmo1 ) && ui.iMaxAmmo1 == mi.iMaxAmmo1,
+			"the USP and the MAC-10 name the same .45 ACP ammo row (one shared reserve, id 16)" );
+		Check( mi.iSlot == 0 && mi.iPosition == 11 && mi.iMaxClip == 30 && mi.iId == WEAPON_MAC10 && ( mi.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0, "MAC-10 ItemInfo: slot 0, position 11, clip 30, id 29, select-on-empty" );
+	}
+
+	// carry and no chamber
+	Check( a && DefaultCarryFor( WEAPON_MAC10 ) == 90 && DefaultCarryFor( WEAPON_MAC10 ) <= a->maxCarry, "MAC-10: DefaultCarry 90 <= the .45 ACP carry limit 100" );
+	Grant g = ForNewWeapon( MAC10_MAX_CLIP, DefaultCarryFor( WEAPON_MAC10 ), 0, 100 );
+	Check( g.loaded == 30 && g.reserveAdded == 90, "ForNewWeapon MAC-10 with no reserve: 30 + 90" );
+	Grant gc = ForNewWeapon( MAC10_MAX_CLIP, DefaultCarryFor( WEAPON_MAC10 ), 100, 100 );
+	Check( gc.loaded == 30 && gc.reserveAdded == 0, "ForNewWeapon MAC-10 at the 100 cap (a spawned player holds the USP reserve): 30 + 0" );
+	Check( tf_reload::ReloadTarget( MAC10_MAX_CLIP, MAC10_CHAMBER, 10 ) == 30 && tf_reload::ReloadTarget( MAC10_MAX_CLIP, MAC10_CHAMBER, 0 ) == 30 && tf_reload::ReloadTarget( MAC10_MAX_CLIP, MAC10_CHAMBER, 30 ) == 30
+		&& tf_reload::RoundsToLoad( MAC10_MAX_CLIP, MAC10_CHAMBER, 10, 90 ) == 20 && tf_reload::RoundsToLoad( MAC10_MAX_CLIP, MAC10_CHAMBER, 0, 90 ) == 30 && tf_reload::RoundsToLoad( MAC10_MAX_CLIP, MAC10_CHAMBER, 10, 3 ) == 3,
+		"MAC-10 no chamber: a reload with 10 left gives 30 (never 31), from empty 30, limited by the reserve" );
+
+	// bullet
+	const BulletDef *d = GetBulletDef( BULLET_PLAYER_45ACP_MAC10 );
+	Check( BULLET_PLAYER_762X39_AK47 < BULLET_PLAYER_45ACP_MAC10 && BULLET_PLAYER_45ACP_MAC10 != BULLET_PLAYER_45ACP, "Bullet enum: the MAC-10 bullet is appended after the AK-47 bullet and is not the USP bullet" );
+	Check( d && d->baseDamage == 29 && Near( d->rangeModifier, 0.82f ) && Near( d->maxDistance, 8192.0f ), "GetBulletDef 45ACP_MAC10 -> 29 / 0.82 / 8192" );
+	Check( d && DamageAtDistance( *d, 0 ) == 29 && DamageAtDistance( *d, 250 ) == 26 && DamageAtDistance( *d, 500 ) == 23 && DamageAtDistance( *d, 1000 ) == 19 && DamageAtDistance( *d, 1500 ) == 15,
+		"MAC-10 damage at 0 / 250 / 500 / 1000 / 1500 u -> 29 / 26 / 23 / 19 / 15" );
+	Check( d && (int)( DamageAtDistance( *d, 0.0f ) * PlayerHitgroupMultiplier( kHitHead )) == 116, "MAC-10 head shot x4 -> 116" );
+
+	// armoury item 3
+	const tf_armoury::ItemMap *it = tf_armoury::Find( 3 );
+	Check( it && !strcmp( it->classname, "weapon_mac10" ) && !strcmp( tf_armoury::ModelFor( *it ), MAC10_P_MODEL ) && !strcmp( it->csName, "MAC-10" ) && tf_armoury::At( 12 ).item == 4 && tf_armoury::At( 13 ).item == 3,
+		"armoury: item 3 -> weapon_mac10, the p_ model, MAC-10; At( 12 ) keeps item 4, At( 13 ) is item 3" );
+	const tf_weapon_registry::WeaponEntry *r = it ? tf_weapon_registry::FindByClassname( it->classname ) : NULL;
+	Check( r == e && tf_armoury::Find( 5 ) == NULL, "armoury: item 3 links to the registry row; 5 stays unmapped" );
+	Check( e && tf_trigger::ArmouryMode( e->triggerModes ) == tf_trigger::kFullAuto, "armoury MAC-10: a new MAC-10 from a display starts in Full-Auto" );
+	const int kPrimary = (int)tf_loadout::Slot::Primary;
+	Check( tf_armoury::Decide( 1, kPrimary, false, 0, false ) == tf_armoury::TouchResult::TakeWeapon && tf_armoury::Decide( 1, kPrimary, true, 0, false ) == tf_armoury::TouchResult::TakeAmmo
+		&& tf_armoury::Decide( 1, kPrimary, true, 0, true ) == tf_armoury::TouchResult::RefuseAtCap && tf_armoury::Decide( 1, kPrimary, false, 1, false ) == tf_armoury::TouchResult::RefuseSlotFull,
+		"armoury MAC-10: primary free -> TakeWeapon, held -> TakeAmmo, at the cap -> RefuseAtCap, another primary -> RefuseSlotFull (P11d)" );
+
+	// no scope, no NPC use, SMG flash
+	Check( !tf_scope::GetScope( WEAPON_MAC10 ) && e && !tf_weapon_registry::HidesHipCrosshair( e->weaponClass ), "MAC-10: no scope row; a sub-machine gun shows the dynamic crosshair" );
+	Check( tf_npc_weapon::SpecFor( WEAPON_MAC10 ) == nullptr && e && !tf_npc_loadout::NpcCanUse( *e ), "MAC-10: not an NPC weapon (no tf_npc_weapon row)" );
+	Check( tf_occlusion::MuzzleFlashType( WEAPON_MAC10 ) == 30 && tf_occlusion::MuzzleFlashType( WEAPON_MAC10 ) == tf_occlusion::MuzzleFlashType( WEAPON_MP7 ), "muzzle flash: the MAC-10 uses the sub-machine gun flash (30)" );
 }
 
 static void TestM3Damage( void )
@@ -2139,11 +2226,11 @@ static void TestArmoury( void )
 		"Find: world models are the weapons' own p_ models (P13p)" );
 	bool others = true;
 	for( int i = -1; i <= 40; i++ )
-		if( i != 0 && i != 2 && i != 4 && i != 9 && i != 10 && i != 11 && i != 12 && i != 24 && i != 25 && i != 29 && i != 20 && i != 7 && i != 21 && Find( i ))	/* P13b (approved, D 8.1 row 3): item 0 is the MP7 */	/* P12o-B: item 20 is the FAMAS (the same row-7 change; not listed in D 8.1, flagged in the PR) */
+		if( i != 0 && i != 2 && i != 3 && i != 4 && i != 9 && i != 10 && i != 11 && i != 12 && i != 24 && i != 25 && i != 29 && i != 20 && i != 7 && i != 21 && Find( i ))	/* P13b (approved, D 8.1 row 3): item 0 is the MP7 */	/* P12o-B: item 20 is the FAMAS (the same row-7 change; not listed in D 8.1, flagged in the PR) */
 			others = false;
 	Check( others && !Find( 99 ) && !Find( 14 ) && !Find( 15 ) && !Find( 16 ) && !Find( 17 ) && !Find( 18 ) && !Find( 19 ),
 		"Find: every other value -1..40 and 99 (CS weapons, grenades, armour, shield) -> nullptr" );
-	Check( tf_armoury::Count() == 13 && tf_armoury::At( 0 ).item == 10 && tf_armoury::At( 3 ).item == 29 && tf_armoury::At( 4 ).item == 20 && tf_armoury::At( 5 ).item == 7 && tf_armoury::At( 6 ).item == 21 && tf_armoury::At( 7 ).item == 0 && tf_armoury::At( 8 ).item == 2 && tf_armoury::At( 9 ).item == 9, "Count 13, At( 4 ) is item 20, At( 5 ) is item 7, At( 6 ) is item 21, At( 7 ) is item 0, At( 8 ) is item 2, At( 9 ) is item 9" );	// P13b / P13c / P13d (approved, D 8.1 row 4)	// P12s (approved, D 8.1 row 5); P12r (approved, D 8.1 row 5)	// P12o-B (approved, D 8.1 row 7)
+	Check( tf_armoury::Count() == 14 && tf_armoury::At( 0 ).item == 10 && tf_armoury::At( 3 ).item == 29 && tf_armoury::At( 4 ).item == 20 && tf_armoury::At( 5 ).item == 7 && tf_armoury::At( 6 ).item == 21 && tf_armoury::At( 7 ).item == 0 && tf_armoury::At( 8 ).item == 2 && tf_armoury::At( 9 ).item == 9, "Count 14, At( 4 ) is item 20, At( 5 ) is item 7, At( 6 ) is item 21, At( 7 ) is item 0, At( 8 ) is item 2, At( 9 ) is item 9" );	// P13b / P13c / P13d (approved, D 8.1 row 4)	// P12s (approved, D 8.1 row 5); P12r (approved, D 8.1 row 5)	// P12o-B (approved, D 8.1 row 7)
 	const tf_weapon_registry::WeaponEntry *ra = tf_weapon_registry::FindByClassname( a->classname ), *rm = tf_weapon_registry::FindByClassname( m->classname ),
 		*ru = tf_weapon_registry::FindByClassname( u->classname ), *rc = tf_weapon_registry::FindByClassname( c->classname );
 	Check( ra && ra->weaponId == 18 && rm && rm->weaponId == 21 && ru && ru->weaponId == 16 && rc && rc->weaponId == 26,
@@ -2330,7 +2417,8 @@ static void TestBackModelSingleSource( void )
 	CXM1014WeaponContext xm( L() );
 	CGlock17WeaponContext glock( L() );
 	CAK47WeaponContext ak( L() );
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak };
+	CMac10WeaponContext mac( L() );
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P13m source: one context per registry weapon (a new weapon must be added here)" );
 	bool rows = true, same = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
@@ -3132,7 +3220,8 @@ static void TestSelectOnEmptyFlag( void )
 	CXM1014WeaponContext xm( L() );
 	CGlock17WeaponContext glock( L() );
 	CAK47WeaponContext ak( L() );
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak };
+	CMac10WeaponContext mac( L() );
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P14p empty: one context per registry weapon (a new weapon must be added here)" );
 	bool flagged = true;
 	for( CBaseWeaponContext *c : all )
@@ -3241,6 +3330,7 @@ static void WeaponsSelfTest_f( void )
 	TestXM1014();
 	TestGlock17();
 	TestAK47();	// P14v
+	TestMac10();	// P14w
 	TestPelletSeeds();
 	TestShotgunReload();
 	TestArmoury();

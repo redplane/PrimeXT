@@ -57,7 +57,7 @@ const char *CHKUSPWeaponContext::EmptySound() const
 
 bool CHKUSPWeaponContext::Deploy()
 {
-	if( !DefaultDeploy( TF_WEAPON_MODEL( HKUSP_CODE, "v" ), HKUSP_P_MODEL, HKUSP_DRAW, "onehanded" ))
+	if( !DefaultDeploy( TF_WEAPON_MODEL( HKUSP_CODE, "v" ), HKUSP_P_MODEL, HKUSP_DRAW, HKUSP_HOLD_EXT ))
 		return false;
 
 	// CS DefaultDeploy: next attack +0.75 s, idle +1.5 s. [RGD] weapons.cpp:1509-1510 (HL's base uses 0.5 and 1.0)

@@ -96,16 +96,8 @@ bool UpperSequence( UpperAction a, bool ducking, const char *ext, char *out, int
 const char *ExtensionFor( const tf_weapon_registry::WeaponEntry *e )
 {
 	if( !e ) return "knife";
-	using tf_weapon_registry::WeaponClass;
-	const char *deployExt = "ak47";
-	switch( e->weaponClass )
-	{
-	case WeaponClass::Pistol: deployExt = "onehanded"; break;
-	case WeaponClass::Shotgun: deployExt = "shotgun"; break;
-	case WeaponClass::SubmachineGun: deployExt = !TF_STRICMP( e->code, "p90" ) ? "carbine" : "mp5"; break;
-	default: break;
-	}
-	const char *ext = tf_player_anim::Resolve( tf_player_anim::ForClass( e->weaponClass ), false, deployExt );
+	// P14w: the registry's holdExt is the extension the weapon's own Deploy passes (<W>_HOLD_EXT), one source for the player and the NPC
+	const char *ext = tf_player_anim::Resolve( tf_player_anim::ForClass( e->weaponClass ), false, e->holdExt );
 #ifdef TF_DEV_TESTS
 	ext = tf_player_anim::ApplyDevHold( tf_player_anim::GetDevHold(), e->weaponId, false, ext );	// P14x
 #endif
