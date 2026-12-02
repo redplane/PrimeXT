@@ -53,4 +53,13 @@ int GaitActivity( Gait g );	// ACT_IDLE, ACT_WALK, ACT_RUN, ACT_CROUCHIDLE, ACT_
 // The yaw column byte for blending[1]: 255 - clamp( yaw / kTorsoYawRange * 128 + 127, 0, 255 ) (CS's mapping).
 // yaw = view yaw - gait yaw wrapped to [-180, 180]. NaN -> TorsoYawBlend( 0 ) (128).
 unsigned char TorsoYawBlend( float yaw );
+
+#ifdef TF_DEV_TESTS
+// P14x (test build only): a one-row override of one weapon's third-person extension, set by tf_dev_hold, to photograph a hold the game does not use.
+struct DevHold { int weaponId; char hip[32]; char scoped[32]; };
+void SetDevHold( const DevHold *row );		// copies the row; nullptr clears
+const DevHold *GetDevHold( void );		// nullptr when none
+// row null, another weapon id, or an empty hip -> resolved; else the override's scoped (scopedAim and non-empty) or hip.
+const char *ApplyDevHold( const DevHold *row, int weaponId, bool scopedAim, const char *resolved );
+#endif
 }

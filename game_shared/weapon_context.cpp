@@ -351,7 +351,11 @@ const char *CBaseWeaponContext::PlayerAnimExtension( const char *deployExt ) con
 {
 	const tf_weapon_registry::WeaponEntry *entry = tf_weapon_registry::FindById( m_iId );
 	const tf_player_anim::AnimSet *set = entry ? tf_player_anim::ForClass( entry->weaponClass ) : nullptr;
-	return tf_player_anim::Resolve( set, IsAimingScoped(), deployExt );
+	const char *ext = tf_player_anim::Resolve( set, IsAimingScoped(), deployExt );
+#ifdef TF_DEV_TESTS
+	ext = tf_player_anim::ApplyDevHold( tf_player_anim::GetDevHold(), m_iId, IsAimingScoped(), ext );	// P14x
+#endif
+	return ext;
 }
 
 // P13g: the third-person reload pose (server only): it lasts `duration` seconds, as long as the reload

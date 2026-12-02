@@ -18,6 +18,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/tf_npc_spawner.h"
 #include "npc/tf_npc_weapon.h"
 #include "weapons.h"
+#include "weapons/tf_player_anim.h"
+#include "weapons/tf_weapon_registry.h"
 #include <type_traits>
 #include <string.h>
 #include <stdlib.h>
@@ -100,6 +102,41 @@ void DevNpcPlayer_f( void )
 	}
 }
 
+// P14x: tf_dev_hold <weapon-code> <hip-ext> [<scoped-ext>] | off | (nothing = print): override one weapon's third-person extension
+// (players and player-model NPCs) to photograph a hold the game does not use. A diagnostic only.
+void DevHold_f( void )
+{
+	const int argc = CMD_ARGC();
+	if( argc < 2 )
+	{
+		const tf_player_anim::DevHold *row = tf_player_anim::GetDevHold();
+		if( row )
+			ALERT( at_console, "tf_dev_hold: weapon id %d hip '%s' scoped '%s'\n", row->weaponId, row->hip, row->scoped[0] ? row->scoped : "(same)" );
+		else
+			ALERT( at_console, "tf_dev_hold: off. usage: tf_dev_hold <weapon-code> <hip-ext> [<scoped-ext>] | off\n" );
+		return;
+	}
+	if( !strcmp( CMD_ARGV( 1 ), "off" ))
+	{
+		tf_player_anim::SetDevHold( nullptr );
+		ALERT( at_console, "tf_dev_hold: off\n" );
+		return;
+	}
+	const tf_weapon_registry::WeaponEntry *entry = tf_weapon_registry::Resolve( CMD_ARGV( 1 ));
+	if( argc < 3 || !entry || strlen( CMD_ARGV( 2 )) > 31 || ( argc > 3 && strlen( CMD_ARGV( 3 )) > 31 ))
+	{
+		ALERT( at_console, "usage: tf_dev_hold <weapon-code> <hip-ext> [<scoped-ext>] | off (known weapon code, extensions up to 31 characters)\n" );
+		return;
+	}
+	tf_player_anim::DevHold row = {};
+	row.weaponId = entry->weaponId;
+	strcpy( row.hip, CMD_ARGV( 2 ));
+	if( argc > 3 )
+		strcpy( row.scoped, CMD_ARGV( 3 ));
+	tf_player_anim::SetDevHold( &row );
+	ALERT( at_console, "tf_dev_hold: %s hip '%s' scoped '%s'\n", entry->code, row.hip, row.scoped[0] ? row.scoped : "(same)" );
+}
+
 // tf_dev_npc_crouch <0|1>: every player-model NPC ducks (and stays ducked on a path) or stands
 void DevNpcCrouch_f( void )
 {
@@ -150,6 +187,7 @@ void TF_NpcPlayer_RegisterCommands( void )
 {
 	g_engfuncs.pfnAddServerCommand( "tf_dev_npcplayer", DevNpcPlayer_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_npc_crouch", DevNpcCrouch_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_hold", DevHold_f );	// P14x
 	g_engfuncs.pfnAddServerCommand( "tf_npc_server_selftest", NpcServerSelfTest_f );
 }
 

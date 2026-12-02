@@ -160,4 +160,37 @@ unsigned char TorsoYawBlend( float yaw )
 	if( v > 255.0f ) v = 255.0f;
 	return (unsigned char)( 255.0f - v );
 }
+
+#ifdef TF_DEV_TESTS
+namespace
+{
+DevHold g_devHold;
+bool g_devHoldSet = false;
+}
+
+void SetDevHold( const DevHold *row )
+{
+	g_devHoldSet = row != nullptr;
+	if( row )
+	{
+		g_devHold = *row;
+		g_devHold.hip[sizeof( g_devHold.hip ) - 1] = 0;
+		g_devHold.scoped[sizeof( g_devHold.scoped ) - 1] = 0;
+	}
+}
+
+const DevHold *GetDevHold( void )
+{
+	return g_devHoldSet ? &g_devHold : nullptr;
+}
+
+const char *ApplyDevHold( const DevHold *row, int weaponId, bool scopedAim, const char *resolved )
+{
+	if( !row || row->weaponId != weaponId || !row->hip[0] )
+		return resolved;
+	if( scopedAim && row->scoped[0] )
+		return row->scoped;
+	return row->hip;
+}
+#endif
 }
