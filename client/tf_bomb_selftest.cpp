@@ -14,9 +14,12 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud.h"
 #include "utils.h"
 #include "tf_bomb_rules.h"
+#include "tf_radar_order.h"
 #include "weapons/tf_speed.h"
 #include <math.h>
 #include <string.h>
+#include <stdio.h>
+#include <vector>
 
 using namespace tf_bomb_rules;
 
@@ -219,6 +222,73 @@ void TestExplodeVsDefuse()
 	Check( DefuseTick( s, true, true, 45.0f, 45.0f ) == DefuseAction::Success, "explode vs defuse: a defuse that finishes at the blow time wins" );
 }
 
+// P15i: the radar flags of the bomb per team (design 3.1)
+const int kT = kRadarFlagTeammate, kS = kRadarFlagSpotted, kB = kRadarFlagBomb;
+int Bits( BombKind k ) { return kB | ( (int)k << kRadarBombKindShift ); }
+
+void TestRadarBombFlagsRebel()
+{
+	const BombKind kinds[3] = { BombKind::Carried, BombKind::Dropped, BombKind::Planted };
+	for( int i = 0; i < 3; i++ )
+	{
+		const BombKind k = kinds[i];
+		const int want = k == BombKind::Carried ? ( kT | Bits( k )) : Bits( k );
+		char name[96];
+		snprintf( name, sizeof( name ), "radar flags Rebel kind %d: always, whatever knowsBomb and carrierSpotted say", (int)k );
+		Check( RadarBombFlags( 1, true, true, k, false, false ) == want && RadarBombFlags( 1, true, false, k, false, true ) == want
+			&& RadarBombFlags( 1, true, false, k, true, false ) == want, name );
+	}
+	Check( RadarBombFlags( 1, true, true, BombKind::Carried, true, false ) == ( kT | Bits( BombKind::Carried )), "radar flags Rebel: the carrier himself gets TEAMMATE | BOMB | carried (his own entry)" );
+	Check( ( RadarBombFlags( 1, true, true, BombKind::Planted, false, false ) & ( kT | kS )) == 0, "radar flags Rebel: dropped / planted carry no team flag (an entry of their own)" );
+	Check( RadarBombFlags( 1, false, true, BombKind::Planted, false, false ) == 0, "radar flags Rebel: a dead client gets none" );
+	Check( RadarBombFlags( 1, true, true, BombKind::None, false, false ) == 0, "radar flags Rebel: no bomb, no flags" );
+}
+
+void TestRadarBombFlagsSpecialForce()
+{
+	Check( RadarBombFlags( 2, true, true, BombKind::Carried, false, false ) == 0, "radar flags SF carried: 0 while the carrier is not spotted (knowsBomb does not matter)" );
+	Check( RadarBombFlags( 2, true, false, BombKind::Carried, false, true ) == ( kS | Bits( BombKind::Carried )), "radar flags SF carried: SPOTTED | BOMB | carried once the carrier is spotted" );
+	Check( RadarBombFlags( 2, true, true, BombKind::Carried, true, true ) == 0, "radar flags SF carried: a Special Force client never carries it, 0" );
+	Check( RadarBombFlags( 2, true, false, BombKind::Dropped, false, true ) == 0 && RadarBombFlags( 2, true, false, BombKind::Planted, false, true ) == 0, "radar flags SF dropped / planted: 0 when knowsBomb is false (a spotted carrier is no help)" );
+	Check( RadarBombFlags( 2, true, true, BombKind::Dropped, false, false ) == Bits( BombKind::Dropped ), "radar flags SF dropped: BOMB | dropped when knowsBomb" );
+	Check( RadarBombFlags( 2, true, true, BombKind::Planted, false, false ) == Bits( BombKind::Planted ), "radar flags SF planted: BOMB | planted when knowsBomb (seen or defusing)" );
+	Check( RadarBombFlags( 2, false, true, BombKind::Planted, false, false ) == 0 && RadarBombFlags( 2, false, true, BombKind::Carried, false, true ) == 0, "radar flags SF: a dead client gets none" );
+	Check( RadarBombFlags( 0, true, true, BombKind::Planted, false, true ) == 0 && RadarBombFlags( 3, true, true, BombKind::Dropped, false, true ) == 0 && RadarBombFlags( -1, true, true, BombKind::Carried, false, true ) == 0, "radar flags Unassigned / unknown team: 0" );
+	Check( RadarBombFlags( 2, true, true, BombKind::None, false, true ) == 0, "radar flags SF: no bomb, no flags" );
+	// classic mode: the server never asks (no bomb exists); the client side gate is tested in tf_minimap_selftest
+	Check( RadarBombKindOf( 0 ) == BombKind::None && RadarBombKindOf( kB ) == BombKind::None && RadarBombKindOf( 3 << kRadarBombKindShift ) == BombKind::None, "radar kind: no BOMB bit or kind 0 is None" );
+	Check( RadarBombKindOf( Bits( BombKind::Carried )) == BombKind::Carried && RadarBombKindOf( kT | Bits( BombKind::Dropped )) == BombKind::Dropped && RadarBombKindOf( kS | Bits( BombKind::Planted )) == BombKind::Planted, "radar kind: decodes 1 / 2 / 3 next to the team bits" );
+	Check( RadarBombKindOf( 0xC0 | Bits( BombKind::Planted )) == BombKind::Planted && RadarBombKindOf( 0xC0 ) == BombKind::None, "radar kind: unknown high bits are ignored" );
+}
+
+// the entry limit never cuts the bomb entry (R5)
+void TestRadarOrder()
+{
+	using tf_radar_order::Item;
+	std::vector<Item> v;
+	for( int i = 0; i < 64; i++ )
+		v.push_back( Item{ 100.0f + (float)i, false, i } );
+	v.push_back( Item{ 9000.0f, true, 99 } );	// the farthest, but the bomb
+	int n = tf_radar_order::Order( v, 64 );
+	Check( n == 64 && v.size() == 64 && v[0].id == 99 && v[0].bomb, "radar order: 64 normal + 1 bomb entry keeps the bomb, first" );
+	Check( v[1].id == 0 && v[63].id == 62, "radar order: the others stay nearest first, the farthest normal entry is the one cut" );
+
+	v.clear();
+	v.push_back( Item{ 500.0f, false, 1 } ); v.push_back( Item{ 100.0f, false, 2 } ); v.push_back( Item{ 100.0f, false, 3 } ); v.push_back( Item{ 700.0f, true, 4 } );
+	n = tf_radar_order::Order( v, 64 );
+	Check( n == 4 && v[0].id == 4 && v[1].id == 2 && v[2].id == 3 && v[3].id == 1, "radar order: bomb first, then nearest first, ties keep their order" );
+
+	v.clear();
+	n = tf_radar_order::Order( v, 64 );
+	Check( n == 0, "radar order: an empty list stays empty" );
+
+	v.push_back( Item{ 1.0f, false, 1 } ); v.push_back( Item{ 2.0f, true, 2 } ); v.push_back( Item{ 3.0f, true, 3 } );
+	n = tf_radar_order::Order( v, 2 );
+	Check( n == 2 && v[0].id == 2 && v[1].id == 3, "radar order: more bomb entries than the limit cut by distance among themselves" );
+	n = tf_radar_order::Order( v, -5 );
+	Check( n == 0 && v.empty(), "radar order: a negative limit keeps none" );
+}
+
 void TestFrozenSpeed()
 {
 	using namespace tf_speed;
@@ -240,6 +310,9 @@ void TestBombSelfTest_f( void )
 	TestInfoTargetZone();
 	TestExplodeVsDefuse();
 	TestFrozenSpeed();
+	TestRadarBombFlagsRebel();
+	TestRadarBombFlagsSpecialForce();
+	TestRadarOrder();
 	gEngfuncs.Con_Printf( "tf_bomb_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

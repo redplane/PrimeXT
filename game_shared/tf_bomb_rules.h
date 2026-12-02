@@ -47,6 +47,16 @@ const char *DefuseActionName( DefuseAction a );
 // 3.9: who may know where the bomb is. team 1 Rebel: always; 2 Special Force: only while a living Special Force player sees it or defuses it; anything else: never
 bool KnowsBomb( int team, bool anySpecialForceSees, bool specialForceDefusing );
 
+// P15i: the bomb on the radar. The TFRadar entry flags (server/tf_radar.h has the same values) and the 2-bit kind in the flags byte
+enum class BombKind : unsigned char { None = 0, Carried = 1, Dropped = 2, Planted = 3 };
+constexpr int kRadarFlagTeammate = 1 << 0, kRadarFlagSpotted = 1 << 1, kRadarFlagBomb = 1 << 3, kRadarBombKindShift = 4;
+// the flags to OR into (or write as) this client's radar entry for the bomb; 0 = the client must not get the bomb at all (3.1 of the P15i design).
+// Rebel: always; carried -> TEAMMATE | BOMB | kind (the carrier's own entry for a carrier), dropped / planted -> BOMB | kind. knowsBomb is ignored.
+// Special Force: carried -> SPOTTED | BOMB | kind only while the carrier is spotted (never for the client itself); dropped / planted -> BOMB | kind only when knowsBomb.
+// Dead, Unassigned (team not 1 or 2) or kind None: 0.
+int RadarBombFlags( int clientTeam, bool clientAlive, bool knowsBomb, BombKind kind, bool clientIsCarrier, bool carrierSpotted );
+BombKind RadarBombKindOf( int flags );	// None unless the BOMB bit is set and the kind is 1..3 (unknown higher bits are ignored)
+
 float BlastDamageAt( float distance, float damage );	// linear, 0 at damage * kRadiusPerDamage; negative or NaN distance -> full damage, bad damage -> 0
 bool InInfoTargetZone( float distance );		// distance <= kZoneRadius (3D)
 }
