@@ -72,7 +72,7 @@ void TestNpcTypes( void )
 	Check( !strcmp( t->model, "models/npc/blackops/blackops.mdl" ) && !strcmp( t->classname, "npc_blackops" ), "TestNpcTypes: model path and classname" );
 	Check( t->abilities == tf_nav::kAbilityFootOnly && ( t->abilities & tf_nav::kAbilityWalk ) && ( t->abilities & tf_nav::kAbilityRun ), "TestNpcTypes: abilities are walk | run" );
 	Check( !( t->abilities & ( tf_nav::kAbilityJump | tf_nav::kAbilitySwim | tf_nav::kAbilityCrouchMove | tf_nav::kAbilityLadder | tf_nav::kAbilityDrop )), "TestNpcTypes: no jump, swim, crouch, ladder or drop" );
-	Check( Near( t->maxHealth, 100.0f ) && t->defaultTeam == 1 && Near( t->smgChance, 50.0f ), "TestNpcTypes: max health 100, default team 1, SMG chance 50" );
+	Check( Near( t->maxHealth, 100.0f ) && t->defaultTeam == tf_team::kBlackOps && t->defaultTeam == 12 && Near( t->smgChance, 50.0f ), "TestNpcTypes: max health 100, default team 12 (tf_team::kBlackOps), SMG chance 50" );
 	Check( t->weaponsBlankValue == 2 && t->headCount == 3 && t->weaponsBodygroup != t->headBodygroup, "TestNpcTypes: weapons blank value 2, 3 heads, distinct body groups" );
 	bool allNames = true;
 	for( int pose = 0; pose < (int)WeaponPose::Count; pose++ )
@@ -946,7 +946,7 @@ void TestNpcPlayerTypes( void )
 	Check( z && !strcmp( z->model, "models/npc/zombie/zombie.mdl" ) && !strcmp( z->classname, "npc_zombie" ), "TestNpcPlayerTypes: zombie model and classname" );
 	const tf_nav::AbilityMask want = tf_nav::kAbilityWalk | tf_nav::kAbilityRun | tf_nav::kAbilityCrouchMove | tf_nav::kAbilityJump | tf_nav::kAbilitySwim | tf_nav::kAbilityDrop;
 	Check( z && z->abilities == 0x5F && z->abilities == want && ( z->abilities & tf_nav::kAbilityLadder ) == 0, "TestNpcPlayerTypes: abilities 0x5F: walk run crouch jump swim drop, no ladder" );
-	Check( z && z->maxHealth == 100.0f && z->defaultTeam == -1 && z->defaultMission == tf_npc_mission::kHunt, "TestNpcPlayerTypes: health 100, team -1, mission hunt" );
+	Check( z && z->maxHealth == 100.0f && z->defaultTeam == tf_team::kZombie && z->defaultTeam == 13 && z->defaultMission == tf_npc_mission::kHunt, "TestNpcPlayerTypes: health 100, team 13 (tf_team::kZombie), mission hunt" );
 	Check( z && z->runSpeed == 250.0f && z->walkSpeed == 120.0f && z->faction == tf_npc_team::kFactionZombie && !z->holdsWeapon, "TestNpcPlayerTypes: run 250, walk 120, zombie faction, no weapon" );
 	Check( FindByCode( nullptr ) == nullptr && FindByCode( "" ) == nullptr && FindByCode( "nobody" ) == nullptr && FindByClassname( "npc_blackops" ) == nullptr && FindByClassname( nullptr ) == nullptr, "TestNpcPlayerTypes: unknown, empty and null -> nullptr" );
 	const PlayerNpcType *dev = FindByCode( "devplayer" );
@@ -1038,6 +1038,26 @@ void TestNpcMelee( void )
 	Check( sec >= 999 && sec <= 1001, "TestNpcMelee: one roll in three picks the secondary" );
 }
 
+// P14r fix: a player-model NPC ducks into a nook only a crouched player fits in, and stands again once there is room (only a duck of its own)
+void TestAutoDuckStep( void )
+{
+	using namespace tf_npc_player;
+	Check( AutoDuckStep( false, false, false, true ) == DuckStep::Duck, "TestAutoDuckStep: standing, blocked, the crouched hull fits: duck" );
+	Check( AutoDuckStep( false, false, true, true ) == DuckStep::Keep && AutoDuckStep( false, false, false, false ) == DuckStep::Keep, "TestAutoDuckStep: standing, clear or a wall for both hulls: keep" );
+	Check( AutoDuckStep( true, true, true, true ) == DuckStep::Stand && AutoDuckStep( true, true, false, true ) == DuckStep::Keep, "TestAutoDuckStep: its own duck stands only when the standing hull is clear" );
+	Check( AutoDuckStep( true, false, true, true ) == DuckStep::Keep, "TestAutoDuckStep: a crouch-link duck is never undone here" );
+}
+
+// P14d / P14r fix: the team numbers (tf_team.h) are shared by players and NPCs; the Black Ops (12) and the zombies (13) spare their own and fight each other
+void TestTeamNumbers( void )
+{
+	using namespace tf_npc_team;
+	Check( tf_team::kNone == -1 && kNoTeam == tf_team::kNone && tf_team::kBlackOps == 12 && tf_team::kZombie == 13, "TestTeamNumbers: none -1, Black Ops 12, zombies 13" );
+	const Party bo = { tf_team::kBlackOps, kFactionNone }, z = { tf_team::kZombie, kFactionZombie };
+	Check( Relationship( bo, bo, true, true ) == Relation::Ally && Relationship( z, z, true, true ) == Relation::Ally, "TestTeamNumbers: a Black Ops spares a Black Ops, a zombie a zombie" );
+	Check( Relationship( bo, z, true, true ) == Relation::Enemy && Relationship( z, bo, true, true ) == Relation::Enemy, "TestTeamNumbers: the Black Ops and the zombies fight each other" );
+}
+
 // P14r: zombies are allies of each other (a faction), the rest is the P14d rule
 void TestNpcFaction( void )
 {
@@ -1118,6 +1138,8 @@ void NpcSelfTest_f( void )
 	TestNpcPlayerAnim();
 	TestNpcMelee();
 	TestNpcFaction();
+	TestAutoDuckStep();
+	TestTeamNumbers();
 	TestMissionNames();
 	TestBreakQualify();
 	TestBreakDecide();

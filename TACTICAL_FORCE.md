@@ -736,7 +736,7 @@ Dev self-test: `tf_player_anim_selftest` (class rows, resolver, gait, torso yaw,
   `tf_npc_loadout` (an SMG with the NPC's SMG chance, default 50 %, else a sniper rifle, then a uniform pick inside the class from the registry; the AUG A2, a marksman rifle, is excluded),
   `tf_npc_spawn_rule` (single-player players use `info_player_start`, so NPCs use `info_player_deathmatch`; multiplayer the other way round).
 - **Black Ops:** model `models/npc/blackops/blackops.mdl` (the Opposing Force Male Assassin, imported by `scripts\import-dev-assets.bat` from `TF_BLACKOPS_MODEL_DIR`, never committed),
-  body group 5 (`weapons`) set to `blank` (bare hands), a random head of 3 (group 4), abilities walk | run, health 100, team 1. The weapon is drawn by the client from `pev->weaponmodel`
+  body group 5 (`weapons`) set to `blank` (bare hands), a random head of 3 (group 4), abilities walk | run, health 100, team 12 (`tf_team::kBlackOps`). The weapon is drawn by the client from `pev->weaponmodel`
   (the weapon's p_ model on the bone `Bip01 R Hand`). Patrol: wait 2 to 5 s, a random waypoint of its component at least 512 u away, walk there, repeat; a stuck link is reported to the shared
   learning (`tf_nav_world::ReportStuck`), blacklisted for 30 s, and the path is re-planned. Damage uses the player hit-group multipliers; a small flinch at most once a second.
   Death: `TF_DropNpcWeapon` packs the weapon in a weaponbox (`TF_PackWeaponInBox`, shared with the player drop) with its loaded rounds only, then the model's death animations play.
@@ -754,6 +754,9 @@ The Black Ops NPC fights with its one gun. No melee and no grenade: `CheckRangeA
 - **Teams (`game_shared/npc/tf_npc_team`, `CNpcBase::IRelationship`).** A team is an integer, -1 = no team. NPCs of the same team (>= 0) never attack each other and their bullets do not damage each other; every other
   NPC pairing is hostile (a no-team NPC is hostile to every NPC, other no-team NPCs included); every living player is an enemy of every NPC (P14d Q15: `CNpcBase::TeamOf( player )` is -1, the one function a later co-op or
   player-team task changes). Dead monsters, dead players and spectators are never targets; non-TF monsters keep the Half-Life class table. The map keyvalue `team` and the spawner choose the team (a chosen -1 stays -1).
+  **Team numbers (`game_shared/tf_team.h`, 2026-12-02):** one enum `tf_team::Team` for players (a later team-play task), player-model NPCs and human NPCs: `kNone` -1,
+  `kBlackOps` 12 (the Black Ops default), `kZombie` 13 (the zombie default). So by default the Black Ops spare each other, the zombies spare each other, and the two
+  sides fight; any other number >= 0 from the map or `tf_npc_spawn team=<n>` still works.
 - **Weapon rows (`tf_npc_weapon`).** One `Spec` per NPC-usable weapon (MP7, P90, AWP, AR-10, Dragunov), built from the weapon header constants (clip, cycle time, reload time, distance, tracer; the fire sound is
   `weapons/<code>/<code>.wav`; the bullet type is the `BULLET_PLAYER_*` row the weapon's own `.cpp` passes to `FireBullets`). A weapon without a row is never given to an NPC (`NpcCanUse`). Two `CombatStyle` rows
   hold the tactics: **SMG** sight 2 048, fires within 1 200, reaction 0.4 to 0.7 s, bursts of 3 to 6 rounds with 0.25 to 0.5 s pauses, aim-in 2 s; **sniper** sight and range 4 096, reaction 0.8 to 1.2 s, single shots at the
@@ -991,11 +994,14 @@ CBaseMonster
   velocity; air steering toward the target; the route window is filled again on landing; the fourth launch toward the same node reports the link stuck); swimming sets `FL_SWIM` and the 3D velocity; a ladder link is never taken (no ladder
   ability bit). A crouch link is walked ducked: `SetDucked` switches to the duck hull (origin -18, the feet stay), and `tf_nav_world`'s `HullProbe` uses the duck hull for an agent whose box is 36 u high. The NPC stands up
   again once the standing hull fits.
+  Off a crouch link (the walk to the final goal: a target in a nook only a crouched player fits in) `UpdateAutoDuck` ducks like a player when a standing-hull trace 32 u
+  toward the route point is blocked and a duck-hull trace is clear (`tf_npc_player::AutoDuckStep`), and stands again once the standing hull is clear; a crouch-link duck
+  is never undone there. Before (2026-12-02, human report) the zombie stopped at the nook mouth, failed the standing walk every second and never struck.
 - **Hand weapon.** `GiveHandWeapon` (the registry `playerModel`, the server's model index) supports one weapon; the zombie never holds one (its row has `holdsWeapon` false). No back weapon.
-- **Zombie.** 100 HP (`health` keyvalue), run 250 / walk 120 u/s, team -1, faction 1 (zombies are allies of every zombie, whatever the team: `tf_npc_team::Party`; it attacks every living player and every non-zombie NPC that is
+- **Zombie.** 100 HP (`health` keyvalue), run 250 / walk 120 u/s, team 13 (`tf_team::kZombie`), faction 1 (zombies are allies of every zombie, whatever the team: `tf_npc_team::Party`; it attacks every living player and every non-zombie NPC that is
   not on its team; the Black Ops shoot it). Sight and reaction as the Black Ops (SMG style). Hit-group multipliers on the damage it takes; pain / death / idle (`brains`) / alert (`madness`) sounds.
   **Melee** (`tf_npc_melee`): primary 15 HP at 48 u reach every 0.4 s; secondary 65 HP at 32 u reach every 1.1 s; flat damage (`TakeDamage` directly, no hit-group multiplier); the decision comes when the primary is ready: the secondary when
-  it is ready and in reach with a 1-in-3 chance, else the primary; the target must be alive, in sight, in front (`dot >= 0.7`) with no wall between. The strike is applied at once (the swing plays on the upper body, the legs keep
+  it is ready and in reach with a 1-in-3 chance, else the primary; the target must be alive, in sight, in front (`dot >= 0.7`) with no wall between; within the primary reach but not in front, it turns to the target (a blocked walk kept it facing the wall). The strike is applied at once (the swing plays on the upper body, the legs keep
   running). `SCHED_TF_MELEE` stops it within 28 u of the target's box; farther it chases (strikes happen on the way) and the route is refreshed toward a moving enemy every 0.5 s. A breakable in its path is hit with the primary attack
   until it breaks (`BreakReach` 40 u, then the P14g give-up). No flinch (the model's flinch sequences have no activity).
 - **Missions.** `idle` (P14q), `hunt` (P14f, the default) and `patrol` (the P14f Defend mission around its spawn, radius 512 by default, keyvalue `patrol_radius`); the zombie's name table says `patrol` for the Defend bit (`tf_npc_mission::ZombieNames()`).

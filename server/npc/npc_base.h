@@ -26,7 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/tf_npc_break.h"
 #include "npc/tf_npc_break_server.h"
 
-constexpr int TF_NPC_NO_TEAM = -1;
+constexpr int TF_NPC_NO_TEAM = tf_team::kNone;
 
 // The schedules and tasks of the shared behaviour. SCHED_TF_ENGAGE / SCHED_TF_RELOAD and TASK_TF_AIM / FIRE_BURST / RELOAD belong to the gunman (CNpcHuman) but keep
 // their place in the numbering (the values never changed since P14c). P14q appends SCHED_TF_IDLE and TASK_TF_IDLE_LOOK.
