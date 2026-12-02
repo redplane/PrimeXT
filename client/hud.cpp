@@ -5,6 +5,7 @@
 #include "hud.h"
 #include "utils.h"
 #include "parsemsg.h"
+#include "minimap_markers.h"
 #include "hud_panels.h"
 #include "hud_firemode.h"
 
@@ -141,6 +142,8 @@ const client_sprite_t *CHud :: FindListSprite( const char *name, int res ) const
 
 void CHud :: VidInit( void )
 {
+	m_tfMode = 0;	// P15b: "not bomb defuse" until the server says otherwise (bomb sites stay off the radar)
+	g_MinimapMarkers.SetBombSiteMode( 0 );
 	int j;
 	m_scrinfo.iSize = sizeof( m_scrinfo );
 	GetScreenInfo( &m_scrinfo );

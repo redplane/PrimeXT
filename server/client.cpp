@@ -44,6 +44,7 @@
 #include "user_messages.h"
 #include "tf_radar.h"
 #include "weapons/tf_map_filter.h"
+#include "gamerules/tf_mode.h"
 #include "weapons/tf_armoury.h"
 #include "npc/tf_npc_spawner.h"
 #include "weapons/tf_weapon_registry.h"
@@ -775,7 +776,17 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 		tf_map_filter::RemovedCount( tf_map_filter::RemovedKind::HLItem ),
 		tf_map_filter::RemovedCount( tf_map_filter::RemovedKind::HLGrenade ),
 		tf_map_filter::RemovedCount( tf_map_filter::RemovedKind::HLVoice ));
+	// P15b (design 3.5): one line per map, developer 1 and up
+	if ( g_pGameRules )
+	{
+		ALERT( at_console, "TF map filter: removed bomb sites mode=%s func_bomb_target=%d info_bomb_target=%d weapon_c4=%d\n",
+			tf_game_mode::Name( g_pGameRules->Mode()->Kind()), tf_map_filter::BombSiteRemoved( tf_map_filter::BombSiteKind::FuncBombTarget ),
+			tf_map_filter::BombSiteRemoved( tf_map_filter::BombSiteKind::InfoBombTarget ), tf_map_filter::BombSiteRemoved( tf_map_filter::BombSiteKind::WeaponC4 ));
+	}
 	tf_map_filter::ResetCounters();
+	tf_map_filter::SetLoadingMapEntities( false );	// run-time creation (give c4) is not a map entity
+	if ( g_pGameRules )
+		g_pGameRules->Mode()->OnLevelStart();	// P15b: P15e finds the bomb targets, P15f resets the rounds
 
 	// P12e: one armoury summary line per map (nothing on a map without armouries)
 	if ( tf_armoury::MapTally().kept + tf_armoury::MapTally().removed > 0 )

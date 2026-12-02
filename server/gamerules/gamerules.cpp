@@ -25,6 +25,7 @@
 #include	"skill.h"
 #include	"game.h"
 #include "user_messages.h"
+#include "tf_mode.h"
 #include "weapons/tf_loadout.h"
 #include "weapons/tf_carry.h"
 
@@ -61,6 +62,10 @@ BOOL CGameRules::CanHaveAmmo( CBasePlayer *pPlayer, const char *pszAmmoName, int
 //=========================================================
 edict_t *CGameRules :: GetPlayerSpawnSpot( CBasePlayer *pPlayer )
 {
+	CBaseEntity *pModeSpot = NULL;
+	if ( Mode()->GetPlayerSpawnSpot( pPlayer, pModeSpot ) && pModeSpot )	// P15b: a mode (P15c teams) may pick the spot
+		return pModeSpot->edict();
+
 	edict_t *pentSpawnSpot = EntSelectSpawnPoint( pPlayer );
 	CBaseEntity *pSpawnSpot = CBaseEntity::Instance( pentSpawnSpot );
 
@@ -77,6 +82,12 @@ edict_t *CGameRules :: GetPlayerSpawnSpot( CBasePlayer *pPlayer )
 //=========================================================
 //=========================================================
 BOOL CGameRules::CanHavePlayerItem( CBasePlayer *pPlayer, CBasePlayerItem *pWeapon )
+{
+	const BOOL bDefault = CanHavePlayerItemDefault( pPlayer, pWeapon );
+	return Mode()->CanHavePlayerItem( pPlayer, pWeapon, bDefault ? true : false ) ? TRUE : FALSE;	// P15b: P15d (only Rebels carry the C4)
+}
+
+BOOL CGameRules::CanHavePlayerItemDefault( CBasePlayer *pPlayer, CBasePlayerItem *pWeapon )
 {
 	// only living players can have items
 	if ( pPlayer->pev->deadflag != DEAD_NO )
@@ -332,19 +343,71 @@ void CGameRules::RefreshSkillData ( void )
 // instantiate the proper game rules object
 //=========================================================
 
+CGameRules::~CGameRules( void )
+{
+	delete m_pTfMode;
+	m_pTfMode = NULL;
+}
+
+ITfGameMode *CGameRules::Mode( void )
+{
+	if ( !m_pTfMode )
+		m_pTfMode = tf_mode::Create( tf_game_mode::Mode::Classic );
+	return m_pTfMode;
+}
+
+void CGameRules::SetMode( ITfGameMode *pMode )
+{
+	delete m_pTfMode;
+	m_pTfMode = pMode;
+}
+
+BOOL CGameRules::IsTeamplay( void )
+{
+	return Mode()->HasTeams() ? TRUE : FALSE;
+}
+
+const char *CGameRules::GetGameDescription( void )
+{
+	return Mode()->GetGameDescription();
+}
+
+BOOL CGameRules::FPlayerCanTakeDamage( CBasePlayer *pPlayer, CBaseEntity *pAttacker )
+{
+	return Mode()->FPlayerCanTakeDamage( pPlayer, pAttacker, true ) ? TRUE : FALSE;
+}
+
+BOOL CGameRules::ClientCommand( CBasePlayer *pPlayer, const char *pcmd )
+{
+	return Mode()->ClientCommand( pPlayer, pcmd ) ? TRUE : FALSE;
+}
+
+// P15b: the mode is picked once per map load: the server cvar tf_mode, else the map-name prefix (game_shared/tf_game_mode.h).
+// Called from CWorld::Precache, i.e. before any other map entity spawns, so the bomb-site filter in DispatchSpawn knows the answer.
 CGameRules *InstallGameRules( void )
 {
 	SERVER_COMMAND( "exec game.cfg\n" );
 	COMMAND_EXECUTE( );
 
-	if ( !gpGlobals->deathmatch )
-	{
-		ALERT( at_console, "TFGAMERULES rules=singleplay deathmatch=%d\n", (int)gpGlobals->deathmatch );
-		return new CHalfLifeRules;
-	}
+	const bool bMultiplayer = gpGlobals->deathmatch ? true : false;
+	const char *pszMap = STRING( gpGlobals->mapname );
+	const char *pszSetting = tf_mode::Setting();
+	const tf_game_mode::Resolution res = tf_game_mode::Resolve( pszSetting, pszMap, bMultiplayer );
 
-	ALERT( at_console, "TFGAMERULES rules=multiplay deathmatch=%d\n", (int)gpGlobals->deathmatch );
-	return new CHalfLifeMultiplay;
+	CGameRules *pRules = bMultiplayer ? (CGameRules *)new CHalfLifeMultiplay : (CGameRules *)new CHalfLifeRules;
+	pRules->SetMode( tf_mode::Create( res.mode ));
+
+	ALERT( at_console, "TFGAMERULES rules=%s deathmatch=%d mode=%s source=%s map=%s setting=\"%s\"\n",
+		bMultiplayer ? "multiplay" : "singleplay", (int)gpGlobals->deathmatch, tf_game_mode::Name( res.mode ),
+		tf_game_mode::SourceName( res.source ), pszMap, pszSetting );
+	if ( res.missing != tf_game_mode::Missing::None )
+	{
+		const char *pszPrefix = res.missing == tf_game_mode::Missing::Hostage ? "cs_" : res.missing == tf_game_mode::Missing::Vip ? "as_" : "es_";
+		ALERT( at_console, "TFMODE prefix=%s mode=%s not implemented, using classic\n", pszPrefix, tf_game_mode::MissingName( res.missing ));
+	}
+	if ( res.spDowngraded )
+		ALERT( at_console, "TFMODE singleplayer: bomb-defuse is multiplayer only, using classic map=%s source=%s\n", pszMap, tf_game_mode::SourceName( res.source ));
+	return pRules;
 }
 
 //=========================================================

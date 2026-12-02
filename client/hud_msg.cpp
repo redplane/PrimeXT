@@ -18,6 +18,7 @@
 #include "hud.h"
 #include "utils.h"
 #include "parsemsg.h"
+#include "minimap_markers.h"
 #include "gl_local.h"
 #include "r_weather.h"
 #include "r_efx.h"
@@ -38,6 +39,7 @@ DECLARE_HUDMESSAGE( KillPart );
 DECLARE_HUDMESSAGE( SetFOV );
 DECLARE_HUDMESSAGE( Concuss );
 DECLARE_HUDMESSAGE( GameMode );
+DECLARE_HUDMESSAGE( TFMode );
 DECLARE_HUDMESSAGE( MusicFade );
 DECLARE_HUDMESSAGE( WeaponAnim );
 DECLARE_HUDMESSAGE( KillDecals );
@@ -51,6 +53,8 @@ int CHud :: InitHUDMessages( void )
 	HOOK_MESSAGE( Logo );
 	HOOK_MESSAGE( ResetHUD );
 	HOOK_MESSAGE( GameMode );
+	HOOK_MESSAGE( TFMode );
+	m_tfMode = 0;
 	HOOK_MESSAGE( InitHUD );
 	HOOK_MESSAGE( ViewMode );
 	HOOK_MESSAGE( SetFOV );
@@ -215,6 +219,20 @@ int CHud :: MsgFunc_GameMode( const char *pszName, int iSize, void *pbuf )
 
 	END_READ();
 	
+	return 1;
+}
+
+// P15b: the game mode the server resolved for this map (tf_game_mode::Mode). Read by the radar (bomb sites only in bomb defuse).
+int CHud :: MsgFunc_TFMode( const char *pszName, int iSize, void *pbuf )
+{
+	BEGIN_READ( pszName, pbuf, iSize );
+
+	m_tfMode = READ_BYTE();
+
+	END_READ();
+
+	gEngfuncs.Con_DPrintf( "TFMODE client mode=%d\n", m_tfMode );
+	g_MinimapMarkers.SetBombSiteMode( m_tfMode );
 	return 1;
 }
 

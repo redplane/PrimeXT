@@ -24,6 +24,7 @@ extern int gmsgTFAccuracy;
 extern int gmsgTFTrigger;
 extern int gmsgTeamScore;
 extern int gmsgGameMode;
+extern int gmsgTFMode;
 extern int gmsgMOTD;
 extern int gmsgServerName;
 extern int gmsgAmmoPickup;

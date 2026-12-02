@@ -88,4 +88,19 @@ void ResetCounters( void );
 int RemovedCount( RemovedKind kind );		// 0 for an out-of-range kind
 int RemovedTotal( void );
 
+
+// P15b (design 3.5): bomb sites outside bomb defuse. func_bomb_target and info_bomb_target are bomb-site classes at any time; the
+// map-placed weapon_c4 only while the map entities load (a run-time "give c4" is not a map entity). Separate from the P11a lists:
+// these classes keep their own LINK_ENTITY_TO_CLASS. Case-insensitive; func_buyzone, the hostage / VIP / escape classes,
+// info_map_parameters and info_tf_objective are NOT bomb sites.
+bool IsBombSiteClass( const char *classname, bool mapLoading );
+// true = refuse the entity: it is a bomb-site class and the mode does not keep bomb sites
+bool ShouldRemove( const char *classname, bool keepsBombSites, bool mapLoading );
+// true from world spawn until ServerActivate (map entities are loading)
+bool LoadingMapEntities( void );
+void SetLoadingMapEntities( bool loading );
+enum class BombSiteKind { FuncBombTarget = 0, InfoBombTarget = 1, WeaponC4 = 2 };
+void NoteBombSiteRemoved( const char *classname );	// counts by class; other names are ignored
+int BombSiteRemoved( BombSiteKind kind );		// per-map counter, reset with ResetCounters()
+
 }

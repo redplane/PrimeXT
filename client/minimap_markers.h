@@ -64,6 +64,7 @@ struct MinimapMarker
 	int			entindex;	// 0 for objectives
 	Vector			origin;
 	char			label[4];	// objective letter ("A", "B", ...), empty otherwise
+	bool			isBombSite;	// P15b: func_bomb_target / info_bomb_target (shown only in bomb defuse), not info_tf_objective
 };
 
 #define MINIMAP_MAX_RADAR_ENTRIES	64
@@ -80,12 +81,19 @@ public:
 	// objectives plus the latest radar list (the PVS entity origin replaces the radar origin when it is newer)
 	void Collect( std::vector<MinimapMarker> &out ) const;
 	void Reset();
-	int  NumObjectives() const { return (int)m_objectives.size(); }
+	// P15b (design 3.5): bomb sites are returned only in bomb defuse. mode = the TFMode wire value (tf_game_mode::Mode, 1 = bomb defuse).
+	// A fresh object shows them (the world parse and its tests); the HUD hides them until the server says bomb defuse.
+	// Applied at read time: no re-parse, the letters of the kept badges do not change.
+	void SetBombSiteMode( int mode );
+	int  NumObjectives() const { return (int)m_visible.size(); }
 	int  NumRadar() const { return (int)m_radar.size(); }
-	const std::vector<MinimapMarker> &Objectives() const { return m_objectives; }
+	const std::vector<MinimapMarker> &Objectives() const { return m_visible; }
 private:
+	void RefreshVisible( bool log );
+	bool m_showBombSites = true;
 	struct RadarEntry { int entindex; int flags; Vector origin; };
-	std::vector<MinimapMarker> m_objectives;
+	std::vector<MinimapMarker> m_objectives;	// every parsed objective, in lump order
+	std::vector<MinimapMarker> m_visible;		// m_objectives after the bomb-site mode filter
 	std::vector<RadarEntry> m_radar;
 };
 

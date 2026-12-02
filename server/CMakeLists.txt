@@ -67,6 +67,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/plane.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/playermove.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/stringlib.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_game_mode.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/vector.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/virtualfs.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/trace.cpp"

@@ -25,6 +25,7 @@
 #include	"skill.h"
 #include	"items.h"
 #include "user_messages.h"
+#include "tf_mode.h"
 
 extern DLL_GLOBAL CGameRules	*g_pGameRules;
 extern DLL_GLOBAL BOOL	g_fGameOver;
@@ -40,6 +41,7 @@ CHalfLifeRules::CHalfLifeRules( void )
 //=========================================================
 void CHalfLifeRules::Think ( void )
 {
+	Mode()->Think();	// P15b
 }
 
 //=========================================================
@@ -73,12 +75,16 @@ BOOL CHalfLifeRules :: ClientConnected( edict_t *pEntity, const char *pszName, c
 
 void CHalfLifeRules :: InitHUD( CBasePlayer *pl )
 {
+	Mode()->InitHUD( pl );	// P15b: TFMode message
 }
 
 //=========================================================
 //=========================================================
 void CHalfLifeRules :: ClientDisconnected( edict_t *pClient )
 {
+	CBasePlayer *pPlayer = pClient ? (CBasePlayer *)CBaseEntity::Instance( pClient ) : NULL;
+	if ( pPlayer )
+		Mode()->ClientDisconnected( pPlayer );	// P15b
 }
 
 //=========================================================
@@ -106,6 +112,7 @@ void CHalfLifeRules :: PlayerSpawn( CBasePlayer *pPlayer )
 
 	// P11c: the Tactical Force loadout (the HK USP with 12 loaded and 24 in reserve), after game_player_equip
 	TF_GiveDefaultLoadout( pPlayer );
+	Mode()->PlayerSpawn( pPlayer );	// P15b
 }
 
 //=========================================================
@@ -126,7 +133,7 @@ void CHalfLifeRules :: PlayerThink( CBasePlayer *pPlayer )
 //=========================================================
 BOOL CHalfLifeRules :: FPlayerCanRespawn( CBasePlayer *pPlayer )
 {
-	return TRUE;
+	return Mode()->FPlayerCanRespawn( pPlayer, true ) ? TRUE : FALSE;	// P15b
 }
 
 //=========================================================
@@ -150,6 +157,7 @@ int CHalfLifeRules :: IPointsForKill( CBasePlayer *pAttacker, CBasePlayer *pKill
 //=========================================================
 void CHalfLifeRules :: PlayerKilled( CBasePlayer *pVictim, entvars_t *pKiller, entvars_t *pInflictor )
 {
+	Mode()->PlayerKilled( pVictim, pKiller );	// P15b
 }
 
 //=========================================================
@@ -301,8 +309,8 @@ int CHalfLifeRules::DeadPlayerAmmo( CBasePlayer *pPlayer )
 //=========================================================
 int CHalfLifeRules::PlayerRelationship( CBaseEntity *pPlayer, CBaseEntity *pTarget )
 {
-	// why would a single player in half life need this? 
-	return GR_NOTTEAMMATE;
+	// why would a single player in half life need this? (P15b: the mode may answer, classic keeps GR_NOTTEAMMATE)
+	return Mode()->PlayerRelationship( pPlayer, pTarget, GR_NOTTEAMMATE );
 }
 
 //=========================================================

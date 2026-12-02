@@ -27,6 +27,7 @@
 #include	"client.h"
 #include	"game.h"
 #include	"gamerules.h"
+#include	"tf_mode.h"
 #include	"build.h"
 #include	"weapons/tf_map_filter.h"
 #include	"entities/tf_removed_item.h"
@@ -206,6 +207,17 @@ int DispatchSpawn( edict_t *pent )
 			tf_map_filter::NoteRemoved( removed->kind );
 			ALERT( at_aiconsole, "TF map filter: removed %s at (%g %g %g)\n", removed->classname,
 				pEntity->GetAbsOrigin().x, pEntity->GetAbsOrigin().y, pEntity->GetAbsOrigin().z );
+			UTIL_Remove( pEntity );	// sets FL_KILLME
+			return -1;
+		}
+
+		// P15b (design 3.5): outside bomb defuse no bomb site survives map start. The mode is known: InstallGameRules ran in worldspawn
+		// (the first entity). func_bomb_target / info_bomb_target are refused at any time, a map-placed weapon_c4 only while the map loads.
+		if( g_pGameRules && tf_map_filter::ShouldRemove( STRING( pEntity->pev->classname ), g_pGameRules->Mode()->KeepsBombSites(), tf_map_filter::LoadingMapEntities()))
+		{
+			tf_map_filter::NoteBombSiteRemoved( STRING( pEntity->pev->classname ));
+			ALERT( at_aiconsole, "TF map filter: removed bomb site %s at (%g %g %g) mode=%s\n", STRING( pEntity->pev->classname ),
+				pEntity->GetAbsOrigin().x, pEntity->GetAbsOrigin().y, pEntity->GetAbsOrigin().z, tf_game_mode::Name( g_pGameRules->Mode()->Kind()));
 			UTIL_Remove( pEntity );	// sets FL_KILLME
 			return -1;
 		}

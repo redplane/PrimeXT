@@ -1,0 +1,49 @@
+/*
+tf_mode.h - Tactical Force P15b: the game mode strategy behind the rules classes
+CGameRules owns one ITfGameMode (created in InstallGameRules). Both CHalfLifeRules (single-player) and CHalfLifeMultiplay
+delegate the hooks below to it, so a mode needs no rules class of its own. CClassicMode returns "not handled" from every
+hook (today's behaviour); CBombDefuseMode is a skeleton that P15c to P15f fill. The mode is picked once per map load from the
+server cvar tf_mode, else from the map-name prefix (game_shared/tf_game_mode.h).
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "tf_game_mode.h"
+
+class CBasePlayer;
+class CBaseEntity;
+class CBasePlayerItem;
+
+class ITfGameMode
+{
+public:
+	virtual ~ITfGameMode() {}
+	virtual tf_game_mode::Mode Kind() const = 0;
+	virtual const char *GetGameDescription() const = 0;
+	virtual void OnLevelStart() {}
+	virtual void Think() {}
+	virtual bool HasTeams() const { return false; }
+	virtual const char *PlayerModelKey( CBasePlayer *pl ) const { return nullptr; }	// nullptr = not handled (terror)
+	virtual const char *PlayerModelPath( CBasePlayer *pl ) const { return nullptr; }
+	virtual bool GetPlayerSpawnSpot( CBasePlayer *pl, CBaseEntity *&spot ) { return false; }
+	virtual bool ClientCommand( CBasePlayer *pl, const char *cmd ) { return false; }
+	virtual void InitHUD( CBasePlayer *pl );		// sends TFMode
+	virtual void PlayerSpawn( CBasePlayer *pl ) {}
+	virtual void PlayerKilled( CBasePlayer *victim, entvars_t *killer ) {}
+	virtual void ClientDisconnected( CBasePlayer *pl ) {}
+	virtual bool FPlayerCanRespawn( CBasePlayer *pl, bool defaultAnswer ) { return defaultAnswer; }
+	virtual bool FPlayerCanTakeDamage( CBasePlayer *pl, CBaseEntity *attacker, bool defaultAnswer ) { return defaultAnswer; }
+	virtual int PlayerRelationship( CBaseEntity *pl, CBaseEntity *target, int defaultAnswer ) { return defaultAnswer; }
+	virtual bool CanHavePlayerItem( CBasePlayer *pl, CBasePlayerItem *item, bool defaultAnswer ) { return defaultAnswer; }
+	virtual bool KeepsBombSites() const { return false; }	// CBombDefuseMode: true (design 3.5)
+};
+
+namespace tf_mode
+{
+ITfGameMode *Create( tf_game_mode::Mode m );	// never null (unknown -> Classic)
+void RegisterCvars( void );			// tf_mode
+const char *Setting( void );			// the cvar string ("" when unset)
+}

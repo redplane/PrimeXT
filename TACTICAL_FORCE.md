@@ -50,7 +50,8 @@ A circular, rotating HUD minimap in the top-left corner, generated automatically
   `BYTE count (0..64)`, then per entry `SHORT entindex, BYTE flags (1 teammate, 2 spotted enemy, 4 monster),
   SHORT x, y, z`. Each message is the complete list. Spotted = inside the view cone of the client or a
   teammate (`tf_radar_fov`) with a clear line of sight. `func_bomb_target`, `info_bomb_target`,
-  `info_tf_objective` are inert server classes (no game logic).
+  `info_tf_objective` are inert server classes (no game logic). **P15b:** the bomb-site badges (`func_bomb_target`, `info_bomb_target`) are drawn only in bomb defuse
+  (see "Game modes (P15b)"); `info_tf_objective` badges always.
 - **Cvars** (client, archived): `tf_minimap`, `tf_minimap_size`, `tf_minimap_zoom`, `tf_minimap_rotate`,
   `tf_minimap_alpha`, `tf_minimap_texel`, `tf_minimap_slice_step/above/below`, `tf_minimap_cache`,
   `tf_minimap_debug` (1 logs, 2 shows the unsliced pass). Server: `tf_radar`, `tf_radar_hz`, `tf_radar_fov`.
@@ -69,7 +70,8 @@ prediction contexts are gone. Weapon IDs 1-4 and 6-15 and the HL ammo IDs 1-12 a
   exports (every name maps to the tombstone class `CTFRemovedItem`) and the filter at the top of
   `DispatchSpawn`, which counts the entity, removes it (`FL_KILLME`) and returns -1. The filter works for map
   entities and for run-time creation (`give`, `game_player_equip`, `CBaseEntity::Create`). To remove another
-  class, add one `X( classname, Kind )` row: nothing else changes.
+  class, add one `X( classname, Kind )` row: nothing else changes. P15b adds a second, mode-dependent check to the same place
+  (the bomb-site classes outside bomb defuse, "Game modes (P15b)").
 - **Log:** `ServerActivate` prints one line per map at `developer 1`: `TF map filter: removed N Half-Life
   entities (W weapons, A ammo, H HEV items)`. `developer 2` also prints `removed <classname> at (x y z)` per
   entity. The counters restart at each world spawn.
@@ -1083,3 +1085,40 @@ CBaseMonster
 - **Test build only:** `tf_dev_npc_spawn type=<blackops|zombie|devplayer> [weapon-code] [mission=...]`, `tf_dev_npcplayer <fire|reload|crouch|stand> [index|all]`,
   `tf_dev_npc_crouch <0|1>`, `tf_dev_hold <weapon-code> <hip-ext> [<scoped-ext>] | off` (P14x: overrides one weapon's third-person extension for players and player-model NPCs, to photograph a hold the game does not use; the client group `TestDevHold`), `tf_npc_camside <dist> [eye height]`, `tf_npc_server_selftest` (the class tree); the client groups `TestNpcPlayerTypes`, `TestNpcPlayerAnim`, `TestNpcMelee`, `TestNpcFaction`, `TestMissionNames`.
   Debug 1 logs `TFNPC melee`, `jump`, `drop`, `landed`, `crouch`; debug 2 `TFNPC panim`.
+
+## Game modes (P15b, F15.2)
+
+Every map load picks one game mode and installs it as a strategy (`server/gamerules/tf_mode.{h,cpp}`, `ITfGameMode`) behind the rules classes. Both `CHalfLifeRules` (single-player) and `CHalfLifeMultiplay`
+delegate the same hooks to it (`Think`, `InitHUD`, `PlayerSpawn`, `PlayerKilled`, `ClientDisconnected`, `ClientCommand`, `FPlayerCanRespawn`, `FPlayerCanTakeDamage`, `PlayerRelationship`,
+`GetPlayerSpawnSpot`, `CanHavePlayerItem`, `IsTeamplay`, `GetGameDescription`, `OnLevelStart`), so a mode needs no rules class of its own. `CClassicMode` returns "not handled" from every hook (today's
+behaviour). `CBombDefuseMode` is a skeleton (P15c to P15f fill it): with P15b alone a `de_` map in multiplayer plays as today plus the log lines and the `TFMode` message.
+
+- **Setting:** the server cvar `tf_mode` (`FCVAR_SERVER`, default `""` = undefined, not archived), set in the console, `game.cfg` / `server.cfg` or on the command line
+  (`scripts\run.bat x64 +tf_mode de +map de_dust2_cz`). It is read once per map load, in `InstallGameRules` (called from `CWorld::Precache`, so before any other map entity spawns); a change applies at the next
+  `map`, `changelevel` or `restart`.
+- **Resolution** (`game_shared/tf_game_mode.{h,cpp}`, pure, both DLLs; the value is trimmed and case-insensitive):
+
+  | `tf_mode` | Result | Source |
+  |---|---|---|
+  | `""` or `auto` | by map prefix: `de_` bomb defuse; `cs_` (hostage), `as_` (VIP), `es_` (escape) are not implemented and play classic (log line); every other name classic | `prefix` (`default` when no prefix row matched) |
+  | `classic`, `dm`, `ffa` | classic | `setting` |
+  | `de`, `defuse`, `bomb`, `bombdefuse` | bomb defuse | `setting` |
+  | anything else | classic | `setting-unknown` |
+
+  A forced mode is used even when the map does not fit it. **Single-player (human decision 2026-12-03, a recorded exception to the SP/MP parity rule):** bomb-defuse rounds run in multiplayer only, so a
+  resolution of bomb defuse in single-player (`deathmatch 0`) becomes classic, with one log line. Everything else is the same in SP and MP.
+- **Logs (both builds):** `TFGAMERULES rules=singleplay|multiplay deathmatch=<n> mode=<classic|bomb-defuse> source=<setting|setting-unknown|prefix|default> map=<name> setting="<tf_mode>"`;
+  `TFMODE prefix=<cs_|as_|es_> mode=<hostage|vip|escape> not implemented, using classic`; `TFMODE singleplayer: bomb-defuse is multiplayer only, using classic map=<name> source=<prefix|setting>`.
+- **Client:** the user message `TFMode` (1 byte, `tf_game_mode::Mode`; sent in `InitHUD`, so on every connect, level change and SP load) sets `gHUD.m_tfMode` (0 until received, reset in `VidInit`).
+  Developer 1 logs `TFMODE client mode=<n>`.
+- **Bomb sites outside bomb defuse (design 3.5).** When the mode is not bomb defuse, no bomb site survives map start and the radar never shows one:
+  - Removed at map start (the map filter at the top of `DispatchSpawn`, `tf_map_filter::ShouldRemove`): `func_bomb_target` and `info_bomb_target` at any time; a map-placed `weapon_c4` only while the map
+    entities load (`tf_map_filter::LoadingMapEntities()`, set when the rules are installed, cleared in `ServerActivate`), so a run-time `give c4` still works. Kept and untouched: `func_buyzone`,
+    `func_hostage_rescue`, `info_hostage_rescue`, `hostage_entity`, `func_vip_safetyzone`, `info_vip_start`, `func_escapezone`, `info_map_parameters`, `info_tf_objective`.
+  - An old single-player save can hold the inert markers: `CTFMapMarker::Activate` removes a bomb-site marker outside bomb defuse.
+  - Log (both builds, developer 1, `ServerActivate`): `TF map filter: removed bomb sites mode=<name> func_bomb_target=<n> info_bomb_target=<n> weapon_c4=<n>`; developer 2 adds one line per entity with its origin.
+  - Radar: the bomb-site badges come from the client's own BSP entity lump (`CMinimapMarkers::ParseWorldEntities`), not from the server. Each parsed objective records `isBombSite`; `Objectives()` and the draw list
+    (`Collect`) return bomb sites only after `SetBombSiteMode( 1 )` (bomb defuse), which `MsgFunc_TFMode` calls; `VidInit` sets 0. The filter is applied at read time (no re-parse, the letters do not change).
+    `info_tf_objective` badges stay. Client log (developer 1): `TFMINIMAP bomb sites hidden|shown mode=<n> count=<n>`. The server sends no bomb-site data outside bomb defuse (`TFRadar` carries none).
+- **Test build only:** `tf_mode_selftest` (client: the resolution, the SP downgrade and the bomb-site filter list), `tf_minimap_selftest` (adds `TestObjectivesByMode`), server command `tf_test_bombsites` (prints
+  `TFBOMBSITES mode=<name> func_bomb_target=<n> info_bomb_target=<n> weapon_c4=<n>`, the entities that exist now).

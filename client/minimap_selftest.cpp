@@ -185,6 +185,44 @@ static dmodel_t TestSubmodel( float x0, float y0, float z0, float x1, float y1, 
 	return m;
 }
 
+// P15b (design 3.5): bomb sites are returned only in bomb defuse; the filter is applied at read time
+static void TestObjectivesByMode( void )
+{
+	dmodel_t sub[3];
+	sub[0] = TestSubmodel( 0, 0, 0, 1, 1, 1 );
+	sub[1] = TestSubmodel( 100, 200, 0, 300, 400, 64 );
+	sub[2] = TestSubmodel( -50, -50, 0, 50, 50, 10 );
+
+	CMinimapMarkers mm;
+	mm.ParseWorldEntities( "{ \"classname\" \"func_bomb_target\" \"model\" \"*1\" } { \"classname\" \"func_bomb_target\" \"model\" \"*2\" } "
+		"{ \"classname\" \"info_bomb_target\" \"origin\" \"7 8 9\" } { \"classname\" \"info_tf_objective\" \"origin\" \"1 2 3\" \"label\" \"Q\" }", sub, 3 );
+	Check( mm.NumObjectives() == 4, "TestObjectivesByMode: a fresh object returns all 4 objectives" );
+
+	mm.SetBombSiteMode( 0 );
+	Check( mm.NumObjectives() == 1 && !strcmp( mm.Objectives()[0].label, "Q" ) && !mm.Objectives()[0].isBombSite, "TestObjectivesByMode: mode 0 (unset / classic) keeps only the info_tf_objective badge" );
+	std::vector<MinimapMarker> collected;
+	mm.Collect( collected );
+	Check( collected.size() == 1, "TestObjectivesByMode: Collect (the draw list) is filtered the same way" );
+
+	mm.SetBombSiteMode( 1 );
+	Check( mm.NumObjectives() == 4 && !strcmp( mm.Objectives()[0].label, "A" ) && !strcmp( mm.Objectives()[1].label, "B" )
+		&& !strcmp( mm.Objectives()[2].label, "C" ) && !strcmp( mm.Objectives()[3].label, "Q" ), "TestObjectivesByMode: bomb defuse returns all 4, letters unchanged" );
+
+	mm.SetBombSiteMode( 0 );
+	Check( mm.NumObjectives() == 1, "TestObjectivesByMode: bomb defuse -> classic without re-parsing hides them again" );
+
+	mm.SetBombSiteMode( 7 );
+	Check( mm.NumObjectives() == 1, "TestObjectivesByMode: an unknown wire value is not bomb defuse" );
+
+	mm.SetBombSiteMode( 0 );
+	mm.ParseWorldEntities( "{ \"classname\" \"info_bomb_target\" \"origin\" \"7 8 9\" }", sub, 3 );
+	Check( mm.NumObjectives() == 0, "TestObjectivesByMode: a re-parse keeps the current mode (hidden)" );
+	mm.SetBombSiteMode( 1 );
+	Check( mm.NumObjectives() == 1, "TestObjectivesByMode: and shows it again in bomb defuse" );
+	mm.Reset();
+	Check( mm.NumObjectives() == 0, "TestObjectivesByMode: Reset empties the visible list" );
+}
+
 static void TestEntityLump( void )
 {
 	dmodel_t sub[3];
@@ -469,6 +507,7 @@ static void Minimap_SelfTest_f( void )
 	TestPin();
 	TestRadarParse();
 	TestEntityLump();
+	TestObjectivesByMode();	// P15b
 	TestRadarStyle();
 	TestGlyphCentre();
 	TestBadgeLiveFont();

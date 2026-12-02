@@ -562,6 +562,7 @@ public:
 	bool m_zoomMode;
 	int m_iFOV;
 	int m_Teamplay;
+	int m_tfMode;	// P15b: tf_game_mode::Mode from the TFMode message (0 = classic, also until the message arrives)
 	int m_iRes;
 	cvar_t *m_pCvarDraw;
 	cvar_t *m_pCvarColorRed;
@@ -633,6 +634,7 @@ public:
 	// user messages
 	int _cdecl MsgFunc_Damage( const char *pszName, int iSize, void *pbuf );
 	int _cdecl MsgFunc_GameMode( const char *pszName, int iSize, void *pbuf );
+	int _cdecl MsgFunc_TFMode( const char *pszName, int iSize, void *pbuf );
 	int _cdecl MsgFunc_Logo( const char *pszName, int iSize, void *pbuf );
 	int _cdecl MsgFunc_ResetHUD( const char *pszName,  int iSize, void *pbuf );
 	int _cdecl MsgFunc_InitHUD( const char *pszName, int iSize, void *pbuf );
