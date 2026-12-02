@@ -14,6 +14,7 @@ GNU General Public License for more details.
 
 #include "minimap_markers.h"
 #include "hud.h"
+#include "hud_style.h"
 #include "utils.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -90,6 +91,36 @@ Vector2D PinToRim( const Vector2D &discPos, float radiusPx, float marginPx, bool
 
 	if( pinned ) *pinned = false;
 	return discPos;
+}
+
+float Diameter( float sizeCvar, int screenH )
+{
+	float d = sizeCvar;
+	if( d <= 0.0f )
+		d = 0.24f * (float)screenH;
+	return d < 128.0f ? 128.0f : ( d > 480.0f ? 480.0f : d );
+}
+
+int BorderWidth( int screenH )
+{
+	int w = (int)floorf( kBorderAt1080 * (float)screenH / 1080.0f + 0.5f );
+	return w < kMinBorderPx ? kMinBorderPx : w;
+}
+
+RadarLayout Layout( float diameter, int borderPx )
+{
+	RadarLayout L;
+	L.R = diameter * 0.5f;
+	L.borderPx = borderPx;
+	L.ringInner = L.R - kBorderOverlapPx;
+	L.ringOuter = L.ringInner + (float)borderPx;
+	L.cx = L.cy = kMarginPx + L.R + (float)borderPx;
+	return L;
+}
+
+float BorderGreyAt( const RadarLayout &L, float y )
+{
+	return hud_style::GradientGrey(( y - ( L.cy - L.ringOuter )) / ( 2.0f * L.ringOuter ));
 }
 
 } // namespace MinimapMath

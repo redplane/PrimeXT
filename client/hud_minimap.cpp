@@ -23,6 +23,7 @@ GNU General Public License for more details.
 #include "gl_minimap.h"
 #include "minimap_markers.h"
 #include <math.h>
+#include <stdio.h>
 
 #ifdef TF_DEV_TESTS
 void Minimap_RegisterSelfTest( void );
@@ -31,8 +32,6 @@ void Minimap_RegisterSelfTest( void );
 #define DISC_SEGMENTS	96
 #define CONE_STRENGTH	0.12f	// additive strength of the view cone tint
 #define WEDGE_ALPHA	1.0f	// the wedge texture keeps full alpha: low alpha values would fail the TriAPI alpha test
-#define MARGIN_PX	16.0f
-#define RIM_WIDTH	3.0f
 
 DECLARE_MESSAGE( m_Minimap, TFRadar )
 
@@ -40,6 +39,10 @@ static cvar_t *tf_minimap_size = NULL;
 static cvar_t *tf_minimap_zoom = NULL;
 static cvar_t *tf_minimap_rotate = NULL;
 static cvar_t *tf_minimap_alpha = NULL;
+#ifdef TF_DEV_TESTS
+static cvar_t *tf_dev_radar_border = NULL;	// P14s: border width in px (0 = the constant rule)
+static cvar_t *tf_dev_radar_bg = NULL;		// P14s: background colour "r g b" (empty = the constant)
+#endif
 
 static TextureHandle g_hWhite;	// 1x1 white texture for untextured TriAPI draws
 
@@ -59,8 +62,9 @@ static TextureHandle g_hWhite;	// 1x1 white texture for untextured TriAPI draws
 #define MASK_FILL	0.8f		// the shape fills 80 percent of the half size, the rest is the feather
 #define FEATHER_PX	1.2f		// width of the soft edge on screen
 
-static TextureHandle g_hCircleS, g_hCircleL, g_hDiamond, g_hArrow, g_hTriangle, g_hLine3, g_hLine5, g_hWedge;
+static TextureHandle g_hCircleS, g_hCircleL, g_hDiamond, g_hArrow, g_hTriangle, g_hBorder, g_hWedge;
 static int g_iWedgeFov = -1;
+static int g_iBorderPx = -1;	// the width the g_hBorder profile was made for
 
 // signed distance (unit space, negative inside)
 typedef float (*MaskShapeFn)( float x, float y );
@@ -190,15 +194,14 @@ static void FreeMask( TextureHandle &h )
 static void BuildMasks( void )
 {
 	FreeMask( g_hCircleS ); FreeMask( g_hCircleL ); FreeMask( g_hDiamond ); FreeMask( g_hArrow );
-	FreeMask( g_hTriangle ); FreeMask( g_hLine3 ); FreeMask( g_hLine5 ); FreeMask( g_hWedge );
+	FreeMask( g_hTriangle ); FreeMask( g_hBorder ); FreeMask( g_hWedge );
+	g_iBorderPx = -1;
 
 	g_hCircleS = MakeMask( "*minimap_circle_s", ShapeCircle, 5.5f );
 	g_hCircleL = MakeMask( "*minimap_circle_l", ShapeCircle, 11.0f );
 	g_hDiamond = MakeMask( "*minimap_diamond", ShapeDiamond, 7.0f );
 	g_hArrow = MakeMask( "*minimap_arrow", ShapeArrow, 13.0f );
 	g_hTriangle = MakeMask( "*minimap_triangle", ShapeTriangle, 4.0f );
-	g_hLine3 = MakeLineProfile( "*minimap_line3", 3.0f );
-	g_hLine5 = MakeLineProfile( "*minimap_line5", 5.0f );
 	g_hWedge = MakeWedge( "*minimap_wedge", 45.0f );	// the default FOV (90); rebuilt on a FOV change
 	g_iWedgeFov = 90;
 }
@@ -249,36 +252,45 @@ static void Tri_FillCircle( float cx, float cy, float r, int segs, float cr, flo
 	Tri_Sprite( r < 6.5f ? g_hCircleS : g_hCircleL, cx, cy, r / MASK_FILL, 0.0f, cr, cg, cb, ca );
 }
 
-// a ring of the given width centred on radius rc, soft on both sides (line profile across the strip)
-static void Tri_SoftRing( float cx, float cy, float rc, float width, int segs, float cr, float cg, float cb, float ca )
+// P14s: the opaque background disc (untextured, alpha 1.0 = opaque), drawn under the map
+static void Tri_FillDisc( float cx, float cy, float r, float cr, float cg, float cb )
 {
-	GL_Bind( 0, width > 4.0f ? g_hLine5 : g_hLine3 );
-	gEngfuncs.pTriAPI->Color4f( cr, cg, cb, ca );
-	gEngfuncs.pTriAPI->Begin( TRI_TRIANGLE_STRIP );
-	for( int i = 0; i <= segs; i++ )
+	Tri_BindWhite();
+	gEngfuncs.pTriAPI->Color4f( cr, cg, cb, 1.0f );
+	gEngfuncs.pTriAPI->Begin( TRI_TRIANGLE_FAN );
+	Tri_Vertex( cx, cy );
+	for( int i = 0; i <= DISC_SEGMENTS; i++ )
 	{
-		float a = (float)i / segs * 2.0f * (float)M_PI;
-		float c = cosf( a ), s = sinf( a );
-		Tri_Vertex( cx + c * ( rc + width * 0.5f ), cy + s * ( rc + width * 0.5f ), 1.0f, 0.5f );
-		Tri_Vertex( cx + c * ( rc - width * 0.5f ), cy + s * ( rc - width * 0.5f ), 0.0f, 0.5f );
+		float a = (float)i / DISC_SEGMENTS * 2.0f * (float)M_PI;
+		Tri_Vertex( cx + cosf( a ) * r, cy - sinf( a ) * r );
 	}
 	gEngfuncs.pTriAPI->End();
 }
 
-// a radial tick (soft 3 px wide line) at a screen angle (0 = up, clockwise)
-static void Tri_RadialQuad( float cx, float cy, float angDeg, float r0, float r1, float cr, float cg, float cb, float ca )
+// P14s: the border ring from ringInner to ringOuter, opaque, soft on both edges (line profile of exactly borderPx),
+// coloured per vertex with the HUD gradient grey (hud_style::GradientGrey through MinimapMath::BorderGreyAt)
+static void Tri_GradientRing( const MinimapMath::RadarLayout &L )
 {
-	float a = angDeg * (float)M_PI / 180.0f;
-	float dx = sinf( a ), dy = -cosf( a );	// outward direction
-	float px = -dy * 1.5f, py = dx * 1.5f;	// half width 1.5 px
+	if( L.borderPx != g_iBorderPx || !g_hBorder.Initialized( ))
+	{
+		FreeMask( g_hBorder );
+		g_hBorder = MakeLineProfile( "*minimap_border", (float)L.borderPx );
+		g_iBorderPx = L.borderPx;
+	}
 
-	GL_Bind( 0, g_hLine3 );
-	gEngfuncs.pTriAPI->Color4f( cr, cg, cb, ca );
-	gEngfuncs.pTriAPI->Begin( TRI_QUADS );
-	Tri_Vertex( cx + dx * r0 + px, cy + dy * r0 + py, 0.0f, 0.5f );
-	Tri_Vertex( cx + dx * r1 + px, cy + dy * r1 + py, 0.0f, 0.5f );
-	Tri_Vertex( cx + dx * r1 - px, cy + dy * r1 - py, 1.0f, 0.5f );
-	Tri_Vertex( cx + dx * r0 - px, cy + dy * r0 - py, 1.0f, 0.5f );
+	GL_Bind( 0, g_hBorder );
+	gEngfuncs.pTriAPI->Begin( TRI_TRIANGLE_STRIP );
+	for( int i = 0; i <= DISC_SEGMENTS; i++ )
+	{
+		float a = (float)i / DISC_SEGMENTS * 2.0f * (float)M_PI;
+		float c = cosf( a ), s = sinf( a );
+		float yo = L.cy - s * L.ringOuter, yi = L.cy - s * L.ringInner;
+		float go = MinimapMath::BorderGreyAt( L, yo ) / 255.0f, gi = MinimapMath::BorderGreyAt( L, yi ) / 255.0f;
+		gEngfuncs.pTriAPI->Color4f( go, go, go, 1.0f );
+		Tri_Vertex( L.cx + c * L.ringOuter, yo, 1.0f, 0.5f );
+		gEngfuncs.pTriAPI->Color4f( gi, gi, gi, 1.0f );
+		Tri_Vertex( L.cx + c * L.ringInner, yi, 0.0f, 0.5f );
+	}
 	gEngfuncs.pTriAPI->End();
 }
 
@@ -332,6 +344,8 @@ int CHudMinimap::Init( void )
 	tf_minimap_alpha = CVAR_REGISTER( "tf_minimap_alpha", "0.9", FCVAR_CLIENTDLL | FCVAR_ARCHIVE );
 
 #ifdef TF_DEV_TESTS
+	tf_dev_radar_border = CVAR_REGISTER( "tf_dev_radar_border", "0", FCVAR_CLIENTDLL );
+	tf_dev_radar_bg = CVAR_REGISTER( "tf_dev_radar_bg", "", FCVAR_CLIENTDLL );
 	Minimap_RegisterSelfTest();
 #endif
 
@@ -373,14 +387,35 @@ static int Minimap_DrawImpl( void )
 	if( !slice || !slice->texture.Initialized( ))
 		return 1;
 
-	// layout: diameter, centre
-	float diameter = tf_minimap_size ? tf_minimap_size->value : 0.0f;
-	if( diameter <= 0.0f )
-		diameter = 0.24f * ScreenHeight;
-	diameter = bound( 128.0f, diameter, 480.0f );
-	const float R = diameter * 0.5f;
-	const float cx = MARGIN_PX + R + RIM_WIDTH;
-	const float cy = MARGIN_PX + R + RIM_WIDTH;
+	// layout (P14s): diameter, border width, ring radii and centre come from the pure MinimapMath functions
+	int borderPx = MinimapMath::BorderWidth( ScreenHeight );
+	int bgR = MinimapMath::kRadarBgR, bgG = MinimapMath::kRadarBgG, bgB = MinimapMath::kRadarBgB;
+#ifdef TF_DEV_TESTS
+	if( tf_dev_radar_border && tf_dev_radar_border->value >= 1.0f )
+		borderPx = bound( 1, (int)tf_dev_radar_border->value, 64 );
+	if( tf_dev_radar_bg && tf_dev_radar_bg->string[0] )
+	{
+		int r, g, b;
+		if( sscanf( tf_dev_radar_bg->string, "%d %d %d", &r, &g, &b ) == 3 )
+		{
+			bgR = bound( 0, r, 255 ); bgG = bound( 0, g, 255 ); bgB = bound( 0, b, 255 );
+		}
+	}
+#endif
+	const MinimapMath::RadarLayout L = MinimapMath::Layout( MinimapMath::Diameter( tf_minimap_size ? tf_minimap_size->value : 0.0f, ScreenHeight ), borderPx );
+	const float R = L.R, cx = L.cx, cy = L.cy;
+
+	{
+		static int lastBorder = -1, lastScreenH = -1, lastBg = -1;
+		static float lastR = -1.0f;
+		const int bgKey = ( bgR << 16 ) | ( bgG << 8 ) | bgB;
+		if( borderPx != lastBorder || ScreenHeight != lastScreenH || bgKey != lastBg || R != lastR )
+		{
+			lastBorder = borderPx; lastScreenH = ScreenHeight; lastBg = bgKey; lastR = R;
+			gEngfuncs.Con_DPrintf( "TFMINIMAP style diameter=%.0f border=%d ringInner=%.1f ringOuter=%.1f centre=%.1f bg=%d,%d,%d screen=%dx%d\n",
+				R * 2.0f, borderPx, L.ringInner, L.ringOuter, cx, bgR, bgG, bgB, ScreenWidth, ScreenHeight );
+		}
+	}
 
 	const float zoom = bound( 400.0f, tf_minimap_zoom ? tf_minimap_zoom->value : 1500.0f, 6000.0f );
 	const float alpha = bound( 0.2f, tf_minimap_alpha ? tf_minimap_alpha->value : 0.9f, 1.0f );
@@ -394,6 +429,9 @@ static int Minimap_DrawImpl( void )
 	const float facingScreen = rotate ? 0.0f : viewBearing;	// arrow angle on screen
 	const Vector2D playerXY( player->origin.x, player->origin.y );
 	const MinimapFrame &frame = g_Minimap.GetFrame();
+
+	// --- P14s: solid background first, so nothing behind the radar shows through the map's transparent texels
+	Tri_FillDisc( cx, cy, R, bgR / 255.0f, bgG / 255.0f, bgB / 255.0f );
 
 	// --- the disc: every rim vertex gets the UV of the world point under it
 	GL_Bind( 0, slice->texture );
@@ -437,15 +475,8 @@ static int Minimap_DrawImpl( void )
 		gEngfuncs.pTriAPI->RenderMode( kRenderTransTexture );
 	}
 
-	// rim: dark outline (5 px), light inner line (3 px), ticks, all with soft edges
-	Tri_SoftRing( cx, cy, R + 1.0f, 5.0f, DISC_SEGMENTS, 0.03f, 0.04f, 0.06f, 0.95f );
-	Tri_SoftRing( cx, cy, R - 0.25f, 3.0f, DISC_SEGMENTS, 0.72f, 0.82f, 1.0f, 0.9f );
-	for( int i = 0; i < 24; i++ )
-	{
-		float ang = i * 15.0f - ( rotate ? viewBearing : 0.0f );
-		bool major = ( i % 6 ) == 0;
-		Tri_RadialQuad( cx, cy, ang, R - ( major ? 9.0f : 5.0f ), R - 1.5f, 0.72f, 0.82f, 1.0f, major ? 0.95f : 0.6f );
-	}
+	// P14s: one opaque ring with the HP/Ammo panel gradient grey (no rim ticks, no dark outline, no light line)
+	Tri_GradientRing( L );
 
 	// markers: teammates (blue dots), spotted enemies (orange diamonds), objectives (lettered badges).
 	// Out of range teammates and objectives are pinned to the rim, enemies are not.
@@ -461,7 +492,7 @@ static int Minimap_DrawImpl( void )
 			Vector2D off = MinimapMath::WorldToDisc( Vector2D( m.origin.x, m.origin.y ), playerXY, theta, zoom, R );
 			float radius = m.type == MinimapMarkerType::Objective ? 8.0f : ( m.type == MinimapMarkerType::Teammate ? 3.5f : 5.0f );
 			bool pinned = false;
-			Vector2D pos = MinimapMath::PinToRim( off, R, radius + RIM_WIDTH, &pinned );
+			Vector2D pos = MinimapMath::PinToRim( off, R, radius + MinimapMath::kPinGapPx, &pinned );
 
 			if( m.type == MinimapMarkerType::SpottedEnemy && pinned )
 				continue;

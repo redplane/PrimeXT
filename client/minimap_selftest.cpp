@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud.h"
 #include "utils.h"
 #include "minimap_markers.h"
+#include "hud_style.h"
 #include <math.h>
 #include <string.h>
 #include <vector>
@@ -214,6 +215,50 @@ static void TestEntityLump( void )
 	Check( mm.NumObjectives() == 0, "ParseWorldEntities garbage, empty and NULL text" );
 }
 
+// P14s: radar layout, border width and border gradient
+static void TestRadarStyle( void )
+{
+	using namespace MinimapMath;
+	Check( BorderWidth( 720 ) == 7 && BorderWidth( 900 ) == 8 && BorderWidth( 1080 ) == 10 && BorderWidth( 1440 ) == 13, "BorderWidth 720/900/1080/1440 -> 7/8/10/13" );
+	Check( BorderWidth( 200 ) == kMinBorderPx && BorderWidth( 0 ) == kMinBorderPx, "BorderWidth never below the 4 px minimum" );
+	Check( BorderWidth( 900 ) > 5, "BorderWidth at 900 is thicker than the old 5 px outline" );
+
+	Check( Near( Diameter( 0.0f, 900 ), 216.0f ), "Diameter cvar 0 at 900 -> 0.24 * 900 = 216" );
+	Check( Near( Diameter( 50.0f, 900 ), 128.0f ) && Near( Diameter( 999.0f, 900 ), 480.0f ) && Near( Diameter( 300.0f, 900 ), 300.0f ), "Diameter bounded 128..480, passes 300" );
+
+	const int heights[4] = { 720, 900, 1080, 1440 };
+	bool layoutOk = true, pinOk = true;
+	for( int h = 0; h < 4; h++ )
+	{
+		const float diams[3] = { 128.0f, Diameter( 0.0f, heights[h] ), 480.0f };
+		for( int d = 0; d < 3; d++ )
+		{
+			const RadarLayout L = Layout( diams[d], BorderWidth( heights[h] ));
+			layoutOk = layoutOk && Near( L.ringInner, L.R - 1.0f ) && Near( L.ringOuter - L.ringInner, (float)L.borderPx )
+				&& L.cx == L.cy && L.cx - L.ringOuter >= kMarginPx && L.cx + L.ringOuter <= heights[h] * 16.0f / 9.0f;
+			pinOk = pinOk && L.R - ( 8.0f + kPinGapPx ) + 9.0f <= L.ringInner;
+		}
+	}
+	Check( layoutOk, "Layout: ring radii, cx == cy, 16 px margin kept, on screen (720/900/1080/1440 x 128/default/480)" );
+	Check( pinOk, "Layout: the largest pinned marker (objective) ends inside the ring" );
+
+	const RadarLayout L = Layout( 216.0f, 8 );
+	Check( Near( BorderGreyAt( L, L.cy - L.ringOuter ), 96.0f ) && Near( BorderGreyAt( L, L.cy + L.ringOuter ), 32.0f ) && Near( BorderGreyAt( L, L.cy ), 64.0f, 0.5f ), "BorderGreyAt 96 at the ring top, 64 middle, 32 bottom" );
+	bool mono = true, shared = true;
+	float prev = 1000.0f;
+	for( int i = 0; i <= 100; i++ )
+	{
+		const float y = L.cy - L.ringOuter + 2.0f * L.ringOuter * i / 100.0f;
+		const float g = BorderGreyAt( L, y );
+		mono = mono && g <= prev;
+		prev = g;
+		shared = shared && Near( g, hud_style::GradientGrey( i / 100.0f ), 0.01f );
+	}
+	Check( mono, "BorderGreyAt monotonic down the ring" );
+	Check( shared, "BorderGreyAt equals hud_style::GradientGrey (shared code)" );
+	Check( kRadarBgAlpha == 255 && kRadarBgR == 10 && kRadarBgG == 15 && kRadarBgB == 23, "Radar background opaque, RGB 10/15/23" );
+}
+
 static void Minimap_SelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -225,6 +270,7 @@ static void Minimap_SelfTest_f( void )
 	TestPin();
 	TestRadarParse();
 	TestEntityLump();
+	TestRadarStyle();
 
 	gEngfuncs.Con_Printf( "tf_minimap_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }

@@ -29,6 +29,21 @@ namespace MinimapMath
 	// disc offset in pixels -> world point (inverse of WorldToDisc)
 	Vector2D	DiscToWorld( const Vector2D &disc, const Vector2D &player, float thetaDeg, float zoom, float radiusPx );
 	Vector2D	PinToRim( const Vector2D &discPos, float radiusPx, float marginPx, bool *pinned );
+
+	// P14s: radar layout and border style (pure, self-tested). All values are HUD pixels.
+	constexpr float	kMarginPx = 16.0f;		// gap from the screen corner
+	constexpr float	kBorderAt1080 = 10.0f;		// ring width at 1080 HUD lines, scaled with the screen height
+	constexpr int	kMinBorderPx = 4;
+	constexpr float	kBorderOverlapPx = 1.0f;	// the ring starts this far inside the map disc
+	constexpr float	kPinGapPx = 3.0f;		// marker margin when pinned to the rim
+	constexpr int	kRadarBgR = 10, kRadarBgG = 15, kRadarBgB = 23;	// = the compose shader VOID_COLOR
+	constexpr int	kRadarBgAlpha = 255;		// opaque
+
+	float		Diameter( float sizeCvar, int screenH );	// sizeCvar <= 0: 0.24 * screenH; bounded 128..480
+	int		BorderWidth( int screenH );			// max( kMinBorderPx, round( kBorderAt1080 * screenH / 1080 ))
+	struct RadarLayout { float R, cx, cy, ringInner, ringOuter; int borderPx; };
+	RadarLayout	Layout( float diameter, int borderPx );
+	float		BorderGreyAt( const RadarLayout &L, float y );	// 0..255: hud_style::GradientGrey over the ring's height
 }
 
 #include <vector>
