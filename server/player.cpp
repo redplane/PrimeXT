@@ -33,6 +33,7 @@
 #include "shake.h"
 #include "decals.h"
 #include "gamerules.h"
+#include "tf_mode.h"
 #include "game.h"
 #include "hltv.h"
 #include "user_messages.h"
@@ -85,6 +86,7 @@ extern CGraph	WorldGraph;
 // Global Savedata for player
 BEGIN_DATADESC( CBasePlayer )
 
+	DEFINE_FIELD( m_tfTeam, FIELD_INTEGER ),
 	DEFINE_FIELD( m_afButtonLast, FIELD_INTEGER ),
 	DEFINE_FIELD( m_afButtonPressed, FIELD_INTEGER ),
 	DEFINE_FIELD( m_afButtonReleased, FIELD_INTEGER ),
@@ -665,7 +667,7 @@ void CBasePlayer::Killed( entvars_t *pevAttacker, int iGib )
 	
 	m_flRespawnTimer = 0;
 
-	pev->modelindex = g_ulModelIndexPlayer;    // don't use eyes
+	pev->modelindex = m_iTfModelIndex ? m_iTfModelIndex : g_ulModelIndexPlayer;    // don't use eyes (P15c: this player's own model)
 
 	pev->deadflag		= DEAD_DYING;
 	pev->movetype		= MOVETYPE_TOSS;
@@ -720,19 +722,34 @@ void CBasePlayer::Killed( entvars_t *pevAttacker, int iGib )
 
 // P12z: every player is the terror model. The stock engine draws models/player/<model key>/<model key>.mdl in multiplayer and
 // (with developer set, and in the menu preview) in single-player too, so the key is forced in both
+// P15c: in bomb defuse the key is the team's (terror for Rebel, sas for Special Force when sas.mdl is installed)
 void TF_ForcePlayerModelKey( CBasePlayer *pl )
 {
 	if( !pl )
 		return;
 	if( strcmp( g_pszTfPlayerModel, tf_player_anim::kPlayerModelPath ))
 		return;		// terror.mdl is not installed: the HL model stays
+	const char *key = tf_player_anim::kPlayerModelName;
+	if( g_pGameRules )
+	{
+		const char *teamKey = g_pGameRules->Mode()->PlayerModelKey( pl );
+		if( teamKey )
+			key = teamKey;
+	}
 	edict_t *ent = pl->edict();
 	char *info = g_engfuncs.pfnGetInfoKeyBuffer( ent );
-	if( !info || !FStrEq( g_engfuncs.pfnInfoKeyValue( info, "model" ), tf_player_anim::kPlayerModelName ))	// the check stops any loop
+	if( !info || !FStrEq( g_engfuncs.pfnInfoKeyValue( info, "model" ), key ))	// the check stops any loop
 	{
-		g_engfuncs.pfnSetClientKeyValue( ENTINDEX( ent ), info, "model", (char *)tf_player_anim::kPlayerModelName );
-		ALERT( at_aiconsole, "TFPLAYERMODEL key model=%s client=%d\n", tf_player_anim::kPlayerModelName, ENTINDEX( ent ));
+		g_engfuncs.pfnSetClientKeyValue( ENTINDEX( ent ), info, "model", (char *)key );
+		ALERT( at_aiconsole, "TFPLAYERMODEL key model=%s client=%d\n", key, ENTINDEX( ent ));
 	}
+}
+
+// P15c: the path of the model this player is drawn with
+const char *TF_PlayerModelPath( CBasePlayer *pl )
+{
+	const char *path = ( pl && g_pGameRules ) ? g_pGameRules->Mode()->PlayerModelPath( pl ) : nullptr;
+	return path ? path : g_pszTfPlayerModel;
 }
 
 // P12z: the animation set of the active weapon: ak47 for a rifle, rifle while it aims through the scope
@@ -2248,7 +2265,8 @@ CheckPowerups(entvars_t *pev)
 	if (pev->health <= 0)
 		return;
 
-	pev->modelindex = g_ulModelIndexPlayer;    // don't use eyes
+	CBasePlayer *pl = (CBasePlayer *)CBaseEntity::Instance( pev );
+	pev->modelindex = ( pl && pl->m_iTfModelIndex ) ? pl->m_iTfModelIndex : g_ulModelIndexPlayer;    // don't use eyes (P15c: this player's own model)
 }
 
 
@@ -2744,16 +2762,20 @@ void CBasePlayer::Spawn( void )
 	m_flFallVelocity = 0;
 
 	g_pGameRules->SetDefaultPlayerTeam( this );
+	g_pGameRules->Mode()->AssignTeam( this );	// P15c: bomb defuse puts a new player on Rebel or Special Force (before the spawn spot and the model)
 	g_pGameRules->GetPlayerSpawnSpot( this );
 
-	SET_MODEL(ENT(pev), g_pszTfPlayerModel);	// P12z: terror.mdl (models/player.mdl when it is not installed)
+	// P12z: terror.mdl (models/player.mdl when it is not installed); P15c: sas.mdl for Special Force
+	SET_MODEL(ENT(pev), TF_PlayerModelPath( this ));
+	m_iTfModelIndex = pev->modelindex;
 	g_ulModelIndexPlayer = pev->modelindex;
-	pev->body = 0;					// terror.mdl body 1 is the C4 backpack
+	TF_ForcePlayerModelKey( this );
+	pev->body = 0;					// terror.mdl and sas.mdl body 1 is the backpack (P15d: the C4)
 	pev->blending[1] = tf_player_anim::TorsoYawBlend( 0.0f );	// the centre torso-yaw column
 	m_szLastAnimExt[0] = 0;
 	{
 		studiohdr_t *hdr = (studiohdr_t *)GetModelPtr();
-		ALERT( at_aiconsole, "TFPLAYERMODEL spawn model=%s seqs=%d\n", g_pszTfPlayerModel, hdr ? hdr->numseq : 0 );
+		ALERT( at_aiconsole, "TFPLAYERMODEL spawn model=%s seqs=%d\n", TF_PlayerModelPath( this ), hdr ? hdr->numseq : 0 );
 	}
 
 	pev->sequence = LookupActivity( ACT_IDLE );
@@ -3118,6 +3140,7 @@ int CBasePlayer::Restore( CRestore &restore )
 	m_bloodColor = BLOOD_COLOR_RED;
 
 	g_ulModelIndexPlayer = pev->modelindex;
+	m_iTfModelIndex = pev->modelindex;
 
 	if ( FBitSet(pev->flags, FL_DUCKING) ) 
 	{

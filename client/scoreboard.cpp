@@ -138,6 +138,7 @@ int CHudScoreboard :: Draw( float fTime )
 		if( !g_TeamInfo[i].scores_overriden )
 			g_TeamInfo[i].frags = g_TeamInfo[i].deaths = 0;
 		g_TeamInfo[i].ping = g_TeamInfo[i].packetloss = 0;
+		g_TeamInfo[i].ownteam = FALSE;	// P15c: set below by the local player's own team only (it used to be overwritten by every player)
 	}
 
 	// recalc the team scores, then draw them
@@ -170,8 +171,6 @@ int CHudScoreboard :: Draw( float fTime )
 
 		if( g_PlayerInfoList[i].thisplayer )
 			g_TeamInfo[j].ownteam = TRUE;
-		else
-			g_TeamInfo[j].ownteam = FALSE;
 	}
 
 	// find team ping/packetloss averages
@@ -208,6 +207,20 @@ int CHudScoreboard :: Draw( float fTime )
 			}
 		}
 
+		// P15c: bomb defuse lists Special Force first, then Rebel (by name, whatever their frags)
+		if( gHUD.m_tfMode == 1 )
+		{
+			static const char *const order[] = { "Special Force", "Rebel" };
+			best_team = 0;
+			for( int o = 0; o < 2 && !best_team; o++ )
+				for( i = 1; i <= m_iNumTeams; i++ )
+					if( g_TeamInfo[i].players > 0 && !g_TeamInfo[i].already_drawn && !Q_stricmp( g_TeamInfo[i].name, order[o] ))
+					{
+						best_team = i;
+						break;
+					}
+		}
+
 		// draw the best team on the scoreboard
 		if( !best_team ) break;
 
@@ -222,11 +235,21 @@ int CHudScoreboard :: Draw( float fTime )
 
 		xpos = NAME_RANGE_MIN + xpos_rel;
 		int r = 255, g = 225, b = 55; // draw the stuff kinda yellowish
+		if( gHUD.m_tfMode == 1 )
+		{
+			// P15c: Special Force blue-grey, Rebel sand
+			if( !Q_stricmp( team_info->name, "Special Force" )) { r = 150; g = 185; b = 235; }
+			else if( !Q_stricmp( team_info->name, "Rebel" )) { r = 225; g = 190; b = 120; }
+		}
 		
 		if( team_info->ownteam ) // if it is their team, draw the background different color
 		{
 			// overlay the background in blue,  then draw the score text over it
-			FillRGBA( NAME_RANGE_MIN + xpos_rel - 5, ypos, PING_RANGE_MAX - 5, ROW_GAP, 0, 0, 255, 70 );
+			// P15c: in bomb defuse a light grey, so the team colours stay readable on it
+			if( gHUD.m_tfMode == 1 )
+				FillRGBA( NAME_RANGE_MIN + xpos_rel - 5, ypos, PING_RANGE_MAX - 5, ROW_GAP, 255, 255, 255, 35 );
+			else
+				FillRGBA( NAME_RANGE_MIN + xpos_rel - 5, ypos, PING_RANGE_MAX - 5, ROW_GAP, 0, 0, 255, 70 );
 		}
 
 		// draw their name (left to right)

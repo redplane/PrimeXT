@@ -28,6 +28,16 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace
 {
+struct CorrectionEntry { char key[32]; bool has; tf_weapon_data::PlayerCorrection c; };
+CorrectionEntry g_corrections[4];
+int g_correctionCount = 0;
+#ifdef TF_DEV_TESTS
+cvar_t *g_pDevCorrOfs, *g_pDevCorrAng;	// tf_dev_backcorr_ofs / _ang: "x y z" overrides of the loaded correction of sas while it is being tuned
+#endif
+}
+
+namespace
+{
 constexpr int kMaxSlot = MAX_PLAYERS;	// hud.h: 64
 constexpr int kSlots = kMaxSlot + 1;
 cl_entity_t g_backEnts[kSlots][tf_back_weapon::kBackSlots][tf_back_weapon::kMaxId + 1];	// P13g: one entity (and so one renderer instance) per player slot AND weapon id: a swap never reuses an instance of another model
@@ -332,6 +342,8 @@ void TF_BackWeapon_Init( void )
 	g_pDevOfs = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_ofs", "", FCVAR_CLIENTDLL );
 	g_pDevAng = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_ang", "", FCVAR_CLIENTDLL );
 	g_pDevId = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_id", "0", FCVAR_CLIENTDLL );
+	g_pDevCorrOfs = gEngfuncs.pfnRegisterVariable( "tf_dev_backcorr_ofs", "", FCVAR_CLIENTDLL );	// P15c: sas correction while tuning ("x y z"; empty = the data file)
+	g_pDevCorrAng = gEngfuncs.pfnRegisterVariable( "tf_dev_backcorr_ang", "", FCVAR_CLIENTDLL );
 	gEngfuncs.pfnAddCommand( "tf_dev_backweapon_print", PrintCmd_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_backweapon_start", StartCmd_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_backweapon_fit", FitCmd_f );
@@ -340,8 +352,13 @@ void TF_BackWeapon_Init( void )
 		ClearSlot( i );
 }
 
+static int g_terrorBombState = 0;	// 0 = not read yet, 1 = read, -1 = terror.mdl missing or without the bones
+static matrix3x4 g_terrorBombLocal;
+
 void TF_BackWeapon_VidInit( void )
 {
+	g_terrorBombState = 0;	// P15c: read terror.mdl's Bomb transform and the player-model corrections again
+	g_correctionCount = 0;
 	for( int i = 0; i <= kMaxSlot; i++ )
 		ClearSlot( i );
 	g_warnedId.Reset();
@@ -490,6 +507,128 @@ void TF_BackWeapon_GetPlacement( const cl_entity_t *e, float origin[3], float an
 		angles[k] = p.angles[k];
 	}
 #endif
+}
+
+// P15c: terror.mdl's Bomb bone relative to its parent (Bip01 Spine2), the studio default pose of the bone (position and radian euler angles)
+
+bool TF_BackWeapon_TerrorBombLocal( matrix3x4 &out )
+{
+	if( g_terrorBombState == 0 )
+	{
+		g_terrorBombState = -1;
+		int len = 0;
+		byte *file = gEngfuncs.COM_LoadFile( "models/player/terror/terror.mdl", 5, &len );
+		if( file )
+		{
+			const studiohdr_t *hdr = (const studiohdr_t *)file;
+			if( hdr->numbones > 0 && hdr->boneindex > 0 )
+			{
+				const mstudiobone_t *bones = (const mstudiobone_t *)( file + hdr->boneindex );
+				for( int i = 0; i < hdr->numbones; i++ )
+				{
+					if( strcmp( bones[i].name, "Bomb" ) || bones[i].parent < 0 || strcmp( bones[bones[i].parent].name, "Bip01 Spine2" ))
+						continue;
+					Vector4D q;
+					AngleQuaternion( Radian( bones[i].value[3], bones[i].value[4], bones[i].value[5] ), q );
+					g_terrorBombLocal = matrix3x4( Vector( bones[i].value[0], bones[i].value[1], bones[i].value[2] ), q );
+					g_terrorBombState = 1;
+					ALERT( at_aiconsole, "TFBACK terror Bomb local origin=(%.2f %.2f %.2f)\n", bones[i].value[0], bones[i].value[1], bones[i].value[2] );
+					break;
+				}
+			}
+			gEngfuncs.COM_FreeFile( file );
+		}
+	}
+	if( g_terrorBombState != 1 )
+		return false;
+	out = g_terrorBombLocal;
+	return true;
+}
+
+// the model key of "models/player/<key>/<key>.mdl"; false for any other path
+static bool PlayerModelKey( const char *modelName, char *key, int keySize )
+{
+	static const char prefix[] = "models/player/";
+	if( !modelName || strncmp( modelName, prefix, sizeof( prefix ) - 1 ))
+		return false;
+	const char *k = modelName + sizeof( prefix ) - 1;
+	const char *slash = strchr( k, '/' );
+	if( !slash || slash == k || slash - k >= keySize )
+		return false;
+	memcpy( key, k, slash - k );
+	key[slash - k] = 0;
+	return true;
+}
+
+
+bool TF_BackWeapon_PlayerCorrection( const char *modelName, float origin[3], float angles[3] )
+{
+	char key[32];
+	if( !PlayerModelKey( modelName, key, sizeof( key )))
+		return false;
+	int idx = -1;
+	for( int i = 0; i < g_correctionCount; i++ )
+		if( !strcmp( g_corrections[i].key, key )) { idx = i; break; }
+	if( idx < 0 && g_correctionCount < 4 )
+	{
+		idx = g_correctionCount++;
+		memset( &g_corrections[idx], 0, sizeof( g_corrections[idx] ));
+		strncpy( g_corrections[idx].key, key, sizeof( g_corrections[idx].key ) - 1 );
+		g_corrections[idx].has = tf_weapon_data::LoadPlayerCorrection( key, g_corrections[idx].c );
+		if( g_corrections[idx].has )
+			ALERT( at_aiconsole, "TFBACK correction model=%s origin=(%.2f %.2f %.2f) angles=(%.2f %.2f %.2f)\n", key, g_corrections[idx].c.origin[0], g_corrections[idx].c.origin[1],
+				g_corrections[idx].c.origin[2], g_corrections[idx].c.angles[0], g_corrections[idx].c.angles[1], g_corrections[idx].c.angles[2] );
+	}
+	bool has = idx >= 0 && g_corrections[idx].has;
+	for( int k = 0; k < 3; k++ )
+	{
+		origin[k] = has ? g_corrections[idx].c.origin[k] : 0.0f;
+		angles[k] = has ? g_corrections[idx].c.angles[k] : 0.0f;
+	}
+#ifdef TF_DEV_TESTS
+	float v[3];
+	if( !strcmp( key, "sas" ) && g_pDevCorrOfs && g_pDevCorrOfs->string[0] && sscanf( g_pDevCorrOfs->string, "%f %f %f", &v[0], &v[1], &v[2] ) == 3 )
+	{
+		for( int k = 0; k < 3; k++ ) origin[k] = v[k];
+		has = true;
+	}
+	if( !strcmp( key, "sas" ) && g_pDevCorrAng && g_pDevCorrAng->string[0] && sscanf( g_pDevCorrAng->string, "%f %f %f", &v[0], &v[1], &v[2] ) == 3 )
+	{
+		for( int k = 0; k < 3; k++ ) angles[k] = v[k];
+		has = true;
+	}
+#endif
+	return has;
+}
+
+// P15c: the model's own correction in the anchor frame, applied once to the anchor; every weapon row stays in the Bomb frame
+static void ApplyCorrection( const char *modelName, matrix3x4 &anchor )
+{
+	float o[3], a[3];
+	if( TF_BackWeapon_PlayerCorrection( modelName, o, a ))
+		anchor = anchor.ConcatTransforms( matrix3x4( Vector( o[0], o[1], o[2] ), Vector( a[0], a[1], a[2] ), Vector( 1.0f, 1.0f, 1.0f )));
+}
+
+bool TF_BackWeapon_ResolveAnchor( const studiohdr_t *hdr, const matrix3x4 *bones, const char *modelName, matrix3x4 &out, const char **how )
+{
+	const char *name = NULL;
+	const int idx = TF_BackWeapon_FindAnchorBone( hdr, &name );
+	if( idx < 0 || !bones )
+		return false;
+	matrix3x4 bomb;
+	if( name && !strcmp( name, "Bip01 Spine2" ) && TF_BackWeapon_TerrorBombLocal( bomb ))
+	{
+		float res[4][3];
+		tf_back_weapon::VirtualBombFromSpine2( (const float (*)[3])&bones[idx].mat[0][0], (const float (*)[3])&bomb.mat[0][0], res );
+		memcpy( &out.mat[0][0], res, sizeof( res ));
+		if( how ) *how = "virtual-bomb";
+		ApplyCorrection( modelName, out );
+		return true;
+	}
+	out = bones[idx];
+	if( how ) *how = "bone";
+	ApplyCorrection( modelName, out );
+	return true;
 }
 
 int TF_BackWeapon_FindAnchorBone( const studiohdr_t *hdr, const char **foundName )

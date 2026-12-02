@@ -47,5 +47,13 @@ int LoadAllGround( bool keepPrevious, char *summary, int summarySize );
 // Writes the ground row of a weapon to data/weapons/<className>.json in the game directory, preserving every other key (dev tooling).
 bool SaveGroundRow( const char *className, const tf_ground_weapon::Row &row, char *pathOut, int pathSize );
 
+// P15c: the per-player-model back-weapon correction, data/players/<model key>.json (only sas.mdl, the Special Force model, has one): { "version": 1, "model": "sas",
+// "backCorrection": { "origin": [x, y, z], "angles": [p, y, r] } } in the anchor (Bomb) frame, applied before every weapon's own row (one pair per model, never per weapon).
+struct PlayerCorrection { int version; char model[32]; float origin[3]; float angles[3]; };
+// Pure: ok = a JSON object with a version >= 1, the expected model key (case-insensitive) and a well-formed backCorrection.
+ParseResult ParsePlayerCorrection( const char *json, size_t length, const char *expectedModel, PlayerCorrection &out );
+// Reads data/players/<modelKey>.json; false when it is missing or invalid (invalid warns once). A model without a file has no correction (identity).
+bool LoadPlayerCorrection( const char *modelKey, PlayerCorrection &out );
+
 void Init( void );	// registers tf_weapondata_reload and loads everything (HUD_Init)
 }

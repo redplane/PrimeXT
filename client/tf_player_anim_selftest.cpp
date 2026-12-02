@@ -608,27 +608,31 @@ void TestAlertVerbatim( void )
 
 // P13j: the only hard check of the back weapon: no visible penetration. Each primary's p_ model on the Bomb bone with its Placement row, against the skinned triangles of the torso, the head and
 // the right arm, in idle, run, crouch, crouch-walk and jump (USP in hand): gapMin >= -1.0 u.
-void TestBackPenetration( void )
+static bool ModelFileExists( const char *path )
 {
 	int len = 0;
-	byte *file = gEngfuncs.COM_LoadFile( kPlayerModelPath, 5, &len );
-	if( !file )
-	{
-		g_skipped++;
-		gEngfuncs.Con_Printf( "SKIP TestBackPenetration: %s is not installed (run scripts\\import-dev-assets.bat)\n", kPlayerModelPath );
-		return;
-	}
-	gEngfuncs.COM_FreeFile( file );
-	// the model the local player is drawn with (a separate model_t from the entity's, with the valid animation data)
-	model_t *pm = IEngineStudio.SetupPlayerModel( 0 );
+	byte *f = gEngfuncs.COM_LoadFile( path, 5, &len );
+	if( !f )
+		return false;
+	gEngfuncs.COM_FreeFile( f );
+	return true;
+}
+
+static float g_worstGap = 99.0f;	// the smallest gap of the last BackPenetrationFor run (tf_dev_backcorr_eval prints it)
+
+// `strictIdle`: the standing-idle gap and flat-side checks (P13j2) apply. They measure how closely a row lies on the back of terror.mdl, the model the rows were tuned on; another model (sas.mdl)
+// has a different back, so there they are information only and the hard check (no visible penetration, gapMin >= -1.0 u) is the one that counts.
+static void BackPenetrationFor( model_t *pm, const char *label, bool strictIdle )
+{
 	studiohdr_t *phdr = ( pm && pm->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( pm ) : nullptr;
 	const int bomb = phdr ? TF_BackWeapon_FindAnchorBone( phdr, nullptr ) : -1;
 	if( !phdr || bomb < 0 )
 	{
 		g_skipped++;
-		gEngfuncs.Con_Printf( "SKIP TestBackPenetration: the player model or its Bomb bone could not be loaded\n" );
+		gEngfuncs.Con_Printf( "SKIP TestBackPenetration %s: the player model or its anchor bone could not be loaded\n", label );
 		return;
 	}
+	gEngfuncs.Con_Printf( "TFBACK pen model %s: %s\n", label, pm->name );
 	struct Pose { const char *name; const char *aim; Gait gait; float cycle; };
 	const Pose poses[] = {
 		{ "idle", "ref_aim_onehanded", Gait::Idle, 0.0f },
@@ -673,7 +677,9 @@ void TestBackPenetration( void )
 				continue;
 			}
 			const matrix3x4 placement( Vector( row.origin[0], row.origin[1], row.origin[2] ), Vector( row.angles[0], row.angles[1], row.angles[2] ), Vector( 1.0f, 1.0f, 1.0f ));
-			const matrix3x4 root = pb[bomb].ConcatTransforms( placement );
+			matrix3x4 anchor = pb[bomb];
+			TF_BackWeapon_ResolveAnchor( phdr, pb, pm->name, anchor, nullptr );	// P15c: the virtual Bomb on a model without one (sas.mdl)
+			const matrix3x4 root = anchor.ConcatTransforms( placement );
 			for( int i = 0; i < whdr->numbones; i++ ) gb[i] = root.ConcatTransforms( wb[i] );
 			const int nb = tf_back_fit::SkinPlayerFrame( phdr, pb, Vector( 0, 0, 0 ), 0.0f, body, 40000, 0, bodyBone );
 			const int nw = tf_back_fit::SkinPlayerFrame( whdr, gb, Vector( 0, 0, 0 ), 0.0f, gun, 40000 );
@@ -685,8 +691,9 @@ void TestBackPenetration( void )
 				if( tf_back_fit::BuildRegionSurface( phdr, body, nb, bodyBone, regions[r], surf ))
 					gap[r] = tf_back_fit::PenetrationGapMin( surf, gun, nw );
 			}
+			g_worstGap = fminf( g_worstGap, fminf( gap[0], fminf( gap[1], gap[2] )));
 			const bool good = gap[0] >= -1.0f && gap[1] >= -1.0f && gap[2] >= -1.0f;
-			gEngfuncs.Con_Printf( "TFBACK pen %s %s: torso %.2f head %.2f rightArm %.2f %s\n", code, p.name, gap[0], gap[1], gap[2], good ? "ok" : "PENETRATES" );
+			gEngfuncs.Con_Printf( "TFBACK pen %s %s %s: torso %.2f head %.2f rightArm %.2f %s\n", label, code, p.name, gap[0], gap[1], gap[2], good ? "ok" : "PENETRATES" );
 			ok = ok && good;
 			if( !strcmp( p.name, "idle" ))
 			{
@@ -713,20 +720,140 @@ void TestBackPenetration( void )
 						}
 					}
 				}
-				gEngfuncs.Con_Printf( "TFBACK idle %s: nearest gap %.2f, mean gap over %d overlapping cells %.2f (info), flat side %.1f degrees off the back\n", code, gap[0], cells, mean, flat );
+				gEngfuncs.Con_Printf( "TFBACK idle %s %s: nearest gap %.2f, mean gap over %d overlapping cells %.2f (info), flat side %.1f degrees off the back\n", label, code, gap[0], cells, mean, flat );
 				char m2[200];
-				snprintf( m2, sizeof( m2 ), "P13j2 %s: standing idle, the nearest gap to the torso is 0 to 1.0 u", code );
-				Check( gap[0] >= 0.0f && gap[0] <= 1.0f, m2 );
-				snprintf( m2, sizeof( m2 ), "P13j2 %s: standing idle, the gun's flat side is within 10 degrees of the back", code );
-				Check( flat <= 10.0f, m2 );
+				snprintf( m2, sizeof( m2 ), "P13j2 %s %s: standing idle, the nearest gap to the torso is 0 to 1.0 u", label, code );
+				if( strictIdle ) Check( gap[0] >= 0.0f && gap[0] <= 1.0f, m2 );
+				snprintf( m2, sizeof( m2 ), "P13j2 %s %s: standing idle, the gun's flat side is within 10 degrees of the back", label, code );
+				if( strictIdle ) Check( flat <= 10.0f, m2 );
 			}
 		}
 		char msg[160];
-		snprintf( msg, sizeof( msg ), "P13j %s: gapMin >= -1.0 against the torso, head and right arm in idle, run, crouch, crouch-walk and jump", code );
+		snprintf( msg, sizeof( msg ), "P13j %s %s: gapMin >= -1.0 against the torso, head and right arm in idle, run, crouch, crouch-walk and jump", label, code );
 		Check( ok, msg );
 		all = all && ok;
 	}
-	Check( all, "P13j TestBackPenetration: all eight primaries, five poses, no visible penetration" );
+	char msg2[160];
+	snprintf( msg2, sizeof( msg2 ), "P13j TestBackPenetration %s: all primaries, five poses, no visible penetration", label );
+	Check( all, msg2 );
+}
+
+// P13j + P15c: the local player's model, and the other of the two player models (sas.mdl or terror.mdl) loaded by name
+void TestBackPenetration( void )
+{
+	int len = 0;
+	byte *file = gEngfuncs.COM_LoadFile( kPlayerModelPath, 5, &len );
+	if( !file )
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP TestBackPenetration: %s is not installed (run scripts\\import-dev-assets.bat)\n", kPlayerModelPath );
+		return;
+	}
+	gEngfuncs.COM_FreeFile( file );
+	// the model the local player is drawn with (a separate model_t from the entity's, with the valid animation data)
+	model_t *pm = IEngineStudio.SetupPlayerModel( 0 );
+	const bool localIsSas = pm && strstr( pm->name, "/sas/" );
+	BackPenetrationFor( pm, "player", !localIsSas );
+	const char *otherPath = localIsSas ? kPlayerModelPath : "models/player/sas/sas.mdl";
+	if( ModelFileExists( otherPath ) )
+	{
+		int idx = 0;
+		model_t *om = gEngfuncs.CL_LoadModel( otherPath, &idx );
+		BackPenetrationFor( om, localIsSas ? "terror" : "sas", localIsSas );
+	}
+	else
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP TestBackPenetration: %s is not installed (run scripts\\import-dev-assets.bat)\n", otherPath );
+	}
+}
+
+// P15c: poses a player model in standing idle (the pose TestBackPenetration uses first)
+static bool PoseIdle( model_t *m, matrix3x4 *out )
+{
+	studiohdr_t *h = ( m && m->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( m ) : nullptr;
+	if( !h )
+		return false;
+	const mstudioseqdesc_t *seqs = (const mstudioseqdesc_t *)( (const byte *)h + h->seqindex );
+	int aim = -1, gait = -1;
+	for( int i = 0; i < h->numseq; i++ )
+	{
+		if( aim < 0 && !Q_stricmp( seqs[i].label, "ref_aim_onehanded" )) aim = i;
+		if( gait < 0 && seqs[i].activity == GaitActivity( Gait::Idle )) gait = i;
+	}
+	return aim >= 0 && gait >= 0 && g_StudioRenderer.StudioPoseLayers( m, out, aim, 0.0f, gait, 0.0f );
+}
+
+// P15c D6: the virtual Bomb. Pure compose (fixed cases, 1e-4, and against matrix3x4::ConcatTransforms), then live on the two models.
+void TestVirtualBombAnchor( void )
+{
+	using tf_back_weapon::VirtualBombFromSpine2;
+	auto same = []( const float a[4][3], const float b[4][3] ) { for( int i = 0; i < 4; i++ ) for( int k = 0; k < 3; k++ ) if( fabsf( a[i][k] - b[i][k] ) > 1e-4f ) return false; return true; };
+	const float ident[4][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 0, 0, 0 } };
+	const float local1[4][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 1, 2, 3 } };
+	const float rotZ90[4][3] = { { 0, 1, 0 }, { -1, 0, 0 }, { 0, 0, 1 }, { 10, 0, 0 } };	// x -> y, y -> -x, then +10 on x
+	const float local2[4][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 1, 0, 0 } };
+	const float local3[4][3] = { { 0, 1, 0 }, { -1, 0, 0 }, { 0, 0, 1 }, { 0, 2, 0 } };
+	float out[4][3];
+	VirtualBombFromSpine2( ident, local1, out );
+	Check( same( out, local1 ), "P15c VirtualBombFromSpine2: an identity Spine2 gives the local transform itself" );
+	const float want2[4][3] = { { 0, 1, 0 }, { -1, 0, 0 }, { 0, 0, 1 }, { 10, 1, 0 } };
+	VirtualBombFromSpine2( rotZ90, local2, out );
+	Check( same( out, want2 ), "P15c VirtualBombFromSpine2: a rotated and translated Spine2, an unrotated local origin" );
+	const float want3[4][3] = { { -1, 0, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 8, 0, 0 } };
+	VirtualBombFromSpine2( rotZ90, local3, out );
+	Check( same( out, want3 ), "P15c VirtualBombFromSpine2: both rotated: axes composed, origin = 2 * the rotated y + the Spine2 origin" );
+	// the same as the engine's concatenation, on two arbitrary transforms
+	const matrix3x4 a( Vector( 3, -4, 5 ), Vector( 20, 70, -30 ), 1.0f ), b( Vector( -2, 6, 1 ), Vector( -10, 33, 80 ), 1.0f );
+	const matrix3x4 c = a.ConcatTransforms( b );
+	float vout[4][3];
+	VirtualBombFromSpine2( (const float (*)[3])&a.mat[0][0], (const float (*)[3])&b.mat[0][0], vout );
+	Check( same( vout, (const float (*)[3])&c.mat[0][0] ), "P15c VirtualBombFromSpine2: equals matrix3x4::ConcatTransforms( spine2, local )" );
+	// the same input in and out
+	float io[4][3];
+	memcpy( io, local1, sizeof( io ));
+	VirtualBombFromSpine2( rotZ90, io, io );
+	float ref[4][3];
+	VirtualBombFromSpine2( rotZ90, local1, ref );
+	Check( same( io, ref ), "P15c VirtualBombFromSpine2: the output may alias the local transform" );
+
+	// live: sas at idle frame 0: virtual Bomb within 1 u and 1 degree of terror's real Bomb (the two skeletons share the Biped spine)
+	const char *sasPath = "models/player/sas/sas.mdl";
+	if( !ModelFileExists( sasPath ) || !ModelFileExists( kPlayerModelPath ))
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP TestVirtualBombAnchor live: sas.mdl or terror.mdl is not installed (run scripts\\import-dev-assets.bat)\n" );
+		return;
+	}
+	int i1 = 0, i2 = 0;
+	model_t *tm = gEngfuncs.CL_LoadModel( kPlayerModelPath, &i1 );
+	model_t *sm = gEngfuncs.CL_LoadModel( sasPath, &i2 );
+	static matrix3x4 tb[MAXSTUDIOBONES], sb[MAXSTUDIOBONES];
+	studiohdr_t *th = ( tm && tm->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( tm ) : nullptr;
+	studiohdr_t *sh = ( sm && sm->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( sm ) : nullptr;
+	if( !th || !sh || !PoseIdle( tm, tb ) || !PoseIdle( sm, sb ))
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP TestVirtualBombAnchor live: a model could not be posed\n" );
+		return;
+	}
+	const int bomb = TF_BackWeapon_FindAnchorBone( th, nullptr );
+	matrix3x4 virt;
+	const char *how = nullptr;
+	const bool resolved = TF_BackWeapon_ResolveAnchor( sh, sb, "", virt, &how );
+	Check( bomb >= 0 && resolved && how && !strcmp( how, "virtual-bomb" ), "P15c ResolveAnchor: sas.mdl (no Bomb bone) resolves to the virtual Bomb" );
+	const char *how2 = nullptr;
+	matrix3x4 real;
+	Check( TF_BackWeapon_ResolveAnchor( th, tb, "", real, &how2 ) && how2 && !strcmp( how2, "bone" ), "P15c ResolveAnchor: terror.mdl keeps its real Bomb bone" );
+	if( bomb >= 0 && resolved )
+	{
+		const float dist = ( virt.GetOrigin() - tb[bomb].GetOrigin() ).Length();
+		float minDot = 1.0f;
+		const Vector va[3] = { virt.GetForward(), virt.GetRight(), virt.GetUp() }, ta[3] = { tb[bomb].GetForward(), tb[bomb].GetRight(), tb[bomb].GetUp() };
+		for( int k = 0; k < 3; k++ ) minDot = fminf( minDot, DotProduct( va[k], ta[k] ));
+		gEngfuncs.Con_Printf( "TFBACK virtual bomb vs terror Bomb at idle: %.3f u, min axis dot %.5f\n", dist, minDot );
+		Check( dist <= 1.0f && minDot >= cosf( 1.0f * 3.14159265f / 180.0f ), "P15c TestVirtualBombAnchor: the virtual Bomb on sas at idle is within 1 u / 1 degree of terror's real Bomb" );
+	}
 }
 
 // P14x: the test-build hold override (tf_dev_hold)
@@ -875,12 +1002,27 @@ void PlayerAnimSelfTest_f( void )
 	TestUpperBlendMask();
 	TestAlertVerbatim();
 	TestBackPenetration();
+	TestVirtualBombAnchor();	// P15c
 	gEngfuncs.Con_Printf( "tf_player_anim_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }
 }
 
+// P15c: tf_dev_backcorr_eval: runs the sas back-weapon penetration checks with the current tf_dev_backcorr_ofs / _ang and prints the number of failing checks (the counters are restored);
+// used to tune data/players/sas.json on numbers, the final row is judged on screenshots
+static void BackCorrEval_f( void )
+{
+	const int p = g_passed, f = g_failed, s = g_skipped;
+	int idx = 0;
+	model_t *om = gEngfuncs.CL_LoadModel( "models/player/sas/sas.mdl", &idx );
+	g_worstGap = 99.0f;
+	BackPenetrationFor( om, "sas", false );
+	gEngfuncs.Con_Printf( "TFBACK corr-eval ofs=[%s] ang=[%s] fails=%d worst=%.2f\n", gEngfuncs.pfnGetCvarString( "tf_dev_backcorr_ofs" ), gEngfuncs.pfnGetCvarString( "tf_dev_backcorr_ang" ), g_failed - f, g_worstGap );
+	g_passed = p; g_failed = f; g_skipped = s;
+}
+
 void TF_PlayerAnim_RegisterSelfTest( void )
 {
+	gEngfuncs.pfnAddCommand( "tf_dev_backcorr_eval", BackCorrEval_f );
 	gEngfuncs.pfnAddCommand( "tf_player_anim_selftest", PlayerAnimSelfTest_f );
 }
 

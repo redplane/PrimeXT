@@ -280,7 +280,7 @@ BOOL CHalfLifeMultiplay :: ClientConnected( edict_t *pEntity, const char *pszNam
 void CHalfLifeMultiplay :: UpdateGameMode( CBasePlayer *pPlayer )
 {
 	MESSAGE_BEGIN( MSG_ONE, gmsgGameMode, NULL, pPlayer->edict() );
-		WRITE_BYTE( 0 );  // game mode none
+		WRITE_BYTE( Mode()->HasTeams() ? 1 : 0 );  // P15c: 1 = team scoreboard (bomb defuse), 0 = none
 	MESSAGE_END();
 }
 

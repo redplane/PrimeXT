@@ -64,6 +64,11 @@ inline int BackSlotId( int networkedId, int slot ) { return slot == 0 ? networke
 constexpr int kAnchorBoneCount = 3;
 extern const char *const kAnchorBones[kAnchorBoneCount];
 
+// P15c: a player model without a "Bomb" bone (sas.mdl, Special Force) hangs the weapon on a virtual Bomb: its Bip01 Spine2 times the rest-pose transform of terror.mdl's Bomb relative to
+// its own Bip01 Spine2 (both models share the Biped spine), so the one row per weapon, tuned in the Bomb frame, fits both models.
+// Matrices are in the PrimeXT matrix3x4 layout m[4][3]: rows 0 to 2 are the axes, row 3 the origin; world = spine2 x bombLocal (bombLocal applied first).
+void VirtualBombFromSpine2( const float spine2[4][3], const float bombLocal[4][3], float out[4][3] );
+
 // The tag stored in the back entity's iuser4 and its decode (the id in the low bits)
 inline int MakeTag( int weaponId, int slot = 0 ) { return kRenderTag | (( slot & 1 ) << 8 ) | ( weaponId & kMaxId ); }
 inline int TagSlot( int iuser4 ) { return ( iuser4 >> 8 ) & 1; }

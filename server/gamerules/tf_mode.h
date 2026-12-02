@@ -26,6 +26,8 @@ public:
 	virtual void OnLevelStart() {}
 	virtual void Think() {}
 	virtual bool HasTeams() const { return false; }
+	virtual void AssignTeam( CBasePlayer *pl ) {}					// P15c: called first in CBasePlayer::Spawn (auto-assign on the first spawn)
+	virtual int GetTeamIndex( const char *teamName ) { return -1; }	// P15c: 0 Rebel, 1 Special Force (ScoreInfo sends index + 1 = the CS number); -1 = no team
 	virtual const char *PlayerModelKey( CBasePlayer *pl ) const { return nullptr; }	// nullptr = not handled (terror)
 	virtual const char *PlayerModelPath( CBasePlayer *pl ) const { return nullptr; }
 	virtual bool GetPlayerSpawnSpot( CBasePlayer *pl, CBaseEntity *&spot ) { return false; }
@@ -46,4 +48,6 @@ namespace tf_mode
 ITfGameMode *Create( tf_game_mode::Mode m );	// never null (unknown -> Classic)
 void RegisterCvars( void );			// tf_mode
 const char *Setting( void );			// the cvar string ("" when unset)
+bool SpecialForceModelInstalled( void );	// P15c: models/player/sas/sas.mdl was found and precached
+void NoteSpecialForceModel( bool installed );	// ClientPrecache
 }

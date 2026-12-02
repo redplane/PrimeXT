@@ -30,6 +30,7 @@
 #include "weapons/tf_carry.h"
 
 extern edict_t *EntSelectSpawnPoint( CBaseEntity *pPlayer );
+extern DLL_GLOBAL CBaseEntity *g_pLastSpawn;
 
 DLL_GLOBAL CGameRules*	g_pGameRules = NULL;
 extern DLL_GLOBAL BOOL	g_fGameOver;
@@ -63,10 +64,14 @@ BOOL CGameRules::CanHaveAmmo( CBasePlayer *pPlayer, const char *pszAmmoName, int
 edict_t *CGameRules :: GetPlayerSpawnSpot( CBasePlayer *pPlayer )
 {
 	CBaseEntity *pModeSpot = NULL;
-	if ( Mode()->GetPlayerSpawnSpot( pPlayer, pModeSpot ) && pModeSpot )	// P15b: a mode (P15c teams) may pick the spot
-		return pModeSpot->edict();
-
-	edict_t *pentSpawnSpot = EntSelectSpawnPoint( pPlayer );
+	edict_t *pentSpawnSpot = NULL;
+	if ( Mode()->GetPlayerSpawnSpot( pPlayer, pModeSpot ) && pModeSpot )	// P15b: a mode (P15c teams) may pick the spot; it is placed below like any other
+	{
+		pentSpawnSpot = pModeSpot->edict();
+		g_pLastSpawn = pModeSpot;
+	}
+	else
+		pentSpawnSpot = EntSelectSpawnPoint( pPlayer );
 	CBaseEntity *pSpawnSpot = CBaseEntity::Instance( pentSpawnSpot );
 
 	pPlayer->SetAbsOrigin( pSpawnSpot->GetAbsOrigin() + Vector(0,0,1) );
@@ -360,6 +365,11 @@ void CGameRules::SetMode( ITfGameMode *pMode )
 {
 	delete m_pTfMode;
 	m_pTfMode = pMode;
+}
+
+int CGameRules::GetTeamIndex( const char *pTeamName )
+{
+	return Mode()->GetTeamIndex( pTeamName );	// P15c: bomb defuse: Rebel 0, Special Force 1
 }
 
 BOOL CGameRules::IsTeamplay( void )

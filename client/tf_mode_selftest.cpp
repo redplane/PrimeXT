@@ -15,6 +15,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "tf_game_mode.h"
 #include "weapons/tf_map_filter.h"
+#include "tf_teams.h"
+#include "tf_weapon_data.h"
 #include <string.h>
 
 using namespace tf_game_mode;
@@ -157,6 +159,123 @@ void TestBombSiteFilterList( void )
 	Check( on && off, "LoadingMapEntities: set and cleared" );
 }
 
+// P15c: the player teams (game_shared/tf_teams.h)
+void TestTeamTables( void )
+{
+	using tf_teams::Team;
+	Check( !strcmp( tf_teams::DisplayName( Team::Rebel ), "Rebel" ) && !strcmp( tf_teams::DisplayName( Team::SpecialForce ), "Special Force" ), "TeamTables: display names" );
+	Check( !strcmp( tf_teams::ModelKey( Team::Rebel ), "terror" ) && !strcmp( tf_teams::ModelKey( Team::SpecialForce ), "sas" ), "TeamTables: model keys" );
+	Check( !strcmp( tf_teams::ModelPath( Team::Rebel ), "models/player/terror/terror.mdl" ) && !strcmp( tf_teams::ModelPath( Team::SpecialForce ), "models/player/sas/sas.mdl" ), "TeamTables: model paths" );
+	Check( !strcmp( tf_teams::SpawnClass( Team::Rebel ), "info_player_deathmatch" ) && !strcmp( tf_teams::SpawnClass( Team::SpecialForce ), "info_player_start" ), "TeamTables: spawn classes (Rebel on deathmatch, Special Force on start)" );
+	bool none = true;
+	const Team bad[] = { Team::Unassigned, (Team)3, (Team)-1, (Team)99 };
+	for( Team t : bad )
+		none = none && !*tf_teams::DisplayName( t ) && !tf_teams::ModelKey( t ) && !tf_teams::ModelPath( t ) && !tf_teams::SpawnClass( t );
+	Check( none, "TeamTables: Unassigned and out-of-range values give an empty name and nullptr" );
+	Check( tf_teams::FromInt( 1 ) == Team::Rebel && tf_teams::FromInt( 2 ) == Team::SpecialForce && tf_teams::FromInt( 0 ) == Team::Unassigned && tf_teams::FromInt( 3 ) == Team::Unassigned && tf_teams::FromInt( -4 ) == Team::Unassigned, "TeamTables: FromInt" );
+	Check( tf_teams::FromDisplayName( "Rebel" ) == Team::Rebel && tf_teams::FromDisplayName( "special force" ) == Team::SpecialForce && tf_teams::FromDisplayName( "" ) == Team::Unassigned
+		&& tf_teams::FromDisplayName( "Rebels" ) == Team::Unassigned && tf_teams::FromDisplayName( "Special" ) == Team::Unassigned && tf_teams::FromDisplayName( nullptr ) == Team::Unassigned, "TeamTables: FromDisplayName (case-insensitive, exact)" );
+}
+
+void TestAutoAssign( void )
+{
+	using tf_teams::Team;
+	Check( tf_teams::AutoAssign( 0, 0 ) == Team::Rebel, "AutoAssign 0/0 -> Rebel" );
+	Check( tf_teams::AutoAssign( 1, 0 ) == Team::SpecialForce, "AutoAssign 1/0 -> Special Force" );
+	Check( tf_teams::AutoAssign( 0, 1 ) == Team::Rebel, "AutoAssign 0/1 -> Rebel" );
+	Check( tf_teams::AutoAssign( 2, 2 ) == Team::Rebel, "AutoAssign 2/2 -> Rebel (a tie goes to Rebel)" );
+	Check( tf_teams::AutoAssign( 3, 5 ) == Team::Rebel, "AutoAssign 3/5 -> Rebel" );
+	Check( tf_teams::AutoAssign( 5, 3 ) == Team::SpecialForce, "AutoAssign 5/3 -> Special Force" );
+	Check( tf_teams::AutoAssign( -2, -1 ) == Team::Rebel && tf_teams::AutoAssign( 2, -1 ) == Team::SpecialForce, "AutoAssign: negative counts are 0" );
+}
+
+void TestJoinArg( void )
+{
+	using tf_teams::Team;
+	Team t = Team::Unassigned;
+	bool autoPick = false;
+	Check( tf_teams::FromJoinArg( "0", t, autoPick ) && autoPick, "JoinArg \"0\" -> auto" );
+	t = Team::Unassigned;
+	Check( tf_teams::FromJoinArg( "1", t, autoPick ) && !autoPick && t == Team::Rebel, "JoinArg \"1\" -> Rebel" );
+	Check( tf_teams::FromJoinArg( "2", t, autoPick ) && !autoPick && t == Team::SpecialForce, "JoinArg \"2\" -> Special Force" );
+	Check( tf_teams::FromJoinArg( " 1 ", t, autoPick ) && t == Team::Rebel, "JoinArg \" 1 \" (trimmed) -> Rebel" );
+	t = Team::SpecialForce;
+	bool invalid = !tf_teams::FromJoinArg( "3", t, autoPick ) && !tf_teams::FromJoinArg( "-1", t, autoPick ) && !tf_teams::FromJoinArg( "x", t, autoPick ) && !tf_teams::FromJoinArg( "", t, autoPick )
+		&& !tf_teams::FromJoinArg( nullptr, t, autoPick ) && !tf_teams::FromJoinArg( "12", t, autoPick ) && !tf_teams::FromJoinArg( "1x", t, autoPick );
+	Check( invalid && t == Team::SpecialForce, "JoinArg \"3\", \"-1\", \"x\", \"\", \"12\", \"1x\", nullptr -> invalid, the output untouched" );
+}
+
+void TestRelationship( void )
+{
+	using tf_teams::Team;
+	Check( tf_teams::SameTeam( Team::Rebel, Team::Rebel ) && tf_teams::SameTeam( Team::SpecialForce, Team::SpecialForce ), "SameTeam: the same team" );
+	Check( !tf_teams::SameTeam( Team::Rebel, Team::SpecialForce ) && !tf_teams::SameTeam( Team::SpecialForce, Team::Rebel ), "SameTeam: the other team" );
+	Check( !tf_teams::SameTeam( Team::Unassigned, Team::Unassigned ) && !tf_teams::SameTeam( Team::Unassigned, Team::Rebel ) && !tf_teams::SameTeam( Team::SpecialForce, Team::Unassigned ), "SameTeam: Unassigned is never a teammate" );
+}
+
+void TestFriendlyFirePolicy( void )
+{
+	using tf_teams::Team;
+	Check( !tf_teams::CanDamage( Team::Rebel, Team::Rebel, false, false ) && !tf_teams::CanDamage( Team::SpecialForce, Team::SpecialForce, false, false ), "CanDamage: teammates, friendly fire off -> no" );
+	Check( tf_teams::CanDamage( Team::Rebel, Team::Rebel, true, false ), "CanDamage: teammates, friendly fire on -> yes" );
+	Check( tf_teams::CanDamage( Team::Rebel, Team::SpecialForce, false, false ) && tf_teams::CanDamage( Team::SpecialForce, Team::Rebel, false, false ), "CanDamage: enemies -> yes" );
+	Check( tf_teams::CanDamage( Team::Rebel, Team::Rebel, false, true ), "CanDamage: self or world -> yes" );
+	Check( tf_teams::CanDamage( Team::Unassigned, Team::Unassigned, false, false ) && tf_teams::CanDamage( Team::Unassigned, Team::Rebel, false, false ), "CanDamage: an unassigned player hurts and is hurt" );
+}
+
+// P15c D6: data/players/<key>.json, the per-model back-weapon correction
+void TestPlayerCorrectionParse( void )
+{
+	using namespace tf_weapon_data;
+	PlayerCorrection c;
+	const char good[] = "{ \"version\": 1, \"model\": \"sas\", \"backCorrection\": { \"origin\": [0.5, -1, 2], \"angles\": [1, 2, 3] } }";
+	ParseResult r = ParsePlayerCorrection( good, sizeof( good ) - 1, "sas", c );
+	Check( r.ok && c.version == 1 && !strcmp( c.model, "sas" ) && c.origin[0] == 0.5f && c.origin[1] == -1.0f && c.origin[2] == 2.0f && c.angles[2] == 3.0f, "PlayerCorrection: a valid file parses" );
+	r = ParsePlayerCorrection( good, sizeof( good ) - 1, "SAS", c );
+	Check( r.ok, "PlayerCorrection: the model key is case-insensitive" );
+	r = ParsePlayerCorrection( good, sizeof( good ) - 1, "terror", c );
+	Check( !r.ok, "PlayerCorrection: another model key is refused" );
+	r = ParsePlayerCorrection( good, sizeof( good ) - 1, nullptr, c );
+	Check( !r.ok, "PlayerCorrection: no expected model is refused" );
+	r = ParsePlayerCorrection( nullptr, 0, "sas", c );
+	Check( !r.ok, "PlayerCorrection: an empty file is refused" );
+	const char junk[] = "{ nope";
+	r = ParsePlayerCorrection( junk, sizeof( junk ) - 1, "sas", c );
+	Check( !r.ok, "PlayerCorrection: not JSON is refused" );
+	const char arr[] = "[1]";
+	r = ParsePlayerCorrection( arr, sizeof( arr ) - 1, "sas", c );
+	Check( !r.ok, "PlayerCorrection: a top-level array is refused" );
+	const char nov[] = "{ \"model\": \"sas\", \"backCorrection\": { \"origin\": [0,0,0], \"angles\": [0,0,0] } }";
+	r = ParsePlayerCorrection( nov, sizeof( nov ) - 1, "sas", c );
+	Check( !r.ok, "PlayerCorrection: no version is refused" );
+	const char nobc[] = "{ \"version\": 1, \"model\": \"sas\" }";
+	r = ParsePlayerCorrection( nobc, sizeof( nobc ) - 1, "sas", c );
+	Check( !r.ok, "PlayerCorrection: no backCorrection is refused" );
+	const char bado[] = "{ \"version\": 1, \"model\": \"sas\", \"backCorrection\": { \"origin\": [0,0], \"angles\": [0,0,0] } }";
+	r = ParsePlayerCorrection( bado, sizeof( bado ) - 1, "sas", c );
+	Check( !r.ok, "PlayerCorrection: an origin of 2 numbers is refused" );
+	const char bada[] = "{ \"version\": 1, \"model\": \"sas\", \"backCorrection\": { \"origin\": [0,0,0], \"angles\": [0,0,999] } }";
+	r = ParsePlayerCorrection( bada, sizeof( bada ) - 1, "sas", c );
+	Check( !r.ok, "PlayerCorrection: an angle outside +-360 is refused" );
+	const char newer[] = "{ \"version\": 7, \"model\": \"sas\", \"backCorrection\": { \"origin\": [0,0,0], \"angles\": [0,0,0] }, \"extra\": 1 }";
+	r = ParsePlayerCorrection( newer, sizeof( newer ) - 1, "sas", c );
+	Check( r.ok && r.newerVersion, "PlayerCorrection: a newer version is read with the known keys" );
+	PlayerCorrection none;
+	Check( !LoadPlayerCorrection( nullptr, none ) && !LoadPlayerCorrection( "", none ) && !LoadPlayerCorrection( "no_such_model_key", none ), "LoadPlayerCorrection: no key, empty key or a missing file -> no correction" );
+	// the shipped file: required when sas.mdl is installed (TestBackPenetration then needs it); terror needs none
+	int len = 0;
+	byte *f = gEngfuncs.COM_LoadFile( "models/player/sas/sas.mdl", 5, &len );
+	if( f )
+	{
+		gEngfuncs.COM_FreeFile( f );
+		PlayerCorrection sas;
+		Check( LoadPlayerCorrection( "sas", sas ), "P15c data/players/sas.json exists and is valid (sas.mdl is installed)" );
+	}
+	else
+		gEngfuncs.Con_Printf( "SKIP data/players/sas.json: sas.mdl is not installed\n" );
+	Check( !LoadPlayerCorrection( "terror", none ), "P15c terror.mdl has no correction file (its Bomb bone is the anchor)" );
+}
+
 void TestModeSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -165,6 +284,12 @@ void TestModeSelfTest_f( void )
 	TestModeResolve();
 	TestModeSingleplayer();
 	TestBombSiteFilterList();
+	TestTeamTables();
+	TestAutoAssign();
+	TestJoinArg();
+	TestRelationship();
+	TestFriendlyFirePolicy();
+	TestPlayerCorrectionParse();
 	gEngfuncs.Con_Printf( "tf_mode_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
