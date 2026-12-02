@@ -723,7 +723,6 @@ void ServerDeactivate( void )
 
 	// Peform any shutdown operations here...
 	tf_nav_world::LevelShutdown();	// P14b
-	tf_npc_spawner::LevelShutdown();	// P14c
 	WorldPhysic->FreeWorld();
 
 	// purge all strings
@@ -767,7 +766,6 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	}
 
 	tf_nav_world::LevelInit();	// P14b: load maps/<map>.pwf (one TFNAV line)
-	tf_npc_spawner::LevelInit();	// P14c: the test NPC spawner (after the waypoints are loaded)
 
 	// P11a: one line per map, developer 1 and up (the per-entity lines are at developer 2)
 	ALERT( at_console, "TF map filter: removed %d Half-Life entities (%d weapons, %d ammo, %d HEV items, %d NPCs, %d items, %d grenades, %d voice)\n",

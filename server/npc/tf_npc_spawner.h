@@ -1,7 +1,7 @@
 /*
 tf_npc_spawner.h - Tactical Force P14c: where and when NPCs appear (server)
-For testing, NPCs spawn on the player spawn class the rules do not use (a replaceable INpcSpawnSource: a dedicated NPC spawn entity
-can replace it later without touching the NPC). They spawn once, 1 s after the level is activated, only on maps that have waypoints.
+P15a: no NPC is placed on a player spawn point (info_player_start / info_player_deathmatch) and nothing spawns by itself. NPCs come from a map
+entity, or in the test build from the console command tf_dev_npc_spawn (in front of a player).
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -17,19 +17,9 @@ the Free Software Foundation, either version 3 of the License, or
 class CNpcHuman;
 class CNpcBase;
 
-class INpcSpawnSource
-{
-public:
-	virtual ~INpcSpawnSource() {}
-	virtual int Collect( CBaseEntity **out, int max ) = 0;	// the spots (entities whose origin and angles mark a spawn), at most max
-	virtual const char *Name( void ) const = 0;
-};
-
 namespace tf_npc_spawner
 {
-void RegisterCvars( void );		// GameDLLInit: tf_npc, tf_npc_test_count, tf_npc_test_respawn (both builds); test build adds tf_npc_debug and the commands
-void LevelInit( void );			// ServerActivate: creates the spawner think entity (once per level)
-void LevelShutdown( void );
+void RegisterCvars( void );		// GameDLLInit: tf_npc and the behaviour settings (both builds); test build adds tf_npc_debug and the commands (tf_dev_npc_spawn ...)
 bool Enabled( void );			// the tf_npc server setting
 int DebugLevel( void );			// tf_npc_debug (0 outside the test build)
 bool AttackEnabled( void );		// P14d: tf_npc_attack (test build; 0 = NPCs only patrol). Always true in the real game
