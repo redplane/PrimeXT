@@ -2422,10 +2422,37 @@ void CBasePlayer::UpdateWeaponTimers()
 	}
 }
 
+//=========================================================
+// TF_UpdateCarrierBody - P15d D4 (CS): the terror / sas model shows the C4 pack (body part "backpack" model 1) while the C4 is carried
+// and not in hand; in hand (the C4 shows in the player's hands) and when it is not carried, the part is blank. The same in single-player
+// (classic, `give c4`) and multiplayer: it only reads the inventory.
+//=========================================================
+void CBasePlayer::TF_UpdateCarrierBody( void )
+{
+	int body = 0;
+	if ( IsAlive() )
+	{
+		for ( int i = 0; i < MAX_ITEM_TYPES && !body; i++ )
+			for ( CBasePlayerItem *pItem = m_rgpPlayerItems[ i ]; pItem; pItem = pItem->m_pNext )
+				if ( pItem->TF_IsBomb() && pItem != m_pActiveItem )
+				{
+					body = 1;
+					break;
+				}
+	}
+	if ( pev->body != body )
+	{
+		pev->body = body;
+		ALERT( at_aiconsole, "TFC4 carrier body=%d player=%d\n", body, entindex() );
+	}
+}
+
 void CBasePlayer::PostThink()
 {
 	if ( g_fGameOver )
 		return;         // intermission or finale
+
+	TF_UpdateCarrierBody();
 
 	if (!IsAlive())
 		return;

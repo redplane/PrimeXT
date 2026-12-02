@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/glock17.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
+#include "weapons/c4.h"
 #include "npc/tf_npc_weapon.h"
 #include "npc/tf_npc_loadout.h"
 #include "weapons/tf_occlusion.h"
@@ -1286,7 +1287,7 @@ static void TestBackWeapon( void )
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		if( e.weaponClass != tf_weapon_registry::WeaponClass::Pistol )
+		if( e.weaponClass != tf_weapon_registry::WeaponClass::Pistol && e.weaponClass != tf_weapon_registry::WeaponClass::Equipment )	// P15d: the C4 is slot 5, never on the back
 		{
 			primaryClass = true;
 			guard = guard && HasOwnPlacement( e.weaponId );
@@ -1681,9 +1682,10 @@ static void TestDefaultCarry( void )
 
 	bool rowsOk = tf_weapon_registry::Count() > 0;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
-		if( DefaultCarryFor( tf_weapon_registry::At( i ).weaponId ) <= 0 )
+		if( tf_weapon_registry::At( i ).weaponClass != tf_weapon_registry::WeaponClass::Equipment && DefaultCarryFor( tf_weapon_registry::At( i ).weaponId ) <= 0 )	// P15d: the C4 has no ammo, so no carry row
 			rowsOk = false;
-	Check( rowsOk, "every registry weapon has a DefaultCarry row > 0" );
+	Check( rowsOk, "every registry weapon has a DefaultCarry row > 0 (the C4, Equipment, has no ammo)" );
+	Check( DefaultCarryFor( WEAPON_C4 ) == 0, "P15d DefaultCarryFor( C4 ) == 0 (no ammo)" );
 	const tf_ammo::AmmoType *a45 = tf_ammo::ByName( "45acp" ), *a357 = tf_ammo::ByName( "357mag" ), *a338 = tf_ammo::ByName( "338mag" ), *a12 = tf_ammo::ByName( "12gauge" );
 	Check( a45 && a357 && a338 && a12 && a45->maxCarry == 100 && a357->maxCarry == 60 && a338->maxCarry == 60 && a12->maxCarry == 64, "MaxCarry: .45 100, .357 60, .338 60, 12-gauge 64" );
 	Check( a45 && a357 && a338 && a12 && DefaultCarryFor( WEAPON_HKUSP ) <= a45->maxCarry && DefaultCarryFor( WEAPON_COLTPYTHON ) <= a357->maxCarry
@@ -2418,7 +2420,8 @@ static void TestBackModelSingleSource( void )
 	CGlock17WeaponContext glock( L() );
 	CAK47WeaponContext ak( L() );
 	CMac10WeaponContext mac( L() );
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac };
+	CC4WeaponContext c4( L() );	// P15d
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4 };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P13m source: one context per registry weapon (a new weapon must be added here)" );
 	bool rows = true, same = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
@@ -2787,16 +2790,85 @@ static void TestItemPush( void )
 	Check( PushNear( pu.velocity.x, 112.5f ) && PushNear( SlideDistance( pu.velocity.x ), 20.6f, 0.1f ), "P13o defaults: 3 M3 pellets push 112.5 u/s and slide about 20.6 u" );
 }
 
+// P15d: the C4 (weapon_c4), a carried item: slot 5, no ammo, no clip, never fires
+static void TestC4( void )
+{
+	namespace R = tf_weapon_registry;
+	Check( WEAPON_C4 == 32 && C4_WEIGHT == 3 && Near( C4_WEIGHT_KG, 0.0f ) && Near( C4_ARMING_TIME, 3.0f ) && C4_TRIGGER_MODES.supported == tf_trigger::kSemiOnly.supported
+		&& Near( C4_NEXT_ATTACK_STUB, 1.0f ) && Near( C4_IDLE_MIN, 10.0f ) && Near( C4_IDLE_MAX, 15.0f ), "C4 constants: id 32, weight 3, 0 kg, arming 3.0 s, semi only, stub delay 1.0 s, idle every 10 to 15 s" );
+	Check( C4_IDLE == 0 && C4_DRAW == 1 && C4_DROP == 2 && C4_ARM == 3, "C4 sequence enum by index: idle 0, draw 1, drop 2, arm 3" );
+	Check( !strcmp( C4_V_MODEL, "models/weapons/c4/v_c4.mdl" ) && !strcmp( C4_P_MODEL, "models/weapons/c4/p_c4.mdl" ) && !strcmp( C4_PLANTED_MODEL, C4_P_MODEL ) && !strcmp( C4_CLICK_SOUND, "weapons/c4_click.wav" )
+		&& !strstr( C4_P_MODEL, "/w_" ) && sizeof( C4_V_MODEL ) < 64 && sizeof( C4_P_MODEL ) < 64, "C4 asset names: v_ and p_ only (no w_), the planted bomb is the p_ model, the click path the model asks for" );
+	const R::WeaponEntry *e = R::FindByCode( "c4" );
+	Check( e && !strcmp( e->classname, "weapon_c4" ) && e->weaponId == 32 && !strcmp( e->hudName, "C4" ) && e->weaponClass == R::WeaponClass::Equipment
+		&& e->triggerModes.supported == tf_trigger::kSemiOnly.supported && tf_trigger::IsValidDef( e->triggerModes ) && !strcmp( e->playerModel, C4_P_MODEL ) && Near( e->weightKg, 0.0f )
+		&& e->lastShotAnim == -1 && !strcmp( e->holdExt, "c4" ), "registry: c4 -> weapon_c4, id 32, C4, Equipment, semi only, p_ model, 0 kg, no last-shot sequence, holdExt c4" );
+	Check( R::Resolve( "c4" ) == e && R::Resolve( "weapon_c4" ) == e && R::Resolve( "C4" ) == e && R::FindById( 32 ) == e && R::FindByClassname( "weapon_c4" ) == e, "registry: Resolve c4, weapon_c4 and a case change -> the row; FindById 32 -> the C4" );
+	Check( !strcmp( R::WeaponClassName( R::WeaponClass::Equipment ), "equipment" ) && R::HidesCrosshair( R::WeaponClass::Equipment ) && !R::HidesCrosshair( R::WeaponClass::Pistol )
+		&& !R::HidesCrosshair( R::WeaponClass::SniperRifle ) && !R::HidesHipCrosshair( R::WeaponClass::Equipment ), "Equipment class: named, hides the crosshair (never the sniper rule)" );
+	{
+		CWeaponPredictingContext::PlayerState st = CWeaponPredictingContext::PlayerState();
+		CC4WeaponContext c4( std::make_unique<CClientWeaponLayerImpl>( st ));
+		ItemInfo ii = {};
+		Check( c4.GetItemInfo( &ii ) == 1 && ii.iSlot == 4 && ii.iPosition == 0 && ii.pszAmmo1 == NULL && ii.pszAmmo2 == NULL && ii.iMaxAmmo1 == -1 && ii.iMaxClip == WEAPON_NOCLIP && ii.iId == WEAPON_C4
+			&& ii.iWeight == C4_WEIGHT && !strcmp( ii.pszName, "weapon_c4" ) && ( ii.iFlags & ITEM_FLAG_NOAUTORELOAD ) && ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) && ( ii.iFlags & ITEM_FLAG_NOAUTOSWITCHEMPTY ),
+			"C4 ItemInfo: slot 4 (key 5), position 0, no ammo, no clip, id 32, no auto reload, no auto switch" );
+		Check( c4.iItemSlot() == 5 && c4.m_iClip == WEAPON_NOCLIP && c4.IsUseable() && c4.WeightKg() == 0.0f, "C4 context: item slot 5, clip -1 (never auto reloads), always useable, no speed penalty" );
+	}
+	Check( tf_npc_weapon::SpecFor( WEAPON_C4 ) == nullptr, "NPC: the C4 is not usable by an NPC (no spec)" );
+	{
+		bool noClass = true;
+		for( int k = 0; k < tf_muzzle_flash::kClassScaleCount; k++ )
+			noClass = noClass && tf_muzzle_flash::kClassScales[k].weaponClass != R::WeaponClass::Equipment;
+		Check( noClass && tf_muzzle_flash::ScaleForWeapon( WEAPON_C4 ) == tf_muzzle_flash::kUnknownWeaponScale, "muzzle flash: no class row for Equipment; the C4 never plays a flash (it fires no shot and has no 5001 event)" );
+	}
+	bool noArmoury = true;
+	for( int i = 0; i < tf_armoury::Count(); i++ )
+		noArmoury = noArmoury && strcmp( tf_armoury::At( i ).classname, "weapon_c4" ) != 0;
+	Check( noArmoury, "armoury: Counter-Strike has no C4 armoury item, so no row" );
+	Check( tf_map_filter::Find( "weapon_c4" ) == NULL, "the P11a removed-class list does not hold weapon_c4 (the C4 is a real class now)" );
+	Check( tf_map_filter::ShouldRemove( "weapon_c4", false, true ) && !tf_map_filter::ShouldRemove( "weapon_c4", true, true ) && !tf_map_filter::ShouldRemove( "weapon_c4", false, false ),
+		"map filter (P15b): a map weapon_c4 goes outside bomb defuse, stays in bomb defuse, a run-time one (give c4) is never filtered" );
+	Check( tf_ground_weapon::TagWeaponId( tf_ground_weapon::MakeTag( WEAPON_C4 )) == WEAPON_C4 && tf_ground_weapon::IsTag( tf_ground_weapon::MakeTag( WEAPON_C4 )), "ground tag: the C4 (id 32) round-trips" );
+	Check( tf_back_weapon::DecideDraw( { WEAPON_C4, 5, true, true, true } ) == tf_back_weapon::DrawSkip::NoWeapon, "back weapon: id 32 is refused (never a back weapon, playerclass is 5 bits)" );
+	Check( tf_back_weapon::MakeTag( WEAPON_C4 ) == tf_back_weapon::MakeTag( 0 ), "back weapon: the render tag masks id 32 away (5 bits)" );
+}
+
+// P15d: the 6-bit m_iId (delta.lst)
+static void TestWeaponIdWidth( void )
+{
+	bool under = true, round6 = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const int id = tf_weapon_registry::At( i ).weaponId;
+		under = under && id > 0 && id < MAX_WEAPONS;
+		round6 = round6 && ( id & (( 1 << 6 ) - 1 )) == id;
+	}
+	Check( under && round6, "weapon id width: every registry id is in 1..63 and survives a 6-bit round trip" );
+	Check(( WEAPON_C4 & (( 1 << 5 ) - 1 )) != WEAPON_C4 && ( WEAPON_C4 & (( 1 << 6 ) - 1 )) == WEAPON_C4, "weapon id width: id 32 needs the 6th bit (the 5-bit field would turn it into 0)" );
+	Check( MAX_WEAPONS == 64 && MAX_WEAPON_BYTES == 8, "weapon id width: 64 weapon bits, 8 bytes in the player's weapon list" );
+	std::vector<uint8_t> buf;
+	if( !fs::LoadFileToBuffer( "delta.lst", buf ) || buf.empty())
+	{
+		gEngfuncs.Con_Printf( "SKIP P15d delta: delta.lst is not readable\n" );
+		return;
+	}
+	const tf_net_models::FieldInfo w = tf_net_models::FindField( (const char *)buf.data(), buf.size(), "weapon_data_t", "m_iId" );
+	const tf_net_models::FieldInfo c = tf_net_models::FindField( (const char *)buf.data(), buf.size(), "clientdata_t", "m_iId" );
+	Check( w.status == tf_net_models::FieldStatus::Ok && w.bits >= 6 && !w.isSigned && c.status == tf_net_models::FieldStatus::Ok && c.bits >= 6 && !c.isSigned, "delta.lst: m_iId of weapon_data_t and clientdata_t is 6 bits or more and unsigned (the C4 id 32 fits)" );
+}
+
 // P13p: the p_ model is the world model: a weapon lying in the world is drawn with its p_ model and a per-weapon ground row
 static void TestGroundTag( void )
 {
 	using namespace tf_ground_weapon;
-	static_assert( tf_ground_weapon::kMaxId == tf_back_weapon::kMaxId, "P13p: the tag and the back weapon share the weapon id range" );
-	Check( MakeTag( 0 ) == 0 && MakeTag( 1 ) == ( kTagBit | 1 ) && MakeTag( 31 ) == ( kTagBit | 31 ) && MakeTag( 32 ) == 0 && MakeTag( -1 ) == 0, "P13p MakeTag: 0, 1, 31 and out of range (32, -1)" );
+	// P15d: the tag holds 6 bits (the C4 is id 32); the back weapon (playerclass) stays 5 bits, and the C4 is never a back weapon
+	static_assert( tf_ground_weapon::kMaxId == 63 && tf_back_weapon::kMaxId == 31 && tf_ground_weapon::kMaxId >= tf_back_weapon::kMaxId, "P15d: the tag range is the 6-bit weapon id range, the back weapon range the 5-bit one" );
+	Check( MakeTag( 0 ) == 0 && MakeTag( 1 ) == ( kTagBit | 1 ) && MakeTag( 31 ) == ( kTagBit | 31 ) && MakeTag( 32 ) == ( kTagBit | 32 ) && MakeTag( 63 ) == ( kTagBit | 63 ) && MakeTag( 64 ) == 0 && MakeTag( -1 ) == 0, "P13p MakeTag: 0, 1, 31, 32 (P15d), 63 and out of range (64, -1)" );
 	bool round = true;
 	for( int id = 1; id <= kMaxId; id++ )
 		round = round && IsTag( MakeTag( id )) && TagWeaponId( MakeTag( id )) == id;
-	Check( round, "P13p tag: IsTag and TagWeaponId round trip for ids 1..31" );
+	Check( round, "P13p tag: IsTag and TagWeaponId round trip for ids 1..63" );
 	Check( !IsTag( 0 ) && !IsTag( kTagBit ) && !IsTag( 5 ) && TagWeaponId( 0 ) == 0 && TagWeaponId( kTagBit ) == 0 && TagWeaponId( 7 ) == 0, "P13p tag: 0, the bare bit and an untagged value (a spectator target) are not tags" );
 	Check( MakeTag( kMaxId ) < ( 1 << kMinIuser2Bits ), "P13p tag: the largest tag fits the width the delta needs" );
 	std::vector<uint8_t> buf;
@@ -2872,9 +2944,9 @@ static void TestGroundRows( void )
 	int n = 0;
 	for( int id = 1; id <= kMaxId; id++ )
 		if( const Row *r = RowFor( id )) rows[n++] = *r;
-	const Row set[4] = { { 0, { 1, 1, 1 }, { 0, 0, 0 } }, { 5, { 2, 3, 4 }, { 5, 6, 7 } }, { 32, { 9, 9, 9 }, { 0, 0, 0 } }, { 7, { 8, 8, 8 }, { 1, 2, 3 } } };
+	const Row set[4] = { { 0, { 1, 1, 1 }, { 0, 0, 0 } }, { 5, { 2, 3, 4 }, { 5, 6, 7 } }, { 64, { 9, 9, 9 }, { 0, 0, 0 } }, { 7, { 8, 8, 8 }, { 1, 2, 3 } } };	// P15d: 64 (the tag range is 1..63 now)
 	SetLoadedRows( set, 4 );
-	Check( HasOwnRow( 5 ) && HasOwnRow( 7 ) && !HasOwnRow( 0 ) && !HasOwnRow( 32 ) && !HasOwnRow( 6 ), "P13p SetLoadedRows: ids 5 and 7 are loaded, 0 and 32 are ignored" );
+	Check( HasOwnRow( 5 ) && HasOwnRow( 7 ) && !HasOwnRow( 0 ) && !HasOwnRow( 64 ) && !HasOwnRow( 6 ), "P13p SetLoadedRows: ids 5 and 7 are loaded, 0 and 64 are ignored" );
 	const Row *r5 = RowFor( 5 );
 	Check( r5 && r5->origin[0] == 2.0f && r5->angles[2] == 7.0f && !RowFor( 6 ) && !RowFor( 0 ) && !RowFor( 99 ), "P13p RowFor: the row of a loaded id; nullptr for a missing, 0 and out of range id" );
 	SetLoadedRows( save, 2 );
@@ -3110,6 +3182,8 @@ static void TestMuzzleFlash( void )
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		if( e.weaponClass == tf_weapon_registry::WeaponClass::Equipment )
+			continue;	// P15d: the C4 fires no shot, so it has no flash class row (checked by TestC4)
 		int found = 0;
 		for( int k = 0; k < kClassScaleCount; k++ ) if( kClassScales[k].weaponClass == e.weaponClass ) found++;
 		classes = classes && found == 1 && ScaleForWeapon( e.weaponId ) > 0.0f;
@@ -3221,7 +3295,8 @@ static void TestSelectOnEmptyFlag( void )
 	CGlock17WeaponContext glock( L() );
 	CAK47WeaponContext ak( L() );
 	CMac10WeaponContext mac( L() );
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac };
+	CC4WeaponContext c4( L() );	// P15d
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4 };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P14p empty: one context per registry weapon (a new weapon must be added here)" );
 	bool flagged = true;
 	for( CBaseWeaponContext *c : all )
@@ -3331,6 +3406,8 @@ static void WeaponsSelfTest_f( void )
 	TestGlock17();
 	TestAK47();	// P14v
 	TestMac10();	// P14w
+	TestC4();	// P15d
+	TestWeaponIdWidth();	// P15d
 	TestPelletSeeds();
 	TestShotgunReload();
 	TestArmoury();
@@ -3381,8 +3458,22 @@ static void WeaponsSelfTest_f( void )
 	gEngfuncs.Con_Printf( "tf_weapons_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 
+// P15d (test build): tf_dev_viewanim <sequence>: plays that sequence of the current v_ model once (to look at the C4's idle, draw, drop and arm sequences by eye)
+static void DevViewAnim_f( void )
+{
+	if( gEngfuncs.Cmd_Argc() < 2 )
+	{
+		gEngfuncs.Con_Printf( "usage: tf_dev_viewanim <sequence>\n" );
+		return;
+	}
+	const int seq = atoi( gEngfuncs.Cmd_Argv( 1 ));
+	gEngfuncs.pfnWeaponAnim( seq, 0 );
+	gEngfuncs.Con_Printf( "TFTEST viewanim sequence=%d\n", seq );
+}
+
 void TF_Weapons_RegisterSelfTest( void )
 {
+	gEngfuncs.pfnAddCommand( "tf_dev_viewanim", DevViewAnim_f );
 	gEngfuncs.pfnAddCommand( "tf_weapons_selftest", WeaponsSelfTest_f );
 }
 

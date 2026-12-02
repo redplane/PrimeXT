@@ -13,7 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_ground_weapon
 {
 constexpr int kTagBit = 0x2000;		// in entity_state_t::iuser2 of a floor item (16 bits in delta.lst)
-constexpr int kMaxId = 31;		// = tf_back_weapon::kMaxId (checked by the self-test)
+constexpr int kMaxId = 63;		// P15d: 6 bits (the C4 is id 32, the 6-bit m_iId of delta.lst); tf_back_weapon::kMaxId stays 31 (playerclass is 5 bits; the C4 is never a back weapon)
 constexpr int kMinIuser2Bits = 14;	// the delta.lst width the tag needs (checked by the self-test)
 
 int MakeTag( int weaponId );		// 1..kMaxId -> kTagBit | id; anything else -> 0 (no tag)

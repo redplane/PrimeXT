@@ -306,6 +306,7 @@ public:
 	int m_iTfNetViewModelLogged;	// P13n: the last viewmodel index logged by TFNET server (not saved)
 	int m_iTfBackWeaponLogged;		// P13e: the last id logged by TFBACK (not saved)
 	int TF_CountItemsInSlot( int iSlot, CBasePlayerItem **ppOut, int iMaxOut, CBasePlayerItem *pExclude = NULL );	// P11j: items in a HUD slot
+	void TF_UpdateCarrierBody( void );	// P15d D4: pev->body 1 (the backpack part: the C4 pack) while a C4 is carried and not in hand, else 0
 	bool TF_GiveWeapon( const tf_weapon_registry::WeaponEntry &entry );	// P11j: the TF give path; false (with a console message) if refused
 	bool TF_GiveNewItem( const char *classname, bool armouryMode = false );	// P12e: GiveNamedItem that reports whether anything was taken (weapon or reserve); a refused leftover is removed
 	// P11d: packs one weapon (and optionally the reserve ammo of its type) into its own weaponbox, shared by G and the death drop

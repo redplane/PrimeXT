@@ -194,6 +194,24 @@ public:
 		return can;
 	}
 
+	// P15d (design D3): only a Rebel carries the C4; a Special Force touch on a dropped C4 does nothing (no message, CS)
+	bool CanHavePlayerItem( CBasePlayer *pl, CBasePlayerItem *item, bool defaultAnswer ) override
+	{
+		if( !defaultAnswer || !item || !item->TF_IsBomb() )
+			return defaultAnswer;
+		const bool can = pl && tf_teams::CanCarryC4( pl->m_tfTeam );
+		if( !can )
+		{
+			static float s_nextLog = 0.0f;	// a refused C4 is touched every frame: log once a second
+			if( gpGlobals->time >= s_nextLog )
+			{
+				s_nextLog = gpGlobals->time + 1.0f;
+				ALERT( at_aiconsole, "TFC4 pickup refused: player=%d team=%s (only a Rebel carries the C4)\n", pl ? pl->entindex() : 0, pl ? TeamLogName( pl->m_tfTeam ) : "none" );
+			}
+		}
+		return can;
+	}
+
 private:
 	float m_nextTeamInfo = 0.0f;
 	bool m_fallbackLogged[3] = { false, false, false };

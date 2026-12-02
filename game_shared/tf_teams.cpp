@@ -110,4 +110,10 @@ bool CanDamage( Team attacker, Team victim, bool friendlyFire, bool selfOrWorld 
 		return true;
 	return !SameTeam( attacker, victim );
 }
+
+bool CanCarryC4( Team t )
+{
+	return t == Team::Rebel;
+}
+
 }

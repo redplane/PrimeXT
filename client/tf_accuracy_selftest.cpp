@@ -29,6 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
+#include "weapons/c4.h"
 #include "weapons/tf_recoil.h"
 #include "seeded_random_generator.h"
 #include <math.h>
@@ -1301,6 +1302,16 @@ static void TestMac10Profile( void )
 		"P14w SustainedFor( MAC-10 ) = the defaults { 70, 1, 1.5 }" );
 }
 
+// P15d: the C4 fires no shot, so the per-shot sustained drop never applies: it is exempt by construction (no profile, no SustainedFor row, the defaults)
+static void TestC4Sustained( void )
+{
+	const Sustained su = SustainedFor( WEAPON_C4 );
+	Check( Near( su.minAccuracy, kDefaultMinAccuracy ) && Near( su.drop, kDefaultAccuracyDrop ) && Near( su.stableTime, kDefaultAccuracyStableTime ) && Near( su.burstDrop, kDefaultAccuracyDrop ),
+		"P15d SustainedFor( C4 ) = the defaults { 70, 1, 1.5 } (no row: the C4 fires no shot, exempt by construction)" );
+	Check( GetProfile( WEAPON_C4 ) == NULL, "P15d GetProfile( C4 ) == nullptr (no accuracy profile: no spread, no crosshair model)" );
+	Check( Near( SustainedFor( WEAPON_AK47 ).drop, 2.0f ) && Near( SustainedFor( WEAPON_AR10 ).drop, 5.0f ), "P15d the other sustained rows are untouched" );
+}
+
 static void TestAK47Sustained( void )
 {
 	const Sustained su = SustainedFor( WEAPON_AK47 );
@@ -1734,6 +1745,7 @@ static void AccuracySelfTest_f( void )
 	TestAK47Profile();	// P14v
 	TestMac10Profile();	// P14w
 	TestAK47Sustained();
+	TestC4Sustained();	// P15d
 	TestDragunovProfile();
 	TestDragunovSustained();
 	TestDragunovPunch();

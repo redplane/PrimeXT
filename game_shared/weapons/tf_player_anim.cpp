@@ -22,6 +22,9 @@ const AnimSet kMarksmanSet = { "carbine", "rifle", true };
 // P13b: hip == nullptr = the extension the weapon deploys with ("mp5" for the CS MP5 Navy / the MP7, "carbine" for the P90 of P13c), plus the reload pose
 const AnimSet kSubmachineGunSet = { nullptr, nullptr, true };
 
+// P15d: the C4 is carried with the "c4" hold ("ref_aim_c4", "ref_shoot_c4"); it never reloads, so no reload pose (terror.mdl has no crouch_reload_c4)
+const AnimSet kEquipmentSet = { nullptr, nullptr, false };
+
 struct ClassRow { tf_weapon_registry::WeaponClass cls; const AnimSet *set; };
 const ClassRow kRows[] =
 {
@@ -29,6 +32,7 @@ const ClassRow kRows[] =
 	{ tf_weapon_registry::WeaponClass::MarksmanRifle, &kMarksmanSet },
 	{ tf_weapon_registry::WeaponClass::SniperRifle, &kRifleSet },
 	{ tf_weapon_registry::WeaponClass::SubmachineGun, &kSubmachineGunSet },	// P13b
+	{ tf_weapon_registry::WeaponClass::Equipment, &kEquipmentSet },	// P15d
 	// Pistol and Shotgun: no row, they keep the extension their weapon deploys with (onehanded, shotgun)
 };
 }

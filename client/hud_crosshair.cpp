@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapon_predicting_context.h"
 #include "crosshair_math.h"
 #include "weapons/tf_scope.h"
+#include "weapons/tf_weapon_registry.h"
 #include "hud_sniper_scope.h"
 #include "render/gl_local.h"
 #include <math.h>
@@ -132,7 +133,10 @@ void CHudCrosshair::UpdateStock( void )
 	vs.intermission = gHUD.m_iIntermission != 0;
 	vs.observing = gHUD.m_fPlayerDead || ( gHUD.m_iLocalFlags & ( FL_SPECTATOR | FL_PROXY )) || gHUD.m_iObserverMode != 0;
 	vs.hudHidden = ( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL )) != 0;
-	vs.hasWeapon = p->hasWeapon;
+	{	// P15d: the C4 (Equipment) shows no crosshair at all
+		const tf_weapon_registry::WeaponEntry *cur = tf_weapon_registry::FindById( gHUD.m_iCurWeaponId );
+		vs.hasWeapon = p->hasWeapon && !( cur && tf_weapon_registry::HidesCrosshair( cur->weaponClass ));
+	}
 	vs.zoomed = gHUD.m_zoomMode;
 	vs.hasZoomSprite = p->hZoom != 0;
 	const tf_scope::ScopeDef *scope = tf_scope::GetScope( gHUD.m_iCurWeaponId );

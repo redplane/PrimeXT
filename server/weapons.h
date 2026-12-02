@@ -116,6 +116,8 @@ public:
 	virtual const char *GetWorldModel( void ) { const char *p = PlayerWeaponModel(); return ( p && *p ) ? p : STRING( m_iszWorldModel ); }
 	// P13p: the weapon id tag in pev->iuser2 of an item lying in the world, so the client can place its p_ model on the floor (0 = none)
 	void TF_SetGroundTag( bool on );
+	// P15d: this item is the C4 (a bomb for the team visibility rule of P15e / P15i). weapon_c4 overrides it.
+	virtual bool TF_IsBomb( void ) const { return false; }
 };
 
 // inventory items that 
@@ -261,6 +263,7 @@ public:
 
 	BOOL HasWeapon( CBasePlayerItem *pCheckItem );
 	BOOL HasAnyWeapon( void );	// P11d: is any weapon packed in this box?
+	bool TF_IsBomb( void ) const;	// P15d: the box holds the C4 (a dropped bomb: the team visibility rule of P15e / P15i reads this)
 	BOOL PackWeapon( CBasePlayerItem *pWeapon );
 	BOOL PackAmmo( int iszName, int iCount );
 	tf_item_push::SlideState *TF_ShotPushState( void ) override { return &m_tfSlide; }	// P13o

@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "game.h"
 #include "tf_item_push_server.h"
 #include "weapons/tf_ballistics.h"
+#include "weapons/tf_ground_weapon.h"
 #include <math.h>
 
 namespace tf_item_push_server
@@ -206,7 +207,7 @@ CBaseEntity *DevView( CBasePlayer *player, int weaponId, float distance, float e
 		CBaseEntity *e = NULL;
 		while(( e = UTIL_FindEntityByClassname( e, name )) != NULL )
 		{
-			if( !IsPushable( e ) || ( e->pev->iuser2 & 31 ) != weaponId ) continue;
+			if( !IsPushable( e ) || tf_ground_weapon::TagWeaponId( e->pev->iuser2 ) != weaponId ) continue;
 			// the armouries made by tf_dev_armoury (targetname tf_dev_armoury) come first, then a dropped weapon, then the newest
 			auto rank = []( CBaseEntity *x ) { return FStrEq( STRING( x->pev->targetname ), "tf_dev_armoury" ) ? 2 : ( FStrEq( STRING( x->pev->classname ), "weaponbox" ) ? 1 : 0 ); };
 			if( !best || rank( e ) > rank( best ) || ( rank( e ) == rank( best ) && e->entindex() > best->entindex()))

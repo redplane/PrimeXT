@@ -391,6 +391,8 @@ void W_Precache(void)
 	UTIL_PrecacheOther( "ammo_762x39" );
 	// Tactical Force (P14w): the MAC-10 (its .45 ACP ammo box is the USP's)
 	UTIL_PrecacheOtherWeapon( "weapon_mac10" );
+	// Tactical Force (P15d): the C4 (no ammo)
+	UTIL_PrecacheOtherWeapon( "weapon_c4" );
 #ifdef TF_DEV_TESTS
 	UTIL_PrecacheOtherWeapon( "weapon_tf_devprimary" );	// P11d: dev-only dummy primary (never in a release build)
 #endif
@@ -1294,6 +1296,15 @@ void CWeaponBox::Touch( CBaseEntity *pOther )
 //=========================================================
 // CWeaponBox - HasAnyWeapon
 //=========================================================
+bool CWeaponBox::TF_IsBomb( void ) const
+{
+	for ( int i = 0; i < MAX_ITEM_TYPES; i++ )
+		for ( CBasePlayerItem *pItem = m_rgpPlayerItems[ i ]; pItem; pItem = pItem->m_pNext )
+			if ( pItem->TF_IsBomb() )
+				return true;
+	return false;
+}
+
 BOOL CWeaponBox::HasAnyWeapon( void )
 {
 	for ( int i = 0 ; i < MAX_ITEM_TYPES ; i++ )
