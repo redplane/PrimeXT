@@ -26,6 +26,9 @@
 #include "nav/tf_nav_world.h"
 #include "npc/tf_npc_spawner.h"
 #include "player.h"
+#include "weapons.h"
+#include "gamerules/gamerules.h"
+#include <type_traits>
 
 cvar_t	displaysoundlist = {"displaysoundlist","0"};
 cvar_t	tf_spread_log = { "tf_spread_log", "0", FCVAR_SERVER | FCVAR_UNLOGGED };	// P10a: one console line per counted shot
@@ -704,6 +707,56 @@ static void Cmd_TestDrop_f( void )
 	if ( pPlayer )
 		pPlayer->DropPlayerItem( (char *)( CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "" ));
 }
+
+// P14z: dropping the weapon in hand selects the next best one, in single-player and multiplayer alike. Both rules classes must use the one
+// CGameRules implementation: this fails to compile when either declares its own FShouldSwitchWeapon or GetNextBestWeapon again.
+static_assert( std::is_same<decltype( &CHalfLifeRules::GetNextBestWeapon ), BOOL ( CGameRules::* )( CBasePlayer *, CBasePlayerItem * )>::value,
+	"CHalfLifeRules must not override GetNextBestWeapon (P14z)" );
+static_assert( std::is_same<decltype( &CHalfLifeMultiplay::GetNextBestWeapon ), BOOL ( CGameRules::* )( CBasePlayer *, CBasePlayerItem * )>::value,
+	"CHalfLifeMultiplay must not override GetNextBestWeapon (P14z)" );
+static_assert( std::is_same<decltype( &CHalfLifeRules::FShouldSwitchWeapon ), BOOL ( CGameRules::* )( CBasePlayer *, CBasePlayerItem * )>::value,
+	"CHalfLifeRules must not override FShouldSwitchWeapon (P14z)" );
+static_assert( std::is_same<decltype( &CHalfLifeMultiplay::FShouldSwitchWeapon ), BOOL ( CGameRules::* )( CBasePlayer *, CBasePlayerItem * )>::value,
+	"CHalfLifeMultiplay must not override FShouldSwitchWeapon (P14z)" );
+
+// tf_test_nextweapon <client#>: P14z self-test of the drop auto-select on the ACTIVE rules class (run it in single-player and on a
+// listen server). Strips the player, gives AK-47 + USP, drops the AK-47 (USP must be selected), drops the USP (nothing in hand,
+// no view model). Prints TFNEXTWEAPON lines and one PASS/FAIL line.
+static void Cmd_TestNextWeapon_f( void )
+{
+	if ( CMD_ARGC() < 2 )
+	{
+		ALERT( at_console, "usage: tf_test_nextweapon <client#>\n" );
+		return;
+	}
+	CBasePlayer *pPlayer = TestClientArg( 1 );
+	if ( !pPlayer )
+		return;
+
+	int fails = 0;
+	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
+	auto check = [&]( bool ok, const char *what )
+	{
+		ALERT( at_console, "TFNEXTWEAPON %s: %s %s\n", rules, ok ? "ok  " : "FAIL", what );
+		if ( !ok ) fails++;
+	};
+
+	pPlayer->RemoveAllItems( FALSE );
+	pPlayer->GiveNamedItem( "weapon_ak47" );
+	pPlayer->GiveNamedItem( "weapon_hkusp" );
+	pPlayer->SelectItem( "weapon_ak47" );
+	check( pPlayer->m_pActiveItem && FClassnameIs( pPlayer->m_pActiveItem->pev, "weapon_ak47" ), "AK-47 in hand before the drop" );
+
+	pPlayer->DropPlayerItem( "weapon_ak47" );
+	check( pPlayer->m_pActiveItem && FClassnameIs( pPlayer->m_pActiveItem->pev, "weapon_hkusp" ), "AK-47 dropped, USP selected" );
+	check( pPlayer->m_pActiveItem && pPlayer->pev->viewmodel != 0, "USP has a view model" );
+
+	pPlayer->DropPlayerItem( "weapon_hkusp" );
+	check( pPlayer->m_pActiveItem == NULL, "last weapon dropped, nothing in hand" );
+	check( pPlayer->pev->viewmodel == 0 && pPlayer->pev->weaponmodel == 0, "last weapon dropped, no view or world model (HUD hidden)" );
+
+	ALERT( at_console, "TFNEXTWEAPON %s: %s\n", rules, fails ? "FAIL" : "PASS" );
+}
 #endif // TF_DEV_TESTS
 
 void GameDLLInit( void )
@@ -727,6 +780,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_ammo", Cmd_TestAmmo_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_kill", Cmd_TestKill_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_drop", Cmd_TestDrop_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_nextweapon", Cmd_TestNextWeapon_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_health", Cmd_TestHealth_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_hurt", Cmd_TestHurt_f );
 #endif

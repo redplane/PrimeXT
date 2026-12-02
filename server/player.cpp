@@ -4684,6 +4684,7 @@ bool CBasePlayer::TF_DropItem( CBasePlayerItem *pWeapon )
 	}
 
 	g_pGameRules->GetNextBestWeapon( this, pWeapon );
+	ALERT( at_aiconsole, "TFDROP %s dropped, now holding %s\n", STRING( pWeapon->pev->classname ), m_pActiveItem == pWeapon ? "nothing else (no other weapon to switch to)" : ( m_pActiveItem ? STRING( m_pActiveItem->pev->classname ) : "nothing" ));
 
 	UTIL_MakeVectors( GetAbsAngles() ); 
 
