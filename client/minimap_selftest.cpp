@@ -15,8 +15,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "minimap_markers.h"
 #include "hud_style.h"
+#include "hud_font_metrics.h"
 #include <math.h>
 #include <string.h>
+#include <stdio.h>
 #include <vector>
 
 static int g_passed, g_failed;
@@ -259,6 +261,188 @@ static void TestRadarStyle( void )
 	Check( kRadarBgAlpha == 255 && kRadarBgR == 10 && kRadarBgG == 15 && kRadarBgB == 23, "Radar background opaque, RGB 10/15/23" );
 }
 
+// ---- P14t: badge letter centred on its visible pixels ----------------------------------------------------------
+
+// a synthetic qfont_t: glyph A (cell 0) and B (cell 1) of 8 x rowHeight texels, palette 1 = bright ink, 2 = dark (not ink)
+struct TestFont
+{
+	std::vector<unsigned char> buf;
+	int texW, texH, rowHeight;
+
+	TestFont( bool newStyle, int width, int height, int rowH )
+	{
+		texW = newStyle ? width * 16 : 256;
+		texH = height;
+		rowHeight = rowH;
+		const int exact = 1040 + height * width * 16 + 2 + 768 + 64;
+		const int total = newStyle ? exact : 1040 + texW * texH + 2 + 768;
+		buf.assign( total, 0 );
+		SetInt( 0, width ); SetInt( 4, height ); SetInt( 8, 1 ); SetInt( 12, rowH );
+		SetGlyph( 'A', 0, 8 );
+		SetGlyph( 'B', 8, 8 );
+		memset( &buf[1040], 255, texW * texH );
+		const int pal = 1040 + texW * texH;
+		buf[pal] = 0; buf[pal + 1] = 1;	// numcolors 256
+		unsigned char *p = &buf[pal + 2];
+		p[1 * 3] = p[1 * 3 + 1] = p[1 * 3 + 2] = 200;
+		p[2 * 3] = p[2 * 3 + 1] = p[2 * 3 + 2] = 30;
+	}
+	void SetInt( int o, int v ) { buf[o] = v & 255; buf[o + 1] = ( v >> 8 ) & 255; buf[o + 2] = ( v >> 16 ) & 255; buf[o + 3] = ( v >> 24 ) & 255; }
+	void Set16( int o, int v ) { buf[o] = v & 255; buf[o + 1] = ( v >> 8 ) & 255; }
+	void SetGlyph( int ch, int start, int cw ) { Set16( 16 + ch * 4, start ); Set16( 18 + ch * 4, cw ); }
+	void Px( int x, int y, int idx ) { buf[1040 + y * texW + x] = (unsigned char)idx; }
+	const unsigned char *Data() const { return &buf[0]; }
+	int Size() const { return (int)buf.size(); }
+};
+
+static void TestGlyphCentre( void )
+{
+	using namespace hud_font;
+	QFontView v;
+
+	// ParseQFont
+	{
+		TestFont f( true, 2, 16, 16 );
+		Check( ParseQFont( f.Data(), f.Size(), v ) && v.texW == 32 && v.texH == 16 && v.rowHeight == 16, "ParseQFont 1.1.0.0 layout: texW = width * 16" );
+	}
+	{
+		TestFont f( false, 2, 16, 16 );
+		Check( ParseQFont( f.Data(), f.Size(), v ) && v.texW == 256, "ParseQFont old style layout: texW 256" );
+	}
+	{
+		TestFont f( true, 2, 16, 16 );
+		const unsigned char *d = f.Data();
+		Check( !ParseQFont( NULL, 100, v ) && !ParseQFont( d, 0, v ), "ParseQFont NULL and size 0 -> false" );
+		Check( !ParseQFont( d, 500, v ), "ParseQFont truncated header -> false" );
+		Check( !ParseQFont( d, 1040 + 100, v ), "ParseQFont truncated pixels -> false" );
+		Check( !ParseQFont( d, 1040 + f.texW * f.texH + 2 + 700, v ), "ParseQFont missing palette -> false" );
+	}
+	{
+		TestFont f( true, 2, 16, 16 );
+		const int pal = 1040 + f.texW * f.texH;
+		f.buf[pal] = 0; f.buf[pal + 1] = 2;	// 512
+		Check( !ParseQFont( f.Data(), f.Size(), v ), "ParseQFont numcolors 512 -> false" );
+		f.buf[pal] = 0; f.buf[pal + 1] = 3;	// 768
+		Check( ParseQFont( f.Data(), f.Size(), v ), "ParseQFont numcolors 768 accepted" );
+	}
+	{
+		TestFont f( true, 2, 16, 16 );
+		f.SetGlyph( 'C', 28, 8 );	// 28 + 8 > texW 32
+		Check( !ParseQFont( f.Data(), f.Size(), v ), "ParseQFont a cell outside the texture -> false" );
+		TestFont g( true, 2, 16, 16 );
+		g.SetGlyph( 'C', 32 * 8, 8 );	// top 8 + rowHeight 16 > texH 16
+		Check( !ParseQFont( g.Data(), g.Size(), v ), "ParseQFont a cell below the texture -> false" );
+	}
+
+	// GlyphInk
+	{
+		TestFont f( true, 2, 16, 16 );
+		for( int y = 3; y <= 12; y++ ) for( int x = 1; x <= 5; x++ ) f.Px( x, y, 1 );
+		f.Px( 6, 2, 2 );		// dark: not ink
+		f.Px( 8, 4, 1 );		// belongs to the B cell, not to A
+		ParseQFont( f.Data(), f.Size(), v );
+		InkBox a = GlyphInk( v, 'A' );
+		Check( a.valid && a.x0 == 1 && a.y0 == 3 && a.x1 == 6 && a.y1 == 13, "GlyphInk box [1,6) x [3,13), dark texel and neighbour cell ignored" );
+		InkBox b = GlyphInk( v, 'B' );
+		Check( b.valid && b.x0 == 0 && b.y0 == 4 && b.x1 == 1 && b.y1 == 5, "GlyphInk reads the B cell only" );
+		Check( !GlyphInk( v, 'C' ).valid && !GlyphInk( v, -1 ).valid && !GlyphInk( v, 256 ).valid, "GlyphInk empty glyph and bad index -> invalid" );
+		Check( !GlyphInk( v, 'A', 201 ).valid, "GlyphInk threshold above the brightness -> no ink" );
+		Check( GlyphInk( v, 'A', 200 ).valid, "GlyphInk threshold equal to the brightness is ink" );
+	}
+
+	// CentreGlyph
+	{
+		InkBox sym = { true, 2, 4, 6, 12 };	// 4 x 8 ink in the cell: mid ( 4, 8 )
+		const float fr[4] = { 0.0f, 0.25f, 0.5f, 0.75f };
+		bool ok = true, snap = true;
+		for( int i = 0; i < 4; i++ ) for( int j = 0; j < 4; j++ )
+		{
+			GlyphPlacement p = CentreGlyph( 100.0f + fr[i], 50.0f + fr[j], sym, 1.0f, 8, 16 );
+			ok = ok && fabsf( p.inkCx - ( 100.0f + fr[i] )) <= 0.5f && fabsf( p.inkCy - ( 50.0f + fr[j] )) <= 0.5f && p.fromInk;
+			snap = snap && Near( p.inkCx, p.drawX + 4.0f ) && Near( p.inkCy, p.drawY + 8.0f );
+		}
+		Check( ok, "CentreGlyph ink centre within 0.5 px at fractional centres" );
+		Check( snap, "CentreGlyph inkC == draw + ink mid (circle snap invariant)" );
+		GlyphPlacement e = CentreGlyph( 100.0f, 50.0f, sym, 1.0f, 8, 16 );
+		Check( e.drawX == 96 && e.drawY == 42 && Near( e.inkCx, 100.0f ) && Near( e.inkCy, 50.0f ), "CentreGlyph integer centre is exact" );
+		GlyphPlacement r = CentreGlyph( 10.5f, 10.5f, sym, 1.0f, 8, 16 );
+		Check( r.drawX == 7 && r.drawY == 3, "CentreGlyph rounds to nearest (10.5 - 4 = 6.5 -> 7, not truncated to 6)" );
+		InkBox asym = { true, 1, 3, 6, 13 };	// right and top padding
+		bool a2 = true;
+		const float scales[3] = { 1.0f, 1.5f, 2.0f };
+		for( int s = 0; s < 3; s++ ) for( int i = 0; i < 4; i++ )
+		{
+			GlyphPlacement p = CentreGlyph( 200.0f + fr[i], 90.0f + fr[3 - i], asym, scales[s], 8, 16 );
+			a2 = a2 && fabsf( p.inkCx - ( 200.0f + fr[i] )) <= 0.5f && fabsf( p.inkCy - ( 90.0f + fr[3 - i] )) <= 0.5f;
+		}
+		Check( a2, "CentreGlyph asymmetric ink at scale 1, 1.5, 2 within 0.5 px" );
+		InkBox none = { false, 0, 0, 0, 0 };
+		GlyphPlacement c = CentreGlyph( 100.0f, 50.0f, none, 1.0f, 9, 17 );
+		Check( !c.fromInk && c.drawX == 96 && c.drawY == 42 && Near( c.inkCx, 100.5f ) && Near( c.inkCy, 50.5f ), "CentreGlyph invalid ink centres the character cell" );
+	}
+
+	// MatchesEngine
+	{
+		TestFont f( true, 2, 16, 16 );
+		ParseQFont( f.Data(), f.Size(), v );
+		int w1[256], w2[256];
+		for( int i = 0; i < 256; i++ ) { w1[i] = v.charWidth[i]; w2[i] = v.charWidth[i] * 2; }
+		Check( MatchesEngine( v, 1.0f, w1, 16 ), "MatchesEngine scale 1" );
+		Check( MatchesEngine( v, 2.0f, w2, 32 ), "MatchesEngine scale 2" );
+		w1['B'] += 1;
+		Check( !MatchesEngine( v, 1.0f, w1, 16 ), "MatchesEngine one width differs -> false" );
+		w1['B'] -= 1;
+		Check( !MatchesEngine( v, 1.0f, w1, 17 ), "MatchesEngine row height differs -> false" );
+	}
+
+	// a pinned objective moved onto its ink centre (<= 0.5 px) still ends inside the ring; the chevron keeps its offset
+	{
+		using namespace MinimapMath;
+		bool inside = true, chev = true;
+		for( int h = 720; h <= 1440; h += 360 )
+		{
+			RadarLayout L = Layout( Diameter( 0.0f, h ), BorderWidth( h ));
+			Vector2D p = PinToRim( Vector2D( 9999.0f, 0.0f ), L.R, 8.0f + kPinGapPx, NULL );
+			InkBox ink = { true, 1, 3, 6, 13 };
+			GlyphPlacement g = CentreGlyph( L.cx + p.x, L.cy, ink, 1.0f, 8, 16 );
+			inside = inside && ( g.inkCx - L.cx ) + 9.0f <= L.ringInner;
+			const float chevX = g.inkCx + 8.0f + 4.0f, chevY = g.inkCy;	// as the draw code anchors it
+			chev = chev && Near( chevX - g.inkCx, 12.0f ) && Near( chevY - g.inkCy, 0.0f );
+		}
+		Check( inside, "pinned objective snapped by <= 0.5 px stays inside the ring" );
+		Check( chev, "chevron stays radius + 4 right of the drawn circle centre, level with it" );
+	}
+}
+
+// the font the running engine loaded (stock install: creditsfont from extras.pk3 or gfx.wad)
+static void TestBadgeLiveFont( void )
+{
+	using namespace hud_font;
+	char name[160];
+	snprintf( name, sizeof( name ), "badge font matched the engine HUD font (source %s)", g_InkCache.Source());
+	Check( g_InkCache.Matched(), name );
+
+	const char letters[2] = { 'A', 'B' };
+	for( int i = 0; i < 2; i++ )
+	{
+		const InkBox &b = g_InkCache.Get( letters[i] );
+		const int adv = gHUD.m_scrinfo.charWidths[(int)letters[i]];
+		const float s = g_InkCache.Scale();
+		snprintf( name, sizeof( name ), "live glyph %c: ink valid, inside its cell, height in (0, iCharHeight]", letters[i] );
+		Check( b.valid && b.x0 >= 0 && b.y0 >= 0 && b.x1 <= (int)ceilf( adv / s ) + 1 && b.y1 > b.y0 && b.y1 - b.y0 <= (int)ceilf( gHUD.m_scrinfo.iCharHeight / s ), name );
+
+		bool ok = true;
+		const float fr[3] = { 0.0f, 0.25f, 0.5f };
+		for( int a = 0; a < 3; a++ ) for( int c = 0; c < 3; c++ )
+		{
+			GlyphPlacement p = CentreGlyph( 100.0f + fr[a], 100.0f + fr[c], b, s, adv, gHUD.m_scrinfo.iCharHeight );
+			ok = ok && fabsf( p.inkCx - ( 100.0f + fr[a] )) <= 0.5f && fabsf( p.inkCy - ( 100.0f + fr[c] )) <= 0.5f;
+		}
+		snprintf( name, sizeof( name ), "live glyph %c: placement ink centre within 0.5 px of the requested centre", letters[i] );
+		Check( ok, name );
+	}
+}
+
 static void Minimap_SelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -271,6 +455,8 @@ static void Minimap_SelfTest_f( void )
 	TestRadarParse();
 	TestEntityLump();
 	TestRadarStyle();
+	TestGlyphCentre();
+	TestBadgeLiveFont();
 
 	gEngfuncs.Con_Printf( "tf_minimap_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
