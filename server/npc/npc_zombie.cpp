@@ -322,6 +322,93 @@ void CBaseNpcPlayerZombie::RunTask( Task_t *pTask )
 	}
 }
 
+// P14r fix (2026-12-02, human report "still stuck, not attack"): the chase route ends at the enemy's origin, inside its body. The stock monster walk checks the whole
+// remaining segment before it moves, so with the target 45 u away (each strike pushes a player back a few units, out of the 48 u reach) the walk always failed and
+// the zombie stood there, the chase failing and starting again. Near a seen target (160 u, within a step or two of height, no wall between for the crouched hull)
+// it walks straight at it in 16 u steps that slide along walls and stop at its body, ducking where only the crouched hull fits; the melee schedule takes over in reach.
+bool CBaseNpcPlayerZombie::CloseInTarget( Vector &feet )
+{
+	CBaseEntity *pEnemy = m_hEnemy;
+	if( !pEnemy || !pEnemy->IsAlive() || !HasConditions( bits_COND_SEE_ENEMY ) || !FBitSet( pev->flags, FL_ONGROUND ) || pev->waterlevel >= 2 || m_bTfAir || pev->deadflag != DEAD_NO )
+		return false;
+	feet = Vector( pEnemy->GetAbsOrigin().x, pEnemy->GetAbsOrigin().y, pEnemy->pev->absmin.z + 1.0f );
+	const Vector mine = FeetPos();
+	if(( feet - mine ).Length2D() > 160.0f || fabsf( feet.z - mine.z ) > 40.0f )
+		return false;
+	TraceResult tr;
+	const Vector lift( 0, 0, -VEC_DUCK_HULL_MIN.z + 18.0f );		// the crouched hull, one step up (stairs do not count as a wall)
+	UTIL_TraceHull( mine + lift, feet + lift, ignore_monsters, head_hull, edict(), &tr );
+	return !tr.fStartSolid && !tr.fAllSolid && tr.flFraction >= 1.0f;
+}
+
+// A crowd surrounds its target: when another body stands in the straight walk, the zombie goes to the nearest free spot beside the target (12 spots, 36 u from
+// its centre, where the standing or the crouched hull fits and nothing solid lies between the spot and the target); none free (a nook already full): it waits.
+bool CBaseNpcPlayerZombie::FreeSlotAround( const Vector &enemyFeet, Vector &out )
+{
+	const Vector mine = FeetPos();
+	float best = 1e9f;
+	bool found = false;
+	for( int i = 0; i < 12; i++ )
+	{
+		const float a = (float)i * ( 2.0f * (float)M_PI / 12.0f );
+		const Vector spot = enemyFeet + Vector( cosf( a ) * 36.0f, sinf( a ) * 36.0f, 0.0f );
+		TraceResult tr;
+		UTIL_TraceHull( spot + Vector( 0, 0, -VEC_DUCK_HULL_MIN.z + 1.0f ), spot + Vector( 0, 0, -VEC_DUCK_HULL_MIN.z + 1.0f ), dont_ignore_monsters, head_hull, edict(), &tr );
+		if( tr.fStartSolid || tr.fAllSolid )
+			continue;		// a wall or a body there
+		UTIL_TraceHull( spot + Vector( 0, 0, -VEC_DUCK_HULL_MIN.z + 1.0f ), enemyFeet + Vector( 0, 0, -VEC_DUCK_HULL_MIN.z + 1.0f ), ignore_monsters, point_hull, edict(), &tr );
+		if( tr.flFraction < 1.0f )
+			continue;		// a wall between the spot and the target
+		const float d = ( spot - mine ).Length2D();
+		if( d < best )
+		{
+			best = d;
+			out = spot;
+			found = true;
+		}
+	}
+	return found;
+}
+
+void CBaseNpcPlayerZombie::Move( float flInterval )
+{
+	Vector feet;
+	if( m_pSchedule && !strcmp( m_pSchedule->pName, "TfChase" ) && CloseInTarget( feet ))
+	{
+		m_flGroundSpeed = MoveSpeed();
+		Vector goal = feet;
+		const float now = gpGlobals->time;
+		CBaseEntity *body = BodyInTheWay( feet );
+		if( body && body != (CBaseEntity *)m_hEnemy )
+		{
+			if( now >= m_flTfSlotAt )
+			{
+				m_flTfSlotAt = now + 0.5f;
+				m_bTfHasSlot = FreeSlotAround( feet, m_vecTfSlot ) ? 1 : 0;
+				if( tf_npc_spawner::DebugLevel() >= 1 )
+					ALERT( at_console, "TFNPC slot idx=%d %s %.0f %.0f\n", entindex(), m_bTfHasSlot ? "going to" : "none free, waiting", m_vecTfSlot.x, m_vecTfSlot.y );
+			}
+			if( !m_bTfHasSlot )
+			{
+				MakeIdealYaw( feet );
+				ChangeYaw( pev->yaw_speed );
+				return;		// wait for room
+			}
+			goal = m_vecTfSlot;
+		}
+		else if( m_bTfHasSlot && ( m_vecTfSlot - FeetPos()).Length2D() > 8.0f && now < m_flTfSlotAt + 1.0f )
+			goal = m_vecTfSlot;		// keep going round to the spot for a moment
+		else
+			m_bTfHasSlot = 0;
+		UpdateAutoDuckToward( goal + Vector( 0, 0, -pev->mins.z ));
+		WalkToward( goal, flInterval );
+		if( tf_npc_spawner::DebugLevel() >= 2 )
+			ALERT( at_console, "TFNPC closein idx=%d dist=%.0f\n", entindex(), ( feet - FeetPos()).Length2D());
+		return;
+	}
+	BaseClass::Move( flInterval );
+}
+
 // a chase of a seen enemy follows it: the route is refreshed toward its position when it moved more than 48 u from the route goal, at most every 0.5 s
 void CBaseNpcPlayerZombie::ChaseRefresh( void )
 {

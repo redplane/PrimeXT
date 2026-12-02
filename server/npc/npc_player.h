@@ -60,6 +60,7 @@ protected:
 	void WalkToward( const Vector &target, float interval );	// a waypoint walk that slides along a wall
 	void AirSteer( const Vector &target );			// airborne: the horizontal velocity toward the target
 	void UpdateAutoDuck( void );					// tf_npc_player::AutoDuckStep toward the current route point (hull traces 32 u ahead)
+	void UpdateAutoDuckToward( const Vector &target );		// the same toward any point (the zombie closing in on its target)
 
 	string_t m_iszTfModel = iStringNull;			// the model keyvalue
 	string_t m_iszTfModelUse = iStringNull;			// the model in use
