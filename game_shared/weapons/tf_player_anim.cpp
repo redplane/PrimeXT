@@ -17,6 +17,8 @@ namespace tf_player_anim
 namespace
 {
 const AnimSet kRifleSet = { "ak47", "rifle", true };
+// P14x phase 2 (human, 2026-12-02, C2): the AUG A2 (the only marksman rifle) is held like the CS AUG: "carbine" at the hip, "rifle" while aiming through the scope
+const AnimSet kMarksmanSet = { "carbine", "rifle", true };
 // P13b: hip == nullptr = the extension the weapon deploys with ("mp5" for the CS MP5 Navy / the MP7, "carbine" for the P90 of P13c), plus the reload pose
 const AnimSet kSubmachineGunSet = { nullptr, nullptr, true };
 
@@ -24,7 +26,7 @@ struct ClassRow { tf_weapon_registry::WeaponClass cls; const AnimSet *set; };
 const ClassRow kRows[] =
 {
 	{ tf_weapon_registry::WeaponClass::Rifle, &kRifleSet },
-	{ tf_weapon_registry::WeaponClass::MarksmanRifle, &kRifleSet },
+	{ tf_weapon_registry::WeaponClass::MarksmanRifle, &kMarksmanSet },
 	{ tf_weapon_registry::WeaponClass::SniperRifle, &kRifleSet },
 	{ tf_weapon_registry::WeaponClass::SubmachineGun, &kSubmachineGunSet },	// P13b
 	// Pistol and Shotgun: no row, they keep the extension their weapon deploys with (onehanded, shotgun)

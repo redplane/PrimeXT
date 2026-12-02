@@ -715,11 +715,12 @@ The third-person sequence set comes from the weapon class (`tf_player_anim::ForC
 
 | Class | Hip (aim, shoot, reload) | While aiming through the scope | Reload pose |
 |---|---|---|---|
-| Rifle, MarksmanRifle, SniperRifle | `ak47` | `rifle` | yes (`PLAYER_RELOAD`, `{ref,crouch}_reload_ak47`) |
+| Rifle, SniperRifle | `ak47` | `rifle` | yes (`PLAYER_RELOAD`, `{ref,crouch}_reload_ak47`) |
+| MarksmanRifle (the AUG A2; P14x phase 2, human pick C2 of 2026-12-02) | `carbine` (the CS AUG hold) | `rifle` | yes (`{ref,crouch}_reload_carbine`, reload pose scaled to 3.3 s as before) |
 | SubmachineGun (P13b) | what the weapon deploys with (`mp5` for the MP7) | same | yes (`{ref,crouch}_reload_mp5`) |
 | Pistol, Shotgun | what the weapon deploys with (`onehanded`, `shotgun`) | same | no |
 
-"Aiming through the scope" is `CScopedWeaponContext::IsAimingScoped()` = zoomed (FOV 0 < f < 90) or the zoom resume is pending (the shouldered pose stays through the bolt cycle after a scoped shot; a reload, a holster or an unzoom returns to `ak47`). `CBasePlayer::CurrentAnimExtension()` recomputes it on every `SetAnimation` (called every frame from `PostThink`), so nothing is saved or networked; it logs `TFPANIM ext=<old>-><new> zoomed=<0|1>`. A missing sequence name is logged once (`TFPANIM missing seq=<name>`) and keeps the current sequence.
+"Aiming through the scope" is `CScopedWeaponContext::IsAimingScoped()` = zoomed (FOV 0 < f < 90) or the zoom resume is pending (the shouldered pose stays through the bolt cycle after a scoped shot; a reload, a holster or an unzoom returns to the hip hold: `ak47`, the AUG A2's `carbine`). `CBasePlayer::CurrentAnimExtension()` recomputes it on every `SetAnimation` (called every frame from `PostThink`), so nothing is saved or networked; it logs `TFPANIM ext=<old>-><new> zoomed=<0|1>`. A missing sequence name is logged once (`TFPANIM missing seq=<name>`) and keeps the current sequence.
 
 **Reload pose (P13g):** every weapon class plays its third-person reload pose, pistols and the M3 included (`ref_` / `crouch_reload_onehanded`, `_shotgun`; `HasReloadPose`). The sequence is played at `sequence seconds / reload time` so it ends when the reload ends (USP and Colt 2.0 s in 2.7 s = rate 0.7407, MP7 0.5703, P90 0.5882, AWP 1.0345 ...); the M3's pose covers start + inserts + the pump and is retimed when the pump starts early (Fire pressed, reserve gone). The pose is held until its end time (a jump no longer cuts it) and ends at once on a switch, drop, death or give. Logs: `TFPANIM reload start / retime / end why=done|cancel t=`. The player `framerate` delta uses a 1/256 step (was 1/64).
 
