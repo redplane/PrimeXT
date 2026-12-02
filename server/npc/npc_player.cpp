@@ -429,7 +429,7 @@ void CBaseNpcPlayer::Move( float flInterval )
 	const bool following = m_navFollower.Active() && m_movementGoal == MOVEGOAL_LOCATION;
 	UpdateAutoDuck();
 	BaseClass::Move( flInterval );
-	if( following && !wasFailed && HasMemory( bits_MEMORY_MOVE_FAILED ) && linkFrom >= 0 && linkTo >= 0 )
+	if( following && !wasFailed && HasMemory( bits_MEMORY_MOVE_FAILED ) && linkFrom >= 0 && linkTo >= 0 && !BodyInTheWay( m_Route[m_iRouteIndex].vecLocation ))
 	{
 		// the straight walk to the next waypoint is blocked (a wall corner the bot's steering would slide along): the link is learned, as a stuck report does (two failures block it for this
 		// ability set), and avoided by this NPC for 30 s, so the next path goes another way instead of the same link again

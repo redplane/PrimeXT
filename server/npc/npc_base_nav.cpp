@@ -86,9 +86,37 @@ BOOL CNpcBase::FRefreshRoute( void )
 	return BaseClass::FRefreshRoute();
 }
 
+// P14r fix (2026-12-02, human report): several zombies on one target bumped into the zombie that was striking, and the links into the spot were learned as
+// blocked for every NPC of that ability set (two failures); when the striker died the others had NoPath and only stood facing the target. A body in the way is
+// crowding, not a wall: nothing is learned or avoided, the walk is simply tried again.
+CBaseEntity *CNpcBase::BodyInTheWay( const Vector &toward )
+{
+	const Vector centre = GetAbsOrigin() + ( pev->mins + pev->maxs ) * 0.5f;		// a feet-origin NPC (the Black Ops) and a centred one alike
+	Vector dir = toward - centre;
+	dir.z = 0.0f;
+	const float d = dir.Length();
+	if( d < 1.0f )
+		return nullptr;
+	dir = dir * ( 1.0f / d );
+	TraceResult tr;
+	UTIL_TraceHull( centre + Vector( 0, 0, 2 ), centre + Vector( 0, 0, 2 ) + dir * fminf( d, 48.0f ), dont_ignore_monsters, ( pev->maxs.z - pev->mins.z ) <= 36.5f ? head_hull : human_hull, edict(), &tr );
+	if( !tr.pHit || ( tr.flFraction >= 1.0f && !tr.fStartSolid ))
+		return nullptr;
+	CBaseEntity *e = CBaseEntity::Instance( tr.pHit );
+	if( !e || e == this || !( e->pev->flags & ( FL_MONSTER | FL_CLIENT )) || e->pev->deadflag != DEAD_NO )
+		return nullptr;
+	return e;
+}
+
 void CNpcBase::HandleStuck( const Steer &steer )
 {
-	if( steer.blockedFrom >= 0 && steer.blockedTo >= 0 )
+	CBaseEntity *body = ( steer.blockedTo >= 0 && tf_nav_world::Graph().Valid( steer.blockedTo )) ? BodyInTheWay( tf_nav_world::ToVector( tf_nav_world::Graph().At( steer.blockedTo ).floor )) : nullptr;
+	if( body )
+	{
+		if( tf_npc_spawner::DebugLevel() >= 1 )
+			ALERT( at_console, "TFNPC crowd idx=%d link %d -> %d: %s %d in the way, not learned\n", entindex(), steer.blockedFrom, steer.blockedTo, STRING( body->pev->classname ), body->entindex());
+	}
+	else if( steer.blockedFrom >= 0 && steer.blockedTo >= 0 )
 	{
 		if( tf_nav_world::ReportStuck( m_ability, steer.blockedFrom, steer.blockedTo ))
 		{

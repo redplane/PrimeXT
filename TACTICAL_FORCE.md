@@ -997,6 +997,9 @@ CBaseMonster
   Off a crouch link (the walk to the final goal: a target in a nook only a crouched player fits in) `UpdateAutoDuck` ducks like a player when a standing-hull trace 32 u
   toward the route point is blocked and a duck-hull trace is clear (`tf_npc_player::AutoDuckStep`), and stands again once the standing hull is clear; a crouch-link duck
   is never undone there. Before (2026-12-02, human report) the zombie stopped at the nook mouth, failed the standing walk every second and never struck.
+  **Crowding is not a wall** (`CNpcBase::BodyInTheWay`, 2026-12-02, human report): a stuck walk or a failed walk to a waypoint is learned (`ReportStuck`, two failures
+  block the link for the ability set) and avoided only when no living monster or player stands in the way (a hull trace 48 u toward the next point). Before, zombies
+  queued behind the one striking learned the links into the spot as blocked, and once it died they had NoPath and only stood facing the target. `TFNPC crowd` logs a skip.
 - **Hand weapon.** `GiveHandWeapon` (the registry `playerModel`, the server's model index) supports one weapon; the zombie never holds one (its row has `holdsWeapon` false). No back weapon.
 - **Zombie.** 100 HP (`health` keyvalue), run 250 / walk 120 u/s, team 13 (`tf_team::kZombie`), faction 1 (zombies are allies of every zombie, whatever the team: `tf_npc_team::Party`; it attacks every living player and every non-zombie NPC that is
   not on its team; the Black Ops shoot it). Sight and reaction as the Black Ops (SMG style). Hit-group multipliers on the damage it takes; pain / death / idle (`brains`) / alert (`madness`) sounds.
