@@ -412,7 +412,6 @@ void TestNpcGroundDraw( void )
 	Check( Near( StepOffset( 0.0f, -16.0f, 0.05f ), -8.0f ) && Near( StepOffset( -8.0f, -16.0f, 0.05f ), -16.0f ) && Near( StepOffset( -15.0f, -16.0f, 0.05f ), -16.0f ), "TestNpcGroundDraw: StepOffset sinks at 160 u/s and never passes the target" );
 	Check( Near( StepOffset( -16.0f, 0.0f, 0.001f ), 0.0f ) && Near( StepOffset( -4.0f, -2.0f, 0.001f ), -2.0f ), "TestNpcGroundDraw: StepOffset takes a target above the current offset at once (no sinking under the floor)" );
 	Check( Near( StepOffset( -5.0f, -16.0f, 0.0f ), -5.0f ) && Near( StepOffset( -5.0f, -16.0f, -1.0f ), -5.0f ) && Near( StepOffset( -5.0f, -5.0f, 0.1f ), -5.0f ) && Near( StepOffset( nan, -5.0f, 0.0f ), 0.0f ), "TestNpcGroundDraw: StepOffset dt 0 or negative keeps, same target keeps, NaN current -> 0" );
-	Check( ShadowFloorOk( 1.0f ) && ShadowFloorOk( 0.72f ) && !ShadowFloorOk( 0.70f ) && !ShadowFloorOk( 0.0f ) && !ShadowFloorOk( -1.0f ) && !ShadowFloorOk( nan ), "TestNpcGroundDraw: ShadowFloorOk accepts a floor up to 45 degrees only" );
 }
 
 void TestNpcTypeAnimColumns( void )

@@ -1,5 +1,5 @@
 /*
-tf_npc_ground_draw.h - Tactical Force P14n: the pure rules of the draw-only NPC grounding and contact shadow
+tf_npc_ground_draw.h - Tactical Force P14n: the pure rules of the draw-only NPC grounding
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -18,7 +18,6 @@ constexpr float kSnapRate = 160.0f;		// u/s the drawn offset moves toward its ta
 constexpr float kMinGap = 0.5f;
 constexpr float kMaxZSpeed = 200.0f;		// not while falling or jumping
 constexpr float kGaitRootWeight = 1.0f;		// the root bone weight in an NPC legs layer: 1, because the root carries the HEIGHT (idle1 30, standing_mp5 26.8, the reload kneel down to 4) and 0.5 sank the reload
-constexpr float kShadowMinNormalZ = 0.7071f;	// no contact shadow on a floor steeper than 45 degrees
 
 // "models/npc/" prefix, case-insensitive; nullptr -> false
 inline bool IsNpcModel( const char *modelName )
@@ -54,5 +53,4 @@ inline float StepOffset( float current, float target, float dt )
 	return ( current - target <= step ) ? target : current - step;
 }
 
-inline bool ShadowFloorOk( float normalZ ) { return isfinite( normalZ ) && normalZ >= kShadowMinNormalZ; }
 }
