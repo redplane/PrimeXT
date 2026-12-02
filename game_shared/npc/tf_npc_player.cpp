@@ -105,6 +105,10 @@ const char *ExtensionFor( const tf_weapon_registry::WeaponEntry *e )
 	case WeaponClass::SubmachineGun: deployExt = !TF_STRICMP( e->code, "p90" ) ? "carbine" : "mp5"; break;
 	default: break;
 	}
-	return tf_player_anim::Resolve( tf_player_anim::ForClass( e->weaponClass ), false, deployExt );
+	const char *ext = tf_player_anim::Resolve( tf_player_anim::ForClass( e->weaponClass ), false, deployExt );
+#ifdef TF_DEV_TESTS
+	ext = tf_player_anim::ApplyDevHold( tf_player_anim::GetDevHold(), e->weaponId, false, ext );	// P14x
+#endif
+	return ext;
 }
 }

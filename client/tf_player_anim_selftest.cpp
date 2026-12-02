@@ -724,6 +724,42 @@ void TestBackPenetration( void )
 	Check( all, "P13j TestBackPenetration: all eight primaries, five poses, no visible penetration" );
 }
 
+// P14x: the test-build hold override (tf_dev_hold)
+void TestDevHold( void )
+{
+	DevHold row = {};
+	row.weaponId = WEAPON_AUGA2;
+	strcpy( row.hip, "carbine" );
+	Check( !strcmp( ApplyDevHold( nullptr, WEAPON_AUGA2, false, "ak47" ), "ak47" ), "ApplyDevHold: no row -> the resolved extension" );
+	Check( !strcmp( ApplyDevHold( &row, WEAPON_AWP, false, "ak47" ), "ak47" ), "ApplyDevHold: another weapon id -> the resolved extension" );
+	Check( !strcmp( ApplyDevHold( &row, WEAPON_AUGA2, false, "ak47" ), "carbine" ), "ApplyDevHold: hip override, not scoped -> carbine" );
+	Check( !strcmp( ApplyDevHold( &row, WEAPON_AUGA2, true, "rifle" ), "carbine" ), "ApplyDevHold: scoped, no scoped member -> the hip override" );
+	strcpy( row.scoped, "rifle" );
+	Check( !strcmp( ApplyDevHold( &row, WEAPON_AUGA2, true, "x" ), "rifle" ) && !strcmp( ApplyDevHold( &row, WEAPON_AUGA2, false, "x" ), "carbine" ), "ApplyDevHold: scoped member used only when scoped" );
+	row.hip[0] = 0;
+	Check( !strcmp( ApplyDevHold( &row, WEAPON_AUGA2, false, "ak47" ), "ak47" ), "ApplyDevHold: empty hip -> the resolved extension" );
+
+	SetDevHold( nullptr );
+	Check( GetDevHold() == nullptr, "SetDevHold( nullptr ): no row" );
+	State st = State();
+	CAugA2WeaponContext aug( std::make_unique<CClientWeaponLayerImpl>( st ));
+	Check( !strcmp( aug.PlayerAnimExtension( "bow" ), "ak47" ), "TestDevHold: AUG with no override -> ak47" );
+	DevHold hybrid = {};
+	hybrid.weaponId = WEAPON_AUGA2;
+	strcpy( hybrid.hip, "carbine" );
+	strcpy( hybrid.scoped, "rifle" );
+	SetDevHold( &hybrid );
+	Check( GetDevHold() && GetDevHold() != &hybrid && !strcmp( GetDevHold()->hip, "carbine" ), "SetDevHold: copies the row" );
+	Check( !strcmp( aug.PlayerAnimExtension( "bow" ), "carbine" ), "TestDevHold: AUG with the override, hip -> carbine" );
+	st.fov = 55.0f;
+	Check( aug.IsAimingScoped() && !strcmp( aug.PlayerAnimExtension( "bow" ), "rifle" ), "TestDevHold: AUG with the override, scoped -> rifle" );
+	CAWPWeaponContext awp( std::make_unique<CClientWeaponLayerImpl>( st ));
+	Check( !strcmp( awp.PlayerAnimExtension( "bow" ), "rifle" ), "TestDevHold: the AWP is not affected by the AUG override" );
+	SetDevHold( nullptr );
+	st.fov = 0.0f;
+	Check( !strcmp( aug.PlayerAnimExtension( "bow" ), "ak47" ), "TestDevHold: cleared -> ak47 again" );
+}
+
 void PlayerAnimSelfTest_f( void )
 {
 	g_passed = g_failed = g_skipped = 0;
@@ -733,6 +769,7 @@ void PlayerAnimSelfTest_f( void )
 	TestTorsoYawBlend();
 	TestScopedAim();
 	TestSubmachineGunRow();
+	TestDevHold();
 	TestModelSequences();
 	TestBackAnchor();
 	TestReloadPoseClasses();
