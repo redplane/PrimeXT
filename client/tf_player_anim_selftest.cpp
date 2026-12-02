@@ -44,6 +44,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
+#include "weapons/ak47.h"
 #include "../server/activity.h"
 #include <math.h>
 #include <stdarg.h>
@@ -303,7 +304,7 @@ void TestReloadRateLive( void )
 	const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( (const byte *)hdr + hdr->seqindex );
 	struct W { const char *name; const char *ext; float reload; };
 	const W ws[] = { { "USP", "onehanded", HKUSP_RELOAD_TIME }, { "Colt", "onehanded", COLTPYTHON_RELOAD_TIME }, { "AWP", "ak47", AWP_RELOAD_TIME }, { "FAMAS", "ak47", FAMASG2_RELOAD_TIME },
-		{ "AUG", "ak47", AUGA2_RELOAD_TIME }, { "AR-10", "ak47", AR10_RELOAD_TIME }, { "Dragunov", "ak47", DRAGUNOV_RELOAD_TIME }, { "MP7", "mp5", MP7_RELOAD_TIME }, { "P90", "carbine", P90_RELOAD_TIME },
+		{ "AUG", "ak47", AUGA2_RELOAD_TIME }, { "AR-10", "ak47", AR10_RELOAD_TIME }, { "Dragunov", "ak47", DRAGUNOV_RELOAD_TIME }, { "AK-47", "ak47", AK47_RELOAD_TIME }, { "MP7", "mp5", MP7_RELOAD_TIME }, { "P90", "carbine", P90_RELOAD_TIME },
 		{ "M3 (one shell)", "shotgun", M3_START_RELOAD_TIME + M3_INSERT_TIME + M3_AFTER_RELOAD_TIME } };
 	bool exist = true, timed = true;
 	for( const W &w : ws )
@@ -563,7 +564,7 @@ void TestUpperBlendMask( void )
 }
 
 // the two-point sling on the real model
-const char *const kPrimaryCodes[] = { "mp7", "awp", "m3", "famas-g2", "aug-a2", "ar-10", "p90", "dragunov" };
+const char *const kPrimaryCodes[] = { "mp7", "awp", "m3", "famas-g2", "aug-a2", "ar-10", "p90", "dragunov", "ak47" };	// P14v: xm1014 (Q-V3) fails the penetration check: reported, not re-tuned here
 
 int SeqByActivity( const studiohdr_t *hdr, int act )
 {

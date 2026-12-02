@@ -55,8 +55,10 @@ constexpr bool IsValidDef( const ModeDef &d )
 
 constexpr ModeDef kSemiOnly   = { kSemi, kSemi };			// all four TF weapons
 constexpr ModeDef kLegacyAuto = { kFullAuto, kFullAuto };		// a context that states nothing (the HL cycler): today's behaviour
+constexpr ModeDef kFullAutoOnly = { kFullAuto, kFullAuto };	// P14v: the AK-47 (and the MAC-10): Full-Auto only, no switch; same value as kLegacyAuto, which keeps its "context states nothing" meaning
 static_assert( IsValidDef( kSemiOnly ), "P12i A3: the default mode is in the supported mask" );
 static_assert( IsValidDef( kLegacyAuto ), "P12i A3: the default mode is in the supported mask" );
+static_assert( IsValidDef( kFullAutoOnly ), "P14v: the default mode is in the supported mask" );
 
 // A2, set path: returns the new current mode; `accepted` false (and the current mode returned unchanged) for 0, two flags, an unknown
 // flag or a flag outside the mask.

@@ -975,7 +975,7 @@ void TestNpcPlayerAnim( void )
 	// every registry row against the literal list (keeps the table in step with the DefaultDeploy extensions of the weapons)
 	struct Row { const char *code, *ext; };
 	static const Row list[] = { { "hk-usp", "onehanded" }, { "colt-python", "onehanded" }, { "glock17", "onehanded" }, { "m3", "shotgun" }, { "xm1014", "shotgun" }, { "mp7", "mp5" }, { "p90", "carbine" },
-		{ "famas-g2", "ak47" }, { "aug-a2", "ak47" }, { "ar-10", "ak47" }, { "awp", "ak47" }, { "dragunov", "ak47" } };
+		{ "famas-g2", "ak47" }, { "aug-a2", "ak47" }, { "ar-10", "ak47" }, { "awp", "ak47" }, { "dragunov", "ak47" }, { "ak47", "ak47" } };
 	bool all = true;
 	int seen = 0;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )

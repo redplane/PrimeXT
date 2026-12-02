@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
+#include "weapons/ak47.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
@@ -128,9 +129,9 @@ static void TestGetProfile( void )
 {
 	bool othersNull = true;
 	for( int i = 0; i < 32; i++ )
-		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA2 && i != WEAPON_AR10 && i != WEAPON_MP7 && i != WEAPON_P90 && i != WEAPON_DRAGUNOV && i != WEAPON_XM1014 && i != WEAPON_GLOCK17 && GetProfile( i ) != NULL )	/* P13b / P13c / P13d: ids 22, 23 and 24 are the MP7, the P90 and the Dragunov (NOT in D 8.1, flagged in the PR) */
+		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA2 && i != WEAPON_AR10 && i != WEAPON_MP7 && i != WEAPON_P90 && i != WEAPON_DRAGUNOV && i != WEAPON_XM1014 && i != WEAPON_GLOCK17 && i != WEAPON_AK47 && GetProfile( i ) != NULL )	/* P14v (approved, D 8.2 class): id 28 is the AK-47 */	/* P13b / P13c / P13d: ids 22, 23 and 24 are the MP7, the P90 and the Dragunov (NOT in D 8.1, flagged in the PR) */
 			othersNull = false;
-	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 19 (AUG A2), 20 (AR-10), 21 (M3), 22 (MP7), 23 (P90), 24 (Dragunov) and 26 (Colt Python)" );
+	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 19 (AUG A2), 20 (AR-10), 21 (M3), 22 (MP7), 23 (P90), 24 (Dragunov), 28 (AK-47) and 26 (Colt Python)" );
 	const Profile *usp = GetProfile( WEAPON_HKUSP );
 	Check( usp && usp->kind == ProfileKind::Pistol && !strcmp( usp->csName, "USP" ), "GetProfile 16 -> the USP, Pistol archetype" );
 	Check( GetProfile( -1 ) == NULL && GetProfile( MAX_WEAPONS ) == NULL, "GetProfile -1 and MAX_WEAPONS -> nullptr" );
@@ -1202,6 +1203,84 @@ static void TestP90Profile( void )
 	Check( su.minAccuracy == kDefaultMinAccuracy && su.drop == kDefaultAccuracyDrop && su.stableTime == kDefaultAccuracyStableTime && su.burstDrop == kDefaultAccuracyDrop, "P13c SustainedFor( P90 ) -> the defaults (min 70, drop 1, stable 1.5 s)" );
 }
 
+// P14v: the AK-47 profile (Rifle archetype, the CS AK-47 formula [RGD] wpn_ak47.cpp:75-100) and its 2 % sustained-fire override
+static void TestAK47Profile( void )
+{
+	const Profile *p = GetProfile( WEAPON_AK47 );
+	Check( p && p->kind == ProfileKind::Rifle && !strcmp( p->csName, "AK-47" ) && p->rifle.accRest == 0.2f && p->rifle.accBase == 0.35f && p->rifle.accDivisor == 200.0f
+		&& p->rifle.accMax == 1.25f && p->rifle.exponent == 3 && p->decayDelay == 0.4f && p->decayStep == 0.0225f && p->shotsCap == 15,
+		"P14v GetProfile 28 -> the AK-47, Rifle archetype with the CS numbers (rest 0.2, 0.35 + k^3 / 200, max 1.25, decay 0.4 s / 0.0225 s, cap 15)" );
+	if( !p )
+		return;
+	const Profile &m = *p;
+	const FireMode P = FireMode::Primary;
+	// acc = 0.2 at rest, 0.355 / 0.39 / 0.485 / 0.67 / 0.975 for 1..5 counted shots, 1.25 from the 6th; standing spread 0.0275 x acc
+	const float acc[] = { 0.2f, 0.355f, 0.39f, 0.485f, 0.67f, 0.975f, 1.25f, 1.25f };
+	State s;
+	ResetState( m, s );
+	bool ok = true;
+	for( int i = 0; i < 8; i++ )
+	{
+		if( !Near( NextSpread( m, P, s, STILL ), 0.0275f * acc[i], 0.00002f ))
+			ok = false;
+		s.shots = i + 1;
+		s.age = 0.0f;
+	}
+	Check( ok, "P14v AK-47 standing spread by shot 0..7: 0.0055 at rest, 0.0098, 0.0107, 0.0133, 0.0184, 0.0268, then 0.0344 (acc capped at 1.25)" );
+	s.shots = 15; s.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, AIR ), 0.04f + 0.4f * 1.25f ) && Near( NextSpread( m, P, s, RUN ), 0.04f + 0.07f * 1.25f ) && Near( NextSpread( m, P, s, DUCK ), 0.0275f * 1.25f ) && Near( NextSpread( m, P, s, STILL ), 0.0275f * 1.25f ),
+		"P14v AK-47 maximum: air 0.54, moving 0.1275 (at 225 u/s or more), ducking and standing 0.0344 (CS has no ducking term)" );
+	s.shots = 0; s.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, AIR ), 0.04f + 0.4f * 0.2f ) && Near( NextSpread( m, P, s, RUN ), 0.04f + 0.07f * 0.2f ), "P14v AK-47 rested: air 0.12, moving 0.054 (acc 0.2)" );
+	State k;
+	ResetState( m, k );
+	s.shots = 5; s.age = 0.4f + 0.0225f * 2.0f + 0.001f;
+	k.shots = 3; k.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, STILL ), NextSpread( m, P, k, STILL ), 1e-6f ), "P14v AK-47 decay: 5 shots, 0.4 s + two steps later -> counted as 3 shots" );
+	bool same = true;
+	for( int shots = 0; shots <= 15; shots++ )
+		for( const Movement &mv : { STILL, DUCK, RUN, AIR } )
+		{
+			State b;
+			ResetState( m, b );
+			b.shots = shots; b.age = 0.0f;
+			same = same && Near( NextSpread( m, FireMode::Secondary, b, mv ), NextSpread( m, P, b, mv ), 1e-7f );
+		}
+	Check( same, "P14v AK-47: Full-Auto (Secondary) equals Primary in every tier and at every shot count (CS has no full-auto term)" );
+}
+
+static void TestAK47Sustained( void )
+{
+	const Sustained su = SustainedFor( WEAPON_AK47 );
+	Check( Near( su.minAccuracy, 70.0f ) && Near( su.drop, 2.0f ) && Near( su.stableTime, 1.5f ) && Near( su.burstDrop, 2.0f ) && Near( su.maxSpread, kSustainedMaxSpread ), "P14v SustainedFor( AK-47 ) = { 70, 2, 1.5, burst 2 }" );
+	Check( Near( SustainedFor( WEAPON_FAMASG2 ).drop, 2.0f ) && Near( SustainedFor( WEAPON_AR10 ).drop, 5.0f ) && SustainedFor( WEAPON_P90 ).drop == kDefaultAccuracyDrop, "P14v the other overrides are untouched (FAMAS 2, AR-10 5, P90 the default 1)" );
+	State s;
+	s.accuracy = 0.0f; s.shots = 0; s.age = 0.0f; s.sustained = 100.0f;
+	float seq[16];
+	for( int i = 0; i < 16; i++ )
+	{
+		NoteSustainedShot( su, s );
+		seq[i] = s.sustained;
+	}
+	Check( Near( seq[0], 98.0f ) && Near( seq[1], 96.0f ) && Near( seq[13], 72.0f ) && Near( seq[14], 70.0f ) && Near( seq[15], 70.0f ), "P14v 16 shots from 100 %: 98, 96, ... 72, 70 after 15 shots, then the floor holds at 70" );
+	State r = s;
+	r.age = 0.0f;
+	AdvanceSustained( su, r, 1.8f, STILL );
+	Check( Near( r.sustained, 100.0f ), "P14v recovery standing still: 70 -> 100 after 0.3 s hold + 1.5 s" );
+	State k = s;
+	k.age = 0.0f;
+	AdvanceSustained( su, k, 1.5f, DUCK );
+	Check( Near( k.sustained, 100.0f ), "P14v recovery crouched: the whole range takes 1.2 s (1.2 + 0.3 hold = 1.5 s)" );
+	State h = s;
+	h.age = 0.0f;
+	AdvanceSustained( su, h, 0.9f, STILL );
+	Check( Near( h.sustained, 70.0f + 30.0f / 1.5f * 0.6f, 1e-3f ), "P14v recovery is linear: 0.6 s after the hold gives 12 points" );
+	State mv = s;
+	mv.age = 0.0f;
+	AdvanceSustained( su, mv, 3.0f, RUN );
+	Check( Near( mv.sustained, 70.0f ), "P14v recovery is paused while moving" );
+}
+
 // P13d: the Dragunov profile (Settle archetype reproducing the CS G3SG1 formula, [RGD] wpn_g3sg1.cpp:91-131, built like the AR-10) and its sustained-fire properties
 static void TestDragunovProfile( void )
 {
@@ -1600,6 +1679,8 @@ static void AccuracySelfTest_f( void )
 	TestAR10Profile();
 	TestMP7Profile();
 	TestP90Profile();
+	TestAK47Profile();	// P14v
+	TestAK47Sustained();
 	TestDragunovProfile();
 	TestDragunovSustained();
 	TestDragunovPunch();

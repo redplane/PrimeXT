@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
+#include "weapons/ak47.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
@@ -448,6 +449,32 @@ static void TestP90Crosshair( void )
 	s.movement.onGround = true; s.movement.ducking = false; s.movement.speed2D = 250.0f;
 	s.state.shots = 10;
 	Check( LocalNextSpread( s, 1.0 ) > firing, "P13c P90 crosshair: running widens it" );
+}
+
+// P14v: the AK-47 crosshair: shown while not zoomed, the Spread gap model opens on shots (from the CS AK profile) and recovers
+static void TestAK47Crosshair( void )
+{
+	VisState ok = { true, true, false, false, false, false, true, false, false };
+	Check( !tf_scope::GetScope( WEAPON_AK47 ) && ComputeVisibility( ok ) == Visibility::Dynamic, "P14v AK-47 crosshair: no scope row, not hidden -> the dynamic crosshair" );
+	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_AK47 );
+	Check( a && a->kind == tf_accuracy::ProfileKind::Rifle && a->crosshair.gap == tf_accuracy::CrosshairGap::Spread, "P14v AK-47 crosshair: a Rifle profile with the Spread gap model" );
+	if( !a )
+		return;
+	LocalAccuracySample s = Sample( WEAPON_AK47, true, 0, 0, 1.0, 0.0f );
+	s.profile = a;
+	tf_accuracy::ResetState( *a, s.state );
+	s.movement = STILL;
+	s.triggerMode = 2;
+	const float rest = LocalNextSpread( s, 1.0 );
+	s.state.shots = 3;
+	s.state.age = 0.0f;
+	const float three = LocalNextSpread( s, 1.0 );
+	s.state.shots = 10;
+	s.state.age = 0.0f;
+	const float firing = LocalNextSpread( s, 1.0 );
+	const float recovered = LocalNextSpread( s, 1.0 + 0.4 + 0.0225 * 10.0 + 0.01 );
+	Check( Near( rest, 0.0055f, 1e-5f ) && Near( firing, 0.034375f, 1e-5f ) && three > rest && firing > three, "P14v AK-47 crosshair: rest 0.0055 < three shots 0.0133 < ten shots 0.0344 (the gap grows with the counted shots)" );
+	Check( Near( recovered, 0.0055f, 1e-5f ), "P14v AK-47 crosshair: after 0.4 s + ten steps with no shot it closes to the rest value again" );
 }
 
 // P13d: the Dragunov crosshair: none while not zoomed (sniper rifle row), none zoomed (the scope overlay), a Settle profile
@@ -1031,6 +1058,7 @@ static void Crosshair_SelfTest_f( void )
 	TestAR10Crosshair();
 	TestMP7Crosshair();
 	TestP90Crosshair();
+	TestAK47Crosshair();	// P14v
 	TestDragunovCrosshair();
 	TestMovingAndFiring();
 	TestHostileValues();
