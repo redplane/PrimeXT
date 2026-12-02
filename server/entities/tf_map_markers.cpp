@@ -45,6 +45,5 @@ public:
 	}
 };
 
-LINK_ENTITY_TO_CLASS( func_bomb_target, CTFMapMarker );
-LINK_ENTITY_TO_CLASS( info_bomb_target, CTFMapMarker );
+// P15e: func_bomb_target, info_bomb_target and info_map_parameters are real classes now (server/entities/tf_bomb_target.cpp)
 LINK_ENTITY_TO_CLASS( info_tf_objective, CTFMapMarker );

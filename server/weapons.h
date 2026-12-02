@@ -264,6 +264,7 @@ public:
 	BOOL HasWeapon( CBasePlayerItem *pCheckItem );
 	BOOL HasAnyWeapon( void );	// P11d: is any weapon packed in this box?
 	bool TF_IsBomb( void ) const;	// P15d: the box holds the C4 (a dropped bomb: the team visibility rule of P15e / P15i reads this)
+	int TF_BombKind( void ) override { return TF_IsBomb() ? 1 : 0; }	// P15e: a dropped C4 (3.9)
 	BOOL PackWeapon( CBasePlayerItem *pWeapon );
 	BOOL PackAmmo( int iszName, int iCount );
 	tf_item_push::SlideState *TF_ShotPushState( void ) override { return &m_tfSlide; }	// P13o

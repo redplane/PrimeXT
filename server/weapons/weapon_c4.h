@@ -26,4 +26,5 @@ public:
 	void Spawn( void );
 	void Precache( void );
 	bool TF_IsBomb( void ) const override { return true; }
+	int TF_BombKind( void ) override { return m_pPlayer ? 0 : 1; }	// P15e: a map C4 lying in the world is a dropped bomb (3.9); one in an inventory has no presence of its own
 };

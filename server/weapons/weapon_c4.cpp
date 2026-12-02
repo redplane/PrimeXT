@@ -45,5 +45,6 @@ void CC4::Precache( void )
 	PRECACHE_MODEL( C4_V_MODEL );
 	PRECACHE_MODEL( C4_P_MODEL );
 	PRECACHE_SOUND( C4_CLICK_SOUND );	// the keypad clicks baked into the v_ model's arm sequence
-	// no event: the C4 fires no shot. The plant, beep, disarm and explode sounds and the glow sprite belong to P15e (imported with this block).
+	// no event: the C4 fires no shot. P15e: the bomb's own sounds and glow sprite are precached by the planted bomb (CPlantedC4::Precache), also at W_Precache time through the class below
+	UTIL_PrecacheOther( "tf_planted_c4" );
 }

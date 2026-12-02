@@ -47,6 +47,7 @@
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_ballistics.h"
 #include "weapons/tf_speed.h"
+#include "tf_bomb.h"
 #include "weapons/tf_scope.h"
 #include "weapons/tf_weapon_select.h"
 #include "weapons/tf_player_anim.h"
@@ -2511,8 +2512,9 @@ void CBasePlayer::PostThink()
 			penalty = pWeapon->m_pWeaponContext->GetSpeedPenalty();
 			weaponId = pWeapon->m_pWeaponContext->m_iId;
 		}
+		tf_bomb::PostThink( this );	// P15e: an arming that lost its C4 or its player ends here
 		const float maxspeed = tf_speed::EffectiveMaxSpeed( IsAlive(), ( m_afPhysicsFlags & PFLAG_OBSERVER ) != 0,
-			m_pActiveItem != NULL, penalty );
+			m_pActiveItem != NULL, penalty, tf_bomb::IsFrozen( this ));	// P15e: 1 u/s while planting or defusing
 		if ( maxspeed != pev->maxspeed )
 		{
 			g_engfuncs.pfnSetClientMaxspeed( edict(), maxspeed );
@@ -2746,6 +2748,9 @@ void CBasePlayer::Spawn( void )
 	m_afPhysicsFlags		= 0;
 	m_fLongJump		= FALSE;// no longjump module. 
 	m_iInCarState		= VEHICLE_INACTIVE;
+	m_tfPlant			= tf_bomb_rules::PlantState();	// P15e
+	m_tfBombZoneUntil	= 0.0f;
+	m_hTfBombSite		= NULL;
 
 	pev->targetname		= MAKE_STRING( "*player" );
 

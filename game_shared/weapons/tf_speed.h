@@ -34,7 +34,13 @@ float SpeedFromPenalty( float penalty );
 
 // dead or observing -> 0 (no clamp: pev->maxspeed 0 means "no limit");
 // no active weapon -> SpeedFromPenalty( 0 ); otherwise SpeedFromPenalty( weaponPenalty )
-float EffectiveMaxSpeed( bool alive, bool observing, bool hasActiveWeapon, float weaponPenalty );
+float EffectiveMaxSpeed( bool alive, bool observing, bool hasActiveWeapon, float weaponPenalty, bool frozen = false );
+
+// P15e (CS SET_CLIENT_MAXSPEED( 1 )): while a player plants or defuses the bomb the top speed is 1 u/s. The server sets it; the client prediction reads it back
+// from the server's value (a maxspeed in (0, kFrozenReadLimit] is a freeze), so both agree one command later.
+constexpr float kFrozenSpeed = 1.0f;
+constexpr float kFrozenReadLimit = 1.5f;
+bool IsFrozenSpeed( float serverMaxSpeed );	// 0 < v <= kFrozenReadLimit
 
 static_assert( kMinMaxSpeed > 0.0f && kMinMaxSpeed < kBaseMaxSpeed, "the floor is a real, slower speed" );
 }

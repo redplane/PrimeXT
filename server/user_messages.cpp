@@ -29,6 +29,9 @@ int gmsgTFTrigger = 0;
 int gmsgTeamScore = 0;
 int gmsgGameMode = 0;
 int gmsgTFMode = 0;
+int gmsgTFBarTime = 0;
+int gmsgTFBomb = 0;
+int gmsgTFBombSnd = 0;
 int gmsgMOTD = 0;
 int gmsgServerName = 0;
 int gmsgAmmoPickup = 0;
@@ -85,6 +88,9 @@ void LinkUserMessages()
 	gmsgTeamScore = REG_USER_MSG("TeamScore", -1);  // sets the score of a team on the scoreboard
 	gmsgGameMode = REG_USER_MSG("GameMode", 1);
 	gmsgTFMode = REG_USER_MSG("TFMode", 1);	// P15b: byte = tf_game_mode::Mode
+	gmsgTFBarTime = REG_USER_MSG("TFBarTime", 2);	// P15e: short seconds (0 = hide)
+	gmsgTFBomb = REG_USER_MSG("TFBomb", 4);	// P15e: byte state, short tenths since the plant, byte timer seconds
+	gmsgTFBombSnd = REG_USER_MSG("TFBombSnd", 15);	// P15e: byte sound, long x y z, byte volume, byte attenuation x 64
 	gmsgMOTD = REG_USER_MSG("MOTD", -1);
 	gmsgServerName = REG_USER_MSG("ServerName", -1);
 	gmsgAmmoPickup = REG_USER_MSG("AmmoPickup", 2);

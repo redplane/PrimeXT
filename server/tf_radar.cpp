@@ -82,7 +82,7 @@ the target's centre is inside the viewer's view cone and a clear line exists fro
 the target's eye, or to its centre if the first line is blocked
 ==================
 */
-bool CTFRadar::IsSpottedBy( CBaseEntity *viewer, CBaseEntity *target )
+static bool SpottedBy( CBaseEntity *viewer, CBaseEntity *target, int &traces )
 {
 	Vector eye = viewer->EyePosition();
 	Vector toTarget = target->Center() - eye;
@@ -98,14 +98,43 @@ bool CTFRadar::IsSpottedBy( CBaseEntity *viewer, CBaseEntity *target )
 		return false;
 
 	TraceResult tr;
-	m_iTraces++;
+	traces++;
 	UTIL_TraceLine( eye, target->EyePosition(), ignore_monsters, dont_ignore_glass, viewer->edict(), &tr );
 	if( tr.flFraction == 1.0f || tr.pHit == target->edict( ))
 		return true;
 
-	m_iTraces++;
+	traces++;
 	UTIL_TraceLine( eye, target->Center(), ignore_monsters, dont_ignore_glass, viewer->edict(), &tr );
 	return tr.flFraction == 1.0f || tr.pHit == target->edict();
+}
+
+bool CTFRadar::IsSpottedBy( CBaseEntity *viewer, CBaseEntity *target )
+{
+	return SpottedBy( viewer, target, m_iTraces );
+}
+
+// P15e: the same test for the bomb visibility rule (design 3.9), no state
+bool TFRadar_IsSpottedBy( CBaseEntity *viewer, CBaseEntity *target )
+{
+	int traces = 0;
+	return SpottedBy( viewer, target, traces );
+}
+
+// P15e: the same cone and line for a point (an item lying on the floor: its origin is on the floor surface, so the line goes to the point 4 u above it)
+bool TFRadar_IsPointSpottedBy( CBaseEntity *viewer, const Vector &point, CBaseEntity *target )
+{
+	const Vector eye = viewer->EyePosition();
+	const Vector toPoint = point - eye;
+	const float dist = toPoint.Length();
+	if( dist < 1.0f )
+		return true;
+	UTIL_MakeVectors( viewer->pev->v_angle );
+	const float cosHalf = cosf( bound( 30.0f, tf_radar_fov.value, 180.0f ) * 0.5f * (float)M_PI / 180.0f );
+	if( DotProduct( gpGlobals->v_forward, toPoint * ( 1.0f / dist )) < cosHalf )
+		return false;
+	TraceResult tr;
+	UTIL_TraceLine( eye, point, ignore_monsters, dont_ignore_glass, viewer->edict(), &tr );
+	return tr.flFraction == 1.0f || ( target && tr.pHit == target->edict());
 }
 
 void CTFRadar::SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &teammates, const std::vector<CBaseEntity *> &spotted )

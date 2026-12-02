@@ -388,6 +388,24 @@ public:
 //
 //-----------------------------------------------------
 //
+// Tactical Force P15e: the arming / defusing progress bar, the bomb state and the bomb sounds (hud_progress_bar.cpp)
+class CHudProgressBar: public CHudBase
+{
+public:
+	int Init( void );
+	int VidInit( void );
+	int Draw( float flTime );
+	int MsgFunc_TFBarTime( const char *pszName, int iSize, void *pbuf );
+	int MsgFunc_TFBomb( const char *pszName, int iSize, void *pbuf );
+	int MsgFunc_TFBombSnd( const char *pszName, int iSize, void *pbuf );
+private:
+	double m_flStart;
+	double m_flEnd;
+};
+
+//
+//-----------------------------------------------------
+//
 // Tactical Force P14e: "TEST BUILD" tag, test build only (hud_test_build_tag.cpp)
 #ifdef TF_DEV_TESTS
 class CHudTestBuildTag: public CHudBase
@@ -562,6 +580,10 @@ public:
 	bool m_zoomMode;
 	int m_iFOV;
 	int m_Teamplay;
+	int m_tfBombState;	// P15e: the TFBomb state (0 none, 1 planted, 2 defused, 3 exploded); no position (design 3.6)
+	float m_tfBombElapsed;	// seconds since the plant at m_tfBombStamp
+	int m_tfBombTimer;	// the bomb timer in seconds
+	double m_tfBombStamp;	// client time of the last TFBomb message
 	int m_tfMode;	// P15b: tf_game_mode::Mode from the TFMode message (0 = classic, also until the message arrives)
 	int m_iRes;
 	cvar_t *m_pCvarDraw;
@@ -601,6 +623,7 @@ public:
 	CHudTrain		m_Train;
 	CHudMinimap	m_Minimap;
 	CHudSpreadDebug	m_SpreadDebug;
+	CHudProgressBar	m_ProgressBar;	// P15e
 #ifdef TF_DEV_TESTS
 	CHudTestBuildTag	m_TestBuildTag;	// P14e
 #endif

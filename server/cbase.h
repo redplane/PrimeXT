@@ -370,6 +370,7 @@ public:
 	virtual int	Restore( CRestore &restore );
 	virtual int	ObjectCaps( void ) { return FCAP_ACROSS_TRANSITION; }
 	virtual int TF_OcclusionClass( void ) { return 0; }	// P13q: 0 = never culled, 1 = a player, 2 = an item lying in the world
+	virtual int TF_BombKind( void ) { return 0; }	// P15e: 0 = not a bomb, 1 = a C4 lying in the world (weaponbox / map item), 2 = the planted bomb (the team visibility rule 3.9)
 	virtual struct tf_item_push::SlideState *TF_ShotPushState( void ) { return NULL; }	// P13o: non-NULL marks an item a shot can push
 	virtual void	Activate( void ) {}
 	virtual void	OnChangeLevel( void ) {}
