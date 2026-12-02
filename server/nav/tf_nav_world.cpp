@@ -309,6 +309,46 @@ bool LinkBlockedForAny( int from, int slot )
 	return false;
 }
 
+int ForgetNear( const Vector &pos, float radius, int *nodes, int maxNodes, int &nodeCount )
+{
+	nodeCount = 0;
+	if( !g_loaded )
+		return 0;
+	const Vec3 p = V( pos );
+	const int count = g_graph.Count();
+	std::vector<uint8_t> nearMask( (size_t)count, 0 );
+	for( int i = 0; i < count; i++ )
+		if( Dist3( g_graph.At( i ).floor, p ) <= radius )
+		{
+			nearMask[i] = 1;
+			if( nodeCount < maxNodes )
+				nodes[nodeCount++] = i;
+		}
+	int cleared = 0;
+	for( auto &kv : g_learned )
+	{
+		std::vector<uint8_t> &t = kv.second;
+		for( int from = 0; from < count; from++ )
+		{
+			const Node &n = g_graph.At( from );
+			for( int s = 0; s < n.linkCount; s++ )
+			{
+				const size_t idx = (size_t)from * kMaxLinks + s;
+				if( idx >= t.size() || t[idx] == 0 )
+					continue;
+				const int to = n.links[s].to;
+				if( nearMask[from] || ( to >= 0 && to < count && nearMask[to] ))
+				{
+					if( t[idx] >= kLearnFailures )
+						cleared++;
+					t[idx] = 0;
+				}
+			}
+		}
+	}
+	return cleared;
+}
+
 int BlockedCount( tf_nav::AbilityMask m )
 {
 	const auto it = g_learned.find( m );

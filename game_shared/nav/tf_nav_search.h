@@ -33,6 +33,7 @@ public:
 	void Add( int from, int to, float until );
 	bool Blocked( int from, int to, float now ) const;
 	void Clear( void );
+	int ForgetTouching( const int *nodes, int count );	// drops every entry whose from or to is one of the nodes (an NPC died there: the spot is free); returns how many
 private:
 	struct Entry { int from, to; float until; int serial; bool used; };
 	Entry m_e[4] = {};
