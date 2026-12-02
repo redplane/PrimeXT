@@ -138,8 +138,13 @@ P10a Pistol profile `kUSP`. Every number is cited `[RGD] file:line` (ReGameDLL_C
   box holds the weapon with its loaded rounds only (P12m); the dead player's reserve is lost, the respawn gives the loadout. SP is unchanged.
 - **`tf_weapon_staytime`** (server, default 300): seconds a dropped weapon stays in MP. Clamped by `ClampStayTime`: negative and
   0 mean never expire (no think is set), above 3600 becomes 3600.
+- **Re-pick delay (P14z2):** the player who dropped a box cannot take it back for `tf_loadout::kDropRepickDelay` (1.0 s); every other
+  player can take it at once, and the dropper can once the second is over. `TF_PackWeaponInBox` stamps `CWeaponBox::m_flDropperNoTakeUntil`
+  (saved) on every box it makes, so the G drop, the give-replace swap drop and the multiplayer death drop all get it; `CWeaponBox::Touch`
+  compares the toucher with `pev->owner` through `tf_loadout::MayTakeDroppedBox`. The same code runs in single-player and multiplayer.
+  Why: a box thrown against a wall, or dropped on the spot, lands inside the dropper's hull and the touch gave the weapon straight back.
 - **Dev only (`TF_DEV_TESTS`)**: `weapon_tf_devprimary` (id 30, Primary slot, same models as the USP), server commands
-  `tf_test_tp`, `tf_test_give`, `tf_test_ammo`, `tf_test_kill`, `tf_test_drop`. None is in a release build.
+  `tf_test_tp`, `tf_test_give`, `tf_test_ammo`, `tf_test_kill`, `tf_test_drop`, `tf_test_nextweapon` and `tf_test_droprepick <client#> [setup|tobox|strip|report|touch]` (P14z2). None is in a release build.
 - Developer 2 logs: `TFDROP ...` lines (drops, box taken, slot refused, box expired).
 
 ## Bullet tracer from the muzzle (P11e)

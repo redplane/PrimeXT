@@ -65,4 +65,12 @@ bool ShouldDeployOnPickup( bool hasActiveItem, bool newCanDeploy );
 // tf_weapon_staytime: negative or NaN gives 0 (never expire), above 3600 gives 3600
 float ClampStayTime( float seconds );
 
+// P14z2: a player who drops a weapon cannot take that box back for this long (seconds). A box thrown against a wall, or dropped on the spot,
+// lands inside the dropper's hull and the touch would hand the weapon straight back. One second covers the throw (about 0.4 s of flight and
+// settling) plus a margin; others may take the box at once. Same in single-player and multiplayer.
+constexpr float kDropRepickDelay = 1.0f;
+
+// May this player take this box now? The dropper may not before untilTime (gpGlobals->time when the delay ends); everyone else always may.
+bool MayTakeDroppedBox( bool isDropper, float now, float untilTime );
+
 }

@@ -148,4 +148,9 @@ float ClampStayTime( float seconds )
 	return seconds > 3600.0f ? 3600.0f : seconds;
 }
 
+bool MayTakeDroppedBox( bool isDropper, float now, float untilTime )
+{
+	return !isDropper || now >= untilTime;
+}
+
 }

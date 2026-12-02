@@ -27,6 +27,7 @@
 #include "npc/tf_npc_spawner.h"
 #include "player.h"
 #include "weapons.h"
+#include "weapons/tf_loadout.h"
 #include "gamerules/gamerules.h"
 #include <type_traits>
 
@@ -757,6 +758,207 @@ static void Cmd_TestNextWeapon_f( void )
 
 	ALERT( at_console, "TFNEXTWEAPON %s: %s\n", rules, fails ? "FAIL" : "PASS" );
 }
+
+// P14z2: the live weaponboxes that hold a given weapon class (NULL class = every box); ppFirst gets the first match
+static int TestCountBoxes( const char *szClass, CWeaponBox **ppFirst )
+{
+	int n = 0;
+	CBaseEntity *pEnt = NULL;
+	while (( pEnt = UTIL_FindEntityByClassname( pEnt, "weaponbox" )) != NULL )
+	{
+		if ( pEnt->pev->flags & FL_KILLME )
+			continue;
+		CWeaponBox *pBox = (CWeaponBox *)pEnt;
+		bool match = ( szClass == NULL );
+		for ( int i = 0; !match && i < MAX_ITEM_TYPES; i++ )
+			for ( CBasePlayerItem *pItem = pBox->m_rgpPlayerItems[i]; pItem; pItem = pItem->m_pNext )
+				if ( FClassnameIs( pItem->pev, szClass ))
+					match = true;
+		if ( match )
+		{
+			if ( ppFirst && !n ) *ppFirst = pBox;
+			n++;
+		}
+	}
+	return n;
+}
+
+// tf_test_droprepick <client#> [setup | tobox | strip | report | touch]: P14z2 self-test, on the ACTIVE rules class (single-player or listen server).
+//  (no stage)  synchronous: AK-47 + USP, drop both in a row, put both boxes under the dropper's feet on the ground, touch them: both boxes
+//              stay, the player is empty-handed. In multiplayer a second client touches them at once and takes them.
+//  tobox       move the client onto the first weaponbox in the world (the engine touch then runs as in play)
+//  strip       take every weapon from the client (the second player of the live multiplayer run)
+//  setup       strip the client, give AK-47 + USP (the live run then uses the real `drop` command twice, a moment apart)
+//  report      log the boxes in the world and what the client carries
+//  touch       touch every box in the world as the client, now (run it after the repick delay: the dropper takes them back)
+static void Cmd_TestDropRepick_f( void )
+{
+	if ( CMD_ARGC() < 2 )
+	{
+		ALERT( at_console, "usage: tf_test_droprepick <client#> [setup|strip|report|touch]\n" );
+		return;
+	}
+	CBasePlayer *pPlayer = TestClientArg( 1 );
+	if ( !pPlayer )
+		return;
+
+	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
+	const char *stage = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "";
+
+	if ( !strcmp( stage, "setup" ))
+	{
+		for ( CBaseEntity *pLeft = UTIL_FindEntityByClassname( NULL, "weaponbox" ); pLeft; pLeft = UTIL_FindEntityByClassname( pLeft, "weaponbox" ))
+			UTIL_Remove( pLeft );
+		pPlayer->RemoveAllItems( FALSE );
+		pPlayer->GiveNamedItem( "weapon_ak47" );
+		pPlayer->GiveNamedItem( "weapon_hkusp" );
+		pPlayer->SelectItem( "weapon_ak47" );
+		ALERT( at_console, "TFDROPREPICK %s: setup, carrying AK-47 + USP\n", rules );
+		return;
+	}
+	if ( !strcmp( stage, "tobox" ))
+	{
+		CBaseEntity *pBox = UTIL_FindEntityByClassname( NULL, "weaponbox" );
+		if ( pBox )
+		{
+			pPlayer->SetAbsOrigin( pBox->GetAbsOrigin() + Vector( 0, 0, 18 ));
+			pPlayer->SetAbsVelocity( g_vecZero );
+		}
+		ALERT( at_console, "TFDROPREPICK %s: t=%.2f client %s moved onto the first box (%s)\n", rules, gpGlobals->time, CMD_ARGV( 1 ), pBox ? "found" : "no box" );
+		return;
+	}
+	if ( !strcmp( stage, "strip" ))
+	{
+		pPlayer->RemoveAllItems( FALSE );
+		ALERT( at_console, "TFDROPREPICK %s: client %s stripped\n", rules, CMD_ARGV( 1 ));
+		return;
+	}
+	if ( !strcmp( stage, "report" ))
+	{
+		ALERT( at_console, "TFDROPREPICK %s: t=%.2f boxes-in-world=%d (ak47=%d usp=%d) carrying ak47=%d usp=%d in-hand=%s\n", rules, gpGlobals->time,
+			TestCountBoxes( NULL, NULL ), TestCountBoxes( "weapon_ak47", NULL ), TestCountBoxes( "weapon_hkusp", NULL ),
+			pPlayer->HasNamedPlayerItem( "weapon_ak47" ) ? 1 : 0, pPlayer->HasNamedPlayerItem( "weapon_hkusp" ) ? 1 : 0,
+			pPlayer->m_pActiveItem ? STRING( pPlayer->m_pActiveItem->pev->classname ) : "nothing" );
+		for ( CBaseEntity *pBx = UTIL_FindEntityByClassname( NULL, "weaponbox" ); pBx; pBx = UTIL_FindEntityByClassname( pBx, "weaponbox" ))
+			ALERT( at_console, "TFDROPREPICK   box at (%.0f %.0f %.0f) dist %.0f onground=%d\n", pBx->GetAbsOrigin().x, pBx->GetAbsOrigin().y, pBx->GetAbsOrigin().z,
+				( pBx->GetAbsOrigin() - pPlayer->GetAbsOrigin() ).Length(), ( pBx->pev->flags & FL_ONGROUND ) ? 1 : 0 );
+		return;
+	}
+	if ( !strcmp( stage, "touch" ))
+	{
+		CBaseEntity *pEnt = NULL;
+		while (( pEnt = UTIL_FindEntityByClassname( pEnt, "weaponbox" )) != NULL )
+		{
+			if ( pEnt->pev->flags & FL_KILLME )
+				continue;
+			pEnt->pev->flags |= FL_ONGROUND;
+			pEnt->Touch( pPlayer );
+		}
+		ALERT( at_console, "TFDROPREPICK %s: t=%.2f touched every box, boxes-in-world=%d carrying ak47=%d usp=%d\n", rules, gpGlobals->time,
+			TestCountBoxes( NULL, NULL ), pPlayer->HasNamedPlayerItem( "weapon_ak47" ) ? 1 : 0, pPlayer->HasNamedPlayerItem( "weapon_hkusp" ) ? 1 : 0 );
+		return;
+	}
+
+	int fails = 0;
+	auto check = [&]( bool ok, const char *what )
+	{
+		ALERT( at_console, "TFDROPREPICK %s: %s %s\n", rules, ok ? "ok  " : "FAIL", what );
+		if ( !ok ) fails++;
+	};
+
+	// clear earlier boxes so the counts are this test's
+	CBaseEntity *pOld = NULL;
+	while (( pOld = UTIL_FindEntityByClassname( pOld, "weaponbox" )) != NULL )
+		UTIL_Remove( pOld );
+
+	pPlayer->RemoveAllItems( FALSE );
+	pPlayer->GiveNamedItem( "weapon_ak47" );
+	pPlayer->GiveNamedItem( "weapon_hkusp" );
+	pPlayer->SelectItem( "weapon_ak47" );
+	pPlayer->DropPlayerItem( "weapon_ak47" );
+	pPlayer->DropPlayerItem( "weapon_hkusp" );
+	CWeaponBox *pAk = NULL, *pUsp = NULL;
+	check( TestCountBoxes( "weapon_ak47", &pAk ) == 1 && TestCountBoxes( "weapon_hkusp", &pUsp ) == 1, "two drops in a row made two boxes" );
+	check( pPlayer->m_pActiveItem == NULL, "player is empty-handed after the two drops" );
+	if ( !pAk || !pUsp )
+	{
+		ALERT( at_console, "TFDROPREPICK %s: FAIL\n", rules );
+		return;
+	}
+
+	// the case that broke: both boxes at the dropper's feet, on the ground, touched at once
+	CWeaponBox *boxes[2] = { pAk, pUsp };
+	for ( CWeaponBox *pBox : boxes )
+	{
+		pBox->SetAbsOrigin( pPlayer->GetAbsOrigin() );
+		pBox->SetAbsVelocity( g_vecZero );
+		pBox->pev->flags |= FL_ONGROUND;
+		( (CBaseEntity *)pBox )->Touch( pPlayer );
+	}
+	check( TestCountBoxes( "weapon_ak47", NULL ) == 1 && TestCountBoxes( "weapon_hkusp", NULL ) == 1, "dropper touching both boxes: both stay on the ground" );
+	check( !pPlayer->HasNamedPlayerItem( "weapon_ak47" ) && !pPlayer->HasNamedPlayerItem( "weapon_hkusp" ) && pPlayer->m_pActiveItem == NULL, "dropper is still empty-handed" );
+
+	// the pure rule: the dropper waits until the delay ends, everyone else never waits
+	check( !tf_loadout::MayTakeDroppedBox( true, 10.0f, 11.0f ) && tf_loadout::MayTakeDroppedBox( true, 11.0f, 11.0f ) && tf_loadout::MayTakeDroppedBox( true, 12.0f, 11.0f ), "MayTakeDroppedBox: the dropper waits for the delay, then may" );
+	check( tf_loadout::MayTakeDroppedBox( false, 10.0f, 11.0f ), "MayTakeDroppedBox: another player may at once" );
+
+	// after the delay the dropper takes both boxes back (the delay is made over here; the live run waits it out in real time)
+	for ( CWeaponBox *pBox : boxes )
+	{
+		pBox->m_flDropperNoTakeUntil = gpGlobals->time;
+		( (CBaseEntity *)pBox )->Touch( pPlayer );
+	}
+	check( pPlayer->HasNamedPlayerItem( "weapon_ak47" ) && pPlayer->HasNamedPlayerItem( "weapon_hkusp" ) && TestCountBoxes( NULL, NULL ) == 0, "after the delay the dropper picks both boxes up again" );
+
+	// drop both again for the other-player check
+	pPlayer->SelectItem( "weapon_ak47" );
+	pPlayer->DropPlayerItem( "weapon_ak47" );
+	pPlayer->DropPlayerItem( "weapon_hkusp" );
+	pAk = pUsp = NULL;
+	check( TestCountBoxes( "weapon_ak47", &pAk ) == 1 && TestCountBoxes( "weapon_hkusp", &pUsp ) == 1 && pPlayer->m_pActiveItem == NULL, "dropped both again, empty-handed" );
+	if ( !pAk || !pUsp )
+	{
+		ALERT( at_console, "TFDROPREPICK %s: FAIL\n", rules );
+		return;
+	}
+	boxes[0] = pAk;
+	boxes[1] = pUsp;
+	for ( CWeaponBox *pBox : boxes )
+	{
+		pBox->SetAbsOrigin( pPlayer->GetAbsOrigin() );
+		pBox->SetAbsVelocity( g_vecZero );
+		pBox->pev->flags |= FL_ONGROUND;
+	}
+
+	// another player takes them at once (multiplayer only: single-player has one player)
+	CBasePlayer *pOther = NULL;
+	for ( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *pCand = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if ( pCand && pCand != pPlayer && pCand->IsAlive() )
+		{
+			pOther = pCand;
+			break;
+		}
+	}
+	if ( pOther )
+	{
+		pOther->RemoveAllItems( FALSE );
+		for ( CWeaponBox *pBox : boxes )
+			( (CBaseEntity *)pBox )->Touch( pOther );
+		check( pOther->HasNamedPlayerItem( "weapon_ak47" ) && pOther->HasNamedPlayerItem( "weapon_hkusp" ), "another player picks both boxes up at once" );
+		check( TestCountBoxes( NULL, NULL ) == 0, "both boxes are gone after the other player took them" );
+		pOther->RemoveAllItems( FALSE );
+	}
+	else
+		ALERT( at_console, "TFDROPREPICK %s: skip another-player pickup (only one player in this game)\n", rules );
+
+	// leave no test boxes in the world
+	for ( CBaseEntity *pLeft = UTIL_FindEntityByClassname( NULL, "weaponbox" ); pLeft; pLeft = UTIL_FindEntityByClassname( pLeft, "weaponbox" ))
+		UTIL_Remove( pLeft );
+
+	ALERT( at_console, "TFDROPREPICK %s: %s\n", rules, fails ? "FAIL" : "PASS" );
+}
 #endif // TF_DEV_TESTS
 
 void GameDLLInit( void )
@@ -781,6 +983,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_kill", Cmd_TestKill_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_drop", Cmd_TestDrop_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_nextweapon", Cmd_TestNextWeapon_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_droprepick", Cmd_TestDropRepick_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_health", Cmd_TestHealth_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_hurt", Cmd_TestHurt_f );
 #endif

@@ -1042,6 +1042,7 @@ BEGIN_DATADESC( CWeaponBox )
 	DEFINE_ARRAY( m_rgiszAmmo, FIELD_STRING, MAX_AMMO_SLOTS ),
 	DEFINE_ARRAY( m_rgpPlayerItems, FIELD_CLASSPTR, MAX_ITEM_TYPES ),
 	DEFINE_FIELD( m_cAmmoTypes, FIELD_INTEGER ),
+	DEFINE_FIELD( m_flDropperNoTakeUntil, FIELD_TIME ),
 	DEFINE_FUNCTION( Kill ),
 END_DATADESC()
 
@@ -1160,6 +1161,18 @@ void CWeaponBox::Touch( CBaseEntity *pOther )
 	if ( !pOther->IsAlive() )
 	{
 		// no dead guys.
+		return;
+	}
+
+	// P14z2: the player who dropped this box cannot take it back for tf_loadout::kDropRepickDelay (a box that lands in the dropper's hull would
+	// be handed straight back). Everyone else can take it at once. The same in single-player and multiplayer.
+	if ( !tf_loadout::MayTakeDroppedBox( pOther->edict() == pev->owner, gpGlobals->time, m_flDropperNoTakeUntil ))
+	{
+		if ( !m_bDropperRefusedLogged )
+		{
+			m_bDropperRefusedLogged = true;
+			ALERT( at_aiconsole, "TFDROP box refused: the dropper %s cannot take it back for %.2f s more\n", STRING( pOther->pev->netname ), m_flDropperNoTakeUntil - gpGlobals->time );
+		}
 		return;
 	}
 
@@ -1596,6 +1609,7 @@ CWeaponBox *TF_PackWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, co
 	if ( !pWeaponBox->SetModelOfContents() )
 		return NULL;	// P11l: a box without a weapon model is removed (never happens for a TF weapon)
 	pWeaponBox->SetAbsVelocity( velocity );
+	pWeaponBox->m_flDropperNoTakeUntil = gpGlobals->time + tf_loadout::kDropRepickDelay;	// P14z2: every drop path ends here (G, give-replace, death drop)
 
 	if ( g_pGameRules->IsMultiplayer() )
 	{
