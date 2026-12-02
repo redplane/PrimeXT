@@ -213,6 +213,14 @@ void TestRelationship( void )
 	Check( !tf_teams::SameTeam( Team::Unassigned, Team::Unassigned ) && !tf_teams::SameTeam( Team::Unassigned, Team::Rebel ) && !tf_teams::SameTeam( Team::SpecialForce, Team::Unassigned ), "SameTeam: Unassigned is never a teammate" );
 }
 
+// P15d: only a Rebel carries the C4 (CBombDefuseMode::CanHavePlayerItem reads this)
+void TestC4Carry( void )
+{
+	using tf_teams::Team;
+	Check( tf_teams::CanCarryC4( Team::Rebel ), "CanCarryC4: a Rebel carries the C4" );
+	Check( !tf_teams::CanCarryC4( Team::SpecialForce ) && !tf_teams::CanCarryC4( Team::Unassigned ) && !tf_teams::CanCarryC4( (Team)7 ), "CanCarryC4: Special Force, an unassigned player and a bad value do not" );
+}
+
 void TestFriendlyFirePolicy( void )
 {
 	using tf_teams::Team;
@@ -289,6 +297,7 @@ void TestModeSelfTest_f( void )
 	TestJoinArg();
 	TestRelationship();
 	TestFriendlyFirePolicy();
+	TestC4Carry();	// P15d
 	TestPlayerCorrectionParse();
 	gEngfuncs.Con_Printf( "tf_mode_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }

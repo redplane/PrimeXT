@@ -32,6 +32,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/glock17.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
+#include "weapons/c4.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
@@ -217,7 +218,7 @@ void TestModeTable( void )
 		else
 			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
-	Check( rowsOk && tf_weapon_registry::Count() == 14, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (14 rows)" );	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
+	Check( rowsOk && tf_weapon_registry::Count() == 15, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (15 rows)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
 	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 2 && autoRows == 2, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (the FAMAS, AUG, MP7 and P90 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
@@ -2182,7 +2183,7 @@ void TestLastShotRegistry( void )
 {
 	const struct { int id; int expect; const char *what; } rows[] = {
 		{ WEAPON_HKUSP, 4, "HK USP" }, { WEAPON_COLTPYTHON, 3, "Colt Python" }, { WEAPON_AWP, -1, "AWP" }, { WEAPON_M3, -1, "M3" }, { WEAPON_FAMASG2, -1, "FAMAS G2" },
-		{ WEAPON_AUGA2, -1, "AUG A2" }, { WEAPON_AR10, -1, "AR-10" }, { WEAPON_MP7, -1, "MP7" }, { WEAPON_P90, -1, "P90" }, { WEAPON_DRAGUNOV, -1, "Dragunov" }, { WEAPON_XM1014, -1, "XM1014" }, { WEAPON_GLOCK17, 6, "Glock 17" }, { WEAPON_AK47, -1, "AK-47" }, { WEAPON_MAC10, -1, "MAC-10" },
+		{ WEAPON_AUGA2, -1, "AUG A2" }, { WEAPON_AR10, -1, "AR-10" }, { WEAPON_MP7, -1, "MP7" }, { WEAPON_P90, -1, "P90" }, { WEAPON_DRAGUNOV, -1, "Dragunov" }, { WEAPON_XM1014, -1, "XM1014" }, { WEAPON_GLOCK17, 6, "Glock 17" }, { WEAPON_AK47, -1, "AK-47" }, { WEAPON_MAC10, -1, "MAC-10" }, { WEAPON_C4, -1, "C4" },
 	};
 	bool ok = true;
 	for( const auto &r : rows )
@@ -2193,7 +2194,7 @@ void TestLastShotRegistry( void )
 			gEngfuncs.Con_Printf( "  last-shot registry mismatch: %s\n", r.what );
 		ok = ok && good;
 	}
-	Check( ok && tf_weapon_registry::Count() == 14, "last shot registry: USP 4 (shoot_empty), Colt 3 (shoot_empty), Glock 17 6 (Fire_Empty), the other eleven -1 (no last-shot sequence)" );
+	Check( ok && tf_weapon_registry::Count() == 15, "last shot registry: USP 4 (shoot_empty), Colt 3 (shoot_empty), Glock 17 6 (Fire_Empty), the other twelve (the C4 included) -1 (no last-shot sequence)" );
 	Check( HKUSP_LAST_SHOT_ANIM == HKUSP_SHOOT_EMPTY && COLTPYTHON_LAST_SHOT_ANIM == COLTPYTHON_SHOOT_EMPTY, "last shot registry: the USP and Colt constants are their existing shoot_empty enum values" );
 	{
 		State st = State();

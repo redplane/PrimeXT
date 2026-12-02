@@ -30,6 +30,9 @@
 #include "weapons/tf_loadout.h"
 #include "gamerules/gamerules.h"
 #include "gamerules/tf_mode.h"
+#include "weapons/tf_map_filter.h"
+#include "weapons/tf_ground_weapon.h"
+#include "weapons/c4.h"
 #include <type_traits>
 
 cvar_t	displaysoundlist = {"displaysoundlist","0"};
@@ -651,6 +654,48 @@ static void Cmd_TestBombSites_f( void )
 	ALERT( at_console, "%d %d %d\n", counts[0], counts[1], counts[2] );
 }
 
+// tf_test_c4: P15d dev helper. Checks the C4 entity: it is an item lying in the world for the anti-wallhack culling (P13q), a bomb for the
+// team visibility rule (P15e / P15i), a weaponbox holding it is a bomb, the map filter names it, and a named map weapon_c4 is removed.
+static void Cmd_TestC4_f( void )
+{
+	int fails = 0;
+	auto check = [&]( bool ok, const char *what ) { ALERT( at_console, "TFC4TEST %s %s\n", ok ? "ok  " : "FAIL", what ); if ( !ok ) fails++; };
+	CBaseEntity *pEnt = CBaseEntity::Create( (char *)"weapon_c4", Vector( 0, 0, 0 ), g_vecZero, NULL );
+	CBasePlayerItem *pItem = pEnt ? dynamic_cast<CBasePlayerItem *>( pEnt ) : NULL;
+	check( pItem != NULL, "weapon_c4 is created and is a CBasePlayerItem" );
+	if ( pItem )
+	{
+		check( pItem->TF_OcclusionClass() == TF_OCCLUSION_ITEM, "an unnamed C4 lying in the world is an occlusion item (culled by line of sight)" );
+		check( pItem->TF_IsBomb(), "the C4 is a bomb (TF_IsBomb)" );
+		check( pItem->iWeaponID() == WEAPON_C4 && pItem->iItemSlot() == 5, "id 32, item slot 5" );
+		check( pItem->pev->iuser2 == tf_ground_weapon::MakeTag( WEAPON_C4 ) && tf_ground_weapon::TagWeaponId( pItem->pev->iuser2 ) == WEAPON_C4, "the floor tag carries id 32" );
+		check( pItem->pev->modelindex != 0 && !strcmp( STRING( pItem->pev->model ), C4_P_MODEL ), "the C4 lying in the world shows the p_ model (no w_ model)" );
+		CBaseEntity *pBoxEnt = CBaseEntity::Create( (char *)"weaponbox", Vector( 0, 0, 0 ), g_vecZero, NULL );
+		CWeaponBox *pBox = pBoxEnt ? dynamic_cast<CWeaponBox *>( pBoxEnt ) : NULL;
+		check( pBox != NULL, "a weaponbox is created" );
+		if ( pBox )
+		{
+			check( !pBox->TF_IsBomb(), "an empty weaponbox is not a bomb" );
+			pBox->PackWeapon( pItem );
+			check( pBox->TF_IsBomb(), "a weaponbox holding the C4 is a bomb" );
+			check( pBox->TF_OcclusionClass() == TF_OCCLUSION_ITEM, "the weaponbox is an occlusion item" );
+			UTIL_Remove( pBox );
+		}
+		else
+			UTIL_Remove( pItem );
+	}
+	check( tf_map_filter::ShouldRemove( "weapon_c4", false, true ) && !tf_map_filter::ShouldRemove( "weapon_c4", true, true ), "the map filter removes a map weapon_c4 outside bomb defuse and keeps it in bomb defuse" );
+	check( !tf_map_filter::ShouldRemove( "weapon_c4", false, false ), "a run-time weapon_c4 (give c4) is never filtered" );
+	CBaseEntity *pNamed2 = CreateEntityByName( "weapon_c4" );
+	if ( pNamed2 )
+	{
+		pNamed2->pev->targetname = ALLOC_STRING( "tf_test_c4_named" );
+		DispatchSpawn( pNamed2->edict());
+		check(( pNamed2->pev->flags & FL_KILLME ) != 0, "a named map weapon_c4 is removed at spawn (pre-planted bombs are not supported)" );
+	}
+	ALERT( at_console, "TFC4TEST %s (%d failure(s))\n", fails ? "FAIL" : "PASS", fails );
+}
+
 // P11d dev helpers (TF_DEV_TESTS only): act on another client so a two-player test can be scripted from the host
 static CBasePlayer *TestClientArg( int argIndex )
 {
@@ -998,6 +1043,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_usermsg", Cmd_TestUserMsg_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_tp", Cmd_TestTeleport_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_bombsites", Cmd_TestBombSites_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_c4", Cmd_TestC4_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_give", Cmd_TestGive_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_ammo", Cmd_TestAmmo_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_kill", Cmd_TestKill_f );

@@ -26,4 +26,5 @@ bool FromJoinArg( const char *arg, Team &out, bool &autoPick );	// "0" auto, "1"
 bool SameTeam( Team a, Team b );	// false when either is Unassigned
 // Q-C3: may `attacker` hurt `victim`? Teammates only with friendly fire; self, world (selfOrWorld) and unassigned players always.
 bool CanDamage( Team attacker, Team victim, bool friendlyFire, bool selfOrWorld );
+bool CanCarryC4( Team t );	// P15d: only a Rebel carries the C4 in bomb defuse (CS: a CT never picks up the bomb); Special Force and Unassigned: false
 }

@@ -46,6 +46,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ar10.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
+#include "weapons/c4.h"
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
 #include "npc/tf_npc_player.h"
@@ -378,6 +379,8 @@ void TestModelSequences( void )
 	Check( AllExist( hdr, all3, 3, mp5set, 1 ), "terror.mdl (P13b): {ref,crouch} x {aim,shoot,reload} x mp5 all exist" );
 	const char *const carbineset[] = { "carbine" };
 	Check( AllExist( hdr, all3, 3, carbineset, 1 ), "terror.mdl (P13c): {ref,crouch} x {aim,shoot,reload} x carbine all exist" );
+	const char *const c4set[] = { "c4" };
+	Check( AllExist( hdr, two, 2, c4set, 1 ), "terror.mdl (P15d): {ref,crouch} x {aim,shoot} x c4 all exist (the C4 hold; it never reloads)" );
 	bool blends = true;
 	for( int s = 0; s < 2; s++ )
 		for( int a = 0; a < 2; a++ )
@@ -911,9 +914,10 @@ void TestHoldExtRegistry( void )
 	CDragunovWeaponContext dr( L() );
 	CAK47WeaponContext ak( L() );
 	CMac10WeaponContext mac( L() );
+	CC4WeaponContext c4( L() );	// P15d
 	struct Row { CBaseWeaponContext *w; const char *constant; };
 	const Row rows[] = { { &usp, HKUSP_HOLD_EXT }, { &colt, COLTPYTHON_HOLD_EXT }, { &glock, GLOCK17_HOLD_EXT }, { &awp, AWP_HOLD_EXT }, { &m3, M3_HOLD_EXT }, { &xm, XM1014_HOLD_EXT }, { &famas, FAMASG2_HOLD_EXT },
-		{ &aug, AUGA2_HOLD_EXT }, { &ar, AR10_HOLD_EXT }, { &mp7, MP7_HOLD_EXT }, { &p90, P90_HOLD_EXT }, { &dr, DRAGUNOV_HOLD_EXT }, { &ak, AK47_HOLD_EXT }, { &mac, MAC10_HOLD_EXT } };
+		{ &aug, AUGA2_HOLD_EXT }, { &ar, AR10_HOLD_EXT }, { &mp7, MP7_HOLD_EXT }, { &p90, P90_HOLD_EXT }, { &dr, DRAGUNOV_HOLD_EXT }, { &ak, AK47_HOLD_EXT }, { &mac, MAC10_HOLD_EXT }, { &c4, C4_HOLD_EXT } };
 	Check( (int)( sizeof( rows ) / sizeof( rows[0] )) == tf_weapon_registry::Count(), "P14w TestHoldExtRegistry: one context per registry weapon (a new weapon must be added here)" );
 	bool nonEmpty = true, same = true, npc = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
@@ -967,6 +971,8 @@ void TestHoldSetsInstalled( void )
 		for( const char *stance : { "ref", "crouch" } )
 			for( const char *kind : { "aim", "shoot", "reload" } )
 			{
+				if( !strcmp( kind, "reload" ) && tf_weapon_registry::At( i ).weaponClass == tf_weapon_registry::WeaponClass::Equipment )
+					continue;	// P15d: the C4 has no reload (terror.mdl has ref_reload_c4 only)
 				char name[64];
 				snprintf( name, sizeof( name ), "%s_%s_%s", stance, kind, ext );
 				if( FindSeq( hdr, name ) < 0 ) { all = false; gEngfuncs.Con_Printf( "  missing %s (weapon %s)\n", name, tf_weapon_registry::At( i ).code ); }
