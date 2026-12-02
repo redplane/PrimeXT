@@ -66,24 +66,6 @@ BOOL CHalfLifeRules::IsCoOp( void )
 
 //=========================================================
 //=========================================================
-BOOL CHalfLifeRules::FShouldSwitchWeapon( CBasePlayer *pPlayer, CBasePlayerItem *pWeapon )
-{
-	// P12m (human 2026-11-29): picking a weapon up never switches away from the weapon in hand (tf_loadout)
-	const bool bDeploy = tf_loadout::ShouldDeployOnPickup( pPlayer->m_pActiveItem != NULL, pWeapon->CanDeploy() ? true : false );
-	if ( !bDeploy && pPlayer->m_pActiveItem )
-		ALERT( at_aiconsole, "TFPICKUP %s added, still holding %s (no auto-switch)\n", STRING( pWeapon->pev->classname ), STRING( pPlayer->m_pActiveItem->pev->classname ));
-	return bDeploy ? TRUE : FALSE;
-}
-
-//=========================================================
-//=========================================================
-BOOL CHalfLifeRules :: GetNextBestWeapon( CBasePlayer *pPlayer, CBasePlayerItem *pCurrentWeapon )
-{
-	return FALSE;
-}
-
-//=========================================================
-//=========================================================
 BOOL CHalfLifeRules :: ClientConnected( edict_t *pEntity, const char *pszName, const char *pszAddress, char szRejectReason[ 128 ] )
 {
 	return TRUE;
