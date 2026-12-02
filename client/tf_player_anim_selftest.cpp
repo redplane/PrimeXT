@@ -45,6 +45,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
 #include "weapons/ak47.h"
+#include "weapons/mac10.h"
+#include "weapons/xm1014.h"
+#include "weapons/glock17.h"
+#include "npc/tf_npc_player.h"
 #include "../server/activity.h"
 #include <math.h>
 #include <stdarg.h>
@@ -304,7 +308,7 @@ void TestReloadRateLive( void )
 	const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( (const byte *)hdr + hdr->seqindex );
 	struct W { const char *name; const char *ext; float reload; };
 	const W ws[] = { { "USP", "onehanded", HKUSP_RELOAD_TIME }, { "Colt", "onehanded", COLTPYTHON_RELOAD_TIME }, { "AWP", "ak47", AWP_RELOAD_TIME }, { "FAMAS", "ak47", FAMASG2_RELOAD_TIME },
-		{ "AUG", "ak47", AUGA2_RELOAD_TIME }, { "AR-10", "ak47", AR10_RELOAD_TIME }, { "Dragunov", "ak47", DRAGUNOV_RELOAD_TIME }, { "AK-47", "ak47", AK47_RELOAD_TIME }, { "MP7", "mp5", MP7_RELOAD_TIME }, { "P90", "carbine", P90_RELOAD_TIME },
+		{ "AUG", "ak47", AUGA2_RELOAD_TIME }, { "AR-10", "ak47", AR10_RELOAD_TIME }, { "Dragunov", "ak47", DRAGUNOV_RELOAD_TIME }, { "AK-47", "ak47", AK47_RELOAD_TIME }, { "MAC-10", "onehanded", MAC10_RELOAD_TIME }, { "MP7", "mp5", MP7_RELOAD_TIME }, { "P90", "carbine", P90_RELOAD_TIME },
 		{ "M3 (one shell)", "shotgun", M3_START_RELOAD_TIME + M3_INSERT_TIME + M3_AFTER_RELOAD_TIME } };
 	bool exist = true, timed = true;
 	for( const W &w : ws )
@@ -564,7 +568,7 @@ void TestUpperBlendMask( void )
 }
 
 // the two-point sling on the real model
-const char *const kPrimaryCodes[] = { "mp7", "awp", "m3", "famas-g2", "aug-a2", "ar-10", "p90", "dragunov", "ak47" };	// P14v: xm1014 (Q-V3) fails the penetration check: reported, not re-tuned here
+const char *const kPrimaryCodes[] = { "mp7", "awp", "m3", "famas-g2", "aug-a2", "ar-10", "p90", "dragunov", "ak47", "mac10" };	// P14v: xm1014 (Q-V3) fails the penetration check: reported, not re-tuned here
 
 int SeqByActivity( const studiohdr_t *hdr, int act )
 {
@@ -761,6 +765,92 @@ void TestDevHold( void )
 	Check( !strcmp( aug.PlayerAnimExtension( "bow" ), "ak47" ), "TestDevHold: cleared -> ak47 again" );
 }
 
+// P14w: every registry row carries the hold extension its weapon's Deploy passes (<W>_HOLD_EXT), and the NPC rule reads it
+void TestHoldExtRegistry( void )
+{
+	State st = State();
+	auto L = [&st]() { return std::make_unique<CClientWeaponLayerImpl>( st ); };
+	CHKUSPWeaponContext usp( L() );
+	CColtPythonWeaponContext colt( L() );
+	CGlock17WeaponContext glock( L() );
+	CAWPWeaponContext awp( L() );
+	CM3WeaponContext m3( L() );
+	CXM1014WeaponContext xm( L() );
+	CFamasG2WeaponContext famas( L() );
+	CAugA2WeaponContext aug( L() );
+	CAR10WeaponContext ar( L() );
+	CMP7WeaponContext mp7( L() );
+	CP90WeaponContext p90( L() );
+	CDragunovWeaponContext dr( L() );
+	CAK47WeaponContext ak( L() );
+	CMac10WeaponContext mac( L() );
+	struct Row { CBaseWeaponContext *w; const char *constant; };
+	const Row rows[] = { { &usp, HKUSP_HOLD_EXT }, { &colt, COLTPYTHON_HOLD_EXT }, { &glock, GLOCK17_HOLD_EXT }, { &awp, AWP_HOLD_EXT }, { &m3, M3_HOLD_EXT }, { &xm, XM1014_HOLD_EXT }, { &famas, FAMASG2_HOLD_EXT },
+		{ &aug, AUGA2_HOLD_EXT }, { &ar, AR10_HOLD_EXT }, { &mp7, MP7_HOLD_EXT }, { &p90, P90_HOLD_EXT }, { &dr, DRAGUNOV_HOLD_EXT }, { &ak, AK47_HOLD_EXT }, { &mac, MAC10_HOLD_EXT } };
+	Check( (int)( sizeof( rows ) / sizeof( rows[0] )) == tf_weapon_registry::Count(), "P14w TestHoldExtRegistry: one context per registry weapon (a new weapon must be added here)" );
+	bool nonEmpty = true, same = true, npc = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		nonEmpty = nonEmpty && e.holdExt && *e.holdExt;
+		bool found = false;
+		for( const Row &r : rows )
+			if( r.w->m_iId == e.weaponId )
+			{
+				found = true;
+				const bool ok = e.holdExt && !strcmp( e.holdExt, r.constant );
+				if( !ok ) gEngfuncs.Con_Printf( "  holdExt mismatch %s: %s (the weapon's constant %s)\n", e.code, e.holdExt ? e.holdExt : "(null)", r.constant );
+				same = same && ok;
+				// the player's resolved extension (what its Deploy ext resolves to) equals the NPC's: one source for both
+				const char *player = r.w->PlayerAnimExtension( r.constant ), *npcExt = tf_npc_player::ExtensionFor( &e );
+				const bool eq = player && npcExt && !strcmp( player, npcExt );
+				if( !eq ) gEngfuncs.Con_Printf( "  player/NPC hold differ %s: %s / %s\n", e.code, player ? player : "(null)", npcExt ? npcExt : "(null)" );
+				npc = npc && eq;
+				const char *want = tf_player_anim::Resolve( tf_player_anim::ForClass( e.weaponClass ), false, e.holdExt );
+				npc = npc && npcExt && !strcmp( npcExt, want );
+			}
+		same = same && found;
+	}
+	Check( nonEmpty, "P14w TestHoldExtRegistry: every registry row has a non-empty holdExt" );
+	Check( same, "P14w TestHoldExtRegistry: every row's holdExt equals the <W>_HOLD_EXT constant its weapon's Deploy passes" );
+	Check( npc, "P14w TestHoldExtRegistry: ExtensionFor( row ) = Resolve( ForClass( class ), false, holdExt ) = the player's resolved extension, for every row" );
+	const tf_weapon_registry::WeaponEntry *m = tf_weapon_registry::FindByCode( "mac10" );
+	Check( m && !strcmp( m->holdExt, "onehanded" ) && !strcmp( tf_npc_player::ExtensionFor( m ), "onehanded" ) && !strcmp( mac.PlayerAnimExtension( MAC10_HOLD_EXT ), "onehanded" ), "P14w the MAC-10 holds onehanded (player and NPC)" );
+	const tf_weapon_registry::WeaponEntry *mp = tf_weapon_registry::FindByCode( "mp7" );
+	Check( mp && !strcmp( mp->holdExt, "mp5" ) && !strcmp( tf_npc_player::ExtensionFor( mp ), "mp5" ), "P14w the MP7 keeps the MP5 hold" );
+}
+
+// P14w: terror.mdl (when installed) has the six sequences of every hold extension the registry names; the MAC-10's onehanded reload pair is equal in frames (the P13h stance swap)
+void TestHoldSetsInstalled( void )
+{
+	int len = 0;
+	byte *file = gEngfuncs.COM_LoadFile( kPlayerModelPath, 5, &len );
+	if( !file )
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP TestHoldSetsInstalled: %s is not installed (run scripts\\import-dev-assets.bat)\n", kPlayerModelPath );
+		return;
+	}
+	const studiohdr_t *hdr = (const studiohdr_t *)file;
+	const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( (const byte *)hdr + hdr->seqindex );
+	bool all = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const char *ext = tf_weapon_registry::At( i ).holdExt;
+		for( const char *stance : { "ref", "crouch" } )
+			for( const char *kind : { "aim", "shoot", "reload" } )
+			{
+				char name[64];
+				snprintf( name, sizeof( name ), "%s_%s_%s", stance, kind, ext );
+				if( FindSeq( hdr, name ) < 0 ) { all = false; gEngfuncs.Con_Printf( "  missing %s (weapon %s)\n", name, tf_weapon_registry::At( i ).code ); }
+			}
+	}
+	Check( all, "P14w terror.mdl: for every holdExt of the registry, {ref,crouch}_{aim,shoot,reload}_<ext> all exist" );
+	const int a = FindSeq( hdr, "ref_reload_onehanded" ), b = FindSeq( hdr, "crouch_reload_onehanded" );
+	Check( a >= 0 && b >= 0 && seq[a].numframes == seq[b].numframes, "P14w terror.mdl: the onehanded reload pair has equal frame counts" );
+	gEngfuncs.COM_FreeFile( file );
+}
+
 void PlayerAnimSelfTest_f( void )
 {
 	g_passed = g_failed = g_skipped = 0;
@@ -771,6 +861,8 @@ void PlayerAnimSelfTest_f( void )
 	TestScopedAim();
 	TestSubmachineGunRow();
 	TestDevHold();
+	TestHoldExtRegistry();	// P14w
+	TestHoldSetsInstalled();
 	TestModelSequences();
 	TestBackAnchor();
 	TestReloadPoseClasses();

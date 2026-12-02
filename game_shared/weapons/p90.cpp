@@ -76,7 +76,7 @@ const char *CP90WeaponContext::EmptySound() const
 bool CP90WeaponContext::Deploy()
 {
 	// the CS P90 uses the "carbine" player animation set (terror.mdl has ref/crouch_{aim,shoot,reload}_carbine); the SubmachineGun class resolves to this extension
-	if( !DefaultDeploy( TF_WEAPON_MODEL( P90_CODE, "v" ), P90_P_MODEL, P90_DRAW, "carbine" ))
+	if( !DefaultDeploy( TF_WEAPON_MODEL( P90_CODE, "v" ), P90_P_MODEL, P90_DRAW, P90_HOLD_EXT ))
 		return false;
 
 	// CS DefaultDeploy: next attack +0.75 s, idle +1.5 s. [RGD] weapons.cpp:1509-1510

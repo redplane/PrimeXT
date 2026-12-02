@@ -60,7 +60,7 @@ const char *CM3WeaponContext::EmptySound() const
 
 bool CM3WeaponContext::Deploy()
 {
-	if( !DefaultDeploy( TF_WEAPON_MODEL( M3_CODE, "v" ), M3_P_MODEL, M3_DRAW, "shotgun" ))
+	if( !DefaultDeploy( TF_WEAPON_MODEL( M3_CODE, "v" ), M3_P_MODEL, M3_DRAW, M3_HOLD_EXT ))
 		return false;
 
 	m_fInSpecialReload = tf_shotgun_reload::kIdle;

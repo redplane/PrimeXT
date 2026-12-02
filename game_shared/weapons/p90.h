@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define WEAPON_P90		23	// the lowest free id >= 16 after the MP7 (22); CS 30 is the dev primary
 #define P90_CODE		"p90"
 #define P90_P_MODEL	TF_WEAPON_MODEL( P90_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
+#define P90_HOLD_EXT	"carbine"	// P14w: the third-person hold extension, the one source of this weapon's Deploy and its tf_weapon_registry row
 #define P90_CLASSNAME		weapon_p90
 #define P90_MAX_CLIP		50	// [RGD] weapontype.h:213
 #define P90_DEFAULT_GIVE	50	// [RGD] weapontype.h:185

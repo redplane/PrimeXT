@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define WEAPON_XM1014			25	// the lowest free id in [16, 32) after the Dragunov's 24 (CS 12 is in the HL range TF never reuses); m_iId is 5 bits in delta.lst
 #define XM1014_CODE			"xm1014"
 #define XM1014_P_MODEL	TF_WEAPON_MODEL( XM1014_CODE, "p" )	// the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry, ground)
+#define XM1014_HOLD_EXT	"shotgun"	// P14w: the third-person hold extension, the one source of this weapon's Deploy and its tf_weapon_registry row
 #define XM1014_CLASSNAME		weapon_xm1014
 #define XM1014_MAX_CLIP			7	// [RGD] weapontype.h:193
 #define XM1014_DEFAULT_GIVE		7	// [RGD] weapontype.h:161 (plus XM1014_DEFAULT_CARRY reserve)

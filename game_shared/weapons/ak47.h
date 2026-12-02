@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define WEAPON_AK47		28	// lowest free id in [16, 32) after the Glock 17 (27); with the MAC-10 (29) the 5-bit m_iId is full (31 is HL's WEAPON_SUIT)
 #define AK47_CODE		"ak47"
 #define AK47_P_MODEL		TF_WEAPON_MODEL( AK47_CODE, "p" )	// the one source of the p_ model (Precache, Spawn, Deploy, PlayerWeaponModel, registry, ground)
+#define AK47_HOLD_EXT	"ak47"	// P14w: the third-person hold extension, the one source of this weapon's Deploy and its tf_weapon_registry row
 #define AK47_CLASSNAME		weapon_ak47
 #define AK47_MAX_CLIP		30	// [RGD] weapontype.h:212
 #define AK47_DEFAULT_GIVE	30	// [RGD] weapontype.h:183

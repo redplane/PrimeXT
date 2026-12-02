@@ -88,7 +88,7 @@ const char *CAugA2WeaponContext::EmptySound() const
 bool CAugA2WeaponContext::Deploy()
 {
 	// the CS AUG uses the "carbine" player animation set, which HL's player.mdl lacks: "mp5" is HL's rifle set
-	if( !DefaultDeploy( TF_WEAPON_MODEL( AUGA2_CODE, "v" ), AUGA2_P_MODEL, AUGA2_DRAW, "ak47" ))
+	if( !DefaultDeploy( TF_WEAPON_MODEL( AUGA2_CODE, "v" ), AUGA2_P_MODEL, AUGA2_DRAW, AUGA2_HOLD_EXT ))
 		return false;
 
 	ScopedDeploy();	// Holster left the FOV at 0: nothing to resume

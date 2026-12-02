@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
 #include "weapons/ak47.h"
+#include "weapons/mac10.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
@@ -129,9 +130,9 @@ static void TestGetProfile( void )
 {
 	bool othersNull = true;
 	for( int i = 0; i < 32; i++ )
-		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA2 && i != WEAPON_AR10 && i != WEAPON_MP7 && i != WEAPON_P90 && i != WEAPON_DRAGUNOV && i != WEAPON_XM1014 && i != WEAPON_GLOCK17 && i != WEAPON_AK47 && GetProfile( i ) != NULL )	/* P14v (approved, D 8.2 class): id 28 is the AK-47 */	/* P13b / P13c / P13d: ids 22, 23 and 24 are the MP7, the P90 and the Dragunov (NOT in D 8.1, flagged in the PR) */
+		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA2 && i != WEAPON_AR10 && i != WEAPON_MP7 && i != WEAPON_P90 && i != WEAPON_DRAGUNOV && i != WEAPON_XM1014 && i != WEAPON_GLOCK17 && i != WEAPON_AK47 && i != WEAPON_MAC10 && GetProfile( i ) != NULL )	/* P14w (approved, D 8.2 class): id 29 is the MAC-10 */	/* P14v (approved, D 8.2 class): id 28 is the AK-47 */	/* P13b / P13c / P13d: ids 22, 23 and 24 are the MP7, the P90 and the Dragunov (NOT in D 8.1, flagged in the PR) */
 			othersNull = false;
-	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 19 (AUG A2), 20 (AR-10), 21 (M3), 22 (MP7), 23 (P90), 24 (Dragunov), 28 (AK-47) and 26 (Colt Python)" );
+	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 19 (AUG A2), 20 (AR-10), 21 (M3), 22 (MP7), 23 (P90), 24 (Dragunov), 28 (AK-47), 29 (MAC-10) and 26 (Colt Python)" );
 	const Profile *usp = GetProfile( WEAPON_HKUSP );
 	Check( usp && usp->kind == ProfileKind::Pistol && !strcmp( usp->csName, "USP" ), "GetProfile 16 -> the USP, Pistol archetype" );
 	Check( GetProfile( -1 ) == NULL && GetProfile( MAX_WEAPONS ) == NULL, "GetProfile -1 and MAX_WEAPONS -> nullptr" );
@@ -1249,6 +1250,57 @@ static void TestAK47Profile( void )
 	Check( same, "P14v AK-47: Full-Auto (Secondary) equals Primary in every tier and at every shot count (CS has no full-auto term)" );
 }
 
+// P14w: the MAC-10 profile (Rifle archetype with no offsets, the CS MAC-10 formula [RGD] wpn_mac10.cpp:67-90) and its default sustained fire
+static void TestMac10Profile( void )
+{
+	const Profile *p = GetProfile( WEAPON_MAC10 );
+	Check( p && p->kind == ProfileKind::Rifle && !strcmp( p->csName, "MAC-10" ) && p->rifle.accRest == 0.15f && p->rifle.accBase == 0.6f && p->rifle.accDivisor == 200.0f
+		&& p->rifle.accMax == 1.65f && p->rifle.exponent == 3 && p->decayDelay == 0.4f && p->decayStep == 0.0225f && p->shotsCap == 15,
+		"P14w GetProfile 29 -> the MAC-10, Rifle archetype with the CS numbers (rest 0.15, 0.6 + k^3 / 200, max 1.65, decay 0.4 s / 0.0225 s, cap 15)" );
+	if( !p )
+		return;
+	const Profile &m = *p;
+	const FireMode P = FireMode::Primary;
+	// acc = 0.15 at rest, 0.605 / 0.64 / 0.735 / 0.92 / 1.225 for 1..5 counted shots, 1.65 from the 6th; standing spread 0.03 x acc
+	const float acc[] = { 0.15f, 0.605f, 0.64f, 0.735f, 0.92f, 1.225f, 1.65f, 1.65f };
+	State s;
+	ResetState( m, s );
+	bool ok = true;
+	for( int i = 0; i < 8; i++ )
+	{
+		if( !Near( NextSpread( m, P, s, STILL ), 0.03f * acc[i], 0.00002f ))
+			ok = false;
+		s.shots = i + 1;
+		s.age = 0.0f;
+	}
+	Check( ok, "P14w MAC-10 standing spread by shot 0..7: 0.0045 at rest, 0.018, 0.0192, 0.022, 0.0276, 0.0368, then 0.0495 (acc capped at 1.65)" );
+	s.shots = 15; s.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, AIR ), 0.375f * 1.65f ) && Near( NextSpread( m, P, s, RUN ), 0.03f * 1.65f ) && Near( NextSpread( m, P, s, DUCK ), 0.03f * 1.65f ) && Near( NextSpread( m, P, s, STILL ), 0.03f * 1.65f ),
+		"P14w MAC-10 maximum: air 0.619, moving, ducking and standing all 0.0495 (CS has no moving or ducking term)" );
+	s.shots = 3; s.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, STILL ), NextSpread( m, P, s, RUN ), 1e-7f ) && Near( NextSpread( m, P, s, STILL ), NextSpread( m, P, s, DUCK ), 1e-7f ), "P14w MAC-10: standing = ducking = moving at any shot count" );
+	s.shots = 0; s.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, AIR ), 0.375f * 0.15f ), "P14w MAC-10 rested in the air: 0.375 x 0.15" );
+	State k;
+	ResetState( m, k );
+	s.shots = 5; s.age = 0.4f + 0.0225f * 2.0f + 0.001f;
+	k.shots = 3; k.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, STILL ), NextSpread( m, P, k, STILL ), 1e-6f ), "P14w MAC-10 decay: 5 shots, 0.4 s + two steps later -> counted as 3 shots" );
+	bool same = true;
+	for( int shots = 0; shots <= 15; shots++ )
+		for( const Movement &mv : { STILL, DUCK, RUN, AIR } )
+		{
+			State b;
+			ResetState( m, b );
+			b.shots = shots; b.age = 0.0f;
+			same = same && Near( NextSpread( m, FireMode::Secondary, b, mv ), NextSpread( m, P, b, mv ), 1e-7f );
+		}
+	Check( same, "P14w MAC-10: Full-Auto (Secondary) equals Primary in every tier and at every shot count" );
+	const Sustained su = SustainedFor( WEAPON_MAC10 );
+	Check( Near( su.minAccuracy, kDefaultMinAccuracy ) && Near( su.drop, kDefaultAccuracyDrop ) && Near( su.stableTime, kDefaultAccuracyStableTime ) && Near( su.burstDrop, kDefaultAccuracyDrop ) && Near( su.maxSpread, kSustainedMaxSpread ),
+		"P14w SustainedFor( MAC-10 ) = the defaults { 70, 1, 1.5 }" );
+}
+
 static void TestAK47Sustained( void )
 {
 	const Sustained su = SustainedFor( WEAPON_AK47 );
@@ -1680,6 +1732,7 @@ static void AccuracySelfTest_f( void )
 	TestMP7Profile();
 	TestP90Profile();
 	TestAK47Profile();	// P14v
+	TestMac10Profile();	// P14w
 	TestAK47Sustained();
 	TestDragunovProfile();
 	TestDragunovSustained();

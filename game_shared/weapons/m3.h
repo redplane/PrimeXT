@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define WEAPON_M3			21	// [RGD] weapontype.h:54 (TF reuses the CS id, as the USP 16, the AWP 18 and the Colt 26)
 #define M3_CODE				"m3"
 #define M3_P_MODEL	TF_WEAPON_MODEL( M3_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
+#define M3_HOLD_EXT	"shotgun"	// P14w: the third-person hold extension, the one source of this weapon's Deploy and its tf_weapon_registry row
 #define M3_CLASSNAME			weapon_m3
 #define M3_MAX_CLIP			8	// [RGD] weapontype.h:206
 #define M3_DEFAULT_GIVE			8	// [RGD] weapontype.h:176 (P12m: plus M3_DEFAULT_CARRY reserve)

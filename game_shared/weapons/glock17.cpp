@@ -58,7 +58,7 @@ const char *CGlock17WeaponContext::EmptySound() const
 
 bool CGlock17WeaponContext::Deploy()
 {
-	if( !DefaultDeploy( TF_WEAPON_MODEL( GLOCK17_CODE, "v" ), GLOCK17_P_MODEL, GLOCK17_DRAW, "onehanded" ))
+	if( !DefaultDeploy( TF_WEAPON_MODEL( GLOCK17_CODE, "v" ), GLOCK17_P_MODEL, GLOCK17_DRAW, GLOCK17_HOLD_EXT ))
 		return false;
 
 	// CS DefaultDeploy: next attack +0.75 s, idle +1.5 s. [RGD] weapons.cpp:1509-1510

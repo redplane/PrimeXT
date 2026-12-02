@@ -77,7 +77,7 @@ const char *CAK47WeaponContext::EmptySound() const
 bool CAK47WeaponContext::Deploy()
 {
 	// the CS AK-47 uses the "ak47" player animation set (terror.mdl has ref/crouch_{aim,shoot,reload}_ak47); the Rifle class resolves to this extension
-	if( !DefaultDeploy( TF_WEAPON_MODEL( AK47_CODE, "v" ), AK47_P_MODEL, AK47_DRAW, "ak47" ))
+	if( !DefaultDeploy( TF_WEAPON_MODEL( AK47_CODE, "v" ), AK47_P_MODEL, AK47_DRAW, AK47_HOLD_EXT ))
 		return false;
 
 	// CS DefaultDeploy: next attack +0.75 s, idle +1.5 s. [RGD] weapons.cpp:1509-1510

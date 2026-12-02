@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define WEAPON_MP7		22	// lowest free id >= 16 (16-21, 26 and 30 are taken; m_iId is 5 bits in delta.lst)
 #define MP7_CODE		"mp7"
 #define MP7_P_MODEL	TF_WEAPON_MODEL( MP7_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
+#define MP7_HOLD_EXT	"mp5"	// P14w: the third-person hold extension, the one source of this weapon's Deploy and its tf_weapon_registry row
 #define MP7_CLASSNAME		weapon_mp7
 #define MP7_MAX_CLIP		30	// [RGD] weapontype.h:204
 #define MP7_DEFAULT_GIVE	30	// [RGD] weapontype.h:174

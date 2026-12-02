@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define GLOCK17_CODE		"glock17"
 #define GLOCK17_CLASSNAME	weapon_glock17
 #define GLOCK17_P_MODEL		TF_WEAPON_MODEL( GLOCK17_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
+#define GLOCK17_HOLD_EXT	"onehanded"	// P14w: the third-person hold extension, the one source of this weapon's Deploy and its tf_weapon_registry row
 #define GLOCK17_MAX_CLIP	17	// [human] 2026-12-01 (CS Glock 18: 20, weapontype.h:191)
 #define GLOCK17_CHAMBER		true	// [human] 2026-12-01: a reload with a round loaded gives 17 + 1 (as the USP)
 #define GLOCK17_EJECTS_SHELLS	true

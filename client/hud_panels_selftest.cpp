@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ar10.h"
 #include "weapons/xm1014.h"
 #include "weapons/ak47.h"
+#include "weapons/mac10.h"
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
@@ -819,6 +820,24 @@ static void TestWeaponSlotTableAK47( void )
 	memcpy( &gWR, saved, sizeof( gWR ));
 }
 
+// P14w: the MAC-10 sits at Primary position 11, after the AK-47 (10)
+static void TestWeaponSlotTableMac10( void )
+{
+	Check( MAX_WEAPON_POSITIONS >= 12, "weapon table P14w: room for position 11 (the MAC-10)" );
+	static byte saved[sizeof( WeaponsResource )];
+	memcpy( saved, &gWR, sizeof( gWR ));
+	gWR.Reset();
+	WEAPON ak = MakeHudWeapon( WEAPON_AK47, 0, 10, "weapon_ak47" );
+	WEAPON mac = MakeHudWeapon( WEAPON_MAC10, 0, 11, "weapon_mac10" );
+	gWR.PickupWeapon( &ak );
+	gWR.PickupWeapon( &mac );
+	Check( gWR.GetWeaponSlot( 0, 10 ) == &ak && gWR.GetWeaponSlot( 0, 11 ) == &mac, "weapon table: AK-47 (10) and MAC-10 (11) are both registered in the primary slot" );
+	Check( gWR.GetNextActivePos( 0, 10 ) == &mac && gWR.GetNextActivePos( 0, 11 ) == NULL, "weapon table: GetNextActivePos( 0, 10 ) is the MAC-10, nothing after it" );
+	const ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_MAC10];
+	Check( ii.iId != WEAPON_MAC10 || ( ii.iSlot == 0 && ii.iPosition == 11 && ii.iPosition < MAX_WEAPON_POSITIONS ), "weapon table: the MAC-10's ItemInfo ( when the client knows it ) is slot 0, position 11 and fits the table" );
+	memcpy( &gWR, saved, sizeof( gWR ));
+}
+
 void TF_HudPanelsSelfTest( int &passed, int &failed )
 {
 	s_passed = s_failed = 0;
@@ -840,6 +859,7 @@ void TF_HudPanelsSelfTest( int &passed, int &failed )
 	TestWeaponNames();
 	TestWeaponSlotTable();	// P12t
 	TestWeaponSlotTableAK47();	// P14v
+	TestWeaponSlotTableMac10();	// P14w
 	passed += s_passed;
 	failed += s_failed;
 }

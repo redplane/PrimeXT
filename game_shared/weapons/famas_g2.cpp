@@ -76,7 +76,7 @@ const char *CFamasG2WeaponContext::EmptySound() const
 bool CFamasG2WeaponContext::Deploy()
 {
 	// the CS FAMAS uses the "carbine" player animation set, which HL's player.mdl lacks: "mp5" is HL's rifle set
-	if( !DefaultDeploy( TF_WEAPON_MODEL( FAMASG2_CODE, "v" ), FAMASG2_P_MODEL, FAMASG2_DRAW, "ak47" ))
+	if( !DefaultDeploy( TF_WEAPON_MODEL( FAMASG2_CODE, "v" ), FAMASG2_P_MODEL, FAMASG2_DRAW, FAMASG2_HOLD_EXT ))
 		return false;
 
 	// CS DefaultDeploy: next attack +0.75 s, idle +1.5 s. [RGD] weapons.cpp:1509-1510

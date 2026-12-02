@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define WEAPON_FAMASG2		17	// lowest free id >= 16 (CS 15 is in the HL range TF never reuses; m_iId is 5 bits in delta.lst)
 #define FAMASG2_CODE		"famas-g2"
 #define FAMASG2_P_MODEL	TF_WEAPON_MODEL( FAMASG2_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
+#define FAMASG2_HOLD_EXT	"ak47"	// P14w: the third-person hold extension, the one source of this weapon's Deploy and its tf_weapon_registry row
 #define FAMASG2_CLASSNAME	weapon_famasg2
 #define FAMASG2_MAX_CLIP	30	// [human] 2026-11-29: 30 rounds (CS has 25, [RGD] weapontype.h:201)
 #define FAMASG2_DEFAULT_GIVE	30	// [human] 2026-11-29: a new FAMAS comes with a full 30 round magazine (CS 25, [RGD] weapontype.h:171)
