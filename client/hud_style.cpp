@@ -80,13 +80,17 @@ RowSpan Row( int row, int height, int radius, int alpha )
 	return s;
 }
 
+float GradientGrey( float t )
+{
+	if( !( t > 0.0f )) t = 0.0f;	// also NaN
+	if( t > 1.0f ) t = 1.0f;
+	return (float)kTopGrey + (float)( kBottomGrey - kTopGrey ) * t;
+}
+
 int RowGrey( int row, int height )
 {
 	if( height <= 0 ) return kTopGrey;
-	float t = ( (float)row + 0.5f ) / (float)height;
-	if( t < 0.0f ) t = 0.0f;
-	if( t > 1.0f ) t = 1.0f;
-	int g = RoundI( (float)kTopGrey + (float)( kBottomGrey - kTopGrey ) * t );
+	int g = RoundI( GradientGrey(( (float)row + 0.5f ) / (float)height ));
 	if( g > kTopGrey ) g = kTopGrey;
 	if( g < kBottomGrey ) g = kBottomGrey;
 	return g;

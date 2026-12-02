@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "hud_style.h"
 #include <limits>
+#include <math.h>
 #include <stdlib.h>
 
 using namespace hud_style;
@@ -120,6 +121,31 @@ static void TestGrey( void )
 	Check( g1 >= kBottomGrey && g1 <= kTopGrey, "RowGrey height 1 in range" );
 }
 
+// P14s: the shared gradient used by the panels and the radar border
+static void TestGradientGrey( void )
+{
+	auto Close = []( float a, float b ) { return a - b < 0.001f && b - a < 0.001f; };
+	Check( Close( GradientGrey( 0.0f ), 96.0f ) && Close( GradientGrey( 1.0f ), 32.0f ) && Close( GradientGrey( 0.5f ), 64.0f ), "GradientGrey 0 -> 96, 1 -> 32, 0.5 -> 64" );
+	Check( Close( GradientGrey( -1.0f ), 96.0f ) && Close( GradientGrey( 2.0f ), 32.0f ), "GradientGrey clamps t to [0, 1]" );
+	bool mono = true;
+	for( int i = 1; i <= 100; i++ )
+		mono = mono && GradientGrey( i / 100.0f ) <= GradientGrey(( i - 1 ) / 100.0f );
+	Check( mono, "GradientGrey monotonic non-increasing over 101 samples" );
+	const int heights[5] = { 1, 2, 40, 108, 1080 };
+	bool parity = true;
+	for( int k = 0; k < 5; k++ )
+	{
+		const int h = heights[k];
+		for( int r = 0; r < h; r++ )
+		{
+			int g = (int)floorf( GradientGrey(( r + 0.5f ) / h ) + 0.5f );
+			g = g > kTopGrey ? kTopGrey : ( g < kBottomGrey ? kBottomGrey : g );
+			parity = parity && RowGrey( r, h ) == g;
+		}
+	}
+	Check( parity, "RowGrey == clamp( round( GradientGrey )) for heights 1, 2, 40, 108, 1080" );
+}
+
 static void HudSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -131,6 +157,7 @@ static void HudSelfTest_f( void )
 	TestBoxAround();
 	TestRow();
 	TestGrey();
+	TestGradientGrey();
 	TF_HudPanelsSelfTest( g_passed, g_failed );	// P12f: replaces TestHealth and TestAmmo (A9)
 	gEngfuncs.Con_Printf( "tf_hud_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }

@@ -42,6 +42,7 @@ A circular, rotating HUD minimap in the top-left corner, generated automatically
 - **HUD** (`client/hud_minimap.cpp`): a TriAPI textured fan (the rim vertices carry the UV rotation), rim,
   player arrow, view cone, teammate dots, spotted enemy diamonds, A/B objective badges, markers
   pinned to the rim when out of range. There is no text label under the disc. (P12b, 2026-11-29: no compass letters on the rim.)
+- **Radar look (P14s, 2026-12-02).** The disc has an opaque background (`MinimapMath::kRadarBgR/G/B` = 10/15/23, alpha 255) under the map picture, so nothing behind the HUD shows through; `tf_minimap_alpha` only fades the map image over it. The rim is one opaque ring, `BorderWidth( screenH )` px wide (10 px at 1080 lines, scaled with the screen height, never under 4 px; 8 px at 1600x900), drawn from 1 px inside the map disc outwards (the radar grows outward by the border width and keeps its 16 px margin), anti-aliased, coloured per vertex with the HP/Ammo panel gradient: grey 96 at the top of the ring to grey 32 at the bottom (`hud_style::GradientGrey`, also used by `hud_style::RowGrey`; the ring is opaque, the panels stay at 60 %). No rim ticks. Layout and style are the pure functions `MinimapMath::Diameter/BorderWidth/Layout/BorderGreyAt`. Both builds log `TFMINIMAP style diameter=... border=... ringInner=... ringOuter=... centre=... bg=r,g,b screen=WxH` when the layout changes.
 - **Markers** (`client/minimap_markers.{h,cpp}`): objectives (`func_bomb_target`, `info_bomb_target`,
   `info_tf_objective`, key `label`) are read from the BSP entity lump on the client.
 - **Radar** (`server/tf_radar.{h,cpp}`): user message `TFRadar` (unreliable, `tf_radar_hz` per second):
@@ -54,7 +55,7 @@ A circular, rotating HUD minimap in the top-left corner, generated automatically
   `tf_minimap_debug` (1 logs, 2 shows the unsliced pass). Server: `tf_radar`, `tf_radar_hz`, `tf_radar_fov`.
   Commands: `tf_minimap_rebake`, `tf_minimap_dump` (writes `minimap_dump/<map>_full.tga` and the current slice).
 - `gl_renderer 0` hands rendering to the engine: the minimap is hidden (one `Minimap: disabled` log line).
-- With `TF_DEV_TESTS`: `tf_minimap_selftest` (client) and `tf_test_radar <client#> <teammate_far|enemy|oversize|truncated|clear>`.
+- With `TF_DEV_TESTS`: `tf_dev_radar_border <px>` (0 = the constant rule) and `tf_dev_radar_bg "<r> <g> <b>"` (empty = the constant) tune the radar border width and background colour live (P14s), `tf_minimap_selftest` (client) and `tf_test_radar <client#> <teammate_far|enemy|oversize|truncated|clear>`.
 
 ## Half-Life weapons removed (P11a)
 

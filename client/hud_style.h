@@ -42,6 +42,10 @@ Rect BoxAround( const Rect &content, int screenW, int screenH );
 struct RowSpan { int inset; int edgeAlpha; };
 RowSpan Row( int row, int height, int radius, int alpha );
 int RowGrey( int row, int height );
+
+// P14s: the HUD gradient grey at t = 0 (top) .. 1 (bottom), clamped, unrounded: kTopGrey + ( kBottomGrey - kTopGrey ) * t.
+// Shared by the HP/Ammo panels (RowGrey) and the radar border (MinimapMath::BorderGreyAt).
+float GradientGrey( float t );
 }
 
 
