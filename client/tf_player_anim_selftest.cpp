@@ -85,7 +85,7 @@ const AnimSet *SetOfId( int id )
 void TestClassRows( void )
 {
 	Check( IsSet( ForClass( WeaponClass::Rifle ), "ak47", "rifle", true ), "ForClass( Rifle ) = { ak47, rifle, reload }" );
-	Check( IsSet( ForClass( WeaponClass::MarksmanRifle ), "ak47", "rifle", true ), "ForClass( MarksmanRifle ) = { ak47, rifle, reload }" );
+	Check( IsSet( ForClass( WeaponClass::MarksmanRifle ), "carbine", "rifle", true ), "ForClass( MarksmanRifle ) = { carbine, rifle, reload } (P14x phase 2)" );
 	Check( IsSet( ForClass( WeaponClass::SniperRifle ), "ak47", "rifle", true ), "ForClass( SniperRifle ) = { ak47, rifle, reload }" );
 	Check( ForClass( WeaponClass::Pistol ) == nullptr && ForClass( WeaponClass::Shotgun ) == nullptr, "ForClass( Pistol ) and ( Shotgun ) = nullptr (they keep onehanded / shotgun)" );
 	Check( ForClass( (WeaponClass)99 ) == nullptr, "ForClass( out of range ) = nullptr" );
@@ -141,13 +141,13 @@ void TestTorsoYawBlend( void )
 	Check( TorsoYawBlend( nan ) == 128, "TorsoYawBlend( NaN ) = 128" );
 }
 
-template<class T> void CheckScoped( const char *name, int weaponId, float zoomFov )
+template<class T> void CheckScoped( const char *name, int weaponId, float zoomFov, const char *hip = "ak47" )
 {
 	State st = State();
 	T w( std::make_unique<CClientWeaponLayerImpl>( st ));
 	char msg[160];
-	snprintf( msg, sizeof( msg ), "%s: FOV 0, no resume -> not aiming scoped, ak47 (deploy ext 'bow' ignored)", name );
-	Check( w.m_iId == weaponId && !w.IsAimingScoped() && !strcmp( w.PlayerAnimExtension( "bow" ), "ak47" ), msg );
+	snprintf( msg, sizeof( msg ), "%s: FOV 0, no resume -> not aiming scoped, %s (deploy ext 'bow' ignored)", name, hip );
+	Check( w.m_iId == weaponId && !w.IsAimingScoped() && !strcmp( w.PlayerAnimExtension( "bow" ), hip ), msg );
 	st.fov = zoomFov;
 	snprintf( msg, sizeof( msg ), "%s: zoomed (FOV %.0f) -> aiming scoped, rifle", name, zoomFov );
 	Check( w.IsAimingScoped() && !strcmp( w.PlayerAnimExtension( "bow" ), "rifle" ), msg );
@@ -157,15 +157,15 @@ template<class T> void CheckScoped( const char *name, int weaponId, float zoomFo
 	Check( w.IsAimingScoped() && !strcmp( w.PlayerAnimExtension( "mp5" ), "rifle" ), msg );
 	st.fov = zoomFov;
 	w.Holster();
-	snprintf( msg, sizeof( msg ), "%s: Holster() -> FOV 0, resume 0, not aiming scoped, ak47", name );
-	Check( !w.IsAimingScoped() && st.fov == 0.0f && !strcmp( w.PlayerAnimExtension( "mp5" ), "ak47" ), msg );
+	snprintf( msg, sizeof( msg ), "%s: Holster() -> FOV 0, resume 0, not aiming scoped, %s", name, hip );
+	Check( !w.IsAimingScoped() && st.fov == 0.0f && !strcmp( w.PlayerAnimExtension( "mp5" ), hip ), msg );
 }
 
 void TestScopedAim( void )
 {
 	CheckScoped<CAWPWeaponContext>( "AWP", WEAPON_AWP, 40.0f );
 	CheckScoped<CAR10WeaponContext>( "AR-10", WEAPON_AR10, 55.0f );
-	CheckScoped<CAugA2WeaponContext>( "AUG", WEAPON_AUGA2, 55.0f );
+	CheckScoped<CAugA2WeaponContext>( "AUG", WEAPON_AUGA2, 55.0f, "carbine" );
 	{
 		State st = State();
 		st.fov = 40.0f;
@@ -308,7 +308,7 @@ void TestReloadRateLive( void )
 	const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( (const byte *)hdr + hdr->seqindex );
 	struct W { const char *name; const char *ext; float reload; };
 	const W ws[] = { { "USP", "onehanded", HKUSP_RELOAD_TIME }, { "Colt", "onehanded", COLTPYTHON_RELOAD_TIME }, { "AWP", "ak47", AWP_RELOAD_TIME }, { "FAMAS", "ak47", FAMASG2_RELOAD_TIME },
-		{ "AUG", "ak47", AUGA2_RELOAD_TIME }, { "AR-10", "ak47", AR10_RELOAD_TIME }, { "Dragunov", "ak47", DRAGUNOV_RELOAD_TIME }, { "AK-47", "ak47", AK47_RELOAD_TIME }, { "MAC-10", "onehanded", MAC10_RELOAD_TIME }, { "MP7", "mp5", MP7_RELOAD_TIME }, { "P90", "carbine", P90_RELOAD_TIME },
+		{ "AUG", "carbine", AUGA2_RELOAD_TIME }, { "AR-10", "ak47", AR10_RELOAD_TIME }, { "Dragunov", "ak47", DRAGUNOV_RELOAD_TIME }, { "AK-47", "ak47", AK47_RELOAD_TIME }, { "MAC-10", "onehanded", MAC10_RELOAD_TIME }, { "MP7", "mp5", MP7_RELOAD_TIME }, { "P90", "carbine", P90_RELOAD_TIME },
 		{ "M3 (one shell)", "shotgun", M3_START_RELOAD_TIME + M3_INSERT_TIME + M3_AFTER_RELOAD_TIME } };
 	bool exist = true, timed = true;
 	for( const W &w : ws )
@@ -748,21 +748,21 @@ void TestDevHold( void )
 	Check( GetDevHold() == nullptr, "SetDevHold( nullptr ): no row" );
 	State st = State();
 	CAugA2WeaponContext aug( std::make_unique<CClientWeaponLayerImpl>( st ));
-	Check( !strcmp( aug.PlayerAnimExtension( "bow" ), "ak47" ), "TestDevHold: AUG with no override -> ak47" );
+	Check( !strcmp( aug.PlayerAnimExtension( "bow" ), "carbine" ), "TestDevHold: AUG with no override -> carbine (P14x phase 2)" );
 	DevHold hybrid = {};
 	hybrid.weaponId = WEAPON_AUGA2;
-	strcpy( hybrid.hip, "carbine" );
+	strcpy( hybrid.hip, "ak47" );
 	strcpy( hybrid.scoped, "rifle" );
 	SetDevHold( &hybrid );
-	Check( GetDevHold() && GetDevHold() != &hybrid && !strcmp( GetDevHold()->hip, "carbine" ), "SetDevHold: copies the row" );
-	Check( !strcmp( aug.PlayerAnimExtension( "bow" ), "carbine" ), "TestDevHold: AUG with the override, hip -> carbine" );
+	Check( GetDevHold() && GetDevHold() != &hybrid && !strcmp( GetDevHold()->hip, "ak47" ), "SetDevHold: copies the row" );
+	Check( !strcmp( aug.PlayerAnimExtension( "bow" ), "ak47" ), "TestDevHold: AUG with the override, hip -> ak47 (the old hold, to tell it from the default)" );
 	st.fov = 55.0f;
 	Check( aug.IsAimingScoped() && !strcmp( aug.PlayerAnimExtension( "bow" ), "rifle" ), "TestDevHold: AUG with the override, scoped -> rifle" );
 	CAWPWeaponContext awp( std::make_unique<CClientWeaponLayerImpl>( st ));
 	Check( !strcmp( awp.PlayerAnimExtension( "bow" ), "rifle" ), "TestDevHold: the AWP is not affected by the AUG override" );
 	SetDevHold( nullptr );
 	st.fov = 0.0f;
-	Check( !strcmp( aug.PlayerAnimExtension( "bow" ), "ak47" ), "TestDevHold: cleared -> ak47 again" );
+	Check( !strcmp( aug.PlayerAnimExtension( "bow" ), "carbine" ), "TestDevHold: cleared -> carbine again" );
 }
 
 // P14w: every registry row carries the hold extension its weapon's Deploy passes (<W>_HOLD_EXT), and the NPC rule reads it
