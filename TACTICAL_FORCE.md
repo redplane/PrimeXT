@@ -743,18 +743,23 @@ Dev self-test: `tf_player_anim_selftest` (class rows, resolver, gait, torso yaw,
   `ability`), one weapon, the navigation adapter, patrol, death drop), concrete `CNpcBlackOps` (`npc_blackops`). `BuildRoute` / `FRefreshRoute` are `virtual` in `CBaseMonster`
   (and `TF_MonsterAllowed`); `CNpcHuman` feeds the standard monster movement from a P14b path planned with its ability mask only. It never uses the Half-Life node graph.
 - **Pure modules (`game_shared/npc/`):** `tf_npc_types` (the type rows, the animation names per weapon pose, `RunSpeed` / `WalkSpeed`: a player's speeds with the same weapon; walk = `min( 120, run )`),
-  `tf_npc_loadout` (an SMG with the NPC's SMG chance, default 50 %, else a sniper rifle, then a uniform pick inside the class from the registry; the AUG A2, a marksman rifle, is excluded),
-  `tf_npc_spawn_rule` (single-player players use `info_player_start`, so NPCs use `info_player_deathmatch`; multiplayer the other way round).
+  `tf_npc_loadout` (an SMG with the NPC's SMG chance, default 50 %, else a sniper rifle, then a uniform pick inside the class from the registry; the AUG A2, a marksman rifle, is excluded)
+  (`tf_npc_spawn_rule`, the "spawn class the rules do not use" rule, was removed by P15a).
 - **Black Ops:** model `models/npc/blackops/blackops.mdl` (the Opposing Force Male Assassin, imported by `scripts\import-dev-assets.bat` from `TF_BLACKOPS_MODEL_DIR`, never committed),
   body group 5 (`weapons`) set to `blank` (bare hands), a random head of 3 (group 4), abilities walk | run, health 100, team 12 (`tf_team::kBlackOps`). The weapon is drawn by the client from `pev->weaponmodel`
   (the weapon's p_ model on the bone `Bip01 R Hand`). Patrol: wait 2 to 5 s, a random waypoint of its component at least 512 u away, walk there, repeat; a stuck link is reported to the shared
   learning (`tf_nav_world::ReportStuck`), blacklisted for 30 s, and the path is re-planned. Damage uses the player hit-group multipliers; a small flinch at most once a second.
   Death: `TF_DropNpcWeapon` packs the weapon in a weaponbox (`TF_PackWeaponInBox`, shared with the player drop) with its loaded rounds only, then the model's death animations play.
-- **Spawner (`tf_npc_spawner`):** a think entity created at level activation; 1 s later it spawns `tf_npc_test_count` (4, 0..16) NPCs on distinct free spots of the swapped spawn class, only
-  on a map that has waypoints (else `TFNPC spawn skipped: no waypoints`) and only when the model is present. `tf_npc_test_respawn` (0 = never) replaces a dead one after that many seconds.
-  The spot source is the `INpcSpawnSource` strategy (`PlayerSpawnSwapSource` today); a dedicated NPC spawn entity replaces it later. Settings in both builds: `tf_npc`, `tf_npc_test_count`,
-  `tf_npc_test_respawn`. Test build only: `tf_npc_debug` (1: path results and stuck, 2: patrol goals and path lines), `tf_npc_spawn [count] [weapon-code]` (in front of the host), `tf_npc_killall`,
-  `tf_npc_info`, and the client `tf_npc_selftest`. Log lines (`TFNPC spawn`, `TFNPC death`, `TFNPC spawn pass`) are in both builds.
+- **Spawner (`tf_npc_spawner`, P15a):** nothing spawns by itself and no NPC is ever placed on an `info_player_start` / `info_player_deathmatch`, in either build, single-player or
+  multiplayer (before P15a four Black Ops appeared on the player spawn class the rules do not use; `tf_npc_test_count`, `tf_npc_test_respawn`, `tf_npc_test_zombies`, `INpcSpawnSource`,
+  `tf_npc_spawn_rule` and the `TFNPC spawn pass` lines are gone). NPCs come from a map entity (`npc_blackops`, `npc_zombie`) or, in the test build only, from `tf_dev_npc_spawn`
+  (old name `tf_npc_spawn`, an alias that says `tf_npc_spawn is now tf_dev_npc_spawn` once per game run, to be removed at the end of the sprint). The real game has no command that creates an NPC.
+  `tf_dev_npc_spawn [count] [weapon-code] [side] [team=<n>] [min=] [max=] [reserve=] [dist=] [mission=] [type=blackops|zombie|devplayer]` puts the NPCs in front of the anchor player: the host
+  (client 1) when alive, else the lowest-index connected living player; with none: `TFNPC spawn refused: no player to spawn in front of`. `tf_npc 0` refuses every spawn. `tf_npc_break_trial <n> [x y z]`
+  spawns its NPC at the given feet point, else at the point the anchor player looks at (4096 u trace, 40 u back, down to the floor), found once when the command runs; nothing free there (or the
+  view hits the sky): `TFNPC breaktrial: no free spot near <xyz>` and the trial does not start. An old single-player save that holds a `tf_npc_manager` still loads: the stub entity removes itself.
+  Settings in both builds: `tf_npc`, `tf_npc_test_mission` (the default mission of command-spawned NPCs) and the behaviour settings. Test build only: `tf_npc_debug` (1: path results and stuck, 2: patrol goals and path lines),
+  `tf_dev_npc_spawn`, `tf_npc_killall`, `tf_npc_info`, and the client `tf_npc_selftest`. Log lines (`TFNPC spawn`, `TFNPC death`) are in both builds.
 - **Not in P14c:** attacking (done in P14d, below), voice lines, an FGD entry (the later NPC spawn entity adds it).
 
 ## NPC combat (P14d, tf-base-75)
@@ -766,7 +771,7 @@ The Black Ops NPC fights with its one gun. No melee and no grenade: `CheckRangeA
   player-team task changes). Dead monsters, dead players and spectators are never targets; non-TF monsters keep the Half-Life class table. The map keyvalue `team` and the spawner choose the team (a chosen -1 stays -1).
   **Team numbers (`game_shared/tf_team.h`, 2026-12-02):** one enum `tf_team::Team` for players (a later team-play task), player-model NPCs and human NPCs: `kNone` -1,
   `kBlackOps` 12 (the Black Ops default), `kZombie` 13 (the zombie default). So by default the Black Ops spare each other, the zombies spare each other, and the two
-  sides fight; any other number >= 0 from the map or `tf_npc_spawn team=<n>` still works.
+  sides fight; any other number >= 0 from the map or `tf_dev_npc_spawn team=<n>` still works.
 - **Weapon rows (`tf_npc_weapon`).** One `Spec` per NPC-usable weapon (MP7, P90, AWP, AR-10, Dragunov), built from the weapon header constants (clip, cycle time, reload time, distance, tracer; the fire sound is
   `weapons/<code>/<code>.wav`; the bullet type is the `BULLET_PLAYER_*` row the weapon's own `.cpp` passes to `FireBullets`). A weapon without a row is never given to an NPC (`NpcCanUse`). Two `CombatStyle` rows
   hold the tactics: **SMG** sight 2 048, fires within 1 200, reaction 0.4 to 0.7 s, bursts of 3 to 6 rounds with 0.25 to 0.5 s pauses, aim-in 2 s; **sniper** sight and range 4 096, reaction 0.8 to 1.2 s, single shots at the
@@ -792,7 +797,7 @@ The Black Ops NPC fights with its one gun. No melee and no grenade: `CheckRangeA
   the spots come from `game_shared/npc/tf_npc_goto`, tested by hull and line of sight in the command),
   `tf_npc_debug 3` logs `TFNPC anim` (activity, sequence, frame, framerate, ground speed) every 0.2 s.
 - **Build split (P14e).** Both builds: all of the above and `tf_npc_reaction`. Test build only: `tf_npc_attack` (0 = the NPCs patrol and never fire; always on in the real game), `tf_npc_patrol_run`, `tf_npc_debug 1` adds the `TFNPC enemy`,
-  `TFNPC sched`, `TFNPC shot` and `TFNPC reload` lines (`tf_npc_debug 2` adds `TFNPC line blocked` and `TFNPC no attack`), `tf_npc_spawn` takes `team=<n> min=<percent> max=<percent> reserve=<n> dist=<u>`, and the
+  `TFNPC sched`, `TFNPC shot` and `TFNPC reload` lines (`tf_npc_debug 2` adds `TFNPC line blocked` and `TFNPC no attack`), `tf_dev_npc_spawn` takes `team=<n> min=<percent> max=<percent> reserve=<n> dist=<u>`, and the
   client `tf_npc_selftest` groups for the weapon rows, combat styles, teams, aim, reserve, sustained fire and the type row.
 
 ## NPC missions (P14f, tf-base-78)
@@ -828,7 +833,7 @@ fills the same `Inputs`.
 - **Settings.** Map keyvalues on every NPC: `mission` (a number or names such as `hunt|patrol`, case-insensitive), `defend_radius` (128 to 4096, default `tf_npc_defend_radius`), `hunt_after` (0 to 600 s, default
   `tf_npc_hunt_after`). Defaults when no keyvalue sets them: the type row mission (Black Ops: Patrol) for a placed NPC, `tf_npc_test_mission` for NPCs the test spawner creates. Both builds: `tf_npc_test_mission` (3, Hunt \| Patrol; a number or names since P14q, e.g. `idle`),
   `tf_npc_defend_radius` (512), `tf_npc_hunt_after` (20), `tf_npc_sniper_sight` (4096, 500 to 8192: the sight range of the sniper weapons only).
-- **Test build only (P14e).** `tf_npc_mission <index|all|nearest> <mask|names> [radius=<u>] [after=<s>]` (re-anchors the NPC where it stands and restarts the contact timer), `tf_npc_spawn ... mission=<mask|names>`,
+- **Test build only (P14e).** `tf_npc_mission <index|all|nearest> <mask|names> [radius=<u>] [after=<s>]` (re-anchors the NPC where it stands and restarts the contact timer), `tf_dev_npc_spawn ... mission=<mask|names>`,
   `tf_npc_show_mission 1` (rings for the area and the leash, a line from a hunter to its target, to the host), `tf_npc_info` fields `mission= idlegoal= target= anchor= r= since=`, `tf_npc_debug 1` lines
   `TFNPC mission`, `TFNPC hunt`, `TFNPC return`, `TFNPC hitplayer t=` and `TFNPC ground` (every 0.5 s: the NPC origin above the floor below it, and the lowest foot bone above that floor), `tf_npc_anim <sequence> loop [rate]`, and the client
   `tf_npc_selftest` groups `TestMissionParse`, `TestIdleGoal`, `TestArea`, `TestHuntTarget`, `TestMissionTypeRow`, `TestIdleMission` (P14q).
@@ -999,7 +1004,7 @@ memo, give-up, `SCHED_TF_BREAK`), the missions (idle goal, hunt, leash), hearing
   (`SCHED_TF_IDLE_RETURN`: like `TfReturn`, but a new enemy or a heard shot interrupts it) and idles again. Off the waypoints it idles where it stands and still fights. When the walk back fails twice in a row (no path)
   it logs `TFNPC idle idx= return failed: idling here dist=` once and idles where it is until the next new enemy. An enemy it has no path to is faced, not chased, for 3 s (`ChaseBlocked`, Idle bit or a type
   whose `FacesUnreachable()` is true); the Black Ops still shoots it from there. The pure rules are in `tf_npc_mission` (`IdleLookDelay`, `IdleLookYaw`, `IdleWantsReturn`, `SettingMask`, `ChooseIdleGoal`).
-- **Settings.** `mission=idle` (map keyvalue), `tf_npc_test_mission idle` (both builds), test build `tf_npc_mission <index|all|nearest> idle`, `tf_npc_spawn mission=idle`; `tf_npc_info` shows `mission=idle idlegoal=idle`.
+- **Settings.** `mission=idle` (map keyvalue), `tf_npc_test_mission idle` (both builds), test build `tf_npc_mission <index|all|nearest> idle`, `tf_dev_npc_spawn mission=idle`; `tf_npc_info` shows `mission=idle idlegoal=idle`.
   The test commands work on every `CNpcBase` (living or dead), not only `npc_blackops`. Debug 2 logs each look direction: `TFNPC idlelook idx= yaw= next=`.
 - **Self-test** (test build): `TestIdleMission` in `tf_npc_selftest`.
 
@@ -1075,6 +1080,6 @@ CBaseMonster
 - **Bone cache and blends (tf-base-93).** `CheckBoneCache` never keeps a pose that includes a fading sequence blend: a body first drawn inside the 0.2 s blend and then frozen on its last frame (a corpse first seen after its
   death) kept the blended pose in the cache and was drawn standing. Debug: `tf_npc_ground_debug 2` logs `TFNPCDRAW state` (sequence, frame, gait) next to the corpse line.
 - **Assets** (dev install only, never committed): `scripts\import-dev-assets.bat` brings `models/npc/zombie/zombie.mdl` and `sound/npc/zombie/*.wav` (13 ZP sounds, 8 knife sounds; env `TF_ZOMBIE_DIR`).
-- **Test build only:** `tf_npc_test_zombies <n>` (default 0: zombies the spawner adds after the Black Ops), `tf_npc_spawn type=<blackops|zombie|devplayer> [weapon-code] [mission=...]`, `tf_dev_npcplayer <fire|reload|crouch|stand> [index|all]`,
+- **Test build only:** `tf_dev_npc_spawn type=<blackops|zombie|devplayer> [weapon-code] [mission=...]`, `tf_dev_npcplayer <fire|reload|crouch|stand> [index|all]`,
   `tf_dev_npc_crouch <0|1>`, `tf_dev_hold <weapon-code> <hip-ext> [<scoped-ext>] | off` (P14x: overrides one weapon's third-person extension for players and player-model NPCs, to photograph a hold the game does not use; the client group `TestDevHold`), `tf_npc_camside <dist> [eye height]`, `tf_npc_server_selftest` (the class tree); the client groups `TestNpcPlayerTypes`, `TestNpcPlayerAnim`, `TestNpcMelee`, `TestNpcFaction`, `TestMissionNames`.
   Debug 1 logs `TFNPC melee`, `jump`, `drop`, `landed`, `crouch`; debug 2 `TFNPC panim`.
