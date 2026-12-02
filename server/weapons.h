@@ -266,6 +266,8 @@ public:
 	tf_item_push::SlideState *TF_ShotPushState( void ) override { return &m_tfSlide; }	// P13o
 	int TF_OcclusionClass( void ) override { return TF_OCCLUSION_ITEM; }	// P13q: a weapon, ammo or item lying in the world is culled by line of sight
 	tf_item_push::SlideState m_tfSlide = {};	// not saved
+	float m_flDropperNoTakeUntil = 0.0f;	// P14z2: the dropper (pev->owner) may not take this box before this time (0 = no limit)
+	bool m_bDropperRefusedLogged = false;	// not saved: log the refusal once per box, Touch runs every frame
 	BOOL SetModelOfContents( void );	// P11d: show the first packed weapon's world model. P11l: FALSE (box removed) if no weapon has one
 	
 	CBasePlayerItem	*m_rgpPlayerItems[MAX_ITEM_TYPES];// one slot for each 
