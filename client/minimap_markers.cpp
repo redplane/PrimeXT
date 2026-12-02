@@ -118,9 +118,20 @@ RadarLayout Layout( float diameter, int borderPx )
 	return L;
 }
 
-float BorderGreyAt( const RadarLayout &L, float y )
+float BorderGreyAt( const RadarLayout &L, float y, const hud_style::GreyRamp &ramp )
 {
-	return hud_style::GradientGrey(( y - ( L.cy - L.ringOuter )) / ( 2.0f * L.ringOuter ));
+	return hud_style::GradientGrey(( y - ( L.cy - L.ringOuter )) / ( 2.0f * L.ringOuter ), ramp );
+}
+
+float RingProfileAlpha( float distFromOuterPx, int borderPx, float opacity )
+{
+	if( !( opacity > 0.0f )) return 0.0f;
+	if( opacity > 1.0f ) opacity = 1.0f;
+	if( !( distFromOuterPx > 0.0f ) || distFromOuterPx > (float)borderPx ) return 0.0f;
+	float feather = kRingFeatherFrac * (float)borderPx;
+	if( feather > kFeatherPx ) feather = kFeatherPx;
+	const float f = distFromOuterPx / feather;
+	return opacity * ( f < 1.0f ? f : 1.0f );
 }
 
 } // namespace MinimapMath

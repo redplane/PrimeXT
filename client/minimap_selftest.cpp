@@ -221,9 +221,10 @@ static void TestEntityLump( void )
 static void TestRadarStyle( void )
 {
 	using namespace MinimapMath;
-	Check( BorderWidth( 720 ) == 7 && BorderWidth( 900 ) == 8 && BorderWidth( 1080 ) == 10 && BorderWidth( 1440 ) == 13, "BorderWidth 720/900/1080/1440 -> 7/8/10/13" );
-	Check( BorderWidth( 200 ) == kMinBorderPx && BorderWidth( 0 ) == kMinBorderPx, "BorderWidth never below the 4 px minimum" );
-	Check( BorderWidth( 900 ) > 5, "BorderWidth at 900 is thicker than the old 5 px outline" );
+	// P14u (2026-12-02, thickness change): 3.6 px at 1080 lines = 3 px at 900, minimum 2 px (P14s: 10 px at 1080)
+	Check( BorderWidth( 720 ) == 2 && BorderWidth( 900 ) == 3 && BorderWidth( 1080 ) == 4 && BorderWidth( 1440 ) == 5, "BorderWidth 720/900/1080/1440 -> 2/3/4/5" );
+	Check( BorderWidth( 200 ) == 2 && BorderWidth( 0 ) == 2 && kMinBorderPx == 2, "BorderWidth never below the 2 px minimum" );
+	Check( BorderWidth( 900 ) == 3 && BorderWidth( 900 ) * 8 < 8 * 8 * 5 / 10, "BorderWidth at 900 is 3, well under half of P14s's 8" );
 
 	Check( Near( Diameter( 0.0f, 900 ), 216.0f ), "Diameter cvar 0 at 900 -> 0.24 * 900 = 216" );
 	Check( Near( Diameter( 50.0f, 900 ), 128.0f ) && Near( Diameter( 999.0f, 900 ), 480.0f ) && Near( Diameter( 300.0f, 900 ), 300.0f ), "Diameter bounded 128..480, passes 300" );
@@ -236,16 +237,22 @@ static void TestRadarStyle( void )
 		for( int d = 0; d < 3; d++ )
 		{
 			const RadarLayout L = Layout( diams[d], BorderWidth( heights[h] ));
-			layoutOk = layoutOk && Near( L.ringInner, L.R - 1.0f ) && Near( L.ringOuter - L.ringInner, (float)L.borderPx )
-				&& L.cx == L.cy && L.cx - L.ringOuter >= kMarginPx && L.cx + L.ringOuter <= heights[h] * 16.0f / 9.0f;
+			layoutOk = layoutOk && L.ringInner == L.R && Near( L.ringOuter - L.ringInner, (float)L.borderPx )
+				&& L.cx == L.cy && Near( L.cx - L.ringOuter, kMarginPx ) && L.cx + L.ringOuter <= heights[h] * 16.0f / 9.0f;
 			pinOk = pinOk && L.R - ( 8.0f + kPinGapPx ) + 9.0f <= L.ringInner;
 		}
 	}
-	Check( layoutOk, "Layout: ring radii, cx == cy, 16 px margin kept, on screen (720/900/1080/1440 x 128/default/480)" );
+	Check( layoutOk, "Layout: ringInner == R (no overlap), ring radii, cx == cy, outer edge on the 16 px margin, on screen (720/900/1080/1440 x 128/default/480)" );
 	Check( pinOk, "Layout: the largest pinned marker (objective) ends inside the ring" );
 
-	const RadarLayout L = Layout( 216.0f, 8 );
-	Check( Near( BorderGreyAt( L, L.cy - L.ringOuter ), 96.0f ) && Near( BorderGreyAt( L, L.cy + L.ringOuter ), 32.0f ) && Near( BorderGreyAt( L, L.cy ), 64.0f, 0.5f ), "BorderGreyAt 96 at the ring top, 64 middle, 32 bottom" );
+	const RadarLayout L = Layout( 216.0f, 3 );
+	Check( Near( BorderGreyAt( L, L.cy - L.ringOuter ), 200.0f ) && Near( BorderGreyAt( L, L.cy + L.ringOuter ), 128.0f ) && Near( BorderGreyAt( L, L.cy ), 164.0f, 0.5f ), "BorderGreyAt 200 at the ring top, 164 middle, 128 bottom" );
+	Check( kRingRamp.top > hud_style::kPanelRamp.top && kRingRamp.bottom > hud_style::kPanelRamp.bottom && kRingRamp.top > kRingRamp.bottom
+		&& kRingRamp.top <= 255.0f && kRingRamp.bottom >= 0.0f, "Ring ramp is lighter than the panel ramp, lighter at the top, within 0..255" );
+	{
+		const hud_style::GreyRamp custom = { 10.0f, 250.0f };
+		Check( Near( BorderGreyAt( L, L.cy - L.ringOuter, custom ), 10.0f ) && Near( BorderGreyAt( L, L.cy + L.ringOuter, custom ), 250.0f ), "BorderGreyAt honours an explicit ramp" );
+	}
 	bool mono = true, shared = true;
 	float prev = 1000.0f;
 	for( int i = 0; i <= 100; i++ )
@@ -254,10 +261,17 @@ static void TestRadarStyle( void )
 		const float g = BorderGreyAt( L, y );
 		mono = mono && g <= prev;
 		prev = g;
-		shared = shared && Near( g, hud_style::GradientGrey( i / 100.0f ), 0.01f );
+		shared = shared && Near( g, hud_style::GradientGrey( i / 100.0f, kRingRamp ), 0.01f );
 	}
 	Check( mono, "BorderGreyAt monotonic down the ring" );
-	Check( shared, "BorderGreyAt equals hud_style::GradientGrey (shared code)" );
+	Check( shared, "BorderGreyAt equals hud_style::GradientGrey( t, kRingRamp ) (shared code)" );
+	Check( Near( RingProfileAlpha( 3.0f, 6, 0.45f ), 0.45f ) && Near( RingProfileAlpha( 6.0f, 6, 0.45f ), 0.45f ), "RingProfileAlpha: body and inner edge at full opacity (no inner feather)" );
+	Check( Near( RingProfileAlpha( 0.6f, 6, 0.45f ), 0.225f ) && Near( RingProfileAlpha( 1.2f, 6, 0.45f ), 0.45f ), "RingProfileAlpha: outer feather ramps 0 -> opacity over 1.2 px" );
+	Check( Near( RingProfileAlpha( 0.6f, 3, 0.45f ), 0.225f ) && Near( RingProfileAlpha( 1.2f, 3, 0.45f ), 0.45f ), "RingProfileAlpha: 3 px ring keeps the 1.2 px feather (1.8 px body)" );
+	Check( Near( RingProfileAlpha( 0.4f, 2, 0.45f ), 0.225f ) && Near( RingProfileAlpha( 0.8f, 2, 0.45f ), 0.45f ), "RingProfileAlpha: 2 px ring feather shrinks to 0.8 px (40 %)" );
+	Check( RingProfileAlpha( 0.0f, 6, 0.45f ) == 0.0f && RingProfileAlpha( -1.0f, 6, 0.45f ) == 0.0f && RingProfileAlpha( 6.5f, 6, 0.45f ) == 0.0f, "RingProfileAlpha: 0 outside the ring" );
+	Check( Near( RingProfileAlpha( 3.0f, 6, 1.5f ), 1.0f ) && RingProfileAlpha( 3.0f, 6, -1.0f ) == 0.0f, "RingProfileAlpha: opacity clamped to [0, 1]" );
+	Check( kRingOpacity == 0.45f && (int)floorf( 255.0f * kRingOpacity + 0.5f ) == 115, "kRingOpacity 45 % -> alpha byte 115" );
 	Check( kRadarBgAlpha == 255 && kRadarBgR == 10 && kRadarBgG == 15 && kRadarBgB == 23, "Radar background opaque, RGB 10/15/23" );
 }
 

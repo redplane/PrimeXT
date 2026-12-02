@@ -16,6 +16,7 @@ GNU General Public License for more details.
 #define MINIMAP_MARKERS_H
 
 #include "gl_minimap.h"
+#include "hud_style.h"
 
 // pure helper maths: world north = +Y, east = +X, bearing 0 = north, 90 = east
 namespace MinimapMath
@@ -32,9 +33,13 @@ namespace MinimapMath
 
 	// P14s: radar layout and border style (pure, self-tested). All values are HUD pixels.
 	constexpr float	kMarginPx = 16.0f;		// gap from the screen corner
-	constexpr float	kBorderAt1080 = 10.0f;		// ring width at 1080 HUD lines, scaled with the screen height
-	constexpr int	kMinBorderPx = 4;
-	constexpr float	kBorderOverlapPx = 1.0f;	// the ring starts this far inside the map disc
+	constexpr float	kBorderAt1080 = 3.6f;		// P14u: ring width at 1080 HUD lines (3 px at 900; P14s was 10), scaled with the screen height
+	constexpr int	kMinBorderPx = 2;		// P14u (was 4)
+	constexpr float	kBorderOverlapPx = 0.0f;	// P14u: the ring starts exactly at the disc edge (was 1)
+	constexpr float	kFeatherPx = 1.2f;		// soft outer edge of the ring
+	constexpr hud_style::GreyRamp kRingRamp = { 200.0f, 128.0f };	// P14u: lighter, silvery ring (the panels keep 96 -> 32)
+	constexpr float	kRingFeatherFrac = 0.4f;	// the outer feather is at most this fraction of the ring width (a 2 px ring keeps 1.2 px of body)
+	constexpr float	kRingOpacity = 0.45f;		// P14u: ring opacity, carried by the ring texture alpha (the TriAPI ignores vertex alpha)
 	constexpr float	kPinGapPx = 3.0f;		// marker margin when pinned to the rim
 	constexpr int	kRadarBgR = 10, kRadarBgG = 15, kRadarBgB = 23;	// = the compose shader VOID_COLOR
 	constexpr int	kRadarBgAlpha = 255;		// opaque
@@ -43,7 +48,10 @@ namespace MinimapMath
 	int		BorderWidth( int screenH );			// max( kMinBorderPx, round( kBorderAt1080 * screenH / 1080 ))
 	struct RadarLayout { float R, cx, cy, ringInner, ringOuter; int borderPx; };
 	RadarLayout	Layout( float diameter, int borderPx );
-	float		BorderGreyAt( const RadarLayout &L, float y );	// 0..255: hud_style::GradientGrey over the ring's height
+	float		BorderGreyAt( const RadarLayout &L, float y, const hud_style::GreyRamp &ramp = kRingRamp );	// 0..255: hud_style::GradientGrey over the ring's height
+	// ring cross-section alpha 0..1 at distFromOuterPx (0 at the outer edge, borderPx at the inner edge): opacity * min( 1, d / feather ), feather = min( kFeatherPx, kRingFeatherFrac * borderPx ),
+	// 0 for d <= 0 or d > borderPx; opacity clamped to [0, 1]. No feather at the inner edge (it meets the opaque disc).
+	float		RingProfileAlpha( float distFromOuterPx, int borderPx, float opacity );
 }
 
 #include <vector>
