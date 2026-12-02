@@ -576,6 +576,10 @@ void TestBlacklist( void )
 	Check( !b.Blocked( 1, 2, 1.0f ) && b.Blocked( 9, 10, 1.0f ) && b.Blocked( 3, 4, 1.0f ), "P14b Blacklist: a fifth entry replaces the oldest" );
 	b.Clear();
 	Check( !b.Blocked( 9, 10, 1.0f ) && !b.Blocked( 3, 4, 1.0f ), "P14b Blacklist: Clear empties it" );
+	b.Add( 1, 2, 100.0f ); b.Add( 3, 4, 100.0f ); b.Add( 5, 1, 100.0f );
+	const int dead[] = { 1 };
+	Check( b.ForgetTouching( dead, 1 ) == 2 && !b.Blocked( 1, 2, 1.0f ) && !b.Blocked( 5, 1, 1.0f ) && b.Blocked( 3, 4, 1.0f ), "P14r Blacklist: ForgetTouching drops the links from or to the freed nodes, keeps the rest" );
+	Check( b.ForgetTouching( nullptr, 3 ) == 0 && b.ForgetTouching( dead, 0 ) == 0 && b.Blocked( 3, 4, 1.0f ), "P14r Blacklist: ForgetTouching with no nodes changes nothing" );
 }
 
 

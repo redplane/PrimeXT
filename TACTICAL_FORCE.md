@@ -998,12 +998,16 @@ CBaseMonster
   toward the route point is blocked and a duck-hull trace is clear (`tf_npc_player::AutoDuckStep`), and stands again once the standing hull is clear; a crouch-link duck
   is never undone there. Before (2026-12-02, human report) the zombie stopped at the nook mouth, failed the standing walk every second and never struck.
   **Crowding is not a wall** (`CNpcBase::BodyInTheWay`, 2026-12-02, human report): a stuck walk or a failed walk to a waypoint is learned (`ReportStuck`, two failures
-  block the link for the ability set) and avoided only when no living monster or player stands in the way (a hull trace 48 u toward the next point). Before, zombies
+  block the link for the ability set) and avoided only when no living monster or player stands in the way (a hull trace 48 u toward the next point; a dying or dead body counts too). Before, zombies
   queued behind the one striking learned the links into the spot as blocked, and once it died they had NoPath and only stood facing the target. `TFNPC crowd` logs a skip.
   **Closing in** (`CBaseNpcPlayerZombie::Move`, 2026-12-02, human report): the chase route ends at the target's origin, inside its body, and the stock monster walk checks
   the whole remaining segment, so a target a few units out of reach (each strike pushes a player back) was never approached and the zombie stood still. Near a seen
   target (160 u, height within 40 u, a clear crouched-hull line) it walks straight at it (`WalkToward`, ducking by `UpdateAutoDuckToward`). When another body blocks
   that line it goes to the nearest free spot of 12 around the target (36 u out; `FreeSlotAround`, `TFNPC slot`), or waits facing the target when none is free.
+  **A dead NPC frees its waypoints** (`CNpcBase::FreeNavAroundBody`, 2026-12-02, human report): a dying or dead body counts as crowding in `BodyInTheWay` (it was a
+  wall, so bumping into a dying body learned the link blocked for the whole map). When an NPC dies, and once more when its body lies flat (`DEAD_DEAD`), the
+  failures on every link from or to a node within 128 u of it are forgotten map-wide (`tf_nav_world::ForgetNear`, every ability set) and in every NPC's own
+  blacklist (`EdgeBlacklist::ForgetTouching`). `TFNAV freed idx=<n> (died | lies flat) nodes= learned= blacklist=` logs it.
 - **Hand weapon.** `GiveHandWeapon` (the registry `playerModel`, the server's model index) supports one weapon; the zombie never holds one (its row has `holdsWeapon` false). No back weapon.
 - **Zombie.** 100 HP (`health` keyvalue), run 250 / walk 120 u/s, team 13 (`tf_team::kZombie`), faction 1 (zombies are allies of every zombie, whatever the team: `tf_npc_team::Party`; it attacks every living player and every non-zombie NPC that is
   not on its team; the Black Ops shoot it). Sight and reaction as the Black Ops (SMG style). Hit-group multipliers on the damage it takes; pain / death / idle (`brains`) / alert (`madness`) sounds.

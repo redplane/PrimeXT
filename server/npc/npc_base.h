@@ -186,7 +186,9 @@ protected:
 	void MakeBreakContext( tf_npc_break_server::Context &c ) const;
 	tf_npc_break::GoalKind GoalKindNow( void ) const;			// from the schedule that asked for the path
 	tf_nav::SearchResult PlanPath( int from, int to, tf_nav::Path &out );	// the clear search, the break search and tf_npc_break::Decide
-	CBaseEntity *BodyInTheWay( const Vector &toward );			// a living monster or player the current hull meets within 48 u toward the point (crowding, not a wall); null = none
+	CBaseEntity *BodyInTheWay( const Vector &toward );
+	void FreeNavAroundBody( const char *why );			// P14r fix: this NPC died: the links learned blocked near it are forgotten, by the map and by every NPC
+	int ForgetNavNodes( const int *nodes, int count ) { return m_navBlacklist.ForgetTouching( nodes, count ); }			// a monster or player body (alive, dying or dead) the current hull meets within 48 u toward the point (crowding, not a wall); null = none
 	bool Replan( void );							// a new path to the goal of the follower; false = none (the task fails)
 	void HandleObstacle( const tf_nav::Steer &steer );			// the follower stopped in front of a breakable link
 	void CheckBreakAhead( void );						// a breakable link ahead within reach with a clear line: start attacking
@@ -215,6 +217,7 @@ protected:
 	// not saved
 	tf_nav::PathFollower m_navFollower;
 	tf_nav::EdgeBlacklist m_navBlacklist;
+	int m_bTfNavFreed = 0;			// not saved: the links were freed again once the body lay flat
 	float m_flTfAnimLog = 0.0f;		// the next TFNPC anim line (debug 3)
 	int m_iTfLoggedSched = 0;		// the last TFNPC sched line
 	int m_iTfIdleGoal = -1;			// tf_npc_mission::IdleGoal, kIdleGoalReturn = the walk back, -1 = none yet

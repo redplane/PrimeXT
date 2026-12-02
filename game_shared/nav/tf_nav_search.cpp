@@ -194,6 +194,26 @@ bool EdgeBlacklist::Blocked( int from, int to, float now ) const
 	return false;
 }
 
+int EdgeBlacklist::ForgetTouching( const int *nodes, int count )
+{
+	int n = 0;
+	if( !nodes || count <= 0 )
+		return 0;
+	for( int i = 0; i < 4; i++ )
+	{
+		if( !m_e[i].used )
+			continue;
+		for( int k = 0; k < count; k++ )
+			if( m_e[i].from == nodes[k] || m_e[i].to == nodes[k] )
+			{
+				m_e[i].used = false;
+				n++;
+				break;
+			}
+	}
+	return n;
+}
+
 void EdgeBlacklist::Clear( void )
 {
 	for( int i = 0; i < 4; i++ )

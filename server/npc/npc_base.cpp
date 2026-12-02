@@ -193,6 +193,8 @@ void CNpcBase::Killed( entvars_t *pevAttacker, int iGib )
 		m_flTfFeetDepth = -pev->mins.z;		// P14r: the living hull (0 for a feet origin, 36 / 18 for a player-model NPC)
 	const bool gibbed = first && ShouldGibMonster( iGib );
 	BaseClass::Killed( pevAttacker, iGib );
+	if( first )
+		FreeNavAroundBody( "died" );
 	// a gibbed NPC is removed by the Half-Life code; a second Killed call keeps the first one's times
 	if( first && !gibbed && m_iTfCorpse == 0 && !FBitSet( pev->flags, FL_KILLME ))
 	{
@@ -201,9 +203,39 @@ void CNpcBase::Killed( entvars_t *pevAttacker, int iGib )
 	}
 }
 
+// P14r fix (2026-12-02, human report "when an NPC is dead, free the waypoint"): NPCs that bumped into this one (alive or dying) may have learned the links around
+// it as blocked; with the body gone (or lying flat) the spot is free again, so the failures on every link from or to a node within 128 u are forgotten
+// map-wide (every ability set) and in every NPC's own 30 s blacklist. Run when it dies and once more when the body lies flat (DEAD_DEAD).
+void CNpcBase::FreeNavAroundBody( const char *why )
+{
+	if( !tf_nav_world::Loaded())
+		return;
+	int nodes[64];
+	int nodeCount = 0;
+	const int cleared = tf_nav_world::ForgetNear( FeetPos(), 128.0f, nodes, 64, nodeCount );
+	int own = 0;
+	for( int i = 1; i < gpGlobals->maxEntities; i++ )
+	{
+		edict_t *ed = INDEXENT( i );
+		if( FNullEnt( ed ) || ed->free || !( ed->v.flags & FL_MONSTER ))
+			continue;
+		CBaseEntity *e = CBaseEntity::Instance( ed );
+		CNpcBase *npc = e ? dynamic_cast<CNpcBase *>( e ) : nullptr;
+		if( npc )
+			own += npc->ForgetNavNodes( nodes, nodeCount );
+	}
+	if( tf_npc_spawner::DebugLevel() >= 1 || cleared > 0 )
+		ALERT( at_console, "TFNAV freed idx=%d (%s) nodes=%d learned=%d blacklist=%d\n", entindex(), why, nodeCount, cleared, own );
+}
+
 void CNpcBase::MonsterThink( void )
 {
 	BaseClass::MonsterThink();
+	if( pev->deadflag == DEAD_DEAD && !m_bTfNavFreed )
+	{
+		m_bTfNavFreed = 1;
+		FreeNavAroundBody( "lies flat" );
+	}
 	if( pev->deadflag == DEAD_DYING && !m_bTfSettled )
 	{
 		const float now = gpGlobals->time;

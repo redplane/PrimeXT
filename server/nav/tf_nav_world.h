@@ -37,6 +37,9 @@ int OpenBreakable( const tf_nav::Blocker &b );		// the entity is gone: its links
 bool LinkBlocked( tf_nav::AbilityMask m, int from, int slot );		// learned: blocked map-wide for this ability set
 bool LinkBlockedForAny( int from, int slot );						// blocked for at least one ability set (display)
 int BlockedCount( tf_nav::AbilityMask m );
+// P14r fix: an NPC died at pos: every learned failure on a link from or to a node within radius is forgotten (every ability set). The nodes are returned
+// (up to maxNodes) so each NPC can drop them from its own blacklist too. Returns how many links were cleared.
+int ForgetNear( const Vector &pos, float radius, int *nodes, int maxNodes, int &nodeCount );
 const tf_nav::IReachProbe &HullProbe( edict_t *agent );				// step-aware human-hull trace between two feet points
 Vector ToVector( const tf_nav::Vec3 &v );
 tf_nav::Vec3 FromVector( const Vector &v );

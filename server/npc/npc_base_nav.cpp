@@ -103,7 +103,7 @@ CBaseEntity *CNpcBase::BodyInTheWay( const Vector &toward )
 	if( !tr.pHit || ( tr.flFraction >= 1.0f && !tr.fStartSolid ))
 		return nullptr;
 	CBaseEntity *e = CBaseEntity::Instance( tr.pHit );
-	if( !e || e == this || !( e->pev->flags & ( FL_MONSTER | FL_CLIENT )) || e->pev->deadflag != DEAD_NO )
+	if( !e || e == this || !( e->pev->flags & ( FL_MONSTER | FL_CLIENT )))	// alive, dying or dead: a body is crowding (it moves, falls flat or goes), never a wall
 		return nullptr;
 	return e;
 }
