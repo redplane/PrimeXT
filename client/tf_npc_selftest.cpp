@@ -15,7 +15,6 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "npc/tf_npc_types.h"
 #include "npc/tf_npc_loadout.h"
-#include "npc/tf_npc_spawn_rule.h"
 #include "npc/tf_npc_weapon.h"
 #include "npc/tf_npc_aim.h"
 #include "npc/tf_npc_team.h"
@@ -159,31 +158,6 @@ void TestLoadout( void )
 		if( NpcCanUse( e ) && ( !e.playerModel || !*e.playerModel || !( e.weightKg > 0.0f ))) models = false;
 	}
 	Check( models, "TestLoadout: every eligible row has a p_ model and a weight" );
-}
-
-void TestSpawnRule( void )
-{
-	using namespace tf_npc_spawn_rule;
-	Check( !strcmp( TestSpawnClass( true ), "info_player_start" ) && !strcmp( TestSpawnClass( false ), "info_player_deathmatch" ), "TestSpawnRule: both branches" );
-	int out[32];
-	Check( PickDistinct( 10, 4, 1, out ) == 4 && PickDistinct( 0, 4, 1, out ) == 0 && PickDistinct( 3, 0, 1, out ) == 0 && PickDistinct( -2, 5, 1, out ) == 0 && PickDistinct( 3, 5, 1, nullptr ) == 0, "TestSpawnRule: want > available, want 0, available 0, negative, no buffer" );
-	bool distinct = true, inRange = true;
-	for( unsigned seed = 0; seed < 50; seed++ )
-	{
-		const int n = PickDistinct( 8, 20, seed, out );
-		if( n != 8 ) distinct = false;
-		for( int i = 0; i < n; i++ )
-		{
-			if( out[i] < 0 || out[i] >= 20 ) inRange = false;
-			for( int j = 0; j < i; j++ ) if( out[i] == out[j] ) distinct = false;
-		}
-	}
-	Check( distinct && inRange, "TestSpawnRule: distinct indices in range for 50 seeds" );
-	int a[8], b[8], c[8];
-	PickDistinct( 8, 20, 7, a ); PickDistinct( 8, 20, 7, b ); PickDistinct( 8, 20, 8, c );
-	Check( !memcmp( a, b, sizeof( a )) && memcmp( a, c, sizeof( a )) != 0, "TestSpawnRule: deterministic per seed, different seeds differ" );
-	int all[20];
-	Check( PickDistinct( 20, 20, 3, all ) == 20, "TestSpawnRule: want == available returns all" );
 }
 
 // ---- P14d ----------------------------------------------------------------------------------------------------------
@@ -1112,7 +1086,6 @@ void NpcSelfTest_f( void )
 	TestNpcSpeeds();
 	TestPoseFor();
 	TestLoadout();
-	TestSpawnRule();
 	TestNpcWeaponSpecs();
 	TestCombatStyles();
 	TestNpcTeam();

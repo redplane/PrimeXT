@@ -1,7 +1,7 @@
 /*
 tf_team.h - Tactical Force: the team numbers (pure, no engine calls)
 One list for every side of the game: the real players (a later team-play task), the player-model NPCs and the human NPCs. A team is an integer;
-the same team (>= 0) is allied, everything else fights (tf_npc_team::Relationship). A mapper or tf_npc_spawn team=<n> may still use any other
+the same team (>= 0) is allied, everything else fights (tf_npc_team::Relationship). A mapper or tf_dev_npc_spawn team=<n> may still use any other
 number >= 0.
 
 This program is free software: you can redistribute it and/or modify
