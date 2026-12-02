@@ -45,7 +45,10 @@ int RowGrey( int row, int height );
 
 // P14s: the HUD gradient grey at t = 0 (top) .. 1 (bottom), clamped, unrounded: kTopGrey + ( kBottomGrey - kTopGrey ) * t.
 // Shared by the HP/Ammo panels (RowGrey) and the radar border (MinimapMath::BorderGreyAt).
-float GradientGrey( float t );
+// P14u: the two end greys of a ramp (0..255 at t = 0 top and t = 1 bottom). The panels use kPanelRamp (the default).
+struct GreyRamp { float top, bottom; };
+constexpr GreyRamp kPanelRamp = { (float)kTopGrey, (float)kBottomGrey };
+float GradientGrey( float t, const GreyRamp &ramp = kPanelRamp );
 }
 
 

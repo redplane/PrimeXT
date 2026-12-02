@@ -80,11 +80,11 @@ RowSpan Row( int row, int height, int radius, int alpha )
 	return s;
 }
 
-float GradientGrey( float t )
+float GradientGrey( float t, const GreyRamp &ramp )
 {
 	if( !( t > 0.0f )) t = 0.0f;	// also NaN
 	if( t > 1.0f ) t = 1.0f;
-	return (float)kTopGrey + (float)( kBottomGrey - kTopGrey ) * t;
+	return ramp.top + ( ramp.bottom - ramp.top ) * t;
 }
 
 int RowGrey( int row, int height )

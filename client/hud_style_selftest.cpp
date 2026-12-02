@@ -144,6 +144,17 @@ static void TestGradientGrey( void )
 		}
 	}
 	Check( parity, "RowGrey == clamp( round( GradientGrey )) for heights 1, 2, 40, 108, 1080" );
+
+	// P14u: the ramp parameter (the panels keep the default)
+	bool deflt = true;
+	for( int i = 0; i <= 100; i++ )
+		deflt = deflt && GradientGrey( i / 100.0f ) == GradientGrey( i / 100.0f, kPanelRamp );
+	Check( deflt, "GradientGrey( t ) == GradientGrey( t, kPanelRamp ) for 101 samples" );
+	const GreyRamp ring = { 200.0f, 128.0f };
+	Check( Close( GradientGrey( 0.0f, ring ), 200.0f ) && Close( GradientGrey( 1.0f, ring ), 128.0f ) && Close( GradientGrey( 0.5f, ring ), 164.0f ), "GradientGrey ramp 200 -> 128: 200 / 128 / 164" );
+	Check( Close( GradientGrey( -1.0f, ring ), 200.0f ) && Close( GradientGrey( 2.0f, ring ), 128.0f ) && Close( GradientGrey( NAN, ring ), 200.0f ), "GradientGrey ramp clamps t, NaN -> top" );
+	const GreyRamp inv = { 32.0f, 96.0f };
+	Check( Close( GradientGrey( 0.0f, inv ), 32.0f ) && Close( GradientGrey( 1.0f, inv ), 96.0f ), "GradientGrey inverted ramp 32 -> 96" );
 }
 
 static void HudSelfTest_f( void )
