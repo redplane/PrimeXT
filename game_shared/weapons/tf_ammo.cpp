@@ -36,6 +36,8 @@ const AmmoType kTypes[] = {
 	{ 23, "762nato", "7.62 NATO", 90, "ammo_762nato", 10, TF_AMMO_MODEL( "762nato" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "762nato" ), "762Nato" },
 	// 9x19mm (P14m, [human] 2026-12-01): MaxCarry 120 = [RGD] weapontype.h:252 MAX_AMMO_9MM, box 30 = AMMO_9MM_BUY (:314); the CS ammo name is 9mm
 	{ 24, "9mm", "9x19mm", 120, "ammo_9mm", 30, TF_AMMO_MODEL( "9mm" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "9mm" ), "9mm" },
+	// 7.62x39mm (P14v, [human] 2026-12-02): own type, MaxCarry 180, box 30 = AMMO_762NATO_BUY ([RGD] weapontype.h:313); the CS AK shares 762Nato with the G3SG1, TF's 762nato row is the Dragunov's, so the CS ammo name is empty (as the MP7's 4.6x30)
+	{ 25, "762x39", "7.62x39mm", 180, "ammo_762x39", 30, TF_AMMO_MODEL( "762x39" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "762x39" ), "" },
 };
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }

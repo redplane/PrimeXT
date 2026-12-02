@@ -19,6 +19,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/hk_usp.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
+#include "weapons/xm1014.h"
+#include "weapons/ak47.h"
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
@@ -797,6 +799,26 @@ static void TestWeaponSlotTable( void )
 	memcpy( &gWR, saved, sizeof( gWR ));
 }
 
+// P14v: the AK-47 sits at Primary position 10, past the old 10-position table (MAX_WEAPON_POSITIONS is 16 now)
+static void TestWeaponSlotTableAK47( void )
+{
+	Check( MAX_WEAPON_POSITIONS >= 12, "weapon table P14v: room for position 10 (the AK-47) and 11 (the MAC-10 of P14w)" );
+	static byte saved[sizeof( WeaponsResource )];
+	memcpy( saved, &gWR, sizeof( gWR ));
+	gWR.Reset();
+	WEAPON usp = MakeHudWeapon( WEAPON_HKUSP, 1, 0, "weapon_hkusp" );
+	WEAPON xm = MakeHudWeapon( WEAPON_XM1014, 0, 9, "weapon_xm1014" );
+	WEAPON ak = MakeHudWeapon( WEAPON_AK47, 0, 10, "weapon_ak47" );
+	gWR.PickupWeapon( &usp );
+	gWR.PickupWeapon( &ak );
+	Check( gWR.GetFirstPos( 0 ) == &ak && gWR.GetWeaponSlot( 0, 10 ) == &ak, "weapon table: pistol + AK-47 (slot 0, position 10): the primary slot finds the AK-47, it stays registered at position 10" );
+	gWR.PickupWeapon( &xm );
+	Check( gWR.GetFirstPos( 0 ) == &xm && gWR.GetNextActivePos( 0, 9 ) == &ak && gWR.GetNextActivePos( 0, 10 ) == NULL, "weapon table: after the XM1014 (position 9) the next weapon is the AK-47 (position 10), nothing after it" );
+	const ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_AK47];
+	Check( ii.iId != WEAPON_AK47 || ( ii.iSlot == 0 && ii.iPosition == 10 && ii.iPosition < MAX_WEAPON_POSITIONS ), "weapon table: the AK-47's ItemInfo ( when the client knows it ) is slot 0, position 10 and fits the table" );
+	memcpy( &gWR, saved, sizeof( gWR ));
+}
+
 void TF_HudPanelsSelfTest( int &passed, int &failed )
 {
 	s_passed = s_failed = 0;
@@ -817,6 +839,7 @@ void TF_HudPanelsSelfTest( int &passed, int &failed )
 	TestLive();
 	TestWeaponNames();
 	TestWeaponSlotTable();	// P12t
+	TestWeaponSlotTableAK47();	// P14v
 	passed += s_passed;
 	failed += s_failed;
 }

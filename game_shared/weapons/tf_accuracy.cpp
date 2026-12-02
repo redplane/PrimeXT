@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
+#include "weapons/ak47.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
@@ -200,6 +201,22 @@ constexpr Profile kP90 = {
 	{ { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f }, 0.2f, 0.45f, 175.0f, 1.0f, 2 }
 };
 
+// AK-47 (P14v). Rifle archetype, the CS AK-47 formula [RGD] wpn_ak47.cpp:75-100: air 0.04 + 0.4 * acc, moving (> 140 u/s) 0.04 + 0.07 * acc, else 0.0275 * acc; CS has
+// no full-auto term (Full-Auto, mapped to the secondary tier in the Rifle kind, equals the primary: both offsets equal, as the AUG). acc = shots^3 / 200 + 0.35 (max 1.25,
+// :97-100: above 1, as CS and as the Rifle code does not clamp), 0.2 at rest (:61, :180). Linear speed blend (R-B3) and one rested value after a reload (R-B2) as the FAMAS.
+// The decay is the P10a one ([RGD] weapons.cpp:1124-1154). Sustained fire: the 2 % override below.
+constexpr Profile kAK47 = {
+	ProfileKind::Rifle,
+	{ 0.4f, 0.07f, 0.0275f, 0.0275f },
+	{ 0.4f, 0.07f, 0.0275f, 0.0275f },
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.4f, 0.0225f, 15,
+	"AK-47",
+	{},
+	{},
+	{ { 0.04f, 0.04f, 0.0f, 0.0f }, { 0.04f, 0.04f, 0.0f, 0.0f }, 0.2f, 0.35f, 200.0f, 1.25f, 3 }
+};
+
 // Dragunov (P13d). Settle archetype built like the AR-10 from the CS G3SG1 ([RGD] wpn_g3sg1.cpp:91-131): the accuracy is a pure function of the time since the previous shot, linear
 // from 0.55 to 0.98 at 0.3 per second (1.433 s), and the spreads are linear in 1 - acc: standing 0.055 * ( 1 - acc ), ducking 0.035 * ( 1 - acc ), moving 0.15 (flat), unscoped + 0.025
 // (flat, [RGD] :114-117). Air: as the AR-10 (OQ-S4), TF keeps the right-after-a-shot value 0.45 * ( 1 - 0.55 ) = 0.2025 in both columns. Hold time 0, the AWP's movement blend (10 -> 150 u/s).
@@ -230,6 +247,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_AR10, &kAR10 },
 	{ WEAPON_MP7, &kMP7 },
 	{ WEAPON_P90, &kP90 },
+	{ WEAPON_AK47, &kAK47 },
 	{ WEAPON_DRAGUNOV, &kDragunov },
 };
 
@@ -237,6 +255,7 @@ constexpr RegistryEntry kRegistry[] = {
 struct SustainedEntry { int weaponId; Sustained su; };
 constexpr SustainedEntry kSustainedRegistry[] = {
 	{ WEAPON_FAMASG2, { FAMASG2_MIN_ACCURACY, FAMASG2_ACCURACY_DROP, FAMASG2_ACCURACY_STABLE_TIME, kSustainedMaxSpread, FAMASG2_ACCURACY_BURST_DROP } },
+	{ WEAPON_AK47, { AK47_MIN_ACCURACY, AK47_ACCURACY_DROP, AK47_ACCURACY_STABLE_TIME, kSustainedMaxSpread, AK47_ACCURACY_DROP } },
 	{ WEAPON_AR10, { AR10_MIN_ACCURACY, AR10_ACCURACY_DROP, AR10_ACCURACY_STABLE_TIME, kSustainedMaxSpread, AR10_ACCURACY_DROP } },
 	{ WEAPON_DRAGUNOV, { DRAGUNOV_MIN_ACCURACY, DRAGUNOV_ACCURACY_DROP, DRAGUNOV_ACCURACY_STABLE_TIME, kSustainedMaxSpread, DRAGUNOV_ACCURACY_DROP } },
 };

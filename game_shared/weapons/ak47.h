@@ -1,0 +1,102 @@
+/*
+ak47.h - Tactical Force P14v: the AK-47 weapon context (CS 1.6 AK-47 handling; Full-Auto only)
+Primary slot (key 1, position 10), 30 round magazine of 7.62x39mm (a tf_ammo type) plus a chambered round (a tactical reload gives 30 + 1), no secondary fire,
+no mode switch. Not suppressed: bright flash, tracer. It is also the weapon of the armoury's CS item 4 (AK-47).
+Values: [RGD] ReGameDLL_CS 1f16a7f25c14225931f8df1abc51f68d18ded839 wpn_ak47.cpp / weapons.h / weapontype.h / weapons.cpp
+(cited per value); [human] marks Tactical Force decisions (architecture-design.md of P14v).
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#pragma once
+#include "weapon_context.h"
+#include "weapon_layer.h"
+#include "weapons/tf_weapon_assets.h"
+#include "weapons/tf_trigger_mode.h"
+#include "weapons/tf_shoot_anim.h"
+#include "weapons/tf_recoil.h"
+#include <memory>
+
+#define WEAPON_AK47		28	// lowest free id in [16, 32) after the Glock 17 (27); with the MAC-10 (29) the 5-bit m_iId is full (31 is HL's WEAPON_SUIT)
+#define AK47_CODE		"ak47"
+#define AK47_P_MODEL		TF_WEAPON_MODEL( AK47_CODE, "p" )	// the one source of the p_ model (Precache, Spawn, Deploy, PlayerWeaponModel, registry, ground)
+#define AK47_CLASSNAME		weapon_ak47
+#define AK47_MAX_CLIP		30	// [RGD] weapontype.h:212
+#define AK47_DEFAULT_GIVE	30	// [RGD] weapontype.h:183
+#define AK47_DEFAULT_CARRY	90	// [human] Q6: the reserve a new AK-47 brings (3 magazines of 30; MaxCarry 180)
+#define AK47_AMMO		"762x39"	// a tf_ammo name; the carry limit comes from the ammo table
+#define AK47_WEIGHT		25	// [RGD] weapontype.h:244
+#define AK47_WEIGHT_KG		4.3f	// P14c method: AK-47 3.47 kg + a loaded 30-round steel magazine about 0.8 kg (speed penalty = weight x tf_speed::kPenaltyPerKg)
+#define AK47_CYCLE_TIME		0.0955f	// [RGD] wpn_ak47.cpp:77-85
+#define AK47_RELOAD_TIME	2.45f	// [RGD] weapons.h:704 (the model's reload sequence is 2.432 s)
+#define AK47_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp:1509 (CS DefaultDeploy)
+#define AK47_DRY_DELAY		0.2f	// [RGD] wpn_ak47.cpp:107
+#define AK47_DAMAGE		36	// [RGD] weapons.h:702
+#define AK47_RANGE_MODIFIER	0.98f	// [RGD] weapons.h:703
+#define AK47_DISTANCE		8192.0f	// [RGD] wpn_ak47.cpp:132 (penetration 2 is not modelled)
+#define AK47_IDLE_AFTER_SHOT	1.9f	// [RGD] wpn_ak47.cpp:154
+#define AK47_IDLE_TIME		20.0f	// [RGD] wpn_ak47.cpp:193
+#define AK47_CHAMBER		true	// [human] Q5: a reload with a round loaded gives 30 + 1, from empty 30 (P11f flag)
+#define AK47_EJECTS_SHELLS	true
+#define AK47_TRACER		true
+#define AK47_TRIGGER_MODES	tf_trigger::kFullAutoOnly	// [human] Q5: Full-Auto only, switch_fire_mode does nothing
+#define AK47_MIN_ACCURACY	70.0f	// [human] Q8: the default
+#define AK47_ACCURACY_DROP	2.0f	// [human] Q8: 2 percentage points per shot (the default is 1)
+#define AK47_ACCURACY_STABLE_TIME	1.5f	// [human] Q8: the default (1.2 s crouched)
+#define AK47_SHOOT_ANIM_TIME	tf_shoot_anim::FrameLength( 17, 20.0f )	// shoot1-3: 17 frames at 20 fps = 0.8 s; used only when the model cannot be read
+static_assert( tf_trigger::IsValidDef( AK47_TRIGGER_MODES ), "P14v: the AK-47 mode table is valid" );
+
+// Sequence order of the v_ model (= [RGD] weapons.h:711-719 ak47_e: idle1, reload, draw, shoot1-3)
+enum ak47_e
+{
+	AK47_IDLE1 = 0,
+	AK47_RELOAD,
+	AK47_DRAW,
+	AK47_SHOOT1,
+	AK47_SHOOT2,
+	AK47_SHOOT3
+};
+#define AK47_LAST_SHOT_ANIM	-1	// P14i: the model has no last-shot sequence, the last round plays shoot1-3
+
+namespace ak47
+{
+// [RGD] wpn_ak47.cpp:156-171 KickBack( up_base, lat_base, up_mod, lat_mod, up_max, lat_max, dir_change ): moving first (speed2D > 0), then in the air, then ducking, else standing
+constexpr tf_recoil::CsKickParams kKickMove = { 1.5f, 0.45f, 0.225f, 0.05f, 6.5f, 2.5f, 7 };
+constexpr tf_recoil::CsKickParams kKickAir = { 2.0f, 1.0f, 0.5f, 0.35f, 9.0f, 6.0f, 5 };
+constexpr tf_recoil::CsKickParams kKickDuck = { 0.9f, 0.35f, 0.15f, 0.025f, 5.5f, 1.5f, 9 };
+constexpr tf_recoil::CsKickParams kKickStand = { 1.0f, 0.375f, 0.175f, 0.0375f, 5.75f, 1.75f, 8 };
+const tf_recoil::CsKickParams &KickFor( bool onGround, bool ducking, float speed2D );
+}
+
+class CAK47WeaponContext : public CBaseWeaponContext
+{
+public:
+	CAK47WeaponContext() = delete;
+	CAK47WeaponContext( std::unique_ptr<IWeaponLayer> &&layer );
+	~CAK47WeaponContext() = default;
+
+	int iItemSlot() override { return 1; }	// server item-list index = HUD slot + 1 (Primary)
+	int GetItemInfo( ItemInfo *p ) const override;
+	bool Deploy() override;
+	const char *PlayerWeaponModel() const override { return AK47_P_MODEL; }
+	void PrimaryAttack() override;
+	void SecondaryAttack() override {}	// none; Full-Auto only
+	void Reload() override;
+	void WeaponIdle() override;
+	float FallbackShootAnimLength( int iAnim ) const override;
+	const char *EmptySound() const override;
+	float WeightKg() const override { return AK47_WEIGHT_KG; }	// the speed penalty comes from the weight
+	void WriteNetExtra( WeaponNetExtra &out ) const override { out.iuser3 = m_iKickDirection; }
+	void ReadNetExtra( const WeaponNetExtra &in ) override { m_iKickDirection = in.iuser3; }
+
+	int m_iKickDirection;		// CS m_iDirection (0/1), networked in weapon_data_t.iuser3
+	uint16_t m_usFireAK47;
+};
+
+template<>
+struct CBaseWeaponContext::AssignedWeaponID<CAK47WeaponContext> {
+	static constexpr int32_t value = WEAPON_AK47;
+};

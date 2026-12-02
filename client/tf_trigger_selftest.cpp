@@ -30,6 +30,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
+#include "weapons/ak47.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
@@ -199,7 +200,7 @@ void TestModeTable( void )
 {
 	// every registry row
 	bool rowsOk = true, semiOk = true;
-	int famasRows = 0, augRows = 0, mp7Rows = 0;
+	int famasRows = 0, augRows = 0, mp7Rows = 0, autoRows = 0;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
@@ -210,11 +211,13 @@ void TestModeTable( void )
 			augRows++;	// P12r (approved, D 8.1 row 1): the AUG row is checked on its own in TestAugA2Modes
 		else if( e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 )
 			mp7Rows++;	// P13b (NOT in D 8.1, flagged in the PR): the MP7 supports Semi and Full-Auto, so it is checked on its own in TestMP7Context
+		else if( e.weaponId == WEAPON_AK47 )
+			autoRows++;	// P14v (approved, D 8.2 row 1): the AK-47 is Full-Auto only, checked on its own in TestAK47Context
 		else
 			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
-	Check( rowsOk && tf_weapon_registry::Count() == 12, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (12 rows)" );	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
-	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 2, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (the FAMAS, AUG, MP7 and P90 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
+	Check( rowsOk && tf_weapon_registry::Count() == 13, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (13 rows)" );	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
+	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 2 && autoRows == 1, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (the FAMAS, AUG, MP7 and P90 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
 
@@ -683,11 +686,11 @@ void TestArmouryMode( void )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
 		rowsOk = rowsOk && IsSupported( e.triggerModes, ArmouryMode( e.triggerModes ));
-		const TriggerMode want = ( e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_AUGA2 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 ) ? kFullAuto : kSemi;	// P12r (approved beyond D 8.1): the AUG A2 supports Full-Auto too
+		const TriggerMode want = ( e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_AUGA2 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 ) ? kFullAuto : kSemi;	// P14v: the AK-47 (Full-Auto only)	// P12r (approved beyond D 8.1): the AUG A2 supports Full-Auto too
 		namedOk = namedOk && ArmouryMode( e.triggerModes ) == want;
 	}
 	Check( rowsOk, "ArmouryMode: every registry row gets a mode its row supports" );
-	Check( namedOk, "ArmouryMode: USP, Colt, AWP, M3 and AR-10 give Semi, the FAMAS, the AUG A2, the MP7 and the P90 give Full-Auto" );
+	Check( namedOk, "ArmouryMode: USP, Colt, AWP, M3 and AR-10 give Semi, the FAMAS, the AUG A2, the MP7, the P90 and the AK-47 give Full-Auto" );
 
 	Sim s( { kSemi | kFullAuto, kSemi }, 1.0f, 0.0825f, 0.01f );
 	Check( s.w->GetTriggerMode() == kSemi, "ArmouryMode context: born in Semi" );
@@ -2178,7 +2181,7 @@ void TestLastShotRegistry( void )
 {
 	const struct { int id; int expect; const char *what; } rows[] = {
 		{ WEAPON_HKUSP, 4, "HK USP" }, { WEAPON_COLTPYTHON, 3, "Colt Python" }, { WEAPON_AWP, -1, "AWP" }, { WEAPON_M3, -1, "M3" }, { WEAPON_FAMASG2, -1, "FAMAS G2" },
-		{ WEAPON_AUGA2, -1, "AUG A2" }, { WEAPON_AR10, -1, "AR-10" }, { WEAPON_MP7, -1, "MP7" }, { WEAPON_P90, -1, "P90" }, { WEAPON_DRAGUNOV, -1, "Dragunov" }, { WEAPON_XM1014, -1, "XM1014" }, { WEAPON_GLOCK17, 6, "Glock 17" },
+		{ WEAPON_AUGA2, -1, "AUG A2" }, { WEAPON_AR10, -1, "AR-10" }, { WEAPON_MP7, -1, "MP7" }, { WEAPON_P90, -1, "P90" }, { WEAPON_DRAGUNOV, -1, "Dragunov" }, { WEAPON_XM1014, -1, "XM1014" }, { WEAPON_GLOCK17, 6, "Glock 17" }, { WEAPON_AK47, -1, "AK-47" },
 	};
 	bool ok = true;
 	for( const auto &r : rows )
@@ -2189,7 +2192,7 @@ void TestLastShotRegistry( void )
 			gEngfuncs.Con_Printf( "  last-shot registry mismatch: %s\n", r.what );
 		ok = ok && good;
 	}
-	Check( ok && tf_weapon_registry::Count() == 12, "last shot registry: USP 4 (shoot_empty), Colt 3 (shoot_empty), Glock 17 6 (Fire_Empty), the other nine -1 (no last-shot sequence)" );
+	Check( ok && tf_weapon_registry::Count() == 13, "last shot registry: USP 4 (shoot_empty), Colt 3 (shoot_empty), Glock 17 6 (Fire_Empty), the other ten -1 (no last-shot sequence)" );
 	Check( HKUSP_LAST_SHOT_ANIM == HKUSP_SHOOT_EMPTY && COLTPYTHON_LAST_SHOT_ANIM == COLTPYTHON_SHOOT_EMPTY, "last shot registry: the USP and Colt constants are their existing shoot_empty enum values" );
 	{
 		State st = State();
@@ -2369,6 +2372,172 @@ void TestGlock17ModelLength( void )
 	Check( b >= 0.0f && fabs( b - GLOCK17_SHOOT_EMPTY_ANIM_TIME ) <= tf_shoot_anim::kTimerStep, "installed model: Glock 17 Fire_Empty length is within 1 ms of the fallback constant" );
 }
 
+// =====================================================================================================================
+// P14v: the real AK-47 context (the registry row, Full-Auto only, the cycle, the CS kick, the chamber, the 2 % sustained-fire override)
+// =====================================================================================================================
+struct AK47Sim
+{
+	State state;
+	std::unique_ptr<CAK47WeaponContext> w;
+	float dt;
+	int frame;
+	int lastClip;
+	std::vector<int> shotFrames;	// the frame of every round (the clip dropped)
+
+	AK47Sim( float frameTime, int clip, int reserve ) : state(), dt( frameTime ), frame( 0 ), lastClip( clip )
+	{
+		state.runfuncs = false;
+		state.time = 0.0;
+		state.flags = FL_ONGROUND;
+		state.randomSeed = 7531;
+		w = std::make_unique<CAK47WeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w->m_iClip = clip;
+		w->m_iPrimaryAmmoType = 0;
+		state.ammo[0] = reserve;
+	}
+	void Frame( int buttons )
+	{
+		state.buttons = buttons;
+		state.randomSeed += 19;	// a new seed per command, as the game
+		w->TriggerSwitchFrame();
+		if( state.nextAttack <= 0.0f )	// the game gate: no ItemPostFrame while the player next attack is pending
+			w->ItemPostFrame();
+		for( int n = w->m_iClip; n < lastClip; n++ ) shotFrames.push_back( frame );
+		lastClip = w->m_iClip;
+		w->m_flNextPrimaryAttack -= dt; if( w->m_flNextPrimaryAttack < -1.0f ) w->m_flNextPrimaryAttack = -1.0f;
+		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
+		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
+		w->m_flShootAnimEnd -= dt; if( w->m_flShootAnimEnd < -0.001f ) w->m_flShootAnimEnd = -0.001f;
+		state.nextAttack -= dt; if( state.nextAttack < -0.001f ) state.nextAttack = -0.001f;
+		frame++;
+	}
+	void Run( int frames, int buttons ) { for( int i = 0; i < frames; i++ ) Frame( buttons ); }
+	bool SetMode( int m ) { return w->SetTriggerMode( m ); }
+	bool Gaps( float cycle ) const
+	{
+		for( size_t i = 1; i < shotFrames.size(); i++ )
+			if(( shotFrames[i] - shotFrames[i - 1] ) * dt < cycle - 0.0101f ) return false;
+		return true;
+	}
+};
+
+void TestTriggerFullAutoOnly( void )
+{
+	using namespace tf_trigger;
+	Check( IsValidDef( kFullAutoOnly ) && kFullAutoOnly.supported == kFullAuto && kFullAutoOnly.defaultMode == kFullAuto && kFullAutoOnly.burst.rounds == 0, "P14v kFullAutoOnly: valid, Full-Auto the only mode, no burst" );
+	Check( IsSingleKnownMode( kFullAutoOnly.supported ) && !IsSupported( kFullAutoOnly, kSemi ) && !IsSupported( kFullAutoOnly, kBurst ) && IsSupported( kFullAutoOnly, kFullAuto ), "P14v kFullAutoOnly: only Full-Auto is supported" );
+	Check( ArmouryMode( kFullAutoOnly ) == kFullAuto && NextSupported( kFullAutoOnly, kFullAuto ) == kFullAuto, "P14v kFullAutoOnly: ArmouryMode and NextSupported give Full-Auto" );
+	Check( kFullAutoOnly.supported == kLegacyAuto.supported && kFullAutoOnly.defaultMode == kLegacyAuto.defaultMode, "P14v kFullAutoOnly has the value of kLegacyAuto (which keeps its own meaning)" );
+}
+
+void TestAK47Context( void )
+{
+	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_AK47];
+	{
+		State st = State();
+		CAK47WeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_AK47] );
+		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_AK47];
+		Check( ii.iId == WEAPON_AK47 && ii.iSlot == 0 && ii.iPosition == 10 && ii.iMaxClip == 30 && ii.iWeight == 25 && !strcmp( ii.pszAmmo1, "762x39" ) && ii.iMaxAmmo1 == 180,
+			"AK-47 ItemInfo: id 28, slot 0 (primary), position 10, clip 30, weight 25, 762x39, max 180" );
+		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == kFullAuto && probe.DefaultTriggerMode() == kFullAuto && !probe.IsSemiAuto() && Near( probe.GetSpeedPenalty(), 4.3f * 5.714f, 0.05f ),
+			"AK-47: born in Full-Auto, modes 2 (Full-Auto only), speed penalty 24.6 (200.4 u/s, 4.3 kg)" );
+		Check( probe.m_iId == WEAPON_AK47 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/ak47/dryfire_ak47.wav" ) && !strcmp( probe.PlayerWeaponModel(), AK47_P_MODEL ) && probe.m_iDefaultAmmo == 30,
+			"AK-47: weapon id 28, item slot 1, the dry-fire click path, the p_ model, 30 rounds in a new weapon" );
+		Check( probe.m_flMinAccuracy == 70.0f && probe.m_flAccuracyDrop == 2.0f && probe.m_flAccuracyStableTime == 1.5f, "AK-47 sustained fire: the named 2 % override (min 70, drop 2, stable 1.5 s)" );
+		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_AK47 ), got = probe.GetSustained();
+		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.burstDrop == got.burstDrop && reg.drop == 2.0f && reg.burstDrop == 2.0f,
+			"AK-47 sustained fire: the HUD registry agrees with the context (every round is one drop of 2)" );
+		Check( ak47::KickFor( false, false, 200.0f ).upBase == 1.5f && ak47::KickFor( false, false, 0.0f ).upBase == 2.0f && ak47::KickFor( false, false, 0.0f ).dirChange == 5
+			&& ak47::KickFor( true, true, 0.0f ).upBase == 0.9f && ak47::KickFor( true, false, 0.0f ).upBase == 1.0f && ak47::KickFor( true, true, 100.0f ).upBase == 1.5f,
+			"AK-47 KickFor: moving first (1.5, even in the air), then air (2.0), ducking (0.9), standing (1.0)" );
+		WeaponNetExtra ex = WeaponNetExtra(), back = WeaponNetExtra();
+		probe.m_iKickDirection = 1;
+		probe.WriteNetExtra( ex );
+		CAK47WeaponContext other( std::make_unique<CClientWeaponLayerImpl>( st ));
+		other.ReadNetExtra( ex );
+		other.WriteNetExtra( back );
+		Check( ex.iuser3 == 1 && other.m_iKickDirection == 1 && back.iuser3 == 1, "AK-47: the kick direction round-trips through WriteNetExtra / ReadNetExtra (iuser3)" );
+	}
+	{
+		AK47Sim s( 0.01f, 30, 90 );
+		Check( !s.SetMode( kSemi ) && !s.SetMode( kBurst ) && !s.SetMode( 0 ) && !s.SetMode( 3 ) && s.w->GetTriggerMode() == kFullAuto && s.SetMode( kFullAuto ), "AK-47: switch_fire_mode / SetTriggerMode refuses Semi, Burst, 0 and 3; Full-Auto stays" );
+		Check( NextSupported( s.w->TriggerModeDef(), kFullAuto ) == kFullAuto, "AK-47: the T cycle stays on Full-Auto (single mode)" );
+		Check( Near( s.w->FallbackShootAnimLength( AK47_SHOOT1 ), 16.0 / 20.0 ) && Near( s.w->FallbackShootAnimLength( AK47_SHOOT3 ), 16.0 / 20.0 )
+			&& s.w->FallbackShootAnimLength( AK47_IDLE1 ) == 0.0f && s.w->FallbackShootAnimLength( AK47_RELOAD ) == 0.0f && s.w->FallbackShootAnimLength( AK47_DRAW ) == 0.0f,
+			"AK-47: FallbackShootAnimLength of shoot1-3 is 0.8 s, the others 0" );
+	}
+	// Full-Auto, Fire held 1 s: 0.0955 s per round
+	{
+		AK47Sim s( 0.01f, 30, 90 );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.size() >= 9 && s.shotFrames.size() <= 11 && s.Gaps( AK47_CYCLE_TIME ), "AK-47 Full-Auto: Fire held 1 s -> 9 to 11 rounds, each at least 0.0955 s (+-1 frame) after the last" );
+		Check( s.w->m_accuracy.shots == (int)s.shotFrames.size() || s.w->m_accuracy.shots == 15, "AK-47 Full-Auto: every round counts as a shot for the accuracy" );
+		Check( s.w->m_accuracy.sustained < 100.0f && s.w->m_accuracy.sustained >= 70.0f && s.w->m_accuracy.sustained <= 100.0f - 2.0f * (float)s.shotFrames.size() + 0.5f,
+			"AK-47 Full-Auto: sustained accuracy fell 2 per round and not below the 70 % floor" );
+		AK47Sim e( 0.01f, 30, 90 );
+		e.Run( 600, IN_ATTACK );
+		Check( e.w->m_iClip == 0 && e.shotFrames.size() == 30, "AK-47 Full-Auto: Fire held to the end fires the 30 rounds and stops (the dry click does not fire)" );
+		Check( e.w->m_accuracy.sustained >= 69.99f && e.w->m_accuracy.sustained <= 72.0f, "AK-47: 30 rounds held reach the 70 % floor and stay there" );
+	}
+	// the chamber: reload with rounds left -> 31, from empty -> 30, no reload at 31
+	{
+		AK47Sim r( 0.01f, 20, 90 );
+		r.Run( 1, IN_RELOAD );
+		Check( r.w->m_fInReload, "AK-47 reload with rounds missing: the reload starts" );
+		r.Run( 400, 0 );
+		Check( r.w->m_iClip == 31 && r.state.ammo[0] == 79, "AK-47 tactical reload: clip 20 -> 31 (30 + the chambered round), reserve 90 -> 79" );
+		AK47Sim e( 0.01f, 0, 90 );
+		e.Run( 1, IN_RELOAD ); e.Run( 400, 0 );
+		Check( e.w->m_iClip == 30 && e.state.ammo[0] == 60, "AK-47 empty reload: clip 0 -> 30, reserve 90 -> 60" );
+		AK47Sim f( 0.01f, 31, 90 );
+		f.Run( 1, IN_RELOAD ); f.Run( 50, 0 );
+		Check( !f.w->m_fInReload && f.w->m_iClip == 31, "AK-47: no reload at 31 (full with the chambered round)" );
+		AK47Sim n( 0.01f, 12, 0 );
+		n.Run( 1, IN_RELOAD ); n.Run( 50, 0 );
+		Check( !n.w->m_fInReload && n.w->m_iClip == 12, "AK-47: no reload without a reserve" );
+	}
+	// the CS kick: standing first round 1.0, the second adds 2 x 0.175 + 1.0
+	{
+		AK47Sim s( 0.01f, 30, 90 );
+		s.Run( 1, IN_ATTACK );
+		Check( Near( s.state.punchAngle.x, -1.0f ), "AK-47: a standing first round kicks up 1.0 (CS up_base)" );
+		s.Run( 10, IN_ATTACK );	// 0.11 s later: the second round
+		Check( s.shotFrames.size() == 2 && Near( s.state.punchAngle.x, -1.0f - ( 2.0f * 0.175f + 1.0f )), "AK-47: the 2nd round kicks up 2 x 0.175 + 1.0 more (CS up_mod, shots 2)" );
+	}
+	// the dry click: one per press
+	{
+		AK47Sim s( 0.01f, 0, 0 );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.empty() && s.w->m_fTriggerLatched == 1, "AK-47 empty: no round fires, the dry click latches until the trigger is released" );
+	}
+	// P14i: the model has no last-shot sequence, the last round plays shoot1-3 and the idle runs after it
+	LastShotNoSequenceChecks<CAK47WeaponContext>( WEAPON_AK47, AK47_SHOOT1, AK47_SHOOT3, AK47_IDLE1, "AK-47" );
+	CBaseWeaponContext::ItemInfoArray[WEAPON_AK47] = saved;
+}
+
+// P14v: the installed v_ model (dev install): the shoot sequences equal the fallback constant within 1 ms. A missing model is reported as SKIP, not a failure.
+void TestAK47ModelLength( void )
+{
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( TF_WEAPON_MODEL( AK47_CODE, "v" ), &idx );
+	if( idx <= 0 )
+	{
+		gEngfuncs.Con_Printf( "SKIP installed model: AK-47 shoot1-3 length (dev assets missing, run scripts\\import-dev-assets.bat)\n" );
+		return;
+	}
+	bool ok = true;
+	float len = -1.0f;
+	for( int s = AK47_SHOOT1; ok && s <= AK47_SHOOT3; s++ )
+	{
+		len = TF_ClientSequenceLength( idx, s );
+		ok = len >= 0.0f && fabs( len - AK47_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep;
+	}
+	char name[160];
+	sprintf_s( name, sizeof( name ), "installed model: AK-47 shoot1-3 length %.4f s is within 1 ms of the fallback constant %.4f", len, (float)AK47_SHOOT_ANIM_TIME );
+	Check( ok, name );
+}
+
 void TestLastShotContext( void )
 {
 	LastShotPistolChecks<CHKUSPWeaponContext>( WEAPON_HKUSP, HKUSP_SHOOT_EMPTY, HKUSP_IDLE, HKUSP_SHOOT1, HKUSP_SHOOT3, "USP" );
@@ -2444,6 +2613,9 @@ void TriggerSelfTest_f( void )
 	TestLastShotContext();
 	TestGlock17Context();
 	TestGlock17ModelLength();
+	TestTriggerFullAutoOnly();	// P14v
+	TestAK47Context();
+	TestAK47ModelLength();
 	TestNoClash();
 
 	CBaseWeaponContext::ItemInfoArray[kTestId] = saved;

@@ -32,6 +32,7 @@ GNU General Public License for more details.
 #include "m3_fire_event.h"
 #include "xm1014_fire_event.h"
 #include "glock17_fire_event.h"
+#include "ak47_fire_event.h"
 #include "firemode_event.h"
 #include "game_event_utils.h"
 #include "weapons/tf_weapon_assets.h"
@@ -47,6 +48,7 @@ CGameEventManager::CGameEventManager()
 	RegisterM3Events();
 	RegisterXM1014Events();
 	RegisterGlock17Events();
+	RegisterAK47Events();
 	RegisterFamasG2Events();
 	RegisterAugA2Events();
 	RegisterAR10Events();
@@ -158,6 +160,14 @@ void CGameEventManager::RegisterGlock17Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("glock17"), [](event_args_s *args) {
 		CGlock17FireEvent event(args);
+		event.Execute();
+	});
+}
+
+void CGameEventManager::RegisterAK47Events()
+{
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("ak47"), [](event_args_s *args) {
+		CAK47FireEvent event(args);
 		event.Execute();
 	});
 }

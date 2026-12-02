@@ -10,6 +10,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_ballistics.h"
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
+#include "weapons/ak47.h"
 #include "item_info.h"
 #include <math.h>
 
@@ -46,6 +47,8 @@ const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_12GAUGE_XM1014, XM1014_PELLET_DAMAGE, 1.0f, XM1014_DISTANCE, "XM1014 12-gauge pellet", Falloff::Linear, XM1014_FULL_DAMAGE_DISTANCE, XM1014_MIN_DAMAGE_DISTANCE, XM1014_MIN_PELLET_DAMAGE },
 	// Glock 17 9x19mm (P14m, [human] 2026-12-01): the CS Glock 18 25 + 10 % = 27.5 set to the whole number 28; [RGD] weapons.h:1062 range modifier 0.75, wpn_glock18.cpp distance 8192 (penetration 1 is not modelled)
 	{ BULLET_PLAYER_9MM_GLOCK17, GLOCK17_DAMAGE, GLOCK17_RANGE_MODIFIER, GLOCK17_DISTANCE, "Glock 17 9x19mm" },
+	// AK-47 7.62x39mm (P14v): [RGD] weapons.h:702-703 damage 36, range modifier 0.98, wpn_ak47.cpp:132 distance 8192 (penetration 2 is not modelled)
+	{ BULLET_PLAYER_762X39_AK47, AK47_DAMAGE, AK47_RANGE_MODIFIER, AK47_DISTANCE, "AK-47 7.62x39" },
 };
 }
 
