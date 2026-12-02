@@ -42,7 +42,8 @@ public:
 	Schedule_t *GetScheduleOfType( int Type ) override;
 	void StartTask( Task_t *pTask ) override;
 	void RunTask( Task_t *pTask ) override;
-	void Move( float flInterval ) override;				// close in on a seen target near by straight (the route ends inside its body and the stock walk refuses it)
+	void Move( float flInterval ) override;
+	BOOL BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity *pTarget ) override;	// no waypoint route but the seen target is in a clear straight line: walk straight at it				// close in on a seen target near by straight (the route ends inside its body and the stock walk refuses it)
 
 	bool TryStrike( void );						// the melee decision; true when it struck
 	float NextPrimary( void ) const { return m_flTfNextPrimary; }
@@ -67,7 +68,8 @@ protected:
 	float EnemyReach( CBaseEntity *pEnemy );			// eye to the enemy's box
 	void Strike( CBaseEntity *target, tf_npc_melee::Attack a, bool wall );
 	bool CloseInTarget( Vector &feet );				// the seen enemy is near, level and nothing solid between: its feet
-	bool FreeSlotAround( const Vector &enemyFeet, Vector &out );	// the nearest free spot beside the target (12 around it) when another body blocks the straight walk
+	bool FreeSlotAround( const Vector &enemyFeet, Vector &out );
+	bool LivingBodyAt( const Vector &spot );	// the nearest free spot beside the target (12 around it) when another body blocks the straight walk
 
 	float m_flTfNextPrimary = 0.0f;
 	float m_flTfNextSecondary = 0.0f;
@@ -80,4 +82,8 @@ protected:
 	Vector m_vecTfSlot;
 	float m_flTfSlotAt = 0.0f;
 	int m_bTfHasSlot = 0;
+	int m_bTfDirect = 0;					// walking straight at the target (no waypoint route)
+	float m_flTfDirectCheckAt = 0.0f;
+	Vector m_vecTfDirectFrom;
+	bool StraightLineTo( const Vector &feet, float maxDist );		// level (40 u), within maxDist, a clear crouched-hull line
 };
