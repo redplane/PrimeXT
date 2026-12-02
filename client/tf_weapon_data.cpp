@@ -292,6 +292,77 @@ ParseResult ParseGround( const char *json, size_t length, const char *expectedCl
 	return r;
 }
 
+ParseResult ParsePlayerCorrection( const char *json, size_t length, const char *expectedModel, PlayerCorrection &out )
+{
+	ParseResult r;
+	memset( &r, 0, sizeof( r ));
+	memset( &out, 0, sizeof( out ));
+	if( !json || length == 0 )
+	{
+		SetError( r, "not JSON (offset 0: empty file)" );
+		return r;
+	}
+	const std::string buf( json, length );
+	rapidjson::Document d;
+	d.Parse( buf.c_str());
+	if( d.HasParseError())
+	{
+		SetError( r, "not JSON (offset %u: %s)", (unsigned)d.GetErrorOffset(), rapidjson::GetParseError_En( d.GetParseError()));
+		return r;
+	}
+	if( !d.IsObject())
+	{
+		SetError( r, "not JSON (offset 0: the top level is not an object)" );
+		return r;
+	}
+	if( !d.HasMember( "version" ) || !d["version"].IsInt() || d["version"].GetInt() < 1 )
+	{
+		SetError( r, "no valid version" );
+		return r;
+	}
+	out.version = d["version"].GetInt();
+	r.newerVersion = out.version > kVersion;
+	if( !d.HasMember( "model" ) || !d["model"].IsString() || !expectedModel || !EqualNoCase( d["model"].GetString(), expectedModel ))
+	{
+		SetError( r, "model mismatch" );
+		return r;
+	}
+	strncpy( out.model, d["model"].GetString(), sizeof( out.model ) - 1 );
+	if( !d.HasMember( "backCorrection" ) || !d["backCorrection"].IsObject())
+	{
+		SetError( r, "no backCorrection" );
+		return r;
+	}
+	const rapidjson::Value &c = d["backCorrection"];
+	if( !c.HasMember( "origin" ) || !ReadVec3( c["origin"], -64.0f, 64.0f, false, out.origin ))
+	{
+		SetError( r, "backCorrection.origin is not 3 numbers within +-64" );
+		return r;
+	}
+	if( !c.HasMember( "angles" ) || !ReadVec3( c["angles"], -360.0f, 360.0f, false, out.angles ))
+	{
+		SetError( r, "backCorrection.angles is not 3 numbers within +-360" );
+		return r;
+	}
+	r.ok = true;
+	return r;
+}
+
+bool LoadPlayerCorrection( const char *modelKey, PlayerCorrection &out )
+{
+	memset( &out, 0, sizeof( out ));
+	if( !modelKey || !*modelKey )
+		return false;
+	const std::string rel = std::string( "data/players/" ) + modelKey + ".json";
+	std::vector<uint8_t> buf;
+	if( !fs::LoadFileToBuffer( rel.c_str(), buf ))
+		return false;	// no file = no correction
+	const ParseResult r = ParsePlayerCorrection( (const char *)buf.data(), buf.size(), modelKey, out );
+	if( !r.ok )
+		gEngfuncs.Con_Printf( "Warning: TFDATA %s: %s (no back-weapon correction for this model)\n", rel.c_str(), r.error );
+	return r.ok;
+}
+
 bool LoadOne( const char *className, WeaponData &out, char *error, int errorSize, bool quiet )
 {
 	char why[160];

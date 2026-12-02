@@ -93,6 +93,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/procbones.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/stringlib.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_game_mode.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_teams.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/virtualfs.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/trace.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/weapon_context.cpp"

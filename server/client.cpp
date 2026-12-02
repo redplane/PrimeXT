@@ -79,7 +79,7 @@ const char *g_pszTfPlayerModel = "models/player.mdl";	// P12z: set by ClientPrec
  */
 void set_suicide_frame(entvars_t* pev)
 {       
-	if (!FStrEq(STRING(pev->model), g_pszTfPlayerModel) && !FStrEq(STRING(pev->model), "models/player.mdl"))
+	if (!FStrEq(STRING(pev->model), g_pszTfPlayerModel) && !FStrEq(STRING(pev->model), "models/player.mdl") && !FStrEq(STRING(pev->model), "models/player/sas/sas.mdl"))
 		return; // allready gibbed
 
 //	pev->frame		= $deatha11;
@@ -993,6 +993,15 @@ void ClientPrecache( void )
 		g_pszTfPlayerModel = "models/player.mdl";
 		ALERT( at_console, "TFPLAYERMODEL missing path=%s fallback=models/player.mdl\n", tf_player_anim::kPlayerModelPath );
 	}
+
+	// P15c: the Special Force model (a dev asset, like terror); without it Special Force uses terror (one log line per map)
+	if( g_engfuncs.pfnGetFileSize( "models/player/sas/sas.mdl" ) > 0 )
+	{
+		PRECACHE_MODEL( "models/player/sas/sas.mdl" );
+		tf_mode::NoteSpecialForceModel( true );
+	}
+	else
+		tf_mode::NoteSpecialForceModel( false );
 
 	// hud sounds
 

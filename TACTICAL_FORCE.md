@@ -1122,3 +1122,39 @@ behaviour). `CBombDefuseMode` is a skeleton (P15c to P15f fill it): with P15b al
     `info_tf_objective` badges stay. Client log (developer 1): `TFMINIMAP bomb sites hidden|shown mode=<n> count=<n>`. The server sends no bomb-site data outside bomb defuse (`TFRadar` carries none).
 - **Test build only:** `tf_mode_selftest` (client: the resolution, the SP downgrade and the bomb-site filter list), `tf_minimap_selftest` (adds `TestObjectivesByMode`), server command `tf_test_bombsites` (prints
   `TFBOMBSITES mode=<name> func_bomb_target=<n> info_bomb_target=<n> weapon_c4=<n>`, the entities that exist now).
+
+## Bomb defuse: teams and player models (P15c, F15.3)
+
+In bomb defuse (multiplayer only, see "Game modes (P15b)") every player is on one of two teams, the CS team numbers: **Rebel** (1, the Counter-Strike Terrorists, `terror.mdl`, spawns on `info_player_deathmatch`)
+and **Special Force** (2, the Counter-Strike Counter-Terrorists, `sas.mdl`, spawns on `info_player_start`). Single-player always runs the classic mode, so it has no teams; the classic mode in multiplayer has none
+either (every player stays unassigned, terror model, plain "Player" scoreboard, today's spawns).
+
+- **Pure rules** (`game_shared/tf_teams.{h,cpp}`, both DLLs; this is the PLAYER team list, `tf_team.h` is the NPC one): `Team`, `DisplayName`, `ModelKey`, `ModelPath`, `SpawnClass`, `AutoAssign` (the smaller team, a tie goes
+  to Rebel), `FromJoinArg`, `SameTeam`, `CanDamage` (Q-C3).
+- **Server state:** `CBasePlayer::m_tfTeam` (saved), mirrored into `m_szTeamName` (the display name) and `pev->team`, so `GetTeamIndex` (Rebel 0, Special Force 1: `ScoreInfo` sends index + 1 = the CS number), `ScoreInfo`
+  and the team radar work. `CBombDefuseMode` keeps no player list: it counts the players by scanning the clients.
+- **Joining:** auto-assign on the first `Spawn` of an unassigned player (`ITfGameMode::AssignTeam`, called first in `CBasePlayer::Spawn`). Console command **`jointeam <0|1|2>`** (0 auto, 1 Rebel, 2 Special Force): the same
+  team prints `jointeam: already on <team>`, a bad argument prints the usage; changing team while alive kills the player with no frag or death change (he respawns on his new team); dead players change silently.
+  No team-size limit, no auto-balance. In the classic mode (single-player included) `jointeam` prints `jointeam: only in team modes`. Logs (both builds): `TFTEAM join player=<n> team=<rebel|sf> reason=auto|command`,
+  `TFTEAM change player=<n> from=<..> to=<..> reason=command killed=<0|1>`; developer 2: `TFTEAM spawn player=<n> team=<..> class=<..> origin=(x y z)`.
+- **Messages:** `GameMode` carries `HasTeams()` (1 in bomb defuse, 0 otherwise); `TeamInfo( index, name )` is sent to everybody on every join and change, to a new client for every assigned player (`InitHUD`), and again
+  every 3 s (a client that did not know a player's name yet when the first one arrived). No `TeamScore` yet: the team rows sum the players' frags and deaths; P15f adds the round wins.
+- **Models:** the `model` userinfo key and `SET_MODEL` come from the team (`PlayerModelKey` / `PlayerModelPath`): Rebel and unassigned `terror`, Special Force `sas` when `models/player/sas/sas.mdl` exists.
+  `ClientPrecache` precaches it only when the file is there; without it Special Force uses terror and one `TFPLAYERMODEL missing path=models/player/sas/sas.mdl fallback=terror` line is logged per map. The per-player
+  model index (`m_iTfModelIndex`) replaces the shared `g_ulModelIndexPlayer` where a living or dying player's `modelindex` is reset. The renderer's HL body hacks skip both `terror.mdl` and `sas.mdl` (body 0; body 1, the
+  backpack, is for the C4 of P15d). `sas.mdl` is a third-party dev asset (`scripts\import-dev-assets.bat`, env `TF_PLAYER_MODEL_SAS_DIR`, never committed); `sasT.mdl` is not needed (the engine loads a T file only for a
+  model with no textures; `sas.mdl` holds 4).
+- **Spawns** (`GetPlayerSpawnSpot`): a free spot of the team's class (the classic validity check: nobody within 128 u), round-robin per team; when the class has none, the other class (`TFTEAM spawn fallback team=<..>
+  class=<..>`, once per team per map); all occupied: the next spot and the occupant is killed (the classic rule); none at all: the classic code. The mode's spot goes through the same placement code as any other.
+- **Damage and relations:** `PlayerRelationship` is `GR_TEAMMATE` for the same team, `GR_NOTTEAMMATE` otherwise (players only; NPCs keep their own team numbers). `FPlayerCanTakeDamage` is false between teammates unless
+  the server cvar **`mp_friendlyfire`** (default 0, both builds, only read in team modes). Falls, `trigger_hurt`, world and own damage always apply.
+- **Scoreboard** (Tab, `client/scoreboard.cpp`, the HL team layout): in bomb defuse the header is "Teams" and the rows are "Special Force" (blue-grey) first, then "Rebel" (sand), each with its frags / deaths / ping and its
+  players below; the local player's team row has a light grey background. The classic mode keeps "Player".
+- **Back weapon on `sas.mdl`:** `sas.mdl` has no `Bomb` bone (its extra bones are `-- L Elbow`, `-- R Elbow` and `Object04`, the backpack). The anchor is a **virtual Bomb**: the model's `Bip01 Spine2` times terror's
+  `Bomb` rest-pose transform relative to its own `Bip01 Spine2` (`tf_back_weapon::VirtualBombFromSpine2`, read once from `terror.mdl`'s bone table on the client; both skeletons share the Biped spine, the live test
+  measures 0.002 u / 0.00 degrees at idle). Every weapon row stays in the `Bomb` frame, one row per weapon. Because sas's torso and gear are thicker, one **per-model correction** moves the anchor:
+  `data/players/sas.json` (`{ "version": 1, "model": "sas", "backCorrection": { "origin": [x, y, z], "angles": [p, y, r] } }`, in the anchor frame, applied before every weapon's own row; schema in
+  `tf_weapon_data.h`, committed under `content/tactical-force/data/players/`). A model without a file has no correction (terror). Log `TFBACK anchor model=<..> bone=<..>` and `TFBACK correction model=sas ...`.
+- **Tests (test build):** `tf_mode_selftest` (`TestTeamTables`, `TestAutoAssign`, `TestJoinArg`, `TestRelationship`, `TestFriendlyFirePolicy`, `TestPlayerCorrectionParse`), `tf_player_anim_selftest`
+  (`TestVirtualBombAnchor`; `TestBackPenetration` runs the local player's model and the other of terror / sas: the hard no-penetration check on both, the P13j2 idle gap / flat-side checks on terror only, they are
+  information for sas). Dev: `tf_dev_backcorr_ofs` / `tf_dev_backcorr_ang` (override the sas correction live), `tf_dev_backcorr_eval` (the sas penetration checks with the current override, prints `TFBACK corr-eval`).

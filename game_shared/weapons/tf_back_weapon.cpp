@@ -25,6 +25,20 @@ namespace tf_back_weapon
 {
 const char *const kAnchorBones[kAnchorBoneCount] = { "Bomb", "Bip01 Spine2", "Bip01 Spine" };
 
+void VirtualBombFromSpine2( const float spine2[4][3], const float bombLocal[4][3], float out[4][3] )
+{
+	float res[4][3];
+	for( int i = 0; i < 4; i++ )
+	{
+		// rows 0..2: the rotated axis; row 3: the rotated and translated origin (the translation of a point row is the parent's origin)
+		for( int k = 0; k < 3; k++ )
+			res[i][k] = bombLocal[i][0] * spine2[0][k] + bombLocal[i][1] * spine2[1][k] + bombLocal[i][2] * spine2[2][k] + ( i == 3 ? spine2[3][k] : 0.0f );
+	}
+	for( int i = 0; i < 4; i++ )
+		for( int k = 0; k < 3; k++ )
+			out[i][k] = res[i][k];
+}
+
 DrawSkip DecideDraw( const DrawInput &in )
 {
 	if( in.weaponId < 1 || in.weaponId > kMaxId )

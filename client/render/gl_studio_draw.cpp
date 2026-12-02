@@ -2724,7 +2724,10 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 					float ofs[3], ang[3];
 					TF_BackWeapon_GetPlacement( RI->currententity, ofs, ang );
 					matrix3x4 placement( Vector( ofs[0], ofs[1], ofs[2] ), Vector( ang[0], ang[1], ang[2] ), Vector( 1.0f, 1.0f, 1.0f ));
-					m_pModelInstance->m_protationmatrix = inst->m_pbones[s_anchorBone].ConcatTransforms( placement );	// P13j: rigid on the Bomb bone
+					// P13j: rigid on the Bomb bone; P15c: on the virtual Bomb of a model without one (sas.mdl)
+					matrix3x4 anchor = inst->m_pbones[s_anchorBone];
+					TF_BackWeapon_ResolveAnchor( phdr, inst->m_pbones, parent->model->name, anchor, NULL );
+					m_pModelInstance->m_protationmatrix = anchor.ConcatTransforms( placement );
 					if( gEngfuncs.pfnGetCvarFloat( "tf_backweapon_debug" ) >= 2.0f )
 					{
 						static float s_dbgTime = 0.0f;

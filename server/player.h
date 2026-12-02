@@ -19,6 +19,7 @@
 #include "pm_materials.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_player_anim.h"
+#include "tf_teams.h"
 
 
 #define PLAYER_FATAL_FALL_SPEED	1024	// approx 60 feet
@@ -64,6 +65,8 @@ typedef enum
 } PLAYER_ANIM;
 
 void TF_ForcePlayerModelKey( CBasePlayer *pl );	// P12z: the "model" userinfo key is always terror
+const char *TF_PlayerModelPath( CBasePlayer *pl );	// P15c: the model the player is drawn with (its team's, else g_pszTfPlayerModel)
+BOOL IsSpawnPointValid( CBaseEntity *pPlayer, CBaseEntity *pSpot );
 extern const char *g_pszTfPlayerModel;	// P12z: the model every player uses (terror.mdl, or models/player.mdl when it is not installed)
 
 #define MAX_ID_RANGE 2048
@@ -212,6 +215,8 @@ public:
 	float		m_flNextDecalTime;// next time this player can spray a decal
 
 	char		m_szTeamName[TEAM_NAME_LENGTH];
+	tf_teams::Team	m_tfTeam;		// P15c: Rebel / Special Force in bomb defuse (Unassigned in the classic mode); m_szTeamName holds its display name
+	int		m_iTfModelIndex;	// P15c: the model index of this player's own model (terror or sas); 0 = use g_ulModelIndexPlayer
 
 	virtual void Spawn( void );
 	void Pain( void );
