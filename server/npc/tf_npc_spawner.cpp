@@ -82,6 +82,27 @@ bool SpotFree( const Vector &feet )
 	return !tr.fStartSolid && !tr.fAllSolid;
 }
 
+#ifdef TF_DEV_TESTS
+// tf_npc_spawn: the first place near want (feet) where a standing hull fits, stepping back along -forward and sideways along right in 40 u
+// steps (a hull is 32 u wide), and up one stair step (18 u) on uneven ground. false = nothing free within 200 u.
+bool FreeFeetNear( const Vector &want, const Vector &forward, const Vector &right, Vector &out )
+{
+	static const float kSide[] = { 0.0f, 40.0f, -40.0f, 80.0f, -80.0f };
+	for( int back = 0; back <= 5; back++ )
+		for( float side : kSide )
+			for( float up = 0.0f; up <= 18.0f; up += 18.0f )
+			{
+				const Vector p = want - forward * ( 40.0f * back ) + right * side + Vector( 0, 0, up );
+				if( SpotFree( p ))
+				{
+					out = p;
+					return true;
+				}
+			}
+	return false;
+}
+#endif
+
 bool ModelPresentImpl( const char *model )
 {
 	int cmp;
@@ -482,6 +503,17 @@ void Spawn_f( void )
 			feet = tr.vecEndPos - gpGlobals->v_forward * 20.0f;
 			feet.z = host->v.absmin.z + 1.0f;
 			ang = Vector( 0, host->v.v_angle.y + ( side ? 90.0f : 180.0f ), 0 );
+			// a wall nearer than dist ends every trace at the same point: never put an NPC inside another one (or inside the world), it
+			// would be stuck there ("stuck in wall"), held up in the air. Step back toward the host and sideways until the hull fits.
+			Vector flat = gpGlobals->v_forward;
+			flat.z = 0.0f;
+			flat = flat.Length() > 0.001f ? flat.Normalize() : Vector( 1, 0, 0 );
+			const Vector right( flat.y, -flat.x, 0.0f );
+			if( !FreeFeetNear( feet, flat, right, feet ))
+			{
+				ALERT( at_console, "TFNPC spawn skipped: no free spot near %.0f %.0f %.0f for NPC %d of %d\n", feet.x, feet.y, feet.z, i + 1, count );
+				continue;
+			}
 		}
 		else
 		{
@@ -489,17 +521,20 @@ void Spawn_f( void )
 			CBaseEntity *spots[kMaxSpots];
 			const int n = src.Collect( spots, kMaxSpots );
 			if( n == 0 ) { ALERT( at_console, "TFNPC spawn: no host and no spawn spot\n" ); return; }
-			CBaseEntity *spot = spots[RANDOM_LONG( 0, n - 1 )];
+			CBaseEntity *free[kMaxSpots];
+			int nFree = 0;
+			for( int s = 0; s < n; s++ )
+				if( SpotFree( FeetOf( spots[s]->GetAbsOrigin())))
+					free[nFree++] = spots[s];
+			if( nFree == 0 ) { ALERT( at_console, "TFNPC spawn skipped: every spawn spot is taken\n" ); return; }
+			CBaseEntity *spot = free[RANDOM_LONG( 0, nFree - 1 )];
 			feet = FeetOf( spot->GetAbsOrigin());
 			ang = spot->GetAbsAngles();
 		}
-		if( playerType )
-			tf_npc_spawner::SpawnPlayerNpcAt( type, feet, ang, code, team, mission );
-		else
-		{
-			CNpcHuman *npc = tf_npc_spawner::SpawnAt( type, feet, ang, code, team, minAcc, maxAcc, reserve, mission );
-			(void)npc;
-		}
+		CBaseEntity *made = playerType ? (CBaseEntity *)tf_npc_spawner::SpawnPlayerNpcAt( type, feet, ang, code, team, mission )
+			: (CBaseEntity *)tf_npc_spawner::SpawnAt( type, feet, ang, code, team, minAcc, maxAcc, reserve, mission );
+		if( made )
+			UTIL_SetOrigin( made, made->GetAbsOrigin());	// relink: Spawn linked it before it became solid, so the next NPC's SpotFree would not see it
 	}
 }
 
