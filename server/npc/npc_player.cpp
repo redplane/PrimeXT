@@ -248,6 +248,20 @@ void CBaseNpcPlayer::PlayUpper( tf_npc_player::UpperAction a, float rate )
 	m_flTfUpperEnd = gpGlobals->time + ( m_flFrameRate > 0.0f ? 256.0f / m_flFrameRate : 0.5f ) / rate;
 }
 
+// the legs cycle, as the client does it for a real player: a moving gait advances by the distance moved over the length of its linear movement
+// (its absolute length: the walk / run of zombie.mdl move along -X, so CalcGaitFrame's "linearmovement[0] > 0" fell back to fps * one server
+// frame once per 0.1 s think: the legs ran about 7 times too slow and the body slid); a gait without movement advances by fps * the think dt
+void CBaseNpcPlayer::AdvanceGaitFrame( float moved, float dt )
+{
+	studiohdr_t *hdr = (studiohdr_t *)GetModelPtr();
+	if( !hdr || pev->gaitsequence <= 0 || pev->gaitsequence >= hdr->numseq )
+		return;
+	const mstudioseqdesc_t *seq = (mstudioseqdesc_t *)((byte *)hdr + hdr->seqindex) + pev->gaitsequence;
+	const float numframes = (float)GetBoneSetup()->LocalMaxFrame( pev->gaitsequence );
+	const float lm = sqrtf( seq->linearmovement[0] * seq->linearmovement[0] + seq->linearmovement[1] * seq->linearmovement[1] + seq->linearmovement[2] * seq->linearmovement[2] );
+	pev->fuser1 = tf_player_anim::NextGaitFrame( pev->fuser1, numframes, seq->fps, lm, moved, dt );
+}
+
 void CBaseNpcPlayer::AnimateStep( void )
 {
 	if( pev->deadflag != DEAD_NO || m_MonsterState == MONSTERSTATE_DEAD || m_IdealMonsterState == MONSTERSTATE_DEAD )
@@ -260,10 +274,16 @@ void CBaseNpcPlayer::AnimateStep( void )
 	const bool ground = FBitSet( pev->flags, FL_ONGROUND ) != 0;
 	const bool airborne = !ground && !water;
 	const Vector cur = GetAbsOrigin();
-	float moved = 0.0f;
+	float moved = 0.0f, animDt = 0.0f;
 	if( m_bTfAnimInit )
+	{
 		moved = ( cur - m_vecTfAnimLast ).Length2D();
+		animDt = now - m_flTfAnimLastTime;
+		if( animDt < 0.0f || animDt > 0.5f )
+			animDt = 0.0f;
+	}
 	m_vecTfAnimLast = cur;
+	m_flTfAnimLastTime = now;
 	m_bTfAnimInit = 1;
 
 	if( water )
@@ -287,7 +307,7 @@ void CBaseNpcPlayer::AnimateStep( void )
 	if( gaitSeq < 0 ) gaitSeq = 0;
 	pev->gaitsequence = gaitSeq;
 	if( gaitSeq > 0 && GetModelPtr())
-		CalcGaitFrame( GetModelPtr(), pev->gaitsequence, pev->fuser1, moved, GetBoneSetup()->LocalMaxFrame( pev->gaitsequence ));
+		AdvanceGaitFrame( moved, animDt );
 
 	// the upper body: an attack or reload plays to its end, else the aim pose of the weapon class
 	if( m_bTfUpperPlaying && now >= m_flTfUpperEnd )

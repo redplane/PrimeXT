@@ -10,6 +10,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_player_anim.h"
 #include "../../server/activity.h"
 #include <string.h>
+#include <math.h>
 
 namespace tf_player_anim
 {
@@ -109,6 +110,20 @@ Gait PickGait( bool ducking, float speed2d, int airborneJump )
 	if( ducking ) return speed2d > 0.0f ? Gait::CrouchMove : Gait::CrouchIdle;
 	if( speed2d > kRunGaitSpeed ) return Gait::Run;
 	return speed2d > 0.0f ? Gait::Walk : Gait::Idle;
+}
+
+float NextGaitFrame( float frame, float numframes, float fps, float linearMovementLength, float moved, float dt )
+{
+	if( !( numframes > 0.0f ))
+		return 0.0f;
+	if( linearMovementLength > 0.001f )
+		frame += moved / linearMovementLength * numframes;
+	else
+		frame += fps * dt;
+	frame = fmodf( frame, numframes );
+	if( frame < 0.0f )
+		frame += numframes;
+	return frame;
 }
 
 Gait PickGaitHysteresis( bool ducking, float speed2d, int airborneJump, Gait previous )

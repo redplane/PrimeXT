@@ -52,6 +52,7 @@ protected:
 	virtual void ChooseModel( void );				// resolves the model keyvalue against the row model (once)
 	virtual void SpawnExtras( void ) {}				// after the common spawn, before MonsterInit
 	float MoveSpeed( void ) const;					// the speed of the current stance (run / walk / crouch / swim), divided by the playback rate (MoveExecute multiplies it)
+	void AdvanceGaitFrame( float moved, float dt );		// pev->fuser1, the legs cycle (tf_player_anim::NextGaitFrame)
 	void AnimateStep( void );					// gait, upper body, aim pitch
 	const char *Ext( void ) const;					// the animation extension of the hand weapon
 	int UpperSeq( tf_npc_player::UpperAction a, bool *missing = nullptr );
@@ -73,6 +74,7 @@ protected:
 	float m_flTfUpperEnd = 0.0f;
 	Vector m_vecTfAnimLast;
 	int m_bTfAnimInit = 0;
+	float m_flTfAnimLastTime = 0.0f;	// the time of the last AnimateStep (a gait without linear movement advances by fps * this dt)
 	int m_iTfLaunchNode = -1;
 	int m_iTfLaunches = 0;
 	float m_flTfLastLaunch = 0.0f;
