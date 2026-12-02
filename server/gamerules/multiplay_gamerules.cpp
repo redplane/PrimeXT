@@ -28,6 +28,7 @@
 #include	"items.h"
 #include	"hltv.h"
 #include "user_messages.h"
+#include "tf_mode.h"
 
 extern DLL_GLOBAL CGameRules	*g_pGameRules;
 extern DLL_GLOBAL BOOL	g_fGameOver;
@@ -90,7 +91,7 @@ CHalfLifeMultiplay :: CHalfLifeMultiplay()
 
 BOOL CHalfLifeMultiplay::ClientCommand( CBasePlayer *pPlayer, const char *pcmd )
 {
-	return CGameRules::ClientCommand(pPlayer, pcmd);
+	return CGameRules::ClientCommand(pPlayer, pcmd);	// P15b: the base asks the mode
 }
 
 //=========================================================
@@ -157,6 +158,8 @@ extern cvar_t mp_chattime;
 //=========================================================
 void CHalfLifeMultiplay :: Think ( void )
 {
+	Mode()->Think();	// P15b
+
 	///// Check game rules /////
 	static int last_frags;
 	static int last_time;
@@ -294,6 +297,7 @@ void CHalfLifeMultiplay :: InitHUD( CBasePlayer *pl )
 		GETPLAYERUSERID( pl->edict() ) );
 
 	UpdateGameMode( pl );
+	Mode()->InitHUD( pl );	// P15b: TFMode message
 
 	// sending just one score makes the hud scoreboard active;  otherwise
 	// it is just disabled for single play
@@ -350,6 +354,7 @@ void CHalfLifeMultiplay :: ClientDisconnected( edict_t *pClient )
 				GETPLAYERAUTHID( pPlayer->edict() ),
 				GETPLAYERUSERID( pPlayer->edict() ) );
 
+			Mode()->ClientDisconnected( pPlayer );	// P15b
 			pPlayer->RemoveAllItems( TRUE );// destroy all of the players weapons and items
 		}
 	}
@@ -378,7 +383,7 @@ float CHalfLifeMultiplay :: FlPlayerFallDamage( CBasePlayer *pPlayer )
 //=========================================================
 BOOL CHalfLifeMultiplay::FPlayerCanTakeDamage( CBasePlayer *pPlayer, CBaseEntity *pAttacker )
 {
-	return TRUE;
+	return Mode()->FPlayerCanTakeDamage( pPlayer, pAttacker, true ) ? TRUE : FALSE;	// P15b
 }
 
 //=========================================================
@@ -413,13 +418,14 @@ void CHalfLifeMultiplay :: PlayerSpawn( CBasePlayer *pPlayer )
 
 	// P11c: the Tactical Force loadout is always given, also when a game_player_equip exists
 	TF_GiveDefaultLoadout( pPlayer );
+	Mode()->PlayerSpawn( pPlayer );	// P15b
 }
 
 //=========================================================
 //=========================================================
 BOOL CHalfLifeMultiplay :: FPlayerCanRespawn( CBasePlayer *pPlayer )
 {
-	return TRUE;
+	return Mode()->FPlayerCanRespawn( pPlayer, true ) ? TRUE : FALSE;	// P15b
 }
 
 //=========================================================
@@ -449,6 +455,8 @@ int CHalfLifeMultiplay :: IPointsForKill( CBasePlayer *pAttacker, CBasePlayer *p
 //=========================================================
 void CHalfLifeMultiplay :: PlayerKilled( CBasePlayer *pVictim, entvars_t *pKiller, entvars_t *pInflictor )
 {
+	Mode()->PlayerKilled( pVictim, pKiller );	// P15b
+
 	DeathNotice( pVictim, pKiller, pInflictor );
 
 	pVictim->m_iDeaths += 1;
@@ -757,7 +765,7 @@ BOOL CHalfLifeMultiplay::CanHavePlayerItem( CBasePlayer *pPlayer, CBasePlayerIte
 			{
 				if ( it->iWeaponID() == pItem->iWeaponID())
 				{
-					return FALSE;
+					return Mode()->CanHavePlayerItem( pPlayer, pItem, false ) ? TRUE : FALSE;	// P15b
 				}
 
 				it = it->m_pNext;
@@ -896,8 +904,8 @@ edict_t *CHalfLifeMultiplay::GetPlayerSpawnSpot( CBasePlayer *pPlayer )
 //=========================================================
 int CHalfLifeMultiplay::PlayerRelationship( CBaseEntity *pPlayer, CBaseEntity *pTarget )
 {
-	// half life deathmatch has only enemies
-	return GR_NOTTEAMMATE;
+	// half life deathmatch has only enemies (P15b: the mode may answer, classic keeps GR_NOTTEAMMATE)
+	return Mode()->PlayerRelationship( pPlayer, pTarget, GR_NOTTEAMMATE );
 }
 
 BOOL CHalfLifeMultiplay :: PlayFootstepSounds( CBasePlayer *pl, float fvol )

@@ -29,6 +29,7 @@
 #include "weapons.h"
 #include "weapons/tf_loadout.h"
 #include "gamerules/gamerules.h"
+#include "gamerules/tf_mode.h"
 #include <type_traits>
 
 cvar_t	displaysoundlist = {"displaysoundlist","0"};
@@ -632,6 +633,24 @@ static void Cmd_TestTeleport_f( void )
 	ALERT( at_console, "tf_test_tp: client %s moved to client %s\n", CMD_ARGV( 1 ), CMD_ARGV( 2 ));
 }
 
+// tf_test_bombsites: P15b dev helper. Prints how many bomb-site entities exist now (func_bomb_target, info_bomb_target, weapon_c4)
+// and how many the map filter removed at the last map start, with the resolved mode.
+static void Cmd_TestBombSites_f( void )
+{
+	const char *classes[3] = { "func_bomb_target", "info_bomb_target", "weapon_c4" };
+	int counts[3] = { 0, 0, 0 };
+	for ( int i = 0; i < 3; i++ )
+	{
+		CBaseEntity *pEnt = NULL;
+		while (( pEnt = UTIL_FindEntityByClassname( pEnt, classes[i] )) != NULL )
+			if ( !( pEnt->pev->flags & FL_KILLME ))
+				counts[i]++;
+	}
+	ALERT( at_console, "TFBOMBSITES mode=%s func_bomb_target=%d info_bomb_target=%d weapon_c4=%d\n",
+		g_pGameRules ? tf_game_mode::Name( g_pGameRules->Mode()->Kind()) : "none", counts[0], counts[1], counts[2] );
+	ALERT( at_console, "%d %d %d\n", counts[0], counts[1], counts[2] );
+}
+
 // P11d dev helpers (TF_DEV_TESTS only): act on another client so a two-player test can be scripted from the host
 static CBasePlayer *TestClientArg( int argIndex )
 {
@@ -978,6 +997,7 @@ void GameDLLInit( void )
 #ifdef TF_DEV_TESTS
 	g_engfuncs.pfnAddServerCommand( "tf_test_usermsg", Cmd_TestUserMsg_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_tp", Cmd_TestTeleport_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_bombsites", Cmd_TestBombSites_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_give", Cmd_TestGive_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_ammo", Cmd_TestAmmo_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_kill", Cmd_TestKill_f );
@@ -1004,6 +1024,7 @@ void GameDLLInit( void )
 	CVAR_REGISTER (&tf_spread_log);	// P14e: test build only (unregistered it reads 0)
 #endif
 	CVAR_REGISTER (&tf_hl_allow);
+	tf_mode::RegisterCvars();	// P15b: tf_mode
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER (&tf_dev_model_pad);
 #endif

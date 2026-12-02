@@ -1,0 +1,141 @@
+/*
+tf_game_mode.cpp - Tactical Force P15b: game mode resolution (see tf_game_mode.h)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "tf_game_mode.h"
+
+namespace tf_game_mode
+{
+namespace
+{
+char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }
+bool IsSpace( char c ) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+
+// the setting without surrounding spaces, equal (ignoring case) to a lower-case word
+bool WordIs( const char *begin, const char *end, const char *word )
+{
+	const char *w = word;
+	for( const char *p = begin; p < end; p++, w++ )
+		if( !*w || Lower( *p ) != *w )
+			return false;
+	return *w == 0;
+}
+
+bool PrefixIs( const char *map, const char *prefix )
+{
+	for( ; *prefix; map++, prefix++ )
+		if( Lower( *map ) != *prefix )
+			return false;
+	return true;
+}
+}
+
+bool FromSetting( const char *value, Mode &out, bool &known )
+{
+	out = Mode::Classic;
+	known = true;
+	if( !value )
+		return false;
+
+	const char *b = value;
+	while( *b && IsSpace( *b ))
+		b++;
+	const char *e = b;
+	while( *e )
+		e++;
+	while( e > b && IsSpace( e[-1] ))
+		e--;
+
+	if( b == e || WordIs( b, e, "auto" ))
+		return false;
+	if( WordIs( b, e, "classic" ) || WordIs( b, e, "dm" ) || WordIs( b, e, "ffa" ))
+		return true;
+	if( WordIs( b, e, "de" ) || WordIs( b, e, "defuse" ) || WordIs( b, e, "bomb" ) || WordIs( b, e, "bombdefuse" ))
+	{
+		out = Mode::BombDefuse;
+		return true;
+	}
+	known = false;
+	return true;
+}
+
+Mode FromMapName( const char *map, Missing &missing )
+{
+	missing = Missing::None;
+	if( !map )
+		return Mode::Classic;
+	if( PrefixIs( map, "de_" ))
+		return Mode::BombDefuse;
+	if( PrefixIs( map, "cs_" ))
+		missing = Missing::Hostage;
+	else if( PrefixIs( map, "as_" ))
+		missing = Missing::Vip;
+	else if( PrefixIs( map, "es_" ))
+		missing = Missing::Escape;
+	return Mode::Classic;
+}
+
+bool KeepsBombSites( Mode m ) { return m == Mode::BombDefuse; }
+
+Resolution Resolve( const char *setting, const char *map, bool multiplayer )
+{
+	Resolution r = { Mode::Classic, Source::Default, Missing::None, false };
+	Mode m;
+	bool known;
+	if( FromSetting( setting, m, known ))
+	{
+		r.mode = m;
+		r.source = known ? Source::Setting : Source::SettingUnknown;
+	}
+	else
+	{
+		bool isPrefix = map && ( PrefixIs( map, "de_" ) || PrefixIs( map, "cs_" ) || PrefixIs( map, "as_" ) || PrefixIs( map, "es_" ));
+		r.mode = FromMapName( map, r.missing );
+		r.source = isPrefix ? Source::Prefix : Source::Default;
+	}
+	if( !multiplayer && r.mode == Mode::BombDefuse )
+	{
+		r.mode = Mode::Classic;
+		r.spDowngraded = true;
+	}
+	return r;
+}
+
+const char *Name( Mode m )
+{
+	switch( m )
+	{
+	case Mode::Classic: return "classic";
+	case Mode::BombDefuse: return "bomb-defuse";
+	}
+	return "";
+}
+
+const char *SourceName( Source s )
+{
+	switch( s )
+	{
+	case Source::Default: return "default";
+	case Source::Prefix: return "prefix";
+	case Source::Setting: return "setting";
+	case Source::SettingUnknown: return "setting-unknown";
+	}
+	return "";
+}
+
+const char *MissingName( Missing m )
+{
+	switch( m )
+	{
+	case Missing::None: return "";
+	case Missing::Hostage: return "hostage";
+	case Missing::Vip: return "vip";
+	case Missing::Escape: return "escape";
+	}
+	return "";
+}
+}

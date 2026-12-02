@@ -25,6 +25,8 @@ const RemovedClass kFiltered[] = {
 
 constexpr int kKinds = 7;
 int g_removed[kKinds] = { 0, 0, 0, 0, 0, 0, 0 };
+int g_bombSites[3] = { 0, 0, 0 };	// P15b: func_bomb_target, info_bomb_target, weapon_c4
+bool g_loadingMapEntities = false;
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }
 
@@ -162,6 +164,8 @@ void NoteRemoved( RemovedKind kind )
 
 void ResetCounters( void )
 {
+	for( int i = 0; i < 3; i++ )
+		g_bombSites[i] = 0;
 	for( int i = 0; i < kKinds; i++ )
 		g_removed[i] = 0;
 }
@@ -174,6 +178,42 @@ int RemovedTotal( void )
 	for( int i = 0; i < kKinds; i++ )
 		n += g_removed[i];
 	return n;
+}
+
+
+bool IsBombSiteClass( const char *classname, bool mapLoading )
+{
+	if( !classname || !*classname )
+		return false;
+	if( EqualNoCase( classname, "func_bomb_target" ) || EqualNoCase( classname, "info_bomb_target" ))
+		return true;
+	return mapLoading && EqualNoCase( classname, "weapon_c4" );
+}
+
+bool ShouldRemove( const char *classname, bool keepsBombSites, bool mapLoading )
+{
+	return !keepsBombSites && IsBombSiteClass( classname, mapLoading );
+}
+
+bool LoadingMapEntities( void ) { return g_loadingMapEntities; }
+void SetLoadingMapEntities( bool loading ) { g_loadingMapEntities = loading; }
+
+void NoteBombSiteRemoved( const char *classname )
+{
+	if( !classname )
+		return;
+	if( EqualNoCase( classname, "func_bomb_target" ))
+		g_bombSites[0]++;
+	else if( EqualNoCase( classname, "info_bomb_target" ))
+		g_bombSites[1]++;
+	else if( EqualNoCase( classname, "weapon_c4" ))
+		g_bombSites[2]++;
+}
+
+int BombSiteRemoved( BombSiteKind kind )
+{
+	const int i = (int)kind;
+	return ( i >= 0 && i < 3 ) ? g_bombSites[i] : 0;
 }
 
 }

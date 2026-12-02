@@ -675,6 +675,7 @@ void CWorld :: Precache( void )
 	}
 
 	g_pGameRules = InstallGameRules( );
+	tf_map_filter::SetLoadingMapEntities( true );	// P15b: map entities load now (until ServerActivate); a map-placed weapon_c4 is filtered meanwhile
 
 	//!!!UNDONE why is there so much Spawn code in the Precache function? I'll just keep it here 
 

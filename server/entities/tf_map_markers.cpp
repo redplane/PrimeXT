@@ -13,6 +13,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "gamerules.h"
+#include "gamerules/tf_mode.h"
+#include "weapons/tf_map_filter.h"
 
 class CTFMapMarker : public CBaseEntity
 {
@@ -27,6 +30,18 @@ public:
 		// brush markers keep their model so the bounds exist on the server too
 		if( !FStringNull( pev->model ) && STRING( pev->model )[0] == '*' )
 			SET_MODEL( ENT( pev ), STRING( pev->model ));
+	}
+
+	// P15b (design 3.5): a bomb-site marker only exists in bomb defuse. DispatchSpawn already refuses them at map start; this also
+	// catches one restored from an old single-player save (no spawn on a restore).
+	void Activate( void )
+	{
+		BaseClass::Activate();
+		if( g_pGameRules && tf_map_filter::ShouldRemove( STRING( pev->classname ), g_pGameRules->Mode()->KeepsBombSites(), false ))
+		{
+			ALERT( at_aiconsole, "TF map filter: removed bomb site %s on activate\n", STRING( pev->classname ));
+			UTIL_Remove( this );
+		}
 	}
 };
 

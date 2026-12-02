@@ -235,15 +235,41 @@ CMinimapMarkers g_MinimapMarkers;
 
 =============================================================================
 */
+void CMinimapMarkers::SetBombSiteMode( int mode )
+{
+	m_showBombSites = ( mode == 1 );	// tf_game_mode::Mode::BombDefuse (game_shared is not part of the client's radar code)
+	RefreshVisible( true );
+}
+
+void CMinimapMarkers::RefreshVisible( bool log )
+{
+	m_visible.clear();
+	int bombSites = 0;
+	for( size_t i = 0; i < m_objectives.size(); i++ )
+	{
+		if( m_objectives[i].isBombSite )
+		{
+			bombSites++;
+			if( !m_showBombSites )
+				continue;
+		}
+		m_visible.push_back( m_objectives[i] );
+	}
+	if( log )
+		gEngfuncs.Con_DPrintf( "TFMINIMAP bomb sites %s mode=%d count=%d\n", m_showBombSites ? "shown" : "hidden", m_showBombSites ? 1 : 0, bombSites );
+}
+
 void CMinimapMarkers::Reset( void )
 {
 	m_objectives.clear();
+	m_visible.clear();
 	m_radar.clear();
 }
 
 void CMinimapMarkers::ParseWorldEntities( const char *entities, const dmodel_t *submodels, int numSubmodels )
 {
 	m_objectives.clear();
+	m_visible.clear();
 
 	if( !entities )
 		return;
@@ -283,8 +309,10 @@ void CMinimapMarkers::ParseWorldEntities( const char *entities, const dmodel_t *
 		else m.label[0] = (char)( 'A' + ( index % 26 ));
 		m.label[1] = 0;
 
+		m.isBombSite = Q_stricmp( classname, "info_tf_objective" ) != 0;	// the two bomb classes
 		m_objectives.push_back( m );
 	}
+	RefreshVisible( false );
 }
 
 /*
@@ -335,7 +363,7 @@ int CMinimapMarkers::MsgFunc_TFRadar( const char *name, int size, void *buf )
 
 void CMinimapMarkers::Collect( std::vector<MinimapMarker> &out ) const
 {
-	out = m_objectives;
+	out = m_visible;
 
 	cl_entity_t *local = gEngfuncs.GetLocalPlayer();
 
