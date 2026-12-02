@@ -33,7 +33,7 @@ namespace MinimapMath
 
 	// P14s: radar layout and border style (pure, self-tested). All values are HUD pixels.
 	constexpr float	kMarginPx = 16.0f;		// gap from the screen corner
-	constexpr float	kBorderAt1080 = 3.6f;		// P14u: ring width at 1080 HUD lines (3 px at 900; P14s was 10), scaled with the screen height
+	constexpr float	kBorderAt1080 = 4.8f;		// P14u: ring width at 1080 HUD lines (4 px at 900; P14s was 10), scaled with the screen height
 	constexpr int	kMinBorderPx = 2;		// P14u (was 4)
 	constexpr float	kBorderOverlapPx = 0.0f;	// P14u: the ring starts exactly at the disc edge (was 1)
 	constexpr float	kFeatherPx = 1.2f;		// soft outer edge of the ring
