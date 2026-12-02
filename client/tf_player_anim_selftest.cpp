@@ -568,7 +568,7 @@ void TestUpperBlendMask( void )
 }
 
 // the two-point sling on the real model
-const char *const kPrimaryCodes[] = { "mp7", "awp", "m3", "famas-g2", "aug-a2", "ar-10", "p90", "dragunov", "ak47", "mac10" };	// P14v: xm1014 (Q-V3) fails the penetration check: reported, not re-tuned here
+const char *const kPrimaryCodes[] = { "mp7", "awp", "m3", "famas-g2", "aug-a2", "ar-10", "p90", "dragunov", "ak47", "mac10", "xm1014" };
 
 int SeqByActivity( const studiohdr_t *hdr, int act )
 {
