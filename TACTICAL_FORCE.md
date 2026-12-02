@@ -1000,6 +1000,10 @@ CBaseMonster
   **Crowding is not a wall** (`CNpcBase::BodyInTheWay`, 2026-12-02, human report): a stuck walk or a failed walk to a waypoint is learned (`ReportStuck`, two failures
   block the link for the ability set) and avoided only when no living monster or player stands in the way (a hull trace 48 u toward the next point). Before, zombies
   queued behind the one striking learned the links into the spot as blocked, and once it died they had NoPath and only stood facing the target. `TFNPC crowd` logs a skip.
+  **Closing in** (`CBaseNpcPlayerZombie::Move`, 2026-12-02, human report): the chase route ends at the target's origin, inside its body, and the stock monster walk checks
+  the whole remaining segment, so a target a few units out of reach (each strike pushes a player back) was never approached and the zombie stood still. Near a seen
+  target (160 u, height within 40 u, a clear crouched-hull line) it walks straight at it (`WalkToward`, ducking by `UpdateAutoDuckToward`). When another body blocks
+  that line it goes to the nearest free spot of 12 around the target (36 u out; `FreeSlotAround`, `TFNPC slot`), or waits facing the target when none is free.
 - **Hand weapon.** `GiveHandWeapon` (the registry `playerModel`, the server's model index) supports one weapon; the zombie never holds one (its row has `holdsWeapon` false). No back weapon.
 - **Zombie.** 100 HP (`health` keyvalue), run 250 / walk 120 u/s, team 13 (`tf_team::kZombie`), faction 1 (zombies are allies of every zombie, whatever the team: `tf_npc_team::Party`; it attacks every living player and every non-zombie NPC that is
   not on its team; the Black Ops shoot it). Sight and reaction as the Black Ops (SMG style). Hit-group multipliers on the damage it takes; pain / death / idle (`brains`) / alert (`madness`) sounds.

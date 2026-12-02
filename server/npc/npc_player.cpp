@@ -516,11 +516,16 @@ bool CBaseNpcPlayer::SetDucked( bool duck )
 // Like a player, it ducks when the standing hull is blocked ahead and the crouched one is not, and stands again once there is room.
 void CBaseNpcPlayer::UpdateAutoDuck( void )
 {
-	if( !HasAbility( kAbilityCrouchMove ) || !FBitSet( pev->flags, FL_ONGROUND ) || pev->waterlevel >= 2 || m_bTfAir || m_bTfForceDuck || pev->deadflag != DEAD_NO )
-		return;
 	if( m_iRouteIndex < 0 || m_iRouteIndex >= ROUTE_SIZE || !m_Route[m_iRouteIndex].iType )
 		return;
-	Vector dir = m_Route[m_iRouteIndex].vecLocation - GetAbsOrigin();
+	UpdateAutoDuckToward( m_Route[m_iRouteIndex].vecLocation );
+}
+
+void CBaseNpcPlayer::UpdateAutoDuckToward( const Vector &target )
+{
+	if( !HasAbility( kAbilityCrouchMove ) || !FBitSet( pev->flags, FL_ONGROUND ) || pev->waterlevel >= 2 || m_bTfAir || m_bTfForceDuck || pev->deadflag != DEAD_NO )
+		return;
+	Vector dir = target - GetAbsOrigin();
 	dir.z = 0.0f;
 	const float d = dir.Length();
 	if( d < 1.0f )

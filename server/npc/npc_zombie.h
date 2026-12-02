@@ -42,6 +42,7 @@ public:
 	Schedule_t *GetScheduleOfType( int Type ) override;
 	void StartTask( Task_t *pTask ) override;
 	void RunTask( Task_t *pTask ) override;
+	void Move( float flInterval ) override;				// close in on a seen target near by straight (the route ends inside its body and the stock walk refuses it)
 
 	bool TryStrike( void );						// the melee decision; true when it struck
 	float NextPrimary( void ) const { return m_flTfNextPrimary; }
@@ -65,6 +66,8 @@ protected:
 	void SpawnExtras( void ) override { m_afCapability |= bits_CAP_MELEE_ATTACK1; }
 	float EnemyReach( CBaseEntity *pEnemy );			// eye to the enemy's box
 	void Strike( CBaseEntity *target, tf_npc_melee::Attack a, bool wall );
+	bool CloseInTarget( Vector &feet );				// the seen enemy is near, level and nothing solid between: its feet
+	bool FreeSlotAround( const Vector &enemyFeet, Vector &out );	// the nearest free spot beside the target (12 around it) when another body blocks the straight walk
 
 	float m_flTfNextPrimary = 0.0f;
 	float m_flTfNextSecondary = 0.0f;
@@ -74,4 +77,7 @@ protected:
 	float m_flTfChaseRefreshAt = 0.0f;
 	float m_flTfBreakStepAt = 0.0f;
 	EHANDLE m_hTfAlertEnemy;
+	Vector m_vecTfSlot;
+	float m_flTfSlotAt = 0.0f;
+	int m_bTfHasSlot = 0;
 };
