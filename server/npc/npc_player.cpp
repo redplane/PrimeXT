@@ -27,6 +27,7 @@ BEGIN_DATADESC( CBaseNpcPlayer )
 	DEFINE_FIELD( m_iTfHandWeaponId, FIELD_INTEGER ),
 	DEFINE_FIELD( m_bTfDucked, FIELD_INTEGER ),
 	DEFINE_FIELD( m_bTfForceDuck, FIELD_INTEGER ),
+	DEFINE_FIELD( m_bTfAutoDuck, FIELD_INTEGER ),
 	DEFINE_FIELD( m_flTfNextPain, FIELD_TIME ),
 	DEFINE_FIELD( m_flTfNextAlert, FIELD_TIME ),
 END_DATADESC()
@@ -426,6 +427,7 @@ void CBaseNpcPlayer::Move( float flInterval )
 	const bool wasFailed = HasMemory( bits_MEMORY_MOVE_FAILED );
 	const int linkFrom = m_navFollower.PrevNode(), linkTo = m_navFollower.CurrentNode();
 	const bool following = m_navFollower.Active() && m_movementGoal == MOVEGOAL_LOCATION;
+	UpdateAutoDuck();
 	BaseClass::Move( flInterval );
 	if( following && !wasFailed && HasMemory( bits_MEMORY_MOVE_FAILED ) && linkFrom >= 0 && linkTo >= 0 )
 	{
@@ -498,6 +500,7 @@ bool CBaseNpcPlayer::SetDucked( bool duck )
 		UTIL_SetOrigin( this, o );
 		pev->view_ofs = VEC_VIEW;
 		m_bTfDucked = 0;
+		m_bTfAutoDuck = 0;
 	}
 	pev->effects |= EF_NOINTERP;		// the origin stepped 18 u
 	if( m_navFollower.Active() && m_movementGoal == MOVEGOAL_LOCATION )
@@ -507,6 +510,42 @@ bool CBaseNpcPlayer::SetDucked( bool duck )
 	if( tf_npc_spawner::DebugLevel() >= 1 )
 		ALERT( at_console, "TFNPC crouch idx=%d %s origin=%.0f %.0f %.0f\n", entindex(), duck ? "on" : "off", o.x, o.y, o.z );
 	return true;
+}
+
+// The walk to the final goal (and any stretch off a crouch link) is made standing: a target in a nook only a crouched player fits in was never reached.
+// Like a player, it ducks when the standing hull is blocked ahead and the crouched one is not, and stands again once there is room.
+void CBaseNpcPlayer::UpdateAutoDuck( void )
+{
+	if( !HasAbility( kAbilityCrouchMove ) || !FBitSet( pev->flags, FL_ONGROUND ) || pev->waterlevel >= 2 || m_bTfAir || m_bTfForceDuck || pev->deadflag != DEAD_NO )
+		return;
+	if( m_iRouteIndex < 0 || m_iRouteIndex >= ROUTE_SIZE || !m_Route[m_iRouteIndex].iType )
+		return;
+	Vector dir = m_Route[m_iRouteIndex].vecLocation - GetAbsOrigin();
+	dir.z = 0.0f;
+	const float d = dir.Length();
+	if( d < 1.0f )
+		return;
+	dir = dir * ( 1.0f / d );
+	const float look = fminf( d, 32.0f );
+	const Vector feet = FeetPos();
+	const Vector standAt = feet + Vector( 0, 0, -VEC_HULL_MIN.z ), duckAt = feet + Vector( 0, 0, -VEC_DUCK_HULL_MIN.z );
+	TraceResult ts, td;
+	UTIL_TraceHull( standAt, standAt + dir * look, ignore_monsters, human_hull, edict(), &ts );
+	UTIL_TraceHull( duckAt, duckAt + dir * look, ignore_monsters, head_hull, edict(), &td );
+	const bool standClear = !ts.fStartSolid && !ts.fAllSolid && ts.flFraction >= 1.0f;
+	const bool duckClear = !td.fStartSolid && !td.fAllSolid && td.flFraction >= 1.0f;
+	switch( tf_npc_player::AutoDuckStep( m_bTfDucked != 0, m_bTfAutoDuck != 0, standClear, duckClear ))
+	{
+	case tf_npc_player::DuckStep::Duck:
+		if( SetDucked( true ))
+			m_bTfAutoDuck = 1;
+		break;
+	case tf_npc_player::DuckStep::Stand:
+		SetDucked( false );
+		break;
+	default:
+		break;
+	}
 }
 
 void CBaseNpcPlayer::AirSteer( const Vector &target )
@@ -577,7 +616,7 @@ bool CBaseNpcPlayer::ExecuteStyle( const Steer &s, float interval )
 	// the stance: ducked for a crouch link (the duck hull), standing again once the standing hull fits
 	if( ground && !water )
 	{
-		const bool wantDuck = s.style == MoveStyle::Crouch || m_bTfForceDuck;
+		const bool wantDuck = s.style == MoveStyle::Crouch || m_bTfForceDuck || m_bTfAutoDuck;
 		if( wantDuck && !m_bTfDucked && HasAbility( kAbilityCrouchMove ))
 			SetDucked( true );
 		else if( !wantDuck && m_bTfDucked )

@@ -59,12 +59,14 @@ protected:
 	void Launch( const tf_nav::Steer &s );			// a jump or a drop: the velocity, FL_ONGROUND cleared
 	void WalkToward( const Vector &target, float interval );	// a waypoint walk that slides along a wall
 	void AirSteer( const Vector &target );			// airborne: the horizontal velocity toward the target
+	void UpdateAutoDuck( void );					// tf_npc_player::AutoDuckStep toward the current route point (hull traces 32 u ahead)
 
 	string_t m_iszTfModel = iStringNull;			// the model keyvalue
 	string_t m_iszTfModelUse = iStringNull;			// the model in use
 	int m_iTfHandWeaponId = 0;
 	int m_bTfDucked = 0;
 	int m_bTfForceDuck = 0;
+	int m_bTfAutoDuck = 0;					// ducked by UpdateAutoDuck (not a crouch link)
 	float m_flTfNextPain = 0.0f;
 	float m_flTfNextAlert = 0.0f;
 	// not saved

@@ -26,10 +26,10 @@ using namespace tf_nav;
 constexpr AbilityMask kZombieAbilities = kAbilityWalk | kAbilityRun | kAbilityCrouchMove | kAbilityJump | kAbilitySwim | kAbilityDrop;	// 0x5F: no ladder
 
 const PlayerNpcType kTypes[] = {
-	{ "zombie", "npc_zombie", "models/npc/zombie/zombie.mdl", kZombieAbilities, 100.0f, -1, tf_npc_mission::kHunt, 250.0f, 120.0f, tf_npc_team::kFactionZombie, false },
+	{ "zombie", "npc_zombie", "models/npc/zombie/zombie.mdl", kZombieAbilities, 100.0f, tf_team::kZombie, tf_npc_mission::kHunt, 250.0f, 120.0f, tf_npc_team::kFactionZombie, false },
 #ifdef TF_DEV_TESTS
 	// the test build only: a player-model NPC that holds a weapon and plays aim / shoot / reload on command (never fights)
-	{ "devplayer", "npc_dev_player", "models/npc/zombie/zombie.mdl", kZombieAbilities, 100.0f, -1, tf_npc_mission::kIdle, 250.0f, 120.0f, tf_npc_team::kFactionNone, true },
+	{ "devplayer", "npc_dev_player", "models/npc/zombie/zombie.mdl", kZombieAbilities, 100.0f, tf_team::kNone, tf_npc_mission::kIdle, 250.0f, 120.0f, tf_npc_team::kFactionNone, true },
 #endif
 };
 constexpr int kCount = (int)( sizeof( kTypes ) / sizeof( kTypes[0] ));
@@ -58,6 +58,13 @@ const PlayerNpcType &At( int index )
 	if( index < 0 ) index = 0;
 	if( index >= kCount ) index = kCount - 1;
 	return kTypes[index];
+}
+
+DuckStep AutoDuckStep( bool ducked, bool autoDucked, bool standClear, bool duckClear )
+{
+	if( !ducked )
+		return ( !standClear && duckClear ) ? DuckStep::Duck : DuckStep::Keep;
+	return ( autoDucked && standClear ) ? DuckStep::Stand : DuckStep::Keep;
 }
 
 float CrouchSpeed( float runSpeed )

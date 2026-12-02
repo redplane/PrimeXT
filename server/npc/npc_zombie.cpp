@@ -193,15 +193,23 @@ bool CBaseNpcPlayerZombie::TryStrike( void )
 	if( now < m_flTfReactUntil || !tf_npc_melee::Ready( now, m_flTfNextPrimary ))		// a swing at a time: the decision comes when the primary is ready
 		return false;
 
+	const float d = EnemyReach( pEnemy );
 	Vector to = pEnemy->GetAbsOrigin() - GetAbsOrigin();
 	to.z = 0.0f;
 	const float len = to.Length();
 	UTIL_MakeVectors( GetAbsAngles());
 	const Vector fwd( gpGlobals->v_forward.x, gpGlobals->v_forward.y, 0.0f );
 	if( len > 1.0f && DotProduct( to * ( 1.0f / len ), fwd.Normalize()) < 0.7f )
-		return false;		// not in front
+	{
+		// not in front: within reach it turns to the enemy (a walk blocked beside it kept it facing the wall, and it never struck)
+		if( d <= tf_npc_melee::kPrimary.reach )
+		{
+			MakeIdealYaw( pEnemy->GetAbsOrigin());
+			ChangeYaw( pev->yaw_speed );
+		}
+		return false;
+	}
 
-	const float d = EnemyReach( pEnemy );
 	const tf_npc_melee::Attack a = tf_npc_melee::Choose( d, true, tf_npc_melee::Ready( now, m_flTfNextSecondary ), RANDOM_FLOAT( 0.0f, 1.0f ));
 	if( a == tf_npc_melee::Attack::None )
 		return false;

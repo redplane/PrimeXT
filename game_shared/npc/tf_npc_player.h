@@ -42,4 +42,9 @@ enum class UpperAction : unsigned char { Aim, Shoot, Reload };
 bool UpperSequence( UpperAction a, bool ducking, const char *ext, char *out, int outSize );
 // The animation extension of a hand weapon, the same rule as a player (tf_player_anim::Resolve( ForClass( class ), false, deployExt )); nullptr -> "knife"
 const char *ExtensionFor( const tf_weapon_registry::WeaponEntry *e );
+
+// P14r fix: the stance off crouch links (the last stretch of a walk, a nook only a crouched player fits in). Standing: duck when the standing hull is blocked
+// ahead and the crouched hull is not. Ducked by this rule: stand again once the standing hull is clear. A duck from a crouch link or a test aid is never undone here.
+enum class DuckStep : unsigned char { Keep, Duck, Stand };
+DuckStep AutoDuckStep( bool ducked, bool autoDucked, bool standClear, bool duckClear );
 }

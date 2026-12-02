@@ -10,10 +10,11 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #pragma once
+#include "tf_team.h"
 
 namespace tf_npc_team
 {
-constexpr int kNoTeam = -1;
+constexpr int kNoTeam = tf_team::kNone;
 enum class Relation { Ally, Enemy, Ignore };
 
 // otherAliveTarget: false for a dead monster, a dead player or a spectator (never a target). otherIsNpc: false = a player.
