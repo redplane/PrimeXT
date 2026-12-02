@@ -51,6 +51,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_trigger_selftest.cpp"
 	"tf_player_anim_selftest.cpp"
 	"minimap_markers.cpp"
+	"hud_font_metrics.cpp"
 	"minimap_selftest.cpp"
 	"input.cpp"
 	"input_xash3d.cpp"

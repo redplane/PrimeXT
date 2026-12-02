@@ -22,6 +22,7 @@ GNU General Public License for more details.
 #include <vector>
 #include "gl_minimap.h"
 #include "minimap_markers.h"
+#include "hud_font_metrics.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -312,22 +313,6 @@ static void Tri_Chevron( float cx, float cy, bool up )
 }
 
 
-static int StringWidth( const char *s )
-{
-	int w = 0;
-	for( const byte *p = (const byte *)s; *p; p++ )
-		w += gHUD.m_scrinfo.charWidths[*p];
-	return w;
-}
-
-static void DrawCenteredString( float cx, float y, const char *s, int r, int g, int b )
-{
-	char buf[64];
-	Q_strncpy( buf, s, sizeof( buf ));
-	int x = (int)( cx - StringWidth( buf ) * 0.5f );
-	gHUD.DrawHudString( x, (int)y, ScreenWidth, buf, r, g, b );
-}
-
 /*
 =============================================================================
 
@@ -362,6 +347,7 @@ int CHudMinimap::VidInit( void )
 	const byte white[4] = { 255, 255, 255, 255 };
 	g_hWhite = CREATE_TEXTURE( "*minimap_white", 1, 1, white, TF_NOMIPMAP | TF_NEAREST | TF_CLAMP | TF_HAS_ALPHA );
 	BuildMasks();
+	hud_font::g_InkCache.Reset();	// P14t: the engine reloads the HUD font on a video restart
 	return 1;
 }
 
@@ -480,7 +466,7 @@ static int Minimap_DrawImpl( void )
 
 	// markers: teammates (blue dots), spotted enemies (orange diamonds), objectives (lettered badges).
 	// Out of range teammates and objectives are pinned to the rim, enemies are not.
-	struct Badge { float x, y; char label[4]; };
+	struct Badge { int drawX, drawY; char label[4]; };
 	std::vector<Badge> badges;
 	{
 		std::vector<MinimapMarker> markers;
@@ -498,6 +484,7 @@ static int Minimap_DrawImpl( void )
 				continue;
 
 			float sx = cx + pos.x, sy = cy - pos.y;
+			float chevX = sx, chevY = sy;	// where the height chevron is anchored: the drawn marker centre
 
 			if( m.type == MinimapMarkerType::Teammate )
 			{
@@ -512,18 +499,24 @@ static int Minimap_DrawImpl( void )
 			}
 			else
 			{
-				Tri_FillCircle( sx, sy, 9.0f, 16, 1.0f, 0.78f, 0.2f, 1.0f );
-				Tri_FillCircle( sx, sy, 7.5f, 16, 0.06f, 0.07f, 0.1f, 0.97f );
+				// P14t: the letter is centred on its visible pixels (the real HUD-font glyph ink box). The letter is
+				// drawn on whole pixels, so the circle moves (at most half a pixel) onto the letter's exact ink centre.
+				const byte ch = (byte)m.label[0];
+				hud_font::GlyphPlacement gp = hud_font::CentreGlyph( sx, sy, hud_font::g_InkCache.Get( ch ), hud_font::g_InkCache.Scale(),
+					gHUD.m_scrinfo.charWidths[ch], gHUD.m_scrinfo.iCharHeight );
+				chevX = gp.inkCx; chevY = gp.inkCy;
+				Tri_FillCircle( chevX, chevY, 9.0f, 16, 1.0f, 0.78f, 0.2f, 1.0f );
+				Tri_FillCircle( chevX, chevY, 7.5f, 16, 0.06f, 0.07f, 0.1f, 0.97f );
 				Badge b;
-				b.x = sx; b.y = sy;
-				Q_strncpy( b.label, m.label, sizeof( b.label ));
+				b.drawX = gp.drawX; b.drawY = gp.drawY;
+				b.label[0] = m.label[0]; b.label[1] = 0;
 				badges.push_back( b );
 			}
 
 			// height hint: the marker is more than 96 units above or below the player
 			float dz = m.origin.z - player->origin.z;
 			if( fabsf( dz ) > 96.0f )
-				Tri_Chevron( sx + radius + 4.0f, sy, dz > 0.0f );
+				Tri_Chevron( chevX + radius + 4.0f, chevY, dz > 0.0f );
 		}
 	}
 
@@ -539,7 +532,7 @@ static int Minimap_DrawImpl( void )
 	// P12b (human, 2026-11-29): no N/E/S/W letters or backing discs on the rim, in either mode
 	// badge letters
 	for( size_t i = 0; i < badges.size(); i++ )
-		DrawCenteredString( badges[i].x, badges[i].y - gHUD.m_scrinfo.iCharHeight * 0.5f, badges[i].label, 255, 200, 50 );
+		gHUD.DrawHudString( badges[i].drawX, badges[i].drawY, ScreenWidth, badges[i].label, 255, 200, 50 );
 
 
 	return 1;
