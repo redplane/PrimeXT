@@ -40,6 +40,10 @@ public:
 	virtual bool FPlayerCanTakeDamage( CBasePlayer *pl, CBaseEntity *attacker, bool defaultAnswer ) { return defaultAnswer; }
 	virtual int PlayerRelationship( CBaseEntity *pl, CBaseEntity *target, int defaultAnswer ) { return defaultAnswer; }
 	virtual bool CanHavePlayerItem( CBasePlayer *pl, CBasePlayerItem *item, bool defaultAnswer ) { return defaultAnswer; }
+	// P15e: the bomb's three events (P15f turns them into round ends). planter / defuser may be null (an owner-less dev bomb, a disconnected player).
+	virtual void OnBombPlanted( CBasePlayer *planter, CBaseEntity *site ) {}
+	virtual void OnBombDefused( CBasePlayer *defuser ) {}
+	virtual void OnBombExploded() {}
 	virtual bool KeepsBombSites() const { return false; }	// CBombDefuseMode: true (design 3.5)
 };
 

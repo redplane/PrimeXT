@@ -53,6 +53,8 @@ list(APPEND SVDLL_SOURCES
 	"tf_item_push_server.cpp"
 	"tf_bullets.cpp"
 	"tf_occlusion.cpp"
+	"tf_bomb.cpp"
+	"tf_bomb_vis.cpp"
 	"world.cpp"
 )
 
@@ -69,6 +71,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/stringlib.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_game_mode.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_teams.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_bomb_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/vector.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/virtualfs.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/trace.cpp"

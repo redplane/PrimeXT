@@ -30,6 +30,7 @@
 #include "weapons/tf_loadout.h"
 #include "gamerules/gamerules.h"
 #include "gamerules/tf_mode.h"
+#include "tf_bomb.h"
 #include "weapons/tf_map_filter.h"
 #include "weapons/tf_ground_weapon.h"
 #include "weapons/c4.h"
@@ -1071,6 +1072,7 @@ void GameDLLInit( void )
 #endif
 	CVAR_REGISTER (&tf_hl_allow);
 	tf_mode::RegisterCvars();	// P15b: tf_mode
+	tf_bomb::RegisterCvars();	// P15e: mp_c4timer (test build: tf_test_bomb)
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER (&tf_dev_model_pad);
 #endif

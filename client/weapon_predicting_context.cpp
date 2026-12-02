@@ -94,8 +94,9 @@ void CWeaponPredictingContext::PostThink(local_state_t *from, local_state_t *to,
 	// P11p: the same top speed rule as the server (CBasePlayer::PostThink). Spectators do not run weapon
 	// prediction, so "observing" is false here; a dead player gets 0 (no clamp), as on the server.
 	CBaseWeaponContext *speedWeapon = GetWeaponContext(to->client.m_iId);	// the weapon after a switch in this command
+	// P15e: a planting or defusing player is frozen by the server (1 u/s); the prediction follows the server's value, one command later
 	m_playerState.maxSpeed = tf_speed::EffectiveMaxSpeed(playerAlive, false, speedWeapon != nullptr,
-		speedWeapon ? speedWeapon->GetSpeedPenalty() : 0.0f);
+		speedWeapon ? speedWeapon->GetSpeedPenalty() : 0.0f, tf_speed::IsFrozenSpeed(from->client.maxspeed));
 
 	UpdatePlayerTimers(cmd);
 	WritePlayerState(to);

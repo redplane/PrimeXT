@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 class CBaseEntity;
 class CBasePlayer;
+class Vector;
 
 class CTFRadar
 {
@@ -35,6 +36,10 @@ private:
 };
 
 extern CTFRadar g_TFRadar;
+
+// P15e: the radar's spotting test (view cone tf_radar_fov, a clear line from the viewer's eye) as a free function, used by the bomb visibility rule
+bool TFRadar_IsSpottedBy( CBaseEntity *viewer, CBaseEntity *target );
+bool TFRadar_IsPointSpottedBy( CBaseEntity *viewer, const Vector &point, CBaseEntity *target );	// the cone and line to a point (the bomb: origin + 4 u)
 
 // registers the tf_radar* cvars (and the dev-only tf_test_radar command), called from GameDLLInit
 void TFRadar_RegisterCvars( void );

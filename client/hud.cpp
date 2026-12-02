@@ -54,6 +54,7 @@ void CHud :: Init( void )
 	m_Train.Init();
 	m_Minimap.Init();
 	m_SpreadDebug.Init();
+	m_ProgressBar.Init();	// P15e
 #ifdef TF_DEV_TESTS
 	m_TestBuildTag.Init();	// P14e
 #endif
@@ -142,6 +143,10 @@ const client_sprite_t *CHud :: FindListSprite( const char *name, int res ) const
 
 void CHud :: VidInit( void )
 {
+	m_tfBombState = 0;	// P15e
+	m_tfBombElapsed = 0.0f;
+	m_tfBombTimer = 0;
+	m_tfBombStamp = 0.0;
 	m_tfMode = 0;	// P15b: "not bomb defuse" until the server says otherwise (bomb sites stay off the radar)
 	g_MinimapMarkers.SetBombSiteMode( 0 );
 	int j;
@@ -241,6 +246,7 @@ void CHud :: VidInit( void )
 	m_Train.VidInit();
 	m_Minimap.VidInit();
 	m_SpreadDebug.VidInit();
+	m_ProgressBar.VidInit();
 #ifdef TF_DEV_TESTS
 	m_TestBuildTag.VidInit();
 #endif

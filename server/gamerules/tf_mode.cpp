@@ -15,6 +15,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_teams.h"
 #include "gamerules.h"
 #include "weapons.h"
+#include "tf_bomb.h"
+#include "tf_bomb_vis.h"
+#include "entities/tf_planted_c4.h"
 
 cvar_t tf_mode_cvar = { "tf_mode", "", FCVAR_SERVER };	// "" = by map prefix; classic | de (see TACTICAL_FORCE.md "Game modes (P15b)")
 
@@ -69,6 +72,47 @@ public:
 	const char *GetGameDescription() const override { return "Tactical Force - Bomb Defuse"; }
 	bool KeepsBombSites() const override { return true; }
 	bool HasTeams() const override { return true; }
+
+	CBombDefuseMode() { tf_bomb::ResetMap(); }	// the radius, the planted bomb and the visibility answers start fresh with every map
+
+	// P15e (design 3.1 S5): the bomb sites of the map
+	void OnLevelStart() override
+	{
+		int brush = 0, point = 0;
+		CBaseEntity *e = nullptr;
+		while(( e = UTIL_FindEntityByClassname( e, "func_bomb_target" )) != nullptr )
+			brush++;
+		while(( e = UTIL_FindEntityByClassname( e, "info_bomb_target" )) != nullptr )
+			point++;
+		if( brush + point == 0 )
+			ALERT( at_console, "TFBOMB map has no bomb target\n" );
+		else
+			ALERT( at_console, "TFBOMB sites=%d kind=%s radius=%d timer=%d\n", brush > 0 ? brush : point, brush > 0 ? "brush" : "point", tf_bomb::BombRadius(), tf_bomb::C4Timer());
+	}
+
+	// P15e (design 3.5): the events only log and send the state in this task; P15f turns them into round ends
+	void OnBombPlanted( CBasePlayer *planter, CBaseEntity *site ) override
+	{
+		m_bombState = tf_bomb::StatePlanted;
+		tf_bomb::SendState( nullptr, m_bombState );
+		UTIL_ClientPrintAll( HUD_PRINTCENTER, "The bomb has been planted!" );
+		ALERT( at_console, "TFMODE bomb planted planter=%d\n", planter ? planter->entindex() : 0 );
+	}
+
+	void OnBombDefused( CBasePlayer *defuser ) override
+	{
+		m_bombState = tf_bomb::StateDefused;
+		tf_bomb::SendState( nullptr, m_bombState );
+		UTIL_ClientPrintAll( HUD_PRINTCENTER, "The bomb has been defused!" );
+		ALERT( at_console, "TFMODE bomb defused defuser=%d\n", defuser ? defuser->entindex() : 0 );
+	}
+
+	void OnBombExploded() override
+	{
+		m_bombState = tf_bomb::StateExploded;
+		tf_bomb::SendState( nullptr, m_bombState );
+		ALERT( at_console, "TFMODE bomb exploded\n" );
+	}
 
 	int GetTeamIndex( const char *teamName ) override
 	{
@@ -136,10 +180,13 @@ public:
 		ITfGameMode::InitHUD( pl );
 		SendAllTeamInfo( pl );
 		SendTeamInfo( pl, nullptr );
+		if( m_bombState != tf_bomb::StateNone )
+			tf_bomb::SendState( pl, m_bombState );	// P15e: a late joiner learns the bomb state (no position)
 	}
 
 	void Think() override
 	{
+		tf_bomb_vis::Update();	// P15e: who may know the bomb (every 0.1 s)
 		if( gpGlobals->time < m_nextTeamInfo )
 			return;
 		m_nextTeamInfo = gpGlobals->time + 3.0f;	// a client that did not know a name yet when TeamInfo arrived gets it again
@@ -150,6 +197,7 @@ public:
 	{
 		if( !pl )
 			return;
+		tf_bomb::PlantAbort( pl, "disconnected" );
 		pl->m_tfTeam = Team::Unassigned;
 		pl->m_szTeamName[0] = 0;
 		pl->pev->team = 0;
@@ -186,8 +234,8 @@ public:
 
 	bool FPlayerCanTakeDamage( CBasePlayer *pl, CBaseEntity *attacker, bool defaultAnswer ) override
 	{
-		if( !defaultAnswer || !attacker || !attacker->IsPlayer() )
-			return defaultAnswer;	// world, falls, trigger_hurt and NPCs are not team damage
+		if( !defaultAnswer || !attacker || !attacker->IsPlayer() || tf_bomb::BlastInProgress())
+			return defaultAnswer;	// world, falls, trigger_hurt, NPCs and the bomb blast (CS: it hurts everyone) are not team damage
 		const bool can = tf_teams::CanDamage( TeamOfEntity( attacker ), pl ? pl->m_tfTeam : Team::Unassigned, mp_friendlyfire_cvar.value != 0.0f, attacker == pl );
 		if( !can )
 			ALERT( at_aiconsole, "TFTEAM damage blocked attacker=%d victim=%d (teammates, mp_friendlyfire 0)\n", attacker->entindex(), pl ? pl->entindex() : 0 );
@@ -214,6 +262,7 @@ public:
 
 private:
 	float m_nextTeamInfo = 0.0f;
+	int m_bombState = 0;	// P15e: tf_bomb::BombState, for the late joiner
 	bool m_fallbackLogged[3] = { false, false, false };
 	int m_cursor[3] = { 0, 0, 0 };
 

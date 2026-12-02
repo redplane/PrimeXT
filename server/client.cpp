@@ -58,6 +58,9 @@
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 #include "beam.h"
+#include "tf_bomb.h"
+#include "tf_bomb_vis.h"
+#include "entities/tf_planted_c4.h"
 #include <algorithm>
 #include "weapons/tf_player_anim.h"
 #include <locale>
@@ -517,14 +520,14 @@ void ClientCommand( edict_t *pEntity )
 	}
 	else if ( FStrEq( pcmd, "tf_dev_setpos" ))
 	{
-		// P13p (dev builds only): tf_dev_setpos <x> <y> <z> [yaw] puts you (the origin, level view) at a fixed place so a scripted screenshot run starts from the same spot. Needs sv_cheats 1.
+		// P13p (dev builds only): tf_dev_setpos <x> <y> <z> [yaw] [pitch] puts you (the origin, level view) at a fixed place so a scripted screenshot run starts from the same spot. Needs sv_cheats 1.
 		if ( !TF_CheatsAllowed() || CMD_ARGC() < 4 )
-			ClientPrint( pev, HUD_PRINTCONSOLE, "usage (sv_cheats 1): tf_dev_setpos <x> <y> <z> [yaw]\n" );
+			ClientPrint( pev, HUD_PRINTCONSOLE, "usage (sv_cheats 1): tf_dev_setpos <x> <y> <z> [yaw] [pitch]\n" );
 		else
 		{
 			UTIL_SetOrigin( GetClassPtr((CBasePlayer *)pev ), Vector( (float)atof( CMD_ARGV( 1 )), (float)atof( CMD_ARGV( 2 )), (float)atof( CMD_ARGV( 3 ))));
 			pev->velocity = g_vecZero;
-			pev->angles = pev->v_angle = Vector( 0.0f, CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 0.0f, 0.0f );
+			pev->angles = pev->v_angle = Vector( CMD_ARGC() > 5 ? (float)atof( CMD_ARGV( 5 )) : 0.0f, CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 0.0f, 0.0f );	// P15e: an optional pitch (positive looks down)
 			pev->fixangle = 1;
 		}
 	}
@@ -552,6 +555,37 @@ void ClientCommand( edict_t *pEntity )
 			if ( !tf_item_push_server::DevPush( pPlayer, (float)atof( CMD_ARGV( 1 )), CMD_ARGC() > 2 ? (float)atof( CMD_ARGV( 2 )) : -1000.0f ))
 				ClientPrint( pev, HUD_PRINTCONSOLE, "tf_dev_itempush: no weapon within 256 units in front of you\n" );
 		}
+	}
+	else if ( FStrEq( pcmd, "tf_dev_mark" ))
+	{
+		// P15e (dev builds only): tf_dev_mark <text> logs the server time and the caller, so two scripted clients can be lined up in the log
+		ALERT( at_console, "TFMARK t=%.2f player=%d %s at=(%.0f %.0f %.0f) yaw=%.0f pitch=%.0f\n", gpGlobals->time, ENTINDEX( pEntity ), CMD_ARGC() > 1 ? CMD_ARGV( 1 ) : "", pev->origin.x, pev->origin.y, pev->origin.z, pev->v_angle.y, pev->v_angle.x );
+	}
+	else if ( FStrEq( pcmd, "tf_dev_los" ))
+	{
+		// P15e (dev builds only): tf_dev_los <x> <y> <z> logs whether an eye at that point (+28 up) has a clear line to the planted bomb, to pick a hiding place behind a wall
+		CPlantedC4 *b = tf_bomb::Planted();
+		if ( b && CMD_ARGC() > 3 )
+		{
+			const Vector eye( (float)atof( CMD_ARGV( 1 )), (float)atof( CMD_ARGV( 2 )), (float)atof( CMD_ARGV( 3 )) + 28.0f );
+			TraceResult tr;
+			UTIL_TraceLine( eye, b->Center(), ignore_monsters, NULL, &tr );
+			ALERT( at_console, "TFLOS (%s %s %s) clear=%d dist=%.0f\n", CMD_ARGV( 1 ), CMD_ARGV( 2 ), CMD_ARGV( 3 ), tr.flFraction == 1.0f ? 1 : 0, ( b->Center() - eye ).Length());
+		}
+	}
+	else if ( FStrEq( pcmd, "tf_dev_sethealth" ))
+	{
+		// P15e (dev builds only): tf_dev_sethealth <n> sets your health and maximum (a bomb blast test needs players that survive). Needs sv_cheats 1.
+		if ( TF_CheatsAllowed() && CMD_ARGC() > 1 )
+			pev->health = pev->max_health = (float)atof( CMD_ARGV( 1 ));
+	}
+	else if ( FStrEq( pcmd, "tf_dev_bomb_plant" ))
+	{
+		// P15e (dev builds only): tf_dev_bomb_plant [a|b|here] plants an owner-less bomb at a site's centre or at your feet, as if a Rebel planted it. Bomb defuse only. Needs sv_cheats 1.
+		if ( !TF_CheatsAllowed() )
+			ClientPrint( pev, HUD_PRINTCONSOLE, "tf_dev_bomb_plant: requires sv_cheats 1\n" );
+		else
+			tf_bomb::DevPlant( GetClassPtr((CBasePlayer *)pev ), CMD_ARGC() > 1 ? CMD_ARGV( 1 ) : "here" );
 	}
 #endif // TF_DEV_TESTS
 	else if ( FStrEq(pcmd, "fire") )
@@ -1269,6 +1303,13 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 		return 0;
 	}
 
+	// P15e (design 3.9): the position of the bomb (the planted bomb, a dropped C4) is only sent to the clients allowed to know it, whatever tf_anti_wallhack says
+	if ( ent != host && pEntity->TF_BombKind() != 0 )
+	{
+		if ( !tf_bomb_vis::AllowsEntity( pEntity, (CBasePlayer *)CBaseEntity::Instance( host )))
+			return 0;
+	}
+
 	// Ignore if not the host and not touching a PVS/PAS leaf
 	// If pSet is NULL, then the test will always succeed and the entity will be added to the update
 	if ( ent != host )
@@ -1299,6 +1340,8 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	const tf_occlusion::Decision occlusion = TF_Occlusion_Decide( ent, pEntity, host, hostflags, pSet );
 	if ( occlusion == tf_occlusion::Decision::Culled )
 		return 0;
+	if ( ent != host && pEntity->TF_BombKind() == 2 )
+		tf_bomb_vis::NoteSent( ENTINDEX( host ), gpGlobals->time );	// P15e B4: the blink goes only to clients that were sent the planted bomb
 
 	if ( host->v.groupinfo )
 	{

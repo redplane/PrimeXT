@@ -62,6 +62,13 @@ public:
 	void SecondaryAttack() override {}	// none
 	void Reload() override {}		// none
 	void WeaponIdle() override;
+	void ItemPostFrameBegin() override;	// P15e: the arming runs every frame while the player holds Fire (the trigger is semi: PrimaryAttack runs once per click)
+	void Holster() override;		// P15e: switching away cancels an arming
+
+	// P15e: what the plant step (server/tf_bomb.cpp) asks of the weapon
+	void PlayAnim( int anim ) { SendWeaponAnim( anim ); }
+	void DelayAttack( float seconds );
+	void DelayIdle( float seconds );
 };
 
 template<>

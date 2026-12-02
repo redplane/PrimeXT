@@ -20,6 +20,7 @@
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_player_anim.h"
 #include "tf_teams.h"
+#include "tf_bomb_rules.h"
 
 
 #define PLAYER_FATAL_FALL_SPEED	1024	// approx 60 feet
@@ -216,6 +217,9 @@ public:
 
 	char		m_szTeamName[TEAM_NAME_LENGTH];
 	tf_teams::Team	m_tfTeam;		// P15c: Rebel / Special Force in bomb defuse (Unassigned in the classic mode); m_szTeamName holds its display name
+	tf_bomb_rules::PlantState m_tfPlant;	// P15e: the C4 arming of this player (not saved: bomb defuse is multiplayer only)
+	float		m_tfBombZoneUntil;	// P15e: a func_bomb_target touched this player until this time (0.25 s windows, the CS per-frame signal)
+	EHANDLE		m_hTfBombSite;		// P15e: that func_bomb_target
 	int		m_iTfModelIndex;	// P15c: the model index of this player's own model (terror or sas); 0 = use g_ulModelIndexPlayer
 
 	virtual void Spawn( void );

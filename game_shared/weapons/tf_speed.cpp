@@ -29,10 +29,17 @@ float SpeedFromPenalty( float penalty )
 	return speed;
 }
 
-float EffectiveMaxSpeed( bool alive, bool observing, bool hasActiveWeapon, float weaponPenalty )
+bool IsFrozenSpeed( float v )
+{
+	return v > 0.0f && v <= kFrozenReadLimit;
+}
+
+float EffectiveMaxSpeed( bool alive, bool observing, bool hasActiveWeapon, float weaponPenalty, bool frozen )
 {
 	if( !alive || observing )
 		return 0.0f;
+	if( frozen )
+		return kFrozenSpeed;
 	return SpeedFromPenalty( hasActiveWeapon ? weaponPenalty : 0.0f );
 }
 

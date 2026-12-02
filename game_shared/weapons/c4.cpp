@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons.h"
 #include "nodes.h"
 #include "player.h"
+#include "tf_bomb.h"
 #endif
 
 CC4WeaponContext::CC4WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
@@ -59,14 +60,41 @@ bool CC4WeaponContext::Deploy()
 
 void CC4WeaponContext::PrimaryAttack()
 {
-	// Planting is decided by the server (P15e: the bomb-site test needs server state; the client only plays deploy and idle, design D2).
-	// P15d: the stub of CS wpn_c4.cpp:126-131: "C4 must be planted at a bomb site" and the next attack 1.0 s later.
+	// Planting is decided by the server (the bomb-site test needs server state; the client only plays deploy and idle, design D2).
+	// P15e: the start of the arming, or the refusal text ("C4 must be planted at a bomb site", next attack +1.0 s, [RGD] wpn_c4.cpp:126-131).
 #ifndef CLIENT_DLL
-	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
-	ClientPrint( player->pev, HUD_PRINTCENTER, "C4 must be planted at a bomb site" );
-	ALERT( at_aiconsole, "TFC4 plant refused: no bomb site (P15e) player=%d\n", player->entindex());
-	m_flNextPrimaryAttack = m_pLayer->GetWeaponTimeBase( UsePredicting()) + C4_NEXT_ATTACK_STUB;
+	CBasePlayerWeapon *weapon = m_pLayer->GetWeaponEntity();
+	tf_bomb::PlantStep( weapon->m_pPlayer, weapon );
 #endif
+}
+
+void CC4WeaponContext::ItemPostFrameBegin()
+{
+#ifndef CLIENT_DLL
+	CBasePlayerWeapon *weapon = m_pLayer->GetWeaponEntity();
+	if( weapon && weapon->m_pPlayer && weapon->m_pPlayer->m_tfPlant.arming )
+		tf_bomb::PlantStep( weapon->m_pPlayer, weapon );
+#endif
+}
+
+void CC4WeaponContext::Holster()
+{
+#ifndef CLIENT_DLL
+	CBasePlayerWeapon *weapon = m_pLayer->GetWeaponEntity();
+	if( weapon && weapon->m_pPlayer )
+		tf_bomb::PlantAbort( weapon->m_pPlayer, "holstered" );
+#endif
+	CBaseWeaponContext::Holster();
+}
+
+void CC4WeaponContext::DelayAttack( float seconds )
+{
+	m_flNextPrimaryAttack = m_pLayer->GetWeaponTimeBase( UsePredicting()) + seconds;
+}
+
+void CC4WeaponContext::DelayIdle( float seconds )
+{
+	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + seconds;
 }
 
 void CC4WeaponContext::WeaponIdle()
