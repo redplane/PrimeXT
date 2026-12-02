@@ -1536,6 +1536,17 @@ static void TestPickGaitHysteresis( void )
 	Check( steady, "P13i PickGaitHysteresis: a steady speed near 137 never flips in 1000 calls (walk stays walk, run stays run)" );
 }
 
+// P14r: the legs frame of a player-model NPC (zombie.mdl run: 37 frames, linear movement -127.3 along X)
+static void TestNextGaitFrame( void )
+{
+	using namespace tf_player_anim;
+	const float run = NextGaitFrame( 0.0f, 37.0f, 60.0f, 127.3f, 25.0f, 0.1f );
+	Check( fabsf( run - 25.0f / 127.3f * 37.0f ) < 0.01f, "P14r NextGaitFrame: a moving gait advances by distance / |linear movement| * frames (25 u of a 127.3 u run cycle: 7.27 frames)" );
+	Check( fabsf( NextGaitFrame( 0.0f, 61.0f, 15.0f, 0.0f, 0.0f, 0.1f ) - 1.5f ) < 0.001f, "P14r NextGaitFrame: a gait without movement advances by fps * dt (idle 15 fps, 0.1 s think: 1.5 frames)" );
+	Check( fabsf( NextGaitFrame( 36.0f, 37.0f, 60.0f, 127.3f, 127.3f, 0.1f ) - 36.0f ) < 0.01f && NextGaitFrame( 0.0f, 0.0f, 30.0f, 10.0f, 5.0f, 0.1f ) == 0.0f,
+		"P14r NextGaitFrame: the frame loops (a whole cycle comes back to the same frame); no frames: 0" );
+}
+
 // P13g: the back-fit measurement on synthetic meshes
 static void TestBackFitMath( void )
 {
@@ -3150,6 +3161,7 @@ static void WeaponsSelfTest_f( void )
 	TestWeaponDataSave();
 #endif
 	TestPickGaitHysteresis();
+	TestNextGaitFrame();
 	TestWeaponClasses();
 	TestNetExtraRoundTrip();
 	TestItemPush();

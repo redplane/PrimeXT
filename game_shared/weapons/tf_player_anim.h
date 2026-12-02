@@ -45,6 +45,9 @@ Gait PickGait( bool ducking, float speed2d, int airborneJump );
 // P13i: the walk / run switch with hysteresis: run above kRunEnter, or above kRunLeave when the previous gait was Run (no flicker for a steady speed in between).
 constexpr float kRunEnter = 150.0f, kRunLeave = 120.0f;
 Gait PickGaitHysteresis( bool ducking, float speed2d, int airborneJump, Gait previous );
+// P14r: the next legs frame of a gait sequence (0..numframes, looping): with linear movement (its length, any axis or sign) by the distance moved,
+// else by fps * dt. numframes <= 0: 0.
+float NextGaitFrame( float frame, float numframes, float fps, float linearMovementLength, float moved, float dt );
 int GaitActivity( Gait g );	// ACT_IDLE, ACT_WALK, ACT_RUN, ACT_CROUCHIDLE, ACT_CROUCH, ACT_HOP, ACT_LEAP
 
 // The yaw column byte for blending[1]: 255 - clamp( yaw / kTorsoYawRange * 128 + 127, 0, 255 ) (CS's mapping).
