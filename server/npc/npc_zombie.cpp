@@ -332,8 +332,13 @@ bool CBaseNpcPlayerZombie::CloseInTarget( Vector &feet )
 	if( !pEnemy || !pEnemy->IsAlive() || !HasConditions( bits_COND_SEE_ENEMY ) || !FBitSet( pev->flags, FL_ONGROUND ) || pev->waterlevel >= 2 || m_bTfAir || pev->deadflag != DEAD_NO )
 		return false;
 	feet = Vector( pEnemy->GetAbsOrigin().x, pEnemy->GetAbsOrigin().y, pEnemy->pev->absmin.z + 1.0f );
+	return StraightLineTo( feet, 160.0f );
+}
+
+bool CBaseNpcPlayerZombie::StraightLineTo( const Vector &feet, float maxDist )
+{
 	const Vector mine = FeetPos();
-	if(( feet - mine ).Length2D() > 160.0f || fabsf( feet.z - mine.z ) > 40.0f )
+	if(( feet - mine ).Length2D() > maxDist || fabsf( feet.z - mine.z ) > 40.0f )
 		return false;
 	TraceResult tr;
 	const Vector lift( 0, 0, -VEC_DUCK_HULL_MIN.z + 18.0f );		// the crouched hull, one step up (stairs do not count as a wall)
@@ -341,8 +346,53 @@ bool CBaseNpcPlayerZombie::CloseInTarget( Vector &feet )
 	return !tr.fStartSolid && !tr.fAllSolid && tr.flFraction >= 1.0f;
 }
 
+// P14r fix (2026-12-02, human report "the rest stand and watch"): when the waypoints give no route to the target (a spot with no reachable node), a target it
+// sees in a clear straight line within 600 u is walked at directly (the route is the goal alone; Move walks it with WalkToward), instead of standing and facing it.
+BOOL CBaseNpcPlayerZombie::BuildRoute( const Vector &vecGoal, int iMoveFlag, CBaseEntity *pTarget )
+{
+	m_bTfDirect = 0;
+	if( BaseClass::BuildRoute( vecGoal, iMoveFlag, pTarget ))
+		return TRUE;
+	CBaseEntity *pEnemy = m_hEnemy;
+	if( !pEnemy || !pEnemy->IsAlive() || !HasConditions( bits_COND_SEE_ENEMY ))
+		return FALSE;
+	const Vector feet( vecGoal.x, vecGoal.y, pEnemy->pev->absmin.z + 1.0f );
+	if( !StraightLineTo( feet, 600.0f ))
+		return FALSE;
+	RouteNew();
+	m_navFollower.Clear();
+	m_movementGoal = RouteClassify( iMoveFlag );
+	m_Route[0].vecLocation = vecGoal;
+	m_Route[0].iType = iMoveFlag | bits_MF_IS_GOAL;
+	m_bTfDirect = 1;
+	m_vecTfDirectFrom = GetAbsOrigin();
+	m_flTfDirectCheckAt = gpGlobals->time + 2.0f;
+	if( tf_npc_spawner::DebugLevel() >= 1 )
+		ALERT( at_console, "TFNPC direct idx=%d no waypoint route: walking straight at the target (%.0f u)\n", entindex(), ( feet - FeetPos()).Length2D());
+	return TRUE;
+}
+
 // A crowd surrounds its target: when another body stands in the straight walk, the zombie goes to the nearest free spot beside the target (12 spots, 36 u from
 // its centre, where the standing or the crouched hull fits and nothing solid lies between the spot and the target); none free (a nook already full): it waits.
+// a living monster or player (not this zombie, not its target) whose feet are within 28 u of the spot
+bool CBaseNpcPlayerZombie::LivingBodyAt( const Vector &spot )
+{
+	CBaseEntity *pEnemy = m_hEnemy;
+	for( int i = 1; i < gpGlobals->maxEntities; i++ )
+	{
+		edict_t *ed = INDEXENT( i );
+		if( FNullEnt( ed ) || ed->free || !( ed->v.flags & ( FL_MONSTER | FL_CLIENT )) || ed->v.deadflag != DEAD_NO || ed->v.solid == SOLID_NOT || ed == edict())
+			continue;
+		CBaseEntity *e = CBaseEntity::Instance( ed );
+		if( !e || e == pEnemy )
+			continue;
+		const Vector feet( e->GetAbsOrigin().x, e->GetAbsOrigin().y, ed->v.absmin.z );
+		if(( feet - spot ).Length2D() < 28.0f && fabsf( feet.z - spot.z ) < 60.0f )
+			return true;
+	}
+	return false;
+}
+
 bool CBaseNpcPlayerZombie::FreeSlotAround( const Vector &enemyFeet, Vector &out )
 {
 	const Vector mine = FeetPos();
@@ -353,9 +403,11 @@ bool CBaseNpcPlayerZombie::FreeSlotAround( const Vector &enemyFeet, Vector &out 
 		const float a = (float)i * ( 2.0f * (float)M_PI / 12.0f );
 		const Vector spot = enemyFeet + Vector( cosf( a ) * 36.0f, sinf( a ) * 36.0f, 0.0f );
 		TraceResult tr;
-		UTIL_TraceHull( spot + Vector( 0, 0, -VEC_DUCK_HULL_MIN.z + 1.0f ), spot + Vector( 0, 0, -VEC_DUCK_HULL_MIN.z + 1.0f ), dont_ignore_monsters, head_hull, edict(), &tr );
+		UTIL_TraceHull( spot + Vector( 0, 0, -VEC_DUCK_HULL_MIN.z + 1.0f ), spot + Vector( 0, 0, -VEC_DUCK_HULL_MIN.z + 1.0f ), ignore_monsters, head_hull, edict(), &tr );
 		if( tr.fStartSolid || tr.fAllSolid )
-			continue;		// a wall or a body there
+			continue;		// a wall there
+		if( LivingBodyAt( spot ))
+			continue;		// another living NPC or player stands there (a corpse lies flat and is walked over: it never takes a spot)
 		UTIL_TraceHull( spot + Vector( 0, 0, -VEC_DUCK_HULL_MIN.z + 1.0f ), enemyFeet + Vector( 0, 0, -VEC_DUCK_HULL_MIN.z + 1.0f ), ignore_monsters, point_hull, edict(), &tr );
 		if( tr.flFraction < 1.0f )
 			continue;		// a wall between the spot and the target
@@ -379,14 +431,14 @@ void CBaseNpcPlayerZombie::Move( float flInterval )
 		Vector goal = feet;
 		const float now = gpGlobals->time;
 		CBaseEntity *body = BodyInTheWay( feet );
-		if( body && body != (CBaseEntity *)m_hEnemy )
+		if( body && body != (CBaseEntity *)m_hEnemy && body->pev->deadflag == DEAD_NO )		// a corpse is walked over, never waited for
 		{
 			if( now >= m_flTfSlotAt )
 			{
 				m_flTfSlotAt = now + 0.5f;
 				m_bTfHasSlot = FreeSlotAround( feet, m_vecTfSlot ) ? 1 : 0;
 				if( tf_npc_spawner::DebugLevel() >= 1 )
-					ALERT( at_console, "TFNPC slot idx=%d %s %.0f %.0f\n", entindex(), m_bTfHasSlot ? "going to" : "none free, waiting", m_vecTfSlot.x, m_vecTfSlot.y );
+					ALERT( at_console, "TFNPC slot idx=%d %s %.0f %.0f target=%.0f %.0f %.0f\n", entindex(), m_bTfHasSlot ? "going to" : "none free, waiting", m_vecTfSlot.x, m_vecTfSlot.y, feet.x, feet.y, feet.z );
 			}
 			if( !m_bTfHasSlot )
 			{
@@ -400,10 +452,36 @@ void CBaseNpcPlayerZombie::Move( float flInterval )
 			goal = m_vecTfSlot;		// keep going round to the spot for a moment
 		else
 			m_bTfHasSlot = 0;
+		m_bTfDirect = 0;
 		UpdateAutoDuckToward( goal + Vector( 0, 0, -pev->mins.z ));
 		WalkToward( goal, flInterval );
 		if( tf_npc_spawner::DebugLevel() >= 2 )
 			ALERT( at_console, "TFNPC closein idx=%d dist=%.0f\n", entindex(), ( feet - FeetPos()).Length2D());
+		return;
+	}
+	if( m_bTfDirect )
+	{
+		CBaseEntity *pEnemy = m_hEnemy;
+		const float now = gpGlobals->time;
+		if( pEnemy && pEnemy->IsAlive())
+			m_Route[0].vecLocation = pEnemy->GetAbsOrigin();		// follow it
+		const Vector goal( m_Route[0].vecLocation.x, m_Route[0].vecLocation.y, FeetPos().z );
+		if( now >= m_flTfDirectCheckAt )
+		{
+			// no progress in 2 s (a wall the slide cannot round): give up, the schedule re-plans
+			if(( GetAbsOrigin() - m_vecTfDirectFrom ).Length2D() < 24.0f )
+			{
+				m_bTfDirect = 0;
+				Stop();
+				TaskFail();
+				return;
+			}
+			m_vecTfDirectFrom = GetAbsOrigin();
+			m_flTfDirectCheckAt = now + 2.0f;
+		}
+		m_flGroundSpeed = MoveSpeed();
+		UpdateAutoDuckToward( goal );
+		WalkToward( goal, flInterval );
 		return;
 	}
 	BaseClass::Move( flInterval );

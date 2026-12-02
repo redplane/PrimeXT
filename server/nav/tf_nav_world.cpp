@@ -54,11 +54,12 @@ class HullReach : public IReachProbe
 {
 public:
 	edict_t *agent = nullptr;
+	bool forceDuck = false;		// P14r fix: the crouched hull whatever the agent's stance (a crouch-capable agent looking for the node next to a crouch-only spot)
 	bool Direct( const tf_nav::Vec3 &from, const tf_nav::Vec3 &to ) const override
 	{
 		// the human hull is centred 36 u above the feet; lift it one step so stairs do not block the trace
 		// P14r: a crouched agent (a ducked player-model NPC: a 36 u high box) walks with the duck hull, centred 18 u above the feet
-		const bool ducked = agent && ( agent->v.maxs.z - agent->v.mins.z ) < 50.0f && ( agent->v.maxs.z - agent->v.mins.z ) > 20.0f;
+		const bool ducked = forceDuck || ( agent && ( agent->v.maxs.z - agent->v.mins.z ) < 50.0f && ( agent->v.maxs.z - agent->v.mins.z ) > 20.0f );
 		const float lift = ( ducked ? kCrouchOffset : kStandOffset ) + kStepHeight;
 		const Vector a( from.x, from.y, from.z + lift ), b( to.x, to.y, to.z + lift );
 		TraceResult tr;
@@ -262,6 +263,24 @@ int NearestReachableNode( const Vector &feet, tf_nav::AbilityMask m, edict_t *ag
 		to.z += 1.0f;
 		if( g_probe.Direct( V( feet ), to ))
 			return cand[i];
+	}
+	// P14r fix (2026-12-02, human report): a target in a spot only a crouched body fits in had no reachable node for a standing agent (the probe used its
+	// standing hull), so there was no path at all and the zombies stood far away facing it. An agent that can crouch may reach it crouched.
+	if( m & kAbilityCrouchMove )
+	{
+		g_probe.forceDuck = true;
+		int found = -1;
+		for( int i = 0; i < n && found < 0; i++ )
+		{
+			tf_nav::Vec3 to = g_graph.At( cand[i] ).floor;
+			to.z += 1.0f;
+			if( g_probe.Direct( V( feet ), to ))
+				found = cand[i];
+		}
+		g_probe.forceDuck = false;
+		if( found >= 0 && DebugLvl() >= 1 )
+			ALERT( at_console, "TFNAV nearest node=%d reached crouched\n", found );
+		return found;
 	}
 	return -1;
 }

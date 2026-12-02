@@ -193,6 +193,14 @@ void CNpcBase::Killed( entvars_t *pevAttacker, int iGib )
 		m_flTfFeetDepth = -pev->mins.z;		// P14r: the living hull (0 for a feet origin, 36 / 18 for a player-model NPC)
 	const bool gibbed = first && ShouldGibMonster( iGib );
 	BaseClass::Killed( pevAttacker, iGib );
+	if( first && !gibbed && !FBitSet( pev->flags, FL_KILLME ))
+	{
+		// P14r fix (2026-12-02, human: "right after the NPC dies, don't make it block the way"): the body keeps its footprint but is 1 u high from the moment
+		// it dies (the Half-Life corpse box, set only when the death animation ended), so the living walk over it at once. The bottom stays where it was:
+		// the fall while dying, SettleCorpse and the client grounding (curstate.mins) are unchanged.
+		UTIL_SetSize( pev, Vector( pev->mins.x, pev->mins.y, pev->mins.z ), Vector( pev->maxs.x, pev->maxs.y, pev->mins.z + 1.0f ));
+		UTIL_SetOrigin( this, GetAbsOrigin());
+	}
 	if( first )
 		FreeNavAroundBody( "died" );
 	// a gibbed NPC is removed by the Half-Life code; a second Killed call keeps the first one's times

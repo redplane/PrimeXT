@@ -1008,6 +1008,12 @@ CBaseMonster
   wall, so bumping into a dying body learned the link blocked for the whole map). When an NPC dies, and once more when its body lies flat (`DEAD_DEAD`), the
   failures on every link from or to a node within 128 u of it are forgotten map-wide (`tf_nav_world::ForgetNear`, every ability set) and in every NPC's own
   blacklist (`EdgeBlacklist::ForgetTouching`). `TFNAV freed idx=<n> (died | lies flat) nodes= learned= blacklist=` logs it.
+  **A dead body never blocks** (2026-12-02, human: "right after the NPC dies, don't make it block the way"): `CNpcBase::Killed` sets the box 1 u high (same
+  footprint and bottom) at once, as Half-Life does only when the death animation ends, so players and NPCs step over it from the moment its health reaches 0.
+  The zombie's free spots (`LivingBodyAt`) and its wait for room count living bodies only.
+  **No waypoint route** (2026-12-02, human report): `NearestReachableNode` also tries the crouched hull for a crouch-capable agent (a target in a crouch-only
+  spot had no reachable node, so no path and the zombies stood far away facing it); and a zombie with no route walks straight at a target it sees in a clear,
+  level line within 600 u (`CBaseNpcPlayerZombie::BuildRoute`, `TFNPC direct`; it gives up after 2 s without progress).
 - **Hand weapon.** `GiveHandWeapon` (the registry `playerModel`, the server's model index) supports one weapon; the zombie never holds one (its row has `holdsWeapon` false). No back weapon.
 - **Zombie.** 100 HP (`health` keyvalue), run 250 / walk 120 u/s, team 13 (`tf_team::kZombie`), faction 1 (zombies are allies of every zombie, whatever the team: `tf_npc_team::Party`; it attacks every living player and every non-zombie NPC that is
   not on its team; the Black Ops shoot it). Sight and reaction as the Black Ops (SMG style). Hit-group multipliers on the damage it takes; pain / death / idle (`brains`) / alert (`madness`) sounds.
