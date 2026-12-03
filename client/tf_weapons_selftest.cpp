@@ -251,7 +251,10 @@ static void TestLoadoutAndPaths( void )
 	Check( sizeof( TF_WEAPON_MODEL( "hk-usp", "v" )) < 64 && sizeof( TF_WEAPON_MODEL( "hk-usp", "p" )) < 64
 		&& sizeof( TF_WEAPON_FIRE_SOUND( "hk-usp" )) < 64 && sizeof( TF_WEAPON_SOUND( "hk-usp", "dryfire" )) < 64
 		&& sizeof( TF_AMMO_MODEL( "45acp" )) < 64 && sizeof( "models/ammo/45acp/w_45acpT.mdl" ) < 64, "every USP and ammo path is shorter than MAX_QPATH (64), including the T.mdl name" );
-	Check( HKUSP_DRAW == 6 && HKUSP_INSPECT == 7 && HKUSP_SHOOT_EMPTY == 4 && WEAPON_HKUSP == 16, "hkusp_e order guards the addon model sequences" );
+	{
+	const tf_weapon_registry::WeaponEntry *usp = tf_weapon_registry::FindById( WEAPON_HKUSP );
+	Check( WEAPON_HKUSP == 16 && usp && usp->namedAnims, "P15p: the USP is weapon id 16 and its registry row runs on the named animation set (animations are found by name, no index order to guard)" );
+}
 	Check( tf_map_filter::Find( "weapon_hkusp" ) == NULL && tf_map_filter::Find( "ammo_45acp" ) == NULL, "Find: weapon_hkusp and ammo_45acp are not filtered" );
 	Check( tf_accuracy::GetProfile( WEAPON_HKUSP ) != NULL, "the USP has an accuracy profile" );
 }
@@ -422,11 +425,11 @@ static void TestEyeFallback( void )
 	Check( NearV( m, f2 * 16.0f + r2 * 4.0f + u2 * -4.0f ) && !Near( m.z, -4.0f, 0.5f ), "EyeFallbackMuzzle: at pitch 60 the down offset follows the camera up, not world Z" );
 }
 
-// P11g: the view model is always mirrored and the game registers no cl_righthand
-static void TestViewModelHand( void )
+// P15p (replaces the P11g mirror test): the view model is drawn as authored (not mirrored) and the game registers no cl_righthand
+static void TestViewModelNotMirrored( void )
 {
-	static_assert( tf_viewmodel::kMirrored, "P11g: the view model must stay mirrored" );
-	Check( tf_viewmodel::kMirrored, "view model is mirrored" );
+	static_assert( !tf_viewmodel::kMirrored, "P15p: v_ models are right-handed and drawn as is, nothing is mirrored" );
+	Check( !tf_viewmodel::kMirrored, "view model is not mirrored" );
 	Check( gEngfuncs.pfnGetCvarPointer( "cl_righthand" ) == NULL, "cl_righthand is not registered by the game (fails only after a manual set cl_righthand)" );
 }
 
@@ -3406,7 +3409,7 @@ static void WeaponsSelfTest_f( void )
 	TestMuzzleSource();
 	TestViewRelative();
 	TestEyeFallback();
-	TestViewModelHand();
+	TestViewModelNotMirrored();
 	TestComputeTracer();
 	TestReload();
 	TestShells();

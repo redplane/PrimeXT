@@ -70,7 +70,7 @@ void CTfBot::GiveRolledPrimary( CBasePlayer *pl, const char *why )
 		}
 	}
 	pl->GiveNamedItem( we->classname );
-	pl->SelectItem( we->classname );
+	pl->SelectItem( we->classname, tf_weapon_switch::How::Instant );	// P15p (Q-P2): the round loadout never holsters
 	ALERT( at_console, "TFBOT loadout slot=%d class=%s p=%.0f roll=%.2f preferred=%d weapon=%s stripped=%s why=%s\n", m_index, ClassName( m_class ), m_pref, rollPref, preferred ? 1 : 0, we->classname, stripped, why ? why : "" );
 }
 

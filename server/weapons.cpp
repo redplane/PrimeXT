@@ -461,6 +461,7 @@ BEGIN_DATADESC( CBasePlayerWeapon )
 	DEFINE_BASEPLAYERWEAPON_FIELD( m_iClip, FIELD_INTEGER ),
 	DEFINE_BASEPLAYERWEAPON_FIELD( m_iDefaultAmmo, FIELD_INTEGER ),
 	DEFINE_BASEPLAYERWEAPON_FIELD( m_iId, FIELD_INTEGER ),
+	DEFINE_BASEPLAYERWEAPON_FIELD( m_fDrawnBefore, FIELD_INTEGER ),	// P15p: an old save has no such field: 0 = the first draw is the initial one
 	DEFINE_BASEPLAYERWEAPON_FIELD( m_fInSpecialReload, FIELD_INTEGER ),
 	// P12i A15: the current firing mode (private in the context, so through its accessors). An old save has no such field: the constructor's default stays.
 	// The queued reload and the shoot-animation timer are not saved: a load starts with nothing queued.
@@ -740,6 +741,9 @@ int CBasePlayerWeapon::AddToPlayer( CBasePlayer *pPlayer )
 {
 	int bResult = CBasePlayerItem::AddToPlayer( pPlayer );
 
+	// P15p (human, 2026-12-04): m_fDrawnBefore belongs to the weapon instance. It starts 0 when the instance is created (loadout, give, armoury, map)
+	// and is NOT cleared here: a weapon dropped after its first draw (it travels in the weaponbox, same entity) does not play draw_initial again,
+	// whoever picks it up. A duplicate pick-up only takes ammo and destroys the dropped instance; the carried weapon keeps its own flag.
 	pPlayer->AddWeapon( m_pWeaponContext->m_iId );
 	tf_accuracy::MarkRested( m_pWeaponContext->m_accuracy );	// P12g A10: a newly obtained weapon is fully settled
 

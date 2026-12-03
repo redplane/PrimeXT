@@ -23,6 +23,7 @@
 #include "parsemsg.h"
 #include "ammohistory.h"
 #include "weapons/tf_weapon_select.h"
+#include "weapon_predicting_context.h"
 
 int		g_weaponselect = 0;
 static wrect_t	nullRc;
@@ -395,7 +396,9 @@ void WeaponsResource :: SelectSlot( int iSlot )
 	}
 
 	const WEAPON *inHand = gHUD.m_Ammo.WeaponInHand();
-	const Decision d = DecideSlotPress( iSlot, MAX_WEAPON_SLOTS, entries, count, inHand ? inHand->iId : 0, blocked );
+	// P15p: during a holster the weapon being switched to counts as the one in hand, so its slot key cycles and the USP's slot key selects the USP again (cancels the switch)
+	const int pending = TF_PendingWeaponSwitch();
+	const Decision d = DecideSlotPress( iSlot, MAX_WEAPON_SLOTS, entries, count, pending ? pending : ( inHand ? inHand->iId : 0 ), blocked );
 
 	WEAPON *chosen = NULL;
 	if( d.action == Action::Select )

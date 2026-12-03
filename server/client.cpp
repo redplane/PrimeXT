@@ -1942,7 +1942,7 @@ int GetWeaponData( struct edict_s *player, struct weapon_data_s *info )
 						data->iuser2 = ctx->m_fTriggerLatched;	// P11c: the trigger latch (prediction); P12i: every weapon
 						data->m_flNextReload = std::max(ctx->m_flShootAnimEnd, -0.001f);	// P12i: the end of the shoot animation (prediction)
 						data->m_fInZoom = ctx->m_fReloadQueued;	// P12i: a reload is queued
-						data->m_iWeaponState = tf_trigger::PackNetState( ctx->GetTriggerMode(), ctx->m_fSwitchLatched, ctx->m_iBurstLeft );	// P12i / P12o: mode, switch latch, burst rounds left
+						data->m_iWeaponState = tf_weapon_anim::PackDrawn( tf_trigger::PackNetState( ctx->GetTriggerMode(), ctx->m_fSwitchLatched, ctx->m_iBurstLeft ), ctx->m_fDrawnBefore != 0 );	// P12i / P12o: mode, switch latch, burst rounds left; P15p: bit 6 = drawn before
 						data->m_flPumpTime = std::max(ctx->m_flBurstNext, -0.001f);	// P12o: the burst timer
 						data->m_fNextAimBonus = ctx->m_flBurstSpread + 0.0004f;	// P12o: the burst spread (the delta encoder truncates x1000)
 						{
@@ -2016,6 +2016,7 @@ void UpdateClientData ( const struct edict_s *ent, int sendweapons, struct clien
 	if (sendweapons && player)
 	{
 		cd->m_flNextAttack = player->m_flNextAttack;
+		cd->vuser3.x = player->TF_PendingSwitchId();	// P15p: the weapon being switched to during a holster (0 = none); written whether or not a weapon is in hand
 
 		CBasePlayerItem *item = player->m_pActiveItem;
 		if (item)

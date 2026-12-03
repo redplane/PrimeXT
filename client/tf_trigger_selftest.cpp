@@ -599,9 +599,9 @@ void TestShootAnimLength( void )
 	Check( COLTPYTHON_CYCLE_TIME >= COLTPYTHON_SHOOT_ANIM_TIME, "the Colt's cycle time is not shorter than its shoot animation" );
 
 	// the installed models (dev install): the model length equals the fallback within 1 ms
-	struct { const char *code; int seqFrom, seqTo; float fallback; const char *what; } rows[] = {
-		{ HKUSP_CODE, HKUSP_SHOOT1, HKUSP_SHOOT3, HKUSP_SHOOT_ANIM_TIME, "USP shoot1-3" },
-		{ HKUSP_CODE, HKUSP_SHOOT_EMPTY, HKUSP_SHOOT_EMPTY, HKUSP_SHOOT_EMPTY_ANIM_TIME, "USP shoot_empty" },
+	struct { const char *code; int seqFrom, seqTo; float fallback; const char *what; const char *label = nullptr; } rows[] = {	// P15p: a label looks the sequence up by name (the USP no longer has index constants)
+		{ HKUSP_CODE, 0, 0, HKUSP_SHOOT_ANIM_TIME, "USP shoot", "shoot" },
+		{ HKUSP_CODE, 0, 0, HKUSP_SHOOT_EMPTY_ANIM_TIME, "USP shoot_empty", "shoot_empty" },
 		{ COLTPYTHON_CODE, COLTPYTHON_SHOOT1, COLTPYTHON_SHOOT2, COLTPYTHON_SHOOT_ANIM_TIME, "Colt shoot1-2" },
 		{ COLTPYTHON_CODE, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_SHOOT_EMPTY_ANIM_TIME, "Colt shoot_empty" },
 		{ AWP_CODE, AWP_SHOOT1, AWP_SHOOT3, AWP_SHOOT_ANIM_TIME, "AWP awm_fire1-3" },
@@ -616,7 +616,13 @@ void TestShootAnimLength( void )
 		gEngfuncs.CL_LoadModel( path, &idx );
 		bool ok = idx > 0;
 		float len = -1.0f;
-		for( int s = row.seqFrom; ok && s <= row.seqTo; s++ )
+		int seqFrom = row.seqFrom, seqTo = row.seqTo;
+		if( row.label && ok )
+		{
+			seqFrom = seqTo = tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( idx ), row.label );
+			ok = seqFrom >= 0;
+		}
+		for( int s = seqFrom; ok && s <= seqTo; s++ )
 		{
 			len = TF_ClientSequenceLength( idx, s );
 			ok = len >= 0.0f && fabs( len - row.fallback ) <= tf_shoot_anim::kTimerStep;
@@ -2185,7 +2191,7 @@ void TestXM1014ModelLength( void )
 void TestLastShotRegistry( void )
 {
 	const struct { int id; int expect; const char *what; } rows[] = {
-		{ WEAPON_HKUSP, 4, "HK USP" }, { WEAPON_COLTPYTHON, 3, "Colt Python" }, { WEAPON_AWP, -1, "AWP" }, { WEAPON_M3, -1, "M3" }, { WEAPON_FAMASG2, -1, "FAMAS G2" },
+		{ WEAPON_HKUSP, -1, "HK USP" }, { WEAPON_COLTPYTHON, 3, "Colt Python" }, { WEAPON_AWP, -1, "AWP" }, { WEAPON_M3, -1, "M3" }, { WEAPON_FAMASG2, -1, "FAMAS G2" },
 		{ WEAPON_AUGA2, -1, "AUG A2" }, { WEAPON_AR10, -1, "AR-10" }, { WEAPON_MP7, -1, "MP7" }, { WEAPON_P90, -1, "P90" }, { WEAPON_DRAGUNOV, -1, "Dragunov" }, { WEAPON_XM1014, -1, "XM1014" }, { WEAPON_GLOCK17, 6, "Glock 17" }, { WEAPON_AK47, -1, "AK-47" }, { WEAPON_MAC10, -1, "MAC-10" }, { WEAPON_C4, -1, "C4" },
 	};
 	bool ok = true;
@@ -2197,8 +2203,8 @@ void TestLastShotRegistry( void )
 			gEngfuncs.Con_Printf( "  last-shot registry mismatch: %s\n", r.what );
 		ok = ok && good;
 	}
-	Check( ok && tf_weapon_registry::Count() == 15, "last shot registry: USP 4 (shoot_empty), Colt 3 (shoot_empty), Glock 17 6 (Fire_Empty), the other twelve (the C4 included) -1 (no last-shot sequence)" );
-	Check( HKUSP_LAST_SHOT_ANIM == HKUSP_SHOOT_EMPTY && COLTPYTHON_LAST_SHOT_ANIM == COLTPYTHON_SHOOT_EMPTY, "last shot registry: the USP and Colt constants are their existing shoot_empty enum values" );
+	Check( ok && tf_weapon_registry::Count() == 15, "last shot registry: USP -1 (named set), Colt 3 (shoot_empty), Glock 17 6 (Fire_Empty), the other twelve (the C4 included) -1 (no last-shot sequence)" );
+	Check( HKUSP_LAST_SHOT_ANIM == -1 && COLTPYTHON_LAST_SHOT_ANIM == COLTPYTHON_SHOOT_EMPTY, "last shot registry: the Colt constant is its existing shoot_empty enum value, the USP declares none (P15p: the named set owns its last shot)" );
 	{
 		State st = State();
 		CTestWeapon noRow( st, kAllModes, 0.1f, 0.1f );
@@ -2238,6 +2244,11 @@ void TestLastShotInstalledModels( void )
 		if( !hdr )
 		{
 			gEngfuncs.Con_Printf( "SKIP installed model: %s last-shot sequence (dev assets missing, run scripts\\import-dev-assets.bat)\n", e.code );
+			continue;
+		}
+		if( e.namedAnims )
+		{
+			gEngfuncs.Con_Printf( "NOTE installed model: %s runs on the named set (P15p), its last shot is checked by TestMigratedModelsComplete\n", e.code );
 			continue;
 		}
 		const int found = tf_shoot_anim::FindLastShotSequence( hdr );
@@ -2855,7 +2866,7 @@ void TestMac10ModelLength( void )
 
 void TestLastShotContext( void )
 {
-	LastShotPistolChecks<CHKUSPWeaponContext>( WEAPON_HKUSP, HKUSP_SHOOT_EMPTY, HKUSP_IDLE, HKUSP_SHOOT1, HKUSP_SHOOT3, "USP" );
+	// P15p: the USP runs on the named set (idle_empty after shoot_empty, not a held frame): TestNamedUspSim covers it; the Colt and Glock keep these checks
 	LastShotPistolChecks<CColtPythonWeaponContext>( WEAPON_COLTPYTHON, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_IDLE1, COLTPYTHON_SHOOT1, COLTPYTHON_SHOOT2, "Colt Python" );
 	LastShotNoSequenceChecks<CAR10WeaponContext>( WEAPON_AR10, AR10_SHOOT1, AR10_SHOOT2, AR10_IDLE, "AR-10" );
 	LastShotNoSequenceChecks<CMP7WeaponContext>( WEAPON_MP7, MP7_SHOOT1, MP7_SHOOT3, MP7_IDLE, "MP7" );

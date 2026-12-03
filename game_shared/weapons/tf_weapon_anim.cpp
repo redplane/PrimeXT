@@ -1,0 +1,145 @@
+/*
+tf_weapon_anim.cpp - Tactical Force P15p: the named weapon animation set (see tf_weapon_anim.h)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#include "weapons/tf_weapon_anim.h"
+#include "weapons/tf_shoot_anim.h"
+#include <string.h>
+
+namespace tf_weapon_anim
+{
+namespace
+{
+struct RoleRow
+{
+	const char *label;
+	Role fallback;		// itself = none
+};
+
+// One row per role, in enum order. A later role is one enum value and one row.
+const RoleRow kRows[kRoleCount] = {
+	{ "idle",		Role::Idle },
+	{ "idle_empty",		Role::Idle },
+	{ "draw",		Role::Draw },
+	{ "draw_initial",	Role::Draw },
+	{ "draw_empty",		Role::Draw },
+	{ "shoot",		Role::Shoot },
+	{ "shoot_empty",	Role::Shoot },
+	{ "reload",		Role::Reload },
+	{ "reload_empty",	Role::Reload },
+	{ "holster",		Role::Holster },
+	{ "holster_empty",	Role::Holster },
+};
+}
+
+const char *RoleLabel( Role r )
+{
+	const int i = (int)r;
+	return ( i >= 0 && i < kRoleCount ) ? kRows[i].label : "";
+}
+
+Role Fallback( Role r )
+{
+	const int i = (int)r;
+	return ( i >= 0 && i < kRoleCount ) ? kRows[i].fallback : r;
+}
+
+bool HasFallback( Role r )
+{
+	return Fallback( r ) != r;
+}
+
+AnimSet Resolve( const studiohdr_t *hdr )
+{
+	AnimSet s;
+	for( int i = 0; i < kRoleCount; i++ )
+		s.seq[i] = -1;
+	if( !hdr )
+		return s;
+	for( int i = 0; i < kRoleCount; i++ )
+		s.seq[i] = (int16_t)tf_shoot_anim::FindSequenceByLabel( hdr, kRows[i].label );
+
+	// aliases of the base roles, so an older model still resolves (the installed pre-P15p USP model has shoot1-3 and shoot_empty)
+	if( s.seq[(int)Role::Shoot] < 0 )
+		s.seq[(int)Role::Shoot] = (int16_t)tf_shoot_anim::FindSequenceByLabel( hdr, "shoot1" );
+	if( s.seq[(int)Role::ShootEmpty] < 0 )
+		s.seq[(int)Role::ShootEmpty] = (int16_t)tf_shoot_anim::FindLastShotSequence( hdr );
+	return s;
+}
+
+int Pick( const AnimSet &s, Role r )
+{
+	const int i = (int)r;
+	if( i < 0 || i >= kRoleCount )
+		return -1;
+	if( s.seq[i] >= 0 )
+		return s.seq[i];
+	if( HasFallback( r ))
+		return s.seq[(int)Fallback( r )];
+	return -1;
+}
+
+uint32_t MissingMask( const AnimSet &s )
+{
+	uint32_t mask = 0;
+	for( int i = 0; i < kRoleCount; i++ )
+		if( s.seq[i] < 0 )
+			mask |= 1u << i;
+	return mask;
+}
+
+int MissingLabels( uint32_t mask, char *out, int outSize )
+{
+	if( !out || outSize <= 0 )
+		return 0;
+	out[0] = 0;
+	int n = 0;
+	for( int i = 0; i < kRoleCount; i++ )
+	{
+		if( !( mask & ( 1u << i )))
+			continue;
+		const char *label = kRows[i].label;
+		const int need = (int)strlen( label ) + ( n ? 1 : 0 );
+		if( n + need >= outSize )
+			break;
+		if( n )
+			out[n++] = ',';
+		memcpy( out + n, label, strlen( label ) + 1 );
+		n += (int)strlen( label );
+	}
+	if( n == 0 )
+	{
+		strncpy( out, "none", outSize - 1 );
+		out[outSize - 1] = 0;
+		n = (int)strlen( out );
+	}
+	return n;
+}
+
+Role DrawRole( bool empty, bool drawnBefore )
+{
+	if( empty )
+		return Role::DrawEmpty;
+	return drawnBefore ? Role::Draw : Role::DrawInitial;
+}
+
+Role ShootRole( bool lastRound ) { return lastRound ? Role::ShootEmpty : Role::Shoot; }
+Role ReloadRole( bool startsEmpty ) { return startsEmpty ? Role::ReloadEmpty : Role::Reload; }
+Role HolsterRole( bool empty ) { return empty ? Role::HolsterEmpty : Role::Holster; }
+
+IdleAction IdleFor( bool empty, const AnimSet &s )
+{
+	if( !empty )
+		return { IdleKind::Play, Role::Idle };
+	if( s.seq[(int)Role::IdleEmpty] >= 0 )
+		return { IdleKind::Play, Role::IdleEmpty };
+	if( s.seq[(int)Role::ShootEmpty] >= 0 )
+		return { IdleKind::Hold, Role::ShootEmpty };
+	return { IdleKind::Play, Role::Idle };
+}
+}

@@ -812,7 +812,7 @@ static void Cmd_TestNextWeapon_f( void )
 	pPlayer->RemoveAllItems( FALSE );
 	pPlayer->GiveNamedItem( "weapon_ak47" );
 	pPlayer->GiveNamedItem( "weapon_hkusp" );
-	pPlayer->SelectItem( "weapon_ak47" );
+	pPlayer->SelectItem( "weapon_ak47", tf_weapon_switch::How::Instant );
 	check( pPlayer->m_pActiveItem && FClassnameIs( pPlayer->m_pActiveItem->pev, "weapon_ak47" ), "AK-47 in hand before the drop" );
 
 	pPlayer->DropPlayerItem( "weapon_ak47" );
@@ -841,7 +841,7 @@ static char s_szEmptyClass[48];		// the class of the weapon the setup put in han
 static CBasePlayerWeapon *TestEmptyGive( CBasePlayer *pPlayer, const char *szClass, int iClip, int iReserve )
 {
 	pPlayer->GiveNamedItem( szClass );
-	pPlayer->SelectItem( szClass );
+	pPlayer->SelectItem( szClass, tf_weapon_switch::How::Instant );
 	CBasePlayerWeapon *pWeapon = NULL;
 	for ( int i = 0; i < MAX_ITEM_TYPES && !pWeapon; i++ )
 		for ( CBasePlayerItem *pItem = pPlayer->m_rgpPlayerItems[i]; pItem; pItem = pItem->m_pNext )
@@ -979,6 +979,140 @@ static void Cmd_TestEmptyWeapon_f( void )
 	ALERT( at_console, "usage: tf_test_emptyweapon <client#> <setup|owner|report> <arg>\n" );
 }
 
+// tf_test_weaponanim <client#> <setup|select|report|press|drop> [arg]: P15p self-test of the named weapon animation set and the holster switch on the
+// ACTIVE rules class (run it in single-player and on a listen server, on a human client and on a bot's client number).
+//  setup <usp-ak|usp-ak-c4|usp-ak-5|ak-usp|usp-only|usp-empty|usp-5|usp-ak-empty>  strip the player, give the weapons (clears the drawn-before flag), set clip and reserve, select the USP at once
+//  select <code|classname>  SelectItem( classname ) with the default Holster: exactly a key press on the server side
+//  press <reload|attack> [s]  hold that button on the server side for s seconds (default 0.1)
+//  setup none  strip the player (to pick up a dropped weapon next)
+//  take  pick up the first weaponbox holding a USP (the weaponbox touch)
+//  drop  the G key (drops the weapon in hand)
+//  report  the weapon in hand, the pending switch, the player's next attack, the weapon animation and its label, the drawn flag, clip, reserve, reload
+static int TestCountBoxes( const char *szClass, CWeaponBox **ppFirst );
+
+static void Cmd_TestWeaponAnim_f( void )
+{
+	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
+	if ( CMD_ARGC() < 3 )
+	{
+		ALERT( at_console, "usage: tf_test_weaponanim <client#> <setup|select|report|press|drop> [arg]\n" );
+		return;
+	}
+	edict_t *pent = INDEXENT( atoi( CMD_ARGV( 1 )));
+	if ( FNullEnt( pent ) || !( pent->v.flags & FL_CLIENT ))
+	{
+		ALERT( at_console, "TFWANIMTEST %s: no such client\n", rules );
+		return;
+	}
+	CBasePlayer *pPlayer = (CBasePlayer *)CBaseEntity::Instance( pent );
+	const char *stage = CMD_ARGV( 2 );
+	const char *arg = CMD_ARGC() > 3 ? CMD_ARGV( 3 ) : "";
+
+	if ( !strcmp( stage, "setup" ))
+	{
+		const bool ak = !strcmp( arg, "usp-ak" ) || !strcmp( arg, "usp-ak-empty" );
+		const bool c4 = !strcmp( arg, "usp-ak-c4" );
+		const bool ak5 = !strcmp( arg, "usp-ak-5" ), akUsp = !strcmp( arg, "ak-usp" );
+		const bool none = !strcmp( arg, "none" );
+		const bool known = none || ak || c4 || ak5 || akUsp || !strcmp( arg, "usp-only" ) || !strcmp( arg, "usp-empty" ) || !strcmp( arg, "usp-5" );
+		if ( !known )
+		{
+			ALERT( at_console, "usage: tf_test_weaponanim <client#> <setup|select|report|press|drop> [arg]\n" );
+			return;
+		}
+		const int clip = ( !strcmp( arg, "usp-empty" ) || !strcmp( arg, "usp-ak-empty" )) ? 0 : ( !strcmp( arg, "usp-5" ) || ak5 ) ? 5 : 12;
+		pPlayer->RemoveAllItems( FALSE );
+		if ( none )
+		{
+			ALERT( at_console, "TFWANIMTEST %s: setup none, nothing carried\n", rules );
+			return;
+		}
+		if ( akUsp )
+		{
+			// the USP is carried but never drawn: the AK-47 goes into the hand last
+			TestEmptyGive( pPlayer, "weapon_hkusp", clip, 24 );
+			TestEmptyGive( pPlayer, "weapon_ak47", 30, 90 );
+			ALERT( at_console, "TFWANIMTEST %s: setup %s, AK-47 in hand, USP carried and not drawn yet\n", rules, arg );
+			return;
+		}
+		if ( ak || c4 || ak5 )
+			TestEmptyGive( pPlayer, "weapon_ak47", 30, 90 );
+		if ( c4 )
+			TestEmptyGive( pPlayer, "weapon_c4", 0, 0 );
+		TestEmptyGive( pPlayer, "weapon_hkusp", clip, 24 );
+		ALERT( at_console, "TFWANIMTEST %s: setup %s, USP in hand clip=%d\n", rules, arg, clip );
+		return;
+	}
+	if ( !strcmp( stage, "select" ))
+	{
+		char cls[48];
+		if ( !strncmp( arg, "weapon_", 7 ))
+			strcpy_s( cls, sizeof( cls ), arg );
+		else if ( !strcmp( arg, "hk-usp" ))
+			strcpy_s( cls, sizeof( cls ), "weapon_hkusp" );
+		else
+			sprintf_s( cls, sizeof( cls ), "weapon_%s", arg );
+		ALERT( at_console, "TFWANIMTEST %s: select %s\n", rules, cls );
+		pPlayer->SelectItem( cls );	// the default Holster, as a key press
+		return;
+	}
+	if ( !strcmp( stage, "press" ))
+	{
+		const int mask = !strcmp( arg, "reload" ) ? IN_RELOAD : !strcmp( arg, "attack" ) ? IN_ATTACK : 0;
+		if ( !mask )
+		{
+			ALERT( at_console, "usage: tf_test_weaponanim <client#> <setup|select|report|press|drop> [arg]\n" );
+			return;
+		}
+		const float seconds = CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 0.1f;
+		pPlayer->m_iTfDevForceButtons = mask;
+		pPlayer->m_flTfDevForceUntil = gpGlobals->time + seconds;
+		ALERT( at_console, "TFWANIMTEST %s: client %s presses %s for %.2f s\n", rules, CMD_ARGV( 1 ), arg, seconds );
+		return;
+	}
+	if ( !strcmp( stage, "take" ))
+	{
+		// take: the client picks up the first weaponbox holding a USP (as walking onto it does; the weaponbox touch rules apply)
+		CWeaponBox *pBox = NULL;
+		if ( !TestCountBoxes( "weapon_hkusp", &pBox ) || !pBox )
+		{
+			ALERT( at_console, "TFWANIMTEST %s: take: no weaponbox with a USP\n", rules );
+			return;
+		}
+		( (CBaseEntity *)pBox )->Touch( pPlayer );
+		ALERT( at_console, "TFWANIMTEST %s: take, now holding %s\n", rules, pPlayer->m_pActiveItem ? STRING( pPlayer->m_pActiveItem->pev->classname ) : "(none)" );
+		return;
+	}
+	if ( !strcmp( stage, "drop" ))
+	{
+		pPlayer->DropPlayerItem( "" );
+		ALERT( at_console, "TFWANIMTEST %s: drop, now holding %s\n", rules, pPlayer->m_pActiveItem ? STRING( pPlayer->m_pActiveItem->pev->classname ) : "(none)" );
+		return;
+	}
+	if ( !strcmp( stage, "report" ))
+	{
+		CBasePlayerWeapon *pWeapon = pPlayer->m_pActiveItem ? (CBasePlayerWeapon *)pPlayer->m_pActiveItem->GetWeaponPtr() : NULL;
+		CBaseWeaponContext *ctx = pWeapon ? pWeapon->m_pWeaponContext.get() : NULL;
+		const char *label = "-";
+		if ( ctx && ctx->UsesNamedAnims())
+		{
+			const tf_weapon_anim::AnimSet &set = ctx->NamedAnims();
+			for ( int r = 0; r < tf_weapon_anim::kRoleCount; r++ )
+				if ( set.seq[r] == pPlayer->pev->weaponanim )
+				{
+					label = tf_weapon_anim::RoleLabel( (tf_weapon_anim::Role)r );
+					break;
+				}
+		}
+		ALERT( at_console, "TFWANIMTEST %s: hand=%s pending=%d nextAttack=%.3f anim=%d(%s) drawn=%d clip=%d reserve=%d inReload=%d\n", rules,
+			pPlayer->m_pActiveItem ? STRING( pPlayer->m_pActiveItem->pev->classname ) : "(none)", pPlayer->TF_PendingSwitchId(), pPlayer->m_flNextAttack,
+			pPlayer->pev->weaponanim, label, ctx ? ctx->m_fDrawnBefore : -1, ctx ? ctx->m_iClip : -1,
+			ctx && ctx->m_iPrimaryAmmoType >= 0 ? pPlayer->m_rgAmmo[ctx->m_iPrimaryAmmoType] : -1, ctx && ctx->m_fInReload ? 1 : 0 );
+		return;
+	}
+	ALERT( at_console, "usage: tf_test_weaponanim <client#> <setup|select|report|press|drop> [arg]\n" );
+}
+
 // P14z2: the live weaponboxes that hold a given weapon class (NULL class = every box); ppFirst gets the first match
 static int TestCountBoxes( const char *szClass, CWeaponBox **ppFirst )
 {
@@ -1032,7 +1166,7 @@ static void Cmd_TestDropRepick_f( void )
 		pPlayer->RemoveAllItems( FALSE );
 		pPlayer->GiveNamedItem( "weapon_ak47" );
 		pPlayer->GiveNamedItem( "weapon_hkusp" );
-		pPlayer->SelectItem( "weapon_ak47" );
+		pPlayer->SelectItem( "weapon_ak47", tf_weapon_switch::How::Instant );
 		ALERT( at_console, "TFDROPREPICK %s: setup, carrying AK-47 + USP\n", rules );
 		return;
 	}
@@ -1094,7 +1228,7 @@ static void Cmd_TestDropRepick_f( void )
 	pPlayer->RemoveAllItems( FALSE );
 	pPlayer->GiveNamedItem( "weapon_ak47" );
 	pPlayer->GiveNamedItem( "weapon_hkusp" );
-	pPlayer->SelectItem( "weapon_ak47" );
+	pPlayer->SelectItem( "weapon_ak47", tf_weapon_switch::How::Instant );
 	pPlayer->DropPlayerItem( "weapon_ak47" );
 	pPlayer->DropPlayerItem( "weapon_hkusp" );
 	CWeaponBox *pAk = NULL, *pUsp = NULL;
@@ -1131,7 +1265,7 @@ static void Cmd_TestDropRepick_f( void )
 	check( pPlayer->HasNamedPlayerItem( "weapon_ak47" ) && pPlayer->HasNamedPlayerItem( "weapon_hkusp" ) && TestCountBoxes( NULL, NULL ) == 0, "after the delay the dropper picks both boxes up again" );
 
 	// drop both again for the other-player check
-	pPlayer->SelectItem( "weapon_ak47" );
+	pPlayer->SelectItem( "weapon_ak47", tf_weapon_switch::How::Instant );
 	pPlayer->DropPlayerItem( "weapon_ak47" );
 	pPlayer->DropPlayerItem( "weapon_hkusp" );
 	pAk = pUsp = NULL;
@@ -1207,6 +1341,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_drop", Cmd_TestDrop_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_nextweapon", Cmd_TestNextWeapon_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_emptyweapon", Cmd_TestEmptyWeapon_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_weaponanim", Cmd_TestWeaponAnim_f );	// P15p
 	g_engfuncs.pfnAddServerCommand( "tf_test_droprepick", Cmd_TestDropRepick_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_health", Cmd_TestHealth_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_hurt", Cmd_TestHurt_f );

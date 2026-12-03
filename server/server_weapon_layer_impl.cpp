@@ -231,17 +231,22 @@ void CServerWeaponLayerImpl::AddPlayerPunchangle(float pitch, float yaw, float r
 }
 
 // P12i: the same file, the same arithmetic as the client (CBaseAnimating::GetModelPtr( int ) reaches the header the same way)
-float CServerWeaponLayerImpl::GetViewModelSequenceLength(int seq)
+const studiohdr_t *CServerWeaponLayerImpl::GetViewModelHeader()
 {
 	if( !m_pWeapon->m_pPlayer || !m_pWeapon->m_pPlayer->pev->viewmodel )
-		return -1.0f;
+		return nullptr;
 	const int modelIndex = MODEL_INDEX( STRING( m_pWeapon->m_pPlayer->pev->viewmodel ));
 	if( !g_fPhysicInitialized || modelIndex <= 1 )
-		return -1.0f;
+		return nullptr;
 	model_t *mod = (model_t *)MODEL_HANDLE( modelIndex );
 	if( !mod || mod->type != mod_studio )
-		return -1.0f;
-	return tf_shoot_anim::SequenceLength( (const studiohdr_t *)mod->cache.data, seq );
+		return nullptr;
+	return (const studiohdr_t *)mod->cache.data;
+}
+
+float CServerWeaponLayerImpl::GetViewModelSequenceLength(int seq)
+{
+	return tf_shoot_anim::SequenceLength( GetViewModelHeader(), seq );
 }
 
 tf_empty_weapon::Policy CServerWeaponLayerImpl::GetOwnerEmptyWeaponPolicy()

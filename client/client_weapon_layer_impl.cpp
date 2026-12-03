@@ -188,6 +188,11 @@ const studiohdr_t *TF_ClientStudioHeader(int modelIndex)
 	return (const studiohdr_t *)IEngineStudio.Mod_Extradata( mod );
 }
 
+const studiohdr_t *CClientWeaponLayerImpl::GetViewModelHeader()
+{
+	return TF_ClientStudioHeader( m_playerState.viewmodel );
+}
+
 float CClientWeaponLayerImpl::GetViewModelSequenceLength(int seq)
 {
 	return TF_ClientSequenceLength( m_playerState.viewmodel, seq );

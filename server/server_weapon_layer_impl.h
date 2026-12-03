@@ -55,6 +55,7 @@ public:
 	Vector GetPlayerVelocity() override;
 	void SetPlayerVelocity(Vector value) override;
 	void AddPlayerPunchangle(float pitch, float yaw, float roll) override;
+	const studiohdr_t *GetViewModelHeader() override;	// P15p
 	float GetViewModelSequenceLength(int seq) override;
 	tf_empty_weapon::Policy GetOwnerEmptyWeaponPolicy() override;
 	Vector GetPlayerPunchangle() override;

@@ -108,6 +108,7 @@ BEGIN_DATADESC( CBasePlayer )
 	DEFINE_AUTO_ARRAY( m_rgpPlayerItems, FIELD_CLASSPTR ),
 	DEFINE_FIELD( m_pActiveItem, FIELD_CLASSPTR ),
 	DEFINE_FIELD( m_pLastItem, FIELD_CLASSPTR ),
+	DEFINE_FIELD( m_pTfPendingItem, FIELD_CLASSPTR ),
 	
 	DEFINE_AUTO_ARRAY( m_rgAmmo, FIELD_INTEGER ),
 	DEFINE_FIELD( m_idrowndmg, FIELD_INTEGER ),
@@ -575,6 +576,7 @@ void CBasePlayer::PackDeadPlayerItems( void )
 
 void CBasePlayer::RemoveAllItems( BOOL removeCycler )
 {
+	TF_CancelPendingSwitch( "remove-all", false );	// P15p
 	if (m_pActiveItem)
 	{
 		ResetAutoaim( );
@@ -636,6 +638,8 @@ entvars_t *g_pevLastInflictor;  // Set in combat.cpp.  Used to pass the damage i
 void CBasePlayer::Killed( entvars_t *pevAttacker, int iGib )
 {
 	CSound *pSound;
+
+	TF_CancelPendingSwitch( "death", false );	// P15p: no holster on death
 
 	// Holster weapon immediately, to allow it to cleanup
 	if ( m_pActiveItem )
@@ -2869,6 +2873,7 @@ void CBasePlayer::Spawn( void )
 	m_fNoPlayerSound = FALSE;// normal sound behavior.
 
 	m_pLastItem = NULL;
+	m_pTfPendingItem = NULL;	// P15p: a respawn starts with no holster running
 	m_fInitHUD = TRUE;
 	m_iClientHideHUD = -1;  // force this to be recalculated
 	m_fWeapon = FALSE;
@@ -3294,7 +3299,172 @@ void CBasePlayer::SelectNextItem( int iItem )
 	}
 }
 
-void CBasePlayer::SelectItem(const char *pstr)
+// P15p: the weapon context of an item (nullptr for an item that is not a gun)
+static CBaseWeaponContext *TF_ContextOf( CBasePlayerItem *item )
+{
+	CBasePlayerWeapon *w = item ? dynamic_cast<CBasePlayerWeapon *>( item->GetWeaponPtr() ) : nullptr;
+	return w ? w->m_pWeaponContext.get() : nullptr;
+}
+
+static const char *TF_ItemCode( CBasePlayerItem *item )
+{
+	if( !item )
+		return "none";
+	CBaseWeaponContext *ctx = TF_ContextOf( item );
+	return ctx ? ctx->WeaponLogName() : STRING( item->pev->classname );
+}
+
+int CBasePlayer::TF_PendingSwitchId()
+{
+	return m_pTfPendingItem ? m_pTfPendingItem->iWeaponID() : 0;
+}
+
+float CBasePlayer::TF_HolsterLengthOf( CBasePlayerItem *item )
+{
+	CBaseWeaponContext *ctx = TF_ContextOf( item );
+	return ctx ? ctx->HolsterLength() : 0.0f;
+}
+
+void CBasePlayer::TF_StartPendingSwitch( CBasePlayerItem *target, float holsterLen )
+{
+	m_pTfPendingItem = target;
+	m_flNextAttack = holsterLen;	// the player timer is the wait: fire, reload and zoom are refused until it ends
+}
+
+void CBasePlayer::TF_CancelPendingSwitch( const char *why, bool redeploy )
+{
+	if( !m_pTfPendingItem )
+		return;
+	ALERT( at_aiconsole, "TFSWITCH cancel from=%s to=%s why=%s redeploy=%d side=server p=%d\n", TF_ItemCode( m_pActiveItem ), TF_ItemCode( m_pTfPendingItem ), why, redeploy ? 1 : 0, entindex() );
+	m_pTfPendingItem = NULL;
+	m_flNextAttack = 0.0f;
+	if( redeploy && m_pActiveItem )
+	{
+		ResetAutoaim();
+		m_pActiveItem->Deploy();	// the weapon in hand was half way through its holster: it draws again
+		m_pActiveItem->UpdateItemInfo();
+	}
+}
+
+void CBasePlayer::TF_CompletePendingSwitch()
+{
+	CBasePlayerItem *target = m_pTfPendingItem;
+	m_pTfPendingItem = NULL;
+
+	// the target must still be carried (a drop, a pick-up swap or a death may have removed it), else the weapon in hand draws again
+	bool carried = false;
+	for( int i = 0; i < MAX_ITEM_TYPES && !carried; i++ )
+		for( CBasePlayerItem *it = m_rgpPlayerItems[i]; it; it = it->m_pNext )
+			if( it == target )
+			{
+				carried = true;
+				break;
+			}
+
+	if( !carried || !m_pActiveItem || target == m_pActiveItem )
+	{
+		ALERT( at_aiconsole, "TFSWITCH cancel from=%s to=%s why=target-gone redeploy=1 side=server p=%d\n", TF_ItemCode( m_pActiveItem ), TF_ItemCode( target ), entindex() );
+		m_flNextAttack = 0.0f;
+		if( m_pActiveItem )
+		{
+			m_pActiveItem->Deploy();
+			m_pActiveItem->UpdateItemInfo();
+		}
+		return;
+	}
+
+	ALERT( at_aiconsole, "TFSWITCH complete from=%s to=%s side=server p=%d\n", TF_ItemCode( m_pActiveItem ), TF_ItemCode( target ), entindex() );
+	ResetAutoaim();
+	m_pActiveItem->Holster();
+	m_pLastItem = m_pActiveItem;
+	m_pActiveItem = target;
+	m_pActiveItem->Deploy();	// sets the player's next attack to the draw length
+	m_pActiveItem->UpdateItemInfo();
+}
+
+// P15p: the one place a switch request (slot key command, weapon_x, lastinv, a bot's own choice, a system selection) is decided; the client
+// prediction asks the same pure function (tf_weapon_switch::OnRequest) on the same networked inputs.
+static void TF_DoSwitchRequest( CBasePlayer *pl, CBasePlayerItem *pItem, tf_weapon_switch::How how, bool lastItem )
+{
+	CBasePlayerItem *&active = pl->m_pActiveItem;
+	tf_weapon_switch::RequestIn in;
+	in.hasActive = active != NULL;
+	in.activeCanHolster = active && active->CanHolster();
+	in.activeId = active ? active->iWeaponID() : 0;
+	in.requestedId = pItem->iWeaponID();
+	in.pendingId = pl->TF_PendingSwitchId();
+	in.holsterLen = active ? pl->TF_HolsterLengthOf( active ) : 0.0f;
+	in.how = how;
+
+	tf_weapon_switch::Request req = tf_weapon_switch::OnRequest( in );
+	if( how == tf_weapon_switch::How::Instant && req == tf_weapon_switch::Request::SwitchNow )
+	{
+		// a system selection keeps the instant switch's rules: the weapon in hand may be refused, the same weapon is no change
+		const bool same = active && pItem == active;
+		if( !tf_weapon_select::AllowSwitch( active != NULL, active && active->CanHolster(), same ))
+		{
+			if( same && in.pendingId )
+				pl->TF_CancelPendingSwitch( "instant-same", true );
+			return;
+		}
+	}
+
+	switch( req )
+	{
+	case tf_weapon_switch::Request::Ignore:
+		return;
+	case tf_weapon_switch::Request::CancelHolster:
+		pl->TF_CancelPendingSwitch( "reselect", true );
+		return;
+	case tf_weapon_switch::Request::Retarget:
+		ALERT( at_aiconsole, "TFSWITCH retarget from=%s to=%s side=server p=%d\n", TF_ItemCode( active ), TF_ItemCode( pItem ), pl->entindex() );
+		pl->m_pTfPendingItem = pItem;
+		return;
+	case tf_weapon_switch::Request::StartHolster:
+	{
+		CBaseWeaponContext *ctx = TF_ContextOf( active );
+		if( ctx && ctx->StartHolster())
+		{
+			ALERT( at_aiconsole, "TFSWITCH holster-start from=%s to=%s len=%.4f side=server p=%d\n", TF_ItemCode( active ), TF_ItemCode( pItem ), in.holsterLen, pl->entindex() );
+			pl->TF_StartPendingSwitch( pItem, in.holsterLen );
+			return;
+		}
+		break;	// no holster after all: switch now
+	}
+	case tf_weapon_switch::Request::SwitchNow:
+		break;
+	}
+
+	// the instant switch (as before P15p)
+	if( in.pendingId )
+		pl->TF_CancelPendingSwitch( "instant", false );
+	ALERT( at_aiconsole, "TFSWITCH instant from=%s to=%s side=server p=%d\n", TF_ItemCode( active ), TF_ItemCode( pItem ), pl->entindex() );
+	pl->ResetAutoaim( );
+
+	// FIX, this needs to queue them up and delay
+	if( active )
+		active->Holster( );
+
+	CBasePlayerItem *pOld = active;
+	if( lastItem )
+	{
+		active = pl->m_pLastItem;
+		pl->m_pLastItem = pOld;
+	}
+	else
+	{
+		pl->m_pLastItem = pOld;
+		active = pItem;
+	}
+
+	if( active )
+	{
+		active->Deploy( );
+		active->UpdateItemInfo( );
+	}
+}
+
+void CBasePlayer::SelectItem(const char *pstr, tf_weapon_switch::How how)
 {
 	if (!pstr)
 		return;
@@ -3322,25 +3492,8 @@ void CBasePlayer::SelectItem(const char *pstr)
 	if (!pItem)
 		return;
 
-	
-	// P14p (Q4): the same "may the weapon in hand be put away" rule as SelectLastItem, shared with client prediction
-	if (!tf_weapon_select::AllowSwitch( m_pActiveItem != NULL, m_pActiveItem && m_pActiveItem->CanHolster(), pItem == m_pActiveItem ))
-		return;
-
-	ResetAutoaim( );
-
-	// FIX, this needs to queue them up and delay
-	if (m_pActiveItem)
-		m_pActiveItem->Holster( );
-	
-	m_pLastItem = m_pActiveItem;
-	m_pActiveItem = pItem;
-
-	if (m_pActiveItem)
-	{
-		m_pActiveItem->Deploy( );
-		m_pActiveItem->UpdateItemInfo( );
-	}
+	// P14p (Q4): the same "may the weapon in hand be put away" rule as SelectLastItem, shared with client prediction (inside OnRequest)
+	TF_DoSwitchRequest( this, pItem, how, false );
 }
 
 
@@ -3356,17 +3509,7 @@ void CBasePlayer::SelectLastItem(void)
 		return;
 	}
 
-	ResetAutoaim( );
-
-	// FIX, this needs to queue them up and delay
-	if (m_pActiveItem)
-		m_pActiveItem->Holster( );
-	
-	CBasePlayerItem *pTemp = m_pActiveItem;
-	m_pActiveItem = m_pLastItem;
-	m_pLastItem = pTemp;
-	m_pActiveItem->Deploy( );
-	m_pActiveItem->UpdateItemInfo( );
+	TF_DoSwitchRequest( this, m_pLastItem, tf_weapon_switch::How::Holster, true );
 }
 
 //==============================================
@@ -3891,6 +4034,8 @@ int CBasePlayer::AddPlayerItem( CBasePlayerItem *pItem )
 
 int CBasePlayer::RemovePlayerItem( CBasePlayerItem *pItem )
 {
+	if( m_pTfPendingItem )	// P15p: the active or the pending item leaves: the holster ends; a weapon that stays in hand plays its draw again
+		TF_CancelPendingSwitch( "remove", m_pActiveItem && m_pActiveItem != pItem );
 	if (m_pActiveItem == pItem)
 	{
 		ResetAutoaim( );
@@ -4013,8 +4158,13 @@ void CBasePlayer::ItemPostFrame()
 #endif
 	ImpulseCommands();
 
+	// P15p: the holster wait is over: the weapon in hand is put away and the one asked for is deployed (before anything else this frame)
+	if( tf_weapon_switch::CompleteDue( TF_PendingSwitchId(), m_flNextAttack ))
+		TF_CompletePendingSwitch();
+
 	// P12o: switch_fire_mode (IN_ALT1) is decided before the next-attack gate so a press during deploy / reload is logged and refused, not lost
-	if( m_pActiveItem && !FBitSet( m_iHideHUD, HIDEHUD_WEAPONS ))
+	// P15p: ... and not during a holster (the weapon is being put away)
+	if( m_pActiveItem && !m_pTfPendingItem && !FBitSet( m_iHideHUD, HIDEHUD_WEAPONS ))
 	{
 		CBasePlayerWeapon *pw = dynamic_cast<CBasePlayerWeapon *>( m_pActiveItem->GetWeaponPtr() );
 		if( pw && pw->m_pWeaponContext )
@@ -4511,6 +4661,7 @@ void CBasePlayer :: HideWeapons( BOOL fHideWeapons )
 {
 	if( fHideWeapons )
 	{
+		TF_CancelPendingSwitch( "hide-weapons", false );	// P15p
 		if( m_pActiveItem )
 		{
 			m_pActiveItem->Holster();
@@ -4774,6 +4925,11 @@ bool CBasePlayer::TF_DropItem( CBasePlayerItem *pWeapon )
 		return false;
 	}
 
+	// P15p: no holster on a drop. A holster running toward another weapon ends; the weapon that stays in hand plays its draw again below
+	const bool wasHolstering = m_pTfPendingItem != NULL;
+	CBasePlayerItem *pActiveBeforeDrop = m_pActiveItem;
+	TF_CancelPendingSwitch( "drop", false );
+
 	// dropping during a reload cancels it; the clip keeps the rounds it had before the reload (CS)
 	CBasePlayerWeapon *pGun = (CBasePlayerWeapon *)pWeapon->GetWeaponPtr();
 	if ( pGun && pGun->m_pWeaponContext && pGun->m_pWeaponContext->m_fInReload )
@@ -4788,6 +4944,9 @@ bool CBasePlayer::TF_DropItem( CBasePlayerItem *pWeapon )
 	UTIL_MakeVectors( GetAbsAngles() ); 
 
 	RemoveWeapon( iId );	// take item off hud
+
+	if( wasHolstering && m_pActiveItem && m_pActiveItem == pActiveBeforeDrop && pActiveBeforeDrop != pWeapon )
+		m_pActiveItem->Deploy();	// P15p: still in hand, it was mid-holster: it draws again
 
 	// thrown forward in the look direction. P12m: only the loaded rounds go with it; the reserve stays with the player
 	TF_DropWeaponInBox( pWeapon, GetAbsOrigin() + gpGlobals->v_forward * 10, gpGlobals->v_forward * 400 );
@@ -4982,7 +5141,7 @@ bool CBasePlayer::TF_GiveWeapon( const tf_weapon_registry::WeaponEntry &entry )
 	}
 
 	GiveNamedItem( entry.classname );
-	SelectItem( entry.classname );
+	SelectItem( entry.classname, tf_weapon_switch::How::Instant );	// P15p (Q-P2): a system selection never holsters
 
 	if ( szOld[ 0 ] )
 		ClientPrint( pev, HUD_PRINTCONSOLE, UTIL_VarArgs( "give: dropped %s, gave %s\n", szOld, entry.code ));
@@ -5072,6 +5231,7 @@ BOOL CBasePlayer :: SwitchWeapon( CBasePlayerItem *pWeapon )
 	}
 	
 	ResetAutoaim( );
+	TF_CancelPendingSwitch( "switch-weapon", false );	// P15p: the drop auto-select and a pick-up into an empty hand switch at once, no holster
 	
 	if (m_pActiveItem)
 	{
