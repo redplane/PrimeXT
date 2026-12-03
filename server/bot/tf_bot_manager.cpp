@@ -253,8 +253,8 @@ void Cmd_DevInfo_f( void )
 		ALERT( at_console, "tf_dev_bot_info <bot index|name>: no such bot\n" );
 		return;
 	}
-	ALERT( at_console, "TFBOT info slot=%d name=%s task=%s goal=%d alive=%d origin=(%.0f %.0f %.0f) paused=%d\n", b->Index(), STRING( p->pev->netname ), b->TaskName(), b->GoalNode(),
-		p->IsAlive() ? 1 : 0, p->pev->origin.x, p->pev->origin.y, p->pev->origin.z, b->Paused() ? 1 : 0 );
+	ALERT( at_console, "TFBOT info slot=%d name=%s task=%s goal=%d alive=%d origin=(%.0f %.0f %.0f) paused=%d view-yaw=%.0f v_angle=(%.0f %.0f) fixangle=%d\n", b->Index(), STRING( p->pev->netname ), b->TaskName(), b->GoalNode(),
+		p->IsAlive() ? 1 : 0, p->pev->origin.x, p->pev->origin.y, p->pev->origin.z, b->Paused() ? 1 : 0, b->ViewYaw(), p->pev->v_angle.x, p->pev->v_angle.y, (int)p->pev->fixangle );
 }
 
 void Cmd_DevPlace_f( void )
