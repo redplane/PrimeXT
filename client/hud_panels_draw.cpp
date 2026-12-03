@@ -28,7 +28,7 @@ namespace
 struct BakedGlyph { TextureHandle tex; int w = 0, h = 0; };
 
 BakedGlyph s_hDigit[10], s_aDigit[10], s_slash, s_cross, s_suit, s_white;	// health digits, ammo digits
-BakedGlyph s_bullet, s_colon;	// P12o: the fire-mode indicator bullet
+BakedGlyph s_bullet, s_colon, s_clockIcon;	// P12o: the fire-mode indicator bullet
 int s_lastFireMode = -1;
 struct HKey { int dw, dh, vestW; };
 struct AKey { int dw, dh, sw, sh; };
@@ -113,6 +113,7 @@ void FreeAllGlyphs( void )
 	FreeGlyph( s_slash );
 	FreeGlyph( s_bullet );
 	FreeGlyph( s_colon );
+	FreeGlyph( s_clockIcon );
 	FreeGlyph( s_cross );
 	FreeGlyph( s_suit );
 	for( int i = 0; i < MAX_WEAPONS; i++ )
@@ -235,8 +236,8 @@ void HUD_DrawPanelBox( const hud_style::Rect &box, const char *name, int radius 
 	if( radius < 0 ) radius = CornerRadius( box, ScreenHeight );
 	if( radius > ( box.w < box.h ? box.w : box.h ) / 2 ) radius = ( box.w < box.h ? box.w : box.h ) / 2;
 
-	static Rect s_last[3] = { { -1, 0, 0, 0 }, { -1, 0, 0, 0 }, { -1, 0, 0, 0 } };
-	Rect &last = s_last[name[0] == 'a' ? 1 : ( name[0] == 'c' ? 2 : 0 )];
+	static Rect s_last[4] = { { -1, 0, 0, 0 }, { -1, 0, 0, 0 }, { -1, 0, 0, 0 }, { -1, 0, 0, 0 } };
+	Rect &last = s_last[name[0] == 'a' ? 1 : ( name[0] == 'c' ? 2 : ( name[0] == 'b' ? 3 : 0 ))];
 	if( last.x != box.x || last.y != box.y || last.w != box.w || last.h != box.h )
 	{
 		last = box;
@@ -421,7 +422,14 @@ void HUD_DrawClockPanel( const char *text, int r, int g, int b )
 		hud_bake::BakeColon( s_rgba, L.colonW, L.digitH );
 		MakeTexture( s_colon, "*tfhud_colon", L.colonW, L.digitH, s_rgba );
 	}
+	if( ( !s_clockIcon.tex.Initialized( ) || s_clockIcon.w != L.icon.w ) && L.icon.w <= 256 )
+	{
+		hud_bake::BakeClockIcon( s_rgba, L.icon.w );
+		MakeTexture( s_clockIcon, "*tfhud_clockicon", L.icon.w, L.icon.h, s_rgba );
+		gEngfuncs.Con_DPrintf( "TFHUD clock icon %dx%d\n", L.icon.w, L.icon.h );
+	}
 	HUD_DrawPanelBox( L.box, "clock", L.radius );
+	DrawGlyph( s_clockIcon, L.icon.x, L.icon.y, r, g, b );	// the colour of the digits
 	for( int i = 0; i < kClockChars; i++ )
 	{
 		if( i == 2 )
@@ -429,6 +437,14 @@ void HUD_DrawClockPanel( const char *text, int r, int g, int b )
 		else if( text[i] >= '0' && text[i] <= '9' )
 			DrawGlyph( s_aDigit[text[i] - '0'], L.cell[i].x, L.cell[i].y, r, g, b );
 	}
+	SetMode( kRenderNormal );
+}
+
+// P15k: the bomb circle: the box of the HP / AMMO panels (same gradient grey, alpha ramp and rounded-row drawing) with a corner radius of half its size
+void HUD_DrawBombCircle( const hud_style::Rect &circle )
+{
+	if( circle.w <= 0 || circle.h <= 0 ) return;
+	HUD_DrawPanelBox( circle, "bomb", ( circle.w < circle.h ? circle.w : circle.h ) / 2 );
 	SetMode( kRenderNormal );
 }
 

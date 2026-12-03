@@ -113,11 +113,21 @@ int SlashCoverageWH( int px, int py, int w, int h );	// coverage 0..255 of a w x
 
 // ---- P15j: the round clock frame, bottom centre, in the style of the HP / AMMO boxes ----
 constexpr int kClockChars = 5;	// "mm:ss"
+// P15k: the frame holds a clock icon left of the digits and the bomb circle sits left of the frame (H = the frame height; the pixel values are those of the approved proposal at H = 46, scaled with H)
+constexpr float kClockRefH = 46.0f;		// H of the proposal at 1600 x 900
+constexpr float kClockIconOfH = 0.50f;		// clock icon size / H
+constexpr float kClockPadAtRef = 10.0f;		// icon distance from the frame's left edge, and the right padding, at H = kClockRefH
+constexpr float kClockIconGapAtRef = 7.0f;	// gap between the icon and the digits at H = kClockRefH
+constexpr float kCircleOfH = 1.00f;		// bomb circle diameter / H
+constexpr float kCircleGapOfH = 0.12f;		// gap between the bomb circle and the frame / H
 struct ClockLayout
 {
-	Rect box;			// one ammo row high, centred, same bottom margin as HP / AMMO
+	Rect box;			// one ammo row high, widened for the icon, centred, same bottom margin as HP / AMMO
 	Rect cell[kClockChars];	// the five characters (the colon cell is colonW wide)
+	Rect icon;			// P15k: the clock icon, vertically centred on the frame
+	Rect circle;			// P15k: the bomb circle, diameter H, vertically centred on the frame, left of it
 	int digitW, digitH, colonW, radius;
+	int pad, iconGap;		// P15k: left / right padding and icon-to-digits gap, px
 };
 ClockLayout LayoutClock( const Metrics &m );
 
@@ -154,7 +164,8 @@ int HUD_PanelJitterCount( void );	// dev builds: number of frames in which a dra
 bool HUD_PanelExitModes( int &health, int &ammo );	// the TriAPI render mode the last health / ammo panel draw left behind (-1 = none yet)
 void HUD_DrawPanelBox( const hud_style::Rect &box, const char *name, int radius = -1 );
 void HUD_DrawHealthPanel( int health, int hpR, int hpG, int hpB );
-void HUD_DrawClockPanel( const char *text, int r, int g, int b );	// P15j: "mm:ss" in the gradient frame; hud_panels::LayoutClock gives the frame
+void HUD_DrawClockPanel( const char *text, int r, int g, int b );	// P15j: "mm:ss" in the gradient frame (P15k: with the clock icon, same colour); hud_panels::LayoutClock gives the frame
+void HUD_DrawBombCircle( const hud_style::Rect &circle );	// P15k: the bomb circle, the HP / AMMO box drawing with a corner radius of half the size
 void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int a );
 
 #endif // HUD_PANELS_H

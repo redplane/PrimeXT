@@ -25,16 +25,17 @@ constexpr int kTopY = 0;	// N6: top edge of the canvas at 1080 high, scaled with
 struct Look { bool visible; float alpha; unsigned char r, g, b; };
 struct Rect { int x, y, w, h; };
 
-// P15j: the icon sits just left of the round clock frame. The glyph ink of the canvas (about 94 x 84 px at x 80..173, top-down y 23..106) is scaled to
-// kIconInkOfFrame of the frame height and centred vertically on the frame; its right edge is the gap left of the frame.
-constexpr float kInkW = 94.0f, kInkH = 84.0f, kInkCX = 126.5f, kInkCY = 64.5f;
-constexpr float kIconInkOfFrame = 0.80f;	// glyph height / frame height (tuned on screenshots)
-constexpr float kIconGapOfFrame = 0.12f;	// gap between the glyph and the frame / frame height
+// P15k: the glyph sits in a circle left of the round-timer frame. The ink bounding box of the TGA (every pixel with alpha > 0: x 80..173, y 22..105 of the 256 x 128
+// canvas, top-down; a self-test checks it against the file) is scaled to kIconInkOfFrame of the frame height H, and the centre of that ink box is the centre of the circle
+// (the circle's diameter is H, see hud_panels::ClockLayout).
+constexpr float kInkW = 94.0f, kInkH = 84.0f, kInkCX = 127.0f, kInkCY = 64.0f;
+constexpr int kInkX0 = 80, kInkY0 = 22;	// top-left of the ink box in the canvas
+constexpr float kIconInkOfFrame = 0.60f;	// glyph height / frame height (P15k: 25 % smaller than P15j's 0.80)
 int  PercentLeft( int pulseIndex, float timer );	// 100 - roundf( pulseIndex / timer * 100 ); 0 for timer <= 0 is never asked (Pulse checks)
 bool BandColour( int percent, unsigned char &r, unsigned char &g, unsigned char &b );	// false when percent < 0
 Look Pulse( float secondsSincePlant, float timer );
 Look PulseAfterHide( float secondsSincePlant, float hiddenAt, float timer );	// the pulse running at hide time completes its fade-out
-Rect PlaceBeside( int frameX, int frameY, int frameW, int frameH );	// the canvas rectangle (left of the frame); frameW is not used for the size
+Rect PlaceInCircle( int circleX, int circleY, int diameter );	// the canvas rectangle whose ink box is centred on the circle centre (P15k)
 Rect Place( int screenW, int screenH, float scaleMul = 1.0f, int yOffset = 0 );	// N6
 
 // Decodes an uncompressed 24 or 32-bit TGA (image type 2, either origin) into top-down RGBA. Returns false (out untouched) on anything else.

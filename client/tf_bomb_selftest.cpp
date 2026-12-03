@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_teams.h"
 #include "tf_map_reset_rules.h"
 #include "hud_panels.h"
+#include "hud_glyph_bake.h"
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
@@ -622,6 +623,7 @@ void TestClockBombTime()
 void TestClockLayoutAndIcon()
 {
 	using namespace hud_panels;
+	using namespace tf_bomb_notify;
 	const int sizes[3][2] = { { 1600, 900 }, { 1920, 1080 }, { 1024, 768 } };
 	for( int i = 0; i < 3; i++ )
 	{
@@ -630,11 +632,12 @@ void TestClockLayoutAndIcon()
 		AmmoInput in; memset( &in, 0, sizeof( in )); in.hasClip = true;
 		const AmmoLayout a = LayoutAmmo( m, in );
 		const HealthLayout h = LayoutHealth( m );
-		char name[128];
+		const int H = c.box.h;
+		char name[200];
 		snprintf( name, sizeof( name ), "clock layout %dx%d: same height, bottom edge and corner radius as the ammo box", sizes[i][0], sizes[i][1] );
 		Check( c.box.h == a.box.h && c.box.y == a.box.y && c.box.y + c.box.h == h.box.y + h.box.h && c.radius == a.radius, name );
-		snprintf( name, sizeof( name ), "clock layout %dx%d: centred, between the HP box and the AMMO box", sizes[i][0], sizes[i][1] );
-		Check( c.box.x == ( m.screenW - c.box.w ) / 2 && c.box.x > h.box.x + h.box.w && c.box.x + c.box.w < a.box.x, name );
+		snprintf( name, sizeof( name ), "clock layout %dx%d: centred at the bottom, between the HP box and the AMMO box (the circle too)", sizes[i][0], sizes[i][1] );
+		Check( abs( ( c.box.x * 2 + c.box.w ) - m.screenW ) <= 1 && c.circle.x > h.box.x + h.box.w && c.box.x + c.box.w < a.box.x, name );
 		snprintf( name, sizeof( name ), "clock layout %dx%d: five cells inside the frame, digits as the ammo digits", sizes[i][0], sizes[i][1] );
 		bool inside = c.digitH == a.digitH && c.digitW == a.digitW;
 		for( int k = 0; k < kClockChars; k++ )
@@ -643,17 +646,84 @@ void TestClockLayoutAndIcon()
 			inside = inside && c.cell[k].x == c.cell[k - 1].x + c.cell[k - 1].w;
 		Check( inside, name );
 
-		using namespace tf_bomb_notify;
-		const tf_bomb_notify::Rect r = PlaceBeside( c.box.x, c.box.y, c.box.w, c.box.h );
-		const float s = (float)r.h / (float)kCanvasH;
-		const float inkRight = r.x + ( kInkCX + kInkW * 0.5f ) * s;
-		const float inkTop = r.y + ( kInkCY - kInkH * 0.5f ) * s, inkBottom = r.y + ( kInkCY + kInkH * 0.5f ) * s;
-		snprintf( name, sizeof( name ), "bomb icon %dx%d: the glyph is %.0f%% of the frame height, left of the frame, vertically centred", sizes[i][0], sizes[i][1], kIconInkOfFrame * 100.0f );
-		Check( fabsf( ( inkBottom - inkTop ) - c.box.h * kIconInkOfFrame ) <= 2.0f && inkRight < c.box.x && c.box.x - inkRight <= c.box.h * kIconGapOfFrame + 2.0f
-			&& fabsf( ( inkTop + inkBottom ) * 0.5f - ( c.box.y + c.box.h * 0.5f ) ) <= 2.0f && r.x > 0, name );
+		// the clock icon: 50 % of H, vertically centred, 10 px from the left edge, 7 px before the digits (at H = 46, scaled), the frame fits it
+		const int pad = (int)floorf( kClockPadAtRef * H / kClockRefH + 0.5f ), gap = (int)floorf( kClockIconGapAtRef * H / kClockRefH + 0.5f );
+		snprintf( name, sizeof( name ), "clock icon %dx%d: %.0f%% of the frame height, vertically centred on the frame", sizes[i][0], sizes[i][1], kClockIconOfH * 100.0f );
+		Check( c.icon.w == c.icon.h && c.icon.w == (int)floorf( kClockIconOfH * H + 0.5f ) && abs( ( c.icon.y * 2 + c.icon.h ) - ( c.box.y * 2 + H )) <= 1, name );
+		snprintf( name, sizeof( name ), "clock icon %dx%d: %d px from the frame's left edge, %d px before the digits", sizes[i][0], sizes[i][1], pad, gap );
+		Check( c.icon.x - c.box.x == pad && c.pad == pad && c.cell[0].x - ( c.icon.x + c.icon.w ) == c.iconGap && c.iconGap == gap, name );
+		snprintf( name, sizeof( name ), "clock frame %dx%d: width = pad + icon + gap + digits + pad (widened for the icon)", sizes[i][0], sizes[i][1] );
+		Check( c.box.w == pad + c.icon.w + gap + ( 4 * c.digitW + c.colonW ) + pad && c.box.x + c.box.w - ( c.cell[4].x + c.cell[4].w ) == pad, name );
+
+		// the bomb circle: diameter H, vertically centred, left of the frame with a gap of 0.12 H
+		snprintf( name, sizeof( name ), "bomb circle %dx%d: diameter = frame height, vertically centred, gap 0.12 H left of the frame", sizes[i][0], sizes[i][1] );
+		Check( c.circle.w == H && c.circle.h == H && c.circle.y == c.box.y && c.box.x - ( c.circle.x + c.circle.w ) == (int)floorf( kCircleGapOfH * H + 0.5f ), name );
+		bool rows = true;	// the circle is drawn by the box code with radius D / 2: symmetric rows, full width in the middle, narrower at the ends
+		const int rad = c.circle.w / 2;
+		for( int r = 0; r < H / 2; r++ )
+			rows = rows && hud_style::Row( r, H, rad, hud_style::kBoxAlpha ).inset == hud_style::Row( H - 1 - r, H, rad, hud_style::kBoxAlpha ).inset;
+		rows = rows && hud_style::Row( H / 2, H, rad, hud_style::kBoxAlpha ).inset <= 1 && hud_style::Row( 0, H, rad, hud_style::kBoxAlpha ).inset > H / 4;
+		snprintf( name, sizeof( name ), "bomb circle %dx%d: round (symmetric rows, widest in the middle)", sizes[i][0], sizes[i][1] );
+		Check( rows, name );
+
+		// the bomb glyph: its ink box is centred on the circle centre, 60 % of H high
+		const tf_bomb_notify::Rect r = PlaceInCircle( c.circle.x, c.circle.y, c.circle.w );
+		const float sx = (float)r.w / (float)kCanvasW, sy = (float)r.h / (float)kCanvasH;
+		const float inkCX = r.x + kInkCX * sx, inkCY = r.y + kInkCY * sy;
+		const float circleCX = c.circle.x + c.circle.w * 0.5f, circleCY = c.circle.y + c.circle.h * 0.5f;
+		snprintf( name, sizeof( name ), "bomb icon %dx%d: ink centre = circle centre (x and y), ink height %.0f%% of the frame height", sizes[i][0], sizes[i][1], kIconInkOfFrame * 100.0f );
+		Check( fabsf( inkCX - circleCX ) <= 0.5f && fabsf( inkCY - circleCY ) <= 0.5f && fabsf( kInkH * sy - H * kIconInkOfFrame ) <= 1.0f && fabsf( kInkW * sx - kInkW * sy ) <= 1.0f, name );
 	}
-	const tf_bomb_notify::Rect tiny = tf_bomb_notify::PlaceBeside( 10, 10, 5, 0 );
-	Check( tiny.w >= 1 && tiny.h >= 1, "bomb icon: a zero-height frame keeps a non-empty rectangle" );
+	Check( kIconInkOfFrame == 0.60f && kClockIconOfH == 0.50f && kCircleOfH == 1.0f && kCircleGapOfH == 0.12f, "P15k constants: glyph 60 %, clock icon 50 %, circle = H, gap 0.12 H" );
+	{
+		Metrics m; memset( &m, 0, sizeof( m )); m.screenW = 1600; m.screenH = 900; m.hudScale = 1.0f;
+		const ClockLayout c = LayoutClock( m );
+		Check( c.pad == 10 && c.iconGap == 7, "clock icon 1600x900: 10 px from the left edge, 7 px before the digits (the proposal's values)" );
+	}
+	const tf_bomb_notify::Rect tiny = PlaceInCircle( 10, 10, 0 );
+	Check( tiny.w >= 1 && tiny.h >= 1, "bomb icon: a zero-size circle keeps a non-empty rectangle" );
+
+	// the baked clock icon: a ring, a minute hand up, an hour hand right, a centre dot
+	{
+		const int S = 23;
+		std::vector<unsigned char> px( S * S * 4 );
+		hud_bake::BakeClockIcon( px.data(), S );
+		const int cc = S / 2;
+		Check( hud_bake::ClockIconCoverage( cc, cc, S ) == 255 && hud_bake::ClockIconCoverage( 0, 0, S ) == 0 && hud_bake::ClockIconCoverage( S - 1, S - 1, S ) == 0, "clock icon glyph: centre dot covered, corners empty" );
+		Check( hud_bake::ClockIconCoverage( cc, 3, S ) > 0 && hud_bake::ClockIconCoverage( cc + 4, cc, S ) > 0 && hud_bake::ClockIconCoverage( cc, cc + 5, S ) == 0 && hud_bake::ClockIconCoverage( cc - 5, cc, S ) == 0,
+			"clock icon glyph: minute hand up, hour hand right, nothing down or left" );
+		Check( hud_bake::ClockIconCoverage( cc, 1, S ) > 0 || hud_bake::ClockIconCoverage( cc, 2, S ) > 0, "clock icon glyph: the ring reaches the top" );
+		Check( hud_bake::ClockIconCoverage( -1, 0, S ) == 0 && hud_bake::ClockIconCoverage( 0, S, S ) == 0 && hud_bake::ClockIconCoverage( 0, 0, 0 ) == 0, "clock icon glyph: outside the cell and a zero size give 0" );
+		const float iy = hud_bake::InkCentreY( px.data(), S, S, 40 ), ix = hud_bake::InkCentreX( px.data(), S, S, 40 );
+		Check( px[3] == 255 && px[( S * S - 1 ) * 4 + 3] == 255 && fabsf( iy - S * 0.5f ) <= 1.0f && fabsf( ix - S * 0.5f ) <= 1.0f, "clock icon glyph: alpha 255 and the ink centred in the cell (the icon is centred on the frame)" );
+	}
+
+	// the TGA's ink bounding box (alpha > 0) matches the constants the placement uses; the asset is never committed, so a missing file is skipped
+	{
+		int len = 0;
+		byte *file = LOAD_FILE( "gfx/icons/bomb_notification.tga", &len );
+		if( !file )
+			gEngfuncs.Con_Printf( "SKIP bomb icon: gfx/icons/bomb_notification.tga is not installed (ink box not checked)\n" );
+		else
+		{
+			std::vector<unsigned char> px( (size_t)kCanvasW * kCanvasH * 4 * 4 );
+			int w = 0, hh = 0;
+			const bool ok = TgaToRgba( file, (size_t)len, w, hh, px.data(), px.size());
+			FREE_FILE( file );
+			int x0 = w, y0 = hh, x1 = -1, y1 = -1;
+			for( int y = 0; ok && y < hh; y++ )
+				for( int x = 0; x < w; x++ )
+					if( px[( (size_t)y * w + x ) * 4 + 3] > 0 )
+					{
+						if( x < x0 ) x0 = x;
+						if( x > x1 ) x1 = x;
+						if( y < y0 ) y0 = y;
+						if( y > y1 ) y1 = y;
+					}
+			Check( ok && w == kCanvasW && hh == kCanvasH && x0 == kInkX0 && y0 == kInkY0 && x1 + 1 - x0 == (int)kInkW && y1 + 1 - y0 == (int)kInkH
+				&& kInkCX == x0 + kInkW * 0.5f && kInkCY == y0 + kInkH * 0.5f, "bomb icon: the constants are the TGA's ink bounding box (alpha > 0), not the canvas" );
+		}
+	}
 }
 
 void TestMapResetRules()

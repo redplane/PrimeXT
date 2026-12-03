@@ -51,6 +51,11 @@ void BakeCross( unsigned char *rgba, int s );
 int  BulletCoverage( int px, int py, int w, int h );
 void BakeBullet( unsigned char *rgba, int w, int h );
 
+// P15k: the clock icon of the round-timer frame, drawn in code (outline clock: a ring, a minute hand up, an hour hand right, a centre dot; stroke 0.12 of the size, as the approved proposal):
+// coverage 0..255 of pixel (px,py) of a size x size cell (4 x 4 supersampling), and the RGBA bake (grey = coverage, alpha 255)
+int  ClockIconCoverage( int px, int py, int size );
+void BakeClockIcon( unsigned char *rgba, int size );
+
 // P15j: the colon of the round clock: two squares (w x h cell, grey = coverage, alpha 255)
 void BakeColon( unsigned char *rgba, int w, int h );
 
