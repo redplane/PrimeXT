@@ -644,6 +644,14 @@ public:
 	bool	StudioGetViewModelTipRel( Vector &rel, int &ageFrames ) const { rel = m_vmTipRel; ageFrames = m_vmTipFrame > 0 ? tr.realframecount - m_vmTipFrame : -1; return m_vmTipFrame > 0; }
 	Vector	m_vmTipRel;	// P13t: that point relative to the view (forward, right, up); debug only (tf_muzzle_debug 2)
 	int	m_vmTipFrame = 0;
+	// P15r: the view model's camera bone (tf_view_tilt.h) relative to the model root, captured with the attachments
+	void	StudioCaptureViewModelCamera( void );
+	bool	StudioGetViewModelCameraTilt( Vector4D &tilt, bool &tiltSequence, int &ageFrames ) const { tilt = m_vmCamTilt; tiltSequence = m_vmCamTiltSeq; ageFrames = m_vmCamFrame > 0 ? tr.realframecount - m_vmCamFrame : -1; return m_vmCamFrame > 0; }
+	Vector4D	m_vmCamTilt = Vector4D( 0.0f, 0.0f, 0.0f, 1.0f );
+	bool	m_vmCamTiltSeq = false;	// the view model played a draw, reload or holster sequence when captured
+	int	m_vmCamFrame = 0;	// tr.realframecount when captured, 0 = never
+	const model_t	*m_vmCamModel = NULL;	// the model m_vmCamBone was looked up in
+	int	m_vmCamBone = -1;
 	bool	StudioGetWeaponMuzzle( const cl_entity_t *ent, Vector &pos, int &ageFrames );
 
 	void	StudioSetBonesExternal(const cl_entity_t *ent, const Vector pos[], const Radian ang[]);
@@ -780,6 +788,12 @@ inline void R_StudioTrackViewModelTip( bool on )
 inline bool R_StudioViewModelTip( Vector &tip )
 {
 	return g_StudioRenderer.StudioViewModelTip( tip );
+}
+
+// P15r: the view model camera bone's rotation relative to the model root, whether a tilt sequence was playing, and its age in frames
+inline bool R_StudioGetViewModelCameraTilt( Vector4D &tilt, bool &tiltSequence, int &ageFrames )
+{
+	return g_StudioRenderer.StudioGetViewModelCameraTilt( tilt, tiltSequence, ageFrames );
 }
 
 // P11e: world position of the weapon (p_) model's muzzle of a player entity, and its age in frames

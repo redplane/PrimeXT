@@ -42,6 +42,7 @@ GNU General Public License for more details.
 #include "tf_back_fit.h"
 #include "tf_model_guard.h"
 #include "tf_studio_blend.h"
+#include "tf_view_tilt.h"
 #include <vector>
 
 #define LIGHT_INTERP_UPDATE	0.1f
@@ -1594,6 +1595,32 @@ void CStudioModelRenderer :: StudioCalcAttachments( matrix3x4 bones[] )
 			m_vmTipFrame = tr.realframecount;
 		}
 	}
+
+	if(( m_iDrawModelType == DRAWSTUDIO_VIEWMODEL || m_iDrawModelType == DRAWSTUDIO_RUNEVENTS ) && e == GET_VIEWMODEL())
+		StudioCaptureViewModelCamera();
+}
+
+/*
+====================
+StudioCaptureViewModelCamera
+
+P15r: the view model's camera bone (target_view) relative to the model root, read by r_view.cpp next frame to tilt the view (tf_view_tilt.h).
+A model without the bone leaves no capture, so its view never tilts.
+====================
+*/
+void CStudioModelRenderer :: StudioCaptureViewModelCamera( void )
+{
+	if( RI->currentmodel != m_vmCamModel )
+	{
+		m_vmCamModel = RI->currentmodel;
+		m_vmCamBone = tf_view_tilt::FindCameraBone( m_pStudioHeader );
+	}
+	if( m_vmCamBone < 0 || m_vmCamBone >= m_pStudioHeader->numbones )
+		return;
+
+	m_vmCamTilt = tf_view_tilt::RelativeRotation( m_pModelInstance->m_protationmatrix, m_pModelInstance->m_pbones[m_vmCamBone] );
+	m_vmCamTiltSeq = tf_view_tilt::IsTiltSequence( m_pStudioHeader, RI->currententity->curstate.sequence );
+	m_vmCamFrame = tr.realframecount;
 }
 
 bool CStudioModelRenderer :: StudioGetViewModelMuzzleRel( Vector &rel, int &ageFrames ) const
