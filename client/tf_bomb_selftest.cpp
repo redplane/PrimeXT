@@ -516,6 +516,8 @@ void TestNotifyTga()
 	Check( !TgaToRgba( bl, sizeof( bl ), w, h, out, 15 ) && !TgaToRgba( nullptr, 40, w, h, out, sizeof( out )) && !TgaToRgba( bl, sizeof( bl ), w, h, nullptr, 16 ), "notify tga: a small or missing buffer is refused" );
 	memcpy( bad, bl, sizeof( bl )); bad[12] = 0;
 	Check( !TgaToRgba( bad, sizeof( bad ), w, h, out, sizeof( out )), "notify tga: a zero width is refused" );
+}
+
 // P15h: who sees which image (design M5): winners success, losers failed, nobody on a draw / no decision / no team
 void TestMissionResultFor()
 {
