@@ -389,6 +389,13 @@ static void Tri_Diamond( float cx, float cy, float r, float cr, float cg, float 
 	Tri_Sprite( g_hDiamond, cx, cy, r / MASK_FILL, 0.0f, cr, cg, cb, ca );
 }
 
+// P15i: the C4 mark, a filled square with a dark outline (red-orange, the C4 colour); alpha 1 = full, lower = the dim half of the planted blink
+static void Tri_BombSquare( float cx, float cy, float half, float alpha )
+{
+	Tri_Sprite( g_hWhite, cx, cy, half + 1.0f, 0.0f, 0.03f, 0.04f, 0.06f, 0.95f * alpha );
+	Tri_Sprite( g_hWhite, cx, cy, half, 0.0f, 1.0f, 0.25f, 0.08f, alpha );
+}
+
 // small height chevron: up when the marker is above the player, down when below
 static void Tri_Chevron( float cx, float cy, bool up )
 {
@@ -575,11 +582,14 @@ static int Minimap_DrawImpl( void )
 		{
 			const MinimapMarker &m = markers[i];
 			Vector2D off = MinimapMath::WorldToDisc( Vector2D( m.origin.x, m.origin.y ), playerXY, theta, zoom, R );
-			float radius = m.type == MinimapMarkerType::Objective ? 8.0f : ( m.type == MinimapMarkerType::Teammate ? 3.5f : 5.0f );
+			const bool bombOnCarrier = m.type == MinimapMarkerType::Bomb && m.bombKind == 1 && !m.isLocal;	// P15i: shares the carrier's dot or diamond
+			float radius = m.type == MinimapMarkerType::Objective ? 8.0f : ( ( m.type == MinimapMarkerType::Teammate || ( bombOnCarrier && !m.onEnemy )) ? 3.5f : 5.0f );
 			bool pinned = false;
 			Vector2D pos = MinimapMath::PinToRim( off, R, radius + MinimapMath::kPinGapPx, &pinned );
+			if( m.type == MinimapMarkerType::Bomb && m.isLocal )
+				pos = Vector2D( 0.0f, 0.0f );
 
-			if( m.type == MinimapMarkerType::SpottedEnemy && pinned )
+			if(( m.type == MinimapMarkerType::SpottedEnemy || ( bombOnCarrier && m.onEnemy )) && pinned )
 				continue;
 
 			float sx = cx + pos.x, sy = cy - pos.y;
@@ -595,6 +605,20 @@ static int Minimap_DrawImpl( void )
 			{
 				Tri_Diamond( sx, sy, 6.0f, 0.03f, 0.04f, 0.06f, 0.95f );
 				Tri_Diamond( sx, sy, 4.5f, 1.0f, 0.55f, 0.1f, 1.0f );
+			}
+			else if( m.type == MinimapMarkerType::Bomb )
+			{
+				// P15i: carried: a small square at the upper right of the carrier's dot / diamond (the local carrier: a larger one at the
+				// disc centre, under the player arrow); dropped: a steady square; planted: a square blinking at 2 Hz (full, then dim)
+				if( m.isLocal )
+					Tri_BombSquare( sx, sy, 7.0f, 1.0f );
+				else if( m.bombKind == 1 )
+					Tri_BombSquare( sx + ( m.onEnemy ? 6.0f : 5.0f ), sy - ( m.onEnemy ? 6.0f : 5.0f ), 3.0f, 1.0f );
+				else
+				{
+					const bool bright = m.bombKind != 3 || fmodf( gEngfuncs.GetClientTime(), 0.5f ) < 0.25f;
+					Tri_BombSquare( sx, sy, 4.5f, bright ? 1.0f : 0.35f );
+				}
 			}
 			else
 			{

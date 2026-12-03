@@ -16,6 +16,7 @@ GNU General Public License for more details.
 #include "hud.h"
 #include "hud_style.h"
 #include "utils.h"
+#include "tf_bomb_rules.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -238,6 +239,7 @@ CMinimapMarkers g_MinimapMarkers;
 void CMinimapMarkers::SetBombSiteMode( int mode )
 {
 	m_showBombSites = ( mode == 1 );	// tf_game_mode::Mode::BombDefuse (game_shared is not part of the client's radar code)
+	m_showBombRadar = m_showBombSites;
 	RefreshVisible( true );
 }
 
@@ -264,6 +266,7 @@ void CMinimapMarkers::Reset( void )
 	m_objectives.clear();
 	m_visible.clear();
 	m_radar.clear();
+	m_loggedBombKind = -1;
 }
 
 void CMinimapMarkers::ParseWorldEntities( const char *entities, const dmodel_t *submodels, int numSubmodels )
@@ -329,7 +332,10 @@ int CMinimapMarkers::ParseRadar( const byte *data, int size )
 	m_radar.clear();
 
 	if( !data || size < 1 )
+	{
+		LogBombEntries();
 		return 1;
+	}
 
 	int count = data[0];
 	int available = ( size - 1 ) / MINIMAP_RADAR_ENTRY_SIZE;
@@ -353,7 +359,25 @@ int CMinimapMarkers::ParseRadar( const byte *data, int size )
 		m_radar.push_back( e );
 	}
 
+	LogBombEntries();
 	return 1;
+}
+
+// P15i: one developer log line when the bomb entries of the radar list change (the evidence that a Special Force client was or was not sent the bomb)
+void CMinimapMarkers::LogBombEntries()
+{
+	int kind = 0, n = (int)m_radar.size();
+	for( size_t i = 0; i < m_radar.size(); i++ )
+	{
+		const int k = (int)tf_bomb_rules::RadarBombKindOf( m_radar[i].flags );
+		if( k )
+			kind = k;
+	}
+	if( kind != m_loggedBombKind )
+	{
+		m_loggedBombKind = kind;
+		gEngfuncs.Con_DPrintf( "TFRADARRX bomb=%s entries=%d\n", kind == 1 ? "carried" : ( kind == 2 ? "dropped" : ( kind == 3 ? "planted" : "none" )), n );
+	}
 }
 
 int CMinimapMarkers::MsgFunc_TFRadar( const char *name, int size, void *buf )
@@ -366,31 +390,46 @@ void CMinimapMarkers::Collect( std::vector<MinimapMarker> &out ) const
 	out = m_visible;
 
 	cl_entity_t *local = gEngfuncs.GetLocalPlayer();
+	std::vector<MinimapMarker> bombs;	// drawn above the others
 
 	for( size_t i = 0; i < m_radar.size(); i++ )
 	{
 		const RadarEntry &e = m_radar[i];
+		const bool isLocal = local && e.entindex == local->index;
 
-		if( local && e.entindex == local->index )
-			continue;
+		// in the PVS the entity origin is interpolated at frame rate (the radar is 5 Hz)
+		Vector origin = e.origin;
+		cl_entity_t *ent = gEngfuncs.GetEntityByIndex( e.entindex );
+		if( !isLocal && ent && ent->curstate.messagenum == r_currentMessageNum && ent->model )
+			origin = ent->origin;
 
 		bool teammate = FBitSet( e.flags, 1 );
 		bool enemy = FBitSet( e.flags, 2 );
-		if( !teammate && !enemy )
-			continue;
+		if( !isLocal && ( teammate || enemy ))
+		{
+			MinimapMarker m;
+			memset( &m, 0, sizeof( m ));
+			m.type = teammate ? MinimapMarkerType::Teammate : MinimapMarkerType::SpottedEnemy;
+			m.entindex = e.entindex;
+			m.origin = origin;
+			out.push_back( m );
+		}
 
-		MinimapMarker m;
-		memset( &m, 0, sizeof( m ));
-		m.type = teammate ? MinimapMarkerType::Teammate : MinimapMarkerType::SpottedEnemy;
-		m.entindex = e.entindex;
-		m.origin = e.origin;
-
-		// in the PVS the entity origin is interpolated at frame rate (the radar is 5 Hz)
-		cl_entity_t *ent = gEngfuncs.GetEntityByIndex( e.entindex );
-		if( ent && ent->curstate.messagenum == r_currentMessageNum && ent->model )
-			m.origin = ent->origin;
-
-		out.push_back( m );
+		// P15i: the bomb (carried: on the carrier's own marker; dropped, planted: an entry of its own), only in bomb defuse
+		const tf_bomb_rules::BombKind kind = m_showBombRadar ? tf_bomb_rules::RadarBombKindOf( e.flags ) : tf_bomb_rules::BombKind::None;
+		if( kind != tf_bomb_rules::BombKind::None )
+		{
+			MinimapMarker b;
+			memset( &b, 0, sizeof( b ));
+			b.type = MinimapMarkerType::Bomb;
+			b.entindex = e.entindex;
+			b.origin = isLocal ? local->origin : origin;
+			b.bombKind = (unsigned char)kind;
+			b.isLocal = isLocal;
+			b.onEnemy = enemy;
+			bombs.push_back( b );
+		}
 	}
-}
 
+	out.insert( out.end(), bombs.begin(), bombs.end());
+}

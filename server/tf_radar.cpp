@@ -17,6 +17,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "game.h"
 #include "user_messages.h"
 #include "tf_radar.h"
+#include "tf_bomb_vis.h"
+#include "tf_bomb_rules.h"
+#include "tf_radar_order.h"
+#include "tf_teams.h"
 #include <algorithm>
 #include <math.h>
 
@@ -58,8 +62,13 @@ static void WriteEntry( int entindex, int flags, const Vector &pos )
 	WRITE_SHORT( ClampCoord( pos.z ));
 }
 
+static int g_lastBombState[TFRADAR_MAX_PLAYERS + 1];	// per client: -1 no bomb exists, 0 it exists and the client got no entry, else the BombKind sent (log on change)
+static const char *BombKindName( int k ) { return k == 1 ? "carried" : ( k == 2 ? "dropped" : ( k == 3 ? "planted" : "none" )); }
+
 void CTFRadar::Reset( void )
 {
+	for( int &s : g_lastBombState )
+		s = -2;
 	m_flNext = 0.0f;
 	m_iTraces = 0;
 	m_flLogTime = 0.0f;
@@ -137,33 +146,81 @@ bool TFRadar_IsPointSpottedBy( CBaseEntity *viewer, const Vector &point, CBaseEn
 	return tr.flFraction == 1.0f || ( target && tr.pHit == target->edict());
 }
 
-void CTFRadar::SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &teammates, const std::vector<CBaseEntity *> &spotted )
+void CTFRadar::SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &teammates, const std::vector<CBaseEntity *> &spotted, const BombNow &bomb )
 {
-	// nearest first, at most TFRADAR_MAX_ENTRIES
-	struct Entry { CBaseEntity *ent; int flags; float dist; };
+	// the bomb entry first, then nearest first, at most TFRADAR_MAX_ENTRIES (tf_radar_order)
+	struct Entry { CBaseEntity *ent; int flags; Vector origin; };
 	std::vector<Entry> entries;
+	std::vector<tf_radar_order::Item> order;
+	const int self = ENTINDEX( client->edict( ));
+
+	const int team = (int)client->m_tfTeam;
+	const bool alive = client->IsAlive();
+	const tf_bomb_rules::BombKind rk = bomb.exists ? (tf_bomb_rules::BombKind)bomb.kind : tf_bomb_rules::BombKind::None;
+	const bool knows = bomb.exists && tf_bomb_vis::AllowsClient( client, (tf_bomb_vis::Kind)( bomb.kind - 1 ));
+	int bombSent = bomb.exists ? 0 : -1;
+
+	auto add = [&]( CBaseEntity *ent, int flags, const Vector &origin, bool bombEntry )
+	{
+		Entry e = { ent, flags, origin };
+		entries.push_back( e );
+		tf_radar_order::Item it = { ( origin - client->pev->origin ).Length(), bombEntry, (int)entries.size() - 1 };
+		order.push_back( it );
+	};
 
 	for( size_t i = 0; i < teammates.size(); i++ )
 	{
-		Entry e = { teammates[i], TFRADAR_FLAG_TEAMMATE, ( teammates[i]->pev->origin - client->pev->origin ).Length() };
-		entries.push_back( e );
+		int flags = TFRADAR_FLAG_TEAMMATE;
+		if( bomb.carrier && teammates[i] == bomb.carrier )
+			flags |= tf_bomb_rules::RadarBombFlags( team, alive, knows, rk, false, false );
+		add( teammates[i], flags, teammates[i]->pev->origin, ( flags & TFRADAR_FLAG_BOMB ) != 0 );
 	}
 
 	for( size_t i = 0; i < spotted.size(); i++ )
 	{
 		int flags = TFRADAR_FLAG_SPOTTED | ( spotted[i]->MyMonsterPointer() ? TFRADAR_FLAG_MONSTER : 0 );
-		Entry e = { spotted[i], flags, ( spotted[i]->pev->origin - client->pev->origin ).Length() };
-		entries.push_back( e );
+		if( bomb.carrier && spotted[i] == bomb.carrier )
+			flags |= tf_bomb_rules::RadarBombFlags( team, alive, knows, rk, false, true );
+		add( spotted[i], flags, spotted[i]->pev->origin, ( flags & TFRADAR_FLAG_BOMB ) != 0 );
 	}
 
-	std::sort( entries.begin(), entries.end(), []( const Entry &a, const Entry &b ) { return a.dist < b.dist; } );
-	if( entries.size() > TFRADAR_MAX_ENTRIES )
-		entries.resize( TFRADAR_MAX_ENTRIES );
+	if( bomb.exists )
+	{
+		if( bomb.kind == (int)tf_bomb_rules::BombKind::Carried )
+		{
+			if( bomb.carrier == client )	// the carrier is not in his own list: one entry of his own
+			{
+				const int f = tf_bomb_rules::RadarBombFlags( team, alive, knows, rk, true, false );
+				if( f )
+					add( client, f, client->pev->origin, true );
+			}
+		}
+		else if( bomb.ent )
+		{
+			const int f = tf_bomb_rules::RadarBombFlags( team, alive, knows, rk, false, false );
+			if( f )
+				add( bomb.ent, f, bomb.ent->pev->origin, true );
+		}
+		for( size_t i = 0; i < entries.size(); i++ )
+			if( entries[i].flags & TFRADAR_FLAG_BOMB )
+				bombSent = bomb.kind;
+	}
+
+	tf_radar_order::Order( order, TFRADAR_MAX_ENTRIES );
+
+	if( self >= 1 && self <= TFRADAR_MAX_PLAYERS && g_lastBombState[self] != bombSent )
+	{
+		g_lastBombState[self] = bombSent;
+		ALERT( at_aiconsole, "TFRADARBOMB client=%d team=%d alive=%d bomb=%s entry=%s\n", self, team, alive ? 1 : 0, bomb.exists ? BombKindName( bomb.kind ) : "none", bombSent > 0 ? "sent" : "none" );
+	}
 
 	MESSAGE_BEGIN( MSG_ONE_UNRELIABLE, gmsgTFRadar, NULL, client->pev );
-		WRITE_BYTE( (int)entries.size( ));
-		for( size_t i = 0; i < entries.size(); i++ )
-			WriteEntry( ENTINDEX( entries[i].ent->edict( )), entries[i].flags, entries[i].ent->pev->origin );
+		WRITE_BYTE( (int)order.size( ));
+		for( size_t i = 0; i < order.size(); i++ )
+		{
+			const Entry &e = entries[order[i].id];
+			WriteEntry( ENTINDEX( e.ent->edict( )), e.flags, e.origin );
+		}
 	MESSAGE_END();
 }
 
@@ -205,6 +262,20 @@ void CTFRadar::Think( void )
 	}
 
 	// results are shared by the clients of one side
+	BombNow bomb;
+	{
+		CBaseEntity *bombEnt = nullptr;
+		tf_bomb_vis::Kind bombKind;
+		CBasePlayer *bombCarrier = nullptr;
+		if( tf_bomb_vis::Current( bombEnt, bombKind, bombCarrier ))
+		{
+			bomb.exists = true;
+			bomb.kind = (int)bombKind + 1;	// tf_bomb_vis::Kind 0 / 1 / 2 -> BombKind 1 / 2 / 3
+			bomb.ent = bombEnt;
+			bomb.carrier = bombCarrier;
+		}
+	}
+
 	std::vector<CBaseEntity *> sideSpotted[TFRADAR_MAX_PLAYERS + 1];
 	bool sideDone[TFRADAR_MAX_PLAYERS + 1] = { false };
 	int sideOf[TFRADAR_MAX_PLAYERS + 1];
@@ -230,7 +301,7 @@ void CTFRadar::Think( void )
 		if( !client->IsAlive() )
 		{
 			std::vector<CBaseEntity *> none;
-			SendTo( client, none, none );
+			SendTo( client, none, none, bomb );
 			continue;
 		}
 
@@ -278,7 +349,7 @@ void CTFRadar::Think( void )
 			}
 		}
 
-		SendTo( client, teammates, sideSpotted[side] );
+		SendTo( client, teammates, sideSpotted[side], bomb );
 	}
 
 	// developer 2: trace budget of the radar (E6)
@@ -294,7 +365,7 @@ void CTFRadar::Think( void )
 #ifdef TF_DEV_TESTS
 /*
 =================
-tf_test_radar <client#> <teammate_far|enemy|oversize|truncated|clear>
+tf_test_radar <client#> <teammate_far|enemy|oversize|truncated|bomb_carried|bomb_carried_enemy|bomb_dropped|bomb_planted|clear>
 
 Debug-only. Sends hand-made TFRadar messages to one client to prove the client side parser
 (P9): a far teammate (pinned to the rim), a spotted enemy, 100 entries (more than the 64 cap), a
@@ -305,7 +376,7 @@ static void Cmd_TestRadar_f( void )
 {
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_radar <client#> <teammate_far|enemy|oversize|truncated|clear>\n" );
+		ALERT( at_console, "usage: tf_test_radar <client#> <teammate_far|enemy|oversize|truncated|bomb_carried|bomb_carried_enemy|bomb_dropped|bomb_planted|clear>\n" );
 		return;
 	}
 
@@ -344,6 +415,28 @@ static void Cmd_TestRadar_f( void )
 		WriteEntry( 41, TFRADAR_FLAG_SPOTTED, org + Vector( 0, 300, 0 ));
 		WRITE_SHORT( 42 );
 		WRITE_BYTE( 1 );
+	}
+	else if( !strcmp( what, "bomb_carried" ))	// P15i: a teammate carrying the bomb (blue dot with the bomb mark), and the client itself carrying it
+	{
+		WRITE_BYTE( 2 );
+		WriteEntry( 22, TFRADAR_FLAG_TEAMMATE | TFRADAR_FLAG_BOMB | ( 1 << TFRADAR_BOMB_KIND_SHIFT ), org + Vector( 300, 150, 0 ));
+		WriteEntry( ENTINDEX( pent ), TFRADAR_FLAG_TEAMMATE | TFRADAR_FLAG_BOMB | ( 1 << TFRADAR_BOMB_KIND_SHIFT ), org );
+	}
+	else if( !strcmp( what, "bomb_carried_enemy" ))	// a spotted carrier (the Special Force view): an orange diamond with the bomb mark
+	{
+		WRITE_BYTE( 1 );
+		WriteEntry( 23, TFRADAR_FLAG_SPOTTED | TFRADAR_FLAG_BOMB | ( 1 << TFRADAR_BOMB_KIND_SHIFT ), org + Vector( 0, 350, 0 ));
+	}
+	else if( !strcmp( what, "bomb_dropped" ))
+	{
+		WRITE_BYTE( 1 );
+		WriteEntry( 24, TFRADAR_FLAG_BOMB | ( 2 << TFRADAR_BOMB_KIND_SHIFT ), org + Vector( 500, 0, 0 ));
+	}
+	else if( !strcmp( what, "bomb_planted" ))	// one near, one beyond the radar range (pinned to the rim)
+	{
+		WRITE_BYTE( 2 );
+		WriteEntry( 25, TFRADAR_FLAG_BOMB | ( 3 << TFRADAR_BOMB_KIND_SHIFT ), org + Vector( -400, 200, 0 ));
+		WriteEntry( 26, TFRADAR_FLAG_BOMB | ( 3 << TFRADAR_BOMB_KIND_SHIFT ), org + Vector( 0, 4000, 0 ));
 	}
 	else
 	{

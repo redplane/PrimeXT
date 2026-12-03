@@ -16,6 +16,8 @@ the Free Software Foundation, either version 3 of the License, or
 #define TFRADAR_FLAG_TEAMMATE	(1 << 0)
 #define TFRADAR_FLAG_SPOTTED	(1 << 1)
 #define TFRADAR_FLAG_MONSTER	(1 << 2)
+#define TFRADAR_FLAG_BOMB	(1 << 3)	// P15i: this entry carries the bomb (carried: on the carrier's entry; dropped / planted: an entry of its own)
+#define TFRADAR_BOMB_KIND_SHIFT	4		// P15i: 2 bits, 1 carried, 2 dropped, 3 planted (tf_bomb_rules::BombKind)
 
 class CBaseEntity;
 class CBasePlayer;
@@ -28,7 +30,9 @@ public:
 	void Reset();	// map change
 private:
 	bool IsSpottedBy( CBaseEntity *viewer, CBaseEntity *target );
-	void SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &teammates, const std::vector<CBaseEntity *> &spotted );
+	// P15i: the bomb that exists now (tf_bomb_vis::Current), asked once per tick
+	struct BombNow { bool exists = false; int kind = 0; CBaseEntity *ent = nullptr; CBasePlayer *carrier = nullptr; };	// kind: tf_bomb_rules::BombKind
+	void SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &teammates, const std::vector<CBaseEntity *> &spotted, const BombNow &bomb );
 
 	float m_flNext = 0.0f;
 	int m_iTraces = 0;		// traces in the current one second window (developer log)
