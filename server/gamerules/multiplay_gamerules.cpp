@@ -417,7 +417,8 @@ void CHalfLifeMultiplay :: PlayerSpawn( CBasePlayer *pPlayer )
 	}
 
 	// P11c: the Tactical Force loadout is always given, also when a game_player_equip exists
-	TF_GiveDefaultLoadout( pPlayer );
+	if( !Mode()->SkipSpawnLoadout( pPlayer ))	// P15f: a survivor of a bomb-defuse round keeps what he carries
+		TF_GiveDefaultLoadout( pPlayer );
 	Mode()->PlayerSpawn( pPlayer );	// P15b
 }
 

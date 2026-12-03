@@ -40,6 +40,7 @@ public:
 	virtual bool FPlayerCanTakeDamage( CBasePlayer *pl, CBaseEntity *attacker, bool defaultAnswer ) { return defaultAnswer; }
 	virtual int PlayerRelationship( CBaseEntity *pl, CBaseEntity *target, int defaultAnswer ) { return defaultAnswer; }
 	virtual bool CanHavePlayerItem( CBasePlayer *pl, CBasePlayerItem *item, bool defaultAnswer ) { return defaultAnswer; }
+	virtual bool SkipSpawnLoadout( CBasePlayer *pl ) { return false; }	// P15f: a survivor of a bomb-defuse round keeps what he carries (no USP top-up at the round restart)
 	// P15e: the bomb's three events (P15f turns them into round ends). planter / defuser may be null (an owner-less dev bomb, a disconnected player).
 	virtual void OnBombPlanted( CBasePlayer *planter, CBaseEntity *site ) {}
 	virtual void OnBombDefused( CBasePlayer *defuser ) {}
@@ -52,6 +53,7 @@ namespace tf_mode
 ITfGameMode *Create( tf_game_mode::Mode m );	// never null (unknown -> Classic)
 void RegisterCvars( void );			// tf_mode
 const char *Setting( void );			// the cvar string ("" when unset)
+bool RoundFrozen( void );			// P15f: the freeze time of a bomb-defuse round is running (players cannot move or fire)
 bool SpecialForceModelInstalled( void );	// P15c: models/player/sas/sas.mdl was found and precached
 void NoteSpecialForceModel( bool installed );	// ClientPrecache
 }

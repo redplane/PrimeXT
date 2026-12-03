@@ -55,6 +55,7 @@ void CHud :: Init( void )
 	m_Minimap.Init();
 	m_SpreadDebug.Init();
 	m_ProgressBar.Init();	// P15e
+	m_RoundClock.Init();	// P15f
 #ifdef TF_DEV_TESTS
 	m_TestBuildTag.Init();	// P14e
 #endif
@@ -247,6 +248,7 @@ void CHud :: VidInit( void )
 	m_Minimap.VidInit();
 	m_SpreadDebug.VidInit();
 	m_ProgressBar.VidInit();
+	m_RoundClock.VidInit();
 #ifdef TF_DEV_TESTS
 	m_TestBuildTag.VidInit();
 #endif

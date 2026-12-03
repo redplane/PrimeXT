@@ -1,7 +1,7 @@
 /*
 tf_bomb_selftest.cpp - tf_bomb_selftest console command (Tactical Force P15e)
 Compiled only when TF_DEV_TESTS is defined (never in release builds). Prints PASS or FAIL per case and a summary line.
-Exercises the pure rules of the bomb (game_shared/tf_bomb_rules.h) and the frozen speed (weapons/tf_speed.h).
+Exercises the pure rules of the bomb (game_shared/tf_bomb_rules.h), the frozen speed (weapons/tf_speed.h) and, P15f, the rounds (game_shared/tf_round_rules.h).
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "tf_bomb_rules.h"
 #include "weapons/tf_speed.h"
+#include "tf_round_rules.h"
 #include <math.h>
 #include <string.h>
 
@@ -228,6 +229,113 @@ void TestFrozenSpeed()
 	Check( IsFrozenSpeed( 1.0f ) && IsFrozenSpeed( 1.5f ) && !IsFrozenSpeed( 1.6f ) && !IsFrozenSpeed( 0.0f ) && !IsFrozenSpeed( -1.0f ) && !IsFrozenSpeed( 225.0f ) && !IsFrozenSpeed( 120.0f ), "speed: the client reads a freeze from the server's maxspeed" );
 }
 
+// ---- P15f: the rounds ----
+using namespace tf_round_rules;
+
+Counts Cn( int rebels, int rebelsAlive, int sf, int sfAlive )
+{
+	Counts c = { rebels, rebelsAlive, rebels - rebelsAlive, sf, sfAlive, sf - sfAlive };
+	return c;
+}
+
+bool Is( const Decision &d, Winner w, Why y ) { return d.winner == w && d.why == y; }
+
+void TestRoundDecide()
+{
+	const BombState none = { false, false, false }, planted = { true, false, false }, exploded = { false, true, false }, defused = { false, false, true };
+	const BombState plantedExploded = { true, true, false }, plantedDefused = { true, false, true }, both = { false, true, true };
+
+	// row 2 and 3: the bomb events
+	Check( Is( Decide( Cn( 2, 2, 2, 2 ), exploded, false, true ), Winner::Rebel, Why::TargetBombed ), "round: exploded -> Rebel win (target-bombed)" );
+	Check( Is( Decide( Cn( 2, 2, 2, 2 ), defused, false, true ), Winner::SpecialForce, Why::BombDefused ), "round: defused -> Special Force win (bomb-defused)" );
+	Check( Is( Decide( Cn( 2, 0, 2, 0 ), exploded, true, true ), Winner::Rebel, Why::TargetBombed ), "round: exploded beats everybody dead and the clock" );
+	Check( Is( Decide( Cn( 2, 2, 2, 0 ), plantedExploded, false, true ), Winner::Rebel, Why::TargetBombed ), "round: exploded beats an extermination (the blast killed the last Special Force)" );
+	Check( Is( Decide( Cn( 2, 0, 2, 2 ), plantedDefused, true, true ), Winner::SpecialForce, Why::BombDefused ), "round: defused beats Rebels eliminated and the time-out" );
+	Check( Is( Decide( Cn( 2, 2, 2, 2 ), both, false, true ), Winner::Rebel, Why::TargetBombed ), "round: exploded and defused at once -> exploded first (CS order)" );
+
+	// row 4: Special Force eliminated, also with the bomb planted
+	Check( Is( Decide( Cn( 2, 1, 2, 0 ), none, false, true ), Winner::Rebel, Why::SfEliminated ), "round: all Special Force dead, a Rebel alive -> Rebel win (sf-eliminated)" );
+	Check( Is( Decide( Cn( 2, 1, 2, 0 ), planted, false, true ), Winner::Rebel, Why::SfEliminated ), "round: sf-eliminated also with the bomb planted" );
+	Check( !Is( Decide( Cn( 2, 2, 2, 1 ), none, false, true ), Winner::Rebel, Why::SfEliminated ), "round: one Special Force alive -> no extermination" );
+
+	// row 5: Rebels eliminated, only without a plant
+	Check( Is( Decide( Cn( 2, 0, 2, 1 ), none, false, true ), Winner::SpecialForce, Why::RebelsEliminated ), "round: all Rebels dead, a Special Force alive, no bomb -> Special Force win (rebels-eliminated)" );
+	Check( Decide( Cn( 2, 0, 2, 1 ), planted, false, true ).winner == Winner::None, "round: all Rebels dead with the bomb planted -> no decision (the bomb decides)" );
+	Check( Decide( Cn( 2, 1, 2, 1 ), none, false, true ).winner == Winner::None, "round: both teams alive -> no decision" );
+
+	// row 6: everybody dead
+	Check( Is( Decide( Cn( 1, 0, 1, 0 ), none, false, true ), Winner::Draw, Why::AllDead ), "round: everybody dead, no bomb -> draw (all-dead)" );
+	Check( Decide( Cn( 1, 0, 1, 0 ), planted, false, true ).winner == Winner::None, "round: everybody dead with the bomb planted -> no decision (the bomb decides)" );
+	Check( Is( Decide( Cn( 1, 0, 1, 0 ), none, true, true ), Winner::Draw, Why::AllDead ), "round: everybody dead beats the time-out (draw)" );
+
+	// row 7: the clock
+	Check( Is( Decide( Cn( 2, 2, 2, 2 ), none, true, true ), Winner::SpecialForce, Why::TargetSaved ), "round: time-out, no bomb -> Special Force win (target-saved)" );
+	Check( Decide( Cn( 2, 2, 2, 2 ), none, false, true ).winner == Winner::None, "round: the clock still running -> no decision" );
+	Check( Decide( Cn( 2, 2, 2, 2 ), planted, true, true ).winner == Winner::None, "round: time-out with the bomb planted -> no decision (a planted bomb stops the clock)" );
+	Check( Is( Decide( Cn( 2, 0, 2, 1 ), none, true, true ), Winner::SpecialForce, Why::RebelsEliminated ), "round: rebels-eliminated comes before target-saved" );
+
+	// one team empty (Q-F1b): rows 2, 3 and 7 apply, 4 to 6 do not
+	Check( Is( Decide( Cn( 1, 1, 0, 0 ), exploded, false, true ), Winner::Rebel, Why::TargetBombed ), "round: a lone Rebel's explosion ends the round (one-team rule on)" );
+	Check( Is( Decide( Cn( 1, 1, 0, 0 ), defused, false, true ), Winner::SpecialForce, Why::BombDefused ), "round: defused with no Special Force counted (one-team rule on)" );
+	Check( Is( Decide( Cn( 1, 1, 0, 0 ), none, true, true ), Winner::SpecialForce, Why::TargetSaved ), "round: a lone Rebel's time-out -> Special Force win (one-team rule on)" );
+	Check( Decide( Cn( 1, 0, 0, 0 ), none, false, true ).winner == Winner::None, "round: a lone Rebel dead -> no extermination, no draw (one-team rule on)" );
+	Check( Decide( Cn( 0, 0, 1, 0 ), none, false, true ).winner == Winner::None, "round: a lone Special Force dead -> no decision (one-team rule on)" );
+	Check( Decide( Cn( 1, 1, 0, 0 ), exploded, true, false ).winner == Winner::None, "round: one team empty, one-team rule off -> no decision even with an explosion (waiting)" );
+	Check( Decide( Cn( 0, 0, 1, 1 ), none, true, false ).winner == Winner::None, "round: the other team empty, one-team rule off -> no decision" );
+	Check( Is( Decide( Cn( 1, 1, 1, 1 ), exploded, false, false ), Winner::Rebel, Why::TargetBombed ), "round: both teams present, one-team rule off -> the rules apply" );
+
+	// nobody on a team: no round
+	Check( Decide( Cn( 0, 0, 0, 0 ), exploded, true, true ).winner == Winner::None && Decide( Cn( 0, 0, 0, 0 ), none, true, false ).winner == Winner::None, "round: nobody on a team -> no decision (idle)" );
+
+	Check( strcmp( WhyName( Why::TargetBombed ), "target-bombed" ) == 0 && strcmp( WhyName( Why::BombDefused ), "bomb-defused" ) == 0 && strcmp( WhyName( Why::SfEliminated ), "sf-eliminated" ) == 0
+		&& strcmp( WhyName( Why::RebelsEliminated ), "rebels-eliminated" ) == 0 && strcmp( WhyName( Why::AllDead ), "all-dead" ) == 0 && strcmp( WhyName( Why::TargetSaved ), "target-saved" ) == 0
+		&& WhyName( Why::None )[0] == 0, "round: the Why names" );
+	Check( strcmp( WinnerName( Winner::Rebel ), "rebel" ) == 0 && strcmp( WinnerName( Winner::SpecialForce ), "sf" ) == 0 && strcmp( WinnerName( Winner::Draw ), "draw" ) == 0 && strcmp( WinnerName( Winner::None ), "none" ) == 0, "round: the Winner names" );
+}
+
+void TestRoundSettings()
+{
+	Check( Near( kDefaultRoundTimeMin, 2.5f ) && Near( kDefaultFreeze, 0.0f ) && kDefaultMaxRounds == 9 && Near( kDefaultRestartDelay, 5.0f ), "round: defaults 2.5 min / 0 s freeze / 9 rounds / 5 s delay (the TFM values)" );
+	const float nan = nanf( "" );
+	Check( Near( ClampRoundTime( 2.5f ), 2.5f ) && Near( ClampRoundTime( 0.2f ), 1.0f ) && Near( ClampRoundTime( -3.0f ), 1.0f ) && Near( ClampRoundTime( 99.0f ), 9.0f ) && Near( ClampRoundTime( nan ), 2.5f ) && Near( ClampRoundTime( 1.0f ), 1.0f ) && Near( ClampRoundTime( 9.0f ), 9.0f ), "round: mp_roundtime clamps to 1..9 (NaN -> 2.5)" );
+	Check( Near( ClampFreeze( 0.0f ), 0.0f ) && Near( ClampFreeze( 6.0f ), 6.0f ) && Near( ClampFreeze( -5.0f ), 0.0f ) && Near( ClampFreeze( 600.0f ), 60.0f ) && Near( ClampFreeze( nan ), 0.0f ), "round: mp_freezetime clamps to 0..60 (NaN -> 0)" );
+	Check( ClampMaxRounds( 9.0f ) == 9 && ClampMaxRounds( 0.0f ) == 0 && ClampMaxRounds( -4.0f ) == 0 && ClampMaxRounds( 100000.0f ) == 250 && ClampMaxRounds( nan ) == 9 && ClampMaxRounds( 3.9f ) == 3, "round: mp_maxrounds clamps to 0..250 (NaN -> 9, fractions cut)" );
+	Check( Near( ClampRestartDelay( 5.0f ), 5.0f ) && Near( ClampRestartDelay( 0.0f ), 1.0f ) && Near( ClampRestartDelay( -1.0f ), 1.0f ) && Near( ClampRestartDelay( 99.0f ), 15.0f ) && Near( ClampRestartDelay( nan ), 5.0f ), "round: mp_round_restart_delay clamps to 1..15 (NaN -> 5)" );
+	Check( !MatchOver( 9, 0 ) && !MatchOver( 1000, 0 ) && !MatchOver( 8, 9 ) && MatchOver( 9, 9 ) && MatchOver( 10, 9 ) && !MatchOver( 0, 9 ) && !MatchOver( 5, -1 ), "round: the match ends when mp_maxrounds rounds were played (0 = never)" );
+
+	char buf[16];
+	Check( FormatClock( 150.0f, buf, sizeof( buf )) == 4 && strcmp( buf, "2:30" ) == 0, "round: the clock shows 150 s as 2:30" );
+	Check( FormatClock( 149.2f, buf, sizeof( buf )) == 4 && strcmp( buf, "2:30" ) == 0, "round: the clock rounds the seconds up (149.2 -> 2:30)" );
+	Check( FormatClock( 9.0f, buf, sizeof( buf )) == 4 && strcmp( buf, "0:09" ) == 0 && FormatClock( 0.0f, buf, sizeof( buf )) == 4 && strcmp( buf, "0:00" ) == 0, "round: the clock pads the seconds (0:09, 0:00)" );
+	Check( FormatClock( -3.0f, buf, sizeof( buf )) == 4 && strcmp( buf, "0:00" ) == 0 && FormatClock( nanf( "" ), buf, sizeof( buf )) == 4 && strcmp( buf, "0:00" ) == 0, "round: a negative or NaN time shows 0:00" );
+	Check( FormatClock( 600.0f, buf, sizeof( buf )) == 5 && strcmp( buf, "10:00" ) == 0 && FormatClock( 1e9f, buf, sizeof( buf )) == 5 && strcmp( buf, "99:59" ) == 0, "round: ten minutes and more (10:00, capped at 99:59)" );
+	Check( FormatClock( 5.0f, buf, 6 ) == 0 && FormatClock( 5.0f, nullptr, 16 ) == 0, "round: a buffer that is too small or missing gives 0" );
+}
+
+void TestLateJoin()
+{
+	Check( CanLateSpawn( 0.0f ) && CanLateSpawn( 19.9f ), "late join: 0 s and 19.9 s into the round spawn at once" );
+	Check( !CanLateSpawn( 20.0f ) && !CanLateSpawn( 20.1f ) && !CanLateSpawn( 150.0f ), "late join: 20.0 s and later wait for the next round" );
+	Check( CanLateSpawn( -1.0f ), "late join: a negative time (a clock jump) spawns" );
+}
+
+void TestPickC4Carrier()
+{
+	Check( PickC4Carrier( 0, 7 ) == -1 && PickC4Carrier( -2, 7 ) == -1, "c4: no Rebel -> nobody carries it" );
+	Check( PickC4Carrier( 1, 0 ) == 0 && PickC4Carrier( 1, 12345u ) == 0, "c4: one Rebel carries it" );
+	bool inRange = true, hit[5] = {};
+	for( unsigned seed = 0; seed < 100; seed++ )
+	{
+		const int pick = PickC4Carrier( 5, seed * 2654435761u );
+		if( pick < 0 || pick >= 5 )
+			inRange = false;
+		else
+			hit[pick] = true;
+	}
+	Check( inRange, "c4: the carrier index is in range for 100 seeds" );
+	Check( hit[0] && hit[1] && hit[2] && hit[3] && hit[4], "c4: every one of 5 Rebels can be drawn" );
+}
+
 void TestBombSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -240,6 +348,10 @@ void TestBombSelfTest_f( void )
 	TestInfoTargetZone();
 	TestExplodeVsDefuse();
 	TestFrozenSpeed();
+	TestRoundDecide();
+	TestRoundSettings();
+	TestLateJoin();
+	TestPickC4Carrier();
 	gEngfuncs.Con_Printf( "tf_bomb_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

@@ -28,12 +28,14 @@ public:
 	DECLARE_DATADESC();
 	tf_item_push::SlideState *TF_ShotPushState( void ) override { return &m_tfSlide; }	// P13o
 	int TF_OcclusionClass( void ) override { return TF_OCCLUSION_ITEM; }	// P13q: a weapon, ammo or item lying in the world is culled by line of sight
+	bool ResetForRound( void );	// P15f: back to its spawn place with one item again (also when a shot slid it); true when it had been taken
 
 private:
 	tf_item_push::SlideState m_tfSlide = {};	// P13o: not saved
 	void Hide( void );
 	int m_iItem = 0;
 	int m_iCount = 0;
+	Vector m_vecHome = g_vecZero;	// P15f: where Spawn found it (a shot push may have slid it); not saved
 	int m_iMapCount = 0;	// P12m: the map's count key; logged only, not saved
 	float m_flNextRefuseLog = 0.0f;	// touch runs every frame: at most one refusal line per second
 };

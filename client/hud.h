@@ -406,6 +406,19 @@ private:
 //
 //-----------------------------------------------------
 //
+// Tactical Force P15f: the round clock (bottom centre) and the TFRound message (hud_round_clock.cpp)
+class CHudRoundClock: public CHudBase
+{
+public:
+	int Init( void );
+	int VidInit( void );
+	int Draw( float flTime );
+	int MsgFunc_TFRound( const char *pszName, int iSize, void *pbuf );
+};
+
+//
+//-----------------------------------------------------
+//
 // Tactical Force P14e: "TEST BUILD" tag, test build only (hud_test_build_tag.cpp)
 #ifdef TF_DEV_TESTS
 class CHudTestBuildTag: public CHudBase
@@ -584,6 +597,11 @@ public:
 	float m_tfBombElapsed;	// seconds since the plant at m_tfBombStamp
 	int m_tfBombTimer;	// the bomb timer in seconds
 	double m_tfBombStamp;	// client time of the last TFBomb message
+	int m_tfRoundPhase;	// P15f: the TFRound phase (0 idle, 1 freeze, 2 live, 3 ended)
+	int m_tfRoundNumber;	// the round that runs, or ran last
+	int m_tfRoundWinner;	// 0 none, 1 Rebel, 2 Special Force, 3 draw
+	int m_tfWins[3];	// round wins by team: [1] Rebel, [2] Special Force
+	double m_tfRoundEndAt;	// client time at which the phase ends (the clock)
 	int m_tfMode;	// P15b: tf_game_mode::Mode from the TFMode message (0 = classic, also until the message arrives)
 	int m_iRes;
 	cvar_t *m_pCvarDraw;
@@ -624,6 +642,7 @@ public:
 	CHudMinimap	m_Minimap;
 	CHudSpreadDebug	m_SpreadDebug;
 	CHudProgressBar	m_ProgressBar;	// P15e
+	CHudRoundClock	m_RoundClock;	// P15f
 #ifdef TF_DEV_TESTS
 	CHudTestBuildTag	m_TestBuildTag;	// P14e
 #endif
