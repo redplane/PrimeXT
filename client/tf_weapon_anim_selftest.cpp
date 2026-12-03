@@ -23,6 +23,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapon_predicting_context.h"
 #include "weapons/tf_weapon_anim.h"
 #include "weapons/tf_weapon_switch.h"
+#include "weapons/tf_weapon_pose.h"
+#include "weapons/tf_back_weapon.h"
 #include "weapons/tf_weapon_select.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_shoot_anim.h"
@@ -545,6 +547,89 @@ void TestPredictedHolsterReal( void )
 	Check( pending() == 0 && to.client.m_iId == WEAPON_HKUSP, "P15p prediction: switching away from a weapon without a holster animation is instant (AK-47 -> USP)" );
 }
 
+// ---- P15p phase B: the p_ model pose
+const studiohdr_t *LoadHeader( const char *path )
+{
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( path, &idx );
+	return TF_ClientStudioHeader( idx );
+}
+
+int DeltaBits( const char *text, const char *block, const char *field )
+{
+	const char *b = strstr( text, block );
+	if( !b ) return -1;
+	char key[96];
+	sprintf_s( key, sizeof( key ), "DEFINE_DELTA( %s,", field );
+	const char *p = strstr( b, key );
+	if( !p ) return -1;
+	const char *t = strstr( p, "DT_INTEGER," );
+	const char *eol = strchr( p, '\n' );
+	if( !t || ( eol && t > eol )) return -2;
+	return atoi( t + strlen( "DT_INTEGER," ));
+}
+
+void TestPoseSequence( void )
+{
+	using namespace tf_weapon_pose;
+	const char *const both[] = { "idle", "idle_empty" };
+	FakeModel m2( both, 2 );
+	Check( PoseSequence( m2.hdr, false ) == 0 && PoseSequence( m2.hdr, true ) == 1, "P15p pose: (idle, idle_empty) -> loaded 0, empty 1" );
+	const char *const at3[] = { "idle", "draw", "shoot", "idle_empty" };
+	FakeModel m3( at3, 4 );
+	Check( PoseSequence( m3.hdr, true ) == 3 && PoseSequence( m3.hdr, false ) == 0, "P15p pose: idle_empty at index 3 -> 3 when empty, 0 loaded" );
+	const char *const none[] = { "idle", "draw" };
+	FakeModel m4( none, 2 );
+	Check( PoseSequence( m4.hdr, true ) == 0 && PoseSequence( m4.hdr, false ) == 0, "P15p pose: a model without idle_empty shows sequence 0 in both states (every weapon not migrated)" );
+	const char *const mixed[] = { "IDLE", "IDLE_Empty" };
+	FakeModel m5( mixed, 2 );
+	Check( PoseSequence( m5.hdr, true ) == 1 && PoseSequence( m5.hdr, false ) == 0, "P15p pose: labels found case-insensitively" );
+	Check( PoseSequence( nullptr, true ) == 0 && PoseSequence( nullptr, false ) == 0, "P15p pose: a null header -> 0" );
+
+	const studiohdr_t *usp = LoadHeader( "models/weapons/hk-usp/p_hk-usp.mdl" );
+	if( !usp ) gEngfuncs.Con_Printf( "SKIP TestPoseSequence: USP p_ model not installed\n" );
+	else Check( PoseSequence( usp, false ) == 0 && PoseSequence( usp, true ) == 1, "P15p pose: installed USP p_ model -> idle 0, idle_empty 1" );
+	const studiohdr_t *ak = LoadHeader( "models/weapons/ak47/p_ak47.mdl" );
+	if( !ak ) gEngfuncs.Con_Printf( "SKIP TestPoseSequence: AK-47 p_ model not installed\n" );
+	else Check( PoseSequence( ak, false ) == 0 && PoseSequence( ak, true ) == 0, "P15p pose: installed AK-47 p_ model (not migrated) -> 0 in both states" );
+
+	Check( PackPoseBits( false, false ) == 0 && PackPoseBits( true, false ) == kHandEmpty && PackPoseBits( false, true ) == kBackEmpty && PackPoseBits( true, true ) == 3, "P15p pose: PackPoseBits 4 combinations" );
+	bool ok = true;
+	for( int id = 0; id <= tf_back_weapon::kMaxId; id++ )
+		for( int bits = 0; bits < 4; bits++ )
+		{
+			const int pc = PackPlayerClass( id, bits );
+			ok = ok && BackIdOf( pc ) == id && PoseBitsOf( pc ) == bits && pc < ( 1 << kClassBits ) && HandEmpty( bits ) == HandEmpty( PoseBitsOf( pc )) && BackEmpty( bits ) == BackEmpty( PoseBitsOf( pc ));
+		}
+	Check( ok, "P15p pose: playerclass carrier round trip for every back id 0..31 x 4 pose combinations, value < 256" );
+	Check( ( tf_back_weapon::kRenderTag & 7 ) == 0, "P15p pose: the back weapon render tag does not clash with the pose bits" );
+
+	int len = 0;
+	char *file = (char *)gEngfuncs.COM_LoadFile( "delta.lst", 5, &len );
+	if( !file ) gEngfuncs.Con_Printf( "SKIP delta.lst: not loadable from the client\n" );
+	else
+	{
+		Check( DeltaBits( file, "entity_state_player_t", "playerclass" ) == kClassBits, "P15p pose: delta.lst sends the player's playerclass with 8 bits" );
+		gEngfuncs.COM_FreeFile( file );
+	}
+}
+
+void TestPoseRenderRules( void )
+{
+	using namespace tf_weapon_pose;
+	const char *const both[] = { "idle", "idle_empty" };
+	FakeModel m( both, 2 );
+	const int empty = PackPlayerClass( 7, PackPoseBits( true, false ) ), loaded = PackPlayerClass( 7, 0 );
+	Check( HandSequence( m.hdr, true, PoseBitsOf( empty )) == 1, "P15p pose render: a player with the hand-empty bit shows idle_empty" );
+	Check( HandSequence( m.hdr, true, PoseBitsOf( loaded )) == 0, "P15p pose render: a loaded player shows idle" );
+	const char *const none[] = { "idle", "draw" };
+	FakeModel n( none, 2 );
+	Check( HandSequence( n.hdr, true, PoseBitsOf( empty )) == 0, "P15p pose render: a model without idle_empty shows 0 even with the bit set" );
+	Check( HandSequence( m.hdr, false, PoseBitsOf( empty )) == 0, "P15p pose render: an NPC (not a player) keeps sequence 0 with the bit set" );
+	Check( BackSequence( m.hdr, PackPoseBits( false, true )) == 1 && BackSequence( m.hdr, PackPoseBits( true, false )) == 0, "P15p pose render: a back weapon follows the back bit only (the hand bit does not change it)" );
+	Check( BackSequence( n.hdr, PackPoseBits( true, true )) == 0, "P15p pose render: a back weapon whose model has no idle_empty shows 0" );
+}
+
 void WeaponAnimSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -557,6 +642,8 @@ void WeaponAnimSelfTest_f( void )
 	TestMigratedModelsComplete();
 	TestNonMigratedUnchanged();
 	TestPredictedHolsterReal();
+	TestPoseSequence();
+	TestPoseRenderRules();
 	gEngfuncs.Con_Printf( "tf_weapon_anim_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

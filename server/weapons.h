@@ -116,6 +116,10 @@ public:
 	virtual const char *GetWorldModel( void ) { const char *p = PlayerWeaponModel(); return ( p && *p ) ? p : STRING( m_iszWorldModel ); }
 	// P13p: the weapon id tag in pev->iuser2 of an item lying in the world, so the client can place its p_ model on the floor (0 = none)
 	void TF_SetGroundTag( bool on );
+	// P15p phase B: the p_ model pose of an item lying in the world (idle_empty when the weapon is empty): the sequence for pev->sequence of the entity that shows it
+	virtual bool TF_AnimEmpty( void ) { return false; }
+	int TF_GroundPoseSequence( void );
+	void TF_SetGroundPose( void );	// sets this item's own pev->sequence (a spawned weapon)
 	// P15d: this item is the C4 (a bomb for the team visibility rule of P15e / P15i). weapon_c4 overrides it.
 	virtual bool TF_IsBomb( void ) const { return false; }
 };
@@ -140,6 +144,7 @@ public:
 	int	PrimaryAmmoIndex() override { return m_pWeaponContext->PrimaryAmmoIndex(); }; // forward to weapon logic
 
 	// P11f: read-only; the value lives in the shared context so client prediction reads the same one
+	bool TF_AnimEmpty( void ) override { return m_pWeaponContext && m_pWeaponContext->m_iDefaultAmmo <= 0 && m_pWeaponContext->IsAnimEmpty(); }	// P15p B: the p_ pose follows the real clip; a new weapon of the world (m_iDefaultAmmo > 0, its clip is filled when picked up) is a loaded one
 	bool EjectsShells() const { return m_pWeaponContext && m_pWeaponContext->EjectsShells(); }	// P11h: read-only, fixed per weapon
 	bool CanChamberRound() const { return m_pWeaponContext && m_pWeaponContext->CanChamberRound(); }
 	int	SecondaryAmmoIndex() override { return m_pWeaponContext->SecondaryAmmoIndex(); }; // forward to weapon logic

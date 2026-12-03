@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_weapon_assets.h"
 #include <string.h>
+#include "weapons/tf_weapon_pose.h"
 #include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -438,11 +439,12 @@ void TF_BackWeapon_CreateEntities( void )
 			}
 		}
 		// the player is in this frame's packet, is a player and shows a weapon (the id is entity_state_t::playerclass, its p_ model's server index is entity_state_t::weaponanim, see tf_back_weapon.h)
-		int networked = 0, networkedModel = 0;
+		int networked = 0, networkedModel = 0, poseBits = 0;
 		if( pl && pl->player && pl->model && pl->curstate.messagenum == local->curstate.messagenum
 			&& !FBitSet( pl->curstate.effects, EF_NODRAW ) && !pl->curstate.spectator )
 		{
-			networked = pl->curstate.playerclass;
+			networked = tf_weapon_pose::BackIdOf( pl->curstate.playerclass );	// P15p B: bits 0-4 the back weapon id, bits 5-6 the pose bits
+			poseBits = tf_weapon_pose::PoseBitsOf( pl->curstate.playerclass );
 			networkedModel = pl->curstate.weaponanim;
 		}
 
@@ -488,7 +490,7 @@ void TF_BackWeapon_CreateEntities( void )
 			e->model = mod;
 			e->modelhandle = ( oldModel == mod ) ? handle : (int)INVALID_HANDLE;
 			e->curstate.modelindex = 0;
-			e->curstate.sequence = 0;
+			e->curstate.sequence = tf_weapon_pose::BackSequence( ( mod && mod->type == mod_studio ) ? (const studiohdr_t *)IEngineStudio.Mod_Extradata( mod ) : NULL, poseBits );	// P15p B: idle / idle_empty (a model without idle_empty: 0)
 			e->curstate.frame = 0.0f;
 			e->curstate.framerate = 1.0f;
 			e->curstate.body = 0;

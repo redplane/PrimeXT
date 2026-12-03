@@ -231,17 +231,24 @@ void CServerWeaponLayerImpl::AddPlayerPunchangle(float pitch, float yaw, float r
 }
 
 // P12i: the same file, the same arithmetic as the client (CBaseAnimating::GetModelPtr( int ) reaches the header the same way)
-const studiohdr_t *CServerWeaponLayerImpl::GetViewModelHeader()
+const studiohdr_t *TF_ServerStudioHeader( const char *modelPath )
 {
-	if( !m_pWeapon->m_pPlayer || !m_pWeapon->m_pPlayer->pev->viewmodel )
+	if( !modelPath || !*modelPath )
 		return nullptr;
-	const int modelIndex = MODEL_INDEX( STRING( m_pWeapon->m_pPlayer->pev->viewmodel ));
+	const int modelIndex = MODEL_INDEX( modelPath );
 	if( !g_fPhysicInitialized || modelIndex <= 1 )
 		return nullptr;
 	model_t *mod = (model_t *)MODEL_HANDLE( modelIndex );
 	if( !mod || mod->type != mod_studio )
 		return nullptr;
 	return (const studiohdr_t *)mod->cache.data;
+}
+
+const studiohdr_t *CServerWeaponLayerImpl::GetViewModelHeader()
+{
+	if( !m_pWeapon->m_pPlayer || !m_pWeapon->m_pPlayer->pev->viewmodel )
+		return nullptr;
+	return TF_ServerStudioHeader( STRING( m_pWeapon->m_pPlayer->pev->viewmodel ));
 }
 
 float CServerWeaponLayerImpl::GetViewModelSequenceLength(int seq)

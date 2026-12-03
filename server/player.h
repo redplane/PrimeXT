@@ -320,6 +320,7 @@ public:
 	void TF_StartReloadPose( float duration, int weaponId );
 	void TF_RetimeReloadPose( float remaining );
 	void TF_EndReloadPose( const char *why );
+	int TF_WeaponPoseBits( void );	// P15p B: tf_weapon_pose bits (hand weapon empty, back weapon empty), sent in playerclass
 	int TF_BackWeaponId( void );		// P13e: the Primary-slot weapon id shown on this player's back (0 = none), see game_shared/weapons/tf_back_weapon.h
 	int TF_BackWeaponModelIndex( int backId );	// P13m: the server precache index of the carried Primary-slot weapon's p_ model (0 = none or not precached)
 	int m_iTfBackModelLogged;	// P13m: the last model index logged by TFBACK (not saved)

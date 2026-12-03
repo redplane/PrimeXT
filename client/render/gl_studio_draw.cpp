@@ -38,6 +38,7 @@ GNU General Public License for more details.
 #include "hud_sniper_scope.h"
 #include "tf_back_weapon_draw.h"
 #include "tf_ground_weapon_draw.h"
+#include "weapons/tf_weapon_pose.h"
 #include "tf_back_fit.h"
 #include "tf_model_guard.h"
 #include "tf_studio_blend.h"
@@ -1422,6 +1423,16 @@ void CStudioModelRenderer :: StudioSetupBones( void )
 	}
 }
 
+// P15p B: one TFWPOSE line per player when the hand pose changes (developer 2)
+static void TF_LogHandPose( cl_entity_t *e, int seq )
+{
+	static int s_last[65];
+	if( !e || !e->player || e->index < 0 || e->index > 64 || s_last[e->index] == seq + 1 )
+		return;
+	s_last[e->index] = seq + 1;
+	ALERT( at_aiconsole, "TFWPOSE p=%d hand=%d seq=%d\n", e->index, tf_weapon_pose::HandEmpty( tf_weapon_pose::PoseBitsOf( e->curstate.playerclass )) ? 1 : 0, seq );
+}
+
 /*
 ====================
 StudioMergeBones
@@ -1452,8 +1463,12 @@ void CStudioModelRenderer :: StudioMergeBones( matrix3x4 &transform, matrix3x4 b
 	if( pModel == IEngineStudio.GetModelByIndex( RI->currententity->curstate.weaponmodel ))
 		weapon_model = true;
 
-	// FIXME: how to specify custom sequence for p_model?
-	if( weapon_model ) sequence = 0;
+	// P15p B: the p_ model shows idle (loaded) or idle_empty (empty) of the holder's real ammo state; a model without idle_empty and an NPC's weapon show sequence 0
+	if( weapon_model )
+	{
+		sequence = tf_weapon_pose::HandSequence( m_pStudioHeader, RI->currententity->player, tf_weapon_pose::PoseBitsOf( RI->currententity->curstate.playerclass ));
+		TF_LogHandPose( RI->currententity, sequence );
+	}
 
 	mstudioseqdesc_t *pseqdesc = (mstudioseqdesc_t *)((byte *)m_pStudioHeader + m_pStudioHeader->seqindex) + sequence;
 	float f = StudioEstimateFrame( pseqdesc );

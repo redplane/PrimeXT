@@ -37,6 +37,8 @@
 #include "weapons/tf_ground_weapon.h"
 #include "weapons/c4.h"
 #include <type_traits>
+#include "weapons/tf_weapon_pose.h"
+#include "server_weapon_layer_impl.h"
 
 cvar_t	displaysoundlist = {"displaysoundlist","0"};
 cvar_t	tf_spread_log = { "tf_spread_log", "0", FCVAR_SERVER | FCVAR_UNLOGGED };	// P10a: one console line per counted shot
@@ -979,7 +981,7 @@ static void Cmd_TestEmptyWeapon_f( void )
 	ALERT( at_console, "usage: tf_test_emptyweapon <client#> <setup|owner|report> <arg>\n" );
 }
 
-// tf_test_weaponanim <client#> <setup|select|report|press|drop> [arg]: P15p self-test of the named weapon animation set and the holster switch on the
+// tf_test_weaponanim <client#> <setup|select|report|press|drop|ground> [arg]: P15p self-test of the named weapon animation set and the holster switch on the
 // ACTIVE rules class (run it in single-player and on a listen server, on a human client and on a bot's client number).
 //  setup <usp-ak|usp-ak-c4|usp-ak-5|ak-usp|usp-only|usp-empty|usp-5|usp-ak-empty>  strip the player, give the weapons (clears the drawn-before flag), set clip and reserve, select the USP at once
 //  select <code|classname>  SelectItem( classname ) with the default Holster: exactly a key press on the server side
@@ -995,7 +997,7 @@ static void Cmd_TestWeaponAnim_f( void )
 	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
 	if ( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_weaponanim <client#> <setup|select|report|press|drop> [arg]\n" );
+		ALERT( at_console, "usage: tf_test_weaponanim <client#> <setup|select|report|press|drop|ground> [arg]\n" );
 		return;
 	}
 	edict_t *pent = INDEXENT( atoi( CMD_ARGV( 1 )));
@@ -1017,7 +1019,7 @@ static void Cmd_TestWeaponAnim_f( void )
 		const bool known = none || ak || c4 || ak5 || akUsp || !strcmp( arg, "usp-only" ) || !strcmp( arg, "usp-empty" ) || !strcmp( arg, "usp-5" );
 		if ( !known )
 		{
-			ALERT( at_console, "usage: tf_test_weaponanim <client#> <setup|select|report|press|drop> [arg]\n" );
+			ALERT( at_console, "usage: tf_test_weaponanim <client#> <setup|select|report|press|drop|ground> [arg]\n" );
 			return;
 		}
 		const int clip = ( !strcmp( arg, "usp-empty" ) || !strcmp( arg, "usp-ak-empty" )) ? 0 : ( !strcmp( arg, "usp-5" ) || ak5 ) ? 5 : 12;
@@ -1061,7 +1063,7 @@ static void Cmd_TestWeaponAnim_f( void )
 		const int mask = !strcmp( arg, "reload" ) ? IN_RELOAD : !strcmp( arg, "attack" ) ? IN_ATTACK : 0;
 		if ( !mask )
 		{
-			ALERT( at_console, "usage: tf_test_weaponanim <client#> <setup|select|report|press|drop> [arg]\n" );
+			ALERT( at_console, "usage: tf_test_weaponanim <client#> <setup|select|report|press|drop|ground> [arg]\n" );
 			return;
 		}
 		const float seconds = CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 0.1f;
@@ -1081,6 +1083,36 @@ static void Cmd_TestWeaponAnim_f( void )
 		}
 		( (CBaseEntity *)pBox )->Touch( pPlayer );
 		ALERT( at_console, "TFWANIMTEST %s: take, now holding %s\n", rules, pPlayer->m_pActiveItem ? STRING( pPlayer->m_pActiveItem->pev->classname ) : "(none)" );
+		return;
+	}
+	if ( !strcmp( stage, "ground" ))
+	{
+		// P15p B: ground <empty|loaded>: strip, give a USP with that clip, drop it, and check the weaponbox's p_ pose (pev->sequence) against the clip
+		const bool empty = !strcmp( arg, "empty" );
+		if ( !empty && strcmp( arg, "loaded" ))
+		{
+			ALERT( at_console, "usage: tf_test_weaponanim <client#> ground <empty|loaded>\n" );
+			return;
+		}
+		pPlayer->RemoveAllItems( FALSE );
+		TestEmptyGive( pPlayer, "weapon_hkusp", empty ? 0 : 12, 24 );
+		pPlayer->DropPlayerItem( "" );
+		CWeaponBox *pBox = NULL;
+		{	// the newest box (the highest entity index) is the one just dropped
+			CBaseEntity *pEnt = NULL;
+			while (( pEnt = UTIL_FindEntityByClassname( pEnt, "weaponbox" )) != NULL )
+				if ( !( pEnt->pev->flags & FL_KILLME ) && ( !pBox || pEnt->entindex() > pBox->entindex()))
+					pBox = (CWeaponBox *)pEnt;
+		}
+		if ( !pBox )
+		{
+			ALERT( at_console, "TFWANIMTEST %s: ground %s FAIL no weaponbox\n", rules, arg );
+			return;
+		}
+		const studiohdr_t *hdr = TF_ServerStudioHeader( STRING( pBox->pev->model ));
+		const int expect = tf_weapon_pose::PoseSequence( hdr, empty );
+		ALERT( at_console, "TFWANIMTEST %s: ground %s box=%d model=%s seq=%d expect=%d %s\n", rules, arg, pBox->entindex(), STRING( pBox->pev->model ), pBox->pev->sequence, expect,
+			pBox->pev->sequence == expect && ( !hdr || empty == ( expect != 0 ) || expect == 0 ) ? "PASS" : "FAIL" );
 		return;
 	}
 	if ( !strcmp( stage, "drop" ))
@@ -1104,13 +1136,13 @@ static void Cmd_TestWeaponAnim_f( void )
 					break;
 				}
 		}
-		ALERT( at_console, "TFWANIMTEST %s: hand=%s pending=%d nextAttack=%.3f anim=%d(%s) drawn=%d clip=%d reserve=%d inReload=%d\n", rules,
+		ALERT( at_console, "TFWANIMTEST %s: hand=%s pending=%d nextAttack=%.3f anim=%d(%s) drawn=%d clip=%d reserve=%d inReload=%d poseBits=%d animEmpty=%d\n", rules,
 			pPlayer->m_pActiveItem ? STRING( pPlayer->m_pActiveItem->pev->classname ) : "(none)", pPlayer->TF_PendingSwitchId(), pPlayer->m_flNextAttack,
 			pPlayer->pev->weaponanim, label, ctx ? ctx->m_fDrawnBefore : -1, ctx ? ctx->m_iClip : -1,
-			ctx && ctx->m_iPrimaryAmmoType >= 0 ? pPlayer->m_rgAmmo[ctx->m_iPrimaryAmmoType] : -1, ctx && ctx->m_fInReload ? 1 : 0 );
+			ctx && ctx->m_iPrimaryAmmoType >= 0 ? pPlayer->m_rgAmmo[ctx->m_iPrimaryAmmoType] : -1, ctx && ctx->m_fInReload ? 1 : 0, pPlayer->TF_WeaponPoseBits(), ctx && ctx->IsAnimEmpty() ? 1 : 0 );
 		return;
 	}
-	ALERT( at_console, "usage: tf_test_weaponanim <client#> <setup|select|report|press|drop> [arg]\n" );
+	ALERT( at_console, "usage: tf_test_weaponanim <client#> <setup|select|report|press|drop|ground> [arg]\n" );
 }
 
 // P14z2: the live weaponboxes that hold a given weapon class (NULL class = every box); ppFirst gets the first match

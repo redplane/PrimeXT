@@ -64,6 +64,7 @@
 #include "entities/tf_planted_c4.h"
 #include <algorithm>
 #include "weapons/tf_player_anim.h"
+#include "weapons/tf_weapon_pose.h"
 #include <locale>
 
 extern DLL_GLOBAL ULONG		g_ulModelIndexPlayer;
@@ -1532,7 +1533,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 		const int iBackModel = iBackId ? pBackPlayer->TF_BackWeaponModelIndex( iBackId ) : 0;
 		if ( !iBackModel )
 			iBackId = 0;
-		state->playerclass = iBackId;
+		state->playerclass = tf_weapon_pose::PackPlayerClass( iBackId, pBackPlayer->IsPlayer() ? pBackPlayer->TF_WeaponPoseBits() : 0 );	// P15p B: id in bits 0-4, pose bits 5-6 (8 bits in delta.lst)
 		state->weaponanim = iBackModel;
 		if ( pBackPlayer->IsPlayer() && ( iBackId != pBackPlayer->m_iTfBackWeaponLogged || iBackModel != pBackPlayer->m_iTfBackModelLogged ))
 		{
