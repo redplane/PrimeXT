@@ -240,6 +240,9 @@ public:
 	void Think() override
 	{
 		tf_bomb_vis::Update();	// P15e: who may know the bomb (every 0.1 s)
+#ifdef TF_DEV_TESTS
+		DevPump();	// also in the intermission after the match end
+#endif
 		if( !g_fGameOver )
 			RoundThink();	// P15f
 		if( gpGlobals->time < m_nextTeamInfo )
@@ -452,9 +455,6 @@ private:
 
 	void RoundThink( void )
 	{
-#ifdef TF_DEV_TESTS
-		DevPump();
-#endif
 		const float now = gpGlobals->time;
 		const int onTeams = PlayersOnTeams();
 		switch( m_phase )
@@ -904,6 +904,53 @@ static void Cmd_RoundTime_f( void )
 		ALERT( at_console, "tf_dev_round_time: the game mode is not bomb defuse\n" );
 }
 
+// tf_test_round: the armoury reset of a round restart (needs player 1 in the game): a taken armoury comes back, a slid one goes home, a removed one stays removed
+static void Cmd_TestRound_f( void )
+{
+	int passed = 0, failed = 0;
+	auto check = [&]( bool ok, const char *name ) { ( ok ? passed : failed )++; ALERT( at_console, "%s tf_test_round %s\n", ok ? "PASS" : "FAIL", name ); };
+	CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( 1 );
+	if( !pl || !pl->IsPlayer() || !pl->IsAlive())
+	{
+		ALERT( at_console, "tf_test_round: needs a living player 1\n" );
+		return;
+	}
+	auto make = [&]( const char *item ) -> CArmoury *
+	{
+		CBaseEntity *e = CreateEntityByName( "armoury_entity" );
+		if( !e )
+			return nullptr;
+		e->SetAbsOrigin( pl->GetAbsOrigin() + Vector( 0, 0, 8 ));
+		KeyValueData kv;
+		char key[] = "item";
+		kv.szClassName = (char *)"armoury_entity";
+		kv.szKeyName = key;
+		kv.szValue = (char *)item;
+		kv.fHandled = FALSE;
+		e->KeyValue( &kv );
+		DispatchSpawn( e->edict());
+		return static_cast<CArmoury *>( e );
+	};
+	CArmoury *a = make( "10" );	// the AWP
+	check( a != nullptr, "an armoury is created" );
+	if( a )
+	{
+		const Vector home = a->GetAbsOrigin();
+		check( !a->ResetForRound(), "an untouched armoury needs no reset" );
+		a->ArmouryTouch( pl );
+		check(( a->pev->effects & EF_NODRAW ) != 0 && a->pev->solid == SOLID_NOT, "taking the armoury hides it" );
+		check( a->ResetForRound(), "the reset reports a taken armoury" );
+		check(( a->pev->effects & EF_NODRAW ) == 0 && a->pev->solid == SOLID_TRIGGER, "the reset shows it again and makes it touchable" );
+		check(( a->GetAbsOrigin() - home ).Length() < 1.0f, "the reset leaves it at its place" );
+		UTIL_SetOrigin( a, home + Vector( 60, 0, 0 ));
+		check( !a->ResetForRound() && ( a->GetAbsOrigin() - home ).Length() < 1.0f, "a slid armoury goes home (not counted as taken)" );
+		UTIL_Remove( a );
+	}
+	CArmoury *u = make( "9999" );	// an item the map filter removes
+	check( u == nullptr || ( u->pev->flags & FL_KILLME ) != 0 || !u->ResetForRound(), "an unknown item stays removed" );
+	ALERT( at_console, "tf_test_round: %d passed, %d failed\n", passed, failed );
+}
+
 // tf_dev_kill <player index>: kills that player now (a scripted run needs a death at a known time); no frag or death is changed
 static void Cmd_DevKill_f( void )
 {
@@ -933,6 +980,7 @@ void RegisterCvars( void )
 	g_engfuncs.pfnAddServerCommand( "tf_dev_round_restart", Cmd_RoundRestart_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_round_time", Cmd_RoundTime_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_kill", Cmd_DevKill_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_round", Cmd_TestRound_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_round_when", Cmd_RoundWhen_f );
 #endif
 	CVAR_REGISTER( &tf_mode_cvar );
