@@ -52,6 +52,8 @@ list(APPEND CLDLL_SOURCES
 	"tf_player_anim_selftest.cpp"
 	"tf_mode_selftest.cpp"
 	"hud_round_clock.cpp"
+	"hud_bomb_notify.cpp"
+	"tf_bomb_notify.cpp"
 	"hud_mission_result.cpp"
 	"tf_bomb_selftest.cpp"
 	"hud_progress_bar.cpp"

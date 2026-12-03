@@ -406,6 +406,24 @@ private:
 //
 //-----------------------------------------------------
 //
+// Tactical Force P15g: the bomb-planted notification, top centre (hud_bomb_notify.cpp)
+class CHudBombNotify: public CHudBase
+{
+public:
+	int Init( void );
+	int VidInit( void );
+	int Draw( float flTime );
+private:
+	bool m_active;	// a planted bomb is being shown
+	double m_plantAt;	// client time of the plant
+	float m_hiddenAt;	// seconds since the plant at which it stopped (-1 = not hiding)
+	float m_hideTimer;	// the bomb timer of that plant
+	int m_lastPulse;
+};
+
+//
+//-----------------------------------------------------
+//
 // Tactical Force P15f: the round clock (bottom centre) and the TFRound message (hud_round_clock.cpp)
 class CHudRoundClock: public CHudBase
 {
@@ -663,6 +681,7 @@ public:
 	CHudSpreadDebug	m_SpreadDebug;
 	CHudProgressBar	m_ProgressBar;	// P15e
 	CHudRoundClock	m_RoundClock;	// P15f
+	CHudBombNotify	m_BombNotify;	// P15g
 	CHudMissionResult	m_MissionResult;	// P15h
 #ifdef TF_DEV_TESTS
 	CHudTestBuildTag	m_TestBuildTag;	// P14e

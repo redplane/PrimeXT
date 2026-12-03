@@ -1,7 +1,7 @@
 /*
 tf_bomb_selftest.cpp - tf_bomb_selftest console command (Tactical Force P15e)
 Compiled only when TF_DEV_TESTS is defined (never in release builds). Prints PASS or FAIL per case and a summary line.
-Exercises the pure rules of the bomb (game_shared/tf_bomb_rules.h), the frozen speed (weapons/tf_speed.h) and, P15f, the rounds (game_shared/tf_round_rules.h).
+Exercises (P15g: the notification, client/tf_bomb_notify.h) the pure rules of the bomb (game_shared/tf_bomb_rules.h), the frozen speed (weapons/tf_speed.h) and, P15f, the rounds (game_shared/tf_round_rules.h).
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_radar_order.h"
 #include "weapons/tf_speed.h"
 #include "tf_round_rules.h"
+#include "tf_bomb_notify.h"
 #include "tf_mission_result.h"
 #include "tf_teams.h"
 #include <math.h>
@@ -409,6 +410,114 @@ void TestPickC4Carrier()
 	Check( hit[0] && hit[1] && hit[2] && hit[3] && hit[4], "c4: every one of 5 Rebels can be drawn" );
 }
 
+void TestNotifyPulseTiming()
+{
+	using namespace tf_bomb_notify;
+	Check( !Pulse( 0.0f, 45.0f ).visible && !Pulse( 0.99f, 45.0f ).visible && !Pulse( -3.0f, 45.0f ).visible, "notify: nothing before 1 s after the plant" );
+	Look l = Pulse( 1.0f, 45.0f );
+	Check( l.visible && Near( l.alpha, 0.0f ), "notify: the first pulse starts at 1.0 s with alpha 0" );
+	Check( Near( Pulse( 1.25f, 45.0f ).alpha, 0.5f ) && Near( Pulse( 1.5f, 45.0f ).alpha, 1.0f ) && Near( Pulse( 1.75f, 45.0f ).alpha, 0.5f ), "notify: 1.25 s -> 0.5, 1.5 s -> 1.0, 1.75 s -> 0.5" );
+	Check( Near( Pulse( 2.0f, 45.0f ).alpha, 0.0f ) && Near( Pulse( 2.5f, 45.0f ).alpha, 1.0f ), "notify: the next pulse starts at 2.0 s (alpha 0) and peaks at 2.5 s" );
+	l = Pulse( 37.3f, 45.0f );
+	Check( l.visible && Near( l.alpha, 0.6f, 2e-3f ), "notify: 37.3 s is 0.3 s into pulse 37 (alpha 0.6)" );
+	l = Pulse( 37.8f, 45.0f );
+	Check( l.visible && Near( l.alpha, 0.4f, 2e-3f ), "notify: 37.8 s is 0.8 s into pulse 37 (alpha 0.4)" );
+	Check( !Pulse( nanf( "" ), 45.0f ).visible, "notify: NaN time shows nothing" );
+}
+
+void TestNotifyBands()
+{
+	using namespace tf_bomb_notify;
+	unsigned char r = 9, g = 9, b = 9;
+	Check( BandColour( 100, r, g, b ) && r == 0 && g == 255 && b == 0, "notify band: 100 is green" );
+	Check( BandColour( 81, r, g, b ) && r == 0 && g == 255 && b == 0, "notify band: 81 is green" );
+	Check( BandColour( 80, r, g, b ) && r == 144 && g == 248 && b == 8, "notify band: 80 is yellow-green (144, 248, 8)" );
+	Check( BandColour( 61, r, g, b ) && r == 144 && g == 248 && b == 8, "notify band: 61 is yellow-green" );
+	Check( BandColour( 60, r, g, b ) && r == 255 && g == 255 && b == 0, "notify band: 60 is yellow" );
+	Check( BandColour( 41, r, g, b ) && r == 255 && g == 255 && b == 0, "notify band: 41 is yellow" );
+	Check( BandColour( 40, r, g, b ) && r == 255 && g == 127 && b == 0, "notify band: 40 is orange (255, 127, 0)" );
+	Check( BandColour( 21, r, g, b ) && r == 255 && g == 127 && b == 0, "notify band: 21 is orange" );
+	Check( BandColour( 20, r, g, b ) && r == 255 && g == 0 && b == 0, "notify band: 20 is red" );
+	Check( BandColour( 0, r, g, b ) && r == 255 && g == 0 && b == 0, "notify band: 0 is red" );
+	r = g = b = 9;
+	Check( !BandColour( -1, r, g, b ) && r == 9 && g == 9 && b == 9, "notify band: -1 draws nothing (colour untouched)" );
+
+	Check( PercentLeft( 1, 45.0f ) == 98 && PercentLeft( 9, 45.0f ) == 80 && PercentLeft( 45, 45.0f ) == 0 && PercentLeft( 46, 45.0f ) == -2, "notify: percent left at timer 45 (1 -> 98, 9 -> 80 exactly, 45 -> 0, 46 -> -2)" );
+	Check( PercentLeft( 1, 8.0f ) == 87 && PercentLeft( 1, 16.0f ) == 94, "notify: .5 rounds away from zero (1/8 = 12.5 -> 13, so 87; 1/16 = 6.25 -> 6, so 94)" );
+	Check( PercentLeft( 5, 10.0f ) == 50 && PercentLeft( 9, 90.0f ) == 90 && PercentLeft( 89, 90.0f ) == 1, "notify: percent left at timers 10 and 90" );
+	Check( PercentLeft( 1, 0.0f ) < 0 && PercentLeft( 1, -5.0f ) < 0, "notify: timer 0 or negative -> no percent (no division by zero)" );
+
+	Look l = Pulse( 1.5f, 45.0f );
+	Check( l.visible && l.r == 0 && l.g == 255 && l.b == 0 && Near( l.alpha, 1.0f ), "notify: pulse 1 at timer 45 (98 %) is green at its peak" );
+	l = Pulse( 45.5f, 45.0f );
+	Check( l.visible && l.r == 255 && l.g == 0 && l.b == 0, "notify: the pulse at 45 s (0 %) is red" );
+	Check( !Pulse( 46.5f, 45.0f ).visible && !Pulse( 100.0f, 45.0f ).visible, "notify: the pulse at 46 s (-2 %) draws nothing" );
+	Check( Pulse( 9.5f, 45.0f ).g == 248 && Pulse( 10.5f, 45.0f ).g == 248, "notify: pulses 9 (80 %) and 10 (78 %) are yellow-green" );
+	Check( !Pulse( 5.5f, 0.0f ).visible && !Pulse( 5.5f, -3.0f ).visible, "notify: timer 0 or negative shows nothing" );
+	Check( Pulse( 6.5f, 10.0f ).g == 127 && Pulse( 8.5f, 10.0f ).g == 0 && Pulse( 8.5f, 10.0f ).r == 255, "notify: timer 10: pulse 6 (40 %) orange, pulse 8 (20 %) red" );
+	Check( Pulse( 17.5f, 90.0f ).r == 0 && Pulse( 17.5f, 90.0f ).g == 255 && Pulse( 18.5f, 90.0f ).r == 144, "notify: timer 90: pulse 17 (81 %) green, pulse 18 (80 %) yellow-green" );
+}
+
+void TestNotifyHide()
+{
+	using namespace tf_bomb_notify;
+	// planted, defused at 10.3 s: the pulse started at 10 finishes, nothing at 11.0
+	Look l = PulseAfterHide( 10.75f, 10.3f, 45.0f );
+	Check( l.visible && Near( l.alpha, 0.5f ), "notify hide: the pulse running at 10.3 s fades out (alpha 0.5 at 10.75 s)" );
+	Check( !PulseAfterHide( 11.0f, 10.3f, 45.0f ).visible && !PulseAfterHide( 11.5f, 10.3f, 45.0f ).visible, "notify hide: nothing at 11.0 s" );
+	Check( PulseAfterHide( 10.3f, 10.3f, 45.0f ).visible, "notify hide: the pulse is still shown at the hide instant" );
+	Check( !PulseAfterHide( 0.5f, 0.5f, 45.0f ).visible && !PulseAfterHide( 1.2f, 0.5f, 45.0f ).visible, "notify hide: hidden before the first pulse -> no pulse ever" );
+	Check( PulseAfterHide( 45.2f, 45.0f, 45.0f ).visible && !PulseAfterHide( 46.2f, 45.0f, 45.0f ).visible, "notify hide: explosion at 45.0 s: the red pulse at 45 finishes, none after" );
+	Check( !PulseAfterHide( 10.5f, 9.0f, 45.0f ).visible, "notify hide: a pulse that began after the hide (hide 9.0 s, time 10.5 s) is not shown" );
+	Check( !PulseAfterHide( nanf( "" ), 3.0f, 45.0f ).visible, "notify hide: NaN shows nothing" );
+}
+
+void TestNotifyPlacement()
+{
+	using namespace tf_bomb_notify;
+	Rect r = Place( 1600, 900 );
+	Check( r.w == 320 && r.h == 160 && r.x == 640 && r.y == kTopY, "notify place: 1600 x 900 is 320 x 160, centred, top at the constant" );
+	r = Place( 1920, 1080 );
+	Check( r.w == 384 && r.h == 192 && r.x == 768 && r.y == kTopY, "notify place: 1920 x 1080 is 384 x 192, left 768" );
+	r = Place( 1024, 768 );
+	Check( r.w == 273 && r.h == 137 && r.x == ( 1024 - 273 ) / 2, "notify place: 1024 x 768 is 273 x 137, centred" );
+	r = Place( 1600, 900, 2.0f, 5 );
+	Check( r.w == 640 && r.x == 480 && r.y == kTopY + 5, "notify place: the tuning multiplier and y offset (test cvars)" );
+	r = Place( 1, 1 );
+	Check( r.w >= 1 && r.h >= 1, "notify place: a tiny screen keeps a non-empty rectangle" );
+}
+
+void TestNotifyTga()
+{
+	using namespace tf_bomb_notify;
+	// 2 x 2, 32-bit, bottom-left origin: rows are stored bottom first; pixels are BGRA
+	unsigned char bl[18 + 16] = { 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 32, 8 };
+	const unsigned char px[16] = { 1, 2, 3, 4,  5, 6, 7, 8,  9, 10, 11, 12,  13, 14, 15, 16 };
+	memcpy( bl + 18, px, 16 );
+	unsigned char out[16];
+	int w = 0, h = 0;
+	Check( TgaToRgba( bl, sizeof( bl ), w, h, out, sizeof( out )) && w == 2 && h == 2, "notify tga: a 2 x 2 32-bit file decodes" );
+	Check( out[0] == 11 && out[1] == 10 && out[2] == 9 && out[3] == 12 && out[8] == 3 && out[9] == 2 && out[10] == 1 && out[11] == 4, "notify tga: bottom-left origin is flipped to top-down, BGRA -> RGBA" );
+	unsigned char td[sizeof( bl )];
+	memcpy( td, bl, sizeof( bl ));
+	td[17] = 0x28;
+	Check( TgaToRgba( td, sizeof( td ), w, h, out, sizeof( out )) && out[0] == 3 && out[2] == 1 && out[8] == 11, "notify tga: top-left origin keeps the row order" );
+	unsigned char rgb[18 + 12] = { 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 24, 0x20 };
+	for( int i = 0; i < 12; i++ ) rgb[18 + i] = (unsigned char)( 20 + i );
+	Check( TgaToRgba( rgb, sizeof( rgb ), w, h, out, sizeof( out )) && out[0] == 22 && out[3] == 255 && out[4] == 25, "notify tga: 24-bit gets alpha 255" );
+	unsigned char bad[sizeof( bl )];
+	memcpy( bad, bl, sizeof( bl )); bad[2] = 10;
+	Check( !TgaToRgba( bad, sizeof( bad ), w, h, out, sizeof( out )), "notify tga: a compressed type is refused" );
+	memcpy( bad, bl, sizeof( bl )); bad[16] = 16;
+	Check( !TgaToRgba( bad, sizeof( bad ), w, h, out, sizeof( out )), "notify tga: 16 bits per pixel is refused" );
+	memcpy( bad, bl, sizeof( bl )); bad[1] = 1;
+	Check( !TgaToRgba( bad, sizeof( bad ), w, h, out, sizeof( out )), "notify tga: a colour map is refused" );
+	Check( !TgaToRgba( bl, sizeof( bl ) - 1, w, h, out, sizeof( out )) && !TgaToRgba( bl, 10, w, h, out, sizeof( out )), "notify tga: a truncated file is refused" );
+	Check( !TgaToRgba( bl, sizeof( bl ), w, h, out, 15 ) && !TgaToRgba( nullptr, 40, w, h, out, sizeof( out )) && !TgaToRgba( bl, sizeof( bl ), w, h, nullptr, 16 ), "notify tga: a small or missing buffer is refused" );
+	memcpy( bad, bl, sizeof( bl )); bad[12] = 0;
+	Check( !TgaToRgba( bad, sizeof( bad ), w, h, out, sizeof( out )), "notify tga: a zero width is refused" );
+}
+
 // P15h: who sees which image (design M5): winners success, losers failed, nobody on a draw / no decision / no team
 void TestMissionResultFor()
 {
@@ -497,6 +606,11 @@ void TestBombSelfTest_f( void )
 	TestRadarBombFlagsRebel();
 	TestRadarBombFlagsSpecialForce();
 	TestRadarOrder();
+	TestNotifyPulseTiming();
+	TestNotifyBands();
+	TestNotifyHide();
+	TestNotifyPlacement();
+	TestNotifyTga();
 	gEngfuncs.Con_Printf( "tf_bomb_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

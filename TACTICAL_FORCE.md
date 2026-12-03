@@ -1205,6 +1205,29 @@ Bomb defuse runs in rounds, in multiplayer only (human 2026-12-03: a single-play
 - **Logs (both builds):** `TFROUND start round=<n> players=<p> rebels=<r> t=`, `TFROUND live round=<n> clock=<s>`, `TFROUND end winner=<rebel|sf|draw> why=<..> round=<n> score=<r>-<s> t=<s>`, `TFROUND give-c4 player=<n>|none`, `TFROUND restart removed bombs= boxes= armouries= bodies=`, `TFROUND late-join player= into= spawn=0|1`, `TFROUND match end rounds= score=`, `TFROUND idle`.
 - **Test build only:** `tf_bomb_selftest` gains the round cases (`TestRoundDecide`, `TestRoundSettings`, `TestLateJoin`, `TestPickC4Carrier`); server commands `tf_dev_round_restart` (end the round as a draw now), `tf_dev_round_time <s>` (the clock shows <s> seconds left) and `tf_dev_kill <player index>` (kill a player now, no frag or death change).
 
+## Bomb defuse: the bomb-planted notification (P15g, F15.7)
+
+While a bomb is planted, every human client (both teams, alive or dead) draws `gfx/icons/bomb_notification.tga` at the top centre of the screen. Multiplayer bomb defuse only (`gHUD.m_tfMode == 1`; single-player never plants a bomb). The image carries no bomb position: it uses the `TFBomb` message of P15e (state, tenths of a second since the plant, timer), whose client copy is `gHUD.m_tfBombState / m_tfBombElapsed / m_tfBombTimer / m_tfBombStamp`; the plant time on the client clock is `stamp - elapsed`, so a late joiner lines up with the server. The behaviour is a translation of the human's AMX plugin `TFM_BombNotification.sma`:
+
+| Plugin | Here |
+|---|---|
+| `bomb_planted`: a task per human, 1.0 s later (`TASK_REACTIVE_TIME`) | the first pulse starts 1.0 s after the plant (`tf_bomb_notify::kFirstDelay`) |
+| the task re-arms every 1.0 s | one pulse per second: pulse k starts at plant + k s |
+| `MMCL_DrawTGA(... fadeIn 0.5, fadeOut 0.5, hold 0 ...)` | alpha rises 0 -> 1 over 0.5 s, falls 1 -> 0 over 0.5 s |
+| `percent = 100 - floatround( elapsed / timer * 100 )` | `PercentLeft( k, timer )`, `roundf` (half away from zero), taken at the pulse start |
+| colour by band: 0..20 red (255, 0, 0); 21..40 orange (255, 127, 0); 41..60 yellow (255, 255, 0); 61..80 yellow-green (144, 248, 8); above 80 green (0, 255, 0) | `BandColour`, the tint of the image (vertex colour) |
+| `percent < 0`: nothing is drawn (the task keeps running) | `BandColour` is false: nothing shows |
+| `bomb_defused`, `bomb_explode`, round end: the tasks are removed (the pulse already drawn fades out by itself) | state 0 / 2 / 3 (`TFBomb` is sent with state 0 on the round restart): no new pulse starts, the running one finishes its fade-out (`PulseAfterHide`) |
+| `client_disconnect`, map change | `CHudBombNotify::VidInit` clears everything at once |
+| per-player `TFM_HUD/BOMB_X`, `BOMB_Y` | not ported: one position for everybody |
+
+- **Files:** `client/tf_bomb_notify.{h,cpp}` (pure rules: timing, bands, `Place`, and `TgaToRgba`), `client/hud_bomb_notify.cpp` (`CHudBombNotify`).
+- **Placement:** the whole 256 x 128 canvas is centred horizontally with its top edge at the top of the screen, drawn at `ScreenHeight / 1080 * kScale` (`kScale` 1.5, tuned on screenshots: 320 x 160 at 1600 x 900), integer pixels. The canvas has its own transparent top margin, which gives the gap.
+- **Fade:** the engine TriAPI cannot fade a textured quad by vertex alpha (`kRenderTransTexture` multiplies the colour by alpha and sends alpha 1), so the fade uses 31 copies of the image with scaled texture alpha, made on first use from the decoded TGA (`TgaToRgba`: uncompressed 24 / 32-bit); the vertex colour is the band colour. A missing or unreadable file draws nothing and logs `TFBOMBHUD missing gfx/icons/bomb_notification.tga` once per level.
+- **Asset:** `NOTIFY_BOMB.tga` of the Counter Strike RED `TFM_TGA` folder, renamed, imported only by `scripts\import-dev-assets.bat` (`TF_TFM_TGA_DIR`, SHA-256 pinned), never committed.
+- **Logs (client, both builds, `developer 2`):** `TFBOMBHUD show timer=<s>`, `TFBOMBHUD pulse k=<n> pct=<p> rgb=<r>,<g>,<b>`, `TFBOMBHUD hide why=defused|exploded|round|level`.
+- **Test build only:** `tf_bomb_selftest` gains `TestNotifyPulseTiming`, `TestNotifyBands`, `TestNotifyHide`, `TestNotifyPlacement`, `TestNotifyTga`; `tf_dev_bomb_notify <elapsed> [timer] [freeze]` shows the notification as if a bomb had been planted `elapsed` seconds ago (`freeze` pins the time, so the colour and the pulse phase stay fixed for screenshots; works in any mode), `tf_dev_bomb_notify off`; the cvars `tf_dev_bomb_notify_scale` (multiplies the size) and `tf_dev_bomb_notify_y` (pixels down) are for the tuning session.
+
 ## Bomb defuse: the mission-result image (P15h, F15.8)
 
 At the end of a bomb-defuse round with a winner, the winning team sees `mission_success` and the losing team `mission_failed`, centred, for 5 s, as the human's TFM plugin did; no voice. Multiplayer only (bomb defuse; classic and single-player never send it). Read from `cstrike\addons\amxmodx\scripting\examples\TFM_MissionMessage.sma`:
