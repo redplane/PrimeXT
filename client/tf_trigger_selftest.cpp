@@ -41,6 +41,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 #include "weapons/tf_accuracy.h"
+#include "hud_panels.h"
 #include <math.h>
 #include <string.h>
 #include <type_traits>
@@ -202,7 +203,7 @@ void TestModeTable( void )
 {
 	// every registry row
 	bool rowsOk = true, semiOk = true;
-	int famasRows = 0, augRows = 0, mp7Rows = 0, autoRows = 0;
+	int famasRows = 0, augRows = 0, mp7Rows = 0;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
@@ -211,15 +212,13 @@ void TestModeTable( void )
 			famasRows++;	// P12o-B (approved, D 8.1 row 4): the FAMAS row is checked on its own below
 		else if( e.weaponId == WEAPON_AUGA2 )
 			augRows++;	// P12r (approved, D 8.1 row 1): the AUG row is checked on its own in TestAugA2Modes
-		else if( e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 )
-			mp7Rows++;	// P13b (NOT in D 8.1, flagged in the PR): the MP7 supports Semi and Full-Auto, so it is checked on its own in TestMP7Context
-		else if( e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 )
-			autoRows++;	// P14v (approved, D 8.2 row 1): the AK-47 is Full-Auto only, checked on its own in TestAK47Context; P14w (approved, D 8.2 row 1): so is the MAC-10 (TestMac10Context)
+		else if( e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 )
+			mp7Rows++;	// P15j (approved, Q-J1): the AK-47 and the MAC-10 support Semi and Full-Auto too (TestAK47Context / TestMac10Context)	// P13b (NOT in D 8.1, flagged in the PR): the MP7 supports Semi and Full-Auto, so it is checked on its own in TestMP7Context
 		else
 			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
 	Check( rowsOk && tf_weapon_registry::Count() == 15, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (15 rows)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
-	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 2 && autoRows == 2, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (the FAMAS, AUG, MP7 and P90 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
+	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 4, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (the FAMAS, AUG, MP7, P90, AK-47 and MAC-10 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
 
@@ -2442,8 +2441,8 @@ void TestAK47Context( void )
 		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_AK47];
 		Check( ii.iId == WEAPON_AK47 && ii.iSlot == 0 && ii.iPosition == 10 && ii.iMaxClip == 30 && ii.iWeight == 25 && !strcmp( ii.pszAmmo1, "762x39" ) && ii.iMaxAmmo1 == 180,
 			"AK-47 ItemInfo: id 28, slot 0 (primary), position 10, clip 30, weight 25, 762x39, max 180" );
-		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == kFullAuto && probe.DefaultTriggerMode() == kFullAuto && !probe.IsSemiAuto() && Near( probe.GetSpeedPenalty(), 4.3f * 5.714f, 0.05f ),
-			"AK-47: born in Full-Auto, modes 2 (Full-Auto only), speed penalty 24.6 (200.4 u/s, 4.3 kg)" );
+		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == ( kSemi | kFullAuto ) && probe.DefaultTriggerMode() == kFullAuto && !probe.IsSemiAuto() && Near( probe.GetSpeedPenalty(), 4.3f * 5.714f, 0.05f ),
+			"AK-47: born in Full-Auto, modes 3 (Semi and Full-Auto, P15j), speed penalty 24.6 (200.4 u/s, 4.3 kg)" );
 		Check( probe.m_iId == WEAPON_AK47 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/ak47/dryfire_ak47.wav" ) && !strcmp( probe.PlayerWeaponModel(), AK47_P_MODEL ) && probe.m_iDefaultAmmo == 30,
 			"AK-47: weapon id 28, item slot 1, the dry-fire click path, the p_ model, 30 rounds in a new weapon" );
 		Check( probe.m_flMinAccuracy == 70.0f && probe.m_flAccuracyDrop == 2.0f && probe.m_flAccuracyStableTime == 1.5f, "AK-47 sustained fire: the named 2 % override (min 70, drop 2, stable 1.5 s)" );
@@ -2463,8 +2462,8 @@ void TestAK47Context( void )
 	}
 	{
 		AK47Sim s( 0.01f, 30, 90 );
-		Check( !s.SetMode( kSemi ) && !s.SetMode( kBurst ) && !s.SetMode( 0 ) && !s.SetMode( 3 ) && s.w->GetTriggerMode() == kFullAuto && s.SetMode( kFullAuto ), "AK-47: switch_fire_mode / SetTriggerMode refuses Semi, Burst, 0 and 3; Full-Auto stays" );
-		Check( NextSupported( s.w->TriggerModeDef(), kFullAuto ) == kFullAuto, "AK-47: the T cycle stays on Full-Auto (single mode)" );
+		Check( !s.SetMode( kBurst ) && !s.SetMode( 0 ) && !s.SetMode( 3 ) && s.w->GetTriggerMode() == kFullAuto && s.SetMode( kFullAuto ) && s.SetMode( kSemi ) && s.w->GetTriggerMode() == kSemi && s.SetMode( kFullAuto ), "AK-47: switch_fire_mode / SetTriggerMode accepts Semi and Full-Auto and refuses Burst, 0 and 3 (P15j)" );
+		Check( NextSupported( s.w->TriggerModeDef(), kFullAuto ) == kSemi && NextSupported( s.w->TriggerModeDef(), kSemi ) == kFullAuto, "AK-47: the T cycle is Full-Auto -> Semi -> Full-Auto (no Burst, P15j)" );
 		Check( Near( s.w->FallbackShootAnimLength( AK47_SHOOT1 ), 16.0 / 20.0 ) && Near( s.w->FallbackShootAnimLength( AK47_SHOOT3 ), 16.0 / 20.0 )
 			&& s.w->FallbackShootAnimLength( AK47_IDLE1 ) == 0.0f && s.w->FallbackShootAnimLength( AK47_RELOAD ) == 0.0f && s.w->FallbackShootAnimLength( AK47_DRAW ) == 0.0f,
 			"AK-47: FallbackShootAnimLength of shoot1-3 is 0.8 s, the others 0" );
@@ -2599,8 +2598,8 @@ void TestMac10Context( void )
 		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_MAC10];
 		Check( ii.iId == WEAPON_MAC10 && ii.iSlot == 0 && ii.iPosition == 11 && ii.iMaxClip == 30 && ii.iWeight == 25 && !strcmp( ii.pszAmmo1, "45acp" ) && ii.iMaxAmmo1 == 100,
 			"MAC-10 ItemInfo: id 29, slot 0 (primary), position 11, clip 30, weight 25, 45acp, max 100" );
-		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == kFullAuto && probe.DefaultTriggerMode() == kFullAuto && !probe.IsSemiAuto() && Near( probe.GetSpeedPenalty(), 3.5f * 5.714f, 0.05f ),
-			"MAC-10: born in Full-Auto, modes 2 (Full-Auto only), speed penalty 20.0 (205 u/s, 3.5 kg)" );
+		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == ( kSemi | kFullAuto ) && probe.DefaultTriggerMode() == kFullAuto && !probe.IsSemiAuto() && Near( probe.GetSpeedPenalty(), 3.5f * 5.714f, 0.05f ),
+			"MAC-10: born in Full-Auto, modes 3 (Semi and Full-Auto, P15j), speed penalty 20.0 (205 u/s, 3.5 kg)" );
 		Check( probe.m_iId == WEAPON_MAC10 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/mac10/dryfire_mac10.wav" ) && !strcmp( probe.PlayerWeaponModel(), MAC10_P_MODEL ) && probe.m_iDefaultAmmo == 30,
 			"MAC-10: weapon id 29, item slot 1, the dry-fire click path, the p_ model, 30 rounds in a new weapon" );
 		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "MAC-10 sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
@@ -2620,8 +2619,8 @@ void TestMac10Context( void )
 	}
 	{
 		Mac10Sim s( 0.01f, 30, 90 );
-		Check( !s.SetMode( kSemi ) && !s.SetMode( kBurst ) && !s.SetMode( 0 ) && !s.SetMode( 3 ) && s.w->GetTriggerMode() == kFullAuto && s.SetMode( kFullAuto ), "MAC-10: switch_fire_mode / SetTriggerMode refuses Semi, Burst, 0 and 3; Full-Auto stays" );
-		Check( NextSupported( s.w->TriggerModeDef(), kFullAuto ) == kFullAuto, "MAC-10: the T cycle stays on Full-Auto (single mode)" );
+		Check( !s.SetMode( kBurst ) && !s.SetMode( 0 ) && !s.SetMode( 3 ) && s.w->GetTriggerMode() == kFullAuto && s.SetMode( kFullAuto ) && s.SetMode( kSemi ) && s.w->GetTriggerMode() == kSemi && s.SetMode( kFullAuto ), "MAC-10: switch_fire_mode / SetTriggerMode accepts Semi and Full-Auto and refuses Burst, 0 and 3 (P15j)" );
+		Check( NextSupported( s.w->TriggerModeDef(), kFullAuto ) == kSemi && NextSupported( s.w->TriggerModeDef(), kSemi ) == kFullAuto, "MAC-10: the T cycle is Full-Auto -> Semi -> Full-Auto (no Burst, P15j)" );
 		Check( Near( s.w->FallbackShootAnimLength( MAC10_SHOOT1 ), 22.0 / 27.0 ) && Near( s.w->FallbackShootAnimLength( MAC10_SHOOT3 ), 22.0 / 27.0 )
 			&& s.w->FallbackShootAnimLength( MAC10_IDLE ) == 0.0f && s.w->FallbackShootAnimLength( MAC10_RELOAD ) == 0.0f && s.w->FallbackShootAnimLength( MAC10_DRAW ) == 0.0f
 			&& s.w->FallbackShootAnimLength( MAC10_SHOOT1_SUPP_STOCK ) == 0.0f && s.w->FallbackShootAnimLength( MAC10_SHOOT3_SUPP_STOCK ) == 0.0f,
@@ -2640,19 +2639,24 @@ void TestMac10Context( void )
 		Check( e.w->m_iClip == 0 && e.shotFrames.size() == 30, "MAC-10 Full-Auto: Fire held to the end fires the 30 rounds and stops (the dry click does not fire)" );
 		Check( e.w->m_accuracy.sustained >= 69.99f && e.w->m_accuracy.sustained <= 72.0f, "MAC-10: 30 rounds held reach the 70 % floor and stay there" );
 	}
-	// no chamber: a reload with rounds left -> 30 (never 31), from empty -> 30, no reload at 30
+	// chambered round (P15j): a reload with rounds left -> 31, from empty -> 30, a reload at 30 loads the chamber round, no reload at 31
 	{
 		Mac10Sim r( 0.01f, 10, 90 );
 		r.Run( 1, IN_RELOAD );
 		Check( r.w->m_fInReload, "MAC-10 reload with rounds missing: the reload starts" );
 		r.Run( 400, 0 );
-		Check( r.w->m_iClip == 30 && r.state.ammo[0] == 70, "MAC-10 reload with 10 left: clip 10 -> 30 (never 31, no chambered round), reserve 90 -> 70" );
+		Check( r.w->m_iClip == 31 && r.state.ammo[0] == 69, "MAC-10 reload with 10 left: clip 10 -> 31 (chambered round, P15j), reserve 90 -> 69" );
 		Mac10Sim e( 0.01f, 0, 90 );
 		e.Run( 1, IN_RELOAD ); e.Run( 400, 0 );
 		Check( e.w->m_iClip == 30 && e.state.ammo[0] == 60, "MAC-10 empty reload: clip 0 -> 30, reserve 90 -> 60" );
 		Mac10Sim f( 0.01f, 30, 90 );
 		f.Run( 1, IN_RELOAD ); f.Run( 50, 0 );
-		Check( !f.w->m_fInReload && f.w->m_iClip == 30, "MAC-10: no reload at 30 (full)" );
+		Check( f.w->m_fInReload, "MAC-10: a reload at 30 starts (P15j: the chamber takes one more)" );
+		f.Run( 400, 0 );
+		Check( f.w->m_iClip == 31 && f.state.ammo[0] == 89, "MAC-10 reload at 30: clip 31, reserve 90 -> 89" );
+		Mac10Sim g( 0.01f, 31, 90 );
+		g.Run( 1, IN_RELOAD ); g.Run( 50, 0 );
+		Check( !g.w->m_fInReload && g.w->m_iClip == 31, "MAC-10: no reload at 31 (full with the chamber)" );
 		Mac10Sim n( 0.01f, 12, 0 );
 		n.Run( 1, IN_RELOAD ); n.Run( 50, 0 );
 		Check( !n.w->m_fInReload && n.w->m_iClip == 12, "MAC-10: no reload without a reserve" );
@@ -2674,6 +2678,153 @@ void TestMac10Context( void )
 	// P14i: the model has no last-shot sequence, the last round plays shoot 3-5 and the idle runs after it
 	LastShotNoSequenceChecks<CMac10WeaponContext>( WEAPON_MAC10, MAC10_SHOOT1, MAC10_SHOOT3, MAC10_IDLE, "MAC-10" );
 	CBaseWeaponContext::ItemInfoArray[WEAPON_MAC10] = saved;
+}
+
+// ---- P15j: Semi + Full-Auto on the AK-47 and the MAC-10, and the MAC-10 chambered round
+
+// one frame of the player-side time base the game runs outside ItemPostFrame (player.cpp / weapon_predicting_context.cpp): the sustained recovery, then the age
+template<class S> void SustFrame( S &s, int buttons )
+{
+	s.Frame( buttons );
+	tf_accuracy::Movement mv;
+	mv.onGround = ( s.state.flags & FL_ONGROUND ) != 0;
+	mv.ducking = ( s.state.flags & FL_DUCKING ) != 0;
+	mv.speed2D = sqrtf( s.state.velocity.x * s.state.velocity.x + s.state.velocity.y * s.state.velocity.y );
+	tf_accuracy::AdvanceSustained( s.w->GetSustained(), s.w->m_accuracy, s.dt, mv );
+	tf_accuracy::AdvanceAge( s.w->m_accuracy, s.dt );
+}
+template<class S> void SustRun( S &s, int frames, int buttons ) { for( int i = 0; i < frames; i++ ) SustFrame( s, buttons ); }
+// one click: the trigger down for one frame, up for the rest of `gapFrames`
+template<class S> void SustClick( S &s, int gapFrames ) { SustFrame( s, IN_ATTACK ); SustRun( s, gapFrames - 1, 0 ); }
+
+template<class S> void SemiModeChecks( int weaponId, float cycle, int clipSize, const char *name )
+{
+	char msg[200];
+	#define SEMI_MSG( text ) ( sprintf_s( msg, sizeof( msg ), "P15j %s: %s", name, text ), msg )
+	const tf_weapon_registry::WeaponEntry *row = tf_weapon_registry::FindById( weaponId );
+	{	// (a) born in Full-Auto, modes 3, the registry row agrees
+		S s( 0.01f, clipSize, 90 );
+		Check( s.w->GetTriggerMode() == kFullAuto && s.w->SupportedTriggerModes() == ( kSemi | kFullAuto ) && s.w->DefaultTriggerMode() == kFullAuto && row
+			&& row->triggerModes.supported == s.w->SupportedTriggerModes() && row->triggerModes.defaultMode == s.w->DefaultTriggerMode() && row->triggerModes.burst.rounds == 0,
+			SEMI_MSG( "born in Full-Auto, modes Semi + Full-Auto, no Burst, the registry row agrees" ));
+		// (b) SetMode
+		Check( s.SetMode( kSemi ) && s.w->GetTriggerMode() == kSemi && s.SetMode( kFullAuto ) && s.w->GetTriggerMode() == kFullAuto, SEMI_MSG( "SetMode accepts Semi and Full-Auto" ));
+		s.SetMode( kSemi );
+		Check( !s.SetMode( kBurst ) && !s.SetMode( 0 ) && !s.SetMode( 3 ) && s.w->GetTriggerMode() == kSemi, SEMI_MSG( "SetMode refuses Burst, 0 and 3 and keeps the mode" ));
+		// (c) the cycle
+		Check( NextSupported( s.w->TriggerModeDef(), kFullAuto ) == kSemi && NextSupported( s.w->TriggerModeDef(), kSemi ) == kFullAuto, SEMI_MSG( "the T cycle is Full-Auto -> Semi -> Full-Auto" ));
+		// (l) the armoury
+		Check( ArmouryMode( s.w->TriggerModeDef() ) == kFullAuto, SEMI_MSG( "an armoury NEW weapon starts in Full-Auto" ));
+		// (k) save / network state
+		s.w->ApplyTriggerModeState( kSemi, false );
+		const bool keptSemi = s.w->GetTriggerMode() == kSemi;
+		s.w->ApplyTriggerModeState( 4, false );
+		Check( keptSemi && s.w->GetTriggerMode() == kFullAuto, SEMI_MSG( "a saved Semi stays Semi; Burst (4) is not supported and becomes the default Full-Auto" ));
+	}
+	{	// (d) switch_fire_mode through TriggerSwitchFrame: idle switches, the other states refuse
+		S s( 0.01f, clipSize, 90 );
+		s.Run( 1, IN_ALT1 ); s.Run( 1, 0 );
+		const bool toSemi = s.w->GetTriggerMode() == kSemi;
+		s.Run( 1, IN_ALT1 ); s.Run( 1, 0 );
+		Check( toSemi && s.w->GetTriggerMode() == kFullAuto, SEMI_MSG( "switch_fire_mode while idle: Full-Auto -> Semi -> Full-Auto" ));
+		S f( 0.01f, clipSize, 90 );
+		f.Run( 1, IN_ATTACK ); f.Run( 1, IN_ALT1 );	// the cycle timer of the shot is still running
+		Check( f.w->GetTriggerMode() == kFullAuto, SEMI_MSG( "switch_fire_mode refused right after a shot (cycle timer)" ));
+		f.Run( 1, IN_ATTACK | IN_ALT1 );
+		Check( f.w->GetTriggerMode() == kFullAuto, SEMI_MSG( "switch_fire_mode refused with Fire held" ));
+		S r( 0.01f, 10, 90 );
+		r.Run( 1, IN_RELOAD ); r.Run( 1, IN_ALT1 );
+		Check( r.w->m_fInReload && r.w->GetTriggerMode() == kFullAuto, SEMI_MSG( "switch_fire_mode refused while reloading" ));
+		S d( 0.01f, clipSize, 90 );
+		d.state.nextAttack = 0.75f;
+		d.Run( 1, IN_ALT1 );
+		Check( d.w->GetTriggerMode() == kFullAuto, SEMI_MSG( "switch_fire_mode refused during the deploy delay" ));
+	}
+	{	// (e) Fire held 1 s in Semi: exactly one round; (g) empty: one dry click
+		S s( 0.01f, clipSize, 90 );
+		s.SetMode( kSemi );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.size() == 1, SEMI_MSG( "Semi, Fire held 1 s -> exactly 1 round" ));
+		s.Run( 1, 0 ); s.Run( 1, IN_ATTACK );
+		Check( s.shotFrames.size() == 2, SEMI_MSG( "Semi: releasing and pressing again fires the next round" ));
+		S e( 0.01f, 0, 0 );
+		e.SetMode( kSemi );
+		e.Run( 100, IN_ATTACK );
+		Check( e.shotFrames.empty() && e.w->m_fTriggerLatched == 1, SEMI_MSG( "Semi, empty clip, Fire held -> no round, one dry click latched until release" ));
+	}
+	{	// (f) fast clicking: never closer than the cycle time
+		S s( 0.01f, clipSize, 90 );
+		s.SetMode( kSemi );
+		for( int i = 0; i < 50; i++ ) { s.Run( 1, IN_ATTACK ); s.Run( 1, 0 ); }
+		Check( s.shotFrames.size() >= 7 && s.shotFrames.size() <= 14 && s.Gaps( cycle ), SEMI_MSG( "Semi, a click every 0.02 s for 1 s: rounds never closer than the cycle time" ));
+	}
+	{	// (h) sustained drop: one drop per click, the same as Full-Auto, no exemption
+		S s( 0.01f, clipSize, 90 );
+		s.SetMode( kSemi );
+		const float drop = s.w->m_flAccuracyDrop;
+		const int fired = weaponId == WEAPON_AK47 ? 10 : 30;	// AK-47: 100 -> 80; MAC-10: 100 -> 70 (the floor)
+		for( int i = 0; i < fired; i++ ) SustClick( s, weaponId == WEAPON_AK47 ? 20 : 10 );	// AK-47 0.2 s apart, MAC-10 0.1 s apart: inside the 0.3 s recovery hold
+		const float want = 100.0f - drop * (float)fired;
+		Check( (int)s.shotFrames.size() == fired && Near( s.w->m_accuracy.sustained, want < 70.0f ? 70.0f : want, 0.5 ), SEMI_MSG( "Semi clicks inside the 0.3 s hold lose accuracy exactly like Full-Auto (one drop per click, floor 70)" ));
+		SustRun( s, 200, 0 );
+		Check( Near( s.w->m_accuracy.sustained, 100.0f, 0.01 ), SEMI_MSG( "then 2 s standing still with no shot: back to 100" ));
+	}
+	{	// (i) slow clicks recover between shots; moving pauses the recovery
+		S s( 0.01f, clipSize, 90 );
+		s.SetMode( kSemi );
+		const float drop = s.w->m_flAccuracyDrop;
+		bool recovered = true;
+		for( int i = 0; i < 4; i++ )
+		{
+			recovered = recovered && Near( s.w->m_accuracy.sustained, 100.0f, 0.01 );	// before the click: fully recovered
+			SustFrame( s, IN_ATTACK );
+			recovered = recovered && Near( s.w->m_accuracy.sustained, 100.0f - drop, 0.01 );	// after the click: one drop
+			SustRun( s, 59, 0 );
+		}
+		Check( recovered, SEMI_MSG( "Semi clicks 0.6 s apart standing: every click starts from 100 (the recovery ran between clicks)" ));
+		S m( 0.01f, clipSize, 90 );
+		m.SetMode( kSemi );
+		m.state.velocity = Vector( 200.0f, 0.0f, 0.0f );
+		for( int i = 0; i < 4; i++ ) SustClick( m, 60 );
+		Check( Near( m.w->m_accuracy.sustained, 100.0f - 4.0f * drop, 0.01 ), SEMI_MSG( "Semi clicks 0.6 s apart while moving (200 u/s): no recovery, the drop accumulates" ));
+	}
+	#undef SEMI_MSG
+}
+
+void TestAK47SemiMode( void ) { SemiModeChecks<AK47Sim>( WEAPON_AK47, AK47_CYCLE_TIME, 30, "AK-47" ); }
+void TestMac10SemiMode( void ) { SemiModeChecks<Mac10Sim>( WEAPON_MAC10, MAC10_CYCLE_TIME, 31, "MAC-10" ); }
+
+void TestMac10ChamberReload( void )
+{
+	{
+		Mac10Sim s( 0.01f, 10, 90 );
+		s.Run( 1, IN_RELOAD ); s.Run( 400, 0 );
+		Check( s.w->m_iClip == 31 && s.state.ammo[0] == 69, "P15j MAC-10 reload: clip 10 -> 31, reserve 90 -> 69" );
+	}
+	{
+		Mac10Sim s( 0.01f, 30, 90 );
+		s.Run( 1, IN_RELOAD ); s.Run( 400, 0 );
+		Check( s.w->m_iClip == 31 && s.state.ammo[0] == 89, "P15j MAC-10 reload: clip 30 -> 31, reserve 90 -> 89" );
+	}
+	{
+		Mac10Sim s( 0.01f, 31, 90 );
+		s.Run( 1, IN_RELOAD ); s.Run( 50, 0 );
+		Check( !s.w->m_fInReload && s.w->m_iClip == 31 && s.state.ammo[0] == 90, "P15j MAC-10 reload: clip 31 -> no reload" );
+	}
+	{
+		Mac10Sim s( 0.01f, 0, 90 );
+		s.Run( 1, IN_RELOAD ); s.Run( 400, 0 );
+		Check( s.w->m_iClip == 30 && s.state.ammo[0] == 60, "P15j MAC-10 reload: clip 0 -> 30 (no chambered round from empty), reserve 90 -> 60" );
+	}
+	{
+		Mac10Sim s( 0.01f, 10, 0 );
+		s.Run( 1, IN_RELOAD ); s.Run( 50, 0 );
+		Check( !s.w->m_fInReload && s.w->m_iClip == 10, "P15j MAC-10 reload: clip 10, no reserve -> no reload" );
+		Mac10Sim t( 0.01f, 10, 1 );
+		t.Run( 1, IN_RELOAD ); t.Run( 400, 0 );
+		Check( t.w->m_iClip == 11 && t.state.ammo[0] == 0, "P15j MAC-10 reload: clip 10, reserve 1 -> 11" );
+	}
+	Check( hud_panels::DisplayClip( 31 ) == 31, "P15j MAC-10: the HUD shows a clip of 31 (three cells)" );
 }
 
 // P14w: the installed v_ model (dev install): the shoot sequences equal the fallback constant within 1 ms. A missing model is reported as SKIP, not a failure.
@@ -2777,6 +2928,9 @@ void TriggerSelfTest_f( void )
 	TestAK47Context();
 	TestAK47ModelLength();
 	TestMac10Context();	// P14w
+	TestAK47SemiMode();	// P15j
+	TestMac10SemiMode();	// P15j
+	TestMac10ChamberReload();	// P15j
 	TestMac10ModelLength();
 	TestNoClash();
 

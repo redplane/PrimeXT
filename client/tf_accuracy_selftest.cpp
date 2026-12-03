@@ -1303,6 +1303,31 @@ static void TestMac10Profile( void )
 }
 
 // P15d: the C4 fires no shot, so the per-shot sustained drop never applies: it is exempt by construction (no profile, no SustainedFor row, the defaults)
+static void TestAK47Mac10ModeCone( void )
+{
+	// P15j: Semi and Full-Auto give the AK-47 and the MAC-10 one cone (Q-J3); the sustained drop is per click in both modes
+	const int ids[2] = { WEAPON_AK47, WEAPON_MAC10 };
+	const Movement tiers[4] = { AIR, RUN, DUCK, STILL };
+	const int shotsList[5] = { 0, 1, 5, 15, 30 };
+	bool modesOk = true, coneOk = true;
+	for( int w = 0; w < 2; w++ )
+	{
+		const Profile *p = GetProfile( ids[w] );
+		modesOk = modesOk && p && ModeForTrigger( *p, 1 ) == FireMode::Primary && ModeForTrigger( *p, 2 ) == FireMode::Secondary;
+		for( int t = 0; p && t < 4; t++ )
+			for( int i = 0; i < 5; i++ )
+			{
+				State st = State(); st.accuracy = 0.0f; st.shots = shotsList[i]; st.age = 0.1f;
+				coneOk = coneOk && Near( NextSpread( *p, FireMode::Primary, st, tiers[t] ), NextSpread( *p, FireMode::Secondary, st, tiers[t] ), 1e-7f );
+			}
+	}
+	Check( modesOk, "P15j AK-47 / MAC-10: ModeForTrigger( Semi ) is Primary, ( Full-Auto ) is Secondary" );
+	Check( coneOk, "P15j AK-47 / MAC-10: Primary and Secondary give the same spread (shots 0, 1, 5, 15, 30; air, moving, ducking, standing): one cone for Semi and Full-Auto" );
+	const Sustained ak = SustainedFor( WEAPON_AK47 ), mac = SustainedFor( WEAPON_MAC10 );
+	Check( Near( ak.drop, 2.0f ) && Near( ak.burstDrop, 2.0f ) && Near( mac.drop, kDefaultAccuracyDrop ) && Near( mac.minAccuracy, kDefaultMinAccuracy ) && Near( mac.stableTime, kDefaultAccuracyStableTime ),
+		"P15j sustained fire: AK-47 drops 2 per round (Semi included), MAC-10 the defaults 1 / 70 / 1.5" );
+}
+
 static void TestC4Sustained( void )
 {
 	const Sustained su = SustainedFor( WEAPON_C4 );
@@ -1745,6 +1770,7 @@ static void AccuracySelfTest_f( void )
 	TestAK47Profile();	// P14v
 	TestMac10Profile();	// P14w
 	TestAK47Sustained();
+	TestAK47Mac10ModeCone();	// P15j
 	TestC4Sustained();	// P15d
 	TestDragunovProfile();
 	TestDragunovSustained();

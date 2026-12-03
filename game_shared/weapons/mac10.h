@@ -1,7 +1,7 @@
 /*
-mac10.h - Tactical Force P14w: the MAC-10 weapon context (CS 1.6 MAC-10 handling; Full-Auto only)
-Primary slot (key 1, position 11), 30 round magazine of .45 ACP (the tf_ammo type the HK USP uses, one shared reserve), no chambered round (open bolt: 30 after every
-reload), no secondary fire, no mode switch. Not suppressed: normal report, dim flash, tracer. It is also the weapon of the armoury's CS item 3 (MAC-10).
+mac10.h - Tactical Force P14w: the MAC-10 weapon context (CS 1.6 MAC-10 handling; Semi and Full-Auto)
+Primary slot (key 1, position 11), 30 round magazine of .45 ACP (the tf_ammo type the HK USP uses, one shared reserve), a chambered round (a tactical reload gives 30 + 1, from empty 30; P15j replaces the P14w open bolt),
+no secondary fire, Semi and Full-Auto (T), born in Full-Auto. Not suppressed: normal report, dim flash, tracer. It is also the weapon of the armoury's CS item 3 (MAC-10).
 Third person: the CS one-handed TMP / MAC-10 hold ("onehanded", the set the pistols use).
 Values: [RGD] ReGameDLL_CS 1f16a7f25c14225931f8df1abc51f68d18ded839 wpn_mac10.cpp / weapons.h / weapontype.h / weapons.cpp
 (cited per value); [human] marks Tactical Force decisions (architecture-design.md of P14w).
@@ -41,12 +41,12 @@ the Free Software Foundation, either version 3 of the License, or
 #define MAC10_DISTANCE		8192.0f	// [RGD] wpn_mac10.cpp:125 (penetration 1 is not modelled)
 #define MAC10_IDLE_AFTER_SHOT	2.0f	// [RGD] wpn_mac10.cpp:144
 #define MAC10_IDLE_TIME		20.0f	// [RGD] wpn_mac10.cpp:190
-#define MAC10_CHAMBER		false	// [human] Q7: open bolt, a reload gives 30 whatever is left (P11f flag off)
+#define MAC10_CHAMBER		true	// [human] 2026-12-03 (P15j): 30 + 1 after a reload with a round left, 30 from empty (P11f); replaces P14w Q7
 #define MAC10_EJECTS_SHELLS	true
 #define MAC10_TRACER		true
-#define MAC10_TRIGGER_MODES	tf_trigger::kFullAutoOnly	// [human] Full-Auto only, switch_fire_mode does nothing
+#define MAC10_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// [human] 2026-12-03 (P15j): Semi and Full-Auto, born in Full-Auto
 #define MAC10_SHOOT_ANIM_TIME	tf_shoot_anim::FrameLength( 23, 27.0f )	// shoot x3: 23 frames at 27 fps = 22 / 27 = 0.815 s; used only when the model cannot be read
-static_assert( tf_trigger::IsValidDef( MAC10_TRIGGER_MODES ), "P14w: the MAC-10 mode table is valid" );
+static_assert( tf_trigger::IsValidDef( MAC10_TRIGGER_MODES ), "P15j: the MAC-10 mode table is valid" );
 
 // Sequence order of the v_ model (12 sequences: the normal-sling set 0-5, then the suppressor-stock set 6-11 that is never played)
 enum mac10_e
@@ -88,7 +88,7 @@ public:
 	bool Deploy() override;
 	const char *PlayerWeaponModel() const override { return MAC10_P_MODEL; }
 	void PrimaryAttack() override;
-	void SecondaryAttack() override {}	// none; Full-Auto only
+	void SecondaryAttack() override {}	// none
 	void Reload() override;
 	void WeaponIdle() override;
 	float FallbackShootAnimLength( int iAnim ) const override;

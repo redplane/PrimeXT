@@ -1,5 +1,5 @@
 /*
-mac10.cpp - Tactical Force P14w: the MAC-10 weapon context (CS 1.6 MAC-10 handling; Full-Auto only)
+mac10.cpp - Tactical Force P14w: the MAC-10 weapon context (CS 1.6 MAC-10 handling; Semi and Full-Auto)
 Every value is cited as [RGD] = ReGameDLL_CS 1f16a7f25c14225931f8df1abc51f68d18ded839 file:line.
 
 This program is free software: you can redistribute it and/or modify
@@ -59,7 +59,7 @@ int CMac10WeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->iMaxAmmo1 = ammo ? ammo->maxCarry : -1;	// the carry limit belongs to the ammo type, not the weapon
 	p->pszAmmo2 = NULL;
 	p->iMaxAmmo2 = -1;
-	p->iMaxClip = MAC10_MAX_CLIP;	// 30; no chambered round: 30 after every reload
+	p->iMaxClip = MAC10_MAX_CLIP;	// 30; the chambered round makes it 31 after a tactical reload (P15j)
 	p->iSlot = 0;		// Primary slot, key 1
 	p->iPosition = 11;	// the lowest free primary position: 0 dev primary, 1 AWP, 2 M3, 3 FAMAS, 4 AUG, 5 AR-10, 6 MP7, 7 P90, 8 Dragunov, 9 XM1014, 10 MAC-10
 	p->iFlags = ITEM_FLAG_SELECTONEMPTY;
@@ -124,7 +124,7 @@ void CMac10WeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );
+	const float flSpread = ConsumeShotSpread( tf_accuracy::ModeForTrigger( *AccuracyProfile(), GetTriggerMode()));
 	// damage 29, range modifier 0.82, distance 8192, one hit (no wall penetration). [RGD] weapons.h:1447-1448, wpn_mac10.cpp:125
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, MAC10_DISTANCE, flSpread, BULLET_PLAYER_45ACP_MAC10, seed );
 	NoteShotResult( vecDir );
@@ -163,7 +163,7 @@ float CMac10WeaponContext::FallbackShootAnimLength( int iAnim ) const
 
 void CMac10WeaponContext::Reload()
 {
-	// No chamber: a reload always gives 30 (never 30 + 1). The model's reload (3.097 s) is shorter than the CS 3.15 s: the weapon idles for the rest
+	// Chambered round (P15j, P11f): a reload with a round left gives 30 + 1, from empty 30. The model's reload (3.097 s) is shorter than the CS 3.15 s: the weapon idles for the rest
 	DefaultReload( MAC10_MAX_CLIP, MAC10_RELOAD, MAC10_RELOAD_TIME );
 }
 
