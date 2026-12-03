@@ -18,10 +18,13 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_speed.h"
 #include "tf_round_rules.h"
 #include "tf_bomb_notify.h"
+#include "tf_mission_result.h"
+#include "tf_teams.h"
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
 #include <vector>
+#include <limits>
 
 using namespace tf_bomb_rules;
 
@@ -513,6 +516,69 @@ void TestNotifyTga()
 	Check( !TgaToRgba( bl, sizeof( bl ), w, h, out, 15 ) && !TgaToRgba( nullptr, 40, w, h, out, sizeof( out )) && !TgaToRgba( bl, sizeof( bl ), w, h, nullptr, 16 ), "notify tga: a small or missing buffer is refused" );
 	memcpy( bad, bl, sizeof( bl )); bad[12] = 0;
 	Check( !TgaToRgba( bad, sizeof( bad ), w, h, out, sizeof( out )), "notify tga: a zero width is refused" );
+// P15h: who sees which image (design M5): winners success, losers failed, nobody on a draw / no decision / no team
+void TestMissionResultFor()
+{
+	using namespace tf_mission_result;
+	Check( ResultFor( 1, 1 ) == Result::Success, "mission: Rebel, Rebel wins -> success" );
+	Check( ResultFor( 1, 2 ) == Result::Failed, "mission: Rebel, Special Force wins -> failed" );
+	Check( ResultFor( 2, 2 ) == Result::Success, "mission: Special Force, Special Force wins -> success" );
+	Check( ResultFor( 2, 1 ) == Result::Failed, "mission: Special Force, Rebel wins -> failed" );
+	Check( ResultFor( 0, 1 ) == Result::None && ResultFor( 0, 2 ) == Result::None, "mission: unassigned -> none" );
+	Check( ResultFor( 1, 3 ) == Result::None && ResultFor( 2, 3 ) == Result::None, "mission: a draw -> none" );
+	Check( ResultFor( 1, 0 ) == Result::None && ResultFor( 2, 0 ) == Result::None, "mission: no winner -> none" );
+	Check( ResultFor( 3, 1 ) == Result::None && ResultFor( -1, 2 ) == Result::None && ResultFor( 1, 200 ) == Result::None, "mission: out of range -> none" );
+	Check(( (int)Result::Success ) == 1 && ( (int)Result::Failed ) == 2 && ( (int)Result::None ) == 0, "mission: wire values 0 / 1 / 2" );
+}
+
+void TestMissionVisible()
+{
+	using namespace tf_mission_result;
+	Check( kHoldSeconds == 5.0f, "mission: hold 5 s (the plugin's MMCL_DrawTGA hold)" );
+	Check( Visible( 0.0f ) && Visible( 4.99f ), "mission: visible at 0 and 4.99 s" );
+	Check( !Visible( 5.0f ) && !Visible( 6.0f ) && !Visible( 1000.0f ), "mission: hidden at 5.0 s and later" );
+	Check( !Visible( -0.01f ) && !Visible( -100.0f ), "mission: hidden for a negative time (a clock jump)" );
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	Check( !Visible( nan ), "mission: hidden for NaN" );
+}
+
+void TestMissionPlacement()
+{
+	using namespace tf_mission_result;
+	const int sizes[][2] = { { 1600, 900 }, { 1920, 1080 }, { 1024, 768 }, { 640, 480 }, { 2560, 1440 } };
+	bool centred = true, inside = true, ratio = true, clear = true;
+	for( const auto &s : sizes )
+	{
+		const Rect r = Place( s[0], s[1] );
+		centred = centred && r.x * 2 + r.w == s[0];
+		inside = inside && r.x >= 0 && r.y >= 0 && r.x + r.w <= s[0] && r.y + r.h <= s[1];
+		ratio = ratio && r.w == r.h * 2;
+		// the notification of P15g sits in the top band, the round clock in the bottom band
+		clear = clear && r.y >= s[1] / 10 && r.y + r.h <= s[1] - s[1] / 5;
+		gEngfuncs.Con_Printf( "  %dx%d -> x=%d y=%d w=%d h=%d\n", s[0], s[1], r.x, r.y, r.w, r.h );
+	}
+	Check( centred, "mission: centred horizontally to the pixel at 5 sizes" );
+	Check( inside, "mission: inside the screen at 5 sizes" );
+	Check( ratio, "mission: 2:1 integer size at 5 sizes" );
+	Check( clear, "mission: clear of the top (notification) and bottom (clock) bands at 5 sizes" );
+	const Rect a = Place( 1920, 1080 );
+	Check( a.w == kCanvasW && a.h == kCanvasH, "mission: 1080 high is the 512 x 256 canvas 1:1" );
+	const Rect z = Place( 0, 0 );
+	Check( z.w >= 2 && z.h >= 1, "mission: a zero screen does not divide or go negative" );
+}
+
+// P15h: the scoreboard rows (CHudScoreboard::Draw): bomb defuse always shows both teams, classic only a team with a player
+void TestScoreboardTeamRows()
+{
+	using tf_teams::ShowTeamRow;
+	Check( ShowTeamRow( true, "Rebel", 0 ) && ShowTeamRow( true, "Special Force", 0 ), "scoreboard: bomb defuse shows an empty Rebel and an empty Special Force row" );
+	Check( ShowTeamRow( true, "rebel", 0 ) && ShowTeamRow( true, "SPECIAL FORCE", 0 ), "scoreboard: the team name match ignores the case" );
+	Check( ShowTeamRow( true, "Rebel", 3 ) && ShowTeamRow( true, "Special Force", 1 ), "scoreboard: bomb defuse shows a populated row" );
+	Check( !ShowTeamRow( true, "Spectators", 0 ) && !ShowTeamRow( true, "", 0 ) && !ShowTeamRow( true, nullptr, 0 ), "scoreboard: bomb defuse hides an unknown empty team" );
+	Check( ShowTeamRow( true, "Blue", 2 ), "scoreboard: bomb defuse shows an unknown team that has a player" );
+	Check( !ShowTeamRow( false, "Rebel", 0 ) && !ShowTeamRow( false, "Special Force", 0 ), "scoreboard: classic hides an empty row (unchanged)" );
+	Check( ShowTeamRow( false, "Rebel", 1 ) && ShowTeamRow( false, "red", 4 ), "scoreboard: classic shows a row with a player" );
+	Check( !ShowTeamRow( false, "red", -1 ) && !ShowTeamRow( true, "red", -1 ), "scoreboard: a negative player count shows nothing" );
 }
 
 void TestBombSelfTest_f( void )
@@ -531,6 +597,10 @@ void TestBombSelfTest_f( void )
 	TestRoundSettings();
 	TestLateJoin();
 	TestPickC4Carrier();
+	TestMissionResultFor();
+	TestMissionVisible();
+	TestMissionPlacement();
+	TestScoreboardTeamRows();
 	TestRadarBombFlagsRebel();
 	TestRadarBombFlagsSpecialForce();
 	TestRadarOrder();

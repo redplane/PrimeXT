@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <math.h>
 #include <string.h>
 #include "tf_round_rules.h"
+#include "tf_mission_result.h"
 
 extern DLL_GLOBAL BOOL g_fGameOver;
 extern void respawn( CBaseEntity *pClient, BOOL fCopyCorpse );
@@ -367,7 +368,7 @@ private:
 #ifdef TF_DEV_TESTS
 	// tf_dev_round_when <round> <freeze|live|ended> <seconds> <host|server> "<command>": a scripted run's steps, done in the order given, each <seconds> into the freeze / the
 	// live part / the end of the given round (the round counts from 1; a step whose phase has gone by is dropped). "host" sends the command to player 1's client, "server" runs it.
-	struct DevStep { int round; Phase phase; float delay; bool toHost; char cmd[96]; };
+	struct DevStep { int round; Phase phase; float delay; int target; char cmd[96]; };	// target: 0 server, 1 player 1 (host), 2 player 2 (P15h)
 	DevStep m_steps[64] = {};
 	int m_nSteps = 0, m_stepHead = 0;
 	float m_endStart = 0.0f, m_freezeStart = 0.0f;
@@ -388,9 +389,9 @@ private:
 			if( gpGlobals->time < ( s.phase == Phase::Ended ? m_endStart : ( s.phase == Phase::Freeze ? m_freezeStart : m_liveStart )) + s.delay )
 				break;
 			m_stepHead++;
-			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( 1 );
-			ALERT( at_console, "TFROUND dev step round=%d %s +%.1f %s: %s t=%.1f\n", s.round, s.phase == Phase::Ended ? "ended" : ( s.phase == Phase::Freeze ? "freeze" : "live" ), s.delay, s.toHost ? "host" : "server", s.cmd, gpGlobals->time );
-			if( s.toHost )
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( s.target == 2 ? 2 : 1 );
+			ALERT( at_console, "TFROUND dev step round=%d %s +%.1f %s: %s t=%.1f\n", s.round, s.phase == Phase::Ended ? "ended" : ( s.phase == Phase::Freeze ? "freeze" : "live" ), s.delay, s.target == 2 ? "p2" : ( s.target ? "host" : "server" ), s.cmd, gpGlobals->time );
+			if( s.target )
 			{
 				if( p && p->IsPlayer())
 					g_engfuncs.pfnClientCommand( p->edict(), UTIL_VarArgs( "%s\n", s.cmd ));
@@ -401,7 +402,7 @@ private:
 	}
 
 public:
-	bool DevAddStep( int round, Phase phase, float delay, bool toHost, const char *cmd )
+	bool DevAddStep( int round, Phase phase, float delay, int target, const char *cmd )
 	{
 		if( m_nSteps >= 64 || !cmd )
 			return false;
@@ -409,7 +410,7 @@ public:
 		s.round = round;
 		s.phase = phase;
 		s.delay = delay;
-		s.toHost = toHost;
+		s.target = target;
 		strncpy( s.cmd, cmd, sizeof( s.cmd ) - 1 );
 		s.cmd[sizeof( s.cmd ) - 1] = 0;
 		return true;
@@ -489,6 +490,7 @@ private:
 			if( tf_round_rules::MatchOver( m_round, tf_round_rules::ClampMaxRounds( mp_maxrounds_cvar.value )))
 			{
 				m_matchOver = true;
+				SendMission( nullptr, tf_mission_result::Result::None );	// P15h
 				ALERT( at_console, "TFROUND match end rounds=%d score=%d-%d\n", m_round, m_wins[(int)Team::Rebel], m_wins[(int)Team::SpecialForce] );
 				if( g_pGameRules )
 					g_pGameRules->EndMultiplayerGame();
@@ -506,6 +508,7 @@ private:
 		m_phase = Phase::Idle;
 		g_roundFrozen = false;
 		ALERT( at_console, "TFROUND idle (no player on a team)\n" );
+		SendMission( nullptr, tf_mission_result::Result::None );	// P15h: the image goes
 		SendRound( nullptr );
 	}
 
@@ -517,6 +520,7 @@ private:
 		m_liveStart = gpGlobals->time;
 		m_liveEnd = m_liveStart + tf_round_rules::ClampRoundTime( mp_roundtime_cvar.value ) * 60.0f;
 		ALERT( at_console, "TFROUND live round=%d clock=%.0f t=%.1f\n", m_round, m_liveEnd - m_liveStart, gpGlobals->time );
+		SendMission( nullptr, tf_mission_result::Result::None );	// P15h: the plugin's Round_Start: the image of the last round goes
 		SendRound( nullptr );
 	}
 
@@ -552,24 +556,7 @@ private:
 		}
 	}
 
-	static const char *ResultText( Winner w, tf_round_rules::Why why )
-	{
-		using tf_round_rules::Why;
-		if( w == Winner::Draw )
-			return "Round draw";
-		switch( why )
-		{
-		case Why::TargetBombed: return "Target bombed: Rebels win";
-		case Why::BombDefused: return "Bomb defused: Special Force wins";
-		case Why::SfEliminated: return "Special Force eliminated: Rebels win";
-		case Why::RebelsEliminated: return "Rebels eliminated: Special Force wins";
-		case Why::TargetSaved: return "Target saved: Special Force wins";
-		default: return w == Winner::Rebel ? "Rebels win" : "Special Force wins";
-		}
-	}
-
-	// R2: one place for the end of a round. The line it shows for a win is the stand-in of the P15h mission-result image (that task
-	// replaces it by the image through OnRoundEnded); a draw shows "Round draw" (the human's text).
+	// R2: one place for the end of a round. A win or a loss shows the P15h mission-result image (OnRoundEnded); a draw shows "Round draw" (the human's text, no image).
 	void EndRound( const tf_round_rules::Decision &d, const char *whyName )
 	{
 		m_phase = Phase::Ended;
@@ -580,7 +567,8 @@ private:
 			m_wins[(int)Team::Rebel]++;
 		else if( d.winner == Winner::SpecialForce )
 			m_wins[(int)Team::SpecialForce]++;
-		UTIL_ClientPrintAll( HUD_PRINTCENTER, ResultText( d.winner, d.why ));
+		if( d.winner == Winner::Draw )
+			UTIL_ClientPrintAll( HUD_PRINTCENTER, "Round draw" );
 		if( m_bombState == tf_bomb::StatePlanted )
 		{
 			m_bombState = tf_bomb::StateNone;		// the icon of P15g goes away with the round
@@ -595,8 +583,33 @@ private:
 		OnRoundEnded( d );
 	}
 
-	// the hook of P15h (the mission-result image): who won and why. The clients also get the winner in TFRound.
-	void OnRoundEnded( const tf_round_rules::Decision &d ) {}
+	// P15h M1: the mission-result image, decided per player as the human's TFM_MissionMessage plugin did: the winning team sees success, the losing team failed (dead
+	// players included: the team decides, not the life), a player on no team nothing, bots nothing. A draw shows no image (the plugin's ROUND_DRAW file does not exist).
+	void SendMission( CBasePlayer *to, tf_mission_result::Result r )
+	{
+		MESSAGE_BEGIN( to ? MSG_ONE : MSG_ALL, gmsgTFMission, NULL, to ? to->edict() : NULL );
+			WRITE_BYTE( (int)r );
+		MESSAGE_END();
+	}
+
+	void OnRoundEnded( const tf_round_rules::Decision &d )
+	{
+		if( d.winner != Winner::Rebel && d.winner != Winner::SpecialForce )
+			return;
+		int success = 0, failed = 0;
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !p || !p->IsPlayer() || ( p->pev->flags & FL_FAKECLIENT ))
+				continue;
+			const tf_mission_result::Result r = tf_mission_result::ResultFor( (int)p->m_tfTeam, (int)d.winner );
+			if( r == tf_mission_result::Result::None )
+				continue;
+			SendMission( p, r );
+			( r == tf_mission_result::Result::Success ? success : failed )++;
+		}
+		ALERT( at_console, "TFMISSION round=%d winner=%s success=%d failed=%d\n", m_round, tf_round_rules::WinnerName( d.winner ), success, failed );
+	}
 
 	void SendRound( CBasePlayer *to )
 	{
@@ -889,11 +902,11 @@ static void Cmd_RoundWhen_f( void )
 	CBombDefuseMode *m = CBombDefuseMode::Active();
 	if( !m || CMD_ARGC() < 6 )
 	{
-		ALERT( at_console, "usage: tf_dev_round_when <round> <freeze|live|ended> <seconds> <host|server> <command> (bomb defuse only)\n" );
+		ALERT( at_console, "usage: tf_dev_round_when <round> <freeze|live|ended> <seconds> <host|p2|server> <command> (bomb defuse only)\n" );
 		return;
 	}
 	const char *ph = CMD_ARGV( 2 );
-	m->DevAddStep( atoi( CMD_ARGV( 1 )), FStrEq( ph, "ended" ) ? tf_round_rules::Phase::Ended : ( FStrEq( ph, "freeze" ) ? tf_round_rules::Phase::Freeze : tf_round_rules::Phase::Live ), (float)atof( CMD_ARGV( 3 )), FStrEq( CMD_ARGV( 4 ), "host" ), CMD_ARGV( 5 ));
+	m->DevAddStep( atoi( CMD_ARGV( 1 )), FStrEq( ph, "ended" ) ? tf_round_rules::Phase::Ended : ( FStrEq( ph, "freeze" ) ? tf_round_rules::Phase::Freeze : tf_round_rules::Phase::Live ), (float)atof( CMD_ARGV( 3 )), FStrEq( CMD_ARGV( 4 ), "p2" ) ? 2 : ( FStrEq( CMD_ARGV( 4 ), "host" ) ? 1 : 0 ), CMD_ARGV( 5 ));
 }
 
 static void Cmd_RoundTime_f( void )

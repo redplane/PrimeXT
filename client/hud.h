@@ -437,6 +437,26 @@ public:
 //
 //-----------------------------------------------------
 //
+// Tactical Force P15h: the mission-result image at the end of a bomb-defuse round (hud_mission_result.cpp)
+class CHudMissionResult: public CHudBase
+{
+public:
+	int Init( void );
+	int VidInit( void );
+	int Draw( float flTime );
+	int MsgFunc_TFMission( const char *pszName, int iSize, void *pbuf );
+	void Show( int result );	// 0 clears; 1 success, 2 failed (also the test build's tf_dev_mission)
+private:
+	TextureHandle m_tex[3];	// [1] mission_success, [2] mission_failed
+	bool m_missingLogged[3];
+	int m_result;
+	double m_shownAt;
+	bool m_shotPending;
+};
+
+//
+//-----------------------------------------------------
+//
 // Tactical Force P14e: "TEST BUILD" tag, test build only (hud_test_build_tag.cpp)
 #ifdef TF_DEV_TESTS
 class CHudTestBuildTag: public CHudBase
@@ -662,6 +682,7 @@ public:
 	CHudProgressBar	m_ProgressBar;	// P15e
 	CHudRoundClock	m_RoundClock;	// P15f
 	CHudBombNotify	m_BombNotify;	// P15g
+	CHudMissionResult	m_MissionResult;	// P15h
 #ifdef TF_DEV_TESTS
 	CHudTestBuildTag	m_TestBuildTag;	// P14e
 #endif
