@@ -1,8 +1,8 @@
 /*
 hud_round_clock.cpp - Tactical Force P15f: the round clock (bottom centre) and the TFRound message of the bomb-defuse rounds
 TFRound (byte phase, short seconds left in the phase, byte round number, byte winner, byte Rebel wins, byte Special Force wins) is kept in gHUD for the
-scoreboard (the team wins) and for this clock. The clock counts down locally between messages (the server resends on every phase change). It shows the
-round time while the round is live, the freeze time during the freeze, and hides while a bomb is planted (CS hides the clock then) and between rounds.
+scoreboard (the team wins) and for this clock. The clock counts down locally between messages (the server resends on every phase change). P15j: it is a gradient frame like HP / AMMO (mm:ss); it shows the round time while the round is live, the freeze time during the freeze,
+the bomb's remaining time while a bomb is planted (human 2026-12-03), and hides between rounds.
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -14,14 +14,20 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "parsemsg.h"
 #include "tf_round_rules.h"
+#include "hud_panels.h"
+#include "r_efx.h"
 #include <math.h>
 #include <string.h>
 
 DECLARE_MESSAGE( m_RoundClock, TFRound )
+DECLARE_MESSAGE( m_RoundClock, TFMapReset )
+
+bool g_tfKillTempEnts = false;	// P15j: HUD_TempEntUpdate (entity.cpp) ends every temporary entity on its next frame
 
 int CHudRoundClock::Init( void )
 {
 	HOOK_MESSAGE( TFRound );
+	HOOK_MESSAGE( TFMapReset );
 	m_iFlags |= HUD_ACTIVE;
 	gHUD.AddHudElem( this );
 	return 1;
@@ -53,55 +59,61 @@ int CHudRoundClock::MsgFunc_TFRound( const char *pszName, int iSize, void *pbuf 
 	return 1;
 }
 
+#ifdef TF_DEV_TESTS
+bool HUD_BombNotifyDev( float &elapsed, float &timer );	// hud_bomb_notify.cpp: the tf_dev_bomb_notify override (screenshots)
+#endif
+
+// P15j: the round restart cleaned the map: every decal that is not a map decal goes (R_DecalRemoveAll( 0 ) removes all non-permanent decals), temporary entities end
+int CHudRoundClock::MsgFunc_TFMapReset( const char *pszName, int iSize, void *pbuf )
+{
+	BEGIN_READ( pszName, pbuf, iSize );
+	END_READ();
+	gEngfuncs.pEfxAPI->R_DecalRemoveAll( 0 );
+	g_tfKillTempEnts = true;
+	gEngfuncs.Con_DPrintf( "TFMAPRESET client decals and temporary entities cleared\n" );
+	return 1;
+}
+
 int CHudRoundClock::Draw( float flTime )
 {
 	if( gHUD.m_tfMode != 1 || gHUD.m_iHideHUDDisplay & HIDEHUD_ALL )
 		return 1;
 	const int phase = gHUD.m_tfRoundPhase;
-	if( phase != (int)tf_round_rules::Phase::Live && phase != (int)tf_round_rules::Phase::Freeze )
-		return 1;	// idle or between rounds: no clock
-	if( gHUD.m_tfBombState == 1 )
-		return 1;	// a planted bomb stops the round clock (CS hides it)
+	const double now = gEngfuncs.GetClientTime();
 
-	const float left = (float)( gHUD.m_tfRoundEndAt - gEngfuncs.GetClientTime());
+	// P15j (human 2026-12-03): a planted bomb shows its own remaining time in the frame, for both teams (display only: the bomb timer decides the round)
+	bool planted = gHUD.m_tfBombState == 1;
+	float bombLeft = 0.0f;
+	if( planted )
+		bombLeft = tf_round_rules::BombRemaining( (float)gHUD.m_tfBombTimer, gHUD.m_tfBombElapsed + (float)( now - gHUD.m_tfBombStamp ));
+#ifdef TF_DEV_TESTS
+	{
+		float el = 0.0f, tm = 0.0f;
+		if( HUD_BombNotifyDev( el, tm ))
+		{
+			planted = true;
+			bombLeft = tf_round_rules::BombRemaining( tm, el );
+		}
+	}
+#endif
+	if( !planted && tf_round_rules::ClockFor( phase, gHUD.m_tfBombState ) == tf_round_rules::ClockKind::Hidden )
+		return 1;	// idle or between rounds: no clock
+
+	const float phaseLeft = (float)( gHUD.m_tfRoundEndAt - now );
+	const float left = tf_round_rules::ClockSeconds( phaseLeft, planted, bombLeft );
 	char text[16];
-	if( !tf_round_rules::FormatClock( left, text, sizeof( text )))
+	if( !tf_round_rules::FormatClockPadded( left, text, sizeof( text )))
 		return 1;
 
 	int r = gHUD.m_color.r, g = gHUD.m_color.g, b = gHUD.m_color.b;
-	if( phase == (int)tf_round_rules::Phase::Live && left <= 10.0f )
+	if( ( planted || phase == (int)tf_round_rules::Phase::Live ) && left <= 10.0f )
 	{
 		r = 255; g = 70; b = 50;	// the last ten seconds
 	}
-	else if( phase == (int)tf_round_rules::Phase::Freeze )
+	else if( !planted && phase == (int)tf_round_rules::Phase::Freeze )
 	{
 		r = 150; g = 185; b = 235;
 	}
-
-	// the digits of the HUD number font; the colon is two squares (no colon sprite)
-	const int digitW = gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).right - gHUD.GetSpriteRect( gHUD.m_HUD_number_0 ).left;
-	const int digitH = gHUD.m_iFontHeight;
-	const int colonW = digitW / 2;
-	const int n = (int)strlen( text );
-	const int width = ( n - 1 ) * digitW + colonW;
-	const int pad = digitH / 4;
-	int x = ( ScreenWidth - width ) / 2;
-	const int y = ScreenHeight - digitH - digitH / 2 - pad;
-	FillRGBA( x - pad * 2, y - pad, width + pad * 4, digitH + pad * 2, 0, 0, 0, 110 );
-	for( int i = 0; i < n; i++ )
-	{
-		if( text[i] == ':' )
-		{
-			const int dot = digitH / 8 < 2 ? 2 : digitH / 8;
-			FillRGBA( x + ( colonW - dot ) / 2, y + digitH * 3 / 10, dot, dot, r, g, b, 255 );
-			FillRGBA( x + ( colonW - dot ) / 2, y + digitH * 6 / 10, dot, dot, r, g, b, 255 );
-			x += colonW;
-		}
-		else
-		{
-			gHUD.DrawHudNumber( x, y, DHN_DRAWZERO, text[i] - '0', r, g, b );
-			x += digitW;
-		}
-	}
+	HUD_DrawClockPanel( text, r, g, b );
 	return 1;
 }

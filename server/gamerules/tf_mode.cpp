@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_bomb.h"
 #include "tf_bomb_vis.h"
 #include "entities/tf_planted_c4.h"
+#include "tf_map_reset.h"
 #include "entities/armoury_entity.h"
 #include <math.h>
 #include <string.h>
@@ -111,6 +112,7 @@ public:
 	// P15e (design 3.1 S5): the bomb sites of the map
 	void OnLevelStart() override
 	{
+		tf_map_reset::Seal();	// P15j: the entities the round restart puts back
 		int brush = 0, point = 0;
 		CBaseEntity *e = nullptr;
 		while(( e = UTIL_FindEntityByClassname( e, "func_bomb_target" )) != nullptr )
@@ -148,7 +150,7 @@ public:
 		m_bombState = tf_bomb::StateDefused;
 		m_bombDefused = true;
 		tf_bomb::SendState( nullptr, m_bombState );
-		UTIL_ClientPrintAll( HUD_PRINTCENTER, "The bomb has been defused!" );
+		// P15j (human): no round-end text; the mission-result image says who won
 		ALERT( at_console, "TFMODE bomb defused defuser=%d\n", defuser ? defuser->entindex() : 0 );
 	}
 
@@ -666,6 +668,14 @@ private:
 			bodies++;
 		}
 		tf_bomb_vis::Reset();
+
+		// P15j: Counter-Strike CleanUpMap: breakables, doors, trains and buttons back at their start, gibs and grenades gone, decals and temporary entities cleared on the clients
+		const tf_map_reset::Result mr = tf_map_reset::RestoreAll();
+		int breakableTotal = 0;
+		const int breakableLive = tf_map_reset::CountLive( breakableTotal, "func_breakable" );
+		MESSAGE_BEGIN( MSG_ALL, gmsgTFMapReset );
+		MESSAGE_END();
+		ALERT( at_console, "TFMAPRESET records=%d restored=%d skipped=%d debris=%d breakables=%d/%d\n", mr.records, mr.restored, mr.skipped, mr.debris, breakableLive, breakableTotal );
 	}
 
 	// the C4 is taken from whoever still carries it (the next carrier is drawn again)
@@ -889,6 +899,14 @@ bool RoundFrozen( void )
 }
 
 #ifdef TF_DEV_TESTS
+// tf_dev_breakables: logs the intact func_breakable count (P15j evidence: before, after the explosion, after the restart)
+static void Cmd_Breakables_f( void )
+{
+	int total = 0;
+	const int live = tf_map_reset::CountLive( total, "func_breakable" );
+	ALERT( at_console, "TFMAPRESET count func_breakable=%d/%d t=%.1f\n", live, total, gpGlobals->time );
+}
+
 static void Cmd_RoundRestart_f( void )
 {
 	if( CBombDefuseMode *m = CBombDefuseMode::Active())
@@ -991,6 +1009,7 @@ void RegisterCvars( void )
 	CVAR_REGISTER( &mp_round_restart_delay_cvar );
 #ifdef TF_DEV_TESTS
 	g_engfuncs.pfnAddServerCommand( "tf_dev_round_restart", Cmd_RoundRestart_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_breakables", Cmd_Breakables_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_round_time", Cmd_RoundTime_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_kill", Cmd_DevKill_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_round", Cmd_TestRound_f );

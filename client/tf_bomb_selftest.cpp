@@ -20,6 +20,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_bomb_notify.h"
 #include "tf_mission_result.h"
 #include "tf_teams.h"
+#include "tf_map_reset_rules.h"
+#include "hud_panels.h"
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
@@ -583,6 +585,92 @@ void TestScoreboardTeamRows()
 	Check( !ShowTeamRow( false, "red", -1 ) && !ShowTeamRow( true, "red", -1 ), "scoreboard: a negative player count shows nothing" );
 }
 
+
+// ---- P15j ----
+void TestClockPadded()
+{
+	using namespace tf_round_rules;
+	char buf[16];
+	Check( FormatClockPadded( 5.0f, buf, sizeof( buf )) == 5 && !strcmp( buf, "00:05" ), "clock frame: 0:05 shows 00:05" );
+	Check( FormatClockPadded( 150.0f, buf, sizeof( buf )) == 5 && !strcmp( buf, "02:30" ), "clock frame: 2:30 shows 02:30" );
+	Check( FormatClockPadded( 600.0f, buf, sizeof( buf )) == 5 && !strcmp( buf, "10:00" ), "clock frame: 10:00 shows 10:00" );
+	Check( FormatClockPadded( 149.2f, buf, sizeof( buf )) == 5 && !strcmp( buf, "02:30" ), "clock frame: the seconds round up (149.2 -> 02:30)" );
+	Check( FormatClockPadded( 0.0f, buf, sizeof( buf )) == 5 && !strcmp( buf, "00:00" ) && FormatClockPadded( -4.0f, buf, sizeof( buf )) == 5 && !strcmp( buf, "00:00" )
+		&& FormatClockPadded( nanf( "" ), buf, sizeof( buf )) == 5 && !strcmp( buf, "00:00" ), "clock frame: zero, negative and NaN show 00:00" );
+	Check( FormatClockPadded( 1e9f, buf, sizeof( buf )) == 5 && !strcmp( buf, "99:59" ), "clock frame: capped at 99:59" );
+	Check( FormatClockPadded( 5.0f, buf, 5 ) == 0 && FormatClockPadded( 5.0f, nullptr, 16 ) == 0, "clock frame: a buffer that is too small or missing gives 0" );
+}
+
+void TestClockBombTime()
+{
+	using namespace tf_round_rules;
+	const int P = (int)Phase::Live;
+	Check( ClockFor( P, 0 ) == ClockKind::Round && ClockFor( (int)Phase::Freeze, 0 ) == ClockKind::Freeze, "clock kind: no bomb shows the round time (live) / freeze time" );
+	Check( ClockFor( P, 1 ) == ClockKind::Bomb && ClockFor( (int)Phase::Freeze, 1 ) == ClockKind::Bomb, "clock kind: a planted bomb switches the frame to the bomb time" );
+	Check( ClockFor( P, 2 ) == ClockKind::Round && ClockFor( P, 3 ) == ClockKind::Round, "clock kind: defused / exploded in a live phase falls back to the round rules (the server ends the round)" );
+	Check( ClockFor( (int)Phase::Ended, 2 ) == ClockKind::Hidden && ClockFor( (int)Phase::Ended, 3 ) == ClockKind::Hidden && ClockFor( (int)Phase::Ended, 0 ) == ClockKind::Hidden, "clock kind: defuse, explosion and round end hide the frame (Ended)" );
+	Check( ClockFor( (int)Phase::Idle, 0 ) == ClockKind::Hidden, "clock kind: idle hides the frame" );
+	Check( Near( ClockSeconds( 100.0f, false, 40.0f ), 100.0f ) && Near( ClockSeconds( 100.0f, true, 40.0f ), 40.0f ), "clock seconds: the bomb time replaces the round time at the plant" );
+	Check( Near( BombRemaining( 45.0f, 0.0f ), 45.0f ) && Near( BombRemaining( 45.0f, 12.5f ), 32.5f ) && Near( BombRemaining( 45.0f, 45.0f ), 0.0f ), "bomb remaining: timer minus elapsed" );
+	Check( Near( BombRemaining( 45.0f, 60.0f ), 0.0f ) && Near( BombRemaining( 45.0f, -3.0f ), 45.0f ), "bomb remaining: clamped to 0..timer" );
+	Check( Near( BombRemaining( 0.0f, 3.0f ), 0.0f ) && Near( BombRemaining( -5.0f, 0.0f ), 0.0f ) && Near( BombRemaining( 45.0f, nanf( "" )), 0.0f ), "bomb remaining: timer 0 / negative / NaN elapsed -> 0" );
+	char buf[16];
+	FormatClockPadded( BombRemaining( 45.0f, 3.4f ), buf, sizeof( buf ));
+	Check( !strcmp( buf, "00:42" ), "bomb frame: 3.4 s after a 45 s plant shows 00:42" );
+}
+
+void TestClockLayoutAndIcon()
+{
+	using namespace hud_panels;
+	const int sizes[3][2] = { { 1600, 900 }, { 1920, 1080 }, { 1024, 768 } };
+	for( int i = 0; i < 3; i++ )
+	{
+		Metrics m; memset( &m, 0, sizeof( m )); m.screenW = sizes[i][0]; m.screenH = sizes[i][1]; m.hudScale = 1.0f;
+		const ClockLayout c = LayoutClock( m );
+		AmmoInput in; memset( &in, 0, sizeof( in )); in.hasClip = true;
+		const AmmoLayout a = LayoutAmmo( m, in );
+		const HealthLayout h = LayoutHealth( m );
+		char name[128];
+		snprintf( name, sizeof( name ), "clock layout %dx%d: same height, bottom edge and corner radius as the ammo box", sizes[i][0], sizes[i][1] );
+		Check( c.box.h == a.box.h && c.box.y == a.box.y && c.box.y + c.box.h == h.box.y + h.box.h && c.radius == a.radius, name );
+		snprintf( name, sizeof( name ), "clock layout %dx%d: centred, between the HP box and the AMMO box", sizes[i][0], sizes[i][1] );
+		Check( c.box.x == ( m.screenW - c.box.w ) / 2 && c.box.x > h.box.x + h.box.w && c.box.x + c.box.w < a.box.x, name );
+		snprintf( name, sizeof( name ), "clock layout %dx%d: five cells inside the frame, digits as the ammo digits", sizes[i][0], sizes[i][1] );
+		bool inside = c.digitH == a.digitH && c.digitW == a.digitW;
+		for( int k = 0; k < kClockChars; k++ )
+			inside = inside && c.cell[k].x >= c.box.x && c.cell[k].x + c.cell[k].w <= c.box.x + c.box.w && c.cell[k].y >= c.box.y && c.cell[k].y + c.cell[k].h <= c.box.y + c.box.h;
+		for( int k = 1; k < kClockChars; k++ )
+			inside = inside && c.cell[k].x == c.cell[k - 1].x + c.cell[k - 1].w;
+		Check( inside, name );
+
+		using namespace tf_bomb_notify;
+		const tf_bomb_notify::Rect r = PlaceBeside( c.box.x, c.box.y, c.box.w, c.box.h );
+		const float s = (float)r.h / (float)kCanvasH;
+		const float inkRight = r.x + ( kInkCX + kInkW * 0.5f ) * s;
+		const float inkTop = r.y + ( kInkCY - kInkH * 0.5f ) * s, inkBottom = r.y + ( kInkCY + kInkH * 0.5f ) * s;
+		snprintf( name, sizeof( name ), "bomb icon %dx%d: the glyph is %.0f%% of the frame height, left of the frame, vertically centred", sizes[i][0], sizes[i][1], kIconInkOfFrame * 100.0f );
+		Check( fabsf( ( inkBottom - inkTop ) - c.box.h * kIconInkOfFrame ) <= 2.0f && inkRight < c.box.x && c.box.x - inkRight <= c.box.h * kIconGapOfFrame + 2.0f
+			&& fabsf( ( inkTop + inkBottom ) * 0.5f - ( c.box.y + c.box.h * 0.5f ) ) <= 2.0f && r.x > 0, name );
+	}
+	const tf_bomb_notify::Rect tiny = tf_bomb_notify::PlaceBeside( 10, 10, 5, 0 );
+	Check( tiny.w >= 1 && tiny.h >= 1, "bomb icon: a zero-height frame keeps a non-empty rectangle" );
+}
+
+void TestMapResetRules()
+{
+	using namespace tf_map_reset;
+	const char *yes[] = { "func_breakable", "func_pushable", "func_door", "func_door_rotating", "func_plat", "func_platrot", "func_train", "func_tracktrain", "func_button", "func_rot_button", "func_wall_toggle", "func_water" };
+	bool all = true;
+	for( const char *c : yes ) all = all && IsRestorable( c );
+	Check( all, "map reset: every listed class is restored" );
+	int n = 0; RestoredClasses( n );
+	Check( n == 12, "map reset: 12 restored classes" );
+	Check( !IsRestorable( "func_wall" ) && !IsRestorable( "trigger_multiple" ) && !IsRestorable( "trigger_once" ) && !IsRestorable( "multi_manager" ) && !IsRestorable( "func_bomb_target" ) && !IsRestorable( "" ) && !IsRestorable( nullptr ),
+		"map reset: triggers, logic, statics, bomb sites, empty and null are not restored" );
+	Check( IsDebrisClass( "gib" ) && IsDebrisClass( "grenade" ) && !IsDebrisClass( "weaponbox" ) && !IsDebrisClass( nullptr ), "map reset: gibs and grenades are debris" );
+	Check( !ShouldSkip( false, false ) && ShouldSkip( true, false ) && ShouldSkip( false, true ) && ShouldSkip( true, true ), "map reset: a parent or a child is skipped" );
+}
+
 void TestBombSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -611,6 +699,10 @@ void TestBombSelfTest_f( void )
 	TestNotifyHide();
 	TestNotifyPlacement();
 	TestNotifyTga();
+	TestClockPadded();
+	TestClockBombTime();
+	TestClockLayoutAndIcon();
+	TestMapResetRules();
 	gEngfuncs.Con_Printf( "tf_bomb_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

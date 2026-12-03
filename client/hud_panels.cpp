@@ -309,6 +309,32 @@ AmmoLayout LayoutAmmo( const Metrics &m, const AmmoInput &in )
 	return L;
 }
 
+// ---- P15j: the round clock frame ----
+ClockLayout LayoutClock( const Metrics &m )
+{
+	ClockLayout L;
+	const int bh = BoxH( m.screenH ), M = Margin( m.screenH );
+	const int rowH = bh - bh / 2;	// the ammo box height
+	const int D = CommonDigit( m.screenW, m.screenH );
+	L.digitH = D;
+	L.digitW = DigitW( D );
+	L.colonW = MaxI( 2, RoundI( (float)L.digitW * 0.5f ));
+	L.radius = MaxI( 2, RoundI( (float)bh / 12.0f ));
+	const int textW = 4 * L.digitW + L.colonW;
+	const int padX = MaxI( 4, L.digitW );
+	const int w = textW + 2 * padX;
+	L.box = Rect{ ( m.screenW - w ) / 2, m.screenH - M - rowH, w, rowH };
+	const int y = L.box.y + ( rowH - D ) / 2;
+	int x = L.box.x + padX;
+	for( int i = 0; i < kClockChars; i++ )
+	{
+		const int cw = i == 2 ? L.colonW : L.digitW;
+		L.cell[i] = Rect{ x, y, cw, D };
+		x += cw;
+	}
+	return L;
+}
+
 // ---- neighbours ----
 int ReservedAmmoTop( const Metrics &m, int maxSilH, int maxIconH )
 {

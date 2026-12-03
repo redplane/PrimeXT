@@ -27,6 +27,7 @@ extern int gmsgGameMode;
 extern int gmsgTFMode;
 extern int gmsgTFBarTime;	// P15e: a progress bar (seconds, 0 = hide)
 extern int gmsgTFBomb;	// P15e: the bomb state (no position)
+extern int gmsgTFMapReset;	// P15j: the round restart cleaned the map
 extern int gmsgTFMission;	// P15h: the mission-result image (0 clear, 1 success, 2 failed)
 extern int gmsgTFRound;	// P15f: the round phase, clock, number, winner and the team wins
 extern int gmsgTFBombSnd;	// P15e: a bomb sound at a point, only for clients allowed by the team visibility rule

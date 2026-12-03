@@ -110,6 +110,47 @@ int FormatClock( float seconds, char *out, int size )
 	return n;
 }
 
+int FormatClockPadded( float seconds, char *out, int size )
+{
+	if( !out || size < 6 )
+		return 0;
+	int total = 0;
+	if( seconds == seconds && seconds > 0.0f )
+		total = seconds > 5999.0f ? 5999 : (int)ceilf( seconds );
+	const int m = total / 60, s = total % 60;
+	out[0] = (char)( '0' + m / 10 );
+	out[1] = (char)( '0' + m % 10 );
+	out[2] = ':';
+	out[3] = (char)( '0' + s / 10 );
+	out[4] = (char)( '0' + s % 10 );
+	out[5] = 0;
+	return 5;
+}
+
+ClockKind ClockFor( int phase, int bombState )
+{
+	if( bombState == 1 )
+		return ClockKind::Bomb;
+	if( phase == (int)Phase::Live )
+		return ClockKind::Round;
+	if( phase == (int)Phase::Freeze )
+		return ClockKind::Freeze;
+	return ClockKind::Hidden;
+}
+
+float BombRemaining( float timer, float elapsed )
+{
+	if( !( timer > 0.0f ) || elapsed != elapsed )
+		return 0.0f;
+	const float left = timer - elapsed;
+	return left < 0.0f ? 0.0f : ( left > timer ? timer : left );
+}
+
+float ClockSeconds( float phaseLeft, bool bombPlanted, float bombRemaining )
+{
+	return bombPlanted ? bombRemaining : phaseLeft;
+}
+
 const char *WhyName( Why w )
 {
 	switch( w )

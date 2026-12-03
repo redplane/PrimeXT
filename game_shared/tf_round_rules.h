@@ -42,6 +42,14 @@ float ClampRestartDelay( float seconds );	// 1..15; NaN -> 5
 
 bool MatchOver( int roundsPlayed, int maxRounds );	// maxRounds > 0 and roundsPlayed >= maxRounds
 int FormatClock( float seconds, char *out, int size );	// "m:ss" of the seconds rounded up (negative / NaN -> 0:00); returns the length, 0 when `size` < 7
+// P15j: the clock frame shows "mm:ss" (always two minute digits: 0:05 -> "00:05", 150 s -> "02:30", 600 s -> "10:00"; capped 99:59; NaN / negative -> "00:00"); returns 5, 0 when `size` < 6
+int FormatClockPadded( float seconds, char *out, int size );
+// P15j (human 2026-12-03): the number of seconds the frame shows. A planted bomb shows its own remaining time (display only, the bomb timer decides the round); otherwise the phase time.
+float ClockSeconds( float phaseLeft, bool bombPlanted, float bombRemaining );
+enum class ClockKind : unsigned char { Hidden = 0, Round, Freeze, Bomb };
+// what the frame shows: a planted bomb (TFBomb state 1) wins over the phase; defused (2), exploded (3) and none (0) fall back to the phase rules: Live -> Round, Freeze -> Freeze, Idle / Ended -> Hidden
+ClockKind ClockFor( int phase, int bombState );
+float BombRemaining( float timer, float elapsed );	// timer - elapsed clamped to 0..timer; NaN / timer <= 0 -> 0
 const char *WhyName( Why w );	// "target-bombed", "bomb-defused", "sf-eliminated", "rebels-eliminated", "all-dead", "target-saved"; "" otherwise
 const char *WinnerName( Winner w );	// "rebel", "sf", "draw"; "none" otherwise
 }

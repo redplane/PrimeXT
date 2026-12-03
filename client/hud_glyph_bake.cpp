@@ -184,6 +184,22 @@ void BakeSlash( unsigned char *rgba, int w, int h )
 		}
 }
 
+void BakeColon( unsigned char *rgba, int w, int h )
+{
+	const int dot = w < 2 ? 1 : ( w > h / 4 ? ( h / 4 < 2 ? 2 : h / 4 ) : w );
+	const int x0 = ( w - dot ) / 2;
+	const int y1 = h * 3 / 10 - dot / 2 + dot / 2, y2 = h * 7 / 10 - dot / 2;
+	for( int y = 0; y < h; y++ )
+		for( int x = 0; x < w; x++ )
+		{
+			const bool inX = x >= x0 && x < x0 + dot;
+			const bool on = inX && ( ( y >= y1 && y < y1 + dot ) || ( y >= y2 && y < y2 + dot ) );
+			unsigned char *o = &rgba[( y * w + x ) * 4];
+			o[0] = o[1] = o[2] = on ? 255 : 0;
+			o[3] = 255;
+		}
+}
+
 float InkCentreY( const unsigned char *rgba, int w, int h, int threshold )
 {
 	int minY = h, maxY = -1;

@@ -9,6 +9,7 @@
 #include	"saverestore.h"
 #include	"client.h"
 #include	"utlarray.h"
+#include	"tf_map_reset.h"
 
 struct CSpawnEntry
 {
@@ -179,6 +180,7 @@ CBaseEntity *ED_ParseEdict( char **pfile, edict_t *ent )
 		return NULL;
 	}
 
+	tf_map_reset::Begin();	// P15j: the key/values are kept for the round restart
 	for( i = 0; i < numpairs; i++ )
 	{
 		if( !Q_strcmp( pkvd[i].szKeyName, "angle" ))
@@ -210,11 +212,14 @@ CBaseEntity *ED_ParseEdict( char **pfile, edict_t *ent )
 			DispatchKeyValue( pEntity->edict(), &pkvd[i] );
 		}
 
+		tf_map_reset::Collect( pkvd[i].szKeyName, pkvd[i].szValue );
+
 		// no reason to keep this data
 		freestring( pkvd[i].szKeyName );
 		freestring( pkvd[i].szValue );
 	}
 
+	tf_map_reset::End( classname, pEntity, ent != NULL );
 	return pEntity;
 }
 
