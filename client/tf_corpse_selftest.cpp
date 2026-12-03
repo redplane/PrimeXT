@@ -59,13 +59,19 @@ void TestCorpseSupport( void )
 	Check( CorpseSupported( steep, 5, 100.0f ), "corpse: a steep ramp (the low end 19 u down) is supported" );
 	float cliff[kCorpseSamples] = { 79.0f, 121.0f, 100.0f, 100.0f, 100.0f };	// 21 u lower: past the tolerance
 	Check( !CorpseSupported( cliff, 5, 100.0f ), "corpse: a body whose end is 21 u over a drop is not supported" );
-	float crate[kCorpseSamples] = { 100.0f, 100.0f, 100.0f, 100.0f, 100.0f };	// a 48 u crate top under the centre: +-16 and +-12 are all on it
+	float crate[kCorpseSamples] = { 100.0f, 100.0f, 100.0f, 100.0f, 100.0f };	// a 48 u crate top under the centre: the shifted boxes still overlap it
 	Check( CorpseSupported( crate, 5, 100.0f ), "corpse: the top of a 48 u crate is supported (the head and feet may overhang)" );
 	float off[2];
+	CorpseLineOffset( 0, off[0], off[1] );
+	Check( Near( off[0], -16.0f ) && Near( off[1], 0.0f ), "corpse: line sample 0 is 16 u behind the centre" );
+	CorpseLineOffset( 4, off[0], off[1] );
+	Check( Near( off[0], 0.0f ) && Near( off[1], 12.0f ), "corpse: line sample 4 is 12 u across" );
+	CorpseLineOffset( 9, off[0], off[1] );
+	Check( off[0] == 0.0f && off[1] == 0.0f, "corpse: an out-of-range line sample offsets 0" );
 	CorpseSampleOffset( 0, off[0], off[1] );
-	Check( Near( off[0], -16.0f ) && Near( off[1], 0.0f ), "corpse: sample 0 is 16 u behind the centre" );
+	Check( Near( off[0], -32.0f ) && Near( off[1], 0.0f ), "corpse: sample 0 is 32 u behind the centre" );
 	CorpseSampleOffset( 4, off[0], off[1] );
-	Check( Near( off[0], 0.0f ) && Near( off[1], 12.0f ), "corpse: sample 4 is 12 u across" );
+	Check( Near( off[0], 0.0f ) && Near( off[1], 24.0f ), "corpse: sample 4 is 24 u across" );
 	CorpseSampleOffset( 9, off[0], off[1] );
 	Check( off[0] == 0.0f && off[1] == 0.0f, "corpse: an out-of-range sample offsets 0" );
 }
