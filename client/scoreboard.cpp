@@ -21,6 +21,7 @@
 #include "hud.h"
 #include "utils.h"
 #include "parsemsg.h"
+#include "tf_teams.h"
 
 hud_player_info_t		g_PlayerInfoList[MAX_PLAYERS+1];	// player info from the engine
 extra_player_info_t		g_PlayerExtraInfo[MAX_PLAYERS+1];	// additional player info sent directly to the client dll
@@ -132,6 +133,33 @@ int CHudScoreboard :: Draw( float fTime )
 		return 1;
 	}
 
+	// P15h: bomb defuse always lists both teams (an empty team still shows its wins), where HL hides a team with no player: make sure both rows exist
+	if( gHUD.m_tfMode == 1 )
+	{
+		static const char *const names[] = { "Special Force", "Rebel" };
+		for( int n = 0; n < 2; n++ )
+		{
+			int slot = 0, freeSlot = 0;
+			for( i = 1; i <= m_iNumTeams; i++ )
+			{
+				if( !Q_stricmp( g_TeamInfo[i].name, names[n] ))
+				{
+					slot = i;
+					break;
+				}
+				if( !freeSlot && g_TeamInfo[i].name[0] == '\0' )
+					freeSlot = i;
+			}
+			if( slot )
+				continue;
+			slot = freeSlot ? freeSlot : ( m_iNumTeams < MAX_TEAMS ? ++m_iNumTeams : 0 );
+			if( !slot )
+				continue;
+			memset( &g_TeamInfo[slot], 0, sizeof( team_info_t ));
+			Q_strncpy( g_TeamInfo[slot].name, names[n], MAX_TEAM_NAME );
+		}
+	}
+
 	// clear out team scores
 	for( i = 1; i <= m_iNumTeams; i++ )
 	{
@@ -214,7 +242,7 @@ int CHudScoreboard :: Draw( float fTime )
 			best_team = 0;
 			for( int o = 0; o < 2 && !best_team; o++ )
 				for( i = 1; i <= m_iNumTeams; i++ )
-					if( g_TeamInfo[i].players > 0 && !g_TeamInfo[i].already_drawn && !Q_stricmp( g_TeamInfo[i].name, order[o] ))
+					if( tf_teams::ShowTeamRow( true, g_TeamInfo[i].name, g_TeamInfo[i].players ) && !g_TeamInfo[i].already_drawn && !Q_stricmp( g_TeamInfo[i].name, order[o] ))
 					{
 						best_team = i;
 						break;
