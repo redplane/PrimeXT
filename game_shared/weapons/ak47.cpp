@@ -1,5 +1,5 @@
 /*
-ak47.cpp - Tactical Force P14v: the AK-47 weapon context (CS 1.6 AK-47 handling; Full-Auto only)
+ak47.cpp - Tactical Force P14v: the AK-47 weapon context (CS 1.6 AK-47 handling; Semi and Full-Auto)
 Every value is cited as [RGD] = ReGameDLL_CS 1f16a7f25c14225931f8df1abc51f68d18ded839 file:line.
 
 This program is free software: you can redistribute it and/or modify
@@ -125,7 +125,7 @@ void CAK47WeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );
+	const float flSpread = ConsumeShotSpread( tf_accuracy::ModeForTrigger( *AccuracyProfile(), GetTriggerMode()));
 	// damage 36, range modifier 0.98, distance 8192, one hit (no wall penetration). [RGD] weapons.h:702-703, wpn_ak47.cpp:132
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, AK47_DISTANCE, flSpread, BULLET_PLAYER_762X39_AK47, seed );
 	NoteShotResult( vecDir );
