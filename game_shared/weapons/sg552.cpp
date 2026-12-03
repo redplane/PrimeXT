@@ -1,5 +1,5 @@
 /*
-sg552.cpp - Tactical Force P15q: the SG 552 weapon context (CS 1.6 SG 552 handling without the scope; Semi and Full-Auto)
+sg552.cpp - Tactical Force P15q: the SG 552 weapon context (CS 1.6 SG 552 handling without the scope; Semi, Full-Auto and 3-round Burst)
 Every CS value is cited as [RGD] = ReGameDLL_CS wpn_sg552.cpp / weapons.h / weapontype.h.
 
 This program is free software: you can redistribute it and/or modify
@@ -96,6 +96,20 @@ void CSG552WeaponContext::PrimaryAttack()
 		return;
 	}
 
+	FireRound( true );
+}
+
+void CSG552WeaponContext::FireBurstRound()
+{
+	if( m_iClip <= 0 )	// the base ends the burst on an empty clip before calling; defensive
+		return;
+	FireRound( false );
+}
+
+// One round. first = the round of the pull; !first = a later burst round (BurstRoundSpread: the 1st round's cone plus its own sustained term, no kick), as the FAMAS G2
+void CSG552WeaponContext::FireRound( bool first )
+{
+	const bool burst = GetTriggerMode() == tf_trigger::kBurst;
 	m_iClip--;
 #ifndef CLIENT_DLL
 	ALERT( at_aiconsole, "TFSHOT fire clip=%d mode=%s\n", m_iClip, tf_trigger::ModeName( GetTriggerMode()));
@@ -116,10 +130,11 @@ void CSG552WeaponContext::PrimaryAttack()
 	Vector vecSrc = m_pLayer->GetGunPosition();
 	matrix3x3 aimMatrix = m_pLayer->GetCameraOrientation();	// no autoaim (CS has none)
 
-	const float flSpread = ConsumeShotSpread( tf_accuracy::ModeForTrigger( *AccuracyProfile(), GetTriggerMode()));
+	const float flSpread = first ? ConsumeShotSpread( tf_accuracy::ModeForTrigger( *AccuracyProfile(), GetTriggerMode())) : BurstRoundSpread();
 	// damage 33, range modifier 0.955, distance 8192, one hit (no wall penetration). [RGD] weapons.h, wpn_sg552.cpp
 	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, SG552_DISTANCE, flSpread, BULLET_PLAYER_556_SG552, seed );
-	NoteShotResult( vecDir );
+	if( first )
+		NoteShotResult( vecDir );
 
 	WeaponEventParams params;
 	params.flags = WeaponEventFlags::NotHost;
@@ -135,6 +150,9 @@ void CSG552WeaponContext::PrimaryAttack()
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
 	// P15p: the idle ( idle / idle_empty ) is due when the shot animation ends (SendNamedShootAnim)
+	if( !first )
+		return;
+
 	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( SG552_CYCLE_TIME );
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
 
@@ -144,6 +162,12 @@ void CSG552WeaponContext::PrimaryAttack()
 	const float flip = m_pLayer->GetRandomFloat( tf_recoil::KickSeed( seed ), 0.0f, 1.0f );
 	tf_recoil::CsKickBack( sg552::KickFor( mv.onGround, mv.ducking, mv.speed2D ), m_accuracy.shots, flip, punch.x, punch.y, m_iKickDirection );
 	m_pLayer->SetPlayerPunchangle( punch );
+
+	if( burst )
+	{
+		StartBurst();	// last: it sets the 0.55 s burst cycle on the primary timer
+		m_flNextSecondaryAttack = m_flNextPrimaryAttack;
+	}
 }
 
 float CSG552WeaponContext::FallbackAnimLength( tf_weapon_anim::Role r ) const

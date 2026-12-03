@@ -1997,10 +1997,10 @@ static void TestSG552( void )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( SG552_CODE ), "weapons/sg-552/sg-552.wav" ) && !strcmp( TF_WEAPON_SOUND( SG552_CODE, "dryfire" ), "weapons/sg-552/dryfire_sg-552.wav" )
 		&& !strcmp( TF_WEAPON_SPRITE( SG552_CODE, "select-active" ), "weapons/sg-552/select-active_sg-552" ), "SG 552 asset names follow the convention with the code sg-552 (v_ and p_ only, no w_)" );
 	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "sg-552" );
-	Check( e && !strcmp( e->classname, "weapon_sg552" ) && e->weaponId == 33 && !strcmp( e->hudName, "SG 552" ) && e->triggerModes.supported == ( tf_trigger::kSemi | tf_trigger::kFullAuto )
-		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && e->weaponClass == tf_weapon_registry::WeaponClass::Rifle && e->namedAnims && e->lastShotAnim == -1
+	Check( e && !strcmp( e->classname, "weapon_sg552" ) && e->weaponId == 33 && !strcmp( e->hudName, "SG 552" ) && e->triggerModes.supported == ( tf_trigger::kSemi | tf_trigger::kFullAuto | tf_trigger::kBurst )
+		&& e->triggerModes.burst.rounds == 3 && e->triggerModes.defaultMode == tf_trigger::kFullAuto && e->weaponClass == tf_weapon_registry::WeaponClass::Rifle && e->namedAnims && e->lastShotAnim == -1
 		&& !strcmp( e->playerModel, SG552_P_MODEL ) && Near( e->weightKg, 3.7f ) && tf_weapon_registry::Resolve( "weapon_sg552" ) == e && tf_weapon_registry::FindById( 33 ) == e,
-		"registry: sg-552 -> weapon_sg552, id 33, SG 552, Semi and Full-Auto (born Full-Auto), Rifle, named set, p_ model, 3.7 kg" );
+		"registry: sg-552 -> weapon_sg552, id 33, SG 552, Semi, Full-Auto and 3-round Burst (P15q2; born Full-Auto), Rifle, named set, p_ model, 3.7 kg" );
 	Check( WEAPON_SG552 <= tf_back_weapon::kMaxId && WEAPON_SG552 <= tf_ground_weapon::kMaxId && tf_weapon_pose::BackIdOf( tf_weapon_pose::PackPlayerClass( WEAPON_SG552, 3 )) == WEAPON_SG552,
 		"SG 552: id 33 fits the back weapon id (6 bits since P15q), the floor tag and the playerclass carrier" );
 	const tf_ammo::AmmoType *a = tf_ammo::ByName( SG552_AMMO );
