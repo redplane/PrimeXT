@@ -275,7 +275,20 @@ int CHudScoreboard :: Draw( float fTime )
 		r = gHUD.m_color.r;
 		g = gHUD.m_color.g;
 		b = gHUD.m_color.b;
-		gHUD.DrawHudStringReverse( xpos, ypos, xpos - 50, buf, r, g, b );
+		// P15f: a team row of bomb defuse shows the round wins of the team in the ping column (the team's average ping is of no use there)
+		if( gHUD.m_tfMode == 1 )
+		{
+			const int t = !Q_stricmp( team_info->name, "Rebel" ) ? 1 : ( !Q_stricmp( team_info->name, "Special Force" ) ? 2 : 0 );
+			if( t )
+			{
+				Q_snprintf( buf, sizeof( buf ), "%d %s", gHUD.m_tfWins[t], gHUD.m_tfWins[t] == 1 ? "win" : "wins" );
+				xpos = PING_RANGE_MAX + xpos_rel - 5;
+				r = t == 1 ? 225 : 150;
+				g = t == 1 ? 190 : 185;
+				b = t == 1 ? 120 : 235;
+			}
+		}
+		gHUD.DrawHudStringReverse( xpos, ypos, xpos - 70, buf, r, g, b );
 #if 0
 		// Packetloss removed on Kelly 'shipping nazi' Bailey's orders
 		Q_snprintf( buf, sizeof( buf ), " %d", team_info->packetloss );

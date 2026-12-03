@@ -18,6 +18,13 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_bomb.h"
 #include "tf_bomb_vis.h"
 #include "entities/tf_planted_c4.h"
+#include "entities/armoury_entity.h"
+#include <math.h>
+#include <string.h>
+#include "tf_round_rules.h"
+
+extern DLL_GLOBAL BOOL g_fGameOver;
+extern void respawn( CBaseEntity *pClient, BOOL fCopyCorpse );
 
 cvar_t tf_mode_cvar = { "tf_mode", "", FCVAR_SERVER };	// "" = by map prefix; classic | de (see TACTICAL_FORCE.md "Game modes (P15b)")
 
@@ -44,6 +51,16 @@ public:
 	}
 };
 
+// P15f round settings (design 4; the CS names, the TFM values)
+cvar_t mp_roundtime_cvar = { "mp_roundtime", "2.5", FCVAR_SERVER };		// minutes, clamped 1..9
+cvar_t mp_freezetime_cvar = { "mp_freezetime", "0", FCVAR_SERVER };		// seconds, clamped 0..60
+cvar_t mp_maxrounds_cvar = { "mp_maxrounds", "9", FCVAR_SERVER };		// 0 = no limit
+cvar_t mp_round_restart_delay_cvar = { "mp_round_restart_delay", "5", FCVAR_SERVER };	// seconds, clamped 1..15
+
+static bool g_roundFrozen = false;
+class CBombDefuseMode;
+static CBombDefuseMode *g_activeMode = nullptr;
+
 cvar_t mp_friendlyfire_cvar = { "mp_friendlyfire", "0", FCVAR_SERVER };	// P15c Q-C3: 0 = teammates do not hurt each other (the CS default)
 
 static bool g_sasInstalled = false;
@@ -67,13 +84,28 @@ static const char *TeamLogName( Team t )
 // P15d to P15f fill the remaining hooks.
 class CBombDefuseMode : public ITfGameMode
 {
+	using Phase = tf_round_rules::Phase;
 public:
 	tf_game_mode::Mode Kind() const override { return tf_game_mode::Mode::BombDefuse; }
 	const char *GetGameDescription() const override { return "Tactical Force - Bomb Defuse"; }
 	bool KeepsBombSites() const override { return true; }
 	bool HasTeams() const override { return true; }
 
-	CBombDefuseMode() { tf_bomb::ResetMap(); }	// the radius, the planted bomb and the visibility answers start fresh with every map
+	CBombDefuseMode()
+	{
+		tf_bomb::ResetMap();	// the radius, the planted bomb and the visibility answers start fresh with every map
+		g_roundFrozen = false;
+		g_activeMode = this;
+	}
+
+	~CBombDefuseMode() override
+	{
+		if( g_activeMode == this )
+			g_activeMode = nullptr;
+		g_roundFrozen = false;
+	}
+
+	static CBombDefuseMode *Active( void ) { return g_activeMode; }
 
 	// P15e (design 3.1 S5): the bomb sites of the map
 	void OnLevelStart() override
@@ -90,9 +122,15 @@ public:
 			ALERT( at_console, "TFBOMB sites=%d kind=%s radius=%d timer=%d\n", brush > 0 ? brush : point, brush > 0 ? "brush" : "point", tf_bomb::BombRadius(), tf_bomb::C4Timer());
 	}
 
-	// P15e (design 3.5): the events only log and send the state in this task; P15f turns them into round ends
+	// P15e (design 3.5) sends the state; P15f (R1) turns the three events into round ends: Think evaluates tf_round_rules::Decide every frame, so the
+	// explosion (the flag is set after the blast killed people, in the same frame) always beats an extermination. After the round ended the events change nothing.
 	void OnBombPlanted( CBasePlayer *planter, CBaseEntity *site ) override
 	{
+		if( m_phase == Phase::Ended )
+		{
+			ALERT( at_console, "TFMODE bomb planted after the round end\n" );
+			return;
+		}
 		m_bombState = tf_bomb::StatePlanted;
 		tf_bomb::SendState( nullptr, m_bombState );
 		UTIL_ClientPrintAll( HUD_PRINTCENTER, "The bomb has been planted!" );
@@ -101,7 +139,13 @@ public:
 
 	void OnBombDefused( CBasePlayer *defuser ) override
 	{
+		if( m_phase == Phase::Ended )
+		{
+			ALERT( at_console, "TFMODE bomb defused after the round end\n" );
+			return;
+		}
 		m_bombState = tf_bomb::StateDefused;
+		m_bombDefused = true;
 		tf_bomb::SendState( nullptr, m_bombState );
 		UTIL_ClientPrintAll( HUD_PRINTCENTER, "The bomb has been defused!" );
 		ALERT( at_console, "TFMODE bomb defused defuser=%d\n", defuser ? defuser->entindex() : 0 );
@@ -109,7 +153,13 @@ public:
 
 	void OnBombExploded() override
 	{
+		if( m_phase == Phase::Ended )
+		{
+			ALERT( at_console, "TFMODE bomb exploded after the round end\n" );
+			return;
+		}
 		m_bombState = tf_bomb::StateExploded;
+		m_bombExploded = true;
 		tf_bomb::SendState( nullptr, m_bombState );
 		ALERT( at_console, "TFMODE bomb exploded\n" );
 	}
@@ -137,6 +187,8 @@ public:
 		int counts[3] = { 0, 0, 0 };
 		CountTeams( pl, counts );
 		ApplyTeam( pl, tf_teams::AutoAssign( counts[1], counts[2] ), "auto", false );
+		if( pl->entindex() > 0 && pl->entindex() < 33 )
+			m_joined[pl->entindex()] = true;	// P15f: a late joiner is looked at in the next Think
 	}
 
 	bool ClientCommand( CBasePlayer *pl, const char *cmd ) override
@@ -182,11 +234,17 @@ public:
 		SendTeamInfo( pl, nullptr );
 		if( m_bombState != tf_bomb::StateNone )
 			tf_bomb::SendState( pl, m_bombState );	// P15e: a late joiner learns the bomb state (no position)
+		SendRound( pl );	// P15f: the phase, the clock and the team wins
 	}
 
 	void Think() override
 	{
 		tf_bomb_vis::Update();	// P15e: who may know the bomb (every 0.1 s)
+#ifdef TF_DEV_TESTS
+		DevPump();	// also in the intermission after the match end
+#endif
+		if( !g_fGameOver )
+			RoundThink();	// P15f
 		if( gpGlobals->time < m_nextTeamInfo )
 			return;
 		m_nextTeamInfo = gpGlobals->time + 3.0f;	// a client that did not know a name yet when TeamInfo arrived gets it again
@@ -198,6 +256,8 @@ public:
 		if( !pl )
 			return;
 		tf_bomb::PlantAbort( pl, "disconnected" );
+		if( pl->entindex() > 0 && pl->entindex() < 33 )
+			m_inRound[pl->entindex()] = m_joined[pl->entindex()] = false;
 		pl->m_tfTeam = Team::Unassigned;
 		pl->m_szTeamName[0] = 0;
 		pl->pev->team = 0;
@@ -258,6 +318,448 @@ public:
 			}
 		}
 		return can;
+	}
+
+	// ---- P15f: the rounds (design 3.1, 3.2) ----
+	// A player who died waits for the next round; one who joins in the first 20 s of a round spawns at once (a later joiner is put to wait at once).
+	bool FPlayerCanRespawn( CBasePlayer *pl, bool defaultAnswer ) override
+	{
+		return m_phase == Phase::Idle ? defaultAnswer : false;
+	}
+
+	bool SkipSpawnLoadout( CBasePlayer *pl ) override { return pl && pl == m_keepFor; }
+
+#ifdef TF_DEV_TESTS
+	// tf_dev_round_restart: end the round as a draw now (dev); tf_dev_round_time <s>: the round clock shows <s> seconds left (dev)
+	void DevEndRound( void )
+	{
+		if( m_phase != Phase::Live && m_phase != Phase::Freeze )
+			return;
+		tf_round_rules::Decision d = { Winner::Draw, tf_round_rules::Why::None };
+		EndRound( d, "dev" );
+	}
+	void DevSetClock( float seconds )
+	{
+		if( m_phase != Phase::Live )
+			return;
+		m_liveEnd = gpGlobals->time + ( seconds < 0.0f ? 0.0f : seconds );
+		SendRound( nullptr );
+	}
+#endif
+
+private:
+	using Winner = tf_round_rules::Winner;
+
+	Phase m_phase = Phase::Idle;
+	float m_phaseEnd = 0.0f;	// the end of the freeze, or of the round-end delay
+	float m_liveStart = 0.0f;
+	float m_liveEnd = 0.0f;		// the round clock runs out
+	int m_round = 0;		// the round that is running, or ran last
+	int m_wins[3] = { 0, 0, 0 };	// by tf_teams::Team
+	Winner m_winner = Winner::None;
+	bool m_bombExploded = false;
+	bool m_bombDefused = false;
+	bool m_matchOver = false;
+	bool m_inRound[33] = {};	// takes part in the round (alive, or died in it); a late joiner who waits is not
+	bool m_joined[33] = {};		// was put on a team since the last check
+	CBasePlayer *m_keepFor = nullptr;	// the survivor being respawned: no loadout top-up
+
+#ifdef TF_DEV_TESTS
+	// tf_dev_round_when <round> <freeze|live|ended> <seconds> <host|server> "<command>": a scripted run's steps, done in the order given, each <seconds> into the freeze / the
+	// live part / the end of the given round (the round counts from 1; a step whose phase has gone by is dropped). "host" sends the command to player 1's client, "server" runs it.
+	struct DevStep { int round; Phase phase; float delay; bool toHost; char cmd[96]; };
+	DevStep m_steps[64] = {};
+	int m_nSteps = 0, m_stepHead = 0;
+	float m_endStart = 0.0f, m_freezeStart = 0.0f;
+
+	void DevPump( void )
+	{
+		while( m_stepHead < m_nSteps )
+		{
+			const DevStep &s = m_steps[m_stepHead];
+			if( m_round > s.round || ( m_round == s.round && (int)m_phase > (int)s.phase ))
+			{
+				ALERT( at_console, "TFROUND dev step missed round=%d cmd=%s\n", s.round, s.cmd );
+				m_stepHead++;
+				continue;
+			}
+			if( m_round != s.round || m_phase != s.phase )
+				break;
+			if( gpGlobals->time < ( s.phase == Phase::Ended ? m_endStart : ( s.phase == Phase::Freeze ? m_freezeStart : m_liveStart )) + s.delay )
+				break;
+			m_stepHead++;
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( 1 );
+			ALERT( at_console, "TFROUND dev step round=%d %s +%.1f %s: %s t=%.1f\n", s.round, s.phase == Phase::Ended ? "ended" : ( s.phase == Phase::Freeze ? "freeze" : "live" ), s.delay, s.toHost ? "host" : "server", s.cmd, gpGlobals->time );
+			if( s.toHost )
+			{
+				if( p && p->IsPlayer())
+					g_engfuncs.pfnClientCommand( p->edict(), UTIL_VarArgs( "%s\n", s.cmd ));
+			}
+			else
+				SERVER_COMMAND( UTIL_VarArgs( "%s\n", s.cmd ));
+		}
+	}
+
+public:
+	bool DevAddStep( int round, Phase phase, float delay, bool toHost, const char *cmd )
+	{
+		if( m_nSteps >= 64 || !cmd )
+			return false;
+		DevStep &s = m_steps[m_nSteps++];
+		s.round = round;
+		s.phase = phase;
+		s.delay = delay;
+		s.toHost = toHost;
+		strncpy( s.cmd, cmd, sizeof( s.cmd ) - 1 );
+		s.cmd[sizeof( s.cmd ) - 1] = 0;
+		return true;
+	}
+
+private:
+#endif
+
+	int PlayersOnTeams( void )
+	{
+		int n = 0;
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( p && p->IsPlayer() && p->m_tfTeam != Team::Unassigned )
+				n++;
+		}
+		return n;
+	}
+
+	tf_round_rules::Counts CountRound( void )
+	{
+		tf_round_rules::Counts c = {};
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !p || !p->IsPlayer() || !m_inRound[i] )
+				continue;
+			const bool alive = p->IsAlive() ? true : false;
+			if( p->m_tfTeam == Team::Rebel )
+			{
+				c.rebels++;
+				( alive ? c.rebelsAlive : c.rebelsDead )++;
+			}
+			else if( p->m_tfTeam == Team::SpecialForce )
+			{
+				c.sf++;
+				( alive ? c.sfAlive : c.sfDead )++;
+			}
+		}
+		return c;
+	}
+
+	void RoundThink( void )
+	{
+		const float now = gpGlobals->time;
+		const int onTeams = PlayersOnTeams();
+		switch( m_phase )
+		{
+		case Phase::Idle:
+			if( onTeams > 0 )
+				StartRound();
+			break;
+		case Phase::Freeze:
+			if( onTeams == 0 )
+				GoIdle();
+			else if( now >= m_phaseEnd )
+				GoLive();
+			break;
+		case Phase::Live:
+		{
+			if( onTeams == 0 )
+			{
+				GoIdle();
+				break;
+			}
+			HandleJoiners();
+			tf_round_rules::BombState b = { m_bombState == tf_bomb::StatePlanted, m_bombExploded, m_bombDefused };
+			const tf_round_rules::Decision d = tf_round_rules::Decide( CountRound(), b, now >= m_liveEnd, true );
+			if( d.winner != Winner::None )
+				EndRound( d, tf_round_rules::WhyName( d.why ));
+			break;
+		}
+		case Phase::Ended:
+			if( now < m_phaseEnd || m_matchOver )
+				break;
+			if( tf_round_rules::MatchOver( m_round, tf_round_rules::ClampMaxRounds( mp_maxrounds_cvar.value )))
+			{
+				m_matchOver = true;
+				ALERT( at_console, "TFROUND match end rounds=%d score=%d-%d\n", m_round, m_wins[(int)Team::Rebel], m_wins[(int)Team::SpecialForce] );
+				if( g_pGameRules )
+					g_pGameRules->EndMultiplayerGame();
+			}
+			else if( onTeams > 0 )
+				StartRound();
+			else
+				GoIdle();
+			break;
+		}
+	}
+
+	void GoIdle( void )
+	{
+		m_phase = Phase::Idle;
+		g_roundFrozen = false;
+		ALERT( at_console, "TFROUND idle (no player on a team)\n" );
+		SendRound( nullptr );
+	}
+
+	// freeze 0 goes straight to Live; the clock starts here
+	void GoLive( void )
+	{
+		m_phase = Phase::Live;
+		g_roundFrozen = false;
+		m_liveStart = gpGlobals->time;
+		m_liveEnd = m_liveStart + tf_round_rules::ClampRoundTime( mp_roundtime_cvar.value ) * 60.0f;
+		ALERT( at_console, "TFROUND live round=%d clock=%.0f t=%.1f\n", m_round, m_liveEnd - m_liveStart, gpGlobals->time );
+		SendRound( nullptr );
+	}
+
+	// a player put on a team since the last frame: in the first 20 s of a Live round he is in, later he waits for the next round
+	void HandleJoiners( void )
+	{
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		{
+			if( !m_joined[i] )
+				continue;
+			m_joined[i] = false;
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !p || !p->IsPlayer() || p->m_tfTeam == Team::Unassigned )
+				continue;
+			const float into = gpGlobals->time - m_liveStart;
+			if( tf_round_rules::CanLateSpawn( into ))
+			{
+				m_inRound[i] = true;
+				ALERT( at_console, "TFROUND late-join player=%d into=%.1f spawn=1\n", i, into );
+				continue;
+			}
+			m_inRound[i] = false;
+			ALERT( at_console, "TFROUND late-join player=%d into=%.1f spawn=0 (waits for the next round)\n", i, into );
+			if( p->IsAlive())
+			{
+				const float frags = p->pev->frags;
+				const int deaths = p->m_iDeaths;
+				p->pev->health = 0;
+				p->Killed( p->pev, GIB_NEVER );
+				p->pev->frags = frags;		// waiting is not a suicide
+				p->m_iDeaths = deaths;
+			}
+		}
+	}
+
+	static const char *ResultText( Winner w, tf_round_rules::Why why )
+	{
+		using tf_round_rules::Why;
+		if( w == Winner::Draw )
+			return "Round draw";
+		switch( why )
+		{
+		case Why::TargetBombed: return "Target bombed: Rebels win";
+		case Why::BombDefused: return "Bomb defused: Special Force wins";
+		case Why::SfEliminated: return "Special Force eliminated: Rebels win";
+		case Why::RebelsEliminated: return "Rebels eliminated: Special Force wins";
+		case Why::TargetSaved: return "Target saved: Special Force wins";
+		default: return w == Winner::Rebel ? "Rebels win" : "Special Force wins";
+		}
+	}
+
+	// R2: one place for the end of a round. The line it shows for a win is the stand-in of the P15h mission-result image (that task
+	// replaces it by the image through OnRoundEnded); a draw shows "Round draw" (the human's text).
+	void EndRound( const tf_round_rules::Decision &d, const char *whyName )
+	{
+		m_phase = Phase::Ended;
+		g_roundFrozen = false;
+		m_winner = d.winner;
+		m_phaseEnd = gpGlobals->time + tf_round_rules::ClampRestartDelay( mp_round_restart_delay_cvar.value );
+		if( d.winner == Winner::Rebel )
+			m_wins[(int)Team::Rebel]++;
+		else if( d.winner == Winner::SpecialForce )
+			m_wins[(int)Team::SpecialForce]++;
+		UTIL_ClientPrintAll( HUD_PRINTCENTER, ResultText( d.winner, d.why ));
+		if( m_bombState == tf_bomb::StatePlanted )
+		{
+			m_bombState = tf_bomb::StateNone;		// the icon of P15g goes away with the round
+			tf_bomb::SendState( nullptr, m_bombState );
+		}
+		ALERT( at_console, "TFROUND end winner=%s why=%s round=%d score=%d-%d t=%.1f\n", tf_round_rules::WinnerName( d.winner ), whyName, m_round,
+			m_wins[(int)Team::Rebel], m_wins[(int)Team::SpecialForce], gpGlobals->time - m_liveStart );
+		SendRound( nullptr );
+#ifdef TF_DEV_TESTS
+		m_endStart = gpGlobals->time;
+#endif
+		OnRoundEnded( d );
+	}
+
+	// the hook of P15h (the mission-result image): who won and why. The clients also get the winner in TFRound.
+	void OnRoundEnded( const tf_round_rules::Decision &d ) {}
+
+	void SendRound( CBasePlayer *to )
+	{
+		const float now = gpGlobals->time;
+		float left = 0.0f;
+		if( m_phase == Phase::Freeze || m_phase == Phase::Ended )
+			left = m_phaseEnd - now;
+		else if( m_phase == Phase::Live )
+			left = m_liveEnd - now;
+		left = left < 0.0f ? 0.0f : ( left > 32000.0f ? 32000.0f : left );
+		MESSAGE_BEGIN( to ? MSG_ONE : MSG_ALL, gmsgTFRound, NULL, to ? to->edict() : NULL );
+			WRITE_BYTE( (int)m_phase );
+			WRITE_SHORT( (int)ceilf( left - 0.01f ));	// 150.00002 must not read as 151
+			WRITE_BYTE( m_round > 255 ? 255 : m_round );
+			WRITE_BYTE( (int)m_winner );
+			WRITE_BYTE( m_wins[(int)Team::Rebel] > 255 ? 255 : m_wins[(int)Team::Rebel] );
+			WRITE_BYTE( m_wins[(int)Team::SpecialForce] > 255 ? 255 : m_wins[(int)Team::SpecialForce] );
+		MESSAGE_END();
+	}
+
+	// R3: the map back to a fresh round (Q-F5): the planted bomb, the dropped weapons and the C4 on the floor go, the armouries come back, the corpses are hidden
+	void CleanUpMap( int &bombs, int &boxes, int &armouries, int &bodies )
+	{
+		bombs = boxes = armouries = bodies = 0;
+		CBaseEntity *e = nullptr;
+		while(( e = UTIL_FindEntityByClassname( e, "tf_planted_c4" )) != nullptr )
+		{
+			UTIL_Remove( e );
+			bombs++;
+		}
+		tf_bomb::SetPlanted( nullptr );
+		e = nullptr;
+		while(( e = UTIL_FindEntityByClassname( e, "weaponbox" )) != nullptr )
+		{
+			static_cast<CWeaponBox *>( e )->Kill();
+			boxes++;
+		}
+		e = nullptr;
+		while(( e = UTIL_FindEntityByClassname( e, "weapon_c4" )) != nullptr )
+		{
+			if( e->pev->movetype == MOVETYPE_FOLLOW || ( e->pev->flags & FL_KILLME ))
+				continue;	// carried (stripped from the carrier later), or already going
+			UTIL_Remove( e );
+			boxes++;
+		}
+		e = nullptr;
+		while(( e = UTIL_FindEntityByClassname( e, "armoury_entity" )) != nullptr )
+			if( static_cast<CArmoury *>( e )->ResetForRound())
+				armouries++;
+		e = nullptr;
+		while(( e = UTIL_FindEntityByClassname( e, "bodyque" )) != nullptr )
+		{
+			e->pev->effects |= EF_NODRAW;	// the corpses of the last round
+			bodies++;
+		}
+		tf_bomb_vis::Reset();
+	}
+
+	// the C4 is taken from whoever still carries it (the next carrier is drawn again)
+	static void StripC4( CBasePlayer *p )
+	{
+		for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		{
+			for( CBasePlayerItem *it = p->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+			{
+				if( !it->TF_IsBomb())
+					continue;
+				if( g_pGameRules && p->m_pActiveItem == it )
+					g_pGameRules->GetNextBestWeapon( p, it );
+				p->RemovePlayerItem( it );
+				it->Kill();
+				return;
+			}
+		}
+	}
+
+	// a survivor keeps his weapons, magazines and reserve ammo (Q-F3); the rest of the spawn is the ordinary one
+	void RespawnSurvivor( CBasePlayer *p )
+	{
+		int ammo[MAX_AMMO_SLOTS];
+		memcpy( ammo, p->m_rgAmmo, sizeof( ammo ));
+		CBasePlayerItem *active = p->m_pActiveItem;
+		m_keepFor = p;
+		respawn( p, FALSE );
+		m_keepFor = nullptr;
+		memcpy( p->m_rgAmmo, ammo, sizeof( ammo ));
+		if( active && p->m_pActiveItem == active )
+		{
+			active->Deploy();
+			active->UpdateItemInfo();
+		}
+	}
+
+	// the dead get the USP loadout of every spawn (Q-F3)
+	void RespawnDead( CBasePlayer *p )
+	{
+		p->RemoveAllItems( FALSE );	// a body that was not packed yet keeps nothing
+		respawn( p, FALSE );
+		p->pev->nextthink = -1;
+	}
+
+	// R3: the restart: clean up, bring every player on a team back, draw the C4, count the round
+	void StartRound( void )
+	{
+		m_round++;
+		m_winner = Winner::None;
+		m_bombExploded = m_bombDefused = false;
+		m_bombState = tf_bomb::StateNone;
+		m_matchOver = false;
+		g_roundFrozen = false;
+
+		int bombs, boxes, armouries, bodies;
+		CleanUpMap( bombs, boxes, armouries, bodies );
+		ALERT( at_console, "TFROUND restart removed bombs=%d boxes=%d armouries=%d bodies=%d\n", bombs, boxes, armouries, bodies );
+
+		CBasePlayer *rebels[32];
+		int nRebels = 0;
+		int nPlayers = 0;
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		{
+			m_joined[i] = false;
+			m_inRound[i] = false;
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !p || !p->IsPlayer() || p->m_tfTeam == Team::Unassigned )
+				continue;
+			StripC4( p );
+			tf_bomb::PlantAbort( p, "round restart" );
+			tf_bomb::SendBar( p, 0 );
+			if( p->IsAlive())
+				RespawnSurvivor( p );
+			else
+				RespawnDead( p );
+			m_inRound[i] = true;
+			nPlayers++;
+			if( p->m_tfTeam == Team::Rebel && nRebels < 32 )
+				rebels[nRebels++] = p;
+		}
+
+		const int pick = tf_round_rules::PickC4Carrier( nRebels, (unsigned)RANDOM_LONG( 0, 0x7fffff ));
+		if( pick >= 0 )
+		{
+			rebels[pick]->GiveNamedItem( "weapon_c4" );
+			ALERT( at_console, "TFROUND give-c4 player=%d\n", rebels[pick]->entindex());
+		}
+		else
+			ALERT( at_console, "TFROUND give-c4 player=none (no Rebel)\n" );
+
+		tf_bomb::SendState( nullptr, tf_bomb::StateNone );
+		ALERT( at_console, "TFROUND start round=%d players=%d rebels=%d t=%.1f\n", m_round, nPlayers, nRebels, gpGlobals->time );
+
+		const float freeze = tf_round_rules::ClampFreeze( mp_freezetime_cvar.value );
+		if( freeze > 0.0f )
+		{
+			m_phase = Phase::Freeze;
+#ifdef TF_DEV_TESTS
+			m_freezeStart = gpGlobals->time;
+#endif
+			m_phaseEnd = gpGlobals->time + freeze;
+			g_roundFrozen = true;
+			SendRound( nullptr );
+		}
+		else
+			GoLive();
 	}
 
 private:
@@ -368,8 +870,119 @@ ITfGameMode *Create( tf_game_mode::Mode m )
 	return new CClassicMode;
 }
 
+bool RoundFrozen( void )
+{
+	return g_roundFrozen;
+}
+
+#ifdef TF_DEV_TESTS
+static void Cmd_RoundRestart_f( void )
+{
+	if( CBombDefuseMode *m = CBombDefuseMode::Active())
+		m->DevEndRound();
+	else
+		ALERT( at_console, "tf_dev_round_restart: the game mode is not bomb defuse\n" );
+}
+
+static void Cmd_RoundWhen_f( void )
+{
+	CBombDefuseMode *m = CBombDefuseMode::Active();
+	if( !m || CMD_ARGC() < 6 )
+	{
+		ALERT( at_console, "usage: tf_dev_round_when <round> <freeze|live|ended> <seconds> <host|server> <command> (bomb defuse only)\n" );
+		return;
+	}
+	const char *ph = CMD_ARGV( 2 );
+	m->DevAddStep( atoi( CMD_ARGV( 1 )), FStrEq( ph, "ended" ) ? tf_round_rules::Phase::Ended : ( FStrEq( ph, "freeze" ) ? tf_round_rules::Phase::Freeze : tf_round_rules::Phase::Live ), (float)atof( CMD_ARGV( 3 )), FStrEq( CMD_ARGV( 4 ), "host" ), CMD_ARGV( 5 ));
+}
+
+static void Cmd_RoundTime_f( void )
+{
+	if( CBombDefuseMode *m = CBombDefuseMode::Active())
+		m->DevSetClock( (float)atof( CMD_ARGV( 1 )));
+	else
+		ALERT( at_console, "tf_dev_round_time: the game mode is not bomb defuse\n" );
+}
+
+// tf_test_round: the armoury reset of a round restart (needs player 1 in the game): a taken armoury comes back, a slid one goes home, a removed one stays removed
+static void Cmd_TestRound_f( void )
+{
+	int passed = 0, failed = 0;
+	auto check = [&]( bool ok, const char *name ) { ( ok ? passed : failed )++; ALERT( at_console, "%s tf_test_round %s\n", ok ? "PASS" : "FAIL", name ); };
+	CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( 1 );
+	if( !pl || !pl->IsPlayer() || !pl->IsAlive())
+	{
+		ALERT( at_console, "tf_test_round: needs a living player 1\n" );
+		return;
+	}
+	auto make = [&]( const char *item ) -> CArmoury *
+	{
+		CBaseEntity *e = CreateEntityByName( "armoury_entity" );
+		if( !e )
+			return nullptr;
+		e->SetAbsOrigin( pl->GetAbsOrigin() + Vector( 0, 0, 8 ));
+		KeyValueData kv;
+		char key[] = "item";
+		kv.szClassName = (char *)"armoury_entity";
+		kv.szKeyName = key;
+		kv.szValue = (char *)item;
+		kv.fHandled = FALSE;
+		e->KeyValue( &kv );
+		DispatchSpawn( e->edict());
+		return static_cast<CArmoury *>( e );
+	};
+	CArmoury *a = make( "10" );	// the AWP
+	check( a != nullptr, "an armoury is created" );
+	if( a )
+	{
+		const Vector home = a->GetAbsOrigin();
+		check( !a->ResetForRound(), "an untouched armoury needs no reset" );
+		a->ArmouryTouch( pl );
+		check(( a->pev->effects & EF_NODRAW ) != 0 && a->pev->solid == SOLID_NOT, "taking the armoury hides it" );
+		check( a->ResetForRound(), "the reset reports a taken armoury" );
+		check(( a->pev->effects & EF_NODRAW ) == 0 && a->pev->solid == SOLID_TRIGGER, "the reset shows it again and makes it touchable" );
+		check(( a->GetAbsOrigin() - home ).Length() < 1.0f, "the reset leaves it at its place" );
+		UTIL_SetOrigin( a, home + Vector( 60, 0, 0 ));
+		check( !a->ResetForRound() && ( a->GetAbsOrigin() - home ).Length() < 1.0f, "a slid armoury goes home (not counted as taken)" );
+		UTIL_Remove( a );
+	}
+	CArmoury *u = make( "9999" );	// an item the map filter removes
+	check( u == nullptr || ( u->pev->flags & FL_KILLME ) != 0 || !u->ResetForRound(), "an unknown item stays removed" );
+	ALERT( at_console, "tf_test_round: %d passed, %d failed\n", passed, failed );
+}
+
+// tf_dev_kill <player index>: kills that player now (a scripted run needs a death at a known time); no frag or death is changed
+static void Cmd_DevKill_f( void )
+{
+	CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( atoi( CMD_ARGV( 1 )));
+	if( !p || !p->IsPlayer() || !p->IsAlive())
+	{
+		ALERT( at_console, "tf_dev_kill: no living player with that index\n" );
+		return;
+	}
+	const float frags = p->pev->frags;
+	const int deaths = p->m_iDeaths;
+	p->pev->health = 0;
+	p->Killed( p->pev, GIB_NEVER );
+	p->pev->frags = frags;
+	p->m_iDeaths = deaths;
+	ALERT( at_console, "TFROUND dev kill player=%d\n", p->entindex());
+}
+#endif
+
 void RegisterCvars( void )
 {
+	CVAR_REGISTER( &mp_roundtime_cvar );
+	CVAR_REGISTER( &mp_freezetime_cvar );
+	CVAR_REGISTER( &mp_maxrounds_cvar );
+	CVAR_REGISTER( &mp_round_restart_delay_cvar );
+#ifdef TF_DEV_TESTS
+	g_engfuncs.pfnAddServerCommand( "tf_dev_round_restart", Cmd_RoundRestart_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_round_time", Cmd_RoundTime_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_kill", Cmd_DevKill_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_round", Cmd_TestRound_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_round_when", Cmd_RoundWhen_f );
+#endif
 	CVAR_REGISTER( &tf_mode_cvar );
 	CVAR_REGISTER( &mp_friendlyfire_cvar );
 }

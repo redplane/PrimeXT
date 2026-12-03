@@ -2,7 +2,8 @@
 armoury_entity.cpp - Tactical Force P12e: armoury_entity on Counter-Strike maps
 Item 10 -> weapon_awp, 11 -> weapon_m3, 25 -> weapon_hkusp, 29 -> weapon_coltpython, 20 -> weapon_famasg2, 7 -> weapon_auga2, 21 -> weapon_ar10, 0 -> weapon_mp7, 2 -> weapon_p90, 9 -> weapon_dragunov, 12 -> weapon_xm1014, 4 -> weapon_ak47, 3 -> weapon_mac10, 24 -> weapon_glock17 (see game_shared/weapons/tf_armoury.h).
 Any other item is removed at map load (one summary line per map). One pick-up uses an armoury up (P12m: quantity 1, the `count` key is ignored); then the
-model is hidden. There is no respawn: a map restart re-creates the entities from the BSP.
+model is hidden. There is no respawn during a round: a map restart re-creates the entities from the BSP, and a bomb-defuse round restart
+(P15f) brings every armoury back (ResetForRound).
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -64,6 +65,7 @@ void CArmoury::Spawn( void )
 	ALERT( at_aiconsole, "TFARMOURY kept item=%d (%s) count=%d (ignored, quantity 1) at (%g %g %g)\n", m_iItem, map->csName, m_iMapCount, GetAbsOrigin().x, GetAbsOrigin().y, GetAbsOrigin().z );
 	Precache();
 
+	m_vecHome = GetAbsOrigin();
 	pev->movetype = MOVETYPE_TOSS;
 	pev->solid = SOLID_TRIGGER;
 	SET_MODEL( ENT( pev ), tf_armoury::ModelFor( *map ));	// P13p: the p_ model, laid on the floor by the client (ground row)
@@ -80,6 +82,27 @@ void CArmoury::Hide( void )
 	pev->solid = SOLID_NOT;
 	SetTouch( NULL );
 	RelinkEntity( TRUE );
+}
+
+// P15f: a bomb-defuse round restart brings every armoury back (CS CleanUpMap): visible, touchable, quantity 1, at its place
+bool CArmoury::ResetForRound( void )
+{
+	if( !tf_armoury::Find( m_iItem ) || ( pev->flags & FL_KILLME ))
+		return false;	// a removed (unknown item) armoury never comes back
+	const bool taken = m_iCount <= 0 || ( pev->effects & EF_NODRAW ) != 0;
+	const bool moved = ( GetAbsOrigin() - m_vecHome ).Length() > 4.0f;	// a shot push slides it; the settling of the toss does not count
+	if( !taken && !moved )
+		return false;
+	m_iCount = tf_armoury::kQuantity;
+	m_tfSlide = {};
+	pev->effects &= ~EF_NODRAW;
+	pev->solid = SOLID_TRIGGER;
+	pev->movetype = MOVETYPE_TOSS;
+	SetAbsVelocity( g_vecZero );
+	UTIL_SetOrigin( this, m_vecHome );
+	SetTouch( &CArmoury::ArmouryTouch );
+	RelinkEntity( TRUE );
+	return taken;	// the log counts the armouries that were really taken
 }
 
 void CArmoury::ArmouryTouch( CBaseEntity *pOther )

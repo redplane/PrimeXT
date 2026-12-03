@@ -1,0 +1,137 @@
+/*
+tf_round_rules.cpp - Tactical Force P15f: the pure rules of the bomb-defuse rounds (see tf_round_rules.h)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "tf_round_rules.h"
+#include <math.h>
+
+namespace tf_round_rules
+{
+Decision Decide( const Counts &c, const BombState &b, bool clockExpired, bool roundsWithOneTeam )
+{
+	const Decision none = { Winner::None, Why::None };
+	const bool both = c.rebels > 0 && c.sf > 0;
+
+	if( c.rebels + c.sf <= 0 )
+		return none;	// nobody on a team: no round
+	if( !roundsWithOneTeam && !both )
+		return none;	// row 1: free play until both teams have a player
+
+	if( b.exploded )
+		return { Winner::Rebel, Why::TargetBombed };
+	if( b.defused )
+		return { Winner::SpecialForce, Why::BombDefused };
+
+	if( both )
+	{
+		if( c.sfAlive <= 0 && c.sfDead > 0 && c.rebelsAlive > 0 )
+			return { Winner::Rebel, Why::SfEliminated };
+		if( !b.planted )
+		{
+			if( c.rebelsAlive <= 0 && c.rebelsDead > 0 && c.sfAlive > 0 )
+				return { Winner::SpecialForce, Why::RebelsEliminated };
+			if( c.rebelsAlive <= 0 && c.sfAlive <= 0 && c.rebelsDead > 0 && c.sfDead > 0 )
+				return { Winner::Draw, Why::AllDead };
+		}
+	}
+
+	if( clockExpired && !b.planted )
+		return { Winner::SpecialForce, Why::TargetSaved };
+	return none;
+}
+
+bool CanLateSpawn( float secondsIntoLive )
+{
+	return secondsIntoLive < kLateSpawnWindow;
+}
+
+int PickC4Carrier( int rebelCount, unsigned seed )
+{
+	if( rebelCount <= 0 )
+		return -1;
+	return (int)( seed % (unsigned)rebelCount );
+}
+
+float ClampRoundTime( float minutes )
+{
+	if( minutes != minutes )
+		return kDefaultRoundTimeMin;
+	return minutes < 1.0f ? 1.0f : ( minutes > 9.0f ? 9.0f : minutes );
+}
+
+float ClampFreeze( float seconds )
+{
+	if( seconds != seconds )
+		return kDefaultFreeze;
+	return seconds < 0.0f ? 0.0f : ( seconds > 60.0f ? 60.0f : seconds );
+}
+
+int ClampMaxRounds( float value )
+{
+	if( value != value )
+		return kDefaultMaxRounds;
+	if( value < 0.0f )
+		return 0;
+	return value > 250.0f ? 250 : (int)value;
+}
+
+float ClampRestartDelay( float seconds )
+{
+	if( seconds != seconds )
+		return kDefaultRestartDelay;
+	return seconds < 1.0f ? 1.0f : ( seconds > 15.0f ? 15.0f : seconds );
+}
+
+bool MatchOver( int roundsPlayed, int maxRounds )
+{
+	return maxRounds > 0 && roundsPlayed >= maxRounds;
+}
+
+int FormatClock( float seconds, char *out, int size )
+{
+	if( !out || size < 7 )
+		return 0;
+	int total = 0;
+	if( seconds == seconds && seconds > 0.0f )
+		total = seconds > 5999.0f ? 5999 : (int)ceilf( seconds );
+	const int m = total / 60, s = total % 60;
+	int n = 0;
+	if( m >= 10 )
+		out[n++] = (char)( '0' + m / 10 );
+	out[n++] = (char)( '0' + m % 10 );
+	out[n++] = ':';
+	out[n++] = (char)( '0' + s / 10 );
+	out[n++] = (char)( '0' + s % 10 );
+	out[n] = 0;
+	return n;
+}
+
+const char *WhyName( Why w )
+{
+	switch( w )
+	{
+	case Why::TargetBombed: return "target-bombed";
+	case Why::BombDefused: return "bomb-defused";
+	case Why::SfEliminated: return "sf-eliminated";
+	case Why::RebelsEliminated: return "rebels-eliminated";
+	case Why::AllDead: return "all-dead";
+	case Why::TargetSaved: return "target-saved";
+	default: return "";
+	}
+}
+
+const char *WinnerName( Winner w )
+{
+	switch( w )
+	{
+	case Winner::Rebel: return "rebel";
+	case Winner::SpecialForce: return "sf";
+	case Winner::Draw: return "draw";
+	default: return "none";
+	}
+}
+}

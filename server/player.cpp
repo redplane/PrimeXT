@@ -2499,6 +2499,10 @@ void CBasePlayer::PostThink()
 		}
 	}
 
+// P15f: the freeze time of a bomb-defuse round: no shot, no plant (the speed is held at 1 u/s below)
+	if( tf_mode::RoundFrozen())
+		pev->button &= ~( IN_ATTACK | IN_ATTACK2 );
+
 // do weapon stuff
 	ItemPostFrame();
 
@@ -2514,7 +2518,7 @@ void CBasePlayer::PostThink()
 		}
 		tf_bomb::PostThink( this );	// P15e: an arming that lost its C4 or its player ends here
 		const float maxspeed = tf_speed::EffectiveMaxSpeed( IsAlive(), ( m_afPhysicsFlags & PFLAG_OBSERVER ) != 0,
-			m_pActiveItem != NULL, penalty, tf_bomb::IsFrozen( this ));	// P15e: 1 u/s while planting or defusing
+			m_pActiveItem != NULL, penalty, tf_bomb::IsFrozen( this ) || tf_mode::RoundFrozen());	// P15e: 1 u/s while planting or defusing; P15f: and in the freeze time
 		if ( maxspeed != pev->maxspeed )
 		{
 			g_engfuncs.pfnSetClientMaxspeed( edict(), maxspeed );
