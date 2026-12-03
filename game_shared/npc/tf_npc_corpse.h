@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #pragma once
+#include <math.h>
 
 namespace tf_npc
 {
@@ -77,5 +78,97 @@ inline float CorpseRestMove( float clearance )
 inline bool CorpseFailsafeDue( float now, float failsafeAt, bool armed )
 {
 	return !armed && failsafeAt > 0.0f && now >= failsafeAt;
+}
+
+// P15o phase B: a body on a support too thin for its lying footprint (a narrow ledge, rail, wall trim) must not stay there. The footprint is sampled at
+// 5 points: the centre, 16 u before and behind it along the body axis and 12 u to each side, floor heights straight below each (the head and feet beyond
+// that may overhang). A sample is supported when the floor under it is not lower than the rest height
+// (the floor under the centre) by more than kCorpseSupportTol (a stair step, a ramp end pass; a drop does not).
+constexpr int kCorpseSamples = 5;
+constexpr int kCorpseMinSupported = 5;		// of 5: all of them (a body half over an edge is pushed off, it never hangs)
+constexpr float kCorpseSupportTol = 20.0f;
+constexpr float kCorpseSlideSpeed = 140.0f;	// u/s, the push toward the air side
+constexpr int kCorpseMaxSlideTries = 8;
+constexpr float kCorpseSlideFailsafe = 2.0f;	// s: still on the strip after this -> moved off at once
+
+// i = 0..4: along the axis -16, +16, the centre (2), across -12, +12
+inline void CorpseSampleOffset( int i, float &along, float &across )
+{
+	static const float a[kCorpseSamples] = { -16.0f, 16.0f, 0.0f, 0.0f, 0.0f };
+	static const float c[kCorpseSamples] = { 0.0f, 0.0f, 0.0f, -12.0f, 12.0f };
+	if( i < 0 || i >= kCorpseSamples ) { along = across = 0.0f; return; }
+	along = a[i];
+	across = c[i];
+}
+
+inline bool CorpseSampleSupported( float floorZ, float restZ )
+{
+	return floorZ == floorZ && restZ == restZ && floorZ >= restZ - kCorpseSupportTol;
+}
+
+inline int CorpseSupportCount( const float *floorZ, int n, float restZ )
+{
+	if( !floorZ || n <= 0 )
+		return 0;
+	int k = 0;
+	for( int i = 0; i < n; i++ )
+		if( CorpseSampleSupported( floorZ[i], restZ ))
+			k++;
+	return k;
+}
+
+inline bool CorpseSupported( const float *floorZ, int n, float restZ )
+{
+	if( !floorZ || n != kCorpseSamples || !CorpseSampleSupported( floorZ[2], restZ ))
+		return false;
+	return CorpseSupportCount( floorZ, n, restZ ) >= kCorpseMinSupported;
+}
+
+// The horizontal unit direction toward the unsupported samples (the way the body overhangs); when they cancel out, toward the lowest one; false when all are supported or only the centre is unsupported.
+inline bool CorpseSlideDir( const float *floorZ, int n, float restZ, float yawDeg, float &dx, float &dy )
+{
+	dx = dy = 0.0f;
+	if( !floorZ || n != kCorpseSamples || !( yawDeg == yawDeg ))
+		return false;
+	const float r = yawDeg * 3.14159265f / 180.0f;
+	const float cs = cosf( r ), sn = sinf( r );
+	float sx = 0.0f, sy = 0.0f;
+	for( int i = 0; i < n; i++ )
+	{
+		if( CorpseSampleSupported( floorZ[i], restZ ))
+			continue;
+		float al, ac;
+		CorpseSampleOffset( i, al, ac );
+		sx += al * cs - ac * sn;
+		sy += al * sn + ac * cs;
+	}
+	float len = sqrtf( sx * sx + sy * sy );
+	if( !( len > 1e-3f ))
+	{
+		// the overhangs cancel out (both ends over air): go toward the lowest unsupported sample
+		int low = -1;
+		for( int i = 0; i < n; i++ )
+			if( !CorpseSampleSupported( floorZ[i], restZ ) && ( low < 0 || !( floorZ[i] >= floorZ[low] )))
+				low = i;
+		if( low < 0 )
+			return false;
+		float al, ac;
+		CorpseSampleOffset( low, al, ac );
+		sx = al * cs - ac * sn;
+		sy = al * sn + ac * cs;
+		len = sqrtf( sx * sx + sy * sy );
+		if( !( len > 1e-3f ))
+			return false;
+	}
+	dx = sx / len;
+	dy = sy / len;
+	return true;
+}
+
+inline float CorpseSlideStep( float speed, float dt )
+{
+	if( !( speed == speed ) || !( dt == dt ) || dt <= 0.0f )
+		return 0.0f;
+	return ( speed + kCorpseFallAccel * dt ) * dt;
 }
 }

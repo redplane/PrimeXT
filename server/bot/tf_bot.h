@@ -1,8 +1,8 @@
 /*
-tf_bot.h - Tactical Force P15o: CTfBot, the controller of one bot player (phase A: roaming)
+tf_bot.h - Tactical Force P15o: CTfBot, the controller of one bot player (phase A: roaming, phase B: perception, tasks and combat)
 A bot is a CBasePlayer edict made by pfnCreateFakeClient; this object decides what its user command says every frame. It is not a CBasePlayer subclass
-(no save layout or class factory change). It never reads another entity: its only knowledge is the waypoint graph, its own state and (teammate avoidance)
-the positions the radar shows a human of the same team.
+(no save layout or class factory change). The brain (tf_bot_brain.cpp) never reads another entity: it reads the Memory and the Percept that
+tf_bot_perception fills from the sources a human in the bot's seat has (design 5), the waypoint graph and its own player state.
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -16,6 +16,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_types.h"
 #include "bot/tf_bot_profile.h"
 #include "nav/tf_nav_follow.h"
+#include "bot/tf_bot_knowledge.h"
+#include "bot/tf_bot_tasks.h"
 
 class CBasePlayer;
 
@@ -32,12 +34,24 @@ public:
 	int GoalNode( void ) const { return m_goalNode; }
 
 	void Frame( void );					// once per server frame: decide and run the user command
+	// what perception hands the brain (never an entity pointer): fresh sightings with the facts the target scoring needs, and one weapon lying in view
+	struct SeenInfo { int ent; float dist; bool facingMe, shooting, carriesC4; };
+	struct ItemInfo { bool valid; int ent; Vector pos; int weaponClass; };
+	struct Percept { SeenInfo seen[8]; int seenCount; ItemInfo item; };
+	tf_bot::Memory &Mem( void ) { return m_mem; }
+	Percept &Pc( void ) { return m_pc; }
+	void NoteHit( const Vector &from, float now );
+	float NextPerception( void ) const { return m_nextPerception; }
+	void SchedulePerception( float t ) { m_nextPerception = t; }
+	void ClearKnowledge( void );
 	void OrderGoto( int node );			// test build: walk to this node now (then roam on)
 	bool Paused( void ) const { return m_paused; }
 	bool Kicking( void ) const { return m_kicking; }
 	void SetKicking( void ) { m_kicking = true; }
 	void SetPaused( bool p ) { m_paused = p; }
-	void SetDuck( bool d ) { m_forceDuck = d; }	// test build: stand or crouch while paused
+	void SetDuck( bool d ) { m_forceDuck = d; }
+	void SetView( float yaw ) { m_viewYaw = yaw; m_viewPitch = 0.0f; m_viewInit = true; }	// test build: turn it to this yaw now
+	void SetStand( bool s ) { m_stand = s; }	// test build: it sees, aims and fires but never walks	// test build: stand or crouch while paused
 
 private:
 	enum class Roam : unsigned char { Dead, NeedGoal, Walking, Pausing, Hold };
@@ -51,6 +65,16 @@ private:
 	bool Replan( CBasePlayer *pl );
 	void HandleStuck( CBasePlayer *pl, const tf_nav::Steer &s );
 	void StepWalk( CBasePlayer *pl, float dt );
+	// phase B (tf_bot_brain.cpp)
+	void BrainDecide( CBasePlayer *pl, float now );
+	void RunTask( CBasePlayer *pl, float dt );
+	void FightStep( CBasePlayer *pl, float dt );
+	void HuntStep( CBasePlayer *pl, float dt );
+	void CoverStep( CBasePlayer *pl, float dt );
+	void PickupStep( CBasePlayer *pl, float dt );
+	void WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist );
+	void Look( CBasePlayer *pl, const Vector &point, float dt, float rateScale = 1.0f );
+	bool WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct );
 	void Send( CBasePlayer *pl, float forward, float side, float up, unsigned short buttons, float dt );
 	float Avoid( CBasePlayer *pl, float moveYaw ) const;
 
@@ -62,6 +86,7 @@ private:
 	bool m_paused = false;
 	bool m_kicking = false;
 	bool m_forceDuck = false;
+	bool m_stand = false;
 	bool m_pressLogged = false;
 	float m_respawnAt = 0.0f;
 	float m_pauseUntil = 0.0f;
@@ -77,4 +102,28 @@ private:
 	float m_lastFrameTime = 0.0f;
 	tf_nav::PathFollower m_follower;
 	tf_nav::EdgeBlacklist m_blacklist;
+	// phase B
+	tf_bot::Memory m_mem;
+	tf_bot::TaskStack m_tasks;
+	Percept m_pc = {};
+	float m_nextPerception = 0.0f, m_nextBrain = 0.0f, m_nextWeapon = 0.0f, m_nextReload = 0.0f;
+	int m_targetEnt = -1;
+	float m_targetSince = 0.0f, m_targetLostAt = 0.0f, m_hitAt = -100.0f;
+	bool m_triggerDown = false;
+	Vector m_huntPos = Vector( 0, 0, 0 );
+	float m_huntUntil = 0.0f;
+	Vector m_itemPos = Vector( 0, 0, 0 );
+	int m_itemEnt = -1;
+	float m_itemUntil = 0.0f;
+	float m_coverUntil = 0.0f;
+	float m_replanAt = 0.0f;
+	float m_aimRollAt = 0.0f, m_aimRollA = 0.5f, m_aimRollB = 0.0f;
+	int m_lastTask = -1;
+	int m_firedFor = -1;
+	int m_lastStyle = -1;
+	float m_holdLogAt = 0.0f, m_shotLogAt = 0.0f, m_huntDoneAt = 0.0f;
+	bool m_arrived = false, m_headAim = false, m_hasFire = false, m_wantReload = false;
+	float m_fireYaw = 0.0f, m_firePitch = 0.0f, m_lastSwitch = 0.0f;
+	int m_wantedWeapon = 0;
+	float m_wantUnzoomAt = 0.0f;
 };

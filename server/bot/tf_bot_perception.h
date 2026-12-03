@@ -1,0 +1,29 @@
+/*
+tf_bot_perception.h - Tactical Force P15o phase B: the only code that looks at other entities for a bot (design 5, the knowledge contract)
+Every source is the one a human in the bot's seat has: his own view (cone + clear trace), the radar (a teammate spots an enemy), sounds in hearing
+range (CSoundEnt), the damage direction (the Damage message), items he can see. It never loops over players to find an unseen enemy: a candidate
+only gets into the memory through the cone and trace gate (or, for Radar, TFRadar_IsSpottedBy of a living teammate).
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "extdll.h"
+#include "util.h"
+
+class CBasePlayer;
+class CBaseEntity;
+class CTfBot;
+
+namespace tf_bot_perception
+{
+void RegisterCvars( void );							// tf_bot_fov, tf_bot_trace_budget, tf_bot_pickup_weapons
+void Update( CTfBot &bot, float now );				// the 10 Hz tick of one bot: Seen, Radar, Heard, items
+bool Sees( CBasePlayer *viewer, CBaseEntity *target );	// view cone (tf_bot_fov) + a clear trace to the head, chest or feet
+bool FriendInLine( CBasePlayer *shooter, const Vector &aimDir, float dist );	// a teammate within the 16 u capsule along the aim
+float Fov( void );
+bool PickupEnabled( void );
+int TracesUsedThisSecond( void );
+}

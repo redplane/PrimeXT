@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_names.h"
 #include "bot/tf_bot_quota.h"
 #include "bot/tf_bot_profile.h"
+#include "bot/tf_bot_perception.h"
 #include "nav/tf_nav_world.h"
 #include <string.h>
 #include <stdlib.h>
@@ -268,7 +269,10 @@ void Cmd_DevPlace_f( void )
 	p->SetAbsOrigin( Vector( atof( CMD_ARGV( 2 )), atof( CMD_ARGV( 3 )), atof( CMD_ARGV( 4 ))));
 	p->SetAbsVelocity( g_vecZero );
 	if( CMD_ARGC() > 5 )
+	{
 		p->pev->angles.y = p->pev->v_angle.y = (float)atof( CMD_ARGV( 5 ));
+		b->SetView((float)atof( CMD_ARGV( 5 )));
+	}
 }
 
 void Cmd_DevDuck_f( void )
@@ -291,8 +295,8 @@ void Cmd_DevSpots_f( void )
 		return;
 	}
 	const tf_nav::Graph &g = tf_nav_world::Graph();
-	int drops = 0, stairs = 0;
-	for( int i = 0; i < g.Count() && ( drops < 4 || stairs < 4 ); i++ )
+	int drops = 0, stairs = 0, jumps = 0, crouches = 0;
+	for( int i = 0; i < g.Count() && ( drops < 4 || stairs < 4 || jumps < 4 || crouches < 2 ); i++ )
 	{
 		const tf_nav::Node &a = g.At( i );
 		for( int s = 0; s < a.linkCount; s++ )
@@ -306,6 +310,16 @@ void Cmd_DevSpots_f( void )
 			{
 				ALERT( at_console, "SPOT drop from=%d (%.0f %.0f %.0f) to=%d (%.0f %.0f %.0f) dz=%.0f\n", i, a.floor.x, a.floor.y, a.floor.z, l.to, b.floor.x, b.floor.y, b.floor.z, dz );
 				drops++;
+			}
+			if(( l.flags & tf_nav::kLinkJump ) && jumps < 4 )
+			{
+				ALERT( at_console, "SPOT jump from=%d (%.0f %.0f %.0f) to=%d (%.0f %.0f %.0f) dz=%.0f\n", i, a.floor.x, a.floor.y, a.floor.z, l.to, b.floor.x, b.floor.y, b.floor.z, dz );
+				jumps++;
+			}
+			if(( b.flags & tf_nav::kNodeCrouch ) && crouches < 2 && !( a.flags & tf_nav::kNodeCrouch ))
+			{
+				ALERT( at_console, "SPOT crouch from=%d (%.0f %.0f %.0f) to=%d (%.0f %.0f %.0f)\n", i, a.floor.x, a.floor.y, a.floor.z, l.to, b.floor.x, b.floor.y, b.floor.z );
+				crouches++;
 			}
 			if( dz > 6.0f && dz <= 18.0f && tf_nav::Dist2( a.floor, b.floor ) < 64.0f && stairs < 4 )
 			{
@@ -326,6 +340,90 @@ void Cmd_DevSpots_f( void )
 			}
 		}
 	}
+}
+
+// tf_dev_bot_knows <bot>: the memory of the bot, every entry with its source (the dump of the world view, design 5)
+void Cmd_DevKnows_f( void )
+{
+	CTfBot *b = Resolve( CMD_ARGV( 1 ));
+	if( !b )
+	{
+		ALERT( at_console, "usage: tf_dev_bot_knows <bot index|name>\n" );
+		return;
+	}
+	static const char *const src[] = { "seen", "last-seen", "radar", "heard", "hit", "bomb", "team" };
+	tf_bot::Memory &m = b->Mem();
+	if( b->Pc().item.valid )
+		ALERT( at_console, "TFKNOWS slot=%d item ent=%d class=%d pos=(%.0f %.0f %.0f)\n", b->Index(), b->Pc().item.ent, b->Pc().item.weaponClass, b->Pc().item.pos.x, b->Pc().item.pos.y, b->Pc().item.pos.z );
+	ALERT( at_console, "TFKNOWS slot=%d task=%s entries=%d traces=%d\n", b->Index(), b->TaskName(), m.Count(), tf_bot_perception::TracesUsedThisSecond());
+	for( int i = 0; i < m.Count(); i++ )
+	{
+		const tf_bot::Entry &e = m.At( i );
+		ALERT( at_console, "TFKNOWS slot=%d ent=%d source=%s pos=(%.0f %.0f %.0f) age=%.2f first=%.2f\n", b->Index(), e.ent, src[(int)e.src], e.pos.x, e.pos.y, e.pos.z, gpGlobals->time - e.time, e.firstSeen );
+	}
+}
+
+// tf_test_bot_vision <target index>: for every bot: does it see the target now (cone + clear trace), and what does its memory hold about it
+void Cmd_TestVision_f( void )
+{
+	const int t = atoi( CMD_ARGV( 1 ));
+	CBaseEntity *target = CBaseEntity::Instance( INDEXENT( t ));
+	if( !target )
+	{
+		ALERT( at_console, "usage: tf_test_bot_vision <target index>\n" );
+		return;
+	}
+	static const char *const src[] = { "seen", "last-seen", "radar", "heard", "hit", "bomb", "team" };
+	for( int i = 1; i <= MaxClients(); i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !g_bots[i] || !p || !p->IsAlive())
+			continue;
+		const tf_bot::Entry *e = g_bots[i]->Mem().LastKnown( t );
+		ALERT( at_console, "TFVISION bot=%d target=%d sees=%d memory=%s age=%.2f canaim=%d notarget=%d\n", i, t, tf_bot_perception::Sees( p, target ) ? 1 : 0, e ? src[(int)e->src] : "none", e ? gpGlobals->time - e->time : -1.0f,
+			g_bots[i]->Mem().CanAimAt( t, gpGlobals->time, tf_bot::RowFor( g_bots[i]->Difficulty()).reaction ) ? 1 : 0, ( target->pev->flags & FL_NOTARGET ) ? 1 : 0 );
+	}
+}
+
+// tf_dev_bot_pairs [min] [max]: node pairs for the vision runs: the first with a wall between them and the first with a clear line (floors + 36)
+void Cmd_DevPairs_f( void )
+{
+	if( !tf_bot_nav::Available())
+	{
+		ALERT( at_console, "tf_dev_bot_pairs: no waypoint graph\n" );
+		return;
+	}
+	const float lo = CMD_ARGC() > 1 ? (float)atof( CMD_ARGV( 1 )) : 400.0f, hi = CMD_ARGC() > 2 ? (float)atof( CMD_ARGV( 2 )) : 700.0f;
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	bool wall = false, clear = false;
+	for( int i = 0; i < g.Count() && !( wall && clear ); i++ )
+		for( int j = i + 1; j < g.Count() && !( wall && clear ); j++ )
+		{
+			const tf_nav::Node &a = g.At( i ), &b = g.At( j );
+			const float d = tf_nav::Dist3( a.floor, b.floor );
+			if( d < lo || d > hi || fabsf( a.floor.z - b.floor.z ) > 30.0f )
+				continue;
+			TraceResult tr;
+			const Vector pa( a.floor.x, a.floor.y, a.floor.z + 36.0f ), pb( b.floor.x, b.floor.y, b.floor.z + 36.0f );
+			UTIL_TraceLine( pa, pb, ignore_monsters, nullptr, &tr );
+			const bool blocked = tr.flFraction < 1.0f;
+			if(( blocked && wall ) || ( !blocked && clear ))
+				continue;
+			(blocked ? wall : clear) = true;
+			const float yaw = atan2f( pb.y - pa.y, pb.x - pa.x ) * ( 180.0f / 3.14159265f );
+			ALERT( at_console, "SPOT %s a=(%.0f %.0f %.0f) b=(%.0f %.0f %.0f) dist=%.0f yawAB=%.0f yawBA=%.0f\n", blocked ? "wall" : "clear", pa.x, pa.y, pa.z, pb.x, pb.y, pb.z, d, yaw, yaw > 0.0f ? yaw - 180.0f : yaw + 180.0f );
+		}
+}
+
+void Cmd_DevStand_f( void )
+{
+	CTfBot *b = Resolve( CMD_ARGV( 1 ));
+	if( !b )
+	{
+		ALERT( at_console, "usage: tf_dev_bot_stand <bot index|name> 0|1  (it sees, aims and fires but never walks)\n" );
+		return;
+	}
+	b->SetStand( atoi( CMD_ARGV( 2 )) != 0 );
 }
 
 void Cmd_DevOrder_f( void )
@@ -352,6 +450,7 @@ void tf_bot_manager::RegisterCvars( void )
 	CVAR_REGISTER( &tf_bot_keep_slot );
 	CVAR_REGISTER( &tf_bot_difficulty );
 	CVAR_REGISTER( &tf_bot_join_team );
+	tf_bot_perception::RegisterCvars();
 	g_engfuncs.pfnAddServerCommand( "tf_bot_add", Cmd_Add_f );
 	g_engfuncs.pfnAddServerCommand( "tf_bot_kick", Cmd_Kick_f );
 	g_engfuncs.pfnAddServerCommand( "tf_bot_kill", Cmd_Kill_f );
@@ -361,6 +460,10 @@ void tf_bot_manager::RegisterCvars( void )
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_pause", Cmd_DevPause_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_info", Cmd_DevInfo_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_order", Cmd_DevOrder_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_knows", Cmd_DevKnows_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_pairs", Cmd_DevPairs_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_stand", Cmd_DevStand_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_bot_vision", Cmd_TestVision_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_place", Cmd_DevPlace_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_duck", Cmd_DevDuck_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_spots", Cmd_DevSpots_f );
@@ -397,6 +500,25 @@ bool tf_bot_manager::IsBot( const CBasePlayer *pl )
 {
 	const int idx = pl ? const_cast<CBasePlayer *>( pl )->entindex() : 0;
 	return idx >= 1 && idx < 33 && g_bots[idx] != nullptr;
+}
+
+void tf_bot_manager::OnDamaged( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker )
+{
+	CTfBot *b = victim ? Find( victim->entindex()) : nullptr;
+#ifdef TF_DEV_TESTS
+	if( b )
+		ALERT( at_aiconsole, "TFBOT damaged slot=%d health=%.0f\n", victim->entindex(), victim->pev->health );
+#endif
+	entvars_t *from = inflictor ? inflictor : attacker;
+	if( b && from )
+		b->NoteHit( from->origin, gpGlobals->time );
+	// a bot that hurts a teammate: logged (the friendly-fire evidence; a bot never fires with a teammate in the line)
+	if( attacker && victim && attacker != victim->pev && ( attacker->flags & FL_FAKECLIENT ) && tf_mode::Active() && tf_mode::Active()->HasTeams())
+	{
+		CBaseEntity *a = CBaseEntity::Instance( attacker );
+		if( a && a->IsPlayer() && ((CBasePlayer *)a)->m_tfTeam == victim->m_tfTeam )
+			ALERT( at_console, "TFBOT friendly-damage attacker=%d victim=%d\n", a->entindex(), victim->entindex());
+	}
 }
 
 CTfBot *tf_bot_manager::Find( int entIndex )

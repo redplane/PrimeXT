@@ -56,6 +56,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_bomb.cpp"
 	"tf_bomb_vis.cpp"
 	"tf_map_reset.cpp"
+	"tf_corpse_support.cpp"
 	"world.cpp"
 )
 

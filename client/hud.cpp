@@ -14,6 +14,7 @@ extern void TF_HudStyle_RegisterSelfTest( void );
 extern void TF_Occlusion_RegisterSelfTest( void );	// P13q
 extern void TF_Nav_RegisterSelfTest( void );	// P14b
 extern void TF_Bot_RegisterSelfTest( void );	// P15o
+extern void TF_Corpse_RegisterSelfTest( void );	// P15o B
 extern void TF_Npc_RegisterSelfTest( void );	// P14c
 #endif
 
@@ -47,6 +48,7 @@ void CHud :: Init( void )
 	TF_Occlusion_RegisterSelfTest();	// P13q
 	TF_Nav_RegisterSelfTest();	// P14b
 	TF_Bot_RegisterSelfTest();	// P15o
+	TF_Corpse_RegisterSelfTest();	// P15o B
 	TF_Npc_RegisterSelfTest();	// P14c
 #endif
 

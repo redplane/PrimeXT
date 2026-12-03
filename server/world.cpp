@@ -30,6 +30,7 @@
 #include "skill.h"
 #include "effects.h"
 #include "player.h"
+#include "tf_corpse_support.h"
 #include "weapons.h"
 #include "gamerules.h"
 #include "physcallback.h"
@@ -411,6 +412,7 @@ void CopyToBodyQue( CBaseEntity *pCorpse )
 	pHead->pev->sequence	= pCorpse->pev->sequence;
 	pHead->pev->animtime	= pCorpse->pev->animtime;
 	g_pBodyQueueHead		= pHead->pev->owner;
+	tf_corpse_support::NoteCopy( pHead, ENTINDEX( pCorpse->edict()));	// P15o phase B: tf_dev_corpse_cam
 }
 
 CGlobalState::CGlobalState( void )

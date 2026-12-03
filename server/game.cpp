@@ -26,6 +26,7 @@
 #include "nav/tf_nav_world.h"
 #include "npc/tf_npc_spawner.h"
 #include "bot/tf_bot_manager.h"
+#include "tf_corpse_support.h"
 #include "player.h"
 #include "weapons.h"
 #include "weapons/tf_loadout.h"
@@ -1197,6 +1198,7 @@ void GameDLLInit( void )
 #ifdef TF_DEV_TESTS
 	g_engfuncs.pfnAddServerCommand( "tf_test_usermsg", Cmd_TestUserMsg_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_tp", Cmd_TestTeleport_f );
+	tf_corpse_support::RegisterCommands();	// P15o phase B: tf_dev_corpse_cam
 	g_engfuncs.pfnAddServerCommand( "tf_test_bombsites", Cmd_TestBombSites_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_c4", Cmd_TestC4_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_give", Cmd_TestGive_f );

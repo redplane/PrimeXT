@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/npc_base.h"
 #include "npc/tf_npc_spawner.h"
 #include "npc/tf_npc_team.h"
+#include "tf_corpse_support.h"
 #include "npc/tf_npc_corpse.h"
 #include "weapons/tf_ballistics.h"
 #include "weapons.h"
@@ -343,6 +344,8 @@ void CNpcBase::SettleCorpse( bool instant, float dt )
 				}
 			}
 		}
+		if( enabled )
+			tf_corpse_support::Relocate( this );		// P15o phase B: a corpse on a support too thin for it (a narrow ledge) goes to the floor below
 		float lowBone = 9999.0f;		// the lowest of all bone origins (a lying body: about the thickness of the body above the floor)
 		const int boneCount = BoneScanCount();
 		for( int bone = 0; bone < boneCount; bone++ )

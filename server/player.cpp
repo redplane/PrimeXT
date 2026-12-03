@@ -28,6 +28,8 @@
 #include "trains.h"
 #include "nodes.h"
 #include "weapons.h"
+#include "tf_corpse_support.h"
+#include "bot/tf_bot_manager.h"
 #include "soundent.h"
 #include "monsters.h"
 #include "shake.h"
@@ -303,6 +305,9 @@ int CBasePlayer :: TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, 
 	int fTookDamage;
 	float flRatio;
 	float flBonus;
+
+	if ( flDamage > 0 && FBitSet( pev->flags, FL_FAKECLIENT ))
+		tf_bot_manager::OnDamaged( this, pevInflictor, pevAttacker );	// P15o phase B: the Hit knowledge of a bot
 
 	flBonus = ARMOR_BONUS;
 	flRatio = ARMOR_RATIO;
@@ -710,6 +715,7 @@ void CBasePlayer::Killed( entvars_t *pevAttacker, int iGib )
 	}
 
 	DeathSound();
+	tf_corpse_support::Reset( this );	// P15o phase B
 
 	Vector vecAngles = GetAbsAngles();	
 	vecAngles.x = 0;
@@ -1153,6 +1159,10 @@ void CBasePlayer::PlayerDeathThink(void)
 	}
 
 
+	// P15o phase B: a body on a support too thin for it is pushed off while it still animates (a bot respawns right after the animation)
+	if ( pev->movetype != MOVETYPE_NONE && tf_corpse_support::Early( this ))
+		return;
+
 	if (pev->modelindex && (!m_fSequenceFinished) && (pev->deadflag == DEAD_DYING))
 	{
 		StudioFrameAdvance( );
@@ -1164,8 +1174,18 @@ void CBasePlayer::PlayerDeathThink(void)
 
 	// once we're done animating our death and we're on the ground, we want to set movetype to None so our dead body won't do collisions and stuff anymore
 	// this prevents a bug where the dead body would go to a player's head if he walked over it while the dead player was clicking their button to respawn
-	if ( pev->movetype != MOVETYPE_NONE && FBitSet(pev->flags, FL_ONGROUND) )
-		pev->movetype = MOVETYPE_NONE;
+	// P15o phase B: a body that came to rest on a support too thin for it (a narrow ledge, rail, trim) is pushed off first
+	if ( pev->movetype != MOVETYPE_NONE )
+	{
+		if ( FBitSet(pev->flags, FL_ONGROUND) || tf_corpse_support::Stuck( this ) )
+		{
+			if ( tf_corpse_support::Hold( this ) )
+				return;		// pushed off the thin support: it is falling, the death is not finished
+			pev->movetype = MOVETYPE_NONE;
+		}
+		else if ( tf_corpse_support::Pushed( this ) )
+			return;
+	}
 
 	if (pev->deadflag == DEAD_DYING)
 	{
