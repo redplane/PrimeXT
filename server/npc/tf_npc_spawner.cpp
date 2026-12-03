@@ -317,19 +317,6 @@ edict_t *HostEdict( void )
 	return ( !FNullEnt( e ) && ( e->v.flags & FL_CLIENT )) ? e : nullptr;
 }
 
-// P15a: the old name of tf_dev_npc_spawn: says so once per game run, then does the same. Remove at the end of the sprint (2026-12-04).
-void Spawn_f( void );
-void SpawnAlias_f( void )
-{
-	static bool said = false;
-	if( !said )
-	{
-		said = true;
-		ALERT( at_console, "tf_npc_spawn is now tf_dev_npc_spawn\n" );
-	}
-	Spawn_f();
-}
-
 // P15a (D4): the player an NPC appears in front of: the host (client 1) when alive, else the lowest-index connected living player, else nullptr
 edict_t *AnchorEdict( void )
 {
@@ -834,7 +821,6 @@ void tf_npc_spawner::RegisterCvars( void )
 	CVAR_REGISTER( &tf_dev_npc_head );
 	CVAR_REGISTER( &tf_npc_show_mission );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_npc_spawn", Spawn_f );
-	g_engfuncs.pfnAddServerCommand( "tf_npc_spawn", SpawnAlias_f );	// P15a alias, remove at the end of the sprint (2026-12-04)
 	g_engfuncs.pfnAddServerCommand( "tf_npc_killall", KillAll_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_place", Place_f );
 	g_engfuncs.pfnAddServerCommand( "tf_npc_camcorpse", CamCorpse_f );
