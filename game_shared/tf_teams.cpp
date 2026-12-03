@@ -111,6 +111,13 @@ bool CanDamage( Team attacker, Team victim, bool friendlyFire, bool selfOrWorld 
 	return !SameTeam( attacker, victim );
 }
 
+bool ShowTeamRow( bool bombDefuse, const char *teamName, int players )
+{
+	if( bombDefuse && FromDisplayName( teamName ) != Team::Unassigned )
+		return true;
+	return players > 0;
+}
+
 bool CanCarryC4( Team t )
 {
 	return t == Team::Rebel;

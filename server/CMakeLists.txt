@@ -73,6 +73,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_teams.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_bomb_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_round_rules.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_mission_result.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_radar_order.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/vector.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/virtualfs.cpp"
