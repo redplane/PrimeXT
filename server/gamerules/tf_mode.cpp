@@ -91,6 +91,18 @@ public:
 	tf_game_mode::Mode Kind() const override { return tf_game_mode::Mode::BombDefuse; }
 	const char *GetGameDescription() const override { return "Tactical Force - Bomb Defuse"; }
 	bool KeepsBombSites() const override { return true; }
+
+	// P15o phase C: the public mission facts (the round clock and the bomb clock every HUD shows; never a bomb position)
+	void GetMissionFacts( tf_bot::MissionFacts &out ) const override
+	{
+		out.hasMission = true;
+		out.round = m_round;
+		out.phase = m_phase == Phase::Freeze ? tf_bot::Phase::Freeze : ( m_phase == Phase::Live ? tf_bot::Phase::Live : ( m_phase == Phase::Ended ? tf_bot::Phase::Ended : tf_bot::Phase::Idle ));
+		out.roundLeft = m_phase == Phase::Live ? ( m_liveEnd > gpGlobals->time ? m_liveEnd - gpGlobals->time : 0.0f ) : 0.0f;
+		out.bombState = m_bombState;
+		CPlantedC4 *b = tf_bomb::Planted();
+		out.bombLeft = ( m_bombState == tf_bomb::StatePlanted && b ) ? b->SecondsLeft() : 0.0f;
+	}
 	bool HasTeams() const override { return true; }
 
 	CBombDefuseMode()

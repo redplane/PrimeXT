@@ -75,4 +75,126 @@ float PauseTime( bool camp, Personality p, float roll )
 	}
 	return lo + ( hi - lo ) * roll;
 }
+
+namespace
+{
+float Frac( float x ) { return x - (float)(int)x; }
+
+bool Eligible( const Candidate &c, Team team, bool scoped, bool wantLine, bool anyLine )
+{
+	if( c.used || c.node < 0 )
+		return false;
+	if( team == Team::Rebel && c.teamCt )
+		return false;
+	if( team == Team::SpecialForce && c.teamT )
+		return false;
+	if( c.sniperFlag && !c.campFlag && !scoped )
+		return false;
+	if( wantLine && anyLine && !c.lineToTarget )
+		return false;
+	return true;
+}
+
+int PickFrom( const Candidate *c, int n, Team team, bool scoped, bool wantLine, float roll )
+{
+	if( !c || n <= 0 )
+		return -1;
+	bool anyLine = false;
+	for( int i = 0; i < n; i++ )
+		if( Eligible( c[i], team, scoped, false, false ) && c[i].lineToTarget )
+			anyLine = true;
+	for( int pass = 0; pass < 2; pass++ )		// camp-flagged first, then any eligible
+	{
+		int count = 0;
+		for( int i = 0; i < n; i++ )
+			if( Eligible( c[i], team, scoped, wantLine, anyLine ) && ( pass == 1 || c[i].campFlag ))
+				count++;
+		if( count == 0 )
+			continue;
+		if( !( roll == roll ) || roll < 0.0f ) roll = 0.0f;
+		int pick = (int)( roll * count );
+		if( pick >= count ) pick = count - 1;
+		for( int i = 0; i < n; i++ )
+			if( Eligible( c[i], team, scoped, wantLine, anyLine ) && ( pass == 1 || c[i].campFlag ) && pick-- == 0 )
+				return c[i].node;
+	}
+	return -1;
+}
+}
+
+int PickAttackSite( const float *d, int sites, Personality p, float roll )
+{
+	if( !d || sites <= 0 )
+		return -1;
+	if( !( roll == roll ) || roll < 0.0f ) roll = 0.0f;
+	if( roll >= 1.0f ) roll = 0.9999f;
+	int reach = 0;
+	for( int i = 0; i < sites; i++ )
+		if( d[i] >= 0.0f )
+			reach++;
+	if( reach == 0 )
+		return -1;
+	if( p == Personality::Careful )
+	{
+		int pick = (int)( roll * reach );
+		for( int i = 0; i < sites; i++ )
+			if( d[i] >= 0.0f && pick-- == 0 )
+				return i;
+	}
+	int best = -1;
+	float bestScore = 1e9f;
+	for( int i = 0; i < sites; i++ )
+	{
+		if( d[i] < 0.0f )
+			continue;
+		const float score = d[i] + ( p == Personality::Rusher ? 0.0f : Frac( roll * ( i + 7 ) * 13.37f ) * 128.0f );
+		if( score < bestScore )
+		{
+			bestScore = score;
+			best = i;
+		}
+	}
+	return best;
+}
+
+int PickDefendNode( const Candidate *c, int n, Team team, bool scoped, float roll ) { return PickFrom( c, n, team, scoped, true, roll ); }
+int PickCampNode( const Candidate *c, int n, Team team, bool scoped, float roll ) { return PickFrom( c, n, team, scoped, false, roll ); }
+
+int PickSearchSite( const float *d, int sites, unsigned searchedMask )
+{
+	if( !d || sites <= 0 )
+		return -1;
+	for( int pass = 0; pass < 2; pass++ )
+	{
+		int best = -1;
+		for( int i = 0; i < sites; i++ )
+		{
+			if( d[i] < 0.0f || ( pass == 0 && ( searchedMask & ( 1u << i ))))
+				continue;
+			if( best < 0 || d[i] < d[best] )
+				best = i;
+		}
+		if( best >= 0 )
+			return best;
+	}
+	return -1;
+}
+
+int PickRoamTactic( Personality p, float r0, float r1, float r2, float r3 )
+{
+	( void )r1; ( void )r2; ( void )r3;
+	if( !( r0 == r0 ) || r0 < 0.0f ) r0 = 0.0f;
+	// weights back-off, camp, forward, goal
+	float w[4] = { 0.25f, 0.25f, 0.25f, 0.25f };
+	if( p == Personality::Rusher ) { w[0] = 0.1f; w[1] = 0.1f; w[2] = 0.5f; w[3] = 0.3f; }
+	else if( p == Personality::Careful ) { w[0] = 0.3f; w[1] = 0.4f; w[2] = 0.1f; w[3] = 0.2f; }
+	float acc = 0.0f;
+	for( int i = 0; i < 4; i++ )
+	{
+		acc += w[i];
+		if( r0 < acc )
+			return i;
+	}
+	return 3;
+}
 }

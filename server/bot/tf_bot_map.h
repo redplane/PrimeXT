@@ -1,0 +1,30 @@
+/*
+tf_bot_map.h - Tactical Force P15o phase C: the bomb sites of the map for the bots (design 6.4)
+Built once per map from the bomb targets and the waypoint graph (the pure classifier is game_shared/bot/tf_bot_sites). A map knowledge: the radar shows
+the site badges to every player.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "extdll.h"
+#include "util.h"
+#include "bot/tf_bot_sites.h"
+
+namespace tf_bot_map
+{
+void RegisterCvars( void );		// test build: tf_bot_sites_nogoals
+void LevelInit( void );			// after tf_nav_world::LevelInit: one TFBOT sites line
+int SiteCount( void );			// 0 = classic behaviour (no bomb target, or no waypoint graph)
+const char *SiteName( int i );
+const tf_bot::SiteNodes &Nodes( int i );
+Vector Centre( int i );
+Vector Floor( int node );
+int NodeNear( int site, const Vector &from );		// the node of the site nearest to a point (-1 none)
+bool InZoneBox( int site, const Vector &p );
+// camp node candidates around a point: camp / sniper nodes within 1024 u, else nodes 256..1024 u with a clear line; indices into the graph
+int CampAround( const Vector &centre, int *out, int max );
+void NodeFlags( int node, bool &camp, bool &sniper, bool &teamT, bool &teamCt );
+}

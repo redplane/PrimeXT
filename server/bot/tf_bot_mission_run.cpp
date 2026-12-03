@@ -1,0 +1,459 @@
+/*
+tf_bot_mission_run.cpp - Tactical Force P15o phase C: the bomb-defuse mission of one bot (CTfBot members; design 6.3)
+The decision is the pure tf_bot_mission::Decide; this file turns its order into tasks and runs them: walk to the plan site, plant, camp, search, defuse,
+escape the blast, fetch the dropped C4, shoot a breakable that blocks the path. It reads only the Memory (the bomb position only when the visibility rule
+allowed it), the team board, the map's site table and its own player state. No mission task is ever pushed outside a live round.
+Portions ported from SyPB (CCNHsK-Dev), Project SyPB/SyPB_BOT/source/basecode.cpp (RunTask: PlantBomb, DefuseBomb, Camp, EscapeFromBomb; OutOfBombTimer) @4c364fb.
+SyPB is GPL-3.0 (repository) with MIT notices (files): Copyright (c) 2003-2023, by HsK-Dev Blog; Copyright (c) 2003-2009, by Yet Another POD-Bot
+Development Team. MIT notice: see licenses/NOTICE.txt.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "player.h"
+#include "weapons.h"
+#include "gamerules.h"
+#include "gamerules/tf_mode.h"
+#include "entities/tf_planted_c4.h"
+#include "tf_bomb.h"
+#include "tf_bomb_rules.h"
+#include "weapons/tf_weapon_registry.h"
+#include "npc/tf_npc_break_server.h"
+#include "bot/tf_bot.h"
+#include "bot/tf_bot_map.h"
+#include "bot/tf_bot_team.h"
+#include "bot/tf_bot_nav.h"
+#include "bot/tf_bot_steer.h"
+#include "bot/tf_bot_mission.h"
+#include "bot/tf_bot_goals.h"
+#include "nav/tf_nav_world.h"
+#include <math.h>
+
+using namespace tf_bot;
+
+namespace
+{
+constexpr float kRad2Deg = 180.0f / 3.14159265f;
+
+Vector Feet( CBasePlayer *pl ) { return pl->pev->origin + Vector( 0, 0, pl->pev->mins.z ); }
+
+bool IsMissionTask( TaskId id )
+{
+	return id == TaskId::MoveToPosition || id == TaskId::Camp || id == TaskId::PlantBomb || id == TaskId::DefuseBomb || id == TaskId::EscapeFromBomb;
+}
+}
+
+bool CTfBot::HasC4( CBasePlayer *pl )
+{
+	for( int s = 0; s < MAX_ITEM_TYPES; s++ )
+		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[s]; it; it = it->m_pNext )
+			if( it->TF_IsBomb())
+				return true;
+	return false;
+}
+
+bool CTfBot::SelectC4( CBasePlayer *pl )
+{
+	if( pl->m_pActiveItem && pl->m_pActiveItem->TF_IsBomb())
+		return true;
+	for( int s = 0; s < MAX_ITEM_TYPES; s++ )
+		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[s]; it; it = it->m_pNext )
+			if( it->TF_IsBomb())
+			{
+				pl->SelectItem( STRING( it->pev->classname ));
+				return false;
+			}
+	return false;
+}
+
+void CTfBot::RemoveMissionTasks( void )
+{
+	m_tasks.Remove( TaskId::MoveToPosition );
+	m_tasks.Remove( TaskId::Camp );
+	m_tasks.Remove( TaskId::PlantBomb );
+	m_tasks.Remove( TaskId::DefuseBomb );
+	m_tasks.Remove( TaskId::EscapeFromBomb );
+	if( m_role == Role::Fetch )
+		m_tasks.Remove( TaskId::PickupItem );
+}
+
+// ---- the 10 Hz mission decision ----
+void CTfBot::MissionStep( CBasePlayer *pl, float now )
+{
+	MissionFacts f = { false, Phase::NoMission, 0, 0.0f, 0, 0.0f };
+	ITfGameMode *mode = tf_mode::Active();
+	if( mode )
+		mode->GetMissionFacts( f );
+	const int sites = tf_bot_map::SiteCount();
+	if( !f.hasMission || sites == 0 )
+	{
+		if( m_role != Role::None )
+		{
+			RemoveMissionTasks();
+			m_role = Role::None;
+			m_wantC4 = false;
+		}
+		return;
+	}
+	if( f.round != m_round )
+	{
+		// a new round: what the bot knew and planned dies (SyPB Bot::NewRound)
+		m_round = f.round;
+		ClearKnowledge();
+		m_role = Role::None;
+		m_wantC4 = false;
+		m_campNode = -1;
+		m_escapeNode = -1;
+		m_searchK = 0;
+		m_plantLogged = m_defuseLogged = false;
+		m_follower.Clear();
+		m_goalNode = -1;
+	}
+	SelfState s = {};
+	s.team = pl->m_tfTeam == tf_teams::Team::Rebel ? Team::Rebel : ( pl->m_tfTeam == tf_teams::Team::SpecialForce ? Team::SpecialForce : Team::None );
+	s.alive = pl->IsAlive();
+	s.carriesC4 = HasC4( pl );
+	s.inZone = tf_bomb::InZone( pl, nullptr );
+	s.pers = m_personality;
+	s.defendSite = tf_bot_team::DefendSite( m_index );
+	s.arming = pl->m_tfPlant.arming;
+	s.plantLeft = s.arming ? ( tf_bomb_rules::kArmingTime - ( now - pl->m_tfPlant.armedAt )) : 0.0f;
+	float nearest = 1e9f;
+	for( int i = 0; i < m_pc.seenCount; i++ )
+		if( m_pc.seen[i].dist < nearest )
+			nearest = m_pc.seen[i].dist;
+	s.enemySeen = m_pc.seenCount > 0;
+	s.enemyDist = s.enemySeen ? nearest : 0.0f;
+	Vec3 bp = { 0, 0, 0 };
+	const bool posKnown = m_mem.BombPos( bp );
+	if( posKnown )
+		m_bombPos = Vector( bp.x, bp.y, bp.z );
+	TeamState t = {};
+	t.sites = sites;
+	t.planSite = tf_bot_team::PlanSite();
+	t.c4Dropped = m_mem.Bomb() == BombKind::Dropped;
+	t.iAmFetcher = tf_bot_team::Fetcher() == m_index;
+	t.carrierIsBot = tf_bot_team::CarrierIsBot();
+	t.iAmDefuser = tf_bot_team::IsDefuser( m_index );
+	t.travelToBomb = tf_bot_team::TravelToBomb( m_index );
+	// the blast: seconds to get out of the radius (a straight-line estimate x 1.4 of the path), only with a known bomb position
+	if( posKnown && f.bombState == 1 )
+	{
+		const float out = tf_bomb::BombRadius() + 120.0f - ( pl->pev->origin - m_bombPos ).Length();
+		m_escapeTime = EscapeTime( out > 0.0f ? out * 1.4f : 0.0f, pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : 250.0f );
+	}
+	else
+		m_escapeTime = 0.0f;		// no known bomb: no escape order (a Rebel guard always knows it)
+	const Order o = Decide( f, s, t, m_mem.Bomb(), posKnown, f.bombLeft, m_escapeTime );
+	if( o.role != m_role )
+	{
+		static const char *const names[] = { "none", "carry", "rush", "fetch", "escort", "guard", "escape", "defend", "hunt", "defuse", "cover", "search" };
+		ALERT( at_aiconsole, "TFBOT mission slot=%d role=%s site=%s\n", m_index, names[(int)o.role], o.site >= 0 ? tf_bot_map::SiteName( o.site ) : "-" );
+		if( o.role == Role::Escape )
+			m_escapeNode = -1;
+		if( o.role == Role::Search )
+			m_searchK = 0;
+	}
+	RemoveMissionTasks();
+	m_role = o.role;
+	m_missionSite = o.site >= 0 ? o.site : t.planSite;
+	m_wantC4 = o.wantC4;
+	if( o.task != TaskId::Normal && o.role != Role::Hunt )
+	{
+		Task task = TaskStack::Make( o.task );
+		if( o.desire > 0.0f )
+			task.desire = o.desire;
+		m_tasks.Push( task );
+		if( o.role == Role::Fetch && m_mem.Bomb() == BombKind::Dropped && posKnown )
+		{
+			m_itemPos = m_bombPos;
+			m_itemUntil = now + 3.0f;
+		}
+	}
+}
+
+// ---- walking to the plan site, a search site, the nearest zone ----
+void CTfBot::MoveStep( CBasePlayer *pl, float dt )
+{
+	const float now = gpGlobals->time;
+	const Vector feet = Feet( pl );
+	int site = m_missionSite;
+	if( m_role == Role::Rush && !tf_bomb::InZone( pl, nullptr ))
+	{
+		float bd = 1e9f;
+		for( int s = 0; s < tf_bot_map::SiteCount(); s++ )
+		{
+			const float d = ( tf_bot_map::Centre( s ) - feet ).Length();
+			if( d < bd ) { bd = d; site = s; }
+		}
+	}
+	if( m_role == Role::Search )
+		site = tf_bot_team::SearchSite( m_index );
+	if( site < 0 )
+	{
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	const tf_bot::SiteNodes &sn = tf_bot_map::Nodes( site );
+	const Vector centre = tf_bot_map::Centre( site );
+	if( m_role == Role::Escort && tf_bot_team::CarrierIsBot())
+	{
+		CBasePlayer *c = (CBasePlayer *)UTIL_PlayerByIndex( tf_bot_team::CarrierIndex());
+		if( c && ( c->pev->origin - pl->pev->origin ).Length() < 256.0f )
+		{
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );		// staying close to the carrier: no need to run ahead of him
+			return;
+		}
+	}
+	// inside a zone with the carrier or the escort: walk straight to the centre for the last steps (a goal node may be outside the brush)
+	if( now < m_directUntil )
+	{
+		WalkTo( pl, centre, dt, true );
+		return;
+	}
+	if( m_role == Role::Search && m_scanNode >= 0 && now >= m_scanUntil )
+	{
+		// the scan of this node ended without the bomb in sight (it would have changed the role)
+		tf_bot_team::NoteScanned( site, m_scanNode );
+		m_scanNode = -1;
+	}
+	if( m_role == Role::Search && now < m_scanUntil )
+	{
+		// at a node of a site: stop and look at the site (a human searching a site turns his head); the bomb is only seen by his own eyes
+		Look( pl, centre + Vector( 0, 0, 24 ), dt, 1.5f );
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	Vector target = centre;
+	if( m_role == Role::Search && sn.count > 0 )
+		target = tf_bot_map::Floor( sn.nodes[m_searchK % sn.count] );
+	else if( sn.count > 0 )
+		target = tf_bot_map::Floor( tf_bot_map::NodeNear( site, feet ));
+	if( WalkTo( pl, target, dt, false ))
+	{
+		if( m_role == Role::Search )
+		{
+			// WalkTo also answers true when there is no path: a node is scanned only when the bot really stands at it
+			const Vector d = target - feet;
+			if( sqrtf( d.x * d.x + d.y * d.y ) < 150.0f && fabsf( d.z ) < 80.0f )
+			{
+				m_scanNode = m_searchK % sn.count;
+				m_scanUntil = now + 1.5f;
+			}
+			m_searchK++;
+		}
+		else if(( m_role == Role::Carry || m_role == Role::Rush ) && !tf_bomb::InZone( pl, nullptr ))
+			m_directUntil = now + 6.0f;
+	}
+}
+
+int CTfBot::PickCamp( CBasePlayer *pl, const Vector &centre )
+{
+	int cands[32];
+	const int n = tf_bot_map::CampAround( centre, cands, 32 );
+	Candidate c[32];
+	for( int i = 0; i < n; i++ )
+	{
+		bool camp, sniper, tT, tCt;
+		tf_bot_map::NodeFlags( cands[i], camp, sniper, tT, tCt );
+		c[i] = Candidate{ cands[i], 0.0f, camp, sniper, tT, tCt, tf_bot_team::CampUsed( cands[i], m_index ), true };
+	}
+	const Team team = pl->m_tfTeam == tf_teams::Team::Rebel ? Team::Rebel : Team::SpecialForce;
+	int node = PickDefendNode( c, n, team, false, RANDOM_FLOAT( 0.0f, 0.9999f ));
+	if( node < 0 )
+		node = tf_nav_world::NearestReachableNode( centre, tf_bot_nav::kMask, m_edict );
+	tf_bot_team::ClaimCamp( node, m_index );
+	return node;
+}
+
+// ---- stand on a camp node and watch the site / the bomb ----
+void CTfBot::CampStep( CBasePlayer *pl, float dt )
+{
+	const float now = gpGlobals->time;
+	Vector centre = m_missionSite >= 0 ? tf_bot_map::Centre( m_missionSite ) : pl->pev->origin;
+	if(( m_role == Role::Guard || m_role == Role::Cover ) && m_mem.Bomb() == BombKind::Planted )
+		centre = m_bombPos;
+	if( m_campNode < 0 || now >= m_campUntil )
+	{
+		m_campNode = PickCamp( pl, centre );
+		m_campUntil = now + RANDOM_FLOAT( 15.0f, 30.0f );		// SyPB camp time
+		m_scanAt = 0.0f;
+	}
+	m_campLook = centre + Vector( 0, 0, 36 );
+	if( m_campNode >= 0 )
+	{
+		const Vector node = tf_bot_map::Floor( m_campNode );
+		if(( node - Feet( pl )).Length2D() > 48.0f )
+		{
+			WalkTo( pl, node, dt, false );
+			return;
+		}
+	}
+	// arrived: stand, look toward the site, sweep a little now and then
+	if( now >= m_scanAt )
+	{
+		m_scanAt = now + RANDOM_FLOAT( 1.5f, 3.5f );
+		m_scanYaw = RANDOM_FLOAT( -35.0f, 35.0f );
+	}
+	Vector d = m_campLook - pl->EyePosition();
+	const float yaw = atan2f( d.y, d.x ) * kRad2Deg + m_scanYaw;
+	const float pitch = atan2f( -d.z, sqrtf( d.x * d.x + d.y * d.y ) + 1.0f ) * kRad2Deg;
+	m_viewYaw = TurnToward( m_viewYaw, yaw, RowFor( m_difficulty ).turnRate * 0.5f, dt );
+	m_viewPitch = TurnToward( m_viewPitch, pitch * 0.5f, RowFor( m_difficulty ).turnRate * 0.5f, dt );
+	Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+}
+
+// ---- plant: select the C4, stand still inside the zone, hold fire until it is planted ----
+void CTfBot::PlantStep( CBasePlayer *pl, float dt )
+{
+	const float now = gpGlobals->time;
+	if( !tf_bomb::InZone( pl, nullptr ))
+	{
+		MoveStep( pl, dt );		// not in the zone yet (pushed out): walk back in
+		return;
+	}
+	if( !SelectC4( pl ))
+	{
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );		// the C4 is being drawn
+		return;
+	}
+	if( pl->m_tfPlant.arming && !m_plantLogged )
+	{
+		m_plantLogged = true;
+		m_plantStartAt = now;
+		ALERT( at_console, "TFBOT plant start slot=%d site=%s\n", m_index, tf_bot_map::SiteName( m_missionSite ));
+	}
+	else if( !pl->m_tfPlant.arming && m_plantLogged && now - m_plantStartAt > 0.5f )
+	{
+		m_plantLogged = false;
+		MissionFacts f = { false, Phase::NoMission, 0, 0.0f, 0, 0.0f };
+		if( tf_mode::Active())
+			tf_mode::Active()->GetMissionFacts( f );
+		ALERT( at_console, "TFBOT plant %s slot=%d site=%s\n", f.bombState == 1 ? "done" : "abort", m_index, tf_bot_map::SiteName( m_missionSite ));
+	}
+	Send( pl, 0.0f, 0.0f, 0.0f, kBtnAttack, dt );
+}
+
+// ---- defuse: walk to the bomb, look at it, hold use ----
+void CTfBot::DefuseStep( CBasePlayer *pl, float dt )
+{
+	const float now = gpGlobals->time;
+	if( m_mem.Bomb() != BombKind::Planted )
+	{
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	const Vector feet = Feet( pl );
+	Vector d = m_bombPos - feet;
+	const float flat = d.Length2D();
+	if( flat > 70.0f )
+	{
+		WalkTo( pl, m_bombPos, dt, flat < 160.0f );
+		return;
+	}
+	// close: face the bomb, stay on the ground, hold use
+	Look( pl, m_bombPos + Vector( 0, 0, 4 ), dt, 2.0f );
+	float fwd = 0.0f;
+	if( flat > 44.0f )
+		fwd = 120.0f;		// the last steps, slowly, to be inside the use range
+	if( !m_defuseLogged )
+	{
+		m_defuseLogged = true;
+		m_defuseStartAt = now;
+		ALERT( at_console, "TFBOT defuse start slot=%d left=%.1f\n", m_index, 0.0f );
+	}
+	Send( pl, fwd, 0.0f, 0.0f, kBtnUse, dt );
+}
+
+// ---- escape the blast: to the nearest node outside the radius ----
+void CTfBot::EscapeStep( CBasePlayer *pl, float dt )
+{
+	if( m_mem.Bomb() != BombKind::Planted )
+	{
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	if( m_escapeNode < 0 )
+	{
+		int cand[64];
+		const Vector feet = Feet( pl );
+		const int n = tf_nav_world::Graph().NearestCandidates( tf_nav_world::FromVector( feet ), tf_bot_nav::kMask, 2500.0f, cand, 64 );
+		float best = 1e9f;
+		const float need = tf_bomb::BombRadius() + 150.0f;
+		for( int i = 0; i < n; i++ )
+		{
+			const float db = ( tf_bot_map::Floor( cand[i] ) - m_bombPos ).Length();
+			if( db < need )
+				continue;
+			const float dm = ( tf_bot_map::Floor( cand[i] ) - feet ).Length();
+			if( dm < best ) { best = dm; m_escapeNode = cand[i]; }
+		}
+		if( m_escapeNode < 0 && n > 0 )
+			m_escapeNode = cand[n - 1];		// none outside the radius within reach: the farthest of the near ones
+		if( m_escapeNode >= 0 )
+			ALERT( at_aiconsole, "TFBOT escape slot=%d node=%d\n", m_index, m_escapeNode );
+	}
+	if( m_escapeNode < 0 || WalkTo( pl, tf_bot_map::Floor( m_escapeNode ), dt, false ))
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+}
+
+// ---- a breakable stands in the only way: shoot it (P14g) ----
+void CTfBot::HandleObstacle( CBasePlayer *pl, const tf_nav::Steer &s )
+{
+	CBaseEntity *e = tf_npc_break_server::Resolve( s.obstacle );
+	const tf_npc_break::BreakableInfo info = e ? tf_npc_break_server::InfoOf( e ) : tf_npc_break::BreakableInfo{};
+	if( e && tf_npc_break::Qualifies( info, 2000.0f ) && info.explodeMagnitude <= 0.0f )
+	{
+		m_breakBlk = s.obstacle;
+		m_breakUntil = gpGlobals->time + 20.0f;
+		m_tasks.Push( TaskStack::Make( TaskId::DestroyBreakable ));
+		ALERT( at_console, "TFBOT break slot=%d ent=%d start\n", m_index, e->entindex());
+		return;
+	}
+	// not shootable (explosive, glass that cannot break ...): the link is bad for this bot
+	if( s.blockedFrom >= 0 && s.blockedTo >= 0 )
+		m_blacklist.Add( s.blockedFrom, s.blockedTo, gpGlobals->time + 30.0f );
+	if( !Replan( pl ))
+	{
+		m_follower.Clear();
+		m_state = Roam::NeedGoal;
+	}
+}
+
+void CTfBot::BreakStep( CBasePlayer *pl, float dt )
+{
+	const float now = gpGlobals->time;
+	CBaseEntity *e = tf_npc_break_server::Resolve( m_breakBlk );
+	if( !e || tf_npc_break_server::Gone( m_breakBlk ) || now > m_breakUntil )
+	{
+		ALERT( at_console, "TFBOT break slot=%d result=%s\n", m_index, ( !e || tf_npc_break_server::Gone( m_breakBlk )) ? "broken" : "timeout" );
+		m_tasks.Remove( TaskId::DestroyBreakable );
+		m_breakBlk = tf_nav::Blocker{ -1, 0 };
+		m_follower.Clear();
+		if( m_goalNode >= 0 )
+			PlanTo( pl, m_goalNode );
+		return;
+	}
+	tf_nav::Vec3 mn, mx;
+	tf_npc_break_server::BoxOf( e, mn, mx );
+	const Vector centre( ( mn.x + mx.x ) * 0.5f, ( mn.y + mx.y ) * 0.5f, ( mn.z + mx.z ) * 0.5f );
+	const float dist = ( centre - pl->EyePosition()).Length();
+	if( dist > 300.0f )
+	{
+		WalkTo( pl, centre, dt, true );
+		return;
+	}
+	Look( pl, centre, dt, 2.0f );
+	const float yr = m_viewYaw / kRad2Deg, pr = m_viewPitch / kRad2Deg;
+	const Vector view( cosf( pr ) * cosf( yr ), cosf( pr ) * sinf( yr ), -sinf( pr ));
+	const Vector to = ( centre - pl->EyePosition()).Normalize();
+	const bool aimed = DotProduct( view, to ) > 0.985f;
+	const bool press = aimed && !m_triggerDown;		// release between shots (a Semi weapon fires once per press)
+	m_triggerDown = press;
+	Send( pl, 0.0f, 0.0f, 0.0f, press ? kBtnAttack : 0, dt );
+}

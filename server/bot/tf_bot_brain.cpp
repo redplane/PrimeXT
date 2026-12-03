@@ -67,6 +67,8 @@ void CTfBot::ClearKnowledge( void )
 	m_triggerDown = false;
 	m_lastTask = -1;
 	m_hasFire = false;
+	m_bombSrc = -1;
+	m_plMemOk = false;
 }
 
 // ---- turn the view toward a point (the eye to the point), at the difficulty's turn rate ----
@@ -129,6 +131,7 @@ bool CTfBot::WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct
 void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 {
 	m_mem.Age( now );
+	MissionStep( pl, now );		// phase C: the bomb-defuse mission (nothing in classic or outside a live round)
 	const DifficultyRow &row = RowFor( m_difficulty );
 
 	// the target: the best of what is in view now
@@ -179,7 +182,10 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 			if( m_huntUntil > now )
 				m_tasks.Push( TaskStack::Make( TaskId::HuntEnemy ));
 		}
-		if( !m_tasks.Has( TaskId::FightEnemy ) && !m_tasks.Has( TaskId::HuntEnemy ))
+		// a bot on a mission task does not wander off after every noise (the carrier, the escort, the defuser, the searcher)
+		const bool onMission = m_role == Role::Carry || m_role == Role::Rush || m_role == Role::Fetch || m_role == Role::Escort || m_role == Role::Guard
+			|| m_role == Role::Escape || m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Search;
+		if( !onMission && !m_tasks.Has( TaskId::FightEnemy ) && !m_tasks.Has( TaskId::HuntEnemy ))
 		{
 			// news without a sighting: a shot, a footstep, a hit, a radar dot -> walk there (never aim at it unseen)
 			const Entry *best = m_mem.Best( now );
@@ -193,7 +199,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 	}
 
 	// a better weapon lying in view
-	if( !haveSeen && m_pc.item.valid && tf_bot_perception::PickupEnabled() && !m_tasks.Has( TaskId::PickupItem ) && !m_tasks.Has( TaskId::HuntEnemy ))
+	if( !haveSeen && m_role == Role::None && m_pc.item.valid && tf_bot_perception::PickupEnabled() && !m_tasks.Has( TaskId::PickupItem ) && !m_tasks.Has( TaskId::HuntEnemy ))
 	{
 		CBasePlayerItem *primary = pl->m_rgpPlayerItems[0];
 		if( ShouldPickUp( ClassOf( primary ), m_pc.item.weaponClass, m_difficulty, m_personality, false ))
@@ -211,7 +217,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 // ---- weapon: the best class for the distance, reload when idle ----
 void CTfBot::WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist )
 {
-	if( now >= m_nextWeapon )
+	if( now >= m_nextWeapon && !m_wantC4 )		// a bot that is about to plant keeps the C4 in hand
 	{
 		m_nextWeapon = now + 0.5f;
 		CBasePlayerItem *active = pl->m_pActiveItem;
@@ -252,6 +258,12 @@ void CTfBot::RunTask( CBasePlayer *pl, float dt )
 	case TaskId::HuntEnemy: HuntStep( pl, dt ); break;
 	case TaskId::SeekCover: CoverStep( pl, dt ); break;
 	case TaskId::PickupItem: PickupStep( pl, dt ); break;
+	case TaskId::MoveToPosition: MoveStep( pl, dt ); break;
+	case TaskId::Camp: CampStep( pl, dt ); break;
+	case TaskId::PlantBomb: PlantStep( pl, dt ); break;
+	case TaskId::DefuseBomb: DefuseStep( pl, dt ); break;
+	case TaskId::EscapeFromBomb: EscapeStep( pl, dt ); break;
+	case TaskId::DestroyBreakable: BreakStep( pl, dt ); break;
 	default: Send( pl, 0.0f, 0.0f, 0.0f, 0, dt ); break;
 	}
 }

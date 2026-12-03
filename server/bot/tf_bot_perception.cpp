@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_radar.h"
+#include "tf_bomb_vis.h"
 #include "weapons/tf_weapon_registry.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_perception.h"
@@ -228,6 +229,51 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 			}
 		}
 		i = snd->m_iNext;
+	}
+
+	// ---- the bomb (phase C): only what the visibility rule allows this bot (a Special Force bot: while a living SF player sees it or defuses it) ----
+	if( mode && mode->KeepsBombSites())
+	{
+		CBaseEntity *be = nullptr;
+		tf_bomb_vis::Kind kind = tf_bomb_vis::Kind::Carried;
+		CBasePlayer *carrier = nullptr;
+		if( tf_bomb_vis::Current( be, kind, carrier ))
+		{
+			const bool allowed = tf_bomb_vis::AllowsClient( pl, kind );
+			const Vector bp = ( kind == tf_bomb_vis::Kind::Carried && carrier ) ? carrier->pev->origin : ( be ? be->pev->origin : pl->pev->origin );
+			const tf_bot::BombKind bk = kind == tf_bomb_vis::Kind::Carried ? tf_bot::BombKind::Carried : ( kind == tf_bomb_vis::Kind::Dropped ? tf_bot::BombKind::Dropped : tf_bot::BombKind::Planted );
+			tf_bot::Vec3 p = { bp.x, bp.y, bp.z };
+			// a planted bomb does not move: a bot that was allowed its position remembers it for the rest of the round (as a human does)
+			if( kind == tf_bomb_vis::Kind::Planted && allowed )
+				bot.RememberPlanted( bp );
+			else if( kind != tf_bomb_vis::Kind::Planted )
+				bot.ForgetPlanted();
+			const bool remembered = kind == tf_bomb_vis::Kind::Planted && !allowed && bot.PlantedRemembered();
+			if( remembered )
+			{
+				const Vector rp = bot.PlantedPos();
+				tf_bot::Vec3 q = { rp.x, rp.y, rp.z };
+				mem.NoteBomb( bk, &q, true, now );
+			}
+			else if( allowed || kind == tf_bomb_vis::Kind::Planted )
+				mem.NoteBomb( bk, &p, allowed, now );		// a planted bomb is public news (the centre print); its position only when allowed
+			else
+				mem.NoteBomb( tf_bot::BombKind::None, nullptr, false, now );
+			int src = remembered ? bot.BombSource() : 3;		// none
+			if( allowed )
+				src = ( carrier == pl ) ? 2 : ( TFRadar_IsPointSpottedBy( pl, bp + Vector( 0, 0, 4 ), be ) ? 0 : 1 );
+			if( src != bot.BombSource() )
+			{
+				bot.SetBombSource( src );
+				static const char *const names[] = { "seen", "teammate", "carrier", "none" };
+				ALERT( at_aiconsole, "TFBOT bombknow slot=%d source=%s\n", bot.Index(), names[src] );
+			}
+		}
+		else
+		{
+			bot.ForgetPlanted();
+			mem.NoteBomb( tf_bot::BombKind::None, nullptr, false, now );
+		}
 	}
 
 	// ---- items: a weapon lying in view within 600 u (a human sees it), never while an enemy is known ----

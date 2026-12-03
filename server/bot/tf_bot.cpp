@@ -33,6 +33,14 @@ using namespace tf_nav;
 
 static int BotDebug( void );
 
+// P14g for bots: a link blocked only by a breakable is usable (the bot shoots it when it gets there), at the cost of the time to break it
+class BotBreakCost : public tf_nav::ILinkCost
+{
+public:
+	bool Allowed( int from, int slot ) const override { ( void )from; ( void )slot; return true; }
+	float ExtraCost( int from, int slot ) const override { ( void )from; ( void )slot; return 150.0f; }
+};
+
 CTfBot::CTfBot( edict_t *e, tf_bot::Difficulty d, tf_bot::Personality p ) : m_edict( e ), m_index( e ? ENTINDEX( e ) : 0 ), m_difficulty( d ), m_personality( p )
 {
 	m_holdTurnAt = 0.0f;
@@ -94,6 +102,9 @@ void CTfBot::Send( CBasePlayer *pl, float forward, float side, float up, unsigne
 		buttons |= IN_RELOAD;
 		m_wantReload = false;
 	}
+	// a spawn sets fixangle for the client to turn at once; the engine clears it when it sends the update, never for a fake client:
+	// left set, SV_RunCmd keeps the old v_angle and the bot would see and move along the spawn direction
+	pl->pev->fixangle = 0;
 	const float angles[3] = { pitch, yaw, 0.0f };
 	g_engfuncs.pfnRunPlayerMove( m_edict, angles, forward, side, up, buttons, 0, tf_bot::Msec( dt ));
 }
@@ -234,7 +245,8 @@ bool CTfBot::PlanTo( CBasePlayer *pl, int goal )
 	if( from < 0 || !tf_nav_world::Graph().Valid( goal ))
 		return false;
 	Path *path = new Path();
-	const SearchResult r = tf_nav_world::FindPath( from, goal, tf_bot_nav::kMask, &m_blacklist, gpGlobals->time, *path );
+	static const BotBreakCost s_breakCost;
+	const SearchResult r = tf_nav_world::FindPath( from, goal, tf_bot_nav::kMask, &m_blacklist, gpGlobals->time, *path, &s_breakCost );
 	bool ok = false;
 	if( r == SearchResult::Found && path->count > 0 )
 	{
@@ -335,7 +347,9 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 {
 	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
 	const AgentState as = { tf_nav_world::FromVector( feet ), tf_nav_world::FromVector( pl->pev->velocity ), FBitSet( pl->pev->flags, FL_ONGROUND ) != 0, gpGlobals->time };
-	const Steer s = m_follower.Update( tf_nav_world::Graph(), as, &tf_nav_world::HullProbe( m_edict ));
+	FollowParams prm;
+	prm.blockers = &tf_nav_world::Blockers();
+	const Steer s = m_follower.Update( tf_nav_world::Graph(), as, &tf_nav_world::HullProbe( m_edict ), prm );
 	switch( s.status )
 	{
 	case Steer::Status::Idle:
@@ -365,8 +379,12 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 		}
 		break;	// the nudge: jump now, strafe below
 	}
-	case Steer::Status::Failed:
 	case Steer::Status::Obstacle:
+		HandleObstacle( pl, s );		// P14g: a breakable in the only way
+		m_follower.Clear();
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	case Steer::Status::Failed:
 		m_follower.Clear();
 		m_state = Roam::NeedGoal;
 		m_retryAt = gpGlobals->time + 0.5f;
