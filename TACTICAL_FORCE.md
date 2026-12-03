@@ -755,7 +755,7 @@ Dev self-test: `tf_player_anim_selftest` (class rows, resolver, gait, torso yaw,
 - **Spawner (`tf_npc_spawner`, P15a):** nothing spawns by itself and no NPC is ever placed on an `info_player_start` / `info_player_deathmatch`, in either build, single-player or
   multiplayer (before P15a four Black Ops appeared on the player spawn class the rules do not use; `tf_npc_test_count`, `tf_npc_test_respawn`, `tf_npc_test_zombies`, `INpcSpawnSource`,
   `tf_npc_spawn_rule` and the `TFNPC spawn pass` lines are gone). NPCs come from a map entity (`npc_blackops`, `npc_zombie`) or, in the test build only, from `tf_dev_npc_spawn`
-  (old name `tf_npc_spawn`, an alias that says `tf_npc_spawn is now tf_dev_npc_spawn` once per game run, to be removed at the end of the sprint). The real game has no command that creates an NPC.
+  (the old name `tf_npc_spawn` was removed in P15n: it is now an unknown command). The real game has no command that creates an NPC.
   `tf_dev_npc_spawn [count] [weapon-code] [side] [team=<n>] [min=] [max=] [reserve=] [dist=] [mission=] [type=blackops|zombie|devplayer]` puts the NPCs in front of the anchor player: the host
   (client 1) when alive, else the lowest-index connected living player; with none: `TFNPC spawn refused: no player to spawn in front of`. `tf_npc 0` refuses every spawn. `tf_npc_break_trial <n> [x y z]`
   spawns its NPC at the given feet point, else at the point the anchor player looks at (4096 u trace, 40 u back, down to the floor), found once when the command runs; nothing free there (or the
