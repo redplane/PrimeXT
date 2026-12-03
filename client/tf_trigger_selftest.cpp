@@ -33,6 +33,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/glock17.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
+#include "weapons/sg552.h"
 #include "weapons/c4.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
@@ -213,13 +214,13 @@ void TestModeTable( void )
 			famasRows++;	// P12o-B (approved, D 8.1 row 4): the FAMAS row is checked on its own below
 		else if( e.weaponId == WEAPON_AUGA2 )
 			augRows++;	// P12r (approved, D 8.1 row 1): the AUG row is checked on its own in TestAugA2Modes
-		else if( e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 )
+		else if( e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_SG552 )
 			mp7Rows++;	// P15j (approved, Q-J1): the AK-47 and the MAC-10 support Semi and Full-Auto too (TestAK47Context / TestMac10Context)	// P13b (NOT in D 8.1, flagged in the PR): the MP7 supports Semi and Full-Auto, so it is checked on its own in TestMP7Context
 		else
 			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
-	Check( rowsOk && tf_weapon_registry::Count() == 15, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (15 rows)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
-	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 4, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (the FAMAS, AUG, MP7, P90, AK-47 and MAC-10 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
+	Check( rowsOk && tf_weapon_registry::Count() == 16, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (16 rows; P15q: the SG 552 is the sixteenth)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
+	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 5, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (the FAMAS, AUG, MP7, P90, AK-47, MAC-10 and SG 552 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
 
@@ -697,11 +698,11 @@ void TestArmouryMode( void )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
 		rowsOk = rowsOk && IsSupported( e.triggerModes, ArmouryMode( e.triggerModes ));
-		const TriggerMode want = ( e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_AUGA2 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 ) ? kFullAuto : kSemi;	// P14v: the AK-47 (Full-Auto only)	// P12r (approved beyond D 8.1): the AUG A2 supports Full-Auto too
+		const TriggerMode want = ( e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_AUGA2 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_SG552 ) ? kFullAuto : kSemi;	// P14v: the AK-47 (Full-Auto only)	// P12r (approved beyond D 8.1): the AUG A2 supports Full-Auto too
 		namedOk = namedOk && ArmouryMode( e.triggerModes ) == want;
 	}
 	Check( rowsOk, "ArmouryMode: every registry row gets a mode its row supports" );
-	Check( namedOk, "ArmouryMode: USP, Colt, AWP, M3 and AR-10 give Semi, the FAMAS, the AUG A2, the MP7, the P90, the AK-47 and the MAC-10 give Full-Auto" );
+	Check( namedOk, "ArmouryMode: USP, Colt, AWP, M3 and AR-10 give Semi, the FAMAS, the AUG A2, the MP7, the P90, the AK-47, the MAC-10 and the SG 552 give Full-Auto" );
 
 	Sim s( { kSemi | kFullAuto, kSemi }, 1.0f, 0.0825f, 0.01f );
 	Check( s.w->GetTriggerMode() == kSemi, "ArmouryMode context: born in Semi" );
@@ -2192,7 +2193,7 @@ void TestLastShotRegistry( void )
 {
 	const struct { int id; int expect; const char *what; } rows[] = {
 		{ WEAPON_HKUSP, -1, "HK USP" }, { WEAPON_COLTPYTHON, 3, "Colt Python" }, { WEAPON_AWP, -1, "AWP" }, { WEAPON_M3, -1, "M3" }, { WEAPON_FAMASG2, -1, "FAMAS G2" },
-		{ WEAPON_AUGA2, -1, "AUG A2" }, { WEAPON_AR10, -1, "AR-10" }, { WEAPON_MP7, -1, "MP7" }, { WEAPON_P90, -1, "P90" }, { WEAPON_DRAGUNOV, -1, "Dragunov" }, { WEAPON_XM1014, -1, "XM1014" }, { WEAPON_GLOCK17, 6, "Glock 17" }, { WEAPON_AK47, -1, "AK-47" }, { WEAPON_MAC10, -1, "MAC-10" }, { WEAPON_C4, -1, "C4" },
+		{ WEAPON_AUGA2, -1, "AUG A2" }, { WEAPON_AR10, -1, "AR-10" }, { WEAPON_MP7, -1, "MP7" }, { WEAPON_P90, -1, "P90" }, { WEAPON_DRAGUNOV, -1, "Dragunov" }, { WEAPON_XM1014, -1, "XM1014" }, { WEAPON_GLOCK17, -1, "Glock 17" }, { WEAPON_AK47, -1, "AK-47" }, { WEAPON_MAC10, -1, "MAC-10" }, { WEAPON_C4, -1, "C4" }, { WEAPON_SG552, -1, "SG 552" },
 	};
 	bool ok = true;
 	for( const auto &r : rows )
@@ -2203,7 +2204,7 @@ void TestLastShotRegistry( void )
 			gEngfuncs.Con_Printf( "  last-shot registry mismatch: %s\n", r.what );
 		ok = ok && good;
 	}
-	Check( ok && tf_weapon_registry::Count() == 15, "last shot registry: USP -1 (named set), Colt 3 (shoot_empty), Glock 17 6 (Fire_Empty), the other twelve (the C4 included) -1 (no last-shot sequence)" );
+	Check( ok && tf_weapon_registry::Count() == 16, "last shot registry: USP, Glock 17 and SG 552 -1 (named set), Colt 3 (shoot_empty), the others (the C4 included) -1 (no last-shot sequence)" );
 	Check( HKUSP_LAST_SHOT_ANIM == -1 && COLTPYTHON_LAST_SHOT_ANIM == COLTPYTHON_SHOOT_EMPTY, "last shot registry: the Colt constant is its existing shoot_empty enum value, the USP declares none (P15p: the named set owns its last shot)" );
 	{
 		State st = State();
@@ -2355,10 +2356,10 @@ void TestGlock17Context( void )
 	g.GetItemInfo( &ii );
 	Check( ii.iSlot == 1 && ii.iPosition == 2 && ii.iMaxClip == 17 && !strcmp( ii.pszAmmo1, "9mm" ) && ii.iId == WEAPON_GLOCK17 && g.iItemSlot() == 2 && ii.iMaxAmmo1 == 120,
 		"Glock 17 GetItemInfo: HUD slot 1 (key 2), position 2, clip 17, 9mm (carry 120), id 27, server slot 2" );
-	Check( Near( g.WeightKg(), 0.9f ) && !strcmp( g.PlayerWeaponModel(), GLOCK17_P_MODEL ) && !strcmp( g.EmptySound(), "weapons/glock17/dryfire_glock17.wav" ), "Glock 17 context: weight, p_ model, dry-fire sound" );
+	Check( Near( g.WeightKg(), 0.9f ) && !strcmp( g.PlayerWeaponModel(), GLOCK17_P_MODEL ) && !strcmp( g.EmptySound(), "weapons/glock-17/dryfire_glock-17.wav" ), "Glock 17 context: weight, p_ model, dry-fire sound" );
 	Check( g.m_iDefaultAmmo == 17 && g.SupportedTriggerModes() == tf_trigger::kSemi && g.DefaultTriggerMode() == tf_trigger::kSemi && g.IsSemiAuto(), "Glock 17 context: a new weapon holds 17 rounds; Semi only, no burst mode" );
-	Check( GLOCK17_FIRE_BURST == 3 && GLOCK17_FIRE1 == 5 && GLOCK17_FIRE_EMPTY == 6 && GLOCK17_RELOAD == 7 && GLOCK17_DRAW == 8 && GLOCK17_LAST_SHOT_ANIM == 6, "glock17_e matches the sequence order of the model (Fire1 5, Fire_Empty 6, Reload 7, Draw 8)" );
-	Check( Near( GLOCK17_SHOOT_ANIM_TIME, 0.75f, 1e-4f ) && Near( GLOCK17_SHOOT_EMPTY_ANIM_TIME, 20.0f / 35.0f, 1e-4f ) && Near( GLOCK17_CYCLE_TIME, 0.15f ) && Near( GLOCK17_RELOAD_TIME, 2.2f ), "Glock 17 timing constants: Fire1 0.75 s, Fire_Empty 0.571 s, cycle 0.15 s, reload 2.2 s" );
+	Check( g.UsesNamedAnims() && GLOCK17_NAMED_ANIMS && GLOCK17_LAST_SHOT_ANIM == -1, "P15q: the Glock 17 runs on the named set (animations found by name, the registry names no last-shot index)" );
+	Check( Near( GLOCK17_SHOOT_ANIM_TIME, 0.75f, 1e-4f ) && Near( GLOCK17_SHOOT_EMPTY_ANIM_TIME, 20.0f / 35.0f, 1e-4f ) && Near( GLOCK17_CYCLE_TIME, 0.15f ) && Near( GLOCK17_RELOAD_TIME, 2.2f ), "Glock 17 timing constants (fallbacks): shoot 0.75 s, shoot_empty 0.571 s, cycle 0.15 s, reload 2.2 s" );
 	{	// Semi, Glock cycle: Fire held for 3 s -> one shot; clicks 0.1 s apart -> a shot every 0.15 s at most
 		Sim s( kSemiOnly, GLOCK17_SHOOT_ANIM_TIME, GLOCK17_CYCLE_TIME, 0.01f );
 		s.Run( 300, kFire );
@@ -2369,11 +2370,11 @@ void TestGlock17Context( void )
 		for( int i = 0; i < 10; i++ ) { s.Frame( kFire ); s.Frame( 0 ); s.Run( 8, 0 ); }	// a click every 0.1 s for 1 s
 		Check( s.w->m_shots >= 5 && s.w->m_shots <= 6, "Glock 17 Semi: clicks 0.1 s apart fire a shot on every second click (cycle 0.15 s): 5 or 6 in 1 s" );
 	}
-	// the last round plays Fire_Empty and the slide stays back (the shared P14i pistol checks), the other rounds play Fire1
-	LastShotPistolChecks<CGlock17WeaponContext>( WEAPON_GLOCK17, GLOCK17_FIRE_EMPTY, GLOCK17_IDLE, GLOCK17_FIRE1, GLOCK17_FIRE1, "Glock 17" );
+	// P15q: the last round plays shoot_empty, then idle_empty (the named set, as the USP: tf_weapon_anim_selftest covers it)
 }
 
-// P14m: Fire1 and Fire_Empty of the installed v_ model equal the fallbacks within 1 ms (skipped when the dev assets are missing)
+// P15q: the Glock 17 is on the named set: its installed right-handed v_ model must hold every one of the 11 animations (TestMigratedModelsComplete);
+// its lengths are read from the model, the fallback constants are only used when it cannot be read (no length pin, as the USP)
 void TestGlock17ModelLength( void )
 {
 	int idx = 0;
@@ -2383,9 +2384,8 @@ void TestGlock17ModelLength( void )
 		gEngfuncs.Con_Printf( "SKIP TestGlock17ModelLength: dev assets missing (run scripts\\import-dev-assets.bat)\n" );
 		return;
 	}
-	const float a = TF_ClientSequenceLength( idx, GLOCK17_FIRE1 ), b = TF_ClientSequenceLength( idx, GLOCK17_FIRE_EMPTY );
-	Check( a >= 0.0f && fabs( a - GLOCK17_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep, "installed model: Glock 17 Fire1 length is within 1 ms of the fallback constant" );
-	Check( b >= 0.0f && fabs( b - GLOCK17_SHOOT_EMPTY_ANIM_TIME ) <= tf_shoot_anim::kTimerStep, "installed model: Glock 17 Fire_Empty length is within 1 ms of the fallback constant" );
+	const int sh = tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( idx ), "shoot" ), se = tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( idx ), "shoot_empty" );
+	Check( sh >= 0 && se >= 0 && TF_ClientSequenceLength( idx, sh ) > 0.0f && TF_ClientSequenceLength( idx, se ) > 0.0f, "installed model: the Glock 17 v_ model has shoot and shoot_empty with a length" );
 }
 
 // =====================================================================================================================
@@ -2866,7 +2866,7 @@ void TestMac10ModelLength( void )
 
 void TestLastShotContext( void )
 {
-	// P15p: the USP runs on the named set (idle_empty after shoot_empty, not a held frame): TestNamedUspSim covers it; the Colt and Glock keep these checks
+	// P15p: the USP runs on the named set (idle_empty after shoot_empty, not a held frame): TestNamedUspSim covers it; P15q: the Glock too; the Colt keeps these checks
 	LastShotPistolChecks<CColtPythonWeaponContext>( WEAPON_COLTPYTHON, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_IDLE1, COLTPYTHON_SHOOT1, COLTPYTHON_SHOOT2, "Colt Python" );
 	LastShotNoSequenceChecks<CAR10WeaponContext>( WEAPON_AR10, AR10_SHOOT1, AR10_SHOOT2, AR10_IDLE, "AR-10" );
 	LastShotNoSequenceChecks<CMP7WeaponContext>( WEAPON_MP7, MP7_SHOOT1, MP7_SHOOT3, MP7_IDLE, "MP7" );

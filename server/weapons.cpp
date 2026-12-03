@@ -393,6 +393,8 @@ void W_Precache(void)
 	UTIL_PrecacheOther( "ammo_762x39" );
 	// Tactical Force (P14w): the MAC-10 (its .45 ACP ammo box is the USP's)
 	UTIL_PrecacheOtherWeapon( "weapon_mac10" );
+	// Tactical Force (P15q): the SG 552 (shares the 5.56 NATO ammo of the FAMAS and the AUG)
+	UTIL_PrecacheOtherWeapon( "weapon_sg552" );
 	// Tactical Force (P15d): the C4 (no ammo)
 	UTIL_PrecacheOtherWeapon( "weapon_c4" );
 #ifdef TF_DEV_TESTS

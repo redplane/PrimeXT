@@ -2766,7 +2766,7 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 							Vector c = ( Vector( sq->bbmin ) + Vector( sq->bbmax )) * 0.5f;
 							Vector w = m_pModelInstance->m_protationmatrix.VectorTransform( c ) - parent->origin;
 							Vector ro = m_pModelInstance->m_protationmatrix.GetOrigin() - parent->origin;
-							ALERT( at_console, "TFBACK center id=%d bbcenter-player=(%.1f %.1f %.1f) rootorigin-player=(%.1f %.1f %.1f) playerYaw=%.1f\n", RI->currententity->curstate.iuser4 & 31, w.x, w.y, w.z, ro.x, ro.y, ro.z, parent->angles.y );
+							ALERT( at_console, "TFBACK center id=%d bbcenter-player=(%.1f %.1f %.1f) rootorigin-player=(%.1f %.1f %.1f) playerYaw=%.1f\n", tf_back_weapon::TagWeaponId( RI->currententity->curstate.iuser4 ), w.x, w.y, w.z, ro.x, ro.y, ro.z, parent->angles.y );
 						}
 					}
 					if( gEngfuncs.pfnGetCvarFloat( "tf_backweapon_debug" ) >= 4.0f )
@@ -2790,7 +2790,7 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 								if( tf_back_fit::BuildRegionSurface( phdr, s_body, nb, s_bodyBone, regions[ri], surf ))
 									gap[ri] = tf_back_fit::PenetrationGapMin( surf, s_weap, nw );
 							}
-							ALERT( at_console, "TFBACK pen id=%d seq=%d gait=%d torso=%.2f head=%.2f rightArm=%.2f 100%% verbatim\n", RI->currententity->curstate.iuser4 & 31, parent->curstate.sequence, parent->curstate.gaitsequence, gap[0], gap[1], gap[2] );
+							ALERT( at_console, "TFBACK pen id=%d seq=%d gait=%d torso=%.2f head=%.2f rightArm=%.2f 100%% verbatim\n", tf_back_weapon::TagWeaponId( RI->currententity->curstate.iuser4 ), parent->curstate.sequence, parent->curstate.gaitsequence, gap[0], gap[1], gap[2] );
 						}
 					}
 					StudioSetupBones(); // the model's own bones from the new root (the bone cache compares the root, so a moving player recomputes them)

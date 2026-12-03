@@ -17,7 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_back_weapon
 {
-constexpr int kMaxId = 31;		// 5 bits in delta.lst
+constexpr int kMaxId = 63;		// P15q: 6 bits (playerclass bits 0-5, tf_weapon_pose::kIdBits); was 31 until the SG 552 (id 33), the first primary above the 5-bit range
 constexpr int kRenderTag = 0x40000000;	// client-only mark in curstate.iuser4 of the back entity (never networked); the weapon id is in the low bits
 
 struct Input

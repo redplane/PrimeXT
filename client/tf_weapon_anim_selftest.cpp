@@ -33,6 +33,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/colt_python.h"
 #include "weapons/glock17.h"
 #include "weapons/ak47.h"
+#include "weapons/mac10.h"
+#include "weapons/sg552.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -434,20 +436,20 @@ void TestMigratedModelsComplete( void )
 
 void TestNonMigratedUnchanged( void )
 {
-	bool onlyUsp = true;
+	bool onlyMigrated = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		onlyUsp = onlyUsp && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP ));
+		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 ));
 	}
-	Check( onlyUsp, "P15p registry: only the HK USP runs on the named set; the other 14 weapons keep their index lists" );
+	Check( onlyMigrated, "P15p / P15q registry: the HK USP, the Glock 17 and the SG 552 run on the named set; the other weapons keep their index lists" );
 
 	State st = State();
 	CColtPythonWeaponContext colt( std::make_unique<CClientWeaponLayerImpl>( st ));
-	CGlock17WeaponContext glock( std::make_unique<CClientWeaponLayerImpl>( st ));
+	CMac10WeaponContext mac( std::make_unique<CClientWeaponLayerImpl>( st ));
 	CAK47WeaponContext ak( std::make_unique<CClientWeaponLayerImpl>( st ));
-	Check( !colt.UsesNamedAnims() && colt.HolsterLength() == 0.0f && !glock.UsesNamedAnims() && glock.HolsterLength() == 0.0f && !ak.UsesNamedAnims() && ak.HolsterLength() == 0.0f
-		&& !colt.StartHolster(), "P15p non-migrated weapons (Colt, Glock, AK-47): no named set, no holster wait, StartHolster refuses (instant switch as today)" );
+	Check( !colt.UsesNamedAnims() && colt.HolsterLength() == 0.0f && !mac.UsesNamedAnims() && mac.HolsterLength() == 0.0f && !ak.UsesNamedAnims() && ak.HolsterLength() == 0.0f
+		&& !colt.StartHolster(), "P15p non-migrated weapons (Colt, MAC-10, AK-47): no named set, no holster wait, StartHolster refuses (instant switch as today)" );
 }
 
 // ---- the real client prediction through a holster switch
@@ -601,7 +603,7 @@ void TestPoseSequence( void )
 			const int pc = PackPlayerClass( id, bits );
 			ok = ok && BackIdOf( pc ) == id && PoseBitsOf( pc ) == bits && pc < ( 1 << kClassBits ) && HandEmpty( bits ) == HandEmpty( PoseBitsOf( pc )) && BackEmpty( bits ) == BackEmpty( PoseBitsOf( pc ));
 		}
-	Check( ok, "P15p pose: playerclass carrier round trip for every back id 0..31 x 4 pose combinations, value < 256" );
+	Check( ok, "P15p / P15q pose: playerclass carrier round trip for every back id 0..63 x 4 pose combinations, value < 256" );
 	Check( ( tf_back_weapon::kRenderTag & 7 ) == 0, "P15p pose: the back weapon render tag does not clash with the pose bits" );
 
 	int len = 0;

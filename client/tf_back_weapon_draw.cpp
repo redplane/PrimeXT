@@ -443,7 +443,7 @@ void TF_BackWeapon_CreateEntities( void )
 		if( pl && pl->player && pl->model && pl->curstate.messagenum == local->curstate.messagenum
 			&& !FBitSet( pl->curstate.effects, EF_NODRAW ) && !pl->curstate.spectator )
 		{
-			networked = tf_weapon_pose::BackIdOf( pl->curstate.playerclass );	// P15p B: bits 0-4 the back weapon id, bits 5-6 the pose bits
+			networked = tf_weapon_pose::BackIdOf( pl->curstate.playerclass );	// P15p B / P15q: bits 0-5 the back weapon id, bits 6-7 the pose bits
 			poseBits = tf_weapon_pose::PoseBitsOf( pl->curstate.playerclass );
 			networkedModel = pl->curstate.weaponanim;
 		}

@@ -921,7 +921,7 @@ bool InCat( BotClass c, const PrimaryPool &pool, int id )
 void TestBotLoadout( void )
 {
 	const PrimaryPool pool = RegistryPool();
-	Check( pool.count == 11, "loadout: the registry has 11 primaries (a new primary needs a class: update the table)" );
+	Check( pool.count == 12, "loadout: the registry has 12 primaries (a new primary needs a class: update the table)" );
 	bool allFound = true, exactlyOne = true;
 	for( int i = 0; i < pool.count; i++ )
 	{

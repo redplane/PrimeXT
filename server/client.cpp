@@ -1526,14 +1526,14 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 		state->usehull      = ( ent->v.flags & FL_DUCKING ) ? 1 : 0;
 		state->health		= ent->v.health;
 
-		// P13e: the weapon shown on this player's back travels in playerclass (5 bits in delta.lst; unused for players otherwise)
+		// P13e: the weapon shown on this player's back travels in playerclass (P15q: 6 bits of the 8 in delta.lst; unused for players otherwise)
 		CBasePlayer *pBackPlayer = (CBasePlayer *)pEntity;
 		// P13m: ... and its p_ model travels as the server's own precache index in weaponanim (12 bits); no resolvable model sends id 0 too
 		int iBackId = pBackPlayer->IsPlayer() ? pBackPlayer->TF_BackWeaponId() : 0;
 		const int iBackModel = iBackId ? pBackPlayer->TF_BackWeaponModelIndex( iBackId ) : 0;
 		if ( !iBackModel )
 			iBackId = 0;
-		state->playerclass = tf_weapon_pose::PackPlayerClass( iBackId, pBackPlayer->IsPlayer() ? pBackPlayer->TF_WeaponPoseBits() : 0 );	// P15p B: id in bits 0-4, pose bits 5-6 (8 bits in delta.lst)
+		state->playerclass = tf_weapon_pose::PackPlayerClass( iBackId, pBackPlayer->IsPlayer() ? pBackPlayer->TF_WeaponPoseBits() : 0 );	// P15p B / P15q: id in bits 0-5, pose bits 6-7 (8 bits in delta.lst)
 		state->weaponanim = iBackModel;
 		if ( pBackPlayer->IsPlayer() && ( iBackId != pBackPlayer->m_iTfBackWeaponLogged || iBackModel != pBackPlayer->m_iTfBackModelLogged ))
 		{
