@@ -178,6 +178,15 @@ void MatrixAngles( const matrix3x4 &m, float out[3] )
 	out[2] = atan2f( l.z, u.z ) * 180.0f / 3.14159265f;
 }
 
+// P15o-D: IEngineStudio.SetupPlayerModel( 0 ) reads RI.currententity->model when the local player has no model key yet (no map up): it crashes outside rendering.
+// The dev commands below call it from the console, so they check first (the draw path only runs while a frame is drawn, with the entity set).
+static bool LocalPlayerModelReady( void )
+{
+	cl_entity_t *lp = gEngfuncs.GetLocalPlayer();
+	player_info_s *pi = ( lp && lp->index > 0 ) ? IEngineStudio.PlayerInfo( lp->index - 1 ) : nullptr;
+	return pi && pi->model[0];
+}
+
 // tf_dev_backweapon_start <code>: a STARTING row computed once from the p_ mesh's 3D principal axes (never the final row; the pasted rows are hand-tuned on screenshots): the thin axis on the
 // back, the long axis 15 degrees off the spine line (muzzle up, leaning to the right), the mesh centre 6 u right of the spine at the Bomb bone, in the reference pose of terror.mdl.
 void StartCmd_f( void )
@@ -190,6 +199,11 @@ void StartCmd_f( void )
 		return;
 	}
 	model_t *gun = DevModelFor( e );
+	if( !LocalPlayerModelReady())
+	{
+		gEngfuncs.Con_Printf( "needs a running map with the local player (no player model yet)\n" );
+		return;
+	}
 	model_t *pm = IEngineStudio.SetupPlayerModel( 0 );
 	studiohdr_t *ghdr = gun ? (studiohdr_t *)IEngineStudio.Mod_Extradata( gun ) : NULL;
 	studiohdr_t *phdr = ( pm && pm->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( pm ) : NULL;
@@ -245,6 +259,11 @@ void FitCmd_f( void )
 		return;
 	}
 	model_t *gun = DevModelFor( e );
+	if( !LocalPlayerModelReady())
+	{
+		gEngfuncs.Con_Printf( "needs a running map with the local player (no player model yet)\n" );
+		return;
+	}
 	model_t *pm = IEngineStudio.SetupPlayerModel( 0 );
 	studiohdr_t *ghdr = gun ? (studiohdr_t *)IEngineStudio.Mod_Extradata( gun ) : NULL;
 	studiohdr_t *phdr = ( pm && pm->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( pm ) : NULL;
