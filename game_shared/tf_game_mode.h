@@ -8,7 +8,8 @@ Resolution (server cvar tf_mode, else the map-name prefix; see TACTICAL_FORCE.md
   classic / dm / ffa       -> classic
   de / defuse / bomb / bombdefuse -> bomb defuse
   anything else            -> classic (source setting-unknown)
-Bomb defuse runs in multiplayer only (human decision 2026-12-03): in single-player it becomes classic.
+  tdm / teamdeathmatch    -> team deathmatch (P15s; only by this setting, no map prefix)
+Bomb defuse and team deathmatch run in multiplayer only (human decisions 2026-12-03, 2026-12-04): in single-player they become classic.
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -19,7 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_game_mode
 {
-enum class Mode : unsigned char { Classic = 0, BombDefuse = 1 };	// wire value of the TFMode message
+enum class Mode : unsigned char { Classic = 0, BombDefuse = 1, TeamDeathmatch = 2 };	// wire value of the TFMode message (P15s: 2 = team deathmatch)
 enum class Source : unsigned char { Default = 0, Prefix, Setting, SettingUnknown };
 enum class Missing : unsigned char { None = 0, Hostage, Vip, Escape };	// a prefix row whose mode does not exist yet
 
@@ -28,17 +29,19 @@ bool FromSetting( const char *value, Mode &out, bool &known );
 // the prefix table, case-insensitive; a path is not stripped (the engine gives the bare map name)
 Mode FromMapName( const char *map, Missing &missing );
 bool KeepsBombSites( Mode m );	// BombDefuse only
+bool HasTeams( Mode m );	// P15s: BombDefuse and TeamDeathmatch (Special Force / Rebel)
 
 struct Resolution
 {
 	Mode mode;
 	Source source;
 	Missing missing;
-	bool spDowngraded;	// BombDefuse turned into Classic because the server is single-player
+	bool spDowngraded;	// BombDefuse or TeamDeathmatch turned into Classic because the server is single-player
+	Mode requested;		// P15s: the mode before the single-player downgrade (== mode when not downgraded)
 };
 Resolution Resolve( const char *setting, const char *map, bool multiplayer );
 
-const char *Name( Mode m );		// "classic", "bomb-defuse"; "" out of range
+const char *Name( Mode m );		// "classic", "bomb-defuse", "team-deathmatch"; "" out of range
 const char *SourceName( Source s );	// "default", "prefix", "setting", "setting-unknown"
 const char *MissingName( Missing m );	// "", "hostage", "vip", "escape"
 }

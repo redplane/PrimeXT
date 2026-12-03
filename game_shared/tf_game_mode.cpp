@@ -59,6 +59,11 @@ bool FromSetting( const char *value, Mode &out, bool &known )
 		out = Mode::BombDefuse;
 		return true;
 	}
+	if( WordIs( b, e, "tdm" ) || WordIs( b, e, "teamdeathmatch" ))
+	{
+		out = Mode::TeamDeathmatch;
+		return true;
+	}
 	known = false;
 	return true;
 }
@@ -81,9 +86,11 @@ Mode FromMapName( const char *map, Missing &missing )
 
 bool KeepsBombSites( Mode m ) { return m == Mode::BombDefuse; }
 
+bool HasTeams( Mode m ) { return m == Mode::BombDefuse || m == Mode::TeamDeathmatch; }
+
 Resolution Resolve( const char *setting, const char *map, bool multiplayer )
 {
-	Resolution r = { Mode::Classic, Source::Default, Missing::None, false };
+	Resolution r = { Mode::Classic, Source::Default, Missing::None, false, Mode::Classic };
 	Mode m;
 	bool known;
 	if( FromSetting( setting, m, known ))
@@ -97,7 +104,8 @@ Resolution Resolve( const char *setting, const char *map, bool multiplayer )
 		r.mode = FromMapName( map, r.missing );
 		r.source = isPrefix ? Source::Prefix : Source::Default;
 	}
-	if( !multiplayer && r.mode == Mode::BombDefuse )
+	r.requested = r.mode;
+	if( !multiplayer && ( r.mode == Mode::BombDefuse || r.mode == Mode::TeamDeathmatch ))
 	{
 		r.mode = Mode::Classic;
 		r.spDowngraded = true;
@@ -111,6 +119,7 @@ const char *Name( Mode m )
 	{
 	case Mode::Classic: return "classic";
 	case Mode::BombDefuse: return "bomb-defuse";
+	case Mode::TeamDeathmatch: return "team-deathmatch";
 	}
 	return "";
 }

@@ -22,6 +22,10 @@
 #include "utils.h"
 #include "parsemsg.h"
 #include "tf_teams.h"
+#include "tf_game_mode.h"
+
+// P15s: both team modes (bomb defuse, team deathmatch) use the two fixed team rows and the team colours
+static bool TeamMode( void ) { return tf_game_mode::HasTeams( (tf_game_mode::Mode)gHUD.m_tfMode ); }
 
 hud_player_info_t		g_PlayerInfoList[MAX_PLAYERS+1];	// player info from the engine
 extra_player_info_t		g_PlayerExtraInfo[MAX_PLAYERS+1];	// additional player info sent directly to the client dll
@@ -134,7 +138,7 @@ int CHudScoreboard :: Draw( float fTime )
 	}
 
 	// P15h: bomb defuse always lists both teams (an empty team still shows its wins), where HL hides a team with no player: make sure both rows exist
-	if( gHUD.m_tfMode == 1 )
+	if( TeamMode() )
 	{
 		static const char *const names[] = { "Special Force", "Rebel" };
 		for( int n = 0; n < 2; n++ )
@@ -236,7 +240,7 @@ int CHudScoreboard :: Draw( float fTime )
 		}
 
 		// P15c: bomb defuse lists Special Force first, then Rebel (by name, whatever their frags)
-		if( gHUD.m_tfMode == 1 )
+		if( TeamMode() )
 		{
 			static const char *const order[] = { "Special Force", "Rebel" };
 			best_team = 0;
@@ -263,7 +267,7 @@ int CHudScoreboard :: Draw( float fTime )
 
 		xpos = NAME_RANGE_MIN + xpos_rel;
 		int r = 255, g = 225, b = 55; // draw the stuff kinda yellowish
-		if( gHUD.m_tfMode == 1 )
+		if( TeamMode() )
 		{
 			// P15c: Special Force blue-grey, Rebel sand
 			if( !Q_stricmp( team_info->name, "Special Force" )) { r = 150; g = 185; b = 235; }
@@ -274,7 +278,7 @@ int CHudScoreboard :: Draw( float fTime )
 		{
 			// overlay the background in blue,  then draw the score text over it
 			// P15c: in bomb defuse a light grey, so the team colours stay readable on it
-			if( gHUD.m_tfMode == 1 )
+			if( TeamMode() )
 				FillRGBA( NAME_RANGE_MIN + xpos_rel - 5, ypos, PING_RANGE_MAX - 5, ROW_GAP, 255, 255, 255, 35 );
 			else
 				FillRGBA( NAME_RANGE_MIN + xpos_rel - 5, ypos, PING_RANGE_MAX - 5, ROW_GAP, 0, 0, 255, 70 );
@@ -285,7 +289,14 @@ int CHudScoreboard :: Draw( float fTime )
 
 		// draw kills (right to left)
 		xpos = KILLS_RANGE_MAX + xpos_rel;
-		gHUD.DrawHudNumberString( xpos, ypos, KILLS_RANGE_MIN + xpos_rel, team_info->frags, r, g, b );
+		// P15s: a team deathmatch row shows the team score (the team kills, from TFRound) where HL shows the frag sum
+		int shownKills = team_info->frags;
+		if( gHUD.m_tfMode == (int)tf_game_mode::Mode::TeamDeathmatch )
+		{
+			if( !Q_stricmp( team_info->name, "Rebel" )) shownKills = gHUD.m_tfWins[1];
+			else if( !Q_stricmp( team_info->name, "Special Force" )) shownKills = gHUD.m_tfWins[2];
+		}
+		gHUD.DrawHudNumberString( xpos, ypos, KILLS_RANGE_MIN + xpos_rel, shownKills, r, g, b );
 
 		// draw divider
 		xpos = DIVIDER_POS + xpos_rel;

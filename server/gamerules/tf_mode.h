@@ -52,6 +52,7 @@ public:
 	// P15o phase C: the public facts of the mission (phase, round clock, bomb state and its clock; never a position) for the bots. Default: no mission.
 	virtual void GetMissionFacts( tf_bot::MissionFacts &out ) const { out = tf_bot::MissionFacts{ false, tf_bot::Phase::NoMission, 0, 0.0f, 0, 0.0f }; }
 	virtual bool KeepsBombSites() const { return false; }	// CBombDefuseMode: true (design 3.5)
+	virtual bool IsSpawnProtected( const CBasePlayer *pl ) const { return false; }	// P15s: the team deathmatch protects a respawned player for 3 s (the bots do not target him)
 };
 
 namespace tf_mode

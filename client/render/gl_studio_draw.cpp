@@ -4211,6 +4211,8 @@ void CStudioModelRenderer :: RenderSolidStudioList( void )
 
 	RenderDynLightList( true );
 
+	RenderGlowShells();	// P15s
+
 	GL_CleanupDrawState();
 
 	// now draw studio decals (unsorted)
@@ -4218,6 +4220,143 @@ void CStudioModelRenderer :: RenderSolidStudioList( void )
 	{
 		DrawDecal( &RI->frame.solid_meshes[i] );
 	}
+}
+
+// ---- P15s: the glow shell (GoldSrc kRenderFxGlowShell: the model drawn again, pushed out along its normals by renderamt, additive, in rendercolor) ----
+constexpr float kShellUnitsPerAmt = 0.1f;	// world units of shell thickness per renderamt unit (renderamt 16 -> 1.6 u); judged on screenshots
+
+word CStudioModelRenderer :: ShaderGlowShell( mstudiomaterial_t *mat, bool bone_weighting, int numbones )
+{
+	char glname[64];
+	char options[MAX_OPTIONS_LENGTH];
+
+	if( mat->forwardGlow.IsValid( ))
+		return mat->forwardGlow.GetHandle(); // valid
+
+	Q_strncpy( glname, "forward/glow_studio", sizeof( glname ));
+	memset( options, 0, sizeof( options ));
+
+	if( numbones == 1 )
+		GL_AddShaderDirective( options, "MAXSTUDIOBONES 1" );
+
+	if( bone_weighting )
+		GL_AddShaderDirective( options, "APPLY_BONE_WEIGHTING" );
+
+	word shaderNum = GL_FindUberShader( glname, options );
+	if( !shaderNum ) return 0; // something bad happens
+
+	mat->forwardGlow.SetShader( shaderNum );
+
+	return shaderNum;
+}
+
+void CStudioModelRenderer :: DrawGlowShellMesh( CSolidEntry *entry )
+{
+	cl_entity_t *e = entry->m_pParentEntity;
+	if( entry->m_bDrawType != DRAWTYPE_MESH || !e || e->modelhandle == INVALID_HANDLE )
+		return;
+
+	// the carried weapon (p_ model) is not part of the shell
+	if( entry->m_pRenderModel == IEngineStudio.GetModelByIndex( e->curstate.weaponmodel ))
+		return;
+
+	RI->currentmodel = entry->m_pRenderModel;
+	RI->currententity = e;
+	m_pStudioHeader = (studiohdr_t *)IEngineStudio.Mod_Extradata( RI->currentmodel );
+	const int skinnum = bound( 0, e->curstate.skin, MAXSTUDIOSKINS - 1 );
+	ModelInstance_t *inst = m_pModelInstance = &m_ModelInstances[e->modelhandle];
+	const int num_bones = Q_min( m_pStudioHeader->numbones, glConfig.max_skinning_bones );
+	vbomesh_t *pMesh = entry->m_pMesh;
+
+	short *pskinref = (short *)((byte *)m_pStudioHeader + m_pStudioHeader->skinindex);
+	if( skinnum != 0 && skinnum < m_pStudioHeader->numskinfamilies )
+		pskinref += (skinnum * m_pStudioHeader->numskinref);
+	mstudiomaterial_t *mat = &m_pModelInstance->materials[pskinref[pMesh->skinref]];
+
+	// an additive or masked texture has no solid body to wrap
+	if( FBitSet( mat->flags, STUDIO_NF_ADDITIVE|STUDIO_NF_MASKED|STUDIO_NF_TF_ADDITIVE_BLEND ))
+		return;
+
+	const bool bone_weights = FBitSet( m_pStudioHeader->flags, STUDIO_HAS_BONEWEIGHTS ) != 0;
+	word hProgram = ShaderGlowShell( mat, bone_weights, m_pStudioHeader->numbones );
+	if( !hProgram ) return;
+
+	GL_BindShader( &glsl_programs[hProgram] );
+	glsl_program_t *shader = RI->currentshader;
+	if( !shader || !shader->numUniforms || !shader->uniforms )
+		return;
+
+	float units = kShellUnitsPerAmt;
+#ifdef TF_DEV_TESTS
+	{
+		static cvar_t *s_units = nullptr;	// tf_dev_glowshell_units: overrides the thickness per renderamt unit (screenshot tuning); 0 = the built-in value
+		if( !s_units ) s_units = CVAR_REGISTER( "tf_dev_glowshell_units", "0", 0 );
+		if( s_units && s_units->value > 0.0f ) units = s_units->value;
+	}
+#endif
+	for( int i = 0; i < shader->numUniforms; i++ )
+	{
+		uniform_t *u = &shader->uniforms[i];
+
+		switch( u->type )
+		{
+		case UT_BONESARRAY:
+			u->SetValue( &inst->m_glstudiobones[0][0], num_bones * 3 );
+			break;
+		case UT_BONEQUATERNION:
+			u->SetValue( &inst->m_studioquat[0][0], num_bones );
+			break;
+		case UT_BONEPOSITION:
+			u->SetValue( &inst->m_studiopos[0][0], num_bones );
+			break;
+		case UT_VIEWORIGIN:
+			u->SetValue( GetVieworg().x, GetVieworg().y, GetVieworg().z );
+			break;
+		case UT_RENDERCOLOR:
+			u->SetValue( e->curstate.rendercolor.r / 255.0f, e->curstate.rendercolor.g / 255.0f, e->curstate.rendercolor.b / 255.0f, (float)e->curstate.renderamt * units );
+			break;
+		default:
+			break;
+		}
+	}
+
+	DrawMeshFromBuffer( pMesh );
+}
+
+void CStudioModelRenderer :: RenderGlowShells( void )
+{
+	if( m_iDrawModelType != DRAWSTUDIO_NORMAL || !RP_NORMALPASS( ))
+		return;
+
+	bool began = false;
+	for( int i = 0; i < RI->frame.solid_meshes.Count(); i++ )
+	{
+		CSolidEntry *entry = &RI->frame.solid_meshes[i];
+		if( entry->m_bDrawType != DRAWTYPE_MESH || !entry->m_pParentEntity )
+			continue;
+		const entity_state_t &st = entry->m_pParentEntity->curstate;
+		if( st.renderfx != kRenderFxGlowShell || st.renderamt <= 0 )
+			continue;
+		if( !began )
+		{
+			began = true;
+			GL_AlphaToCoverage( false );
+			GL_AlphaTest( GL_FALSE );
+			GL_Blend( GL_TRUE );
+			pglBlendFunc( GL_ONE, GL_ONE );
+			GL_DepthMask( GL_FALSE );
+			GL_Cull( GL_FRONT );
+		}
+		DrawGlowShellMesh( entry );
+	}
+
+	if( !began )
+		return;
+
+	pglBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
+	GL_Blend( GL_FALSE );
+	GL_DepthMask( GL_TRUE );
+	GL_Cull( GL_FRONT );
 }
 
 void CStudioModelRenderer :: RenderTransMesh( CTransEntry *entry )

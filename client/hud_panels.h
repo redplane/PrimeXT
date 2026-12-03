@@ -131,6 +131,18 @@ struct ClockLayout
 };
 ClockLayout LayoutClock( const Metrics &m );
 
+// ---- P15s: the team deathmatch score frames, one each side of the clock frame (left Special Force, right Rebel) and the kill-limit label above it ----
+constexpr int kTdmScoreCells = 3;	// the score is shown 0..999
+struct TdmLayout
+{
+	Rect sf, rebel;			// the two score frames: the clock frame's height and y, mirror images about the screen centre
+	Rect sfLabel, rebelLabel;	// "SF" / "REB" in the code font
+	Rect sfField, rebelField;	// the 3 digit cells (digitW wide each) of the score
+	Rect limitLabel;		// "FIRST TO <n>", centred above the clock frame
+	int labelScale, gap;		// code-font scale of every label, gap between the clock frame and a score frame
+};
+TdmLayout LayoutTdm( const Metrics &m, const ClockLayout &clock, int limitLabelW );
+
 // ---- neighbours ----
 int ReservedAmmoTop( const Metrics &m, int maxSilH, int maxIconH = 0 );	// HUD space; both ignored since P12k
 
@@ -165,6 +177,7 @@ bool HUD_PanelExitModes( int &health, int &ammo );	// the TriAPI render mode the
 void HUD_DrawPanelBox( const hud_style::Rect &box, const char *name, int radius = -1 );
 void HUD_DrawHealthPanel( int health, int hpR, int hpG, int hpB );
 void HUD_DrawClockPanel( const char *text, int r, int g, int b );	// P15j: "mm:ss" in the gradient frame (P15k: with the clock icon, same colour); hud_panels::LayoutClock gives the frame
+void HUD_DrawTdmScorePanel( int sfScore, int rebelScore, int killLimit );	// P15s: both score frames and the "FIRST TO n" label (hud_panels::LayoutTdm)
 void HUD_DrawBombCircle( const hud_style::Rect &circle );	// P15k: the bomb circle, the HP / AMMO box drawing with a corner radius of half the size
 void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int a );
 
