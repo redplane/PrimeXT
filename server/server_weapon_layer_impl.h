@@ -23,6 +23,9 @@ GNU General Public License for more details.
 #include "weapons.h"
 #include "seeded_random_generator.h"
 
+// P15p B: the studio header of the model with this path on the server (the same file the client reads), nullptr when unknown
+const studiohdr_t *TF_ServerStudioHeader( const char *modelPath );
+
 class CServerWeaponLayerImpl : public IWeaponLayer
 {
 public:

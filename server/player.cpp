@@ -45,6 +45,7 @@
 #include <algorithm>
 #include "weapons/tf_loadout.h"
 #include "weapons/tf_back_weapon.h"
+#include "weapons/tf_weapon_pose.h"
 #include "weapons/tf_player_anim.h"
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_ballistics.h"
@@ -5044,6 +5045,27 @@ void CBasePlayer::TF_EndReloadPose( const char *why )
 // TF_BackWeaponId - P13e: the weapon shown on the back: the carried Primary-slot weapon (HUD slot 1, ItemInfo::iSlot 0) while it is not
 // the active item. The rule is tf_back_weapon::Decide (pure, self-tested).
 //=========================================================
+// P15p B: the pose bits of this player: the weapon in hand is empty (kHandEmpty), the weapon on the back is empty (kBackEmpty). The p_ model of a weapon
+// without an idle_empty sequence ignores them (sequence 0).
+int CBasePlayer::TF_WeaponPoseBits( void )
+{
+	bool hand = m_pActiveItem && m_pActiveItem->TF_AnimEmpty();
+	bool back = false;
+	const int backId = TF_BackWeaponId();
+	if ( backId )
+	{
+		CBasePlayerItem *primary[ 8 ];
+		const int n = TF_CountItemsInSlot( 0, primary, 8 );
+		for ( int i = 0; i < n && i < 8; i++ )
+			if ( primary[ i ]->iWeaponID() == backId )
+			{
+				back = primary[ i ]->TF_AnimEmpty();
+				break;
+			}
+	}
+	return tf_weapon_pose::PackPoseBits( hand, back );
+}
+
 int CBasePlayer::TF_BackWeaponId( void )
 {
 	tf_back_weapon::Input in;

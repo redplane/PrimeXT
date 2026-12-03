@@ -11,6 +11,8 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 
+#include "weapons/tf_weapon_pose.h"
+#include "server_weapon_layer_impl.h"
 #include "armoury_entity.h"
 #include "weapons/tf_armoury.h"
 #include "weapons/tf_ammo.h"
@@ -72,6 +74,8 @@ void CArmoury::Spawn( void )
 	const tf_weapon_registry::WeaponEntry *entry = tf_weapon_registry::FindByClassname( map->classname );
 	pev->iuser2 = tf_ground_weapon::MakeTag( entry ? entry->weaponId : 0 );
 	ALERT( at_aiconsole, "TFGROUND armoury=%d item=%d weapon=%d model=%d %s\n", entindex(), m_iItem, entry ? entry->weaponId : 0, pev->modelindex, tf_armoury::ModelFor( *map ));
+	pev->sequence = tf_weapon_pose::PoseSequence( TF_ServerStudioHeader( tf_armoury::ModelFor( *map )), false );	// P15p B: an armoury weapon is full: idle
+	pev->frame = 0;
 	UTIL_SetSize( pev, Vector( -16, -16, 0 ), Vector( 16, 16, 16 ));
 	SetTouch( &CArmoury::ArmouryTouch );
 }

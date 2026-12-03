@@ -38,6 +38,8 @@
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/tf_net_models.h"
 #include "weapons/tf_ground_weapon.h"
+#include "weapons/tf_weapon_pose.h"
+#include "server_weapon_layer_impl.h"
 #include "weapons/tf_muzzle_flash.h"
 #include "game.h"
 
@@ -495,6 +497,7 @@ void CBasePlayerItem :: FallInit( void )
 		m_iszWorldModel = pev->model;
 
 	TF_SetGroundTag( true );	// P13p
+	TF_SetGroundPose();	// P15p B: idle / idle_empty of the p_ model
 
 	pev->movetype = MOVETYPE_TOSS;
 	pev->solid = SOLID_BBOX;
@@ -695,6 +698,20 @@ void CBasePlayerItem::Holster( void )
 void CBasePlayerItem::TF_SetGroundTag( bool on )
 {
 	pev->iuser2 = on ? tf_ground_weapon::MakeTag( iWeaponID()) : 0;
+}
+
+// P15p B: the p_ model pose of a weapon lying in the world: idle_empty when its real clip is empty, else idle; a model without idle_empty shows sequence 0
+int CBasePlayerItem::TF_GroundPoseSequence( void )
+{
+	const char *model = GetWorldModel();
+	return tf_weapon_pose::PoseSequence( TF_ServerStudioHeader( model ), TF_AnimEmpty());
+}
+
+void CBasePlayerItem::TF_SetGroundPose( void )
+{
+	pev->sequence = TF_GroundPoseSequence();
+	pev->frame = 0;
+	ALERT( at_aiconsole, "TFWPOSE ground item=%d weapon=%d empty=%d seq=%d\n", entindex(), iWeaponID(), TF_AnimEmpty() ? 1 : 0, pev->sequence );
 }
 
 void CBasePlayerItem::AttachToPlayer ( CBasePlayer *pPlayer )
@@ -1352,6 +1369,9 @@ BOOL CWeaponBox::SetModelOfContents( void )
 	SET_MODEL( ENT(pev), szModel );
 	UTIL_SetSize( pev, g_vecZero, g_vecZero );
 	pev->iuser2 = tf_ground_weapon::MakeTag( pShown ? pShown->iWeaponID() : 0 );	// P13p: the client places the p_ model on the floor with this weapon's ground row
+	pev->sequence = pShown ? pShown->TF_GroundPoseSequence() : 0;	// P15p B: the box shows the weapon's real pose
+	pev->frame = 0;
+	ALERT( at_aiconsole, "TFWPOSE box=%d weapon=%d empty=%d seq=%d\n", entindex(), pShown ? pShown->iWeaponID() : 0, pShown && pShown->TF_AnimEmpty() ? 1 : 0, pev->sequence );
 	ALERT( at_aiconsole, "TFGROUND box=%d weapon=%d model=%d %s tag=0x%x\n", entindex(), pShown ? pShown->iWeaponID() : 0, pev->modelindex, szModel, pev->iuser2 );
 	return TRUE;
 }

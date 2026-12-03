@@ -2496,7 +2496,7 @@ static void TestBackModelDelta( void )
 	};
 	Check( !body.empty(), "P13m delta: delta.lst has an entity_state_player_t block" );
 	Check( bitsOf( "weaponanim" ) >= tf_back_weapon::kModelIndexBits, "P13m delta: weaponanim is a DT_INTEGER of at least 12 bits in entity_state_player_t" );
-	Check( bitsOf( "playerclass" ) == 5, "P13m delta: playerclass is still 5 bits" );
+	Check( bitsOf( "playerclass" ) == 8, "P13m delta: playerclass is 8 bits (P15p B: back id bits 0-4, pose bits 5-6)" );
 }
 
 // P13n: the pure delta.lst reader, every branch, on in-memory text
