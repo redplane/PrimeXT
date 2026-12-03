@@ -16,8 +16,11 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_game_mode.h"
 #include "weapons/tf_map_filter.h"
 #include "tf_teams.h"
+#include "tf_tdm_rules.h"
+#include "tf_round_rules.h"
 #include "tf_weapon_data.h"
 #include <string.h>
+#include <limits>
 
 using namespace tf_game_mode;
 
@@ -112,6 +115,122 @@ void TestModeSingleplayer( void )
 		"Singleplayer: classic maps are the same as in multiplayer" );
 	Check( Res( "", "de_x", true, Mode::BombDefuse, Source::Prefix, Missing::None, false ) && Res( "de", "fy_x", true, Mode::BombDefuse, Source::Setting, Missing::None, false ),
 		"Multiplayer: BombDefuse is never downgraded" );
+}
+
+// ---- P15s: team deathmatch ----
+void TestModeTdmSetting( void )
+{
+	Check( Setting( "tdm", Mode::TeamDeathmatch, true ) && Setting( "TDM", Mode::TeamDeathmatch, true ) && Setting( " tdm ", Mode::TeamDeathmatch, true ) && Setting( "teamdeathmatch", Mode::TeamDeathmatch, true )
+		&& Setting( "TeamDeathmatch", Mode::TeamDeathmatch, true ), "FromSetting: tdm, TDM, ' tdm ', teamdeathmatch -> TeamDeathmatch (known)" );
+	Check( Setting( "td", Mode::Classic, false ) && Setting( "tdmx", Mode::Classic, false ) && Setting( "tdm x", Mode::Classic, false ) && Setting( "team", Mode::Classic, false ),
+		"FromSetting: td, tdmx, 'tdm x', team -> Classic, unknown" );
+}
+
+void TestModeTdmResolve( void )
+{
+	Check( Res( "tdm", "de_x", true, Mode::TeamDeathmatch, Source::Setting, Missing::None, false ) && Res( "tdm", "fy_x", true, Mode::TeamDeathmatch, Source::Setting, Missing::None, false ),
+		"Resolve: tdm on de_x / fy_x (multiplayer) -> TeamDeathmatch/setting (the setting wins over the prefix)" );
+	Check( Res( "", "tdm_x", true, Mode::Classic, Source::Default, Missing::None, false ), "Resolve: tdm_x with no setting -> Classic/default (no map prefix gives TDM)" );
+	const Resolution sp = Resolve( "tdm", "fy_x", false );
+	Check( sp.mode == Mode::Classic && sp.spDowngraded && sp.requested == Mode::TeamDeathmatch && sp.source == Source::Setting, "Resolve: tdm in single-player -> Classic, downgraded, requested TeamDeathmatch" );
+	const Resolution spde = Resolve( "", "de_x", false );
+	Check( spde.mode == Mode::Classic && spde.spDowngraded && spde.requested == Mode::BombDefuse, "Resolve: de_x in single-player -> Classic, downgraded, requested BombDefuse" );
+	const Resolution mp = Resolve( "tdm", "fy_x", true );
+	Check( !mp.spDowngraded && mp.requested == Mode::TeamDeathmatch && Resolve( "", "fy_x", true ).requested == Mode::Classic, "Resolve: requested equals mode when not downgraded" );
+	Check( !strcmp( Name( Mode::TeamDeathmatch ), "team-deathmatch" ), "Name: TeamDeathmatch is team-deathmatch" );
+	Check( HasTeams( Mode::BombDefuse ) && HasTeams( Mode::TeamDeathmatch ) && !HasTeams( Mode::Classic ) && !HasTeams( (Mode)9 ), "HasTeams: BombDefuse and TeamDeathmatch only" );
+	Check( !KeepsBombSites( Mode::TeamDeathmatch ), "KeepsBombSites: TeamDeathmatch removes the bomb sites" );
+}
+
+void TestTdmClamps( void )
+{
+	const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+	Check( tf_tdm_rules::ClampTimeLimit( nan ) == 10.0f && tf_tdm_rules::ClampTimeLimit( -1 ) == 10.0f && tf_tdm_rules::ClampTimeLimit( 5 ) == 10.0f && tf_tdm_rules::ClampTimeLimit( 10 ) == 10.0f
+		&& tf_tdm_rules::ClampTimeLimit( 12.5f ) == 12.5f && tf_tdm_rules::ClampTimeLimit( 30 ) == 30.0f && tf_tdm_rules::ClampTimeLimit( 45 ) == 30.0f && tf_tdm_rules::ClampTimeLimit( inf ) == 30.0f,
+		"TDM time limit: NaN, -1, 5, 10, 12.5, 30, 45, +inf -> 10, 10, 10, 10, 12.5, 30, 30, 30" );
+	Check( tf_tdm_rules::ClampKillLimit( nan ) == 100 && tf_tdm_rules::ClampKillLimit( -5 ) == 50 && tf_tdm_rules::ClampKillLimit( 49 ) == 50 && tf_tdm_rules::ClampKillLimit( 50 ) == 50
+		&& tf_tdm_rules::ClampKillLimit( 99.9f ) == 99 && tf_tdm_rules::ClampKillLimit( 150 ) == 150 && tf_tdm_rules::ClampKillLimit( 151 ) == 150,
+		"TDM kill limit: NaN, -5, 49, 50, 99.9, 150, 151 -> 100, 50, 50, 50, 99, 150, 150" );
+}
+
+void TestTdmScoreFor( void )
+{
+	using tf_teams::Team;
+	using tf_tdm_rules::ScoreFor;
+	Check( ScoreFor( Team::Rebel, Team::SpecialForce, false ) == Team::Rebel && ScoreFor( Team::SpecialForce, Team::Rebel, false ) == Team::SpecialForce, "TDM ScoreFor: an enemy kill scores for the killer's team" );
+	Check( ScoreFor( Team::Rebel, Team::Rebel, true ) == Team::Unassigned && ScoreFor( Team::Rebel, Team::SpecialForce, true ) == Team::Unassigned, "TDM ScoreFor: suicide or world death scores nothing" );
+	Check( ScoreFor( Team::Unassigned, Team::Rebel, false ) == Team::Unassigned && ScoreFor( Team::Rebel, Team::Unassigned, false ) == Team::Unassigned, "TDM ScoreFor: a killer or victim on no team scores nothing" );
+	Check( ScoreFor( Team::Rebel, Team::Rebel, false ) == Team::Unassigned && ScoreFor( Team::SpecialForce, Team::SpecialForce, false ) == Team::Unassigned, "TDM ScoreFor: a team kill scores nothing" );
+}
+
+void TestTdmMatchScore( void )
+{
+	using tf_teams::Team;
+	tf_tdm_rules::MatchScore s = { 0, 0, Team::Unassigned };
+	tf_tdm_rules::AddKill( s, Team::Unassigned );
+	Check( s.rebel == 0 && s.sf == 0 && s.firstKill == Team::Unassigned, "TDM AddKill: Unassigned changes nothing" );
+	tf_tdm_rules::AddKill( s, Team::SpecialForce );
+	tf_tdm_rules::AddKill( s, Team::Rebel );
+	tf_tdm_rules::AddKill( s, Team::Rebel );
+	Check( s.sf == 1 && s.rebel == 2 && s.firstKill == Team::SpecialForce, "TDM AddKill: +1 per kill, the first kill's team is recorded once" );
+}
+
+using tf_teams::Team;
+
+bool Dec( int rebel, int sf, Team first, int limit, bool clock, tf_round_rules::Winner w, tf_tdm_rules::Why why )
+{
+	tf_tdm_rules::MatchScore s = { rebel, sf, first };
+	const tf_tdm_rules::Decision d = tf_tdm_rules::Decide( s, limit, clock );
+	return d.winner == w && d.why == why;
+}
+
+void TestTdmDecide( void )
+{
+	using tf_round_rules::Winner;
+	using tf_tdm_rules::Why;
+	const Team none = Team::Unassigned, R = Team::Rebel, S = Team::SpecialForce;
+	Check( Dec( 10, 20, R, 100, false, Winner::None, Why::None ), "TDM Decide: below the limit, clock running -> nobody yet" );
+	Check( Dec( 100, 40, R, 100, false, Winner::Rebel, Why::KillLimit ) && Dec( 40, 100, R, 100, false, Winner::SpecialForce, Why::KillLimit ), "TDM Decide: a team at the kill limit wins (kill-limit)" );
+	Check( Dec( 101, 100, S, 100, false, Winner::Rebel, Why::KillLimit ) && Dec( 100, 101, R, 100, false, Winner::SpecialForce, Why::KillLimit ), "TDM Decide: both over the limit: the higher score wins" );
+	Check( Dec( 100, 100, S, 100, false, Winner::SpecialForce, Why::KillLimit ) && Dec( 100, 100, R, 100, false, Winner::Rebel, Why::KillLimit ), "TDM Decide: both at the limit and equal: the first kill decides" );
+	Check( Dec( 100, 100, none, 100, false, Winner::Draw, Why::TimeDraw ), "TDM Decide: both at the limit, equal, no first kill -> draw" );
+	Check( Dec( 7, 3, S, 100, true, Winner::Rebel, Why::TimeScore ) && Dec( 3, 7, R, 100, true, Winner::SpecialForce, Why::TimeScore ), "TDM Decide: clock out: the higher score wins (time-score)" );
+	Check( Dec( 4, 4, R, 100, true, Winner::Rebel, Why::TimeFirstKill ) && Dec( 4, 4, S, 100, true, Winner::SpecialForce, Why::TimeFirstKill ), "TDM Decide: clock out, equal and above 0: the team of the first kill wins (time-first-kill)" );
+	Check( Dec( 4, 4, none, 100, true, Winner::Draw, Why::TimeDraw ) && Dec( 0, 0, none, 100, true, Winner::Draw, Why::TimeDraw ), "TDM Decide: clock out, equal, no first kill / 0-0 -> draw (time-draw)" );
+	Check( !strcmp( tf_tdm_rules::WhyName( Why::KillLimit ), "kill-limit" ) && !strcmp( tf_tdm_rules::WhyName( Why::TimeScore ), "time-score" ) && !strcmp( tf_tdm_rules::WhyName( Why::TimeFirstKill ), "time-first-kill" )
+		&& !strcmp( tf_tdm_rules::WhyName( Why::TimeDraw ), "time-draw" ) && !strcmp( tf_tdm_rules::WhyName( Why::None ), "" ), "TDM WhyName: exact strings, None is empty" );
+}
+
+void TestTdmTiming( void )
+{
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	using namespace tf_tdm_rules;
+	Check( !RespawnDue( 6.99f ) && RespawnDue( 7.0f ) && RespawnDue( 20.0f ) && !RespawnDue( nan ) && !RespawnDue( -1.0f ), "TDM RespawnDue: 6.99 false, 7.0 true, NaN false, negative false" );
+	Check( RespawnCountdown( 0.0f ) == 7 && RespawnCountdown( 0.01f ) == 7 && RespawnCountdown( 6.5f ) == 1 && RespawnCountdown( 7.0f ) == 0 && RespawnCountdown( 3.0f ) == 4 && RespawnCountdown( 99.0f ) == 0
+		&& RespawnCountdown( -2.0f ) == 7 && RespawnCountdown( nan ) == 7, "TDM RespawnCountdown: 0 -> 7, 0.01 -> 7, 3 -> 4, 6.5 -> 1, 7 -> 0, negative and NaN -> 7" );
+	Check( Protected( 0.0f, 3.0f ) && Protected( 2.99f, 3.0f ) && !Protected( 3.0f, 3.0f ) && !Protected( -0.1f, 3.0f ) && !Protected( nan, 3.0f ), "TDM Protected: 0 and 2.99 true, 3.0 false, negative and NaN false" );
+}
+
+void TestTdmDamageBlock( void )
+{
+	using namespace tf_tdm_rules;
+	Check( DamageBlock( false, true, false ) == Block::None && DamageBlock( false, true, true ) == Block::None, "TDM DamageBlock: world damage is never blocked, protected victim or match ended" );
+	Check( DamageBlock( true, true, false ) == Block::VictimProtected, "TDM DamageBlock: a player's damage to a protected victim is blocked (self too)" );
+	Check( DamageBlock( true, false, false ) == Block::None, "TDM DamageBlock: a protected attacker's damage counts (the victim is not protected)" );
+	Check( DamageBlock( true, false, true ) == Block::MatchEnded && DamageBlock( true, true, true ) == Block::MatchEnded, "TDM DamageBlock: after the match ended, player damage is blocked" );
+	Check( !strcmp( BlockName( Block::VictimProtected ), "victim-protected" ) && !strcmp( BlockName( Block::MatchEnded ), "match-ended" ) && !strcmp( BlockName( Block::None ), "" ), "TDM BlockName: exact strings" );
+}
+
+void TestTdmColours( void )
+{
+	using namespace tf_tdm_rules;
+	Rgb c = { 1, 2, 3 };
+	Check( GlowColour( Team::SpecialForce, c ) && c.r == 0 && c.g == 70 && c.b == 255, "TDM glow: Special Force blue 0 70 255" );
+	Check( GlowColour( Team::Rebel, c ) && c.r == 220 && c.g == 20 && c.b == 20, "TDM glow: Rebel red 220 20 20" );
+	c = Rgb{ 1, 2, 3 };
+	Check( !GlowColour( Team::Unassigned, c ) && c.r == 1, "TDM glow: Unassigned has no colour (out untouched)" );
+	Check( HudColour( Team::SpecialForce, c ) && c.r == 110 && c.g == 165 && c.b == 255 && HudColour( Team::Rebel, c ) && c.r == 255 && c.g == 110 && c.b == 90 && !HudColour( Team::Unassigned, c ), "TDM HUD colours: SF 110 165 255, Rebel 255 110 90, Unassigned none" );
+	Check( kRespawnDelay == 7.0f && kProtectSeconds == 3.0f && kEndSeconds == 5.0f && kGlowAmount == 16 && kDefaultKillLimit == 100 && kDefaultTimeLimitMin == 10.0f, "TDM constants: 7 s respawn, 3 s protection, 5 s end, glow 16, 100 kills, 10 min" );
 }
 
 void TestBombSiteFilterList( void )
@@ -291,6 +410,15 @@ void TestModeSelfTest_f( void )
 	TestModeFromMapName();
 	TestModeResolve();
 	TestModeSingleplayer();
+	TestModeTdmSetting();	// P15s
+	TestModeTdmResolve();
+	TestTdmClamps();
+	TestTdmScoreFor();
+	TestTdmMatchScore();
+	TestTdmDecide();
+	TestTdmTiming();
+	TestTdmDamageBlock();
+	TestTdmColours();
 	TestBombSiteFilterList();
 	TestTeamTables();
 	TestAutoAssign();

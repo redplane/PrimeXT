@@ -48,6 +48,7 @@ typedef struct mstudiomat_s
 	shader_t		forwardLightOmni[2];
 	shader_t		forwardLightProj;
 	shader_t		forwardDepth;
+	shader_t		forwardGlow;		// P15s: the glow shell (renderfx kRenderFxGlowShell)
 
 	unsigned short	lastRenderMode;		// for catch change render modes
 } mstudiomaterial_t;

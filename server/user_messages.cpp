@@ -94,7 +94,7 @@ void LinkUserMessages()
 	gmsgTFBarTime = REG_USER_MSG("TFBarTime", 2);	// P15e: short seconds (0 = hide)
 	gmsgTFBomb = REG_USER_MSG("TFBomb", 4);	// P15e: byte state, short tenths since the plant, byte timer seconds
 	gmsgTFBombSnd = REG_USER_MSG("TFBombSnd", 15);	// P15e: byte sound, long x y z, byte volume, byte attenuation x 64
-	gmsgTFRound = REG_USER_MSG("TFRound", 7);	// P15f: byte phase, short seconds left in the phase, byte round number, byte winner, byte Rebel wins, byte Special Force wins
+	gmsgTFRound = REG_USER_MSG("TFRound", 8);	// P15f: byte phase, short seconds left in the phase, byte round number, byte winner, byte Rebel wins, byte Special Force wins; P15s: + byte kill limit (0 in bomb defuse), the wins are the team kills in team deathmatch
 	gmsgTFMapReset = REG_USER_MSG( "TFMapReset", 0 );	// P15j: the round restart cleaned the map: clear decals and temporary entities
 	gmsgTFMission = REG_USER_MSG("TFMission", 1);	// P15h: byte 0 clear, 1 mission success, 2 mission failed
 	gmsgMOTD = REG_USER_MSG("MOTD", -1);

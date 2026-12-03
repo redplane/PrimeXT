@@ -341,6 +341,32 @@ ClockLayout LayoutClock( const Metrics &m )
 	return L;
 }
 
+// P15s: the frames are as high as the clock frame, share its y, and sit one clock padding away on each side; the label sits one pad above the clock frame
+TdmLayout LayoutTdm( const Metrics &m, const ClockLayout &clock, int limitLabelW )
+{
+	TdmLayout T;
+	const int scale = LabelScale( clock.digitH );
+	T.labelScale = scale;
+	T.gap = clock.pad;
+	const int labelW = TextWidth( "REB", scale );	// the widest of "SF" / "REB"
+	const int cells = kTdmScoreCells * clock.digitW;
+	const int w = clock.pad + labelW + clock.iconGap + cells + clock.pad;
+	const Rect &c = clock.box;
+	T.sf = Rect{ c.x - T.gap - w, c.y, w, c.h };
+	T.rebel = Rect{ c.x + c.w + T.gap, c.y, w, c.h };
+	const int labelH = kGlyphH * scale;
+	const int ly = c.y + ( c.h - labelH ) / 2;
+	const int fy = c.y + ( c.h - clock.digitH ) / 2;
+	T.sfLabel = Rect{ T.sf.x + clock.pad, ly, TextWidth( "SF", scale ), labelH };
+	T.rebelLabel = Rect{ T.rebel.x + clock.pad, ly, labelW, labelH };
+	T.sfField = Rect{ T.sf.x + clock.pad + labelW + clock.iconGap, fy, cells, clock.digitH };
+	T.rebelField = Rect{ T.rebel.x + clock.pad + labelW + clock.iconGap, fy, cells, clock.digitH };
+	const int lw = limitLabelW > 0 ? limitLabelW : 0;
+	T.limitLabel = Rect{ c.x + ( c.w - lw ) / 2, c.y - clock.pad / 2 - labelH, lw, labelH };
+	( void )m;
+	return T;
+}
+
 // ---- neighbours ----
 int ReservedAmmoTop( const Metrics &m, int maxSilH, int maxIconH )
 {

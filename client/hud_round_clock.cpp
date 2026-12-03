@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "parsemsg.h"
 #include "tf_round_rules.h"
+#include "tf_game_mode.h"
 #include "hud_panels.h"
 #include "r_efx.h"
 #include <math.h>
@@ -39,6 +40,7 @@ int CHudRoundClock::VidInit( void )
 	gHUD.m_tfRoundNumber = 0;
 	gHUD.m_tfRoundWinner = 0;
 	gHUD.m_tfWins[0] = gHUD.m_tfWins[1] = gHUD.m_tfWins[2] = 0;
+	gHUD.m_tfKillLimit = 0;
 	gHUD.m_tfRoundEndAt = 0.0;
 	return 1;
 }
@@ -52,10 +54,11 @@ int CHudRoundClock::MsgFunc_TFRound( const char *pszName, int iSize, void *pbuf 
 	gHUD.m_tfRoundWinner = READ_BYTE();
 	gHUD.m_tfWins[1] = READ_BYTE();	// Rebel
 	gHUD.m_tfWins[2] = READ_BYTE();	// Special Force
+	gHUD.m_tfKillLimit = READ_BYTE();	// P15s
 	END_READ();
 	gHUD.m_tfRoundEndAt = gEngfuncs.GetClientTime() + left;
-	gEngfuncs.Con_DPrintf( "TFROUND client phase=%d left=%d round=%d winner=%d wins=%d-%d\n", gHUD.m_tfRoundPhase, left, gHUD.m_tfRoundNumber, gHUD.m_tfRoundWinner,
-		gHUD.m_tfWins[1], gHUD.m_tfWins[2] );
+	gEngfuncs.Con_DPrintf( "TFROUND client phase=%d left=%d round=%d winner=%d wins=%d-%d limit=%d\n", gHUD.m_tfRoundPhase, left, gHUD.m_tfRoundNumber, gHUD.m_tfRoundWinner,
+		gHUD.m_tfWins[1], gHUD.m_tfWins[2], gHUD.m_tfKillLimit );
 	return 1;
 }
 
@@ -76,10 +79,36 @@ int CHudRoundClock::MsgFunc_TFMapReset( const char *pszName, int iSize, void *pb
 
 int CHudRoundClock::Draw( float flTime )
 {
-	if( gHUD.m_tfMode != 1 || gHUD.m_iHideHUDDisplay & HIDEHUD_ALL )
+	if( gHUD.m_iHideHUDDisplay & HIDEHUD_ALL )
 		return 1;
 	const int phase = gHUD.m_tfRoundPhase;
 	const double now = gEngfuncs.GetClientTime();
+
+	// P15s: team deathmatch: the match time left in the clock frame (red in the last 10 s), both team scores and the kill limit around it.
+	// Shown while the match is live and, scores only, while the result is on screen (the clock frame hides then, like between bomb-defuse rounds).
+	if( gHUD.m_tfMode == (int)tf_game_mode::Mode::TeamDeathmatch )
+	{
+		if( phase != (int)tf_round_rules::Phase::Live && phase != (int)tf_round_rules::Phase::Ended )
+			return 1;
+		if( phase == (int)tf_round_rules::Phase::Live )
+		{
+			const float left = (float)( gHUD.m_tfRoundEndAt - now );
+			char text[16];
+			if( tf_round_rules::FormatClockPadded( left, text, sizeof( text )))
+			{
+				int r = gHUD.m_color.r, g = gHUD.m_color.g, b = gHUD.m_color.b;
+				if( left <= 10.0f )
+				{
+					r = 255; g = 70; b = 50;	// the last ten seconds
+				}
+				HUD_DrawClockPanel( text, r, g, b );
+			}
+		}
+		HUD_DrawTdmScorePanel( gHUD.m_tfWins[2], gHUD.m_tfWins[1], gHUD.m_tfKillLimit );
+		return 1;
+	}
+	if( gHUD.m_tfMode != 1 )
+		return 1;
 
 	// P15j (human 2026-12-03): a planted bomb shows its own remaining time in the frame, for both teams (display only: the bomb timer decides the round)
 	bool planted = gHUD.m_tfBombState == 1;

@@ -264,6 +264,18 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 		const bool shooting = e->IsPlayer() && ( e->pev->button & IN_ATTACK ) != 0;
 		tf_bot::Vec3 p = { chest.x, chest.y, chest.z };
 		mem.Note( e->entindex(), tf_bot::KnowSource::Seen, p, now, false );
+		// P15s D12: a respawned (protected) enemy is known but not picked as the fight target while his 3 s of protection run
+		if( e->IsPlayer() && tf_mode::Active() && tf_mode::Active()->IsSpawnProtected( (CBasePlayer *)e ))
+		{
+			static float s_loggedAt[33][33];
+			const int bi = bot.Index(), ei = e->entindex();
+			if( bi > 0 && bi < 33 && ei > 0 && ei < 33 && now - s_loggedAt[bi][ei] > 5.0f )
+			{
+				s_loggedAt[bi][ei] = now;
+				ALERT( at_aiconsole, "TFBOT skip-target slot=%d enemy=%d why=protected\n", bi, ei );
+			}
+			continue;
+		}
 		CTfBot::SeenInfo &s = pc.seen[pc.seenCount++];
 		s.ent = e->entindex();
 		s.dist = dist;

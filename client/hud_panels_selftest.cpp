@@ -838,6 +838,34 @@ static void TestWeaponSlotTableMac10( void )
 	memcpy( &gWR, saved, sizeof( gWR ));
 }
 
+// P15s: the team deathmatch score frames: the clock frame's height and y, no overlap with the clock, mirror images about the screen centre, inside the screen, the limit label above the clock
+static void TestTdmLayout( void )
+{
+	static const int res[4][2] = { { 640, 480 }, { 1600, 900 }, { 1920, 1080 }, { 3840, 2160 } };
+	bool sameRow = true, apart = true, mirror = true, inside = true, above = true, fields = true;
+	for( int i = 0; i < 4; i++ )
+	{
+		const Metrics m = MAt( res[i][0], res[i][1] );
+		const ClockLayout c = LayoutClock( m );
+		const int lw = TextWidth( "FIRST TO 150", LabelScale( c.digitH ));
+		const TdmLayout t = LayoutTdm( m, c, lw );
+		sameRow = sameRow && t.sf.h == c.box.h && t.rebel.h == c.box.h && t.sf.y == c.box.y && t.rebel.y == c.box.y && t.sf.w == t.rebel.w && t.sf.w > 0;
+		apart = apart && t.sf.x + t.sf.w <= c.box.x && t.rebel.x >= c.box.x + c.box.w;
+		const int dl = ( c.box.x - ( t.sf.x + t.sf.w )) - ( t.rebel.x - ( c.box.x + c.box.w ));
+		mirror = mirror && dl >= -1 && dl <= 1 && ( t.sf.x + t.rebel.x + t.rebel.w ) >= res[i][0] - 2 && ( t.sf.x + t.rebel.x + t.rebel.w ) <= res[i][0] + 2;
+		inside = inside && t.sf.x >= 0 && t.rebel.x + t.rebel.w <= res[i][0] && t.sf.y >= 0 && t.sf.y + t.sf.h <= res[i][1] && t.limitLabel.x >= 0 && t.limitLabel.x + t.limitLabel.w <= res[i][0];
+		above = above && t.limitLabel.y + t.limitLabel.h <= c.box.y && t.limitLabel.y >= 0 && t.limitLabel.w == lw;
+		fields = fields && t.sfField.x >= t.sf.x && t.sfField.x + t.sfField.w <= t.sf.x + t.sf.w && t.rebelField.x >= t.rebel.x && t.rebelField.x + t.rebelField.w <= t.rebel.x + t.rebel.w
+			&& t.sfLabel.x + t.sfLabel.w <= t.sfField.x && t.rebelLabel.x + t.rebelLabel.w <= t.rebelField.x;
+	}
+	Check( sameRow, "tdm: both score frames have the clock frame's height and y, and one size" );
+	Check( apart, "tdm: the score frames do not overlap the clock frame (640x480 to 3840x2160)" );
+	Check( mirror, "tdm: the score frames are mirror images about the screen centre (within 2 px)" );
+	Check( inside, "tdm: the frames and the limit label lie inside the screen" );
+	Check( above, "tdm: the limit label is above the clock frame and as wide as asked" );
+	Check( fields, "tdm: the label and the 3 digit cells fit inside each score frame, label left of the digits" );
+}
+
 void TF_HudPanelsSelfTest( int &passed, int &failed )
 {
 	s_passed = s_failed = 0;
@@ -860,6 +888,7 @@ void TF_HudPanelsSelfTest( int &passed, int &failed )
 	TestWeaponSlotTable();	// P12t
 	TestWeaponSlotTableAK47();	// P14v
 	TestWeaponSlotTableMac10();	// P14w
+	TestTdmLayout();	// P15s
 	passed += s_passed;
 	failed += s_failed;
 }

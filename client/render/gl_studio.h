@@ -264,6 +264,9 @@ private:
 	word ShaderSceneForward( mstudiomaterial_t *mat, int lightmode, bool bone_weighting, int numbones );
 	word ShaderLightForward( CDynLight *dl, mstudiomaterial_t *mat, bool bone_weighting, int numbones );
 	word ShaderSceneDepth( mstudiomaterial_t *mat, bool bone_weighting, int numbones );
+	word ShaderGlowShell( mstudiomaterial_t *mat, bool bone_weighting, int numbones );	// P15s
+	void RenderGlowShells( void );	// P15s: the second, additive pass of the entities with renderfx kRenderFxGlowShell
+	void DrawGlowShellMesh( CSolidEntry *entry );
 	word ShaderDecalForward( studiodecal_t *pDecal, bool has_vertexlight );
 
 	// Debug drawing

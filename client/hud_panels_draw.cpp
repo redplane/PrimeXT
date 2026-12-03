@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud_panels.h"
 #include "hud_glyph_bake.h"
 #include "hud_firemode.h"
+#include "tf_tdm_rules.h"
 #include "weapons/tf_trigger_mode.h"
 #include <string.h>
 #include <stdio.h>
@@ -437,6 +438,65 @@ void HUD_DrawClockPanel( const char *text, int r, int g, int b )
 		else if( text[i] >= '0' && text[i] <= '9' )
 			DrawGlyph( s_aDigit[text[i] - '0'], L.cell[i].x, L.cell[i].y, r, g, b );
 	}
+	SetMode( kRenderNormal );
+}
+
+// P15s: a string of the 5x7 code font drawn as filled quads (one per run of set bits in a glyph row), soft white tinted by r, g, b
+static void DrawCodeText( int x, int y, int scale, const char *text, int r, int g, int b )
+{
+	if( !text || scale <= 0 ) return;
+	GL_Bind( 0, s_white.tex );
+	SetMode( kRenderTransTexture );
+	gEngfuncs.pTriAPI->CullFace( TRI_NONE );
+	gEngfuncs.pTriAPI->Color4ub( (byte)Clamp255( r ), (byte)Clamp255( g ), (byte)Clamp255( b ), 255 );
+	const float u = ( (float)kLabelAlpha + 0.5f ) / 256.0f;
+	gEngfuncs.pTriAPI->Begin( TRI_QUADS );
+	for( const char *p = text; *p; p++ )
+	{
+		const Glyph *gl = FindGlyph( *p );
+		const int w = gl ? gl->width : 5;
+		if( gl )
+		{
+			for( int row = 0; row < kGlyphH; row++ )
+			{
+				Run runs[kGlyphH];
+				const int n = RowRuns( gl->rows[row], gl->width, runs, kGlyphH );
+				for( int k = 0; k < n; k++ )
+				{
+					const float x0 = (float)( x + runs[k].x * scale ), x1 = (float)( x + ( runs[k].x + runs[k].w ) * scale );
+					const float y0 = (float)( y + row * scale ), y1 = (float)( y + ( row + 1 ) * scale );
+					Vertex( x0, y0, u, 0.5f ); Vertex( x1, y0, u, 0.5f ); Vertex( x1, y1, u, 0.5f ); Vertex( x0, y1, u, 0.5f );
+				}
+			}
+		}
+		x += ( w + 1 ) * scale;
+	}
+	gEngfuncs.pTriAPI->End();
+}
+
+// P15s: the team deathmatch score frames left (Special Force) and right (Rebel) of the clock frame, and the kill limit above the clock frame
+void HUD_DrawTdmScorePanel( int sfScore, int rebelScore, int killLimit )
+{
+	const Metrics m = HUD_PanelMetrics();
+	const ClockLayout CL = LayoutClock( m );
+	AmmoInput in;
+	memset( &in, 0, sizeof( in ));
+	in.hasClip = true;
+	EnsureAmmoBaked( LayoutAmmo( m, in ));	// the digits of the ammo row (same size as the clock's)
+	char limit[24];
+	Q_snprintf( limit, sizeof( limit ), "FIRST TO %d", killLimit );
+	const TdmLayout T = LayoutTdm( m, CL, TextWidth( limit, LabelScale( CL.digitH )));
+	tf_tdm_rules::Rgb sf = { 110, 165, 255 }, reb = { 255, 110, 90 };
+	tf_tdm_rules::HudColour( tf_teams::Team::SpecialForce, sf );
+	tf_tdm_rules::HudColour( tf_teams::Team::Rebel, reb );
+	HUD_DrawPanelBox( T.sf, "tdm", CL.radius );
+	HUD_DrawPanelBox( T.rebel, "tdm", CL.radius );
+	DrawCodeText( T.sfLabel.x, T.sfLabel.y, T.labelScale, "SF", sf.r, sf.g, sf.b );
+	DrawCodeText( T.rebelLabel.x, T.rebelLabel.y, T.labelScale, "REB", reb.r, reb.g, reb.b );
+	DrawNumber( s_aDigit, T.sfField, CL.digitW, sfScore, true, sf.r, sf.g, sf.b );
+	DrawNumber( s_aDigit, T.rebelField, CL.digitW, rebelScore, true, reb.r, reb.g, reb.b );
+	if( killLimit > 0 )
+		DrawCodeText( T.limitLabel.x, T.limitLabel.y, T.labelScale, limit, 255, 255, 255 );
 	SetMode( kRenderNormal );
 }
 

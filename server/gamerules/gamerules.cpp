@@ -416,7 +416,7 @@ CGameRules *InstallGameRules( void )
 		ALERT( at_console, "TFMODE prefix=%s mode=%s not implemented, using classic\n", pszPrefix, tf_game_mode::MissingName( res.missing ));
 	}
 	if ( res.spDowngraded )
-		ALERT( at_console, "TFMODE singleplayer: bomb-defuse is multiplayer only, using classic map=%s source=%s\n", pszMap, tf_game_mode::SourceName( res.source ));
+		ALERT( at_console, "TFMODE singleplayer: %s is multiplayer only, using classic map=%s source=%s\n", tf_game_mode::Name( res.requested ), pszMap, tf_game_mode::SourceName( res.source ));
 	return pRules;
 }
 
