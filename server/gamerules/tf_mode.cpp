@@ -205,7 +205,17 @@ public:
 			ClientPrint( pl->pev, HUD_PRINTCONSOLE, "jointeam: use 0 (auto), 1 (Rebel) or 2 (Special Force)\n" );
 			return true;
 		}
-		if( autoPick )
+		return RequestTeam( pl, autoPick ? 0 : (int)want, "command" );
+	}
+
+	// P15o: the body of jointeam, shared with the bots (arg 0 auto, 1 Rebel, 2 Special Force; the Team enum values). A "bot" request is silent.
+	bool RequestTeam( CBasePlayer *pl, int arg, const char *why ) override
+	{
+		if( !pl )
+			return false;
+		const bool quiet = why && !strcmp( why, "bot" );
+		Team want = arg == 1 ? Team::Rebel : ( arg == 2 ? Team::SpecialForce : Team::Unassigned );
+		if( arg == 0 || want == Team::Unassigned )
 		{
 			int counts[3] = { 0, 0, 0 };
 			CountTeams( pl, counts );
@@ -213,9 +223,11 @@ public:
 		}
 		if( want == pl->m_tfTeam )
 		{
-			ClientPrint( pl->pev, HUD_PRINTCONSOLE, UTIL_VarArgs( "jointeam: already on %s\n", tf_teams::DisplayName( want )));
+			if( !quiet )
+				ClientPrint( pl->pev, HUD_PRINTCONSOLE, UTIL_VarArgs( "jointeam: already on %s\n", tf_teams::DisplayName( want )));
 			return true;
 		}
+		const bool first = pl->m_tfTeam == Team::Unassigned;
 		const bool alive = pl->IsAlive();
 		const float frags = pl->pev->frags;
 		const int deaths = pl->m_iDeaths;
@@ -226,7 +238,9 @@ public:
 			pl->pev->frags = frags;		// a team change is not a suicide: no frag or death change
 			pl->m_iDeaths = deaths;
 		}
-		ApplyTeam( pl, want, "command", alive );
+		ApplyTeam( pl, want, why ? why : "command", alive );
+		if( first && !alive && pl->entindex() > 0 && pl->entindex() < 33 )
+			m_joined[pl->entindex()] = true;	// like AssignTeam: a late joiner is looked at in the next Think
 		return true;
 	}
 
@@ -891,6 +905,11 @@ ITfGameMode *Create( tf_game_mode::Mode m )
 	if( m == tf_game_mode::Mode::BombDefuse )
 		return new CBombDefuseMode;
 	return new CClassicMode;
+}
+
+ITfGameMode *Active( void )
+{
+	return g_pGameRules ? g_pGameRules->Mode() : nullptr;
 }
 
 bool RoundFrozen( void )

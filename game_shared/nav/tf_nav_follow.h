@@ -3,6 +3,8 @@ tf_nav_follow.h - Tactical Force P14b: the path follower, shared by NPCs and bot
 It does not move anything: it tells the agent where to go next, at what move style, when it has arrived and when it is stuck.
 Portions ported from SyPB (CCNHsK-Dev), GPL-3.0, SyPB_BOT/source/navigate.cpp (Bot::DoWaypointNav, SetWaypointOrigin,
 HeadTowardWaypoint, CheckTerrain).
+SyPB files carry the MIT notice: Copyright (c) 2003-2023, by HsK-Dev Blog; Copyright (c) 2003-2009, by Yet Another POD-Bot Development Team.
+The port is used under GPL-3.0 and keeps that notice (see licenses/NOTICE.txt).
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
