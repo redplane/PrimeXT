@@ -58,13 +58,9 @@ const char *CGlock17WeaponContext::EmptySound() const
 
 bool CGlock17WeaponContext::Deploy()
 {
-	if( !DefaultDeploy( TF_WEAPON_MODEL( GLOCK17_CODE, "v" ), GLOCK17_P_MODEL, GLOCK17_DRAW, GLOCK17_HOLD_EXT ))
-		return false;
-
-	// CS DefaultDeploy: next attack +0.75 s, idle +1.5 s. [RGD] weapons.cpp:1509-1510
-	m_pLayer->SetPlayerNextAttackTime( m_pLayer->GetWeaponTimeBase( UsePredicting()) + GLOCK17_DEPLOY_DELAY );
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 1.5f;
-	return true;
+	// P15q: the draw animation is picked from the named set (draw_initial / draw / draw_empty) and the wait before the weapon can fire is its length
+	// (GLOCK17_DEPLOY_DELAY, the CS 0.75 s [RGD] weapons.cpp:1509, is the fallback when the model cannot be read)
+	return DefaultDeploy( TF_WEAPON_MODEL( GLOCK17_CODE, "v" ), GLOCK17_P_MODEL, tf_weapon_anim::kFromSet, GLOCK17_HOLD_EXT );
 }
 
 void CGlock17WeaponContext::PrimaryAttack()
@@ -90,12 +86,9 @@ void CGlock17WeaponContext::PrimaryAttack()
 	ALERT( at_aiconsole, "TFSHOT fire clip=%d\n", m_iClip );
 #endif
 
-	// Fire1 is the model's only single-shot sequence; the last round plays Fire_Empty (P14i, the slide stays back)
+	// P15q: one shoot animation; the round that empties the magazine plays shoot_empty (found by name)
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	int anim = LastShotAnim();	// P14i: the shared rule
-	if( !PlaysLastShotAnim())
-		anim = GLOCK17_FIRE1;
-	SendShootAnim( anim );	// P12i: also starts the reload block for the length of this animation
+	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P12i: also starts the reload block for the length of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -130,38 +123,35 @@ void CGlock17WeaponContext::PrimaryAttack()
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
 	// no view punch: [RGD] wpn_glock18.cpp only makes a dummy KickBack call (design D4)
-
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 2.0f;
+	// P15q: the idle ( idle / idle_empty ) is due when the shot animation ends (SendNamedShootAnim); CS waited 2.0 s
 }
 
-float CGlock17WeaponContext::FallbackShootAnimLength( int iAnim ) const
+float CGlock17WeaponContext::FallbackAnimLength( tf_weapon_anim::Role r ) const
 {
-	if( iAnim == GLOCK17_FIRE_EMPTY )
-		return GLOCK17_SHOOT_EMPTY_ANIM_TIME;
-	if( iAnim == GLOCK17_FIRE1 )
+	using tf_weapon_anim::Role;
+	switch( r )
+	{
+	case Role::Draw: case Role::DrawInitial: case Role::DrawEmpty:
+		return GLOCK17_DEPLOY_DELAY;
+	case Role::Shoot:
 		return GLOCK17_SHOOT_ANIM_TIME;
-	return 0.0f;
+	case Role::ShootEmpty:
+		return GLOCK17_SHOOT_EMPTY_ANIM_TIME;
+	case Role::Reload: case Role::ReloadEmpty:
+		return GLOCK17_RELOAD_TIME;
+	default:
+		return 0.0f;	// idle: none; holster: an unreadable model switches at once
+	}
 }
 
 void CGlock17WeaponContext::Reload()
 {
 	// DefaultReload refuses when the magazine is full or there is no reserve
-	DefaultReload( GLOCK17_MAX_CLIP, GLOCK17_RELOAD, GLOCK17_RELOAD_TIME );
+	DefaultReload( GLOCK17_MAX_CLIP, tf_weapon_anim::kFromSet, GLOCK17_RELOAD_TIME );	// P15q: reload / reload_empty, the time is the animation's length
 }
 
 void CGlock17WeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
-
-	if( HoldsLastShotPose())	// P14i: the last-shot pose stays until reload or switch
-		return;
-
-	if( m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting()))
-		return;
-
-	if( m_iClip != 0 )
-	{
-		m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 60.0f;
-		SendWeaponAnim( GLOCK17_IDLE );
-	}
+	NamedWeaponIdle();	// P15q: idle, or idle_empty while empty
 }

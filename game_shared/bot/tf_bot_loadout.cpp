@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/xm1014.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
+#include "weapons/sg552.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a2.h"
 #include "weapons/ar10.h"
@@ -31,7 +32,7 @@ struct Row { int id; BotClass cls; };
 const Row kTable[] =
 {
 	{ WEAPON_M3, BotClass::Shotgunner }, { WEAPON_XM1014, BotClass::Shotgunner },
-	{ WEAPON_AK47, BotClass::Rifleman }, { WEAPON_FAMASG2, BotClass::Rifleman }, { WEAPON_AUGA2, BotClass::Rifleman },
+	{ WEAPON_AK47, BotClass::Rifleman }, { WEAPON_FAMASG2, BotClass::Rifleman }, { WEAPON_AUGA2, BotClass::Rifleman }, { WEAPON_SG552, BotClass::Rifleman },
 	{ WEAPON_AWP, BotClass::Sniper }, { WEAPON_DRAGUNOV, BotClass::Sniper }, { WEAPON_AR10, BotClass::Sniper },
 	{ WEAPON_MP7, BotClass::SubMachineGunner }, { WEAPON_P90, BotClass::SubMachineGunner }, { WEAPON_MAC10, BotClass::SubMachineGunner },
 };

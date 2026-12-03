@@ -18,7 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <memory>
 
 #define WEAPON_GLOCK17		27	// the lowest free id after the XM1014 (25) and the Colt Python (26); m_iId is 5 bits
-#define GLOCK17_CODE		"glock17"
+#define GLOCK17_CODE		"glock-17"	// P15q (human, 2026-12-04): the asset code, models/weapons/glock-17/{v,p}_glock-17.mdl (was "glock17"); the class stays weapon_glock17
 #define GLOCK17_CLASSNAME	weapon_glock17
 #define GLOCK17_P_MODEL		TF_WEAPON_MODEL( GLOCK17_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
 #define GLOCK17_HOLD_EXT	"onehanded"	// P14w: the third-person hold extension, the one source of this weapon's Deploy and its tf_weapon_registry row
@@ -38,28 +38,18 @@ the Free Software Foundation, either version 3 of the License, or
 #define GLOCK17_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp:1509 (CS DefaultDeploy)
 #define GLOCK17_TRIGGER_MODES	tf_trigger::kSemiOnly	// semi only, no burst
 static_assert( tf_trigger::IsValidDef( GLOCK17_TRIGGER_MODES ), "P12i A3: the default mode is in the supported mask" );
-// P12i A6: ( numframes - 1 ) / fps of the shoot animations, measured on the v_ model; used only when the model cannot be read
-#define GLOCK17_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 31, 40.0f )	// Fire1
-#define GLOCK17_SHOOT_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 21, 35.0f )	// Fire_Empty (last round)
+// P12i A6 / P15p: used only when the model cannot be read (the named set reads every length from the v_ model)
+#define GLOCK17_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 31, 40.0f )	// shoot
+#define GLOCK17_SHOOT_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 21, 35.0f )	// shoot_empty (last round)
 
-// Sequence order of the pack's v_ model. The Fire_Burst*, Idle2-5, Draw2 and Reload2 sequences are never played.
-enum glock17_e
-{
-	GLOCK17_IDLE = 0,
-	GLOCK17_IDLE2,
-	GLOCK17_IDLE3,
-	GLOCK17_FIRE_BURST,
-	GLOCK17_FIRE_BURST2,
-	GLOCK17_FIRE1,
-	GLOCK17_FIRE_EMPTY,	// last round
-	GLOCK17_RELOAD,
-	GLOCK17_DRAW,
-	GLOCK17_IDLE4,
-	GLOCK17_IDLE5,
-	GLOCK17_DRAW2,
-	GLOCK17_RELOAD2
-};
-#define GLOCK17_LAST_SHOT_ANIM	GLOCK17_FIRE_EMPTY	// P14i: the v_ model's last-shot sequence
+// P15q: the Glock 17 runs on the named 11-animation set (tf_weapon_anim.h): idle, idle_empty, draw, draw_initial, draw_empty, shoot, shoot_empty,
+// reload, reload_empty, holster, holster_empty, found by name in its right-handed v_ model (the human's skins folder). The index enum of the old pack model is gone.
+#define GLOCK17_NAMED_ANIMS	true
+#define GLOCK17_LAST_SHOT_ANIM	-1	// P14i: the named set owns the last shot (shoot_empty); -1 = the registry names no index
+// P11h / P15q: the shell leaves the ejection port at this offset from the eye (up, forward, right; world units along the view axes), tuned by eye on the right-handed model
+#define GLOCK17_SHELL_UP	-10.0f
+#define GLOCK17_SHELL_FORWARD	13.0f
+#define GLOCK17_SHELL_RIGHT	5.0f
 
 class CGlock17WeaponContext : public CBaseWeaponContext
 {
@@ -77,7 +67,7 @@ public:
 	void SecondaryAttack() override {}	// no burst, no secondary fire
 	void Reload() override;
 	void WeaponIdle() override;
-	float FallbackShootAnimLength( int iAnim ) const override;
+	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// P15q: used when the model cannot be read
 	const char *EmptySound() const override;
 
 	uint16_t m_usFireGlock17;

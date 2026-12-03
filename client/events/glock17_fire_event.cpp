@@ -35,7 +35,7 @@ void CGlock17FireEvent::Execute()
 	Vector right = -cameraMatrix.GetRight();
 	Vector forward = cameraMatrix.GetForward();
 	Vector shellVelocity = GetVelocity() + right * gEngfuncs.pfnRandomFloat(50, 70) + up * gEngfuncs.pfnRandomFloat(100, 150) + forward * 25.0f;
-	Vector shellOrigin = GetOrigin() + up * -12.0f + forward * 20.0f + right * 4.0f;
+	Vector shellOrigin = GetOrigin() + up * GLOCK17_SHELL_UP + forward * GLOCK17_SHELL_FORWARD + right * GLOCK17_SHELL_RIGHT;	// P15q: the offsets are in glock17.h
 
 	EjectShell(shellOrigin, GetAngles(), shellVelocity, TF_AMMO_SHELL( GLOCK17_AMMO ), TE_BOUNCE_SHELL);	// P11h: skipped when the weapon ejects no shells
 	GameEventUtils::FireBullet(m_arguments->entindex, IsEventLocal(), cameraMatrix, GetOrigin(), GetShootDirection(cameraMatrix), 1);
