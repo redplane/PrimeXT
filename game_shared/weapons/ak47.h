@@ -1,7 +1,7 @@
 /*
-ak47.h - Tactical Force P14v: the AK-47 weapon context (CS 1.6 AK-47 handling; Full-Auto only)
+ak47.h - Tactical Force P14v: the AK-47 weapon context (CS 1.6 AK-47 handling; Semi and Full-Auto)
 Primary slot (key 1, position 10), 30 round magazine of 7.62x39mm (a tf_ammo type) plus a chambered round (a tactical reload gives 30 + 1), no secondary fire,
-no mode switch. Not suppressed: bright flash, tracer. It is also the weapon of the armoury's CS item 4 (AK-47).
+Semi and Full-Auto (T, P15j), born in Full-Auto. Not suppressed: bright flash, tracer. It is also the weapon of the armoury's CS item 4 (AK-47).
 Values: [RGD] ReGameDLL_CS 1f16a7f25c14225931f8df1abc51f68d18ded839 wpn_ak47.cpp / weapons.h / weapontype.h / weapons.cpp
 (cited per value); [human] marks Tactical Force decisions (architecture-design.md of P14v).
 
@@ -43,12 +43,12 @@ the Free Software Foundation, either version 3 of the License, or
 #define AK47_CHAMBER		true	// [human] Q5: a reload with a round loaded gives 30 + 1, from empty 30 (P11f flag)
 #define AK47_EJECTS_SHELLS	true
 #define AK47_TRACER		true
-#define AK47_TRIGGER_MODES	tf_trigger::kFullAutoOnly	// [human] Q5: Full-Auto only, switch_fire_mode does nothing
+#define AK47_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// [human] 2026-12-03 (P15j): Semi and Full-Auto, born in Full-Auto
 #define AK47_MIN_ACCURACY	70.0f	// [human] Q8: the default
 #define AK47_ACCURACY_DROP	2.0f	// [human] Q8: 2 percentage points per shot (the default is 1)
 #define AK47_ACCURACY_STABLE_TIME	1.5f	// [human] Q8: the default (1.2 s crouched)
 #define AK47_SHOOT_ANIM_TIME	tf_shoot_anim::FrameLength( 17, 20.0f )	// shoot1-3: 17 frames at 20 fps = 0.8 s; used only when the model cannot be read
-static_assert( tf_trigger::IsValidDef( AK47_TRIGGER_MODES ), "P14v: the AK-47 mode table is valid" );
+static_assert( tf_trigger::IsValidDef( AK47_TRIGGER_MODES ), "P15j: the AK-47 mode table is valid" );
 
 // Sequence order of the v_ model (= [RGD] weapons.h:711-719 ak47_e: idle1, reload, draw, shoot1-3)
 enum ak47_e
@@ -84,7 +84,7 @@ public:
 	bool Deploy() override;
 	const char *PlayerWeaponModel() const override { return AK47_P_MODEL; }
 	void PrimaryAttack() override;
-	void SecondaryAttack() override {}	// none; Full-Auto only
+	void SecondaryAttack() override {}	// none
 	void Reload() override;
 	void WeaponIdle() override;
 	float FallbackShootAnimLength( int iAnim ) const override;

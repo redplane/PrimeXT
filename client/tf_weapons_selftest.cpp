@@ -1885,10 +1885,10 @@ static void TestAK47( void )
 
 	// registry
 	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "ak47" );
-	Check( e && !strcmp( e->classname, "weapon_ak47" ) && e->weaponId == 28 && !strcmp( e->hudName, "AK-47" ) && e->triggerModes.supported == tf_trigger::kFullAuto
+	Check( e && !strcmp( e->classname, "weapon_ak47" ) && e->weaponId == 28 && !strcmp( e->hudName, "AK-47" ) && e->triggerModes.supported == ( tf_trigger::kSemi | tf_trigger::kFullAuto )
 		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && e->weaponClass == tf_weapon_registry::WeaponClass::Rifle && tf_trigger::IsValidDef( e->triggerModes )
 		&& !strcmp( e->playerModel, AK47_P_MODEL ) && Near( e->weightKg, 4.3f ) && e->lastShotAnim == -1,
-		"registry: ak47 -> weapon_ak47, id 28, AK-47, Full-Auto only, Rifle, p_ model, 4.3 kg, no last-shot sequence" );
+		"registry: ak47 -> weapon_ak47, id 28, AK-47, Semi and Full-Auto (P15j), Rifle, p_ model, 4.3 kg, no last-shot sequence" );
 	Check( tf_weapon_registry::Resolve( "ak47" ) == e && tf_weapon_registry::Resolve( "weapon_ak47" ) == e && tf_weapon_registry::Resolve( "AK47" ) == e && tf_weapon_registry::FindById( 28 ) == e,
 		"registry: Resolve ak47, weapon_ak47 and a case change -> the row; FindById 28 -> the AK-47" );
 	bool unique = true;
@@ -1959,14 +1959,35 @@ static void TestAK47( void )
 
 // ---- P14w: the MAC-10 (constants, registry, bullet, shared .45 ACP, no chamber, armoury item 3, no NPC row, SMG muzzle flash) ----
 
+// P15j: the MAC-10 has a chambered round (P11f flag), the same as the other weapons that have one
+static void TestMac10ChamberP15j( void )
+{
+	using namespace tf_reload;
+	Check( MAC10_CHAMBER, "P15j MAC-10: MAC10_CHAMBER is true" );
+	Check( ReloadTarget( 30, MAC10_CHAMBER, 10 ) == 31 && ReloadTarget( 30, MAC10_CHAMBER, 0 ) == 30 && ReloadTarget( 30, MAC10_CHAMBER, 30 ) == 31 && ReloadTarget( 30, MAC10_CHAMBER, 31 ) == 31,
+		"P15j MAC-10 ReloadTarget: 10 -> 31, 0 -> 30, 30 -> 31, 31 -> 31" );
+	Check( RoundsToLoad( 30, MAC10_CHAMBER, 10, 90 ) == 21 && RoundsToLoad( 30, MAC10_CHAMBER, 0, 90 ) == 30 && RoundsToLoad( 30, MAC10_CHAMBER, 30, 90 ) == 1
+		&& RoundsToLoad( 30, MAC10_CHAMBER, 31, 90 ) == 0 && RoundsToLoad( 30, MAC10_CHAMBER, 10, 3 ) == 3 && RoundsToLoad( 30, MAC10_CHAMBER, 10, 0 ) == 0,
+		"P15j MAC-10 RoundsToLoad: 21 / 30 / 1 / 0 with a full reserve, 3 and 0 limited by the reserve" );
+	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_MAC10];
+	{
+		CWeaponPredictingContext::PlayerState st = CWeaponPredictingContext::PlayerState();
+		CMac10WeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+		Check( probe.CanChamberRound() && probe.m_iDefaultAmmo == 30, "P15j MAC-10 context: CanChamberRound(), a new weapon holds 30 (no +1 on a new weapon)" );
+	}
+	CBaseWeaponContext::ItemInfoArray[WEAPON_MAC10] = saved;
+	const tf_carry::Grant g = tf_carry::ForNewWeapon( 30, 90, 0, 100 );
+	Check( g.loaded == 30, "P15j MAC-10: ForNewWeapon still loads 30 (the chamber is not added to a new weapon)" );
+}
+
 static void TestMac10( void )
 {
 	using namespace tf_carry;
 	using namespace tf_ballistics;
 	Check( WEAPON_MAC10 == 29 && MAC10_MAX_CLIP == 30 && MAC10_DEFAULT_GIVE == 30 && MAC10_DEFAULT_CARRY == 90 && MAC10_WEIGHT == 25 && MAC10_DAMAGE == 29, "MAC-10 constants: id 29, clip 30, give 30, carry 90, weight 25, damage 29" );
 	Check( Near( MAC10_CYCLE_TIME, 0.07f ) && Near( MAC10_RELOAD_TIME, 3.15f ) && Near( MAC10_DEPLOY_DELAY, 0.75f ) && Near( MAC10_DRY_DELAY, 0.2f ) && Near( MAC10_WEIGHT_KG, 3.5f )
-		&& !MAC10_CHAMBER && MAC10_EJECTS_SHELLS && MAC10_TRACER && Near( MAC10_DISTANCE, 8192.0f ) && Near( MAC10_RANGE_MODIFIER, 0.82f ) && Near( MAC10_IDLE_AFTER_SHOT, 2.0f ) && Near( MAC10_IDLE_TIME, 20.0f ),
-		"MAC-10 constants: cycle 0.07, reload 3.15, deploy 0.75, dry 0.2, 3.5 kg, no chamber, ejects shells, tracer, 29 / 0.82 / 8192" );
+		&& MAC10_CHAMBER && MAC10_EJECTS_SHELLS && MAC10_TRACER && Near( MAC10_DISTANCE, 8192.0f ) && Near( MAC10_RANGE_MODIFIER, 0.82f ) && Near( MAC10_IDLE_AFTER_SHOT, 2.0f ) && Near( MAC10_IDLE_TIME, 20.0f ),
+		"MAC-10 constants: cycle 0.07, reload 3.15, deploy 0.75, dry 0.2, 3.5 kg, chambered round (P15j), ejects shells, tracer, 29 / 0.82 / 8192" );
 	Check( MAC10_IDLE == 0 && MAC10_RELOAD == 1 && MAC10_DRAW == 2 && MAC10_SHOOT1 == 3 && MAC10_SHOOT2 == 4 && MAC10_SHOOT3 == 5 && MAC10_IDLE_SUPP_STOCK == 6 && MAC10_SHOOT3_SUPP_STOCK == 11 && MAC10_LAST_SHOT_ANIM == -1,
 		"MAC-10 sequence enum: idle 0, reload 1, draw 2, shoot 3-5, the suppressor-stock set 6-11 (never played), no last-shot sequence" );
 	Check( Near( MAC10_SHOOT_ANIM_TIME, 22.0f / 27.0f ), "MAC-10 fallback shoot animation 0.815 s (23 frames at 27 fps)" );
@@ -1979,10 +2000,10 @@ static void TestMac10( void )
 
 	// registry
 	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "mac10" );
-	Check( e && !strcmp( e->classname, "weapon_mac10" ) && e->weaponId == 29 && !strcmp( e->hudName, "MAC-10" ) && e->triggerModes.supported == tf_trigger::kFullAuto
+	Check( e && !strcmp( e->classname, "weapon_mac10" ) && e->weaponId == 29 && !strcmp( e->hudName, "MAC-10" ) && e->triggerModes.supported == ( tf_trigger::kSemi | tf_trigger::kFullAuto )
 		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && e->weaponClass == tf_weapon_registry::WeaponClass::SubmachineGun && tf_trigger::IsValidDef( e->triggerModes )
 		&& !strcmp( e->playerModel, MAC10_P_MODEL ) && Near( e->weightKg, 3.5f ) && e->lastShotAnim == -1 && !strcmp( e->holdExt, "onehanded" ),
-		"registry: mac10 -> weapon_mac10, id 29, MAC-10, Full-Auto only, SubmachineGun, p_ model, 3.5 kg, no last-shot sequence, holdExt onehanded" );
+		"registry: mac10 -> weapon_mac10, id 29, MAC-10, Semi and Full-Auto (P15j), SubmachineGun, p_ model, 3.5 kg, no last-shot sequence, holdExt onehanded" );
 	Check( tf_weapon_registry::Resolve( "mac10" ) == e && tf_weapon_registry::Resolve( "weapon_mac10" ) == e && tf_weapon_registry::Resolve( "MAC10" ) == e && tf_weapon_registry::FindById( 29 ) == e,
 		"registry: Resolve mac10, weapon_mac10 and a case change -> the row; FindById 29 -> the MAC-10" );
 	bool unique = true;
@@ -2006,15 +2027,15 @@ static void TestMac10( void )
 		Check( mi.iSlot == 0 && mi.iPosition == 11 && mi.iMaxClip == 30 && mi.iId == WEAPON_MAC10 && ( mi.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0, "MAC-10 ItemInfo: slot 0, position 11, clip 30, id 29, select-on-empty" );
 	}
 
-	// carry and no chamber
+	// carry and the chambered round (P15j)
 	Check( a && DefaultCarryFor( WEAPON_MAC10 ) == 90 && DefaultCarryFor( WEAPON_MAC10 ) <= a->maxCarry, "MAC-10: DefaultCarry 90 <= the .45 ACP carry limit 100" );
 	Grant g = ForNewWeapon( MAC10_MAX_CLIP, DefaultCarryFor( WEAPON_MAC10 ), 0, 100 );
 	Check( g.loaded == 30 && g.reserveAdded == 90, "ForNewWeapon MAC-10 with no reserve: 30 + 90" );
 	Grant gc = ForNewWeapon( MAC10_MAX_CLIP, DefaultCarryFor( WEAPON_MAC10 ), 100, 100 );
 	Check( gc.loaded == 30 && gc.reserveAdded == 0, "ForNewWeapon MAC-10 at the 100 cap (a spawned player holds the USP reserve): 30 + 0" );
-	Check( tf_reload::ReloadTarget( MAC10_MAX_CLIP, MAC10_CHAMBER, 10 ) == 30 && tf_reload::ReloadTarget( MAC10_MAX_CLIP, MAC10_CHAMBER, 0 ) == 30 && tf_reload::ReloadTarget( MAC10_MAX_CLIP, MAC10_CHAMBER, 30 ) == 30
-		&& tf_reload::RoundsToLoad( MAC10_MAX_CLIP, MAC10_CHAMBER, 10, 90 ) == 20 && tf_reload::RoundsToLoad( MAC10_MAX_CLIP, MAC10_CHAMBER, 0, 90 ) == 30 && tf_reload::RoundsToLoad( MAC10_MAX_CLIP, MAC10_CHAMBER, 10, 3 ) == 3,
-		"MAC-10 no chamber: a reload with 10 left gives 30 (never 31), from empty 30, limited by the reserve" );
+	Check( tf_reload::ReloadTarget( MAC10_MAX_CLIP, MAC10_CHAMBER, 10 ) == 31 && tf_reload::ReloadTarget( MAC10_MAX_CLIP, MAC10_CHAMBER, 0 ) == 30 && tf_reload::ReloadTarget( MAC10_MAX_CLIP, MAC10_CHAMBER, 30 ) == 31
+		&& tf_reload::RoundsToLoad( MAC10_MAX_CLIP, MAC10_CHAMBER, 10, 90 ) == 21 && tf_reload::RoundsToLoad( MAC10_MAX_CLIP, MAC10_CHAMBER, 0, 90 ) == 30 && tf_reload::RoundsToLoad( MAC10_MAX_CLIP, MAC10_CHAMBER, 10, 3 ) == 3,
+		"MAC-10 chambered round (P15j): a reload with 10 left gives 31, from empty 30, limited by the reserve" );
 
 	// bullet
 	const BulletDef *d = GetBulletDef( BULLET_PLAYER_45ACP_MAC10 );
@@ -3406,6 +3427,7 @@ static void WeaponsSelfTest_f( void )
 	TestGlock17();
 	TestAK47();	// P14v
 	TestMac10();	// P14w
+	TestMac10ChamberP15j();	// P15j
 	TestC4();	// P15d
 	TestWeaponIdWidth();	// P15d
 	TestPelletSeeds();
