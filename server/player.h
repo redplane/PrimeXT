@@ -21,6 +21,7 @@
 #include "weapons/tf_player_anim.h"
 #include "tf_teams.h"
 #include "tf_bomb_rules.h"
+#include "weapons/tf_empty_weapon.h"
 
 
 #define PLAYER_FATAL_FALL_SPEED	1024	// approx 60 feet
@@ -291,6 +292,14 @@ public:
 	BOOL AddPlayerItem( CBasePlayerItem *pItem );
 	BOOL RemovePlayerItem( CBasePlayerItem *pItem );
 	void DropPlayerItem ( char *pszItemName );
+	// P15k: what an empty weapon of this player does by itself. A player: nothing (stays in hand, reloaded by hand). A bot (a fake client,
+	// or a CBasePlayer subclass overriding this): the automatic switch and reload. The one hook future bots use.
+	virtual tf_empty_weapon::Policy EmptyWeaponPolicy( void ) const;
+#ifdef TF_DEV_TESTS
+	int m_iTfDevEmptyOwner;		// P15k test build: -1 automatic, 0 player, 1 bot (tf_test_emptyweapon owner); not saved, not networked
+	int m_iTfDevForceButtons;	// P15k test build: buttons held by tf_test_emptyweapon press until m_flTfDevForceUntil (a second client of a listen server has no keyboard here)
+	float m_flTfDevForceUntil;
+#endif
 	bool TF_DropItem( CBasePlayerItem *pItem );		// P11j: drop one specific item exactly as the G key does; false if a rule refused
 	float m_flTfReloadPoseEnd;		// P13g: the third-person reload pose is held until this time (0 = none); not saved
 	float m_flTfReloadPoseStart, m_flTfReloadSeqSeconds;

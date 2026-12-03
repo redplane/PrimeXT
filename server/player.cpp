@@ -2728,8 +2728,24 @@ ReturnSpot:
 	return pSpot->edict();
 }
 
+tf_empty_weapon::Policy CBasePlayer::EmptyWeaponPolicy( void ) const
+{
+#ifdef TF_DEV_TESTS
+	if( m_iTfDevEmptyOwner == 0 )
+		return tf_empty_weapon::ForOwner( tf_empty_weapon::Owner::Player );
+	if( m_iTfDevEmptyOwner == 1 )
+		return tf_empty_weapon::ForOwner( tf_empty_weapon::Owner::Bot );
+#endif
+	return tf_empty_weapon::ForOwner( FBitSet( pev->flags, FL_FAKECLIENT ) ? tf_empty_weapon::Owner::Bot : tf_empty_weapon::Owner::Player );
+}
+
 void CBasePlayer::Spawn( void )
 {
+#ifdef TF_DEV_TESTS
+	m_iTfDevEmptyOwner = -1;
+	m_iTfDevForceButtons = 0;
+	m_flTfDevForceUntil = 0.0f;
+#endif
 	pev->classname		= MAKE_STRING("player");
 	pev->health		= 100;
 	pev->armorvalue		= 0;
@@ -3971,6 +3987,10 @@ void CBasePlayer::ItemPostFrame()
 	if ( m_pTank != NULL )
 		return;
 
+#ifdef TF_DEV_TESTS
+	if( m_iTfDevForceButtons && gpGlobals->time < m_flTfDevForceUntil )
+		pev->button |= m_iTfDevForceButtons;	// P15k: tf_test_emptyweapon press
+#endif
 	ImpulseCommands();
 
 	// P12o: switch_fire_mode (IN_ALT1) is decided before the next-attack gate so a press during deploy / reload is logged and refused, not lost

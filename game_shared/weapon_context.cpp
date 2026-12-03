@@ -19,6 +19,7 @@ GNU General Public License for more details.
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/tf_player_anim.h"
+#include "weapons/tf_empty_weapon.h"
 #include <cmath>
 #include <utility>
 
@@ -219,29 +220,59 @@ void CBaseWeaponContext::ItemPostFrame()
 		// no fire buttons down
 
 		m_fFireOnEmpty = FALSE;
-#ifndef CLIENT_DLL // we don't need this branch on client side, because client is not responsible for changing weapons
-		if ( !IsUseable() && m_flNextPrimaryAttack < m_pLayer->GetWeaponTimeBase(UsePredicting()) ) 
+		if( m_iClip > 0 )
+			m_fEmptyHoldLogged = FALSE;	// P15k: a new empty spell logs again
+
+		// P15k: an empty weapon is switched away from or reloaded by itself only when its owner is a bot (tf_empty_weapon::Decide);
+		// a player keeps it in hand and reloads by hand. The same code runs under CHalfLifeRules and CHalfLifeMultiplay.
+		tf_empty_weapon::In in;
+#ifdef CLIENT_DLL	// the client is not responsible for changing weapons
+		in.serverSide = false;
+#else
+		in.serverSide = true;
+#endif
+		in.useable = IsUseable();
+		in.cycleOver = m_flNextPrimaryAttack < m_pLayer->GetWeaponTimeBase(UsePredicting());
+		in.animOver = ReloadAnimOver();
+		in.clip = m_iClip;
+		in.noAutoSwitchFlag = ( iFlags() & ITEM_FLAG_NOAUTOSWITCHEMPTY ) != 0;
+		in.noAutoReloadFlag = ( iFlags() & ITEM_FLAG_NOAUTORELOAD ) != 0;
+		in.policy = m_pLayer->GetOwnerEmptyWeaponPolicy();
+		switch( tf_empty_weapon::Decide( in ))
 		{
+		case tf_empty_weapon::Action::Switch:
+#ifndef CLIENT_DLL
 			// weapon isn't useable, switch. GetNextBestWeapon does weapon switching
-			if ( !(iFlags() & ITEM_FLAG_NOAUTOSWITCHEMPTY) && g_pGameRules->GetNextBestWeapon( m_pLayer->GetWeaponEntity()->m_pPlayer, m_pLayer->GetWeaponEntity() ))
+			if ( g_pGameRules->GetNextBestWeapon( m_pLayer->GetWeaponEntity()->m_pPlayer, m_pLayer->GetWeaponEntity() ))
 			{
+				ALERT( at_aiconsole, "TFEMPTY auto-switch w=%s owner=bot\n", WeaponLogName() );
 				m_flNextPrimaryAttack = m_pLayer->GetWeaponTimeBase(UsePredicting()) + 0.3;
 				return;
 			}
-		}
-		else
 #endif
+			break;
+		case tf_empty_weapon::Action::Reload:
 		{
 			// weapon is useable. Reload if empty and weapon has waited as long as it has to after firing
 			// P12i A10: the automatic reload of an empty weapon waits for the last-round shoot animation as well
-			if ( tf_reload_gate::AutoReloadDue( m_iClip, ( iFlags() & ITEM_FLAG_NOAUTORELOAD ) != 0, m_flNextPrimaryAttack < m_pLayer->GetWeaponTimeBase(UsePredicting()), ReloadAnimOver() ))
+			const bool wasReloading = m_fInReload || m_fInSpecialReload;
+			Reload();
+			if ( !wasReloading && ( m_fInReload || m_fInSpecialReload ))
+				ReloadQLog( "auto" );
+			return;
+		}
+		case tf_empty_weapon::Action::HoldEmpty:
+#ifndef CLIENT_DLL
+			if( !m_fEmptyHoldLogged && !m_fInReload && !m_fInSpecialReload )	// not while a reload runs
 			{
-				const bool wasReloading = m_fInReload || m_fInSpecialReload;
-				Reload();
-				if ( !wasReloading && ( m_fInReload || m_fInSpecialReload ))
-					ReloadQLog( "auto" );
-				return;
+				m_fEmptyHoldLogged = TRUE;
+				ALERT( at_aiconsole, "TFEMPTY hold w=%s clip=%d reserve=%d owner=player reason=%s\n", WeaponLogName(), m_iClip,
+					m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType ), in.useable ? "no-auto-reload" : "no-auto-switch" );
 			}
+#endif
+			break;
+		case tf_empty_weapon::Action::Idle:
+			break;
 		}
 
 		WeaponIdle( );
@@ -260,6 +291,7 @@ void CBaseWeaponContext::Holster()
 	EndBurst( "holster" );		// P12o: the remaining rounds are never fired (switch, drop, give, death)
 	CancelQueuedReload( "holster" );	// P12i A8: any weapon change, drop, death or give cancels a queued reload (switching away and back too)
 	m_flShootAnimEnd = -0.001f;		// P12i A9: the shoot animation is gone, no block carries over
+	m_fEmptyHoldLogged = FALSE;		// P15k
 	m_fInReload = FALSE; // cancel any reload in progress.
 	EndReloadPose( "cancel" );		// P13g: switch, drop, death or give: the reload gesture ends at once
 	ResetAccuracy( "holster", false );
@@ -341,6 +373,7 @@ bool CBaseWeaponContext :: DefaultDeploy( char *szViewModel, char *szWeaponModel
 	m_flLastFireTime = 0.0f;
 	EndBurst( "deploy" );			// P12o
 	m_fSwitchLatched = 0;
+	m_fEmptyHoldLogged = FALSE;		// P15k
 	CancelQueuedReload( "deploy" );		// P12i A8/A9: a redeployed weapon carries no queue and no block
 	m_flShootAnimEnd = -0.001f;
 	ResetAccuracy( "deploy" );

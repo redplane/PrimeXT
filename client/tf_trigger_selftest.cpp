@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapon_context.h"
 #include "weapons/tf_trigger_mode.h"
 #include "weapons/tf_reload_gate.h"
+#include "weapons/tf_empty_weapon.h"
 #include "weapons/tf_shoot_anim.h"
 #include "weapons/tf_semiauto.h"
 #include "weapons/tf_weapon_registry.h"
@@ -502,19 +503,22 @@ void TestReloadGate( void )
 			Check( dry && s.reloadFrame == 2 && s.w->m_fReloadQueued == 0, name );
 		}
 		{	// the automatic reload of an empty weapon starts at the end of the last-round animation, not at the cycle time
+			// P15k (Q-K1): a player no longer reloads by itself, so this runs with the bot policy (the bot hook keeps the old rule)
 			Sim s( kSemiOnly, wc.L, wc.C, dt, 1, 30 );
+			s.state.emptyPolicy = tf_empty_weapon::kBotPolicy;
 			s.Frame( kFire );
 			s.Run( Lf + 20, 0 );
-			sprintf_s( name, sizeof( name ), "%s: the automatic reload starts when the last-round animation ends (%.4f s), not at the cycle time %.3f", wc.name, wc.L, wc.C );
+			sprintf_s( name, sizeof( name ), "%s: bot: the automatic reload starts when the last-round animation ends (%.4f s), not at the cycle time %.3f", wc.name, wc.L, wc.C );
 			const double startAt = s.reloadFrame * dt;
 			Check( s.reloadFrame > 0 && s.w->m_iClip == 0 && startAt >= wc.L - 0.0011 && startAt <= fmax( wc.L, wc.C ) + dt + 0.0011, name );
 		}
 		{	// ... and not while Fire is held through the end
 			Sim s( kSemiOnly, wc.L, wc.C, dt, 1, 30 );
+			s.state.emptyPolicy = tf_empty_weapon::kBotPolicy;	// P15k (Q-K1)
 			s.Run( Lf + 20, kFire );
 			const bool heldNone = s.reloadStarts == 0;
 			s.Run( 5, 0 );
-			sprintf_s( name, sizeof( name ), "%s: with Fire held through the end there is no automatic reload until release", wc.name );
+			sprintf_s( name, sizeof( name ), "%s: bot: with Fire held through the end there is no automatic reload until release", wc.name );
 			Check( heldNone && s.reloadStarts == 1, name );
 		}
 		{	// a full magazine or no reserve at the due time: nothing starts and the queue is cleared
@@ -2873,6 +2877,178 @@ void TestLastShotContext( void )
 	}
 }
 
+// ---- P15k: an empty weapon stays in hand and is reloaded by hand (players); a bot keeps the automatic switch and reload
+
+void TestEmptyWeaponPolicy( void )
+{
+	using namespace tf_empty_weapon;
+	Check( !kPlayerPolicy.autoReload && !kPlayerPolicy.autoSwitch && kBotPolicy.autoReload && kBotPolicy.autoSwitch, "P15k policy: a player gets no automatic reload and no automatic switch, a bot gets both" );
+	const Policy fp = ForOwner( Owner::Player ), fb = ForOwner( Owner::Bot );
+	Check( !fp.autoReload && !fp.autoSwitch && fb.autoReload && fb.autoSwitch && !strcmp( OwnerName( Owner::Player ), "player" ) && !strcmp( OwnerName( Owner::Bot ), "bot" ),
+		"P15k ForOwner / OwnerName: player = { false, false }, bot = { true, true }, names player / bot" );
+	bool playerNever = true, botOld = true, holdOnlyWhereBotActs = true, idleSame = true, holdSeen = false;
+	for( int bits = 0; bits < 128; bits++ )
+	{
+		In in = {};
+		in.serverSide = ( bits & 1 ) != 0;
+		in.useable = ( bits & 2 ) != 0;
+		in.cycleOver = ( bits & 4 ) != 0;
+		in.animOver = ( bits & 8 ) != 0;
+		in.clip = ( bits & 16 ) ? 0 : 3;
+		in.noAutoSwitchFlag = ( bits & 32 ) != 0;
+		in.noAutoReloadFlag = ( bits & 64 ) != 0;
+		// the branch of tf-base-124 written out: server only, not useable and the cycle over -> the switch is tried (refused by the flag, never a reload);
+		// else the automatic reload (AutoReloadDue)
+		Action old;
+		if( in.serverSide && !in.useable && in.cycleOver )
+			old = in.noAutoSwitchFlag ? Action::Idle : Action::Switch;
+		else if( in.clip == 0 && !in.noAutoReloadFlag && in.cycleOver && in.animOver )
+			old = Action::Reload;
+		else
+			old = Action::Idle;
+		in.policy = kBotPolicy;
+		const Action b = Decide( in );
+		in.policy = kPlayerPolicy;
+		const Action p = Decide( in );
+		playerNever = playerNever && p != Action::Switch && p != Action::Reload;
+		botOld = botOld && b == old;
+		holdOnlyWhereBotActs = holdOnlyWhereBotActs && ( ( p == Action::HoldEmpty ) == ( old == Action::Switch || old == Action::Reload ) ) && b != Action::HoldEmpty;
+		idleSame = idleSame && ( old != Action::Idle || p == Action::Idle );
+		holdSeen = holdSeen || p == Action::HoldEmpty;
+	}
+	Check( playerNever, "P15k Decide: over all 128 inputs the player policy never returns Switch or Reload" );
+	Check( botOld, "P15k Decide: over all 128 inputs the bot policy returns exactly what the tf-base-124 branch did (switch first, else the automatic reload)" );
+	Check( holdOnlyWhereBotActs && holdSeen, "P15k Decide: a player gets HoldEmpty exactly where the bot would act, the bot never gets HoldEmpty" );
+	Check( idleSame, "P15k Decide: where the old branch did nothing, the player policy does nothing either" );
+}
+
+void TestEmptyNoAutoReloadSim( void )
+{
+	const float dts[3] = { 0.01f, 1.0f / 30.0f, 1.0f / 300.0f };
+	for( const WeaponCase &wc : kCases )
+	{
+		char name[200];
+		for( float dt : dts )
+		{
+			const int Lf = (int)ceil( wc.L / dt );
+			{	// one round left, fire it, then 2 s and more with no button: no reload by itself
+				Sim s( kSemiOnly, wc.L, wc.C, dt, 1, 30 );
+				s.Frame( kFire );
+				s.Run( Lf + (int)( 2.0f / dt ), 0 );
+				sprintf_s( name, sizeof( name ), "%s dt=%.4f: player: an empty weapon with reserve never reloads by itself (clip 0, no reload start in %.1f s)", wc.name, dt, wc.L + 2.0f );
+				Check( s.reloadStarts == 0 && !s.w->m_fInReload && s.w->m_iClip == 0 && s.w->m_shots == 1 && s.w->m_fReloadQueued == 0, name );
+				// then R: the reload starts in that very frame (the animation is long over) and fills the magazine
+				s.Frame( kReload );
+				const bool started = s.reloadStarts == 1 && s.w->m_fInReload;
+				s.Run( (int)( 2.5f / dt ), 0 );
+				sprintf_s( name, sizeof( name ), "%s dt=%.4f: player: R on the empty weapon starts the reload at once and it fills the magazine", wc.name, dt );
+				Check( started && s.w->m_iClip == 10 && s.state.ammo[0] == 20 && s.reloadStarts == 1, name );
+			}
+			{	// R during the last-round animation is queued and starts when it ends (P12i, unchanged)
+				Sim s( kSemiOnly, wc.L, wc.C, dt, 1, 30 );
+				s.Frame( kFire );
+				s.Frame( kReload );
+				const bool queued = s.w->m_fReloadQueued == 1 && !s.w->m_fInReload;
+				s.Run( Lf + 5, 0 );
+				sprintf_s( name, sizeof( name ), "%s dt=%.4f: player: R during the last-round animation is queued and starts when it ends", wc.name, dt );
+				Check( queued && s.reloadStarts == 1 && fabs( s.reloadFrame * dt - wc.L ) <= dt + 0.0011, name );
+			}
+			{	// Fire held on the empty weapon: one dry click per press, no reload
+				Sim s( kSemiOnly, wc.L, wc.C, dt, 1, 30 );
+				s.Frame( kFire );
+				s.Frame( 0 );
+				s.Run( Lf + 10, 0 );
+				for( int press = 0; press < 3; press++ ) { s.Run( (int)( 0.5f / dt ), kFire ); s.Frame( 0 ); s.Run( (int)( 0.5f / dt ), 0 ); }
+				sprintf_s( name, sizeof( name ), "%s dt=%.4f: player: Fire on the empty weapon gives one dry click per press and never a reload (%d clicks)", wc.name, dt, s.w->m_dry );
+				Check( s.w->m_dry == 3 && s.reloadStarts == 0 && s.w->m_iClip == 0, name );
+			}
+			{	// no reserve + R: nothing
+				Sim s( kSemiOnly, wc.L, wc.C, dt, 1, 0 );
+				s.Frame( kFire );
+				s.Run( Lf + 20, 0 );
+				s.Frame( kReload );
+				s.Run( (int)( 1.0f / dt ), 0 );
+				sprintf_s( name, sizeof( name ), "%s dt=%.4f: player: no reserve and R starts nothing, no queue", wc.name, dt );
+				Check( s.reloadStarts == 0 && s.w->m_fReloadQueued == 0 && s.w->m_iClip == 0, name );
+			}
+		}
+	}
+}
+
+// the real contexts: an empty weapon with reserve, 3 s with no button
+template< class W > void EmptyRealWeaponChecks( const char *what, int reserve, int mode = 0 )
+{
+	char name[200];
+	char label[64];
+	sprintf_s( label, sizeof( label ), "%s%s", what, mode == kSemi ? " Semi" : mode == kFullAuto ? " Full-Auto" : "" );
+	what = label;
+	if( mode )
+	{
+		LastShotSim<W> probe( 1, reserve );
+		sprintf_s( name, sizeof( name ), "P15k %s: the weapon accepts the mode", what );
+		Check( probe.w->SetTriggerMode( mode ), name );
+	}
+	{	// the player: nothing starts by itself, R reloads
+		LastShotSim<W> s( 1, reserve );
+		if( mode ) s.w->SetTriggerMode( mode );
+		s.Pull();
+		s.Run( 300, 0 );
+		const bool held = s.w->m_iClip == 0 && !s.w->m_fInReload && !s.w->m_fInSpecialReload;
+		s.Frame( IN_RELOAD );
+		const bool started = s.w->m_fInReload || s.w->m_fInSpecialReload;
+		s.Frame( 0 );
+		s.Run( 1200, 0 );
+		sprintf_s( name, sizeof( name ), "P15k %s: player: empty with reserve, 3 s idle -> no reload; R starts it and the clip fills (%d)", what, s.w->m_iClip );
+		Check( held && started && s.w->m_iClip > 0, name );
+	}
+	{	// the bot hook keeps today's rule
+		LastShotSim<W> s( 1, reserve );
+		s.state.emptyPolicy = tf_empty_weapon::kBotPolicy;
+		if( mode ) s.w->SetTriggerMode( mode );
+		s.Pull();
+		s.Run( 300, 0 );
+		const bool started = s.w->m_iClip > 0 || s.w->m_fInReload || s.w->m_fInSpecialReload;
+		s.Run( 700, 0 );
+		sprintf_s( name, sizeof( name ), "P15k %s: bot policy: the same empty weapon reloads by itself and fills the clip (%d)", what, s.w->m_iClip );
+		Check( started && s.w->m_iClip > 0, name );
+	}
+	{	// Fire held until the magazine is empty and beyond (the MAC-10 run of the P15j evidence): dry clicks only, never a reload by itself
+		LastShotSim<W> s( 1, reserve );
+		if( mode ) s.w->SetTriggerMode( mode );
+		s.Run( 600, IN_ATTACK );
+		const bool noneYet = !s.w->m_fInReload && !s.w->m_fInSpecialReload;
+		const int clip = s.w->m_iClip;
+		s.Frame( 0 );
+		s.Run( 300, 0 );
+		sprintf_s( name, sizeof( name ), "P15k %s: player: Fire held through the last round and 6 s more, then released: no automatic reload (clip %d)", what, clip );
+		Check( clip == 0 && noneYet && !s.w->m_fInReload && !s.w->m_fInSpecialReload && s.w->m_iClip == 0, name );
+	}
+	{	// no reserve: the weapon stays, nothing starts, the player policy or not
+		LastShotSim<W> s( 1, 0 );
+		if( mode ) s.w->SetTriggerMode( mode );
+		s.Pull();
+		s.Run( 300, 0 );
+		s.Frame( IN_RELOAD );
+		s.Run( 200, 0 );
+		sprintf_s( name, sizeof( name ), "P15k %s: player: empty with no reserve stays empty, R does nothing", what );
+		Check( s.w->m_iClip == 0 && !s.w->m_fInReload && !s.w->m_fInSpecialReload, name );
+	}
+}
+
+void TestEmptyRealWeapons( void )
+{
+	EmptyRealWeaponChecks<CHKUSPWeaponContext>( "USP", 24 );
+	EmptyRealWeaponChecks<CGlock17WeaponContext>( "Glock 17", 51 );
+	for( int mode : { (int)kSemi, (int)kFullAuto } )	// P15j: both weapons have both modes
+	{
+		EmptyRealWeaponChecks<CAK47WeaponContext>( "AK-47", 90, mode );
+		EmptyRealWeaponChecks<CMac10WeaponContext>( "MAC-10", 90, mode );
+	}
+	EmptyRealWeaponChecks<CMP7WeaponContext>( "MP7", 90 );
+	EmptyRealWeaponChecks<CM3WeaponContext>( "M3", 16 );
+	EmptyRealWeaponChecks<CXM1014WeaponContext>( "XM1014", 16 );
+}
+
 void TestNoClash( void )
 {
 	static_assert( !std::is_same_v< tf_trigger::TriggerMode, tf_accuracy::FireMode >, "P12i: the trigger mode is a different type from the accuracy fire mode" );
@@ -2893,6 +3069,8 @@ void TriggerSelfTest_f( void )
 	TestModeInvariant();
 	TestTriggerDecision();
 	TestReloadGate();
+	TestEmptyWeaponPolicy();	// P15k
+	TestEmptyNoAutoReloadSim();
 	TestZoomResume();
 	TestShootAnimLength();
 	TestBurstDef();
@@ -2932,6 +3110,7 @@ void TriggerSelfTest_f( void )
 	TestMac10SemiMode();	// P15j
 	TestMac10ChamberReload();	// P15j
 	TestMac10ModelLength();
+	TestEmptyRealWeapons();	// P15k
 	TestNoClash();
 
 	CBaseWeaponContext::ItemInfoArray[kTestId] = saved;

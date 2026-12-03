@@ -71,6 +71,7 @@ public:
 		float fov;
 		float nextAttack;
 		std::unordered_map<uint32_t, int32_t> ammo;
+		tf_empty_weapon::Policy emptyPolicy = tf_empty_weapon::kPlayerPolicy;	// P15k: never set by the prediction code, the local player is a human
 
 		// state unrelated to player, but required anyway
 		double time;

@@ -56,6 +56,7 @@ public:
 	void SetPlayerVelocity(Vector value) override;
 	void AddPlayerPunchangle(float pitch, float yaw, float roll) override;
 	float GetViewModelSequenceLength(int seq) override;
+	tf_empty_weapon::Policy GetOwnerEmptyWeaponPolicy() override;
 	Vector GetPlayerPunchangle() override;
 	void SetPlayerPunchangle(Vector value) override;
 

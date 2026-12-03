@@ -18,6 +18,7 @@ GNU General Public License for more details.
 #include "matrix.h"
 #include "bitops_traits.h"
 #include <string_view>
+#include "weapons/tf_empty_weapon.h"
 #include <stdint.h>
 
 #define _CLASSNAME_STR(s) (#s)
@@ -114,6 +115,7 @@ public:
 	virtual void SetPlayerVelocity(Vector value) = 0;
 	virtual void AddPlayerPunchangle(float pitch, float yaw, float roll) = 0;
 	virtual float GetViewModelSequenceLength(int seq) = 0;	// P12i: (numframes - 1) / fps of a sequence of the current view model, -1 when unknown
+	virtual tf_empty_weapon::Policy GetOwnerEmptyWeaponPolicy() = 0;	// P15k: what an empty weapon of this owner does by itself (player: nothing, bot: switch and reload)
 	virtual Vector GetPlayerPunchangle() = 0;		// P12g
 	virtual void SetPlayerPunchangle(Vector value) = 0;	// P12g: replaces the punch (AddPlayerPunchangle adds)
 
