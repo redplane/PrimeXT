@@ -3012,6 +3012,17 @@ template< class W > void EmptyRealWeaponChecks( const char *what, int reserve, i
 		sprintf_s( name, sizeof( name ), "P15k %s: bot policy: the same empty weapon reloads by itself and fills the clip (%d)", what, s.w->m_iClip );
 		Check( started && s.w->m_iClip > 0, name );
 	}
+	{	// Fire held until the magazine is empty and beyond (the MAC-10 run of the P15j evidence): dry clicks only, never a reload by itself
+		LastShotSim<W> s( 1, reserve );
+		if( mode ) s.w->SetTriggerMode( mode );
+		s.Run( 600, IN_ATTACK );
+		const bool noneYet = !s.w->m_fInReload && !s.w->m_fInSpecialReload;
+		const int clip = s.w->m_iClip;
+		s.Frame( 0 );
+		s.Run( 300, 0 );
+		sprintf_s( name, sizeof( name ), "P15k %s: player: Fire held through the last round and 6 s more, then released: no automatic reload (clip %d)", what, clip );
+		Check( clip == 0 && noneYet && !s.w->m_fInReload && !s.w->m_fInSpecialReload && s.w->m_iClip == 0, name );
+	}
 	{	// no reserve: the weapon stays, nothing starts, the player policy or not
 		LastShotSim<W> s( 1, 0 );
 		if( mode ) s.w->SetTriggerMode( mode );
