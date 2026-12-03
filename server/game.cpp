@@ -829,6 +829,7 @@ static void Cmd_TestNextWeapon_f( void )
 //  setup <a|b|c|d|f|g>  strip the player and build the case: a = AK-47 + USP, USP in hand, clip 0, no reserve; b = as a with 24 .45 ACP;
 //                       c = AK-47 empty in hand, no reserve, USP carried; d = USP only, empty, no reserve; f = M3 empty, 8 shells;
 //                       g = AWP zoomed, 1 round, 10 reserve
+//  mode <semi|full-auto>  set the trigger mode of the weapon in hand; setup m = MAC-10 empty in hand with 90 reserve, USP carried
 //  owner <auto|player|bot>  the test override of the empty-weapon policy (bot = today's automatic switch and reload)
 //  press <reload|attack|attack2> [s]  hold that button on the server side for s seconds (default 0.1)
 //  report <hold|switch|reload>  the weapon in hand, clip, reserve, reload state, owner; PASS / FAIL against the expected outcome
@@ -903,10 +904,24 @@ static void Cmd_TestEmptyWeapon_f( void )
 		ALERT( at_console, "TFEMPTYTEST %s: client %s presses %s for %.2f s\n", rules, CMD_ARGV( 1 ), arg, seconds );
 		return;
 	}
+	if ( !strcmp( stage, "mode" ))
+	{
+		// mode <semi|full-auto>: the trigger mode of the weapon in hand (AK-47 and MAC-10 have both since P15j)
+		CBasePlayerWeapon *pWeapon = pPlayer->m_pActiveItem ? (CBasePlayerWeapon *)pPlayer->m_pActiveItem->GetWeaponPtr() : NULL;
+		const int mode = !strcmp( arg, "semi" ) ? tf_trigger::kSemi : !strcmp( arg, "full-auto" ) ? tf_trigger::kFullAuto : 0;
+		if ( !mode || !pWeapon || !pWeapon->m_pWeaponContext )
+		{
+			ALERT( at_console, "usage: tf_test_emptyweapon <client#> <setup|owner|report|press|mode> <arg>\n" );
+			return;
+		}
+		const bool ok = pWeapon->m_pWeaponContext->SetTriggerMode( mode );
+		ALERT( at_console, "TFEMPTYTEST %s: mode %s %s\n", rules, arg, ok ? "accepted" : "REFUSED" );
+		return;
+	}
 	if ( !strcmp( stage, "setup" ))
 	{
 		const char c = arg[0];
-		if ( !arg[0] || arg[1] || !strchr( "abcdfg", c ))
+		if ( !arg[0] || arg[1] || !strchr( "abcdfgm", c ))
 		{
 			ALERT( at_console, "usage: tf_test_emptyweapon <client#> <setup|owner|report> <arg>\n" );
 			return;
@@ -919,6 +934,7 @@ static void Cmd_TestEmptyWeapon_f( void )
 		case 'b': TestEmptyGive( pPlayer, "weapon_ak47", 30, 90 ); TestEmptyGive( pPlayer, "weapon_hkusp", 0, 24 ); break;
 		case 'c': cls = "weapon_ak47"; TestEmptyGive( pPlayer, "weapon_hkusp", 12, 24 ); TestEmptyGive( pPlayer, "weapon_ak47", 0, 0 ); break;
 		case 'd': TestEmptyGive( pPlayer, "weapon_hkusp", 0, 0 ); break;
+		case 'm': cls = "weapon_mac10"; TestEmptyGive( pPlayer, "weapon_hkusp", 12, 24 ); TestEmptyGive( pPlayer, "weapon_mac10", 0, 90 ); break;
 		case 'f': cls = "weapon_m3"; TestEmptyGive( pPlayer, "weapon_m3", 0, 8 ); break;
 		case 'g':
 		{

@@ -2976,11 +2976,21 @@ void TestEmptyNoAutoReloadSim( void )
 }
 
 // the real contexts: an empty weapon with reserve, 3 s with no button
-template< class W > void EmptyRealWeaponChecks( const char *what, int reserve )
+template< class W > void EmptyRealWeaponChecks( const char *what, int reserve, int mode = 0 )
 {
 	char name[200];
+	char label[64];
+	sprintf_s( label, sizeof( label ), "%s%s", what, mode == kSemi ? " Semi" : mode == kFullAuto ? " Full-Auto" : "" );
+	what = label;
+	if( mode )
+	{
+		LastShotSim<W> probe( 1, reserve );
+		sprintf_s( name, sizeof( name ), "P15k %s: the weapon accepts the mode", what );
+		Check( probe.w->SetTriggerMode( mode ), name );
+	}
 	{	// the player: nothing starts by itself, R reloads
 		LastShotSim<W> s( 1, reserve );
+		if( mode ) s.w->SetTriggerMode( mode );
 		s.Pull();
 		s.Run( 300, 0 );
 		const bool held = s.w->m_iClip == 0 && !s.w->m_fInReload && !s.w->m_fInSpecialReload;
@@ -2994,6 +3004,7 @@ template< class W > void EmptyRealWeaponChecks( const char *what, int reserve )
 	{	// the bot hook keeps today's rule
 		LastShotSim<W> s( 1, reserve );
 		s.state.emptyPolicy = tf_empty_weapon::kBotPolicy;
+		if( mode ) s.w->SetTriggerMode( mode );
 		s.Pull();
 		s.Run( 300, 0 );
 		const bool started = s.w->m_iClip > 0 || s.w->m_fInReload || s.w->m_fInSpecialReload;
@@ -3003,6 +3014,7 @@ template< class W > void EmptyRealWeaponChecks( const char *what, int reserve )
 	}
 	{	// no reserve: the weapon stays, nothing starts, the player policy or not
 		LastShotSim<W> s( 1, 0 );
+		if( mode ) s.w->SetTriggerMode( mode );
 		s.Pull();
 		s.Run( 300, 0 );
 		s.Frame( IN_RELOAD );
@@ -3016,8 +3028,11 @@ void TestEmptyRealWeapons( void )
 {
 	EmptyRealWeaponChecks<CHKUSPWeaponContext>( "USP", 24 );
 	EmptyRealWeaponChecks<CGlock17WeaponContext>( "Glock 17", 51 );
-	EmptyRealWeaponChecks<CAK47WeaponContext>( "AK-47", 90 );
-	EmptyRealWeaponChecks<CMac10WeaponContext>( "MAC-10", 90 );
+	for( int mode : { (int)kSemi, (int)kFullAuto } )	// P15j: both weapons have both modes
+	{
+		EmptyRealWeaponChecks<CAK47WeaponContext>( "AK-47", 90, mode );
+		EmptyRealWeaponChecks<CMac10WeaponContext>( "MAC-10", 90, mode );
+	}
 	EmptyRealWeaponChecks<CMP7WeaponContext>( "MP7", 90 );
 	EmptyRealWeaponChecks<CM3WeaponContext>( "M3", 16 );
 	EmptyRealWeaponChecks<CXM1014WeaponContext>( "XM1014", 16 );
