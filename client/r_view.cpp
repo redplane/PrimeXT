@@ -13,6 +13,7 @@
 #include "r_studioint.h"
 #include "gl_studio.h"
 #include "gl_cvars.h"
+#include "tf_view_tilt.h"
 #include <mathlib.h>
 
 // thirdperson camera
@@ -965,8 +966,34 @@ void V_CalcFirstPersonRefdef( struct ref_params_s *pparams )
 	}
 
 	V_CalcViewModelLag( pparams, view->origin, view->angles, lastAngles );
-		
+
 	pparams->viewangles += pparams->punchangle;
+
+	// P15r: look through the view model's animated camera bone during draw, reload and holster (tf_view_tilt.h). Only the rendered
+	// view turns; the aim and the view model's placement do not.
+	{
+		static tf_view_tilt::Fader s_tilt;
+		Vector4D captured;
+		bool tiltSequence = false;
+		int age = -1;
+		const bool fresh = R_StudioGetViewModelCameraTilt( captured, tiltSequence, age ) && age >= 0 && age < 3 && tiltSequence;
+		const Vector4D tilt = s_tilt.Step( fresh, captured, pparams->frametime );
+		if( s_tilt.weight > 0.0f )
+			pparams->viewangles = tf_view_tilt::ApplyTilt( pparams->viewangles, tilt );
+#ifdef TF_DEV_TESTS
+		// tf_view_tilt_debug 1: the captured bone turn (also outside the tilt sequences, to show the rest pose is no turn) and the applied tilt
+		static float s_nextTiltLog = 0.0f;
+		if( gEngfuncs.pfnGetCvarFloat( "tf_view_tilt_debug" ) >= 1.0f && ( pparams->time >= s_nextTiltLog || pparams->time + 1.0f < s_nextTiltLog ))
+		{
+			s_nextTiltLog = pparams->time + 0.1f;
+			matrix3x4 capM( g_vecZero, age >= 0 ? captured : tf_view_tilt::Identity() ), appM( g_vecZero, tilt );
+			const Vector cap = capM.GetAngles(), app = appM.GetAngles();
+			gEngfuncs.Con_Printf( "TFViewTilt t=%.2f model=%s seq=%d tiltSeq=%d age=%d captured=(%.2f %.2f %.2f) weight=%.2f applied=(%.2f %.2f %.2f)\n",
+				pparams->time, view->model ? view->model->name : "-", view->curstate.sequence, tiltSequence ? 1 : 0, age,
+				cap[PITCH], cap[YAW], cap[ROLL], s_tilt.weight, app[PITCH], app[YAW], app[ROLL] );
+		}
+#endif
+	}
 
 	static float lasttime, oldz = 0;
 
