@@ -32,6 +32,9 @@ public:
 	virtual const char *PlayerModelPath( CBasePlayer *pl ) const { return nullptr; }
 	virtual bool GetPlayerSpawnSpot( CBasePlayer *pl, CBaseEntity *&spot ) { return false; }
 	virtual bool ClientCommand( CBasePlayer *pl, const char *cmd ) { return false; }
+	// P15o: the one path that puts a player on a team, for the jointeam command and for the bots. arg: 0 auto, 1 Rebel, 2 Special Force; why: "command", "bot" ...
+	// Returns true when the mode handled it (a mode without teams: false). A "bot" request is silent (no console message).
+	virtual bool RequestTeam( CBasePlayer *pl, int arg, const char *why ) { return false; }
 	virtual void InitHUD( CBasePlayer *pl );		// sends TFMode
 	virtual void PlayerSpawn( CBasePlayer *pl ) {}
 	virtual void PlayerKilled( CBasePlayer *victim, entvars_t *killer ) {}
@@ -56,4 +59,5 @@ const char *Setting( void );			// the cvar string ("" when unset)
 bool RoundFrozen( void );			// P15f: the freeze time of a bomb-defuse round is running (players cannot move or fire)
 bool SpecialForceModelInstalled( void );	// P15c: models/player/sas/sas.mdl was found and precached
 void NoteSpecialForceModel( bool installed );	// ClientPrecache
+ITfGameMode *Active( void );			// P15o: the mode of the running game rules, or null before the rules exist
 }

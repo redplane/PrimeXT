@@ -1,0 +1,31 @@
+/*
+tf_bot_manager.h - Tactical Force P15o: creation, removal, quota, commands and the per-frame loop of the bots
+Portions ported from SyPB (CCNHsK-Dev), Project SyPB/SyPB_BOT/source/control.cpp (CreateBot, MaintainBotQuota, RemoveFromTeam, KillAll) @4c364fb.
+SyPB is GPL-3.0 (repository) with MIT notices (files): see licenses/NOTICE.txt.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "extdll.h"
+#include "util.h"
+#include "bot/tf_bot_types.h"
+
+class CBasePlayer;
+class CTfBot;
+
+namespace tf_bot_manager
+{
+void RegisterCvars( void );		// GameDLLInit: the tf_bot_* settings and commands (the test build adds the tf_dev_bot_* commands)
+void LevelStart( void );		// ServerActivate, after tf_nav_world::LevelInit: forget the controllers (the engine dropped the fake clients), load the names
+void LevelEnd( void );			// ServerDeactivate
+void Frame( void );				// StartFrame, after the rules' Think
+void OnDisconnect( edict_t *e );	// ClientDisconnect, first
+bool Add( tf_bot::TeamArg team, tf_bot::Difficulty d, const char *name, const char *why );	// false and one "TFBOT add refused" line when it cannot
+int Kick( const char *selector, const char *why );	// name, #userid, all, t, ct (rebel, sf): how many
+bool IsBot( const CBasePlayer *pl );
+CTfBot *Find( int entIndex );	// the controller of that player slot, or null
+int Count( void );
+}

@@ -1,0 +1,560 @@
+/*
+tf_bot_manager.cpp - Tactical Force P15o: creation, removal, quota, commands and the per-frame loop of the bots (see tf_bot_manager.h)
+Portions ported from SyPB (CCNHsK-Dev), Project SyPB/SyPB_BOT/source/control.cpp (CreateBot, MaintainBotQuota, RemoveFromTeam, KillAll) @4c364fb.
+SyPB is GPL-3.0 (repository) with MIT notices (files): see licenses/NOTICE.txt.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "player.h"
+#include "gamerules.h"
+#include "gamerules/tf_mode.h"
+#include "bot/tf_bot_manager.h"
+#include "bot/tf_bot.h"
+#include "bot/tf_bot_nav.h"
+#include "bot/tf_bot_names.h"
+#include "bot/tf_bot_quota.h"
+#include "bot/tf_bot_profile.h"
+#include "nav/tf_nav_world.h"
+#include <string.h>
+#include <stdlib.h>
+#include <string>
+
+extern BOOL ClientConnect( edict_t *pEntity, const char *pszName, const char *pszAddress, char szRejectReason[128] );
+extern void ClientPutInServer( edict_t *pEntity );
+
+namespace
+{
+cvar_t tf_bot_quota = { "tf_bot_quota", "0", FCVAR_SERVER };
+cvar_t tf_bot_quota_mode = { "tf_bot_quota_mode", "normal", FCVAR_SERVER };
+cvar_t tf_bot_keep_slot = { "tf_bot_keep_slot", "1", FCVAR_SERVER };
+cvar_t tf_bot_difficulty = { "tf_bot_difficulty", "1", FCVAR_SERVER };
+cvar_t tf_bot_join_team = { "tf_bot_join_team", "any", FCVAR_SERVER };
+
+CTfBot *g_bots[33];
+char g_names[tf_bot::kMaxNames][tf_bot::kNameLen];
+int g_nameCount = 0;
+float g_quotaAt = 0.0f;		// the next quota check
+float g_levelAt = 0.0f;		// when the level started
+
+int MaxClients( void ) { return gpGlobals->maxClients; }
+
+bool IsHuman( CBaseEntity *e ) { return e && e->IsPlayer() && !FBitSet( e->pev->flags, FL_FAKECLIENT ); }
+
+
+struct Counts { int humans, bots, rebel, sf; };
+
+Counts Count( void )
+{
+	Counts c = { 0, 0, 0, 0 };
+	for( int i = 1; i <= MaxClients(); i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer())
+			continue;
+		CTfBot *b = g_bots[i];
+		if( b )
+		{
+			if( b->Kicking())
+				continue;
+			c.bots++;
+			if( p->m_tfTeam == tf_teams::Team::Rebel ) c.rebel++;
+			else if( p->m_tfTeam == tf_teams::Team::SpecialForce ) c.sf++;
+		}
+		else if( !FBitSet( p->pev->flags, FL_FAKECLIENT ))
+			c.humans++;
+	}
+	return c;
+}
+
+tf_bot::QuotaInput Input( void )
+{
+	const Counts c = Count();
+	tf_bot::QuotaInput in = {};
+	in.quota = (int)tf_bot_quota.value;
+	in.mode = _stricmp( tf_bot_quota_mode.string, "fill" ) == 0 ? tf_bot::QuotaMode::Fill : tf_bot::QuotaMode::Normal;
+	in.humans = c.humans;
+	in.bots = c.bots;
+	in.maxPlayers = MaxClients();
+	in.keepSlot = (int)tf_bot_keep_slot.value;
+	in.botsRebel = c.rebel;
+	in.botsSf = c.sf;
+	in.teams = g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->HasTeams();
+	in.multiplayerRules = g_pGameRules && g_pGameRules->IsMultiplayer();
+	return in;
+}
+
+// after a command added or removed a bot the quota follows, so the quota loop does not undo it
+void SyncQuota( void )
+{
+	const Counts c = Count();
+	const bool fill = _stricmp( tf_bot_quota_mode.string, "fill" ) == 0;
+	CVAR_SET_FLOAT( "tf_bot_quota", (float)( fill ? c.humans + c.bots : c.bots ));
+}
+
+void LoadNames( void )
+{
+	g_nameCount = 0;
+	int len = 0;
+	byte *f = LOAD_FILE( "data/bots/names.txt", &len );
+	if( !f )
+	{
+		ALERT( at_console, "TFBOT names file missing (data/bots/names.txt): Bot 1, Bot 2 ...\n" );
+		return;
+	}
+	std::string text( (const char *)f, (size_t)len );
+	FREE_FILE( f );
+	g_nameCount = tf_bot::ParseNames( text.c_str(), g_names );
+}
+
+void Remove( int idx )
+{
+	delete g_bots[idx];
+	g_bots[idx] = nullptr;
+}
+
+CTfBot *Resolve( const char *s )	// "<index>" or a name
+{
+	if( !s || !s[0] )
+		return nullptr;
+	const int n = atoi( s );
+	if( n >= 1 && n <= MaxClients() && g_bots[n] )
+		return g_bots[n];
+	for( int i = 1; i <= MaxClients(); i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( g_bots[i] && p && !_stricmp( STRING( p->pev->netname ), s ))
+			return g_bots[i];
+	}
+	return nullptr;
+}
+
+void KickOne( int idx, const char *why )
+{
+	CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( idx );
+	if( !g_bots[idx] || !p )
+		return;
+	g_bots[idx]->SetKicking();
+	ALERT( at_console, "TFBOT kick slot=%d name=%s why=%s\n", idx, STRING( p->pev->netname ), why );
+	SERVER_COMMAND( UTIL_VarArgs( "kick #%d\n", GETPLAYERUSERID( p->edict())));
+}
+
+void PrintUsageAdd( void )
+{
+	ALERT( at_console, "usage: tf_bot_add [t|ct|rebel|sf|auto] [easy|normal|hard|expert|0-3] [name]\n" );
+}
+
+void Cmd_Add_f( void )
+{
+	tf_bot::TeamArg team = tf_bot::TeamArg::Auto;
+	tf_bot::Difficulty diff = tf_bot::ClampDifficulty( tf_bot_difficulty.value );
+	const char *name = nullptr;
+	if( !tf_bot::ParseTeamArg( tf_bot_join_team.string, team ))
+		team = tf_bot::TeamArg::Auto;
+	for( int i = 1; i < CMD_ARGC(); i++ )
+	{
+		const char *a = CMD_ARGV( i );
+		tf_bot::TeamArg t;
+		tf_bot::Difficulty d;
+		if( i == 1 && tf_bot::ParseTeamArg( a, t ))
+			team = t;
+		else if( i <= 2 && tf_bot::ParseDifficulty( a, d ))
+			diff = d;
+		else if( i <= 3 && !name )
+			name = a;
+		else
+		{
+			PrintUsageAdd();
+			return;
+		}
+	}
+	if( tf_bot_manager::Add( team, diff, name, "command" ))
+		SyncQuota();
+}
+
+void Cmd_Kick_f( void )
+{
+	if( CMD_ARGC() != 2 )
+	{
+		ALERT( at_console, "usage: tf_bot_kick <name|#userid|all|t|ct|rebel|sf>\n" );
+		return;
+	}
+	const int n = tf_bot_manager::Kick( CMD_ARGV( 1 ), "command" );
+	ALERT( at_console, "tf_bot_kick: %d bot(s) removed\n", n );
+	if( n > 0 )
+		SyncQuota();
+}
+
+void Cmd_Kill_f( void )
+{
+	tf_bot::TeamArg team = tf_bot::TeamArg::Auto;
+	if( CMD_ARGC() > 2 || ( CMD_ARGC() == 2 && !tf_bot::ParseTeamArg( CMD_ARGV( 1 ), team ) && _stricmp( CMD_ARGV( 1 ), "all" )))
+	{
+		ALERT( at_console, "usage: tf_bot_kill [all|t|ct]\n" );
+		return;
+	}
+	int n = 0;
+	for( int i = 1; i <= MaxClients(); i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !g_bots[i] || !p || !p->IsAlive())
+			continue;
+		if( team == tf_bot::TeamArg::Rebel && p->m_tfTeam != tf_teams::Team::Rebel ) continue;
+		if( team == tf_bot::TeamArg::SpecialForce && p->m_tfTeam != tf_teams::Team::SpecialForce ) continue;
+		const float frags = p->pev->frags;
+		const int deaths = p->m_iDeaths;
+		p->pev->health = 0;
+		p->Killed( p->pev, GIB_NEVER );
+		p->pev->frags = frags;
+		p->m_iDeaths = deaths;
+		n++;
+	}
+	ALERT( at_console, "tf_bot_kill: %d bot(s) killed\n", n );
+}
+
+void Cmd_List_f( void )
+{
+	int n = 0;
+	for( int i = 1; i <= MaxClients(); i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		CTfBot *b = g_bots[i];
+		if( !b || !p )
+			continue;
+		ALERT( at_console, "slot=%d name=%s team=%s difficulty=%s personality=%s task=%s health=%d\n", i, STRING( p->pev->netname ), p->m_szTeamName[0] ? p->m_szTeamName : "none",
+			tf_bot::Name( b->Difficulty()), tf_bot::Name( b->Personality()), b->TaskName(), (int)p->pev->health );
+		n++;
+	}
+	ALERT( at_console, "tf_bot_list: %d bot(s)\n", n );
+}
+
+#ifdef TF_DEV_TESTS
+void Cmd_DevPause_f( void )
+{
+	const bool p = atoi( CMD_ARGV( 1 )) != 0;
+	for( int i = 1; i <= MaxClients(); i++ )
+		if( g_bots[i] )
+			g_bots[i]->SetPaused( p );
+	ALERT( at_console, "tf_dev_bot_pause: %d\n", p ? 1 : 0 );
+}
+
+void Cmd_DevInfo_f( void )
+{
+	CTfBot *b = Resolve( CMD_ARGV( 1 ));
+	CBasePlayer *p = b ? (CBasePlayer *)CBaseEntity::Instance( b->Edict()) : nullptr;
+	if( !b || !p )
+	{
+		ALERT( at_console, "tf_dev_bot_info <bot index|name>: no such bot\n" );
+		return;
+	}
+	ALERT( at_console, "TFBOT info slot=%d name=%s task=%s goal=%d alive=%d origin=(%.0f %.0f %.0f) paused=%d\n", b->Index(), STRING( p->pev->netname ), b->TaskName(), b->GoalNode(),
+		p->IsAlive() ? 1 : 0, p->pev->origin.x, p->pev->origin.y, p->pev->origin.z, b->Paused() ? 1 : 0 );
+}
+
+void Cmd_DevPlace_f( void )
+{
+	CTfBot *b = Resolve( CMD_ARGV( 1 ));
+	CBaseEntity *p = b ? CBaseEntity::Instance( b->Edict()) : nullptr;
+	if( !p || CMD_ARGC() < 5 )
+	{
+		ALERT( at_console, "usage: tf_dev_bot_place <bot index|name> <x> <y> <z> [yaw]  (the origin, like tf_dev_setpos)\n" );
+		return;
+	}
+	p->SetAbsOrigin( Vector( atof( CMD_ARGV( 2 )), atof( CMD_ARGV( 3 )), atof( CMD_ARGV( 4 ))));
+	p->SetAbsVelocity( g_vecZero );
+	if( CMD_ARGC() > 5 )
+		p->pev->angles.y = p->pev->v_angle.y = (float)atof( CMD_ARGV( 5 ));
+}
+
+void Cmd_DevDuck_f( void )
+{
+	CTfBot *b = Resolve( CMD_ARGV( 1 ));
+	if( !b )
+	{
+		ALERT( at_console, "usage: tf_dev_bot_duck <bot index|name> 0|1\n" );
+		return;
+	}
+	b->SetDuck( atoi( CMD_ARGV( 2 )) != 0 );
+}
+
+// tf_dev_bot_spots: places on the waypoint graph for the death-on-the-floor runs: drops, and chains of 4 stair-like steps
+void Cmd_DevSpots_f( void )
+{
+	if( !tf_bot_nav::Available())
+	{
+		ALERT( at_console, "tf_dev_bot_spots: no waypoint graph\n" );
+		return;
+	}
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	int drops = 0, stairs = 0;
+	for( int i = 0; i < g.Count() && ( drops < 4 || stairs < 4 ); i++ )
+	{
+		const tf_nav::Node &a = g.At( i );
+		for( int s = 0; s < a.linkCount; s++ )
+		{
+			const tf_nav::Link &l = a.links[s];
+			if( !g.Valid( l.to ))
+				continue;
+			const tf_nav::Node &b = g.At( l.to );
+			const float dz = b.floor.z - a.floor.z;
+			if(( l.derived & tf_nav::kLinkDerivedDrop ) && dz < -80.0f && drops < 4 )
+			{
+				ALERT( at_console, "SPOT drop from=%d (%.0f %.0f %.0f) to=%d (%.0f %.0f %.0f) dz=%.0f\n", i, a.floor.x, a.floor.y, a.floor.z, l.to, b.floor.x, b.floor.y, b.floor.z, dz );
+				drops++;
+			}
+			if( dz > 6.0f && dz <= 18.0f && tf_nav::Dist2( a.floor, b.floor ) < 64.0f && stairs < 4 )
+			{
+				for( int s2 = 0; s2 < b.linkCount; s2++ )
+				{
+					const tf_nav::Link &l2 = b.links[s2];
+					if( !g.Valid( l2.to ))
+						continue;
+					const tf_nav::Node &c = g.At( l2.to );
+					const float dz2 = c.floor.z - b.floor.z;
+					if( dz2 > 6.0f && dz2 <= 18.0f && tf_nav::Dist2( b.floor, c.floor ) < 64.0f )
+					{
+						ALERT( at_console, "SPOT stairs from=%d (%.0f %.0f %.0f) via=%d to=%d (%.0f %.0f %.0f)\n", i, a.floor.x, a.floor.y, a.floor.z, l.to, l2.to, c.floor.x, c.floor.y, c.floor.z );
+						stairs++;
+						break;
+					}
+				}
+			}
+		}
+	}
+}
+
+void Cmd_DevOrder_f( void )
+{
+	CTfBot *b = Resolve( CMD_ARGV( 1 ));
+	if( !b || CMD_ARGC() < 4 || _stricmp( CMD_ARGV( 2 ), "goto" ))
+	{
+		ALERT( at_console, "usage: tf_dev_bot_order <bot index|name> goto <node>\n" );
+		return;
+	}
+	b->OrderGoto( atoi( CMD_ARGV( 3 )));
+}
+#endif
+}
+
+#ifdef TF_DEV_TESTS
+cvar_t tf_bot_debug_cvar = { "tf_bot_debug", "0", 0 };
+#endif
+
+void tf_bot_manager::RegisterCvars( void )
+{
+	CVAR_REGISTER( &tf_bot_quota );
+	CVAR_REGISTER( &tf_bot_quota_mode );
+	CVAR_REGISTER( &tf_bot_keep_slot );
+	CVAR_REGISTER( &tf_bot_difficulty );
+	CVAR_REGISTER( &tf_bot_join_team );
+	g_engfuncs.pfnAddServerCommand( "tf_bot_add", Cmd_Add_f );
+	g_engfuncs.pfnAddServerCommand( "tf_bot_kick", Cmd_Kick_f );
+	g_engfuncs.pfnAddServerCommand( "tf_bot_kill", Cmd_Kill_f );
+	g_engfuncs.pfnAddServerCommand( "tf_bot_list", Cmd_List_f );
+#ifdef TF_DEV_TESTS
+	CVAR_REGISTER( &tf_bot_debug_cvar );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_pause", Cmd_DevPause_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_info", Cmd_DevInfo_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_order", Cmd_DevOrder_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_place", Cmd_DevPlace_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_duck", Cmd_DevDuck_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_spots", Cmd_DevSpots_f );
+#endif
+}
+
+void tf_bot_manager::LevelStart( void )
+{
+	for( int i = 0; i < 33; i++ )
+		Remove( i );		// the engine dropped every fake client with the map change
+	LoadNames();
+	tf_bot_nav::LevelInit();
+	g_levelAt = gpGlobals->time;
+	g_quotaAt = gpGlobals->time + 2.0f;		// the host is in by then
+}
+
+void tf_bot_manager::LevelEnd( void )
+{
+	for( int i = 0; i < 33; i++ )
+		Remove( i );
+}
+
+void tf_bot_manager::OnDisconnect( edict_t *e )
+{
+	const int idx = e ? ENTINDEX( e ) : 0;
+	if( idx >= 1 && idx < 33 && g_bots[idx] )
+	{
+		ALERT( at_console, "TFBOT disconnect slot=%d\n", idx );
+		Remove( idx );
+	}
+}
+
+bool tf_bot_manager::IsBot( const CBasePlayer *pl )
+{
+	const int idx = pl ? const_cast<CBasePlayer *>( pl )->entindex() : 0;
+	return idx >= 1 && idx < 33 && g_bots[idx] != nullptr;
+}
+
+CTfBot *tf_bot_manager::Find( int entIndex )
+{
+	return entIndex >= 1 && entIndex < 33 ? g_bots[entIndex] : nullptr;
+}
+
+int tf_bot_manager::Count( void )
+{
+	return ::Count().bots;
+}
+
+bool tf_bot_manager::Add( tf_bot::TeamArg team, tf_bot::Difficulty d, const char *name, const char *why )
+{
+	if( !g_pGameRules || !g_pGameRules->IsMultiplayer())
+	{
+		ALERT( at_console, "TFBOT add refused why=singleplayer\n" );
+		ALERT( at_console, "tf_bot_add: bots are multiplayer only (single-player uses NPCs)\n" );
+		return false;
+	}
+	if( MaxClients() <= 1 )
+	{
+		ALERT( at_console, "TFBOT add refused why=maxplayers-1\n" );
+		return false;
+	}
+	if( tf_bot::FreeSlots( Input()) <= 0 )
+	{
+		ALERT( at_console, "TFBOT add refused why=no-slot\n" );
+		return false;
+	}
+	char nm[tf_bot::kNameLen];
+	if( name && name[0] )
+	{
+		strncpy( nm, name, sizeof( nm ) - 1 );
+		nm[sizeof( nm ) - 1] = 0;
+	}
+	else
+	{
+		const char *inUse[33];
+		int used = 0;
+		for( int i = 1; i <= MaxClients(); i++ )
+		{
+			CBaseEntity *p = UTIL_PlayerByIndex( i );
+			if( p && p->IsPlayer())
+				inUse[used++] = STRING( p->pev->netname );
+		}
+		tf_bot::PickName( g_names, g_nameCount, inUse, used, RANDOM_FLOAT( 0.0f, 0.9999f ), nm, sizeof( nm ));
+	}
+	edict_t *e = g_engfuncs.pfnCreateFakeClient( nm );
+	if( !e )
+	{
+		ALERT( at_console, "TFBOT add refused why=engine\n" );
+		return false;
+	}
+	char reject[128] = "";
+	if( !ClientConnect( e, nm, "127.0.0.1", reject ))
+	{
+		ALERT( at_console, "TFBOT add refused why=connect (%s)\n", reject );
+		SERVER_COMMAND( UTIL_VarArgs( "kick #%d\n", GETPLAYERUSERID( e )));
+		return false;
+	}
+	CBasePlayer *pl = GetClassPtr((CBasePlayer *)&e->v );
+	const int idx = ENTINDEX( e );
+	const tf_bot::Personality pers = tf_bot::PersonalityFor( RANDOM_FLOAT( 0.0f, 0.9999f ));
+	if( g_pGameRules && g_pGameRules->Mode())
+		g_pGameRules->Mode()->RequestTeam( pl, (int)team, "bot" );	// before the spawn: the first spawn then keeps the asked team (classic: no teams, nothing)
+	ClientPutInServer( e );
+	Remove( idx );
+	g_bots[idx] = new CTfBot( e, d, pers );
+	ALERT( at_console, "TFBOT add slot=%d name=%s team=%s difficulty=%s personality=%s why=%s\n", idx, nm, pl->m_szTeamName[0] ? pl->m_szTeamName : "none", tf_bot::Name( d ), tf_bot::Name( pers ), why ? why : "" );
+	return true;
+}
+
+int tf_bot_manager::Kick( const char *selector, const char *why )
+{
+	if( !selector || !selector[0] )
+		return 0;
+	int n = 0;
+	tf_bot::TeamArg team = tf_bot::TeamArg::Auto;
+	const bool all = !_stricmp( selector, "all" );
+	const bool byTeam = !all && tf_bot::ParseTeamArg( selector, team ) && team != tf_bot::TeamArg::Auto;
+	for( int i = 1; i <= MaxClients(); i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !g_bots[i] || !p || g_bots[i]->Kicking())
+			continue;
+		bool hit = all;
+		if( byTeam )
+			hit = ( team == tf_bot::TeamArg::Rebel ) ? p->m_tfTeam == tf_teams::Team::Rebel : p->m_tfTeam == tf_teams::Team::SpecialForce;
+		else if( selector[0] == '#' )
+			hit = GETPLAYERUSERID( p->edict()) == atoi( selector + 1 );
+		else if( !all )
+			hit = !_stricmp( STRING( p->pev->netname ), selector );
+		if( hit )
+		{
+			KickOne( i, why );
+			n++;
+		}
+	}
+	return n;
+}
+
+void tf_bot_manager::Frame( void )
+{
+	for( int i = 1; i <= MaxClients(); i++ )
+	{
+		if( !g_bots[i] )
+			continue;
+		CBaseEntity *e = UTIL_PlayerByIndex( i );
+		if( !e || !FBitSet( e->pev->flags, FL_FAKECLIENT ))
+			continue;
+		if( !g_bots[i]->Kicking())
+			g_bots[i]->Frame();
+	}
+	if( gpGlobals->time < g_quotaAt )
+		return;
+	g_quotaAt = gpGlobals->time + 1.0f;
+	if( MaxClients() <= 1 || !g_pGameRules || !g_pGameRules->IsMultiplayer())
+	{
+		// bots are multiplayer only (human decision 2026-12-03): single-player has NPCs; one line per level when a quota is set
+		static float s_loggedFor = -1.0f;
+		if( tf_bot_quota.value > 0.0f && s_loggedFor != g_levelAt )
+		{
+			s_loggedFor = g_levelAt;
+			ALERT( at_console, "TFBOT quota ignored why=%s quota=%d\n", g_pGameRules && g_pGameRules->IsMultiplayer() ? "maxplayers-1" : "singleplayer", (int)tf_bot_quota.value );
+		}
+		return;
+	}
+	for( int guard = 0; guard < 8; guard++ )
+	{
+		const tf_bot::QuotaInput in = Input();
+		const tf_bot::QuotaStep st = tf_bot::Decide( in );
+		if( st.add > 0 )
+		{
+			ALERT( at_console, "TFBOT quota want=%d have=%d humans=%d mode=%s\n", tf_bot::Wanted( in ), in.bots, in.humans, in.mode == tf_bot::QuotaMode::Fill ? "fill" : "normal" );
+			tf_bot::TeamArg team = tf_bot::TeamArg::Auto;
+			tf_bot::ParseTeamArg( tf_bot_join_team.string, team );
+			if( !Add( team, tf_bot::ClampDifficulty( tf_bot_difficulty.value ), nullptr, "quota" ))
+				break;
+		}
+		else if( st.remove > 0 )
+		{
+			ALERT( at_console, "TFBOT quota want=%d have=%d humans=%d mode=%s\n", tf_bot::Wanted( in ), in.bots, in.humans, in.mode == tf_bot::QuotaMode::Fill ? "fill" : "normal" );
+			int pick = 0;
+			for( int i = MaxClients(); i >= 1 && !pick; i-- )		// the last added slot first, from the larger team when there are teams
+			{
+				CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+				if( !g_bots[i] || !p || g_bots[i]->Kicking())
+					continue;
+				if( st.removeTeam == 1 && p->m_tfTeam != tf_teams::Team::Rebel ) continue;
+				if( st.removeTeam == 2 && p->m_tfTeam != tf_teams::Team::SpecialForce ) continue;
+				pick = i;
+			}
+			if( !pick )
+				break;
+			KickOne( pick, "quota" );
+		}
+		else
+			break;
+	}
+}

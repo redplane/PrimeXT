@@ -1,0 +1,352 @@
+/*
+tf_bot.cpp - Tactical Force P15o: the controller of one bot player (phase A: respawn, roam on the waypoint graph, hold without waypoints)
+Portions ported from SyPB (CCNHsK-Dev), Project SyPB/SyPB_BOT/source/navigate.cpp (FindGoal base mode, CheckTerrain, CheckCloseAvoidance) and
+basecode.cpp (RunPlayerMovement) @4c364fb. SyPB is GPL-3.0 (repository) with MIT notices (files): see licenses/NOTICE.txt.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "player.h"
+#include "gamerules.h"
+#include "gamerules/tf_mode.h"
+#include "bot/tf_bot.h"
+#include "bot/tf_bot_nav.h"
+#include "bot/tf_bot_steer.h"
+#include "bot/tf_bot_goals.h"
+#include "nav/tf_nav_world.h"
+#ifdef TF_DEV_TESTS
+#include "nav/tf_nav_debug.h"
+#endif
+#include <math.h>
+
+static_assert( tf_bot::kBtnAttack == IN_ATTACK && tf_bot::kBtnJump == IN_JUMP && tf_bot::kBtnDuck == IN_DUCK && tf_bot::kBtnUse == IN_USE && tf_bot::kBtnAttack2 == IN_ATTACK2,
+	"tf_bot_steer.h button bits must match in_buttons.h" );
+
+using namespace tf_nav;
+
+static int BotDebug( void );
+
+CTfBot::CTfBot( edict_t *e, tf_bot::Difficulty d, tf_bot::Personality p ) : m_edict( e ), m_index( e ? ENTINDEX( e ) : 0 ), m_difficulty( d ), m_personality( p )
+{
+	m_holdTurnAt = 0.0f;
+}
+
+CBasePlayer *CTfBot::Player( void ) const
+{
+	if( !m_edict || m_edict->free )
+		return nullptr;
+	CBaseEntity *e = CBaseEntity::Instance( m_edict );
+	return ( e && e->IsPlayer()) ? (CBasePlayer *)e : nullptr;
+}
+
+const char *CTfBot::TaskName( void ) const
+{
+	switch( m_state )
+	{
+	case Roam::Dead: return "dead";
+	case Roam::NeedGoal: return "pick-goal";
+	case Roam::Walking: return "roam";
+	case Roam::Pausing: return "pause";
+	default: return "hold";
+	}
+}
+
+void CTfBot::Frame( void )
+{
+	CBasePlayer *pl = Player();
+	if( !pl )
+		return;
+	const float dt = gpGlobals->frametime > 0.0f ? gpGlobals->frametime : 0.016f;
+	m_lastFrameTime = gpGlobals->time;
+	if( !pl->IsAlive())
+		RunDead( pl, dt );
+	else
+		RunAlive( pl, dt );
+}
+
+void CTfBot::Send( CBasePlayer *pl, float forward, float side, float up, unsigned short buttons, float dt )
+{
+	const float angles[3] = { m_viewPitch, m_viewYaw, 0.0f };
+	g_engfuncs.pfnRunPlayerMove( m_edict, angles, forward, side, up, buttons, 0, tf_bot::Msec( dt ));
+}
+
+// ---- dead: wait 1..3 s, then press fire so DeadThink respawns (when the rules let a respawn through) ----
+void CTfBot::RunDead( CBasePlayer *pl, float dt )
+{
+	if( m_state != Roam::Dead )
+	{
+		m_state = Roam::Dead;
+		m_follower.Clear();
+		m_respawnAt = gpGlobals->time + 1.0f + RANDOM_FLOAT( 0.0f, 2.0f );
+		m_pressLogged = false;
+		m_viewInit = false;
+	}
+	unsigned short buttons = 0;
+	if( gpGlobals->time >= m_respawnAt && pl->pev->deadflag == DEAD_RESPAWNABLE )	// DeathThink first waits for every button to be up, then marks the player respawnable
+	{
+		buttons = tf_bot::kBtnAttack;
+		if( !m_pressLogged )
+		{
+			m_pressLogged = true;
+			ALERT( at_aiconsole, "TFBOT respawn press slot=%d deadflag=%d\n", m_index, pl->pev->deadflag );
+		}
+	}
+	m_viewYaw = pl->pev->v_angle.y;
+	m_viewPitch = 0.0f;
+	Send( pl, 0.0f, 0.0f, 0.0f, buttons, dt );
+}
+
+void CTfBot::RunAlive( CBasePlayer *pl, float dt )
+{
+	if( !m_viewInit || m_state == Roam::Dead )
+	{
+		m_viewYaw = pl->pev->v_angle.y;
+		m_viewPitch = 0.0f;
+		m_viewInit = true;
+		m_follower.Clear();
+		m_blacklist.Clear();
+		m_goalNode = -1;
+		m_stuckSteps = 0;
+		m_state = tf_bot_nav::Available() ? Roam::NeedGoal : Roam::Hold;
+		m_retryAt = 0.0f;
+	}
+	if( m_paused || tf_mode::RoundFrozen())
+	{
+		Send( pl, 0.0f, 0.0f, 0.0f, m_forceDuck ? tf_bot::kBtnDuck : 0, dt );
+		return;
+	}
+	if( !tf_bot_nav::Available())
+	{
+		RunHold( pl, dt );
+		return;
+	}
+	if( m_state == Roam::Hold )
+		m_state = Roam::NeedGoal;
+	if( m_state == Roam::NeedGoal )
+	{
+		if( gpGlobals->time >= m_retryAt && !PickGoal( pl ))
+			m_retryAt = gpGlobals->time + 1.0f;
+	}
+	if( m_state == Roam::Pausing )
+	{
+		if( gpGlobals->time >= m_pauseUntil )
+			m_state = Roam::NeedGoal;
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	if( m_state == Roam::Walking )
+	{
+		StepWalk( pl, dt );
+		return;
+	}
+	Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+}
+
+// no waypoint file: stay, look around (design 6.8; turning to heard positions is phase B)
+void CTfBot::RunHold( CBasePlayer *pl, float dt )
+{
+	m_state = Roam::Hold;
+	if( gpGlobals->time >= m_holdTurnAt )
+	{
+		m_holdTurnAt = gpGlobals->time + RANDOM_FLOAT( 3.0f, 6.0f );
+		m_holdYaw = tf_bot::NormalizeAngle( m_viewYaw + RANDOM_FLOAT( -120.0f, 120.0f ));
+	}
+	m_viewYaw = tf_bot::TurnToward( m_viewYaw, m_holdYaw, tf_bot::RowFor( m_difficulty ).turnRate * 0.5f, dt );
+	Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+}
+
+bool CTfBot::PickGoal( CBasePlayer *pl )
+{
+	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+	const int from = tf_nav_world::NearestReachableNode( feet, tf_bot_nav::kMask, m_edict );
+	if( from < 0 )
+		return false;
+	static tf_bot::RoamCandidate cand[kMaxNodes];
+	const int n = tf_bot_nav::Gather( from, feet, cand, kMaxNodes );
+	const int goal = tf_bot::PickRoamNode( cand, n, from, m_personality, RANDOM_FLOAT( 0.0f, 0.9999f ));
+	if( goal < 0 )
+		return false;
+	return PlanTo( pl, goal );
+}
+
+bool CTfBot::PlanTo( CBasePlayer *pl, int goal )
+{
+	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+	const int from = tf_nav_world::NearestReachableNode( feet, tf_bot_nav::kMask, m_edict );
+	if( from < 0 || !tf_nav_world::Graph().Valid( goal ))
+		return false;
+	Path *path = new Path();
+	const SearchResult r = tf_nav_world::FindPath( from, goal, tf_bot_nav::kMask, &m_blacklist, gpGlobals->time, *path );
+	bool ok = false;
+	if( r == SearchResult::Found && path->count > 0 )
+	{
+		m_follower.Start( tf_nav_world::Graph(), *path, tf_bot_nav::kMask, tf_nav_world::Graph().At( goal ).floor, gpGlobals->time, (unsigned)RANDOM_LONG( 1, 0x7fffffff ));
+		m_goalNode = goal;
+		m_state = Roam::Walking;
+		m_stuckSteps = 0;
+		ok = true;
+		if( BotDebug() >= 1 )
+			ALERT( at_console, "TFBOT task slot=%d task=roam goal=%d from=%d nodes=%d\n", m_index, goal, from, path->count );
+#ifdef TF_DEV_TESTS
+		if( BotDebug() >= 2 )
+			tf_nav_draw::SetPath( *path, gpGlobals->time );
+#endif
+	}
+	else if( BotDebug() >= 1 )
+		ALERT( at_console, "TFBOT task slot=%d task=roam goal=%d result=%s\n", m_index, goal, SearchResultName( r ));
+	delete path;
+	return ok;
+}
+
+void CTfBot::OrderGoto( int node )
+{
+	CBasePlayer *pl = Player();
+	if( !pl || !pl->IsAlive() || !tf_bot_nav::Available())
+		return;
+	m_follower.Clear();
+	if( !PlanTo( pl, node ))
+		ALERT( at_console, "TFBOT order slot=%d goto=%d refused\n", m_index, node );
+}
+
+bool CTfBot::Replan( CBasePlayer *pl )
+{
+	if( m_goalNode < 0 )
+		return false;
+	return PlanTo( pl, m_goalNode );
+}
+
+void CTfBot::HandleStuck( CBasePlayer *pl, const Steer &s )
+{
+	if( m_stuckSteps == 0 )
+	{
+		// SyPB CheckTerrain: jump once and strafe aside for a moment before giving up on the link
+		m_stuckSteps = 1;
+		m_strafeUntil = gpGlobals->time + 0.5f;
+		m_strafeDir = RANDOM_LONG( 0, 1 ) ? 1.0f : -1.0f;
+		m_jumpAt = gpGlobals->time;
+		if( BotDebug() >= 1 )
+			ALERT( at_console, "TFBOT stuck slot=%d link %d -> %d, jump and strafe\n", m_index, s.blockedFrom, s.blockedTo );
+		return;
+	}
+	m_stuckSteps = 0;
+	if( s.blockedFrom >= 0 && s.blockedTo >= 0 )
+	{
+		tf_nav_world::ReportStuck( tf_bot_nav::kMask, s.blockedFrom, s.blockedTo );
+		m_blacklist.Add( s.blockedFrom, s.blockedTo, gpGlobals->time + 30.0f );
+	}
+	if( BotDebug() >= 1 )
+		ALERT( at_console, "TFBOT stuck slot=%d link %d -> %d, re-planning\n", m_index, s.blockedFrom, s.blockedTo );
+	if( Replan( pl ))
+		m_follower.NoteReplan( true );
+	else
+	{
+		m_follower.NoteReplan( false );
+		m_follower.Clear();
+		m_state = Roam::NeedGoal;
+		m_retryAt = gpGlobals->time + 0.5f;
+	}
+}
+
+// SyPB CheckCloseAvoidance: a teammate close ahead -> step aside. Only a teammate (the radar shows it to a human of the team); classic mode has no teams.
+float CTfBot::Avoid( CBasePlayer *pl, float moveYaw ) const
+{
+	ITfGameMode *mode = tf_mode::Active();
+	if( !mode || !mode->HasTeams())
+		return 0.0f;
+	const float rad = moveYaw * ( 3.14159265f / 180.0f );
+	const Vector dir( cosf( rad ), sinf( rad ), 0.0f );
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *o = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !o || o == pl || !o->IsPlayer() || !o->IsAlive() || o->m_tfTeam != pl->m_tfTeam )
+			continue;
+		Vector d = o->pev->origin - pl->pev->origin;
+		if( fabsf( d.z ) > 48.0f )
+			continue;
+		d.z = 0.0f;
+		const float len = d.Length();
+		if( len > 48.0f || len < 1.0f )
+			continue;
+		if( DotProduct( d * ( 1.0f / len ), dir ) > 0.5f )
+			return ( pl->entindex() < o->entindex()) ? 1.0f : -1.0f;
+	}
+	return 0.0f;
+}
+
+void CTfBot::StepWalk( CBasePlayer *pl, float dt )
+{
+	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+	const AgentState as = { tf_nav_world::FromVector( feet ), tf_nav_world::FromVector( pl->pev->velocity ), FBitSet( pl->pev->flags, FL_ONGROUND ) != 0, gpGlobals->time };
+	const Steer s = m_follower.Update( tf_nav_world::Graph(), as, &tf_nav_world::HullProbe( m_edict ));
+	switch( s.status )
+	{
+	case Steer::Status::Idle:
+	case Steer::Status::Arrived:
+	{
+		const bool camp = m_goalNode >= 0 && ( tf_nav_world::Graph().At( m_goalNode ).flags & kNodeCamp ) != 0;
+		m_follower.Clear();
+		m_state = Roam::Pausing;
+		m_pauseUntil = gpGlobals->time + tf_bot::PauseTime( camp, m_personality, RANDOM_FLOAT( 0.0f, 0.9999f ));
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	case Steer::Status::Stuck:
+	{
+		HandleStuck( pl, s );
+		if( m_state != Roam::Walking )
+		{
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+			return;
+		}
+		break;	// the nudge: jump now, strafe below
+	}
+	case Steer::Status::Failed:
+	case Steer::Status::Obstacle:
+		m_follower.Clear();
+		m_state = Roam::NeedGoal;
+		m_retryAt = gpGlobals->time + 0.5f;
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	default:
+		break;
+	}
+
+	const Vector target = tf_nav_world::ToVector( s.target );
+	const Vector delta = target - feet;
+	const float dist2d = sqrtf( delta.x * delta.x + delta.y * delta.y );
+	const float moveYaw = dist2d > 2.0f ? atan2f( delta.y, delta.x ) * ( 180.0f / 3.14159265f ) : m_viewYaw;
+	const float rate = tf_bot::RowFor( m_difficulty ).turnRate;
+	float pitchWanted = 0.0f;
+	if( s.style == MoveStyle::Ladder )
+		pitchWanted = delta.z > 0.0f ? -60.0f : 60.0f;
+	else if( s.style == MoveStyle::Swim )
+		pitchWanted = atan2f( -delta.z, dist2d + 1.0f ) * ( 180.0f / 3.14159265f );
+	m_viewYaw = tf_bot::TurnToward( m_viewYaw, moveYaw, rate * 1.5f, dt );		// the view follows the walk a little faster than an aim turn
+	m_viewPitch = tf_bot::TurnToward( m_viewPitch, pitchWanted, rate, dt );
+
+	float speed = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : 250.0f;
+	float fwd, side;
+	tf_bot::MoveFromDirection( m_viewYaw, moveYaw, speed, fwd, side );
+	const float strafe = gpGlobals->time < m_strafeUntil ? m_strafeDir : Avoid( pl, moveYaw );
+	if( strafe != 0.0f )
+		side += strafe * speed * 0.7f;
+	float up = 0.0f;
+	if( s.style == MoveStyle::Swim )
+		up = delta.z > 8.0f ? speed : ( delta.z < -8.0f ? -speed : 0.0f );
+	unsigned short buttons = tf_bot::ButtonsFor( (int)s.style, FBitSet( pl->pev->flags, FL_ONGROUND ) != 0, false, false, false, false );
+	if( gpGlobals->time - m_jumpAt < 0.1f && FBitSet( pl->pev->flags, FL_ONGROUND ))
+		buttons |= tf_bot::kBtnJump;
+	Send( pl, fwd, side, up, buttons, dt );
+}
+
+#ifdef TF_DEV_TESTS
+extern cvar_t tf_bot_debug_cvar;
+static int BotDebug( void ) { return (int)tf_bot_debug_cvar.value; }
+#else
+static int BotDebug( void ) { return 0; }
+#endif

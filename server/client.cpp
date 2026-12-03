@@ -47,6 +47,7 @@
 #include "gamerules/tf_mode.h"
 #include "weapons/tf_armoury.h"
 #include "npc/tf_npc_spawner.h"
+#include "bot/tf_bot_manager.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_scope.h"
 #include "weapons/awp.h"
@@ -117,6 +118,7 @@ GLOBALS ASSUMED SET:  g_fGameOver
 */
 void ClientDisconnect( edict_t *pEdict )
 {
+	tf_bot_manager::OnDisconnect( pEdict );	// P15o: the controller of a bot goes first
 	if (g_fGameOver)
 		return;
 
@@ -756,6 +758,7 @@ void ServerDeactivate( void )
 	g_serveractive = 0;
 
 	// Peform any shutdown operations here...
+	tf_bot_manager::LevelEnd();	// P15o
 	tf_nav_world::LevelShutdown();	// P14b
 	WorldPhysic->FreeWorld();
 
@@ -800,6 +803,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	}
 
 	tf_nav_world::LevelInit();	// P14b: load maps/<map>.pwf (one TFNAV line)
+	tf_bot_manager::LevelStart();	// P15o: forget the controllers, load the names, re-add the quota in 2 s
 
 	// P11a: one line per map, developer 1 and up (the per-entity lines are at developer 2)
 	ALERT( at_console, "TF map filter: removed %d Half-Life entities (%d weapons, %d ammo, %d HEV items, %d NPCs, %d items, %d grenades, %d voice)\n",
@@ -895,6 +899,8 @@ void StartFrame( void )
 
 	if ( g_pGameRules )
 		g_pGameRules->Think();
+
+	tf_bot_manager::Frame();	// P15o: the bots decide and run their user commands (the round phase is fresh)
 
 	// P13h: the one frame of EF_NOINTERP after a duck / unduck (see CBasePlayer::TF_NetSnapFrame)
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )

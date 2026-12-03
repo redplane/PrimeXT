@@ -25,6 +25,7 @@
 #include "tf_build.h"
 #include "nav/tf_nav_world.h"
 #include "npc/tf_npc_spawner.h"
+#include "bot/tf_bot_manager.h"
 #include "player.h"
 #include "weapons.h"
 #include "weapons/tf_loadout.h"
@@ -1219,6 +1220,7 @@ void GameDLLInit( void )
 
 	TFRadar_RegisterCvars();
 	TF_Occlusion_RegisterCvars();	// P13q
+	tf_bot_manager::RegisterCvars();	// P15o: tf_bot_* settings and commands
 	tf_nav_world::RegisterCvars();	// P14b: test build only registers the tf_nav cvars and commands
 	tf_npc_spawner::RegisterCvars();	// P14c: tf_npc* settings (test build adds the commands and tf_npc_debug)
 #ifdef TF_DEV_TESTS
