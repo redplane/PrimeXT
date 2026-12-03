@@ -1,7 +1,7 @@
 /*
 sg552.h - Tactical Force P15q: the SG 552 weapon context (CS 1.6 SG 552 handling without the scope; Semi and Full-Auto)
 Primary slot (key 1, position 12), 30 round magazine of 5.56 NATO (the FAMAS / AUG tf_ammo type) plus a chambered round (a tactical reload gives 30 + 1),
-no secondary fire: the human's model has no scope, so there is no zoom. Semi and Full-Auto (T), born in Full-Auto. Not suppressed: bright flash, tracer.
+no secondary fire: the human's model has no scope, so there is no zoom. Semi, Full-Auto and 3-round Burst (T), born in Full-Auto. Not suppressed: bright flash, tracer.
 It is the weapon of the armoury's CS item 5 (SG 552). It runs on the named 11-animation set (P15p) with the human's right-handed models.
 Values: [RGD] ReGameDLL_CS wpn_sg552.cpp / weapons.h / weapontype.h (the CS SG 552, unzoomed); [human] marks Tactical Force decisions (2026-12-04:
 "SG552 is similar to Counter strike, but it does not have scope, so there is no Zoom function, it has bullet in chamber support too").
@@ -42,7 +42,8 @@ the Free Software Foundation, either version 3 of the License, or
 #define SG552_CHAMBER		true	// [human] 2026-12-04: a reload with a round loaded gives 30 + 1, from empty 30 (P11f flag)
 #define SG552_EJECTS_SHELLS	true
 #define SG552_TRACER		true
-#define SG552_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// Semi and Full-Auto, born in Full-Auto (as the AK-47, P15j)
+#define SG552_BURST_DEF	tf_trigger::BurstDef{ 3, 0.05f, 0.10f, 0.55f }	// P15q2: a 3-round burst with the FAMAS timings (CS burst: [RGD] wpn_famas.cpp:117, :213; weapons.cpp:815, :861-866)
+#define SG552_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto | tf_trigger::kBurst, tf_trigger::kFullAuto, SG552_BURST_DEF }	// [human] 2026-12-04: Semi, Full-Auto and 3-round Burst, born in Full-Auto
 static_assert( tf_trigger::IsValidDef( SG552_TRIGGER_MODES ), "P15q: the SG 552 mode table is valid" );
 // sustained-fire accuracy: the defaults (CLAUDE.md: drop 1 %, min 70 %, stable 1.5 s); no override was named, so no SustainedFor row
 // P15p: used only when the model cannot be read (the named set reads every length from the v_ model)
@@ -80,6 +81,7 @@ public:
 	bool Deploy() override;
 	const char *PlayerWeaponModel() const override { return SG552_P_MODEL; }
 	void PrimaryAttack() override;
+	void FireBurstRound() override;	// P15q2: rounds 2 and 3 of a burst (the base runs them from ItemPostFrame)
 	void SecondaryAttack() override {}	// no scope, no zoom ([human] 2026-12-04)
 	void Reload() override;
 	void WeaponIdle() override;
@@ -89,6 +91,9 @@ public:
 	void WriteNetExtra( WeaponNetExtra &out ) const override { out.iuser3 = m_iKickDirection; }
 	void ReadNetExtra( const WeaponNetExtra &in ) override { m_iKickDirection = in.iuser3; }
 
+private:
+	void FireRound( bool first );	// first = the round of the pull (Semi, Full-Auto, round 1 of a burst); !first = a later burst round
+public:
 	int m_iKickDirection;		// CS m_iDirection (0/1), networked in weapon_data_t.iuser3
 	uint16_t m_usFireSG552;
 };
