@@ -40,11 +40,28 @@ GNU General Public License for more details.
 #include "hud_firemode.h"
 #include "weapons/tf_scope.h"
 #include "weapons/tf_weapon_select.h"
+#include "weapons/tf_weapon_switch.h"
 #include "weapons/tf_dev_primary.h"
 #include <cstring>
 
+// P15p: the pending switch target for the HUD slot keys: the predicted one (cl_lw 1, fresh) else the last one the server sent (clientdata vuser3.x)
+static struct { int id; double time; } g_predictedPending;
+static int g_serverPending;
+
 CWeaponPredictingContext::CWeaponPredictingContext()
 {
+}
+
+void TF_NoteServerPendingSwitch(int id)
+{
+	g_serverPending = id;
+}
+
+int TF_PendingWeaponSwitch(void)
+{
+	if (CVAR_GET_FLOAT("cl_lw") > 0.0f && (gEngfuncs.GetClientTime() - g_predictedPending.time) < 0.25)
+		return g_predictedPending.id;
+	return g_serverPending;
 }
 
 void CWeaponPredictingContext::PostThink(local_state_t *from, local_state_t *to, usercmd_t *cmd, bool runfuncs, double time, uint32_t randomSeed)
@@ -63,9 +80,17 @@ void CWeaponPredictingContext::PostThink(local_state_t *from, local_state_t *to,
 			HandlePlayerSpawnDeath(to, currWeapon);
 		}
 
+		// P15p: the holster wait is over: the weapon in hand is put away and the one asked for is deployed, before anything else (as the server's ItemPostFrame)
+		bool completedSwitch = false;
+		if (playerAlive && tf_weapon_switch::CompleteDue(m_playerState.pendingSwitch, m_playerState.nextAttack)) {
+			completedSwitch = CompletePendingSwitch(from, to, currWeapon);
+		}
+
 		if (playerAlive && m_playerState.viewmodel)
 		{
-			currWeapon->TriggerSwitchFrame();	// P12o: switch_fire_mode (IN_ALT1), decided before the next-attack gate as on the server
+			if (!m_playerState.pendingSwitch) {
+				currWeapon->TriggerSwitchFrame();	// P12o: switch_fire_mode (IN_ALT1), decided before the next-attack gate as on the server (P15p: not during a holster)
+			}
 			if (m_playerState.nextAttack <= 0.0f) {
 				currWeapon->ItemPostFrame();
 			}
@@ -76,7 +101,7 @@ void CWeaponPredictingContext::PostThink(local_state_t *from, local_state_t *to,
 			// handle weapon switching on weapons code side
 			HandleWeaponSwitch(from, to, cmd, currWeapon);
 		}
-		else
+		else if (!completedSwitch)
 		{
 			// does not changing weapons now, keep weapon ID same
 			to->client.m_iId = from->client.m_iId;
@@ -104,6 +129,8 @@ void CWeaponPredictingContext::PostThink(local_state_t *from, local_state_t *to,
 
 	if (runfuncs) {
 		CaptureAccuracySample(to, cmd, playerAlive);
+		g_predictedPending.id = m_playerState.pendingSwitch;	// P15p
+		g_predictedPending.time = gEngfuncs.GetClientTime();
 	}
 }
 
@@ -128,6 +155,7 @@ void CWeaponPredictingContext::ReadPlayerState(const local_state_t *from, const 
 	m_playerState.weaponanim = from->client.weaponanim;
 	m_playerState.viewmodel = from->client.viewmodel;
 	m_playerState.nextAttack = from->client.m_flNextAttack;
+	m_playerState.pendingSwitch = (int32_t)from->client.vuser3.x;	// P15p
 
 	// it's counterintuitive, but for some things we should take value from "to" state
 	// because player movement prediction spits out calculations results in there
@@ -145,6 +173,7 @@ void CWeaponPredictingContext::WritePlayerState(local_state_t *to)
 	to->client.fov						= m_playerState.fov;
 	to->client.weaponanim				= m_playerState.weaponanim;
 	to->client.m_flNextAttack			= m_playerState.nextAttack;
+	to->client.vuser3.x					= (float)m_playerState.pendingSwitch;	// P15p
 	to->client.maxspeed					= m_playerState.maxSpeed;
 	to->client.velocity					= m_playerState.velocity;
 	to->client.punchangle				= m_playerState.punchAngle;
@@ -257,6 +286,7 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 		tf_trigger::UnpackNetState(data.m_iWeaponState, mode, latch, left);
 		weapon->ApplyTriggerModeState(mode, mode != 0);	// P12i: 0 = a weapon the server did not send: the default, silently
 		weapon->m_fSwitchLatched = latch;
+		weapon->m_fDrawnBefore = tf_weapon_anim::DrawnOf(data.m_iWeaponState) ? 1 : 0;	// P15p: bit 6
 		weapon->m_iBurstLeft = left;
 		weapon->m_flBurstNext = data.m_flPumpTime;
 		weapon->m_flBurstSpread = tf_accuracy::Quantize(data.m_fNextAimBonus);
@@ -286,7 +316,7 @@ void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapo
 	data.iuser2 = weapon->m_fTriggerLatched;	// P11c: the trigger latch (P12i: every weapon)
 	data.m_flNextReload = weapon->m_flShootAnimEnd;	// P12i
 	data.m_fInZoom = weapon->m_fReloadQueued;		// P12i
-	data.m_iWeaponState = tf_trigger::PackNetState(weapon->GetTriggerMode(), weapon->m_fSwitchLatched, weapon->m_iBurstLeft);	// P12i / P12o
+	data.m_iWeaponState = tf_weapon_anim::PackDrawn(tf_trigger::PackNetState(weapon->GetTriggerMode(), weapon->m_fSwitchLatched, weapon->m_iBurstLeft), weapon->m_fDrawnBefore != 0);	// P12i / P12o; P15p: bit 6 = drawn before
 	data.m_flPumpTime = weapon->m_flBurstNext;
 	data.m_fNextAimBonus = weapon->m_flBurstSpread;
 
@@ -305,6 +335,15 @@ void CWeaponPredictingContext::HandlePlayerSpawnDeath(local_state_t *to, CBaseWe
 		weapon->Holster();
 	}
 	else if (to->client.health > 0 && m_playerState.cached.health <= 0) {
+		// P15p: the server already deployed the weapon (and set its drawn flag) before this command. The replayed draw must be the draw the server
+		// played, so when the server's animation is the weapon's draw_initial, the flag is put back to "not drawn yet" for this one Deploy.
+		if (weapon->UsesNamedAnims()) {
+			const tf_weapon_anim::AnimSet &set = weapon->NamedAnims();
+			const int initial = set.seq[(int)tf_weapon_anim::Role::DrawInitial];
+			if (initial >= 0 && initial != set.seq[(int)tf_weapon_anim::Role::Draw] && m_playerState.weaponanim == initial) {
+				weapon->m_fDrawnBefore = 0;
+			}
+		}
 		weapon->Deploy();
 	}
 	m_playerState.cached.health = to->client.health;
@@ -315,13 +354,70 @@ void CWeaponPredictingContext::HandleWeaponSwitch(const local_state_t *from, loc
 	if (from->weapondata[cmd->weaponselect].m_iId == cmd->weaponselect)
 	{
 		CBaseWeaponContext *selectedWeapon = GetWeaponContext(cmd->weaponselect);
-		if (selectedWeapon && selectedWeapon->m_iId != weapon->m_iId && tf_weapon_select::AllowSwitch( true, weapon->CanHolster(), false ))	// P14p (Q4): same rule as the server
-		{
-			weapon->Holster();
-			selectedWeapon->Deploy();
-			to->client.m_iId = cmd->weaponselect;
+		if (!selectedWeapon) {
+			return;
 		}
+
+		// P15p: the same pure rule as the server's SelectItem (the Q4 rule of P14p is inside it): a weapon with a holster animation is put
+		// away for its length first, the player's next attack carries the wait, the target rides in pendingSwitch
+		tf_weapon_switch::RequestIn in;
+		in.hasActive = true;
+		in.activeCanHolster = weapon->CanHolster();
+		in.activeId = weapon->m_iId;
+		in.requestedId = selectedWeapon->m_iId;
+		in.pendingId = m_playerState.pendingSwitch;
+		in.holsterLen = weapon->HolsterLength();
+		in.how = tf_weapon_switch::How::Holster;
+
+		switch (tf_weapon_switch::OnRequest(in))
+		{
+		case tf_weapon_switch::Request::Ignore:
+			return;
+		case tf_weapon_switch::Request::CancelHolster:
+			m_playerState.pendingSwitch = 0;
+			m_playerState.nextAttack = 0.0f;
+			weapon->Deploy();	// the weapon in hand draws again
+			return;
+		case tf_weapon_switch::Request::Retarget:
+			m_playerState.pendingSwitch = selectedWeapon->m_iId;
+			return;
+		case tf_weapon_switch::Request::StartHolster:
+			if (weapon->StartHolster())
+			{
+				m_playerState.pendingSwitch = selectedWeapon->m_iId;
+				m_playerState.nextAttack = in.holsterLen;
+				return;
+			}
+			break;	// no holster after all: switch now
+		case tf_weapon_switch::Request::SwitchNow:
+			break;
+		}
+
+		m_playerState.pendingSwitch = 0;
+		weapon->Holster();
+		selectedWeapon->Deploy();
+		to->client.m_iId = cmd->weaponselect;
 	}
+}
+
+bool CWeaponPredictingContext::CompletePendingSwitch(const local_state_t *from, local_state_t *to, CBaseWeaponContext *&weapon)
+{
+	const int target = m_playerState.pendingSwitch;
+	m_playerState.pendingSwitch = 0;
+	CBaseWeaponContext *targetWeapon = (from->weapondata[target].m_iId == target) ? GetWeaponContext(target) : nullptr;
+	if (!targetWeapon || targetWeapon == weapon)
+	{
+		// the target is gone (dropped, died): the weapon in hand draws again, as on the server
+		m_playerState.nextAttack = 0.0f;
+		weapon->Deploy();
+		return false;
+	}
+
+	weapon->Holster();
+	targetWeapon->Deploy();		// sets the player's next attack to the draw length
+	to->client.m_iId = target;
+	weapon = targetWeapon;
+	return true;
 }
 
 CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID)

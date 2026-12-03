@@ -39,19 +39,14 @@ static_assert( tf_trigger::IsValidDef( HKUSP_TRIGGER_MODES ), "P12i A3: the defa
 #define HKUSP_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 12, 30.0f )	// shoot1-3
 #define HKUSP_SHOOT_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 12, 30.0f )	// shoot_empty (last round)
 
-// Sequence order of the addon v_ model (it follows the CS P228 set, design 2.2). INSPECT is never played.
-enum hkusp_e
-{
-	HKUSP_IDLE = 0,
-	HKUSP_SHOOT1,
-	HKUSP_SHOOT2,
-	HKUSP_SHOOT3,
-	HKUSP_SHOOT_EMPTY,	// last round
-	HKUSP_RELOAD,
-	HKUSP_DRAW,
-	HKUSP_INSPECT
-};
-#define HKUSP_LAST_SHOT_ANIM	HKUSP_SHOOT_EMPTY	// P14i: the v_ model's last-shot sequence, -1 = none (the normal shoot animation plays)
+// P15p: the USP runs on the named 11-animation set (tf_weapon_anim.h): idle, idle_empty, draw, draw_initial, draw_empty, shoot, shoot_empty,
+// reload, reload_empty, holster, holster_empty, found by name in its v_ model. The index enum of the old addon model is gone.
+#define HKUSP_NAMED_ANIMS	true
+#define HKUSP_LAST_SHOT_ANIM	-1	// P14i: the named set owns the last shot (shoot_empty); -1 = the registry names no index
+// P11h / P15p: the shell leaves the ejection port at this offset from the eye (up, forward, right; world units along the view axes), tuned by eye on the right-handed model
+#define HKUSP_SHELL_UP		-10.0f
+#define HKUSP_SHELL_FORWARD	13.0f
+#define HKUSP_SHELL_RIGHT	5.0f
 
 // P14c: the speed penalty comes from the weight (WeightKg)
 class CHKUSPWeaponContext : public CBaseWeaponContext
@@ -70,7 +65,7 @@ public:
 	void SecondaryAttack() override {}	// no silencer, no secondary fire
 	void Reload() override;
 	void WeaponIdle() override;
-	float FallbackShootAnimLength( int iAnim ) const override;
+	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// P15p: used when the model cannot be read
 	const char *EmptySound() const override;
 
 	uint16_t m_usFireHKUSP;

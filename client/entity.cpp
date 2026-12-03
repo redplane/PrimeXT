@@ -24,6 +24,7 @@
 #include "exportdef.h"
 #include "tf_delayed_shells.h"
 #include "tf_back_weapon_draw.h"
+#include "weapon_predicting_context.h"
 #include "tf_ground_weapon_draw.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/tf_muzzle_flash.h"
@@ -106,6 +107,7 @@ void DLLEXPORT HUD_TxferLocalOverrides( struct entity_state_s *state, const stru
 	state->velocity = client->velocity;
 
 	gHUD.m_iViewModelIndex = client->viewmodel;
+	TF_NoteServerPendingSwitch( (int)client->vuser3.x );	// P15p: the weapon being switched to during a holster
 	TF_NetModel_LogView( client->viewmodel );	// P13n
 
 	// Spectator

@@ -1,0 +1,51 @@
+/*
+tf_weapon_anim.h - Tactical Force P15p: the named weapon animation set (pure, no engine calls)
+A migrated weapon (registry column namedAnims) finds its 11 view-model animations by name, never by an index list:
+idle, idle_empty, draw, draw_initial, draw_empty, shoot, shoot_empty, reload, reload_empty, holster, holster_empty.
+A model that lacks one falls back (Fallback): idle_empty -> idle, draw_initial -> draw, draw_empty -> draw, shoot_empty -> shoot,
+reload_empty -> reload, holster_empty -> holster. A base role with no animation resolves to -1 (a missing holster = an instant switch).
+Both DLLs run these functions on the same view-model header, so the server and the predicting client agree.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "studio.h"
+#include <stdint.h>
+
+namespace tf_weapon_anim
+{
+enum class Role : uint8_t { Idle, IdleEmpty, Draw, DrawInitial, DrawEmpty, Shoot, ShootEmpty, Reload, ReloadEmpty, Holster, HolsterEmpty, Count };
+constexpr int kRoleCount = (int)Role::Count;
+constexpr int kFromSet = -2;		// DefaultDeploy / DefaultReload animation argument: pick the role from the named set
+
+const char *RoleLabel( Role r );	// "idle" ... "holster_empty"; "" out of range
+Role Fallback( Role r );		// Q1; a base role returns itself (= no fallback)
+bool HasFallback( Role r );
+
+struct AnimSet { int16_t seq[kRoleCount]; };	// -1 = the model has no such animation
+
+AnimSet Resolve( const studiohdr_t *hdr );	// by label, case-insensitive, with the base-role aliases (shoot1, the P14i last-shot names); null header: all -1
+int Pick( const AnimSet &s, Role r );		// the role, else its fallback, else -1
+uint32_t MissingMask( const AnimSet &s );	// bit per role the model does not have itself (no fallback applied); a null set / header = every bit
+int MissingLabels( uint32_t mask, char *out, int outSize );	// "idle_empty,draw_initial" or "none"; returns the length
+
+Role DrawRole( bool empty, bool drawnBefore );	// empty -> DrawEmpty (also at the first draw); else not drawn before -> DrawInitial; else Draw
+Role ShootRole( bool lastRound );		// the round that empties the magazine -> ShootEmpty
+Role ReloadRole( bool startsEmpty );
+Role HolsterRole( bool empty );
+
+enum class IdleKind { Play, Hold };
+struct IdleAction { IdleKind kind; Role role; };
+// Not empty: Play Idle. Empty: Play IdleEmpty when the model has it; else Hold the last-shot pose when the model has a shoot_empty (the P14i
+// behaviour); else Play Idle (the fallback).
+IdleAction IdleFor( bool empty, const AnimSet &s );
+
+// weapon_data_t.m_iWeaponState bit 6 carries the drawn-before flag (bits 0-5 are tf_trigger::PackNetState, delta.lst: 7 bits)
+constexpr int kDrawnBit = 1 << 6;
+constexpr int kNetStateBits = 7;
+constexpr int PackDrawn( int raw6, bool drawn ) { return ( raw6 & 63 ) | ( drawn ? kDrawnBit : 0 ); }
+constexpr bool DrawnOf( int raw ) { return ( raw & kDrawnBit ) != 0; }
+}

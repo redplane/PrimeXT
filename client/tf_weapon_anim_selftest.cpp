@@ -1,0 +1,569 @@
+/*
+tf_weapon_anim_selftest.cpp - tf_weapon_anim_selftest console command (Tactical Force P15p)
+Compiled only when TF_DEV_TESTS is defined (never in release builds). Prints PASS or FAIL per case and a summary line.
+Exercises the named weapon animation set (tf_weapon_anim.h), the switch state machine (tf_weapon_switch.h), the drawn-before flag
+packing, the HK USP on the real CBaseWeaponContext (installed v_ model, SKIP with a line when it is not installed) and the real
+client prediction (CWeaponPredictingContext::PostThink) through a holster switch.
+Run it IN A MAP: it constructs weapon contexts, whose constructors precache events (the main menu is not supported).
+The server side and the rules classes are proven by tf_test_weaponanim (single-player and multiplayer).
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#ifdef TF_DEV_TESTS
+
+#include "hud.h"
+#include "utils.h"
+#include "const.h"
+#include "client_weapon_layer_impl.h"
+#include "weapon_context.h"
+#include "weapon_predicting_context.h"
+#include "weapons/tf_weapon_anim.h"
+#include "weapons/tf_weapon_switch.h"
+#include "weapons/tf_weapon_select.h"
+#include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_shoot_anim.h"
+#include "weapons/tf_trigger_mode.h"
+#include "weapons/hk_usp.h"
+#include "weapons/colt_python.h"
+#include "weapons/glock17.h"
+#include "weapons/ak47.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <memory>
+
+using namespace tf_weapon_anim;
+
+namespace
+{
+int g_passed, g_failed;
+typedef CWeaponPredictingContext::PlayerState State;
+
+void Check( bool ok, const char *name )
+{
+	if( ok ) { g_passed++; gEngfuncs.Con_Printf( "PASS %s\n", name ); }
+	else { g_failed++; gEngfuncs.Con_Printf( "FAIL %s\n", name ); }
+}
+
+bool Near( double a, double b, double eps = 2e-3 ) { return fabs( a - b ) <= eps; }
+
+// ---- a synthetic studio header with the given sequence labels (all 30 fps, 12 frames)
+struct FakeModel
+{
+	alignas( 8 ) char buf[8192];
+	studiohdr_t *hdr;
+	FakeModel( const char *const *labels, int n )
+	{
+		memset( buf, 0, sizeof( buf ));
+		hdr = (studiohdr_t *)buf;
+		hdr->ident = IDSTUDIOHEADER;
+		hdr->version = STUDIO_VERSION;
+		hdr->numseq = n;
+		hdr->seqindex = 1024;
+		mstudioseqdesc_t *seq = (mstudioseqdesc_t *)( buf + 1024 );
+		for( int i = 0; i < n; i++ )
+		{
+			strncpy( seq[i].label, labels[i], sizeof( seq[i].label ) - 1 );
+			seq[i].fps = 30.0f;
+			seq[i].numframes = 12;
+		}
+	}
+};
+
+const char *const kAll11[] = { "idle", "idle_empty", "draw", "draw_initial", "draw_empty", "shoot", "shoot_empty", "reload", "reload_empty", "holster", "holster_empty" };
+
+// ---- the pure rules
+void TestAnimRoles( void )
+{
+	bool labels = true;
+	for( int i = 0; i < kRoleCount; i++ )
+		labels = labels && !strcmp( RoleLabel( (Role)i ), kAll11[i] );
+	Check( labels && kRoleCount == 11 && !strcmp( RoleLabel( Role::Count ), "" ), "P15p roles: the 11 labels are exact and in the requested order, out of range is empty" );
+
+	const Role fb[][2] = { { Role::IdleEmpty, Role::Idle }, { Role::DrawInitial, Role::Draw }, { Role::DrawEmpty, Role::Draw }, { Role::ShootEmpty, Role::Shoot },
+		{ Role::ReloadEmpty, Role::Reload }, { Role::HolsterEmpty, Role::Holster } };
+	bool ok = true;
+	for( auto &r : fb )
+		ok = ok && HasFallback( r[0] ) && Fallback( r[0] ) == r[1];
+	const Role base[] = { Role::Idle, Role::Draw, Role::Shoot, Role::Reload, Role::Holster };
+	for( Role r : base )
+		ok = ok && !HasFallback( r ) && Fallback( r ) == r;
+	Check( ok, "P15p fallback (Q1): idle_empty->idle, draw_initial->draw, draw_empty->draw, shoot_empty->shoot, reload_empty->reload, holster_empty->holster; the 5 base roles have none" );
+
+	Check( DrawRole( false, false ) == Role::DrawInitial && DrawRole( false, true ) == Role::Draw && DrawRole( true, false ) == Role::DrawEmpty && DrawRole( true, true ) == Role::DrawEmpty,
+		"P15p DrawRole: first draw -> draw_initial, later -> draw, empty -> draw_empty (also at the first draw)" );
+	Check( ShootRole( false ) == Role::Shoot && ShootRole( true ) == Role::ShootEmpty && ReloadRole( false ) == Role::Reload && ReloadRole( true ) == Role::ReloadEmpty
+		&& HolsterRole( false ) == Role::Holster && HolsterRole( true ) == Role::HolsterEmpty, "P15p ShootRole, ReloadRole, HolsterRole pick the _empty variant when told" );
+
+	bool idleOk = true;
+	for( int empty = 0; empty < 2; empty++ )
+		for( int hasIE = 0; hasIE < 2; hasIE++ )
+			for( int hasSE = 0; hasSE < 2; hasSE++ )
+			{
+				AnimSet s;
+				for( int i = 0; i < kRoleCount; i++ ) s.seq[i] = -1;
+				s.seq[(int)Role::Idle] = 0;
+				if( hasIE ) s.seq[(int)Role::IdleEmpty] = 1;
+				if( hasSE ) s.seq[(int)Role::ShootEmpty] = 6;
+				const IdleAction a = IdleFor( empty != 0, s );
+				IdleAction e;
+				if( !empty ) e = { IdleKind::Play, Role::Idle };
+				else if( hasIE ) e = { IdleKind::Play, Role::IdleEmpty };
+				else if( hasSE ) e = { IdleKind::Hold, Role::ShootEmpty };
+				else e = { IdleKind::Play, Role::Idle };
+				idleOk = idleOk && a.kind == e.kind && a.role == e.role;
+			}
+	Check( idleOk, "P15p IdleFor: all 8 combinations of (empty, has idle_empty, has shoot_empty): Hold only for empty + no idle_empty + shoot_empty" );
+}
+
+void TestAnimSetResolve( void )
+{
+	{
+		FakeModel m( kAll11, 11 );
+		const AnimSet s = Resolve( m.hdr );
+		bool ok = MissingMask( s ) == 0;
+		for( int i = 0; i < kRoleCount; i++ )
+			ok = ok && s.seq[i] == i && Pick( s, (Role)i ) == i;
+		Check( ok, "P15p Resolve: a model with all 11 names resolves each to its own index, nothing missing" );
+	}
+	{
+		const char *const mixed[] = { "IDLE", "Idle_Empty", "DRAW", "Draw_Initial", "draw_EMPTY", "Shoot", "SHOOT_EMPTY", "Reload", "RELOAD_empty", "HOLSTER", "Holster_Empty" };
+		FakeModel m( mixed, 11 );
+		const AnimSet s = Resolve( m.hdr );
+		Check( MissingMask( s ) == 0 && s.seq[(int)Role::IdleEmpty] == 1 && s.seq[(int)Role::HolsterEmpty] == 10, "P15p Resolve: names are found case-insensitively (IDLE_Empty)" );
+	}
+	{
+		const AnimSet none = Resolve( nullptr );
+		bool ok = MissingMask( none ) == ( 1u << kRoleCount ) - 1;
+		for( int i = 0; i < kRoleCount; i++ )
+			ok = ok && none.seq[i] == -1 && Pick( none, (Role)i ) == -1;
+		Check( ok, "P15p Resolve: a null header resolves nothing (every role -1)" );
+	}
+	{
+		// the pre-P15p installed USP model: idle, shoot1-3, shoot_empty, reload, draw, inspect
+		const char *const old[] = { "idle", "shoot1", "shoot2", "shoot3", "shoot_empty", "reload", "draw", "inspect" };
+		FakeModel m( old, 8 );
+		const AnimSet s = Resolve( m.hdr );
+		Check( s.seq[(int)Role::Shoot] == 1 && s.seq[(int)Role::ShootEmpty] == 4 && Pick( s, Role::Holster ) == -1 && Pick( s, Role::HolsterEmpty ) == -1
+			&& Pick( s, Role::IdleEmpty ) == 0 && Pick( s, Role::DrawInitial ) == 6 && Pick( s, Role::ReloadEmpty ) == 5,
+			"P15p Resolve: the old USP model resolves shoot by the alias shoot1, has no holster (instant switch), falls back for the other _empty roles" );
+		char list[200];
+		MissingLabels( MissingMask( s ), list, sizeof( list ));
+		Check( strstr( list, "idle_empty" ) && strstr( list, "draw_initial" ) && strstr( list, "holster" ) && strstr( list, "reload_empty" ) && !strstr( list, "shoot_empty" ),
+			"P15p MissingLabels names what the old USP model lacks (the AC9 report)" );
+	}
+	{
+		// each fallback row on its own: a model with only the base roles
+		const char *const base[] = { "idle", "draw", "shoot", "reload", "holster" };
+		FakeModel m( base, 5 );
+		const AnimSet s = Resolve( m.hdr );
+		Check( Pick( s, Role::IdleEmpty ) == 0 && Pick( s, Role::DrawInitial ) == 1 && Pick( s, Role::DrawEmpty ) == 1 && Pick( s, Role::ShootEmpty ) == 2
+			&& Pick( s, Role::ReloadEmpty ) == 3 && Pick( s, Role::HolsterEmpty ) == 4, "P15p Pick: every _empty role falls back to its base animation" );
+		char list[200];
+		const int n = MissingLabels( 0, list, sizeof( list ));
+		Check( n == 4 && !strcmp( list, "none" ), "P15p MissingLabels: an empty mask prints none" );
+	}
+}
+
+void TestDrawnFlagPack( void )
+{
+	using namespace tf_trigger;
+	bool ok = true;
+	for( int raw = 0; raw < 64; raw++ )
+		for( int drawn = 0; drawn < 2; drawn++ )
+		{
+			const int packed = PackDrawn( raw, drawn != 0 );
+			int mode, latch, left;
+			UnpackNetState( packed, mode, latch, left );
+			int mode0, latch0, left0;
+			UnpackNetState( raw, mode0, latch0, left0 );
+			ok = ok && DrawnOf( packed ) == ( drawn != 0 ) && ( packed & 63 ) == raw && packed < 128 && mode == mode0 && latch == latch0 && left == left0;
+		}
+	Check( ok, "P15p drawn flag: PackDrawn / DrawnOf round trip for all 64 trigger states x 2, UnpackNetState ignores bit 6, every value fits 7 bits" );
+	Check( PackNetState( 7, 1, 3 ) < 64 && kNetStateBits == 7, "P15p drawn flag: PackNetState keeps its 6 bit output" );
+
+	int len = 0;
+	char *file = (char *)gEngfuncs.COM_LoadFile( "delta.lst", 5, &len );
+	if( !file )
+		gEngfuncs.Con_Printf( "SKIP delta.lst: not loadable from the client\n" );
+	else
+	{
+		bool seven = false;
+		const char *p = strstr( file, "m_iWeaponState" );
+		if( p )
+		{
+			const char *comma = strchr( p, ',' );
+			comma = comma ? strchr( comma + 1, ',' ) : nullptr;
+			seven = comma && atoi( comma + 1 ) == 7;
+		}
+		Check( seven, "P15p drawn flag: delta.lst sends weapon_data_t.m_iWeaponState with 7 bits" );
+		gEngfuncs.COM_FreeFile( file );
+	}
+}
+
+void TestSwitchStateMachine( void )
+{
+	using namespace tf_weapon_switch;
+	const int USP = 16, AK = 28, COLT = 20;
+	auto in = []( bool has, bool can, int active, int req, int pending, float len, How how ) { return RequestIn{ has, can, active, req, pending, len, how }; };
+	Check( OnRequest( in( true, true, USP, AK, 0, 0.43f, How::Instant ) ) == Request::SwitchNow, "P15p OnRequest: an Instant request switches at once" );
+	Check( OnRequest( in( true, true, USP, AK, AK, 0.43f, How::Instant ) ) == Request::SwitchNow, "P15p OnRequest: an Instant request with a holster running switches at once (the caller drops the holster)" );
+	Check( OnRequest( in( true, true, USP, USP, AK, 0.43f, How::Holster ) ) == Request::CancelHolster, "P15p OnRequest: selecting the weapon in hand during a holster cancels it" );
+	Check( OnRequest( in( true, true, USP, AK, AK, 0.43f, How::Holster ) ) == Request::Ignore, "P15p OnRequest: selecting the pending target again changes nothing" );
+	Check( OnRequest( in( true, true, USP, COLT, AK, 0.43f, How::Holster ) ) == Request::Retarget, "P15p OnRequest: another weapon during a holster retargets (the last request wins)" );
+	Check( OnRequest( in( false, true, 0, AK, 0, 0.0f, How::Holster ) ) == Request::SwitchNow, "P15p OnRequest: nothing in hand switches at once" );
+	Check( OnRequest( in( true, true, USP, USP, 0, 0.43f, How::Holster ) ) == Request::Ignore, "P15p OnRequest: the same weapon with no holster running is ignored" );
+	Check( OnRequest( in( true, false, USP, AK, 0, 0.43f, How::Holster ) ) == Request::Ignore, "P15p OnRequest: a weapon that cannot be put away refuses the switch (the Q4 rule)" );
+	Check( OnRequest( in( true, true, USP, AK, 0, 0.0f, How::Holster ) ) == Request::SwitchNow, "P15p OnRequest: a weapon with no holster animation switches at once" );
+	Check( OnRequest( in( true, true, USP, AK, 0, 0.43f, How::Holster ) ) == Request::StartHolster, "P15p OnRequest: a holster length > 0 starts the holster" );
+	Check( CompleteDue( 0, -0.001f ) == false && CompleteDue( 0, 0.2f ) == false && CompleteDue( AK, -0.001f ) == true && CompleteDue( AK, 0.2f ) == false && CompleteDue( AK, 0.0f ) == true,
+		"P15p CompleteDue: a holster is done when a target is pending and the player's next attack has run out" );
+	bool names = true;
+	for( int r = 0; r < 5; r++ )
+		names = names && *RequestName( (Request)r );
+	Check( names && !*RequestName( (Request)9 ), "P15p RequestName: every request has a name" );
+}
+
+// ---- the HK USP on the real context
+void UspItemInfo()
+{
+	State st = State();
+	CHKUSPWeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+	probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_HKUSP] );
+}
+
+struct UspSim
+{
+	State state;
+	std::unique_ptr<CHKUSPWeaponContext> w;
+	float dt = 0.01f;
+	UspSim( int clip, int reserve ) : state()
+	{
+		state.runfuncs = false;
+		state.time = 0.0;
+		state.flags = FL_ONGROUND;
+		state.randomSeed = 4242;
+		w = std::make_unique<CHKUSPWeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w->m_iClip = clip;
+		w->m_iPrimaryAmmoType = 0;
+		state.ammo[0] = reserve;
+	}
+	void Frame( int buttons )
+	{
+		state.buttons = buttons;
+		state.randomSeed += 19;
+		w->TriggerSwitchFrame();
+		if( state.nextAttack <= 0.0f )
+			w->ItemPostFrame();
+		w->m_flNextPrimaryAttack -= dt; if( w->m_flNextPrimaryAttack < -1.0f ) w->m_flNextPrimaryAttack = -1.0f;
+		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
+		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
+		w->m_flShootAnimEnd -= dt; if( w->m_flShootAnimEnd < -0.001f ) w->m_flShootAnimEnd = -0.001f;
+		state.nextAttack -= dt; if( state.nextAttack < -0.001f ) state.nextAttack = -0.001f;
+	}
+	void Run( int frames, int buttons ) { for( int i = 0; i < frames; i++ ) Frame( buttons ); }
+	void Pull() { state.weaponanim = -99; Frame( IN_ATTACK ); Frame( 0 ); }
+	int Seq( const char *label ) { return tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( state.viewmodel ), label ); }
+};
+
+bool UspModelInstalled( void )
+{
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( TF_WEAPON_MODEL( HKUSP_CODE, "v" ), &idx );
+	return idx > 0 && TF_ClientStudioHeader( idx ) != nullptr;
+}
+
+void TestNamedUspSim( void )
+{
+	if( !UspModelInstalled() )
+	{
+		gEngfuncs.Con_Printf( "SKIP TestNamedUspSim: the USP v_ model is not installed (run scripts\\import-dev-assets.bat)\n" );
+		return;
+	}
+	UspItemInfo();
+	char name[220];
+
+	UspSim s( 12, 24 );
+	s.state.weaponanim = -99;
+	Check( s.w->m_fDrawnBefore == 0, "P15p USP: a fresh weapon instance starts with the drawn flag 0" );
+	Check( s.w->Deploy(), "P15p USP: Deploy succeeds" );
+	const int sDI = s.Seq( "draw_initial" ), sD = s.Seq( "draw" ), sDE = s.Seq( "draw_empty" ), sIdle = s.Seq( "idle" ), sIE = s.Seq( "idle_empty" );
+	const int sShoot = s.Seq( "shoot" ), sSE = s.Seq( "shoot_empty" ), sRel = s.Seq( "reload" ), sREmpty = s.Seq( "reload_empty" ), sH = s.Seq( "holster" ), sHE = s.Seq( "holster_empty" );
+	sprintf_s( name, sizeof( name ), "P15p USP: the first draw plays draw_initial (seq %d, got %d), next attack %.4f is its length, the drawn flag is set", sDI, s.state.weaponanim, s.state.nextAttack );
+	Check( s.state.weaponanim == sDI && Near( s.state.nextAttack, tf_shoot_anim::SequenceLength( TF_ClientStudioHeader( s.state.viewmodel ), sDI )) && s.w->m_fDrawnBefore == 1, name );
+	s.state.weaponanim = -99;
+	s.Run( 200, 0 );
+	Check( s.state.weaponanim == sIdle, "P15p USP: after the draw the idle plays" );
+
+	s.state.weaponanim = -99;
+	s.w->Deploy();
+	sprintf_s( name, sizeof( name ), "P15p USP: a later draw plays draw (seq %d, got %d), %.4f s", sD, s.state.weaponanim, s.state.nextAttack );
+	Check( s.state.weaponanim == sD && Near( s.state.nextAttack, 0.5667 ), name );
+	s.Run( 100, 0 );
+
+	// 12 pulls: 11 x shoot then shoot_empty
+	int shootOk = 0;
+	for( int i = 0; i < 11; i++ )
+	{
+		s.Pull();
+		if( s.state.weaponanim == sShoot ) shootOk++;
+		s.Run( 45, 0 );
+	}
+	Check( shootOk == 11 && s.w->m_iClip == 1, "P15p USP: eleven pulls play shoot (the one animation, no random pick)" );
+	s.Pull();
+	sprintf_s( name, sizeof( name ), "P15p USP: the last round plays shoot_empty (seq %d, got %d), clip %d", sSE, s.state.weaponanim, s.w->m_iClip );
+	Check( s.state.weaponanim == sSE && s.w->m_iClip == 0 && !s.w->HoldsLastShotPose(), name );
+	s.state.weaponanim = -99;
+	s.Run( 60, 0 );
+	sprintf_s( name, sizeof( name ), "P15p USP: after shoot_empty the idle_empty plays (seq %d, got %d), no held frame", sIE, s.state.weaponanim );
+	Check( s.state.weaponanim == sIE, name );
+
+	// reload from empty
+	s.state.weaponanim = -99;
+	s.Frame( IN_RELOAD );
+	sprintf_s( name, sizeof( name ), "P15p USP: a reload from empty plays reload_empty (seq %d, got %d), %.4f s", sREmpty, s.state.weaponanim, s.state.nextAttack );
+	Check( s.state.weaponanim == sREmpty && Near( s.state.nextAttack, 2.6667, 0.02 ), name );
+	s.Run( 280, 0 );
+	sprintf_s( name, sizeof( name ), "P15p USP: the empty reload fills the magazine to 12 after 2.667 s (clip %d), then the idle shows (anim %d)", s.w->m_iClip, s.state.weaponanim );
+	Check( s.w->m_iClip == 12 && s.state.weaponanim == sIdle, name );
+
+	// reload with rounds left
+	UspSim r( 5, 24 );
+	r.w->Deploy();
+	r.Run( 200, 0 );
+	r.state.weaponanim = -99;
+	r.Frame( IN_RELOAD );
+	sprintf_s( name, sizeof( name ), "P15p USP: a reload with 5 rounds plays reload (seq %d, got %d), %.4f s", sRel, r.state.weaponanim, r.state.nextAttack );
+	Check( r.state.weaponanim == sRel && Near( r.state.nextAttack, 1.875, 0.02 ), name );
+	r.Run( 200, 0 );
+	Check( r.w->m_iClip == 13, "P15p USP: a reload with rounds left fills 12 + 1 (the chambered round) after 1.875 s" );
+
+	// empty draws
+	UspSim e( 0, 0 );
+	e.w->Deploy();
+	Check( e.state.weaponanim == sDE && e.w->m_fDrawnBefore == 1, "P15p USP: the first draw of an empty USP plays draw_empty, not draw_initial" );
+	e.w->m_fDrawnBefore = 0;
+	e.state.weaponanim = -99;
+	e.w->Deploy();
+	Check( e.state.weaponanim == sDE, "P15p USP: a fresh empty USP (flag 0) draws draw_empty" );
+	e.w->Holster();
+	e.state.weaponanim = -99;
+	e.w->Deploy();
+	Check( e.w->m_fDrawnBefore == 1 && e.state.weaponanim == sDE, "P15p USP: Holster does not clear the drawn flag" );
+	UspSim n( 12, 0 );
+	n.w->Deploy();
+	Check( n.state.weaponanim == sDI, "P15p USP: a fresh instance plays draw_initial" );
+	n.w->Holster();
+	n.state.weaponanim = -99;
+	n.w->Deploy();
+	Check( n.state.weaponanim == sD, "P15p USP: after a drop and pick-up (same instance, flag kept 1) the draw is draw, not draw_initial" );
+
+	// holster
+	UspSim h( 12, 24 );
+	h.w->Deploy();
+	h.Run( 200, 0 );
+	sprintf_s( name, sizeof( name ), "P15p USP: HolsterLength is the model's 0.4333 s (%.4f)", h.w->HolsterLength() );
+	Check( Near( h.w->HolsterLength(), 0.4333 ), name );
+	h.w->m_fInReload = 1;
+	h.w->m_fReloadQueued = 1;
+	h.state.weaponanim = -99;
+	Check( h.w->StartHolster() && h.state.weaponanim == sH && h.w->m_fInReload == 0 && h.w->m_fReloadQueued == 0,
+		"P15p USP: StartHolster plays holster and cancels a running and a queued reload" );
+	UspSim he( 0, 24 );
+	he.w->Deploy();
+	he.Run( 200, 0 );
+	he.state.weaponanim = -99;
+	Check( Near( he.w->HolsterLength(), 0.4333 ) && he.w->StartHolster() && he.state.weaponanim == sHE, "P15p USP: an empty USP holsters with holster_empty" );
+}
+
+void TestNamedUspFallback( void )
+{
+	if( !UspModelInstalled() )
+	{
+		gEngfuncs.Con_Printf( "SKIP TestNamedUspFallback: the USP v_ model is not installed\n" );
+		return;
+	}
+	UspItemInfo();
+	UspSim s( 12, 24 );
+	s.w->Deploy();
+	s.Run( 200, 0 );
+	s.state.viewmodel = 0;	// the model can no longer be read
+	Check( Near( s.w->NamedAnimLength( Role::Draw ), HKUSP_DEPLOY_DELAY ) && Near( s.w->NamedAnimLength( Role::Reload ), HKUSP_RELOAD_TIME )
+		&& Near( s.w->NamedAnimLength( Role::Shoot ), HKUSP_SHOOT_ANIM_TIME ), "P15p USP fallback: an unreadable model uses the constants (draw 0.75, reload 2.7, shoot 0.3667)" );
+	Check( s.w->HolsterLength() == 0.0f && !s.w->StartHolster(), "P15p USP fallback: an unreadable model has no holster, the switch is instant" );
+	s.Pull();
+	s.Run( 100, 0 );
+	Check( s.w->m_iClip == 11, "P15p USP fallback: a shot without a readable model still fires and does not crash" );
+	s.Frame( IN_RELOAD );
+	Check( Near( s.state.nextAttack, HKUSP_RELOAD_TIME, 0.02 ), "P15p USP fallback: the reload takes today's 2.7 s" );
+}
+
+void TestMigratedModelsComplete( void )
+{
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		if( !e.namedAnims )
+			continue;
+		char path[128];
+		sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
+		int idx = 0;
+		gEngfuncs.CL_LoadModel( path, &idx );
+		const studiohdr_t *hdr = TF_ClientStudioHeader( idx );
+		if( !hdr )
+		{
+			gEngfuncs.Con_Printf( "SKIP TestMigratedModelsComplete: %s v_ model not installed\n", e.code );
+			continue;
+		}
+		uint32_t mask = 0;
+		for( int r = 0; r < kRoleCount; r++ )
+			if( tf_shoot_anim::FindSequenceByLabel( hdr, RoleLabel( (Role)r )) < 0 )
+				mask |= 1u << r;
+		char list[200], name[300];
+		MissingLabels( mask, list, sizeof( list ));
+		sprintf_s( name, sizeof( name ), "P15p migrated model: %s v_ model has all 11 animations (missing: %s)", e.code, list );
+		Check( mask == 0, name );
+	}
+}
+
+void TestNonMigratedUnchanged( void )
+{
+	bool onlyUsp = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		onlyUsp = onlyUsp && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP ));
+	}
+	Check( onlyUsp, "P15p registry: only the HK USP runs on the named set; the other 14 weapons keep their index lists" );
+
+	State st = State();
+	CColtPythonWeaponContext colt( std::make_unique<CClientWeaponLayerImpl>( st ));
+	CGlock17WeaponContext glock( std::make_unique<CClientWeaponLayerImpl>( st ));
+	CAK47WeaponContext ak( std::make_unique<CClientWeaponLayerImpl>( st ));
+	Check( !colt.UsesNamedAnims() && colt.HolsterLength() == 0.0f && !glock.UsesNamedAnims() && glock.HolsterLength() == 0.0f && !ak.UsesNamedAnims() && ak.HolsterLength() == 0.0f
+		&& !colt.StartHolster(), "P15p non-migrated weapons (Colt, Glock, AK-47): no named set, no holster wait, StartHolster refuses (instant switch as today)" );
+}
+
+// ---- the real client prediction through a holster switch
+void TestPredictedHolsterReal( void )
+{
+	if( !UspModelInstalled() )
+	{
+		gEngfuncs.Con_Printf( "SKIP TestPredictedHolsterReal: the USP v_ model is not installed\n" );
+		return;
+	}
+	UspItemInfo();
+	static local_state_t from, to;
+	static usercmd_t cmd;
+	CWeaponPredictingContext ctx;
+	int uspIdx = 0;
+	gEngfuncs.CL_LoadModel( TF_WEAPON_MODEL( HKUSP_CODE, "v" ), &uspIdx );
+	const studiohdr_t *hdr = TF_ClientStudioHeader( uspIdx );
+	auto seqOf = [&]( const char *l ) { return tf_shoot_anim::FindSequenceByLabel( hdr, l ); };
+
+	auto reset = [&]( int clip )
+	{
+		memset( &from, 0, sizeof( from ));
+		memset( &to, 0, sizeof( to ));
+		from.client.m_iId = WEAPON_HKUSP;
+		from.client.viewmodel = uspIdx;
+		from.client.health = 100;
+		from.client.vuser4.x = 0;
+		from.client.vuser4.y = 24;
+		from.weapondata[WEAPON_HKUSP].m_iId = WEAPON_HKUSP;
+		from.weapondata[WEAPON_HKUSP].m_iClip = clip;
+		from.weapondata[WEAPON_HKUSP].m_iWeaponState = PackDrawn( tf_trigger::PackNetState( tf_trigger::kSemi, 0, 0 ), true );
+		from.weapondata[WEAPON_AK47].m_iId = WEAPON_AK47;
+		from.weapondata[WEAPON_AK47].m_iClip = 30;
+		from.weapondata[WEAPON_AK47].m_iWeaponState = tf_trigger::PackNetState( tf_trigger::kFullAuto, 0, 0 );
+		from.weapondata[WEAPON_COLTPYTHON].m_iId = WEAPON_COLTPYTHON;
+		from.weapondata[WEAPON_COLTPYTHON].m_iClip = 6;
+		from.weapondata[WEAPON_COLTPYTHON].m_iWeaponState = tf_trigger::PackNetState( tf_trigger::kSemi, 0, 0 );
+	};
+	double t = 0.0;
+	auto step = [&]( int select, int buttons )
+	{
+		memcpy( &to, &from, sizeof( to ));
+		memset( &cmd, 0, sizeof( cmd ));
+		cmd.msec = 10;
+		cmd.weaponselect = select;
+		cmd.buttons = buttons;
+		t += 0.01;
+		ctx.PostThink( &from, &to, &cmd, false, t, 1234 + (uint32_t)( t * 1000 ));
+		memcpy( &from, &to, sizeof( from ));
+	};
+	auto pending = [&]() { return (int)to.client.vuser3.x; };
+	char name[220];
+
+	// the owner starts a switch USP -> AK-47
+	reset( 12 );
+	step( 0, 0 );
+	step( WEAPON_AK47, 0 );
+	sprintf_s( name, sizeof( name ), "P15p prediction: selecting the AK-47 starts the USP holster (anim %d = holster %d, pending %d, hand %d, next attack %.3f)", to.client.weaponanim, seqOf( "holster" ), pending(), to.client.m_iId, to.client.m_flNextAttack );
+	Check( to.client.weaponanim == seqOf( "holster" ) && pending() == WEAPON_AK47 && to.client.m_iId == WEAPON_HKUSP && Near( to.client.m_flNextAttack, 0.4233, 0.005 ), name );
+	int cmds = 0, shots = 0;
+	while( pending() && cmds < 100 )
+	{
+		const int clipBefore = from.weapondata[WEAPON_HKUSP].m_iClip;
+		step( 0, IN_ATTACK );	// fire held through the holster
+		shots += clipBefore != from.weapondata[WEAPON_HKUSP].m_iClip;
+		cmds++;
+	}
+	sprintf_s( name, sizeof( name ), "P15p prediction: the holster ends after %d commands (about 43), the AK-47 is in hand (id %d), the USP fired %d times", cmds, to.client.m_iId, shots );
+	Check( cmds >= 40 && cmds <= 46 && to.client.m_iId == WEAPON_AK47 && shots == 0 && from.weapondata[WEAPON_HKUSP].m_iClip == 12, name );
+
+	// the same with an empty USP: holster_empty
+	reset( 0 );
+	step( 0, 0 );
+	step( WEAPON_AK47, 0 );
+	Check( to.client.weaponanim == seqOf( "holster_empty" ) && pending() == WEAPON_AK47, "P15p prediction: an empty USP holsters with holster_empty" );
+
+	// a second request during the holster: the last one wins
+	reset( 12 );
+	step( 0, 0 );
+	step( WEAPON_AK47, 0 );
+	step( WEAPON_COLTPYTHON, 0 );
+	Check( pending() == WEAPON_COLTPYTHON && to.client.m_iId == WEAPON_HKUSP, "P15p prediction: a second request during the holster replaces the target (the last request wins)" );
+	step( WEAPON_COLTPYTHON, 0 );
+	Check( pending() == WEAPON_COLTPYTHON, "P15p prediction: asking for the pending target again changes nothing" );
+
+	// selecting the USP again cancels and plays draw
+	step( WEAPON_HKUSP, 0 );
+	sprintf_s( name, sizeof( name ), "P15p prediction: selecting the USP during its holster cancels the switch and plays draw (anim %d = %d, pending %d, next attack %.3f)", to.client.weaponanim, seqOf( "draw" ), pending(), to.client.m_flNextAttack );
+	Check( pending() == 0 && to.client.m_iId == WEAPON_HKUSP && to.client.weaponanim == seqOf( "draw" ) && Near( to.client.m_flNextAttack, 0.5567, 0.01 ), name );
+
+	// a weapon with no holster animation switches at once (AK-47 -> USP)
+	reset( 12 );
+	from.client.m_iId = WEAPON_AK47;
+	from.client.viewmodel = 0;
+	step( 0, 0 );
+	step( WEAPON_HKUSP, 0 );
+	Check( pending() == 0 && to.client.m_iId == WEAPON_HKUSP, "P15p prediction: switching away from a weapon without a holster animation is instant (AK-47 -> USP)" );
+}
+
+void WeaponAnimSelfTest_f( void )
+{
+	g_passed = g_failed = 0;
+	TestAnimRoles();
+	TestAnimSetResolve();
+	TestDrawnFlagPack();
+	TestSwitchStateMachine();
+	TestNamedUspSim();
+	TestNamedUspFallback();
+	TestMigratedModelsComplete();
+	TestNonMigratedUnchanged();
+	TestPredictedHolsterReal();
+	gEngfuncs.Con_Printf( "tf_weapon_anim_selftest: %d passed, %d failed\n", g_passed, g_failed );
+}
+}
+
+void TF_WeaponAnim_RegisterSelfTest( void )
+{
+	gEngfuncs.pfnAddCommand( "tf_weapon_anim_selftest", WeaponAnimSelfTest_f );
+}
+
+#endif // TF_DEV_TESTS

@@ -144,6 +144,8 @@ void CBaseWeaponContext::ItemPostFrame()
 		m_pLayer->SetPlayerAmmo( m_iPrimaryAmmoType,  m_pLayer->GetPlayerAmmo(m_iPrimaryAmmoType) - j );
 
 		m_fInReload = FALSE;
+		if( UsesNamedAnims())
+			m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase(UsePredicting());	// P15p: the idle pose (idle, now that the magazine is full) shows at once
 	}
 
 	if (!m_pLayer->CheckPlayerButtonFlag(IN_ATTACK))
@@ -366,10 +368,28 @@ bool CBaseWeaponContext :: DefaultDeploy( char *szViewModel, char *szWeaponModel
 	strcpy( player->m_szAnimExtention, szAnimExt );
 #endif
 	m_pLayer->SetPlayerViewmodel(szViewModel);
-	SendWeaponAnim( iAnim, body );
+	float drawLen = 0.5f;
+	float idleDue = 1.0f;
+	if( iAnim == tf_weapon_anim::kFromSet )
+	{
+		// P15p: the role comes from the set (draw_initial the first time a player has the weapon, draw_empty when empty, else draw);
+		// the wait before the drawn weapon can fire is the animation's length
+		const tf_weapon_anim::Role role = tf_weapon_anim::DrawRole( IsAnimEmpty(), m_fDrawnBefore != 0 );
+		int seq = -1;
+		bool fromModel = false;
+		drawLen = NamedAnimLength( role, &seq, &fromModel );
+		idleDue = drawLen;
+		SendWeaponAnim( seq >= 0 ? seq : 0, body );
+		m_fDrawnBefore = 1;
+		char line[160];
+		sprintf_s( line, sizeof( line ), "TFWANIM draw w=%s role=%s seq=%d len=%.4f src=%s", WeaponLogName(), tf_weapon_anim::RoleLabel( role ), seq, drawLen, fromModel ? "model" : "fallback" );
+		NamedLog( line );
+	}
+	else
+		SendWeaponAnim( iAnim, body );
 
-	m_pLayer->SetPlayerNextAttackTime(m_pLayer->GetWeaponTimeBase(UsePredicting()) + 0.5);
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase(UsePredicting()) + 1.0;
+	m_pLayer->SetPlayerNextAttackTime(m_pLayer->GetWeaponTimeBase(UsePredicting()) + drawLen);
+	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase(UsePredicting()) + idleDue;
 	m_flLastFireTime = 0.0f;
 	EndBurst( "deploy" );			// P12o
 	m_fSwitchLatched = 0;
@@ -427,6 +447,23 @@ BOOL CBaseWeaponContext :: DefaultReload( int iClipSize, int iAnim, float fDelay
 		tf_reload::ReloadTarget( iClipSize, m_fCanChamberRound, m_iClip ), tf_reload::RoundsToLoad( iClipSize, m_fCanChamberRound, m_iClip, reserve ));
 #endif
 
+	bool idleAtEnd = false;
+	if( iAnim == tf_weapon_anim::kFromSet )
+	{
+		// P15p: reload, or reload_empty when the magazine is empty; the reload takes the animation's length (fDelay is the fallback)
+		const tf_weapon_anim::Role role = tf_weapon_anim::ReloadRole( m_iClip <= 0 );
+		int seq = -1;
+		bool fromModel = false;
+		const float len = NamedAnimLength( role, &seq, &fromModel );
+		if( fromModel )
+			fDelay = len;
+		iAnim = seq >= 0 ? seq : 0;
+		idleAtEnd = true;
+		char line[160];
+		sprintf_s( line, sizeof( line ), "TFWANIM reload w=%s role=%s seq=%d len=%.4f src=%s", WeaponLogName(), tf_weapon_anim::RoleLabel( role ), seq, fDelay, fromModel ? "model" : "fallback" );
+		NamedLog( line );
+	}
+
 	m_pLayer->SetPlayerNextAttackTime(m_pLayer->GetWeaponTimeBase(UsePredicting()) + fDelay);
 
 	//!!UNDONE -- reload sound goes here !!!
@@ -437,7 +474,7 @@ BOOL CBaseWeaponContext :: DefaultReload( int iClipSize, int iAnim, float fDelay
 	m_fInReload = TRUE;
 	ResetAccuracy( "reload" );
 
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase(UsePredicting()) + 3;
+	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase(UsePredicting()) + ( idleAtEnd ? fDelay : 3 );
 	return TRUE;
 }
 
@@ -708,6 +745,11 @@ void CBaseWeaponContext::SendShootAnim( int iAnim, int body )
 
 	bool fromModel = false;
 	const float len = ShootAnimLength( iAnim, &fromModel );
+	FinishShootAnim( iAnim, len, fromModel );
+}
+
+void CBaseWeaponContext::FinishShootAnim( int iAnim, float len, bool fromModel )
+{
 	m_flShootAnimEnd = m_pLayer->GetWeaponTimeBase( UsePredicting() ) + len;
 
 	char line[160];
@@ -962,4 +1004,137 @@ void CBaseWeaponContext::ResetAccuracy( const char *reason, bool notify )
 	if( notify )
 		SendAccuracyMessage( m_pLayer->GetWeaponEntity()->m_pPlayer, m_iId, m_accuracy, 0.0f );
 #endif
+}
+
+//=========================================================
+// Tactical Force P15p: the named 11-animation set (tf_weapon_anim.h), shared by the server and the predicting client
+//=========================================================
+bool CBaseWeaponContext::UsesNamedAnims() const
+{
+	const tf_weapon_registry::WeaponEntry *row = tf_weapon_registry::FindById( m_iId );
+	return row && row->namedAnims;
+}
+
+bool CBaseWeaponContext::IsAnimEmpty() const
+{
+	if( m_iId < 0 || m_iId >= MAX_WEAPONS || ItemInfoArray[ m_iId ].iMaxClip == WEAPON_NOCLIP )
+		return false;
+	return m_iClip <= 0;
+}
+
+void CBaseWeaponContext::NamedLog( const char *line )
+{
+#ifdef CLIENT_DLL
+	if( m_pLayer->ShouldRunFuncs() )
+		gEngfuncs.Con_DPrintf( "%s side=client t=%.3f\n", line, m_pLayer->GetTime() );
+#else
+	ALERT( at_aiconsole, "%s side=server p=%d\n", line, m_pLayer->GetWeaponEntity()->m_pPlayer->entindex() );
+#endif
+}
+
+const tf_weapon_anim::AnimSet &CBaseWeaponContext::NamedAnims()
+{
+	const studiohdr_t *hdr = m_pLayer->GetViewModelHeader();
+	if( !m_animSetValid || hdr != m_animSetHdr )
+	{
+		m_animSet = tf_weapon_anim::Resolve( hdr );
+		m_animSetHdr = hdr;
+		m_animSetValid = true;
+		char missing[160], line[220];
+		tf_weapon_anim::MissingLabels( tf_weapon_anim::MissingMask( m_animSet ), missing, sizeof( missing ));
+		sprintf_s( line, sizeof( line ), "TFWANIM set w=%s model=%s missing=%s", WeaponLogName(), hdr ? "read" : "unknown", hdr ? missing : "all" );
+		NamedLog( line );
+	}
+	return m_animSet;
+}
+
+int CBaseWeaponContext::NamedAnim( tf_weapon_anim::Role r )
+{
+	return tf_weapon_anim::Pick( NamedAnims(), r );
+}
+
+float CBaseWeaponContext::NamedAnimLength( tf_weapon_anim::Role r, int *seqOut, bool *fromModel )
+{
+	const int seq = NamedAnim( r );
+	if( seqOut )
+		*seqOut = seq;
+	const float len = seq >= 0 ? m_pLayer->GetViewModelSequenceLength( seq ) : -1.0f;
+	if( fromModel )
+		*fromModel = len >= 0.0f;
+	return len >= 0.0f ? len : FallbackAnimLength( r );
+}
+
+int CBaseWeaponContext::SendNamedShootAnim( bool lastRound )
+{
+	const tf_weapon_anim::Role role = tf_weapon_anim::ShootRole( lastRound );
+	int seq = -1;
+	bool fromModel = false;
+	const float len = NamedAnimLength( role, &seq, &fromModel );
+	SendWeaponAnim( seq >= 0 ? seq : 0 );
+	FinishShootAnim( seq, len, fromModel );
+	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting() ) + len;	// the idle ( idle_empty after the last round ) follows the shot animation at once
+
+	char line[160];
+	sprintf_s( line, sizeof( line ), "TFWANIM shoot w=%s role=%s seq=%d len=%.4f src=%s", WeaponLogName(), tf_weapon_anim::RoleLabel( role ), seq, len, fromModel ? "model" : "fallback" );
+	NamedLog( line );
+	return seq;
+}
+
+void CBaseWeaponContext::NamedWeaponIdle()
+{
+	if( m_fInReload || m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting() ))
+		return;
+
+	const bool empty = IsAnimEmpty();
+	const tf_weapon_anim::IdleAction action = tf_weapon_anim::IdleFor( empty, NamedAnims() );
+	if( action.kind == tf_weapon_anim::IdleKind::Hold )
+		return;	// no idle_empty in the model: the last-shot frame stays (P14i)
+
+	const int seq = NamedAnim( action.role );
+	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting() ) + 60.0f;
+	if( seq < 0 )
+		return;
+	SendWeaponAnim( seq );
+	char line[160];
+	sprintf_s( line, sizeof( line ), "TFWANIM idle w=%s role=%s seq=%d len=0.0000 src=model", WeaponLogName(), tf_weapon_anim::RoleLabel( action.role ), seq );
+	NamedLog( line );
+}
+
+float CBaseWeaponContext::HolsterLength()
+{
+	if( !UsesNamedAnims() )
+		return 0.0f;
+	const tf_weapon_anim::Role role = tf_weapon_anim::HolsterRole( IsAnimEmpty() );
+	if( NamedAnim( role ) < 0 )
+		return 0.0f;	// the model has no holster animation: switch at once (Q1)
+	const float len = NamedAnimLength( role );
+	return len > 0.0f ? len : 0.0f;
+}
+
+bool CBaseWeaponContext::StartHolster()
+{
+	const float len = HolsterLength();
+	if( len <= 0.0f )
+		return false;
+
+	const tf_weapon_anim::Role role = tf_weapon_anim::HolsterRole( IsAnimEmpty() );
+	int seq = -1;
+	bool fromModel = false;
+	NamedAnimLength( role, &seq, &fromModel );
+
+	EndBurst( "holster" );
+	CancelQueuedReload( "holster" );
+	m_flShootAnimEnd = -0.001f;
+	if( m_fInReload )
+	{
+		m_fInReload = FALSE;			// a reload in progress is cancelled when the holster starts (as an instant switch does)
+		EndReloadPose( "holster" );
+	}
+	SendWeaponAnim( seq );
+	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting() ) + len + 60.0f;	// nothing idles during the holster
+
+	char line[160];
+	sprintf_s( line, sizeof( line ), "TFWANIM holster w=%s role=%s seq=%d len=%.4f src=%s", WeaponLogName(), tf_weapon_anim::RoleLabel( role ), seq, len, fromModel ? "model" : "fallback" );
+	NamedLog( line );
+	return true;
 }

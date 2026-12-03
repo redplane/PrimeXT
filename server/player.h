@@ -22,6 +22,7 @@
 #include "tf_teams.h"
 #include "tf_bomb_rules.h"
 #include "weapons/tf_empty_weapon.h"
+#include "weapons/tf_weapon_switch.h"
 
 
 #define PLAYER_FATAL_FALL_SPEED	1024	// approx 60 feet
@@ -197,6 +198,13 @@ public:
 	CBasePlayerItem	*m_pActiveItem;
 	CBasePlayerItem	*m_pClientActiveItem;  // client version of the active item
 	CBasePlayerItem	*m_pLastItem;
+	// P15p: a switch away from a weapon with a holster animation waits for it; the target is kept here, the wait is m_flNextAttack
+	CBasePlayerItem	*m_pTfPendingItem = NULL;		// saved; NULL = no holster running
+	int TF_PendingSwitchId();				// the pending target's weapon id, 0 = none (clientdata_t.vuser3.x)
+	void TF_StartPendingSwitch( CBasePlayerItem *target, float holsterLen );
+	void TF_CompletePendingSwitch();			// the wait is over: holster the weapon in hand, deploy the target
+	void TF_CancelPendingSwitch( const char *why, bool redeploy );	// no holster is running any more; redeploy = the weapon in hand plays its draw again
+	float TF_HolsterLengthOf( CBasePlayerItem *item );	// 0 = no holster animation (instant)
 
 	// don't save restore this
 	EHANDLE		m_hKeyCatchers[MAX_KEYCATCHERS];
@@ -330,7 +338,7 @@ public:
 	void SelectPrevItem( int iItem );
 	void SelectNextItem( int iItem );
 	void SelectLastItem(void);
-	void SelectItem(const char *pstr);
+	void SelectItem(const char *pstr, tf_weapon_switch::How how = tf_weapon_switch::How::Holster);	// P15p: Holster = a player's own switch (plays the holster first); Instant = a system selection (give, loadout, tests)
 	void ItemPreFrame( void );
 	void ItemPostFrame( void );
 	void GiveNamedItem( const char *szName );

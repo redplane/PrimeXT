@@ -33,6 +33,7 @@ struct WeaponEntry
 	float weightKg;			// P14c: <W>_WEIGHT_KG, the loaded weight; the speed penalty is tf_speed::PenaltyFromWeight( weightKg ) (players and NPCs)
 	int lastShotAnim;		// P14i: <W>_LAST_SHOT_ANIM, the v_ model's last-shot sequence, -1 = none
 	const char *holdExt;		// P14w: <W>_HOLD_EXT, the third-person extension the weapon's Deploy passes (never null); the NPC hold reads it
+	bool namedAnims = false;	// P15p: <W>_NAMED_ANIMS, the weapon runs on the named 11-animation set (tf_weapon_anim.h); a row omits it = false
 };
 
 const WeaponEntry *FindByCode( const char *code );		// case-insensitive; nullptr or "" -> nullptr

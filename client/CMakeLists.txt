@@ -51,6 +51,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_corpse_selftest.cpp"
 	"tf_npc_selftest.cpp"
 	"tf_trigger_selftest.cpp"
+	"tf_weapon_anim_selftest.cpp"
 	"tf_player_anim_selftest.cpp"
 	"tf_mode_selftest.cpp"
 	"hud_round_clock.cpp"

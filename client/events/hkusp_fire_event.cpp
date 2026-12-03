@@ -31,11 +31,11 @@ void CHKUSPFireEvent::Execute()
 
 	matrix3x3 cameraMatrix(GetAngles());
 	Vector up = cameraMatrix.GetUp();
-	// matrix3x3::GetRight() is the Quake +Y axis = the shooter's left; the shell goes to the true right (TF P11g)
+	// matrix3x3::GetRight() is the Quake +Y axis = the shooter's left; the shell goes to the true right (TF P11g; P15p: the offsets are in hk_usp.h)
 	Vector right = -cameraMatrix.GetRight();
 	Vector forward = cameraMatrix.GetForward();
 	Vector shellVelocity = GetVelocity() + right * gEngfuncs.pfnRandomFloat(50, 70) + up * gEngfuncs.pfnRandomFloat(100, 150) + forward * 25.0f;
-	Vector shellOrigin = GetOrigin() + up * -12.0f + forward * 20.0f + right * 4.0f;
+	Vector shellOrigin = GetOrigin() + up * HKUSP_SHELL_UP + forward * HKUSP_SHELL_FORWARD + right * HKUSP_SHELL_RIGHT;
 
 	EjectShell(shellOrigin, GetAngles(), shellVelocity, "models/shell.mdl", TE_BOUNCE_SHELL);	// P11h: skipped when the weapon ejects no shells
 	GameEventUtils::FireBullet(m_arguments->entindex, IsEventLocal(), cameraMatrix, GetOrigin(), GetShootDirection(cameraMatrix), 1);

@@ -40,6 +40,8 @@ struct LocalAccuracySample
 	unsigned shotCounter;		// counted local shots of this weapon (predicted samples only; P10b shot detection)
 };
 
+void TF_NoteServerPendingSwitch( int id );	// P15p: from HUD_TxferLocalOverrides (clientdata vuser3.x)
+int TF_PendingWeaponSwitch( void );	// P15p: the weapon id the player is switching to during a holster (0 = none), for the HUD slot keys
 bool GetLocalAccuracySample( LocalAccuracySample &out );
 float LocalNextSpread( const LocalAccuracySample &s, double now );	// ages the state by (now - sampleTime), then NextSpread
 void TF_NoteViewMovement( const float *simvel, int onground );	// from V_CalcRefdef, used by the cl_lw 0 fallback
@@ -62,6 +64,7 @@ public:
 		int32_t weaponanim;
 		int32_t activeWeaponanim;
 		int32_t viewmodel;
+		int32_t pendingSwitch;		// P15p: the weapon id being switched to during a holster, 0 = none (clientdata_t.vuser3.x)
 		Vector punchAngle;
 		Vector viewAngles;
 		Vector viewOffset;
@@ -99,6 +102,7 @@ private:
 	void WriteWeaponSpecificData(CBaseWeaponContext *weapon, local_state_t *to);
 	void HandlePlayerSpawnDeath(local_state_t *to, CBaseWeaponContext *weapon);
 	void HandleWeaponSwitch(const local_state_t *from, local_state_t *to, const usercmd_t *cmd, CBaseWeaponContext *weapon);
+	bool CompletePendingSwitch(const local_state_t *from, local_state_t *to, CBaseWeaponContext *&weapon);	// P15p: the holster wait is over (as CBasePlayer::TF_CompletePendingSwitch)
 	void CaptureAccuracySample(const local_state_t *to, const usercmd_t *cmd, bool playerAlive);
 	CBaseWeaponContext* GetWeaponContext(uint32_t weaponID);
 

@@ -24,6 +24,7 @@ GNU General Public License for more details.
 #include "weapons/tf_shells.h"
 #include "weapons/tf_trigger_mode.h"
 #include "weapons/tf_reload_gate.h"
+#include "weapons/tf_weapon_anim.h"
 #include <memory>
 #include <stdint.h>
 
@@ -158,11 +159,26 @@ public:
 	// P14i: the last-shot rule. The registry row names the v_ model's last-shot sequence (-1 = none: the normal shoot animation plays)
 	int LastShotAnim() const;		// the registry row of m_iId, else -1
 	bool PlaysLastShotAnim() const { return m_iClip == 0 && LastShotAnim() >= 0; }	// call after the round was taken from the magazine
-	bool HoldsLastShotPose() const { return m_iClip == 0 && LastShotAnim() >= 0; }	// WeaponIdle returns: the last frame stays until reload or switch
+	bool HoldsLastShotPose() const { return !UsesNamedAnims() && m_iClip == 0 && LastShotAnim() >= 0; }	// WeaponIdle returns: the last frame stays until reload or switch (P15p: not for a named weapon, idle_empty replaces it)
 	void CancelQueuedReload( const char *reason );	// clears the queue (logs "cancel" when one was set)
 	const char *WeaponLogName() const;		// the registry code for the id, else "id<N>"
 	void ReloadQLog( const char *what, const char *detail = "" );	// a TFRELOADQ line (developer 2)
 	int m_fEmptyHoldLogged = 0;			// P15k: TFEMPTY hold was logged for this empty spell (not saved, not networked)
+
+	// Tactical Force P15p: the named 11-animation set (tf_weapon_anim.h). A weapon whose registry row has namedAnims finds its view-model
+	// animations by name and plays the _empty variants; every other weapon keeps its index lists and its instant switch-away.
+	int m_fDrawnBefore = 0;				// the weapon was drawn since a player got it (saved; weapon_data_t.m_iWeaponState bit 6; cleared by CBasePlayerWeapon::AddToPlayer)
+	bool UsesNamedAnims() const;			// the registry row of m_iId has namedAnims
+	bool IsAnimEmpty() const;			// a magazine weapon with m_iClip <= 0 (reserve ammo does not matter; the USP chambered round is inside m_iClip)
+	const tf_weapon_anim::AnimSet &NamedAnims();	// resolved from the current view model, cached by its header
+	int NamedAnim( tf_weapon_anim::Role r );	// Pick on NamedAnims(): the role, else its fallback, else -1
+	float NamedAnimLength( tf_weapon_anim::Role r, int *seqOut = nullptr, bool *fromModel = nullptr );	// the model length of the picked sequence, else FallbackAnimLength( r )
+	virtual float FallbackAnimLength( tf_weapon_anim::Role r ) const { return 0.0f; }	// used when the model cannot be read
+	int SendNamedShootAnim( bool lastRound );	// returns the sequence sent	// the shoot (or shoot_empty) animation + the P12i reload block; the idle is due when it ends
+	void NamedWeaponIdle();				// idle / idle_empty when the idle is due (a Hold keeps the last-shot frame)
+	float HolsterLength();				// 0 = instant switch (not a named weapon, or the model has no holster animation)
+	bool StartHolster();				// plays holster / holster_empty, ends a burst, cancels a reload; false = no holster (switch at once)
+	void NamedLog( const char *line );		// a TFWANIM line with side= (and p= on the server)
 
 	// Tactical Force P10a: accuracy model (shared by client prediction and server)
 	const tf_accuracy::Profile *AccuracyProfile() const;
@@ -222,8 +238,12 @@ protected:
 	const tf_trigger::ModeDef m_triggerDef;	// P12i: set once by the constructor
 	const bool m_fEjectsShells;		// P11h: set once by the constructor, never written afterwards (const)
 	const bool m_fCanChamberRound;	// P11f: set once by the constructor, never written afterwards (const)
+	void FinishShootAnim( int iAnim, float len, bool fromModel );	// m_flShootAnimEnd, the TFANIM line, the queued reload moves
 
 private:
+	tf_weapon_anim::AnimSet m_animSet;		// P15p: cache of NamedAnims()
+	const studiohdr_t *m_animSetHdr = nullptr;	// the header m_animSet was resolved from
+	bool m_animSetValid = false;
 	float m_flPendingBurstSpread = 0.0f;	// P12o: the spread ConsumeShotSpread returned last, taken by StartBurst
 	tf_trigger::TriggerMode m_iTriggerMode;	// P12i: always exactly one flag inside m_triggerDef.supported (the default after construction, A3)
 };
