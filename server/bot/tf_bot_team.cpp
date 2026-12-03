@@ -37,6 +37,7 @@ struct Board
 	bool rotated[tf_bot::kMaxSites] = {};
 	bool replanned = false, recorded = false;
 	float liveAt = -1.0f;
+	int firstDefuser = 0;
 	int defend[33];
 	bool defuser[33];
 	float travel[33];
@@ -291,8 +292,18 @@ void tf_bot_team::Update( void )
 			dist[i] = PathDist( sf[i]->pev->origin, bn );
 			g.travel[sf[i]->entindex()] = dist[i] >= 0.0f ? dist[i] / 250.0f : 999.0f;
 		}
+		// the nearest is the first defuser; he keeps it while he lives unless another is nearer by 25 % (no flip-flop between two bots at equal distance)
+		int best = -1, keep = -1;
 		for( int i = 0; i < ns; i++ )
-			g.defuser[sf[i]->entindex()] = tf_bot::AmongNearest( dist, ns, i, 1 );
+		{
+			if( dist[i] >= 0.0f && ( best < 0 || dist[i] < dist[best] )) best = i;
+			if( sf[i]->entindex() == g.firstDefuser && dist[i] >= 0.0f ) keep = i;
+		}
+		if( keep >= 0 && best >= 0 && dist[keep] <= dist[best] * 1.25f )
+			best = keep;
+		g.firstDefuser = best >= 0 ? sf[best]->entindex() : 0;
+		for( int i = 0; i < ns; i++ )
+			g.defuser[sf[i]->entindex()] = i == best;
 	}
 	else
 		for( int i = 1; i < 33; i++ )

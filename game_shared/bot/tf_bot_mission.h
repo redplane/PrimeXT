@@ -34,6 +34,7 @@ struct SelfState
 	float plantLeft;	// seconds until the plant completes (0 when not arming)
 	bool arming;
 	bool hit;		// damaged in the last second
+	float defuseLeft = 10.0f;	// SF: seconds of defusing still needed (10 until the defuse started: a defuse in progress is not given up while it can still finish)
 };
 
 struct TeamState

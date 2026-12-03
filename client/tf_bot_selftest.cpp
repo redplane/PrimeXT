@@ -838,6 +838,15 @@ void TestBotMissionSf( void )
 	closeBy.travelToBomb = 2.0f;
 	o = Decide( LiveFacts( 1, 100.0f, 14.0f ), nearTo, closeBy, BombKind::Planted, true, 14.0f, 10.0f );
 	Check( o.task == TaskId::DefuseBomb && Near( o.desire, 0.0f ), "sf S3: bomb left 14 s (under defuse + 5 s): no fight first, the defuse still fits (14 > 2 + 10 + 1)" );
+	SelfState midDefuse = Sf();
+	midDefuse.defuseLeft = 3.0f;
+	TeamState onIt = t;
+	onIt.travelToBomb = 0.0f;
+	o = Decide( LiveFacts( 1, 100.0f, 5.0f ), midDefuse, onIt, BombKind::Planted, true, 5.0f, 10.0f );
+	Check( o.role == Role::Defuse && o.task == TaskId::DefuseBomb, "sf S3: a defuse in progress (3 s still needed, 5 s left) is carried on, not given up" );
+	midDefuse.defuseLeft = 9.0f;
+	o = Decide( LiveFacts( 1, 100.0f, 5.0f ), midDefuse, onIt, BombKind::Planted, true, 5.0f, 10.0f );
+	Check( o.role != Role::Defuse, "sf S3: a defuse that can no longer finish is given up" );
 	Check( DefuseFeasible( 20.0f, 8.0f, 10.0f ) && !DefuseFeasible( 19.0f, 8.0f, 10.0f ) && !DefuseFeasible( 10.0f, 8.0f, 10.0f ), "sf S3: DefuseFeasible needs bomb left > travel + defuse + 1 s" );
 	o = Decide( LiveFacts( 1, 100.0f, 15.0f ), Sf(), t, BombKind::Planted, true, 15.0f, 10.0f );
 	Check( o.role == Role::Cover && o.task == TaskId::Camp, "sf: a defuser who cannot finish covers (when the blast is not yet nearTo)" );

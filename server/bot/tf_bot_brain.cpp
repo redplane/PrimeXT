@@ -354,6 +354,13 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		}
 #endif
 	}
+	// a duel that does not end (6 s on the same target, still far): advance on him in turns of 2 s (shots through a grate or an equal fight decide nothing)
+	if( now - m_targetSince > 6.0f && dist > 250.0f && fmodf( now - m_targetSince - 6.0f, 4.0f ) < 2.0f && !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard ))
+	{
+		m_triggerDown = false;
+		WalkTo( pl, Vector( te->pos.x, te->pos.y, te->pos.z ), dt, false );
+		return;
+	}
 	// stand and shoot (standing still keeps the accuracy); a far target is approached
 	if( dist > 1500.0f && !out.attack && !m_stand )
 	{

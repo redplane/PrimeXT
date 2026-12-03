@@ -114,9 +114,9 @@ Order Decide( const MissionFacts &f, const SelfState &s, const TeamState &t, Bom
 			{
 				if( t.iAmDefuser )
 				{
-					if( !DefuseFeasible( bombLeft, t.travelToBomb, 10.0f ) && bombLeft <= escapeTime )
+					if( !DefuseFeasible( bombLeft, t.travelToBomb, s.defuseLeft ) && bombLeft <= escapeTime )
 						return Make( Role::Escape, TaskId::EscapeFromBomb );
-					if( !DefuseFeasible( bombLeft, t.travelToBomb, 10.0f ))
+					if( !DefuseFeasible( bombLeft, t.travelToBomb, s.defuseLeft ))
 						return Make( Role::Cover, TaskId::Camp );
 					const bool fightFirst = s.enemySeen && s.enemyDist < kFightFirstDist && bombLeft > 10.0f + kFightFirstSlack;
 					Order o = Make( Role::Defuse, TaskId::DefuseBomb, -1, fightFirst ? kPlantDesireLowered : 0.0f );

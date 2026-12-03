@@ -362,7 +362,7 @@ void Cmd_DevKnows_f( void )
 		ALERT( at_console, "usage: tf_dev_bot_knows <bot index|name>\n" );
 		return;
 	}
-	static const char *const src[] = { "seen", "last-seen", "radar", "heard", "hit", "bomb", "team" };
+	static const char *const src[] = { "seen", "last-seen", "radar", "heard", "hit", "bomb", "team", "server" };
 	tf_bot::Memory &m = b->Mem();
 	if( b->Pc().item.valid )
 		ALERT( at_console, "TFKNOWS slot=%d item ent=%d class=%d pos=(%.0f %.0f %.0f)\n", b->Index(), b->Pc().item.ent, b->Pc().item.weaponClass, b->Pc().item.pos.x, b->Pc().item.pos.y, b->Pc().item.pos.z );
@@ -384,7 +384,7 @@ void Cmd_TestVision_f( void )
 		ALERT( at_console, "usage: tf_test_bot_vision <target index>\n" );
 		return;
 	}
-	static const char *const src[] = { "seen", "last-seen", "radar", "heard", "hit", "bomb", "team" };
+	static const char *const src[] = { "seen", "last-seen", "radar", "heard", "hit", "bomb", "team", "server" };
 	for( int i = 1; i <= MaxClients(); i++ )
 	{
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );

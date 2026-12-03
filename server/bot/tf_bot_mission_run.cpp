@@ -131,6 +131,9 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 			nearest = m_pc.seen[i].dist;
 	s.enemySeen = m_pc.seenCount > 0;
 	s.enemyDist = s.enemySeen ? nearest : 0.0f;
+	// a duel that lasts (the shots do not decide it: a grate, a prop, equal aim) is no reason for the carrier to stand: after 4 s he runs on
+	if(( m_role == Role::Carry || m_role == Role::Rush ) && s.enemySeen && m_targetEnt >= 0 && now - m_targetSince > 4.0f && nearest > 250.0f && !s.hit )
+		s.enemySeen = false;
 	Vec3 bp = { 0, 0, 0 };
 	const bool posKnown = m_mem.BombPos( bp );
 	if( posKnown )
@@ -143,6 +146,12 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 	t.carrierIsBot = tf_bot_team::CarrierIsBot();
 	t.iAmDefuser = tf_bot_team::IsDefuser( m_index );
 	t.travelToBomb = tf_bot_team::TravelToBomb( m_index );
+	// a defuse in progress is not given up while it can still finish before the blast
+	if( m_defuseLogged && m_role == Role::Defuse )
+	{
+		s.defuseLeft = fmaxf( 0.0f, tf_bomb_rules::kDefuseTime - ( now - m_defuseStartAt ));
+		t.travelToBomb = 0.0f;
+	}
 	// the blast: seconds to get out of the radius (a straight-line estimate x 1.4 of the path), only with a known bomb position
 	if( posKnown && f.bombState == 1 )
 	{
@@ -158,6 +167,8 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 		ALERT( at_aiconsole, "TFBOT mission slot=%d role=%s site=%s\n", m_index, names[(int)o.role], o.site >= 0 ? tf_bot_map::SiteName( o.site ) : "-" );
 		if( o.role == Role::Escape )
 			m_escapeNode = -1;
+		if( m_role == Role::Defuse )
+			m_defuseLogged = false;
 	}
 	Order oo = o;
 	if( m_relocate && ( oo.role == Role::Carry || oo.role == Role::Rush ) && oo.task == TaskId::PlantBomb )
