@@ -111,6 +111,16 @@ int CommonDigit( int screenW, int screenH );	// P12k: the digit height shared by
 
 int SlashCoverageWH( int px, int py, int w, int h );	// coverage 0..255 of a w x h slash cell, thickness 0.18 h
 
+// ---- P15j: the round clock frame, bottom centre, in the style of the HP / AMMO boxes ----
+constexpr int kClockChars = 5;	// "mm:ss"
+struct ClockLayout
+{
+	Rect box;			// one ammo row high, centred, same bottom margin as HP / AMMO
+	Rect cell[kClockChars];	// the five characters (the colon cell is colonW wide)
+	int digitW, digitH, colonW, radius;
+};
+ClockLayout LayoutClock( const Metrics &m );
+
 // ---- neighbours ----
 int ReservedAmmoTop( const Metrics &m, int maxSilH, int maxIconH = 0 );	// HUD space; both ignored since P12k
 
@@ -144,6 +154,7 @@ int HUD_PanelJitterCount( void );	// dev builds: number of frames in which a dra
 bool HUD_PanelExitModes( int &health, int &ammo );	// the TriAPI render mode the last health / ammo panel draw left behind (-1 = none yet)
 void HUD_DrawPanelBox( const hud_style::Rect &box, const char *name, int radius = -1 );
 void HUD_DrawHealthPanel( int health, int hpR, int hpG, int hpB );
+void HUD_DrawClockPanel( const char *text, int r, int g, int b );	// P15j: "mm:ss" in the gradient frame; hud_panels::LayoutClock gives the frame
 void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int a );
 
 #endif // HUD_PANELS_H

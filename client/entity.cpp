@@ -738,6 +738,8 @@ CL_UpdateTEnts
 Simulation and cleanup of temporary entities
 =================
 */
+extern bool g_tfKillTempEnts;	// hud_round_clock.cpp
+
 void DLLEXPORT HUD_TempEntUpdate (
 	double frametime,   // Simulation time
 	double client_time, // Absolute time on client
@@ -750,6 +752,17 @@ void DLLEXPORT HUD_TempEntUpdate (
 	static int gTempEntFrame = 0;
 	TEMPENTITY *pTemp, *pnext, *pprev;
 	float freq, gravity, gravitySlow, life, fastFreq;
+
+	// P15j: the round restart cleaned the map: every temporary entity ends now
+	if( g_tfKillTempEnts )
+	{
+		g_tfKillTempEnts = false;
+		for( TEMPENTITY *t = *ppTempEntActive; t; t = t->next )
+		{
+			t->flags &= ~FTENT_FADEOUT;
+			t->die = client_time - 1.0;
+		}
+	}
 
 	// Nothing to simulate
 	if( !*ppTempEntActive ) return;

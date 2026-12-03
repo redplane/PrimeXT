@@ -28,7 +28,7 @@ namespace
 struct BakedGlyph { TextureHandle tex; int w = 0, h = 0; };
 
 BakedGlyph s_hDigit[10], s_aDigit[10], s_slash, s_cross, s_suit, s_white;	// health digits, ammo digits
-BakedGlyph s_bullet;	// P12o: the fire-mode indicator bullet
+BakedGlyph s_bullet, s_colon;	// P12o: the fire-mode indicator bullet
 int s_lastFireMode = -1;
 struct HKey { int dw, dh, vestW; };
 struct AKey { int dw, dh, sw, sh; };
@@ -112,6 +112,7 @@ void FreeAllGlyphs( void )
 	for( int i = 0; i < 10; i++ ) { FreeGlyph( s_hDigit[i] ); FreeGlyph( s_aDigit[i] ); }
 	FreeGlyph( s_slash );
 	FreeGlyph( s_bullet );
+	FreeGlyph( s_colon );
 	FreeGlyph( s_cross );
 	FreeGlyph( s_suit );
 	for( int i = 0; i < MAX_WEAPONS; i++ )
@@ -234,8 +235,8 @@ void HUD_DrawPanelBox( const hud_style::Rect &box, const char *name, int radius 
 	if( radius < 0 ) radius = CornerRadius( box, ScreenHeight );
 	if( radius > ( box.w < box.h ? box.w : box.h ) / 2 ) radius = ( box.w < box.h ? box.w : box.h ) / 2;
 
-	static Rect s_last[2] = { { -1, 0, 0, 0 }, { -1, 0, 0, 0 } };
-	Rect &last = s_last[name[0] == 'a' ? 1 : 0];
+	static Rect s_last[3] = { { -1, 0, 0, 0 }, { -1, 0, 0, 0 }, { -1, 0, 0, 0 } };
+	Rect &last = s_last[name[0] == 'a' ? 1 : ( name[0] == 'c' ? 2 : 0 )];
 	if( last.x != box.x || last.y != box.y || last.w != box.w || last.h != box.h )
 	{
 		last = box;
@@ -405,6 +406,32 @@ static void HUD_DrawFireModeIndicator( const WEAPON *pw, const AmmoLayout &L, in
 	for( int i = 0; i < fm.bullets; i++ )
 		DrawGlyph( s_bullet, fm.cell[i].x, fm.cell[i].y, r, g, b );
 }
+// P15j: the round clock: the gradient box of the HP / AMMO panels and the ammo digits (the same digit size) with a baked colon
+void HUD_DrawClockPanel( const char *text, int r, int g, int b )
+{
+	if( !text || strlen( text ) != 5 ) return;
+	const Metrics m = HUD_PanelMetrics();
+	const ClockLayout L = LayoutClock( m );
+	AmmoInput in;
+	memset( &in, 0, sizeof( in ));
+	in.hasClip = true;
+	EnsureAmmoBaked( LayoutAmmo( m, in ));	// the digits of the ammo row (same size as the clock's)
+	if( ( !s_colon.tex.Initialized( ) || s_colon.w != L.colonW || s_colon.h != L.digitH ) && L.colonW <= 256 && L.digitH <= 256 )
+	{
+		hud_bake::BakeColon( s_rgba, L.colonW, L.digitH );
+		MakeTexture( s_colon, "*tfhud_colon", L.colonW, L.digitH, s_rgba );
+	}
+	HUD_DrawPanelBox( L.box, "clock", L.radius );
+	for( int i = 0; i < kClockChars; i++ )
+	{
+		if( i == 2 )
+			DrawGlyph( s_colon, L.cell[i].x, L.cell[i].y, r, g, b );
+		else if( text[i] >= '0' && text[i] <= '9' )
+			DrawGlyph( s_aDigit[text[i] - '0'], L.cell[i].x, L.cell[i].y, r, g, b );
+	}
+	SetMode( kRenderNormal );
+}
+
 void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int a )
 {
 	if( !pw ) return;

@@ -432,6 +432,7 @@ public:
 	int VidInit( void );
 	int Draw( float flTime );
 	int MsgFunc_TFRound( const char *pszName, int iSize, void *pbuf );
+	int MsgFunc_TFMapReset( const char *pszName, int iSize, void *pbuf );	// P15j
 };
 
 //

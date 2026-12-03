@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "triangleapi.h"
 #include "tf_bomb_notify.h"
+#include "hud_panels.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -134,6 +135,17 @@ void DrawImage( const tf_bomb_notify::Look &look, const tf_bomb_notify::Rect &rc
 }
 }
 
+#ifdef TF_DEV_TESTS
+// the round clock shows the dev bomb time too (screenshots of the colour stages without a plant)
+bool HUD_BombNotifyDev( float &elapsed, float &timer )
+{
+	if( !g_dev.on ) return false;
+	elapsed = g_dev.freeze ? g_dev.frozenElapsed : (float)( gEngfuncs.GetClientTime() - g_dev.plantAt );
+	timer = g_dev.timer;
+	return true;
+}
+#endif
+
 int CHudBombNotify::Init( void )
 {
 	m_iFlags |= HUD_ACTIVE;
@@ -237,12 +249,21 @@ int CHudBombNotify::Draw( float flTime )
 	if( !LoadImage( ))
 		return 1;
 
-	float scaleMul = 1.0f;
-	int yOff = 0;
+	// P15j: just left of the round clock frame, sized to the frame height
+	const hud_panels::ClockLayout cl = hud_panels::LayoutClock( HUD_PanelMetrics( ));
+	tf_bomb_notify::Rect rc = tf_bomb_notify::PlaceBeside( cl.box.x, cl.box.y, cl.box.w, cl.box.h );
 #ifdef TF_DEV_TESTS
-	scaleMul = g_cvScale ? g_cvScale->value : 1.0f;
-	yOff = g_cvY ? (int)g_cvY->value : 0;
+	{
+		const float mul = g_cvScale ? g_cvScale->value : 1.0f;
+		if( mul != 1.0f )
+		{
+			const int cx = rc.x + rc.w / 2, cy = rc.y + rc.h / 2;
+			rc.w = (int)( rc.w * mul + 0.5f ); rc.h = (int)( rc.h * mul + 0.5f );
+			rc.x = cx - rc.w / 2; rc.y = cy - rc.h / 2;
+		}
+		rc.y += g_cvY ? (int)g_cvY->value : 0;
+	}
 #endif
-	DrawImage( look, tf_bomb_notify::Place( ScreenWidth, ScreenHeight, scaleMul, yOff ));
+	DrawImage( look, rc );
 	return 1;
 }
