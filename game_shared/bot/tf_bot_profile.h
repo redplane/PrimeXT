@@ -23,5 +23,6 @@ const char *Name( Personality p );
 Difficulty ClampDifficulty( float v );				// NaN -> Normal; below 0 -> Easy; above 3 -> Expert; fractions truncate
 bool ParseDifficulty( const char *s, Difficulty &out );	// easy normal hard expert (any case) or 0..3; out is untouched on false
 bool ParseTeamArg( const char *s, TeamArg &out );		// t rebel / ct sf / auto any (any case); out is untouched on false
+float LastSeenWindow( Difficulty d );				// P15o-D 6.9.2: seconds a bot may keep firing at an enemy it just lost: easy 0 (never), normal 1.0, hard 1.5, expert 2.0
 Personality PersonalityFor( float roll );			// roll in [0,1): 60 % Normal, 20 % Rusher, 20 % Careful
 }

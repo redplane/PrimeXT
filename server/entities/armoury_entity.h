@@ -28,6 +28,8 @@ public:
 	DECLARE_DATADESC();
 	tf_item_push::SlideState *TF_ShotPushState( void ) override { return &m_tfSlide; }	// P13o
 	int TF_OcclusionClass( void ) override { return TF_OCCLUSION_ITEM; }	// P13q: a weapon, ammo or item lying in the world is culled by line of sight
+	const char *WeaponClassname( void ) const;	// P15o-D: the weapon this armoury gives (nullptr: not a TF item); the bots' low-ammo pickup reads it
+	bool HasItem( void ) const { return m_iCount > 0 && !( pev->effects & EF_NODRAW ) && !( pev->flags & FL_KILLME ); }
 	bool ResetForRound( void );	// P15f: back to its spawn place with one item again (also when a shot slid it); true when it had been taken
 
 private:

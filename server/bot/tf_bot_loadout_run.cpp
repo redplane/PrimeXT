@@ -1,0 +1,114 @@
+/*
+tf_bot_loadout_run.cpp - Tactical Force P15o phase D: the bot's round primary and its unlimited reserve (CTfBot members)
+A bot's primary is stripped at every round start (it is not dropped: no weaponbox) and a new one is rolled by the bot's class and preference
+(design 6.10). The controller keeps at least one magazine of reserve for every carried weapon (6.9.3). Only the controller touches the ammo:
+the weapon code and the human player's ammo are unchanged.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "player.h"
+#include "weapons.h"
+#include "gamerules.h"
+#include "weapons/tf_weapon_registry.h"
+#include "bot/tf_bot.h"
+#include "bot/tf_bot_loadout.h"
+#include "bot/tf_bot_combat.h"
+#include "bot/tf_bot_manager.h"
+
+using namespace tf_bot;
+
+namespace
+{
+// the primary pool: every registry row of an installed rifle-type class (the C4, the pistols and the equipment are not primaries)
+void BuildPool( PrimaryPool &pool )
+{
+	pool.count = 0;
+	for( int i = 0; i < tf_weapon_registry::Count() && pool.count < kPoolMax; i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		using WC = tf_weapon_registry::WeaponClass;
+		if( e.weaponClass == WC::Shotgun || e.weaponClass == WC::Rifle || e.weaponClass == WC::MarksmanRifle || e.weaponClass == WC::SniperRifle || e.weaponClass == WC::SubmachineGun )
+			pool.ids[pool.count++] = e.weaponId;
+	}
+}
+}
+
+void CTfBot::GiveRolledPrimary( CBasePlayer *pl, const char *why )
+{
+	PrimaryPool pool;
+	BuildPool( pool );
+	bool preferred = false;
+	const float rollPref = RANDOM_FLOAT( 0.0f, 0.9999f ), rollPick = RANDOM_FLOAT( 0.0f, 0.9999f );
+	const int id = RollPrimary( m_class, m_pref, pool, rollPref, rollPick, preferred );
+	const tf_weapon_registry::WeaponEntry *we = id >= 0 ? tf_weapon_registry::FindById( id ) : nullptr;
+	if( !we || !pl->IsAlive())
+		return;
+
+	// the old primary is removed without a drop (like the C4 at the round start): the HUD slot 1 items
+	char stripped[32] = "none";
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+	{
+		CBasePlayerItem *next = nullptr;
+		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = next )
+		{
+			next = it->m_pNext;
+			const int wid = it->iWeaponID();
+			if( it->TF_IsBomb() || wid <= 0 || wid >= MAX_WEAPONS || CBaseWeaponContext::ItemInfoArray[wid].iSlot != 0 )
+				continue;
+			strncpy( stripped, STRING( it->pev->classname ), sizeof( stripped ) - 1 );
+			stripped[sizeof( stripped ) - 1] = 0;
+			if( g_pGameRules && pl->m_pActiveItem == it )
+				g_pGameRules->GetNextBestWeapon( pl, it );
+			pl->RemovePlayerItem( it );
+			it->Kill();
+		}
+	}
+	pl->GiveNamedItem( we->classname );
+	pl->SelectItem( we->classname );
+	ALERT( at_console, "TFBOT loadout slot=%d class=%s p=%.0f roll=%.2f preferred=%d weapon=%s stripped=%s why=%s\n", m_index, ClassName( m_class ), m_pref, rollPref, preferred ? 1 : 0, we->classname, stripped, why ? why : "" );
+}
+
+void CTfBot::TopUpReserve( bool enabled )
+{
+	CBasePlayer *pl = Player();
+	if( !enabled || !pl || !pl->IsAlive())
+		return;
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+		{
+			const int ai = it->PrimaryAmmoIndex();
+			if( ai < 0 || ai >= MAX_AMMO_SLOTS || it->TF_IsBomb())
+				continue;		// no ammo type (the C4 and other equipment)
+			const int before = pl->m_rgAmmo[ai];
+			const int after = ReserveTopUp( before, it->iMaxClip(), it->iMaxAmmo1(), enabled );
+			if( after != before )
+				pl->m_rgAmmo[ai] = after;
+			const int wid = it->iWeaponID();
+			bool logged = false;
+			for( int k = 0; k < m_ammoLoggedN; k++ )
+				logged = logged || m_ammoLogged[k] == wid;
+			if( !logged && m_ammoLoggedN < 8 )
+			{
+				m_ammoLogged[m_ammoLoggedN++] = wid;
+				ALERT( at_aiconsole, "TFBOT ammo unlimited slot=%d weapon=%s floor=%d\n", m_index, STRING( it->pev->classname ), ReserveTopUp( 0, it->iMaxClip(), it->iMaxAmmo1(), true ));
+			}
+		}
+}
+
+void CTfBot::ResetLife( void )
+{
+	m_ammoLoggedN = 0;
+	m_lowOccur = m_lowRolled = m_lowWon = m_coverReload = false;
+	m_ammoAction = AmmoAction::None;
+	m_lpActive = m_lpDropped = false;
+	m_lsLostFor = -1.0f;
+	m_lsDone = m_lsFiring = false;
+	m_lsRounds = 0;
+	m_lsClip = -1;
+}

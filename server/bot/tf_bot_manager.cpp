@@ -20,6 +20,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_names.h"
 #include "bot/tf_bot_quota.h"
 #include "bot/tf_bot_profile.h"
+#include "bot/tf_bot_loadout.h"
+#include "weapons.h"
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_map.h"
 #include "bot/tf_bot_team.h"
@@ -31,6 +33,9 @@ the Free Software Foundation, either version 3 of the License, or
 
 extern BOOL ClientConnect( edict_t *pEntity, const char *pszName, const char *pszAddress, char szRejectReason[128] );
 extern void ClientPutInServer( edict_t *pEntity );
+#ifdef TF_DEV_TESTS
+extern void TF_Bot_RegisterAmmoCvars( void );
+#endif
 
 namespace
 {
@@ -39,6 +44,12 @@ cvar_t tf_bot_quota_mode = { "tf_bot_quota_mode", "normal", FCVAR_SERVER };
 cvar_t tf_bot_keep_slot = { "tf_bot_keep_slot", "1", FCVAR_SERVER };
 cvar_t tf_bot_difficulty = { "tf_bot_difficulty", "1", FCVAR_SERVER };
 cvar_t tf_bot_join_team = { "tf_bot_join_team", "any", FCVAR_SERVER };
+cvar_t tf_bot_class_chance_min = { "tf_bot_class_chance_min", "40", FCVAR_SERVER };
+cvar_t tf_bot_class_chance_max = { "tf_bot_class_chance_max", "70", FCVAR_SERVER };
+cvar_t tf_bot_class_weights = { "tf_bot_class_weights", "1 1 1 1", FCVAR_SERVER };
+cvar_t tf_bot_random_primary = { "tf_bot_random_primary", "1", FCVAR_SERVER };
+cvar_t tf_bot_unlimited_ammo = { "tf_bot_unlimited_ammo", "1", FCVAR_SERVER };
+bool g_inRoundStart = false;
 
 CTfBot *g_bots[33];
 char g_names[tf_bot::kMaxNames][tf_bot::kNameLen];
@@ -158,34 +169,48 @@ void KickOne( int idx, const char *why )
 
 void PrintUsageAdd( void )
 {
-	ALERT( at_console, "usage: tf_bot_add [t|ct|rebel|sf|auto] [easy|normal|hard|expert|0-3] [name]\n" );
+	ALERT( at_console, "usage: tf_bot_add [team] [difficulty] [class] [name]   (fixed positions; '-' or 'auto' = the default for that position)\n" );
+	ALERT( at_console, "  team: t|ct|rebel|sf|auto   difficulty: easy|normal|hard|expert|0-3   class: shotgunner|rifleman|sniper|smg|submachinegunner   name: any text (never read as a class)\n" );
 }
+
+bool IsDefaultToken( const char *a ) { return !strcmp( a, "-" ) || !_stricmp( a, "auto" ); }
 
 void Cmd_Add_f( void )
 {
 	tf_bot::TeamArg team = tf_bot::TeamArg::Auto;
 	tf_bot::Difficulty diff = tf_bot::ClampDifficulty( tf_bot_difficulty.value );
+	int cls = -1;
 	const char *name = nullptr;
 	if( !tf_bot::ParseTeamArg( tf_bot_join_team.string, team ))
 		team = tf_bot::TeamArg::Auto;
+	if( CMD_ARGC() > 5 )
+	{
+		PrintUsageAdd();
+		return;
+	}
 	for( int i = 1; i < CMD_ARGC(); i++ )
 	{
 		const char *a = CMD_ARGV( i );
 		tf_bot::TeamArg t;
 		tf_bot::Difficulty d;
-		if( i == 1 && tf_bot::ParseTeamArg( a, t ))
+		tf_bot::BotClass c;
+		if( i == 4 )
+			name = a;		// the name: any text, position 4 only
+		else if( IsDefaultToken( a ))
+			continue;
+		else if( i == 1 && tf_bot::ParseTeamArg( a, t ))
 			team = t;
-		else if( i <= 2 && tf_bot::ParseDifficulty( a, d ))
+		else if( i == 2 && tf_bot::ParseDifficulty( a, d ))
 			diff = d;
-		else if( i <= 3 && !name )
-			name = a;
+		else if( i == 3 && tf_bot::ParseBotClass( a, c ))
+			cls = (int)c;
 		else
 		{
 			PrintUsageAdd();
 			return;
 		}
 	}
-	if( tf_bot_manager::Add( team, diff, name, "command" ))
+	if( tf_bot_manager::Add( team, diff, name, "command", cls ))
 		SyncQuota();
 }
 
@@ -238,8 +263,8 @@ void Cmd_List_f( void )
 		CTfBot *b = g_bots[i];
 		if( !b || !p )
 			continue;
-		ALERT( at_console, "slot=%d name=%s team=%s difficulty=%s personality=%s task=%s health=%d\n", i, STRING( p->pev->netname ), p->m_szTeamName[0] ? p->m_szTeamName : "none",
-			tf_bot::Name( b->Difficulty()), tf_bot::Name( b->Personality()), b->TaskName(), (int)p->pev->health );
+		ALERT( at_console, "slot=%d name=%s team=%s difficulty=%s personality=%s class=%s p=%.0f task=%s health=%d\n", i, STRING( p->pev->netname ), p->m_szTeamName[0] ? p->m_szTeamName : "none",
+			tf_bot::Name( b->Difficulty()), tf_bot::Name( b->Personality()), tf_bot::ClassName( b->Class()), b->Preference(), b->TaskName(), (int)p->pev->health );
 		n++;
 	}
 	ALERT( at_console, "tf_bot_list: %d bot(s)\n", n );
@@ -264,8 +289,41 @@ void Cmd_DevInfo_f( void )
 		ALERT( at_console, "tf_dev_bot_info <bot index|name>: no such bot\n" );
 		return;
 	}
+	{
+		CBasePlayerWeapon *w = p->m_pActiveItem ? (CBasePlayerWeapon *)p->m_pActiveItem->GetWeaponPtr() : nullptr;
+		const int ai = w ? w->PrimaryAmmoIndex() : -1;
+		ALERT( at_console, "TFBOT info slot=%d class=%s p=%.0f weapon=%s clip=%d reserve=%d ammoaction=%d\n", b->Index(), tf_bot::ClassName( b->Class()), b->Preference(), w ? STRING( w->pev->classname ) : "none",
+			( w && w->m_pWeaponContext ) ? w->m_pWeaponContext->m_iClip : -1, ai >= 0 ? p->m_rgAmmo[ai] : -1, b->AmmoActionNow());
+	}
 	ALERT( at_console, "TFBOT info slot=%d name=%s task=%s goal=%d alive=%d origin=(%.0f %.0f %.0f) paused=%d view-yaw=%.0f v_angle=(%.0f %.0f) fixangle=%d\n", b->Index(), STRING( p->pev->netname ), b->TaskName(), b->GoalNode(),
 		p->IsAlive() ? 1 : 0, p->pev->origin.x, p->pev->origin.y, p->pev->origin.z, b->Paused() ? 1 : 0, b->ViewYaw(), p->pev->v_angle.x, p->pev->v_angle.y, (int)p->pev->fixangle );
+}
+
+// tf_dev_bot_ammo <bot> <clip> [reserve] [weapon classname]: set the magazine (and the reserve) of the weapon in hand, or of the named carried weapon (the low-magazine runs)
+void Cmd_DevAmmo_f( void )
+{
+	CTfBot *b = Resolve( CMD_ARGV( 1 ));
+	CBasePlayer *p = b ? (CBasePlayer *)CBaseEntity::Instance( b->Edict()) : nullptr;
+	CBasePlayerItem *it = p ? p->m_pActiveItem : nullptr;
+	if( p && CMD_ARGC() > 4 )
+	{
+		it = nullptr;
+		for( int s = 0; s < MAX_ITEM_TYPES && !it; s++ )
+			for( CBasePlayerItem *c = p->m_rgpPlayerItems[s]; c; c = c->m_pNext )
+				if( !_stricmp( STRING( c->pev->classname ), CMD_ARGV( 4 )))
+					it = c;
+	}
+	CBasePlayerWeapon *w = it ? (CBasePlayerWeapon *)it->GetWeaponPtr() : nullptr;
+	if( !w || !w->m_pWeaponContext || CMD_ARGC() < 3 )
+	{
+		ALERT( at_console, "usage: tf_dev_bot_ammo <bot index|name> <clip> [reserve|-] [weapon classname]  (the weapon in hand unless named)\n" );
+		return;
+	}
+	w->m_pWeaponContext->m_iClip = atoi( CMD_ARGV( 2 ));
+	const int ai = w->PrimaryAmmoIndex();
+	if( CMD_ARGC() > 3 && strcmp( CMD_ARGV( 3 ), "-" ) && ai >= 0 )
+		p->m_rgAmmo[ai] = atoi( CMD_ARGV( 3 ));
+	ALERT( at_console, "TFBOT ammo set slot=%d weapon=%s clip=%d reserve=%d\n", b->Index(), STRING( w->pev->classname ), w->m_pWeaponContext->m_iClip, ai >= 0 ? p->m_rgAmmo[ai] : -1 );
 }
 
 void Cmd_DevPlace_f( void )
@@ -527,6 +585,11 @@ void tf_bot_manager::RegisterCvars( void )
 	CVAR_REGISTER( &tf_bot_keep_slot );
 	CVAR_REGISTER( &tf_bot_difficulty );
 	CVAR_REGISTER( &tf_bot_join_team );
+	CVAR_REGISTER( &tf_bot_class_chance_min );
+	CVAR_REGISTER( &tf_bot_class_chance_max );
+	CVAR_REGISTER( &tf_bot_class_weights );
+	CVAR_REGISTER( &tf_bot_random_primary );
+	CVAR_REGISTER( &tf_bot_unlimited_ammo );
 	tf_bot_perception::RegisterCvars();
 	tf_bot_map::RegisterCvars();
 	g_engfuncs.pfnAddServerCommand( "tf_bot_add", Cmd_Add_f );
@@ -536,6 +599,8 @@ void tf_bot_manager::RegisterCvars( void )
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER( &tf_bot_debug_cvar );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_pause", Cmd_DevPause_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_ammo", Cmd_DevAmmo_f );
+	TF_Bot_RegisterAmmoCvars();
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_info", Cmd_DevInfo_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_order", Cmd_DevOrder_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_knows", Cmd_DevKnows_f );
@@ -609,12 +674,39 @@ CTfBot *tf_bot_manager::Find( int entIndex )
 	return entIndex >= 1 && entIndex < 33 ? g_bots[entIndex] : nullptr;
 }
 
+void tf_bot_manager::RoundStartBegin( void )
+{
+	g_inRoundStart = true;
+}
+
+void tf_bot_manager::OnRoundStart( void )
+{
+	g_inRoundStart = false;
+	if( tf_bot_random_primary.value == 0.0f )
+		return;
+	for( int i = 1; i <= MaxClients(); i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( g_bots[i] && p && p->IsAlive() && !g_bots[i]->Kicking())
+			g_bots[i]->GiveRolledPrimary( p, "round" );
+	}
+}
+
+void tf_bot_manager::OnBotSpawn( CBasePlayer *pl )
+{
+	if( g_inRoundStart || tf_bot_random_primary.value == 0.0f || !pl || !FBitSet( pl->pev->flags, FL_FAKECLIENT ))
+		return;
+	CTfBot *b = Find( pl->entindex());
+	if( b && !b->Kicking())
+		b->GiveRolledPrimary( pl, "spawn" );
+}
+
 int tf_bot_manager::Count( void )
 {
 	return ::Count().bots;
 }
 
-bool tf_bot_manager::Add( tf_bot::TeamArg team, tf_bot::Difficulty d, const char *name, const char *why )
+bool tf_bot_manager::Add( tf_bot::TeamArg team, tf_bot::Difficulty d, const char *name, const char *why, int botClass )
 {
 	if( !g_pGameRules || !g_pGameRules->IsMultiplayer())
 	{
@@ -671,7 +763,28 @@ bool tf_bot_manager::Add( tf_bot::TeamArg team, tf_bot::Difficulty d, const char
 	ClientPutInServer( e );
 	Remove( idx );
 	g_bots[idx] = new CTfBot( e, d, pers );
+	{
+		// phase D: the class (balanced inside the team, or the one asked for) and the preference, both for the bot's life
+		tf_bot::BotClass cls = (tf_bot::BotClass)( botClass >= 0 && botClass < tf_bot::kClassCount ? botClass : 0 );
+		if( botClass < 0 || botClass >= tf_bot::kClassCount )
+		{
+			int counts[4] = { 0, 0, 0, 0 };
+			for( int i = 1; i <= MaxClients(); i++ )
+			{
+				CBasePlayer *o = (CBasePlayer *)UTIL_PlayerByIndex( i );
+				if( i != idx && g_bots[i] && o && !g_bots[i]->Kicking() && o->m_tfTeam == pl->m_tfTeam )
+					counts[(int)g_bots[i]->Class()]++;
+			}
+			float wts[4];
+			tf_bot::ParseClassWeights( tf_bot_class_weights.string, wts );
+			cls = tf_bot::AssignBalanced( counts, wts, RANDOM_FLOAT( 0.0f, 0.9999f ));
+		}
+		g_bots[idx]->SetClass( cls, tf_bot::DrawPreference( tf_bot_class_chance_min.value, tf_bot_class_chance_max.value, RANDOM_FLOAT( 0.0f, 1.0f )));
+	}
 	ALERT( at_console, "TFBOT add slot=%d name=%s team=%s difficulty=%s personality=%s why=%s\n", idx, nm, pl->m_szTeamName[0] ? pl->m_szTeamName : "none", tf_bot::Name( d ), tf_bot::Name( pers ), why ? why : "" );
+	ALERT( at_console, "TFBOT class slot=%d class=%s p=%.0f\n", idx, tf_bot::ClassName( g_bots[idx]->Class()), g_bots[idx]->Preference());
+	if( tf_bot_random_primary.value != 0.0f && pl->IsAlive())
+		g_bots[idx]->GiveRolledPrimary( pl, "spawn" );
 	return true;
 }
 
@@ -715,7 +828,10 @@ void tf_bot_manager::Frame( void )
 		if( !e || !FBitSet( e->pev->flags, FL_FAKECLIENT ))
 			continue;
 		if( !g_bots[i]->Kicking())
+		{
 			g_bots[i]->Frame();
+			g_bots[i]->TopUpReserve( tf_bot_unlimited_ammo.value != 0.0f );		// 6.9.3: after the weapon frame of pfnRunPlayerMove
+		}
 	}
 	if( gpGlobals->time < g_quotaAt )
 		return;

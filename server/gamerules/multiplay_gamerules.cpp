@@ -29,6 +29,7 @@
 #include	"hltv.h"
 #include "user_messages.h"
 #include "tf_mode.h"
+#include "bot/tf_bot_manager.h"
 
 extern DLL_GLOBAL CGameRules	*g_pGameRules;
 extern DLL_GLOBAL BOOL	g_fGameOver;
@@ -420,6 +421,7 @@ void CHalfLifeMultiplay :: PlayerSpawn( CBasePlayer *pPlayer )
 	if( !Mode()->SkipSpawnLoadout( pPlayer ))	// P15f: a survivor of a bomb-defuse round keeps what he carries
 		TF_GiveDefaultLoadout( pPlayer );
 	Mode()->PlayerSpawn( pPlayer );	// P15b
+	tf_bot_manager::OnBotSpawn( pPlayer );	// P15o-D: a bot's class primary (classic: every spawn; bomb defuse: a late joiner; a round restart leaves it to OnRoundStart)
 }
 
 //=========================================================

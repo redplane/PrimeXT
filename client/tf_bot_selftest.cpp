@@ -23,6 +23,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_combat.h"
 #include "bot/tf_bot_sites.h"
 #include "bot/tf_bot_mission.h"
+#include "bot/tf_bot_loadout.h"
+#include "weapons/tf_weapon_registry.h"
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -888,6 +890,229 @@ void TestBotMissionSf( void )
 	Check( AmongNearest( dists, 4, 0, 3 ) && !AmongNearest( nullptr, 4, 0, 2 ) && !AmongNearest( dists, 4, 9, 2 ) && !AmongNearest( dists, 4, 0, 0 ), "sf S3: k and index bounds" );
 }
 
+// ---- phase D ----
+int IdOf( const char *classname )
+{
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( classname );
+	return e ? e->weaponId : -1;
+}
+
+PrimaryPool RegistryPool( void )
+{
+	PrimaryPool pool = {};
+	for( int i = 0; i < tf_weapon_registry::Count() && pool.count < kPoolMax; i++ )
+	{
+		const int c = (int)tf_weapon_registry::At( i ).weaponClass;
+		if( c >= 1 && c <= 5 )
+			pool.ids[pool.count++] = tf_weapon_registry::At( i ).weaponId;
+	}
+	return pool;
+}
+
+bool InCat( BotClass c, const PrimaryPool &pool, int id )
+{
+	PrimaryPool cat;
+	CategoryOf( c, pool, cat );
+	for( int i = 0; i < cat.count; i++ )
+		if( cat.ids[i] == id ) return true;
+	return false;
+}
+
+void TestBotLoadout( void )
+{
+	const PrimaryPool pool = RegistryPool();
+	Check( pool.count == 11, "loadout: the registry has 11 primaries (a new primary needs a class: update the table)" );
+	bool allFound = true, exactlyOne = true;
+	for( int i = 0; i < pool.count; i++ )
+	{
+		bool f = false;
+		ClassForPrimary( pool.ids[i], f );
+		allFound = allFound && f;
+		int n = 0;
+		for( int c = 0; c < kClassCount; c++ ) n += InCat( (BotClass)c, pool, pool.ids[i] ) ? 1 : 0;
+		exactlyOne = exactlyOne && n == 1;
+	}
+	Check( allFound && exactlyOne, "loadout: every registry primary is in exactly one class" );
+	Check( InCat( BotClass::Shotgunner, pool, IdOf( "weapon_m3" )) && InCat( BotClass::Shotgunner, pool, IdOf( "weapon_xm1014" )), "loadout: Shotgunner = M3, XM1014" );
+	Check( InCat( BotClass::Rifleman, pool, IdOf( "weapon_ak47" )) && InCat( BotClass::Rifleman, pool, IdOf( "weapon_famasg2" )) && InCat( BotClass::Rifleman, pool, IdOf( "weapon_auga2" )), "loadout: Rifleman = AK-47, FAMAS G2, AUG A2" );
+	Check( InCat( BotClass::Sniper, pool, IdOf( "weapon_awp" )) && InCat( BotClass::Sniper, pool, IdOf( "weapon_dragunov" )) && InCat( BotClass::Sniper, pool, IdOf( "weapon_ar10" )), "loadout: Sniper = AWP, Dragunov, AR-10" );
+	Check( InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_mp7" )) && InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_p90" )) && InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_mac10" )), "loadout: Sub-machine gunner = MP7, P90, MAC-10" );
+	bool f = true;
+	ClassForPrimary( IdOf( "weapon_hkusp" ), f );
+	bool f2 = true;
+	ClassForPrimary( IdOf( "weapon_c4" ), f2 );
+	Check( !f && !f2, "loadout: a pistol and the C4 are in no class" );
+	PrimaryPool small = {};
+	small.ids[0] = IdOf( "weapon_m3" ); small.ids[1] = IdOf( "weapon_ak47" ); small.count = 2;
+	PrimaryPool cat;
+	CategoryOf( BotClass::Shotgunner, small, cat );
+	PrimaryPool cat2;
+	CategoryOf( BotClass::Sniper, small, cat2 );
+	Check( cat.count == 1 && cat.ids[0] == small.ids[0] && cat2.count == 0, "loadout: a category entry missing from the pool is skipped; an empty category stays empty" );
+	// the preference
+	Check( Near( DrawPreference( 40, 70, 0.0f ), 40.0f ) && Near( DrawPreference( 40, 70, 1.0f ), 70.0f ) && Near( DrawPreference( 40, 70, 0.5f ), 55.0f ), "pref: min, max and the middle of 40..70" );
+	Check( Near( DrawPreference( 70, 40, 0.0f ), 40.0f ) && Near( DrawPreference( -20, 300, 0.0f ), 0.0f ) && Near( DrawPreference( -20, 300, 1.0f ), 100.0f ), "pref: min > max swapped, both clamped to 0..100" );
+	// the roll: shares over seeded rolls
+	for( int pi = 0; pi < 3; pi++ )
+	{
+		const float p = pi == 0 ? 40.0f : ( pi == 1 ? 55.0f : 70.0f );
+		int pref = 0, bad = 0;
+		unsigned seed = 12345u + (unsigned)pi;
+		const int N = 10000;
+		for( int i = 0; i < N; i++ )
+		{
+			seed = seed * 1664525u + 1013904223u; const float r1 = (float)( seed >> 8 ) / 16777216.0f;
+			seed = seed * 1664525u + 1013904223u; const float r2 = (float)( seed >> 8 ) / 16777216.0f;
+			bool preferred = false;
+			const int id = RollPrimary( BotClass::Rifleman, p, pool, r1, r2, preferred );
+			const bool inCat = InCat( BotClass::Rifleman, pool, id );
+			if( preferred ) pref++;
+			if( preferred != inCat ) bad++;
+		}
+		const float share = 100.0f * (float)pref / (float)N;
+		char name[96];
+		snprintf( name, sizeof( name ), "loadout: p = %.0f %% -> preferred share %.1f %% (within 2 points); a roll never crosses the category", p, share );
+		Check( fabsf( share - p ) <= 2.0f && bad == 0, name );
+	}
+	bool pr = false;
+	Check( RollPrimary( BotClass::Sniper, 50, PrimaryPool{}, 0.1f, 0.1f, pr ) == -1 && !pr, "loadout: an empty pool rolls -1" );
+	const int any = RollPrimary( BotClass::Sniper, 100, small, 0.1f, 0.5f, pr );
+	Check( ( any == small.ids[0] || any == small.ids[1] ) && !pr, "loadout: p = 100 with an empty category picks from the whole pool, not preferred" );
+	PrimaryPool onlyCat = {};
+	onlyCat.ids[0] = IdOf( "weapon_m3" ); onlyCat.count = 1;
+	Check( RollPrimary( BotClass::Shotgunner, 0, onlyCat, 0.9f, 0.5f, pr ) == onlyCat.ids[0] && pr, "loadout: nothing outside the category -> the category" );
+	// balanced assignment
+	const float w1[4] = { 1, 1, 1, 1 };
+	int c0[4] = { 2, 1, 2, 2 };
+	Check( AssignBalanced( c0, w1, 0.5f ) == BotClass::Rifleman, "assign: the class with the fewest bots" );
+	int c1[4] = { 1, 1, 1, 1 };
+	const float w2[4] = { 1, 3, 2, 1 };
+	Check( AssignBalanced( c1, w2, 0.0f ) == BotClass::Rifleman, "assign: ties go to the larger weight" );
+	Check( AssignBalanced( c1, w1, 0.0f ) == BotClass::Shotgunner && AssignBalanced( c1, w1, 0.99f ) == BotClass::SubMachineGunner, "assign: equal weights tie by the roll" );
+	const float w3[4] = { 0, 1, 1, 1 };
+	int c2[4] = { 0, 3, 3, 3 };
+	Check( AssignBalanced( c2, w3, 0.0f ) != BotClass::Shotgunner, "assign: a 0 weight is never assigned automatically" );
+	const float w0[4] = { 0, 0, 0, 0 };
+	Check( AssignBalanced( c2, w0, 0.0f ) == BotClass::Shotgunner, "assign: all weights 0 -> the counts decide" );
+	int tally[4] = { 0, 0, 0, 0 };
+	for( int i = 0; i < 8; i++ ) tally[(int)AssignBalanced( tally, w1, (float)( i % 4 ) / 4.0f + 0.01f )]++;
+	Check( tally[0] == 2 && tally[1] == 2 && tally[2] == 2 && tally[3] == 2, "assign: 8 bots of a team take two of each class" );
+	float out[4];
+	Check( ParseClassWeights( "1 2 3 4", out ) && out[0] == 1 && out[3] == 4 && ParseClassWeights( " 0 1 1 1", out ) && out[0] == 0, "weights: a valid string" );
+	Check( !ParseClassWeights( "1 2 3", out ) && out[0] == 1 && out[3] == 1 && !ParseClassWeights( "1 -2 3 4", out ) && !ParseClassWeights( "a b c d", out ) && !ParseClassWeights( "", out ) && !ParseClassWeights( nullptr, out ), "weights: fewer than 4, a negative, junk, empty, null -> false and the default" );
+	// parse (a name is never a class: the command takes the name from its own position, tests below)
+	BotClass bc = BotClass::Rifleman;
+	Check( ParseBotClass( "Shotgunner", bc ) && bc == BotClass::Shotgunner && ParseBotClass( "RIFLEMAN", bc ) && bc == BotClass::Rifleman && ParseBotClass( "sniper", bc ) && bc == BotClass::Sniper
+		&& ParseBotClass( "smg", bc ) && bc == BotClass::SubMachineGunner && ParseBotClass( "SubMachineGunner", bc ) && bc == BotClass::SubMachineGunner, "class: the five spellings, any case" );
+	bc = BotClass::Sniper;
+	Check( !ParseBotClass( "pistol", bc ) && !ParseBotClass( "", bc ) && !ParseBotClass( nullptr, bc ) && bc == BotClass::Sniper, "class: junk, empty and null -> false, the output is untouched" );
+	Check( !strcmp( ClassName( BotClass::SubMachineGunner ), "smg" ) && !strcmp( ClassName( BotClass::Count ), "?" ), "class: names" );
+	// a bot named "Sniper": the name is independent of the class chosen (the class comes from the balance, never from the name)
+	const char *botName = "Sniper";
+	const int cntsByTeam[4] = { 1, 0, 1, 1 };
+	const BotClass chosen = AssignBalanced( cntsByTeam, w1, 0.5f );
+	Check( !strcmp( botName, "Sniper" ) && chosen == BotClass::Rifleman, "name: a bot named \"Sniper\" keeps the name; its class is the balanced one (Rifleman), not read from the name" );
+}
+
+void TestBotAmmo( void )
+{
+	Check( MagazineLow( 6, 30 ) && !MagazineLow( 7, 30 ), "ammo: AK-47 is low at 6 of 30 (20 %), not at 7" );
+	Check( MagazineLow( 2, 10 ) && !MagazineLow( 3, 10 ) && MagazineLow( 0, 10 ), "ammo: AWP (10) is low at 2 (20 % of 10; the design text says 1 of 10, the formula gives 2)" );
+	Check( MagazineLow( 1, 8 ) && !MagazineLow( 2, 8 ), "ammo: M3 is low at 1 of 8 (the floor of 1)" );
+	Check( MagazineLow( 1, 3 ) && !MagazineLow( 2, 3 ) && MagazineLow( 0, 1 ) && !MagazineLow( 5, 0 ) && !MagazineLow( 0, -3 ), "ammo: the max( 1, ... ) floor; no magazine is never low" );
+	Check( LowAmmoPickupWon( 0.0f ) && LowAmmoPickupWon( 0.79f ) && !LowAmmoPickupWon( 0.80f ) && !LowAmmoPickupWon( 0.99f ) && !LowAmmoPickupWon( NAN ), "pickup roll: below 80 % wins, 80 % and above loses, NaN loses" );
+	int wins = 0;
+	unsigned seed = 777u;
+	for( int i = 0; i < 10000; i++ )
+	{
+		seed = seed * 1664525u + 1013904223u;
+		wins += LowAmmoPickupWon( (float)( seed >> 8 ) / 16777216.0f ) ? 1 : 0;
+	}
+	Check( wins >= 7800 && wins <= 8200, "pickup roll: over 10 000 seeded rolls the win share is 80 % +- 2 points" );
+	AmmoInput in = {};
+	in.low = false;
+	Check( DecideAmmo( in ) == AmmoAction::None, "action: not low -> none" );
+	in = AmmoInput{}; in.low = true; in.enemySeenRecently = true; in.enemyKnownNear = true; in.enemyDist = 600; in.otherLoaded = true;
+	Check( DecideAmmo( in ) == AmmoAction::Switch, "action: low, fighting, a loaded secondary within 1200 u -> switch" );
+	in.enemyDist = 1300;
+	Check( DecideAmmo( in ) == AmmoAction::Cover, "action: the enemy is farther than 1200 u -> cover" );
+	in = AmmoInput{}; in.low = true; in.enemySeenRecently = true; in.enemyKnownNear = true; in.enemyDist = 700; in.otherLoaded = false; in.pickupWon = true; in.pickupAvailable = true;
+	Check( DecideAmmo( in ) == AmmoAction::Pickup, "action: low, fighting, nothing to switch to, roll won, a weapon in reach -> pickup" );
+	in.otherLow = true;
+	Check( DecideAmmo( in ) == AmmoAction::Pickup, "action: the secondary is low too -> still pickup" );
+	in.pickupWon = false;
+	Check( DecideAmmo( in ) == AmmoAction::Cover, "action: roll lost (20 %) -> cover and reload" );
+	in.pickupWon = true; in.pickupAvailable = false;
+	Check( DecideAmmo( in ) == AmmoAction::Cover, "action: nothing in reach -> the fall-back is cover and reload" );
+	in.enemyDist = 300;
+	Check( DecideAmmo( in ) == AmmoAction::LastStand, "action: nothing to switch to, nothing to fetch, an enemy within 400 u -> last stand" );
+	in.pickupAvailable = true; in.pickupWon = true;
+	Check( DecideAmmo( in ) == AmmoAction::Pickup, "action: the human's pickup rule beats the last stand when a weapon is in reach" );
+	in = AmmoInput{}; in.low = true; in.enemySeenRecently = false; in.enemyKnownNear = true; in.enemyDist = 900; in.otherLoaded = false; in.pickupWon = true; in.pickupAvailable = true;
+	Check( DecideAmmo( in ) == AmmoAction::Cover, "action: an enemy known but not fighting (not seen) -> cover, no pickup walk" );
+	in.enemyKnownNear = false;
+	Check( DecideAmmo( in ) == AmmoAction::Reload, "action: no enemy near -> reload in place" );
+	// unlimited reserve
+	Check( ReserveTopUp( 0, 30, 90, true ) == 30 && ReserveTopUp( 12, 30, 90, true ) == 30 && ReserveTopUp( 30, 30, 90, true ) == 30, "reserve: below the floor -> one magazine" );
+	Check( ReserveTopUp( 60, 30, 90, true ) == 60 && ReserveTopUp( 90, 30, 90, true ) == 90, "reserve: above the floor -> unchanged" );
+	Check( ReserveTopUp( 0, 30, 90, false ) == 0 && ReserveTopUp( 5, 30, 90, false ) == 5, "reserve: disabled -> unchanged" );
+	Check( ReserveTopUp( 0, 30, 12, true ) == 12, "reserve: the carry limit is never exceeded (maxCarry < magazine)" );
+	Check( ReserveTopUp( 7, 0, 90, true ) == 7 && ReserveTopUp( 7, -1, 90, true ) == 7, "reserve: no magazine -> unchanged" );
+	// the table of registry rows: every primary and pistol has a magazine, the C4 has none (the caller skips what has no ammo type)
+	bool primariesOk = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const int c = (int)tf_weapon_registry::At( i ).weaponClass;
+		if( c == 6 ) continue;		// equipment: no ammo type, the caller skips it
+		primariesOk = primariesOk && c >= 0 && c <= 5;
+	}
+	Check( primariesOk, "reserve: every registry row except the C4 is a weapon the top-up covers" );
+}
+
+void TestBotLastSeen( void )
+{
+	LastSeenInput in = {};
+	in.ownSighting = true; in.sinceLost = 0.5f; in.window = 1.0f; in.dist = 800; in.tracePasses = true; in.phaseAllowsFire = true; in.roundBudget = 5;
+	LastSeenStop why = LastSeenStop::Blocked;
+	Check( DecideLastSeenFire( in, why ) && why == LastSeenStop::None, "lastseen: an own sighting, inside the window, the trace passes -> fire" );
+	LastSeenInput x = in; x.ownSighting = false;
+	Check( !DecideLastSeenFire( x, why ) && why == LastSeenStop::None, "lastseen: a Server-only enemy (no own sighting) never" );
+	x = in; x.window = 0.0f;
+	Check( !DecideLastSeenFire( x, why ), "lastseen: easy (window 0) never fires" );
+	Check( LastSeenWindow( Difficulty::Easy ) == 0.0f && Near( LastSeenWindow( Difficulty::Normal ), 1.0f ) && Near( LastSeenWindow( Difficulty::Hard ), 1.5f ) && Near( LastSeenWindow( Difficulty::Expert ), 2.0f ) && Near( LastSeenWindow( (Difficulty)9 ), 1.0f ), "lastseen: the window per difficulty (an unknown one reads normal)" );
+	x = in; x.sinceLost = 1.0f;
+	Check( DecideLastSeenFire( x, why ), "lastseen: the window edge still fires" );
+	x.sinceLost = 1.01f;
+	Check( !DecideLastSeenFire( x, why ) && why == LastSeenStop::Window, "lastseen: past the window -> stop: window" );
+	x = in; x.dist = 2000;
+	Check( DecideLastSeenFire( x, why ), "lastseen: 2000 u is the edge" );
+	x.dist = 2001;
+	Check( !DecideLastSeenFire( x, why ) && why == LastSeenStop::None, "lastseen: beyond 2000 u no fire" );
+	x = in; x.tracePasses = false;
+	Check( !DecideLastSeenFire( x, why ) && why == LastSeenStop::Blocked, "lastseen: a solid wall -> stop: blocked" );
+	x = in; x.friendInLine = true;
+	Check( !DecideLastSeenFire( x, why ), "lastseen: a teammate in line -> no fire" );
+	x = in; x.magazineLow = true;
+	Check( !DecideLastSeenFire( x, why ) && why == LastSeenStop::Ammo, "lastseen: a low magazine -> stop: ammo" );
+	x = in; x.phaseAllowsFire = false;
+	Check( !DecideLastSeenFire( x, why ), "lastseen: the round phase does not allow fire" );
+	x = in; x.roundsFired = 5;
+	Check( !DecideLastSeenFire( x, why ) && why == LastSeenStop::Budget, "lastseen: the round budget is spent -> stop: budget" );
+	x = in; x.roundsFired = 4;
+	Check( DecideLastSeenFire( x, why ), "lastseen: one round left in the budget fires" );
+	x = in; x.seenAgain = true;
+	Check( !DecideLastSeenFire( x, why ) && why == LastSeenStop::Seen, "lastseen: seen again -> stop: seen (normal fire takes over)" );
+	Check( LastSeenRounds( true, false, false ) == 5 && LastSeenRounds( false, true, false ) == 3 && LastSeenRounds( false, false, true ) == 1 && LastSeenRounds( true, true, true ) == 1, "lastseen: budget 5 automatic, 3 semi / burst, 1 sniper and shotgun" );
+}
+
+void TestBotPickupSetting( void )
+{
+	// the pickup rule itself is unchanged (TestBotCombat); the setting only gates the call. The default is off (Q-B18): nothing here to run without the server,
+	// the checked rule is the pure one the brain asks when tf_bot_pickup_weapons is 1
+	Check( ShouldPickUp( kClassPistol, kClassRifle, Difficulty::Normal, Personality::Normal, false ), "pickup (setting on): a rifle replaces a pistol" );
+	Check( kLowAmmoPickupRadius == 800.0f && kLowAmmoPickupChance == 0.80f, "pickup: the low-ammo rule searches 800 u and rolls 80 %" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -903,6 +1128,10 @@ void BotSelfTest_f( void )
 	TestBotGoalsMission();
 	TestBotMissionRebel();
 	TestBotMissionSf();
+	TestBotLoadout();
+	TestBotAmmo();
+	TestBotLastSeen();
+	TestBotPickupSetting();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

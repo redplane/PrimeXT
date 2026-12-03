@@ -23,10 +23,13 @@ void LevelStart( void );		// ServerActivate, after tf_nav_world::LevelInit: forg
 void LevelEnd( void );			// ServerDeactivate
 void Frame( void );				// StartFrame, after the rules' Think
 void OnDisconnect( edict_t *e );	// ClientDisconnect, first
-bool Add( tf_bot::TeamArg team, tf_bot::Difficulty d, const char *name, const char *why );	// false and one "TFBOT add refused" line when it cannot
+bool Add( tf_bot::TeamArg team, tf_bot::Difficulty d, const char *name, const char *why, int botClass = -1 );	// false and one "TFBOT add refused" line when it cannot
 int Kick( const char *selector, const char *why );	// name, #userid, all, t, ct (rebel, sf): how many
 bool IsBot( const CBasePlayer *pl );
 void OnDamaged( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker );	// TakeDamage of a bot: the Hit knowledge (the inflictor's origin, what the Damage message carries)
 CTfBot *Find( int entIndex );	// the controller of that player slot, or null
 int Count( void );
+void RoundStartBegin( void );	// phase D: StartRound is about to respawn everyone (the spawn hook then leaves the loadout to OnRoundStart)
+void OnRoundStart( void );	// phase D: after the respawns and the C4 give: every living bot gets a new primary (design 6.10)
+void OnBotSpawn( CBasePlayer *pl );	// phase D: a spawn outside a round restart (classic: every spawn; a bomb-defuse late joiner): the class primary
 }

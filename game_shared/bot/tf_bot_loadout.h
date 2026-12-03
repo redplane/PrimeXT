@@ -1,0 +1,35 @@
+/*
+tf_bot_loadout.h - Tactical Force P15o phase D: bot classes, the random primary, the preference, balanced class assignment (engine-free)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "tf_bot_types.h"
+
+namespace tf_bot
+{
+constexpr int kClassCount = 4;
+constexpr int kPoolMax = 16;
+constexpr float kPrefDefaultMin = 40.0f, kPrefDefaultMax = 70.0f;
+
+// the registry weapon ids that are installed primaries (the server builds it from tf_weapon_registry)
+struct PrimaryPool { int ids[kPoolMax]; int count; };
+
+const char *ClassName( BotClass c );					// "shotgunner" "rifleman" "sniper" "smg"; "?" out of range
+bool ParseBotClass( const char *s, BotClass &out );			// shotgunner rifleman sniper smg submachinegunner (any case); out untouched on false
+// the class of a primary by the codes of the table (a weapon id of the registry). found = false for an id in no class (a pistol, the C4, a new primary)
+BotClass ClassForPrimary( int weaponId, bool &found );
+// the ids of the class that are present in the pool
+void CategoryOf( BotClass c, const PrimaryPool &pool, PrimaryPool &out );
+// p in [min, max] percent: both clamped to 0..100, swapped when min > max; roll in [0, 1]
+float DrawPreference( float minPct, float maxPct, float roll );
+// roll < p -> a uniform pick in the class's category (an empty category: any primary); else a uniform pick outside it (nothing outside: the category).
+// -1 for an empty pool. preferred tells which branch was taken (true for the first)
+int RollPrimary( BotClass c, float pPct, const PrimaryPool &pool, float rollPref, float rollPick, bool &preferred );
+// the class with the fewest bots; ties by the larger weight, then by roll in [0,1); a 0 weight is skipped (all 0: the roll over the counts)
+BotClass AssignBalanced( const int countsByClass[4], const float weights[4], float roll );
+bool ParseClassWeights( const char *s, float out[4] );		// "1 1 1 1"; false (out = 1 1 1 1) on fewer than 4 numbers, a negative or NaN one
+}

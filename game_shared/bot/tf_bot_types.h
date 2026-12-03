@@ -19,6 +19,9 @@ enum class QuotaMode : unsigned char { Normal = 0, Fill };
 enum class TaskId : unsigned char { Normal = 0, Pause, MoveToPosition, PickupItem, Camp, PlantBomb, DefuseBomb, FightEnemy, HuntEnemy, SeekCover, EscapeFromBomb, DestroyBreakable, Count };
 // P15o phase B: where a piece of knowledge came from (design 5.1)
 enum class KnowSource : unsigned char { Seen = 0, LastSeen, Radar, Heard, Hit, Bomb, Team, Server };	// Radar unused since Q-B12; Server (every enemy's position, never allows fire) appended
+enum class BotClass : unsigned char { Shotgunner = 0, Rifleman, Sniper, SubMachineGunner, Count };	// P15o-D: the four bot classes (Q-B16)
+enum class AmmoAction : unsigned char { None = 0, Switch, Cover, Reload, LastStand, Pickup };	// P15o-D 6.9.1 (Pickup: the human's low-ammo rule, 2026-12-03)
+enum class LastSeenStop : unsigned char { None = 0, Window, Budget, Seen, Blocked, Ammo };
 enum class BombKind : unsigned char { None = 0, Carried, Dropped, Planted };
 using Vec3 = tf_nav::Vec3;
 // P15o phase C: the mission (design 6.3). The facts are public ones (the HUD clock, the centre print): never a bomb position.

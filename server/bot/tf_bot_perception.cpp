@@ -21,13 +21,15 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_combat.h"
+#include "entities/armoury_entity.h"
+#include <string.h>
 #include <math.h>
 
 namespace
 {
 cvar_t tf_bot_fov = { "tf_bot_fov", "100", FCVAR_SERVER };
 cvar_t tf_bot_trace_budget = { "tf_bot_trace_budget", "600", FCVAR_SERVER };
-cvar_t tf_bot_pickup_weapons = { "tf_bot_pickup_weapons", "1", FCVAR_SERVER };
+cvar_t tf_bot_pickup_weapons = { "tf_bot_pickup_weapons", "0", FCVAR_SERVER };
 
 float g_windowStart = 0.0f;
 int g_traces = 0;
@@ -67,6 +69,91 @@ float tf_bot_perception::Fov( void )
 {
 	const float f = tf_bot_fov.value;
 	return f < 60.0f ? 60.0f : ( f > 140.0f ? 140.0f : f );
+}
+
+int tf_bot_perception::FindWeaponsInReach( CBasePlayer *pl, int slot, const char *skipClass, float radius, WeaponSpot *out, int max )
+{
+	int n = 0;
+	float dist[8];
+	if( max > 8 ) max = 8;
+	CBaseEntity *it = nullptr;
+	while(( it = UTIL_FindEntityInSphere( it, pl->pev->origin, radius )) != nullptr )
+	{
+		if( it->pev->flags & FL_KILLME )
+			continue;
+		const char *cn = STRING( it->pev->classname );
+		const char *wc = nullptr;
+		if( !strcmp( cn, "weaponbox" ))
+		{
+			if( it->pev->owner == pl->edict() || !( it->pev->flags & FL_ONGROUND ))
+				continue;		// the box the bot dropped itself, or one still in the air
+			CWeaponBox *box = (CWeaponBox *)it;
+			if( box->TF_IsBomb())
+				continue;
+			for( int s = 0; s < MAX_ITEM_TYPES && !wc; s++ )
+			{
+				CBasePlayerItem *bi = box->m_rgpPlayerItems[s];
+				if( !bi || bi->TF_IsBomb() || bi->iWeaponID() <= 0 || bi->iWeaponID() >= MAX_WEAPONS || CBaseWeaponContext::ItemInfoArray[bi->iWeaponID()].iSlot != slot )
+					continue;
+				CBasePlayerWeapon *gun = (CBasePlayerWeapon *)bi->GetWeaponPtr();
+				if( gun && gun->m_pWeaponContext && gun->iMaxClip() > 0 && tf_bot::MagazineLow( gun->m_pWeaponContext->m_iClip, gun->iMaxClip()))
+					continue;		// a dropped weapon with an empty or nearly empty magazine does not help
+				wc = STRING( bi->pev->classname );
+			}
+		}
+		else if( !strcmp( cn, "armoury_entity" ))
+		{
+			CArmoury *a = (CArmoury *)it;
+			const char *c = a->HasItem() ? a->WeaponClassname() : nullptr;
+			const tf_weapon_registry::WeaponEntry *we = c ? tf_weapon_registry::FindByClassname( c ) : nullptr;
+			if( we && we->weaponClass != tf_weapon_registry::WeaponClass::Equipment && CBaseWeaponContext::ItemInfoArray[we->weaponId].iSlot == slot )
+				wc = c;
+		}
+		if( !wc || ( skipClass && !strcmp( wc, skipClass )))
+			continue;
+		const float d = ( it->pev->origin - pl->pev->origin ).Length();
+		int at = n;
+		while( at > 0 && dist[at - 1] > d )
+			at--;
+		if( at >= max )
+			continue;
+		const int last = n < max ? n : max - 1;
+		for( int k = last; k > at; k-- )
+		{
+			out[k] = out[k - 1];
+			dist[k] = dist[k - 1];
+		}
+		out[at].ent = it->entindex();
+		out[at].pos = it->pev->origin;
+		strncpy( out[at].classname, wc, sizeof( out[at].classname ) - 1 );
+		out[at].classname[sizeof( out[at].classname ) - 1] = 0;
+		dist[at] = d;
+		if( n < max ) n++;
+	}
+	return n;
+}
+
+bool tf_bot_perception::ShotPasses( CBasePlayer *shooter, const Vector &from, const Vector &to, int targetEnt )
+{
+	Vector start = from;
+	edict_t *ignore = shooter->edict();
+	for( int pass = 0; pass < 4; pass++ )
+	{
+		TraceResult tr;
+		UTIL_TraceLine( start, to, dont_ignore_monsters, dont_ignore_glass, ignore, &tr );
+		if( tr.flFraction >= 1.0f )
+			return true;
+		CBaseEntity *hit = tr.pHit ? CBaseEntity::Instance( tr.pHit ) : nullptr;
+		if( !hit )
+			return false;
+		if( hit->entindex() == targetEnt )
+			return true;
+		if( strcmp( STRING( hit->pev->classname ), "func_breakable" ) || hit->pev->health <= 0 )
+			return false;		// a solid wall, a door, the world, anything else: the shot does not pass (no wall penetration)
+		start = tr.vecEndPos + ( to - from ).Normalize() * 2.0f;
+		ignore = hit->edict();
+	}
+	return false;
 }
 
 bool tf_bot_perception::PickupEnabled( void )

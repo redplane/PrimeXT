@@ -108,6 +108,13 @@ bool ParseTeamArg( const char *s, TeamArg &out )
 	return true;
 }
 
+float LastSeenWindow( Difficulty d )
+{
+	static const float w[4] = { 0.0f, 1.0f, 1.5f, 2.0f };
+	const int i = (int)d;
+	return w[i < 0 || i > 3 ? 1 : i];
+}
+
 Personality PersonalityFor( float roll )
 {
 	if( roll != roll || roll < 0.6f )

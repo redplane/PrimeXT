@@ -117,6 +117,7 @@ void CTfBot::RunDead( CBasePlayer *pl, float dt )
 		m_state = Roam::Dead;
 		m_follower.Clear();
 		ClearKnowledge();		// what it knew dies with it
+		ResetLife();
 		m_respawnAt = gpGlobals->time + 1.0f + RANDOM_FLOAT( 0.0f, 2.0f );
 		m_pressLogged = false;
 		m_viewInit = false;
@@ -174,7 +175,7 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 		if( cur == tf_bot::TaskId::Normal )
 			m_state = tf_bot_nav::Available() ? Roam::NeedGoal : Roam::Hold;
 	}
-	if( m_stand && cur != tf_bot::TaskId::FightEnemy )
+	if( m_stand && cur != tf_bot::TaskId::FightEnemy && cur != tf_bot::TaskId::PickupItem && cur != tf_bot::TaskId::SeekCover )	// the test stand-still still lets the ammo rules walk (D3)
 	{
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 		return;
