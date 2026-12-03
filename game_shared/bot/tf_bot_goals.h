@@ -21,4 +21,19 @@ constexpr float kRoamMinDist = 512.0f;
 int PickRoamNode( const RoamCandidate *c, int n, int current, Personality p, float roll );
 // How long the bot stands at the goal before it picks the next one, seconds. camp: the goal is a camp node.
 float PauseTime( bool camp, Personality p, float roll );
+
+// ---- phase C: the mission picks (SyPB FindGoal DE branch, FindDefendWaypoint, ChooseBombWaypoint without a position) ----
+struct Candidate { int node; float pathDist; bool campFlag, sniperFlag, teamT, teamCt, used, lineToTarget; };
+// The site a Rebel team attacks (Q-B12 revision): weight 1 / path distance, Rusher x2 on the nearest, Careful x2 on the site with fewer Special Force (sfNear may be null),
+// a site in `recent` (the last two planted sites, -1 = none; may be null) x0.5, every reachable site at least 30 %, then the seeded roll. pathDistToSite < 0 = unreachable.
+// -1 when none is reachable. weightsOut (optional, `sites` floats) gets the final weights.
+int PickAttackSite( const float *pathDistToSite, int sites, Personality p, const int *sfNear, const int *recent, float roll, float *weightsOut = nullptr );
+// A node to stand on: not used by a teammate, flags of the team (a Counter-only node is never a Rebel camp, a Terrorist-only node never a Special Force camp),
+// sniper nodes only with a scoped weapon, camp-flagged first. PickDefendNode also wants a clear line to the target (any eligible node when none has one).
+int PickDefendNode( const Candidate *c, int n, Team team, bool scoped, float roll );
+int PickCampNode( const Candidate *c, int n, Team team, bool scoped, float roll );
+// The nearest site the team has not searched; all searched -> the nearest of all (start over). -1 when no site is reachable.
+int PickSearchSite( const float *pathDistToSite, int sites, unsigned searchedMask );
+// 0 back-off, 1 camp, 2 forward, 3 goal (SyPB FindGoal tactics) by personality
+int PickRoamTactic( Personality p, float r0, float r1, float r2, float r3 );
 }

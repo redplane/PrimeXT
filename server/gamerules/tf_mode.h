@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #pragma once
 #include "tf_game_mode.h"
+#include "bot/tf_bot_types.h"
 
 class CBasePlayer;
 class CBaseEntity;
@@ -48,6 +49,8 @@ public:
 	virtual void OnBombPlanted( CBasePlayer *planter, CBaseEntity *site ) {}
 	virtual void OnBombDefused( CBasePlayer *defuser ) {}
 	virtual void OnBombExploded() {}
+	// P15o phase C: the public facts of the mission (phase, round clock, bomb state and its clock; never a position) for the bots. Default: no mission.
+	virtual void GetMissionFacts( tf_bot::MissionFacts &out ) const { out = tf_bot::MissionFacts{ false, tf_bot::Phase::NoMission, 0, 0.0f, 0, 0.0f }; }
 	virtual bool KeepsBombSites() const { return false; }	// CBombDefuseMode: true (design 3.5)
 };
 

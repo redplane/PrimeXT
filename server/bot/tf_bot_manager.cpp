@@ -21,6 +21,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_quota.h"
 #include "bot/tf_bot_profile.h"
 #include "bot/tf_bot_perception.h"
+#include "bot/tf_bot_map.h"
+#include "bot/tf_bot_team.h"
+#include "tf_bomb_vis.h"
 #include "nav/tf_nav_world.h"
 #include <string.h>
 #include <stdlib.h>
@@ -126,6 +129,14 @@ CTfBot *Resolve( const char *s )	// "<index>" or a name
 	const int n = atoi( s );
 	if( n >= 1 && n <= MaxClients() && g_bots[n] )
 		return g_bots[n];
+#ifdef TF_DEV_TESTS
+	if( !_stricmp( s, "carrier" ) && tf_bot_team::CarrierIndex() >= 1 && tf_bot_team::CarrierIndex() <= MaxClients() )	// the C4 carrier (a test shortcut: evidence cameras)
+		return g_bots[tf_bot_team::CarrierIndex()];
+	if( !_stricmp( s, "defuser" ))
+		for( int i = 1; i <= MaxClients(); i++ )
+			if( g_bots[i] && tf_bot_team::IsDefuser( i ))
+				return g_bots[i];
+#endif
 	for( int i = 1; i <= MaxClients(); i++ )
 	{
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
@@ -351,7 +362,7 @@ void Cmd_DevKnows_f( void )
 		ALERT( at_console, "usage: tf_dev_bot_knows <bot index|name>\n" );
 		return;
 	}
-	static const char *const src[] = { "seen", "last-seen", "radar", "heard", "hit", "bomb", "team" };
+	static const char *const src[] = { "seen", "last-seen", "radar", "heard", "hit", "bomb", "team", "server" };
 	tf_bot::Memory &m = b->Mem();
 	if( b->Pc().item.valid )
 		ALERT( at_console, "TFKNOWS slot=%d item ent=%d class=%d pos=(%.0f %.0f %.0f)\n", b->Index(), b->Pc().item.ent, b->Pc().item.weaponClass, b->Pc().item.pos.x, b->Pc().item.pos.y, b->Pc().item.pos.z );
@@ -373,7 +384,7 @@ void Cmd_TestVision_f( void )
 		ALERT( at_console, "usage: tf_test_bot_vision <target index>\n" );
 		return;
 	}
-	static const char *const src[] = { "seen", "last-seen", "radar", "heard", "hit", "bomb", "team" };
+	static const char *const src[] = { "seen", "last-seen", "radar", "heard", "hit", "bomb", "team", "server" };
 	for( int i = 1; i <= MaxClients(); i++ )
 	{
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
@@ -426,6 +437,72 @@ void Cmd_DevStand_f( void )
 	b->SetStand( atoi( CMD_ARGV( 2 )) != 0 );
 }
 
+// tf_dev_bot_cam <bot> [dist] [eyeUp]: the host (noclip) beside a bot, side-on, outside solid geometry (the mission evidence screenshots)
+void Cmd_DevCam_f( void )
+{
+	CTfBot *b = Resolve( CMD_ARGV( 1 ));
+	edict_t *host = INDEXENT( 1 );
+	CBaseEntity *p = b ? CBaseEntity::Instance( b->Edict()) : nullptr;
+	if( !p || FNullEnt( host ))
+	{
+		ALERT( at_console, "usage: tf_dev_bot_cam <bot index|name> [dist] [eyeUp]\n" );
+		return;
+	}
+	float dist = CMD_ARGC() > 2 ? (float)atof( CMD_ARGV( 2 )) : 130.0f;
+	const float eyeUp = CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 20.0f;
+	const float yaw = p->pev->angles.y * 3.14159265f / 180.0f;
+	const Vector right( sinf( yaw ), -cosf( yaw ), 0.0f );
+	Vector pos = p->pev->origin + right * dist + Vector( 0, 0, eyeUp - 28.0f );
+	while( POINT_CONTENTS( pos ) == CONTENTS_SOLID && fabsf( dist ) > 50.0f )
+	{
+		dist += dist > 0.0f ? -20.0f : 20.0f;
+		pos = p->pev->origin + right * dist + Vector( 0, 0, eyeUp - 28.0f );
+	}
+	UTIL_SetOrigin( CBaseEntity::Instance( host ), pos );
+	host->v.velocity = g_vecZero;
+	const Vector d = p->pev->origin + Vector( 0, 0, 20 ) - pos;		// look at the bot's chest
+	const float hd = sqrtf( d.x * d.x + d.y * d.y );
+	const float cy = atan2f( d.y, d.x ) * ( 180.0f / 3.14159265f ), cp = -atan2f( d.z, hd > 1.0f ? hd : 1.0f ) * ( 180.0f / 3.14159265f );
+	host->v.v_angle = Vector( cp, cy, 0.0f );
+	host->v.angles = Vector( -cp / 3.0f, cy, 0.0f );
+	host->v.punchangle = g_vecZero;
+	host->v.fixangle = 1;
+}
+
+// tf_dev_bot_view <bot>: the host at the bot's eye with the bot's view (what the bot sees)
+void Cmd_DevView_f( void )
+{
+	CTfBot *b = Resolve( CMD_ARGV( 1 ));
+	edict_t *host = INDEXENT( 1 );
+	CBasePlayer *p = b ? (CBasePlayer *)CBaseEntity::Instance( b->Edict()) : nullptr;
+	if( !p || FNullEnt( host ))
+		return;
+	UTIL_SetOrigin( CBaseEntity::Instance( host ), p->pev->origin );
+	host->v.velocity = g_vecZero;
+	host->v.angles = host->v.v_angle = p->pev->v_angle;
+	host->v.fixangle = 1;
+}
+
+// tf_dev_bot_killcarrier: kills the Rebel who carries the C4 now (no frag or death change), as tf_dev_kill does (the C3 run)
+void Cmd_DevKillCarrier_f( void )
+{
+	CBaseEntity *be = nullptr;
+	tf_bomb_vis::Kind kind;
+	CBasePlayer *carrier = nullptr;
+	if( !tf_bomb_vis::Current( be, kind, carrier ) || kind != tf_bomb_vis::Kind::Carried || !carrier || !carrier->IsAlive())
+	{
+		ALERT( at_console, "tf_dev_bot_killcarrier: nobody carries the C4\n" );
+		return;
+	}
+	const float frags = carrier->pev->frags;
+	const int deaths = carrier->m_iDeaths;
+	carrier->pev->health = 0;
+	carrier->Killed( carrier->pev, GIB_NEVER );
+	carrier->pev->frags = frags;
+	carrier->m_iDeaths = deaths;
+	ALERT( at_console, "TFBOT dev killed the carrier slot=%d\n", carrier->entindex());
+}
+
 void Cmd_DevOrder_f( void )
 {
 	CTfBot *b = Resolve( CMD_ARGV( 1 ));
@@ -451,6 +528,7 @@ void tf_bot_manager::RegisterCvars( void )
 	CVAR_REGISTER( &tf_bot_difficulty );
 	CVAR_REGISTER( &tf_bot_join_team );
 	tf_bot_perception::RegisterCvars();
+	tf_bot_map::RegisterCvars();
 	g_engfuncs.pfnAddServerCommand( "tf_bot_add", Cmd_Add_f );
 	g_engfuncs.pfnAddServerCommand( "tf_bot_kick", Cmd_Kick_f );
 	g_engfuncs.pfnAddServerCommand( "tf_bot_kill", Cmd_Kill_f );
@@ -461,6 +539,9 @@ void tf_bot_manager::RegisterCvars( void )
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_info", Cmd_DevInfo_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_order", Cmd_DevOrder_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_knows", Cmd_DevKnows_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_cam", Cmd_DevCam_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_killcarrier", Cmd_DevKillCarrier_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_view", Cmd_DevView_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_pairs", Cmd_DevPairs_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_stand", Cmd_DevStand_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_bot_vision", Cmd_TestVision_f );
@@ -476,6 +557,8 @@ void tf_bot_manager::LevelStart( void )
 		Remove( i );		// the engine dropped every fake client with the map change
 	LoadNames();
 	tf_bot_nav::LevelInit();
+	tf_bot_map::LevelInit();		// phase C: the bomb sites of the map
+	tf_bot_team::Reset();
 	g_levelAt = gpGlobals->time;
 	g_quotaAt = gpGlobals->time + 2.0f;		// the host is in by then
 }
@@ -623,6 +706,7 @@ int tf_bot_manager::Kick( const char *selector, const char *why )
 
 void tf_bot_manager::Frame( void )
 {
+	tf_bot_team::Update();		// phase C: the team board, once per 0.5 s, before the bots run
 	for( int i = 1; i <= MaxClients(); i++ )
 	{
 		if( !g_bots[i] )

@@ -21,6 +21,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_knowledge.h"
 #include "bot/tf_bot_tasks.h"
 #include "bot/tf_bot_combat.h"
+#include "bot/tf_bot_sites.h"
+#include "bot/tf_bot_mission.h"
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -266,7 +268,7 @@ void TestBotGoalsRoam( void )
 	for( int i = 0; i < 100; i++ )
 	{
 		const int n = PickRoamNode( c, 5, 1, Personality::Normal, i / 100.0f );
-		ok = ok && ( n == 2 || n == 3 );	// 1 is the current node, 0 and 4 are too near
+		ok = ok && ( n == 2 || n == 3 );	// 1 is the current node, 0 and 4 are too nearTo
 	}
 	Check( ok, "roam: skips the current node and nodes nearer than 512 u" );
 	Check( PickRoamNode( c, 5, 2, Personality::Normal, 0.0f ) == 1 && PickRoamNode( c, 5, 2, Personality::Normal, 0.999f ) == 3, "roam: the weights spread the roll over the far nodes in order" );
@@ -367,8 +369,9 @@ void TestBotKnowledge( void )
 	Vec3 bp = V( 10, 20, 30 );
 	m.NoteBomb( BombKind::Planted, &bp, true, 1.0f );
 	Check( m.Bomb() == BombKind::Planted && m.BombPos( p ) && Near( p.y, 20.0f ), "knowledge: an allowed bomb note stores the position" );
-	m.NoteBomb( BombKind::Planted, &bp, false, 2.0f );
-	Check( m.Bomb() == BombKind::Planted && !m.BombPos( p ), "knowledge: a refused bomb note stores no position even when offered" );
+	bp = V( 11, 21, 31 );
+	m.NoteBomb( BombKind::Planted, &bp, true, 2.0f );
+	Check( m.Bomb() == BombKind::Planted && m.BombPos( p ) && Near( p.y, 21.0f ), "knowledge (Q-B12): a bomb note always stores the position, a later note replaces it" );
 	m.NoteBomb( BombKind::Carried, nullptr, true, 3.0f );
 	Check( !m.BombPos( p ), "knowledge: no position offered -> none" );
 	m.NoteBomb( BombKind::None, &bp, true, 4.0f );
@@ -376,6 +379,23 @@ void TestBotKnowledge( void )
 	m.NoteBomb( BombKind::Dropped, &bp, true, 5.0f );
 	m.Reset();
 	Check( !m.BombPos( p ) && m.Bomb() == BombKind::None && m.Count() == 0, "knowledge: Reset forgets the bomb" );
+
+	// Q-B12: Server entries (every enemy's position) never allow aim or fire and are forgotten after 0.5 s
+	m.Note( 5, KnowSource::Server, V( 1, 0, 0 ), 10.0f );
+	Check( m.Count() == 1 && m.LastKnown( 5 ) && m.LastKnown( 5 )->src == KnowSource::Server, "knowledge: a Server note is stored" );
+	Check( !m.CanAimAt( 5, 10.0f, 0.0f ) && !m.CanAimAt( 5, 12.0f, 0.0f ), "knowledge: a Server entry never allows aim or fire (Q-B13)" );
+	m.Note( 5, KnowSource::Server, V( 9, 0, 0 ), 10.1f );
+	Check( m.Count() == 1 && Near( m.LastKnown( 5 )->pos.x, 9.0f ), "knowledge: a Server note replaces the entry each tick" );
+	m.Age( 10.4f );
+	Check( m.Count() == 1, "knowledge: a Server entry lives 0.5 s" );
+	m.Age( 10.7f );
+	Check( m.Count() == 0, "knowledge: a Server entry is forgotten after 0.5 s" );
+	m.Note( 6, KnowSource::Seen, V( 2, 0, 0 ), 20.0f );
+	m.Note( 6, KnowSource::Server, V( 8, 0, 0 ), 20.05f );
+	Check( m.LastKnown( 6 )->src == KnowSource::Seen && Near( m.LastKnown( 6 )->pos.x, 2.0f ) && m.CanAimAt( 6, 20.05f, 0.0f ), "knowledge: a Server note does not downgrade a fresh own sighting" );
+	for( int i = 0; i < 20; i++ )
+		m.Note( 100 + i, KnowSource::Server, V( 0, 0, 0 ), 21.0f + i * 0.01f );
+	Check( m.Count() == 16, "knowledge: the 16-entry limit holds with Server entries" );
 }
 
 void TestBotTasks( void )
@@ -448,7 +468,7 @@ void TestBotCombat( void )
 	list[0].shooting = false;
 	list[0].dist = 1500.0f;
 	list[0].carriesC4 = true;
-	Check( PickTarget( list, 2 ) == 2, "combat: the C4 carrier at 1500 u (score 1000) is still behind a near target (1700)" );
+	Check( PickTarget( list, 2 ) == 2, "combat: the C4 carrier at 1500 u (score 1000) is still behind a nearTo target (1700)" );
 	list[0].dist = 600.0f;
 	Check( PickTarget( list, 2 ) == 1, "combat: the C4 carrier scores double" );
 	list[0].carriesC4 = false;
@@ -532,6 +552,342 @@ void TestBotCombat( void )
 	Check( dw.x < 0.9999f, "aim: an easy bot with no time on target is off the axis" );
 }
 
+NodePt NP( float x, float y, float z, bool goal = false, bool camp = false, bool sniper = false, bool usable = true )
+{
+	NodePt n = { { x, y, z }, goal, camp, sniper, usable, 0 };
+	return n;
+}
+
+SiteBox SB( float x, float y, float z, float half = 128.0f )
+{
+	SiteBox b = { { x, y, z }, { x - half, y - half, z - 64.0f }, { x + half, y + half, z + 64.0f } };
+	return b;
+}
+
+void TestBotSites( void )
+{
+	SiteBox sites[2] = { SB( 0, 0, 0 ), SB( 2000, 0, 0 ) };
+	NodePt nodes[8] = { NP( 10, 10, 0, true ), NP( 100, 0, 0, true ), NP( 2000, 50, 0, true ), NP( 4000, 0, 0, true ), NP( 300, 0, 0 ), NP( 2050, 0, 0 ), NP( 9000, 0, 0 ), NP( 0, 0, 0, false, true ) };
+	SiteNodes out[2];
+	int ign[4];
+	int n = ClassifySites( sites, 2, nodes, 8, out, ign, 4, false );
+	Check( out[0].count == 2 && out[0].source == SiteSource::Pwf && out[1].count == 1 && out[1].source == SiteSource::Pwf, "sites: goal waypoints inside a site belong to it (source pwf)" );
+	Check( n == 1 && ign[0] == 3, "sites: a goal waypoint that matches no site is ignored and listed" );
+	NodePt nearTo[1] = { NP( 300, 0, 100, true ) };
+	SiteBox one[1] = { SB( 0, 0, 0, 50.0f ) };
+	SiteNodes o1[1];
+	ClassifySites( one, 1, nearTo, 1, o1, ign, 4, false );
+	Check( o1[0].count == 1 && o1[0].source == SiteSource::Pwf, "sites: a goal within 384 u of the centre belongs to the site" );
+	NodePt far1[1] = { NP( 390, 0, 0, true ) };
+	n = ClassifySites( one, 1, far1, 1, o1, ign, 4, false );
+	Check( n == 1 && o1[0].count == 0 || o1[0].source == SiteSource::None || o1[0].source == SiteSource::Derived, "sites: a goal beyond 384 u is not taken" );
+	// derived: no goal flags
+	NodePt noGoal[3] = { NP( 10, 0, 0 ), NP( 20, 20, 0 ), NP( 5000, 0, 0 ) };
+	ClassifySites( one, 1, noGoal, 3, o1, ign, 4, false );
+	Check( o1[0].count == 2 && o1[0].source == SiteSource::Derived && !o1[0].straight, "sites: no goal -> the usable nodes inside the box (derived)" );
+	NodePt nearOnly[2] = { NP( 300, 0, 0 ), NP( 700, 0, 0 ) };
+	ClassifySites( one, 1, nearOnly, 2, o1, ign, 4, false );
+	Check( o1[0].count == 1 && o1[0].nodes[0] == 0 && o1[0].source == SiteSource::Derived && o1[0].straight, "sites: none inside -> the nearest within 512 u and a straight last step" );
+	NodePt unusable[1] = { NP( 10, 0, 0, false, false, false, false ) };
+	ClassifySites( one, 1, unusable, 1, o1, ign, 4, false );
+	Check( o1[0].count == 0 && o1[0].source == SiteSource::None, "sites: an unreachable node never counts; no node at all -> none" );
+	NodePt tooFar[1] = { NP( 600, 0, 0 ) };
+	ClassifySites( one, 1, tooFar, 1, o1, ign, 4, false );
+	Check( o1[0].count == 0, "sites: a node beyond 512 u is not derived" );
+	ClassifySites( sites, 2, nodes, 8, out, ign, 4, true );
+	Check( out[0].source == SiteSource::Derived && out[1].source == SiteSource::Derived, "sites: ignoreGoals (the test switch) derives every site" );
+	Check( ClassifySites( nullptr, 2, nodes, 8, out, ign, 4, false ) == 0 && ClassifySites( sites, 0, nodes, 8, out, ign, 4, false ) == 0, "sites: no sites or null -> nothing" );
+	char nm[8];
+	SiteName( 0, nullptr, nm );
+	Check( !strcmp( nm, "A" ), "sites: the first site without a label is A" );
+	SiteName( 2, "", nm );
+	Check( !strcmp( nm, "C" ), "sites: an empty label falls back to the letter" );
+	SiteName( 1, "Mid", nm );
+	Check( !strcmp( nm, "Mid" ), "sites: the label key wins" );
+	SiteName( 30, nullptr, nm );
+	Check( !strcmp( nm, "S30" ), "sites: beyond Z the name is S<n>" );
+	Check( InBox( sites[0], V( 0, 0, 0 )) && !InBox( sites[0], V( 500, 0, 0 )), "sites: InBox" );
+	// camp candidates
+	NodePt cn[4] = { NP( 0, 0, 0, false, true ), NP( 10, 0, 0 ), NP( 20, 0, 0, false, false, true ), NP( 30, 0, 0, false, true, false, false ) };
+	float pd[4] = { 500, 100, 1100, 100 };
+	bool lc[4] = { true, true, true, true };
+	int out2[4];
+	int k = CampCandidates( cn, pd, lc, 4, V( 0, 0, 0 ), out2, 4 );
+	Check( k == 1 && out2[0] == 0, "camp: camp / sniper nodes within 1024 u of path distance, usable only" );
+	NodePt cn2[3] = { NP( 300, 0, 0 ), NP( 100, 0, 0 ), NP( 2000, 0, 0 ) };
+	float pd2[3] = { 300, 100, 2000 };
+	bool lc2[3] = { true, true, true };
+	k = CampCandidates( cn2, pd2, lc2, 3, V( 0, 0, 0 ), out2, 4 );
+	Check( k == 1 && out2[0] == 0, "camp: none flagged -> usable nodes 256..1024 u from the centre with a clear line" );
+	lc2[0] = false;
+	Check( CampCandidates( cn2, pd2, lc2, 3, V( 0, 0, 0 ), out2, 4 ) == 0 && CampCandidates( nullptr, pd2, lc2, 3, V( 0, 0, 0 ), out2, 4 ) == 0, "camp: no line -> none; null -> 0" );
+}
+
+void TestBotGoalsMission( void )
+{
+	const float d[3] = { 900.0f, 300.0f, 600.0f };
+	float w[3];
+	PickAttackSite( d, 3, Personality::Normal, nullptr, nullptr, 0.5f, w );
+	Check( Near( w[0] + w[1] + w[2], 1.0f ) && w[1] > w[2] && w[1] > w[0] && Near( w[0], 0.3f ) && Near( w[2], 0.3f ) && Near( w[1], 0.4f ), "goals: weights follow 1 / path distance (nearest highest), sum 1, floor 30 %" );
+	const float two[2] = { 300.0f, 3000.0f };
+	float w2[2];
+	PickAttackSite( two, 2, Personality::Normal, nullptr, nullptr, 0.5f, w2 );
+	Check( Near( w2[0], 0.7f ) && Near( w2[1], 0.3f ), "goals: a far site keeps 30 % (a 10x distance would give 9 %)" );
+	int count0 = 0, count1 = 0;
+	for( int i = 0; i < 1000; i++ )
+	{
+		const int pick = PickAttackSite( two, 2, Personality::Normal, nullptr, nullptr, ( i + 0.5f ) / 1000.0f );
+		if( pick == 0 ) count0++; else if( pick == 1 ) count1++;
+	}
+	Check( count0 > 0 && count1 > 0 && count1 >= 290 && count1 <= 310, "goals: over 1000 seeded rolls both sites are picked (the far one about 30 %)" );
+	float wr[2];
+	PickAttackSite( two, 2, Personality::Rusher, nullptr, nullptr, 0.5f, wr );
+	Check( wr[0] > 0.7f - 0.001f && wr[1] >= 0.3f - 0.001f && wr[1] <= 0.3f + 0.001f, "goals: a Rusher doubles the nearest site (still 30 % for the other)" );
+	const float near2[2] = { 500.0f, 500.0f };
+	const int sf[2] = { 3, 1 };
+	float wc[2];
+	PickAttackSite( near2, 2, Personality::Careful, sf, nullptr, 0.5f, wc );
+	Check( wc[1] > wc[0] && Near( wc[0] + wc[1], 1.0f ), "goals: a Careful bot doubles the site with fewer living Special Force" );
+	const int same[2] = { 2, 2 };
+	PickAttackSite( near2, 2, Personality::Careful, same, nullptr, 0.5f, wc );
+	Check( Near( wc[0], 0.5f ) && Near( wc[1], 0.5f ), "goals: a Careful bot with equal Special Force on both keeps the weights" );
+	const int rec[2] = { 0, -1 };
+	float wh[2];
+	PickAttackSite( near2, 2, Personality::Normal, nullptr, rec, 0.5f, wh );
+	Check( wh[1] > wh[0] && Near( wh[0], 1.0f / 3.0f ) , "goals: a site planted at in the last two rounds counts half" );
+	const int rec2[2] = { 1, 0 };
+	PickAttackSite( near2, 2, Personality::Normal, nullptr, rec2, 0.5f, wh );
+	Check( Near( wh[0], 0.5f ) && Near( wh[1], 0.5f ), "goals: both sites recent -> equal again" );
+	const float partly[3] = { -1.0f, -1.0f, 50.0f };
+	Check( PickAttackSite( partly, 3, Personality::Careful, nullptr, nullptr, 0.1f ) == 2 && PickAttackSite( partly, 3, Personality::Rusher, nullptr, nullptr, 0.1f ) == 2, "goals: unreachable sites are skipped" );
+	const float none[2] = { -1.0f, -1.0f };
+	Check( PickAttackSite( none, 2, Personality::Normal, nullptr, nullptr, 0.5f ) == -1 && PickAttackSite( nullptr, 2, Personality::Normal, nullptr, nullptr, 0.5f ) == -1 && PickAttackSite( d, 0, Personality::Normal, nullptr, nullptr, 0.5f ) == -1, "goals: no reachable site -> -1" );
+	Check( PickAttackSite( d, 3, Personality::Normal, nullptr, nullptr, NAN ) >= 0 && PickAttackSite( d, 3, Personality::Normal, nullptr, nullptr, 7.0f ) >= 0, "goals: a NaN or too large roll is safe" );
+
+	Candidate c[5] = { { 10, 100, true, false, false, false, false, true }, { 11, 100, true, false, true, false, false, true }, { 12, 100, true, false, false, true, false, true },
+		{ 13, 100, false, true, false, false, false, true }, { 14, 100, true, false, false, false, true, true } };
+	bool seen[20] = {};
+	for( int i = 0; i < 20; i++ )
+		seen[PickDefendNode( c, 5, Team::SpecialForce, false, i / 20.0f )] = true;
+	Check( seen[10] && seen[12] && !seen[11] && !seen[13] && !seen[14], "goals: an SF defender never takes a Terrorist-only node, a used node or an unscoped sniper node" );
+	memset( seen, 0, sizeof( seen ));
+	for( int i = 0; i < 20; i++ )
+		seen[PickCampNode( c, 5, Team::Rebel, false, i / 20.0f )] = true;
+	Check( seen[10] && seen[11] && !seen[12], "goals: a Rebel camp is never a Counter-only node" );
+	int sn = PickDefendNode( c, 5, Team::SpecialForce, true, 0.99f );
+	Check( sn == 10 || sn == 12, "goals: camp-flagged nodes come first even for a scoped bot" );
+	Candidate onlySniper[1] = { { 20, 100, false, true, false, false, false, true } };
+	Check( PickDefendNode( onlySniper, 1, Team::SpecialForce, false, 0.5f ) == -1 && PickDefendNode( onlySniper, 1, Team::SpecialForce, true, 0.5f ) == 20, "goals: sniper nodes only with a scoped weapon" );
+	Candidate noLine[2] = { { 30, 100, true, false, false, false, false, false }, { 31, 100, true, false, false, false, false, false } };
+	Check( PickDefendNode( noLine, 2, Team::SpecialForce, false, 0.0f ) == 30, "goals: with no clear line any eligible node is taken" );
+	Candidate mixed[2] = { { 40, 100, true, false, false, false, false, false }, { 41, 100, true, false, false, false, false, true } };
+	Check( PickDefendNode( mixed, 2, Team::SpecialForce, false, 0.0f ) == 41 && PickCampNode( mixed, 2, Team::SpecialForce, false, 0.0f ) == 40, "goals: PickDefendNode wants the line, PickCampNode does not" );
+	Check( PickDefendNode( nullptr, 3, Team::Rebel, false, 0.0f ) == -1 && PickDefendNode( c, 0, Team::Rebel, false, 0.0f ) == -1, "goals: no candidates -> -1" );
+
+	const float sd[3] = { 500.0f, 200.0f, 900.0f };
+	Check( PickSearchSite( sd, 3, 0 ) == 1, "goals: the nearest site is searched first" );
+	Check( PickSearchSite( sd, 3, 1u << 1 ) == 0, "goals: a searched site is skipped" );
+	Check( PickSearchSite( sd, 3, 7 ) == 1, "goals: all searched -> start over at the nearest" );
+	const float sr[3] = { -1.0f, 300.0f, -1.0f };
+	Check( PickSearchSite( sr, 3, 2 ) == 1 && PickSearchSite( nullptr, 3, 0 ) == -1 && PickSearchSite( sr, 0, 0 ) == -1, "goals: unreachable sites are skipped; null -> -1" );
+	Check( PickRoamTactic( Personality::Rusher, 0.9f, 0, 0, 0 ) == 3 && PickRoamTactic( Personality::Rusher, 0.3f, 0, 0, 0 ) == 2 && PickRoamTactic( Personality::Careful, 0.5f, 0, 0, 0 ) == 1
+		&& PickRoamTactic( Personality::Careful, 0.1f, 0, 0, 0 ) == 0 && PickRoamTactic( Personality::Normal, 0.99f, 0, 0, 0 ) == 3 && PickRoamTactic( Personality::Normal, NAN, 0, 0, 0 ) == 0, "goals: roam tactics by personality" );
+}
+
+MissionFacts LiveFacts( int bombState = 0, float roundLeft = 100.0f, float bombLeft = 0.0f )
+{
+	MissionFacts f = { true, Phase::Live, 1, roundLeft, bombState, bombLeft };
+	return f;
+}
+
+SelfState Rebel( bool carries = false, bool inZone = false )
+{
+	SelfState s = { Team::Rebel, true, carries, inZone, false, 0.0f, Personality::Normal, -1, 0.0f, false };
+	return s;
+}
+
+SelfState Sf( int defend = 0 )
+{
+	SelfState s = { Team::SpecialForce, true, false, false, false, 0.0f, Personality::Normal, defend, 0.0f, false };
+	return s;
+}
+
+TeamState Ts( void )
+{
+	TeamState t = { 2, 1, false, false, false, false, 5.0f };
+	return t;
+}
+
+void TestBotMissionRebel( void )
+{
+	const TeamState t = Ts();
+	Order o = Decide( LiveFacts(), Rebel( true, false ), t, BombKind::None, false, 0.0f, 10.0f );
+	Check( o.role == Role::Carry && o.task == TaskId::MoveToPosition && o.site == 1 && o.wantC4 && !o.pressAttack, "rebel R1: the carrier outside the zone walks to the plan site" );
+	o = Decide( LiveFacts(), Rebel( true, true ), t, BombKind::None, false, 0.0f, 10.0f );
+	Check( o.role == Role::Carry && o.task == TaskId::PlantBomb && o.pressAttack && o.wantC4, "rebel R1: inside the zone the carrier plants (select the C4, hold attack)" );
+	SelfState runner = Rebel( true, false );
+	o = Decide( LiveFacts(), runner, t, BombKind::None, false, 0.0f, 10.0f );
+	Check( o.task == TaskId::MoveToPosition && Near( o.desire, kCarryRunDesire ), "rebel R1: no enemy in view: the carrier runs above FightEnemy" );
+	runner.enemySeen = true;
+	runner.enemyDist = 1200.0f;
+	o = Decide( LiveFacts(), runner, t, BombKind::None, false, 0.0f, 10.0f );
+	Check( o.task == TaskId::MoveToPosition && Near( o.desire, kCarryRunDesire ), "rebel R1: an enemy beyond 800 u does not stop the carrier" );
+	runner.enemyDist = 500.0f;
+	o = Decide( LiveFacts(), runner, t, BombKind::None, false, 0.0f, 10.0f );
+	Check( o.task == TaskId::MoveToPosition && Near( o.desire, 0.0f ), "rebel R1: an enemy within 800 u is fought (default MoveToPosition desire, under FightEnemy)" );
+	SelfState fighter = Rebel( true, true );
+	fighter.enemySeen = true;
+	fighter.enemyDist = 500.0f;
+	o = Decide( LiveFacts(), fighter, t, BombKind::None, false, 0.0f, 10.0f );
+	Check( o.task == TaskId::PlantBomb && Near( o.desire, kPlantDesireLowered ), "rebel R1: a SEEN enemy within 600 u lowers the plant below FightEnemy (fight, then resume)" );
+	fighter.arming = true;
+	fighter.plantLeft = 0.5f;
+	o = Decide( LiveFacts(), fighter, t, BombKind::None, false, 0.0f, 10.0f );
+	Check( Near( o.desire, 0.0f ), "rebel R1: a plant that finishes in under a second keeps its full desire" );
+	fighter.enemyDist = 700.0f;
+	fighter.arming = false;
+	o = Decide( LiveFacts(), fighter, t, BombKind::None, false, 0.0f, 10.0f );
+	Check( Near( o.desire, 0.0f ), "rebel R1 commit: inside the zone an enemy seen beyond 600 u does not stop the plant" );
+	fighter.enemySeen = false;
+	o = Decide( LiveFacts(), fighter, t, BombKind::None, false, 0.0f, 10.0f );
+	Check( Near( o.desire, 0.0f ), "rebel R1 commit: an enemy that is only known (not seen) never stops the plant" );
+	fighter.hit = true;
+	o = Decide( LiveFacts(), fighter, t, BombKind::None, false, 0.0f, 10.0f );
+	Check( Near( o.desire, kPlantDesireLowered ), "rebel R1 commit: a hit carrier fights first" );
+	fighter.arming = true;
+	fighter.plantLeft = 0.5f;
+	o = Decide( LiveFacts(), fighter, t, BombKind::None, false, 0.0f, 10.0f );
+	Check( Near( o.desire, 0.0f ), "rebel R1 commit: a hit carrier whose plant ends in under a second plants on" );
+	Check( ReplanOnDefenders( 3, 1 ) && ReplanOnDefenders( 2, 0 ) && !ReplanOnDefenders( 2, 1 ) && !ReplanOnDefenders( 0, 0 ), "rebel R1: the plan moves when 2+ more Special Force stand at the planned site" );
+	Check( RelocateAfterAborts( 3 ) && RelocateAfterAborts( 5 ) && !RelocateAfterAborts( 2 ) && !RelocateAfterAborts( 0 ), "rebel R1: three aborted plants -> another node of the site" );
+	o = Decide( LiveFacts( 0, 30.0f ), Rebel( true, false ), t, BombKind::None, false, 0.0f, 10.0f );
+	Check( o.role == Role::Rush && o.task == TaskId::MoveToPosition, "rebel rush: under 40 s the carrier hurries (Rush)" );
+	o = Decide( LiveFacts( 0, 30.0f ), Rebel( true, true ), t, BombKind::None, false, 0.0f, 10.0f );
+	Check( o.role == Role::Rush && o.task == TaskId::PlantBomb, "rebel rush: and plants at once inside any zone" );
+	o = Decide( LiveFacts( 0, 30.0f ), Rebel(), t, BombKind::None, false, 0.0f, 10.0f );
+	Check( o.role == Role::None, "rebel rush: the escort stops under 40 s" );
+	TeamState drop = t;
+	drop.c4Dropped = true;
+	drop.iAmFetcher = true;
+	o = Decide( LiveFacts(), Rebel(), drop, BombKind::Dropped, true, 0.0f, 10.0f );
+	Check( o.role == Role::Fetch && o.task == TaskId::PickupItem && o.wantC4, "rebel R2: the nearest Rebel fetches a dropped C4" );
+	drop.iAmFetcher = false;
+	o = Decide( LiveFacts(), Rebel(), drop, BombKind::Dropped, true, 0.0f, 10.0f );
+	Check( o.role == Role::Escort, "rebel R2: the others escort" );
+	o = Decide( LiveFacts(), Rebel(), t, BombKind::None, false, 0.0f, 10.0f );
+	Check( o.role == Role::Escort && o.task == TaskId::MoveToPosition && o.site == 1 && !o.wantC4, "rebel R3: escort toward the plan site" );
+	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), Rebel(), t, BombKind::Planted, true, 40.0f, 10.0f );
+	Check( o.role == Role::Guard && o.task == TaskId::Camp, "rebel R4: guard the planted bomb" );
+	o = Decide( LiveFacts( 1, 100.0f, 9.0f ), Rebel(), t, BombKind::Planted, true, 9.0f, 10.0f );
+	Check( o.role == Role::Escape && o.task == TaskId::EscapeFromBomb, "rebel R5: escape when the bomb left is at or under the escape time" );
+	o = Decide( LiveFacts( 1, 100.0f, 10.0f ), Rebel(), t, BombKind::Planted, true, 10.0f, 10.0f );
+	Check( o.role == Role::Escape, "rebel R5: the edge (10 <= 10) escapes" );
+	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), Rebel( true ), t, BombKind::Planted, true, 40.0f, 10.0f );
+	Check( o.role == Role::Guard && !o.wantC4, "rebel: after the plant the carrier guards too (nobody picks anything up)" );
+
+	MissionFacts f = LiveFacts();
+	f.phase = Phase::Freeze;
+	Check( Decide( f, Rebel( true, true ), t, BombKind::None, false, 0.0f, 10.0f ).role == Role::None, "rebel: no mission task in Freeze" );
+	f.phase = Phase::Ended;
+	Check( Decide( f, Rebel( true, true ), t, BombKind::None, false, 0.0f, 10.0f ).task == TaskId::Normal, "rebel: no mission task after the round ended" );
+	f.phase = Phase::Idle;
+	Check( Decide( f, Rebel( true, true ), t, BombKind::None, false, 0.0f, 10.0f ).role == Role::None, "rebel: no mission task in Idle" );
+	f = LiveFacts();
+	f.hasMission = false;
+	Check( Decide( f, Rebel( true, true ), t, BombKind::None, false, 0.0f, 10.0f ).role == Role::None, "rebel: classic (no mission) -> nothing" );
+	TeamState nosite = t;
+	nosite.sites = 0;
+	Check( Decide( LiveFacts(), Rebel( true, true ), nosite, BombKind::None, false, 0.0f, 10.0f ).role == Role::None, "rebel: no usable site -> classic behaviour" );
+	SelfState dead = Rebel( true, true );
+	dead.alive = false;
+	Check( Decide( LiveFacts(), dead, t, BombKind::None, false, 0.0f, 10.0f ).role == Role::None, "rebel: the dead do nothing" );
+	Check( Decide( LiveFacts( 2 ), Rebel( true, true ), t, BombKind::None, false, 0.0f, 10.0f ).role == Role::None && Decide( LiveFacts( 3 ), Rebel(), t, BombKind::None, false, 0.0f, 10.0f ).role == Role::None, "rebel: defused or blown -> nothing more this round" );
+	SelfState unk = Rebel();
+	unk.team = Team::None;
+	Check( Decide( LiveFacts(), unk, t, BombKind::None, false, 0.0f, 10.0f ).role == Role::None, "mission: a player without a team does nothing" );
+
+	// the helpers
+	Check( ShouldFetch( 100.0f, -1.0f, false ) && !ShouldFetch( -1.0f, 100.0f, false ) && ShouldFetch( 100.0f, 100.0f, false ) && !ShouldFetch( 120.0f, 100.0f, false ), "fetch: the nearest fetches (an equal distance too)" );
+	Check( ShouldFetch( 120.0f, 100.0f, true ) && !ShouldFetch( 120.0f, 80.0f, true ) && ShouldFetch( 100.0f, 75.0f, true ), "fetch: hysteresis 25 % (a fetcher keeps it until another is nearer by 25 %)" );
+	Check( ShouldReplan( 1000.0f, 690.0f ) && !ShouldReplan( 1000.0f, 710.0f ) && !ShouldReplan( -1.0f, 10.0f ) && !ShouldReplan( 10.0f, -1.0f ), "plan: re-pick only when the other site is nearer by 30 %" );
+	Check( Near( EscapeTime( 300.0f, 250.0f ), 4.2f ) && EscapeTime( 300.0f, 0.0f ) > 100.0f && EscapeTime( NAN, 250.0f ) > 100.0f && EscapeTime( -1.0f, 250.0f ) > 100.0f, "escape: path time out of the radius + 3 s; unknown -> large" );
+}
+
+void TestBotMissionSf( void )
+{
+	TeamState t = Ts();
+	Order o = Decide( LiveFacts(), Sf( 1 ), t, BombKind::None, false, 0.0f, 10.0f );
+	Check( o.role == Role::Defend && o.task == TaskId::Camp && o.site == 1, "sf S1: a dealt defender camps at its site" );
+	SelfState rusher = Sf( 1 );
+	rusher.pers = Personality::Rusher;
+	o = Decide( LiveFacts(), rusher, t, BombKind::None, false, 0.0f, 10.0f );
+	Check( o.role == Role::Hunt && o.task == TaskId::HuntEnemy, "sf S2: a Rusher hunts instead of defending" );
+	o = Decide( LiveFacts(), Sf( -1 ), t, BombKind::None, false, 0.0f, 10.0f );
+	Check( o.role == Role::Hunt, "sf S2: a bot with no site hunts" );
+	Check( !o.wantC4 && !Decide( LiveFacts(), Sf( 0 ), t, BombKind::Dropped, true, 0.0f, 10.0f ).wantC4, "sf: a Special Force bot never wants the C4 (not even a dropped one it knows)" );
+	t.iAmDefuser = true;
+	t.travelToBomb = 8.0f;
+	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), Sf(), t, BombKind::Planted, true, 40.0f, 10.0f );
+	Check( o.role == Role::Defuse && o.task == TaskId::DefuseBomb && o.pressUse && Near( o.desire, 0.0f ), "sf S3: a defuser who knows the bomb defuses it (hold use)" );
+	SelfState nearTo = Sf();
+	nearTo.enemySeen = true;
+	nearTo.enemyDist = 500.0f;
+	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), nearTo, t, BombKind::Planted, true, 40.0f, 10.0f );
+	Check( o.task == TaskId::DefuseBomb && Near( o.desire, kPlantDesireLowered ), "sf S3: an enemy within 800 u with time to spare -> fight first" );
+	TeamState closeBy = t;
+	closeBy.travelToBomb = 2.0f;
+	o = Decide( LiveFacts( 1, 100.0f, 14.0f ), nearTo, closeBy, BombKind::Planted, true, 14.0f, 10.0f );
+	Check( o.task == TaskId::DefuseBomb && Near( o.desire, 0.0f ), "sf S3: bomb left 14 s (under defuse + 5 s): no fight first, the defuse still fits (14 > 2 + 10 + 1)" );
+	SelfState midDefuse = Sf();
+	midDefuse.defuseLeft = 3.0f;
+	TeamState onIt = t;
+	onIt.travelToBomb = 0.0f;
+	o = Decide( LiveFacts( 1, 100.0f, 5.0f ), midDefuse, onIt, BombKind::Planted, true, 5.0f, 10.0f );
+	Check( o.role == Role::Defuse && o.task == TaskId::DefuseBomb, "sf S3: a defuse in progress (3 s still needed, 5 s left) is carried on, not given up" );
+	midDefuse.defuseLeft = 9.0f;
+	o = Decide( LiveFacts( 1, 100.0f, 5.0f ), midDefuse, onIt, BombKind::Planted, true, 5.0f, 10.0f );
+	Check( o.role != Role::Defuse, "sf S3: a defuse that can no longer finish is given up" );
+	Check( DefuseFeasible( 20.0f, 8.0f, 10.0f ) && !DefuseFeasible( 19.0f, 8.0f, 10.0f ) && !DefuseFeasible( 10.0f, 8.0f, 10.0f ), "sf S3: DefuseFeasible needs bomb left > travel + defuse + 1 s" );
+	o = Decide( LiveFacts( 1, 100.0f, 15.0f ), Sf(), t, BombKind::Planted, true, 15.0f, 10.0f );
+	Check( o.role == Role::Cover && o.task == TaskId::Camp, "sf: a defuser who cannot finish covers (when the blast is not yet nearTo)" );
+	o = Decide( LiveFacts( 1, 100.0f, 9.0f ), Sf(), t, BombKind::Planted, true, 9.0f, 10.0f );
+	Check( o.role == Role::Escape && o.task == TaskId::EscapeFromBomb, "sf S5: the defuse cannot finish before the blast -> escape" );
+	TeamState cover = Ts();
+	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), Sf(), cover, BombKind::Planted, true, 40.0f, 10.0f );
+	Check( o.role == Role::Cover && o.task == TaskId::Camp, "sf S3: the others cover around the bomb" );
+	o = Decide( LiveFacts( 1, 100.0f, 8.0f ), Sf(), cover, BombKind::Planted, true, 8.0f, 10.0f );
+	Check( o.role == Role::Escape, "sf S5: a cover bot escapes in time too" );
+	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), Sf(), cover, BombKind::None, false, 40.0f, 10.0f );
+	Check( o.role != Role::Search && o.role == Role::Cover, "sf S4 removed (Q-B12): a planted bomb without a position never makes a Special Force bot search" );
+	TeamState second = Ts();
+	second.iAmDefuser = false;
+	second.travelToBomb = 6.0f;
+	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), Sf(), second, BombKind::Planted, true, 40.0f, 10.0f );
+	Check( o.role == Role::Cover && o.task == TaskId::Camp, "sf S3: the second nearest covers while the first defuses" );
+	second.iAmDefuser = true;
+	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), Sf(), second, BombKind::Planted, true, 40.0f, 10.0f );
+	Check( o.role == Role::Defuse, "sf S3: the second takes over (the board names him the defuser) when the first dies" );
+	Check( RotateCount( 4 ) == 2 && RotateCount( 3 ) == 1 && RotateCount( 1 ) == 0 && RotateCount( 0 ) == 0 && RotateCount( -2 ) == 0, "sf S1: half of the other site's defenders rotate when the carrier nears a site" );
+	SelfState rushSf = Sf();
+	rushSf.pers = Personality::Rusher;
+	rushSf.defendSite = -1;
+	o = Decide( LiveFacts(), rushSf, Ts(), BombKind::Carried, true, 0.0f, 10.0f );
+	Check( o.role == Role::Hunt && o.task == TaskId::HuntEnemy, "sf S2: a Rusher hunts (the carrier's current position is chosen by the bot)" );
+	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), Sf(), cover, BombKind::Planted, true, 40.0f, 10.0f );
+	Check( o.role == Role::Cover, "sf S3: planted -> every Special Force bot acts at once (cover or defuse), none hunts" );
+	MissionFacts f = LiveFacts( 1, 100.0f, 40.0f );
+	f.phase = Phase::Freeze;
+	Check( Decide( f, Sf(), t, BombKind::Planted, true, 40.0f, 10.0f ).role == Role::None, "sf: no mission task in Freeze" );
+	f.phase = Phase::Ended;
+	Check( Decide( f, Sf(), t, BombKind::Planted, true, 40.0f, 10.0f ).task == TaskId::Normal, "sf: no mission task after the round ended" );
+	f.phase = Phase::Idle;
+	Check( Decide( f, Sf(), t, BombKind::Planted, true, 40.0f, 10.0f ).role == Role::None, "sf: no mission task in Idle" );
+	Check( Decide( LiveFacts( 2 ), Sf(), t, BombKind::None, false, 0.0f, 10.0f ).role == Role::None && Decide( LiveFacts( 3 ), Sf(), t, BombKind::None, false, 0.0f, 10.0f ).role == Role::None, "sf: defused or blown -> nothing more" );
+	const float dists[4] = { 300.0f, 100.0f, -1.0f, 100.0f };
+	Check( AmongNearest( dists, 4, 1, 2 ) && AmongNearest( dists, 4, 3, 2 ) && !AmongNearest( dists, 4, 0, 2 ) && !AmongNearest( dists, 4, 2, 2 ), "sf S3: the nearest by path (and the two nearest for k = 2: ties to the lower index, unreachable never)" );
+	Check( AmongNearest( dists, 4, 0, 3 ) && !AmongNearest( nullptr, 4, 0, 2 ) && !AmongNearest( dists, 4, 9, 2 ) && !AmongNearest( dists, 4, 0, 0 ), "sf S3: k and index bounds" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -543,6 +899,10 @@ void BotSelfTest_f( void )
 	TestBotKnowledge();
 	TestBotTasks();
 	TestBotCombat();
+	TestBotSites();
+	TestBotGoalsMission();
+	TestBotMissionRebel();
+	TestBotMissionSf();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

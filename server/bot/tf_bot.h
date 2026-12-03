@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_follow.h"
 #include "bot/tf_bot_knowledge.h"
 #include "bot/tf_bot_tasks.h"
+#include "nav/tf_nav_blockers.h"
 
 class CBasePlayer;
 
@@ -37,7 +38,7 @@ public:
 	// what perception hands the brain (never an entity pointer): fresh sightings with the facts the target scoring needs, and one weapon lying in view
 	struct SeenInfo { int ent; float dist; bool facingMe, shooting, carriesC4; };
 	struct ItemInfo { bool valid; int ent; Vector pos; int weaponClass; };
-	struct Percept { SeenInfo seen[8]; int seenCount; ItemInfo item; };
+	struct Percept { SeenInfo seen[8]; int seenCount; ItemInfo item; bool preAim; Vector preAimPos; };
 	float ViewYaw( void ) const { return m_viewYaw; }
 	tf_bot::Memory &Mem( void ) { return m_mem; }
 	Percept &Pc( void ) { return m_pc; }
@@ -45,6 +46,8 @@ public:
 	float NextPerception( void ) const { return m_nextPerception; }
 	void SchedulePerception( float t ) { m_nextPerception = t; }
 	void ClearKnowledge( void );
+	int BombSource( void ) const { return m_bombSrc; }
+	void SetBombSource( int s ) { m_bombSrc = s; }
 	void OrderGoto( int node );			// test build: walk to this node now (then roam on)
 	bool Paused( void ) const { return m_paused; }
 	bool Kicking( void ) const { return m_kicking; }
@@ -74,6 +77,19 @@ private:
 	void CoverStep( CBasePlayer *pl, float dt );
 	void PickupStep( CBasePlayer *pl, float dt );
 	void WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist );
+	// phase C (tf_bot_mission_run.cpp)
+	void MissionStep( CBasePlayer *pl, float now );
+	void RemoveMissionTasks( void );
+	void MoveStep( CBasePlayer *pl, float dt );
+	void CampStep( CBasePlayer *pl, float dt );
+	void PlantStep( CBasePlayer *pl, float dt );
+	void DefuseStep( CBasePlayer *pl, float dt );
+	void EscapeStep( CBasePlayer *pl, float dt );
+	void BreakStep( CBasePlayer *pl, float dt );
+	void HandleObstacle( CBasePlayer *pl, const tf_nav::Steer &s );
+	int PickCamp( CBasePlayer *pl, const Vector &centre );
+	bool HasC4( CBasePlayer *pl );
+	bool SelectC4( CBasePlayer *pl );
 	void Look( CBasePlayer *pl, const Vector &point, float dt, float rateScale = 1.0f );
 	bool WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct );
 	void Send( CBasePlayer *pl, float forward, float side, float up, unsigned short buttons, float dt );
@@ -123,6 +139,28 @@ private:
 	int m_firedFor = -1;
 	int m_lastStyle = -1;
 	float m_holdLogAt = 0.0f, m_shotLogAt = 0.0f, m_huntDoneAt = 0.0f;
+	// phase C
+	int m_round = -1;
+	tf_bot::Role m_role = tf_bot::Role::None;
+	int m_missionSite = -1;
+	bool m_wantC4 = false;
+	int m_campNode = -1;
+	float m_campUntil = 0.0f, m_scanAt = 0.0f, m_scanYaw = 0.0f;
+	Vector m_campLook = Vector( 0, 0, 0 );
+	int m_searchK = 0, m_escapeNode = -1;
+	float m_directUntil = 0.0f;
+	bool m_plantLogged = false, m_defuseLogged = false;
+	float m_plantStartAt = 0.0f, m_defuseStartAt = 0.0f;
+	tf_nav::Blocker m_breakBlk = { -1, 0 };
+	float m_breakUntil = 0.0f;
+	Vector m_bombPos = Vector( 0, 0, 0 );
+	float m_escapeTime = 999.0f;
+	int m_defuseTarget = 0;
+	int m_bombSrc = -1;
+	float m_scanUntil = 0.0f;
+	int m_scanNode = -1;
+	int m_plantAborts = 0, m_relocK = 0, m_huntEnt = -1;
+	bool m_relocate = false;
 	bool m_arrived = false, m_headAim = false, m_hasFire = false, m_wantReload = false;
 	float m_fireYaw = 0.0f, m_firePitch = 0.0f, m_lastSwitch = 0.0f;
 	int m_wantedWeapon = 0;

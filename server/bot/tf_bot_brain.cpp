@@ -67,6 +67,7 @@ void CTfBot::ClearKnowledge( void )
 	m_triggerDown = false;
 	m_lastTask = -1;
 	m_hasFire = false;
+	m_bombSrc = -1;
 }
 
 // ---- turn the view toward a point (the eye to the point), at the difficulty's turn rate ----
@@ -129,6 +130,7 @@ bool CTfBot::WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct
 void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 {
 	m_mem.Age( now );
+	MissionStep( pl, now );		// phase C: the bomb-defuse mission (nothing in classic or outside a live round)
 	const DifficultyRow &row = RowFor( m_difficulty );
 
 	// the target: the best of what is in view now
@@ -155,6 +157,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 			{
 				m_huntPos = Vector( old->pos.x, old->pos.y, old->pos.z );
 				m_huntUntil = now + 10.0f;
+				m_huntEnt = m_targetEnt;		// Q-B12: the hunt follows his current Server position
 			}
 		}
 		m_targetEnt = pick;
@@ -179,21 +182,25 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 			if( m_huntUntil > now )
 				m_tasks.Push( TaskStack::Make( TaskId::HuntEnemy ));
 		}
-		if( !m_tasks.Has( TaskId::FightEnemy ) && !m_tasks.Has( TaskId::HuntEnemy ))
+		// a bot on a mission task does not wander off after every noise (the carrier, the escort, the defuser, the searcher)
+		const bool onMission = m_role == Role::Carry || m_role == Role::Rush || m_role == Role::Fetch || m_role == Role::Escort || m_role == Role::Guard
+			|| m_role == Role::Escape || m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Search;
+		if( !onMission && !m_tasks.Has( TaskId::FightEnemy ) && !m_tasks.Has( TaskId::HuntEnemy ))
 		{
 			// news without a sighting: a shot, a footstep, a hit, a radar dot -> walk there (never aim at it unseen)
 			const Entry *best = m_mem.Best( now );
-			if( best && best->src != KnowSource::Seen && best->time > m_huntDoneAt && now - m_huntDoneAt > 4.0f )		// only news newer than the last hunt, and not right after one (a heard shot is walked to once)
+			if( best && best->src != KnowSource::Seen && ( best->src != KnowSource::Server || m_role == Role::None ) && best->time > m_huntDoneAt && now - m_huntDoneAt > 4.0f )		// only news newer than the last hunt, and not right after one (a heard shot is walked to once)
 			{
 				m_huntPos = Vector( best->pos.x, best->pos.y, best->pos.z );
 				m_huntUntil = now + 8.0f;
+				m_huntEnt = best->ent;
 				m_tasks.Push( TaskStack::Make( TaskId::HuntEnemy ));
 			}
 		}
 	}
 
 	// a better weapon lying in view
-	if( !haveSeen && m_pc.item.valid && tf_bot_perception::PickupEnabled() && !m_tasks.Has( TaskId::PickupItem ) && !m_tasks.Has( TaskId::HuntEnemy ))
+	if( !haveSeen && m_role == Role::None && m_pc.item.valid && tf_bot_perception::PickupEnabled() && !m_tasks.Has( TaskId::PickupItem ) && !m_tasks.Has( TaskId::HuntEnemy ))
 	{
 		CBasePlayerItem *primary = pl->m_rgpPlayerItems[0];
 		if( ShouldPickUp( ClassOf( primary ), m_pc.item.weaponClass, m_difficulty, m_personality, false ))
@@ -211,7 +218,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 // ---- weapon: the best class for the distance, reload when idle ----
 void CTfBot::WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist )
 {
-	if( now >= m_nextWeapon )
+	if( now >= m_nextWeapon && !m_wantC4 )		// a bot that is about to plant keeps the C4 in hand
 	{
 		m_nextWeapon = now + 0.5f;
 		CBasePlayerItem *active = pl->m_pActiveItem;
@@ -252,6 +259,12 @@ void CTfBot::RunTask( CBasePlayer *pl, float dt )
 	case TaskId::HuntEnemy: HuntStep( pl, dt ); break;
 	case TaskId::SeekCover: CoverStep( pl, dt ); break;
 	case TaskId::PickupItem: PickupStep( pl, dt ); break;
+	case TaskId::MoveToPosition: MoveStep( pl, dt ); break;
+	case TaskId::Camp: CampStep( pl, dt ); break;
+	case TaskId::PlantBomb: PlantStep( pl, dt ); break;
+	case TaskId::DefuseBomb: DefuseStep( pl, dt ); break;
+	case TaskId::EscapeFromBomb: EscapeStep( pl, dt ); break;
+	case TaskId::DestroyBreakable: BreakStep( pl, dt ); break;
 	default: Send( pl, 0.0f, 0.0f, 0.0f, 0, dt ); break;
 	}
 }
@@ -341,6 +354,13 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		}
 #endif
 	}
+	// a duel that does not end (6 s on the same target, still far): advance on him in turns of 2 s (shots through a grate or an equal fight decide nothing)
+	if( now - m_targetSince > 6.0f && dist > 250.0f && fmodf( now - m_targetSince - 6.0f, 4.0f ) < 2.0f && !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard ))
+	{
+		m_triggerDown = false;
+		WalkTo( pl, Vector( te->pos.x, te->pos.y, te->pos.z ), dt, false );
+		return;
+	}
 	// stand and shoot (standing still keeps the accuracy); a far target is approached
 	if( dist > 1500.0f && !out.attack && !m_stand )
 	{
@@ -353,6 +373,18 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 void CTfBot::HuntStep( CBasePlayer *pl, float dt )
 {
 	const float now = gpGlobals->time;
+	if( m_huntEnt >= 0 )
+	{
+		// the hunted enemy's current position (Server, or a sighting): the hunt goes where he is now
+		const Entry *e = m_mem.LastKnown( m_huntEnt );
+		if( e && ( e->src == KnowSource::Server || e->src == KnowSource::Seen ) && now - e->time < 0.6f )
+		{
+			if(( Vector( e->pos.x, e->pos.y, e->pos.z ) - m_huntPos ).Length() > 96.0f )
+				m_follower.Clear();		// he moved: plan again
+			m_huntPos = Vector( e->pos.x, e->pos.y, e->pos.z );
+			m_huntUntil = now + 2.0f;
+		}
+	}
 	if( now > m_huntUntil || WalkTo( pl, m_huntPos, dt, false ))
 	{
 		m_tasks.Remove( TaskId::HuntEnemy );

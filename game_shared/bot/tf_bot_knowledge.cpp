@@ -69,6 +69,7 @@ void Memory::Age( float now )
 		float limit = kForgetSeen;
 		if( e.src == KnowSource::Hit ) limit = kForgetHit;
 		else if( e.src == KnowSource::Heard ) limit = kForgetHeard;
+		else if( e.src == KnowSource::Server ) limit = kForgetServer;
 		if( now - e.time > limit )
 			continue;
 		m_e[w++] = e;

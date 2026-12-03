@@ -17,6 +17,7 @@ constexpr float kSeenStale = 0.25f;		// a Seen entry not refreshed for this long
 constexpr float kForgetSeen = 8.0f;		// LastSeen and Radar entries
 constexpr float kForgetHit = 3.0f;
 constexpr float kForgetHeard = 5.0f;
+constexpr float kForgetServer = 0.5f;		// Q-B12: refreshed every tick anyway
 
 struct Entry { int ent; KnowSource src; Vec3 pos; float time, firstSeen; bool carriesC4; };
 

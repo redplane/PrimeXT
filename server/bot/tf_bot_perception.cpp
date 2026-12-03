@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_radar.h"
+#include "tf_bomb_vis.h"
 #include "weapons/tf_weapon_registry.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_perception.h"
@@ -150,6 +151,7 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 	CTfBot::Percept &pc = bot.Pc();
 	pc.seenCount = 0;
 	pc.item.valid = false;
+	pc.preAim = false;
 	const tf_bot::DifficultyRow &row = tf_bot::RowFor( bot.Difficulty());
 	const Vector eye = pl->EyePosition();
 
@@ -183,29 +185,20 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 		s.carriesC4 = false;
 	}
 
-	// ---- Radar: an enemy a living teammate has in his view (team modes only) ----
+	// ---- Server (Q-B12, lenient bots): every living enemy player's position, refreshed each tick; never allows aim or fire (only Seen does, Q-B13) ----
 	ITfGameMode *mode = tf_mode::Active();
-	if( mode && mode->HasTeams() && pc.seenCount == 0 )
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
 	{
-		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		CBasePlayer *enemy = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !enemy || enemy == pl || !enemy->IsPlayer() || !enemy->IsAlive() || !IsHostilePlayer( pl, enemy ) || ( enemy->pev->flags & FL_NOTARGET ))
+			continue;
+		tf_bot::Vec3 p = { enemy->pev->origin.x, enemy->pev->origin.y, enemy->pev->origin.z };
+		mem.Note( enemy->entindex(), tf_bot::KnowSource::Server, p, now, false );
+		const float d = ( enemy->pev->origin - pl->pev->origin ).Length();
+		if( d < 1500.0f && ( !pc.preAim || d < ( pc.preAimPos - pl->pev->origin ).Length()))
 		{
-			CBasePlayer *enemy = (CBasePlayer *)UTIL_PlayerByIndex( i );
-			if( !enemy || !IsHostilePlayer( pl, enemy ) || ( enemy->pev->flags & FL_NOTARGET ))
-				continue;
-			for( int j = 1; j <= gpGlobals->maxClients; j++ )
-			{
-				CBasePlayer *mate = (CBasePlayer *)UTIL_PlayerByIndex( j );
-				if( !mate || mate == pl || !mate->IsPlayer() || !mate->IsAlive() || g_pGameRules->PlayerRelationship( pl, mate ) != GR_TEAMMATE )
-					continue;
-				if( ( mate->pev->origin - enemy->pev->origin ).Length() > 2500.0f || !TakeTrace())
-					continue;
-				if( TFRadar_IsSpottedBy( mate, enemy ))
-				{
-					tf_bot::Vec3 p = { enemy->pev->origin.x, enemy->pev->origin.y, enemy->pev->origin.z };
-					mem.Note( enemy->entindex(), tf_bot::KnowSource::Radar, p, now, false );
-					break;
-				}
-			}
+			pc.preAim = true;		// pre-aim (6.6): the view leads toward the nearest known enemy while the bot walks; firing still waits for a sighting
+			pc.preAimPos = enemy->pev->origin + Vector( 0, 0, 20 );
 		}
 	}
 
@@ -228,6 +221,30 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 			}
 		}
 		i = snd->m_iNext;
+	}
+
+	// ---- the bomb (phase C): only what the visibility rule allows this bot (a Special Force bot: while a living SF player sees it or defuses it) ----
+	if( mode && mode->KeepsBombSites())
+	{
+		CBaseEntity *be = nullptr;
+		tf_bomb_vis::Kind kind = tf_bomb_vis::Kind::Carried;
+		CBasePlayer *carrier = nullptr;
+		if( tf_bomb_vis::Current( be, kind, carrier ))
+		{
+			// Q-B12: every bot knows the bomb (carried, dropped or planted) and where it is; human clients keep the P15i gates
+			const Vector bp = ( kind == tf_bomb_vis::Kind::Carried && carrier ) ? carrier->pev->origin : ( be ? be->pev->origin : pl->pev->origin );
+			const tf_bot::BombKind bk = kind == tf_bomb_vis::Kind::Carried ? tf_bot::BombKind::Carried : ( kind == tf_bomb_vis::Kind::Dropped ? tf_bot::BombKind::Dropped : tf_bot::BombKind::Planted );
+			tf_bot::Vec3 p = { bp.x, bp.y, bp.z };
+			mem.NoteBomb( bk, &p, true, now );
+			const int src = ( carrier == pl ) ? 2 : 4;		// carrier / server
+			if( src != bot.BombSource() )
+			{
+				bot.SetBombSource( src );
+				ALERT( at_aiconsole, "TFBOT bombknow slot=%d kind=%s source=%s\n", bot.Index(), tf_bomb_vis::KindName( kind ), src == 2 ? "carrier" : "server" );
+			}
+		}
+		else
+			mem.NoteBomb( tf_bot::BombKind::None, nullptr, false, now );
 	}
 
 	// ---- items: a weapon lying in view within 600 u (a human sees it), never while an enemy is known ----

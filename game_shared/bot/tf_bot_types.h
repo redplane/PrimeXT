@@ -18,7 +18,20 @@ enum class QuotaMode : unsigned char { Normal = 0, Fill };
 // the task ids of the design (6.2); phase A runs Normal only, the rest is declared so the numbers never change
 enum class TaskId : unsigned char { Normal = 0, Pause, MoveToPosition, PickupItem, Camp, PlantBomb, DefuseBomb, FightEnemy, HuntEnemy, SeekCover, EscapeFromBomb, DestroyBreakable, Count };
 // P15o phase B: where a piece of knowledge came from (design 5.1)
-enum class KnowSource : unsigned char { Seen = 0, LastSeen, Radar, Heard, Hit, Bomb, Team };
+enum class KnowSource : unsigned char { Seen = 0, LastSeen, Radar, Heard, Hit, Bomb, Team, Server };	// Radar unused since Q-B12; Server (every enemy's position, never allows fire) appended
 enum class BombKind : unsigned char { None = 0, Carried, Dropped, Planted };
 using Vec3 = tf_nav::Vec3;
+// P15o phase C: the mission (design 6.3). The facts are public ones (the HUD clock, the centre print): never a bomb position.
+enum class Phase : unsigned char { NoMission = 0, Idle, Freeze, Live, Ended };
+enum class Team : unsigned char { None = 0, Rebel, SpecialForce };	// the tf_teams::Team numbers
+enum class Role : unsigned char { None = 0, Carry, Rush, Fetch, Escort, Guard, Escape, Defend, Hunt, Defuse, Cover, Search };
+struct MissionFacts
+{
+	bool hasMission;		// bomb defuse (false in classic: the bots only fight and roam)
+	Phase phase;
+	int round;
+	float roundLeft;		// seconds on the round clock (Live), else 0
+	int bombState;			// tf_bomb::BombState: 0 none, 1 planted, 2 defused, 3 exploded
+	float bombLeft;			// seconds to the blast when planted (the HUD clock), else 0
+};
 }
