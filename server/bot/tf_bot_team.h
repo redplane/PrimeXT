@@ -22,9 +22,8 @@ int Fetcher( void );				// entity index of the Rebel bot fetching a dropped C4 (
 bool IsDefuser( int idx );
 float TravelToBomb( int idx );			// seconds
 int DefendSite( int idx );			// SF: the dealt site, -1 hunt
-int SearchSite( int idx );			// SF: the site to search, -1 none
 bool CampUsed( int node, int byIdx );
 void ClaimCamp( int node, int idx );
-void NoteScanned( int site, int node );		// a Special Force bot stood at a site node and looked at the site without seeing the bomb
-bool BombKnown( void );				// the planted bomb is known to the Special Force team (a living SF player sees it)
+void Reset( void );				// a map start: the attack-site history and the board
+bool BombKnown( void );				// the planted bomb is known to the Special Force team (Q-B12: as soon as it is planted)
 }

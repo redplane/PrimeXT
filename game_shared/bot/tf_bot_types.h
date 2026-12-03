@@ -18,7 +18,7 @@ enum class QuotaMode : unsigned char { Normal = 0, Fill };
 // the task ids of the design (6.2); phase A runs Normal only, the rest is declared so the numbers never change
 enum class TaskId : unsigned char { Normal = 0, Pause, MoveToPosition, PickupItem, Camp, PlantBomb, DefuseBomb, FightEnemy, HuntEnemy, SeekCover, EscapeFromBomb, DestroyBreakable, Count };
 // P15o phase B: where a piece of knowledge came from (design 5.1)
-enum class KnowSource : unsigned char { Seen = 0, LastSeen, Radar, Heard, Hit, Bomb, Team };
+enum class KnowSource : unsigned char { Seen = 0, LastSeen, Radar, Heard, Hit, Bomb, Team, Server };	// Radar unused since Q-B12; Server (every enemy's position, never allows fire) appended
 enum class BombKind : unsigned char { None = 0, Carried, Dropped, Planted };
 using Vec3 = tf_nav::Vec3;
 // P15o phase C: the mission (design 6.3). The facts are public ones (the HUD clock, the centre print): never a bomb position.

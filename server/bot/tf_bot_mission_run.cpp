@@ -109,7 +109,8 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 		m_wantC4 = false;
 		m_campNode = -1;
 		m_escapeNode = -1;
-		m_searchK = 0;
+		m_plantAborts = 0;
+		m_relocate = false;
 		m_plantLogged = m_defuseLogged = false;
 		m_follower.Clear();
 		m_goalNode = -1;
@@ -121,6 +122,7 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 	s.inZone = tf_bomb::InZone( pl, nullptr );
 	s.pers = m_personality;
 	s.defendSite = tf_bot_team::DefendSite( m_index );
+	s.hit = now - m_hitAt < 1.0f;
 	s.arming = pl->m_tfPlant.arming;
 	s.plantLeft = s.arming ? ( tf_bomb_rules::kArmingTime - ( now - pl->m_tfPlant.armedAt )) : 0.0f;
 	float nearest = 1e9f;
@@ -156,18 +158,45 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 		ALERT( at_aiconsole, "TFBOT mission slot=%d role=%s site=%s\n", m_index, names[(int)o.role], o.site >= 0 ? tf_bot_map::SiteName( o.site ) : "-" );
 		if( o.role == Role::Escape )
 			m_escapeNode = -1;
-		if( o.role == Role::Search )
-			m_searchK = 0;
+	}
+	Order oo = o;
+	if( m_relocate && ( oo.role == Role::Carry || oo.role == Role::Rush ) && oo.task == TaskId::PlantBomb )
+	{
+		oo.task = TaskId::MoveToPosition;		// walk to the other node first
+		oo.pressAttack = false;
 	}
 	RemoveMissionTasks();
 	m_role = o.role;
 	m_missionSite = o.site >= 0 ? o.site : t.planSite;
 	m_wantC4 = o.wantC4;
-	if( o.task != TaskId::Normal && o.role != Role::Hunt )
+	if( o.role == Role::Hunt )
 	{
-		Task task = TaskStack::Make( o.task );
-		if( o.desire > 0.0f )
-			task.desire = o.desire;
+		// S2 (Q-B12): the carrier's current position (carried or dropped C4), else the nearest known enemy
+		bool have = false;
+		if(( m_mem.Bomb() == BombKind::Carried || m_mem.Bomb() == BombKind::Dropped ) && posKnown )
+		{
+			m_huntPos = m_bombPos;
+			m_huntEnt = -1;
+			have = true;
+		}
+		else if( const Entry *e = m_mem.Best( now ))
+		{
+			m_huntPos = Vector( e->pos.x, e->pos.y, e->pos.z );
+			m_huntEnt = e->ent;
+			have = true;
+		}
+		if( have )
+		{
+			m_huntUntil = now + 2.0f;
+			if( !m_tasks.Has( TaskId::HuntEnemy ))
+				m_tasks.Push( TaskStack::Make( TaskId::HuntEnemy ));
+		}
+	}
+	if( oo.task != TaskId::Normal && oo.role != Role::Hunt )
+	{
+		Task task = TaskStack::Make( oo.task );
+		if( oo.desire > 0.0f )
+			task.desire = oo.desire;
 		m_tasks.Push( task );
 		if( o.role == Role::Fetch && m_mem.Bomb() == BombKind::Dropped && posKnown )
 		{
@@ -192,8 +221,6 @@ void CTfBot::MoveStep( CBasePlayer *pl, float dt )
 			if( d < bd ) { bd = d; site = s; }
 		}
 	}
-	if( m_role == Role::Search )
-		site = tf_bot_team::SearchSite( m_index );
 	if( site < 0 )
 	{
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
@@ -216,38 +243,19 @@ void CTfBot::MoveStep( CBasePlayer *pl, float dt )
 		WalkTo( pl, centre, dt, true );
 		return;
 	}
-	if( m_role == Role::Search && m_scanNode >= 0 && now >= m_scanUntil )
-	{
-		// the scan of this node ended without the bomb in sight (it would have changed the role)
-		tf_bot_team::NoteScanned( site, m_scanNode );
-		m_scanNode = -1;
-	}
-	if( m_role == Role::Search && now < m_scanUntil )
-	{
-		// at a node of a site: stop and look at the site (a human searching a site turns his head); the bomb is only seen by his own eyes
-		Look( pl, centre + Vector( 0, 0, 24 ), dt, 1.5f );
-		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
-		return;
-	}
 	Vector target = centre;
-	if( m_role == Role::Search && sn.count > 0 )
-		target = tf_bot_map::Floor( sn.nodes[m_searchK % sn.count] );
+	if(( m_role == Role::Carry || m_role == Role::Rush ) && m_relocate && sn.count > 0 )
+		target = tf_bot_map::Floor( sn.nodes[m_relocK % sn.count] );		// three aborted plants at one spot: another node of the site
 	else if( sn.count > 0 )
 		target = tf_bot_map::Floor( tf_bot_map::NodeNear( site, feet ));
 	if( WalkTo( pl, target, dt, false ))
 	{
-		if( m_role == Role::Search )
+		if( m_relocate )
 		{
-			// WalkTo also answers true when there is no path: a node is scanned only when the bot really stands at it
-			const Vector d = target - feet;
-			if( sqrtf( d.x * d.x + d.y * d.y ) < 150.0f && fabsf( d.z ) < 80.0f )
-			{
-				m_scanNode = m_searchK % sn.count;
-				m_scanUntil = now + 1.5f;
-			}
-			m_searchK++;
+			m_relocate = false;
+			m_plantAborts = 0;
 		}
-		else if(( m_role == Role::Carry || m_role == Role::Rush ) && !tf_bomb::InZone( pl, nullptr ))
+		if(( m_role == Role::Carry || m_role == Role::Rush ) && !tf_bomb::InZone( pl, nullptr ))
 			m_directUntil = now + 6.0f;
 	}
 }

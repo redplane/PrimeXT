@@ -411,7 +411,18 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 		pitchWanted = delta.z > 0.0f ? -60.0f : 60.0f;
 	else if( s.style == MoveStyle::Swim )
 		pitchWanted = atan2f( -delta.z, dist2d + 1.0f ) * ( 180.0f / 3.14159265f );
-	m_viewYaw = tf_bot::TurnToward( m_viewYaw, moveYaw, rate * 1.5f, dt );		// the view follows the walk a little faster than an aim turn
+	float lookYaw = moveYaw;
+	if( m_pc.preAim && m_pc.seenCount == 0 && s.style != MoveStyle::Ladder )
+	{
+		// pre-aim: lead the view toward the known enemy (up to 60 degrees off the walk direction) so he is faced when he comes into sight
+		const Vector toE = m_pc.preAimPos - pl->pev->origin;
+		float diff = atan2f( toE.y, toE.x ) * ( 180.0f / 3.14159265f ) - moveYaw;
+		while( diff > 180.0f ) diff -= 360.0f;
+		while( diff < -180.0f ) diff += 360.0f;
+		if( fabsf( diff ) <= 100.0f )
+			lookYaw = moveYaw + ( diff > 60.0f ? 60.0f : ( diff < -60.0f ? -60.0f : diff ));
+	}
+	m_viewYaw = tf_bot::TurnToward( m_viewYaw, lookYaw, rate * 1.5f, dt );		// the view follows the walk a little faster than an aim turn
 	m_viewPitch = tf_bot::TurnToward( m_viewPitch, pitchWanted, rate, dt );
 
 	float speed = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : 250.0f;

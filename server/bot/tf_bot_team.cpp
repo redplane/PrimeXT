@@ -34,16 +34,16 @@ struct Board
 	int round = -1;
 	int planSite = -1, planBy = 0, carrier = 0, fetcher = 0, lastFetcher = 0;
 	bool bombKnown = false;
-	unsigned searched = 0;
-	unsigned visited[tf_bot::kMaxSites] = {};
+	bool rotated[tf_bot::kMaxSites] = {};
+	bool replanned = false, recorded = false;
 	int defend[33];
-	int searchSite[33];
 	bool defuser[33];
 	float travel[33];
 	int camp[33];
 	float next = 0.0f;
 };
 Board g;
+int g_recent[2] = { -1, -1 };		// the last two sites a bomb was planted at (this map), newest first
 
 void ResetBoard( int round )
 {
@@ -52,7 +52,6 @@ void ResetBoard( int round )
 	for( int i = 0; i < 33; i++ )
 	{
 		g.defend[i] = -2;		// not dealt yet
-		g.searchSite[i] = -1;
 		g.defuser[i] = false;
 		g.travel[i] = 0.0f;
 		g.camp[i] = -1;
@@ -90,7 +89,6 @@ int tf_bot_team::Fetcher( void ) { return g.fetcher; }
 bool tf_bot_team::IsDefuser( int idx ) { return idx > 0 && idx < 33 && g.defuser[idx]; }
 float tf_bot_team::TravelToBomb( int idx ) { return idx > 0 && idx < 33 ? g.travel[idx] : 0.0f; }
 int tf_bot_team::DefendSite( int idx ) { return idx > 0 && idx < 33 && g.defend[idx] != -2 ? g.defend[idx] : -1; }
-int tf_bot_team::SearchSite( int idx ) { return idx > 0 && idx < 33 ? g.searchSite[idx] : -1; }
 bool tf_bot_team::BombKnown( void ) { return g.bombKnown; }
 
 bool tf_bot_team::CampUsed( int node, int byIdx )
@@ -101,10 +99,26 @@ bool tf_bot_team::CampUsed( int node, int byIdx )
 	return false;
 }
 
-void tf_bot_team::NoteScanned( int site, int node )
+void tf_bot_team::Reset( void )
 {
-	if( site >= 0 && site < tf_bot::kMaxSites && node >= 0 && node < 32 )
-		g.visited[site] |= 1u << node;
+	g_recent[0] = g_recent[1] = -1;
+	g = Board();
+}
+
+// living players of a team within 1024 u of each site's centre (humans included): what the Rebel plan weighs and the Special Force defence is dealt from
+void CountNear( tf_teams::Team team, int sites, int *out )
+{
+	for( int s = 0; s < sites; s++ )
+		out[s] = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer() || !p->IsAlive() || p->m_tfTeam != team )
+			continue;
+		for( int s = 0; s < sites; s++ )
+			if(( p->pev->origin - tf_bot_map::Centre( s )).Length() < 1024.0f )
+				out[s]++;
+	}
 }
 
 void tf_bot_team::ClaimCamp( int node, int idx )
@@ -150,7 +164,17 @@ void tf_bot_team::Update( void )
 			for( int s = 0; s < sites; s++ )
 				d[s] = PathDist( from, tf_bot_map::NodeNear( s, from ));
 			CTfBot *chooser = tf_bot_manager::Find( by->entindex());
-			g.planSite = tf_bot::PickAttackSite( d, sites, chooser ? chooser->Personality() : tf_bot::Personality::Normal, RANDOM_FLOAT( 0.0f, 0.9999f ));
+			int sfNear[tf_bot::kMaxSites];
+			float wts[tf_bot::kMaxSites];
+			CountNear( tf_teams::Team::SpecialForce, sites, sfNear );
+			g.planSite = tf_bot::PickAttackSite( d, sites, chooser ? chooser->Personality() : tf_bot::Personality::Normal, sfNear, g_recent, RANDOM_FLOAT( 0.0f, 0.9999f ), wts );
+			{
+				char ws[64] = "";
+				int wl = 0;
+				for( int s = 0; s < sites && wl < 50; s++ )
+					wl += snprintf( ws + wl, sizeof( ws ) - wl, s ? ",%.2f" : "%.2f", wts[s] );
+				ALERT( at_aiconsole, "TFBOT plan weights=%s recent=%d,%d\n", ws, g_recent[0], g_recent[1] );
+			}
 			g.planBy = by->entindex();
 			g.carrier = carrierIdx;
 			if( g.planSite >= 0 )
@@ -180,6 +204,22 @@ void tf_bot_team::Update( void )
 		}
 		else if( carrierIdx )
 			g.carrier = carrierIdx;
+		// Q-B12: the plan moves once to the other site when two or more more living Special Force stand at the planned site (the server knows)
+		if( g.planSite >= 0 && !g.replanned && sites > 1 )
+		{
+			int sfNear[tf_bot::kMaxSites];
+			CountNear( tf_teams::Team::SpecialForce, sites, sfNear );
+			int best = -1;
+			for( int s = 0; s < sites; s++ )
+				if( s != g.planSite && tf_bot::ReplanOnDefenders( sfNear[g.planSite], sfNear[s] ) && ( best < 0 || sfNear[s] < sfNear[best] ))
+					best = s;
+			if( best >= 0 )
+			{
+				g.replanned = true;
+				g.planSite = best;
+				ALERT( at_aiconsole, "TFBOT plan team=rebel site=%s by=%d carrier=%d (2+ more Special Force at the planned site)\n", tf_bot_map::SiteName( best ), g.planBy, carrierIdx );
+			}
+		}
 	}
 	if( planted )
 		g.carrier = 0;
@@ -224,10 +264,23 @@ void tf_bot_team::Update( void )
 			g.defend[idx] = ( b && b->Personality() == tf_bot::Personality::Rusher ) ? -1 : dealt++ % sites;
 		}
 	}
-	// once a Special Force player saw the planted bomb the team knows where it is for the rest of the round (a bomb does not move)
-	g.bombKnown = planted && ( g.bombKnown || tf_bomb_vis::SpecialForceSees( tf_bomb_vis::Kind::Planted ));
-	if( planted && g.bombKnown && bombEnt )
+	// Q-B12: the bomb's position is always known: the team knows it as soon as it is planted
+	g.bombKnown = planted;
+	if( planted && bombEnt )
 	{
+		if( !g.recorded )
+		{
+			g.recorded = true;
+			for( int s = 0; s < sites; s++ )
+				if( tf_bot_map::InZoneBox( s, bombEnt->pev->origin ))
+				{
+					g_recent[1] = g_recent[0];
+					g_recent[0] = s;
+					ALERT( at_aiconsole, "TFBOT plan planted site=%s recent=%d,%d\n", tf_bot_map::SiteName( s ), g_recent[0], g_recent[1] );
+					break;
+				}
+		}
+		// the first defuser is the nearest living Special Force bot by path; the second covers and takes over when he dies (this is recomputed every 0.5 s)
 		const int bn = tf_nav_world::NearestReachableNode( bombEnt->pev->origin, tf_bot_nav::kMask, nullptr );
 		float dist[33];
 		for( int i = 0; i < ns; i++ )
@@ -236,46 +289,30 @@ void tf_bot_team::Update( void )
 			g.travel[sf[i]->entindex()] = dist[i] >= 0.0f ? dist[i] / 250.0f : 999.0f;
 		}
 		for( int i = 0; i < ns; i++ )
-			g.defuser[sf[i]->entindex()] = tf_bot::AmongNearest( dist, ns, i, 2 );
+			g.defuser[sf[i]->entindex()] = tf_bot::AmongNearest( dist, ns, i, 1 );
 	}
 	else
 		for( int i = 1; i < 33; i++ )
 			g.defuser[i] = false;
-	if( planted && !g.bombKnown )
+
+	// S1 rotation: the carrier (carried or dropped C4) comes within 1500 u of a site: half the defenders of the other sites move to it
+	if( !planted && haveBomb && sites > 1 )
 	{
-		for( int i = 0; i < ns; i++ )
+		const Vector at = ( kind == tf_bomb_vis::Kind::Carried && carrier ) ? carrier->pev->origin : ( bombEnt ? bombEnt->pev->origin : g_vecZero );
+		for( int s = 0; s < sites; s++ )
 		{
-			float d[tf_bot::kMaxSites];
-			for( int s = 0; s < sites; s++ )
-				d[s] = PathDist( sf[i]->pev->origin, tf_bot_map::NodeNear( s, sf[i]->pev->origin ));
-			const int pick = tf_bot::PickSearchSite( d, sites, g.searched );
-			if( pick != g.searchSite[sf[i]->entindex()] )
-				ALERT( at_aiconsole, "TFBOT search slot=%d site=%s\n", sf[i]->entindex(), tf_bot_map::SiteName( pick ));
-			g.searchSite[sf[i]->entindex()] = pick;
-			// a site is searched when every one of its nodes was scanned (stood at, looking at the site) without the bomb in view
-			for( int s = 0; s < sites; s++ )
+			if( g.rotated[s] || ( at - tf_bot_map::Centre( s )).Length() * 1.3f > 1500.0f )
+				continue;
+			g.rotated[s] = true;
+			int mine[33], n = 0;
+			for( int i = 0; i < ns; i++ )
+				if( g.defend[sf[i]->entindex()] >= 0 && g.defend[sf[i]->entindex()] != s )
+					mine[n++] = sf[i]->entindex();
+			for( int k = 0; k < tf_bot::RotateCount( n ); k++ )
 			{
-				if( g.searched & ( 1u << s ))
-					continue;
-				const tf_bot::SiteNodes &sn = tf_bot_map::Nodes( s );
-				const unsigned all = sn.count >= 32 ? 0xffffffffu : ( 1u << sn.count ) - 1u;
-				if( sn.count > 0 && ( g.visited[s] & all ) == all )
-				{
-					g.searched |= 1u << s;
-					ALERT( at_aiconsole, "TFBOT search slot=%d site=%s result=clear\n", sf[i]->entindex(), tf_bot_map::SiteName( s ));
-				}
+				g.defend[mine[k]] = s;
+				ALERT( at_aiconsole, "TFBOT rotate slot=%d site=%s\n", mine[k], tf_bot_map::SiteName( s ));
 			}
-		}
-	}
-	else if( planted && g.bombKnown && bombEnt )
-	{
-		static int s_loggedRound = -1;
-		if( s_loggedRound != g.round )
-		{
-			s_loggedRound = g.round;
-			for( int s = 0; s < sites; s++ )
-				if( tf_bot_map::InZoneBox( s, bombEnt->pev->origin ))
-					ALERT( at_aiconsole, "TFBOT search site=%s result=found\n", tf_bot_map::SiteName( s ));
 		}
 	}
 }

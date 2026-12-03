@@ -558,6 +558,7 @@ void tf_bot_manager::LevelStart( void )
 	LoadNames();
 	tf_bot_nav::LevelInit();
 	tf_bot_map::LevelInit();		// phase C: the bomb sites of the map
+	tf_bot_team::Reset();
 	g_levelAt = gpGlobals->time;
 	g_quotaAt = gpGlobals->time + 2.0f;		// the host is in by then
 }

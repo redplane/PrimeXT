@@ -68,7 +68,6 @@ void CTfBot::ClearKnowledge( void )
 	m_lastTask = -1;
 	m_hasFire = false;
 	m_bombSrc = -1;
-	m_plMemOk = false;
 }
 
 // ---- turn the view toward a point (the eye to the point), at the difficulty's turn rate ----
@@ -158,6 +157,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 			{
 				m_huntPos = Vector( old->pos.x, old->pos.y, old->pos.z );
 				m_huntUntil = now + 10.0f;
+				m_huntEnt = m_targetEnt;		// Q-B12: the hunt follows his current Server position
 			}
 		}
 		m_targetEnt = pick;
@@ -189,10 +189,11 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 		{
 			// news without a sighting: a shot, a footstep, a hit, a radar dot -> walk there (never aim at it unseen)
 			const Entry *best = m_mem.Best( now );
-			if( best && best->src != KnowSource::Seen && best->time > m_huntDoneAt && now - m_huntDoneAt > 4.0f )		// only news newer than the last hunt, and not right after one (a heard shot is walked to once)
+			if( best && best->src != KnowSource::Seen && ( best->src != KnowSource::Server || m_role == Role::None ) && best->time > m_huntDoneAt && now - m_huntDoneAt > 4.0f )		// only news newer than the last hunt, and not right after one (a heard shot is walked to once)
 			{
 				m_huntPos = Vector( best->pos.x, best->pos.y, best->pos.z );
 				m_huntUntil = now + 8.0f;
+				m_huntEnt = best->ent;
 				m_tasks.Push( TaskStack::Make( TaskId::HuntEnemy ));
 			}
 		}
@@ -365,6 +366,18 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 void CTfBot::HuntStep( CBasePlayer *pl, float dt )
 {
 	const float now = gpGlobals->time;
+	if( m_huntEnt >= 0 )
+	{
+		// the hunted enemy's current position (Server, or a sighting): the hunt goes where he is now
+		const Entry *e = m_mem.LastKnown( m_huntEnt );
+		if( e && ( e->src == KnowSource::Server || e->src == KnowSource::Seen ) && now - e->time < 0.6f )
+		{
+			if(( Vector( e->pos.x, e->pos.y, e->pos.z ) - m_huntPos ).Length() > 96.0f )
+				m_follower.Clear();		// he moved: plan again
+			m_huntPos = Vector( e->pos.x, e->pos.y, e->pos.z );
+			m_huntUntil = now + 2.0f;
+		}
+	}
 	if( now > m_huntUntil || WalkTo( pl, m_huntPos, dt, false ))
 	{
 		m_tasks.Remove( TaskId::HuntEnemy );

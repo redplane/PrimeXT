@@ -38,17 +38,13 @@ public:
 	// what perception hands the brain (never an entity pointer): fresh sightings with the facts the target scoring needs, and one weapon lying in view
 	struct SeenInfo { int ent; float dist; bool facingMe, shooting, carriesC4; };
 	struct ItemInfo { bool valid; int ent; Vector pos; int weaponClass; };
-	struct Percept { SeenInfo seen[8]; int seenCount; ItemInfo item; };
+	struct Percept { SeenInfo seen[8]; int seenCount; ItemInfo item; bool preAim; Vector preAimPos; };
 	tf_bot::Memory &Mem( void ) { return m_mem; }
 	Percept &Pc( void ) { return m_pc; }
 	void NoteHit( const Vector &from, float now );
 	float NextPerception( void ) const { return m_nextPerception; }
 	void SchedulePerception( float t ) { m_nextPerception = t; }
 	void ClearKnowledge( void );
-	void RememberPlanted( const Vector &p ) { m_plMemOk = true; m_plMemPos = p; }
-	void ForgetPlanted( void ) { m_plMemOk = false; }
-	bool PlantedRemembered( void ) const { return m_plMemOk; }
-	Vector PlantedPos( void ) const { return m_plMemPos; }
 	int BombSource( void ) const { return m_bombSrc; }
 	void SetBombSource( int s ) { m_bombSrc = s; }
 	void OrderGoto( int node );			// test build: walk to this node now (then roam on)
@@ -162,8 +158,8 @@ private:
 	int m_bombSrc = -1;
 	float m_scanUntil = 0.0f;
 	int m_scanNode = -1;
-	bool m_plMemOk = false;			// the planted bomb's position, once this bot was allowed it (a planted bomb does not move)
-	Vector m_plMemPos;
+	int m_plantAborts = 0, m_relocK = 0, m_huntEnt = -1;
+	bool m_relocate = false;
 	bool m_arrived = false, m_headAim = false, m_hasFire = false, m_wantReload = false;
 	float m_fireYaw = 0.0f, m_firePitch = 0.0f, m_lastSwitch = 0.0f;
 	int m_wantedWeapon = 0;

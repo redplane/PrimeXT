@@ -24,9 +24,10 @@ float PauseTime( bool camp, Personality p, float roll );
 
 // ---- phase C: the mission picks (SyPB FindGoal DE branch, FindDefendWaypoint, ChooseBombWaypoint without a position) ----
 struct Candidate { int node; float pathDist; bool campFlag, sniperFlag, teamT, teamCt, used, lineToTarget; };
-// The site a Rebel team attacks: the least path distance + 0..128 of random per site (Normal), the nearest (Rusher), a random reachable site (Careful).
-// pathDistToSite[i] < 0 = unreachable. -1 when none is reachable.
-int PickAttackSite( const float *pathDistToSite, int sites, Personality p, float roll );
+// The site a Rebel team attacks (Q-B12 revision): weight 1 / path distance, Rusher x2 on the nearest, Careful x2 on the site with fewer Special Force (sfNear may be null),
+// a site in `recent` (the last two planted sites, -1 = none; may be null) x0.5, every reachable site at least 30 %, then the seeded roll. pathDistToSite < 0 = unreachable.
+// -1 when none is reachable. weightsOut (optional, `sites` floats) gets the final weights.
+int PickAttackSite( const float *pathDistToSite, int sites, Personality p, const int *sfNear, const int *recent, float roll, float *weightsOut = nullptr );
 // A node to stand on: not used by a teammate, flags of the team (a Counter-only node is never a Rebel camp, a Terrorist-only node never a Special Force camp),
 // sniper nodes only with a scoped weapon, camp-flagged first. PickDefendNode also wants a clear line to the target (any eligible node when none has one).
 int PickDefendNode( const Candidate *c, int n, Team team, bool scoped, float roll );

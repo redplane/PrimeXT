@@ -369,8 +369,9 @@ void TestBotKnowledge( void )
 	Vec3 bp = V( 10, 20, 30 );
 	m.NoteBomb( BombKind::Planted, &bp, true, 1.0f );
 	Check( m.Bomb() == BombKind::Planted && m.BombPos( p ) && Near( p.y, 20.0f ), "knowledge: an allowed bomb note stores the position" );
-	m.NoteBomb( BombKind::Planted, &bp, false, 2.0f );
-	Check( m.Bomb() == BombKind::Planted && !m.BombPos( p ), "knowledge: a refused bomb note stores no position even when offered" );
+	bp = V( 11, 21, 31 );
+	m.NoteBomb( BombKind::Planted, &bp, true, 2.0f );
+	Check( m.Bomb() == BombKind::Planted && m.BombPos( p ) && Near( p.y, 21.0f ), "knowledge (Q-B12): a bomb note always stores the position, a later note replaces it" );
 	m.NoteBomb( BombKind::Carried, nullptr, true, 3.0f );
 	Check( !m.BombPos( p ), "knowledge: no position offered -> none" );
 	m.NoteBomb( BombKind::None, &bp, true, 4.0f );
@@ -378,6 +379,23 @@ void TestBotKnowledge( void )
 	m.NoteBomb( BombKind::Dropped, &bp, true, 5.0f );
 	m.Reset();
 	Check( !m.BombPos( p ) && m.Bomb() == BombKind::None && m.Count() == 0, "knowledge: Reset forgets the bomb" );
+
+	// Q-B12: Server entries (every enemy's position) never allow aim or fire and are forgotten after 0.5 s
+	m.Note( 5, KnowSource::Server, V( 1, 0, 0 ), 10.0f );
+	Check( m.Count() == 1 && m.LastKnown( 5 ) && m.LastKnown( 5 )->src == KnowSource::Server, "knowledge: a Server note is stored" );
+	Check( !m.CanAimAt( 5, 10.0f, 0.0f ) && !m.CanAimAt( 5, 12.0f, 0.0f ), "knowledge: a Server entry never allows aim or fire (Q-B13)" );
+	m.Note( 5, KnowSource::Server, V( 9, 0, 0 ), 10.1f );
+	Check( m.Count() == 1 && Near( m.LastKnown( 5 )->pos.x, 9.0f ), "knowledge: a Server note replaces the entry each tick" );
+	m.Age( 10.4f );
+	Check( m.Count() == 1, "knowledge: a Server entry lives 0.5 s" );
+	m.Age( 10.7f );
+	Check( m.Count() == 0, "knowledge: a Server entry is forgotten after 0.5 s" );
+	m.Note( 6, KnowSource::Seen, V( 2, 0, 0 ), 20.0f );
+	m.Note( 6, KnowSource::Server, V( 8, 0, 0 ), 20.05f );
+	Check( m.LastKnown( 6 )->src == KnowSource::Seen && Near( m.LastKnown( 6 )->pos.x, 2.0f ) && m.CanAimAt( 6, 20.05f, 0.0f ), "knowledge: a Server note does not downgrade a fresh own sighting" );
+	for( int i = 0; i < 20; i++ )
+		m.Note( 100 + i, KnowSource::Server, V( 0, 0, 0 ), 21.0f + i * 0.01f );
+	Check( m.Count() == 16, "knowledge: the 16-entry limit holds with Server entries" );
 }
 
 void TestBotTasks( void )
@@ -608,20 +626,43 @@ void TestBotSites( void )
 void TestBotGoalsMission( void )
 {
 	const float d[3] = { 900.0f, 300.0f, 600.0f };
-	Check( PickAttackSite( d, 3, Personality::Rusher, 0.9f ) == 1, "goals: a Rusher takes the nearest site whatever the roll" );
-	Check( PickAttackSite( d, 3, Personality::Normal, 0.0f ) == 1 && PickAttackSite( d, 3, Personality::Normal, 0.5f ) == 1, "goals: a Normal bot takes the nearest (+ 0..128 cannot overtake a 300 u gap)" );
-	const float close[2] = { 300.0f, 310.0f };
-	bool other = false;
-	for( int i = 0; i < 20; i++ )
-		if( PickAttackSite( close, 2, Personality::Normal, i / 20.0f ) == 1 )
-			other = true;
-	Check( other, "goals: the random 0..128 can change the choice between nearTo sites" );
-	Check( PickAttackSite( d, 3, Personality::Careful, 0.0f ) == 0 && PickAttackSite( d, 3, Personality::Careful, 0.99f ) == 2, "goals: a Careful bot picks a random site by the roll" );
+	float w[3];
+	PickAttackSite( d, 3, Personality::Normal, nullptr, nullptr, 0.5f, w );
+	Check( Near( w[0] + w[1] + w[2], 1.0f ) && w[1] > w[2] && w[1] > w[0] && Near( w[0], 0.3f ) && Near( w[2], 0.3f ) && Near( w[1], 0.4f ), "goals: weights follow 1 / path distance (nearest highest), sum 1, floor 30 %" );
+	const float two[2] = { 300.0f, 3000.0f };
+	float w2[2];
+	PickAttackSite( two, 2, Personality::Normal, nullptr, nullptr, 0.5f, w2 );
+	Check( Near( w2[0], 0.7f ) && Near( w2[1], 0.3f ), "goals: a far site keeps 30 % (a 10x distance would give 9 %)" );
+	int count0 = 0, count1 = 0;
+	for( int i = 0; i < 1000; i++ )
+	{
+		const int pick = PickAttackSite( two, 2, Personality::Normal, nullptr, nullptr, ( i + 0.5f ) / 1000.0f );
+		if( pick == 0 ) count0++; else if( pick == 1 ) count1++;
+	}
+	Check( count0 > 0 && count1 > 0 && count1 >= 290 && count1 <= 310, "goals: over 1000 seeded rolls both sites are picked (the far one about 30 %)" );
+	float wr[2];
+	PickAttackSite( two, 2, Personality::Rusher, nullptr, nullptr, 0.5f, wr );
+	Check( wr[0] > 0.7f - 0.001f && wr[1] >= 0.3f - 0.001f && wr[1] <= 0.3f + 0.001f, "goals: a Rusher doubles the nearest site (still 30 % for the other)" );
+	const float near2[2] = { 500.0f, 500.0f };
+	const int sf[2] = { 3, 1 };
+	float wc[2];
+	PickAttackSite( near2, 2, Personality::Careful, sf, nullptr, 0.5f, wc );
+	Check( wc[1] > wc[0] && Near( wc[0] + wc[1], 1.0f ), "goals: a Careful bot doubles the site with fewer living Special Force" );
+	const int same[2] = { 2, 2 };
+	PickAttackSite( near2, 2, Personality::Careful, same, nullptr, 0.5f, wc );
+	Check( Near( wc[0], 0.5f ) && Near( wc[1], 0.5f ), "goals: a Careful bot with equal Special Force on both keeps the weights" );
+	const int rec[2] = { 0, -1 };
+	float wh[2];
+	PickAttackSite( near2, 2, Personality::Normal, nullptr, rec, 0.5f, wh );
+	Check( wh[1] > wh[0] && Near( wh[0], 1.0f / 3.0f ) , "goals: a site planted at in the last two rounds counts half" );
+	const int rec2[2] = { 1, 0 };
+	PickAttackSite( near2, 2, Personality::Normal, nullptr, rec2, 0.5f, wh );
+	Check( Near( wh[0], 0.5f ) && Near( wh[1], 0.5f ), "goals: both sites recent -> equal again" );
 	const float partly[3] = { -1.0f, -1.0f, 50.0f };
-	Check( PickAttackSite( partly, 3, Personality::Careful, 0.1f ) == 2 && PickAttackSite( partly, 3, Personality::Rusher, 0.1f ) == 2, "goals: unreachable sites are skipped" );
+	Check( PickAttackSite( partly, 3, Personality::Careful, nullptr, nullptr, 0.1f ) == 2 && PickAttackSite( partly, 3, Personality::Rusher, nullptr, nullptr, 0.1f ) == 2, "goals: unreachable sites are skipped" );
 	const float none[2] = { -1.0f, -1.0f };
-	Check( PickAttackSite( none, 2, Personality::Normal, 0.5f ) == -1 && PickAttackSite( nullptr, 2, Personality::Normal, 0.5f ) == -1 && PickAttackSite( d, 0, Personality::Normal, 0.5f ) == -1, "goals: no reachable site -> -1" );
-	Check( PickAttackSite( d, 3, Personality::Normal, NAN ) >= 0, "goals: a NaN roll is safe" );
+	Check( PickAttackSite( none, 2, Personality::Normal, nullptr, nullptr, 0.5f ) == -1 && PickAttackSite( nullptr, 2, Personality::Normal, nullptr, nullptr, 0.5f ) == -1 && PickAttackSite( d, 0, Personality::Normal, nullptr, nullptr, 0.5f ) == -1, "goals: no reachable site -> -1" );
+	Check( PickAttackSite( d, 3, Personality::Normal, nullptr, nullptr, NAN ) >= 0 && PickAttackSite( d, 3, Personality::Normal, nullptr, nullptr, 7.0f ) >= 0, "goals: a NaN or too large roll is safe" );
 
 	Candidate c[5] = { { 10, 100, true, false, false, false, false, true }, { 11, 100, true, false, true, false, false, true }, { 12, 100, true, false, false, true, false, true },
 		{ 13, 100, false, true, false, false, false, true }, { 14, 100, true, false, false, false, true, true } };
@@ -696,17 +737,29 @@ void TestBotMissionRebel( void )
 	Check( o.task == TaskId::MoveToPosition && Near( o.desire, 0.0f ), "rebel R1: an enemy within 800 u is fought (default MoveToPosition desire, under FightEnemy)" );
 	SelfState fighter = Rebel( true, true );
 	fighter.enemySeen = true;
-	fighter.enemyDist = 900.0f;
+	fighter.enemyDist = 500.0f;
 	o = Decide( LiveFacts(), fighter, t, BombKind::None, false, 0.0f, 10.0f );
-	Check( o.task == TaskId::PlantBomb && Near( o.desire, kPlantDesireLowered ), "rebel R1: an enemy within 1500 u lowers the plant below FightEnemy (fight, then resume)" );
+	Check( o.task == TaskId::PlantBomb && Near( o.desire, kPlantDesireLowered ), "rebel R1: a SEEN enemy within 600 u lowers the plant below FightEnemy (fight, then resume)" );
 	fighter.arming = true;
 	fighter.plantLeft = 0.5f;
 	o = Decide( LiveFacts(), fighter, t, BombKind::None, false, 0.0f, 10.0f );
 	Check( Near( o.desire, 0.0f ), "rebel R1: a plant that finishes in under a second keeps its full desire" );
-	fighter.enemyDist = 2000.0f;
+	fighter.enemyDist = 700.0f;
 	fighter.arming = false;
 	o = Decide( LiveFacts(), fighter, t, BombKind::None, false, 0.0f, 10.0f );
-	Check( Near( o.desire, 0.0f ), "rebel R1: an enemy beyond 1500 u does not stop the plant" );
+	Check( Near( o.desire, 0.0f ), "rebel R1 commit: inside the zone an enemy seen beyond 600 u does not stop the plant" );
+	fighter.enemySeen = false;
+	o = Decide( LiveFacts(), fighter, t, BombKind::None, false, 0.0f, 10.0f );
+	Check( Near( o.desire, 0.0f ), "rebel R1 commit: an enemy that is only known (not seen) never stops the plant" );
+	fighter.hit = true;
+	o = Decide( LiveFacts(), fighter, t, BombKind::None, false, 0.0f, 10.0f );
+	Check( Near( o.desire, kPlantDesireLowered ), "rebel R1 commit: a hit carrier fights first" );
+	fighter.arming = true;
+	fighter.plantLeft = 0.5f;
+	o = Decide( LiveFacts(), fighter, t, BombKind::None, false, 0.0f, 10.0f );
+	Check( Near( o.desire, 0.0f ), "rebel R1 commit: a hit carrier whose plant ends in under a second plants on" );
+	Check( ReplanOnDefenders( 3, 1 ) && ReplanOnDefenders( 2, 0 ) && !ReplanOnDefenders( 2, 1 ) && !ReplanOnDefenders( 0, 0 ), "rebel R1: the plan moves when 2+ more Special Force stand at the planned site" );
+	Check( RelocateAfterAborts( 3 ) && RelocateAfterAborts( 5 ) && !RelocateAfterAborts( 2 ) && !RelocateAfterAborts( 0 ), "rebel R1: three aborted plants -> another node of the site" );
 	o = Decide( LiveFacts( 0, 30.0f ), Rebel( true, false ), t, BombKind::None, false, 0.0f, 10.0f );
 	Check( o.role == Role::Rush && o.task == TaskId::MoveToPosition, "rebel rush: under 40 s the carrier hurries (Rush)" );
 	o = Decide( LiveFacts( 0, 30.0f ), Rebel( true, true ), t, BombKind::None, false, 0.0f, 10.0f );
@@ -796,9 +849,23 @@ void TestBotMissionSf( void )
 	o = Decide( LiveFacts( 1, 100.0f, 8.0f ), Sf(), cover, BombKind::Planted, true, 8.0f, 10.0f );
 	Check( o.role == Role::Escape, "sf S5: a cover bot escapes in time too" );
 	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), Sf(), cover, BombKind::None, false, 40.0f, 10.0f );
-	Check( o.role == Role::Search && o.task == TaskId::MoveToPosition, "sf S4: planted and the position unknown -> search the sites" );
-	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), Sf(), cover, BombKind::Planted, false, 40.0f, 10.0f );
-	Check( o.role == Role::Search, "sf S4: the bomb is known as planted but its position is not allowed -> still search (no position, no walk to it)" );
+	Check( o.role != Role::Search && o.role == Role::Cover, "sf S4 removed (Q-B12): a planted bomb without a position never makes a Special Force bot search" );
+	TeamState second = Ts();
+	second.iAmDefuser = false;
+	second.travelToBomb = 6.0f;
+	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), Sf(), second, BombKind::Planted, true, 40.0f, 10.0f );
+	Check( o.role == Role::Cover && o.task == TaskId::Camp, "sf S3: the second nearest covers while the first defuses" );
+	second.iAmDefuser = true;
+	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), Sf(), second, BombKind::Planted, true, 40.0f, 10.0f );
+	Check( o.role == Role::Defuse, "sf S3: the second takes over (the board names him the defuser) when the first dies" );
+	Check( RotateCount( 4 ) == 2 && RotateCount( 3 ) == 1 && RotateCount( 1 ) == 0 && RotateCount( 0 ) == 0 && RotateCount( -2 ) == 0, "sf S1: half of the other site's defenders rotate when the carrier nears a site" );
+	SelfState rushSf = Sf();
+	rushSf.pers = Personality::Rusher;
+	rushSf.defendSite = -1;
+	o = Decide( LiveFacts(), rushSf, Ts(), BombKind::Carried, true, 0.0f, 10.0f );
+	Check( o.role == Role::Hunt && o.task == TaskId::HuntEnemy, "sf S2: a Rusher hunts (the carrier's current position is chosen by the bot)" );
+	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), Sf(), cover, BombKind::Planted, true, 40.0f, 10.0f );
+	Check( o.role == Role::Cover, "sf S3: planted -> every Special Force bot acts at once (cover or defuse), none hunts" );
 	MissionFacts f = LiveFacts( 1, 100.0f, 40.0f );
 	f.phase = Phase::Freeze;
 	Check( Decide( f, Sf(), t, BombKind::Planted, true, 40.0f, 10.0f ).role == Role::None, "sf: no mission task in Freeze" );
@@ -808,7 +875,7 @@ void TestBotMissionSf( void )
 	Check( Decide( f, Sf(), t, BombKind::Planted, true, 40.0f, 10.0f ).role == Role::None, "sf: no mission task in Idle" );
 	Check( Decide( LiveFacts( 2 ), Sf(), t, BombKind::None, false, 0.0f, 10.0f ).role == Role::None && Decide( LiveFacts( 3 ), Sf(), t, BombKind::None, false, 0.0f, 10.0f ).role == Role::None, "sf: defused or blown -> nothing more" );
 	const float dists[4] = { 300.0f, 100.0f, -1.0f, 100.0f };
-	Check( AmongNearest( dists, 4, 1, 2 ) && AmongNearest( dists, 4, 3, 2 ) && !AmongNearest( dists, 4, 0, 2 ) && !AmongNearest( dists, 4, 2, 2 ), "sf S3: the two nearest by path defuse (ties to the lower index, unreachable never)" );
+	Check( AmongNearest( dists, 4, 1, 2 ) && AmongNearest( dists, 4, 3, 2 ) && !AmongNearest( dists, 4, 0, 2 ) && !AmongNearest( dists, 4, 2, 2 ), "sf S3: the nearest by path (and the two nearest for k = 2: ties to the lower index, unreachable never)" );
 	Check( AmongNearest( dists, 4, 0, 3 ) && !AmongNearest( nullptr, 4, 0, 2 ) && !AmongNearest( dists, 4, 9, 2 ) && !AmongNearest( dists, 4, 0, 0 ), "sf S3: k and index bounds" );
 }
 

@@ -19,7 +19,7 @@ constexpr float kEscapeExtra = 3.0f;		// SyPB OutOfBombTimer: seconds of margin 
 constexpr float kFightFirstDist = 800.0f;	// a defuser fights first when an enemy is this close and the bomb has time (design S3)
 constexpr float kFightFirstSlack = 5.0f;
 constexpr float kCarryRunDesire = 88.0f;	// the carrier on his way keeps running past a far enemy (above FightEnemy 85, below a fight when hit); an enemy within kFightFirstDist is fought
-constexpr float kPlantFightDist = 1500.0f;	// a carrier who sees an enemy this close fights (R1)
+constexpr float kPlantFightDist = 600.0f;	// inside the zone the carrier fights only an enemy he SEES this close, or when he is hit (R1 commit, Q-B12 revision)
 constexpr float kFetchHysteresis = 0.75f;	// R2: another Rebel must be nearer by 25 % to take the fetch over
 constexpr float kPlanHysteresis = 0.70f;	// the team plan changes when the new carrier is nearer to the other site by 30 %
 constexpr float kPlantDesireLowered = 80.0f;	// below FightEnemy (85): the carrier fights an enemy who is close and the plant is not nearly done
@@ -33,6 +33,7 @@ struct SelfState
 	int defendSite;		// SF: the site the team dealt to this bot, -1 = hunt
 	float plantLeft;	// seconds until the plant completes (0 when not arming)
 	bool arming;
+	bool hit;		// damaged in the last second
 };
 
 struct TeamState
@@ -42,7 +43,7 @@ struct TeamState
 	bool c4Dropped;			// the C4 lies on the floor (known to Rebels)
 	bool iAmFetcher;		// I am the one nearest to the dropped C4 (with the hysteresis)
 	bool carrierIsBot;
-	bool iAmDefuser;		// SF: one of the two nearest to the planted bomb
+	bool iAmDefuser;		// SF: the nearest living SF bot by path (the first defuser); the second covers and takes over when he dies
 	float travelToBomb;		// SF: seconds to walk to the bomb
 };
 
@@ -54,6 +55,9 @@ struct Order { Role role; TaskId task; int site; float desire; bool pressAttack,
 Order Decide( const MissionFacts &f, const SelfState &s, const TeamState &t, BombKind knownBomb, bool bombPosKnown, float bombLeft, float escapeTime );
 
 float EscapeTime( float pathToSafe, float speed );	// path time out of the blast radius + kEscapeExtra; speed <= 0 -> a large time
+bool ReplanOnDefenders( int atPlan, int atOther );	// Q-B12: the Rebel plan moves when 2+ more Special Force stand at the planned site
+bool RelocateAfterAborts( int aborts );		// three aborted plants at one spot: another node of the site
+int RotateCount( int defendersOfOtherSites );	// S1: half of the other sites' defenders rotate to the site the carrier nears
 bool DefuseFeasible( float bombLeft, float travel, float defuseTime );	// the defuse can finish before the blast (with 1 s of margin)
 // is `me` one of the k nearest (ties go to the lower index)? dist < 0 = does not count
 bool AmongNearest( const float *dist, int n, int me, int k );

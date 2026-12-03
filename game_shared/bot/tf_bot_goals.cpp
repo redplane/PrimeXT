@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_bot_goals.h"
+#include "tf_bot_sites.h"
 
 namespace tf_bot
 {
@@ -122,39 +123,79 @@ int PickFrom( const Candidate *c, int n, Team team, bool scoped, bool wantLine, 
 }
 }
 
-int PickAttackSite( const float *d, int sites, Personality p, float roll )
+int PickAttackSite( const float *d, int sites, Personality p, const int *sfNear, const int *recent, float roll, float *weightsOut )
 {
+	// 1 / pathDist per reachable site, Rusher x2 on the nearest, Careful x2 on the site with fewer Special Force, a site planted at in the last two rounds x0.5,
+	// no reachable site below 30 % (Q-B12 revision: C1 showed every plant at the same site), then a seeded roll over the cumulative weights
+	if( weightsOut )
+		for( int i = 0; i < sites && i < kMaxSites; i++ )
+			weightsOut[i] = 0.0f;
 	if( !d || sites <= 0 )
 		return -1;
+	if( sites > kMaxSites ) sites = kMaxSites;
 	if( !( roll == roll ) || roll < 0.0f ) roll = 0.0f;
 	if( roll >= 1.0f ) roll = 0.9999f;
-	int reach = 0;
-	for( int i = 0; i < sites; i++ )
-		if( d[i] >= 0.0f )
-			reach++;
-	if( reach == 0 )
-		return -1;
-	if( p == Personality::Careful )
-	{
-		int pick = (int)( roll * reach );
-		for( int i = 0; i < sites; i++ )
-			if( d[i] >= 0.0f && pick-- == 0 )
-				return i;
-	}
-	int best = -1;
-	float bestScore = 1e9f;
+	float w[kMaxSites];
+	int reach = 0, nearest = -1, fewer = -1;
 	for( int i = 0; i < sites; i++ )
 	{
+		w[i] = 0.0f;
 		if( d[i] < 0.0f )
 			continue;
-		const float score = d[i] + ( p == Personality::Rusher ? 0.0f : Frac( roll * ( i + 7 ) * 13.37f ) * 128.0f );
-		if( score < bestScore )
+		reach++;
+		w[i] = 1.0f / ( d[i] < 64.0f ? 64.0f : d[i] );
+		if( nearest < 0 || d[i] < d[nearest] ) nearest = i;
+		if( sfNear && ( fewer < 0 || sfNear[i] < sfNear[fewer] )) fewer = i;
+	}
+	if( reach == 0 )
+		return -1;
+	if( p == Personality::Rusher && nearest >= 0 ) w[nearest] *= 2.0f;
+	if( p == Personality::Careful && fewer >= 0 && sfNear )
+	{
+		bool differs = false;
+		for( int i = 0; i < sites; i++ )
+			if( d[i] >= 0.0f && sfNear[i] != sfNear[fewer] ) differs = true;
+		if( differs ) w[fewer] *= 2.0f;
+	}
+	if( recent )
+		for( int r = 0; r < 2; r++ )
+			if( recent[r] >= 0 && recent[r] < sites && w[recent[r]] > 0.0f )
+				w[recent[r]] *= 0.5f;
+	float sum = 0.0f;
+	for( int i = 0; i < sites; i++ ) sum += w[i];
+	for( int i = 0; i < sites; i++ ) w[i] /= sum;
+	if( reach > 1 )
+	{
+		// floor: every reachable site keeps at least 30 % (the others share the rest in proportion)
+		float floored = 0.0f, rest = 0.0f;
+		bool lows[kMaxSites];
+		for( int i = 0; i < sites; i++ )
 		{
-			bestScore = score;
-			best = i;
+			lows[i] = w[i] > 0.0f && w[i] < 0.3f;
+			if( lows[i] ) floored += 0.3f; else rest += w[i];
+		}
+		if( floored > 0.0f && rest > 0.0f )
+		{
+			const float scale = ( 1.0f - floored ) / rest;
+			for( int i = 0; i < sites; i++ )
+				w[i] = lows[i] ? 0.3f : w[i] * scale;
 		}
 	}
-	return best;
+	if( weightsOut )
+		for( int i = 0; i < sites; i++ )
+			weightsOut[i] = w[i];
+	float acc = 0.0f;
+	int last = -1;
+	for( int i = 0; i < sites; i++ )
+	{
+		if( w[i] <= 0.0f )
+			continue;
+		last = i;
+		acc += w[i];
+		if( roll < acc )
+			return i;
+	}
+	return last;
 }
 
 int PickDefendNode( const Candidate *c, int n, Team team, bool scoped, float roll ) { return PickFrom( c, n, team, scoped, true, roll ); }

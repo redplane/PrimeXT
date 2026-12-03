@@ -82,7 +82,7 @@ Order Decide( const MissionFacts &f, const SelfState &s, const TeamState &t, Bom
 			Order o;
 			if( s.inZone )
 			{
-				const bool fightFirst = s.enemySeen && s.enemyDist < kPlantFightDist && !( s.arming && s.plantLeft < 1.0f );
+				const bool fightFirst = ( ( s.enemySeen && s.enemyDist < kPlantFightDist ) || s.hit ) && !( s.arming && s.plantLeft < 1.0f );
 				o = Make( rush ? Role::Rush : Role::Carry, TaskId::PlantBomb, t.planSite, fightFirst ? kPlantDesireLowered : 0.0f );
 				o.pressAttack = true;
 				o.wantC4 = true;
@@ -127,7 +127,8 @@ Order Decide( const MissionFacts &f, const SelfState &s, const TeamState &t, Bom
 					return Make( Role::Escape, TaskId::EscapeFromBomb );
 				return Make( Role::Cover, TaskId::Camp );
 			}
-			return Make( Role::Search, TaskId::MoveToPosition );
+			// Q-B12: the planted bomb's position is always known; a bot without it (cannot happen) just covers
+			return Make( Role::Cover, TaskId::Camp );
 		}
 		if( s.defendSite >= 0 && s.pers != Personality::Rusher )
 			return Make( Role::Defend, TaskId::Camp, s.defendSite );
@@ -135,4 +136,8 @@ Order Decide( const MissionFacts &f, const SelfState &s, const TeamState &t, Bom
 	}
 	return None();
 }
+
+bool ReplanOnDefenders( int atPlan, int atOther ) { return atPlan >= atOther + 2; }
+bool RelocateAfterAborts( int aborts ) { return aborts >= 3; }
+int RotateCount( int n ) { return n > 0 ? n / 2 : 0; }
 }
