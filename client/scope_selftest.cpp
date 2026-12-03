@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ar10.h"
 #include "weapons/dragunov.h"
 #include "weapons/tf_scoped_weapon.h"
+#include "weapons/tf_empty_weapon.h"
 #include "client_weapon_layer_impl.h"
 #include "weapon_predicting_context.h"
 #include <memory>
@@ -193,6 +194,86 @@ static void TestScopedContext( void )
 	a.m_fResumeZoom = 1;
 	a.SecondaryAttack();
 	Check( a.m_fResumeZoom == 0 && a.IsZoomed(), "P12q SecondaryAttack: a manual toggle cancels a pending resume" );
+}
+
+// P15k: the AWP zoom after the last round. A player's empty weapon is not reloaded by itself, so nothing follows the bolt and the zoom comes back;
+// a bot still reloads by itself, so the zoom stays down (the P12i rule). R drops the zoom and reloads.
+struct AwpEmptyProbe : public CAWPWeaponContext
+{
+	using CAWPWeaponContext::CAWPWeaponContext;
+	bool Pending() { return ReloadPending(); }
+};
+
+struct AwpEmptySim
+{
+	typedef CWeaponPredictingContext::PlayerState State;
+	State st;
+	std::unique_ptr<AwpEmptyProbe> w;
+	AwpEmptySim( tf_empty_weapon::Policy policy, int reserve )
+	{
+		st = State();
+		st.runfuncs = false;
+		st.time = 0.0;
+		st.emptyPolicy = policy;
+		w = std::make_unique<AwpEmptyProbe>( std::make_unique<CClientWeaponLayerImpl>( st ));
+		w->m_iPrimaryAmmoType = 0;
+		st.ammo[0] = reserve;
+		w->m_iClip = 1;
+		w->m_flNextSecondaryAttack = 0.0f;
+		w->SecondaryAttack();	// zoom in: FOV 40
+	}
+	void Frame( int buttons )
+	{
+		st.buttons = buttons;
+		if( st.nextAttack <= 0.0f )
+			w->ItemPostFrame();
+		const float dt = 0.01f;
+		w->m_flNextPrimaryAttack -= dt; if( w->m_flNextPrimaryAttack < -1.0f ) w->m_flNextPrimaryAttack = -1.0f;
+		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
+		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
+		w->m_flShootAnimEnd -= dt; if( w->m_flShootAnimEnd < -0.001f ) w->m_flShootAnimEnd = -0.001f;
+		st.nextAttack -= dt; if( st.nextAttack < -0.001f ) st.nextAttack = -0.001f;
+	}
+	void Run( int n, int buttons ) { for( int i = 0; i < n; i++ ) Frame( buttons ); }
+};
+
+static void TestScopedZoomAfterLastRound( void )
+{
+	const tf_empty_weapon::Policy player = tf_empty_weapon::kPlayerPolicy, bot = tf_empty_weapon::kBotPolicy;
+	{	// player, reserve 10: the last round drops the zoom, the bolt ends, the zoom comes back
+		AwpEmptySim a( player, 10 );
+		const bool zoomed = a.st.fov == 40.0f;
+		a.w->PrimaryAttack();
+		const bool dropped = a.st.fov == 0.0f && a.w->m_fResumeZoom == 1 && a.w->m_iClip == 0;
+		a.Run( 300, 0 );
+		Check( zoomed && dropped && !a.w->Pending() && a.st.fov == 40.0f && a.w->m_fResumeZoom == 0 && !a.w->m_fInReload && a.w->m_iClip == 0,
+			"P15k AWP player, last round with reserve 10: ReloadPending false, the zoom (FOV 40) resumes at the end of the bolt, no reload by itself" );
+		a.Frame( IN_RELOAD );
+		a.Frame( 0 );
+		Check( a.w->m_fInReload && a.st.fov == 0.0f && a.w->m_fResumeZoom == 0, "P15k AWP player: R after the resume drops the zoom (FOV 0) and starts the reload" );
+	}
+	{	// bot, reserve 10: a reload is pending, the zoom stays down and the reload starts by itself
+		AwpEmptySim a( bot, 10 );
+		a.w->PrimaryAttack();
+		const bool pending = a.w->Pending();
+		a.Run( 300, 0 );
+		Check( pending && a.w->m_fInReload && a.st.fov == 0.0f, "P15k AWP bot, last round with reserve 10: ReloadPending true, the zoom stays down, the reload starts by itself" );
+	}
+	{	// no reserve: the zoom resumes under both policies (nothing to reload)
+		AwpEmptySim p( player, 0 ), b( bot, 0 );
+		p.w->PrimaryAttack();
+		b.w->PrimaryAttack();
+		p.Run( 300, 0 );
+		b.Run( 300, 0 );
+		Check( !p.w->Pending() && !b.w->Pending() && p.st.fov == 40.0f && b.st.fov == 40.0f && !p.w->m_fInReload && !b.w->m_fInReload,
+			"P15k AWP, last round with no reserve: the zoom resumes under the player and the bot policy" );
+	}
+	{	// a queued reload (R pressed during the bolt) is pending under both policies (P12i unchanged)
+		AwpEmptySim a( player, 10 );
+		a.w->PrimaryAttack();
+		a.Frame( IN_RELOAD );
+		Check( a.w->m_fReloadQueued == 1 && a.w->Pending(), "P15k AWP player: R during the bolt queues the reload and ReloadPending is true (the zoom waits)" );
+	}
 }
 
 // P12r: the AUG A2 row and its live context (the shared scoped behaviour with a row that keeps the zoom through shots)
@@ -535,6 +616,7 @@ static void ScopeSelfTest_f( void )
 	TestAccuracyModeRowDriven();
 	TestReticleSlot();
 	TestScopedContext();
+	TestScopedZoomAfterLastRound();	// P15k
 	TestAugA2Scope();
 	TestAR10Scope();
 	TestDragunovScope();

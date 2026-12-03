@@ -162,6 +162,7 @@ public:
 	void CancelQueuedReload( const char *reason );	// clears the queue (logs "cancel" when one was set)
 	const char *WeaponLogName() const;		// the registry code for the id, else "id<N>"
 	void ReloadQLog( const char *what, const char *detail = "" );	// a TFRELOADQ line (developer 2)
+	int m_fEmptyHoldLogged = 0;			// P15k: TFEMPTY hold was logged for this empty spell (not saved, not networked)
 
 	// Tactical Force P10a: accuracy model (shared by client prediction and server)
 	const tf_accuracy::Profile *AccuracyProfile() const;

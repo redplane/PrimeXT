@@ -193,6 +193,12 @@ float CClientWeaponLayerImpl::GetViewModelSequenceLength(int seq)
 	return TF_ClientSequenceLength( m_playerState.viewmodel, seq );
 }
 
+// P15k: the predicted player is always a human (a bot is never predicted); the self-test sets emptyPolicy to prove the bot rule
+tf_empty_weapon::Policy CClientWeaponLayerImpl::GetOwnerEmptyWeaponPolicy()
+{
+	return m_playerState.emptyPolicy;
+}
+
 Vector CClientWeaponLayerImpl::GetPlayerPunchangle()
 {
 	return m_playerState.punchAngle;

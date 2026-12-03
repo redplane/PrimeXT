@@ -320,7 +320,7 @@ wall penetration (CS: 3; TF bullets stop at the first surface). One big rifle sh
 (`client/tf_delayed_shells.{h,cpp}`, the shell flag of P11h). The ammo is `338mag` (ID 18, MaxCarry 60, `ammo_338mag` gives 10).
 - **Scope data** is one row in `game_shared/weapons/tf_scope.cpp` (`{ WEAPON_AWP, 40, hideHipCrosshair, hideViewModelZoomed, resumeAfterShot, blurTapPx }`); nothing else keys on the weapon ID.
 - **Zoom.** Secondary attack toggles ONE level (FOV 40), +0.3 s, click `weapons/awp/zoom_awp.wav`. A scoped shot drops the zoom and `m_fResumeZoom` (networked in `weapon_data_t.iuser3`)
-  brings it back when the next shot is allowed (`CBaseWeaponContext::ItemPostFrameBegin`), unless a reload is queued or pending (an empty magazine with reserve): then the zoom stays down (P12i, no flash before the reload drops it). Reload, holster, drop and death end it. A dry fire keeps it.
+  brings it back when the next shot is allowed (`CBaseWeaponContext::ItemPostFrameBegin`), unless a reload is queued or pending (queued, or an empty magazine with reserve for a bot; P15k: a player's empty weapon is not reloaded by itself, so the zoom does come back): then the zoom stays down (P12i, no flash before the reload drops it). Reload, holster, drop and death end it. A dry fire keeps it.
 - **Spread (P12g, human 2026-11-29).** The AWP is the one `Settle` profile of `tf_accuracy` (`kAWP`). Accuracy = 1 - spread / 0.25 (`kAccuracyRefSpread`, `AccuracyFromSpread`), so spread = 0.25 x (1 - accuracy).
   Scoped, on the ground, best (settled) / worst (the shot fired the moment the bolt allows): crouched still 98 % / 95 % = 0.0050 / 0.0125, standing still 98 % / 92 % = 0.0050 / 0.0200, moving at 150 u/s
   or faster 85 % / 70 % = 0.0375 / 0.0750, blended linearly by speed between 10 and 150 u/s (`MoveBlend`; no separate walk tier). Settle = clamp(( age - 1.45 s ) / 1.0 s, 0, 1) with `age` the time since the last
@@ -440,9 +440,9 @@ The health and ammo read-outs are two compact panels in the bottom corners, each
 - **No reload during the shoot animation, queued** (`tf_reload_gate.h`, `tf_shoot_anim.h`). `SendShootAnim` (real shots only; a dry click blocks nothing) starts `m_flShootAnimEnd`, a countdown of the model's `( numframes - 1 ) / fps` for the played sequence
   (read from the view model on both sides, `IWeaponLayer::GetViewModelSequenceLength`; the fallback constants `<X>_SHOOT*_ANIM_TIME` are used only when the model cannot be read): USP 0.3667 s, Colt 0.7429 s (last round 0.6500 s), AWP 1.9143 s, M3 1.0556 s.
   R pressed while it runs sets `m_fReloadQueued` (one queue however many presses); the reload starts by itself in the frame the animation ends, with the normal reload rules (full magazine or no reserve: nothing happens and the queue is cleared). A new shot moves the queue to the end of its own
-  animation. `Holster` and `DefaultDeploy` clear the queue and the block, so any weapon change (switching away and back too), drop, death and give cancel it. The automatic reload of an empty weapon waits for the last-round animation as well.
+  animation. `Holster` and `DefaultDeploy` clear the queue and the block, so any weapon change (switching away and back too), drop, death and give cancel it. The automatic reload of an empty weapon (a bot only since P15k, a player reloads by hand) waits for the last-round animation as well.
   Networked in `weapon_data_t.m_flNextReload` (the timer) and `m_fInZoom` (the queue); not saved (a load starts with nothing queued). The M3's `Reload` checks `m_flNextSecondaryAttack` (deploy delay and pump) so R right after a dry click reloads at once.
-- **AWP zoom.** `awp::DecideZoomResume`: the zoom does not come back at the end of the 1.45 s bolt while a reload is queued or pending (queued, or an empty magazine with reserve), which would flash it 0.46 s before the reload drops it.
+- **AWP zoom.** `awp::DecideZoomResume`: the zoom does not come back at the end of the 1.45 s bolt while a reload is queued or pending (queued, or, for a bot only since P15k, an empty magazine with reserve), which would flash it 0.46 s before the reload drops it. For a player, nothing follows the last round, so the zoom comes back after the bolt and R drops it again.
 - **Logs** (developer 2): `TFANIM shoot w= seq= len= src=<model|fallback> t= side=`, `TFRELOADQ queued|moved|start|nothing|cancel|auto`, `TFTRIGGER refused|replaced|state`, and `TFANIMSYNC from= to= side=client` when the client's animation desync corrector fires.
 - **Drop and armoury (P12p, tf-base-40).** A weapon keeps its current mode in a weapon box (G drop, MP death drop, give-replace): the box holds the same weapon entity, and whoever picks it up fires in that mode (logs `TFTRIGGER drop` and `TFTRIGGER pickup ... source=box`, developer 2). A weapon taken NEW from an `armoury_entity` starts in Full-Auto if it supports it, else Semi, else its own default (`tf_trigger::ArmouryMode`, set in `TF_GiveNewItem( classname, true )` before the touch; log `TFTRIGGER armoury-default`). A take that only gives ammo changes nothing. `give`, the spawn loadout and map weapons keep the registry default.
 - **Dev only.** `tf_trigger_selftest` (run in a map) and the `tf_dev_trigger` server command that prints each owned weapon's mode.
@@ -457,6 +457,25 @@ frame). All frame maths moved into the pure `crosshair_math::StepFrame` (finite 
 a damaged state is repaired), and `FrameIsValid` guards the draw. `tf_spread_debug 4` logs every drawn frame. AWP: hidden at the hip and under
 the scope overlay by design (P11o), unchanged. Tests: `tf_crosshair_selftest` 112 (31 new: firing on every weapon / style / resolution,
 running + firing, hostile values, recovery after stopping).
+
+## Empty weapon: no automatic switch, no automatic reload for players (P15k, F15.11)
+
+- **Rule:** a player's empty weapon stays in hand (no switch to another weapon, with or without reserve ammo, whatever else is carried) and is not reloaded until the player presses Reload (or
+  switches with a slot key, Q, drop or `give`). Single-player and multiplayer alike: the rule is in shared weapon code (`CBaseWeaponContext::ItemPostFrame`, the "no fire button down" branch), neither
+  `CHalfLifeRules` nor `CHalfLifeMultiplay` has code for it. Before P14z single-player never switched (its `GetNextBestWeapon` was a stub), multiplayer did; both now keep the weapon.
+- **Pure decision:** `game_shared/weapons/tf_empty_weapon.h`: `Decide( In )` returns `Idle`, `Switch`, `Reload` or `HoldEmpty` from the old branch's inputs (server side, useable, cycle over, last-round animation over, clip, the
+  `ITEM_FLAG_NOAUTOSWITCHEMPTY` / `NOAUTORELOAD` flags) and a `Policy { autoReload, autoSwitch }`. `kPlayerPolicy = { false, false }`, `kBotPolicy = { true, true }` (today's behaviour). `tf_reload_gate::AutoReloadDue` is reused unchanged.
+- **Owner hook for bots:** `CBasePlayer::EmptyWeaponPolicy()` (virtual): a player (also a listen-server host) gets `kPlayerPolicy`; a fake client (`FL_FAKECLIENT`) gets `kBotPolicy`; a future bot class that derives from
+  `CBasePlayer` overrides it. (`CBasePlayer::Spawn` clears the flags it does not keep; a bot implementation must set `FL_FAKECLIENT` after the spawn or override the function.) The weapon context reaches it through
+  `IWeaponLayer::GetOwnerEmptyWeaponPolicy()`; the client prediction always uses the player policy (a bot is never predicted). NPCs are untouched: `CNpcHuman` keeps its own magazine and reloads by itself.
+- **Unchanged on purpose:** a manual reload (R on an empty weapon reloads at once, or is queued until the last-round animation ends, P12i); R with no reserve does nothing; dropping the weapon in hand selects the next carried
+  weapon (P14z: the hand is empty, this is not an empty-weapon switch); give-replace; pick-up never switches (P12m); an empty weapon can be selected (P14p); the P15e C4 removal after a plant. `CBasePlayerWeapon::RetireWeapon`
+  (dead HL code) has no caller and is left alone.
+- **Scoped weapons:** `CScopedWeaponContext::ReloadPending()` counts an empty magazine with reserve only when the owner reloads by itself, so the AWP zoom returns after the bolt of the last round.
+- **Logs (`developer 2`, server, both builds):** `TFEMPTY hold w=<code> clip=0 reserve=<n> owner=player reason=<no-auto-switch|no-auto-reload>` once per empty spell (cleared when the clip is above 0, on deploy and on holster);
+  the bot path logs `TFEMPTY auto-switch w=<code> owner=bot` and the existing `TFRELOADQ auto`.
+- **Test build:** `tf_test_emptyweapon <client#> <setup a|b|c|d|f|g | owner auto|player|bot | press reload|attack|attack2 [s] | report hold|switch|reload>` (server command, both rules classes; `press` holds a button on the server side for a client that has no keyboard, such as the second client of a listen server); `CBasePlayer::m_iTfDevEmptyOwner` is the override. Self-tests:
+  `tf_trigger_selftest` `TestEmptyWeaponPolicy`, `TestEmptyNoAutoReloadSim`, `TestEmptyRealWeapons`; `tf_scope_selftest` `TestScopedZoomAfterLastRound`. The two P12i blocks that expect an automatic reload run with the bot policy.
 
 ## No auto-switch on pick-up (P12m)
 
@@ -872,7 +891,7 @@ The round that empties the magazine plays the view model's last-shot sequence, o
 
 - **Declared once per weapon:** `<W>_LAST_SHOT_ANIM` in the weapon header (the sequence index, `-1` = none) is copied into the registry row (`WeaponEntry::lastShotAnim`). USP 4 and Colt Python 3 (`shoot_empty`); AR-10, AUG A2, AWP, Dragunov, FAMAS G2, M3, MP7 and P90 have no such sequence (`-1`).
 - **The rule** (`CBaseWeaponContext`): `LastShotAnim()` is the row's value (`-1` without a row); `PlaysLastShotAnim()` is `m_iClip == 0 && LastShotAnim() >= 0`, asked after the round was taken; every weapon picks its animation with `tf_shoot_anim::ChooseShootAnim( PlaysLastShotAnim(), LastShotAnim(), <normal pick> )`, so a weapon without one plays its normal (random) shoot animation. The fire event carries the animation, so the predicting client and the server play the same.
-- **Held pose:** `HoldsLastShotPose()` (same condition) makes `WeaponIdle` return: no idle while the magazine is empty. Held until the reload, a switch or a drop. An empty weapon that is redeployed plays its normal draw. An empty weapon with reserve ammo reloads by itself when the animation ends (`tf_reload_gate::AutoReloadDue`, unchanged); with no ammo at all the pose stays.
+- **Held pose:** `HoldsLastShotPose()` (same condition) makes `WeaponIdle` return: no idle while the magazine is empty. Held until the reload, a switch or a drop. An empty weapon that is redeployed plays its normal draw. A player's empty weapon stays in hand with the pose held until the player reloads (P15k); a bot's empty weapon with reserve ammo reloads by itself when the animation ends (`tf_reload_gate::AutoReloadDue`, unchanged); with no ammo at all the pose stays.
 - **Adding a weapon:** declare `<W>_LAST_SHOT_ANIM` (the v_ model's last-shot sequence or `-1`). The test build self-test `TestLastShotInstalledModels` compares every registry row with the installed v_ model (`tf_shoot_anim::FindLastShotSequence`: shoot_empty, shootempty, shoot_last, shootlast, fire_empty, fire_last, lastshot, shoot_lastround; first match wins) and fails a weapon that ignores a last-shot sequence its model has.
 - **Log:** the existing `TFANIM shoot w= seq=` line (both builds, client and server) shows the sequence of every round.
 
@@ -983,7 +1002,7 @@ There is no weapon selection HUD (the Half-Life bucket menu) and the old fast-sw
 - **The server enforces the same rule** (`tf_weapon_select::AllowSwitch`): `CBasePlayer::SelectItem` and client prediction (`HandleWeaponSwitch`) refuse a switch
   when the weapon in hand cannot be put away (`CanHolster()`), so prediction and server agree.
 - **Empty weapons are selectable (CS behaviour):** every TF weapon's `GetItemInfo` sets `p->iFlags = ITEM_FLAG_SELECTONEMPTY`, and `CBaseWeaponContext::CanDeploy`
-  returns true for it. **A new weapon must set `ITEM_FLAG_SELECTONEMPTY`** (`tf_weapons_selftest` fails otherwise). Side effect: the auto-switch after a drop or a `give` swap
+  returns true for it. **A new weapon must set `ITEM_FLAG_SELECTONEMPTY`** (`tf_weapons_selftest` fails otherwise). Side effect (not an empty-weapon switch, P15k leaves it): the auto-switch after a drop or a `give` swap
   may pick an empty weapon.
 - The weapon pick-up history still draws. A line for the old fast-switch cvar in an old `config.cfg` prints the engine's one-time unknown-command line.
 - Self-tests (test build): `TestSlotPressDecision`, `TestAllowSwitch`, `TestSelectOnEmptyFlag`, `TestRemovedMenuCvar`, `TestDefaultKeyLayout` in `tf_weapons_selftest`.

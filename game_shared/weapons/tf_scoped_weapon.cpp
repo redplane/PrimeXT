@@ -136,7 +136,8 @@ bool CScopedWeaponContext::ReloadPending()
 {
 	if( m_fReloadQueued )
 		return true;
-	return m_iClip == 0 && !( iFlags() & ITEM_FLAG_NOAUTORELOAD ) && m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType ) > 0;
+	// P15k: only an owner whose empty weapon reloads by itself (a bot) has a reload coming; a player reloads by hand, so the zoom resumes
+	return m_iClip == 0 && m_pLayer->GetOwnerEmptyWeaponPolicy().autoReload && !( iFlags() & ITEM_FLAG_NOAUTORELOAD ) && m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType ) > 0;
 }
 
 void CScopedWeaponContext::SecondaryAttack()

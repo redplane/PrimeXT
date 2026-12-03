@@ -244,6 +244,11 @@ float CServerWeaponLayerImpl::GetViewModelSequenceLength(int seq)
 	return tf_shoot_anim::SequenceLength( (const studiohdr_t *)mod->cache.data, seq );
 }
 
+tf_empty_weapon::Policy CServerWeaponLayerImpl::GetOwnerEmptyWeaponPolicy()
+{
+	return m_pWeapon->m_pPlayer ? m_pWeapon->m_pPlayer->EmptyWeaponPolicy() : tf_empty_weapon::kPlayerPolicy;
+}
+
 Vector CServerWeaponLayerImpl::GetPlayerPunchangle()
 {
 	return m_pWeapon->m_pPlayer->pev->punchangle;

@@ -824,6 +824,143 @@ static void Cmd_TestNextWeapon_f( void )
 	ALERT( at_console, "TFNEXTWEAPON %s: %s\n", rules, fails ? "FAIL" : "PASS" );
 }
 
+// tf_test_emptyweapon <client#> <setup|owner|report> <arg>: P15k self-test of "an empty weapon stays in hand and is reloaded by hand" on the ACTIVE
+// rules class (run it in single-player and on a listen server, on every client).
+//  setup <a|b|c|d|f|g>  strip the player and build the case: a = AK-47 + USP, USP in hand, clip 0, no reserve; b = as a with 24 .45 ACP;
+//                       c = AK-47 empty in hand, no reserve, USP carried; d = USP only, empty, no reserve; f = M3 empty, 8 shells;
+//                       g = AWP zoomed, 1 round, 10 reserve
+//  owner <auto|player|bot>  the test override of the empty-weapon policy (bot = today's automatic switch and reload)
+//  press <reload|attack|attack2> [s]  hold that button on the server side for s seconds (default 0.1)
+//  report <hold|switch|reload>  the weapon in hand, clip, reserve, reload state, owner; PASS / FAIL against the expected outcome
+static char s_szEmptyCase[8];		// the last setup case
+static char s_szEmptyClass[48];		// the class of the weapon the setup put in hand
+
+static CBasePlayerWeapon *TestEmptyGive( CBasePlayer *pPlayer, const char *szClass, int iClip, int iReserve )
+{
+	pPlayer->GiveNamedItem( szClass );
+	pPlayer->SelectItem( szClass );
+	CBasePlayerWeapon *pWeapon = NULL;
+	for ( int i = 0; i < MAX_ITEM_TYPES && !pWeapon; i++ )
+		for ( CBasePlayerItem *pItem = pPlayer->m_rgpPlayerItems[i]; pItem; pItem = pItem->m_pNext )
+			if ( FClassnameIs( pItem->pev, szClass ))
+			{
+				pWeapon = (CBasePlayerWeapon *)pItem->GetWeaponPtr();
+				break;
+			}
+	if ( pWeapon && pWeapon->m_pWeaponContext )
+	{
+		CBaseWeaponContext *ctx = pWeapon->m_pWeaponContext.get();
+		ctx->m_iClip = iClip;
+		if ( ctx->m_iPrimaryAmmoType >= 0 )
+			pPlayer->m_rgAmmo[ctx->m_iPrimaryAmmoType] = iReserve;
+	}
+	return pWeapon;
+}
+
+static void Cmd_TestEmptyWeapon_f( void )
+{
+	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
+	if ( CMD_ARGC() < 4 )
+	{
+		ALERT( at_console, "usage: tf_test_emptyweapon <client#> <setup|owner|report> <arg>\n" );
+		return;
+	}
+	edict_t *pent = INDEXENT( atoi( CMD_ARGV( 1 )));
+	if ( FNullEnt( pent ) || !( pent->v.flags & FL_CLIENT ))
+	{
+		ALERT( at_console, "TFEMPTYTEST %s: no such client\n", rules );
+		return;
+	}
+	CBasePlayer *pPlayer = (CBasePlayer *)CBaseEntity::Instance( pent );
+	const char *stage = CMD_ARGV( 2 );
+	const char *arg = CMD_ARGV( 3 );
+
+	if ( !strcmp( stage, "owner" ))
+	{
+		if ( !strcmp( arg, "auto" )) pPlayer->m_iTfDevEmptyOwner = -1;
+		else if ( !strcmp( arg, "player" )) pPlayer->m_iTfDevEmptyOwner = 0;
+		else if ( !strcmp( arg, "bot" )) pPlayer->m_iTfDevEmptyOwner = 1;
+		else
+		{
+			ALERT( at_console, "usage: tf_test_emptyweapon <client#> <setup|owner|report> <arg>\n" );
+			return;
+		}
+		ALERT( at_console, "TFEMPTYTEST %s: owner override %s\n", rules, arg );
+		return;
+	}
+	if ( !strcmp( stage, "press" ))
+	{
+		// press <reload|attack|attack2> [seconds, default 0.1]: hold that button for the client on the server side (test build; for the second client of a listen server)
+		const int mask = !strcmp( arg, "reload" ) ? IN_RELOAD : !strcmp( arg, "attack" ) ? IN_ATTACK : !strcmp( arg, "attack2" ) ? IN_ATTACK2 : 0;
+		if ( !mask )
+		{
+			ALERT( at_console, "usage: tf_test_emptyweapon <client#> <setup|owner|report|press> <arg>\n" );
+			return;
+		}
+		const float seconds = CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 0.1f;
+		pPlayer->m_iTfDevForceButtons = mask;
+		pPlayer->m_flTfDevForceUntil = gpGlobals->time + seconds;
+		ALERT( at_console, "TFEMPTYTEST %s: client %s presses %s for %.2f s\n", rules, CMD_ARGV( 1 ), arg, seconds );
+		return;
+	}
+	if ( !strcmp( stage, "setup" ))
+	{
+		const char c = arg[0];
+		if ( !arg[0] || arg[1] || !strchr( "abcdfg", c ))
+		{
+			ALERT( at_console, "usage: tf_test_emptyweapon <client#> <setup|owner|report> <arg>\n" );
+			return;
+		}
+		pPlayer->RemoveAllItems( FALSE );
+		const char *cls = "weapon_hkusp";
+		switch ( c )
+		{
+		case 'a': TestEmptyGive( pPlayer, "weapon_ak47", 30, 90 ); TestEmptyGive( pPlayer, "weapon_hkusp", 0, 0 ); break;
+		case 'b': TestEmptyGive( pPlayer, "weapon_ak47", 30, 90 ); TestEmptyGive( pPlayer, "weapon_hkusp", 0, 24 ); break;
+		case 'c': cls = "weapon_ak47"; TestEmptyGive( pPlayer, "weapon_hkusp", 12, 24 ); TestEmptyGive( pPlayer, "weapon_ak47", 0, 0 ); break;
+		case 'd': TestEmptyGive( pPlayer, "weapon_hkusp", 0, 0 ); break;
+		case 'f': cls = "weapon_m3"; TestEmptyGive( pPlayer, "weapon_m3", 0, 8 ); break;
+		case 'g':
+		{
+			cls = "weapon_awp";
+			CBasePlayerWeapon *pAwp = TestEmptyGive( pPlayer, "weapon_awp", 1, 10 );
+			if ( pAwp && pAwp->m_pWeaponContext )
+				pAwp->m_pWeaponContext->SecondaryAttack();	// zoom in, as the right mouse button does
+			break;
+		}
+		}
+		strcpy_s( s_szEmptyCase, sizeof( s_szEmptyCase ), arg );
+		strcpy_s( s_szEmptyClass, sizeof( s_szEmptyClass ), cls );
+		ALERT( at_console, "TFEMPTYTEST %s: setup %s, %s in hand\n", rules, arg, cls );
+		return;
+	}
+	if ( !strcmp( stage, "report" ))
+	{
+		const bool wantHold = !strcmp( arg, "hold" ), wantSwitch = !strcmp( arg, "switch" ), wantReload = !strcmp( arg, "reload" );
+		if ( !wantHold && !wantSwitch && !wantReload )
+		{
+			ALERT( at_console, "usage: tf_test_emptyweapon <client#> <setup|owner|report> <arg>\n" );
+			return;
+		}
+		CBasePlayerWeapon *pWeapon = pPlayer->m_pActiveItem ? (CBasePlayerWeapon *)pPlayer->m_pActiveItem->GetWeaponPtr() : NULL;
+		CBaseWeaponContext *ctx = pWeapon ? pWeapon->m_pWeaponContext.get() : NULL;
+		const bool sameWeapon = pPlayer->m_pActiveItem && FClassnameIs( pPlayer->m_pActiveItem->pev, s_szEmptyClass );
+		const int clip = ctx ? ctx->m_iClip : -1;
+		const int reserve = ctx && ctx->m_iPrimaryAmmoType >= 0 ? pPlayer->m_rgAmmo[ctx->m_iPrimaryAmmoType] : -1;
+		const bool inReload = ctx && ( ctx->m_fInReload || ctx->m_fInSpecialReload );
+		const char *owner = pPlayer->m_iTfDevEmptyOwner < 0 ? "auto" : ( pPlayer->m_iTfDevEmptyOwner ? "bot" : "player" );
+		ALERT( at_console, "TFEMPTYTEST %s: case %s in hand %s clip=%d reserve=%d inReload=%d owner=%s fov=%d\n", rules, s_szEmptyCase,
+			pPlayer->m_pActiveItem ? STRING( pPlayer->m_pActiveItem->pev->classname ) : "(none)", clip, reserve, inReload ? 1 : 0, owner, pPlayer->m_iFOV );
+		bool ok;
+		if ( wantHold ) ok = sameWeapon && clip == 0 && !inReload;
+		else if ( wantSwitch ) ok = pPlayer->m_pActiveItem && !sameWeapon;
+		else ok = sameWeapon && ( inReload || clip > 0 );
+		ALERT( at_console, "TFEMPTYTEST %s: report %s %s\n", rules, arg, ok ? "PASS" : "FAIL" );
+		return;
+	}
+	ALERT( at_console, "usage: tf_test_emptyweapon <client#> <setup|owner|report> <arg>\n" );
+}
+
 // P14z2: the live weaponboxes that hold a given weapon class (NULL class = every box); ppFirst gets the first match
 static int TestCountBoxes( const char *szClass, CWeaponBox **ppFirst )
 {
@@ -1050,6 +1187,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_kill", Cmd_TestKill_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_drop", Cmd_TestDrop_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_nextweapon", Cmd_TestNextWeapon_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_emptyweapon", Cmd_TestEmptyWeapon_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_droprepick", Cmd_TestDropRepick_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_health", Cmd_TestHealth_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_hurt", Cmd_TestHurt_f );
