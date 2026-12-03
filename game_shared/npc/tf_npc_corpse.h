@@ -81,9 +81,9 @@ inline bool CorpseFailsafeDue( float now, float failsafeAt, bool armed )
 }
 
 // P15o phase B: a body on a support too thin for its lying footprint (a narrow ledge, rail, wall trim) must not stay there. The footprint is sampled at
-// 5 points: the centre, 16 u before and behind it along the body axis and 12 u to each side, floor heights straight below each (the head and feet beyond
-// that may overhang). A sample is supported when the floor under it is not lower than the rest height
-// (the floor under the centre) by more than kCorpseSupportTol (a stair step, a ramp end pass; a drop does not).
+// Two tests, both must pass. Hull: 5 samples with the engine hull (the server drops the body's own box, shifted, up to 28 u: a line would miss a player-clip brush, the invisible top of a
+// crate): the box where it is, shifted 32 u along the body axis both ways and 24 u to each side. A sample is supported when the box comes to rest not more
+// than kCorpseSupportTol below the body (a stair step, a ramp end pass; a drop does not). The head and feet beyond the +-32 may overhang.
 constexpr int kCorpseSamples = 5;
 constexpr int kCorpseMinSupported = 5;		// of 5: all of them (a body half over an edge is pushed off, it never hangs)
 constexpr float kCorpseSupportTol = 20.0f;
@@ -91,8 +91,19 @@ constexpr float kCorpseSlideSpeed = 140.0f;	// u/s, the push toward the air side
 constexpr int kCorpseMaxSlideTries = 8;
 constexpr float kCorpseSlideFailsafe = 2.0f;	// s: still on the strip after this -> moved off at once
 
-// i = 0..4: along the axis -16, +16, the centre (2), across -12, +12
+// i = 0..4: along the axis -32, +32, the centre (2), across -24, +24
 inline void CorpseSampleOffset( int i, float &along, float &across )
+{
+	static const float a[kCorpseSamples] = { -32.0f, 32.0f, 0.0f, 0.0f, 0.0f };
+	static const float c[kCorpseSamples] = { 0.0f, 0.0f, 0.0f, -24.0f, 24.0f };
+	if( i < 0 || i >= kCorpseSamples ) { along = across = 0.0f; return; }
+	along = a[i];
+	across = c[i];
+}
+
+// the same 5 samples for the line test of the visible surface (the edge of an awning or of a wall top has no hull of its own that reaches 32 u): the
+// centre, 16 u along the axis both ways, 12 u to each side
+inline void CorpseLineOffset( int i, float &along, float &across )
 {
 	static const float a[kCorpseSamples] = { -16.0f, 16.0f, 0.0f, 0.0f, 0.0f };
 	static const float c[kCorpseSamples] = { 0.0f, 0.0f, 0.0f, -12.0f, 12.0f };

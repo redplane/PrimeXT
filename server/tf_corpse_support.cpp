@@ -44,17 +44,6 @@ void Adjust( CBaseEntity *body, State *s, tf_corpse_support::Result &r )
 	}
 }
 
-// the floor height straight below (x, y): from just above the body down 512 u. -9999: nothing there; restZ when the start is inside the world (a wall beside the body).
-float FloorAt( edict_t *skip, float x, float y, float topZ, float restZ )
-{
-	TraceResult tr;
-	UTIL_TraceLine( Vector( x, y, topZ ), Vector( x, y, topZ - 512.0f ), dont_ignore_monsters, skip, &tr );
-	if( tr.fStartSolid || tr.fAllSolid )
-		return restZ;
-	if( tr.flFraction >= 1.0f )
-		return -9999.0f;
-	return tr.vecEndPos.z;
-}
 }
 
 void tf_corpse_support::Reset( CBaseEntity *body )
@@ -66,30 +55,62 @@ void tf_corpse_support::Reset( CBaseEntity *body )
 	}
 }
 
-static bool CheckAt( edict_t *skip, const Vector &org, float yawDeg, tf_corpse_support::Result &out )
+// The support test uses the engine's own hulls, not lines: a line trace does not see a player-clip brush (the invisible top of a crate), which is what
+// the body really rests on. The 5 samples are the body's box shifted along its axis (+-32) and across it (+-24) and dropped up to 28 u: a box that finds
+// nothing under it there would fall, so the body's head or torso hangs over air. The centre sample is the box where it is.
+static bool CheckAt( edict_t *skip, const Vector &org, const Vector &mins, const Vector &maxs, float yawDeg, tf_corpse_support::Result &out )
 {
 	out = tf_corpse_support::Result{};
-	// the centre trace starts a little above the body; when that is inside a thin brush (the edge of an awning) it starts higher
-	float topZ = org.z + 8.0f;
-	TraceResult tr;
-	for( int k = 0; k < 3; k++ )
-	{
-		topZ = org.z + 8.0f + 24.0f * k;
-		UTIL_TraceLine( Vector( org.x, org.y, topZ ), Vector( org.x, org.y, topZ - 512.0f - 24.0f * k ), dont_ignore_monsters, skip, &tr );
-		if( !tr.fStartSolid && !tr.fAllSolid )
-			break;
-	}
-	if( tr.fStartSolid || tr.fAllSolid || tr.flFraction >= 1.0f )
-		return false;
-	out.restZ = tr.vecEndPos.z;
+	const int hull = ( maxs.z - mins.z ) <= 40.0f ? head_hull : human_hull;
+	const Vector co = ( mins + maxs ) * 0.5f;		// the box centre relative to the origin (a feet-origin NPC: 36 up)
+	const float cz = org.z + co.z;
+	out.restZ = cz;
 	const float yaw = yawDeg * ( 3.14159265f / 180.0f );
 	const float cs = cosf( yaw ), sn = sinf( yaw );
 	for( int i = 0; i < tf_npc::kCorpseSamples; i++ )
 	{
 		float al, ac;
 		tf_npc::CorpseSampleOffset( i, al, ac );
-		out.floorZ[i] = i == 2 ? out.restZ : FloorAt( skip, org.x + al * cs - ac * sn, org.y + al * sn + ac * cs, topZ, out.restZ );
+		const float x = org.x + co.x + al * cs - ac * sn, y = org.y + co.y + al * sn + ac * cs;
+		TraceResult tr;
+		UTIL_TraceHull( Vector( x, y, cz + 4.0f ), Vector( x, y, cz - 28.0f ), dont_ignore_monsters, hull, skip, &tr );
+		if( tr.fStartSolid || tr.fAllSolid )
+			out.floorZ[i] = cz;			// the shifted box is inside the world (a wall beside the body): blocked, not air
+		else if( tr.flFraction >= 1.0f )
+			out.floorZ[i] = -9999.0f;
+		else
+			out.floorZ[i] = tr.vecEndPos.z;
 	}
+	// the visible surface by lines (the edge of an awning, a wall top): a sample the line test finds over air is unsupported too
+	float lineRest = 0.0f;
+	bool haveLine = false;
+	{
+		TraceResult tr;
+		for( int k = 0; k < 3 && !haveLine; k++ )
+		{
+			const float topZ = org.z + co.z + 8.0f + 24.0f * k;
+			UTIL_TraceLine( Vector( org.x + co.x, org.y + co.y, topZ ), Vector( org.x + co.x, org.y + co.y, topZ - 512.0f - 24.0f * k ), dont_ignore_monsters, skip, &tr );
+			if( !tr.fStartSolid && !tr.fAllSolid && tr.flFraction < 1.0f )
+			{
+				lineRest = tr.vecEndPos.z;
+				haveLine = true;
+			}
+		}
+	}
+	if( haveLine )
+		for( int i = 0; i < tf_npc::kCorpseSamples; i++ )
+		{
+			float al, ac;
+			tf_npc::CorpseLineOffset( i, al, ac );
+			const float x = org.x + co.x + al * cs - ac * sn, y = org.y + co.y + al * sn + ac * cs;
+			const float topZ = org.z + co.z + 8.0f;
+			TraceResult tl;
+			UTIL_TraceLine( Vector( x, y, topZ ), Vector( x, y, topZ - 512.0f ), dont_ignore_monsters, skip, &tl );
+			if( tl.fStartSolid || tl.fAllSolid )
+				continue;		// inside the world: blocked, not air
+			if( tl.flFraction >= 1.0f || !tf_npc::CorpseSampleSupported( tl.vecEndPos.z, lineRest ))
+				out.floorZ[i] = -9999.0f;
+		}
 	out.count = tf_npc::CorpseSupportCount( out.floorZ, tf_npc::kCorpseSamples, out.restZ );
 	out.supported = tf_npc::CorpseSupported( out.floorZ, tf_npc::kCorpseSamples, out.restZ );
 	out.hasDir = tf_npc::CorpseSlideDir( out.floorZ, tf_npc::kCorpseSamples, out.restZ, yawDeg, out.dx, out.dy );
@@ -101,7 +122,7 @@ bool tf_corpse_support::Check( CBaseEntity *body, Result &out )
 	out = Result{};
 	if( !body )
 		return false;
-	return CheckAt( body->edict(), body->GetAbsOrigin(), body->GetAbsAngles().y, out );
+	return CheckAt( body->edict(), body->GetAbsOrigin(), body->pev->mins, body->pev->maxs, body->GetAbsAngles().y, out );
 }
 
 bool tf_corpse_support::Relocate( CBaseEntity *body )
@@ -119,8 +140,9 @@ bool tf_corpse_support::Relocate( CBaseEntity *body )
 			const float x = org.x + dirs[d][0] * step, y = org.y + dirs[d][1] * step;
 			TraceResult th;
 			const int hull = ( body->pev->maxs.z - body->pev->mins.z ) <= 40.0f ? head_hull : human_hull;
-			UTIL_TraceHull( Vector( x, y, org.z + 8.0f ), Vector( x, y, org.z - 1024.0f ), dont_ignore_monsters, hull, body->edict(), &th );
-			Vector at = th.vecEndPos;
+			const Vector co = ( body->pev->mins + body->pev->maxs ) * 0.5f;		// the box centre over the origin
+			UTIL_TraceHull( Vector( x + co.x, y + co.y, org.z + co.z + 8.0f ), Vector( x + co.x, y + co.y, org.z + co.z - 1024.0f ), dont_ignore_monsters, hull, body->edict(), &th );
+			Vector at = th.vecEndPos - co;
 			if( th.fStartSolid || th.fAllSolid || th.flFraction >= 1.0f )
 			{
 				// the hull trace started inside the world (a crouched box beside an awning): the floor by a line, the box height as it was over the support
@@ -128,9 +150,7 @@ bool tf_corpse_support::Relocate( CBaseEntity *body )
 				UTIL_TraceLine( Vector( x, y, org.z + 8.0f ), Vector( x, y, org.z - 1024.0f ), dont_ignore_monsters, body->edict(), &tl );
 				if( tl.fStartSolid || tl.fAllSolid || tl.flFraction >= 1.0f )
 					continue;
-				at = Vector( x, y, tl.vecEndPos.z + ( org.z - r.restZ ));
-				if( ( body->pev->maxs.z - body->pev->mins.z ) <= 40.0f )
-					at.z = tl.vecEndPos.z - body->pev->mins.z;
+				at = Vector( x, y, tl.vecEndPos.z - body->pev->mins.z );		// the box bottom on that floor
 				TraceResult tf;
 				UTIL_TraceHull( at, at, dont_ignore_monsters, hull, body->edict(), &tf );
 				if( tf.fStartSolid || tf.fAllSolid )
@@ -265,8 +285,8 @@ void Scan_f( void )
 				continue;
 			tops++;
 			tf_corpse_support::Result a, b;
-			const Vector org( x, y, tr.vecEndPos.z + 2.0f );
-			if( !CheckAt( nullptr, org, 0.0f, a ) || !CheckAt( nullptr, org, 90.0f, b ) || a.supported || b.supported )
+			const Vector org( x, y, tr.vecEndPos.z + 38.0f );
+			if( !CheckAt( nullptr, org, Vector( -16, -16, -36 ), Vector( 16, 16, 36 ), 0.0f, a ) || !CheckAt( nullptr, org, Vector( -16, -16, -36 ), Vector( 16, 16, 36 ), 90.0f, b ) || a.supported || b.supported )
 				continue;
 			thin++;
 			float low = a.restZ;
@@ -309,10 +329,16 @@ void Cam_f( void )
 	const Vector at = org;
 	const float yaw = body->GetAbsAngles().y * ( 3.14159265f / 180.0f );
 	const Vector right( sinf( yaw ), -cosf( yaw ), 0.0f );
-	const Vector pos = at + right * dist + Vector( 0, 0, eyeUp - 28.0f );
+	Vector pos = at + right * dist + Vector( 0, 0, eyeUp - 28.0f );
+	float usedDist = dist;
+	while( POINT_CONTENTS( pos ) == CONTENTS_SOLID && fabsf( usedDist ) > 50.0f )		// the camera must not be inside the map: come closer to the body
+	{
+		usedDist += usedDist > 0.0f ? -20.0f : 20.0f;
+		pos = at + right * usedDist + Vector( 0, 0, eyeUp - 28.0f );
+	}
 	UTIL_SetOrigin( CBaseEntity::Instance( host ), pos );
 	host->v.velocity = g_vecZero;
-	host->v.angles = host->v.v_angle = Vector( 0.0f, atan2f( dist >= 0.0f ? -right.y : right.y, dist >= 0.0f ? -right.x : right.x ) * ( 180.0f / 3.14159265f ), 0.0f );
+	host->v.angles = host->v.v_angle = Vector( 0.0f, atan2f( usedDist >= 0.0f ? -right.y : right.y, usedDist >= 0.0f ? -right.x : right.x ) * ( 180.0f / 3.14159265f ), 0.0f );
 	host->v.fixangle = 1;
 	ALERT( at_console, "TFCORPSE cam body=(%.0f %.0f %.0f) floorBelow=%.0f class=%s movetype=%d cam=(%.0f %.0f %.0f)\n", at.x, at.y, at.z, tr.vecEndPos.z, STRING( body->pev->classname ), body->pev->movetype, pos.x, pos.y, pos.z );
 }
