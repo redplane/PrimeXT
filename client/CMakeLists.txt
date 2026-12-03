@@ -48,6 +48,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_occlusion_selftest.cpp"
 	"tf_nav_selftest.cpp"
 	"tf_bot_selftest.cpp"
+	"tf_corpse_selftest.cpp"
 	"tf_npc_selftest.cpp"
 	"tf_trigger_selftest.cpp"
 	"tf_player_anim_selftest.cpp"

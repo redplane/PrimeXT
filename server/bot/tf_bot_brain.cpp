@@ -1,0 +1,417 @@
+/*
+tf_bot_brain.cpp - Tactical Force P15o phase B: the bot's task stack, combat and weapon handling (CTfBot members)
+Reads only the Memory and the Percept that tf_bot_perception fills (design 5), the waypoint graph and the bot's own player state. It never looks at
+another entity. Fires the real weapon through the user command, so every rule of a player (freeze, sustained-fire accuracy, friendly fire, the
+empty-weapon policy of P15k) applies to the bot.
+Portions ported from SyPB (CCNHsK-Dev), Project SyPB/SyPB_BOT/source/basecode.cpp (RunTask, SetConditions, RateGroundWeapon) and combat.cpp
+(LookupEnemy, FireWeapon, SelectBestWeapon, CheckReload) @4c364fb. SyPB is GPL-3.0 (repository) with MIT notices (files): Copyright (c) 2003-2023, by
+HsK-Dev Blog; Copyright (c) 2003-2009, by Yet Another POD-Bot Development Team. MIT notice: see licenses/NOTICE.txt.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "player.h"
+#include "weapons.h"
+#include "gamerules.h"
+#include "gamerules/tf_mode.h"
+#include "weapons/tf_weapon_registry.h"
+#include "bot/tf_bot.h"
+#include "bot/tf_bot_nav.h"
+#include "bot/tf_bot_steer.h"
+#include "bot/tf_bot_combat.h"
+#include "bot/tf_bot_perception.h"
+#include "nav/tf_nav_world.h"
+#include <math.h>
+
+using namespace tf_bot;
+
+namespace
+{
+constexpr float kRad2Deg = 180.0f / 3.14159265f;
+
+const char *TaskLogName( TaskId id )
+{
+	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break" };
+	const int i = (int)id;
+	return ( i >= 0 && i < (int)( sizeof( n ) / sizeof( n[0] ))) ? n[i] : "?";
+}
+
+// the registry class of an item (-1 when unknown)
+int ClassOf( CBasePlayerItem *it )
+{
+	if( !it )
+		return -1;
+	const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( it->iWeaponID());
+	return we ? (int)we->weaponClass : -1;
+}
+}
+
+void CTfBot::NoteHit( const Vector &from, float now )
+{
+	tf_bot::Vec3 p = { from.x, from.y, from.z };
+	m_mem.Note( -1, KnowSource::Hit, p, now );
+	m_hitAt = now;
+}
+
+void CTfBot::ClearKnowledge( void )
+{
+	m_mem.Reset();
+	m_tasks.Reset();
+	m_pc = Percept();
+	m_targetEnt = -1;
+	m_triggerDown = false;
+	m_lastTask = -1;
+	m_hasFire = false;
+}
+
+// ---- turn the view toward a point (the eye to the point), at the difficulty's turn rate ----
+void CTfBot::Look( CBasePlayer *pl, const Vector &point, float dt, float rateScale )
+{
+	const Vector d = point - pl->EyePosition();
+	const float h = sqrtf( d.x * d.x + d.y * d.y );
+	if( h < 1.0f && fabsf( d.z ) < 1.0f )
+		return;
+	const float yaw = atan2f( d.y, d.x ) * kRad2Deg;
+	const float pitch = atan2f( -d.z, h < 1.0f ? 1.0f : h ) * kRad2Deg;
+	const float rate = RowFor( m_difficulty ).turnRate * rateScale;
+	m_viewYaw = TurnToward( m_viewYaw, yaw, rate, dt );
+	m_viewPitch = TurnToward( m_viewPitch, pitch, rate, dt );
+}
+
+// ---- walk to a point: the waypoint path to the nearest reachable node, or straight when `direct` (the last steps to an item) ----
+bool CTfBot::WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct )
+{
+	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+	if( direct || !tf_bot_nav::Available())
+	{
+		Vector d = point - feet;
+		d.z = 0.0f;
+		const float dist = d.Length();
+		if( dist < 24.0f )
+		{
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+			return true;
+		}
+		const float moveYaw = atan2f( d.y, d.x ) * kRad2Deg;
+		m_viewYaw = TurnToward( m_viewYaw, moveYaw, RowFor( m_difficulty ).turnRate * 1.5f, dt );
+		m_viewPitch = TurnToward( m_viewPitch, 0.0f, RowFor( m_difficulty ).turnRate, dt );
+		float fwd, side;
+		const float speed = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : 250.0f;
+		MoveFromDirection( m_viewYaw, moveYaw, speed, fwd, side );
+		Send( pl, fwd, side, 0.0f, 0, dt );
+		return false;
+	}
+	if( !m_follower.Active())
+	{
+		if( gpGlobals->time < m_replanAt )
+		{
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+			return false;
+		}
+		const int node = tf_nav_world::NearestReachableNode( point, tf_bot_nav::kMask, m_edict );
+		if( node < 0 || !PlanTo( pl, node ))
+		{
+			m_replanAt = gpGlobals->time + 1.0f;
+			return true;		// no path: give the task up
+		}
+	}
+	m_arrived = false;
+	StepWalk( pl, dt );
+	return m_arrived;
+}
+
+// ---- the 10 Hz decision: target, tasks, weapon ----
+void CTfBot::BrainDecide( CBasePlayer *pl, float now )
+{
+	m_mem.Age( now );
+	const DifficultyRow &row = RowFor( m_difficulty );
+
+	// the target: the best of what is in view now
+	TargetInfo ti[8];
+	int n = 0;
+	float nearest = 99999.0f;
+	for( int i = 0; i < m_pc.seenCount && n < 8; i++ )
+	{
+		const SeenInfo &s = m_pc.seen[i];
+		ti[n++] = TargetInfo{ s.ent, s.dist, s.facingMe, s.shooting, s.carriesC4, false };
+		if( s.dist < nearest ) nearest = s.dist;
+	}
+	const int pick = PickTarget( ti, n );
+	if( pick != m_targetEnt )
+	{
+		m_firedFor = -1;
+		if( pick >= 0 )
+			m_targetSince = now;
+		else if( m_targetEnt >= 0 )
+		{
+			m_targetLostAt = now;
+			const Entry *old = m_mem.LastKnown( m_targetEnt );
+			if( old )
+			{
+				m_huntPos = Vector( old->pos.x, old->pos.y, old->pos.z );
+				m_huntUntil = now + 10.0f;
+			}
+		}
+		m_targetEnt = pick;
+	}
+	const bool haveSeen = pick >= 0;
+	const float health = pl->pev->health;
+
+	if( haveSeen )
+	{
+		Task t = TaskStack::Make( TaskId::FightEnemy, pick );
+		t.desire = ( now - m_hitAt < 1.0f ) ? 90.0f : ( health < 30.0f ? 70.0f : 85.0f );
+		m_tasks.Push( t );
+		m_tasks.Remove( TaskId::HuntEnemy );
+		if( health < 30.0f && now >= m_coverUntil && !m_tasks.Has( TaskId::SeekCover ))
+			m_tasks.Push( TaskStack::Make( TaskId::SeekCover ));
+	}
+	else
+	{
+		if( m_tasks.Has( TaskId::FightEnemy ) && now - m_targetLostAt > row.reaction * 3.0f )
+		{
+			m_tasks.Remove( TaskId::FightEnemy );		// lost for 3 x reaction: hunt the last known position
+			if( m_huntUntil > now )
+				m_tasks.Push( TaskStack::Make( TaskId::HuntEnemy ));
+		}
+		if( !m_tasks.Has( TaskId::FightEnemy ) && !m_tasks.Has( TaskId::HuntEnemy ))
+		{
+			// news without a sighting: a shot, a footstep, a hit, a radar dot -> walk there (never aim at it unseen)
+			const Entry *best = m_mem.Best( now );
+			if( best && best->src != KnowSource::Seen && best->time > m_huntDoneAt && now - m_huntDoneAt > 4.0f )		// only news newer than the last hunt, and not right after one (a heard shot is walked to once)
+			{
+				m_huntPos = Vector( best->pos.x, best->pos.y, best->pos.z );
+				m_huntUntil = now + 8.0f;
+				m_tasks.Push( TaskStack::Make( TaskId::HuntEnemy ));
+			}
+		}
+	}
+
+	// a better weapon lying in view
+	if( !haveSeen && m_pc.item.valid && tf_bot_perception::PickupEnabled() && !m_tasks.Has( TaskId::PickupItem ) && !m_tasks.Has( TaskId::HuntEnemy ))
+	{
+		CBasePlayerItem *primary = pl->m_rgpPlayerItems[0];
+		if( ShouldPickUp( ClassOf( primary ), m_pc.item.weaponClass, m_difficulty, m_personality, false ))
+		{
+			m_itemPos = m_pc.item.pos;
+			m_itemEnt = m_pc.item.ent;
+			m_itemUntil = now + 12.0f;
+			m_tasks.Push( TaskStack::Make( TaskId::PickupItem ));
+		}
+	}
+
+	WeaponStep( pl, now, haveSeen, haveSeen ? nearest : 500.0f );
+}
+
+// ---- weapon: the best class for the distance, reload when idle ----
+void CTfBot::WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist )
+{
+	if( now >= m_nextWeapon )
+	{
+		m_nextWeapon = now + 0.5f;
+		CBasePlayerItem *active = pl->m_pActiveItem;
+		CBasePlayerItem *best = nullptr;
+		float bestScore = -1.0f, activeScore = -1.0f;
+		for( int s = 0; s < MAX_ITEM_TYPES; s++ )
+			for( CBasePlayerItem *it = pl->m_rgpPlayerItems[s]; it; it = it->m_pNext )
+			{
+				const int c = ClassOf( it );
+				if( c < 0 || c == kClassEquipment || !it->CanDeploy())
+					continue;
+				const float r = RateWeapon( c, dist, m_difficulty, m_personality );
+				if( it == active ) activeScore = r;
+				if( r > bestScore ) { bestScore = r; best = it; }
+			}
+		if( best && best != active && bestScore >= activeScore + 15.0f && now - m_lastSwitch > 1.5f )
+		{
+			m_lastSwitch = now;
+			pl->SelectItem( STRING( best->pev->classname ));
+		}
+	}
+	if( !enemyKnown && now >= m_nextReload )
+	{
+		m_nextReload = now + 2.0f;
+		CBasePlayerItem *a = pl->m_pActiveItem;
+		CBasePlayerWeapon *w = a ? (CBasePlayerWeapon *)a->GetWeaponPtr() : nullptr;
+		if( w && w->m_pWeaponContext && w->iMaxClip() > 0 && !w->m_pWeaponContext->m_fInReload && w->m_pWeaponContext->m_iClip * 3 < w->iMaxClip())
+			m_wantReload = true;
+	}
+}
+
+// ---- the task being run this frame ----
+void CTfBot::RunTask( CBasePlayer *pl, float dt )
+{
+	switch( m_tasks.Current().id )
+	{
+	case TaskId::FightEnemy: FightStep( pl, dt ); break;
+	case TaskId::HuntEnemy: HuntStep( pl, dt ); break;
+	case TaskId::SeekCover: CoverStep( pl, dt ); break;
+	case TaskId::PickupItem: PickupStep( pl, dt ); break;
+	default: Send( pl, 0.0f, 0.0f, 0.0f, 0, dt ); break;
+	}
+}
+
+void CTfBot::FightStep( CBasePlayer *pl, float dt )
+{
+	const float now = gpGlobals->time;
+	const DifficultyRow &row = RowFor( m_difficulty );
+	const Entry *te = m_targetEnt >= 0 ? m_mem.LastKnown( m_targetEnt ) : nullptr;
+	if( !te )
+	{
+		// the target is out of view: keep looking where it was (never fire)
+		if( m_huntUntil > now )
+			Look( pl, m_huntPos, dt, 1.0f );
+		m_triggerDown = false;
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	// a head shot is tried now and then (the difficulty's headshot %): the point is decided every 0.7 s
+	if( now >= m_aimRollAt )
+	{
+		m_aimRollAt = now + 0.7f;
+		m_aimRollA = RANDOM_FLOAT( 0.0f, 1.0f );
+		m_aimRollB = RANDOM_FLOAT( 0.0f, 1.0f );
+		m_headAim = RANDOM_FLOAT( 0.0f, 100.0f ) < row.headshot;
+	}
+	const Vector point( te->pos.x, te->pos.y, te->pos.z + ( m_headAim ? 18.0f : 0.0f ));
+	const Vector eye = pl->EyePosition();
+	Vector axis = point - eye;
+	const float dist = axis.Length();
+	Look( pl, point, dt, 1.0f );
+	if( dist > 1.0f )
+		axis = axis * ( 1.0f / dist );
+
+	// the angle between where the bot looks and where the target is
+	const float yr = m_viewYaw / kRad2Deg, pr = m_viewPitch / kRad2Deg;
+	const Vector view( cosf( pr ) * cosf( yr ), cosf( pr ) * sinf( yr ), -sinf( pr ));
+	const float cosAng = DotProduct( view, axis );
+	const float maxAng = fmaxf( 4.0f, atanf( 20.0f / fmaxf( dist, 50.0f )) * kRad2Deg * 1.5f );
+	const bool inCone = acosf( bound( -1.0f, cosAng, 1.0f )) * kRad2Deg <= maxAng;
+
+	CBasePlayerItem *act = pl->m_pActiveItem;
+	const int wclass = ClassOf( act );
+	CBasePlayerWeapon *w = act ? (CBasePlayerWeapon *)act->GetWeaponPtr() : nullptr;
+	FireInput in = {};
+	in.canAim = m_mem.CanAimAt( m_targetEnt, now, row.reaction ) && w && wclass != kClassEquipment && wclass >= 0;
+	in.inCone = inCone;
+	in.friendInLine = in.canAim && tf_bot_perception::FriendInLine( pl, view, dist );
+	in.frozen = tf_mode::RoundFrozen();
+	in.semi = wclass == kClassPistol || wclass == kClassShotgun || wclass == kClassMarksman || wclass == kClassSniper;
+	in.burst = false;
+	in.scoped = wclass == kClassSniper || wclass == kClassMarksman;
+	in.zoomed = pl->m_iFOV > 0 && pl->m_iFOV < 90;
+	in.dist = dist;
+	in.weaponAccuracy = ( w && w->m_pWeaponContext ) ? w->m_pWeaponContext->m_accuracy.sustained : 100.0f;
+	in.tapAccuracy = row.tapAccuracy;
+	in.triggerWasDown = m_triggerDown;
+	const FireOutput out = DecideFire( in );
+	if( in.canAim && in.inCone && in.friendInLine && now >= m_holdLogAt )
+	{
+		m_holdLogAt = now + 1.0f;
+		ALERT( at_console, "TFBOT holdfire slot=%d target=%d why=teammate-in-line\n", m_index, m_targetEnt );
+	}
+	m_triggerDown = out.attack;
+	if( out.attack && m_firedFor != m_targetEnt )
+	{
+		m_firedFor = m_targetEnt;
+		ALERT( at_console, "TFBOT fire slot=%d target=%d seen-for=%.2f reaction=%.2f source=seen dist=%.0f\n", m_index, m_targetEnt, now - te->firstSeen, row.reaction, dist );
+	}
+
+	unsigned short buttons = ButtonsFor( 0, true, out.attack, out.attack2, false, false );
+	if( out.attack )
+	{
+		// the bot's aim error, on top of the weapon's own cone and the sustained-fire rule (never instead of them)
+		const Vec3 ax = { axis.x, axis.y, axis.z };
+		const Vec3 d = AimDirection( ax, row, now - m_targetSince, m_aimRollA, m_aimRollB );
+		m_fireYaw = atan2f( d.y, d.x ) * kRad2Deg;
+		m_firePitch = atan2f( -d.z, sqrtf( d.x * d.x + d.y * d.y )) * kRad2Deg;
+		m_hasFire = true;
+#ifdef TF_DEV_TESTS
+		if( now >= m_shotLogAt )
+		{
+			m_shotLogAt = now + 0.3f;
+			const float acc = AimAccuracy( row, now - m_targetSince );
+			const float err = acosf( bound( -1.0f, d.x * axis.x + d.y * axis.y + d.z * axis.z, 1.0f )) * kRad2Deg;
+			ALERT( at_console, "TFBOT aim slot=%d dist=%.0f accuracy=%.0f%% error=%.1fdeg view-error=%.1fdeg\n", m_index, dist, acc, err, acosf( bound( -1.0f, cosAng, 1.0f )) * kRad2Deg );
+		}
+#endif
+	}
+	// stand and shoot (standing still keeps the accuracy); a far target is approached
+	if( dist > 1500.0f && !out.attack && !m_stand )
+	{
+		WalkTo( pl, Vector( te->pos.x, te->pos.y, te->pos.z ), dt, false );
+		return;
+	}
+	Send( pl, 0.0f, 0.0f, 0.0f, buttons, dt );
+}
+
+void CTfBot::HuntStep( CBasePlayer *pl, float dt )
+{
+	const float now = gpGlobals->time;
+	if( now > m_huntUntil || WalkTo( pl, m_huntPos, dt, false ))
+	{
+		m_tasks.Remove( TaskId::HuntEnemy );
+		m_huntUntil = 0.0f;
+		m_huntDoneAt = now;
+	}
+}
+
+void CTfBot::CoverStep( CBasePlayer *pl, float dt )
+{
+	const float now = gpGlobals->time;
+	if( m_goalNode < 0 || !m_follower.Active())
+	{
+		// nearest node out of the enemy's line (SyPB FindCoverWaypoint), the enemy position from the memory
+		const Entry *e = m_mem.Best( now );
+		int pick = -1;
+		if( e && tf_bot_nav::Available())
+		{
+			const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+			const Vector from( e->pos.x, e->pos.y, e->pos.z );
+			int cand[32];
+			const int n = tf_nav_world::Graph().NearestCandidates( tf_nav_world::FromVector( feet ), tf_bot_nav::kMask, 700.0f, cand, 32 );
+			for( int i = 0; i < n && pick < 0; i++ )
+			{
+				const Vector at = tf_nav_world::ToVector( tf_nav_world::Graph().At( cand[i] ).floor ) + Vector( 0, 0, 36 );
+				TraceResult tr;
+				UTIL_TraceLine( from, at, ignore_monsters, nullptr, &tr );
+				if( tr.flFraction < 1.0f && ( at - feet ).Length() > 64.0f )
+					pick = cand[i];
+			}
+		}
+		if( pick < 0 || !PlanTo( pl, pick ))
+		{
+			m_tasks.Remove( TaskId::SeekCover );
+			m_coverUntil = now + 4.0f;
+			return;
+		}
+	}
+	m_arrived = false;
+	StepWalk( pl, dt );
+	if( m_arrived )
+	{
+		m_tasks.Remove( TaskId::SeekCover );
+		m_coverUntil = now + 4.0f;
+	}
+}
+
+void CTfBot::PickupStep( CBasePlayer *pl, float dt )
+{
+	const float now = gpGlobals->time;
+	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+	Vector d = m_itemPos - feet;
+	d.z = 0.0f;
+	const float dist = d.Length();
+	if( now > m_itemUntil || dist < 40.0f )
+	{
+		m_tasks.Remove( TaskId::PickupItem );
+		return;
+	}
+	if( WalkTo( pl, m_itemPos, dt, dist < 150.0f ) && dist >= 150.0f )
+		m_tasks.Remove( TaskId::PickupItem );
+}

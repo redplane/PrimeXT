@@ -18,6 +18,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_goals.h"
+#include "bot/tf_bot_perception.h"
+#include "bot/tf_bot_combat.h"
 #include "nav/tf_nav_world.h"
 #ifdef TF_DEV_TESTS
 #include "nav/tf_nav_debug.h"
@@ -44,8 +46,17 @@ CBasePlayer *CTfBot::Player( void ) const
 	return ( e && e->IsPlayer()) ? (CBasePlayer *)e : nullptr;
 }
 
+static const char *TaskLogName( tf_bot::TaskId id )
+{
+	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break" };
+	const int i = (int)id;
+	return ( i >= 0 && i < (int)( sizeof( n ) / sizeof( n[0] ))) ? n[i] : "?";
+}
+
 const char *CTfBot::TaskName( void ) const
 {
+	if( m_state != Roam::Dead && m_tasks.Current().id != tf_bot::TaskId::Normal )
+		return TaskLogName( m_tasks.Current().id );
 	switch( m_state )
 	{
 	case Roam::Dead: return "dead";
@@ -71,7 +82,19 @@ void CTfBot::Frame( void )
 
 void CTfBot::Send( CBasePlayer *pl, float forward, float side, float up, unsigned short buttons, float dt )
 {
-	const float angles[3] = { m_viewPitch, m_viewYaw, 0.0f };
+	float pitch = m_viewPitch, yaw = m_viewYaw;
+	if( m_hasFire )
+	{
+		pitch = m_firePitch;		// the shot's direction (the aim error applied); the view itself keeps turning smoothly
+		yaw = m_fireYaw;
+		m_hasFire = false;
+	}
+	if( m_wantReload )
+	{
+		buttons |= IN_RELOAD;
+		m_wantReload = false;
+	}
+	const float angles[3] = { pitch, yaw, 0.0f };
 	g_engfuncs.pfnRunPlayerMove( m_edict, angles, forward, side, up, buttons, 0, tf_bot::Msec( dt ));
 }
 
@@ -82,6 +105,7 @@ void CTfBot::RunDead( CBasePlayer *pl, float dt )
 	{
 		m_state = Roam::Dead;
 		m_follower.Clear();
+		ClearKnowledge();		// what it knew dies with it
 		m_respawnAt = gpGlobals->time + 1.0f + RANDOM_FLOAT( 0.0f, 2.0f );
 		m_pressLogged = false;
 		m_viewInit = false;
@@ -118,6 +142,35 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 	if( m_paused || tf_mode::RoundFrozen())
 	{
 		Send( pl, 0.0f, 0.0f, 0.0f, m_forceDuck ? tf_bot::kBtnDuck : 0, dt );
+		return;
+	}
+	// phase B: perception and the brain at 10 Hz (staggered per bot), then the task of this frame
+	const float now = gpGlobals->time;
+	if( now >= m_nextBrain )
+	{
+		m_nextBrain = now + 0.1f + 0.002f * m_index;
+		tf_bot_perception::Update( *this, now );
+		BrainDecide( pl, now );
+	}
+	const tf_bot::TaskId cur = m_tasks.Current().id;
+	if( (int)cur != m_lastTask )
+	{
+		ALERT( at_aiconsole, "TFBOT task slot=%d task=%s goal=%d\n", m_index, TaskLogName( cur ), m_goalNode );
+		m_lastTask = (int)cur;
+		m_follower.Clear();
+		m_goalNode = -1;
+		m_replanAt = 0.0f;
+		if( cur == tf_bot::TaskId::Normal )
+			m_state = tf_bot_nav::Available() ? Roam::NeedGoal : Roam::Hold;
+	}
+	if( m_stand && cur != tf_bot::TaskId::FightEnemy )
+	{
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	if( cur != tf_bot::TaskId::Normal && cur != tf_bot::TaskId::Pause )
+	{
+		RunTask( pl, dt );
 		return;
 	}
 	if( !tf_bot_nav::Available())
@@ -288,6 +341,13 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 	case Steer::Status::Idle:
 	case Steer::Status::Arrived:
 	{
+		if( m_tasks.Current().id != tf_bot::TaskId::Normal )
+		{
+			m_arrived = true;		// a task's walk is over (hunt, cover, pickup): the task decides what next
+			m_follower.Clear();
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+			return;
+		}
 		const bool camp = m_goalNode >= 0 && ( tf_nav_world::Graph().At( m_goalNode ).flags & kNodeCamp ) != 0;
 		m_follower.Clear();
 		m_state = Roam::Pausing;
@@ -316,6 +376,13 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 		break;
 	}
 
+	if( (int)s.style != m_lastStyle )
+	{
+		m_lastStyle = (int)s.style;
+		static const char *const styles[] = { "walk", "run", "crouch", "jump", "ladder", "swim", "drop" };
+		if( s.style != MoveStyle::Walk && s.style != MoveStyle::Run && BotDebug() >= 1 )
+			ALERT( at_console, "TFBOT link slot=%d style=%s node=%d origin=(%.0f %.0f %.0f)\n", m_index, styles[(int)s.style], s.node, feet.x, feet.y, feet.z );
+	}
 	const Vector target = tf_nav_world::ToVector( s.target );
 	const Vector delta = target - feet;
 	const float dist2d = sqrtf( delta.x * delta.x + delta.y * delta.y );

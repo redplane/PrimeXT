@@ -26,6 +26,7 @@ void OnDisconnect( edict_t *e );	// ClientDisconnect, first
 bool Add( tf_bot::TeamArg team, tf_bot::Difficulty d, const char *name, const char *why );	// false and one "TFBOT add refused" line when it cannot
 int Kick( const char *selector, const char *why );	// name, #userid, all, t, ct (rebel, sf): how many
 bool IsBot( const CBasePlayer *pl );
+void OnDamaged( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker );	// TakeDamage of a bot: the Hit knowledge (the inflictor's origin, what the Damage message carries)
 CTfBot *Find( int entIndex );	// the controller of that player slot, or null
 int Count( void );
 }

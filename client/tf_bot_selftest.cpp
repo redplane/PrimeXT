@@ -18,6 +18,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_quota.h"
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_goals.h"
+#include "bot/tf_bot_knowledge.h"
+#include "bot/tf_bot_tasks.h"
+#include "bot/tf_bot_combat.h"
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -291,6 +294,244 @@ void TestBotGoalsRoam( void )
 	Check( Near( PauseTime( false, Personality::Normal, NAN ), 1.0f ) && Near( PauseTime( false, Personality::Normal, -3.0f ), 1.0f ), "roam: a bad roll gives the shortest pause" );
 }
 
+Vec3 V( float x, float y, float z ) { Vec3 v = { x, y, z }; return v; }
+
+void TestBotKnowledge( void )
+{
+	Memory m;
+	m.Reset();
+	m.Note( 5, KnowSource::Seen, V( 1, 2, 3 ), 10.0f );
+	const Entry *e = m.LastKnown( 5 );
+	Check( m.Count() == 1 && e && e->src == KnowSource::Seen && Near( e->time, 10.0f ) && Near( e->firstSeen, 10.0f ) && Near( e->pos.x, 1.0f ), "knowledge: a sighting is stored with its time and first-seen time" );
+	m.Note( 5, KnowSource::Seen, V( 4, 5, 6 ), 10.1f );
+	Check( m.Count() == 1 && Near( m.LastKnown( 5 )->firstSeen, 10.0f ) && Near( m.LastKnown( 5 )->time, 10.1f ) && Near( m.LastKnown( 5 )->pos.x, 4.0f ), "knowledge: a continuing sighting keeps the first-seen time" );
+	Check( !m.CanAimAt( 5, 10.1f, 0.35f ) && m.CanAimAt( 5, 10.1f, 0.05f ), "knowledge: CanAimAt waits `reaction` seconds after the first sighting" );
+	m.Note( 5, KnowSource::Seen, V( 4, 5, 6 ), 10.2f );
+	m.Note( 5, KnowSource::Seen, V( 4, 5, 6 ), 10.3f );
+	m.Note( 5, KnowSource::Seen, V( 4, 5, 6 ), 10.4f );
+	Check( m.CanAimAt( 5, 10.4f, 0.35f ), "knowledge: CanAimAt true once first seen reaction ago (edge 0.4 >= 0.35)" );
+	Check( !m.CanAimAt( 5, 11.0f, 0.35f ), "knowledge: a stale Seen entry (0.6 s not refreshed) cannot be aimed at" );
+	m.Age( 10.9f );
+	Check( m.LastKnown( 5 ) && m.LastKnown( 5 )->src == KnowSource::LastSeen, "knowledge: Seen -> LastSeen when not refreshed for kSeenStale" );
+	Check( !m.CanAimAt( 5, 10.9f, 0.0f ), "knowledge: LastSeen is never aimed at" );
+	m.Age( 10.4f + kForgetSeen - 0.01f );
+	Check( m.Count() == 1, "knowledge: LastSeen is kept just before 8 s" );
+	m.Age( 10.4f + kForgetSeen + 0.01f );
+	Check( m.Count() == 0, "knowledge: LastSeen is forgotten after 8 s" );
+
+	m.Reset();
+	m.Note( -1, KnowSource::Hit, V( 1, 0, 0 ), 0.0f );
+	m.Note( -1, KnowSource::Heard, V( 2, 0, 0 ), 0.0f );
+	m.Note( 7, KnowSource::Radar, V( 3, 0, 0 ), 0.0f );
+	Check( m.Count() == 3, "knowledge: Hit, Heard and Radar are separate entries" );
+	Check( !m.CanAimAt( 7, 0.0f, 0.0f ) && !m.CanAimAt( -1, 0.0f, 0.0f ), "knowledge: Radar, Heard and Hit are never aimed at" );
+	m.Age( kForgetHit + 0.01f );
+	Check( m.Count() == 2 && m.LastKnown( 7 ) != nullptr, "knowledge: Hit is forgotten after 3 s" );
+	m.Age( kForgetHeard + 0.01f );
+	Check( m.Count() == 1 && m.LastKnown( 7 ), "knowledge: Heard is forgotten after 5 s, Radar stays" );
+	m.Age( kForgetSeen + 0.01f );
+	Check( m.Count() == 0, "knowledge: Radar is forgotten after 8 s" );
+
+	m.Reset();
+	m.Note( -1, KnowSource::Heard, V( 1, 0, 0 ), 0.0f );
+	m.Note( -1, KnowSource::Heard, V( 9, 0, 0 ), 1.0f );
+	Check( m.Count() == 1 && Near( m.At( 0 ).pos.x, 9.0f ), "knowledge: a new Heard replaces the old Heard" );
+
+	m.Reset();
+	m.Note( 3, KnowSource::Seen, V( 0, 0, 0 ), 5.0f );
+	m.Note( 3, KnowSource::Radar, V( 7, 0, 0 ), 5.05f );
+	Check( m.LastKnown( 3 )->src == KnowSource::Seen && Near( m.LastKnown( 3 )->pos.x, 0.0f ), "knowledge: a fresh sighting is not downgraded by a radar note" );
+	m.Note( 3, KnowSource::Radar, V( 7, 0, 0 ), 6.0f );
+	Check( m.LastKnown( 3 )->src == KnowSource::Radar && Near( m.LastKnown( 3 )->pos.x, 7.0f ) && Near( m.LastKnown( 3 )->firstSeen, 0.0f ), "knowledge: a stale sighting is replaced by a radar note" );
+	m.Note( 3, KnowSource::Seen, V( 8, 0, 0 ), 6.5f );
+	Check( m.LastKnown( 3 )->src == KnowSource::Seen && Near( m.LastKnown( 3 )->firstSeen, 6.5f ), "knowledge: a new sighting after a gap restarts the first-seen time" );
+
+	m.Reset();
+	for( int i = 0; i < 16; i++ )
+		m.Note( i, KnowSource::Seen, V( (float)i, 0, 0 ), (float)i * 0.01f );
+	Check( m.Count() == 16, "knowledge: 16 entries fit" );
+	m.Note( 99, KnowSource::Seen, V( 99, 0, 0 ), 1.0f );
+	Check( m.Count() == 16 && m.LastKnown( 0 ) == nullptr && m.LastKnown( 99 ) != nullptr && m.LastKnown( 1 ) != nullptr, "knowledge: the 17th entry drops the oldest" );
+
+	m.Reset();
+	Check( m.Best( 0.0f ) == nullptr, "knowledge: Best of an empty memory is null" );
+	m.Note( 1, KnowSource::Radar, V( 1, 0, 0 ), 3.0f );
+	m.Note( 2, KnowSource::Seen, V( 2, 0, 0 ), 2.9f );
+	Check( m.Best( 3.0f ) && m.Best( 3.0f )->ent == 2, "knowledge: Best prefers a fresh Seen over a newer Radar" );
+	m.Note( 4, KnowSource::Seen, V( 4, 0, 0 ), 3.0f );
+	Check( m.Best( 3.0f )->ent == 4, "knowledge: Best takes the newest fresh Seen" );
+	Check( m.Best( 9.0f ) && m.Best( 9.0f )->ent == 1, "knowledge: with no fresh Seen, the newest other entry (an equal time keeps the first)" );
+
+	m.Reset();
+	Vec3 p;
+	Vec3 bp = V( 10, 20, 30 );
+	m.NoteBomb( BombKind::Planted, &bp, true, 1.0f );
+	Check( m.Bomb() == BombKind::Planted && m.BombPos( p ) && Near( p.y, 20.0f ), "knowledge: an allowed bomb note stores the position" );
+	m.NoteBomb( BombKind::Planted, &bp, false, 2.0f );
+	Check( m.Bomb() == BombKind::Planted && !m.BombPos( p ), "knowledge: a refused bomb note stores no position even when offered" );
+	m.NoteBomb( BombKind::Carried, nullptr, true, 3.0f );
+	Check( !m.BombPos( p ), "knowledge: no position offered -> none" );
+	m.NoteBomb( BombKind::None, &bp, true, 4.0f );
+	Check( !m.BombPos( p ), "knowledge: BombKind::None stores nothing" );
+	m.NoteBomb( BombKind::Dropped, &bp, true, 5.0f );
+	m.Reset();
+	Check( !m.BombPos( p ) && m.Bomb() == BombKind::None && m.Count() == 0, "knowledge: Reset forgets the bomb" );
+}
+
+void TestBotTasks( void )
+{
+	TaskStack t;
+	t.Reset();
+	Check( t.Current().id == TaskId::Normal && t.Count() == 0 && Near( t.Current().desire, 10.0f ), "tasks: an empty stack runs Normal" );
+	t.Push( TaskStack::Make( TaskId::Camp ));
+	t.Push( TaskStack::Make( TaskId::FightEnemy, 4 ));
+	Check( t.Current().id == TaskId::FightEnemy && t.Current().data == 4, "tasks: the highest desire runs" );
+	t.Complete();
+	Check( t.Current().id == TaskId::Camp, "tasks: Complete pops the current one, the interrupted task resumes (canContinue)" );
+	t.Push( TaskStack::Make( TaskId::Camp, 9 ));
+	Check( t.Count() == 1 && t.Current().data == 9, "tasks: a push with the same id replaces" );
+	t.Reset();
+	t.Push( TaskStack::Make( TaskId::PickupItem, 0, 0.0f, false ));
+	t.Push( TaskStack::Make( TaskId::FightEnemy ));
+	Check( !t.Has( TaskId::PickupItem ) && t.Has( TaskId::FightEnemy ), "tasks: a lower task that cannot continue is dropped by a higher push" );
+	t.Reset();
+	t.Push( TaskStack::Make( TaskId::FightEnemy, 0, 0.0f, false ));
+	t.Push( TaskStack::Make( TaskId::Camp ));
+	Check( t.Has( TaskId::FightEnemy ) && t.Has( TaskId::Camp ) && t.Current().id == TaskId::FightEnemy, "tasks: a higher task that cannot continue stays under a lower push" );
+	t.Remove( TaskId::FightEnemy );
+	Check( !t.Has( TaskId::FightEnemy ) && t.Current().id == TaskId::Camp, "tasks: Remove drops one id" );
+	t.Remove( TaskId::Pause );
+	Check( t.Count() == 1, "tasks: Remove of an absent id changes nothing" );
+	t.Complete();
+	t.Complete();
+	Check( t.Count() == 0 && t.Current().id == TaskId::Normal, "tasks: Complete on an empty stack is harmless" );
+	t.Push( TaskStack::Make( TaskId::Camp ));
+	t.Reset();
+	Check( t.Count() == 0, "tasks: Reset empties the stack" );
+	for( int i = 0; i < 12; i++ )
+		t.Push( TaskStack::Make( (TaskId)( 1 + ( i % 10 )) ));
+	Check( t.Count() <= TaskStack::kMax, "tasks: the stack never grows past its capacity" );
+	// a full stack drops its lowest desire to make room
+	t.Reset();
+	const TaskId ids[8] = { TaskId::Pause, TaskId::MoveToPosition, TaskId::PickupItem, TaskId::Camp, TaskId::HuntEnemy, TaskId::SeekCover, TaskId::FightEnemy, TaskId::PlantBomb };
+	for( int i = 0; i < 8; i++ )
+		t.Push( TaskStack::Make( ids[i] ));
+	t.Push( TaskStack::Make( TaskId::EscapeFromBomb ));
+	Check( t.Count() == 8 && !t.Has( TaskId::Pause ) && t.Has( TaskId::EscapeFromBomb ), "tasks: a full stack drops the lowest desire for a new task" );
+
+	Check( Near( TaskStack::DefaultDesire( TaskId::EscapeFromBomb ), 100.0f ) && Near( TaskStack::DefaultDesire( TaskId::DefuseBomb ), 95.0f ) && Near( TaskStack::DefaultDesire( TaskId::PlantBomb ), 89.0f )
+		&& Near( TaskStack::DefaultDesire( TaskId::FightEnemy ), 85.0f ) && Near( TaskStack::DefaultDesire( TaskId::SeekCover ), 75.0f ) && Near( TaskStack::DefaultDesire( TaskId::HuntEnemy ), 60.0f ), "tasks: desire table 100 95 89 85 75 60" );
+	Check( Near( TaskStack::DefaultDesire( TaskId::PickupItem ), 50.0f ) && Near( TaskStack::DefaultDesire( TaskId::Camp ), 40.0f ) && Near( TaskStack::DefaultDesire( TaskId::MoveToPosition ), 30.0f )
+		&& Near( TaskStack::DefaultDesire( TaskId::Normal ), 10.0f ) && Near( TaskStack::DefaultDesire( TaskId::Pause ), 5.0f ) && Near( TaskStack::DefaultDesire( TaskId::DestroyBreakable ), 35.0f ), "tasks: desire table 50 40 30 10 5 35" );
+	t.Reset();
+	Task hit = TaskStack::Make( TaskId::FightEnemy );
+	hit.desire = 90.0f;
+	t.Push( TaskStack::Make( TaskId::SeekCover ));
+	t.Push( hit );
+	Check( Near( t.Current().desire, 90.0f ) && t.Current().id == TaskId::FightEnemy, "tasks: a pushed desire override (90 when hit) is kept" );
+	Task low = TaskStack::Make( TaskId::FightEnemy );
+	low.desire = 70.0f;
+	t.Push( low );
+	Check( t.Current().id == TaskId::SeekCover, "tasks: a fight at 70 (low health) yields to SeekCover at 75" );
+}
+
+void TestBotCombat( void )
+{
+	TargetInfo a = { 1, 500.0f, false, false, false, false }, b = { 2, 300.0f, false, false, false, false };
+	TargetInfo list[2] = { a, b };
+	Check( PickTarget( list, 2 ) == 2, "combat: the nearer target wins" );
+	list[0].facingMe = true;
+	Check( PickTarget( list, 2 ) == 1 && PickTarget( nullptr, 2 ) == -1 && PickTarget( list, 0 ) == -1, "combat: facing me outweighs 200 u; null / empty -> -1" );
+	list[0].facingMe = false;
+	list[0].shooting = true;
+	Check( PickTarget( list, 2 ) == 1, "combat: shooting at me outweighs 200 u" );
+	list[0].shooting = false;
+	list[0].dist = 1500.0f;
+	list[0].carriesC4 = true;
+	Check( PickTarget( list, 2 ) == 2, "combat: the C4 carrier at 1500 u (score 1000) is still behind a near target (1700)" );
+	list[0].dist = 600.0f;
+	Check( PickTarget( list, 2 ) == 1, "combat: the C4 carrier scores double" );
+	list[0].carriesC4 = false;
+	list[0].defusing = true;
+	Check( PickTarget( list, 2 ) == 1, "combat: a defuser scores double" );
+	TargetInfo same[2] = { { 7, 400.0f, false, false, false, false }, { 8, 400.0f, false, false, false, false } };
+	Check( PickTarget( same, 2 ) == 7, "combat: ties go to the first" );
+	TargetInfo far1[1] = { { 3, 5000.0f, false, false, false, false } };
+	Check( PickTarget( far1, 1 ) == 3, "combat: a very far single target is still picked" );
+
+	FireInput in = {};
+	in.canAim = true; in.inCone = true; in.dist = 500.0f; in.weaponAccuracy = 100.0f; in.tapAccuracy = 80.0f;
+	Check( DecideFire( in ).attack, "fire: aimed, in the cone -> fire" );
+	FireInput x = in; x.canAim = false;
+	Check( !DecideFire( x ).attack, "fire: cannot aim (no own sighting) -> no fire" );
+	x = in; x.inCone = false;
+	Check( !DecideFire( x ).attack, "fire: outside the cone -> no fire" );
+	x = in; x.friendInLine = true;
+	Check( !DecideFire( x ).attack, "fire: a teammate in the line -> no fire (also with friendly fire on: the bot never shoots one)" );
+	x = in; x.frozen = true;
+	Check( !DecideFire( x ).attack, "fire: frozen -> no fire" );
+	x = in; x.semi = true; x.triggerWasDown = true;
+	Check( !DecideFire( x ).attack, "fire: Semi releases between rounds" );
+	x.triggerWasDown = false;
+	Check( DecideFire( x ).attack, "fire: Semi fires again after the release" );
+	x = in; x.burst = true; x.triggerWasDown = true;
+	Check( !DecideFire( x ).attack, "fire: Burst is one press per burst" );
+	x = in; x.dist = 1200.0f; x.weaponAccuracy = 70.0f;
+	Check( !DecideFire( x ).attack, "fire: a tap above 1000 u waits for the accuracy (70 < 80)" );
+	x.weaponAccuracy = 80.0f;
+	Check( DecideFire( x ).attack, "fire: the tap fires once the accuracy is back (edge 80)" );
+	x = in; x.dist = 1000.0f; x.weaponAccuracy = 10.0f;
+	Check( DecideFire( x ).attack, "fire: at exactly 1000 u there is no tap rule" );
+	x = in; x.scoped = true; x.dist = 1200.0f; x.weaponAccuracy = 10.0f; x.zoomed = true;
+	Check( DecideFire( x ).attack && !DecideFire( x ).attack2, "fire: a scoped weapon zoomed at range fires (no tap rule for snipers)" );
+	x.zoomed = false;
+	FireOutput o = DecideFire( x );
+	Check( !o.attack && o.attack2, "fire: a scoped weapon above 800 u zooms first, no shot before the zoom" );
+	x = in; x.scoped = true; x.dist = 500.0f; x.zoomed = true;
+	o = DecideFire( x );
+	Check( o.attack2 && o.attack, "fire: a scoped weapon zoomed in at 500 u unzooms (attack2) and may fire" );
+	x = in; x.scoped = true; x.dist = 500.0f; x.zoomed = false;
+	o = DecideFire( x );
+	Check( !o.attack2 && o.attack, "fire: a scoped weapon below 800 u fires from the hip, no zoom" );
+	x = in; x.scoped = false; x.dist = 1500.0f; x.zoomed = false; x.weaponAccuracy = 100.0f;
+	Check( !DecideFire( x ).attack2, "fire: only scoped weapons zoom" );
+	x = in; x.scoped = true; x.canAim = false; x.dist = 1500.0f;
+	Check( !DecideFire( x ).attack2 && !DecideFire( x ).attack, "fire: no zoom and no fire without a sighting" );
+
+	Check( RateWeapon( kClassShotgun, 100.0f, Difficulty::Normal, Personality::Normal ) > RateWeapon( kClassShotgun, 1200.0f, Difficulty::Normal, Personality::Normal ), "rate: a shotgun is best up close" );
+	Check( RateWeapon( kClassSniper, 1500.0f, Difficulty::Normal, Personality::Normal ) > RateWeapon( kClassSniper, 100.0f, Difficulty::Normal, Personality::Normal ), "rate: a sniper rifle is best far away" );
+	Check( RateWeapon( kClassRifle, 600.0f, Difficulty::Normal, Personality::Normal ) > RateWeapon( kClassPistol, 600.0f, Difficulty::Normal, Personality::Normal ), "rate: a rifle beats a pistol at mid range" );
+	Check( Near( RateWeapon( kClassEquipment, 500.0f, Difficulty::Normal, Personality::Normal ), 0.0f ) && Near( RateWeapon( 9, 500.0f, Difficulty::Normal, Personality::Normal ), 0.0f ) && Near( RateWeapon( -1, 500.0f, Difficulty::Normal, Personality::Normal ), 0.0f )
+		&& Near( RateWeapon( kClassRifle, NAN, Difficulty::Normal, Personality::Normal ), 0.0f ), "rate: the C4, an unknown class and NaN rate 0" );
+	Check( RateWeapon( kClassSniper, 500.0f, Difficulty::Hard, Personality::Careful ) > RateWeapon( kClassSniper, 500.0f, Difficulty::Easy, Personality::Careful ) && Near( RateWeapon( kClassSniper, 1500.0f, Difficulty::Hard, Personality::Careful ), 100.0f ), "rate: a careful bot of difficulty 2+ likes the sniper rifle (capped at 100)" );
+	Check( RateWeapon( kClassSmg, 100.0f, Difficulty::Normal, Personality::Rusher ) > RateWeapon( kClassSmg, 100.0f, Difficulty::Normal, Personality::Normal ), "rate: a rusher likes close weapons" );
+	Check( RateWeapon( kClassShotgun, 100.0f, Difficulty::Normal, Personality::Rusher ) > RateWeapon( kClassShotgun, 100.0f, Difficulty::Normal, Personality::Careful ), "rate: a rusher likes the shotgun more than a careful bot" );
+
+	Check( ShouldPickUp( kClassPistol, kClassRifle, Difficulty::Normal, Personality::Normal, false ), "pickup: a rifle replaces a pistol" );
+	Check( ShouldPickUp( -1, kClassSmg, Difficulty::Normal, Personality::Normal, false ), "pickup: any primary when none is carried" );
+	Check( !ShouldPickUp( kClassRifle, kClassRifle, Difficulty::Normal, Personality::Normal, false ), "pickup: the same class is not better" );
+	Check( !ShouldPickUp( kClassRifle, kClassSmg, Difficulty::Normal, Personality::Normal, false ) && !ShouldPickUp( kClassRifle, kClassShotgun, Difficulty::Normal, Personality::Normal, false )
+		&& !ShouldPickUp( kClassRifle, kClassSniper, Difficulty::Normal, Personality::Normal, false ) && !ShouldPickUp( kClassRifle, kClassMarksman, Difficulty::Normal, Personality::Normal, false ), "pickup: never a worse class than a rifle" );
+	Check( ShouldPickUp( kClassSmg, kClassMarksman, Difficulty::Easy, Personality::Normal, false ) && !ShouldPickUp( kClassMarksman, kClassSmg, Difficulty::Easy, Personality::Normal, false ), "pickup: marksman > SMG" );
+	Check( ShouldPickUp( kClassShotgun, kClassSmg, Difficulty::Normal, Personality::Normal, false ) && ShouldPickUp( kClassSniper, kClassShotgun, Difficulty::Normal, Personality::Normal, false ), "pickup: SMG > shotgun > sniper (easy / normal)" );
+	Check( ShouldPickUp( kClassRifle, kClassSniper, Difficulty::Hard, Personality::Careful, false ) && !ShouldPickUp( kClassRifle, kClassSniper, Difficulty::Easy, Personality::Careful, false ), "pickup: a careful bot of difficulty 2+ ranks the sniper rifle first" );
+	Check( !ShouldPickUp( kClassPistol, kClassRifle, Difficulty::Normal, Personality::Normal, true ), "pickup: never while an enemy is known" );
+	Check( !ShouldPickUp( kClassRifle, kClassPistol, Difficulty::Normal, Personality::Normal, false ) && !ShouldPickUp( kClassPistol, kClassEquipment, Difficulty::Normal, Personality::Normal, false ) && !ShouldPickUp( kClassPistol, -1, Difficulty::Normal, Personality::Normal, false ) && !ShouldPickUp( kClassPistol, 9, Difficulty::Normal, Personality::Normal, false ), "pickup: a pistol, the C4 and unknown classes are never picked up" );
+
+	// the aim: the bot's error is added on top, never instead of the weapon's
+	const DifficultyRow &easy = RowFor( Difficulty::Easy ), &expert = RowFor( Difficulty::Expert );
+	Check( Near( AimAccuracy( easy, 0.0f ), easy.aimMin, 0.01f ) && Near( AimAccuracy( easy, 100.0f ), easy.aimMax, 0.01f ), "aim: accuracy runs from the minimum to the maximum with the time on target" );
+	Check( AimAccuracy( expert, 0.2f ) > AimAccuracy( easy, 0.2f ), "aim: an expert settles faster and higher than an easy bot" );
+	const Vec3 axis = V( 1, 0, 0 );
+	const Vec3 d0 = AimDirection( axis, expert, 0.0f, 0.5f, 0.25f );
+	Check( fabsf( sqrtf( d0.x * d0.x + d0.y * d0.y + d0.z * d0.z ) - 1.0f ) < 0.001f, "aim: the shot direction is a unit vector" );
+	const DifficultyRow perfect = { 0.1f, 300.0f, 100.0f, 100.0f, 1.0f, 0.0f, 80.0f, 1.0f };
+	const Vec3 dp = AimDirection( axis, perfect, 1.0f, 0.9f, 0.3f );
+	Check( Near( dp.x, 1.0f, 0.001f ) && Near( dp.y, 0.0f, 0.001f ) && Near( dp.z, 0.0f, 0.001f ), "aim: at 100 % accuracy the shot goes straight at the target" );
+	const Vec3 dw = AimDirection( axis, easy, 0.0f, 1.0f, 0.0f );
+	Check( dw.x < 0.9999f, "aim: an easy bot with no time on target is off the axis" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -299,6 +540,9 @@ void BotSelfTest_f( void )
 	TestBotQuota();
 	TestBotSteer();
 	TestBotGoalsRoam();
+	TestBotKnowledge();
+	TestBotTasks();
+	TestBotCombat();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
