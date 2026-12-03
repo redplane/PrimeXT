@@ -36,6 +36,7 @@ struct Board
 	bool bombKnown = false;
 	bool rotated[tf_bot::kMaxSites] = {};
 	bool replanned = false, recorded = false;
+	float liveAt = -1.0f;
 	int defend[33];
 	bool defuser[33];
 	float travel[33];
@@ -140,6 +141,8 @@ void tf_bot_team::Update( void )
 		return;
 	g.next = gpGlobals->time + 0.5f;
 	const int sites = tf_bot_map::SiteCount();
+	if( g.liveAt < 0.0f )
+		g.liveAt = gpGlobals->time;
 
 	CBaseEntity *bombEnt = nullptr;
 	tf_bomb_vis::Kind kind = tf_bomb_vis::Kind::Carried;
@@ -205,7 +208,7 @@ void tf_bot_team::Update( void )
 		else if( carrierIdx )
 			g.carrier = carrierIdx;
 		// Q-B12: the plan moves once to the other site when two or more more living Special Force stand at the planned site (the server knows)
-		if( g.planSite >= 0 && !g.replanned && sites > 1 )
+		if( g.planSite >= 0 && !g.replanned && sites > 1 && gpGlobals->time - g.liveAt >= 20.0f )		// 20 s into the round: the defenders have taken their places, not the spawn crowd
 		{
 			int sfNear[tf_bot::kMaxSites];
 			CountNear( tf_teams::Team::SpecialForce, sites, sfNear );
