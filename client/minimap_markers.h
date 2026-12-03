@@ -56,7 +56,7 @@ namespace MinimapMath
 
 #include <vector>
 
-enum class MinimapMarkerType { Teammate, SpottedEnemy, Objective };
+enum class MinimapMarkerType { Teammate, SpottedEnemy, Objective, Bomb };	// Bomb (P15i): the C4, carried (on the carrier's marker), dropped or planted
 
 struct MinimapMarker
 {
@@ -65,6 +65,9 @@ struct MinimapMarker
 	Vector			origin;
 	char			label[4];	// objective letter ("A", "B", ...), empty otherwise
 	bool			isBombSite;	// P15b: func_bomb_target / info_bomb_target (shown only in bomb defuse), not info_tf_objective
+	unsigned char		bombKind;	// P15i: tf_bomb_rules::BombKind (1 carried, 2 dropped, 3 planted) for a Bomb marker, 0 for the others
+	bool			onEnemy;	// P15i: a carried bomb on a spotted enemy's diamond (Special Force view), not on a teammate's dot
+	bool			isLocal;	// P15i: a Bomb marker of the local player (he carries it): drawn at the disc centre
 };
 
 #define MINIMAP_MAX_RADAR_ENTRIES	64
@@ -81,6 +84,8 @@ public:
 	// objectives plus the latest radar list (the PVS entity origin replaces the radar origin when it is newer)
 	void Collect( std::vector<MinimapMarker> &out ) const;
 	void Reset();
+	// P15i: the bomb entries of the radar list become Bomb markers only in bomb defuse (the same SetBombSiteMode switch; off for a fresh object, so the
+	// bomb bits of a message are ignored until the server says bomb defuse). Unknown bits stay ignored.
 	// P15b (design 3.5): bomb sites are returned only in bomb defuse. mode = the TFMode wire value (tf_game_mode::Mode, 1 = bomb defuse).
 	// A fresh object shows them (the world parse and its tests); the HUD hides them until the server says bomb defuse.
 	// Applied at read time: no re-parse, the letters of the kept badges do not change.
@@ -90,7 +95,10 @@ public:
 	const std::vector<MinimapMarker> &Objectives() const { return m_visible; }
 private:
 	void RefreshVisible( bool log );
+	void LogBombEntries();
+	int m_loggedBombKind = -1;
 	bool m_showBombSites = true;
+	bool m_showBombRadar = false;
 	struct RadarEntry { int entindex; int flags; Vector origin; };
 	std::vector<MinimapMarker> m_objectives;	// every parsed objective, in lump order
 	std::vector<MinimapMarker> m_visible;		// m_objectives after the bomb-site mode filter

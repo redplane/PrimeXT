@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "minimap_markers.h"
 #include "hud_style.h"
 #include "hud_font_metrics.h"
+#include "tf_radar_order.h"
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
@@ -174,6 +175,95 @@ static void TestRadarParse( void )
 	mm.ParseRadar( buf, size );
 	mm.Collect( out );
 	Check( out.size() == 1 && out[0].type == MinimapMarkerType::SpottedEnemy && out[0].entindex == 60, "ParseRadar complete list drops stale entries" );
+}
+
+// P15i: the bomb bits of a radar message. flags = the byte of one entry; kind bits at kRadarBombKindShift
+static int BombFlags( int base, int kind ) { return base | 8 | ( kind << 4 ); }
+
+static void TestParseRadarBomb( void )
+{
+	CMinimapMarkers mm;
+	byte buf[1024];
+	std::vector<MinimapMarker> out;
+
+	int size = BuildRadar( buf, 1, 1, 50, BombFlags( 1, 1 ));	// a teammate carrying it
+	mm.ParseRadar( buf, size );
+	mm.Collect( out );
+	Check( out.size() == 1 && out[0].type == MinimapMarkerType::Teammate, "TestParseRadarBomb: before bomb defuse is known the teammate stays and no Bomb marker is made" );
+
+	mm.SetBombSiteMode( 0 );
+	mm.Collect( out );
+	Check( out.size() == 1 && out[0].type == MinimapMarkerType::Teammate, "TestParseRadarBomb: classic mode drops the bomb bits (no Bomb marker), the teammate stays" );
+
+	mm.SetBombSiteMode( 1 );
+	mm.Collect( out );
+	Check( out.size() == 2 && out[0].type == MinimapMarkerType::Teammate && out[1].type == MinimapMarkerType::Bomb && out[1].bombKind == 1
+		&& out[1].entindex == 50 && !out[1].onEnemy && !out[1].isLocal, "TestParseRadarBomb: a teammate entry with a carried flag -> Teammate + Bomb(carried), the bomb after it" );
+
+	size = BuildRadar( buf, 1, 1, 51, BombFlags( 2, 1 ));	// a spotted carrier
+	mm.ParseRadar( buf, size );
+	mm.Collect( out );
+	Check( out.size() == 2 && out[0].type == MinimapMarkerType::SpottedEnemy && out[1].type == MinimapMarkerType::Bomb && out[1].bombKind == 1 && out[1].onEnemy, "TestParseRadarBomb: a spotted carrier -> SpottedEnemy + Bomb(carried, onEnemy)" );
+
+	size = BuildRadar( buf, 1, 1, 52, BombFlags( 0, 3 ));	// the planted bomb: an entry of its own
+	mm.ParseRadar( buf, size );
+	mm.Collect( out );
+	Check( out.size() == 1 && out[0].type == MinimapMarkerType::Bomb && out[0].bombKind == 3 && out[0].entindex == 52, "TestParseRadarBomb: a planted entry -> Bomb(planted) only" );
+
+	size = BuildRadar( buf, 1, 1, 53, BombFlags( 0, 2 ));
+	mm.ParseRadar( buf, size );
+	mm.Collect( out );
+	Check( out.size() == 1 && out[0].type == MinimapMarkerType::Bomb && out[0].bombKind == 2, "TestParseRadarBomb: a dropped entry -> Bomb(dropped)" );
+
+	size = BuildRadar( buf, 1, 1, 54, BombFlags( 0, 0 ));	// the bomb bit with kind 0
+	mm.ParseRadar( buf, size );
+	mm.Collect( out );
+	Check( out.empty(), "TestParseRadarBomb: kind 0 with the bomb bit is ignored" );
+
+	size = BuildRadar( buf, 1, 1, 55, BombFlags( 0, 3 ) | 0xC0 );	// unknown high bits
+	mm.ParseRadar( buf, size );
+	mm.Collect( out );
+	Check( out.size() == 1 && out[0].bombKind == 3, "TestParseRadarBomb: unknown high bits are ignored" );
+
+	size = BuildRadar( buf, 1, 1, 56, 0x30 );	// kind bits without the BOMB bit
+	mm.ParseRadar( buf, size );
+	mm.Collect( out );
+	Check( out.empty(), "TestParseRadarBomb: kind bits without the bomb bit make no marker" );
+
+	size = BuildRadar( buf, 3, 3, 60, BombFlags( 0, 3 ));	// no linger: the next message without it clears it
+	mm.ParseRadar( buf, size );
+	size = BuildRadar( buf, 1, 1, 70, 1 );
+	mm.ParseRadar( buf, size );
+	mm.Collect( out );
+	Check( out.size() == 1 && out[0].type == MinimapMarkerType::Teammate, "TestParseRadarBomb: the next message without a bomb entry removes the marker (no linger)" );
+
+	// the 64 entry cap, server rule R5: 64 normal + 1 bomb entry; the server's pure order keeps the bomb, the client reads 64
+	std::vector<tf_radar_order::Item> items;
+	for( int i = 0; i < 64; i++ )
+		items.push_back( tf_radar_order::Item{ 100.0f + (float)i, false, i } );
+	items.push_back( tf_radar_order::Item{ 5000.0f, true, 64 } );
+	const int kept = tf_radar_order::Order( items, MINIMAP_MAX_RADAR_ENTRIES );
+	int n = 0;
+	buf[n++] = (byte)kept;
+	for( int i = 0; i < kept; i++ )
+	{
+		const int idx = 80 + items[i].id, flags = items[i].bomb ? BombFlags( 0, 3 ) : 1;
+		buf[n++] = idx & 0xFF; buf[n++] = ( idx >> 8 ) & 0xFF; buf[n++] = (byte)flags;
+		for( int c = 0; c < 6; c++ ) buf[n++] = 0;
+	}
+	mm.ParseRadar( buf, n );
+	mm.Collect( out );
+	bool hasBomb = false;
+	for( size_t i = 0; i < out.size(); i++ )
+		hasBomb = hasBomb || ( out[i].type == MinimapMarkerType::Bomb && out[i].entindex == 144 );
+	Check( kept == 64 && mm.NumRadar() == 64 && hasBomb, "TestParseRadarBomb: 64 normal + 1 bomb entry from the server keeps the bomb (the farthest normal one is cut)" );
+
+	mm.SetBombSiteMode( 0 );
+	mm.Collect( out );
+	bool noBomb = true;
+	for( size_t i = 0; i < out.size(); i++ )
+		noBomb = noBomb && out[i].type != MinimapMarkerType::Bomb;
+	Check( noBomb, "TestParseRadarBomb: back in classic mode no Bomb marker is made" );
 }
 
 static dmodel_t TestSubmodel( float x0, float y0, float z0, float x1, float y1, float z1 )
@@ -508,6 +598,7 @@ static void Minimap_SelfTest_f( void )
 	TestRadarParse();
 	TestEntityLump();
 	TestObjectivesByMode();	// P15b
+	TestParseRadarBomb();	// P15i
 	TestRadarStyle();
 	TestGlyphCentre();
 	TestBadgeLiveFont();

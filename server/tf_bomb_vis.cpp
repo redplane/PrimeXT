@@ -35,6 +35,15 @@ bool BombDefuse( void )
 	return g_pGameRules && g_pGameRules->Mode()->Kind() == tf_game_mode::Mode::BombDefuse;
 }
 
+bool CarriesBomb( CBasePlayer *p )
+{
+	for( int s = 0; s < MAX_ITEM_TYPES; s++ )
+		for( CBasePlayerItem *it = p->m_rgpPlayerItems[s]; it; it = it->m_pNext )
+			if( it->TF_IsBomb())
+				return true;
+	return false;
+}
+
 // the bomb or a dropped C4 lies on the floor: the line goes to the point 4 u above its origin (design 3.9)
 bool AnySpecialForceSees( CBaseEntity *target, bool isPlayer = false )
 {
@@ -116,11 +125,7 @@ void Update( void )
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
 		if( !p || !p->IsPlayer() || !p->IsAlive() || p->m_tfTeam != tf_teams::Team::Rebel )
 			continue;
-		bool carries = false;
-		for( int s = 0; s < MAX_ITEM_TYPES && !carries; s++ )
-			for( CBasePlayerItem *it = p->m_rgpPlayerItems[s]; it && !carries; it = it->m_pNext )
-				carries = it->TF_IsBomb();
-		if( carries && AnySpecialForceSees( p, true ))
+		if( CarriesBomb( p ) && AnySpecialForceSees( p, true ))
 			sees[(int)Kind::Carried] = true;
 	}
 
@@ -137,6 +142,52 @@ void Update( void )
 		}
 	}
 	g_sfDefusing = defusing;
+}
+
+bool Current( CBaseEntity *&ent, Kind &kind, CBasePlayer *&carrier )
+{
+	ent = nullptr;
+	carrier = nullptr;
+	kind = Kind::Carried;
+	if( !BombDefuse())
+		return false;
+
+	CPlantedC4 *planted = tf_bomb::Planted();
+	if( planted && planted->GetState() != CPlantedC4::Exploded )
+	{
+		ent = planted;
+		kind = Kind::Planted;
+		return true;
+	}
+
+	CBaseEntity *e = nullptr;
+	while( ( e = UTIL_FindEntityByClassname( e, "weaponbox" )) != nullptr )
+		if( e->TF_BombKind() == 1 )
+		{
+			ent = e;
+			kind = Kind::Dropped;
+			return true;
+		}
+	e = nullptr;
+	while( ( e = UTIL_FindEntityByClassname( e, "weapon_c4" )) != nullptr )
+		if( e->TF_BombKind() == 1 )
+		{
+			ent = e;
+			kind = Kind::Dropped;
+			return true;
+		}
+
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && p->IsAlive() && p->m_tfTeam == tf_teams::Team::Rebel && CarriesBomb( p ))
+		{
+			carrier = p;
+			kind = Kind::Carried;
+			return true;
+		}
+	}
+	return false;
 }
 
 bool SpecialForceSees( Kind k )

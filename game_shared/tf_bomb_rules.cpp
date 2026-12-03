@@ -210,6 +210,27 @@ bool KnowsBomb( int team, bool anySpecialForceSees, bool specialForceDefusing )
 	return false;
 }
 
+int RadarBombFlags( int clientTeam, bool clientAlive, bool knowsBomb, BombKind kind, bool clientIsCarrier, bool carrierSpotted )
+{
+	if( !clientAlive || kind == BombKind::None || ( clientTeam != 1 && clientTeam != 2 ))
+		return 0;
+	const int bits = kRadarFlagBomb | ( (int)kind << kRadarBombKindShift );
+	if( clientTeam == 1 )
+		return kind == BombKind::Carried ? ( kRadarFlagTeammate | bits ) : bits;
+	// Special Force
+	if( kind == BombKind::Carried )
+		return ( !clientIsCarrier && carrierSpotted ) ? ( kRadarFlagSpotted | bits ) : 0;
+	return knowsBomb ? bits : 0;
+}
+
+BombKind RadarBombKindOf( int flags )
+{
+	if( !( flags & kRadarFlagBomb ))
+		return BombKind::None;
+	const int k = ( flags >> kRadarBombKindShift ) & 3;
+	return k == 0 ? BombKind::None : (BombKind)k;
+}
+
 float BlastDamageAt( float distance, float damage )
 {
 	if( !( damage > 0.0f ))
