@@ -103,7 +103,7 @@ void CTfBot::Send( CBasePlayer *pl, float forward, float side, float up, unsigne
 		m_wantReload = false;
 	}
 	// a spawn sets fixangle for the client to turn at once; the engine clears it when it sends the update, never for a fake client:
-	// left set, SV_RunCmd keeps the old v_angle and the bot would see and move along the spawn direction
+	// left set, SV_RunCmd keeps the old v_angle, so the bot saw and aimed along its spawn direction (v_angle stayed 0) whatever it turned to
 	pl->pev->fixangle = 0;
 	const float angles[3] = { pitch, yaw, 0.0f };
 	g_engfuncs.pfnRunPlayerMove( m_edict, angles, forward, side, up, buttons, 0, tf_bot::Msec( dt ));

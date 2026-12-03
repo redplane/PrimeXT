@@ -39,6 +39,7 @@ public:
 	struct SeenInfo { int ent; float dist; bool facingMe, shooting, carriesC4; };
 	struct ItemInfo { bool valid; int ent; Vector pos; int weaponClass; };
 	struct Percept { SeenInfo seen[8]; int seenCount; ItemInfo item; bool preAim; Vector preAimPos; };
+	float ViewYaw( void ) const { return m_viewYaw; }
 	tf_bot::Memory &Mem( void ) { return m_mem; }
 	Percept &Pc( void ) { return m_pc; }
 	void NoteHit( const Vector &from, float now );
