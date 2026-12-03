@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <string.h>
 #include "tf_round_rules.h"
 #include "tf_mission_result.h"
+#include "bot/tf_bot_manager.h"
 
 extern DLL_GLOBAL BOOL g_fGameOver;
 extern void respawn( CBaseEntity *pClient, BOOL fCopyCorpse );
@@ -761,6 +762,7 @@ private:
 		CleanUpMap( bombs, boxes, armouries, bodies );
 		ALERT( at_console, "TFROUND restart removed bombs=%d boxes=%d armouries=%d bodies=%d\n", bombs, boxes, armouries, bodies );
 
+		tf_bot_manager::RoundStartBegin();		// P15o-D: the respawns below leave the bots' primary to OnRoundStart
 		CBasePlayer *rebels[32];
 		int nRebels = 0;
 		int nPlayers = 0;
@@ -793,6 +795,7 @@ private:
 		else
 			ALERT( at_console, "TFROUND give-c4 player=none (no Rebel)\n" );
 
+		tf_bot_manager::OnRoundStart();		// P15o-D: after the respawns and the C4 give: a new primary for every living bot
 		tf_bomb::SendState( nullptr, tf_bomb::StateNone );
 		ALERT( at_console, "TFROUND start round=%d players=%d rebels=%d t=%.1f\n", m_round, nPlayers, nRebels, gpGlobals->time );
 

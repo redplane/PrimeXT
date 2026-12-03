@@ -105,6 +105,12 @@ bool CArmoury::ResetForRound( void )
 	return taken;	// the log counts the armouries that were really taken
 }
 
+const char *CArmoury::WeaponClassname( void ) const
+{
+	const tf_armoury::ItemMap *map = tf_armoury::Find( m_iItem );
+	return map ? map->classname : nullptr;
+}
+
 void CArmoury::ArmouryTouch( CBaseEntity *pOther )
 {
 	if( !pOther || !pOther->IsPlayer())

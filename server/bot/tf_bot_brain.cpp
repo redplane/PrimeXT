@@ -164,6 +164,11 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 	}
 	const bool haveSeen = pick >= 0;
 	const float health = pl->pev->health;
+	if( haveSeen && m_lsFiring && !m_lsDone )
+	{
+		m_lsDone = true;
+		ALERT( at_console, "TFBOT lastseen stop slot=%d why=seen rounds=%d\n", m_index, m_lsRounds );
+	}
 
 	if( haveSeen )
 	{
@@ -176,7 +181,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 	}
 	else
 	{
-		if( m_tasks.Has( TaskId::FightEnemy ) && now - m_targetLostAt > row.reaction * 3.0f )
+		if( m_tasks.Has( TaskId::FightEnemy ) && now - m_targetLostAt > fmaxf( row.reaction * 3.0f, LastSeenWindow( m_difficulty )))
 		{
 			m_tasks.Remove( TaskId::FightEnemy );		// lost for 3 x reaction: hunt the last known position
 			if( m_huntUntil > now )
@@ -212,6 +217,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 		}
 	}
 
+	AmmoStep( pl, now, haveSeen, nearest );		// phase D: low magazine, the low-ammo pickup
 	WeaponStep( pl, now, haveSeen, haveSeen ? nearest : 500.0f );
 }
 
@@ -230,6 +236,14 @@ void CTfBot::WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist
 				const int c = ClassOf( it );
 				if( c < 0 || c == kClassEquipment || !it->CanDeploy())
 					continue;
+				if( m_ammoAction == AmmoAction::Switch && it != active )
+				{
+					CBasePlayerWeapon *g = (CBasePlayerWeapon *)it->GetWeaponPtr();
+					if( g && g->m_pWeaponContext && g->iMaxClip() > 0 && g->m_pWeaponContext->m_iClip <= 0 )
+						continue;		// phase D: never swap to an empty weapon while the low-magazine rule has the bot on its other weapon
+				}
+				if( m_ammoAction == AmmoAction::Switch && it == active )
+					continue;		// the low weapon in hand does not count against the other one
 				const float r = RateWeapon( c, dist, m_difficulty, m_personality );
 				if( it == active ) activeScore = r;
 				if( r > bestScore ) { bestScore = r; best = it; }
@@ -276,7 +290,9 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	const Entry *te = m_targetEnt >= 0 ? m_mem.LastKnown( m_targetEnt ) : nullptr;
 	if( !te )
 	{
-		// the target is out of view: keep looking where it was (never fire)
+		// the target is out of view: the last-seen fire (6.9.2) may shoot at him through breakables for a moment, else keep looking where it was (never fire)
+		if( LastSeenStep( pl, dt ))
+			return;
 		if( m_huntUntil > now )
 			Look( pl, m_huntPos, dt, 1.0f );
 		m_triggerDown = false;
@@ -420,6 +436,9 @@ void CTfBot::CoverStep( CBasePlayer *pl, float dt )
 		{
 			m_tasks.Remove( TaskId::SeekCover );
 			m_coverUntil = now + 4.0f;
+			if( m_coverReload )
+				m_wantReload = true;		// no cover in reach: reload where it stands
+			m_coverReload = false;
 			return;
 		}
 	}
@@ -427,6 +446,21 @@ void CTfBot::CoverStep( CBasePlayer *pl, float dt )
 	StepWalk( pl, dt );
 	if( m_arrived )
 	{
+		// phase D: low magazine -> reload here, out of the enemy's line, then go on (6.9.1)
+		CBasePlayerItem *act = pl->m_pActiveItem;
+		CBasePlayerWeapon *w = act ? (CBasePlayerWeapon *)act->GetWeaponPtr() : nullptr;
+		if( m_coverReload && w && w->m_pWeaponContext && w->iMaxClip() > 0 && ( w->m_pWeaponContext->m_fInReload || MagazineLow( w->m_pWeaponContext->m_iClip, w->iMaxClip())) && now < m_coverUntil + 6.0f )
+		{
+			if( m_coverHold == 0.0f ) m_coverHold = now + 6.0f;
+			if( now < m_coverHold )
+			{
+				m_wantReload = !w->m_pWeaponContext->m_fInReload;
+				Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+				return;
+			}
+		}
+		m_coverHold = 0.0f;
+		m_coverReload = false;
 		m_tasks.Remove( TaskId::SeekCover );
 		m_coverUntil = now + 4.0f;
 	}
@@ -439,6 +473,54 @@ void CTfBot::PickupStep( CBasePlayer *pl, float dt )
 	Vector d = m_itemPos - feet;
 	d.z = 0.0f;
 	const float dist = d.Length();
+	if( m_lpActive )
+	{
+		// the low-ammo pickup (human 2026-12-03): walk to the weapon, drop the own weapon of the slot first, then take the new one
+		CBaseEntity *tgt = m_itemEnt > 0 ? CBaseEntity::Instance( INDEXENT( m_itemEnt )) : nullptr;
+		const bool gone = !tgt || ( tgt->pev->flags & FL_KILLME ) || ( tgt->pev->effects & EF_NODRAW );
+		bool have = false;
+		for( int s = 0; s < MAX_ITEM_TYPES && m_lpDropped; s++ )
+			for( CBasePlayerItem *it = pl->m_rgpPlayerItems[s]; it; it = it->m_pNext )
+				if( !strcmp( STRING( it->pev->classname ), m_lpTargetClass ))
+					have = true;
+		const char *result = nullptr;
+		if( have )
+		{
+			pl->SelectItem( m_lpTargetClass );
+			result = "done";
+		}
+		else if( gone && !m_lpDropped )
+			result = "gone";
+		else if( now > m_itemUntil || ( m_lpDropped && now > m_lpDropAt + 3.0f ))
+			result = "timeout";
+		if( result )
+		{
+			ALERT( at_console, "TFBOT lowammo pickup slot=%d ent=%d result=%s weapon=%s\n", m_index, m_itemEnt, result, m_lpTargetClass );
+			m_lpActive = false;
+			m_lpDropped = false;
+			m_ammoAction = AmmoAction::None;
+			m_lowWon = false;
+			m_tasks.Remove( TaskId::PickupItem );
+			return;
+		}
+		if( !m_lpDropped && dist < 64.0f )
+		{
+			CBasePlayerItem *drop = nullptr;
+			for( int s = 0; s < MAX_ITEM_TYPES && !drop; s++ )
+				for( CBasePlayerItem *it = pl->m_rgpPlayerItems[s]; it; it = it->m_pNext )
+					if( !strcmp( STRING( it->pev->classname ), m_lpDropClass ))
+						drop = it;
+			m_lpDropped = true;
+			m_lpDropAt = now;
+			if( drop && !pl->TF_DropItem( drop ))
+				ALERT( at_console, "TFBOT lowammo pickup slot=%d ent=%d result=drop-refused\n", m_index, m_itemEnt );
+			else if( drop )
+				ALERT( at_console, "TFBOT lowammo pickup slot=%d ent=%d result=dropped weapon=%s\n", m_index, m_itemEnt, m_lpDropClass );
+		}
+		if( WalkTo( pl, m_itemPos, dt, dist < 150.0f ) && dist >= 150.0f )
+			m_itemUntil = 0.0f;
+		return;
+	}
 	if( now > m_itemUntil || dist < 40.0f )
 	{
 		m_tasks.Remove( TaskId::PickupItem );

@@ -23,6 +23,11 @@ void RegisterCvars( void );							// tf_bot_fov, tf_bot_trace_budget, tf_bot_pic
 void Update( CTfBot &bot, float now );				// the 10 Hz tick of one bot: Seen, Radar, Heard, items
 bool Sees( CBasePlayer *viewer, CBaseEntity *target );	// view cone (tf_bot_fov) + a clear trace to the head, chest or feet
 bool FriendInLine( CBasePlayer *shooter, const Vector &aimDir, float dist );	// a teammate within the 16 u capsule along the aim
+// phase D: the weapons lying within radius (straight line) that fit HUD slot `slot` and are not of class skipClass: boxes (dropped weapons with rounds) and armouries, nearest first
+struct WeaponSpot { int ent; Vector pos; char classname[32]; };
+int FindWeaponsInReach( CBasePlayer *pl, int slot, const char *skipClass, float radius, WeaponSpot *out, int max );
+// 6.9.2 / Q-B14: a shot from `from` to `to` passes when the line meets nothing but breakables with health left (or the target entity itself)
+bool ShotPasses( CBasePlayer *shooter, const Vector &from, const Vector &to, int targetEnt );
 float Fov( void );
 bool PickupEnabled( void );
 int TracesUsedThisSecond( void );

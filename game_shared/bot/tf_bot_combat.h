@@ -34,6 +34,42 @@ float RateWeapon( int weaponClass, float dist, Difficulty d, Personality p );	//
 // Replace the carried primary only by a better class, never while an enemy is known. carriedClass < 0: no primary.
 bool ShouldPickUp( int carriedClass, int groundClass, Difficulty d, Personality p, bool enemyKnown );
 
+// ---- phase D (6.9): ammo discipline, last-seen fire, unlimited reserve ----
+constexpr float kLowAmmoFraction = 0.2f;		// low = clip <= max( 1, floor( 0.2 x maxClip ))
+constexpr float kSwitchDist = 1200.0f;			// switch to the secondary only when the enemy is this near or nearer
+constexpr float kLastStandDist = 400.0f;
+constexpr float kCoverKnownDist = 1500.0f;
+constexpr float kLowAmmoPickupChance = 0.80f;		// human 2026-12-03: low ammo, fighting, nothing to switch to: 80 % go to the nearest weapon
+constexpr float kLowAmmoPickupRadius = 800.0f;		// the search radius (straight line; the walk is planned along the waypoints, a path over kLowAmmoPathCost gives it up)
+constexpr float kLowAmmoPathCost = 1200.0f;
+constexpr float kLastSeenMaxDist = 2000.0f;
+
+bool MagazineLow( int clip, int maxClip );		// maxClip <= 0 (no magazine): false
+// the roll of the low-ammo pickup, drawn once per low-ammo occurrence: roll in [0,1) -> true below 80 %
+bool LowAmmoPickupWon( float roll );
+struct AmmoInput
+{
+	bool low;				// the weapon in hand is low
+	bool enemySeenRecently;			// an enemy Seen now or lost less than 2 s ago: the bot is fighting
+	bool enemyKnownNear;			// a Seen or Server enemy within kCoverKnownDist
+	float enemyDist;
+	bool otherLoaded;			// another carried weapon has a magazine that is not low (something to switch to)
+	bool otherLow;				// there is another weapon and it is low too
+	bool pickupWon;				// the occurrence's roll came up (80 %)
+	bool pickupAvailable;			// a reachable weapon within the radius was found
+};
+// the table of 6.9.1 plus the pickup rule: None when not low. Order: switch, last stand (nothing to switch to, enemy Seen within 400 u: cover would be death),
+// pickup (fighting, nothing to switch to, roll won, a weapon in reach), cover (an enemy known near), reload (no enemy near)
+AmmoAction DecideAmmo( const AmmoInput &in );
+
+struct LastSeenInput { bool ownSighting; float sinceLost, window, dist; bool tracePasses, friendInLine, magazineLow, phaseAllowsFire; int roundsFired, roundBudget; bool seenAgain; };
+// true = fire this frame; false with why = the reason to give up (None: just no fire, e.g. the bot never had a sighting)
+bool DecideLastSeenFire( const LastSeenInput &in, LastSeenStop &why );
+int LastSeenRounds( bool automatic, bool semiOrBurst, bool sniperOrShotgun );	// per lost sighting: automatic 5, Semi / Burst 3, sniper and shotgun 1
+
+// Q-B20: the reserve is kept at least one full magazine, min( maxClip, maxCarry ); a larger reserve is left alone; disabled or no magazine: unchanged
+int ReserveTopUp( int reserve, int maxClip, int maxCarry, bool enabled );
+
 // the aim: accuracy percent from the time the target has been kept in view, and the shot direction deviated from the axis by that error
 float AimAccuracy( const DifficultyRow &row, float timeOnTarget );
 Vec3 AimDirection( const Vec3 &axis, const DifficultyRow &row, float timeOnTarget, float rollA, float rollB );

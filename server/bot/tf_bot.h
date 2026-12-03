@@ -18,6 +18,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_follow.h"
 #include "bot/tf_bot_knowledge.h"
 #include "bot/tf_bot_tasks.h"
+#include "bot/tf_bot_loadout.h"
+#include "bot/tf_bot_combat.h"
 #include "nav/tf_nav_blockers.h"
 
 class CBasePlayer;
@@ -55,6 +57,14 @@ public:
 	void SetPaused( bool p ) { m_paused = p; }
 	void SetDuck( bool d ) { m_forceDuck = d; }
 	void SetView( float yaw ) { m_viewYaw = yaw; m_viewPitch = 0.0f; m_viewInit = true; }	// test build: turn it to this yaw now
+	// phase D: class, preference, the round primary, the unlimited reserve
+	tf_bot::BotClass Class( void ) const { return m_class; }
+	float Preference( void ) const { return m_pref; }
+	void SetClass( tf_bot::BotClass c, float pref ) { m_class = c; m_pref = pref; }
+	void GiveRolledPrimary( CBasePlayer *pl, const char *why );	// strip the old primary, roll a new one by class and preference, give and select it (tf_bot_loadout_run.cpp)
+	void TopUpReserve( bool enabled );	// after pfnRunPlayerMove: every carried weapon keeps at least one magazine of reserve (6.9.3)
+	void ResetLife( void );			// death: the per-life ammo and last-seen state
+	int AmmoActionNow( void ) const { return (int)m_ammoAction; }
 	void SetStand( bool s ) { m_stand = s; }	// test build: it sees, aims and fires but never walks	// test build: stand or crouch while paused
 
 private:
@@ -76,6 +86,11 @@ private:
 	void HuntStep( CBasePlayer *pl, float dt );
 	void CoverStep( CBasePlayer *pl, float dt );
 	void PickupStep( CBasePlayer *pl, float dt );
+	// phase D (tf_bot_ammo.cpp)
+	void AmmoStep( CBasePlayer *pl, float now, bool haveSeen, float nearest );
+	bool LowAmmoPickup( CBasePlayer *pl, float now, CBasePlayerItem *low );	// the human's rule: find the nearest weapon in reach; true = the PickupItem task was pushed
+	bool LastSeenStep( CBasePlayer *pl, float dt );		// FightStep without a sighting: fire through breakables at an enemy lost a moment ago; true = it acted
+	float PathCostTo( CBasePlayer *pl, const Vector &point );
 	void WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist );
 	// phase C (tf_bot_mission_run.cpp)
 	void MissionStep( CBasePlayer *pl, float now );
@@ -165,4 +180,24 @@ private:
 	float m_fireYaw = 0.0f, m_firePitch = 0.0f, m_lastSwitch = 0.0f;
 	int m_wantedWeapon = 0;
 	float m_wantUnzoomAt = 0.0f;
+	// phase D
+	tf_bot::BotClass m_class = tf_bot::BotClass::Rifleman;
+	float m_pref = 55.0f;
+	int m_loadoutRound = -1;
+	tf_bot::AmmoAction m_ammoAction = tf_bot::AmmoAction::None;
+	bool m_lowOccur = false, m_lowRolled = false, m_lowWon = false, m_coverReload = false;
+	char m_lowWeapon[32] = "";
+	float m_lowSeenAt = -100.0f, m_ammoNoSwitchUntil = 0.0f, m_ammoLogAt = 0.0f;
+	// the low-ammo pickup (human 2026-12-03)
+	bool m_lpActive = false, m_lpDropped = false;
+	int m_lpSlot = -1;
+	float m_lpDropAt = 0.0f;
+	char m_lpDropClass[32] = "", m_lpTargetClass[32] = "";
+	// last-seen fire (6.9.2)
+	float m_lsLostFor = -1.0f;		// the m_targetLostAt of the sighting this state belongs to
+	bool m_lsDone = false, m_lsFiring = false;
+	int m_lsRounds = 0, m_lsClip = -1;
+	int m_ammoLogged[8] = {};
+	int m_ammoLoggedN = 0;
+	float m_coverHold = 0.0f;
 };

@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #include "tf_bot_combat.h"
 #include "npc/tf_npc_aim.h"
+#include <math.h>
 
 namespace tf_bot
 {
@@ -50,6 +51,67 @@ FireOutput DecideFire( const FireInput &in )
 		return o;		// release between rounds (Semi) / one press per burst
 	o.attack = true;
 	return o;
+}
+
+bool MagazineLow( int clip, int maxClip )
+{
+	if( maxClip <= 0 )
+		return false;
+	int lim = (int)floorf( kLowAmmoFraction * (float)maxClip + 0.0001f );
+	if( lim < 1 )
+		lim = 1;
+	return clip <= lim;
+}
+
+bool LowAmmoPickupWon( float roll )
+{
+	return roll == roll && roll < kLowAmmoPickupChance;
+}
+
+AmmoAction DecideAmmo( const AmmoInput &in )
+{
+	if( !in.low )
+		return AmmoAction::None;
+	const bool nothingToSwitch = !in.otherLoaded;
+	if( in.enemySeenRecently && in.otherLoaded && in.enemyDist <= kSwitchDist )
+		return AmmoAction::Switch;
+	if( in.enemySeenRecently && nothingToSwitch && in.enemyDist <= kLastStandDist && ( !in.pickupAvailable || !in.pickupWon ))
+		return AmmoAction::LastStand;
+	if( in.enemySeenRecently && nothingToSwitch && in.pickupWon && in.pickupAvailable )
+		return AmmoAction::Pickup;
+	if( in.enemyKnownNear || in.enemySeenRecently )
+		return AmmoAction::Cover;
+	return AmmoAction::Reload;
+}
+
+bool DecideLastSeenFire( const LastSeenInput &in, LastSeenStop &why )
+{
+	why = LastSeenStop::None;
+	if( !in.ownSighting || in.window <= 0.0f )
+		return false;
+	if( in.seenAgain ) { why = LastSeenStop::Seen; return false; }
+	if( in.magazineLow ) { why = LastSeenStop::Ammo; return false; }
+	if( in.sinceLost > in.window ) { why = LastSeenStop::Window; return false; }
+	if( in.roundsFired >= in.roundBudget ) { why = LastSeenStop::Budget; return false; }
+	if( !in.tracePasses ) { why = LastSeenStop::Blocked; return false; }
+	if( in.dist > kLastSeenMaxDist || in.friendInLine || !in.phaseAllowsFire )
+		return false;
+	return true;
+}
+
+int LastSeenRounds( bool automatic, bool semiOrBurst, bool sniperOrShotgun )
+{
+	if( sniperOrShotgun ) return 1;
+	if( semiOrBurst ) return 3;
+	return automatic ? 5 : 3;
+}
+
+int ReserveTopUp( int reserve, int maxClip, int maxCarry, bool enabled )
+{
+	if( !enabled || maxClip <= 0 )
+		return reserve;
+	const int floorAmmo = maxClip < maxCarry ? maxClip : maxCarry;
+	return reserve < floorAmmo ? floorAmmo : reserve;
 }
 
 float RateWeapon( int weaponClass, float dist, Difficulty d, Personality p )

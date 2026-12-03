@@ -753,9 +753,34 @@ void TestBackPenetration( void )
 		return;
 	}
 	gEngfuncs.COM_FreeFile( file );
-	// the model the local player is drawn with (a separate model_t from the entity's, with the valid animation data)
-	model_t *pm = IEngineStudio.SetupPlayerModel( 0 );
-	const bool localIsSas = pm && strstr( pm->name, "/sas/" );
+	// the model the local player is drawn with, loaded by name from the player's model key. IEngineStudio.SetupPlayerModel( 0 ) is not called from a console
+	// command: with no local player model yet (no map up) the engine reads RI.currententity->model, which is null outside rendering, and crashes (P13h bug,
+	// found in a P15o phase D self-test run started before the level loaded)
+	char key[64] = "";
+	cl_entity_t *lp = gEngfuncs.GetLocalPlayer();
+	player_info_s *pinfo = ( lp && lp->index > 0 ) ? IEngineStudio.PlayerInfo( lp->index - 1 ) : nullptr;
+	if( pinfo )
+	{
+		Q_strncpy( key, pinfo->model, sizeof( key ));
+		key[sizeof( key ) - 1] = 0;
+	}
+	if( !key[0] || strchr( key, '/' ) || strchr( key, '\\' ) || strstr( key, ".." ))
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP TestBackPenetration: needs a running map with the local player\n" );
+		return;
+	}
+	char localPath[128];
+	snprintf( localPath, sizeof( localPath ), "models/player/%s/%s.mdl", key, key );
+	if( !ModelFileExists( localPath ))
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP TestBackPenetration: %s is not installed (run scripts\\import-dev-assets.bat)\n", localPath );
+		return;
+	}
+	int localIdx = 0;
+	model_t *pm = gEngfuncs.CL_LoadModel( localPath, &localIdx );
+	const bool localIsSas = strstr( localPath, "/sas/" ) != nullptr;
 	BackPenetrationFor( pm, "player", !localIsSas );
 	const char *otherPath = localIsSas ? kPlayerModelPath : "models/player/sas/sas.mdl";
 	if( ModelFileExists( otherPath ) )
