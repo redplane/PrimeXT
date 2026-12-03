@@ -321,11 +321,17 @@ ClockLayout LayoutClock( const Metrics &m )
 	L.colonW = MaxI( 2, RoundI( (float)L.digitW * 0.5f ));
 	L.radius = MaxI( 2, RoundI( (float)bh / 12.0f ));
 	const int textW = 4 * L.digitW + L.colonW;
-	const int padX = MaxI( 4, L.digitW );
-	const int w = textW + 2 * padX;
+	const float s = (float)rowH / kClockRefH;
+	L.pad = MaxI( 2, RoundI( kClockPadAtRef * s ));
+	L.iconGap = MaxI( 1, RoundI( kClockIconGapAtRef * s ));
+	const int isz = MaxI( 4, RoundI( kClockIconOfH * (float)rowH ));
+	const int w = L.pad + isz + L.iconGap + textW + L.pad;
 	L.box = Rect{ ( m.screenW - w ) / 2, m.screenH - M - rowH, w, rowH };
+	L.icon = Rect{ L.box.x + L.pad, L.box.y + ( rowH - isz ) / 2, isz, isz };
+	const int cd = MaxI( 2, RoundI( kCircleOfH * (float)rowH ));
+	L.circle = Rect{ L.box.x - MaxI( 1, RoundI( kCircleGapOfH * (float)rowH )) - cd, L.box.y + ( rowH - cd ) / 2, cd, cd };
 	const int y = L.box.y + ( rowH - D ) / 2;
-	int x = L.box.x + padX;
+	int x = L.icon.x + isz + L.iconGap;
 	for( int i = 0; i < kClockChars; i++ )
 	{
 		const int cw = i == 2 ? L.colonW : L.digitW;

@@ -505,6 +505,41 @@ int BulletCoverage( int px, int py, int w, int h )
 	return ( hit * 255 + N * N / 2 ) / ( N * N );
 }
 
+int ClockIconCoverage( int px, int py, int size )
+{
+	if( size < 1 || px < 0 || py < 0 || px >= size || py >= size )
+		return 0;
+	int sw = (int)floorf( (float)size * 0.12f + 0.5f );
+	if( sw < 2 ) sw = 2;
+	const float d = (float)size, c = d * 0.5f, s = (float)sw;
+	const float rOut = d * 0.5f - s * 0.5f, rIn = rOut - s, dot = s * 0.7f;
+	const int N = 4;
+	int hit = 0;
+	for( int sy = 0; sy < N; sy++ )
+		for( int sx = 0; sx < N; sx++ )
+		{
+			const float x = (float)px + ( (float)sx + 0.5f ) / N, y = (float)py + ( (float)sy + 0.5f ) / N;
+			const float dx = x - c, dy = y - c, r2 = dx * dx + dy * dy;
+			bool on = r2 <= rOut * rOut && r2 >= rIn * rIn;	// the ring
+			on = on || ( fabsf( dx ) <= s * 0.5f && dy <= 0.0f && dy >= -d * 0.30f );	// minute hand, up
+			on = on || ( fabsf( dy ) <= s * 0.5f && dx >= 0.0f && dx <= d * 0.22f );	// hour hand, right
+			on = on || r2 <= dot * dot;	// centre dot
+			if( on ) hit++;
+		}
+	return ( hit * 255 + N * N / 2 ) / ( N * N );
+}
+
+void BakeClockIcon( unsigned char *rgba, int size )
+{
+	for( int y = 0; y < size; y++ )
+		for( int x = 0; x < size; x++ )
+		{
+			unsigned char *o = &rgba[( y * size + x ) * 4];
+			o[0] = o[1] = o[2] = (unsigned char)ClockIconCoverage( x, y, size );
+			o[3] = 255;
+		}
+}
+
 void BakeBullet( unsigned char *rgba, int w, int h )
 {
 	for( int y = 0; y < h; y++ )

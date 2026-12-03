@@ -68,20 +68,17 @@ Look PulseAfterHide( float secondsSincePlant, float hiddenAt, float timer )
 	return PulseAt( k, secondsSincePlant - k * kPulse, timer );
 }
 
-Rect PlaceBeside( int frameX, int frameY, int frameW, int frameH )
+Rect PlaceInCircle( int circleX, int circleY, int diameter )
 {
-	( void )frameW;
-	const int fh = frameH < 1 ? 1 : frameH;
-	const float s = (float)fh * kIconInkOfFrame / kInkH;
+	const int d = diameter < 1 ? 1 : diameter;
+	const float s = (float)d * kIconInkOfFrame / kInkH;
 	Rect r;
 	r.w = (int)( kCanvasW * s + 0.5f );
 	r.h = (int)( kCanvasH * s + 0.5f );
 	if( r.w < 1 ) r.w = 1;
 	if( r.h < 1 ) r.h = 1;
-	const float gap = (float)fh * kIconGapOfFrame;
-	const float inkRight = (float)frameX - gap;
-	r.x = (int)floorf( inkRight - ( kInkCX + kInkW * 0.5f ) * s + 0.5f );
-	r.y = (int)floorf( (float)frameY + (float)fh * 0.5f - kInkCY * s + 0.5f );
+	r.x = (int)floorf( (float)circleX + (float)d * 0.5f - kInkCX * s + 0.5f );
+	r.y = (int)floorf( (float)circleY + (float)d * 0.5f - kInkCY * s + 0.5f );
 	return r;
 }
 

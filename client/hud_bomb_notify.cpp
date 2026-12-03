@@ -1,5 +1,6 @@
 /*
 hud_bomb_notify.cpp - Tactical Force P15g: the bomb-planted notification (gfx/icons/bomb_notification.tga, top centre)
+P15k: the image sits in a circle (the HP / AMMO box drawing, solid while the bomb is planted) left of the round-timer frame; only the glyph pulses.
 While a bomb is planted every human client draws the image, pulsing once a second and tinted green to red as the timer runs out, like the
 TFM_BombNotification plugin (rules in tf_bomb_notify.h). The TFBomb message (P15e) carries no position, only state and timing; the plant time on
 the client clock is stamp - elapsed. Multiplayer bomb defuse only (gHUD.m_tfMode == 1).
@@ -238,7 +239,13 @@ int CHudBombNotify::Draw( float flTime )
 		}
 	}
 
-	if( !look.visible || ( gHUD.m_iHideHUDDisplay & HIDEHUD_ALL ))
+	// P15k: the circle is solid for as long as the bomb is planted (and for the pulse that finishes after a defuse, an explosion or a round end); only the glyph pulses
+	const bool circle = dev || m_active || look.visible;
+	if( !circle || ( gHUD.m_iHideHUDDisplay & HIDEHUD_ALL ))
+		return 1;
+	const hud_panels::ClockLayout cl = hud_panels::LayoutClock( HUD_PanelMetrics( ));
+	HUD_DrawBombCircle( cl.circle );
+	if( !look.visible )
 		return 1;
 	const int k = (int)floorf( secs );
 	if( k != m_lastPulse )
@@ -249,9 +256,8 @@ int CHudBombNotify::Draw( float flTime )
 	if( !LoadImage( ))
 		return 1;
 
-	// P15j: just left of the round clock frame, sized to the frame height
-	const hud_panels::ClockLayout cl = hud_panels::LayoutClock( HUD_PanelMetrics( ));
-	tf_bomb_notify::Rect rc = tf_bomb_notify::PlaceBeside( cl.box.x, cl.box.y, cl.box.w, cl.box.h );
+	// P15k: the glyph ink is centred in the circle (diameter = the frame height), 60 % of the frame height high
+	tf_bomb_notify::Rect rc = tf_bomb_notify::PlaceInCircle( cl.circle.x, cl.circle.y, cl.circle.w );
 #ifdef TF_DEV_TESTS
 	{
 		const float mul = g_cvScale ? g_cvScale->value : 1.0f;
