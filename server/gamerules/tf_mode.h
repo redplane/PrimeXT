@@ -55,6 +55,9 @@ public:
 	// P15s2: seconds a dropped weapon (weaponbox) stays on the ground; `defaultSeconds` is tf_weapon_staytime (0 = never). Team deathmatch: 15 s. The map armouries and the C4 are not weaponboxes.
 	virtual float WeaponStayTime( float defaultSeconds ) const { return defaultSeconds; }
 	virtual bool IsSpawnProtected( const CBasePlayer *pl ) const { return false; }	// P15s: the team deathmatch protects a respawned player for 3 s (the bots do not target him)
+	// P15y: what a death adds to the killer's frags. The multiplayer rules ask it in the three branches of PlayerKilled (self, another player, the world) with the HL answer
+	// (-1, IPointsForKill, -1) as `defaultDelta`; `killer` is the killing entity (null when none). Free-for-all: +1 for another player in a live match, otherwise 0.
+	virtual int FragDelta( CBasePlayer *victim, CBaseEntity *killer, int defaultDelta ) const { return defaultDelta; }
 };
 
 namespace tf_mode

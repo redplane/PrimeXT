@@ -52,7 +52,7 @@ bool FromSetting( const char *value, Mode &out, bool &known )
 
 	if( b == e || WordIs( b, e, "auto" ))
 		return false;
-	if( WordIs( b, e, "classic" ) || WordIs( b, e, "dm" ) || WordIs( b, e, "ffa" ))
+	if( WordIs( b, e, "classic" ) || WordIs( b, e, "dm" ))
 		return true;
 	if( WordIs( b, e, "de" ) || WordIs( b, e, "defuse" ) || WordIs( b, e, "bomb" ) || WordIs( b, e, "bombdefuse" ))
 	{
@@ -62,6 +62,11 @@ bool FromSetting( const char *value, Mode &out, bool &known )
 	if( WordIs( b, e, "tdm" ) || WordIs( b, e, "teamdeathmatch" ))
 	{
 		out = Mode::TeamDeathmatch;
+		return true;
+	}
+	if( WordIs( b, e, "ffa" ) || WordIs( b, e, "freeforall" ))
+	{
+		out = Mode::FreeForAll;	// P15y
 		return true;
 	}
 	known = false;
@@ -105,7 +110,7 @@ Resolution Resolve( const char *setting, const char *map, bool multiplayer )
 		r.source = isPrefix ? Source::Prefix : Source::Default;
 	}
 	r.requested = r.mode;
-	if( !multiplayer && ( r.mode == Mode::BombDefuse || r.mode == Mode::TeamDeathmatch ))
+	if( !multiplayer && ( r.mode == Mode::BombDefuse || r.mode == Mode::TeamDeathmatch || r.mode == Mode::FreeForAll ))
 	{
 		r.mode = Mode::Classic;
 		r.spDowngraded = true;
@@ -120,6 +125,7 @@ const char *Name( Mode m )
 	case Mode::Classic: return "classic";
 	case Mode::BombDefuse: return "bomb-defuse";
 	case Mode::TeamDeathmatch: return "team-deathmatch";
+	case Mode::FreeForAll: return "free-for-all";
 	}
 	return "";
 }

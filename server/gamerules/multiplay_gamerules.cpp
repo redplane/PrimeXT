@@ -473,18 +473,18 @@ void CHalfLifeMultiplay :: PlayerKilled( CBasePlayer *pVictim, entvars_t *pKille
 
 	if ( pVictim->pev == pKiller )  
 	{  // killed self
-		pKiller->frags -= 1;
+		pKiller->frags += Mode()->FragDelta( pVictim, ktmp, -1 );	// P15y: the mode may score a death differently
 	}
 	else if ( ktmp && ktmp->IsPlayer() )
 	{
 		// if a player dies in a deathmatch game and the killer is a client, award the killer some points
-		pKiller->frags += IPointsForKill( peKiller, pVictim );
+		pKiller->frags += Mode()->FragDelta( pVictim, ktmp, IPointsForKill( peKiller, pVictim ));
 		
 		UTIL_FireTargets( "game_playerkill", ktmp, ktmp, USE_TOGGLE, 0 );
 	}
 	else
 	{  // killed by the world
-		pKiller->frags -= 1;
+		pKiller->frags += Mode()->FragDelta( pVictim, ktmp, -1 );
 	}
 
 	// update the scores

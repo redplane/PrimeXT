@@ -14,7 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_round_rules
 {
 enum class Phase : unsigned char { Idle = 0, Freeze, Live, Ended };
-enum class Winner : unsigned char { None = 0, Rebel, SpecialForce, Draw };
+enum class Winner : unsigned char { None = 0, Rebel, SpecialForce, Draw, Player };	// Player: P15y free-for-all, the winner's slot is in TFRound byte 6
 enum class Why : unsigned char { None = 0, TargetBombed, BombDefused, SfEliminated, RebelsEliminated, AllDead, TargetSaved };
 
 // the players who take part in the round (a player who joined late and waits for the next round is not counted)
@@ -51,5 +51,5 @@ enum class ClockKind : unsigned char { Hidden = 0, Round, Freeze, Bomb };
 ClockKind ClockFor( int phase, int bombState );
 float BombRemaining( float timer, float elapsed );	// timer - elapsed clamped to 0..timer; NaN / timer <= 0 -> 0
 const char *WhyName( Why w );	// "target-bombed", "bomb-defused", "sf-eliminated", "rebels-eliminated", "all-dead", "target-saved"; "" otherwise
-const char *WinnerName( Winner w );	// "rebel", "sf", "draw"; "none" otherwise
+const char *WinnerName( Winner w );	// "rebel", "sf", "draw", "player"; "none" otherwise
 }

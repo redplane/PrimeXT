@@ -17,6 +17,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_map_filter.h"
 #include "tf_teams.h"
 #include "tf_tdm_rules.h"
+#include "tf_ffa_rules.h"
+#include "tf_mission_result.h"
 #include "tf_round_rules.h"
 #include "tf_weapon_data.h"
 #include <string.h>
@@ -54,8 +56,8 @@ void TestModeFromSetting( void )
 {
 	Check( Undefined( "" ) && Undefined( "  " ) && Undefined( "auto" ) && Undefined( "AUTO" ) && Undefined( " Auto\t" ) && Undefined( nullptr ),
 		"FromSetting: empty, blank, auto, AUTO, nullptr are undefined" );
-	Check( Setting( "classic", Mode::Classic, true ) && Setting( "dm", Mode::Classic, true ) && Setting( "ffa", Mode::Classic, true ) && Setting( "CLASSIC", Mode::Classic, true ),
-		"FromSetting: classic, dm, ffa -> Classic" );
+	Check( Setting( "classic", Mode::Classic, true ) && Setting( "dm", Mode::Classic, true ) && Setting( "ffa", Mode::FreeForAll, true ) && Setting( "CLASSIC", Mode::Classic, true ),
+		"FromSetting: classic, dm -> Classic; ffa -> FreeForAll" );
 	Check( Setting( "de", Mode::BombDefuse, true ) && Setting( "DE", Mode::BombDefuse, true ) && Setting( "defuse", Mode::BombDefuse, true )
 		&& Setting( "bomb", Mode::BombDefuse, true ) && Setting( "bombdefuse", Mode::BombDefuse, true ) && Setting( "  de  ", Mode::BombDefuse, true ),
 		"FromSetting: de, DE, defuse, bomb, bombdefuse -> BombDefuse (trimmed)" );
@@ -232,6 +234,149 @@ void TestTdmColours( void )
 	Check( HudColour( Team::SpecialForce, c ) && c.r == 110 && c.g == 165 && c.b == 255 && HudColour( Team::Rebel, c ) && c.r == 255 && c.g == 110 && c.b == 90 && !HudColour( Team::Unassigned, c ), "TDM HUD colours: SF 110 165 255, Rebel 255 110 90, Unassigned none" );
 	Check( kWeaponStaySeconds == 15.0f, "TDM constants: a dropped weapon stays 15 s" );
 	Check( kRespawnDelay == 7.0f && kProtectSeconds == 3.0f && kEndSeconds == 5.0f && kGlowAmount == 16 && kDefaultKillLimit == 100 && kDefaultTimeLimitMin == 10.0f, "TDM constants: 7 s respawn, 3 s protection, 5 s end, glow 16, 100 kills, 10 min" );
+}
+
+// ---- P15y: free-for-all ----
+void TestModeFfaSetting( void )
+{
+	Check( Setting( "ffa", Mode::FreeForAll, true ) && Setting( "FFA", Mode::FreeForAll, true ) && Setting( " ffa ", Mode::FreeForAll, true ) && Setting( "freeforall", Mode::FreeForAll, true )
+		&& Setting( "FreeForAll", Mode::FreeForAll, true ), "FromSetting: ffa, FFA, ' ffa ', freeforall -> FreeForAll (known)" );
+	Check( Setting( "ff", Mode::Classic, false ) && Setting( "ffax", Mode::Classic, false ) && Setting( "ffa x", Mode::Classic, false ) && Setting( "free", Mode::Classic, false ),
+		"FromSetting: ff, ffax, 'ffa x', free -> Classic, unknown" );
+	Check( Setting( "classic", Mode::Classic, true ) && Setting( "dm", Mode::Classic, true ), "FromSetting: classic and dm stay Classic (known)" );
+}
+
+void TestModeFfaResolve( void )
+{
+	Check( Res( "ffa", "de_x", true, Mode::FreeForAll, Source::Setting, Missing::None, false ) && Res( "ffa", "fy_x", true, Mode::FreeForAll, Source::Setting, Missing::None, false )
+		&& Res( "ffa", "sm_x", true, Mode::FreeForAll, Source::Setting, Missing::None, false ), "Resolve: ffa on de_x / fy_x / sm_x (multiplayer) -> FreeForAll/setting (the setting wins over the prefix)" );
+	Check( Res( "", "sm_x", true, Mode::Classic, Source::Default, Missing::None, false ) && Res( "", "de_x", true, Mode::BombDefuse, Source::Prefix, Missing::None, false ),
+		"Resolve: no setting: sm_x -> Classic/default (no map prefix gives free-for-all), de_x -> BombDefuse/prefix" );
+	const Resolution sp = Resolve( "ffa", "fy_x", false );
+	Check( sp.mode == Mode::Classic && sp.spDowngraded && sp.requested == Mode::FreeForAll && sp.source == Source::Setting, "Resolve: ffa in single-player -> Classic, downgraded, requested FreeForAll" );
+	Check( Resolve( "", "fy_x", false ).mode == Mode::Classic && !Resolve( "", "fy_x", false ).spDowngraded, "Resolve: no setting in single-player is unchanged" );
+	const Resolution mp = Resolve( "ffa", "fy_x", true );
+	Check( !mp.spDowngraded && mp.requested == Mode::FreeForAll, "Resolve: requested equals mode when free-for-all is not downgraded" );
+	Check( !strcmp( Name( Mode::FreeForAll ), "free-for-all" ), "Name: FreeForAll is free-for-all" );
+	Check( !HasTeams( Mode::FreeForAll ) && HasTeams( Mode::BombDefuse ) && HasTeams( Mode::TeamDeathmatch ), "HasTeams: FreeForAll has no teams" );
+	Check( !KeepsBombSites( Mode::FreeForAll ), "KeepsBombSites: FreeForAll removes the bomb sites" );
+	Check( (int)Mode::FreeForAll == 3, "FreeForAll is wire value 3 (TFMode)" );
+}
+
+void TestFfaClamps( void )
+{
+	const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+	using namespace tf_ffa_rules;
+	Check( ClampTimeLimit( nan ) == 10.0f && ClampTimeLimit( -1 ) == 10.0f && ClampTimeLimit( 5 ) == 10.0f && ClampTimeLimit( 10 ) == 10.0f && ClampTimeLimit( 12.5f ) == 12.5f
+		&& ClampTimeLimit( 30 ) == 30.0f && ClampTimeLimit( 45 ) == 30.0f && ClampTimeLimit( inf ) == 30.0f && ClampTimeLimit( -inf ) == 10.0f,
+		"FFA time limit: NaN, -1, 5, 10, 12.5, 30, 45, +inf, -inf -> 10, 10, 10, 10, 12.5, 30, 30, 30, 10" );
+	Check( ClampFragLimit( nan ) == 30 && ClampFragLimit( -5 ) == 10 && ClampFragLimit( 9 ) == 10 && ClampFragLimit( 10 ) == 10 && ClampFragLimit( 29.9f ) == 29 && ClampFragLimit( 100 ) == 100
+		&& ClampFragLimit( 101 ) == 100 && ClampFragLimit( inf ) == 100 && ClampFragLimit( 1.0e12f ) == 100 && ClampFragLimit( -inf ) == 10,
+		"FFA frag limit: NaN, -5, 9, 10, 29.9, 100, 101, +inf, 1e12, -inf -> 30, 10, 10, 10, 29, 100, 100, 100, 100, 10" );
+	Check( kDefaultTimeLimitMin == 10.0f && kDefaultFragLimit == 30 && kMinTimeLimitMin == 10.0f && kMaxTimeLimitMin == 30.0f && kMinFragLimit == 10 && kMaxFragLimit == 100, "FFA constants: 10 min / 30 frags by default, ranges 10..30 and 10..100" );
+	Check( kGlowWhite.r == 255 && kGlowWhite.g == 255 && kGlowWhite.b == 255, "FFA glow colour: white 255 255 255" );
+}
+
+void TestFfaFragDelta( void )
+{
+	using tf_ffa_rules::FragDelta;
+	Check( FragDelta( true, true ) == 1, "FFA FragDelta: a live kill of another player is +1" );
+	Check( FragDelta( true, false ) == 0, "FFA FragDelta: a suicide or a world death is 0 (never -1)" );
+	Check( FragDelta( false, true ) == 0 && FragDelta( false, false ) == 0, "FFA FragDelta: outside the live match is 0" );
+}
+
+bool Dc( const tf_ffa_rules::PlayerScore *s, int n, int limit, bool clock, tf_round_rules::Winner w, int slot, tf_ffa_rules::Why why )
+{
+	const tf_ffa_rules::Decision d = tf_ffa_rules::Decide( s, n, limit, clock );
+	return d.winner == w && d.slot == slot && d.why == why;
+}
+
+void TestFfaDecide( void )
+{
+	using namespace tf_ffa_rules;
+	using tf_round_rules::Winner;
+	{ const PlayerScore s[] = { { 1, 10, 3 }, { 2, 20, 5 } };
+	  Check( Dc( s, 2, 30, false, Winner::None, 0, Why::None ), "FFA Decide: below the limit, clock running -> nobody yet" ); }
+	{ const PlayerScore s[] = { { 1, 10, 3 }, { 2, 30, 5 }, { 3, 12, 6 } };
+	  Check( Dc( s, 3, 30, false, Winner::Player, 2, Why::FragLimit ), "FFA Decide: one player at the limit wins (frag-limit)" ); }
+	{ const PlayerScore s[] = { { 1, 31, 9 }, { 2, 32, 11 } };
+	  Check( Dc( s, 2, 30, false, Winner::Player, 2, Why::FragLimit ), "FFA Decide: two over the limit: the higher frags win" ); }
+	{ const PlayerScore s[] = { { 1, 30, 9 }, { 2, 30, 4 }, { 3, 30, 12 } };
+	  Check( Dc( s, 3, 30, false, Winner::Player, 2, Why::FragLimit ), "FFA Decide: equal at the limit: the lowest reach wins" ); }
+	{ const PlayerScore s[] = { { 1, 12, 3 }, { 2, 20, 5 }, { 3, 7, 6 } };
+	  Check( Dc( s, 3, 30, true, Winner::Player, 2, Why::TimeScore ), "FFA Decide: clock out, a unique top wins (time-score)" ); }
+	{ const PlayerScore s[] = { { 1, 8, 9 }, { 2, 8, 4 }, { 3, 3, 1 } };
+	  Check( Dc( s, 3, 30, true, Winner::Player, 2, Why::TimeFirstReach ), "FFA Decide: clock out, a tie above 0: the lowest reach wins (time-first-reach)" ); }
+	{ const PlayerScore s[] = { { 1, 0, 0 }, { 2, 0, 0 } };
+	  Check( Dc( s, 2, 30, true, Winner::Draw, 0, Why::TimeDraw ), "FFA Decide: clock out, nobody scored -> draw (time-draw)" ); }
+	Check( Dc( nullptr, 0, 30, true, Winner::Draw, 0, Why::TimeDraw ) && Dc( nullptr, 0, 30, false, Winner::None, 0, Why::None ), "FFA Decide: nobody in the game: draw at the clock, nothing before" );
+	{ const PlayerScore s[] = { { 1, 6, 0 }, { 2, 6, 7 } };
+	  Check( Dc( s, 2, 30, true, Winner::Player, 2, Why::TimeFirstReach ), "FFA Decide: reach 0 (frags from a map's game_score) never beats a scored reach" ); }
+	{ const PlayerScore s[] = { { 1, 6, 0 }, { 2, 6, 0 } };
+	  Check( Dc( s, 2, 30, true, Winner::Player, 1, Why::TimeFirstReach ), "FFA Decide: equal frags and no reach: the earlier entry" ); }
+	{ const PlayerScore s[] = { { 1, -3, 0 }, { 2, 0, 0 } };
+	  Check( Dc( s, 2, 30, true, Winner::Draw, 0, Why::TimeDraw ), "FFA Decide: a top of 0 with a negative score elsewhere is still a draw" ); }
+	{ const PlayerScore s[] = { { 1, 0, 0 }, { 2, 0, 0 } };
+	  Check( Leader( s, 2 ) == 0 && Leader( nullptr, 0 ) == 0, "FFA Leader: nobody scored -> 0" ); }
+	{ const PlayerScore s[] = { { 4, 5, 9 }, { 5, 5, 2 }, { 6, 1, 1 } };
+	  Check( Leader( s, 3 ) == 5, "FFA Leader: a tie -> the lower reach" ); }
+	{ const PlayerScore s[] = { { 4, 5, 9 }, { 5, 9, 12 } };
+	  Check( Leader( s, 2 ) == 5, "FFA Leader: the highest frags" ); }
+	Check( !strcmp( WhyName( Why::FragLimit ), "frag-limit" ) && !strcmp( WhyName( Why::TimeScore ), "time-score" ) && !strcmp( WhyName( Why::TimeFirstReach ), "time-first-reach" )
+		&& !strcmp( WhyName( Why::TimeDraw ), "time-draw" ) && !strcmp( WhyName( Why::None ), "" ) && !strcmp( WhyName( (Why)9 ), "" ), "FFA WhyName: exact strings, None and out of range are empty" );
+	Check( !strcmp( tf_round_rules::WinnerName( tf_round_rules::Winner::Player ), "player" ) && (int)tf_round_rules::Winner::Player == 4, "Winner::Player is 4, named player" );
+}
+
+void TestFfaPickSpawn( void )
+{
+	using namespace tf_ffa_rules;
+	bool tele = true;
+	Check( PickSpawn( nullptr, 0, 0.5f, tele ) == -1 && !tele, "FFA PickSpawn: no spots -> -1, no telefrag" );
+	{ const SpawnCand c[] = { { true, 300.0f } };
+	  Check( PickSpawn( c, 1, 0.7f, tele ) == 0 && !tele, "FFA PickSpawn: one free spot -> it" ); }
+	{ // 9 free spots, distances 100..900: k = 3, eligible 700, 800, 900 (indices 6, 7, 8)
+	  SpawnCand c[9];
+	  for( int i = 0; i < 9; i++ ) { c[i].free = true; c[i].nearestEnemy = 100.0f * (float)( i + 1 ); }
+	  const float rolls[] = { 0.0f, 0.5f, 0.999f, 0.34f };
+	  bool top = true;
+	  int seen[9] = {};
+	  for( float r : rolls ) { const int p = PickSpawn( c, 9, r, tele ); top = top && p >= 6 && p <= 8 && !tele; if( p >= 0 && p < 9 ) seen[p]++; }
+	  Check( top && seen[6] > 0 && seen[7] > 0 && seen[8] > 0, "FFA PickSpawn: 9 free spots: only the top third is chosen, over rolls 0, 0.5, 0.999 each of them" ); }
+	{ // a tie at the third place: both included
+	  SpawnCand c[4] = { { true, 500 }, { true, 400 }, { true, 400 }, { true, 100 } };	// k = 2: eligible 500 and both 400
+	  bool got[4] = {};
+	  const float rolls[] = { 0.0f, 0.4f, 0.7f, 0.99f };
+	  for( float r : rolls ) { const int p = PickSpawn( c, 4, r, tele ); if( p >= 0 ) got[p] = true; }
+	  Check( got[0] && got[1] && got[2] && !got[3], "FFA PickSpawn: ties with the k-th largest distance are all eligible" ); }
+	{ SpawnCand c[3] = { { false, 100 }, { true, 50 }, { false, 900 } };
+	  Check( PickSpawn( c, 3, 0.9f, tele ) == 1 && !tele, "FFA PickSpawn: an occupied spot is never taken while a free one exists" ); }
+	{ SpawnCand c[3] = { { false, 100 }, { false, 900 }, { false, 300 } };
+	  Check( PickSpawn( c, 3, 0.0f, tele ) == 1 && tele, "FFA PickSpawn: all occupied -> the farthest spot and a telefrag" ); }
+	{ SpawnCand c[5];
+	  for( int i = 0; i < 5; i++ ) { c[i].free = true; c[i].nearestEnemy = kNoEnemy; }
+	  bool all = true;
+	  for( int i = 0; i < 5; i++ ) all = all && PickSpawn( c, 5, ( (float)i + 0.5f ) / 5.0f, tele ) == i;
+	  Check( all, "FFA PickSpawn: no enemy at all (every distance equal): every free spot is reachable" ); }
+	{ const float nan = std::numeric_limits<float>::quiet_NaN();
+	  SpawnCand c[3] = { { true, nan }, { true, 200 }, { true, 100 } };
+	  Check( PickSpawn( c, 3, 0.0f, tele ) == 1, "FFA PickSpawn: a NaN distance ranks last" );
+	  Check( PickSpawn( c, 3, nan, tele ) == 1 && PickSpawn( c, 3, -1.0f, tele ) == 1 && PickSpawn( c, 3, 5.0f, tele ) == 1, "FFA PickSpawn: a NaN, negative or too large roll is clamped" ); }
+}
+
+void TestFfaModel( void )
+{
+	using namespace tf_ffa_rules;
+	Check( PickModel( 0, 0, false ) == Model::Terror && PickModel( 5, 0, false ) == Model::Terror && PickModel( 0, 3, false ) == Model::Terror, "FFA PickModel: sas not installed -> terror" );
+	Check( PickModel( 2, 1, true ) == Model::Sas && PickModel( 1, 0, true ) == Model::Sas, "FFA PickModel: fewer sas than terror -> sas" );
+	Check( PickModel( 0, 0, true ) == Model::Terror && PickModel( 3, 3, true ) == Model::Terror && PickModel( 1, 2, true ) == Model::Terror, "FFA PickModel: equal (or more sas) -> terror" );
+}
+
+void TestFfaMission( void )
+{
+	using tf_mission_result::Result;
+	using tf_mission_result::ResultForFfa;
+	Check( ResultForFfa( true, false ) == Result::Success && ResultForFfa( false, false ) == Result::Failed, "FFA ResultForFfa: the winner Success, everyone else Failed" );
+	Check( ResultForFfa( true, true ) == Result::None && ResultForFfa( false, true ) == Result::None, "FFA ResultForFfa: a draw shows no image" );
 }
 
 void TestBombSiteFilterList( void )
@@ -420,6 +565,14 @@ void TestModeSelfTest_f( void )
 	TestTdmTiming();
 	TestTdmDamageBlock();
 	TestTdmColours();
+	TestModeFfaSetting();	// P15y
+	TestModeFfaResolve();
+	TestFfaClamps();
+	TestFfaFragDelta();
+	TestFfaDecide();
+	TestFfaPickSpawn();
+	TestFfaModel();
+	TestFfaMission();
 	TestBombSiteFilterList();
 	TestTeamTables();
 	TestAutoAssign();
