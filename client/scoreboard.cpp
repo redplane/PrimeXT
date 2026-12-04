@@ -114,7 +114,7 @@ int CHudScoreboard :: Draw( float fTime )
 	int xpos = NAME_RANGE_MIN + xpos_rel;
 
 	if( !gHUD.m_Teamplay ) 
-		gHUD.DrawHudString( xpos, ypos, NAME_RANGE_MAX + xpos_rel, "Player", gHUD.m_color.r, gHUD.m_color.g, gHUD.m_color.b );
+		gHUD.DrawHudString( xpos, ypos, NAME_RANGE_MAX + xpos_rel, gHUD.m_tfMode == (int)tf_game_mode::Mode::FreeForAll ? "Free for all" : "Player", gHUD.m_color.r, gHUD.m_color.g, gHUD.m_color.b );
 	else
 		gHUD.DrawHudString( xpos, ypos, NAME_RANGE_MAX + xpos_rel, "Teams", gHUD.m_color.r, gHUD.m_color.g, gHUD.m_color.b );
 

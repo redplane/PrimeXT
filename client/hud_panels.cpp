@@ -310,7 +310,7 @@ AmmoLayout LayoutAmmo( const Metrics &m, const AmmoInput &in )
 }
 
 // ---- P15j: the round clock frame ----
-ClockLayout LayoutClock( const Metrics &m )
+ClockLayout LayoutClock( const Metrics &m, ClockAnchor a )
 {
 	ClockLayout L;
 	const int bh = BoxH( m.screenH ), M = Margin( m.screenH );
@@ -326,7 +326,7 @@ ClockLayout LayoutClock( const Metrics &m )
 	L.iconGap = MaxI( 1, RoundI( kClockIconGapAtRef * s ));
 	const int isz = MaxI( 4, RoundI( kClockIconOfH * (float)rowH ));
 	const int w = L.pad + isz + L.iconGap + textW + L.pad;
-	L.box = Rect{ ( m.screenW - w ) / 2, m.screenH - M - rowH, w, rowH };
+	L.box = Rect{ ( m.screenW - w ) / 2, a == ClockAnchor::Top ? M : m.screenH - M - rowH, w, rowH };
 	L.icon = Rect{ L.box.x + L.pad, L.box.y + ( rowH - isz ) / 2, isz, isz };
 	const int cd = MaxI( 2, RoundI( kCircleOfH * (float)rowH ));
 	L.circle = Rect{ L.box.x - MaxI( 1, RoundI( kCircleGapOfH * (float)rowH )) - cd, L.box.y + ( rowH - cd ) / 2, cd, cd };
@@ -362,9 +362,48 @@ TdmLayout LayoutTdm( const Metrics &m, const ClockLayout &clock, int limitLabelW
 	T.sfField = Rect{ T.sf.x + clock.pad + labelW + clock.iconGap, fy, cells, clock.digitH };
 	T.rebelField = Rect{ T.rebel.x + clock.pad + labelW + clock.iconGap, fy, cells, clock.digitH };
 	const int lw = limitLabelW > 0 ? limitLabelW : 0;
-	T.limitLabel = Rect{ c.x + ( c.w - lw ) / 2, c.y - clock.pad / 2 - labelH, lw, labelH };
-	( void )m;
+	const bool upperHalf = c.y + c.h / 2 < m.screenH / 2;	// P15y: the top clock puts the label below the frame, toward the screen centre
+	T.limitLabel = Rect{ c.x + ( c.w - lw ) / 2, upperHalf ? c.y + c.h + clock.pad : c.y - clock.pad / 2 - labelH, lw, labelH };
 	return T;
+}
+
+static Rect UnionOf( const Rect &a, const Rect &b )
+{
+	if( a.w <= 0 || a.h <= 0 ) return b;
+	if( b.w <= 0 || b.h <= 0 ) return a;
+	const int x0 = MinI( a.x, b.x ), y0 = MinI( a.y, b.y );
+	const int x1 = MaxI( a.x + a.w, b.x + b.w ), y1 = MaxI( a.y + a.h, b.y + b.h );
+	return Rect{ x0, y0, x1 - x0, y1 - y0 };
+}
+
+Rect MatchHudBounds( const Metrics &m, ClockAnchor a, int limitLabelW )
+{
+	const ClockLayout c = LayoutClock( m, a );
+	const TdmLayout t = LayoutTdm( m, c, limitLabelW );
+	Rect r = UnionOf( c.box, t.sf );
+	r = UnionOf( r, t.rebel );
+	if( limitLabelW > 0 )
+		r = UnionOf( r, t.limitLabel );
+	return r;
+}
+
+Rect TopRightReserve( const Metrics &m )
+{
+	const int w = RoundI( 0.30f * (float)m.screenW );
+	return Rect{ m.screenW - w, 0, w, 32 + 4 * 20 + 4 };
+}
+
+int DeathNoticeTop( const Metrics &m, const Rect &matchHud )
+{
+	constexpr int kHlTop = 32;
+	if( matchHud.w <= 0 || matchHud.h <= 0 )
+		return kHlTop;
+	const Rect r = TopRightReserve( m );
+	const bool meets = matchHud.x < r.x + r.w && matchHud.x + matchHud.w > r.x && matchHud.y < r.y + r.h && matchHud.y + matchHud.h > r.y;
+	if( !meets )
+		return kHlTop;
+	const int below = matchHud.y + matchHud.h + Margin( m.screenH );
+	return below > kHlTop ? below : kHlTop;
 }
 
 // ---- neighbours ----

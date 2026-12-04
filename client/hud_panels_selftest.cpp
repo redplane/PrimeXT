@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "hud_panels.h"
 #include "hud_glyph_bake.h"
+#include "minimap_markers.h"
 #include "ammohistory.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapon_context.h"
@@ -866,6 +867,86 @@ static void TestTdmLayout( void )
 	Check( fields, "tdm: the label and the 3 digit cells fit inside each score frame, label left of the digits" );
 }
 
+// P15y: the match HUD at the top centre (team deathmatch and free-for-all)
+static void TestMatchHudTop( void )
+{
+	static const int res[8][2] = { { 640, 480 }, { 800, 600 }, { 1024, 768 }, { 1280, 1024 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 } };
+	bool topRow = true, centred = true, sameSize = true, frames = true, mirror = true, inside = true, label = true, radar = true, notices = true;
+	for( int i = 0; i < 8; i++ )
+	{
+		const int W = res[i][0], H = res[i][1];
+		const Metrics m = MAt( W, H );
+		const ClockLayout top = LayoutClock( m, ClockAnchor::Top ), bot = LayoutClock( m, ClockAnchor::Bottom );
+		const int lw = TextWidth( "FIRST TO 150", LabelScale( top.digitH ));
+		const TdmLayout t = LayoutTdm( m, top, lw );
+		topRow = topRow && top.box.y == Margin( H );
+		centred = centred && ( ( 2 * top.box.x + top.box.w ) - W >= -2 ) && ( ( 2 * top.box.x + top.box.w ) - W <= 2 ) && top.box.x == bot.box.x;
+		sameSize = sameSize && top.box.w == bot.box.w && top.box.h == bot.box.h && top.digitH == bot.digitH && top.pad == bot.pad && top.icon.w == bot.icon.w;
+		frames = frames && t.sf.y == top.box.y && t.rebel.y == top.box.y && t.sf.h == top.box.h && !Overlap( t.sf, top.box ) && !Overlap( t.rebel, top.box ) && !Overlap( t.sf, t.rebel );
+		const int dl = ( top.box.x - ( t.sf.x + t.sf.w )) - ( t.rebel.x - ( top.box.x + top.box.w ));
+		mirror = mirror && dl >= -1 && dl <= 1 && ( t.sf.x + t.rebel.x + t.rebel.w ) >= W - 2 && ( t.sf.x + t.rebel.x + t.rebel.w ) <= W + 2;
+		const Rect screen = { 0, 0, W, H };
+		inside = inside && In( t.sf, screen ) && In( t.rebel, screen ) && In( top.box, screen );
+		label = label && t.limitLabel.y >= top.box.y + top.box.h && In( t.limitLabel, screen ) && !Overlap( t.limitLabel, top.box ) && !Overlap( t.limitLabel, t.sf ) && !Overlap( t.limitLabel, t.rebel );
+		const Rect hud = MatchHudBounds( m, ClockAnchor::Top, lw );
+		const MinimapMath::RadarLayout rl = MinimapMath::Layout( MinimapMath::Diameter( 0.0f, H ), MinimapMath::BorderWidth( H ));
+		const int radarRight = (int)ceilf( rl.cx + rl.ringOuter ), radarBottom = (int)ceilf( rl.cy + rl.ringOuter );
+		const bool vertical = hud.y < radarBottom;	// the radar is top left: only a HUD row that starts above its bottom can meet it
+		radar = radar && ( !vertical || hud.x >= radarRight + Margin( H ));
+		const Rect reserve = TopRightReserve( m );
+		notices = notices && ( !Overlap( hud, reserve ) || DeathNoticeTop( m, hud ) >= hud.y + hud.h + Margin( H ));
+		if( !( !vertical || hud.x >= radarRight + Margin( H )))
+			gEngfuncs.Con_Printf( "NOTE matchhud %dx%d: hud x=%d radar right=%d margin=%d\n", W, H, hud.x, radarRight, Margin( H ));
+	}
+	Check( topRow, "match hud top: the clock frame starts at y == Margin( H ) (640x480 to 3840x2160)" );
+	Check( centred, "match hud top: the clock frame is centred (within 1 px) and has the bottom clock's x" );
+	Check( sameSize, "match hud top: the same size, digits and padding as the bottom clock" );
+	Check( frames, "match hud top: both score frames are on the clock frame's row, one size, without overlap" );
+	Check( mirror, "match hud top: the score frames are mirror images about the screen centre" );
+	Check( inside, "match hud top: the clock and score frames lie inside the screen" );
+	Check( label, "match hud top: the limit label is below the clock frame, inside the screen, overlapping no frame" );
+	Check( radar, "match hud top: the match HUD clears the default radar square by at least Margin( H )" );
+	Check( notices, "match hud top: the death notices clear the match HUD (32, or below it by Margin( H ) when the HUD meets the reserved corner)" );
+}
+
+// P15y: the bottom clock (bomb defuse) is what it always was
+static void TestClockAnchorBottom( void )
+{
+	bool same = true, atBottom = true;
+	for( int i = 0; i < kResN; i++ )
+	{
+		const Metrics m = MAt( kRes[i].w, kRes[i].h );
+		const ClockLayout a = LayoutClock( m ), b = LayoutClock( m, ClockAnchor::Bottom );
+		same = same && a.box.x == b.box.x && a.box.y == b.box.y && a.box.w == b.box.w && a.box.h == b.box.h && a.circle.x == b.circle.x && a.circle.y == b.circle.y && a.icon.x == b.icon.x && a.icon.y == b.icon.y;
+		for( int k = 0; k < kClockChars; k++ )
+			same = same && a.cell[k].x == b.cell[k].x && a.cell[k].y == b.cell[k].y;
+		atBottom = atBottom && a.box.y + a.box.h == kRes[i].h - Margin( kRes[i].h );
+	}
+	Check( same, "clock anchor: LayoutClock( m ) equals LayoutClock( m, Bottom ) in every field checked, at every resolution" );
+	Check( atBottom, "clock anchor: the bottom clock ends Margin( H ) above the screen bottom (bomb defuse unchanged)" );
+	const Metrics m = MAt( 1600, 900 );
+	const ClockLayout c = LayoutClock( m );
+	const TdmLayout t = LayoutTdm( m, c, 100 );
+	Check( t.limitLabel.y + t.limitLabel.h <= c.box.y, "clock anchor: on the bottom clock the limit label is still above the frame" );
+}
+
+static void TestDeathNoticeTop( void )
+{
+	const Metrics m = MAt( 1600, 900 );
+	const Rect reserve = TopRightReserve( m );
+	Check( reserve.x + reserve.w == 1600 && reserve.y == 0 && reserve.w == 480 && reserve.h == 116, "death notices: the reserved corner is the right 30 % of the screen, 116 px high" );
+	const Rect clear = { 600, 14, 400, 60 };
+	Check( DeathNoticeTop( m, clear ) == 32, "death notices: a match HUD clear of the corner leaves them at 32" );
+	const Rect meets = { 1200, 14, 400, 70 };
+	Check( DeathNoticeTop( m, meets ) == 14 + 70 + Margin( 900 ), "death notices: a match HUD meeting the corner pushes them below it by Margin( H )" );
+	const Rect none = { 0, 0, 0, 0 };
+	Check( DeathNoticeTop( m, none ) == 32 && DeathNoticeTop( m, Rect{ 1200, 14, 0, 70 } ) == 32 && DeathNoticeTop( m, Rect{ 1200, 14, 400, 0 } ) == 32, "death notices: an empty match HUD rect leaves them at 32" );
+	const Rect tiny = { 1500, 0, 90, 10 };
+	Check( DeathNoticeTop( m, tiny ) == 32, "death notices: the push never goes above 32" );
+	const Rect edge = { 1000, 14, 120, 40 };
+	Check( DeathNoticeTop( m, edge ) == 32, "death notices: a match HUD that ends exactly at the corner's left edge does not meet it" );
+}
+
 void TF_HudPanelsSelfTest( int &passed, int &failed )
 {
 	s_passed = s_failed = 0;
@@ -889,6 +970,9 @@ void TF_HudPanelsSelfTest( int &passed, int &failed )
 	TestWeaponSlotTableAK47();	// P14v
 	TestWeaponSlotTableMac10();	// P14w
 	TestTdmLayout();	// P15s
+	TestMatchHudTop();	// P15y
+	TestClockAnchorBottom();
+	TestDeathNoticeTop();
 	passed += s_passed;
 	failed += s_failed;
 }
