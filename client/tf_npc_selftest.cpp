@@ -88,12 +88,12 @@ void TestNpcTypes( void )
 void TestNpcSpeeds( void )
 {
 	const float nan = std::numeric_limits<float>::quiet_NaN();
-	Check( Near( RunSpeed( 0.0f ), 225.0f ) && Near( WalkSpeed( 0.0f ), 120.0f ), "TestNpcSpeeds: penalty 0 -> run 225, walk 120" );
-	Check( Near( RunSpeed( 40.0f ), 185.0f ) && Near( WalkSpeed( 40.0f ), 120.0f ), "TestNpcSpeeds: the AWP penalty 40 -> run 185, walk 120" );
-	Check( Near( RunSpeed( 200.0f ), 120.0f ) && Near( WalkSpeed( 200.0f ), 120.0f ), "TestNpcSpeeds: penalty 200 -> the floor 120 for both" );
-	Check( Near( RunSpeed( nan ), 225.0f ) && Near( WalkSpeed( nan ), 120.0f ) && Near( RunSpeed( -5.0f ), 225.0f ), "TestNpcSpeeds: NaN and negative penalty -> run 225, walk 120" );
+	Check( Near( RunSpeed( 0.0f ), 118.0f ) && Near( WalkSpeed( 0.0f ), 55.0f ), "TestNpcSpeeds: penalty 0 -> run 118, walk 55 (real speeds)" );
+	Check( Near( RunSpeed( 20.0f ), 98.0f ) && Near( WalkSpeed( 20.0f ), 55.0f ), "TestNpcSpeeds: penalty 20 -> run 98, walk 55" );
+	Check( Near( RunSpeed( 200.0f ), 55.0f ) && Near( WalkSpeed( 200.0f ), 55.0f ), "TestNpcSpeeds: penalty 200 -> the floor 55 for both" );
+	Check( Near( RunSpeed( nan ), 118.0f ) && Near( WalkSpeed( nan ), 55.0f ) && Near( RunSpeed( -5.0f ), 118.0f ), "TestNpcSpeeds: NaN and negative penalty -> run 118, walk 55" );
 	const tf_weapon_registry::WeaponEntry *awp = tf_weapon_registry::FindByCode( "awp" );
-	Check( awp && Near( RunSpeed( tf_speed::PenaltyFromWeight( awp->weightKg )), 185.0f ), "TestNpcSpeeds: the registry weight of the AWP gives run 185" );
+	Check( awp && Near( RunSpeed( tf_speed::PenaltyFromWeight( awp->weightKg )), 97.022f, 0.001f ), "TestNpcSpeeds: the registry weight of the AWP gives run 97.0" );
 	bool walkOk = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
@@ -101,7 +101,7 @@ void TestNpcSpeeds( void )
 		const float walk = WalkSpeed( tf_speed::PenaltyFromWeight( tf_weapon_registry::At( i ).weightKg ));
 		if( !( walk <= run && walk <= kWalkKeySpeed && walk >= tf_speed::kMinMaxSpeed )) walkOk = false;
 	}
-	Check( walkOk, "TestNpcSpeeds: for every registry weapon walk <= min( 120, run ) and >= the floor" );
+	Check( walkOk, "TestNpcSpeeds: for every registry weapon walk <= min( 55, run ) and >= the floor" );
 	Check( Near( ClampChance( -5.0f ), 0.0f ) && Near( ClampChance( 150.0f ), 100.0f ) && Near( ClampChance( nan ), 50.0f ) && Near( ClampChance( 0.0f ), 0.0f )
 		&& Near( ClampChance( 100.0f ), 100.0f ) && Near( ClampChance( 37.5f ), 37.5f ), "TestNpcSpeeds: ClampChance" );
 }
@@ -921,7 +921,7 @@ void TestNpcPlayerTypes( void )
 	const tf_nav::AbilityMask want = tf_nav::kAbilityWalk | tf_nav::kAbilityRun | tf_nav::kAbilityCrouchMove | tf_nav::kAbilityJump | tf_nav::kAbilitySwim | tf_nav::kAbilityDrop;
 	Check( z && z->abilities == 0x5F && z->abilities == want && ( z->abilities & tf_nav::kAbilityLadder ) == 0, "TestNpcPlayerTypes: abilities 0x5F: walk run crouch jump swim drop, no ladder" );
 	Check( z && z->maxHealth == 100.0f && z->defaultTeam == tf_team::kZombie && z->defaultTeam == 13 && z->defaultMission == tf_npc_mission::kHunt, "TestNpcPlayerTypes: health 100, team 13 (tf_team::kZombie), mission hunt" );
-	Check( z && z->runSpeed == 250.0f && z->walkSpeed == 120.0f && z->faction == tf_npc_team::kFactionZombie && !z->holdsWeapon, "TestNpcPlayerTypes: run 250, walk 120, zombie faction, no weapon" );
+	Check( z && z->runSpeed == tf_speed::kBaseMaxSpeed && z->walkSpeed == tf_speed::kMinMaxSpeed && z->runSpeed == 118.0f && z->walkSpeed == 55.0f && z->faction == tf_npc_team::kFactionZombie && !z->holdsWeapon, "TestNpcPlayerTypes: run 118, walk 55 (the player speeds), zombie faction, no weapon" );
 	Check( FindByCode( nullptr ) == nullptr && FindByCode( "" ) == nullptr && FindByCode( "nobody" ) == nullptr && FindByClassname( "npc_blackops" ) == nullptr && FindByClassname( nullptr ) == nullptr, "TestNpcPlayerTypes: unknown, empty and null -> nullptr" );
 	const PlayerNpcType *dev = FindByCode( "devplayer" );
 	Check( dev && dev->holdsWeapon && dev->faction == tf_npc_team::kFactionNone && Count() == 2, "TestNpcPlayerTypes: the test-build devplayer row holds weapons" );

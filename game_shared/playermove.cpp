@@ -27,6 +27,7 @@
 #include "com_model.h"
 #include "stringlib.h"
 #include "tf_eye_height.h"
+#include "weapons/tf_speed.h"
 
 // g-cont. Damn! stupid valve coders!!!
 #ifdef CLIENT_DLL
@@ -53,7 +54,7 @@ playermove_t *pmove = NULL;
 #define VEC_DUCK_HULL_MIN	-18
 #define VEC_DUCK_HULL_MAX	18
 #define PM_DEAD_VIEWHEIGHT	-8
-#define MAX_CLIMB_SPEED	200
+#define MAX_CLIMB_SPEED	( 200.0f * tf_speed::kRealScale )	// 105 u/s: the ladder is never faster than the real run (2026-12-05; was 200)
 #define STUCK_MOVEUP 1
 #define STUCK_MOVEDOWN -1
 #define VEC_HULL_MIN		-36
@@ -193,7 +194,7 @@ void PM_PlayStepSound(int step, float fvol)
 	Vector hvel = pmove->velocity;
 	hvel.z = 0.0f;
 
-	if (pmove->multiplayer && (!g_onladder && hvel.Length() <= 220.0f))
+	if (pmove->multiplayer && (!g_onladder && hvel.Length() <= tf_speed::kRunThreshold))	// 2026-12-05: running is heard, walking is silent (was 220, above every armed run speed)
 		return;
 
 	// irand - 0,1 for right foot, 2,3 for left foot
@@ -348,14 +349,14 @@ void PM_UpdateStepSound( void )
 	// UNDONE: need defined numbers for run, walk, crouch, crouch run velocities!!!!	
 	if ( ( pmove->flags & FL_DUCKING) || fLadder )
 	{
-		velwalk = 60;		// These constants should be based on cl_movespeedkey * cl_forwardspeed somehow
-		velrun = 80;		// UNDONE: Move walking to server
+		velwalk = 60.0f * tf_speed::kRealScale;		// 2026-12-05: the P14c crouch thresholds scaled to the real speeds (31 / 42; crouch run 39, crouch walk 18)
+		velrun = 80.0f * tf_speed::kRealScale;
 		flduck = 100;
 	}
 	else
 	{
-		velwalk = 120;
-		velrun = 180;		// P14c: below the slowest unscoped run speed (185, the AWP) and above the walk key (120); was 210 for the old base speed 250
+		velwalk = 50;		// 2026-12-05: below the walk key (55), so walking makes quiet steps
+		velrun = tf_speed::kRunThreshold;		// 60: above the walk (55), below the slowest run (65.6, the scoped AWP); was 180 for the base 225
 		flduck = 0;
 	}
 
@@ -392,7 +393,7 @@ void PM_UpdateStepSound( void )
 		{
 			step = STEP_SLOSH;
 			fvol = fWalking ? 0.2 : 0.5;
-			pmove->flTimeStepSound = fWalking ? 400 : 300;		
+			pmove->flTimeStepSound = fWalking ? 550 : 350;	// 2026-12-05: a real cadence (walk ~1.8, run ~2.9 steps/s); was 400 / 300		
 		}
 		else
 		{
@@ -400,7 +401,7 @@ void PM_UpdateStepSound( void )
 			// get material type
 			step = STEP_MATERIAL;
 			fvol = fWalking ? 0.2 : 0.5;
-			pmove->flTimeStepSound = fWalking ? 400 : 300;
+			pmove->flTimeStepSound = fWalking ? 550 : 350;	// 2026-12-05: a real cadence (walk ~1.8, run ~2.9 steps/s); was 400 / 300
 		}
 		
 		pmove->flTimeStepSound += flduck; // slower step time if ducking

@@ -313,6 +313,9 @@ public:
 	float m_flTfReloadPoseEnd;		// P13g: the third-person reload pose is held until this time (0 = none); not saved
 	float m_flTfReloadPoseStart, m_flTfReloadSeqSeconds;
 	int m_iTfReloadWeapon;
+#ifdef TF_DEV_TESTS
+	float m_flTfSpeedLogAt = 0.0f;	// real speeds (test build): the next TFSPEEDLOG line (tf_dev_speed_log)
+#endif
 	tf_player_anim::Gait m_tfLastGait;	// P13i: the gait of the previous SetAnimation (walk / run hysteresis); Idle (0) after a spawn; not saved
 	float m_flTfSnapUntil;		// P13h: EF_NOINTERP is kept on until this time (a clients snapshot rate is below the server frame rate, a one-frame flag is missed)
 	void TF_NetSnapFrame( void );

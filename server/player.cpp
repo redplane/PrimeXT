@@ -2552,7 +2552,7 @@ void CBasePlayer::PostThink()
 // do weapon stuff
 	ItemPostFrame();
 
-	// P11p: the top speed is the base 250 minus the held weapon's penalty, held at the walking floor
+	// P11p: the top speed is the base (tf_speed::kBaseMaxSpeed, 118 since 2026-12-05) minus the held weapon's penalty, held at the walking floor
 	{
 		float penalty = 0.0f;
 		int weaponId = 0;
@@ -2573,6 +2573,16 @@ void CBasePlayer::PostThink()
 			else
 				ALERT( at_aiconsole, "TFSPEED max=%g penalty=%g weapon=%d\n", maxspeed, penalty, weaponId );
 		}
+#ifdef TF_DEV_TESTS
+		// real speeds (2026-12-05): the measured 2D speed, to check the top speed in game (m/s and km/h at 1 u = 1 inch)
+		if ( tf_dev_speed_log.value != 0.0f && ( gpGlobals->time >= m_flTfSpeedLogAt || gpGlobals->time < m_flTfSpeedLogAt - 1.0f ))
+		{
+			m_flTfSpeedLogAt = gpGlobals->time + 0.5f;
+			const float v2 = pev->velocity.Length2D();
+			ALERT( at_console, "TFSPEEDLOG v=%.1f u/s (%.2f m/s, %.1f km/h) max=%g weapon=%d duck=%d ground=%d\n", v2, v2 * 0.0254f, v2 * 0.0254f * 3.6f, pev->maxspeed, weaponId,
+				( pev->flags & FL_DUCKING ) ? 1 : 0, ( pev->flags & FL_ONGROUND ) ? 1 : 0 );
+		}
+#endif
 	}
 
 // check to see if player landed hard enough to make a sound

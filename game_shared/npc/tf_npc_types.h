@@ -48,7 +48,7 @@ const NpcType &TypeAt( int index );
 // SubmachineGun -> Smg; SniperRifle, MarksmanRifle -> Sniper; every other class -> Smg
 WeaponPose PoseFor( tf_weapon_registry::WeaponClass c );
 
-constexpr float kWalkKeySpeed = 120.0f;				// cl_forwardspeed 400 x cl_movespeedkey 0.3 (P11p)
+constexpr float kWalkKeySpeed = tf_speed::kMinMaxSpeed;	// 55: cl_forwardspeed 400 x cl_movespeedkey 0.1375 (real walk 1.4 m/s, 2026-12-05; was 120)
 float RunSpeed( float weaponSpeedPenalty );			// tf_speed::SpeedFromPenalty( penalty )
 float WalkSpeed( float weaponSpeedPenalty );			// min( kWalkKeySpeed, RunSpeed( penalty ))
 float ClampChance( float percent );				// [0, 100]; NaN -> 50

@@ -43,7 +43,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define AWP_SETTLE_HOLD		AWP_CYCLE_TIME	// P12g A3: settle stays 0 for the bolt cycle
 #define AWP_SETTLE_TIME		1.0f	// P12g A3: then 0 -> 1 over 1.0 s (fully settled 2.45 s after the shot)
 #define AWP_STILL_SPEED		10.0f	// P12g A4: "still" up to 10 u/s (P11o scope blur and CS AWP threshold)
-#define AWP_MOVE_SPEED		150.0f	// P12g A2/A4: moving value at the zoomed top speed (P11p)
+#define AWP_MOVE_SPEED		80.0f	/* real speeds (2026-12-05): 150 x 118 / 225 = 78.7, rounded so the 10 -> 80 span is exactly half the old 10 -> 150 */	// P12g A2/A4: moving value at the zoomed top speed (P11p)
 #define AWP_UNSCOPED_ADD	0.08f	// [RGD] wpn_awp.cpp:133-137, P12g A5: unscoped = scoped + 0.08
 #define AWP_DISTANCE			8192.0f	// [RGD] wpn_awp.cpp FireBullets3 distance
 #define AWP_SHELL_DELAY			0.55f	// [RGD] wpn_awp.cpp:161 m_flEjectBrass = time + 0.55

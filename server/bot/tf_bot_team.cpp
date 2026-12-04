@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_goals.h"
 #include "bot/tf_bot_mission.h"
 #include "nav/tf_nav_world.h"
+#include "weapons/tf_speed.h"
 
 namespace
 {
@@ -290,7 +291,7 @@ void tf_bot_team::Update( void )
 		for( int i = 0; i < ns; i++ )
 		{
 			dist[i] = PathDist( sf[i]->pev->origin, bn );
-			g.travel[sf[i]->entindex()] = dist[i] >= 0.0f ? dist[i] / 250.0f : 999.0f;
+			g.travel[sf[i]->entindex()] = dist[i] >= 0.0f ? dist[i] / tf_speed::kBaseMaxSpeed : 999.0f;
 		}
 		// the nearest is the first defuser; he keeps it while he lives unless another is nearer by 25 % (no flip-flop between two bots at equal distance)
 		int best = -1, keep = -1;

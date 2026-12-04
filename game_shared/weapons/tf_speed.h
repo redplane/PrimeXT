@@ -13,18 +13,27 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_speed
 {
-// the base speed: 250 (human, 2026-11-29; [RGD] weapons.h KNIFE/USP/DEAGLE_MAX_SPEED), 225 since P14c (human, 2026-12-01: "the player moves a bit fast")
-constexpr float kBaseMaxSpeed = 225.0f;
-// the walking floor (human, 2026-11-29): cl_forwardspeed 400 x cl_movespeedkey 0.3
-constexpr float kMinMaxSpeed = 120.0f;
+// Real-life speeds (human, 2026-12-05: "use the speed of a normal man normally runs"). The world scale is 1 u = 1 inch (39.37 u/m, METERS_PER_INCH):
+// a normal run is about 3.0 m/s (11 km/h) = 118 u/s, a normal walk about 1.4 m/s (5 km/h) = 55 u/s.
+// History: 250 (human, 2026-11-29; [RGD] weapons.h KNIFE/USP/DEAGLE_MAX_SPEED), 225 (P14c, 2026-12-01), 118 since 2026-12-05.
+constexpr float kBaseMaxSpeed = 118.0f;
+// the walking floor and the walk key: cl_forwardspeed 400 x cl_movespeedkey 0.1375 = 55 (1.4 m/s)
+constexpr float kMinMaxSpeed = 55.0f;
+// every speed tuned for the P14c base 225 (penalties, the sniper move blends, ladder) is scaled by kBaseMaxSpeed / 225,
+// so a weapon or a threshold keeps the same share of the top speed it had
+constexpr float kP14cBaseMaxSpeed = 225.0f;
+constexpr float kRealScale = kBaseMaxSpeed / kP14cBaseMaxSpeed;	// 0.5244
 
-// P14c (human, 2026-12-01): a weapon's speed penalty comes from its weight. Calibrated on the AWP: its unscoped penalty (40, as before)
-// at its weight (7.0 kg) gives the penalty per kilogram; every other weapon's penalty is its weight times that.
-constexpr float kAwpCalibrationPenalty = 40.0f;
+// P14c (human, 2026-12-01): a weapon's speed penalty comes from its weight. Calibrated on the AWP: its unscoped penalty (40 at the base 225,
+// scaled to the real base: 20.98) at its weight (7.0 kg) gives the penalty per kilogram; every other weapon's penalty is its weight times that.
+constexpr float kAwpCalibrationPenalty = 40.0f * kRealScale;
 constexpr float kAwpCalibrationWeightKg = 7.0f;
-constexpr float kPenaltyPerKg = kAwpCalibrationPenalty / kAwpCalibrationWeightKg;	// 5.714 u/s per kg
-// the extra penalty a scoped (zoomed) sniper rifle adds on top of its weight penalty (the old 100 minus the old 40)
-constexpr float kScopeZoomExtraPenalty = 60.0f;
+constexpr float kPenaltyPerKg = kAwpCalibrationPenalty / kAwpCalibrationWeightKg;	// 2.997 u/s per kg (5.714 at the base 225)
+// the extra penalty a scoped (zoomed) sniper rifle adds on top of its weight penalty (60 at the base 225, scaled: 31.47)
+constexpr float kScopeZoomExtraPenalty = 60.0f * kRealScale;
+// splits the walk (55) from the slowest run (the scoped AWP, 65.6): footsteps are loud above it (and only above it in multiplayer),
+// and the legs play the run gait above it
+constexpr float kRunThreshold = 60.0f;
 // weight (kg) -> penalty (u/s); a NaN, zero or negative weight gives 0
 float PenaltyFromWeight( float kg );
 
@@ -43,4 +52,5 @@ constexpr float kFrozenReadLimit = 1.5f;
 bool IsFrozenSpeed( float serverMaxSpeed );	// 0 < v <= kFrozenReadLimit
 
 static_assert( kMinMaxSpeed > 0.0f && kMinMaxSpeed < kBaseMaxSpeed, "the floor is a real, slower speed" );
+static_assert( kRunThreshold > kMinMaxSpeed && kRunThreshold < kBaseMaxSpeed - kAwpCalibrationPenalty - kScopeZoomExtraPenalty, "walk < run threshold < slowest run" );
 }

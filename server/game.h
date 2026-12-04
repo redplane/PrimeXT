@@ -27,6 +27,7 @@ extern cvar_t	timelimit;
 extern cvar_t	falldamage;
 extern cvar_t	weaponstay;
 #ifdef TF_DEV_TESTS
+extern cvar_t	tf_dev_speed_log;	// real speeds (test build): 1 = TFSPEEDLOG lines with the measured 2D speed
 extern cvar_t	tf_dev_rof_force;	// P15x (test build): non-zero = the RPM every new pick gets (clamped into the weapon range), 0 = random
 extern cvar_t	tf_dev_model_pad;	// P13n: number of placeholder models precached before the weapons (smoke only)
 #endif

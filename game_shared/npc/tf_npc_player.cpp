@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_npc_player.h"
 #include "tf_npc_mission.h"
 #include "weapons/tf_player_anim.h"
+#include "weapons/tf_speed.h"
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -26,10 +27,10 @@ using namespace tf_nav;
 constexpr AbilityMask kZombieAbilities = kAbilityWalk | kAbilityRun | kAbilityCrouchMove | kAbilityJump | kAbilitySwim | kAbilityDrop;	// 0x5F: no ladder
 
 const PlayerNpcType kTypes[] = {
-	{ "zombie", "npc_zombie", "models/npc/zombie/zombie.mdl", kZombieAbilities, 100.0f, tf_team::kZombie, tf_npc_mission::kHunt, 250.0f, 120.0f, tf_npc_team::kFactionZombie, false },
+	{ "zombie", "npc_zombie", "models/npc/zombie/zombie.mdl", kZombieAbilities, 100.0f, tf_team::kZombie, tf_npc_mission::kHunt, tf_speed::kBaseMaxSpeed, tf_speed::kMinMaxSpeed, tf_npc_team::kFactionZombie, false },
 #ifdef TF_DEV_TESTS
 	// the test build only: a player-model NPC that holds a weapon and plays aim / shoot / reload on command (never fights)
-	{ "devplayer", "npc_dev_player", "models/npc/zombie/zombie.mdl", kZombieAbilities, 100.0f, tf_team::kNone, tf_npc_mission::kIdle, 250.0f, 120.0f, tf_npc_team::kFactionNone, true },
+	{ "devplayer", "npc_dev_player", "models/npc/zombie/zombie.mdl", kZombieAbilities, 100.0f, tf_team::kNone, tf_npc_mission::kIdle, tf_speed::kBaseMaxSpeed, tf_speed::kMinMaxSpeed, tf_npc_team::kFactionNone, true },
 #endif
 };
 constexpr int kCount = (int)( sizeof( kTypes ) / sizeof( kTypes[0] ));
