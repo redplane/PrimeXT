@@ -37,8 +37,7 @@ void CAK47FireEvent::Execute()
 	Vector right = -cameraMatrix.GetRight();
 	Vector forward = cameraMatrix.GetForward();
 	Vector shellVelocity = GetVelocity() + right * gEngfuncs.pfnRandomFloat(50, 70) + up * gEngfuncs.pfnRandomFloat(100, 150) + forward * 25.0f;
-	// the rifle offsets of the FAMAS, the AUG and the AR-10 (up -8, forward 4, right 6): the view model is always mirrored (P11g)
-	Vector shellOrigin = GetOrigin() + up * -8.0f + forward * 4.0f + right * 6.0f;
+	Vector shellOrigin = GetOrigin() + up * AK47_SHELL_UP + forward * AK47_SHELL_FORWARD + right * AK47_SHELL_RIGHT;	// P15u: the offsets are in ak47.h (the right-handed model)
 
 	EjectShell(shellOrigin, GetAngles(), shellVelocity, TF_AMMO_SHELL( AK47_AMMO ), TE_BOUNCE_SHELL);	// P11h: skipped when the weapon ejects no shells
 	if (AK47_TRACER)

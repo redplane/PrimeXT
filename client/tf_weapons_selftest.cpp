@@ -1903,26 +1903,26 @@ static void TestAK47( void )
 	using namespace tf_ballistics;
 	Check( WEAPON_AK47 == 28 && AK47_MAX_CLIP == 30 && AK47_DEFAULT_GIVE == 30 && AK47_DEFAULT_CARRY == 90 && AK47_WEIGHT == 25 && AK47_DAMAGE == 36, "AK-47 constants: id 28, clip 30, give 30, carry 90, weight 25, damage 36" );
 	Check( Near( AK47_CYCLE_TIME, 0.0955f ) && Near( AK47_RELOAD_TIME, 2.45f ) && Near( AK47_DEPLOY_DELAY, 0.75f ) && Near( AK47_DRY_DELAY, 0.2f ) && Near( AK47_WEIGHT_KG, 4.3f )
-		&& AK47_CHAMBER && AK47_EJECTS_SHELLS && AK47_TRACER && Near( AK47_DISTANCE, 8192.0f ) && Near( AK47_RANGE_MODIFIER, 0.98f ) && Near( AK47_IDLE_AFTER_SHOT, 1.9f ) && Near( AK47_IDLE_TIME, 20.0f ),
+		&& AK47_CHAMBER && AK47_EJECTS_SHELLS && AK47_TRACER && Near( AK47_DISTANCE, 8192.0f ) && Near( AK47_RANGE_MODIFIER, 0.98f ),
 		"AK-47 constants: cycle 0.0955, reload 2.45, deploy 0.75, dry 0.2, 4.3 kg, chamber (30 + 1), ejects shells, tracer, 36 / 0.98 / 8192" );
 	Check( Near( AK47_MIN_ACCURACY, 70.0f ) && Near( AK47_ACCURACY_DROP, 2.0f ) && Near( AK47_ACCURACY_STABLE_TIME, 1.5f ), "AK-47 sustained-fire constants (human Q8): min 70, drop 2, stable 1.5 s" );
-	Check( AK47_IDLE1 == 0 && AK47_RELOAD == 1 && AK47_DRAW == 2 && AK47_SHOOT1 == 3 && AK47_SHOOT2 == 4 && AK47_SHOOT3 == 5 && AK47_LAST_SHOT_ANIM == -1, "AK-47 sequence enum: idle1 0, reload 1, draw 2, shoot1-3 3-5 (the model order), no last-shot sequence" );
-	Check( Near( AK47_SHOOT_ANIM_TIME, 16.0f / 20.0f ), "AK-47 fallback shoot animation 0.8 s (17 frames at 20 fps)" );
-	Check( !strcmp( TF_WEAPON_MODEL( AK47_CODE, "v" ), "models/weapons/ak47/v_ak47.mdl" ) && !strcmp( AK47_P_MODEL, "models/weapons/ak47/p_ak47.mdl" )
-		&& !strcmp( TF_WEAPON_FIRE_SOUND( AK47_CODE ), "weapons/ak47/ak47.wav" ) && !strcmp( TF_WEAPON_SOUND( AK47_CODE, "dryfire" ), "weapons/ak47/dryfire_ak47.wav" )
-		&& !strcmp( TF_AMMO_SHELL( AK47_AMMO ), "models/ammo/762x39/shell_762x39.mdl" ) && !strcmp( TF_WEAPON_SPRITE( AK47_CODE, "select-active" ), "weapons/ak47/select-active_ak47" ),
-		"AK-47 asset names follow the CLAUDE.md convention (v_ and p_ only, no w_)" );
+	Check( AK47_NAMED_ANIMS && AK47_LAST_SHOT_ANIM == -1, "P15u: the AK-47 runs on the named 11-animation set (animations found by name, the registry names no last-shot index)" );
+	Check( Near( AK47_SHOOT_ANIM_TIME, 15.0f / 30.0f ) && Near( AK47_SHOOT_EMPTY_ANIM_TIME, 15.0f / 30.0f ), "AK-47 fallback shoot and shoot_empty 0.5 s (16 frames at 30 fps, the human's model)" );
+	Check( !strcmp( TF_WEAPON_MODEL( AK47_CODE, "v" ), "models/weapons/ak-47/v_ak-47.mdl" ) && !strcmp( AK47_P_MODEL, "models/weapons/ak-47/p_ak-47.mdl" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( AK47_CODE ), "weapons/ak-47/ak-47.wav" ) && !strcmp( TF_WEAPON_SOUND( AK47_CODE, "dryfire" ), "weapons/ak-47/dryfire_ak-47.wav" )
+		&& !strcmp( TF_AMMO_SHELL( AK47_AMMO ), "models/ammo/762x39/shell_762x39.mdl" ) && !strcmp( TF_WEAPON_SPRITE( AK47_CODE, "select-active" ), "weapons/ak-47/select-active_ak-47" ),
+		"AK-47 asset names follow the CLAUDE.md convention with the code ak-47 (P15u; v_ and p_ only, no w_)" );
 	Check( sizeof( TF_WEAPON_MODEL( AK47_CODE, "v" )) < 64 && sizeof( TF_WEAPON_SOUND( AK47_CODE, "dryfire" )) < 64 && sizeof( "sprites/" TF_WEAPON_SPRITE( AK47_CODE, "select-active" ) ".spr" ) < 64
 		&& sizeof( "sprites/" TF_AMMO_SPRITE( "762x39" ) ".spr" ) < 64, "AK-47 asset paths are shorter than MAX_QPATH 64" );
 
 	// registry
-	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "ak47" );
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "ak-47" );
 	Check( e && !strcmp( e->classname, "weapon_ak47" ) && e->weaponId == 28 && !strcmp( e->hudName, "AK-47" ) && e->triggerModes.supported == ( tf_trigger::kSemi | tf_trigger::kFullAuto )
 		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && e->weaponClass == tf_weapon_registry::WeaponClass::Rifle && tf_trigger::IsValidDef( e->triggerModes )
-		&& !strcmp( e->playerModel, AK47_P_MODEL ) && Near( e->weightKg, 4.3f ) && e->lastShotAnim == -1,
-		"registry: ak47 -> weapon_ak47, id 28, AK-47, Semi and Full-Auto (P15j), Rifle, p_ model, 4.3 kg, no last-shot sequence" );
-	Check( tf_weapon_registry::Resolve( "ak47" ) == e && tf_weapon_registry::Resolve( "weapon_ak47" ) == e && tf_weapon_registry::Resolve( "AK47" ) == e && tf_weapon_registry::FindById( 28 ) == e,
-		"registry: Resolve ak47, weapon_ak47 and a case change -> the row; FindById 28 -> the AK-47" );
+		&& !strcmp( e->playerModel, AK47_P_MODEL ) && Near( e->weightKg, 4.3f ) && e->lastShotAnim == -1 && e->namedAnims,
+		"registry: ak-47 -> weapon_ak47, id 28, AK-47, Semi and Full-Auto (P15j), Rifle, p_ model, 4.3 kg, named set (P15u)" );
+	Check( tf_weapon_registry::Resolve( "ak-47" ) == e && tf_weapon_registry::Resolve( "weapon_ak47" ) == e && tf_weapon_registry::Resolve( "AK-47" ) == e && tf_weapon_registry::FindById( 28 ) == e,
+		"registry: Resolve ak-47, weapon_ak47 and a case change -> the row; FindById 28 -> the AK-47" );
 	bool unique = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 		for( int j = i + 1; j < tf_weapon_registry::Count(); j++ )

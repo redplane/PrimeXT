@@ -49,6 +49,11 @@ Shape MeasureShape( const float *weapon3, int nWeapon, const float *body3, const
 // measure of the only hard check (TestBackPenetration, TFBACK pen): the gun's deepest point against the back-most skin of a body region.
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
 struct Frame { Vector o, x, y, z; };		// the origin and the three unit axes
+// P15u: a "speck" bone holds only vertices within kSpeckSize of each other (the human's p_ models keep their Bip01 body bones with one 0.001 u
+// triangle each, so studiomdl does not drop them). Those vertices are invisible and far from the gun: SkinFrame skips them, so the back fit, the
+// automatic rows and the placement tests measure only the gun. speck[b] is true for such a bone of this vertex list.
+constexpr float kSpeckSize = 0.05f;
+void SpeckBones( const Vector *verts, const byte *vinfo, int numverts, bool speck[MAXSTUDIOBONES] );
 int SkinFrame( const studiohdr_t *hdr, const matrix3x4 bones[], const Frame &f, float *out3, int maxOut, int onlyBodypart = -1, int *outBone = nullptr );
 
 // The weapon model's own axes (own frame = the model space of its vertices): l = the long principal axis pointing to the muzzle (the narrower end), w the width axis, t the thin axis, l x w = t.
