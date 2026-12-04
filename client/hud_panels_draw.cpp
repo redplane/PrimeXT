@@ -531,6 +531,13 @@ void HUD_DrawFfaScorePanel( int ownFrags, int topFrags, int fragLimit, bool loca
 	SetMode( kRenderNormal );
 }
 
+// P15y: the Tab scoreboard starts below the score display in team deathmatch and free-for-all (the display is shown while Live and Ended)
+int HUD_ScoreboardTop( void )
+{
+	const bool shown = ( gHUD.m_tfMode == 2 || gHUD.m_tfMode == 3 ) && ( gHUD.m_tfRoundPhase == 2 || gHUD.m_tfRoundPhase == 3 );
+	return ScoreboardTop( HUD_PanelMetrics(), shown );
+}
+
 // P15y: the death notices start at y = 32 as in HL, or below the top-centre score frames when the two would meet (a narrow screen)
 int HUD_DeathNoticeTop( void )
 {

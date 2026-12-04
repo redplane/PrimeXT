@@ -23,6 +23,7 @@
 #include "parsemsg.h"
 #include "tf_teams.h"
 #include "tf_game_mode.h"
+#include "hud_panels.h"
 
 // P15s: both team modes (bomb defuse, team deathmatch) use the two fixed team rows and the team colours
 static bool TeamMode( void ) { return tf_game_mode::HasTeams( (tf_game_mode::Mode)gHUD.m_tfMode ); }
@@ -93,7 +94,7 @@ We have a minimum width of 1-320 - we could have the field widths scale with it?
 
 // Y positions
 #define ROW_GAP		13
-#define ROW_RANGE_MIN	15
+#define ROW_RANGE_MIN	HUD_ScoreboardTop()	// P15y: 15, or below the top-centre score display in team deathmatch and free-for-all
 #define ROW_RANGE_MAX	( ScreenHeight - 50 )
 
 int CHudScoreboard :: Draw( float fTime )

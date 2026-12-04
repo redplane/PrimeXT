@@ -391,6 +391,15 @@ Rect ScoreHudBounds( const Metrics &m )
 	return UnionOf( UnionOf( t.sf, a.box ), t.rebel );
 }
 
+int ScoreboardTop( const Metrics &m, bool scoreHudShown )
+{
+	if( !scoreHudShown )
+		return kScoreboardTop;
+	const Rect r = ScoreHudBounds( m );
+	const int below = r.y + r.h + Margin( m.screenH );
+	return below > kScoreboardTop ? below : kScoreboardTop;
+}
+
 Rect TopRightReserve( const Metrics &m )
 {
 	const int w = RoundI( 0.30f * (float)m.screenW );

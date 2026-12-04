@@ -150,6 +150,10 @@ TdmLayout LayoutTdm( const Metrics &m, const ClockLayout &clock, int limitLabelW
 ClockLayout ScoreAnchor( const Metrics &m );
 // the three frames as one rectangle
 Rect ScoreHudBounds( const Metrics &m );
+// P15y (human 2026-12-04): the score display is always shown (also while the Tab scoreboard is open and while the player is dead); in team deathmatch and free-for-all the Tab
+// scoreboard starts below it. The y of the scoreboard's first row: kScoreboardTop (HL: 15) when no score display is shown, else the bottom of the score display + Margin( H ).
+constexpr int kScoreboardTop = 15;
+int ScoreboardTop( const Metrics &m, bool scoreHudShown );
 // the top-right screen corner the death notices (right aligned from the screen edge, from y = 32, 4 lines of 20 px) and the test build tag use
 Rect TopRightReserve( const Metrics &m );
 // where the death notices start: 32 (HL), or below the top score frames (their bottom + Margin) when those meet TopRightReserve; an empty rect means no score frames
@@ -191,6 +195,7 @@ void HUD_DrawHealthPanel( int health, int hpR, int hpG, int hpB );
 void HUD_DrawClockPanel( const char *text, int r, int g, int b );	// P15j: "mm:ss" in the gradient frame (P15k: with the clock icon, same colour); hud_panels::LayoutClock gives the frame
 void HUD_DrawTdmScorePanel( int sfScore, int rebelScore, int killLimit );	// P15s: both score frames and the "FIRST TO n" label (hud_panels::LayoutTdm)
 void HUD_DrawFfaScorePanel( int ownFrags, int topFrags, int fragLimit, bool localLeads );	// P15y: YOU | frag limit | TOP at the top centre; the own number is gold while the local player leads
+int HUD_ScoreboardTop( void );	// P15y: the y of the first Tab scoreboard row (15, or below the top-centre score display in team deathmatch and free-for-all)
 int HUD_DeathNoticeTop( void );	// P15y: the y of the first death notice (32, or below the top-centre score frames when they would meet)
 void HUD_DrawBombCircle( const hud_style::Rect &circle );	// P15k: the bomb circle, the HP / AMMO box drawing with a corner radius of half the size
 void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int a );

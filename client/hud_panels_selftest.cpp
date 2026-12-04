@@ -930,6 +930,30 @@ static void TestClockStaysBottom( void )
 	Check( label, "clock: LayoutTdm around the bottom clock still puts the limit label above the frame" );
 }
 
+// P15y (human 2026-12-04): the Tab scoreboard of the team modes starts below the score display, never overlapping it; other modes keep HL's 15
+static void TestScoreboardBelowScore( void )
+{
+	static const int res[8][2] = { { 640, 480 }, { 800, 600 }, { 1024, 768 }, { 1280, 1024 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 } };
+	bool below = true, margin = true, other = true, fits = true;
+	for( int i = 0; i < 8; i++ )
+	{
+		const int W = res[i][0], H = res[i][1];
+		const Metrics m = MAt( W, H );
+		const Rect hud = ScoreHudBounds( m );
+		const int top = ScoreboardTop( m, true );
+		below = below && top >= hud.y + hud.h;
+		margin = margin && top >= hud.y + hud.h + Margin( H );
+		other = other && ScoreboardTop( m, false ) == 15 && kScoreboardTop == 15;
+		fits = fits && top + 13 * 4 < H;	// room for the heading, the separator and a few rows (the list is the HL one, ROW_GAP 13)
+		if( !( top >= hud.y + hud.h + Margin( H )))
+			gEngfuncs.Con_Printf( "NOTE scoreboard %dx%d: top=%d hud bottom=%d\n", W, H, top, hud.y + hud.h );
+	}
+	Check( below, "scoreboard top: with the score display shown, the Tab scoreboard's first row is below the display's bottom edge (640x480 to 3840x2160)" );
+	Check( margin, "scoreboard top: ... by at least Margin( H ), so the two never overlap" );
+	Check( other, "scoreboard top: without the score display (every other mode) the scoreboard stays at HL's y = 15" );
+	Check( fits, "scoreboard top: the scoreboard still fits on the screen" );
+}
+
 static void TestDeathNoticeTop( void )
 {
 	const Metrics m = MAt( 1600, 900 );
@@ -972,6 +996,7 @@ void TF_HudPanelsSelfTest( int &passed, int &failed )
 	TestTdmLayout();	// P15s
 	TestScoreHudTop();	// P15y
 	TestClockStaysBottom();
+	TestScoreboardBelowScore();
 	TestDeathNoticeTop();
 	passed += s_passed;
 	failed += s_failed;
