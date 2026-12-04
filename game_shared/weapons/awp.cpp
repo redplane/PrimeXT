@@ -66,17 +66,13 @@ float CAWPWeaponContext::ExtraSpeedPenalty() const
 
 bool CAWPWeaponContext::Deploy()
 {
-	if( !DefaultDeploy( TF_WEAPON_MODEL( AWP_CODE, "v" ), AWP_P_MODEL, AWP_DRAW, AWP_HOLD_EXT ))
+	// P15aa: the draw animation is picked from the named set (draw_initial the first time, draw_empty when empty, else draw) and the wait before the
+	// weapon can fire or scope is its length (the CS 1.45 s / 1.0 s of [RGD] wpn_awp.cpp Deploy are gone; the fallbacks are AWP_DRAW_ANIM_TIME and AWP_DRAW_INITIAL_ANIM_TIME)
+	if( !DefaultDeploy( TF_WEAPON_MODEL( AWP_CODE, "v" ), AWP_P_MODEL, tf_weapon_anim::kFromSet, AWP_HOLD_EXT ))
 		return false;
 
-	ScopedDeploy();
+	ScopedDeploy();	// the FOV is untouched (Holster left it at 0)
 	m_kick = tf_recoil::Kick{ 0.0f, 0.0f };	// P12g: a redeployed AWP never resumes an old kick
-	// [RGD] wpn_awp.cpp Deploy: next primary +1.45 s, next secondary +1.0 s. The FOV is untouched (Holster left it at 0).
-	const float now = m_pLayer->GetWeaponTimeBase( UsePredicting());
-	m_pLayer->SetPlayerNextAttackTime( now + AWP_DEPLOY_SECONDARY );	// the draw animation is 1.03 s; the scope may be used after it
-	m_flNextPrimaryAttack = now + AWP_DEPLOY_DELAY;
-	m_flNextSecondaryAttack = now + AWP_DEPLOY_SECONDARY;
-	m_flTimeWeaponIdle = now + 1.5f;
 	return true;
 }
 
@@ -144,9 +140,24 @@ void CAWPWeaponContext::ReadNetExtra( const WeaponNetExtra &in )
 	m_kick.pitch = in.fuser3;
 }
 
-float CAWPWeaponContext::FallbackShootAnimLength( int iAnim ) const
+float CAWPWeaponContext::FallbackAnimLength( tf_weapon_anim::Role r ) const
 {
-	return ( iAnim >= AWP_SHOOT1 && iAnim <= AWP_SHOOT3 ) ? AWP_SHOOT_ANIM_TIME : 0.0f;
+	using tf_weapon_anim::Role;
+	switch( r )
+	{
+	case Role::Draw: case Role::DrawEmpty:
+		return AWP_DRAW_ANIM_TIME;
+	case Role::DrawInitial:
+		return AWP_DRAW_INITIAL_ANIM_TIME;
+	case Role::Shoot:
+		return AWP_SHOOT_ANIM_TIME;
+	case Role::ShootEmpty:
+		return AWP_SHOOT_EMPTY_ANIM_TIME;
+	case Role::Reload: case Role::ReloadEmpty:
+		return AWP_RELOAD_TIME;
+	default:
+		return 0.0f;	// idle: none; holster: an unreadable model switches at once
+	}
 }
 
 void CAWPWeaponContext::PrimaryAttack()
@@ -181,8 +192,8 @@ void CAWPWeaponContext::PrimaryAttack()
 #endif
 
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	const int anim = tf_shoot_anim::ChooseShootAnim( PlaysLastShotAnim(), LastShotAnim(), AWP_SHOOT1 + m_pLayer->GetRandomInt( seed, 0, 2 ) );
-	SendShootAnim( anim );	// P12i: also starts the reload block for the length of this animation
+	// P15aa: one shoot animation (the bolt cycle is in it); the round that empties the magazine plays shoot_empty (found by name)
+	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P12i: also starts the reload block for the length of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -212,7 +223,7 @@ void CAWPWeaponContext::PrimaryAttack()
 	params.fparam2 = vecDir.y;
 	params.iparam1 = anim;
 	params.iparam2 = 0;
-	params.bparam1 = 0;
+	params.bparam1 = ( m_iClip == 0 ) ? 1 : 0;
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
 	// P12g A7: the kick comes after the bullet, so it never moves the shot that caused it. The yaw is drawn from the shot's seed
@@ -229,8 +240,7 @@ void CAWPWeaponContext::PrimaryAttack()
 		SpreadLogLine( line );
 	}
 	UpdateKick();	// writes the t = 0 value (0 degrees); the peak follows within 0.03 s
-
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 2.0f;	// [RGD] wpn_awp.cpp
+	// P15aa: the idle ( idle / idle_empty ) is due when the shot animation ends (SendNamedShootAnim); CS waited 2.0 s [RGD] wpn_awp.cpp
 }
 
 void CAWPWeaponContext::Reload()
@@ -241,22 +251,11 @@ void CAWPWeaponContext::Reload()
 
 	ScopedReload();
 	m_kick = tf_recoil::Kick{ 0.0f, 0.0f };	// P12g: the engine's punch decay takes the rest of the kick down smoothly
-	DefaultReload( AWP_MAX_CLIP, AWP_RELOAD, AWP_RELOAD_TIME );
+	DefaultReload( AWP_MAX_CLIP, tf_weapon_anim::kFromSet, AWP_RELOAD_TIME );	// P15aa: reload / reload_empty, the time is the animation's length
 }
 
 void CAWPWeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
-
-	if( HoldsLastShotPose())	// P14i: the last-shot pose stays until reload or switch
-		return;
-
-	if( m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting()))
-		return;
-
-	if( m_iClip != 0 )
-	{
-		m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 60.0f;	// [RGD] wpn_awp.cpp WeaponIdle
-		SendWeaponAnim( AWP_IDLE );
-	}
+	NamedWeaponIdle();	// P15aa: idle, or idle_empty while empty
 }

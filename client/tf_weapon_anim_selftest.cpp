@@ -36,6 +36,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mac10.h"
 #include "weapons/sg552.h"
 #include "weapons/aug_a1.h"
+#include "weapons/awp.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -451,9 +452,9 @@ void TestNonMigratedUnchanged( void )
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_AUGA1 ));
+		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_AWP ));
 	}
-	Check( onlyMigrated, "P15p / P15q / P15u / P15w registry: the HK USP, the Glock 17, the SG 552, the AK-47 and the AUG A1 run on the named set; the other weapons keep their index lists" );
+	Check( onlyMigrated, "P15p / P15q / P15u / P15w / P15aa registry: the HK USP, the Glock 17, the SG 552, the AK-47, the AUG A1 and the AWP run on the named set; the other weapons keep their index lists" );
 
 	State st = State();
 	CColtPythonWeaponContext colt( std::make_unique<CClientWeaponLayerImpl>( st ));
@@ -462,6 +463,13 @@ void TestNonMigratedUnchanged( void )
 	Check( !colt.UsesNamedAnims() && colt.HolsterLength() == 0.0f && !mac.UsesNamedAnims() && mac.HolsterLength() == 0.0f
 		&& !colt.StartHolster(), "P15p non-migrated weapons (Colt, MAC-10): no named set, no holster wait, StartHolster refuses (instant switch as today)" );
 	Check( ak.UsesNamedAnims(), "P15u: the AK-47 context runs on the named set" );
+	// P15aa: the AWP (the human's build_awp model) runs on the named set; the fallback lengths match that model (used only when it cannot be read)
+	CAWPWeaponContext awp( std::make_unique<CClientWeaponLayerImpl>( st ));
+	Check( awp.UsesNamedAnims() && fabs( awp.FallbackAnimLength( Role::Shoot ) - 67.0f / 35.0f ) < 1e-4f && fabs( awp.FallbackAnimLength( Role::ShootEmpty ) - 67.0f / 35.0f ) < 1e-4f
+		&& fabs( awp.FallbackAnimLength( Role::Draw ) - 31.0f / 30.0f ) < 1e-4f && fabs( awp.FallbackAnimLength( Role::DrawEmpty ) - 31.0f / 30.0f ) < 1e-4f
+		&& fabs( awp.FallbackAnimLength( Role::DrawInitial ) - 70.0f / 30.0f ) < 1e-4f && fabs( awp.FallbackAnimLength( Role::Reload ) - AWP_RELOAD_TIME ) < 1e-4f
+		&& fabs( awp.FallbackAnimLength( Role::ReloadEmpty ) - AWP_RELOAD_TIME ) < 1e-4f && awp.FallbackAnimLength( Role::Idle ) == 0.0f && awp.FallbackAnimLength( Role::Holster ) == 0.0f,
+		"P15aa AWP: named set; FallbackAnimLength shoot / shoot_empty 1.9143 s, draw / draw_empty 1.0333 s, draw_initial 2.3333 s, reload 2.9 s, idle and holster 0" );
 }
 
 // ---- the real client prediction through a holster switch
