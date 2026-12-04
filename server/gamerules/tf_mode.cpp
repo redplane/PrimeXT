@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_teams.h"
 #include "tf_team_mode.h"
 #include "tf_tdm_mode.h"
+#include "tf_ffa_mode.h"
 #include "tf_match_mode.h"
 #include "gamerules.h"
 #include "weapons.h"
@@ -504,6 +505,8 @@ ITfGameMode *Create( tf_game_mode::Mode m )
 		return new CBombDefuseMode;
 	if( m == tf_game_mode::Mode::TeamDeathmatch )
 		return tf_tdm_mode::Create();	// P15s
+	if( m == tf_game_mode::Mode::FreeForAll )
+		return tf_ffa_mode::Create();	// P15y
 	return new CClassicMode;
 }
 
@@ -637,6 +640,7 @@ void RegisterCvars( void )
 	CVAR_REGISTER( &mp_maxrounds_cvar );
 	CVAR_REGISTER( &mp_round_restart_delay_cvar );
 	tf_tdm_mode::RegisterCvars();	// P15s
+	tf_ffa_mode::RegisterCvars();	// P15y
 #ifdef TF_DEV_TESTS
 	g_engfuncs.pfnAddServerCommand( "tf_dev_round_restart", Cmd_RoundRestart_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_breakables", Cmd_Breakables_f );

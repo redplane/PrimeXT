@@ -21,6 +21,8 @@ namespace tf_bot_perception
 {
 void RegisterCvars( void );							// tf_bot_fov, tf_bot_trace_budget, tf_bot_pickup_weapons
 void Update( CTfBot &bot, float now );				// the 10 Hz tick of one bot: Seen, Radar, Heard, items
+// P15y: the one friend/foe gate for a player target: another living player the game rules do not call a teammate (every other player in classic, free-for-all and for a bot with no team)
+bool IsHostile( CBasePlayer *bot, CBaseEntity *e );
 bool Sees( CBasePlayer *viewer, CBaseEntity *target );	// view cone (tf_bot_fov) + a clear trace to the head, chest or feet
 bool FriendInLine( CBasePlayer *shooter, const Vector &aimDir, float dist );	// a teammate within the 16 u capsule along the aim
 // phase D: the weapons lying within radius (straight line) that fit HUD slot `slot` and are not of class skipClass: boxes (dropped weapons with rounds) and armouries, nearest first

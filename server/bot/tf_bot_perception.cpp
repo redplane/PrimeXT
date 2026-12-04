@@ -65,6 +65,11 @@ bool IsHostilePlayer( CBasePlayer *pl, CBaseEntity *e )
 }
 }
 
+bool tf_bot_perception::IsHostile( CBasePlayer *bot, CBaseEntity *e )
+{
+	return bot && e && IsHostilePlayer( bot, e );
+}
+
 float tf_bot_perception::Fov( void )
 {
 	const float f = tf_bot_fov.value;
