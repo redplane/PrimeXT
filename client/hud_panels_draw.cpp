@@ -409,11 +409,11 @@ static void HUD_DrawFireModeIndicator( const WEAPON *pw, const AmmoLayout &L, in
 		DrawGlyph( s_bullet, fm.cell[i].x, fm.cell[i].y, r, g, b );
 }
 // P15j: the round clock: the gradient box of the HP / AMMO panels and the ammo digits (the same digit size) with a baked colon
-void HUD_DrawClockPanel( const char *text, int r, int g, int b, ClockAnchor anchor )
+void HUD_DrawClockPanel( const char *text, int r, int g, int b )
 {
 	if( !text || strlen( text ) != 5 ) return;
 	const Metrics m = HUD_PanelMetrics();
-	const ClockLayout L = LayoutClock( m, anchor );
+	const ClockLayout L = LayoutClock( m );
 	AmmoInput in;
 	memset( &in, 0, sizeof( in ));
 	in.hasClip = true;
@@ -478,7 +478,7 @@ static void DrawCodeText( int x, int y, int scale, const char *text, int r, int 
 void HUD_DrawTdmScorePanel( int sfScore, int rebelScore, int killLimit )
 {
 	const Metrics m = HUD_PanelMetrics();
-	const ClockLayout CL = LayoutClock( m, ClockAnchor::Top );	// P15y: the match HUD is at the top centre
+	const ClockLayout CL = ScoreAnchor( m );	// P15y: the score frames are at the top centre (the clock stays at the bottom)
 	AmmoInput in;
 	memset( &in, 0, sizeof( in ));
 	in.hasClip = true;
@@ -500,11 +500,11 @@ void HUD_DrawTdmScorePanel( int sfScore, int rebelScore, int killLimit )
 	SetMode( kRenderNormal );
 }
 
-// P15y: the free-for-all match HUD: the same two frames on the top clock, YOU (own frags) left, TOP (the leader's frags) right, "FIRST TO n" below the clock
+// P15y: the free-for-all score display at the top centre: the same two frames as the team deathmatch's, YOU (own frags) left, TOP (the leader's frags) right, "FIRST TO n" below them
 void HUD_DrawFfaScorePanel( int ownFrags, int topFrags, int fragLimit, bool localLeads )
 {
 	const Metrics m = HUD_PanelMetrics();
-	const ClockLayout CL = LayoutClock( m, ClockAnchor::Top );
+	const ClockLayout CL = ScoreAnchor( m );
 	AmmoInput in;
 	memset( &in, 0, sizeof( in ));
 	in.hasClip = true;
@@ -527,7 +527,7 @@ void HUD_DrawFfaScorePanel( int ownFrags, int topFrags, int fragLimit, bool loca
 	SetMode( kRenderNormal );
 }
 
-// P15y: the death notices start at y = 32 as in HL, or below the top-centre match HUD when the two would meet (a narrow screen)
+// P15y: the death notices start at y = 32 as in HL, or below the top-centre score frames when the two would meet (a narrow screen)
 int HUD_DeathNoticeTop( void )
 {
 	if( gHUD.m_tfMode != 2 && gHUD.m_tfMode != 3 )
@@ -537,8 +537,8 @@ int HUD_DeathNoticeTop( void )
 	const Metrics m = HUD_PanelMetrics();
 	char limit[24];
 	Q_snprintf( limit, sizeof( limit ), "FIRST TO %d", gHUD.m_tfKillLimit );
-	const ClockLayout CL = LayoutClock( m, ClockAnchor::Top );
-	return DeathNoticeTop( m, MatchHudBounds( m, ClockAnchor::Top, gHUD.m_tfKillLimit > 0 ? TextWidth( limit, LabelScale( CL.digitH )) : 0 ));
+	const ClockLayout CL = ScoreAnchor( m );
+	return DeathNoticeTop( m, ScoreHudBounds( m, gHUD.m_tfKillLimit > 0 ? TextWidth( limit, LabelScale( CL.digitH )) : 0 ));
 }
 
 // P15k: the bomb circle: the box of the HP / AMMO panels (same gradient grey, alpha ramp and rounded-row drawing) with a corner radius of half its size

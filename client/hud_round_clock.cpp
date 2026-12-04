@@ -92,7 +92,7 @@ int CHudRoundClock::Draw( float flTime )
 
 	// P15s: team deathmatch: the match time left in the clock frame (red in the last 10 s), both team scores and the kill limit around it.
 	// Shown while the match is live and, scores only, while the result is on screen (the clock frame hides then, like between bomb-defuse rounds).
-	// P15y (human 2026-12-04): the team deathmatch and the free-for-all match HUD sit at the top centre of the screen; bomb defuse keeps its clock at the bottom.
+	// P15y (human 2026-12-04): the SCORE display of the team deathmatch and the free-for-all sits at the top centre; the round clock stays at the bottom centre in every mode ("do not change the round time position").
 	if( gHUD.m_tfMode == (int)tf_game_mode::Mode::TeamDeathmatch || gHUD.m_tfMode == (int)tf_game_mode::Mode::FreeForAll )
 	{
 		if( phase != (int)tf_round_rules::Phase::Live && phase != (int)tf_round_rules::Phase::Ended )
@@ -108,7 +108,7 @@ int CHudRoundClock::Draw( float flTime )
 				{
 					r = 255; g = 70; b = 50;	// the last ten seconds
 				}
-				HUD_DrawClockPanel( text, r, g, b, hud_panels::ClockAnchor::Top );
+				HUD_DrawClockPanel( text, r, g, b );
 			}
 		}
 		if( gHUD.m_tfMode == (int)tf_game_mode::Mode::FreeForAll )

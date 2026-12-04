@@ -310,7 +310,7 @@ AmmoLayout LayoutAmmo( const Metrics &m, const AmmoInput &in )
 }
 
 // ---- P15j: the round clock frame ----
-ClockLayout LayoutClock( const Metrics &m, ClockAnchor a )
+ClockLayout LayoutClock( const Metrics &m )
 {
 	ClockLayout L;
 	const int bh = BoxH( m.screenH ), M = Margin( m.screenH );
@@ -326,7 +326,7 @@ ClockLayout LayoutClock( const Metrics &m, ClockAnchor a )
 	L.iconGap = MaxI( 1, RoundI( kClockIconGapAtRef * s ));
 	const int isz = MaxI( 4, RoundI( kClockIconOfH * (float)rowH ));
 	const int w = L.pad + isz + L.iconGap + textW + L.pad;
-	L.box = Rect{ ( m.screenW - w ) / 2, a == ClockAnchor::Top ? M : m.screenH - M - rowH, w, rowH };
+	L.box = Rect{ ( m.screenW - w ) / 2, m.screenH - M - rowH, w, rowH };
 	L.icon = Rect{ L.box.x + L.pad, L.box.y + ( rowH - isz ) / 2, isz, isz };
 	const int cd = MaxI( 2, RoundI( kCircleOfH * (float)rowH ));
 	L.circle = Rect{ L.box.x - MaxI( 1, RoundI( kCircleGapOfH * (float)rowH )) - cd, L.box.y + ( rowH - cd ) / 2, cd, cd };
@@ -376,12 +376,18 @@ static Rect UnionOf( const Rect &a, const Rect &b )
 	return Rect{ x0, y0, x1 - x0, y1 - y0 };
 }
 
-Rect MatchHudBounds( const Metrics &m, ClockAnchor a, int limitLabelW )
+ClockLayout ScoreAnchor( const Metrics &m )
 {
-	const ClockLayout c = LayoutClock( m, a );
-	const TdmLayout t = LayoutTdm( m, c, limitLabelW );
-	Rect r = UnionOf( c.box, t.sf );
-	r = UnionOf( r, t.rebel );
+	ClockLayout L = LayoutClock( m );	// the sizes of the bottom clock
+	L.box = Rect{ m.screenW / 2, Margin( m.screenH ), 0, L.box.h };
+	return L;
+}
+
+Rect ScoreHudBounds( const Metrics &m, int limitLabelW )
+{
+	const ClockLayout a = ScoreAnchor( m );
+	const TdmLayout t = LayoutTdm( m, a, limitLabelW );
+	Rect r = UnionOf( t.sf, t.rebel );
 	if( limitLabelW > 0 )
 		r = UnionOf( r, t.limitLabel );
 	return r;

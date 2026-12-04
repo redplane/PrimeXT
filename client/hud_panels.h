@@ -129,10 +129,7 @@ struct ClockLayout
 	int digitW, digitH, colonW, radius;
 	int pad, iconGap;		// P15k: left / right padding and icon-to-digits gap, px
 };
-// P15y (human 2026-12-04): the team deathmatch and the free-for-all match HUD sit at the top centre; bomb defuse keeps its clock at the bottom centre
-enum class ClockAnchor : unsigned char { Bottom = 0, Top };
-// Bottom: `bottom margin` below the box, as ever; Top: the box starts at y = Margin( H ); the same size and horizontal centring either way
-ClockLayout LayoutClock( const Metrics &m, ClockAnchor a = ClockAnchor::Bottom );
+ClockLayout LayoutClock( const Metrics &m );
 
 // ---- P15s: the team deathmatch score frames, one each side of the clock frame (left Special Force, right Rebel) and the kill-limit label above it ----
 constexpr int kTdmScoreCells = 3;	// the score is shown 0..999
@@ -144,13 +141,18 @@ struct TdmLayout
 	Rect limitLabel;		// "FIRST TO <n>", centred above the clock frame
 	int labelScale, gap;		// code-font scale of every label, gap between the clock frame and a score frame
 };
-// the limit label goes on the side of the clock frame that faces the screen centre: above it when the frame is in the lower half (the bottom clock), below it (one pad away) in the upper half
+// the limit label goes on the side of the box that faces the screen centre: above it when the box is in the lower half (beside the bottom clock), below it (one pad away) in the upper half (the top score frames)
 TdmLayout LayoutTdm( const Metrics &m, const ClockLayout &clock, int limitLabelW );
-// P15y: the match HUD (clock frame, both score frames, the limit label) as one rectangle; the limit label width is the one of "FIRST TO n"
-Rect MatchHudBounds( const Metrics &m, ClockAnchor a, int limitLabelW );
+// P15y (human 2026-12-04: "do not change the round time position"): the round clock stays at the bottom centre in every mode; only the SCORE display of the team deathmatch (SF | REB)
+// and of the free-for-all (YOU | TOP) moves to the top centre, without the clock between the two frames. ScoreAnchor is the clock layout the score frames are laid out around: the
+// bottom clock's sizes (digits, padding, row height) with a zero-width box at x = W / 2, y = Margin( H ), so LayoutTdm( m, ScoreAnchor( m ), lw ) gives two mirrored frames side by side
+// at the top centre (one pad each side of the centre line) and the limit label below them.
+ClockLayout ScoreAnchor( const Metrics &m );
+// the two score frames and the limit label as one rectangle (the label width is the one of "FIRST TO n", 0 = no label)
+Rect ScoreHudBounds( const Metrics &m, int limitLabelW );
 // the top-right screen corner the death notices (right aligned from the screen edge, from y = 32, 4 lines of 20 px) and the test build tag use
 Rect TopRightReserve( const Metrics &m );
-// where the death notices start: 32 (HL), or below the match HUD (its bottom + Margin) when that meets TopRightReserve; an empty rect means no match HUD
+// where the death notices start: 32 (HL), or below the top score frames (their bottom + Margin) when those meet TopRightReserve; an empty rect means no score frames
 int DeathNoticeTop( const Metrics &m, const Rect &matchHud );
 
 // ---- neighbours ----
@@ -186,10 +188,10 @@ int HUD_PanelJitterCount( void );	// dev builds: number of frames in which a dra
 bool HUD_PanelExitModes( int &health, int &ammo );	// the TriAPI render mode the last health / ammo panel draw left behind (-1 = none yet)
 void HUD_DrawPanelBox( const hud_style::Rect &box, const char *name, int radius = -1 );
 void HUD_DrawHealthPanel( int health, int hpR, int hpG, int hpB );
-void HUD_DrawClockPanel( const char *text, int r, int g, int b, hud_panels::ClockAnchor a = hud_panels::ClockAnchor::Bottom );	// P15j: "mm:ss" in the gradient frame (P15k: with the clock icon, same colour); hud_panels::LayoutClock gives the frame
+void HUD_DrawClockPanel( const char *text, int r, int g, int b );	// P15j: "mm:ss" in the gradient frame (P15k: with the clock icon, same colour); hud_panels::LayoutClock gives the frame
 void HUD_DrawTdmScorePanel( int sfScore, int rebelScore, int killLimit );	// P15s: both score frames and the "FIRST TO n" label (hud_panels::LayoutTdm)
-void HUD_DrawFfaScorePanel( int ownFrags, int topFrags, int fragLimit, bool localLeads );	// P15y: YOU | clock | TOP frames on the top clock, "FIRST TO n" below; the own number is gold while the local player leads
-int HUD_DeathNoticeTop( void );	// P15y: the y of the first death notice (32, or below the top-centre match HUD when they would meet)
+void HUD_DrawFfaScorePanel( int ownFrags, int topFrags, int fragLimit, bool localLeads );	// P15y: YOU | TOP frames at the top centre, "FIRST TO n" below; the own number is gold while the local player leads
+int HUD_DeathNoticeTop( void );	// P15y: the y of the first death notice (32, or below the top-centre score frames when they would meet)
 void HUD_DrawBombCircle( const hud_style::Rect &circle );	// P15k: the bomb circle, the HP / AMMO box drawing with a corner radius of half the size
 void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int a );
 

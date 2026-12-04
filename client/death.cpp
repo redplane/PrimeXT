@@ -97,7 +97,7 @@ int CHudDeathNotice :: VidInit( void )
 int CHudDeathNotice :: Draw( float flTime )
 {
 	int x, y, r, g, b;
-	const int noticeTop = HUD_DeathNoticeTop();	// P15y: DEATHNOTICE_TOP (32), or below the top-centre match HUD in team deathmatch and free-for-all
+	const int noticeTop = HUD_DeathNoticeTop();	// P15y: DEATHNOTICE_TOP (32), or below the top-centre score frames in team deathmatch and free-for-all
 
 	for( int i = 0; i < MAX_DEATHNOTICES; i++ )
 	{
