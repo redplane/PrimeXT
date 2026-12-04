@@ -28,7 +28,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mac10.h"
 #include "weapons/sg552.h"
 #include "weapons/famas_g2.h"
-#include "weapons/aug_a2.h"
+#include "weapons/aug_a1.h"
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
@@ -144,10 +144,10 @@ constexpr Profile kFamasG2 = {
 	{ { 0.030f, 0.030f, 0.0f, 0.0f }, { 0.040f, 0.040f, 0.010f, 0.010f }, 0.2f, 0.3f, 215.0f, 1.0f, 3 }
 };
 
-// AUG A2 (P12r). Rifle archetype, the CS AUG formula [RGD] wpn_aug.cpp:92-103: air 0.035 + 0.4 * acc, moving (> 140 u/s) 0.035 + 0.07 * acc, else
+// AUG A1 (P12r). Rifle archetype, the CS AUG formula [RGD] wpn_aug.cpp:92-103: air 0.035 + 0.4 * acc, moving (> 140 u/s) 0.035 + 0.07 * acc, else
 // 0.02 * acc; CS has no full-auto penalty and the zoom does not change the spread, so Semi and Full-Auto share one cone (both offsets equal).
 // acc = shots^3 / 215 + 0.3 (max 1.0, :114-117), 0.2 at rest (:13, :62). Linear speed blend (R-B3) and one rested value after a reload (R-B2) as the FAMAS.
-constexpr Profile kAugA2 = {
+constexpr Profile kAugA1 = {
 	ProfileKind::Rifle,
 	{ 0.4f, 0.07f, 0.02f, 0.02f },
 	{ 0.4f, 0.07f, 0.02f, 0.02f },
@@ -275,7 +275,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_M3, &kM3 },
 	{ WEAPON_XM1014, &kXM1014 },
 	{ WEAPON_FAMASG2, &kFamasG2 },
-	{ WEAPON_AUGA2, &kAugA2 },
+	{ WEAPON_AUGA1, &kAugA1 },
 	{ WEAPON_AR10, &kAR10 },
 	{ WEAPON_MP7, &kMP7 },
 	{ WEAPON_P90, &kP90 },

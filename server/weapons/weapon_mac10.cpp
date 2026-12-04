@@ -40,10 +40,10 @@ void CMac10::Precache( void )
 
 	PRECACHE_SOUND( TF_WEAPON_FIRE_SOUND( MAC10_CODE ));
 	PRECACHE_SOUND( TF_WEAPON_SOUND( MAC10_CODE, "dryfire" ));
-	// sounds the model itself plays (baked into the addon model's events, kept under their original names, as the AUG and the AR-10)
+	// sounds the model itself plays (baked into the addon model's events, kept under their original names, as the AR-10)
 	PRECACHE_SOUND( "weapons/mac10_clipout.wav" );
 	PRECACHE_SOUND( "weapons/mac10_clipin.wav" );
-	PRECACHE_SOUND( "weapons/mac10_boltpull.wav" );	// the same file name as the AUG A2 plays: installed by the AUG A2 block of the import script (P14w Q-W1 A)
+	PRECACHE_SOUND( "weapons/mac10_boltpull.wav" );	// installed by the MAC-10 block of the import script (P15w: moved there from the removed AUG A2 block)
 	PRECACHE_SOUND( "weapons/holster-1.wav" );
 	PRECACHE_SOUND( "weapons/dryfire_pistol.wav" );
 	// the event events/mac10.sc is precached by the weapon context constructor (as every TF weapon)

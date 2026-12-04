@@ -25,7 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mac10.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
-#include "weapons/aug_a2.h"
+#include "weapons/aug_a1.h"
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
@@ -350,10 +350,10 @@ static void TestFiringKeepsCrosshair( void )
 	}
 }
 
-// P12r: the AUG A2 crosshair: shown while not zoomed (marksman rifle row), hidden by the scope overlay, the cone never follows the zoom
+// P12r: the AUG A1 crosshair: shown while not zoomed (marksman rifle row), hidden by the scope overlay, the cone never follows the zoom
 static void TestAugCrosshair( void )
 {
-	const tf_scope::ScopeDef *row = tf_scope::GetScope( WEAPON_AUGA2 );
+	const tf_scope::ScopeDef *row = tf_scope::GetScope( WEAPON_AUGA1 );
 	VisState ok = { true, true, false, false, false, false, true, false, false };
 	ok.hipHidden = row && row->hideHipCrosshair;	// what the HUD derives from the scope row of the weapon
 	Check( row && !ok.hipHidden && ComputeVisibility( ok ) == Visibility::Dynamic, "P12r AUG crosshair: not zoomed, overlay off -> the dynamic crosshair" );
@@ -362,11 +362,11 @@ static void TestAugCrosshair( void )
 	on.scopeActive = true;
 	Check( ComputeVisibility( on ) == Visibility::Hidden, "P12r AUG crosshair: scope overlay on -> Hidden (no stock and no dynamic crosshair)" );
 
-	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_AUGA2 );
+	const tf_accuracy::Profile *a = tf_accuracy::GetProfile( WEAPON_AUGA1 );
 	Check( a && a->kind == tf_accuracy::ProfileKind::Rifle && a->crosshair.gap == tf_accuracy::CrosshairGap::Spread, "P12r AUG crosshair: a Rifle profile with the Spread gap model" );
 	if( !a )
 		return;
-	LocalAccuracySample s = Sample( WEAPON_AUGA2, true, 0, 0, 1.0, 0.0f );
+	LocalAccuracySample s = Sample( WEAPON_AUGA1, true, 0, 0, 1.0, 0.0f );
 	s.profile = a;
 	tf_accuracy::ResetState( *a, s.state );
 	s.movement = STILL;

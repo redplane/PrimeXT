@@ -1,7 +1,7 @@
 /*
 tf_npc_loadout.h - Tactical Force P14c: which weapon an NPC gets (pure; reads the weapon registry)
 An NPC carries one submachine gun (with the NPC's SMG chance) or otherwise one sniper rifle, then a uniformly random weapon of that class.
-The AUG A2 (a marksman rifle) is excluded; a future SMG or sniper joins automatically through its registry WeaponClass.
+The AUG A1 (a marksman rifle) is excluded; a future SMG or sniper joins automatically through its registry WeaponClass.
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by

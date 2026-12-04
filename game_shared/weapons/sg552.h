@@ -29,7 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define SG552_MAX_CLIP		30	// [RGD] weapontype.h SG552_MAX_CLIP
 #define SG552_DEFAULT_GIVE	30	// [RGD] weapontype.h SG552_DEFAULT_GIVE
 #define SG552_DEFAULT_CARRY	90	// the reserve a new SG 552 brings (3 magazines of 30, as the AK-47 and the AUG; the 5.56 carry limit is 180)
-#define SG552_AMMO		"556nato"	// a tf_ammo name (shared with the FAMAS G2 and the AUG A2); the carry limit comes from the ammo table
+#define SG552_AMMO		"556nato"	// a tf_ammo name (shared with the FAMAS G2 and the AUG A1); the carry limit comes from the ammo table
 #define SG552_WEIGHT		25	// [RGD] weapontype.h SG552_WEIGHT
 #define SG552_WEIGHT_KG		3.7f	// SIG SG 552 Commando 3.2 kg + a loaded 30-round magazine about 0.5 kg (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define SG552_CYCLE_TIME	0.0825f	// [RGD] wpn_sg552.cpp PrimaryAttack (unzoomed; zoomed was 0.135, there is no zoom)

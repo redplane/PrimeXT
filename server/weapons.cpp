@@ -371,8 +371,8 @@ void W_Precache(void)
 	// Tactical Force (P12o-B): the FAMAS G2 and its 5.56 NATO ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_famasg2" );
 	UTIL_PrecacheOther( "ammo_556nato" );
-	// Tactical Force (P12r): the AUG A2 (shares the 5.56 NATO ammo)
-	UTIL_PrecacheOtherWeapon( "weapon_auga2" );
+	// Tactical Force (P12r): the AUG A1 (shares the 5.56 NATO ammo)
+	UTIL_PrecacheOtherWeapon( "weapon_auga1" );
 	// Tactical Force (P12s): the AR-10 (shares the 5.56 NATO ammo)
 	UTIL_PrecacheOtherWeapon( "weapon_ar10" );
 	// Tactical Force (P13b): the HK MP7 and its 4.6x30mm ammo box
