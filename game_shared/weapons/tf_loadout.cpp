@@ -153,4 +153,47 @@ bool MayTakeDroppedBox( bool isDropper, float now, float untilTime )
 	return !isDropper || now >= untilTime;
 }
 
+void DropReserveSplit( const int *ammoType, int count, const int *reserveOfType, int maxTypes, int *packed )
+{
+	for( int i = 0; i < count; i++ )
+	{
+		packed[i] = 0;
+		const int t = ammoType[i];
+		if( t < 0 || t >= maxTypes )
+			continue;
+		bool taken = false;
+		for( int j = 0; j < i; j++ )
+			taken = taken || ammoType[j] == t;
+		if( !taken && reserveOfType[t] > 0 )
+			packed[i] = reserveOfType[t];
+	}
+}
+
+void DropKey::OnDown( float now )
+{
+	if( down )
+		return;
+	down = true;
+	fired = false;
+	downAt = now;
+}
+
+bool DropKey::OnUp( float now )
+{
+	( void )now;
+	if( !down )
+		return false;
+	const bool tap = !fired;
+	Reset();
+	return tap;
+}
+
+bool DropKey::Think( float now )
+{
+	if( !down || fired || now - downAt < kDropReserveHoldSeconds )
+		return false;
+	fired = true;
+	return true;
+}
+
 }

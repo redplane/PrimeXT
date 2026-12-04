@@ -23,6 +23,7 @@
 #include "tf_bomb_rules.h"
 #include "weapons/tf_empty_weapon.h"
 #include "weapons/tf_weapon_switch.h"
+#include "weapons/tf_loadout.h"
 
 
 #define PLAYER_FATAL_FALL_SPEED	1024	// approx 60 feet
@@ -299,7 +300,7 @@ public:
 	void AddPointsToTeam( int score, BOOL bAllowNegativeScore );
 	BOOL AddPlayerItem( CBasePlayerItem *pItem );
 	BOOL RemovePlayerItem( CBasePlayerItem *pItem );
-	void DropPlayerItem ( char *pszItemName );
+	void DropPlayerItem ( char *pszItemName, bool withReserve = false );	// P15t: withReserve = the held-key drop (the whole reserve of the ammo type goes in the box)
 	// P15k: what an empty weapon of this player does by itself. A player: nothing (stays in hand, reloaded by hand). A bot (a fake client,
 	// or a CBasePlayer subclass overriding this): the automatic switch and reload. The one hook future bots use.
 	virtual tf_empty_weapon::Policy EmptyWeaponPolicy( void ) const;
@@ -308,7 +309,7 @@ public:
 	int m_iTfDevForceButtons;	// P15k test build: buttons held by tf_test_emptyweapon press until m_flTfDevForceUntil (a second client of a listen server has no keyboard here)
 	float m_flTfDevForceUntil;
 #endif
-	bool TF_DropItem( CBasePlayerItem *pItem );		// P11j: drop one specific item exactly as the G key does; false if a rule refused
+	bool TF_DropItem( CBasePlayerItem *pItem, bool withReserve = false );		// P11j: drop one specific item exactly as the G key does; false if a rule refused
 	float m_flTfReloadPoseEnd;		// P13g: the third-person reload pose is held until this time (0 = none); not saved
 	float m_flTfReloadPoseStart, m_flTfReloadSeqSeconds;
 	int m_iTfReloadWeapon;
@@ -332,7 +333,15 @@ public:
 	bool TF_GiveWeapon( const tf_weapon_registry::WeaponEntry &entry );	// P11j: the TF give path; false (with a console message) if refused
 	bool TF_GiveNewItem( const char *classname, bool armouryMode = false );	// P12e: GiveNamedItem that reports whether anything was taken (weapon or reserve); a refused leftover is removed
 	// P11d: packs one weapon (and optionally the reserve ammo of its type) into its own weaponbox, shared by G and the death drop
-	class CWeaponBox *TF_DropWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, const Vector &velocity );
+	// P15t: withReserve packs the reserve of the weapon's ammo type (reserveOverride >= 0: that many, the death-drop split) and takes it from the player
+	class CWeaponBox *TF_DropWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, const Vector &velocity, bool withReserve = false, int reserveOverride = -1 );
+	// P15t: the drop key (+tfdrop / -tfdrop): a tap drops the weapon in hand without the reserve on release, a hold of tf_loadout::kDropReserveHoldSeconds drops it with the reserve
+	tf_loadout::DropKey m_tfDropKey;
+	int m_iTfDropKeyWeapon;				// the weapon id in hand when the key went down; a different weapon in hand cancels the hold; not saved
+	void TF_DropKeyDown( void );
+	void TF_DropKeyUp( void );
+	void TF_DropKeyThink( void );
+	void TF_DropKeyCancel( const char *why );
 	BOOL HasPlayerItem( CBasePlayerItem *pCheckItem );
 	BOOL HasNamedPlayerItem( const char *pszItemName );
 	BOOL HasWeapons( void );// do I have ANY weapons?

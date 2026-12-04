@@ -62,7 +62,7 @@ public:
 	float Preference( void ) const { return m_pref; }
 	void SetClass( tf_bot::BotClass c, float pref ) { m_class = c; m_pref = pref; }
 	void GiveRolledPrimary( CBasePlayer *pl, const char *why );	// strip the old primary, roll a new one by class and preference, give and select it (tf_bot_loadout_run.cpp)
-	void TopUpReserve( bool enabled );	// after pfnRunPlayerMove: every carried weapon keeps at least one magazine of reserve (6.9.3)
+	void RefillReserve( bool enabled );	// P15t, after pfnRunPlayerMove: 1 or 2 magazines of reserve at spawn and each time a reserve reaches 0 (tf_bot_unlimited_ammo); replaces the P15o top-up
 	void ResetLife( void );			// death: the per-life ammo and last-seen state
 	int AmmoActionNow( void ) const { return (int)m_ammoAction; }
 	void SetStand( bool s ) { m_stand = s; }	// test build: it sees, aims and fires but never walks	// test build: stand or crouch while paused
@@ -199,5 +199,6 @@ private:
 	int m_lsRounds = 0, m_lsClip = -1;
 	int m_ammoLogged[8] = {};
 	int m_ammoLoggedN = 0;
+	unsigned long long m_reserveInit = 0;	// P15t: the ammo types whose spawn reserve was set this life (bit per ammo index); reset in ResetLife
 	float m_coverHold = 0.0f;
 };

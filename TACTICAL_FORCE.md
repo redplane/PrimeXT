@@ -126,8 +126,14 @@ P10a Pistol profile `kUSP`. Every number is cited `[RGD] file:line` (ReGameDLL_C
 
 ## Drop, pick-up and one weapon per slot (P11d)
 
-- **G = `drop`.** `kb_def.lst` / `kb_act.lst` carry `g` = `drop`. On the first redraw of a game start the client binds G to
-  `drop` only if `Key_LookupBinding( "drop" )` is empty, so a player who bound `drop` elsewhere keeps that key. `drop` drops the
+- **G = `+tfdrop` (P15t).** `kb_def.lst` / `kb_act.lst` carry `g` = `+tfdrop`. The client registers `+tfdrop` / `-tfdrop`, which send the
+  server commands `tf_dropdown` / `tf_dropup`; the server (`tf_loadout::DropKey`, `CBasePlayer::TF_DropKeyDown/Up/Think`, `PreThink`) decides: a
+  **tap** (released before 1 s, `kDropReserveHoldSeconds`) drops the weapon in hand without the reserve on release, exactly the P12m drop below; a **hold** of 1 s drops it
+  **with the whole reserve of its ammo type** at the 1 s mark (no wait for the release; the release later does nothing). The reserve goes into the weapon's own box
+  (`CWeaponBox::PackAmmo`, no separate ammo entity) and leaves the player, even when another carried weapon uses the type (MAC-10 held-drop: the whole `45acp` reserve goes, the USP keeps its magazine only). Switching weapon, dying or spawning
+  during the hold cancels it (nothing drops). Same code in SP and MP. The console command `drop [name]` is the tap variant at once (scripts and old binds keep working);
+  `dropreserve [name]` is the hold variant at once. A one-time migration (`TF_MigrateBinds`, `tf_binds_version` 2, archived) moves a key bound to `drop` to `+tfdrop` (a later re-bind by the player is kept).
+  On the first redraw of a game start the client binds G to `+tfdrop` only if neither `drop` nor `+tfdrop` is bound, so a player who bound it elsewhere keeps that key. `drop` drops the
   active weapon (`drop <classname>` drops a named one) in SP and MP, forward at 400 u/s, with its loaded rounds only (P12m: the reserve stays with the player; a player may hold reserve ammo and no weapon). It does nothing when dead, spectating, observing, at intermission, or with no weapon. When no weapon
   is left the server sends `CurWeapon 0 0 0` so the HUD ammo counter, ammo icon and crosshair hide (before P11d the console
   `drop` in MP left them on screen).
@@ -138,7 +144,7 @@ P10a Pistol profile `kUSP`. Every number is cited `[RGD] file:line` (ReGameDLL_C
 - **Boxes** show the weapon's own world model (`CBasePlayerItem::m_iszWorldModel`, saved at `FallInit`). `weaponbox` is always
   precached. SP boxes stay and are saved in save games.
 - **MP death:** every weapon whose slot rule has `dropOnDeath` (primary, then secondary) goes into its own box, side by side; the
-  box holds the weapon with its loaded rounds only (P12m); the dead player's reserve is lost, the respawn gives the loadout. SP is unchanged.
+  box holds the weapon with its loaded rounds and (P15t, reversing P12m) the dead player's reserve of its ammo type, capped at the carry limit; a type shared by the two dropped weapons (MAC-10 + USP, `45acp`) goes in the primary's box only (`tf_loadout::DropReserveSplit`); the secondary's box gets its magazine. Humans and bots alike, every mode (classic, bomb defuse, team deathmatch). A player who takes the box gets the weapon and the ammo through the usual pick-up rules. NPC death drops and armouries are unchanged. SP is unchanged.
 - **`tf_weapon_staytime`** (server, default 300): seconds a dropped weapon stays in MP. Clamped by `ClampStayTime`: negative and
   0 mean never expire (no think is set), above 3600 becomes 3600.
 - **Re-pick delay (P14z2):** the player who dropped a box cannot take it back for `tf_loadout::kDropRepickDelay` (1.0 s); every other
@@ -147,7 +153,7 @@ P10a Pistol profile `kUSP`. Every number is cited `[RGD] file:line` (ReGameDLL_C
   compares the toucher with `pev->owner` through `tf_loadout::MayTakeDroppedBox`. The same code runs in single-player and multiplayer.
   Why: a box thrown against a wall, or dropped on the spot, lands inside the dropper's hull and the touch gave the weapon straight back.
 - **Dev only (`TF_DEV_TESTS`)**: `weapon_tf_devprimary` (id 30, Primary slot, same models as the USP), server commands
-  `tf_test_tp`, `tf_test_give`, `tf_test_ammo`, `tf_test_kill`, `tf_test_drop`, `tf_test_nextweapon` and `tf_test_droprepick <client#> [setup|tobox|strip|report|touch]` (P14z2). None is in a release build.
+  `tf_test_tp`, `tf_test_give`, `tf_test_ammo`, `tf_test_kill`, `tf_test_drop`, `tf_test_dropreserve <client#> <hold|tap|shared|sharedusp|setupmac|setupak|keydown|keyup|report>` (P15t), `tf_test_nextweapon` and `tf_test_droprepick <client#> [setup|tobox|strip|report|touch]` (P14z2). None is in a release build.
 - Developer 2 logs: `TFDROP ...` lines (drops, box taken, slot refused, box expired).
 
 ## Bullet tracer from the muzzle (P11e)
@@ -362,7 +368,7 @@ wall penetration (CS: 3; TF bullets stop at the first surface). One big rifle sh
 - **Duplicate.** A new weapon of a class the player already holds is not refused any more (`tf_carry::DecidePickup`, used by `CGameRules::CanHavePlayerItem`): the item is consumed, the reserve grows by the same amount (capped), the held clip is not touched. At the carry limit nothing is added and the item stays where it is (R1). A dropped duplicate (`m_iDefaultAmmo == 0`) and a different weapon in the slot stay refused. This replaces P11d's "a second USP is refused with its ammo" for new weapons.
 - **Spawn loadout.** `tf_loadout` USP reserve is 100 (P12m; 24 in P11, 60 in P12c). `TF_GiveDefaultLoadout` only tops up what is missing after the weapon's own grant.
 - **Two weapons of one ammo type** each add their own reserve under the one carry limit.
-- **Logs (`developer 2`):** `TFCARRY new|duplicate <classname> clip=<n> reserve=<before>-><after> carry=<n> cap=<n>` (was `TFMAG ... mags=` before P12m); `TFDROP <classname> clip=<n> reserve-kept=<n>`; `TFPICKUP <new> added, still holding <held> (no auto-switch)`; `TFDROP slot <n>: <classname> refused (refuse)`. Dev build: `tf_weapons_selftest` covers the pure rules.
+- **Logs (`developer 2`):** `TFCARRY new|duplicate <classname> clip=<n> reserve=<before>-><after> carry=<n> cap=<n>` (was `TFMAG ... mags=` before P12m); `TFDROP <classname> clip=<n> reserve-packed=<n> reserve-left=<n>` (P15t: the reserve that went into the box, and what stayed with the player), `TFDROP key down|tap|hold|cancelled`; `TFPICKUP <new> added, still holding <held> (no auto-switch)`; `TFDROP slot <n>: <classname> refused (refuse)`. Dev build: `tf_weapons_selftest` covers the pure rules.
 
 ## M3 pump shotgun and the 12-gauge ammo (P12d)
 
@@ -1358,7 +1364,7 @@ A dead body (a player, a bot, an NPC corpse) that comes to rest on a support too
 - **Pickups:** `tf_bot_pickup_weapons` defaults to 0: bots do not steer to floor weapons, but a bot walking over one picks it up through the normal touch rule, like a human. **Exception (human 2026-12-03), the low-ammo pickup:** a bot whose magazine is low (clip <= max( 1, floor( 20 % of the magazine ))), that is fighting (an enemy seen, or lost less than 2 s ago) and has no other loaded weapon to switch to rolls once per low-ammo spell: with 80 % it goes to the nearest dropped weapon or armoury item of the same HUD slot within 800 u (waypoint path cost at most 1200), drops its own weapon of that slot when it arrives, and takes the new one; with 20 %, or when none is in reach, it takes cover and reloads (`TFBOT lowammo pickup slot= ent= result=roll-lost|none-in-reach|go|dropped|done|gone|timeout`). An enemy Seen within 400 u with nothing to fetch: last stand (keep firing).
 - **Low magazine (6.9.1):** a loaded other weapon and the enemy within 1200 u: switch to it (and back, with a reload, when no enemy was seen for 2 s); an enemy known near but no way to switch: take cover and reload there; no enemy near: reload in place. `TFBOT ammo low slot= weapon= clip= action=`.
 - **Last-seen fire (6.9.2):** an enemy this bot itself saw and lost within the window (easy never, normal 1.0 s, hard 1.5 s, expert 2.0 s) is shot at his current position (Server) only when the line from the gun meets nothing but breakables with health left (no wall penetration in TF), at most 2000 u, no teammate in line, magazine not low, round budget (automatic 5, Semi / Burst 3, sniper and shotgun 1 rounds). `TFBOT lastseen fire|stop slot= ... why=window|budget|seen|blocked|ammo`.
-- **Unlimited reserve (Q-B20):** `tf_bot_unlimited_ammo` (1): after each `pfnRunPlayerMove` the controller keeps every carried weapon with an ammo type at least one magazine of reserve (never above the carry limit); the magazine still empties and is reloaded; humans are untouched. `TFBOT ammo unlimited slot= weapon= floor=` once per weapon per life.
+- **Bot reserve (P15t, replaces the P15o top-up of Q-B20):** `tf_bot_unlimited_ammo` (1): a bot has 1 or 2 magazines of reserve (random) per ammo type at the first alive frame of each life (`BotSpawnReserve`, the primary sizes a shared type), and each time a reserve reaches 0 it gets 1 or 2 magazines again (`BotReserveRefill`, `CTfBot::RefillReserve` after each `pfnRunPlayerMove`), never above the carry limit (SG 552: 30 or 60). Ammo picked up from a box is kept. `tf_bot_unlimited_ammo 0`: the normal reserve, no refill. Humans are untouched. Logs: `TFBOT reserve spawn|refill slot= weapon= magazines= reserve= (was n)`. A killed bot drops its magazine plus its reserve (0 to 2 magazines).
 - **Test build:** `tf_dev_bot_ammo <bot> <clip> [reserve]`, `tf_bot_lowammo_roll` (a fixed roll, -1 = random), `tf_bot_selftest` (+ `TestBotLoadout`, `TestBotAmmo`, `TestBotLastSeen`).
 
 ## Glock 17 on the named set and the SG 552 (P15q, tf-base-135)

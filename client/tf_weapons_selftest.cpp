@@ -339,6 +339,33 @@ static void TestDeathDrops( void )
 	{ const int in[] = { 1, 99, 0 }; const int ex[] = { 2, 0, 1 }; n = ChooseDeathDrops( in, 3, out, 8 ); Check( SameInts( out, n, ex, 3 ), "ChooseDeathDrops an unknown slot drops last" ); }
 }
 
+// P15t: the death-drop reserve split and the drop-key tap / hold decision
+static void TestDropReserve( void )
+{
+	using tf_loadout::DropReserveSplit;
+	using tf_loadout::DropKey;
+	int res[8] = { 0 }, out[4];
+	res[3] = 90; res[5] = 40;
+	{ const int t[] = { 3, 3 }; DropReserveSplit( t, 2, res, 8, out ); Check( out[0] == 90 && out[1] == 0, "P15t split: MAC-10 + USP share 45acp -> the primary's box takes the whole reserve, the secondary's gets 0" ); }
+	{ const int t[] = { 3, 5 }; DropReserveSplit( t, 2, res, 8, out ); Check( out[0] == 90 && out[1] == 40, "P15t split: different types -> each its own reserve" ); }
+	{ const int t[] = { 5 }; DropReserveSplit( t, 1, res, 8, out ); Check( out[0] == 40, "P15t split: only the secondary dropped -> it takes the reserve" ); }
+	{ const int t[] = { 2, 3 }; DropReserveSplit( t, 2, res, 8, out ); Check( out[0] == 0 && out[1] == 90, "P15t split: reserve 0 of a type -> 0" ); }
+	{ const int t[] = { -1, 3 }; DropReserveSplit( t, 2, res, 8, out ); Check( out[0] == 0 && out[1] == 90, "P15t split: a weapon with no ammo type gets 0" ); }
+	{ const int t[] = { 9, 3 }; DropReserveSplit( t, 2, res, 8, out ); Check( out[0] == 0 && out[1] == 90, "P15t split: an ammo index out of range gets 0" ); }
+	{ DropReserveSplit( NULL, 0, res, 8, out ); Check( true, "P15t split: no weapons -> nothing written" ); }
+
+	DropKey k;
+	Check( !k.Think( 5.0f ) && !k.OnUp( 5.0f ), "P15t key: no down -> Think and OnUp do nothing" );
+	k.OnDown( 10.0f ); Check( !k.Think( 10.5f ) && k.OnUp( 10.2f ), "P15t key: released at 0.2 s -> a tap" );
+	Check( !k.down && !k.OnUp( 10.3f ), "P15t key: after the tap the key is reset, a second release does nothing" );
+	k.OnDown( 20.0f ); Check( !k.Think( 20.99f ), "P15t key: 0.99 s held -> no hold yet" );
+	Check( k.Think( 21.0f ) && !k.Think( 21.5f ), "P15t key: at 1.0 s the hold fires once" );
+	Check( !k.OnUp( 22.0f ) && !k.down, "P15t key: a release after the hold fired does nothing more" );
+	k.OnDown( 30.0f ); k.OnDown( 30.9f ); Check( k.Think( 31.0f ), "P15t key: a second down while down is ignored (the timer keeps the first)" );
+	k.Reset(); k.OnDown( 40.0f ); k.Reset(); Check( !k.Think( 50.0f ) && !k.OnUp( 50.0f ), "P15t key: Reset (death, weapon switch) cancels the hold" );
+	k.OnDown( 60.0f ); Check( k.OnUp( 60.5f ), "P15t key: a new press after a cancelled one is a fresh tap" );
+}
+
 static void TestReserveAmmoAndStayTime( void )
 {
 	using tf_loadout::ClampStayTime;
@@ -3450,6 +3477,7 @@ static void WeaponsSelfTest_f( void )
 	TestSlotRules();
 	TestDeathDrops();
 	TestReserveAmmoAndStayTime();
+	TestDropReserve();
 	TestSanitizeTracer();
 	TestMuzzleSource();
 	TestViewRelative();

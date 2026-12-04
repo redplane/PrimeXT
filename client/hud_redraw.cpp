@@ -62,18 +62,21 @@ int CHud :: Redraw( float flTime, int intermission )
 	{
 		s_dropBindChecked = true;
 		const char *dropKey = gEngfuncs.Key_LookupBinding( "drop" );
-		if( !dropKey || !*dropKey )
+		const char *tfDropKey = gEngfuncs.Key_LookupBinding( "+tfdrop" );	// P15t: the held drop key (tap / hold) replaces the plain drop bind
+		if(( !dropKey || !*dropKey ) && ( !tfDropKey || !*tfDropKey ))
 		{
-			gEngfuncs.pfnClientCmd( "bind g drop" );
-			gEngfuncs.Con_DPrintf( "TF: nothing was bound to drop, binding G to drop\n" );
+			gEngfuncs.pfnClientCmd( "bind g +tfdrop" );
+			gEngfuncs.Con_DPrintf( "TF: nothing was bound to drop, binding G to +tfdrop\n" );
 		}
 		else
-			gEngfuncs.Con_DPrintf( "TF: drop is already bound to %s, G left alone\n", dropKey );
+			gEngfuncs.Con_DPrintf( "TF: drop is already bound to %s, G left alone\n", ( dropKey && *dropKey ) ? dropKey : tfDropKey );
 		s_dropBindFrames = 1;
 	}
 	else if( s_dropBindFrames > 0 && ++s_dropBindFrames == 120 )
 	{
-		const char *dropKey = gEngfuncs.Key_LookupBinding( "drop" );
+		const char *dropKey = gEngfuncs.Key_LookupBinding( "+tfdrop" );
+		if( !dropKey || !*dropKey )
+			dropKey = gEngfuncs.Key_LookupBinding( "drop" );
 		gEngfuncs.Con_DPrintf( "TF: drop is bound to %s\n", ( dropKey && *dropKey ) ? dropKey : "(nothing)" );
 		s_dropBindFrames = 0;
 	}

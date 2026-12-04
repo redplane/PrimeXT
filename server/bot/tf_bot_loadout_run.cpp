@@ -70,33 +70,48 @@ void CTfBot::GiveRolledPrimary( CBasePlayer *pl, const char *why )
 		}
 	}
 	pl->GiveNamedItem( we->classname );
+	{	// P15t: the new primary gets its 1 or 2 magazines of reserve (the next RefillReserve frame)
+		CBasePlayerItem *ni = nullptr;
+		for( int t = 0; t < MAX_ITEM_TYPES && !ni; t++ )
+			for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+				if( !strcmp( STRING( it->pev->classname ), we->classname )) { ni = it; break; }
+		const int nai = ni ? ni->PrimaryAmmoIndex() : -1;
+		if( nai >= 0 && nai < 64 )
+			m_reserveInit &= ~( 1ULL << nai );
+	}
 	pl->SelectItem( we->classname, tf_weapon_switch::How::Instant );	// P15p (Q-P2): the round loadout never holsters
 	ALERT( at_console, "TFBOT loadout slot=%d class=%s p=%.0f roll=%.2f preferred=%d weapon=%s stripped=%s why=%s\n", m_index, ClassName( m_class ), m_pref, rollPref, preferred ? 1 : 0, we->classname, stripped, why ? why : "" );
 }
 
-void CTfBot::TopUpReserve( bool enabled )
+void CTfBot::RefillReserve( bool enabled )
 {
 	CBasePlayer *pl = Player();
 	if( !enabled || !pl || !pl->IsAlive())
 		return;
+	unsigned long long seen = 0;	// each ammo type once per call, the primary first (a shared type, 45acp: sized from the primary's magazine)
 	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
 		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
 		{
 			const int ai = it->PrimaryAmmoIndex();
-			if( ai < 0 || ai >= MAX_AMMO_SLOTS || it->TF_IsBomb())
-				continue;		// no ammo type (the C4 and other equipment)
+			if( ai < 0 || ai >= MAX_AMMO_SLOTS || ai >= 64 || it->TF_IsBomb() || ( seen & ( 1ULL << ai )))
+				continue;		// no ammo type (the C4 and other equipment), or the type was handled
+			seen |= 1ULL << ai;
+			const int magazines = RANDOM_LONG( 1, 2 );
 			const int before = pl->m_rgAmmo[ai];
-			const int after = ReserveTopUp( before, it->iMaxClip(), it->iMaxAmmo1(), enabled );
-			if( after != before )
-				pl->m_rgAmmo[ai] = after;
-			const int wid = it->iWeaponID();
-			bool logged = false;
-			for( int k = 0; k < m_ammoLoggedN; k++ )
-				logged = logged || m_ammoLogged[k] == wid;
-			if( !logged && m_ammoLoggedN < 8 )
+			int after = before;
+			const char *what = "refill";
+			if( !( m_reserveInit & ( 1ULL << ai )))
 			{
-				m_ammoLogged[m_ammoLoggedN++] = wid;
-				ALERT( at_aiconsole, "TFBOT ammo unlimited slot=%d weapon=%s floor=%d\n", m_index, STRING( it->pev->classname ), ReserveTopUp( 0, it->iMaxClip(), it->iMaxAmmo1(), true ));
+				m_reserveInit |= 1ULL << ai;
+				after = BotSpawnReserve( before, it->iMaxClip(), it->iMaxAmmo1(), enabled, magazines );
+				what = "spawn";
+			}
+			else
+				after = BotReserveRefill( before, it->iMaxClip(), it->iMaxAmmo1(), enabled, magazines );
+			if( after != before )
+			{
+				pl->m_rgAmmo[ai] = after;
+				ALERT( at_aiconsole, "TFBOT reserve %s slot=%d weapon=%s magazines=%d reserve=%d (was %d)\n", what, m_index, STRING( it->pev->classname ), magazines, after, before );
 			}
 		}
 }
@@ -104,6 +119,7 @@ void CTfBot::TopUpReserve( bool enabled )
 void CTfBot::ResetLife( void )
 {
 	m_ammoLoggedN = 0;
+	m_reserveInit = 0;
 	m_lowOccur = m_lowRolled = m_lowWon = m_coverReload = false;
 	m_ammoAction = AmmoAction::None;
 	m_lpActive = m_lpDropped = false;

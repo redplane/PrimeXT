@@ -625,7 +625,20 @@ void ClientCommand( edict_t *pEntity )
 	else if ( FStrEq(pcmd, "drop" ) )
 	{
 		// player is dropping an item. 
-		GetClassPtr((CBasePlayer *)pev)->DropPlayerItem((char *)CMD_ARGV(1));
+		GetClassPtr((CBasePlayer *)pev)->DropPlayerItem((char *)CMD_ARGV(1));	// P15t: the tap variant (the magazine only), at once
+	}
+	else if ( FStrEq(pcmd, "dropreserve" ) )
+	{
+		// P15t: the hold variant at once (for scripts and tests): the weapon drops with the whole reserve of its ammo type
+		GetClassPtr((CBasePlayer *)pev)->DropPlayerItem((char *)CMD_ARGV(1), true );
+	}
+	else if ( FStrEq(pcmd, "tf_dropdown" ) )
+	{
+		GetClassPtr((CBasePlayer *)pev)->TF_DropKeyDown();	// P15t: +tfdrop
+	}
+	else if ( FStrEq(pcmd, "tf_dropup" ) )
+	{
+		GetClassPtr((CBasePlayer *)pev)->TF_DropKeyUp();	// P15t: -tfdrop
 	}
 	else if ( FStrEq(pcmd, "fov" ) )
 	{

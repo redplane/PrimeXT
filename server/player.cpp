@@ -416,8 +416,7 @@ void CBasePlayer::PackDeadPlayerItems( void )
  	iAmmoRules = g_pGameRules->DeadPlayerAmmo( this );
 
 	// P11d: the Tactical Force multiplayer death drop. Every weapon whose slot rule says dropOnDeath (primary, then
-	// secondary) goes into its own box with its loaded rounds only (P12m: clip-only; the reserve is lost with the dead player, as the
-	// respawn gives the loadout).
+	// secondary) goes into its own box with its loaded rounds and (P15t, reversing P12m) the dead player's reserve of its ammo type.
 	if ( iWeaponRules == GR_PLR_DROP_GUN_TF )
 	{
 		CBasePlayerItem *rgpItems[ 20 ];
@@ -438,6 +437,18 @@ void CBasePlayer::PackDeadPlayerItems( void )
 		int rgDrop[ 8 ];
 		const int nDrop = tf_loadout::ChooseDeathDrops( rgSlots, nItems, rgDrop, 8 );
 
+		// P15t: each dropped weapon's box carries its magazine plus the dead player's reserve of its ammo type; a type shared by two dropped
+		// weapons (MAC-10 + USP: 45acp) goes in the first box only (the primary's)
+		int rgAmmoType[ 8 ], rgPacked[ 8 ], rgReserve[ MAX_AMMO_SLOTS ];
+		for ( i = 0 ; i < MAX_AMMO_SLOTS ; i++ )
+			rgReserve[ i ] = m_rgAmmo[ i ];
+		for ( i = 0 ; i < nDrop ; i++ )
+		{
+			const char *szAmmo = rgpItems[ rgDrop[ i ] ]->pszAmmo1();
+			rgAmmoType[ i ] = ( szAmmo && *szAmmo ) ? GetAmmoIndex( szAmmo ) : -1;
+		}
+		tf_loadout::DropReserveSplit( rgAmmoType, nDrop, rgReserve, MAX_AMMO_SLOTS, rgPacked );
+
 		UTIL_MakeVectors( Vector( 0, GetAbsAngles().y, 0 ));	// yaw only, so the boxes sit side by side
 
 		for ( i = 0 ; i < nDrop ; i++ )
@@ -447,7 +458,7 @@ void CBasePlayer::PackDeadPlayerItems( void )
 			const Vector vecOrigin = GetAbsOrigin() + gpGlobals->v_right * flSide;
 			const Vector vecVelocity = GetAbsVelocity() * 1.2f + gpGlobals->v_right * ( flSide < 0 ? -40.0f : ( flSide > 0 ? 40.0f : 0.0f ));
 
-			TF_DropWeaponInBox( rgpItems[ rgDrop[ i ] ], vecOrigin, vecVelocity );
+			TF_DropWeaponInBox( rgpItems[ rgDrop[ i ] ], vecOrigin, vecVelocity, true, rgPacked[ i ] );
 		}
 
 		ALERT( at_aiconsole, "TFDROP death: %d weapon(s) dropped\n", nDrop );
@@ -641,6 +652,7 @@ void CBasePlayer::Killed( entvars_t *pevAttacker, int iGib )
 	CSound *pSound;
 
 	TF_CancelPendingSwitch( "death", false );	// P15p: no holster on death
+	TF_DropKeyCancel( "death" );	// P15t
 
 	// Holster weapon immediately, to allow it to cleanup
 	if ( m_pActiveItem )
@@ -1727,7 +1739,11 @@ void CBasePlayer::PreThink(void)
 	g_pGameRules->PlayerThink( this );
 
 	if ( g_fGameOver )
+	{
+		m_tfDropKey.Reset();
 		return;         // intermission or finale
+	}
+	TF_DropKeyThink();	// P15t: the held drop key
 
 	for( int i = 0; i < m_iNumKeyCatchers && ( pev->button || buttonsChanged ); i++ )
 	{
@@ -2875,6 +2891,8 @@ void CBasePlayer::Spawn( void )
 
 	m_pLastItem = NULL;
 	m_pTfPendingItem = NULL;	// P15p: a respawn starts with no holster running
+	m_tfDropKey.Reset();	// P15t: and no drop key held
+	m_iTfDropKeyWeapon = 0;
 	m_fInitHUD = TRUE;
 	m_iClientHideHUD = -1;  // force this to be recalculated
 	m_fWeapon = FALSE;
@@ -4865,7 +4883,7 @@ int CBasePlayer :: GetCustomDecalFrames( void )
 // DropPlayerItem - drop the named item, or if no name,
 // the active item. 
 //=========================================================
-void CBasePlayer::DropPlayerItem ( char *pszItemName )
+void CBasePlayer::DropPlayerItem ( char *pszItemName, bool withReserve )
 {
 	// P11d (criterion 7): nothing happens when dead, spectating, observing or at intermission
 	if ( !IsAlive() || ( pev->flags & FL_SPECTATOR ) || ( m_afPhysicsFlags & PFLAG_OBSERVER ) || g_fGameOver )
@@ -4910,13 +4928,75 @@ void CBasePlayer::DropPlayerItem ( char *pszItemName )
 		return;	// no active weapon, or no weapon of that name
 	}
 
-	TF_DropItem( pWeapon );
+	TF_DropItem( pWeapon, withReserve );
+}
+
+//=========================================================
+// P15t: the drop key. +tfdrop / -tfdrop (client) send tf_dropdown / tf_dropup. The server decides: released before kDropReserveHoldSeconds = the
+// G tap (the weapon in hand drops without the reserve, on release); held that long = the weapon in hand drops with the whole reserve of its
+// ammo type at the mark, without waiting for the release. Switching weapon, dying or spawning cancels a hold. Same code in single-player and multiplayer.
+//=========================================================
+static bool TfDropKeyUsable( CBasePlayer *pl )
+{
+	return pl->IsAlive() && !( pl->pev->flags & FL_SPECTATOR ) && !( pl->m_afPhysicsFlags & PFLAG_OBSERVER ) && !g_fGameOver;
+}
+
+void CBasePlayer::TF_DropKeyDown( void )
+{
+	if ( !TfDropKeyUsable( this ) || m_tfDropKey.down )
+		return;
+	m_iTfDropKeyWeapon = m_pActiveItem ? m_pActiveItem->iWeaponID() : 0;
+	m_tfDropKey.OnDown( gpGlobals->time );
+	ALERT( at_aiconsole, "TFDROP key down t=%.2f weapon=%s\n", gpGlobals->time, m_pActiveItem ? STRING( m_pActiveItem->pev->classname ) : "none" );
+}
+
+void CBasePlayer::TF_DropKeyUp( void )
+{
+	if ( !m_tfDropKey.down )
+		return;
+	if ( m_tfDropKey.OnUp( gpGlobals->time ) )
+	{
+		ALERT( at_aiconsole, "TFDROP key tap t=%.2f: drop without the reserve\n", gpGlobals->time );
+		if ( m_pActiveItem && m_pActiveItem->iWeaponID() == m_iTfDropKeyWeapon )
+			DropPlayerItem( NULL, false );
+		else
+			ALERT( at_aiconsole, "TFDROP key tap cancelled: the weapon in hand changed\n" );
+	}
+}
+
+void CBasePlayer::TF_DropKeyCancel( const char *why )
+{
+	if ( m_tfDropKey.down )
+		ALERT( at_aiconsole, "TFDROP key cancelled (%s)\n", why );
+	m_tfDropKey.Reset();
+}
+
+void CBasePlayer::TF_DropKeyThink( void )
+{
+	if ( !m_tfDropKey.down )
+		return;
+	if ( !TfDropKeyUsable( this ) )
+	{
+		TF_DropKeyCancel( "dead or not playing" );
+		return;
+	}
+	if ( !m_pActiveItem || m_pActiveItem->iWeaponID() != m_iTfDropKeyWeapon )
+	{
+		TF_DropKeyCancel( "the weapon in hand changed" );	// human 2026-12-04: switching weapon during the hold cancels the drop
+		return;
+	}
+	if ( m_tfDropKey.Think( gpGlobals->time ) )
+	{
+		ALERT( at_aiconsole, "TFDROP key hold t=%.2f: drop with the reserve\n", gpGlobals->time );
+		DropPlayerItem( NULL, true );
+		m_tfDropKey.Reset();	// the hold is done: the release later does nothing, and no stale state is left for the weapon the drop selected
+	}
 }
 
 //=========================================================
 // TF_DropItem - P11j: the second half of the G drop (P11d), for one specific item. Used by DropPlayerItem and by give.
 //=========================================================
-bool CBasePlayer::TF_DropItem( CBasePlayerItem *pWeapon )
+bool CBasePlayer::TF_DropItem( CBasePlayerItem *pWeapon, bool withReserve )
 {
 	// the slot rule says whether this slot may be dropped by G (a future knife may not)
 	const int iId = pWeapon->iWeaponID();
@@ -4949,8 +5029,9 @@ bool CBasePlayer::TF_DropItem( CBasePlayerItem *pWeapon )
 	if( wasHolstering && m_pActiveItem && m_pActiveItem == pActiveBeforeDrop && pActiveBeforeDrop != pWeapon )
 		m_pActiveItem->Deploy();	// P15p: still in hand, it was mid-holster: it draws again
 
-	// thrown forward in the look direction. P12m: only the loaded rounds go with it; the reserve stays with the player
-	TF_DropWeaponInBox( pWeapon, GetAbsOrigin() + gpGlobals->v_forward * 10, gpGlobals->v_forward * 400 );
+	// thrown forward in the look direction. P12m: only the loaded rounds go with it and the reserve stays with the player; P15t: a held drop
+	// (withReserve) takes the whole reserve of the ammo type with it, even when another carried weapon uses that type
+	TF_DropWeaponInBox( pWeapon, GetAbsOrigin() + gpGlobals->v_forward * 10, gpGlobals->v_forward * 400, withReserve );
 
 	if ( !m_pActiveItem )
 	{
@@ -5177,7 +5258,7 @@ bool CBasePlayer::TF_GiveWeapon( const tf_weapon_registry::WeaponEntry &entry )
 // Used by the G drop and by the multiplayer death drop. The box shows the weapon's world model and, in multiplayer, expires
 // after tf_weapon_staytime (0 = never; no think is set at all).
 //=========================================================
-CWeaponBox *CBasePlayer::TF_DropWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, const Vector &velocity )
+CWeaponBox *CBasePlayer::TF_DropWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, const Vector &velocity, bool withReserve, int reserveOverride )
 {
 	{	// P12p: the weapon keeps its fire mode in the box (log only)
 		CBasePlayerWeapon *pDropped = dynamic_cast<CBasePlayerWeapon *>( pItem->GetWeaponPtr() );
@@ -5185,17 +5266,27 @@ CWeaponBox *CBasePlayer::TF_DropWeaponInBox( CBasePlayerItem *pItem, const Vecto
 			ALERT( at_aiconsole, "TFTRIGGER drop w=%s mode=%s player=%d\n", pDropped->m_pWeaponContext->WeaponLogName(), tf_trigger::ModeName( pDropped->m_pWeaponContext->GetTriggerMode() ), entindex() );
 	}
 
-	// P12m: the box holds the weapon and its own clip only; the player's reserve is not touched (only logged)
-	int iReserve = 0;
+	// P12m: the box holds the weapon and its own clip only and the player keeps the reserve. P15t: withReserve (the held G drop, the death drop)
+	// also packs the reserve of the weapon's ammo type (reserveOverride >= 0: that many, the death-drop split) and takes it from the player.
+	int iReserve = 0, iAmmoIndex = -1;
 	const char *szAmmo = pItem->pszAmmo1();
 	if ( szAmmo && *szAmmo )
 	{
-		const int iAmmoIndex = GetAmmoIndex( szAmmo );
+		iAmmoIndex = GetAmmoIndex( szAmmo );
 		if ( iAmmoIndex != -1 )
 			iReserve = m_rgAmmo[ iAmmoIndex ];
 	}
 
-	return TF_PackWeaponInBox( pItem, origin, GetAbsAngles(), velocity, edict(), iReserve );	// P14c: the shared body
+	int iPacked = 0;
+	if ( withReserve && iAmmoIndex != -1 )
+	{
+		iPacked = ( reserveOverride >= 0 ) ? reserveOverride : iReserve;
+		if ( iPacked > iReserve )
+			iPacked = iReserve;
+		m_rgAmmo[ iAmmoIndex ] = iReserve - iPacked;
+	}
+
+	return TF_PackWeaponInBox( pItem, origin, GetAbsAngles(), velocity, edict(), iPacked, iReserve - iPacked );	// P14c: the shared body
 }
 
 //=========================================================

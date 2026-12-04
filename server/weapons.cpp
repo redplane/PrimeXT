@@ -1629,7 +1629,7 @@ void CLaserSpot::Precache( void )
 // the multiplayer death drop and the NPC death drop. The box shows the weapon's p_ model (P13p); in multiplayer it expires after
 // tf_weapon_staytime (0 = never; no think is set at all).
 //=========================================================
-CWeaponBox *TF_PackWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, const Vector &angles, const Vector &velocity, edict_t *pOwner, int reserveKept )
+CWeaponBox *TF_PackWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, const Vector &angles, const Vector &velocity, edict_t *pOwner, int reservePacked, int reserveLeft )
 {
 	CWeaponBox *pWeaponBox = (CWeaponBox *)CBaseEntity::Create( "weaponbox", origin, angles, pOwner );
 	if ( !pWeaponBox )
@@ -1643,6 +1643,10 @@ CWeaponBox *TF_PackWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, co
 	const int iClip = ( pItem->GetWeaponPtr() && ((CBasePlayerWeapon *)pItem->GetWeaponPtr())->m_pWeaponContext ) ? ((CBasePlayerWeapon *)pItem->GetWeaponPtr())->m_pWeaponContext->m_iClip : -1;
 
 	pWeaponBox->PackWeapon( pItem );
+
+	// P15t: the reserve of the weapon's ammo type travels in the weapon's own box (no separate ammo entity)
+	if ( reservePacked > 0 && pItem->pszAmmo1() && *pItem->pszAmmo1() )
+		pWeaponBox->PackAmmo( ALLOC_STRING( pItem->pszAmmo1() ), reservePacked );
 
 	if ( !pWeaponBox->SetModelOfContents() )
 		return NULL;	// P11l: a box without a weapon model is removed (never happens for a TF weapon)
@@ -1658,11 +1662,11 @@ CWeaponBox *TF_PackWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, co
 			pWeaponBox->SetThink( &CWeaponBox::Kill );
 			pWeaponBox->SetNextThink( flStay );
 		}
-		ALERT( at_aiconsole, "TFDROP %s clip=%d reserve-kept=%d staytime=%g (0 = never)\n", STRING( pItem->pev->classname ), iClip, reserveKept, flStay );
+		ALERT( at_aiconsole, "TFDROP %s clip=%d reserve-packed=%d reserve-left=%d staytime=%g (0 = never)\n", STRING( pItem->pev->classname ), iClip, reservePacked, reserveLeft, flStay );
 	}
 	else
 	{
-		ALERT( at_aiconsole, "TFDROP %s clip=%d reserve-kept=%d (single-player: stays)\n", STRING( pItem->pev->classname ), iClip, reserveKept );
+		ALERT( at_aiconsole, "TFDROP %s clip=%d reserve-packed=%d reserve-left=%d (single-player: stays)\n", STRING( pItem->pev->classname ), iClip, reservePacked, reserveLeft );
 	}
 
 	return pWeaponBox;
