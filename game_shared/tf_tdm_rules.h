@@ -21,6 +21,7 @@ using tf_round_rules::Winner;
 constexpr float kDefaultTimeLimitMin = 10.0f, kMinTimeLimitMin = 10.0f, kMaxTimeLimitMin = 30.0f;
 constexpr int kDefaultKillLimit = 100, kMinKillLimit = 50, kMaxKillLimit = 150;
 constexpr float kRespawnDelay = 7.0f, kProtectSeconds = 3.0f, kEndSeconds = 5.0f;	// kEndSeconds == tf_mission_result::kHoldSeconds
+constexpr float kWeaponStaySeconds = 15.0f;	// P15s2: a dropped weapon (weaponbox) stays on the ground 15 s in team deathmatch
 constexpr int kGlowAmount = 16;	// TFM fm_set_rendering amount
 
 float ClampTimeLimit( float minutes );	// 10..30 (fractions kept); NaN -> 10

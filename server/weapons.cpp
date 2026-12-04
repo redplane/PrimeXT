@@ -30,6 +30,7 @@
 #include "soundent.h"
 #include "decals.h"
 #include "gamerules.h"
+#include "gamerules/tf_mode.h"
 #include "sv_materials.h"
 #include "user_messages.h"
 #include "weapons/tf_ammo.h"
@@ -1650,7 +1651,8 @@ CWeaponBox *TF_PackWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, co
 
 	if ( g_pGameRules->IsMultiplayer() )
 	{
-		const float flStay = tf_loadout::ClampStayTime( tf_weapon_staytime.value );
+		float flStay = tf_loadout::ClampStayTime( tf_weapon_staytime.value );
+		flStay = g_pGameRules->Mode()->WeaponStayTime( flStay );	// P15s2: team deathmatch 15 s
 		if ( flStay > 0.0f )
 		{
 			pWeaponBox->SetThink( &CWeaponBox::Kill );
