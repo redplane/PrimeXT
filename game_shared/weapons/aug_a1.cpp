@@ -46,6 +46,7 @@ CAugA1WeaponContext::CAugA1WeaponContext( std::unique_ptr<IWeaponLayer> &&layer 
 	m_iKickDirection( 0 )
 {
 	m_iDefaultAmmo = AUGA1_DEFAULT_GIVE;
+	SetRateOfFireRange( AUGA1_MIN_RPM, AUGA1_MAX_RPM );	// P15x
 	m_iId = WEAPON_AUGA1;
 	m_usFireAugA1 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "auga1" ));
 }
@@ -120,8 +121,9 @@ void CAugA1WeaponContext::PrimaryAttack()
 	ScopedShot();	// no-op for this row (resumeAfterShot false): a shot keeps the zoom, OQ-R4
 
 	m_iClip--;
+	const float shotGap = auga1::ShotCycle( zoomed, RateOfFire());	// P15x: 60 / RPM once picked (zoom does not matter), else the CS cycle
 #ifndef CLIENT_DLL
-	ALERT( at_aiconsole, "TFSHOT fire clip=%d mode=%s zoomed=%d\n", m_iClip, tf_trigger::ModeName( GetTriggerMode()), zoomed ? 1 : 0 );
+	ALERT( at_aiconsole, "TFSHOT fire clip=%d mode=%s zoomed=%d rpm=%d next=%.4f t=%.3f\n", m_iClip, tf_trigger::ModeName( GetTriggerMode()), zoomed ? 1 : 0, RateOfFire(), shotGap, m_pLayer->GetTime());
 #endif
 
 	// P15w: one shoot animation; the round that empties the magazine plays shoot_empty (found by name)
@@ -156,7 +158,7 @@ void CAugA1WeaponContext::PrimaryAttack()
 	params.bparam1 = ( m_iClip == 0 ) ? 1 : 0;
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
-	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( auga1::CycleTime( zoomed ));	// [RGD] wpn_aug.cpp:90: 0.0825 s, 0.135 s zoomed
+	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( shotGap );	// [RGD] wpn_aug.cpp:90: 0.0825 s, 0.135 s zoomed
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
 	// P15w: the idle ( idle / idle_empty ) is due when the shot animation ends (SendNamedShootAnim); CS waited 1.9 s [RGD] wpn_aug.cpp:171
 

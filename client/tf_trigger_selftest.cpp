@@ -3051,6 +3051,180 @@ void TestEmptyRealWeapons( void )
 	EmptyRealWeaponChecks<CXM1014WeaponContext>( "XM1014", 16 );
 }
 
+// =====================================================================================================================
+// P15x: the rate of fire range (pure rules, then the real AUG A1 context driven by the RPM the server picked)
+// =====================================================================================================================
+void TestRateOfFireRules( void )
+{
+	using namespace tf_rate_of_fire;
+	Range r = MakeRange( 650, 750 );
+	Check( r.minRpm == 650 && r.maxRpm == 750, "P15x MakeRange: 650 / 750 kept" );
+	r = MakeRange( 750, 650 );
+	Check( r.minRpm == 650 && r.maxRpm == 750, "P15x MakeRange: min > max is swapped" );
+	Check( !IsDefined( MakeRange( 0, 750 )) && !IsDefined( MakeRange( 650, 0 )) && !IsDefined( MakeRange( -5, 700 )) && MakeRange( 0, 750 ).maxRpm == 0, "P15x MakeRange: (0, 750), (650, 0) and (-5, 700) are undefined (0 / 0)" );
+	r = MakeRange( 650, 5000 );
+	Check( r.minRpm == 650 && r.maxRpm == kMaxRpm, "P15x MakeRange: a max over kMaxRpm is clamped" );
+	r = MakeRange( 5000, 6000 );
+	Check( r.minRpm == kMaxRpm && r.maxRpm == kMaxRpm && IsDefined( r ), "P15x MakeRange: a min over kMaxRpm is clamped (min == max is defined)" );
+	Check( IsDefined( MakeRange( 650, 750 )) && !IsDefined( tf_rate_of_fire::kNone ) && !IsDefined( Range{ 700, 600 } ) && !IsDefined( Range{ 0, 600 } ), "P15x IsDefined: true for 650 / 750, false for 0 / 0, 700 / 600 and 0 / 600" );
+	const Range aug = { 650, 750 };
+	Check( Pick( tf_rate_of_fire::kNone, 700 ) == 0 && Pick( aug, 600 ) == 650 && Pick( aug, 700 ) == 700 && Pick( aug, 900 ) == 750 && Pick( aug, 650 ) == 650 && Pick( aug, 750 ) == 750, "P15x Pick: undefined 0; a roll below / inside / above the range gives min / the roll / max" );
+	Check( NeedsPick( aug, 0 ) && !NeedsPick( aug, 700 ) && !NeedsPick( tf_rate_of_fire::kNone, 0 ) && !NeedsPick( tf_rate_of_fire::kNone, 700 ), "P15x NeedsPick: only a defined range with no RPM yet" );
+	Check( FromState( tf_rate_of_fire::kNone, 700 ) == 0 && FromState( aug, 0 ) == 0 && FromState( aug, -3 ) == 0 && FromState( aug, 600 ) == 650 && FromState( aug, 800 ) == 750 && FromState( aug, 700 ) == 700,
+		"P15x FromState: no range 0; raw 0 / -3 0; 600 -> 650; 800 -> 750; 700 kept" );
+	Check( Near( IntervalFor( 600 ), 0.1 ) && Near( IntervalFor( 750 ), 0.08 ) && Near( IntervalFor( 650 ), 0.0923, 1e-4 ) && IntervalFor( 0 ) == 0.0f && IntervalFor( -4 ) == 0.0f, "P15x IntervalFor: 600 0.1, 750 0.08, 650 0.0923, 0 and negative 0" );
+	Check( ShotInterval( 0, 0.0825f ) == 0.0825f && ShotInterval( -1, 0.5f ) == 0.5f && Near( ShotInterval( 700, 0.0825f ), 60.0 / 700.0 ), "P15x ShotInterval: no RPM -> the fallback; 700 RPM -> 60 / 700" );
+	Check( RangeFor( WEAPON_AUGA1 ).minRpm == 650 && RangeFor( WEAPON_AUGA1 ).maxRpm == 750 && !IsDefined( RangeFor( WEAPON_AK47 )) && !IsDefined( RangeFor( 0 )) && !IsDefined( RangeFor( -1 )), "P15x RangeFor: the AUG A1 650 / 750, the AK-47 and unknown ids none" );
+	static_assert( kMaxRpm <= ( 1 << kNetBits ) - 1, "P15x: kMaxRpm fits the networked bits" );
+	Check( kMaxRpm <= ( 1 << kNetBits ) - 1, "P15x: kMaxRpm fits the 11 networked bits" );
+	Check( Near( auga1::ShotCycle( true, 700 ), 60.0 / 700.0 ) && Near( auga1::ShotCycle( false, 700 ), 60.0 / 700.0 ) && auga1::ShotCycle( true, 0 ) == AUGA1_CYCLE_TIME_ZOOM && auga1::ShotCycle( false, 0 ) == AUGA1_CYCLE_TIME,
+		"P15x auga1::ShotCycle: with an RPM zoom does not matter (60 / RPM); without one the CS 0.0825 / 0.135 s" );
+}
+
+void TestRateOfFireAugContext( void )
+{
+	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_AUGA1];
+	{
+		AugSim s( 0.01f, 30, 90 );
+		Check( s.w->m_iMinRateOfFire == 650 && s.w->m_iMaxRateOfFire == 750 && s.w->RateOfFire() == 0 && !s.w->HasRateOfFire() && s.w->ShotInterval( 0.0825f ) == 0.0825f,
+			"P15x AUG context: range 650 / 750, the client never picks (RPM 0), the interval falls back" );
+		s.w->ApplyRateOfFireState( 900 );
+		Check( s.w->RateOfFire() == 750 && s.w->HasRateOfFire(), "P15x AUG context: a net value above the range is clamped to 750" );
+		s.w->ApplyRateOfFireState( 0 );
+		Check( s.w->RateOfFire() == 0, "P15x AUG context: a net value of 0 clears the RPM" );
+	}
+	// 750 and 650 RPM, Full-Auto, Fire held 1 s
+	{
+		AugSim a( 0.01f, 30, 90 );
+		a.w->ApplyRateOfFireState( 750 );
+		a.Run( 100, IN_ATTACK );
+		char n[160];
+		sprintf_s( n, sizeof( n ), "P15x AUG 750 RPM: Fire held 1 s -> 12 to 13 rounds, each at least 0.08 s after the last (got %d)", (int)a.shotFrames.size() );
+		Check( a.shotFrames.size() >= 12 && a.shotFrames.size() <= 13 && a.Gaps( 60.0f / 750.0f ), n );
+		AugSim b( 0.01f, 30, 90 );
+		b.w->ApplyRateOfFireState( 650 );
+		b.Run( 100, IN_ATTACK );
+		sprintf_s( n, sizeof( n ), "P15x AUG 650 RPM: Fire held 1 s -> 10 to 11 rounds, each at least 0.0923 s after the last (got %d)", (int)b.shotFrames.size() );
+		Check( b.shotFrames.size() >= 10 && b.shotFrames.size() <= 11 && b.Gaps( 60.0f / 650.0f ), n );
+	}
+	// 3 s at 700 RPM: the average gap keeps the rate (no creep)
+	{
+		AugSim s( 0.01f, 90, 90 );
+		s.w->ApplyRateOfFireState( 700 );
+		s.Run( 300, IN_ATTACK );
+		const size_t n = s.shotFrames.size();
+		const double mean = n > 1 ? ( s.shotFrames[n - 1] - s.shotFrames[0] ) * 0.01 / ( n - 1 ) : 0.0;
+		char t[160];
+		sprintf_s( t, sizeof( t ), "P15x AUG 700 RPM: 3 s held -> the mean gap is 60 / 700 +- 0.01 s (got %.4f over %d rounds)", mean, (int)n );
+		Check( n > 30 && Near( mean, 60.0 / 700.0, 0.01 ), t );
+	}
+	// the shoot animation does not gate fire (requirement 4)
+	{
+		AugSim s( 0.01f, 30, 90 );
+		s.w->ApplyRateOfFireState( 700 );
+		bool firedDuringAnim = false, restarted = true;
+		float lastEnd = s.w->m_flShootAnimEnd;
+		size_t seen = 0;
+		for( int i = 0; i < 100; i++ )
+		{
+			const bool wasOver = s.w->ShootAnimOver();
+			s.Frame( IN_ATTACK );
+			if( s.shotFrames.size() > seen )
+			{
+				seen = s.shotFrames.size();
+				if( seen >= 2 )
+				{
+					firedDuringAnim = firedDuringAnim || !wasOver;
+					restarted = restarted && s.w->m_flShootAnimEnd > lastEnd - 0.011f;	// the animation restarts with every round (the timer was only counted down by dt)
+				}
+				lastEnd = s.w->m_flShootAnimEnd;
+			}
+		}
+		Check( s.shotFrames.size() >= 10 && firedDuringAnim && !s.w->ShootAnimOver(), "P15x AUG 700 RPM: rounds 2 to n fire while the 1.46 s shoot animation is still running (it never gates the next shot)" );
+		Check( restarted && s.w->m_flShootAnimEnd > 1.0f, "P15x AUG 700 RPM: each round restarts the shoot animation (its end stays about 1.46 s away)" );
+	}
+	// zoomed: the same gap as unzoomed (Q-X1 A)
+	{
+		AugSim u( 0.01f, 30, 90 ), z( 0.01f, 30, 90 );
+		u.w->ApplyRateOfFireState( 700 );
+		z.w->ApplyRateOfFireState( 700 );
+		z.state.fov = 55.0f;
+		u.Run( 100, IN_ATTACK );
+		z.Run( 100, IN_ATTACK );
+		Check( z.w->IsZoomed() && z.shotFrames.size() == u.shotFrames.size() && z.shotFrames.size() >= 11 && z.Gaps( 60.0f / 700.0f ), "P15x AUG 700 RPM zoomed: the same rounds and gaps as unzoomed, not the 0.135 s cycle" );
+	}
+	// Semi: still one round per click, never closer than 60 / RPM
+	{
+		AugSim s( 0.01f, 30, 90 );
+		s.w->ApplyRateOfFireState( 700 );
+		s.SetMode( kSemi );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.size() == 1, "P15x AUG Semi 700 RPM: Fire held 1 s -> exactly 1 round" );
+		for( int i = 0; i < 20; i++ ) { s.Run( 1, 0 ); s.Run( 5, IN_ATTACK ); }
+		int minGap = 1000;
+		for( size_t i = 1; i < s.shotFrames.size(); i++ ) minGap = s.shotFrames[i] - s.shotFrames[i - 1] < minGap ? s.shotFrames[i] - s.shotFrames[i - 1] : minGap;
+		char sn[200];
+		sprintf_s( sn, sizeof( sn ), "P15x AUG Semi 700 RPM: a click every 0.06 s -> a round every 9 frames at most, never closer than 60 / 700 s (%d rounds, shortest gap %d frames)", (int)s.shotFrames.size(), minGap );
+		Check( s.shotFrames.size() >= 10 && s.shotFrames.size() <= 16 && minGap >= 9 && s.Gaps( 60.0f / 700.0f ), sn );
+	}
+	// R and T still wait for the shoot animation (Q-X3, P12i)
+	{
+		AugSim s( 0.01f, 30, 90 );
+		s.w->ApplyRateOfFireState( 700 );
+		s.Run( 1, IN_ATTACK );
+		s.Run( 25, 0 );
+		s.Run( 1, IN_RELOAD );
+		Check( s.w->m_fReloadQueued == 1 && !s.w->m_fInReload && !s.w->ShootAnimOver(), "P15x AUG 700 RPM: R during the shoot animation is queued, not started" );
+		AugSim t( 0.01f, 30, 90 );
+		t.w->ApplyRateOfFireState( 700 );
+		t.Run( 1, IN_ATTACK );
+		t.Run( 25, 0 );
+		t.state.buttons = IN_ALT1; t.w->TriggerSwitchFrame(); t.state.buttons = 0; t.w->TriggerSwitchFrame();
+		Check( t.w->GetTriggerMode() == kFullAuto, "P15x AUG 700 RPM: T during the shoot animation is refused (still Full-Auto)" );
+		t.Run( 200, 0 );
+		t.state.buttons = IN_ALT1; t.w->TriggerSwitchFrame(); t.state.buttons = 0; t.w->TriggerSwitchFrame();
+		Check( t.w->GetTriggerMode() == kSemi, "P15x AUG 700 RPM: T after the animation ended switches to Semi" );
+	}
+	// the value belongs to the instance: a holster and a deploy keep it
+	{
+		AugSim s( 0.01f, 30, 90 );
+		s.w->ApplyRateOfFireState( 712 );
+		s.w->Holster();
+		s.w->Deploy();
+		Check( s.w->RateOfFire() == 712, "P15x AUG: Holster + Deploy keep the picked RPM" );
+	}
+	// sustained accuracy is unchanged: the default row, one drop per round
+	{
+		AugSim s( 0.01f, 30, 90 );
+		s.w->ApplyRateOfFireState( 750 );
+		s.Run( 100, IN_ATTACK );
+		const tf_accuracy::Sustained su = s.w->GetSustained();
+		Check( su.drop == 1.0f && su.minAccuracy == 70.0f && s.w->m_accuracy.sustained < 100.0f && s.w->m_accuracy.sustained >= 70.0f, "P15x AUG 750 RPM: sustained accuracy keeps the default row (drop 1, min 70) and drops under fire" );
+	}
+	CBaseWeaponContext::ItemInfoArray[WEAPON_AUGA1] = saved;
+}
+
+// a weapon without a range ignores a networked RPM and keeps its own cycle
+void TestRateOfFireUndefinedWeapons( void )
+{
+	{
+		AK47Sim s( 0.01f, 30, 90 );
+		s.w->ApplyRateOfFireState( 700 );
+		s.Run( 100, IN_ATTACK );
+		Check( s.w->RateOfFire() == 0 && !s.w->HasRateOfFire() && s.shotFrames.size() >= 8 && s.Gaps( AK47_CYCLE_TIME ), "P15x AK-47: a networked 700 stays 0 (no range) and the AK-47 fires at its own cycle time" );
+	}
+	{
+		State st = State();
+		struct Probe : CBaseWeaponContext { Probe( std::unique_ptr<IWeaponLayer> &&l ) : CBaseWeaponContext( std::move( l )) {} };
+		Probe p( std::make_unique<CClientWeaponLayerImpl>( st ));
+		Check( p.m_iMinRateOfFire == 0 && p.m_iMaxRateOfFire == 0 && p.RateOfFire() == 0 && p.ShotInterval( 0.123f ) == 0.123f && !p.PickRateOfFire( 700, "test", false ) && p.RateOfFire() == 0,
+			"P15x base context: 0 / 0 by default, ShotInterval is the fallback, a pick on an undefined range does nothing" );
+		p.SetRateOfFireRange( 600, 700 );
+		Check( p.PickRateOfFire( 800, "test", false ) && p.RateOfFire() == 700 && !p.PickRateOfFire( 600, "test", false ) && p.RateOfFire() == 700 && Near( p.ShotInterval( 1.0f ), 60.0 / 700.0 ),
+			"P15x base context: SetRateOfFireRange then a pick (clamped to 700) once; a second pick keeps it" );
+	}
+}
+
 void TestNoClash( void )
 {
 	static_assert( !std::is_same_v< tf_trigger::TriggerMode, tf_accuracy::FireMode >, "P12i: the trigger mode is a different type from the accuracy fire mode" );
@@ -3086,6 +3260,9 @@ void TriggerSelfTest_f( void )
 	TestSwitchOnContexts();
 	TestFamasContext();
 	TestAugContext();
+	TestRateOfFireRules();
+	TestRateOfFireAugContext();
+	TestRateOfFireUndefinedWeapons();
 	TestAugModelLength();
 	TestAR10Context();
 	TestAR10ModelLength();

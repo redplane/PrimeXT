@@ -140,6 +140,7 @@ public:
 	
 	int UpdateClientData( CBasePlayer *pPlayer ) override;	// sends hud info to client dll, if things have changed
 	virtual void ItemPostFrame() override;	// called each frame by the player PostThink
+	void TF_EnsureRateOfFire( const char *why );	// P15x: NeedsPick -> picks this instance's RPM once (server only); on why == "give" with an RPM already picked logs TFROF keep
 
 	int	PrimaryAmmoIndex() override { return m_pWeaponContext->PrimaryAmmoIndex(); }; // forward to weapon logic
 

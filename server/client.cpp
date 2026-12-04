@@ -1954,6 +1954,7 @@ int GetWeaponData( struct edict_s *player, struct weapon_data_s *info )
 							data->m_fReloadTime = ctx->m_accuracy.sustained + 0.004f;	// P12u: percent, delta scale x100 (truncates), so bias 0.4 of a step
 						}
 						data->iuser2 = ctx->m_fTriggerLatched;	// P11c: the trigger latch (prediction); P12i: every weapon
+						data->iuser4 = ctx->m_iRateOfFire;	// P15x: the picked rate of fire (RPM), 0 = none
 						data->m_flNextReload = std::max(ctx->m_flShootAnimEnd, -0.001f);	// P12i: the end of the shoot animation (prediction)
 						data->m_fInZoom = ctx->m_fReloadQueued;	// P12i: a reload is queued
 						data->m_iWeaponState = tf_weapon_anim::PackDrawn( tf_trigger::PackNetState( ctx->GetTriggerMode(), ctx->m_fSwitchLatched, ctx->m_iBurstLeft ), ctx->m_fDrawnBefore != 0 );	// P12i / P12o: mode, switch latch, burst rounds left; P15p: bit 6 = drawn before

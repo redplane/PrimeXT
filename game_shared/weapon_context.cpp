@@ -805,6 +805,38 @@ void CBaseWeaponContext::SetSustainedAccuracy( float minAccuracy, float drop, fl
 	m_flAccuracyStableTime = su.stableTime;
 }
 
+void CBaseWeaponContext::SetRateOfFireRange( int minRpm, int maxRpm )
+{
+	const tf_rate_of_fire::Range r = tf_rate_of_fire::MakeRange( minRpm, maxRpm );
+	m_iMinRateOfFire = r.minRpm;
+	m_iMaxRateOfFire = r.maxRpm;
+}
+
+bool CBaseWeaponContext::PickRateOfFire( int roll, const char *why, bool forced )
+{
+	const tf_rate_of_fire::Range r = RateOfFireRange();
+	if( !tf_rate_of_fire::NeedsPick( r, m_iRateOfFire ))
+		return false;
+	m_iRateOfFire = tf_rate_of_fire::Pick( r, roll );
+#ifndef CLIENT_DLL
+	CBasePlayerWeapon *ent = m_pLayer->GetWeaponEntity();
+	ALERT( at_aiconsole, "TFROF pick w=%s rpm=%d interval=%.4f range=%d-%d src=%s why=%s ent=%d p=%d side=server\n", WeaponLogName(), m_iRateOfFire,
+		tf_rate_of_fire::IntervalFor( m_iRateOfFire ), r.minRpm, r.maxRpm, forced ? "forced" : "random", why ? why : "?",
+		ent ? ent->entindex() : 0, ( ent && ent->m_pPlayer ) ? ent->m_pPlayer->entindex() : 0 );
+#endif
+	return true;
+}
+
+void CBaseWeaponContext::ApplyRateOfFireState( int raw )
+{
+	const int v = tf_rate_of_fire::FromState( RateOfFireRange(), raw );
+#ifdef CLIENT_DLL
+	if( v != m_iRateOfFire && m_pLayer->ShouldRunFuncs())
+		gEngfuncs.Con_DPrintf( "TFROF net w=%s rpm=%d->%d side=client\n", WeaponLogName(), m_iRateOfFire, v );
+#endif
+	m_iRateOfFire = v;
+}
+
 tf_accuracy::Sustained CBaseWeaponContext::GetSustained() const
 {
 	tf_accuracy::Sustained su = tf_accuracy::kDefaultSustained;

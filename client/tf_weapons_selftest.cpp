@@ -2588,6 +2588,58 @@ static void TestChamberRule( void )
 	Check( probe.CanChamberRound(), "P15v chamber rule: a context built with the defaults chambers a round" );
 }
 
+// P15x: the rate of fire table. Only the AUG A1 has a range (650 / 750); every context's range equals tf_rate_of_fire::RangeFor( id ) and starts unpicked.
+static void TestRateOfFireTable( void )
+{
+	typedef CWeaponPredictingContext::PlayerState State;
+	State s = State();
+	auto L = [&]() { return std::make_unique<CClientWeaponLayerImpl>( s ); };
+	CHKUSPWeaponContext usp( L() );
+	CColtPythonWeaponContext colt( L() );
+	CAWPWeaponContext awp( L() );
+	CM3WeaponContext m3( L() );
+	CFamasG2WeaponContext fa( L() );
+	CAugA1WeaponContext aug( L() );
+	CAR10WeaponContext ar( L() );
+	CMP7WeaponContext mp7( L() );
+	CP90WeaponContext p90( L() );
+	CDragunovWeaponContext dr( L() );
+	CXM1014WeaponContext xm( L() );
+	CGlock17WeaponContext glock( L() );
+	CAK47WeaponContext ak( L() );
+	CMac10WeaponContext mac( L() );
+	CC4WeaponContext c4( L() );
+	CSG552WeaponContext sg( L() );
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg };
+	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P15x rate of fire table: one context per registry weapon (a new weapon must be added here)" );
+	bool match = true, unpicked = true;
+	int defined = 0;
+	for( CBaseWeaponContext *c : all )
+	{
+		const tf_rate_of_fire::Range r = tf_rate_of_fire::RangeFor( c->m_iId );
+		match = match && c->m_iMinRateOfFire == r.minRpm && c->m_iMaxRateOfFire == r.maxRpm;
+		unpicked = unpicked && c->RateOfFire() == 0 && !c->HasRateOfFire();
+		if( tf_rate_of_fire::IsDefined( c->RateOfFireRange())) defined++;
+	}
+	Check( match && unpicked, "P15x rate of fire table: every context's range equals RangeFor( id ) and no RPM is picked on a new context" );
+	Check( defined == 1 && aug.m_iMinRateOfFire == 650 && aug.m_iMaxRateOfFire == 750 && AUGA1_MIN_RPM == 650 && AUGA1_MAX_RPM == 750, "P15x rate of fire table: only the AUG A1 has a range, 650 to 750 [human]" );
+}
+
+// P15x: the delta.lst the engine loads carries weapon_data_t.iuser4 as an unsigned 11-bit integer (the picked RPM)
+static void TestRateOfFireDelta( void )
+{
+	using namespace tf_net_models;
+	std::vector<uint8_t> buf;
+	if( !fs::LoadFileToBuffer( "delta.lst", buf ) || buf.empty())
+	{
+		gEngfuncs.Con_Printf( "SKIP P15x delta: delta.lst is not readable\n" );
+		return;
+	}
+	const FieldInfo f = FindField( (const char *)buf.data(), buf.size(), "weapon_data_t", "iuser4" );
+	Check( f.status == FieldStatus::Ok && !f.isSigned && f.multiplier == 1.0f && f.bits == tf_rate_of_fire::kNetBits, "P15x delta: weapon_data_t.iuser4 is an unsigned DT_INTEGER of 11 bits (the picked RPM)" );
+	Check( MaxUnsigned( f.bits ) >= (unsigned)tf_rate_of_fire::kMaxRpm, "P15x delta: the 11 bits hold every RPM up to kMaxRpm" );
+}
+
 static void TestBackModelDelta( void )
 {
 	std::vector<uint8_t> buf;
@@ -3593,6 +3645,8 @@ static void WeaponsSelfTest_f( void )
 	TestBackModelIndexCache();
 	TestBackModelSingleSource();
 	TestChamberRule();
+	TestRateOfFireTable();
+	TestRateOfFireDelta();
 	TestBackModelDelta();
 	TestDeltaLstReader();
 	TestModelIndexDeltaWidths();

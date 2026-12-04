@@ -468,6 +468,18 @@ BEGIN_DATADESC( CBasePlayerWeapon )
 	DEFINE_BASEPLAYERWEAPON_FIELD( m_iId, FIELD_INTEGER ),
 	DEFINE_BASEPLAYERWEAPON_FIELD( m_fDrawnBefore, FIELD_INTEGER ),	// P15p: an old save has no such field: 0 = the first draw is the initial one
 	DEFINE_BASEPLAYERWEAPON_FIELD( m_fInSpecialReload, FIELD_INTEGER ),
+	// P15x: the picked rate of fire (RPM), sanitised to the weapon's range on load. An old save has no such field: 0 = TF_EnsureRateOfFire( "late" ) picks on the first frame.
+	DEFINE_CUSTOM_FIELD( m_iRateOfFire, FIELD_INTEGER, [](CBaseEntity *pEntity, void *pData, size_t dataSize) {
+		CBasePlayerWeapon *p = reinterpret_cast<CBasePlayerWeapon*>(pEntity);
+		const int v = p->m_pWeaponContext->m_iRateOfFire;
+		std::memcpy(pData, &v, dataSize);
+	},
+	[](CBaseEntity *pEntity, const void *pData, size_t dataSize) {
+		CBasePlayerWeapon *p = reinterpret_cast<CBasePlayerWeapon*>(pEntity);
+		int v = 0;
+		std::memcpy(&v, pData, dataSize);
+		p->m_pWeaponContext->ApplyRateOfFireState(v);
+	}),
 	// P12i A15: the current firing mode (private in the context, so through its accessors). An old save has no such field: the constructor's default stays.
 	// The queued reload and the shoot-animation timer are not saved: a load starts with nothing queued.
 	DEFINE_CUSTOM_FIELD( m_iTriggerMode, FIELD_INTEGER, [](CBaseEntity *pEntity, void *pData, size_t dataSize) {
@@ -764,6 +776,7 @@ int CBasePlayerWeapon::AddToPlayer( CBasePlayer *pPlayer )
 	// P15p (human, 2026-12-04): m_fDrawnBefore belongs to the weapon instance. It starts 0 when the instance is created (loadout, give, armoury, map)
 	// and is NOT cleared here: a weapon dropped after its first draw (it travels in the weaponbox, same entity) does not play draw_initial again,
 	// whoever picks it up. A duplicate pick-up only takes ammo and destroys the dropped instance; the carried weapon keeps its own flag.
+	TF_EnsureRateOfFire( "give" );	// P15x: every way a player gets a weapon ends here (a re-picked dropped instance keeps its RPM)
 	pPlayer->AddWeapon( m_pWeaponContext->m_iId );
 	tf_accuracy::MarkRested( m_pWeaponContext->m_accuracy );	// P12g A10: a newly obtained weapon is fully settled
 
@@ -836,7 +849,36 @@ int CBasePlayerWeapon::UpdateClientData( CBasePlayer *pPlayer )
 
 void CBasePlayerWeapon::ItemPostFrame()
 {
+	TF_EnsureRateOfFire( "late" );	// P15x: an old save, or any path that skipped AddToPlayer
 	m_pWeaponContext->ItemPostFrame();
+}
+
+// P15x: the one place the RPM of an instance is chosen (the server only; the client reads it from weapon_data_t.iuser4). Once per instance: a
+// dropped weapon that is picked up again (same entity) keeps it.
+void CBasePlayerWeapon::TF_EnsureRateOfFire( const char *why )
+{
+	if ( !m_pWeaponContext )
+		return;
+	const tf_rate_of_fire::Range r = m_pWeaponContext->RateOfFireRange();
+	if ( !tf_rate_of_fire::IsDefined( r ))
+		return;
+	if ( !tf_rate_of_fire::NeedsPick( r, m_pWeaponContext->m_iRateOfFire ))
+	{
+		if ( why && !strcmp( why, "give" ))
+			ALERT( at_aiconsole, "TFROF keep w=%s rpm=%d why=%s ent=%d p=%d\n", m_pWeaponContext->WeaponLogName(), m_pWeaponContext->m_iRateOfFire, why,
+				entindex(), m_pPlayer ? m_pPlayer->entindex() : 0 );
+		return;
+	}
+	int roll = RANDOM_LONG( r.minRpm, r.maxRpm );
+	bool forced = false;
+#ifdef TF_DEV_TESTS
+	if ( tf_dev_rof_force.value != 0.0f )
+	{
+		roll = (int)tf_dev_rof_force.value;	// clamped into the weapon's range by Pick
+		forced = true;
+	}
+#endif
+	m_pWeaponContext->PickRateOfFire( roll, why, forced );
 }
 
 BOOL CBasePlayerWeapon :: AddPrimaryAmmo( int iCount, char *szName, int iMaxClip, int iMaxCarry )

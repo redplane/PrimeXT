@@ -21,6 +21,7 @@ GNU General Public License for more details.
 #include "weapon_layer.h"
 #include "weapons/tf_accuracy.h"
 #include "weapons/tf_reload.h"
+#include "weapons/tf_rate_of_fire.h"
 #include "weapons/tf_shells.h"
 #include "weapons/tf_trigger_mode.h"
 #include "weapons/tf_reload_gate.h"
@@ -216,6 +217,19 @@ public:
 	float m_flAccuracyStableTime = tf_accuracy::kDefaultAccuracyStableTime;	// s standing still to recover min -> 100 (crouching: x0.8)
 	void SetSustainedAccuracy( float minAccuracy, float drop, float stableTime, float burstDrop = -1.0f );	// clamps min to [0,100], drop to [0,100], stable to >= 0
 	tf_accuracy::Sustained GetSustained() const;
+	// P15x rate of fire (RPM). The range is fixed per weapon type (set by the constructor through SetRateOfFireRange; 0 / 0 = undefined: the weapon keeps its own
+	// cycle time). The picked value is per instance, chosen once by the server when a player first gets the instance (CBasePlayerWeapon::TF_EnsureRateOfFire)
+	// and networked in weapon_data_t.iuser4. The client never picks.
+	int m_iMinRateOfFire = tf_rate_of_fire::kUndefined;
+	int m_iMaxRateOfFire = tf_rate_of_fire::kUndefined;
+	int m_iRateOfFire = tf_rate_of_fire::kUndefined;	// 0 = undefined / not picked yet: the weapon's own cycle time
+	void SetRateOfFireRange( int minRpm, int maxRpm );	// tf_rate_of_fire::MakeRange; constructor only
+	tf_rate_of_fire::Range RateOfFireRange() const { return { m_iMinRateOfFire, m_iMaxRateOfFire }; }
+	int RateOfFire() const { return m_iRateOfFire; }
+	bool HasRateOfFire() const { return m_iRateOfFire > 0; }
+	bool PickRateOfFire( int roll, const char *why, bool forced );	// NeedsPick -> m_iRateOfFire = Pick( roll ), logs TFROF pick; returns true when it picked
+	void ApplyRateOfFireState( int raw );	// tf_rate_of_fire::FromState (client net read, save restore); logs TFROF net on the client when it changes
+	float ShotInterval( float fallbackCycle ) const { return tf_rate_of_fire::ShotInterval( m_iRateOfFire, fallbackCycle ); }
 	tf_accuracy::Sustained GetSustainedActive() const;	// GetSustained with drop = the burst drop while the trigger mode is Burst (the drop of the shot about to fire)
 	tf_accuracy::State m_accuracy;		// P10a: networked via weapon_data_t (fuser1, iuser1, fuser4); not saved
 	float m_flLastShotSpread;			// P10a: spread of the last counted shot (readout, local only)
