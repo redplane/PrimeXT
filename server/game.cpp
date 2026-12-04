@@ -40,6 +40,9 @@
 #include "weapons/tf_weapon_pose.h"
 #include "server_weapon_layer_impl.h"
 #include "weapons/aug_a1.h"
+#include "tf_eye_server.h"
+#include "npc/npc_player.h"
+#include "tf_eye_height.h"
 
 cvar_t	displaysoundlist = {"displaysoundlist","0"};
 cvar_t	tf_spread_log = { "tf_spread_log", "0", FCVAR_SERVER | FCVAR_UNLOGGED };	// P10a: one console line per counted shot
@@ -1700,6 +1703,124 @@ static void Cmd_TestRof_f( void )
 		UTIL_Remove( pLeft );
 	ALERT( at_console, "TFROFTEST %s: %s\n", rules, fails ? "FAIL" : "PASS" );
 }
+// tf_test_eye <client#> [team | teamcheck | report]: P15z self-test of the per-model eye heights, on the ACTIVE rules class (single-player or listen server).
+//  (no stage)  the store holds every precached player model computed once; a repeated precache does not compute again; the client's physinfo key equals the store key of its model;
+//              a standing player has the stand height; a model that was never precached gets the stock key (AC18); the NPC players keep 28 / 12 (AC13)
+//  team        (team modes) moves the client to the other team: the model changes at the respawn; run `teamcheck` after the respawn
+//  teamcheck   the key equals the new model's store entry, nothing was computed again (AC8)
+//  report      every store entry and every client's key and view_ofs.z
+static int g_eyeTestModelBefore = 0;
+static void Cmd_TestEye_f( void )
+{
+	if ( CMD_ARGC() < 2 )
+	{
+		ALERT( at_console, "usage: tf_test_eye <client#> [team | teamcheck | report]\n" );
+		return;
+	}
+	CBasePlayer *pPlayer = TestClientArg( 1 );
+	if ( !pPlayer )
+		return;
+	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
+	const char *stage = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "";
+	auto keyOf = []( CBasePlayer *p ) -> const char * { return g_engfuncs.pfnInfoKeyValue( (char *)g_engfuncs.pfnGetPhysicsInfoString( p->edict()), (char *)tf_eye::kPhysKey ); };
+
+	if ( !strcmp( stage, "report" ))
+	{
+		for ( int i = 0; i < tf_eye_server::EntryCount(); i++ )
+		{
+			const tf_eye_model::ModelResult *r = tf_eye_server::EntryResult( i );
+			ALERT( at_console, "TFEYETEST %s: entry %s idx=%d key=%s computes=%d\n", rules, tf_eye_server::EntryPath( i ), tf_eye_server::EntryIndex( i ), r ? r->key : "-", tf_eye_server::ComputeCount( tf_eye_server::EntryPath( i )));
+			for ( int s = 0; r && s < tf_eye::kStateCount; s++ )
+				ALERT( at_console, "TFEYETEST %s:   %s=%g verdict=%s raw=%.2f upper=%s gait=%s reason=%s\n", rules, tf_eye::StateName( s ), r->state[s].height, tf_eye::VerdictName( r->state[s].verdict ), r->state[s].rawZ, r->state[s].upper, r->state[s].gait, r->state[s].reason );
+		}
+		for ( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if ( p ) ALERT( at_console, "TFEYETEST %s: client %d model=%d key=%s view_ofs.z=%g\n", rules, i, p->pev->modelindex, keyOf( p ), p->pev->view_ofs.z );
+		}
+		return;
+	}
+
+	int fails = 0;
+	auto check = [&]( bool ok, const char *what )
+	{
+		ALERT( at_console, "TFEYETEST %s: %s %s\n", rules, ok ? "ok  " : "FAIL", what );
+		if ( !ok ) fails++;
+	};
+	if ( !strcmp( stage, "team" ))
+	{
+		if ( !g_pGameRules->Mode()->HasTeams())
+		{
+			ALERT( at_console, "TFEYETEST %s: skip team (no teams in this mode)\n", rules );
+			return;
+		}
+		g_eyeTestModelBefore = pPlayer->pev->modelindex;
+		const int arg = pPlayer->m_tfTeam == tf_teams::Team::Rebel ? 2 : 1;
+		g_pGameRules->Mode()->RequestTeam( pPlayer, arg, "test" );
+		ALERT( at_console, "TFEYETEST %s: team requested (model before=%d); run tf_test_eye %s teamcheck after the respawn\n", rules, g_eyeTestModelBefore, CMD_ARGV( 1 ));
+		return;
+	}
+	if ( !strcmp( stage, "teamcheck" ))
+	{
+		const tf_eye_model::ModelResult *r = tf_eye_server::Lookup( pPlayer->pev->modelindex );
+		check( pPlayer->pev->modelindex != g_eyeTestModelBefore, "the model changed with the team" );
+		check( r && !strcmp( keyOf( pPlayer ), r->key ), "the key equals the new model's store entry" );
+		for ( int i = 0; i < tf_eye_server::EntryCount(); i++ )
+			check( tf_eye_server::ComputeCount( tf_eye_server::EntryPath( i )) == 1, UTIL_VarArgs( "%s was computed once", tf_eye_server::EntryPath( i )));
+		ALERT( at_console, "TFEYETEST %s: team %s\n", rules, fails ? "FAIL" : "PASS" );
+		return;
+	}
+
+	// AC1: every precached model computed once
+	check( tf_eye_server::EntryCount() >= 1, "the store holds the precached player models" );
+	for ( int i = 0; i < tf_eye_server::EntryCount(); i++ )
+	{
+		const char *path = tf_eye_server::EntryPath( i );
+		check( tf_eye_server::ComputeCount( path ) == 1, UTIL_VarArgs( "%s computed once", path ));
+		const int idx = tf_eye_server::EntryIndex( i );
+		const int computesBefore = tf_eye_server::EntryCount();
+		check( tf_eye_server::PrecachePlayerModel( path ) == idx && tf_eye_server::ComputeCount( path ) == 1 && tf_eye_server::EntryCount() == computesBefore, UTIL_VarArgs( "a second precache of %s returns the same index and does not compute", path ));
+	}
+	// lookup on set
+	{
+		const tf_eye_model::ModelResult *r = tf_eye_server::Lookup( pPlayer->pev->modelindex );
+		check( r != NULL, "the client's model is in the store" );
+		check( r && !strcmp( keyOf( pPlayer ), r->key ), "the client's physinfo key equals the store key of its model" );
+		if ( r && pPlayer->IsAlive() && !FBitSet( pPlayer->pev->flags, FL_DUCKING ) && FBitSet( pPlayer->pev->flags, FL_ONGROUND ) && pPlayer->pev->waterlevel < 2 )
+			check( pPlayer->pev->view_ofs.z == r->heights.h[tf_eye::kStand], "standing on the ground: view_ofs.z is the stand height" );
+		else
+			ALERT( at_console, "TFEYETEST %s: skip stand-height check (not standing still on the ground)\n", rules );
+	}
+	// AC18: a model that was never precached through the store
+	{
+		const int entries = tf_eye_server::EntryCount();
+		tf_eye_server::ApplyForModelIndex( pPlayer, -1, "test", false );
+		check( !strcmp( keyOf( pPlayer ), "28,12,28,28" ), "an unknown model index gets the stock key 28,12,28,28" );
+		check( tf_eye_server::EntryCount() == entries, "no late calculation for an unknown model" );
+		tf_eye_server::ApplyToPlayer( pPlayer, "test", false );
+		const tf_eye_model::ModelResult *r = tf_eye_server::Lookup( pPlayer->pev->modelindex );
+		check( r && !strcmp( keyOf( pPlayer ), r->key ), "the model's own key is restored" );
+	}
+	// AC13: NPC players keep the stock heights
+	{
+		check( VEC_VIEW.z == 28.0f && VEC_DUCK_VIEW.z == 12.0f, "VEC_VIEW / VEC_DUCK_VIEW are still 28 / 12" );
+		check( tf_eye::kStockStand == VEC_VIEW.z && tf_eye::kStockDuck == VEC_DUCK_VIEW.z, "the tf_eye stock heights equal VEC_VIEW / VEC_DUCK_VIEW" );
+		int npcs = 0, bad = 0;
+		for ( int i = gpGlobals->maxClients + 1; i < gpGlobals->maxEntities; i++ )
+		{
+			edict_t *pe = INDEXENT( i );
+			if ( FNullEnt( pe ) || !pe->pvPrivateData ) continue;
+			CBaseNpcPlayer *npc = dynamic_cast<CBaseNpcPlayer *>( CBaseEntity::Instance( pe ));
+			if ( !npc ) continue;
+			npcs++;
+			if ( pe->v.view_ofs.z != 28.0f && pe->v.view_ofs.z != 12.0f ) bad++;
+		}
+		if ( npcs ) check( bad == 0, UTIL_VarArgs( "%d NPC player(s) keep view_ofs.z 28 or 12", npcs ));
+		else ALERT( at_console, "TFEYETEST %s: skip NPC check (no NPC player alive)\n", rules );
+	}
+	ALERT( at_console, "TFEYETEST %s: %s\n", rules, fails ? "FAIL" : "PASS" );
+}
+
 #endif // TF_DEV_TESTS
 
 void GameDLLInit( void )
@@ -1732,6 +1853,8 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_weaponanim", Cmd_TestWeaponAnim_f );	// P15p
 	g_engfuncs.pfnAddServerCommand( "tf_test_droprepick", Cmd_TestDropRepick_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_rof", Cmd_TestRof_f );	// P15x
+	tf_eye_server::RegisterDev();	// P15z: tf_dev_eye_* cvars
+	g_engfuncs.pfnAddServerCommand( "tf_test_eye", Cmd_TestEye_f );	// P15z
 	g_engfuncs.pfnAddServerCommand( "tf_test_health", Cmd_TestHealth_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_hurt", Cmd_TestHurt_f );
 #endif

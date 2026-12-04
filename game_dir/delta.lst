@@ -29,7 +29,7 @@ clientdata_t none
 	DEFINE_DELTA( health, DT_SIGNED | DT_FLOAT, 10, 1.0 ), // Cut # of bits?
 	DEFINE_DELTA( maxspeed, DT_FLOAT, 16, 10.0 ),
 	DEFINE_DELTA( flDuckTime, DT_INTEGER, 10, 1.0 ),
-	DEFINE_DELTA( view_ofs[2], DT_SIGNED | DT_FLOAT, 10, 4.0 ),
+	DEFINE_DELTA( view_ofs[2], DT_SIGNED | DT_FLOAT, 16, 64.0 ),  // P15z: 1/64 so the eye approach (steps of 1/16) travels exactly
 	DEFINE_DELTA( punchangle[0], DT_SIGNED | DT_FLOAT, 16, 8.0 ),
 	DEFINE_DELTA( punchangle[1], DT_SIGNED | DT_FLOAT, 16, 8.0 ),
 	DEFINE_DELTA( viewmodel, DT_INTEGER, 12, 1.0 ),	// P13n: 12 bits = FWGS MAX_MODEL_BITS (was 10: indices above 1023 were clamped to 1023)
