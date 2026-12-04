@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_teams.h"
 #include "tf_team_mode.h"
 #include "tf_tdm_mode.h"
+#include "tf_match_mode.h"
 #include "gamerules.h"
 #include "weapons.h"
 #include "tf_bomb.h"
@@ -537,18 +538,18 @@ static void Cmd_Boxes_f( void )
 
 static void Cmd_RoundRestart_f( void )
 {
-	if( CTeamModeBase *m = CTeamModeBase::Active())
+	if( CMatchModeBase *m = CMatchModeBase::Active())
 		m->DevEndRound();
 	else
-		ALERT( at_console, "tf_dev_round_restart: the game mode is not a team mode\n" );
+		ALERT( at_console, "tf_dev_round_restart: the game mode has no rounds or matches\n" );
 }
 
 static void Cmd_RoundWhen_f( void )
 {
-	CTeamModeBase *m = CTeamModeBase::Active();
+	CMatchModeBase *m = CMatchModeBase::Active();
 	if( !m || CMD_ARGC() < 6 )
 	{
-		ALERT( at_console, "usage: tf_dev_round_when <round> <freeze|live|ended> <seconds> <host|p2|server> <command> (team modes only)\n" );
+		ALERT( at_console, "usage: tf_dev_round_when <round> <freeze|live|ended> <seconds> <host|p2|server> <command> (round and match modes only)\n" );
 		return;
 	}
 	const char *ph = CMD_ARGV( 2 );
@@ -557,10 +558,10 @@ static void Cmd_RoundWhen_f( void )
 
 static void Cmd_RoundTime_f( void )
 {
-	if( CTeamModeBase *m = CTeamModeBase::Active())
+	if( CMatchModeBase *m = CMatchModeBase::Active())
 		m->DevSetClock( (float)atof( CMD_ARGV( 1 )));
 	else
-		ALERT( at_console, "tf_dev_round_time: the game mode is not a team mode\n" );
+		ALERT( at_console, "tf_dev_round_time: the game mode has no rounds or matches\n" );
 }
 
 // tf_test_round: the armoury reset of a round restart (needs player 1 in the game): a taken armoury comes back, a slid one goes home, a removed one stays removed
