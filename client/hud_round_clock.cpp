@@ -111,6 +111,8 @@ int CHudRoundClock::Draw( float flTime )
 				HUD_DrawClockPanel( text, r, g, b );
 			}
 		}
+		if( gHUD.m_Scoreboard.m_iFlags & HUD_ACTIVE )
+			return 1;	// P15y: the Tab scoreboard (drawn from the top) covers the score frames while it is held
 		if( gHUD.m_tfMode == (int)tf_game_mode::Mode::FreeForAll )
 		{
 			cl_entity_t *lp = gEngfuncs.GetLocalPlayer();
