@@ -217,10 +217,10 @@ void TestEyeModelInstalled( void )
 		Check( r.state[kStand].computed && r.state[kStand].verdict == Verdict::Eye && r.state[kStand].height >= 15.0f && r.state[kStand].height <= 30.0f, name );
 		snprintf( name, sizeof( name ), "P15z model %s: crouched keeps the stock 12 by the hull rule", path );
 		Check( r.state[kDuck].computed && r.state[kDuck].verdict == Verdict::Hull && r.state[kDuck].height == 12.0f, name );
-		snprintf( name, sizeof( name ), "P15z model %s: jump and swim are computed with a finite raw z", path );
-		Check( r.state[kJump].computed && r.state[kSwim].computed && isfinite( r.state[kJump].rawZ ) && isfinite( r.state[kSwim].rawZ ), name );
-		snprintf( name, sizeof( name ), "P15z model %s: sequences used are ref_aim_ak47 + idle1, crouch_aim_ak47 + crouch_idle, jump, treadwater", path );
-		Check( !strcmp( r.state[kStand].upper, "ref_aim_ak47" ) && !strcmp( r.state[kStand].gait, "idle1" ) && !strcmp( r.state[kDuck].upper, "crouch_aim_ak47" ) && !strcmp( r.state[kDuck].gait, "crouch_idle" ) && !strcmp( r.state[kJump].gait, "jump" ) && !strcmp( r.state[kSwim].upper, "treadwater" ), name );
+		snprintf( name, sizeof( name ), "P15z model %s: swim is computed with a finite raw z and the jump height is the stand height (human 2026-12-04)", path );
+		Check( r.state[kSwim].computed && isfinite( r.state[kSwim].rawZ ) && r.state[kJump].computed && r.state[kJump].height == r.state[kStand].height && r.heights.h[kJump] == r.heights.h[kStand] && r.state[kJump].rawZ == r.state[kStand].rawZ, name );
+		snprintf( name, sizeof( name ), "P15z model %s: sequences used are ref_aim_ak47 + idle1, crouch_aim_ak47 + crouch_idle, treadwater (jump = stand)", path );
+		Check( !strcmp( r.state[kStand].upper, "ref_aim_ak47" ) && !strcmp( r.state[kStand].gait, "idle1" ) && !strcmp( r.state[kDuck].upper, "crouch_aim_ak47" ) && !strcmp( r.state[kDuck].gait, "crouch_idle" ) && !strcmp( r.state[kJump].upper, "ref_aim_ak47" ) && !strcmp( r.state[kJump].gait, "idle1" ) && !strcmp( r.state[kSwim].upper, "treadwater" ), name );
 		tf_eye_model::Evaluate( hdr, (size_t)len, tf_eye_model::kEyeOffset, r2 );
 		snprintf( name, sizeof( name ), "P15z model %s: a second Evaluate is bit identical", path );
 		Check( !memcmp( &r.heights, &r2.heights, sizeof( r.heights )) && !strcmp( r.key, r2.key ), name );
@@ -260,7 +260,7 @@ void TestEyeModelFallbacks( void )
 		std::vector<byte> b = copy();
 		seqs( b )[find( b, "jump" )].label[0] = 'X';
 		tf_eye_model::Evaluate( (studiohdr_t *)b.data(), b.size(), ofs, r );
-		Check( !r.state[kJump].computed && !strcmp( r.state[kJump].reason, "no-seq:jump" ) && r.state[kJump].height == 28.0f && r.state[kStand].computed && r.state[kSwim].computed && r.state[kDuck].computed, "P15z fallback: no jump sequence -> only jump Missing (no-seq:jump)" );
+		Check( r.state[kJump].computed && r.state[kJump].height == r.state[kStand].height && r.state[kStand].computed && r.state[kSwim].computed && r.state[kDuck].computed, "P15z fallback: the jump height does not need a jump sequence (it is the stand height)" );
 	}
 	{	// treadwater and swim renamed
 		std::vector<byte> b = copy();
@@ -278,13 +278,13 @@ void TestEyeModelFallbacks( void )
 		for( int i = 0; i < h->numseq; i++ )
 			if( !strncmp( seqs( b )[i].label, "ref_aim_", 8 )) seqs( b )[i].numblends = 3;
 		tf_eye_model::Evaluate( h, b.size(), ofs, r );
-		Check( !r.state[kStand].computed && !r.state[kJump].computed && !strcmp( r.state[kStand].reason, "blends:3" ) && r.state[kDuck].computed && r.state[kSwim].computed, "P15z fallback: ref_aim with 3 blends -> stand and jump Missing (blends:3), duck and swim unchanged" );
+		Check( !r.state[kStand].computed && !r.state[kJump].computed && !strcmp( r.state[kStand].reason, "blends:3" ) && r.state[kDuck].computed && r.state[kSwim].computed, "P15z fallback: ref_aim with 3 blends -> stand and jump Missing (blends:3, jump follows stand), duck and swim unchanged" );
 	}
 	{	// seqgroup of jump
 		std::vector<byte> b = copy();
 		seqs( b )[find( b, "jump" )].seqgroup = 1;
 		tf_eye_model::Evaluate( (studiohdr_t *)b.data(), b.size(), ofs, r );
-		Check( !r.state[kJump].computed && !strcmp( r.state[kJump].reason, "seqgroup" ) && r.state[kStand].computed, "P15z fallback: jump in sequence group 1 -> jump Missing (seqgroup)" );
+		Check( r.state[kJump].computed && r.state[kJump].height == r.state[kStand].height && r.state[kStand].computed, "P15z fallback: a jump sequence in group 1 changes nothing (jump = stand)" );
 	}
 	{	// bad header
 		std::vector<byte> b = copy();

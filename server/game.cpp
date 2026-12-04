@@ -1781,6 +1781,12 @@ static void Cmd_TestEye_f( void )
 		const int computesBefore = tf_eye_server::EntryCount();
 		check( tf_eye_server::PrecachePlayerModel( path ) == idx && tf_eye_server::ComputeCount( path ) == 1 && tf_eye_server::EntryCount() == computesBefore, UTIL_VarArgs( "a second precache of %s returns the same index and does not compute", path ));
 	}
+	// the jump height is the stand height in every model (human 2026-12-04)
+	for ( int i = 0; i < tf_eye_server::EntryCount(); i++ )
+	{
+		const tf_eye_model::ModelResult *r = tf_eye_server::EntryResult( i );
+		check( r && r->heights.h[tf_eye::kJump] == r->heights.h[tf_eye::kStand], UTIL_VarArgs( "%s: jump height == stand height", tf_eye_server::EntryPath( i )));
+	}
 	// lookup on set
 	{
 		const tf_eye_model::ModelResult *r = tf_eye_server::Lookup( pPlayer->pev->modelindex );
