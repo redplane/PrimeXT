@@ -53,7 +53,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define M3_XHAIR_ANCHOR_GAP		4.0f	// P12n calibration: standing rest gap = kBaseGap (480-line units); fired 24 ~ the true 21.6 cone
 #define M3_XHAIR_MAX_GAP		48.0f	// P12n: = airborne fired (4 x 2 x 6), so every fired state is visible
 #define M3_CONE				0.0675f	// [RGD] wpn_m3.cpp:3 M3_CONE_VECTOR
-#define M3_CHAMBER			false	// [human] OQ-M11
+#define M3_CHAMBER			false	// [human] OQ-M11; one of the three exceptions to the chamber rule (M3, XM1014, Colt Python; 2026-12-04)
 #define M3_EJECTS_SHELLS		true	// P11h flag; the shell is delayed (client event queues it)
 #define M3_TRIGGER_MODES		tf_trigger::kSemiOnly	// P12i A4: supported Semi, default Semi (a pump shotgun: one shot per click)
 static_assert( tf_trigger::IsValidDef( M3_TRIGGER_MODES ), "P12i A3: the default mode is in the supported mask" );

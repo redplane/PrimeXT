@@ -14,7 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_reload
 {
 
-constexpr bool kDefaultCanChamberRound = false;	// a weapon that says nothing keeps the classic "fill to the magazine" reload
+constexpr bool kDefaultCanChamberRound = true;	// [human] 2026-12-04 (P15v): almost every weapon keeps a round in the chamber; M3, XM1014 and Colt Python pass false
 
 // The loaded count a reload aims for. A no-clip weapon (maxClip < 1) -> maxClip. With a chamber and at least 1 loaded -> maxClip + 1.
 // Otherwise (no chamber, or empty) -> maxClip.

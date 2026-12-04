@@ -544,8 +544,8 @@ static void TestReload( void )
 	Check( exOk, "tf_reload: 5+30 -> 13+22, 12+30 -> 13+29, 0+30 -> 12+18, 5+3 -> 8+0" );
 	Check( RoundsToLoad( 12, true, 5, 30 ) <= 30 && RoundsToLoad( 12, true, 5, 3 ) == 3, "tf_reload: a reload never takes more reserve than it adds" );
 
-	static_assert( !tf_reload::kDefaultCanChamberRound, "a weapon that says nothing has no chamber" );
-	Check( HKUSP_CHAMBER == true && !tf_reload::kDefaultCanChamberRound, "HKUSP_CHAMBER is true; the default for other weapons is no chamber" );
+	static_assert( tf_reload::kDefaultCanChamberRound, "a weapon that says nothing chambers a round; M3, XM1014, Colt Python opt out (P15v)" );
+	Check( HKUSP_CHAMBER == true && tf_reload::kDefaultCanChamberRound, "HKUSP_CHAMBER is true; the default for other weapons is a chamber too (P15v: M3, XM1014, Colt Python opt out)" );
 }
 
 // P11h: the shell flag and its fire-event encoding
@@ -625,11 +625,20 @@ static void TestAWP( void )
 	const tf_weapon_registry::WeaponEntry *e1 = tf_weapon_registry::FindByCode( "awp" ), *e2 = tf_weapon_registry::FindByCode( "AWP" ), *e3 = tf_weapon_registry::Resolve( "weapon_awp" );
 	Check( e1 && e1 == e2 && e1 == e3 && e1->weaponId == WEAPON_AWP && !strcmp( e1->classname, "weapon_awp" ), "registry: FindByCode awp / AWP, Resolve weapon_awp -> the AWP row (id 18)" );
 
-	static_assert( !AWP_CHAMBER && AWP_EJECTS_SHELLS && AWP_MAX_CLIP == 10, "the AWP has no chamber, ejects shells and has 10 rounds" );
-	Check( AWP_CHAMBER == false && AWP_EJECTS_SHELLS == true && AWP_MAX_CLIP == 10 && AWP_SHOOT1 == 1 && AWP_RELOAD == 4 && AWP_DRAW == 5 && WEAPON_AWP == 18
-		&& Near( AWP_WEIGHT_KG, 7.0f ) && Near( tf_speed::PenaltyFromWeight( AWP_WEIGHT_KG ), 40.0f, 0.001f ), "AWP constants: no chamber, shells, 10 rounds, SHOOT1 1, RELOAD 4, DRAW 5, id 18, 7 kg -> penalty 40 (P14c calibration)" );
-	Check( tf_reload::RoundsToLoad( 10, false, 0, 30 ) == 10 && tf_reload::RoundsToLoad( 10, false, 4, 30 ) == 6 && tf_reload::RoundsToLoad( 10, false, 10, 30 ) == 0
-		&& tf_reload::ReloadTarget( 10, false, 4 ) == 10, "AWP reload math: clip 0 / 4 / 10 with reserve 30 -> load 10 / 6 / 0, never 11" );
+	static_assert( AWP_CHAMBER && AWP_EJECTS_SHELLS && AWP_MAX_CLIP == 10, "the AWP chambers a round, ejects shells and has 10 rounds (P15v)" );
+	Check( AWP_CHAMBER == true && AWP_EJECTS_SHELLS == true && AWP_MAX_CLIP == 10 && AWP_SHOOT1 == 1 && AWP_RELOAD == 4 && AWP_DRAW == 5 && WEAPON_AWP == 18
+		&& Near( AWP_WEIGHT_KG, 7.0f ) && Near( tf_speed::PenaltyFromWeight( AWP_WEIGHT_KG ), 40.0f, 0.001f ), "AWP constants: chamber, shells, 10 rounds, SHOOT1 1, RELOAD 4, DRAW 5, id 18, 7 kg -> penalty 40 (P14c calibration)" );
+	Check( tf_reload::ReloadTarget( AWP_MAX_CLIP, AWP_CHAMBER, 5 ) == 11 && tf_reload::ReloadTarget( AWP_MAX_CLIP, AWP_CHAMBER, 0 ) == 10 && tf_reload::ReloadTarget( AWP_MAX_CLIP, AWP_CHAMBER, 11 ) == 11,
+		"AWP chamber (P15v): reload target 11 with rounds left, 10 from empty, 11 stays 11" );
+	Check( tf_reload::RoundsToLoad( AWP_MAX_CLIP, AWP_CHAMBER, 5, 30 ) == 6 && tf_reload::RoundsToLoad( AWP_MAX_CLIP, AWP_CHAMBER, 0, 30 ) == 10
+		&& tf_reload::RoundsToLoad( AWP_MAX_CLIP, AWP_CHAMBER, 10, 30 ) == 1 && tf_reload::RoundsToLoad( AWP_MAX_CLIP, AWP_CHAMBER, 5, 3 ) == 3 && tf_reload::RoundsToLoad( AWP_MAX_CLIP, AWP_CHAMBER, 11, 30 ) == 0,
+		"AWP chamber (P15v): RoundsToLoad 6 from 5 (5 + 30 -> 11 + 24), 10 from empty (0 + 30 -> 10 + 20), 1 from 10 (10 + 30 -> 11 + 29), 3 with 3 in reserve (5 + 3 -> 8 + 0), 0 at 11" );
+	Check( !tf_reload::CanReload( AWP_MAX_CLIP, AWP_CHAMBER, 11, 30 ) && tf_reload::CanReload( AWP_MAX_CLIP, AWP_CHAMBER, 10, 30 ) && !tf_reload::CanReload( AWP_MAX_CLIP, AWP_CHAMBER, 5, 0 ),
+		"AWP chamber (P15v): CanReload false at 11, true at 10 with a reserve, false without a reserve" );
+	{
+		const tf_carry::Grant ag = tf_carry::ForNewWeapon( 10, 30, 0, 60 );
+		Check( ag.loaded == 10 && ag.reserveAdded == 30, "AWP chamber (P15v): ForNewWeapon 10 loaded + 30 reserve (no chambered round on a new weapon)" );
+	}
 
 	Check( Near( awp::SpeedPenaltyFor( false ), 40.0f, 0.001f ) && Near( awp::SpeedPenaltyFor( true ), 100.0f, 0.001f ), "awp::SpeedPenaltyFor false -> 40, true -> 100 (unchanged by P14c)" );
 	Check( Near( tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( false )), 185.0f, 0.001f ) && Near( tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( true )), 125.0f, 0.001f )
@@ -2540,6 +2549,45 @@ static void TestBackModelSingleSource( void )
 	Check( probe.PlayerWeaponModel() == nullptr, "P13m source: the base context has no p_ model (nullptr)" );
 }
 
+// P15v: the chamber rule. Every weapon chambers a round except the M3, the XM1014, the Colt Python (and the C4, which has no magazine reload).
+static void TestChamberRule( void )
+{
+	typedef CWeaponPredictingContext::PlayerState State;
+	State s = State();
+	auto L = [&]() { return std::make_unique<CClientWeaponLayerImpl>( s ); };
+	CHKUSPWeaponContext usp( L() );
+	CColtPythonWeaponContext colt( L() );
+	CAWPWeaponContext awp( L() );
+	CM3WeaponContext m3( L() );
+	CFamasG2WeaponContext fa( L() );
+	CAugA2WeaponContext aug( L() );
+	CAR10WeaponContext ar( L() );
+	CMP7WeaponContext mp7( L() );
+	CP90WeaponContext p90( L() );
+	CDragunovWeaponContext dr( L() );
+	CXM1014WeaponContext xm( L() );
+	CGlock17WeaponContext glock( L() );
+	CAK47WeaponContext ak( L() );
+	CMac10WeaponContext mac( L() );
+	CC4WeaponContext c4( L() );
+	CSG552WeaponContext sg( L() );
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg };
+	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P15v chamber rule: one context per registry weapon (a new weapon must be added here)" );
+	bool ok = true;
+	int noChamber = 0;
+	for( CBaseWeaponContext *c : all )
+	{
+		const bool exception = c->m_iId == WEAPON_M3 || c->m_iId == WEAPON_XM1014 || c->m_iId == WEAPON_COLTPYTHON || c->m_iId == WEAPON_C4;
+		if( !c->CanChamberRound() ) noChamber++;
+		ok = ok && ( c->CanChamberRound() == !exception );
+	}
+	Check( ok && noChamber == 4, "P15v chamber rule: every weapon chambers a round except M3, XM1014, Colt Python (and the C4)" );
+	Check( !M3_CHAMBER && !XM1014_CHAMBER && !COLTPYTHON_CHAMBER && AWP_CHAMBER && HKUSP_CHAMBER && DRAGUNOV_CHAMBER, "P15v chamber rule: the three exception macros are false, the AWP, USP and Dragunov macros true" );
+	struct Probe : CBaseWeaponContext { Probe( std::unique_ptr<IWeaponLayer> &&l ) : CBaseWeaponContext( std::move( l )) {} };
+	Probe probe( L() );
+	Check( probe.CanChamberRound(), "P15v chamber rule: a context built with the defaults chambers a round" );
+}
+
 static void TestBackModelDelta( void )
 {
 	std::vector<uint8_t> buf;
@@ -3544,6 +3592,7 @@ static void WeaponsSelfTest_f( void )
 	TestBackOnceFlags();
 	TestBackModelIndexCache();
 	TestBackModelSingleSource();
+	TestChamberRule();
 	TestBackModelDelta();
 	TestDeltaLstReader();
 	TestModelIndexDeltaWidths();

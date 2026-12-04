@@ -276,6 +276,65 @@ static void TestScopedZoomAfterLastRound( void )
 	}
 }
 
+// P15v: the AWP keeps a round in the chamber (10 + 1). The zoom rules around a reload do not change; R on a full 10 now reloads and drops the zoom.
+static void TestAWPChamberReload( void )
+{
+	const tf_empty_weapon::Policy player = tf_empty_weapon::kPlayerPolicy, bot = tf_empty_weapon::kBotPolicy;
+	auto pressR = []( AwpEmptySim &a ) { a.Frame( IN_RELOAD ); a.Frame( 0 ); };
+	{	// 5 + 30, zoomed: R drops the zoom, the reload ends at 11 + 24 and the zoom does not come back by itself
+		AwpEmptySim a( player, 30 );
+		a.w->m_iClip = 5;
+		pressR( a );
+		const bool started = a.w->m_fInReload && a.st.fov == 0.0f && a.w->m_fResumeZoom == 0;
+		a.Run( 400, 0 );
+		Check( started && !a.w->m_fInReload && a.w->m_iClip == 11 && a.st.ammo[0] == 24 && a.st.fov == 0.0f,
+			"P15v AWP 5 + 30, zoomed: R drops the zoom, the reload ends at 11 + 24, the zoom does not come back" );
+	}
+	{	// empty: 0 + 30 -> 10 + 20
+		AwpEmptySim a( player, 30 );
+		a.w->m_iClip = 0;
+		pressR( a );
+		a.Run( 400, 0 );
+		Check( !a.w->m_fInReload && a.w->m_iClip == 10 && a.st.ammo[0] == 20, "P15v AWP 0 + 30: the reload fills to 10 (10 + 20), no chambered round from empty" );
+	}
+	{	// a full 10, zoomed: R loads the chambered round and drops the zoom (like the Dragunov)
+		AwpEmptySim a( player, 30 );
+		a.w->m_iClip = 10;
+		pressR( a );
+		const bool started = a.w->m_fInReload && a.st.fov == 0.0f;
+		a.Run( 400, 0 );
+		Check( started && a.w->m_iClip == 11 && a.st.ammo[0] == 29 && a.st.fov == 0.0f, "P15v AWP 10 + 30, zoomed: R reloads 1 round (11 + 29) and drops the zoom" );
+	}
+	{	// 11: no reload, the zoom stays
+		AwpEmptySim a( player, 30 );
+		a.w->m_iClip = 11;
+		pressR( a );
+		a.Run( 400, 0 );
+		Check( !a.w->m_fInReload && a.w->m_iClip == 11 && a.st.ammo[0] == 30 && a.st.fov == 40.0f, "P15v AWP 11 + 30, zoomed: R does nothing and the zoom stays (FOV 40)" );
+	}
+	{	// too little reserve: 5 + 3 -> 8 + 0
+		AwpEmptySim a( player, 3 );
+		a.w->m_iClip = 5;
+		pressR( a );
+		a.Run( 400, 0 );
+		Check( a.w->m_iClip == 8 && a.st.ammo[0] == 0, "P15v AWP 5 + 3: the reload adds what is there (8 + 0)" );
+	}
+	{	// no reserve at 10: nothing to load, no reload, the zoom stays
+		AwpEmptySim a( player, 0 );
+		a.w->m_iClip = 10;
+		pressR( a );
+		Check( !a.w->m_fInReload && a.w->m_iClip == 10 && a.st.fov == 40.0f, "P15v AWP 10 + 0: no reload, the zoom stays" );
+	}
+	{	// bot, last round with reserve 10: the zoom stays down, the reload starts by itself and ends at 10 (from empty)
+		AwpEmptySim a( bot, 10 );
+		a.w->PrimaryAttack();
+		const bool pending = a.w->Pending();
+		a.Run( 700, 0 );
+		Check( pending && !a.w->m_fInReload && a.w->m_iClip == 10 && a.st.ammo[0] == 0 && a.st.fov == 0.0f,
+			"P15v AWP bot, last round with reserve 10: reload pending, it reloads by itself to 10, the zoom stays down" );
+	}
+}
+
 // P12r: the AUG A2 row and its live context (the shared scoped behaviour with a row that keeps the zoom through shots)
 static void TestAugA2Scope( void )
 {
@@ -617,6 +676,7 @@ static void ScopeSelfTest_f( void )
 	TestReticleSlot();
 	TestScopedContext();
 	TestScopedZoomAfterLastRound();	// P15k
+	TestAWPChamberReload();	// P15v
 	TestAugA2Scope();
 	TestAR10Scope();
 	TestDragunovScope();

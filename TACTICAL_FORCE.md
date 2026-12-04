@@ -180,13 +180,16 @@ world `-4`, `forward * 10`) and was about 480 units long, because `R_TracerEffec
 ## Round in the chamber (P11f)
 
 `CBaseWeaponContext` has a read-only per-weapon flag: `protected: const bool m_fCanChamberRound`, set once by the constructor
-(default `tf_reload::kDefaultCanChamberRound` = false), with a public `CanChamberRound()` and a forwarding
+(default `tf_reload::kDefaultCanChamberRound` = **true** since P15v, 2026-12-04), with a public `CanChamberRound()` and a forwarding
 `CBasePlayerWeapon::CanChamberRound()`. The flag lives in the shared context so the server and client prediction use the same value.
-The HK USP sets `HKUSP_CHAMBER` = true, a **deliberate deviation from CS 1.6** (CS has no chambered round).
+**The rule (decided by the human 2026-12-04): almost every weapon chambers a round, a deliberate deviation from CS 1.6** (CS has no chambered round).
+The only exceptions are the tube-fed shotguns and the revolver: the M3, the XM1014 and the Colt Python (`<W>_CHAMBER` false); the C4 has no magazine reload.
+Every new weapon sets `<W>_CHAMBER` true unless the human names it an exception. `TestChamberRule` pins the exceptions by name.
 
 - Reload arithmetic is `game_shared/weapons/tf_reload.h` (pure): with a chamber and at least 1 round loaded the target is
   magazine + 1 (USP: 13), from empty it is the magazine size (12); a reload adds `clamp( target - clip, 0, reserve )` and starts
   only if that is at least 1. `DefaultReload` (start) and the `ItemPostFrame` completion use the same function.
+- Examples (AWP, P15v): 5 + 30 gives 11 + 24; 10 + 30 gives 11 + 29; 0 + 30 gives 10 + 20; 5 + 3 gives 8 + 0; 11 loaded does not reload.
 - Examples (USP): 5 + 30 gives 13 + 22; 12 + 30 gives 13 + 29; 0 + 30 gives 12 + 18; 5 + 3 gives 8 + 0; 13 loaded does not reload.
 - A fresh weapon (loadout, `give`, map) still has the magazine size (12). Reload animation and time (2.7 s) are the same for every reload (P15p: the USP's reload time is the length of its reload / reload_empty animation, 1.875 s and 2.667 s; 2.7 s is its fallback).
 - **The clip may be `iMaxClip() + 1` for a chamber weapon**; `iMaxClip()` stays the magazine size.
@@ -318,12 +321,12 @@ held weapon's `GetSpeedPenalty()`, held between the walking floor **120** (`kMin
 
 `weapon_awp` (code `awp`, weapon ID 18) is a bolt-action sniper rifle in the Primary slot (key 1, `iSlot` 0, position 1; the dev primary is position 0). CS 1.6 values, each cited
 `[RGD] file:line` in `game_shared/weapons/awp.{h,cpp}` (ReGameDLL_CS `1f16a7f2`): 115 damage with 0.99x range falloff per 500 units (`BULLET_PLAYER_338MAG`, range 8192), a 1.45 s
-cycle, one shot per press, 10 rounds. The view kick and the spread are P12g's (see the Kick and Spread bullets below), not CS's. Deviations: a 2.9 s reload (the animation is 2.96 s, CS 2.5 s) that always fills to 10 (`AWP_CHAMBER` false, P11f), and no
+cycle, one shot per press, 10 rounds. The view kick and the spread are P12g's (see the Kick and Spread bullets below), not CS's. Deviations: a 2.9 s reload (the animation is 2.96 s, CS 2.5 s) in which a tactical reload gives 10 + 1 and an empty one 10 (`AWP_CHAMBER` true, P15v; a new AWP holds 10), and no
 wall penetration (CS: 3; TF bullets stop at the first surface). One big rifle shell (`models/ammo/338mag/shell_338mag.mdl`) is ejected 0.55 s after the shot
 (`client/tf_delayed_shells.{h,cpp}`, the shell flag of P11h). The ammo is `338mag` (ID 18, MaxCarry 60, `ammo_338mag` gives 10).
 - **Scope data** is one row in `game_shared/weapons/tf_scope.cpp` (`{ WEAPON_AWP, 40, hideHipCrosshair, hideViewModelZoomed, resumeAfterShot, blurTapPx }`); nothing else keys on the weapon ID.
 - **Zoom.** Secondary attack toggles ONE level (FOV 40), +0.3 s, click `weapons/awp/zoom_awp.wav`. A scoped shot drops the zoom and `m_fResumeZoom` (networked in `weapon_data_t.iuser3`)
-  brings it back when the next shot is allowed (`CBaseWeaponContext::ItemPostFrameBegin`), unless a reload is queued or pending (queued, or an empty magazine with reserve for a bot; P15k: a player's empty weapon is not reloaded by itself, so the zoom does come back): then the zoom stays down (P12i, no flash before the reload drops it). Reload, holster, drop and death end it. A dry fire keeps it.
+  brings it back when the next shot is allowed (`CBaseWeaponContext::ItemPostFrameBegin`), unless a reload is queued or pending (queued, or an empty magazine with reserve for a bot; P15k: a player's empty weapon is not reloaded by itself, so the zoom does come back): then the zoom stays down (P12i, no flash before the reload drops it). Reload, holster, drop and death end it. A dry fire keeps it. P15v: R on a full 10 now loads the chambered round and so drops the zoom (like the Dragunov); R on 11 does nothing and the zoom stays.
 - **Spread (P12g, human 2026-11-29).** The AWP is the one `Settle` profile of `tf_accuracy` (`kAWP`). Accuracy = 1 - spread / 0.25 (`kAccuracyRefSpread`, `AccuracyFromSpread`), so spread = 0.25 x (1 - accuracy).
   Scoped, on the ground, best (settled) / worst (the shot fired the moment the bolt allows): crouched still 98 % / 95 % = 0.0050 / 0.0125, standing still 98 % / 92 % = 0.0050 / 0.0200, moving at 150 u/s
   or faster 85 % / 70 % = 0.0375 / 0.0750, blended linearly by speed between 10 and 150 u/s (`MoveBlend`; no separate walk tier). Settle = clamp(( age - 1.45 s ) / 1.0 s, 0, 1) with `age` the time since the last
