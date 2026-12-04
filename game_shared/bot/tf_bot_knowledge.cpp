@@ -10,9 +10,53 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_bot
 {
+int EvictionRank( const Entry &e, float now )
+{
+	switch( e.src )
+	{
+	case KnowSource::Server: return 0;
+	case KnowSource::Heard: return 1;
+	case KnowSource::Radar:
+	case KnowSource::Team:
+	case KnowSource::Bomb: return 2;
+	case KnowSource::LastSeen: return 3;
+	case KnowSource::Hit: return 4;
+	case KnowSource::Seen: return ( now - e.time > kSeenStale ) ? 3 : 5;
+	}
+	return 2;
+}
+
+int NearestK( const float *dist, int n, int k, int *out )
+{
+	if( !dist || !out || n <= 0 || k <= 0 )
+		return 0;
+	bool taken[64] = {};
+	if( n > 64 )
+		n = 64;
+	int w = 0;
+	while( w < k && w < n )
+	{
+		int best = -1;
+		for( int i = 0; i < n; i++ )
+		{
+			if( taken[i] )
+				continue;
+			const bool nan = dist[i] != dist[i];
+			if( best < 0 )
+				best = i;
+			else if( dist[best] != dist[best] ? !nan : ( !nan && dist[i] < dist[best] ))
+				best = i;		// a number beats a NaN; the strictly smaller distance wins, a tie keeps the lower index
+		}
+		taken[best] = true;
+		out[w++] = best;
+	}
+	return w;
+}
+
 void Memory::Reset( void )
 {
 	m_n = 0;
+	m_drops = 0;
 	m_bomb = BombKind::None;
 	m_bombHasPos = false;
 }
@@ -41,11 +85,29 @@ void Memory::Note( int ent, KnowSource src, const Vec3 &pos, float now, bool car
 	}
 	if( m_n >= kMax )
 	{
-		int oldest = 0;
+		// P15y: the lowest rank goes first, the oldest within a rank; a note that ranks below every stored entry is dropped itself
+		Entry fresh = {};
+		fresh.ent = ent;
+		fresh.src = src;
+		fresh.time = now;
+		int lowest = 0, lowestRank = EvictionRank( m_e[0], now );
 		for( int i = 1; i < m_n; i++ )
-			if( m_e[i].time < m_e[oldest].time )
-				oldest = i;
-		for( int i = oldest; i < m_n - 1; i++ )
+		{
+			const int r = EvictionRank( m_e[i], now );
+			if( r < lowestRank || ( r == lowestRank && m_e[i].time < m_e[lowest].time ))
+			{
+				lowest = i;
+				lowestRank = r;
+			}
+		}
+		m_drops++;
+		if( EvictionRank( fresh, now ) < lowestRank )
+		{
+			m_lastDropped = src;
+			return;
+		}
+		m_lastDropped = m_e[lowest].src;
+		for( int i = lowest; i < m_n - 1; i++ )
 			m_e[i] = m_e[i + 1];
 		m_n--;
 	}

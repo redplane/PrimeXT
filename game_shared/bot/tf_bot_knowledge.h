@@ -18,8 +18,14 @@ constexpr float kForgetSeen = 8.0f;		// LastSeen and Radar entries
 constexpr float kForgetHit = 3.0f;
 constexpr float kForgetHeard = 5.0f;
 constexpr float kForgetServer = 0.5f;		// Q-B12: refreshed every tick anyway
+constexpr int kServerKnowMax = 8;		// P15y: the Server source notes only the nearest 8 hostile players per tick (a crowded free-for-all must not flood the 16 entries)
 
 struct Entry { int ent; KnowSource src; Vec3 pos; float time, firstSeen; bool carriesC4; };
+
+// P15y: which entry goes first when the memory is full. Server 0 < Heard 1 < Radar / Team / Bomb 2 < LastSeen and a Seen entry stale for kSeenStale 3 < Hit 4 < a fresh Seen 5.
+int EvictionRank( const Entry &e, float now );
+// the k nearest of n distances: writes up to k indices into `out`, nearest first (ties: the lower index; NaN last); returns the count written (min( n, k ); 0 when k <= 0 or n <= 0)
+int NearestK( const float *dist, int n, int k, int *out );
 
 class Memory
 {
@@ -36,11 +42,16 @@ public:
 	bool BombPos( Vec3 &out ) const;
 	BombKind Bomb( void ) const { return m_bomb; }
 	int Count( void ) const { return m_n; }
+	// P15y: a note that found the memory full dropped something (the evicted entry, or the new note when it ranks below every stored entry): how often, and what (its source)
+	int Drops( void ) const { return m_drops; }
+	KnowSource LastDropped( void ) const { return m_lastDropped; }
 	const Entry &At( int i ) const { return m_e[i]; }
 
 private:
 	Entry m_e[kMax] = {};
 	int m_n = 0;
+	int m_drops = 0;
+	KnowSource m_lastDropped = KnowSource::Server;
 	BombKind m_bomb = BombKind::None;
 	Vec3 m_bombPos = {};
 	bool m_bombHasPos = false;

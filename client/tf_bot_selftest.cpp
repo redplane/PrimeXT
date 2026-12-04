@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #ifdef TF_DEV_TESTS
 
 #include "hud.h"
+#include <limits>
 #include "utils.h"
 #include "bot/tf_bot_profile.h"
 #include "bot/tf_bot_names.h"
@@ -398,6 +399,58 @@ void TestBotKnowledge( void )
 	for( int i = 0; i < 20; i++ )
 		m.Note( 100 + i, KnowSource::Server, V( 0, 0, 0 ), 21.0f + i * 0.01f );
 	Check( m.Count() == 16, "knowledge: the 16-entry limit holds with Server entries" );
+
+	// P15y: eviction by rank (Server < Heard < Radar / Team < LastSeen / stale Seen < Hit < fresh Seen), the oldest within a rank
+	m.Reset();
+	for( int i = 0; i < 16; i++ )
+		m.Note( i, KnowSource::Seen, V( (float)i, 0, 0 ), 50.0f + i * 0.001f );
+	const int dropsBefore = m.Drops();
+	m.Note( 99, KnowSource::Server, V( 0, 0, 0 ), 50.02f );
+	Check( m.Count() == 16 && m.LastKnown( 99 ) == nullptr && m.LastKnown( 0 ) != nullptr && m.CanAimAt( 0, 50.02f, 0.0f ) && m.Drops() == dropsBefore + 1 && m.LastDropped() == KnowSource::Server,
+		"knowledge: full of fresh Seen, a Server note is dropped, the sightings stay and CanAimAt holds (P15y)" );
+	m.Note( 98, KnowSource::Heard, V( 0, 0, 0 ), 50.02f );
+	Check( m.LastKnown( 98 ) == nullptr && m.Count() == 16, "knowledge: full of fresh Seen, a Heard note is dropped too" );
+	m.Note( 97, KnowSource::Seen, V( 0, 0, 0 ), 50.02f );
+	Check( m.LastKnown( 97 ) != nullptr && m.LastKnown( 0 ) == nullptr && m.Count() == 16 && m.LastDropped() == KnowSource::Seen, "knowledge: full of fresh Seen, a Seen note evicts the oldest Seen" );
+
+	m.Reset();
+	m.Note( 1, KnowSource::Server, V( 0, 0, 0 ), 60.0f );
+	for( int i = 2; i <= 16; i++ )
+		m.Note( i, KnowSource::Seen, V( 0, 0, 0 ), 60.0f );
+	m.Note( 50, KnowSource::Seen, V( 0, 0, 0 ), 60.01f );
+	Check( m.Count() == 16 && m.LastKnown( 1 ) == nullptr && m.LastKnown( 50 ) != nullptr && m.LastKnown( 2 ) != nullptr, "knowledge: full with one Server entry, a Seen note evicts the Server entry" );
+
+	m.Reset();
+	m.Note( 1, KnowSource::Seen, V( 0, 0, 0 ), 70.0f );		// stale at 71: ranks as LastSeen
+	m.Note( 2, KnowSource::Hit, V( 0, 0, 0 ), 70.5f );
+	for( int i = 3; i <= 16; i++ )
+		m.Note( i, KnowSource::Seen, V( 0, 0, 0 ), 71.0f );
+	m.Note( 60, KnowSource::Seen, V( 0, 0, 0 ), 71.0f );
+	Check( m.Count() == 16 && m.LastKnown( 1 ) == nullptr && m.LastKnown( 2 ) != nullptr, "knowledge: a stale Seen entry ranks as LastSeen and is evicted before a Hit" );
+
+	m.Reset();
+	for( int i = 0; i < 16; i++ )
+		m.Note( 100 + i, KnowSource::Radar, V( 0, 0, 0 ), 80.0f - i * 0.1f );
+	m.Note( 7, KnowSource::Radar, V( 0, 0, 0 ), 80.0f );
+	Check( m.Count() == 16 && m.LastKnown( 7 ) != nullptr && m.LastKnown( 115 ) == nullptr && m.LastKnown( 114 ) != nullptr, "knowledge: equal rank: the oldest entry goes first" );
+}
+
+void TestBotNearestK( void )
+{
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	int out[8];
+	{ const float d[] = { 30, 10, 20 };
+	  Check( NearestK( d, 3, 8, out ) == 3 && out[0] == 1 && out[1] == 2 && out[2] == 0, "NearestK: n < k gives all, nearest first" ); }
+	{ const float d[] = { 90, 10, 70, 20, 60, 30, 50, 40, 80, 5 };
+	  Check( NearestK( d, 10, 3, out ) == 3 && out[0] == 9 && out[1] == 1 && out[2] == 3, "NearestK: n > k picks the k nearest" ); }
+	{ const float d[] = { 5, 5, 5, 9 };
+	  Check( NearestK( d, 4, 2, out ) == 2 && out[0] == 0 && out[1] == 1, "NearestK: ties go to the lower index" ); }
+	{ const float d[] = { nan, 50, nan, 10 };
+	  Check( NearestK( d, 4, 3, out ) == 3 && out[0] == 3 && out[1] == 1 && out[2] == 0, "NearestK: NaN ranks last (the lower index first among NaNs)" ); }
+	{ const float d[] = { 1, 2 };
+	  Check( NearestK( d, 2, 0, out ) == 0 && NearestK( d, 0, 3, out ) == 0 && NearestK( nullptr, 2, 3, out ) == 0 && NearestK( d, 2, -1, out ) == 0, "NearestK: k 0, n 0, no array or a negative k -> none" ); }
+	{ const float d[] = { 2, 1 };
+	  Check( NearestK( d, 2, 2, out ) == 2 && out[0] == 1 && out[1] == 0 && kServerKnowMax == 8, "NearestK: n == k; kServerKnowMax is 8" ); }
 }
 
 void TestBotTasks( void )
@@ -1124,6 +1177,7 @@ void BotSelfTest_f( void )
 	TestBotSteer();
 	TestBotGoalsRoam();
 	TestBotKnowledge();
+	TestBotNearestK();	// P15y
 	TestBotTasks();
 	TestBotCombat();
 	TestBotSites();
