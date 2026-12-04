@@ -39,10 +39,12 @@
 #include <type_traits>
 #include "weapons/tf_weapon_pose.h"
 #include "server_weapon_layer_impl.h"
+#include "weapons/aug_a1.h"
 
 cvar_t	displaysoundlist = {"displaysoundlist","0"};
 cvar_t	tf_spread_log = { "tf_spread_log", "0", FCVAR_SERVER | FCVAR_UNLOGGED };	// P10a: one console line per counted shot
 #ifdef TF_DEV_TESTS
+cvar_t	tf_dev_rof_force = { "tf_dev_rof_force", "0", FCVAR_SERVER };	// P15x: test build only
 cvar_t	tf_dev_model_pad = { "tf_dev_model_pad", "0", FCVAR_SERVER };	// P13n smoke: precache this many placeholder models (models/tfpad/NNNN.mdl) before the weapons so their indices are high (set before the map loads)
 #endif
 cvar_t	tf_hl_allow = { "tf_hl_allow", "", FCVAR_SERVER };	// P11l: "npcs items grenades voice" or "all": groups the Half-Life filter lets spawn again (restore their files first; set before the map loads)
@@ -1524,6 +1526,180 @@ static void Cmd_TestDropRepick_f( void )
 
 	ALERT( at_console, "TFDROPREPICK %s: %s\n", rules, fails ? "FAIL" : "PASS" );
 }
+
+// P15x: the weapon instance of a class a player carries (NULL = none), and the same inside a weaponbox
+static CBasePlayerWeapon *TestCarriedWeapon( CBasePlayer *pPlayer, const char *classname )
+{
+	for ( int slot = 0; slot < MAX_ITEM_TYPES; slot++ )
+		for ( CBasePlayerItem *pItem = pPlayer->m_rgpPlayerItems[slot]; pItem; pItem = pItem->m_pNext )
+			if ( FClassnameIs( pItem->pev, classname ))
+				return dynamic_cast<CBasePlayerWeapon *>( pItem );
+	return NULL;
+}
+
+static CBasePlayerWeapon *TestBoxWeapon( CWeaponBox *pBox, const char *classname )
+{
+	if ( !pBox )
+		return NULL;
+	for ( int slot = 0; slot < MAX_ITEM_TYPES; slot++ )
+		for ( CBasePlayerItem *pItem = pBox->m_rgpPlayerItems[slot]; pItem; pItem = pItem->m_pNext )
+			if ( FClassnameIs( pItem->pev, classname ))
+				return dynamic_cast<CBasePlayerWeapon *>( pItem );
+	return NULL;
+}
+
+static int TestRpmOf( CBasePlayerWeapon *pWeapon )
+{
+	return ( pWeapon && pWeapon->m_pWeaponContext ) ? pWeapon->m_pWeaponContext->RateOfFire() : -1;
+}
+
+// tf_test_rof <client#> [setup [rpm] | report]: P15x self-test of the per-instance rate of fire, on the ACTIVE rules class (single-player or listen server).
+//  (no stage)  synchronous: give AUG + USP (AUG rpm in 650..750, USP 0); drop the AUG with the USP carried and take it back (same rpm, D-a); a duplicate AUG
+//              pick-up keeps the carried rpm (D-b); 30 strip + give cycles stay in range and are random; tf_dev_rof_force 712 / 900 / 0.
+//  setup [rpm] strip the client and give AUG + USP (a forced rpm when given), for the live runs
+//  report      log the rpm of the AUG the client carries and of every AUG box in the world
+static void Cmd_TestRof_f( void )
+{
+	if ( CMD_ARGC() < 2 )
+	{
+		ALERT( at_console, "usage: tf_test_rof <client#> [setup [rpm] | report]\n" );
+		return;
+	}
+	CBasePlayer *pPlayer = TestClientArg( 1 );
+	if ( !pPlayer )
+		return;
+
+	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
+	const char *stage = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "";
+
+	if ( !strcmp( stage, "setup" ))
+	{
+		for ( CBaseEntity *pLeft = UTIL_FindEntityByClassname( NULL, "weaponbox" ); pLeft; pLeft = UTIL_FindEntityByClassname( pLeft, "weaponbox" ))
+			UTIL_Remove( pLeft );
+		pPlayer->RemoveAllItems( FALSE );
+		if ( CMD_ARGC() > 3 )
+			CVAR_SET_FLOAT( "tf_dev_rof_force", (float)atoi( CMD_ARGV( 3 )));
+		pPlayer->GiveNamedItem( "weapon_auga1" );
+		pPlayer->GiveNamedItem( "weapon_hkusp" );
+		CVAR_SET_FLOAT( "tf_dev_rof_force", 0.0f );
+		pPlayer->SelectItem( "weapon_auga1", tf_weapon_switch::How::Instant );
+		ALERT( at_console, "TFROFTEST %s: setup, carrying AUG A1 (rpm %d) + USP\n", rules, TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_auga1" )));
+		return;
+	}
+	if ( !strcmp( stage, "report" ))
+	{
+		ALERT( at_console, "TFROFTEST %s: t=%.2f carrying aug rpm=%d usp rpm=%d\n", rules, gpGlobals->time,
+			TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_auga1" )), TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_hkusp" )));
+		for ( CBaseEntity *pBx = UTIL_FindEntityByClassname( NULL, "weaponbox" ); pBx; pBx = UTIL_FindEntityByClassname( pBx, "weaponbox" ))
+			ALERT( at_console, "TFROFTEST %s:   box aug rpm=%d\n", rules, TestRpmOf( TestBoxWeapon( (CWeaponBox *)pBx, "weapon_auga1" )));
+		return;
+	}
+
+	int fails = 0;
+	auto check = [&]( bool ok, const char *what )
+	{
+		ALERT( at_console, "TFROFTEST %s: %s %s\n", rules, ok ? "ok  " : "FAIL", what );
+		if ( !ok ) fails++;
+	};
+	CVAR_SET_FLOAT( "tf_dev_rof_force", 0.0f );
+	for ( CBaseEntity *pOld = UTIL_FindEntityByClassname( NULL, "weaponbox" ); pOld; pOld = UTIL_FindEntityByClassname( pOld, "weaponbox" ))
+		UTIL_Remove( pOld );
+
+	// a new AUG gets an rpm in range, the USP none
+	pPlayer->RemoveAllItems( FALSE );
+	pPlayer->GiveNamedItem( "weapon_auga1" );
+	pPlayer->GiveNamedItem( "weapon_hkusp" );
+	pPlayer->SelectItem( "weapon_auga1", tf_weapon_switch::How::Instant );
+	CBasePlayerWeapon *pAug = TestCarriedWeapon( pPlayer, "weapon_auga1" );
+	const int rpm = TestRpmOf( pAug );
+	check( pAug && rpm >= AUGA1_MIN_RPM && rpm <= AUGA1_MAX_RPM, "a given AUG A1 has a picked rpm in 650..750" );
+	check( TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_hkusp" )) == 0, "the USP (no range) has no rpm" );
+	ALERT( at_console, "TFROFTEST %s: AUG rpm %d\n", rules, rpm );
+
+	// drop with the USP still carried; the box holds the same instance; the dropper takes it back after the delay: the same rpm (D-a)
+	pPlayer->DropPlayerItem( "weapon_auga1" );
+	CWeaponBox *pBox = NULL;
+	check( TestCountBoxes( "weapon_auga1", &pBox ) == 1 && TestBoxWeapon( pBox, "weapon_auga1" ) == pAug && TestRpmOf( pAug ) == rpm, "the dropped box holds the same AUG instance with the same rpm" );
+	check( pPlayer->HasNamedPlayerItem( "weapon_hkusp" ) && pPlayer->m_pActiveItem != NULL, "the USP is still carried and in hand after the drop" );
+	if ( pBox )
+	{
+		pBox->SetAbsOrigin( pPlayer->GetAbsOrigin() );
+		pBox->SetAbsVelocity( g_vecZero );
+		pBox->pev->flags |= FL_ONGROUND;
+		pBox->m_flDropperNoTakeUntil = gpGlobals->time;
+		( (CBaseEntity *)pBox )->Touch( pPlayer );
+	}
+	check( TestCarriedWeapon( pPlayer, "weapon_auga1" ) == pAug && TestRpmOf( pAug ) == rpm && pPlayer->HasNamedPlayerItem( "weapon_hkusp" ), "the re-picked AUG is the same instance with the same rpm (kept, not re-rolled)" );
+
+	// a duplicate while carrying one only takes ammo (D-b)
+	pPlayer->GiveNamedItem( "weapon_auga1" );
+	check( TestCarriedWeapon( pPlayer, "weapon_auga1" ) == pAug && TestRpmOf( pAug ) == rpm, "a second weapon_auga1 while carrying one leaves the carried rpm unchanged" );
+
+	// every new instance is random and in range
+	bool inRange = true;
+	int distinct = 0, seen[2048] = {};
+	for ( int i = 0; i < 30; i++ )
+	{
+		pPlayer->RemoveAllItems( FALSE );
+		pPlayer->GiveNamedItem( "weapon_auga1" );
+		const int v = TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_auga1" ));
+		inRange = inRange && v >= AUGA1_MIN_RPM && v <= AUGA1_MAX_RPM;
+		if ( v >= 0 && v < 2048 && !seen[v]++ )
+			distinct++;
+	}
+	check( inRange && distinct >= 2, "30 strip + give cycles: every rpm is in range and at least 2 distinct values appear (random)" );
+	ALERT( at_console, "TFROFTEST %s: %d distinct rpm values in 30 picks\n", rules, distinct );
+
+	// the forced rpm (test build): clamped into the range
+	CVAR_SET_FLOAT( "tf_dev_rof_force", 712.0f );
+	pPlayer->RemoveAllItems( FALSE );
+	pPlayer->GiveNamedItem( "weapon_auga1" );
+	check( TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_auga1" )) == 712, "tf_dev_rof_force 712 -> a fresh give has rpm 712" );
+	CVAR_SET_FLOAT( "tf_dev_rof_force", 900.0f );
+	pPlayer->RemoveAllItems( FALSE );
+	pPlayer->GiveNamedItem( "weapon_auga1" );
+	check( TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_auga1" )) == 750, "tf_dev_rof_force 900 -> clamped to 750" );
+	CVAR_SET_FLOAT( "tf_dev_rof_force", 0.0f );
+
+	// another player takes the dropped AUG (multiplayer only): it keeps the host's rpm
+	CBasePlayer *pOther = NULL;
+	for ( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *pCand = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if ( pCand && pCand != pPlayer && pCand->IsAlive() )
+		{
+			pOther = pCand;
+			break;
+		}
+	}
+	if ( pOther )
+	{
+		pPlayer->RemoveAllItems( FALSE );
+		pPlayer->GiveNamedItem( "weapon_auga1" );
+		pPlayer->GiveNamedItem( "weapon_hkusp" );
+		CBasePlayerWeapon *pMine = TestCarriedWeapon( pPlayer, "weapon_auga1" );
+		const int mine = TestRpmOf( pMine );
+		pPlayer->SelectItem( "weapon_auga1", tf_weapon_switch::How::Instant );
+		pPlayer->DropPlayerItem( "weapon_auga1" );
+		CWeaponBox *pBox2 = NULL;
+		pOther->RemoveAllItems( FALSE );
+		if ( TestCountBoxes( "weapon_auga1", &pBox2 ) == 1 && pBox2 )
+		{
+			pBox2->SetAbsOrigin( pOther->GetAbsOrigin() );
+			pBox2->SetAbsVelocity( g_vecZero );
+			pBox2->pev->flags |= FL_ONGROUND;
+			( (CBaseEntity *)pBox2 )->Touch( pOther );
+		}
+		check( TestCarriedWeapon( pOther, "weapon_auga1" ) == pMine && TestRpmOf( pMine ) == mine && mine > 0, "another player picking up the dropped AUG keeps its rpm (same instance)" );
+		pOther->RemoveAllItems( FALSE );
+	}
+	else
+		ALERT( at_console, "TFROFTEST %s: skip another-player pick-up (only one player in this game)\n", rules );
+
+	for ( CBaseEntity *pLeft = UTIL_FindEntityByClassname( NULL, "weaponbox" ); pLeft; pLeft = UTIL_FindEntityByClassname( pLeft, "weaponbox" ))
+		UTIL_Remove( pLeft );
+	ALERT( at_console, "TFROFTEST %s: %s\n", rules, fails ? "FAIL" : "PASS" );
+}
 #endif // TF_DEV_TESTS
 
 void GameDLLInit( void )
@@ -1555,6 +1731,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_emptyweapon", Cmd_TestEmptyWeapon_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_weaponanim", Cmd_TestWeaponAnim_f );	// P15p
 	g_engfuncs.pfnAddServerCommand( "tf_test_droprepick", Cmd_TestDropRepick_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_rof", Cmd_TestRof_f );	// P15x
 	g_engfuncs.pfnAddServerCommand( "tf_test_health", Cmd_TestHealth_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_hurt", Cmd_TestHurt_f );
 #endif
@@ -1580,6 +1757,7 @@ void GameDLLInit( void )
 	tf_bomb::RegisterCvars();	// P15e: mp_c4timer (test build: tf_test_bomb)
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER (&tf_dev_model_pad);
+	CVAR_REGISTER (&tf_dev_rof_force);
 #endif
 	CVAR_REGISTER (&tf_weapon_staytime);
 	CVAR_REGISTER (&tf_item_push_on);

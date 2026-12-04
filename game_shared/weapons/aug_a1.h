@@ -33,8 +33,11 @@ the Free Software Foundation, either version 3 of the License, or
 #define AUGA1_DEFAULT_CARRY	90	// P12m pattern ([human] OQ-3 of P12o): the CS 5.56 carry limit (3 magazines of 30; MaxCarry 180 = 6)
 #define AUGA1_AMMO		"556nato"	// a tf_ammo name; the carry limit comes from the ammo table
 #define AUGA1_WEIGHT		25	// [RGD] weapontype.h:225
+// P15x: the two cycle times below are the fallback used only while no RPM has been picked (a client context before its first snapshot)
 #define AUGA1_CYCLE_TIME	0.0825f	// [RGD] wpn_aug.cpp:90 at FOV 90 (Semi uses it too, as the FAMAS)
 #define AUGA1_CYCLE_TIME_ZOOM	0.135f	// [RGD] wpn_aug.cpp:90 zoomed
+#define AUGA1_MIN_RPM		650	// [human] P15x: the picked rate of fire of an AUG A1 is a whole RPM in 650 to 750 (kept for the life of the instance)
+#define AUGA1_MAX_RPM		750
 #define AUGA1_ZOOM_FOV		55	// [RGD] wpn_aug.cpp:72
 #define AUGA1_RELOAD_TIME	3.3f	// [RGD] weapons.h:757 (P15w: the fallback; the named set reads reload / reload_empty from the model)
 #define AUGA1_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp DefaultDeploy (P15w: the fallback; the named set reads the draw length from the model)
@@ -70,6 +73,8 @@ constexpr tf_recoil::CsKickParams kKickDuck = { 0.575f, 0.325f, 0.2f, 0.011f, 3.
 constexpr tf_recoil::CsKickParams kKickStand = { 0.625f, 0.375f, 0.25f, 0.0125f, 3.5f, 2.25f, 8 };
 const tf_recoil::CsKickParams &KickFor( bool onGround, bool ducking, float speed2D );	// CS order: moving, air, ducking, standing
 inline float CycleTime( bool zoomed ) { return zoomed ? AUGA1_CYCLE_TIME_ZOOM : AUGA1_CYCLE_TIME; }	// [RGD] wpn_aug.cpp:90
+// P15x [human Q-X1 A]: with a picked RPM the shot gap is 60 / RPM, zoomed or not; without one (rpm 0) the CS cycle applies
+inline float ShotCycle( bool zoomed, int rpm ) { return tf_rate_of_fire::ShotInterval( rpm, CycleTime( zoomed )); }
 }
 
 class CAugA1WeaponContext : public CScopedWeaponContext

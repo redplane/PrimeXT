@@ -580,6 +580,31 @@ The AK-47 (P14v) sets the human's named override: drop **2** per shot (every rou
 
 `tf_accuracy::State::sustained` starts at 100. A shot is fired with the value before its own drop, then `sustained = max( min, sustained - drop )`. Spread added = `kSustainedMaxSpread` (0.10) x ( 1 - sustained / 100 ), on top of every other term (movement, jump, crouch, Settle, Rifle), so 100 % adds exactly zero. Recovery is linear and runs only while the player is on the ground below `kStillSpeed` (10 u/s) and `kRecoveryHold` (0.3 s) after the last shot (so a weapon fired at its cycle rate keeps losing accuracy); moving or being in the air pauses it, it does not reset it. It survives holster, deploy and reload. Networked in `weapon_data_t::m_fReloadTime` (x100) and the `TFAccuracy` message; `tf_spread_log` prints `sust=`. The AR-10 row of `tf_accuracy::SustainedFor` (used by the HUD when `cl_lw 0`) must match the AR-10 constructor (a self-test checks it). A new sniper or marksman weapon sets these three properties.
 
+## Rate of fire range (P15x, tf-base-144)
+
+`CBaseWeaponContext` (the base of `CBasePlayerWeapon`) has a **min and a max rate of fire** in whole rounds per minute (`m_iMinRateOfFire`,
+`m_iMaxRateOfFire`). Both are 0 by default (undefined: the weapon keeps its own cycle time, as before P15x). A weapon sets them only in its constructor
+with `SetRateOfFireRange( min, max )` (constants `<W>_MIN_RPM` / `<W>_MAX_RPM`, a row in `tf_rate_of_fire::RangeFor`), and only when the human names a range.
+Today only the **AUG A1: 650-750 RPM** (`AUGA1_MIN_RPM` / `AUGA1_MAX_RPM`).
+
+- **The pick.** The server picks one whole RPM, uniform over `[min, max]`, once per weapon instance: `CBasePlayerWeapon::TF_EnsureRateOfFire( why )` from `AddToPlayer`
+  (`why = give`: every way a player gets a weapon ends there) and, for an old save or a path that skipped it, from `ItemPostFrame` (`why = late`). The instance keeps it
+  for its life: a dropped weapon picked up again (same entity, by anyone) keeps its RPM (`TFROF keep`); a duplicate pick-up only takes ammo and the carried instance keeps
+  its RPM; a new instance (give, loadout, armoury, a new round) gets a new pick. The client never picks.
+- **The shot gap** is `60 / RPM` (`ShotInterval( fallbackCycle )`; the fallback is the weapon's own cycle, used while no RPM is picked). The AUG ignores the zoom once it has an
+  RPM (the picked RPM applies zoomed and unzoomed, `auga1::ShotCycle( zoomed, rpm )`; the CS 0.0825 / 0.135 s are only the fallback of a client context before its first snapshot).
+  Semi is limited by the same gap, the dry click stays 0.2 s. Sustained accuracy, kick and spread do not change (the drop is per shot, so a faster AUG reaches the floor sooner).
+- **Firing never waits for the shoot animation.** The only fire gate is `m_flNextPrimaryAttack`; every shot restarts the shoot animation. Reload (R is queued) and the fire-mode
+  switch (T is refused with `reason=animation`) still wait for it to end (P12i; the human: "when reload or fire-mode switch, player must wait for animation to finish").
+- **Network and save.** `weapon_data_t.iuser4` carries the picked RPM for every weapon (0 = none), 11 unsigned bits in `delta.lst` (client and server must be the same build).
+  The client sanitises it to the weapon's range (`ApplyRateOfFireState`). The datadesc saves `m_iRateOfFire`.
+- **Logs (both builds, `developer 2`):** `TFROF pick w=<code> rpm=<n> interval=<s> range=<min>-<max> src=random|forced why=give|late ent=<n> p=<n> side=server`,
+  `TFROF keep ...` on a re-pick, `TFROF net w=<code> rpm=<old>-><new> side=client`; the AUG `TFSHOT fire` line gains `rpm= next= t=`.
+- **Test build only:** the cvar `tf_dev_rof_force` (non-zero = every new pick uses it, clamped into the range; 0 = random) and the server command
+  `tf_test_rof <client#> [setup [rpm] | report]` (pick, drop and re-pick, duplicate, randomness, forced values; single-player and multiplayer). Self-tests: `TestRateOfFireRules`,
+  `TestRateOfFireAugContext`, `TestRateOfFireUndefinedWeapons` (`tf_trigger_selftest`), `TestRateOfFireTable`, `TestRateOfFireDelta` (`tf_weapons_selftest`).
+- NPCs do not carry the AUG, and a Burst weapon keeps its own `BurstDef` gaps (a future Burst weapon with a range must decide how its rounds are spaced).
+
 ## Dragunov (P13d, tf-base-54)
 
 `weapon_dragunov` (code `dragunov`, id 24, HUD name DRAGUNOV, Primary slot position 8, class **sniper rifle**) is a semi-automatic scoped sniper rifle in the CS G3SG1's role: the G3SG1's damage and spread formula ([RGD] ReGameDLL `1f16a7f2` `wpn_g3sg1.cpp`, `weapons.h`, `weapontype.h`; every value is cited in `game_shared/weapons/dragunov.h`) and the AR-10's scope and sustained-fire handling. Its model is a third-party download (dev asset, never committed).

@@ -279,6 +279,7 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 	}
 
 	weapon->m_fTriggerLatched = data.iuser2;	// P11c: the trigger latch (P12i: every weapon, the base class honours it for every mode)
+	weapon->ApplyRateOfFireState(data.iuser4);	// P15x: the RPM the server picked for this instance (0 = none; sanitised to the weapon range)
 	weapon->m_flShootAnimEnd = data.m_flNextReload;	// P12i: the end of the shoot animation
 	weapon->m_fReloadQueued = data.m_fInZoom;		// P12i: a reload is queued
 	{
@@ -315,6 +316,7 @@ void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapo
 	}
 
 	data.iuser2 = weapon->m_fTriggerLatched;	// P11c: the trigger latch (P12i: every weapon)
+	data.iuser4 = weapon->m_iRateOfFire;	// P15x
 	data.m_flNextReload = weapon->m_flShootAnimEnd;	// P12i
 	data.m_fInZoom = weapon->m_fReloadQueued;		// P12i
 	data.m_iWeaponState = tf_weapon_anim::PackDrawn(tf_trigger::PackNetState(weapon->GetTriggerMode(), weapon->m_fSwitchLatched, weapon->m_iBurstLeft), weapon->m_fDrawnBefore != 0);	// P12i / P12o; P15p: bit 6 = drawn before
