@@ -64,6 +64,7 @@
 #include "entities/tf_planted_c4.h"
 #include <algorithm>
 #include "weapons/tf_player_anim.h"
+#include "tf_eye_server.h"
 #include "weapons/tf_weapon_pose.h"
 #include <locale>
 
@@ -1034,12 +1035,13 @@ void ClientPrecache( void )
 	PRECACHE_SOUND("player/pl_pain6.wav");
 	PRECACHE_SOUND("player/pl_pain7.wav");
 
-	PRECACHE_MODEL("models/player.mdl");	// the fallback, and the HL corpse/monster model
+	tf_eye_server::ResetForMap();	// P15z: the per-model eye heights are computed once per precached player model
+	tf_eye_server::PrecachePlayerModel( "models/player.mdl" );	// the fallback, and the HL corpse/monster model
 
 	// P12z: the Counter-Strike player model (a dev asset: installed by scripts\import-dev-assets.bat, never committed)
 	if( g_engfuncs.pfnGetFileSize( tf_player_anim::kPlayerModelPath ) > 0 )
 	{
-		PRECACHE_MODEL( tf_player_anim::kPlayerModelPath );
+		tf_eye_server::PrecachePlayerModel( tf_player_anim::kPlayerModelPath );
 		g_pszTfPlayerModel = tf_player_anim::kPlayerModelPath;
 	}
 	else
@@ -1051,7 +1053,7 @@ void ClientPrecache( void )
 	// P15c: the Special Force model (a dev asset, like terror); without it Special Force uses terror (one log line per map)
 	if( g_engfuncs.pfnGetFileSize( "models/player/sas/sas.mdl" ) > 0 )
 	{
-		PRECACHE_MODEL( "models/player/sas/sas.mdl" );
+		tf_eye_server::PrecachePlayerModel( "models/player/sas/sas.mdl" );
 		tf_mode::NoteSpecialForceModel( true );
 	}
 	else

@@ -163,6 +163,16 @@ void CWeaponPredictingContext::ReadPlayerState(const local_state_t *from, const 
 	// see CL_FinishPMove engine function to see list of such things.
 	m_playerState.velocity = to->client.velocity;
 	m_playerState.viewOffset = to->client.view_ofs;
+#ifdef TF_DEV_TESTS
+	{	// P15z: tf_dev_eye_log 1: the predicted view height, on change, when the functions run
+		static float s_lastEyeZ = -1000.0f;
+		if( m_playerState.runfuncs && gEngfuncs.pfnGetCvarFloat( "tf_dev_eye_log" ) >= 1.0f && s_lastEyeZ != to->client.view_ofs[2] )
+		{
+			s_lastEyeZ = to->client.view_ofs[2];
+			gEngfuncs.Con_Printf( "TFEYE view side=client z=%g\n", to->client.view_ofs[2] );
+		}
+	}
+#endif
 	m_playerState.origin = to->playerstate.origin;
 	m_playerState.punchAngle = to->client.punchangle;
 }

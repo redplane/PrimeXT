@@ -26,7 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/tf_npc_melee.h"
 #include "npc/tf_npc_anim_rate.h"
 #include "npc/tf_npc_ground_draw.h"
-#include "render/tf_gait_mask.h"
+#include "tf_gait_mask.h"
 #include "weapons/tf_net_models.h"
 #include "filesystem_utils.h"
 #include <vector>

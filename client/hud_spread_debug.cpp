@@ -28,6 +28,7 @@ extern void TF_Mode_RegisterSelfTest( void );
 extern void TF_Bomb_RegisterSelfTest( void );
 extern void TF_WeaponAnim_RegisterSelfTest( void );
 extern void TF_ViewTilt_RegisterSelfTest( void );
+extern void TF_EyeHeight_RegisterSelfTest( void );
 #endif
 
 static cvar_t *tf_spread_debug = NULL;
@@ -45,6 +46,7 @@ int CHudSpreadDebug::Init( void )
 	TF_Bomb_RegisterSelfTest();	// P15e
 	TF_WeaponAnim_RegisterSelfTest();	// P15p
 	TF_ViewTilt_RegisterSelfTest();	// P15r
+	TF_EyeHeight_RegisterSelfTest();	// P15z
 #endif
 	m_iFlags |= HUD_ACTIVE;
 	gHUD.AddHudElem( this );

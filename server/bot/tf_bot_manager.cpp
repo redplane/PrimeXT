@@ -510,11 +510,11 @@ void Cmd_DevCam_f( void )
 	const float eyeUp = CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 20.0f;
 	const float yaw = p->pev->angles.y * 3.14159265f / 180.0f;
 	const Vector right( sinf( yaw ), -cosf( yaw ), 0.0f );
-	Vector pos = p->pev->origin + right * dist + Vector( 0, 0, eyeUp - 28.0f );
+	Vector pos = p->pev->origin + right * dist + Vector( 0, 0, eyeUp - host->v.view_ofs.z );
 	while( POINT_CONTENTS( pos ) == CONTENTS_SOLID && fabsf( dist ) > 50.0f )
 	{
 		dist += dist > 0.0f ? -20.0f : 20.0f;
-		pos = p->pev->origin + right * dist + Vector( 0, 0, eyeUp - 28.0f );
+		pos = p->pev->origin + right * dist + Vector( 0, 0, eyeUp - host->v.view_ofs.z );
 	}
 	UTIL_SetOrigin( CBaseEntity::Instance( host ), pos );
 	host->v.velocity = g_vecZero;

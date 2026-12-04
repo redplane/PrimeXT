@@ -57,6 +57,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_bomb_vis.cpp"
 	"tf_map_reset.cpp"
 	"tf_corpse_support.cpp"
+	"tf_eye_server.cpp"
 	"world.cpp"
 )
 
@@ -79,6 +80,8 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_tdm_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_ffa_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_radar_order.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_eye_height.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_eye_model.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/vector.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/virtualfs.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/trace.cpp"

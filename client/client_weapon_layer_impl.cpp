@@ -40,6 +40,10 @@ void CClientWeaponLayerImpl::SetWeaponBodygroup(int value)
 
 Vector CClientWeaponLayerImpl::GetGunPosition()
 {
+#ifdef TF_DEV_TESTS
+	if( gEngfuncs.pfnGetCvarFloat( "tf_dev_eye_log" ) >= 2.0f )
+		gEngfuncs.Con_Printf( "TFEYE gun side=client ofs=%g\n", m_playerState.viewOffset[2] );
+#endif
 	return m_playerState.origin + m_playerState.viewOffset;
 }
 

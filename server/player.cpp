@@ -51,6 +51,7 @@
 #include "weapons/tf_ballistics.h"
 #include "weapons/tf_speed.h"
 #include "tf_bomb.h"
+#include "tf_eye_server.h"
 #include "weapons/tf_scope.h"
 #include "weapons/tf_weapon_select.h"
 #include "weapons/tf_player_anim.h"
@@ -2496,6 +2497,10 @@ void CBasePlayer::PostThink()
 
 	TF_UpdateCarrierBody();
 
+#ifdef TF_DEV_TESTS
+	tf_eye_server::DevFrame( this );
+#endif
+
 	if (!IsAlive())
 		return;
 
@@ -2878,7 +2883,7 @@ void CBasePlayer::Spawn( void )
 	else
 		UTIL_SetSize(pev, VEC_HULL_MIN, VEC_HULL_MAX);
 
-	pev->view_ofs = VEC_VIEW;
+	tf_eye_server::ApplyToPlayer( this, "spawn", true );	// P15z: the eyes of this model (looked up, never computed here); the key reaches the prediction in the first frame
 	Precache();
 	m_HackedGunPos		= Vector( 0, 32, 0 );
 
@@ -3259,6 +3264,7 @@ int CBasePlayer::Restore( CRestore &restore )
 	}
 
 	g_engfuncs.pfnSetPhysicsKeyValue( edict(), "incar", va( "%d", m_iInCarState ));
+	tf_eye_server::ApplyToPlayer( this, "restore", false );	// P15z: the saved view_ofs stays
 
 	RenewItems();
 

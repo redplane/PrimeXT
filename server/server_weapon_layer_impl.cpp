@@ -22,6 +22,7 @@ GNU General Public License for more details.
 #include "game.h"
 #include "tf_item_push_server.h"
 #include "tf_bullets.h"
+#include "tf_eye_server.h"
 
 CServerWeaponLayerImpl::CServerWeaponLayerImpl(CBasePlayerWeapon *weaponEntity) :
 	m_pWeapon(weaponEntity)
@@ -40,6 +41,10 @@ void CServerWeaponLayerImpl::SetWeaponBodygroup(int value)
 
 Vector CServerWeaponLayerImpl::GetGunPosition()
 {
+#ifdef TF_DEV_TESTS
+	if( tf_eye_server::DevLogLevel() >= 2.0f )
+		ALERT( at_console, "TFEYE gun side=server ofs=%g\n", m_pWeapon->m_pPlayer->pev->view_ofs.z );
+#endif
 	return m_pWeapon->m_pPlayer->GetAbsOrigin() + m_pWeapon->m_pPlayer->pev->view_ofs;
 }
 

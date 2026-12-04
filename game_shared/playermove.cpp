@@ -26,6 +26,7 @@
 #include <ctype.h>  // isspace
 #include "com_model.h"
 #include "stringlib.h"
+#include "tf_eye_height.h"
 
 // g-cont. Damn! stupid valve coders!!!
 #ifdef CLIENT_DLL
@@ -51,14 +52,12 @@ playermove_t *pmove = NULL;
 #define TIME_TO_DUCK	0.4
 #define VEC_DUCK_HULL_MIN	-18
 #define VEC_DUCK_HULL_MAX	18
-#define VEC_DUCK_VIEW		12
 #define PM_DEAD_VIEWHEIGHT	-8
 #define MAX_CLIMB_SPEED	200
 #define STUCK_MOVEUP 1
 #define STUCK_MOVEDOWN -1
 #define VEC_HULL_MIN		-36
 #define VEC_HULL_MAX		36
-#define VEC_VIEW			28
 
 #define CTEXTURESMAX		512			// max number of textures loaded
 #define CBTEXTURENAMEMAX	13			// only load first n chars of name
@@ -1672,6 +1671,60 @@ void PM_FixPlayerCrouchStuck( int direction )
 	pmove->origin = test; // Failed
 }
 
+// ---- P15z: the first-person camera height per state (tf_eye_height.h) ----
+// The four heights of the player's model arrive in the physics info key "tfeye" (set by the server when the model is precached / the player spawns); a missing or bad key means the stock heights.
+static const tf_eye::Heights &PM_TF_Heights( void )
+{
+	struct Entry { bool valid; char text[tf_eye::kKeyMaxLen]; tf_eye::Heights h; };
+	static Entry cache[64];
+	static Entry scratch;
+	static char lastLogged[64][tf_eye::kKeyMaxLen];
+	const char *raw = pmove->PM_Info_ValueForKey( pmove->physinfo, tf_eye::kPhysKey );
+	if( !raw ) raw = "";
+	int idx = pmove->player_index;
+	Entry *e = ( idx >= 0 && idx < 64 ) ? &cache[idx] : &scratch;
+	if( !e->valid || strncmp( e->text, raw, sizeof( e->text )) != 0 )
+	{
+		e->valid = true;
+		Q_strncpy( e->text, raw, sizeof( e->text ));
+		if( !tf_eye::Parse( raw, &e->h )) e->h = tf_eye::Stock();
+	}
+#ifdef CLIENT_DLL
+	if( !pmove->server && idx >= 0 && idx < 64 && strncmp( lastLogged[idx], e->text, sizeof( lastLogged[idx] )) != 0 )
+	{
+		Q_strncpy( lastLogged[idx], e->text, sizeof( lastLogged[idx] ));
+		pmove->Con_DPrintf( "TFEYE client key=%s src=%s\n", e->text[0] ? e->text : "-", e->text[0] ? "physinfo" : "stock" );
+	}
+#endif
+	return e->h;
+}
+
+static tf_eye::MoveInput PM_TF_MoveInput( void )
+{
+	tf_eye::MoveInput in;
+	in.dead = pmove->dead != 0;
+	in.noMove = pmove->movetype == MOVETYPE_NONE;
+	in.inDuckBlend = pmove->bInDuck != 0;
+	in.ducking = ( pmove->flags & FL_DUCKING ) != 0;
+	in.onLadderOrNoclip = g_onladder != 0 || pmove->movetype == MOVETYPE_FLY || pmove->movetype == MOVETYPE_NOCLIP;
+	in.inWater = PM_InWater() != 0;
+	in.onGround = pmove->onground != -1;
+	return in;
+}
+
+// Moves view_ofs[2] toward the height of the current state by exactly msec / 16 units per command (identical on the server and in the prediction).
+static void PM_TF_EyeHeight( void )
+{
+	int state = tf_eye::kStand;
+	if( !tf_eye::PickState( PM_TF_MoveInput(), &state )) return;
+	const tf_eye::Heights &H = PM_TF_Heights();
+	float z = tf_eye::Approach( pmove->view_ofs[2], H.h[state], (int)pmove->cmd.msec );
+	float top = pmove->player_maxs[pmove->usehull][2];
+	if( z > top ) z = top;
+	pmove->view_ofs[2] = z;
+}
+
+
 void PM_UnDuck( void )
 {
 	int i;
@@ -1706,7 +1759,7 @@ void PM_UnDuck( void )
 
 		pmove->flags &= ~FL_DUCKING;
 		pmove->bInDuck  = false;
-		pmove->view_ofs[2] = VEC_VIEW;
+		// P15z: the view height is no longer snapped; PM_TF_EyeHeight raises it smoothly
 		pmove->flDuckTime = 0;
 		
 		pmove->origin = newOrigin;
@@ -1780,7 +1833,7 @@ void PM_Duck( void )
 					 ( pmove->onground == -1 ) )
 				{
 					pmove->usehull = 1;
-					pmove->view_ofs[2] = VEC_DUCK_VIEW;
+					pmove->view_ofs[2] = PM_TF_Heights().h[tf_eye::kDuck];
 					pmove->flags |= FL_DUCKING;
 					pmove->bInDuck = false;
 
@@ -1804,7 +1857,7 @@ void PM_Duck( void )
 
 					// Calc parametric time
 					duckFraction = PM_SplineFraction( time, (1.0/TIME_TO_DUCK) );
-					pmove->view_ofs[2] = ((VEC_DUCK_VIEW - fMore ) * duckFraction) + (VEC_VIEW * (1-duckFraction));
+					pmove->view_ofs[2] = tf_eye::DuckBlend( PM_TF_Heights(), tf_eye::NonDuckState( PM_TF_MoveInput()), duckFraction );
 				}
 			}
 		}
@@ -2753,6 +2806,7 @@ void PM_PlayerMove ( qboolean server )
 	PM_UpdateStepSound();
 
 	PM_Duck();
+	PM_TF_EyeHeight();
 	
 	// Don't run ladder code if dead or on a train
 	if ( !pmove->dead && !(pmove->flags & FL_ONTRAIN) )
