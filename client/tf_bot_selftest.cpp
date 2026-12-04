@@ -934,7 +934,7 @@ void TestBotLoadout( void )
 	}
 	Check( allFound && exactlyOne, "loadout: every registry primary is in exactly one class" );
 	Check( InCat( BotClass::Shotgunner, pool, IdOf( "weapon_m3" )) && InCat( BotClass::Shotgunner, pool, IdOf( "weapon_xm1014" )), "loadout: Shotgunner = M3, XM1014" );
-	Check( InCat( BotClass::Rifleman, pool, IdOf( "weapon_ak47" )) && InCat( BotClass::Rifleman, pool, IdOf( "weapon_famasg2" )) && InCat( BotClass::Rifleman, pool, IdOf( "weapon_auga2" )), "loadout: Rifleman = AK-47, FAMAS G2, AUG A2" );
+	Check( InCat( BotClass::Rifleman, pool, IdOf( "weapon_ak47" )) && InCat( BotClass::Rifleman, pool, IdOf( "weapon_famasg2" )) && InCat( BotClass::Rifleman, pool, IdOf( "weapon_auga1" )), "loadout: Rifleman = AK-47, FAMAS G2, AUG A1" );
 	Check( InCat( BotClass::Sniper, pool, IdOf( "weapon_awp" )) && InCat( BotClass::Sniper, pool, IdOf( "weapon_dragunov" )) && InCat( BotClass::Sniper, pool, IdOf( "weapon_ar10" )), "loadout: Sniper = AWP, Dragunov, AR-10" );
 	Check( InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_mp7" )) && InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_p90" )) && InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_mac10" )), "loadout: Sub-machine gunner = MP7, P90, MAC-10" );
 	bool f = true;

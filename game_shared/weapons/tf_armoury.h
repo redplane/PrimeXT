@@ -13,7 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_armoury
 {
 
-// Item numbers are the ReGameDLL ArmouryItemPack numbering: 10 AWP, 11 M3, 25 USP, 29 Desert Eagle (-> Colt Python), 20 FAMAS (-> FAMAS G2, P12o-B), 7 AUG (-> AUG A2, P12r), 21 SG550 (-> AR-10, P12s), 0 MP5 Navy (-> HK MP7, P13b; an entity with no item key is item 0), 2 P90 (-> FN P90, P13c), 9 G3SG1 (-> Dragunov, P13d).
+// Item numbers are the ReGameDLL ArmouryItemPack numbering: 10 AWP, 11 M3, 25 USP, 29 Desert Eagle (-> Colt Python), 20 FAMAS (-> FAMAS G2, P12o-B), 7 AUG (-> AUG A1, P12r), 21 SG550 (-> AR-10, P12s), 0 MP5 Navy (-> HK MP7, P13b; an entity with no item key is item 0), 2 P90 (-> FN P90, P13c), 9 G3SG1 (-> Dragunov, P13d).
 struct ItemMap
 {
 	int item;

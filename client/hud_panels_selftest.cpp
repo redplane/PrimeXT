@@ -17,7 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "weapon_context.h"
 #include "weapons/hk_usp.h"
-#include "weapons/aug_a2.h"
+#include "weapons/aug_a1.h"
 #include "weapons/ar10.h"
 #include "weapons/xm1014.h"
 #include "weapons/ak47.h"
@@ -757,7 +757,7 @@ static void TestWeaponSlotTable( void )
 	// the carried set of the bug report: a pistol (secondary, slot 1) and the new rifle (primary, slot 0 position 5)
 	WEAPON usp = MakeHudWeapon( WEAPON_HKUSP, 1, 0, "weapon_hkusp" );
 	WEAPON ar10 = MakeHudWeapon( WEAPON_AR10, 0, 5, "weapon_ar10" );
-	WEAPON aug = MakeHudWeapon( WEAPON_AUGA2, 0, 4, "weapon_auga2" );
+	WEAPON aug = MakeHudWeapon( WEAPON_AUGA1, 0, 4, "weapon_auga1" );
 	gWR.PickupWeapon( &usp );
 	gWR.PickupWeapon( &ar10 );
 	Check( gWR.GetFirstPos( 0 ) == &ar10, "weapon table: pistol carried + AR-10 (slot 0, position 5): selecting the primary slot finds the AR-10" );
@@ -765,7 +765,7 @@ static void TestWeaponSlotTable( void )
 	Check( gWR.GetWeaponSlot( 0, 5 ) == &ar10, "weapon table: the AR-10 stays registered at slot 0, position 5 (the HUD list draws it)" );
 
 	gWR.PickupWeapon( &aug );
-	Check( gWR.GetFirstPos( 0 ) == &aug, "weapon table: pistol + AUG A2 (position 4): the primary slot finds the AUG A2" );
+	Check( gWR.GetFirstPos( 0 ) == &aug, "weapon table: pistol + AUG A1 (position 4): the primary slot finds the AUG A1" );
 	Check( gWR.GetNextActivePos( 0, 4 ) == &ar10, "weapon table: the next weapon after position 4 is the AR-10 (position 5)" );
 	Check( gWR.GetNextActivePos( 0, 5 ) == NULL, "weapon table: nothing after the last position" );
 

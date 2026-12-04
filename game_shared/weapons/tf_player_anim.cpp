@@ -17,7 +17,7 @@ namespace tf_player_anim
 namespace
 {
 const AnimSet kRifleSet = { "ak47", "rifle", true };
-// P14x phase 2 (human, 2026-12-02, C2): the AUG A2 (the only marksman rifle) is held like the CS AUG: "carbine" at the hip, "rifle" while aiming through the scope
+// P14x phase 2 (human, 2026-12-02, C2): the AUG A1 (the only marksman rifle) is held like the CS AUG: "carbine" at the hip, "rifle" while aiming through the scope
 const AnimSet kMarksmanSet = { "carbine", "rifle", true };
 // P13b: hip == nullptr = the extension the weapon deploys with ("mp5" for the CS MP5 Navy / the MP7, "carbine" for the P90 of P13c), plus the reload pose
 const AnimSet kSubmachineGunSet = { nullptr, nullptr, true };

@@ -35,6 +35,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
 #include "weapons/sg552.h"
+#include "weapons/aug_a1.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -440,9 +441,9 @@ void TestNonMigratedUnchanged( void )
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 ));
+		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_AUGA1 ));
 	}
-	Check( onlyMigrated, "P15p / P15q / P15u registry: the HK USP, the Glock 17, the SG 552 and the AK-47 run on the named set; the other weapons keep their index lists" );
+	Check( onlyMigrated, "P15p / P15q / P15u / P15w registry: the HK USP, the Glock 17, the SG 552, the AK-47 and the AUG A1 run on the named set; the other weapons keep their index lists" );
 
 	State st = State();
 	CColtPythonWeaponContext colt( std::make_unique<CClientWeaponLayerImpl>( st ));

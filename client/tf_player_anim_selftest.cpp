@@ -42,7 +42,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/dragunov.h"
 #include "weapons/m3.h"
 #include "weapons/famas_g2.h"
-#include "weapons/aug_a2.h"
+#include "weapons/aug_a1.h"
 #include "weapons/ar10.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
@@ -91,7 +91,7 @@ void TestClassRows( void )
 	Check( IsSet( ForClass( WeaponClass::SniperRifle ), "ak47", "rifle", true ), "ForClass( SniperRifle ) = { ak47, rifle, reload }" );
 	Check( ForClass( WeaponClass::Pistol ) == nullptr && ForClass( WeaponClass::Shotgun ) == nullptr, "ForClass( Pistol ) and ( Shotgun ) = nullptr (they keep onehanded / shotgun)" );
 	Check( ForClass( (WeaponClass)99 ) == nullptr, "ForClass( out of range ) = nullptr" );
-	Check( SetOfId( WEAPON_FAMASG2 ) && SetOfId( WEAPON_AUGA2 ) && SetOfId( WEAPON_AWP ) && SetOfId( WEAPON_AR10 ), "registry: FAMAS, AUG, AWP and AR-10 have a set" );
+	Check( SetOfId( WEAPON_FAMASG2 ) && SetOfId( WEAPON_AUGA1 ) && SetOfId( WEAPON_AWP ) && SetOfId( WEAPON_AR10 ), "registry: FAMAS, AUG, AWP and AR-10 have a set" );
 	Check( !SetOfId( WEAPON_HKUSP ) && !SetOfId( WEAPON_COLTPYTHON ) && !SetOfId( WEAPON_M3 ), "registry: USP, Colt and M3 have no set" );
 }
 
@@ -167,7 +167,7 @@ void TestScopedAim( void )
 {
 	CheckScoped<CAWPWeaponContext>( "AWP", WEAPON_AWP, 40.0f );
 	CheckScoped<CAR10WeaponContext>( "AR-10", WEAPON_AR10, 55.0f );
-	CheckScoped<CAugA2WeaponContext>( "AUG", WEAPON_AUGA2, 55.0f, "carbine" );
+	CheckScoped<CAugA1WeaponContext>( "AUG", WEAPON_AUGA1, 55.0f, "carbine" );
 	{
 		State st = State();
 		st.fov = 40.0f;
@@ -310,7 +310,7 @@ void TestReloadRateLive( void )
 	const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( (const byte *)hdr + hdr->seqindex );
 	struct W { const char *name; const char *ext; float reload; };
 	const W ws[] = { { "USP", "onehanded", HKUSP_RELOAD_TIME }, { "Colt", "onehanded", COLTPYTHON_RELOAD_TIME }, { "AWP", "ak47", AWP_RELOAD_TIME }, { "FAMAS", "ak47", FAMASG2_RELOAD_TIME },
-		{ "AUG", "carbine", AUGA2_RELOAD_TIME }, { "AR-10", "ak47", AR10_RELOAD_TIME }, { "Dragunov", "ak47", DRAGUNOV_RELOAD_TIME }, { "AK-47", "ak47", AK47_RELOAD_TIME }, { "MAC-10", "onehanded", MAC10_RELOAD_TIME }, { "MP7", "mp5", MP7_RELOAD_TIME }, { "P90", "carbine", P90_RELOAD_TIME },
+		{ "AUG", "carbine", AUGA1_RELOAD_TIME }, { "AR-10", "ak47", AR10_RELOAD_TIME }, { "Dragunov", "ak47", DRAGUNOV_RELOAD_TIME }, { "AK-47", "ak47", AK47_RELOAD_TIME }, { "MAC-10", "onehanded", MAC10_RELOAD_TIME }, { "MP7", "mp5", MP7_RELOAD_TIME }, { "P90", "carbine", P90_RELOAD_TIME },
 		{ "M3 (one shell)", "shotgun", M3_START_RELOAD_TIME + M3_INSERT_TIME + M3_AFTER_RELOAD_TIME } };
 	bool exist = true, timed = true;
 	for( const W &w : ws )
@@ -572,7 +572,7 @@ void TestUpperBlendMask( void )
 }
 
 // the two-point sling on the real model
-const char *const kPrimaryCodes[] = { "mp7", "awp", "m3", "famas-g2", "aug-a2", "ar-10", "p90", "dragunov", "ak-47", "mac10", "xm1014" };	// P15u: the AK-47 code is ak-47
+const char *const kPrimaryCodes[] = { "mp7", "awp", "m3", "famas-g2", "aug-a1", "ar-10", "p90", "dragunov", "ak-47", "mac10", "xm1014" };	// P15u: the AK-47 code is ak-47
 
 int SeqByActivity( const studiohdr_t *hdr, int act )
 {
@@ -907,24 +907,24 @@ void TestVirtualBombAnchor( void )
 void TestDevHold( void )
 {
 	DevHold row = {};
-	row.weaponId = WEAPON_AUGA2;
+	row.weaponId = WEAPON_AUGA1;
 	strcpy( row.hip, "carbine" );
-	Check( !strcmp( ApplyDevHold( nullptr, WEAPON_AUGA2, false, "ak47" ), "ak47" ), "ApplyDevHold: no row -> the resolved extension" );
+	Check( !strcmp( ApplyDevHold( nullptr, WEAPON_AUGA1, false, "ak47" ), "ak47" ), "ApplyDevHold: no row -> the resolved extension" );
 	Check( !strcmp( ApplyDevHold( &row, WEAPON_AWP, false, "ak47" ), "ak47" ), "ApplyDevHold: another weapon id -> the resolved extension" );
-	Check( !strcmp( ApplyDevHold( &row, WEAPON_AUGA2, false, "ak47" ), "carbine" ), "ApplyDevHold: hip override, not scoped -> carbine" );
-	Check( !strcmp( ApplyDevHold( &row, WEAPON_AUGA2, true, "rifle" ), "carbine" ), "ApplyDevHold: scoped, no scoped member -> the hip override" );
+	Check( !strcmp( ApplyDevHold( &row, WEAPON_AUGA1, false, "ak47" ), "carbine" ), "ApplyDevHold: hip override, not scoped -> carbine" );
+	Check( !strcmp( ApplyDevHold( &row, WEAPON_AUGA1, true, "rifle" ), "carbine" ), "ApplyDevHold: scoped, no scoped member -> the hip override" );
 	strcpy( row.scoped, "rifle" );
-	Check( !strcmp( ApplyDevHold( &row, WEAPON_AUGA2, true, "x" ), "rifle" ) && !strcmp( ApplyDevHold( &row, WEAPON_AUGA2, false, "x" ), "carbine" ), "ApplyDevHold: scoped member used only when scoped" );
+	Check( !strcmp( ApplyDevHold( &row, WEAPON_AUGA1, true, "x" ), "rifle" ) && !strcmp( ApplyDevHold( &row, WEAPON_AUGA1, false, "x" ), "carbine" ), "ApplyDevHold: scoped member used only when scoped" );
 	row.hip[0] = 0;
-	Check( !strcmp( ApplyDevHold( &row, WEAPON_AUGA2, false, "ak47" ), "ak47" ), "ApplyDevHold: empty hip -> the resolved extension" );
+	Check( !strcmp( ApplyDevHold( &row, WEAPON_AUGA1, false, "ak47" ), "ak47" ), "ApplyDevHold: empty hip -> the resolved extension" );
 
 	SetDevHold( nullptr );
 	Check( GetDevHold() == nullptr, "SetDevHold( nullptr ): no row" );
 	State st = State();
-	CAugA2WeaponContext aug( std::make_unique<CClientWeaponLayerImpl>( st ));
+	CAugA1WeaponContext aug( std::make_unique<CClientWeaponLayerImpl>( st ));
 	Check( !strcmp( aug.PlayerAnimExtension( "bow" ), "carbine" ), "TestDevHold: AUG with no override -> carbine (P14x phase 2)" );
 	DevHold hybrid = {};
-	hybrid.weaponId = WEAPON_AUGA2;
+	hybrid.weaponId = WEAPON_AUGA1;
 	strcpy( hybrid.hip, "ak47" );
 	strcpy( hybrid.scoped, "rifle" );
 	SetDevHold( &hybrid );
@@ -951,7 +951,7 @@ void TestHoldExtRegistry( void )
 	CM3WeaponContext m3( L() );
 	CXM1014WeaponContext xm( L() );
 	CFamasG2WeaponContext famas( L() );
-	CAugA2WeaponContext aug( L() );
+	CAugA1WeaponContext aug( L() );
 	CAR10WeaponContext ar( L() );
 	CMP7WeaponContext mp7( L() );
 	CP90WeaponContext p90( L() );
@@ -962,7 +962,7 @@ void TestHoldExtRegistry( void )
 	CSG552WeaponContext sg( L() );	// P15q
 	struct Row { CBaseWeaponContext *w; const char *constant; };
 	const Row rows[] = { { &usp, HKUSP_HOLD_EXT }, { &colt, COLTPYTHON_HOLD_EXT }, { &glock, GLOCK17_HOLD_EXT }, { &awp, AWP_HOLD_EXT }, { &m3, M3_HOLD_EXT }, { &xm, XM1014_HOLD_EXT }, { &famas, FAMASG2_HOLD_EXT },
-		{ &aug, AUGA2_HOLD_EXT }, { &ar, AR10_HOLD_EXT }, { &mp7, MP7_HOLD_EXT }, { &p90, P90_HOLD_EXT }, { &dr, DRAGUNOV_HOLD_EXT }, { &ak, AK47_HOLD_EXT }, { &mac, MAC10_HOLD_EXT }, { &c4, C4_HOLD_EXT }, { &sg, SG552_HOLD_EXT } };
+		{ &aug, AUGA1_HOLD_EXT }, { &ar, AR10_HOLD_EXT }, { &mp7, MP7_HOLD_EXT }, { &p90, P90_HOLD_EXT }, { &dr, DRAGUNOV_HOLD_EXT }, { &ak, AK47_HOLD_EXT }, { &mac, MAC10_HOLD_EXT }, { &c4, C4_HOLD_EXT }, { &sg, SG552_HOLD_EXT } };
 	Check( (int)( sizeof( rows ) / sizeof( rows[0] )) == tf_weapon_registry::Count(), "P14w TestHoldExtRegistry: one context per registry weapon (a new weapon must be added here)" );
 	bool nonEmpty = true, same = true, npc = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )

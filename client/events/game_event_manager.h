@@ -37,7 +37,7 @@ private:
 	void RegisterMac10Events();
 	void RegisterSG552Events();
 	void RegisterFamasG2Events();
-	void RegisterAugA2Events();
+	void RegisterAugA1Events();
 	void RegisterAR10Events();
 	void RegisterMP7Events();
 	void RegisterP90Events();

@@ -21,7 +21,7 @@ GNU General Public License for more details.
 #include "event_args.h"
 #include "hkusp_fire_event.h"
 #include "famasg2_fire_event.h"
-#include "auga2_fire_event.h"
+#include "auga1_fire_event.h"
 #include "ar10_fire_event.h"
 #include "mp7_fire_event.h"
 #include "p90_fire_event.h"
@@ -54,7 +54,7 @@ CGameEventManager::CGameEventManager()
 	RegisterMac10Events();
 	RegisterSG552Events();
 	RegisterFamasG2Events();
-	RegisterAugA2Events();
+	RegisterAugA1Events();
 	RegisterAR10Events();
 	RegisterMP7Events();
 	RegisterP90Events();
@@ -79,10 +79,10 @@ void CGameEventManager::RegisterFamasG2Events()
 	});
 }
 
-void CGameEventManager::RegisterAugA2Events()
+void CGameEventManager::RegisterAugA1Events()
 {
-	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("auga2"), [](event_args_s *args) {
-		CAugA2FireEvent event(args);
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("auga1"), [](event_args_s *args) {
+		CAugA1FireEvent event(args);
 		event.Execute();
 	});
 }

@@ -70,7 +70,7 @@ typedef	enum
 	BULLET_PLAYER_12GAUGE, // M3 (P12d)
 	BULLET_PLAYER_556NATO, // FAMAS G2 full-auto and semi (P12o-B). Appended: the older values keep their numbers
 	BULLET_PLAYER_556NATO_BURST, // FAMAS G2 burst round (P12o-B)
-	BULLET_PLAYER_556NATO_AUG, // AUG A2 (P12r): CS damage 32, not the FAMAS 30
+	BULLET_PLAYER_556NATO_AUG, // AUG A1 (P12r): CS damage 32, not the FAMAS 30
 	BULLET_PLAYER_556NATO_AR10, // AR-10 (P12s): CS SG550 damage 70
 	BULLET_PLAYER_46X30_MP7, // HK MP7 (P13b): CS MP5 Navy damage 26
 	BULLET_PLAYER_57MM, // FN P90 (P13c): CS P90 damage 21

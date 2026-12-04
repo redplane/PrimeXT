@@ -33,7 +33,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/tf_npc_loadout.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
-#include "weapons/aug_a2.h"
+#include "weapons/aug_a1.h"
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
@@ -884,43 +884,43 @@ static void TestFamasG2( void )
 	Check( Decide( 0, kPrimary, false, 0, false ) == TouchResult::Empty, "armoury FAMAS: nothing left -> Empty" );
 }
 
-// ---- P12r: the AUG A2 (constants, registry, bullet 15, armoury item 7, scope row) ----
+// ---- P12r: the AUG A1 (constants, registry, bullet 15, armoury item 7, scope row) ----
 
-static void TestAugA2( void )
+static void TestAugA1( void )
 {
-	Check( WEAPON_AUGA2 == 19 && AUGA2_MAX_CLIP == 30 && AUGA2_DEFAULT_GIVE == 30 && AUGA2_DEFAULT_CARRY == 90 && AUGA2_WEIGHT == 25, "AUG constants: id 19, clip 30, give 30, carry 90, weight 25" );
-	Check( Near( AUGA2_CYCLE_TIME, 0.0825f ) && Near( AUGA2_CYCLE_TIME_ZOOM, 0.135f ) && AUGA2_ZOOM_FOV == 55 && Near( AUGA2_RELOAD_TIME, 3.3f ) && Near( AUGA2_DEPLOY_DELAY, 0.75f )
-		&& Near( AUGA2_DRY_DELAY, 0.2f ) && Near( AUGA2_WEIGHT_KG, 4.0f ) && AUGA2_CHAMBER && AUGA2_EJECTS_SHELLS && Near( AUGA2_DISTANCE, 8192.0f ),
+	Check( WEAPON_AUGA1 == 19 && AUGA1_MAX_CLIP == 30 && AUGA1_DEFAULT_GIVE == 30 && AUGA1_DEFAULT_CARRY == 90 && AUGA1_WEIGHT == 25, "AUG constants: id 19, clip 30, give 30, carry 90, weight 25" );
+	Check( Near( AUGA1_CYCLE_TIME, 0.0825f ) && Near( AUGA1_CYCLE_TIME_ZOOM, 0.135f ) && AUGA1_ZOOM_FOV == 55 && Near( AUGA1_RELOAD_TIME, 3.3f ) && Near( AUGA1_DEPLOY_DELAY, 0.75f )
+		&& Near( AUGA1_DRY_DELAY, 0.2f ) && Near( AUGA1_WEIGHT_KG, 4.0f ) && AUGA1_CHAMBER && AUGA1_EJECTS_SHELLS && Near( AUGA1_DISTANCE, 8192.0f ),
 		"AUG constants: cycle 0.0825 / 0.135 zoomed, FOV 55, reload 3.3, deploy 0.75, dry 0.2, penalty 10, chamber (30 + 1), ejects shells" );
-	Check( Near( auga2::CycleTime( false ), 0.0825f ) && Near( auga2::CycleTime( true ), 0.135f ), "AUG CycleTime: 0.0825 s unzoomed, 0.135 s zoomed" );
-	Check( AUGA2_IDLE == 0 && AUGA2_RELOAD == 1 && AUGA2_DRAW == 2 && AUGA2_SHOOT1 == 3 && AUGA2_SHOOT2 == 4 && AUGA2_SHOOT3 == 5, "AUG sequence enum: idle 0, reload 1, draw 2, shoot1-3 3-5 (the model order)" );
-	Check( Near( AUGA2_SHOOT_ANIM_TIME, 0.4f ), "AUG fallback shoot animation 0.4 s (13 frames at 30 fps)" );
-	Check( !strcmp( TF_WEAPON_MODEL( AUGA2_CODE, "v" ), "models/weapons/aug-a2/v_aug-a2.mdl" ) && !strcmp( TF_WEAPON_MODEL( AUGA2_CODE, "p" ), "models/weapons/aug-a2/p_aug-a2.mdl" )
-		&& !strcmp( TF_WEAPON_FIRE_SOUND( AUGA2_CODE ), "weapons/aug-a2/aug-a2.wav" )
-		&& !strcmp( TF_WEAPON_SOUND( AUGA2_CODE, "dryfire" ), "weapons/aug-a2/dryfire_aug-a2.wav" ) && !strcmp( TF_WEAPON_SOUND( AUGA2_CODE, "zoom" ), "weapons/aug-a2/zoom_aug-a2.wav" ),
+	Check( Near( auga1::CycleTime( false ), 0.0825f ) && Near( auga1::CycleTime( true ), 0.135f ), "AUG CycleTime: 0.0825 s unzoomed, 0.135 s zoomed" );
+	Check( AUGA1_NAMED_ANIMS && AUGA1_LAST_SHOT_ANIM == -1, "P15w: the AUG A1 runs on the named 11-animation set (animations found by name, the registry names no last-shot index)" );
+	Check( Near( AUGA1_SHOOT_ANIM_TIME, 51.0f / 35.0f ) && Near( AUGA1_SHOOT_EMPTY_ANIM_TIME, 51.0f / 35.0f ), "AUG A1 fallback shoot and shoot_empty 1.457 s (52 frames at 35 fps, the human's model)" );
+	Check( !strcmp( TF_WEAPON_MODEL( AUGA1_CODE, "v" ), "models/weapons/aug-a1/v_aug-a1.mdl" ) && !strcmp( TF_WEAPON_MODEL( AUGA1_CODE, "p" ), "models/weapons/aug-a1/p_aug-a1.mdl" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( AUGA1_CODE ), "weapons/aug-a1/aug-a1.wav" )
+		&& !strcmp( TF_WEAPON_SOUND( AUGA1_CODE, "dryfire" ), "weapons/aug-a1/dryfire_aug-a1.wav" ) && !strcmp( TF_WEAPON_SOUND( AUGA1_CODE, "zoom" ), "weapons/aug-a1/zoom_aug-a1.wav" ),
 		"AUG asset names follow the CLAUDE.md convention" );
-	Check( sizeof( TF_WEAPON_MODEL( AUGA2_CODE, "v" )) < 64 && sizeof( TF_WEAPON_SOUND( AUGA2_CODE, "dryfire" )) < 64 && sizeof( "sprites/" TF_WEAPON_SPRITE( AUGA2_CODE, "scope" ) ".spr" ) < 64, "AUG asset paths are shorter than MAX_QPATH 64" );
+	Check( sizeof( TF_WEAPON_MODEL( AUGA1_CODE, "v" )) < 64 && sizeof( TF_WEAPON_SOUND( AUGA1_CODE, "dryfire" )) < 64 && sizeof( "sprites/" TF_WEAPON_SPRITE( AUGA1_CODE, "scope" ) ".spr" ) < 64, "AUG asset paths are shorter than MAX_QPATH 64" );
 
 	// registry
-	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "aug-a2" );
-	Check( e && !strcmp( e->classname, "weapon_auga2" ) && e->weaponId == 19 && !strcmp( e->hudName, "AUG A2" ) && e->triggerModes.supported == 3
-		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && e->weaponClass == tf_weapon_registry::WeaponClass::MarksmanRifle && tf_trigger::IsValidDef( e->triggerModes ),
-		"registry: aug-a2 -> weapon_auga2, id 19, AUG A2, modes 3 (Semi + Full-Auto), default Full-Auto, marksman rifle" );
-	Check( tf_weapon_registry::Resolve( "aug-a2" ) == e && tf_weapon_registry::Resolve( "weapon_auga2" ) == e && tf_weapon_registry::Resolve( "AUG-A2" ) == e, "registry: Resolve aug-a2, weapon_auga2 and a case change -> the row" );
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "aug-a1" );
+	Check( e && !strcmp( e->classname, "weapon_auga1" ) && e->weaponId == 19 && !strcmp( e->hudName, "AUG A1" ) && e->triggerModes.supported == 3
+		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && e->weaponClass == tf_weapon_registry::WeaponClass::MarksmanRifle && tf_trigger::IsValidDef( e->triggerModes ) && e->namedAnims,
+		"registry: aug-a1 -> weapon_auga1, id 19, AUG A1, modes 3 (Semi + Full-Auto), default Full-Auto, marksman rifle, named set (P15w)" );
+	Check( tf_weapon_registry::Resolve( "aug-a1" ) == e && tf_weapon_registry::Resolve( "weapon_auga1" ) == e && tf_weapon_registry::Resolve( "AUG-A1" ) == e, "registry: Resolve aug-a1, weapon_auga1 and a case change -> the row" );
 	Check( tf_weapon_registry::Resolve( "aug" ) == NULL && tf_weapon_registry::Resolve( "weapon_aug" ) == NULL, "registry: no aug / weapon_aug alias (OQ-R7)" );
-	Check( tf_weapon_registry::FindById( 19 ) == e, "registry: FindById 19 -> the AUG A2" );
+	Check( tf_weapon_registry::FindById( 19 ) == e, "registry: FindById 19 -> the AUG A1" );
 	bool unique = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 		for( int j = i + 1; j < tf_weapon_registry::Count(); j++ )
 			if( tf_weapon_registry::At( i ).weaponId == tf_weapon_registry::At( j ).weaponId ) unique = false;
-	Check( unique && WEAPON_AUGA2 >= 16 && WEAPON_AUGA2 < 32, "registry: weapon ids stay unique, the AUG id is in [16, 32)" );
+	Check( unique && WEAPON_AUGA1 >= 16 && WEAPON_AUGA1 < 32, "registry: weapon ids stay unique, the AUG id is in [16, 32)" );
 
 	// carry and the chamber
-	const tf_ammo::AmmoType *a = tf_ammo::ByName( AUGA2_AMMO );
-	Check( a && a == tf_ammo::ByName( "556nato" ) && tf_carry::DefaultCarryFor( WEAPON_AUGA2 ) == 90 && 90 <= a->maxCarry, "DefaultCarryFor( AUG ) = 90, not above the 5.56 NATO carry limit" );
+	const tf_ammo::AmmoType *a = tf_ammo::ByName( AUGA1_AMMO );
+	Check( a && a == tf_ammo::ByName( "556nato" ) && tf_carry::DefaultCarryFor( WEAPON_AUGA1 ) == 90 && 90 <= a->maxCarry, "DefaultCarryFor( AUG ) = 90, not above the 5.56 NATO carry limit" );
 	tf_carry::Grant g = tf_carry::ForNewWeapon( 30, 90, 0, 180 );
 	Check( g.loaded == 30 && g.reserveAdded == 90, "ForNewWeapon: AUG 30 loaded + 90 reserve" );
-	Check( tf_reload::ReloadTarget( AUGA2_MAX_CLIP, AUGA2_CHAMBER, 20 ) == 31 && tf_reload::ReloadTarget( AUGA2_MAX_CLIP, AUGA2_CHAMBER, 0 ) == 30, "AUG chamber: reload target 31 with rounds left, 30 from empty" );
+	Check( tf_reload::ReloadTarget( AUGA1_MAX_CLIP, AUGA1_CHAMBER, 20 ) == 31 && tf_reload::ReloadTarget( AUGA1_MAX_CLIP, AUGA1_CHAMBER, 0 ) == 30, "AUG chamber: reload target 31 with rounds left, 30 from empty" );
 
 	// bullet 15
 	const tf_ballistics::BulletDef *b = tf_ballistics::GetBulletDef( BULLET_PLAYER_556NATO_AUG );
@@ -936,8 +936,8 @@ static void TestAugA2( void )
 	// armoury item 7
 	using namespace tf_armoury;
 	const ItemMap *f = Find( 7 );
-	Check( f && !strcmp( f->classname, "weapon_auga2" ) && !strcmp( tf_armoury::ModelFor( *f ), AUGA2_P_MODEL) && !strcmp( f->csName, "AUG" ) && f == &tf_armoury::At( 5 ),
-		"armoury: Find( 7 ) -> weapon_auga2, its w_ model, AUG, the last row (At( 5 ))" );
+	Check( f && !strcmp( f->classname, "weapon_auga1" ) && !strcmp( tf_armoury::ModelFor( *f ), AUGA1_P_MODEL) && !strcmp( f->csName, "AUG" ) && f == &tf_armoury::At( 5 ),
+		"armoury: Find( 7 ) -> weapon_auga1, its w_ model, AUG, the last row (At( 5 ))" );
 	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
 	Check( r == e && Find( 6 ) == NULL && Find( 8 ) == NULL, "armoury: item 7 links to the registry row; 6 and 8 stay unmapped" );
 	const int kPrimary = (int)tf_loadout::Slot::Primary;
@@ -947,9 +947,9 @@ static void TestAugA2( void )
 	Check( e && tf_trigger::ArmouryMode( e->triggerModes ) == tf_trigger::kFullAuto, "armoury AUG: a new AUG from a display starts in Full-Auto (P12p)" );
 
 	// the scope row and the class rule
-	const tf_scope::ScopeDef *sc = tf_scope::GetScope( WEAPON_AUGA2 );
+	const tf_scope::ScopeDef *sc = tf_scope::GetScope( WEAPON_AUGA1 );
 	Check( sc && sc->zoomFov == 55 && !sc->hideHipCrosshair && sc->hideViewModelZoomed && !sc->resumeAfterShot && Near( sc->blurTapPx, 1.5f ) && !sc->zoomSelectsTier
-		&& !strcmp( sc->reticleSprite, "sprites/weapons/aug-a2/scope_aug-a2.spr" ) && !strcmp( sc->zoomSound, "weapons/aug-a2/zoom_aug-a2.wav" ) && tf_scope::IsValidRow( *sc ),
+		&& !strcmp( sc->reticleSprite, "sprites/weapons/aug-a1/scope_aug-a1.spr" ) && !strcmp( sc->zoomSound, "weapons/aug-a1/zoom_aug-a1.wav" ) && tf_scope::IsValidRow( *sc ),
 		"AUG scope row: FOV 55, crosshair shown unscoped, view model hidden, no resume after a shot, tap 1.5, no tier from the zoom, reticle and click paths, valid" );
 	Check( e && !tf_weapon_registry::HidesHipCrosshair( e->weaponClass ), "AUG class rule: a marksman rifle shows the dynamic crosshair unscoped" );
 }
@@ -1311,7 +1311,7 @@ static void TestBackWeapon( void )
 
 	// every real primary and pistol combination through the pure rule
 	bool combos = true;
-	const int primaries[] = { WEAPON_AWP, WEAPON_M3, WEAPON_FAMASG2, WEAPON_AUGA2, WEAPON_AR10, WEAPON_MP7, WEAPON_P90, WEAPON_DRAGUNOV };
+	const int primaries[] = { WEAPON_AWP, WEAPON_M3, WEAPON_FAMASG2, WEAPON_AUGA1, WEAPON_AR10, WEAPON_MP7, WEAPON_P90, WEAPON_DRAGUNOV };
 	for( int p : primaries )
 	{
 		Input a = { true, false, false, p, WEAPON_HKUSP }, b = { true, false, false, p, p };
@@ -1444,7 +1444,7 @@ static void TestWeaponDataParse( void )
 	Check( Parse( buf, strlen( buf ), "weapon_mp7", d ).ok && Parse( valid, 20, "weapon_mp7", d ).ok == false, "P13l Parse: the range limits are inclusive for angles, exclusive for origins; a cut buffer is an error, not a crash" );
 }
 
-// the tf-base-61 rows: the values must not change when they moved from code to data
+// the tf-base-61 rows: the values must not change when they moved from code to data (P15w: the AUG row is the refit for the new AUG A1 model)
 static void TestWeaponDataFiles( void )
 {
 	struct Row { const char *cls; int id; float o[3]; float a[3]; };
@@ -1452,7 +1452,7 @@ static void TestWeaponDataFiles( void )
 		{ "weapon_awp", WEAPON_AWP, { 4.5f, -1.6f, -3.3f }, { 17.5f, 24.4f, -81.8f } },
 		{ "weapon_m3", WEAPON_M3, { -18.7f, -42.8f, -50.8f }, { 36.4f, 13.6f, -65.7f } },
 		{ "weapon_famasg2", WEAPON_FAMASG2, { 14.4f, -44.8f, -50.8f }, { 15.8f, 30.4f, -73.8f } },
-		{ "weapon_auga2", WEAPON_AUGA2, { 41.7f, 28.1f, -19.4f }, { -69.6f, -70.2f, 92.9f } },
+		{ "weapon_auga1", WEAPON_AUGA1, { -32.5f, -29.2f, -54.4f }, { 48.3f, 43.8f, -25.4f } },	// P15w: refitted for the human's AUG A1 p_ model (tf_dev_backweapon_fit, screenshots)
 		{ "weapon_ar10", WEAPON_AR10, { 20.4f, -40.0f, -58.3f }, { 11.0f, 38.6f, -71.4f } },
 		{ "weapon_mp7", WEAPON_MP7, { 50.1f, 11.6f, -34.2f }, { -77.8f, -76.4f, 81.0f } },
 		{ "weapon_p90", WEAPON_P90, { 29.2f, -51.1f, 26.0f }, { -14.3f, -164.4f, 88.8f } },
@@ -1695,7 +1695,7 @@ static void TestWeightPenalty( void )
 
 	struct Row { const char *code; float kg; float penalty; float speed; } rows[] = {
 		{ "hk-usp", 0.9f, 5.143f, 219.86f }, { "colt-python", 1.2f, 6.857f, 218.14f }, { "mp7", 2.1f, 12.0f, 213.0f }, { "p90", 3.0f, 17.143f, 207.86f },
-		{ "m3", 3.6f, 20.571f, 204.43f }, { "famas-g2", 3.8f, 21.714f, 203.29f }, { "aug-a2", 4.0f, 22.857f, 202.14f }, { "ar-10", 4.5f, 25.714f, 199.29f },
+		{ "m3", 3.6f, 20.571f, 204.43f }, { "famas-g2", 3.8f, 21.714f, 203.29f }, { "aug-a1", 4.0f, 22.857f, 202.14f }, { "ar-10", 4.5f, 25.714f, 199.29f },
 		{ "dragunov", 4.7f, 26.857f, 198.14f }, { "awp", 7.0f, 40.0f, 185.0f } };
 	for( const Row &r : rows )
 	{
@@ -1705,7 +1705,7 @@ static void TestWeightPenalty( void )
 		Check( e && Near( e->weightKg, r.kg ) && Near( PenaltyFromWeight( e->weightKg ), r.penalty, 0.01f ) && Near( SpeedFromPenalty( PenaltyFromWeight( e->weightKg )), r.speed, 0.02f ), msg );
 	}
 	Check( Near( HKUSP_WEIGHT_KG, 0.9f ) && Near( COLTPYTHON_WEIGHT_KG, 1.2f ) && Near( MP7_WEIGHT_KG, 2.1f ) && Near( P90_WEIGHT_KG, 3.0f ) && Near( M3_WEIGHT_KG, 3.6f )
-		&& Near( FAMASG2_WEIGHT_KG, 3.8f ) && Near( AUGA2_WEIGHT_KG, 4.0f ) && Near( AR10_WEIGHT_KG, 4.5f ) && Near( DRAGUNOV_WEIGHT_KG, 4.7f ) && Near( AWP_WEIGHT_KG, 7.0f ), "P14c: the header weights" );
+		&& Near( FAMASG2_WEIGHT_KG, 3.8f ) && Near( AUGA1_WEIGHT_KG, 4.0f ) && Near( AR10_WEIGHT_KG, 4.5f ) && Near( DRAGUNOV_WEIGHT_KG, 4.7f ) && Near( AWP_WEIGHT_KG, 7.0f ), "P14c: the header weights" );
 	Check( Near( ar10::SpeedPenaltyFor( true ), 85.714f, 0.01f ) && Near( dragunov::SpeedPenaltyFor( true ), 86.857f, 0.01f ) && Near( awp::SpeedPenaltyFor( true ), 100.0f, 0.001f ), "P14c: zoomed penalties 85.7 / 86.9 / 100 (weight + 60)" );
 	Check( Near( SpeedFromPenalty( awp::SpeedPenaltyFor( true )), 125.0f, 0.001f ) && SpeedFromPenalty( awp::SpeedPenaltyFor( true )) > kMinMaxSpeed, "P14c: the scoped AWP at 125 u/s stays above the floor 120" );
 }
@@ -2512,7 +2512,7 @@ static void TestBackModelSingleSource( void )
 	CAWPWeaponContext awp( L() );
 	CM3WeaponContext m3( L() );
 	CFamasG2WeaponContext fa( L() );
-	CAugA2WeaponContext aug( L() );
+	CAugA1WeaponContext aug( L() );
 	CAR10WeaponContext ar( L() );
 	CMP7WeaponContext mp7( L() );
 	CP90WeaponContext p90( L() );
@@ -2560,7 +2560,7 @@ static void TestChamberRule( void )
 	CAWPWeaponContext awp( L() );
 	CM3WeaponContext m3( L() );
 	CFamasG2WeaponContext fa( L() );
-	CAugA2WeaponContext aug( L() );
+	CAugA1WeaponContext aug( L() );
 	CAR10WeaponContext ar( L() );
 	CMP7WeaponContext mp7( L() );
 	CP90WeaponContext p90( L() );
@@ -2773,7 +2773,7 @@ static void TestNetExtraRoundTrip( void )
 	usp.ReadNetExtra( z );	// the default hook ignores the data
 	Check( zero.iuser3 == 0 && zero.fuser2 == 0.0f && zero.fuser3 == 0.0f, "P12q net extra: a USP writes zeros" );
 	// P12r: the AUG keeps the scope resume in iuser3 and the kick direction in fuser2
-	CAugA2WeaponContext ua( std::make_unique<CClientWeaponLayerImpl>( s1 )), ub( std::make_unique<CClientWeaponLayerImpl>( s2 ));
+	CAugA1WeaponContext ua( std::make_unique<CClientWeaponLayerImpl>( s1 )), ub( std::make_unique<CClientWeaponLayerImpl>( s2 ));
 	WeaponNetExtra w;
 	ua.m_iKickDirection = 1;
 	ua.WriteNetExtra( w );
@@ -3316,7 +3316,7 @@ static void TestMuzzleFlash( void )
 	// the option of each v_ model event 5001 and the sprite it gives (a model swap that changes the option shows here)
 	struct Row { int weaponId; int option; int sprite; };
 	const Row rows[] = { { WEAPON_HKUSP, 24, 1 }, { WEAPON_COLTPYTHON, 33, 0 }, { WEAPON_M3, 15, 2 }, { WEAPON_MP7, 11, 1 }, { WEAPON_P90, 22, 2 },
-		{ WEAPON_FAMASG2, 11, 1 }, { WEAPON_AUGA2, 51, 1 }, { WEAPON_AR10, 22, 2 }, { WEAPON_AWP, 51, 1 }, { WEAPON_DRAGUNOV, 22, 2 } };
+		{ WEAPON_FAMASG2, 11, 1 }, { WEAPON_AUGA1, 51, 1 }, { WEAPON_AR10, 22, 2 }, { WEAPON_AWP, 51, 1 }, { WEAPON_DRAGUNOV, 22, 2 } };
 	bool table = true;
 	for( const Row &r : rows ) table = table && SpriteIndex( r.option ) == r.sprite && tf_weapon_registry::FindById( r.weaponId ) != nullptr;
 	Check( table, "P13t the 10 weapons: option -> sprite as the v_ models fire them, every weapon is in the registry" );
@@ -3342,7 +3342,7 @@ static void TestMuzzleFlash( void )
 	Check( oneRow, "P13t every WeaponClass value has exactly one scale row" );
 
 	const float pistols = fmaxf( ScaleForWeapon( WEAPON_HKUSP ), ScaleForWeapon( WEAPON_COLTPYTHON ));
-	const int others[] = { WEAPON_M3, WEAPON_MP7, WEAPON_P90, WEAPON_FAMASG2, WEAPON_AUGA2, WEAPON_AR10, WEAPON_AWP, WEAPON_DRAGUNOV };
+	const int others[] = { WEAPON_M3, WEAPON_MP7, WEAPON_P90, WEAPON_FAMASG2, WEAPON_AUGA1, WEAPON_AR10, WEAPON_AWP, WEAPON_DRAGUNOV };
 	bool smaller = true;
 	for( int id : others ) smaller = smaller && pistols < ScaleForWeapon( id );
 	Check( smaller, "P13t a pistol flash is smaller than every SMG, shotgun, rifle and sniper flash" );
@@ -3429,7 +3429,7 @@ static void TestSelectOnEmptyFlag( void )
 	CAWPWeaponContext awp( L() );
 	CM3WeaponContext m3( L() );
 	CFamasG2WeaponContext fa( L() );
-	CAugA2WeaponContext aug( L() );
+	CAugA1WeaponContext aug( L() );
 	CAR10WeaponContext ar( L() );
 	CMP7WeaponContext mp7( L() );
 	CP90WeaponContext p90( L() );
@@ -3559,7 +3559,7 @@ static void WeaponsSelfTest_f( void )
 	TestShotgunReload();
 	TestArmoury();
 	TestFamasG2();
-	TestAugA2();
+	TestAugA1();
 	TestAR10();
 	TestMP7();
 	TestP90();
