@@ -282,6 +282,15 @@ bool UspModelInstalled( void )
 	return idx > 0 && TF_ClientStudioHeader( idx ) != nullptr;
 }
 
+// the length of a named sequence of the installed USP v_ model (the tests follow the human's model instead of pinning one model's lengths); -1 if unreadable
+float UspSeqLength( const char *label )
+{
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( TF_WEAPON_MODEL( HKUSP_CODE, "v" ), &idx );
+	const studiohdr_t *hdr = idx > 0 ? TF_ClientStudioHeader( idx ) : nullptr;
+	return tf_shoot_anim::SequenceLength( hdr, tf_shoot_anim::FindSequenceByLabel( hdr, label ));
+}
+
 void TestNamedUspSim( void )
 {
 	if( !UspModelInstalled() )
@@ -307,8 +316,9 @@ void TestNamedUspSim( void )
 	s.state.weaponanim = -99;
 	s.w->Deploy();
 	sprintf_s( name, sizeof( name ), "P15p USP: a later draw plays draw (seq %d, got %d), %.4f s", sD, s.state.weaponanim, s.state.nextAttack );
-	Check( s.state.weaponanim == sD && Near( s.state.nextAttack, 0.5667 ), name );
-	s.Run( 100, 0 );
+	const float lenDraw = UspSeqLength( "draw" ), lenRel = UspSeqLength( "reload" ), lenREmpty = UspSeqLength( "reload_empty" );
+	Check( s.state.weaponanim == sD && lenDraw > 0.0f && Near( s.state.nextAttack, lenDraw ), name );
+	s.Run( (int)( lenDraw / s.dt ) + 10, 0 );
 
 	// 12 pulls: 11 x shoot then shoot_empty
 	int shootOk = 0;
@@ -323,7 +333,7 @@ void TestNamedUspSim( void )
 	sprintf_s( name, sizeof( name ), "P15p USP: the last round plays shoot_empty (seq %d, got %d), clip %d", sSE, s.state.weaponanim, s.w->m_iClip );
 	Check( s.state.weaponanim == sSE && s.w->m_iClip == 0 && !s.w->HoldsLastShotPose(), name );
 	s.state.weaponanim = -99;
-	s.Run( 60, 0 );
+	s.Run( (int)( UspSeqLength( "shoot_empty" ) / s.dt ) + 20, 0 );	// the whole shoot_empty, then the idle
 	sprintf_s( name, sizeof( name ), "P15p USP: after shoot_empty the idle_empty plays (seq %d, got %d), no held frame", sIE, s.state.weaponanim );
 	Check( s.state.weaponanim == sIE, name );
 
@@ -331,9 +341,9 @@ void TestNamedUspSim( void )
 	s.state.weaponanim = -99;
 	s.Frame( IN_RELOAD );
 	sprintf_s( name, sizeof( name ), "P15p USP: a reload from empty plays reload_empty (seq %d, got %d), %.4f s", sREmpty, s.state.weaponanim, s.state.nextAttack );
-	Check( s.state.weaponanim == sREmpty && Near( s.state.nextAttack, 2.6667, 0.02 ), name );
-	s.Run( 280, 0 );
-	sprintf_s( name, sizeof( name ), "P15p USP: the empty reload fills the magazine to 12 after 2.667 s (clip %d), then the idle shows (anim %d)", s.w->m_iClip, s.state.weaponanim );
+	Check( s.state.weaponanim == sREmpty && lenREmpty > 0.0f && Near( s.state.nextAttack, lenREmpty, 0.02 ), name );
+	s.Run( (int)( lenREmpty / s.dt ) + 20, 0 );
+	sprintf_s( name, sizeof( name ), "P15p USP: the empty reload fills the magazine to 12 after %.3f s (clip %d), then the idle shows (anim %d)", lenREmpty, s.w->m_iClip, s.state.weaponanim );
 	Check( s.w->m_iClip == 12 && s.state.weaponanim == sIdle, name );
 
 	// reload with rounds left
@@ -343,9 +353,9 @@ void TestNamedUspSim( void )
 	r.state.weaponanim = -99;
 	r.Frame( IN_RELOAD );
 	sprintf_s( name, sizeof( name ), "P15p USP: a reload with 5 rounds plays reload (seq %d, got %d), %.4f s", sRel, r.state.weaponanim, r.state.nextAttack );
-	Check( r.state.weaponanim == sRel && Near( r.state.nextAttack, 1.875, 0.02 ), name );
-	r.Run( 200, 0 );
-	Check( r.w->m_iClip == 13, "P15p USP: a reload with rounds left fills 12 + 1 (the chambered round) after 1.875 s" );
+	Check( r.state.weaponanim == sRel && lenRel > 0.0f && Near( r.state.nextAttack, lenRel, 0.02 ), name );
+	r.Run( (int)( lenRel / r.dt ) + 20, 0 );
+	Check( r.w->m_iClip == 13, "P15p USP: a reload with rounds left fills 12 + 1 (the chambered round) after the reload animation" );
 
 	// empty draws
 	UspSim e( 0, 0 );
@@ -398,7 +408,7 @@ void TestNamedUspFallback( void )
 	s.Run( 200, 0 );
 	s.state.viewmodel = 0;	// the model can no longer be read
 	Check( Near( s.w->NamedAnimLength( Role::Draw ), HKUSP_DEPLOY_DELAY ) && Near( s.w->NamedAnimLength( Role::Reload ), HKUSP_RELOAD_TIME )
-		&& Near( s.w->NamedAnimLength( Role::Shoot ), HKUSP_SHOOT_ANIM_TIME ), "P15p USP fallback: an unreadable model uses the constants (draw 0.75, reload 2.7, shoot 0.3667)" );
+		&& Near( s.w->NamedAnimLength( Role::Shoot ), HKUSP_SHOOT_ANIM_TIME ), "P15p USP fallback: an unreadable model uses the constants (draw 0.75, reload 2.7, shoot 0.9333)" );
 	Check( s.w->HolsterLength() == 0.0f && !s.w->StartHolster(), "P15p USP fallback: an unreadable model has no holster, the switch is instant" );
 	s.Pull();
 	s.Run( 100, 0 );
@@ -540,7 +550,7 @@ void TestPredictedHolsterReal( void )
 	// selecting the USP again cancels and plays draw
 	step( WEAPON_HKUSP, 0 );
 	sprintf_s( name, sizeof( name ), "P15p prediction: selecting the USP during its holster cancels the switch and plays draw (anim %d = %d, pending %d, next attack %.3f)", to.client.weaponanim, seqOf( "draw" ), pending(), to.client.m_flNextAttack );
-	Check( pending() == 0 && to.client.m_iId == WEAPON_HKUSP && to.client.weaponanim == seqOf( "draw" ) && Near( to.client.m_flNextAttack, 0.5567, 0.01 ), name );
+	Check( pending() == 0 && to.client.m_iId == WEAPON_HKUSP && to.client.weaponanim == seqOf( "draw" ) && Near( to.client.m_flNextAttack, UspSeqLength( "draw" ) - 0.01f, 0.01 ), name );	// one 10 ms command after the draw started
 
 	// a weapon with no holster animation switches at once (AK-47 -> USP)
 	reset( 12 );
