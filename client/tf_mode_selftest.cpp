@@ -230,6 +230,7 @@ void TestTdmColours( void )
 	c = Rgb{ 1, 2, 3 };
 	Check( !GlowColour( Team::Unassigned, c ) && c.r == 1, "TDM glow: Unassigned has no colour (out untouched)" );
 	Check( HudColour( Team::SpecialForce, c ) && c.r == 110 && c.g == 165 && c.b == 255 && HudColour( Team::Rebel, c ) && c.r == 255 && c.g == 110 && c.b == 90 && !HudColour( Team::Unassigned, c ), "TDM HUD colours: SF 110 165 255, Rebel 255 110 90, Unassigned none" );
+	Check( kWeaponStaySeconds == 15.0f, "TDM constants: a dropped weapon stays 15 s" );
 	Check( kRespawnDelay == 7.0f && kProtectSeconds == 3.0f && kEndSeconds == 5.0f && kGlowAmount == 16 && kDefaultKillLimit == 100 && kDefaultTimeLimitMin == 10.0f, "TDM constants: 7 s respawn, 3 s protection, 5 s end, glow 16, 100 kills, 10 min" );
 }
 

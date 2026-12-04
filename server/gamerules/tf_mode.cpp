@@ -525,6 +525,16 @@ static void Cmd_Breakables_f( void )
 	ALERT( at_console, "TFMAPRESET count func_breakable=%d/%d t=%.1f\n", live, total, gpGlobals->time );
 }
 
+// tf_dev_boxes: logs how many weaponboxes lie in the map now (P15s2 evidence: a dropped weapon expires after 15 s in team deathmatch, 300 s elsewhere)
+static void Cmd_Boxes_f( void )
+{
+	int n = 0;
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, "weaponbox" )) != nullptr )
+		n++;
+	ALERT( at_console, "TFDROP boxes=%d t=%.1f\n", n, gpGlobals->time );
+}
+
 static void Cmd_RoundRestart_f( void )
 {
 	if( CTeamModeBase *m = CTeamModeBase::Active())
@@ -629,6 +639,7 @@ void RegisterCvars( void )
 #ifdef TF_DEV_TESTS
 	g_engfuncs.pfnAddServerCommand( "tf_dev_round_restart", Cmd_RoundRestart_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_breakables", Cmd_Breakables_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_boxes", Cmd_Boxes_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_round_time", Cmd_RoundTime_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_kill", Cmd_DevKill_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_round", Cmd_TestRound_f );
