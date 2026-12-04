@@ -849,7 +849,7 @@ void InitInput( void )
 	cl_forwardspeed	= CVAR_REGISTER ( "cl_forwardspeed", "400", FCVAR_ARCHIVE );
 	cl_backspeed	= CVAR_REGISTER ( "cl_backspeed", "400", FCVAR_ARCHIVE );
 	cl_sidespeed	= CVAR_REGISTER ( "cl_sidespeed", "400", 0 );
-	cl_movespeedkey	= CVAR_REGISTER ( "cl_movespeedkey", "0.3", 0 );
+	cl_movespeedkey	= CVAR_REGISTER ( "cl_movespeedkey", "0.1375", 0 );	// walk key: 400 x 0.1375 = 55 u/s, a real walk (tf_speed::kMinMaxSpeed, 2026-12-05; was 0.3)
 	cl_pitchup	= CVAR_REGISTER ( "cl_pitchup", "89", 0 );
 	cl_pitchdown	= CVAR_REGISTER ( "cl_pitchdown", "89", 0 );
 

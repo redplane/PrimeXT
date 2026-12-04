@@ -1,7 +1,7 @@
 /*
 npc_zombie.h - Tactical Force P14r: CBaseNpcPlayerZombie, the zombie (classname npc_zombie)
 A player-model NPC (zombie.mdl) that fights with bare hands: a primary attack (15 HP, reach 48 u, every 0.4 s) and a secondary attack (65 HP, reach 32 u, every 1.1 s),
-flat damage, no weapon ever. It runs 250 u/s, walks 120 u/s, finds players along the waypoints and attacks every living player and every non-zombie NPC that is not
+flat damage, no weapon ever. It runs and walks at the player speeds (tf_speed: 118 / 55 u/s, real life since 2026-12-05; was 250 / 120), finds players along the waypoints and attacks every living player and every non-zombie NPC that is not
 on its team. Zombies never attack zombies, whatever their team. Missions: idle, hunt (the default) and patrol (the Defend mission around its spawn).
 
 This program is free software: you can redistribute it and/or modify

@@ -32,6 +32,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_mission.h"
 #include "bot/tf_bot_goals.h"
 #include "nav/tf_nav_world.h"
+#include "weapons/tf_speed.h"
 #include <math.h>
 
 using namespace tf_bot;
@@ -156,7 +157,7 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 	if( posKnown && f.bombState == 1 )
 	{
 		const float out = tf_bomb::BombRadius() + 120.0f - ( pl->pev->origin - m_bombPos ).Length();
-		m_escapeTime = EscapeTime( out > 0.0f ? out * 1.4f : 0.0f, pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : 250.0f );
+		m_escapeTime = EscapeTime( out > 0.0f ? out * 1.4f : 0.0f, pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed );
 	}
 	else
 		m_escapeTime = 0.0f;		// no known bomb: no escape order (a Rebel guard always knows it)
@@ -379,7 +380,7 @@ void CTfBot::DefuseStep( CBasePlayer *pl, float dt )
 	Look( pl, m_bombPos + Vector( 0, 0, 4 ), dt, 2.0f );
 	float fwd = 0.0f;
 	if( flat > 44.0f )
-		fwd = 120.0f;		// the last steps, slowly, to be inside the use range
+		fwd = tf_speed::kMinMaxSpeed;		// the last steps, slowly (the walk speed), to be inside the use range
 	if( !m_defuseLogged )
 	{
 		m_defuseLogged = true;

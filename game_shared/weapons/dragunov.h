@@ -47,7 +47,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define DRAGUNOV_ACC_BEST	0.98f	// ... rising at 0.3 per second up to 0.98
 #define DRAGUNOV_SETTLE_TIME	( ( DRAGUNOV_ACC_BEST - DRAGUNOV_ACC_WORST ) / 0.3f )	// 1.433 s
 #define DRAGUNOV_STILL_SPEED	10.0f	// the AWP / AR-10 blend: "still" up to 10 u/s ...
-#define DRAGUNOV_MOVE_SPEED	150.0f	// ... fully moving at the zoomed top speed
+#define DRAGUNOV_MOVE_SPEED	80.0f	/* real speeds (2026-12-05): 150 x 118 / 225 = 78.7, rounded so the 10 -> 80 span is exactly half the old 10 -> 150 */	// ... fully moving at the zoomed top speed
 #define DRAGUNOV_KICK_UP_MIN	0.75f	// [RGD] wpn_g3sg1.cpp:193-196 (retail branch): punch.x -= rand( 0.75, 1.75 ) + punch.x * 0.25
 #define DRAGUNOV_KICK_UP_MAX	1.75f
 #define DRAGUNOV_KICK_SIDE	0.75f	// punch.y += rand( -0.75, 0.75 )

@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_combat.h"
 #include "bot/tf_bot_perception.h"
 #include "nav/tf_nav_world.h"
+#include "weapons/tf_speed.h"
 #include <math.h>
 
 using namespace tf_bot;
@@ -102,7 +103,7 @@ bool CTfBot::WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct
 		m_viewYaw = TurnToward( m_viewYaw, moveYaw, RowFor( m_difficulty ).turnRate * 1.5f, dt );
 		m_viewPitch = TurnToward( m_viewPitch, 0.0f, RowFor( m_difficulty ).turnRate, dt );
 		float fwd, side;
-		const float speed = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : 250.0f;
+		const float speed = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;
 		MoveFromDirection( m_viewYaw, moveYaw, speed, fwd, side );
 		Send( pl, fwd, side, 0.0f, 0, dt );
 		return false;

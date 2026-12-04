@@ -10,12 +10,13 @@ the Free Software Foundation, either version 3 of the License, or
 #pragma once
 
 #include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_speed.h"
 
 namespace tf_player_anim
 {
 constexpr const char *kPlayerModelName = "terror";			// the model userinfo key
 constexpr const char *kPlayerModelPath = "models/player/terror/terror.mdl";	// CS layout: the engine's MP lookup needs models/player/<name>/<name>.mdl
-constexpr float kRunGaitSpeed = 135.0f;				// above this 2D speed the gait is "run" (HL used 220)
+constexpr float kRunGaitSpeed = tf_speed::kRunThreshold;	// above this 2D speed the gait is "run" (60 since the real speeds, 2026-12-05; was 135, HL used 220)
 constexpr float kTorsoYawRange = 90.0f;				// +-90 degrees of view-minus-gait yaw span the 3 yaw columns
 
 struct AnimSet
@@ -43,7 +44,7 @@ enum class Gait : unsigned char { Idle, Walk, Run, CrouchIdle, CrouchMove, Jump,
 // airborneJump: 0 none, 1 hop (ACT_HOP), 2 leap (ACT_LEAP); it wins over everything else.
 Gait PickGait( bool ducking, float speed2d, int airborneJump );
 // P13i: the walk / run switch with hysteresis: run above kRunEnter, or above kRunLeave when the previous gait was Run (no flicker for a steady speed in between).
-constexpr float kRunEnter = 150.0f, kRunLeave = 120.0f;
+constexpr float kRunEnter = tf_speed::kRunThreshold + 2.0f, kRunLeave = tf_speed::kRunThreshold - 2.0f;	// 62 / 58 (real speeds, 2026-12-05; were 150 / 120)
 Gait PickGaitHysteresis( bool ducking, float speed2d, int airborneJump, Gait previous );
 // P14r: the next legs frame of a gait sequence (0..numframes, looping): with linear movement (its length, any axis or sign) by the distance moved,
 // else by fps * dt. numframes <= 0: 0.

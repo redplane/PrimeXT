@@ -44,7 +44,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define AR10_UNSCOPED_ADD	0.025f	// [RGD] wpn_sg550.cpp:121-124: unscoped adds 0.025 to every tier
 #define AR10_SETTLE_TIME	( 0.33f / 0.35f )	// 0.943 s: CS accuracy 0.65 -> 0.98 at 0.35 per s ([RGD] wpn_sg550.cpp:126-136)
 #define AR10_STILL_SPEED	10.0f	// the AWP's blend: "still" up to 10 u/s ...
-#define AR10_MOVE_SPEED		150.0f	// ... fully moving at the zoomed top speed
+#define AR10_MOVE_SPEED		80.0f	/* real speeds (2026-12-05): 150 x 118 / 225 = 78.7, rounded so the 10 -> 80 span is exactly half the old 10 -> 150 */	// ... fully moving at the zoomed top speed
 #define AR10_MIN_ACCURACY	70.0f	// P12u sustained-fire accuracy (percent): the CBaseWeaponContext default; set explicitly so the AR-10 tuning is in one place
 #define AR10_ACCURACY_DROP	5.0f	// P12u [human 2026-11-30]: 5 percentage points per shot (the default is 1)
 #define AR10_ACCURACY_STABLE_TIME	1.5f	// P12u s standing still for min -> 100 % (crouching: x0.8)

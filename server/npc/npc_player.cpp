@@ -562,7 +562,7 @@ void CBaseNpcPlayer::AirSteer( const Vector &target )
 		return;
 	const Vector v = pev->velocity;
 	const float run = Row().runSpeed;
-	float want = fmaxf( sqrtf( v.x * v.x + v.y * v.y ), 120.0f );
+	float want = fmaxf( sqrtf( v.x * v.x + v.y * v.y ), Row().walkSpeed );
 	want = fminf( want, run );
 	if( d < 24.0f )
 		want = fminf( want, d * 6.0f );		// do not overshoot a close target
@@ -600,7 +600,7 @@ void CBaseNpcPlayer::Launch( const Steer &s )
 	else
 	{
 		float hs = d / 0.4f;
-		hs = hs < 120.0f ? 120.0f : ( hs > run ? run : hs );
+		hs = hs < Row().walkSpeed ? Row().walkSpeed : ( hs > run ? run : hs );
 		vel = Vector( dir.x * hs, dir.y * hs, 0.0f );
 	}
 	pev->flags &= ~FL_ONGROUND;

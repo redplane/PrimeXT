@@ -157,12 +157,12 @@ static void TestTierBase( void )
 	Check( Near( TierBase( g, FireMode::Primary, s1 ), 0.1f ), "TierBase speed 1 (t = 0)" );
 	Movement s05 = { true, false, 0.5f };
 	Check( Near( TierBase( g, FireMode::Primary, s05 ), 0.1f ), "TierBase speed 0.5 (below dead zone)" );
-	Movement half = { true, false, 113.0f };	// P14c: half of kRunRef 225 (was 125.5 of 250)
-	Check( Near( TierBase( g, FireMode::Primary, half ), 0.1f + ( 0.165f - 0.1f ) * 0.5f ), "TierBase speed 113 (t = 0.5)" );
+	Movement half = { true, false, 59.5f };	// half of kRunRef 118: ( 59.5 - 1 ) / 117 = 0.5 (113 of 225 before the real speeds)
+	Check( Near( TierBase( g, FireMode::Primary, half ), 0.1f + ( 0.165f - 0.1f ) * 0.5f ), "TierBase speed 59.5 (t = 0.5)" );
 	Movement s250 = { true, false, 250.0f }, s400 = { true, false, 400.0f };
 	Check( Near( TierBase( g, FireMode::Primary, s250 ), 0.165f ), "TierBase speed 250 (t = 1)" );
 	Check( Near( TierBase( g, FireMode::Primary, s400 ), 0.165f ), "TierBase speed 400 (clamped)" );
-	Movement duckRun = { true, true, 300.0f }, duckHalf = { true, true, 113.0f };
+	Movement duckRun = { true, true, 300.0f }, duckHalf = { true, true, 59.5f };
 	Check( Near( TierBase( g, FireMode::Primary, duckRun ), 0.165f ), "TierBase ducking + running reaches move tier" );
 	Check( Near( TierBase( g, FireMode::Primary, duckHalf ), 0.075f + ( 0.165f - 0.075f ) * 0.5f ), "TierBase ducking + moving blends from duck" );
 	Check( Near( TierBase( g, FireMode::Secondary, STILL ), 0.3f ), "TierBase secondary uses the secondary tier" );
@@ -625,12 +625,13 @@ static const Movement STAND0 = { true, false, 0.0f };
 static const Movement DUCK0 = { true, true, 0.0f };
 static const Movement S5 = { true, false, 5.0f };
 static const Movement S10 = { true, false, 10.0f };
-static const Movement S80 = { true, false, 80.0f };
-static const Movement CW50 = { true, true, 50.0f };
-static const Movement M150 = { true, false, 150.0f };
-static const Movement M200 = { true, false, 200.0f };
-static const Movement M250 = { true, false, 250.0f };
-static const Movement M300 = { true, false, 300.0f };
+// real speeds (2026-12-05): the sniper blend is 10 -> 80 u/s (was 10 -> 150), so each P12g test speed v became 10 + ( v - 10 ) / 2 with the same blend and spread
+static const Movement S80 = { true, false, 45.0f };	// was 80 (the blend midpoint)
+static const Movement CW50 = { true, true, 30.0f };	// was 50
+static const Movement M150 = { true, false, 80.0f };	// was 150 (the move speed)
+static const Movement M200 = { true, false, 105.0f };	// was 200
+static const Movement M250 = { true, false, 130.0f };	// was 250
+static const Movement M300 = { true, false, 155.0f };	// was 300
 static float Sp( const Profile &a, FireMode m, float age, const Movement &mv ) { return NextSpread( a, m, At( age ), mv ); }
 
 static void TestAWP( void )
@@ -642,15 +643,15 @@ static void TestAWP( void )
 	const Profile &a = *pp;
 	State s = { 0.9f, 0, kAgeCap };	// a fresh weapon, as the context constructor builds it (settled)
 	ResetState( a, s );
-	const Movement WALK125 = { true, false, 125.0f };
-	const Movement RUN150 = { true, false, 150.0f };
-	const Movement RUN210 = { true, false, 210.0f };
+	const Movement WALK125 = { true, false, 67.5f };	// was 125 (real speeds: 10 + ( 125 - 10 ) / 2)
+	const Movement RUN150 = { true, false, 80.0f };	// was 150
+	const Movement RUN210 = { true, false, 110.0f };	// was 210
 	Check( Near( NextSpread( a, FireMode::Primary, s, STILL ), 0.005f ) && Near( NextSpread( a, FireMode::Primary, s, DUCK ), 0.005f )
 		&& Near( NextSpread( a, FireMode::Primary, s, RUN ), 0.0375f ) && Near( NextSpread( a, FireMode::Primary, s, AIR ), 0.85f ), "AWP scoped settled: stand 0.0050, duck 0.0050, run 0.0375, air 0.85" );
-	Check( Near( NextSpread( a, FireMode::Primary, s, WALK125 ), 0.031696f ) && Near( NextSpread( a, FireMode::Primary, s, RUN150 ), 0.0375f ), "AWP scoped settled: walking 125 u/s 0.0317, scoped top speed 150 u/s 0.0375" );
+	Check( Near( NextSpread( a, FireMode::Primary, s, WALK125 ), 0.031696f ) && Near( NextSpread( a, FireMode::Primary, s, RUN150 ), 0.0375f ), "AWP scoped settled: 67.5 u/s 0.0317, the move speed 80 u/s 0.0375" );
 	Check( Near( NextSpread( a, FireMode::Secondary, s, STILL ), 0.085f ) && Near( NextSpread( a, FireMode::Secondary, s, DUCK ), 0.085f )
 		&& Near( NextSpread( a, FireMode::Secondary, s, RUN ), 0.1175f ) && Near( NextSpread( a, FireMode::Secondary, s, AIR ), 0.93f ), "AWP unscoped settled: stand 0.0850, duck 0.0850, run 0.1175, air 0.93" );
-	Check( Near( NextSpread( a, FireMode::Secondary, s, WALK125 ), 0.111696f ) && Near( NextSpread( a, FireMode::Secondary, s, RUN210 ), 0.1175f ), "AWP unscoped settled: walking 125 u/s 0.1117, 210 u/s 0.1175" );
+	Check( Near( NextSpread( a, FireMode::Secondary, s, WALK125 ), 0.111696f ) && Near( NextSpread( a, FireMode::Secondary, s, RUN210 ), 0.1175f ), "AWP unscoped settled: 67.5 u/s 0.1117, 110 u/s 0.1175" );
 	Check( Near( TierBase( a, FireMode::Primary, STILL ), 0.005f ), "AWP TierBase( primary, still ) = 0.0050" );
 	bool plus008 = true;
 	const Movement all[] = { STILL, DUCK, AIR };
@@ -685,7 +686,7 @@ static void TestAWPSettle( void )
 	}
 	Check( inRange, "AWP scoped standing: ages 0 to 10 s all within [0.0050, 0.0200]" );
 	Check( Near( Sp( a, P, 1.45f, DUCK0 ), 0.0125f ) && Near( Sp( a, P, 1.95f, DUCK0 ), 0.0088f, 1.5e-4f ) && Near( Sp( a, P, 2.45f, DUCK0 ), 0.0050f ), "AWP scoped crouched: 0.0125 / 0.0088 / 0.0050" );
-	Check( Near( Sp( a, P, 1.45f, M150 ), 0.0750f ) && Near( Sp( a, P, 1.95f, M150 ), 0.0563f, 1.5e-4f ) && Near( Sp( a, P, 2.45f, M150 ), 0.0375f ), "AWP scoped moving 150 u/s: 0.0750 / 0.0563 / 0.0375" );
+	Check( Near( Sp( a, P, 1.45f, M150 ), 0.0750f ) && Near( Sp( a, P, 1.95f, M150 ), 0.0563f, 1.5e-4f ) && Near( Sp( a, P, 2.45f, M150 ), 0.0375f ), "AWP scoped moving 80 u/s: 0.0750 / 0.0563 / 0.0375" );
 	Check( Near( Sp( a, P, 1.451f, STAND0 ), 0.0200f ) && Near( Sp( a, P, 1.451f, DUCK0 ), 0.0125f ) && Near( Sp( a, P, 1.451f, M150 ), 0.0750f ), "AWP edge: 1 ms after the bolt still gets the worst value (stand, duck, moving)" );
 	// criterion 4: unscoped = scoped + 0.08 on the ground at every settle, air constant
 	bool plus008 = true;
@@ -716,7 +717,7 @@ static void TestAWPSettle( void )
 	Check( at145 && at195 && Near( NextSpread( a, P, s, STAND0 ), 0.0050f ), "AWP after a shot: 0.0200 at 1.45 s, 0.0125 at 1.95 s, 0.0050 at 2.45 s" );
 }
 
-// P12g criterion 3: the speed blend (10 u/s still, 150 u/s moving) and the tier names
+// P12g criterion 3: the speed blend (10 u/s still, 80 u/s moving since the real speeds; was 150) and the tier names
 static void TestAWPSpeedBlend( void )
 {
 	const Profile *pp = GetProfile( WEAPON_AWP );
@@ -727,14 +728,14 @@ static void TestAWPSpeedBlend( void )
 	}
 	const Profile &a = *pp;
 	const FireMode P = FireMode::Primary;
-	Check( Near( MoveBlend( a, 0.0f ), 0.0f ) && Near( MoveBlend( a, 5.0f ), 0.0f ) && Near( MoveBlend( a, 10.0f ), 0.0f ) && Near( MoveBlend( a, 80.0f ), 0.5f )
-		&& Near( MoveBlend( a, 150.0f ), 1.0f ) && Near( MoveBlend( a, 200.0f ), 1.0f ) && Near( MoveBlend( a, 250.0f ), 1.0f ), "MoveBlend: 0 up to 10 u/s, 0.5 at 80, 1 from 150 u/s" );
+	Check( Near( MoveBlend( a, 0.0f ), 0.0f ) && Near( MoveBlend( a, 5.0f ), 0.0f ) && Near( MoveBlend( a, 10.0f ), 0.0f ) && Near( MoveBlend( a, 45.0f ), 0.5f )
+		&& Near( MoveBlend( a, 80.0f ), 1.0f ) && Near( MoveBlend( a, 118.0f ), 1.0f ) && Near( MoveBlend( a, 250.0f ), 1.0f ), "MoveBlend: 0 up to 10 u/s, 0.5 at 45, 1 from 80 u/s (real speeds)" );
 	Check( Near( MoveBlend( kFixtureM3, 125.5f ), SpeedBlend( 125.5f )), "MoveBlend: other archetypes use SpeedBlend" );
-	Check( Near( Sp( a, P, 10.0f, S80 ), 0.02125f, 1e-5f ) && Near( Sp( a, P, 1.45f, S80 ), 0.0475f ), "AWP scoped standing 80 u/s: 0.0213 settled, 0.0475 right after the bolt" );
+	Check( Near( Sp( a, P, 10.0f, S80 ), 0.02125f, 1e-5f ) && Near( Sp( a, P, 1.45f, S80 ), 0.0475f ), "AWP scoped standing 45 u/s: 0.0213 settled, 0.0475 right after the bolt" );
 	Check( Near( Sp( a, P, 1.45f, S5 ), Sp( a, P, 1.45f, STAND0 )) && Near( Sp( a, P, 10.0f, S10 ), Sp( a, P, 10.0f, STAND0 )) && Near( Sp( a, P, 1.45f, S10 ), 0.0200f ), "AWP: 5 and 10 u/s equal the still value" );
-	Check( Near( Sp( a, P, 1.45f, M150 ), Sp( a, P, 1.45f, M250 )) && Near( Sp( a, P, 1.45f, M200 ), 0.0750f ) && Near( Sp( a, P, 10.0f, M150 ), Sp( a, P, 10.0f, M300 )) && Near( Sp( a, P, 10.0f, M200 ), 0.0375f ), "AWP: 150, 200 and 250 u/s equal the moving value" );
-	Check( Near( Sp( a, P, 10.0f, CW50 ), 0.014286f, 1e-5f ) && Near( Sp( a, P, 1.45f, CW50 ), 0.030357f, 1e-5f ), "AWP crouch-walk 50 u/s: 0.0143 settled, 0.0304 worst" );
-	const Movement WALKING = { true, false, 80.0f };
+	Check( Near( Sp( a, P, 1.45f, M150 ), Sp( a, P, 1.45f, M250 )) && Near( Sp( a, P, 1.45f, M200 ), 0.0750f ) && Near( Sp( a, P, 10.0f, M150 ), Sp( a, P, 10.0f, M300 )) && Near( Sp( a, P, 10.0f, M200 ), 0.0375f ), "AWP: 80, 105 and 130 u/s equal the moving value" );
+	Check( Near( Sp( a, P, 10.0f, CW50 ), 0.014286f, 1e-5f ) && Near( Sp( a, P, 1.45f, CW50 ), 0.030357f, 1e-5f ), "AWP crouch-walk 30 u/s: 0.0143 settled, 0.0304 worst" );
+	const Movement WALKING = { true, false, 45.0f };
 	Check( !strcmp( TierNameFor( a, S5 ), "stand" ) && !strcmp( TierNameFor( a, DUCK0 ), "duck" ) && !strcmp( TierNameFor( a, S10 ), "stand" ) && !strcmp( TierNameFor( a, WALKING ), "walk" )
 		&& !strcmp( TierNameFor( a, M150 ), "move" ) && !strcmp( TierNameFor( a, AIR ), "air" ), "TierNameFor( AWP ): stand, duck, stand, walk, move, air" );
 	const Profile *usp = GetProfile( WEAPON_HKUSP );
@@ -939,12 +940,12 @@ static void TestM3Profile( void )
 	Check( Near( sc.air, p.air, 1e-6f ) && Near( sc.move, p.move, 1e-6f ) && Near( sc.duck, p.duck, 1e-6f ) && Near( sc.stand, p.stand, 1e-6f ), "M3 secondary = primary (no second fire mode)" );
 	State s;
 	ResetState( *m3, s );
-	const Movement WALK = { true, false, 125.0f }, TOP = { true, false, 204.43f };	// P14c: the M3 top speed, 3.6 kg
+	const Movement WALK = { true, false, 55.0f }, TOP = { true, false, 107.21f };	// real speeds: the walk key, and the M3 top speed with 3.6 kg
 	Check( Near( NextSpread( *m3, FireMode::Primary, s, STILL ), 0.0675f, 1e-6f ) && Near( NextSpread( *m3, FireMode::Primary, s, DUCK ), 0.03375f, 1e-6f )
 		&& Near( NextSpread( *m3, FireMode::Primary, s, RUN ), 0.10125f, 1e-6f ) && Near( NextSpread( *m3, FireMode::Primary, s, AIR ), 0.135f, 1e-6f ), "M3 spread: stand 0.0675, duck 0.03375, run 0.10125, air 0.135" );
-	const float kWalk = 0.0675f + ( 0.10125f - 0.0675f ) * SpeedBlend( 125.0f ), kTop = 0.0675f + ( 0.10125f - 0.0675f ) * SpeedBlend( 204.43f );
-	Check( Near( NextSpread( *m3, FireMode::Primary, s, WALK ), kWalk, 1e-4f ) && Near( kWalk, 0.0862f, 1e-3f ), "M3 spread at 125 u/s is about 0.0862 (kRunRef 225, P14c)" );
-	Check( Near( NextSpread( *m3, FireMode::Primary, s, TOP ), kTop, 1e-4f ) && Near( kTop, 0.0982f, 1e-3f ), "M3 spread at its top speed 204.4 u/s is about 0.0982 (P14c)" );
+	const float kWalk = 0.0675f + ( 0.10125f - 0.0675f ) * SpeedBlend( 55.0f ), kTop = 0.0675f + ( 0.10125f - 0.0675f ) * SpeedBlend( 107.21f );
+	Check( Near( NextSpread( *m3, FireMode::Primary, s, WALK ), kWalk, 1e-4f ) && Near( kWalk, 0.0831f, 1e-3f ), "M3 spread at the walk 55 u/s is about 0.0831 (kRunRef 118)" );
+	Check( Near( NextSpread( *m3, FireMode::Primary, s, TOP ), kTop, 1e-4f ) && Near( kTop, 0.0981f, 1e-3f ), "M3 spread at its top speed 107.2 u/s is about 0.0981 (real speeds)" );
 	for( int i = 0; i < 10; i++ )
 		ConsumeShot( *m3, FireMode::Primary, s, STILL );
 	Check( Near( NextSpread( *m3, FireMode::Primary, s, STILL ), 0.0675f, 1e-6f ), "M3 spread is unchanged after 10 consumed shots (no widening, criterion 12)" );
@@ -1060,7 +1061,7 @@ static void TestAR10Profile( void )
 	const Profile &a = *p;
 	const FireMode P = FireMode::Primary, U = FireMode::Secondary;
 	const float u = 0.025f;
-	const Movement RUN150 = { true, false, 150.0f };
+	const Movement RUN150 = { true, false, 80.0f };	// the move speed (150 before the real speeds)
 	const Movement DUCKRUN = { true, true, 200.0f };
 	State s;
 	ResetState( a, s );
@@ -1085,12 +1086,12 @@ static void TestAR10Profile( void )
 		air = air && Near( NextSpread( a, P, t, AIR ), 0.1575f, 1e-5f ) && Near( NextSpread( a, U, t, AIR ), 0.1575f + u, 1e-5f );
 	}
 	Check( unscoped, "P12s AR-10 unscoped = scoped + 0.025 (standing and ducking, at five ages)" );
-	Check( moving, "P12s AR-10 moving at 150 u/s or faster: 0.15 at every age (+ 0.025 unscoped)" );
+	Check( moving, "P12s AR-10 moving at 80 u/s or faster: 0.15 at every age (+ 0.025 unscoped)" );
 	Check( air, "P12s AR-10 air: 0.1575 at every age (TF deviation, OQ-S4), + 0.025 unscoped" );
 	State m;
 	ResetState( a, m );
 	m.age = AR10_SETTLE_TIME;
-	Check( Near( NextSpread( a, P, m, { true, false, 80.0f } ), 0.001f + ( 0.15f - 0.001f ) * ( 70.0f / 140.0f ), 1e-4f ), "P12s AR-10 80 u/s settled: the AWP movement blend (10 -> 150 u/s)" );
+	Check( Near( NextSpread( a, P, m, { true, false, 45.0f } ), 0.001f + ( 0.15f - 0.001f ) * ( 35.0f / 70.0f ), 1e-4f ), "P12s AR-10 45 u/s settled: the AWP movement blend (10 -> 80 u/s)" );
 	State k;
 	ResetState( a, k );
 	k.age = 0.0f;
@@ -1178,9 +1179,9 @@ static void TestP90Profile( void )
 	Check( ok, "P13c P90 standing spread by shot 0..11: 0.009 at rest (acc 0.2), 0.0205 .. 0.0411, then 0.045 (acc capped at 1.0)" );
 	s.shots = 15; s.age = 0.0f;
 	Check( Near( NextSpread( m, P, s, AIR ), 0.3f ) && Near( NextSpread( m, P, s, RUN ), 0.115f ) && Near( NextSpread( m, P, s, DUCK ), 0.045f ) && Near( NextSpread( m, P, s, STILL ), 0.045f ),
-		"P13c P90 maximum: air 0.3, moving 0.115 (at 225 u/s or more), ducking and standing 0.045 (CS has no ducking term)" );
-	const Movement WALK125 = { true, false, 125.0f };
-	Check( Near( NextSpread( m, P, s, WALK125 ), 0.045f + ( 0.115f - 0.045f ) * ( 124.0f / 224.0f ), 1e-5f ), "P13c P90 125 u/s: the linear speed blend of the Rifle kind (not the CS step above 170 u/s)" );
+		"P13c P90 maximum: air 0.3, moving 0.115 (at 118 u/s or more), ducking and standing 0.045 (CS has no ducking term)" );
+	const Movement WALK125 = { true, false, 65.0f };
+	Check( Near( NextSpread( m, P, s, WALK125 ), 0.045f + ( 0.115f - 0.045f ) * ( 64.0f / 117.0f ), 1e-5f ), "P13c P90 65 u/s: the linear speed blend of the Rifle kind (not the CS step above 170 u/s)" );
 	s.shots = 0; s.age = 0.0f;
 	Check( Near( NextSpread( m, P, s, AIR ), 0.06f ) && Near( NextSpread( m, P, s, RUN ), 0.023f ), "P13c P90 rested: air 0.06, moving 0.023 (acc 0.2)" );
 	State k;
@@ -1231,7 +1232,7 @@ static void TestAK47Profile( void )
 	Check( ok, "P14v AK-47 standing spread by shot 0..7: 0.0055 at rest, 0.0098, 0.0107, 0.0133, 0.0184, 0.0268, then 0.0344 (acc capped at 1.25)" );
 	s.shots = 15; s.age = 0.0f;
 	Check( Near( NextSpread( m, P, s, AIR ), 0.04f + 0.4f * 1.25f ) && Near( NextSpread( m, P, s, RUN ), 0.04f + 0.07f * 1.25f ) && Near( NextSpread( m, P, s, DUCK ), 0.0275f * 1.25f ) && Near( NextSpread( m, P, s, STILL ), 0.0275f * 1.25f ),
-		"P14v AK-47 maximum: air 0.54, moving 0.1275 (at 225 u/s or more), ducking and standing 0.0344 (CS has no ducking term)" );
+		"P14v AK-47 maximum: air 0.54, moving 0.1275 (at 118 u/s or more), ducking and standing 0.0344 (CS has no ducking term)" );
 	s.shots = 0; s.age = 0.0f;
 	Check( Near( NextSpread( m, P, s, AIR ), 0.04f + 0.4f * 0.2f ) && Near( NextSpread( m, P, s, RUN ), 0.04f + 0.07f * 0.2f ), "P14v AK-47 rested: air 0.12, moving 0.054 (acc 0.2)" );
 	State k;
@@ -1379,7 +1380,7 @@ static void TestDragunovProfile( void )
 	const Profile &d = *p;
 	const FireMode P = FireMode::Primary, U = FireMode::Secondary;
 	const float u = 0.025f;
-	const Movement RUN150 = { true, false, 150.0f };
+	const Movement RUN150 = { true, false, 80.0f };	// the move speed (150 before the real speeds)
 	const Movement DUCKRUN = { true, true, 200.0f };
 	State s;
 	ResetState( d, s );
@@ -1404,13 +1405,13 @@ static void TestDragunovProfile( void )
 		air = air && Near( NextSpread( d, P, t, AIR ), 0.2025f, 1e-5f ) && Near( NextSpread( d, U, t, AIR ), 0.2025f + u, 1e-5f );
 	}
 	Check( unscoped, "P13d Dragunov unscoped = scoped + 0.025 (standing and ducking, at five ages)" );
-	Check( moving, "P13d Dragunov moving at 150 u/s or faster: 0.15 at every age (+ 0.025 unscoped)" );
+	Check( moving, "P13d Dragunov moving at 80 u/s or faster: 0.15 at every age (+ 0.025 unscoped)" );
 	Check( air, "P13d Dragunov air: 0.2025 at every age (the right-after-a-shot value, as the AR-10), + 0.025 unscoped" );
 	Check( Near( DRAGUNOV_SETTLE_TIME, 1.4333f, 1e-3f ), "P13d Dragunov settle time 1.433 s (0.43 / 0.3)" );
 	State m;
 	ResetState( d, m );
 	m.age = DRAGUNOV_SETTLE_TIME;
-	Check( Near( NextSpread( d, P, m, { true, false, 80.0f } ), 0.0011f + ( 0.15f - 0.0011f ) * ( 70.0f / 140.0f ), 1e-4f ), "P13d Dragunov 80 u/s settled: the AWP movement blend (10 -> 150 u/s)" );
+	Check( Near( NextSpread( d, P, m, { true, false, 45.0f } ), 0.0011f + ( 0.15f - 0.0011f ) * ( 35.0f / 70.0f ), 1e-4f ), "P13d Dragunov 45 u/s settled: the AWP movement blend (10 -> 80 u/s)" );
 	State c;
 	ResetState( d, c );
 	MarkRested( c );
@@ -1564,7 +1565,7 @@ static void TestCrosshairParams( void )
 		}
 	}
 	Check( fixedOnly && ranges == 2, "every Range crosshair profile (ids 0..31) is Fixed kind; only the M3 and the XM1014 (P14l) use it" );
-	const Movement WALK = { true, false, 125.0f };
+	const Movement WALK = { true, false, 55.0f };	// the walk key (real speeds)
 	const float stand = TierBase( *m3, FireMode::Primary, STILL );
 	Check( Near( TierBase( *m3, FireMode::Primary, AIR ) / stand, 2.0f, 1e-4f ) && Near( TierBase( *m3, FireMode::Primary, RUN ) / stand, 1.5f, 1e-4f )
 		&& Near( TierBase( *m3, FireMode::Primary, DUCK ) / stand, 0.5f, 1e-4f ), "M3 cone ratio to standing: air 2, run 1.5, duck 0.5 (the crosshair coneRatio)" );

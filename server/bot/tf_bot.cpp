@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_world.h"
 #ifdef TF_DEV_TESTS
 #include "nav/tf_nav_debug.h"
+#include "weapons/tf_speed.h"
 #endif
 #include <math.h>
 
@@ -426,7 +427,7 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 	m_viewYaw = tf_bot::TurnToward( m_viewYaw, lookYaw, rate * 1.5f, dt );		// the view follows the walk a little faster than an aim turn
 	m_viewPitch = tf_bot::TurnToward( m_viewPitch, pitchWanted, rate, dt );
 
-	float speed = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : 250.0f;
+	float speed = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;
 	float fwd, side;
 	tf_bot::MoveFromDirection( m_viewYaw, moveYaw, speed, fwd, side );
 	const float strafe = gpGlobals->time < m_strafeUntil ? m_strafeDir : Avoid( pl, moveYaw );

@@ -1234,7 +1234,7 @@ void TestAugContext( void )
 		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_AUGA1];
 		Check( ii.iId == WEAPON_AUGA1 && ii.iSlot == 0 && ii.iPosition == 4 && ii.iMaxClip == 30 && ii.iWeight == 25 && !strcmp( ii.pszAmmo1, "556nato" ) && ii.iMaxAmmo1 == 180,
 			"AUG ItemInfo: id 19, slot 0, position 4, clip 30, weight 25, 556nato, max 180" );
-		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == 3 && Near( probe.GetSpeedPenalty(), 22.857f, 0.01f ), "AUG: born in Full-Auto, modes 3 (Semi + Full-Auto), speed penalty 22.9 (P14c, 4.0 kg)" );
+		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == 3 && Near( probe.GetSpeedPenalty(), 11.987f, 0.01f ), "AUG: born in Full-Auto, modes 3 (Semi + Full-Auto), speed penalty 12.0 (4.0 kg, real speeds)" );
 		Check( probe.m_iId == WEAPON_AUGA1 && probe.Scope() == tf_scope::GetScope( WEAPON_AUGA1 ) && !strcmp( probe.EmptySound(), "weapons/aug-a1/dryfire_aug-a1.wav" ),
 			"AUG: weapon id 19, its own scope row, the dry-fire click path" );
 	}
@@ -1393,7 +1393,7 @@ void TestAR10Context( void )
 		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_AR10];
 		Check( ii.iId == WEAPON_AR10 && ii.iSlot == 0 && ii.iPosition == 5 && ii.iMaxClip == 30 && ii.iWeight == 20 && !strcmp( ii.pszAmmo1, "556nato" ) && ii.iMaxAmmo1 == 180,
 			"AR-10 ItemInfo: id 20, slot 0, position 5, clip 30, weight 20, 556nato, max 180" );
-		Check( probe.GetTriggerMode() == kSemi && probe.SupportedTriggerModes() == kSemi && Near( probe.GetSpeedPenalty(), 25.714f, 0.01f ), "AR-10: born in Semi, modes 1 (Semi only), speed penalty 25.7 (199.3 u/s, P14c)" );
+		Check( probe.GetTriggerMode() == kSemi && probe.SupportedTriggerModes() == kSemi && Near( probe.GetSpeedPenalty(), 13.486f, 0.01f ), "AR-10: born in Semi, modes 1 (Semi only), speed penalty 13.5 (104.5 u/s, real speeds)" );
 		Check( probe.m_iId == WEAPON_AR10 && probe.Scope() == tf_scope::GetScope( WEAPON_AR10 ) && !strcmp( probe.EmptySound(), "weapons/ar-10/dryfire_ar-10.wav" ),
 			"AR-10: weapon id 20, its own scope row, the dry-fire click path" );
 	}
@@ -1423,14 +1423,14 @@ void TestAR10Context( void )
 	{
 		AR10Sim s( 0.01f, 30, 90 );
 		s.Run( 1, IN_ATTACK2 );
-		Check( s.state.fov == 40.0f && s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 85.714f, 0.01f ), "AR-10 zoom: the secondary attack zooms to FOV 40, the speed penalty is 85.7 (139.3 u/s, P14c)" );
+		Check( s.state.fov == 40.0f && s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 44.952f, 0.01f ), "AR-10 zoom: the secondary attack zooms to FOV 40, the speed penalty is 45.0 (73.0 u/s, real speeds)" );
 		s.Run( 1, 0 ); s.Run( 10, IN_ATTACK2 );
 		Check( s.state.fov == 40.0f, "AR-10 zoom: a second press 0.1 s later is ignored (0.3 s between toggles)" );
 		s.Run( 1, 0 ); s.Run( 30, 0 );
 		s.Run( 1, IN_ATTACK );
 		Check( s.shotFrames.size() == 1 && s.state.fov == 40.0f && s.w->m_fResumeZoom == 0 && s.w->IsZoomed(), "AR-10: a zoomed shot keeps FOV 40, no resume flag (no drop-and-resume)" );
 		s.Run( 1, 0 ); s.Run( 30, 0 ); s.Run( 1, IN_ATTACK2 );
-		Check( s.state.fov == 0.0f && !s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 25.714f, 0.01f ), "AR-10 zoom: the next press after 0.3 s zooms out, the penalty is 25.7 (199.3 u/s, P14c)" );
+		Check( s.state.fov == 0.0f && !s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 13.486f, 0.01f ), "AR-10 zoom: the next press after 0.3 s zooms out, the penalty is 13.5 (104.5 u/s, real speeds)" );
 		AR10Sim r( 0.01f, 20, 90 );
 		r.state.fov = 40.0f;
 		r.Run( 1, IN_RELOAD );
@@ -1642,7 +1642,7 @@ void TestMP7Context( void )
 		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_MP7];
 		Check( ii.iId == WEAPON_MP7 && ii.iSlot == 0 && ii.iPosition == 6 && ii.iMaxClip == 30 && ii.iWeight == 25 && !strcmp( ii.pszAmmo1, "46x30" ) && ii.iMaxAmmo1 == 120,
 			"MP7 ItemInfo: id 22, slot 0 (primary, human), position 6, clip 30, weight 25, 46x30, max 120" );
-		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == 3 && Near( probe.GetSpeedPenalty(), 12.0f, 0.01f ), "MP7: born in Full-Auto, modes 3 (Semi + Full-Auto), speed penalty 12 (213 u/s, P14c)" );
+		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == 3 && Near( probe.GetSpeedPenalty(), 6.293f, 0.01f ), "MP7: born in Full-Auto, modes 3 (Semi + Full-Auto), speed penalty 6.3 (111.7 u/s, real speeds)" );
 		Check( probe.m_iId == WEAPON_MP7 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/mp7/dryfire_mp7.wav" ), "MP7: weapon id 22, item slot 1, the dry-fire click path" );
 		Check( probe.m_flMinAccuracy == 70.0f && probe.m_flAccuracyDrop == 1.0f && probe.m_flAccuracyStableTime == 1.5f, "MP7 sustained fire: the defaults (min 70, drop 1, stable 1.5 s)" );
 		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_MP7 ), got = probe.GetSustained();
@@ -1799,7 +1799,7 @@ void TestP90Context( void )
 		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_P90];
 		Check( ii.iId == WEAPON_P90 && ii.iSlot == 0 && ii.iPosition == 7 && ii.iMaxClip == 50 && ii.iWeight == 26 && !strcmp( ii.pszAmmo1, "57mm" ) && ii.iMaxAmmo1 == 100,
 			"P90 ItemInfo: id 23, slot 0 (primary), position 7, clip 50, weight 26, 57mm, max 100" );
-		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == 3 && Near( probe.GetSpeedPenalty(), 17.143f, 0.01f ), "P90: born in Full-Auto, modes 3 (Semi + Full-Auto), speed penalty 17.1 (207.9 u/s, P14c)" );
+		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == 3 && Near( probe.GetSpeedPenalty(), 8.990f, 0.01f ), "P90: born in Full-Auto, modes 3 (Semi + Full-Auto), speed penalty 9.0 (109.0 u/s, real speeds)" );
 		Check( probe.m_iId == WEAPON_P90 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/p90/dryfire_p90.wav" ), "P90: weapon id 23, item slot 1, the dry-fire click path" );
 		Check( probe.m_flMinAccuracy == 70.0f && probe.m_flAccuracyDrop == 1.0f && probe.m_flAccuracyStableTime == 1.5f, "P90 sustained fire: the defaults (min 70, drop 1, stable 1.5 s)" );
 		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_P90 ), got = probe.GetSustained();
@@ -1955,7 +1955,7 @@ void TestDragunovContext( void )
 		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_DRAGUNOV];
 		Check( ii.iId == WEAPON_DRAGUNOV && ii.iSlot == 0 && ii.iPosition == 8 && ii.iMaxClip == 10 && ii.iWeight == 20 && !strcmp( ii.pszAmmo1, "762nato" ) && ii.iMaxAmmo1 == 90,
 			"Dragunov ItemInfo: id 24, slot 0, position 8, clip 10, weight 20, 762nato, max 90" );
-		Check( probe.GetTriggerMode() == kSemi && probe.SupportedTriggerModes() == kSemi && Near( probe.GetSpeedPenalty(), 26.857f, 0.01f ), "Dragunov: born in Semi, modes 1 (Semi only), speed penalty 26.9 (198.1 u/s, P14c)" );
+		Check( probe.GetTriggerMode() == kSemi && probe.SupportedTriggerModes() == kSemi && Near( probe.GetSpeedPenalty(), 14.085f, 0.01f ), "Dragunov: born in Semi, modes 1 (Semi only), speed penalty 14.1 (103.9 u/s, real speeds)" );
 		Check( probe.m_iId == WEAPON_DRAGUNOV && probe.Scope() == tf_scope::GetScope( WEAPON_DRAGUNOV ) && !strcmp( probe.EmptySound(), "weapons/dragunov/dryfire_dragunov.wav" ),
 			"Dragunov: weapon id 24, its own scope row, the dry-fire click path" );
 		// the sniper rule: all three sustained properties set explicitly, equal to the HUD registry row
@@ -1988,14 +1988,14 @@ void TestDragunovContext( void )
 	{
 		DragunovSim s( 0.01f, 10, 30 );
 		s.Run( 1, IN_ATTACK2 );
-		Check( s.state.fov == 40.0f && s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 86.857f, 0.01f ), "Dragunov zoom: the secondary attack zooms to FOV 40, the speed penalty is 86.9 (138.1 u/s, P14c)" );
+		Check( s.state.fov == 40.0f && s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 45.552f, 0.01f ), "Dragunov zoom: the secondary attack zooms to FOV 40, the speed penalty is 45.6 (72.4 u/s, real speeds)" );
 		s.Run( 1, 0 ); s.Run( 10, IN_ATTACK2 );
 		Check( s.state.fov == 40.0f, "Dragunov zoom: a second press 0.1 s later is ignored (0.3 s between toggles)" );
 		s.Run( 1, 0 ); s.Run( 30, 0 );
 		s.Run( 1, IN_ATTACK );
 		Check( s.shotFrames.size() == 1 && s.state.fov == 40.0f && s.w->m_fResumeZoom == 0 && s.w->IsZoomed(), "Dragunov: a zoomed shot keeps FOV 40, no resume flag (no drop-and-resume)" );
 		s.Run( 1, 0 ); s.Run( 30, 0 ); s.Run( 1, IN_ATTACK2 );
-		Check( s.state.fov == 0.0f && !s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 26.857f, 0.01f ), "Dragunov zoom: the next press after 0.3 s zooms out, the penalty is 26.9 (198.1 u/s, P14c)" );
+		Check( s.state.fov == 0.0f && !s.w->IsZoomed() && Near( s.w->GetSpeedPenalty(), 14.085f, 0.01f ), "Dragunov zoom: the next press after 0.3 s zooms out, the penalty is 14.1 (103.9 u/s, real speeds)" );
 		DragunovSim r( 0.01f, 5, 30 );
 		r.state.fov = 40.0f;
 		r.Run( 1, IN_RELOAD );
@@ -2453,8 +2453,8 @@ void TestAK47Context( void )
 		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_AK47];
 		Check( ii.iId == WEAPON_AK47 && ii.iSlot == 0 && ii.iPosition == 10 && ii.iMaxClip == 30 && ii.iWeight == 25 && !strcmp( ii.pszAmmo1, "762x39" ) && ii.iMaxAmmo1 == 180,
 			"AK-47 ItemInfo: id 28, slot 0 (primary), position 10, clip 30, weight 25, 762x39, max 180" );
-		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == ( kSemi | kFullAuto ) && probe.DefaultTriggerMode() == kFullAuto && !probe.IsSemiAuto() && Near( probe.GetSpeedPenalty(), 4.3f * 5.714f, 0.05f ),
-			"AK-47: born in Full-Auto, modes 3 (Semi and Full-Auto, P15j), speed penalty 24.6 (200.4 u/s, 4.3 kg)" );
+		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == ( kSemi | kFullAuto ) && probe.DefaultTriggerMode() == kFullAuto && !probe.IsSemiAuto() && Near( probe.GetSpeedPenalty(), 4.3f * tf_speed::kPenaltyPerKg, 0.01f ),
+			"AK-47: born in Full-Auto, modes 3 (Semi and Full-Auto, P15j), speed penalty 12.9 (105.1 u/s, 4.3 kg, real speeds)" );
 		Check( probe.m_iId == WEAPON_AK47 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/ak-47/dryfire_ak-47.wav" ) && !strcmp( probe.PlayerWeaponModel(), AK47_P_MODEL ) && probe.m_iDefaultAmmo == 30,
 			"AK-47: weapon id 28, item slot 1, the dry-fire click path, the p_ model, 30 rounds in a new weapon" );
 		Check( probe.m_flMinAccuracy == 70.0f && probe.m_flAccuracyDrop == 2.0f && probe.m_flAccuracyStableTime == 1.5f, "AK-47 sustained fire: the named 2 % override (min 70, drop 2, stable 1.5 s)" );
@@ -2604,8 +2604,8 @@ void TestMac10Context( void )
 		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_MAC10];
 		Check( ii.iId == WEAPON_MAC10 && ii.iSlot == 0 && ii.iPosition == 11 && ii.iMaxClip == 30 && ii.iWeight == 25 && !strcmp( ii.pszAmmo1, "45acp" ) && ii.iMaxAmmo1 == 100,
 			"MAC-10 ItemInfo: id 29, slot 0 (primary), position 11, clip 30, weight 25, 45acp, max 100" );
-		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == ( kSemi | kFullAuto ) && probe.DefaultTriggerMode() == kFullAuto && !probe.IsSemiAuto() && Near( probe.GetSpeedPenalty(), 3.5f * 5.714f, 0.05f ),
-			"MAC-10: born in Full-Auto, modes 3 (Semi and Full-Auto, P15j), speed penalty 20.0 (205 u/s, 3.5 kg)" );
+		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == ( kSemi | kFullAuto ) && probe.DefaultTriggerMode() == kFullAuto && !probe.IsSemiAuto() && Near( probe.GetSpeedPenalty(), 3.5f * tf_speed::kPenaltyPerKg, 0.01f ),
+			"MAC-10: born in Full-Auto, modes 3 (Semi and Full-Auto, P15j), speed penalty 10.5 (107.5 u/s, 3.5 kg, real speeds)" );
 		Check( probe.m_iId == WEAPON_MAC10 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/mac10/dryfire_mac10.wav" ) && !strcmp( probe.PlayerWeaponModel(), MAC10_P_MODEL ) && probe.m_iDefaultAmmo == 30,
 			"MAC-10: weapon id 29, item slot 1, the dry-fire click path, the p_ model, 30 rounds in a new weapon" );
 		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "MAC-10 sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
