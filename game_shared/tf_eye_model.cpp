@@ -25,7 +25,6 @@ const char *const kAimExtensions[] = { "ak47", "carbine", "mp5", "onehanded" };
 const int kAimExtensionCount = 4;
 const char *const kStandGaitNames[] = { "idle1", "idle", "look_idle", NULL };
 const char *const kDuckGaitNames[] = { "crouch_idle", NULL };
-const char *const kJumpGaitNames[] = { "jump", NULL };
 const char *const kSwimNames[] = { "treadwater", "swim", NULL };
 
 static const int kIdent = ( 'T' << 24 ) | ( 'S' << 16 ) | ( 'D' << 8 ) | 'I';	// "IDST"
@@ -223,17 +222,15 @@ bool Evaluate( const studiohdr_t *hdr, size_t size, const Vector &eyeOffset, Mod
 
 	int standGait = FindFirst( h, kStandGaitNames );
 	int duckGait = FindFirst( h, kDuckGaitNames );
-	int jumpGait = FindFirst( h, kJumpGaitNames );
 	int swim = FindFirst( h, kSwimNames );
 
-	struct Req { int state; int upper, gait; bool upperMid, gaitMid; const char *noSeq; } req[tf_eye::kStateCount] =
+	struct Req { int state; int upper, gait; bool upperMid, gaitMid; const char *noSeq; } req[3] =
 	{
 		{ tf_eye::kStand, standUpper, standGait, false, false, standUpper < 0 ? "ref_aim" : "idle1" },
 		{ tf_eye::kDuck, duckUpper, duckGait, false, false, duckUpper < 0 ? "crouch_aim" : "crouch_idle" },
 		{ tf_eye::kSwim, swim, -1, true, true, "treadwater" },
-		{ tf_eye::kJump, standUpper, jumpGait, false, true, standUpper < 0 ? "ref_aim" : "jump" },
 	};
-	for( int s = 0; s < tf_eye::kStateCount; s++ )
+	for( int s = 0; s < 3; s++ )	// stand, duck, swim; the jump state is the stand state (human decision 2026-12-04: no dip on take-off)
 	{
 		StateResult &r = out.state[s];
 		const Req &q = req[s];
@@ -248,6 +245,7 @@ bool Evaluate( const studiohdr_t *hdr, size_t size, const Vector &eyeOffset, Mod
 		EvalState( h, size, s, head, eyeOffset, q.upper, q.upperMid, q.gait, q.gaitMid, r );
 		out.heights.h[s] = r.height;
 	}
+	out.state[tf_eye::kJump] = out.state[tf_eye::kStand];
 	for( int s = 0; s < tf_eye::kStateCount; s++ ) out.heights.h[s] = out.state[s].height;
 	tf_eye::Format( out.heights, out.key, sizeof( out.key ));
 	return true;

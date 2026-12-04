@@ -24,7 +24,6 @@ extern const char *const kAimExtensions[];	// "ak47", "carbine", "mp5", "onehand
 extern const int kAimExtensionCount;
 extern const char *const kStandGaitNames[];	// "idle1", "idle", "look_idle"
 extern const char *const kDuckGaitNames[];	// "crouch_idle"
-extern const char *const kJumpGaitNames[];	// "jump"
 extern const char *const kSwimNames[];		// "treadwater", "swim"
 
 struct StateResult
@@ -33,7 +32,7 @@ struct StateResult
 	float rawZ;			// eye z before quantising (NaN when not computed)
 	float height;			// after ApplyHullRule
 	tf_eye::Verdict verdict;
-	char reason[48];		// "", "no-head", "no-seq:jump", "blends:3", "seqgroup", "bad-header", "bad-anim"
+	char reason[48];		// "", "no-head", "no-seq:idle1", "blends:3", "seqgroup", "bad-header", "bad-anim"
 	char upper[32], gait[32];	// the sequence labels used ("" when none)
 };
 struct ModelResult
