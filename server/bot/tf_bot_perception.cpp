@@ -65,6 +65,11 @@ bool IsHostilePlayer( CBasePlayer *pl, CBaseEntity *e )
 }
 }
 
+bool tf_bot_perception::IsHostile( CBasePlayer *bot, CBaseEntity *e )
+{
+	return bot && e && IsHostilePlayer( bot, e );
+}
+
 float tf_bot_perception::Fov( void )
 {
 	const float f = tf_bot_fov.value;
@@ -285,12 +290,25 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 	}
 
 	// ---- Server (Q-B12, lenient bots): every living enemy player's position, refreshed each tick; never allows aim or fire (only Seen does, Q-B13) ----
+	// P15y: only the nearest tf_bot::kServerKnowMax hostile players are noted (a crowded server must not push the bot's own sightings out of its 16 entries)
 	ITfGameMode *mode = tf_mode::Active();
-	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	const int dropsBefore = mem.Drops();
+	CBasePlayer *cand[32];
+	float candDist[32];
+	int nCand = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && nCand < 32; i++ )
 	{
 		CBasePlayer *enemy = (CBasePlayer *)UTIL_PlayerByIndex( i );
 		if( !enemy || enemy == pl || !enemy->IsPlayer() || !enemy->IsAlive() || !IsHostilePlayer( pl, enemy ) || ( enemy->pev->flags & FL_NOTARGET ))
 			continue;
+		cand[nCand] = enemy;
+		candDist[nCand++] = ( enemy->pev->origin - pl->pev->origin ).Length();
+	}
+	int order[tf_bot::kServerKnowMax];
+	const int nNear = tf_bot::NearestK( candDist, nCand, tf_bot::kServerKnowMax, order );
+	for( int k = 0; k < nNear; k++ )
+	{
+		CBasePlayer *enemy = cand[order[k]];
 		tf_bot::Vec3 p = { enemy->pev->origin.x, enemy->pev->origin.y, enemy->pev->origin.z };
 		mem.Note( enemy->entindex(), tf_bot::KnowSource::Server, p, now, false );
 		const float d = ( enemy->pev->origin - pl->pev->origin ).Length();
@@ -298,6 +316,21 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 		{
 			pc.preAim = true;		// pre-aim (6.6): the view leads toward the nearest known enemy while the bot walks; firing still waits for a sighting
 			pc.preAimPos = enemy->pev->origin + Vector( 0, 0, 20 );
+		}
+	}
+	if( mem.Drops() != dropsBefore )
+	{
+		static float s_nextFullLog[33];
+		const int bi = bot.Index();
+		if( bi > 0 && bi < 33 && now >= s_nextFullLog[bi] )
+		{
+			s_nextFullLog[bi] = now + 5.0f;
+			int keptSeen = 0;
+			for( int k = 0; k < mem.Count(); k++ )
+				if( mem.At( k ).src == tf_bot::KnowSource::Seen && now - mem.At( k ).time <= tf_bot::kSeenStale )
+					keptSeen++;
+			const tf_bot::KnowSource d = mem.LastDropped();
+			ALERT( at_aiconsole, "TFBOT memory full slot=%d dropped=%s kept-seen=%d\n", bi, d == tf_bot::KnowSource::Server ? "server" : ( d == tf_bot::KnowSource::Heard ? "heard" : ( d == tf_bot::KnowSource::Seen ? "seen" : ( d == tf_bot::KnowSource::LastSeen ? "lastseen" : ( d == tf_bot::KnowSource::Hit ? "hit" : "other" )))), keptSeen );
 		}
 	}
 

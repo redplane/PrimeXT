@@ -13,6 +13,13 @@ Result ResultFor( int myTeam, int winner )
 	return myTeam == winner ? Result::Success : Result::Failed;
 }
 
+Result ResultForFfa( bool isWinner, bool draw )
+{
+	if( draw )
+		return Result::None;
+	return isWinner ? Result::Success : Result::Failed;
+}
+
 bool Visible( float secondsSinceShown )
 {
 	return secondsSinceShown >= 0.0f && secondsSinceShown < kHoldSeconds;	// false for NaN too

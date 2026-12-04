@@ -1,15 +1,16 @@
 /*
-tf_game_mode.h - Tactical Force P15b: the game mode (classic or bomb defuse) and how it is picked
+tf_game_mode.h - Tactical Force P15b: the game mode (classic, bomb defuse, team deathmatch or free-for-all) and how it is picked
 Compiled into both the client and the server DLL. Pure functions, no engine calls, so the client self-test
 (tf_mode_selftest) can check every branch.
 
 Resolution (server cvar tf_mode, else the map-name prefix; see TACTICAL_FORCE.md "Game modes (P15b)"):
   setting "" / auto        -> by map prefix: de_ = bomb defuse; cs_ / as_ / es_ = not implemented, classic; anything else classic
-  classic / dm / ffa       -> classic
+  classic / dm             -> classic
   de / defuse / bomb / bombdefuse -> bomb defuse
   anything else            -> classic (source setting-unknown)
   tdm / teamdeathmatch    -> team deathmatch (P15s; only by this setting, no map prefix)
-Bomb defuse and team deathmatch run in multiplayer only (human decisions 2026-12-03, 2026-12-04): in single-player they become classic.
+  ffa / freeforall         -> free-for-all (P15y; only by this setting, no map prefix; before P15y `ffa` meant classic)
+Bomb defuse, team deathmatch and free-for-all run in multiplayer only (human decisions 2026-12-03, 2026-12-04): in single-player they become classic.
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -20,7 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_game_mode
 {
-enum class Mode : unsigned char { Classic = 0, BombDefuse = 1, TeamDeathmatch = 2 };	// wire value of the TFMode message (P15s: 2 = team deathmatch)
+enum class Mode : unsigned char { Classic = 0, BombDefuse = 1, TeamDeathmatch = 2, FreeForAll = 3 };	// wire value of the TFMode message (P15s: 2 = team deathmatch, P15y: 3 = free-for-all)
 enum class Source : unsigned char { Default = 0, Prefix, Setting, SettingUnknown };
 enum class Missing : unsigned char { None = 0, Hostage, Vip, Escape };	// a prefix row whose mode does not exist yet
 
@@ -29,19 +30,19 @@ bool FromSetting( const char *value, Mode &out, bool &known );
 // the prefix table, case-insensitive; a path is not stripped (the engine gives the bare map name)
 Mode FromMapName( const char *map, Missing &missing );
 bool KeepsBombSites( Mode m );	// BombDefuse only
-bool HasTeams( Mode m );	// P15s: BombDefuse and TeamDeathmatch (Special Force / Rebel)
+bool HasTeams( Mode m );	// P15s: BombDefuse and TeamDeathmatch (Special Force / Rebel); FreeForAll has none
 
 struct Resolution
 {
 	Mode mode;
 	Source source;
 	Missing missing;
-	bool spDowngraded;	// BombDefuse or TeamDeathmatch turned into Classic because the server is single-player
+	bool spDowngraded;	// BombDefuse, TeamDeathmatch or FreeForAll turned into Classic because the server is single-player
 	Mode requested;		// P15s: the mode before the single-player downgrade (== mode when not downgraded)
 };
 Resolution Resolve( const char *setting, const char *map, bool multiplayer );
 
-const char *Name( Mode m );		// "classic", "bomb-defuse", "team-deathmatch"; "" out of range
+const char *Name( Mode m );		// "classic", "bomb-defuse", "team-deathmatch", "free-for-all"; "" out of range
 const char *SourceName( Source s );	// "default", "prefix", "setting", "setting-unknown"
 const char *MissingName( Missing m );	// "", "hostage", "vip", "escape"
 }

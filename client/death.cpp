@@ -18,6 +18,7 @@
 #include "hud.h"
 #include "utils.h"
 #include "parsemsg.h"
+#include "hud_panels.h"
 
 struct DeathNoticeItem
 {
@@ -96,6 +97,7 @@ int CHudDeathNotice :: VidInit( void )
 int CHudDeathNotice :: Draw( float flTime )
 {
 	int x, y, r, g, b;
+	const int noticeTop = HUD_DeathNoticeTop();	// P15y: DEATHNOTICE_TOP (32), or below the top-centre score frames in team deathmatch and free-for-all
 
 	for( int i = 0; i < MAX_DEATHNOTICES; i++ )
 	{
@@ -114,7 +116,7 @@ int CHudDeathNotice :: Draw( float flTime )
 		rgDeathNoticeList[i].flDisplayTime = Q_min( rgDeathNoticeList[i].flDisplayTime, gHUD.m_flTime + DEATHNOTICE_DISPLAY_TIME );
 
 		// Draw the death notice
-		y = DEATHNOTICE_TOP + (20 * i);  //!!!
+		y = noticeTop + (20 * i);  //!!!
 
 		int id = (rgDeathNoticeList[i].iId == -1) ? m_HUD_d_skull : rgDeathNoticeList[i].iId;
 		x = ScreenWidth - ConsoleStringLen( rgDeathNoticeList[i].szVictim ) - ( gHUD.GetSpriteRect( id ).right - gHUD.GetSpriteRect( id ).left );

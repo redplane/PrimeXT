@@ -16,18 +16,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "weapons.h"
 #include "tf_bomb.h"
-#include "tf_bomb_vis.h"
-#include "tf_map_reset.h"
-#include "entities/armoury_entity.h"
 #include <math.h>
 #include <string.h>
 
-extern DLL_GLOBAL BOOL g_fGameOver;
-extern void respawn( CBaseEntity *pClient, BOOL fCopyCorpse );
-
 using tf_teams::Team;
-
-static CTeamModeBase *g_activeTeamMode = nullptr;
 
 namespace tf_team_mode
 {
@@ -46,18 +38,10 @@ Team TeamOf( CBaseEntity *e )
 
 CTeamModeBase::CTeamModeBase()
 {
-	g_activeTeamMode = this;
 }
 
 CTeamModeBase::~CTeamModeBase()
 {
-	if( g_activeTeamMode == this )
-		g_activeTeamMode = nullptr;
-}
-
-CTeamModeBase *CTeamModeBase::Active( void )
-{
-	return g_activeTeamMode;
 }
 
 int CTeamModeBase::GetTeamIndex( const char *teamName )
@@ -148,11 +132,7 @@ void CTeamModeBase::InitHUD( CBasePlayer *pl )
 
 void CTeamModeBase::Think()
 {
-#ifdef TF_DEV_TESTS
-	DevPump();	// also in the intermission after the match end
-#endif
-	if( !g_fGameOver )
-		RoundThink();	// P15f
+	CMatchModeBase::Think();	// the dev pump and RoundThink
 	if( gpGlobals->time < m_nextTeamInfo )
 		return;
 	m_nextTeamInfo = gpGlobals->time + 3.0f;	// a client that did not know a name yet when TeamInfo arrived gets it again
@@ -221,13 +201,6 @@ int CTeamModeBase::PlayersOnTeams( void )
 	return n;
 }
 
-void CTeamModeBase::SendMission( CBasePlayer *to, tf_mission_result::Result r )
-{
-	MESSAGE_BEGIN( to ? MSG_ONE : MSG_ALL, gmsgTFMission, NULL, to ? to->edict() : NULL );
-		WRITE_BYTE( (int)r );
-	MESSAGE_END();
-}
-
 // P15h M1: the mission-result image, decided per player as the human's TFM_MissionMessage plugin did: the winning team sees success, the losing team failed (dead
 // players included: the team decides, not the life), a player on no team nothing, bots nothing. A draw shows no image (the plugin's ROUND_DRAW file does not exist).
 void CTeamModeBase::SendMissionResults( int round, Winner w )
@@ -249,71 +222,11 @@ void CTeamModeBase::SendMissionResults( int round, Winner w )
 	ALERT( at_console, "TFMISSION round=%d winner=%s success=%d failed=%d\n", round, tf_round_rules::WinnerName( w ), success, failed );
 }
 
-void CTeamModeBase::SendRound( CBasePlayer *to )
+void CTeamModeBase::RoundBytes( int &b5, int &b6, int &b7 ) const
 {
-	const float now = gpGlobals->time;
-	float left = 0.0f;
-	if( m_phase == Phase::Freeze || m_phase == Phase::Ended )
-		left = m_phaseEnd - now;
-	else if( m_phase == Phase::Live )
-		left = m_liveEnd - now;
-	left = left < 0.0f ? 0.0f : ( left > 32000.0f ? 32000.0f : left );
-	MESSAGE_BEGIN( to ? MSG_ONE : MSG_ALL, gmsgTFRound, NULL, to ? to->edict() : NULL );
-		WRITE_BYTE( (int)m_phase );
-		WRITE_SHORT( (int)ceilf( left - 0.01f ));	// 150.00002 must not read as 151
-		WRITE_BYTE( m_round > 255 ? 255 : m_round );
-		WRITE_BYTE( (int)m_winner );
-		WRITE_BYTE( m_score[(int)Team::Rebel] > 255 ? 255 : m_score[(int)Team::Rebel] );
-		WRITE_BYTE( m_score[(int)Team::SpecialForce] > 255 ? 255 : m_score[(int)Team::SpecialForce] );
-		WRITE_BYTE( KillLimitByte() > 255 ? 255 : KillLimitByte() );	// P15s
-	MESSAGE_END();
-}
-
-// R3: the map back to a fresh round (Q-F5): the dropped weapons and the C4 on the floor go, the armouries come back, the corpses are hidden
-void CTeamModeBase::CleanUpMapCommon( int &boxes, int &armouries, int &bodies )
-{
-	boxes = armouries = bodies = 0;
-	CBaseEntity *e = nullptr;
-	while(( e = UTIL_FindEntityByClassname( e, "weaponbox" )) != nullptr )
-	{
-		static_cast<CWeaponBox *>( e )->Kill();
-		boxes++;
-	}
-	e = nullptr;
-	while(( e = UTIL_FindEntityByClassname( e, "weapon_c4" )) != nullptr )
-	{
-		if( e->pev->movetype == MOVETYPE_FOLLOW || ( e->pev->flags & FL_KILLME ))
-			continue;	// carried (stripped from the carrier later), or already going
-		UTIL_Remove( e );
-		boxes++;
-	}
-	e = nullptr;
-	while(( e = UTIL_FindEntityByClassname( e, "armoury_entity" )) != nullptr )
-		if( static_cast<CArmoury *>( e )->ResetForRound())
-			armouries++;
-	e = nullptr;
-	while(( e = UTIL_FindEntityByClassname( e, "bodyque" )) != nullptr )
-	{
-		e->pev->effects |= EF_NODRAW;	// the corpses of the last round
-		bodies++;
-	}
-	tf_bomb_vis::Reset();
-
-	// P15j: Counter-Strike CleanUpMap: breakables, doors, trains and buttons back at their start, gibs and grenades gone, decals and temporary entities cleared on the clients
-	const tf_map_reset::Result mr = tf_map_reset::RestoreAll();
-	int breakableTotal = 0;
-	const int breakableLive = tf_map_reset::CountLive( breakableTotal, "func_breakable" );
-	MESSAGE_BEGIN( MSG_ALL, gmsgTFMapReset );
-	MESSAGE_END();
-	ALERT( at_console, "TFMAPRESET records=%d restored=%d skipped=%d debris=%d breakables=%d/%d\n", mr.records, mr.restored, mr.skipped, mr.debris, breakableLive, breakableTotal );
-}
-
-// the dead (and, in team deathmatch, the living) get the USP loadout of every spawn (Q-F3)
-void CTeamModeBase::RespawnDead( CBasePlayer *p )
-{
-	p->RemoveAllItems( FALSE );	// a body that was not packed yet keeps nothing
-	respawn( p, FALSE );
-	p->pev->nextthink = -1;
+	b5 = m_score[(int)Team::Rebel];
+	b6 = m_score[(int)Team::SpecialForce];
+	b7 = KillLimitByte();	// P15s
 }
 
 // the players on each team, `except` not counted (it is being assigned)
@@ -407,62 +320,3 @@ void CTeamModeBase::SendAllTeamInfo( CBasePlayer *to )
 			SendTeamInfo( p, to );
 	}
 }
-
-#ifdef TF_DEV_TESTS
-void CTeamModeBase::DevEndRound( void )
-{
-	if( m_phase != Phase::Live && m_phase != Phase::Freeze )
-		return;
-	EndRoundDev();
-}
-
-void CTeamModeBase::DevSetClock( float seconds )
-{
-	if( m_phase != Phase::Live )
-		return;
-	m_liveEnd = gpGlobals->time + ( seconds < 0.0f ? 0.0f : seconds );
-	SendRound( nullptr );
-}
-
-void CTeamModeBase::DevPump( void )
-{
-	while( m_stepHead < m_nSteps )
-	{
-		const DevStep &s = m_steps[m_stepHead];
-		if( m_round > s.round || ( m_round == s.round && (int)m_phase > (int)s.phase ))
-		{
-			ALERT( at_console, "TFROUND dev step missed round=%d cmd=%s\n", s.round, s.cmd );
-			m_stepHead++;
-			continue;
-		}
-		if( m_round != s.round || m_phase != s.phase )
-			break;
-		if( gpGlobals->time < ( s.phase == Phase::Ended ? m_endStart : ( s.phase == Phase::Freeze ? m_freezeStart : m_liveStart )) + s.delay )
-			break;
-		m_stepHead++;
-		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( s.target == 2 ? 2 : 1 );
-		ALERT( at_console, "TFROUND dev step round=%d %s +%.1f %s: %s t=%.1f\n", s.round, s.phase == Phase::Ended ? "ended" : ( s.phase == Phase::Freeze ? "freeze" : "live" ), s.delay, s.target == 2 ? "p2" : ( s.target ? "host" : "server" ), s.cmd, gpGlobals->time );
-		if( s.target )
-		{
-			if( p && p->IsPlayer())
-				g_engfuncs.pfnClientCommand( p->edict(), UTIL_VarArgs( "%s\n", s.cmd ));
-		}
-		else
-			SERVER_COMMAND( UTIL_VarArgs( "%s\n", s.cmd ));
-	}
-}
-
-bool CTeamModeBase::DevAddStep( int round, Phase phase, float delay, int target, const char *cmd )
-{
-	if( m_nSteps >= 64 || !cmd )
-		return false;
-	DevStep &s = m_steps[m_nSteps++];
-	s.round = round;
-	s.phase = phase;
-	s.delay = delay;
-	s.target = target;
-	strncpy( s.cmd, cmd, sizeof( s.cmd ) - 1 );
-	s.cmd[sizeof( s.cmd ) - 1] = 0;
-	return true;
-}
-#endif

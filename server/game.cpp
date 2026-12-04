@@ -1755,6 +1755,22 @@ void GameDLLInit( void )
 	CVAR_REGISTER (&tf_hl_allow);
 	tf_mode::RegisterCvars();	// P15b: tf_mode
 	tf_bomb::RegisterCvars();	// P15e: mp_c4timer (test build: tf_test_bomb)
+	// P15y: the match settings of the team modes (mp_ffa_*, mp_tdm_*) come from the configuration the mod ships. Queued once per process after the cvars exist: it runs at the first
+	// command-buffer pass, before config.cfg, the command line, the console and the server.cfg, so each of those overrides the shipped values.
+	{
+		static bool s_tfModesQueued = false;
+		if( !s_tfModesQueued )
+		{
+			s_tfModesQueued = true;
+			if( g_engfuncs.pfnGetFileSize( "tf_modes.cfg" ) > 0 )
+			{
+				ALERT( at_console, "TFCONFIG exec tf_modes.cfg\n" );
+				SERVER_COMMAND( "exec tf_modes.cfg\n" );
+			}
+			else
+				ALERT( at_console, "TFCONFIG missing tf_modes.cfg, using built-in defaults\n" );
+		}
+	}
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER (&tf_dev_model_pad);
 	CVAR_REGISTER (&tf_dev_rof_force);

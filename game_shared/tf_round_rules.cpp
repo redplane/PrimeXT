@@ -172,6 +172,7 @@ const char *WinnerName( Winner w )
 	case Winner::Rebel: return "rebel";
 	case Winner::SpecialForce: return "sf";
 	case Winner::Draw: return "draw";
+	case Winner::Player: return "player";
 	default: return "none";
 	}
 }

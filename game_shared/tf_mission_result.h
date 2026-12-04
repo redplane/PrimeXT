@@ -23,6 +23,8 @@ constexpr float kCentreY = 0.38f;
 
 // myTeam: tf_teams numbers (1 Rebel, 2 Special Force, other = none); winner: 1 Rebel, 2 Special Force, anything else (draw, none) -> None
 Result ResultFor( int myTeam, int winner );
+// P15y free-for-all: the winner sees Success, every other human Failed; a draw shows no image (None)
+Result ResultForFfa( bool isWinner, bool draw );
 
 bool Visible( float secondsSinceShown );	// 0 <= s < kHoldSeconds; negative (a clock jump) and NaN hidden
 

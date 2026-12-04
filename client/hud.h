@@ -638,9 +638,11 @@ public:
 	double m_tfBombStamp;	// client time of the last TFBomb message
 	int m_tfRoundPhase;	// P15f: the TFRound phase (0 idle, 1 freeze, 2 live, 3 ended)
 	int m_tfRoundNumber;	// the round that runs, or ran last
-	int m_tfRoundWinner;	// 0 none, 1 Rebel, 2 Special Force, 3 draw
+	int m_tfRoundWinner;	// 0 none, 1 Rebel, 2 Special Force, 3 draw, 4 a player won (P15y free-for-all)
 	int m_tfWins[3];	// round wins by team: [1] Rebel, [2] Special Force (P15s team deathmatch: the team kills)
-	int m_tfKillLimit;	// P15s: the 8th byte of TFRound, the team deathmatch kill limit (0 in bomb defuse)
+	int m_tfKillLimit;	// P15s: the 8th byte of TFRound, the team deathmatch kill limit (0 in bomb defuse); P15y: the free-for-all frag limit
+	int m_tfTopScore;	// P15y: free-for-all (m_tfMode 3): the leader's frags, TFRound byte 5
+	int m_tfTopSlot;	// P15y: the leader's player index (the winner on the end screen), 0 = nobody has scored, TFRound byte 6
 	double m_tfRoundEndAt;	// client time at which the phase ends (the clock)
 	int m_tfMode;	// P15b: tf_game_mode::Mode from the TFMode message (0 = classic, also until the message arrives)
 	int m_iRes;

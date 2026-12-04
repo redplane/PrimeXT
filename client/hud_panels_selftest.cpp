@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "hud_panels.h"
 #include "hud_glyph_bake.h"
+#include "minimap_markers.h"
 #include "ammohistory.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapon_context.h"
@@ -866,6 +867,110 @@ static void TestTdmLayout( void )
 	Check( fields, "tdm: the label and the 3 digit cells fit inside each score frame, label left of the digits" );
 }
 
+// P15y (human 2026-12-04): the score display of the team deathmatch and the free-for-all at the top centre as three frames (left score, middle kill / frag limit, right score);
+// the round clock stays at the bottom
+static void TestScoreHudTop( void )
+{
+	static const int res[8][2] = { { 640, 480 }, { 800, 600 }, { 1024, 768 }, { 1280, 1024 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 } };
+	bool topRow = true, sameSize = true, side = true, centred = true, mirror = true, inside = true, radar = true, notices = true, clockFree = true, fits = true;
+	for( int i = 0; i < 8; i++ )
+	{
+		const int W = res[i][0], H = res[i][1];
+		const Metrics m = MAt( W, H );
+		const ClockLayout bot = LayoutClock( m ), anchor = ScoreAnchor( m );
+		const TdmLayout t = LayoutTdm( m, anchor, 0 );
+		const Rect &mid = anchor.box;
+		topRow = topRow && mid.y == Margin( H ) && t.sf.y == Margin( H ) && t.rebel.y == Margin( H );
+		sameSize = sameSize && mid.h == bot.box.h && t.sf.h == bot.box.h && t.rebel.h == bot.box.h && t.sf.w == t.rebel.w && t.sf.w > 0 && anchor.digitH == bot.digitH && anchor.digitW == bot.digitW && anchor.pad == bot.pad;
+		fits = fits && mid.w >= kTdmScoreCells * anchor.digitW + 2 * anchor.pad;
+		side = side && t.sf.x + t.sf.w <= mid.x && mid.x + mid.w <= t.rebel.x && !Overlap( t.sf, mid ) && !Overlap( mid, t.rebel ) && !Overlap( t.sf, t.rebel );
+		centred = centred && ( 2 * mid.x + mid.w - W ) >= -2 && ( 2 * mid.x + mid.w - W ) <= 2;
+		const int dl = ( mid.x - ( t.sf.x + t.sf.w )) - ( t.rebel.x - ( mid.x + mid.w ));
+		mirror = mirror && dl >= -1 && dl <= 1 && ( t.sf.x + t.rebel.x + t.rebel.w ) >= W - 2 && ( t.sf.x + t.rebel.x + t.rebel.w ) <= W + 2;
+		const Rect screen = { 0, 0, W, H };
+		inside = inside && In( t.sf, screen ) && In( t.rebel, screen ) && In( mid, screen );
+		clockFree = clockFree && !Overlap( t.sf, bot.box ) && !Overlap( t.rebel, bot.box ) && !Overlap( mid, bot.box );
+		const Rect hud = ScoreHudBounds( m );
+		const MinimapMath::RadarLayout rl = MinimapMath::Layout( MinimapMath::Diameter( 0.0f, H ), MinimapMath::BorderWidth( H ));
+		const int radarRight = (int)ceilf( rl.cx + rl.ringOuter ), radarBottom = (int)ceilf( rl.cy + rl.ringOuter );
+		const bool vertical = hud.y < radarBottom;	// the radar is top left: only a HUD row that starts above its bottom can meet it
+		radar = radar && ( !vertical || hud.x >= radarRight + Margin( H ));
+		if( !( !vertical || hud.x >= radarRight + Margin( H )))
+			gEngfuncs.Con_Printf( "NOTE scorehud %dx%d: hud x=%d radar right=%d margin=%d\n", W, H, hud.x, radarRight, Margin( H ));
+		const Rect reserve = TopRightReserve( m );
+		notices = notices && ( !Overlap( hud, reserve ) || DeathNoticeTop( m, hud ) >= hud.y + hud.h + Margin( H ));
+	}
+	Check( topRow, "score hud top: the three frames start at y == Margin( H ) (640x480 to 3840x2160)" );
+	Check( sameSize, "score hud top: the frames have the bottom clock's row height and digits; the two score frames are one size" );
+	Check( fits, "score hud top: the middle frame holds 3 digit cells and the clock's padding on both sides (the limit up to 150)" );
+	Check( side, "score hud top: left score | limit | right score, side by side without overlap" );
+	Check( centred, "score hud top: the middle frame is centred on the screen (within 1 px)" );
+	Check( mirror, "score hud top: the two score frames are mirror images about the middle frame (within 1 px)" );
+	Check( inside, "score hud top: all three frames lie inside the screen" );
+	Check( clockFree, "score hud top: nothing of the score display meets the bottom clock frame" );
+	Check( radar, "score hud top: the score display clears the default radar square by at least Margin( H )" );
+	Check( notices, "score hud top: the death notices clear it (32, or below it by Margin( H ) when it meets the reserved corner)" );
+}
+
+// P15y: the round clock stays where it was in every mode (bomb defuse, team deathmatch, free-for-all): the bottom centre, Margin( H ) above the screen bottom
+static void TestClockStaysBottom( void )
+{
+	bool atBottom = true, centred = true, label = true;
+	for( int i = 0; i < kResN; i++ )
+	{
+		const Metrics m = MAt( kRes[i].w, kRes[i].h );
+		const ClockLayout c = LayoutClock( m );
+		atBottom = atBottom && c.box.y + c.box.h == kRes[i].h - Margin( kRes[i].h );
+		centred = centred && ( 2 * c.box.x + c.box.w - kRes[i].w ) >= -2 && ( 2 * c.box.x + c.box.w - kRes[i].w ) <= 2;
+		const TdmLayout t = LayoutTdm( m, c, 100 );
+		label = label && t.limitLabel.y + t.limitLabel.h <= c.box.y;
+	}
+	Check( atBottom, "clock: the round clock ends Margin( H ) above the screen bottom at every resolution (unchanged in every mode)" );
+	Check( centred, "clock: the round clock is centred" );
+	Check( label, "clock: LayoutTdm around the bottom clock still puts the limit label above the frame" );
+}
+
+// P15y (human 2026-12-04): the Tab scoreboard of the team modes starts below the score display, never overlapping it; other modes keep HL's 15
+static void TestScoreboardBelowScore( void )
+{
+	static const int res[8][2] = { { 640, 480 }, { 800, 600 }, { 1024, 768 }, { 1280, 1024 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 } };
+	bool below = true, margin = true, other = true, fits = true;
+	for( int i = 0; i < 8; i++ )
+	{
+		const int W = res[i][0], H = res[i][1];
+		const Metrics m = MAt( W, H );
+		const Rect hud = ScoreHudBounds( m );
+		const int top = ScoreboardTop( m, true );
+		below = below && top >= hud.y + hud.h;
+		margin = margin && top >= hud.y + hud.h + Margin( H );
+		other = other && ScoreboardTop( m, false ) == 15 && kScoreboardTop == 15;
+		fits = fits && top + 13 * 4 < H;	// room for the heading, the separator and a few rows (the list is the HL one, ROW_GAP 13)
+		if( !( top >= hud.y + hud.h + Margin( H )))
+			gEngfuncs.Con_Printf( "NOTE scoreboard %dx%d: top=%d hud bottom=%d\n", W, H, top, hud.y + hud.h );
+	}
+	Check( below, "scoreboard top: with the score display shown, the Tab scoreboard's first row is below the display's bottom edge (640x480 to 3840x2160)" );
+	Check( margin, "scoreboard top: ... by at least Margin( H ), so the two never overlap" );
+	Check( other, "scoreboard top: without the score display (every other mode) the scoreboard stays at HL's y = 15" );
+	Check( fits, "scoreboard top: the scoreboard still fits on the screen" );
+}
+
+static void TestDeathNoticeTop( void )
+{
+	const Metrics m = MAt( 1600, 900 );
+	const Rect reserve = TopRightReserve( m );
+	Check( reserve.x + reserve.w == 1600 && reserve.y == 0 && reserve.w == 480 && reserve.h == 116, "death notices: the reserved corner is the right 30 % of the screen, 116 px high" );
+	const Rect clear = { 600, 14, 400, 60 };
+	Check( DeathNoticeTop( m, clear ) == 32, "death notices: a match HUD clear of the corner leaves them at 32" );
+	const Rect meets = { 1200, 14, 400, 70 };
+	Check( DeathNoticeTop( m, meets ) == 14 + 70 + Margin( 900 ), "death notices: a match HUD meeting the corner pushes them below it by Margin( H )" );
+	const Rect none = { 0, 0, 0, 0 };
+	Check( DeathNoticeTop( m, none ) == 32 && DeathNoticeTop( m, Rect{ 1200, 14, 0, 70 } ) == 32 && DeathNoticeTop( m, Rect{ 1200, 14, 400, 0 } ) == 32, "death notices: an empty match HUD rect leaves them at 32" );
+	const Rect tiny = { 1500, 0, 90, 10 };
+	Check( DeathNoticeTop( m, tiny ) == 32, "death notices: the push never goes above 32" );
+	const Rect edge = { 1000, 14, 120, 40 };
+	Check( DeathNoticeTop( m, edge ) == 32, "death notices: a match HUD that ends exactly at the corner's left edge does not meet it" );
+}
+
 void TF_HudPanelsSelfTest( int &passed, int &failed )
 {
 	s_passed = s_failed = 0;
@@ -889,6 +994,10 @@ void TF_HudPanelsSelfTest( int &passed, int &failed )
 	TestWeaponSlotTableAK47();	// P14v
 	TestWeaponSlotTableMac10();	// P14w
 	TestTdmLayout();	// P15s
+	TestScoreHudTop();	// P15y
+	TestClockStaysBottom();
+	TestScoreboardBelowScore();
+	TestDeathNoticeTop();
 	passed += s_passed;
 	failed += s_failed;
 }

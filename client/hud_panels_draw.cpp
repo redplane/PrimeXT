@@ -474,18 +474,26 @@ static void DrawCodeText( int x, int y, int scale, const char *text, int r, int 
 	gEngfuncs.pTriAPI->End();
 }
 
-// P15s: the team deathmatch score frames left (Special Force) and right (Rebel) of the clock frame, and the kill limit above the clock frame
+// P15y: the middle frame of the top-centre score display: the kill (frag) limit to win, the digits of the ammo row centred in the frame, no icon, no text
+static void DrawLimitFrame( const ClockLayout &CL, int limit, int r, int g, int b )
+{
+	HUD_DrawPanelBox( CL.box, "tdm", CL.radius );
+	if( limit <= 0 ) return;
+	const int n = limit >= 100 ? 3 : ( limit >= 10 ? 2 : 1 );
+	const hud_style::Rect field = { CL.box.x + ( CL.box.w - n * CL.digitW ) / 2, CL.box.y + ( CL.box.h - CL.digitH ) / 2, n * CL.digitW, CL.digitH };
+	DrawNumber( s_aDigit, field, CL.digitW, limit, true, r, g, b );
+}
+
+// P15s: the team deathmatch score frames; P15y (human 2026-12-04): at the top centre, SF n | kill limit | REB n, no "FIRST TO" text, the round clock stays at the bottom
 void HUD_DrawTdmScorePanel( int sfScore, int rebelScore, int killLimit )
 {
 	const Metrics m = HUD_PanelMetrics();
-	const ClockLayout CL = LayoutClock( m );
+	const ClockLayout CL = ScoreAnchor( m );
 	AmmoInput in;
 	memset( &in, 0, sizeof( in ));
 	in.hasClip = true;
 	EnsureAmmoBaked( LayoutAmmo( m, in ));	// the digits of the ammo row (same size as the clock's)
-	char limit[24];
-	Q_snprintf( limit, sizeof( limit ), "FIRST TO %d", killLimit );
-	const TdmLayout T = LayoutTdm( m, CL, TextWidth( limit, LabelScale( CL.digitH )));
+	const TdmLayout T = LayoutTdm( m, CL, 0 );
 	tf_tdm_rules::Rgb sf = { 110, 165, 255 }, reb = { 255, 110, 90 };
 	tf_tdm_rules::HudColour( tf_teams::Team::SpecialForce, sf );
 	tf_tdm_rules::HudColour( tf_teams::Team::Rebel, reb );
@@ -495,9 +503,49 @@ void HUD_DrawTdmScorePanel( int sfScore, int rebelScore, int killLimit )
 	DrawCodeText( T.rebelLabel.x, T.rebelLabel.y, T.labelScale, "REB", reb.r, reb.g, reb.b );
 	DrawNumber( s_aDigit, T.sfField, CL.digitW, sfScore, true, sf.r, sf.g, sf.b );
 	DrawNumber( s_aDigit, T.rebelField, CL.digitW, rebelScore, true, reb.r, reb.g, reb.b );
-	if( killLimit > 0 )
-		DrawCodeText( T.limitLabel.x, T.limitLabel.y, T.labelScale, limit, 255, 255, 255 );
+	DrawLimitFrame( CL, killLimit, gHUD.m_color.r, gHUD.m_color.g, gHUD.m_color.b );
 	SetMode( kRenderNormal );
+}
+
+// P15y: the free-for-all score display at the top centre: YOU (own frags) | the frag limit | TOP (the leader's frags)
+void HUD_DrawFfaScorePanel( int ownFrags, int topFrags, int fragLimit, bool localLeads )
+{
+	const Metrics m = HUD_PanelMetrics();
+	const ClockLayout CL = ScoreAnchor( m );
+	AmmoInput in;
+	memset( &in, 0, sizeof( in ));
+	in.hasClip = true;
+	EnsureAmmoBaked( LayoutAmmo( m, in ));
+	const TdmLayout T = LayoutTdm( m, CL, 0 );
+	const int hr = gHUD.m_color.r, hg = gHUD.m_color.g, hb = gHUD.m_color.b;
+	HUD_DrawPanelBox( T.sf, "tdm", CL.radius );
+	HUD_DrawPanelBox( T.rebel, "tdm", CL.radius );
+	DrawCodeText( T.sfLabel.x, T.sfLabel.y, T.labelScale, "YOU", hr, hg, hb );
+	DrawCodeText( T.rebelLabel.x, T.rebelLabel.y, T.labelScale, "TOP", hr, hg, hb );
+	if( localLeads )
+		DrawNumber( s_aDigit, T.sfField, CL.digitW, ownFrags, true, 255, 200, 60 );	// gold while the local player leads
+	else
+		DrawNumber( s_aDigit, T.sfField, CL.digitW, ownFrags, true, hr, hg, hb );
+	DrawNumber( s_aDigit, T.rebelField, CL.digitW, topFrags, true, hr, hg, hb );
+	DrawLimitFrame( CL, fragLimit, hr, hg, hb );
+	SetMode( kRenderNormal );
+}
+
+// P15y: the Tab scoreboard starts below the score display in team deathmatch and free-for-all (the display is shown while Live and Ended)
+int HUD_ScoreboardTop( void )
+{
+	const bool shown = ( gHUD.m_tfMode == 2 || gHUD.m_tfMode == 3 ) && ( gHUD.m_tfRoundPhase == 2 || gHUD.m_tfRoundPhase == 3 );
+	return ScoreboardTop( HUD_PanelMetrics(), shown );
+}
+
+// P15y: the death notices start at y = 32 as in HL, or below the top-centre score frames when the two would meet (a narrow screen)
+int HUD_DeathNoticeTop( void )
+{
+	if( gHUD.m_tfMode != 2 && gHUD.m_tfMode != 3 )
+		return 32;
+	if( gHUD.m_tfRoundPhase != 2 && gHUD.m_tfRoundPhase != 3 )	// the HUD is only drawn while live or on the end screen
+		return 32;
+	return DeathNoticeTop( HUD_PanelMetrics(), ScoreHudBounds( HUD_PanelMetrics()));
 }
 
 // P15k: the bomb circle: the box of the HP / AMMO panels (same gradient grey, alpha ramp and rounded-row drawing) with a corner radius of half its size

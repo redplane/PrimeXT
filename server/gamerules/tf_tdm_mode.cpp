@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "user_messages.h"
 #include "tf_tdm_mode.h"
 #include "tf_team_mode.h"
+#include "tf_respawn_protect.h"
 #include "gamerules.h"
 #include "weapons.h"
 #include "tf_map_reset.h"
@@ -31,9 +32,29 @@ cvar_t tf_dev_tdm_protect_seconds_cvar = { "tf_dev_tdm_protect_seconds", "0", 0 
 using tf_teams::Team;
 namespace rules = tf_tdm_rules;
 
+// P15y: the respawn / protection bookkeeping is tf_respawn_protect::Tracker, shared with the free-for-all; this is the team deathmatch's style (team glow colour, " team=" in the log lines)
+static bool TdmGlow( CBasePlayer *pl, unsigned char rgb[3] )
+{
+	rules::Rgb c = { 255, 255, 255 };
+	const bool known = rules::GlowColour( pl->m_tfTeam, c );
+	rgb[0] = c.r;
+	rgb[1] = c.g;
+	rgb[2] = c.b;
+	return known;
+}
+
+static const char *TdmTeamName( CBasePlayer *pl )
+{
+	return tf_team_mode::LogName( pl->m_tfTeam );
+}
+
+static const tf_respawn_protect::Style g_tdmStyle = { "TFTDM", TdmGlow, TdmTeamName };
+
 class CTeamDeathmatchMode : public CTeamModeBase
 {
 public:
+	CTeamDeathmatchMode() : m_track( g_tdmStyle ), m_protectUntil( m_track.protectUntil ), m_protectStart( m_track.protectStart ) {}
+
 	tf_game_mode::Mode Kind() const override { return tf_game_mode::Mode::TeamDeathmatch; }
 	const char *GetGameDescription() const override { return "Tactical Force - Team Deathmatch"; }
 
@@ -46,26 +67,16 @@ public:
 	// a respawned player on a team starts the protection and the glow while the match is live
 	void PlayerSpawn( CBasePlayer *pl ) override
 	{
-		const int i = Slot( pl );
-		if( i < 0 )
+		if( Slot( pl ) < 0 )
 			return;
-		m_deadAt[i] = 0.0f;
-		m_countdown[i] = -1;
-		if( m_phase == Phase::Live && pl->m_tfTeam != Team::Unassigned )
-			StartProtect( pl );
-		else
-			ClearGlow( pl );
+		m_track.OnSpawn( pl, m_phase == Phase::Live && pl->m_tfTeam != Team::Unassigned, ProtectSeconds());
 	}
 
 	void PlayerKilled( CBasePlayer *victim, entvars_t *killer ) override
 	{
-		const int i = Slot( victim );
-		if( i < 0 )
+		if( Slot( victim ) < 0 )
 			return;
-		if( m_protectUntil[i] > 0.0f )
-			EndProtect( victim, "death" );
-		m_deadAt[i] = gpGlobals->time;
-		m_countdown[i] = -1;
+		m_track.OnDeath( victim );
 		if( m_phase != Phase::Live )
 		{
 			ALERT( at_console, "TFTDM nokill killer=%d victim=%d why=not-live\n", killer ? ENTINDEX( ENT( killer )) : 0, victim->entindex());
@@ -95,37 +106,19 @@ public:
 	{
 		if( !CTeamModeBase::FPlayerCanTakeDamage( pl, attacker, defaultAnswer ))
 			return false;
-		const bool byPlayer = attacker && attacker->IsPlayer();
-		const rules::Block b = rules::DamageBlock( byPlayer, IsSpawnProtected( pl ), m_phase == Phase::Ended );
-		if( b == rules::Block::None )
-			return true;
-		const int a = attacker->entindex();
-		if( a > 0 && a < 33 && gpGlobals->time >= m_nextBlockLog[a] )
-		{
-			m_nextBlockLog[a] = gpGlobals->time + 1.0f;
-			ALERT( at_console, "TFTDM damage blocked attacker=%d victim=%d why=%s\n", a, pl ? pl->entindex() : 0, rules::BlockName( b ));
-		}
-		return false;
+		return !m_track.BlockDamage( pl, attacker, m_phase == Phase::Ended );
 	}
 
 	float WeaponStayTime( float defaultSeconds ) const override { return rules::kWeaponStaySeconds; }	// P15s2
 
 	bool IsSpawnProtected( const CBasePlayer *pl ) const override
 	{
-		const int i = Slot( pl );
-		return i >= 0 && m_protectUntil[i] > gpGlobals->time;
+		return m_track.IsProtected( pl );
 	}
 
 	void ClientDisconnected( CBasePlayer *pl ) override
 	{
-		const int i = Slot( pl );
-		if( i >= 0 )
-		{
-			if( m_protectUntil[i] > 0.0f )
-				EndProtect( pl, "disconnect" );
-			m_deadAt[i] = 0.0f;
-			m_countdown[i] = -1;
-		}
+		m_track.OnDisconnect( pl );
 		CTeamModeBase::ClientDisconnected( pl );
 	}
 
@@ -176,11 +169,9 @@ private:
 	rules::MatchScore m_ms = { 0, 0, Team::Unassigned };
 	int m_killLimit = rules::kDefaultKillLimit;
 	float m_timeLimitMin = rules::kDefaultTimeLimitMin;
-	float m_protectUntil[33] = {};	// 0 = not protected
-	float m_protectStart[33] = {};
-	float m_deadAt[33] = {};	// 0 = alive
-	int m_countdown[33] = {};	// the last "Respawning in N" shown, -1 none
-	float m_nextBlockLog[33] = {};
+	tf_respawn_protect::Tracker m_track;
+	float (&m_protectUntil)[33];	// the tracker's arrays (0 = not protected); the self-test reads and ages them
+	float (&m_protectStart)[33];
 
 	static int Slot( const CBasePlayer *pl )
 	{
@@ -190,25 +181,13 @@ private:
 
 	void ClearPlayers( void )
 	{
-		for( int i = 0; i < 33; i++ )
-		{
-			m_protectUntil[i] = m_protectStart[i] = m_deadAt[i] = m_nextBlockLog[i] = 0.0f;
-			m_countdown[i] = -1;
-		}
+		m_track.Clear();
 	}
 
 	void SyncScore( void )
 	{
 		m_score[(int)Team::Rebel] = m_ms.rebel;
 		m_score[(int)Team::SpecialForce] = m_ms.sf;
-	}
-
-	static void ClearGlow( CBasePlayer *pl )
-	{
-		pl->pev->renderfx = kRenderFxNone;
-		pl->pev->rendermode = kRenderNormal;
-		pl->pev->renderamt = 0;
-		pl->pev->rendercolor = Vector( 0, 0, 0 );
 	}
 
 	float ProtectSeconds( void ) const
@@ -220,64 +199,15 @@ private:
 		return rules::kProtectSeconds;
 	}
 
-	void StartProtect( CBasePlayer *pl )
-	{
-		const int i = Slot( pl );
-		rules::Rgb c = { 255, 255, 255 };
-		rules::GlowColour( pl->m_tfTeam, c );
-		m_protectStart[i] = gpGlobals->time;
-		m_protectUntil[i] = gpGlobals->time + ProtectSeconds();
-		pl->pev->renderfx = kRenderFxGlowShell;
-		pl->pev->rendermode = kRenderNormal;
-		pl->pev->renderamt = rules::kGlowAmount;
-		pl->pev->rendercolor = Vector( c.r, c.g, c.b );
-		ALERT( at_console, "TFTDM protect start player=%d team=%s colour=%d %d %d seconds=%.1f\n", i, tf_team_mode::LogName( pl->m_tfTeam ), c.r, c.g, c.b, ProtectSeconds());
-	}
+	void EndProtect( CBasePlayer *pl, const char *why ) { m_track.EndProtect( pl, why ); }
 
-	void EndProtect( CBasePlayer *pl, const char *why )
-	{
-		const int i = Slot( pl );
-		const float after = gpGlobals->time - m_protectStart[i];
-		m_protectUntil[i] = 0.0f;
-		ClearGlow( pl );
-		ALERT( at_console, "TFTDM protect end player=%d after=%.1f why=%s\n", i, after, why );
-	}
+	static bool OnTeam( CBasePlayer *p ) { return p->m_tfTeam != Team::Unassigned; }
+	static void RespawnOne( CBasePlayer *p, void *self ) { static_cast<CTeamDeathmatchMode *>( self )->RespawnDead( p ); }
 
 	// each Live frame: end the protection that ran out, respawn the dead whose 7 s are over, tell the dead humans how long they wait
 	void UpdatePlayers( float now )
 	{
-		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
-		{
-			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
-			if( !p || !p->IsPlayer() || p->m_tfTeam == Team::Unassigned )
-				continue;
-			if( m_protectUntil[i] > 0.0f && !rules::Protected( now - m_protectStart[i], ProtectSeconds()))
-				EndProtect( p, "time" );
-			if( p->IsAlive())
-				continue;
-			if( m_deadAt[i] <= 0.0f )
-				m_deadAt[i] = now;	// died before the match began to count (a late joiner who is dead): wait 7 s from now
-			const float dead = now - m_deadAt[i];
-			if( rules::RespawnDue( dead ))
-			{
-				const bool bot = ( p->pev->flags & FL_FAKECLIENT ) != 0;
-				const int body = p->pev->modelindex == 0 ? 1 : 0;	// the finished death animation was copied to the body queue (PlayerDeathThink)
-				ALERT( at_console, "TFTDM respawn player=%d team=%s after=%.1f bot=%d body=%d\n", i, tf_team_mode::LogName( p->m_tfTeam ), dead, bot ? 1 : 0, body );
-				RespawnDead( p );
-				if( !bot )
-					ClientPrint( p->pev, HUD_PRINTCENTER, " " );	// the "Respawning in N" text goes
-				continue;
-			}
-			if(!( p->pev->flags & FL_FAKECLIENT ))
-			{
-				const int n = rules::RespawnCountdown( dead );
-				if( n > 0 && n != m_countdown[i] )
-				{
-					m_countdown[i] = n;
-					ClientPrint( p->pev, HUD_PRINTCENTER, UTIL_VarArgs( "Respawning in %d", n ));
-				}
-			}
-		}
+		m_track.Update( now, ProtectSeconds(), OnTeam, RespawnOne, this );
 	}
 
 	void GoIdle( void )
@@ -331,8 +261,7 @@ private:
 			MESSAGE_END();
 			if( p->m_tfTeam == Team::Unassigned )
 				continue;
-			if( m_protectUntil[i] > 0.0f )
-				EndProtect( p, "restart" );
+			m_track.EndForRestart( p );
 			players++;
 			( p->m_tfTeam == Team::Rebel ? rebels : sf )++;
 			RespawnDead( p );

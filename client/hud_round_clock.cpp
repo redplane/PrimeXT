@@ -41,6 +41,7 @@ int CHudRoundClock::VidInit( void )
 	gHUD.m_tfRoundWinner = 0;
 	gHUD.m_tfWins[0] = gHUD.m_tfWins[1] = gHUD.m_tfWins[2] = 0;
 	gHUD.m_tfKillLimit = 0;
+	gHUD.m_tfTopScore = gHUD.m_tfTopSlot = 0;
 	gHUD.m_tfRoundEndAt = 0.0;
 	return 1;
 }
@@ -56,6 +57,11 @@ int CHudRoundClock::MsgFunc_TFRound( const char *pszName, int iSize, void *pbuf 
 	gHUD.m_tfWins[2] = READ_BYTE();	// Special Force
 	gHUD.m_tfKillLimit = READ_BYTE();	// P15s
 	END_READ();
+	if( gHUD.m_tfMode == (int)tf_game_mode::Mode::FreeForAll )	// P15y: bytes 5 and 6 are the leader's frags and slot, not the team scores
+	{
+		gHUD.m_tfTopScore = gHUD.m_tfWins[1];
+		gHUD.m_tfTopSlot = gHUD.m_tfWins[2];
+	}
 	gHUD.m_tfRoundEndAt = gEngfuncs.GetClientTime() + left;
 	gEngfuncs.Con_DPrintf( "TFROUND client phase=%d left=%d round=%d winner=%d wins=%d-%d limit=%d\n", gHUD.m_tfRoundPhase, left, gHUD.m_tfRoundNumber, gHUD.m_tfRoundWinner,
 		gHUD.m_tfWins[1], gHUD.m_tfWins[2], gHUD.m_tfKillLimit );
@@ -86,7 +92,8 @@ int CHudRoundClock::Draw( float flTime )
 
 	// P15s: team deathmatch: the match time left in the clock frame (red in the last 10 s), both team scores and the kill limit around it.
 	// Shown while the match is live and, scores only, while the result is on screen (the clock frame hides then, like between bomb-defuse rounds).
-	if( gHUD.m_tfMode == (int)tf_game_mode::Mode::TeamDeathmatch )
+	// P15y (human 2026-12-04): the SCORE display of the team deathmatch and the free-for-all sits at the top centre; the round clock stays at the bottom centre in every mode ("do not change the round time position").
+	if( gHUD.m_tfMode == (int)tf_game_mode::Mode::TeamDeathmatch || gHUD.m_tfMode == (int)tf_game_mode::Mode::FreeForAll )
 	{
 		if( phase != (int)tf_round_rules::Phase::Live && phase != (int)tf_round_rules::Phase::Ended )
 			return 1;
@@ -104,7 +111,17 @@ int CHudRoundClock::Draw( float flTime )
 				HUD_DrawClockPanel( text, r, g, b );
 			}
 		}
-		HUD_DrawTdmScorePanel( gHUD.m_tfWins[2], gHUD.m_tfWins[1], gHUD.m_tfKillLimit );
+		if( gHUD.m_tfMode == (int)tf_game_mode::Mode::FreeForAll )
+		{
+			cl_entity_t *lp = gEngfuncs.GetLocalPlayer();
+			const int localIndex = lp ? lp->index : 0;
+			int own = ( localIndex > 0 && localIndex <= MAX_PLAYERS ) ? (int)g_PlayerExtraInfo[localIndex].frags : 0;
+			own = own < 0 ? 0 : ( own > 999 ? 999 : own );
+			const int top = gHUD.m_tfTopScore > 999 ? 999 : gHUD.m_tfTopScore;
+			HUD_DrawFfaScorePanel( own, top, gHUD.m_tfKillLimit, gHUD.m_tfTopSlot != 0 && gHUD.m_tfTopSlot == localIndex );
+		}
+		else
+			HUD_DrawTdmScorePanel( gHUD.m_tfWins[2], gHUD.m_tfWins[1], gHUD.m_tfKillLimit );
 		return 1;
 	}
 	if( gHUD.m_tfMode != 1 )
