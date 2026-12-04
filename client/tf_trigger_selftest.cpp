@@ -594,9 +594,9 @@ void TestShootAnimLength( void )
 	Check( tf_shoot_anim::SequenceLength( hdr, 0 ) == -1.0f, "SequenceLength: a wrong ident is unknown (-1)" );
 
 	// the fallback constants equal the finding values
-	Check( Near( HKUSP_SHOOT_ANIM_TIME, 0.3667, 1e-4 ) && Near( HKUSP_SHOOT_EMPTY_ANIM_TIME, 0.3667, 1e-4 ) && Near( COLTPYTHON_SHOOT_ANIM_TIME, 0.7429, 1e-4 )
+	Check( Near( HKUSP_SHOOT_ANIM_TIME, 0.9333, 1e-4 ) && Near( HKUSP_SHOOT_EMPTY_ANIM_TIME, 0.9333, 1e-4 ) && Near( COLTPYTHON_SHOOT_ANIM_TIME, 0.7429, 1e-4 )
 		&& Near( COLTPYTHON_SHOOT_EMPTY_ANIM_TIME, 0.6500, 1e-4 ) && Near( AWP_SHOOT_ANIM_TIME, 1.9143, 1e-4 ) && Near( M3_SHOOT_ANIM_TIME, 1.0556, 1e-4 ),
-		"fallback constants: USP 0.3667 / 0.3667, Colt 0.7429 / 0.6500, AWP 1.9143, M3 1.0556" );
+		"fallback constants: USP 0.9333 / 0.9333, Colt 0.7429 / 0.6500, AWP 1.9143, M3 1.0556" );
 	Check( COLTPYTHON_CYCLE_TIME >= COLTPYTHON_SHOOT_ANIM_TIME, "the Colt's cycle time is not shorter than its shoot animation" );
 
 	// the installed models (dev install): the model length equals the fallback within 1 ms

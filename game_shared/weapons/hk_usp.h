@@ -35,9 +35,10 @@ the Free Software Foundation, either version 3 of the License, or
 #define HKUSP_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp:1509 (CS DefaultDeploy)
 #define HKUSP_TRIGGER_MODES	tf_trigger::kSemiOnly	// P12i A4: supported Semi, default Semi
 static_assert( tf_trigger::IsValidDef( HKUSP_TRIGGER_MODES ), "P12i A3: the default mode is in the supported mask" );
-// P12i A6: ( numframes - 1 ) / fps of the shoot animations, measured on the dev v_ model; used only when the model cannot be read
-#define HKUSP_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 12, 30.0f )	// shoot1-3
-#define HKUSP_SHOOT_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 12, 30.0f )	// shoot_empty (last round)
+// P12i A6: ( numframes - 1 ) / fps of the shoot animations, measured on the dev v_ model; used only when the model cannot be read.
+// The human's v_hk-usp.mdl of 2026-12-04 (build_hk-usp): shoot and shoot_empty are 29 frames at 30 fps (0.9333 s; the earlier model had 12)
+#define HKUSP_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 29, 30.0f )	// shoot
+#define HKUSP_SHOOT_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 29, 30.0f )	// shoot_empty (last round)
 
 // P15p: the USP runs on the named 11-animation set (tf_weapon_anim.h): idle, idle_empty, draw, draw_initial, draw_empty, shoot, shoot_empty,
 // reload, reload_empty, holster, holster_empty, found by name in its v_ model. The index enum of the old addon model is gone.
