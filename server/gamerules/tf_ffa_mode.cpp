@@ -333,8 +333,25 @@ private:
 		SendRound( nullptr );
 	}
 
-	static float Latch( cvar_t &cv, float used )
+	// the setting as a number; a value that is not a number (text) is not read as 0 but replaced by the default (AC16)
+	static bool IsNumber( const char *s )
 	{
+		if( !s || !*s )
+			return false;
+		char *end = nullptr;
+		strtod( s, &end );
+		while( end && ( *end == ' ' || *end == '\t' ))
+			end++;
+		return end && !*end;
+	}
+
+	static float Latch( cvar_t &cv, float used, float defaultValue, bool number )
+	{
+		if( !number )
+		{
+			ALERT( at_console, "TFFFA setting %s=%s used=%g (not a number, the default)\n", cv.name, cv.string ? cv.string : "", defaultValue );
+			return defaultValue;
+		}
 		if( cv.value != used )
 			ALERT( at_console, "TFFFA setting %s=%g used=%g\n", cv.name, cv.value, used );
 		return used;
@@ -343,8 +360,8 @@ private:
 	// a new match: settings latched, the map cleaned, frags and deaths zero, every player respawns (protected: the phase is Live first)
 	void StartMatch( void )
 	{
-		m_timeLimitMin = Latch( mp_ffa_timelimit_cvar, rules::ClampTimeLimit( mp_ffa_timelimit_cvar.value ));
-		m_fragLimit = (int)Latch( mp_ffa_fraglimit_cvar, (float)rules::ClampFragLimit( mp_ffa_fraglimit_cvar.value ));
+		m_timeLimitMin = Latch( mp_ffa_timelimit_cvar, rules::ClampTimeLimit( mp_ffa_timelimit_cvar.value ), rules::kDefaultTimeLimitMin, IsNumber( mp_ffa_timelimit_cvar.string ));
+		m_fragLimit = (int)Latch( mp_ffa_fraglimit_cvar, (float)rules::ClampFragLimit( mp_ffa_fraglimit_cvar.value ), (float)rules::kDefaultFragLimit, IsNumber( mp_ffa_fraglimit_cvar.string ));
 		m_round++;
 		m_winner = Winner::None;
 		m_winnerSlot = 0;
