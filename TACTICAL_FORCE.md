@@ -1416,6 +1416,13 @@ A dead body (a player, a bot, an NPC corpse) that comes to rest on a support too
 - **Known model gap:** the human's `p_sg552` has only a `gun` bone (no `Bip01` skeleton like `p_glock17` / `p_hk-usp`), so the engine cannot merge it onto the player's hand: in third person the SG 552 in hand is not visible. On the back and on the ground it is drawn with rigid rows and shows. Re-exporting the p_ model with the player skeleton (as the Glock and USP p_ models) fixes it with no code change.
 - **Import:** `call :skin <code> [name in the skins folder]` (`glock-17 glock17`, `sg-552 sg552`); a 7-file all-or-nothing SG 552 block (CS `sg552-1.wav`, `sg552_clipout`, `sg552_clipin`, `sg552_boltpull`, `dryfire_rifle.wav`, `640hud10/11.spr`); 258 pinned files.
 
+## AWP on the named set (P15aa, tf-base-150)
+
+- **Human (2026-12-05):** the AWP v_ model was updated in the skins folder (`build_awp_awp.mdl`, right-handed, the named 11-animation set); "copy it to the game folder", then "do it" (move the AWP code to the named set).
+- **AWP:** `AWP_NAMED_ANIMS` in the registry row; `kFromSet` deploy and reload, `SendNamedShootAnim` (the last round plays `shoot_empty`), `NamedWeaponIdle`, `FallbackAnimLength`. The old CSO2 index enum (idle, shoot1-3, reload, draw), the 60 s idle timer and the CS deploy waits (`AWP_DEPLOY_DELAY` 1.45 s / `AWP_DEPLOY_SECONDARY` 1.0 s) are gone: the wait after a draw is the draw animation (draw / draw_empty 1.0333 s, draw_initial 2.3333 s with the bolt cycle). The bolt cycle stays 1.45 s; the shoot animation (1.9143 s, bolt included) still blocks a reload until it ends (P12i). Scope, kick and the delayed shell are unchanged.
+- **Fallback lengths** (only when the model cannot be read): shoot / shoot_empty 68 frames at 35 fps (1.9143 s), draw / draw_empty 32 at 30, draw_initial 71 at 30, reload `AWP_RELOAD_TIME` 2.9 s (the model: 143 frames at 48 fps, 2.9583 s).
+- **Import:** `call :skin awp` copies `build_awp_awp.mdl`; the skins folder has no `p_awp.mdl` yet, so the CSO2 p_ model stays (a SKIP line).
+
 ## AUG A1 replaces the AUG A2 (P15w, tf-base-143)
 
 - **Human (2026-12-04):** "I just updated aug a1 model in D:\big-projects\tactical-force\skins\build_aug. For now, in this game, we have aug-a2. Remove it, change the weapon class to weapon_auga1 and the model folder name must be aug-a1. Remove aug-a2 resources and use aug-a1." The sounds come from the "twinke_masta_aug_on_drzoidburg_anima" download.

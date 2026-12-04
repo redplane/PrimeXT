@@ -626,8 +626,8 @@ static void TestAWP( void )
 	Check( e1 && e1 == e2 && e1 == e3 && e1->weaponId == WEAPON_AWP && !strcmp( e1->classname, "weapon_awp" ), "registry: FindByCode awp / AWP, Resolve weapon_awp -> the AWP row (id 18)" );
 
 	static_assert( AWP_CHAMBER && AWP_EJECTS_SHELLS && AWP_MAX_CLIP == 10, "the AWP chambers a round, ejects shells and has 10 rounds (P15v)" );
-	Check( AWP_CHAMBER == true && AWP_EJECTS_SHELLS == true && AWP_MAX_CLIP == 10 && AWP_SHOOT1 == 1 && AWP_RELOAD == 4 && AWP_DRAW == 5 && WEAPON_AWP == 18
-		&& Near( AWP_WEIGHT_KG, 7.0f ) && Near( tf_speed::PenaltyFromWeight( AWP_WEIGHT_KG ), 20.978f, 0.001f ), "AWP constants: chamber, shells, 10 rounds, SHOOT1 1, RELOAD 4, DRAW 5, id 18, 7 kg -> penalty 20.98 (P14c calibration at the real speeds)" );
+	Check( AWP_CHAMBER == true && AWP_EJECTS_SHELLS == true && AWP_MAX_CLIP == 10 && AWP_NAMED_ANIMS && AWP_LAST_SHOT_ANIM == -1 && e1 && e1->namedAnims && WEAPON_AWP == 18
+		&& Near( AWP_WEIGHT_KG, 7.0f ) && Near( tf_speed::PenaltyFromWeight( AWP_WEIGHT_KG ), 20.978f, 0.001f ), "AWP constants: chamber, shells, 10 rounds, the named 11-animation set (P15aa, no index enum), id 18, 7 kg -> penalty 20.98 (P14c calibration at the real speeds)" );
 	Check( tf_reload::ReloadTarget( AWP_MAX_CLIP, AWP_CHAMBER, 5 ) == 11 && tf_reload::ReloadTarget( AWP_MAX_CLIP, AWP_CHAMBER, 0 ) == 10 && tf_reload::ReloadTarget( AWP_MAX_CLIP, AWP_CHAMBER, 11 ) == 11,
 		"AWP chamber (P15v): reload target 11 with rounds left, 10 from empty, 11 stays 11" );
 	Check( tf_reload::RoundsToLoad( AWP_MAX_CLIP, AWP_CHAMBER, 5, 30 ) == 6 && tf_reload::RoundsToLoad( AWP_MAX_CLIP, AWP_CHAMBER, 0, 30 ) == 10

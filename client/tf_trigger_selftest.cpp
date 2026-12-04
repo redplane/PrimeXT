@@ -595,8 +595,8 @@ void TestShootAnimLength( void )
 
 	// the fallback constants equal the finding values
 	Check( Near( HKUSP_SHOOT_ANIM_TIME, 0.9333, 1e-4 ) && Near( HKUSP_SHOOT_EMPTY_ANIM_TIME, 0.9333, 1e-4 ) && Near( COLTPYTHON_SHOOT_ANIM_TIME, 0.7429, 1e-4 )
-		&& Near( COLTPYTHON_SHOOT_EMPTY_ANIM_TIME, 0.6500, 1e-4 ) && Near( AWP_SHOOT_ANIM_TIME, 1.9143, 1e-4 ) && Near( M3_SHOOT_ANIM_TIME, 1.0556, 1e-4 ),
-		"fallback constants: USP 0.9333 / 0.9333, Colt 0.7429 / 0.6500, AWP 1.9143, M3 1.0556" );
+		&& Near( COLTPYTHON_SHOOT_EMPTY_ANIM_TIME, 0.6500, 1e-4 ) && Near( AWP_SHOOT_ANIM_TIME, 1.9143, 1e-4 ) && Near( AWP_SHOOT_EMPTY_ANIM_TIME, 1.9143, 1e-4 ) && Near( M3_SHOOT_ANIM_TIME, 1.0556, 1e-4 ),
+		"fallback constants: USP 0.9333 / 0.9333, Colt 0.7429 / 0.6500, AWP 1.9143 / 1.9143, M3 1.0556" );
 	Check( COLTPYTHON_CYCLE_TIME >= COLTPYTHON_SHOOT_ANIM_TIME, "the Colt's cycle time is not shorter than its shoot animation" );
 
 	// the installed models (dev install): the model length equals the fallback within 1 ms
@@ -605,7 +605,8 @@ void TestShootAnimLength( void )
 		{ HKUSP_CODE, 0, 0, HKUSP_SHOOT_EMPTY_ANIM_TIME, "USP shoot_empty", "shoot_empty" },
 		{ COLTPYTHON_CODE, COLTPYTHON_SHOOT1, COLTPYTHON_SHOOT2, COLTPYTHON_SHOOT_ANIM_TIME, "Colt shoot1-2" },
 		{ COLTPYTHON_CODE, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_SHOOT_EMPTY_ANIM_TIME, "Colt shoot_empty" },
-		{ AWP_CODE, AWP_SHOOT1, AWP_SHOOT3, AWP_SHOOT_ANIM_TIME, "AWP awm_fire1-3" },
+		{ AWP_CODE, 0, 0, AWP_SHOOT_ANIM_TIME, "AWP shoot", "shoot" },	// P15aa: the human's model on the named set
+		{ AWP_CODE, 0, 0, AWP_SHOOT_EMPTY_ANIM_TIME, "AWP shoot_empty", "shoot_empty" },
 		{ M3_CODE, M3_SHOOT1, M3_SHOOT2, M3_SHOOT_ANIM_TIME, "M3 shoot1-2" },
 		{ FAMASG2_CODE, FAMASG2_SHOOT1, FAMASG2_SHOOT3, FAMASG2_SHOOT_ANIM_TIME, "FAMAS G2 fire1-3" },	// P12o-B
 	};

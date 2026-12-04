@@ -1,5 +1,5 @@
 /*
-awp.h - Tactical Force P11o: the AWP weapon context (CS 1.6 AWP handling, one-level scope, .338 Lapua Magnum)
+awp.h - Tactical Force P11o: the AWP weapon context (CS 1.6 AWP handling, one-level scope, .338 Lapua Magnum; P15aa: the named 11-animation set)
 Primary slot (key 1), bolt action (one shot per press, 1.45 s cycle), 10 rounds plus a chambered round (a tactical reload gives 10 + 1, from empty 10; P11f flag true, P15v),
 one big rifle shell 0.55 s after the shot (P11h flag true). The secondary attack toggles ONE zoom level (FOV 40).
 A scoped shot drops the zoom and it returns after the bolt. Values: [RGD] ReGameDLL_CS 1f16a7f2 wpn_awp.cpp /
@@ -33,9 +33,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define AWP_AMMO		"338mag"	// a tf_ammo name; the carry limit comes from the ammo table
 #define AWP_WEIGHT			30	// [RGD] weapontype.h AWP_WEIGHT
 #define AWP_CYCLE_TIME			1.45f	// [RGD] wpn_awp.cpp AWPFire( ..., 1.45 )
-#define AWP_RELOAD_TIME			2.9f	// the reload animation is 2.96 s (CS 2.5 s), OQ-W10
-#define AWP_DEPLOY_DELAY		1.45f	// [RGD] wpn_awp.cpp Deploy: next primary attack
-#define AWP_DEPLOY_SECONDARY		1.0f	// [RGD] wpn_awp.cpp Deploy: next secondary attack
+#define AWP_RELOAD_TIME			2.9f	// OQ-W10 (CS 2.5 s); P15aa: the fallback, the named set reads reload / reload_empty from the model (2.9583 s)
 #define AWP_KICK_PITCH		-8.0f	// P12g A7: degrees, negative = up (HL punchangle convention; CS AWP was -2)
 #define AWP_KICK_YAW_MAX	1.5f	// P12g A7: sideways part, |yaw| <= 1.5 degrees, from the shot's seed
 #define AWP_KICK_RISE		0.03f	// s to the peak (criterion 7: within 0.05 s)
@@ -53,19 +51,18 @@ the Free Software Foundation, either version 3 of the License, or
 #define AWP_EJECTS_SHELLS		true	// P11h flag; the shell is delayed (client event queues it)
 #define AWP_TRIGGER_MODES		tf_trigger::kSemiOnly	// P12i A4: supported Semi, default Semi (a bolt action is a Semi weapon with a long shoot animation)
 static_assert( tf_trigger::IsValidDef( AWP_TRIGGER_MODES ), "P12i A3: the default mode is in the supported mask" );
-#define AWP_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 68, 35.0f )	// P12i A6: awm_fire1-3, used only when the model cannot be read
+// P15aa: used only when the model cannot be read (the named set reads every length from the v_ model); the human's model: shoot and shoot_empty
+// 68 frames at 35 fps (1.9143 s, the bolt cycle in the animation), draw / draw_empty 32 at 30 (1.0333 s), draw_initial 71 at 30 (2.3333 s), reload 143 at 48 (2.9583 s)
+#define AWP_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 68, 35.0f )	// shoot
+#define AWP_SHOOT_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 68, 35.0f )	// shoot_empty
+#define AWP_DRAW_ANIM_TIME		tf_shoot_anim::FrameLength( 32, 30.0f )	// draw, draw_empty
+#define AWP_DRAW_INITIAL_ANIM_TIME	tf_shoot_anim::FrameLength( 71, 30.0f )	// draw_initial
 
-// Sequence order of the v_ model (the CS AWP set, [RGD] weapons.h)
-enum awp_e
-{
-	AWP_IDLE = 0,
-	AWP_SHOOT1,
-	AWP_SHOOT2,
-	AWP_SHOOT3,
-	AWP_RELOAD,
-	AWP_DRAW
-};
-#define AWP_LAST_SHOT_ANIM	-1	// P14i: the v_ model's last-shot sequence, -1 = none (the normal shoot animation plays)
+// P15aa: the AWP runs on the named 11-animation set (tf_weapon_anim.h): idle, idle_empty, draw, draw_initial, draw_empty, shoot, shoot_empty,
+// reload, reload_empty, holster, holster_empty, found by name in the human's right-handed v_ model (build_awp). The index enum of the old CSO2 model
+// (idle, shoot1-3, reload, draw) is gone. The model plays weapons/awp/{draw,boltback,boltforward,magout,magin}.wav from baked paths.
+#define AWP_NAMED_ANIMS	true
+#define AWP_LAST_SHOT_ANIM	-1	// P14i: the named set owns the last shot (shoot_empty); -1 = the registry names no index
 
 namespace awp
 {
@@ -97,7 +94,7 @@ public:
 	void ItemPostFrameBegin() override;		// UpdateKick(), then the shared zoom resume
 	void WriteNetExtra( WeaponNetExtra &out ) const override;	// resume (iuser3) + the kick (fuser2 = yaw, fuser3 = pitch)
 	void ReadNetExtra( const WeaponNetExtra &in ) override;
-	float FallbackShootAnimLength( int iAnim ) const override;
+	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// P15aa: used when the model cannot be read
 	const char *EmptySound() const override;
 	float WeightKg() const override { return AWP_WEIGHT_KG; }	// P14c
 	float ExtraSpeedPenalty() const override;	// P14c: the scope extra while zoomed
