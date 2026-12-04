@@ -2458,7 +2458,7 @@ void TestAK47Context( void )
 			"AK-47 ItemInfo: id 28, slot 0 (primary), position 10, clip 30, weight 25, 762x39, max 180" );
 		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == ( kSemi | kFullAuto ) && probe.DefaultTriggerMode() == kFullAuto && !probe.IsSemiAuto() && Near( probe.GetSpeedPenalty(), 4.3f * 5.714f, 0.05f ),
 			"AK-47: born in Full-Auto, modes 3 (Semi and Full-Auto, P15j), speed penalty 24.6 (200.4 u/s, 4.3 kg)" );
-		Check( probe.m_iId == WEAPON_AK47 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/ak47/dryfire_ak47.wav" ) && !strcmp( probe.PlayerWeaponModel(), AK47_P_MODEL ) && probe.m_iDefaultAmmo == 30,
+		Check( probe.m_iId == WEAPON_AK47 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/ak-47/dryfire_ak-47.wav" ) && !strcmp( probe.PlayerWeaponModel(), AK47_P_MODEL ) && probe.m_iDefaultAmmo == 30,
 			"AK-47: weapon id 28, item slot 1, the dry-fire click path, the p_ model, 30 rounds in a new weapon" );
 		Check( probe.m_flMinAccuracy == 70.0f && probe.m_flAccuracyDrop == 2.0f && probe.m_flAccuracyStableTime == 1.5f, "AK-47 sustained fire: the named 2 % override (min 70, drop 2, stable 1.5 s)" );
 		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_AK47 ), got = probe.GetSustained();
@@ -2479,9 +2479,11 @@ void TestAK47Context( void )
 		AK47Sim s( 0.01f, 30, 90 );
 		Check( !s.SetMode( kBurst ) && !s.SetMode( 0 ) && !s.SetMode( 3 ) && s.w->GetTriggerMode() == kFullAuto && s.SetMode( kFullAuto ) && s.SetMode( kSemi ) && s.w->GetTriggerMode() == kSemi && s.SetMode( kFullAuto ), "AK-47: switch_fire_mode / SetTriggerMode accepts Semi and Full-Auto and refuses Burst, 0 and 3 (P15j)" );
 		Check( NextSupported( s.w->TriggerModeDef(), kFullAuto ) == kSemi && NextSupported( s.w->TriggerModeDef(), kSemi ) == kFullAuto, "AK-47: the T cycle is Full-Auto -> Semi -> Full-Auto (no Burst, P15j)" );
-		Check( Near( s.w->FallbackShootAnimLength( AK47_SHOOT1 ), 16.0 / 20.0 ) && Near( s.w->FallbackShootAnimLength( AK47_SHOOT3 ), 16.0 / 20.0 )
-			&& s.w->FallbackShootAnimLength( AK47_IDLE1 ) == 0.0f && s.w->FallbackShootAnimLength( AK47_RELOAD ) == 0.0f && s.w->FallbackShootAnimLength( AK47_DRAW ) == 0.0f,
-			"AK-47: FallbackShootAnimLength of shoot1-3 is 0.8 s, the others 0" );
+		using tf_weapon_anim::Role;
+		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 0.5 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 0.5 ) && Near( s.w->FallbackAnimLength( Role::Draw ), 0.75 )
+			&& Near( s.w->FallbackAnimLength( Role::DrawInitial ), 0.75 ) && Near( s.w->FallbackAnimLength( Role::Reload ), 2.45 ) && Near( s.w->FallbackAnimLength( Role::ReloadEmpty ), 2.45 )
+			&& s.w->FallbackAnimLength( Role::Idle ) == 0.0f && s.w->FallbackAnimLength( Role::Holster ) == 0.0f,
+			"P15u AK-47: named set; FallbackAnimLength shoot / shoot_empty 0.5 s, draw 0.75 s, reload 2.45 s, idle and holster 0 (used only when the model cannot be read)" );
 	}
 	// Full-Auto, Fire held 1 s: 0.0955 s per round
 	{
@@ -2527,31 +2529,23 @@ void TestAK47Context( void )
 		s.Run( 100, IN_ATTACK );
 		Check( s.shotFrames.empty() && s.w->m_fTriggerLatched == 1, "AK-47 empty: no round fires, the dry click latches until the trigger is released" );
 	}
-	// P14i: the model has no last-shot sequence, the last round plays shoot1-3 and the idle runs after it
-	LastShotNoSequenceChecks<CAK47WeaponContext>( WEAPON_AK47, AK47_SHOOT1, AK47_SHOOT3, AK47_IDLE1, "AK-47" );
+	// P15u: the last round plays shoot_empty, then idle_empty (the named set, as the USP: tf_weapon_anim_selftest covers it)
 	CBaseWeaponContext::ItemInfoArray[WEAPON_AK47] = saved;
 }
 
-// P14v: the installed v_ model (dev install): the shoot sequences equal the fallback constant within 1 ms. A missing model is reported as SKIP, not a failure.
+// P15u: the AK-47 is on the named set: its installed right-handed v_ model must hold every one of the 11 animations (TestMigratedModelsComplete);
+// its lengths are read from the model, the fallback constants are only used when it cannot be read (no length pin, as the USP and the Glock 17)
 void TestAK47ModelLength( void )
 {
 	int idx = 0;
 	gEngfuncs.CL_LoadModel( TF_WEAPON_MODEL( AK47_CODE, "v" ), &idx );
 	if( idx <= 0 )
 	{
-		gEngfuncs.Con_Printf( "SKIP installed model: AK-47 shoot1-3 length (dev assets missing, run scripts\\import-dev-assets.bat)\n" );
+		gEngfuncs.Con_Printf( "SKIP TestAK47ModelLength: dev assets missing (run scripts\\import-dev-assets.bat)\n" );
 		return;
 	}
-	bool ok = true;
-	float len = -1.0f;
-	for( int s = AK47_SHOOT1; ok && s <= AK47_SHOOT3; s++ )
-	{
-		len = TF_ClientSequenceLength( idx, s );
-		ok = len >= 0.0f && fabs( len - AK47_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep;
-	}
-	char name[160];
-	sprintf_s( name, sizeof( name ), "installed model: AK-47 shoot1-3 length %.4f s is within 1 ms of the fallback constant %.4f", len, (float)AK47_SHOOT_ANIM_TIME );
-	Check( ok, name );
+	const int sh = tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( idx ), "shoot" ), se = tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( idx ), "shoot_empty" );
+	Check( sh >= 0 && se >= 0 && TF_ClientSequenceLength( idx, sh ) > 0.0f && TF_ClientSequenceLength( idx, se ) > 0.0f, "installed model: the AK-47 v_ model has shoot and shoot_empty with a length" );
 }
 
 // =====================================================================================================================

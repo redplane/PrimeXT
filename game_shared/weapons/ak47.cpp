@@ -76,14 +76,10 @@ const char *CAK47WeaponContext::EmptySound() const
 
 bool CAK47WeaponContext::Deploy()
 {
-	// the CS AK-47 uses the "ak47" player animation set (terror.mdl has ref/crouch_{aim,shoot,reload}_ak47); the Rifle class resolves to this extension
-	if( !DefaultDeploy( TF_WEAPON_MODEL( AK47_CODE, "v" ), AK47_P_MODEL, AK47_DRAW, AK47_HOLD_EXT ))
-		return false;
-
-	// CS DefaultDeploy: next attack +0.75 s, idle +1.5 s. [RGD] weapons.cpp:1509-1510
-	m_pLayer->SetPlayerNextAttackTime( m_pLayer->GetWeaponTimeBase( UsePredicting()) + AK47_DEPLOY_DELAY );
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 1.5f;
-	return true;
+	// the CS AK-47 uses the "ak47" player animation set (terror.mdl has ref/crouch_{aim,shoot,reload}_ak47); the Rifle class resolves to this extension.
+	// P15u: the draw animation is picked from the named set (draw_initial / draw / draw_empty) and the wait before the weapon can fire is its length
+	// (AK47_DEPLOY_DELAY, the CS 0.75 s [RGD] weapons.cpp:1509, is the fallback when the model cannot be read)
+	return DefaultDeploy( TF_WEAPON_MODEL( AK47_CODE, "v" ), AK47_P_MODEL, tf_weapon_anim::kFromSet, AK47_HOLD_EXT );
 }
 
 void CAK47WeaponContext::PrimaryAttack()
@@ -108,11 +104,9 @@ void CAK47WeaponContext::PrimaryAttack()
 	ALERT( at_aiconsole, "TFSHOT fire clip=%d mode=%s\n", m_iClip, tf_trigger::ModeName( GetTriggerMode()));
 #endif
 
-	// shoot1..3 at random. Seeded by the clip count (networked, equal on both sides) and not by the command seed: a held Full-Auto round can run in a
-	// different command on the client and the server (TFANIMSYNC, as the FAMAS and the MP7). The model has no last-shot sequence (P14i), so this stays shoot1-3
+	// P15u: one shoot animation; the round that empties the magazine plays shoot_empty (found by name)
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	const int anim = tf_shoot_anim::ChooseShootAnim( PlaysLastShotAnim(), LastShotAnim(), AK47_SHOOT1 + m_pLayer->GetRandomInt( 0x9E3779B1u * (uint32_t)( m_iClip + 1 ), 0, 2 ) );
-	SendShootAnim( anim );	// P12i: also moves the reload block to the end of this animation
+	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P12i: also moves the reload block to the end of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -140,10 +134,10 @@ void CAK47WeaponContext::PrimaryAttack()
 	params.fparam2 = vecDir.y;
 	params.iparam1 = anim;
 	params.iparam2 = 0;
-	params.bparam1 = 0;
+	params.bparam1 = ( m_iClip == 0 ) ? 1 : 0;
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + AK47_IDLE_AFTER_SHOT;	// [RGD] wpn_ak47.cpp:154
+	// P15u: the idle ( idle / idle_empty ) is due when the shot animation ends (SendNamedShootAnim); CS waited 1.9 s [RGD] wpn_ak47.cpp:154
 	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( AK47_CYCLE_TIME );
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
 
@@ -155,29 +149,32 @@ void CAK47WeaponContext::PrimaryAttack()
 	m_pLayer->SetPlayerPunchangle( punch );
 }
 
-float CAK47WeaponContext::FallbackShootAnimLength( int iAnim ) const
+float CAK47WeaponContext::FallbackAnimLength( tf_weapon_anim::Role r ) const
 {
-	if( iAnim >= AK47_SHOOT1 && iAnim <= AK47_SHOOT3 )
+	using tf_weapon_anim::Role;
+	switch( r )
+	{
+	case Role::Draw: case Role::DrawInitial: case Role::DrawEmpty:
+		return AK47_DEPLOY_DELAY;
+	case Role::Shoot:
 		return AK47_SHOOT_ANIM_TIME;
-	return 0.0f;
+	case Role::ShootEmpty:
+		return AK47_SHOOT_EMPTY_ANIM_TIME;
+	case Role::Reload: case Role::ReloadEmpty:
+		return AK47_RELOAD_TIME;
+	default:
+		return 0.0f;	// idle: none; holster: an unreadable model switches at once
+	}
 }
 
 void CAK47WeaponContext::Reload()
 {
-	// With the chamber (P11f) a non-empty magazine fills to 30 + 1, an empty one to 30. The model's reload (2.432 s) is shorter than the CS 2.45 s: the weapon idles for the rest
-	DefaultReload( AK47_MAX_CLIP, AK47_RELOAD, AK47_RELOAD_TIME );
+	// With the chamber (P11f) a non-empty magazine fills to 30 + 1, an empty one to 30; P15u: reload / reload_empty, the time is the animation's length
+	DefaultReload( AK47_MAX_CLIP, tf_weapon_anim::kFromSet, AK47_RELOAD_TIME );
 }
 
 void CAK47WeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
-
-	if( HoldsLastShotPose())	// P14i: harmless here (no last-shot sequence); the rule stays in every weapon
-		return;
-
-	if( m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting()))
-		return;
-
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + AK47_IDLE_TIME;
-	SendWeaponAnim( AK47_IDLE1 );
+	NamedWeaponIdle();	// P15u: idle, or idle_empty while empty
 }

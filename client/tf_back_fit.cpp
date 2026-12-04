@@ -252,6 +252,22 @@ inline Vector Norm3( const Vector &a ) { const float l = sqrtf( Dot3( a, a )); r
 inline Vector Ortho3( const Vector &v, const Vector &axisUnit ) { return Norm3( v - axisUnit * Dot3( v, axisUnit )); }
 }
 
+void SpeckBones( const Vector *verts, const byte *vinfo, int numverts, bool speck[MAXSTUDIOBONES] )
+{
+	Vector mn[MAXSTUDIOBONES], mx[MAXSTUDIOBONES];
+	bool used[MAXSTUDIOBONES];
+	for( int b = 0; b < MAXSTUDIOBONES; b++ ) { used[b] = false; speck[b] = false; }
+	for( int v = 0; verts && vinfo && v < numverts; v++ )
+	{
+		const int b = vinfo[v];
+		if( b >= MAXSTUDIOBONES ) continue;
+		if( !used[b] ) { used[b] = true; mn[b] = mx[b] = verts[v]; continue; }
+		for( int k = 0; k < 3; k++ ) { if( verts[v][k] < mn[b][k] ) mn[b][k] = verts[v][k]; if( verts[v][k] > mx[b][k] ) mx[b][k] = verts[v][k]; }
+	}
+	for( int b = 0; b < MAXSTUDIOBONES; b++ )
+		speck[b] = used[b] && ( mx[b] - mn[b] ).Length() < kSpeckSize;
+}
+
 int SkinFrame( const studiohdr_t *hdr, const matrix3x4 bones[], const Frame &f, float *out3, int maxOut, int onlyBodypart, int *outBone )
 {
 	if( !hdr || !bones || !out3 || hdr->numbodyparts <= 0 )
@@ -265,8 +281,12 @@ int SkinFrame( const studiohdr_t *hdr, const matrix3x4 bones[], const Frame &f, 
 		const mstudiomodel_t *sub = (const mstudiomodel_t *)( (const byte *)hdr + bp[b].modelindex );
 		const byte *vinfo = (const byte *)hdr + sub->vertinfoindex;
 		const Vector *verts = (const Vector *)( (const byte *)hdr + sub->vertindex );
+		bool speck[MAXSTUDIOBONES];
+		SpeckBones( verts, vinfo, sub->numverts, speck );
 		for( int v = 0; v < sub->numverts && n < maxOut; v++ )
 		{
+			if( vinfo[v] < MAXSTUDIOBONES && speck[vinfo[v]] )
+				continue;	// P15u: a bone-anchor speck (invisible), not part of the gun's shape
 			const Vector w = bones[vinfo[v]].VectorTransform( verts[v] ) - f.o;
 			out3[n * 3 + 0] = Dot3( w, f.x );
 			out3[n * 3 + 1] = Dot3( w, f.y );

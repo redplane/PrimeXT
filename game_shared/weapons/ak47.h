@@ -1,5 +1,5 @@
 /*
-ak47.h - Tactical Force P14v: the AK-47 weapon context (CS 1.6 AK-47 handling; Semi and Full-Auto)
+ak47.h - Tactical Force P14v: the AK-47 weapon context (CS 1.6 AK-47 handling; Semi and Full-Auto; P15u: the named 11-animation set, code ak-47)
 Primary slot (key 1, position 10), 30 round magazine of 7.62x39mm (a tf_ammo type) plus a chambered round (a tactical reload gives 30 + 1), no secondary fire,
 Semi and Full-Auto (T, P15j), born in Full-Auto. Not suppressed: bright flash, tracer. It is also the weapon of the armoury's CS item 4 (AK-47).
 Values: [RGD] ReGameDLL_CS 1f16a7f25c14225931f8df1abc51f68d18ded839 wpn_ak47.cpp / weapons.h / weapontype.h / weapons.cpp
@@ -21,7 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <memory>
 
 #define WEAPON_AK47		28	// lowest free id in [16, 32) after the Glock 17 (27); with the MAC-10 (29) the 5-bit m_iId is full (31 is HL's WEAPON_SUIT)
-#define AK47_CODE		"ak47"
+#define AK47_CODE		"ak-47"	// P15u (human, 2026-12-04): the asset code, models/weapons/ak-47/{v,p}_ak-47.mdl (was "ak47"); the class stays weapon_ak47, the fire event stays "ak47"
 #define AK47_P_MODEL		TF_WEAPON_MODEL( AK47_CODE, "p" )	// the one source of the p_ model (Precache, Spawn, Deploy, PlayerWeaponModel, registry, ground)
 #define AK47_HOLD_EXT	"ak47"	// P14w: the third-person hold extension, the one source of this weapon's Deploy and its tf_weapon_registry row
 #define AK47_CLASSNAME		weapon_ak47
@@ -32,14 +32,12 @@ the Free Software Foundation, either version 3 of the License, or
 #define AK47_WEIGHT		25	// [RGD] weapontype.h:244
 #define AK47_WEIGHT_KG		4.3f	// P14c method: AK-47 3.47 kg + a loaded 30-round steel magazine about 0.8 kg (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define AK47_CYCLE_TIME		0.0955f	// [RGD] wpn_ak47.cpp:77-85
-#define AK47_RELOAD_TIME	2.45f	// [RGD] weapons.h:704 (the model's reload sequence is 2.432 s)
-#define AK47_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp:1509 (CS DefaultDeploy)
+#define AK47_RELOAD_TIME	2.45f	// [RGD] weapons.h:704 (P15u: the fallback; the named set reads reload / reload_empty from the model)
+#define AK47_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp:1509 (CS DefaultDeploy; P15u: the fallback, the named set reads the draw length from the model)
 #define AK47_DRY_DELAY		0.2f	// [RGD] wpn_ak47.cpp:107
 #define AK47_DAMAGE		36	// [RGD] weapons.h:702
 #define AK47_RANGE_MODIFIER	0.98f	// [RGD] weapons.h:703
 #define AK47_DISTANCE		8192.0f	// [RGD] wpn_ak47.cpp:132 (penetration 2 is not modelled)
-#define AK47_IDLE_AFTER_SHOT	1.9f	// [RGD] wpn_ak47.cpp:154
-#define AK47_IDLE_TIME		20.0f	// [RGD] wpn_ak47.cpp:193
 #define AK47_CHAMBER		true	// [human] Q5: a reload with a round loaded gives 30 + 1, from empty 30 (P11f flag)
 #define AK47_EJECTS_SHELLS	true
 #define AK47_TRACER		true
@@ -47,20 +45,20 @@ the Free Software Foundation, either version 3 of the License, or
 #define AK47_MIN_ACCURACY	70.0f	// [human] Q8: the default
 #define AK47_ACCURACY_DROP	2.0f	// [human] Q8: 2 percentage points per shot (the default is 1)
 #define AK47_ACCURACY_STABLE_TIME	1.5f	// [human] Q8: the default (1.2 s crouched)
-#define AK47_SHOOT_ANIM_TIME	tf_shoot_anim::FrameLength( 17, 20.0f )	// shoot1-3: 17 frames at 20 fps = 0.8 s; used only when the model cannot be read
+// P15u: used only when the model cannot be read (the named set reads every length from the v_ model): shoot and shoot_empty are 16 frames at 30 fps on the human's model
+#define AK47_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 16, 30.0f )	// shoot
+#define AK47_SHOOT_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 16, 30.0f )	// shoot_empty
 static_assert( tf_trigger::IsValidDef( AK47_TRIGGER_MODES ), "P15j: the AK-47 mode table is valid" );
 
-// Sequence order of the v_ model (= [RGD] weapons.h:711-719 ak47_e: idle1, reload, draw, shoot1-3)
-enum ak47_e
-{
-	AK47_IDLE1 = 0,
-	AK47_RELOAD,
-	AK47_DRAW,
-	AK47_SHOOT1,
-	AK47_SHOOT2,
-	AK47_SHOOT3
-};
-#define AK47_LAST_SHOT_ANIM	-1	// P14i: the model has no last-shot sequence, the last round plays shoot1-3
+// P15u: the AK-47 runs on the named 11-animation set (tf_weapon_anim.h): idle, idle_empty, draw, draw_initial, draw_empty, shoot, shoot_empty,
+// reload, reload_empty, holster, holster_empty, found by name in the human's right-handed v_ model. The index enum of the old CS model (idle1, reload, draw, shoot1-3) is gone.
+// The model plays weapons/ak47_boltpull, ak47_clipout and ak47_clipin from baked paths.
+#define AK47_NAMED_ANIMS	true
+#define AK47_LAST_SHOT_ANIM	-1	// P14i: the named set owns the last shot (shoot_empty); -1 = the registry names no index
+// P11h / P15u: the shell leaves the ejection port at this offset from the eye (up, forward, right; world units along the view axes), the SG 552 values on the right-handed model
+#define AK47_SHELL_UP		-8.0f
+#define AK47_SHELL_FORWARD	10.0f
+#define AK47_SHELL_RIGHT	6.0f
 
 namespace ak47
 {
@@ -87,7 +85,7 @@ public:
 	void SecondaryAttack() override {}	// none
 	void Reload() override;
 	void WeaponIdle() override;
-	float FallbackShootAnimLength( int iAnim ) const override;
+	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// P15u: used when the model cannot be read
 	const char *EmptySound() const override;
 	float WeightKg() const override { return AK47_WEIGHT_KG; }	// the speed penalty comes from the weight
 	void WriteNetExtra( WeaponNetExtra &out ) const override { out.iuser3 = m_iKickDirection; }

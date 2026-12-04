@@ -572,7 +572,7 @@ void TestUpperBlendMask( void )
 }
 
 // the two-point sling on the real model
-const char *const kPrimaryCodes[] = { "mp7", "awp", "m3", "famas-g2", "aug-a2", "ar-10", "p90", "dragunov", "ak47", "mac10", "xm1014" };
+const char *const kPrimaryCodes[] = { "mp7", "awp", "m3", "famas-g2", "aug-a2", "ar-10", "p90", "dragunov", "ak-47", "mac10", "xm1014" };	// P15u: the AK-47 code is ak-47
 
 int SeqByActivity( const studiohdr_t *hdr, int act )
 {
@@ -743,6 +743,24 @@ static void BackPenetrationFor( model_t *pm, const char *label, bool strictIdle 
 }
 
 // P13j + P15c: the local player's model, and the other of the two player models (sas.mdl or terror.mdl) loaded by name
+// P15u: SpeckBones marks a bone whose vertices all lie within kSpeckSize (a bone-anchor triangle), never a real part, never an unused bone
+void TestSpeckBones( void )
+{
+	const Vector verts[] = { Vector( 0, 0, 0 ), Vector( 0.001f, 0, 0 ), Vector( 0, 0.001f, 0 ),	// bone 1: a 0.001 u anchor triangle
+		Vector( -50, 0, 55 ), Vector( -20, 2, 57 ), Vector( -30, -3, 54 ),	// bone 2: the gun
+		Vector( -40, 0, 55 ), Vector( -40, 0, 55.04f ) };	// bone 3: two vertices 0.04 u apart, still a speck
+	const byte vinfo[] = { 1, 1, 1, 2, 2, 2, 3, 3 };
+	bool speck[MAXSTUDIOBONES];
+	tf_back_fit::SpeckBones( verts, vinfo, 8, speck );
+	Check( speck[1] && !speck[2] && speck[3] && !speck[0] && !speck[4], "P15u SpeckBones: an anchor triangle bone and a 0.04 u bone are specks; the gun bone and unused bones are not" );
+	const Vector big[] = { Vector( 0, 0, 0 ), Vector( 0.06f, 0, 0 ) };
+	const byte one[] = { 5, 5 };
+	tf_back_fit::SpeckBones( big, one, 2, speck );
+	Check( !speck[5], "P15u SpeckBones: a bone spanning 0.06 u (above kSpeckSize 0.05) is a real part" );
+	tf_back_fit::SpeckBones( nullptr, nullptr, 0, speck );
+	Check( !speck[1] && !speck[5], "P15u SpeckBones: no vertices -> no specks" );
+}
+
 void TestBackPenetration( void )
 {
 	int len = 0;
@@ -1034,6 +1052,7 @@ void PlayerAnimSelfTest_f( void )
 	TestGaitMask();
 	TestUpperBlendMask();
 	TestAlertVerbatim();
+	TestSpeckBones();
 	TestBackPenetration();
 	TestVirtualBombAnchor();	// P15c
 	gEngfuncs.Con_Printf( "tf_player_anim_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );

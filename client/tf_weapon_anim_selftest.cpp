@@ -440,16 +440,17 @@ void TestNonMigratedUnchanged( void )
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 ));
+		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 ));
 	}
-	Check( onlyMigrated, "P15p / P15q registry: the HK USP, the Glock 17 and the SG 552 run on the named set; the other weapons keep their index lists" );
+	Check( onlyMigrated, "P15p / P15q / P15u registry: the HK USP, the Glock 17, the SG 552 and the AK-47 run on the named set; the other weapons keep their index lists" );
 
 	State st = State();
 	CColtPythonWeaponContext colt( std::make_unique<CClientWeaponLayerImpl>( st ));
 	CMac10WeaponContext mac( std::make_unique<CClientWeaponLayerImpl>( st ));
 	CAK47WeaponContext ak( std::make_unique<CClientWeaponLayerImpl>( st ));
-	Check( !colt.UsesNamedAnims() && colt.HolsterLength() == 0.0f && !mac.UsesNamedAnims() && mac.HolsterLength() == 0.0f && !ak.UsesNamedAnims() && ak.HolsterLength() == 0.0f
-		&& !colt.StartHolster(), "P15p non-migrated weapons (Colt, MAC-10, AK-47): no named set, no holster wait, StartHolster refuses (instant switch as today)" );
+	Check( !colt.UsesNamedAnims() && colt.HolsterLength() == 0.0f && !mac.UsesNamedAnims() && mac.HolsterLength() == 0.0f
+		&& !colt.StartHolster(), "P15p non-migrated weapons (Colt, MAC-10): no named set, no holster wait, StartHolster refuses (instant switch as today)" );
+	Check( ak.UsesNamedAnims(), "P15u: the AK-47 context runs on the named set" );
 }
 
 // ---- the real client prediction through a holster switch
@@ -591,9 +592,9 @@ void TestPoseSequence( void )
 	const studiohdr_t *usp = LoadHeader( "models/weapons/hk-usp/p_hk-usp.mdl" );
 	if( !usp ) gEngfuncs.Con_Printf( "SKIP TestPoseSequence: USP p_ model not installed\n" );
 	else Check( PoseSequence( usp, false ) == 0 && PoseSequence( usp, true ) == 1, "P15p pose: installed USP p_ model -> idle 0, idle_empty 1" );
-	const studiohdr_t *ak = LoadHeader( "models/weapons/ak47/p_ak47.mdl" );
+	const studiohdr_t *ak = LoadHeader( AK47_P_MODEL );
 	if( !ak ) gEngfuncs.Con_Printf( "SKIP TestPoseSequence: AK-47 p_ model not installed\n" );
-	else Check( PoseSequence( ak, false ) == 0 && PoseSequence( ak, true ) == 0, "P15p pose: installed AK-47 p_ model (not migrated) -> 0 in both states" );
+	else Check( PoseSequence( ak, false ) == 0 && PoseSequence( ak, true ) == 1, "P15u pose: installed AK-47 p_ model (the human's, named set) -> idle 0, idle_empty 1" );
 
 	Check( PackPoseBits( false, false ) == 0 && PackPoseBits( true, false ) == kHandEmpty && PackPoseBits( false, true ) == kBackEmpty && PackPoseBits( true, true ) == 3, "P15p pose: PackPoseBits 4 combinations" );
 	bool ok = true;
