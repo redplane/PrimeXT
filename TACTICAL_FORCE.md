@@ -1423,6 +1423,14 @@ A dead body (a player, a bot, an NPC corpse) that comes to rest on a support too
 - **Fallback lengths** (only when the model cannot be read): shoot / shoot_empty 68 frames at 35 fps (1.9143 s), draw / draw_empty 32 at 30, draw_initial 71 at 30, reload `AWP_RELOAD_TIME` 2.9 s (the model: 143 frames at 48 fps, 2.9583 s).
 - **Import:** `call :skin awp` copies `build_awp_awp.mdl`; the skins folder has no `p_awp.mdl` yet, so the CSO2 p_ model stays (a SKIP line).
 
+## AR-10 on the named set (P15ab, tf-base-151)
+
+- **Human (2026-12-05):** "New model of ar-10 has been built: D:\big-projects\tactical-force\skins\build_ar-10. Bring those models to the game." The sounds stay those of the "AR-10 Ultra Pack" download.
+- **AR-10:** `AR10_NAMED_ANIMS` in the registry row; `kFromSet` deploy and reload, `SendNamedShootAnim` (the last round plays `shoot_empty`), `NamedWeaponIdle`, `FallbackAnimLength`. The old Ultra Pack index enum (idle, shoot1-2, reload, draw), the 60 s idle timer, the 1.8 s idle after a shot and the CS deploy wait (`AR10_DEPLOY_DELAY` 0.75 s) are gone: the wait after a draw is the draw animation (draw / draw_empty 1.3939 s, draw_initial 2.1111 s with the charging handle), the reload takes the model's reload (2.4722 s) or reload_empty (3.8889 s, the charging handle). The 0.25 s cycle, the scope, the kick and the sustained accuracy are unchanged. `AR10_RELOAD_TIME` 3.35 s stays for the NPC and the third-person reload.
+- **Fallback lengths** (only when the model cannot be read): shoot / shoot_empty 32 frames at 35 fps, draw / draw_empty 47 at 33, draw_initial 77 at 36, reload 90 at 36, reload_empty 141 at 36.
+- **Sounds:** the model plays `weapons/sbr_clipout`, `sbr_clipin`, `sbr_boltpull` (installed by the AR-10 block) and `sbr_forearm` (the draw; not in the download, so the draw is silent).
+- **Import:** `call :skin ar-10` copies `build_ar-10\{v,p}_ar-10.mdl` over the Ultra Pack models.
+
 ## AUG A1 replaces the AUG A2 (P15w, tf-base-143)
 
 - **Human (2026-12-04):** "I just updated aug a1 model in D:\big-projects\tactical-force\skins\build_aug. For now, in this game, we have aug-a2. Remove it, change the weapon class to weapon_auga1 and the model folder name must be aug-a1. Remove aug-a2 resources and use aug-a1." The sounds come from the "twinke_masta_aug_on_drzoidburg_anima" download.

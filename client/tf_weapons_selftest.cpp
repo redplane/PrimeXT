@@ -959,11 +959,12 @@ static void TestAugA1( void )
 static void TestAR10( void )
 {
 	Check( WEAPON_AR10 == 20 && AR10_MAX_CLIP == 30 && AR10_DEFAULT_GIVE == 30 && AR10_DEFAULT_CARRY == 90 && AR10_WEIGHT == 20, "AR-10 constants: id 20, clip 30, give 30, carry 90, weight 20" );
-	Check( Near( AR10_CYCLE_TIME, 0.25f ) && AR10_ZOOM_FOV == 40 && Near( AR10_RELOAD_TIME, 3.35f ) && Near( AR10_DEPLOY_DELAY, 0.75f ) && Near( AR10_DRY_DELAY, 0.2f )
+	Check( Near( AR10_CYCLE_TIME, 0.25f ) && AR10_ZOOM_FOV == 40 && Near( AR10_RELOAD_TIME, 3.35f ) && Near( AR10_DRY_DELAY, 0.2f )
 		&& Near( AR10_WEIGHT_KG, 4.5f ) && AR10_CHAMBER && AR10_EJECTS_SHELLS && Near( AR10_DISTANCE, 8192.0f ),
-		"AR-10 constants: cycle 0.25, FOV 40, reload 3.35, deploy 0.75, dry 0.2, penalties 40 / 100, chamber (30 + 1), ejects shells" );
+		"AR-10 constants: cycle 0.25, FOV 40, reload 3.35 (fallback), dry 0.2, penalties 40 / 100, chamber (30 + 1), ejects shells" );
 	Check( Near( tf_speed::kBaseMaxSpeed - ar10::SpeedPenaltyFor( false ), 104.514f, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - ar10::SpeedPenaltyFor( true ), 73.048f, 0.01f ), "AR-10 SpeedPenaltyFor: 104.5 u/s unzoomed, 73.0 u/s zoomed (4.5 kg, real speeds)" );
-	Check( AR10_IDLE == 0 && AR10_SHOOT1 == 1 && AR10_SHOOT2 == 2 && AR10_RELOAD == 3 && AR10_DRAW == 4, "AR-10 sequence enum: idle 0, shoot1-2 1-2, reload 3, draw 4 (the model order)" );
+	Check( AR10_NAMED_ANIMS && AR10_LAST_SHOT_ANIM == -1 && tf_weapon_registry::FindByCode( AR10_CODE ) && tf_weapon_registry::FindByCode( AR10_CODE )->namedAnims,
+		"AR-10: the named 11-animation set (P15ab, no index enum), the registry row says so" );
 	Check( Near( AR10_SHOOT_ANIM_TIME, 31.0f / 35.0f ), "AR-10 fallback shoot animation 0.886 s (32 frames at 35 fps: ( 32 - 1 ) / 35)" );
 	Check( !strcmp( TF_WEAPON_MODEL( AR10_CODE, "v" ), "models/weapons/ar-10/v_ar-10.mdl" ) && !strcmp( TF_WEAPON_MODEL( AR10_CODE, "p" ), "models/weapons/ar-10/p_ar-10.mdl" )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( AR10_CODE ), "weapons/ar-10/ar-10.wav" )
@@ -1444,7 +1445,7 @@ static void TestWeaponDataParse( void )
 	Check( Parse( buf, strlen( buf ), "weapon_mp7", d ).ok && Parse( valid, 20, "weapon_mp7", d ).ok == false, "P13l Parse: the range limits are inclusive for angles, exclusive for origins; a cut buffer is an error, not a crash" );
 }
 
-// the tf-base-61 rows: the values must not change when they moved from code to data (P15w: the AUG row is the refit for the new AUG A1 model)
+// the tf-base-61 rows: the values must not change when they moved from code to data (P15w / P15ab: the AUG and AR-10 rows are refits for the human's new p_ models)
 static void TestWeaponDataFiles( void )
 {
 	struct Row { const char *cls; int id; float o[3]; float a[3]; };
@@ -1453,7 +1454,7 @@ static void TestWeaponDataFiles( void )
 		{ "weapon_m3", WEAPON_M3, { -18.7f, -42.8f, -50.8f }, { 36.4f, 13.6f, -65.7f } },
 		{ "weapon_famasg2", WEAPON_FAMASG2, { 14.4f, -44.8f, -50.8f }, { 15.8f, 30.4f, -73.8f } },
 		{ "weapon_auga1", WEAPON_AUGA1, { -32.5f, -29.2f, -54.4f }, { 48.3f, 43.8f, -25.4f } },	// P15w: refitted for the human's AUG A1 p_ model (tf_dev_backweapon_fit, screenshots)
-		{ "weapon_ar10", WEAPON_AR10, { 20.4f, -40.0f, -58.3f }, { 11.0f, 38.6f, -71.4f } },
+		{ "weapon_ar10", WEAPON_AR10, { 4.7f, -48.9f, -55.9f }, { 14.3f, 17.3f, -77.6f } },	// P15ab: refitted for the human's AR-10 p_ model (tf_dev_backweapon_fit, then 3 u lower for the crouch poses; screenshots)
 		{ "weapon_mp7", WEAPON_MP7, { 50.1f, 11.6f, -34.2f }, { -77.8f, -76.4f, 81.0f } },
 		{ "weapon_p90", WEAPON_P90, { 29.2f, -51.1f, 26.0f }, { -14.3f, -164.4f, 88.8f } },
 		{ "weapon_dragunov", WEAPON_DRAGUNOV, { -14.5f, -43.6f, -59.1f }, { 28.2f, 12.9f, -69.2f } },
