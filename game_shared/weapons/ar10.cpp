@@ -62,13 +62,12 @@ const char *CAR10WeaponContext::EmptySound() const
 bool CAR10WeaponContext::Deploy()
 {
 	// the CS SG550 uses the "rifle" player animation set, which HL's player.mdl lacks: "bow" is the AWP's set
-	if( !DefaultDeploy( TF_WEAPON_MODEL( AR10_CODE, "v" ), AR10_P_MODEL, AR10_DRAW, AR10_HOLD_EXT ))
+	// P15ab: the draw animation is picked from the named set (draw_initial the first time, draw_empty when empty, else draw) and the wait before the
+	// weapon can fire or scope is its length (the CS +0.75 s of [RGD] weapons.cpp DefaultDeploy is gone)
+	if( !DefaultDeploy( TF_WEAPON_MODEL( AR10_CODE, "v" ), AR10_P_MODEL, tf_weapon_anim::kFromSet, AR10_HOLD_EXT ))
 		return false;
 
 	ScopedDeploy();	// Holster left the FOV at 0: nothing to resume
-	// CS DefaultDeploy: next attack +0.75 s, idle +1.5 s. [RGD] weapons.cpp DefaultDeploy
-	m_pLayer->SetPlayerNextAttackTime( m_pLayer->GetWeaponTimeBase( UsePredicting()) + AR10_DEPLOY_DELAY );
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 1.5f;
 	return true;
 }
 
@@ -102,8 +101,8 @@ void CAR10WeaponContext::PrimaryAttack()
 #endif
 
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	const int anim = tf_shoot_anim::ChooseShootAnim( PlaysLastShotAnim(), LastShotAnim(), AR10_SHOOT1 + m_pLayer->GetRandomInt( seed, 0, 1 ) );	// [CSC] event_sg550.cpp: shoot1-2 at random
-	SendShootAnim( anim );	// P12i: also moves the reload block to the end of this animation
+	// P15ab: one shoot animation; the round that empties the magazine plays shoot_empty (found by name)
+	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P12i: also moves the reload block to the end of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -130,12 +129,12 @@ void CAR10WeaponContext::PrimaryAttack()
 	params.fparam2 = vecDir.y;
 	params.iparam1 = anim;
 	params.iparam2 = 0;
-	params.bparam1 = 0;
+	params.bparam1 = ( m_iClip == 0 ) ? 1 : 0;
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
 	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( AR10_CYCLE_TIME );	// [RGD] wpn_sg550.cpp:100-112
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + AR10_IDLE_AFTER_SHOT;
+	// P15ab: the idle ( idle / idle_empty ) is due when the shot animation ends (SendNamedShootAnim); CS waited 1.8 s [RGD] wpn_sg550.cpp:189
 
 	// CS retail kick ([RGD] wpn_sg550.cpp:196-199), drawn from the shot's seed (equal on both sides). The punch is read and set (the FAMAS pattern)
 	Vector punch = m_pLayer->GetPlayerPunchangle();
@@ -146,11 +145,26 @@ void CAR10WeaponContext::PrimaryAttack()
 	m_pLayer->SetPlayerPunchangle( punch );
 }
 
-float CAR10WeaponContext::FallbackShootAnimLength( int iAnim ) const
+float CAR10WeaponContext::FallbackAnimLength( tf_weapon_anim::Role r ) const
 {
-	if( iAnim >= AR10_SHOOT1 && iAnim <= AR10_SHOOT2 )
+	using tf_weapon_anim::Role;
+	switch( r )
+	{
+	case Role::Draw: case Role::DrawEmpty:
+		return AR10_DRAW_ANIM_TIME;
+	case Role::DrawInitial:
+		return AR10_DRAW_INITIAL_ANIM_TIME;
+	case Role::Shoot:
 		return AR10_SHOOT_ANIM_TIME;
-	return 0.0f;
+	case Role::ShootEmpty:
+		return AR10_SHOOT_EMPTY_ANIM_TIME;
+	case Role::Reload:
+		return AR10_RELOAD_ANIM_TIME;
+	case Role::ReloadEmpty:
+		return AR10_RELOAD_EMPTY_ANIM_TIME;
+	default:
+		return 0.0f;	// idle: none; holster: an unreadable model switches at once
+	}
 }
 
 void CAR10WeaponContext::Reload()
@@ -161,20 +175,11 @@ void CAR10WeaponContext::Reload()
 
 	ScopedReload();	// the reload drops the zoom, [RGD] wpn_sg550.cpp:202-218
 	// with the chamber (P11f) a non-empty magazine fills to 30 + 1, an empty one to 30
-	DefaultReload( AR10_MAX_CLIP, AR10_RELOAD, AR10_RELOAD_TIME );
+	DefaultReload( AR10_MAX_CLIP, tf_weapon_anim::kFromSet, AR10_RELOAD_TIME );	// P15ab: reload / reload_empty, the time is the animation's length
 }
 
 void CAR10WeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
-
-	if( HoldsLastShotPose())	// P14i: the last-shot pose stays until reload or switch
-		return;
-
-	if( m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting()))
-		return;
-
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + AR10_IDLE_TIME;	// [RGD] wpn_sg550.cpp:233
-	if( m_iClip != 0 )
-		SendWeaponAnim( AR10_IDLE );
+	NamedWeaponIdle();	// P15ab: idle, or idle_empty while empty
 }

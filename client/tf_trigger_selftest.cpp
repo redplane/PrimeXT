@@ -1405,9 +1405,12 @@ void TestAR10Context( void )
 		s.state.buttons = IN_ALT1;
 		s.w->TriggerSwitchFrame();
 		Check( s.w->GetTriggerMode() == kSemi && s.w->m_fSwitchLatched == 1, "AR-10: the T key is refused as single-mode, the mode stays Semi, the latch is set" );
-		Check( Near( s.w->FallbackShootAnimLength( AR10_SHOOT1 ), 31.0 / 35.0 ) && Near( s.w->FallbackShootAnimLength( AR10_SHOOT2 ), 31.0 / 35.0 )
-			&& s.w->FallbackShootAnimLength( AR10_IDLE ) == 0.0f && s.w->FallbackShootAnimLength( AR10_RELOAD ) == 0.0f && s.w->FallbackShootAnimLength( AR10_DRAW ) == 0.0f,
-			"AR-10: FallbackShootAnimLength of shoot1-2 is 0.886 s, the others 0" );
+		using tf_weapon_anim::Role;	// P15ab: the named set
+		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 31.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 31.0 / 35.0 )
+			&& Near( s.w->FallbackAnimLength( Role::Draw ), 46.0 / 33.0 ) && Near( s.w->FallbackAnimLength( Role::DrawEmpty ), 46.0 / 33.0 ) && Near( s.w->FallbackAnimLength( Role::DrawInitial ), 76.0 / 36.0 )
+			&& Near( s.w->FallbackAnimLength( Role::Reload ), 89.0 / 36.0 ) && Near( s.w->FallbackAnimLength( Role::ReloadEmpty ), 140.0 / 36.0 )
+			&& s.w->FallbackAnimLength( Role::Idle ) == 0.0f && s.w->FallbackAnimLength( Role::Holster ) == 0.0f,
+			"P15ab AR-10: named set; FallbackAnimLength shoot / shoot_empty 0.886 s, draw / draw_empty 1.394 s, draw_initial 2.111 s, reload 2.472 s, reload_empty 3.889 s, idle and holster 0" );
 	}
 
 	// Semi: Fire held 2 s gives one round; clicks at the maximum rate are 0.25 s apart
@@ -1573,13 +1576,17 @@ void TestAR10ModelLength( void )
 	gEngfuncs.CL_LoadModel( path, &idx );
 	bool ok = idx > 0;
 	float len = -1.0f;
-	for( int s = AR10_SHOOT1; ok && s <= AR10_SHOOT2; s++ )
+	for( const char *label : { "shoot", "shoot_empty" })	// P15ab: the human's model on the named set, found by name
 	{
+		const int s = ok ? tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( idx ), label ) : -1;
+		ok = ok && s >= 0;
+		if( !ok )
+			break;
 		len = TF_ClientSequenceLength( idx, s );
 		ok = len >= 0.0f && fabs( len - AR10_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep;
 	}
 	char name[160];
-	sprintf_s( name, sizeof( name ), "installed model: AR-10 shoot1-2 length %.4f s is within 1 ms of the fallback constant %.4f%s", len, (float)AR10_SHOOT_ANIM_TIME,
+	sprintf_s( name, sizeof( name ), "installed model: AR-10 shoot / shoot_empty length %.4f s is within 1 ms of the fallback constant %.4f%s", len, (float)AR10_SHOOT_ANIM_TIME,
 		idx > 0 ? "" : " (dev assets missing, run scripts\\import-dev-assets.bat)" );
 	Check( ok, name );
 }
@@ -2858,9 +2865,8 @@ void TestMac10ModelLength( void )
 
 void TestLastShotContext( void )
 {
-	// P15p: the USP runs on the named set (idle_empty after shoot_empty, not a held frame): TestNamedUspSim covers it; P15q: the Glock too; the Colt keeps these checks
+	// P15p: the USP runs on the named set (idle_empty after shoot_empty, not a held frame): TestNamedUspSim covers it; P15q: the Glock too; P15ab: the AR-10 (shoot_empty by name, TestAR10ModelLength); the Colt keeps these checks
 	LastShotPistolChecks<CColtPythonWeaponContext>( WEAPON_COLTPYTHON, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_IDLE1, COLTPYTHON_SHOOT1, COLTPYTHON_SHOOT2, "Colt Python" );
-	LastShotNoSequenceChecks<CAR10WeaponContext>( WEAPON_AR10, AR10_SHOOT1, AR10_SHOOT2, AR10_IDLE, "AR-10" );
 	LastShotNoSequenceChecks<CMP7WeaponContext>( WEAPON_MP7, MP7_SHOOT1, MP7_SHOOT3, MP7_IDLE, "MP7" );
 	LastShotNoSequenceChecks<CP90WeaponContext>( WEAPON_P90, P90_SHOOT1, P90_SHOOT3, P90_IDLE, "P90" );
 	// the MP7 has no last-shot sequence: its idle still runs after the empty round (full-auto weapons idle at clip 0 as before)
