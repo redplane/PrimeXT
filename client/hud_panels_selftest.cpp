@@ -867,29 +867,30 @@ static void TestTdmLayout( void )
 	Check( fields, "tdm: the label and the 3 digit cells fit inside each score frame, label left of the digits" );
 }
 
-// P15y (human 2026-12-04): the score frames of the team deathmatch and the free-for-all at the top centre, without the clock between them; the round clock stays at the bottom
+// P15y (human 2026-12-04): the score display of the team deathmatch and the free-for-all at the top centre as three frames (left score, middle kill / frag limit, right score);
+// the round clock stays at the bottom
 static void TestScoreHudTop( void )
 {
 	static const int res[8][2] = { { 640, 480 }, { 800, 600 }, { 1024, 768 }, { 1280, 1024 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 } };
-	bool topRow = true, sameSize = true, side = true, mirror = true, inside = true, label = true, radar = true, notices = true, clockFree = true;
+	bool topRow = true, sameSize = true, side = true, centred = true, mirror = true, inside = true, radar = true, notices = true, clockFree = true, fits = true;
 	for( int i = 0; i < 8; i++ )
 	{
 		const int W = res[i][0], H = res[i][1];
 		const Metrics m = MAt( W, H );
 		const ClockLayout bot = LayoutClock( m ), anchor = ScoreAnchor( m );
-		const int lw = TextWidth( "FIRST TO 150", LabelScale( anchor.digitH ));
-		const TdmLayout t = LayoutTdm( m, anchor, lw );
-		topRow = topRow && t.sf.y == Margin( H ) && t.rebel.y == Margin( H );
-		sameSize = sameSize && t.sf.h == bot.box.h && t.rebel.h == bot.box.h && t.sf.w == t.rebel.w && t.sf.w > 0 && anchor.digitH == bot.digitH && anchor.digitW == bot.digitW && anchor.pad == bot.pad;
-		side = side && t.sf.x + t.sf.w <= t.rebel.x && !Overlap( t.sf, t.rebel );
-		const int dl = ( W - ( t.rebel.x + t.rebel.w )) - t.sf.x;	// the space left of the pair against the space right of it
-		mirror = mirror && dl >= -1 && dl <= 1;
+		const TdmLayout t = LayoutTdm( m, anchor, 0 );
+		const Rect &mid = anchor.box;
+		topRow = topRow && mid.y == Margin( H ) && t.sf.y == Margin( H ) && t.rebel.y == Margin( H );
+		sameSize = sameSize && mid.h == bot.box.h && t.sf.h == bot.box.h && t.rebel.h == bot.box.h && t.sf.w == t.rebel.w && t.sf.w > 0 && anchor.digitH == bot.digitH && anchor.digitW == bot.digitW && anchor.pad == bot.pad;
+		fits = fits && mid.w >= kTdmScoreCells * anchor.digitW + 2 * anchor.pad;
+		side = side && t.sf.x + t.sf.w <= mid.x && mid.x + mid.w <= t.rebel.x && !Overlap( t.sf, mid ) && !Overlap( mid, t.rebel ) && !Overlap( t.sf, t.rebel );
+		centred = centred && ( 2 * mid.x + mid.w - W ) >= -2 && ( 2 * mid.x + mid.w - W ) <= 2;
+		const int dl = ( mid.x - ( t.sf.x + t.sf.w )) - ( t.rebel.x - ( mid.x + mid.w ));
+		mirror = mirror && dl >= -1 && dl <= 1 && ( t.sf.x + t.rebel.x + t.rebel.w ) >= W - 2 && ( t.sf.x + t.rebel.x + t.rebel.w ) <= W + 2;
 		const Rect screen = { 0, 0, W, H };
-		inside = inside && In( t.sf, screen ) && In( t.rebel, screen );
-		label = label && t.limitLabel.y >= t.sf.y + t.sf.h && In( t.limitLabel, screen ) && !Overlap( t.limitLabel, t.sf ) && !Overlap( t.limitLabel, t.rebel )
-			&& ( 2 * t.limitLabel.x + t.limitLabel.w - W ) >= -2 && ( 2 * t.limitLabel.x + t.limitLabel.w - W ) <= 2;
-		clockFree = clockFree && !Overlap( t.sf, bot.box ) && !Overlap( t.rebel, bot.box ) && !Overlap( t.limitLabel, bot.box );
-		const Rect hud = ScoreHudBounds( m, lw );
+		inside = inside && In( t.sf, screen ) && In( t.rebel, screen ) && In( mid, screen );
+		clockFree = clockFree && !Overlap( t.sf, bot.box ) && !Overlap( t.rebel, bot.box ) && !Overlap( mid, bot.box );
+		const Rect hud = ScoreHudBounds( m );
 		const MinimapMath::RadarLayout rl = MinimapMath::Layout( MinimapMath::Diameter( 0.0f, H ), MinimapMath::BorderWidth( H ));
 		const int radarRight = (int)ceilf( rl.cx + rl.ringOuter ), radarBottom = (int)ceilf( rl.cy + rl.ringOuter );
 		const bool vertical = hud.y < radarBottom;	// the radar is top left: only a HUD row that starts above its bottom can meet it
@@ -899,12 +900,13 @@ static void TestScoreHudTop( void )
 		const Rect reserve = TopRightReserve( m );
 		notices = notices && ( !Overlap( hud, reserve ) || DeathNoticeTop( m, hud ) >= hud.y + hud.h + Margin( H ));
 	}
-	Check( topRow, "score hud top: both score frames start at y == Margin( H ) (640x480 to 3840x2160)" );
-	Check( sameSize, "score hud top: the frames have the bottom clock's row height and digits, and one size" );
-	Check( side, "score hud top: the two frames sit side by side (no clock between them), without overlap" );
-	Check( mirror, "score hud top: the pair is centred on the screen (within 1 px)" );
-	Check( inside, "score hud top: both frames lie inside the screen" );
-	Check( label, "score hud top: the limit label is centred below the frames, inside the screen, overlapping no frame" );
+	Check( topRow, "score hud top: the three frames start at y == Margin( H ) (640x480 to 3840x2160)" );
+	Check( sameSize, "score hud top: the frames have the bottom clock's row height and digits; the two score frames are one size" );
+	Check( fits, "score hud top: the middle frame holds 3 digit cells and the clock's padding on both sides (the limit up to 150)" );
+	Check( side, "score hud top: left score | limit | right score, side by side without overlap" );
+	Check( centred, "score hud top: the middle frame is centred on the screen (within 1 px)" );
+	Check( mirror, "score hud top: the two score frames are mirror images about the middle frame (within 1 px)" );
+	Check( inside, "score hud top: all three frames lie inside the screen" );
 	Check( clockFree, "score hud top: nothing of the score display meets the bottom clock frame" );
 	Check( radar, "score hud top: the score display clears the default radar square by at least Margin( H )" );
 	Check( notices, "score hud top: the death notices clear it (32, or below it by Margin( H ) when it meets the reserved corner)" );

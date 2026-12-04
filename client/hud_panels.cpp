@@ -379,18 +379,16 @@ static Rect UnionOf( const Rect &a, const Rect &b )
 ClockLayout ScoreAnchor( const Metrics &m )
 {
 	ClockLayout L = LayoutClock( m );	// the sizes of the bottom clock
-	L.box = Rect{ m.screenW / 2, Margin( m.screenH ), 0, L.box.h };
+	const int w = 2 * L.pad + kTdmScoreCells * L.digitW;	// the middle frame: the kill limit, 3 digit cells
+	L.box = Rect{ ( m.screenW - w ) / 2, Margin( m.screenH ), w, L.box.h };
 	return L;
 }
 
-Rect ScoreHudBounds( const Metrics &m, int limitLabelW )
+Rect ScoreHudBounds( const Metrics &m )
 {
 	const ClockLayout a = ScoreAnchor( m );
-	const TdmLayout t = LayoutTdm( m, a, limitLabelW );
-	Rect r = UnionOf( t.sf, t.rebel );
-	if( limitLabelW > 0 )
-		r = UnionOf( r, t.limitLabel );
-	return r;
+	const TdmLayout t = LayoutTdm( m, a, 0 );
+	return UnionOf( UnionOf( t.sf, a.box ), t.rebel );
 }
 
 Rect TopRightReserve( const Metrics &m )
