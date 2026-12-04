@@ -1,6 +1,6 @@
 /*
 awp.h - Tactical Force P11o: the AWP weapon context (CS 1.6 AWP handling, one-level scope, .338 Lapua Magnum)
-Primary slot (key 1), bolt action (one shot per press, 1.45 s cycle), 10 rounds, no chambered round (P11f flag false),
+Primary slot (key 1), bolt action (one shot per press, 1.45 s cycle), 10 rounds plus a chambered round (a tactical reload gives 10 + 1, from empty 10; P11f flag true, P15v),
 one big rifle shell 0.55 s after the shot (P11h flag true). The secondary attack toggles ONE zoom level (FOV 40).
 A scoped shot drops the zoom and it returns after the bolt. Values: [RGD] ReGameDLL_CS 1f16a7f2 wpn_awp.cpp /
 weapons.h / weapontype.h (cited per value).
@@ -49,7 +49,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define AWP_SHELL_DELAY			0.55f	// [RGD] wpn_awp.cpp:161 m_flEjectBrass = time + 0.55
 #define AWP_DRY_DELAY			0.2f	// [RGD] wpn_awp.cpp: dry fire delays the next attack 0.2 s
 #define AWP_WEIGHT_KG	7.0f	// P14c: loaded weight, Accuracy International AW 6.5 kg + scope and magazine; the speed calibration weapon (speed penalty = weight x tf_speed::kPenaltyPerKg)
-#define AWP_CHAMBER			false	// TF: the AWP reloads to 10, never 10 + 1 (P11f flag; CS has no chamber), OQ-W10
+#define AWP_CHAMBER			true	// [human] 2026-12-04 (P15v): a reload with a round loaded gives 10 + 1, from empty 10 (P11f flag); replaces OQ-W10
 #define AWP_EJECTS_SHELLS		true	// P11h flag; the shell is delayed (client event queues it)
 #define AWP_TRIGGER_MODES		tf_trigger::kSemiOnly	// P12i A4: supported Semi, default Semi (a bolt action is a Semi weapon with a long shoot animation)
 static_assert( tf_trigger::IsValidDef( AWP_TRIGGER_MODES ), "P12i A3: the default mode is in the supported mask" );

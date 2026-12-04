@@ -41,7 +41,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define COLTPYTHON_PUNCH_X		-10.0f	// Half-Life weapon_357: m_pPlayer->pev->punchangle.x -= 10 (EV_FirePython V_PunchAxis( 0, -10.0 ) is the client half)
 #define COLTPYTHON_RELOAD_TIME		2.7f	// the model's reload animation is 2.74 s (CS: 2.2 s), OQ-I3
 #define COLTPYTHON_DEPLOY_DELAY		0.75f	// CS DefaultDeploy
-#define COLTPYTHON_CHAMBER		false	// revolver: no round in a chamber (P11f)
+#define COLTPYTHON_CHAMBER		false	// revolver: no round in a chamber (P11f); one of the three exceptions to the chamber rule (M3, XM1014, Colt Python; 2026-12-04)
 #define COLTPYTHON_EJECTS_SHELLS	false	// revolver: no shell ejection (P11h)
 #define COLTPYTHON_TRIGGER_MODES	tf_trigger::kSemiOnly	// P12i A4: supported Semi, default Semi
 static_assert( tf_trigger::IsValidDef( COLTPYTHON_TRIGGER_MODES ), "P12i A3: the default mode is in the supported mask" );

@@ -235,7 +235,7 @@ void CAWPWeaponContext::PrimaryAttack()
 
 void CAWPWeaponContext::Reload()
 {
-	// a reload with a full magazine or no reserve does nothing, and the zoom stays
+	// a reload that would add nothing (11 loaded, or no reserve) does nothing, and the zoom stays
 	if( !tf_reload::CanReload( AWP_MAX_CLIP, AWP_CHAMBER, m_iClip, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType )))
 		return;
 
