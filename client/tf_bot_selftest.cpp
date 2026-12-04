@@ -1052,12 +1052,14 @@ void TestBotAmmo( void )
 	Check( DecideAmmo( in ) == AmmoAction::Cover, "action: an enemy known but not fighting (not seen) -> cover, no pickup walk" );
 	in.enemyKnownNear = false;
 	Check( DecideAmmo( in ) == AmmoAction::Reload, "action: no enemy near -> reload in place" );
-	// unlimited reserve
-	Check( ReserveTopUp( 0, 30, 90, true ) == 30 && ReserveTopUp( 12, 30, 90, true ) == 30 && ReserveTopUp( 30, 30, 90, true ) == 30, "reserve: below the floor -> one magazine" );
-	Check( ReserveTopUp( 60, 30, 90, true ) == 60 && ReserveTopUp( 90, 30, 90, true ) == 90, "reserve: above the floor -> unchanged" );
-	Check( ReserveTopUp( 0, 30, 90, false ) == 0 && ReserveTopUp( 5, 30, 90, false ) == 5, "reserve: disabled -> unchanged" );
-	Check( ReserveTopUp( 0, 30, 12, true ) == 12, "reserve: the carry limit is never exceeded (maxCarry < magazine)" );
-	Check( ReserveTopUp( 7, 0, 90, true ) == 7 && ReserveTopUp( 7, -1, 90, true ) == 7, "reserve: no magazine -> unchanged" );
+	// P15t: the bot reserve, 1 or 2 magazines at spawn and when it reaches 0
+	Check( BotReserveRefill( 0, 30, 90, true, 1 ) == 30 && BotReserveRefill( 0, 30, 90, true, 2 ) == 60, "reserve: 0 -> 1 or 2 magazines (SG 552: 30 or 60)" );
+	Check( BotReserveRefill( 10, 30, 90, true, 2 ) == 10 && BotReserveRefill( 90, 30, 90, true, 1 ) == 90, "reserve: above 0 -> no refill" );
+	Check( BotReserveRefill( 0, 30, 90, false, 2 ) == 0 && BotReserveRefill( 5, 30, 90, false, 2 ) == 5 && BotSpawnReserve( 70, 30, 90, false, 2 ) == 70, "reserve: tf_bot_unlimited_ammo 0 -> unchanged" );
+	Check( BotReserveRefill( 0, 30, 40, true, 2 ) == 40 && BotReserveRefill( 0, 30, 12, true, 1 ) == 12, "reserve: the carry limit is never exceeded" );
+	Check( BotReserveRefill( 0, 30, 90, true, 0 ) == 30 && BotReserveRefill( 0, 30, 90, true, 5 ) == 60, "reserve: magazines clamped to 1..2" );
+	Check( BotReserveRefill( 7, 0, 90, true, 2 ) == 7 && BotReserveRefill( 0, -1, 90, true, 2 ) == 0, "reserve: no magazine -> unchanged" );
+	Check( BotSpawnReserve( 90, 30, 90, true, 1 ) == 30 && BotSpawnReserve( 0, 30, 90, true, 2 ) == 60, "reserve: spawn sets 1 or 2 magazines whatever the reserve was" );
 	// the table of registry rows: every primary and pistol has a magazine, the C4 has none (the caller skips what has no ammo type)
 	bool primariesOk = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )

@@ -830,7 +830,7 @@ void tf_bot_manager::Frame( void )
 		if( !g_bots[i]->Kicking())
 		{
 			g_bots[i]->Frame();
-			g_bots[i]->TopUpReserve( tf_bot_unlimited_ammo.value != 0.0f );		// 6.9.3: after the weapon frame of pfnRunPlayerMove
+			g_bots[i]->RefillReserve( tf_bot_unlimited_ammo.value != 0.0f );		// P15t: after the weapon frame of pfnRunPlayerMove
 		}
 	}
 	if( gpGlobals->time < g_quotaAt )

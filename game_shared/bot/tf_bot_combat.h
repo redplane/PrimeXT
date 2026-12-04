@@ -67,8 +67,11 @@ struct LastSeenInput { bool ownSighting; float sinceLost, window, dist; bool tra
 bool DecideLastSeenFire( const LastSeenInput &in, LastSeenStop &why );
 int LastSeenRounds( bool automatic, bool semiOrBurst, bool sniperOrShotgun );	// per lost sighting: automatic 5, Semi / Burst 3, sniper and shotgun 1
 
-// Q-B20: the reserve is kept at least one full magazine, min( maxClip, maxCarry ); a larger reserve is left alone; disabled or no magazine: unchanged
-int ReserveTopUp( int reserve, int maxClip, int maxCarry, bool enabled );
+// P15t (replaces the P15o top-up): a bot whose reserve is 0 gets 1 or 2 magazines (the caller rolls magazines), min( magazines * maxClip, maxCarry );
+// magazines is clamped to 1..2; a reserve above 0, disabled or no magazine: unchanged
+int BotReserveRefill( int reserve, int maxClip, int maxCarry, bool enabled, int magazines );
+// The reserve a bot spawns with: the same 1 or 2 magazines, whatever the current reserve is; disabled or no magazine: reserve unchanged
+int BotSpawnReserve( int reserve, int maxClip, int maxCarry, bool enabled, int magazines );
 
 // the aim: accuracy percent from the time the target has been kept in view, and the shot direction deviated from the axis by that error
 float AimAccuracy( const DifficultyRow &row, float timeOnTarget );

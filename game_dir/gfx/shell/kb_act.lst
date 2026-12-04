@@ -30,7 +30,7 @@
 "+attack"		"#Valve_Primary_Attack"
 "+attack2"		"#Valve_Secondary_Attack"
 "+reload"		"#Valve_Reload_Weapon"
-"drop"			"Drop weapon"
+"+tfdrop"		"Drop weapon (hold 1 s: with its ammo)"
 "switch_fire_mode"	"Switch fire mode"
 "+speed"		"#Valve_Walk"
 "impulse 201"	"#Valve_Spray_Logo"

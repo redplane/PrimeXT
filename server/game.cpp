@@ -828,6 +828,185 @@ static void Cmd_TestNextWeapon_f( void )
 	ALERT( at_console, "TFNEXTWEAPON %s: %s\n", rules, fails ? "FAIL" : "PASS" );
 }
 
+// tf_test_dropreserve <client#> <hold|tap|shared|sharedusp|keydown|keyup|report>: P15t self-test of the drop with the reserve on the ACTIVE rules class
+// (run it in single-player and on a listen server). Each setup case strips the player, builds the loadout, drops and prints TFDROPRESERVE lines and one PASS / FAIL.
+//  hold      AK-47 + USP, 90 reserve of each type: the held drop of the AK-47 packs its magazine + 90 (7.62), the USP and its reserve stay
+//  tap       the same with the tap drop: the box holds the magazine only, the reserve stays
+//  shared    MAC-10 + USP (both .45 ACP, 90 reserve): the held drop of the MAC-10 takes the whole reserve, the USP keeps its magazine only
+//  sharedusp the held drop of the USP while the MAC-10 is carried takes the whole reserve of the type too
+//  keydown / keyup  the real key path (TF_DropKeyDown / TF_DropKeyUp; the 1 s mark comes from PreThink): use with wait in a cfg
+//  report    one line per weaponbox: weapons, ammo
+static CWeaponBox *TestNewestBoxWith( const char *szClass )
+{
+	CWeaponBox *pFound = NULL;
+	CBaseEntity *pEnt = NULL;
+	while (( pEnt = UTIL_FindEntityByClassname( pEnt, "weaponbox" )) != NULL )
+	{
+		CWeaponBox *pBox = (CWeaponBox *)pEnt;
+		for ( int i = 0; i < MAX_ITEM_TYPES; i++ )
+			for ( CBasePlayerItem *pItem = pBox->m_rgpPlayerItems[i]; pItem; pItem = pItem->m_pNext )
+				if ( FClassnameIs( pItem->pev, szClass ))
+					pFound = pBox;
+	}
+	return pFound;
+}
+
+static int TestBoxAmmo( CWeaponBox *pBox, const char *szAmmo )
+{
+	for ( int i = 0; pBox && i < MAX_AMMO_SLOTS; i++ )
+		if ( !FStringNull( pBox->m_rgiszAmmo[i] ) && !stricmp( STRING( pBox->m_rgiszAmmo[i] ), szAmmo ))
+			return pBox->m_rgAmmo[i];
+	return 0;
+}
+
+static CBasePlayerWeapon *TestCarried( CBasePlayer *pPlayer, const char *szClass )
+{
+	for ( int i = 0; i < MAX_ITEM_TYPES; i++ )
+		for ( CBasePlayerItem *pItem = pPlayer->m_rgpPlayerItems[i]; pItem; pItem = pItem->m_pNext )
+			if ( FClassnameIs( pItem->pev, szClass ))
+				return (CBasePlayerWeapon *)pItem->GetWeaponPtr();
+	return NULL;
+}
+
+static void Cmd_TestDropReserve_f( void )
+{
+	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
+	if ( CMD_ARGC() < 3 )
+	{
+		ALERT( at_console, "usage: tf_test_dropreserve <client#> <hold|tap|shared|sharedusp|keydown|keyup|report>\n" );
+		return;
+	}
+	CBasePlayer *pPlayer = TestClientArg( 1 );
+	if ( !pPlayer )
+		return;
+	const char *stage = CMD_ARGV( 2 );
+
+	if ( !strcmp( stage, "keydown" ))
+	{
+		pPlayer->TF_DropKeyDown();
+		return;
+	}
+	if ( !strcmp( stage, "keyup" ))
+	{
+		pPlayer->TF_DropKeyUp();
+		return;
+	}
+	if ( !strcmp( stage, "report" ))
+	{
+		CBaseEntity *pEnt = NULL;
+		while (( pEnt = UTIL_FindEntityByClassname( pEnt, "weaponbox" )) != NULL )
+		{
+			CWeaponBox *pBox = (CWeaponBox *)pEnt;
+			char szWeapons[96] = "";
+			for ( int i = 0; i < MAX_ITEM_TYPES; i++ )
+				for ( CBasePlayerItem *pItem = pBox->m_rgpPlayerItems[i]; pItem; pItem = pItem->m_pNext )
+				{
+					const CBasePlayerWeapon *pGun = (CBasePlayerWeapon *)pItem->GetWeaponPtr();
+					char szOne[40];
+					_snprintf( szOne, sizeof( szOne ), "%s(clip %d) ", STRING( pItem->pev->classname ), ( pGun && pGun->m_pWeaponContext ) ? pGun->m_pWeaponContext->m_iClip : -1 );
+					strncat( szWeapons, szOne, sizeof( szWeapons ) - strlen( szWeapons ) - 1 );
+				}
+			char szAmmo[96] = "";
+			for ( int i = 0; i < MAX_AMMO_SLOTS; i++ )
+				if ( !FStringNull( pBox->m_rgiszAmmo[i] ))
+				{
+					char szOne[40];
+					_snprintf( szOne, sizeof( szOne ), "%s=%d ", STRING( pBox->m_rgiszAmmo[i] ), pBox->m_rgAmmo[i] );
+					strncat( szAmmo, szOne, sizeof( szAmmo ) - strlen( szAmmo ) - 1 );
+				}
+			ALERT( at_console, "TFDROPRESERVE %s: box weapons=%s ammo=%s\n", rules, szWeapons, szAmmo[0] ? szAmmo : "(none)" );
+		}
+		return;
+	}
+
+	int fails = 0;
+	auto check = [&]( bool ok, const char *what )
+	{
+		ALERT( at_console, "TFDROPRESERVE %s: %s %s\n", rules, ok ? "ok  " : "FAIL", what );
+		if ( !ok ) fails++;
+	};
+
+	if ( !strcmp( stage, "setupmac" ) || !strcmp( stage, "setupak" ))
+	{
+		// the death-drop case: the loadout with 90 reserve, no drop; then tf_test_kill <client#> and report (multiplayer)
+		const char *szPrim = !strcmp( stage, "setupmac" ) ? "weapon_mac10" : "weapon_ak47";
+		pPlayer->RemoveAllItems( FALSE );
+		pPlayer->GiveNamedItem( szPrim );
+		pPlayer->GiveNamedItem( "weapon_hkusp" );
+		pPlayer->SelectItem( szPrim, tf_weapon_switch::How::Instant );
+		CBasePlayerWeapon *pA = TestCarried( pPlayer, szPrim ), *pB = TestCarried( pPlayer, "weapon_hkusp" );
+		if ( pA && pB )
+		{
+			pPlayer->m_rgAmmo[pPlayer->GetAmmoIndex( pA->pszAmmo1() )] = 90;
+			pPlayer->m_rgAmmo[pPlayer->GetAmmoIndex( pB->pszAmmo1() )] = 90;
+		}
+		ALERT( at_console, "TFDROPRESERVE %s: %s ready (90 reserve of each type)\n", rules, szPrim );
+		return;
+	}
+
+	const bool bHold = !strcmp( stage, "hold" ), bTap = !strcmp( stage, "tap" ), bShared = !strcmp( stage, "shared" ), bSharedUsp = !strcmp( stage, "sharedusp" );
+	if ( !bHold && !bTap && !bShared && !bSharedUsp )
+	{
+		ALERT( at_console, "usage: tf_test_dropreserve <client#> <hold|tap|shared|sharedusp|keydown|keyup|report>\n" );
+		return;
+	}
+
+	// kill the boxes of the earlier run so the lookups find the new ones
+	CBaseEntity *pOld = NULL;
+	while (( pOld = UTIL_FindEntityByClassname( pOld, "weaponbox" )) != NULL )
+		UTIL_Remove( pOld );
+
+	pPlayer->RemoveAllItems( FALSE );
+	const char *szPrimary = ( bShared || bSharedUsp ) ? "weapon_mac10" : "weapon_ak47";
+	pPlayer->GiveNamedItem( szPrimary );
+	pPlayer->GiveNamedItem( "weapon_hkusp" );
+	pPlayer->SelectItem( szPrimary, tf_weapon_switch::How::Instant );
+	CBasePlayerWeapon *pPrim = TestCarried( pPlayer, szPrimary );
+	CBasePlayerWeapon *pUsp = TestCarried( pPlayer, "weapon_hkusp" );
+	if ( !pPrim || !pUsp || !pPrim->m_pWeaponContext || !pUsp->m_pWeaponContext )
+	{
+		check( false, "the weapons could not be given" );
+		ALERT( at_console, "TFDROPRESERVE %s: FAIL\n", rules );
+		return;
+	}
+	const char *szPrimAmmo = pPrim->pszAmmo1(), *szUspAmmo = pUsp->pszAmmo1();
+	const int iPrimType = pPlayer->GetAmmoIndex( szPrimAmmo ), iUspType = pPlayer->GetAmmoIndex( szUspAmmo );
+	const bool bSame = iPrimType == iUspType;
+	pPlayer->m_rgAmmo[iPrimType] = 90;
+	pPlayer->m_rgAmmo[iUspType] = 90;
+	const int iPrimClip = pPrim->m_pWeaponContext->m_iClip, iUspClip = pUsp->m_pWeaponContext->m_iClip;
+	check( bSame == ( bShared || bSharedUsp ), bSame ? "primary and secondary share one ammo type" : "primary and secondary use different ammo types" );
+
+	const char *szDropped = bSharedUsp ? "weapon_hkusp" : szPrimary;
+	if ( bSharedUsp )
+		pPlayer->SelectItem( "weapon_hkusp", tf_weapon_switch::How::Instant );
+	pPlayer->DropPlayerItem( (char *)szDropped, !bTap );	// the tap variant for "tap", the held variant otherwise
+
+	CWeaponBox *pBox = TestNewestBoxWith( szDropped );
+	check( pBox != NULL, "the dropped weapon is in a weaponbox" );
+	const char *szDroppedAmmo = bSharedUsp ? szUspAmmo : szPrimAmmo;
+	const int iInBox = TestBoxAmmo( pBox, szDroppedAmmo );
+	const int iDroppedType = bSharedUsp ? iUspType : iPrimType;
+	if ( bTap )
+	{
+		check( iInBox == 0, "tap drop: the box holds no reserve" );
+		check( pPlayer->m_rgAmmo[iDroppedType] == 90, "tap drop: the player keeps the whole reserve (90)" );
+	}
+	else
+	{
+		check( iInBox == 90, "held drop: the box holds the whole reserve (90)" );
+		check( pPlayer->m_rgAmmo[iDroppedType] == 0, "held drop: the player's reserve of the type is 0" );
+		if ( !bSame )
+			check( pPlayer->m_rgAmmo[bSharedUsp ? iPrimType : iUspType] == 90, "held drop: the reserve of the other ammo type is untouched" );
+	}
+	CBasePlayerWeapon *pStays = TestCarried( pPlayer, bSharedUsp ? szPrimary : "weapon_hkusp" );
+	check( pStays != NULL && pPlayer->m_pActiveItem == pStays, "the other weapon is still carried and in hand" );
+	if ( pStays && pStays->m_pWeaponContext )
+		check( pStays->m_pWeaponContext->m_iClip == ( bSharedUsp ? iPrimClip : iUspClip ), "the other weapon keeps its magazine" );
+	ALERT( at_console, "TFDROPRESERVE %s: reserve of the dropped type now %d, box %s=%d\n", rules, pPlayer->m_rgAmmo[iDroppedType], szDroppedAmmo, iInBox );
+	ALERT( at_console, "TFDROPRESERVE %s: %s %s\n", rules, stage, fails ? "FAIL" : "PASS" );
+}
+
 // tf_test_emptyweapon <client#> <setup|owner|report> <arg>: P15k self-test of "an empty weapon stays in hand and is reloaded by hand" on the ACTIVE
 // rules class (run it in single-player and on a listen server, on every client).
 //  setup <a|b|c|d|f|g>  strip the player and build the case: a = AK-47 + USP, USP in hand, clip 0, no reserve; b = as a with 24 .45 ACP;
@@ -1371,6 +1550,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_ammo", Cmd_TestAmmo_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_kill", Cmd_TestKill_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_drop", Cmd_TestDrop_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_dropreserve", Cmd_TestDropReserve_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_nextweapon", Cmd_TestNextWeapon_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_emptyweapon", Cmd_TestEmptyWeapon_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_weaponanim", Cmd_TestWeaponAnim_f );	// P15p

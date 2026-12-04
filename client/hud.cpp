@@ -28,7 +28,25 @@ void TF_MigrateBinds( void )
 	if( checked || !tf_binds_version )
 		return;
 	checked = true;
-	if( tf_binds_version->value >= 1.0f )
+
+	// P15t: the drop key needs a release to tell a tap from a hold, so a key bound to the plain drop command moves once to +tfdrop (the server
+	// still has the drop command, the tap variant). tf_binds_version is archived: a later re-bind of drop by the player is kept.
+	const float oldVersion = tf_binds_version->value;
+	if( oldVersion < 2.0f )
+	{
+		const char *dropKey = gEngfuncs.Key_LookupBinding( "drop" );
+		if( dropKey && *dropKey )
+		{
+			char cmd[64];
+			Q_snprintf( cmd, sizeof( cmd ), "bind \"%s\" +tfdrop\n", dropKey );
+			gEngfuncs.pfnClientCmd( cmd );
+			gEngfuncs.Con_DPrintf( "TFBINDS key %s moved from drop to +tfdrop\n", dropKey );
+		}
+		gEngfuncs.pfnClientCmd( "tf_binds_version 2\n" );
+		if( oldVersion >= 1.0f )
+			return;
+	}
+	if( oldVersion >= 1.0f )
 		return;
 
 	const char *spray = gEngfuncs.Key_LookupBinding( "impulse 201" );
@@ -36,13 +54,19 @@ void TF_MigrateBinds( void )
 	gEngfuncs.pfnClientCmd( "bind t switch_fire_mode\n" );
 	if( sprayOnT )
 		gEngfuncs.pfnClientCmd( "bind j \"impulse 201\"\n" );
-	gEngfuncs.pfnClientCmd( "tf_binds_version 1\n" );
+	gEngfuncs.pfnClientCmd( "tf_binds_version 2\n" );
 	gEngfuncs.Con_DPrintf( "TFBINDS migrated t=switch_fire_mode spray=%s\n", sprayOnT ? "j" : "unchanged" );
 }
+
+// P15t: +tfdrop / -tfdrop tell the server the drop key went down / up; the server decides tap (no reserve) or hold of 1 s (with the reserve)
+static void TfDropDown_f( void ) { gEngfuncs.pfnServerCmd( "tf_dropdown" ); }
+static void TfDropUp_f( void ) { gEngfuncs.pfnServerCmd( "tf_dropup" ); }
 
 void CHud :: Init( void )
 {
 	InitHUDMessages();
+	gEngfuncs.pfnAddCommand( "+tfdrop", TfDropDown_f );
+	gEngfuncs.pfnAddCommand( "-tfdrop", TfDropUp_f );
 #ifdef TF_DEV_TESTS
 	TF_HudStyle_RegisterSelfTest();
 	TF_Occlusion_RegisterSelfTest();	// P13q

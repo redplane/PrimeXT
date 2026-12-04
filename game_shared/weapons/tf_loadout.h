@@ -73,4 +73,26 @@ constexpr float kDropRepickDelay = 1.0f;
 // May this player take this box now? The dropper may not before untilTime (gpGlobals->time when the delay ends); everyone else always may.
 bool MayTakeDroppedBox( bool isDropper, float now, float untilTime );
 
+// P15t: holding the drop key this long drops the weapon with the whole reserve of its ammo type; a shorter press drops it without the reserve.
+constexpr float kDropReserveHoldSeconds = 1.0f;
+
+// P15t: the death drop. ammoType[i] is the ammo index of dropped weapon i (drop order, the primary first; < 0 = no ammo type), reserveOfType[t] the
+// reserve of ammo type t (maxTypes entries). Writes packed[i]: the whole reserve of a type goes to the first dropped weapon of that type, every
+// later weapon of the type gets 0 (MAC-10 + USP share 45acp: the MAC-10 box takes it).
+void DropReserveSplit( const int *ammoType, int count, const int *reserveOfType, int maxTypes, int *packed );
+
+// P15t: the drop key (the server decides tap or hold). OnDown starts the timer (a second down while down is ignored). Think returns true once, when the
+// key has been held kDropReserveHoldSeconds (the drop with the reserve). OnUp returns true when it was a tap (released before the mark and the hold did not
+// fire): the drop without the reserve; a release after the hold fired, or without a down, does nothing.
+struct DropKey
+{
+	bool down = false;
+	bool fired = false;
+	float downAt = 0.0f;
+	void OnDown( float now );
+	bool OnUp( float now );
+	bool Think( float now );
+	void Reset( void ) { down = false; fired = false; downAt = 0.0f; }
+};
+
 }

@@ -106,12 +106,18 @@ int LastSeenRounds( bool automatic, bool semiOrBurst, bool sniperOrShotgun )
 	return automatic ? 5 : 3;
 }
 
-int ReserveTopUp( int reserve, int maxClip, int maxCarry, bool enabled )
+int BotSpawnReserve( int reserve, int maxClip, int maxCarry, bool enabled, int magazines )
 {
 	if( !enabled || maxClip <= 0 )
 		return reserve;
-	const int floorAmmo = maxClip < maxCarry ? maxClip : maxCarry;
-	return reserve < floorAmmo ? floorAmmo : reserve;
+	const int m = magazines < 1 ? 1 : ( magazines > 2 ? 2 : magazines );
+	const int amount = m * maxClip;
+	return amount < maxCarry ? amount : maxCarry;
+}
+
+int BotReserveRefill( int reserve, int maxClip, int maxCarry, bool enabled, int magazines )
+{
+	return reserve > 0 ? reserve : BotSpawnReserve( reserve, maxClip, maxCarry, enabled, magazines );
 }
 
 float RateWeapon( int weaponClass, float dist, Difficulty d, Personality p )
