@@ -280,6 +280,9 @@ Gives us a chance to add additional entities to the render this frame
 */
 void TF_MuzzleDebug_Frame( void );
 void TF_VmFlash_Frame( void );
+#ifdef TF_DEV_TESTS
+void TF_AimDistance_Frame( void );
+#endif
 void DLLEXPORT HUD_CreateEntities( void )
 {
 	// e.g., create a persistent cl_entity_t somewhere.
@@ -293,6 +296,9 @@ void DLLEXPORT HUD_CreateEntities( void )
 	TF_BackWeapon_CreateEntities();	// P13e: the primary weapon on the back of every player that does not hold it
 	TF_VmFlash_Frame();	// P13u: the first-person muzzle flash, rebuilt every frame at the tracked barrel tip
 	TF_MuzzleDebug_Frame();	// P13t
+#ifdef TF_DEV_TESTS
+	TF_AimDistance_Frame();	// P15ad: the aim-distance line and numbers (tf_dev_aimdist)
+#endif
 
 	// used to draw legs
 	HUD_AddEntity( ET_PLAYER, GET_LOCAL_PLAYER(), GET_LOCAL_PLAYER()->model->name );
