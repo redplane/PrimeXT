@@ -146,7 +146,7 @@ IdleAction IdleFor( bool empty, const AnimSet &s )
 // P15ac: the grenade set
 namespace
 {
-const char *const kGrenadeLabels[kGrenadeRoleCount] = { "idle", "pullpin", "throw", "draw", "holster" };
+const char *const kGrenadeLabels[kGrenadeRoleCount] = { "idle", "pullpin", "throw", "draw", "holster", "holster_pulledpin" };
 }
 
 const char *GrenadeRoleLabel( GrenadeRole r )

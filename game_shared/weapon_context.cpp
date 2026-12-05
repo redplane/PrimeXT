@@ -1187,9 +1187,10 @@ float CBaseWeaponContext::HolsterLength()
 {
 	if( UsesGrenadeAnims() )
 	{
-		if( GrenadeAnim( tf_weapon_anim::GrenadeRole::Holster ) < 0 )
+		const tf_weapon_anim::GrenadeRole hrole = GrenadeHolsterRole();
+		if( GrenadeAnim( hrole ) < 0 )
 			return 0.0f;	// the model has no holster animation: switch at once
-		const float glen = GrenadeAnimLength( tf_weapon_anim::GrenadeRole::Holster );
+		const float glen = GrenadeAnimLength( hrole );
 		return glen > 0.0f ? glen : 0.0f;
 	}
 	if( !UsesNamedAnims() )
@@ -1209,14 +1210,16 @@ bool CBaseWeaponContext::StartHolster()
 
 	if( UsesGrenadeAnims() )
 	{
+		const tf_weapon_anim::GrenadeRole hrole = GrenadeHolsterRole();
 		int gseq = -1;
 		bool gfromModel = false;
-		GrenadeAnimLength( tf_weapon_anim::GrenadeRole::Holster, &gseq, &gfromModel );
+		GrenadeAnimLength( hrole, &gseq, &gfromModel );
 		SendWeaponAnim( gseq );
 		m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting() ) + len + 60.0f;	// nothing idles during the holster
-		char gline[160];
-		sprintf_s( gline, sizeof( gline ), "TFGREN holster w=%s seq=%d len=%.4f src=%s", WeaponLogName(), gseq, len, gfromModel ? "model" : "fallback" );
+		char gline[200];
+		sprintf_s( gline, sizeof( gline ), "TFGREN holster w=%s role=%s seq=%d len=%.4f src=%s", WeaponLogName(), tf_weapon_anim::GrenadeRoleLabel( hrole ), gseq, len, gfromModel ? "model" : "fallback" );
 		NamedLog( gline );
+		OnGrenadeHolsterStart();
 		return true;
 	}
 

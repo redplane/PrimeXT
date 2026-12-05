@@ -50,11 +50,12 @@ constexpr int kNetStateBits = 7;
 constexpr int PackDrawn( int raw6, bool drawn ) { return ( raw6 & 63 ) | ( drawn ? kDrawnBit : 0 ); }
 constexpr bool DrawnOf( int raw ) { return ( raw & kDrawnBit ) != 0; }
 
-// P15ac: the grenade set (5 names, found by name, no fallbacks): idle, pullpin, throw, draw, holster. Independent of the 11-animation gun set.
-enum class GrenadeRole : uint8_t { Idle, PullPin, Throw, Draw, Holster, Count };
+// P15ac, P15af: the grenade set (6 names, found by name, no fallbacks): idle, pullpin, throw, draw, holster, holster_pulledpin. Independent of the 11-animation gun set.
+// holster is the pin-in holster; holster_pulledpin plays when the player switches away with the pin pulled (the pin goes back in, the grenade is kept).
+enum class GrenadeRole : uint8_t { Idle, PullPin, Throw, Draw, Holster, HolsterPulledPin, Count };
 constexpr int kGrenadeRoleCount = (int)GrenadeRole::Count;
 struct GrenadeAnimSet { int16_t seq[kGrenadeRoleCount]; };	// -1 = the model has no such animation
-const char *GrenadeRoleLabel( GrenadeRole r );			// "idle" "pullpin" "throw" "draw" "holster"; "" out of range
+const char *GrenadeRoleLabel( GrenadeRole r );			// "idle" "pullpin" "throw" "draw" "holster" "holster_pulledpin"; "" out of range
 GrenadeAnimSet ResolveGrenade( const studiohdr_t *hdr );	// by label, case-insensitive; null header: all -1
 uint32_t GrenadeMissingMask( const GrenadeAnimSet &s );		// bit per role the model does not have; a null header = every bit
 int GrenadeMissingLabels( uint32_t mask, char *out, int outSize );	// "pullpin,throw" or "none"

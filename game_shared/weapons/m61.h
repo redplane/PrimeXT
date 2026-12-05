@@ -1,7 +1,8 @@
 /*
 m61.h - Tactical Force P15ac: the M61 fragmentation grenade (weapon_m61), the first player grenade type
-Grenade slot 1 (HUD slot 4, key 4), up to 2 carried, 4 s fuse from the release, 15 m blast radius, 250 damage at the centre.
-Values: [human] 2026-12-05 (description.txt of P15ac); the weight is a real M61 (about 1 lb).
+Grenade slot 1 (HUD slot 4, key 4), up to 2 carried, 4 s fuse from the release, 8 m blast radius, 150 damage at the centre (P15af, was 15 m / 250).
+Throw: at most 12 m on the floor, 15 m at a full forward run (P15af). The 6-animation grenade set: idle, pullpin, throw, draw, holster, holster_pulledpin.
+Values: [human] 2026-12-05 (description.txt of P15ac), 2026-12-06 (P15af); the weight is a real M61 (about 1 lb).
 Sustained-fire accuracy: exempt by construction. A grenade fires no shot, so the per-shot drop is never applied (the defaults, no SetSustainedAccuracy, no SustainedFor row).
 
 This program is free software: you can redistribute it and/or modify
@@ -25,9 +26,13 @@ the Free Software Foundation, either version 3 of the License, or
 #define M61_MAX_CARRY		2		// [human] at most 2 of the type
 static_assert( M61_MAX_CARRY >= 1 && M61_MAX_CARRY <= 2, "P15ac: no grenade slot holds more than 2" );
 #define M61_FUSE_TIME		4.0f		// s, [human] counted from the release
-#define M61_BLAST_RADIUS_M	15.0f		// m, [human]
-#define M61_MAX_DAMAGE		250.0f		// [human]
-#define M61_SHAKE_RADIUS_M	25.0f		// m: the screen shake reaches 10 m past the blast, linear falloff to 0 (decided 2026-12-05)
+#define M61_BLAST_RADIUS_M	8.0f		// m, [human] 2026-12-06 (was 15)
+#define M61_MAX_DAMAGE		150.0f		// [human] 2026-12-06 (was 250)
+#define M61_SHAKE_RADIUS_M	18.0f		// m: the screen shake reaches 10 m past the blast, linear falloff to 0 ([human] 2026-12-06, was 25)
+static_assert( M61_SHAKE_RADIUS_M >= M61_BLAST_RADIUS_M, "P15af: the shake reaches at least as far as the blast" );
+#define M61_THROW_RANGE_M	12.0f		// m, [human] 2026-12-06: the farthest a throw lands on the floor you stand on, from the release point
+#define M61_RUN_THROW_RANGE_M	15.0f		// m, [human] 2026-12-06: the same at a full forward run (linear in the forward speed)
+static_assert( M61_THROW_RANGE_M > 0.0f && M61_THROW_RANGE_M <= M61_RUN_THROW_RANGE_M, "P15af: a run never throws shorter than a stand" );
 #define M61_SHAKE_AMPLITUDE	16.0f		// at the centre; 16 is the largest the ScreenShake message can carry (4.12 fixed)
 #define M61_SHAKE_FREQUENCY	150.0f		// Hz, as the C4 and the mortar
 #define M61_SHAKE_DURATION	1.5f		// s
@@ -36,7 +41,7 @@ static_assert( M61_MAX_CARRY >= 1 && M61_MAX_CARRY <= 2, "P15ac: no grenade slot
 #define M61_DEFAULT_CARRY	1		// a new M61 brings one grenade (tf_carry)
 #define M61_CHAMBER		false		// no magazine: grenades are no-chamber exceptions
 #define M61_NAMED_ANIMS		false		// the gun 11-animation set is not used ...
-#define M61_GRENADE_ANIMS	true		// ... the 5-animation grenade set is (idle, pullpin, throw, draw, holster)
+#define M61_GRENADE_ANIMS	true		// ... the 6-animation grenade set is (idle, pullpin, throw, draw, holster, holster_pulledpin)
 #define M61_HOLD_EXT		"grenade"	// third-person hold extension (ref_aim_grenade / ref_shoot_grenade)
 #define M61_TRIGGER_MODES	tf_trigger::kSemiOnly
 static_assert( tf_trigger::IsValidDef( M61_TRIGGER_MODES ), "the default mode is in the supported mask" );
@@ -45,11 +50,14 @@ static_assert( tf_trigger::IsValidDef( M61_TRIGGER_MODES ), "the default mode is
 #define M61_PULLPIN_TIME	1.463f
 #define M61_THROW_TIME		0.933f
 #define M61_DRAW_TIME		1.0f
-#define M61_HOLSTER_TIME	2.733f
+#define M61_HOLSTER_TIME	0.8f		// holster (pin in): 17 frames at 20 fps
+#define M61_HOLSTER_PULLEDPIN_TIME 2.733f	// holster_pulledpin: 83 frames at 30 fps
+#define M61_PIN_SEAT_FRAME	40		// holster_pulledpin: the pin seats here (model event 5004, weapons/pinpull.wav)
+#define M61_PIN_SEAT_TIME	1.333f		// fallback: 40 / 30
 #define M61_BOUNCE_SOUND	"weapons/he_bounce-1.wav"
 #define M61_EXPLODE_SOUND	TF_WEAPON_SOUND( M61_CODE, "explosion" )	// the human's own sound (sound\weapons\m-61\explosion_m-61.wav, 16-bit mono PCM; the import script converts it)
 #define M61_EXPLODE_VOLUME	1.0f		// full volume
-#define M61_EXPLODE_ATTN	0.35f		// ATTN_NORM is 0.8; 0.35 carries about 70 m, so it is heard well past the 25 m shake radius
+#define M61_EXPLODE_ATTN	0.35f		// ATTN_NORM is 0.8; 0.35 carries about 70 m, so it is heard well past the 18 m shake radius
 
 class CM61WeaponContext : public CGrenadeWeaponContext
 {
@@ -65,6 +73,8 @@ public:
 	const char *ViewModel() const override { return M61_V_MODEL; }
 	const char *WorldModel() const override { return M61_P_MODEL; }
 	const char *HoldExtension() const override { return M61_HOLD_EXT; }
+	int PinSeatFrame() const override { return M61_PIN_SEAT_FRAME; }
+	float FallbackPinSeatTime() const override { return M61_PIN_SEAT_TIME; }
 };
 
 template<>

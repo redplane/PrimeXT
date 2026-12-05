@@ -18,12 +18,15 @@ namespace tf_grenade
 {
 namespace
 {
-const Def kDefs[] = {
-	{ WEAPON_M61, M61_CODE, M61_AMMO, M61_GRENADE_SLOT, M61_MAX_CARRY, M61_FUSE_TIME, M61_BLAST_RADIUS_M * kInchesPerMeter, M61_MAX_DAMAGE, 1.0f, M61_SHAKE_RADIUS_M * kInchesPerMeter, M61_SHAKE_AMPLITUDE, M61_SHAKE_FREQUENCY, M61_SHAKE_DURATION },
 #ifdef TF_DEV_TESTS
-	{ WEAPON_TF_DEVGRENADE1, TF_DEVGRENADE1_CODE, TF_DEVGRENADE1_AMMO, 1, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f },
-	{ WEAPON_TF_DEVGRENADE2, TF_DEVGRENADE2_CODE, TF_DEVGRENADE2_AMMO, 2, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f, 10.0f * kInchesPerMeter, 8.0f, 100.0f, 1.0f },
-	{ WEAPON_TF_DEVGRENADE3, TF_DEVGRENADE3_CODE, TF_DEVGRENADE3_AMMO, 3, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f },
+constexpr float kDevThrowRange = M61_THROW_RANGE_M * kInchesPerMeter, kDevRunThrowRange = M61_RUN_THROW_RANGE_M * kInchesPerMeter;	// the dev grenades throw as the M61
+#endif
+const Def kDefs[] = {
+	{ WEAPON_M61, M61_CODE, M61_AMMO, M61_GRENADE_SLOT, M61_MAX_CARRY, M61_FUSE_TIME, M61_BLAST_RADIUS_M * kInchesPerMeter, M61_MAX_DAMAGE, 1.0f, M61_SHAKE_RADIUS_M * kInchesPerMeter, M61_SHAKE_AMPLITUDE, M61_SHAKE_FREQUENCY, M61_SHAKE_DURATION, M61_THROW_RANGE_M * kInchesPerMeter, M61_RUN_THROW_RANGE_M * kInchesPerMeter },
+#ifdef TF_DEV_TESTS
+	{ WEAPON_TF_DEVGRENADE1, TF_DEVGRENADE1_CODE, TF_DEVGRENADE1_AMMO, 1, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, kDevThrowRange, kDevRunThrowRange },
+	{ WEAPON_TF_DEVGRENADE2, TF_DEVGRENADE2_CODE, TF_DEVGRENADE2_AMMO, 2, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f, 10.0f * kInchesPerMeter, 8.0f, 100.0f, 1.0f, kDevThrowRange, kDevRunThrowRange },
+	{ WEAPON_TF_DEVGRENADE3, TF_DEVGRENADE3_CODE, TF_DEVGRENADE3_AMMO, 3, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, kDevThrowRange, kDevRunThrowRange },
 #endif
 };
 constexpr float kBusyMin = 0.001f;
@@ -31,8 +34,6 @@ constexpr float kDegToRad = 3.14159265358979f / 180.0f;
 float Dot( const V3 &a, const V3 &b ) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 float Len( const V3 &a ) { return sqrtf( Dot( a, a )); }
 }
-
-float MaxThrowSpeed() { return sqrtf( kMaxThrowRange * kRealGravity ); }
 
 int Count() { return (int)( sizeof( kDefs ) / sizeof( kDefs[0] )); }
 const Def &At( int i ) { return kDefs[i]; }
@@ -49,7 +50,8 @@ bool IsValid( const Def &d )
 {
 	return d.grenadeSlot >= 1 && d.grenadeSlot <= kGrenadeSlots && d.maxCarry >= 1 && d.maxCarry <= kMaxPerSlot && d.fuseSeconds > 0.0f
 		&& d.blastRadius > 0.0f && d.maxDamage > 0.0f && d.throwPower > 0.0f && d.throwPower <= 1.0f
-		&& d.shakeRadius >= 0.0f && d.shakeAmplitude >= 0.0f && d.shakeAmplitude <= kMaxShakeAmplitude && d.shakeFrequency >= 0.0f && d.shakeDuration >= 0.0f;
+		&& d.shakeRadius >= 0.0f && d.shakeAmplitude >= 0.0f && d.shakeAmplitude <= kMaxShakeAmplitude && d.shakeFrequency >= 0.0f && d.shakeDuration >= 0.0f
+		&& d.throwRange > 0.0f && d.throwRange <= d.runThrowRange;
 }
 
 int HudPosition( const Def &d, int orderInSlot ) { return ( d.grenadeSlot - 1 ) * 4 + orderInSlot; }
@@ -63,17 +65,83 @@ float LaunchPitch( float viewPitch )
 	return p;
 }
 
-V3 LaunchVelocity( const V3 &dir, float power, const V3 &playerVel )
+float LandingSpeedFor( float range, float releaseHeight, float g )
 {
-	const float s = MaxThrowSpeed() * power;
-	V3 v = { dir.x * s + playerVel.x, dir.y * s + playerVel.y, dir.z * s + playerVel.z };
-	const float len = Len( v ), cap = MaxThrowSpeed();
-	if( len > cap )
+	if( !( range > 0.0f ) || !( g > 0.0f ))
+		return 0.0f;
+	float h = releaseHeight;
+	if( !( h > 0.0f ))
+		h = 0.0f;
+	if( h > kMaxReleaseHeight )
+		h = kMaxReleaseHeight;
+	return sqrtf( g * ( sqrtf( h * h + range * range ) - h ));
+}
+
+float LandingRange( float speed, float elevationDeg, float releaseHeight, float g )
+{
+	if( !( g > 0.0f ) || !( speed > 0.0f ))
+		return 0.0f;
+	const float h = releaseHeight > 0.0f ? releaseHeight : 0.0f;
+	const float a = elevationDeg * kDegToRad;
+	const float vz = speed * sinf( a ), vx = speed * cosf( a );
+	const float t = ( vz + sqrtf( vz * vz + 2.0f * g * h )) / g;	// time to fall to the floor h below the release
+	const float r = vx * t;
+	return r > 0.0f ? r : 0.0f;
+}
+
+float RunFraction( const V3 &vel, const V3 &dir, float runSpeed )
+{
+	if( !( runSpeed > 0.0f ))
+		return 0.0f;
+	const float hl = sqrtf( dir.x * dir.x + dir.y * dir.y );
+	if( !( hl > 1e-3f ))
+		return 0.0f;	// straight up or down: no forward direction
+	const float f = ( vel.x * dir.x + vel.y * dir.y ) / hl / runSpeed;
+	if( !( f > 0.0f ))
+		return 0.0f;
+	return f > 1.0f ? 1.0f : f;
+}
+
+float RangeFor( const Def &d, float runFraction )
+{
+	float f = runFraction;
+	if( !( f > 0.0f ))
+		f = 0.0f;
+	if( f > 1.0f )
+		f = 1.0f;
+	return d.throwRange + ( d.runThrowRange - d.throwRange ) * f;
+}
+
+ThrowOut ThrowVelocity( const Def &d, const ThrowIn &in )
+{
+	ThrowOut out;
+	out.runFraction = RunFraction( in.playerVel, in.dir, in.runSpeed );
+	out.range = RangeFor( d, out.runFraction );
+	out.speedCap = LandingSpeedFor( out.range, in.releaseHeight, kRealGravity );
+
+	// the forward part of the player's own motion is already in the cap; sideways, backward and vertical motion are carried
+	V3 carried = in.playerVel;
+	const float hl = sqrtf( in.dir.x * in.dir.x + in.dir.y * in.dir.y );
+	if( hl > 1e-3f )
 	{
-		const float k = cap / len;
+		const float hx = in.dir.x / hl, hy = in.dir.y / hl;
+		const float fwd = in.playerVel.x * hx + in.playerVel.y * hy;
+		if( fwd > 0.0f )
+		{
+			carried.x -= fwd * hx;
+			carried.y -= fwd * hy;
+		}
+	}
+	const float s = out.speedCap * in.power;
+	V3 v = { in.dir.x * s + carried.x, in.dir.y * s + carried.y, in.dir.z * s + carried.z };
+	const float len = Len( v );
+	if( len > out.speedCap )
+	{
+		const float k = out.speedCap / len;
 		v.x *= k; v.y *= k; v.z *= k;
 	}
-	return v;
+	out.velocity = v;
+	return out;
 }
 
 float FlatRange( float speed, float elevationDeg, float g )
@@ -196,11 +264,11 @@ StepOut Step( const StepIn &in )
 	case State::PinPulling:
 		if( !phaseEnded )
 			return { State::PinPulling, Action::None };
-		if( in.attack )
-			return { State::Armed, Action::None };
+		if( in.attack || in.switchDeferred )
+			return { State::Armed, Action::None };	// P15af: a switch queued during pullpin wins whatever Fire does: no throw, the holster follows at once
 		return { State::Throwing, Action::Release };	// let go during pullpin: the throw follows its end (CS)
 	case State::Armed:
-		if( !in.attack )
+		if( !in.attack && !in.switchDeferred )
 			return { State::Throwing, Action::Release };
 		return { State::Armed, Action::None };
 	case State::Throwing:
@@ -213,6 +281,7 @@ StepOut Step( const StepIn &in )
 		if( phaseEnded )
 			return { State::Idle, Action::None };
 		return { State::Drawing, Action::None };
+	case State::PinReturning:	// holster_pulledpin runs under the player's next-attack timer: Step does not run then (a safety net)
 	case State::Cooking:
 		break;
 	}
@@ -224,7 +293,8 @@ float BusyLeft( State s, float phaseLeft )
 	switch( s )
 	{
 	case State::Idle: return 0.0f;
-	case State::Armed: return kArmedBusy;
+	case State::Armed:
+	case State::PinReturning: return 0.0f;	// P15af: not busy: a switch starts holster_pulledpin at once
 	case State::PinPulling:
 	case State::Throwing:
 	case State::Drawing: return phaseLeft > kBusyMin ? phaseLeft : kBusyMin;	// busy until the state machine has moved on (the next frame's Step)
@@ -233,7 +303,7 @@ float BusyLeft( State s, float phaseLeft )
 	return 0.0f;
 }
 
-bool PinOut( State s ) { return s == State::Armed; }
+bool PinOut( State s, float phaseLeft ) { return s == State::Armed || ( s == State::PinReturning && phaseLeft > 0.0f ); }
 
 const char *StateName( State s )
 {
@@ -245,6 +315,7 @@ const char *StateName( State s )
 	case State::Throwing: return "throw";
 	case State::Drawing: return "draw";
 	case State::Cooking: return "cooking";
+	case State::PinReturning: return "pinreturn";
 	}
 	return "";
 }
@@ -268,6 +339,8 @@ int PackNet( State s ) { return (int)s; }
 
 State NetState( int raw )
 {
+	if( raw == (int)State::PinReturning )
+		return State::PinReturning;
 	if( raw < (int)State::Idle || raw > (int)State::Drawing )	// the reserved Cooking is never read back
 		return State::Idle;
 	return (State)raw;

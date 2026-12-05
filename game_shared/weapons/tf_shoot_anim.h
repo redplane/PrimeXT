@@ -29,6 +29,14 @@ inline float SequenceLength( const studiohdr_t *hdr, int seq )
 		return 0.0f;
 	return FrameLength( desc->numframes, desc->fps );
 }
+// P15af: the frames per second of sequence `seq`; -1 for a null header, a wrong ident, seq < 0 or >= numseq, or fps <= 0
+inline float SequenceFps( const studiohdr_t *hdr, int seq )
+{
+	if( !hdr || hdr->ident != IDSTUDIOHEADER || seq < 0 || seq >= hdr->numseq || hdr->seqindex <= 0 )
+		return -1.0f;
+	const mstudioseqdesc_t *desc = (const mstudioseqdesc_t *)( (const char *)hdr + hdr->seqindex ) + seq;
+	return desc->fps > 0.0f ? desc->fps : -1.0f;
+}
 static_assert( sizeof( mstudioseqdesc_t ) == 176, "P12i: a v10 sequence description is 176 bytes" );
 
 constexpr int kNoSequence = -1;

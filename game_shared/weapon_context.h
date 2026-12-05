@@ -176,12 +176,15 @@ public:
 	// animations by name and plays the _empty variants; every other weapon keeps its index lists and its instant switch-away.
 	int m_fDrawnBefore = 0;				// the weapon was drawn since a player got it (saved; weapon_data_t.m_iWeaponState bit 6; cleared by CBasePlayerWeapon::AddToPlayer)
 	bool UsesNamedAnims() const;			// the registry row of m_iId has namedAnims
-	// P15ac: the 5-animation grenade set (idle, pullpin, throw, draw, holster), found by name
+	// P15ac, P15af: the 6-animation grenade set (idle, pullpin, throw, draw, holster, holster_pulledpin), found by name
 	bool UsesGrenadeAnims() const;			// the registry row of m_iId has grenadeAnims
 	const tf_weapon_anim::GrenadeAnimSet &GrenadeAnims();	// resolved from the current view model, cached by its header
 	int GrenadeAnim( tf_weapon_anim::GrenadeRole r );	// the role's sequence, -1 when the model has none
 	float GrenadeAnimLength( tf_weapon_anim::GrenadeRole r, int *seqOut = nullptr, bool *fromModel = nullptr );	// the model length, else FallbackGrenadeAnimLength( r )
 	virtual float FallbackGrenadeAnimLength( tf_weapon_anim::GrenadeRole r ) const { return 0.0f; }
+	// P15af: the grenade holster plays one of two sequences: holster (pin in) or holster_pulledpin (the pin is out); HolsterLength and StartHolster ask here once
+	virtual tf_weapon_anim::GrenadeRole GrenadeHolsterRole() const { return tf_weapon_anim::GrenadeRole::Holster; }
+	virtual void OnGrenadeHolsterStart() {}		// StartHolster sent the grenade holster sequence (a grenade with the pin out starts putting it back)
 	bool IsAnimEmpty() const;			// a magazine weapon with m_iClip <= 0 (reserve ammo does not matter; the USP chambered round is inside m_iClip)
 	const tf_weapon_anim::AnimSet &NamedAnims();	// resolved from the current view model, cached by its header
 	int NamedAnim( tf_weapon_anim::Role r );	// Pick on NamedAnims(): the role, else its fallback, else -1

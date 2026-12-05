@@ -5082,7 +5082,7 @@ bool CBasePlayer::TF_DropItem( CBasePlayerItem *pWeapon, bool withReserve )
 		CBaseWeaponContext *gctx = TF_ContextOf( pWeapon );
 		if ( gctx && gctx->UsesGrenadeAnims() && static_cast<CGrenadeWeaponContext *>( gctx )->ThrowInProgress() )
 		{
-			ALERT( at_aiconsole, "TFGREN drop refused reason=%s p=%d w=%s\n", gctx->BusyAnimLeft() >= tf_grenade::kArmedBusy ? "pin-out" : "throwing", entindex(), STRING( pWeapon->pev->classname ));
+			ALERT( at_aiconsole, "TFGREN drop refused reason=%s p=%d w=%s\n", static_cast<CGrenadeWeaponContext *>( gctx )->IsPinOut() ? "pin-out" : "throwing", entindex(), STRING( pWeapon->pev->classname ));
 			return false;
 		}
 		withReserve = true;

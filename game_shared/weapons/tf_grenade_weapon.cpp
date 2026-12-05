@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "weapons/tf_grenade_weapon.h"
 #include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_shoot_anim.h"
 #include <utility>
 #include <stdio.h>
 
@@ -77,7 +78,10 @@ void CGrenadeWeaponContext::Log( const char *what, const char *extra )
 
 void CGrenadeWeaponContext::AdvanceTimers( float dt )
 {
+	const float before = m_flPhaseLeft;
 	m_flPhaseLeft -= dt;
+	if( m_state == State::PinReturning && before > 0.0f && m_flPhaseLeft <= 0.0f )
+		Log( "pin-seat" );	// the pin is back in: the grenade is safe from here on
 	if( m_flPhaseLeft < -0.001f )
 		m_flPhaseLeft = -0.001f;
 }
@@ -111,6 +115,8 @@ void CGrenadeWeaponContext::Holster()
 {
 	if( m_state == State::Armed || m_state == State::PinPulling )
 		Log( "safe", "why=holster" );	// the pin goes back in: nothing was thrown
+	else if( m_state == State::PinReturning )
+		Log( "safe", "why=holster-pulledpin" );	// holster_pulledpin is over: the count is unchanged (P15af)
 	m_state = State::Idle;
 	m_flPhaseLeft = 0.0f;
 	m_fSwitchDeferred = false;
@@ -196,10 +202,40 @@ void CGrenadeWeaponContext::DoRelease()
 #endif
 }
 
+GrenadeRole CGrenadeWeaponContext::GrenadeHolsterRole() const
+{
+	return m_state == State::Armed || m_state == State::PinReturning ? GrenadeRole::HolsterPulledPin : GrenadeRole::Holster;
+}
+
+float CGrenadeWeaponContext::PinSeatTime()
+{
+	const studiohdr_t *hdr = m_pLayer->GetViewModelHeader();
+	const int seq = GrenadeAnim( GrenadeRole::HolsterPulledPin );
+	const float fps = seq >= 0 ? tf_shoot_anim::SequenceFps( hdr, seq ) : -1.0f;
+	if( fps <= 0.0f )
+		return FallbackPinSeatTime();
+	float t = (float)PinSeatFrame() / fps;
+	const float len = tf_shoot_anim::SequenceLength( hdr, seq );
+	if( len >= 0.0f && t > len )
+		t = len;
+	return t;
+}
+
+void CGrenadeWeaponContext::OnGrenadeHolsterStart()
+{
+	if( m_state != State::Armed )
+		return;
+	m_state = State::PinReturning;
+	m_flPhaseLeft = PinSeatTime();
+	char extra[48];
+	sprintf_s( extra, sizeof( extra ), "seat=%.4f", m_flPhaseLeft );
+	Log( "pin-return", extra );
+}
+
 bool CGrenadeWeaponContext::ReleaseForDeath()
 {
 #ifndef CLIENT_DLL
-	if( m_state != State::Armed )
+	if( !IsPinOut())
 		return false;
 	CBasePlayer *pl = m_pLayer->GetWeaponEntity()->m_pPlayer;
 	const tf_grenade::Def *d = Def();
