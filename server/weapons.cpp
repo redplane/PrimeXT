@@ -486,6 +486,24 @@ BEGIN_DATADESC( CBasePlayerWeapon )
 		std::memcpy(&v, pData, dataSize);
 		p->m_pWeaponContext->ApplyRateOfFireState(v);
 	}),
+	// P15ac: the throw state of a grenade (its state and the queued-switch bit, through the net extra); the pin stays out across a save. Other weapons save 0 and ignore it. The phase time is not saved (a restored phase ends at once).
+	DEFINE_CUSTOM_FIELD( m_iTfGrenadeState, FIELD_INTEGER, [](CBaseEntity *pEntity, void *pData, size_t dataSize) {
+		CBasePlayerWeapon *p = reinterpret_cast<CBasePlayerWeapon*>(pEntity);
+		WeaponNetExtra ex;
+		if( p->m_pWeaponContext->UsesGrenadeAnims())
+			p->m_pWeaponContext->WriteNetExtra( ex );
+		std::memcpy(pData, &ex.iuser3, dataSize);
+	},
+	[](CBaseEntity *pEntity, const void *pData, size_t dataSize) {
+		CBasePlayerWeapon *p = reinterpret_cast<CBasePlayerWeapon*>(pEntity);
+		WeaponNetExtra ex;
+		std::memcpy(&ex.iuser3, pData, dataSize);
+		if( p->m_pWeaponContext->UsesGrenadeAnims())
+		{
+			p->m_pWeaponContext->ReadNetExtra( ex );
+			ALERT( at_aiconsole, "TFGREN restore w=%s state=%d\n", p->m_pWeaponContext->WeaponLogName(), ex.iuser3 );
+		}
+	}),
 	// P12i A15: the current firing mode (private in the context, so through its accessors). An old save has no such field: the constructor's default stays.
 	// The queued reload and the shoot-animation timer are not saved: a load starts with nothing queued.
 	DEFINE_CUSTOM_FIELD( m_iTriggerMode, FIELD_INTEGER, [](CBaseEntity *pEntity, void *pData, size_t dataSize) {

@@ -76,6 +76,7 @@ public:
 	virtual bool CanHolster() { return true; };		// can this weapon be put away right nxow?
 	// Tactical Force P15ac (D16): a switch requested while the weapon is busy waits for the running animation (a grenade). 0 = not busy (every gun: unchanged).
 	virtual float BusyAnimLeft() { return 0.0f; }
+	virtual bool IsPinOutPose() const { return false; }	// P15ac: the p_ pose bit "armed" of a grenade (the pin is out)
 	virtual void SetSwitchDeferred( bool deferred ) {}	// the player's queued switch rides in the weapon that waits (networked in its WeaponNetExtra)
 	virtual bool SwitchDeferred() const { return false; }
 	virtual void AdvanceTimers( float dt ) {}		// per frame / per command countdowns of the weapon (server UpdateWeaponTimers and client prediction)
