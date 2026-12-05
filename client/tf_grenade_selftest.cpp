@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_shoot_anim.h"
 #include "weapons/tf_ammo.h"
+#include "tf_view_tilt.h"
 #include "weapons/tf_weapon_pose.h"
 #include "weapons/tf_armoury.h"
 #include "weapons/tf_loadout.h"
@@ -264,6 +265,8 @@ void TestGrenadeAnimSet( void )
 	}
 	const GrenadeAnimSet set = ResolveGrenade( hdr );
 	Check( GrenadeMissingMask( set ) == 0, "P15ac anims: the installed v_m-61.mdl has idle, pullpin, throw, draw and holster" );
+	Check( tf_view_tilt::IsTiltSequence( hdr, set.seq[(int)GrenadeRole::PullPin] ) && tf_view_tilt::IsTiltSequence( hdr, set.seq[(int)GrenadeRole::Throw] ) && tf_view_tilt::IsTiltSequence( hdr, set.seq[(int)GrenadeRole::Draw] )
+		&& tf_view_tilt::IsTiltSequence( hdr, set.seq[(int)GrenadeRole::Holster] ) && !tf_view_tilt::IsTiltSequence( hdr, set.seq[(int)GrenadeRole::Idle] ), "P15ac tilt: on the installed v_m-61.mdl pullpin, throw, draw and holster tilt the view (P15r camera bone), idle does not" );
 	Check( Near( tf_shoot_anim::SequenceLength( hdr, set.seq[(int)GrenadeRole::PullPin] ), 1.463, 0.02 ) && Near( tf_shoot_anim::SequenceLength( hdr, set.seq[(int)GrenadeRole::Throw] ), 0.933, 0.02 )
 		&& Near( tf_shoot_anim::SequenceLength( hdr, set.seq[(int)GrenadeRole::Draw] ), 1.0, 0.02 ) && Near( tf_shoot_anim::SequenceLength( hdr, set.seq[(int)GrenadeRole::Holster] ), 2.733, 0.02 ),
 		"P15ac anims: pullpin 1.463 s, throw 0.933 s, draw 1.0 s, holster 2.733 s" );

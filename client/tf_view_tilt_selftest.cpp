@@ -60,6 +60,7 @@ void TestNames( void )
 	bool all = true;
 	for( const char *s : tilt ) all = all && IsTiltSequenceLabel( s );
 	Check( all, "P15r names: draw, draw_initial, draw_empty, reload, reload_empty, holster, holster_empty tilt the view" );
+	Check( IsTiltSequenceLabel( "pullpin" ) && IsTiltSequenceLabel( "throw" ) && IsTiltSequenceLabel( "Pullpin" ), "P15ac names: the grenade set's pullpin and throw tilt the view, with draw and holster" );
 	Check( !IsTiltSequenceLabel( "idle" ) && !IsTiltSequenceLabel( "idle_empty" ) && !IsTiltSequenceLabel( "shoot" ) && !IsTiltSequenceLabel( "shoot_empty" ), "P15r names: idle and shoot do not tilt the view" );
 }
 
