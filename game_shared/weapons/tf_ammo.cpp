@@ -9,6 +9,10 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_weapon_assets.h"
+#include "weapons/m61.h"
+#ifdef TF_DEV_TESTS
+#include "weapons/tf_dev_grenade.h"
+#endif
 
 namespace tf_ammo
 {
@@ -38,6 +42,13 @@ const AmmoType kTypes[] = {
 	{ 24, "9mm", "9x19mm", 120, "ammo_9mm", 30, TF_AMMO_MODEL( "9mm" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "9mm" ), "9mm" },
 	// 7.62x39mm (P14v, [human] 2026-12-02): own type, MaxCarry 180, box 30 = AMMO_762NATO_BUY ([RGD] weapontype.h:313); the CS AK shares 762Nato with the G3SG1, TF's 762nato row is the Dragunov's, so the CS ammo name is empty (as the MP7's 4.6x30)
 	{ 25, "762x39", "7.62x39mm", 180, "ammo_762x39", 30, TF_AMMO_MODEL( "762x39" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "762x39" ), "" },
+	// P15ac: the carried count of a grenade type. No box / ammo_ entity (the grenade is its own pick-up), the HUD icon is the weapon's ammo sprite
+	{ 26, M61_AMMO, "M61 grenade", M61_MAX_CARRY, nullptr, 0, nullptr, nullptr, TF_AMMO_SPRITE( "m61" ), "HEGrenade", true },
+#ifdef TF_DEV_TESTS
+	{ 31, TF_DEVGRENADE1_AMMO, "dev grenade 1", 2, nullptr, 0, nullptr, nullptr, TF_AMMO_SPRITE( "m61" ), "", true },
+	{ 30, TF_DEVGRENADE2_AMMO, "dev grenade 2", 2, nullptr, 0, nullptr, nullptr, TF_AMMO_SPRITE( "m61" ), "", true },
+	{ 29, TF_DEVGRENADE3_AMMO, "dev grenade 3", 2, nullptr, 0, nullptr, nullptr, TF_AMMO_SPRITE( "m61" ), "", true },
+#endif
 };
 
 char Lower( char c ) { return ( c >= 'A' && c <= 'Z' ) ? (char)( c - 'A' + 'a' ) : c; }

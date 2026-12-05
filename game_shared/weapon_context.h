@@ -74,6 +74,11 @@ public:
 	virtual const char *PlayerWeaponModel() const { return nullptr; }	// P13m: the p_ model Deploy sets and Precache registers; nullptr = none
 	virtual bool Deploy() { return true; };		// returns is deploy was successful	 
 	virtual bool CanHolster() { return true; };		// can this weapon be put away right nxow?
+	// Tactical Force P15ac (D16): a switch requested while the weapon is busy waits for the running animation (a grenade). 0 = not busy (every gun: unchanged).
+	virtual float BusyAnimLeft() { return 0.0f; }
+	virtual void SetSwitchDeferred( bool deferred ) {}	// the player's queued switch rides in the weapon that waits (networked in its WeaponNetExtra)
+	virtual bool SwitchDeferred() const { return false; }
+	virtual void AdvanceTimers( float dt ) {}		// per frame / per command countdowns of the weapon (server UpdateWeaponTimers and client prediction)
 	virtual void Holster();
 	virtual bool IsAimingScoped() const { return false; }	// P12z: the player is aiming through a scope (CScopedWeaponContext overrides)
 	const char *PlayerAnimExtension( const char *deployExt ) const;	// P12z: the third-person animation set, see tf_player_anim.h
@@ -170,6 +175,12 @@ public:
 	// animations by name and plays the _empty variants; every other weapon keeps its index lists and its instant switch-away.
 	int m_fDrawnBefore = 0;				// the weapon was drawn since a player got it (saved; weapon_data_t.m_iWeaponState bit 6; cleared by CBasePlayerWeapon::AddToPlayer)
 	bool UsesNamedAnims() const;			// the registry row of m_iId has namedAnims
+	// P15ac: the 5-animation grenade set (idle, pullpin, throw, draw, holster), found by name
+	bool UsesGrenadeAnims() const;			// the registry row of m_iId has grenadeAnims
+	const tf_weapon_anim::GrenadeAnimSet &GrenadeAnims();	// resolved from the current view model, cached by its header
+	int GrenadeAnim( tf_weapon_anim::GrenadeRole r );	// the role's sequence, -1 when the model has none
+	float GrenadeAnimLength( tf_weapon_anim::GrenadeRole r, int *seqOut = nullptr, bool *fromModel = nullptr );	// the model length, else FallbackGrenadeAnimLength( r )
+	virtual float FallbackGrenadeAnimLength( tf_weapon_anim::GrenadeRole r ) const { return 0.0f; }
 	bool IsAnimEmpty() const;			// a magazine weapon with m_iClip <= 0 (reserve ammo does not matter; the USP chambered round is inside m_iClip)
 	const tf_weapon_anim::AnimSet &NamedAnims();	// resolved from the current view model, cached by its header
 	int NamedAnim( tf_weapon_anim::Role r );	// Pick on NamedAnims(): the role, else its fallback, else -1
@@ -255,6 +266,9 @@ protected:
 	void FinishShootAnim( int iAnim, float len, bool fromModel );	// m_flShootAnimEnd, the TFANIM line, the queued reload moves
 
 private:
+	tf_weapon_anim::GrenadeAnimSet m_grenadeSet;	// P15ac: cache of GrenadeAnims()
+	const studiohdr_t *m_grenadeSetHdr = nullptr;
+	bool m_grenadeSetValid = false;
 	tf_weapon_anim::AnimSet m_animSet;		// P15p: cache of NamedAnims()
 	const studiohdr_t *m_animSetHdr = nullptr;	// the header m_animSet was resolved from
 	bool m_animSetValid = false;

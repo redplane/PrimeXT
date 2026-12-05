@@ -28,6 +28,8 @@ Request OnRequest( const RequestIn &in )
 
 	if( !tf_weapon_select::AllowSwitch( in.hasActive, in.activeCanHolster, in.hasActive && in.requestedId == in.activeId ))
 		return Request::Ignore;
+	if( in.hasActive && in.activeBusyLeft > 0.0f )
+		return Request::Defer;	// P15ac: a busy grenade finishes its animation first
 	if( in.hasActive && in.holsterLen > 0.0f )
 		return Request::StartHolster;
 	return Request::SwitchNow;
@@ -42,6 +44,7 @@ const char *RequestName( Request r )
 	case Request::StartHolster:	return "start-holster";
 	case Request::Retarget:		return "retarget";
 	case Request::CancelHolster:	return "cancel-holster";
+	case Request::Defer:		return "defer";
 	}
 	return "";
 }

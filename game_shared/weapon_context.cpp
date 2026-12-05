@@ -385,6 +385,19 @@ bool CBaseWeaponContext :: DefaultDeploy( char *szViewModel, char *szWeaponModel
 		sprintf_s( line, sizeof( line ), "TFWANIM draw w=%s role=%s seq=%d len=%.4f src=%s", WeaponLogName(), tf_weapon_anim::RoleLabel( role ), seq, drawLen, fromModel ? "model" : "fallback" );
 		NamedLog( line );
 	}
+	else if( iAnim == tf_weapon_anim::kFromGrenadeSet )
+	{
+		// P15ac: the grenade set's draw; the wait before the grenade can be used is the animation's length
+		int seq = -1;
+		bool fromModel = false;
+		drawLen = GrenadeAnimLength( tf_weapon_anim::GrenadeRole::Draw, &seq, &fromModel );
+		idleDue = drawLen;
+		SendWeaponAnim( seq >= 0 ? seq : 0, body );
+		m_fDrawnBefore = 1;
+		char line[160];
+		sprintf_s( line, sizeof( line ), "TFGREN draw w=%s seq=%d len=%.4f src=%s", WeaponLogName(), seq, drawLen, fromModel ? "model" : "fallback" );
+		NamedLog( line );
+	}
 	else
 		SendWeaponAnim( iAnim, body );
 
@@ -1132,8 +1145,53 @@ void CBaseWeaponContext::NamedWeaponIdle()
 	NamedLog( line );
 }
 
+bool CBaseWeaponContext::UsesGrenadeAnims() const
+{
+	const tf_weapon_registry::WeaponEntry *row = tf_weapon_registry::FindById( m_iId );
+	return row && row->grenadeAnims;
+}
+
+const tf_weapon_anim::GrenadeAnimSet &CBaseWeaponContext::GrenadeAnims()
+{
+	const studiohdr_t *hdr = m_pLayer->GetViewModelHeader();
+	if( !m_grenadeSetValid || hdr != m_grenadeSetHdr )
+	{
+		m_grenadeSet = tf_weapon_anim::ResolveGrenade( hdr );
+		m_grenadeSetHdr = hdr;
+		m_grenadeSetValid = true;
+		char missing[160], line[220];
+		tf_weapon_anim::GrenadeMissingLabels( tf_weapon_anim::GrenadeMissingMask( m_grenadeSet ), missing, sizeof( missing ));
+		sprintf_s( line, sizeof( line ), "TFGREN set w=%s model=%s missing=%s", WeaponLogName(), hdr ? "read" : "unknown", hdr ? missing : "all" );
+		NamedLog( line );
+	}
+	return m_grenadeSet;
+}
+
+int CBaseWeaponContext::GrenadeAnim( tf_weapon_anim::GrenadeRole r )
+{
+	return GrenadeAnims().seq[(int)r];
+}
+
+float CBaseWeaponContext::GrenadeAnimLength( tf_weapon_anim::GrenadeRole r, int *seqOut, bool *fromModel )
+{
+	const int seq = GrenadeAnim( r );
+	if( seqOut )
+		*seqOut = seq;
+	const float len = seq >= 0 ? m_pLayer->GetViewModelSequenceLength( seq ) : -1.0f;
+	if( fromModel )
+		*fromModel = len >= 0.0f;
+	return len >= 0.0f ? len : FallbackGrenadeAnimLength( r );
+}
+
 float CBaseWeaponContext::HolsterLength()
 {
+	if( UsesGrenadeAnims() )
+	{
+		if( GrenadeAnim( tf_weapon_anim::GrenadeRole::Holster ) < 0 )
+			return 0.0f;	// the model has no holster animation: switch at once
+		const float glen = GrenadeAnimLength( tf_weapon_anim::GrenadeRole::Holster );
+		return glen > 0.0f ? glen : 0.0f;
+	}
 	if( !UsesNamedAnims() )
 		return 0.0f;
 	const tf_weapon_anim::Role role = tf_weapon_anim::HolsterRole( IsAnimEmpty() );
@@ -1148,6 +1206,19 @@ bool CBaseWeaponContext::StartHolster()
 	const float len = HolsterLength();
 	if( len <= 0.0f )
 		return false;
+
+	if( UsesGrenadeAnims() )
+	{
+		int gseq = -1;
+		bool gfromModel = false;
+		GrenadeAnimLength( tf_weapon_anim::GrenadeRole::Holster, &gseq, &gfromModel );
+		SendWeaponAnim( gseq );
+		m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting() ) + len + 60.0f;	// nothing idles during the holster
+		char gline[160];
+		sprintf_s( gline, sizeof( gline ), "TFGREN holster w=%s seq=%d len=%.4f src=%s", WeaponLogName(), gseq, len, gfromModel ? "model" : "fallback" );
+		NamedLog( gline );
+		return true;
+	}
 
 	const tf_weapon_anim::Role role = tf_weapon_anim::HolsterRole( IsAnimEmpty() );
 	int seq = -1;

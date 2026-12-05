@@ -20,6 +20,7 @@ namespace tf_weapon_anim
 enum class Role : uint8_t { Idle, IdleEmpty, Draw, DrawInitial, DrawEmpty, Shoot, ShootEmpty, Reload, ReloadEmpty, Holster, HolsterEmpty, Count };
 constexpr int kRoleCount = (int)Role::Count;
 constexpr int kFromSet = -2;		// DefaultDeploy / DefaultReload animation argument: pick the role from the named set
+constexpr int kFromGrenadeSet = -3;	// P15ac: DefaultDeploy animation argument: the draw of the grenade set
 
 const char *RoleLabel( Role r );	// "idle" ... "holster_empty"; "" out of range
 Role Fallback( Role r );		// Q1; a base role returns itself (= no fallback)
@@ -48,4 +49,13 @@ constexpr int kDrawnBit = 1 << 6;
 constexpr int kNetStateBits = 7;
 constexpr int PackDrawn( int raw6, bool drawn ) { return ( raw6 & 63 ) | ( drawn ? kDrawnBit : 0 ); }
 constexpr bool DrawnOf( int raw ) { return ( raw & kDrawnBit ) != 0; }
+
+// P15ac: the grenade set (5 names, found by name, no fallbacks): idle, pullpin, throw, draw, holster. Independent of the 11-animation gun set.
+enum class GrenadeRole : uint8_t { Idle, PullPin, Throw, Draw, Holster, Count };
+constexpr int kGrenadeRoleCount = (int)GrenadeRole::Count;
+struct GrenadeAnimSet { int16_t seq[kGrenadeRoleCount]; };	// -1 = the model has no such animation
+const char *GrenadeRoleLabel( GrenadeRole r );			// "idle" "pullpin" "throw" "draw" "holster"; "" out of range
+GrenadeAnimSet ResolveGrenade( const studiohdr_t *hdr );	// by label, case-insensitive; null header: all -1
+uint32_t GrenadeMissingMask( const GrenadeAnimSet &s );		// bit per role the model does not have; a null header = every bit
+int GrenadeMissingLabels( uint32_t mask, char *out, int outSize );	// "pullpin,throw" or "none"
 }

@@ -142,4 +142,61 @@ IdleAction IdleFor( bool empty, const AnimSet &s )
 		return { IdleKind::Hold, Role::ShootEmpty };
 	return { IdleKind::Play, Role::Idle };
 }
+
+// P15ac: the grenade set
+namespace
+{
+const char *const kGrenadeLabels[kGrenadeRoleCount] = { "idle", "pullpin", "throw", "draw", "holster" };
+}
+
+const char *GrenadeRoleLabel( GrenadeRole r )
+{
+	const int i = (int)r;
+	return ( i >= 0 && i < kGrenadeRoleCount ) ? kGrenadeLabels[i] : "";
+}
+
+GrenadeAnimSet ResolveGrenade( const studiohdr_t *hdr )
+{
+	GrenadeAnimSet s;
+	for( int i = 0; i < kGrenadeRoleCount; i++ )
+		s.seq[i] = hdr ? (int16_t)tf_shoot_anim::FindSequenceByLabel( hdr, kGrenadeLabels[i] ) : (int16_t)-1;
+	return s;
+}
+
+uint32_t GrenadeMissingMask( const GrenadeAnimSet &s )
+{
+	uint32_t mask = 0;
+	for( int i = 0; i < kGrenadeRoleCount; i++ )
+		if( s.seq[i] < 0 )
+			mask |= 1u << i;
+	return mask;
+}
+
+int GrenadeMissingLabels( uint32_t mask, char *out, int outSize )
+{
+	if( !out || outSize <= 0 )
+		return 0;
+	out[0] = 0;
+	int n = 0;
+	for( int i = 0; i < kGrenadeRoleCount; i++ )
+	{
+		if( !( mask & ( 1u << i )))
+			continue;
+		const char *label = kGrenadeLabels[i];
+		const int need = (int)strlen( label ) + ( n ? 1 : 0 );
+		if( n + need >= outSize )
+			break;
+		if( n )
+			out[n++] = ',';
+		memcpy( out + n, label, strlen( label ) + 1 );
+		n += (int)strlen( label );
+	}
+	if( n == 0 )
+	{
+		strncpy( out, "none", outSize - 1 );
+		out[outSize - 1] = 0;
+		n = (int)strlen( out );
+	}
+	return n;
+}
 }

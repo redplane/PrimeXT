@@ -25,6 +25,9 @@ const AnimSet kSubmachineGunSet = { nullptr, nullptr, true };
 // P15d: the C4 is carried with the "c4" hold ("ref_aim_c4", "ref_shoot_c4"); it never reloads, so no reload pose (terror.mdl has no crouch_reload_c4)
 const AnimSet kEquipmentSet = { nullptr, nullptr, false };
 
+// P15ac: a grenade is held with the "grenade" extension (ref_aim_grenade / ref_shoot_grenade); no reload pose
+const AnimSet kGrenadeSet = { nullptr, nullptr, false };
+
 struct ClassRow { tf_weapon_registry::WeaponClass cls; const AnimSet *set; };
 const ClassRow kRows[] =
 {
@@ -33,6 +36,7 @@ const ClassRow kRows[] =
 	{ tf_weapon_registry::WeaponClass::SniperRifle, &kRifleSet },
 	{ tf_weapon_registry::WeaponClass::SubmachineGun, &kSubmachineGunSet },	// P13b
 	{ tf_weapon_registry::WeaponClass::Equipment, &kEquipmentSet },	// P15d
+	{ tf_weapon_registry::WeaponClass::Grenade, &kGrenadeSet },	// P15ac
 	// Pistol and Shotgun: no row, they keep the extension their weapon deploys with (onehanded, shotgun)
 };
 }

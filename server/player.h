@@ -334,7 +334,7 @@ public:
 	int TF_CountItemsInSlot( int iSlot, CBasePlayerItem **ppOut, int iMaxOut, CBasePlayerItem *pExclude = NULL );	// P11j: items in a HUD slot
 	void TF_UpdateCarrierBody( void );	// P15d D4: pev->body 1 (the backpack part: the C4 pack) while a C4 is carried and not in hand, else 0
 	bool TF_GiveWeapon( const tf_weapon_registry::WeaponEntry &entry );	// P11j: the TF give path; false (with a console message) if refused
-	bool TF_GiveNewItem( const char *classname, bool armouryMode = false );	// P12e: GiveNamedItem that reports whether anything was taken (weapon or reserve); a refused leftover is removed
+	bool TF_GiveNewItem( const char *classname, bool armouryMode = false, int grenadeCount = 0 );	// P12e: GiveNamedItem that reports whether anything was taken (weapon or reserve); a refused leftover is removed
 	// P11d: packs one weapon (and optionally the reserve ammo of its type) into its own weaponbox, shared by G and the death drop
 	// P15t: withReserve packs the reserve of the weapon's ammo type (reserveOverride >= 0: that many, the death-drop split) and takes it from the player
 	class CWeaponBox *TF_DropWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, const Vector &velocity, bool withReserve = false, int reserveOverride = -1 );

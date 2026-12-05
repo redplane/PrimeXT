@@ -16,7 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_bot
 {
 // weapon class numbers are tf_weapon_registry's WeaponClass: 0 pistol 1 shotgun 2 rifle 3 marksman 4 sniper 5 submachine gun 6 equipment (the C4)
-constexpr int kClassPistol = 0, kClassShotgun = 1, kClassRifle = 2, kClassMarksman = 3, kClassSniper = 4, kClassSmg = 5, kClassEquipment = 6;
+constexpr int kClassPistol = 0, kClassShotgun = 1, kClassRifle = 2, kClassMarksman = 3, kClassSniper = 4, kClassSmg = 5, kClassEquipment = 6, kClassGrenade = 7;	// P15ac: a grenade is never rated, picked or aimed by a bot (they do not throw yet)
 constexpr float kZoomDist = 800.0f;		// scoped weapons zoom above this
 constexpr float kTapDist = 1000.0f;		// a non-sniper taps above this
 constexpr float kFriendCapsule = 16.0f;

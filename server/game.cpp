@@ -36,6 +36,14 @@
 #include "weapons/tf_map_filter.h"
 #include "weapons/tf_ground_weapon.h"
 #include "weapons/c4.h"
+#include "weapons/tf_grenade.h"
+#include "weapons/tf_grenade_weapon.h"
+#include "weapons/tf_weapon_registry.h"
+#include "tf_player_grenade.h"
+#include "weapons/tf_armoury.h"
+#ifdef TF_DEV_TESTS
+#include "weapons/tf_dev_grenade.h"
+#endif
 #include <type_traits>
 #include "weapons/tf_weapon_pose.h"
 #include "server_weapon_layer_impl.h"
@@ -522,6 +530,7 @@ void Cmd_ShowTriggers_f( void )
 // This gets called one time when the game is initialied
 
 #ifdef TF_DEV_TESTS
+cvar_t tf_dev_grenade_fuse = { "tf_dev_grenade_fuse", "0", 0 };	// P15ac test build: > 0 overrides the fuse of a thrown grenade (0 = the type's fuse)
 /*
 =================
 tf_test_usermsg <motd|textmsg|weaponlist|hudmsg|saytext> <client#>
@@ -1828,6 +1837,269 @@ static void Cmd_TestEye_f( void )
 	ALERT( at_console, "TFEYETEST %s: %s\n", rules, fails ? "FAIL" : "PASS" );
 }
 
+
+// tf_test_grenade <client#> [setup [count] | throw [pitch] | armed | report | ...]: P15ac self-test of the player grenades on the ACTIVE rules class.
+// No stage: the synchronous checks (give, carry, drop, pick-up, the explosion, death with the pin out). Stages for the live runs:
+//  setup [n]  strip, give a USP, n M61 (default 2), dev-grenade-2 and dev-grenade-3
+//  armed      hold Fire for 2 s (the pin is pulled and stays out, the throw follows at the end)
+//  throw [p]  face pitch p (default -35) and throw: Fire is held 1.7 s then released
+//  select <code>  the system selection of that weapon (the real key path is the slot key)
+//  report     state, counts, live grenades
+static void TestGrenadeLine( bool ok, const char *rules, const char *what, int &fails )
+{
+	ALERT( at_console, "TFGRENTEST %s: %s %s\n", rules, ok ? "ok  " : "FAIL", what );
+	if ( !ok ) fails++;
+}
+
+static int TestGrenadeCount( CBasePlayer *pl, const char *ammo )
+{
+	const int idx = CBasePlayer::GetAmmoIndex( ammo );
+	return idx >= 0 ? pl->AmmoInventory( idx ) : -1;
+}
+
+static int TestGrenadeCarriedInSlot( CBasePlayer *pl, int hudSlot )
+{
+	return pl->TF_CountItemsInSlot( hudSlot, NULL, 0 );
+}
+
+static CGrenadeWeaponContext *TestGrenadeCtx( CBasePlayer *pl, const char *cls )
+{
+	CBasePlayerWeapon *w = TestCarried( pl, cls );
+	CBaseWeaponContext *c = w ? w->m_pWeaponContext.get() : NULL;
+	return ( c && c->UsesGrenadeAnims() ) ? static_cast<CGrenadeWeaponContext *>( c ) : NULL;
+}
+
+static void Cmd_TestGrenade_f( void )
+{
+	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
+	if ( CMD_ARGC() < 2 )
+	{
+		ALERT( at_console, "usage: tf_test_grenade <client#> [setup [n]|throw [pitch]|armed|select <code>|report]\n" );
+		return;
+	}
+	CBasePlayer *pl = TestClientArg( 1 );
+	if ( !pl )
+		return;
+	const char *stage = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "";
+	const tf_weapon_registry::WeaponEntry *m61 = tf_weapon_registry::FindByCode( "m-61" );
+	const tf_weapon_registry::WeaponEntry *usp = tf_weapon_registry::FindByCode( "hk-usp" );
+	const tf_weapon_registry::WeaponEntry *d1 = tf_weapon_registry::FindByCode( "dev-grenade-1" );
+	const tf_weapon_registry::WeaponEntry *d2 = tf_weapon_registry::FindByCode( "dev-grenade-2" );
+	const tf_weapon_registry::WeaponEntry *d3 = tf_weapon_registry::FindByCode( "dev-grenade-3" );
+
+	if ( !strcmp( stage, "report" ))
+	{
+		CGrenadeWeaponContext *g = TestGrenadeCtx( pl, "weapon_m61" );
+		ALERT( at_console, "TFGRENTEST %s: report m61=%d state=%s phase=%.3f active=%s live=%d frags=%.0f health=%.0f\n", rules, TestGrenadeCount( pl, "m61" ), g ? tf_grenade::StateName( g->GrenadeState()) : "none",
+			g ? g->PhaseLeft() : 0.0f, pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none", TF_LiveGrenadeCount(), pl->pev->frags, pl->pev->health );
+		for ( CBaseEntity *e = NULL; ( e = UTIL_FindEntityByClassname( e, "grenade" )) != NULL; )
+			if ( CPlayerGrenade *pg = dynamic_cast<CPlayerGrenade *>( e ))
+				ALERT( at_console, "TFGRENTEST %s: live grenade ent=%d fuse-left=%.2f pos=(%.0f %.0f %.0f) bounces=%d\n", rules, pg->entindex(), pg->pev->dmgtime - gpGlobals->time,
+					pg->GetAbsOrigin().x, pg->GetAbsOrigin().y, pg->GetAbsOrigin().z, pg->m_iBounces );
+		return;
+	}
+	if ( !strcmp( stage, "setup" ))
+	{
+		const int n = CMD_ARGC() > 3 ? atoi( CMD_ARGV( 3 )) : 2;
+		pl->RemoveAllItems( FALSE );
+		pl->TF_GiveWeapon( *usp );
+		for ( int i = 0; i < n; i++ )
+			pl->TF_GiveWeapon( *m61 );
+		pl->TF_GiveWeapon( *d2 );
+		pl->TF_GiveWeapon( *d3 );
+		pl->SelectItem( "weapon_m61", tf_weapon_switch::How::Instant );
+		ALERT( at_console, "TFGRENTEST %s: setup m61=%d dev2=%d dev3=%d\n", rules, TestGrenadeCount( pl, "m61" ), TestGrenadeCount( pl, TF_DEVGRENADE2_AMMO ), TestGrenadeCount( pl, TF_DEVGRENADE3_AMMO ));
+		return;
+	}
+	if ( !strcmp( stage, "select" ))
+	{
+		if ( CMD_ARGC() > 3 )
+			pl->SelectItem( CMD_ARGV( 3 ), tf_weapon_switch::How::Holster );
+		return;
+	}
+	if ( !strcmp( stage, "place" ))
+	{
+		// place <x> <y> <z> <pitch> <yaw>: put the player there, facing that way (screenshots of the grenade on the floor)
+		if ( CMD_ARGC() < 8 )
+			return;
+		UTIL_SetOrigin( pl, Vector( (float)atof( CMD_ARGV( 3 )), (float)atof( CMD_ARGV( 4 )), (float)atof( CMD_ARGV( 5 ))));
+		pl->pev->velocity = g_vecZero;
+		pl->pev->angles = Vector( (float)atof( CMD_ARGV( 6 )), (float)atof( CMD_ARGV( 7 )), 0 );
+		pl->pev->v_angle = pl->pev->angles;
+		pl->pev->fixangle = 1;
+		return;
+	}
+	if ( !strcmp( stage, "stuff" ))
+	{
+		// stuff <command>: runs a console command on that client (+attack / -attack / weapon_x: the real input path, for the two-client evidence runs)
+		if ( CMD_ARGC() > 3 )
+			CLIENT_COMMAND( pl->edict(), "%s\n", CMD_ARGV( 3 ));
+		return;
+	}
+	if ( !strcmp( stage, "boom" ))
+	{
+		// boom <target client#>: a grenade owned by this client detonates on the target at once (the kill credit and the self / friendly damage rules)
+		CBasePlayer *target = CMD_ARGC() > 3 ? TestClientArg( 3 ) : NULL;
+		if ( !target )
+			return;
+		const tf_grenade::Def *bd = tf_grenade::DefFor( WEAPON_M61 );
+		CPlayerGrenade *bg = CPlayerGrenade::Throw( pl, *bd, target->GetAbsOrigin() + Vector( 0, 0, 8 ), g_vecZero, 0.05f, "boom" );
+		bg->pev->movetype = MOVETYPE_NONE;
+		ALERT( at_console, "TFGRENTEST %s: boom on client %s owner=%d\n", rules, CMD_ARGV( 3 ), pl->entindex());
+		return;
+	}
+	if ( !strcmp( stage, "boomnpc" ))
+	{
+		// boomnpc: a grenade owned by this client detonates on every living NPC at once (the no-gib and corpse-on-the-floor evidence)
+		const tf_grenade::Def *nd = tf_grenade::DefFor( WEAPON_M61 );
+		int n = 0;
+		for ( CBaseEntity *e = NULL; ( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != NULL; )
+		{
+			if ( !e->IsAlive())
+				continue;
+			ALERT( at_console, "TFGRENTEST %s: boomnpc ent=%d at (%.1f %.1f %.1f) health=%.0f\n", rules, e->entindex(), e->GetAbsOrigin().x, e->GetAbsOrigin().y, e->GetAbsOrigin().z, e->pev->health );
+			CPlayerGrenade *ng = CPlayerGrenade::Throw( pl, *nd, e->GetAbsOrigin() + Vector( 0, 0, 24 ), g_vecZero, 0.05f, "boomnpc" );
+			ng->pev->movetype = MOVETYPE_NONE;
+			n++;
+		}
+		ALERT( at_console, "TFGRENTEST %s: boomnpc %d NPC(s)\n", rules, n );
+		return;
+	}
+	if ( !strcmp( stage, "angle" ))
+	{
+		// face a pitch without pressing anything (the real +attack / -attack of the client does the throw)
+		const float pitch = CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : -35.0f;
+		pl->pev->angles = Vector( pitch, pl->pev->v_angle.y, 0 );
+		pl->pev->v_angle = pl->pev->angles;
+		pl->pev->fixangle = 1;
+		ALERT( at_console, "TFGRENTEST %s: angle pitch %.1f\n", rules, pitch );
+		return;
+	}
+	if ( !strcmp( stage, "armed" ) || !strcmp( stage, "throw" ))
+	{
+		if ( !strcmp( stage, "throw" ))
+		{
+			const float pitch = CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : -35.0f;
+			pl->pev->angles = Vector( pitch, pl->pev->v_angle.y, 0 );
+			pl->pev->v_angle = pl->pev->angles;
+			pl->pev->fixangle = 1;
+		}
+		pl->m_iTfDevForceButtons |= IN_ATTACK;
+		pl->m_flTfDevForceUntil = gpGlobals->time + ( !strcmp( stage, "armed" ) ? 2.0f : 1.7f );
+		ALERT( at_console, "TFGRENTEST %s: %s (Fire held until %.2f)\n", rules, stage, pl->m_flTfDevForceUntil );
+		return;
+	}
+
+	// ---- the synchronous checks
+	int fails = 0;
+	auto check = [&]( bool ok, const char *what ) { TestGrenadeLine( ok, rules, what, fails ); };
+	pl->RemoveAllItems( FALSE );
+	for ( CBaseEntity *e = NULL; ( e = UTIL_FindEntityByClassname( e, "weaponbox" )) != NULL; )
+		UTIL_Remove( e );
+	pl->TF_GiveWeapon( *usp );
+	pl->SelectItem( "weapon_hkusp", tf_weapon_switch::How::Instant );
+
+	pl->TF_GiveWeapon( *m61 );
+	check( TestGrenadeCount( pl, "m61" ) == 1 && pl->m_pActiveItem && FClassnameIs( pl->m_pActiveItem->pev, "weapon_m61" ), "give m-61: 1 grenade, selected" );
+	pl->TF_GiveWeapon( *m61 );
+	check( TestGrenadeCount( pl, "m61" ) == 2, "give m-61 again: 2 grenades" );
+	const bool gaveThird = pl->TF_GiveWeapon( *m61 );
+	check( !gaveThird && TestGrenadeCount( pl, "m61" ) == 2, "give m-61 at max carry (2): ignored, still 2" );
+
+	pl->TF_GiveWeapon( *d2 );
+	pl->TF_GiveWeapon( *d3 );
+	CBasePlayerItem *held[ 8 ];
+	const int nHeld = pl->TF_CountItemsInSlot( 3, held, 8 );
+	bool pos = nHeld == 3;
+	int seen = 0;
+	for ( int i = 0; i < nHeld && i < 8; i++ )
+	{
+		const int id = held[i]->iWeaponID();
+		const int p = CBaseWeaponContext::ItemInfoArray[ id ].iPosition;
+		if ( id == WEAPON_M61 && p == 0 ) seen |= 1;
+		if ( id == WEAPON_TF_DEVGRENADE2 && p == 4 ) seen |= 2;
+		if ( id == WEAPON_TF_DEVGRENADE3 && p == 8 ) seen |= 4;
+	}
+	check( pos && seen == 7, "three grenade types carried in HUD slot 4: positions 0 / 4 / 8 (key 4 cycles them)" );
+
+	// another type in grenade slot 1: the stack of M61 is dropped, the new type is given (Q-G6)
+	pl->TF_GiveWeapon( *d1 );
+	CWeaponBox *box = TestNewestBoxWith( "weapon_m61" );
+	check( box && TestBoxAmmo( box, "m61" ) == 2 && !pl->HasNamedPlayerItem( "weapon_m61" ) && pl->HasNamedPlayerItem( "weapon_devgrenade1" ) && TestGrenadeCount( pl, TF_DEVGRENADE1_AMMO ) == 1,
+		"give dev-grenade-1 (slot 1 taken by the M61): the stack of 2 M61 is in a box, dev-grenade-1 is carried" );
+	if ( box )
+	{
+		CBasePlayerItem *bi = NULL;
+		for ( int i = 0; i < MAX_ITEM_TYPES && !bi; i++ ) bi = box->m_rgpPlayerItems[i];
+		check( bi && !g_pGameRules->CanHavePlayerItem( pl, bi ), "the box of M61 is refused while dev-grenade-1 holds grenade slot 1 (another type)" );
+	}
+	pl->TF_GiveWeapon( *m61 );
+	check( pl->HasNamedPlayerItem( "weapon_m61" ) && !pl->HasNamedPlayerItem( "weapon_devgrenade1" ) && TestGrenadeCount( pl, "m61" ) == 1, "give m-61 back: the M61 returns (1), dev-grenade-1 is dropped" );
+
+	// the pick-up counts (a box offers 2): with 1 carried it gives 1, with 2 it is refused, with none it gives 2
+	const bool took1 = pl->TF_GiveNewItem( "weapon_m61", false, 2 );
+	check( took1 && TestGrenadeCount( pl, "m61" ) == 2, "pick-up of a box of 2 with 1 carried: 1 is taken (max carry 2)" );
+	const bool took0 = pl->TF_GiveNewItem( "weapon_m61", false, 2 );
+	check( !took0 && TestGrenadeCount( pl, "m61" ) == 2, "pick-up with 2 carried: refused" );
+	const tf_armoury::ItemMap *arm = tf_armoury::Find( 15 );
+	check( arm && !strcmp( arm->classname, "weapon_m61" ), "armoury item 15 is the M61" );
+
+	// drop the active M61 (the G tap path) while a USP and dev-grenade-2 are carried: the box holds the M61 with 2, the next best weapon is in hand
+	pl->SelectItem( "weapon_m61", tf_weapon_switch::How::Instant );
+	pl->DropPlayerItem( (char *)"", false );
+	CWeaponBox *box2 = TestNewestBoxWith( "weapon_m61" );
+	check( box2 && TestBoxAmmo( box2, "m61" ) == 2 && TestGrenadeCount( pl, "m61" ) == 0 && !pl->HasNamedPlayerItem( "weapon_m61" ), "drop the active M61 (G tap): the box holds the whole stack of 2" );
+	check( pl->HasNamedPlayerItem( "weapon_hkusp" ) && pl->HasNamedPlayerItem( "weapon_devgrenade2" ) && pl->m_pActiveItem != NULL, "... the USP and dev-grenade-2 are still carried and a weapon is in hand (next best)" );
+
+	// the explosion: a detonation at 7.5 m and at 16 m from the player (open ground): about 125 and 0 damage
+	pl->pev->health = 1000;
+	pl->pev->armorvalue = 0;
+	const tf_grenade::Def *def = tf_grenade::DefFor( WEAPON_M61 );
+	const Vector at = pl->GetAbsOrigin();
+	float hp = pl->pev->health;
+	{
+		CPlayerGrenade *g = CPlayerGrenade::Throw( NULL, *def, at + Vector( 7.5f * 39.37f, 0, 0 ), g_vecZero, 4.0f, "test" );
+		g->pev->movetype = MOVETYPE_NONE;
+		g->Detonate();
+	}
+	const float lost75 = hp - pl->pev->health;
+	check( lost75 > 100.0f && lost75 < 150.0f, UTIL_VarArgs( "a detonation 7.5 m away costs about 125 health (lost %.1f)", lost75 ));
+	hp = pl->pev->health;
+	{
+		CPlayerGrenade *g = CPlayerGrenade::Throw( NULL, *def, at + Vector( 16.0f * 39.37f, 0, 0 ), g_vecZero, 4.0f, "test" );
+		g->pev->movetype = MOVETYPE_NONE;
+		g->Detonate();
+	}
+	check( hp - pl->pev->health < 0.5f, "a detonation 16 m away does no damage (outside the 15 m radius)" );
+
+	// death with the pin out releases a live grenade with the full fuse; with the pin in nothing is released
+	pl->pev->health = 100;
+	pl->TF_GiveWeapon( *m61 );
+	pl->TF_GiveWeapon( *m61 );
+	CGrenadeWeaponContext *gc = TestGrenadeCtx( pl, "weapon_m61" );
+	const int liveBefore = TF_LiveGrenadeCount();
+	if ( gc )
+	{
+		WeaponNetExtra armed;
+		armed.iuser3 = (int)tf_grenade::State::Armed;
+		gc->ReadNetExtra( armed );
+		check( TF_ReleaseLiveGrenade( pl, "death" ) && TF_LiveGrenadeCount() == liveBefore + 1 && TestGrenadeCount( pl, "m61" ) == 1, "death with the pin out: one live grenade is released and one is taken from the count" );
+		float fuse = 0.0f;
+		for ( CBaseEntity *e = NULL; ( e = UTIL_FindEntityByClassname( e, "grenade" )) != NULL; )
+			if ( CPlayerGrenade *pg = dynamic_cast<CPlayerGrenade *>( e ))
+				fuse = pg->pev->dmgtime - gpGlobals->time;
+		check( fuse > 3.9f && fuse <= 4.0f, UTIL_VarArgs( "the released grenade has the full 4 s fuse (%.2f s left)", fuse ));
+		WeaponNetExtra idle;
+		idle.iuser3 = (int)tf_grenade::State::Idle;
+		gc->ReadNetExtra( idle );
+		check( !TF_ReleaseLiveGrenade( pl, "death" ) && TF_LiveGrenadeCount() == liveBefore + 1, "death with the pin in: nothing is released" );
+	}
+	else
+		check( false, "the M61 is carried for the death test" );
+
+	ALERT( at_console, "TFGRENTEST %s: %s (%d failure(s))\n", rules, fails ? "FAIL" : "PASS", fails );
+}
+
 #endif // TF_DEV_TESTS
 
 void GameDLLInit( void )
@@ -1860,6 +2132,8 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_weaponanim", Cmd_TestWeaponAnim_f );	// P15p
 	g_engfuncs.pfnAddServerCommand( "tf_test_droprepick", Cmd_TestDropRepick_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_rof", Cmd_TestRof_f );	// P15x
+	g_engfuncs.pfnAddServerCommand( "tf_test_grenade", Cmd_TestGrenade_f );	// P15ac
+	CVAR_REGISTER( &tf_dev_grenade_fuse );	// P15ac
 	tf_eye_server::RegisterDev();	// P15z: tf_dev_eye_* cvars
 	g_engfuncs.pfnAddServerCommand( "tf_test_eye", Cmd_TestEye_f );	// P15z
 	g_engfuncs.pfnAddServerCommand( "tf_test_health", Cmd_TestHealth_f );

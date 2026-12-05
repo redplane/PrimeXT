@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "armoury_entity.h"
 #include "weapons/tf_armoury.h"
 #include "weapons/tf_ammo.h"
+#include "weapons/tf_grenade.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_ground_weapon.h"
 
@@ -131,7 +132,20 @@ void CArmoury::ArmouryTouch( CBaseEntity *pOther )
 
 	const ItemInfo &info = CBaseWeaponContext::ItemInfoArray[ entry->weaponId ];
 	const bool same = pPlayer->HasNamedPlayerItem( map->classname ) ? true : false;
-	const int other = pPlayer->TF_CountItemsInSlot( info.iSlot, NULL, 0 ) - ( same ? 1 : 0 );
+	int other = pPlayer->TF_CountItemsInSlot( info.iSlot, NULL, 0 ) - ( same ? 1 : 0 );
+	if( const tf_grenade::Def *gd = tf_grenade::DefFor( entry->weaponId ))
+	{
+		// P15ac: one grenade type per grenade slot: another type in this slot refuses (the generic slot-full rule), the same type counts to its max carry
+		CBasePlayerItem *held[ 8 ];
+		const int n = pPlayer->TF_CountItemsInSlot( info.iSlot, held, 8 );
+		other = 0;
+		for( int i = 0; i < n && i < 8; i++ )
+		{
+			const tf_grenade::Def *od = tf_grenade::DefFor( held[ i ]->iWeaponID());
+			if( od && od->grenadeSlot == gd->grenadeSlot && od->weaponId != gd->weaponId )
+				other = 99;
+		}
+	}
 
 	bool atCap = false;
 	const tf_ammo::AmmoType *ammo = info.pszAmmo1 ? tf_ammo::ByName( info.pszAmmo1 ) : NULL;

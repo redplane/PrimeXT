@@ -34,6 +34,7 @@
 #include "sv_materials.h"
 #include "user_messages.h"
 #include "weapons/tf_ammo.h"
+#include "weapons/tf_grenade.h"
 #include "weapons/tf_loadout.h"
 #include "weapons/tf_carry.h"
 #include "weapons/tf_weapon_assets.h"
@@ -398,7 +399,12 @@ void W_Precache(void)
 	UTIL_PrecacheOtherWeapon( "weapon_sg552" );
 	// Tactical Force (P15d): the C4 (no ammo)
 	UTIL_PrecacheOtherWeapon( "weapon_c4" );
+	// Tactical Force (P15ac): the M61 grenade (the count is its own ammo type, no ammo entity)
+	UTIL_PrecacheOtherWeapon( "weapon_m61" );
 #ifdef TF_DEV_TESTS
+	UTIL_PrecacheOtherWeapon( "weapon_devgrenade1" );
+	UTIL_PrecacheOtherWeapon( "weapon_devgrenade2" );
+	UTIL_PrecacheOtherWeapon( "weapon_devgrenade3" );
 	UTIL_PrecacheOtherWeapon( "weapon_tf_devprimary" );	// P11d: dev-only dummy primary (never in a release build)
 #endif
 
@@ -1014,6 +1020,32 @@ int CBasePlayerWeapon::ExtractAmmo( CBasePlayerWeapon *pWeapon )
 {
 	int	iReturn = 0;
 
+	// P15ac: a grenade brings the count it was given (m_iDefaultAmmo: 1 for a new one, a box's count for a pick-up); no magazine, no DefaultCarry
+	if ( const tf_grenade::Def *gd = tf_grenade::DefFor( m_pWeaponContext->m_iId ))
+	{
+		if ( !pWeapon->m_pPlayer )
+			return 0;
+		const int n = m_pWeaponContext->m_iDefaultAmmo > 0 ? m_pWeaponContext->m_iDefaultAmmo : 0;
+		const int idx = CBasePlayer::GetAmmoIndex( gd->ammoName );
+		const int before = idx >= 0 ? pWeapon->m_pPlayer->AmmoInventory( idx ) : 0;
+		if ( pWeapon == this )
+		{
+			pWeapon->AddPrimaryAmmo( n, (char *)gd->ammoName, -1, gd->maxCarry );
+			iReturn = TRUE;
+		}
+		else
+		{
+			pWeapon->m_pPlayer->GiveAmmo( n, (char *)gd->ammoName, gd->maxCarry );
+			iReturn = ( idx >= 0 && pWeapon->m_pPlayer->AmmoInventory( idx ) > before ) ? TRUE : FALSE;
+			if ( iReturn )
+				EMIT_SOUND( ENT( pWeapon->m_pPlayer->pev ), CHAN_ITEM, "items/9mmclip1.wav", 1, ATTN_NORM );
+		}
+		ALERT( at_aiconsole, "TFGREN %s w=%s offered=%d count=%d->%d max=%d\n", pWeapon == this ? "new" : "duplicate", STRING( pev->classname ), n, before,
+			idx >= 0 ? pWeapon->m_pPlayer->AmmoInventory( idx ) : 0, gd->maxCarry );
+		m_pWeaponContext->m_iDefaultAmmo = 0;
+		return iReturn;
+	}
+
 	if ( pszAmmo1() != NULL && m_pWeaponContext->m_iDefaultAmmo > 0 && tf_ammo::ByName( pszAmmo1() ) != NULL && pWeapon->m_pPlayer )
 	{
 		// P12c: a NEW Tactical Force weapon (m_iDefaultAmmo > 0; a dropped one has 0) brings its DefaultCarry (P12m).
@@ -1248,6 +1280,40 @@ void CWeaponBox::Touch( CBaseEntity *pOther )
 	int i;
 	int iWeaponsTaken = 0;
 	int iAmmoTaken = 0;
+
+	// P15ac (D9): a box that holds a grenade gives its count back by the grenade rule (the same type up to its max carry, another type in the slot
+	// refuses); what does not fit stays in the box
+	for ( i = 0 ; i < MAX_ITEM_TYPES ; i++ )
+	{
+		for ( CBasePlayerItem *pGren = m_rgpPlayerItems[ i ] ; pGren ; pGren = pGren->m_pNext )
+		{
+			const tf_grenade::Def *gd = tf_grenade::DefFor( pGren->iWeaponID() );
+			if ( !gd )
+				continue;
+			int iBoxIdx = -1;
+			for ( int a = 0 ; a < MAX_AMMO_SLOTS ; a++ )
+				if ( !FStringNull( m_rgiszAmmo[ a ] ) && !stricmp( STRING( m_rgiszAmmo[ a ] ), gd->ammoName ))
+					iBoxIdx = a;
+			const int iOffered = iBoxIdx >= 0 ? m_rgAmmo[ iBoxIdx ] : 1;
+			if ( !g_pGameRules->CanHavePlayerItem( pPlayer, pGren ) )
+				return;	// refused (another type in the slot, or at the max): the box stays intact
+			const int iAmmoIdx = CBasePlayer::GetAmmoIndex( gd->ammoName );
+			const int iBefore = iAmmoIdx >= 0 ? pPlayer->AmmoInventory( iAmmoIdx ) : 0;
+			if ( !pPlayer->TF_GiveNewItem( STRING( pGren->pev->classname ), false, iOffered ) )
+				return;
+			const int iTaken = iAmmoIdx >= 0 ? pPlayer->AmmoInventory( iAmmoIdx ) - iBefore : 0;
+			ALERT( at_aiconsole, "TFGREN pickup box w=%s taken=%d of %d p=%d\n", STRING( pGren->pev->classname ), iTaken, iOffered, pPlayer->entindex() );
+			EMIT_SOUND( pOther->edict(), CHAN_ITEM, "items/gunpickup2.wav", 1, ATTN_NORM );
+			if ( iBoxIdx >= 0 )
+				m_rgAmmo[ iBoxIdx ] -= iTaken;
+			if ( iBoxIdx < 0 || m_rgAmmo[ iBoxIdx ] <= 0 )
+			{
+				SetTouch( NULL );
+				Kill();	// the whole stack was taken
+			}
+			return;
+		}
+	}
 
 	// P11d: the slot rule. If the box holds weapons and the player can take none of them, leave the whole box intact:
 	// no weapon and no ammo is taken (CS behaviour, OQ-P8).

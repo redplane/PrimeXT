@@ -29,6 +29,7 @@ struct AmmoType
 	const char *pickupSound;
 	const char *hudIcon;
 	const char *csName;
+	bool isGrenade = false;	// P15ac: the count of a carried grenade type (its own pick-up is the weapon, no ammo_ entity)
 };
 
 const AmmoType *ByName( const char *name );	// case-insensitive; nullptr if unknown

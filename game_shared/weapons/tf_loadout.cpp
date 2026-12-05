@@ -28,13 +28,13 @@ const LoadoutItem *DefaultLoadout( int &count )
 
 namespace
 {
-// Primary 1, Secondary 1, Melee 1 (not droppable), Grenade 4 (one per type, not dropped by G or on death, designed later),
-// Equipment 1. OQ-P7: both the primary and the secondary drop on a multiplayer death, primary first.
+// Primary 1, Secondary 1, Melee 1 (not droppable), Grenade 3 (P15ac: one per grenade slot 1-3; G drops the whole stack, not dropped on death:
+// only a pin-out grenade is released live), Equipment 1. OQ-P7: both the primary and the secondary drop on a multiplayer death, primary first.
 const SlotRule kRules[] = {
 	{ Slot::Primary,   1, true,  true,  0, "Primary" },
 	{ Slot::Secondary, 1, true,  true,  1, "Secondary" },
 	{ Slot::Melee,     1, false, false, 0, "Melee" },
-	{ Slot::Grenade,   4, false, false, 0, "Grenade" },
+	{ Slot::Grenade,   3, true,  false, 0, "Grenade" },
 	{ Slot::Equipment, 1, true,  true,  2, "Equipment" },
 };
 constexpr int kUnknownSlotOrder = 100;	// legacy items with no rule drop last

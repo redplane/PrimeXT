@@ -99,7 +99,7 @@ int Targets( Target *out, int maxOut )
 	for( int i = 0; i < tf_weapon_registry::Count() && n < maxOut; i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		if( e.weaponClass != tf_weapon_registry::WeaponClass::Pistol && e.weaponClass != tf_weapon_registry::WeaponClass::Equipment )	// P15d: the C4 has no back row (slot 5)
+		if( e.weaponClass != tf_weapon_registry::WeaponClass::Pistol && e.weaponClass != tf_weapon_registry::WeaponClass::Equipment && e.weaponClass != tf_weapon_registry::WeaponClass::Grenade )	// P15d: the C4 has no back row (slot 5); P15ac: nor has a grenade
 		{
 			out[n].className = e.classname;
 			out[n].id = e.weaponId;
