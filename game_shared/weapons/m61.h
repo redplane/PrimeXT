@@ -27,6 +27,10 @@ static_assert( M61_MAX_CARRY >= 1 && M61_MAX_CARRY <= 2, "P15ac: no grenade slot
 #define M61_FUSE_TIME		4.0f		// s, [human] counted from the release
 #define M61_BLAST_RADIUS_M	15.0f		// m, [human]
 #define M61_MAX_DAMAGE		250.0f		// [human]
+#define M61_SHAKE_RADIUS_M	25.0f		// m: the screen shake reaches 10 m past the blast, linear falloff to 0 (decided 2026-12-05)
+#define M61_SHAKE_AMPLITUDE	16.0f		// at the centre; 16 is the largest the ScreenShake message can carry (4.12 fixed)
+#define M61_SHAKE_FREQUENCY	150.0f		// Hz, as the C4 and the mortar
+#define M61_SHAKE_DURATION	1.5f		// s
 #define M61_WEIGHT_KG		0.45f		// a real M61 is about 1 lb: speed penalty tf_speed::PenaltyFromWeight
 #define M61_WEIGHT		2		// HL auto-switch weight
 #define M61_DEFAULT_CARRY	1		// a new M61 brings one grenade (tf_carry)
@@ -43,8 +47,9 @@ static_assert( tf_trigger::IsValidDef( M61_TRIGGER_MODES ), "the default mode is
 #define M61_DRAW_TIME		1.0f
 #define M61_HOLSTER_TIME	2.733f
 #define M61_BOUNCE_SOUND	"weapons/he_bounce-1.wav"
-#define M61_EXPLODE_SOUND	"weapons/hegrenade-1.wav"
-#define M61_EXPLODE_SOUND2	"weapons/hegrenade-2.wav"
+#define M61_EXPLODE_SOUND	TF_WEAPON_SOUND( M61_CODE, "explosion" )	// the human's own sound (sound\weapons\m-61\explosion_m-61.wav, 16-bit mono PCM; the import script converts it)
+#define M61_EXPLODE_VOLUME	1.0f		// full volume
+#define M61_EXPLODE_ATTN	0.35f		// ATTN_NORM is 0.8; 0.35 carries about 70 m, so it is heard well past the 25 m shake radius
 
 class CM61WeaponContext : public CGrenadeWeaponContext
 {

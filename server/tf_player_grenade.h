@@ -41,4 +41,9 @@ void TF_ThrowPlayerGrenade( CBasePlayer *pl, const tf_grenade::Def &def, float f
 void TF_ReleaseDeadPlayerGrenade( CBasePlayer *pl, const tf_grenade::Def &def, float fuseLeft );		// the pin-out grenade of a dying player falls at the body
 void TF_RetireGrenadeWeapon( CBasePlayer *pl, CBasePlayerWeapon *weapon, bool selectPending );		// the last grenade is gone: the weapon leaves the player
 bool TF_ReleaseLiveGrenade( CBasePlayer *pl, const char *why );						// the active grenade with the pin out is released live (death)
-int TF_LiveGrenadeCount( void );										// test build: live CPlayerGrenade entities
+int TF_LiveGrenadeCount( void );
+#ifdef TF_DEV_TESTS
+int TF_LastShakeWire( int playerIndex );								// test build: the amplitude (wire value, 4.12 fixed) last sent to that player (1-based); 0 = none since TF_ClearShakeLog
+void TF_ClearShakeLog( void );
+#endif
+void TF_GrenadeShake( const Vector &center, const tf_grenade::Def &def );				// every live player in range gets its own distance-scaled screen shake										// test build: live CPlayerGrenade entities

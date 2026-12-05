@@ -2085,6 +2085,48 @@ static void Cmd_TestGrenade_f( void )
 	}
 	check( hp - pl->pev->health < 0.5f, "a detonation 16 m away does no damage (outside the 15 m radius)" );
 
+	// the screen shake: each client gets the amplitude of ITS distance (wire value = amplitude * 4096): 16 at the centre, linear to 0 at 25 m
+	{
+		// every client is in the blast too: keep them all alive (the other test client must not die), restore them below
+		float others[33] = {};
+		for ( int i = 1; i <= gpGlobals->maxClients; i++ )
+			if ( CBaseEntity *o = UTIL_PlayerByIndex( i )) { others[i] = o->pev->health; o->pev->health = 1000; }
+		const float full = (float)tf_grenade::ShakeFixed( def->shakeAmplitude, 4096.0f );
+		const float dists[4] = { 0.0f, 5.0f, 12.5f, 24.0f };
+		for ( int k = 0; k < 4; k++ )
+		{
+			for ( int i = 1; i <= gpGlobals->maxClients; i++ )
+				if ( CBaseEntity *o = UTIL_PlayerByIndex( i )) o->pev->health = 1000;
+			TF_ClearShakeLog();
+			CPlayerGrenade *g = CPlayerGrenade::Throw( NULL, *def, at + Vector( dists[k] * 39.37f, 0, 0 ), g_vecZero, 4.0f, "test" );
+			g->pev->movetype = MOVETYPE_NONE;
+			g->Detonate();
+			const float want = full * ( 1.0f - dists[k] / 25.0f );
+			const int got = TF_LastShakeWire( pl->entindex() );
+			check( fabsf( (float)got - want ) <= 0.02f * full, UTIL_VarArgs( "shake at %.1f m: amplitude %.2f (wire %d, wanted %.0f)", dists[k], got / 4096.0f, got, want ));
+		}
+		pl->pev->health = 1000;
+		TF_ClearShakeLog();
+		{
+			CPlayerGrenade *g = CPlayerGrenade::Throw( NULL, *def, at + Vector( 26.0f * 39.37f, 0, 0 ), g_vecZero, 4.0f, "test" );
+			g->pev->movetype = MOVETYPE_NONE;
+			g->Detonate();
+		}
+		check( TF_LastShakeWire( pl->entindex() ) == 0, "shake at 26 m (past the 25 m shake radius): none is sent" );
+		pl->pev->health = 1000;
+		TF_ClearShakeLog();
+		{
+			CPlayerGrenade *g = CPlayerGrenade::Throw( NULL, *def, at + Vector( 12.5f * 39.37f, 0, 0 ), g_vecZero, 4.0f, "test" );
+			g->pev->movetype = MOVETYPE_NONE;
+			pl->pev->deadflag = DEAD_DEAD;
+			g->Detonate();
+			pl->pev->deadflag = DEAD_NO;
+		}
+		check( TF_LastShakeWire( pl->entindex() ) == 0, "shake: a dead player gets none" );
+		for ( int i = 1; i <= gpGlobals->maxClients; i++ )
+			if ( CBaseEntity *o = UTIL_PlayerByIndex( i )) o->pev->health = i == pl->entindex() ? 1000 : others[i];
+	}
+
 	// death with the pin out releases a live grenade with the full fuse; with the pin in nothing is released
 	pl->pev->health = 100;
 	pl->TF_GiveWeapon( *m61 );

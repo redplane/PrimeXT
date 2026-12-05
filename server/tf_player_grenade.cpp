@@ -163,6 +163,38 @@ void CPlayerGrenade::GrenadeThink( void )
 		Detonate();
 }
 
+#ifdef TF_DEV_TESTS
+static int g_shakeLog[33];
+int TF_LastShakeWire( int playerIndex ) { return playerIndex >= 1 && playerIndex <= 32 ? g_shakeLog[playerIndex] : 0; }
+void TF_ClearShakeLog( void ) { memset( g_shakeLog, 0, sizeof( g_shakeLog )); }
+#endif
+
+// Screen shake of a blast: each client gets its own message with the amplitude scaled by ITS distance (linear, 0 at the type's shakeRadius). Walls do not block it.
+// A dead player (death cam) and a spectator (PFLAG_OBSERVER) get none; a player in the air does. The same in single-player and multiplayer (shared code).
+void TF_GrenadeShake( const Vector &center, const tf_grenade::Def &def )
+{
+	if( !( def.shakeRadius > 0.0f ))
+		return;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !pl || !pl->IsPlayer() || !pl->IsAlive() || ( pl->m_afPhysicsFlags & PFLAG_OBSERVER ))
+			continue;
+		const float amp = tf_grenade::ShakeAmplitudeAt(( pl->GetAbsOrigin() - center ).Length(), def );
+		const unsigned short wireAmp = tf_grenade::ShakeFixed( amp, 4096.0f );
+		if( wireAmp == 0 )
+			continue;
+#ifdef TF_DEV_TESTS
+		g_shakeLog[i] = wireAmp;
+#endif
+		MESSAGE_BEGIN( MSG_ONE, gmsgShake, NULL, pl->edict() );
+			WRITE_SHORT( wireAmp );
+			WRITE_SHORT( tf_grenade::ShakeFixed( def.shakeDuration, 4096.0f ));
+			WRITE_SHORT( tf_grenade::ShakeFixed( def.shakeFrequency, 256.0f ));
+		MESSAGE_END();
+	}
+}
+
 void CPlayerGrenade::Explode( TraceResult *pTrace, int bitsDamageType )
 {
 	const tf_grenade::Def *def = tf_grenade::DefFor( m_iWeaponId );
@@ -208,7 +240,9 @@ void CPlayerGrenade::Explode( TraceResult *pTrace, int bitsDamageType )
 	else
 		UTIL_TraceCustomDecal( pTrace, "scorch", RANDOM_FLOAT( 0.0f, 360.0f ));
 
-	EMIT_SOUND( ENT( pev ), CHAN_WEAPON, RANDOM_LONG( 0, 1 ) ? M61_EXPLODE_SOUND2 : M61_EXPLODE_SOUND, 1.0, ATTN_NORM );
+	if( def )
+		TF_GrenadeShake( absOrigin, *def );
+	EMIT_SOUND( ENT( pev ), CHAN_WEAPON, M61_EXPLODE_SOUND, M61_EXPLODE_VOLUME, M61_EXPLODE_ATTN );
 	pev->effects |= EF_NODRAW;
 	SetThink( &CGrenade::Smoke );
 	SetAbsVelocity( g_vecZero );
