@@ -139,6 +139,31 @@ void TestBlastFalloff( void )
 	Check( BlastDamageAt( -5, d ) == 250.0f && BlastDamageAt( NAN, d ) == 250.0f, "P15ac blast: a negative or NaN distance counts as the centre" );
 }
 
+void TestShakeFalloff( void )
+{
+	const Def &d = *M61Row();
+	Check( Near( d.shakeRadius, 25.0 * 39.37, 0.01 ) && Near( d.shakeAmplitude, 16.0 ) && Near( d.shakeFrequency, 150.0 ) && Near( d.shakeDuration, 1.5 ) && d.shakeRadius > d.blastRadius,
+		"P15ac shake: the M61 row is 25 m, amplitude 16, 150 Hz, 1.5 s, and the radius reaches past the 15 m blast" );
+	Check( Near( ShakeAmplitudeAt( 0, d ), 16.0 ) && Near( ShakeAmplitudeAt( d.shakeRadius * 0.25f, d ), 12.0 ) && Near( ShakeAmplitudeAt( d.shakeRadius * 0.5f, d ), 8.0 ) && Near( ShakeAmplitudeAt( d.shakeRadius * 0.75f, d ), 4.0 )
+		&& Near( ShakeAmplitudeAt( d.shakeRadius, d ), 0.0 ) && ShakeAmplitudeAt( d.shakeRadius + 1.0f, d ) == 0.0f && ShakeAmplitudeAt( 100000.0f, d ) == 0.0f,
+		"P15ac shake: linear from 16 at the centre, 12 / 8 / 4 at a quarter / half / three quarters, 0 at 25 m and beyond" );
+	Check( ShakeAmplitudeAt( -5, d ) == 16.0f && ShakeAmplitudeAt( NAN, d ) == 16.0f && ShakeAmplitudeAt( 0.0f, d ) == 16.0f, "P15ac shake: a negative, zero or NaN distance counts as the centre" );
+	float prev = 1e9f; bool mono = true;
+	for( int i = 0; i <= 200; i++ ) { const float a = ShakeAmplitudeAt( d.shakeRadius * i / 200.0f, d ); mono = mono && a <= prev && a >= 0.0f; prev = a; }
+	Check( mono, "P15ac shake: never rises with the distance (201 samples)" );
+	Def none = d; none.shakeRadius = 0.0f;
+	Def noAmp = d; noAmp.shakeAmplitude = 0.0f;
+	Check( ShakeAmplitudeAt( 0, none ) == 0.0f && ShakeAmplitudeAt( 10, none ) == 0.0f && ShakeAmplitudeAt( 0, noAmp ) == 0.0f, "P15ac shake: a type without a radius or an amplitude never shakes" );
+	Check( ShakeFixed( 16.0f, 4096.0f ) == 65535 && ShakeFixed( 8.0f, 4096.0f ) == 32768 && ShakeFixed( 25.0f, 4096.0f ) == 65535 && ShakeFixed( 1.5f, 4096.0f ) == 6144 && ShakeFixed( 150.0f, 256.0f ) == 38400
+		&& ShakeFixed( -1.0f, 4096.0f ) == 0 && ShakeFixed( NAN, 4096.0f ) == 0 && ShakeFixed( 0.0f, 4096.0f ) == 0, "P15ac shake: the wire encoding (4.12 and 8.8 fixed, clamped to 16 bits, NaN and negative 0)" );
+	Def bad = d; bad.shakeAmplitude = 17.0f;
+	Def neg = d; neg.shakeRadius = -1.0f;
+	Check( IsValid( d ) && !IsValid( bad ) && !IsValid( neg ), "P15ac shake: IsValid rejects an amplitude above 16 and a negative radius" );
+	bool devOk = true;
+	for( int i = 0; i < Count(); i++ ) devOk = devOk && IsValid( At( i )) && At( i ).shakeRadius >= 0.0f;
+	Check( devOk, "P15ac shake: every table row has valid shake fields" );
+}
+
 void TestGrenadeCarryRules( void )
 {
 	bool ok = DecidePickup( false, 0, 2, true, 1 ).kind == PickupKind::Refuse && DecidePickup( true, 0, 2, true, 1 ).kind == PickupKind::Refuse;
@@ -454,6 +479,7 @@ void GrenadeSelfTest_f( void )
 	TestThrowPhysics();
 	TestBounce();
 	TestBlastFalloff();
+	TestShakeFalloff();
 	TestGrenadeCarryRules();
 	TestGrenadeStep();
 	TestSwitchDefer();

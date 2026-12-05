@@ -39,11 +39,16 @@ struct Def
 	float blastRadius;		// u
 	float maxDamage;		// at the centre, linear to 0 at blastRadius
 	float throwPower;		// (0, 1]: 1.0 = Fire only, one throw
+	float shakeRadius;		// u: the screen shake reaches this far (walls do not block it); 0 = no shake
+	float shakeAmplitude;		// at the centre, linear to 0 at shakeRadius (the ScreenShake message holds at most kMaxShakeAmplitude)
+	float shakeFrequency;		// Hz
+	float shakeDuration;		// s
 };
 int Count();
 const Def &At( int i );
 const Def *DefFor( int weaponId );	// nullptr = not a grenade (the dev rows exist only in the test build)
-bool IsValid( const Def &d );		// slot 1..3, maxCarry 1..2, fuse > 0, radius > 0, damage > 0, throwPower in (0, 1]
+constexpr float kMaxShakeAmplitude = 16.0f;	// 4.12 fixed in 16 bits
+bool IsValid( const Def &d );		// slot 1..3, maxCarry 1..2, fuse > 0, radius > 0, damage > 0, throwPower in (0, 1], shake fields >= 0 (amplitude <= kMaxShakeAmplitude)
 int HudPosition( const Def &d, int orderInSlot );	// ( grenadeSlot - 1 ) * 4 + orderInSlot
 
 // throw physics
@@ -55,6 +60,8 @@ V3 BounceVelocity( const V3 &vIn, const V3 &normal );	// tangential * keep, norm
 V3 PreClipVelocity( const V3 &vIn, const V3 &normal );	// what the touch sets: tangential * keep + the normal part untouched (the engine clip then reflects it times e)
 float BounceFriction( const V3 &normal );	// pev->friction the touch sets so the engine clip reflects the normal part times e
 float RollAvelocity( float groundSpeed );	// deg/s, capped
+float ShakeAmplitudeAt( float distance, const Def &d );	// linear from shakeAmplitude at the centre to 0 at shakeRadius; 0 beyond or when the type has no shake; negative / NaN distance = the centre
+unsigned short ShakeFixed( float value, float scale );	// the ScreenShake wire encoding: value * scale clamped to 0..65535 (NaN and negative -> 0); amplitude and duration use 1 << 12, frequency 1 << 8
 float BlastDamageAt( float distance, const Def &d );	// linear, 0 at or beyond blastRadius; negative / NaN distance = the centre
 
 // carry / give / pick-up

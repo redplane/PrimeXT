@@ -19,11 +19,11 @@ namespace tf_grenade
 namespace
 {
 const Def kDefs[] = {
-	{ WEAPON_M61, M61_CODE, M61_AMMO, M61_GRENADE_SLOT, M61_MAX_CARRY, M61_FUSE_TIME, M61_BLAST_RADIUS_M * kInchesPerMeter, M61_MAX_DAMAGE, 1.0f },
+	{ WEAPON_M61, M61_CODE, M61_AMMO, M61_GRENADE_SLOT, M61_MAX_CARRY, M61_FUSE_TIME, M61_BLAST_RADIUS_M * kInchesPerMeter, M61_MAX_DAMAGE, 1.0f, M61_SHAKE_RADIUS_M * kInchesPerMeter, M61_SHAKE_AMPLITUDE, M61_SHAKE_FREQUENCY, M61_SHAKE_DURATION },
 #ifdef TF_DEV_TESTS
-	{ WEAPON_TF_DEVGRENADE1, TF_DEVGRENADE1_CODE, TF_DEVGRENADE1_AMMO, 1, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f },
-	{ WEAPON_TF_DEVGRENADE2, TF_DEVGRENADE2_CODE, TF_DEVGRENADE2_AMMO, 2, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f },
-	{ WEAPON_TF_DEVGRENADE3, TF_DEVGRENADE3_CODE, TF_DEVGRENADE3_AMMO, 3, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f },
+	{ WEAPON_TF_DEVGRENADE1, TF_DEVGRENADE1_CODE, TF_DEVGRENADE1_AMMO, 1, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f },
+	{ WEAPON_TF_DEVGRENADE2, TF_DEVGRENADE2_CODE, TF_DEVGRENADE2_AMMO, 2, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f, 10.0f * kInchesPerMeter, 8.0f, 100.0f, 1.0f },
+	{ WEAPON_TF_DEVGRENADE3, TF_DEVGRENADE3_CODE, TF_DEVGRENADE3_AMMO, 3, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f },
 #endif
 };
 constexpr float kBusyMin = 0.001f;
@@ -48,7 +48,8 @@ const Def *DefFor( int weaponId )
 bool IsValid( const Def &d )
 {
 	return d.grenadeSlot >= 1 && d.grenadeSlot <= kGrenadeSlots && d.maxCarry >= 1 && d.maxCarry <= kMaxPerSlot && d.fuseSeconds > 0.0f
-		&& d.blastRadius > 0.0f && d.maxDamage > 0.0f && d.throwPower > 0.0f && d.throwPower <= 1.0f;
+		&& d.blastRadius > 0.0f && d.maxDamage > 0.0f && d.throwPower > 0.0f && d.throwPower <= 1.0f
+		&& d.shakeRadius >= 0.0f && d.shakeAmplitude >= 0.0f && d.shakeAmplitude <= kMaxShakeAmplitude && d.shakeFrequency >= 0.0f && d.shakeDuration >= 0.0f;
 }
 
 int HudPosition( const Def &d, int orderInSlot ) { return ( d.grenadeSlot - 1 ) * 4 + orderInSlot; }
@@ -107,6 +108,27 @@ float RollAvelocity( float groundSpeed )
 		return 0.0f;
 	const float dps = groundSpeed / kRollRadius / kDegToRad;
 	return dps > kMaxRollDegPerSec ? kMaxRollDegPerSec : dps;
+}
+
+float ShakeAmplitudeAt( float distance, const Def &d )
+{
+	if( !( d.shakeRadius > 0.0f ) || !( d.shakeAmplitude > 0.0f ))
+		return 0.0f;
+	if( !( distance > 0.0f ))
+		return d.shakeAmplitude;	// negative, zero and NaN: the centre
+	if( distance >= d.shakeRadius )
+		return 0.0f;
+	return d.shakeAmplitude * ( 1.0f - distance / d.shakeRadius );
+}
+
+unsigned short ShakeFixed( float value, float scale )
+{
+	const float v = value * scale;
+	if( !( v > 0.0f ))
+		return 0;
+	if( v >= 65535.0f )
+		return 65535;
+	return (unsigned short)v;
 }
 
 float BlastDamageAt( float distance, const Def &d )

@@ -38,7 +38,6 @@ void CM61::Precache( void )
 	PRECACHE_MODEL( M61_P_MODEL );
 	PRECACHE_SOUND( M61_BOUNCE_SOUND );
 	PRECACHE_SOUND( M61_EXPLODE_SOUND );
-	PRECACHE_SOUND( M61_EXPLODE_SOUND2 );
 	PRECACHE_SOUND( "weapons/pinpull.wav" );		// the sounds the v_ model's events ask for
 	PRECACHE_SOUND( "weapons/g_pinpull1.wav" );
 }
