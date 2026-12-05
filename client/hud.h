@@ -468,8 +468,8 @@ public:
 	int Draw( float flTime );
 };
 
-// Tactical Force P15ad: the dev aim-distance tool, test build only (hud_aim_distance.cpp): tf_dev_aimdist, tf_dev_aimdist_toggle, tf_dev_aimdist_print
-class CHudAimDistance: public CHudBase
+// Tactical Force P15ae: the client side of weapon_meter, test build only (hud_meter.cpp): tf_dev_meter_print, tf_dev_meter_clear (replaces the P15ad aim-distance tool)
+class CHudMeter: public CHudBase
 {
 public:
 	int Init( void );
@@ -699,7 +699,7 @@ public:
 	CHudMissionResult	m_MissionResult;	// P15h
 #ifdef TF_DEV_TESTS
 	CHudTestBuildTag	m_TestBuildTag;	// P14e
-	CHudAimDistance	m_AimDistance;	// P15ad
+	CHudMeter	m_Meter;	// P15ae
 #endif
 	CHudCrosshair	m_Crosshair;
 	CHudSniperScope	m_SniperScope;	// P11o

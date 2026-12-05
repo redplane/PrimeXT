@@ -16,10 +16,10 @@ namespace tf_weapon_registry
 {
 
 // P12q: what a weapon is. Only sniper rifles hide the dynamic crosshair while not zoomed (human 2026-11-29).
-enum class WeaponClass : unsigned char { Pistol = 0, Shotgun, Rifle, MarksmanRifle, SniperRifle, SubmachineGun, Equipment, Grenade };	// P15d: Equipment = the C4 (carried, never fires: no crosshair, no flash, no accuracy profile, no NPC use)
+enum class WeaponClass : unsigned char { Pistol = 0, Shotgun, Rifle, MarksmanRifle, SniperRifle, SubmachineGun, Equipment, Grenade, Tool };	// P15d: Equipment = the C4 (carried, never fires: no crosshair, no flash, no accuracy profile, no NPC use)
 constexpr bool HidesHipCrosshair( WeaponClass c ) { return c == WeaponClass::SniperRifle; }
 constexpr bool HidesCrosshair( WeaponClass c ) { return c == WeaponClass::Equipment; }	// P15ac: a Grenade shows the crosshair	// P15d: the C4 shows no crosshair at all (the scope table drives HidesHipCrosshair)
-const char *WeaponClassName( WeaponClass c );	// "pistol", "shotgun", "rifle", "marksman-rifle", "sniper-rifle", "submachine-gun", "equipment", "grenade"; "" out of range
+const char *WeaponClassName( WeaponClass c );	// "pistol", "shotgun", "rifle", "marksman-rifle", "sniper-rifle", "submachine-gun", "equipment", "grenade", "tool"; "" out of range
 
 struct WeaponEntry
 {

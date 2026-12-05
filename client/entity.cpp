@@ -281,7 +281,7 @@ Gives us a chance to add additional entities to the render this frame
 void TF_MuzzleDebug_Frame( void );
 void TF_VmFlash_Frame( void );
 #ifdef TF_DEV_TESTS
-void TF_AimDistance_Frame( void );
+void TF_Meter_Frame( void );
 #endif
 void DLLEXPORT HUD_CreateEntities( void )
 {
@@ -297,7 +297,7 @@ void DLLEXPORT HUD_CreateEntities( void )
 	TF_VmFlash_Frame();	// P13u: the first-person muzzle flash, rebuilt every frame at the tracked barrel tip
 	TF_MuzzleDebug_Frame();	// P13t
 #ifdef TF_DEV_TESTS
-	TF_AimDistance_Frame();	// P15ad: the aim-distance line and numbers (tf_dev_aimdist)
+	TF_Meter_Frame();	// P15ae: weapon_meter: the line, the dots and the numbers
 #endif
 
 	// used to draw legs

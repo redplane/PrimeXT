@@ -37,6 +37,7 @@ const ClassRow kRows[] =
 	{ tf_weapon_registry::WeaponClass::SubmachineGun, &kSubmachineGunSet },	// P13b
 	{ tf_weapon_registry::WeaponClass::Equipment, &kEquipmentSet },	// P15d
 	{ tf_weapon_registry::WeaponClass::Grenade, &kGrenadeSet },	// P15ac
+	{ tf_weapon_registry::WeaponClass::Tool, &kRifleSet },	// P15ae: weapon_meter is held like the AR-10
 	// Pistol and Shotgun: no row, they keep the extension their weapon deploys with (onehanded, shotgun)
 };
 }

@@ -43,6 +43,7 @@
 #include "weapons/tf_armoury.h"
 #ifdef TF_DEV_TESTS
 #include "weapons/tf_dev_grenade.h"
+#include "weapons/tf_dev_meter.h"
 #endif
 #include <type_traits>
 #include "weapons/tf_weapon_pose.h"
@@ -2155,6 +2156,90 @@ static void Cmd_TestGrenade_f( void )
 	ALERT( at_console, "TFGRENTEST %s: %s (%d failure(s))\n", rules, fails ? "FAIL" : "PASS", fails );
 }
 
+// tf_test_meter <client#> [report]: P15ae self-test of weapon_meter on the ACTIVE rules class (single-player or multiplayer).
+// No stage: give, slot, no ammo, the click (no bullet, no ammo), the AR-10 zoom through Fire2, the AR-10 given back. report: the live counters of a real-input run.
+static void TestMeterLine( bool ok, const char *rules, const char *what, int &fails )
+{
+	ALERT( at_console, "TFMETERTEST %s: %s %s\n", rules, ok ? "ok  " : "FAIL", what );
+	if ( !ok ) fails++;
+}
+
+static void Cmd_TestMeter_f( void )
+{
+	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
+	if ( CMD_ARGC() < 2 )
+	{
+		ALERT( at_console, "usage: tf_test_meter <client#> [report|equip]\n" );
+		return;
+	}
+	CBasePlayer *pl = TestClientArg( 1 );
+	if ( !pl )
+		return;
+	if ( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "report" ))
+	{
+		CBasePlayerWeapon *rm = TestCarried( pl, "weapon_meter" );
+		ALERT( at_console, "TFMETERTEST %s: report meter=%d active=%s clicks=%d fov=%.0f health=%.0f\n", rules, rm ? 1 : 0, pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none", TF_Meter_ServerClicks(), pl->pev->fov, pl->pev->health );
+		return;
+	}
+	if ( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "equip" ))
+	{
+		// equip: strip, give the meter and select it (the two-client runs drive that client's real input from the host with tf_test_grenade <n> stuff)
+		const tf_weapon_registry::WeaponEntry *em = tf_weapon_registry::FindByCode( "meter" );
+		if ( em )
+		{
+			pl->RemoveAllItems( FALSE );
+			pl->TF_GiveWeapon( *em );
+			pl->SelectItem( "weapon_meter", tf_weapon_switch::How::Instant );
+		}
+		ALERT( at_console, "TFMETERTEST %s: equip meter=%d active=%s\n", rules, TestCarried( pl, "weapon_meter" ) ? 1 : 0, pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none" );
+		return;
+	}
+	int fails = 0;
+	const tf_weapon_registry::WeaponEntry *meter = tf_weapon_registry::FindByCode( "meter" );
+	const tf_weapon_registry::WeaponEntry *ar10 = tf_weapon_registry::FindByCode( "ar-10" );
+	if ( !meter || !ar10 )
+	{
+		TestMeterLine( false, rules, "the meter and ar-10 rows exist", fails );
+		return;
+	}
+	pl->RemoveAllItems( FALSE );
+	pl->TF_GiveWeapon( *ar10 );
+	pl->SelectItem( "weapon_ar10", tf_weapon_switch::How::Instant );
+	TestMeterLine( pl->HasNamedPlayerItem( "weapon_ar10" ), rules, "setup: the AR-10 is carried", fails );
+	pl->TF_GiveWeapon( *meter );
+	CBasePlayerWeapon *mw = TestCarried( pl, "weapon_meter" );
+	CBaseWeaponContext *mc = mw ? mw->m_pWeaponContext.get() : NULL;
+	TestMeterLine( mw && mc && CBaseWeaponContext::ItemInfoArray[WEAPON_TF_METER].iSlot == 0 && CBaseWeaponContext::ItemInfoArray[WEAPON_TF_METER].iPosition == 13, rules, "give meter: carried, Primary slot (key 1), position 13", fails );
+	CWeaponBox *box = TestNewestBoxWith( "weapon_ar10" );
+	TestMeterLine( !pl->HasNamedPlayerItem( "weapon_ar10" ) && box != NULL, rules, "give meter drops the carried primary (the AR-10 is in a box), as any give", fails );
+	pl->SelectItem( "weapon_meter", tf_weapon_switch::How::Instant );
+	TestMeterLine( pl->m_pActiveItem && FClassnameIs( pl->m_pActiveItem->pev, "weapon_meter" ), rules, "the meter is in hand", fails );
+	if ( !mc )
+		return;
+	ItemInfo ii;
+	memset( &ii, 0, sizeof( ii ));
+	mc->GetItemInfo( &ii );
+	TestMeterLine( !ii.pszAmmo1 && ii.iMaxClip == WEAPON_NOCLIP && mc->m_iClip == 0 && mc->IsUseable(), rules, "no ammo type, no clip, always useable", fails );
+	int ammoBefore = 0;
+	for ( int i = 0; i < MAX_AMMO_SLOTS; i++ ) ammoBefore += pl->AmmoInventory( i );
+	const int clicksBefore = TF_Meter_ServerClicks();
+	const int liveBefore = TF_LiveGrenadeCount();
+	pl->pev->health = 100;
+	for ( int i = 0; i < 5; i++ ) mc->PrimaryAttack();
+	int ammoAfter = 0;
+	for ( int i = 0; i < MAX_AMMO_SLOTS; i++ ) ammoAfter += pl->AmmoInventory( i );
+	TestMeterLine( TF_Meter_ServerClicks() == clicksBefore + 5 && ammoAfter == ammoBefore && mc->m_iClip == 0 && pl->pev->health == 100.0f && TF_LiveGrenadeCount() == liveBefore, rules, "5 clicks: counted, no ammo used, no clip, no damage", fails );
+	// the zoom is the AR-10's: Fire2 toggles one level, a switch away drops it
+	mc->m_flNextSecondaryAttack = 0.0f;
+	mc->SecondaryAttack();
+	TestMeterLine( pl->pev->fov == (float)AR10_ZOOM_FOV, rules, UTIL_VarArgs( "Fire2 zooms to the AR-10's FOV (%.0f)", pl->pev->fov ), fails );
+	TestMeterLine( mc->ExtraSpeedPenalty() == 0.0f && mc->WeightKg() == 0.0f, rules, "no speed penalty zoomed (the player keeps tf_speed::kBaseMaxSpeed)", fails );
+	pl->TF_GiveWeapon( *ar10 );
+	pl->SelectItem( "weapon_ar10", tf_weapon_switch::How::Instant );
+	TestMeterLine( pl->pev->fov == 0.0f && pl->m_pActiveItem && FClassnameIs( pl->m_pActiveItem->pev, "weapon_ar10" ), rules, "a switch to the AR-10 unzooms; the AR-10 works again", fails );
+	ALERT( at_console, "TFMETERTEST %s: %s (%d failure(s))\n", rules, fails ? "FAIL" : "PASS", fails );
+}
+
 #endif // TF_DEV_TESTS
 
 void GameDLLInit( void )
@@ -2188,6 +2273,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_droprepick", Cmd_TestDropRepick_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_rof", Cmd_TestRof_f );	// P15x
 	g_engfuncs.pfnAddServerCommand( "tf_test_grenade", Cmd_TestGrenade_f );	// P15ac
+	g_engfuncs.pfnAddServerCommand( "tf_test_meter", Cmd_TestMeter_f );	// P15ae
 	CVAR_REGISTER( &tf_dev_grenade_fuse );	// P15ac
 	tf_eye_server::RegisterDev();	// P15z: tf_dev_eye_* cvars
 	g_engfuncs.pfnAddServerCommand( "tf_test_eye", Cmd_TestEye_f );	// P15z

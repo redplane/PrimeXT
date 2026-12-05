@@ -31,6 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/c4.h"
 #include "weapons/m61.h"
 #include "weapons/tf_dev_grenade.h"
+#include "weapons/tf_dev_meter.h"
 #include "weapons/tf_grenade.h"
 #include "npc/tf_npc_weapon.h"
 #include "npc/tf_npc_loadout.h"
@@ -1733,7 +1734,7 @@ static void TestDefaultCarry( void )
 
 	bool rowsOk = tf_weapon_registry::Count() > 0;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
-		if( tf_weapon_registry::At( i ).weaponClass != tf_weapon_registry::WeaponClass::Equipment && DefaultCarryFor( tf_weapon_registry::At( i ).weaponId ) <= 0 )	// P15d: the C4 has no ammo, so no carry row
+		if( tf_weapon_registry::At( i ).weaponClass != tf_weapon_registry::WeaponClass::Equipment && tf_weapon_registry::At( i ).weaponClass != tf_weapon_registry::WeaponClass::Tool && DefaultCarryFor( tf_weapon_registry::At( i ).weaponId ) <= 0 )	// P15d: the C4 has no ammo, so no carry row
 			rowsOk = false;
 	Check( rowsOk, "every registry weapon has a DefaultCarry row > 0 (the C4, Equipment, has no ammo)" );
 	Check( DefaultCarryFor( WEAPON_C4 ) == 0, "P15d DefaultCarryFor( C4 ) == 0 (no ammo)" );
@@ -2537,7 +2538,8 @@ static void TestBackModelSingleSource( void )
 	CDevGrenade1WeaponContext dg1( L() );
 	CDevGrenade2WeaponContext dg2( L() );
 	CDevGrenade3WeaponContext dg3( L() );
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m61, &dg1, &dg2, &dg3 };
+	CMeterWeaponContext mtr( L() );	// P15ae
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m61, &dg1, &dg2, &dg3, &mtr };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P13m source: one context per registry weapon (a new weapon must be added here)" );
 	bool rows = true, same = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
@@ -2547,6 +2549,8 @@ static void TestBackModelSingleSource( void )
 		snprintf( expect, sizeof( expect ), "models/weapons/%s/p_%s.mdl", e.code, e.code );
 		if( e.weaponId >= WEAPON_TF_DEVGRENADE1 )
 			snprintf( expect, sizeof( expect ), "%s", M61_P_MODEL );	// P15ac: the test build's dev grenades share the M61 models
+		if( e.weaponId == WEAPON_TF_METER )
+			snprintf( expect, sizeof( expect ), "%s", AR10_P_MODEL );	// P15ae: weapon_meter shares the AR-10 models
 		rows = rows && e.playerModel && !strcmp( e.playerModel, expect );
 		bool found = false;
 		for( CBaseWeaponContext *c : all )
@@ -2591,7 +2595,8 @@ static void TestChamberRule( void )
 	CDevGrenade1WeaponContext dg1( L() );
 	CDevGrenade2WeaponContext dg2( L() );
 	CDevGrenade3WeaponContext dg3( L() );
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m61, &dg1, &dg2, &dg3 };
+	CMeterWeaponContext mtr( L() );	// P15ae
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m61, &dg1, &dg2, &dg3, &mtr };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P15v chamber rule: one context per registry weapon (a new weapon must be added here)" );
 	bool ok = true;
 	int noChamber = 0;
@@ -2634,7 +2639,8 @@ static void TestRateOfFireTable( void )
 	CDevGrenade1WeaponContext dg1( L() );
 	CDevGrenade2WeaponContext dg2( L() );
 	CDevGrenade3WeaponContext dg3( L() );
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m61, &dg1, &dg2, &dg3 };
+	CMeterWeaponContext mtr( L() );	// P15ae
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m61, &dg1, &dg2, &dg3, &mtr };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P15x rate of fire table: one context per registry weapon (a new weapon must be added here)" );
 	bool match = true, unpicked = true;
 	int defined = 0;
@@ -3401,8 +3407,8 @@ static void TestMuzzleFlash( void )
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		if( e.weaponClass == tf_weapon_registry::WeaponClass::Equipment || e.weaponClass == tf_weapon_registry::WeaponClass::Grenade )
-			continue;	// P15ac: nor does a grenade; P15d: the C4 fires no shot, so it has no flash class row (checked by TestC4)
+		if( e.weaponClass == tf_weapon_registry::WeaponClass::Equipment || e.weaponClass == tf_weapon_registry::WeaponClass::Grenade || e.weaponClass == tf_weapon_registry::WeaponClass::Tool )
+			continue;	// P15ae: nor does the dev tool;	// P15ac: nor does a grenade; P15d: the C4 fires no shot, so it has no flash class row (checked by TestC4)
 		int found = 0;
 		for( int k = 0; k < kClassScaleCount; k++ ) if( kClassScales[k].weaponClass == e.weaponClass ) found++;
 		classes = classes && found == 1 && ScaleForWeapon( e.weaponId ) > 0.0f;
@@ -3520,7 +3526,8 @@ static void TestSelectOnEmptyFlag( void )
 	CDevGrenade1WeaponContext dg1( L() );
 	CDevGrenade2WeaponContext dg2( L() );
 	CDevGrenade3WeaponContext dg3( L() );
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m61, &dg1, &dg2, &dg3 };
+	CMeterWeaponContext mtr( L() );	// P15ae
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m61, &dg1, &dg2, &dg3, &mtr };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P14p empty: one context per registry weapon (a new weapon must be added here)" );
 	bool flagged = true;
 	for( CBaseWeaponContext *c : all )

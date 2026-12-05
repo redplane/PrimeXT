@@ -405,6 +405,7 @@ void W_Precache(void)
 	UTIL_PrecacheOtherWeapon( "weapon_devgrenade1" );
 	UTIL_PrecacheOtherWeapon( "weapon_devgrenade2" );
 	UTIL_PrecacheOtherWeapon( "weapon_devgrenade3" );
+	UTIL_PrecacheOtherWeapon( "weapon_meter" );	// P15ae: the dev measuring tool
 	UTIL_PrecacheOtherWeapon( "weapon_tf_devprimary" );	// P11d: dev-only dummy primary (never in a release build)
 #endif
 

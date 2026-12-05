@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m61.h"
 #ifdef TF_DEV_TESTS
 #include "weapons/tf_dev_grenade.h"
+#include "weapons/tf_dev_meter.h"
 #endif
 
 namespace tf_weapon_registry
@@ -55,6 +56,7 @@ const WeaponEntry kEntries[] = {
 	{ TF_DEVGRENADE1_CODE, "weapon_devgrenade1", WEAPON_TF_DEVGRENADE1, "DEV GREN 1", M61_TRIGGER_MODES, WeaponClass::Grenade, M61_P_MODEL, M61_WEIGHT_KG, -1, M61_HOLD_EXT, false, true },
 	{ TF_DEVGRENADE2_CODE, "weapon_devgrenade2", WEAPON_TF_DEVGRENADE2, "DEV GREN 2", M61_TRIGGER_MODES, WeaponClass::Grenade, M61_P_MODEL, M61_WEIGHT_KG, -1, M61_HOLD_EXT, false, true },
 	{ TF_DEVGRENADE3_CODE, "weapon_devgrenade3", WEAPON_TF_DEVGRENADE3, "DEV GREN 3", M61_TRIGGER_MODES, WeaponClass::Grenade, M61_P_MODEL, M61_WEIGHT_KG, -1, M61_HOLD_EXT, false, true },
+	{ METER_CODE, "weapon_meter", WEAPON_TF_METER, "METER", METER_TRIGGER_MODES, WeaponClass::Tool, METER_P_MODEL, METER_WEIGHT_KG, -1, METER_HOLD_EXT, METER_NAMED_ANIMS },	// P15ae: the dev measuring tool on the AR-10 models
 #endif
 };
 
@@ -85,6 +87,7 @@ const char *WeaponClassName( WeaponClass c )
 	case WeaponClass::SubmachineGun: return "submachine-gun";
 	case WeaponClass::Equipment: return "equipment";
 	case WeaponClass::Grenade: return "grenade";
+	case WeaponClass::Tool: return "tool";
 	}
 	return "";
 }
