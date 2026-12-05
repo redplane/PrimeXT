@@ -13,13 +13,6 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_aim_distance
 {
-Mode ModeFromCvar( float value )
-{
-	if( !( value > 0.0f ))
-		return Mode::Off;	// 0, negative and NaN
-	return value >= 1.5f && value < 2.5f ? Mode::Barrel : Mode::Eye;
-}
-
 Source SourceFor( tf_weapon_registry::WeaponClass weaponClass, bool hasWeapon, bool hasMuzzleCapture, int muzzleAgeFrames )
 {
 	using tf_weapon_registry::WeaponClass;
@@ -54,6 +47,76 @@ int FormatReadout( char *out, int outSize, bool hit, float units )
 	if( n < 0 )
 		n = 0;
 	return n < outSize ? n : outSize - 1;
+}
+
+float Distance( const V3 &a, const V3 &b )
+{
+	const float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+	return sqrtf( dx * dx + dy * dy + dz * dz );
+}
+
+V3 Midpoint( const V3 &a, const V3 &b ) { return { ( a.x + b.x ) * 0.5f, ( a.y + b.y ) * 0.5f, ( a.z + b.z ) * 0.5f }; }
+
+MeterClick OnClick( MeterPoints &p, bool hit, const V3 &aim )
+{
+	if( p.count >= 2 )
+	{
+		p = MeterPoints();
+		return MeterClick::Cleared;
+	}
+	if( !hit )
+		return MeterClick::Ignored;
+	if( p.count == 0 )
+	{
+		p.a = aim;
+		p.count = 1;
+		return MeterClick::PlacedA;
+	}
+	p.b = aim;
+	p.count = 2;
+	return MeterClick::PlacedB;
+}
+
+const char *MeterClickName( MeterClick c )
+{
+	switch( c )
+	{
+	case MeterClick::PlacedA: return "A";
+	case MeterClick::PlacedB: return "B";
+	case MeterClick::Cleared: return "clear";
+	default: return "ignored";
+	}
+}
+
+MeterReadout ReadoutFor( const MeterPoints &p, bool liveHit, const V3 &liveAim, const V3 &start )
+{
+	if( p.count >= 2 )
+		return { MeterReadout::Pair::AToB, true, Distance( p.a, p.b ) };
+	if( p.count == 1 )
+		return { MeterReadout::Pair::AToAim, liveHit, Distance( p.a, liveAim ) };
+	return { MeterReadout::Pair::StartToAim, liveHit, Distance( start, liveAim ) };
+}
+
+bool ReadoutUnderCrosshair( const MeterPoints &p ) { return p.count < 2; }
+bool LabelOnSegment( const MeterPoints &p ) { return p.count >= 2; }
+
+int PickLabelSample( const bool *ok, const float *sx, const float *sy, int n, int labelW, int labelH, int screenW, int screenH )
+{
+	if( !ok || !sx || !sy || n <= 0 )
+		return -1;
+	auto fits = [&]( int i )
+	{
+		return ok[i] && sx[i] - labelW * 0.5f >= 2.0f && sx[i] + labelW * 0.5f <= (float)( screenW - 2 ) && sy[i] - labelH * 0.5f >= 2.0f && sy[i] + labelH * 0.5f <= (float)( screenH - 2 );
+	};
+	const int mid = ( n - 1 ) / 2;
+	for( int d = 0; d <= n; d++ )
+	{
+		if( mid - d >= 0 && fits( mid - d ))
+			return mid - d;
+		if( mid + d < n && fits( mid + d ))
+			return mid + d;
+	}
+	return -1;
 }
 
 int TextTopOffset( int crosshairExtentPx )

@@ -55,6 +55,7 @@ constexpr Row kRows[] = {
 #ifdef TF_DEV_TESTS
 	{ 61, M61_DEFAULT_CARRY }, { 62, M61_DEFAULT_CARRY }, { 63, M61_DEFAULT_CARRY },	// P15ac: the dev grenades
 	{ WEAPON_TF_DEVPRIMARY, HKUSP_DEFAULT_CARRY },	// a USP in the primary slot
+	{ 60, 0 },	// P15ae: weapon_meter has no ammo
 #endif
 };
 }

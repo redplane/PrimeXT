@@ -47,6 +47,7 @@ GNU General Public License for more details.
 #include "weapons/tf_weapon_select.h"
 #include "weapons/tf_weapon_switch.h"
 #include "weapons/tf_dev_primary.h"
+#include "weapons/tf_dev_meter.h"
 #include <cstring>
 
 // P15p: the pending switch target for the HUD slot keys: the predicted one (cl_lw 1, fresh) else the last one the server sent (clientdata vuser3.x)
@@ -527,6 +528,9 @@ CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID
 				m_weaponsState[weaponID] = std::make_unique<CColtPythonWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
 				break;
 #ifdef TF_DEV_TESTS
+			case WEAPON_TF_METER:	// P15ae
+				m_weaponsState[weaponID] = std::make_unique<CMeterWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+				break;
 			case WEAPON_TF_DEVPRIMARY:
 				m_weaponsState[weaponID] = std::make_unique<CTFDevPrimaryWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
 				break;

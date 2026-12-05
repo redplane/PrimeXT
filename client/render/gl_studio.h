@@ -643,6 +643,7 @@ public:
 	// P11e: muzzle positions for the bullet tracer
 	bool	StudioGetViewModelMuzzleRel( Vector &rel, int &ageFrames ) const;
 	bool	m_trackTip = false;	// P13u: compute the view model barrel tip every frame while a first-person flash is alive
+	bool	m_trackTipTool = false;	// P15ae: the same, owned by weapon_meter (test build) so it never fights the flash code over m_trackTip
 	bool	StudioViewModelTip( Vector &tip );	// P13t: the farthest mesh point of the drawn view model along the view forward, in the world projection (valid inside the draw)
 	bool	StudioGetViewModelTipRel( Vector &rel, int &ageFrames ) const { rel = m_vmTipRel; ageFrames = m_vmTipFrame > 0 ? tr.realframecount - m_vmTipFrame : -1; return m_vmTipFrame > 0; }
 	Vector	m_vmTipRel;	// P13t: that point relative to the view (forward, right, up); debug only (tf_muzzle_debug 2)
@@ -780,6 +781,11 @@ inline bool R_StudioGetViewModelMuzzleRel( Vector &rel, int &ageFrames )
 inline bool R_StudioGetViewModelTipRel( Vector &rel, int &ageFrames )
 {
 	return g_StudioRenderer.StudioGetViewModelTipRel( rel, ageFrames );
+}
+
+inline void R_StudioTrackViewModelTipTool( bool on )
+{
+	g_StudioRenderer.m_trackTipTool = on;
 }
 
 inline void R_StudioTrackViewModelTip( bool on )
