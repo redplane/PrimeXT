@@ -44,6 +44,7 @@ struct CHudCrosshair::Impl
 	int stockApplied = -1;		// last sprite passed to SetCrosshair (-1 = never)
 	bool hasWeapon = false;
 	int lastDebugVis = -1;
+	int outerExtent = 0;		// P15ad: pixels from the centre to the outer end of what was drawn last frame
 
 	cvar_t *cStyle = nullptr, *cSize = nullptr, *cThick = nullptr, *cGap = nullptr, *cColor = nullptr;
 	cvar_t *cAlpha = nullptr, *cOutline = nullptr, *cDot = nullptr, *cDynamic = nullptr;
@@ -363,9 +364,15 @@ static void DrawLineOutline( int cx, int cy, int gap, int len, int t )
 	}
 }
 
+int CHudCrosshair::LastOuterExtentPx( void ) const
+{
+	return m_p ? m_p->outerExtent : 0;
+}
+
 int CHudCrosshair::DrawBody( float flTime )
 {
 	Impl *p = P();
+	p->outerExtent = 0;
 	if( p->visibility != Visibility::Dynamic )
 	{
 		p->prevTime = 0.0;
@@ -435,6 +442,7 @@ int CHudCrosshair::DrawBody( float flTime )
 	const float dotPx = st.dot * s;
 	const float thPx = st.thickness * s > 1.0f ? st.thickness * s : 1.0f;
 	const int cx = ScreenWidth / 2, cy = H / 2;
+	p->outerExtent = st.style == 2 ? (int)( fo.radius + thPx + 0.5f ) : fo.gapPx + fo.len;
 
 	if( p->cDebug && p->cDebug->value >= 4.0f )	// P12l: per-frame trace of what is drawn
 		gEngfuncs.Con_Printf( "TFCROSS frame t=%.3f have=%d profile=%d moving=%.0f air=%d spread=%.5f px=%.2f gapPx=%d len=%d r=%.2f alpha=%.1f outline=%d shot=%d fovY=%.2f H=%d gm=%s ratio=%.3f\n",

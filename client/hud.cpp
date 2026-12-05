@@ -90,6 +90,7 @@ void CHud :: Init( void )
 	m_MissionResult.Init();	// P15h
 #ifdef TF_DEV_TESTS
 	m_TestBuildTag.Init();	// P14e
+	m_AimDistance.Init();	// P15ad
 #endif
 	m_Crosshair.Init();
 	HUD_FireModeInit();	// P12o
@@ -285,6 +286,7 @@ void CHud :: VidInit( void )
 	m_MissionResult.VidInit();	// P15h
 #ifdef TF_DEV_TESTS
 	m_TestBuildTag.VidInit();
+	m_AimDistance.VidInit();	// P15ad
 #endif
 	m_Crosshair.VidInit();
 	m_SniperScope.VidInit();

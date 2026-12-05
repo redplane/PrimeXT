@@ -467,6 +467,15 @@ public:
 	int VidInit( void );
 	int Draw( float flTime );
 };
+
+// Tactical Force P15ad: the dev aim-distance tool, test build only (hud_aim_distance.cpp): tf_dev_aimdist, tf_dev_aimdist_toggle, tf_dev_aimdist_print
+class CHudAimDistance: public CHudBase
+{
+public:
+	int Init( void );
+	int VidInit( void );
+	int Draw( float flTime );
+};
 #endif
 
 //
@@ -482,6 +491,7 @@ public:
 	int Draw( float flTime );
 	void SetStockSprites( const WEAPON *weapon, bool onTarget );	// called by CHudAmmo instead of SetCrosshair
 	void UpdateStock( void );	// CHud::Redraw, once per frame before the element loop: owns the stock crosshair
+	int LastOuterExtentPx( void ) const;	// P15ad: the half-size in pixels of what Draw drew last frame (0 when nothing was drawn): the aim-distance readout sits below it
 private:
 	int DrawBody( float flTime );
 	Impl *P( void );
@@ -689,6 +699,7 @@ public:
 	CHudMissionResult	m_MissionResult;	// P15h
 #ifdef TF_DEV_TESTS
 	CHudTestBuildTag	m_TestBuildTag;	// P14e
+	CHudAimDistance	m_AimDistance;	// P15ad
 #endif
 	CHudCrosshair	m_Crosshair;
 	CHudSniperScope	m_SniperScope;	// P11o
