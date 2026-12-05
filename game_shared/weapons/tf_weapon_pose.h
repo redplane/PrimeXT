@@ -33,7 +33,9 @@ constexpr int PoseBitsOf( int playerClass ) { return PackPoseBits( ( playerClass
 // the sequence of a p_ model: empty -> "idle_empty", else "idle" (by name); a model without that label shows sequence 0
 inline int PoseSequence( const studiohdr_t *hdr, bool empty )
 {
-	const int seq = tf_shoot_anim::FindSequenceByLabel( hdr, empty ? "idle_empty" : "idle" );
+	int seq = tf_shoot_anim::FindSequenceByLabel( hdr, empty ? "idle_empty" : "idle" );
+	if( seq < 0 && empty )
+		seq = tf_shoot_anim::FindSequenceByLabel( hdr, "idle_armed" );	// P15ac: a grenade model's pin-out pose (the "empty" bit of its hand pose means armed)
 	return seq >= 0 ? seq : 0;
 }
 

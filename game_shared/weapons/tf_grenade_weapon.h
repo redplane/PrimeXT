@@ -45,6 +45,7 @@ public:
 	void WriteNetExtra( WeaponNetExtra &out ) const override;	// iuser3: state | deferred bit, fuser2: phase left
 	void ReadNetExtra( const WeaponNetExtra &in ) override;
 	bool IsPinOut() const { return tf_grenade::PinOut( m_state ); }
+	bool IsPinOutPose() const override { return IsPinOut(); }
 	bool ThrowInProgress() const { return m_state == tf_grenade::State::PinPulling || m_state == tf_grenade::State::Armed || m_state == tf_grenade::State::Throwing; }
 	bool ReleaseForDeath();					// server: the pin is out -> the grenade leaves the hand live (TFGREN deathdrop), count - 1; else false
 

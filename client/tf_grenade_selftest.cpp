@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_shoot_anim.h"
 #include "weapons/tf_ammo.h"
+#include "weapons/tf_weapon_pose.h"
 #include "weapons/tf_armoury.h"
 #include "weapons/tf_loadout.h"
 #include "weapons/tf_carry.h"
@@ -402,6 +403,22 @@ void TestGrenadeRegistry( void )
 	Check( dev, "P15ac registry: the three dev grenades are grenade slots 1, 2, 3 with ammo ids 31, 30, 29 (test build only)" );
 }
 
+void TestGrenadePose( void )
+{
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( M61_P_MODEL, &idx );
+	const studiohdr_t *hdr = idx > 0 ? TF_ClientStudioHeader( idx ) : nullptr;
+	Check( tf_weapon_pose::PoseSequence( nullptr, true ) == 0 && tf_weapon_pose::PoseSequence( nullptr, false ) == 0, "P15ac pose: a null header shows sequence 0" );
+	if( !hdr )
+	{
+		gEngfuncs.Con_Printf( "SKIP TestGrenadePose (model): the M61 p_ model is not installed\n");
+		return;
+	}
+	const int armed = tf_shoot_anim::FindSequenceByLabel( hdr, "idle_armed" ), idle = tf_shoot_anim::FindSequenceByLabel( hdr, "idle" );
+	Check( armed >= 0 && idle >= 0 && tf_weapon_pose::PoseSequence( hdr, true ) == armed && tf_weapon_pose::PoseSequence( hdr, false ) == idle,
+		"P15ac pose: the p_m-61 model shows idle_armed for the hand pose bit (pin out) and idle otherwise" );
+}
+
 void TestGrenadeModelsComplete( void )
 {
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
@@ -441,6 +458,7 @@ void GrenadeSelfTest_f( void )
 	TestM61Context();
 	TestGrenadeRegistry();
 	TestGrenadeModelsComplete();
+	TestGrenadePose();
 	gEngfuncs.Con_Printf( "tf_grenade_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

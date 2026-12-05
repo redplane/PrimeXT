@@ -145,7 +145,7 @@ public:
 	int	PrimaryAmmoIndex() override { return m_pWeaponContext->PrimaryAmmoIndex(); }; // forward to weapon logic
 
 	// P11f: read-only; the value lives in the shared context so client prediction reads the same one
-	bool TF_AnimEmpty( void ) override { return m_pWeaponContext && m_pWeaponContext->m_iDefaultAmmo <= 0 && m_pWeaponContext->IsAnimEmpty(); }	// P15p B: the p_ pose follows the real clip; a new weapon of the world (m_iDefaultAmmo > 0, its clip is filled when picked up) is a loaded one
+	bool TF_AnimEmpty( void ) override { return m_pWeaponContext && ( m_pWeaponContext->IsPinOutPose() || ( m_pWeaponContext->m_iDefaultAmmo <= 0 && m_pWeaponContext->IsAnimEmpty())); }	// P15ac: a grenade with the pin out shows the "empty" pose = idle_armed	// P15p B: the p_ pose follows the real clip; a new weapon of the world (m_iDefaultAmmo > 0, its clip is filled when picked up) is a loaded one
 	bool EjectsShells() const { return m_pWeaponContext && m_pWeaponContext->EjectsShells(); }	// P11h: read-only, fixed per weapon
 	bool CanChamberRound() const { return m_pWeaponContext && m_pWeaponContext->CanChamberRound(); }
 	int	SecondaryAmmoIndex() override { return m_pWeaponContext->SecondaryAmmoIndex(); }; // forward to weapon logic

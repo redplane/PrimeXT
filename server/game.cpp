@@ -1890,8 +1890,8 @@ static void Cmd_TestGrenade_f( void )
 	if ( !strcmp( stage, "report" ))
 	{
 		CGrenadeWeaponContext *g = TestGrenadeCtx( pl, "weapon_m61" );
-		ALERT( at_console, "TFGRENTEST %s: report m61=%d state=%s phase=%.3f active=%s live=%d frags=%.0f health=%.0f\n", rules, TestGrenadeCount( pl, "m61" ), g ? tf_grenade::StateName( g->GrenadeState()) : "none",
-			g ? g->PhaseLeft() : 0.0f, pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none", TF_LiveGrenadeCount(), pl->pev->frags, pl->pev->health );
+		ALERT( at_console, "TFGRENTEST %s: report m61=%d state=%s phase=%.3f active=%s live=%d frags=%.0f health=%.0f pose=%d\n", rules, TestGrenadeCount( pl, "m61" ), g ? tf_grenade::StateName( g->GrenadeState()) : "none",
+			g ? g->PhaseLeft() : 0.0f, pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none", TF_LiveGrenadeCount(), pl->pev->frags, pl->pev->health, pl->TF_WeaponPoseBits());
 		for ( CBaseEntity *e = NULL; ( e = UTIL_FindEntityByClassname( e, "grenade" )) != NULL; )
 			if ( CPlayerGrenade *pg = dynamic_cast<CPlayerGrenade *>( e ))
 				ALERT( at_console, "TFGRENTEST %s: live grenade ent=%d fuse-left=%.2f pos=(%.0f %.0f %.0f) bounces=%d\n", rules, pg->entindex(), pg->pev->dmgtime - gpGlobals->time,
@@ -1946,6 +1946,19 @@ static void Cmd_TestGrenade_f( void )
 		CPlayerGrenade *bg = CPlayerGrenade::Throw( pl, *bd, target->GetAbsOrigin() + Vector( 0, 0, 8 ), g_vecZero, 0.05f, "boom" );
 		bg->pev->movetype = MOVETYPE_NONE;
 		ALERT( at_console, "TFGRENTEST %s: boom on client %s owner=%d\n", rules, CMD_ARGV( 3 ), pl->entindex());
+		return;
+	}
+	if ( !strcmp( stage, "npcplace" ))
+	{
+		// npcplace <x> <y> <z>: moves every living NPC there (a stair step or the edge of the ledge) just before the grenade
+		if ( CMD_ARGC() < 6 )
+			return;
+		for ( CBaseEntity *e = NULL; ( e = UTIL_FindEntityByClassname( e, "npc_blackops" )) != NULL; )
+			if ( e->IsAlive())
+			{
+				UTIL_SetOrigin( e, Vector( (float)atof( CMD_ARGV( 3 )), (float)atof( CMD_ARGV( 4 )), (float)atof( CMD_ARGV( 5 ))));
+				e->SetAbsVelocity( g_vecZero );
+			}
 		return;
 	}
 	if ( !strcmp( stage, "boomnpc" ))
