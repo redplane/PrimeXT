@@ -417,9 +417,9 @@ static void TestAR10Scope( void )
 	a.PrimaryAttack();
 	Check( sa.fov == 40.0f && a.m_fResumeZoom == 0 && a.m_iClip == 29, "P12s AR-10: a shot while zoomed keeps FOV 40 and resume 0" );
 	Check( Near( a.m_flNextPrimaryAttack, 0.25f, 0.001f ), "P12s AR-10: the cycle after a shot is 0.25 s" );
-	Check( Near( a.GetSpeedPenalty(), 44.952f, 0.01f ), "P12s AR-10: GetSpeedPenalty is 45.0 while zoomed (73.0 u/s; weight 4.5 kg + 31.47, real speeds)" );
+	Check( Near( a.GetSpeedPenalty(), 56.190f, 0.01f ), "P12s AR-10: GetSpeedPenalty is 56.2 while zoomed (91.3 u/s; weight 4.5 kg + 39.33)" );
 	sa.fov = 0.0f;
-	Check( Near( a.GetSpeedPenalty(), 13.486f, 0.01f ), "P12s AR-10: GetSpeedPenalty is 13.5 while not zoomed (104.5 u/s; weight 4.5 kg, real speeds)" );
+	Check( Near( a.GetSpeedPenalty(), 16.857f, 0.01f ), "P12s AR-10: GetSpeedPenalty is 16.9 while not zoomed (130.6 u/s; weight 4.5 kg)" );
 	sa.fov = 40.0f;
 	a.m_iClip = 20;
 	a.m_iPrimaryAmmoType = 0;
@@ -460,9 +460,9 @@ static void TestDragunovScope( void )
 	a.PrimaryAttack();
 	Check( sa.fov == 40.0f && a.m_fResumeZoom == 0 && a.m_iClip == 9, "P13d Dragunov: a shot while zoomed keeps FOV 40 and resume 0" );
 	Check( Near( a.m_flNextPrimaryAttack, 0.25f, 0.001f ), "P13d Dragunov: the cycle after a shot is 0.25 s" );
-	Check( Near( a.GetSpeedPenalty(), 45.552f, 0.01f ), "P13d Dragunov: GetSpeedPenalty is 45.6 while zoomed (72.4 u/s; weight 4.7 kg + 31.47, real speeds)" );
+	Check( Near( a.GetSpeedPenalty(), 56.940f, 0.01f ), "P13d Dragunov: GetSpeedPenalty is 56.9 while zoomed (90.6 u/s; weight 4.7 kg + 39.33)" );
 	sa.fov = 0.0f;
-	Check( Near( a.GetSpeedPenalty(), 14.085f, 0.01f ), "P13d Dragunov: GetSpeedPenalty is 14.1 while not zoomed (103.9 u/s; weight 4.7 kg, real speeds)" );
+	Check( Near( a.GetSpeedPenalty(), 17.606f, 0.01f ), "P13d Dragunov: GetSpeedPenalty is 17.6 while not zoomed (129.9 u/s; weight 4.7 kg)" );
 	sa.fov = 40.0f;
 	a.m_iClip = 5;
 	a.m_iPrimaryAmmoType = 0;

@@ -355,8 +355,8 @@ void PM_UpdateStepSound( void )
 	}
 	else
 	{
-		velwalk = 50;		// 2026-12-05: below the walk key (55), so walking makes quiet steps
-		velrun = tf_speed::kRunThreshold;		// 60: above the walk (55), below the slowest run (65.6, the scoped AWP); was 180 for the base 225
+		velwalk = 62.5f;		// 2026-12-05 (25 % faster): below the walk key (68.75), so walking makes quiet steps
+		velrun = tf_speed::kRunThreshold;		// 75: above the walk (68.75), below the slowest run (81.9, the scoped AWP); was 180 for the base 225
 		flduck = 0;
 	}
 

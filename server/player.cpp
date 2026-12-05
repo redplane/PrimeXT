@@ -2560,7 +2560,7 @@ void CBasePlayer::PostThink()
 // do weapon stuff
 	ItemPostFrame();
 
-	// P11p: the top speed is the base (tf_speed::kBaseMaxSpeed, 118 since 2026-12-05) minus the held weapon's penalty, held at the walking floor
+	// P11p: the top speed is the base (tf_speed::kBaseMaxSpeed, 147.5 since 2026-12-05) minus the held weapon's penalty, held at the walking floor
 	{
 		float penalty = 0.0f;
 		int weaponId = 0;
