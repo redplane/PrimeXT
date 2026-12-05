@@ -16,10 +16,10 @@ namespace tf_grenade
 struct V3 { float x, y, z; };	// plain floats: the pure module needs no engine Vector
 
 constexpr float kInchesPerMeter = 39.37f;
-constexpr float kMaxThrowRangeM = 50.0f;
-constexpr float kMaxThrowRange = kMaxThrowRangeM * kInchesPerMeter;	// 1968.5 u, flat ground, at the release height
+constexpr float kMaxThrowRangeM = 25.0f;
+constexpr float kMaxThrowRange = kMaxThrowRangeM * kInchesPerMeter;	// 984.25 u (25 m since 2026-12-05, was 50 m), flat ground, at the release height
 constexpr float kRealGravity = 9.80665f * kInchesPerMeter;		// 386.09 u/s^2
-float MaxThrowSpeed();							// sqrt( kMaxThrowRange * kRealGravity ) = 871.8 u/s
+float MaxThrowSpeed();							// sqrt( kMaxThrowRange * kRealGravity ) = 616.4 u/s (was 871.8)
 constexpr int kGrenadeSlots = 3, kMaxPerSlot = 2, kHudSlot = 3;		// grenade slots 1..3 under HUD key 4 (iSlot 3)
 constexpr float kThrowLoftDeg = 10.0f, kMaxPitchDeg = 80.0f, kSpawnForward = 16.0f;
 constexpr float kWallRestitution = 0.45f, kFloorRestitution = 0.30f, kWallTangentKeep = 0.70f, kFloorTangentKeep = 0.80f;

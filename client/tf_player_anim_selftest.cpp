@@ -124,7 +124,7 @@ void TestPickGait( void )
 	Check( PickGait( true, 0.0f, 0 ) == Gait::CrouchIdle && PickGait( true, 0.1f, 0 ) == Gait::CrouchMove, "PickGait: ducking, 0 -> CrouchIdle, 0.1 -> CrouchMove" );
 	Check( PickGait( false, 0.0f, 0 ) == Gait::Idle && PickGait( false, 0.1f, 0 ) == Gait::Walk, "PickGait: standing, 0 -> Idle, 0.1 -> Walk" );
 	Check( PickGait( false, 59.9f, 0 ) == Gait::Walk && PickGait( false, 60.0f, 0 ) == Gait::Walk, "PickGait: 59.9 and 60 -> Walk (real speeds)" );
-	Check( PickGait( false, 60.1f, 0 ) == Gait::Run && PickGait( false, 118.0f, 0 ) == Gait::Run, "PickGait: 60.1 and 118 -> Run" );
+	Check( PickGait( false, 75.1f, 0 ) == Gait::Run && PickGait( false, 147.5f, 0 ) == Gait::Run, "PickGait: 75.1 and 147.5 -> Run" );
 	Check( PickGait( false, 0.0f, 1 ) == Gait::Jump && PickGait( false, 300.0f, 2 ) == Gait::LongJump, "PickGait: airborne 1 -> Jump, 2 -> LongJump (any speed)" );
 	Check( PickGait( true, 0.0f, 1 ) == Gait::Jump && PickGait( true, 50.0f, 2 ) == Gait::LongJump, "PickGait: airborne wins while ducking" );
 	Check( GaitActivity( Gait::Idle ) == ACT_IDLE && GaitActivity( Gait::Walk ) == ACT_WALK && GaitActivity( Gait::Run ) == ACT_RUN

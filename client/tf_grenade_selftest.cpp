@@ -90,12 +90,12 @@ void TestGrenadeTable( void )
 
 void TestThrowPhysics( void )
 {
-	Check( Near( MaxThrowSpeed(), 871.8, 0.5 ), "P15ac throw: the max throw speed is 871.8 u/s (22.1 m/s)" );
-	Check( Near( FlatRange( MaxThrowSpeed(), 45.0f, kRealGravity ), 1968.5, 1.0 ), "P15ac throw: a 45 degree throw at the max speed lands at 50 m = 1968.5 u" );
+	Check( Near( MaxThrowSpeed(), 616.4, 0.5 ), "P15ac throw: the max throw speed is 616.4 u/s (15.7 m/s)" );
+	Check( Near( FlatRange( MaxThrowSpeed(), 45.0f, kRealGravity ), 984.25, 1.0 ), "P15ac throw: a 45 degree throw at the max speed lands at 25 m = 984.25 u" );
 	bool under = true;
 	for( int e = -80; e <= 80; e++ )
 		under = under && FlatRange( MaxThrowSpeed(), (float)e, kRealGravity ) <= kMaxThrowRange + 0.5f;
-	Check( under, "P15ac throw: no elevation from -80 to 80 degrees reaches beyond 50 m" );
+	Check( under, "P15ac throw: no elevation from -80 to 80 degrees reaches beyond 25 m" );
 	const V3 fwd = { 1, 0, 0 };
 	const V3 v = LaunchVelocity( fwd, 1.0f, { 300, 0, 0 } );
 	Check( sqrtf( v.x * v.x + v.y * v.y + v.z * v.z ) <= MaxThrowSpeed() + 0.01f, "P15ac throw: running forward at 300 u/s never exceeds the max throw speed" );

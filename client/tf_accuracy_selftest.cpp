@@ -157,12 +157,12 @@ static void TestTierBase( void )
 	Check( Near( TierBase( g, FireMode::Primary, s1 ), 0.1f ), "TierBase speed 1 (t = 0)" );
 	Movement s05 = { true, false, 0.5f };
 	Check( Near( TierBase( g, FireMode::Primary, s05 ), 0.1f ), "TierBase speed 0.5 (below dead zone)" );
-	Movement half = { true, false, 59.5f };	// half of kRunRef 118: ( 59.5 - 1 ) / 117 = 0.5 (113 of 225 before the real speeds)
-	Check( Near( TierBase( g, FireMode::Primary, half ), 0.1f + ( 0.165f - 0.1f ) * 0.5f ), "TierBase speed 59.5 (t = 0.5)" );
+	Movement half = { true, false, 74.25f };	// half of kRunRef 147.5: ( 74.25 - 1 ) / 146.5 = 0.5 (59.5 of 118 before the 25 % raise)
+	Check( Near( TierBase( g, FireMode::Primary, half ), 0.1f + ( 0.165f - 0.1f ) * 0.5f ), "TierBase speed 74.25 (t = 0.5)" );
 	Movement s250 = { true, false, 250.0f }, s400 = { true, false, 400.0f };
 	Check( Near( TierBase( g, FireMode::Primary, s250 ), 0.165f ), "TierBase speed 250 (t = 1)" );
 	Check( Near( TierBase( g, FireMode::Primary, s400 ), 0.165f ), "TierBase speed 400 (clamped)" );
-	Movement duckRun = { true, true, 300.0f }, duckHalf = { true, true, 59.5f };
+	Movement duckRun = { true, true, 300.0f }, duckHalf = { true, true, 74.25f };
 	Check( Near( TierBase( g, FireMode::Primary, duckRun ), 0.165f ), "TierBase ducking + running reaches move tier" );
 	Check( Near( TierBase( g, FireMode::Primary, duckHalf ), 0.075f + ( 0.165f - 0.075f ) * 0.5f ), "TierBase ducking + moving blends from duck" );
 	Check( Near( TierBase( g, FireMode::Secondary, STILL ), 0.3f ), "TierBase secondary uses the secondary tier" );
@@ -940,12 +940,12 @@ static void TestM3Profile( void )
 	Check( Near( sc.air, p.air, 1e-6f ) && Near( sc.move, p.move, 1e-6f ) && Near( sc.duck, p.duck, 1e-6f ) && Near( sc.stand, p.stand, 1e-6f ), "M3 secondary = primary (no second fire mode)" );
 	State s;
 	ResetState( *m3, s );
-	const Movement WALK = { true, false, 55.0f }, TOP = { true, false, 107.21f };	// real speeds: the walk key, and the M3 top speed with 3.6 kg
+	const Movement WALK = { true, false, 68.75f }, TOP = { true, false, 134.01f };	// real speeds: the walk key, and the M3 top speed with 3.6 kg
 	Check( Near( NextSpread( *m3, FireMode::Primary, s, STILL ), 0.0675f, 1e-6f ) && Near( NextSpread( *m3, FireMode::Primary, s, DUCK ), 0.03375f, 1e-6f )
 		&& Near( NextSpread( *m3, FireMode::Primary, s, RUN ), 0.10125f, 1e-6f ) && Near( NextSpread( *m3, FireMode::Primary, s, AIR ), 0.135f, 1e-6f ), "M3 spread: stand 0.0675, duck 0.03375, run 0.10125, air 0.135" );
-	const float kWalk = 0.0675f + ( 0.10125f - 0.0675f ) * SpeedBlend( 55.0f ), kTop = 0.0675f + ( 0.10125f - 0.0675f ) * SpeedBlend( 107.21f );
-	Check( Near( NextSpread( *m3, FireMode::Primary, s, WALK ), kWalk, 1e-4f ) && Near( kWalk, 0.0831f, 1e-3f ), "M3 spread at the walk 55 u/s is about 0.0831 (kRunRef 118)" );
-	Check( Near( NextSpread( *m3, FireMode::Primary, s, TOP ), kTop, 1e-4f ) && Near( kTop, 0.0981f, 1e-3f ), "M3 spread at its top speed 107.2 u/s is about 0.0981 (real speeds)" );
+	const float kWalk = 0.0675f + ( 0.10125f - 0.0675f ) * SpeedBlend( 68.75f ), kTop = 0.0675f + ( 0.10125f - 0.0675f ) * SpeedBlend( 134.01f );
+	Check( Near( NextSpread( *m3, FireMode::Primary, s, WALK ), kWalk, 1e-4f ) && Near( kWalk, 0.0831f, 1e-3f ), "M3 spread at the walk 68.75 u/s (kRunRef 147.5)" );
+	Check( Near( NextSpread( *m3, FireMode::Primary, s, TOP ), kTop, 1e-4f ) && Near( kTop, 0.0981f, 1e-3f ), "M3 spread at its top speed 134.0 u/s (real speeds)" );
 	for( int i = 0; i < 10; i++ )
 		ConsumeShot( *m3, FireMode::Primary, s, STILL );
 	Check( Near( NextSpread( *m3, FireMode::Primary, s, STILL ), 0.0675f, 1e-6f ), "M3 spread is unchanged after 10 consumed shots (no widening, criterion 12)" );
@@ -1181,7 +1181,7 @@ static void TestP90Profile( void )
 	Check( Near( NextSpread( m, P, s, AIR ), 0.3f ) && Near( NextSpread( m, P, s, RUN ), 0.115f ) && Near( NextSpread( m, P, s, DUCK ), 0.045f ) && Near( NextSpread( m, P, s, STILL ), 0.045f ),
 		"P13c P90 maximum: air 0.3, moving 0.115 (at 118 u/s or more), ducking and standing 0.045 (CS has no ducking term)" );
 	const Movement WALK125 = { true, false, 65.0f };
-	Check( Near( NextSpread( m, P, s, WALK125 ), 0.045f + ( 0.115f - 0.045f ) * ( 64.0f / 117.0f ), 1e-5f ), "P13c P90 65 u/s: the linear speed blend of the Rifle kind (not the CS step above 170 u/s)" );
+	Check( Near( NextSpread( m, P, s, WALK125 ), 0.045f + ( 0.115f - 0.045f ) * ( 64.0f / 146.5f ), 1e-5f ), "P13c P90 65 u/s: the linear speed blend of the Rifle kind (not the CS step above 170 u/s)" );
 	s.shots = 0; s.age = 0.0f;
 	Check( Near( NextSpread( m, P, s, AIR ), 0.06f ) && Near( NextSpread( m, P, s, RUN ), 0.023f ), "P13c P90 rested: air 0.06, moving 0.023 (acc 0.2)" );
 	State k;
@@ -1565,7 +1565,7 @@ static void TestCrosshairParams( void )
 		}
 	}
 	Check( fixedOnly && ranges == 2, "every Range crosshair profile (ids 0..31) is Fixed kind; only the M3 and the XM1014 (P14l) use it" );
-	const Movement WALK = { true, false, 55.0f };	// the walk key (real speeds)
+	const Movement WALK = { true, false, 68.75f };	// the walk key (real speeds)
 	const float stand = TierBase( *m3, FireMode::Primary, STILL );
 	Check( Near( TierBase( *m3, FireMode::Primary, AIR ) / stand, 2.0f, 1e-4f ) && Near( TierBase( *m3, FireMode::Primary, RUN ) / stand, 1.5f, 1e-4f )
 		&& Near( TierBase( *m3, FireMode::Primary, DUCK ) / stand, 0.5f, 1e-4f ), "M3 cone ratio to standing: air 2, run 1.5, duck 0.5 (the crosshair coneRatio)" );

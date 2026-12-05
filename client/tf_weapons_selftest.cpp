@@ -635,7 +635,7 @@ static void TestAWP( void )
 
 	static_assert( AWP_CHAMBER && AWP_EJECTS_SHELLS && AWP_MAX_CLIP == 10, "the AWP chambers a round, ejects shells and has 10 rounds (P15v)" );
 	Check( AWP_CHAMBER == true && AWP_EJECTS_SHELLS == true && AWP_MAX_CLIP == 10 && AWP_NAMED_ANIMS && AWP_LAST_SHOT_ANIM == -1 && e1 && e1->namedAnims && WEAPON_AWP == 18
-		&& Near( AWP_WEIGHT_KG, 7.0f ) && Near( tf_speed::PenaltyFromWeight( AWP_WEIGHT_KG ), 20.978f, 0.001f ), "AWP constants: chamber, shells, 10 rounds, the named 11-animation set (P15aa, no index enum), id 18, 7 kg -> penalty 20.98 (P14c calibration at the real speeds)" );
+		&& Near( AWP_WEIGHT_KG, 7.0f ) && Near( tf_speed::PenaltyFromWeight( AWP_WEIGHT_KG ), 26.222f, 0.001f ), "AWP constants: chamber, shells, 10 rounds, the named 11-animation set (P15aa, no index enum), id 18, 7 kg -> penalty 26.22 (P14c calibration at the 25 % faster speeds)" );
 	Check( tf_reload::ReloadTarget( AWP_MAX_CLIP, AWP_CHAMBER, 5 ) == 11 && tf_reload::ReloadTarget( AWP_MAX_CLIP, AWP_CHAMBER, 0 ) == 10 && tf_reload::ReloadTarget( AWP_MAX_CLIP, AWP_CHAMBER, 11 ) == 11,
 		"AWP chamber (P15v): reload target 11 with rounds left, 10 from empty, 11 stays 11" );
 	Check( tf_reload::RoundsToLoad( AWP_MAX_CLIP, AWP_CHAMBER, 5, 30 ) == 6 && tf_reload::RoundsToLoad( AWP_MAX_CLIP, AWP_CHAMBER, 0, 30 ) == 10
@@ -648,9 +648,9 @@ static void TestAWP( void )
 		Check( ag.loaded == 10 && ag.reserveAdded == 30, "AWP chamber (P15v): ForNewWeapon 10 loaded + 30 reserve (no chambered round on a new weapon)" );
 	}
 
-	Check( Near( awp::SpeedPenaltyFor( false ), 20.978f, 0.001f ) && Near( awp::SpeedPenaltyFor( true ), 52.444f, 0.001f ), "awp::SpeedPenaltyFor false -> 20.98, true -> 52.44 (40 / 100 x 118 / 225, real speeds)" );
-	Check( Near( tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( false )), 97.022f, 0.001f ) && Near( tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( true )), 65.556f, 0.001f )
-		&& tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( true )) > tf_speed::kMinMaxSpeed, "AWP speed through P11p / P14c (real speeds): 97.0 u/s, scoped 65.6, above the floor 55" );
+	Check( Near( awp::SpeedPenaltyFor( false ), 26.222f, 0.001f ) && Near( awp::SpeedPenaltyFor( true ), 65.556f, 0.001f ), "awp::SpeedPenaltyFor false -> 26.22, true -> 65.56 (40 / 100 x 147.5 / 225)" );
+	Check( Near( tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( false )), 121.278f, 0.001f ) && Near( tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( true )), 81.944f, 0.001f )
+		&& tf_speed::SpeedFromPenalty( awp::SpeedPenaltyFor( true )) > tf_speed::kMinMaxSpeed, "AWP speed through P11p / P14c (25 % faster speeds): 121.3 u/s, scoped 81.9, above the floor 68.75" );
 
 	Check( tf_map_filter::Find( "weapon_awp" ) == NULL && tf_map_filter::Find( "ammo_338mag" ) == NULL, "Find: weapon_awp and ammo_338mag are not filtered" );
 }
@@ -970,7 +970,7 @@ static void TestAR10( void )
 	Check( Near( AR10_CYCLE_TIME, 0.25f ) && AR10_ZOOM_FOV == 40 && Near( AR10_RELOAD_TIME, 3.35f ) && Near( AR10_DRY_DELAY, 0.2f )
 		&& Near( AR10_WEIGHT_KG, 4.5f ) && AR10_CHAMBER && AR10_EJECTS_SHELLS && Near( AR10_DISTANCE, 8192.0f ),
 		"AR-10 constants: cycle 0.25, FOV 40, reload 3.35 (fallback), dry 0.2, penalties 40 / 100, chamber (30 + 1), ejects shells" );
-	Check( Near( tf_speed::kBaseMaxSpeed - ar10::SpeedPenaltyFor( false ), 104.514f, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - ar10::SpeedPenaltyFor( true ), 73.048f, 0.01f ), "AR-10 SpeedPenaltyFor: 104.5 u/s unzoomed, 73.0 u/s zoomed (4.5 kg, real speeds)" );
+	Check( Near( tf_speed::kBaseMaxSpeed - ar10::SpeedPenaltyFor( false ), 130.643f, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - ar10::SpeedPenaltyFor( true ), 91.310f, 0.01f ), "AR-10 SpeedPenaltyFor: 130.6 u/s unzoomed, 91.3 u/s zoomed (4.5 kg)" );
 	Check( AR10_NAMED_ANIMS && AR10_LAST_SHOT_ANIM == -1 && tf_weapon_registry::FindByCode( AR10_CODE ) && tf_weapon_registry::FindByCode( AR10_CODE )->namedAnims,
 		"AR-10: the named 11-animation set (P15ab, no index enum), the registry row says so" );
 	Check( Near( AR10_SHOOT_ANIM_TIME, 31.0f / 35.0f ), "AR-10 fallback shoot animation 0.886 s (32 frames at 35 fps: ( 32 - 1 ) / 35)" );
@@ -1210,7 +1210,7 @@ static void TestDragunov( void )
 		&& Near( DRAGUNOV_DAMAGE, 80.0f ) && Near( DRAGUNOV_RANGE_MODIFIER, 0.98f ),
 		"Dragunov constants: cycle 0.25, FOV 40, reload 3.5, deploy 0.75, dry 0.2, penalties 40 / 100, chamber (10 + 1), ejects shells, damage 80 / 0.98 / 8192" );
 	Check( Near( DRAGUNOV_MIN_ACCURACY, 65.0f ) && Near( DRAGUNOV_ACCURACY_DROP, 5.0f ) && Near( DRAGUNOV_ACCURACY_STABLE_TIME, 1.5f ), "Dragunov sustained fire constants (sniper rule, human): min 65, drop 5, stable 1.5 s" );
-	Check( Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( false ), 103.915f, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( true ), 72.448f, 0.01f ), "Dragunov SpeedPenaltyFor: 103.9 u/s unzoomed, 72.4 u/s zoomed (4.7 kg, real speeds)" );
+	Check( Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( false ), 129.894f, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( true ), 90.560f, 0.01f ), "Dragunov SpeedPenaltyFor: 129.9 u/s unzoomed, 90.6 u/s zoomed (4.7 kg)" );
 	Check( DRAGUNOV_IDLE == 0 && DRAGUNOV_SHOOT1 == 1 && DRAGUNOV_SHOOT2 == 2 && DRAGUNOV_RELOAD == 3 && DRAGUNOV_DRAW == 4, "Dragunov sequence enum: idle 0, shoot1-2 1-2, reload 3, draw 4 (the model order)" );
 	Check( Near( DRAGUNOV_SHOOT_ANIM_TIME, 31.0f / 30.0f ), "Dragunov fallback shoot animation 1.033 s (32 frames at 30 fps)" );
 	Check( Near( DRAGUNOV_SETTLE_TIME, 0.43f / 0.3f ) && Near( DRAGUNOV_KICK_UP_MIN, 0.75f ) && Near( DRAGUNOV_KICK_UP_MAX, 1.75f ) && Near( DRAGUNOV_KICK_SIDE, 0.75f ), "Dragunov settle time 1.433 s, kick up 0.75..1.75, side 0.75" );
@@ -1577,18 +1577,18 @@ static void TestPickGaitHysteresis( void )
 {
 	using namespace tf_player_anim;
 	Check( PickGaitHysteresis( false, 40.0f, 0, Gait::Idle ) == Gait::Walk && PickGaitHysteresis( false, 57.0f, 0, Gait::Run ) == Gait::Walk, "P13i PickGaitHysteresis: below 58 walk (also after a run; real speeds)" );
-	Check( PickGaitHysteresis( false, 63.0f, 0, Gait::Walk ) == Gait::Run && PickGaitHysteresis( false, 118.0f, 0, Gait::Idle ) == Gait::Run, "P13i PickGaitHysteresis: above 62 run" );
-	Check( PickGaitHysteresis( false, 60.0f, 0, Gait::Walk ) == Gait::Walk && PickGaitHysteresis( false, 60.0f, 0, Gait::Run ) == Gait::Run, "P13i PickGaitHysteresis: between 58 and 62 the previous gait stays (60: walk stays walk, run stays run)" );
+	Check( PickGaitHysteresis( false, 78.0f, 0, Gait::Walk ) == Gait::Run && PickGaitHysteresis( false, 147.5f, 0, Gait::Idle ) == Gait::Run, "P13i PickGaitHysteresis: above 77 run" );
+	Check( PickGaitHysteresis( false, 75.0f, 0, Gait::Walk ) == Gait::Walk && PickGaitHysteresis( false, 75.0f, 0, Gait::Run ) == Gait::Run, "P13i PickGaitHysteresis: between 73 and 77 the previous gait stays (75: walk stays walk, run stays run)" );
 	Check( PickGaitHysteresis( false, 58.0f, 0, Gait::Run ) == Gait::Walk && PickGaitHysteresis( false, 62.0f, 0, Gait::Walk ) == Gait::Walk, "P13i PickGaitHysteresis: the thresholds are exclusive (58 leaves the run, 62 does not enter it)" );
 	Check( PickGaitHysteresis( false, 0.0f, 0, Gait::Run ) == Gait::Idle && PickGaitHysteresis( true, 0.0f, 0, Gait::Run ) == Gait::CrouchIdle && PickGaitHysteresis( true, 200.0f, 0, Gait::Run ) == Gait::CrouchMove,
 		"P13i PickGaitHysteresis: standing still is Idle; ducking is CrouchIdle / CrouchMove as PickGait" );
 	Check( PickGaitHysteresis( false, 300.0f, 1, Gait::Run ) == Gait::Jump && PickGaitHysteresis( true, 10.0f, 2, Gait::Walk ) == Gait::LongJump, "P13i PickGaitHysteresis: airborne wins as in PickGait" );
 	Gait g = Gait::Walk;
 	bool steady = true;
-	for( int i = 0; i < 1000; i++ ) { const Gait n = PickGaitHysteresis( false, 60.0f + ( i % 2 ) * 0.5f, 0, g ); steady = steady && n == Gait::Walk; g = n; }
+	for( int i = 0; i < 1000; i++ ) { const Gait n = PickGaitHysteresis( false, 75.0f + ( i % 2 ) * 0.5f, 0, g ); steady = steady && n == Gait::Walk; g = n; }
 	Gait r = Gait::Run;
-	for( int i = 0; i < 1000; i++ ) { const Gait n = PickGaitHysteresis( false, 60.0f + ( i % 2 ) * 0.5f, 0, r ); steady = steady && n == Gait::Run; r = n; }
-	Check( steady, "P13i PickGaitHysteresis: a steady speed near 60 never flips in 1000 calls (walk stays walk, run stays run)" );
+	for( int i = 0; i < 1000; i++ ) { const Gait n = PickGaitHysteresis( false, 75.0f + ( i % 2 ) * 0.5f, 0, r ); steady = steady && n == Gait::Run; r = n; }
+	Check( steady, "P13i PickGaitHysteresis: a steady speed near 75 never flips in 1000 calls (walk stays walk, run stays run)" );
 }
 
 // P14r: the legs frame of a player-model NPC (zombie.mdl run: 37 frames, linear movement -127.3 along X)
@@ -1652,30 +1652,30 @@ static void TestSpeed( void )
 	const float inf = std::numeric_limits<float>::infinity();
 	const float nan = std::numeric_limits<float>::quiet_NaN();
 
-	Check( kBaseMaxSpeed == 118.0f, "tf_speed: base is 118 (a real run, 3.0 m/s)" );
-	Check( kMinMaxSpeed == 55.0f, "tf_speed: floor is 55 (a real walk, 1.4 m/s)" );
-	Check( Near( kRealScale, 118.0f / 225.0f, 1e-6f ) && kRunThreshold > kMinMaxSpeed && kRunThreshold < SpeedFromPenalty( awp::SpeedPenaltyFor( true )), "tf_speed: the real scale 118 / 225; the run threshold 60 is between the walk and the scoped AWP" );
+	Check( kBaseMaxSpeed == 147.5f, "tf_speed: base is 147.5 (3.75 m/s, 25 % above the real run 118)" );
+	Check( kMinMaxSpeed == 68.75f, "tf_speed: floor is 68.75 (a walk, 1.75 m/s)" );
+	Check( Near( kRealScale, 147.5f / 225.0f, 1e-6f ) && kRunThreshold == 75.0f && kRunThreshold > kMinMaxSpeed && kRunThreshold < SpeedFromPenalty( awp::SpeedPenaltyFor( true )), "tf_speed: the real scale 147.5 / 225; the run threshold 75 is between the walk and the scoped AWP" );
 	Check( kMinMaxSpeed < kBaseMaxSpeed, "tf_speed: floor below base" );
 
-	Check( SpeedFromPenalty( 0.0f ) == 118.0f, "tf_speed: penalty 0 -> 118" );
-	Check( SpeedFromPenalty( 20.0f ) == 98.0f, "tf_speed: penalty 20 -> 98" );
-	Check( SpeedFromPenalty( 50.0f ) == 68.0f, "tf_speed: penalty 50 -> 68" );
-	Check( SpeedFromPenalty( 62.0f ) == 56.0f, "tf_speed: penalty 62 -> 56" );
-	Check( SpeedFromPenalty( 63.0f ) == 55.0f, "tf_speed: penalty 63 -> exactly the floor" );
-	Check( SpeedFromPenalty( 64.0f ) == 55.0f, "tf_speed: penalty 64 -> floor" );
-	Check( SpeedFromPenalty( 1000.0f ) == 55.0f, "tf_speed: penalty 1000 -> floor, never 0" );
-	Check( SpeedFromPenalty( inf ) == 55.0f, "tf_speed: penalty +inf -> floor" );
-	Check( SpeedFromPenalty( -50.0f ) == 118.0f, "tf_speed: negative penalty -> base" );
-	Check( SpeedFromPenalty( -inf ) == 118.0f, "tf_speed: penalty -inf -> base" );
-	Check( SpeedFromPenalty( nan ) == 118.0f, "tf_speed: penalty NaN -> base" );
+	Check( SpeedFromPenalty( 0.0f ) == 147.5f, "tf_speed: penalty 0 -> 147.5" );
+	Check( SpeedFromPenalty( 20.0f ) == 127.5f, "tf_speed: penalty 20 -> 127.5" );
+	Check( SpeedFromPenalty( 50.0f ) == 97.5f, "tf_speed: penalty 50 -> 97.5" );
+	Check( SpeedFromPenalty( 78.0f ) == 69.5f, "tf_speed: penalty 78 -> 69.5" );
+	Check( SpeedFromPenalty( 78.75f ) == 68.75f, "tf_speed: penalty 78.75 -> exactly the floor" );
+	Check( SpeedFromPenalty( 79.0f ) == 68.75f, "tf_speed: penalty 79 -> floor" );
+	Check( SpeedFromPenalty( 1000.0f ) == 68.75f, "tf_speed: penalty 1000 -> floor, never 0" );
+	Check( SpeedFromPenalty( inf ) == 68.75f, "tf_speed: penalty +inf -> floor" );
+	Check( SpeedFromPenalty( -50.0f ) == 147.5f, "tf_speed: negative penalty -> base" );
+	Check( SpeedFromPenalty( -inf ) == 147.5f, "tf_speed: penalty -inf -> base" );
+	Check( SpeedFromPenalty( nan ) == 147.5f, "tf_speed: penalty NaN -> base" );
 
-	Check( EffectiveMaxSpeed( true, false, false, 0.0f ) == 118.0f, "tf_speed: no weapon -> 118" );
-	Check( EffectiveMaxSpeed( true, false, false, 100.0f ) == 118.0f, "tf_speed: no weapon ignores the penalty" );
-	Check( EffectiveMaxSpeed( true, false, true, 0.0f ) == 118.0f, "tf_speed: weapon without penalty -> 118" );
-	Check( EffectiveMaxSpeed( true, false, true, 20.0f ) == 98.0f, "tf_speed: weapon penalty 20 -> 98" );
-	Check( EffectiveMaxSpeed( true, false, true, 50.0f ) == 68.0f, "tf_speed: weapon penalty 50 -> 68" );
-	Check( EffectiveMaxSpeed( true, false, true, 500.0f ) == 55.0f, "tf_speed: weapon penalty 500 -> floor" );
-	Check( EffectiveMaxSpeed( true, false, true, -10.0f ) == 118.0f, "tf_speed: weapon penalty -10 -> base" );
+	Check( EffectiveMaxSpeed( true, false, false, 0.0f ) == 147.5f, "tf_speed: no weapon -> 147.5" );
+	Check( EffectiveMaxSpeed( true, false, false, 100.0f ) == 147.5f, "tf_speed: no weapon ignores the penalty" );
+	Check( EffectiveMaxSpeed( true, false, true, 0.0f ) == 147.5f, "tf_speed: weapon without penalty -> 147.5" );
+	Check( EffectiveMaxSpeed( true, false, true, 20.0f ) == 127.5f, "tf_speed: weapon penalty 20 -> 127.5" );
+	Check( EffectiveMaxSpeed( true, false, true, 50.0f ) == 97.5f, "tf_speed: weapon penalty 50 -> 97.5" );
+	Check( EffectiveMaxSpeed( true, false, true, 500.0f ) == 68.75f, "tf_speed: weapon penalty 500 -> floor" );
+	Check( EffectiveMaxSpeed( true, false, true, -10.0f ) == 147.5f, "tf_speed: weapon penalty -10 -> base" );
 	Check( EffectiveMaxSpeed( false, false, true, 0.0f ) == 0.0f, "tf_speed: dead -> no clamp" );
 	Check( EffectiveMaxSpeed( false, false, false, 100.0f ) == 0.0f, "tf_speed: dead, no weapon -> no clamp" );
 	Check( EffectiveMaxSpeed( true, true, true, 0.0f ) == 0.0f, "tf_speed: observing -> no clamp" );
@@ -1687,7 +1687,7 @@ static void TestSpeed( void )
 		const float v = EffectiveMaxSpeed( true, false, true, (float)p );
 		if( v < kMinMaxSpeed || v > kBaseMaxSpeed ) inRange = false;
 	}
-	Check( inRange, "tf_speed: a living player's speed stays in [55, 118] for penalties -1000..1000" );
+	Check( inRange, "tf_speed: a living player's speed stays in [68.75, 147.5] for penalties -1000..1000" );
 
 	// P14c: the penalty comes from each weapon's weight, see TestWeightPenalty; the base-class default (weight 0 -> penalty 0) cannot be built here (a context needs a weapon layer)
 }
@@ -1698,15 +1698,15 @@ static void TestWeightPenalty( void )
 	using namespace tf_speed;
 	const float nan = std::numeric_limits<float>::quiet_NaN();
 
-	Check( Near( kAwpCalibrationPenalty, 40.0f * 118.0f / 225.0f, 1e-4f ) && Near( kAwpCalibrationWeightKg, 7.0f ) && Near( kPenaltyPerKg, 2.9968254f, 1e-5f ), "P14c: calibration, the AWP 7 kg at penalty 20.98 (40 x 118 / 225) -> 2.997 per kg" );
+	Check( Near( kAwpCalibrationPenalty, 40.0f * 147.5f / 225.0f, 1e-4f ) && Near( kAwpCalibrationWeightKg, 7.0f ) && Near( kPenaltyPerKg, 3.7460317f, 1e-5f ), "P14c: calibration, the AWP 7 kg at penalty 26.22 (40 x 147.5 / 225) -> 3.746 per kg" );
 	Check( Near( PenaltyFromWeight( kAwpCalibrationWeightKg ), kAwpCalibrationPenalty, 0.001f ), "P14c: the AWP weight gives exactly the calibration penalty" );
 	Check( PenaltyFromWeight( 0.0f ) == 0.0f && PenaltyFromWeight( -3.0f ) == 0.0f && PenaltyFromWeight( nan ) == 0.0f, "P14c: weight 0, negative and NaN -> penalty 0" );
-	Check( Near( kScopeZoomExtraPenalty, 60.0f * 118.0f / 225.0f, 1e-4f ), "P14c: the zoom extra is 31.47 (60 x 118 / 225)" );
+	Check( Near( kScopeZoomExtraPenalty, 60.0f * 147.5f / 225.0f, 1e-4f ), "P14c: the zoom extra is 39.33 (60 x 147.5 / 225)" );
 
 	struct Row { const char *code; float kg; float penalty; float speed; } rows[] = {
-		{ "hk-usp", 0.9f, 2.697f, 115.30f }, { "colt-python", 1.2f, 3.596f, 114.40f }, { "mp7", 2.1f, 6.293f, 111.71f }, { "p90", 3.0f, 8.990f, 109.01f },
-		{ "m3", 3.6f, 10.789f, 107.21f }, { "famas-g2", 3.8f, 11.388f, 106.61f }, { "aug-a1", 4.0f, 11.987f, 106.01f }, { "ar-10", 4.5f, 13.486f, 104.51f },
-		{ "dragunov", 4.7f, 14.085f, 103.91f }, { "awp", 7.0f, 20.978f, 97.02f } };
+		{ "hk-usp", 0.9f, 3.371f, 144.13f }, { "colt-python", 1.2f, 4.495f, 143.00f }, { "mp7", 2.1f, 7.867f, 139.63f }, { "p90", 3.0f, 11.238f, 136.26f },
+		{ "m3", 3.6f, 13.486f, 134.01f }, { "famas-g2", 3.8f, 14.235f, 133.27f }, { "aug-a1", 4.0f, 14.984f, 132.52f }, { "ar-10", 4.5f, 16.857f, 130.64f },
+		{ "dragunov", 4.7f, 17.606f, 129.89f }, { "awp", 7.0f, 26.222f, 121.28f } };
 	for( const Row &r : rows )
 	{
 		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( r.code );
@@ -1716,8 +1716,8 @@ static void TestWeightPenalty( void )
 	}
 	Check( Near( HKUSP_WEIGHT_KG, 0.9f ) && Near( COLTPYTHON_WEIGHT_KG, 1.2f ) && Near( MP7_WEIGHT_KG, 2.1f ) && Near( P90_WEIGHT_KG, 3.0f ) && Near( M3_WEIGHT_KG, 3.6f )
 		&& Near( FAMASG2_WEIGHT_KG, 3.8f ) && Near( AUGA1_WEIGHT_KG, 4.0f ) && Near( AR10_WEIGHT_KG, 4.5f ) && Near( DRAGUNOV_WEIGHT_KG, 4.7f ) && Near( AWP_WEIGHT_KG, 7.0f ), "P14c: the header weights" );
-	Check( Near( ar10::SpeedPenaltyFor( true ), 44.952f, 0.01f ) && Near( dragunov::SpeedPenaltyFor( true ), 45.552f, 0.01f ) && Near( awp::SpeedPenaltyFor( true ), 52.444f, 0.001f ), "P14c: zoomed penalties 45.0 / 45.6 / 52.4 (weight + 31.47, real speeds)" );
-	Check( Near( SpeedFromPenalty( awp::SpeedPenaltyFor( true )), 65.556f, 0.001f ) && SpeedFromPenalty( awp::SpeedPenaltyFor( true )) > kMinMaxSpeed, "P14c: the scoped AWP at 65.6 u/s stays above the floor 55" );
+	Check( Near( ar10::SpeedPenaltyFor( true ), 56.190f, 0.01f ) && Near( dragunov::SpeedPenaltyFor( true ), 56.940f, 0.01f ) && Near( awp::SpeedPenaltyFor( true ), 65.556f, 0.001f ), "P14c: zoomed penalties 56.2 / 56.9 / 65.6 (weight + 31.47, real speeds)" );
+	Check( Near( SpeedFromPenalty( awp::SpeedPenaltyFor( true )), 81.944f, 0.001f ) && SpeedFromPenalty( awp::SpeedPenaltyFor( true )) > kMinMaxSpeed, "P14c: the scoped AWP at 81.9 u/s stays above the floor 68.75" );
 }
 
 // P12m: MaxCarry and DefaultCarry (pure rules; the server glue is covered by the TFCARRY / TFDROP smoke runs)
@@ -1825,7 +1825,7 @@ static void TestM3Data( void )
 		"every M3 / 12gauge path is shorter than MAX_QPATH" );
 	Check( M3_MAX_CLIP == 8 && M3_PELLETS == 6 && Near( M3_CYCLE_TIME, 0.875f ) && !M3_CHAMBER && M3_EJECTS_SHELLS && Near( M3_SHELL_DELAY, 0.45f ), "M3 constants: 8, 6 pellets, 0.875 s, no chamber, ejects, shell delay 0.45" );
 	Check( M3_IDLE == 0 && M3_SHOOT1 == 1 && M3_SHOOT2 == 2 && M3_INSERT == 3 && M3_AFTER_RELOAD == 4 && M3_START_RELOAD == 5 && M3_DRAW == 6, "m3_e matches the model's sequence order" );
-	Check( Near( tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( M3_WEIGHT_KG )), 107.21f, 0.01f ), "speed: M3 3.6 kg -> penalty 10.79 -> 107.2 (real speeds; 204.4 at the base 225)" );
+	Check( Near( tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( M3_WEIGHT_KG )), 134.014f, 0.01f ), "speed: M3 3.6 kg -> penalty 13.49 -> 134.0 (25 % faster speeds; 204.4 at the base 225)" );
 
 	using namespace tf_carry;
 	Check( DefaultCarryFor( WEAPON_M3 ) == 32, "DefaultCarryFor M3 -> 32" );
