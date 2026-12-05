@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_ground_weapon.h"
 #include "weapons/tf_shoot_anim.h"
 #include "weapons/m61.h"
+#include "weapons/tf_speed.h"
 #include "server_weapon_layer_impl.h"
 
 namespace
@@ -86,7 +87,11 @@ CPlayerGrenade *CPlayerGrenade::Throw( CBasePlayer *owner, const tf_grenade::Def
 	g->m_flFuse = fuse;
 	g->pev->dmgtime = gpGlobals->time + fuse;
 
-	const float power = tf_grenade::MaxThrowSpeed() > 0.0f ? velocity.Length() / tf_grenade::MaxThrowSpeed() : 0.0f;
+	// the spin follows the speed against the fastest throw of the type (a full forward run, from the floor)
+	const float topSpeed = tf_grenade::LandingSpeedFor( def.runThrowRange, 0.0f, tf_grenade::kRealGravity );
+	float power = topSpeed > 0.0f ? velocity.Length() / topSpeed : 0.0f;
+	if( power > 1.0f )
+		power = 1.0f;
 	g->SetLocalAvelocity( Vector( tf_grenade::kSpinDegPerSec * power, RANDOM_FLOAT( -tf_grenade::kWobbleDeg, tf_grenade::kWobbleDeg ), 0 ));
 	g->SetTouch( &CPlayerGrenade::GrenadeTouch );
 	g->SetThink( &CPlayerGrenade::GrenadeThink );
@@ -266,11 +271,20 @@ void TF_ThrowPlayerGrenade( CBasePlayer *pl, const tf_grenade::Def &def, float f
 	if( tr.flFraction < 1.0f )
 		start = tr.vecEndPos - dir * 2.0f;	// never through a wall
 
-	const tf_grenade::V3 d = { dir.x, dir.y, dir.z };
+	// P15af: at most def.throwRange on the floor the thrower stands on (def.runThrowRange at a full forward run), measured from the release point;
+	// the run speed is the player's top run speed with this grenade in hand, in real units from tf_speed
 	const Vector pv = pl->GetAbsVelocity();
-	const tf_grenade::V3 vel = tf_grenade::LaunchVelocity( d, def.throwPower, { pv.x, pv.y, pv.z } );
-	CPlayerGrenade::Throw( pl, def, start, ToVec( vel ), fuseLeft, why );
-	ALERT( at_aiconsole, "TFGREN throw-aim p=%d pitch=%.1f launch-pitch=%.1f\n", pl->entindex(), va.x, ang.x );
+	const tf_weapon_registry::WeaponEntry *entry = tf_weapon_registry::FindById( def.weaponId );
+	tf_grenade::ThrowIn in;
+	in.dir = { dir.x, dir.y, dir.z };
+	in.power = def.throwPower;
+	in.playerVel = { pv.x, pv.y, pv.z };
+	in.runSpeed = tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( entry ? entry->weightKg : M61_WEIGHT_KG ));
+	in.releaseHeight = start.z - ( pl->GetAbsOrigin().z + pl->pev->mins.z );
+	const tf_grenade::ThrowOut out = tf_grenade::ThrowVelocity( def, in );
+	CPlayerGrenade::Throw( pl, def, start, ToVec( out.velocity ), fuseLeft, why );
+	ALERT( at_aiconsole, "TFGREN throw-aim p=%d pitch=%.1f launch-pitch=%.1f run=%.3f range=%.2f cap=%.1f h=%.1f\n", pl->entindex(), va.x, ang.x, out.runFraction,
+		out.range / tf_grenade::kInchesPerMeter, out.speedCap, in.releaseHeight );
 }
 
 void TF_ReleaseDeadPlayerGrenade( CBasePlayer *pl, const tf_grenade::Def &def, float fuseLeft )

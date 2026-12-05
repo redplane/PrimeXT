@@ -28,6 +28,7 @@ float CM61WeaponContext::FallbackGrenadeAnimLength( tf_weapon_anim::GrenadeRole 
 	case tf_weapon_anim::GrenadeRole::Throw: return M61_THROW_TIME;
 	case tf_weapon_anim::GrenadeRole::Draw: return M61_DRAW_TIME;
 	case tf_weapon_anim::GrenadeRole::Holster: return M61_HOLSTER_TIME;
+	case tf_weapon_anim::GrenadeRole::HolsterPulledPin: return M61_HOLSTER_PULLEDPIN_TIME;
 	default: return 0.0f;
 	}
 }

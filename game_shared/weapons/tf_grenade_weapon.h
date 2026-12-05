@@ -1,7 +1,8 @@
 /*
 tf_grenade_weapon.h - Tactical Force P15ac: the held grenade (shared by the server weapon and the predicting client weapon)
 A grenade type is a thin subclass (m61.h): its Def row (tf_grenade.h), models and fallback animation lengths. The throw logic is here: Fire pulls the pin
-(pullpin), releasing Fire throws (throw), the next grenade is drawn (draw); a switch asked while the grenade is busy waits (BusyAnimLeft, D16).
+(pullpin), releasing Fire throws (throw), the next grenade is drawn (draw); a switch asked while the grenade is busy (pullpin, throw, draw) waits (BusyAnimLeft, D16).
+P15af: a switch with the pin out plays holster_pulledpin at once (state PinReturning: the pin seats at <W>_PIN_SEAT_FRAME, the grenade is kept, count unchanged).
 The count carried is player ammo of the type's ammo name; the last throw retires the weapon.
 
 This program is free software: you can redistribute it and/or modify
@@ -44,15 +45,22 @@ public:
 	void AdvanceTimers( float dt ) override;
 	void WriteNetExtra( WeaponNetExtra &out ) const override;	// iuser3: state | deferred bit, fuser2: phase left
 	void ReadNetExtra( const WeaponNetExtra &in ) override;
-	bool IsPinOut() const { return tf_grenade::PinOut( m_state ); }
+	bool IsPinOut() const { return tf_grenade::PinOut( m_state, m_flPhaseLeft ); }
 	bool IsPinOutPose() const override { return IsPinOut(); }
-	bool ThrowInProgress() const { return m_state == tf_grenade::State::PinPulling || m_state == tf_grenade::State::Armed || m_state == tf_grenade::State::Throwing; }
+	bool ThrowInProgress() const { return m_state == tf_grenade::State::PinPulling || m_state == tf_grenade::State::Throwing || IsPinOut(); }	// G (drop) is refused while true
 	bool ReleaseForDeath();					// server: the pin is out -> the grenade leaves the hand live (TFGREN deathdrop), count - 1; else false
 
 	// the model, hold extension: set by the type
 	virtual const char *ViewModel() const = 0;
 	virtual const char *WorldModel() const = 0;
 	virtual const char *HoldExtension() const = 0;
+	virtual int PinSeatFrame() const = 0;			// P15af: the frame of holster_pulledpin where the pin seats (the model plays pinpull.wav there)
+	virtual float FallbackPinSeatTime() const = 0;		// s, used when the model cannot be read
+
+	// P15af: holster_pulledpin when the pin is out (Armed) or still coming back (PinReturning), else the plain holster
+	tf_weapon_anim::GrenadeRole GrenadeHolsterRole() const override;
+	void OnGrenadeHolsterStart() override;			// Armed -> PinReturning, the phase is the time until the pin seats
+	float PinSeatTime();					// PinSeatFrame() / the sequence fps of the model (clamped to its length), else FallbackPinSeatTime()
 
 protected:
 	int FillGrenadeItemInfo( ItemInfo *p, const char *classname, int weight ) const;

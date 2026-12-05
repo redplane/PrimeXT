@@ -37,6 +37,7 @@
 #include "weapons/tf_ground_weapon.h"
 #include "weapons/c4.h"
 #include "weapons/tf_grenade.h"
+#include "weapons/tf_speed.h"
 #include "weapons/tf_grenade_weapon.h"
 #include "weapons/tf_weapon_registry.h"
 #include "tf_player_grenade.h"
@@ -1839,11 +1840,13 @@ static void Cmd_TestEye_f( void )
 }
 
 
-// tf_test_grenade <client#> [setup [count] | throw [pitch] | armed | report | ...]: P15ac self-test of the player grenades on the ACTIVE rules class.
-// No stage: the synchronous checks (give, carry, drop, pick-up, the explosion, death with the pin out). Stages for the live runs:
+// tf_test_grenade <client#> [setup [count] | throw [pitch] | runthrow [pitch] | armed | report | ...]: P15ac / P15af self-test of the player grenades on the ACTIVE rules class.
+// No stage: the synchronous checks (give, carry, drop, pick-up, the explosion, death with the pin out, the switch with the pin out, the throw range). Stages for the live runs:
 //  setup [n]  strip, give a USP, n M61 (default 2), dev-grenade-2 and dev-grenade-3
 //  armed      hold Fire for 2 s (the pin is pulled and stays out, the throw follows at the end)
 //  throw [p]  face pitch p (default -35) and throw: Fire is held 1.7 s then released
+//  runthrow [p]  the same while running forward (+forward is sent to the client first: the run reaches its top speed before the release; `stuff -forward` stops it)
+//             the switch with the pin out in a live run: armed, then select <code> while the pin is out
 //  select <code>  the system selection of that weapon (the real key path is the slot key)
 //  report     state, counts, live grenades
 static void TestGrenadeLine( bool ok, const char *rules, const char *what, int &fails )
@@ -1875,7 +1878,7 @@ static void Cmd_TestGrenade_f( void )
 	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
 	if ( CMD_ARGC() < 2 )
 	{
-		ALERT( at_console, "usage: tf_test_grenade <client#> [setup [n]|throw [pitch]|armed|select <code>|report]\n" );
+		ALERT( at_console, "usage: tf_test_grenade <client#> [setup [n]|throw [pitch]|runthrow [pitch]|armed|select <code>|report]\n" );
 		return;
 	}
 	CBasePlayer *pl = TestClientArg( 1 );
@@ -1989,9 +1992,9 @@ static void Cmd_TestGrenade_f( void )
 		ALERT( at_console, "TFGRENTEST %s: angle pitch %.1f\n", rules, pitch );
 		return;
 	}
-	if ( !strcmp( stage, "armed" ) || !strcmp( stage, "throw" ))
+	if ( !strcmp( stage, "armed" ) || !strcmp( stage, "throw" ) || !strcmp( stage, "runthrow" ))
 	{
-		if ( !strcmp( stage, "throw" ))
+		if ( !strcmp( stage, "throw" ) || !strcmp( stage, "runthrow" ))
 		{
 			const float pitch = CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : -35.0f;
 			pl->pev->angles = Vector( pitch, pl->pev->v_angle.y, 0 );
@@ -1999,6 +2002,8 @@ static void Cmd_TestGrenade_f( void )
 			pl->pev->fixangle = 1;
 		}
 		pl->m_iTfDevForceButtons |= IN_ATTACK;
+		if ( !strcmp( stage, "runthrow" ))
+			CLIENT_COMMAND( pl->edict(), "+forward\n" );	// the real move input (the forced buttons are applied after the movement): send `stuff -forward` afterwards
 		pl->m_flTfDevForceUntil = gpGlobals->time + ( !strcmp( stage, "armed" ) ? 2.0f : 1.7f );
 		ALERT( at_console, "TFGRENTEST %s: %s (Fire held until %.2f)\n", rules, stage, pl->m_flTfDevForceUntil );
 		return;
@@ -2065,59 +2070,59 @@ static void Cmd_TestGrenade_f( void )
 	check( box2 && TestBoxAmmo( box2, "m61" ) == 2 && TestGrenadeCount( pl, "m61" ) == 0 && !pl->HasNamedPlayerItem( "weapon_m61" ), "drop the active M61 (G tap): the box holds the whole stack of 2" );
 	check( pl->HasNamedPlayerItem( "weapon_hkusp" ) && pl->HasNamedPlayerItem( "weapon_devgrenade2" ) && pl->m_pActiveItem != NULL, "... the USP and dev-grenade-2 are still carried and a weapon is in hand (next best)" );
 
-	// the explosion: a detonation at 7.5 m and at 16 m from the player (open ground): about 125 and 0 damage
+	// the explosion: distances come from the type's row (P15af): half the radius costs about half the damage, one metre past the radius nothing
 	pl->pev->health = 1000;
 	pl->pev->armorvalue = 0;
 	const tf_grenade::Def *def = tf_grenade::DefFor( WEAPON_M61 );
 	const Vector at = pl->GetAbsOrigin();
 	float hp = pl->pev->health;
 	{
-		CPlayerGrenade *g = CPlayerGrenade::Throw( NULL, *def, at + Vector( 7.5f * 39.37f, 0, 0 ), g_vecZero, 4.0f, "test" );
+		CPlayerGrenade *g = CPlayerGrenade::Throw( NULL, *def, at + Vector( def->blastRadius * 0.5f, 0, 0 ), g_vecZero, 4.0f, "test" );
 		g->pev->movetype = MOVETYPE_NONE;
 		g->Detonate();
 	}
-	const float lost75 = hp - pl->pev->health;
-	check( lost75 > 100.0f && lost75 < 150.0f, UTIL_VarArgs( "a detonation 7.5 m away costs about 125 health (lost %.1f)", lost75 ));
+	const float lostHalf = hp - pl->pev->health;
+	check( lostHalf > def->maxDamage * 0.4f && lostHalf < def->maxDamage * 0.6f, UTIL_VarArgs( "a detonation at half the blast radius (%.1f m) costs about half the damage of %.0f (lost %.1f)", def->blastRadius * 0.5f / 39.37f, def->maxDamage, lostHalf ));
 	hp = pl->pev->health;
 	{
-		CPlayerGrenade *g = CPlayerGrenade::Throw( NULL, *def, at + Vector( 16.0f * 39.37f, 0, 0 ), g_vecZero, 4.0f, "test" );
+		CPlayerGrenade *g = CPlayerGrenade::Throw( NULL, *def, at + Vector( def->blastRadius + 39.37f, 0, 0 ), g_vecZero, 4.0f, "test" );
 		g->pev->movetype = MOVETYPE_NONE;
 		g->Detonate();
 	}
-	check( hp - pl->pev->health < 0.5f, "a detonation 16 m away does no damage (outside the 15 m radius)" );
+	check( hp - pl->pev->health < 0.5f, UTIL_VarArgs( "a detonation 1 m past the blast radius (%.1f m) does no damage", ( def->blastRadius + 39.37f ) / 39.37f ));
 
-	// the screen shake: each client gets the amplitude of ITS distance (wire value = amplitude * 4096): 16 at the centre, linear to 0 at 25 m
+	// the screen shake: each client gets the amplitude of ITS distance (wire value = amplitude * 4096): 16 at the centre, linear to 0 at the type's shake radius (P15af: 18 m)
 	{
 		// every client is in the blast too: keep them all alive (the other test client must not die), restore them below
 		float others[33] = {};
 		for ( int i = 1; i <= gpGlobals->maxClients; i++ )
 			if ( CBaseEntity *o = UTIL_PlayerByIndex( i )) { others[i] = o->pev->health; o->pev->health = 1000; }
 		const float full = (float)tf_grenade::ShakeFixed( def->shakeAmplitude, 4096.0f );
-		const float dists[4] = { 0.0f, 5.0f, 12.5f, 24.0f };
+		const float fracs[4] = { 0.0f, 0.2f, 0.5f, 0.96f };	// of the shake radius
 		for ( int k = 0; k < 4; k++ )
 		{
 			for ( int i = 1; i <= gpGlobals->maxClients; i++ )
 				if ( CBaseEntity *o = UTIL_PlayerByIndex( i )) o->pev->health = 1000;
 			TF_ClearShakeLog();
-			CPlayerGrenade *g = CPlayerGrenade::Throw( NULL, *def, at + Vector( dists[k] * 39.37f, 0, 0 ), g_vecZero, 4.0f, "test" );
+			CPlayerGrenade *g = CPlayerGrenade::Throw( NULL, *def, at + Vector( fracs[k] * def->shakeRadius, 0, 0 ), g_vecZero, 4.0f, "test" );
 			g->pev->movetype = MOVETYPE_NONE;
 			g->Detonate();
-			const float want = full * ( 1.0f - dists[k] / 25.0f );
+			const float want = full * ( 1.0f - fracs[k] );
 			const int got = TF_LastShakeWire( pl->entindex() );
-			check( fabsf( (float)got - want ) <= 0.02f * full, UTIL_VarArgs( "shake at %.1f m: amplitude %.2f (wire %d, wanted %.0f)", dists[k], got / 4096.0f, got, want ));
+			check( fabsf( (float)got - want ) <= 0.02f * full, UTIL_VarArgs( "shake at %.1f m (%.0f%% of the shake radius): amplitude %.2f (wire %d, wanted %.0f)", fracs[k] * def->shakeRadius / 39.37f, fracs[k] * 100.0f, got / 4096.0f, got, want ));
 		}
 		pl->pev->health = 1000;
 		TF_ClearShakeLog();
 		{
-			CPlayerGrenade *g = CPlayerGrenade::Throw( NULL, *def, at + Vector( 26.0f * 39.37f, 0, 0 ), g_vecZero, 4.0f, "test" );
+			CPlayerGrenade *g = CPlayerGrenade::Throw( NULL, *def, at + Vector( def->shakeRadius + 39.37f, 0, 0 ), g_vecZero, 4.0f, "test" );
 			g->pev->movetype = MOVETYPE_NONE;
 			g->Detonate();
 		}
-		check( TF_LastShakeWire( pl->entindex() ) == 0, "shake at 26 m (past the 25 m shake radius): none is sent" );
+		check( TF_LastShakeWire( pl->entindex() ) == 0, "shake 1 m past the shake radius: none is sent" );
 		pl->pev->health = 1000;
 		TF_ClearShakeLog();
 		{
-			CPlayerGrenade *g = CPlayerGrenade::Throw( NULL, *def, at + Vector( 12.5f * 39.37f, 0, 0 ), g_vecZero, 4.0f, "test" );
+			CPlayerGrenade *g = CPlayerGrenade::Throw( NULL, *def, at + Vector( 0.5f * def->shakeRadius, 0, 0 ), g_vecZero, 4.0f, "test" );
 			g->pev->movetype = MOVETYPE_NONE;
 			pl->pev->deadflag = DEAD_DEAD;
 			g->Detonate();
@@ -2152,6 +2157,134 @@ static void Cmd_TestGrenade_f( void )
 	}
 	else
 		check( false, "the M61 is carried for the death test" );
+
+	// P15af: death while holster_pulledpin plays: before the pin seats the grenade leaves the hand live (count - 1), after it is safe (nothing is released)
+	pl->TF_GiveWeapon( *m61 );
+	pl->TF_GiveWeapon( *m61 );
+	if ( gc )
+	{
+		WeaponNetExtra ret;
+		ret.iuser3 = (int)tf_grenade::State::PinReturning;
+		ret.fuser2 = 0.5f;
+		gc->ReadNetExtra( ret );
+		const int liveB = TF_LiveGrenadeCount(), countB = TestGrenadeCount( pl, "m61" );
+		check( gc->IsPinOut() && gc->IsPinOutPose() && TF_ReleaseLiveGrenade( pl, "death" ) && TF_LiveGrenadeCount() == liveB + 1 && TestGrenadeCount( pl, "m61" ) == countB - 1,
+			"death during holster_pulledpin before the pin seats: one live grenade is released and one is taken from the count" );
+		ret.fuser2 = 0.0f;
+		gc->ReadNetExtra( ret );
+		check( !gc->IsPinOut() && !gc->IsPinOutPose() && !TF_ReleaseLiveGrenade( pl, "death" ) && TF_LiveGrenadeCount() == liveB + 1,
+			"death after the pin seated (holster_pulledpin, time 0): nothing is released" );
+		WeaponNetExtra idle2;
+		idle2.iuser3 = (int)tf_grenade::State::Idle;
+		gc->ReadNetExtra( idle2 );
+	}
+
+	// P15af: a switch with the pin out goes through the real SelectItem( Holster ): holster_pulledpin plays at once (no deferral, no throw), the pin goes back in, the count is unchanged
+	{
+		pl->RemoveAllItems( FALSE );
+		pl->TF_GiveWeapon( *usp );
+		pl->TF_GiveWeapon( *m61 );
+		pl->TF_GiveWeapon( *m61 );
+		pl->TF_GiveWeapon( *d2 );
+		pl->SelectItem( "weapon_m61", tf_weapon_switch::How::Instant );
+		CGrenadeWeaponContext *mc = TestGrenadeCtx( pl, "weapon_m61" );
+		auto settle = [&]() {	// run the holster waits out: the player's next-attack timer reaches 0 and ItemPostFrame completes the switch
+			for ( int i = 0; i < 6 && pl->m_pTfPendingItem; i++ )
+			{
+				// a grenade just drawn is busy until its draw is over: let time pass for the grenades in hand (the queued switch waits for it)
+				for ( const char *gcls : { "weapon_m61", "weapon_devgrenade2" } )
+					if ( CGrenadeWeaponContext *ac = TestGrenadeCtx( pl, gcls ))
+						ac->AdvanceTimers( 3.0f );
+				pl->m_flNextAttack = 0.0f;
+				pl->ItemPostFrame();
+			}
+			pl->m_flNextAttack = 0.0f;
+		};
+		auto activeIs = [&]( const char *cls ) { return pl->m_pActiveItem && FClassnameIs( pl->m_pActiveItem->pev, cls ); };
+		if ( mc )
+		{
+			WeaponNetExtra armed;
+			armed.iuser3 = (int)tf_grenade::State::Armed;
+			mc->ReadNetExtra( armed );
+			const float len = mc->HolsterLength();
+			const int liveB = TF_LiveGrenadeCount();
+			pl->m_flNextAttack = 0.0f;
+			pl->SelectItem( "weapon_hkusp", tf_weapon_switch::How::Holster );
+			if ( len > 0.0f )
+			{
+				check( mc->GrenadeState() == tf_grenade::State::PinReturning && mc->IsPinOut() && pl->m_pTfPendingItem && activeIs( "weapon_m61" ) && !mc->SwitchDeferred() && fabsf( pl->m_flNextAttack - len ) < 0.01f,
+					UTIL_VarArgs( "switch with the pin out: holster_pulledpin starts at once (%.3f s), state PinReturning, the pin is still out, the grenade is still in hand", len ));
+				mc->AdvanceTimers( mc->PhaseLeft() + 0.01f );
+				check( !mc->IsPinOut() && !mc->IsPinOutPose(), "... when the pin seats the pin is back in (the p_ model shows idle)" );
+			}
+			else
+				check( true, "switch with the pin out: the installed v_m-61.mdl has no holster_pulledpin (or no model): the switch is instant (SKIP of the animation checks)" );
+			settle();
+			check( activeIs( "weapon_hkusp" ) && TestGrenadeCount( pl, "m61" ) == 2 && TF_LiveGrenadeCount() == liveB && mc->GrenadeState() == tf_grenade::State::Idle && pl->HasNamedPlayerItem( "weapon_devgrenade2" ),
+				"... then the USP is in hand, the M61 count is unchanged (2), nothing was thrown, dev-grenade-2 is still carried" );
+			pl->SelectItem( "weapon_devgrenade2", tf_weapon_switch::How::Holster );
+			settle();
+			check( activeIs( "weapon_devgrenade2" ) && TestGrenadeCount( pl, "m61" ) == 2, "multi-item: USP -> dev-grenade-2 works" );
+			pl->SelectItem( "weapon_m61", tf_weapon_switch::How::Holster );
+			settle();
+			check( activeIs( "weapon_m61" ) && TestGrenadeCount( pl, "m61" ) == 2 && mc->GrenadeState() != tf_grenade::State::Armed && !mc->IsPinOut(), "multi-item: back to the M61: the pin is in, 2 grenades" );
+		}
+		else
+			check( false, "the M61 is carried for the pin-out switch test" );
+	}
+
+	// P15af: the throw reaches at most the type's range on the floor: 12 m standing, 15 m at a full forward run (the best launch angle, view pitch -31 + the 10 degree loft)
+	{
+		pl->RemoveAllItems( FALSE );
+		pl->TF_GiveWeapon( *usp );
+		pl->TF_GiveWeapon( *m61 );
+		pl->pev->flags |= FL_ONGROUND;
+		const tf_grenade::Def *td = tf_grenade::DefFor( WEAPON_M61 );
+		const Vector oldAng = pl->pev->v_angle, oldVel = pl->GetAbsVelocity();
+		auto throwRangeM = [&]( float forwardSpeed, float pitch, float *speedOut ) {
+			pl->pev->v_angle = Vector( pitch, oldAng.y, 0 );
+			UTIL_MakeVectors( Vector( 0, oldAng.y, 0 ));
+			pl->SetAbsVelocity( gpGlobals->v_forward * forwardSpeed );
+			int top = 0;
+			for ( CBaseEntity *e = NULL; ( e = UTIL_FindEntityByClassname( e, "grenade" )) != NULL; )
+				if ( dynamic_cast<CPlayerGrenade *>( e ) && e->entindex() > top ) top = e->entindex();
+			TF_ThrowPlayerGrenade( pl, *td, 4.0f, "test" );
+			CPlayerGrenade *pg = NULL;
+			for ( CBaseEntity *e = NULL; ( e = UTIL_FindEntityByClassname( e, "grenade" )) != NULL; )
+				if ( CPlayerGrenade *c = dynamic_cast<CPlayerGrenade *>( e )) if ( c->entindex() > top ) pg = c;
+			float r = -1.0f;
+			if ( pg )
+			{
+				const Vector v = pg->GetAbsVelocity();
+				const float sp = v.Length(), horiz = sqrtf( v.x * v.x + v.y * v.y );
+				const float elev = atan2f( v.z, horiz ) * 180.0f / 3.14159265f;
+				const float h = pg->GetAbsOrigin().z - ( pl->GetAbsOrigin().z + pl->pev->mins.z );
+				r = tf_grenade::LandingRange( sp, elev, h, tf_grenade::kRealGravity ) / 39.37f;
+				if ( speedOut ) *speedOut = sp;
+				UTIL_Remove( pg );
+			}
+			return r;
+		};
+		float sp1 = 0.0f, sp2 = 0.0f;
+		const float stand = throwRangeM( 0.0f, -31.0f, &sp1 );
+		check( stand > 11.8f && stand < 12.05f, UTIL_VarArgs( "a standing throw at view pitch -31 lands at most 12 m on the floor (predicted %.2f m, speed %.1f u/s)", stand, sp1 ));
+		const float runSpeed = tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( M61_WEIGHT_KG ));
+		const float run = throwRangeM( runSpeed, -31.0f, &sp2 );
+		check( run > 14.8f && run < 15.05f && sp2 > sp1, UTIL_VarArgs( "a throw at a full forward run (%.1f u/s) lands at most 15 m (predicted %.2f m, speed %.1f u/s)", runSpeed, run, sp2 ));
+		const float fast = throwRangeM( 400.0f, -31.0f, NULL );
+		check( fast > 0.0f && fast < 15.05f, UTIL_VarArgs( "a throw at 400 u/s forward still lands at most 15 m (%.2f m)", fast ));
+		const float back = throwRangeM( -runSpeed, -31.0f, NULL );
+		check( back > 0.0f && back < 12.05f, UTIL_VarArgs( "a throw running backward lands at most 12 m (%.2f m)", back ));
+		bool nowhere = true;
+		for ( float p = -80.0f; p <= 80.0f; p += 10.0f )
+		{
+			const float r = throwRangeM( runSpeed, p, NULL );
+			nowhere = nowhere && r <= 15.05f;
+		}
+		check( nowhere, "at every view pitch from -80 to 80 degrees a full-run throw lands at most 15 m" );
+		pl->pev->v_angle = oldAng;
+		pl->SetAbsVelocity( oldVel );
+	}
 
 	ALERT( at_console, "TFGRENTEST %s: %s (%d failure(s))\n", rules, fails ? "FAIL" : "PASS", fails );
 }
