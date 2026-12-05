@@ -28,6 +28,7 @@
 #include "tf_mode.h"
 #include "weapons/tf_loadout.h"
 #include "weapons/tf_carry.h"
+#include "weapons/tf_grenade.h"
 
 extern edict_t *EntSelectSpawnPoint( CBaseEntity *pPlayer );
 extern DLL_GLOBAL CBaseEntity *g_pLastSpawn;
@@ -97,6 +98,40 @@ BOOL CGameRules::CanHavePlayerItemDefault( CBasePlayer *pPlayer, CBasePlayerItem
 	// only living players can have items
 	if ( pPlayer->pev->deadflag != DEAD_NO )
 		return FALSE;
+
+	// P15ac (D9): a grenade follows its own pick-up rule (one type per grenade slot, up to its max carry). One code for every rules class.
+	if ( const tf_grenade::Def *gd = tf_grenade::DefFor( pWeapon->iWeaponID() ))
+	{
+		CBasePlayerWeapon *pGun = (CBasePlayerWeapon *)pWeapon->GetWeaponPtr();
+		const int offered = ( pGun && pGun->m_pWeaponContext && pGun->m_pWeaponContext->m_iDefaultAmmo > 0 ) ? pGun->m_pWeaponContext->m_iDefaultAmmo : 1;
+		CBasePlayerItem *held[ 8 ];
+		const int nHeld = pPlayer->TF_CountItemsInSlot( tf_grenade::kHudSlot, held, 8 );
+		bool same = false, other = false;
+		for ( int i = 0; i < nHeld && i < 8; i++ )
+		{
+			const tf_grenade::Def *od = tf_grenade::DefFor( held[ i ]->iWeaponID() );
+			if ( !od || od->grenadeSlot != gd->grenadeSlot )
+				continue;
+			if ( od->weaponId == gd->weaponId )
+				same = true;
+			else
+				other = true;
+		}
+		const int idx = CBasePlayer::GetAmmoIndex( gd->ammoName );
+		const int count = ( same && idx >= 0 ) ? pPlayer->AmmoInventory( idx ) : 0;
+		const tf_grenade::Pickup pk = tf_grenade::DecidePickup( same, count, gd->maxCarry, other, offered );
+		if ( pk.kind == tf_grenade::PickupKind::Refuse )
+		{
+			static float s_flNextGrenLog = 0;
+			if ( gpGlobals->time >= s_flNextGrenLog )
+			{
+				s_flNextGrenLog = gpGlobals->time + 1.0f;
+				ALERT( at_aiconsole, "TFGREN pickup refused p=%d w=%s same=%d held=%d other=%d\n", pPlayer->entindex(), STRING( pWeapon->pev->classname ), same ? 1 : 0, count, other ? 1 : 0 );
+			}
+			return FALSE;
+		}
+		return TRUE;
+	}
 
 	// P11d + P12c (P12m: tf_carry): at most one weapon per slot (tf_loadout slot rules), and a NEW duplicate of a held weapon brings its
 	// reserve only (D4). The slot is the HUD slot (ItemInfo::iSlot), not the server item-list index. A dropped duplicate

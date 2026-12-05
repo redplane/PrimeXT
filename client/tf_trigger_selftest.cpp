@@ -219,7 +219,7 @@ void TestModeTable( void )
 		else
 			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
-	Check( rowsOk && tf_weapon_registry::Count() == 16, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (16 rows; P15q: the SG 552 is the sixteenth)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
+	Check( rowsOk && tf_weapon_registry::Count() == 20, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (16 rows; P15q: the SG 552 is the sixteenth)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
 	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 5, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (the FAMAS, AUG, MP7, P90, AK-47, MAC-10 and SG 552 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
@@ -2209,7 +2209,7 @@ void TestLastShotRegistry( void )
 			gEngfuncs.Con_Printf( "  last-shot registry mismatch: %s\n", r.what );
 		ok = ok && good;
 	}
-	Check( ok && tf_weapon_registry::Count() == 16, "last shot registry: USP, Glock 17 and SG 552 -1 (named set), Colt 3 (shoot_empty), the others (the C4 included) -1 (no last-shot sequence)" );
+	Check( ok && tf_weapon_registry::Count() == 20, "last shot registry: USP, Glock 17 and SG 552 -1 (named set), Colt 3 (shoot_empty), the others (the C4 included) -1 (no last-shot sequence)" );
 	Check( HKUSP_LAST_SHOT_ANIM == -1 && COLTPYTHON_LAST_SHOT_ANIM == COLTPYTHON_SHOOT_EMPTY, "last shot registry: the Colt constant is its existing shoot_empty enum value, the USP declares none (P15p: the named set owns its last shot)" );
 	{
 		State st = State();

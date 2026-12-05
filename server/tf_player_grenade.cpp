@@ -1,0 +1,304 @@
+/*
+tf_player_grenade.cpp - Tactical Force P15ac: the thrown player grenade (see tf_player_grenade.h)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#include "tf_player_grenade.h"
+#include "player.h"
+#include "gamerules.h"
+#include "soundent.h"
+#include "user_messages.h"
+#include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_grenade_weapon.h"
+#include "weapons/tf_ground_weapon.h"
+#include "weapons/tf_shoot_anim.h"
+#include "weapons/m61.h"
+#include "server_weapon_layer_impl.h"
+
+namespace
+{
+tf_grenade::V3 ToV3( const Vector &v ) { return { v.x, v.y, v.z }; }
+Vector ToVec( const tf_grenade::V3 &v ) { return Vector( v.x, v.y, v.z ); }
+
+CBaseWeaponContext *ContextOf( CBasePlayerItem *item )
+{
+	CBasePlayerWeapon *w = item ? dynamic_cast<CBasePlayerWeapon *>( item->GetWeaponPtr() ) : nullptr;
+	return w ? w->m_pWeaponContext.get() : nullptr;
+}
+}
+
+BEGIN_DATADESC( CPlayerGrenade )
+	DEFINE_FIELD( m_iWeaponId, FIELD_INTEGER ),
+	DEFINE_FIELD( m_vecReleaseOrigin, FIELD_POSITION_VECTOR ),
+	DEFINE_FIELD( m_flNextBounceSound, FIELD_TIME ),
+	DEFINE_FIELD( m_iBounces, FIELD_INTEGER ),
+	DEFINE_FIELD( m_flFuse, FIELD_FLOAT ),
+	DEFINE_FUNCTION( GrenadeTouch ),
+	DEFINE_FUNCTION( GrenadeThink ),
+END_DATADESC()
+
+void CPlayerGrenade::Spawn( void )
+{
+	const tf_grenade::Def *def = tf_grenade::DefFor( m_iWeaponId );
+	const tf_weapon_registry::WeaponEntry *entry = tf_weapon_registry::FindById( m_iWeaponId );
+
+	pev->movetype = MOVETYPE_BOUNCE;
+	pev->classname = MAKE_STRING( "grenade" );	// the kill feed shows the grenade icon
+	pev->solid = SOLID_BBOX;
+	const char *model = entry ? entry->playerModel : M61_P_MODEL;
+	PRECACHE_MODEL( (char *)model );
+	SET_MODEL( ENT( pev ), model );
+	UTIL_SetSize( pev, Vector( 0, 0, 0 ), Vector( 0, 0, 0 ));
+
+	pev->dmg = def ? def->maxDamage : 100.0f;
+	pev->gravity = tf_grenade::GravityScale( CVAR_GET_FLOAT( "sv_gravity" ));	// real gravity (9.81 m/s^2 = 386 u/s^2)
+	pev->friction = 1.0f - tf_grenade::kFloorRestitution;
+	pev->iuser2 = tf_ground_weapon::MakeTag( m_iWeaponId );	// the client draws the p_ model through the weapon's ground row
+	if( const studiohdr_t *hdr = TF_ServerStudioHeader( model ))
+	{
+		const int armed = tf_shoot_anim::FindSequenceByLabel( hdr, "idle_armed" );
+		pev->sequence = armed >= 0 ? armed : 0;
+	}
+	pev->frame = 0;
+	pev->framerate = 0;
+	m_fRegisteredSound = FALSE;
+}
+
+CPlayerGrenade *CPlayerGrenade::Throw( CBasePlayer *owner, const tf_grenade::Def &def, const Vector &origin, const Vector &velocity, float fuseLeft, const char *why )
+{
+	CPlayerGrenade *g = GetClassPtr( (CPlayerGrenade *)NULL );
+	g->m_iWeaponId = def.weaponId;
+	g->Spawn();
+	UTIL_SetOrigin( g, origin );
+	g->SetAbsVelocity( velocity );
+	g->SetLocalAngles( UTIL_VecToAngles( velocity ));
+	g->pev->owner = owner ? owner->edict() : NULL;
+	g->m_vecReleaseOrigin = origin;
+
+	float fuse = fuseLeft;
+	const float override = CVAR_GET_FLOAT( "tf_dev_grenade_fuse" );	// test build: 0 = the type's fuse
+	if( override > 0.0f )
+		fuse = override;
+	g->m_flFuse = fuse;
+	g->pev->dmgtime = gpGlobals->time + fuse;
+
+	const float power = tf_grenade::MaxThrowSpeed() > 0.0f ? velocity.Length() / tf_grenade::MaxThrowSpeed() : 0.0f;
+	g->SetLocalAvelocity( Vector( tf_grenade::kSpinDegPerSec * power, RANDOM_FLOAT( -tf_grenade::kWobbleDeg, tf_grenade::kWobbleDeg ), 0 ));
+	g->SetTouch( &CPlayerGrenade::GrenadeTouch );
+	g->SetThink( &CPlayerGrenade::GrenadeThink );
+	g->SetNextThink( 0.05f );
+
+	ALERT( at_aiconsole, "TFGREN throw w=%d why=%s pos=(%.1f %.1f %.1f) vel=(%.1f %.1f %.1f) speed=%.1f fuse=%.2f ent=%d p=%d\n", def.weaponId, why,
+		origin.x, origin.y, origin.z, velocity.x, velocity.y, velocity.z, velocity.Length(), fuse, g->entindex(), owner ? owner->entindex() : 0 );
+	return g;
+}
+
+void CPlayerGrenade::GrenadeTouch( CBaseEntity *pOther )
+{
+	if( pOther->edict() == pev->owner )
+		return;
+
+	TraceResult tr = UTIL_GetGlobalTrace();
+	const Vector vin = GetAbsVelocity();
+	const Vector n = tr.vecPlaneNormal;
+	if( n.Length() < 0.5f )
+		return;
+	const tf_grenade::V3 vn = ToV3( n );
+	const bool floor = n.z > tf_grenade::kFloorNormalZ;
+
+	// the engine clip that follows reflects the normal part times e (friction = 1 - e); the tangential part is scaled here
+	SetAbsVelocity( ToVec( tf_grenade::PreClipVelocity( ToV3( vin ), vn )));
+	pev->friction = tf_grenade::BounceFriction( vn );
+	m_iBounces++;
+
+	const tf_grenade::V3 vout = tf_grenade::BounceVelocity( ToV3( vin ), vn );
+	const float speedIn = vin.Length(), speedOut = ToVec( vout ).Length();
+	ALERT( at_aiconsole, "TFGREN bounce ent=%d n=%d speed=%.1f->%.1f normal=(%.2f %.2f %.2f) %s dist=%.1f m\n", entindex(), m_iBounces, speedIn, speedOut, n.x, n.y, n.z, floor ? "floor" : "wall", Vector( GetAbsOrigin().x - m_vecReleaseOrigin.x, GetAbsOrigin().y - m_vecReleaseOrigin.y, 0 ).Length() / tf_grenade::kInchesPerMeter );
+
+	Vector av = GetLocalAvelocity();
+	av = av * tf_grenade::kSpinKeepOnBounce;
+	if( floor )
+		av.x = tf_grenade::RollAvelocity( Vector( vout.x, vout.y, 0 ).Length());
+	SetLocalAvelocity( av );
+
+	if( speedIn > tf_grenade::kBounceSoundMinSpeed && gpGlobals->time >= m_flNextBounceSound )
+	{
+		m_flNextBounceSound = gpGlobals->time + tf_grenade::kBounceSoundGap;
+		BounceSound();
+	}
+}
+
+void CPlayerGrenade::BounceSound( void )
+{
+	EMIT_SOUND( edict(), CHAN_VOICE, M61_BOUNCE_SOUND, 0.5, ATTN_NORM );
+}
+
+void CPlayerGrenade::GrenadeThink( void )
+{
+	if( !IsInWorld())
+	{
+		UTIL_Remove( this );
+		return;
+	}
+	SetNextThink( 0.05f );
+
+	if( pev->dmgtime - 1 < gpGlobals->time )
+		CSoundEnt::InsertSound( bits_SOUND_DANGER, GetAbsOrigin() + GetAbsVelocity() * ( pev->dmgtime - gpGlobals->time ), 400, 0.1 );
+
+	if( pev->waterlevel != 0 )
+		SetAbsVelocity( GetAbsVelocity() * 0.5f );
+
+	if( !m_fRestLogged && ( pev->flags & FL_ONGROUND ) && GetAbsVelocity().Length() < 5.0f )
+	{
+		m_fRestLogged = true;
+		const Vector d = GetAbsOrigin() - m_vecReleaseOrigin;
+		ALERT( at_aiconsole, "TFGREN rest ent=%d dist=%.2f m (horizontal) bounces=%d\n", entindex(), Vector( d.x, d.y, 0 ).Length() / tf_grenade::kInchesPerMeter, m_iBounces );
+	}
+
+	if( pev->dmgtime <= gpGlobals->time )
+		Detonate();
+}
+
+void CPlayerGrenade::Explode( TraceResult *pTrace, int bitsDamageType )
+{
+	const tf_grenade::Def *def = tf_grenade::DefFor( m_iWeaponId );
+	const float radius = def ? def->blastRadius : 100.0f;
+	const float damage = def ? def->maxDamage : 100.0f;
+
+	pev->model = iStringNull;
+	pev->solid = SOLID_NOT;
+	pev->takedamage = DAMAGE_NO;
+
+	if( pTrace->flFraction != 1.0 )
+		SetAbsOrigin( pTrace->vecEndPos + pTrace->vecPlaneNormal * 8.0f );	// out of the wall a little, so the blast is not inside it
+
+	Vector absOrigin = GetAbsOrigin();
+	const int contents = UTIL_PointContents( absOrigin );
+
+	MESSAGE_BEGIN( MSG_PAS, SVC_TEMPENTITY, absOrigin );
+		WRITE_BYTE( TE_EXPLOSION );
+		WRITE_COORD( absOrigin.x );
+		WRITE_COORD( absOrigin.y );
+		WRITE_COORD( absOrigin.z );
+		WRITE_SHORT( contents != CONTENTS_WATER ? g_sModelIndexFireball : g_sModelIndexWExplosion );
+		WRITE_BYTE( 80 );
+		WRITE_BYTE( 15 );
+		WRITE_BYTE( TE_EXPLFLAG_NOSOUND );	// the type's own explosion sound below
+	MESSAGE_END();
+
+	CSoundEnt::InsertSound( bits_SOUND_COMBAT, absOrigin, NORMAL_EXPLOSION_VOLUME, 3.0 );
+	entvars_t *pevOwner = pev->owner ? VARS( pev->owner ) : NULL;
+	pev->owner = NULL;	// can't trace-attack the owner if it is set
+
+	int hits = 0;
+	for( CBaseEntity *e = NULL; ( e = UTIL_FindEntityInSphere( e, absOrigin, radius )) != NULL; )
+		if( e->pev->takedamage != DAMAGE_NO )
+			hits++;
+
+	ALERT( at_aiconsole, "TFGREN explode ent=%d w=%d fuse=%.2f radius=%.1f dmg=%.1f hits=%d owner=%d\n", entindex(), m_iWeaponId, m_flFuse, radius, damage, hits, pevOwner ? ENTINDEX( ENT( pevOwner )) : 0 );
+	::RadiusDamage( absOrigin, pev, pevOwner, damage, radius, CLASS_NONE, bitsDamageType | DMG_NEVERGIB );	// linear falloff, walls block, no gib (the NPC corpse rule)
+
+	CBaseEntity *pEntity = CBaseEntity::Instance( pTrace->pHit );
+	if( pEntity && GET_MODEL_PTR( pEntity->edict()))
+		UTIL_StudioDecalTrace( pTrace, "scorch" );
+	else
+		UTIL_TraceCustomDecal( pTrace, "scorch", RANDOM_FLOAT( 0.0f, 360.0f ));
+
+	EMIT_SOUND( ENT( pev ), CHAN_WEAPON, RANDOM_LONG( 0, 1 ) ? M61_EXPLODE_SOUND2 : M61_EXPLODE_SOUND, 1.0, ATTN_NORM );
+	pev->effects |= EF_NODRAW;
+	SetThink( &CGrenade::Smoke );
+	SetAbsVelocity( g_vecZero );
+	SetLocalAvelocity( g_vecZero );
+	pev->nextthink = gpGlobals->time + 0.3;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------
+
+void TF_ThrowPlayerGrenade( CBasePlayer *pl, const tf_grenade::Def &def, float fuseLeft, const char *why )
+{
+	const Vector va = pl->pev->v_angle;
+	const Vector ang( tf_grenade::LaunchPitch( va.x ), va.y, 0 );
+	UTIL_MakeVectors( ang );
+	const Vector dir = gpGlobals->v_forward;
+
+	const Vector eye = pl->GetGunPosition();
+	Vector start = eye + dir * tf_grenade::kSpawnForward;
+	TraceResult tr;
+	UTIL_TraceLine( eye, start, ignore_monsters, pl->edict(), &tr );
+	if( tr.flFraction < 1.0f )
+		start = tr.vecEndPos - dir * 2.0f;	// never through a wall
+
+	const tf_grenade::V3 d = { dir.x, dir.y, dir.z };
+	const Vector pv = pl->GetAbsVelocity();
+	const tf_grenade::V3 vel = tf_grenade::LaunchVelocity( d, def.throwPower, { pv.x, pv.y, pv.z } );
+	CPlayerGrenade::Throw( pl, def, start, ToVec( vel ), fuseLeft, why );
+	ALERT( at_aiconsole, "TFGREN throw-aim p=%d pitch=%.1f launch-pitch=%.1f\n", pl->entindex(), va.x, ang.x );
+}
+
+void TF_ReleaseDeadPlayerGrenade( CBasePlayer *pl, const tf_grenade::Def &def, float fuseLeft )
+{
+	const Vector eye = pl->GetGunPosition();
+	Vector start = eye - Vector( 0, 0, 16 );
+	TraceResult tr;
+	UTIL_TraceLine( eye, start, ignore_monsters, pl->edict(), &tr );
+	if( tr.flFraction < 1.0f )
+		start = tr.vecEndPos;
+	ALERT( at_aiconsole, "TFGREN deathdrop p=%d w=%d\n", pl->entindex(), def.weaponId );
+	CPlayerGrenade::Throw( pl, def, start, pl->GetAbsVelocity(), fuseLeft, "death" );
+}
+
+bool TF_ReleaseLiveGrenade( CBasePlayer *pl, const char *why )
+{
+	CBaseWeaponContext *ctx = ContextOf( pl->m_pActiveItem );
+	CGrenadeWeaponContext *g = ctx && ctx->UsesGrenadeAnims() ? static_cast<CGrenadeWeaponContext *>( ctx ) : nullptr;
+	return g ? g->ReleaseForDeath() : false;
+}
+
+void TF_RetireGrenadeWeapon( CBasePlayer *pl, CBasePlayerWeapon *weapon, bool selectPending )
+{
+	CBasePlayerItem *target = selectPending ? pl->m_pTfPendingItem : NULL;
+	const int id = weapon->iWeaponID();
+	pl->m_pTfPendingItem = NULL;
+	pl->m_flNextAttack = 0.0f;
+	if( CBaseWeaponContext *ctx = weapon->m_pWeaponContext.get() )
+		ctx->SetSwitchDeferred( false );
+
+	if( target && target != weapon )
+	{
+		pl->ResetAutoaim();
+		weapon->Holster();
+		pl->m_pLastItem = NULL;
+		pl->m_pActiveItem = target;
+		target->Deploy();
+		target->UpdateItemInfo();
+	}
+	else
+	{
+		g_pGameRules->GetNextBestWeapon( pl, weapon );
+	}
+	pl->RemoveWeapon( id );
+	pl->RemovePlayerItem( weapon );
+	weapon->Kill();
+	if ( !pl->m_pActiveItem )
+	{
+		// no weapon left: tell the HUD (ammo counter and crosshair hide), as the drop does
+		MESSAGE_BEGIN( MSG_ONE, gmsgCurWeapon, NULL, pl->pev );
+			WRITE_BYTE( 0 );
+			WRITE_BYTE( 0 );
+			WRITE_BYTE( 0 );
+		MESSAGE_END();
+	}
+}
+
+int TF_LiveGrenadeCount( void )
+{
+	int n = 0;
+	for( CBaseEntity *e = NULL; ( e = UTIL_FindEntityByClassname( e, "grenade" )) != NULL; )
+		if( dynamic_cast<CPlayerGrenade *>( e ))
+			n++;
+	return n;
+}

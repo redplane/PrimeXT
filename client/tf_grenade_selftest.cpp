@@ -1,0 +1,453 @@
+/*
+tf_grenade_selftest.cpp - tf_grenade_selftest console command (Tactical Force P15ac)
+Compiled only when TF_DEV_TESTS is defined (never in real builds). Exercises the pure grenade rules (tf_grenade), the queued switch rule
+(tf_weapon_switch Defer), the grenade animation set, the M61 weapon context driven frame by frame and the registry / ammo / loadout rows.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#ifdef TF_DEV_TESTS
+
+#include "hud.h"
+#include "utils.h"
+#include "const.h"
+#include "client_weapon_layer_impl.h"
+#include "weapon_context.h"
+#include "weapon_predicting_context.h"
+#include "weapons/tf_grenade.h"
+#include "weapons/m61.h"
+#include "weapons/hk_usp.h"
+#include "weapons/tf_dev_grenade.h"
+#include "weapons/tf_weapon_anim.h"
+#include "weapons/tf_weapon_switch.h"
+#include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_shoot_anim.h"
+#include "weapons/tf_ammo.h"
+#include "weapons/tf_armoury.h"
+#include "weapons/tf_loadout.h"
+#include "weapons/tf_carry.h"
+#include "bot/tf_bot_combat.h"
+#include <math.h>
+#include <string.h>
+#include <stdio.h>
+#include <memory>
+
+using namespace tf_grenade;
+
+namespace
+{
+int g_passed, g_failed;
+typedef CWeaponPredictingContext::PlayerState PState;
+
+void Check( bool ok, const char *name )
+{
+	if( ok ) { g_passed++; gEngfuncs.Con_Printf( "PASS %s\n", name ); }
+	else { g_failed++; gEngfuncs.Con_Printf( "FAIL %s\n", name ); }
+}
+
+bool Near( double a, double b, double eps = 0.01 ) { return fabs( a - b ) <= eps; }
+
+const Def *M61Row() { return DefFor( WEAPON_M61 ); }
+
+void TestGrenadeTable( void )
+{
+	bool valid = true, slots = true, carry = true, unique = true, hud = true;
+	for( int i = 0; i < Count(); i++ )
+	{
+		const Def &d = At( i );
+		valid = valid && IsValid( d );
+		slots = slots && d.grenadeSlot >= 1 && d.grenadeSlot <= kGrenadeSlots;
+		carry = carry && d.maxCarry <= kMaxPerSlot;
+		hud = hud && HudPosition( d, 0 ) >= 0 && HudPosition( d, 0 ) < 16;
+		for( int j = i + 1; j < Count(); j++ )
+			unique = unique && At( j ).weaponId != d.weaponId && strcmp( At( j ).ammoName, d.ammoName ) && strcmp( At( j ).code, d.code );
+	}
+	Check( Count() >= 1 && valid && slots && carry, "P15ac table: every row is valid, slot 1..3, max carry <= 2" );
+	Check( unique && hud, "P15ac table: ids, codes and ammo names are unique, the HUD position is below 16" );
+	const Def *m = M61Row();
+	Check( m && m->grenadeSlot == 1 && m->maxCarry == 2 && Near( m->fuseSeconds, 4.0 ) && Near( m->blastRadius, 590.55, 0.1 ) && Near( m->maxDamage, 250.0 ) && Near( m->throwPower, 1.0 ),
+		"P15ac table: the M61 row is slot 1, max 2, fuse 4.0 s, radius 15 m = 590.55 u, damage 250, throw power 1.0" );
+	Check( DefFor( WEAPON_HKUSP ) == nullptr && DefFor( 0 ) == nullptr, "P15ac table: DefFor of a gun is null" );
+	Def bad = *m;
+	bool allBad = true;
+	bad.grenadeSlot = 0; allBad = allBad && !IsValid( bad ); bad = *m;
+	bad.grenadeSlot = 4; allBad = allBad && !IsValid( bad ); bad = *m;
+	bad.maxCarry = 0; allBad = allBad && !IsValid( bad ); bad = *m;
+	bad.maxCarry = 3; allBad = allBad && !IsValid( bad ); bad = *m;
+	bad.fuseSeconds = 0; allBad = allBad && !IsValid( bad ); bad = *m;
+	bad.blastRadius = 0; allBad = allBad && !IsValid( bad ); bad = *m;
+	bad.maxDamage = 0; allBad = allBad && !IsValid( bad ); bad = *m;
+	bad.throwPower = 0; allBad = allBad && !IsValid( bad ); bad = *m;
+	bad.throwPower = 1.5f; allBad = allBad && !IsValid( bad );
+	Check( allBad, "P15ac table: IsValid refuses slot 0 / 4, max 0 / 3, fuse 0, radius 0, damage 0, throw power 0 / 1.5" );
+	Check( HudPosition( At( 0 ), 0 ) == ( At( 0 ).grenadeSlot - 1 ) * 4 && HudPosition( *m, 1 ) == 1, "P15ac table: HudPosition = ( grenade slot - 1 ) * 4 + order" );
+}
+
+void TestThrowPhysics( void )
+{
+	Check( Near( MaxThrowSpeed(), 871.8, 0.5 ), "P15ac throw: the max throw speed is 871.8 u/s (22.1 m/s)" );
+	Check( Near( FlatRange( MaxThrowSpeed(), 45.0f, kRealGravity ), 1968.5, 1.0 ), "P15ac throw: a 45 degree throw at the max speed lands at 50 m = 1968.5 u" );
+	bool under = true;
+	for( int e = -80; e <= 80; e++ )
+		under = under && FlatRange( MaxThrowSpeed(), (float)e, kRealGravity ) <= kMaxThrowRange + 0.5f;
+	Check( under, "P15ac throw: no elevation from -80 to 80 degrees reaches beyond 50 m" );
+	const V3 fwd = { 1, 0, 0 };
+	const V3 v = LaunchVelocity( fwd, 1.0f, { 300, 0, 0 } );
+	Check( sqrtf( v.x * v.x + v.y * v.y + v.z * v.z ) <= MaxThrowSpeed() + 0.01f, "P15ac throw: running forward at 300 u/s never exceeds the max throw speed" );
+	const V3 half = LaunchVelocity( fwd, 0.5f, { 0, 0, 0 } );
+	Check( Near( half.x, MaxThrowSpeed() * 0.5f, 0.1 ), "P15ac throw: power 0.5 throws at half the speed" );
+	Check( Near( LaunchPitch( -89.0f ), -80.0f ) && Near( LaunchPitch( 0.0f ), -kThrowLoftDeg ) && Near( LaunchPitch( -35.0f ), -45.0f ) && Near( LaunchPitch( 90.0f ), 80.0f ) ,
+		"P15ac throw: the launch pitch adds the 10 degree loft and clamps at +-80" );
+	Check( Near( GravityScale( 800.0f ), 0.4826, 0.001 ) && GravityScale( 0 ) == 1.0f && GravityScale( -5 ) == 1.0f, "P15ac throw: gravity scale 386.09 / sv_gravity, 1 for a bad sv_gravity" );
+	Check( FlatRange( 100, 45, 0 ) == 0.0f, "P15ac throw: no gravity gives no range, not a division by zero" );
+}
+
+void TestBounce( void )
+{
+	const V3 wall = { -1, 0, 0 };
+	V3 o = BounceVelocity( { 800, 0, 0 }, wall );
+	Check( Near( o.x, -0.45 * 800.0, 0.5 ) && Near( o.y, 0.0 ) && Near( o.z, 0.0 ), "P15ac bounce: a head-on hit at 800 u/s rebounds at 0.45 x 800 straight back" );
+	const float c = cosf( 30.0f * 3.14159265f / 180.0f ), s = sinf( 30.0f * 3.14159265f / 180.0f );
+	o = BounceVelocity( { 800 * c, 800 * s, 0 }, wall );
+	Check( Near( o.x, -0.45 * 800 * c, 0.5 ) && Near( o.y, 0.70 * 800 * s, 0.5 ), "P15ac bounce: a 30 degree hit keeps 0.70 of the tangential part and reflects 0.45 of the normal part" );
+	o = BounceVelocity( { 0, 0, -400 }, { 0, 0, 1 } );
+	Check( Near( o.z, 0.30 * 400, 0.5 ), "P15ac bounce: a floor hit rebounds with 0.30" );
+	o = BounceVelocity( { 400, 0, -100 }, { 0, 0, 1 } );
+	Check( Near( o.x, 0.80 * 400, 0.5 ) && Near( o.z, 30.0, 0.5 ), "P15ac bounce: the floor keeps 0.80 of the tangential part" );
+	Check( BounceVelocity( { 800, 0, 0 }, wall ).x < BounceVelocity( { 400, 0, 0 }, wall ).x * 1.0f && fabs( BounceVelocity( { 800, 0, 0 }, wall ).x ) > fabs( BounceVelocity( { 400, 0, 0 }, wall ).x ), "P15ac bounce: a stronger throw bounces back further" );
+	// the touch (PreClipVelocity) + the engine clip ( backoff = 2 - friction ) give the BounceVelocity result
+	const V3 vin = { 600, 200, -300 }, n = { 0, 0, 1 };
+	const V3 pre = PreClipVelocity( vin, n );
+	const float backoff = 2.0f - BounceFriction( n );
+	const float d = pre.x * n.x + pre.y * n.y + pre.z * n.z;
+	const V3 post = { pre.x - n.x * d * backoff, pre.y - n.y * d * backoff, pre.z - n.z * d * backoff };
+	const V3 want = BounceVelocity( vin, n );
+	Check( Near( post.x, want.x, 0.1 ) && Near( post.y, want.y, 0.1 ) && Near( post.z, want.z, 0.1 ), "P15ac bounce: PreClipVelocity + the engine clip equal BounceVelocity (the touch and the engine agree)" );
+	Check( RollAvelocity( 0 ) == 0.0f && RollAvelocity( 1.3f ) > 50.0f && RollAvelocity( 100000.0f ) == kMaxRollDegPerSec && RollAvelocity( -5 ) == 0.0f, "P15ac bounce: the roll speed is 0 at rest, grows with the ground speed and is capped" );
+}
+
+void TestBlastFalloff( void )
+{
+	const Def &d = *M61Row();
+	Check( Near( BlastDamageAt( 0, d ), 250.0 ) && Near( BlastDamageAt( 295.3f, d ), 125.0, 0.5 ) && Near( BlastDamageAt( 590.55f, d ), 0.0 ) && BlastDamageAt( 1000, d ) == 0.0f,
+		"P15ac blast: 250 at the centre, about 125 at half the radius, 0 at 15 m and beyond" );
+	Check( BlastDamageAt( -5, d ) == 250.0f && BlastDamageAt( NAN, d ) == 250.0f, "P15ac blast: a negative or NaN distance counts as the centre" );
+}
+
+void TestGrenadeCarryRules( void )
+{
+	bool ok = DecidePickup( false, 0, 2, true, 1 ).kind == PickupKind::Refuse && DecidePickup( true, 0, 2, true, 1 ).kind == PickupKind::Refuse;
+	Pickup p = DecidePickup( true, 1, 2, false, 1 );
+	ok = ok && p.kind == PickupKind::AmmoOnly && p.count == 1;
+	p = DecidePickup( true, 1, 2, false, 2 );
+	ok = ok && p.kind == PickupKind::AmmoOnly && p.count == 1;
+	ok = ok && DecidePickup( true, 2, 2, false, 1 ).kind == PickupKind::Refuse && DecidePickup( true, 2, 2, false, 2 ).kind == PickupKind::Refuse;
+	p = DecidePickup( false, 0, 2, false, 2 );
+	ok = ok && p.kind == PickupKind::Take && p.count == 2;
+	p = DecidePickup( false, 0, 2, false, 3 );
+	ok = ok && p.kind == PickupKind::Take && p.count == 2;
+	ok = ok && DecidePickup( false, 0, 2, false, 0 ).kind == PickupKind::Refuse;
+	Check( ok, "P15ac pickup: another type refuses, the same type takes what fits under the max, an empty slot takes up to the max, nothing offered refuses" );
+	Check( DecideGive( false, 0, 2, false ) == GiveKind::GiveNew && DecideGive( true, 1, 2, false ) == GiveKind::AddOne && DecideGive( true, 2, 2, false ) == GiveKind::IgnoreFull
+		&& DecideGive( false, 0, 2, true ) == GiveKind::DropOtherThenGive, "P15ac give: none -> new, 1 of 2 -> add one, 2 -> ignored, another type in the slot -> drop it then give" );
+	Check( !strcmp( PickupKindName( PickupKind::Take ), "take" ) && !strcmp( PickupKindName( PickupKind::AmmoOnly ), "ammo-only" ) && !strcmp( PickupKindName( PickupKind::Refuse ), "refuse" )
+		&& !strcmp( GiveKindName( GiveKind::IgnoreFull ), "ignore-full" ) && !strcmp( GiveKindName( GiveKind::GiveNew ), "give-new" ) && !strcmp( GiveKindName( GiveKind::AddOne ), "add-one" )
+		&& !strcmp( GiveKindName( GiveKind::DropOtherThenGive ), "drop-other-then-give" ) && !*PickupKindName( (PickupKind)9 ) && !*GiveKindName( (GiveKind)9 ), "P15ac names: pick-up and give kind names, empty out of range" );
+}
+
+void TestGrenadeStep( void )
+{
+	typedef tf_grenade::State GS;
+	auto S = []( GS st, float left, bool attack, int count, bool deferred = false ) { StepIn in = { st, left, attack, false, count, deferred }; return Step( in ); };
+	StepOut o = S( GS::Idle, 0, true, 2 );
+	Check( o.state == GS::PinPulling && o.action == Action::StartPullPin, "P15ac step: Idle + Fire pulls the pin" );
+	o = S( GS::Idle, 0, true, 0 );
+	Check( o.state == GS::Idle && o.action == Action::None, "P15ac step: Idle + Fire with no grenade does nothing" );
+	o = S( GS::Idle, 0, false, 2 );
+	Check( o.state == GS::Idle && o.action == Action::None, "P15ac step: Idle without Fire does nothing" );
+	o = S( GS::PinPulling, 0.5f, false, 2 );
+	Check( o.state == GS::PinPulling && o.action == Action::None, "P15ac step: pullpin still running, Fire let go: no change yet" );
+	o = S( GS::PinPulling, 0.0f, true, 2 );
+	Check( o.state == GS::Armed && o.action == Action::None, "P15ac step: pullpin over with Fire held -> the pin is out (Armed)" );
+	o = S( GS::PinPulling, 0.0f, false, 2 );
+	Check( o.state == GS::Throwing && o.action == Action::Release, "P15ac step: Fire let go during pullpin -> the throw follows its end" );
+	o = S( GS::Armed, 0, true, 2 );
+	Check( o.state == GS::Armed && o.action == Action::None, "P15ac step: Armed + Fire held stays armed (no fuse runs)" );
+	o = S( GS::Armed, 0, false, 2 );
+	Check( o.state == GS::Throwing && o.action == Action::Release, "P15ac step: Armed + Fire let go -> release" );
+	o = S( GS::Throwing, 0.3f, false, 1 );
+	Check( o.state == GS::Throwing && o.action == Action::None, "P15ac step: throw running" );
+	o = S( GS::Throwing, 0.0f, false, 1 );
+	Check( o.state == GS::Drawing && o.action == Action::StartDraw, "P15ac step: throw over with a grenade left -> draw the next one" );
+	o = S( GS::Throwing, 0.0f, false, 0 );
+	Check( o.state == GS::Idle && o.action == Action::Retire, "P15ac step: throw over with none left -> the weapon retires" );
+	o = S( GS::Throwing, 0.0f, false, 1, true );
+	Check( o.state == GS::Idle && o.action == Action::StartHolster, "P15ac step: throw over with a queued switch and a grenade left -> holster at once (no draw)" );
+	o = S( GS::Throwing, 0.0f, false, 0, true );
+	Check( o.state == GS::Idle && o.action == Action::SwitchNow, "P15ac step: throw over with a queued switch and none left -> switch now" );
+	o = S( GS::Drawing, 0.4f, true, 2 );
+	Check( o.state == GS::Drawing && o.action == Action::None, "P15ac step: draw running ignores Fire" );
+	o = S( GS::Drawing, 0.0f, true, 2 );
+	Check( o.state == GS::Idle && o.action == Action::None, "P15ac step: draw over -> Idle" );
+	o = S( GS::Cooking, 0, true, 2 );
+	Check( o.state == GS::Idle && o.action == Action::None, "P15ac step: the reserved Cooking state is never entered, an arrival there falls back to Idle" );
+	Check( BusyLeft( GS::Idle, 0.7f ) == 0.0f && Near( BusyLeft( GS::PinPulling, 0.7f ), 0.7 ) && Near( BusyLeft( GS::Throwing, 0.7f ), 0.7 ) && Near( BusyLeft( GS::Drawing, 0.7f ), 0.7 )
+		&& BusyLeft( GS::Armed, 0 ) == kArmedBusy && Near( BusyLeft( GS::Drawing, -0.001f ), 0.001, 1e-6 ) && BusyLeft( GS::Cooking, 1 ) == 0.0f, "P15ac step: BusyLeft is 0 in Idle, the time left while a phase runs (at least 1 ms until Step has moved on), large while the pin is out" );
+	Check( PinOut( GS::Armed ) && !PinOut( GS::Idle ) && !PinOut( GS::PinPulling ) && !PinOut( GS::Throwing ), "P15ac step: only Armed has the pin out" );
+	bool net = true;
+	for( int i = 0; i <= (int)GS::Drawing; i++ )
+		net = net && PackNet( (GS)i ) == i && NetState( i ) == (GS)i;
+	Check( net && NetState( -1 ) == GS::Idle && NetState( 99 ) == GS::Idle && NetState( PackNet( GS::Cooking ) ) == GS::Idle, "P15ac step: PackNet / NetState round trip; an invalid raw and the reserved Cooking read back as Idle" );
+	Check( !strcmp( StateName( GS::Armed ), "armed" ) && !strcmp( StateName( GS::PinPulling ), "pullpin" ) && !strcmp( StateName( GS::Throwing ), "throw" ) && !strcmp( StateName( GS::Drawing ), "draw" )
+		&& !strcmp( StateName( GS::Idle ), "idle" ) && !strcmp( StateName( GS::Cooking ), "cooking" ) && !*StateName( (GS)9 )
+		&& !strcmp( ActionName( Action::Retire ), "retire" ) && !strcmp( ActionName( Action::StartHolster ), "start-holster" ) && !*ActionName( (Action)99 ), "P15ac step: state and action names" );
+}
+
+void TestSwitchDefer( void )
+{
+	using namespace tf_weapon_switch;
+	RequestIn in = { true, true, 16, 18, 0, 0.0f, How::Holster };
+	Check( OnRequest( in ) == Request::SwitchNow, "P15ac defer: a gun with no holster length switches now, as before (busy 0)" );
+	in.holsterLen = 0.5f;
+	Check( OnRequest( in ) == Request::StartHolster, "P15ac defer: a gun with a holster length starts it, as before (busy 0)" );
+	in.activeBusyLeft = 0.5f;
+	Check( OnRequest( in ) == Request::Defer, "P15ac defer: a request while the weapon in hand is busy is deferred" );
+	in.how = How::Instant;
+	Check( OnRequest( in ) == Request::SwitchNow, "P15ac defer: an instant (system) selection never waits" );
+	in.how = How::Holster;
+	in.pendingId = 18;
+	Check( OnRequest( in ) == Request::Ignore, "P15ac defer: the pending target requested again is ignored" );
+	in.requestedId = 20;
+	Check( OnRequest( in ) == Request::Retarget, "P15ac defer: another weapon retargets the queued switch" );
+	in.requestedId = 16;
+	Check( OnRequest( in ) == Request::CancelHolster, "P15ac defer: the weapon in hand cancels the queued switch" );
+	in.pendingId = 0;
+	in.requestedId = 16;
+	Check( OnRequest( in ) == Request::Ignore, "P15ac defer: the weapon in hand requested again is not a switch" );
+	in.requestedId = 18;
+	in.activeCanHolster = false;
+	Check( OnRequest( in ) == Request::Ignore, "P15ac defer: a weapon that cannot be put away still refuses (the Q4 rule comes first)" );
+	Check( DeferDue( 18, true, 0.0f ) && DeferDue( 18, true, -0.001f ) && !DeferDue( 18, true, 0.1f ) && !DeferDue( 0, true, 0.0f ) && !DeferDue( 18, false, 0.0f ), "P15ac defer: due only with a pending id, the flag set and nothing left to wait for" );
+	Check( !strcmp( RequestName( Request::Defer ), "defer" ) && !strcmp( RequestName( Request::Ignore ), "ignore" ) && !*RequestName( (Request)99 ), "P15ac defer: RequestName( Defer ) is defer" );
+}
+
+void TestGrenadeAnimSet( void )
+{
+	using namespace tf_weapon_anim;
+	const char *want[] = { "idle", "pullpin", "throw", "draw", "holster" };
+	bool lab = true;
+	for( int i = 0; i < kGrenadeRoleCount; i++ )
+		lab = lab && !strcmp( GrenadeRoleLabel( (GrenadeRole)i ), want[i] );
+	Check( lab && kGrenadeRoleCount == 5 && !*GrenadeRoleLabel( GrenadeRole::Count ), "P15ac anims: the five grenade labels, empty out of range" );
+	const GrenadeAnimSet none = ResolveGrenade( nullptr );
+	bool allNone = true;
+	for( int i = 0; i < kGrenadeRoleCount; i++ )
+		allNone = allNone && none.seq[i] == -1;
+	Check( allNone && GrenadeMissingMask( none ) == 31u, "P15ac anims: a null header resolves nothing" );
+	char buf[64];
+	GrenadeMissingLabels( 0, buf, sizeof( buf ));
+	Check( !strcmp( buf, "none" ), "P15ac anims: an empty mask prints none" );
+	GrenadeMissingLabels( 0x6u, buf, sizeof( buf ));
+	Check( !strcmp( buf, "pullpin,throw" ), "P15ac anims: the missing labels are listed" );
+
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( M61_V_MODEL, &idx );
+	const studiohdr_t *hdr = idx > 0 ? TF_ClientStudioHeader( idx ) : nullptr;
+	if( !hdr )
+	{
+		gEngfuncs.Con_Printf( "SKIP TestGrenadeAnimSet (model): the M61 v_ model is not installed (run scripts\\import-dev-assets.bat)\n" );
+		return;
+	}
+	const GrenadeAnimSet set = ResolveGrenade( hdr );
+	Check( GrenadeMissingMask( set ) == 0, "P15ac anims: the installed v_m-61.mdl has idle, pullpin, throw, draw and holster" );
+	Check( Near( tf_shoot_anim::SequenceLength( hdr, set.seq[(int)GrenadeRole::PullPin] ), 1.463, 0.02 ) && Near( tf_shoot_anim::SequenceLength( hdr, set.seq[(int)GrenadeRole::Throw] ), 0.933, 0.02 )
+		&& Near( tf_shoot_anim::SequenceLength( hdr, set.seq[(int)GrenadeRole::Draw] ), 1.0, 0.02 ) && Near( tf_shoot_anim::SequenceLength( hdr, set.seq[(int)GrenadeRole::Holster] ), 2.733, 0.02 ),
+		"P15ac anims: pullpin 1.463 s, throw 0.933 s, draw 1.0 s, holster 2.733 s" );
+}
+
+// the M61 context driven frame by frame (client prediction code, no server)
+struct GrenSim
+{
+	PState state;
+	std::unique_ptr<CM61WeaponContext> w;
+	float dt = 0.01f;
+	GrenSim( int count ) : state()
+	{
+		state.runfuncs = false;
+		state.time = 0.0;
+		state.flags = FL_ONGROUND;
+		state.randomSeed = 77;
+		w = std::make_unique<CM61WeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w->m_iPrimaryAmmoType = tf_ammo::ByName( M61_AMMO )->id;
+		state.ammo[w->m_iPrimaryAmmoType] = count;
+	}
+	int Count() { return state.ammo[w->m_iPrimaryAmmoType]; }
+	void Frame( int buttons )
+	{
+		state.buttons = buttons;
+		state.randomSeed += 19;
+		if( state.nextAttack <= 0.0f )
+			w->ItemPostFrame();
+		w->m_flNextPrimaryAttack -= dt; if( w->m_flNextPrimaryAttack < -1.0f ) w->m_flNextPrimaryAttack = -1.0f;
+		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
+		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
+		w->AdvanceTimers( dt );
+		state.nextAttack -= dt; if( state.nextAttack < -0.001f ) state.nextAttack = -0.001f;
+	}
+	void Run( int frames, int buttons ) { for( int i = 0; i < frames; i++ ) Frame( buttons ); }
+	tf_grenade::State St() { return w->GrenadeState(); }
+};
+
+void TestM61Context( void )
+{
+	GrenSim s( 2 );
+	ItemInfo ii;
+	memset( &ii, 0, sizeof( ii ));
+	s.w->GetItemInfo( &ii );
+	Check( ii.iSlot == 3 && ii.iPosition == 0 && ii.iMaxClip == WEAPON_NOCLIP && !strcmp( ii.pszAmmo1, "m61" ) && ii.iMaxAmmo1 == 2 && ii.iId == WEAPON_M61 && Near( s.w->WeightKg(), 0.45 )
+		&& ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) && ( ii.iFlags & ITEM_FLAG_EXHAUSTIBLE ), "P15ac M61: HUD slot 3 (key 4), position 0, no clip, ammo m61 max 2, select-on-empty and exhaustible, 0.45 kg" );
+	Check( !s.w->CanChamberRound() && !s.w->EjectsShells() && !s.w->AccuracyProfile() && s.w->m_iMinRateOfFire == 0 && s.w->m_iMaxRateOfFire == 0 && s.w->UsesGrenadeAnims() && !s.w->UsesNamedAnims() && s.w->m_iDefaultAmmo == 1,
+		"P15ac M61: no chamber, no shells, no accuracy profile, no rate of fire range, the grenade anim set and not the gun set, one grenade when new" );
+	Check( Near( s.w->m_flMinAccuracy, tf_accuracy::kDefaultMinAccuracy ) && Near( s.w->m_flAccuracyDrop, tf_accuracy::kDefaultAccuracyDrop ), "P15ac M61: the sustained-fire values are the defaults (exempt: it fires no shot)" );
+
+	s.w->Deploy();
+	Check( s.St() == tf_grenade::State::Drawing && s.state.nextAttack > 0.9f && s.w->BusyAnimLeft() > 0.9f, "P15ac M61: deploy plays draw (1.0 s) and the weapon is busy" );
+	s.Run( 120, 0 );
+	Check( s.St() == tf_grenade::State::Idle && s.w->BusyAnimLeft() == 0.0f, "P15ac M61: the draw ends in Idle, not busy" );
+
+	// count 2: pull, hold, release
+	s.Run( 3, IN_ATTACK );
+	Check( s.St() == tf_grenade::State::PinPulling && s.w->BusyAnimLeft() > 0.0f, "P15ac M61: Fire starts pullpin" );
+	s.Run( 160, IN_ATTACK );
+	Check( s.St() == tf_grenade::State::Armed && s.Count() == 2 && s.w->BusyAnimLeft() >= kArmedBusy, "P15ac M61: holding Fire keeps the pin out (Armed), the count is unchanged, a switch would wait" );
+	s.Run( 300, IN_ATTACK );
+	Check( s.St() == tf_grenade::State::Armed && s.Count() == 2, "P15ac M61: Fire held for 4.6 s more: still Armed (the fuse does not run in the hand)" );
+	s.Frame( 0 );
+	Check( s.St() == tf_grenade::State::Throwing && s.Count() == 1, "P15ac M61: Fire let go -> the throw plays and the count drops to 1" );
+	s.Run( 100, 0 );
+	Check( s.St() == tf_grenade::State::Drawing, "P15ac M61: after the throw the next grenade is drawn" );
+	s.Run( 105, 0 );
+	Check( s.St() == tf_grenade::State::Idle && s.Count() == 1, "P15ac M61: draw ends in Idle with 1 grenade" );
+
+	// Fire2 is not an input
+	s.Run( 20, IN_ATTACK2 );
+	Check( s.St() == tf_grenade::State::Idle, "P15ac M61: Fire2 pressed or held in Idle does nothing (reserved for the future cooking)" );
+	s.Run( 3, IN_ATTACK );
+	s.Run( 160, IN_ATTACK );
+	s.Run( 20, IN_ATTACK | IN_ATTACK2 );
+	Check( s.St() == tf_grenade::State::Armed, "P15ac M61: Fire2 with Fire held changes nothing while armed" );
+	// let go during pullpin of the last one
+	s.Frame( 0 );
+	Check( s.St() == tf_grenade::State::Throwing && s.Count() == 0, "P15ac M61: the last grenade is thrown, the count is 0" );
+	s.Run( 100, 0 );
+	Check( s.St() == tf_grenade::State::Idle, "P15ac M61: with none left the weapon retires (the server removes it; the client state is Idle)" );
+	Check( !s.w->IsUseable(), "P15ac M61: IsUseable is false with no grenade" );
+
+	// let go before pullpin ends: the throw follows the end of pullpin
+	GrenSim q( 2 );
+	q.w->Deploy();
+	q.Run( 120, 0 );
+	q.Run( 5, IN_ATTACK );
+	q.Run( 10, 0 );
+	Check( q.St() == tf_grenade::State::PinPulling && q.Count() == 2, "P15ac M61: let go during pullpin keeps pulling" );
+	q.Run( 150, 0 );
+	Check( q.Count() == 1 && ( q.St() == tf_grenade::State::Throwing || q.St() == tf_grenade::State::Drawing ), "P15ac M61: ... and the throw follows its end" );
+
+	// the net extra round trip and CanHolster
+	GrenSim a( 2 ), b( 2 );
+	a.w->Deploy();
+	a.Run( 120, 0 );
+	a.Run( 3, IN_ATTACK );
+	a.Run( 80, IN_ATTACK );
+	a.w->SetSwitchDeferred( true );
+	WeaponNetExtra ex;
+	a.w->WriteNetExtra( ex );
+	b.w->ReadNetExtra( ex );
+	Check( b.St() == a.St() && Near( b.w->PhaseLeft(), a.w->PhaseLeft(), 0.01 ) && b.w->SwitchDeferred(), "P15ac M61: WriteNetExtra / ReadNetExtra round trip the state, the time left and the queued switch" );
+	Check( a.w->CanHolster() && b.w->CanHolster(), "P15ac M61: CanHolster is true in every state (a busy grenade defers the switch instead)" );
+	a.w->Holster();
+	Check( a.St() == tf_grenade::State::Idle && !a.w->SwitchDeferred(), "P15ac M61: an instant switch with the pin out makes the grenade safe (Idle, nothing thrown, count unchanged)" );
+	Check( a.Count() == 2, "P15ac M61: ... and the count is unchanged" );
+	// a fallback holster length with no readable model
+	Check( a.w->HolsterLength() == 0.0f, "P15ac M61: with no readable model there is no holster animation, the switch is instant (as the named set); the model's holster is 2.733 s" );
+}
+
+void TestGrenadeRegistry( void )
+{
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "m-61" );
+	Check( e && !strcmp( e->classname, "weapon_m61" ) && e->weaponId == 34 && !strcmp( e->hudName, "M61" ) && e->weaponClass == tf_weapon_registry::WeaponClass::Grenade
+		&& !strcmp( e->playerModel, M61_P_MODEL ) && Near( e->weightKg, 0.45 ) && e->lastShotAnim == -1 && !strcmp( e->holdExt, "grenade" ) && e->grenadeAnims && !e->namedAnims, "P15ac registry: the M61 row" );
+	bool exclusive = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+		exclusive = exclusive && !( tf_weapon_registry::At( i ).namedAnims && tf_weapon_registry::At( i ).grenadeAnims );
+	Check( exclusive, "P15ac registry: no row has both the named gun set and the grenade set" );
+	Check( !strcmp( tf_weapon_registry::WeaponClassName( tf_weapon_registry::WeaponClass::Grenade ), "grenade" ) && !tf_weapon_registry::HidesCrosshair( tf_weapon_registry::WeaponClass::Grenade )
+		&& !tf_weapon_registry::HidesHipCrosshair( tf_weapon_registry::WeaponClass::Grenade ), "P15ac registry: the class name is grenade and its crosshair is shown" );
+	Check( tf_bot::RateWeapon( (int)tf_weapon_registry::WeaponClass::Grenade, 200, tf_bot::Difficulty::Normal, tf_bot::Personality::Normal ) == 0.0f && tf_bot::kClassGrenade == (int)tf_weapon_registry::WeaponClass::Grenade,
+		"P15ac registry: a bot rates a grenade 0 (bots do not throw yet)" );
+	const tf_armoury::ItemMap *a = tf_armoury::Find( 15 );
+	Check( a && !strcmp( a->classname, "weapon_m61" ), "P15ac registry: armoury item 15 is the M61" );
+	const tf_ammo::AmmoType *am = tf_ammo::ByName( "m61" );
+	Check( am && am->id == 26 && am->maxCarry == 2 && am->isGrenade && !am->pickupClass, "P15ac registry: ammo m61 is id 26, max carry 2, a grenade type with no ammo_ entity" );
+	Check( tf_carry::DefaultCarryFor( WEAPON_M61 ) == 1 && M61_DEFAULT_CARRY == 1, "P15ac registry: a new M61 brings one grenade (DefaultCarry 1; the grenade rule gives it, not the reserve rule)" );
+	const tf_loadout::SlotRule *r = tf_loadout::GetSlotRule( 3 );
+	Check( r && r->slot == tf_loadout::Slot::Grenade && r->maxItems == 3 && r->droppable && !r->dropOnDeath, "P15ac registry: slot rule 3 is Grenade, max 3 (one per grenade slot), droppable, not dropped on death" );
+	// the dev rows in the test build: one per grenade slot, each its own ammo
+	bool dev = DefFor( WEAPON_TF_DEVGRENADE1 ) && DefFor( WEAPON_TF_DEVGRENADE2 ) && DefFor( WEAPON_TF_DEVGRENADE3 )
+		&& DefFor( WEAPON_TF_DEVGRENADE1 )->grenadeSlot == 1 && DefFor( WEAPON_TF_DEVGRENADE2 )->grenadeSlot == 2 && DefFor( WEAPON_TF_DEVGRENADE3 )->grenadeSlot == 3
+		&& tf_ammo::ByName( TF_DEVGRENADE1_AMMO )->id == 31 && tf_ammo::ByName( TF_DEVGRENADE2_AMMO )->id == 30 && tf_ammo::ByName( TF_DEVGRENADE3_AMMO )->id == 29;
+	Check( dev, "P15ac registry: the three dev grenades are grenade slots 1, 2, 3 with ammo ids 31, 30, 29 (test build only)" );
+}
+
+void TestGrenadeModelsComplete( void )
+{
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		if( !e.grenadeAnims || DefFor( e.weaponId ) == nullptr || e.weaponId >= 60 )
+			continue;
+		char path[128];
+		sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
+		int idx = 0;
+		gEngfuncs.CL_LoadModel( path, &idx );
+		const studiohdr_t *hdr = idx > 0 ? TF_ClientStudioHeader( idx ) : nullptr;
+		if( !hdr )
+		{
+			gEngfuncs.Con_Printf( "SKIP TestGrenadeModelsComplete: %s v_ model not installed\n", e.code );
+			continue;
+		}
+		char list[100], name[200];
+		const uint32_t mask = tf_weapon_anim::GrenadeMissingMask( tf_weapon_anim::ResolveGrenade( hdr ));
+		tf_weapon_anim::GrenadeMissingLabels( mask, list, sizeof( list ));
+		sprintf_s( name, sizeof( name ), "P15ac grenade model: %s v_ model has all 5 animations (missing: %s)", e.code, list );
+		Check( mask == 0, name );
+	}
+}
+
+void GrenadeSelfTest_f( void )
+{
+	g_passed = g_failed = 0;
+	TestGrenadeTable();
+	TestThrowPhysics();
+	TestBounce();
+	TestBlastFalloff();
+	TestGrenadeCarryRules();
+	TestGrenadeStep();
+	TestSwitchDefer();
+	TestGrenadeAnimSet();
+	TestM61Context();
+	TestGrenadeRegistry();
+	TestGrenadeModelsComplete();
+	gEngfuncs.Con_Printf( "tf_grenade_selftest: %d passed, %d failed\n", g_passed, g_failed );
+}
+}
+
+void TF_Grenade_RegisterSelfTest( void )
+{
+	gEngfuncs.pfnAddCommand( "tf_grenade_selftest", GrenadeSelfTest_f );
+}
+
+#endif // TF_DEV_TESTS

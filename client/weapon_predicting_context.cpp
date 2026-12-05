@@ -32,6 +32,10 @@ GNU General Public License for more details.
 #include "weapons/mac10.h"
 #include "weapons/sg552.h"
 #include "weapons/c4.h"
+#include "weapons/m61.h"
+#ifdef TF_DEV_TESTS
+#include "weapons/tf_dev_grenade.h"
+#endif
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a1.h"
 #include "weapons/ar10.h"
@@ -81,9 +85,17 @@ void CWeaponPredictingContext::PostThink(local_state_t *from, local_state_t *to,
 			HandlePlayerSpawnDeath(to, currWeapon);
 		}
 
+		// P15ac (D16): a switch queued behind a busy grenade starts its holster as soon as the grenade animation is over (as the server's ItemPostFrame)
+		if (playerAlive && m_playerState.pendingSwitch && tf_weapon_switch::DeferDue(m_playerState.pendingSwitch, currWeapon->SwitchDeferred(), currWeapon->BusyAnimLeft())) {
+			currWeapon->SetSwitchDeferred(false);
+			if (currWeapon->StartHolster()) {
+				m_playerState.nextAttack = currWeapon->HolsterLength();
+			}
+		}
+
 		// P15p: the holster wait is over: the weapon in hand is put away and the one asked for is deployed, before anything else (as the server's ItemPostFrame)
 		bool completedSwitch = false;
-		if (playerAlive && tf_weapon_switch::CompleteDue(m_playerState.pendingSwitch, m_playerState.nextAttack)) {
+		if (playerAlive && tf_weapon_switch::CompleteDue(m_playerState.pendingSwitch, m_playerState.nextAttack) && !currWeapon->SwitchDeferred()) {
 			completedSwitch = CompletePendingSwitch(from, to, currWeapon);
 		}
 
@@ -204,6 +216,7 @@ void CWeaponPredictingContext::UpdateWeaponTimers(CBaseWeaponContext *weapon, co
 	weapon->m_flTimeWeaponIdle			-= cmd->msec / 1000.0;
 	weapon->m_flShootAnimEnd			-= cmd->msec / 1000.0;	// P12i
 	weapon->m_flBurstNext			-= cmd->msec / 1000.0;	// P12o
+	weapon->AdvanceTimers( cmd->msec / 1000.0f );	// P15ac: the grenade's phase
 
 	if (weapon->m_flNextPrimaryAttack < -1.0)
 		weapon->m_flNextPrimaryAttack = -1.0;
@@ -381,6 +394,7 @@ void CWeaponPredictingContext::HandleWeaponSwitch(const local_state_t *from, loc
 		in.pendingId = m_playerState.pendingSwitch;
 		in.holsterLen = weapon->HolsterLength();
 		in.how = tf_weapon_switch::How::Holster;
+		in.activeBusyLeft = weapon->BusyAnimLeft();	// P15ac (D16)
 
 		switch (tf_weapon_switch::OnRequest(in))
 		{
@@ -389,7 +403,15 @@ void CWeaponPredictingContext::HandleWeaponSwitch(const local_state_t *from, loc
 		case tf_weapon_switch::Request::CancelHolster:
 			m_playerState.pendingSwitch = 0;
 			m_playerState.nextAttack = 0.0f;
+			if (weapon->SwitchDeferred()) {
+				weapon->SetSwitchDeferred(false);	// P15ac: a queued switch never started a holster: the grenade in hand plays on
+				return;
+			}
 			weapon->Deploy();	// the weapon in hand draws again
+			return;
+		case tf_weapon_switch::Request::Defer:
+			m_playerState.pendingSwitch = selectedWeapon->m_iId;	// P15ac (D16): the weapon in hand is busy: the switch waits for its animation
+			weapon->SetSwitchDeferred(true);
 			return;
 		case tf_weapon_switch::Request::Retarget:
 			m_playerState.pendingSwitch = selectedWeapon->m_iId;
@@ -481,6 +503,20 @@ CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID
 			case WEAPON_C4:
 				m_weaponsState[weaponID] = std::make_unique<CC4WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
 				break;
+			case WEAPON_M61:	// P15ac
+				m_weaponsState[weaponID] = std::make_unique<CM61WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+				break;
+#ifdef TF_DEV_TESTS
+			case WEAPON_TF_DEVGRENADE1:
+				m_weaponsState[weaponID] = std::make_unique<CDevGrenade1WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+				break;
+			case WEAPON_TF_DEVGRENADE2:
+				m_weaponsState[weaponID] = std::make_unique<CDevGrenade2WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+				break;
+			case WEAPON_TF_DEVGRENADE3:
+				m_weaponsState[weaponID] = std::make_unique<CDevGrenade3WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+				break;
+#endif
 			case WEAPON_AK47:
 				m_weaponsState[weaponID] = std::make_unique<CAK47WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
 				break;

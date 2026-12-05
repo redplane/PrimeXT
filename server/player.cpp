@@ -54,6 +54,10 @@
 #include "tf_eye_server.h"
 #include "weapons/tf_scope.h"
 #include "weapons/tf_weapon_select.h"
+#include "weapons/tf_grenade.h"
+#include "weapons/tf_weapon_registry.h"
+#include "tf_player_grenade.h"
+#include "weapons/tf_grenade_weapon.h"
 #include "weapons/tf_player_anim.h"
 
 // #define DUCKFIX
@@ -654,6 +658,9 @@ void CBasePlayer::Killed( entvars_t *pevAttacker, int iGib )
 
 	TF_CancelPendingSwitch( "death", false );	// P15p: no holster on death
 	TF_DropKeyCancel( "death" );	// P15t
+
+	// P15ac (D10): a grenade with the pin out leaves the hand live (the fuse starts now); one with the pin in is lost with the body. Same for every rules class.
+	TF_ReleaseLiveGrenade( this, "death" );
 
 	// Holster weapon immediately, to allow it to cleanup
 	if ( m_pActiveItem )
@@ -2452,6 +2459,7 @@ void CBasePlayer::UpdateWeaponTimers()
 					ctx->m_flNextSecondaryAttack = std::max(ctx->m_flNextSecondaryAttack - gpGlobals->frametime, -0.001f);
 					ctx->m_flShootAnimEnd = std::max(ctx->m_flShootAnimEnd - gpGlobals->frametime, -0.001f);	// P12i
 					ctx->m_flBurstNext = std::max(ctx->m_flBurstNext - gpGlobals->frametime, -0.001f);	// P12o
+					ctx->AdvanceTimers( gpGlobals->frametime );	// P15ac: the grenade's phase
 
 					if (ctx->m_flTimeWeaponIdle != 1000)
 					{
@@ -3373,6 +3381,14 @@ void CBasePlayer::TF_CancelPendingSwitch( const char *why, bool redeploy )
 	ALERT( at_aiconsole, "TFSWITCH cancel from=%s to=%s why=%s redeploy=%d side=server p=%d\n", TF_ItemCode( m_pActiveItem ), TF_ItemCode( m_pTfPendingItem ), why, redeploy ? 1 : 0, entindex() );
 	m_pTfPendingItem = NULL;
 	m_flNextAttack = 0.0f;
+	if( CBaseWeaponContext *activeCtx = TF_ContextOf( m_pActiveItem ))
+	{
+		if( activeCtx->SwitchDeferred())
+		{
+			activeCtx->SetSwitchDeferred( false );	// P15ac: a queued switch never started a holster: the grenade in hand plays on, no draw
+			redeploy = false;
+		}
+	}
 	if( redeploy && m_pActiveItem )
 	{
 		ResetAutoaim();
@@ -3430,6 +3446,10 @@ static void TF_DoSwitchRequest( CBasePlayer *pl, CBasePlayerItem *pItem, tf_weap
 	in.pendingId = pl->TF_PendingSwitchId();
 	in.holsterLen = active ? pl->TF_HolsterLengthOf( active ) : 0.0f;
 	in.how = how;
+	{
+		CBaseWeaponContext *activeCtx = TF_ContextOf( active );
+		in.activeBusyLeft = activeCtx ? activeCtx->BusyAnimLeft() : 0.0f;	// P15ac (D16): a busy grenade defers the switch
+	}
 
 	tf_weapon_switch::Request req = tf_weapon_switch::OnRequest( in );
 	if( how == tf_weapon_switch::How::Instant && req == tf_weapon_switch::Request::SwitchNow )
@@ -3455,6 +3475,16 @@ static void TF_DoSwitchRequest( CBasePlayer *pl, CBasePlayerItem *pItem, tf_weap
 		ALERT( at_aiconsole, "TFSWITCH retarget from=%s to=%s side=server p=%d\n", TF_ItemCode( active ), TF_ItemCode( pItem ), pl->entindex() );
 		pl->m_pTfPendingItem = pItem;
 		return;
+	case tf_weapon_switch::Request::Defer:
+	{
+		// P15ac (D16): the weapon in hand is busy (a grenade): the switch is queued, it holsters when the running animation ends
+		CBaseWeaponContext *ctx = TF_ContextOf( active );
+		pl->m_pTfPendingItem = pItem;
+		if( ctx )
+			ctx->SetSwitchDeferred( true );
+		ALERT( at_aiconsole, "TFSWITCH defer from=%s to=%s busy=%.3f state=%s side=server p=%d\n", TF_ItemCode( active ), TF_ItemCode( pItem ), in.activeBusyLeft, "busy", pl->entindex() );
+		return;
+	}
 	case tf_weapon_switch::Request::StartHolster:
 	{
 		CBaseWeaponContext *ctx = TF_ContextOf( active );
@@ -4193,9 +4223,32 @@ void CBasePlayer::ItemPostFrame()
 #endif
 	ImpulseCommands();
 
+	// P15ac (D16): a switch queued behind a busy grenade starts its holster as soon as the grenade animation is over
+	if( m_pTfPendingItem && m_pActiveItem )
+	{
+		CBaseWeaponContext *activeCtx = TF_ContextOf( m_pActiveItem );
+		if( activeCtx && tf_weapon_switch::DeferDue( TF_PendingSwitchId(), activeCtx->SwitchDeferred(), activeCtx->BusyAnimLeft()))
+		{
+			activeCtx->SetSwitchDeferred( false );
+			CBasePlayerItem *target = m_pTfPendingItem;
+			ALERT( at_aiconsole, "TFSWITCH defer-due from=%s to=%s side=server p=%d\n", TF_ItemCode( m_pActiveItem ), TF_ItemCode( target ), entindex() );
+			if( activeCtx->StartHolster())
+			{
+				ALERT( at_aiconsole, "TFSWITCH holster-start from=%s to=%s len=%.4f side=server p=%d\n", TF_ItemCode( m_pActiveItem ), TF_ItemCode( target ), activeCtx->HolsterLength(), entindex() );
+				TF_StartPendingSwitch( target, activeCtx->HolsterLength());
+			}
+			else
+				TF_CompletePendingSwitch();
+		}
+	}
+
 	// P15p: the holster wait is over: the weapon in hand is put away and the one asked for is deployed (before anything else this frame)
-	if( tf_weapon_switch::CompleteDue( TF_PendingSwitchId(), m_flNextAttack ))
-		TF_CompletePendingSwitch();
+	// P15ac: a switch queued behind a busy grenade has no wait running yet (the player timer is 0): it is not complete
+	{
+		CBaseWeaponContext *queuedCtx = TF_ContextOf( m_pActiveItem );
+		if( tf_weapon_switch::CompleteDue( TF_PendingSwitchId(), m_flNextAttack ) && !( queuedCtx && queuedCtx->SwitchDeferred()))
+			TF_CompletePendingSwitch();
+	}
 
 	// P12o: switch_fire_mode (IN_ALT1) is decided before the next-attack gate so a press during deploy / reload is logged and refused, not lost
 	// P15p: ... and not during a holster (the weapon is being put away)
@@ -5022,6 +5075,20 @@ bool CBasePlayer::TF_DropItem( CBasePlayerItem *pWeapon, bool withReserve )
 		return false;
 	}
 
+	// P15ac (D10): the drop command drops the whole stack of a grenade (the box shows one grenade and gives the whole count back); never while the
+	// grenade is busy (the pin is out, pullpin, throw or draw): the throw is the only way to let go of a live grenade
+	if ( tf_grenade::DefFor( iId ) )
+	{
+		CBaseWeaponContext *gctx = TF_ContextOf( pWeapon );
+		if ( gctx && gctx->UsesGrenadeAnims() && static_cast<CGrenadeWeaponContext *>( gctx )->ThrowInProgress() )
+		{
+			ALERT( at_aiconsole, "TFGREN drop refused reason=%s p=%d w=%s\n", gctx->BusyAnimLeft() >= tf_grenade::kArmedBusy ? "pin-out" : "throwing", entindex(), STRING( pWeapon->pev->classname ));
+			return false;
+		}
+		withReserve = true;
+		ALERT( at_aiconsole, "TFGREN drop p=%d w=%s count=%d\n", entindex(), STRING( pWeapon->pev->classname ), pWeapon->pszAmmo1() ? AmmoInventory( GetAmmoIndex( pWeapon->pszAmmo1() )) : 0 );
+	}
+
 	// P15p: no holster on a drop. A holster running toward another weapon ends; the weapon that stays in hand plays its draw again below
 	const bool wasHolstering = m_pTfPendingItem != NULL;
 	CBasePlayerItem *pActiveBeforeDrop = m_pActiveItem;
@@ -5224,6 +5291,44 @@ bool CBasePlayer::TF_GiveWeapon( const tf_weapon_registry::WeaponEntry &entry )
 	{
 		ClientPrint( pev, HUD_PRINTCONSOLE, "give: not now\n" );
 		return false;
+	}
+
+	// P15ac (D9): a grenade is given by its own rule: the same type adds one (up to its max carry, else ignored), another type in its grenade slot
+	// is dropped (the whole stack) first. Single-player and multiplayer run this one code.
+	if ( const tf_grenade::Def *gdef = tf_grenade::DefFor( entry.weaponId ))
+	{
+		CBasePlayerItem *held[ 8 ];
+		const int nHeld = TF_CountItemsInSlot( CBaseWeaponContext::ItemInfoArray[ entry.weaponId ].iSlot, held, 8 );
+		CBasePlayerItem *other = NULL;
+		bool same = false;
+		for ( int i = 0; i < nHeld && i < 8; i++ )
+		{
+			const tf_grenade::Def *od = tf_grenade::DefFor( held[ i ]->iWeaponID());
+			if ( !od || od->grenadeSlot != gdef->grenadeSlot )
+				continue;
+			if ( od->weaponId == gdef->weaponId )
+				same = true;
+			else
+				other = held[ i ];
+		}
+		const int idx = GetAmmoIndex( gdef->ammoName );
+		const int count = ( same && idx >= 0 ) ? AmmoInventory( idx ) : 0;
+		const tf_grenade::GiveKind kind = tf_grenade::DecideGive( same, count, gdef->maxCarry, other != NULL );
+		ALERT( at_aiconsole, "TFGREN give p=%d code=%s held=%d max=%d action=%s\n", entindex(), entry.code, count, gdef->maxCarry, tf_grenade::GiveKindName( kind ));
+		if ( kind == tf_grenade::GiveKind::IgnoreFull )
+		{
+			ClientPrint( pev, HUD_PRINTCONSOLE, UTIL_VarArgs( "give: %s already at max carry (%d)\n", entry.code, gdef->maxCarry ));
+			return false;
+		}
+		if ( kind == tf_grenade::GiveKind::DropOtherThenGive && !TF_DropItem( other, true ))
+		{
+			ClientPrint( pev, HUD_PRINTCONSOLE, "give: cannot drop the grenade of that slot now\n" );
+			return false;
+		}
+		GiveNamedItem( entry.classname );
+		SelectItem( entry.classname, tf_weapon_switch::How::Instant );
+		ClientPrint( pev, HUD_PRINTCONSOLE, UTIL_VarArgs( "give: gave %s\n", entry.code ));
+		return true;
 	}
 
 	const int iSlot = CBaseWeaponContext::ItemInfoArray[ entry.weaponId ].iSlot;
@@ -5763,7 +5868,7 @@ void CHudSprite :: Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE 
 // TF_GiveNewItem - P12e: like GiveNamedItem, but reports whether the player took anything (the weapon, or reserve ammo for a
 // held weapon) and removes the created weapon when the pick-up was refused, so the armoury can keep its count.
 //=========================================================
-bool CBasePlayer::TF_GiveNewItem( const char *classname, bool armouryMode )
+bool CBasePlayer::TF_GiveNewItem( const char *classname, bool armouryMode, int grenadeCount )
 {
 	const bool had = HasNamedPlayerItem( classname ) ? true : false;
 	const tf_weapon_registry::WeaponEntry *entry = tf_weapon_registry::FindByClassname( classname );
@@ -5798,6 +5903,14 @@ bool CBasePlayer::TF_GiveNewItem( const char *classname, bool armouryMode )
 			ctx->SetTriggerMode( armoury );
 			ALERT( at_aiconsole, "TFTRIGGER armoury-default w=%s mode=%s default=%s\n", ctx->WeaponLogName(), tf_trigger::ModeName( ctx->GetTriggerMode() ), tf_trigger::ModeName( own ));
 		}
+	}
+
+	if ( grenadeCount > 0 )
+	{
+		// P15ac: a box of grenades: the new item brings the box's count (the pick-up rule caps it at the max carry)
+		CBasePlayerWeapon *pGren = dynamic_cast<CBasePlayerWeapon *>( pEnt );
+		if ( pGren && pGren->m_pWeaponContext )
+			pGren->m_pWeaponContext->m_iDefaultAmmo = grenadeCount;
 	}
 
 	DispatchTouch( pEnt->edict(), ENT( pev ));
