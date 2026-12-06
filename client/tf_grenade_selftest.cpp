@@ -398,13 +398,13 @@ void TestGrenadeAnimSet( void )
 		"P15af tilt: on the installed v_m-61.mdl pullpin, throw, draw, holster and holster_pulledpin tilt the view (P15r camera bone), idle does not" );
 	Check( Near( tf_shoot_anim::SequenceLength( hdr, set.seq[(int)GrenadeRole::PullPin] ), 1.463, 0.02 ) && Near( tf_shoot_anim::SequenceLength( hdr, set.seq[(int)GrenadeRole::Throw] ), 0.933, 0.02 )
 		&& Near( tf_shoot_anim::SequenceLength( hdr, set.seq[(int)GrenadeRole::Draw] ), 1.0, 0.02 ) && Near( tf_shoot_anim::SequenceLength( hdr, set.seq[(int)GrenadeRole::Holster] ), 0.8, 0.02 )
-		&& Near( tf_shoot_anim::SequenceLength( hdr, set.seq[(int)GrenadeRole::HolsterPulledPin] ), 2.733, 0.02 ),
-		"P15af anims: pullpin 1.463 s, throw 0.933 s, draw 1.0 s, holster 0.8 s, holster_pulledpin 2.733 s" );
+		&& Near( tf_shoot_anim::SequenceLength( hdr, set.seq[(int)GrenadeRole::HolsterPulledPin] ), 1.0, 0.02 ),
+		"P15af anims: pullpin 1.463 s, throw 0.933 s, draw 1.0 s, holster 0.8 s, holster_pulledpin 1.0 s" );
 	const int pp = set.seq[(int)GrenadeRole::HolsterPulledPin];
 	const mstudioseqdesc_t *descs = (const mstudioseqdesc_t *)( (const char *)hdr + hdr->seqindex );
 	const float fps = tf_shoot_anim::SequenceFps( hdr, pp );
-	Check( Near( fps, 30.0, 0.01 ) && descs[pp].numframes > M61_PIN_SEAT_FRAME && Near( (float)M61_PIN_SEAT_FRAME / fps, M61_PIN_SEAT_TIME, 0.01 ) && ( descs[set.seq[(int)GrenadeRole::Idle]].flags & STUDIO_LOOPING ),
-		"P15af anims: holster_pulledpin runs at 30 fps and has the pin-seat frame 40 (1.333 s); the idle is a loop" );
+	Check( Near( fps, 83.0, 0.01 ) && descs[pp].numframes > M61_PIN_SEAT_FRAME && Near( (float)M61_PIN_SEAT_FRAME / fps, M61_PIN_SEAT_TIME, 0.01 ) && ( descs[set.seq[(int)GrenadeRole::Idle]].flags & STUDIO_LOOPING ),
+		"P15af anims: holster_pulledpin runs at 83 fps (1.0 s) and has the pin-seat frame 40 (0.482 s); the idle is a loop" );
 }
 
 // the M61 context driven frame by frame (client prediction code, no server)
@@ -513,11 +513,11 @@ void TestM61Context( void )
 	Check( a.Count() == 2, "P15ac M61: ... and the count is unchanged" );
 	// a fallback holster length with no readable model
 	Check( a.w->HolsterLength() == 0.0f, "P15af M61: with no readable model there is no holster animation, the switch is instant (as the named set); the model's holster is 0.8 s" );
-	Check( Near( a.w->FallbackGrenadeAnimLength( tf_weapon_anim::GrenadeRole::HolsterPulledPin ), 2.733 ) && Near( a.w->FallbackGrenadeAnimLength( tf_weapon_anim::GrenadeRole::Holster ), 0.8 )
-		&& Near( a.w->FallbackPinSeatTime(), 1.333 ) && a.w->PinSeatFrame() == 40 && Near( a.w->PinSeatTime(), 1.333 ),
-		"P15af M61: the fallback lengths are holster 0.8 s, holster_pulledpin 2.733 s and the pin seats at 1.333 s (frame 40 at 30 fps)" );
+	Check( Near( a.w->FallbackGrenadeAnimLength( tf_weapon_anim::GrenadeRole::HolsterPulledPin ), 1.0 ) && Near( a.w->FallbackGrenadeAnimLength( tf_weapon_anim::GrenadeRole::Holster ), 0.8 )
+		&& Near( a.w->FallbackPinSeatTime(), 0.482 ) && a.w->PinSeatFrame() == 40 && Near( a.w->PinSeatTime(), 0.482 ),
+		"P15af M61: the fallback lengths are holster 0.8 s, holster_pulledpin 1.0 s and the pin seats at 0.482 s (frame 40 at 83 fps)" );
 
-	// the pin goes back in: Armed -> holster_pulledpin starts -> PinReturning, the pin seats at 1.333 s, the holster end makes the grenade safe, the count is unchanged (P15af)
+	// the pin goes back in: Armed -> holster_pulledpin starts -> PinReturning, the pin seats at 0.482 s, the holster end makes the grenade safe, the count is unchanged (P15af)
 	// (the player's next-attack timer carries the holster, so ItemPostFrame / Step does not run: the test sets it as the real switch does)
 	GrenSim c( 2 );
 	c.w->Deploy();
@@ -527,13 +527,13 @@ void TestM61Context( void )
 	c.Run( 160, IN_ATTACK );
 	Check( c.St() == tf_grenade::State::Armed, "P15af M61: the pin is out for the switch tests" );
 	c.w->OnGrenadeHolsterStart();
-	c.state.nextAttack = 2.733f;
-	Check( c.St() == tf_grenade::State::PinReturning && c.w->IsPinOut() && c.w->IsPinOutPose() && Near( c.w->PhaseLeft(), 1.333, 0.001 ) && c.w->BusyAnimLeft() == 0.0f
+	c.state.nextAttack = 1.0f;
+	Check( c.St() == tf_grenade::State::PinReturning && c.w->IsPinOut() && c.w->IsPinOutPose() && Near( c.w->PhaseLeft(), 0.482, 0.001 ) && c.w->BusyAnimLeft() == 0.0f
 		&& c.w->GrenadeHolsterRole() == tf_weapon_anim::GrenadeRole::HolsterPulledPin && c.Count() == 2, "P15af M61: a holster with the pin out enters PinReturning (the pin is still out until it seats)" );
-	c.Run( 100, 0 );
-	Check( c.St() == tf_grenade::State::PinReturning && c.w->IsPinOut() && c.w->IsPinOutPose() && c.w->ThrowInProgress(), "P15af M61: 1.0 s into holster_pulledpin the pin is still out (a drop is refused)" );
 	c.Run( 40, 0 );
-	Check( c.St() == tf_grenade::State::PinReturning && !c.w->IsPinOut() && !c.w->IsPinOutPose() && !c.w->ThrowInProgress() && c.Count() == 2, "P15af M61: after 1.4 s the pin is seated: safe, p_ pose idle, drop allowed, count unchanged" );
+	Check( c.St() == tf_grenade::State::PinReturning && c.w->IsPinOut() && c.w->IsPinOutPose() && c.w->ThrowInProgress(), "P15af M61: 0.4 s into holster_pulledpin the pin is still out (a drop is refused)" );
+	c.Run( 10, 0 );
+	Check( c.St() == tf_grenade::State::PinReturning && !c.w->IsPinOut() && !c.w->IsPinOutPose() && !c.w->ThrowInProgress() && c.Count() == 2, "P15af M61: after 0.5 s the pin is seated: safe, p_ pose idle, drop allowed, count unchanged" );
 	WeaponNetExtra pr;
 	c.w->WriteNetExtra( pr );
 	GrenSim c2( 2 );
@@ -550,7 +550,7 @@ void TestM61Context( void )
 	e.Run( 3, IN_ATTACK );
 	e.Run( 160, IN_ATTACK );
 	e.w->OnGrenadeHolsterStart();
-	e.state.nextAttack = 2.733f;
+	e.state.nextAttack = 1.0f;
 	e.Run( 30, 0 );
 	e.w->Deploy();
 	Check( e.St() == tf_grenade::State::Drawing && !e.w->IsPinOut() && e.Count() == 2, "P15af M61: reselecting the grenade during holster_pulledpin redeploys it: draw, pin in, count unchanged" );
