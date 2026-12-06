@@ -51,9 +51,9 @@ static_assert( tf_trigger::IsValidDef( M61_TRIGGER_MODES ), "the default mode is
 #define M61_THROW_TIME		0.933f
 #define M61_DRAW_TIME		1.0f
 #define M61_HOLSTER_TIME	0.8f		// holster (pin in): 17 frames at 20 fps
-#define M61_HOLSTER_PULLEDPIN_TIME 2.733f	// holster_pulledpin: 83 frames at 30 fps
+#define M61_HOLSTER_PULLEDPIN_TIME 1.0f	// holster_pulledpin: 83 frames at 83 fps ([human] 2026-12-06: 1 s)
 #define M61_PIN_SEAT_FRAME	40		// holster_pulledpin: the pin seats here (model event 5004, weapons/pinpull.wav)
-#define M61_PIN_SEAT_TIME	1.333f		// fallback: 40 / 30
+#define M61_PIN_SEAT_TIME	0.482f		// fallback: 40 / 83
 #define M61_BOUNCE_SOUND	"weapons/he_bounce-1.wav"
 #define M61_EXPLODE_SOUND	TF_WEAPON_SOUND( M61_CODE, "explosion" )	// the human's own sound (sound\weapons\m-61\explosion_m-61.wav, 16-bit mono PCM; the import script converts it)
 #define M61_EXPLODE_VOLUME	1.0f		// full volume
