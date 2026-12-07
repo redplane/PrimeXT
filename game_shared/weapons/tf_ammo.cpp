@@ -10,6 +10,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/m61.h"
+#include "weapons/flashbang.h"
 #ifdef TF_DEV_TESTS
 #include "weapons/tf_dev_grenade.h"
 #endif
@@ -44,6 +45,8 @@ const AmmoType kTypes[] = {
 	{ 25, "762x39", "7.62x39mm", 180, "ammo_762x39", 30, TF_AMMO_MODEL( "762x39" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "762x39" ), "" },
 	// P15ac: the carried count of a grenade type. No box / ammo_ entity (the grenade is its own pick-up), the HUD icon is the weapon's ammo sprite
 	{ 26, M61_AMMO, "M61 grenade", M61_MAX_CARRY, nullptr, 0, nullptr, nullptr, TF_AMMO_SPRITE( "m61" ), "HEGrenade", true },
+	// P15ag: the flashbang count (grenade slot 2); the CS ammo name is Flashbang
+	{ 27, FLASHBANG_AMMO, "Flashbang", FLASHBANG_MAX_CARRY, nullptr, 0, nullptr, nullptr, TF_AMMO_SPRITE( "flashbang" ), "Flashbang", true },
 #ifdef TF_DEV_TESTS
 	{ 31, TF_DEVGRENADE1_AMMO, "dev grenade 1", 2, nullptr, 0, nullptr, nullptr, TF_AMMO_SPRITE( "m61" ), "", true },
 	{ 30, TF_DEVGRENADE2_AMMO, "dev grenade 2", 2, nullptr, 0, nullptr, nullptr, TF_AMMO_SPRITE( "m61" ), "", true },

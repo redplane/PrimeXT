@@ -949,7 +949,7 @@ void TestNpcPlayerAnim( void )
 	// every registry row against the literal list (keeps the table in step with the DefaultDeploy extensions of the weapons)
 	struct Row { const char *code, *ext; };
 	static const Row list[] = { { "meter", "ak47" }, { "hk-usp", "onehanded" }, { "colt-python", "onehanded" }, { "glock-17", "onehanded" }, { "m-3", "shotgun" }, { "xm1014", "shotgun" }, { "mp7", "mp5" }, { "p-90", "carbine" },
-		{ "famas-g2", "ak47" }, { "aug-a1", "carbine" }, { "ar-10", "ak47" }, { "awp", "ak47" }, { "dragunov", "ak47" }, { "ak-47", "ak47" }, { "mac10", "onehanded" }, { "c4", "c4" }, { "sg-552", "ak47" }, { "m-61", "grenade" }, { "dev-grenade-1", "grenade" }, { "dev-grenade-2", "grenade" }, { "dev-grenade-3", "grenade" } };	// P15ac (flagged): the grenades hold "grenade"	// P15d: the C4 (Equipment) holds "c4"
+		{ "famas-g2", "ak47" }, { "aug-a1", "carbine" }, { "ar-10", "ak47" }, { "awp", "ak47" }, { "dragunov", "ak47" }, { "ak-47", "ak47" }, { "mac10", "onehanded" }, { "c4", "c4" }, { "sg-552", "ak47" }, { "m-61", "grenade" }, { "flashbang", "grenade" }, { "dev-grenade-1", "grenade" }, { "dev-grenade-2", "grenade" }, { "dev-grenade-3", "grenade" } };	// P15ac (flagged): the grenades hold "grenade"	// P15d: the C4 (Equipment) holds "c4"
 	bool all = true;
 	int seen = 0;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )

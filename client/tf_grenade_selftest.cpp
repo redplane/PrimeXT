@@ -39,6 +39,8 @@ the Free Software Foundation, either version 3 of the License, or
 
 using namespace tf_grenade;
 
+void TF_Flashbang_SelfTest( int *passed, int *failed );	// client/tf_flashbang_selftest.cpp
+
 namespace
 {
 int g_passed, g_failed;
@@ -658,6 +660,7 @@ void GrenadeSelfTest_f( void )
 	TestGrenadeRegistry();
 	TestGrenadeModelsComplete();
 	TestGrenadePose();
+	TF_Flashbang_SelfTest( &g_passed, &g_failed );	// P15ag
 	gEngfuncs.Con_Printf( "tf_grenade_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

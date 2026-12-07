@@ -49,6 +49,7 @@ const ItemMap kItems[] = {
 	{ 4, "weapon_ak47",        "AK-47" },	// P14v: [RGD] weapons.h:85 ARMOURY_AK47 = 4 (a retail CS 1.6 item); appended so At( 0..11 ) keep their indices
 	{ 3, "weapon_mac10",       "MAC-10" },	// P14w: [RGD] weapons.h:84 ARMOURY_MAC10 = 3 (a retail CS 1.6 item); appended so At( 0..12 ) keep their indices
 	{ 5, "weapon_sg552",       "SG 552" },	// P15q: [RGD] weapons.h ARMOURY_SG552 = 5 (a retail CS 1.6 item); appended so At( 0..13 ) keep their indices
+	{ 14, "weapon_flashbang",  "Flashbang" },	// P15ag: [RGD] weapons.h ARMOURY_FLASHBANG = 14 (a retail CS 1.6 item); appended so At( 0..15 ) keep their indices
 	{ 15, "weapon_m61",        "HE Grenade" },	// P15ac: [RGD] weapons.h ARMOURY_HEGRENADE = 15 (a retail CS 1.6 item); appended so At( 0..14 ) keep their indices
 };
 constexpr int kItemCount = (int)( sizeof( kItems ) / sizeof( kItems[0] ));

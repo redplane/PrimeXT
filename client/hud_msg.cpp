@@ -24,6 +24,7 @@
 #include "r_efx.h"
 #include "gl_studio.h"
 #include "postfx_controller.h"
+#include "tf_flash_effect.h"
 
 // CHud message handlers
 DECLARE_HUDMESSAGE( Logo );
@@ -72,6 +73,7 @@ int CHud :: InitHUDMessages( void )
 	HOOK_MESSAGE( StudioDecal );
 	HOOK_MESSAGE( SetupBones );
 	HOOK_MESSAGE( PostFxSettings );
+	gEngfuncs.pfnHookUserMsg( "TFFlash", TF_MsgFlash );	// P15ag
 
 	m_iFOV = 0;
 	
@@ -130,6 +132,8 @@ int CHud :: MsgFunc_ResetHUD( const char *pszName, int iSize, void *pbuf )
 	// reset concussion effect
 	m_iConcussionEffect = 0;
 
+	TF_FlashEffect_Reset();	// P15ag: a respawn clears a running flash
+
 	return 1;
 }
 
@@ -164,6 +168,7 @@ int CHud :: MsgFunc_ViewMode( const char *pszName, int iSize, void *pbuf )
 
 int CHud :: MsgFunc_InitHUD( const char *pszName, int iSize, void *pbuf )
 {
+	TF_FlashEffect_Reset();	// P15ag
 	// prepare all hud data
 	HUDLIST *pList = m_pHudList;
 

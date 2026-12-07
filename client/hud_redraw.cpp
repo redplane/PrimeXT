@@ -14,6 +14,7 @@
 ****/
 
 #include "hud.h"
+#include "tf_flash_effect.h"
 #include "utils.h"
 
 #define MAX_LOGO_FRAMES 56
@@ -51,6 +52,7 @@ extern void TF_MigrateBinds( void );	// hud.cpp (P12o)
 
 int CHud :: Redraw( float flTime, int intermission )
 {
+	TF_FlashEffect_Frame( gEngfuncs.GetClientTime());	// P15ag: the ringing fades with the effect
 	TF_MigrateBinds();	// P12o: once per start, in game (config.cfg has run)
 
 	// P11d (OQ-P9): bind G to drop once per game start, only if no key is bound to drop yet. Done on the first redraw, i.e.
