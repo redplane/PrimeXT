@@ -314,7 +314,7 @@ void TestReloadRateLive( void )
 	struct W { const char *name; const char *ext; float reload; };
 	const W ws[] = { { "USP", "onehanded", HKUSP_RELOAD_TIME }, { "Colt", "onehanded", COLTPYTHON_RELOAD_TIME }, { "AWP", "ak47", AWP_RELOAD_TIME }, { "FAMAS", "ak47", FAMASG2_RELOAD_TIME },
 		{ "AUG", "carbine", AUGA1_RELOAD_TIME }, { "AR-10", "ak47", AR10_RELOAD_TIME }, { "Dragunov", "ak47", DRAGUNOV_RELOAD_TIME }, { "AK-47", "ak47", AK47_RELOAD_TIME }, { "MAC-10", "onehanded", MAC10_RELOAD_TIME }, { "MP7", "mp5", MP7_RELOAD_TIME }, { "P90", "carbine", P90_RELOAD_TIME },
-		{ "M3 (one shell)", "shotgun", M3_START_RELOAD_TIME + M3_INSERT_TIME + M3_AFTER_RELOAD_TIME } };
+		{ "M3 (one shell)", "shotgun", M3_START_RELOAD_ANIM_TIME + M3_INSERT_ANIM_TIME + M3_END_RELOAD_ANIM_TIME } };
 	bool exist = true, timed = true;
 	for( const W &w : ws )
 		for( int crouch = 0; crouch < 2; crouch++ )
@@ -575,7 +575,7 @@ void TestUpperBlendMask( void )
 }
 
 // the two-point sling on the real model
-const char *const kPrimaryCodes[] = { "mp7", "awp", "m3", "famas-g2", "aug-a1", "ar-10", "p90", "dragunov", "ak-47", "mac10", "xm1014" };	// P15u: the AK-47 code is ak-47
+const char *const kPrimaryCodes[] = { "mp7", "awp", "m-3", "famas-g2", "aug-a1", "ar-10", "p90", "dragunov", "ak-47", "mac10", "xm1014" };	// P15u: the AK-47 code is ak-47
 
 int SeqByActivity( const studiohdr_t *hdr, int act )
 {

@@ -20,7 +20,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include <memory>
 
 #define WEAPON_M3			21	// [RGD] weapontype.h:54 (TF reuses the CS id, as the USP 16, the AWP 18 and the Colt 26)
-#define M3_CODE				"m3"
+#define M3_CODE				"m-3"	// P15ai: asset files and folders (the M61 precedent: models/weapons/m-3/{v,p}_m-3.mdl); the class stays weapon_m3
+#define M3_V_MODEL	TF_WEAPON_MODEL( M3_CODE, "v" )	// P15ai: the one source of the v_ model (Precache, Deploy)
 #define M3_P_MODEL	TF_WEAPON_MODEL( M3_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
 #define M3_HOLD_EXT	"shotgun"	// P14w: the third-person hold extension, the one source of this weapon's Deploy and its tf_weapon_registry row
 #define M3_CLASSNAME			weapon_m3
@@ -36,11 +37,6 @@ the Free Software Foundation, either version 3 of the License, or
 #define M3_MIN_PELLET_DAMAGE		1	// [human] OQ-M5
 #define M3_FULL_DAMAGE_DISTANCE		590.0f	// 15 m x 39.37 (OQ-M4)
 #define M3_MIN_DAMAGE_DISTANCE		1969.0f	// 50 m x 39.37 (OQ-M4)
-#define M3_START_RELOAD_TIME		0.55f	// [RGD] wpn_m3.cpp:189 fStartDelay
-#define M3_INSERT_TIME			0.45f	// [RGD] wpn_m3.cpp:189 fDelay
-#define M3_AFTER_RELOAD_TIME		1.0f	// the after_reload animation, 36 frames at 36 fps
-#define M3_IDLE_AFTER_RELOAD		1.5f	// [RGD] wpn_m3.cpp:225
-#define M3_DEPLOY_DELAY			0.75f	// [RGD] weapons.cpp:1509
 #define M3_DRY_DELAY			0.2f	// TF: one dry click per press, as the USP/Colt/AWP
 #define M3_SHELL_DELAY			0.45f	// [RGD] wpn_m3.cpp:184 m_flEjectBrass
 #define M3_PUNCH_MIN			4	// [RGD] wpn_m3.cpp:179, on the ground
@@ -57,24 +53,29 @@ the Free Software Foundation, either version 3 of the License, or
 #define M3_EJECTS_SHELLS		true	// P11h flag; the shell is delayed (client event queues it)
 #define M3_TRIGGER_MODES		tf_trigger::kSemiOnly	// P12i A4: supported Semi, default Semi (a pump shotgun: one shot per click)
 static_assert( tf_trigger::IsValidDef( M3_TRIGGER_MODES ), "P12i A3: the default mode is in the supported mask" );
-#define M3_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 39, 36.0f )	// P12i A6: shoot1-2, used only when the model cannot be read
-
-// Sequence order of the v_ model (the CS M3 set without a holster, [RGD] weapons.h:1336-1345)
-enum m3_e
-{
-	M3_IDLE = 0,
-	M3_SHOOT1,
-	M3_SHOOT2,
-	M3_INSERT,
-	M3_AFTER_RELOAD,
-	M3_START_RELOAD,
-	M3_DRAW
-};
-#define M3_LAST_SHOT_ANIM	-1	// P14i: the v_ model's last-shot sequence, -1 = none (the normal shoot animation plays)
+// P15ai: the 14-animation shotgun set (tf_weapon_anim.h), found by name; never with the named or grenade set
+#define M3_NAMED_ANIMS			false
+#define M3_SHOTGUN_ANIMS		true
+// fallbacks = the human's build_m3 model (frames, fps), used only when the model cannot be read
+#define M3_DRAW_ANIM_TIME		tf_shoot_anim::FrameLength( 26, 36.0f )	// 0.6944, also draw_empty
+#define M3_DRAW_INITIAL_ANIM_TIME	tf_shoot_anim::FrameLength( 36, 36.0f )	// 0.9722
+#define M3_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 21, 36.0f )	// 0.5556, also shoot_empty
+#define M3_HOLSTER_ANIM_TIME		tf_shoot_anim::FrameLength( 16, 30.0f )	// 0.5000, also holster_empty
+#define M3_START_RELOAD_ANIM_TIME	tf_shoot_anim::FrameLength( 17, 34.0f )	// 0.4706
+#define M3_START_RELOAD_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 46, 36.0f )	// 1.2500
+#define M3_INSERT_ANIM_TIME		tf_shoot_anim::FrameLength( 30, 65.0f )	// 0.4462
+#define M3_END_RELOAD_ANIM_TIME		tf_shoot_anim::FrameLength( 27, 36.0f )	// 0.7222
+#define M3_END_RELOAD_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 36, 36.0f )	// 0.9722
+#define M3_LAST_SHOT_ANIM	-1	// P14i: the v_ model's last-shot sequence, -1 = none (shoot_empty is a named role)
 
 namespace m3
 {
-constexpr tf_shotgun_reload::Timing kReloadTiming = { M3_START_RELOAD_TIME, M3_INSERT_TIME, M3_AFTER_RELOAD_TIME, M3_IDLE_AFTER_RELOAD };
+// P15ai Q-S1: a pull during start_reload / start_reload_empty is remembered and the start animation finishes (the XM1014 keeps the cut)
+constexpr tf_shotgun_reload::Rules kReloadRules = { true };
+// iuser3: bit 0 = the interrupt flag, bit 1 = the reload started from an empty tube (latched)
+constexpr int PackNetExtra( int interrupt, int fromEmpty ) { return ( interrupt ? 1 : 0 ) | ( fromEmpty ? 2 : 0 ); }
+constexpr int InterruptOf( int extra ) { return extra & 1; }
+constexpr int FromEmptyOf( int extra ) { return ( extra >> 1 ) & 1; }
 }
 
 class CM3WeaponContext : public CBaseWeaponContext
@@ -93,18 +94,23 @@ public:
 	void Reload() override;
 	void WeaponIdle() override;
 	void ItemPostFrameBegin() override;
-	float FallbackShootAnimLength( int iAnim ) const override;
+	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;
+	float FallbackShotgunAnimLength( tf_weapon_anim::ShotgunRole r ) const override;
+	void OnHolsterStart() override;
 	const char *EmptySound() const override;
 	float WeightKg() const override { return M3_WEIGHT_KG; }	// P14c: the speed penalty comes from the weight
-	void WriteNetExtra( WeaponNetExtra &out ) const override { out.iuser3 = m_fReloadInterrupt; }	// P12d flag, P12q hook
-	void ReadNetExtra( const WeaponNetExtra &in ) override { m_fReloadInterrupt = in.iuser3; }
+	void WriteNetExtra( WeaponNetExtra &out ) const override { out.iuser3 = m3::PackNetExtra( m_fReloadInterrupt, m_fReloadFromEmpty ); }	// P12d flag, P12q hook, P15ai latch
+	void ReadNetExtra( const WeaponNetExtra &in ) override { m_fReloadInterrupt = m3::InterruptOf( in.iuser3 ); m_fReloadFromEmpty = m3::FromEmptyOf( in.iuser3 ); }
+	tf_shotgun_reload::Timing ReloadTiming();	// P15ai: the stage lengths from the model and the latched flag
 
-	int m_fReloadInterrupt;				// 1 = Fire was pressed or held during the current insert (networked in weapon_data_t.iuser3)
+	int m_fReloadInterrupt;				// 1 = Fire was pressed or held during the current insert (networked in weapon_data_t.iuser3 bit 0)
+	int m_fReloadFromEmpty;				// 1 = the tube was empty when this reload started (iuser3 bit 1); picks start_reload[_empty] and end_reload[_empty]
 	uint16_t m_usFireM3;
 
 private:
 	void ApplyReload( const tf_shotgun_reload::Out &out, int fromPhase, bool interrupted );
 	void ReloadLog( int from, int to, bool interrupted ) const;
+	void EndReload( const char *reason );			// phase Idle, flags 0, log (Holster, OnHolsterStart)
 };
 
 template<>

@@ -1368,7 +1368,7 @@ static void TestBackWeapon( void )
 // P13g: the planned duration of the shell-by-shell reload
 static void TestShotgunPlan( void )
 {
-	const tf_shotgun_reload::Timing t = { M3_START_RELOAD_TIME, M3_INSERT_TIME, M3_AFTER_RELOAD_TIME, 1.5f };
+	const tf_shotgun_reload::Timing t = { 0.55f, 0.45f, 1.0f, 1.5f };	// P15ai: the old M3 values (the constants are gone: the M3 reads the model)
 	bool ok = true;
 	for( int clip = 0; clip <= 7; clip++ )
 		for( int reserve = 1; reserve <= 10; reserve++ )
@@ -1707,7 +1707,7 @@ static void TestWeightPenalty( void )
 
 	struct Row { const char *code; float kg; float penalty; float speed; } rows[] = {
 		{ "hk-usp", 0.9f, 3.371f, 144.13f }, { "colt-python", 1.2f, 4.495f, 143.00f }, { "mp7", 2.1f, 7.867f, 139.63f }, { "p90", 3.0f, 11.238f, 136.26f },
-		{ "m3", 3.6f, 13.486f, 134.01f }, { "famas-g2", 3.8f, 14.235f, 133.27f }, { "aug-a1", 4.0f, 14.984f, 132.52f }, { "ar-10", 4.5f, 16.857f, 130.64f },
+		{ "m-3", 3.6f, 13.486f, 134.01f }, { "famas-g2", 3.8f, 14.235f, 133.27f }, { "aug-a1", 4.0f, 14.984f, 132.52f }, { "ar-10", 4.5f, 16.857f, 130.64f },
 		{ "dragunov", 4.7f, 17.606f, 129.89f }, { "awp", 7.0f, 26.222f, 121.28f } };
 	for( const Row &r : rows )
 	{
@@ -1816,17 +1816,21 @@ static void TestM3Data( void )
 	Check( u && c && w && u->falloff == tf_ballistics::Falloff::CsPower && c->falloff == tf_ballistics::Falloff::CsPower && w->falloff == tf_ballistics::Falloff::CsPower,
 		"the USP, Colt and AWP rows keep the CsPower falloff" );
 
-	Check( tf_weapon_registry::FindByCode( "m3" ) && tf_weapon_registry::FindByCode( "M3" ) == tf_weapon_registry::FindByCode( "m3" )
-		&& tf_weapon_registry::Resolve( "weapon_m3" ) == tf_weapon_registry::FindByCode( "m3" ) && tf_weapon_registry::FindByCode( "m3" )->weaponId == WEAPON_M3,
-		"registry: m3 / M3 / weapon_m3 -> the M3 row (id 21)" );
-	Check( !strcmp( TF_WEAPON_MODEL( "m3", "v" ), "models/weapons/m3/v_m3.mdl" ) && !strcmp( TF_WEAPON_FIRE_SOUND( "m3" ), "weapons/m3/m3.wav" )
-		&& !strcmp( TF_WEAPON_SOUND( "m3", "dryfire" ), "weapons/m3/dryfire_m3.wav" ) && !strcmp( TF_AMMO_MODEL( "12gauge" ), "models/ammo/12gauge/w_12gauge.mdl" )
+	Check( tf_weapon_registry::FindByCode( "m-3" ) && tf_weapon_registry::FindByCode( "M-3" ) == tf_weapon_registry::FindByCode( "m-3" )
+		&& tf_weapon_registry::Resolve( "weapon_m3" ) == tf_weapon_registry::FindByCode( "m-3" ) && tf_weapon_registry::FindByCode( "m-3" )->weaponId == WEAPON_M3,
+		"registry: m-3 / M-3 / weapon_m3 -> the M3 row (id 21)" );
+	Check( !strcmp( M3_V_MODEL, "models/weapons/m-3/v_m-3.mdl" ) && !strcmp( TF_WEAPON_FIRE_SOUND( M3_CODE ), "weapons/m-3/m-3.wav" )
+		&& !strcmp( TF_WEAPON_SOUND( M3_CODE, "dryfire" ), "weapons/m-3/dryfire_m-3.wav" ) && !strcmp( TF_AMMO_MODEL( "12gauge" ), "models/ammo/12gauge/w_12gauge.mdl" )
 		&& !strcmp( TF_AMMO_SHELL( "12gauge" ), "models/ammo/12gauge/shell_12gauge.mdl" ) && !strcmp( TF_AMMO_SPRITE( "12gauge" ), "ammo/12gauge/hud_12gauge" ),
 		"M3 and 12gauge asset path macros expand as the convention" );
-	Check( sizeof( "models/ammo/12gauge/w_12gaugeT.mdl" ) <= 64 && sizeof( TF_WEAPON_MODEL( "m3", "v" )) <= 64 && sizeof( "sound/weapons/m3_insertshell.wav" ) <= 64,
+	Check( sizeof( "models/ammo/12gauge/w_12gaugeT.mdl" ) <= 64 && sizeof( M3_V_MODEL ) <= 64 && sizeof( M3_P_MODEL ) <= 64 && sizeof( "sound/weapons/m3_insertshell.wav" ) <= 64,
 		"every M3 / 12gauge path is shorter than MAX_QPATH" );
 	Check( M3_MAX_CLIP == 8 && M3_PELLETS == 6 && Near( M3_CYCLE_TIME, 0.875f ) && !M3_CHAMBER && M3_EJECTS_SHELLS && Near( M3_SHELL_DELAY, 0.45f ), "M3 constants: 8, 6 pellets, 0.875 s, no chamber, ejects, shell delay 0.45" );
-	Check( M3_IDLE == 0 && M3_SHOOT1 == 1 && M3_SHOOT2 == 2 && M3_INSERT == 3 && M3_AFTER_RELOAD == 4 && M3_START_RELOAD == 5 && M3_DRAW == 6, "m3_e matches the model's sequence order" );
+	Check( !strcmp( M3_CODE, "m-3" ) && tf_weapon_registry::FindByCode( "m3" ) == nullptr && tf_weapon_registry::FindByCode( "m-3" )->shotgunAnims && !tf_weapon_registry::FindByCode( "m-3" )->namedAnims
+		&& !tf_weapon_registry::FindByCode( "m-3" )->grenadeAnims && M3_SHOTGUN_ANIMS && !M3_NAMED_ANIMS, "P15ai M3: the code is m-3 (m3 is no code), the row runs on the shotgun set only" );
+	Check( Near( M3_DRAW_ANIM_TIME, 0.6944f, 1e-3f ) && Near( M3_DRAW_INITIAL_ANIM_TIME, 0.9722f, 1e-3f ) && Near( M3_SHOOT_ANIM_TIME, 0.5556f, 1e-3f ) && Near( M3_HOLSTER_ANIM_TIME, 0.5f, 1e-3f )
+		&& Near( M3_START_RELOAD_ANIM_TIME, 0.4706f, 1e-3f ) && Near( M3_START_RELOAD_EMPTY_ANIM_TIME, 1.25f, 1e-3f ) && Near( M3_INSERT_ANIM_TIME, 0.4462f, 1e-3f )
+		&& Near( M3_END_RELOAD_ANIM_TIME, 0.7222f, 1e-3f ) && Near( M3_END_RELOAD_EMPTY_ANIM_TIME, 0.9722f, 1e-3f ), "P15ai M3 fallback constants equal the human's model lengths" );
 	Check( Near( tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( M3_WEIGHT_KG )), 134.014f, 0.01f ), "speed: M3 3.6 kg -> penalty 13.49 -> 134.0 (25 % faster speeds; 204.4 at the base 225)" );
 
 	using namespace tf_carry;
@@ -2244,11 +2248,46 @@ static tf_shotgun_reload::In MakeIn( int phase, bool interrupt, bool held, bool 
 	return in;
 }
 
+// P15ai: the M3 rules (startRunsToEnd) against the default rules (the XM1014 keeps today's cut)
+static void TestShotgunStepRules( void )
+{
+	using namespace tf_shotgun_reload;
+	const Timing t = { 0.5f, 0.4f, 0.7f, 0.0f };
+	const Rules m3r = { true };
+	const Rules def;
+	// Start + a pull, not done: the M3 keeps playing and remembers the pull; the default goes straight to the end animation
+	Out o = Step( MakeIn( kStart, false, true, false, 0, 10 ), t, m3r );
+	Check( o.phase == kStart && o.interrupt && !o.addShell && o.anim == Anim::None && !o.setsAttackTime && !o.holdLatch, "TestShotgunStepRules: Start + pull, not done -> stays Start, interrupt remembered, no animation" );
+	o = Step( MakeIn( kStart, true, false, false, 0, 10 ), t, m3r );
+	Check( o.phase == kStart && o.interrupt && o.anim == Anim::None, "TestShotgunStepRules: a remembered pull keeps the interrupt through Start" );
+	// Start done + interrupt: the end animation, no shell; the latch follows the held trigger
+	o = Step( MakeIn( kStart, true, false, true, 0, 10 ), t, m3r );
+	Check( o.phase == kAfter && !o.addShell && o.anim == Anim::After && Near( o.delay, 0.7f ) && o.setsAttackTime && !o.holdLatch && !o.interrupt, "TestShotgunStepRules: Start done + interrupt -> After, no shell" );
+	o = Step( MakeIn( kStart, false, true, true, 0, 10 ), t, m3r );
+	Check( o.phase == kAfter && !o.addShell && o.anim == Anim::After && o.holdLatch, "TestShotgunStepRules: Start done + trigger held -> After, latched" );
+	// Start done, no pull: the first insert
+	o = Step( MakeIn( kStart, false, false, true, 0, 10 ), t, m3r );
+	Check( o.phase == kInsert && o.anim == Anim::Insert && Near( o.delay, 0.4f ) && !o.addShell, "TestShotgunStepRules: Start done, no pull -> Insert" );
+	// the default rules: today's cut
+	o = Step( MakeIn( kStart, false, true, false, 0, 10 ), t, def );
+	Check( o.phase == kAfter && o.anim == Anim::After && o.holdLatch && !o.addShell, "TestShotgunStepRules: default rules, Start + pull -> After at once (the XM1014)" );
+	Check( SameOut( Step( MakeIn( kStart, false, true, false, 0, 10 ), t ), o.phase, o.interrupt, o.addShell, o.anim, o.delay, o.setsAttackTime, o.holdLatch ), "TestShotgunStepRules: no rules argument = the default rules" );
+	// Insert and After are the same under both rules
+	bool same = true;
+	for( int phase = kInsert; phase <= kAfter; phase++ )
+		for( int i = 0; i < 16; i++ )
+		{
+			const In in = MakeIn( phase, ( i & 1 ) != 0, ( i & 2 ) != 0, ( i & 4 ) != 0, ( i & 8 ) ? 7 : 2, 5 );
+			const Out a = Step( in, t, m3r ), b = Step( in, t, def );
+			same = same && SameOut( a, b.phase, b.interrupt, b.addShell, b.anim, b.delay, b.setsAttackTime, b.holdLatch );
+		}
+	Check( same, "TestShotgunStepRules: Insert and After give the same outputs under both rules (an insert finishes and counts, After ignores pulls)" );
+}
+
 static void TestShotgunReload( void )
 {
 	using namespace tf_shotgun_reload;
-	const Timing &t = m3::kReloadTiming;
-	Check( Near( t.start, 0.55f ) && Near( t.insert, 0.45f ) && Near( t.after, 1.0f ) && Near( t.idleAfter, 1.5f ), "M3 reload timing 0.55 / 0.45 / 1.0 / 1.5" );
+	const Timing t = { 0.55f, 0.45f, 1.0f, 1.5f };	// P15ai: the old M3 values; the M3 now takes its timing from the model (TestM3NamedSim)
 	Check( CanStart( 0, 8, 40 ) && CanStart( 7, 8, 1 ) && !CanStart( 8, 8, 40 ) && !CanStart( 3, 8, 0 ) && !CanStart( -1, 8, 5 ) && !CanStart( 3, 0, 5 ), "CanStart: (0,8,40) T (7,8,1) T (8,8,40) F (3,8,0) F (-1,8,5) F (3,0,5) F" );
 	Check( SameOut( Begin( t ), kStart, false, false, Anim::Start, 0.55f, true, false ), "Begin: phase Start, anim Start, 0.55, sets the attack time" );
 
@@ -2415,7 +2454,7 @@ static void TestWeaponClasses( void )
 	Check( rule, "P12q classes: a weapon hides its crosshair unscoped exactly when it is a sniper rifle (every registry row)" );
 	Check( sniperRows, "P12q classes: every sniper rifle has a scope row" );
 	Check( R::FindByCode( "hk-usp" )->weaponClass == WeaponClass::Pistol && R::FindByCode( "colt-python" )->weaponClass == WeaponClass::Pistol
-		&& R::FindByCode( "m3" )->weaponClass == WeaponClass::Shotgun && R::FindByCode( "famas-g2" )->weaponClass == WeaponClass::Rifle
+		&& R::FindByCode( "m-3" )->weaponClass == WeaponClass::Shotgun && R::FindByCode( "famas-g2" )->weaponClass == WeaponClass::Rifle
 		&& R::FindByCode( "awp" )->weaponClass == WeaponClass::SniperRifle && R::FindByCode( "mp7" )->weaponClass == WeaponClass::SubmachineGun, "P12q classes: USP and Colt pistol, M3 shotgun, FAMAS rifle, AWP sniper rifle, MP7 submachine gun" );	// P13b (approved, D 8.1 row 5)
 	Check( HidesHipCrosshair( WeaponClass::SniperRifle ) && !HidesHipCrosshair( WeaponClass::MarksmanRifle ) && !HidesHipCrosshair( WeaponClass::Rifle )
 		&& !HidesHipCrosshair( WeaponClass::Pistol ) && !HidesHipCrosshair( WeaponClass::Shotgun ) && !HidesHipCrosshair( WeaponClass::SubmachineGun ), "P12q classes: only SniperRifle hides the crosshair (a marksman rifle and a submachine gun do not)" );
@@ -3645,6 +3684,7 @@ static void WeaponsSelfTest_f( void )
 	TestWeaponIdWidth();	// P15d
 	TestPelletSeeds();
 	TestShotgunReload();
+	TestShotgunStepRules();
 	TestArmoury();
 	TestFamasG2();
 	TestAugA1();

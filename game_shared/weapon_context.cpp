@@ -1057,7 +1057,45 @@ void CBaseWeaponContext::ResetAccuracy( const char *reason, bool notify )
 bool CBaseWeaponContext::UsesNamedAnims() const
 {
 	const tf_weapon_registry::WeaponEntry *row = tf_weapon_registry::FindById( m_iId );
-	return row && row->namedAnims;
+	return row && ( row->namedAnims || row->shotgunAnims );
+}
+
+bool CBaseWeaponContext::UsesShotgunAnims() const
+{
+	const tf_weapon_registry::WeaponEntry *row = tf_weapon_registry::FindById( m_iId );
+	return row && row->shotgunAnims;
+}
+
+const tf_weapon_anim::ShotgunAnimSet &CBaseWeaponContext::ShotgunAnims()
+{
+	const studiohdr_t *hdr = m_pLayer->GetViewModelHeader();
+	if( !m_shotgunSetValid || hdr != m_shotgunSetHdr )
+	{
+		m_shotgunSet = tf_weapon_anim::ResolveShotgun( hdr );
+		m_shotgunSetHdr = hdr;
+		m_shotgunSetValid = true;
+		char missing[160], line[220];
+		tf_weapon_anim::ShotgunMissingLabels( tf_weapon_anim::ShotgunMissingMask( m_shotgunSet ), missing, sizeof( missing ));
+		sprintf_s( line, sizeof( line ), "TFWANIM shotgunset w=%s model=%s missing=%s", WeaponLogName(), hdr ? "read" : "unknown", hdr ? missing : "all" );
+		NamedLog( line );
+	}
+	return m_shotgunSet;
+}
+
+int CBaseWeaponContext::ShotgunAnim( tf_weapon_anim::ShotgunRole r )
+{
+	return tf_weapon_anim::PickShotgun( ShotgunAnims(), r );
+}
+
+float CBaseWeaponContext::ShotgunAnimLength( tf_weapon_anim::ShotgunRole r, int *seqOut, bool *fromModel )
+{
+	const int seq = ShotgunAnim( r );
+	if( seqOut )
+		*seqOut = seq;
+	const float len = seq >= 0 ? m_pLayer->GetViewModelSequenceLength( seq ) : -1.0f;
+	if( fromModel )
+		*fromModel = len >= 0.0f;
+	return len >= 0.0f ? len : FallbackShotgunAnimLength( r );
 }
 
 bool CBaseWeaponContext::IsAnimEmpty() const
@@ -1086,7 +1124,10 @@ const tf_weapon_anim::AnimSet &CBaseWeaponContext::NamedAnims()
 		m_animSetHdr = hdr;
 		m_animSetValid = true;
 		char missing[160], line[220];
-		tf_weapon_anim::MissingLabels( tf_weapon_anim::MissingMask( m_animSet ), missing, sizeof( missing ));
+		uint32_t mask = tf_weapon_anim::MissingMask( m_animSet );
+		if( UsesShotgunAnims() )
+			mask &= ~tf_weapon_anim::kGunReloadMask;	// P15ai: a shotgun set has no reload / reload_empty (see the shotgunset line)
+		tf_weapon_anim::MissingLabels( mask, missing, sizeof( missing ));
 		sprintf_s( line, sizeof( line ), "TFWANIM set w=%s model=%s missing=%s", WeaponLogName(), hdr ? "read" : "unknown", hdr ? missing : "all" );
 		NamedLog( line );
 	}
@@ -1231,6 +1272,7 @@ bool CBaseWeaponContext::StartHolster()
 	EndBurst( "holster" );
 	CancelQueuedReload( "holster" );
 	m_flShootAnimEnd = -0.001f;
+	OnHolsterStart();				// P15ai: the weapon ends its own reload state (the shell-by-shell reload)
 	if( m_fInReload )
 	{
 		m_fInReload = FALSE;			// a reload in progress is cancelled when the holster starts (as an instant switch does)

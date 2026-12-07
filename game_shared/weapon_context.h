@@ -175,7 +175,14 @@ public:
 	// Tactical Force P15p: the named 11-animation set (tf_weapon_anim.h). A weapon whose registry row has namedAnims finds its view-model
 	// animations by name and plays the _empty variants; every other weapon keeps its index lists and its instant switch-away.
 	int m_fDrawnBefore = 0;				// the weapon was drawn since a player got it (saved; weapon_data_t.m_iWeaponState bit 6; cleared by CBasePlayerWeapon::AddToPlayer)
-	bool UsesNamedAnims() const;			// the registry row of m_iId has namedAnims
+	bool UsesNamedAnims() const;			// the registry row of m_iId has namedAnims, or shotgunAnims (the shotgun set shares the 9 gun roles)
+	// P15ai: the 14-animation shotgun set: the gun set without reload / reload_empty + start_reload[_empty], insert, end_reload[_empty]
+	bool UsesShotgunAnims() const;			// the registry row of m_iId has shotgunAnims
+	const tf_weapon_anim::ShotgunAnimSet &ShotgunAnims();	// resolved from the current view model, cached by its header
+	int ShotgunAnim( tf_weapon_anim::ShotgunRole r );	// PickShotgun on ShotgunAnims()
+	float ShotgunAnimLength( tf_weapon_anim::ShotgunRole r, int *seqOut = nullptr, bool *fromModel = nullptr );	// the model length, else FallbackShotgunAnimLength( r )
+	virtual float FallbackShotgunAnimLength( tf_weapon_anim::ShotgunRole r ) const { return 0.0f; }
+	virtual void OnHolsterStart() {}		// StartHolster (gun path) is about to send holster / holster_empty
 	// P15ac, P15af: the 6-animation grenade set (idle, pullpin, throw, draw, holster, holster_pulledpin), found by name
 	bool UsesGrenadeAnims() const;			// the registry row of m_iId has grenadeAnims
 	const tf_weapon_anim::GrenadeAnimSet &GrenadeAnims();	// resolved from the current view model, cached by its header
@@ -273,6 +280,9 @@ private:
 	tf_weapon_anim::GrenadeAnimSet m_grenadeSet;	// P15ac: cache of GrenadeAnims()
 	const studiohdr_t *m_grenadeSetHdr = nullptr;
 	bool m_grenadeSetValid = false;
+	tf_weapon_anim::ShotgunAnimSet m_shotgunSet;	// P15ai: cache of ShotgunAnims()
+	const studiohdr_t *m_shotgunSetHdr = nullptr;
+	bool m_shotgunSetValid = false;
 	tf_weapon_anim::AnimSet m_animSet;		// P15p: cache of NamedAnims()
 	const studiohdr_t *m_animSetHdr = nullptr;	// the header m_animSet was resolved from
 	bool m_animSetValid = false;
