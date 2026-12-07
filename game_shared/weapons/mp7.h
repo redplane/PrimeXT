@@ -31,33 +31,28 @@ the Free Software Foundation, either version 3 of the License, or
 #define MP7_AMMO		"46x30"	// a tf_ammo name; the carry limit comes from the ammo table
 #define MP7_WEIGHT		25	// [RGD] weapontype.h MP5NAVY_WEIGHT
 #define MP7_CYCLE_TIME		0.075f	// [RGD] wpn_mp5navy.cpp:72,76 (Full-Auto; [human] OQ-M4 the same for Semi)
-#define MP7_RELOAD_TIME		2.63f	// [RGD] weapons.h:598 (the model's reload sequence is 2.314 s: the weapon idles for the rest, D10)
-#define MP7_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp:1509 (CS DefaultDeploy)
+#define MP7_RELOAD_TIME		2.63f	// [RGD] weapons.h:598; P15ah: the NPC and third-person reload only, the named set reads reload / reload_empty from the model
 #define MP7_DRY_DELAY		0.2f	// CS dry-fire delay, as the FAMAS and the AR-10 ([RGD] wpn_famas.cpp:137)
 #define MP7_DAMAGE		26.0f	// [RGD] weapons.h:596 MP5N_DAMAGE (the bullet table row is BULLET_PLAYER_46X30_MP7)
 #define MP7_RANGE_MODIFIER	0.84f	// [RGD] weapons.h:597 MP5N_RANGE_MODIFER
 #define MP7_DISTANCE		8192.0f	// [RGD] wpn_mp5navy.cpp:123
-#define MP7_IDLE_AFTER_SHOT	2.0f	// [RGD] wpn_mp5navy.cpp:145
-#define MP7_IDLE_TIME		20.0f	// as the other rifles
 #define MP7_WEIGHT_KG	2.1f	// P14c: loaded weight, HK MP7A1 1.9 kg + 40 rounds (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define MP7_CHAMBER		true	// [human] OQ-M5: a reload with a round loaded gives 30 + 1, from empty 30 (P11f flag)
 #define MP7_EJECTS_SHELLS	true
 #define MP7_TRACER		false	// [human] OQ-M6: suppressed, no tracer and no muzzle light (the model parks its attachment 0 200 units away)
 #define MP7_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// [human] OQ-M4: born in Full-Auto
 static_assert( tf_trigger::IsValidDef( MP7_TRIGGER_MODES ), "P13b: the MP7 mode table is valid" );
-#define MP7_SHOOT_ANIM_TIME	tf_shoot_anim::FrameLength( 21, 30.0f )	// shoot1-3: 21 frames at 30 fps = 0.667 s; used only when the model cannot be read
+// P15ah: used only when the model cannot be read (the named set reads every length from the human's v_ model)
+#define MP7_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 21, 30.0f )	// shoot, shoot_empty: 0.667 s
+#define MP7_DRAW_ANIM_TIME		tf_shoot_anim::FrameLength( 31, 30.0f )	// draw, draw_empty: 1.0 s
+#define MP7_DRAW_INITIAL_ANIM_TIME	tf_shoot_anim::FrameLength( 68, 30.0f )	// draw_initial (with the charging handle pull): 2.233 s
+#define MP7_RELOAD_ANIM_TIME		tf_shoot_anim::FrameLength( 66, 35.0f )	// reload: 1.857 s
+#define MP7_RELOAD_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 82, 35.0f )	// reload_empty (with the charging handle pull): 2.314 s
 
-// Sequence order of the v_ model (= [RGD] weapons.h:607-612 mp5n_e: idle, reload, draw, shoot1-3)
-enum mp7_e
-{
-	MP7_IDLE = 0,
-	MP7_RELOAD,
-	MP7_DRAW,
-	MP7_SHOOT1,
-	MP7_SHOOT2,
-	MP7_SHOOT3
-};
-#define MP7_LAST_SHOT_ANIM	-1	// P14i: the v_ model's last-shot sequence, -1 = none (the normal shoot animation plays)
+// P15ah: the named 11-animation set (tf_weapon_anim.h), found by name in the human's v_ model: idle, idle_empty, draw, draw_initial, draw_empty, shoot, shoot_empty,
+// reload, reload_empty, holster, holster_empty. The model plays weapons/mp5_clipout, mp5_clipin and mp5_slideback from baked paths (installed by the MP7 block).
+#define MP7_NAMED_ANIMS		true
+#define MP7_LAST_SHOT_ANIM	-1	// P14i: the named set owns the last shot (shoot_empty)
 
 namespace mp7
 {
@@ -84,7 +79,7 @@ public:
 	void SecondaryAttack() override {}	// none: the mode is switched with switch_fire_mode (T)
 	void Reload() override;
 	void WeaponIdle() override;
-	float FallbackShootAnimLength( int iAnim ) const override;
+	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// P15ah: used when the model cannot be read
 	const char *EmptySound() const override;
 	float WeightKg() const override { return MP7_WEIGHT_KG; }	// P14c: the speed penalty comes from the weight
 	void WriteNetExtra( WeaponNetExtra &out ) const override { out.iuser3 = m_iKickDirection; }
