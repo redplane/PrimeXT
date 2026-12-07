@@ -1127,24 +1127,26 @@ static void TestMP7( void )
 static void TestP90( void )
 {
 	Check( WEAPON_P90 == 23 && P90_MAX_CLIP == 50 && P90_DEFAULT_GIVE == 50 && P90_DEFAULT_CARRY == 100 && P90_WEIGHT == 26, "P90 constants: id 23, clip 50, give 50, carry 100, weight 26" );
-	Check( Near( P90_CYCLE_TIME, 0.066f ) && Near( P90_RELOAD_TIME, 3.4f ) && Near( P90_DEPLOY_DELAY, 0.75f ) && Near( P90_DRY_DELAY, 0.2f ) && Near( P90_WEIGHT_KG, 3.0f )
+	Check( Near( P90_CYCLE_TIME, 0.066f ) && Near( P90_RELOAD_TIME, 3.4f ) && Near( P90_DRY_DELAY, 0.2f ) && Near( P90_WEIGHT_KG, 3.0f )
 		&& P90_CHAMBER && P90_EJECTS_SHELLS && P90_TRACER && Near( P90_DISTANCE, 8192.0f ) && Near( P90_DAMAGE, 21.0f ) && Near( P90_RANGE_MODIFIER, 0.885f ),
-		"P90 constants: cycle 0.066, reload 3.4, deploy 0.75, dry 0.2, penalty 5, chamber (50 + 1), ejects shells, tracer, damage 21 / 0.885 / 8192" );
-	Check( P90_IDLE == 0 && P90_RELOAD == 1 && P90_DRAW == 2 && P90_SHOOT1 == 3 && P90_SHOOT2 == 4 && P90_SHOOT3 == 5, "P90 sequence enum: idle 0, reload 1, draw 2, shoot1-3 3-5 (the model order)" );
+		"P90 constants: cycle 0.066, reload 3.4 (NPC / third person), dry 0.2, penalty 5, chamber (50 + 1), ejects shells, tracer, damage 21 / 0.885 / 8192" );
+	Check( P90_NAMED_ANIMS && P90_LAST_SHOT_ANIM == -1 && tf_weapon_registry::FindByCode( P90_CODE ) && tf_weapon_registry::FindByCode( P90_CODE )->namedAnims,
+		"P90: the named 11-animation set (P15aj, no index enum), the registry row says so" );
 	Check( Near( P90_SHOOT_ANIM_TIME, 21.0f / 30.0f ), "P90 fallback shoot animation 0.700 s (22 frames at 30 fps)" );
-	Check( !strcmp( TF_WEAPON_MODEL( P90_CODE, "v" ), "models/weapons/p90/v_p90.mdl" ) && !strcmp( TF_WEAPON_MODEL( P90_CODE, "p" ), "models/weapons/p90/p_p90.mdl" )
-		&& !strcmp( TF_WEAPON_FIRE_SOUND( P90_CODE ), "weapons/p90/p90.wav" )
-		&& !strcmp( TF_WEAPON_SOUND( P90_CODE, "dryfire" ), "weapons/p90/dryfire_p90.wav" ) && !strcmp( TF_AMMO_SHELL( P90_AMMO ), "models/ammo/57mm/shell_57mm.mdl" ),
+	Check( !strcmp( TF_WEAPON_MODEL( P90_CODE, "v" ), "models/weapons/p-90/v_p-90.mdl" ) && !strcmp( TF_WEAPON_MODEL( P90_CODE, "p" ), "models/weapons/p-90/p_p-90.mdl" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( P90_CODE ), "weapons/p-90/p-90.wav" )
+		&& !strcmp( TF_WEAPON_SOUND( P90_CODE, "dryfire" ), "weapons/p-90/dryfire_p-90.wav" ) && !strcmp( TF_AMMO_SHELL( P90_AMMO ), "models/ammo/57mm/shell_57mm.mdl" ),
 		"P90 asset names follow the CLAUDE.md convention" );
 	Check( sizeof( TF_WEAPON_MODEL( P90_CODE, "v" )) < 64 && sizeof( TF_WEAPON_SOUND( P90_CODE, "dryfire" )) < 64 && sizeof( "sprites/" TF_WEAPON_SPRITE( P90_CODE, "select-active" ) ".spr" ) < 64
 		&& sizeof( "sprites/" TF_AMMO_SPRITE( "57mm" ) ".spr" ) < 64, "P90 asset paths are shorter than MAX_QPATH 64" );
 
 	// registry
-	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "p90" );
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "p-90" );
 	Check( e && !strcmp( e->classname, "weapon_p90" ) && e->weaponId == 23 && !strcmp( e->hudName, "P90" ) && e->triggerModes.supported == 3
 		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && e->weaponClass == tf_weapon_registry::WeaponClass::SubmachineGun && tf_trigger::IsValidDef( e->triggerModes ),
-		"registry: p90 -> weapon_p90, id 23, P90, modes 3 (Semi + Full-Auto), default Full-Auto, submachine gun" );
-	Check( tf_weapon_registry::Resolve( "p90" ) == e && tf_weapon_registry::Resolve( "weapon_p90" ) == e && tf_weapon_registry::Resolve( "P90" ) == e, "registry: Resolve p90, weapon_p90 and a case change -> the row" );
+		"registry: p-90 -> weapon_p90, id 23, P90, modes 3 (Semi + Full-Auto), default Full-Auto, submachine gun" );
+	Check( tf_weapon_registry::Resolve( "p-90" ) == e && tf_weapon_registry::Resolve( "weapon_p90" ) == e && tf_weapon_registry::Resolve( "P-90" ) == e && tf_weapon_registry::FindByCode( "p90" ) == nullptr,
+		"registry: Resolve p-90, weapon_p90 and a case change -> the row; P15aj: p90 is no code" );
 	Check( tf_weapon_registry::FindById( 23 ) == e, "registry: FindById 23 -> the P90" );
 	bool unique = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
@@ -1706,7 +1708,7 @@ static void TestWeightPenalty( void )
 	Check( Near( kScopeZoomExtraPenalty, 60.0f * 147.5f / 225.0f, 1e-4f ), "P14c: the zoom extra is 39.33 (60 x 147.5 / 225)" );
 
 	struct Row { const char *code; float kg; float penalty; float speed; } rows[] = {
-		{ "hk-usp", 0.9f, 3.371f, 144.13f }, { "colt-python", 1.2f, 4.495f, 143.00f }, { "mp7", 2.1f, 7.867f, 139.63f }, { "p90", 3.0f, 11.238f, 136.26f },
+		{ "hk-usp", 0.9f, 3.371f, 144.13f }, { "colt-python", 1.2f, 4.495f, 143.00f }, { "mp7", 2.1f, 7.867f, 139.63f }, { "p-90", 3.0f, 11.238f, 136.26f },
 		{ "m-3", 3.6f, 13.486f, 134.01f }, { "famas-g2", 3.8f, 14.235f, 133.27f }, { "aug-a1", 4.0f, 14.984f, 132.52f }, { "ar-10", 4.5f, 16.857f, 130.64f },
 		{ "dragunov", 4.7f, 17.606f, 129.89f }, { "awp", 7.0f, 26.222f, 121.28f } };
 	for( const Row &r : rows )
