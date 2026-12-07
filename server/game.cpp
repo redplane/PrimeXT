@@ -50,6 +50,7 @@
 #include "weapons/tf_weapon_pose.h"
 #include "server_weapon_layer_impl.h"
 #include "weapons/aug_a1.h"
+#include "weapons/m3.h"
 #include "tf_eye_server.h"
 #include "npc/npc_player.h"
 #include "tf_eye_height.h"
@@ -1212,7 +1213,13 @@ static void Cmd_TestWeaponAnim_f( void )
 		const bool c4 = !strcmp( arg, "usp-ak-c4" );
 		const bool ak5 = !strcmp( arg, "usp-ak-5" ), akUsp = !strcmp( arg, "ak-usp" );
 		const bool none = !strcmp( arg, "none" );
-		const bool known = none || ak || c4 || ak5 || akUsp || !strcmp( arg, "usp-only" ) || !strcmp( arg, "usp-empty" ) || !strcmp( arg, "usp-5" );
+		// P15ai: m3-usp (M3 8 + 32 and a USP), m3-usp-empty (0 + 32), m3-usp-5 (5 + 32), m3-noreserve (0 + 0), m3-full (8 + 32); the M3 ends in the hand
+		int m3Clip = -1, m3Reserve = 32;
+		if ( !strcmp( arg, "m3-usp" ) || !strcmp( arg, "m3-full" )) m3Clip = 8;
+		else if ( !strcmp( arg, "m3-usp-empty" )) m3Clip = 0;
+		else if ( !strcmp( arg, "m3-usp-5" )) m3Clip = 5;
+		else if ( !strcmp( arg, "m3-noreserve" )) { m3Clip = 0; m3Reserve = 0; }
+		const bool known = none || m3Clip >= 0 || ak || c4 || ak5 || akUsp || !strcmp( arg, "usp-only" ) || !strcmp( arg, "usp-empty" ) || !strcmp( arg, "usp-5" );
 		if ( !known )
 		{
 			ALERT( at_console, "usage: tf_test_weaponanim <client#> <setup|select|report|press|drop|ground> [arg]\n" );
@@ -1223,6 +1230,13 @@ static void Cmd_TestWeaponAnim_f( void )
 		if ( none )
 		{
 			ALERT( at_console, "TFWANIMTEST %s: setup none, nothing carried\n", rules );
+			return;
+		}
+		if ( m3Clip >= 0 )
+		{
+			TestEmptyGive( pPlayer, "weapon_hkusp", 12, 24 );
+			TestEmptyGive( pPlayer, "weapon_m3", m3Clip, m3Reserve );
+			ALERT( at_console, "TFWANIMTEST %s: setup %s, M3 in hand clip=%d reserve=%d, USP carried\n", rules, arg, m3Clip, m3Reserve );
 			return;
 		}
 		if ( akUsp )
@@ -1332,10 +1346,22 @@ static void Cmd_TestWeaponAnim_f( void )
 					break;
 				}
 		}
-		ALERT( at_console, "TFWANIMTEST %s: hand=%s pending=%d nextAttack=%.3f anim=%d(%s) drawn=%d clip=%d reserve=%d inReload=%d poseBits=%d animEmpty=%d\n", rules,
+		if ( ctx && ctx->UsesShotgunAnims())	// P15ai: the reload stages come from the shotgun set
+		{
+			const tf_weapon_anim::ShotgunAnimSet &sset = ctx->ShotgunAnims();
+			for ( int r = 0; r < tf_weapon_anim::kShotgunRoleCount; r++ )
+				if ( sset.seq[r] == pPlayer->pev->weaponanim )
+				{
+					label = tf_weapon_anim::ShotgunRoleLabel( (tf_weapon_anim::ShotgunRole)r );
+					break;
+				}
+		}
+		const CM3WeaponContext *m3ctx = ctx && ctx->m_iId == WEAPON_M3 ? static_cast<const CM3WeaponContext *>( ctx ) : NULL;
+		ALERT( at_console, "TFWANIMTEST %s: hand=%s pending=%d nextAttack=%.3f anim=%d(%s) drawn=%d clip=%d reserve=%d inReload=%d poseBits=%d animEmpty=%d fromEmpty=%d phase=%d\n", rules,
 			pPlayer->m_pActiveItem ? STRING( pPlayer->m_pActiveItem->pev->classname ) : "(none)", pPlayer->TF_PendingSwitchId(), pPlayer->m_flNextAttack,
 			pPlayer->pev->weaponanim, label, ctx ? ctx->m_fDrawnBefore : -1, ctx ? ctx->m_iClip : -1,
-			ctx && ctx->m_iPrimaryAmmoType >= 0 ? pPlayer->m_rgAmmo[ctx->m_iPrimaryAmmoType] : -1, ctx && ctx->m_fInReload ? 1 : 0, pPlayer->TF_WeaponPoseBits(), ctx && ctx->IsAnimEmpty() ? 1 : 0 );
+			ctx && ctx->m_iPrimaryAmmoType >= 0 ? pPlayer->m_rgAmmo[ctx->m_iPrimaryAmmoType] : -1, ctx && ctx->m_fInReload ? 1 : 0, pPlayer->TF_WeaponPoseBits(), ctx && ctx->IsAnimEmpty() ? 1 : 0,
+			m3ctx ? m3ctx->m_fReloadFromEmpty : -1, ctx ? ctx->m_fInSpecialReload : -1 );
 		return;
 	}
 	ALERT( at_console, "usage: tf_test_weaponanim <client#> <setup|select|report|press|drop|ground> [arg]\n" );

@@ -223,7 +223,7 @@ void TestModeTable( void )
 	Check( rowsOk && tf_weapon_registry::Count() == 21, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (16 rows; P15q: the SG 552 is the sixteenth)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
 	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 5, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (the FAMAS, AUG, MP7, P90, AK-47, MAC-10 and SG 552 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
-		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
+		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m-3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
 
 	// a newly created weapon of each type
 	State state = State();
@@ -596,8 +596,8 @@ void TestShootAnimLength( void )
 
 	// the fallback constants equal the finding values
 	Check( Near( HKUSP_SHOOT_ANIM_TIME, 0.9333, 1e-4 ) && Near( HKUSP_SHOOT_EMPTY_ANIM_TIME, 0.9333, 1e-4 ) && Near( COLTPYTHON_SHOOT_ANIM_TIME, 0.7429, 1e-4 )
-		&& Near( COLTPYTHON_SHOOT_EMPTY_ANIM_TIME, 0.6500, 1e-4 ) && Near( AWP_SHOOT_ANIM_TIME, 1.9143, 1e-4 ) && Near( AWP_SHOOT_EMPTY_ANIM_TIME, 1.9143, 1e-4 ) && Near( M3_SHOOT_ANIM_TIME, 1.0556, 1e-4 ),
-		"fallback constants: USP 0.9333 / 0.9333, Colt 0.7429 / 0.6500, AWP 1.9143 / 1.9143, M3 1.0556" );
+		&& Near( COLTPYTHON_SHOOT_EMPTY_ANIM_TIME, 0.6500, 1e-4 ) && Near( AWP_SHOOT_ANIM_TIME, 1.9143, 1e-4 ) && Near( AWP_SHOOT_EMPTY_ANIM_TIME, 1.9143, 1e-4 ) && Near( M3_SHOOT_ANIM_TIME, 0.5556, 1e-4 ),
+		"fallback constants: USP 0.9333 / 0.9333, Colt 0.7429 / 0.6500, AWP 1.9143 / 1.9143, M3 0.5556" );
 	Check( COLTPYTHON_CYCLE_TIME >= COLTPYTHON_SHOOT_ANIM_TIME, "the Colt's cycle time is not shorter than its shoot animation" );
 
 	// the installed models (dev install): the model length equals the fallback within 1 ms
@@ -608,7 +608,6 @@ void TestShootAnimLength( void )
 		{ COLTPYTHON_CODE, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_SHOOT_EMPTY_ANIM_TIME, "Colt shoot_empty" },
 		{ AWP_CODE, 0, 0, AWP_SHOOT_ANIM_TIME, "AWP shoot", "shoot" },	// P15aa: the human's model on the named set
 		{ AWP_CODE, 0, 0, AWP_SHOOT_EMPTY_ANIM_TIME, "AWP shoot_empty", "shoot_empty" },
-		{ M3_CODE, M3_SHOOT1, M3_SHOOT2, M3_SHOOT_ANIM_TIME, "M3 shoot1-2" },
 		{ FAMASG2_CODE, FAMASG2_SHOOT1, FAMASG2_SHOOT3, FAMASG2_SHOOT_ANIM_TIME, "FAMAS G2 fire1-3" },	// P12o-B
 	};
 	for( auto &row : rows )
@@ -2262,7 +2261,7 @@ void TestLastShotInstalledModels( void )
 			gEngfuncs.Con_Printf( "SKIP installed model: %s last-shot sequence (dev assets missing, run scripts\\import-dev-assets.bat)\n", e.code );
 			continue;
 		}
-		if( e.namedAnims )
+		if( e.namedAnims || e.shotgunAnims )	// P15ai: the shotgun set also names its shoot_empty
 		{
 			gEngfuncs.Con_Printf( "NOTE installed model: %s runs on the named set (P15p), its last shot is checked by TestMigratedModelsComplete\n", e.code );
 			continue;

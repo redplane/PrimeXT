@@ -39,11 +39,13 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
+#include "weapons/m3.h"
 #include "weapons/tf_dev_meter.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <memory>
+#include <vector>
 
 using namespace tf_weapon_anim;
 
@@ -655,6 +657,357 @@ void TestPoseRenderRules( void )
 	Check( BackSequence( n.hdr, PackPoseBits( true, true )) == 0, "P15p pose render: a back weapon whose model has no idle_empty shows 0" );
 }
 
+// ---- P15ai: the shotgun reload roles and the M3 on the 14-animation shotgun set
+const char *const kShotgun14[] = { "idle", "idle_empty", "draw", "draw_initial", "draw_empty", "shoot", "shoot_empty", "start_reload", "start_reload_empty",
+	"insert", "end_reload", "end_reload_empty", "holster", "holster_empty" };
+
+void TestShotgunRoles( void )
+{
+	const char *const want[] = { "start_reload", "start_reload_empty", "insert", "end_reload", "end_reload_empty" };
+	bool labels = true;
+	for( int i = 0; i < kShotgunRoleCount; i++ )
+		labels = labels && !strcmp( ShotgunRoleLabel( (ShotgunRole)i ), want[i] );
+	Check( labels && kShotgunRoleCount == 5 && kShotgunSetSize == 14 && !strcmp( ShotgunRoleLabel( ShotgunRole::Count ), "" ),
+		"P15ai shotgun roles: the 5 labels are exact and in order, the set has 14 names, out of range is empty" );
+	Check( ShotgunFallback( ShotgunRole::StartReloadEmpty ) == ShotgunRole::StartReload && ShotgunFallback( ShotgunRole::EndReloadEmpty ) == ShotgunRole::EndReload
+		&& ShotgunFallback( ShotgunRole::StartReload ) == ShotgunRole::StartReload && ShotgunFallback( ShotgunRole::Insert ) == ShotgunRole::Insert
+		&& ShotgunFallback( ShotgunRole::EndReload ) == ShotgunRole::EndReload, "P15ai shotgun fallbacks: both _empty roles fall back, the 3 base roles return themselves" );
+	Check( StartReloadRole( true ) == ShotgunRole::StartReloadEmpty && StartReloadRole( false ) == ShotgunRole::StartReload
+		&& EndReloadRole( true ) == ShotgunRole::EndReloadEmpty && EndReloadRole( false ) == ShotgunRole::EndReload, "P15ai StartReloadRole / EndReloadRole follow the empty flag" );
+	Check( kGunReloadMask == ( ( 1u << (int)Role::Reload ) | ( 1u << (int)Role::ReloadEmpty )), "P15ai: the gun reload mask is reload + reload_empty" );
+}
+
+void TestShotgunResolve( void )
+{
+	FakeModel m( kShotgun14, 14 );
+	const ShotgunAnimSet s = ResolveShotgun( m.hdr );
+	const AnimSet g = Resolve( m.hdr );
+	bool ok = true;
+	for( int i = 0; i < kShotgunRoleCount; i++ )
+		ok = ok && s.seq[i] == 7 + i;
+	bool gunOk = true;
+	for( int r = 0; r < kRoleCount; r++ )
+		if( r != (int)Role::Reload && r != (int)Role::ReloadEmpty )
+			gunOk = gunOk && g.seq[r] >= 0;
+	Check( ok && gunOk && ShotgunMissingMask( s ) == 0 && ( MissingMask( g ) & ~kGunReloadMask ) == 0,
+		"P15ai shotgun resolve: the 14 names resolve (the gun roles but reload / reload_empty, and the 5 shotgun roles)" );
+
+	const char *const shuffled[] = { "END_RELOAD_EMPTY", "Insert", "start_reload_empty", "end_reload", "START_reload" };
+	FakeModel sh( shuffled, 5 );
+	const ShotgunAnimSet ss = ResolveShotgun( sh.hdr );
+	Check( ss.seq[(int)ShotgunRole::EndReloadEmpty] == 0 && ss.seq[(int)ShotgunRole::Insert] == 1 && ss.seq[(int)ShotgunRole::StartReloadEmpty] == 2
+		&& ss.seq[(int)ShotgunRole::EndReload] == 3 && ss.seq[(int)ShotgunRole::StartReload] == 4, "P15ai shotgun resolve: shuffled order and mixed case resolve by name" );
+
+	const char *const noEmpty[] = { "start_reload", "insert", "end_reload" };
+	FakeModel ne( noEmpty, 3 );
+	const ShotgunAnimSet ns = ResolveShotgun( ne.hdr );
+	char list[100];
+	ShotgunMissingLabels( ShotgunMissingMask( ns ), list, sizeof( list ));
+	Check( PickShotgun( ns, ShotgunRole::StartReloadEmpty ) == 0 && PickShotgun( ns, ShotgunRole::EndReloadEmpty ) == 2
+		&& ShotgunMissingMask( ns ) == ( ( 1u << (int)ShotgunRole::StartReloadEmpty ) | ( 1u << (int)ShotgunRole::EndReloadEmpty ) ) && !strcmp( list, "start_reload_empty,end_reload_empty" ),
+		"P15ai shotgun resolve: a model without the _empty stages picks the base stage; the mask and labels name the 2 missing" );
+
+	const char *const noInsert[] = { "start_reload", "end_reload" };
+	FakeModel ni( noInsert, 2 );
+	Check( PickShotgun( ResolveShotgun( ni.hdr ), ShotgunRole::Insert ) == -1 && PickShotgun( ResolveShotgun( ni.hdr ), ShotgunRole::Count ) == -1, "P15ai shotgun resolve: a model without insert gives -1" );
+
+	const ShotgunAnimSet none = ResolveShotgun( nullptr );
+	char all[100], nn[20];
+	ShotgunMissingLabels( ShotgunMissingMask( none ), all, sizeof( all ));
+	ShotgunMissingLabels( 0, nn, sizeof( nn ));
+	bool allNeg = true;
+	for( int i = 0; i < kShotgunRoleCount; i++ )
+		allNeg = allNeg && none.seq[i] == -1;
+	Check( allNeg && ShotgunMissingMask( none ) == ( 1u << 5 ) - 1 && !strcmp( nn, "none" ) && !strcmp( all, "start_reload,start_reload_empty,insert,end_reload,end_reload_empty" ),
+		"P15ai shotgun resolve: a null header gives all -1 and the full mask; labels none / list" );
+}
+
+void TestShotgunModelsComplete( void )
+{
+	int rows = 0, twoSets = 0;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		if( ( e.namedAnims ? 1 : 0 ) + ( e.grenadeAnims ? 1 : 0 ) + ( e.shotgunAnims ? 1 : 0 ) > 1 )
+			twoSets++;
+		if( !e.shotgunAnims )
+			continue;
+		rows++;
+		char path[128];
+		sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
+		int idx = 0;
+		gEngfuncs.CL_LoadModel( path, &idx );
+		const studiohdr_t *hdr = TF_ClientStudioHeader( idx );
+		if( !hdr )
+		{
+			gEngfuncs.Con_Printf( "SKIP TestShotgunModelsComplete: %s v_ model not installed\n", e.code );
+			continue;
+		}
+		uint32_t mask = 0;
+		for( int r = 0; r < kRoleCount; r++ )
+			if( r != (int)Role::Reload && r != (int)Role::ReloadEmpty && tf_shoot_anim::FindSequenceByLabel( hdr, RoleLabel( (Role)r )) < 0 )
+				mask |= 1u << r;
+		uint32_t smask = ShotgunMissingMask( ResolveShotgun( hdr ));
+		char l1[200], l2[200], name[500];
+		MissingLabels( mask, l1, sizeof( l1 ));
+		ShotgunMissingLabels( smask, l2, sizeof( l2 ));
+		sprintf_s( name, sizeof( name ), "P15ai shotgun model: %s v_ model has all 14 animations (missing gun: %s, shotgun: %s)", e.code, l1, l2 );
+		Check( mask == 0 && smask == 0, name );
+	}
+	Check( twoSets == 0 && rows == 1 && tf_weapon_registry::FindById( WEAPON_M3 ) && tf_weapon_registry::FindById( WEAPON_M3 )->shotgunAnims,
+		"P15ai registry: no row sets two animation sets; exactly the M3 row runs on the shotgun set" );
+}
+
+struct M3Sim
+{
+	State state;
+	std::unique_ptr<CM3WeaponContext> w;
+	std::vector<int> seqs;
+	std::vector<int> frameOf;	// the frame index of each recorded sequence
+	int frameNo = 0;
+	float dt = 0.01f;
+	M3Sim( int clip, int reserve ) : state()
+	{
+		state.runfuncs = false;
+		state.time = 0.0;
+		state.flags = FL_ONGROUND;
+		state.randomSeed = 4242;
+		w = std::make_unique<CM3WeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w->m_iClip = clip;
+		w->m_iPrimaryAmmoType = 0;
+		state.ammo[0] = reserve;
+		state.weaponanim = -99;
+	}
+	void Clear() { seqs.clear(); frameOf.clear(); }
+	void Note()
+	{
+		if( state.weaponanim != -99 ) { seqs.push_back( state.weaponanim ); frameOf.push_back( frameNo ); state.weaponanim = -99; }
+	}
+	void Frame( int buttons )
+	{
+		state.buttons = buttons;
+		state.randomSeed += 19;
+		frameNo++;
+		w->TriggerSwitchFrame();
+		if( state.nextAttack <= 0.0f )
+			w->ItemPostFrame();
+		Note();
+		w->m_flNextPrimaryAttack -= dt; if( w->m_flNextPrimaryAttack < -1.0f ) w->m_flNextPrimaryAttack = -1.0f;
+		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
+		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
+		w->m_flShootAnimEnd -= dt; if( w->m_flShootAnimEnd < -0.001f ) w->m_flShootAnimEnd = -0.001f;
+		state.nextAttack -= dt; if( state.nextAttack < -0.001f ) state.nextAttack = -0.001f;
+	}
+	void Run( int frames, int buttons ) { for( int i = 0; i < frames; i++ ) Frame( buttons ); }
+	void Pull() { Frame( IN_ATTACK ); Frame( 0 ); }
+	void RunUntilIdle( int maxFrames ) { for( int i = 0; i < maxFrames && ( w->m_fInSpecialReload != 0 || i < 3 ); i++ ) Frame( 0 ); }
+	int Seq( const char *label ) { return tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( state.viewmodel ), label ); }
+	float Len( const char *label ) { return tf_shoot_anim::SequenceLength( TF_ClientStudioHeader( state.viewmodel ), Seq( label )); }
+	int Count( int seq ) const { int n = 0; for( int s : seqs ) if( s == seq ) n++; return n; }
+	int Frames( float s ) const { return (int)( s / dt ) + 15; }
+};
+
+bool M3ModelInstalled( void )
+{
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( M3_V_MODEL, &idx );
+	return idx > 0 && TF_ClientStudioHeader( idx ) != nullptr;
+}
+
+void M3ItemInfo()
+{
+	State st = State();
+	CM3WeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+	probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_M3] );
+}
+
+void TestM3NamedSim( void )
+{
+	M3ItemInfo();
+	char name[300];
+	if( !M3ModelInstalled() )
+	{
+		gEngfuncs.Con_Printf( "SKIP TestM3NamedSim (model part): the M3 v_ model is not installed (run scripts\\import-dev-assets.bat)\n" );
+	}
+	else
+	{
+		// draw
+		M3Sim d( 8, 32 );
+		d.w->Deploy();
+		const int sDI = d.Seq( "draw_initial" ), sD = d.Seq( "draw" ), sDE = d.Seq( "draw_empty" ), sIdle = d.Seq( "idle" ), sIE = d.Seq( "idle_empty" ), sShoot = d.Seq( "shoot" ), sSE = d.Seq( "shoot_empty" );
+		const int sSR = d.Seq( "start_reload" ), sSRE = d.Seq( "start_reload_empty" ), sIns = d.Seq( "insert" ), sER = d.Seq( "end_reload" ), sERE = d.Seq( "end_reload_empty" ), sH = d.Seq( "holster" ), sHE = d.Seq( "holster_empty" );
+		Check( d.state.weaponanim == sDI && Near( d.state.nextAttack, d.Len( "draw_initial" )) && d.w->m_fDrawnBefore == 1, "P15ai M3: a fresh weapon draws draw_initial, its length gates the first shot" );
+		d.state.weaponanim = -99;
+		d.w->Deploy();
+		Check( d.state.weaponanim == sD, "P15ai M3: a later draw plays draw" );
+		M3Sim de( 0, 32 );
+		de.w->Deploy();
+		Check( de.state.weaponanim == sDE, "P15ai M3: an empty M3 draws draw_empty" );
+
+		// shoot: 2 shells -> shoot, shoot_empty; idle follows
+		M3Sim s( 2, 0 );
+		s.w->Deploy();
+		s.Run( 200, 0 );
+		s.Clear();
+		s.Pull();
+		Check( !s.seqs.empty() && s.seqs[0] == sShoot && s.w->m_iClip == 1 && Near( s.w->m_flNextPrimaryAttack, M3_CYCLE_TIME - 0.01f, 0.03 ), "P15ai M3: the shot plays shoot, cycle time 0.875 s is kept" );
+		s.Run( 100, 0 );
+		s.Clear();
+		s.Pull();
+		Check( !s.seqs.empty() && s.seqs[0] == sSE && s.w->m_iClip == 0, "P15ai M3: the last shell plays shoot_empty" );
+		s.Clear();
+		s.Run( s.Frames( s.Len( "shoot_empty" ) ), 0 );
+		Check( !s.seqs.empty() && s.seqs.back() == sIE, "P15ai M3: after shoot_empty the idle_empty plays" );
+
+		// reload from empty
+		M3Sim r( 0, 32 );
+		r.w->Deploy();
+		r.Run( 200, 0 );
+		r.Clear();
+		r.Frame( IN_RELOAD );
+		const bool latched = r.w->m_fReloadFromEmpty == 1;
+		r.Run( 1000, 0 );
+		bool order = r.seqs.size() >= 10 && r.seqs[0] == sSRE && r.seqs[9] == sERE;
+		for( int i = 1; i <= 8 && order; i++ ) order = r.seqs[i] == sIns;
+		sprintf_s( name, sizeof( name ), "P15ai M3: reload from empty plays start_reload_empty, 8 inserts, end_reload_empty (got %d stages), clip %d reserve %d", (int)r.seqs.size(), r.w->m_iClip, r.state.ammo[0] );
+		Check( latched && order && r.w->m_iClip == 8 && r.state.ammo[0] == 24 && r.w->m_fReloadFromEmpty == 0 && r.seqs.size() >= 11 && r.seqs[10] == sIdle, name );
+		// each stage starts at the previous stage's length
+		bool timing = r.frameOf.size() >= 10;
+		if( timing )
+		{
+			const float want[] = { r.Len( "start_reload_empty" ), r.Len( "insert" ), r.Len( "insert" ), r.Len( "insert" ), r.Len( "insert" ), r.Len( "insert" ), r.Len( "insert" ), r.Len( "insert" ), r.Len( "insert" ) };
+			for( int i = 0; i < 9 && timing; i++ )
+				timing = fabs( ( r.frameOf[i + 1] - r.frameOf[i] ) * r.dt - want[i] ) <= 0.025f;
+		}
+		sprintf_s( name, sizeof( name ), "P15ai M3: each reload stage starts when the previous stage's length is over (AC 12) [d0=%.3f want %.3f, d1=%.3f want %.3f, n=%d]", r.frameOf.size() > 1 ? ( r.frameOf[1] - r.frameOf[0] ) * r.dt : -1.0f,
+			r.Len( "start_reload_empty" ), r.frameOf.size() > 2 ? ( r.frameOf[2] - r.frameOf[1] ) * r.dt : -1.0f, r.Len( "insert" ), (int)r.frameOf.size() );
+		Check( timing, name );
+
+		// top-up from 5
+		M3Sim t( 5, 32 );
+		t.w->Deploy();
+		t.Run( 200, 0 );
+		t.Clear();
+		t.Frame( IN_RELOAD );
+		t.Run( 800, 0 );
+		Check( t.seqs.size() >= 5 && t.seqs[0] == sSR && t.seqs[1] == sIns && t.seqs[2] == sIns && t.seqs[3] == sIns && t.seqs[4] == sER && t.w->m_iClip == 8 && t.state.ammo[0] == 29, "P15ai M3: a top-up from 5 plays start_reload, 3 inserts, end_reload" );
+
+		// latched end: a pull during insert 2 from empty
+		M3Sim p( 0, 32 );
+		p.w->Deploy();
+		p.Run( 200, 0 );
+		p.Clear();
+		p.Frame( IN_RELOAD );
+		for( int i = 0; i < 1000 && p.Count( sIns ) < 2; i++ ) p.Frame( 0 );
+		p.Frame( IN_ATTACK );
+		p.Run( 1000, 0 );
+		sprintf_s( name, sizeof( name ), "P15ai M3: a pull during insert 2 (from empty) lets it finish, 2 shells, end_reload_empty, no shot (clip %d, inserts %d)", p.w->m_iClip, p.Count( sIns ) );
+		Check( p.w->m_iClip == 2 && p.Count( sIns ) == 2 && p.Count( sERE ) == 1 && p.Count( sShoot ) == 0 && p.Count( sSE ) == 0, name );
+		p.Clear();
+		p.Pull();
+		Check( !p.seqs.empty() && p.seqs[0] == sShoot && p.w->m_iClip == 1, "P15ai M3: after the reload ends, the next press fires (Q-S2)" );
+
+		// a pull during start_reload_empty: the start runs to its end, then end_reload_empty, no shell
+		M3Sim q( 0, 32 );
+		q.w->Deploy();
+		q.Run( 200, 0 );
+		q.Clear();
+		q.Frame( IN_RELOAD );
+		q.Run( 20, 0 );
+		q.Frame( IN_ATTACK );
+		q.Run( 1000, 0 );
+		const float startLen = q.Len( "start_reload_empty" );
+		const bool startRan = q.frameOf.size() >= 2 && q.seqs[0] == sSRE && q.seqs[1] == sERE && fabs( ( q.frameOf[1] - q.frameOf[0] ) * q.dt - startLen ) <= 0.03f;
+		Check( startRan && q.w->m_iClip == 0 && q.Count( sIns ) == 0 && q.Count( sShoot ) == 0, "P15ai M3: a pull during start_reload_empty: the start runs to its end, then end_reload_empty, no shell, no shot (Q-S1)" );
+		q.Clear();
+		q.Pull();
+		Check( q.w->m_iClip == 0 && q.Count( sShoot ) == 0 && q.Count( sSE ) == 0, "P15ai M3: the next press on the still empty tube dry-fires" );
+
+		// the reserve runs out
+		M3Sim o( 0, 2 );
+		o.w->Deploy();
+		o.Run( 200, 0 );
+		o.Clear();
+		o.Frame( IN_RELOAD );
+		o.Run( 600, 0 );
+		Check( o.seqs.size() >= 4 && o.seqs[0] == sSRE && o.seqs[1] == sIns && o.seqs[2] == sIns && o.seqs[3] == sERE && o.w->m_iClip == 2 && o.state.ammo[0] == 0, "P15ai M3: 0 + 2 reserve: start_reload_empty, 2 inserts, end_reload_empty" );
+
+		// full tube / no reserve: nothing starts
+		M3Sim f( 8, 32 );
+		f.w->Deploy();
+		f.Run( 200, 0 );
+		f.Clear();
+		f.Frame( IN_RELOAD );
+		f.Run( 20, 0 );
+		M3Sim n( 3, 0 );
+		n.w->Deploy();
+		n.Run( 200, 0 );
+		n.Clear();
+		n.Frame( IN_RELOAD );
+		n.Run( 20, 0 );
+		Check( f.seqs.empty() && f.w->m_fInSpecialReload == 0 && n.seqs.empty() && n.w->m_fInSpecialReload == 0, "P15ai M3: a full tube or no spare shells starts nothing" );
+
+		// holster mid-reload
+		M3Sim h( 2, 32 );
+		h.w->Deploy();
+		h.Run( 200, 0 );
+		h.Frame( IN_RELOAD );
+		h.Run( 80, 0 );
+		const bool running = h.w->m_fInSpecialReload != 0;
+		h.state.weaponanim = -99;
+		const bool started = h.w->StartHolster();
+		Check( running && started && h.state.weaponanim == sH && h.w->m_fInSpecialReload == 0 && h.w->m_fReloadInterrupt == 0 && h.w->m_fReloadFromEmpty == 0,
+			"P15ai M3: a switch mid-reload ends the reload, flags cleared, holster by the current count (2 shells: holster)" );
+		h.w->Deploy();
+		Check( h.w->m_fInSpecialReload == 0, "P15ai M3: drawing it again never resumes the reload" );
+		M3Sim he( 0, 32 );
+		he.w->Deploy();
+		he.Run( 200, 0 );
+		he.Frame( IN_RELOAD );
+		he.Run( 30, 0 );
+		he.state.weaponanim = -99;
+		Check( he.w->StartHolster() && he.state.weaponanim == sHE && he.w->m_fReloadFromEmpty == 0, "P15ai M3: an empty M3 mid-reload holsters with holster_empty" );
+		(void)sIdle;
+	}
+
+	// net round trip (no model needed)
+	{
+		State st = State();
+		CM3WeaponContext a( std::make_unique<CClientWeaponLayerImpl>( st ));
+		CM3WeaponContext b( std::make_unique<CClientWeaponLayerImpl>( st ));
+		bool ok = true;
+		for( int i = 0; i < 4; i++ )
+		{
+			a.m_fReloadInterrupt = i & 1;
+			a.m_fReloadFromEmpty = ( i >> 1 ) & 1;
+			WeaponNetExtra ex;
+			a.WriteNetExtra( ex );
+			b.m_fReloadInterrupt = 7;
+			b.m_fReloadFromEmpty = 7;
+			b.ReadNetExtra( ex );
+			ok = ok && b.m_fReloadInterrupt == a.m_fReloadInterrupt && b.m_fReloadFromEmpty == a.m_fReloadFromEmpty && ex.iuser3 < ( 1 << 9 ) && ex.iuser3 == i;
+		}
+		Check( ok && m3::PackNetExtra( 1, 1 ) == 3 && m3::InterruptOf( 2 ) == 0 && m3::FromEmptyOf( 2 ) == 1, "P15ai M3: iuser3 round trip for the 4 flag combinations (bit 0 interrupt, bit 1 fromEmpty)" );
+	}
+
+	// unreadable model: the fallback constants, and a reload still completes
+	{
+		M3Sim u( 0, 32 );
+		u.w->Deploy();
+		u.Run( 200, 0 );
+		u.state.viewmodel = 0;
+		using tf_weapon_anim::ShotgunRole;
+		Check( Near( u.w->ShotgunAnimLength( ShotgunRole::StartReload ), M3_START_RELOAD_ANIM_TIME ) && Near( u.w->ShotgunAnimLength( ShotgunRole::StartReloadEmpty ), M3_START_RELOAD_EMPTY_ANIM_TIME )
+			&& Near( u.w->ShotgunAnimLength( ShotgunRole::Insert ), M3_INSERT_ANIM_TIME ) && Near( u.w->ShotgunAnimLength( ShotgunRole::EndReload ), M3_END_RELOAD_ANIM_TIME )
+			&& Near( u.w->ShotgunAnimLength( ShotgunRole::EndReloadEmpty ), M3_END_RELOAD_EMPTY_ANIM_TIME ) && Near( u.w->NamedAnimLength( Role::Shoot ), M3_SHOOT_ANIM_TIME )
+			&& Near( u.w->NamedAnimLength( Role::Draw ), M3_DRAW_ANIM_TIME ) && Near( u.w->NamedAnimLength( Role::DrawInitial ), M3_DRAW_INITIAL_ANIM_TIME ),
+			"P15ai M3 fallback: an unreadable model uses the constants" );
+		u.Frame( IN_RELOAD );
+		u.Run( 1000, 0 );
+		Check( u.w->m_iClip == 8 && u.state.ammo[0] == 24, "P15ai M3 fallback: a reload from empty still completes (8 shells)" );
+	}
+}
+
 void WeaponAnimSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -666,6 +1019,10 @@ void WeaponAnimSelfTest_f( void )
 	TestNamedUspFallback();
 	TestMigratedModelsComplete();
 	TestNonMigratedUnchanged();
+	TestShotgunRoles();
+	TestShotgunResolve();
+	TestShotgunModelsComplete();
+	TestM3NamedSim();
 	TestPredictedHolsterReal();
 	TestPoseSequence();
 	TestPoseRenderRules();

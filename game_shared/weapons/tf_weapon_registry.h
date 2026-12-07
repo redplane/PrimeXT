@@ -35,6 +35,7 @@ struct WeaponEntry
 	const char *holdExt;		// P14w: <W>_HOLD_EXT, the third-person extension the weapon's Deploy passes (never null); the NPC hold reads it
 	bool namedAnims = false;	// P15p: <W>_NAMED_ANIMS, the weapon runs on the named 11-animation set (tf_weapon_anim.h); a row omits it = false
 	bool grenadeAnims = false;	// P15ac: <W>_GRENADE_ANIMS, the weapon runs on the 5-animation grenade set; never together with namedAnims
+	bool shotgunAnims = false;	// P15ai: <W>_SHOTGUN_ANIMS, the 14-animation shotgun set; never together with namedAnims or grenadeAnims
 };
 
 const WeaponEntry *FindByCode( const char *code );		// case-insensitive; nullptr or "" -> nullptr

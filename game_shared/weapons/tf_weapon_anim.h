@@ -59,4 +59,20 @@ const char *GrenadeRoleLabel( GrenadeRole r );			// "idle" "pullpin" "throw" "dr
 GrenadeAnimSet ResolveGrenade( const studiohdr_t *hdr );	// by label, case-insensitive; null header: all -1
 uint32_t GrenadeMissingMask( const GrenadeAnimSet &s );		// bit per role the model does not have; a null header = every bit
 int GrenadeMissingLabels( uint32_t mask, char *out, int outSize );	// "pullpin,throw" or "none"
+
+// P15ai: the shotgun reload roles (shell-by-shell reload), found by name; the 14-animation shotgun set = the 9 gun roles other than
+// reload / reload_empty + these 5. start_reload_empty -> start_reload and end_reload_empty -> end_reload are the fallbacks.
+enum class ShotgunRole : uint8_t { StartReload, StartReloadEmpty, Insert, EndReload, EndReloadEmpty, Count };
+constexpr int kShotgunRoleCount = (int)ShotgunRole::Count;			// 5
+constexpr uint32_t kGunReloadMask = ( 1u << (int)Role::Reload ) | ( 1u << (int)Role::ReloadEmpty );	// the gun roles a shotgun set does not have
+constexpr int kShotgunSetSize = kRoleCount - 2 + kShotgunRoleCount;		// 14
+struct ShotgunAnimSet { int16_t seq[kShotgunRoleCount]; };			// -1 = the model has no such animation
+const char *ShotgunRoleLabel( ShotgunRole r );					// "start_reload" ... "end_reload_empty"; "" out of range
+ShotgunRole ShotgunFallback( ShotgunRole r );					// a base role returns itself
+ShotgunAnimSet ResolveShotgun( const studiohdr_t *hdr );			// by label, case-insensitive; null header: all -1
+int PickShotgun( const ShotgunAnimSet &s, ShotgunRole r );			// the role, else its fallback, else -1
+uint32_t ShotgunMissingMask( const ShotgunAnimSet &s );				// bit per role the model does not have itself (no fallback)
+int ShotgunMissingLabels( uint32_t mask, char *out, int outSize );		// "insert,end_reload_empty" or "none"
+ShotgunRole StartReloadRole( bool fromEmpty );					// fromEmpty -> StartReloadEmpty
+ShotgunRole EndReloadRole( bool fromEmpty );					// fromEmpty -> EndReloadEmpty (latched at reload start)
 }

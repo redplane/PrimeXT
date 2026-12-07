@@ -60,12 +60,24 @@ inline Out Begin( const Timing &t )
 	return Out{ kStart, false, false, Anim::Start, t.start, true, false };
 }
 
-inline Out Step( const In &in, const Timing &t )
+// P15ai: startRunsToEnd = true (the M3): a pull during Start is remembered and Start finishes, then the end animation plays with no
+// shell. false (the XM1014, today's behaviour): a pull during Start goes straight to the pump.
+struct Rules { bool startRunsToEnd = false; };
+
+inline Out Step( const In &in, const Timing &t, const Rules &rules = Rules() )
 {
 	switch( in.phase )
 	{
 	case kStart:
-		if( in.fireHeld )	// OQ-M8: straight to the pump, no shell
+		if( rules.startRunsToEnd )
+		{
+			const bool pulled = in.interrupt || in.fireHeld;
+			if( !in.phaseDone )	// Start keeps playing; the pull is remembered
+				return Out{ kStart, pulled, false, Anim::None, 0.0f, false, false };
+			if( pulled )		// Start is over: the end animation, no shell
+				return Out{ kAfter, false, false, Anim::After, t.after, true, in.fireHeld };
+		}
+		else if( in.fireHeld )	// OQ-M8: straight to the pump, no shell
 			return Out{ kAfter, false, false, Anim::After, t.after, true, true };
 		if( !in.phaseDone )
 			return Out{ kStart, false, false, Anim::None, 0.0f, false, false };

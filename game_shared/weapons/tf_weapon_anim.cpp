@@ -199,4 +199,87 @@ int GrenadeMissingLabels( uint32_t mask, char *out, int outSize )
 	}
 	return n;
 }
+
+// P15ai: the shotgun reload roles
+namespace
+{
+struct ShotgunRow { const char *label; ShotgunRole fallback; };
+const ShotgunRow kShotgunRows[kShotgunRoleCount] = {
+	{ "start_reload",	ShotgunRole::StartReload },
+	{ "start_reload_empty",	ShotgunRole::StartReload },
+	{ "insert",		ShotgunRole::Insert },
+	{ "end_reload",		ShotgunRole::EndReload },
+	{ "end_reload_empty",	ShotgunRole::EndReload },
+};
+}
+
+const char *ShotgunRoleLabel( ShotgunRole r )
+{
+	const int i = (int)r;
+	return ( i >= 0 && i < kShotgunRoleCount ) ? kShotgunRows[i].label : "";
+}
+
+ShotgunRole ShotgunFallback( ShotgunRole r )
+{
+	const int i = (int)r;
+	return ( i >= 0 && i < kShotgunRoleCount ) ? kShotgunRows[i].fallback : r;
+}
+
+ShotgunAnimSet ResolveShotgun( const studiohdr_t *hdr )
+{
+	ShotgunAnimSet s;
+	for( int i = 0; i < kShotgunRoleCount; i++ )
+		s.seq[i] = hdr ? (int16_t)tf_shoot_anim::FindSequenceByLabel( hdr, kShotgunRows[i].label ) : (int16_t)-1;
+	return s;
+}
+
+int PickShotgun( const ShotgunAnimSet &s, ShotgunRole r )
+{
+	const int i = (int)r;
+	if( i < 0 || i >= kShotgunRoleCount )
+		return -1;
+	if( s.seq[i] >= 0 )
+		return s.seq[i];
+	return s.seq[(int)ShotgunFallback( r )];
+}
+
+uint32_t ShotgunMissingMask( const ShotgunAnimSet &s )
+{
+	uint32_t mask = 0;
+	for( int i = 0; i < kShotgunRoleCount; i++ )
+		if( s.seq[i] < 0 )
+			mask |= 1u << i;
+	return mask;
+}
+
+int ShotgunMissingLabels( uint32_t mask, char *out, int outSize )
+{
+	if( !out || outSize <= 0 )
+		return 0;
+	out[0] = 0;
+	int n = 0;
+	for( int i = 0; i < kShotgunRoleCount; i++ )
+	{
+		if( !( mask & ( 1u << i )))
+			continue;
+		const char *label = kShotgunRows[i].label;
+		const int need = (int)strlen( label ) + ( n ? 1 : 0 );
+		if( n + need >= outSize )
+			break;
+		if( n )
+			out[n++] = ',';
+		memcpy( out + n, label, strlen( label ) + 1 );
+		n += (int)strlen( label );
+	}
+	if( n == 0 )
+	{
+		strncpy( out, "none", outSize - 1 );
+		out[outSize - 1] = 0;
+		n = (int)strlen( out );
+	}
+	return n;
+}
+
+ShotgunRole StartReloadRole( bool fromEmpty ) { return fromEmpty ? ShotgunRole::StartReloadEmpty : ShotgunRole::StartReload; }
+ShotgunRole EndReloadRole( bool fromEmpty ) { return fromEmpty ? ShotgunRole::EndReloadEmpty : ShotgunRole::EndReload; }
 }

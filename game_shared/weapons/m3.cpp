@@ -28,7 +28,8 @@ the Free Software Foundation, either version 3 of the License, or
 
 CM3WeaponContext::CM3WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
 	CBaseWeaponContext( std::move( layer ), M3_CHAMBER, M3_EJECTS_SHELLS, M3_TRIGGER_MODES ),
-	m_fReloadInterrupt( 0 )
+	m_fReloadInterrupt( 0 ),
+	m_fReloadFromEmpty( 0 )
 {
 	m_iDefaultAmmo = M3_DEFAULT_GIVE;	// P12m: the new-weapon grant is this full magazine plus M3_DEFAULT_CARRY reserve
 	m_iId = WEAPON_M3;
@@ -60,16 +61,15 @@ const char *CM3WeaponContext::EmptySound() const
 
 bool CM3WeaponContext::Deploy()
 {
-	if( !DefaultDeploy( TF_WEAPON_MODEL( M3_CODE, "v" ), M3_P_MODEL, M3_DRAW, M3_HOLD_EXT ))
+	// P15ai: draw_initial / draw / draw_empty by name; the draw animation's length gates the first shot and the first reload
+	if( !DefaultDeploy( M3_V_MODEL, M3_P_MODEL, tf_weapon_anim::kFromSet, M3_HOLD_EXT ))
 		return false;
 
 	m_fInSpecialReload = tf_shotgun_reload::kIdle;
 	m_fReloadInterrupt = 0;
-	// [RGD] weapons.cpp:1509-1510: next attack +0.75 s, idle +1.5 s
-	const float now = m_pLayer->GetWeaponTimeBase( UsePredicting());
-	m_flNextPrimaryAttack = now + M3_DEPLOY_DELAY;
-	m_flNextSecondaryAttack = now + M3_DEPLOY_DELAY;
-	m_flTimeWeaponIdle = now + 1.5f;
+	m_fReloadFromEmpty = 0;
+	m_flNextPrimaryAttack = m_pLayer->GetPlayerNextAttackTime();
+	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
 	return true;
 }
 
@@ -80,18 +80,49 @@ void CM3WeaponContext::Holster()
 		ReloadLog( m_fInSpecialReload, tf_shotgun_reload::kIdle, m_fReloadInterrupt != 0 );
 	m_fInSpecialReload = tf_shotgun_reload::kIdle;
 	m_fReloadInterrupt = 0;
+	m_fReloadFromEmpty = 0;
 	CBaseWeaponContext::Holster();
+}
+
+void CM3WeaponContext::EndReload( const char *reason )
+{
+	if( m_fInSpecialReload != tf_shotgun_reload::kIdle )
+	{
+		ReloadLog( m_fInSpecialReload, tf_shotgun_reload::kIdle, m_fReloadInterrupt != 0 );
+		EndReloadPose( reason );
+	}
+	m_fInSpecialReload = tf_shotgun_reload::kIdle;
+	m_fReloadInterrupt = 0;
+	m_fReloadFromEmpty = 0;
+}
+
+void CM3WeaponContext::OnHolsterStart()
+{
+	// P15ai D7: a switch-away mid-reload ends the reload; the shells already inserted stay; the holster role follows the current count
+	EndReload( "holster" );
+}
+
+tf_shotgun_reload::Timing CM3WeaponContext::ReloadTiming()
+{
+	using tf_weapon_anim::ShotgunRole;
+	const bool e = m_fReloadFromEmpty != 0;
+	tf_shotgun_reload::Timing t;
+	t.start = ShotgunAnimLength( tf_weapon_anim::StartReloadRole( e ));
+	t.insert = ShotgunAnimLength( ShotgunRole::Insert );
+	t.after = ShotgunAnimLength( tf_weapon_anim::EndReloadRole( e ));
+	t.idleAfter = 0.0f;	// the idle / idle_empty pose follows the end animation at once
+	return t;
 }
 
 void CM3WeaponContext::ReloadLog( int from, int to, bool interrupted ) const
 {
 #ifdef CLIENT_DLL
 	if( m_pLayer->ShouldRunFuncs())
-		gEngfuncs.Con_DPrintf( "TFRELOAD m3 %s->%s clip=%d reserve=%d interrupt=%d side=client\n", tf_shotgun_reload::PhaseName( from ),
-			tf_shotgun_reload::PhaseName( to ), m_iClip, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType ), interrupted ? 1 : 0 );
+		gEngfuncs.Con_DPrintf( "TFRELOAD m3 %s->%s clip=%d reserve=%d interrupt=%d fromEmpty=%d side=client\n", tf_shotgun_reload::PhaseName( from ),
+			tf_shotgun_reload::PhaseName( to ), m_iClip, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType ), interrupted ? 1 : 0, m_fReloadFromEmpty );
 #else
-	ALERT( at_aiconsole, "TFRELOAD m3 %s->%s clip=%d reserve=%d interrupt=%d side=server p=%d\n", tf_shotgun_reload::PhaseName( from ),
-		tf_shotgun_reload::PhaseName( to ), m_iClip, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType ), interrupted ? 1 : 0,
+	ALERT( at_aiconsole, "TFRELOAD m3 %s->%s clip=%d reserve=%d interrupt=%d fromEmpty=%d side=server p=%d\n", tf_shotgun_reload::PhaseName( from ),
+		tf_shotgun_reload::PhaseName( to ), m_iClip, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType ), interrupted ? 1 : 0, m_fReloadFromEmpty,
 		m_pLayer->GetWeaponEntity()->m_pPlayer->entindex() );
 #endif
 }
@@ -107,12 +138,21 @@ void CM3WeaponContext::ApplyReload( const tf_shotgun_reload::Out &out, int fromP
 		m_pLayer->SetPlayerAmmo( m_iPrimaryAmmoType, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType ) - 1 );
 	}
 
-	switch( out.anim )
+	if( out.anim != Anim::None )
 	{
-	case Anim::Start: SendWeaponAnim( M3_START_RELOAD ); break;
-	case Anim::Insert: SendWeaponAnim( M3_INSERT ); break;
-	case Anim::After: SendWeaponAnim( M3_AFTER_RELOAD ); RetimeReloadPose( out.delay ); break;	// P13g: the gesture ends with the pump, whatever stopped the inserts
-	case Anim::None: break;
+		// P15ai: the stage animation by name; the end animation follows the latched flag, whatever ended the reload
+		const bool e = m_fReloadFromEmpty != 0;
+		const tf_weapon_anim::ShotgunRole role = out.anim == Anim::Start ? tf_weapon_anim::StartReloadRole( e )
+			: out.anim == Anim::Insert ? tf_weapon_anim::ShotgunRole::Insert : tf_weapon_anim::EndReloadRole( e );
+		int seq = -1;
+		bool fromModel = false;
+		const float len = ShotgunAnimLength( role, &seq, &fromModel );
+		SendWeaponAnim( seq >= 0 ? seq : 0 );
+		if( out.anim == Anim::After )
+			RetimeReloadPose( out.delay );	// P13g: the gesture ends with the pump, whatever stopped the inserts
+		char line[200];
+		sprintf_s( line, sizeof( line ), "TFWANIM reload w=%s role=%s seq=%d len=%.4f src=%s fromEmpty=%d", WeaponLogName(), tf_weapon_anim::ShotgunRoleLabel( role ), seq, len, fromModel ? "model" : "fallback", m_fReloadFromEmpty );
+		NamedLog( line );
 	}
 
 	if( out.anim != Anim::None )
@@ -134,6 +174,8 @@ void CM3WeaponContext::ApplyReload( const tf_shotgun_reload::Out &out, int fromP
 	m_fInSpecialReload = out.phase;
 	if( out.phase != fromPhase || out.addShell )
 		ReloadLog( fromPhase, out.phase, interrupted );
+	if( out.phase == kIdle )
+		m_fReloadFromEmpty = 0;	// the reload is over: the latch is cleared (after the log, which prints it)
 }
 
 void CM3WeaponContext::ItemPostFrameBegin()
@@ -150,7 +192,7 @@ void CM3WeaponContext::ItemPostFrameBegin()
 	in.clip = m_iClip;
 	in.maxClip = M3_MAX_CLIP;
 	in.reserve = m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType );
-	ApplyReload( Step( in, m3::kReloadTiming ), in.phase, in.interrupt || in.fireHeld );
+	ApplyReload( Step( in, ReloadTiming(), m3::kReloadRules ), in.phase, in.interrupt || in.fireHeld );
 }
 
 void CM3WeaponContext::Reload()
@@ -168,32 +210,46 @@ void CM3WeaponContext::Reload()
 
 	ResetAccuracy( "reload" );
 	m_fReloadInterrupt = 0;
-	StartReloadPose( PlannedDuration( m_iClip, M3_MAX_CLIP, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType ), m3::kReloadTiming ));	// P13g
-	ApplyReload( Begin( m3::kReloadTiming ), kIdle, false );
+	m_fReloadFromEmpty = m_iClip == 0 ? 1 : 0;	// P15ai D4: latched before the start animation
+	const Timing t = ReloadTiming();
+	StartReloadPose( PlannedDuration( m_iClip, M3_MAX_CLIP, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType ), t ));	// P13g
+	ApplyReload( Begin( t ), kIdle, false );
 }
 
-float CM3WeaponContext::FallbackShootAnimLength( int iAnim ) const
+float CM3WeaponContext::FallbackAnimLength( tf_weapon_anim::Role r ) const
 {
-	return ( iAnim == M3_SHOOT1 || iAnim == M3_SHOOT2 ) ? M3_SHOOT_ANIM_TIME : 0.0f;
+	using tf_weapon_anim::Role;
+	switch( r )
+	{
+	case Role::Draw: case Role::DrawEmpty: return M3_DRAW_ANIM_TIME;
+	case Role::DrawInitial: return M3_DRAW_INITIAL_ANIM_TIME;
+	case Role::Shoot: case Role::ShootEmpty: return M3_SHOOT_ANIM_TIME;
+	case Role::Holster: case Role::HolsterEmpty: return M3_HOLSTER_ANIM_TIME;
+	default: return 0.0f;	// idle: no length; reload roles: the shotgun set has none
+	}
+}
+
+float CM3WeaponContext::FallbackShotgunAnimLength( tf_weapon_anim::ShotgunRole r ) const
+{
+	using tf_weapon_anim::ShotgunRole;
+	switch( r )
+	{
+	case ShotgunRole::StartReload: return M3_START_RELOAD_ANIM_TIME;
+	case ShotgunRole::StartReloadEmpty: return M3_START_RELOAD_EMPTY_ANIM_TIME;
+	case ShotgunRole::Insert: return M3_INSERT_ANIM_TIME;
+	case ShotgunRole::EndReload: return M3_END_RELOAD_ANIM_TIME;
+	case ShotgunRole::EndReloadEmpty: return M3_END_RELOAD_EMPTY_ANIM_TIME;
+	default: return 0.0f;
+	}
 }
 
 void CM3WeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
 
-	if( HoldsLastShotPose())	// P14i: the last-shot pose stays until reload or switch
-		return;
-
 	if( m_fInSpecialReload != tf_shotgun_reload::kIdle )
 		return;	// the reload drives the animations and the idle time
-	if( m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting()))
-		return;
-
-	if( m_iClip != 0 )
-	{
-		m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 20.0f;	// [RGD] wpn_m3.cpp WeaponIdle: long idle
-		SendWeaponAnim( M3_IDLE );
-	}
+	NamedWeaponIdle();	// P15ai: idle, or idle_empty while the tube is empty
 }
 
 void CM3WeaponContext::PrimaryAttack()
@@ -224,8 +280,7 @@ void CM3WeaponContext::PrimaryAttack()
 #endif
 
 	const uint32_t seed = m_pLayer->GetRandomSeed() & 0x7FFF;
-	const int anim = tf_shoot_anim::ChooseShootAnim( PlaysLastShotAnim(), LastShotAnim(), M3_SHOOT1 + m_pLayer->GetRandomInt( seed, 0, 1 ) );
-	SendShootAnim( anim );	// P12i: also starts the reload block for the length of this animation
+	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P15ai: shoot, or shoot_empty on the last shell; also moves the reload block to its end
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -243,7 +298,7 @@ void CM3WeaponContext::PrimaryAttack()
 
 	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( M3_CYCLE_TIME );
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + ( m_iClip > 0 ? 2.5f : M3_CYCLE_TIME );	// [RGD] wpn_m3.cpp:162-169
+	// P15ai: the idle ( idle / idle_empty ) is due when the shot animation ends (SendNamedShootAnim)
 
 	WeaponEventParams params;
 	params.flags = WeaponEventFlags::NotHost;
