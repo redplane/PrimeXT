@@ -1665,9 +1665,12 @@ void TestMP7Context( void )
 		Check( s.SetMode( kSemi ) && s.w->GetTriggerMode() == kSemi && s.SetMode( kFullAuto ) && s.w->GetTriggerMode() == kFullAuto, "MP7: SetTriggerMode accepts 1 and 2" );
 		Check( !s.SetMode( kBurst ) && !s.SetMode( 0 ) && !s.SetMode( 3 ) && !s.SetMode( 8 ) && s.w->GetTriggerMode() == kFullAuto, "MP7: SetTriggerMode refuses Burst (4), 0, 3 and 8, the mode stays" );
 		Check( NextSupported( s.w->TriggerModeDef(), kFullAuto ) == kSemi && NextSupported( s.w->TriggerModeDef(), kSemi ) == kFullAuto, "MP7: the T cycle is Full-Auto -> Semi -> Full-Auto (no Burst)" );
-		Check( Near( s.w->FallbackShootAnimLength( MP7_SHOOT1 ), 20.0 / 30.0 ) && Near( s.w->FallbackShootAnimLength( MP7_SHOOT3 ), 20.0 / 30.0 )
-			&& s.w->FallbackShootAnimLength( MP7_IDLE ) == 0.0f && s.w->FallbackShootAnimLength( MP7_RELOAD ) == 0.0f && s.w->FallbackShootAnimLength( MP7_DRAW ) == 0.0f,
-			"MP7: FallbackShootAnimLength of shoot1-3 is 0.667 s, the others 0" );
+		using tf_weapon_anim::Role;	// P15ah: the named set
+		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 20.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 20.0 / 30.0 )
+			&& Near( s.w->FallbackAnimLength( Role::Draw ), 30.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::DrawEmpty ), 30.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::DrawInitial ), 67.0 / 30.0 )
+			&& Near( s.w->FallbackAnimLength( Role::Reload ), 65.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::ReloadEmpty ), 81.0 / 35.0 )
+			&& s.w->FallbackAnimLength( Role::Idle ) == 0.0f && s.w->FallbackAnimLength( Role::Holster ) == 0.0f,
+			"P15ah MP7: named set; FallbackAnimLength shoot / shoot_empty 0.667 s, draw / draw_empty 1.0 s, draw_initial 2.233 s, reload 1.857 s, reload_empty 2.314 s, idle and holster 0" );
 	}
 	// Full-Auto, Fire held 1 s: 0.075 s per round
 	{
@@ -1734,18 +1737,24 @@ void TestMP7ModelLength( void )
 	gEngfuncs.CL_LoadModel( path, &idx );
 	if( idx <= 0 )
 	{
-		gEngfuncs.Con_Printf( "SKIP installed model: MP7 shoot1-3 length (dev assets missing, run scripts\\import-dev-assets.bat)\n" );
+		gEngfuncs.Con_Printf( "SKIP installed model: MP7 shoot / shoot_empty length (dev assets missing, run scripts\\import-dev-assets.bat)\n" );
 		return;
 	}
 	bool ok = true;
 	float len = -1.0f;
-	for( int s = MP7_SHOOT1; ok && s <= MP7_SHOOT3; s++ )
+	for( const char *label : { "shoot", "shoot_empty" })	// P15ah: the human's model on the named set, found by name
 	{
+		const int s = tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( idx ), label );
+		ok = s >= 0;
+		if( !ok )
+			break;
 		len = TF_ClientSequenceLength( idx, s );
 		ok = len >= 0.0f && fabs( len - MP7_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep;
+		if( !ok )
+			break;
 	}
 	char name[160];
-	sprintf_s( name, sizeof( name ), "installed model: MP7 shoot1-3 length %.4f s is within 1 ms of the fallback constant %.4f", len, (float)MP7_SHOOT_ANIM_TIME );
+	sprintf_s( name, sizeof( name ), "installed model: MP7 shoot / shoot_empty length %.4f s is within 1 ms of the fallback constant %.4f", len, (float)MP7_SHOOT_ANIM_TIME );
 	Check( ok, name );
 }
 
@@ -2866,25 +2875,9 @@ void TestMac10ModelLength( void )
 
 void TestLastShotContext( void )
 {
-	// P15p: the USP runs on the named set (idle_empty after shoot_empty, not a held frame): TestNamedUspSim covers it; P15q: the Glock too; P15ab: the AR-10 (shoot_empty by name, TestAR10ModelLength); the Colt keeps these checks
+	// P15p: the USP runs on the named set (idle_empty after shoot_empty, not a held frame): TestNamedUspSim covers it; P15q: the Glock too; P15ab: the AR-10 (shoot_empty by name, TestAR10ModelLength); P15ah: the MP7 (TestMP7ModelLength); the Colt keeps these checks
 	LastShotPistolChecks<CColtPythonWeaponContext>( WEAPON_COLTPYTHON, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_IDLE1, COLTPYTHON_SHOOT1, COLTPYTHON_SHOOT2, "Colt Python" );
-	LastShotNoSequenceChecks<CMP7WeaponContext>( WEAPON_MP7, MP7_SHOOT1, MP7_SHOOT3, MP7_IDLE, "MP7" );
 	LastShotNoSequenceChecks<CP90WeaponContext>( WEAPON_P90, P90_SHOOT1, P90_SHOOT3, P90_IDLE, "P90" );
-	// the MP7 has no last-shot sequence: its idle still runs after the empty round (full-auto weapons idle at clip 0 as before)
-	{
-		ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_MP7];
-		{
-			State st = State();
-			CMP7WeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
-			probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_MP7] );
-		}
-		LastShotSim<CMP7WeaponContext> s( 1, 60 );
-		s.Pull();
-		s.state.weaponanim = -99;
-		s.Run( 500, 0 );
-		Check( s.state.weaponanim == MP7_IDLE, "MP7 last shot: no last-shot sequence, the idle still runs after the empty round" );
-		CBaseWeaponContext::ItemInfoArray[WEAPON_MP7] = saved;
-	}
 }
 
 // ---- P15k: an empty weapon stays in hand and is reloaded by hand (players); a bot keeps the automatic switch and reload

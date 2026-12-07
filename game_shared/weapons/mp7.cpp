@@ -75,14 +75,9 @@ const char *CMP7WeaponContext::EmptySound() const
 
 bool CMP7WeaponContext::Deploy()
 {
-	// the CS MP5 Navy uses the "mp5" player animation set (terror.mdl has ref/crouch_{aim,shoot,reload}_mp5); the SubmachineGun class resolves to this extension
-	if( !DefaultDeploy( TF_WEAPON_MODEL( MP7_CODE, "v" ), MP7_P_MODEL, MP7_DRAW, MP7_HOLD_EXT ))
-		return false;
-
-	// CS DefaultDeploy: next attack +0.75 s, idle +1.5 s. [RGD] weapons.cpp:1509-1510
-	m_pLayer->SetPlayerNextAttackTime( m_pLayer->GetWeaponTimeBase( UsePredicting()) + MP7_DEPLOY_DELAY );
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 1.5f;
-	return true;
+	// the CS MP5 Navy uses the "mp5" player animation set (terror.mdl has ref/crouch_{aim,shoot,reload}_mp5); the SubmachineGun class resolves to this extension.
+	// P15ah: the draw animation is picked from the named set (draw_initial / draw / draw_empty) and the wait before the weapon can fire is its length
+	return DefaultDeploy( TF_WEAPON_MODEL( MP7_CODE, "v" ), MP7_P_MODEL, tf_weapon_anim::kFromSet, MP7_HOLD_EXT );
 }
 
 void CMP7WeaponContext::PrimaryAttack()
@@ -107,11 +102,9 @@ void CMP7WeaponContext::PrimaryAttack()
 	ALERT( at_aiconsole, "TFSHOT fire clip=%d mode=%s\n", m_iClip, tf_trigger::ModeName( GetTriggerMode()));
 #endif
 
-	// shoot1..3 at random. Seeded by the clip count (networked, equal on both sides) and not by the command seed: a held Full-Auto round can run in a
-	// different command on the client and the server (TFANIMSYNC, as the FAMAS)
+	// P15ah: one shoot animation; the round that empties the magazine plays shoot_empty (found by name)
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	const int anim = tf_shoot_anim::ChooseShootAnim( PlaysLastShotAnim(), LastShotAnim(), MP7_SHOOT1 + m_pLayer->GetRandomInt( 0x9E3779B1u * (uint32_t)( m_iClip + 1 ), 0, 2 ) );
-	SendShootAnim( anim );	// P12i: also moves the reload block to the end of this animation
+	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P12i: also moves the reload block to the end of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -139,10 +132,10 @@ void CMP7WeaponContext::PrimaryAttack()
 	params.fparam2 = vecDir.y;
 	params.iparam1 = anim;
 	params.iparam2 = 0;
-	params.bparam1 = 0;
+	params.bparam1 = ( m_iClip == 0 ) ? 1 : 0;
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + MP7_IDLE_AFTER_SHOT;	// [RGD] wpn_mp5navy.cpp:145
+	// P15ah: the idle ( idle / idle_empty ) is due when the shot animation ends (SendNamedShootAnim)
 	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( MP7_CYCLE_TIME );
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
 
@@ -154,29 +147,34 @@ void CMP7WeaponContext::PrimaryAttack()
 	m_pLayer->SetPlayerPunchangle( punch );
 }
 
-float CMP7WeaponContext::FallbackShootAnimLength( int iAnim ) const
+float CMP7WeaponContext::FallbackAnimLength( tf_weapon_anim::Role r ) const
 {
-	if( iAnim >= MP7_SHOOT1 && iAnim <= MP7_SHOOT3 )
+	using tf_weapon_anim::Role;
+	switch( r )
+	{
+	case Role::Draw: case Role::DrawEmpty:
+		return MP7_DRAW_ANIM_TIME;
+	case Role::DrawInitial:
+		return MP7_DRAW_INITIAL_ANIM_TIME;
+	case Role::Shoot: case Role::ShootEmpty:
 		return MP7_SHOOT_ANIM_TIME;
-	return 0.0f;
+	case Role::Reload:
+		return MP7_RELOAD_ANIM_TIME;
+	case Role::ReloadEmpty:
+		return MP7_RELOAD_EMPTY_ANIM_TIME;
+	default:
+		return 0.0f;	// idle: none; holster: an unreadable model switches at once
+	}
 }
 
 void CMP7WeaponContext::Reload()
 {
-	// With the chamber (P11f) a non-empty magazine fills to 30 + 1, an empty one to 30. The model's reload (2.314 s) is shorter than the CS 2.63 s (D10)
-	DefaultReload( MP7_MAX_CLIP, MP7_RELOAD, MP7_RELOAD_TIME );
+	// With the chamber (P11f) a non-empty magazine fills to 30 + 1, an empty one to 30; P15ah: reload / reload_empty, the time is the animation's length
+	DefaultReload( MP7_MAX_CLIP, tf_weapon_anim::kFromSet, MP7_RELOAD_TIME );
 }
 
 void CMP7WeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
-
-	if( HoldsLastShotPose())	// P14i: the last-shot pose stays until reload or switch
-		return;
-
-	if( m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting()))
-		return;
-
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + MP7_IDLE_TIME;
-	SendWeaponAnim( MP7_IDLE );
+	NamedWeaponIdle();	// P15ah: idle, or idle_empty while empty
 }

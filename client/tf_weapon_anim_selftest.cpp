@@ -38,6 +38,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/aug_a1.h"
 #include "weapons/awp.h"
 #include "weapons/ar10.h"
+#include "weapons/mp7.h"
 #include "weapons/tf_dev_meter.h"
 #include <math.h>
 #include <stdlib.h>
@@ -454,9 +455,9 @@ void TestNonMigratedUnchanged( void )
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_AWP || e.weaponId == WEAPON_AR10 || e.weaponId == WEAPON_TF_METER ));	// P15ae: weapon_meter runs on the AR-10 named set
+		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_AWP || e.weaponId == WEAPON_AR10 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_TF_METER ));	// P15ah: the MP7	// P15ae: weapon_meter runs on the AR-10 named set
 	}
-	Check( onlyMigrated, "P15p / P15q / P15u / P15w / P15aa / P15ab registry: the HK USP, the Glock 17, the SG 552, the AK-47, the AUG A1, the AWP and the AR-10 run on the named set; the other weapons keep their index lists" );
+	Check( onlyMigrated, "P15p / P15q / P15u / P15w / P15aa / P15ab / P15ah registry: the HK USP, the Glock 17, the SG 552, the AK-47, the AUG A1, the AWP, the AR-10 and the MP7 run on the named set; the other weapons keep their index lists" );
 
 	State st = State();
 	CColtPythonWeaponContext colt( std::make_unique<CClientWeaponLayerImpl>( st ));

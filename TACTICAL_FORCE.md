@@ -1423,6 +1423,14 @@ A dead body (a player, a bot, an NPC corpse) that comes to rest on a support too
 - **Fallback lengths** (only when the model cannot be read): shoot / shoot_empty 68 frames at 35 fps (1.9143 s), draw / draw_empty 32 at 30, draw_initial 71 at 30, reload `AWP_RELOAD_TIME` 2.9 s (the model: 143 frames at 48 fps, 2.9583 s).
 - **Import:** `call :skin awp` copies `build_awp_awp.mdl`; the skins folder has no `p_awp.mdl` yet, so the CSO2 p_ model stays (a SKIP line).
 
+## MP7 on the named set (P15ah, tf-base-161)
+
+- **Human (2026-12-07):** "I have update mp7 v_ model in D:\big-projects\tactical-force\skins\build_mp7. Copy that model into game, it has enough animation for xxx_empty."
+- **MP7:** `MP7_NAMED_ANIMS` in the registry row; `kFromSet` deploy and reload, `SendNamedShootAnim` (the last round plays `shoot_empty`), `NamedWeaponIdle`, `FallbackAnimLength`. The CZ MP5 index enum (idle, reload, draw, shoot1-3), the random shoot1-3 pick, the 20 s idle timer, the 2.0 s idle after a shot and the CS deploy wait (`MP7_DEPLOY_DELAY` 0.75 s) are gone: the wait after a draw is the draw animation (draw / draw_empty 1.0 s, draw_initial 2.2333 s with the charging handle pull), the reload takes the model's reload (1.8571 s) or reload_empty (2.3143 s, the charging handle). The 0.075 s cycle, the modes, the kick, the suppressed report (no tracer, no muzzle light) and the sustained accuracy are unchanged. `MP7_RELOAD_TIME` 2.63 s stays for the NPC and the third-person reload.
+- **Fallback lengths** (only when the model cannot be read): shoot / shoot_empty 21 frames at 30 fps, draw / draw_empty 31 at 30, draw_initial 68 at 30, reload 66 at 35, reload_empty 82 at 35.
+- **Sounds:** the model plays `weapons/mp5_clipout`, `mp5_clipin` and `mp5_slideback` (installed by the MP7 block from the CZ MP7 download's tmp_*.wav).
+- **Import:** `call :skin mp7` copies `build_mp7\v_mp7.mdl` over the CZ model; the skins folder has no `p_mp7.mdl` yet, so the CZ p_ model stays (a SKIP line) and the back and ground rows are unchanged.
+
 ## AR-10 on the named set (P15ab, tf-base-151)
 
 - **Human (2026-12-05):** "New model of ar-10 has been built: D:\big-projects\tactical-force\skins\build_ar-10. Bring those models to the game." The sounds stay those of the "AR-10 Ultra Pack" download.

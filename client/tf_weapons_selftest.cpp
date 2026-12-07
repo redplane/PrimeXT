@@ -1045,10 +1045,11 @@ static void TestAR10( void )
 static void TestMP7( void )
 {
 	Check( WEAPON_MP7 == 22 && MP7_MAX_CLIP == 30 && MP7_DEFAULT_GIVE == 30 && MP7_DEFAULT_CARRY == 90 && MP7_WEIGHT == 25, "MP7 constants: id 22, clip 30, give 30, carry 90, weight 25" );
-	Check( Near( MP7_CYCLE_TIME, 0.075f ) && Near( MP7_RELOAD_TIME, 2.63f ) && Near( MP7_DEPLOY_DELAY, 0.75f ) && Near( MP7_DRY_DELAY, 0.2f ) && Near( MP7_WEIGHT_KG, 2.1f )
+	Check( Near( MP7_CYCLE_TIME, 0.075f ) && Near( MP7_RELOAD_TIME, 2.63f ) && Near( MP7_DRY_DELAY, 0.2f ) && Near( MP7_WEIGHT_KG, 2.1f )
 		&& MP7_CHAMBER && MP7_EJECTS_SHELLS && !MP7_TRACER && Near( MP7_DISTANCE, 8192.0f ) && Near( MP7_DAMAGE, 26.0f ) && Near( MP7_RANGE_MODIFIER, 0.84f ),
-		"MP7 constants: cycle 0.075, reload 2.63, deploy 0.75, dry 0.2, penalty 0, chamber (30 + 1), ejects shells, no tracer, damage 26 / 0.84 / 8192" );
-	Check( MP7_IDLE == 0 && MP7_RELOAD == 1 && MP7_DRAW == 2 && MP7_SHOOT1 == 3 && MP7_SHOOT2 == 4 && MP7_SHOOT3 == 5, "MP7 sequence enum: idle 0, reload 1, draw 2, shoot1-3 3-5 (the model order)" );
+		"MP7 constants: cycle 0.075, reload 2.63 (NPC / third person), dry 0.2, penalty 0, chamber (30 + 1), ejects shells, no tracer, damage 26 / 0.84 / 8192" );
+	Check( MP7_NAMED_ANIMS && MP7_LAST_SHOT_ANIM == -1 && tf_weapon_registry::FindByCode( MP7_CODE ) && tf_weapon_registry::FindByCode( MP7_CODE )->namedAnims,
+		"MP7: the named 11-animation set (P15ah, no index enum), the registry row says so" );
 	Check( Near( MP7_SHOOT_ANIM_TIME, 20.0f / 30.0f ), "MP7 fallback shoot animation 0.667 s (21 frames at 30 fps)" );
 	Check( !strcmp( TF_WEAPON_MODEL( MP7_CODE, "v" ), "models/weapons/mp7/v_mp7.mdl" ) && !strcmp( TF_WEAPON_MODEL( MP7_CODE, "p" ), "models/weapons/mp7/p_mp7.mdl" )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( MP7_CODE ), "weapons/mp7/mp7.wav" )
