@@ -41,6 +41,9 @@
 #include "weapons/tf_grenade_weapon.h"
 #include "weapons/tf_weapon_registry.h"
 #include "tf_player_grenade.h"
+#include "weapons/flashbang.h"
+#include "weapons/tf_flashbang.h"
+#include "tf_flash_trace.h"
 #include "weapons/tf_armoury.h"
 #ifdef TF_DEV_TESTS
 #include "weapons/tf_dev_grenade.h"
@@ -2315,6 +2318,270 @@ static void Cmd_TestGrenade_f( void )
 	ALERT( at_console, "TFGRENTEST %s: %s (%d failure(s))\n", rules, fails ? "FAIL" : "PASS", fails );
 }
 
+// tf_test_flashbang <client#> [stage]: P15ag self-test of the flashbang on the ACTIVE rules class (single-player or multiplayer).
+// No stage: the synchronous checks. The give / carry / drop / armoury checks run on any map; the path and blast checks need the map tf_flashtest
+// (nine lanes, see scripts/maps/gen_flashtest_map.py: the blast point of lane L is ( 0, Y[L], 64 ) and the player's eye is on the same line at x = dx).
+// Stages for the live runs (the evidence video):
+//  setup               strip, give a USP, an M61 and a flashbang (2), select the flashbang
+//  scene <name> [dx]   put the player on a lane facing the blast: throw (lane 0, yaw 150, a clear throw), open (lane 0, 1 m), away (lane 0, back to the blast), far (lane 0, 6 m), wall8 / wall (lane 1 / 2, 2 m), glass (the breakable pane, lane 5), mixed (lane 8)
+//  fire                detonate a flashbang at the blast point of the last scene (owner: nobody)
+//  throw [pitch]       the real throw: face that pitch and hold Fire for 1.7 s (the pin is pulled, then it is thrown)
+//  label <text>        a HUD caption (top left) for the evidence video
+//  hp <n>              set the player's health
+//  result [hud]        what the last blast did to the player (the bytes TFFlash carried, the health lost): a log line, and a HUD line with "hud"
+//  report              health, flash bytes last sent, muffle end
+static const float kFlashLaneY[9] = { 0.0f, 160.0f, 320.0f, 480.0f, 640.0f, 800.0f, 960.0f, 1120.0f, 1280.0f };
+static const float kFlashBlastZ = 64.0f, kFlashEye2m = 78.74f;
+static int g_flashSceneLane = 0;
+static float g_flashSceneHp = 100.0f;
+
+static void TestFlashLine( bool ok, const char *rules, const char *what, int &fails )
+{
+	ALERT( at_console, "TFFLASHTEST %s: %s %s\n", rules, ok ? "ok  " : "FAIL", what );
+	if ( !ok ) fails++;
+}
+
+static void FlashPlace( CBasePlayer *pl, int lane, float dx, float yaw )
+{
+	g_flashSceneLane = lane;
+	UTIL_SetOrigin( pl, Vector( dx, kFlashLaneY[lane], kFlashBlastZ - pl->pev->view_ofs.z ));
+	pl->pev->velocity = g_vecZero;
+	pl->pev->angles = Vector( 0, yaw, 0 );
+	pl->pev->v_angle = pl->pev->angles;
+	pl->pev->fixangle = 1;
+}
+
+// detonates a flashbang at the lane's blast point (the owner is nobody: no friendly-fire rule involved); every other client is kept alive by the caller
+static void FlashDetonate( int lane )
+{
+	const tf_grenade::Def *fd = tf_grenade::DefFor( WEAPON_FLASHBANG );
+	CPlayerGrenade *g = CPlayerGrenade::Throw( NULL, *fd, Vector( 0, kFlashLaneY[lane], kFlashBlastZ ), g_vecZero, 1.5f, "test" );
+	g->pev->movetype = MOVETYPE_NONE;
+	g->Detonate();
+}
+
+static void Cmd_TestFlashbang_f( void )
+{
+	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
+	if ( CMD_ARGC() < 2 )
+	{
+		ALERT( at_console, "usage: tf_test_flashbang <client#> [setup|scene <name>|fire|throw [pitch]|label <text>|hp <n>|report]\n" );
+		return;
+	}
+	CBasePlayer *pl = TestClientArg( 1 );
+	if ( !pl )
+		return;
+	const char *stage = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "";
+	const tf_weapon_registry::WeaponEntry *fbe = tf_weapon_registry::FindByCode( "flashbang" );
+	const tf_weapon_registry::WeaponEntry *m61 = tf_weapon_registry::FindByCode( "m-61" );
+	const tf_weapon_registry::WeaponEntry *usp = tf_weapon_registry::FindByCode( "hk-usp" );
+
+	if ( !strcmp( stage, "report" ))
+	{
+		int img = -1, tin = -1;
+		TF_LastFlashSent( pl->entindex(), &img, &tin );
+		ALERT( at_console, "TFFLASHTEST %s: report health=%.1f img=%d tin=%d muffle-end=%.2f now=%.2f flashbang=%d m61=%d\n", rules, pl->pev->health, img, tin, pl->m_flFlashMuffleEnd, gpGlobals->time,
+			TestGrenadeCount( pl, FLASHBANG_AMMO ), TestGrenadeCount( pl, "m61" ));
+		return;
+	}
+	if ( !strcmp( stage, "setup" ))
+	{
+		pl->RemoveAllItems( FALSE );
+		pl->TF_GiveWeapon( *usp );
+		pl->TF_GiveWeapon( *m61 );
+		pl->TF_GiveWeapon( *fbe );
+		pl->TF_GiveWeapon( *fbe );
+		pl->SelectItem( "weapon_flashbang", tf_weapon_switch::How::Instant );
+		pl->pev->health = 100;
+		TF_ClearFlashLog();
+		ALERT( at_console, "TFFLASHTEST %s: setup flashbang=%d m61=%d\n", rules, TestGrenadeCount( pl, FLASHBANG_AMMO ), TestGrenadeCount( pl, "m61" ));
+		return;
+	}
+	if ( !strcmp( stage, "label" ))
+	{
+		hudtextparms_t tp = {};
+		tp.x = 0.02f; tp.y = 0.06f; tp.effect = 0; tp.r1 = 255; tp.g1 = 255; tp.b1 = 80; tp.a1 = 255; tp.r2 = 255; tp.g2 = 255; tp.b2 = 80; tp.a2 = 255;
+		tp.fadeinTime = 0.0f; tp.fadeoutTime = 0.2f; tp.holdTime = 6.0f; tp.fxTime = 0.0f; tp.channel = 3;
+		UTIL_HudMessageAll( tp, CMD_ARGC() > 3 ? CMD_ARGV( 3 ) : "" );
+		return;
+	}
+	if ( !strcmp( stage, "result" ))
+	{
+		int img = -1, tin = -1;
+		const bool sent = TF_LastFlashSent( pl->entindex(), &img, &tin );
+		char text[200];
+		if ( sent )
+			snprintf( text, sizeof( text ), "afterimage %d/255 (%s)   tinnitus %d/255 (%s)   health %.0f -> %.0f", img, img > 0 ? "white flash + afterimage" : "NO screen effect", tin,
+				tin * 1.0f / 255.0f >= tf_flashbang::kMuffleMinStrength ? "ring + muffle" : "ring only", g_flashSceneHp, pl->pev->health );
+		else
+			snprintf( text, sizeof( text ), "no effect (out of range)   health %.0f -> %.0f", g_flashSceneHp, pl->pev->health );
+		if ( CMD_ARGC() > 3 && !strcmp( CMD_ARGV( 3 ), "hud" ))
+		{
+		hudtextparms_t tp = {};
+		tp.x = 0.02f; tp.y = 0.12f; tp.effect = 0; tp.r1 = 120; tp.g1 = 255; tp.b1 = 160; tp.a1 = 255; tp.r2 = 120; tp.g2 = 255; tp.b2 = 160; tp.a2 = 255;
+		tp.fadeinTime = 0.0f; tp.fadeoutTime = 0.2f; tp.holdTime = 6.0f; tp.fxTime = 0.0f; tp.channel = 4;
+		UTIL_HudMessageAll( tp, text );
+		}
+		ALERT( at_console, "TFFLASHTEST %s: result %s\n", rules, text );
+		return;
+	}
+	if ( !strcmp( stage, "hp" ))
+	{
+		pl->pev->health = CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 100.0f;
+		return;
+	}
+	if ( !strcmp( stage, "scene" ))
+	{
+		const char *name = CMD_ARGC() > 3 ? CMD_ARGV( 3 ) : "open";
+		int lane = 0;
+		float dx = 40.0f, yaw = 180.0f;
+		if ( !strcmp( name, "away" )) yaw = 0.0f;
+		else if ( !strcmp( name, "throw" )) yaw = 150.0f;	// the throw demo: the lane, aimed a little to the side of the prop
+		else if ( !strcmp( name, "far" )) dx = 236.0f;
+		else if ( !strcmp( name, "wall8" )) { lane = 1; dx = kFlashEye2m; }
+		else if ( !strcmp( name, "wall" )) { lane = 2; dx = kFlashEye2m; }
+		else if ( !strcmp( name, "glass" )) { lane = 5; dx = 50.0f; }
+		else if ( !strcmp( name, "mixed" )) { lane = 8; dx = 60.0f; }
+		else if ( strcmp( name, "open" )) { ALERT( at_console, "TFFLASHTEST %s: unknown scene %s\n", rules, name ); return; }
+		if ( CMD_ARGC() > 4 ) dx = (float)atof( CMD_ARGV( 4 ));
+		FlashPlace( pl, lane, dx, yaw );
+		pl->pev->health = 100;
+		g_flashSceneHp = 100.0f;
+		TF_ClearFlashLog();
+		ALERT( at_console, "TFFLASHTEST %s: scene %s lane %d dx %.1f yaw %.0f\n", rules, name, lane, dx, yaw );
+		return;
+	}
+	if ( !strcmp( stage, "fire" ))
+	{
+		FlashDetonate( g_flashSceneLane );
+		return;
+	}
+	if ( !strcmp( stage, "throw" ))
+	{
+		const float pitch = CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : -35.0f;
+		pl->pev->angles = Vector( pitch, pl->pev->v_angle.y, 0 );
+		pl->pev->v_angle = pl->pev->angles;
+		pl->pev->fixangle = 1;
+		pl->m_iTfDevForceButtons |= IN_ATTACK;
+		pl->m_flTfDevForceUntil = gpGlobals->time + 1.7f;
+		ALERT( at_console, "TFFLASHTEST %s: throw (Fire held until %.2f)\n", rules, pl->m_flTfDevForceUntil );
+		return;
+	}
+
+	// ---- the synchronous checks
+	int fails = 0;
+	auto check = [&]( bool ok, const char *what ) { TestFlashLine( ok, rules, what, fails ); };
+	pl->RemoveAllItems( FALSE );
+	for ( CBaseEntity *e = NULL; ( e = UTIL_FindEntityByClassname( e, "weaponbox" )) != NULL; )
+		UTIL_Remove( e );
+	pl->TF_GiveWeapon( *usp );
+	pl->SelectItem( "weapon_hkusp", tf_weapon_switch::How::Instant );
+
+	// give / carry / the multi-item case: an M61 (slot 1) and a flashbang (slot 2) together
+	check( pl->TF_GiveWeapon( *fbe ) && TestGrenadeCount( pl, FLASHBANG_AMMO ) == 1 && pl->m_pActiveItem && FClassnameIs( pl->m_pActiveItem->pev, "weapon_flashbang" ), "give flashbang: 1 grenade, selected" );
+	pl->TF_GiveWeapon( *fbe );
+	check( TestGrenadeCount( pl, FLASHBANG_AMMO ) == 2, "give flashbang again: 2 grenades" );
+	check( !pl->TF_GiveWeapon( *fbe ) && TestGrenadeCount( pl, FLASHBANG_AMMO ) == 2, "give flashbang at max carry (2): ignored, still 2" );
+	pl->TF_GiveWeapon( *m61 );
+	check( pl->HasNamedPlayerItem( "weapon_m61" ) && pl->HasNamedPlayerItem( "weapon_flashbang" ) && TestGrenadeCount( pl, "m61" ) == 1 && TestGrenadeCount( pl, FLASHBANG_AMMO ) == 2 && TestGrenadeCarriedInSlot( pl, 3 ) == 2,
+		"multi-item: an M61 and 2 flashbangs are carried together (two grenade slots under key 4)" );
+	CGrenadeWeaponContext *fctx = TestGrenadeCtx( pl, "weapon_flashbang" ), *mctx = TestGrenadeCtx( pl, "weapon_m61" );
+	check( fctx && mctx && fctx != mctx && fctx->m_iId == WEAPON_FLASHBANG && mctx->m_iId == WEAPON_M61, "multi-item: each type has its own grenade context" );
+	pl->SelectItem( "weapon_m61", tf_weapon_switch::How::Instant );
+	check( pl->m_pActiveItem && FClassnameIs( pl->m_pActiveItem->pev, "weapon_m61" ), "multi-item: key 4 reaches the M61" );
+	pl->SelectItem( "weapon_flashbang", tf_weapon_switch::How::Instant );
+	check( pl->m_pActiveItem && FClassnameIs( pl->m_pActiveItem->pev, "weapon_flashbang" ), "multi-item: ... and the flashbang" );
+	// drop the active flashbang (the G tap): the box holds its stack, the M61 stays
+	pl->DropPlayerItem( (char *)"", false );
+	CWeaponBox *box = TestNewestBoxWith( "weapon_flashbang" );
+	check( box && TestBoxAmmo( box, FLASHBANG_AMMO ) == 2 && TestGrenadeCount( pl, FLASHBANG_AMMO ) == 0 && !pl->HasNamedPlayerItem( "weapon_flashbang" ) && pl->HasNamedPlayerItem( "weapon_m61" ) && TestGrenadeCount( pl, "m61" ) == 1,
+		"multi-item: dropping the flashbang puts both in a box and the M61 stays carried" );
+	pl->TF_GiveWeapon( *fbe );
+	check( TestGrenadeCount( pl, FLASHBANG_AMMO ) == 1 && TestGrenadeCount( pl, "m61" ) == 1, "multi-item: a flashbang given back, the M61 count is untouched" );
+	const tf_armoury::ItemMap *arm = tf_armoury::Find( 14 );
+	check( arm && !strcmp( arm->classname, "weapon_flashbang" ), "armoury item 14 is the flashbang" );
+	const tf_grenade::Def *fd = tf_grenade::DefFor( WEAPON_FLASHBANG );
+	check( fd && fd->blastKind == tf_grenade::BlastKind::Flash && fd->effectTime == FLASHBANG_EFFECT_TIME, "the flashbang row is a Flash blast with the effect-time property" );
+
+	// (the M61 frag blast, now the Frag handler of the dispatch, is covered by the half-radius checks of tf_test_grenade)
+
+	if ( strcmp( STRING( gpGlobals->mapname ), "tf_flashtest" ))
+		ALERT( at_console, "TFFLASHTEST %s: skip the path and blast checks (they need the map tf_flashtest, this is %s)\n", rules, STRING( gpGlobals->mapname ));
+	else
+	{
+		// ---- the paths (D4): blast point -> the eye point of the lane, 2 m
+		auto path = [&]( int lane, float dx ) { return TF_FlashPath( Vector( 0, kFlashLaneY[lane], kFlashBlastZ ), Vector( dx, kFlashLaneY[lane], kFlashBlastZ ), NULL, NULL ); };
+		const float K = tf_flashbang::kMaxWallU;
+		FlashPath p0 = path( 0, kFlashEye2m ), p1 = path( 1, kFlashEye2m ), p2 = path( 2, kFlashEye2m ), p3 = path( 3, kFlashEye2m ), p4 = path( 4, kFlashEye2m );
+		check( p0.wallU == 0.0f && !p0.blocked && p0.segments == 0, "path: the open lane has no wall and does not block" );
+		check( fabsf( p1.wallU - 8.0f ) <= 1.5f && p1.blocked, UTIL_VarArgs( "path: the 8 u wall counts as %.1f u and blocks", p1.wallU ));
+		check( fabsf( p2.wallU - 16.0f ) <= 1.5f && p2.blocked, UTIL_VarArgs( "path: the 16 u wall counts as %.1f u and blocks", p2.wallU ));
+		check( fabsf( p3.wallU - 32.0f ) <= 1.5f && p3.blocked, UTIL_VarArgs( "path: the 32 u wall counts as %.1f u and blocks", p3.wallU ));
+		check( p4.wallU >= K - 0.01f && p4.capped && p4.blocked, UTIL_VarArgs( "path: the 48 u wall is capped at 1 m (%.1f u) and blocks", p4.wallU ));
+		FlashPath p5 = path( 5, kFlashEye2m ), p6 = path( 6, kFlashEye2m ), p7 = path( 7, kFlashEye2m ), p8 = path( 8, kFlashEye2m );
+		check( p5.wallU == 0.0f && p5.glassU > 2.0f && p5.glassU < 7.0f && !p5.blocked, UTIL_VarArgs( "path: the func_breakable glass (render mode texture) is glass %.1f u, no wall, not blocked", p5.glassU ));
+		check( p6.wallU == 0.0f && p6.glassU > 2.0f && p6.glassU < 7.0f && !p6.blocked, UTIL_VarArgs( "path: the world brush with the tf_dev_glass texture (material glass) is glass %.1f u, no wall, not blocked", p6.glassU ));
+		check( fabsf( p7.wallU - 8.0f ) <= 1.5f && p7.blocked, UTIL_VarArgs( "path: the solid func_wall counts as %.1f u and blocks", p7.wallU ));
+		check( fabsf( p8.wallU - 8.0f ) <= 1.5f && p8.glassU > 2.0f && p8.blocked, UTIL_VarArgs( "path: glass then an 8 u wall: the wall is %.1f u (glass %.1f u not counted) and blocks", p8.wallU, p8.glassU ));
+
+		// ---- the blasts (D5): the player is teleported, every other client is kept alive and restored below
+		float others[33] = {};
+		for ( int i = 1; i <= gpGlobals->maxClients; i++ )
+			if ( CBaseEntity *o = UTIL_PlayerByIndex( i )) others[i] = o->pev->health;
+		auto keepAlive = [&]() { for ( int i = 1; i <= gpGlobals->maxClients; i++ ) if ( CBaseEntity *o = UTIL_PlayerByIndex( i )) o->pev->health = 1000; };
+		struct Result { bool sent; int img, tin; float lost; };
+		auto blast = [&]( int lane, float dx, float yaw ) {
+			FlashPlace( pl, lane, dx, yaw );
+			keepAlive();
+			pl->m_flFlashMuffleEnd = 0.0f;
+			TF_ClearFlashLog();
+			FlashDetonate( lane );
+			Result r = { false, -1, -1, 1000.0f - pl->pev->health };
+			r.sent = TF_LastFlashSent( pl->entindex(), &r.img, &r.tin );
+			return r;
+		};
+		Result r = blast( 0, 0.0f, 180.0f );
+		check( r.sent && r.img >= 253 && r.tin >= 253 && r.lost >= 13.5f && r.lost <= 15.1f, UTIL_VarArgs( "blast at 0 m in the open (the engine truncates the damage to whole points): afterimage %d, tinnitus %d, lost %.2f (15)", r.img, r.tin, r.lost ));
+		r = blast( 0, 157.48f, 180.0f );
+		check( r.sent && abs( r.img - 128 ) <= 2 && abs( r.tin - 128 ) <= 2 && r.lost >= 6.4f && r.lost <= 7.6f, UTIL_VarArgs( "blast at 4 m in the open: afterimage %d, tinnitus %d, lost %.2f (7.5)", r.img, r.tin, r.lost ));
+		check( pl->m_flFlashMuffleEnd > gpGlobals->time + 2.0f && pl->m_flFlashMuffleEnd < gpGlobals->time + 3.0f, UTIL_VarArgs( "... the muffle lasts T x tinnitus = 2.5 s (ends in %.2f s)", pl->m_flFlashMuffleEnd - gpGlobals->time ));
+		r = blast( 0, 354.3f, 180.0f );
+		check( !r.sent && r.lost < 0.01f, UTIL_VarArgs( "blast at 9 m (outside the 8 m radius): no message, lost %.2f", r.lost ));
+		r = blast( 0, 280.0f, 180.0f );
+		check( r.sent && r.tin > 20 && r.tin < 40 && pl->m_flFlashMuffleEnd == 0.0f, UTIL_VarArgs( "blast at 7.1 m: tinnitus %d (weak) and NO muffle (under 0.25)", r.tin ));
+		const struct { int lane; float f; const char *name; } walls[] = { { 1, 0.797f, "8 u wall" }, { 2, 0.594f, "16 u wall" }, { 3, 0.187f, "32 u wall" }, { 4, 0.0f, "48 u wall" }, { 7, 0.797f, "solid func_wall (8 u)" } };
+		for ( auto &w : walls )
+		{
+			r = blast( w.lane, kFlashEye2m, 180.0f );
+			const float tinWant = 0.75f * w.f * 255.0f, lostWant = 15.0f * 0.75f * w.f;
+			if ( w.f == 0.0f )
+				check( !r.sent && r.lost < 0.05f, UTIL_VarArgs( "behind the %s at 2 m: no message, no damage (lost %.2f)", w.name, r.lost ));
+			else
+				check( r.sent && r.img == 0 && fabsf( (float)r.tin - tinWant ) <= 4.0f && r.lost >= lostWant - 1.2f && r.lost <= lostWant + 0.1f, UTIL_VarArgs( "behind the %s at 2 m: afterimage %d (no screen effect), tinnitus %d (%.0f), lost %.2f (%.2f)", w.name, r.img, r.tin, tinWant, r.lost, lostWant ));
+		}
+		r = blast( 5, kFlashEye2m, 180.0f );
+		check( r.sent && abs( r.img - 191 ) <= 3 && abs( r.tin - 191 ) <= 3 && r.lost >= 10.0f && r.lost <= 11.35f, UTIL_VarArgs( "behind the breakable glass at 2 m: as the open case (img %d, tin %d, lost %.2f)", r.img, r.tin, r.lost ));
+		r = blast( 6, kFlashEye2m, 180.0f );
+		check( r.sent && abs( r.img - 191 ) <= 3 && abs( r.tin - 191 ) <= 3 && r.lost >= 10.0f && r.lost <= 11.35f, UTIL_VarArgs( "behind the world glass pane at 2 m: as the open case (img %d, tin %d, lost %.2f)", r.img, r.tin, r.lost ));
+		r = blast( 8, kFlashEye2m, 180.0f );
+		check( r.sent && r.img == 0 && fabsf( (float)r.tin - 0.75f * 0.797f * 255.0f ) <= 4.0f && r.lost >= 15.0f * 0.75f * 0.797f - 1.2f && r.lost <= 15.0f * 0.75f * 0.797f + 0.1f, UTIL_VarArgs( "behind glass + an 8 u wall: afterimage %d, the wall alone reduces (tin %d, lost %.2f)", r.img, r.tin, r.lost ));
+		r = blast( 0, kFlashEye2m, 0.0f );
+		check( r.sent && abs( r.img - (int)floorf( 191.25f * 0.95f + 0.5f )) <= 2 && abs( r.tin - 191 ) <= 3, UTIL_VarArgs( "facing away at 2 m in the open: afterimage x 0.95 (%d), tinnitus unchanged (%d)", r.img, r.tin ));
+		pl->pev->deadflag = DEAD_DEAD;
+		r = blast( 0, 78.74f, 180.0f );
+		pl->pev->deadflag = DEAD_NO;
+		check( !r.sent, "a dead player gets no message" );
+		pl->m_afPhysicsFlags |= PFLAG_OBSERVER;
+		r = blast( 0, 78.74f, 180.0f );
+		pl->m_afPhysicsFlags &= ~PFLAG_OBSERVER;
+		check( !r.sent, "a spectator gets no message" );
+		for ( int i = 1; i <= gpGlobals->maxClients; i++ )
+			if ( CBaseEntity *o = UTIL_PlayerByIndex( i )) o->pev->health = i == pl->entindex() ? 100 : others[i];
+		pl->m_flFlashMuffleEnd = 0.0f;
+	}
+	ALERT( at_console, "TFFLASHTEST %s: %s\n", rules, fails ? "FAIL" : "ok" );
+}
+
 // tf_test_meter <client#> [report]: P15ae self-test of weapon_meter on the ACTIVE rules class (single-player or multiplayer).
 // No stage: give, slot, no ammo, the click (no bullet, no ammo), the AR-10 zoom through Fire2, the AR-10 given back. report: the live counters of a real-input run.
 static void TestMeterLine( bool ok, const char *rules, const char *what, int &fails )
@@ -2432,6 +2699,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_droprepick", Cmd_TestDropRepick_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_rof", Cmd_TestRof_f );	// P15x
 	g_engfuncs.pfnAddServerCommand( "tf_test_grenade", Cmd_TestGrenade_f );	// P15ac
+	g_engfuncs.pfnAddServerCommand( "tf_test_flashbang", Cmd_TestFlashbang_f );	// P15ag
 	g_engfuncs.pfnAddServerCommand( "tf_test_meter", Cmd_TestMeter_f );	// P15ae
 	CVAR_REGISTER( &tf_dev_grenade_fuse );	// P15ac
 	tf_eye_server::RegisterDev();	// P15z: tf_dev_eye_* cvars

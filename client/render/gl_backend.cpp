@@ -17,6 +17,7 @@ GNU General Public License for more details.
 #include "hud.h"
 #include "utils.h"
 #include "const.h"
+#include "tf_flash_effect.h"
 #include "com_model.h"
 #include <stringlib.h>
 #include "r_studioint.h"
@@ -510,6 +511,8 @@ void GL_BackendEndFrame( ref_viewpass_t *rvp, RefParams params )
 	if (hdr_rendering) {
 		R_RenderScreenQuad();
 	}
+
+	TF_FlashEffect_Render();	// P15ag: the flashbang white and afterimage, after the scene and before the HUD
 
 	GL_CleanupDrawState();
 	g_ImGuiManager.NewFrame();

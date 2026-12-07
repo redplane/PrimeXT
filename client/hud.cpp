@@ -18,6 +18,7 @@ extern void TF_Grenade_RegisterSelfTest( void );	// P15ac
 extern void TF_Corpse_RegisterSelfTest( void );	// P15o B
 extern void TF_Npc_RegisterSelfTest( void );	// P14c
 #endif
+#include "tf_flash_effect.h"	// P15ag
 
 // Tactical Force P12o: one-time bind migration. T becomes switch_fire_mode; if T was the spray logo (impulse 201, the HL default),
 // the spray moves to J. config.cfg runs after the first VidInit, so the migration runs on the first redraw (CHud::Redraw); the engine writes config.cfg on quit.
@@ -179,6 +180,7 @@ const client_sprite_t *CHud :: FindListSprite( const char *name, int res ) const
 
 void CHud :: VidInit( void )
 {
+	TF_FlashEffect_Reset();	// P15ag
 	m_tfBombState = 0;	// P15e
 	m_tfBombElapsed = 0.0f;
 	m_tfBombTimer = 0;

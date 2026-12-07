@@ -27,6 +27,9 @@ constexpr float kFloorNormalZ = 0.7f;
 constexpr float kSpinDegPerSec = 720.0f, kWobbleDeg = 90.0f, kSpinKeepOnBounce = 0.5f, kRollRadius = 1.3f, kMaxRollDegPerSec = 1080.0f;
 constexpr float kBounceSoundMinSpeed = 40.0f, kBounceSoundGap = 0.1f;
 
+enum class BlastKind : unsigned char { Frag = 0, Flash, Count };	// P15ag: what the explosion does (a handler per kind in server/tf_player_grenade.cpp)
+const char *BlastKindName( BlastKind k );	// "frag" / "flash"
+
 struct Def
 {
 	int weaponId;
@@ -44,12 +47,18 @@ struct Def
 	float shakeDuration;		// s
 	float throwRange;		// u: the farthest a throw lands on the floor the thrower stands on, from the release point (P15af; M61 12 m)
 	float runThrowRange;		// u: the same at a full forward run (M61 15 m); throwRange <= runThrowRange
+	BlastKind blastKind;		// P15ag: Frag (damage, fireball, scorch, shake) or Flash (white flash, afterimage, tinnitus)
+	const char *explodeSound;	// P15ag: played at the blast
+	float explodeVolume;
+	float explodeAttn;
+	const char *bounceSound;	// P15ag: played when the grenade bounces
+	float effectTime;		// P15ag: s, the longest effect on a player (strength 1); Flash > 0, Frag == 0
 };
 int Count();
 const Def &At( int i );
 const Def *DefFor( int weaponId );	// nullptr = not a grenade (the dev rows exist only in the test build)
 constexpr float kMaxShakeAmplitude = 16.0f;	// 4.12 fixed in 16 bits
-bool IsValid( const Def &d );		// slot 1..3, maxCarry 1..2, fuse > 0, radius > 0, damage > 0, throwPower in (0, 1], shake fields >= 0 (amplitude <= kMaxShakeAmplitude), 0 < throwRange <= runThrowRange
+bool IsValid( const Def &d );		// (P15ag: a Flash row needs effectTime > 0, a Frag row 0, and both need sounds) slot 1..3, maxCarry 1..2, fuse > 0, radius > 0, damage > 0, throwPower in (0, 1], shake fields >= 0 (amplitude <= kMaxShakeAmplitude), 0 < throwRange <= runThrowRange
 int HudPosition( const Def &d, int orderInSlot );	// ( grenadeSlot - 1 ) * 4 + orderInSlot
 
 // throw physics

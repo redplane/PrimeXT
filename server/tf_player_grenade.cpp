@@ -17,6 +17,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_ground_weapon.h"
 #include "weapons/tf_shoot_anim.h"
 #include "weapons/m61.h"
+#include "weapons/flashbang.h"
+#include "weapons/tf_flashbang.h"
+#include "tf_flash_trace.h"
 #include "weapons/tf_speed.h"
 #include "server_weapon_layer_impl.h"
 
@@ -139,7 +142,8 @@ void CPlayerGrenade::GrenadeTouch( CBaseEntity *pOther )
 
 void CPlayerGrenade::BounceSound( void )
 {
-	EMIT_SOUND( edict(), CHAN_VOICE, M61_BOUNCE_SOUND, 0.5, ATTN_NORM );
+	const tf_grenade::Def *def = tf_grenade::DefFor( m_iWeaponId );
+	EMIT_SOUND( edict(), CHAN_VOICE, def ? def->bounceSound : M61_BOUNCE_SOUND, 0.5, ATTN_NORM );
 }
 
 void CPlayerGrenade::GrenadeThink( void )
@@ -200,6 +204,134 @@ void TF_GrenadeShake( const Vector &center, const tf_grenade::Def &def )
 	}
 }
 
+// ---- the blast kinds (P15ag, D3): the common part of an explosion is CPlayerGrenade::Explode, what the blast does is a handler per tf_grenade::BlastKind ----
+
+// Frag (the M61): the fireball, the radius damage (linear falloff, walls block, no gib: the NPC corpse rule), the scorch and the screen shake
+static void TF_FragBlast( CPlayerGrenade &g, const tf_grenade::Def &def, const Vector &center, entvars_t *owner, TraceResult *pTrace, int bitsDamageType )
+{
+	const int contents = UTIL_PointContents( center );
+	MESSAGE_BEGIN( MSG_PAS, SVC_TEMPENTITY, center );
+		WRITE_BYTE( TE_EXPLOSION );
+		WRITE_COORD( center.x );
+		WRITE_COORD( center.y );
+		WRITE_COORD( center.z );
+		WRITE_SHORT( contents != CONTENTS_WATER ? g_sModelIndexFireball : g_sModelIndexWExplosion );
+		WRITE_BYTE( 80 );
+		WRITE_BYTE( 15 );
+		WRITE_BYTE( TE_EXPLFLAG_NOSOUND );	// the type's own explosion sound is played by Explode
+	MESSAGE_END();
+
+	::RadiusDamage( center, g.pev, owner, def.maxDamage, def.blastRadius, CLASS_NONE, bitsDamageType | DMG_NEVERGIB );
+
+	CBaseEntity *pEntity = CBaseEntity::Instance( pTrace->pHit );
+	if( pEntity && GET_MODEL_PTR( pEntity->edict()))
+		UTIL_StudioDecalTrace( pTrace, "scorch" );
+	else
+		UTIL_TraceCustomDecal( pTrace, "scorch", RANDOM_FLOAT( 0.0f, 360.0f ));
+
+	TF_GrenadeShake( center, def );
+}
+
+#ifdef TF_DEV_TESTS
+static int g_flashSent[33][2] = {};
+void TF_RecordFlashSent( int playerIndex, int afterimageByte, int tinnitusByte )
+{
+	if( playerIndex >= 1 && playerIndex <= 32 )
+	{
+		g_flashSent[playerIndex][0] = afterimageByte;
+		g_flashSent[playerIndex][1] = tinnitusByte;
+	}
+}
+bool TF_LastFlashSent( int playerIndex, int *afterimageByte, int *tinnitusByte )
+{
+	if( playerIndex < 1 || playerIndex > 32 || g_flashSent[playerIndex][0] < 0 )
+		return false;
+	*afterimageByte = g_flashSent[playerIndex][0];
+	*tinnitusByte = g_flashSent[playerIndex][1];
+	return true;
+}
+void TF_ClearFlashLog( void )
+{
+	for( int i = 0; i < 33; i++ )
+		g_flashSent[i][0] = g_flashSent[i][1] = -1;
+}
+#endif
+
+// Flash (the flashbang): a white light and a few sparks, up to maxDamage to every player and NPC in range (the wall curve of the path to the body), and for every
+// live player in range the white flash / afterimage / tinnitus by the strength rules (tf_flashbang), decided here by the server. Single-player and multiplayer alike:
+// nothing in the game rules classes is involved. NPCs and bots take the damage only.
+static void TF_FlashBlast( CPlayerGrenade &g, const tf_grenade::Def &def, const Vector &center, entvars_t *owner, TraceResult *, int bitsDamageType )
+{
+	MESSAGE_BEGIN( MSG_PVS, SVC_TEMPENTITY, center );
+		WRITE_BYTE( TE_DLIGHT );
+		WRITE_COORD( center.x );
+		WRITE_COORD( center.y );
+		WRITE_COORD( center.z );
+		WRITE_BYTE( (int)( def.blastRadius / 10.0f ));	// radius in tens of units: the whole effect radius lit
+		WRITE_BYTE( 255 );
+		WRITE_BYTE( 255 );
+		WRITE_BYTE( 255 );
+		WRITE_BYTE( 3 );	// life, tenths of a second
+		WRITE_BYTE( 8 );	// decay
+	MESSAGE_END();
+	MESSAGE_BEGIN( MSG_PVS, SVC_TEMPENTITY, center );
+		WRITE_BYTE( TE_SPARKS );
+		WRITE_COORD( center.x );
+		WRITE_COORD( center.y );
+		WRITE_COORD( center.z );
+	MESSAGE_END();
+
+	const Vector src = center + Vector( 0, 0, 1 );	// as ::RadiusDamage: in case the grenade is lying on the ground
+	entvars_t *attacker = owner ? owner : g.pev;	// as ::RadiusDamage: an ownerless grenade is its own attacker
+	const float R = def.blastRadius;
+
+	// damage: every player and NPC in range
+	for( CBaseEntity *e = NULL; ( e = UTIL_FindEntityInSphere( e, src, R )) != NULL; )
+	{
+		if( e->pev->takedamage == DAMAGE_NO || !( e->pev->flags & ( FL_CLIENT | FL_MONSTER )))
+			continue;
+		const Vector body = e->BodyTarget( src );
+		const float dist = ( body - src ).Length();
+		const FlashPath path = TF_FlashPath( src, body, g.edict(), e->edict());
+		const float dmg = tf_flashbang::Damage( def, dist, path.wallU );
+		const char *kind = e->IsPlayer() ? ( ( e->pev->flags & FL_FAKECLIENT ) ? "bot" : "player" ) : "npc";
+		ALERT( at_aiconsole, "TFFLASH hit ent=%d kind=%s d=%.2f wall=%.2f glass=%.2f capped=%d dmg=%.2f (body)\n", e->entindex(), kind, dist / tf_grenade::kInchesPerMeter,
+			path.wallU / tf_grenade::kInchesPerMeter, path.glassU / tf_grenade::kInchesPerMeter, path.capped ? 1 : 0, dmg );
+		if( dmg > 0.0f )
+			e->TakeDamage( g.pev, attacker, dmg, bitsDamageType | DMG_NEVERGIB );	// friendly fire through the game rules, as the M61
+	}
+
+	// the eyes: every live player in range (a spectator and a dead player get nothing; a bot takes the damage only)
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !pl || !pl->IsPlayer() || !pl->IsAlive() || ( pl->m_afPhysicsFlags & PFLAG_OBSERVER ) || ( pl->pev->flags & FL_FAKECLIENT ))
+			continue;
+		const Vector eye = pl->pev->origin + pl->pev->view_ofs;
+		const float dist = ( eye - src ).Length();
+		if( !( dist < R ))
+			continue;
+		const FlashPath path = TF_FlashPath( src, eye, g.edict(), pl->edict());
+		UTIL_MakeVectors( pl->pev->v_angle );
+		const Vector fwd = gpGlobals->v_forward, toBlast = src - eye;
+		tf_flashbang::StrengthIn in;
+		in.distance = dist;
+		in.wallU = path.wallU;
+		in.eyeBlocked = path.blocked;
+		in.viewForward = { fwd.x, fwd.y, fwd.z };
+		in.eyeToBlast = { toBlast.x, toBlast.y, toBlast.z };
+		const tf_flashbang::Strength st = tf_flashbang::StrengthFor( def, in );
+		ALERT( at_aiconsole, "TFFLASH hit ent=%d kind=player d=%.2f wall=%.2f glass=%.2f capped=%d range=%.3f img=%.3f tin=%.3f facing=%s (eye)\n", pl->entindex(), dist / tf_grenade::kInchesPerMeter,
+			path.wallU / tf_grenade::kInchesPerMeter, path.glassU / tf_grenade::kInchesPerMeter, path.capped ? 1 : 0, st.range, st.afterimage, st.tinnitus, st.facing < 1.0f ? "away" : "toward" );
+		if( st.afterimage >= tf_flashbang::kMinStrength || st.tinnitus >= tf_flashbang::kMinStrength )
+			pl->TF_ApplyFlash( st.afterimage >= tf_flashbang::kMinStrength ? st.afterimage : 0.0f, st.tinnitus >= tf_flashbang::kMinStrength ? st.tinnitus : 0.0f, def.effectTime, center );
+	}
+}
+
+typedef void ( *TF_BlastFn )( CPlayerGrenade &, const tf_grenade::Def &, const Vector &, entvars_t *, TraceResult *, int );
+static const TF_BlastFn kBlastFns[] = { TF_FragBlast, TF_FlashBlast };	// indexed by tf_grenade::BlastKind
+static_assert( sizeof( kBlastFns ) / sizeof( kBlastFns[0] ) == (size_t)tf_grenade::BlastKind::Count, "P15ag: one blast handler per BlastKind" );
+
 void CPlayerGrenade::Explode( TraceResult *pTrace, int bitsDamageType )
 {
 	const tf_grenade::Def *def = tf_grenade::DefFor( m_iWeaponId );
@@ -214,18 +346,6 @@ void CPlayerGrenade::Explode( TraceResult *pTrace, int bitsDamageType )
 		SetAbsOrigin( pTrace->vecEndPos + pTrace->vecPlaneNormal * 8.0f );	// out of the wall a little, so the blast is not inside it
 
 	Vector absOrigin = GetAbsOrigin();
-	const int contents = UTIL_PointContents( absOrigin );
-
-	MESSAGE_BEGIN( MSG_PAS, SVC_TEMPENTITY, absOrigin );
-		WRITE_BYTE( TE_EXPLOSION );
-		WRITE_COORD( absOrigin.x );
-		WRITE_COORD( absOrigin.y );
-		WRITE_COORD( absOrigin.z );
-		WRITE_SHORT( contents != CONTENTS_WATER ? g_sModelIndexFireball : g_sModelIndexWExplosion );
-		WRITE_BYTE( 80 );
-		WRITE_BYTE( 15 );
-		WRITE_BYTE( TE_EXPLFLAG_NOSOUND );	// the type's own explosion sound below
-	MESSAGE_END();
 
 	CSoundEnt::InsertSound( bits_SOUND_COMBAT, absOrigin, NORMAL_EXPLOSION_VOLUME, 3.0 );
 	entvars_t *pevOwner = pev->owner ? VARS( pev->owner ) : NULL;
@@ -236,18 +356,15 @@ void CPlayerGrenade::Explode( TraceResult *pTrace, int bitsDamageType )
 		if( e->pev->takedamage != DAMAGE_NO )
 			hits++;
 
-	ALERT( at_aiconsole, "TFGREN explode ent=%d w=%d fuse=%.2f radius=%.1f dmg=%.1f hits=%d owner=%d\n", entindex(), m_iWeaponId, m_flFuse, radius, damage, hits, pevOwner ? ENTINDEX( ENT( pevOwner )) : 0 );
-	::RadiusDamage( absOrigin, pev, pevOwner, damage, radius, CLASS_NONE, bitsDamageType | DMG_NEVERGIB );	// linear falloff, walls block, no gib (the NPC corpse rule)
-
-	CBaseEntity *pEntity = CBaseEntity::Instance( pTrace->pHit );
-	if( pEntity && GET_MODEL_PTR( pEntity->edict()))
-		UTIL_StudioDecalTrace( pTrace, "scorch" );
-	else
-		UTIL_TraceCustomDecal( pTrace, "scorch", RANDOM_FLOAT( 0.0f, 360.0f ));
+	ALERT( at_aiconsole, "TFGREN explode ent=%d w=%d fuse=%.2f radius=%.1f dmg=%.1f hits=%d owner=%d kind=%s\n", entindex(), m_iWeaponId, m_flFuse, radius, damage, hits, pevOwner ? ENTINDEX( ENT( pevOwner )) : 0,
+		def ? tf_grenade::BlastKindName( def->blastKind ) : "frag" );
 
 	if( def )
-		TF_GrenadeShake( absOrigin, *def );
-	EMIT_SOUND( ENT( pev ), CHAN_WEAPON, M61_EXPLODE_SOUND, M61_EXPLODE_VOLUME, M61_EXPLODE_ATTN );
+		kBlastFns[(int)def->blastKind]( *this, *def, absOrigin, pevOwner, pTrace, bitsDamageType );
+	else
+		::RadiusDamage( absOrigin, pev, pevOwner, damage, radius, CLASS_NONE, bitsDamageType | DMG_NEVERGIB );
+
+	EMIT_SOUND( ENT( pev ), CHAN_WEAPON, def ? def->explodeSound : M61_EXPLODE_SOUND, def ? def->explodeVolume : M61_EXPLODE_VOLUME, def ? def->explodeAttn : M61_EXPLODE_ATTN );
 	pev->effects |= EF_NODRAW;
 	SetThink( &CGrenade::Smoke );
 	SetAbsVelocity( g_vecZero );

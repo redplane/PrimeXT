@@ -48,6 +48,8 @@ list(APPEND CLDLL_SOURCES
 	"tf_accuracy_selftest.cpp"
 	"tf_weapons_selftest.cpp"
 	"tf_grenade_selftest.cpp"
+	"tf_flashbang_selftest.cpp"
+	"tf_flash_effect.cpp"
 	"tf_occlusion_selftest.cpp"
 	"tf_nav_selftest.cpp"
 	"tf_bot_selftest.cpp"

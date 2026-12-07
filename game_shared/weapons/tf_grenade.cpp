@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "weapons/tf_grenade.h"
 #include "weapons/m61.h"
+#include "weapons/flashbang.h"
 #ifdef TF_DEV_TESTS
 #include "weapons/tf_dev_grenade.h"
 #endif
@@ -22,11 +23,12 @@ namespace
 constexpr float kDevThrowRange = M61_THROW_RANGE_M * kInchesPerMeter, kDevRunThrowRange = M61_RUN_THROW_RANGE_M * kInchesPerMeter;	// the dev grenades throw as the M61
 #endif
 const Def kDefs[] = {
-	{ WEAPON_M61, M61_CODE, M61_AMMO, M61_GRENADE_SLOT, M61_MAX_CARRY, M61_FUSE_TIME, M61_BLAST_RADIUS_M * kInchesPerMeter, M61_MAX_DAMAGE, 1.0f, M61_SHAKE_RADIUS_M * kInchesPerMeter, M61_SHAKE_AMPLITUDE, M61_SHAKE_FREQUENCY, M61_SHAKE_DURATION, M61_THROW_RANGE_M * kInchesPerMeter, M61_RUN_THROW_RANGE_M * kInchesPerMeter },
+	{ WEAPON_M61, M61_CODE, M61_AMMO, M61_GRENADE_SLOT, M61_MAX_CARRY, M61_FUSE_TIME, M61_BLAST_RADIUS_M * kInchesPerMeter, M61_MAX_DAMAGE, 1.0f, M61_SHAKE_RADIUS_M * kInchesPerMeter, M61_SHAKE_AMPLITUDE, M61_SHAKE_FREQUENCY, M61_SHAKE_DURATION, M61_THROW_RANGE_M * kInchesPerMeter, M61_RUN_THROW_RANGE_M * kInchesPerMeter, BlastKind::Frag, M61_EXPLODE_SOUND, M61_EXPLODE_VOLUME, M61_EXPLODE_ATTN, M61_BOUNCE_SOUND, 0.0f },
+	{ WEAPON_FLASHBANG, FLASHBANG_CODE, FLASHBANG_AMMO, FLASHBANG_GRENADE_SLOT, FLASHBANG_MAX_CARRY, FLASHBANG_FUSE_TIME, FLASHBANG_BLAST_RADIUS_M * kInchesPerMeter, FLASHBANG_MAX_DAMAGE, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, FLASHBANG_THROW_RANGE_M * kInchesPerMeter, FLASHBANG_RUN_THROW_RANGE_M * kInchesPerMeter, BlastKind::Flash, FLASHBANG_EXPLODE_SOUND, FLASHBANG_EXPLODE_VOLUME, FLASHBANG_EXPLODE_ATTN, FLASHBANG_BOUNCE_SOUND, FLASHBANG_EFFECT_TIME },
 #ifdef TF_DEV_TESTS
-	{ WEAPON_TF_DEVGRENADE1, TF_DEVGRENADE1_CODE, TF_DEVGRENADE1_AMMO, 1, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, kDevThrowRange, kDevRunThrowRange },
-	{ WEAPON_TF_DEVGRENADE2, TF_DEVGRENADE2_CODE, TF_DEVGRENADE2_AMMO, 2, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f, 10.0f * kInchesPerMeter, 8.0f, 100.0f, 1.0f, kDevThrowRange, kDevRunThrowRange },
-	{ WEAPON_TF_DEVGRENADE3, TF_DEVGRENADE3_CODE, TF_DEVGRENADE3_AMMO, 3, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, kDevThrowRange, kDevRunThrowRange },
+	{ WEAPON_TF_DEVGRENADE1, TF_DEVGRENADE1_CODE, TF_DEVGRENADE1_AMMO, 1, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, kDevThrowRange, kDevRunThrowRange, BlastKind::Frag, M61_EXPLODE_SOUND, M61_EXPLODE_VOLUME, M61_EXPLODE_ATTN, M61_BOUNCE_SOUND, 0.0f },
+	{ WEAPON_TF_DEVGRENADE2, TF_DEVGRENADE2_CODE, TF_DEVGRENADE2_AMMO, 2, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f, 10.0f * kInchesPerMeter, 8.0f, 100.0f, 1.0f, kDevThrowRange, kDevRunThrowRange, BlastKind::Frag, M61_EXPLODE_SOUND, M61_EXPLODE_VOLUME, M61_EXPLODE_ATTN, M61_BOUNCE_SOUND, 0.0f },
+	{ WEAPON_TF_DEVGRENADE3, TF_DEVGRENADE3_CODE, TF_DEVGRENADE3_AMMO, 3, 2, 4.0f, 5.0f * kInchesPerMeter, 50.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, kDevThrowRange, kDevRunThrowRange, BlastKind::Frag, M61_EXPLODE_SOUND, M61_EXPLODE_VOLUME, M61_EXPLODE_ATTN, M61_BOUNCE_SOUND, 0.0f },
 #endif
 };
 constexpr float kBusyMin = 0.001f;
@@ -51,7 +53,20 @@ bool IsValid( const Def &d )
 	return d.grenadeSlot >= 1 && d.grenadeSlot <= kGrenadeSlots && d.maxCarry >= 1 && d.maxCarry <= kMaxPerSlot && d.fuseSeconds > 0.0f
 		&& d.blastRadius > 0.0f && d.maxDamage > 0.0f && d.throwPower > 0.0f && d.throwPower <= 1.0f
 		&& d.shakeRadius >= 0.0f && d.shakeAmplitude >= 0.0f && d.shakeAmplitude <= kMaxShakeAmplitude && d.shakeFrequency >= 0.0f && d.shakeDuration >= 0.0f
-		&& d.throwRange > 0.0f && d.throwRange <= d.runThrowRange;
+		&& d.throwRange > 0.0f && d.throwRange <= d.runThrowRange
+		&& (int)d.blastKind >= 0 && (int)d.blastKind < (int)BlastKind::Count && d.explodeSound && *d.explodeSound && d.bounceSound && *d.bounceSound
+		&& d.explodeVolume > 0.0f && d.explodeAttn >= 0.0f
+		&& ( d.blastKind == BlastKind::Flash ? d.effectTime > 0.0f : d.effectTime == 0.0f );
+}
+
+const char *BlastKindName( BlastKind k )
+{
+	switch( k )
+	{
+	case BlastKind::Frag: return "frag";
+	case BlastKind::Flash: return "flash";
+	default: return "?";
+	}
 }
 
 int HudPosition( const Def &d, int orderInSlot ) { return ( d.grenadeSlot - 1 ) * 4 + orderInSlot; }

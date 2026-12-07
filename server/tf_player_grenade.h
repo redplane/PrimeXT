@@ -46,4 +46,9 @@ int TF_LiveGrenadeCount( void );
 int TF_LastShakeWire( int playerIndex );								// test build: the amplitude (wire value, 4.12 fixed) last sent to that player (1-based); 0 = none since TF_ClearShakeLog
 void TF_ClearShakeLog( void );
 #endif
+#ifdef TF_DEV_TESTS
+void TF_RecordFlashSent( int playerIndex, int afterimageByte, int tinnitusByte );				// test build: what TFFlash last carried to that player (1-based); -1 = none since TF_ClearFlashLog
+bool TF_LastFlashSent( int playerIndex, int *afterimageByte, int *tinnitusByte );
+void TF_ClearFlashLog( void );
+#endif
 void TF_GrenadeShake( const Vector &center, const tf_grenade::Def &def );				// every live player in range gets its own distance-scaled screen shake										// test build: live CPlayerGrenade entities

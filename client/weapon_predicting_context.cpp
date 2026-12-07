@@ -33,6 +33,7 @@ GNU General Public License for more details.
 #include "weapons/sg552.h"
 #include "weapons/c4.h"
 #include "weapons/m61.h"
+#include "weapons/flashbang.h"
 #ifdef TF_DEV_TESTS
 #include "weapons/tf_dev_grenade.h"
 #endif
@@ -506,6 +507,9 @@ CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID
 				break;
 			case WEAPON_M61:	// P15ac
 				m_weaponsState[weaponID] = std::make_unique<CM61WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+				break;
+			case WEAPON_FLASHBANG:	// P15ag
+				m_weaponsState[weaponID] = std::make_unique<CFlashbangWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
 				break;
 #ifdef TF_DEV_TESTS
 			case WEAPON_TF_DEVGRENADE1:

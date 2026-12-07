@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 #include "weapons/m61.h"
+#include "weapons/flashbang.h"
 #include "weapons/tf_loadout.h"
 #ifdef TF_DEV_TESTS
 #include "weapons/tf_dev_primary.h"
@@ -51,6 +52,7 @@ constexpr Row kRows[] = {
 	{ WEAPON_MP7, MP7_DEFAULT_CARRY },
 	{ WEAPON_P90, P90_DEFAULT_CARRY },
 	{ WEAPON_DRAGUNOV, DRAGUNOV_DEFAULT_CARRY },
+	{ WEAPON_FLASHBANG, FLASHBANG_DEFAULT_CARRY },	// P15ag
 	{ WEAPON_M61, M61_DEFAULT_CARRY },	// P15ac: the one grenade a new M61 brings (a grenade takes it through its own rule, tf_grenade; this row is the data)
 #ifdef TF_DEV_TESTS
 	{ 61, M61_DEFAULT_CARRY }, { 62, M61_DEFAULT_CARRY }, { 63, M61_DEFAULT_CARRY },	// P15ac: the dev grenades

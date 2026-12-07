@@ -55,6 +55,7 @@
 #include "weapons/tf_scope.h"
 #include "weapons/tf_weapon_select.h"
 #include "weapons/tf_grenade.h"
+#include "weapons/tf_flashbang.h"
 #include "weapons/tf_weapon_registry.h"
 #include "tf_player_grenade.h"
 #include "weapons/tf_grenade_weapon.h"
@@ -166,6 +167,7 @@ BEGIN_DATADESC( CBasePlayer )
 	DEFINE_AUTO_ARRAY( m_szAnimExtention, FIELD_CHARACTER ),
 	DEFINE_FUNCTION( PlayerDeathThink ),
 	DEFINE_FIELD( m_iSndRoomtype, FIELD_INTEGER ),
+	DEFINE_FIELD( m_flFlashMuffleEnd, FIELD_TIME ),
 END_DATADESC()	
 
 LINK_ENTITY_TO_CLASS( player, CBasePlayer );
@@ -2810,6 +2812,7 @@ void CBasePlayer::Spawn( void )
 	m_iTfDevForceButtons = 0;
 	m_flTfDevForceUntil = 0.0f;
 #endif
+	m_flFlashMuffleEnd = 0.0f;	// P15ag
 	pev->classname		= MAKE_STRING("player");
 	pev->health		= 100;
 	pev->armorvalue		= 0;
@@ -4393,14 +4396,26 @@ void CBasePlayer :: UpdateClientData( void )
 		// cache FOV change at end of function, so weapon updates can see that FOV has changed
 	}
 
-          if( m_iSndRoomtype != m_iClientSndRoomtype )
-          {
+	// P15ag: while a flashbang's tinnitus lasts the world is muffled (the DSP underwater preset); the env_sound room type comes back by itself
+	int wantRoomtype = m_iSndRoomtype;
+	if( m_flFlashMuffleEnd > 0.0f )
+	{
+		if( gpGlobals->time < m_flFlashMuffleEnd )
+			wantRoomtype = tf_flashbang::kMuffleRoomType;
+		else
+		{
+			ALERT( at_aiconsole, "TFFLASH muffle-end p=%d\n", entindex() );
+			m_flFlashMuffleEnd = 0.0f;
+		}
+	}
+	if( wantRoomtype != m_iClientSndRoomtype )
+	{
 		//update dsp sound
-          	MESSAGE_BEGIN( MSG_ONE, SVC_ROOMTYPE, NULL, pev );
-			WRITE_SHORT( m_iSndRoomtype );
+		MESSAGE_BEGIN( MSG_ONE, SVC_ROOMTYPE, NULL, pev );
+			WRITE_SHORT( wantRoomtype );
 		MESSAGE_END();
-          	m_iClientSndRoomtype = m_iSndRoomtype;
-          }
+		m_iClientSndRoomtype = wantRoomtype;
+	}
   
 	// P12o: the active weapon firing mode for the HUD (cl_lw 0 and server refusals)
 	{
@@ -5285,6 +5300,36 @@ int CBasePlayer::TF_BackWeaponModelIndex( int backId )
 // TF_GiveWeapon - P11j: give <weapon>. If the weapon's slot is occupied, drop (or remove) the occupant, then give the new
 // weapon and select it. The caller has already checked sv_cheats.
 //=========================================================
+// P15ag: a flashbang reached this player. The server decides the strength (one authority, single-player and multiplayer alike); the client presents it (TFFlash).
+// afterimage 0 = no screen effect (behind a wall): the ring and the muffle only. The muffle lasts as long as the tinnitus and only when it is strong enough.
+void CBasePlayer::TF_ApplyFlash( float afterimage, float tinnitus, float effectTime, const Vector &blast )
+{
+	const unsigned char img = tf_flashbang::PackStrength( afterimage ), tin = tf_flashbang::PackStrength( tinnitus );
+	const float strength = afterimage > tinnitus ? afterimage : tinnitus;
+	const float dur = tf_flashbang::EffectDuration( strength, effectTime );
+	MESSAGE_BEGIN( MSG_ONE, gmsgTFFlash, NULL, pev );
+		WRITE_BYTE( img );
+		WRITE_BYTE( tin );
+		WRITE_SHORT( (int)floorf( effectTime * 100.0f + 0.5f ));
+		WRITE_COORD( blast.x );
+		WRITE_COORD( blast.y );
+		WRITE_COORD( blast.z );
+	MESSAGE_END();
+	ALERT( at_aiconsole, "TFFLASH send p=%d img=%d tin=%d T=%.2f dur=%.2f\n", entindex(), (int)img, (int)tin, effectTime, dur );
+	if( tf_flashbang::MuffleApplies( tinnitus ))
+	{
+		const float until = gpGlobals->time + tf_flashbang::EffectDuration( tinnitus, effectTime );
+		if( until > m_flFlashMuffleEnd )
+		{
+			m_flFlashMuffleEnd = until;
+			ALERT( at_aiconsole, "TFFLASH muffle p=%d until=%.2f\n", entindex(), until );
+		}
+	}
+#ifdef TF_DEV_TESTS
+	TF_RecordFlashSent( entindex(), img, tin );
+#endif
+}
+
 bool CBasePlayer::TF_GiveWeapon( const tf_weapon_registry::WeaponEntry &entry )
 {
 	if ( !IsAlive() || ( pev->flags & FL_SPECTATOR ) || ( m_afPhysicsFlags & PFLAG_OBSERVER ) || g_fGameOver )

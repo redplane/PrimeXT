@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/dragunov.h"
 #include "weapons/c4.h"
 #include "weapons/m61.h"
+#include "weapons/flashbang.h"
 #ifdef TF_DEV_TESTS
 #include "weapons/tf_dev_grenade.h"
 #include "weapons/tf_dev_meter.h"
@@ -52,6 +53,7 @@ const WeaponEntry kEntries[] = {
 	{ C4_CODE, "weapon_c4", WEAPON_C4, "C4", C4_TRIGGER_MODES, WeaponClass::Equipment, C4_P_MODEL, C4_WEIGHT_KG, -1, C4_HOLD_EXT },	// P15d: no last-shot sequence
 	{ SG552_CODE, "weapon_sg552", WEAPON_SG552, "SG 552", SG552_TRIGGER_MODES, WeaponClass::Rifle, SG552_P_MODEL, SG552_WEIGHT_KG, SG552_LAST_SHOT_ANIM, SG552_HOLD_EXT, SG552_NAMED_ANIMS },	// P15q
 	{ M61_CODE, "weapon_m61", WEAPON_M61, "M61", M61_TRIGGER_MODES, WeaponClass::Grenade, M61_P_MODEL, M61_WEIGHT_KG, -1, M61_HOLD_EXT, M61_NAMED_ANIMS, M61_GRENADE_ANIMS },	// P15ac
+	{ FLASHBANG_CODE, "weapon_flashbang", WEAPON_FLASHBANG, "Flashbang", FLASHBANG_TRIGGER_MODES, WeaponClass::Grenade, FLASHBANG_P_MODEL, FLASHBANG_WEIGHT_KG, -1, FLASHBANG_HOLD_EXT, FLASHBANG_NAMED_ANIMS, FLASHBANG_GRENADE_ANIMS },	// P15ag
 #ifdef TF_DEV_TESTS
 	{ TF_DEVGRENADE1_CODE, "weapon_devgrenade1", WEAPON_TF_DEVGRENADE1, "DEV GREN 1", M61_TRIGGER_MODES, WeaponClass::Grenade, M61_P_MODEL, M61_WEIGHT_KG, -1, M61_HOLD_EXT, false, true },
 	{ TF_DEVGRENADE2_CODE, "weapon_devgrenade2", WEAPON_TF_DEVGRENADE2, "DEV GREN 2", M61_TRIGGER_MODES, WeaponClass::Grenade, M61_P_MODEL, M61_WEIGHT_KG, -1, M61_HOLD_EXT, false, true },
