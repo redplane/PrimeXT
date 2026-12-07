@@ -1817,7 +1817,7 @@ void TestP90Context( void )
 		Check( ii.iId == WEAPON_P90 && ii.iSlot == 0 && ii.iPosition == 7 && ii.iMaxClip == 50 && ii.iWeight == 26 && !strcmp( ii.pszAmmo1, "57mm" ) && ii.iMaxAmmo1 == 100,
 			"P90 ItemInfo: id 23, slot 0 (primary), position 7, clip 50, weight 26, 57mm, max 100" );
 		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == 3 && Near( probe.GetSpeedPenalty(), 11.238f, 0.01f ), "P90: born in Full-Auto, modes 3 (Semi + Full-Auto), speed penalty 11.2 (136.3 u/s)" );
-		Check( probe.m_iId == WEAPON_P90 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/p90/dryfire_p90.wav" ), "P90: weapon id 23, item slot 1, the dry-fire click path" );
+		Check( probe.m_iId == WEAPON_P90 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/p-90/dryfire_p-90.wav" ), "P90: weapon id 23, item slot 1, the dry-fire click path" );
 		Check( probe.m_flMinAccuracy == 70.0f && probe.m_flAccuracyDrop == 1.0f && probe.m_flAccuracyStableTime == 1.5f, "P90 sustained fire: the defaults (min 70, drop 1, stable 1.5 s)" );
 		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_P90 ), got = probe.GetSustained();
 		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.burstDrop == got.burstDrop, "P90 sustained fire: the HUD registry agrees with the context" );
@@ -1830,9 +1830,12 @@ void TestP90Context( void )
 		Check( s.SetMode( kSemi ) && s.w->GetTriggerMode() == kSemi && s.SetMode( kFullAuto ) && s.w->GetTriggerMode() == kFullAuto, "P90: SetTriggerMode accepts 1 and 2" );
 		Check( !s.SetMode( kBurst ) && !s.SetMode( 0 ) && !s.SetMode( 3 ) && !s.SetMode( 8 ) && s.w->GetTriggerMode() == kFullAuto, "P90: SetTriggerMode refuses Burst (4), 0, 3 and 8, the mode stays" );
 		Check( NextSupported( s.w->TriggerModeDef(), kFullAuto ) == kSemi && NextSupported( s.w->TriggerModeDef(), kSemi ) == kFullAuto, "P90: the T cycle is Full-Auto -> Semi -> Full-Auto (no Burst)" );
-		Check( Near( s.w->FallbackShootAnimLength( P90_SHOOT1 ), 21.0 / 30.0 ) && Near( s.w->FallbackShootAnimLength( P90_SHOOT3 ), 21.0 / 30.0 )
-			&& s.w->FallbackShootAnimLength( P90_IDLE ) == 0.0f && s.w->FallbackShootAnimLength( P90_RELOAD ) == 0.0f && s.w->FallbackShootAnimLength( P90_DRAW ) == 0.0f,
-			"P90: FallbackShootAnimLength of shoot1-3 is 0.700 s, the others 0" );
+		using tf_weapon_anim::Role;	// P15aj: the named set
+		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 21.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 21.0 / 30.0 )
+			&& Near( s.w->FallbackAnimLength( Role::Draw ), 17.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::DrawEmpty ), 17.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::DrawInitial ), 44.0 / 38.0 )
+			&& Near( s.w->FallbackAnimLength( Role::Reload ), 96.0 / 36.0 ) && Near( s.w->FallbackAnimLength( Role::ReloadEmpty ), 124.0 / 36.0 )
+			&& s.w->FallbackAnimLength( Role::Idle ) == 0.0f && s.w->FallbackAnimLength( Role::Holster ) == 0.0f,
+			"P15aj P90: named set; FallbackAnimLength shoot / shoot_empty 0.700 s, draw / draw_empty 0.567 s, draw_initial 1.158 s, reload 2.667 s, reload_empty 3.444 s, idle and holster 0" );
 	}
 	// Full-Auto, Fire held 1 s: 0.066 s per round
 	{
@@ -1899,18 +1902,24 @@ void TestP90ModelLength( void )
 	gEngfuncs.CL_LoadModel( path, &idx );
 	if( idx <= 0 )
 	{
-		gEngfuncs.Con_Printf( "SKIP installed model: P90 shoot1-3 length (dev assets missing, run scripts\\import-dev-assets.bat)\n" );
+		gEngfuncs.Con_Printf( "SKIP installed model: P90 shoot / shoot_empty length (dev assets missing, run scripts\\import-dev-assets.bat)\n" );
 		return;
 	}
 	bool ok = true;
 	float len = -1.0f;
-	for( int s = P90_SHOOT1; ok && s <= P90_SHOOT3; s++ )
+	for( const char *label : { "shoot", "shoot_empty" })	// P15aj: the human's model on the named set, found by name
 	{
+		const int s = tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( idx ), label );
+		ok = s >= 0;
+		if( !ok )
+			break;
 		len = TF_ClientSequenceLength( idx, s );
 		ok = len >= 0.0f && fabs( len - P90_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep;
+		if( !ok )
+			break;
 	}
 	char name[160];
-	sprintf_s( name, sizeof( name ), "installed model: P90 shoot1-3 length %.4f s is within 1 ms of the fallback constant %.4f", len, (float)P90_SHOOT_ANIM_TIME );
+	sprintf_s( name, sizeof( name ), "installed model: P90 shoot / shoot_empty length %.4f s is within 1 ms of the fallback constant %.4f", len, (float)P90_SHOOT_ANIM_TIME );
 	Check( ok, name );
 }
 
@@ -2874,9 +2883,8 @@ void TestMac10ModelLength( void )
 
 void TestLastShotContext( void )
 {
-	// P15p: the USP runs on the named set (idle_empty after shoot_empty, not a held frame): TestNamedUspSim covers it; P15q: the Glock too; P15ab: the AR-10 (shoot_empty by name, TestAR10ModelLength); P15ah: the MP7 (TestMP7ModelLength); the Colt keeps these checks
+	// P15p: the USP runs on the named set (idle_empty after shoot_empty, not a held frame): TestNamedUspSim covers it; P15q: the Glock too; P15ab: the AR-10 (shoot_empty by name, TestAR10ModelLength); P15ah: the MP7 (TestMP7ModelLength); P15aj: the P90 (TestP90ModelLength); the Colt keeps these checks
 	LastShotPistolChecks<CColtPythonWeaponContext>( WEAPON_COLTPYTHON, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_IDLE1, COLTPYTHON_SHOOT1, COLTPYTHON_SHOOT2, "Colt Python" );
-	LastShotNoSequenceChecks<CP90WeaponContext>( WEAPON_P90, P90_SHOOT1, P90_SHOOT3, P90_IDLE, "P90" );
 }
 
 // ---- P15k: an empty weapon stays in hand and is reloaded by hand (players); a bot keeps the automatic switch and reload

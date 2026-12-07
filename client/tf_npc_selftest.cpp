@@ -115,7 +115,7 @@ void TestPoseFor( void )
 void TestLoadout( void )
 {
 	using namespace tf_npc_loadout;
-	const char *yes[] = { "mp7", "p90", "awp", "ar-10", "dragunov" }, *no[] = { "hk-usp", "colt-python", "m-3", "famas-g2", "aug-a1" };
+	const char *yes[] = { "mp7", "p-90", "awp", "ar-10", "dragunov" }, *no[] = { "hk-usp", "colt-python", "m-3", "famas-g2", "aug-a1" };
 	bool canUse = true, cannot = true;
 	for( const char *c : yes ) { const auto *e = tf_weapon_registry::FindByCode( c ); if( !e || !NpcCanUse( *e )) canUse = false; }
 	for( const char *c : no ) { const auto *e = tf_weapon_registry::FindByCode( c ); if( !e || NpcCanUse( *e )) cannot = false; }
@@ -948,7 +948,7 @@ void TestNpcPlayerAnim( void )
 	Check( !strcmp( ExtensionFor( nullptr ), "knife" ), "TestNpcPlayerAnim: no weapon -> knife" );
 	// every registry row against the literal list (keeps the table in step with the DefaultDeploy extensions of the weapons)
 	struct Row { const char *code, *ext; };
-	static const Row list[] = { { "meter", "ak47" }, { "hk-usp", "onehanded" }, { "colt-python", "onehanded" }, { "glock-17", "onehanded" }, { "m-3", "shotgun" }, { "xm1014", "shotgun" }, { "mp7", "mp5" }, { "p90", "carbine" },
+	static const Row list[] = { { "meter", "ak47" }, { "hk-usp", "onehanded" }, { "colt-python", "onehanded" }, { "glock-17", "onehanded" }, { "m-3", "shotgun" }, { "xm1014", "shotgun" }, { "mp7", "mp5" }, { "p-90", "carbine" },
 		{ "famas-g2", "ak47" }, { "aug-a1", "carbine" }, { "ar-10", "ak47" }, { "awp", "ak47" }, { "dragunov", "ak47" }, { "ak-47", "ak47" }, { "mac10", "onehanded" }, { "c4", "c4" }, { "sg-552", "ak47" }, { "m-61", "grenade" }, { "dev-grenade-1", "grenade" }, { "dev-grenade-2", "grenade" }, { "dev-grenade-3", "grenade" } };	// P15ac (flagged): the grenades hold "grenade"	// P15d: the C4 (Equipment) holds "c4"
 	bool all = true;
 	int seen = 0;

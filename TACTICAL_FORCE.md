@@ -1423,6 +1423,14 @@ A dead body (a player, a bot, an NPC corpse) that comes to rest on a support too
 - **Fallback lengths** (only when the model cannot be read): shoot / shoot_empty 68 frames at 35 fps (1.9143 s), draw / draw_empty 32 at 30, draw_initial 71 at 30, reload `AWP_RELOAD_TIME` 2.9 s (the model: 143 frames at 48 fps, 2.9583 s).
 - **Import:** `call :skin awp` copies `build_awp_awp.mdl`; the skins folder has no `p_awp.mdl` yet, so the CSO2 p_ model stays (a SKIP line).
 
+## P90 on the named set, asset code p-90 (P15aj, tf-base-163)
+
+- **Human (2026-12-08):** "I have updated p-90 model in D:\big-projects\tactical-force\skins\build_p90. Copy the model into game directory, rename the model to p-90 instead of p90. The shoot sound will be p-90.wav, the rest will stay as they are."
+- **Names.** The P90 asset code is `p-90` (the M3 `m-3` precedent): `models/weapons/p-90/{v,p}_p-90.mdl`, `sound/weapons/p-90/{p-90,dryfire_p-90}.wav`, `sprites/weapons/p-90/{select,select-active}_p-90.spr`. The class stays `weapon_p90` (`give weapon_p90` and `give p-90` both work; `give p90` no longer does), id 23, HUD name "P90", `weapon_p90.json`, `sprites/weapon_p90.txt` (its paths changed), event `events/p90.sc`, ammo `57mm`. The sounds the v_ model plays itself keep their baked names (`weapons/p90_cliprelease`, `p90_clipout`, `p90_clipin`, `p90_boltpull`).
+- **P90:** `P90_NAMED_ANIMS` in the registry row; `kFromSet` deploy and reload, `SendNamedShootAnim` (the last round plays `shoot_empty`), `NamedWeaponIdle`, `FallbackAnimLength`. The CS index enum (idle, reload, draw, shoot1-3), the random shoot1-3 pick, the 20 s idle timer, the 2.0 s idle after a shot and the CS deploy wait (`P90_DEPLOY_DELAY` 0.75 s) are gone: the wait after a draw is the draw animation (draw / draw_empty 0.5667 s, draw_initial 1.1579 s with the charging handle pull), the reload takes the model's reload (2.6667 s, no charging handle pull) or reload_empty (3.4444 s, with the pull). The 0.066 s cycle, the modes, the kick, the tracer and the sustained accuracy are unchanged. `P90_RELOAD_TIME` 3.4 s stays for the NPC and the third-person reload.
+- **Fallback lengths** (only when the model cannot be read): shoot / shoot_empty 22 frames at 30 fps, draw / draw_empty 18 at 30, draw_initial 45 at 38, reload 97 at 36, reload_empty 125 at 36.
+- **Import:** `call :skin p-90 p90` copies `build_p90\v_p90.mdl` to `v_p-90.mdl`; the skins folder has no `p_p90.mdl`, so the download's p_ model stays (installed as `p_p-90.mdl`) and the back and ground rows are unchanged.
+
 ## MP7 on the named set (P15ah, tf-base-161)
 
 - **Human (2026-12-07):** "I have update mp7 v_ model in D:\big-projects\tactical-force\skins\build_mp7. Copy that model into game, it has enough animation for xxx_empty."
