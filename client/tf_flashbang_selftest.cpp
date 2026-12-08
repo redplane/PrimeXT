@@ -244,11 +244,16 @@ void NoEmptySoundFor( const char *who )
 	s.w->Deploy();
 	s.Run( 120, 0 );
 	const int before = CBaseWeaponContext::s_emptySoundsPlayed;
+	const int animsBefore = CBaseWeaponContext::s_weaponAnimsSent;
 	s.Run( 3, IN_ATTACK );
-	s.Run( 400, IN_ATTACK );		// the pin is pulled and the key is held for 6.7 s
+	s.Run( 160, IN_ATTACK );		// pullpin (1.5 s) ends, the pin is out
+	const int animsAfterPull = CBaseWeaponContext::s_weaponAnimsSent;
+	s.Run( 500, IN_ATTACK );		// the key stays held for 5 s more
 	const bool armed = s.St() == tf_grenade::State::Armed;
 	s.w->ResetEmptySound();		// the hook that arms a dry click: a grenade must still stay silent
 	s.w->PlayEmptySound();
+	sprintf_s( name, sizeof( name ), "P15ag hold: %s one pullpin per pull: exactly 1 animation sent by the pull and 0 during 5 s of held Fire (got %d / %d)", who, animsAfterPull - animsBefore, CBaseWeaponContext::s_weaponAnimsSent - animsAfterPull );
+	Check( armed && animsAfterPull - animsBefore == 1 && CBaseWeaponContext::s_weaponAnimsSent == animsAfterPull, name );
 	sprintf_s( name, sizeof( name ), "P15ag dry fire: %s pin pulled and held for 6.7 s (Armed): no empty sound", who );
 	Check( armed && CBaseWeaponContext::s_emptySoundsPlayed == before && !s.w->PlaysEmptySound(), name );
 	s.Frame( 0 );

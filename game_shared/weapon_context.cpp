@@ -493,6 +493,9 @@ BOOL CBaseWeaponContext :: DefaultReload( int iClipSize, int iAnim, float fDelay
 
 void CBaseWeaponContext::SendWeaponAnim( int iAnim, int body )
 {
+#ifdef TF_DEV_TESTS
+	s_weaponAnimsSent++;
+#endif
 	m_pLayer->SetPlayerWeaponAnim(iAnim);
 
 #ifdef CLIENT_DLL
@@ -546,6 +549,7 @@ bool CBaseWeaponContext::CanAttack(float attack_time)
 
 #ifdef TF_DEV_TESTS
 int CBaseWeaponContext::s_emptySoundsPlayed = 0;
+int CBaseWeaponContext::s_weaponAnimsSent = 0;
 #endif
 
 bool CBaseWeaponContext :: PlayEmptySound()
