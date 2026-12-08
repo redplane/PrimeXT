@@ -22,7 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <memory>
 
 #define WEAPON_MAC10		29	// the last free id in [16, 32) after the AK-47 (28); with it the 5-bit m_iId is full (31 is HL's WEAPON_SUIT)
-#define MAC10_CODE		"mac10"
+#define MAC10_CODE		"mac-10"	// P15an (human, 2026-12-08): the asset code, models/weapons/mac-10/{v,p}_mac-10.mdl (was "mac10"); the class stays weapon_mac10, the fire event stays "mac10"
 #define MAC10_P_MODEL		TF_WEAPON_MODEL( MAC10_CODE, "p" )	// the one source of the p_ model (Precache, Spawn, Deploy, PlayerWeaponModel, registry, ground)
 #define MAC10_HOLD_EXT		"onehanded"	// [human] 2026-12-02 note 2: the CS TMP / MAC-10 one-handed hold ([RGD] wpn_mac10.cpp:64); terror.mdl has the six sequences
 #define MAC10_CLASSNAME		weapon_mac10
@@ -33,38 +33,31 @@ the Free Software Foundation, either version 3 of the License, or
 #define MAC10_WEIGHT		25	// [RGD] weapontype.h:224
 #define MAC10_WEIGHT_KG		3.5f	// [human] Q-W4: Ingram M10 .45 2.84 kg + a loaded 30-round magazine (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define MAC10_CYCLE_TIME	0.07f	// [RGD] wpn_mac10.cpp:71,75
-#define MAC10_RELOAD_TIME	3.15f	// [RGD] weapons.h:1449 (the model's reload sequence is 3.097 s)
-#define MAC10_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp:1509 (CS DefaultDeploy)
+#define MAC10_RELOAD_TIME	3.15f	// [RGD] weapons.h:1449 (P15an: the fallback; the named set reads reload / reload_empty from the model)
+#define MAC10_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp:1509 (CS DefaultDeploy; P15an: the fallback, the named set reads the draw length from the model)
 #define MAC10_DRY_DELAY		0.2f	// [RGD] wpn_mac10.cpp:97
 #define MAC10_DAMAGE		29	// [RGD] weapons.h:1447
 #define MAC10_RANGE_MODIFIER	0.82f	// [RGD] weapons.h:1448
 #define MAC10_DISTANCE		8192.0f	// [RGD] wpn_mac10.cpp:125 (penetration 1 is not modelled)
-#define MAC10_IDLE_AFTER_SHOT	2.0f	// [RGD] wpn_mac10.cpp:144
-#define MAC10_IDLE_TIME		20.0f	// [RGD] wpn_mac10.cpp:190
 #define MAC10_CHAMBER		true	// [human] 2026-12-03 (P15j): 30 + 1 after a reload with a round left, 30 from empty (P11f); replaces P14w Q7
 #define MAC10_EJECTS_SHELLS	true
 #define MAC10_TRACER		true
 #define MAC10_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// [human] 2026-12-03 (P15j): Semi and Full-Auto, born in Full-Auto
-#define MAC10_SHOOT_ANIM_TIME	tf_shoot_anim::FrameLength( 23, 27.0f )	// shoot x3: 23 frames at 27 fps = 22 / 27 = 0.815 s; used only when the model cannot be read
+// P15an: used only when the model cannot be read (the named set reads every length from the v_ model): shoot and shoot_empty are 23 frames at 27 fps on the human's model
+#define MAC10_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 23, 27.0f )	// shoot
+#define MAC10_SHOOT_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 23, 27.0f )	// shoot_empty
 static_assert( tf_trigger::IsValidDef( MAC10_TRIGGER_MODES ), "P15j: the MAC-10 mode table is valid" );
 
-// Sequence order of the v_ model (12 sequences: the normal-sling set 0-5, then the suppressor-stock set 6-11 that is never played)
-enum mac10_e
-{
-	MAC10_IDLE = 0,
-	MAC10_RELOAD,
-	MAC10_DRAW,
-	MAC10_SHOOT1,
-	MAC10_SHOOT2,
-	MAC10_SHOOT3,
-	MAC10_IDLE_SUPP_STOCK,
-	MAC10_RELOAD_SUPP_STOCK,
-	MAC10_DRAW_SUPP_STOCK,
-	MAC10_SHOOT1_SUPP_STOCK,
-	MAC10_SHOOT2_SUPP_STOCK,
-	MAC10_SHOOT3_SUPP_STOCK
-};
-#define MAC10_LAST_SHOT_ANIM	-1	// P14i: the model has no last-shot sequence, the last round plays shoot 3-5
+// P15an: the MAC-10 runs on the named 11-animation set (tf_weapon_anim.h): idle, idle_empty, draw, draw_initial, draw_empty, shoot, shoot_empty,
+// reload, reload_empty, holster, holster_empty, found by name in the human's right-handed v_ model (no suppressor). The index enum of the old model
+// (idle, reload, draw, shoot1-3, then the suppressor-stock set) is gone. The model plays weapons/mac10_clipout, mac10_clipin, mac10_boltpull, holster-1
+// and dryfire_pistol from baked paths (they keep their names).
+#define MAC10_NAMED_ANIMS	true
+#define MAC10_LAST_SHOT_ANIM	-1	// P14i: the named set owns the last shot (shoot_empty); -1 = the registry names no index
+// P11h / P15an: the shell leaves the ejection port at this offset from the eye (up, forward, right; world units along the view axes), the values of the old model
+#define MAC10_SHELL_UP		-8.0f
+#define MAC10_SHELL_FORWARD	4.0f
+#define MAC10_SHELL_RIGHT	6.0f
 
 namespace mac10
 {
@@ -91,7 +84,7 @@ public:
 	void SecondaryAttack() override {}	// none
 	void Reload() override;
 	void WeaponIdle() override;
-	float FallbackShootAnimLength( int iAnim ) const override;
+	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// P15an: used when the model cannot be read
 	const char *EmptySound() const override;
 	float WeightKg() const override { return MAC10_WEIGHT_KG; }	// the speed penalty comes from the weight
 	void WriteNetExtra( WeaponNetExtra &out ) const override { out.iuser3 = m_iKickDirection; }

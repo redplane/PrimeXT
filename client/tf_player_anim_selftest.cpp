@@ -576,7 +576,7 @@ void TestUpperBlendMask( void )
 }
 
 // the two-point sling on the real model
-const char *const kPrimaryCodes[] = { "mp7", "awp", "m-3", "famas-g2", "aug-a1", "ar-10", "p-90", "dragunov", "ak-47", "mac10", "xm-1014" };	// P15u: the AK-47 code is ak-47
+const char *const kPrimaryCodes[] = { "mp7", "awp", "m-3", "famas-g2", "aug-a1", "ar-10", "p-90", "dragunov", "ak-47", "mac-10", "xm-1014" };	// P15an: the MAC-10 code is mac-10	// P15u: the AK-47 code is ak-47
 
 int SeqByActivity( const studiohdr_t *hdr, int act )
 {
@@ -1000,7 +1000,7 @@ void TestHoldExtRegistry( void )
 	Check( nonEmpty, "P14w TestHoldExtRegistry: every registry row has a non-empty holdExt" );
 	Check( same, "P14w TestHoldExtRegistry: every row's holdExt equals the <W>_HOLD_EXT constant its weapon's Deploy passes" );
 	Check( npc, "P14w TestHoldExtRegistry: ExtensionFor( row ) = Resolve( ForClass( class ), false, holdExt ) = the player's resolved extension, for every row" );
-	const tf_weapon_registry::WeaponEntry *m = tf_weapon_registry::FindByCode( "mac10" );
+	const tf_weapon_registry::WeaponEntry *m = tf_weapon_registry::FindByCode( "mac-10" );
 	Check( m && !strcmp( m->holdExt, "onehanded" ) && !strcmp( tf_npc_player::ExtensionFor( m ), "onehanded" ) && !strcmp( mac.PlayerAnimExtension( MAC10_HOLD_EXT ), "onehanded" ), "P14w the MAC-10 holds onehanded (player and NPC)" );
 	const tf_weapon_registry::WeaponEntry *mp = tf_weapon_registry::FindByCode( "mp7" );
 	Check( mp && !strcmp( mp->holdExt, "mp5" ) && !strcmp( tf_npc_player::ExtensionFor( mp ), "mp5" ), "P14w the MP7 keeps the MP5 hold" );
