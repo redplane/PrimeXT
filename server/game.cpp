@@ -2380,8 +2380,8 @@ static void Cmd_TestFlashbang_f( void )
 	{
 		int img = -1, tin = -1;
 		TF_LastFlashSent( pl->entindex(), &img, &tin );
-		ALERT( at_console, "TFFLASHTEST %s: report health=%.1f img=%d tin=%d muffle-end=%.2f now=%.2f flashbang=%d m61=%d\n", rules, pl->pev->health, img, tin, pl->m_flFlashMuffleEnd, gpGlobals->time,
-			TestGrenadeCount( pl, FLASHBANG_AMMO ), TestGrenadeCount( pl, "m61" ));
+		ALERT( at_console, "TFFLASHTEST %s: report health=%.1f img=%d tin=%d muffle-end=%.2f now=%.2f flashbang=%d m61=%d emptysounds=%d\n", rules, pl->pev->health, img, tin, pl->m_flFlashMuffleEnd, gpGlobals->time,
+			TestGrenadeCount( pl, FLASHBANG_AMMO ), TestGrenadeCount( pl, "m61" ), CBaseWeaponContext::s_emptySoundsPlayed );
 		return;
 	}
 	if ( !strcmp( stage, "setup" ))

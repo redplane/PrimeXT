@@ -129,6 +129,12 @@ public:
 	virtual void WriteNetExtra( WeaponNetExtra &out ) const {}	// P12q: default, nothing to network (out stays zero)
 	virtual void ReadNetExtra( const WeaponNetExtra &in ) {}
 	bool PlayEmptySound();
+	// A grenade never plays a dry-fire (empty) sound in any state (pin pulled and held, last one thrown, count 0; human 2026-12-08): the grenade context says no here,
+	// so PlayEmptySound is a no-op for every grenade type whoever calls it.
+	virtual bool PlaysEmptySound() const { return true; }
+#ifdef TF_DEV_TESTS
+	static int s_emptySoundsPlayed;	// test build: how many empty sounds were decided to be played (the self-tests check it stays 0 for a grenade)
+#endif
 	void ResetEmptySound();
 
 	// Tactical Force P12i firing modes (A1 to A3). The supported mask and the default are fixed per weapon type (const, set by the

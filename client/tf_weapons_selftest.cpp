@@ -2595,8 +2595,6 @@ static void TestBackModelSingleSource( void )
 			snprintf( expect, sizeof( expect ), "%s", M61_P_MODEL );	// P15ac: the test build's dev grenades share the M61 models
 		if( e.weaponId == WEAPON_TF_METER )
 			snprintf( expect, sizeof( expect ), "%s", AR10_P_MODEL );	// P15ae: weapon_meter shares the AR-10 models
-		if( e.weaponId == WEAPON_FLASHBANG )
-			snprintf( expect, sizeof( expect ), "%s", FLASHBANG_P_MODEL );	// P15ag: TODO(P15ag model): the flashbang wears the M61 models for now (remove this line with the real models)
 		rows = rows && e.playerModel && !strcmp( e.playerModel, expect );
 		bool found = false;
 		for( CBaseWeaponContext *c : all )

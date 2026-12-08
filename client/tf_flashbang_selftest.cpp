@@ -19,10 +19,12 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_grenade.h"
 #include "weapons/flashbang.h"
 #include "weapons/m61.h"
+#include "weapons/hk_usp.h"
 #include "weapons/tf_flashbang.h"
 #include "weapons/tf_weapon_anim.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_ammo.h"
+#include "weapons/tf_shoot_anim.h"
 #include "weapons/tf_armoury.h"
 #include "weapons/tf_carry.h"
 #include "tf_view_tilt.h"
@@ -178,21 +180,38 @@ void TestFlashModel( void )
 	tf_weapon_anim::GrenadeMissingLabels( mask, list, sizeof( list ));
 	sprintf_s( name, sizeof( name ), "P15ag model: the flashbang v_ model (%s) has all 6 grenade animations (missing: %s)", FLASHBANG_V_MODEL, list );
 	Check( mask == 0, name );
+	// P15ag model: the animation lengths and the pin-seat frame of the weapon's own model are the header's fallbacks
+	const tf_weapon_anim::GrenadeAnimSet set = tf_weapon_anim::ResolveGrenade( hdr );
+	using tf_weapon_anim::GrenadeRole;
+	auto len = [&]( GrenadeRole r ) { return tf_shoot_anim::SequenceLength( hdr, set.seq[(int)r] ); };
+	Check( Near( len( GrenadeRole::PullPin ), FLASHBANG_PULLPIN_TIME, 0.02 ) && Near( len( GrenadeRole::Throw ), FLASHBANG_THROW_TIME, 0.02 ) && Near( len( GrenadeRole::Draw ), FLASHBANG_DRAW_TIME, 0.02 )
+		&& Near( len( GrenadeRole::Holster ), FLASHBANG_HOLSTER_TIME, 0.02 ) && Near( len( GrenadeRole::HolsterPulledPin ), FLASHBANG_HOLSTER_PULLEDPIN_TIME, 0.02 ),
+		"P15ag model: pullpin, throw, draw, holster and holster_pulledpin last the header's fallback lengths" );
+	const int pp = set.seq[(int)GrenadeRole::HolsterPulledPin];
+	const mstudioseqdesc_t *descs = (const mstudioseqdesc_t *)( (const char *)hdr + hdr->seqindex );
+	const float fps = tf_shoot_anim::SequenceFps( hdr, pp );
+	Check( descs[pp].numframes > FLASHBANG_PIN_SEAT_FRAME && Near( (float)FLASHBANG_PIN_SEAT_FRAME / fps, FLASHBANG_PIN_SEAT_TIME, 0.01 ),
+		"P15ag model: holster_pulledpin has the pin-seat frame (FLASHBANG_PIN_SEAT_FRAME) at FLASHBANG_PIN_SEAT_TIME" );
+	int pidx = 0;
+	gEngfuncs.CL_LoadModel( FLASHBANG_P_MODEL, &pidx );
+	const studiohdr_t *ph = pidx > 0 ? TF_ClientStudioHeader( pidx ) : nullptr;
+	Check( ph && tf_shoot_anim::FindSequenceByLabel( ph, "idle" ) >= 0 && tf_shoot_anim::FindSequenceByLabel( ph, "idle_armed" ) >= 0, "P15ag model: the flashbang p_ model has idle and idle_armed" );
 }
 
-struct FbSim
+template<class Ctx, class Ammo>
+struct GrenSimT
 {
 	PState state;
-	std::unique_ptr<CFlashbangWeaponContext> w;
+	std::unique_ptr<Ctx> w;
 	float dt = 0.01f;
-	FbSim( int count ) : state()
+	GrenSimT( int count ) : state()
 	{
 		state.runfuncs = false;
 		state.time = 0.0;
 		state.flags = FL_ONGROUND;
 		state.randomSeed = 77;
-		w = std::make_unique<CFlashbangWeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
-		w->m_iPrimaryAmmoType = tf_ammo::ByName( FLASHBANG_AMMO )->id;
+		w = std::make_unique<Ctx>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w->m_iPrimaryAmmoType = tf_ammo::ByName( Ammo::Name() )->id;
 		state.ammo[w->m_iPrimaryAmmoType] = count;
 	}
 	int Count() { return state.ammo[w->m_iPrimaryAmmoType]; }
@@ -211,6 +230,50 @@ struct FbSim
 	void Run( int frames, int buttons ) { for( int i = 0; i < frames; i++ ) Frame( buttons ); }
 	tf_grenade::State St() { return w->GrenadeState(); }
 };
+
+struct FbAmmo { static const char *Name() { return FLASHBANG_AMMO; } };
+struct M61Ammo { static const char *Name() { return M61_AMMO; } };
+using FbSim = GrenSimT<CFlashbangWeaponContext, FbAmmo>;
+
+// P15ag (human 2026-12-08): a grenade never plays a dry-fire sound, in any state
+template<class Sim>
+void NoEmptySoundFor( const char *who )
+{
+	char name[160];
+	Sim s( 2 );
+	s.w->Deploy();
+	s.Run( 120, 0 );
+	const int before = CBaseWeaponContext::s_emptySoundsPlayed;
+	s.Run( 3, IN_ATTACK );
+	s.Run( 400, IN_ATTACK );		// the pin is pulled and the key is held for 6.7 s
+	const bool armed = s.St() == tf_grenade::State::Armed;
+	s.w->ResetEmptySound();		// the hook that arms a dry click: a grenade must still stay silent
+	s.w->PlayEmptySound();
+	sprintf_s( name, sizeof( name ), "P15ag dry fire: %s pin pulled and held for 6.7 s (Armed): no empty sound", who );
+	Check( armed && CBaseWeaponContext::s_emptySoundsPlayed == before && !s.w->PlaysEmptySound(), name );
+	s.Frame( 0 );
+	s.Run( 150, 0 );
+	s.Run( 3, IN_ATTACK ); s.Run( 200, IN_ATTACK ); s.Frame( 0 ); s.Run( 150, 0 );	// throw the second one
+	s.state.ammo[s.w->m_iPrimaryAmmoType] = 0;				// count 0
+	s.Run( 100, IN_ATTACK );
+	s.w->ResetEmptySound();
+	s.w->PlayEmptySound();
+	sprintf_s( name, sizeof( name ), "P15ag dry fire: %s with the last grenade thrown / count 0 and Fire held: no empty sound", who );
+	Check( CBaseWeaponContext::s_emptySoundsPlayed == before, name );
+}
+
+void TestGrenadesNoEmptySound( void )
+{
+	NoEmptySoundFor<GrenSimT<CM61WeaponContext, M61Ammo>>( "M61" );
+	NoEmptySoundFor<FbSim>( "flashbang" );
+	// control: a gun's context still plays its dry click through the same hook
+	CBaseWeaponContext::s_emptySoundsPlayed = 0;
+	PState st = PState();
+	CHKUSPWeaponContext usp( std::make_unique<CClientWeaponLayerImpl>( st ));
+	usp.ResetEmptySound();
+	usp.PlayEmptySound();
+	Check( CBaseWeaponContext::s_emptySoundsPlayed == 1 && usp.PlaysEmptySound(), "P15ag dry fire: control: a gun (USP) still plays its empty sound through the hook" );
+}
 
 void TestFlashbangContext( void )
 {
@@ -246,6 +309,7 @@ void TF_Flashbang_SelfTest( int *passed, int *failed )
 	TestFlashOverlay();
 	TestFlashModel();
 	TestFlashbangContext();
+	TestGrenadesNoEmptySound();
 }
 
 #endif // TF_DEV_TESTS

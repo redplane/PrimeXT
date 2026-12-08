@@ -34,6 +34,7 @@ public:
 	void PrimaryAttack() override {}			// the throw state machine reads IN_ATTACK itself (a held key keeps the pin out)
 	void SecondaryAttack() override {}			// unused now; reserved for the future Fire2 cooking (design section 0)
 	void Reload() override {}
+	bool PlaysEmptySound() const override { return false; }	// a grenade never plays a dry-fire sound, in any state
 	void WeaponIdle() override;
 	bool Deploy() override;
 	bool CanHolster() override { return true; }		// never refuses: a busy grenade defers the switch instead (D16)
