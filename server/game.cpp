@@ -54,6 +54,7 @@
 #include "server_weapon_layer_impl.h"
 #include "weapons/aug_a1.h"
 #include "weapons/m3.h"
+#include "weapons/xm1014.h"
 #include "tf_eye_server.h"
 #include "npc/npc_player.h"
 #include "tf_eye_height.h"
@@ -1222,6 +1223,16 @@ static void Cmd_TestWeaponAnim_f( void )
 		else if ( !strcmp( arg, "m3-usp-empty" )) m3Clip = 0;
 		else if ( !strcmp( arg, "m3-usp-5" )) m3Clip = 5;
 		else if ( !strcmp( arg, "m3-noreserve" )) { m3Clip = 0; m3Reserve = 0; }
+		// P15ak: the same five setups for the XM1014 (xm-usp 7 + 32, xm-usp-empty, xm-usp-5, xm-noreserve, xm-full)
+		const char *shotgunClass = "weapon_m3", *shotgunName = "M3";
+		if ( !strncmp( arg, "xm-", 3 ))
+		{
+			shotgunClass = "weapon_xm1014"; shotgunName = "XM1014";
+			if ( !strcmp( arg, "xm-usp" ) || !strcmp( arg, "xm-full" )) m3Clip = XM1014_MAX_CLIP;
+			else if ( !strcmp( arg, "xm-usp-empty" )) m3Clip = 0;
+			else if ( !strcmp( arg, "xm-usp-5" )) m3Clip = 5;
+			else if ( !strcmp( arg, "xm-noreserve" )) { m3Clip = 0; m3Reserve = 0; }
+		}
 		const bool known = none || m3Clip >= 0 || ak || c4 || ak5 || akUsp || !strcmp( arg, "usp-only" ) || !strcmp( arg, "usp-empty" ) || !strcmp( arg, "usp-5" );
 		if ( !known )
 		{
@@ -1238,8 +1249,8 @@ static void Cmd_TestWeaponAnim_f( void )
 		if ( m3Clip >= 0 )
 		{
 			TestEmptyGive( pPlayer, "weapon_hkusp", 12, 24 );
-			TestEmptyGive( pPlayer, "weapon_m3", m3Clip, m3Reserve );
-			ALERT( at_console, "TFWANIMTEST %s: setup %s, M3 in hand clip=%d reserve=%d, USP carried\n", rules, arg, m3Clip, m3Reserve );
+			TestEmptyGive( pPlayer, shotgunClass, m3Clip, m3Reserve );
+			ALERT( at_console, "TFWANIMTEST %s: setup %s, %s in hand clip=%d reserve=%d, USP carried\n", rules, arg, shotgunName, m3Clip, m3Reserve );
 			return;
 		}
 		if ( akUsp )
@@ -1360,11 +1371,12 @@ static void Cmd_TestWeaponAnim_f( void )
 				}
 		}
 		const CM3WeaponContext *m3ctx = ctx && ctx->m_iId == WEAPON_M3 ? static_cast<const CM3WeaponContext *>( ctx ) : NULL;
+		const CXM1014WeaponContext *xmctx = ctx && ctx->m_iId == WEAPON_XM1014 ? static_cast<const CXM1014WeaponContext *>( ctx ) : NULL;	// P15ak
 		ALERT( at_console, "TFWANIMTEST %s: hand=%s pending=%d nextAttack=%.3f anim=%d(%s) drawn=%d clip=%d reserve=%d inReload=%d poseBits=%d animEmpty=%d fromEmpty=%d phase=%d\n", rules,
 			pPlayer->m_pActiveItem ? STRING( pPlayer->m_pActiveItem->pev->classname ) : "(none)", pPlayer->TF_PendingSwitchId(), pPlayer->m_flNextAttack,
 			pPlayer->pev->weaponanim, label, ctx ? ctx->m_fDrawnBefore : -1, ctx ? ctx->m_iClip : -1,
 			ctx && ctx->m_iPrimaryAmmoType >= 0 ? pPlayer->m_rgAmmo[ctx->m_iPrimaryAmmoType] : -1, ctx && ctx->m_fInReload ? 1 : 0, pPlayer->TF_WeaponPoseBits(), ctx && ctx->IsAnimEmpty() ? 1 : 0,
-			m3ctx ? m3ctx->m_fReloadFromEmpty : -1, ctx ? ctx->m_fInSpecialReload : -1 );
+			m3ctx ? m3ctx->m_fReloadFromEmpty : xmctx ? xmctx->m_fReloadFromEmpty : -1, ctx ? ctx->m_fInSpecialReload : -1 );
 		return;
 	}
 	ALERT( at_console, "usage: tf_test_weaponanim <client#> <setup|select|report|press|drop|ground> [arg]\n" );

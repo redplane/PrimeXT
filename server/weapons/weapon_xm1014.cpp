@@ -34,7 +34,7 @@ void CXM1014::Precache( void )
 {
 	// The models and sounds are dev assets (scripts\import-dev-assets.bat). Without them the engine only logs a
 	// missing file: the game still runs, the weapon is just invisible and silent (P14l criterion 14).
-	PRECACHE_MODEL( TF_WEAPON_MODEL( XM1014_CODE, "v" ));
+	PRECACHE_MODEL( XM1014_V_MODEL );	// P15ak
 	PRECACHE_MODEL( XM1014_P_MODEL);
 	PRECACHE_MODEL( TF_AMMO_SHELL( "12gauge" ));	// the shotgun shell the client event ejects
 

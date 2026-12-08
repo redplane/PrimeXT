@@ -61,7 +61,7 @@ inline Out Begin( const Timing &t )
 }
 
 // P15ai: startRunsToEnd = true (the M3): a pull during Start is remembered and Start finishes, then the end animation plays with no
-// shell. false (the XM1014, today's behaviour): a pull during Start goes straight to the pump.
+// shell (P15ak: the XM1014 too). false (the default, the pre-P15ai behaviour, no weapon since P15ak): a pull during Start goes straight to the pump.
 struct Rules { bool startRunsToEnd = false; };
 
 inline Out Step( const In &in, const Timing &t, const Rules &rules = Rules() )
