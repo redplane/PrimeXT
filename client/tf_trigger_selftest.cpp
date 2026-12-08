@@ -608,7 +608,8 @@ void TestShootAnimLength( void )
 		{ COLTPYTHON_CODE, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_SHOOT_EMPTY_ANIM_TIME, "Colt shoot_empty" },
 		{ AWP_CODE, 0, 0, AWP_SHOOT_ANIM_TIME, "AWP shoot", "shoot" },	// P15aa: the human's model on the named set
 		{ AWP_CODE, 0, 0, AWP_SHOOT_EMPTY_ANIM_TIME, "AWP shoot_empty", "shoot_empty" },
-		{ FAMASG2_CODE, FAMASG2_SHOOT1, FAMASG2_SHOOT3, FAMASG2_SHOOT_ANIM_TIME, "FAMAS G2 fire1-3" },	// P12o-B
+		{ FAMASG2_CODE, 0, 0, FAMASG2_SHOOT_ANIM_TIME, "FAMAS G2 shoot", "shoot" },	// P15am: the human's model on the named set
+		{ FAMASG2_CODE, 0, 0, FAMASG2_SHOOT_EMPTY_ANIM_TIME, "FAMAS G2 shoot_empty", "shoot_empty" },
 	};
 	for( auto &row : rows )
 	{
@@ -1073,9 +1074,11 @@ void TestFamasContext( void )
 		Check( s.SetMode( kSemi ) && s.w->GetTriggerMode() == kSemi && s.SetMode( kBurst ) && s.w->GetTriggerMode() == kBurst && s.SetMode( kFullAuto ) && s.w->GetTriggerMode() == kFullAuto,
 			"FAMAS: SetTriggerMode accepts 1, 2 and 4" );
 		Check( !s.SetMode( 0 ) && !s.SetMode( 3 ) && !s.SetMode( 8 ) && s.w->GetTriggerMode() == kFullAuto, "FAMAS: SetTriggerMode refuses 0, 3 and 8, the mode stays" );
-		Check( Near( s.w->FallbackShootAnimLength( FAMASG2_SHOOT1 ), 1.0 ) && Near( s.w->FallbackShootAnimLength( FAMASG2_SHOOT3 ), 1.0 )
-			&& s.w->FallbackShootAnimLength( FAMASG2_IDLE ) == 0.0f && s.w->FallbackShootAnimLength( FAMASG2_RELOAD ) == 0.0f && s.w->FallbackShootAnimLength( FAMASG2_DRAW ) == 0.0f,
-			"FAMAS: FallbackShootAnimLength of shoot1-3 is 1.0 s, the others 0" );
+		using tf_weapon_anim::Role;
+		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 1.0 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 1.0 ) && Near( s.w->FallbackAnimLength( Role::Draw ), 0.75 )
+			&& Near( s.w->FallbackAnimLength( Role::DrawInitial ), 0.75 ) && Near( s.w->FallbackAnimLength( Role::Reload ), 3.3 ) && Near( s.w->FallbackAnimLength( Role::ReloadEmpty ), 3.3 )
+			&& s.w->FallbackAnimLength( Role::Idle ) == 0.0f && s.w->FallbackAnimLength( Role::Holster ) == 0.0f,
+			"P15am FAMAS: named set; FallbackAnimLength shoot / shoot_empty 1.0 s, draw 0.75 s, reload 3.3 s, idle and holster 0 (used only when the model cannot be read)" );
 	}
 
 	// every mode through the real ItemPostFrame, Fire held 1 s

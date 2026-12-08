@@ -822,8 +822,8 @@ static void TestFamasG2( void )
 	Check( WEAPON_FAMASG2 == 17 && FAMASG2_MAX_CLIP == 30 && FAMASG2_DEFAULT_GIVE == 30 && FAMASG2_DEFAULT_CARRY == 90 && FAMASG2_WEIGHT == 75, "FAMAS constants: id 17, clip 30, give 30, carry 90, weight 75" );
 	Check( Near( FAMASG2_CYCLE_TIME, 0.0825f ) && Near( FAMASG2_RELOAD_TIME, 3.3f ) && Near( FAMASG2_DEPLOY_DELAY, 0.75f ) && Near( FAMASG2_DRY_DELAY, 0.2f )
 		&& Near( FAMASG2_WEIGHT_KG, 3.8f ) && FAMASG2_CHAMBER && FAMASG2_EJECTS_SHELLS && Near( FAMASG2_DISTANCE, 8192.0f ), "FAMAS constants: cycle 0.0825, reload 3.3, deploy 0.75, dry 0.2, weight 3.8 kg, chamber (30 + 1), ejects shells" );
-	Check( FAMASG2_IDLE == 0 && FAMASG2_RELOAD == 1 && FAMASG2_DRAW == 2 && FAMASG2_SHOOT1 == 3 && FAMASG2_SHOOT2 == 4 && FAMASG2_SHOOT3 == 5, "FAMAS sequence enum: idle 0, reload 1, draw 2, shoot1-3 3-5 (the model's order)" );
-	Check( Near( FAMASG2_SHOOT_ANIM_TIME, 1.0f ), "FAMAS fallback shoot animation 1.0 s (31 frames at 30 fps)" );
+	Check( FAMASG2_NAMED_ANIMS && FAMASG2_LAST_SHOT_ANIM == -1, "P15am: the FAMAS G2 runs on the named 11-animation set (animations found by name, the registry names no last-shot index)" );
+	Check( Near( FAMASG2_SHOOT_ANIM_TIME, 1.0f ) && Near( FAMASG2_SHOOT_EMPTY_ANIM_TIME, 1.0f ), "FAMAS fallback shoot and shoot_empty 1.0 s (31 frames at 30 fps, the human's model)" );
 	Check( !strcmp( TF_WEAPON_FIRE_SOUND( FAMASG2_CODE ), "weapons/famas-g2/famas-g2.wav" )
 		&& !strcmp( TF_WEAPON_SOUND( FAMASG2_CODE, "dryfire" ), "weapons/famas-g2/dryfire_famas-g2.wav" ), "FAMAS asset names follow the CLAUDE.md convention" );
 

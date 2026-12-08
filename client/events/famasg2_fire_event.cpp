@@ -36,8 +36,7 @@ void CFamasG2FireEvent::Execute()
 	Vector right = -cameraMatrix.GetRight();
 	Vector forward = cameraMatrix.GetForward();
 	Vector shellVelocity = GetVelocity() + right * gEngfuncs.pfnRandomFloat(50, 70) + up * gEngfuncs.pfnRandomFloat(100, 150) + forward * 25.0f;
-	// a bullpup ejects next to the cheek (attachment 1 of the v_ model): the offsets are tuned by eye (design R-B6)
-	Vector shellOrigin = GetOrigin() + up * -8.0f + forward * 4.0f + right * 6.0f;
+	Vector shellOrigin = GetOrigin() + up * FAMASG2_SHELL_UP + forward * FAMASG2_SHELL_FORWARD + right * FAMASG2_SHELL_RIGHT;	// P15am: the offsets are in famas_g2.h (the right-handed model)
 
 	EjectShell(shellOrigin, GetAngles(), shellVelocity, TF_AMMO_SHELL( "556nato" ), TE_BOUNCE_SHELL);	// P11h: skipped when the weapon ejects no shells
 	GameEventUtils::FireBullet(m_arguments->entindex, IsEventLocal(), cameraMatrix, GetOrigin(), GetShootDirection(cameraMatrix), 1);

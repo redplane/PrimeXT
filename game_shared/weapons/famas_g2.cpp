@@ -75,14 +75,9 @@ const char *CFamasG2WeaponContext::EmptySound() const
 
 bool CFamasG2WeaponContext::Deploy()
 {
-	// the CS FAMAS uses the "carbine" player animation set, which HL's player.mdl lacks: "mp5" is HL's rifle set
-	if( !DefaultDeploy( TF_WEAPON_MODEL( FAMASG2_CODE, "v" ), FAMASG2_P_MODEL, FAMASG2_DRAW, FAMASG2_HOLD_EXT ))
-		return false;
-
-	// CS DefaultDeploy: next attack +0.75 s, idle +1.5 s. [RGD] weapons.cpp:1509-1510
-	m_pLayer->SetPlayerNextAttackTime( m_pLayer->GetWeaponTimeBase( UsePredicting()) + FAMASG2_DEPLOY_DELAY );
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 1.5f;
-	return true;
+	// P15am: the draw animation is picked from the named set (draw_initial / draw / draw_empty) and the wait before the weapon can fire is its length
+	// (FAMASG2_DEPLOY_DELAY, the CS 0.75 s [RGD] weapons.cpp:1509, is the fallback when the model cannot be read)
+	return DefaultDeploy( TF_WEAPON_MODEL( FAMASG2_CODE, "v" ), FAMASG2_P_MODEL, tf_weapon_anim::kFromSet, FAMASG2_HOLD_EXT );
 }
 
 // One round. first = the round of the pull (every Semi and Full-Auto round, and round 1 of a burst); !first = a later burst round
@@ -95,12 +90,9 @@ void CFamasG2WeaponContext::FireRound( bool first )
 	ALERT( at_aiconsole, "TFSHOT fire clip=%d mode=%s\n", m_iClip, tf_trigger::ModeName( GetTriggerMode()));
 #endif
 
-	// shoot1..3 at random on EVERY round, [CSC] event_famas.cpp:59. The choice is seeded by the clip count (networked, equal on both sides) and not by the
-	// command seed: a held Full-Auto round or a burst round can run in a different command on the client and the server, and the two seeds would then
-	// pick different animations (TFANIMSYNC). Each round has its own clip count, so the sequence still looks random.
+	// P15am: one shoot animation on every round (burst rounds too); the round that empties the magazine plays shoot_empty (found by name)
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	const int anim = tf_shoot_anim::ChooseShootAnim( PlaysLastShotAnim(), LastShotAnim(), FAMASG2_SHOOT1 + m_pLayer->GetRandomInt( 0x9E3779B1u * (uint32_t)( m_iClip + 1 ), 0, 2 ) );
-	SendShootAnim( anim );	// P12i: also moves the reload block to the end of this animation
+	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P12i: also moves the reload block to the end of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -130,11 +122,10 @@ void CFamasG2WeaponContext::FireRound( bool first )
 	params.fparam2 = vecDir.y;
 	params.iparam1 = anim;
 	params.iparam2 = 0;
-	params.bparam1 = 0;
+	params.bparam1 = ( m_iClip == 0 ) ? 1 : 0;
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + FAMASG2_IDLE_AFTER_SHOT;	// [RGD] wpn_famas.cpp:190
-
+	// P15am: the idle ( idle / idle_empty ) is due when the shot animation ends (SendNamedShootAnim); CS waited 1.1 s [RGD] wpn_famas.cpp:190
 	if( !first )
 		return;
 
@@ -181,30 +172,32 @@ void CFamasG2WeaponContext::FireBurstRound()
 	FireRound( false );
 }
 
-float CFamasG2WeaponContext::FallbackShootAnimLength( int iAnim ) const
+float CFamasG2WeaponContext::FallbackAnimLength( tf_weapon_anim::Role r ) const
 {
-	if( iAnim >= FAMASG2_SHOOT1 && iAnim <= FAMASG2_SHOOT3 )
+	using tf_weapon_anim::Role;
+	switch( r )
+	{
+	case Role::Draw: case Role::DrawInitial: case Role::DrawEmpty:
+		return FAMASG2_DEPLOY_DELAY;
+	case Role::Shoot:
 		return FAMASG2_SHOOT_ANIM_TIME;
-	return 0.0f;
+	case Role::ShootEmpty:
+		return FAMASG2_SHOOT_EMPTY_ANIM_TIME;
+	case Role::Reload: case Role::ReloadEmpty:
+		return FAMASG2_RELOAD_TIME;
+	default:
+		return 0.0f;	// idle: none; holster: an unreadable model switches at once
+	}
 }
 
 void CFamasG2WeaponContext::Reload()
 {
-	// DefaultReload refuses when nothing can be added or there is no reserve; with the chamber (P11f) a non-empty magazine fills to 30 + 1, an empty one to 30.
-	// The model has a single reload sequence (reload_empty, 3.23 s): it plays for both. [RGD] wpn_famas.cpp Reload
-	DefaultReload( FAMASG2_MAX_CLIP, FAMASG2_RELOAD, FAMASG2_RELOAD_TIME );
+	// With the chamber (P11f) a non-empty magazine fills to 30 + 1, an empty one to 30; P15am: reload / reload_empty, the time is the animation's length
+	DefaultReload( FAMASG2_MAX_CLIP, tf_weapon_anim::kFromSet, FAMASG2_RELOAD_TIME );
 }
 
 void CFamasG2WeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
-
-	if( HoldsLastShotPose())	// P14i: the last-shot pose stays until reload or switch
-		return;
-
-	if( m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting()))
-		return;
-
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + FAMASG2_IDLE_TIME;	// [RGD] wpn_famas.cpp:246
-	SendWeaponAnim( FAMASG2_IDLE );
+	NamedWeaponIdle();	// P15am: idle, or idle_empty while empty
 }

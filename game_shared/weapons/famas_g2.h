@@ -31,12 +31,10 @@ the Free Software Foundation, either version 3 of the License, or
 #define FAMASG2_WEIGHT		75	// [RGD] weapontype.h:232
 #define FAMASG2_CYCLE_TIME	0.0825f	// [RGD] wpn_famas.cpp:97-105 (Full-Auto; [human] OQ-11 the same for Semi)
 #define FAMASG2_BURST_DEF	tf_trigger::BurstDef{ 3, 0.05f, 0.10f, 0.55f }	// [RGD] wpn_famas.cpp:117, :213; weapons.cpp:815, :861-866
-#define FAMASG2_RELOAD_TIME	3.3f	// [RGD] weapons.h:2083 (the model's one reload sequence, reload_empty, is 3.23 s; used for the tactical reload too)
-#define FAMASG2_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp:1509 (CS DefaultDeploy); the draw animation is 1.0 s
+#define FAMASG2_RELOAD_TIME	3.3f	// [RGD] weapons.h:2083 (P15am: the fallback; the named set reads reload / reload_empty from the model)
+#define FAMASG2_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp:1509 (CS DefaultDeploy; P15am: the fallback, the named set reads the draw length from the model)
 #define FAMASG2_DRY_DELAY	0.2f	// [RGD] wpn_famas.cpp:137
 #define FAMASG2_DISTANCE	8192.0f	// [RGD] wpn_famas.cpp:165-166
-#define FAMASG2_IDLE_AFTER_SHOT	1.1f	// [RGD] wpn_famas.cpp:190
-#define FAMASG2_IDLE_TIME	20.0f	// [RGD] wpn_famas.cpp:246
 #define FAMASG2_WEIGHT_KG	3.8f	// P14c: loaded weight, FAMAS G2 3.6 kg + 25 rounds (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define FAMASG2_MIN_ACCURACY	70.0f	// P12x sustained-fire accuracy: the default
 #define FAMASG2_ACCURACY_DROP	2.0f	// P12x [human 2026-11-30]: 2 percentage points per shot (every round fired, a burst of 3 = 6); the default is 1
@@ -46,19 +44,19 @@ the Free Software Foundation, either version 3 of the License, or
 #define FAMASG2_EJECTS_SHELLS	true
 #define FAMASG2_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto | tf_trigger::kBurst, tf_trigger::kFullAuto, FAMASG2_BURST_DEF }	// default = CS auto
 static_assert( tf_trigger::IsValidDef( FAMASG2_TRIGGER_MODES ), "P12o: the FAMAS mode table is valid" );
-#define FAMASG2_SHOOT_ANIM_TIME	tf_shoot_anim::FrameLength( 31, 30.0f )	// fire1-3: 31 frames at 30 fps; used only when the model cannot be read
+// P15am: used only when the model cannot be read (the named set reads every length from the v_ model): shoot and shoot_empty are 31 frames at 30 fps on the human's model
+#define FAMASG2_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 31, 30.0f )	// shoot
+#define FAMASG2_SHOOT_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 31, 30.0f )	// shoot_empty
 
-// Sequence order of the v_ model (= [RGD] weapons.h:2093-2101 famas_e: idle, reload, draw, shoot1-3)
-enum famasg2_e
-{
-	FAMASG2_IDLE = 0,
-	FAMASG2_RELOAD,
-	FAMASG2_DRAW,
-	FAMASG2_SHOOT1,
-	FAMASG2_SHOOT2,
-	FAMASG2_SHOOT3
-};
-#define FAMASG2_LAST_SHOT_ANIM	-1	// P14i: the v_ model's last-shot sequence, -1 = none (the normal shoot animation plays)
+// P15am: the FAMAS G2 runs on the named 11-animation set (tf_weapon_anim.h): idle, idle_empty, draw, draw_initial, draw_empty, shoot, shoot_empty,
+// reload, reload_empty, holster, holster_empty, found by name in the human's right-handed v_ model. The index enum of the old model (idle, reload, draw, shoot1-3) is gone.
+// The model plays weapons/famas_magout, famas_magin and famas_boltpull from baked paths.
+#define FAMASG2_NAMED_ANIMS	true
+#define FAMASG2_LAST_SHOT_ANIM	-1	// P14i: the named set owns the last shot (shoot_empty); -1 = the registry names no index
+// P11h / P15am: the shell leaves the ejection port at this offset from the eye (up, forward, right; world units along the view axes), the SG 552 values on the right-handed model
+#define FAMASG2_SHELL_UP		-8.0f
+#define FAMASG2_SHELL_FORWARD	10.0f
+#define FAMASG2_SHELL_RIGHT	6.0f
 
 namespace famasg2
 {
@@ -86,7 +84,7 @@ public:
 	void FireBurstRound() override;
 	void Reload() override;
 	void WeaponIdle() override;
-	float FallbackShootAnimLength( int iAnim ) const override;
+	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// P15am: used when the model cannot be read
 	const char *EmptySound() const override;
 	float WeightKg() const override { return FAMASG2_WEIGHT_KG; }	// P14c: the speed penalty comes from the weight
 	void WriteNetExtra( WeaponNetExtra &out ) const override { out.iuser3 = m_iKickDirection; }	// P12o-B value, P12q hook
