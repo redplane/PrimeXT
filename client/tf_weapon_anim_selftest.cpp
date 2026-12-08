@@ -41,6 +41,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
 #include "weapons/m3.h"
+#include "weapons/xm1014.h"
 #include "weapons/tf_dev_meter.h"
 #include <math.h>
 #include <stdlib.h>
@@ -755,25 +756,27 @@ void TestShotgunModelsComplete( void )
 		sprintf_s( name, sizeof( name ), "P15ai shotgun model: %s v_ model has all 14 animations (missing gun: %s, shotgun: %s)", e.code, l1, l2 );
 		Check( mask == 0 && smask == 0, name );
 	}
-	Check( twoSets == 0 && rows == 1 && tf_weapon_registry::FindById( WEAPON_M3 ) && tf_weapon_registry::FindById( WEAPON_M3 )->shotgunAnims,
-		"P15ai registry: no row sets two animation sets; exactly the M3 row runs on the shotgun set" );
+	Check( twoSets == 0 && rows == 2 && tf_weapon_registry::FindById( WEAPON_M3 ) && tf_weapon_registry::FindById( WEAPON_M3 )->shotgunAnims
+		&& tf_weapon_registry::FindById( WEAPON_XM1014 ) && tf_weapon_registry::FindById( WEAPON_XM1014 )->shotgunAnims,
+		"P15ai/P15ak registry: no row sets two animation sets; exactly the M3 and the XM1014 rows run on the shotgun set" );
 }
 
-struct M3Sim
+template<class Ctx>
+struct ShotgunSim
 {
 	State state;
-	std::unique_ptr<CM3WeaponContext> w;
+	std::unique_ptr<Ctx> w;
 	std::vector<int> seqs;
 	std::vector<int> frameOf;	// the frame index of each recorded sequence
 	int frameNo = 0;
 	float dt = 0.01f;
-	M3Sim( int clip, int reserve ) : state()
+	ShotgunSim( int clip, int reserve ) : state()
 	{
 		state.runfuncs = false;
 		state.time = 0.0;
 		state.flags = FL_ONGROUND;
 		state.randomSeed = 4242;
-		w = std::make_unique<CM3WeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w = std::make_unique<Ctx>( std::make_unique<CClientWeaponLayerImpl>( state ));
 		w->m_iClip = clip;
 		w->m_iPrimaryAmmoType = 0;
 		state.ammo[0] = reserve;
@@ -807,6 +810,8 @@ struct M3Sim
 	int Count( int seq ) const { int n = 0; for( int s : seqs ) if( s == seq ) n++; return n; }
 	int Frames( float s ) const { return (int)( s / dt ) + 15; }
 };
+using M3Sim = ShotgunSim<CM3WeaponContext>;
+using XMSim = ShotgunSim<CXM1014WeaponContext>;	// P15ak
 
 bool M3ModelInstalled( void )
 {
@@ -1009,6 +1014,182 @@ void TestM3NamedSim( void )
 	}
 }
 
+// ---- P15ak: the XM1014 on the 14-animation shotgun set (the M3 cases of P15ai with the XM1014's 7-shell tube and 0.25 s cycle)
+bool XMModelInstalled( void )
+{
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( XM1014_V_MODEL, &idx );
+	return idx > 0 && TF_ClientStudioHeader( idx ) != nullptr;
+}
+
+void TestXM1014NamedSim( void )
+{
+	{
+		State st = State();
+		CXM1014WeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_XM1014] );
+	}
+	char name[300];
+	if( !XMModelInstalled() )
+	{
+		gEngfuncs.Con_Printf( "SKIP TestXM1014NamedSim (model part): the XM1014 v_ model is not installed (run scripts\\import-dev-assets.bat)\n" );
+	}
+	else
+	{
+		// draw
+		XMSim d( 7, 32 );
+		d.w->Deploy();
+		const int sDI = d.Seq( "draw_initial" ), sD = d.Seq( "draw" ), sDE = d.Seq( "draw_empty" ), sIdle = d.Seq( "idle" ), sIE = d.Seq( "idle_empty" ), sShoot = d.Seq( "shoot" ), sSE = d.Seq( "shoot_empty" );
+		const int sSR = d.Seq( "start_reload" ), sSRE = d.Seq( "start_reload_empty" ), sIns = d.Seq( "insert" ), sER = d.Seq( "end_reload" ), sERE = d.Seq( "end_reload_empty" ), sH = d.Seq( "holster" ), sHE = d.Seq( "holster_empty" );
+		Check( d.state.weaponanim == sDI && Near( d.state.nextAttack, d.Len( "draw_initial" )) && d.w->m_fDrawnBefore == 1, "P15ak XM1014: a fresh weapon draws draw_initial, its length gates the first shot" );
+		d.state.weaponanim = -99;
+		d.w->Deploy();
+		Check( d.state.weaponanim == sD, "P15ak XM1014: a later draw plays draw" );
+		XMSim de( 0, 32 );
+		de.w->Deploy();
+		Check( de.state.weaponanim == sDE, "P15ak XM1014: an empty XM1014 draws draw_empty" );
+
+		// shoot: 2 shells -> shoot, shoot_empty; idle_empty follows
+		XMSim s( 2, 0 );
+		s.w->Deploy();
+		s.Run( 250, 0 );
+		s.Clear();
+		s.Pull();
+		Check( !s.seqs.empty() && s.seqs[0] == sShoot && s.w->m_iClip == 1 && Near( s.w->m_flNextPrimaryAttack, XM1014_CYCLE_TIME - 0.01f, 0.03 ), "P15ak XM1014: the shot plays shoot, cycle time 0.25 s is kept" );
+		s.Run( 100, 0 );
+		s.Clear();
+		s.Pull();
+		Check( !s.seqs.empty() && s.seqs[0] == sSE && s.w->m_iClip == 0, "P15ak XM1014: the last shell plays shoot_empty" );
+		s.Clear();
+		s.Run( s.Frames( s.Len( "shoot_empty" ) ), 0 );
+		Check( !s.seqs.empty() && s.seqs.back() == sIE, "P15ak XM1014: after shoot_empty the idle_empty plays" );
+
+		// reload from empty: start_reload_empty, 7 inserts, end_reload_empty, idle
+		XMSim r( 0, 32 );
+		r.w->Deploy();
+		r.Run( 250, 0 );
+		r.Clear();
+		r.Frame( IN_RELOAD );
+		const bool latched = r.w->m_fReloadFromEmpty == 1;
+		r.Run( 1000, 0 );
+		bool order = r.seqs.size() >= 9 && r.seqs[0] == sSRE && r.seqs[8] == sERE;
+		for( int i = 1; i <= 7 && order; i++ ) order = r.seqs[i] == sIns;
+		sprintf_s( name, sizeof( name ), "P15ak XM1014: reload from empty plays start_reload_empty, 7 inserts, end_reload_empty, idle (got %d stages), clip %d reserve %d", (int)r.seqs.size(), r.w->m_iClip, r.state.ammo[0] );
+		Check( latched && order && r.w->m_iClip == 7 && r.state.ammo[0] == 25 && r.w->m_fReloadFromEmpty == 0 && r.seqs.size() >= 10 && r.seqs[9] == sIdle, name );
+		bool timing = r.frameOf.size() >= 9;
+		for( int i = 0; i < 8 && timing; i++ )
+			timing = fabs( ( r.frameOf[i + 1] - r.frameOf[i] ) * r.dt - ( i == 0 ? r.Len( "start_reload_empty" ) : r.Len( "insert" ))) <= 0.025f;
+		Check( timing, "P15ak XM1014: each reload stage starts when the previous stage's length is over" );
+
+		// top-up from 5: start_reload, 2 inserts, end_reload
+		XMSim t( 5, 32 );
+		t.w->Deploy();
+		t.Run( 250, 0 );
+		t.Clear();
+		t.Frame( IN_RELOAD );
+		t.Run( 800, 0 );
+		Check( t.seqs.size() >= 4 && t.seqs[0] == sSR && t.seqs[1] == sIns && t.seqs[2] == sIns && t.seqs[3] == sER && t.w->m_iClip == 7 && t.state.ammo[0] == 30, "P15ak XM1014: a top-up from 5 plays start_reload, 2 inserts, end_reload" );
+
+		// a pull during insert 2 from empty: it finishes, end_reload_empty (latched), no shot; the next press fires
+		XMSim p( 0, 32 );
+		p.w->Deploy();
+		p.Run( 250, 0 );
+		p.Clear();
+		p.Frame( IN_RELOAD );
+		for( int i = 0; i < 1000 && p.Count( sIns ) < 2; i++ ) p.Frame( 0 );
+		p.Frame( IN_ATTACK );
+		p.Run( 1000, 0 );
+		sprintf_s( name, sizeof( name ), "P15ak XM1014: a pull during insert 2 (from empty) lets it finish, 2 shells, end_reload_empty, no shot (clip %d, inserts %d)", p.w->m_iClip, p.Count( sIns ) );
+		Check( p.w->m_iClip == 2 && p.Count( sIns ) == 2 && p.Count( sERE ) == 1 && p.Count( sShoot ) == 0 && p.Count( sSE ) == 0, name );
+		p.Clear();
+		p.Pull();
+		Check( !p.seqs.empty() && p.seqs[0] == sShoot && p.w->m_iClip == 1, "P15ak XM1014: after the reload ends, the next press fires" );
+
+		// a pull during start_reload_empty: the start runs to its end (the shotgun-set rule), then end_reload_empty, no shell
+		XMSim q( 0, 32 );
+		q.w->Deploy();
+		q.Run( 250, 0 );
+		q.Clear();
+		q.Frame( IN_RELOAD );
+		q.Run( 20, 0 );
+		q.Frame( IN_ATTACK );
+		q.Run( 1000, 0 );
+		const bool startRan = q.frameOf.size() >= 2 && q.seqs[0] == sSRE && q.seqs[1] == sERE && fabs( ( q.frameOf[1] - q.frameOf[0] ) * q.dt - q.Len( "start_reload_empty" )) <= 0.03f;
+		Check( startRan && q.w->m_iClip == 0 && q.Count( sIns ) == 0 && q.Count( sShoot ) == 0, "P15ak XM1014: a pull during start_reload_empty: the start runs to its end, then end_reload_empty, no shell, no shot" );
+
+		// full tube / no reserve: nothing starts
+		XMSim f( 7, 32 );
+		f.w->Deploy();
+		f.Run( 250, 0 );
+		f.Clear();
+		f.Frame( IN_RELOAD );
+		f.Run( 20, 0 );
+		XMSim n( 3, 0 );
+		n.w->Deploy();
+		n.Run( 250, 0 );
+		n.Clear();
+		n.Frame( IN_RELOAD );
+		n.Run( 20, 0 );
+		Check( f.seqs.empty() && f.w->m_fInSpecialReload == 0 && n.seqs.empty() && n.w->m_fInSpecialReload == 0, "P15ak XM1014: a full tube or no spare shells starts nothing" );
+
+		// holster mid-reload
+		XMSim h( 2, 32 );
+		h.w->Deploy();
+		h.Run( 250, 0 );
+		h.Frame( IN_RELOAD );
+		h.Run( 100, 0 );
+		const bool running = h.w->m_fInSpecialReload != 0;
+		h.state.weaponanim = -99;
+		const bool started = h.w->StartHolster();
+		Check( running && started && h.state.weaponanim == sH && h.w->m_fInSpecialReload == 0 && h.w->m_fReloadInterrupt == 0 && h.w->m_fReloadFromEmpty == 0,
+			"P15ak XM1014: a switch mid-reload ends the reload, flags cleared, holster by the current count" );
+		XMSim he( 0, 32 );
+		he.w->Deploy();
+		he.Run( 250, 0 );
+		he.Frame( IN_RELOAD );
+		he.Run( 30, 0 );
+		he.state.weaponanim = -99;
+		Check( he.w->StartHolster() && he.state.weaponanim == sHE && he.w->m_fReloadFromEmpty == 0, "P15ak XM1014: an empty XM1014 mid-reload holsters with holster_empty" );
+	}
+
+	// net round trip (no model needed)
+	{
+		State st = State();
+		CXM1014WeaponContext a( std::make_unique<CClientWeaponLayerImpl>( st ));
+		CXM1014WeaponContext b( std::make_unique<CClientWeaponLayerImpl>( st ));
+		bool ok = true;
+		for( int i = 0; i < 4; i++ )
+		{
+			a.m_fReloadInterrupt = i & 1;
+			a.m_fReloadFromEmpty = ( i >> 1 ) & 1;
+			WeaponNetExtra ex;
+			a.WriteNetExtra( ex );
+			b.m_fReloadInterrupt = 7;
+			b.m_fReloadFromEmpty = 7;
+			b.ReadNetExtra( ex );
+			ok = ok && b.m_fReloadInterrupt == a.m_fReloadInterrupt && b.m_fReloadFromEmpty == a.m_fReloadFromEmpty && ex.iuser3 == i;
+		}
+		Check( ok, "P15ak XM1014: iuser3 round trip for the 4 flag combinations (bit 0 interrupt, bit 1 fromEmpty)" );
+	}
+
+	// unreadable model: the fallback constants, and a reload still completes
+	{
+		XMSim u( 0, 32 );
+		u.w->Deploy();
+		u.Run( 250, 0 );
+		u.state.viewmodel = 0;
+		using tf_weapon_anim::ShotgunRole;
+		Check( Near( u.w->ShotgunAnimLength( ShotgunRole::StartReload ), XM1014_START_RELOAD_ANIM_TIME ) && Near( u.w->ShotgunAnimLength( ShotgunRole::StartReloadEmpty ), XM1014_START_RELOAD_EMPTY_ANIM_TIME )
+			&& Near( u.w->ShotgunAnimLength( ShotgunRole::Insert ), XM1014_INSERT_ANIM_TIME ) && Near( u.w->ShotgunAnimLength( ShotgunRole::EndReload ), XM1014_END_RELOAD_ANIM_TIME )
+			&& Near( u.w->ShotgunAnimLength( ShotgunRole::EndReloadEmpty ), XM1014_END_RELOAD_EMPTY_ANIM_TIME ) && Near( u.w->NamedAnimLength( Role::Shoot ), XM1014_SHOOT_ANIM_TIME )
+			&& Near( u.w->NamedAnimLength( Role::Draw ), XM1014_DRAW_ANIM_TIME ) && Near( u.w->NamedAnimLength( Role::DrawInitial ), XM1014_DRAW_INITIAL_ANIM_TIME ),
+			"P15ak XM1014 fallback: an unreadable model uses the constants" );
+		u.Frame( IN_RELOAD );
+		u.Run( 1000, 0 );
+		Check( u.w->m_iClip == 7 && u.state.ammo[0] == 25, "P15ak XM1014 fallback: a reload from empty still completes (7 shells)" );
+	}
+}
+
 void WeaponAnimSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1024,6 +1205,7 @@ void WeaponAnimSelfTest_f( void )
 	TestShotgunResolve();
 	TestShotgunModelsComplete();
 	TestM3NamedSim();
+	TestXM1014NamedSim();
 	TestPredictedHolsterReal();
 	TestPoseSequence();
 	TestPoseRenderRules();

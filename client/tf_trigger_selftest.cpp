@@ -2175,10 +2175,14 @@ void TestXM1014Context( void )
 	ItemInfo ii = {};
 	x.GetItemInfo( &ii );
 	Check( ii.iSlot == 0 && ii.iPosition == 9 && ii.iMaxClip == 7 && !strcmp( ii.pszAmmo1, "12gauge" ) && ii.iId == WEAPON_XM1014 && x.iItemSlot() == 1, "XM1014 GetItemInfo: slot 0, position 9, clip 7, 12gauge, id 25" );
-	Check( Near( x.WeightKg(), 4.1f ) && !strcmp( x.PlayerWeaponModel(), XM1014_P_MODEL ) && !strcmp( x.EmptySound(), "weapons/xm1014/dryfire_xm1014.wav" ), "XM1014 context: weight, p_ model, dry-fire sound" );
+	Check( Near( x.WeightKg(), 4.1f ) && !strcmp( x.PlayerWeaponModel(), XM1014_P_MODEL ) && !strcmp( x.EmptySound(), "weapons/xm-1014/dryfire_xm-1014.wav" ), "XM1014 context: weight, p_ model, dry-fire sound" );
 	Check( x.m_iDefaultAmmo == 7, "XM1014 context: a new weapon holds 7 shells" );
-	const Timing &t = xm1014::kReloadTiming;
-	Check( Near( t.start, 0.55f ) && Near( t.insert, 0.3f ) && Near( t.after, 1.2f, 1e-3f ) && Near( t.idleAfter, 1.5f ), "XM1014 reload timing 0.55 / 0.3 / 1.2 / 1.5" );
+	{	// P15ak: the reload stages last their sequences' lengths (the model, or these fallbacks when it cannot be read); the start runs to its end
+		x.m_fReloadFromEmpty = 1;
+		const Timing t = x.ReloadTiming();
+		Check( t.start > 0.0f && t.insert > 0.0f && t.after > 0.0f && Near( t.idleAfter, 0.0f ) && xm1014::kReloadRules.startRunsToEnd, "XM1014 reload timing (P15ak): every stage from its sequence, no idle gap, the start runs to its end" );
+		x.m_fReloadFromEmpty = 0;
+	}
 	Check( CanStart( 0, XM1014_MAX_CLIP, 32 ) && CanStart( 6, XM1014_MAX_CLIP, 1 ) && !CanStart( 7, XM1014_MAX_CLIP, 32 ) && !CanStart( 3, XM1014_MAX_CLIP, 0 ), "XM1014 CanStart: room and reserve needed" );
 	{	// Semi, XM1014 cycle: Fire held for 3 s -> one shot; ten clicks 0.1 s apart -> a shot every 0.25 s at most
 		Sim s( kSemiOnly, XM1014_SHOOT_ANIM_TIME, XM1014_CYCLE_TIME, 0.01f );
@@ -2193,10 +2197,11 @@ void TestXM1014Context( void )
 }
 
 // P14l: the shoot animation of the installed v_ model equals the fallback within 1 ms (skipped when the dev assets are missing)
+// P15ak: the shotgun set, so shoot and shoot_empty are found by name
 void TestXM1014ModelLength( void )
 {
 	int idx = 0;
-	gEngfuncs.CL_LoadModel( TF_WEAPON_MODEL( XM1014_CODE, "v" ), &idx );
+	gEngfuncs.CL_LoadModel( XM1014_V_MODEL, &idx );
 	if( idx <= 0 )
 	{
 		gEngfuncs.Con_Printf( "SKIP TestXM1014ModelLength: dev assets missing (run scripts\import-dev-assets.bat)\n" );
@@ -2204,12 +2209,14 @@ void TestXM1014ModelLength( void )
 	}
 	bool ok = true;
 	float len = -1.0f;
-	for( int s = XM1014_SHOOT1; s <= XM1014_SHOOT2; s++ )
+	const char *const labels[] = { "shoot", "shoot_empty" };
+	for( const char *l : labels )
 	{
-		len = TF_ClientSequenceLength( idx, s );
+		const int s = tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( idx ), l );
+		len = s >= 0 ? TF_ClientSequenceLength( idx, s ) : -1.0f;
 		ok = ok && len >= 0.0f && fabs( len - XM1014_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep;
 	}
-	Check( ok, "installed model: XM1014 shoot1-2 length is within 1 ms of the fallback constant" );
+	Check( ok, "installed model: XM1014 shoot and shoot_empty lengths are within 1 ms of the fallback constant" );
 }
 
 void TestLastShotRegistry( void )

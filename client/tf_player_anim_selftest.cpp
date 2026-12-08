@@ -576,7 +576,7 @@ void TestUpperBlendMask( void )
 }
 
 // the two-point sling on the real model
-const char *const kPrimaryCodes[] = { "mp7", "awp", "m-3", "famas-g2", "aug-a1", "ar-10", "p-90", "dragunov", "ak-47", "mac10", "xm1014" };	// P15u: the AK-47 code is ak-47
+const char *const kPrimaryCodes[] = { "mp7", "awp", "m-3", "famas-g2", "aug-a1", "ar-10", "p-90", "dragunov", "ak-47", "mac10", "xm-1014" };	// P15u: the AK-47 code is ak-47
 
 int SeqByActivity( const studiohdr_t *hdr, int act )
 {

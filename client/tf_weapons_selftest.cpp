@@ -1850,18 +1850,18 @@ static void TestXM1014( void )
 {
 	using namespace tf_carry;
 	using namespace tf_ballistics;
-	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "xm1014" );
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "xm-1014" );	// P15ak: the code is xm-1014
+	Check( tf_weapon_registry::FindByCode( "xm1014" ) == nullptr && e && e->shotgunAnims && !e->namedAnims && !e->grenadeAnims && XM1014_SHOTGUN_ANIMS && !XM1014_NAMED_ANIMS,
+		"P15ak registry: xm-1014 runs on the shotgun set; the old code xm1014 finds nothing" );
 	Check( e && e->weaponId == 25 && WEAPON_XM1014 == 25 && e->weaponClass == tf_weapon_registry::WeaponClass::Shotgun && e->lastShotAnim == -1 && XM1014_LAST_SHOT_ANIM == -1
 		&& !strcmp( e->playerModel, XM1014_P_MODEL ) && Near( e->weightKg, 4.1f ) && tf_weapon_registry::Resolve( "weapon_xm1014" ) == e && tf_weapon_registry::FindById( 25 ) == e,
-		"registry: xm1014 / weapon_xm1014 -> the XM1014 row (id 25, Shotgun, p_ model, 4.1 kg, no last-shot sequence)" );
+		"registry: xm-1014 / weapon_xm1014 -> the XM1014 row (id 25, Shotgun, p_ model, 4.1 kg, no last-shot sequence)" );
 	Check( e && tf_trigger::IsValidDef( e->triggerModes ) && e->triggerModes.supported == tf_trigger::kSemi && XM1014_TRIGGER_MODES.supported == tf_trigger::kSemi, "XM1014: Semi only" );
-	Check( !strcmp( XM1014_P_MODEL, "models/weapons/xm1014/p_xm1014.mdl" ) && !strcmp( TF_WEAPON_MODEL( "xm1014", "v" ), "models/weapons/xm1014/v_xm1014.mdl" )
-		&& !strcmp( TF_WEAPON_FIRE_SOUND( "xm1014" ), "weapons/xm1014/xm1014.wav" ) && !strcmp( TF_WEAPON_SOUND( "xm1014", "dryfire" ), "weapons/xm1014/dryfire_xm1014.wav" ),
+	Check( !strcmp( XM1014_P_MODEL, "models/weapons/xm-1014/p_xm-1014.mdl" ) && !strcmp( XM1014_V_MODEL, "models/weapons/xm-1014/v_xm-1014.mdl" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( XM1014_CODE ), "weapons/xm-1014/xm-1014.wav" ) && !strcmp( TF_WEAPON_SOUND( XM1014_CODE, "dryfire" ), "weapons/xm-1014/dryfire_xm-1014.wav" ),
 		"XM1014 asset path macros expand as the convention (v_ and p_ only, no w_)" );
 	Check( XM1014_MAX_CLIP == 7 && XM1014_DEFAULT_GIVE == 7 && XM1014_PELLETS == 6 && Near( XM1014_CYCLE_TIME, 0.25f ) && Near( XM1014_CONE, 0.0725f ) && !XM1014_CHAMBER
 		&& XM1014_EJECTS_SHELLS && !strcmp( XM1014_AMMO, "12gauge" ), "XM1014 constants: 7 rounds, 6 pellets, 0.25 s, cone 0.0725, no chamber, ejects, 12gauge" );
-	Check( XM1014_IDLE == 0 && XM1014_SHOOT1 == 1 && XM1014_SHOOT2 == 2 && XM1014_INSERT == 3 && XM1014_AFTER_RELOAD == 4 && XM1014_START_RELOAD == 5 && XM1014_DRAW == 6,
-		"xm1014_e matches the model's sequence order" );
 
 	const tf_ammo::AmmoType *a = tf_ammo::ByName( XM1014_AMMO );
 	Check( a && DefaultCarryFor( WEAPON_XM1014 ) == 32 && DefaultCarryFor( WEAPON_XM1014 ) <= a->maxCarry, "XM1014: DefaultCarry 32 <= the 12gauge carry limit" );
@@ -2251,7 +2251,7 @@ static tf_shotgun_reload::In MakeIn( int phase, bool interrupt, bool held, bool 
 	return in;
 }
 
-// P15ai: the M3 rules (startRunsToEnd) against the default rules (the XM1014 keeps today's cut)
+// P15ai: the M3 rules (startRunsToEnd) against the default rules (P15ak: the XM1014 now uses the M3 rules too; no weapon uses the default)
 static void TestShotgunStepRules( void )
 {
 	using namespace tf_shotgun_reload;
@@ -2273,7 +2273,7 @@ static void TestShotgunStepRules( void )
 	Check( o.phase == kInsert && o.anim == Anim::Insert && Near( o.delay, 0.4f ) && !o.addShell, "TestShotgunStepRules: Start done, no pull -> Insert" );
 	// the default rules: today's cut
 	o = Step( MakeIn( kStart, false, true, false, 0, 10 ), t, def );
-	Check( o.phase == kAfter && o.anim == Anim::After && o.holdLatch && !o.addShell, "TestShotgunStepRules: default rules, Start + pull -> After at once (the XM1014)" );
+	Check( o.phase == kAfter && o.anim == Anim::After && o.holdLatch && !o.addShell, "TestShotgunStepRules: default rules, Start + pull -> After at once" );
 	Check( SameOut( Step( MakeIn( kStart, false, true, false, 0, 10 ), t ), o.phase, o.interrupt, o.addShell, o.anim, o.delay, o.setsAttackTime, o.holdLatch ), "TestShotgunStepRules: no rules argument = the default rules" );
 	// Insert and After are the same under both rules
 	bool same = true;
