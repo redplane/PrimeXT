@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
 #include "weapons/m4a1.h"
+#include "weapons/scout.h"
 #include "weapons/tf_dev_meter.h"
 #include <string.h>
 #include <stdlib.h>
@@ -862,6 +863,29 @@ static void TestWeaponSlotTableM4A1( void )
 	memcpy( &gWR, saved, sizeof( gWR ));
 }
 
+// P15ap: the Scout sits at Primary position 15, the last cell of the table; the METER (13) and the M4A1 (14) are separate cells
+static void TestWeaponSlotTableScout( void )
+{
+	Check( MAX_WEAPON_POSITIONS >= 16, "weapon table P15ap: room for position 15 (the Scout, the last Primary cell)" );
+	static byte saved[sizeof( WeaponsResource )];
+	memcpy( saved, &gWR, sizeof( gWR ));
+	gWR.Reset();
+	WEAPON usp = MakeHudWeapon( WEAPON_HKUSP, 1, 0, "weapon_hkusp" );
+	WEAPON meter = MakeHudWeapon( WEAPON_TF_METER, 0, 13, "weapon_meter" );
+	WEAPON m4 = MakeHudWeapon( WEAPON_M4A1, 0, 14, "weapon_m4a1" );
+	WEAPON sc = MakeHudWeapon( WEAPON_SCOUT, 0, 15, "weapon_scout" );
+	gWR.PickupWeapon( &usp );
+	gWR.PickupWeapon( &sc );
+	Check( gWR.GetFirstPos( 0 ) == &sc && gWR.GetWeaponSlot( 0, 15 ) == &sc, "weapon table: pistol + Scout (slot 0, position 15): the primary slot finds the Scout" );
+	gWR.PickupWeapon( &m4 );
+	gWR.PickupWeapon( &meter );
+	Check( gWR.GetWeaponSlot( 0, 13 ) == &meter && gWR.GetWeaponSlot( 0, 14 ) == &m4 && gWR.GetWeaponSlot( 0, 15 ) == &sc && gWR.GetNextActivePos( 0, 14 ) == &sc && gWR.GetNextActivePos( 0, 15 ) == NULL && gWR.GetNextActivePos( 0, 13 ) == &m4,
+		"weapon table: the METER (13), the M4A1 (14) and the Scout (15) are different cells, next / previous reach all of them" );
+	const ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_SCOUT];
+	Check( ii.iId != WEAPON_SCOUT || ( ii.iSlot == 0 && ii.iPosition == 15 && ii.iPosition == MAX_WEAPON_POSITIONS - 1 ), "weapon table: the Scout's ItemInfo ( when the client knows it ) is slot 0, position 15, the last cell" );
+	memcpy( &gWR, saved, sizeof( gWR ));
+}
+
 // P15s: the team deathmatch score frames: the clock frame's height and y, no overlap with the clock, mirror images about the screen centre, inside the screen, the limit label above the clock
 static void TestTdmLayout( void )
 {
@@ -1017,6 +1041,7 @@ void TF_HudPanelsSelfTest( int &passed, int &failed )
 	TestWeaponSlotTableAK47();	// P14v
 	TestWeaponSlotTableMac10();	// P14w
 	TestWeaponSlotTableM4A1();	// P15ao
+	TestWeaponSlotTableScout();	// P15ap
 	TestTdmLayout();	// P15s
 	TestScoreHudTop();	// P15y
 	TestClockStaysBottom();

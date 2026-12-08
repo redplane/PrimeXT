@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mac10.h"
 #include "weapons/sg552.h"
 #include "weapons/m4a1.h"
+#include "weapons/scout.h"
 #include "item_info.h"
 #include <math.h>
 
@@ -58,6 +59,8 @@ const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_556_SG552, SG552_DAMAGE, SG552_RANGE_MODIFIER, SG552_DISTANCE, "SG 552 5.56 NATO" },
 	// M4A1 5.56 NATO (P15ao): [RGD] weapons.h damage 32 (unsilenced), range modifier 0.97, wpn_m4a1.cpp distance 8192 (penetration 2 is not modelled)
 	{ BULLET_PLAYER_556_M4A1, M4A1_DAMAGE, M4A1_RANGE_MODIFIER, M4A1_DISTANCE, "M4A1 5.56 NATO" },
+	// Scout 7.62 NATO (P15ap): [RGD] weapons.h:1617-1618 damage 75, range modifier 0.98, wpn_scout.cpp:165 distance 8192 (penetration 3 is not modelled)
+	{ BULLET_PLAYER_762NATO_SCOUT, SCOUT_DAMAGE, SCOUT_RANGE_MODIFIER, SCOUT_DISTANCE, "Scout 7.62 NATO" },
 };
 }
 

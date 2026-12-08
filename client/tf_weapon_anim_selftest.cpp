@@ -36,6 +36,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mac10.h"
 #include "weapons/sg552.h"
 #include "weapons/m4a1.h"
+#include "weapons/scout.h"
 #include "weapons/aug_a1.h"
 #include "weapons/awp.h"
 #include "weapons/ar10.h"
@@ -487,15 +488,52 @@ void TestM4A1NamedSet( void )
 	Check( ok, "P15ao M4A1 installed model: draw 0.567, draw_initial 1.3, shoot 0.6, reload 2.5, reload_empty 3.033, holster 0.433 s (within 1 ms)" );
 }
 
+// P15ap: the Scout on the human's v_ model: the lengths the named set reads (SKIP when the model is not installed)
+void TestScoutNamedSet( void )
+{
+	State st = State();
+	CScoutWeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+	Check( probe.UsesNamedAnims() && Near( probe.FallbackAnimLength( Role::Draw ), 1.2f ) && Near( probe.FallbackAnimLength( Role::DrawEmpty ), 1.2f ) && Near( probe.FallbackAnimLength( Role::DrawInitial ), 40.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::Shoot ), 48.0f / 36.0f )
+		&& Near( probe.FallbackAnimLength( Role::ShootEmpty ), 16.0f / 36.0f ) && Near( probe.FallbackAnimLength( Role::Reload ), 38.0f / 33.0f ) && Near( probe.FallbackAnimLength( Role::ReloadEmpty ), 2.0f ) && probe.FallbackAnimLength( Role::Idle ) == 0.0f && probe.FallbackAnimLength( Role::Holster ) == 0.0f,
+		"P15ap Scout: named set, the fallback lengths per role (draw 1.2, draw_initial 1.333, shoot 1.333, shoot_empty 0.444, reload 1.152, reload_empty 2.0, idle and holster 0)" );
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( TF_WEAPON_MODEL( SCOUT_CODE, "v" ), &idx );
+	const studiohdr_t *hdr = TF_ClientStudioHeader( idx );
+	if( !hdr )
+	{
+		gEngfuncs.Con_Printf( "SKIP TestScoutNamedSet (model part): the Scout v_ model is not installed (run scripts\\import-dev-assets.bat)\n" );
+		return;
+	}
+	const struct { Role role; float len; const char *what; } rows[] = {
+		{ Role::Draw, 1.2f, "draw" }, { Role::DrawEmpty, 1.2f, "draw_empty" }, { Role::DrawInitial, 1.3333f, "draw_initial" }, { Role::Shoot, 1.3333f, "shoot" }, { Role::ShootEmpty, 0.4444f, "shoot_empty" },
+		{ Role::Reload, 1.1515f, "reload" }, { Role::ReloadEmpty, 2.0f, "reload_empty" }, { Role::Holster, 0.4333f, "holster" }, { Role::HolsterEmpty, 0.4333f, "holster_empty" },
+	};
+	bool ok = true;
+	for( const auto &r : rows )
+	{
+		const int seq = tf_shoot_anim::FindSequenceByLabel( hdr, RoleLabel( r.role ));
+		const float got = seq >= 0 ? tf_shoot_anim::SequenceLength( hdr, seq ) : -1.0f;
+		const bool good = fabsf( got - r.len ) <= 0.001f;
+		if( !good )
+			gEngfuncs.Con_Printf( "  Scout %s length %.4f, expected %.4f\n", r.what, got, r.len );
+		ok = ok && good;
+	}
+	Check( ok, "P15ap Scout installed model: all named sequences found, draw 1.2, draw_initial 1.333, shoot 1.333, shoot_empty 0.444, reload 1.152, reload_empty 2.0, holster 0.433 s (within 1 ms)" );
+	bool allNamed = true;
+	for( int i = 0; i < kRoleCount; i++ )
+		allNamed = allNamed && tf_shoot_anim::FindSequenceByLabel( hdr, RoleLabel( (Role)i )) >= 0;
+	Check( allNamed, "P15ap Scout installed model: the 11 named sequences are all present" );
+}
+
 void TestNonMigratedUnchanged( void )
 {
 	bool onlyMigrated = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_AWP || e.weaponId == WEAPON_AR10 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_TF_METER ));	// P15ao: the M4A1	// P15an: the MAC-10	// P15am: the FAMAS G2	// P15aj: the P90	// P15ah: the MP7	// P15ae: weapon_meter runs on the AR-10 named set
+		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_AWP || e.weaponId == WEAPON_AR10 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_SCOUT || e.weaponId == WEAPON_TF_METER ));	// P15ap: the Scout	// P15ao: the M4A1	// P15an: the MAC-10	// P15am: the FAMAS G2	// P15aj: the P90	// P15ah: the MP7	// P15ae: weapon_meter runs on the AR-10 named set
 	}
-	Check( onlyMigrated, "P15p / P15q / P15u / P15w / P15aa / P15ab / P15ah / P15aj / P15am / P15an / P15ao registry: the HK USP, the Glock 17, the SG 552, the AK-47, the AUG A1, the AWP, the AR-10, the MP7, the P90, the FAMAS G2, the MAC-10 and the M4A1 run on the named set; the other weapons keep their index lists" );
+	Check( onlyMigrated, "P15p / P15q / P15u / P15w / P15aa / P15ab / P15ah / P15aj / P15am / P15an / P15ao / P15ap registry: the HK USP, the Glock 17, the SG 552, the AK-47, the AUG A1, the AWP, the AR-10, the MP7, the P90, the FAMAS G2, the MAC-10, the M4A1 and the Scout run on the named set; the other weapons keep their index lists" );
 
 	State st = State();
 	CColtPythonWeaponContext colt( std::make_unique<CClientWeaponLayerImpl>( st ));
@@ -1242,6 +1280,7 @@ void WeaponAnimSelfTest_f( void )
 	TestM3NamedSim();
 	TestXM1014NamedSim();
 	TestM4A1NamedSet();	// P15ao
+	TestScoutNamedSet();	// P15ap
 	TestPredictedHolsterReal();
 	TestPoseSequence();
 	TestPoseRenderRules();

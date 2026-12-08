@@ -10,6 +10,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_armoury.h"
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/awp.h"
+#include "weapons/scout.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
@@ -53,6 +54,7 @@ const ItemMap kItems[] = {
 	{ 14, "weapon_flashbang",  "Flashbang" },	// P15ag: [RGD] weapons.h ARMOURY_FLASHBANG = 14 (a retail CS 1.6 item); appended so At( 0..15 ) keep their indices
 	{ 15, "weapon_m61",        "HE Grenade" },	// P15ac: [RGD] weapons.h ARMOURY_HEGRENADE = 15 (a retail CS 1.6 item); appended so At( 0..14 ) keep their indices
 	{ 6, "weapon_m4a1",        "M4A1" },	// P15ao: [RGD] weapons.h ARMOURY_M4A1 = 6 (a retail CS 1.6 item); appended so At( 0..16 ) keep their indices
+	{ 8, "weapon_scout",       "Scout" },	// P15ap: [RGD] weapons.h:89 ARMOURY_SCOUT = 8 (a retail CS 1.6 item; fy_dust_c11 has none, test with tf_dev_armoury 8); appended so At( 0..17 ) keep their indices
 };
 constexpr int kItemCount = (int)( sizeof( kItems ) / sizeof( kItems[0] ));
 Tally g_mapTally;
