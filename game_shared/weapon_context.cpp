@@ -544,10 +544,19 @@ bool CBaseWeaponContext::CanAttack(float attack_time)
 	return (static_cast<int>(std::floor(attack_time * 1000.0)) * 1000.0f) <= m_pLayer->GetWeaponTimeBase(UsePredicting());
 }
 
+#ifdef TF_DEV_TESTS
+int CBaseWeaponContext::s_emptySoundsPlayed = 0;
+#endif
+
 bool CBaseWeaponContext :: PlayEmptySound()
 {
+	if (!PlaysEmptySound())
+		return 0;	// a grenade: never (see PlaysEmptySound)
 	if (m_iPlayEmptySound)
 	{
+#ifdef TF_DEV_TESTS
+		s_emptySoundsPlayed++;
+#endif
 #ifdef CLIENT_DLL
 		if (m_pLayer->ShouldRunFuncs()) {
 			gEngfuncs.pfnPlaySoundByNameAtLocation((char *)EmptySound(), 0.8, m_pLayer->GetGunPosition());
