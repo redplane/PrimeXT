@@ -1,6 +1,6 @@
 /*
 flashbang.h - Tactical Force P15ag: the flashbang grenade (weapon_flashbang), the second grenade type
-Grenade slot 2 (HUD slot 4, key 4), up to 2 carried, 1.5 s fuse from the release, 8 m effect radius (the M61's), 15 damage at the centre.
+Grenade slot 2 (HUD slot 4, key 4), up to 2 carried, 1.5 s fuse from the release, 15 m effect radius (its own value, P15al; the M61 keeps 8 m), 15 damage at the centre.
 The explosion gives each affected player a white flash with a fading frozen-frame afterimage and a ringing, muffled tinnitus lasting up to FLASHBANG_EFFECT_TIME.
 Walls: any non-glass wall blocks the screen effect completely; damage and ears fall 10 % per 0.1 m of non-glass wall. Glass does not count. Facing away -5 %.
 Values: [human] 2026-12-07 (description.txt of P15ag); the open questions took the architect's defaults (the human, 2026-12-08: "only care about the final result").
@@ -28,7 +28,8 @@ the Free Software Foundation, either version 3 of the License, or
 #define FLASHBANG_MAX_CARRY		2
 static_assert( FLASHBANG_MAX_CARRY >= 1 && FLASHBANG_MAX_CARRY <= 2, "P15ac: no grenade slot holds more than 2" );
 #define FLASHBANG_FUSE_TIME		1.5f		// s, from the release
-#define FLASHBANG_BLAST_RADIUS_M	M61_BLAST_RADIUS_M	// 8 m, [human] "the same radius as the M61"
+#define FLASHBANG_BLAST_RADIUS_M	15.0f		// m, [human] 2026-12-08 (P15al: the effective range; was the M61's 8 m)
+static_assert( FLASHBANG_BLAST_RADIUS_M > 0.0f, "P15al: the flashbang has a radius" );
 #define FLASHBANG_MAX_DAMAGE		15.0f		// [human] about 15, linear to 0 at the radius
 #define FLASHBANG_EFFECT_TIME		5.0f		// s, [human] the effect-time property: the longest a flash lasts (strength 1)
 static_assert( FLASHBANG_EFFECT_TIME > 0.0f, "P15ag: the effect time is positive" );
