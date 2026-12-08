@@ -39,7 +39,7 @@ Hypothetical Colt M1911 (a Pistol archetype, CS USP-like numbers; the values are
 		0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
 		"M1911" };
 	// ... and in kRegistry:  { WEAPON_M1911, &kM1911 },
-Hypothetical M4A1 (Shots archetype): { ProfileKind::Shots, { 0.4f, 0.07f, 0.02f, 0.035f }, same,
+Illustration only (the real M4A1, P15ao, is the Rifle profile kM4A1 in tf_accuracy.cpp): an M4A1-like Shots archetype: { ProfileKind::Shots, { 0.4f, 0.07f, 0.02f, 0.035f }, same,
 	0,0,0,0, 220.0f, 0.3f, 0.75f, 0.4f, 0.0225f, 15, "M4A1" }.
 */
 namespace tf_accuracy

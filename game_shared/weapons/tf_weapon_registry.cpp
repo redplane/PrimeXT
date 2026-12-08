@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
 #include "weapons/sg552.h"
+#include "weapons/m4a1.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a1.h"
 #include "weapons/ar10.h"
@@ -52,6 +53,7 @@ const WeaponEntry kEntries[] = {
 	{ MAC10_CODE, "weapon_mac10", WEAPON_MAC10, "MAC-10", MAC10_TRIGGER_MODES, WeaponClass::SubmachineGun, MAC10_P_MODEL, MAC10_WEIGHT_KG, MAC10_LAST_SHOT_ANIM, MAC10_HOLD_EXT, MAC10_NAMED_ANIMS },	// P15an: the named set, code mac-10
 	{ C4_CODE, "weapon_c4", WEAPON_C4, "C4", C4_TRIGGER_MODES, WeaponClass::Equipment, C4_P_MODEL, C4_WEIGHT_KG, -1, C4_HOLD_EXT },	// P15d: no last-shot sequence
 	{ SG552_CODE, "weapon_sg552", WEAPON_SG552, "SG 552", SG552_TRIGGER_MODES, WeaponClass::Rifle, SG552_P_MODEL, SG552_WEIGHT_KG, SG552_LAST_SHOT_ANIM, SG552_HOLD_EXT, SG552_NAMED_ANIMS },	// P15q
+	{ M4A1_CODE, "weapon_m4a1", WEAPON_M4A1, "M4A1", M4A1_TRIGGER_MODES, WeaponClass::Rifle, M4A1_P_MODEL, M4A1_WEIGHT_KG, M4A1_LAST_SHOT_ANIM, M4A1_HOLD_EXT, M4A1_NAMED_ANIMS },	// P15ao
 	{ M61_CODE, "weapon_m61", WEAPON_M61, "M61", M61_TRIGGER_MODES, WeaponClass::Grenade, M61_P_MODEL, M61_WEIGHT_KG, -1, M61_HOLD_EXT, M61_NAMED_ANIMS, M61_GRENADE_ANIMS },	// P15ac
 	{ FLASHBANG_CODE, "weapon_flashbang", WEAPON_FLASHBANG, "Flashbang", FLASHBANG_TRIGGER_MODES, WeaponClass::Grenade, FLASHBANG_P_MODEL, FLASHBANG_WEIGHT_KG, -1, FLASHBANG_HOLD_EXT, FLASHBANG_NAMED_ANIMS, FLASHBANG_GRENADE_ANIMS },	// P15ag
 #ifdef TF_DEV_TESTS

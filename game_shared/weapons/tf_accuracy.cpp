@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
 #include "weapons/sg552.h"
+#include "weapons/m4a1.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a1.h"
 #include "weapons/ar10.h"
@@ -249,6 +250,21 @@ constexpr Profile kSG552 = {
 	{ { 0.035f, 0.035f, 0.0f, 0.0f }, { 0.035f, 0.035f, 0.0f, 0.0f }, 0.2f, 0.3f, 220.0f, 1.0f, 3 }
 };
 
+// M4A1 (P15ao). Rifle archetype, the CS M4A1 formula unsilenced ([RGD] wpn_m4a1.cpp PrimaryAttack): air 0.035 + 0.4 * acc, moving (> 140 u/s) 0.035 + 0.07 * acc,
+// else 0.02 * acc (CS has no ducking term: ducking = standing; the silenced 0.025 term is not used, the model has no silencer); Full-Auto equals Semi (both tiers equal, as the SG 552).
+// acc = shots^3 / 220 + 0.3 (max 1.0), 0.2 at rest (Deploy). The decay is the P10a one. Sustained-fire accuracy: the defaults (no SustainedFor row).
+constexpr Profile kM4A1 = {
+	ProfileKind::Rifle,
+	{ 0.4f, 0.07f, 0.02f, 0.02f },
+	{ 0.4f, 0.07f, 0.02f, 0.02f },
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.4f, 0.0225f, 15,
+	"M4A1",
+	{},
+	{},
+	{ { 0.035f, 0.035f, 0.0f, 0.0f }, { 0.035f, 0.035f, 0.0f, 0.0f }, 0.2f, 0.3f, 220.0f, 1.0f, 3 }
+};
+
 // Dragunov (P13d). Settle archetype built like the AR-10 from the CS G3SG1 ([RGD] wpn_g3sg1.cpp:91-131): the accuracy is a pure function of the time since the previous shot, linear
 // from 0.55 to 0.98 at 0.3 per second (1.433 s), and the spreads are linear in 1 - acc: standing 0.055 * ( 1 - acc ), ducking 0.035 * ( 1 - acc ), moving 0.15 (flat), unscoped + 0.025
 // (flat, [RGD] :114-117). Air: as the AR-10 (OQ-S4), TF keeps the right-after-a-shot value 0.45 * ( 1 - 0.55 ) = 0.2025 in both columns. Hold time 0, the AWP's movement blend (10 -> 150 u/s).
@@ -282,6 +298,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_AK47, &kAK47 },
 	{ WEAPON_MAC10, &kMac10 },
 	{ WEAPON_SG552, &kSG552 },	// P15q
+	{ WEAPON_M4A1, &kM4A1 },	// P15ao
 	{ WEAPON_DRAGUNOV, &kDragunov },
 };
 

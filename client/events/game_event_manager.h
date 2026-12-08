@@ -36,6 +36,7 @@ private:
 	void RegisterAK47Events();
 	void RegisterMac10Events();
 	void RegisterSG552Events();
+	void RegisterM4A1Events();
 	void RegisterFamasG2Events();
 	void RegisterAugA1Events();
 	void RegisterAR10Events();

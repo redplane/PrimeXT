@@ -35,6 +35,7 @@ GNU General Public License for more details.
 #include "ak47_fire_event.h"
 #include "mac10_fire_event.h"
 #include "sg552_fire_event.h"
+#include "m4a1_fire_event.h"
 #include "firemode_event.h"
 #include "game_event_utils.h"
 #include "weapons/tf_weapon_assets.h"
@@ -53,6 +54,7 @@ CGameEventManager::CGameEventManager()
 	RegisterAK47Events();
 	RegisterMac10Events();
 	RegisterSG552Events();
+	RegisterM4A1Events();
 	RegisterFamasG2Events();
 	RegisterAugA1Events();
 	RegisterAR10Events();
@@ -188,6 +190,14 @@ void CGameEventManager::RegisterSG552Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("sg552"), [](event_args_s *args) {
 		CSG552FireEvent event(args);
+		event.Execute();
+	});
+}
+
+void CGameEventManager::RegisterM4A1Events()
+{
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("m4a1"), [](event_args_s *args) {
+		CM4A1FireEvent event(args);
 		event.Execute();
 	});
 }

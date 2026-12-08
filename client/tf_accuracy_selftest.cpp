@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
 #include "weapons/ak47.h"
+#include "weapons/m4a1.h"
 #include "weapons/mac10.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
@@ -1338,6 +1339,71 @@ static void TestC4Sustained( void )
 	Check( Near( SustainedFor( WEAPON_AK47 ).drop, 2.0f ) && Near( SustainedFor( WEAPON_AR10 ).drop, 5.0f ), "P15d the other sustained rows are untouched" );
 }
 
+// P15ao: the M4A1 profile (Rifle archetype, the CS M4A1 formula unsilenced [RGD] wpn_m4a1.cpp) and its default sustained fire
+static void TestM4A1Profile( void )
+{
+	const Profile *p = GetProfile( WEAPON_M4A1 );
+	Check( p && p->kind == ProfileKind::Rifle && !strcmp( p->csName, "M4A1" ) && p->rifle.accRest == 0.2f && p->rifle.accBase == 0.3f && p->rifle.accDivisor == 220.0f
+		&& p->rifle.accMax == 1.0f && p->rifle.exponent == 3 && p->decayDelay == 0.4f && p->decayStep == 0.0225f && p->shotsCap == 15,
+		"P15ao GetProfile 36 -> the M4A1, Rifle archetype with the CS numbers (rest 0.2, 0.3 + k^3 / 220, max 1.0, decay 0.4 s / 0.0225 s, cap 15)" );
+	if( !p )
+		return;
+	const Profile &m = *p;
+	const FireMode P = FireMode::Primary;
+	// acc = 0.2 at rest, 0.3045 / 0.3364 / 0.4227 / 0.5909 / 0.8682 for 1..5 counted shots, 1.0 from the 6th; standing spread 0.02 x acc
+	const float acc[] = { 0.2f, 0.30455f, 0.33636f, 0.42273f, 0.59091f, 0.86818f, 1.0f, 1.0f };
+	State s;
+	ResetState( m, s );
+	bool ok = true;
+	for( int i = 0; i < 8; i++ )
+	{
+		if( !Near( NextSpread( m, P, s, STILL ), 0.02f * acc[i], 0.00002f ) || !Near( NextSpread( m, P, s, DUCK ), 0.02f * acc[i], 0.00002f ))
+			ok = false;
+		s.shots = i + 1;
+		s.age = 0.0f;
+	}
+	Check( ok, "P15ao M4A1 standing and ducking spread by shot 0..7: 0.004 at rest, 0.0061, 0.0067, 0.0085, 0.0118, 0.0174, then 0.02 (acc capped at 1.0)" );
+	s.shots = 15; s.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, AIR ), 0.035f + 0.4f * 1.0f ) && Near( NextSpread( m, P, s, RUN ), 0.035f + 0.07f * 1.0f ) && Near( NextSpread( m, P, s, STILL ), 0.02f ),
+		"P15ao M4A1 maximum: air 0.435, moving 0.105, standing 0.02" );
+	s.shots = 0; s.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, AIR ), 0.035f + 0.4f * 0.2f ) && Near( NextSpread( m, P, s, RUN ), 0.035f + 0.07f * 0.2f ), "P15ao M4A1 rested: air 0.115, moving 0.049 (acc 0.2)" );
+	bool same = true;
+	for( int shots = 0; shots <= 15; shots++ )
+		for( const Movement &mv : { STILL, DUCK, RUN, AIR } )
+		{
+			State b;
+			ResetState( m, b );
+			b.shots = shots; b.age = 0.0f;
+			same = same && Near( NextSpread( m, FireMode::Secondary, b, mv ), NextSpread( m, P, b, mv ), 1e-7f );
+		}
+	Check( same, "P15ao M4A1: Full-Auto (Secondary) equals Primary in every tier and at every shot count" );
+}
+
+static void TestM4A1Sustained( void )
+{
+	const Sustained su = SustainedFor( WEAPON_M4A1 );
+	Check( Near( su.minAccuracy, kDefaultMinAccuracy ) && Near( su.drop, kDefaultAccuracyDrop ) && Near( su.stableTime, kDefaultAccuracyStableTime ) && Near( su.minAccuracy, 70.0f ) && Near( su.drop, 1.0f ) && Near( su.stableTime, 1.5f ),
+		"P15ao SustainedFor( M4A1 ) = the defaults { 70, 1, 1.5 }" );
+	State s;
+	s.accuracy = 0.0f; s.shots = 0; s.age = 0.0f; s.sustained = 100.0f;
+	for( int i = 0; i < 30; i++ )
+		NoteSustainedShot( su, s );
+	Check( Near( s.sustained, 70.0f ), "P15ao 30 shots from 100 %: the 70 % floor is reached and held" );
+	State r = s;
+	r.age = 0.0f;
+	AdvanceSustained( su, r, 1.8f, STILL );
+	Check( Near( r.sustained, 100.0f ), "P15ao recovery standing still: 70 -> 100 after 0.3 s hold + 1.5 s" );
+	State k = s;
+	k.age = 0.0f;
+	AdvanceSustained( su, k, 1.5f, DUCK );
+	Check( Near( k.sustained, 100.0f ), "P15ao recovery crouched: the whole range takes 1.2 s" );
+	State mv = s;
+	mv.age = 0.0f;
+	AdvanceSustained( su, mv, 3.0f, RUN );
+	Check( Near( mv.sustained, 70.0f ), "P15ao recovery is paused while moving" );
+}
+
 static void TestAK47Sustained( void )
 {
 	const Sustained su = SustainedFor( WEAPON_AK47 );
@@ -1771,6 +1837,8 @@ static void AccuracySelfTest_f( void )
 	TestAK47Profile();	// P14v
 	TestMac10Profile();	// P14w
 	TestAK47Sustained();
+	TestM4A1Profile();	// P15ao
+	TestM4A1Sustained();	// P15ao
 	TestAK47Mac10ModeCone();	// P15j
 	TestC4Sustained();	// P15d
 	TestDragunovProfile();

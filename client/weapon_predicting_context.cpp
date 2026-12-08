@@ -31,6 +31,7 @@ GNU General Public License for more details.
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
 #include "weapons/sg552.h"
+#include "weapons/m4a1.h"
 #include "weapons/c4.h"
 #include "weapons/m61.h"
 #include "weapons/flashbang.h"
@@ -498,6 +499,9 @@ CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID
 				break;
 			case WEAPON_SG552:
 				m_weaponsState[weaponID] = std::make_unique<CSG552WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+				break;
+			case WEAPON_M4A1:
+				m_weaponsState[weaponID] = std::make_unique<CM4A1WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
 				break;
 			case WEAPON_MAC10:
 				m_weaponsState[weaponID] = std::make_unique<CMac10WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
