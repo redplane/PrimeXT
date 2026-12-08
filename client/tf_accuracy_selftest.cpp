@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
+#include "weapons/scout.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
@@ -1404,6 +1405,71 @@ static void TestM4A1Sustained( void )
 	Check( Near( mv.sustained, 70.0f ), "P15ao recovery is paused while moving" );
 }
 
+// P15ap (human 2026-12-09: "the accuracy should be similar to AWP"): the Scout runs on the AWP's Settle tiers through the same shared path; the settle timing is its own bolt
+// cycle (hold 1.25 s, then 1.0 s). Settled = age >= 2.25 s. The CS flat per-stance cone is NOT used.
+static void TestScoutProfile( void )
+{
+	const Profile *pp = GetProfile( WEAPON_SCOUT );
+	const Profile *aw = GetProfile( WEAPON_AWP );
+	Check( pp && aw && pp->kind == ProfileKind::Settle && !strcmp( pp->csName, "Scout" ), "P15ap GetProfile( Scout ) -> the Scout, Settle archetype" );
+	if( !pp || !aw )
+		return;
+	const Profile &a = *pp;
+	const FireMode P = FireMode::Primary, U = FireMode::Secondary;
+	Check( Near( Settle( a, At( 0.0f )), 0.0f ) && Near( Settle( a, At( 1.25f )), 0.0f ) && Near( Settle( a, At( 1.75f )), 0.5f ) && Near( Settle( a, At( 2.25f )), 1.0f ) && Near( Settle( a, At( 10.0f )), 1.0f ),
+		"P15ap Scout settle: 0 until the 1.25 s bolt cycle, 0.5 at 1.75 s, 1 at 2.25 s" );
+	Check( Near( Sp( a, P, 10.0f, STAND0 ), 0.0050f ) && Near( Sp( a, P, 10.0f, DUCK0 ), 0.0050f ) && Near( Sp( a, P, 10.0f, M150 ), 0.0375f ) && Near( Sp( a, P, 10.0f, AIR ), 0.85f ),
+		"P15ap Scout scoped settled = the AWP's: stand 0.0050, duck 0.0050, moving 0.0375, air 0.85" );
+	Check( Near( Sp( a, P, 1.25f, STAND0 ), 0.0200f ) && Near( Sp( a, P, 1.75f, STAND0 ), 0.0125f ) && Near( Sp( a, P, 2.25f, STAND0 ), 0.0050f ) && Near( Sp( a, P, 1.25f, DUCK0 ), 0.0125f ) && Near( Sp( a, P, 1.25f, M150 ), 0.0750f ),
+		"P15ap Scout scoped right after a bolt cycle: stand 0.0200 / 0.0125 / 0.0050 at 1.25 / 1.75 / 2.25 s, duck 0.0125, moving 0.0750" );
+	bool sameTiers = true, plus008 = true;
+	for( int i = 0; i < 4; i++ )
+	{
+		const Movement mv[4] = { STAND0, DUCK0, M150, AIR };
+		for( float age : { 0.0f, 1.25f, 1.75f, 2.25f, 10.0f } )
+		{
+			sameTiers = sameTiers && Near( Sp( a, P, age, mv[i] ), Sp( *aw, P, age <= 1.25f ? 1.45f : ( age >= 2.25f ? 2.45f : 1.45f + ( age - 1.25f ) ), mv[i] ));
+			plus008 = plus008 && Near( Sp( a, U, age, mv[i] ) - Sp( a, P, age, mv[i] ), 0.08f, 1e-4f );
+		}
+	}
+	Check( sameTiers, "P15ap Scout scoped spread equals the AWP's at the same point of the settle (both stand, duck, moving, air)" );
+	Check( plus008, "P15ap Scout unscoped = scoped + 0.08 (the AWP's add) at every settle point" );
+	State s = At( 10.0f );
+	const float first = ConsumeShot( a, P, s, STAND0 );
+	Check( Near( first, 0.0050f ) && s.age == 0.0f && Near( NextSpread( a, P, s, STAND0 ), 0.0200f ), "P15ap Scout: a settled shot 0.0050, the next one right after it 0.0200 (not the flat CS cone)" );
+	AdvanceAge( s, 1.25f );
+	const bool at125 = Near( NextSpread( a, P, s, STAND0 ), 0.0200f );
+	AdvanceAge( s, 1.0f );
+	Check( at125 && Near( NextSpread( a, P, s, STAND0 ), 0.0050f ), "P15ap Scout after a shot: 0.0200 at 1.25 s, 0.0050 at 2.25 s" );
+	Check( Near( Sp( a, P, 1.25f, S80 ), 0.0475f ) && Near( Sp( a, P, 10.0f, S80 ), 0.02125f, 1e-5f ), "P15ap Scout 45 u/s: the sniper blend 10 -> 80 u/s, 0.0475 right after the bolt, 0.0213 settled" );
+}
+
+static void TestScoutSustained( void )
+{
+	const Sustained su = SustainedFor( WEAPON_SCOUT );
+	Check( Near( su.minAccuracy, SCOUT_MIN_ACCURACY ) && Near( su.drop, SCOUT_ACCURACY_DROP ) && Near( su.stableTime, SCOUT_ACCURACY_STABLE_TIME ) && Near( su.minAccuracy, 70.0f ) && Near( su.drop, 1.0f ) && Near( su.stableTime, 1.5f ),
+		"P15ap SustainedFor( Scout ) = { 70, 1, 1.5 }, the explicit row (sniper rule)" );
+	State s;
+	s.accuracy = 0.0f; s.shots = 0; s.age = 0.0f; s.sustained = 100.0f;
+	NoteSustainedShot( su, s );
+	Check( Near( s.sustained, 99.0f ), "P15ap Scout: one shot drops 1 percentage point" );
+	for( int i = 0; i < 40; i++ )
+		NoteSustainedShot( su, s );
+	Check( Near( s.sustained, 70.0f ), "P15ap Scout: sustained shots reach the 70 % floor and stay" );
+	State r = s;
+	r.age = 0.0f;
+	AdvanceSustained( su, r, 1.8f, STILL );
+	Check( Near( r.sustained, 100.0f ), "P15ap Scout recovery standing still: 70 -> 100 within 1.5 s (after the hold)" );
+	State k = s;
+	k.age = 0.0f;
+	AdvanceSustained( su, k, 1.5f, DUCK );
+	Check( Near( k.sustained, 100.0f ), "P15ap Scout recovery crouched: the whole range takes 1.2 s" );
+	State mv = s;
+	mv.age = 0.0f;
+	AdvanceSustained( su, mv, 3.0f, RUN );
+	Check( Near( mv.sustained, 70.0f ), "P15ap Scout recovery is paused while moving" );
+}
+
 static void TestAK47Sustained( void )
 {
 	const Sustained su = SustainedFor( WEAPON_AK47 );
@@ -1824,6 +1890,8 @@ static void AccuracySelfTest_f( void )
 	TestAWPSpeedBlend();
 	TestAWPHolster();
 	TestAWPKick();
+	TestScoutProfile();	// P15ap
+	TestScoutSustained();	// P15ap
 	TestM3Profile();
 	TestXM1014Profile();
 	TestGlock17Profile();

@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mac10.h"
 #include "weapons/sg552.h"
 #include "weapons/m4a1.h"
+#include "weapons/scout.h"
 #include "weapons/famas_g2.h"
 #include "weapons/aug_a1.h"
 #include "weapons/ar10.h"
@@ -48,6 +49,7 @@ constexpr Row kRows[] = {
 	{ WEAPON_MAC10, MAC10_DEFAULT_CARRY },
 	{ WEAPON_SG552, SG552_DEFAULT_CARRY },	// P15q
 	{ WEAPON_M4A1, M4A1_DEFAULT_CARRY },	// P15ao
+	{ WEAPON_SCOUT, SCOUT_DEFAULT_CARRY },	// P15ap
 	{ WEAPON_FAMASG2, FAMASG2_DEFAULT_CARRY },
 	{ WEAPON_AUGA1, AUGA1_DEFAULT_CARRY },
 	{ WEAPON_AR10, AR10_DEFAULT_CARRY },

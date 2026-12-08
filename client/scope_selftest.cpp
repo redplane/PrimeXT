@@ -22,6 +22,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/aug_a1.h"
 #include "weapons/ar10.h"
 #include "weapons/dragunov.h"
+#include "weapons/scout.h"
+#include "weapons/tf_speed.h"
 #include "weapons/tf_scoped_weapon.h"
 #include "weapons/tf_empty_weapon.h"
 #include "client_weapon_layer_impl.h"
@@ -474,6 +476,156 @@ static void TestDragunovScope( void )
 	Check( sa.fov == 0.0f, "P13d Dragunov Holster: FOV 0" );
 }
 
+// P15ap: the Scout row (the AWP's row with FOV 40, its own reticle and click: one zoom level) and the live context
+static void TestScoutScopeRow( void )
+{
+	using namespace tf_scope;
+	const ScopeDef *r = GetScope( WEAPON_SCOUT );
+	Check( r && r->zoomFov == 40 && r->hideHipCrosshair && r->hideViewModelZoomed && r->resumeAfterShot && Near( r->blurTapPx, 1.5f ) && r->zoomSelectsTier,
+		"P15ap Scout row: FOV 40, no crosshair unscoped, view model hidden zoomed, drop and resume after a shot, tap 1.5, zoomSelectsTier true" );
+	Check( r && IsValidRow( *r ) && !strcmp( r->reticleSprite, "sprites/weapons/scout/scope_scout.spr" ) && !strcmp( r->zoomSound, "weapons/scout/zoom_scout.wav" ),
+		"P15ap Scout row: valid, with its own reticle and click sound" );
+	float f = ToggleFov( 0.0f, 40 );
+	const float f2 = ToggleFov( f, 40 );
+	const float f3 = ToggleFov( f2, 40 );
+	Check( f == 40.0f && f2 == 0.0f && f3 == 40.0f, "P15ap Scout one zoom level: 0 -> 40 -> 0 -> 40, never 15" );
+	bool tier = true;
+	for( int held = 0; held < 2; held++ )
+		tier = tier && AccuracyMode( WEAPON_SCOUT, held != 0, true ) == tf_accuracy::FireMode::Primary && AccuracyMode( WEAPON_SCOUT, held != 0, false ) == tf_accuracy::FireMode::Secondary;
+	Check( tier, "P15ap AccuracyMode Scout: zoomed -> Primary (scoped tiers), unzoomed -> Secondary, secondaryHeld ignored" );
+}
+
+// P15ap: the case of the round that empties the magazine stays in the chamber (the human's shoot_empty has no bolt cycle): no shell then
+static void TestScoutShellRule( void )
+{
+	Check( scout::QueuesShell( false ) && !scout::QueuesShell( true ), "P15ap Scout shell rule: a normal round queues its shell, the round that empties the magazine does not" );
+}
+
+struct ScoutSim
+{
+	typedef CWeaponPredictingContext::PlayerState State;
+	State st;
+	std::unique_ptr<CScoutWeaponContext> w;
+	ScoutSim( int clip, int reserve )
+	{
+		st = State();
+		st.runfuncs = false;
+		st.time = 0.0;
+		st.emptyPolicy = tf_empty_weapon::kPlayerPolicy;
+		w = std::make_unique<CScoutWeaponContext>( std::make_unique<CClientWeaponLayerImpl>( st ));
+		w->m_iPrimaryAmmoType = 0;
+		st.ammo[0] = reserve;
+		w->m_iClip = clip;
+		w->m_flNextSecondaryAttack = 0.0f;
+	}
+	void Frame( int buttons )
+	{
+		st.buttons = buttons;
+		if( st.nextAttack <= 0.0f )
+			w->ItemPostFrame();
+		const float dt = 0.01f;
+		w->m_flNextPrimaryAttack -= dt; if( w->m_flNextPrimaryAttack < -1.0f ) w->m_flNextPrimaryAttack = -1.0f;
+		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
+		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
+		w->m_flShootAnimEnd -= dt; if( w->m_flShootAnimEnd < -0.001f ) w->m_flShootAnimEnd = -0.001f;
+		st.nextAttack -= dt; if( st.nextAttack < -0.001f ) st.nextAttack = -0.001f;
+	}
+	void Run( int n, int buttons ) { for( int i = 0; i < n; i++ ) Frame( buttons ); }
+	void PressR() { Frame( IN_RELOAD ); Frame( 0 ); }
+};
+
+static void TestScoutContext( void )
+{
+	{	// bolt action: one round per press, a held trigger fires once, the next press at 1.25 s
+		ScoutSim s( 10, 30 );
+		s.w->PrimaryAttack();
+		Check( s.w->m_iClip == 9 && Near( s.w->m_flNextPrimaryAttack, SCOUT_CYCLE_TIME, 0.001f ) && Near( s.w->m_flNextSecondaryAttack, SCOUT_CYCLE_TIME, 0.001f ),
+			"P15ap Scout PrimaryAttack: one round, both next-attack times 1.25 s" );
+		s.Run( 100, IN_ATTACK );
+		const int heldClip = s.w->m_iClip;
+		s.Run( 10, 0 );
+		s.Run( 10, IN_ATTACK );
+		Check( heldClip == 9 && s.w->m_iClip == 9, "P15ap Scout: a held trigger fires once; no second round before 1.25 s" );
+		s.Run( 40, 0 );
+		s.Run( 5, IN_ATTACK );
+		Check( s.w->m_iClip == 8, "P15ap Scout: the next press after the 1.25 s cycle fires" );
+	}
+	{	// modes: Semi only
+		ScoutSim s( 10, 30 );
+		Check( s.w->UsesNamedAnims() && s.w->TriggerModeDef().supported == tf_trigger::kSemi && s.w->GetTriggerMode() == tf_trigger::kSemi, "P15ap Scout: Semi only, born Semi, named set" );
+	}
+	{	// the round that empties the magazine; a dry click once per press 0.2 s
+		ScoutSim s( 1, 0 );
+		s.w->PrimaryAttack();
+		Check( s.w->m_iClip == 0, "P15ap Scout: the last round empties the magazine" );
+		s.Run( 200, 0 );
+		s.w->m_fFireOnEmpty = 1;
+		s.w->PrimaryAttack();
+		Check( s.w->m_iClip == 0 && Near( s.w->m_flNextPrimaryAttack, SCOUT_DRY_DELAY, 0.001f ), "P15ap Scout: a dry click at clip 0 delays the next attack 0.2 s and fires nothing" );
+	}
+	{	// zoom: a scoped shot drops the zoom and arms the resume; it comes back after the 1.25 s bolt
+		ScoutSim s( 10, 30 );
+		s.w->SecondaryAttack();
+		const bool zoomed = s.st.fov == 40.0f;
+		s.w->PrimaryAttack();
+		const bool dropped = s.st.fov == 0.0f && s.w->m_fResumeZoom == 1;
+		s.Run( 60, 0 );
+		const bool stillDown = s.st.fov == 0.0f;
+		s.Run( 100, 0 );
+		Check( zoomed && dropped && stillDown && s.st.fov == 40.0f && s.w->m_fResumeZoom == 0, "P15ap Scout: a scoped shot drops the zoom, it resumes (FOV 40) when the bolt cycle is over, not before" );
+	}
+	{	// reload: with rounds left 11 (reload), from empty 10 (reload_empty); full or no reserve does nothing and keeps the zoom
+		ScoutSim a( 5, 30 );
+		a.PressR();
+		const bool started = a.w->m_fInReload;
+		a.Run( 400, 0 );
+		Check( started && a.w->m_iClip == 11 && a.st.ammo[0] == 24, "P15ap Scout tactical reload: clip 5 -> 11 (10 + the chambered round), reserve 30 -> 24" );
+		ScoutSim e( 0, 30 );
+		e.PressR();
+		e.Run( 400, 0 );
+		Check( e.w->m_iClip == 10 && e.st.ammo[0] == 20, "P15ap Scout empty reload: clip 0 -> 10, reserve 30 -> 20" );
+		ScoutSim f( 11, 30 );
+		f.w->SecondaryAttack();
+		f.PressR();
+		f.Run( 400, 0 );
+		Check( !f.w->m_fInReload && f.w->m_iClip == 11 && f.st.ammo[0] == 30 && f.st.fov == 40.0f, "P15ap Scout: no reload at 11, the zoom stays" );
+		ScoutSim n( 10, 0 );
+		n.w->SecondaryAttack();
+		n.PressR();
+		Check( !n.w->m_fInReload && n.w->m_iClip == 10 && n.st.fov == 40.0f, "P15ap Scout: no reload without a reserve, the zoom stays" );
+		ScoutSim z( 5, 30 );
+		z.w->SecondaryAttack();
+		z.PressR();
+		Check( z.w->m_fInReload && z.st.fov == 0.0f && z.w->m_fResumeZoom == 0, "P15ap Scout: a reload while zoomed drops the zoom" );
+	}
+	{	// kick: the AWP curve, over before the bolt ends; round trip through the net extra with the resume flag; holster clears it
+		ScoutSim s( 10, 30 );
+		s.w->PrimaryAttack();
+		Check( tf_recoil::Active( s.w->m_kick ) && Near( s.w->m_kick.pitch, SCOUT_KICK_PITCH, 0.01f ) && fabsf( s.w->m_kick.yaw ) <= SCOUT_KICK_YAW_MAX + 0.01f, "P15ap Scout: a shot starts the kick (pitch -8, yaw within 1.5)" );
+		float p = 0.0f, y = 0.0f, p0 = 0.0f, y0 = 0.0f, pEnd = 1.0f, yEnd = 1.0f;
+		tf_recoil::Offset( scout::kKick, s.w->m_kick, 0.0f, p0, y0 );
+		tf_recoil::Offset( scout::kKick, s.w->m_kick, SCOUT_KICK_RISE, p, y );
+		tf_recoil::Offset( scout::kKick, s.w->m_kick, SCOUT_KICK_TIME, pEnd, yEnd );
+		Check( Near( p0, 0.0f ) && Near( p, SCOUT_KICK_PITCH, 0.05f ) && Near( pEnd, 0.0f ) && Near( yEnd, 0.0f ) && SCOUT_KICK_TIME < SCOUT_CYCLE_TIME, "P15ap Scout kick curve: 0 at the shot, the peak at 0.03 s, 0 at 1.20 s, before the bolt ends" );
+		WeaponNetExtra x;
+		s.w->m_fResumeZoom = 1;
+		s.w->WriteNetExtra( x );
+		ScoutSim t( 10, 30 );
+		t.w->ReadNetExtra( x );
+		Check( x.iuser3 == 1 && Near( x.fuser3, s.w->m_kick.pitch ) && Near( x.fuser2, s.w->m_kick.yaw ) && t.w->m_fResumeZoom == 1 && Near( t.w->m_kick.pitch, s.w->m_kick.pitch ) && Near( t.w->m_kick.yaw, s.w->m_kick.yaw ),
+			"P15ap Scout WriteNetExtra / ReadNetExtra: the kick and the resume flag round-trip" );
+		s.w->Holster();
+		Check( !tf_recoil::Active( s.w->m_kick ), "P15ap Scout Holster clears the kick" );
+	}
+	{	// speed: 3.6 kg, the scope extra while zoomed (134.0 u/s in hand, 94.7 zoomed)
+		ScoutSim s( 10, 30 );
+		const float hand = tf_speed::kBaseMaxSpeed - s.w->GetSpeedPenalty();
+		s.w->SecondaryAttack();
+		const float zoomedSpeed = tf_speed::kBaseMaxSpeed - s.w->GetSpeedPenalty();
+		Check( Near( hand, 134.0f, 0.1f ) && Near( zoomedSpeed, 94.7f, 0.1f ) && zoomedSpeed > tf_speed::kRunThreshold, "P15ap Scout speed: 134.0 u/s in hand, 94.7 u/s zoomed (above the run threshold)" );
+	}
+}
+
 static void TestScopeMath( void )
 {
 	using namespace scope_math;
@@ -680,6 +832,9 @@ static void ScopeSelfTest_f( void )
 	TestAugA1Scope();
 	TestAR10Scope();
 	TestDragunovScope();
+	TestScoutScopeRow();	// P15ap
+	TestScoutShellRule();	// P15ap
+	TestScoutContext();	// P15ap
 	TestScopeMath();
 	TestCrosshairSprite();
 	TestDelayedShells();

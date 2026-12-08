@@ -399,6 +399,8 @@ void W_Precache(void)
 	UTIL_PrecacheOtherWeapon( "weapon_sg552" );
 	// Tactical Force (P15ao): the M4A1 (shares the 5.56 NATO ammo of the FAMAS, the AUG and the SG 552)
 	UTIL_PrecacheOtherWeapon( "weapon_m4a1" );
+	// Tactical Force (P15ap): the Scout (shares the 7.62 NATO ammo of the Dragunov)
+	UTIL_PrecacheOtherWeapon( "weapon_scout" );
 	// Tactical Force (P15d): the C4 (no ammo)
 	UTIL_PrecacheOtherWeapon( "weapon_c4" );
 	// Tactical Force (P15ac): the M61 grenade (the count is its own ammo type, no ammo entity)

@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
+#include "weapons/scout.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
@@ -54,6 +55,7 @@ const WeaponEntry kEntries[] = {
 	{ C4_CODE, "weapon_c4", WEAPON_C4, "C4", C4_TRIGGER_MODES, WeaponClass::Equipment, C4_P_MODEL, C4_WEIGHT_KG, -1, C4_HOLD_EXT },	// P15d: no last-shot sequence
 	{ SG552_CODE, "weapon_sg552", WEAPON_SG552, "SG 552", SG552_TRIGGER_MODES, WeaponClass::Rifle, SG552_P_MODEL, SG552_WEIGHT_KG, SG552_LAST_SHOT_ANIM, SG552_HOLD_EXT, SG552_NAMED_ANIMS },	// P15q
 	{ M4A1_CODE, "weapon_m4a1", WEAPON_M4A1, "M4A1", M4A1_TRIGGER_MODES, WeaponClass::Rifle, M4A1_P_MODEL, M4A1_WEIGHT_KG, M4A1_LAST_SHOT_ANIM, M4A1_HOLD_EXT, M4A1_NAMED_ANIMS },	// P15ao
+	{ SCOUT_CODE, "weapon_scout", WEAPON_SCOUT, "SCOUT", SCOUT_TRIGGER_MODES, WeaponClass::SniperRifle, SCOUT_P_MODEL, SCOUT_WEIGHT_KG, SCOUT_LAST_SHOT_ANIM, SCOUT_HOLD_EXT, SCOUT_NAMED_ANIMS },	// P15ap
 	{ M61_CODE, "weapon_m61", WEAPON_M61, "M61", M61_TRIGGER_MODES, WeaponClass::Grenade, M61_P_MODEL, M61_WEIGHT_KG, -1, M61_HOLD_EXT, M61_NAMED_ANIMS, M61_GRENADE_ANIMS },	// P15ac
 	{ FLASHBANG_CODE, "weapon_flashbang", WEAPON_FLASHBANG, "Flashbang", FLASHBANG_TRIGGER_MODES, WeaponClass::Grenade, FLASHBANG_P_MODEL, FLASHBANG_WEIGHT_KG, -1, FLASHBANG_HOLD_EXT, FLASHBANG_NAMED_ANIMS, FLASHBANG_GRENADE_ANIMS },	// P15ag
 #ifdef TF_DEV_TESTS

@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
+#include "weapons/scout.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
@@ -97,6 +98,19 @@ constexpr Profile kAWP = {
 	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
 	"AWP",
 	{ kAWPWorst, AddTier( kAWPWorst, AWP_UNSCOPED_ADD ), AWP_SETTLE_HOLD, AWP_SETTLE_TIME, AWP_STILL_SPEED, AWP_MOVE_SPEED }
+};
+
+// Scout (P15ap, human 2026-12-09: "the accuracy should be similar to AWP"): the AWP's Settle profile, the same tiers (kAWPBest settled, kAWPWorst right after a shot)
+// and the same settle timing (hold 1.25 s = the Scout's bolt cycle, then 0 -> 1 over 1.0 s) through the same shared path; the unscoped add is the AWP's 0.08. The CS flat
+// per-stance cone ([RGD] wpn_scout.cpp:94-130) is not used.
+constexpr Profile kScout = {
+	ProfileKind::Settle,
+	kAWPBest,
+	AddTier( kAWPBest, SCOUT_UNSCOPED_ADD ),
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"Scout",
+	{ kAWPWorst, AddTier( kAWPWorst, SCOUT_UNSCOPED_ADD ), SCOUT_SETTLE_HOLD, SCOUT_SETTLE_TIME, SCOUT_STILL_SPEED, SCOUT_MOVE_SPEED }
 };
 
 // M3 (P12d). Fixed archetype, the P10a shotgun numbers: [RGD] wpn_m3.cpp:3 M3_CONE_VECTOR 0.0675, no state term and no sustained term
@@ -299,6 +313,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_MAC10, &kMac10 },
 	{ WEAPON_SG552, &kSG552 },	// P15q
 	{ WEAPON_M4A1, &kM4A1 },	// P15ao
+	{ WEAPON_SCOUT, &kScout },	// P15ap
 	{ WEAPON_DRAGUNOV, &kDragunov },
 };
 
@@ -309,6 +324,7 @@ constexpr SustainedEntry kSustainedRegistry[] = {
 	{ WEAPON_AK47, { AK47_MIN_ACCURACY, AK47_ACCURACY_DROP, AK47_ACCURACY_STABLE_TIME, kSustainedMaxSpread, AK47_ACCURACY_DROP } },
 	{ WEAPON_AR10, { AR10_MIN_ACCURACY, AR10_ACCURACY_DROP, AR10_ACCURACY_STABLE_TIME, kSustainedMaxSpread, AR10_ACCURACY_DROP } },
 	{ WEAPON_DRAGUNOV, { DRAGUNOV_MIN_ACCURACY, DRAGUNOV_ACCURACY_DROP, DRAGUNOV_ACCURACY_STABLE_TIME, kSustainedMaxSpread, DRAGUNOV_ACCURACY_DROP } },
+	{ WEAPON_SCOUT, { SCOUT_MIN_ACCURACY, SCOUT_ACCURACY_DROP, SCOUT_ACCURACY_STABLE_TIME, kSustainedMaxSpread, SCOUT_ACCURACY_DROP } },	// P15ap: the defaults, explicit (sniper rule)
 };
 
 float Clampf( float v, float lo, float hi ) { return v < lo ? lo : ( v > hi ? hi : v ); }
