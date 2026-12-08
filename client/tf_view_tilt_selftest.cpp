@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "client_weapon_layer_impl.h"
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/sg552.h"
+#include "weapons/m4a1.h"
 #include "weapons/glock17.h"
 #include "weapons/hk_usp.h"
 #include "tf_view_tilt.h"
@@ -119,6 +120,7 @@ void TestInstalledModels( void )
 	struct Row { const char *path; const char *name; };
 	const Row rows[] = {
 		{ TF_WEAPON_MODEL( SG552_CODE, "v" ), "SG 552" },
+		{ TF_WEAPON_MODEL( M4A1_CODE, "v" ), "M4A1" },
 		{ TF_WEAPON_MODEL( GLOCK17_CODE, "v" ), "Glock 17" },
 		{ TF_WEAPON_MODEL( HKUSP_CODE, "v" ), "HK USP" },
 	};

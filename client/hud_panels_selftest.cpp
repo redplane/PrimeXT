@@ -23,6 +23,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/xm1014.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
+#include "weapons/m4a1.h"
+#include "weapons/tf_dev_meter.h"
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
@@ -839,6 +841,27 @@ static void TestWeaponSlotTableMac10( void )
 	memcpy( &gWR, saved, sizeof( gWR ));
 }
 
+// P15ao: the M4A1 sits at Primary position 14; the test-build METER holds position 13, so the two never share a cell
+static void TestWeaponSlotTableM4A1( void )
+{
+	Check( MAX_WEAPON_POSITIONS >= 15, "weapon table P15ao: room for position 14 (the M4A1)" );
+	static byte saved[sizeof( WeaponsResource )];
+	memcpy( saved, &gWR, sizeof( gWR ));
+	gWR.Reset();
+	WEAPON usp = MakeHudWeapon( WEAPON_HKUSP, 1, 0, "weapon_hkusp" );
+	WEAPON meter = MakeHudWeapon( WEAPON_TF_METER, 0, 13, "weapon_meter" );
+	WEAPON m4 = MakeHudWeapon( WEAPON_M4A1, 0, 14, "weapon_m4a1" );
+	gWR.PickupWeapon( &usp );
+	gWR.PickupWeapon( &m4 );
+	Check( gWR.GetFirstPos( 0 ) == &m4 && gWR.GetWeaponSlot( 0, 14 ) == &m4, "weapon table: pistol + M4A1 (slot 0, position 14): the primary slot finds the M4A1" );
+	gWR.PickupWeapon( &meter );
+	Check( gWR.GetWeaponSlot( 0, 13 ) == &meter && gWR.GetWeaponSlot( 0, 14 ) == &m4 && gWR.GetNextActivePos( 0, 13 ) == &m4 && gWR.GetNextActivePos( 0, 14 ) == NULL,
+		"weapon table: the METER (13) and the M4A1 (14) are different cells, the next weapon after the METER is the M4A1" );
+	const ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_M4A1];
+	Check( ii.iId != WEAPON_M4A1 || ( ii.iSlot == 0 && ii.iPosition == 14 && ii.iPosition < MAX_WEAPON_POSITIONS ), "weapon table: the M4A1's ItemInfo ( when the client knows it ) is slot 0, position 14 and fits the table" );
+	memcpy( &gWR, saved, sizeof( gWR ));
+}
+
 // P15s: the team deathmatch score frames: the clock frame's height and y, no overlap with the clock, mirror images about the screen centre, inside the screen, the limit label above the clock
 static void TestTdmLayout( void )
 {
@@ -993,6 +1016,7 @@ void TF_HudPanelsSelfTest( int &passed, int &failed )
 	TestWeaponSlotTable();	// P12t
 	TestWeaponSlotTableAK47();	// P14v
 	TestWeaponSlotTableMac10();	// P14w
+	TestWeaponSlotTableM4A1();	// P15ao
 	TestTdmLayout();	// P15s
 	TestScoreHudTop();	// P15y
 	TestClockStaysBottom();
