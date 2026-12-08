@@ -35,8 +35,10 @@ void CScoutFireEvent::Execute()
 	matrix3x3 cameraMatrix(GetAngles());
 
 	// P11h flag: with false nothing is queued
-	const bool eject = ShouldEjectShell();
-	ALERT(at_aiconsole, "TFSHELL %s ent=%d t=%.3f\n", eject ? "queue" : "skip", m_arguments->entindex, gEngfuncs.GetClientTime());
+	// P15ap: the human's shoot_empty has no bolt cycle, so the round that empties the magazine (bparam1) leaves its case in the chamber
+	const bool lastRound = m_arguments->bparam1 != 0;
+	const bool eject = ShouldEjectShell() && scout::QueuesShell( lastRound );
+	ALERT(at_aiconsole, "TFSHELL %s ent=%d t=%.3f\n", eject ? "queue" : ( lastRound ? "skip-last" : "skip" ), m_arguments->entindex, gEngfuncs.GetClientTime());
 	if (eject)
 		tf_delayed_shells::Queue( m_arguments->entindex, gEngfuncs.GetClientTime(), SCOUT_SHELL_DELAY, TF_AMMO_SHELL( SCOUT_AMMO ), TE_BOUNCE_SHELL );
 
