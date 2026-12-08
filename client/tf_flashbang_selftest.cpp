@@ -47,17 +47,22 @@ bool Near( double a, double b, double eps = 0.01 ) { return fabs( a - b ) <= eps
 
 using namespace tf_flashbang;
 const tf_grenade::Def *FbRow() { return tf_grenade::DefFor( WEAPON_FLASHBANG ); }
-constexpr float kR = 8.0f * tf_grenade::kInchesPerMeter;
+constexpr float kR = FLASHBANG_BLAST_RADIUS_M * tf_grenade::kInchesPerMeter;	// P15al: 15 m
 
 void TestFlashTable( void )
 {
 	const tf_grenade::Def *f = FbRow(), *m = tf_grenade::DefFor( WEAPON_M61 );
-	Check( f && m && tf_grenade::IsValid( *f ) && f->grenadeSlot == 2 && f->maxCarry == 2 && Near( f->fuseSeconds, 1.5 ) && Near( f->blastRadius, 314.96, 0.1 ) && Near( f->blastRadius, m->blastRadius, 0.01 )
+	Check( f && m && tf_grenade::IsValid( *f ) && f->grenadeSlot == 2 && f->maxCarry == 2 && Near( f->fuseSeconds, 1.5 ) && Near( f->blastRadius, 590.55, 0.1 ) && f->blastRadius > m->blastRadius
 		&& Near( f->maxDamage, 15.0 ) && Near( f->shakeRadius, 0.0 ) && Near( f->throwRange, 472.44, 0.1 ) && Near( f->runThrowRange, 590.55, 0.1 ) && f->blastKind == tf_grenade::BlastKind::Flash
 		&& Near( f->effectTime, 5.0 ) && f->explodeSound && f->bounceSound,
-		"P15ag table: the flashbang row is slot 2, max 2, fuse 1.5 s, radius 8 m = the M61's, damage 15, no shake, throw 12 m / 15 m, Flash, effect time 5 s, sounds set" );
+		"P15ag table: the flashbang row is slot 2, max 2, fuse 1.5 s, radius 15 m (own value; the M61 keeps 8 m), damage 15, no shake, throw 12 m / 15 m, Flash, effect time 5 s, sounds set" );
 	Check( m && m->blastKind == tf_grenade::BlastKind::Frag && Near( m->effectTime, 0.0 ) && !strcmp( m->explodeSound, M61_EXPLODE_SOUND ) && !strcmp( m->bounceSound, M61_BOUNCE_SOUND ),
 		"P15ag table: the M61 row is Frag, effect time 0, its own sounds" );
+	Check( m && Near( m->blastRadius, 314.96, 0.1 ), "P15al table: the M61 keeps its 8 m radius (314.96 u)" );
+	bool lightFits = true;
+	for ( int i = 0; i < tf_grenade::Count(); i++ )
+		lightFits = lightFits && tf_grenade::At( i ).blastRadius / 10.0f < 256.0f;
+	Check( lightFits, "P15al table: every grenade row's blast-light byte (blastRadius / 10) fits in a byte" );
 	tf_grenade::Def bad = *f;
 	bad.effectTime = 0.0f;
 	bool refuse = !tf_grenade::IsValid( bad );
@@ -100,7 +105,7 @@ void TestFlashRange( void )
 {
 	Check( Near( RangeFactor( 0.0f, kR ), 1.0 ) && Near( RangeFactor( kR * 0.5f, kR ), 0.5 ) && Near( RangeFactor( kR, kR ), 0.0 ) && Near( RangeFactor( kR * 2.0f, kR ), 0.0 )
 		&& Near( RangeFactor( -3.0f, kR ), 1.0 ) && Near( RangeFactor( NAN, kR ), 1.0 ) && Near( RangeFactor( 10.0f, 0.0f ), 0.0 ),
-		"P15ag range: 1 at 0, 0.5 at 4 m, 0 at 8 m and beyond, negative / NaN distance = the centre, radius 0 -> 0" );
+		"P15ag range: 1 at 0, 0.5 at R / 2, 0 at R (15 m) and beyond, negative / NaN distance = the centre, radius 0 -> 0" );
 }
 
 void TestFlashWalls( void )
@@ -128,18 +133,18 @@ void TestFlashStrength( void )
 	const tf_grenade::V3 fwd = { 1, 0, 0 }, toward = { 1, 0, 0 }, behind = { -1, 0, 0 };
 	Strength s = StrengthFor( d, { 0.0f, 0.0f, false, fwd, toward } );
 	Check( Near( s.afterimage, 1.0 ) && Near( s.tinnitus, 1.0 ) && Near( Damage( d, 0.0f, 0.0f ), 15.0 ), "P15ag strength: at the centre, in the open, facing: afterimage 1, tinnitus 1, damage 15" );
-	s = StrengthFor( d, { 157.48f, 0.0f, false, fwd, behind } );
-	Check( Near( s.afterimage, 0.5 * 0.95, 0.005 ) && Near( s.tinnitus, 0.5, 0.005 ), "P15ag strength: 4 m, open, behind the view: afterimage 0.5 x 0.95, tinnitus 0.5 (facing never changes the ears)" );
-	s = StrengthFor( d, { 157.48f, 8.0f, true, fwd, toward } );
-	Check( Near( s.afterimage, 0.0 ) && Near( s.tinnitus, 0.5 * 0.797, 0.003 ) && Near( Damage( d, 157.48f, 8.0f ), 15.0 * 0.5 * 0.797, 0.03 ), "P15ag strength: 4 m behind an 8 u wall: afterimage 0, tinnitus 0.5 x 0.797, damage 15 x 0.5 x 0.797" );
-	s = StrengthFor( d, { 157.48f, 1.0f, true, fwd, behind } );
-	Check( Near( s.afterimage, 0.0 ) && Near( s.tinnitus, 0.5 * 0.975, 0.003 ) && Near( Damage( d, 157.48f, 1.0f ), 15.0 * 0.5 * 0.975, 0.03 ), "P15ag strength: a 1 u wall blocks the screen effect and takes 2.5 % of the ears and damage" );
-	s = StrengthFor( d, { 157.48f, 0.0f, false, fwd, toward } );
+	s = StrengthFor( d, { kR * 0.5f, 0.0f, false, fwd, behind } );
+	Check( Near( s.afterimage, 0.5 * 0.95, 0.005 ) && Near( s.tinnitus, 0.5, 0.005 ), "P15ag strength: half the radius (7.5 m), open, behind the view: afterimage 0.5 x 0.95, tinnitus 0.5 (facing never changes the ears)" );
+	s = StrengthFor( d, { kR * 0.5f, 8.0f, true, fwd, toward } );
+	Check( Near( s.afterimage, 0.0 ) && Near( s.tinnitus, 0.5 * 0.797, 0.003 ) && Near( Damage( d, kR * 0.5f, 8.0f ), 15.0 * 0.5 * 0.797, 0.03 ), "P15ag strength: half the radius behind an 8 u wall: afterimage 0, tinnitus 0.5 x 0.797, damage 15 x 0.5 x 0.797" );
+	s = StrengthFor( d, { kR * 0.5f, 1.0f, true, fwd, behind } );
+	Check( Near( s.afterimage, 0.0 ) && Near( s.tinnitus, 0.5 * 0.975, 0.003 ) && Near( Damage( d, kR * 0.5f, 1.0f ), 15.0 * 0.5 * 0.975, 0.03 ), "P15ag strength: a 1 u wall blocks the screen effect and takes 2.5 % of the ears and damage" );
+	s = StrengthFor( d, { kR * 0.5f, 0.0f, false, fwd, toward } );
 	Check( Near( s.afterimage, 0.5, 0.005 ), "P15ag strength: glass only (wall 0, not blocked) is the open case" );
 	s = StrengthFor( d, { kR, 0.0f, false, fwd, toward } );
 	const Strength s2 = StrengthFor( d, { 100.0f, 39.37f, true, fwd, toward } );
 	Check( Near( s.afterimage, 0.0 ) && Near( s.tinnitus, 0.0 ) && Near( Damage( d, kR, 0.0f ), 0.0 ) && Near( s2.afterimage, 0.0 ) && Near( s2.tinnitus, 0.0 ) && Near( Damage( d, 100.0f, 39.37f ), 0.0 ),
-		"P15ag strength: at 8 m everything is 0; a wall of 1 m or more takes everything" );
+		"P15ag strength: at R (15 m) everything is 0; a wall of 1 m or more takes everything" );
 }
 
 void TestFlashOverlay( void )

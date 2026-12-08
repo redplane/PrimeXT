@@ -2552,33 +2552,39 @@ static void Cmd_TestFlashbang_f( void )
 			r.sent = TF_LastFlashSent( pl->entindex(), &r.img, &r.tin );
 			return r;
 		};
+		const tf_grenade::Def *fd = tf_grenade::DefFor( WEAPON_FLASHBANG );	// P15al: every expectation derives from the row's radius (15 m)
+		const float r2 = 1.0f - kFlashEye2m / fd->blastRadius;	// the range factor at the 2 m lanes
+		const float r4 = 1.0f - 157.48f / fd->blastRadius, r9 = 1.0f - 354.3f / fd->blastRadius, r135 = 1.0f - 531.5f / fd->blastRadius;
 		Result r = blast( 0, 0.0f, 180.0f );
 		check( r.sent && r.img >= 253 && r.tin >= 253 && r.lost >= 13.5f && r.lost <= 15.1f, UTIL_VarArgs( "blast at 0 m in the open (the engine truncates the damage to whole points): afterimage %d, tinnitus %d, lost %.2f (15)", r.img, r.tin, r.lost ));
 		r = blast( 0, 157.48f, 180.0f );
-		check( r.sent && abs( r.img - 128 ) <= 2 && abs( r.tin - 128 ) <= 2 && r.lost >= 6.4f && r.lost <= 7.6f, UTIL_VarArgs( "blast at 4 m in the open: afterimage %d, tinnitus %d, lost %.2f (7.5)", r.img, r.tin, r.lost ));
-		check( pl->m_flFlashMuffleEnd > gpGlobals->time + 2.0f && pl->m_flFlashMuffleEnd < gpGlobals->time + 3.0f, UTIL_VarArgs( "... the muffle lasts T x tinnitus = 2.5 s (ends in %.2f s)", pl->m_flFlashMuffleEnd - gpGlobals->time ));
+		check( r.sent && abs( r.img - (int)( r4 * 255.0f + 0.5f )) <= 2 && abs( r.tin - (int)( r4 * 255.0f + 0.5f )) <= 2 && r.lost >= 15.0f * r4 - 1.2f && r.lost <= 15.0f * r4 + 0.1f, UTIL_VarArgs( "blast at 4 m in the open (P15al: 0.733 of the 15 m range): afterimage %d, tinnitus %d, lost %.2f (%.2f)", r.img, r.tin, r.lost, 15.0f * r4 ));
+		check( pl->m_flFlashMuffleEnd > gpGlobals->time + 5.0f * r4 - 0.25f && pl->m_flFlashMuffleEnd < gpGlobals->time + 5.0f * r4 + 0.25f, UTIL_VarArgs( "... the muffle lasts T x tinnitus = 3.67 s (ends in %.2f s)", pl->m_flFlashMuffleEnd - gpGlobals->time ));
 		r = blast( 0, 354.3f, 180.0f );
-		check( !r.sent && r.lost < 0.01f, UTIL_VarArgs( "blast at 9 m (outside the 8 m radius): no message, lost %.2f", r.lost ));
-		r = blast( 0, 280.0f, 180.0f );
-		check( r.sent && r.tin > 20 && r.tin < 40 && pl->m_flFlashMuffleEnd == 0.0f, UTIL_VarArgs( "blast at 7.1 m: tinnitus %d (weak) and NO muffle (under 0.25)", r.tin ));
+		check( r.sent && abs( r.img - 102 ) <= 3 && abs( r.tin - 102 ) <= 3 && r.lost >= 15.0f * r9 - 1.2f && r.lost <= 15.0f * r9 + 0.1f, UTIL_VarArgs( "blast at 9 m (P15al: inside the 15 m range, it did nothing at 8 m): afterimage %d, tinnitus %d (102), lost %.2f (%.2f)", r.img, r.tin, r.lost, 15.0f * r9 ));
+		check( pl->m_flFlashMuffleEnd > gpGlobals->time + 1.75f && pl->m_flFlashMuffleEnd < gpGlobals->time + 2.25f, UTIL_VarArgs( "... at 9 m the muffle is on (0.4 >= 0.25) and lasts 2.0 s (ends in %.2f s)", pl->m_flFlashMuffleEnd - gpGlobals->time ));
+		r = blast( 0, 531.5f, 180.0f );
+		check( r.sent && r.tin > 20 && r.tin < 40 && pl->m_flFlashMuffleEnd == 0.0f, UTIL_VarArgs( "blast at 13.5 m: tinnitus %d (weak, %.0f) and NO muffle (under 0.25)", r.tin, r135 * 255.0f ));
+		r = blast( 0, 610.24f, 180.0f );
+		check( !r.sent && r.lost < 0.01f, UTIL_VarArgs( "blast at 15.5 m (outside the 15 m radius): no message, lost %.2f", r.lost ));
 		const struct { int lane; float f; const char *name; } walls[] = { { 1, 0.797f, "8 u wall" }, { 2, 0.594f, "16 u wall" }, { 3, 0.187f, "32 u wall" }, { 4, 0.0f, "48 u wall" }, { 7, 0.797f, "solid func_wall (8 u)" } };
 		for ( auto &w : walls )
 		{
 			r = blast( w.lane, kFlashEye2m, 180.0f );
-			const float tinWant = 0.75f * w.f * 255.0f, lostWant = 15.0f * 0.75f * w.f;
+			const float tinWant = r2 * w.f * 255.0f, lostWant = 15.0f * r2 * w.f;
 			if ( w.f == 0.0f )
 				check( !r.sent && r.lost < 0.05f, UTIL_VarArgs( "behind the %s at 2 m: no message, no damage (lost %.2f)", w.name, r.lost ));
 			else
 				check( r.sent && r.img == 0 && fabsf( (float)r.tin - tinWant ) <= 4.0f && r.lost >= lostWant - 1.2f && r.lost <= lostWant + 0.1f, UTIL_VarArgs( "behind the %s at 2 m: afterimage %d (no screen effect), tinnitus %d (%.0f), lost %.2f (%.2f)", w.name, r.img, r.tin, tinWant, r.lost, lostWant ));
 		}
 		r = blast( 5, kFlashEye2m, 180.0f );
-		check( r.sent && abs( r.img - 191 ) <= 3 && abs( r.tin - 191 ) <= 3 && r.lost >= 10.0f && r.lost <= 11.35f, UTIL_VarArgs( "behind the breakable glass at 2 m: as the open case (img %d, tin %d, lost %.2f)", r.img, r.tin, r.lost ));
+		check( r.sent && abs( r.img - (int)( r2 * 255.0f )) <= 3 && abs( r.tin - (int)( r2 * 255.0f )) <= 3 && r.lost >= 15.0f * r2 - 1.2f && r.lost <= 15.0f * r2 + 0.1f, UTIL_VarArgs( "behind the breakable glass at 2 m: as the open case (img %d, tin %d, lost %.2f)", r.img, r.tin, r.lost ));
 		r = blast( 6, kFlashEye2m, 180.0f );
-		check( r.sent && abs( r.img - 191 ) <= 3 && abs( r.tin - 191 ) <= 3 && r.lost >= 10.0f && r.lost <= 11.35f, UTIL_VarArgs( "behind the world glass pane at 2 m: as the open case (img %d, tin %d, lost %.2f)", r.img, r.tin, r.lost ));
+		check( r.sent && abs( r.img - (int)( r2 * 255.0f )) <= 3 && abs( r.tin - (int)( r2 * 255.0f )) <= 3 && r.lost >= 15.0f * r2 - 1.2f && r.lost <= 15.0f * r2 + 0.1f, UTIL_VarArgs( "behind the world glass pane at 2 m: as the open case (img %d, tin %d, lost %.2f)", r.img, r.tin, r.lost ));
 		r = blast( 8, kFlashEye2m, 180.0f );
-		check( r.sent && r.img == 0 && fabsf( (float)r.tin - 0.75f * 0.797f * 255.0f ) <= 4.0f && r.lost >= 15.0f * 0.75f * 0.797f - 1.2f && r.lost <= 15.0f * 0.75f * 0.797f + 0.1f, UTIL_VarArgs( "behind glass + an 8 u wall: afterimage %d, the wall alone reduces (tin %d, lost %.2f)", r.img, r.tin, r.lost ));
+		check( r.sent && r.img == 0 && fabsf( (float)r.tin - r2 * 0.797f * 255.0f ) <= 4.0f && r.lost >= 15.0f * r2 * 0.797f - 1.2f && r.lost <= 15.0f * r2 * 0.797f + 0.1f, UTIL_VarArgs( "behind glass + an 8 u wall: afterimage %d, the wall alone reduces (tin %d, lost %.2f)", r.img, r.tin, r.lost ));
 		r = blast( 0, kFlashEye2m, 0.0f );
-		check( r.sent && abs( r.img - (int)floorf( 191.25f * 0.95f + 0.5f )) <= 2 && abs( r.tin - 191 ) <= 3, UTIL_VarArgs( "facing away at 2 m in the open: afterimage x 0.95 (%d), tinnitus unchanged (%d)", r.img, r.tin ));
+		check( r.sent && abs( r.img - (int)floorf( r2 * 255.0f * 0.95f + 0.5f )) <= 2 && abs( r.tin - (int)( r2 * 255.0f )) <= 3, UTIL_VarArgs( "facing away at 2 m in the open: afterimage x 0.95 (%d), tinnitus unchanged (%d)", r.img, r.tin ));
 		pl->pev->deadflag = DEAD_DEAD;
 		r = blast( 0, 78.74f, 180.0f );
 		pl->pev->deadflag = DEAD_NO;
