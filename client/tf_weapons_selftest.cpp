@@ -2085,26 +2085,25 @@ static void TestMac10( void )
 	using namespace tf_ballistics;
 	Check( WEAPON_MAC10 == 29 && MAC10_MAX_CLIP == 30 && MAC10_DEFAULT_GIVE == 30 && MAC10_DEFAULT_CARRY == 90 && MAC10_WEIGHT == 25 && MAC10_DAMAGE == 29, "MAC-10 constants: id 29, clip 30, give 30, carry 90, weight 25, damage 29" );
 	Check( Near( MAC10_CYCLE_TIME, 0.07f ) && Near( MAC10_RELOAD_TIME, 3.15f ) && Near( MAC10_DEPLOY_DELAY, 0.75f ) && Near( MAC10_DRY_DELAY, 0.2f ) && Near( MAC10_WEIGHT_KG, 3.5f )
-		&& MAC10_CHAMBER && MAC10_EJECTS_SHELLS && MAC10_TRACER && Near( MAC10_DISTANCE, 8192.0f ) && Near( MAC10_RANGE_MODIFIER, 0.82f ) && Near( MAC10_IDLE_AFTER_SHOT, 2.0f ) && Near( MAC10_IDLE_TIME, 20.0f ),
+		&& MAC10_CHAMBER && MAC10_EJECTS_SHELLS && MAC10_TRACER && Near( MAC10_DISTANCE, 8192.0f ) && Near( MAC10_RANGE_MODIFIER, 0.82f ),
 		"MAC-10 constants: cycle 0.07, reload 3.15, deploy 0.75, dry 0.2, 3.5 kg, chambered round (P15j), ejects shells, tracer, 29 / 0.82 / 8192" );
-	Check( MAC10_IDLE == 0 && MAC10_RELOAD == 1 && MAC10_DRAW == 2 && MAC10_SHOOT1 == 3 && MAC10_SHOOT2 == 4 && MAC10_SHOOT3 == 5 && MAC10_IDLE_SUPP_STOCK == 6 && MAC10_SHOOT3_SUPP_STOCK == 11 && MAC10_LAST_SHOT_ANIM == -1,
-		"MAC-10 sequence enum: idle 0, reload 1, draw 2, shoot 3-5, the suppressor-stock set 6-11 (never played), no last-shot sequence" );
-	Check( Near( MAC10_SHOOT_ANIM_TIME, 22.0f / 27.0f ), "MAC-10 fallback shoot animation 0.815 s (23 frames at 27 fps)" );
-	Check( !strcmp( TF_WEAPON_MODEL( MAC10_CODE, "v" ), "models/weapons/mac10/v_mac10.mdl" ) && !strcmp( MAC10_P_MODEL, "models/weapons/mac10/p_mac10.mdl" )
-		&& !strcmp( TF_WEAPON_FIRE_SOUND( MAC10_CODE ), "weapons/mac10/mac10.wav" ) && !strcmp( TF_WEAPON_SOUND( MAC10_CODE, "dryfire" ), "weapons/mac10/dryfire_mac10.wav" )
-		&& !strcmp( TF_AMMO_SHELL( MAC10_AMMO ), "models/ammo/45acp/shell_45acp.mdl" ) && !strcmp( TF_WEAPON_SPRITE( MAC10_CODE, "select-active" ), "weapons/mac10/select-active_mac10" ),
-		"MAC-10 asset names follow the CLAUDE.md convention (v_ and p_ only, no w_)" );
+	Check( MAC10_NAMED_ANIMS && MAC10_LAST_SHOT_ANIM == -1, "P15an: the MAC-10 runs on the named 11-animation set (animations found by name, the registry names no last-shot index)" );
+	Check( Near( MAC10_SHOOT_ANIM_TIME, 22.0f / 27.0f ) && Near( MAC10_SHOOT_EMPTY_ANIM_TIME, 22.0f / 27.0f ), "MAC-10 fallback shoot and shoot_empty 0.815 s (23 frames at 27 fps, the human's model)" );
+	Check( !strcmp( TF_WEAPON_MODEL( MAC10_CODE, "v" ), "models/weapons/mac-10/v_mac-10.mdl" ) && !strcmp( MAC10_P_MODEL, "models/weapons/mac-10/p_mac-10.mdl" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( MAC10_CODE ), "weapons/mac-10/mac-10.wav" ) && !strcmp( TF_WEAPON_SOUND( MAC10_CODE, "dryfire" ), "weapons/mac-10/dryfire_mac-10.wav" )
+		&& !strcmp( TF_AMMO_SHELL( MAC10_AMMO ), "models/ammo/45acp/shell_45acp.mdl" ) && !strcmp( TF_WEAPON_SPRITE( MAC10_CODE, "select-active" ), "weapons/mac-10/select-active_mac-10" ),
+		"MAC-10 asset names follow the CLAUDE.md convention under the code mac-10 (P15an; v_ and p_ only, no w_)" );
 	Check( sizeof( TF_WEAPON_MODEL( MAC10_CODE, "v" )) < 64 && sizeof( TF_WEAPON_SOUND( MAC10_CODE, "dryfire" )) < 64 && sizeof( "sprites/" TF_WEAPON_SPRITE( MAC10_CODE, "select-active" ) ".spr" ) < 64
 		&& sizeof( TF_AMMO_SHELL( MAC10_AMMO )) < 64, "MAC-10 asset paths are shorter than MAX_QPATH 64" );
 
 	// registry
-	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "mac10" );
-	Check( e && !strcmp( e->classname, "weapon_mac10" ) && e->weaponId == 29 && !strcmp( e->hudName, "MAC-10" ) && e->triggerModes.supported == ( tf_trigger::kSemi | tf_trigger::kFullAuto )
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "mac-10" );
+	Check( e && e->namedAnims && !strcmp( e->classname, "weapon_mac10" ) && e->weaponId == 29 && !strcmp( e->hudName, "MAC-10" ) && e->triggerModes.supported == ( tf_trigger::kSemi | tf_trigger::kFullAuto )
 		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && e->weaponClass == tf_weapon_registry::WeaponClass::SubmachineGun && tf_trigger::IsValidDef( e->triggerModes )
 		&& !strcmp( e->playerModel, MAC10_P_MODEL ) && Near( e->weightKg, 3.5f ) && e->lastShotAnim == -1 && !strcmp( e->holdExt, "onehanded" ),
-		"registry: mac10 -> weapon_mac10, id 29, MAC-10, Semi and Full-Auto (P15j), SubmachineGun, p_ model, 3.5 kg, no last-shot sequence, holdExt onehanded" );
-	Check( tf_weapon_registry::Resolve( "mac10" ) == e && tf_weapon_registry::Resolve( "weapon_mac10" ) == e && tf_weapon_registry::Resolve( "MAC10" ) == e && tf_weapon_registry::FindById( 29 ) == e,
-		"registry: Resolve mac10, weapon_mac10 and a case change -> the row; FindById 29 -> the MAC-10" );
+		"registry: mac-10 -> weapon_mac10 (P15an: the named set), id 29, MAC-10, Semi and Full-Auto (P15j), SubmachineGun, p_ model, 3.5 kg, no last-shot sequence, holdExt onehanded" );
+	Check( tf_weapon_registry::Resolve( "mac-10" ) == e && tf_weapon_registry::Resolve( "weapon_mac10" ) == e && tf_weapon_registry::Resolve( "MAC-10" ) == e && !tf_weapon_registry::FindByCode( "mac10" ) && tf_weapon_registry::FindById( 29 ) == e,
+		"registry: Resolve mac-10, weapon_mac10 and a case change -> the row (P15an: the old code mac10 is no row); FindById 29 -> the MAC-10" );
 	bool unique = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 		for( int j = i + 1; j < tf_weapon_registry::Count(); j++ )

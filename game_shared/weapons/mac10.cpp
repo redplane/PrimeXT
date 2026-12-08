@@ -75,14 +75,10 @@ const char *CMac10WeaponContext::EmptySound() const
 
 bool CMac10WeaponContext::Deploy()
 {
-	// the CS MAC-10 uses the "onehanded" player animation set, as the TMP and the pistols (terror.mdl has ref/crouch_{aim,shoot,reload}_onehanded); the SubmachineGun class resolves to this extension
-	if( !DefaultDeploy( TF_WEAPON_MODEL( MAC10_CODE, "v" ), MAC10_P_MODEL, MAC10_DRAW, MAC10_HOLD_EXT ))
-		return false;
-
-	// CS DefaultDeploy: next attack +0.75 s, idle +1.5 s. [RGD] weapons.cpp:1509-1510
-	m_pLayer->SetPlayerNextAttackTime( m_pLayer->GetWeaponTimeBase( UsePredicting()) + MAC10_DEPLOY_DELAY );
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 1.5f;
-	return true;
+	// the CS MAC-10 uses the "onehanded" player animation set, as the TMP and the pistols (terror.mdl has ref/crouch_{aim,shoot,reload}_onehanded); the SubmachineGun class resolves to this extension.
+	// P15an: the draw animation is picked from the named set (draw_initial / draw / draw_empty) and the wait before the weapon can fire is its length
+	// (MAC10_DEPLOY_DELAY, the CS 0.75 s [RGD] weapons.cpp:1509, is the fallback when the model cannot be read)
+	return DefaultDeploy( TF_WEAPON_MODEL( MAC10_CODE, "v" ), MAC10_P_MODEL, tf_weapon_anim::kFromSet, MAC10_HOLD_EXT );
 }
 
 void CMac10WeaponContext::PrimaryAttack()
@@ -107,11 +103,9 @@ void CMac10WeaponContext::PrimaryAttack()
 	ALERT( at_aiconsole, "TFSHOT fire clip=%d mode=%s\n", m_iClip, tf_trigger::ModeName( GetTriggerMode()));
 #endif
 
-	// shoot1..3 at random. Seeded by the clip count (networked, equal on both sides) and not by the command seed: a held Full-Auto round can run in a
-	// different command on the client and the server (TFANIMSYNC, as the FAMAS and the MP7). The model has no last-shot sequence (P14i), so this stays shoot1-3
+	// P15an: one shoot animation; the round that empties the magazine plays shoot_empty (found by name)
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	const int anim = tf_shoot_anim::ChooseShootAnim( PlaysLastShotAnim(), LastShotAnim(), MAC10_SHOOT1 + m_pLayer->GetRandomInt( 0x9E3779B1u * (uint32_t)( m_iClip + 1 ), 0, 2 ) );
-	SendShootAnim( anim );	// P12i: also moves the reload block to the end of this animation
+	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P12i: also moves the reload block to the end of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -139,10 +133,10 @@ void CMac10WeaponContext::PrimaryAttack()
 	params.fparam2 = vecDir.y;
 	params.iparam1 = anim;
 	params.iparam2 = 0;
-	params.bparam1 = 0;
+	params.bparam1 = ( m_iClip == 0 ) ? 1 : 0;
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + MAC10_IDLE_AFTER_SHOT;	// [RGD] wpn_mac10.cpp:144
+	// P15an: the idle ( idle / idle_empty ) is due when the shot animation ends (SendNamedShootAnim); CS waited 2.0 s [RGD] wpn_mac10.cpp:144
 	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( MAC10_CYCLE_TIME );
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
 
@@ -154,29 +148,32 @@ void CMac10WeaponContext::PrimaryAttack()
 	m_pLayer->SetPlayerPunchangle( punch );
 }
 
-float CMac10WeaponContext::FallbackShootAnimLength( int iAnim ) const
+float CMac10WeaponContext::FallbackAnimLength( tf_weapon_anim::Role r ) const
 {
-	if( iAnim >= MAC10_SHOOT1 && iAnim <= MAC10_SHOOT3 )
+	using tf_weapon_anim::Role;
+	switch( r )
+	{
+	case Role::Draw: case Role::DrawInitial: case Role::DrawEmpty:
+		return MAC10_DEPLOY_DELAY;
+	case Role::Shoot:
 		return MAC10_SHOOT_ANIM_TIME;
-	return 0.0f;
+	case Role::ShootEmpty:
+		return MAC10_SHOOT_EMPTY_ANIM_TIME;
+	case Role::Reload: case Role::ReloadEmpty:
+		return MAC10_RELOAD_TIME;
+	default:
+		return 0.0f;	// idle: none; holster: an unreadable model switches at once
+	}
 }
 
 void CMac10WeaponContext::Reload()
 {
-	// Chambered round (P15j, P11f): a reload with a round left gives 30 + 1, from empty 30. The model's reload (3.097 s) is shorter than the CS 3.15 s: the weapon idles for the rest
-	DefaultReload( MAC10_MAX_CLIP, MAC10_RELOAD, MAC10_RELOAD_TIME );
+	// Chambered round (P15j, P11f): a reload with a round left gives 30 + 1, from empty 30; P15an: reload / reload_empty, the time is the animation's length
+	DefaultReload( MAC10_MAX_CLIP, tf_weapon_anim::kFromSet, MAC10_RELOAD_TIME );
 }
 
 void CMac10WeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
-
-	if( HoldsLastShotPose())	// P14i: harmless here (no last-shot sequence); the rule stays in every weapon
-		return;
-
-	if( m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting()))
-		return;
-
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + MAC10_IDLE_TIME;
-	SendWeaponAnim( MAC10_IDLE );
+	NamedWeaponIdle();	// P15an: idle, or idle_empty while empty
 }

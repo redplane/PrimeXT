@@ -460,17 +460,18 @@ void TestNonMigratedUnchanged( void )
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_AWP || e.weaponId == WEAPON_AR10 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_TF_METER ));	// P15am: the FAMAS G2	// P15aj: the P90	// P15ah: the MP7	// P15ae: weapon_meter runs on the AR-10 named set
+		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_AWP || e.weaponId == WEAPON_AR10 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_TF_METER ));	// P15an: the MAC-10	// P15am: the FAMAS G2	// P15aj: the P90	// P15ah: the MP7	// P15ae: weapon_meter runs on the AR-10 named set
 	}
-	Check( onlyMigrated, "P15p / P15q / P15u / P15w / P15aa / P15ab / P15ah / P15aj / P15am registry: the HK USP, the Glock 17, the SG 552, the AK-47, the AUG A1, the AWP, the AR-10, the MP7, the P90 and the FAMAS G2 run on the named set; the other weapons keep their index lists" );
+	Check( onlyMigrated, "P15p / P15q / P15u / P15w / P15aa / P15ab / P15ah / P15aj / P15am / P15an registry: the HK USP, the Glock 17, the SG 552, the AK-47, the AUG A1, the AWP, the AR-10, the MP7, the P90, the FAMAS G2 and the MAC-10 run on the named set; the other weapons keep their index lists" );
 
 	State st = State();
 	CColtPythonWeaponContext colt( std::make_unique<CClientWeaponLayerImpl>( st ));
 	CMac10WeaponContext mac( std::make_unique<CClientWeaponLayerImpl>( st ));
 	CAK47WeaponContext ak( std::make_unique<CClientWeaponLayerImpl>( st ));
-	Check( !colt.UsesNamedAnims() && colt.HolsterLength() == 0.0f && !mac.UsesNamedAnims() && mac.HolsterLength() == 0.0f
-		&& !colt.StartHolster(), "P15p non-migrated weapons (Colt, MAC-10): no named set, no holster wait, StartHolster refuses (instant switch as today)" );
+	Check( !colt.UsesNamedAnims() && colt.HolsterLength() == 0.0f
+		&& !colt.StartHolster(), "P15p non-migrated weapon (Colt): no named set, no holster wait, StartHolster refuses (instant switch as today)" );
 	Check( ak.UsesNamedAnims(), "P15u: the AK-47 context runs on the named set" );
+	Check( mac.UsesNamedAnims(), "P15an: the MAC-10 context runs on the named set" );
 	// P15aa: the AWP (the human's build_awp model) runs on the named set; the fallback lengths match that model (used only when it cannot be read)
 	CAWPWeaponContext awp( std::make_unique<CClientWeaponLayerImpl>( st ));
 	Check( awp.UsesNamedAnims() && fabs( awp.FallbackAnimLength( Role::Shoot ) - 67.0f / 35.0f ) < 1e-4f && fabs( awp.FallbackAnimLength( Role::ShootEmpty ) - 67.0f / 35.0f ) < 1e-4f

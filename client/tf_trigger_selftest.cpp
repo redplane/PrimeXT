@@ -2642,7 +2642,7 @@ void TestMac10Context( void )
 			"MAC-10 ItemInfo: id 29, slot 0 (primary), position 11, clip 30, weight 25, 45acp, max 100" );
 		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == ( kSemi | kFullAuto ) && probe.DefaultTriggerMode() == kFullAuto && !probe.IsSemiAuto() && Near( probe.GetSpeedPenalty(), 3.5f * tf_speed::kPenaltyPerKg, 0.01f ),
 			"MAC-10: born in Full-Auto, modes 3 (Semi and Full-Auto, P15j), speed penalty 10.5 (107.5 u/s, 3.5 kg, real speeds)" );
-		Check( probe.m_iId == WEAPON_MAC10 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/mac10/dryfire_mac10.wav" ) && !strcmp( probe.PlayerWeaponModel(), MAC10_P_MODEL ) && probe.m_iDefaultAmmo == 30,
+		Check( probe.m_iId == WEAPON_MAC10 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/mac-10/dryfire_mac-10.wav" ) && !strcmp( probe.PlayerWeaponModel(), MAC10_P_MODEL ) && probe.m_iDefaultAmmo == 30,
 			"MAC-10: weapon id 29, item slot 1, the dry-fire click path, the p_ model, 30 rounds in a new weapon" );
 		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "MAC-10 sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
 		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_MAC10 ), got = probe.GetSustained();
@@ -2663,10 +2663,11 @@ void TestMac10Context( void )
 		Mac10Sim s( 0.01f, 30, 90 );
 		Check( !s.SetMode( kBurst ) && !s.SetMode( 0 ) && !s.SetMode( 3 ) && s.w->GetTriggerMode() == kFullAuto && s.SetMode( kFullAuto ) && s.SetMode( kSemi ) && s.w->GetTriggerMode() == kSemi && s.SetMode( kFullAuto ), "MAC-10: switch_fire_mode / SetTriggerMode accepts Semi and Full-Auto and refuses Burst, 0 and 3 (P15j)" );
 		Check( NextSupported( s.w->TriggerModeDef(), kFullAuto ) == kSemi && NextSupported( s.w->TriggerModeDef(), kSemi ) == kFullAuto, "MAC-10: the T cycle is Full-Auto -> Semi -> Full-Auto (no Burst, P15j)" );
-		Check( Near( s.w->FallbackShootAnimLength( MAC10_SHOOT1 ), 22.0 / 27.0 ) && Near( s.w->FallbackShootAnimLength( MAC10_SHOOT3 ), 22.0 / 27.0 )
-			&& s.w->FallbackShootAnimLength( MAC10_IDLE ) == 0.0f && s.w->FallbackShootAnimLength( MAC10_RELOAD ) == 0.0f && s.w->FallbackShootAnimLength( MAC10_DRAW ) == 0.0f
-			&& s.w->FallbackShootAnimLength( MAC10_SHOOT1_SUPP_STOCK ) == 0.0f && s.w->FallbackShootAnimLength( MAC10_SHOOT3_SUPP_STOCK ) == 0.0f,
-			"MAC-10: FallbackShootAnimLength of shoot 3-5 is 0.815 s, the others (the suppressor-stock set 6-11 included) 0" );
+		using tf_weapon_anim::Role;
+		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 22.0 / 27.0 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 22.0 / 27.0 ) && Near( s.w->FallbackAnimLength( Role::Draw ), 0.75 )
+			&& Near( s.w->FallbackAnimLength( Role::DrawInitial ), 0.75 ) && Near( s.w->FallbackAnimLength( Role::Reload ), 3.15 ) && Near( s.w->FallbackAnimLength( Role::ReloadEmpty ), 3.15 )
+			&& s.w->FallbackAnimLength( Role::Idle ) == 0.0f && s.w->FallbackAnimLength( Role::Holster ) == 0.0f,
+			"P15an MAC-10: named set; FallbackAnimLength shoot / shoot_empty 0.815 s, draw 0.75 s, reload 3.15 s, idle and holster 0 (used only when the model cannot be read)" );
 	}
 	// Full-Auto, Fire held 1 s: 0.07 s per round
 	{
@@ -2717,8 +2718,6 @@ void TestMac10Context( void )
 		s.Run( 100, IN_ATTACK );
 		Check( s.shotFrames.empty() && s.w->m_fTriggerLatched == 1, "MAC-10 empty: no round fires, the dry click latches until the trigger is released" );
 	}
-	// P14i: the model has no last-shot sequence, the last round plays shoot 3-5 and the idle runs after it
-	LastShotNoSequenceChecks<CMac10WeaponContext>( WEAPON_MAC10, MAC10_SHOOT1, MAC10_SHOOT3, MAC10_IDLE, "MAC-10" );
 	CBaseWeaponContext::ItemInfoArray[WEAPON_MAC10] = saved;
 }
 
@@ -2869,26 +2868,21 @@ void TestMac10ChamberReload( void )
 	Check( hud_panels::DisplayClip( 31 ) == 31, "P15j MAC-10: the HUD shows a clip of 31 (three cells)" );
 }
 
-// P14w: the installed v_ model (dev install): the shoot sequences equal the fallback constant within 1 ms. A missing model is reported as SKIP, not a failure.
+// P14w / P15an: the installed v_ model (dev install): shoot and shoot_empty, found by name, equal the fallback constants within 1 ms. A missing model is reported as SKIP, not a failure.
 void TestMac10ModelLength( void )
 {
 	int idx = 0;
 	gEngfuncs.CL_LoadModel( TF_WEAPON_MODEL( MAC10_CODE, "v" ), &idx );
 	if( idx <= 0 )
 	{
-		gEngfuncs.Con_Printf( "SKIP installed model: MAC-10 shoot1-3 length (dev assets missing, run scripts\\import-dev-assets.bat)\n" );
+		gEngfuncs.Con_Printf( "SKIP installed model: MAC-10 shoot / shoot_empty length (dev assets missing, run scripts\\import-dev-assets.bat)\n" );
 		return;
 	}
-	bool ok = true;
-	float len = -1.0f;
-	for( int s = MAC10_SHOOT1; ok && s <= MAC10_SHOOT3; s++ )
-	{
-		len = TF_ClientSequenceLength( idx, s );
-		ok = len >= 0.0f && fabs( len - MAC10_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep;
-	}
-	char name[160];
-	sprintf_s( name, sizeof( name ), "installed model: MAC-10 shoot1-3 length %.4f s is within 1 ms of the fallback constant %.4f", len, (float)MAC10_SHOOT_ANIM_TIME );
-	Check( ok, name );
+	const int sh = tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( idx ), "shoot" ), se = tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( idx ), "shoot_empty" );
+	const float lsh = sh >= 0 ? TF_ClientSequenceLength( idx, sh ) : -1.0f, lse = se >= 0 ? TF_ClientSequenceLength( idx, se ) : -1.0f;
+	char name[200];
+	sprintf_s( name, sizeof( name ), "installed model: MAC-10 shoot %.4f s and shoot_empty %.4f s are within 1 ms of the fallback constants %.4f / %.4f", lsh, lse, (float)MAC10_SHOOT_ANIM_TIME, (float)MAC10_SHOOT_EMPTY_ANIM_TIME );
+	Check( lsh >= 0.0f && lse >= 0.0f && fabs( lsh - MAC10_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep && fabs( lse - MAC10_SHOOT_EMPTY_ANIM_TIME ) <= tf_shoot_anim::kTimerStep, name );
 }
 
 void TestLastShotContext( void )
