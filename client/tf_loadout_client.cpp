@@ -37,6 +37,7 @@ void SendSelected( void )
 // P15aq.3: the verdict of the server for the B change, as the cvar tf_loadout_state = "<verdict> <event> <sequence> <tag>" (the menu reads it).
 // The sequence grows on every message, so the screen sees a new reply even when the text is the same.
 int g_stateSeq = 0;
+double g_bPendingUntil = 0.0;	// B was pressed: the server's next verdict decides whether the screen opens (until this client time)
 
 void SetState( int verdict, int event, int tag )
 {
@@ -53,18 +54,30 @@ int TF_MsgLoadout( const char *pszName, int iSize, void *pbuf )
 	const int tag = READ_SHORT() & 0xFFFF;
 	END_READ();
 	SetState( verdict, event, tag );
+	if( g_bPendingUntil > 0.0 )
+	{
+		const bool fresh = gEngfuncs.GetClientTime() <= g_bPendingUntil;
+		g_bPendingUntil = 0.0;
+		tf_loadout_choice::UiState st;
+		st.verdict = verdict;
+		st.event = event;
+		const bool open = fresh && tf_loadout_choice::ShouldOpenOnB( st );
+		gEngfuncs.Con_DPrintf( "TFLOADOUT client B decision=%s verdict=%s\n", open ? "open" : "nothing", tf_loadout_choice::VerdictName( (tf_loadout_choice::Verdict)verdict ));
+		if( open )
+			gEngfuncs.pfnClientCmd( "menu_tfloadout_ingame\n" );
+	}
 	gEngfuncs.Con_DPrintf( "TFLOADOUT client state verdict=%s event=%d tag=%d\n", tf_loadout_choice::VerdictName( (tf_loadout_choice::Verdict)verdict ), event, tag );
 	return 1;
 }
 
-// the key B (tf_loadout_menu): ask the server for the verdict, then open the screen in game (menu_tfloadout_ingame, menu_amd64.dll)
+// the key B (tf_loadout_menu): ask the server for the verdict; the screen opens (menu_tfloadout_ingame, menu_amd64.dll) only on an Allowed answer, otherwise nothing happens
 void Menu_f( void )
 {
 	gEngfuncs.Con_DPrintf( "TFLOADOUT client key maxclients=%d\n", gEngfuncs.GetMaxClients());
 	if( gEngfuncs.GetMaxClients() < 1 )
 		return;
+	g_bPendingUntil = gEngfuncs.GetClientTime() + 1.0;	// the screen opens only if the server answers Allowed (a stale verdict never opens it; locked = B does nothing)
 	gEngfuncs.pfnServerCmd( "tf_loadout_status" );
-	gEngfuncs.pfnClientCmd( "menu_tfloadout_ingame\n" );
 }
 
 void Status_f( void )

@@ -510,6 +510,23 @@ void TestLoadoutVerdictText( void )
 	Check( !VerdictText( (Verdict)99 )[0] && !VerdictName( (Verdict)99 )[0], "P15aq.3 text: out of range -> empty" );
 }
 
+void TestLoadoutBKey( void )
+{
+	bool opens = true, nothing = true;
+	for( int v = 0; v < kVerdictCount; v++ )
+	{
+		UiState s;
+		s.verdict = v;
+		if( v == (int)Verdict::Allowed )
+			opens = opens && ShouldOpenOnB( s );
+		else
+			nothing = nothing && !ShouldOpenOnB( s );
+	}
+	Check( opens, "P15aq.3c B: an Allowed verdict opens the screen" );
+	Check( nothing, "P15aq.3c B: weapon used, too far, not playing, mode, no spawn point: B does nothing" );
+	Check( !ShouldOpenOnB( ParseState( "-1 0 0 0" )) && !ShouldOpenOnB( ParseState( "" )) && !ShouldOpenOnB( ParseState( nullptr )), "P15aq.3c B: no verdict yet (waiting) or a damaged state: B does nothing" );
+}
+
 void TestLoadoutUiState( void )
 {
 	UiState s = ParseState( "0 1 7 1234" );
@@ -546,6 +563,7 @@ void LoadoutSelfTest_f( void )
 	TestLoadoutChangeCooldown();
 	TestLoadoutVerdictText();
 	TestLoadoutUiState();
+	TestLoadoutBKey();
 	gEngfuncs.Con_Printf( "tf_loadout_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
