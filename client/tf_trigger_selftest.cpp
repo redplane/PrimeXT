@@ -2046,17 +2046,25 @@ void TestDragunovContext( void )
 		Check( r.w->m_fInReload && r.state.fov == 0.0f && r.w->m_fResumeZoom == 0, "Dragunov reload with rounds missing: FOV 0, no resume" );
 		r.Run( 450, 0 );
 		Check( r.state.fov == 0.0f && r.w->m_iClip == 11 && r.state.ammo[0] == 24, "Dragunov tactical reload: the zoom does not come back; clip 5 -> 11 (10 + chambered), reserve 30 -> 24" );
-		// P15ar: the reload lasts the reload sequence (the fallback here: 1.921 s), the empty one reload_empty (2.684 s)
-		DragunovSim rt( 0.01f, 5, 30 );
-		rt.Run( 1, IN_RELOAD ); rt.Run( 180, 0 );
-		const bool midT = rt.w->m_fInReload && rt.w->m_iClip == 5;
-		rt.Run( 20, 0 );
-		Check( midT && !rt.w->m_fInReload && rt.w->m_iClip == 11, "P15ar Dragunov: a tactical reload completes after about 1.92 s (clip 5 -> 11, still reloading at 1.81 s)" );
-		DragunovSim re( 0.01f, 0, 30 );
-		re.Run( 1, IN_RELOAD ); re.Run( 255, 0 );
-		const bool midE = re.w->m_fInReload && re.w->m_iClip == 0;
-		re.Run( 20, 0 );
-		Check( midE && !re.w->m_fInReload && re.w->m_iClip == 10, "P15ar Dragunov: an empty reload completes after about 2.68 s (clip 0 -> 10, still reloading at 2.56 s)" );
+		// P15ar: the sim reads no model, so a reload lasts DefaultReload's fallback delay (DRAGUNOV_RELOAD_TIME); the model's own lengths are checked by TestDragunovNamedSet and the play log (TFWANIM reload src=model). Both chamber branches: 5 -> 11, 0 -> 10
+		for( int pass = 0; pass < 2; pass++ )
+		{
+			const bool empty = pass == 1;
+			DragunovSim rt( 0.01f, empty ? 0 : 5, 30 );
+			rt.Run( 1, IN_RELOAD );
+			const bool started = rt.w->m_fInReload;
+			int endFrame = -1;
+			for( int f = 0; f < 500 && endFrame < 0; f++ )
+			{
+				rt.Run( 1, 0 );
+				if( !rt.w->m_fInReload )
+					endFrame = f + 1;
+			}
+			const float want = DRAGUNOV_RELOAD_TIME;
+			char name[200];
+			sprintf_s( name, sizeof( name ), "P15ar Dragunov: a %s reload (no model: the fallback delay) ends after %.2f s (wanted %.3f s), clip %d", empty ? "empty" : "tactical", endFrame * 0.01f, want, rt.w->m_iClip );
+			Check( started && endFrame > 0 && fabsf( endFrame * 0.01f - want ) <= 0.04f && rt.w->m_iClip == ( empty ? 10 : 11 ), name );
+		}
 		DragunovSim f( 0.01f, 11, 30 );
 		f.state.fov = 40.0f;
 		f.Run( 1, IN_RELOAD ); f.Run( 50, 0 );

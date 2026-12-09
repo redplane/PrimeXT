@@ -69,10 +69,10 @@ static_assert( tf_trigger::IsValidDef( DRAGUNOV_TRIGGER_MODES ), "P13d: the Drag
 // reload, reload_empty, holster, holster_empty, found by name in the human's right-handed v_ model (build_dragunov). The index enum of the old
 // CS G3SG1 model is gone. The model plays weapons/g3sg1_{clipout,clipin,boltpull}.wav from baked paths.
 #define DRAGUNOV_NAMED_ANIMS	true
-// P11h / P15ar: the shell leaves the ejection port at this offset from the eye (up, forward, right), tuned by eye on the right-handed model
-#define DRAGUNOV_SHELL_UP	-8.0f
-#define DRAGUNOV_SHELL_FORWARD	4.0f
-#define DRAGUNOV_SHELL_RIGHT	6.0f
+// P11h / P15ar: the shell leaves the ejection port at this offset from the eye (up, forward, right), tuned by eye on first-person screenshots of the right-handed model (P15ar: was -8 / 4 / 6, the shell started inside the view model and was never seen)
+#define DRAGUNOV_SHELL_UP	-6.0f
+#define DRAGUNOV_SHELL_FORWARD	10.0f
+#define DRAGUNOV_SHELL_RIGHT	5.0f
 #define DRAGUNOV_LAST_SHOT_ANIM	-1	// P14i: the v_ model's last-shot sequence, -1 = none (the normal shoot animation plays)
 
 namespace dragunov
