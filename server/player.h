@@ -24,6 +24,7 @@
 #include "weapons/tf_empty_weapon.h"
 #include "weapons/tf_weapon_switch.h"
 #include "weapons/tf_loadout.h"
+#include "tf_loadout_server.h"
 
 
 #define PLAYER_FATAL_FALL_SPEED	1024	// approx 60 feet
@@ -232,6 +233,11 @@ public:
 	float		m_tfBombZoneUntil;	// P15e: a func_bomb_target touched this player until this time (0.25 s windows, the CS per-frame signal)
 	EHANDLE		m_hTfBombSite;		// P15e: that func_bomb_target
 	int		m_iTfModelIndex;	// P15c: the model index of this player's own model (terror or sas); 0 = use g_ulModelIndexPlayer
+	// P15aq.1: the spawn point (P15aq.3 reads it for the B loadout change), the weapon-used latch (set in P15aq.3, reset at every spawn here) and the loadout the client sent
+	Vector m_vecTfSpawnPoint;
+	BOOL m_fTfHasSpawnPoint = FALSE;
+	BOOL m_fTfWeaponUsed = FALSE;
+	tf_loadout_server::PlayerState m_tfLoadout;	// not saved
 
 	virtual void Spawn( void );
 	void Pain( void );

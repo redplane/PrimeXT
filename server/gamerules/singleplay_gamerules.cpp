@@ -101,17 +101,9 @@ float CHalfLifeRules::FlPlayerFallDamage( CBasePlayer *pPlayer )
 //=========================================================
 void CHalfLifeRules :: PlayerSpawn( CBasePlayer *pPlayer )
 {
-	CBaseEntity	*pWeaponEntity = NULL;
-
-// LRC what's wrong with allowing "game_player_equip" entities in single player? (The
-// level designer is God: if he wants the player to start with a weapon, we should allow it!)
-	while (( pWeaponEntity = UTIL_FindEntityByClassname( pWeaponEntity, "game_player_equip" )))
-	{
-		pWeaponEntity->Touch( pPlayer );
-	}
-
-	// P11c: the Tactical Force loadout (the HK USP with 12 loaded and 24 in reserve), after game_player_equip
-	TF_GiveDefaultLoadout( pPlayer );
+	// LRC: game_player_equip entities work in single player too (the level designer is God).
+	// P15aq.1: one function for both rules classes: a human is stripped, the map's game_player_equip is touched, then his loadout is given; a bot keeps the old spawn
+	tf_loadout_server::PlayerSpawn( pPlayer, false );
 	Mode()->PlayerSpawn( pPlayer );	// P15b
 }
 

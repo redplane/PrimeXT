@@ -1,0 +1,47 @@
+/*
+tf_loadout_profile.h - Tactical Force P15aq.1: the player's loadout profile file (client DLL and, in P15aq.2, the menu)
+%TF_LOADOUT_DIR%\loadouts.json, else %APPDATA%\TacticalForce\loadouts.json. Pure data and file helpers (rapidjson, std::string); the engine is not touched.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "tf_loadout_choice.h"
+#include <string>
+#include <vector>
+
+namespace tf_loadout_profile
+{
+constexpr int kFormat = 1, kMaxProfiles = 10, kLoadouts = 3, kNameMax = 24;
+constexpr const char *kFileName = "loadouts.json";
+constexpr const char *kDirEnv = "TF_LOADOUT_DIR";
+
+struct Loadout { std::string slot[tf_loadout_choice::kSlotCount]; };	// stored class names, "" empty; unknown names are kept
+struct Profile { std::string name; int selectedLoadout = 0; Loadout loadouts[kLoadouts]; };	// 0-based in memory, 1-based in the file
+struct Store { std::vector<Profile> profiles; int selectedProfile = -1; };
+
+enum class LoadResult { Ok, Missing, Unreadable, NewerFormat };
+struct LoadReport { LoadResult result = LoadResult::Ok; std::string detail; int droppedProfiles = 0; };
+
+LoadReport ParseJson( const char *text, Store &out );	// pure
+std::string ToJson( const Store &store );		// pure
+bool Directory( std::string &out );			// %TF_LOADOUT_DIR%, else %APPDATA%\TacticalForce; false if neither resolves
+LoadReport LoadFile( const std::string &dir, Store &out );
+
+enum class SaveResult { Ok, CannotCreateDir, CannotWrite };
+SaveResult SaveFile( const std::string &dir, const Store &store, bool keepUnreadableCopy, std::string *keptAs );	// tmp then replace
+
+enum class NameCheck { Ok, Empty, TooLong, Duplicate, BadChar, TooMany };
+NameCheck CreateProfile( Store &s, const char *name );		// selects the new profile
+NameCheck RenameProfile( Store &s, int index, const char *name );
+bool DeleteProfile( Store &s, int index );			// the selected one -> the next, else the previous, else none
+bool SelectProfile( Store &s, int index );
+bool SelectLoadout( Store &s, int loadout );			// 0-2
+enum class PlaceResult { Placed, NotChoosable, NoProfile };
+PlaceResult PlaceWeapon( Store &s, int loadout, const char *classname, tf_loadout_choice::Slot *placed );	// into its own slot, replacing
+bool ClearSlot( Store &s, int loadout, tf_loadout_choice::Slot slot );
+unsigned LoadoutMarks( const Profile &p, const char *classname );	// bit i set = in loadout i + 1
+std::string WireForSelected( const Store &s );			// "" when no profile; unknown names left out
+}

@@ -753,6 +753,7 @@ void ClientUserInfoChanged( edict_t *pEntity, char *infobuffer )
 			g_engfuncs.pfnInfoKeyValue( infobuffer, "name" ) );
 	}
 
+	tf_loadout_server::OnUserInfo( GetClassPtr((CBasePlayer *)&pEntity->v), g_engfuncs.pfnInfoKeyValue( infobuffer, tf_loadout_choice::kUserInfoKey ), "userinfo" );	// P15aq.1
 	g_pGameRules->ClientUserInfoChanged( GetClassPtr((CBasePlayer *)&pEntity->v), infobuffer );
 	TF_ForcePlayerModelKey( GetClassPtr((CBasePlayer *)&pEntity->v) );	// P12z
 }

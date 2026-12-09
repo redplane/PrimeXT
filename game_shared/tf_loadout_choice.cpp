@@ -1,0 +1,240 @@
+/*
+tf_loadout_choice.cpp - Tactical Force P15aq.1: see tf_loadout_choice.h
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#include "tf_loadout_choice.h"
+#include <string.h>
+#include <stdio.h>
+
+namespace tf_loadout_choice
+{
+namespace
+{
+const Choice kChoices[] = {
+	{ "weapon_ak47",       "ak47",       Slot::Primary,   "AK-47" },
+	{ "weapon_ar10",       "ar10",       Slot::Primary,   "AR-10" },
+	{ "weapon_auga1",      "auga1",      Slot::Primary,   "AUG A1" },
+	{ "weapon_awp",        "awp",        Slot::Primary,   "AWP" },
+	{ "weapon_dragunov",   "dragunov",   Slot::Primary,   "Dragunov" },
+	{ "weapon_famasg2",    "famasg2",    Slot::Primary,   "FAMAS G2" },
+	{ "weapon_m3",         "m3",         Slot::Primary,   "M3" },
+	{ "weapon_m4a1",       "m4a1",       Slot::Primary,   "M4A1" },
+	{ "weapon_mac10",      "mac10",      Slot::Primary,   "MAC-10" },
+	{ "weapon_mp7",        "mp7",        Slot::Primary,   "MP7" },
+	{ "weapon_p90",        "p90",        Slot::Primary,   "P90" },
+	{ "weapon_scout",      "scout",      Slot::Primary,   "Scout" },
+	{ "weapon_sg552",      "sg552",      Slot::Primary,   "SG 552" },
+	{ "weapon_xm1014",     "xm1014",     Slot::Primary,   "XM1014" },
+	{ "weapon_hkusp",      "hkusp",      Slot::Secondary, "HK USP" },
+	{ "weapon_coltpython", "coltpython", Slot::Secondary, "Colt Python" },
+	{ "weapon_glock17",    "glock17",    Slot::Secondary, "Glock 17" },
+	{ "weapon_m61",        "m61",        Slot::Explosive, "M61" },
+	{ "weapon_flashbang",  "flashbang",  Slot::Flash,     "Flashbang" },
+};
+
+void Sanitise( const char *in, int len, char *out )
+{
+	int n = 0;
+	for( int i = 0; i < len && n < kMaxTokenLength; i++ )
+	{
+		const unsigned char c = (unsigned char)in[i];
+		out[n++] = ( c >= 0x20 && c < 0x7f ) ? (char)c : '?';
+	}
+	out[n] = 0;
+}
+
+bool TokenSyntaxOk( const char *t, int len )
+{
+	if( len < 1 || len > kMaxTokenLength )
+		return false;
+	for( int i = 0; i < len; i++ )
+		if( !(( t[i] >= 'a' && t[i] <= 'z' ) || ( t[i] >= '0' && t[i] <= '9' )))
+			return false;
+	return true;
+}
+
+void AddReject( Parsed &p, Slot slot, Reject why, const char *tok, int len )
+{
+	if( p.rejectCount >= kSlotCount )
+		return;
+	SlotReject &r = p.rejects[p.rejectCount++];
+	r.slot = slot;
+	r.why = why;
+	Sanitise( tok, len, r.token );
+}
+}
+
+const char *SlotName( Slot s )
+{
+	switch( s )
+	{
+	case Slot::Primary: return "primary";
+	case Slot::Secondary: return "secondary";
+	case Slot::Melee: return "melee";
+	case Slot::Explosive: return "explosive";
+	case Slot::Flash: return "flash";
+	}
+	return "";
+}
+
+const char *SlotLabel( Slot s )
+{
+	switch( s )
+	{
+	case Slot::Primary: return "Primary";
+	case Slot::Secondary: return "Secondary";
+	case Slot::Melee: return "Melee";
+	case Slot::Explosive: return "Explosive grenade";
+	case Slot::Flash: return "Flashbang";
+	}
+	return "";
+}
+
+int Count( void ) { return (int)( sizeof( kChoices ) / sizeof( kChoices[0] )); }
+const Choice &At( int index ) { return kChoices[index]; }
+
+const Choice *FindByClassname( const char *classname )
+{
+	if( !classname )
+		return nullptr;
+	for( const Choice &c : kChoices )
+		if( !strcmp( c.classname, classname ))
+			return &c;
+	return nullptr;
+}
+
+const Choice *FindByToken( const char *token )
+{
+	if( !token )
+		return nullptr;
+	for( const Choice &c : kChoices )
+		if( !strcmp( c.token, token ))
+			return &c;
+	return nullptr;
+}
+
+const char *RejectName( Reject r )
+{
+	switch( r )
+	{
+	case Reject::Unknown: return "unknown";
+	case Reject::WrongSlot: return "wrong-slot";
+	case Reject::NotChoosable: return "not-choosable";
+	case Reject::MeleeLocked: return "melee-locked";
+	default: return "";
+	}
+}
+
+const char *MalformedName( Malformed m )
+{
+	switch( m )
+	{
+	case Malformed::TooLong: return "too-long";
+	case Malformed::Fields: return "fields";
+	case Malformed::Version: return "version";
+	default: return "none";
+	}
+}
+
+Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classname ))
+{
+	Parsed p;
+	memset( &p, 0, sizeof( p ));
+	if( !wire || !*wire )
+		return p;
+	const size_t len = strlen( wire );
+	if( len > (size_t)kMaxWireLength )
+	{
+		p.malformed = Malformed::TooLong;
+		return p;
+	}
+
+	// exactly 6 fields: version + 5 slots
+	const char *start[6];
+	int flen[6];
+	int nf = 0;
+	const char *cur = wire;
+	for( const char *c = wire;; c++ )
+	{
+		if( *c == ',' || *c == 0 )
+		{
+			if( nf >= 6 )
+			{
+				p.malformed = Malformed::Fields;
+				return p;
+			}
+			start[nf] = cur;
+			flen[nf] = (int)( c - cur );
+			nf++;
+			cur = c + 1;
+			if( !*c )
+				break;
+		}
+	}
+	if( nf != 6 )
+	{
+		p.malformed = Malformed::Fields;
+		return p;
+	}
+	if( flen[0] != 1 || start[0][0] != '0' + kWireVersion )
+	{
+		p.malformed = Malformed::Version;
+		return p;
+	}
+
+	for( int i = 0; i < kSlotCount; i++ )
+	{
+		const Slot slot = (Slot)i;
+		const char *tok = start[i + 1];
+		const int tl = flen[i + 1];
+		if( tl == 0 )
+			continue;
+		if( slot == Slot::Melee )
+		{
+			AddReject( p, slot, Reject::MeleeLocked, tok, tl );
+			continue;
+		}
+		if( !TokenSyntaxOk( tok, tl ))
+		{
+			AddReject( p, slot, Reject::Unknown, tok, tl );
+			continue;
+		}
+		char t[kMaxTokenLength + 1];
+		memcpy( t, tok, tl );
+		t[tl] = 0;
+		const Choice *c = FindByToken( t );
+		if( c )
+		{
+			if( c->slot == slot )
+				p.loadout.slot[i] = c;
+			else
+				AddReject( p, slot, Reject::WrongSlot, tok, tl );
+			continue;
+		}
+		char cls[kMaxTokenLength + 8];
+		snprintf( cls, sizeof( cls ), "weapon_%s", t );
+		AddReject( p, slot, ( isKnownWeapon && isKnownWeapon( cls )) ? Reject::NotChoosable : Reject::Unknown, tok, tl );
+	}
+	return p;
+}
+
+int BuildWire( const Loadout &loadout, char *out, int size )
+{
+	if( !out || size <= 0 )
+		return -1;
+	char buf[128];
+	int n = snprintf( buf, sizeof( buf ), "%d", kWireVersion );
+	for( int i = 0; i < kSlotCount; i++ )
+		n += snprintf( buf + n, sizeof( buf ) - n, ",%s", loadout.slot[i] ? loadout.slot[i]->token : "" );
+	if( n + 1 > size )
+		return -1;
+	memcpy( out, buf, n + 1 );
+	return n;
+}
+
+}

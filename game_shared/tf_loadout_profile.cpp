@@ -1,0 +1,383 @@
+/*
+tf_loadout_profile.cpp - Tactical Force P15aq.1: see tf_loadout_profile.h
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#include "tf_loadout_profile.h"
+#include <rapidjson/document.h>
+#include <rapidjson/prettywriter.h>
+#include <rapidjson/stringbuffer.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+#ifdef _WIN32
+#include <direct.h>
+#include <io.h>
+#define TFLP_MKDIR( d ) _mkdir( d )
+#else
+#include <sys/stat.h>
+#define TFLP_MKDIR( d ) mkdir( d, 0755 )
+#endif
+
+namespace tf_loadout_profile
+{
+using tf_loadout_choice::Slot;
+using tf_loadout_choice::kSlotCount;
+
+namespace
+{
+bool EqualNoCase( const std::string &a, const std::string &b )
+{
+	if( a.size() != b.size())
+		return false;
+	for( size_t i = 0; i < a.size(); i++ )
+		if( tolower( (unsigned char)a[i] ) != tolower( (unsigned char)b[i] ))
+			return false;
+	return true;
+}
+
+NameCheck CheckName( const Store &s, const char *name, int ignoreIndex )
+{
+	if( !name || !*name )
+		return NameCheck::Empty;
+	const size_t len = strlen( name );
+	if( len > (size_t)kNameMax )
+		return NameCheck::TooLong;
+	for( size_t i = 0; i < len; i++ )
+	{
+		const unsigned char c = (unsigned char)name[i];
+		if( c < 0x20 || c == 0x7f || c == '"' || c == '\\' )
+			return NameCheck::BadChar;
+	}
+	for( int i = 0; i < (int)s.profiles.size(); i++ )
+		if( i != ignoreIndex && EqualNoCase( s.profiles[i].name, name ))
+			return NameCheck::Duplicate;
+	return NameCheck::Ok;
+}
+
+const char *FieldName( int slot ) { return tf_loadout_choice::SlotName( (Slot)slot ); }
+}
+
+LoadReport ParseJson( const char *text, Store &out )
+{
+	LoadReport rep;
+	out = Store();
+	if( !text )
+	{
+		rep.result = LoadResult::Unreadable;
+		rep.detail = "no data";
+		return rep;
+	}
+	rapidjson::Document doc;
+	doc.Parse( text );
+	if( doc.HasParseError() || !doc.IsObject())
+	{
+		rep.result = LoadResult::Unreadable;
+		rep.detail = "not a JSON object";
+		return rep;
+	}
+	if( !doc.HasMember( "format" ) || !doc["format"].IsInt())
+	{
+		rep.result = LoadResult::Unreadable;
+		rep.detail = "no format number";
+		return rep;
+	}
+	if( doc["format"].GetInt() != kFormat )
+	{
+		rep.result = LoadResult::NewerFormat;
+		rep.detail = "format " + std::to_string( doc["format"].GetInt());
+		return rep;
+	}
+	std::string selected;
+	if( doc.HasMember( "selectedProfile" ) && doc["selectedProfile"].IsString())
+		selected = doc["selectedProfile"].GetString();
+	if( doc.HasMember( "profiles" ) && doc["profiles"].IsArray())
+	{
+		for( const auto &pv : doc["profiles"].GetArray())
+		{
+			if( !pv.IsObject() || !pv.HasMember( "name" ) || !pv["name"].IsString())
+			{
+				rep.droppedProfiles++;
+				continue;
+			}
+			if( (int)out.profiles.size() >= kMaxProfiles )
+			{
+				rep.droppedProfiles++;
+				continue;
+			}
+			Store probe = out;
+			if( CheckName( probe, pv["name"].GetString(), -1 ) != NameCheck::Ok )
+			{
+				rep.droppedProfiles++;
+				continue;
+			}
+			Profile p;
+			p.name = pv["name"].GetString();
+			int sel = 1;
+			if( pv.HasMember( "selectedLoadout" ) && pv["selectedLoadout"].IsInt())
+				sel = pv["selectedLoadout"].GetInt();
+			p.selectedLoadout = ( sel >= 1 && sel <= kLoadouts ) ? sel - 1 : 0;
+			if( pv.HasMember( "loadouts" ) && pv["loadouts"].IsArray())
+			{
+				int li = 0;
+				for( const auto &lv : pv["loadouts"].GetArray())
+				{
+					if( li >= kLoadouts )
+						break;
+					if( lv.IsObject())
+						for( int s = 0; s < kSlotCount; s++ )
+							if( lv.HasMember( FieldName( s )) && lv[FieldName( s )].IsString())
+								p.loadouts[li].slot[s] = lv[FieldName( s )].GetString();
+					li++;
+				}
+			}
+			out.profiles.push_back( p );
+		}
+	}
+	out.selectedProfile = out.profiles.empty() ? -1 : 0;
+	for( int i = 0; i < (int)out.profiles.size(); i++ )
+		if( out.profiles[i].name == selected )
+			out.selectedProfile = i;
+	return rep;
+}
+
+std::string ToJson( const Store &store )
+{
+	rapidjson::Document doc;
+	doc.SetObject();
+	auto &al = doc.GetAllocator();
+	doc.AddMember( "format", kFormat, al );
+	const bool hasSel = store.selectedProfile >= 0 && store.selectedProfile < (int)store.profiles.size();
+	doc.AddMember( "selectedProfile", rapidjson::Value( hasSel ? store.profiles[store.selectedProfile].name.c_str() : "", al ), al );
+	rapidjson::Value profiles( rapidjson::kArrayType );
+	for( const Profile &p : store.profiles )
+	{
+		rapidjson::Value pv( rapidjson::kObjectType );
+		pv.AddMember( "name", rapidjson::Value( p.name.c_str(), al ), al );
+		pv.AddMember( "selectedLoadout", p.selectedLoadout + 1, al );
+		rapidjson::Value lds( rapidjson::kArrayType );
+		for( int l = 0; l < kLoadouts; l++ )
+		{
+			rapidjson::Value lv( rapidjson::kObjectType );
+			for( int s = 0; s < kSlotCount; s++ )
+				lv.AddMember( rapidjson::Value( FieldName( s ), al ), rapidjson::Value( p.loadouts[l].slot[s].c_str(), al ), al );
+			lds.PushBack( lv, al );
+		}
+		pv.AddMember( "loadouts", lds, al );
+		profiles.PushBack( pv, al );
+	}
+	doc.AddMember( "profiles", profiles, al );
+	rapidjson::StringBuffer sb;
+	rapidjson::PrettyWriter<rapidjson::StringBuffer> w( sb );
+	doc.Accept( w );
+	return sb.GetString();
+}
+
+bool Directory( std::string &out )
+{
+	const char *d = getenv( kDirEnv );
+	if( d && *d )
+	{
+		out = d;
+		return true;
+	}
+	const char *a = getenv( "APPDATA" );
+	if( a && *a )
+	{
+		out = std::string( a ) + "\\TacticalForce";
+		return true;
+	}
+	return false;
+}
+
+static std::string Join( const std::string &dir, const char *file )
+{
+	if( !dir.empty() && dir.back() != '\\' && dir.back() != '/' )
+		return dir + "\\" + file;
+	return dir + file;
+}
+
+LoadReport LoadFile( const std::string &dir, Store &out )
+{
+	out = Store();
+	LoadReport rep;
+	FILE *f = fopen( Join( dir, kFileName ).c_str(), "rb" );
+	if( !f )
+	{
+		rep.result = LoadResult::Missing;
+		rep.detail = "no file";
+		return rep;
+	}
+	std::string text;
+	char buf[4096];
+	size_t n;
+	while(( n = fread( buf, 1, sizeof( buf ), f )) > 0 )
+		text.append( buf, n );
+	fclose( f );
+	return ParseJson( text.c_str(), out );
+}
+
+SaveResult SaveFile( const std::string &dir, const Store &store, bool keepUnreadableCopy, std::string *keptAs )
+{
+	if( dir.empty())
+		return SaveResult::CannotCreateDir;
+	// create the folder (and its parent)
+	std::string d = dir;
+	for( size_t i = 1; i < d.size(); i++ )
+		if(( d[i] == '\\' || d[i] == '/' ) && d[i - 1] != ':' )
+			TFLP_MKDIR( d.substr( 0, i ).c_str());
+	TFLP_MKDIR( d.c_str());
+
+	const std::string path = Join( dir, kFileName );
+	const std::string tmp = path + ".tmp";
+	if( keepUnreadableCopy )
+	{
+		if( FILE *e = fopen( path.c_str(), "rb" ))
+		{
+			fclose( e );
+			const std::string copy = path + ".bad";
+			remove( copy.c_str());
+			if( !rename( path.c_str(), copy.c_str()) && keptAs )
+				*keptAs = copy;
+		}
+	}
+	FILE *f = fopen( tmp.c_str(), "wb" );
+	if( !f )
+		return SaveResult::CannotWrite;
+	const std::string text = ToJson( store );
+	const bool ok = fwrite( text.data(), 1, text.size(), f ) == text.size();
+	fclose( f );
+	if( !ok )
+	{
+		remove( tmp.c_str());
+		return SaveResult::CannotWrite;
+	}
+	remove( path.c_str());
+	if( rename( tmp.c_str(), path.c_str()))
+		return SaveResult::CannotWrite;
+	return SaveResult::Ok;
+}
+
+NameCheck CreateProfile( Store &s, const char *name )
+{
+	if( (int)s.profiles.size() >= kMaxProfiles )
+		return NameCheck::TooMany;
+	const NameCheck c = CheckName( s, name, -1 );
+	if( c != NameCheck::Ok )
+		return c;
+	Profile p;
+	p.name = name;
+	s.profiles.push_back( p );
+	s.selectedProfile = (int)s.profiles.size() - 1;
+	return NameCheck::Ok;
+}
+
+NameCheck RenameProfile( Store &s, int index, const char *name )
+{
+	if( index < 0 || index >= (int)s.profiles.size())
+		return NameCheck::Empty;
+	const NameCheck c = CheckName( s, name, index );
+	if( c != NameCheck::Ok )
+		return c;
+	s.profiles[index].name = name;
+	return NameCheck::Ok;
+}
+
+bool DeleteProfile( Store &s, int index )
+{
+	if( index < 0 || index >= (int)s.profiles.size())
+		return false;
+	s.profiles.erase( s.profiles.begin() + index );
+	if( s.profiles.empty())
+		s.selectedProfile = -1;
+	else if( s.selectedProfile > index )
+		s.selectedProfile--;
+	else if( s.selectedProfile == index )
+		s.selectedProfile = ( index < (int)s.profiles.size()) ? index : index - 1;	// the next took the index, else the previous
+	return true;
+}
+
+bool SelectProfile( Store &s, int index )
+{
+	if( index < 0 || index >= (int)s.profiles.size())
+		return false;
+	s.selectedProfile = index;
+	return true;
+}
+
+static Profile *Selected( Store &s )
+{
+	if( s.selectedProfile < 0 || s.selectedProfile >= (int)s.profiles.size())
+		return nullptr;
+	return &s.profiles[s.selectedProfile];
+}
+
+bool SelectLoadout( Store &s, int loadout )
+{
+	Profile *p = Selected( s );
+	if( !p || loadout < 0 || loadout >= kLoadouts )
+		return false;
+	p->selectedLoadout = loadout;
+	return true;
+}
+
+PlaceResult PlaceWeapon( Store &s, int loadout, const char *classname, Slot *placed )
+{
+	Profile *p = Selected( s );
+	if( !p || loadout < 0 || loadout >= kLoadouts )
+		return PlaceResult::NoProfile;
+	const tf_loadout_choice::Choice *c = tf_loadout_choice::FindByClassname( classname );
+	if( !c )
+		return PlaceResult::NotChoosable;
+	p->loadouts[loadout].slot[(int)c->slot] = c->classname;
+	if( placed )
+		*placed = c->slot;
+	return PlaceResult::Placed;
+}
+
+bool ClearSlot( Store &s, int loadout, Slot slot )
+{
+	Profile *p = Selected( s );
+	if( !p || loadout < 0 || loadout >= kLoadouts || (int)slot < 0 || (int)slot >= kSlotCount )
+		return false;
+	p->loadouts[loadout].slot[(int)slot].clear();
+	return true;
+}
+
+unsigned LoadoutMarks( const Profile &p, const char *classname )
+{
+	unsigned bits = 0;
+	if( !classname || !*classname )
+		return 0;
+	for( int l = 0; l < kLoadouts; l++ )
+		for( int s = 0; s < kSlotCount; s++ )
+			if( p.loadouts[l].slot[s] == classname )
+				bits |= 1u << l;
+	return bits;
+}
+
+std::string WireForSelected( const Store &s )
+{
+	if( s.selectedProfile < 0 || s.selectedProfile >= (int)s.profiles.size())
+		return "";
+	const Profile &p = s.profiles[s.selectedProfile];
+	const Loadout &l = p.loadouts[( p.selectedLoadout >= 0 && p.selectedLoadout < kLoadouts ) ? p.selectedLoadout : 0];
+	tf_loadout_choice::Loadout out = {};
+	for( int i = 0; i < kSlotCount; i++ )
+	{
+		const tf_loadout_choice::Choice *c = tf_loadout_choice::FindByClassname( l.slot[i].c_str());
+		if( c && (int)c->slot == i )
+			out.slot[i] = c;
+	}
+	char buf[128];
+	if( tf_loadout_choice::BuildWire( out, buf, sizeof( buf )) < 0 )
+		return "";
+	return buf;
+}
+
+}

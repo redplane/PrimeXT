@@ -408,18 +408,9 @@ void CHalfLifeMultiplay :: PlayerThink( CBasePlayer *pPlayer )
 //=========================================================
 void CHalfLifeMultiplay :: PlayerSpawn( CBasePlayer *pPlayer )
 {
-	CBaseEntity	*pWeaponEntity = NULL;
-
-	
-
-	while ( (pWeaponEntity = UTIL_FindEntityByClassname( pWeaponEntity, "game_player_equip" )))
-	{
-		pWeaponEntity->Touch( pPlayer );
-	}
-
-	// P11c: the Tactical Force loadout is always given, also when a game_player_equip exists
-	if( !Mode()->SkipSpawnLoadout( pPlayer ))	// P15f: a survivor of a bomb-defuse round keeps what he carries
-		TF_GiveDefaultLoadout( pPlayer );
+	// P15aq.1: the same function as single-player: a human is stripped, game_player_equip is touched, his loadout is given;
+	// a bot keeps the old spawn (a bomb-defuse bot survivor keeps what he carries: P15f)
+	tf_loadout_server::PlayerSpawn( pPlayer, Mode()->SkipSpawnLoadout( pPlayer ));
 	Mode()->PlayerSpawn( pPlayer );	// P15b
 	tf_bot_manager::OnBotSpawn( pPlayer );	// P15o-D: a bot's class primary (classic: every spawn; bomb defuse: a late joiner; a round restart leaves it to OnRoundStart)
 }

@@ -60,6 +60,8 @@ list(APPEND SVDLL_SOURCES
 	"tf_map_reset.cpp"
 	"tf_corpse_support.cpp"
 	"tf_eye_server.cpp"
+	"tf_loadout_server.cpp"
+	"tf_loadout_test.cpp"
 	"world.cpp"
 )
 
@@ -75,6 +77,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/playermove.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/stringlib.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_game_mode.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_teams.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_bomb_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_round_rules.cpp"
