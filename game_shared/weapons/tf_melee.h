@@ -17,7 +17,7 @@ constexpr float kInchesPerMeter = 39.37f;
 constexpr int kAutoSelectWeight = 4;		// O2 (assumption, human to confirm): the HL iWeight of every melee weapon: secondaries 5-7, the C4 3, grenades 2
 enum class SwitchLock : unsigned char { WholeAnimation = 0, SlashCycle };
 constexpr SwitchLock kSlashSwitchLock = SwitchLock::WholeAnimation;	// O1 (assumption, human to confirm): the slash queues a switch for its whole animation (1.2 s in the model)
-constexpr float kBotVsHumanMultiplier = 1.4f;	// P15as.4 (declared here, used there)
+constexpr float kBotVsHumanMultiplier = 1.4f;	// P15as.4: a bot's knife against a real player (human 2026-12-09)
 
 struct Def
 {
@@ -64,6 +64,7 @@ StepOut Step( const StepIn &in );
 
 float SlashCycle( const Def &d, SlashResult r );	// Miss -> slashMissCycle, Wall / Flesh -> slashHitCycle; an out-of-range result counts as a miss
 int SlashDamage( const Def &d );			// whole points, >= 1
+int BotBonusDamage( int damage, bool attackerIsBot, bool victimIsHumanPlayer );	// P15as.4: a bot against a real player -> round( damage * kBotVsHumanMultiplier ) (35 -> 49), never below the base; else damage
 
 // the stab (P15as.2), all in seconds / frames of stab_release unless said otherwise
 float FrameTime( int frame, float fps );					// frame / fps; fps <= 0 -> 0

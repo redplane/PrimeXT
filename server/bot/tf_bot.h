@@ -83,6 +83,7 @@ private:
 	void BrainDecide( CBasePlayer *pl, float now );
 	void RunTask( CBasePlayer *pl, float dt );
 	void FightStep( CBasePlayer *pl, float dt );
+	void MeleeFightStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt );		// P15as.4: the knife in hand: approach into reach, then slash (never stab)
 	void HuntStep( CBasePlayer *pl, float dt );
 	void CoverStep( CBasePlayer *pl, float dt );
 	void PickupStep( CBasePlayer *pl, float dt );
@@ -153,7 +154,7 @@ private:
 	int m_lastTask = -1;
 	int m_firedFor = -1;
 	int m_lastStyle = -1;
-	float m_holdLogAt = 0.0f, m_shotLogAt = 0.0f, m_huntDoneAt = 0.0f;
+	float m_holdLogAt = 0.0f, m_shotLogAt = 0.0f, m_huntDoneAt = 0.0f, m_meleeLogAt = 0.0f;
 	// phase C
 	int m_round = -1;
 	tf_bot::Role m_role = tf_bot::Role::None;

@@ -120,6 +120,36 @@ int BotReserveRefill( int reserve, int maxClip, int maxCarry, bool enabled, int 
 	return reserve > 0 ? reserve : BotSpawnReserve( reserve, maxClip, maxCarry, enabled, magazines );
 }
 
+MeleeFireOutput DecideMeleeFire( const MeleeFireInput &in )
+{
+	MeleeFireOutput o = { false, false };
+	if( !in.canAim || in.frozen || !( in.reachDist == in.reachDist ))
+		return o;
+	if( in.reachDist <= in.reach )
+		o.attack = in.inCone && !in.friendInLine;
+	else
+		o.approach = true;
+	return o;
+}
+
+bool WeaponUsable( int weaponClass, int clip, int maxClip, int reserve, bool carriesMelee )
+{
+	if( weaponClass == kClassMelee )
+		return true;
+	if( carriesMelee && maxClip > 0 && clip <= 0 && reserve <= 0 )
+		return false;
+	return true;
+}
+
+bool ShouldSwitchWeapon( int activeClass, float activeScore, int bestClass, float bestScore )
+{
+	if( bestClass == kClassMelee )
+		return false;		// a gun in hand never goes to the knife by rating (the knife is chosen only when no gun is usable)
+	if( activeClass == kClassMelee )
+		return bestClass >= 0;
+	return bestScore >= activeScore + 15.0f;
+}
+
 float RateWeapon( int weaponClass, float dist, Difficulty d, Personality p )
 {
 	// near < 300, mid < 1000, far
@@ -134,7 +164,7 @@ float RateWeapon( int weaponClass, float dist, Difficulty d, Personality p )
 		{ 0.0f, 0.0f, 0.0f },		// equipment
 		{ 0.0f, 0.0f, 0.0f },		// grenade (P15ac: bots do not throw grenades yet; the future bot grenade task changes this row)
 		{ 0.0f, 0.0f, 0.0f },		// tool (P15ae: the dev meter is never rated)
-		{ 0.0f, 0.0f, 0.0f },		// melee (P15as.3: a bot never prefers the knife over a gun; P15as.4 refines)
+		{ 0.0f, 0.0f, 0.0f },		// melee (P15as.3: a bot never prefers the knife over a gun; P15as.4 keeps 0: it is the weapon only when no gun is usable)
 	};
 	if( weaponClass < 0 || weaponClass > 9 || !( dist == dist ))
 		return 0.0f;

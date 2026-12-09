@@ -59,6 +59,12 @@ void FindHullIntersection( const Vector &vecSrc, TraceResult &tr, const Vector &
 
 constexpr float kHullSlop = 16.0f;	// u: how far past the reach the refined contact of a hull hit may lie (the hull's half width)
 
+// P15as.4: a bot's knife against a real (human) player does +40 %; the facts of the hit, never a flag set by the bot
+bool BotBonusApplies( CBasePlayer *pl, CBaseEntity *target )
+{
+	return FBitSet( pl->pev->flags, FL_FAKECLIENT ) && target && target->IsPlayer() && !FBitSet( target->pev->flags, FL_FAKECLIENT );
+}
+
 const char *PickOne( const char *const *list, int n )
 {
 	return list[RANDOM_LONG( 0, n - 1 )];
@@ -112,6 +118,7 @@ int ApplyMeleeDamage( CBasePlayer *pl, const tf_melee::Def &d, const Hit &h, int
 	TraceResult &tr = *h.tr;
 	const Vector dir = gpGlobals->v_forward;
 	int dealt = 0;
+	damage = tf_melee::BotBonusDamage( damage, FBitSet( pl->pev->flags, FL_FAKECLIENT ) != 0, BotBonusApplies( pl, target ));
 
 	if( h.kind == tf_melee::SlashResult::Flesh )
 	{
@@ -185,8 +192,9 @@ tf_melee::SlashResult Slash( CBasePlayer *pl, const tf_melee::Def &d, const char
 	}
 
 	const tf_melee::SlashResult result = touched ? h.kind : tf_melee::SlashResult::Miss;
-	ALERT( at_aiconsole, "TFMELEE slash p=%d w=%s result=%s target=%d class=%s dist=%.1f hull=%d dmg=%d hp=%.0f->%.0f cycle=%.3f\n", pl->entindex(), weaponCode,
-		tf_melee::SlashResultName( result ), targetIdx, cls, touched ? h.dist : 0.0f, h.hull ? 1 : 0, dealt, hpBefore, hpAfter, tf_melee::SlashCycle( d, result ));
+	const bool botBonus = touched && BotBonusApplies( pl, h.target );
+	ALERT( at_aiconsole, "TFMELEE slash p=%d w=%s result=%s target=%d class=%s dist=%.1f hull=%d dmg=%d hp=%.0f->%.0f cycle=%.3f bot-bonus=%d bot=%d attack2=0\n", pl->entindex(), weaponCode,
+		tf_melee::SlashResultName( result ), targetIdx, cls, touched ? h.dist : 0.0f, h.hull ? 1 : 0, dealt, hpBefore, hpAfter, tf_melee::SlashCycle( d, result ), botBonus ? 1 : 0, FBitSet( pl->pev->flags, FL_FAKECLIENT ) ? 1 : 0 );
 #ifdef TF_DEV_TESTS
 	Record &rec = g_records[g_recordTotal % kMaxRecords];
 	rec.player = pl->entindex();
@@ -208,8 +216,8 @@ namespace
 {
 void LogStab( CBasePlayer *pl, const char *weaponCode, tf_melee::SlashResult result, int targetIdx, float dist, float reach, float elapsed, float progress, int dealt, float hpBefore, float hpAfter )
 {
-	ALERT( at_aiconsole, "TFMELEE stab p=%d w=%s result=%s target=%d dist=%.1f reach=%.1f elapsed=%.3f progress=%.3f dmg=%d hp=%.0f->%.0f\n", pl->entindex(), weaponCode,
-		tf_melee::SlashResultName( result ), targetIdx, dist, reach, elapsed, progress, dealt, hpBefore, hpAfter );
+	ALERT( at_aiconsole, "TFMELEE stab p=%d w=%s result=%s target=%d dist=%.1f reach=%.1f elapsed=%.3f progress=%.3f dmg=%d hp=%.0f->%.0f bot=%d\n", pl->entindex(), weaponCode,
+		tf_melee::SlashResultName( result ), targetIdx, dist, reach, elapsed, progress, dealt, hpBefore, hpAfter, FBitSet( pl->pev->flags, FL_FAKECLIENT ) ? 1 : 0 );
 #ifdef TF_DEV_TESTS
 	StabRecord &rec = g_stabRecords[g_stabRecordTotal % kMaxRecords];
 	rec.player = pl->entindex();

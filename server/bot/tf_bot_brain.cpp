@@ -27,6 +27,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_perception.h"
 #include "nav/tf_nav_world.h"
 #include "weapons/tf_speed.h"
+#include "weapons/tf_melee.h"
+#include "npc/tf_npc_melee.h"
 #include <math.h>
 
 using namespace tf_bot;
@@ -229,14 +231,34 @@ void CTfBot::WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist
 	{
 		m_nextWeapon = now + 0.5f;
 		CBasePlayerItem *active = pl->m_pActiveItem;
-		CBasePlayerItem *best = nullptr;
+		CBasePlayerItem *best = nullptr, *melee = nullptr;
 		float bestScore = -1.0f, activeScore = -1.0f;
+		const int activeClass = ClassOf( active );
+		bool carriesMelee = false;
+		for( int s = 0; s < MAX_ITEM_TYPES; s++ )
+			for( CBasePlayerItem *it = pl->m_rgpPlayerItems[s]; it; it = it->m_pNext )
+				if( ClassOf( it ) == kClassMelee )
+				{
+					carriesMelee = true;
+					if( !melee && it->CanDeploy())
+						melee = it;
+				}
 		for( int s = 0; s < MAX_ITEM_TYPES; s++ )
 			for( CBasePlayerItem *it = pl->m_rgpPlayerItems[s]; it; it = it->m_pNext )
 			{
 				const int c = ClassOf( it );
 				if( c < 0 || c == kClassEquipment || c == kClassGrenade || c == kClassMelee || !it->CanDeploy())
 					continue;
+				{
+					// P15as.4: a gun with no rounds at all is not a weapon while the bot carries a knife
+					CBasePlayerWeapon *g = (CBasePlayerWeapon *)it->GetWeaponPtr();
+					const int maxClip = g ? g->iMaxClip() : 0;
+					const int clip = ( g && g->m_pWeaponContext ) ? g->m_pWeaponContext->m_iClip : 0;
+					const int ai = g ? g->PrimaryAmmoIndex() : -1;
+					const int reserve = ai >= 0 ? pl->m_rgAmmo[ai] : 0;
+					if( !tf_bot::WeaponUsable( c, clip, maxClip, reserve, carriesMelee ))
+						continue;
+				}
 				if( m_ammoAction == AmmoAction::Switch && it != active )
 				{
 					CBasePlayerWeapon *g = (CBasePlayerWeapon *)it->GetWeaponPtr();
@@ -249,10 +271,15 @@ void CTfBot::WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist
 				if( it == active ) activeScore = r;
 				if( r > bestScore ) { bestScore = r; best = it; }
 			}
-		if( best && best != active && bestScore >= activeScore + 15.0f && now - m_lastSwitch > 1.5f )
+		if( best && best != active && tf_bot::ShouldSwitchWeapon( activeClass, activeScore, ClassOf( best ), bestScore ) && now - m_lastSwitch > 1.5f )
 		{
 			m_lastSwitch = now;
 			pl->SelectItem( STRING( best->pev->classname ));
+		}
+		else if( !best && melee && melee != active && now - m_lastSwitch > 1.5f )
+		{
+			m_lastSwitch = now;		// P15as.4: no usable gun left: the knife is the weapon
+			pl->SelectItem( STRING( melee->pev->classname ));
 		}
 	}
 	if( !enemyKnown && now >= m_nextReload )
@@ -326,6 +353,11 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	CBasePlayerItem *act = pl->m_pActiveItem;
 	const int wclass = ClassOf( act );
 	CBasePlayerWeapon *w = act ? (CBasePlayerWeapon *)act->GetWeaponPtr() : nullptr;
+	if( wclass == kClassMelee )
+	{
+		MeleeFightStep( pl, *te, dt );		// P15as.4: the knife (replaces the P15as.3 guard that kept a melee weapon out of the gun path)
+		return;
+	}
 	FireInput in = {};
 	in.canAim = m_mem.CanAimAt( m_targetEnt, now, row.reaction ) && w && wclass != kClassEquipment && wclass != kClassGrenade && wclass != kClassMelee && wclass >= 0;
 	in.inCone = inCone;
@@ -385,6 +417,67 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		return;
 	}
 	Send( pl, 0.0f, 0.0f, 0.0f, buttons, dt );
+}
+
+// P15as.4: the knife in hand. Out of reach the bot goes to the target (straight at it inside kMeleeChaseDirect with a clear line, else along the waypoints); in reach it faces the target
+// and holds the primary attack, so the weapon's own rhythm applies. There is no secondary attack here: a bot never stabs (human 2026-12-09).
+void CTfBot::MeleeFightStep( CBasePlayer *pl, const Entry &te, float dt )
+{
+	const float now = gpGlobals->time;
+	const DifficultyRow &row = RowFor( m_difficulty );
+	const Vector point( te.pos.x, te.pos.y, te.pos.z );
+	const Vector eye = pl->EyePosition();
+	Look( pl, point, dt, 1.0f );
+	Vector axis = point - eye;
+	const float dist = axis.Length();
+	if( dist > 1.0f )
+		axis = axis * ( 1.0f / dist );
+	const float yr = m_viewYaw / kRad2Deg, pr = m_viewPitch / kRad2Deg;
+	const Vector view( cosf( pr ) * cosf( yr ), cosf( pr ) * sinf( yr ), -sinf( pr ));
+	const float maxAng = fmaxf( 4.0f, atanf( 20.0f / fmaxf( dist, 50.0f )) * kRad2Deg * 1.5f );
+	const bool inCone = acosf( bound( -1.0f, DotProduct( view, axis ), 1.0f )) * kRad2Deg <= maxAng;
+
+	// the reach is measured to the target's box (its entity while it exists, else a player-sized box round the last known point)
+	Vector bmin = point + Vector( -16, -16, -36 ), bmax = point + Vector( 16, 16, 36 );
+	edict_t *tgt = ( m_targetEnt > 0 && m_targetEnt <= gpGlobals->maxEntities ) ? INDEXENT( m_targetEnt ) : nullptr;
+	if( tgt && !FNullEnt( tgt ) && tgt->v.takedamage != DAMAGE_NO && tgt->v.deadflag == DEAD_NO )
+	{
+		bmin = tgt->v.absmin;
+		bmax = tgt->v.absmax;
+	}
+	CBasePlayerItem *act = pl->m_pActiveItem;
+	const tf_melee::Def *def = act ? tf_melee::DefFor( act->iWeaponID()) : nullptr;
+	const float reach = def ? def->slashReach : 48.0f;
+	MeleeFireInput in = {};
+	in.canAim = m_mem.CanAimAt( m_targetEnt, now, row.reaction );
+	in.inCone = inCone;
+	in.friendInLine = in.canAim && tf_bot_perception::FriendInLine( pl, view, dist );
+	in.frozen = tf_mode::RoundFrozen();
+	in.reachDist = tf_npc_melee::ReachDistance( tf_nav::MakeVec3( eye.x, eye.y, eye.z ), tf_nav::MakeVec3( bmin.x, bmin.y, bmin.z ), tf_nav::MakeVec3( bmax.x, bmax.y, bmax.z ));
+	in.reach = reach;
+	const MeleeFireOutput out = DecideMeleeFire( in );
+	m_triggerDown = out.attack;
+	if( now >= m_meleeLogAt )
+	{
+		m_meleeLogAt = now + 0.5f;
+		ALERT( at_console, "TFBOT melee slot=%d target=%d reach=%.0f action=%s\n", m_index, m_targetEnt, in.reachDist, out.attack ? "attack" : ( out.approach ? "approach" : "hold" ));
+	}
+	if( out.approach && !m_stand )
+	{
+		bool clear = false;
+		if( dist < kMeleeChaseDirect )
+		{
+			TraceResult tr;
+			UTIL_TraceLine( eye, point, dont_ignore_monsters, pl->edict(), &tr );
+			clear = tr.flFraction >= 1.0f || ( tgt && tr.pHit == tgt );
+		}
+		WalkTo( pl, point, dt, clear );
+		return;
+	}
+	float fwd = 0.0f;
+	if( out.attack && in.reachDist > reach * 0.8f && !m_stand )
+		fwd = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;		// a small push keeps the target from backing out of reach
+	Send( pl, fwd, 0.0f, 0.0f, ButtonsFor( 0, true, out.attack, false, false, false ), dt );
 }
 
 void CTfBot::HuntStep( CBasePlayer *pl, float dt )

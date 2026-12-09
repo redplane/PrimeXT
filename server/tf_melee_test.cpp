@@ -23,6 +23,13 @@ P15as.2, the stab (the input is REAL: +attack2 / -attack2 in the cfg, so the cli
   stabrep <ak47|knife> [hit]   the weapon in hand, no switch pending, the knife in Idle, the target untouched (unless hit)
   stabg                        G with the knife in hand in any stage: nothing dropped
   stabedge <strip|stripgive|kill>   the player is stripped / stripped and given a new knife / killed: no damage after it, a new knife starts in Idle
+P15as.4, bots slash (multiplayer only; in single-player each stage prints "skip: bots are multiplayer only"):
+  botknife                     (client = a bot) strip the bot to the knife and put it in hand
+  dslash <victim#|npc> [dist]  one forced slash by the client through the real server code on a client placed dist u (30) ahead, or on a new idle NPC: 49 when the attacker is a bot and the victim a human
+                               player, else 35 (armour 0)
+  botduel <b#>                 the client (a bot) is placed 3 m from client b, facing it; the records start; the brains fight
+  botreport <b#> <damage>      the client's slashes since botduel: hits on b, the damage per hit, the gaps against the cycle, and no stab at all
+  botidle / botidlereport      a knife-holding bot with no enemy around: no slash is made
   tgtmove <dist> [offset]      move the target (an NPC or the other client) so that its near surface is dist u in front of the eye (a target that steps into the blade)
 
 This program is free software: you can redistribute it and/or modify
@@ -743,6 +750,166 @@ void StageTargetMove( CBasePlayer *pl, float dist, float offset )
 	Line( "tgtmove", true, why );
 }
 
+// P15as.4: bots slash (multiplayer only, bots exist only there). The bot's own brain does the fighting in botduel; dslash is one forced slash through the real server code.
+int g_botStart = 0;
+bool IsBotClient( CBasePlayer *p ) { return p && FBitSet( p->pev->flags, FL_FAKECLIENT ); }
+
+void PlaceFacing( CBasePlayer *at, CBasePlayer *from, float dist )
+{
+	// at: the client to place, dist u (surface to surface) in front of from, both on the same floor level, facing each other
+	float yaw = from->pev->v_angle.y;
+	for( int k = 0; k < 4; k++ )		// the first of the current yaw, +90, +180, +270 with room for the other client
+	{
+		UTIL_MakeVectors( Vector( 0, from->pev->v_angle.y + 90.0f * k, 0 ));
+		TraceResult tr;
+		UTIL_TraceHull( from->pev->origin, from->pev->origin + gpGlobals->v_forward * ( dist + 64.0f ), ignore_monsters, human_hull, from->edict(), &tr );
+		if( tr.flFraction >= 1.0f )
+		{
+			yaw = from->pev->v_angle.y + 90.0f * k;
+			break;
+		}
+	}
+	UTIL_MakeVectors( Vector( 0, yaw, 0 ));
+	UTIL_SetOrigin( at, from->pev->origin + gpGlobals->v_forward * ( dist + 32.0f ));
+	at->pev->velocity = g_vecZero;
+	at->pev->angles = Vector( 0, yaw + 180.0f, 0 );
+	at->pev->v_angle = at->pev->angles;
+	at->pev->fixangle = 1;
+	from->pev->v_angle.x = 0.0f;
+	from->pev->angles = from->pev->v_angle;
+	from->pev->fixangle = 1;
+}
+
+void StageBot( CBasePlayer *pl, const char *stage, const char *a3 )
+{
+	char why[400];
+	if( !g_pGameRules->IsMultiplayer())
+	{
+		Line( stage, true, "skip: bots are multiplayer only" );
+		return;
+	}
+	if( !strcmp( stage, "botknife" ))
+	{
+		StageSetup( pl, "" );
+		Line( "botknife", IsBotClient( pl ) && ActiveIs( pl, "weapon_knife" ), IsBotClient( pl ) ? "the bot carries only the knife, in hand" : "that client is not a bot" );
+	}
+	else if( !strcmp( stage, "dslash" ))
+	{
+		// dslash <attacker#> <victim#|npc> [dist]: the victim (a client, or a new idle NPC) is placed dist u (default 30) in front of the attacker, who slashes once; the damage must be
+		// 49 for a bot on a human player and 35 for every other pair, armour 0 (the rule of the human 2026-12-09)
+		const float dist = CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 30.0f;
+		CBasePlayer *victim = nullptr;
+		if( !strcmp( a3, "npc" ))
+		{
+			StageTarget( pl, "npc", dist, 0.0f, 32 );
+			CBaseEntity *n = g_target;
+			if( !n )
+				return;
+			// the NPC is not a client: slash it as is
+			const float before = n->pev->health;
+			const bool human = false;
+			const tf_melee::SlashResult r = tf_player_melee::Slash( pl, *tf_melee::DefFor( WEAPON_KNIFE ), "knife" );
+			const int dealt = (int)( before - n->pev->health + 0.5f );
+			sprintf_s( why, sizeof( why ), "attacker #%d (%s) on an NPC: result=%s dealt=%d want 35 (human victim %d)", pl->entindex(), IsBotClient( pl ) ? "bot" : "human", tf_melee::SlashResultName( r ), dealt, human ? 1 : 0 );
+			Line( "dslash", r == tf_melee::SlashResult::Flesh && dealt == 35, why );
+			UTIL_Remove( g_target );		// the idle NPC would draw the bots' fire in the next stage
+			g_target = nullptr;
+			return;
+		}
+		victim = ClientArg( 3 );
+		if( !victim )
+			return;
+		g_target = victim;
+		tf_player_melee::ResetRecords();
+		PlaceFacing( victim, pl, dist );
+		victim->pev->health = 400;
+		victim->pev->armorvalue = 0;
+		const int want = ( IsBotClient( pl ) && !IsBotClient( victim )) ? 49 : 35;
+		const float before = victim->pev->health;
+		const tf_melee::SlashResult r = tf_player_melee::Slash( pl, *tf_melee::DefFor( WEAPON_KNIFE ), "knife" );
+		const int dealt = (int)( before - victim->pev->health + 0.5f );
+		sprintf_s( why, sizeof( why ), "attacker #%d (%s) on #%d (%s): result=%s dealt=%d want %d", pl->entindex(), IsBotClient( pl ) ? "bot" : "human", victim->entindex(), IsBotClient( victim ) ? "bot" : "human",
+			tf_melee::SlashResultName( r ), dealt, want );
+		Line( "dslash", r == tf_melee::SlashResult::Flesh && dealt == want, why );
+	}
+	else if( !strcmp( stage, "botduel" ))
+	{
+		// botduel <a#> <b#>: a is placed 3 m from b, both facing, both at 400 health with no armour; the records start now (the bots' own brains do the rest)
+		CBasePlayer *b = ClientArg( 3 );
+		if( !b )
+			return;
+		tf_player_melee::ResetRecords();
+		tf_player_melee::ResetStabRecords();
+		g_botStart = tf_player_melee::RecordTotal();
+		PlaceFacing( pl, b, 118.0f );
+		pl->pev->health = b->pev->health = 400;
+		pl->pev->armorvalue = b->pev->armorvalue = 0;
+		sprintf_s( why, sizeof( why ), "#%d (%s) placed 118 u from #%d (%s)", pl->entindex(), IsBotClient( pl ) ? "bot" : "human", b->entindex(), IsBotClient( b ) ? "bot" : "human" );
+		Line( "botduel", true, why );
+	}
+	else if( !strcmp( stage, "botreport" ))
+	{
+		// botreport <a#> <b#> <damage>: a's slashes since botduel: at least 2 on b, every flesh hit on b did <damage> (armour 0), the gaps follow the cycle, and a never stabbed
+		CBasePlayer *b = ClientArg( 3 );
+		if( !b )
+			return;
+		const int want = CMD_ARGC() > 4 ? atoi( CMD_ARGV( 4 )) : 35;
+		const int total = tf_player_melee::RecordTotal();
+		int n = 0, hits = 0, wrong = 0, badGap = 0, misses = 0;
+		float lastTime = -1.0f, lastCycle = 0.0f;
+		for( int i = g_botStart; i < total; i++ )
+		{
+			const tf_player_melee::Record *r = tf_player_melee::RecordAt( i );
+			if( !r || r->player != pl->entindex())
+				continue;
+			n++;
+			if( lastTime >= 0.0f && r->time - lastTime < lastCycle - 0.001f )
+				badGap++;
+			lastTime = r->time;
+			lastCycle = r->cycle;
+			if( r->result == tf_melee::SlashResult::Flesh && r->target == b->entindex())
+			{
+				hits++;
+				if( r->hpBefore > want + 1 && r->dealt != want )
+					wrong++;
+			}
+			else
+				misses++;
+		}
+		int stabs = 0;
+		for( int i = 0; i < tf_player_melee::StabRecordTotal(); i++ )
+		{
+			const tf_player_melee::StabRecord *s = tf_player_melee::StabRecordAt( i );
+			if( s && s->player == pl->entindex())
+				stabs++;
+		}
+		sprintf_s( why, sizeof( why ), "#%d (%s) slashed %d times (%d hits on #%d, %d other), wrong damage %d (want %d each), gaps under the cycle %d, stabs %d, health of #%d %.0f", pl->entindex(),
+			IsBotClient( pl ) ? "bot" : "human", n, hits, b->entindex(), misses, wrong, want, badGap, stabs, b->entindex(), b->pev->health );
+		Line( "botreport", hits >= 2 && wrong == 0 && badGap == 0 && stabs == 0, why );
+	}
+	else if( !strcmp( stage, "botidle" ))
+	{
+		tf_player_melee::ResetRecords();
+		tf_player_melee::ResetStabRecords();
+		g_botStart = tf_player_melee::RecordTotal();
+		Line( "botidle", true, "records reset: the bot holds the knife with no enemy around" );
+	}
+	else if( !strcmp( stage, "botidlereport" ))
+	{
+		int n = 0;
+		for( int i = g_botStart; i < tf_player_melee::RecordTotal(); i++ )
+		{
+			const tf_player_melee::Record *r = tf_player_melee::RecordAt( i );
+			if( r && r->player == pl->entindex())
+				n++;
+		}
+		sprintf_s( why, sizeof( why ), "#%d slashed %d times with no enemy around (want 0), stabs %d", pl->entindex(), n, tf_player_melee::StabRecordTotal());
+		Line( "botidlereport", n == 0 && tf_player_melee::StabRecordTotal() == 0, why );
+	}
+	else
+		Line( stage, false, "unknown bot stage" );
+}
+
 void Cmd_TestMelee_f( void )
 {
 	if( CMD_ARGC() < 3 )
@@ -762,6 +929,8 @@ void Cmd_TestMelee_f( void )
 		StageTarget( pl, a3, CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 40.0f, CMD_ARGC() > 5 ? (float)atof( CMD_ARGV( 5 )) : 0.0f, CMD_ARGC() > 6 ? atoi( CMD_ARGV( 6 )) : 0 );
 	else if( !strncmp( stage, "stab", 4 ))
 		StageStab( pl, stage, a3 );
+	else if( !strncmp( stage, "bot", 3 ) || !strcmp( stage, "dslash" ))
+		StageBot( pl, stage, a3 );
 	else if( !strcmp( stage, "tgtmove" ))
 		StageTargetMove( pl, CMD_ARGC() > 3 ? (float)atof( a3 ) : 40.0f, CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 0.0f );
 	else if( !strcmp( stage, "slash" ))

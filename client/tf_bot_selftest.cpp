@@ -625,6 +625,52 @@ SiteBox SB( float x, float y, float z, float half = 128.0f )
 	return b;
 }
 
+void TestBotMelee( void )
+{
+	// P15as.4: the knife fight decision. There is no attack2 member: a bot never stabs (human 2026-12-09).
+	static_assert( sizeof( MeleeFireOutput ) == 2 * sizeof( bool ), "MeleeFireOutput holds attack and approach only: no secondary attack" );
+	MeleeFireInput in = {};
+	in.canAim = true; in.inCone = true; in.friendInLine = false; in.frozen = false; in.reach = 48.0f; in.reachDist = 40.0f;
+	MeleeFireOutput o = DecideMeleeFire( in );
+	Check( o.attack && !o.approach, "melee: in reach, aimed, in the cone -> attack" );
+	in.reachDist = 48.0f;
+	o = DecideMeleeFire( in );
+	Check( o.attack && !o.approach, "melee: exactly at the reach -> attack" );
+	in.reachDist = 48.5f;
+	o = DecideMeleeFire( in );
+	Check( !o.attack && o.approach, "melee: just out of reach -> approach" );
+	in.reachDist = 40.0f; in.inCone = false;
+	o = DecideMeleeFire( in );
+	Check( !o.attack && !o.approach, "melee: in reach but out of the cone -> neither (the bot turns first)" );
+	in.inCone = true; in.friendInLine = true;
+	o = DecideMeleeFire( in );
+	Check( !o.attack && !o.approach, "melee: a friend in line -> no attack" );
+	in.friendInLine = false; in.frozen = true;
+	o = DecideMeleeFire( in );
+	Check( !o.attack && !o.approach, "melee: a frozen round -> neither" );
+	in.reachDist = 400.0f;
+	o = DecideMeleeFire( in );
+	Check( !o.attack && !o.approach, "melee: frozen and far -> neither (no walking during the freeze)" );
+	in.frozen = false; in.canAim = false;
+	o = DecideMeleeFire( in );
+	Check( !o.attack && !o.approach, "melee: cannot aim yet (reaction time) -> neither" );
+	in.canAim = true; in.reachDist = NAN;
+	o = DecideMeleeFire( in );
+	Check( !o.attack && !o.approach, "melee: a NaN reach distance -> neither" );
+	Check( kMeleeChaseDirect == 300.0f, "melee: the direct chase distance is 300 u" );
+
+	// WeaponUsable: a gun with no rounds at all is not a weapon while a knife is carried
+	Check( !WeaponUsable( kClassRifle, 0, 30, 0, true ), "usable: an empty gun (0 / 0) with a melee weapon carried -> false" );
+	Check( WeaponUsable( kClassRifle, 0, 30, 0, false ), "usable: an empty gun without a melee weapon -> true (the existing behaviour)" );
+	Check( WeaponUsable( kClassRifle, 0, 30, 60, true ) && WeaponUsable( kClassRifle, 5, 30, 0, true ), "usable: a gun with rounds in the clip or the reserve -> true" );
+	Check( WeaponUsable( kClassMelee, 0, 0, 0, true ) && WeaponUsable( kClassPistol, 0, 0, 0, true ), "usable: a melee weapon, and a weapon with no magazine -> true" );
+
+	// ShouldSwitchWeapon
+	Check( ShouldSwitchWeapon( kClassRifle, 50.0f, kClassSniper, 65.0f ) && !ShouldSwitchWeapon( kClassRifle, 50.0f, kClassSniper, 64.0f ), "switch: gun to gun keeps the +15 rule" );
+	Check( ShouldSwitchWeapon( kClassMelee, -1.0f, kClassPistol, 5.0f ) && ShouldSwitchWeapon( kClassMelee, 0.0f, kClassPistol, 0.0f ), "switch: the knife in hand gives way to any usable gun, rated 5 or 0" );
+	Check( !ShouldSwitchWeapon( kClassRifle, 10.0f, kClassMelee, 100.0f ) && !ShouldSwitchWeapon( kClassMelee, 0.0f, kClassMelee, 0.0f ) && !ShouldSwitchWeapon( kClassMelee, 0.0f, -1, 0.0f ), "switch: a gun in hand never goes to the knife by rating; no best -> stay" );
+}
+
 void TestBotSites( void )
 {
 	SiteBox sites[2] = { SB( 0, 0, 0 ), SB( 2000, 0, 0 ) };
@@ -1186,6 +1232,7 @@ void BotSelfTest_f( void )
 	TestBotNearestK();	// P15y
 	TestBotTasks();
 	TestBotCombat();
+	TestBotMelee();
 	TestBotSites();
 	TestBotGoalsMission();
 	TestBotMissionRebel();
