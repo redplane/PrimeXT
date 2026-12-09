@@ -11,6 +11,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "BaseMenu.h"
 #include "Utils.h"
 #include "keydefs.h"
+#include "FontManager.h"
+#include "FontRenderer.h"
 #include "tf_loadout_menu.h"
 #include <stdio.h>
 #include <string.h>
@@ -143,9 +145,11 @@ void CTFLoadoutMenu::_Init()
 		Mk( m_rowBg[s], "", x, y, w, h, locked ? Locked() : Cell(), locked ? Locked() : Cell(), true );
 		Mk( m_rowKind[s], s == (int)Slot::Explosive ? "Explosive" : SlotLabel( (Slot)s ), x + 8, y + 4, w - 16, 20, 0, 0, true );
 		m_rowKind[s].eTextAlignment = QM_LEFT;
-		m_rowKind[s].colorBase = Amber();
+		m_rowKind[s].colorBase = RowTitle();
+		m_rowKind[s].charSize = kRowCharHeight;
 		Mk( m_rowName[s], m_rowText[s], x + 8, y + 26, s < 3 ? w - 110 : w - 16, 24, 0, 0, true );
 		m_rowName[s].eTextAlignment = QM_LEFT;
+		m_rowName[s].charSize = kRowCharHeight;
 		if( s < 3 )
 			Mk( m_rowRemove[s], "Remove", x + w - kRemoveW - 8, y + h - kRemoveH - 8, kRemoveW, kRemoveH, Button(), ButtonFocus() );
 		else
@@ -204,6 +208,19 @@ void CTFLoadoutMenu::_VidInit()
 	for( int i = 0; i < ItemCount(); i++ )
 		GetItemByIndex( i )->pos.x += shift - m_shift;
 	m_shift = shift;
+	// the slot titles and weapon names use their own, about 15 % smaller font (the menu has only the three fixed sizes); the menu deletes every font when the
+	// window scale changes, so the handle is checked and the font is built again when it is gone or built for another scale
+	const int tall = (int)( st::kRowCharHeight * uiStatic.scaleY );
+	if( !g_FontMgr->GetIFontFromHandle( m_rowFont ) || m_rowFontTall != tall )
+	{
+		m_rowFont = CFontBuilder( "Trebuchet MS", tall, 500 ).Create();
+		m_rowFontTall = tall;
+	}
+	for( int s = 0; s < kSlotCount; s++ )
+	{
+		m_rowKind[s].font = m_rowFont;
+		m_rowName[s].font = m_rowFont;
+	}
 	Refresh();
 }
 
