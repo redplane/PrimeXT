@@ -44,6 +44,7 @@
 #include "cycler_weapon.h"
 #include <algorithm>
 #include "weapons/tf_loadout.h"
+#include "tf_loadout_server.h"
 #include "weapons/tf_back_weapon.h"
 #include "weapons/tf_weapon_pose.h"
 #include "weapons/tf_player_anim.h"
@@ -3757,8 +3758,13 @@ void TF_GiveDefaultLoadout( CBasePlayer *pPlayer )
 	int count = 0;
 	const tf_loadout::LoadoutItem *items = tf_loadout::DefaultLoadout( count );
 
+	// P15as.5: a melee-only map (fy_ / aim_) gives a bot only the knife (no HK USP)
+	const tf_map_loadout::MapRule mapRule = tf_loadout_server::CurrentMapRule();
 	for( int i = 0; i < count; i++ )
 	{
+		const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindByClassname( items[i].classname );
+		if( !tf_map_loadout::BotItemGiven( mapRule, we && we->weaponClass == tf_weapon_registry::WeaponClass::Melee ))
+			continue;
 		if( !pPlayer->HasNamedPlayerItem( items[i].classname ))
 			pPlayer->GiveNamedItem( items[i].classname );
 

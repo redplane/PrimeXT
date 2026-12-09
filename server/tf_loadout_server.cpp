@@ -39,7 +39,9 @@ int g_recvLines = 0;
 int g_equipLines = 0;
 #ifdef TF_DEV_TESTS
 bool g_testForbidMode = false;
+cvar_t tf_dev_melee_only = { "tf_dev_melee_only", "-1", FCVAR_SERVER };	// P15as.5, test build only: -1 auto from the map name, 0 full loadout, 1 melee only
 #endif
+char g_ruleLoggedMap[64] = "";
 
 bool IsKnownWeapon( const char *classname )
 {
@@ -202,6 +204,33 @@ void TopUpAmmo( CBasePlayer *pl, const char *classname )
 }
 }
 
+tf_map_loadout::MapRule CurrentMapRule( void )
+{
+	const char *map = STRING( gpGlobals->mapname );
+	tf_map_loadout::MapRule rule = tf_map_loadout::RuleForMap( map );
+	const char *source = "name";
+#ifdef TF_DEV_TESTS
+	const int dev = (int)tf_dev_melee_only.value;
+	if( dev == 0 || dev == 1 )
+	{
+		rule = tf_map_loadout::Override( rule, dev );
+		source = "dev";
+	}
+#endif
+	char key[64];
+	snprintf( key, sizeof( key ), "%s:%s", map ? map : "", source );
+	if( strcmp( g_ruleLoggedMap, key ))
+	{
+		snprintf( g_ruleLoggedMap, sizeof( g_ruleLoggedMap ), "%s", key );
+		ALERT( at_console, "TFLOADOUT map-rule map=%s rule=%s source=%s\n", map ? map : "", tf_map_loadout::RuleName( rule ), source );
+	}
+	return rule;
+}
+
+#ifdef TF_DEV_TESTS
+void RegisterDevCvar( void ) { CVAR_REGISTER( &tf_dev_melee_only ); }
+#endif
+
 void SetSpawnReason( const char *why, int round )
 {
 	snprintf( g_reason, sizeof( g_reason ), "%s", why ? why : "spawn" );
@@ -346,6 +375,8 @@ void Equip( CBasePlayer *pl, const char *why )
 		ALERT( at_console, "TFLOADOUT melee-default player=%d why=%s\n", pl->entindex(),
 			st.parsed.malformed != Malformed::None ? "malformed" : rejected ? "rejected" : "empty" );
 	}
+	const tf_map_loadout::MapRule mapRule = CurrentMapRule();
+	tf_map_loadout::Apply( mapRule, eff );		// P15as.5: fy_ / aim_ maps give only the melee weapon (the strip already cleared every ammo count)
 	Give( pl, eff, why );
 
 	// select (P15as.3): the given item with the highest auto-switch weight (primary, secondary, knife, grenades), ties in slot order, else the kept C4
@@ -377,9 +408,9 @@ void Equip( CBasePlayer *pl, const char *why )
 	snprintf( st.equipped, sizeof( st.equipped ), "%s", st.raw );
 	st.hasEquipped = true;
 	g_equipLines++;
-	ALERT( at_console, "TFLOADOUT equip player=%d why=%s%s stripped=%d kept-c4=%d map-equip=%d given=%s active=%s mode=%s sp=%d\n", pl->entindex(), why, round, stripped,
+	ALERT( at_console, "TFLOADOUT equip player=%d why=%s%s stripped=%d kept-c4=%d map-equip=%d given=%s active=%s mode=%s sp=%d map-rule=%s\n", pl->entindex(), why, round, stripped,
 		hadBomb ? 1 : 0, mapEquip, given[0] ? given : "none", pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none",
-		tf_game_mode::Name( g_pGameRules->Mode()->Kind()), g_pGameRules->IsMultiplayer() ? 0 : 1 );
+		tf_game_mode::Name( g_pGameRules->Mode()->Kind()), g_pGameRules->IsMultiplayer() ? 0 : 1, tf_map_loadout::RuleName( mapRule ));
 	PrintNotices( pl );
 }
 

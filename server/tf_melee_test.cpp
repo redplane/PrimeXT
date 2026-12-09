@@ -832,6 +832,27 @@ void StageBot( CBasePlayer *pl, const char *stage, const char *a3 )
 			tf_melee::SlashResultName( r ), dealt, want );
 		Line( "dslash", r == tf_melee::SlashResult::Flesh && dealt == want, why );
 	}
+	else if( !strcmp( stage, "dslasharmour" ))
+	{
+		// dslasharmour <attacker#> <victim#> [armour]: P15as.5 check: the victim has 100 health and the given armour (default 100); one slash must do LESS than the 49 / 35 the rule sets
+		// when armour soaks it (armour 0 gives the full damage, the same rule as dslash); the armour value drops by the share it absorbed
+		CBasePlayer *victim = ClientArg( 3 );
+		if( !victim )
+			return;
+		const float armour = CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 100.0f;
+		tf_player_melee::ResetRecords();
+		PlaceFacing( victim, pl, 30.0f );
+		victim->pev->health = 100;
+		victim->pev->armorvalue = armour;
+		const int rule = ( IsBotClient( pl ) && !IsBotClient( victim )) ? 49 : 35;
+		const float hp0 = victim->pev->health, ar0 = victim->pev->armorvalue;
+		const tf_melee::SlashResult r = tf_player_melee::Slash( pl, *tf_melee::DefFor( WEAPON_KNIFE ), "knife" );
+		const float hpLost = hp0 - victim->pev->health, arLost = ar0 - victim->pev->armorvalue;
+		sprintf_s( why, sizeof( why ), "attacker #%d (%s) on #%d (%s) with armour %.0f: rule %d, health lost %.1f, armour lost %.1f (health 100 -> %.1f, armour %.1f -> %.1f)", pl->entindex(), IsBotClient( pl ) ? "bot" : "human",
+			victim->entindex(), IsBotClient( victim ) ? "bot" : "human", armour, rule, hpLost, arLost, victim->pev->health, ar0, victim->pev->armorvalue );
+		const bool ok = r == tf_melee::SlashResult::Flesh && ( armour <= 0.0f ? (int)( hpLost + 0.5f ) == rule : ( hpLost < (float)rule - 1.0f && arLost > 0.0f ));
+		Line( "dslasharmour", ok, why );
+	}
 	else if( !strcmp( stage, "botduel" ))
 	{
 		// botduel <a#> <b#>: a is placed 3 m from b, both facing, both at 400 health with no armour; the records start now (the bots' own brains do the rest)
@@ -929,7 +950,7 @@ void Cmd_TestMelee_f( void )
 		StageTarget( pl, a3, CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 40.0f, CMD_ARGC() > 5 ? (float)atof( CMD_ARGV( 5 )) : 0.0f, CMD_ARGC() > 6 ? atoi( CMD_ARGV( 6 )) : 0 );
 	else if( !strncmp( stage, "stab", 4 ))
 		StageStab( pl, stage, a3 );
-	else if( !strncmp( stage, "bot", 3 ) || !strcmp( stage, "dslash" ))
+	else if( !strncmp( stage, "bot", 3 ) || !strcmp( stage, "dslash" ) || !strcmp( stage, "dslasharmour" ))
 		StageBot( pl, stage, a3 );
 	else if( !strcmp( stage, "tgtmove" ))
 		StageTargetMove( pl, CMD_ARGC() > 3 ? (float)atof( a3 ) : 40.0f, CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 0.0f );

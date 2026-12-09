@@ -253,7 +253,7 @@ void Cmd_f( void )
 	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_loadout <client#> <full|partial|empty|strip|shared|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot>\n" );
+		ALERT( at_console, "usage: tf_test_loadout <client#> <full|partial|empty|strip|shared|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map>\n" );
 		return;
 	}
 	CBasePlayer *pl = Client( 1 );
@@ -1015,6 +1015,137 @@ void Cmd_f( void )
 			r.Check( !ActiveIs( bot, "weapon_knife" ), "a bot has the knife in hand at spawn (it never uses it before P15as.4)" );
 		}
 	}
+	// ---- P15as.5: fy_ / aim_ maps give only the melee weapon (SP and MP; the bomb-defuse round and the bot run on the map the host loaded) ----
+	else if( !strcmp( stage, "melee-map-full" ))
+	{
+		// a full loadout (ak47, glock17, knife, m61, flashbang) is reduced to the knife, in hand, no ammo
+		r.Check( tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly, UTIL_VarArgs( "the rule of map %s is not melee-only", STRING( gpGlobals->mapname )));
+		Fresh( pl, "1,ak47,glock17,knife,m61,flashbang" );
+		r.Check( ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), UTIL_VarArgs( "carries %d items + %d knives, active=%s (want the knife only, in hand)", ItemCount( pl ), KnifeCount( pl ), pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none" ));
+		int ammoLeft = 0;
+		for( int i = 0; i < MAX_AMMO_SLOTS; i++ )
+			ammoLeft += pl->m_rgAmmo[i];
+		r.Check( ammoLeft == 0, UTIL_VarArgs( "%d rounds of ammo are given", ammoLeft ));
+		r.Check( !Has( pl, "weapon_hkusp" ) && !Has( pl, "weapon_ak47" ), "a gun was given" );
+	}
+	else if( !strcmp( stage, "melee-map-respawn" ))
+	{
+		// picked-up weapons are stripped (never dropped) by the respawn, then only the knife
+		Fresh( pl, "1,ak47,glock17,knife,m61,flashbang" );
+		pl->GiveNamedItem( "weapon_awp" );
+		pl->GiveNamedItem( "weapon_m61" );
+		const int boxes = CountEntities( "weaponbox" );
+		r.Check( Has( pl, "weapon_awp" ) && Has( pl, "weapon_m61" ), "setup: the picked-up AWP and M61 are not carried" );
+		Respawn( pl );
+		r.Check( ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), UTIL_VarArgs( "carries %d items + %d knives after the respawn (want the knife only)", ItemCount( pl ), KnifeCount( pl )));
+		r.Check( CountEntities( "weaponbox" ) == boxes, "the respawn dropped something" );
+	}
+	else if( !strcmp( stage, "melee-map-pickup" ))
+	{
+		// after the spawn a weapon on the floor (the AK-47) and, after a fresh spawn, an armoury item (CS item 4, the AK-47) can be picked up
+		Fresh( pl, "1,ak47,glock17,knife,m61,flashbang" );
+		r.Check( ItemCount( pl ) == 0, "setup: the spawn gave a weapon" );
+		pl->GiveNamedItem( "weapon_ak47" );
+		r.Check( Has( pl, "weapon_ak47" ), "a weapon on the floor could not be picked up" );
+		pl->RemoveAllItems( FALSE );
+		Respawn( pl );
+		CBaseEntity *ar = CreateEntityByName( "armoury_entity" );
+		edict_t *ed = ar ? ar->edict() : nullptr;
+		if( FNullEnt( ed ))
+			r.Fail( "no armoury_entity" );
+		else
+		{
+			char cn[] = "armoury_entity", k[] = "item", v[] = "4";
+			KeyValueData kv = { cn, k, v, 0 };
+			DispatchKeyValue( ed, &kv );
+			ar->SetAbsOrigin( pl->GetAbsOrigin());
+			DispatchSpawn( ed );
+			CBaseEntity::Instance( ed )->Touch( pl );
+			r.Check( Has( pl, "weapon_ak47" ), "an armoury item (the AK-47, CS item 4) could not be picked up" );
+			UTIL_Remove( CBaseEntity::Instance( ed ));
+		}
+		r.Check( KnifeCount( pl ) == 1, "the knife was lost" );
+	}
+	else if( !strcmp( stage, "melee-map-change" ))
+	{
+		// the B change gives only the new loadout's melee weapon
+		Fresh( pl, "1,ak47,,,," );
+		pl->GiveNamedItem( "weapon_coltpython" );
+		const int boxes = CountEntities( "weaponbox" );
+		tf_loadout_choice::Verdict v = tf_loadout_choice::Verdict::TooFar;
+		r.Check( Do( pl, "1,awp,glock17,knife,m61,flashbang", &v ) == ApplyResult::Applied && v == tf_loadout_choice::Verdict::Allowed, "apply was not accepted right after the spawn" );
+		r.Check( ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), UTIL_VarArgs( "carries %d items + %d knives after the change (want the knife only)", ItemCount( pl ), KnifeCount( pl )));
+		r.Check( CountEntities( "weaponbox" ) == boxes, "the change dropped something" );
+	}
+	else if( !strcmp( stage, "melee-map-round-setup" ))
+	{
+		// the human has a pick-up; the host then restarts the round (tf_dev_round_restart) and runs melee-map-round-report
+		Fresh( pl, "1,ak47,glock17,knife,m61,flashbang" );
+		pl->GiveNamedItem( "weapon_m4a1" );
+		g_boxesBefore = CountEntities( "weaponbox" );
+		g_equipBefore = TestEquipLines();
+		r.Check( tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly, "the rule is not melee-only (set tf_dev_melee_only 1)" );
+		r.Check( Has( pl, "weapon_m4a1" ), "setup: the M4A1 is not carried" );
+	}
+	else if( !strcmp( stage, "melee-map-round-report" ))
+	{
+		char list[256];
+		ItemList( pl, list, sizeof( list ));
+		ALERT( at_console, "TFLOADOUTTEST %s melee-map-round-report: player=%d alive=%d items=%s boxes=%d (before %d) equip-lines=%d (before %d)\n", rules, pl->entindex(), pl->IsAlive() ? 1 : 0, list,
+			CountEntities( "weaponbox" ), g_boxesBefore, TestEquipLines(), g_equipBefore );
+		const int c4 = Has( pl, "weapon_c4" ) ? 1 : 0;
+		r.Check( TestEquipLines() > g_equipBefore, "no TFLOADOUT equip happened since the setup" );
+		r.Check( !Has( pl, "weapon_m4a1" ), "the picked-up M4A1 survived the round start" );
+		r.Check( ItemCount( pl ) - c4 == 0 && KnifeCount( pl ) == 1, UTIL_VarArgs( "carries %d items + %d knives (want the knife, and the C4 when this player carries it)", ItemCount( pl ) - c4, KnifeCount( pl )));
+		r.Check( CountEntities( "weaponbox" ) <= g_boxesBefore, "a weapon box appeared (the strip dropped something)" );
+	}
+	else if( !strcmp( stage, "clear-armoury" ))
+	{
+		// evidence helper: remove every armoury_entity so a knife fight is not changed by a pick-up (the pick-up itself is shown by melee-map-pickup)
+		int n = 0;
+		CBaseEntity *e = nullptr;
+		while(( e = UTIL_FindEntityByClassname( e, "armoury_entity" )))
+		{
+			UTIL_Remove( e );
+			n++;
+		}
+		ALERT( at_console, "TFLOADOUTTEST %s clear-armoury: removed %d armoury entities\n", rules, n );
+	}
+	else if( !strcmp( stage, "melee-map-bot" ))
+	{
+		CBasePlayer *bot = FirstBot();
+		if( !bot )
+			r.Fail( "no bot in the game (add one with the bot command)" );
+		else
+		{
+			r.Check( tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly, "the rule is not melee-only" );
+			bot->RemoveAllItems( FALSE );	// as after a death: what the bot picked up from the armoury is gone
+			bot->Spawn();
+			char list[256];
+			ItemList( bot, list, sizeof( list ));
+			ALERT( at_console, "TFLOADOUTTEST %s melee-map-bot: bot=%d items=%s active=%s\n", rules, bot->entindex(), list, bot->m_pActiveItem ? STRING( bot->m_pActiveItem->pev->classname ) : "none" );
+			r.Check( ItemCount( bot ) == 0 && KnifeCount( bot ) == 1 && !Has( bot, "weapon_hkusp" ), UTIL_VarArgs( "the bot carries %d items + %d knives, the USP %d (want the knife only)", ItemCount( bot ), KnifeCount( bot ), Has( bot, "weapon_hkusp" ) ? 1 : 0 ));
+			r.Check( ActiveIs( bot, "weapon_knife" ), "the bot does not hold the knife" );
+		}
+	}
+	else if( !strcmp( stage, "melee-map-off" ))
+	{
+		// the test-build override: the full loadout on a melee-only map
+		CVAR_SET_FLOAT( "tf_dev_melee_only", 0 );
+		Fresh( pl, "1,ak47,glock17,knife,m61,flashbang" );
+		const bool full = ItemCount( pl ) == 4 && Has( pl, "weapon_ak47" ) && Has( pl, "weapon_glock17" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ) && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_ak47" );
+		const bool ruleFull = tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::FullLoadout;
+		CVAR_SET_FLOAT( "tf_dev_melee_only", -1 );
+		r.Check( ruleFull, "tf_dev_melee_only 0 did not give the full-loadout rule" );
+		r.Check( full, "tf_dev_melee_only 0 did not give the full loadout" );
+	}
+	else if( !strcmp( stage, "full-map" ))
+	{
+		// a non-prefixed map (auto): the full loadout plus the knife
+		Fresh( pl, "1,ak47,glock17,,m61,flashbang" );
+		r.Check( tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::FullLoadout, UTIL_VarArgs( "the rule of map %s is not full", STRING( gpGlobals->mapname )));
+		r.Check( ItemCount( pl ) == 4 && Has( pl, "weapon_ak47" ) && Has( pl, "weapon_glock17" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ) && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_ak47" ), UTIL_VarArgs( "carries %d items + %d knives (want the 4 of the loadout + the knife)", ItemCount( pl ), KnifeCount( pl )));
+	}
 	else
 	{
 		ALERT( at_console, "tf_test_loadout: unknown stage '%s'\n", stage );
@@ -1027,6 +1158,7 @@ void Cmd_f( void )
 void TF_Loadout_RegisterTest( void )
 {
 	g_engfuncs.pfnAddServerCommand( "tf_test_loadout", Cmd_f );
+	tf_loadout_server::RegisterDevCvar();	// P15as.5: tf_dev_melee_only
 }
 
 #endif // TF_DEV_TESTS

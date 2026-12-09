@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "tf_loadout_choice.h"
 #include "tf_loadout_profile.h"
+#include "weapons/tf_map_loadout.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_ammo.h"
 #include <string.h>
@@ -655,6 +656,73 @@ void TestPickInHand( void )
 	Check( PickInHand( tie ) == 1, "P15as.3 pick: equal weights -> the lower slot" );
 }
 
+void TestMapRule( void )
+{
+	using namespace tf_map_loadout;
+	const char *melee[] = { "fy_dust_c11", "FY_x", "Fy_X", "aim_map", "Aim_map", "AIM_AWP", "fy_", "maps/fy_x.bsp", "maps\\aim_x.bsp", "fy_x.BSP" };
+	for( const char *m : melee )
+	{
+		char name[96];
+		snprintf( name, sizeof( name ), "P15as.5 RuleForMap: %s -> melee-only", m );
+		Check( RuleForMap( m ) == MapRule::MeleeOnly, name );
+	}
+	const char *full[] = { "de_dust2_cz", "cs_office", "dust", "fy", "aim", "fyx_map", "aimx", "de_fy_x", "x_aim_y", "afy_x", "c:/game/maps/de_x.bsp", "", "maps/", "fy" };
+	for( const char *m : full )
+	{
+		char name[96];
+		snprintf( name, sizeof( name ), "P15as.5 RuleForMap: '%s' -> full loadout", m );
+		Check( RuleForMap( m ) == MapRule::FullLoadout, name );
+	}
+	Check( RuleForMap( nullptr ) == MapRule::FullLoadout, "P15as.5 RuleForMap: nullptr -> full loadout" );
+
+	Check( Override( MapRule::MeleeOnly, -1 ) == MapRule::MeleeOnly && Override( MapRule::FullLoadout, -1 ) == MapRule::FullLoadout, "P15as.5 Override: -1 keeps the name's rule" );
+	Check( Override( MapRule::MeleeOnly, 2 ) == MapRule::MeleeOnly && Override( MapRule::FullLoadout, -5 ) == MapRule::FullLoadout, "P15as.5 Override: 2 and -5 keep the name's rule" );
+	Check( Override( MapRule::MeleeOnly, 0 ) == MapRule::FullLoadout && Override( MapRule::FullLoadout, 0 ) == MapRule::FullLoadout, "P15as.5 Override: 0 -> full loadout" );
+	Check( Override( MapRule::FullLoadout, 1 ) == MapRule::MeleeOnly && Override( MapRule::MeleeOnly, 1 ) == MapRule::MeleeOnly, "P15as.5 Override: 1 -> melee only" );
+
+	bool onlyMelee = true, allFull = true;
+	for( int s = 0; s < kSlotCount; s++ )
+	{
+		if( SlotGiven( MapRule::MeleeOnly, (Slot)s ) != ( (Slot)s == Slot::Melee ))
+			onlyMelee = false;
+		if( !SlotGiven( MapRule::FullLoadout, (Slot)s ))
+			allFull = false;
+	}
+	Check( onlyMelee, "P15as.5 SlotGiven: melee-only gives only the melee slot" );
+	Check( allFull, "P15as.5 SlotGiven: full loadout gives every slot" );
+
+	Loadout l = {};
+	l.slot[(int)Slot::Primary] = FindByClassname( "weapon_ak47" );
+	l.slot[(int)Slot::Secondary] = FindByClassname( "weapon_glock17" );
+	l.slot[(int)Slot::Melee] = FindByClassname( "weapon_knife" );
+	l.slot[(int)Slot::Explosive] = FindByClassname( "weapon_m61" );
+	l.slot[(int)Slot::Flash] = FindByClassname( "weapon_flashbang" );
+	Loadout fullCopy = l;
+	Apply( MapRule::FullLoadout, fullCopy );
+	bool same = true;
+	for( int s = 0; s < kSlotCount; s++ )
+		if( fullCopy.slot[s] != l.slot[s] )
+			same = false;
+	Check( same, "P15as.5 Apply: full loadout leaves the loadout as it is" );
+	Apply( MapRule::MeleeOnly, l );
+	bool kept = l.slot[(int)Slot::Melee] && !strcmp( l.slot[(int)Slot::Melee]->classname, "weapon_knife" );
+	for( int s = 0; s < kSlotCount; s++ )
+		if( s != (int)Slot::Melee && l.slot[s] )
+			kept = false;
+	Check( kept, "P15as.5 Apply: melee-only keeps only the knife of a full loadout" );
+	Loadout empty = {};
+	Apply( MapRule::MeleeOnly, empty );
+	bool stillEmpty = true;
+	for( int s = 0; s < kSlotCount; s++ )
+		if( empty.slot[s] )
+			stillEmpty = false;
+	Check( stillEmpty, "P15as.5 Apply: an empty loadout stays empty (the server fills the knife before)" );
+
+	Check( BotItemGiven( MapRule::MeleeOnly, true ) && !BotItemGiven( MapRule::MeleeOnly, false ), "P15as.5 BotItemGiven: melee-only gives the knife and not the USP" );
+	Check( BotItemGiven( MapRule::FullLoadout, true ) && BotItemGiven( MapRule::FullLoadout, false ), "P15as.5 BotItemGiven: full loadout gives both" );
+	Check( !strcmp( RuleName( MapRule::FullLoadout ), "full" ) && !strcmp( RuleName( MapRule::MeleeOnly ), "melee-only" ) && !strcmp( RuleName( (MapRule)9 ), "" ), "P15as.5 RuleName: both rules and out of range" );
+}
+
 void LoadoutSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -680,6 +748,7 @@ void LoadoutSelfTest_f( void )
 	TestMeleeCatalogue();
 	TestMeleeProfile();
 	TestPickInHand();
+	TestMapRule();
 	gEngfuncs.Con_Printf( "tf_loadout_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
