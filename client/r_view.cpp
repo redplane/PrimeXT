@@ -14,6 +14,7 @@
 #include "gl_studio.h"
 #include "gl_cvars.h"
 #include "tf_view_tilt.h"
+#include "tf_view_frame.h"
 #include <mathlib.h>
 
 // thirdperson camera
@@ -1055,5 +1056,6 @@ void V_CalcRefdef( struct ref_params_s *pparams )
 	else
 	{
 		V_CalcFirstPersonRefdef( pparams );
+		TF_ApplyViewFrameOverride( GET_VIEWMODEL());	// P15as.2: the stab's reverse draws stab_start backwards
 	}
 }

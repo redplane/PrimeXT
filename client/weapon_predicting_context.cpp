@@ -37,6 +37,7 @@ GNU General Public License for more details.
 #include "weapons/m61.h"
 #include "weapons/flashbang.h"
 #include "weapons/knife.h"
+#include "tf_view_frame.h"
 #include "weapons/tf_dev_melee.h"
 #ifdef TF_DEV_TESTS
 #include "weapons/tf_dev_grenade.h"
@@ -148,6 +149,13 @@ void CWeaponPredictingContext::PostThink(local_state_t *from, local_state_t *to,
 
 	if (runfuncs) {
 		CaptureAccuracySample(to, cmd, playerAlive);
+		{	// P15as.2: the view model held at the frame the weapon chooses (the stab's reverse)
+			CBaseWeaponContext *frameWeapon = playerAlive ? GetWeaponContext(to->client.m_iId) : nullptr;
+			float viewFrame = 0.0f;
+			int viewFrames = 0;
+			const bool hold = frameWeapon && frameWeapon->ViewFrameOverride(viewFrame, viewFrames);
+			TF_NoteViewFrameOverride(hold, viewFrame, viewFrames);
+		}
 		g_predictedPending.id = m_playerState.pendingSwitch;	// P15p
 		g_predictedPending.time = gEngfuncs.GetClientTime();
 	}

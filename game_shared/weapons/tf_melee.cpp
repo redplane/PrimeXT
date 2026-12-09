@@ -20,19 +20,20 @@ namespace
 {
 const Def kDefs[] = {
 	{ WEAPON_KNIFE, KNIFE_CODE, KNIFE_SLASH_DAMAGE, KNIFE_SLASH_REACH, KNIFE_SLASH_HIT_CYCLE, KNIFE_SLASH_MISS_CYCLE,
-		0.0f, 0.0f, 0.0f, 0.0f, 0, 0, 0,	// the stab: P15as.2
+		KNIFE_STAB_MAX_DAMAGE, KNIFE_STAB_REACH, KNIFE_STAB_MIN_REACH, KNIFE_STAB_MIN_PROGRESS, KNIFE_THRUST_START_FRAME, KNIFE_FULL_EXTENSION_FRAME, KNIFE_THRUST_END_FRAME, KNIFE_STAB_FPS,
 		{ KNIFE_SLASH_SOUND1, KNIFE_SLASH_SOUND2 }, { KNIFE_HIT_SOUND1, KNIFE_HIT_SOUND2, KNIFE_HIT_SOUND3, KNIFE_HIT_SOUND4 }, KNIFE_WALL_SOUND, KNIFE_STAB_SOUND, KNIFE_DEPLOY_SOUND },
 #ifdef TF_DEV_TESTS
 	// the dev melee weapon has the knife's numbers and sounds (only its droppable property differs)
 	{ WEAPON_TF_DEVMELEE, TF_DEVMELEE_CODE, KNIFE_SLASH_DAMAGE, KNIFE_SLASH_REACH, KNIFE_SLASH_HIT_CYCLE, KNIFE_SLASH_MISS_CYCLE,
-		0.0f, 0.0f, 0.0f, 0.0f, 0, 0, 0,
+		KNIFE_STAB_MAX_DAMAGE, KNIFE_STAB_REACH, KNIFE_STAB_MIN_REACH, KNIFE_STAB_MIN_PROGRESS, KNIFE_THRUST_START_FRAME, KNIFE_FULL_EXTENSION_FRAME, KNIFE_THRUST_END_FRAME, KNIFE_STAB_FPS,
 		{ KNIFE_SLASH_SOUND1, KNIFE_SLASH_SOUND2 }, { KNIFE_HIT_SOUND1, KNIFE_HIT_SOUND2, KNIFE_HIT_SOUND3, KNIFE_HIT_SOUND4 }, KNIFE_WALL_SOUND, KNIFE_STAB_SOUND, KNIFE_DEPLOY_SOUND },
 #endif
 };
 constexpr int kStateBits = 7;		// iuser3 bits 0-2: the state
 constexpr int kDeferredBit = 8;		// bit 3: the player's switch is queued behind this weapon
 constexpr int kLatchBit = 16;		// bit 4: P15as.2, attack2 must be released before a new stab
-constexpr int kMaxSoundPath = 64;	// the engine's precache name limit (including the terminator)
+constexpr int kMaxSoundPath = 64;
+float Clamp( float v, float lo, float hi ) { return v < lo ? lo : ( v > hi ? hi : v ); }	// the engine's precache name limit (including the terminator)
 
 bool GoodSound( const char *s ) { return s && *s && strlen( s ) < kMaxSoundPath; }
 }
@@ -52,6 +53,10 @@ bool IsValid( const Def &d )
 {
 	if( !( d.slashDamage >= 1.0f ) || !( d.slashReach > 0.0f ) || !( d.slashHitCycle > 0.0f ) || !( d.slashMissCycle > 0.0f ))
 		return false;
+	// the stab: the reach grows from min to full, the progress from min to 1, the frames are in order, the model's fps fallback is real
+	if( !( d.stabMaxDamage >= 1.0f ) || !( d.stabReach > 0.0f ) || !( d.stabMinReach >= 0.0f ) || !( d.stabMinReach <= d.stabReach ) || !( d.stabMinProgress > 0.0f ) || !( d.stabMinProgress <= 1.0f )
+		|| !( d.thrustStartFrame >= 0 ) || !( d.fullExtensionFrame > d.thrustStartFrame ) || !( d.thrustEndFrame >= d.fullExtensionFrame ) || !( d.stabFps > 0.0f ))
+		return false;
 	for( const char *s : d.slashSound )
 		if( !GoodSound( s ))
 			return false;
@@ -67,9 +72,62 @@ StepOut Step( const StepIn &in )
 	out.state = ( (int)in.state >= (int)State::Idle && (int)in.state < (int)State::Count ) ? in.state : State::Idle;
 	out.action = Action::None;
 	out.attack2Latched = in.attack2Latched;
-	// P15as.1: only the slash. The stab states (P15as.2) are declared but never entered.
-	if( out.state == State::Idle && in.attack && in.cycleReady && !in.switchDeferred )
-		out.action = Action::Slash;
+	const bool due = in.phaseLeft <= 0.0f;	// the stage is over (a countdown floored at -0.001)
+
+	switch( out.state )
+	{
+	case State::Idle:
+		if( !in.attack2 )
+			out.attack2Latched = false;	// the release re-arms the stab
+		if( in.switchDeferred )
+			break;			// no new attack while a switch waits
+		if( in.attack2 && !out.attack2Latched && in.cycleReady )
+		{
+			out.action = Action::StartWindup;	// attack2 first: a slash and a stab share the cycle
+			out.state = State::Windup;
+		}
+		else if( in.attack && in.cycleReady )
+			out.action = Action::Slash;
+		break;
+	case State::Windup:
+		if( in.attack2 )
+		{
+			if( due )
+			{
+				out.action = Action::EnterHold;
+				out.state = State::Hold;
+			}
+		}
+		else if( due )
+		{
+			out.action = Action::StartThrust;	// a release on the last frame is a full wind-up
+			out.state = State::Thrust;
+		}
+		else
+		{
+			out.action = Action::StartReverse;	// released early: back out
+			out.state = State::Reverse;
+			out.attack2Latched = true;
+		}
+		break;
+	case State::Hold:
+		if( !in.attack2 )
+		{
+			out.action = Action::StartThrust;
+			out.state = State::Thrust;
+		}
+		break;
+	case State::Reverse:
+	case State::Thrust:
+		if( due )
+		{
+			out.action = Action::BackToIdle;
+			out.state = State::Idle;
+		}
+		break;
+	case State::Count:
+		break;
+	}
 	return out;
 }
 
@@ -87,6 +145,67 @@ float SlashCycle( const Def &d, SlashResult r )
 int SlashDamage( const Def &d )
 {
 	const int n = (int)( d.slashDamage + 0.5f );
+	return n >= 1 ? n : 1;
+}
+
+float FrameTime( int frame, float fps )
+{
+	return fps > 0.0f ? (float)frame / fps : 0.0f;
+}
+
+float ReverseLength( float windupLen, float phaseLeftAtRelease )
+{
+	if( !( windupLen > 0.0f ))
+		return 0.0f;
+	return Clamp( windupLen - phaseLeftAtRelease, 0.0f, windupLen );
+}
+
+float ReverseFrame( float phaseLeft, float fps, int numFrames )
+{
+	if( numFrames < 1 || !( fps > 0.0f ))
+		return 0.0f;
+	return Clamp( phaseLeft * fps, 0.0f, (float)( numFrames - 1 ));
+}
+
+bool InThrustWindow( const Def &d, float elapsed, float fps )
+{
+	return elapsed >= FrameTime( d.thrustStartFrame, fps ) && elapsed <= FrameTime( d.thrustEndFrame, fps );
+}
+
+float StabReachAt( const Def &d, float elapsed, float fps )
+{
+	const float t0 = FrameTime( d.thrustStartFrame, fps ), t1 = FrameTime( d.fullExtensionFrame, fps );
+	if( !( t1 > t0 ))
+		return d.stabReach;
+	const float k = Clamp(( elapsed - t0 ) / ( t1 - t0 ), 0.0f, 1.0f );
+	return d.stabMinReach + ( d.stabReach - d.stabMinReach ) * k;
+}
+
+float StabProgressAt( const Def &d, float elapsed, float fps )
+{
+	const float t0 = FrameTime( d.thrustStartFrame, fps ), t1 = FrameTime( d.fullExtensionFrame, fps );
+	if( !( t1 > t0 ))
+		return 1.0f;
+	const float k = Clamp(( elapsed - t0 ) / ( t1 - t0 ), 0.0f, 1.0f );
+	return d.stabMinProgress + ( 1.0f - d.stabMinProgress ) * k;
+}
+
+float BladeTimeFor( const Def &d, float dist, float fps )
+{
+	const float t0 = FrameTime( d.thrustStartFrame, fps ), t1 = FrameTime( d.fullExtensionFrame, fps );
+	if( !( dist > d.stabMinReach ) || !( d.stabReach > d.stabMinReach ))
+		return t0;
+	if( dist >= d.stabReach )
+		return t1;
+	return t0 + ( t1 - t0 ) * ( dist - d.stabMinReach ) / ( d.stabReach - d.stabMinReach );
+}
+
+int StabDamage( const Def &d, float dist, float progress )
+{
+	if( !( dist <= d.stabReach ))	// beyond the reach, or NaN
+		return 0;
+	const float p = progress != progress ? 0.0f : Clamp( progress, 0.0f, 1.0f );
+	const int n = (int)( d.stabMaxDamage * p + 0.5f );
 	return n >= 1 ? n : 1;
 }
 

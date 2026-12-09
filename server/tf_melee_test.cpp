@@ -5,7 +5,7 @@ single-player (+map) and multiplayer (listen server, +maxplayers 4): give, carry
 G, the death drop, the edge cases. Every stage prints one line: TFMELEETEST <single-player|multiplayer> <stage>: ok|FAIL <why>.
 Usage: tf_test_melee <client#> <stage> [args]. Stages (run them from a cfg with waits between, the slash is real input):
   setup [gun|dev|devgun]       strip, give the knife (gun: and the AK-47; dev: the droppable dev melee weapon instead; devgun: the dev melee weapon and the AK-47), select the melee weapon
-  target <npc|bot|breakable> <dist> [offset]   put a target in front of the eye, its near surface dist u away (offset u to the side), and face it; breakable = tf_crate_strong of tf_breaktest
+  target <npc|bot|breakable> <dist> [offset] [mission]   (mission 32 = idle: the NPC stands still, P15as.2) put a target in front of the eye, its near surface dist u away (offset u to the side), and face it; breakable = tf_crate_strong of tf_breaktest
   slash                        press attack for one command
   expect <miss|wall|flesh> <damage> [hull]   the last slash: its result, the damage it dealt (the target's health fell by that), hull 1 = the near-miss check made the hit
   hold <seconds>               hold attack; holdreport prints the slashes and the gaps (0.4 s after a hit, 0.35 s after a miss)
@@ -14,6 +14,16 @@ Usage: tf_test_melee <client#> <stage> [args]. Stages (run them from a cfg with 
   deathdrop                    kill the player: which boxes appear
   give                         give the knife twice (replaced, not stacked), then the dev melee weapon and the knife again
   edge <corpse|floor|air|ladder|water|duck|strip|kill>   the edge cases of the description
+P15as.2, the stab (the input is REAL: +attack2 / -attack2 in the cfg, so the client prediction and the server agree; these stages only place, ask and judge):
+  stabreset                    forget the stabs and the slashes so far, remember the target's health
+  stabexpect <flesh|wall|miss|none> [damage|formula] [progress%]   the last stab: its result (none = no stab was resolved since stabreset), the damage it dealt (formula = what the rules give for the distance it touched), the progress of the thrust (+-1 %)
+  stabstate <idle|windup|hold|reverse|thrust>   the stage of the knife in hand (the reverse length and the time left are printed)
+  stabslashes <n>              the slashes made since stabreset
+  stabreq <defer|now>          the number key for the AK-47 with the knife in hand: queued (defer) or the holster starts at once (now)
+  stabrep <ak47|knife> [hit]   the weapon in hand, no switch pending, the knife in Idle, the target untouched (unless hit)
+  stabg                        G with the knife in hand in any stage: nothing dropped
+  stabedge <strip|stripgive|kill>   the player is stripped / stripped and given a new knife / killed: no damage after it, a new knife starts in Idle
+  tgtmove <dist> [offset]      move the target (an NPC or the other client) so that its near surface is dist u in front of the eye (a target that steps into the blade)
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -33,6 +43,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "basemonster.h"
 #include "tf_player_melee.h"
+#include "weapons/tf_melee_weapon.h"
 #include "npc/tf_npc_spawner.h"
 #include "npc/npc_human.h"
 #include "weapons/knife.h"
@@ -168,7 +179,7 @@ void StageSetup( CBasePlayer *pl, const char *arg )
 	Line( "setup", ok && pl->HasNamedPlayerItem( cls ) && ( !gun || pl->HasNamedPlayerItem( "weapon_ak47" )) && MeleeItemsCarried( pl ) == 1 && CBaseWeaponContext::ItemInfoArray[id].iSlot == 2 && ActiveIs( pl, cls ), why );
 }
 
-void StageTarget( CBasePlayer *pl, const char *kind, float dist, float offset )
+void StageTarget( CBasePlayer *pl, const char *kind, float dist, float offset, int mission = 0 )
 {
 	if( g_target && g_target->pev && !strcmp( g_targetKind, "npc" ))
 		UTIL_Remove( g_target );
@@ -206,7 +217,7 @@ void StageTarget( CBasePlayer *pl, const char *kind, float dist, float offset )
 	else if( !strcmp( kind, "npc" ))
 	{
 		const Vector at = feet + fwd * ( dist + 16.0f ) + right * offset;
-		CNpcHuman *npc = tf_npc_spawner::SpawnAt( "blackops", at, Vector( 0, yaw + 180.0f, 0 ), nullptr, -2, -1.0f, -1.0f, -2, 0 );
+		CNpcHuman *npc = tf_npc_spawner::SpawnAt( "blackops", at, Vector( 0, yaw + 180.0f, 0 ), nullptr, -2, -1.0f, -1.0f, -2, mission );
 		if( !npc )
 		{
 			Line( "target", false, "the NPC was not spawned (tf_npc 0, or the model is missing)" );
@@ -569,11 +580,174 @@ void StageEdge( CBasePlayer *pl, const char *what )
 		Line( "edge", false, "usage: edge <corpse|floor|air|ladder|water|duck|strip|stripnow|stripreport|kill|killreport|slashreport>" );
 }
 
+// ---- P15as.2: the stab stages
+float g_stabTargetHp = 0.0f;
+int g_stabSlashBase = 0;
+
+CPlayerBaseMelee *KnifeOf( CBasePlayer *pl )
+{
+	CBasePlayerWeapon *w = pl->m_pActiveItem ? (CBasePlayerWeapon *)pl->m_pActiveItem->GetWeaponPtr() : nullptr;
+	CBaseWeaponContext *c = w ? w->m_pWeaponContext.get() : nullptr;
+	return c && tf_melee::DefFor( c->m_iId ) ? static_cast<CPlayerBaseMelee *>( c ) : nullptr;
+}
+
+void StageStab( CBasePlayer *pl, const char *stage, const char *a3 )
+{
+	char why[300];
+	CPlayerBaseMelee *k = KnifeOf( pl );
+	if( !strcmp( stage, "stabreset" ))
+	{
+		tf_player_melee::ResetStabRecords();
+		g_stabTargetHp = g_target && g_target->pev ? g_target->pev->health : 0.0f;
+		g_stabSlashBase = tf_player_melee::RecordTotal();
+		sprintf_s( why, sizeof( why ), "stabs and slashes forgotten (slashes so far %d), target health %.0f, knife stage %s", g_stabSlashBase, g_stabTargetHp, k ? tf_melee::StateName( k->MeleeState()) : "none" );
+		Line( "stabreset", true, why );
+	}
+	else if( !strcmp( stage, "stabexpect" ))
+	{
+		const int total = tf_player_melee::StabRecordTotal();
+		const tf_player_melee::StabRecord *r = tf_player_melee::StabRecordAt( total - 1 );
+		const bool none = !strcmp( a3, "none" );
+		if( none )
+		{
+			const float hp = g_target && g_target->pev ? g_target->pev->health : g_stabTargetHp;
+			sprintf_s( why, sizeof( why ), "no stab resolved since stabreset: %d records (want 0), target health %.0f (was %.0f)", total, hp, g_stabTargetHp );
+			Line( "stabexpect", total == 0 && hp == g_stabTargetHp, why );
+			return;
+		}
+		if( !r )
+		{
+			Line( "stabexpect", false, "no stab was resolved since stabreset" );
+			return;
+		}
+		// damage "formula": the damage the rules give for the distance the blade really touched (a player target is pushed by the hull, its contact distance is not exact)
+		const bool formula = CMD_ARGC() > 4 && !strcmp( CMD_ARGV( 4 ), "formula" );
+		const tf_melee::Def *kd = tf_melee::DefFor( WEAPON_KNIFE );
+		const float wantP = kd ? tf_melee::StabProgressAt( *kd, tf_melee::BladeTimeFor( *kd, r->dist, kd->stabFps ), kd->stabFps ) : 0.0f;
+		const int damage = formula ? ( kd ? tf_melee::StabDamage( *kd, r->dist, wantP ) : 0 ) : ( CMD_ARGC() > 4 ? atoi( CMD_ARGV( 4 )) : 0 );
+		const bool checkProgress = formula || CMD_ARGC() > 5;
+		const float wantProgress = formula ? wantP * 100.0f : ( checkProgress ? (float)atof( CMD_ARGV( 5 )) : 0.0f );
+		const bool resultOk = !strcmp( tf_melee::SlashResultName( r->result ), a3 );
+		const bool dmgOk = r->dealt == damage && ( r->result == tf_melee::SlashResult::Miss || (int)( r->hpBefore - r->hpAfter + 0.5f ) == damage || r->result == tf_melee::SlashResult::Wall );
+		const bool progOk = !checkProgress || fabsf( r->progress * 100.0f - wantProgress ) <= 1.0f;
+		sprintf_s( why, sizeof( why ), "%d stab record(s): result=%s (want %s) damage=%d (want %d) hp %.0f->%.0f dist=%.1f reach=%.1f elapsed=%.3f progress=%.1f%%%s", total, tf_melee::SlashResultName( r->result ), a3, r->dealt, damage,
+			r->hpBefore, r->hpAfter, r->dist, r->reach, r->elapsed, r->progress * 100.0f, checkProgress ? " (checked)" : "" );
+		Line( "stabexpect", resultOk && dmgOk && progOk && total == 1, why );
+	}
+	else if( !strcmp( stage, "stabstate" ))
+	{
+		if( !k )
+		{
+			Line( "stabstate", false, "no melee weapon in hand" );
+			return;
+		}
+		sprintf_s( why, sizeof( why ), "knife stage %s (want %s), phase left %.3f, reverse length %.3f, attack2 latched %d, busy %.3f, deferred %d", tf_melee::StateName( k->MeleeState()), a3, k->PhaseLeft(), k->ReverseLen(),
+			k->AttackLatched() ? 1 : 0, k->BusyAnimLeft(), k->SwitchDeferred() ? 1 : 0 );
+		Line( "stabstate", !strcmp( tf_melee::StateName( k->MeleeState()), a3 ), why );
+	}
+	else if( !strcmp( stage, "stabslashes" ))
+	{
+		const int n = tf_player_melee::RecordTotal() - g_stabSlashBase;
+		sprintf_s( why, sizeof( why ), "%d slash(es) since stabreset (want %s)", n, a3 );
+		Line( "stabslashes", n == atoi( a3 ), why );
+	}
+	else if( !strcmp( stage, "stabreq" ))
+	{
+		if( !Carried( pl, "weapon_ak47" ))
+			GiveCode( pl, "ak-47" );
+		CPlayerBaseMelee *before = KnifeOf( pl );
+		const char *stageName = before ? tf_melee::StateName( before->MeleeState()) : "none";
+		const float phase = before ? before->PhaseLeft() : 0.0f;
+		pl->SelectItem( "weapon_ak47", tf_weapon_switch::How::Holster );	// the number key
+		const bool deferred = before && before->SwitchDeferred() && pl->m_pTfPendingItem;
+		const bool started = !deferred && pl->m_pTfPendingItem && FClassnameIs( pl->m_pTfPendingItem->pev, "weapon_ak47" );
+		const bool wantDefer = !strcmp( a3, "defer" );
+		sprintf_s( why, sizeof( why ), "the gun asked in stage %s (phase left %.3f): deferred=%d holster-started=%d (want %s), stage now %s", stageName, phase, deferred ? 1 : 0, started ? 1 : 0, a3,
+			before ? tf_melee::StateName( before->MeleeState()) : "none" );
+		Line( "stabreq", wantDefer ? deferred : started, why );
+	}
+	else if( !strcmp( stage, "stabrep" ))
+	{
+		const bool wantGun = !strcmp( a3, "ak47" );
+		const bool skipHealth = CMD_ARGC() > 4 && !strcmp( CMD_ARGV( 4 ), "hit" );	// the stab was meant to hit: the target's health is not compared
+		CPlayerBaseMelee *kn = nullptr;
+		CBasePlayerWeapon *kw = Carried( pl, "weapon_knife" );
+		if( kw && kw->m_pWeaponContext )
+			kn = static_cast<CPlayerBaseMelee *>( kw->m_pWeaponContext.get());
+		const int total = tf_player_melee::StabRecordTotal();
+		sprintf_s( why, sizeof( why ), "active %s (want %s), pending %s, knife stage %s, stab records since stabreset %d, target health %.0f (was %.0f)", pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none",
+			wantGun ? "weapon_ak47" : "weapon_knife", pl->m_pTfPendingItem ? "yes" : "none", kn ? tf_melee::StateName( kn->MeleeState()) : "none", total, g_target && g_target->pev ? g_target->pev->health : -1.0f, g_stabTargetHp );
+		Line( "stabrep", ActiveIs( pl, wantGun ? "weapon_ak47" : "weapon_knife" ) && !pl->m_pTfPendingItem && kn && kn->MeleeState() == tf_melee::State::Idle
+			&& ( skipHealth || !g_target || !g_target->pev || g_target->pev->health == g_stabTargetHp ), why );
+	}
+	else if( !strcmp( stage, "stabg" ))
+	{
+		const int boxesBefore = BoxCount();
+		const char *stageName = k ? tf_melee::StateName( k->MeleeState()) : "none";
+		pl->DropPlayerItem( nullptr );
+		sprintf_s( why, sizeof( why ), "G in stage %s: new boxes %d, knife carried %d, knife in hand %d, stage now %s", stageName, BoxCount() - boxesBefore, pl->HasNamedPlayerItem( "weapon_knife" ) ? 1 : 0, ActiveIs( pl, "weapon_knife" ) ? 1 : 0,
+			KnifeOf( pl ) ? tf_melee::StateName( KnifeOf( pl )->MeleeState()) : "none" );
+		Line( "stabg", BoxCount() == boxesBefore && pl->HasNamedPlayerItem( "weapon_knife" ) && ActiveIs( pl, "weapon_knife" ), why );
+	}
+	else if( !strcmp( stage, "stabedge" ))
+	{
+		const char *what = a3;
+		if( !strcmp( what, "strip" ) || !strcmp( what, "stripgive" ))
+		{
+			const char *stageName = k ? tf_melee::StateName( k->MeleeState()) : "none";
+			pl->RemoveAllItems( FALSE );
+			bool ok = !pl->m_pActiveItem;
+			if( !strcmp( what, "stripgive" ))
+			{
+				GiveCode( pl, "knife" );
+				pl->SelectItem( "weapon_knife", tf_weapon_switch::How::Instant );
+				CPlayerBaseMelee *nk = KnifeOf( pl );
+				ok = ok || true;
+				ok = nk && nk->MeleeState() == tf_melee::State::Idle && !nk->AttackLatched() && nk->PhaseLeft() == 0.0f;
+				sprintf_s( why, sizeof( why ), "stripped in stage %s and given a new knife: stage %s, latch %d (want idle, 0), stab records %d", stageName, nk ? tf_melee::StateName( nk->MeleeState()) : "none", nk && nk->AttackLatched() ? 1 : 0,
+					tf_player_melee::StabRecordTotal());
+			}
+			else
+				sprintf_s( why, sizeof( why ), "stripped in stage %s: nothing in hand %d, stab records %d (run stabexpect none)", stageName, pl->m_pActiveItem ? 0 : 1, tf_player_melee::StabRecordTotal());
+			Line( "stabedge", ok, why );
+		}
+		else if( !strcmp( what, "kill" ))
+		{
+			const char *stageName = k ? tf_melee::StateName( k->MeleeState()) : "none";
+			pl->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 10000, DMG_GENERIC );
+			sprintf_s( why, sizeof( why ), "killed in stage %s: alive %d, stab records %d (run stabexpect none)", stageName, pl->IsAlive() ? 1 : 0, tf_player_melee::StabRecordTotal());
+			Line( "stabedge", !pl->IsAlive(), why );
+		}
+		else
+			Line( "stabedge", false, "usage: stabedge <strip|stripgive|kill>" );
+	}
+	else
+		Line( stage, false, "unknown stab stage" );
+}
+
+void StageTargetMove( CBasePlayer *pl, float dist, float offset )
+{
+	if( !g_target || !g_target->pev )
+	{
+		Line( "tgtmove", false, "no target" );
+		return;
+	}
+	UTIL_MakeVectors( Vector( 0, pl->pev->v_angle.y, 0 ));
+	const Vector fwd = gpGlobals->v_forward, right = gpGlobals->v_right;
+	const Vector feet = Vector( pl->pev->origin.x, pl->pev->origin.y, pl->pev->absmin.z + 1.0f );
+	const Vector at = g_target->IsPlayer() ? Vector( pl->pev->origin.x, pl->pev->origin.y, pl->pev->origin.z ) + fwd * ( dist + 16.0f ) + right * offset : feet + fwd * ( dist + 16.0f ) + right * offset;
+	UTIL_SetOrigin( g_target, at );
+	g_target->pev->velocity = g_vecZero;
+	char why[160];
+	sprintf_s( why, sizeof( why ), "target moved to dist %.0f offset %.0f", dist, offset );
+	Line( "tgtmove", true, why );
+}
+
 void Cmd_TestMelee_f( void )
 {
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_melee <client#> <setup|target|slash|expect|hold|holdreport|switchstart|switchrequest|switchmid|switchreport|drop|deathdrop|deathdropreport|give|edge|place|look|move|stand|turn|select|equip|around|report> [args]\n" );
+		ALERT( at_console, "usage: tf_test_melee <client#> <setup|target|slash|expect|hold|holdreport|stabreset|stabexpect|stabstate|stabslashes|stabreq|stabrep|stabg|stabedge|tgtmove|switchstart|switchrequest|switchmid|switchreport|drop|deathdrop|deathdropreport|give|edge|place|look|move|stand|turn|select|equip|around|report> [args]\n" );
 		return;
 	}
 	CBasePlayer *pl = ClientArg( 1 );
@@ -585,7 +759,11 @@ void Cmd_TestMelee_f( void )
 	if( !strcmp( stage, "setup" ))
 		StageSetup( pl, a3 );
 	else if( !strcmp( stage, "target" ))
-		StageTarget( pl, a3, CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 40.0f, CMD_ARGC() > 5 ? (float)atof( CMD_ARGV( 5 )) : 0.0f );
+		StageTarget( pl, a3, CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 40.0f, CMD_ARGC() > 5 ? (float)atof( CMD_ARGV( 5 )) : 0.0f, CMD_ARGC() > 6 ? atoi( CMD_ARGV( 6 )) : 0 );
+	else if( !strncmp( stage, "stab", 4 ))
+		StageStab( pl, stage, a3 );
+	else if( !strcmp( stage, "tgtmove" ))
+		StageTargetMove( pl, CMD_ARGC() > 3 ? (float)atof( a3 ) : 40.0f, CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 0.0f );
 	else if( !strcmp( stage, "slash" ))
 	{
 		Press( pl, IN_ATTACK, 0.05f );

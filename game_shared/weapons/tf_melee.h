@@ -27,13 +27,15 @@ struct Def
 	float slashReach;			// u, 48 (1.2 m)
 	float slashHitCycle;			// s, 0.4 (anything touched, a wall included)
 	float slashMissCycle;			// s, 0.35
-	// P15as.2 fills these (0 until then): stabMaxDamage 80, stabReach 48, stabMinReach, stabMinProgress 0.5, thrust frames
+	// the stab (P15as.2): 80 at full extension within 48 u; the blade's reach grows from stabMinReach to stabReach and the damage progress from stabMinProgress to 1
+	// between thrustStartFrame and fullExtensionFrame of stab_release; the hit window ends at thrustEndFrame
 	float stabMaxDamage, stabReach, stabMinReach, stabMinProgress;
 	int thrustStartFrame, fullExtensionFrame, thrustEndFrame;
+	float stabFps;				// the frames per second of stab_start and stab_release when the model cannot be read
 	const char *slashSound[2];		// a miss (whoosh), picked at random
 	const char *hitSound[4];		// flesh, picked at random
 	const char *wallSound;
-	const char *stabSound;			// P15as.2
+	const char *stabSound;			// a stab that hits flesh (P15as.2)
 	const char *deploySound;
 };
 int Count();
@@ -41,25 +43,37 @@ const Def &At( int i );
 const Def *DefFor( int weaponId );		// nullptr = not a melee weapon (the dev row exists only in the test build)
 bool IsValid( const Def &d );			// damage >= 1, reach > 0, cycles > 0, every sound path non-empty and under 64 characters (the engine's limit)
 
-enum class State : unsigned char { Idle = 0, Windup, Hold, Reverse, Thrust, Count };	// P15as.1 uses Idle only
+enum class State : unsigned char { Idle = 0, Windup, Hold, Reverse, Thrust, Count };
 enum class Action : unsigned char { None = 0, Slash, StartWindup, EnterHold, StartReverse, StartThrust, BackToIdle };
 enum class SlashResult : unsigned char { Miss = 0, Wall, Flesh };
 
 struct StepIn
 {
 	State state;
-	float phaseLeft;		// s left in the running stab stage (P15as.2)
+	float phaseLeft;		// s left in the running stab stage (Windup, Reverse, Thrust); <= 0 = the stage is due (the codebase's countdown convention)
 	bool attack, attack2;		// IN_ATTACK / IN_ATTACK2 down this command
-	bool attack2Latched;		// P15as.2: attack2 must be released before a new stab
+	bool attack2Latched;		// attack2 must be released before a new stab (set by a cancel)
 	bool cycleReady;		// the slash / stab cycle is over (m_flNextPrimaryAttack due)
 	bool switchDeferred;		// a switch waits for this weapon: no new attack starts
 };
 struct StepOut { State state; Action action; bool attack2Latched; };
-// P15as.1: Idle + attack + cycleReady + !switchDeferred -> Slash; everything else None (P15as.2 adds the stab rows). A state out of range reads as Idle.
+// Idle: nothing while a switch waits; attack2 (not latched, cycle over) -> StartWindup; else attack + cycle over -> Slash. Windup: attack ignored; attack2 held -> wait, then
+// EnterHold once the wind-up is over; released on or after its last frame -> StartThrust (a full wind-up); released earlier -> StartReverse (the cancel, latch set).
+// Hold: attack2 held -> wait for ever; released -> StartThrust. Reverse and Thrust: BackToIdle when over, every input ignored. A state out of range reads as Idle.
 StepOut Step( const StepIn &in );
 
 float SlashCycle( const Def &d, SlashResult r );	// Miss -> slashMissCycle, Wall / Flesh -> slashHitCycle; an out-of-range result counts as a miss
 int SlashDamage( const Def &d );			// whole points, >= 1
+
+// the stab (P15as.2), all in seconds / frames of stab_release unless said otherwise
+float FrameTime( int frame, float fps );					// frame / fps; fps <= 0 -> 0
+float ReverseLength( float windupLen, float phaseLeftAtRelease );		// the wind-up played backwards takes as long as it had played forward: clamp( windupLen - phaseLeft, 0, windupLen )
+float ReverseFrame( float phaseLeft, float fps, int numFrames );		// the frame of stab_start to show while the reverse has phaseLeft to go: clamp( phaseLeft * fps, 0, numFrames - 1 )
+bool InThrustWindow( const Def &d, float elapsed, float fps );		// FrameTime( thrustStartFrame ) <= elapsed <= FrameTime( thrustEndFrame )
+float StabReachAt( const Def &d, float elapsed, float fps );		// stabMinReach before the thrust, linear to stabReach at full extension, stabReach after
+float StabProgressAt( const Def &d, float elapsed, float fps );		// stabMinProgress at the thrust start, linear to 1 at full extension, 1 after
+float BladeTimeFor( const Def &d, float dist, float fps );			// the elapsed time at which StabReachAt reaches dist (dist <= stabMinReach: the thrust start; dist >= stabReach: full extension)
+int StabDamage( const Def &d, float dist, float progress );			// dist beyond stabReach (or NaN) -> 0; else max( 1, round( stabMaxDamage * clamp( progress, 0, 1 )))
 // The seconds a switch must wait (0 = switch now): Idle -> the slash lock (kSlashSwitchLock: slashAnimLeft or slashCycleLeft), Hold -> 0,
 // Windup / Reverse / Thrust -> phaseLeft (P15as.2). Negative inputs count as 0.
 float BusyLeft( State s, float phaseLeft, float slashAnimLeft, float slashCycleLeft, SwitchLock lock );

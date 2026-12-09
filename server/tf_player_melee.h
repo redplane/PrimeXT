@@ -34,12 +34,25 @@ struct Hit
 bool TraceMelee( CBasePlayer *pl, float reach, TraceResult &tr, Hit &out );
 
 // The sounds, the effects and the damage of a touched swing: returns the damage dealt to the target (0 when it cannot take any).
-int ApplyMeleeDamage( CBasePlayer *pl, const tf_melee::Def &d, const Hit &h, int damage );
+// fleshSound: the sound of a hit on flesh (the stab sound); nullptr = one of the Def's hit sounds (the slash).
+int ApplyMeleeDamage( CBasePlayer *pl, const tf_melee::Def &d, const Hit &h, int damage, const char *fleshSound = nullptr );
 
 // One slash: trace, effects, damage, log. Returns the result (the caller sets the cycle from it).
 tf_melee::SlashResult Slash( CBasePlayer *pl, const tf_melee::Def &d, const char *weaponCode );
 
+// P15as.2, the stab: one probe of the thrust (one per command while the blade is out): the blade reaches tf_melee::StabReachAt( elapsed ) along the aim. Returns true when the stab is
+// resolved (it hit a player, an NPC, a breakable or the world); false = nothing in reach yet, try the next command. Damage = StabDamage( the distance, the progress of the thrust when the blade
+// first reached that distance ); the stab sound on flesh, the wall sound and a decal on a wall; logs one TFMELEE stab line.
+bool Stab( CBasePlayer *pl, const tf_melee::Def &d, float elapsed, float prevElapsed, float fps, const char *weaponCode );
+// the hit window passed with nothing touched: logs the miss (no hit sound)
+void StabMiss( CBasePlayer *pl, const tf_melee::Def &d, const char *weaponCode, float elapsed );
+
 #ifdef TF_DEV_TESTS
+// test build: the record of the stabs (tf_test_melee reads it); result Miss = the window passed with nothing in reach
+struct StabRecord { int player; tf_melee::SlashResult result; int target; int dealt; float dist, reach, elapsed, progress, time, hpBefore, hpAfter; };
+int StabRecordTotal();
+const StabRecord *StabRecordAt( int n );
+void ResetStabRecords();
 // test build: the record of the slashes (tf_test_melee reads it): the last kMaxRecords, oldest first when more were made
 struct Record { int player; tf_melee::SlashResult result; int target; int dealt; float dist; bool hull; float cycle; float time; float hpBefore, hpAfter; };
 constexpr int kMaxRecords = 64;

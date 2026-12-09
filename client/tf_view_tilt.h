@@ -46,10 +46,10 @@ inline int FindCameraBone( const studiohdr_t *hdr )
 	return -1;
 }
 
-// the sequences that tilt the view: draw, draw_initial, draw_empty, reload, reload_empty, holster, holster_empty (by name prefix) and the grenade set's pullpin and throw (P15ac)
+// the sequences that tilt the view: draw, draw_initial, draw_empty, reload, reload_empty, holster, holster_empty (by name prefix), the grenade set's pullpin and throw (P15ac) and the knife's stab_start and stab_release (P15as.2: the stab prefix; the reverse of a cancelled stab is stab_start)
 inline bool IsTiltSequenceLabel( const char *label )
 {
-	return label && ( !Q_strnicmp( label, "draw", 4 ) || !Q_strnicmp( label, "reload", 6 ) || !Q_strnicmp( label, "holster", 7 ) || !Q_strnicmp( label, "pullpin", 7 ) || !Q_strnicmp( label, "throw", 5 ));
+	return label && ( !Q_strnicmp( label, "draw", 4 ) || !Q_strnicmp( label, "reload", 6 ) || !Q_strnicmp( label, "holster", 7 ) || !Q_strnicmp( label, "pullpin", 7 ) || !Q_strnicmp( label, "throw", 5 ) || !Q_strnicmp( label, "stab", 4 ));
 }
 
 inline bool IsTiltSequence( const studiohdr_t *hdr, int sequence )
