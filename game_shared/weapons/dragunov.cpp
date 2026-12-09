@@ -62,13 +62,11 @@ const char *CDragunovWeaponContext::EmptySound() const
 bool CDragunovWeaponContext::Deploy()
 {
 	// the SniperRifle class maps to the "ak47" / "rifle" player animation sets (tf_player_anim); "ak47" is the deploy extension
-	if( !DefaultDeploy( TF_WEAPON_MODEL( DRAGUNOV_CODE, "v" ), DRAGUNOV_P_MODEL, DRAGUNOV_DRAW, DRAGUNOV_HOLD_EXT ))
+	if( !DefaultDeploy( TF_WEAPON_MODEL( DRAGUNOV_CODE, "v" ), DRAGUNOV_P_MODEL, tf_weapon_anim::kFromSet, DRAGUNOV_HOLD_EXT ))
 		return false;
 
 	ScopedDeploy();	// Holster left the FOV at 0: nothing to resume
-	// CS DefaultDeploy: next attack +0.75 s, idle +1.5 s. [RGD] weapons.cpp DefaultDeploy
-	m_pLayer->SetPlayerNextAttackTime( m_pLayer->GetWeaponTimeBase( UsePredicting()) + DRAGUNOV_DEPLOY_DELAY );
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 1.5f;
+	// P15ar: the draw sequence's length sets the next attack and the idle (DefaultDeploy); CS waited 0.75 s
 	return true;
 }
 
@@ -102,8 +100,8 @@ void CDragunovWeaponContext::PrimaryAttack()
 #endif
 
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	const int anim = tf_shoot_anim::ChooseShootAnim( PlaysLastShotAnim(), LastShotAnim(), DRAGUNOV_SHOOT1 + m_pLayer->GetRandomInt( seed, 0, 1 ) );	// the model has fire1-2: at random
-	SendShootAnim( anim );	// P12i: also moves the reload block to the end of this animation
+	// P15ar: one shoot animation; the round that empties the magazine plays shoot_empty (found by name)
+	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P12i: also moves the reload block to the end of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -130,12 +128,12 @@ void CDragunovWeaponContext::PrimaryAttack()
 	params.fparam2 = vecDir.y;
 	params.iparam1 = anim;
 	params.iparam2 = 0;
-	params.bparam1 = 0;
+	params.bparam1 = ( m_iClip == 0 ) ? 1 : 0;
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
 	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( DRAGUNOV_CYCLE_TIME );	// [RGD] wpn_g3sg1.cpp:91-106
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + DRAGUNOV_IDLE_AFTER_SHOT;
+	// P15ar: the idle ( idle / idle_empty ) is due when the shot animation ends (SendNamedShootAnim); CS waited 1.8 s
 
 	// CS retail kick ([RGD] wpn_g3sg1.cpp:193-196), drawn from the shot's seed (equal on both sides). The punch is read and set (the FAMAS pattern)
 	Vector punch = m_pLayer->GetPlayerPunchangle();
@@ -146,11 +144,26 @@ void CDragunovWeaponContext::PrimaryAttack()
 	m_pLayer->SetPlayerPunchangle( punch );
 }
 
-float CDragunovWeaponContext::FallbackShootAnimLength( int iAnim ) const
+float CDragunovWeaponContext::FallbackAnimLength( tf_weapon_anim::Role r ) const
 {
-	if( iAnim >= DRAGUNOV_SHOOT1 && iAnim <= DRAGUNOV_SHOOT2 )
+	using tf_weapon_anim::Role;
+	switch( r )
+	{
+	case Role::Draw: case Role::DrawEmpty:
+		return DRAGUNOV_DRAW_ANIM_TIME;
+	case Role::DrawInitial:
+		return DRAGUNOV_DRAW_INITIAL_ANIM_TIME;
+	case Role::Shoot:
 		return DRAGUNOV_SHOOT_ANIM_TIME;
-	return 0.0f;
+	case Role::ShootEmpty:
+		return DRAGUNOV_SHOOT_EMPTY_ANIM_TIME;
+	case Role::Reload:
+		return DRAGUNOV_RELOAD_ANIM_TIME;
+	case Role::ReloadEmpty:
+		return DRAGUNOV_RELOAD_EMPTY_ANIM_TIME;
+	default:
+		return 0.0f;	// idle: none; holster: an unreadable model switches at once
+	}
 }
 
 void CDragunovWeaponContext::Reload()
@@ -161,20 +174,12 @@ void CDragunovWeaponContext::Reload()
 
 	ScopedReload();	// the reload drops the zoom, [RGD] wpn_g3sg1.cpp (the reload drops the zoom)
 	// with the chamber (P11f) a non-empty magazine fills to 10 + 1, an empty one to 10
-	DefaultReload( DRAGUNOV_MAX_CLIP, DRAGUNOV_RELOAD, DRAGUNOV_RELOAD_TIME );
+	DefaultReload( DRAGUNOV_MAX_CLIP, tf_weapon_anim::kFromSet, DRAGUNOV_RELOAD_TIME );	// P15ar: reload / reload_empty, the time is the animation's length
 }
 
 void CDragunovWeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
 
-	if( HoldsLastShotPose())	// P14i: the last-shot pose stays until reload or switch
-		return;
-
-	if( m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting()))
-		return;
-
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + DRAGUNOV_IDLE_TIME;	// as the AR-10 ([RGD] wpn_sg550.cpp:233)
-	if( m_iClip != 0 )
-		SendWeaponAnim( DRAGUNOV_IDLE );
+	NamedWeaponIdle();	// P15ar: idle, or idle_empty while empty
 }
