@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #pragma once
 #include "tf_loadout_choice.h"
+#include "weapons/tf_map_loadout.h"
 
 class CBasePlayer;
 class CBasePlayerItem;
@@ -40,6 +41,8 @@ void Equip( CBasePlayer *pl, const char *why );					// Strip, game_player_equip 
 int Strip( CBasePlayer *pl, const char *why );					// everything but the C4; never a weapon box
 void Give( CBasePlayer *pl, const tf_loadout_choice::Loadout &l, const char *why );
 CBasePlayerItem *TF_GiveLoadoutItem( CBasePlayer *pl, const char *classname );	// the given item, or nullptr (the entity is removed)
+// P15as.5: the rule of the map being played (fy_ / aim_ -> melee only; the test build cvar tf_dev_melee_only overrides it); logs "TFLOADOUT map-rule" once per map
+tf_map_loadout::MapRule CurrentMapRule( void );
 void OnRestore( CBasePlayer *pl );						// level change / save load: no spawn point until the next spawn
 
 // P15aq.3: the B change. The server is the judge: the client only asks (tf_loadout_apply <wire>) and shows the verdict it is sent (user message TFLoadout, 2 bytes: verdict, event).
@@ -58,6 +61,7 @@ ApplyResult Apply( CBasePlayer *pl, const char *wire, tf_loadout_choice::Verdict
 void SetSpawnReason( const char *why, int round );
 
 #ifdef TF_DEV_TESTS
+void RegisterDevCvar( void );	// P15as.5: tf_dev_melee_only (-1 auto from the map name, 0 full loadout, 1 melee only)
 void TestForbidMode( bool forbid );	// P15aq.3: the mode refuses the B change (the real modes all allow it)
 int TestRecvLines( void );	// the number of "TFLOADOUT recv" lines printed so far (spam test)
 int TestEquipLines( void );	// the number of "TFLOADOUT equip" lines printed so far

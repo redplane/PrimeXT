@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons.h"
 #include "gamerules.h"
 #include "weapons/tf_weapon_registry.h"
+#include "tf_loadout_server.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_loadout.h"
 #include "bot/tf_bot_combat.h"
@@ -49,6 +50,11 @@ void CTfBot::GiveRolledPrimary( CBasePlayer *pl, const char *why )
 	const tf_weapon_registry::WeaponEntry *we = id >= 0 ? tf_weapon_registry::FindById( id ) : nullptr;
 	if( !we || !pl->IsAlive())
 		return;
+	if( tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly )	// P15as.5: fy_ / aim_ maps give only the knife
+	{
+		ALERT( at_console, "TFBOT loadout slot=%d skipped why=melee-only-map\n", m_index );
+		return;
+	}
 
 	// the old primary is removed without a drop (like the C4 at the round start): the HUD slot 1 items
 	char stripped[32] = "none";
