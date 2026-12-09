@@ -95,4 +95,6 @@ private:
 	const char *m_cardClass[tf_menu_style::kMaxCards] = {};
 	int m_cardCount = 0;
 	int m_shift = 0;
+	HFont m_rowFont = 0;
+	int m_rowFontTall = 0;
 };

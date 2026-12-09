@@ -25,6 +25,10 @@ inline unsigned int Amber( void )	{ return PackRGBA( 240, 180, 24, 255 ); }
 inline unsigned int Text( void )	{ return PackRGBA( 232, 232, 220, 255 ); }
 inline unsigned int Dim( void )		{ return PackRGBA( 150, 150, 140, 255 ); }
 inline unsigned int Warn( void )	{ return PackRGBA( 255, 120, 90, 255 ); }
+inline unsigned int RowTitle( void )	{ return PackRGBA( 242, 234, 216, 255 ); }	// slot titles of the left panel: a pale warm white (was amber)
+
+// text height of the left panel rows (the small font is 20): about 15 % smaller than the cards and the buttons. Only the slot titles and the weapon names use it.
+constexpr int kRowCharHeight = 17;
 
 // geometry (x, y, w, h)
 constexpr int kLeftX = 24, kLeftY = 98, kLeftW = 380, kPanelH = 592;
