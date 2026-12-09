@@ -1,7 +1,7 @@
 /*
 knife.h - Tactical Force P15as: the knife (weapon_knife), the first melee weapon
 Melee slot (HUD slot 3, key 3), never runs out, never reloads, never dry-fires. Slash (primary attack) like the Counter-Strike knife: 35 damage, 1.2 m reach,
-a hull check so a near-miss still connects, 0.4 s between slashes after a hit, 0.35 s after a miss. The stab (secondary attack) is P15as.2.
+a hull check so a near-miss still connects, 0.4 s between slashes after a hit, 0.35 s after a miss. The stab (secondary attack, P15as.2): hold to wind up (stab_start), hold as long as wanted, release to thrust (stab_release) for up to 80 damage, release early to cancel (the wind-up plays backwards).
 The 6-animation melee set: idle, slash, draw, stab_start, stab_release, holster (found by name). Not droppable (the human): G does nothing, no death drop.
 Sustained-fire accuracy, rate of fire and the round in the chamber: exempt by construction (the knife fires no shot): no SetSustainedAccuracy, no SustainedFor row,
 no RangeFor row, <W>_CHAMBER false.
@@ -37,6 +37,15 @@ static_assert( tf_trigger::IsValidDef( KNIFE_TRIGGER_MODES ), "the default mode 
 #define KNIFE_SLASH_REACH	48.0f		// u = 1.2 m [human] Q5
 #define KNIFE_SLASH_HIT_CYCLE	0.4f		// s [human] Q6 (CS): after a hit, a wall included
 #define KNIFE_SLASH_MISS_CYCLE	0.35f		// s: after a miss
+// the stab (P15as.2)
+#define KNIFE_STAB_MAX_DAMAGE		80.0f	// [human] goal: at full extension within the reach
+#define KNIFE_STAB_REACH		48.0f	// u = 1.2 m [human] Q5
+#define KNIFE_STAB_MIN_REACH		16.0f	// u, O4 (default taken, tunable): the blade's reach at the start of the thrust
+#define KNIFE_STAB_MIN_PROGRESS		0.5f	// [human] Q4: 50 % at the start of the thrust, rising linearly to 100 % at full extension
+#define KNIFE_THRUST_START_FRAME	2	// stab_release.smd (Bone25, 2026-12-09): frames 0-2 are the hold pose
+#define KNIFE_FULL_EXTENSION_FRAME	4	// full extension (100 %)
+#define KNIFE_THRUST_END_FRAME		13	// the blade starts to come back after this frame: the end of the hit window
+#define KNIFE_STAB_FPS			35.0f	// stab_start and stab_release; used only when the model cannot be read
 // used only when the model cannot be read (the lengths of the human's v_knife.mdl, (frames - 1) / fps)
 #define KNIFE_IDLE_TIME		12.5f
 #define KNIFE_SLASH_TIME	1.18f		// 66 frames at 55 fps

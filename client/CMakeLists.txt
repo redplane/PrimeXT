@@ -52,6 +52,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_loadout_selftest.cpp"
 	"tf_flashbang_selftest.cpp"
 	"tf_melee_selftest.cpp"
+	"tf_view_frame.cpp"
 	"tf_flash_effect.cpp"
 	"tf_occlusion_selftest.cpp"
 	"tf_nav_selftest.cpp"

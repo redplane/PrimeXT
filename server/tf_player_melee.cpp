@@ -106,7 +106,7 @@ bool TraceMelee( CBasePlayer *pl, float reach, TraceResult &tr, Hit &out )
 	return true;
 }
 
-int ApplyMeleeDamage( CBasePlayer *pl, const tf_melee::Def &d, const Hit &h, int damage )
+int ApplyMeleeDamage( CBasePlayer *pl, const tf_melee::Def &d, const Hit &h, int damage, const char *fleshSound )
 {
 	CBaseEntity *target = h.target;
 	TraceResult &tr = *h.tr;
@@ -115,7 +115,7 @@ int ApplyMeleeDamage( CBasePlayer *pl, const tf_melee::Def &d, const Hit &h, int
 
 	if( h.kind == tf_melee::SlashResult::Flesh )
 	{
-		EMIT_SOUND_DYN( ENT( pl->pev ), CHAN_ITEM, PickOne( d.hitSound, 4 ), 1.0f, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 15 ));
+		EMIT_SOUND_DYN( ENT( pl->pev ), CHAN_ITEM, fleshSound ? fleshSound : PickOne( d.hitSound, 4 ), 1.0f, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 15 ));
 	}
 	else
 	{
@@ -149,7 +149,12 @@ namespace
 {
 Record g_records[kMaxRecords];
 int g_recordTotal = 0;
+StabRecord g_stabRecords[kMaxRecords];
+int g_stabRecordTotal = 0;
 }
+int StabRecordTotal() { return g_stabRecordTotal; }
+const StabRecord *StabRecordAt( int n ) { return ( n >= 0 && n < g_stabRecordTotal && n >= g_stabRecordTotal - kMaxRecords ) ? &g_stabRecords[n % kMaxRecords] : nullptr; }
+void ResetStabRecords() { g_stabRecordTotal = 0; }
 int RecordTotal() { return g_recordTotal; }
 const Record *RecordAt( int n ) { return ( n >= 0 && n < g_recordTotal && n >= g_recordTotal - kMaxRecords ) ? &g_records[n % kMaxRecords] : nullptr; }
 void ResetRecords() { g_recordTotal = 0; }
@@ -197,5 +202,63 @@ tf_melee::SlashResult Slash( CBasePlayer *pl, const tf_melee::Def &d, const char
 	g_recordTotal++;
 #endif
 	return result;
+}
+
+namespace
+{
+void LogStab( CBasePlayer *pl, const char *weaponCode, tf_melee::SlashResult result, int targetIdx, float dist, float reach, float elapsed, float progress, int dealt, float hpBefore, float hpAfter )
+{
+	ALERT( at_aiconsole, "TFMELEE stab p=%d w=%s result=%s target=%d dist=%.1f reach=%.1f elapsed=%.3f progress=%.3f dmg=%d hp=%.0f->%.0f\n", pl->entindex(), weaponCode,
+		tf_melee::SlashResultName( result ), targetIdx, dist, reach, elapsed, progress, dealt, hpBefore, hpAfter );
+#ifdef TF_DEV_TESTS
+	StabRecord &rec = g_stabRecords[g_stabRecordTotal % kMaxRecords];
+	rec.player = pl->entindex();
+	rec.result = result;
+	rec.target = targetIdx;
+	rec.dealt = dealt;
+	rec.dist = dist;
+	rec.reach = reach;
+	rec.elapsed = elapsed;
+	rec.progress = progress;
+	rec.time = gpGlobals->time;
+	rec.hpBefore = hpBefore;
+	rec.hpAfter = hpAfter;
+	g_stabRecordTotal++;
+#endif
+}
+}
+
+bool Stab( CBasePlayer *pl, const tf_melee::Def &d, float elapsed, float prevElapsed, float fps, const char *weaponCode )
+{
+	const float reach = tf_melee::StabReachAt( d, elapsed, fps );
+	TraceResult tr;
+	Hit h;
+	if( !TraceMelee( pl, reach, tr, h ))
+		return false;
+	float dist = h.dist;
+	// the blade reaches what the trace found only when its reach is there: a hull near-miss contact the refinement put past the current reach is not touched yet (a later probe, with the
+	// blade further out, finds it); float noise of the trace is no reason to refuse
+	if( dist > reach + 0.05f )
+		return false;
+	if( dist > d.stabReach )
+		dist = d.stabReach;
+	// the blade first reached `dist` at tBlade: a target that was already there gets the progress of that moment (the same damage whatever the frame rate); one that moved into
+	// the blade since the last probe gets the progress of the last probe; never a moment that has not happened yet (a hull contact is refined past the blade)
+	float tProgress = tf_melee::BladeTimeFor( d, dist, fps );
+	if( tProgress < prevElapsed )
+		tProgress = prevElapsed;
+	if( tProgress > elapsed )
+		tProgress = elapsed;
+	const float progress = tf_melee::StabProgressAt( d, tProgress, fps );
+	const int damage = tf_melee::StabDamage( d, dist, progress );
+	const float hpBefore = h.target->pev->health;
+	const int dealt = ApplyMeleeDamage( pl, d, h, damage, d.stabSound );
+	LogStab( pl, weaponCode, h.kind, ENTINDEX( h.target->edict()), dist, reach, elapsed, progress, dealt, hpBefore, h.target->pev->health );
+	return true;
+}
+
+void StabMiss( CBasePlayer *pl, const tf_melee::Def &d, const char *weaponCode, float elapsed )
+{
+	LogStab( pl, weaponCode, tf_melee::SlashResult::Miss, 0, 0.0f, d.stabReach, elapsed, 0.0f, 0, 0.0f, 0.0f );
 }
 }

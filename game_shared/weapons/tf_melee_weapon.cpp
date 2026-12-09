@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "weapons/tf_melee_weapon.h"
 #include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_shoot_anim.h"
 #include <utility>
 #include <stdio.h>
 
@@ -87,6 +88,10 @@ bool CPlayerBaseMelee::Deploy()
 	m_flPhaseLeft = 0.0f;
 	m_flSlashAnimLeft = 0.0f;
 	m_fAttack2Latched = false;
+	m_flReverseLen = 0.0f;
+	m_flStabReleaseLen = 0.0f;
+	m_fStabResolved = true;
+	m_flStabPrevElapsed = 0.0f;
 	if( !DefaultDeploy( const_cast<char *>( ViewModel() ), const_cast<char *>( WorldModel() ), tf_weapon_anim::kFromMeleeSet, const_cast<char *>( HoldExtension() )))
 		return false;
 	m_iClip = WEAPON_NOCLIP;
@@ -99,28 +104,62 @@ bool CPlayerBaseMelee::Deploy()
 	return true;
 }
 
+void CPlayerBaseMelee::CancelStab( const char *why )
+{
+	const bool stabbing = m_state != State::Idle;
+	if( stabbing )
+	{
+		char extra[48];
+		sprintf_s( extra, sizeof( extra ), "why=%s state=%s", why, tf_melee::StateName( m_state ));
+		Log( "stab cancel", extra );
+	}
+	m_state = State::Idle;
+	m_flPhaseLeft = 0.0f;
+	m_fStabResolved = true;
+	m_fAttack2Latched = true;	// secondary attack must be released before the next stab
+}
+
+void CPlayerBaseMelee::OnMeleeHolsterStart()
+{
+	if( m_state == State::Thrust && m_flPhaseLeft <= 0.0f )
+	{
+		BackToIdle( "thrust" );	// the thrust was over: the switch was just due
+		return;
+	}
+	if( m_state != State::Idle )
+		CancelStab( "holster" );	// from the hold (or a wind-up that just ended): no damage
+}
+
 void CPlayerBaseMelee::Holster()
 {
 	if( m_state != State::Idle || m_flSlashAnimLeft > 0.0f )
-		Log( "reset", "why=holster" );	// the slash (or, in P15as.2, a stab) in progress is gone: no damage after the weapon left the hand
+		Log( "reset", "why=holster" );	// the slash or the stab in progress is gone: no damage after the weapon left the hand
+	if( m_state != State::Idle )
+		CancelStab( "holster" );
 	m_state = State::Idle;
 	m_flPhaseLeft = 0.0f;
 	m_flSlashAnimLeft = 0.0f;
 	m_fSwitchDeferred = false;
 	m_fAttack2Latched = false;
+	m_fStabResolved = true;
 	CBaseWeaponContext::Holster();
 }
 
-void CPlayerBaseMelee::WeaponIdle()
+void CPlayerBaseMelee::SendIdle()
 {
-	if( m_state != State::Idle || m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting() ))
-		return;
 	int seq = -1;
 	bool fromModel = false;
 	const float len = MeleeAnimLength( MeleeRole::Idle, &seq, &fromModel );
 	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting() ) + ( len > 1.0f ? len : 60.0f );	// a looping idle is sent again at its end
 	if( seq >= 0 )
 		SendWeaponAnim( seq );
+}
+
+void CPlayerBaseMelee::WeaponIdle()
+{
+	if( m_state != State::Idle || m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting() ))
+		return;
+	SendIdle();
 }
 
 void CPlayerBaseMelee::ItemPostFrameBegin()
@@ -134,22 +173,152 @@ void CPlayerBaseMelee::ItemPostFrameBegin()
 	in.cycleReady = CanAttack( m_flNextPrimaryAttack );
 	in.switchDeferred = m_fSwitchDeferred;
 	const tf_melee::StepOut out = tf_melee::Step( in );
+	const State stateBefore = m_state;
 	m_state = out.state;
 	m_fAttack2Latched = out.attack2Latched;
 
+	const float phaseLeftBefore = m_flPhaseLeft;
 	switch( out.action )
 	{
 	case Action::Slash:
 		DoSlash();
 		break;
-	case Action::None:
-	case Action::StartWindup:	// P15as.2
+	case Action::StartWindup:
+		StartWindup();
+		break;
 	case Action::EnterHold:
+		m_flPhaseLeft = 0.0f;
+		Log( "stab hold" );
+		break;
 	case Action::StartReverse:
+		StartReverse( phaseLeftBefore );
+		break;
 	case Action::StartThrust:
+		StartThrust();
+		break;
 	case Action::BackToIdle:
+		BackToIdle( stateBefore == State::Thrust ? "thrust" : "cancel" );
+		break;
+	case Action::None:
 		break;
 	}
+#ifndef CLIENT_DLL
+	if( m_state == State::Thrust )
+		ProbeStab();
+#endif
+}
+
+float CPlayerBaseMelee::StabFps( tf_weapon_anim::MeleeRole r )
+{
+	const tf_melee::Def *d = Def();
+	const float fps = tf_shoot_anim::SequenceFps( m_pLayer->GetViewModelHeader(), MeleeAnim( r ));
+	return fps > 0.0f ? fps : ( d ? d->stabFps : 35.0f );
+}
+
+void CPlayerBaseMelee::StartWindup()
+{
+	int seq = -1;
+	bool fromModel = false;
+	const float len = MeleeAnimLength( MeleeRole::StabStart, &seq, &fromModel );
+	SendWeaponAnim( seq >= 0 ? seq : 0 );
+	m_flPhaseLeft = len;
+	m_flSlashAnimLeft = 0.0f;	// a slash that was still playing is cut by the wind-up
+	m_flReverseLen = 0.0f;
+	m_flStabReleaseLen = 0.0f;
+	m_fStabResolved = true;
+	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting() ) + len + 60.0f;	// nothing idles during the stab
+	char extra[96];
+	sprintf_s( extra, sizeof( extra ), "seq=%d len=%.4f src=%s", seq, len, fromModel ? "model" : "fallback" );
+	Log( "stab windup", extra );
+}
+
+void CPlayerBaseMelee::StartReverse( float phaseLeftAtRelease )
+{
+	const float windupLen = MeleeAnimLength( MeleeRole::StabStart );
+	m_flReverseLen = tf_melee::ReverseLength( windupLen, phaseLeftAtRelease );
+	m_flPhaseLeft = m_flReverseLen;	// nothing is sent: the client sets the frame of stab_start itself (ViewFrameOverride)
+	const float fps = StabFps( MeleeRole::StabStart );
+	char extra[96];
+	sprintf_s( extra, sizeof( extra ), "reverse=%.4f frame=%.1f", m_flReverseLen, m_flReverseLen * fps );
+	Log( "stab cancel", extra );
+}
+
+void CPlayerBaseMelee::StartThrust()
+{
+	int seq = -1;
+	bool fromModel = false;
+	const float len = MeleeAnimLength( MeleeRole::StabRelease, &seq, &fromModel );
+	SendWeaponAnim( seq >= 0 ? seq : 0 );
+	m_flPhaseLeft = len;
+	m_flStabReleaseLen = len;
+	m_flReverseLen = 0.0f;
+	m_fStabResolved = false;
+	m_flStabPrevElapsed = 0.0f;
+	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting() ) + len + 60.0f;
+	char extra[96];
+	sprintf_s( extra, sizeof( extra ), "seq=%d len=%.4f src=%s", seq, len, fromModel ? "model" : "fallback" );
+	Log( "stab thrust", extra );
+#ifndef CLIENT_DLL
+	CBasePlayerWeapon *weapon = m_pLayer->GetWeaponEntity();
+	if( weapon && weapon->m_pPlayer )
+		weapon->m_pPlayer->SetAnimation( PLAYER_ATTACK1 );	// the third-person thrust (ref_shoot_knife)
+#endif
+}
+
+void CPlayerBaseMelee::BackToIdle( const char *why )
+{
+	const float now = m_pLayer->GetWeaponTimeBase( UsePredicting() );
+	m_state = State::Idle;
+	m_flPhaseLeft = 0.0f;
+	m_fStabResolved = true;
+	m_flNextPrimaryAttack = m_flNextSecondaryAttack = now;	// ready: the knife can slash or stab again
+	SendIdle();
+	char extra[48];
+	sprintf_s( extra, sizeof( extra ), "why=%s", why );
+	Log( "stab end", extra );
+}
+
+void CPlayerBaseMelee::ProbeStab()
+{
+#ifndef CLIENT_DLL
+	if( m_fStabResolved )
+		return;
+	const tf_melee::Def *d = Def();
+	CBasePlayerWeapon *weapon = m_pLayer->GetWeaponEntity();
+	CBasePlayer *pl = weapon ? weapon->m_pPlayer : nullptr;
+	if( !d || !pl )
+	{
+		m_fStabResolved = true;
+		return;
+	}
+	const float fps = StabFps( MeleeRole::StabRelease );
+	const float elapsed = m_flStabReleaseLen - ( m_flPhaseLeft > 0.0f ? m_flPhaseLeft : 0.0f );
+	if( elapsed < tf_melee::FrameTime( d->thrustStartFrame, fps ))
+		return;		// the hold pose: the blade has not started
+	if( elapsed > tf_melee::FrameTime( d->thrustEndFrame, fps ))
+	{
+		// the window passed with nothing touched: the blade is on its way back
+		tf_player_melee::StabMiss( pl, *d, WeaponLogName(), elapsed );
+		m_fStabResolved = true;
+		return;
+	}
+	if( tf_player_melee::Stab( pl, *d, elapsed, m_flStabPrevElapsed, fps, WeaponLogName() ))
+		m_fStabResolved = true;
+	m_flStabPrevElapsed = elapsed;
+#endif
+}
+
+bool CPlayerBaseMelee::ViewFrameOverride( float &frame, int &numFrames )
+{
+	if( m_state != State::Reverse || !Def() )
+		return false;
+	const float fps = StabFps( MeleeRole::StabStart );
+	const float len = MeleeAnimLength( MeleeRole::StabStart );
+	numFrames = (int)( len * fps + 0.5f ) + 1;
+	if( numFrames < 2 )
+		return false;
+	frame = tf_melee::ReverseFrame( m_flPhaseLeft, fps, numFrames );
+	return true;
 }
 
 void CPlayerBaseMelee::DoSlash()

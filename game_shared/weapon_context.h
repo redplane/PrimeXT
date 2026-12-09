@@ -77,6 +77,9 @@ public:
 	virtual bool CanHolster() { return true; };		// can this weapon be put away right nxow?
 	// Tactical Force P15ac (D16): a switch requested while the weapon is busy waits for the running animation (a grenade). 0 = not busy (every gun: unchanged).
 	virtual float BusyAnimLeft() { return 0.0f; }
+	// P15as.2: the client draws the view model at a frame of the current sequence it sets itself (the melee stab's reverse). false = the engine animates it as always.
+	// frame = the frame to show (0 .. numFrames - 1), numFrames = the frames of the sequence; the view model is then held at that frame (frame rate 0).
+	virtual bool ViewFrameOverride( float &frame, int &numFrames ) { return false; }
 	virtual bool IsPinOutPose() const { return false; }	// P15ac: the p_ pose bit "armed" of a grenade (the pin is out)
 	// P15as: what this weapon says about being dropped. SlotRule (every gun, grenade, the C4) = the slot's rule decides (tf_loadout::GetSlotRule); a melee weapon
 	// answers from its droppable property (the knife: NotDroppable), which wins over the Melee slot's default rule.
