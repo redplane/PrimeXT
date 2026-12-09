@@ -28,9 +28,11 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/c4.h"
 #include "weapons/m61.h"
 #include "weapons/flashbang.h"
+#include "weapons/knife.h"
 #ifdef TF_DEV_TESTS
 #include "weapons/tf_dev_grenade.h"
 #include "weapons/tf_dev_meter.h"
+#include "weapons/tf_dev_melee.h"
 #endif
 
 namespace tf_weapon_registry
@@ -58,7 +60,9 @@ const WeaponEntry kEntries[] = {
 	{ SCOUT_CODE, "weapon_scout", WEAPON_SCOUT, "SCOUT", SCOUT_TRIGGER_MODES, WeaponClass::SniperRifle, SCOUT_P_MODEL, SCOUT_WEIGHT_KG, SCOUT_LAST_SHOT_ANIM, SCOUT_HOLD_EXT, SCOUT_NAMED_ANIMS },	// P15ap
 	{ M61_CODE, "weapon_m61", WEAPON_M61, "M61", M61_TRIGGER_MODES, WeaponClass::Grenade, M61_P_MODEL, M61_WEIGHT_KG, -1, M61_HOLD_EXT, M61_NAMED_ANIMS, M61_GRENADE_ANIMS },	// P15ac
 	{ FLASHBANG_CODE, "weapon_flashbang", WEAPON_FLASHBANG, "Flashbang", FLASHBANG_TRIGGER_MODES, WeaponClass::Grenade, FLASHBANG_P_MODEL, FLASHBANG_WEIGHT_KG, -1, FLASHBANG_HOLD_EXT, FLASHBANG_NAMED_ANIMS, FLASHBANG_GRENADE_ANIMS },	// P15ag
+	{ KNIFE_CODE, "weapon_knife", WEAPON_KNIFE, "KNIFE", KNIFE_TRIGGER_MODES, WeaponClass::Melee, KNIFE_P_MODEL, KNIFE_WEIGHT_KG, -1, KNIFE_HOLD_EXT, KNIFE_NAMED_ANIMS, KNIFE_GRENADE_ANIMS, KNIFE_SHOTGUN_ANIMS, KNIFE_MELEE_ANIMS },	// P15as: the first melee weapon
 #ifdef TF_DEV_TESTS
+	{ TF_DEVMELEE_CODE, "weapon_devmelee", WEAPON_TF_DEVMELEE, "DEV MELEE", KNIFE_TRIGGER_MODES, WeaponClass::Melee, KNIFE_P_MODEL, KNIFE_WEIGHT_KG, -1, KNIFE_HOLD_EXT, false, false, false, true },	// P15as: the droppable dev melee weapon (knife models)
 	{ TF_DEVGRENADE1_CODE, "weapon_devgrenade1", WEAPON_TF_DEVGRENADE1, "DEV GREN 1", M61_TRIGGER_MODES, WeaponClass::Grenade, M61_P_MODEL, M61_WEIGHT_KG, -1, M61_HOLD_EXT, false, true },
 	{ TF_DEVGRENADE2_CODE, "weapon_devgrenade2", WEAPON_TF_DEVGRENADE2, "DEV GREN 2", M61_TRIGGER_MODES, WeaponClass::Grenade, M61_P_MODEL, M61_WEIGHT_KG, -1, M61_HOLD_EXT, false, true },
 	{ TF_DEVGRENADE3_CODE, "weapon_devgrenade3", WEAPON_TF_DEVGRENADE3, "DEV GREN 3", M61_TRIGGER_MODES, WeaponClass::Grenade, M61_P_MODEL, M61_WEIGHT_KG, -1, M61_HOLD_EXT, false, true },
@@ -94,6 +98,7 @@ const char *WeaponClassName( WeaponClass c )
 	case WeaponClass::Equipment: return "equipment";
 	case WeaponClass::Grenade: return "grenade";
 	case WeaponClass::Tool: return "tool";
+	case WeaponClass::Melee: return "melee";
 	}
 	return "";
 }

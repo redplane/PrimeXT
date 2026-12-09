@@ -406,7 +406,10 @@ void W_Precache(void)
 	// Tactical Force (P15ac): the M61 grenade (the count is its own ammo type, no ammo entity)
 	UTIL_PrecacheOtherWeapon( "weapon_m61" );
 	UTIL_PrecacheOtherWeapon( "weapon_flashbang" );	// P15ag: the flashbang grenade (grenade slot 2)
+	// Tactical Force (P15as): the knife (the Melee slot, no ammo)
+	UTIL_PrecacheOtherWeapon( "weapon_knife" );
 #ifdef TF_DEV_TESTS
+	UTIL_PrecacheOtherWeapon( "weapon_devmelee" );	// P15as: the droppable dev melee weapon
 	UTIL_PrecacheOtherWeapon( "weapon_devgrenade1" );
 	UTIL_PrecacheOtherWeapon( "weapon_devgrenade2" );
 	UTIL_PrecacheOtherWeapon( "weapon_devgrenade3" );

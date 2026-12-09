@@ -16,7 +16,7 @@ namespace tf_aim_distance
 Source SourceFor( tf_weapon_registry::WeaponClass weaponClass, bool hasWeapon, bool hasMuzzleCapture, int muzzleAgeFrames )
 {
 	using tf_weapon_registry::WeaponClass;
-	if( !hasWeapon || weaponClass == WeaponClass::Grenade || weaponClass == WeaponClass::Equipment )
+	if( !hasWeapon || weaponClass == WeaponClass::Grenade || weaponClass == WeaponClass::Equipment || weaponClass == WeaponClass::Melee )	// P15as: the knife has no muzzle (its attachments 0-2 are the camera bone's)
 		return Source::Hand;
 	if( !hasMuzzleCapture || muzzleAgeFrames < 0 || muzzleAgeFrames > kMaxMuzzleAgeFrames )
 		return Source::Hand;

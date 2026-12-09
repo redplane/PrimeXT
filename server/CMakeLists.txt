@@ -55,6 +55,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_occlusion.cpp"
 	"tf_bomb.cpp"
 	"tf_player_grenade.cpp"
+	"tf_player_melee.cpp"
 	"tf_flash_trace.cpp"
 	"tf_bomb_vis.cpp"
 	"tf_map_reset.cpp"
@@ -62,6 +63,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_eye_server.cpp"
 	"tf_loadout_server.cpp"
 	"tf_loadout_test.cpp"
+	"tf_melee_test.cpp"
 	"world.cpp"
 )
 

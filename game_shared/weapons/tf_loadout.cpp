@@ -62,6 +62,37 @@ bool CanDrop( int itemSlot )
 	return !r || r->droppable;
 }
 
+bool CanDropItem( int itemSlot, DropOverride o )
+{
+	switch( o )
+	{
+	case DropOverride::Droppable: return true;
+	case DropOverride::NotDroppable: return false;
+	case DropOverride::SlotRule: break;
+	}
+	return CanDrop( itemSlot );
+}
+
+bool DropsOnDeath( int itemSlot, DropOverride o, int *order )
+{
+	switch( o )
+	{
+	case DropOverride::Droppable:
+		if( order )
+			*order = kDroppableOverrideOrder;
+		return true;
+	case DropOverride::NotDroppable:
+		return false;
+	case DropOverride::SlotRule: break;
+	}
+	const SlotRule *r = GetSlotRule( itemSlot );
+	if( r && !r->dropOnDeath )
+		return false;
+	if( order )
+		*order = r ? r->deathDropOrder : kUnknownSlotOrder;
+	return true;
+}
+
 BoxFate DecideBoxFate( int weaponsWithModel, int ammoTypes, bool placedByMap )
 {
 	if( placedByMap )
@@ -85,10 +116,15 @@ const char *BoxFateName( BoxFate fate )
 
 GiveAction DecideGive( int itemSlot, int itemsInSlot )
 {
+	return DecideGive( itemSlot, itemsInSlot, DropOverride::SlotRule );
+}
+
+GiveAction DecideGive( int itemSlot, int itemsInSlot, DropOverride occupant )
+{
 	const SlotRule *r = GetSlotRule( itemSlot );
 	if( !r || itemsInSlot < r->maxItems )
 		return GiveAction::Give;
-	return r->droppable ? GiveAction::DropThenGive : GiveAction::RemoveThenGive;
+	return CanDropItem( itemSlot, occupant ) ? GiveAction::DropThenGive : GiveAction::RemoveThenGive;
 }
 
 const char *GiveActionName( GiveAction action )
@@ -104,6 +140,11 @@ const char *GiveActionName( GiveAction action )
 
 int ChooseDeathDrops( const int *itemSlots, int count, int *outIndices, int maxOut )
 {
+	return ChooseDeathDrops( itemSlots, nullptr, count, outIndices, maxOut );
+}
+
+int ChooseDeathDrops( const int *itemSlots, const DropOverride *overrides, int count, int *outIndices, int maxOut )
+{
 	if( !itemSlots || !outIndices || count <= 0 || maxOut <= 0 )
 		return 0;
 
@@ -112,10 +153,9 @@ int ChooseDeathDrops( const int *itemSlots, int count, int *outIndices, int maxO
 	int n = 0;
 	for( int i = 0; i < count && n < 64; i++ )
 	{
-		const SlotRule *r = GetSlotRule( itemSlots[i] );
-		if( r && !r->dropOnDeath )
+		int order = 0;
+		if( !DropsOnDeath( itemSlots[i], overrides ? overrides[i] : DropOverride::SlotRule, &order ))
 			continue;
-		const int order = r ? r->deathDropOrder : kUnknownSlotOrder;
 		int pos = n;
 		while( pos > 0 && orders[pos - 1] > order )
 		{

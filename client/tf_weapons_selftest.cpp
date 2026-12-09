@@ -33,6 +33,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/c4.h"
 #include "weapons/m61.h"
 #include "weapons/flashbang.h"
+#include "weapons/knife.h"
+#include "weapons/tf_melee.h"
+#include "weapons/tf_dev_melee.h"
 #include "weapons/tf_dev_grenade.h"
 #include "weapons/tf_dev_meter.h"
 #include "weapons/tf_grenade.h"
@@ -327,6 +330,55 @@ static bool SameInts( const int *a, int na, const int *b, int nb )
 		if( a[i] != b[i] )
 			return false;
 	return true;
+}
+
+// P15as: the droppable property of a weapon wins over its slot's rule (the knife is not droppable, a droppable melee weapon drops like a secondary)
+static void TestDropOverride( void )
+{
+	using namespace tf_loadout;
+	const DropOverride all[] = { DropOverride::SlotRule, DropOverride::Droppable, DropOverride::NotDroppable };
+	bool droppable = true, notDroppable = true, slotRule = true;
+	for( int slot = -1; slot <= 5; slot++ )
+	{
+		droppable = droppable && CanDropItem( slot, DropOverride::Droppable );
+		notDroppable = notDroppable && !CanDropItem( slot, DropOverride::NotDroppable );
+		slotRule = slotRule && CanDropItem( slot, DropOverride::SlotRule ) == CanDrop( slot );
+	}
+	Check( droppable && notDroppable && slotRule, "P15as CanDropItem: Droppable always, NotDroppable never, SlotRule = CanDrop( slot ), for the slots -1 to 5 (unknown slots included)" );
+	Check( !CanDropItem( 2, DropOverride::SlotRule ) && CanDropItem( 2, DropOverride::Droppable ) && !CanDropItem( 2, DropOverride::NotDroppable ), "P15as CanDropItem: the Melee slot says no by default; a Droppable weapon says yes (the property wins)" );
+	Check( all[0] == DropOverride::SlotRule && (int)DropOverride::SlotRule == 0, "P15as DropOverride: SlotRule is 0 (what a gun, a grenade and the C4 answer)" );
+
+	int order = -9;
+	Check( DropsOnDeath( 2, DropOverride::Droppable, &order ) && order == kDroppableOverrideOrder && order == 1, "P15as DropsOnDeath: a Droppable melee weapon drops on death with the Secondary's order (1)" );
+	order = -9;
+	Check( !DropsOnDeath( 2, DropOverride::NotDroppable, &order ) && order == -9, "P15as DropsOnDeath: NotDroppable never drops (order untouched)" );
+	order = -9;
+	Check( !DropsOnDeath( 2, DropOverride::SlotRule, &order ) && DropsOnDeath( 0, DropOverride::SlotRule, &order ) && order == 0 && DropsOnDeath( 1, DropOverride::SlotRule, &order ) && order == 1
+		&& DropsOnDeath( 4, DropOverride::SlotRule, &order ) && order == 2 && !DropsOnDeath( 3, DropOverride::SlotRule, nullptr ) && DropsOnDeath( 99, DropOverride::SlotRule, &order ) && order == 100 && DropsOnDeath( 1, DropOverride::SlotRule, nullptr ),
+		"P15as DropsOnDeath: SlotRule = the slot rule (Melee and Grenade no, Primary 0, Secondary 1, Equipment 2, unknown slot last, a null order is allowed)" );
+
+	int out[8];
+	int n;
+	{ const int slots[] = { 2, 0, 1 }; const DropOverride ov[] = { DropOverride::NotDroppable, DropOverride::SlotRule, DropOverride::SlotRule }; const int ex[] = { 1, 2 };
+		n = ChooseDeathDrops( slots, ov, 3, out, 8 ); Check( SameInts( out, n, ex, 2 ), "P15as ChooseDeathDrops: { knife (NotDroppable), primary, secondary } -> [primary, secondary]" ); }
+	{ const int slots[] = { 2, 0 }; const DropOverride ov[] = { DropOverride::Droppable, DropOverride::SlotRule }; const int ex[] = { 1, 0 };
+		n = ChooseDeathDrops( slots, ov, 2, out, 8 ); Check( SameInts( out, n, ex, 2 ), "P15as ChooseDeathDrops: { dev melee (Droppable), primary } -> [primary, dev melee]" ); }
+	{ const int slots[] = { 2, 1 }; const DropOverride ov[] = { DropOverride::Droppable, DropOverride::SlotRule }; const int ex[] = { 0, 1 };
+		n = ChooseDeathDrops( slots, ov, 2, out, 8 ); Check( SameInts( out, n, ex, 2 ), "P15as ChooseDeathDrops: a droppable melee weapon and a secondary tie: the input order is kept" ); }
+	{ const int slots[] = { 1, 0 }; const int ex[] = { 1, 0 };
+		n = ChooseDeathDrops( slots, nullptr, 2, out, 8 ); Check( SameInts( out, n, ex, 2 ), "P15as ChooseDeathDrops: null overrides = the old result" );
+		int out2[8]; const int n2 = ChooseDeathDrops( slots, 2, out2, 8 ); Check( n == n2 && SameInts( out, n, out2, n2 ), "P15as ChooseDeathDrops: the old overload and the null-overrides call agree" ); }
+	{ const int slots[] = { 2, 2 }; const DropOverride ov[] = { DropOverride::SlotRule, DropOverride::NotDroppable };
+		n = ChooseDeathDrops( slots, ov, 2, out, 8 ); Check( n == 0, "P15as ChooseDeathDrops: nothing droppable -> []" ); }
+	{ const int slots[] = { 0, 1 }; const DropOverride ov[] = { DropOverride::Droppable, DropOverride::Droppable }; const int ex[] = { 0 };
+		n = ChooseDeathDrops( slots, ov, 2, out, 1 ); Check( SameInts( out, n, ex, 1 ), "P15as ChooseDeathDrops: maxOut 1 keeps the first by order" ); }
+	{ n = ChooseDeathDrops( nullptr, nullptr, 0, out, 8 ); Check( n == 0, "P15as ChooseDeathDrops: no items -> []" ); }
+
+	Check( DecideGive( 2, 1, DropOverride::NotDroppable ) == GiveAction::RemoveThenGive && DecideGive( 2, 1, DropOverride::Droppable ) == GiveAction::DropThenGive && DecideGive( 2, 1, DropOverride::SlotRule ) == GiveAction::RemoveThenGive,
+		"P15as DecideGive: a full Melee slot: a NotDroppable occupant is replaced, a Droppable one is thrown, SlotRule follows the slot (not droppable)" );
+	Check( DecideGive( 2, 0, DropOverride::Droppable ) == GiveAction::Give && DecideGive( 0, 1, DropOverride::SlotRule ) == GiveAction::DropThenGive && DecideGive( 0, 1, DropOverride::NotDroppable ) == GiveAction::RemoveThenGive
+		&& DecideGive( 99, 5, DropOverride::NotDroppable ) == GiveAction::Give, "P15as DecideGive: room left or an unknown slot = Give; a full Primary follows the occupant's property too" );
+	Check( DecideGive( 2, 1 ) == GiveAction::RemoveThenGive && DecideGive( 0, 1 ) == GiveAction::DropThenGive && DecideGive( 1, 0 ) == GiveAction::Give, "P15as DecideGive: the old two-argument form is unchanged" );
 }
 
 static void TestDeathDrops( void )
@@ -1346,7 +1398,7 @@ static void TestBackWeapon( void )
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		if( e.weaponClass != tf_weapon_registry::WeaponClass::Pistol && e.weaponClass != tf_weapon_registry::WeaponClass::Equipment && e.weaponClass != tf_weapon_registry::WeaponClass::Grenade )	// P15d: the C4 is slot 5, never on the back; P15ac: nor a grenade
+		if( e.weaponClass != tf_weapon_registry::WeaponClass::Pistol && e.weaponClass != tf_weapon_registry::WeaponClass::Equipment && e.weaponClass != tf_weapon_registry::WeaponClass::Grenade && e.weaponClass != tf_weapon_registry::WeaponClass::Melee )	// P15d: the C4 is slot 5, never on the back; P15ac: nor a grenade; P15as: nor a melee weapon
 		{
 			primaryClass = true;
 			guard = guard && HasOwnPlacement( e.weaponId );
@@ -1742,7 +1794,7 @@ static void TestDefaultCarry( void )
 
 	bool rowsOk = tf_weapon_registry::Count() > 0;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
-		if( tf_weapon_registry::At( i ).weaponClass != tf_weapon_registry::WeaponClass::Equipment && tf_weapon_registry::At( i ).weaponClass != tf_weapon_registry::WeaponClass::Tool && DefaultCarryFor( tf_weapon_registry::At( i ).weaponId ) <= 0 )	// P15d: the C4 has no ammo, so no carry row
+		if( tf_weapon_registry::At( i ).weaponClass != tf_weapon_registry::WeaponClass::Equipment && tf_weapon_registry::At( i ).weaponClass != tf_weapon_registry::WeaponClass::Tool && tf_weapon_registry::At( i ).weaponClass != tf_weapon_registry::WeaponClass::Melee && DefaultCarryFor( tf_weapon_registry::At( i ).weaponId ) <= 0 )	// P15d: the C4 has no ammo, so no carry row
 			rowsOk = false;
 	Check( rowsOk, "every registry weapon has a DefaultCarry row > 0 (the C4, Equipment, has no ammo)" );
 	Check( DefaultCarryFor( WEAPON_C4 ) == 0, "P15d DefaultCarryFor( C4 ) == 0 (no ammo)" );
@@ -2695,7 +2747,9 @@ static void TestBackModelSingleSource( void )
 	CDevGrenade2WeaponContext dg2( L() );
 	CDevGrenade3WeaponContext dg3( L() );
 	CMeterWeaponContext mtr( L() );	// P15ae
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr };
+	CPlayerMeleeKnife kn( L() );	// P15as
+	CDevMeleeWeaponContext dm( L() );	// P15as
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P13m source: one context per registry weapon (a new weapon must be added here)" );
 	bool rows = true, same = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
@@ -2707,6 +2761,8 @@ static void TestBackModelSingleSource( void )
 			snprintf( expect, sizeof( expect ), "%s", M61_P_MODEL );	// P15ac: the test build's dev grenades share the M61 models
 		if( e.weaponId == WEAPON_TF_METER )
 			snprintf( expect, sizeof( expect ), "%s", AR10_P_MODEL );	// P15ae: weapon_meter shares the AR-10 models
+		if( e.weaponId == WEAPON_TF_DEVMELEE )
+			snprintf( expect, sizeof( expect ), "%s", KNIFE_P_MODEL );	// P15as: the test build's dev melee weapon shares the knife models
 		rows = rows && e.playerModel && !strcmp( e.playerModel, expect );
 		bool found = false;
 		for( CBaseWeaponContext *c : all )
@@ -2755,17 +2811,19 @@ static void TestChamberRule( void )
 	CDevGrenade2WeaponContext dg2( L() );
 	CDevGrenade3WeaponContext dg3( L() );
 	CMeterWeaponContext mtr( L() );	// P15ae
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr };
+	CPlayerMeleeKnife kn( L() );	// P15as
+	CDevMeleeWeaponContext dm( L() );	// P15as
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P15v chamber rule: one context per registry weapon (a new weapon must be added here)" );
 	bool ok = true;
 	int noChamber = 0;
 	for( CBaseWeaponContext *c : all )
 	{
-		const bool exception = c->m_iId == WEAPON_M3 || c->m_iId == WEAPON_XM1014 || c->m_iId == WEAPON_COLTPYTHON || c->m_iId == WEAPON_C4 || tf_grenade::DefFor( c->m_iId ) != nullptr;	// P15ac: every grenade has no magazine
+		const bool exception = c->m_iId == WEAPON_M3 || c->m_iId == WEAPON_XM1014 || c->m_iId == WEAPON_COLTPYTHON || c->m_iId == WEAPON_C4 || tf_grenade::DefFor( c->m_iId ) != nullptr || tf_melee::DefFor( c->m_iId ) != nullptr;	// P15ac: every grenade has no magazine; P15as: nor has a melee weapon (the knife and the dev melee)
 		if( !c->CanChamberRound() ) noChamber++;
 		ok = ok && ( c->CanChamberRound() == !exception );
 	}
-	Check( ok && noChamber == 9, "P15v chamber rule: every weapon chambers a round except M3, XM1014, Colt Python, the C4 and every grenade (P15ac: the M61 and the three dev grenades; P15ag: the flashbang)" );
+	Check( ok && noChamber == 11, "P15v chamber rule: every weapon chambers a round except M3, XM1014, Colt Python, the C4, every grenade (P15ac: the M61 and the three dev grenades; P15ag: the flashbang) and every melee weapon (P15as: the knife and the dev melee)" );
 	Check( !M3_CHAMBER && !XM1014_CHAMBER && !COLTPYTHON_CHAMBER && AWP_CHAMBER && HKUSP_CHAMBER && DRAGUNOV_CHAMBER, "P15v chamber rule: the three exception macros are false, the AWP, USP and Dragunov macros true" );
 	struct Probe : CBaseWeaponContext { Probe( std::unique_ptr<IWeaponLayer> &&l ) : CBaseWeaponContext( std::move( l )) {} };
 	Probe probe( L() );
@@ -2802,7 +2860,9 @@ static void TestRateOfFireTable( void )
 	CDevGrenade2WeaponContext dg2( L() );
 	CDevGrenade3WeaponContext dg3( L() );
 	CMeterWeaponContext mtr( L() );	// P15ae
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr };
+	CPlayerMeleeKnife kn( L() );	// P15as
+	CDevMeleeWeaponContext dm( L() );	// P15as
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P15x rate of fire table: one context per registry weapon (a new weapon must be added here)" );
 	bool match = true, unpicked = true;
 	int defined = 0;
@@ -3569,7 +3629,7 @@ static void TestMuzzleFlash( void )
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		if( e.weaponClass == tf_weapon_registry::WeaponClass::Equipment || e.weaponClass == tf_weapon_registry::WeaponClass::Grenade || e.weaponClass == tf_weapon_registry::WeaponClass::Tool )
+		if( e.weaponClass == tf_weapon_registry::WeaponClass::Equipment || e.weaponClass == tf_weapon_registry::WeaponClass::Grenade || e.weaponClass == tf_weapon_registry::WeaponClass::Tool || e.weaponClass == tf_weapon_registry::WeaponClass::Melee )
 			continue;	// P15ae: nor does the dev tool;	// P15ac: nor does a grenade; P15d: the C4 fires no shot, so it has no flash class row (checked by TestC4)
 		int found = 0;
 		for( int k = 0; k < kClassScaleCount; k++ ) if( kClassScales[k].weaponClass == e.weaponClass ) found++;
@@ -3692,7 +3752,9 @@ static void TestSelectOnEmptyFlag( void )
 	CDevGrenade2WeaponContext dg2( L() );
 	CDevGrenade3WeaponContext dg3( L() );
 	CMeterWeaponContext mtr( L() );	// P15ae
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr };
+	CPlayerMeleeKnife kn( L() );	// P15as
+	CDevMeleeWeaponContext dm( L() );	// P15as
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P14p empty: one context per registry weapon (a new weapon must be added here)" );
 	bool flagged = true;
 	for( CBaseWeaponContext *c : all )
@@ -3776,6 +3838,7 @@ static void WeaponsSelfTest_f( void )
 	TestSemiAutoLatch();
 	TestSlotRules();
 	TestDeathDrops();
+	TestDropOverride();	// P15as
 	TestReserveAmmoAndStayTime();
 	TestDropReserve();
 	TestSanitizeTracer();

@@ -36,9 +36,19 @@ struct SlotRule
 
 const SlotRule *GetSlotRule( int itemSlot );	// nullptr for an unknown slot: no limit, droppable (legacy items)
 
+// P15as: what a weapon says about being dropped, beyond its slot's rule. SlotRule (every gun, grenade and the C4) = the slot rule decides, as before. A melee
+// weapon carries a droppable property (CPlayerBaseMelee): Droppable = G drops it and it falls on death like a secondary (order 1); NotDroppable (the knife) = G does
+// nothing and it is never dropped, whatever the Melee slot's default rule says.
+enum class DropOverride : unsigned char { SlotRule = 0, Droppable, NotDroppable };
+constexpr int kDroppableOverrideOrder = 1;	// the death-drop order of a droppable melee weapon: after the primary, with the secondary
+
 enum class PickupDecision { Allow, DenySlotFull };
 PickupDecision CanCarry( int itemSlot, int itemsInSlot );	// itemsInSlot = items the player already carries in that slot
 bool CanDrop( int itemSlot );
+bool CanDropItem( int itemSlot, DropOverride o );	// P15as: Droppable -> true, NotDroppable -> false, SlotRule -> CanDrop( itemSlot )
+// P15as: is the item dropped when a multiplayer player dies; order (when not null) gets its deathDropOrder (lower first). Droppable -> true with kDroppableOverrideOrder,
+// NotDroppable -> false, SlotRule -> the slot rule (an unknown slot drops last).
+bool DropsOnDeath( int itemSlot, DropOverride o, int *order );
 
 // P11j: what give <weapon> does first. itemsInSlot = items the player carries in the weapon's slot.
 // Unknown slot or room left -> Give; full and droppable -> DropThenGive (thrown like G); full and not droppable -> RemoveThenGive
@@ -52,10 +62,14 @@ const char *BoxFateName( BoxFate fate );	// "show", "remove-map-box", "discard-a
 
 enum class GiveAction { Give, DropThenGive, RemoveThenGive, Refuse };
 GiveAction DecideGive( int itemSlot, int itemsInSlot );
+// P15as: a full slot: the occupant's own droppable property decides (DropThenGive / RemoveThenGive); SlotRule = the slot's rule, as the overload above
+GiveAction DecideGive( int itemSlot, int itemsInSlot, DropOverride occupant );
 const char *GiveActionName( GiveAction action );
 
 // Items to drop on death, in deathDropOrder (ties keep the input order). Writes indices into outIndices; returns how many (<= maxOut).
 int ChooseDeathDrops( const int *itemSlots, int count, int *outIndices, int maxOut );
+// P15as: the same with each item's DropOverride (overrides == nullptr: every item follows its slot rule, the result above)
+int ChooseDeathDrops( const int *itemSlots, const DropOverride *overrides, int count, int *outIndices, int maxOut );
 
 // P12m (human 2026-11-29): a weapon the player picks up is never deployed over the weapon in hand. It is deployed only when
 // the player holds nothing (spawn loadout, the first weapon after dropping the last one) and it can deploy.

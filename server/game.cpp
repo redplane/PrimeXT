@@ -2688,6 +2688,7 @@ static void Cmd_TestMeter_f( void )
 
 #ifdef TF_DEV_TESTS
 void TF_Loadout_RegisterTest( void );	// server/tf_loadout_test.cpp
+void TF_Melee_RegisterTest( void );	// server/tf_melee_test.cpp (P15as)
 #endif
 
 void GameDLLInit( void )
@@ -2724,6 +2725,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_flashbang", Cmd_TestFlashbang_f );	// P15ag
 	g_engfuncs.pfnAddServerCommand( "tf_test_meter", Cmd_TestMeter_f );	// P15ae
 	TF_Loadout_RegisterTest();	// P15aq.1: tf_test_loadout
+	TF_Melee_RegisterTest();	// P15as: tf_test_melee
 	CVAR_REGISTER( &tf_dev_grenade_fuse );	// P15ac
 	tf_eye_server::RegisterDev();	// P15z: tf_dev_eye_* cvars
 	g_engfuncs.pfnAddServerCommand( "tf_test_eye", Cmd_TestEye_f );	// P15z

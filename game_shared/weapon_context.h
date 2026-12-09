@@ -26,6 +26,7 @@ GNU General Public License for more details.
 #include "weapons/tf_trigger_mode.h"
 #include "weapons/tf_reload_gate.h"
 #include "weapons/tf_weapon_anim.h"
+#include "weapons/tf_loadout.h"
 #include <memory>
 #include <stdint.h>
 
@@ -77,6 +78,9 @@ public:
 	// Tactical Force P15ac (D16): a switch requested while the weapon is busy waits for the running animation (a grenade). 0 = not busy (every gun: unchanged).
 	virtual float BusyAnimLeft() { return 0.0f; }
 	virtual bool IsPinOutPose() const { return false; }	// P15ac: the p_ pose bit "armed" of a grenade (the pin is out)
+	// P15as: what this weapon says about being dropped. SlotRule (every gun, grenade, the C4) = the slot's rule decides (tf_loadout::GetSlotRule); a melee weapon
+	// answers from its droppable property (the knife: NotDroppable), which wins over the Melee slot's default rule.
+	virtual tf_loadout::DropOverride DropOverride() const { return tf_loadout::DropOverride::SlotRule; }
 	virtual void SetSwitchDeferred( bool deferred ) {}	// the player's queued switch rides in the weapon that waits (networked in its WeaponNetExtra)
 	virtual bool SwitchDeferred() const { return false; }
 	virtual void AdvanceTimers( float dt ) {}		// per frame / per command countdowns of the weapon (server UpdateWeaponTimers and client prediction)
@@ -199,6 +203,13 @@ public:
 	// P15af: the grenade holster plays one of two sequences: holster (pin in) or holster_pulledpin (the pin is out); HolsterLength and StartHolster ask here once
 	virtual tf_weapon_anim::GrenadeRole GrenadeHolsterRole() const { return tf_weapon_anim::GrenadeRole::Holster; }
 	virtual void OnGrenadeHolsterStart() {}		// StartHolster sent the grenade holster sequence (a grenade with the pin out starts putting it back)
+	// P15as: the 6-animation melee set (idle, slash, draw, stab_start, stab_release, holster), found by name, no fallbacks
+	bool UsesMeleeAnims() const;			// the registry row of m_iId has meleeAnims
+	const tf_weapon_anim::MeleeAnimSet &MeleeAnims();	// resolved from the current view model, cached by its header
+	int MeleeAnim( tf_weapon_anim::MeleeRole r );		// the role's sequence, -1 when the model has none
+	float MeleeAnimLength( tf_weapon_anim::MeleeRole r, int *seqOut = nullptr, bool *fromModel = nullptr );	// the model length, else FallbackMeleeAnimLength( r )
+	virtual float FallbackMeleeAnimLength( tf_weapon_anim::MeleeRole r ) const { return 0.0f; }
+	virtual void OnMeleeHolsterStart() {}		// StartHolster sent the melee holster sequence
 	bool IsAnimEmpty() const;			// a magazine weapon with m_iClip <= 0 (reserve ammo does not matter; the USP chambered round is inside m_iClip)
 	const tf_weapon_anim::AnimSet &NamedAnims();	// resolved from the current view model, cached by its header
 	int NamedAnim( tf_weapon_anim::Role r );	// Pick on NamedAnims(): the role, else its fallback, else -1
@@ -284,6 +295,9 @@ protected:
 	void FinishShootAnim( int iAnim, float len, bool fromModel );	// m_flShootAnimEnd, the TFANIM line, the queued reload moves
 
 private:
+	tf_weapon_anim::MeleeAnimSet m_meleeSet;	// P15as: cache of MeleeAnims()
+	const studiohdr_t *m_meleeSetHdr = nullptr;
+	bool m_meleeSetValid = false;
 	tf_weapon_anim::GrenadeAnimSet m_grenadeSet;	// P15ac: cache of GrenadeAnims()
 	const studiohdr_t *m_grenadeSetHdr = nullptr;
 	bool m_grenadeSetValid = false;

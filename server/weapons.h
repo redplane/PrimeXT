@@ -122,6 +122,8 @@ public:
 	void TF_SetGroundPose( void );	// sets this item's own pev->sequence (a spawned weapon)
 	// P15d: this item is the C4 (a bomb for the team visibility rule of P15e / P15i). weapon_c4 overrides it.
 	virtual bool TF_IsBomb( void ) const { return false; }
+	// P15as: what this item says about being dropped, beyond its slot's rule: a tf_loadout::DropOverride value (0 = the slot rule decides; a melee weapon says Droppable / NotDroppable)
+	virtual int TF_DropOverride( void ) const { return 0; }
 };
 
 // inventory items that 
@@ -145,6 +147,7 @@ public:
 	int	PrimaryAmmoIndex() override { return m_pWeaponContext->PrimaryAmmoIndex(); }; // forward to weapon logic
 
 	// P11f: read-only; the value lives in the shared context so client prediction reads the same one
+	int TF_DropOverride( void ) const override { return m_pWeaponContext ? (int)m_pWeaponContext->DropOverride() : 0; }	// P15as
 	bool TF_AnimEmpty( void ) override { return m_pWeaponContext && ( m_pWeaponContext->IsPinOutPose() || ( m_pWeaponContext->m_iDefaultAmmo <= 0 && m_pWeaponContext->IsAnimEmpty())); }	// P15ac: a grenade with the pin out shows the "empty" pose = idle_armed	// P15p B: the p_ pose follows the real clip; a new weapon of the world (m_iDefaultAmmo > 0, its clip is filled when picked up) is a loaded one
 	bool EjectsShells() const { return m_pWeaponContext && m_pWeaponContext->EjectsShells(); }	// P11h: read-only, fixed per weapon
 	bool CanChamberRound() const { return m_pWeaponContext && m_pWeaponContext->CanChamberRound(); }
