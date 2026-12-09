@@ -30,6 +30,8 @@ struct PlayerState
 	int logCount = 0;
 	float logWindowStart = -1000.0f;
 	int suppressed = 0;
+	char equipped[64] = {};		// P15aq.3: the wire the player was last equipped with (Apply of the same wire does nothing)
+	bool hasEquipped = false;
 };
 
 void OnUserInfo( CBasePlayer *pl, const char *wire, const char *source );	// re-parses only when the raw value changed
@@ -40,10 +42,23 @@ void Give( CBasePlayer *pl, const tf_loadout_choice::Loadout &l, const char *why
 CBasePlayerItem *TF_GiveLoadoutItem( CBasePlayer *pl, const char *classname );	// the given item, or nullptr (the entity is removed)
 void OnRestore( CBasePlayer *pl );						// level change / save load: no spawn point until the next spawn
 
+// P15aq.3: the B change. The server is the judge: the client only asks (tf_loadout_apply <wire>) and shows the verdict it is sent (user message TFLoadout, 2 bytes: verdict, event).
+void NoteWeaponAction( CBasePlayer *pl, int pressedButtons );			// first thing in CBasePlayer::ItemPostFrame: a newly pressed weapon action sets the weapon-used latch (humans)
+tf_loadout_choice::Verdict CurrentVerdict( CBasePlayer *pl, float *distance = nullptr );	// the rule applied to the facts of this player now
+void ThinkStatus( CBasePlayer *pl );						// PostThink (humans): pushes the verdict when it changed, at most every kStatusInterval
+void SendStatus( CBasePlayer *pl, tf_loadout_choice::Event e );			// a TFLoadout message to this player
+bool ClientCommand( CBasePlayer *pl, const char *cmd );				// tf_loadout_apply <wire> / tf_loadout_status; true = handled
+// the core of tf_loadout_apply (the command reads its argument and calls this; the self-tests call it directly):
+// Ignored = a bot, no player, or inside the kApplyCooldown of the last apply; Applied = the player was re-equipped (or already had this loadout: nothing done);
+// Refused = a condition failed (the value is kept for the next spawn).
+enum class ApplyResult : unsigned char { Ignored, Applied, Refused };
+ApplyResult Apply( CBasePlayer *pl, const char *wire, tf_loadout_choice::Verdict *verdict = nullptr );
+
 // the reason the next spawns are logged with ("spawn" by default): the bomb-defuse round start sets "round" and the round number
 void SetSpawnReason( const char *why, int round );
 
 #ifdef TF_DEV_TESTS
+void TestForbidMode( bool forbid );	// P15aq.3: the mode refuses the B change (the real modes all allow it)
 int TestRecvLines( void );	// the number of "TFLOADOUT recv" lines printed so far (spam test)
 int TestEquipLines( void );	// the number of "TFLOADOUT equip" lines printed so far
 const tf_loadout_choice::Parsed &TestParsed( CBasePlayer *pl );

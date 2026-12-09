@@ -262,6 +262,129 @@ const char *FilterLabel( Filter f )
 	return "";
 }
 
+namespace
+{
+// the values of IN_ATTACK, IN_ATTACK2, IN_RELOAD, IN_ALT1 (common/const.h; TestLoadoutWeaponAction checks them): this file is also built into the menu, which has no const.h
+constexpr int kBtnAttack = 1 << 0;
+constexpr int kBtnAttack2 = 1 << 11;
+constexpr int kBtnReload = 1 << 13;
+constexpr int kBtnAlt1 = 1 << 14;
+}
+
+Verdict DecideChange( const ChangeFacts &f )
+{
+	if( !f.playing )
+		return Verdict::NotPlaying;
+	if( !f.modeAllows )
+		return Verdict::ModeForbids;
+	if( f.weaponUsed )
+		return Verdict::WeaponUsed;
+	if( !f.hasSpawnPoint )
+		return Verdict::NoSpawnPoint;
+	if( !( f.distance >= 0.0f ) || f.distance > kChangeRadius )	// NaN fails the first test
+		return Verdict::TooFar;
+	return Verdict::Allowed;
+}
+
+bool ApplyCooldownOver( float now, float lastApply )
+{
+	return !( now - lastApply < kApplyCooldown ) || now < lastApply;
+}
+
+const char *VerdictName( Verdict v )
+{
+	switch( v )
+	{
+	case Verdict::Allowed:      return "allowed";
+	case Verdict::NotPlaying:   return "not-playing";
+	case Verdict::ModeForbids:  return "mode";
+	case Verdict::WeaponUsed:   return "weapon-used";
+	case Verdict::NoSpawnPoint: return "no-spawn-point";
+	case Verdict::TooFar:       return "too-far";
+	}
+	return "";
+}
+
+const char *VerdictText( Verdict v )
+{
+	switch( v )
+	{
+	case Verdict::Allowed:      return "Change allowed";
+	case Verdict::NotPlaying:   return "Locked: you are not playing";
+	case Verdict::ModeForbids:  return "Locked: not allowed in this mode";
+	case Verdict::WeaponUsed:   return "Locked: you have used a weapon";
+	case Verdict::NoSpawnPoint: return "Locked: no spawn point since the level change";
+	case Verdict::TooFar:       return "Locked: more than 10 m from your spawn point";
+	}
+	return "";
+}
+
+WeaponAction WeaponActionFromButtons( int pressed )
+{
+	if( pressed & kBtnAttack )
+		return WeaponAction::Attack;
+	if( pressed & kBtnAttack2 )
+		return WeaponAction::Attack2;
+	if( pressed & kBtnReload )
+		return WeaponAction::Reload;
+	if( pressed & kBtnAlt1 )
+		return WeaponAction::FireMode;
+	return WeaponAction::None;
+}
+
+const char *WeaponActionName( WeaponAction a )
+{
+	switch( a )
+	{
+	case WeaponAction::None:     return "none";
+	case WeaponAction::Attack:   return "attack";
+	case WeaponAction::Attack2:  return "attack2";
+	case WeaponAction::Reload:   return "reload";
+	case WeaponAction::FireMode: return "firemode";
+	}
+	return "";
+}
+
+unsigned WireTag( const char *wire )
+{
+	if( !wire )
+		return 0;
+	unsigned h = 2166136261u;
+	for( const unsigned char *p = (const unsigned char *)wire; *p; p++ )
+		h = ( h ^ *p ) * 16777619u;
+	const unsigned t = ( h ^ ( h >> 16 )) & 0xFFFFu;
+	return t ? t : 1u;
+}
+
+UiState ParseState( const char *text )
+{
+	UiState s;
+	if( !text )
+		return s;
+	int v = -1, e = 0, q = 0, t = 0;
+	if( sscanf( text, "%d %d %d %d", &v, &e, &q, &t ) != 4 || v < -1 || v >= kVerdictCount || e < 0 || e > (int)Event::Refused || q < 0 || t < 0 || t > 65535 )
+		return s;
+	s.verdict = v;
+	s.event = e;
+	s.sequence = q;
+	s.tag = t;
+	return s;
+}
+
+const char *UiStatusLine( const UiState &s )
+{
+	if( s.verdict < 0 )
+		return "Waiting for the server";
+	if( s.event == (int)Event::Applied )
+		return "Loadout changed";
+	return VerdictText( (Verdict)s.verdict );
+}
+
+bool UiCanApply( const UiState &s )
+{
+	return s.verdict == (int)Verdict::Allowed;
+}
+
 int FitText( const char *text, int maxChars, char *out, int size )
 {
 	if( !out || size <= 0 )

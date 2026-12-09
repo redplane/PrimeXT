@@ -402,6 +402,10 @@ void ClientCommand( edict_t *pEntity )
 	{
 		Host_Say( pEntity, 1 );
 	}
+	else if ( tf_loadout_server::ClientCommand( GetClassPtr((CBasePlayer *)pev), pcmd ) )
+	{
+		// P15aq.3: tf_loadout_apply <wire> / tf_loadout_status (handled in tf_loadout_server)
+	}
 	else if ( FStrEq(pcmd, "fullupdate" ) )
 	{
 		GetClassPtr((CBasePlayer *)pev)->ForceClientDllUpdate(); 

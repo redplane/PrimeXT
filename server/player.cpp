@@ -2514,6 +2514,8 @@ void CBasePlayer::PostThink()
 	tf_eye_server::DevFrame( this );
 #endif
 
+	tf_loadout_server::ThinkStatus( this );	// P15aq.3: the loadout screen learns the verdict of the B change (also when the player died)
+
 	if (!IsAlive())
 		return;
 
@@ -4227,8 +4229,14 @@ void CBasePlayer::ItemPostFrame()
 
 #ifdef TF_DEV_TESTS
 	if( m_iTfDevForceButtons && gpGlobals->time < m_flTfDevForceUntil )
+	{
+		m_afButtonPressed |= m_iTfDevForceButtons & ~m_afButtonLast;	// P15aq.3: a forced press is a new press, like a key
 		pev->button |= m_iTfDevForceButtons;	// P15k: tf_test_emptyweapon press
+	}
 #endif
+
+	// P15aq.3: the one place that sees every weapon action (a newly pressed attack, attack2, reload or fire-mode key): the loadout change by B is locked from now on
+	tf_loadout_server::NoteWeaponAction( this, m_afButtonPressed );
 	ImpulseCommands();
 
 	// P15ac (D16): a switch queued behind a busy grenade starts its holster as soon as the grenade animation is over

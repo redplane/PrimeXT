@@ -25,6 +25,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include <string.h>
 #include <stdio.h>
 
+extern DLL_GLOBAL BOOL g_fGameOver;
+
 namespace tf_loadout_server
 {
 using namespace tf_loadout_choice;
@@ -35,6 +37,9 @@ char g_reason[16] = "spawn";
 int g_reasonRound = 0;
 int g_recvLines = 0;
 int g_equipLines = 0;
+#ifdef TF_DEV_TESTS
+bool g_testForbidMode = false;
+#endif
 
 bool IsKnownWeapon( const char *classname )
 {
@@ -200,6 +205,7 @@ void SetSpawnReason( const char *why, int round )
 }
 
 #ifdef TF_DEV_TESTS
+void TestForbidMode( bool forbid ) { g_testForbidMode = forbid; }
 int TestRecvLines( void ) { return g_recvLines; }
 int TestEquipLines( void ) { return g_equipLines; }
 const Parsed &TestParsed( CBasePlayer *pl ) { return pl->m_tfLoadout.parsed; }
@@ -353,6 +359,8 @@ void Equip( CBasePlayer *pl, const char *why )
 	char round[24] = "";
 	if( !strcmp( why, "round" ))
 		snprintf( round, sizeof( round ), " round=%d", g_reasonRound );
+	snprintf( st.equipped, sizeof( st.equipped ), "%s", st.raw );
+	st.hasEquipped = true;
 	g_equipLines++;
 	ALERT( at_console, "TFLOADOUT equip player=%d why=%s%s stripped=%d kept-c4=%d map-equip=%d given=%s active=%s mode=%s sp=%d\n", pl->entindex(), why, round, stripped,
 		hadBomb ? 1 : 0, mapEquip, given[0] ? given : "none", pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none",
@@ -374,6 +382,10 @@ void PlayerSpawn( CBasePlayer *pl, bool keepCarried )
 	pl->m_vecTfSpawnPoint = pl->GetAbsOrigin();
 	pl->m_fTfHasSpawnPoint = TRUE;
 	pl->m_fTfWeaponUsed = FALSE;
+	pl->m_flTfSpawnTime = gpGlobals->time;
+	pl->m_iTfSpawnPressed = pl->m_afButtonPressed;	// P15aq.3: an attack press that respawned him (multiplayer) is no weapon action in this frame
+	pl->m_iTfVerdictSent = -1;				// the screen is told the new verdict at once
+	pl->m_flTfNextStatus = 0.0f;
 
 	// the client's value is already in the info buffer at the first spawn (ClientUserInfoChanged returns early before the entity exists)
 	char *info = g_engfuncs.pfnGetInfoKeyBuffer( pl->edict());
@@ -384,7 +396,132 @@ void PlayerSpawn( CBasePlayer *pl, bool keepCarried )
 void OnRestore( CBasePlayer *pl )
 {
 	if( pl )
+	{
 		pl->m_fTfHasSpawnPoint = FALSE;
+		pl->m_iTfVerdictSent = -1;
+		pl->m_flTfNextStatus = 0.0f;
+	}
+}
+
+// ---- P15aq.3: the in-game change (B) ----
+
+void NoteWeaponAction( CBasePlayer *pl, int pressed )
+{
+	if( !pl || pl->m_fTfWeaponUsed || IsBotPlayer( pl ) || !pl->IsAlive() || !pl->m_pActiveItem )
+		return;
+	if( pl->m_flTfSpawnTime == gpGlobals->time )
+		pressed &= ~pl->m_iTfSpawnPressed;	// the press that respawned him
+	if( tf_mode::RoundFrozen())
+		pressed &= ~( IN_ATTACK | IN_ATTACK2 );	// the freeze time of a bomb-defuse round strips them, so the weapon cannot act
+	const WeaponAction a = WeaponActionFromButtons( pressed );
+	if( a == WeaponAction::None )
+		return;
+	pl->m_fTfWeaponUsed = TRUE;
+	ALERT( at_console, "TFLOADOUT weapon-used player=%d action=%s weapon=%s t=%.2f\n", pl->entindex(), WeaponActionName( a ), STRING( pl->m_pActiveItem->pev->classname ),
+		gpGlobals->time - pl->m_flTfSpawnTime );
+}
+
+Verdict CurrentVerdict( CBasePlayer *pl, float *distance )
+{
+	ChangeFacts f;
+	ITfGameMode *mode = g_pGameRules ? g_pGameRules->Mode() : nullptr;
+	f.playing = pl && pl->IsAlive() && !( pl->pev->flags & FL_SPECTATOR ) && !( pl->m_afPhysicsFlags & PFLAG_OBSERVER ) && !g_fGameOver
+		&& !( mode && mode->HasTeams() && pl->m_tfTeam == tf_teams::Team::Unassigned );
+	f.modeAllows = !mode || mode->AllowsLoadoutChange( pl );
+#ifdef TF_DEV_TESTS
+	if( g_testForbidMode )
+		f.modeAllows = false;
+#endif
+	f.weaponUsed = pl && pl->m_fTfWeaponUsed;
+	f.hasSpawnPoint = pl && pl->m_fTfHasSpawnPoint;
+	f.distance = f.hasSpawnPoint ? ( pl->GetAbsOrigin() - pl->m_vecTfSpawnPoint ).Length() : 0.0f;
+	if( distance )
+		*distance = f.distance;
+	return DecideChange( f );
+}
+
+void SendStatus( CBasePlayer *pl, Event e )
+{
+	if( !pl || IsBotPlayer( pl ))
+		return;
+	const Verdict v = CurrentVerdict( pl );
+	pl->m_iTfVerdictSent = (int)v;
+	MESSAGE_BEGIN( MSG_ONE, gmsgTFLoadout, NULL, pl->pev );
+		WRITE_BYTE( (int)v );
+		WRITE_BYTE( (int)e );
+		WRITE_SHORT( pl->m_tfLoadout.hasEquipped ? (int)WireTag( pl->m_tfLoadout.equipped ) : 0 );
+	MESSAGE_END();
+}
+
+void ThinkStatus( CBasePlayer *pl )
+{
+	if( !pl || IsBotPlayer( pl ) || gpGlobals->time < pl->m_flTfNextStatus )
+		return;
+	pl->m_flTfNextStatus = gpGlobals->time + kStatusInterval;
+	if( (int)CurrentVerdict( pl ) != pl->m_iTfVerdictSent )
+		SendStatus( pl, Event::Status );
+}
+
+ApplyResult Apply( CBasePlayer *pl, const char *wire, Verdict *verdictOut )
+{
+	if( !pl || IsBotPlayer( pl ))
+		return ApplyResult::Ignored;
+	if( !ApplyCooldownOver( gpGlobals->time, pl->m_flTfLastApply ))
+	{
+		ALERT( at_aiconsole, "TFLOADOUT apply-ignored player=%d why=cooldown\n", pl->entindex());
+		return ApplyResult::Ignored;
+	}
+	pl->m_flTfLastApply = gpGlobals->time;
+	if( !wire )
+		wire = "";
+
+	// the value is kept as the latest, so the next spawn uses it even when the change is refused now
+	OnUserInfo( pl, wire, "apply" );
+	float dist = 0.0f;
+	const Verdict v = CurrentVerdict( pl, &dist );
+	if( verdictOut )
+		*verdictOut = v;
+
+	PlayerState &st = pl->m_tfLoadout;
+	const bool same = st.hasEquipped && !strncmp( st.equipped, wire, sizeof( st.equipped ) - 1 ) && (int)strlen( wire ) < (int)sizeof( st.equipped );
+	ITfGameMode *mode = g_pGameRules ? g_pGameRules->Mode() : nullptr;
+	const bool applied = v == Verdict::Allowed && !same;
+	ALERT( at_console, "TFLOADOUT change player=%d verdict=%s dist=%.1f weapon-used=%d mode=%s sp=%d applied=%d same=%d\n", pl->entindex(), VerdictName( v ), dist,
+		pl->m_fTfWeaponUsed ? 1 : 0, mode ? tf_game_mode::Name( mode->Kind()) : "none", g_pGameRules->IsMultiplayer() ? 0 : 1, applied ? 1 : 0, same ? 1 : 0 );
+
+	if( v != Verdict::Allowed )
+	{
+		SendStatus( pl, Event::Refused );
+		ClientPrint( pl->pev, HUD_PRINTCENTER, UTIL_VarArgs( "%s\nIt will be used at your next spawn", VerdictText( v )));
+		return ApplyResult::Refused;
+	}
+	if( same )
+	{
+		SendStatus( pl, Event::Status );	// the loadout in use again: nothing is stripped or given
+		return ApplyResult::Applied;
+	}
+	Equip( pl, "change" );
+	SendStatus( pl, Event::Applied );
+	ClientPrint( pl->pev, HUD_PRINTCENTER, "Loadout changed" );
+	return ApplyResult::Applied;
+}
+
+bool ClientCommand( CBasePlayer *pl, const char *cmd )
+{
+	if( !cmd )
+		return false;
+	if( !strcmp( cmd, "tf_loadout_status" ))
+	{
+		if( !IsBotPlayer( pl ))
+			SendStatus( pl, Event::Status );
+		return true;
+	}
+	if( !strcmp( cmd, "tf_loadout_apply" ))
+	{
+		Apply( pl, CMD_ARGC() > 1 ? CMD_ARGV( 1 ) : "", nullptr );
+		return true;
+	}
+	return false;
 }
 
 }

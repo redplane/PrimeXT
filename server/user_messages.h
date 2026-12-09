@@ -59,5 +59,6 @@ extern int gmsgRainData;
 extern int gmsgStatusIcon;
 extern int gmsgSetupBones;
 extern int gmsgPostFxSettings;
+extern int gmsgTFLoadout;
 
 void LinkUserMessages();

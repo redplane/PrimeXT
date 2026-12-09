@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_ammo.h"
 #include <string.h>
 #include <stdio.h>
+#include <math.h>
 #include <string>
 #ifdef _WIN32
 #include <direct.h>
@@ -407,6 +408,123 @@ void TestLoadoutMenuModelFlow( void )
 	Check( WireForSelected( t ) == "1,,,,," && t.profiles[0].loadouts[0].slot[0] == "weapon_from_a_newer_version", "P15aq flow: an unknown stored class is kept but never sent" );
 }
 
+
+// ---- P15aq.3: the in-game change (B) ----
+
+void TestLoadoutWeaponAction( void )
+{
+	Check( WeaponActionFromButtons( IN_ATTACK ) == WeaponAction::Attack, "P15aq.3 action: IN_ATTACK is the attack action" );
+	Check( WeaponActionFromButtons( IN_ATTACK2 ) == WeaponAction::Attack2, "P15aq.3 action: IN_ATTACK2 (scope / zoom) is an action" );
+	Check( WeaponActionFromButtons( IN_RELOAD ) == WeaponAction::Reload, "P15aq.3 action: IN_RELOAD is an action" );
+	Check( WeaponActionFromButtons( IN_ALT1 ) == WeaponAction::FireMode, "P15aq.3 action: IN_ALT1 (the fire-mode key) is an action" );
+	Check( WeaponActionFromButtons( IN_ATTACK | IN_RELOAD | IN_ALT1 | IN_ATTACK2 ) == WeaponAction::Attack, "P15aq.3 action: priority attack first" );
+	Check( WeaponActionFromButtons( IN_ATTACK2 | IN_RELOAD | IN_ALT1 ) == WeaponAction::Attack2, "P15aq.3 action: then attack2" );
+	Check( WeaponActionFromButtons( IN_RELOAD | IN_ALT1 ) == WeaponAction::Reload, "P15aq.3 action: then reload, then the fire-mode key" );
+	Check( WeaponActionFromButtons( IN_ATTACK | IN_USE | IN_JUMP ) == WeaponAction::Attack, "P15aq.3 action: other buttons do not hide an action" );
+	const int none[] = { 0, IN_USE, IN_JUMP, IN_DUCK, IN_FORWARD, IN_BACK, IN_MOVELEFT, IN_MOVERIGHT, IN_LEFT, IN_RIGHT, IN_RUN, IN_SCORE,
+		IN_USE | IN_JUMP | IN_DUCK | IN_FORWARD | IN_MOVELEFT };
+	bool noneOk = true;
+	for( int b : none )
+		noneOk = noneOk && WeaponActionFromButtons( b ) == WeaponAction::None;
+	Check( noneOk, "P15aq.3 action: no button, use, jump, duck, movement, turning, run and score are not weapon actions" );
+	Check( !strcmp( WeaponActionName( WeaponAction::None ), "none" ) && !strcmp( WeaponActionName( WeaponAction::Attack ), "attack" ) && !strcmp( WeaponActionName( WeaponAction::Attack2 ), "attack2" )
+		&& !strcmp( WeaponActionName( WeaponAction::Reload ), "reload" ) && !strcmp( WeaponActionName( WeaponAction::FireMode ), "firemode" ) && !strcmp( WeaponActionName( (WeaponAction)99 ), "" ),
+		"P15aq.3 action: names (out of range -> empty)" );
+}
+
+void TestLoadoutChangeRule( void )
+{
+	const ChangeFacts good = { true, true, false, true, 0.0f };
+	Check( DecideChange( good ) == Verdict::Allowed, "P15aq.3 rule: every condition good -> Allowed" );
+	ChangeFacts f = good;
+	f.playing = false;
+	Check( DecideChange( f ) == Verdict::NotPlaying, "P15aq.3 rule: not playing alone -> NotPlaying" );
+	f = good; f.modeAllows = false;
+	Check( DecideChange( f ) == Verdict::ModeForbids, "P15aq.3 rule: the mode forbids alone -> ModeForbids" );
+	f = good; f.weaponUsed = true;
+	Check( DecideChange( f ) == Verdict::WeaponUsed, "P15aq.3 rule: a weapon was used alone -> WeaponUsed" );
+	f = good; f.hasSpawnPoint = false;
+	Check( DecideChange( f ) == Verdict::NoSpawnPoint, "P15aq.3 rule: no spawn point alone -> NoSpawnPoint" );
+	f = good; f.distance = 500.0f;
+	Check( DecideChange( f ) == Verdict::TooFar, "P15aq.3 rule: 500 u alone -> TooFar" );
+
+	// the order when several fail: NotPlaying, ModeForbids, WeaponUsed, NoSpawnPoint, TooFar
+	const ChangeFacts bad = { false, false, true, false, 9999.0f };
+	f = bad;
+	Check( DecideChange( f ) == Verdict::NotPlaying, "P15aq.3 rule: all fail -> NotPlaying first" );
+	f.playing = true;
+	Check( DecideChange( f ) == Verdict::ModeForbids, "P15aq.3 rule: then ModeForbids" );
+	f.modeAllows = true;
+	Check( DecideChange( f ) == Verdict::WeaponUsed, "P15aq.3 rule: then WeaponUsed" );
+	f.weaponUsed = false;
+	Check( DecideChange( f ) == Verdict::NoSpawnPoint, "P15aq.3 rule: then NoSpawnPoint" );
+	f.hasSpawnPoint = true;
+	Check( DecideChange( f ) == Verdict::TooFar, "P15aq.3 rule: then TooFar" );
+
+	// the 10 m boundary: 393.7 u allowed, just above refused
+	f = good;
+	bool edge = true;
+	f.distance = 0.0f;       edge = edge && DecideChange( f ) == Verdict::Allowed;
+	f.distance = kChangeRadius; edge = edge && DecideChange( f ) == Verdict::Allowed;
+	Check( edge && fabsf( kChangeRadius - 393.7f ) < 0.001f, "P15aq.3 rule: 0 and 393.7 u are allowed (the radius is 10 m x 39.37)" );
+	f.distance = 393.71f;
+	const bool a = DecideChange( f ) == Verdict::TooFar;
+	f.distance = 394.0f;
+	const bool b = DecideChange( f ) == Verdict::TooFar;
+	f.distance = nextafterf( kChangeRadius, 1000.0f );
+	const bool c = DecideChange( f ) == Verdict::TooFar;
+	Check( a && b && c, "P15aq.3 rule: 393.71, 394 and the next float above 393.7 are TooFar" );
+	f.distance = nanf( "" );
+	const bool n1 = DecideChange( f ) == Verdict::TooFar;
+	f.distance = -1.0f;
+	const bool n2 = DecideChange( f ) == Verdict::TooFar;
+	Check( n1 && n2, "P15aq.3 rule: a NaN or negative distance is TooFar (never a free change)" );
+}
+
+void TestLoadoutChangeCooldown( void )
+{
+	Check( !ApplyCooldownOver( 10.0f, 9.51f ), "P15aq.3 cooldown: 0.49 s after the last apply is refused" );
+	Check( ApplyCooldownOver( 10.0f, 9.5f ), "P15aq.3 cooldown: 0.5 s after is allowed" );
+	Check( ApplyCooldownOver( 10.0f, 5.0f ), "P15aq.3 cooldown: much later is allowed" );
+	Check( ApplyCooldownOver( 0.0f, -1000.0f ) && ApplyCooldownOver( 5.0f, -1.0e30f ), "P15aq.3 cooldown: the first apply (last = long ago) is allowed" );
+	Check( ApplyCooldownOver( 2.0f, 50.0f ), "P15aq.3 cooldown: a clock that went back (a new map) counts as over" );
+	Check( kApplyCooldown == 0.5f && kStatusInterval == 0.25f, "P15aq.3 cooldown: constants 0.5 s and 0.25 s" );
+}
+
+void TestLoadoutVerdictText( void )
+{
+	bool all = true, distinct = true;
+	for( int v = 0; v < kVerdictCount; v++ )
+	{
+		const char *n = VerdictName( (Verdict)v ), *t = VerdictText( (Verdict)v );
+		all = all && n[0] && t[0];
+		for( int w = 0; w < v; w++ )
+			distinct = distinct && strcmp( n, VerdictName( (Verdict)w )) && strcmp( t, VerdictText( (Verdict)w ));
+	}
+	Check( all && distinct, "P15aq.3 text: every verdict has a distinct name and status text" );
+	Check( !strcmp( VerdictText( Verdict::WeaponUsed ), "Locked: you have used a weapon" ) && !strcmp( VerdictText( Verdict::Allowed ), "Change allowed" ), "P15aq.3 text: the status lines of the description" );
+	Check( strstr( VerdictText( Verdict::TooFar ), "10 m" ) && strstr( VerdictText( Verdict::ModeForbids ), "mode" ), "P15aq.3 text: too far and mode lines" );
+	Check( !strcmp( VerdictName( Verdict::Allowed ), "allowed" ) && !strcmp( VerdictName( Verdict::WeaponUsed ), "weapon-used" ) && !strcmp( VerdictName( Verdict::TooFar ), "too-far" )
+		&& !strcmp( VerdictName( Verdict::NoSpawnPoint ), "no-spawn-point" ) && !strcmp( VerdictName( Verdict::NotPlaying ), "not-playing" ) && !strcmp( VerdictName( Verdict::ModeForbids ), "mode" ),
+		"P15aq.3 text: the log names" );
+	Check( !VerdictText( (Verdict)99 )[0] && !VerdictName( (Verdict)99 )[0], "P15aq.3 text: out of range -> empty" );
+}
+
+void TestLoadoutUiState( void )
+{
+	UiState s = ParseState( "0 1 7 1234" );
+	Check( s.verdict == 0 && s.event == 1 && s.sequence == 7 && s.tag == 1234, "P15aq.3 state: a good text parses" );
+	Check( ParseState( nullptr ).verdict == -1 && ParseState( "" ).verdict == -1 && ParseState( "x" ).verdict == -1 && ParseState( "0 1 2" ).verdict == -1, "P15aq.3 state: null, empty, junk and a short text are 'waiting'" );
+	Check( ParseState( "9 0 1 0" ).verdict == -1 && ParseState( "0 5 1 0" ).verdict == -1 && ParseState( "0 0 -1 0" ).verdict == -1 && ParseState( "0 0 1 70000" ).verdict == -1, "P15aq.3 state: out-of-range fields are 'waiting'" );
+	Check( ParseState( "-1 0 3 0" ).verdict == -1 && ParseState( "-1 0 3 0" ).sequence == 3, "P15aq.3 state: -1 is the waiting verdict" );
+	Check( !strcmp( UiStatusLine( ParseState( "-1 0 0 0" )), "Waiting for the server" ), "P15aq.3 state: waiting line" );
+	Check( !strcmp( UiStatusLine( ParseState( "0 0 1 0" )), "Change allowed" ) && !strcmp( UiStatusLine( ParseState( "3 2 1 0" )), "Locked: you have used a weapon" ), "P15aq.3 state: allowed and refused lines" );
+	Check( !strcmp( UiStatusLine( ParseState( "0 1 1 0" )), "Loadout changed" ), "P15aq.3 state: an Applied event says the loadout changed" );
+	Check( UiCanApply( ParseState( "0 0 1 0" )) && !UiCanApply( ParseState( "3 0 1 0" )) && !UiCanApply( ParseState( "-1 0 0 0" )) && !UiCanApply( ParseState( "5 2 1 0" )), "P15aq.3 state: Use now is enabled only for an Allowed verdict" );
+	const unsigned a = WireTag( "1,ak47,glock17,,m61,flashbang" ), b = WireTag( "1,awp,,,," ), c = WireTag( "" );
+	Check( a && b && c && a != b && a == WireTag( "1,ak47,glock17,,m61,flashbang" ) && a <= 65535 && WireTag( nullptr ) == 0, "P15aq.3 state: the wire tag is stable, distinct for two loadouts, never 0 (0 = none)" );
+}
+
 void LoadoutSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -423,6 +541,11 @@ void LoadoutSelfTest_f( void )
 	TestLoadoutUnreadableKeep();
 	TestLoadoutTwoWriters();
 	TestLoadoutMenuModelFlow();
+	TestLoadoutWeaponAction();
+	TestLoadoutChangeRule();
+	TestLoadoutChangeCooldown();
+	TestLoadoutVerdictText();
+	TestLoadoutUiState();
 	gEngfuncs.Con_Printf( "tf_loadout_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
