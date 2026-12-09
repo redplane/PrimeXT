@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #pragma once
 #include "weapon_context.h"
+#include "weapons/tf_gun_weapon.h"
 #include "weapon_layer.h"
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/tf_trigger_mode.h"
@@ -51,7 +52,7 @@ static_assert( tf_trigger::IsValidDef( GLOCK17_TRIGGER_MODES ), "P12i A3: the de
 #define GLOCK17_SHELL_FORWARD	13.0f
 #define GLOCK17_SHELL_RIGHT	5.0f
 
-class CGlock17WeaponContext : public CBaseWeaponContext
+class CGlock17WeaponContext : public CBasePlayerGun
 {
 public:
 	CGlock17WeaponContext() = delete;

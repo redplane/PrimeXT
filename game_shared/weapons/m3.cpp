@@ -27,7 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #endif
 
 CM3WeaponContext::CM3WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), M3_CHAMBER, M3_EJECTS_SHELLS, M3_TRIGGER_MODES ),
+	CBasePlayerGun( std::move( layer ), M3_CHAMBER, M3_EJECTS_SHELLS, M3_TRIGGER_MODES ),
 	m_fReloadInterrupt( 0 ),
 	m_fReloadFromEmpty( 0 )
 {

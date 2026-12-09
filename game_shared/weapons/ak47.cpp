@@ -41,7 +41,7 @@ const tf_recoil::CsKickParams &KickFor( bool onGround, bool ducking, float speed
 }
 
 CAK47WeaponContext::CAK47WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), AK47_CHAMBER, AK47_EJECTS_SHELLS, AK47_TRIGGER_MODES ),
+	CBasePlayerGun( std::move( layer ), AK47_CHAMBER, AK47_EJECTS_SHELLS, AK47_TRIGGER_MODES ),
 	m_iKickDirection( 0 )
 {
 	m_iDefaultAmmo = AK47_DEFAULT_GIVE;

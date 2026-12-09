@@ -25,7 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #endif
 
 CHKUSPWeaponContext::CHKUSPWeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), HKUSP_CHAMBER, HKUSP_EJECTS_SHELLS, HKUSP_TRIGGER_MODES )
+	CBasePlayerGun( std::move( layer ), HKUSP_CHAMBER, HKUSP_EJECTS_SHELLS, HKUSP_TRIGGER_MODES )
 {
 	m_iDefaultAmmo = HKUSP_DEFAULT_GIVE;
 	m_iId = WEAPON_HKUSP;

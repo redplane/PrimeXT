@@ -41,7 +41,7 @@ const tf_recoil::CsKickParams &KickFor( bool onGround, bool ducking, float speed
 }
 
 CSG552WeaponContext::CSG552WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), SG552_CHAMBER, SG552_EJECTS_SHELLS, SG552_TRIGGER_MODES ),
+	CBasePlayerGun( std::move( layer ), SG552_CHAMBER, SG552_EJECTS_SHELLS, SG552_TRIGGER_MODES ),
 	m_iKickDirection( 0 )
 {
 	m_iDefaultAmmo = SG552_DEFAULT_GIVE;

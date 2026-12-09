@@ -41,7 +41,7 @@ const tf_recoil::CsKickParams &KickFor( bool onGround, bool ducking, float speed
 }
 
 CM4A1WeaponContext::CM4A1WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), M4A1_CHAMBER, M4A1_EJECTS_SHELLS, M4A1_TRIGGER_MODES ),
+	CBasePlayerGun( std::move( layer ), M4A1_CHAMBER, M4A1_EJECTS_SHELLS, M4A1_TRIGGER_MODES ),
 	m_iKickDirection( 0 )
 {
 	m_iDefaultAmmo = M4A1_DEFAULT_GIVE;

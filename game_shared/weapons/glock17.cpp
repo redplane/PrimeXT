@@ -25,7 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #endif
 
 CGlock17WeaponContext::CGlock17WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), GLOCK17_CHAMBER, GLOCK17_EJECTS_SHELLS, GLOCK17_TRIGGER_MODES )
+	CBasePlayerGun( std::move( layer ), GLOCK17_CHAMBER, GLOCK17_EJECTS_SHELLS, GLOCK17_TRIGGER_MODES )
 {
 	m_iDefaultAmmo = GLOCK17_DEFAULT_GIVE;
 	m_iId = WEAPON_GLOCK17;

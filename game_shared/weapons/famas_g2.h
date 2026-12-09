@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #pragma once
 #include "weapon_context.h"
+#include "weapons/tf_gun_weapon.h"
 #include "weapon_layer.h"
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/tf_trigger_mode.h"
@@ -30,7 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define FAMASG2_AMMO		"556nato"	// a tf_ammo name; the carry limit comes from the ammo table
 #define FAMASG2_WEIGHT		75	// [RGD] weapontype.h:232
 #define FAMASG2_CYCLE_TIME	0.0825f	// [RGD] wpn_famas.cpp:97-105 (Full-Auto; [human] OQ-11 the same for Semi)
-#define FAMASG2_BURST_DEF	tf_trigger::BurstDef{ 3, 0.05f, 0.10f, 0.55f }	// [RGD] wpn_famas.cpp:117, :213; weapons.cpp:815, :861-866
+#define FAMASG2_BURST_DEF	tf_trigger::MakeBurst( 0.05f, 0.10f, 0.55f )	// [RGD] wpn_famas.cpp:117, :213; weapons.cpp:815, :861-866
 #define FAMASG2_RELOAD_TIME	3.3f	// [RGD] weapons.h:2083 (P15am: the fallback; the named set reads reload / reload_empty from the model)
 #define FAMASG2_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp:1509 (CS DefaultDeploy; P15am: the fallback, the named set reads the draw length from the model)
 #define FAMASG2_DRY_DELAY	0.2f	// [RGD] wpn_famas.cpp:137
@@ -43,6 +44,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define FAMASG2_CHAMBER		true	// [human] 2026-11-29: a reload with a round loaded gives 30 + 1, from empty 30 (P11f flag, as the HK USP)
 #define FAMASG2_EJECTS_SHELLS	true
 #define FAMASG2_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto | tf_trigger::kBurst, tf_trigger::kFullAuto, FAMASG2_BURST_DEF }	// default = CS auto
+static_assert( tf_trigger::SameBurst( FAMASG2_BURST_DEF, tf_trigger::BurstDef{ 3, 0.05f, 0.10f, 0.55f } ), "P15au.1: the burst is unchanged: 3 rounds, 0.05 / 0.10 s gaps, 0.55 s cycle" );
 static_assert( tf_trigger::IsValidDef( FAMASG2_TRIGGER_MODES ), "P12o: the FAMAS mode table is valid" );
 // P15am: used only when the model cannot be read (the named set reads every length from the v_ model): shoot and shoot_empty are 31 frames at 30 fps on the human's model
 #define FAMASG2_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 31, 30.0f )	// shoot
@@ -68,7 +70,7 @@ constexpr tf_recoil::CsKickParams kKickStand = { 0.625f, 0.375f, 0.25f, 0.0125f,
 const tf_recoil::CsKickParams &KickFor( bool onGround, bool ducking, float speed2D );	// CS order: moving, air, ducking, standing
 }
 
-class CFamasG2WeaponContext : public CBaseWeaponContext
+class CFamasG2WeaponContext : public CBasePlayerGun
 {
 public:
 	CFamasG2WeaponContext() = delete;

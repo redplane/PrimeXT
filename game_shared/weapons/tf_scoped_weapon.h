@@ -13,12 +13,13 @@ the Free Software Foundation, either version 3 of the License, or
 
 #pragma once
 #include "weapon_context.h"
+#include "weapons/tf_gun_weapon.h"
 #include "weapon_layer.h"
 #include "weapons/tf_scope.h"
 #include "weapons/tf_trigger_mode.h"
 #include <memory>
 
-class CScopedWeaponContext : public CBaseWeaponContext
+class CScopedWeaponContext : public CBasePlayerGun
 {
 public:
 	CScopedWeaponContext() = delete;

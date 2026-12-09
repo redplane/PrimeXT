@@ -2831,6 +2831,101 @@ static void TestChamberRule( void )
 	Check( probe.CanChamberRound(), "P15v chamber rule: a context built with the defaults chambers a round" );
 }
 
+// P15au.1: the gun base CBasePlayerGun. Every gun derives from it (the registry weapon class says which rows are guns, plus the test-build meter and the dev
+// primary); the knife, the grenades and the C4 do not. The rounds per burst is a property of the gun type: 3 for the FAMAS G2 and the SG 552 (built through
+// MakeBurst's default), 0 for a gun with no Burst mode. P15au.2 (the MP5) must add its context to this list (the count check fails otherwise) and expect 2 rounds.
+static void TestGunBase( void )
+{
+	typedef CWeaponPredictingContext::PlayerState State;
+	State s = State();
+	auto L = [&]() { return std::make_unique<CClientWeaponLayerImpl>( s ); };
+	CHKUSPWeaponContext usp( L() );
+	CColtPythonWeaponContext colt( L() );
+	CAWPWeaponContext awp( L() );
+	CM3WeaponContext m3( L() );
+	CFamasG2WeaponContext fa( L() );
+	CAugA1WeaponContext aug( L() );
+	CAR10WeaponContext ar( L() );
+	CMP7WeaponContext mp7( L() );
+	CP90WeaponContext p90( L() );
+	CDragunovWeaponContext dr( L() );
+	CXM1014WeaponContext xm( L() );
+	CGlock17WeaponContext glock( L() );
+	CAK47WeaponContext ak( L() );
+	CMac10WeaponContext mac( L() );
+	CC4WeaponContext c4( L() );
+	CM4A1WeaponContext m4( L() );
+	CScoutWeaponContext sc( L() );
+	CSG552WeaponContext sg( L() );
+	CM61WeaponContext m61( L() );
+	CFlashbangWeaponContext fb( L() );
+	CDevGrenade1WeaponContext dg1( L() );
+	CDevGrenade2WeaponContext dg2( L() );
+	CDevGrenade3WeaponContext dg3( L() );
+	CMeterWeaponContext mtr( L() );
+	CPlayerMeleeKnife kn( L() );
+	CDevMeleeWeaponContext dm( L() );
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm };
+	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P15au.1 gun base: one context per registry weapon (a new weapon must be added here)" );
+
+	bool agree = true, identity = true, constIdentity = true, nonGunNull = true, burstOk = true, supportsOk = true;
+	int guns = 0, burstGuns = 0;
+	for( CBaseWeaponContext *c : all )
+	{
+		const tf_weapon_registry::WeaponEntry *row = tf_weapon_registry::FindById( c->m_iId );
+		if( !row ) { agree = false; continue; }
+		const tf_weapon_registry::WeaponClass k = row->weaponClass;
+		const bool expectGun = k == tf_weapon_registry::WeaponClass::Pistol || k == tf_weapon_registry::WeaponClass::SubmachineGun || k == tf_weapon_registry::WeaponClass::Rifle
+			|| k == tf_weapon_registry::WeaponClass::Shotgun || k == tf_weapon_registry::WeaponClass::SniperRifle || k == tf_weapon_registry::WeaponClass::MarksmanRifle
+			|| c->m_iId == WEAPON_TF_METER;
+		agree = agree && ( c->IsGun() == expectGun );
+		const CBaseWeaponContext *cc = c;
+		if( expectGun )
+		{
+			guns++;
+			CBasePlayerGun *g = c->AsGun();
+			identity = identity && g != nullptr && g == static_cast<CBasePlayerGun *>( c ) && static_cast<CBaseWeaponContext *>( g ) == c;
+			constIdentity = constIdentity && cc->AsGun() == g;
+			const int expectRounds = ( c->m_iId == WEAPON_FAMASG2 || c->m_iId == WEAPON_SG552 ) ? 3 : 0;
+			if( g ) { burstOk = burstOk && g->BurstRounds() == expectRounds; supportsOk = supportsOk && g->SupportsBurst() == ( expectRounds > 0 ); }
+			if( expectRounds ) burstGuns++;
+		}
+		else
+		{
+			nonGunNull = nonGunNull && c->AsGun() == nullptr && cc->AsGun() == nullptr;
+		}
+	}
+	Check( agree, "P15au.1 gun base: IsGun() equals the registry weapon class (pistol, submachine gun, rifle, shotgun, sniper, marksman, plus the meter)" );
+	Check( guns == 18, "P15au.1 gun base: 18 registry guns (USP, Colt Python, Glock 17, AWP, M3, FAMAS G2, AUG A1, AR-10, MP7, P90, Dragunov, XM1014, AK-47, MAC-10, SG 552, M4A1, Scout, meter)" );
+	Check( identity && constIdentity, "P15au.1 gun base: AsGun() of a gun is the gun itself, const and non-const" );
+	Check( nonGunNull, "P15au.1 gun base: the knife, the dev melee, every grenade and the C4 are not guns (AsGun() is nullptr, both overloads)" );
+	Check( burstOk && supportsOk && burstGuns == 2, "P15au.1 gun base: BurstRounds() is 3 for the FAMAS G2 and the SG 552 and 0 for every other gun; SupportsBurst() agrees" );
+
+	CTFDevPrimaryWeaponContext devp( L() );
+	Check( devp.IsGun() && devp.AsGun() != nullptr && devp.BurstRounds() == 0, "P15au.1 gun base: the test-build dev primary is a gun by inheritance" );
+
+	// the burst-rounds default and its edges
+	constexpr tf_trigger::BurstDef dflt = tf_trigger::MakeBurst( 0.05f, 0.10f, 0.55f );
+	constexpr tf_trigger::BurstDef two = tf_trigger::MakeBurst( 0.075f, 0.075f, 0.55f, 2 );
+	Check( dflt.rounds == 3 && tf_trigger::kDefaultBurstRounds == 3 && two.rounds == 2, "P15au.1 gun base: MakeBurst defaults to 3 rounds; a named 2 is kept" );
+	Check( tf_trigger::BurstRoundsOf( tf_trigger::kFullAutoOnly ) == 0 && tf_trigger::BurstRoundsOf( tf_trigger::kSemiOnly ) == 0 && tf_trigger::BurstDef{}.rounds == 0,
+		"P15au.1 gun base: a mode table with no Burst reports 0 rounds; BurstDef{} stays 0" );
+	const tf_trigger::ModeDef withBurst = { tf_trigger::kFullAuto | tf_trigger::kBurst, tf_trigger::kFullAuto, two };
+	Check( tf_trigger::BurstRoundsOf( withBurst ) == 2 && tf_trigger::IsValidDef( withBurst ), "P15au.1 gun base: a mode table with a 2-round Burst reports 2 and is valid" );
+	const tf_trigger::ModeDef noBurstBits = { tf_trigger::kFullAuto, tf_trigger::kFullAuto, two };
+	Check( tf_trigger::BurstRoundsOf( noBurstBits ) == 0, "P15au.1 gun base: a burst table without the Burst flag reports 0" );
+	Check( tf_trigger::IsValidBurst( two ) && tf_trigger::IsValidBurst( dflt ) && !tf_trigger::IsValidBurst( tf_trigger::MakeBurst( 0.05f, 0.1f, 0.55f, 4 ))
+		&& !tf_trigger::IsValidBurst( tf_trigger::MakeBurst( 0.05f, 0.1f, 0.55f, 1 )), "P15au.1 gun base: a burst is valid with 2 or 3 rounds only (the 2-bit net field)" );
+
+	// the FAMAS G2 and SG 552 keep exactly today's 3-round burst
+	const tf_trigger::BurstDef today = { 3, 0.05f, 0.10f, 0.55f };
+	Check( tf_trigger::SameBurst( FAMASG2_BURST_DEF, today ) && tf_trigger::SameBurst( SG552_BURST_DEF, today ), "P15au.1 gun base: the FAMAS G2 and SG 552 burst is unchanged (3 rounds, 0.05 / 0.10 s, 0.55 s cycle)" );
+	tf_trigger::BurstDef d1 = today, d2 = today, d3 = today, d4 = today;
+	d1.rounds = 2; d2.firstGap = 0.06f; d3.laterGap = 0.11f; d4.cycle = 0.56f;
+	Check( !tf_trigger::SameBurst( d1, today ) && !tf_trigger::SameBurst( d2, today ) && !tf_trigger::SameBurst( d3, today ) && !tf_trigger::SameBurst( d4, today ),
+		"P15au.1 gun base: SameBurst notices a change in each of the four fields" );
+}
+
 // P15x: the rate of fire table. Only the AUG A1 has a range (650 / 750); every context's range equals tf_rate_of_fire::RangeFor( id ) and starts unpicked.
 static void TestRateOfFireTable( void )
 {
@@ -3912,6 +4007,7 @@ static void WeaponsSelfTest_f( void )
 	TestBackModelIndexCache();
 	TestBackModelSingleSource();
 	TestChamberRule();
+	TestGunBase();	// P15au.1
 	TestRateOfFireTable();
 	TestRateOfFireDelta();
 	TestBackModelDelta();

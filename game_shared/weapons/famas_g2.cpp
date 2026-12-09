@@ -41,7 +41,7 @@ const tf_recoil::CsKickParams &KickFor( bool onGround, bool ducking, float speed
 }
 
 CFamasG2WeaponContext::CFamasG2WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), FAMASG2_CHAMBER, FAMASG2_EJECTS_SHELLS, FAMASG2_TRIGGER_MODES ),
+	CBasePlayerGun( std::move( layer ), FAMASG2_CHAMBER, FAMASG2_EJECTS_SHELLS, FAMASG2_TRIGGER_MODES ),
 	m_iKickDirection( 0 )
 {
 	m_iDefaultAmmo = FAMASG2_DEFAULT_GIVE;

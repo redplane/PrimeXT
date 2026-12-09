@@ -41,7 +41,7 @@ const tf_recoil::CsKickParams &KickFor( bool onGround, bool ducking, float speed
 }
 
 CMac10WeaponContext::CMac10WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), MAC10_CHAMBER, MAC10_EJECTS_SHELLS, MAC10_TRIGGER_MODES ),
+	CBasePlayerGun( std::move( layer ), MAC10_CHAMBER, MAC10_EJECTS_SHELLS, MAC10_TRIGGER_MODES ),
 	m_iKickDirection( 0 )
 {
 	m_iDefaultAmmo = MAC10_DEFAULT_GIVE;

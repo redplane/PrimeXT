@@ -25,7 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #endif
 
 CColtPythonWeaponContext::CColtPythonWeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), COLTPYTHON_CHAMBER, COLTPYTHON_EJECTS_SHELLS, COLTPYTHON_TRIGGER_MODES )
+	CBasePlayerGun( std::move( layer ), COLTPYTHON_CHAMBER, COLTPYTHON_EJECTS_SHELLS, COLTPYTHON_TRIGGER_MODES )
 {
 	m_iDefaultAmmo = COLTPYTHON_DEFAULT_GIVE;
 	m_iId = WEAPON_COLTPYTHON;

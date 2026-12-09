@@ -41,7 +41,7 @@ const tf_recoil::CsKickParams &KickFor( bool onGround, bool ducking, float speed
 }
 
 CMP7WeaponContext::CMP7WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), MP7_CHAMBER, MP7_EJECTS_SHELLS, MP7_TRIGGER_MODES ),
+	CBasePlayerGun( std::move( layer ), MP7_CHAMBER, MP7_EJECTS_SHELLS, MP7_TRIGGER_MODES ),
 	m_iKickDirection( 0 )
 {
 	m_iDefaultAmmo = MP7_DEFAULT_GIVE;
