@@ -257,6 +257,18 @@ void TestSlashCycleAndDamage( void )
 	Check( SlashDamage( d ) == 49, "P15as damage: whole points" );
 }
 
+void TestBotBonusDamage( void )
+{
+	using namespace tf_melee;
+	Check( BotBonusDamage( 35, true, true ) == 49, "P15as.4 bonus: a bot's slash on a human player is 49 (35 + 40 %)" );
+	Check( BotBonusDamage( 35, true, false ) == 35, "P15as.4 bonus: a bot on a bot or an NPC stays 35" );
+	Check( BotBonusDamage( 35, false, false ) == 35, "P15as.4 bonus: a human on a bot stays 35 (the bonus is only bot -> human)" );
+	Check( BotBonusDamage( 35, false, true ) == 35, "P15as.4 bonus: a human on a human stays 35" );
+	Check( BotBonusDamage( 1, true, true ) == 1 && BotBonusDamage( 0, true, true ) == 0 && BotBonusDamage( 5, true, true ) == 7, "P15as.4 bonus: rounding never goes below the base (1 -> 1, 0 -> 0, 5 -> 7)" );
+	Check( Near( kBotVsHumanMultiplier, 1.4, 1e-6 ), "P15as.4 bonus: the multiplier is 1.4" );
+	Check( BotBonusDamage( SlashDamage( *KnifeRow()), true, true ) == 49, "P15as.4 bonus: the knife's own slash damage becomes 49" );
+}
+
 void TestBusyLeft( void )
 {
 	using namespace tf_melee;
@@ -755,6 +767,7 @@ void MeleeSelfTest_f( void )
 	TestMeleeStepStab();
 	TestStabFormula();
 	TestSlashCycleAndDamage();
+	TestBotBonusDamage();
 	TestBusyLeft();
 	TestMeleeNetPack();
 	TestMeleeAnimSet();

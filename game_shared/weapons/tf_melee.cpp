@@ -148,6 +148,14 @@ int SlashDamage( const Def &d )
 	return n >= 1 ? n : 1;
 }
 
+int BotBonusDamage( int damage, bool attackerIsBot, bool victimIsHumanPlayer )
+{
+	if( !attackerIsBot || !victimIsHumanPlayer )
+		return damage;
+	const int n = (int)( (float)damage * kBotVsHumanMultiplier + 0.5f );
+	return n >= damage ? n : damage;
+}
+
 float FrameTime( int frame, float fps )
 {
 	return fps > 0.0f ? (float)frame / fps : 0.0f;

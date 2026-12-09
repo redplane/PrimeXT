@@ -16,7 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_bot
 {
 // weapon class numbers are tf_weapon_registry's WeaponClass: 0 pistol 1 shotgun 2 rifle 3 marksman 4 sniper 5 submachine gun 6 equipment (the C4)
-constexpr int kClassPistol = 0, kClassShotgun = 1, kClassRifle = 2, kClassMarksman = 3, kClassSniper = 4, kClassSmg = 5, kClassEquipment = 6, kClassGrenade = 7, kClassMelee = 9;	// P15as.3: a bot carries the knife but never rates, picks or aims it before P15as.4 (8 = tool);	// P15ac: a grenade is never rated, picked or aimed by a bot (they do not throw yet)
+constexpr int kClassPistol = 0, kClassShotgun = 1, kClassRifle = 2, kClassMarksman = 3, kClassSniper = 4, kClassSmg = 5, kClassEquipment = 6, kClassGrenade = 7, kClassMelee = 9;	// P15as.3/4: a bot carries the knife and slashes with it when no gun is usable (8 = tool);	// P15ac: a grenade is never rated, picked or aimed by a bot (they do not throw yet)
 constexpr float kZoomDist = 800.0f;		// scoped weapons zoom above this
 constexpr float kTapDist = 1000.0f;		// a non-sniper taps above this
 constexpr float kFriendCapsule = 16.0f;
@@ -29,6 +29,17 @@ struct FireInput { bool canAim, inCone, friendInLine, frozen, semi, burst, scope
 struct FireOutput { bool attack, attack2; };
 // weaponAccuracy and tapAccuracy are percent. attack2 toggles the zoom of a scoped weapon (above kZoomDist it wants to be zoomed, below not).
 FireOutput DecideFire( const FireInput &in );
+
+// ---- P15as.4: the knife. A bot only slashes: MeleeFireOutput has no attack2, so no code path can make a bot stab (human 2026-12-09) ----
+constexpr float kMeleeChaseDirect = 300.0f;	// u: inside this, with a clear line, the bot runs straight at the target
+struct MeleeFireInput { bool canAim, inCone, friendInLine, frozen; float reachDist, reach; };	// reachDist: the eye to the target's box (tf_npc_melee::ReachDistance)
+struct MeleeFireOutput { bool attack; bool approach; };
+// attack = canAim && inCone && !friendInLine && !frozen && reachDist <= reach; approach = canAim && !frozen && reachDist > reach; a NaN reach distance -> neither
+MeleeFireOutput DecideMeleeFire( const MeleeFireInput &in );
+// may this carried weapon be chosen? A gun with no rounds at all (clip 0 and reserve 0) is not usable while a melee weapon is carried; maxClip <= 0 (no magazine) is always usable
+bool WeaponUsable( int weaponClass, int clip, int maxClip, int reserve, bool carriesMelee );
+// switch from the weapon in hand to the best one? The usual rule is best >= active + 15; a melee weapon in hand gives way to any usable gun (best is a gun, never a melee weapon)
+bool ShouldSwitchWeapon( int activeClass, float activeScore, int bestClass, float bestScore );
 
 float RateWeapon( int weaponClass, float dist, Difficulty d, Personality p );	// 0..100 higher is better at this distance
 // Replace the carried primary only by a better class, never while an enemy is known. carriedClass < 0: no primary.
