@@ -35,11 +35,8 @@ the Free Software Foundation, either version 3 of the License, or
 #define DRAGUNOV_RANGE_MODIFIER	0.98f	// [RGD] weapons.h:1016 G3SG1_RANGE_MODIFER
 #define DRAGUNOV_CYCLE_TIME	0.25f	// [RGD] wpn_g3sg1.cpp:91-106
 #define DRAGUNOV_ZOOM_FOV	40	// the AWP's single level (OQ-D3; CS has 40 / 15)
-#define DRAGUNOV_RELOAD_TIME	3.5f	// [RGD] weapons.h:1017 (the model's reload is 2.684 s; OQ-D5)
-#define DRAGUNOV_DEPLOY_DELAY	0.75f	// [RGD] weapons.cpp DefaultDeploy: next attack +0.75 s
+#define DRAGUNOV_RELOAD_TIME	3.5f	// [RGD] weapons.h:1017; P15ar: the fallback and the NPC / third-person reload (the player's reload lasts the model's reload sequence)
 #define DRAGUNOV_DRY_DELAY	0.2f	// CS sniper dry-fire delay, as the AR-10 ([RGD] wpn_sg550.cpp:202-218)
-#define DRAGUNOV_IDLE_AFTER_SHOT	1.8f	// as the AR-10 ([RGD] wpn_sg550.cpp:189)
-#define DRAGUNOV_IDLE_TIME	60.0f	// as the AR-10 ([RGD] wpn_sg550.cpp:233)
 #define DRAGUNOV_DISTANCE	8192.0f	// [RGD] wpn_g3sg1.cpp:168
 #define DRAGUNOV_WEIGHT_KG	4.7f	// P14c: loaded weight, SVD 4.3 kg with PSO-1 + 10 rounds (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define DRAGUNOV_UNSCOPED_ADD	0.025f	// [RGD] wpn_g3sg1.cpp:114-117: unscoped adds 0.025 to every tier
@@ -58,17 +55,24 @@ the Free Software Foundation, either version 3 of the License, or
 #define DRAGUNOV_EJECTS_SHELLS	true
 #define DRAGUNOV_TRIGGER_MODES	tf_trigger::kSemiOnly	// [human]: semi-automatic only
 static_assert( tf_trigger::IsValidDef( DRAGUNOV_TRIGGER_MODES ), "P13d: the Dragunov mode table is valid" );
-#define DRAGUNOV_SHOOT_ANIM_TIME	tf_shoot_anim::FrameLength( 32, 30.0f )	// fire1-2: 32 frames at 30 fps = 1.033 s; used only when the model cannot be read
+// P15ar: used only when the model cannot be read (the named set reads every length from the v_ model); the human's model (build_dragunov): shoot and
+// shoot_empty 32 frames at 30 fps (1.0333 s), draw / draw_empty 33 at 30 (1.0667 s), draw_initial 43 at 30 (1.4 s, the bolt pull),
+// reload 74 at 38 (1.9211 s), reload_empty 103 at 38 (2.6842 s, the bolt pull)
+#define DRAGUNOV_SHOOT_ANIM_TIME	tf_shoot_anim::FrameLength( 32, 30.0f )	// shoot
+#define DRAGUNOV_SHOOT_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 32, 30.0f )	// shoot_empty
+#define DRAGUNOV_DRAW_ANIM_TIME		tf_shoot_anim::FrameLength( 33, 30.0f )	// draw, draw_empty
+#define DRAGUNOV_DRAW_INITIAL_ANIM_TIME	tf_shoot_anim::FrameLength( 43, 30.0f )	// draw_initial
+#define DRAGUNOV_RELOAD_ANIM_TIME	tf_shoot_anim::FrameLength( 74, 38.0f )	// reload
+#define DRAGUNOV_RELOAD_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 103, 38.0f )	// reload_empty
 
-// Sequence order of the v_ model (= [RGD] weapons.h:1021-1025 g3sg1_e: idle, shoot1-2, reload, draw)
-enum dragunov_e
-{
-	DRAGUNOV_IDLE = 0,
-	DRAGUNOV_SHOOT1,
-	DRAGUNOV_SHOOT2,
-	DRAGUNOV_RELOAD,
-	DRAGUNOV_DRAW
-};
+// P15ar: the Dragunov runs on the named 11-animation set (tf_weapon_anim.h): idle, idle_empty, draw, draw_initial, draw_empty, shoot, shoot_empty,
+// reload, reload_empty, holster, holster_empty, found by name in the human's right-handed v_ model (build_dragunov). The index enum of the old
+// CS G3SG1 model is gone. The model plays weapons/g3sg1_{clipout,clipin,boltpull}.wav from baked paths.
+#define DRAGUNOV_NAMED_ANIMS	true
+// P11h / P15ar: the shell leaves the ejection port at this offset from the eye (up, forward, right), tuned by eye on first-person screenshots of the right-handed model (P15ar: was -8 / 4 / 6, the shell started inside the view model and was never seen)
+#define DRAGUNOV_SHELL_UP	-6.0f
+#define DRAGUNOV_SHELL_FORWARD	10.0f
+#define DRAGUNOV_SHELL_RIGHT	5.0f
 #define DRAGUNOV_LAST_SHOT_ANIM	-1	// P14i: the v_ model's last-shot sequence, -1 = none (the normal shoot animation plays)
 
 namespace dragunov
@@ -91,7 +95,7 @@ public:
 	void PrimaryAttack() override;
 	void Reload() override;
 	void WeaponIdle() override;
-	float FallbackShootAnimLength( int iAnim ) const override;
+	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// P15ar: used when the model cannot be read
 	const char *EmptySound() const override;
 	float WeightKg() const override { return DRAGUNOV_WEIGHT_KG; }	// P14c
 	float ExtraSpeedPenalty() const override { return IsZoomed() ? tf_speed::kScopeZoomExtraPenalty : 0.0f; }	// P14c: the scope extra while zoomed

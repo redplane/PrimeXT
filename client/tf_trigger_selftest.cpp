@@ -2002,9 +2002,22 @@ void TestDragunovContext( void )
 		s.state.buttons = IN_ALT1;
 		s.w->TriggerSwitchFrame();
 		Check( s.w->GetTriggerMode() == kSemi && s.w->m_fSwitchLatched == 1, "Dragunov: the T key is refused as single-mode, the mode stays Semi, the latch is set" );
-		Check( Near( s.w->FallbackShootAnimLength( DRAGUNOV_SHOOT1 ), 31.0 / 30.0 ) && Near( s.w->FallbackShootAnimLength( DRAGUNOV_SHOOT2 ), 31.0 / 30.0 )
-			&& s.w->FallbackShootAnimLength( DRAGUNOV_IDLE ) == 0.0f && s.w->FallbackShootAnimLength( DRAGUNOV_RELOAD ) == 0.0f && s.w->FallbackShootAnimLength( DRAGUNOV_DRAW ) == 0.0f,
-			"Dragunov: FallbackShootAnimLength of shoot1-2 is 1.033 s, the others 0" );
+		using tf_weapon_anim::Role;	// P15ar: the named set
+		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 31.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 31.0 / 30.0 )
+			&& Near( s.w->FallbackAnimLength( Role::Draw ), 32.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::DrawEmpty ), 32.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::DrawInitial ), 42.0 / 30.0 )
+			&& Near( s.w->FallbackAnimLength( Role::Reload ), 73.0 / 38.0 ) && Near( s.w->FallbackAnimLength( Role::ReloadEmpty ), 102.0 / 38.0 )
+			&& s.w->FallbackAnimLength( Role::Idle ) == 0.0f && s.w->FallbackAnimLength( Role::Holster ) == 0.0f,
+			"P15ar Dragunov: named set; FallbackAnimLength shoot / shoot_empty 1.033 s, draw / draw_empty 1.067 s, draw_initial 1.4 s, reload 1.921 s, reload_empty 2.684 s, idle and holster 0" );
+		// P15ar: a shot moves the reload block to the end of the shoot animation; the first deploy waits draw_initial, a later one draw
+		DragunovSim sh( 0.01f, 10, 30 );
+		sh.Run( 1, IN_ATTACK );
+		Check( sh.shotFrames.size() == 1 && Near( sh.w->m_flShootAnimEnd, DRAGUNOV_SHOOT_ANIM_TIME, 0.015f ), "P15ar Dragunov: a shot sets the shoot-animation end to the shoot length (the reload waits for it)" );
+		DragunovSim dp( 0.01f, 10, 30 );
+		dp.w->Deploy();
+		const float first = dp.state.nextAttack;
+		dp.state.nextAttack = 0.0f;
+		dp.w->Deploy();
+		Check( Near( first, DRAGUNOV_DRAW_INITIAL_ANIM_TIME, 0.015f ) && Near( dp.state.nextAttack, DRAGUNOV_DRAW_ANIM_TIME, 0.015f ), "P15ar Dragunov: the first Deploy waits draw_initial (1.4 s), a second one draw (1.067 s)" );
 	}
 	// Semi: Fire held 2 s gives one round; clicks at the maximum rate are 0.25 s apart
 	{
@@ -2033,6 +2046,25 @@ void TestDragunovContext( void )
 		Check( r.w->m_fInReload && r.state.fov == 0.0f && r.w->m_fResumeZoom == 0, "Dragunov reload with rounds missing: FOV 0, no resume" );
 		r.Run( 450, 0 );
 		Check( r.state.fov == 0.0f && r.w->m_iClip == 11 && r.state.ammo[0] == 24, "Dragunov tactical reload: the zoom does not come back; clip 5 -> 11 (10 + chambered), reserve 30 -> 24" );
+		// P15ar: the sim reads no model, so a reload lasts DefaultReload's fallback delay (DRAGUNOV_RELOAD_TIME); the model's own lengths are checked by TestDragunovNamedSet and the play log (TFWANIM reload src=model). Both chamber branches: 5 -> 11, 0 -> 10
+		for( int pass = 0; pass < 2; pass++ )
+		{
+			const bool empty = pass == 1;
+			DragunovSim rt( 0.01f, empty ? 0 : 5, 30 );
+			rt.Run( 1, IN_RELOAD );
+			const bool started = rt.w->m_fInReload;
+			int endFrame = -1;
+			for( int f = 0; f < 500 && endFrame < 0; f++ )
+			{
+				rt.Run( 1, 0 );
+				if( !rt.w->m_fInReload )
+					endFrame = f + 1;
+			}
+			const float want = DRAGUNOV_RELOAD_TIME;
+			char name[200];
+			sprintf_s( name, sizeof( name ), "P15ar Dragunov: a %s reload (no model: the fallback delay) ends after %.2f s (wanted %.3f s), clip %d", empty ? "empty" : "tactical", endFrame * 0.01f, want, rt.w->m_iClip );
+			Check( started && endFrame > 0 && fabsf( endFrame * 0.01f - want ) <= 0.04f && rt.w->m_iClip == ( empty ? 10 : 11 ), name );
+		}
 		DragunovSim f( 0.01f, 11, 30 );
 		f.state.fov = 40.0f;
 		f.Run( 1, IN_RELOAD ); f.Run( 50, 0 );
@@ -2084,7 +2116,7 @@ void TestDragunovContext( void )
 	CBaseWeaponContext::ItemInfoArray[WEAPON_DRAGUNOV] = saved;
 }
 
-// P13d: the installed v_ model (dev install): the shoot sequences equal the fallback constant within 1 ms. A missing model is reported as SKIP, not a failure.
+// P13d / P15ar: the installed v_ model (dev install): shoot and shoot_empty (found by name) equal the fallback constant within 1 ms. A missing model is reported as SKIP, not a failure.
 void TestDragunovModelLength( void )
 {
 	char path[96];
@@ -2093,18 +2125,22 @@ void TestDragunovModelLength( void )
 	gEngfuncs.CL_LoadModel( path, &idx );
 	if( idx <= 0 )
 	{
-		gEngfuncs.Con_Printf( "SKIP installed model: Dragunov shoot1-2 length (dev assets missing, run scripts\\import-dev-assets.bat)\n" );
+		gEngfuncs.Con_Printf( "SKIP installed model: Dragunov shoot / shoot_empty length (dev assets missing, run scripts\\import-dev-assets.bat)\n" );
 		return;
 	}
 	bool ok = true;
 	float len = -1.0f;
-	for( int s = DRAGUNOV_SHOOT1; ok && s <= DRAGUNOV_SHOOT2; s++ )
+	for( const char *label : { "shoot", "shoot_empty" })
 	{
+		const int s = tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( idx ), label );
+		ok = ok && s >= 0;
+		if( !ok )
+			break;
 		len = TF_ClientSequenceLength( idx, s );
 		ok = len >= 0.0f && fabs( len - DRAGUNOV_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep;
 	}
 	char name[160];
-	sprintf_s( name, sizeof( name ), "installed model: Dragunov shoot1-2 length %.4f s is within 1 ms of the fallback constant %.4f", len, (float)DRAGUNOV_SHOOT_ANIM_TIME );
+	sprintf_s( name, sizeof( name ), "installed model: Dragunov shoot / shoot_empty length %.4f s is within 1 ms of the fallback constant %.4f", len, (float)DRAGUNOV_SHOOT_ANIM_TIME );
 	Check( ok, name );
 }
 

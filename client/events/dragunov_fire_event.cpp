@@ -36,9 +36,8 @@ void CDragunovFireEvent::Execute()
 	Vector right = -cameraMatrix.GetRight();
 	Vector forward = cameraMatrix.GetForward();
 	Vector shellVelocity = GetVelocity() + right * gEngfuncs.pfnRandomFloat(50, 70) + up * gEngfuncs.pfnRandomFloat(100, 150) + forward * 25.0f;
-	// the ejection port is attachment 1 of the v_ model (above the magazine/bolt). The rifle offsets of the FAMAS and the AUG are used (up -8, forward 4,
-	// right 6): the view model is always mirrored (P11g) and the CS right-handed start (17, -8, 10, [CSC] event_sg550.cpp:50-66) is not tuned by eye against attachment 1
-	Vector shellOrigin = GetOrigin() + up * -8.0f + forward * 4.0f + right * 6.0f;
+	// P15ar: the shell leaves the ejection port at the offsets in dragunov.h (the right-handed v_ model, tuned by eye)
+	Vector shellOrigin = GetOrigin() + up * DRAGUNOV_SHELL_UP + forward * DRAGUNOV_SHELL_FORWARD + right * DRAGUNOV_SHELL_RIGHT;
 
 	EjectShell(shellOrigin, GetAngles(), shellVelocity, TF_AMMO_SHELL( DRAGUNOV_AMMO ), TE_BOUNCE_SHELL);	// P11h: skipped when the weapon ejects no shells
 	GameEventUtils::FireBullet(m_arguments->entindex, IsEventLocal(), cameraMatrix, GetOrigin(), GetShootDirection(cameraMatrix), 1);

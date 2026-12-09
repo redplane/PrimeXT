@@ -1212,14 +1212,16 @@ static void TestP90( void )
 static void TestDragunov( void )
 {
 	Check( WEAPON_DRAGUNOV == 24 && DRAGUNOV_MAX_CLIP == 10 && DRAGUNOV_DEFAULT_GIVE == 10 && DRAGUNOV_DEFAULT_CARRY == 30 && DRAGUNOV_WEIGHT == 20, "Dragunov constants: id 24, clip 10, give 10, carry 30, weight 20" );
-	Check( Near( DRAGUNOV_CYCLE_TIME, 0.25f ) && DRAGUNOV_ZOOM_FOV == 40 && Near( DRAGUNOV_RELOAD_TIME, 3.5f ) && Near( DRAGUNOV_DEPLOY_DELAY, 0.75f ) && Near( DRAGUNOV_DRY_DELAY, 0.2f )
+	Check( Near( DRAGUNOV_CYCLE_TIME, 0.25f ) && DRAGUNOV_ZOOM_FOV == 40 && Near( DRAGUNOV_RELOAD_TIME, 3.5f ) && Near( DRAGUNOV_DRY_DELAY, 0.2f )
 		&& Near( DRAGUNOV_WEIGHT_KG, 4.7f ) && DRAGUNOV_CHAMBER && DRAGUNOV_EJECTS_SHELLS && Near( DRAGUNOV_DISTANCE, 8192.0f )
 		&& Near( DRAGUNOV_DAMAGE, 80.0f ) && Near( DRAGUNOV_RANGE_MODIFIER, 0.98f ),
-		"Dragunov constants: cycle 0.25, FOV 40, reload 3.5, deploy 0.75, dry 0.2, penalties 40 / 100, chamber (10 + 1), ejects shells, damage 80 / 0.98 / 8192" );
+		"Dragunov constants: cycle 0.25, FOV 40, reload 3.5 (fallback), dry 0.2, penalties 40 / 100, chamber (10 + 1), ejects shells, damage 80 / 0.98 / 8192" );
 	Check( Near( DRAGUNOV_MIN_ACCURACY, 65.0f ) && Near( DRAGUNOV_ACCURACY_DROP, 5.0f ) && Near( DRAGUNOV_ACCURACY_STABLE_TIME, 1.5f ), "Dragunov sustained fire constants (sniper rule, human): min 65, drop 5, stable 1.5 s" );
 	Check( Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( false ), 129.894f, 0.01f ) && Near( tf_speed::kBaseMaxSpeed - dragunov::SpeedPenaltyFor( true ), 90.560f, 0.01f ), "Dragunov SpeedPenaltyFor: 129.9 u/s unzoomed, 90.6 u/s zoomed (4.7 kg)" );
-	Check( DRAGUNOV_IDLE == 0 && DRAGUNOV_SHOOT1 == 1 && DRAGUNOV_SHOOT2 == 2 && DRAGUNOV_RELOAD == 3 && DRAGUNOV_DRAW == 4, "Dragunov sequence enum: idle 0, shoot1-2 1-2, reload 3, draw 4 (the model order)" );
-	Check( Near( DRAGUNOV_SHOOT_ANIM_TIME, 31.0f / 30.0f ), "Dragunov fallback shoot animation 1.033 s (32 frames at 30 fps)" );
+	Check( DRAGUNOV_NAMED_ANIMS && DRAGUNOV_LAST_SHOT_ANIM == -1 && tf_weapon_registry::FindByCode( DRAGUNOV_CODE ) && tf_weapon_registry::FindByCode( DRAGUNOV_CODE )->namedAnims,
+		"Dragunov: the named 11-animation set (P15ar, no index enum), the registry row says so" );
+	Check( Near( DRAGUNOV_SHOOT_ANIM_TIME, 31.0f / 30.0f ) && Near( DRAGUNOV_SHOOT_EMPTY_ANIM_TIME, 31.0f / 30.0f ), "Dragunov fallback shoot and shoot_empty animation 1.033 s (32 frames at 30 fps)" );
+	Check( DRAGUNOV_SHELL_RIGHT > 0.0f && std::isfinite( DRAGUNOV_SHELL_UP ) && std::isfinite( DRAGUNOV_SHELL_FORWARD ) && std::isfinite( DRAGUNOV_SHELL_RIGHT ), "Dragunov shell ejection offsets are finite, the port is on the right (P15ar)" );
 	Check( Near( DRAGUNOV_SETTLE_TIME, 0.43f / 0.3f ) && Near( DRAGUNOV_KICK_UP_MIN, 0.75f ) && Near( DRAGUNOV_KICK_UP_MAX, 1.75f ) && Near( DRAGUNOV_KICK_SIDE, 0.75f ), "Dragunov settle time 1.433 s, kick up 0.75..1.75, side 0.75" );
 	Check( !strcmp( TF_WEAPON_MODEL( DRAGUNOV_CODE, "v" ), "models/weapons/dragunov/v_dragunov.mdl" ) && !strcmp( TF_WEAPON_MODEL( DRAGUNOV_CODE, "p" ), "models/weapons/dragunov/p_dragunov.mdl" )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( DRAGUNOV_CODE ), "weapons/dragunov/dragunov.wav" )

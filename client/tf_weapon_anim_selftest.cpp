@@ -37,6 +37,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/sg552.h"
 #include "weapons/m4a1.h"
 #include "weapons/scout.h"
+#include "weapons/dragunov.h"
 #include "weapons/aug_a1.h"
 #include "weapons/awp.h"
 #include "weapons/ar10.h"
@@ -525,15 +526,49 @@ void TestScoutNamedSet( void )
 	Check( allNamed, "P15ap Scout installed model: the 11 named sequences are all present" );
 }
 
+// P15ar: the Dragunov on the human's v_ model: the lengths the named set reads (SKIP when the model is not installed)
+void TestDragunovNamedSet( void )
+{
+	State st = State();
+	CDragunovWeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+	Check( probe.UsesNamedAnims() && Near( probe.FallbackAnimLength( Role::Draw ), 32.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::DrawEmpty ), 32.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::DrawInitial ), 42.0f / 30.0f )
+		&& Near( probe.FallbackAnimLength( Role::Shoot ), 31.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::ShootEmpty ), 31.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::Reload ), 73.0f / 38.0f )
+		&& Near( probe.FallbackAnimLength( Role::ReloadEmpty ), 102.0f / 38.0f ) && probe.FallbackAnimLength( Role::Idle ) == 0.0f && probe.FallbackAnimLength( Role::Holster ) == 0.0f,
+		"P15ar Dragunov: named set, the fallback lengths per role (draw 1.067, draw_initial 1.4, shoot 1.033, shoot_empty 1.033, reload 1.921, reload_empty 2.684, idle and holster 0)" );
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( TF_WEAPON_MODEL( DRAGUNOV_CODE, "v" ), &idx );
+	const studiohdr_t *hdr = TF_ClientStudioHeader( idx );
+	if( !hdr )
+	{
+		gEngfuncs.Con_Printf( "SKIP TestDragunovNamedSet (model part): the Dragunov v_ model is not installed (run scripts\\import-dev-assets.bat)\n" );
+		return;
+	}
+	const struct { Role role; float len; const char *what; } rows[] = {
+		{ Role::Draw, 1.0667f, "draw" }, { Role::DrawInitial, 1.4f, "draw_initial" }, { Role::DrawEmpty, 1.0667f, "draw_empty" }, { Role::Shoot, 1.0333f, "shoot" }, { Role::ShootEmpty, 1.0333f, "shoot_empty" },
+		{ Role::Reload, 1.9211f, "reload" }, { Role::ReloadEmpty, 2.6842f, "reload_empty" }, { Role::Holster, 0.4333f, "holster" }, { Role::HolsterEmpty, 0.4333f, "holster_empty" },
+	};
+	bool ok = true;
+	for( const auto &r : rows )
+	{
+		const int seq = tf_shoot_anim::FindSequenceByLabel( hdr, RoleLabel( r.role ));
+		const float got = seq >= 0 ? tf_shoot_anim::SequenceLength( hdr, seq ) : -1.0f;
+		const bool good = fabsf( got - r.len ) <= 0.001f;
+		if( !good )
+			gEngfuncs.Con_Printf( "  Dragunov %s length %.4f, expected %.4f\n", r.what, got, r.len );
+		ok = ok && good;
+	}
+	Check( ok, "P15ar Dragunov installed model: draw 1.067, draw_initial 1.4, draw_empty 1.067, shoot 1.033, shoot_empty 1.033, reload 1.921, reload_empty 2.684, holster 0.433, holster_empty 0.433 s (within 1 ms)" );
+}
+
 void TestNonMigratedUnchanged( void )
 {
 	bool onlyMigrated = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_AWP || e.weaponId == WEAPON_AR10 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_SCOUT || e.weaponId == WEAPON_TF_METER ));	// P15ap: the Scout	// P15ao: the M4A1	// P15an: the MAC-10	// P15am: the FAMAS G2	// P15aj: the P90	// P15ah: the MP7	// P15ae: weapon_meter runs on the AR-10 named set
+		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_AWP || e.weaponId == WEAPON_AR10 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_SCOUT || e.weaponId == WEAPON_DRAGUNOV || e.weaponId == WEAPON_TF_METER ));	// P15ar: the Dragunov	// P15ap: the Scout	// P15ao: the M4A1	// P15an: the MAC-10	// P15am: the FAMAS G2	// P15aj: the P90	// P15ah: the MP7	// P15ae: weapon_meter runs on the AR-10 named set
 	}
-	Check( onlyMigrated, "P15p / P15q / P15u / P15w / P15aa / P15ab / P15ah / P15aj / P15am / P15an / P15ao / P15ap registry: the HK USP, the Glock 17, the SG 552, the AK-47, the AUG A1, the AWP, the AR-10, the MP7, the P90, the FAMAS G2, the MAC-10, the M4A1 and the Scout run on the named set; the other weapons keep their index lists" );
+	Check( onlyMigrated, "P15p / P15q / P15u / P15w / P15aa / P15ab / P15ah / P15aj / P15am / P15an / P15ao / P15ap / P15ar registry: the HK USP, the Glock 17, the SG 552, the AK-47, the AUG A1, the AWP, the AR-10, the MP7, the P90, the FAMAS G2, the MAC-10, the M4A1, the Scout and the Dragunov run on the named set; the other weapons keep their index lists" );
 
 	State st = State();
 	CColtPythonWeaponContext colt( std::make_unique<CClientWeaponLayerImpl>( st ));
@@ -1281,6 +1316,7 @@ void WeaponAnimSelfTest_f( void )
 	TestXM1014NamedSim();
 	TestM4A1NamedSet();	// P15ao
 	TestScoutNamedSet();	// P15ap
+	TestDragunovNamedSet();	// P15ar
 	TestPredictedHolsterReal();
 	TestPoseSequence();
 	TestPoseRenderRules();
