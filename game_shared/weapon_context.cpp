@@ -385,6 +385,19 @@ bool CBaseWeaponContext :: DefaultDeploy( char *szViewModel, char *szWeaponModel
 		sprintf_s( line, sizeof( line ), "TFWANIM draw w=%s role=%s seq=%d len=%.4f src=%s", WeaponLogName(), tf_weapon_anim::RoleLabel( role ), seq, drawLen, fromModel ? "model" : "fallback" );
 		NamedLog( line );
 	}
+	else if( iAnim == tf_weapon_anim::kFromMeleeSet )
+	{
+		// P15as: the melee set's draw (no draw_initial: the first draw is draw); the wait before the weapon can be used is the animation's length
+		int seq = -1;
+		bool fromModel = false;
+		drawLen = MeleeAnimLength( tf_weapon_anim::MeleeRole::Draw, &seq, &fromModel );
+		idleDue = drawLen;
+		SendWeaponAnim( seq >= 0 ? seq : 0, body );
+		m_fDrawnBefore = 1;
+		char line[160];
+		sprintf_s( line, sizeof( line ), "TFMELEE draw w=%s seq=%d len=%.4f src=%s", WeaponLogName(), seq, drawLen, fromModel ? "model" : "fallback" );
+		NamedLog( line );
+	}
 	else if( iAnim == tf_weapon_anim::kFromGrenadeSet )
 	{
 		// P15ac: the grenade set's draw; the wait before the grenade can be used is the animation's length
@@ -1237,8 +1250,54 @@ float CBaseWeaponContext::GrenadeAnimLength( tf_weapon_anim::GrenadeRole r, int 
 	return len >= 0.0f ? len : FallbackGrenadeAnimLength( r );
 }
 
+bool CBaseWeaponContext::UsesMeleeAnims() const
+{
+	const tf_weapon_registry::WeaponEntry *row = tf_weapon_registry::FindById( m_iId );
+	return row && row->meleeAnims;
+}
+
+const tf_weapon_anim::MeleeAnimSet &CBaseWeaponContext::MeleeAnims()
+{
+	const studiohdr_t *hdr = m_pLayer->GetViewModelHeader();
+	if( !m_meleeSetValid || hdr != m_meleeSetHdr )
+	{
+		m_meleeSet = tf_weapon_anim::ResolveMelee( hdr );
+		m_meleeSetHdr = hdr;
+		m_meleeSetValid = true;
+		char missing[160], line[220];
+		tf_weapon_anim::MeleeMissingLabels( tf_weapon_anim::MeleeMissingMask( m_meleeSet ), missing, sizeof( missing ));
+		sprintf_s( line, sizeof( line ), "TFMELEE set w=%s model=%s missing=%s", WeaponLogName(), hdr ? "read" : "unknown", hdr ? missing : "all" );
+		NamedLog( line );
+	}
+	return m_meleeSet;
+}
+
+int CBaseWeaponContext::MeleeAnim( tf_weapon_anim::MeleeRole r )
+{
+	return MeleeAnims().seq[(int)r];
+}
+
+float CBaseWeaponContext::MeleeAnimLength( tf_weapon_anim::MeleeRole r, int *seqOut, bool *fromModel )
+{
+	const int seq = MeleeAnim( r );
+	if( seqOut )
+		*seqOut = seq;
+	const float len = seq >= 0 ? m_pLayer->GetViewModelSequenceLength( seq ) : -1.0f;
+	if( fromModel )
+		*fromModel = len >= 0.0f;
+	return len >= 0.0f ? len : FallbackMeleeAnimLength( r );
+}
+
 float CBaseWeaponContext::HolsterLength()
 {
+	if( UsesMeleeAnims() )
+	{
+		// P15as: the melee holster; a model with no holster switches at once
+		if( MeleeAnim( tf_weapon_anim::MeleeRole::Holster ) < 0 )
+			return 0.0f;
+		const float mlen = MeleeAnimLength( tf_weapon_anim::MeleeRole::Holster );
+		return mlen > 0.0f ? mlen : 0.0f;
+	}
 	if( UsesGrenadeAnims() )
 	{
 		const tf_weapon_anim::GrenadeRole hrole = GrenadeHolsterRole();
@@ -1261,6 +1320,20 @@ bool CBaseWeaponContext::StartHolster()
 	const float len = HolsterLength();
 	if( len <= 0.0f )
 		return false;
+
+	if( UsesMeleeAnims() )
+	{
+		int mseq = -1;
+		bool mfromModel = false;
+		MeleeAnimLength( tf_weapon_anim::MeleeRole::Holster, &mseq, &mfromModel );
+		SendWeaponAnim( mseq );
+		m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting() ) + len + 60.0f;	// nothing idles during the holster
+		char mline[200];
+		sprintf_s( mline, sizeof( mline ), "TFMELEE holster w=%s seq=%d len=%.4f src=%s", WeaponLogName(), mseq, len, mfromModel ? "model" : "fallback" );
+		NamedLog( mline );
+		OnMeleeHolsterStart();
+		return true;
+	}
 
 	if( UsesGrenadeAnims() )
 	{

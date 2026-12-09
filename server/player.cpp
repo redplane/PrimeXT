@@ -431,6 +431,7 @@ void CBasePlayer::PackDeadPlayerItems( void )
 	{
 		CBasePlayerItem *rgpItems[ 20 ];
 		int rgSlots[ 20 ];
+		tf_loadout::DropOverride rgOverrides[ 20 ];	// P15as: a melee weapon's own droppable property wins over its slot's rule
 		int nItems = 0;
 
 		for ( i = 0 ; i < MAX_ITEM_TYPES ; i++ )
@@ -440,12 +441,13 @@ void CBasePlayer::PackDeadPlayerItems( void )
 				const int iId = pCarried->iWeaponID();
 				rgpItems[ nItems ] = pCarried;
 				rgSlots[ nItems ] = ( iId >= 0 && iId < MAX_WEAPONS ) ? CBaseWeaponContext::ItemInfoArray[ iId ].iSlot : -1;
+				rgOverrides[ nItems ] = (tf_loadout::DropOverride)pCarried->TF_DropOverride();
 				nItems++;
 			}
 		}
 
 		int rgDrop[ 8 ];
-		const int nDrop = tf_loadout::ChooseDeathDrops( rgSlots, nItems, rgDrop, 8 );
+		const int nDrop = tf_loadout::ChooseDeathDrops( rgSlots, rgOverrides, nItems, rgDrop, 8 );
 
 		// P15t: each dropped weapon's box carries its magazine plus the dead player's reserve of its ammo type; a type shared by two dropped
 		// weapons (MAC-10 + USP: 45acp) goes in the first box only (the primary's)
@@ -5095,10 +5097,10 @@ void CBasePlayer::TF_DropKeyThink( void )
 //=========================================================
 bool CBasePlayer::TF_DropItem( CBasePlayerItem *pWeapon, bool withReserve )
 {
-	// the slot rule says whether this slot may be dropped by G (a future knife may not)
+	// the slot rule says whether this slot may be dropped by G; P15as: a weapon's own droppable property (a melee weapon) wins over it. The knife: nothing happens.
 	const int iId = pWeapon->iWeaponID();
 	const int iSlot = ( iId >= 0 && iId < MAX_WEAPONS ) ? CBaseWeaponContext::ItemInfoArray[ iId ].iSlot : -1;
-	if ( !tf_loadout::CanDrop( iSlot ) )
+	if ( !tf_loadout::CanDropItem( iSlot, (tf_loadout::DropOverride)pWeapon->TF_DropOverride() ) )
 	{
 		return false;
 	}
@@ -5392,7 +5394,8 @@ bool CBasePlayer::TF_GiveWeapon( const tf_weapon_registry::WeaponEntry &entry )
 	const int iSlot = CBaseWeaponContext::ItemInfoArray[ entry.weaponId ].iSlot;
 	CBasePlayerItem *occupants[ 8 ];
 	const int iCount = TF_CountItemsInSlot( iSlot, occupants, 8 );
-	const tf_loadout::GiveAction action = tf_loadout::DecideGive( iSlot, iCount );
+	// P15as: the occupant's own droppable property decides a full slot (the knife is replaced, a droppable melee weapon is thrown)
+	const tf_loadout::GiveAction action = tf_loadout::DecideGive( iSlot, iCount, iCount > 0 ? (tf_loadout::DropOverride)occupants[ 0 ]->TF_DropOverride() : tf_loadout::DropOverride::SlotRule );
 	ALERT( at_aiconsole, "TFGIVE player=%d code=%s slot=%d action=%s\n", entindex(), entry.code, iSlot, tf_loadout::GiveActionName( action ));
 
 	char szOld[ 64 ] = "";
@@ -5413,7 +5416,7 @@ bool CBasePlayer::TF_GiveWeapon( const tf_weapon_registry::WeaponEntry &entry )
 		}
 		else
 		{
-			// not droppable (a future knife): replaced, nothing reaches the floor
+			// not droppable (the knife): replaced, nothing reaches the floor
 			g_pGameRules->GetNextBestWeapon( this, pOld );
 			RemoveWeapon( pOld->iWeaponID() );
 			RemovePlayerItem( pOld );

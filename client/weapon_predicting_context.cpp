@@ -36,6 +36,8 @@ GNU General Public License for more details.
 #include "weapons/c4.h"
 #include "weapons/m61.h"
 #include "weapons/flashbang.h"
+#include "weapons/knife.h"
+#include "weapons/tf_dev_melee.h"
 #ifdef TF_DEV_TESTS
 #include "weapons/tf_dev_grenade.h"
 #endif
@@ -519,6 +521,14 @@ CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID
 			case WEAPON_FLASHBANG:	// P15ag
 				m_weaponsState[weaponID] = std::make_unique<CFlashbangWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
 				break;
+			case WEAPON_KNIFE:	// P15as
+				m_weaponsState[weaponID] = std::make_unique<CPlayerMeleeKnife>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+				break;
+#ifdef TF_DEV_TESTS
+			case WEAPON_TF_DEVMELEE:	// P15as: the droppable dev melee weapon
+				m_weaponsState[weaponID] = std::make_unique<CDevMeleeWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+				break;
+#endif
 #ifdef TF_DEV_TESTS
 			case WEAPON_TF_DEVGRENADE1:
 				m_weaponsState[weaponID] = std::make_unique<CDevGrenade1WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));

@@ -60,6 +60,17 @@ GrenadeAnimSet ResolveGrenade( const studiohdr_t *hdr );	// by label, case-insen
 uint32_t GrenadeMissingMask( const GrenadeAnimSet &s );		// bit per role the model does not have; a null header = every bit
 int GrenadeMissingLabels( uint32_t mask, char *out, int outSize );	// "pullpin,throw" or "none"
 
+// P15as: the melee set (6 names, found by name, no fallbacks): idle, slash, draw, stab_start, stab_release, holster. Independent of the gun, grenade and shotgun sets.
+// No _empty variants, no draw_initial (the first draw is draw), no reload.
+enum class MeleeRole : uint8_t { Idle, Slash, Draw, StabStart, StabRelease, Holster, Count };
+constexpr int kMeleeRoleCount = (int)MeleeRole::Count;		// 6
+constexpr int kFromMeleeSet = -4;				// DefaultDeploy animation argument: the draw of the melee set
+struct MeleeAnimSet { int16_t seq[kMeleeRoleCount]; };		// -1 = the model has no such animation
+const char *MeleeRoleLabel( MeleeRole r );			// "idle" "slash" "draw" "stab_start" "stab_release" "holster"; "" out of range
+MeleeAnimSet ResolveMelee( const studiohdr_t *hdr );		// by label, case-insensitive; null header: all -1
+uint32_t MeleeMissingMask( const MeleeAnimSet &s );		// bit per role the model does not have; a null header = every bit
+int MeleeMissingLabels( uint32_t mask, char *out, int outSize );	// "slash,holster" or "none"
+
 // P15ai: the shotgun reload roles (shell-by-shell reload), found by name; the 14-animation shotgun set = the 9 gun roles other than
 // reload / reload_empty + these 5. start_reload_empty -> start_reload and end_reload_empty -> end_reload are the fallbacks.
 enum class ShotgunRole : uint8_t { StartReload, StartReloadEmpty, Insert, EndReload, EndReloadEmpty, Count };

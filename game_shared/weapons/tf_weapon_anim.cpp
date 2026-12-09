@@ -200,6 +200,63 @@ int GrenadeMissingLabels( uint32_t mask, char *out, int outSize )
 	return n;
 }
 
+// P15as: the melee set (6 names, found by name, no fallbacks)
+namespace
+{
+const char *const kMeleeLabels[kMeleeRoleCount] = { "idle", "slash", "draw", "stab_start", "stab_release", "holster" };
+}
+
+const char *MeleeRoleLabel( MeleeRole r )
+{
+	const int i = (int)r;
+	return ( i >= 0 && i < kMeleeRoleCount ) ? kMeleeLabels[i] : "";
+}
+
+MeleeAnimSet ResolveMelee( const studiohdr_t *hdr )
+{
+	MeleeAnimSet s;
+	for( int i = 0; i < kMeleeRoleCount; i++ )
+		s.seq[i] = hdr ? (int16_t)tf_shoot_anim::FindSequenceByLabel( hdr, kMeleeLabels[i] ) : (int16_t)-1;
+	return s;
+}
+
+uint32_t MeleeMissingMask( const MeleeAnimSet &s )
+{
+	uint32_t mask = 0;
+	for( int i = 0; i < kMeleeRoleCount; i++ )
+		if( s.seq[i] < 0 )
+			mask |= 1u << i;
+	return mask;
+}
+
+int MeleeMissingLabels( uint32_t mask, char *out, int outSize )
+{
+	if( !out || outSize <= 0 )
+		return 0;
+	out[0] = 0;
+	int n = 0;
+	for( int i = 0; i < kMeleeRoleCount; i++ )
+	{
+		if( !( mask & ( 1u << i )))
+			continue;
+		const char *label = kMeleeLabels[i];
+		const int need = (int)strlen( label ) + ( n ? 1 : 0 );
+		if( n + need >= outSize )
+			break;
+		if( n )
+			out[n++] = ',';
+		memcpy( out + n, label, strlen( label ) + 1 );
+		n += (int)strlen( label );
+	}
+	if( n == 0 )
+	{
+		strncpy( out, "none", outSize - 1 );
+		out[outSize - 1] = 0;
+		n = (int)strlen( out );
+	}
+	return n;
+}
+
 // P15ai: the shotgun reload roles
 namespace
 {
