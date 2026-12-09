@@ -52,6 +52,13 @@ struct Parsed
 
 // isKnownWeapon: true for any class name this build knows (the server passes a registry lookup); nullptr = every non-choosable token is Unknown
 Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classname ));
+// P15aq.2: the catalogue filter of the menu screen and the text fitting (pure; the menu also measures pixels, FitText is the character fallback)
+enum class Filter : unsigned char { All = 0, Primary, Secondary, Melee, Grenade };
+constexpr int kFilterCount = 5;
+bool MatchesFilter( const Choice &c, Filter f );	// Grenade = Explosive or Flash; an out-of-range filter matches everything
+const char *FilterLabel( Filter f );			// "All", "Primary", "Secondary", "Melee", "Grenade"; "" out of range
+int FitText( const char *text, int maxChars, char *out, int size );	// the length written; a text longer than maxChars is cut to maxChars - 3 plus "..."
+
 int BuildWire( const Loadout &loadout, char *out, int size );	// the length written, -1 if size is too small
 const char *RejectName( Reject r );		// "", "unknown", "wrong-slot", "not-choosable", "melee-locked"
 const char *MalformedName( Malformed m );	// "none", "too-long", "fields", "version"

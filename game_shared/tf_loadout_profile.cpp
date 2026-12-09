@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <time.h>
 #ifdef _WIN32
 #include <direct.h>
 #include <io.h>
@@ -240,7 +241,11 @@ SaveResult SaveFile( const std::string &dir, const Store &store, bool keepUnread
 		if( FILE *e = fopen( path.c_str(), "rb" ))
 		{
 			fclose( e );
-			const std::string copy = path + ".bad";
+			char stamp[32] = "";
+			const time_t now = time( nullptr );
+			if( const struct tm *lt = localtime( &now ))
+				strftime( stamp, sizeof( stamp ), "%Y%m%d-%H%M%S", lt );
+			const std::string copy = Join( dir, ( std::string( "loadouts.unreadable-" ) + stamp + ".json" ).c_str());
 			remove( copy.c_str());
 			if( !rename( path.c_str(), copy.c_str()) && keptAs )
 				*keptAs = copy;

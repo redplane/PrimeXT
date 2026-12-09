@@ -4,3 +4,7 @@
 [submodule "external/tracy"]
 	path = external/tracy
 	url = https://github.com/wolfpld/tracy.git
+[submodule "external/mainui_cpp"]
+	path = external/mainui_cpp
+	url = https://github.com/redplane/mainui_cpp
+	branch = tf-menu

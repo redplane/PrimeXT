@@ -1,0 +1,40 @@
+/*
+tf_menu_style.h - Tactical Force P15aq.2: colours and layout of the loadout screen (virtual 1024 x 768 menu space)
+No image files: fills and text only (graphite background, olive panels, amber accent).
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "Utils.h"
+
+namespace tf_menu_style
+{
+inline unsigned int Graphite( void )	{ return PackRGBA( 24, 26, 28, 235 ); }
+inline unsigned int Panel( void )	{ return PackRGBA( 42, 48, 34, 225 ); }
+inline unsigned int Cell( void )	{ return PackRGBA( 58, 66, 46, 235 ); }
+inline unsigned int CellFocus( void )	{ return PackRGBA( 86, 98, 62, 245 ); }
+inline unsigned int CellInLoadout( void )	{ return PackRGBA( 92, 78, 28, 240 ); }
+inline unsigned int Button( void )	{ return PackRGBA( 70, 74, 66, 240 ); }
+inline unsigned int ButtonFocus( void )	{ return PackRGBA( 120, 112, 60, 250 ); }
+inline unsigned int TabOn( void )	{ return PackRGBA( 200, 150, 30, 250 ); }
+inline unsigned int Locked( void )	{ return PackRGBA( 40, 40, 40, 235 ); }
+inline unsigned int Amber( void )	{ return PackRGBA( 240, 180, 24, 255 ); }
+inline unsigned int Text( void )	{ return PackRGBA( 232, 232, 220, 255 ); }
+inline unsigned int Dim( void )		{ return PackRGBA( 150, 150, 140, 255 ); }
+inline unsigned int Warn( void )	{ return PackRGBA( 255, 120, 90, 255 ); }
+
+// geometry (x, y, w, h)
+constexpr int kLeftX = 24, kLeftY = 98, kLeftW = 380, kPanelH = 592;
+constexpr int kRightX = 420, kRightY = 98, kRightW = 580;
+constexpr int kTabY = 110, kTabW = 110, kTabH = 36, kTabGap = 8, kTabX = 36;
+constexpr int kRowX = 36, kRowW = 356, kRowH = 66, kRowY0 = 164, kRowStep = 74;	// primary, secondary, melee
+constexpr int kGrenY = 386, kGrenW = 174, kGrenH = 96, kGrenGap = 8;		// explosive, flashbang side by side
+constexpr int kRemoveW = 84, kRemoveH = 26;
+constexpr int kFilterY = 110, kFilterW = 108, kFilterH = 30, kFilterGap = 6, kFilterX = 432;
+constexpr int kCardCols = 3, kCardW = 184, kCardH = 68, kCardGapX = 8, kCardStepY = 76, kCardX = 428, kCardY0 = 152;
+constexpr int kMaxCards = 24;
+constexpr int kStatusY = 700, kStatusH = 28;
+}

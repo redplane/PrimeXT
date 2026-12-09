@@ -20,6 +20,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include <string.h>
 #include <stdio.h>
 #include <string>
+#ifdef _WIN32
+#include <direct.h>
+#endif
 
 using namespace tf_loadout_choice;
 
@@ -273,6 +276,137 @@ void TestLoadoutProfileOps( void )
 	Check( WireForSelected( u ) == "1,ak47,,,," , "P15aq profile: WireForSelected follows the selected loadout" );
 }
 
+// ---- P15aq.2: what the menu screen runs (the screen is built on exactly these calls) ----
+
+void TestLoadoutFilter( void )
+{
+	int n[kFilterCount] = {};
+	for( int f = 0; f < kFilterCount; f++ )
+		for( int i = 0; i < Count(); i++ )
+			if( MatchesFilter( At( i ), (Filter)f ))
+				n[f]++;
+	Check( n[0] == 19 && n[1] == 14 && n[2] == 3 && n[3] == 0 && n[4] == 2, "P15aq filter: All 19, Primary 14, Secondary 3, Melee 0 (an empty result), Grenade 2" );
+	bool gren = true;
+	for( int i = 0; i < Count(); i++ )
+		gren = gren && ( MatchesFilter( At( i ), Filter::Grenade ) == ( At( i ).slot == Slot::Explosive || At( i ).slot == Slot::Flash ));
+	Check( gren && MatchesFilter( At( 0 ), (Filter)99 ), "P15aq filter: Grenade = explosive or flash; an out-of-range filter matches everything" );
+	Check( !strcmp( FilterLabel( Filter::All ), "All" ) && !strcmp( FilterLabel( Filter::Primary ), "Primary" ) && !strcmp( FilterLabel( Filter::Secondary ), "Secondary" )
+		&& !strcmp( FilterLabel( Filter::Melee ), "Melee" ) && !strcmp( FilterLabel( Filter::Grenade ), "Grenade" ) && !strcmp( FilterLabel( (Filter)99 ), "" ), "P15aq filter: labels" );
+}
+
+void TestLoadoutFitText( void )
+{
+	char o[64];
+	Check( FitText( "AK-47", 12, o, sizeof( o )) == 5 && !strcmp( o, "AK-47" ), "P15aq fit: a short text is unchanged" );
+	Check( FitText( "0123456789012345678901234", 12, o, sizeof( o )) == 12 && !strcmp( o, "012345678..." ), "P15aq fit: 25 characters into 12 -> 9 + ..." );
+	Check( FitText( "abcdef", 3, o, sizeof( o )) == 3 && !strcmp( o, "abc" ), "P15aq fit: no room for the dots is a plain cut" );
+	Check( FitText( "abcdefghij", 20, o, 6 ) == 5 && !strcmp( o, "ab..." ), "P15aq fit: a too-small buffer limits the length and stays terminated" );
+	Check( FitText( "", 10, o, sizeof( o )) == 0 && !o[0] && FitText( nullptr, 10, o, sizeof( o )) == 0 && !o[0] && FitText( "x", 5, nullptr, 4 ) == 0 && FitText( "x", 5, o, 0 ) == 0, "P15aq fit: empty, null text, null or empty buffer" );
+	bool names = true;
+	for( int i = 0; i < Count(); i++ )
+		names = names && FitText( At( i ).displayName, 20, o, sizeof( o )) == (int)strlen( At( i ).displayName );
+	Check( names, "P15aq fit: every weapon name fits a card (20 characters)" );
+}
+
+std::string ScratchDir( const char *leaf )
+{
+	std::string base;
+	if( !tf_loadout_profile::Directory( base ))
+		return "";
+	return base + "\\selftest-" + leaf;
+}
+
+std::string ReadAll( const std::string &path )
+{
+	std::string r;
+	if( FILE *f = fopen( path.c_str(), "rb" ))
+	{
+		char b[512];
+		size_t n;
+		while(( n = fread( b, 1, sizeof( b ), f )) > 0 )
+			r.append( b, n );
+		fclose( f );
+	}
+	return r;
+}
+
+void TestLoadoutUnreadableKeep( void )
+{
+	using namespace tf_loadout_profile;
+	const std::string dir = ScratchDir( "keep" );
+	Check( !dir.empty(), "P15aq keep: a folder for the scratch files resolves" );
+	if( dir.empty())
+		return;
+	Store s;
+	CreateProfile( s, "Keep" );
+	std::string kept;
+	Check( SaveFile( dir, s, false, &kept ) == SaveResult::Ok && kept.empty(), "P15aq keep: a normal save keeps no copy" );
+	// make the file unreadable, then save with the flag
+	if( FILE *f = fopen(( dir + "\\loadouts.json" ).c_str(), "wb" )) { fputs( "{ not json", f ); fclose( f ); }
+	Store t;
+	Check( LoadFile( dir, t ).result == LoadResult::Unreadable, "P15aq keep: the garbage file is Unreadable" );
+	Check( SaveFile( dir, s, true, &kept ) == SaveResult::Ok && !kept.empty() && kept.find( "loadouts.unreadable-" ) != std::string::npos && ReadAll( kept ) == "{ not json", "P15aq keep: the first save keeps the old bytes in loadouts.unreadable-<stamp>.json" );
+	Store u;
+	Check( LoadFile( dir, u ).result == LoadResult::Ok && u.profiles.size() == 1 && u.profiles[0].name == "Keep", "P15aq keep: the new file reads back" );
+	kept.clear();
+	Check( SaveFile( dir, s, false, &kept ) == SaveResult::Ok && kept.empty(), "P15aq keep: a later save without the flag keeps nothing" );
+	// a folder that cannot be created: a path below a file
+	Check( SaveFile( dir + "\\loadouts.json\\sub", s, false, nullptr ) == SaveResult::CannotCreateDir || SaveFile( dir + "\\loadouts.json\\sub", s, false, nullptr ) == SaveResult::CannotWrite, "P15aq keep: a folder below a file cannot be written (an error, no crash)" );
+	Check( SaveFile( "", s, false, nullptr ) == SaveResult::CannotCreateDir, "P15aq keep: an empty folder name is CannotCreateDir" );
+}
+
+void TestLoadoutTwoWriters( void )
+{
+	using namespace tf_loadout_profile;
+	const std::string dir = ScratchDir( "two" );
+	if( dir.empty())
+		return;
+	Store a, b;
+	CreateProfile( a, "First" );
+	CreateProfile( b, "Second" );
+	Check( SaveFile( dir, a, false, nullptr ) == SaveResult::Ok && SaveFile( dir, b, false, nullptr ) == SaveResult::Ok, "P15aq two writers: both saves succeed" );
+	Store r;
+	Check( LoadFile( dir, r ).result == LoadResult::Ok && r.profiles.size() == 1 && r.profiles[0].name == "Second", "P15aq two writers: the last save wins" );
+	Check( ReadAll( dir + "\\loadouts.json.tmp" ).empty(), "P15aq two writers: no temp file is left" );
+}
+
+// the exact call sequence of the screen: place / tab / remove / marks / profile limits / wire after each step
+void TestLoadoutMenuModelFlow( void )
+{
+	using namespace tf_loadout_profile;
+	Store s;
+	Slot placed;
+	Check( PlaceWeapon( s, 0, "weapon_ak47", &placed ) == PlaceResult::NoProfile && WireForSelected( s ).empty(), "P15aq flow: no profile -> a click is refused and the wire is empty" );
+	CreateProfile( s, "Linh" );
+	PlaceWeapon( s, 0, "weapon_ak47", &placed );
+	PlaceWeapon( s, 0, "weapon_glock17", &placed );
+	PlaceWeapon( s, 0, "weapon_m61", &placed );
+	PlaceWeapon( s, 0, "weapon_flashbang", &placed );
+	Check( WireForSelected( s ) == "1,ak47,glock17,,m61,flashbang", "P15aq flow: four clicks fill primary, secondary, explosive and flash of loadout 1" );
+	SelectLoadout( s, 1 );
+	PlaceWeapon( s, 1, "weapon_awp", &placed );
+	Check( WireForSelected( s ) == "1,awp,,,," , "P15aq flow: tab 2 and the AWP" );
+	SelectLoadout( s, 2 );
+	PlaceWeapon( s, 2, "weapon_ak47", &placed );
+	Check( LoadoutMarks( s.profiles[0], "weapon_ak47" ) == 5u && LoadoutMarks( s.profiles[0], "weapon_awp" ) == 2u, "P15aq flow: the AK-47 is marked in loadouts 1 and 3, the AWP in 2" );
+	ClearSlot( s, 2, Slot::Primary );
+	Check( WireForSelected( s ) == "1,,,,," && LoadoutMarks( s.profiles[0], "weapon_ak47" ) == 1u, "P15aq flow: remove primary of loadout 3 -> an empty wire, the mark stays in loadout 1" );
+	Check( CreateProfile( s, "linh" ) == NameCheck::Duplicate && CreateProfile( s, "" ) == NameCheck::Empty && CreateProfile( s, "0123456789012345678901234" ) == NameCheck::TooLong, "P15aq flow: duplicate, empty and 25-character names are refused" );
+	int made = 1;
+	for( int i = 0; i < 12; i++ )
+		if( CreateProfile( s, ( "p" + std::to_string( i )).c_str()) == NameCheck::Ok )
+			made++;
+	Check( made == 10 && s.profiles.size() == 10, "P15aq flow: at most 10 profiles (the 11th is refused)" );
+	const int sel = s.selectedProfile;
+	DeleteProfile( s, sel );
+	Check( s.profiles.size() == 9 && s.selectedProfile >= 0 && s.selectedProfile < 9, "P15aq flow: deleting the selected profile selects another" );
+	// a name of 24 characters is accepted; a stored unknown class is kept and is not in the wire
+	Store t;
+	Check( CreateProfile( t, "012345678901234567890123" ) == NameCheck::Ok, "P15aq flow: a 24-character name is accepted" );
+	t.profiles[0].loadouts[0].slot[0] = "weapon_from_a_newer_version";
+	Check( WireForSelected( t ) == "1,,,,," && t.profiles[0].loadouts[0].slot[0] == "weapon_from_a_newer_version", "P15aq flow: an unknown stored class is kept but never sent" );
+}
+
 void LoadoutSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -284,6 +418,11 @@ void LoadoutSelfTest_f( void )
 	TestLoadoutFullCarry();
 	TestLoadoutProfileJson();
 	TestLoadoutProfileOps();
+	TestLoadoutFilter();
+	TestLoadoutFitText();
+	TestLoadoutUnreadableKeep();
+	TestLoadoutTwoWriters();
+	TestLoadoutMenuModelFlow();
 	gEngfuncs.Con_Printf( "tf_loadout_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

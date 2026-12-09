@@ -29,6 +29,12 @@
         { "name": "rapidjson", "version>=": "2025-02-26#0" }
       ]
     },
+    "menu": {
+      "description": "Build the Tactical Force menu library",
+      "dependencies": [
+        { "name": "rapidjson", "version>=": "2025-02-26#0" }
+      ]
+    },
     "physx": {
       "description": "Enable PhysX support",
       "dependencies": [

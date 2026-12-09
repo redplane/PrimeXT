@@ -9,6 +9,7 @@ include(VcpkgAndroid)
 
 option(BUILD_CLIENT "Build client library" ON)
 option(BUILD_SERVER "Build server library" ON)
+option(BUILD_MENU "Build the Tactical Force menu library (mainui fork + our screens in menu/), installed as menu_<arch>.dll in the game's bin folder" ON)
 option(BUILD_UTILS "Build developer utilities (map/models compilers, etc.)" ON)
 option(BUILD_GAME_LAUNCHER "Build game launcher executable" ON)
 option(ENABLE_PHYSX "Enable PhysX support" ON)
@@ -41,6 +42,10 @@ endif()
 
 if(BUILD_UTILS)
 	list(APPEND VCPKG_MANIFEST_FEATURES "utils")
+endif()
+
+if(BUILD_MENU)
+	list(APPEND VCPKG_MANIFEST_FEATURES "menu")
 endif()
 
 project(PrimeXT)
@@ -114,6 +119,30 @@ endif()
 
 if(BUILD_GAME_LAUNCHER)
 	add_subdirectory(game_launcher)
+endif()
+
+# P15aq.2: the mod's own menu library. The engine loads <gamedir>/bin/menu_<arch>.dll before its own menu.dll.
+# external/mainui_cpp is the fork redplane/mainui_cpp (tf-menu branch, pinned to the engine's mainui commit); our screens are menu/.
+if(BUILD_MENU)
+	# mainui's CMakeLists calls this to name the library the way the engine looks for it (menu_amd64.dll)
+	function(set_target_postfix target)
+		set_target_properties(${target} PROPERTIES
+			DEBUG_POSTFIX "${XASH_BUILD_POSTFIX}" RELEASE_POSTFIX "${XASH_BUILD_POSTFIX}"
+			RELWITHDEBINFO_POSTFIX "${XASH_BUILD_POSTFIX}" MINSIZEREL_POSTFIX "${XASH_BUILD_POSTFIX}")
+	endfunction()
+	add_subdirectory(external/mainui_cpp)
+	include(CompilerRuntime)
+	if(ENABLE_STATIC_CRT_LINKING)
+		set_compiler_runtime(menu STATIC)
+	endif()
+	find_package(RapidJSON CONFIG REQUIRED)
+	target_sources(menu PRIVATE
+		"${CMAKE_SOURCE_DIR}/menu/tf_loadout_menu.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_profile.cpp")
+	target_include_directories(menu PRIVATE "${CMAKE_SOURCE_DIR}/menu" "${CMAKE_SOURCE_DIR}/game_shared")
+	target_link_libraries(menu PRIVATE rapidjson)
+	set_target_properties(menu PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 endif()
 
 # set build output directory
