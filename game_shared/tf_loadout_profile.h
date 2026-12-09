@@ -23,7 +23,11 @@ struct Profile { std::string name; int selectedLoadout = 0; Loadout loadouts[kLo
 struct Store { std::vector<Profile> profiles; int selectedProfile = -1; };
 
 enum class LoadResult { Ok, Missing, Unreadable, NewerFormat };
-struct LoadReport { LoadResult result = LoadResult::Ok; std::string detail; int droppedProfiles = 0; };
+struct LoadReport { LoadResult result = LoadResult::Ok; std::string detail; int droppedProfiles = 0; int filledMelee = 0; };	// filledMelee: Melee slots filled with the knife on reading (P15as.3)
+
+// P15as.3: every loadout always holds a melee weapon
+bool EnsureMelee( Loadout &l );		// slot[Melee] empty -> the knife; an unknown stored name is kept; true when it changed
+int EnsureMeleeAll( Store &s );		// every loadout of every profile; how many slots it filled
 
 LoadReport ParseJson( const char *text, Store &out );	// pure
 std::string ToJson( const Store &store );		// pure
@@ -41,7 +45,7 @@ bool SelectProfile( Store &s, int index );
 bool SelectLoadout( Store &s, int loadout );			// 0-2
 enum class PlaceResult { Placed, NotChoosable, NoProfile };
 PlaceResult PlaceWeapon( Store &s, int loadout, const char *classname, tf_loadout_choice::Slot *placed );	// into its own slot, replacing
-bool ClearSlot( Store &s, int loadout, tf_loadout_choice::Slot slot );
+bool ClearSlot( Store &s, int loadout, tf_loadout_choice::Slot slot );	// false (nothing changed) for the Melee slot: it is never emptied
 unsigned LoadoutMarks( const Profile &p, const char *classname );	// bit i set = in loadout i + 1
 std::string WireForSelected( const Store &s );			// "" when no profile; unknown names left out
 }

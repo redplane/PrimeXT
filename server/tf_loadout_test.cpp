@@ -65,12 +65,24 @@ CBasePlayer *Client( int argIndex )
 	return (CBasePlayer *)CBaseEntity::Instance( pent );
 }
 
+// the items outside the Melee slot (P15as.3: every player also carries exactly one knife; KnifeCount checks that)
 int ItemCount( CBasePlayer *pl )
 {
 	int n = 0;
 	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
 		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
-			n++;
+			if( !FClassnameIs( it->pev, "weapon_knife" ))
+				n++;
+	return n;
+}
+
+int KnifeCount( CBasePlayer *pl )
+{
+	int n = 0;
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+			if( FClassnameIs( it->pev, "weapon_knife" ))
+				n++;
 	return n;
 }
 
@@ -241,7 +253,7 @@ void Cmd_f( void )
 	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_loadout <client#> <full|partial|empty|strip|shared|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn>\n" );
+		ALERT( at_console, "usage: tf_test_loadout <client#> <full|partial|empty|strip|shared|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot>\n" );
 		return;
 	}
 	CBasePlayer *pl = Client( 1 );
@@ -263,6 +275,7 @@ void Cmd_f( void )
 		r.Check( Reserve( pl, "weapon_glock17" ) == MaxCarry( "weapon_glock17" ) && MaxCarry( "weapon_glock17" ) > 0, "Glock 17 reserve is not the full carry" );
 		r.Check( Reserve( pl, "weapon_m61" ) == 2 && Reserve( pl, "weapon_flashbang" ) == 2, UTIL_VarArgs( "grenades %d + %d, not 2 + 2", Reserve( pl, "weapon_m61" ), Reserve( pl, "weapon_flashbang" )));
 		r.Check( !Has( pl, "weapon_hkusp" ), "the HK USP default was given to a human" );
+		r.Check( KnifeCount( pl ) == 1, UTIL_VarArgs( "%d knives carried, not 1", KnifeCount( pl )));
 	}
 	else if( !strcmp( stage, "partial" ))
 	{
@@ -270,13 +283,14 @@ void Cmd_f( void )
 		Respawn( pl );
 		r.Check( ItemCount( pl ) == 2 && Has( pl, "weapon_ak47" ) && Has( pl, "weapon_flashbang" ) && ActiveIs( pl, "weapon_ak47" ), UTIL_VarArgs( "carries %d items (want ak47 + flashbang, ak47 in hand)", ItemCount( pl )));
 		r.Check( !Has( pl, "weapon_hkusp" ) && !Has( pl, "weapon_glock17" ), "something was given for the empty secondary" );
+		r.Check( KnifeCount( pl ) == 1, UTIL_VarArgs( "%d knives carried, not 1", KnifeCount( pl )));
 	}
 	else if( !strcmp( stage, "empty" ))
 	{
 		pl->GiveNamedItem( "weapon_m4a1" );
 		SetWire( pl, "" );
 		Respawn( pl );
-		r.Check( ItemCount( pl ) == 0 && !pl->m_pActiveItem, UTIL_VarArgs( "carries %d items, active=%s", ItemCount( pl ), pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none" ));
+		r.Check( ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), UTIL_VarArgs( "carries %d items + %d knives, active=%s (want the knife only, in hand)", ItemCount( pl ), KnifeCount( pl ), pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none" ));
 		r.Check( !Has( pl, "weapon_hkusp" ), "the HK USP default was given to a human" );
 		int ammoLeft = 0;
 		for( int i = 0; i < MAX_AMMO_SLOTS; i++ )
@@ -295,7 +309,7 @@ void Cmd_f( void )
 		Respawn( pl );
 		r.Check( held >= 3, UTIL_VarArgs( "setup carried only %d items", held ));
 		r.Check( !Has( pl, "weapon_coltpython" ) && !Has( pl, "weapon_hkusp" ) && !Has( pl, "weapon_m61" ), "a picked-up weapon survived the respawn" );
-		r.Check( ItemCount( pl ) == 1 && Has( pl, "weapon_ak47" ), "the respawn did not leave exactly the loadout" );
+		r.Check( ItemCount( pl ) == 1 && Has( pl, "weapon_ak47" ) && KnifeCount( pl ) == 1, "the respawn did not leave exactly the loadout and the knife" );
 		r.Check( CountEntities( "weaponbox" ) == boxes, UTIL_VarArgs( "weapon boxes %d -> %d: the strip dropped something", boxes, CountEntities( "weaponbox" )));
 	}
 	else if( !strcmp( stage, "shared" ))
@@ -310,6 +324,7 @@ void Cmd_f( void )
 	{
 		SetWire( pl, "1,,,,m61," );
 		Respawn( pl );
+		pl->SelectItem( "weapon_m61", tf_weapon_switch::How::Instant );	// P15as.3: the knife outranks a grenade at spawn
 		CBasePlayerWeapon *w = (CBasePlayerWeapon *)( pl->m_pActiveItem ? pl->m_pActiveItem->GetWeaponPtr() : nullptr );
 		CBaseWeaponContext *c = w ? w->m_pWeaponContext.get() : nullptr;
 		if( !c || !c->UsesGrenadeAnims())
@@ -348,7 +363,7 @@ void Cmd_f( void )
 			r.Check( Has( pl, "weapon_c4" ) && ItemCount( pl ) == 3, "the C4 did not survive a real spawn" );
 			SetWire( pl, "" );
 			Equip( pl, "test" );
-			r.Check( ItemCount( pl ) == 1 && ActiveIs( pl, "weapon_c4" ), "with an empty loadout the kept C4 must be in hand" );
+			r.Check( ItemCount( pl ) == 1 && Has( pl, "weapon_c4" ) && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), "with an empty loadout the knife is in hand and the C4 carried (O2: the knife ranks above the C4)" );
 		}
 	}
 	else if( !strcmp( stage, "reject" ))
@@ -357,7 +372,7 @@ void Cmd_f( void )
 		SetWire( pl, "1,glock17,ak47,,flashbang,m61" );
 		r.Check( TestParsed( pl ).rejectCount == rejects, UTIL_VarArgs( "%d rejects, not %d", TestParsed( pl ).rejectCount, rejects ));
 		Respawn( pl );
-		r.Check( ItemCount( pl ) == 0, UTIL_VarArgs( "carries %d items: a wrong-slot weapon was given", ItemCount( pl )));
+		r.Check( ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), UTIL_VarArgs( "carries %d items + %d knives: a wrong-slot weapon was given, or the knife is missing", ItemCount( pl ), KnifeCount( pl )));
 	}
 	else if( !strcmp( stage, "malformed" ))
 	{
@@ -370,7 +385,7 @@ void Cmd_f( void )
 		r.Check( TestParsed( pl ).malformed == tf_loadout_choice::Malformed::TooLong, "64 characters is not reported as too long" );
 		r.Check( TestRecvLines() == lines + 1, "malformed value did not log exactly one line" );
 		Respawn( pl );
-		r.Check( ItemCount( pl ) == 0, "a malformed loadout gave something" );
+		r.Check( ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), "a malformed loadout gave a weapon, or not the knife only" );
 	}
 	else if( !strcmp( stage, "spam" ))
 	{
@@ -398,9 +413,10 @@ void Cmd_f( void )
 			pl->RemoveAllItems( FALSE );
 			pl->GiveNamedItem( c.classname );
 			const int hud = CBaseWeaponContext::ItemInfoArray[e->weaponId].iSlot;
-			const int want = c.slot == Slot::Primary ? 0 : c.slot == Slot::Secondary ? 1 : 3;
+			const int want = c.slot == Slot::Primary ? 0 : c.slot == Slot::Secondary ? 1 : c.slot == Slot::Melee ? 2 : 3;
 			r.Check( hud == want, UTIL_VarArgs( "%s: HUD slot %d, catalogue slot wants %d", c.classname, hud, want ));
-			r.Check( MaxCarry( c.classname ) > 0, UTIL_VarArgs( "%s: no ammo type with a carry", c.classname ));
+			if( c.slot != Slot::Melee )
+				r.Check( MaxCarry( c.classname ) > 0, UTIL_VarArgs( "%s: no ammo type with a carry", c.classname ));
 			if( c.slot == Slot::Explosive || c.slot == Slot::Flash )
 				r.Check( MaxCarry( c.classname ) == 2, UTIL_VarArgs( "%s: grenade carry is %d, not 2", c.classname, MaxCarry( c.classname )));
 		}
@@ -489,6 +505,7 @@ void Cmd_f( void )
 			bot->Spawn();
 			r.Check( TestEquipLines() == lines, "a bot got a TFLOADOUT equip" );
 			r.Check( Has( bot, "weapon_hkusp" ), "a bot lost today's default weapon" );
+			r.Check( KnifeCount( bot ) == 1, UTIL_VarArgs( "a bot carries %d knives, not 1 (Q14)", KnifeCount( bot )));
 		}
 	}
 	else if( !strcmp( stage, "own" ))
@@ -501,12 +518,13 @@ void Cmd_f( void )
 		for( int s2 = 0; s2 < kSlotCount; s2++ )
 			if( pp.loadout.slot[s2] )
 			{
-				want++;
+				if( s2 != (int)Slot::Melee )
+					want++;
 				r.Check( Has( pl, pp.loadout.slot[s2]->classname ), UTIL_VarArgs( "%s is not carried", pp.loadout.slot[s2]->classname ));
 				r.Check( Reserve( pl, pp.loadout.slot[s2]->classname ) == MaxCarry( pp.loadout.slot[s2]->classname ), UTIL_VarArgs( "%s: reserve is not the full carry", pp.loadout.slot[s2]->classname ));
 			}
 		ALERT( at_console, "TFLOADOUTTEST %s own: player=%d items=%s sent=%d weapons\n", rules, pl->entindex(), list, want );
-		r.Check( ItemCount( pl ) == want, UTIL_VarArgs( "carries %d items, the client sent %d", ItemCount( pl ), want ));
+		r.Check( ItemCount( pl ) == want && KnifeCount( pl ) == 1, UTIL_VarArgs( "carries %d items + %d knives, the client sent %d weapons + the knife", ItemCount( pl ), KnifeCount( pl ), want ));
 	}
 	else if( !strcmp( stage, "round-setup" ))
 	{
@@ -533,6 +551,7 @@ void Cmd_f( void )
 		r.Check( Reserve( pl, "weapon_glock17" ) == MaxCarry( "weapon_glock17" ), UTIL_VarArgs( "Glock reserve %d, not the full %d", Reserve( pl, "weapon_glock17" ), MaxCarry( "weapon_glock17" )));
 		r.Check( Reserve( pl, "weapon_m61" ) == 2 && Reserve( pl, "weapon_flashbang" ) == 2, "the grenades are not back to 2 + 2" );
 		r.Check( CountEntities( "weaponbox" ) <= g_boxesBefore, "a weapon box appeared (the strip dropped something)" );
+		r.Check( KnifeCount( pl ) == 1, UTIL_VarArgs( "%d knives carried after the round start, not 1", KnifeCount( pl )));
 	}
 	else if( !strcmp( stage, "round-c4" ))
 	{
@@ -581,6 +600,7 @@ void Cmd_f( void )
 			ItemList( bot, list, sizeof( list ));
 			ALERT( at_console, "TFLOADOUTTEST %s round-bot-report: bot=%d items=%s (before %s) equip-lines=%d (before %d) humans=%d\n", rules, bot->entindex(), list, g_botItems, TestEquipLines(), g_equipBefore, HumanCount());
 			r.Check( TestEquipLines() - g_equipBefore <= HumanCount(), "more TFLOADOUT equip lines than humans: a bot was equipped by the loadout" );
+			r.Check( KnifeCount( bot ) == 1, UTIL_VarArgs( "the bot carries %d knives after the round start, not 1", KnifeCount( bot )));
 		}
 	}
 
@@ -619,7 +639,7 @@ void Cmd_f( void )
 	{
 		Fresh( pl, kFull );
 		r.Check( Do( pl, "1,,,,,", nullptr ) == ApplyResult::Applied, "apply was not accepted" );
-		r.Check( ItemCount( pl ) == 0 && !pl->m_pActiveItem, UTIL_VarArgs( "carries %d items after a change to an empty loadout", ItemCount( pl )));
+		r.Check( ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), UTIL_VarArgs( "carries %d items + %d knives after a change to an empty loadout (want the knife only, in hand)", ItemCount( pl ), KnifeCount( pl )));
 		int ammoLeft = 0;
 		for( int i = 0; i < MAX_AMMO_SLOTS; i++ )
 			ammoLeft += pl->m_rgAmmo[i];
@@ -673,6 +693,7 @@ void Cmd_f( void )
 	else if( !strcmp( stage, "used-pin" ))
 	{
 		Fresh( pl, "1,,,,m61,flashbang" );
+		pl->SelectItem( "weapon_m61", tf_weapon_switch::How::Instant );	// P15as.3: the knife outranks a grenade at spawn
 		CBaseWeaponContext *c = Ctx( pl );
 		r.Check( c && c->UsesGrenadeAnims(), "no grenade in hand" );
 		Press( pl, IN_ATTACK );	// the pin is pulled (the button stays down in the game; the latch needs only the press)
@@ -683,6 +704,7 @@ void Cmd_f( void )
 	else if( !strcmp( stage, "used-throw-setup" ))
 	{
 		Fresh( pl, "1,,,,m61," );
+		pl->SelectItem( "weapon_m61", tf_weapon_switch::How::Instant );	// P15as.3: the knife outranks a grenade at spawn
 		pl->m_iTfDevForceButtons |= IN_ATTACK;	// Fire held 1.7 s: the pin is pulled, then thrown at the release (as the grenade tests do)
 		pl->m_flTfDevForceUntil = gpGlobals->time + 1.7f;
 		ALERT( at_console, "TFLOADOUTTEST %s used-throw-setup: fire held until %.2f (run used-throw-report 3 s later)\n", rules, pl->m_flTfDevForceUntil );
@@ -905,7 +927,93 @@ void Cmd_f( void )
 			VerdictName( CurrentVerdict( pl )), list, pl->m_vecTfSpawnPoint.x, pl->m_vecTfSpawnPoint.y, pl->m_vecTfSpawnPoint.z, TestEquipLines(), g_equipBefore );
 		r.Check( TestEquipLines() > g_equipBefore, "no TFLOADOUT equip since the setup" );
 		r.Check( !pl->m_fTfWeaponUsed && CurrentVerdict( pl ) == Verdict::Allowed, "the new round did not clear the latch" );
-		r.Check( Has( pl, "weapon_glock17" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ), "the loadout is not complete after the round start" );
+		r.Check( Has( pl, "weapon_glock17" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ) && KnifeCount( pl ) == 1, "the loadout and the knife are not complete after the round start" );
+	}
+	// ---- P15as.3: the knife in every loadout, at spawn and as the last weapon (SP and MP) ----
+	else if( !strcmp( stage, "knife-full" ))
+	{
+		Fresh( pl, "1,ak47,glock17,knife,m61,flashbang" );
+		r.Check( ItemCount( pl ) == 4 && KnifeCount( pl ) == 1 && Has( pl, "weapon_ak47" ) && Has( pl, "weapon_glock17" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ),
+			UTIL_VarArgs( "carries %d items + %d knives, not the full loadout + 1 knife", ItemCount( pl ), KnifeCount( pl )));
+		r.Check( ActiveIs( pl, "weapon_ak47" ), "the primary is not in hand" );
+		r.Check( TestParsed( pl ).rejectCount == 0, "the wire with the knife was rejected" );
+	}
+	else if( !strcmp( stage, "knife-only" ))
+	{
+		Fresh( pl, "1,,,knife,," );
+		r.Check( ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), UTIL_VarArgs( "carries %d items + %d knives (want the knife only, in hand)", ItemCount( pl ), KnifeCount( pl )));
+		r.Check( CurrentVerdict( pl ) == Verdict::Allowed, "a knife-only player cannot change his loadout at spawn" );
+	}
+	else if( !strcmp( stage, "knife-missing" ))
+	{
+		// an old client: no melee entry; the server adds the knife and keeps the rest (the log shows melee-default why=empty)
+		Fresh( pl, "1,ak47,,,," );
+		r.Check( ItemCount( pl ) == 1 && Has( pl, "weapon_ak47" ) && KnifeCount( pl ) == 1, UTIL_VarArgs( "carries %d items + %d knives (want the AK-47 + the knife)", ItemCount( pl ), KnifeCount( pl )));
+		r.Check( ActiveIs( pl, "weapon_ak47" ), "the primary is not in hand" );
+	}
+	else if( !strcmp( stage, "knife-rejected" ))
+	{
+		Fresh( pl, "1,m4a1,,ak47,," );
+		r.Check( TestParsed( pl ).rejectCount == 1 && ItemCount( pl ) == 1 && Has( pl, "weapon_m4a1" ) && KnifeCount( pl ) == 1 && !Has( pl, "weapon_ak47" ), "a wrong-slot melee entry: the knife is not given, or the rest was lost" );
+		Fresh( pl, "1,,,zzz,," );
+		r.Check( TestParsed( pl ).rejectCount == 1 && ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), "an unknown melee token: the knife is not given" );
+		Fresh( pl, "1,,,c4,," );
+		r.Check( TestParsed( pl ).rejectCount == 1 && ItemCount( pl ) == 0 && KnifeCount( pl ) == 1, "the C4 as melee: the knife is not given" );
+	}
+	else if( !strcmp( stage, "knife-malformed" ))
+	{
+		char big[80];
+		memset( big, 'a', 64 );
+		big[64] = 0;
+		Fresh( pl, big );
+		r.Check( TestParsed( pl ).malformed == tf_loadout_choice::Malformed::TooLong, "64 characters is not reported as too long" );
+		r.Check( ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), "a malformed loadout did not give the knife only, in hand" );
+	}
+	else if( !strcmp( stage, "knife-dropchain" ))
+	{
+		// dropping the primary, then the secondary ends on the knife, never on the grenade (the HL weights 25 > 5 > 4 > 2)
+		Fresh( pl, "1,ak47,hkusp,knife,m61," );
+		r.Check( ActiveIs( pl, "weapon_ak47" ) && KnifeCount( pl ) == 1 && Has( pl, "weapon_m61" ), "setup: not the full loadout, the AK-47 in hand" );
+		pl->DropPlayerItem( nullptr );
+		r.Check( ActiveIs( pl, "weapon_hkusp" ), UTIL_VarArgs( "after dropping the primary %s is in hand, not the USP", pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "nothing" ));
+		pl->DropPlayerItem( nullptr );
+		r.Check( ActiveIs( pl, "weapon_knife" ), UTIL_VarArgs( "after dropping the secondary %s is in hand, not the knife", pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "nothing" ));
+		pl->DropPlayerItem( nullptr );
+		r.Check( ActiveIs( pl, "weapon_knife" ) && KnifeCount( pl ) == 1, "the knife was dropped (it is not droppable)" );
+		// the last grenade: only the M61 and the knife; the grenade is used up and the knife is in hand
+		Fresh( pl, "1,,,knife,m61," );
+		pl->SelectItem( "weapon_m61", tf_weapon_switch::How::Instant );
+		CBasePlayerItem *g = pl->m_pActiveItem;
+		r.Check( g && FClassnameIs( g->pev, "weapon_m61" ), "setup: the M61 is not in hand" );
+		if( g )
+		{
+			TF_RetireGrenadeWeapon( pl, (CBasePlayerWeapon *)g->GetWeaponPtr(), false );
+			r.Check( ActiveIs( pl, "weapon_knife" ) && !Has( pl, "weapon_m61" ), UTIL_VarArgs( "after the last grenade %s is in hand", pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "nothing" ));
+		}
+	}
+	else if( !strcmp( stage, "knife-respawn" ))
+	{
+		Fresh( pl, "1,ak47,,knife,m61,flashbang" );
+		pl->GiveNamedItem( "weapon_coltpython" );
+		pl->GiveNamedItem( "weapon_hkusp" );
+		const int boxes = CountEntities( "weaponbox" );
+		r.Check( ItemCount( pl ) >= 4 && Has( pl, "weapon_coltpython" ), "setup: no picked-up weapons carried" );
+		Respawn( pl );
+		r.Check( !Has( pl, "weapon_coltpython" ) && !Has( pl, "weapon_hkusp" ), "a picked-up weapon survived the respawn" );
+		r.Check( ItemCount( pl ) == 3 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_ak47" ), UTIL_VarArgs( "carries %d items + %d knives after the respawn (want the loadout + 1 knife)", ItemCount( pl ), KnifeCount( pl )));
+		r.Check( CountEntities( "weaponbox" ) == boxes, "the respawn dropped something" );
+	}
+	else if( !strcmp( stage, "knife-bot" ))
+	{
+		CBasePlayer *bot = FirstBot();
+		if( !bot )
+			r.Fail( "no bot in the game (add one with the bot command)" );
+		else
+		{
+			bot->Spawn();
+			r.Check( Has( bot, "weapon_hkusp" ) && KnifeCount( bot ) == 1, UTIL_VarArgs( "a bot carries the USP %d and %d knives (want the USP + 1 knife)", Has( bot, "weapon_hkusp" ) ? 1 : 0, KnifeCount( bot )));
+			r.Check( !ActiveIs( bot, "weapon_knife" ), "a bot has the knife in hand at spawn (it never uses it before P15as.4)" );
+		}
 	}
 	else
 	{

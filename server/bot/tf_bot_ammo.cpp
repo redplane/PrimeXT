@@ -278,7 +278,7 @@ bool CTfBot::LastSeenStep( CBasePlayer *pl, float dt )
 	CBasePlayerItem *act = pl->m_pActiveItem;
 	CBasePlayerWeapon *w = GunOf( act );
 	const int wclass = ClassOf( act );
-	if( !w || !w->m_pWeaponContext || wclass < 0 || wclass == kClassEquipment || wclass == kClassGrenade )
+	if( !w || !w->m_pWeaponContext || wclass < 0 || wclass == kClassEquipment || wclass == kClassGrenade || wclass == kClassMelee )
 		return false;
 
 	const Vector point( e->pos.x, e->pos.y, e->pos.z + 28.0f );		// the chest of a standing player (Server gives the origin)

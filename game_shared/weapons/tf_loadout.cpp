@@ -17,6 +17,7 @@ namespace
 // (a literal keeps tf_loadout free of weapon headers)
 const LoadoutItem kItems[] = {
 	{ "weapon_hkusp", "45acp", 100 },
+	{ "weapon_knife", nullptr, 0 },	// P15as.3: a bot carries the knife too (Q14); no ammo
 };
 }
 

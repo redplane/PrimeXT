@@ -253,8 +253,9 @@ static void TestLoadoutAndPaths( void )
 {
 	int count = 0;
 	const tf_loadout::LoadoutItem *items = tf_loadout::DefaultLoadout( count );
-	Check( count == 1 && items && !strcmp( items[0].classname, "weapon_hkusp" ) && !strcmp( items[0].ammoName, "45acp" )
+	Check( count == 2 && items && !strcmp( items[0].classname, "weapon_hkusp" ) && !strcmp( items[0].ammoName, "45acp" )
 		&& items[0].reserveAmmo == 100 && tf_ammo::ByName( items[0].ammoName ) != NULL, "DefaultLoadout: weapon_hkusp, 45acp, 100; the ammo resolves" );
+	Check( count == 2 && !strcmp( items[1].classname, "weapon_knife" ) && items[1].ammoName == NULL && items[1].reserveAmmo == 0, "P15as.3 DefaultLoadout: the bot default also holds the knife (no ammo name)" );
 
 	Check( !strcmp( TF_WEAPON_MODEL( "hk-usp", "v" ), "models/weapons/hk-usp/v_hk-usp.mdl" )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( "hk-usp" ), "weapons/hk-usp/hk-usp.wav" )
@@ -1843,7 +1844,7 @@ static void TestDefaultCarry( void )
 		&& !strcmp( PickupKindName( PickupKind::Refuse ), "refuse" ) && !strcmp( PickupKindName( (PickupKind)99 ), "" ), "PickupKindName" );
 	int count = 0;
 	const tf_loadout::LoadoutItem *items = tf_loadout::DefaultLoadout( count );
-	Check( count == 1 && items[0].reserveAmmo == DefaultCarryFor( WEAPON_HKUSP ), "loadout reserve equals the USP DefaultCarry" );
+	Check( count == 2 && items[0].reserveAmmo == DefaultCarryFor( WEAPON_HKUSP ), "loadout reserve equals the USP DefaultCarry" );
 
 	using tf_loadout::ShouldDeployOnPickup;
 	Check( ShouldDeployOnPickup( false, true ) && !ShouldDeployOnPickup( false, false ) && !ShouldDeployOnPickup( true, true ) && !ShouldDeployOnPickup( true, false ),

@@ -578,6 +578,12 @@ void TestBotCombat( void )
 	Check( RateWeapon( kClassRifle, 600.0f, Difficulty::Normal, Personality::Normal ) > RateWeapon( kClassPistol, 600.0f, Difficulty::Normal, Personality::Normal ), "rate: a rifle beats a pistol at mid range" );
 	Check( Near( RateWeapon( kClassEquipment, 500.0f, Difficulty::Normal, Personality::Normal ), 0.0f ) && Near( RateWeapon( 9, 500.0f, Difficulty::Normal, Personality::Normal ), 0.0f ) && Near( RateWeapon( -1, 500.0f, Difficulty::Normal, Personality::Normal ), 0.0f )
 		&& Near( RateWeapon( kClassRifle, NAN, Difficulty::Normal, Personality::Normal ), 0.0f ), "rate: the C4, an unknown class and NaN rate 0" );
+	{
+		bool melee = true;
+		for( float dist : { 100.0f, 600.0f, 1500.0f } )
+			melee = melee && Near( RateWeapon( kClassMelee, dist, Difficulty::Hard, Personality::Rusher ), 0.0f ) && Near( RateWeapon( kClassMelee, dist, Difficulty::Easy, Personality::Careful ), 0.0f ) && Near( RateWeapon( 10, dist, Difficulty::Normal, Personality::Normal ), 0.0f );
+		Check( melee && kClassMelee == 9, "P15as.3 rate: the knife (class 9) is rated 0 at every range, class 10 is out of range" );
+	}
 	Check( RateWeapon( kClassSniper, 500.0f, Difficulty::Hard, Personality::Careful ) > RateWeapon( kClassSniper, 500.0f, Difficulty::Easy, Personality::Careful ) && Near( RateWeapon( kClassSniper, 1500.0f, Difficulty::Hard, Personality::Careful ), 100.0f ), "rate: a careful bot of difficulty 2+ likes the sniper rifle (capped at 100)" );
 	Check( RateWeapon( kClassSmg, 100.0f, Difficulty::Normal, Personality::Rusher ) > RateWeapon( kClassSmg, 100.0f, Difficulty::Normal, Personality::Normal ), "rate: a rusher likes close weapons" );
 	Check( RateWeapon( kClassShotgun, 100.0f, Difficulty::Normal, Personality::Rusher ) > RateWeapon( kClassShotgun, 100.0f, Difficulty::Normal, Personality::Careful ), "rate: a rusher likes the shotgun more than a careful bot" );

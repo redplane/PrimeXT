@@ -235,7 +235,7 @@ void CTfBot::WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist
 			for( CBasePlayerItem *it = pl->m_rgpPlayerItems[s]; it; it = it->m_pNext )
 			{
 				const int c = ClassOf( it );
-				if( c < 0 || c == kClassEquipment || c == kClassGrenade || !it->CanDeploy())
+				if( c < 0 || c == kClassEquipment || c == kClassGrenade || c == kClassMelee || !it->CanDeploy())
 					continue;
 				if( m_ammoAction == AmmoAction::Switch && it != active )
 				{
@@ -327,7 +327,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	const int wclass = ClassOf( act );
 	CBasePlayerWeapon *w = act ? (CBasePlayerWeapon *)act->GetWeaponPtr() : nullptr;
 	FireInput in = {};
-	in.canAim = m_mem.CanAimAt( m_targetEnt, now, row.reaction ) && w && wclass != kClassEquipment && wclass != kClassGrenade && wclass >= 0;
+	in.canAim = m_mem.CanAimAt( m_targetEnt, now, row.reaction ) && w && wclass != kClassEquipment && wclass != kClassGrenade && wclass != kClassMelee && wclass >= 0;
 	in.inCone = inCone;
 	in.friendInLine = in.canAim && tf_bot_perception::FriendInLine( pl, view, dist );
 	in.frozen = tf_mode::RoundFrozen();

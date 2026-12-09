@@ -3762,7 +3762,7 @@ void TF_GiveDefaultLoadout( CBasePlayer *pPlayer )
 		if( !pPlayer->HasNamedPlayerItem( items[i].classname ))
 			pPlayer->GiveNamedItem( items[i].classname );
 
-		const tf_ammo::AmmoType *ammo = tf_ammo::ByName( items[i].ammoName );
+		const tf_ammo::AmmoType *ammo = items[i].ammoName ? tf_ammo::ByName( items[i].ammoName ) : nullptr;
 		if( ammo )
 		{
 			// P12c: the new weapon already brings its DefaultCarry (P12m); top up only what is missing
