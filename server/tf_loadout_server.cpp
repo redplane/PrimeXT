@@ -280,7 +280,8 @@ int Strip( CBasePlayer *pl, const char *why )
 		pl->pev->viewmodel = 0;
 		pl->pev->weaponmodel = 0;
 	}
-	pl->UpdateClientData();
+	// No UpdateClientData() here (P15aq.3b): at the first spawn this runs inside Spawn(), before the client can receive, and it would use up the one-time
+	// messages (WeaponList, ResetHUD, InitHUD) so the client never learned the weapon table: no HUD, no slot keys. The per-frame UpdateClientData sends the weapon bits.
 	MESSAGE_BEGIN( MSG_ONE, gmsgCurWeapon, NULL, pl->pev );
 		WRITE_BYTE( 0 );
 		WRITE_BYTE( 0 );
