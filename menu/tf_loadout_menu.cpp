@@ -1,0 +1,720 @@
+/*
+tf_loadout_menu.cpp - Tactical Force P15aq.2: see tf_loadout_menu.h
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#include "extdll_menu.h"
+#include "BaseMenu.h"
+#include "Utils.h"
+#include "keydefs.h"
+#include "tf_loadout_menu.h"
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+
+using namespace tf_loadout_choice;
+using namespace tf_loadout_profile;
+namespace st = tf_menu_style;
+
+namespace
+{
+CTFLoadoutMenu *Me( CMenuBaseItem *item ) { return static_cast<CTFLoadoutMenu *>( item->Parent()); }
+bool InGameNow( void ) { return CL_IsActive() != 0; }
+
+const char *NameCheckText( NameCheck c )
+{
+	switch( c )
+	{
+	case NameCheck::Empty:     return "Type a name (1 to 24 characters)";
+	case NameCheck::TooLong:   return "Use 1 to 24 characters";
+	case NameCheck::Duplicate: return "A profile with this name already exists";
+	case NameCheck::BadChar:   return "Do not use quotes, backslashes or control characters";
+	case NameCheck::TooMany:   return "You can have at most 10 profiles";
+	default:                   return "";
+	}
+}
+
+void CbCard( CMenuBaseItem *s, void *ex ) { Me( s )->OnCardIndex( (int)(intptr_t)ex ); }
+void CbRemove( CMenuBaseItem *s, void *ex ) { Me( s )->OnRemove( (Slot)(int)(intptr_t)ex ); }
+void CbTab( CMenuBaseItem *s, void *ex ) { Me( s )->OnTab( (int)(intptr_t)ex ); }
+void CbFilter( CMenuBaseItem *s, void *ex ) { Me( s )->OnFilter( (Filter)(int)(intptr_t)ex ); }
+void CbProfileStep( CMenuBaseItem *s, void *ex )
+{
+	CTFLoadoutMenu *m = Me( s );
+	const int n = (int)m->Store().profiles.size();
+	if( n > 0 )
+		m->OnProfileSelect(( m->Store().selectedProfile + (int)(intptr_t)ex + n ) % n );
+}
+void CbNew( CMenuBaseItem *s, void * ) { Me( s )->BeginEdit( CTFLoadoutMenu::Edit::New ); }
+void CbRename( CMenuBaseItem *s, void * ) { Me( s )->BeginEdit( CTFLoadoutMenu::Edit::Rename ); }
+void CbDelete( CMenuBaseItem *s, void * ) { Me( s )->OnDeleteAsk(); }
+void CbBack( CMenuBaseItem *s, void * ) { Me( s )->Close(); }
+void CbNameOk( CMenuBaseItem *s, void * ) { Me( s )->OnNameOk(); }
+void CbNameCancel( CMenuBaseItem *s, void * ) { Me( s )->OnNameCancel(); }
+}
+
+CTFLoadoutMenu::CTFLoadoutMenu() : CMenuFramework( "CTFLoadoutMenu" ), m_confirm( false ), m_alert( true )
+{
+}
+
+CMenuAction &CTFLoadoutMenu::Mk( CMenuAction &a, const char *text, int x, int y, int w, int h, unsigned int color, unsigned int focus, bool inactive )
+{
+	a.szName = text;
+	a.SetRect( x, y, w, h );
+	a.SetCharSize( QM_SMALLFONT );
+	a.eTextAlignment = QM_CENTER;
+	a.colorBase = st::Text();
+	a.colorFocus = st::Amber();
+	a.bIgnoreColorstring = true;
+	if( color )
+		a.SetBackground( color, focus ? focus : color );
+	if( inactive )
+		a.iFlags |= QMF_INACTIVE;
+	return a;
+}
+
+void CTFLoadoutMenu::_Init()
+{
+	using namespace st;
+	Mk( m_title, "LOADOUTS", 24, 14, 220, 36, 0, 0, true );
+	m_title.SetCharSize( QM_BIGFONT );
+	m_title.eTextAlignment = QM_LEFT;
+	m_title.colorBase = Amber();
+
+	Mk( m_profLabel, m_profText, 300, 16, 250, 32, Graphite(), Graphite(), true );
+	Mk( m_profPrev, "<", 262, 16, 34, 32, Button(), ButtonFocus() );
+	Mk( m_profNext, ">", 554, 16, 34, 32, Button(), ButtonFocus() );
+	Mk( m_btnNew, "New", 600, 16, 76, 32, Button(), ButtonFocus() );
+	Mk( m_btnRename, "Rename", 682, 16, 90, 32, Button(), ButtonFocus() );
+	Mk( m_btnDelete, "Delete", 778, 16, 82, 32, Button(), ButtonFocus() );
+	Mk( m_btnBack, "Back", 900, 16, 100, 32, Button(), ButtonFocus() );
+	m_profPrev.onReleased = CEventCallback( CbProfileStep, (void *)(intptr_t)-1 );
+	m_profNext.onReleased = CEventCallback( CbProfileStep, (void *)(intptr_t)1 );
+	m_btnNew.onReleased = CbNew;
+	m_btnRename.onReleased = CbRename;
+	m_btnDelete.onReleased = CbDelete;
+	m_btnBack.onReleased = CbBack;
+
+	Mk( m_editLabel, "Profile name", 262, 56, 120, 32, 0, 0, true );
+	m_editLabel.eTextAlignment = QM_RIGHT;
+	m_editField.SetRect( 390, 56, 250, 32 );
+	m_editField.iMaxLength = kNameMax;
+	m_editField.bAllowColorstrings = false;
+	Mk( m_editOk, "OK", 648, 56, 60, 32, Button(), ButtonFocus() );
+	Mk( m_editCancel, "Cancel", 712, 56, 80, 32, Button(), ButtonFocus() );
+	Mk( m_editMsg, m_editMsgText, 798, 56, 210, 32, 0, 0, true );
+	m_editMsg.colorBase = Warn();
+	m_editMsg.eTextAlignment = QM_LEFT;
+	m_editOk.onReleased = CbNameOk;
+	m_editCancel.onReleased = CbNameCancel;
+
+	Mk( m_leftPanel, "", kLeftX, kLeftY, kLeftW, kPanelH, Panel(), Panel(), true );
+	Mk( m_rightPanel, "", kRightX, kRightY, kRightW, kPanelH, Panel(), Panel(), true );
+	Mk( m_leftHint, "Click a weapon on the right.", kLeftX + 12, kLeftY + kPanelH - 56, kLeftW - 24, 44, 0, 0, true );
+	m_leftHint.colorBase = Dim();
+
+	static const char *tabNames[kLoadouts] = { "Loadout 1", "Loadout 2", "Loadout 3" };
+	for( int i = 0; i < kLoadouts; i++ )
+	{
+		Mk( m_tab[i], tabNames[i], kTabX + i * ( kTabW + kTabGap ), kTabY, kTabW, kTabH, Button(), ButtonFocus() );
+		m_tab[i].onReleased = CEventCallback( CbTab, (void *)(intptr_t)i );
+	}
+	Mk( m_noProfile, m_noProfileText, kLeftX + 12, 200, kLeftW - 24, 80, 0, 0, true );
+	m_noProfile.colorBase = Amber();
+	Mk( m_btnCreate, "Create profile", kLeftX + 90, 296, 200, 36, Button(), ButtonFocus() );
+	m_btnCreate.onReleased = CbNew;
+
+	for( int s = 0; s < kSlotCount; s++ )
+	{
+		int x, y, w, h;
+		if( s < 3 )
+		{
+			x = kRowX; y = kRowY0 + s * kRowStep; w = kRowW; h = kRowH;
+		}
+		else
+		{
+			x = kRowX + ( s - 3 ) * ( kGrenW + kGrenGap ); y = kGrenY; w = kGrenW; h = kGrenH;
+		}
+		const bool locked = s == (int)Slot::Melee;
+		Mk( m_rowBg[s], "", x, y, w, h, locked ? Locked() : Cell(), locked ? Locked() : Cell(), true );
+		Mk( m_rowKind[s], s == (int)Slot::Explosive ? "Explosive" : SlotLabel( (Slot)s ), x + 8, y + 4, w - 16, 20, 0, 0, true );
+		m_rowKind[s].eTextAlignment = QM_LEFT;
+		m_rowKind[s].colorBase = Amber();
+		Mk( m_rowName[s], m_rowText[s], x + 8, y + 26, s < 3 ? w - 110 : w - 16, 24, 0, 0, true );
+		m_rowName[s].eTextAlignment = QM_LEFT;
+		if( s < 3 )
+			Mk( m_rowRemove[s], "Remove", x + w - kRemoveW - 8, y + h - kRemoveH - 8, kRemoveW, kRemoveH, Button(), ButtonFocus() );
+		else
+			Mk( m_rowRemove[s], "Remove", x + 8, y + h - kRemoveH - 8, kRemoveW, kRemoveH, Button(), ButtonFocus() );
+		m_rowRemove[s].onReleased = CEventCallback( CbRemove, (void *)(intptr_t)s );
+	}
+
+	for( int f = 0; f < kFilterCount; f++ )
+	{
+		Mk( m_filterBtn[f], FilterLabel( (Filter)f ), kFilterX + f * ( kFilterW + kFilterGap ), kFilterY, kFilterW, kFilterH, Button(), ButtonFocus() );
+		m_filterBtn[f].onReleased = CEventCallback( CbFilter, (void *)(intptr_t)f );
+	}
+	for( int i = 0; i < kMaxCards; i++ )
+	{
+		const int x = kCardX + ( i % kCardCols ) * ( kCardW + kCardGapX ), y = kCardY0 + ( i / kCardCols ) * kCardStepY;
+		Mk( m_card[i], m_cardText[i], x, y, kCardW, kCardH, Cell(), CellFocus() );
+		m_card[i].eTextAlignment = QM_TOPLEFT;
+		m_card[i].colorBase = Text();
+		m_card[i].onReleased = CEventCallback( CbCard, (void *)(intptr_t)i );
+		Mk( m_cardKind[i], m_kindText[i], x + 8, y + 24, kCardW - 16, 20, 0, 0, true );
+		m_cardKind[i].eTextAlignment = QM_LEFT;
+		m_cardKind[i].colorBase = Dim();
+		Mk( m_cardMark[i], m_markText[i], x + 8, y + 46, kCardW - 16, 20, 0, 0, true );
+		m_cardMark[i].eTextAlignment = QM_LEFT;
+		m_cardMark[i].colorBase = Amber();
+	}
+	Mk( m_emptyNote, "", kRightX + 20, 170, kRightW - 40, 40, 0, 0, true );
+	m_emptyNote.colorBase = Amber();
+	Mk( m_readOnlyNote, "In a game your loadouts are read-only.\nPick loadout 1, 2 or 3 with the tabs.\nEdit weapons and profiles in the main menu.", kRightX + 20, 170, kRightW - 40, 90, 0, 0, true );
+	m_readOnlyNote.colorBase = Text();
+	Mk( m_statusLine, m_statusText, 24, st::kStatusY, 976, st::kStatusH, Graphite(), Graphite(), true );
+	m_statusLine.eTextAlignment = QM_LEFT;
+
+	m_confirm.Link( this );
+	m_alert.Link( this );
+	m_confirm.onPositive = VoidCb( &CTFLoadoutMenu::OnDeleteYes );
+
+	AddItem( m_title ); AddItem( m_profLabel ); AddItem( m_profPrev ); AddItem( m_profNext ); AddItem( m_btnNew ); AddItem( m_btnRename ); AddItem( m_btnDelete ); AddItem( m_btnBack );
+	AddItem( m_leftPanel ); AddItem( m_rightPanel ); AddItem( m_leftHint );
+	for( int i = 0; i < kLoadouts; i++ ) AddItem( m_tab[i] );
+	AddItem( m_noProfile ); AddItem( m_btnCreate );
+	for( int s = 0; s < kSlotCount; s++ ) { AddItem( m_rowBg[s] ); AddItem( m_rowKind[s] ); AddItem( m_rowName[s] ); AddItem( m_rowRemove[s] ); }
+	for( int f = 0; f < kFilterCount; f++ ) AddItem( m_filterBtn[f] );
+	for( int i = 0; i < kMaxCards; i++ ) { AddItem( m_card[i] ); AddItem( m_cardKind[i] ); AddItem( m_cardMark[i] ); }
+	AddItem( m_emptyNote ); AddItem( m_readOnlyNote );
+	AddItem( m_editLabel ); AddItem( m_editField ); AddItem( m_editOk ); AddItem( m_editCancel ); AddItem( m_editMsg );
+	AddItem( m_statusLine );
+}
+
+void CTFLoadoutMenu::_VidInit()
+{
+	// the layout is 1024 wide: centre it on a wider window (the items are moved by the change of the shift)
+	int shift = ( uiStatic.width - 1024 ) / 2;
+	if( shift < 0 )
+		shift = 0;
+	for( int i = 0; i < ItemCount(); i++ )
+		GetItemByIndex( i )->pos.x += shift - m_shift;
+	m_shift = shift;
+	Refresh();
+}
+
+void CTFLoadoutMenu::SetStatus( const char *text, bool warn )
+{
+	snprintf( m_status, sizeof( m_status ), "%s", text );
+	m_statusWarn = warn;
+	snprintf( m_statusText, sizeof( m_statusText ), "%s", text );
+	m_statusLine.colorBase = warn ? st::Warn() : st::Text();
+}
+
+const Profile *CTFLoadoutMenu::Selected( void ) const
+{
+	return m_store.selectedProfile >= 0 && m_store.selectedProfile < (int)m_store.profiles.size() ? &m_store.profiles[m_store.selectedProfile] : nullptr;
+}
+
+void CTFLoadoutMenu::PushWire( void )
+{
+	// the client reads the file once at its own start; a menu change reaches a running connection and the next connect through this cvar
+	EngFuncs::CvarSetString( kUserInfoKey, WireForSelected( m_store ).c_str());
+}
+
+void CTFLoadoutMenu::ReloadFile( void )
+{
+	m_store = Store();
+	m_unreadable = false;
+	m_haveDir = Directory( m_dir );
+	if( !m_haveDir )
+	{
+		SetStatus( "No folder for your loadouts could be found; changes are kept only until you quit", true );
+		return;
+	}
+	const LoadReport rep = LoadFile( m_dir, m_store );
+	switch( rep.result )
+	{
+	case LoadResult::Ok:
+		if( rep.droppedProfiles > 0 )
+		{
+			char b[96];
+			snprintf( b, sizeof( b ), "%d saved profile(s) could not be used and were left out", rep.droppedProfiles );
+			SetStatus( b, true );
+		}
+		break;
+	case LoadResult::Missing:
+		break;	// a first start: no profile, nothing to say
+	default:
+		m_unreadable = true;
+		m_unreadableWhy = rep.detail;
+		{
+			char b[200];
+			snprintf( b, sizeof( b ), "Your saved loadouts could not be read (%s). The file was not changed.", rep.detail.c_str());
+			SetStatus( b, true );
+		}
+		break;
+	}
+	PushWire();
+}
+
+void CTFLoadoutMenu::Save( void )
+{
+	if( !m_haveDir )
+	{
+		SetStatus( "Could not save: no folder for your loadouts", true );
+		PushWire();
+		return;
+	}
+	std::string kept;
+	const SaveResult r = SaveFile( m_dir, m_store, m_unreadable, &kept );
+	if( r != SaveResult::Ok )
+	{
+		char b[260];
+		snprintf( b, sizeof( b ), "Could not save: %s", m_dir.c_str());
+		SetStatus( b, true );
+	}
+	else if( m_unreadable )
+	{
+		m_unreadable = false;
+		const size_t cut = kept.find_last_of( "\\/" );
+		char b[260];
+		snprintf( b, sizeof( b ), "Saved. Your old file was kept as %s", kept.empty() ? "(not kept)" : kept.c_str() + ( cut == std::string::npos ? 0 : cut + 1 ));
+		SetStatus( b );
+	}
+	else
+		SetStatus( "Saved" );
+	PushWire();
+}
+
+void CTFLoadoutMenu::Show()
+{
+	ReloadFile();
+	m_mode = InGameNow() ? Mode::InGame : Mode::PreJoin;
+	m_edit = Edit::None;
+	m_filter = Filter::All;
+	CMenuFramework::Show();
+	Refresh();
+	if( m_unreadable && !m_unreadableShown )
+	{
+		m_unreadableShown = true;
+		snprintf( m_alertText, sizeof( m_alertText ), "Your saved loadouts could not be read (%s).\nThe file was not changed. You start with no profile.", m_unreadableWhy.c_str());
+		m_alert.SetMessage( m_alertText );
+		m_alert.Show();
+	}
+	if( !m_unreadable )
+		m_unreadableShown = false;
+}
+
+void CTFLoadoutMenu::Acknowledge( void )
+{
+	m_alert.Hide();
+}
+
+void CTFLoadoutMenu::Close( void )
+{
+	Hide();
+}
+
+bool CTFLoadoutMenu::KeyDown( int key )
+{
+	if( UI::Key::IsEscape( key ) && m_edit != Edit::None )
+	{
+		OnNameCancel();
+		return true;
+	}
+	if( UI::Key::IsEnter( key ) && m_edit != Edit::None )
+	{
+		OnNameOk();
+		return true;
+	}
+	return CMenuFramework::KeyDown( key );
+}
+
+void CTFLoadoutMenu::Refresh( void )
+{
+	const bool pre = m_mode == Mode::PreJoin;
+	const Profile *p = Selected();
+	const bool editing = m_edit != Edit::None;
+
+	// top bar
+	if( p )
+	{
+		char shown[48];
+		FitText( p->name.c_str(), 26, shown, sizeof( shown ));
+		snprintf( m_profText, sizeof( m_profText ), "Profile: %s", shown );
+	}
+	else
+		snprintf( m_profText, sizeof( m_profText ), "No profile" );
+	m_profPrev.SetVisibility( pre && m_store.profiles.size() > 1 );
+	m_profNext.SetVisibility( pre && m_store.profiles.size() > 1 );
+	m_btnNew.SetVisibility( pre );
+	m_btnRename.SetVisibility( pre && p );
+	m_btnDelete.SetVisibility( pre && p );
+	m_editLabel.SetVisibility( editing );
+	m_editField.SetVisibility( editing );
+	m_editOk.SetVisibility( editing );
+	m_editCancel.SetVisibility( editing );
+	m_editMsg.SetVisibility( editing );
+
+	// left panel
+	m_leftHint.SetVisibility( pre && p );
+	for( int i = 0; i < kLoadouts; i++ )
+	{
+		m_tab[i].SetVisibility( p != nullptr );
+		const bool on = p && p->selectedLoadout == i;
+		m_tab[i].SetBackground( on ? st::TabOn() : st::Button(), on ? st::TabOn() : st::ButtonFocus() );
+		m_tab[i].colorBase = on ? PackRGBA( 20, 20, 20, 255 ) : st::Text();
+	}
+	snprintf( m_noProfileText, sizeof( m_noProfileText ), pre ? "Create a profile to start.\nWithout one you play with nothing." : "No profile.\nYou play with nothing." );
+	m_noProfile.SetVisibility( !p );
+	m_btnCreate.SetVisibility( !p && pre );
+	for( int s = 0; s < kSlotCount; s++ )
+	{
+		const bool locked = s == (int)Slot::Melee;
+		const std::string &stored = p ? p->loadouts[p->selectedLoadout].slot[s] : std::string();
+		const bool filled = p && !locked && !stored.empty();
+		const Choice *c = filled ? FindByClassname( stored.c_str()) : nullptr;
+		const int maxc = s < 3 ? 34 : 17;
+		if( locked )
+			FitText( "Locked (none yet)", maxc, m_rowText[s], sizeof( m_rowText[s] ));
+		else if( !filled )
+			snprintf( m_rowText[s], sizeof( m_rowText[s] ), "Empty" );
+		else if( c )
+			FitText( c->displayName, maxc, m_rowText[s], sizeof( m_rowText[s] ));
+		else
+		{
+			char b[80];
+			snprintf( b, sizeof( b ), "Unknown: %s", stored.c_str());
+			FitText( b, maxc, m_rowText[s], sizeof( m_rowText[s] ));
+		}
+		m_rowName[s].colorBase = locked ? st::Dim() : ( filled ? ( c ? st::Text() : st::Warn() ) : st::Dim() );
+		m_rowBg[s].SetVisibility( p != nullptr );
+		m_rowKind[s].SetVisibility( p != nullptr );
+		m_rowName[s].SetVisibility( p != nullptr );
+		m_rowRemove[s].SetVisibility( pre && filled );
+	}
+
+	// right panel
+	m_readOnlyNote.SetVisibility( !pre );
+	for( int f = 0; f < kFilterCount; f++ )
+	{
+		m_filterBtn[f].SetVisibility( pre );
+		const bool on = m_filter == (Filter)f;
+		m_filterBtn[f].SetBackground( on ? st::TabOn() : st::Button(), on ? st::TabOn() : st::ButtonFocus() );
+		m_filterBtn[f].colorBase = on ? PackRGBA( 20, 20, 20, 255 ) : st::Text();
+	}
+	m_cardCount = 0;
+	for( int i = 0; i < Count() && pre; i++ )
+	{
+		const Choice &c = At( i );
+		if( !MatchesFilter( c, m_filter ) || m_cardCount >= st::kMaxCards )
+			continue;
+		const int k = m_cardCount++;
+		m_cardClass[k] = c.classname;
+		FitText( c.displayName, 20, m_cardText[k], sizeof( m_cardText[k] ));
+		snprintf( m_kindText[k], sizeof( m_kindText[k] ), "%s", c.slot == Slot::Primary ? "Primary" : c.slot == Slot::Secondary ? "Secondary" : c.slot == Slot::Explosive ? "Explosive" : c.slot == Slot::Flash ? "Flash" : "Melee" );
+		const unsigned marks = p ? LoadoutMarks( *p, c.classname ) : 0;
+		m_markText[k][0] = 0;
+		if( marks )
+		{
+			int n = snprintf( m_markText[k], sizeof( m_markText[k] ), "Loadout" );
+			bool first = true;
+			for( int l = 0; l < kLoadouts; l++ )
+				if( marks & ( 1u << l ))
+				{
+					n += snprintf( m_markText[k] + n, sizeof( m_markText[k] ) - n, "%s%d", first ? " " : ", ", l + 1 );
+					first = false;
+				}
+		}
+		const bool inSelected = p && ( marks & ( 1u << p->selectedLoadout ));
+		m_card[k].SetBackground( inSelected ? st::CellInLoadout() : st::Cell(), st::CellFocus() );
+	}
+	for( int i = 0; i < st::kMaxCards; i++ )
+	{
+		const bool on = i < m_cardCount;
+		m_card[i].SetVisibility( on );
+		m_cardKind[i].SetVisibility( on );
+		m_cardMark[i].SetVisibility( on );
+	}
+	m_emptyNote.szName = m_filter == Filter::Melee ? "No melee weapon is available yet." : "Nothing to show.";
+	m_emptyNote.SetVisibility( pre && m_cardCount == 0 );
+}
+
+bool CTFLoadoutMenu::OnCard( const char *classname )
+{
+	if( m_mode != Mode::PreJoin )
+	{
+		SetStatus( "Read-only in a game: change your weapons in the main menu", true );
+		return false;
+	}
+	Slot placed;
+	switch( PlaceWeapon( m_store, Selected() ? Selected()->selectedLoadout : 0, classname, &placed ))
+	{
+	case PlaceResult::NoProfile:
+		SetStatus( "Create a profile first", true );
+		return false;
+	case PlaceResult::NotChoosable:
+		SetStatus( "That weapon cannot be put in a loadout", true );
+		return false;
+	default:
+		break;
+	}
+	Save();
+	Refresh();
+	return true;
+}
+
+void CTFLoadoutMenu::OnCardIndex( int index )
+{
+	if( index >= 0 && index < m_cardCount )
+		OnCard( m_cardClass[index] );
+}
+
+bool CTFLoadoutMenu::OnRemove( Slot slot )
+{
+	const Profile *p = Selected();
+	if( m_mode != Mode::PreJoin )
+	{
+		SetStatus( "Read-only in a game: change your weapons in the main menu", true );
+		return false;
+	}
+	if( !p || slot == Slot::Melee || !ClearSlot( m_store, p->selectedLoadout, slot ))
+	{
+		SetStatus( slot == Slot::Melee ? "The melee slot is locked" : "Nothing to remove", true );
+		return false;
+	}
+	Save();
+	Refresh();
+	return true;
+}
+
+bool CTFLoadoutMenu::OnTab( int loadout )
+{
+	if( !SelectLoadout( m_store, loadout ))
+	{
+		SetStatus( "Create a profile first", true );
+		return false;
+	}
+	Save();
+	Refresh();
+	return true;
+}
+
+bool CTFLoadoutMenu::OnFilter( Filter f )
+{
+	if( m_mode != Mode::PreJoin )
+		return false;
+	m_filter = f;
+	Refresh();
+	return true;
+}
+
+bool CTFLoadoutMenu::OnProfileSelect( int index )
+{
+	if( m_mode != Mode::PreJoin )
+	{
+		SetStatus( "Read-only in a game: pick the profile in the main menu", true );
+		return false;
+	}
+	if( !SelectProfile( m_store, index ))
+		return false;
+	Save();
+	Refresh();
+	return true;
+}
+
+bool CTFLoadoutMenu::OnProfileNew( const char *name )
+{
+	if( m_mode != Mode::PreJoin )
+	{
+		SetStatus( "Read-only in a game: profiles are made in the main menu", true );
+		return false;
+	}
+	const NameCheck c = CreateProfile( m_store, name );
+	if( c != NameCheck::Ok )
+	{
+		snprintf( m_editMsgText, sizeof( m_editMsgText ), "%s", NameCheckText( c ));
+		SetStatus( NameCheckText( c ), true );
+		return false;
+	}
+	m_edit = Edit::None;
+	m_editMsgText[0] = 0;
+	Save();
+	Refresh();
+	return true;
+}
+
+bool CTFLoadoutMenu::OnProfileRename( const char *name )
+{
+	if( m_mode != Mode::PreJoin )
+	{
+		SetStatus( "Read-only in a game: profiles are changed in the main menu", true );
+		return false;
+	}
+	const NameCheck c = m_store.selectedProfile < 0 ? NameCheck::Empty : RenameProfile( m_store, m_store.selectedProfile, name );
+	if( c != NameCheck::Ok )
+	{
+		snprintf( m_editMsgText, sizeof( m_editMsgText ), "%s", NameCheckText( c ));
+		SetStatus( NameCheckText( c ), true );
+		return false;
+	}
+	m_edit = Edit::None;
+	m_editMsgText[0] = 0;
+	Save();
+	Refresh();
+	return true;
+}
+
+bool CTFLoadoutMenu::OnProfileDelete( void )
+{
+	if( m_mode != Mode::PreJoin )
+	{
+		SetStatus( "Read-only in a game: profiles are deleted in the main menu", true );
+		return false;
+	}
+	if( m_store.selectedProfile < 0 || !DeleteProfile( m_store, m_store.selectedProfile ))
+		return false;
+	Save();
+	Refresh();
+	return true;
+}
+
+void CTFLoadoutMenu::BeginEdit( Edit e )
+{
+	if( m_mode != Mode::PreJoin )
+		return;
+	if( e == Edit::New && m_store.profiles.size() >= (size_t)kMaxProfiles )
+	{
+		SetStatus( NameCheckText( NameCheck::TooMany ), true );
+		return;
+	}
+	m_edit = e;
+	m_editMsgText[0] = 0;
+	m_editField.SetBuffer( e == Edit::Rename && Selected() ? Selected()->name.c_str() : "" );
+	Refresh();
+}
+
+void CTFLoadoutMenu::OnNameOk( void )
+{
+	if( m_edit == Edit::New )
+		OnProfileNew( m_editField.GetBuffer());
+	else if( m_edit == Edit::Rename )
+		OnProfileRename( m_editField.GetBuffer());
+}
+
+void CTFLoadoutMenu::OnNameCancel( void )
+{
+	m_edit = Edit::None;
+	Refresh();
+}
+
+void CTFLoadoutMenu::OnDeleteAsk( void )
+{
+	const Profile *p = Selected();
+	if( !p || m_mode != Mode::PreJoin )
+		return;
+	snprintf( m_confirmText, sizeof( m_confirmText ), "Delete profile %s?", p->name.c_str());
+	m_confirm.SetMessage( m_confirmText );
+	m_confirm.Show();
+}
+
+void CTFLoadoutMenu::OnDeleteYes( void )
+{
+	OnProfileDelete();
+}
+
+std::string CTFLoadoutMenu::StateLine( void ) const
+{
+	const Profile *p = Selected();
+	std::string s = "TFMENUSTATE mode=" + std::string( m_mode == Mode::PreJoin ? "prejoin" : "ingame" ) + " profiles=" + std::to_string( m_store.profiles.size());
+	s += " profile=" + ( p ? p->name : std::string( "none" ));
+	if( p )
+	{
+		s += " tab=" + std::to_string( p->selectedLoadout + 1 ) + " rows=";
+		for( int i = 0; i < kSlotCount; i++ )
+			s += ( i ? "|" : "" ) + std::string( m_rowText[i] );
+		s += " removeShown=";
+		for( int i = 0; i < kSlotCount; i++ )
+			s += m_rowRemove[i].IsVisible() ? "1" : "0";
+	}
+	s += " filter=" + std::string( FilterLabel( m_filter )) + " cards=" + std::to_string( m_cardCount );
+	for( int i = 0; i < m_cardCount; i++ )
+		if( m_markText[i][0] )
+			s += std::string( " " ) + m_cardClass[i] + "[" + m_markText[i] + "]";
+	s += std::string( " catalogueShown=" ) + ( m_card[0].IsVisible() ? "1" : "0" ) + " status=\"" + m_status + "\"";
+	return s;
+}
+
+ADD_MENU( menu_tfloadout, CTFLoadoutMenu, UI_TFLoadout_Menu );
+
+#ifdef TF_DEV_TESTS
+// Test build only: tf_dev_loadoutmenu <action> [args] drives the screen without a mouse; each action calls the handler the widget calls.
+// Logged as "TFMENU <action> ok|refused <status>" and a "TFMENUSTATE ..." line (what the screen shows).
+static void TFDevLoadoutMenu_f( void )
+{
+	const char *a = EngFuncs::CmdArgc() > 1 ? EngFuncs::CmdArgv( 1 ) : "";
+	const char *arg = EngFuncs::CmdArgc() > 2 ? EngFuncs::CmdArgv( 2 ) : "";
+	CTFLoadoutMenu *m = menu_tfloadout;
+	if( !m )
+	{
+		Con_Printf( "TFMENU %s refused no-menu\n", a );
+		return;
+	}
+	bool ok = true;
+	if( !strcmp( a, "open" ))
+		m->Show();
+	else if( !strcmp( a, "close" ))
+		m->Close();
+	else if( !strcmp( a, "ack" ))
+		m->Acknowledge();
+	else if( !strcmp( a, "reload" ))
+		m->ReloadFile();
+	else if( !strcmp( a, "state" ))
+		;
+	else if( !strcmp( a, "profile-new" ))
+		ok = m->OnProfileNew( arg );
+	else if( !strcmp( a, "profile-rename" ))
+		ok = m->OnProfileRename( arg );
+	else if( !strcmp( a, "profile-delete" ))
+		ok = m->OnProfileDelete();
+	else if( !strcmp( a, "profile-select" ))
+		ok = m->OnProfileSelect( atoi( arg ) - 1 );
+	else if( !strcmp( a, "edit-new" ))
+		m->BeginEdit( CTFLoadoutMenu::Edit::New );
+	else if( !strcmp( a, "edit-rename" ))
+		m->BeginEdit( CTFLoadoutMenu::Edit::Rename );
+	else if( !strcmp( a, "tab" ))
+		ok = m->OnTab( atoi( arg ) - 1 );
+	else if( !strcmp( a, "place" ))
+		ok = m->OnCard( arg );
+	else if( !strcmp( a, "filter" ))
+	{
+		int f = -1;
+		for( int i = 0; i < kFilterCount; i++ )
+			if( !stricmp( arg, FilterLabel( (Filter)i )))
+				f = i;
+		ok = f >= 0 && m->OnFilter( (Filter)f );
+	}
+	else if( !strcmp( a, "remove" ))
+	{
+		int sl = -1;
+		for( int i = 0; i < kSlotCount; i++ )
+			if( !strcmp( arg, SlotName( (Slot)i )))
+				sl = i;
+		ok = sl >= 0 && m->OnRemove( (Slot)sl );
+	}
+	else
+	{
+		Con_Printf( "TFMENU %s refused unknown-action\n", a );
+		return;
+	}
+	Con_Printf( "TFMENU %s %s %s\n", a, ok ? "ok" : "refused", m->Status());
+	Con_Printf( "%s\n", m->StateLine().c_str());
+}
+ADD_COMMAND( tf_dev_loadoutmenu, TFDevLoadoutMenu_f );
+#endif

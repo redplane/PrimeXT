@@ -1,0 +1,98 @@
+/*
+tf_loadout_menu.h - Tactical Force P15aq.2: the loadout screen of the game's menu (menu_amd64.dll, command menu_tfloadout)
+Profiles and the 3 loadouts of the selected profile on the left, the catalogue of weapons on the right. Every action is a call into
+tf_loadout_profile (shared with the client and the server), then a save, then a refresh. In game (a connection is active) the screen is
+read-only: no Remove, no catalogue, no profile changes, only the tabs 1-3 (human decision 2026-12-09; P15aq.3 adds "Use now").
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "Framework.h"
+#include "Action.h"
+#include "YesNoMessageBox.h"
+#include "Field.h"
+#include "tf_loadout_profile.h"
+#include "tf_menu_style.h"
+#include <string>
+
+class CTFLoadoutMenu : public CMenuFramework
+{
+public:
+	enum class Mode { PreJoin, InGame };
+	enum class Edit { None, New, Rename };
+
+	CTFLoadoutMenu();
+	void Show() override;
+	bool KeyDown( int key ) override;
+
+	// handlers: the widgets and tf_dev_loadoutmenu call exactly these. true = done, false = refused (the status line says why)
+	bool OnCard( const char *classname );
+	bool OnRemove( tf_loadout_choice::Slot slot );
+	bool OnTab( int loadout );				// 0-2
+	bool OnFilter( tf_loadout_choice::Filter f );
+	bool OnProfileSelect( int index );
+	bool OnProfileNew( const char *name );
+	bool OnProfileRename( const char *name );
+	bool OnProfileDelete( void );				// after the confirm box
+	void ReloadFile( void );
+	void Close( void );
+	void Acknowledge( void );				// the OK of the "could not be read" box (the test build can press it without a mouse)
+
+	const tf_loadout_profile::Store &Store( void ) const { return m_store; }
+	Mode GetMode( void ) const { return m_mode; }
+	const char *Status( void ) const { return m_status; }
+	std::string StateLine( void ) const;			// one line describing what the screen shows (evidence)
+
+	// widget callbacks
+	void OnCardIndex( int index );
+	void OnNameOk( void );
+	void OnNameCancel( void );
+	void OnDeleteAsk( void );
+	void OnDeleteYes( void );
+	void BeginEdit( Edit e );
+
+private:
+	void _Init() override;
+	void _VidInit() override;
+	void Save( void );
+	void Refresh( void );
+	void PushWire( void );
+	void SetStatus( const char *text, bool warn = false );
+	CMenuAction &Mk( CMenuAction &a, const char *text, int x, int y, int w, int h, unsigned int color = 0, unsigned int focus = 0, bool inactive = false );
+	const tf_loadout_profile::Profile *Selected( void ) const;
+
+	tf_loadout_profile::Store m_store;
+	std::string m_dir;
+	bool m_haveDir = false;
+	bool m_unreadable = false;
+	bool m_unreadableShown = false;
+	std::string m_unreadableWhy;
+	Mode m_mode = Mode::PreJoin;
+	Edit m_edit = Edit::None;
+	tf_loadout_choice::Filter m_filter = tf_loadout_choice::Filter::All;
+	char m_status[200] = "";
+	bool m_statusWarn = false;
+
+	// items (drawn in this order)
+	CMenuAction m_title, m_profLabel, m_profPrev, m_profNext, m_btnNew, m_btnRename, m_btnDelete, m_btnBack;
+	CMenuAction m_editLabel, m_editOk, m_editCancel, m_editMsg;
+	CMenuField m_editField;
+	CMenuAction m_leftPanel, m_rightPanel, m_leftHint;
+	CMenuAction m_tab[tf_loadout_profile::kLoadouts];
+	CMenuAction m_noProfile, m_btnCreate;
+	CMenuAction m_rowBg[tf_loadout_choice::kSlotCount], m_rowKind[tf_loadout_choice::kSlotCount], m_rowName[tf_loadout_choice::kSlotCount], m_rowRemove[tf_loadout_choice::kSlotCount];
+	CMenuAction m_filterBtn[tf_loadout_choice::kFilterCount];
+	CMenuAction m_card[tf_menu_style::kMaxCards], m_cardKind[tf_menu_style::kMaxCards], m_cardMark[tf_menu_style::kMaxCards];
+	CMenuAction m_emptyNote, m_readOnlyNote, m_statusLine;
+	CMenuYesNoMessageBox m_confirm, m_alert;
+
+	// text buffers (the items keep pointers)
+	char m_profText[96] = "", m_rowText[tf_loadout_choice::kSlotCount][80] = {}, m_cardText[tf_menu_style::kMaxCards][40] = {}, m_markText[tf_menu_style::kMaxCards][40] = {},
+		m_kindText[tf_menu_style::kMaxCards][24] = {}, m_confirmText[96] = "", m_alertText[260] = "", m_statusText[200] = "", m_editMsgText[64] = "", m_noProfileText[96] = "";
+	const char *m_cardClass[tf_menu_style::kMaxCards] = {};
+	int m_cardCount = 0;
+	int m_shift = 0;
+};

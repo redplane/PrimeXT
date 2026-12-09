@@ -237,4 +237,57 @@ int BuildWire( const Loadout &loadout, char *out, int size )
 	return n;
 }
 
+bool MatchesFilter( const Choice &c, Filter f )
+{
+	switch( f )
+	{
+	case Filter::Primary:   return c.slot == Slot::Primary;
+	case Filter::Secondary: return c.slot == Slot::Secondary;
+	case Filter::Melee:     return c.slot == Slot::Melee;
+	case Filter::Grenade:   return c.slot == Slot::Explosive || c.slot == Slot::Flash;
+	default:                return true;
+	}
+}
+
+const char *FilterLabel( Filter f )
+{
+	switch( f )
+	{
+	case Filter::All:       return "All";
+	case Filter::Primary:   return "Primary";
+	case Filter::Secondary: return "Secondary";
+	case Filter::Melee:     return "Melee";
+	case Filter::Grenade:   return "Grenade";
+	}
+	return "";
+}
+
+int FitText( const char *text, int maxChars, char *out, int size )
+{
+	if( !out || size <= 0 )
+		return 0;
+	out[0] = 0;
+	if( !text )
+		return 0;
+	if( size - 1 < maxChars )
+		maxChars = size - 1;
+	if( maxChars < 0 )
+		maxChars = 0;
+	const int len = (int)strlen( text );
+	if( len <= maxChars )
+	{
+		memcpy( out, text, len + 1 );
+		return len;
+	}
+	if( maxChars < 4 )	// no room for the dots: a plain cut
+	{
+		memcpy( out, text, maxChars );
+		out[maxChars] = 0;
+		return maxChars;
+	}
+	memcpy( out, text, maxChars - 3 );
+	memcpy( out + maxChars - 3, "...", 4 );
+	return maxChars;
+}
+
 }
