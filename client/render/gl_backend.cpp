@@ -294,7 +294,8 @@ bool GL_BackendStartFrame( ref_viewpass_t *rvp, RefParams params )
 	}
 
 	// keep world in actual state
-	GET_ENTITY( 0 )->curstate.messagenum = r_currentMessageNum;
+	if( cl_entity_t *world = GET_ENTITY( 0 )) // P15at: guard, no entities while a multiplayer map change reconnects
+		world->curstate.messagenum = r_currentMessageNum;
 
 	if (levelTime != -1.0f && r_sun_allowed->value == 1.0f)
 	{

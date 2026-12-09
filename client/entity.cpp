@@ -31,6 +31,7 @@
 #include "hud_sniper_scope.h"
 #include "weapons/tf_weapon_registry.h"
 #include "tf_npc_ground_draw.h"
+#include "render/tf_load_entity.h"
 
 void Game_AddObjects( void );
 
@@ -553,6 +554,7 @@ void TF_MuzzleFlash_Init( void )
 #ifdef TF_DEV_TESTS
 	gEngfuncs.pfnRegisterVariable( "tf_muzzle_debug", "0", FCVAR_CLIENTDLL );	// P14e: test build only; unregistered it reads 0
 	gEngfuncs.pfnRegisterVariable( "tf_dev_muzzle_shot", "0", FCVAR_CLIENTDLL );	// dev: 1 = a screenshot at every first-person flash
+	tf_load_entity::RegisterDevCvar();	// P15at: tf_dev_load_fallback
 	gEngfuncs.pfnRegisterVariable( "tf_dev_muzzle_life", "0", FCVAR_CLIENTDLL );	// dev: flash life in seconds for screenshots (0 = one frame)
 #endif	// 1 = one TFMUZZLE line per drawn flash
 }

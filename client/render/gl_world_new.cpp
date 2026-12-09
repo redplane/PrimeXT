@@ -28,6 +28,7 @@ GNU General Public License for more details.
 #include "gl_minimap.h"
 #include "vertex_fmt.h"
 #include "brush_material.h"
+#include "tf_load_entity.h"
 
 static gl_world_t	worlddata;
 gl_world_t *world = &worlddata;
@@ -794,7 +795,7 @@ static word Mod_ShaderSceneForward( msurface_t *s )
 	char glname[64];
 	char options[MAX_OPTIONS_LENGTH];
 	mextrasurf_t *es = s->info;
-	cl_entity_t *e = es->parent ? es->parent : GET_ENTITY( 0 );
+	cl_entity_t *e = es->parent ? es->parent : tf_load_entity::ForLoad( tf_load_entity::Site::World, worldmodel ? worldmodel->name : "" ); // P15at
 
 	// don't cache shader for skyfaces!
 	if( FBitSet( s->flags, SURF_DRAWSKY ))
