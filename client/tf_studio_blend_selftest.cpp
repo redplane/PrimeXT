@@ -10,6 +10,7 @@ and, when installed, the texture flags of models/npc/blackops/blackops.mdl.
 #include "utils.h"
 #include "studio.h"
 #include "tf_studio_blend.h"
+#include "render/tf_load_entity.h"
 #include <string.h>
 
 using tf_studio_blend::DrawClass;
@@ -91,11 +92,41 @@ static void TestStudioBlendBlackops( void )
 	gEngfuncs.COM_FreeFile( file );
 }
 
+// P15at: client entity 0 for load-time render code
+static void TestLoadEntityFallback( void )
+{
+	using namespace tf_load_entity;
+	cl_entity_t local;
+	memset( &local, 0, sizeof( local ));
+	Check( WorldOrFallback( &local ) == &local, "P15at WorldOrFallback returns a non-null entity as is" );
+	cl_entity_t *f = WorldOrFallback( nullptr );
+	Check( f != nullptr && IsFallback( f ), "P15at WorldOrFallback( nullptr ) returns the fallback" );
+	Check( f->index == 0 && f->model == nullptr, "P15at fallback has index 0 and no model" );
+	Check( f->curstate.rendermode == kRenderNormal && f->curstate.effects == 0 && f->curstate.iuser1 == 0, "P15at fallback is a normal entity (no fullbright, not static)" );
+	f->curstate.rendermode = kRenderTransAdd;
+	f->curstate.effects = EF_FULLBRIGHT;
+	f = Fallback();
+	Check( f->curstate.rendermode == kRenderNormal && f->curstate.effects == 0, "P15at Fallback re-zeroes the entity on every call" );
+	Check( !IsFallback( &local ) && !IsFallback( nullptr ), "P15at IsFallback false for a local entity and nullptr" );
+	Check( !strcmp( SiteName( Site::Studio ), "studio" ) && !strcmp( SiteName( Site::World ), "world" ) && !strcmp( SiteName( (Site)99 ), "" ), "P15at SiteName" );
+
+	const float saved = gEngfuncs.pfnGetCvarFloat( "tf_dev_load_fallback" );
+	gEngfuncs.Cvar_SetValue( "tf_dev_load_fallback", 1.0f );
+	Check( IsFallback( ForLoad( Site::Studio, "selftest.mdl" )), "P15at tf_dev_load_fallback 1 forces the fallback" );
+	gEngfuncs.Cvar_SetValue( "tf_dev_load_fallback", 0.0f );
+	cl_entity_t *w = GET_ENTITY( 0 );
+	if( w ) Check( ForLoad( Site::Studio, "selftest.mdl" ) == w, "P15at tf_dev_load_fallback 0 with a map returns client entity 0" );
+	else { Check( IsFallback( ForLoad( Site::Studio, "selftest.mdl" )), "P15at no client entities -> the fallback" ); }
+	if( !w ) { g_skipped++; gEngfuncs.Con_Printf( "SKIP P15at live half of ForLoad: no map running\n" ); }
+	gEngfuncs.Cvar_SetValue( "tf_dev_load_fallback", saved );
+}
+
 static void StudioBlendSelfTest_f( void )
 {
 	g_passed = g_failed = g_skipped = 0;
 	TestStudioBlendClassify();
 	TestStudioBlendBlackops();
+	TestLoadEntityFallback();
 	gEngfuncs.Con_Printf( "tf_studio_blend_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }
 

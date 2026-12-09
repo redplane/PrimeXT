@@ -228,7 +228,8 @@ void R_ClearScene( void )
 	tr.local_client_added = false;
 	tr.num_draw_entities = 0;
 	tr.cached_state.RemoveAll(); // invalidate cache
-	GET_ENTITY( 0 )->hCachedMatrix = GL_CacheState( g_vecZero, g_vecZero );
+	if( cl_entity_t *world = GET_ENTITY( 0 )) // P15at: none while a multiplayer map change reconnects
+		world->hCachedMatrix = GL_CacheState( g_vecZero, g_vecZero );
 
 	tr.num_2D_shadows_used = tr.num_CM_shadows_used = 0;
 	tr.sun_light_enabled = false;

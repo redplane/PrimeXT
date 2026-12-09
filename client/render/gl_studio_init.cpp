@@ -30,6 +30,7 @@ GNU General Public License for more details.
 #include "gl_shader.h"
 #include "visualizer/debug_visualizer.h"
 #include "gl_world.h"
+#include "tf_load_entity.h"
 #include <cmath>
 #include <vector>
 #include <algorithm>
@@ -2129,7 +2130,8 @@ void CStudioModelRenderer :: FreeStudioCacheFL( void )
 void CStudioModelRenderer :: ProcessUserData( model_t *mod, qboolean create, const byte *buffer )
 {
 	// to get something valid here
-	RI->currententity = GET_ENTITY( 0 );
+	// P15at: entity 0 is NULL during a multiplayer map change (the engine frees the client entities before the new serverdata)
+	RI->currententity = tf_load_entity::ForLoad( tf_load_entity::Site::Studio, mod->name );
 	RI->currentmodel = mod;
 
 	if( !( m_pStudioHeader = (studiohdr_t *)IEngineStudio.Mod_Extradata( RI->currentmodel )))

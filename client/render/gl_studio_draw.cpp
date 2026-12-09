@@ -43,6 +43,7 @@ GNU General Public License for more details.
 #include "tf_model_guard.h"
 #include "tf_studio_blend.h"
 #include "tf_view_tilt.h"
+#include "tf_load_entity.h"
 #include <vector>
 
 #define LIGHT_INTERP_UPDATE	0.1f
@@ -3318,7 +3319,10 @@ word CStudioModelRenderer :: ShaderSceneForward( mstudiomaterial_t *mat, int lig
 	bool using_cubemaps = false;
 	bool has_normalmap = false;
 
-	if( mat->forwardScene.IsValid() && mat->lastRenderMode == RI->currententity->curstate.rendermode )
+	// P15at: no current entity while models load during a multiplayer map change: read a normal entity
+	const cl_entity_t *e = RI->currententity ? RI->currententity : tf_load_entity::Fallback();
+
+	if( mat->forwardScene.IsValid() && mat->lastRenderMode == e->curstate.rendermode )
 		return mat->forwardScene.GetHandle(); // valid
 
 	bool flagAdditive = FBitSet(mat->flags, STUDIO_NF_ADDITIVE);
@@ -3342,15 +3346,15 @@ word CStudioModelRenderer :: ShaderSceneForward( mstudiomaterial_t *mat, int lig
 	if( FBitSet( mat->flags, STUDIO_NF_CHROME ))
 		GL_AddShaderDirective( options, "HAS_CHROME" );
 
-	if( RI->currententity->curstate.rendermode == kRenderTransAdd || RI->currententity->curstate.rendermode == kRenderGlow )
+	if( e->curstate.rendermode == kRenderTransAdd || e->curstate.rendermode == kRenderGlow )
 	{
 		// additive and glow is always fullbright
 		GL_AddShaderDirective( options, "LIGHTING_FULLBRIGHT" );
 
-		//if( RI->currententity->curstate.rendermode == kRenderTransAdd )
+		//if( e->curstate.rendermode == kRenderTransAdd )
 		//	shader_use_screencopy = true;
 	}
-	else if( FBitSet( mat->flags, STUDIO_NF_FULLBRIGHT ) || R_FullBright() || FBitSet( RI->currententity->curstate.effects, EF_FULLBRIGHT ))
+	else if( FBitSet( mat->flags, STUDIO_NF_FULLBRIGHT ) || R_FullBright() || FBitSet( e->curstate.effects, EF_FULLBRIGHT ))
 	{
 		GL_AddShaderDirective( options, "LIGHTING_FULLBRIGHT" );
 	}
@@ -3442,7 +3446,7 @@ word CStudioModelRenderer :: ShaderSceneForward( mstudiomaterial_t *mat, int lig
 		GL_AddShaderDirective( options, "APPLY_FOG_EXP" );
 
 	// mixed mode: solid & transparent controlled by alpha-channel
-	if (texTransparent && RI->currententity->curstate.rendermode != kRenderGlow)
+	if (texTransparent && e->curstate.rendermode != kRenderGlow)
 	{
 		if (usingAdditiveBlend) {
 			GL_AddShaderDirective(options, "ADDITIVE_BLENDING");
@@ -3460,7 +3464,7 @@ word CStudioModelRenderer :: ShaderSceneForward( mstudiomaterial_t *mat, int lig
 		}
 	}
 
-	//if( RI->currententity->curstate.rendermode == kRenderTransColor || RI->currententity->curstate.rendermode == kRenderTransTexture )
+	//if( e->curstate.rendermode == kRenderTransColor || e->curstate.rendermode == kRenderTransTexture )
 	//	shader_use_screencopy = true;
 
 	if (has_normalmap && texTransparent && (usingAberrations || usingRefractions)) {
@@ -3487,7 +3491,7 @@ word CStudioModelRenderer :: ShaderSceneForward( mstudiomaterial_t *mat, int lig
 		GL_AddShaderFeature( shaderNum, SHADER_USE_CUBEMAPS );
 
 	// done
-	mat->lastRenderMode = RI->currententity->curstate.rendermode;
+	mat->lastRenderMode = e->curstate.rendermode;
 	ClearBits( mat->flags, STUDIO_NF_NODRAW );
 	mat->forwardScene.SetShader( shaderNum );
 
