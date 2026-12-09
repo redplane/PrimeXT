@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "hud.h"
 #include "utils.h"
+#include "parsemsg.h"
 #include "tf_loadout_client.h"
 #include "tf_loadout_profile.h"
 #include <string>
@@ -32,6 +33,59 @@ void SendSelected( void )
 {
 	SendWire( tf_loadout_profile::WireForSelected( g_store ).c_str());
 }
+
+// P15aq.3: the verdict of the server for the B change, as the cvar tf_loadout_state = "<verdict> <event> <sequence> <tag>" (the menu reads it).
+// The sequence grows on every message, so the screen sees a new reply even when the text is the same.
+int g_stateSeq = 0;
+
+void SetState( int verdict, int event, int tag )
+{
+	char text[48];
+	snprintf( text, sizeof( text ), "%d %d %d %d", verdict, event, ++g_stateSeq, tag );
+	gEngfuncs.Cvar_Set( "tf_loadout_state", text );
+}
+
+int TF_MsgLoadout( const char *pszName, int iSize, void *pbuf )
+{
+	BEGIN_READ( pszName, pbuf, iSize );
+	const int verdict = READ_BYTE();
+	const int event = READ_BYTE();
+	const int tag = READ_SHORT() & 0xFFFF;
+	END_READ();
+	SetState( verdict, event, tag );
+	gEngfuncs.Con_DPrintf( "TFLOADOUT client state verdict=%s event=%d tag=%d\n", tf_loadout_choice::VerdictName( (tf_loadout_choice::Verdict)verdict ), event, tag );
+	return 1;
+}
+
+// the key B (tf_loadout_menu): ask the server for the verdict, then open the screen in game (menu_tfloadout_ingame, menu_amd64.dll)
+void Menu_f( void )
+{
+	gEngfuncs.Con_DPrintf( "TFLOADOUT client key maxclients=%d\n", gEngfuncs.GetMaxClients());
+	if( gEngfuncs.GetMaxClients() < 1 )
+		return;
+	gEngfuncs.pfnServerCmd( "tf_loadout_status" );
+	gEngfuncs.pfnClientCmd( "menu_tfloadout_ingame\n" );
+}
+
+void Status_f( void )
+{
+	gEngfuncs.pfnServerCmd( "tf_loadout_status" );
+}
+
+// "Use now": the loadout the screen chose (_tfl holds its wire) is sent to the server, which judges and answers with TFLoadout.
+// The wire is quoted: the engine splits an unquoted argument at every comma.
+void Apply_f( void )
+{
+	char cmd[160];
+	snprintf( cmd, sizeof( cmd ), "tf_loadout_apply \"%s\"", gEngfuncs.pfnGetCvarString( tf_loadout_choice::kUserInfoKey ));
+	gEngfuncs.pfnServerCmd( cmd );
+	gEngfuncs.Con_DPrintf( "TFLOADOUT client apply wire=%s\n", gEngfuncs.pfnGetCvarString( tf_loadout_choice::kUserInfoKey ));
+}
+}
+
+void TF_Loadout_VidInit( void )
+{
+	SetState( -1, 0, 0 );
 }
 
 void TF_Loadout_Reload( void )
@@ -153,6 +207,11 @@ void Wire_f( void )
 void TF_Loadout_Init( void )
 {
 	gEngfuncs.pfnRegisterVariable( tf_loadout_choice::kUserInfoKey, "", FCVAR_USERINFO );
+	gEngfuncs.pfnRegisterVariable( "tf_loadout_state", "-1 0 0 0", 0 );	// P15aq.3: not archived
+	gEngfuncs.pfnHookUserMsg( "TFLoadout", TF_MsgLoadout );
+	gEngfuncs.pfnAddCommand( "tf_loadout_menu", Menu_f );
+	gEngfuncs.pfnAddCommand( "tf_loadout_status", Status_f );
+	gEngfuncs.pfnAddCommand( "tf_loadout_apply", Apply_f );
 #ifdef TF_DEV_TESTS
 	gEngfuncs.pfnAddCommand( "tf_dev_loadout_show", Show_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_loadout_profile", Profile_f );

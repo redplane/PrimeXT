@@ -25,6 +25,7 @@ inline unsigned int Amber( void )	{ return PackRGBA( 240, 180, 24, 255 ); }
 inline unsigned int Text( void )	{ return PackRGBA( 232, 232, 220, 255 ); }
 inline unsigned int Dim( void )		{ return PackRGBA( 150, 150, 140, 255 ); }
 inline unsigned int Warn( void )	{ return PackRGBA( 255, 120, 90, 255 ); }
+inline unsigned int Good( void )	{ return PackRGBA( 120, 220, 110, 255 ); }	// P15aq.3: "Change allowed"
 inline unsigned int RowTitle( void )	{ return PackRGBA( 242, 234, 216, 255 ); }	// slot titles of the left panel: a pale warm white (was amber)
 
 // text height of the left panel rows (the small font is 20): about 15 % smaller than the cards and the buttons. Only the slot titles and the weapon names use it.
@@ -41,4 +42,6 @@ constexpr int kFilterY = 110, kFilterW = 108, kFilterH = 30, kFilterGap = 6, kFi
 constexpr int kCardCols = 3, kCardW = 184, kCardH = 68, kCardGapX = 8, kCardStepY = 76, kCardX = 428, kCardY0 = 152;
 constexpr int kMaxCards = 24;
 constexpr int kStatusY = 700, kStatusH = 28;
+// P15aq.3 (in game only, under the rows of the left panel): the loadout in use, the verdict of the server, Use now, a hint
+constexpr int kInUseY = 494, kInUseH = 26, kStateY = 524, kStateH = 34, kUseY = 568, kUseW = 170, kUseH = 40, kHintY = 618, kHintH = 62;
 }

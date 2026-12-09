@@ -36,6 +36,23 @@ void TF_MigrateBinds( void )
 	// P15t: the drop key needs a release to tell a tap from a hold, so a key bound to the plain drop command moves once to +tfdrop (the server
 	// still has the drop command, the tap variant). tf_binds_version is archived: a later re-bind of drop by the player is kept.
 	const float oldVersion = tf_binds_version->value;
+
+	// P15aq.3: B opens the loadout screen (tf_loadout_menu). A new install gets it here (and from kb_def.lst on "Use defaults"); a player who already has a key
+	// on that command keeps his key. Done once (tf_binds_version 3), so a later re-bind or unbind is kept.
+	if( oldVersion < 3.0f )
+	{
+		const char *loadoutKey = gEngfuncs.Key_LookupBinding( "tf_loadout_menu" );
+		if( !loadoutKey || !*loadoutKey )
+		{
+			gEngfuncs.pfnClientCmd( "bind b tf_loadout_menu\n" );
+			gEngfuncs.Con_DPrintf( "TFBINDS key b bound to tf_loadout_menu\n" );
+		}
+		if( oldVersion >= 2.0f )
+		{
+			gEngfuncs.pfnClientCmd( "tf_binds_version 3\n" );	// nothing else to migrate for a version-2 config
+			return;
+		}
+	}
 	if( oldVersion < 2.0f )
 	{
 		const char *dropKey = gEngfuncs.Key_LookupBinding( "drop" );
@@ -46,7 +63,7 @@ void TF_MigrateBinds( void )
 			gEngfuncs.pfnClientCmd( cmd );
 			gEngfuncs.Con_DPrintf( "TFBINDS key %s moved from drop to +tfdrop\n", dropKey );
 		}
-		gEngfuncs.pfnClientCmd( "tf_binds_version 2\n" );
+		gEngfuncs.pfnClientCmd( "tf_binds_version 3\n" );
 		if( oldVersion >= 1.0f )
 			return;
 	}
@@ -58,7 +75,7 @@ void TF_MigrateBinds( void )
 	gEngfuncs.pfnClientCmd( "bind t switch_fire_mode\n" );
 	if( sprayOnT )
 		gEngfuncs.pfnClientCmd( "bind j \"impulse 201\"\n" );
-	gEngfuncs.pfnClientCmd( "tf_binds_version 2\n" );
+	gEngfuncs.pfnClientCmd( "tf_binds_version 3\n" );
 	gEngfuncs.Con_DPrintf( "TFBINDS migrated t=switch_fire_mode spray=%s\n", sprayOnT ? "j" : "unchanged" );
 }
 
@@ -184,6 +201,7 @@ const client_sprite_t *CHud :: FindListSprite( const char *name, int res ) const
 
 void CHud :: VidInit( void )
 {
+	TF_Loadout_VidInit();	// P15aq.3
 	TF_FlashEffect_Reset();	// P15ag
 	m_tfBombState = 0;	// P15e
 	m_tfBombElapsed = 0.0f;

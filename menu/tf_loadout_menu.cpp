@@ -55,6 +55,7 @@ void CbNew( CMenuBaseItem *s, void * ) { Me( s )->BeginEdit( CTFLoadoutMenu::Edi
 void CbRename( CMenuBaseItem *s, void * ) { Me( s )->BeginEdit( CTFLoadoutMenu::Edit::Rename ); }
 void CbDelete( CMenuBaseItem *s, void * ) { Me( s )->OnDeleteAsk(); }
 void CbBack( CMenuBaseItem *s, void * ) { Me( s )->Close(); }
+void CbUse( CMenuBaseItem *s, void * ) { Me( s )->OnUseNow(); }
 void CbNameOk( CMenuBaseItem *s, void * ) { Me( s )->OnNameOk(); }
 void CbNameCancel( CMenuBaseItem *s, void * ) { Me( s )->OnNameCancel(); }
 }
@@ -183,6 +184,18 @@ void CTFLoadoutMenu::_Init()
 	Mk( m_statusLine, m_statusText, 24, st::kStatusY, 976, st::kStatusH, Graphite(), Graphite(), true );
 	m_statusLine.eTextAlignment = QM_LEFT;
 
+	Mk( m_inUseLine, m_inUseText, kLeftX + 12, kInUseY, kLeftW - 24, kInUseH, 0, 0, true );
+	m_inUseLine.eTextAlignment = QM_LEFT;
+	m_inUseLine.colorBase = Amber();
+	Mk( m_stateLine, m_stateText, kLeftX + 12, kStateY, kLeftW - 24, kStateH, Graphite(), Graphite(), true );
+	m_stateLine.eTextAlignment = QM_LEFT;
+	Mk( m_btnUse, "Use now", kLeftX + 12, kUseY, kUseW, kUseH, Button(), ButtonFocus() );
+	m_btnUse.onReleased = CbUse;
+	Mk( m_useHint, m_hintText, kLeftX + 12, kHintY, kLeftW - 24, kHintH, 0, 0, true );
+	m_useHint.eTextAlignment = QM_TOPLEFT;
+	m_useHint.colorBase = Dim();
+	m_useHint.charSize = kRowCharHeight;
+
 	m_confirm.Link( this );
 	m_alert.Link( this );
 	m_confirm.onPositive = VoidCb( &CTFLoadoutMenu::OnDeleteYes );
@@ -197,6 +210,7 @@ void CTFLoadoutMenu::_Init()
 	AddItem( m_emptyNote ); AddItem( m_readOnlyNote );
 	AddItem( m_editLabel ); AddItem( m_editField ); AddItem( m_editOk ); AddItem( m_editCancel ); AddItem( m_editMsg );
 	AddItem( m_statusLine );
+	AddItem( m_inUseLine ); AddItem( m_stateLine ); AddItem( m_btnUse ); AddItem( m_useHint );
 }
 
 void CTFLoadoutMenu::_VidInit()
@@ -221,6 +235,9 @@ void CTFLoadoutMenu::_VidInit()
 		m_rowKind[s].font = m_rowFont;
 		m_rowName[s].font = m_rowFont;
 	}
+	m_useHint.font = m_rowFont;
+	m_stateLine.font = m_rowFont;
+	m_stateLine.charSize = st::kRowCharHeight;
 	Refresh();
 }
 
@@ -310,8 +327,14 @@ void CTFLoadoutMenu::Save( void )
 
 void CTFLoadoutMenu::Show()
 {
+	SetStatus( "" );
 	ReloadFile();
 	m_mode = InGameNow() ? Mode::InGame : Mode::PreJoin;
+	m_state = ParseState( EngFuncs::GetCvarString( "tf_loadout_state" ));
+	if( m_mode == Mode::InGame )
+		EngFuncs::ClientCmd( false, "tf_loadout_status\n" );	// the server answers with its verdict now (the push only happens when it changes)
+	else
+		m_hadProfile = false;
 	m_edit = Edit::None;
 	m_filter = Filter::All;
 	CMenuFramework::Show();
@@ -339,6 +362,16 @@ void CTFLoadoutMenu::Close( void )
 
 bool CTFLoadoutMenu::KeyDown( int key )
 {
+	if( m_mode == Mode::InGame && m_edit == Edit::None )
+	{
+		// the key bound to tf_loadout_menu (B by default) closes the screen it opened
+		const char *bound = EngFuncs::KEY_GetBinding( key );
+		if( bound && !stricmp( bound, "tf_loadout_menu" ))
+		{
+			Close();
+			return true;
+		}
+	}
 	if( UI::Key::IsEscape( key ) && m_edit != Edit::None )
 	{
 		OnNameCancel();
@@ -350,6 +383,105 @@ bool CTFLoadoutMenu::KeyDown( int key )
 		return true;
 	}
 	return CMenuFramework::KeyDown( key );
+}
+
+void CTFLoadoutMenu::Draw()
+{
+	PollState();
+	CMenuFramework::Draw();
+}
+
+void CTFLoadoutMenu::PollState( void )
+{
+	if( m_mode != Mode::InGame )
+		return;
+	const UiState s = ParseState( EngFuncs::GetCvarString( "tf_loadout_state" ));
+	if( s.sequence == m_state.sequence && s.verdict == m_state.verdict && s.event == m_state.event && s.tag == m_state.tag )
+		return;
+	const bool news = s.sequence != m_state.sequence;
+	m_state = s;
+	RefreshState();
+	if( news && s.event == (int)Event::Applied )
+		SetStatus( "Loadout changed" );
+	else if( news && s.event == (int)Event::Refused )
+	{
+		char b[200];
+		snprintf( b, sizeof( b ), "%s. The chosen loadout will be used at your next spawn.", UiStatusLine( s ));
+		SetStatus( b, true );
+	}
+}
+
+bool CTFLoadoutMenu::UseNowEnabled( void ) const
+{
+	const Profile *p = Selected();
+	return m_mode == Mode::InGame && p && UiCanApply( m_state ) && p->selectedLoadout != m_inUse;
+}
+
+// the lines under the rows (in game only): the loadout in use, the server's verdict, Use now and a hint
+void CTFLoadoutMenu::RefreshState( void )
+{
+	const bool in = m_mode == Mode::InGame;
+	const Profile *p = Selected();
+	if( in && p )
+		m_hadProfile = true;
+
+	// which tab is in use: the server tells the tag of the wire it equipped; the tab whose wire has that tag is it
+	m_inUse = -1;
+	if( in && p && m_state.tag )
+	{
+		tf_loadout_profile::Store t = m_store;
+		for( int l = 0; l < kLoadouts && m_inUse < 0; l++ )
+		{
+			t.profiles[t.selectedProfile].selectedLoadout = l;
+			if( (int)WireTag( WireForSelected( t ).c_str()) == m_state.tag )
+				m_inUse = l;
+		}
+	}
+	if( m_inUse >= 0 )
+		snprintf( m_inUseText, sizeof( m_inUseText ), "In use now: Loadout %d", m_inUse + 1 );
+	else
+		snprintf( m_inUseText, sizeof( m_inUseText ), "In use now: not known" );
+	for( int i = 0; i < kLoadouts; i++ )
+	{
+		const bool on = p && p->selectedLoadout == i;
+		const bool used = in && i == m_inUse;
+		m_tab[i].SetBackground( on ? st::TabOn() : ( used ? st::CellInLoadout() : st::Button() ), on ? st::TabOn() : ( used ? st::CellInLoadout() : st::ButtonFocus() ));
+	}
+
+	const char *line = UiStatusLine( m_state );
+	unsigned int color = st::Warn();
+	m_hintText[0] = 0;
+	const bool chosenDiffers = p && p->selectedLoadout != m_inUse;
+	if( in && !p && m_hadProfile )
+	{
+		line = "Your profile was deleted. Your weapons are kept.";
+	}
+	else if( m_state.verdict < 0 )
+		color = st::Dim();
+	else if( m_state.event == (int)Event::Applied )
+	{
+		color = st::Good();
+		snprintf( m_hintText, sizeof( m_hintText ), "Your weapons were replaced by this loadout." );
+	}
+	else if( UiCanApply( m_state ))
+	{
+		color = st::Good();
+		if( chosenDiffers )
+			snprintf( m_hintText, sizeof( m_hintText ), "Use now gives you the chosen loadout at once.\nYour weapons are replaced, not dropped." );
+		else
+			snprintf( m_hintText, sizeof( m_hintText ), "This loadout is in use.\nChoose another one to change." );
+	}
+	else if( chosenDiffers )
+		snprintf( m_hintText, sizeof( m_hintText ), "The chosen loadout will be used\nat your next spawn." );
+	snprintf( m_stateText, sizeof( m_stateText ), "%s", line );
+	m_stateLine.colorBase = color;
+
+	const bool show = in && p;
+	m_inUseLine.SetVisibility( show );
+	m_stateLine.SetVisibility( in );
+	m_btnUse.SetVisibility( show );
+	m_btnUse.SetGrayed( !UseNowEnabled());
+	m_useHint.SetVisibility( show );
 }
 
 void CTFLoadoutMenu::Refresh( void )
@@ -415,6 +547,8 @@ void CTFLoadoutMenu::Refresh( void )
 		m_rowName[s].SetVisibility( p != nullptr );
 		m_rowRemove[s].SetVisibility( pre && filled );
 	}
+
+	RefreshState();
 
 	// right panel
 	m_readOnlyNote.SetVisibility( !pre );
@@ -519,6 +653,26 @@ bool CTFLoadoutMenu::OnTab( int loadout )
 	}
 	Save();
 	Refresh();
+	return true;
+}
+
+bool CTFLoadoutMenu::OnUseNow( void )
+{
+	if( m_mode != Mode::InGame )
+		return false;
+	if( !Selected())
+	{
+		SetStatus( "No profile: nothing to use", true );
+		return false;
+	}
+	if( !UseNowEnabled())
+	{
+		SetStatus( UiCanApply( m_state ) ? "This loadout is already in use" : "Not possible now: it will be used at your next spawn", true );
+		return false;
+	}
+	PushWire();	// the chosen tab's loadout
+	EngFuncs::ClientCmd( false, "tf_loadout_apply\n" );
+	SetStatus( "Asked the server..." );
 	return true;
 }
 
@@ -664,10 +818,21 @@ std::string CTFLoadoutMenu::StateLine( void ) const
 		if( m_markText[i][0] )
 			s += std::string( " " ) + m_cardClass[i] + "[" + m_markText[i] + "]";
 	s += std::string( " catalogueShown=" ) + ( m_card[0].IsVisible() ? "1" : "0" ) + " status=\"" + m_status + "\"";
+	if( m_mode == Mode::InGame )
+		s += " server=" + std::string( m_state.verdict < 0 ? "waiting" : VerdictName( (Verdict)m_state.verdict )) + " event=" + std::to_string( m_state.event ) + " inuse=" + std::to_string( m_inUse + 1 )
+			+ " useNow=" + ( UseNowEnabled() ? "1" : "0" ) + " line=\"" + m_stateText + "\" hint=\"" + m_hintText + "\"";
 	return s;
 }
 
 ADD_MENU( menu_tfloadout, CTFLoadoutMenu, UI_TFLoadout_Menu );
+
+// P15aq.3: the key B (client command tf_loadout_menu) opens the same screen, only while a game is running
+static void UI_TFLoadout_InGame( void )
+{
+	if( InGameNow())
+		menu_tfloadout->Show();
+}
+ADD_COMMAND( menu_tfloadout_ingame, UI_TFLoadout_InGame );
 
 #ifdef TF_DEV_TESTS
 // Test build only: tf_dev_loadoutmenu <action> [args] drives the screen without a mouse; each action calls the handler the widget calls.
@@ -707,6 +872,10 @@ static void TFDevLoadoutMenu_f( void )
 		m->BeginEdit( CTFLoadoutMenu::Edit::Rename );
 	else if( !strcmp( a, "tab" ))
 		ok = m->OnTab( atoi( arg ) - 1 );
+	else if( !strcmp( a, "use" ))
+		ok = m->OnUseNow();
+	else if( !strcmp( a, "key" ))
+		ok = m->KeyDown( arg[0] );	// a character key, e.g. b: closes the screen when it is bound to tf_loadout_menu
 	else if( !strcmp( a, "place" ))
 		ok = m->OnCard( arg );
 	else if( !strcmp( a, "filter" ))

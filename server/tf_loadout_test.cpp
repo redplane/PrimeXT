@@ -167,12 +167,81 @@ void ItemList( CBasePlayer *pl, char *out, int size )
 		}
 }
 
+
+// ---- P15aq.3 helpers ----
+
+// one frame in which `buttons` are newly pressed, run through the real CBasePlayer::ItemPostFrame (the weapon-used hook, then the weapon's own logic)
+void Press( CBasePlayer *pl, int buttons )
+{
+	pl->pev->button = buttons;
+	pl->m_afButtonPressed = buttons;
+	pl->ItemPostFrame();
+	pl->pev->button = 0;
+	pl->m_afButtonPressed = 0;
+}
+
+// a clean life: the wire is in the info buffer (as the menu's _tfl cvar would be), the player spawns, no button is down, the apply cooldown is over
+void Fresh( CBasePlayer *pl, const char *wire )
+{
+	pl->pev->button = 0;
+	pl->m_afButtonPressed = 0;
+	tf_loadout_server::TestForbidMode( false );
+	pl->RemoveAllItems( FALSE );	// a C4 left by an earlier stage would be kept by the spawn
+	SetWire( pl, wire );
+	Respawn( pl );
+	pl->m_flTfLastApply = -1000.0f;
+}
+
+CBaseWeaponContext *Ctx( CBasePlayer *pl )
+{
+	CBasePlayerWeapon *w = (CBasePlayerWeapon *)( pl->m_pActiveItem ? pl->m_pActiveItem->GetWeaponPtr() : nullptr );
+	return w ? w->m_pWeaponContext.get() : nullptr;
+}
+
+void PlaceAt( CBasePlayer *pl, const Vector &o )
+{
+	pl->pev->origin = o;
+	pl->SetAbsOrigin( o );
+}
+
+tf_loadout_server::ApplyResult Do( CBasePlayer *pl, const char *wire, tf_loadout_choice::Verdict *v )
+{
+	pl->m_flTfLastApply = -1000.0f;
+	return tf_loadout_server::Apply( pl, wire, v );
+}
+
+const char *kOther = "1,m4a1,,,,";
+
+// after a weapon action: the latch is set, B says "weapon used" and an apply is refused; the weapons in hand do not change, nothing is dropped, the choice waits for the next spawn
+void CheckLocked( Result &r, CBasePlayer *pl, const char *what )
+{
+	char before[256], after[256];
+	ItemList( pl, before, sizeof( before ));
+	const int boxes = CountEntities( "weaponbox" );
+	r.Check( pl->m_fTfWeaponUsed != FALSE, UTIL_VarArgs( "%s: the weapon-used latch is not set", what ));
+	r.Check( tf_loadout_server::CurrentVerdict( pl ) == tf_loadout_choice::Verdict::WeaponUsed, UTIL_VarArgs( "%s: the verdict is %s, not weapon-used", what, tf_loadout_choice::VerdictName( tf_loadout_server::CurrentVerdict( pl ))));
+	tf_loadout_choice::Verdict v = tf_loadout_choice::Verdict::Allowed;
+	const tf_loadout_server::ApplyResult ar = Do( pl, kOther, &v );
+	r.Check( ar == tf_loadout_server::ApplyResult::Refused && v == tf_loadout_choice::Verdict::WeaponUsed, UTIL_VarArgs( "%s: apply was not refused with weapon-used", what ));
+	ItemList( pl, after, sizeof( after ));
+	r.Check( !strcmp( before, after ) && CountEntities( "weaponbox" ) == boxes, UTIL_VarArgs( "%s: the weapons changed (%s -> %s)", what, before, after ));
+	const Parsed &pp = tf_loadout_server::TestParsed( pl );
+	r.Check( pp.loadout.slot[0] && !strcmp( pp.loadout.slot[0]->classname, "weapon_m4a1" ), UTIL_VarArgs( "%s: the choice was not kept for the next spawn", what ));
+}
+
+// after something that is no weapon action: nothing is locked and an immediate change would be accepted
+void CheckOpen( Result &r, CBasePlayer *pl, const char *what )
+{
+	r.Check( !pl->m_fTfWeaponUsed, UTIL_VarArgs( "%s: the weapon-used latch was set", what ));
+	r.Check( tf_loadout_server::CurrentVerdict( pl ) == tf_loadout_choice::Verdict::Allowed, UTIL_VarArgs( "%s: the verdict is %s, not allowed", what, tf_loadout_choice::VerdictName( tf_loadout_server::CurrentVerdict( pl ))));
+}
+
 void Cmd_f( void )
 {
 	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_loadout <client#> <full|partial|empty|strip|shared|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report>\n" );
+		ALERT( at_console, "usage: tf_test_loadout <client#> <full|partial|empty|strip|shared|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn>\n" );
 		return;
 	}
 	CBasePlayer *pl = Client( 1 );
@@ -513,6 +582,330 @@ void Cmd_f( void )
 			ALERT( at_console, "TFLOADOUTTEST %s round-bot-report: bot=%d items=%s (before %s) equip-lines=%d (before %d) humans=%d\n", rules, bot->entindex(), list, g_botItems, TestEquipLines(), g_equipBefore, HumanCount());
 			r.Check( TestEquipLines() - g_equipBefore <= HumanCount(), "more TFLOADOUT equip lines than humans: a bot was equipped by the loadout" );
 		}
+	}
+
+	// ---- P15aq.3: the B change (the server's rule, SP and MP) ----
+	else if( !strcmp( stage, "change" ))
+	{
+		Fresh( pl, "1,ak47,,,," );
+		pl->GiveNamedItem( "weapon_coltpython" );
+		pl->GiveNamedItem( "weapon_hkusp" );
+		pl->GiveNamedItem( "weapon_m61" );
+		const int boxes = CountEntities( "weaponbox" );
+		const int lines = TestEquipLines();
+		r.Check( ItemCount( pl ) >= 3, "setup: no picked-up weapons carried" );
+		CheckOpen( r, pl, "after the spawn" );
+		tf_loadout_choice::Verdict v = tf_loadout_choice::Verdict::TooFar;
+		r.Check( Do( pl, "1,awp,glock17,,m61,flashbang", &v ) == ApplyResult::Applied && v == tf_loadout_choice::Verdict::Allowed, "apply was not accepted right after the spawn" );
+		r.Check( ItemCount( pl ) == 4 && Has( pl, "weapon_awp" ) && Has( pl, "weapon_glock17" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ), UTIL_VarArgs( "carries %d items, not the 4 of loadout 2", ItemCount( pl )));
+		r.Check( !Has( pl, "weapon_ak47" ) && !Has( pl, "weapon_coltpython" ) && !Has( pl, "weapon_hkusp" ), "an old or picked-up weapon survived" );
+		r.Check( ActiveIs( pl, "weapon_awp" ), "the primary is not in hand" );
+		r.Check( CountEntities( "weaponbox" ) == boxes, UTIL_VarArgs( "weapon boxes %d -> %d: the change dropped something", boxes, CountEntities( "weaponbox" )));
+		r.Check( TestEquipLines() == lines + 1, "not exactly one TFLOADOUT equip" );
+		r.Check( Reserve( pl, "weapon_awp" ) == MaxCarry( "weapon_awp" ) && Reserve( pl, "weapon_glock17" ) == MaxCarry( "weapon_glock17" ) && Reserve( pl, "weapon_m61" ) == 2, "not a full carry" );
+		CheckOpen( r, pl, "after the change" );
+		r.Check( pl->m_fTfHasSpawnPoint, "the change cleared the spawn point" );
+	}
+	else if( !strcmp( stage, "spawn" ))
+	{
+		// a plain respawn with what the client sent (the evidence runs use it between two scenarios)
+		pl->pev->button = 0;
+		pl->m_afButtonPressed = 0;
+		Respawn( pl );
+		pl->m_flTfLastApply = -1000.0f;
+		ALERT( at_console, "TFLOADOUTTEST %s spawn: verdict=%s\n", rules, tf_loadout_choice::VerdictName( tf_loadout_server::CurrentVerdict( pl )));
+	}
+	else if( !strcmp( stage, "change-empty" ))
+	{
+		Fresh( pl, kFull );
+		r.Check( Do( pl, "1,,,,,", nullptr ) == ApplyResult::Applied, "apply was not accepted" );
+		r.Check( ItemCount( pl ) == 0 && !pl->m_pActiveItem, UTIL_VarArgs( "carries %d items after a change to an empty loadout", ItemCount( pl )));
+		int ammoLeft = 0;
+		for( int i = 0; i < MAX_AMMO_SLOTS; i++ )
+			ammoLeft += pl->m_rgAmmo[i];
+		r.Check( ammoLeft == 0, UTIL_VarArgs( "%d rounds of ammo are left", ammoLeft ));
+	}
+	else if( !strcmp( stage, "refuse-shot" ))
+	{
+		Fresh( pl, "1,ak47,glock17,,," );
+		CheckOpen( r, pl, "before the shot" );
+		const int clip = Ctx( pl ) ? Ctx( pl )->m_iClip : -1;
+		Press( pl, IN_ATTACK );
+		CheckLocked( r, pl, "after an attack press" );
+		ALERT( at_console, "TFLOADOUTTEST %s refuse-shot: clip %d -> %d\n", rules, clip, Ctx( pl ) ? Ctx( pl )->m_iClip : -1 );
+	}
+	else if( !strcmp( stage, "used-dryfire" ))
+	{
+		Fresh( pl, "1,ak47,glock17,,," );
+		if( Ctx( pl ))
+			Ctx( pl )->m_iClip = 0;
+		Press( pl, IN_ATTACK );
+		CheckLocked( r, pl, "a dry-fire click" );
+	}
+	else if( !strcmp( stage, "used-reload" ))
+	{
+		Fresh( pl, "1,ak47,glock17,,," );
+		Press( pl, IN_RELOAD );	// a full magazine: the reload is refused, the press still counts
+		CheckLocked( r, pl, "R with a full magazine" );
+		Fresh( pl, "1,ak47,glock17,,," );
+		CheckOpen( r, pl, "a new life" );
+		if( Ctx( pl ))
+			Ctx( pl )->m_iClip -= 5;
+		Press( pl, IN_RELOAD );
+		CheckLocked( r, pl, "R with a partial magazine" );
+		pl->SelectItem( "weapon_glock17", tf_weapon_switch::How::Instant );	// the reload is cancelled by a weapon switch; the lock stays
+		CheckLocked( r, pl, "R then a weapon switch" );
+	}
+	else if( !strcmp( stage, "used-scope" ))
+	{
+		Fresh( pl, "1,awp,glock17,,," );
+		Press( pl, IN_ATTACK2 );
+		CheckLocked( r, pl, "a scope press" );
+		Press( pl, IN_ATTACK2 );	// zoom out
+		CheckLocked( r, pl, "scoping in and out" );
+	}
+	else if( !strcmp( stage, "used-firemode" ))
+	{
+		Fresh( pl, "1,famasg2,glock17,,," );
+		Press( pl, IN_ALT1 );
+		CheckLocked( r, pl, "the fire-mode key" );
+	}
+	else if( !strcmp( stage, "used-pin" ))
+	{
+		Fresh( pl, "1,,,,m61,flashbang" );
+		CBaseWeaponContext *c = Ctx( pl );
+		r.Check( c && c->UsesGrenadeAnims(), "no grenade in hand" );
+		Press( pl, IN_ATTACK );	// the pin is pulled (the button stays down in the game; the latch needs only the press)
+		CheckLocked( r, pl, "a pulled pin" );
+		pl->SelectItem( "weapon_flashbang", tf_weapon_switch::How::Instant );	// the pin goes back in
+		CheckLocked( r, pl, "a pin pulled then put back by a holster" );
+	}
+	else if( !strcmp( stage, "used-throw-setup" ))
+	{
+		Fresh( pl, "1,,,,m61," );
+		pl->m_iTfDevForceButtons |= IN_ATTACK;	// Fire held 1.7 s: the pin is pulled, then thrown at the release (as the grenade tests do)
+		pl->m_flTfDevForceUntil = gpGlobals->time + 1.7f;
+		ALERT( at_console, "TFLOADOUTTEST %s used-throw-setup: fire held until %.2f (run used-throw-report 3 s later)\n", rules, pl->m_flTfDevForceUntil );
+		return;
+	}
+	else if( !strcmp( stage, "used-throw-report" ))
+	{
+		r.Check( Reserve( pl, "weapon_m61" ) < 2, UTIL_VarArgs( "the grenade was not thrown (reserve %d)", Reserve( pl, "weapon_m61" )));
+		CheckLocked( r, pl, "a throw" );
+	}
+	else if( !strcmp( stage, "used-c4" ))
+	{
+		Fresh( pl, "1,ak47,glock17,,," );
+		pl->GiveNamedItem( "weapon_c4" );
+		if( !Has( pl, "weapon_c4" ))
+		{
+			ALERT( at_console, "TFLOADOUTTEST %s used-c4: skipped (client %d cannot carry the C4: bomb defuse, Rebel team)\n", rules, pl->entindex());
+			return;
+		}
+		pl->SelectItem( "weapon_c4", tf_weapon_switch::How::Instant );
+		r.Check( ActiveIs( pl, "weapon_c4" ), "the C4 is not in hand" );
+		Press( pl, IN_ATTACK );	// a plant attempt (anywhere: the press counts)
+		CheckLocked( r, pl, "a C4 plant attempt" );
+	}
+	else if( !strcmp( stage, "free-switch" ))
+	{
+		Fresh( pl, "1,ak47,glock17,,m61," );
+		pl->SelectItem( "weapon_glock17", tf_weapon_switch::How::Holster );
+		pl->SelectItem( "weapon_ak47", tf_weapon_switch::How::Instant );
+		pl->SelectLastItem();
+		pl->SelectItem( "weapon_m61", tf_weapon_switch::How::Instant );
+		pl->SelectItem( "weapon_ak47", tf_weapon_switch::How::Instant );
+		CheckOpen( r, pl, "weapon switches" );
+		Press( pl, 0 );
+		CheckOpen( r, pl, "a frame with no button" );
+	}
+	else if( !strcmp( stage, "free-move" ))
+	{
+		Fresh( pl, "1,ak47,glock17,,," );
+		Press( pl, IN_FORWARD | IN_MOVELEFT );
+		Press( pl, IN_JUMP );
+		Press( pl, IN_DUCK );
+		Press( pl, IN_RUN | IN_LEFT | IN_RIGHT | IN_BACK | IN_MOVERIGHT );
+		pl->pev->v_angle.y += 90.0f;	// turning
+		Press( pl, 0 );
+		const float h = pl->pev->health;
+		pl->TakeDamage( pl->pev, pl->pev, 5.0f, DMG_GENERIC );
+		CheckOpen( r, pl, "moving, jumping, crouching, turning and damage" );
+		ALERT( at_console, "TFLOADOUTTEST %s free-move: health %.0f -> %.0f\n", rules, h, pl->pev->health );
+	}
+	else if( !strcmp( stage, "free-use" ))
+	{
+		Fresh( pl, "1,ak47,glock17,,," );
+		Press( pl, IN_USE );
+		CheckOpen( r, pl, "the use key" );
+	}
+	else if( !strcmp( stage, "free-drop" ))
+	{
+		Fresh( pl, "1,ak47,glock17,,," );
+		pl->DropPlayerItem( (char *)"weapon_glock17" );	// the G key
+		CheckOpen( r, pl, "dropping a weapon" );
+	}
+	else if( !strcmp( stage, "held-at-spawn" ))
+	{
+		// multiplayer respawns on an attack press: the same press must not lock the new life
+		pl->pev->button = IN_ATTACK;
+		pl->m_afButtonPressed = IN_ATTACK;
+		SetWire( pl, "1,ak47,glock17,,," );
+		Respawn( pl );
+		pl->ItemPostFrame();	// the same frame, the press still "newly pressed"
+		CheckOpen( r, pl, "the press that respawned the player" );
+		pl->m_afButtonPressed = 0;
+		pl->ItemPostFrame();	// held through the next frames
+		CheckOpen( r, pl, "attack held after the respawn" );
+		pl->pev->button = 0;
+		pl->m_flTfSpawnTime -= 0.5f;	// a later frame
+		Press( pl, IN_ATTACK );	// released, then pressed again: a real action
+		CheckLocked( r, pl, "a new attack press after the respawn" );
+	}
+	else if( !strcmp( stage, "refuse-far" ))
+	{
+		Fresh( pl, "1,ak47,glock17,,," );
+		const Vector sp = pl->m_vecTfSpawnPoint;
+		PlaceAt( pl, sp + Vector( 394.0f, 0, 0 ));
+		r.Check( CurrentVerdict( pl ) == Verdict::TooFar, UTIL_VarArgs( "394 u: verdict %s", VerdictName( CurrentVerdict( pl ))));
+		char before[256], after[256];
+		ItemList( pl, before, sizeof( before ));
+		Verdict v = Verdict::Allowed;
+		r.Check( Do( pl, kOther, &v ) == ApplyResult::Refused && v == Verdict::TooFar, "apply at 394 u was not refused as too-far" );
+		ItemList( pl, after, sizeof( after ));
+		r.Check( !strcmp( before, after ), "the weapons changed" );
+		PlaceAt( pl, sp + Vector( 0, 0, 394.0f ));
+		r.Check( CurrentVerdict( pl ) == Verdict::TooFar, "394 u straight up (a lift): not too-far" );
+		PlaceAt( pl, sp + Vector( 300.0f, 0, 300.0f ));
+		r.Check( CurrentVerdict( pl ) == Verdict::TooFar, "300 u + 300 u (424 u straight line): not too-far" );
+		PlaceAt( pl, sp + Vector( 200.0f, 0, 200.0f ));
+		r.Check( CurrentVerdict( pl ) == Verdict::Allowed, "200 u + 200 u (283 u): not allowed" );
+		PlaceAt( pl, sp );
+		CheckOpen( r, pl, "back at the spawn point" );
+	}
+	else if( !strcmp( stage, "edge" ))
+	{
+		Fresh( pl, "1,ak47,glock17,,," );
+		const Vector sp = pl->m_vecTfSpawnPoint;
+		PlaceAt( pl, sp + Vector( kChangeRadius - 0.1f, 0, 0 ));
+		r.Check( CurrentVerdict( pl ) == Verdict::Allowed, "393.6 u is not allowed" );
+		PlaceAt( pl, sp + Vector( kChangeRadius + 0.5f, 0, 0 ));
+		r.Check( CurrentVerdict( pl ) == Verdict::TooFar, "394.2 u is not too-far" );
+		r.Check( Do( pl, "1,awp,,,,", nullptr ) == ApplyResult::Refused, "apply just above 10 m was not refused" );
+		PlaceAt( pl, sp + Vector( kChangeRadius - 0.1f, 0, 0 ));
+		r.Check( Do( pl, "1,awp,,,,", nullptr ) == ApplyResult::Applied && Has( pl, "weapon_awp" ) && ItemCount( pl ) == 1, "apply just inside 10 m was not accepted" );
+	}
+	else if( !strcmp( stage, "twice" ))
+	{
+		Fresh( pl, "1,ak47,glock17,,," );
+		const int boxes = CountEntities( "weaponbox" );
+		const int lines = TestEquipLines();
+		pl->m_flTfLastApply = -1000.0f;
+		const ApplyResult a1 = Apply( pl, "1,awp,,,m61,", nullptr );
+		const ApplyResult a2 = Apply( pl, "1,awp,,,m61,", nullptr );	// the same frame: inside the cooldown
+		const ApplyResult a3 = Apply( pl, "1,m4a1,,,,", nullptr );
+		r.Check( a1 == ApplyResult::Applied && a2 == ApplyResult::Ignored && a3 == ApplyResult::Ignored, "a double confirm was not one change" );
+		r.Check( ItemCount( pl ) == 2 && Has( pl, "weapon_awp" ) && Has( pl, "weapon_m61" ), UTIL_VarArgs( "carries %d items, not awp + m61", ItemCount( pl )));
+		r.Check( TestEquipLines() == lines + 1 && CountEntities( "weaponbox" ) == boxes, "more than one equip, or a weapon box" );
+	}
+	else if( !strcmp( stage, "same" ))
+	{
+		Fresh( pl, "1,ak47,glock17,,," );
+		const int lines = TestEquipLines();
+		r.Check( Do( pl, "1,ak47,glock17,,,", nullptr ) == ApplyResult::Applied, "the loadout in use again was refused" );
+		r.Check( TestEquipLines() == lines, "the loadout in use again was stripped and given again" );
+		CheckOpen( r, pl, "choosing the loadout in use" );
+	}
+	else if( !strcmp( stage, "again" ))
+	{
+		Fresh( pl, "1,ak47,glock17,,," );
+		const Vector sp = pl->m_vecTfSpawnPoint;
+		r.Check( Do( pl, "1,awp,,,,", nullptr ) == ApplyResult::Applied && Has( pl, "weapon_awp" ), "the first change failed" );
+		r.Check( Do( pl, "1,m4a1,hkusp,,,flashbang", nullptr ) == ApplyResult::Applied && Has( pl, "weapon_m4a1" ) && Has( pl, "weapon_hkusp" ) && Has( pl, "weapon_flashbang" ) && !Has( pl, "weapon_awp" ) && ItemCount( pl ) == 3, "the second change failed" );
+		r.Check(( pl->m_vecTfSpawnPoint - sp ).Length() == 0.0f && !pl->m_fTfWeaponUsed, "a change moved the spawn point or set the weapon-used latch" );
+		Press( pl, IN_ATTACK );
+		r.Check( Do( pl, "1,ak47,,,,", nullptr ) == ApplyResult::Refused, "a change after a shot was accepted" );
+	}
+	else if( !strcmp( stage, "respawn" ))
+	{
+		Fresh( pl, "1,ak47,glock17,,," );
+		Press( pl, IN_ATTACK );
+		SetWire( pl, "1,awp,hkusp,,," );	// the menu sets _tfl, then asks
+		r.Check( Do( pl, "1,awp,hkusp,,,", nullptr ) == ApplyResult::Refused && Has( pl, "weapon_ak47" ), "setup: the change was not refused after a shot" );
+		const Vector farPos = pl->m_vecTfSpawnPoint + Vector( 600.0f, 0, 0 );
+		PlaceAt( pl, farPos );
+		Respawn( pl );
+		CheckOpen( r, pl, "after the respawn" );
+		r.Check( Has( pl, "weapon_awp" ) && Has( pl, "weapon_hkusp" ) && ItemCount( pl ) == 2, "the respawn did not give the chosen loadout" );
+		r.Check(( pl->GetAbsOrigin() - pl->m_vecTfSpawnPoint ).Length() < 1.0f, "the spawn point is not the new spawn position" );
+	}
+	else if( !strcmp( stage, "levelchange" ))
+	{
+		Fresh( pl, "1,ak47,glock17,,," );
+		OnRestore( pl );
+		r.Check( CurrentVerdict( pl ) == Verdict::NoSpawnPoint, UTIL_VarArgs( "after a restore the verdict is %s", VerdictName( CurrentVerdict( pl ))));
+		r.Check( Do( pl, kOther, nullptr ) == ApplyResult::Refused && Has( pl, "weapon_ak47" ), "a change without a spawn point was accepted" );
+		Respawn( pl );
+		CheckOpen( r, pl, "after the next spawn" );
+	}
+	else if( !strcmp( stage, "not-playing" ))
+	{
+		Fresh( pl, "1,ak47,glock17,,," );
+		pl->pev->flags |= FL_SPECTATOR;
+		r.Check( CurrentVerdict( pl ) == Verdict::NotPlaying, "a spectator is not 'not playing'" );
+		pl->pev->flags &= ~FL_SPECTATOR;
+		pl->pev->health = 0;
+		pl->pev->deadflag = DEAD_DEAD;
+		r.Check( CurrentVerdict( pl ) == Verdict::NotPlaying, "a dead player is not 'not playing'" );
+		const int items = ItemCount( pl );
+		r.Check( Do( pl, kOther, nullptr ) == ApplyResult::Refused && ItemCount( pl ) == items, "a dead player was equipped" );
+		Respawn( pl );
+	}
+	else if( !strcmp( stage, "mode" ))
+	{
+		Fresh( pl, "1,ak47,glock17,,," );
+		tf_loadout_server::TestForbidMode( true );
+		Verdict v = Verdict::Allowed;
+		r.Check( CurrentVerdict( pl ) == Verdict::ModeForbids && Do( pl, kOther, &v ) == ApplyResult::Refused && v == Verdict::ModeForbids && Has( pl, "weapon_ak47" ), "a mode that forbids the change did not refuse it" );
+		tf_loadout_server::TestForbidMode( false );
+		CheckOpen( r, pl, "the mode allows again" );
+	}
+	else if( !strcmp( stage, "bot-apply" ))
+	{
+		CBasePlayer *bot = FirstBot();
+		if( !bot )
+			r.Fail( "no bot in the game (add one with the bot command)" );
+		else
+		{
+			char before[256], after[256];
+			ItemList( bot, before, sizeof( before ));
+			const int lines = TestEquipLines();
+			bot->m_flTfLastApply = -1000.0f;
+			r.Check( tf_loadout_server::Apply( bot, "1,awp,,,,", nullptr ) == ApplyResult::Ignored, "a bot's apply was not ignored" );
+			bot->m_fTfWeaponUsed = FALSE;
+			Press( bot, IN_ATTACK );
+			r.Check( !bot->m_fTfWeaponUsed, "a bot's attack set the weapon-used latch" );
+			ItemList( bot, after, sizeof( after ));
+			r.Check( !strcmp( before, after ) && TestEquipLines() == lines, "a bot's items changed" );
+		}
+	}
+	else if( !strcmp( stage, "latch-round-setup" ))
+	{
+		Fresh( pl, "1,,glock17,,m61,flashbang" );
+		Press( pl, IN_ATTACK );
+		g_equipBefore = TestEquipLines();
+		r.Check( pl->m_fTfWeaponUsed != FALSE, "setup: the latch is not set" );
+		ALERT( at_console, "TFLOADOUTTEST %s latch-round-setup: latch=1 spawn=(%.0f %.0f %.0f); restart the round (tf_dev_round_restart), then run latch-round-report\n", rules, pl->m_vecTfSpawnPoint.x, pl->m_vecTfSpawnPoint.y, pl->m_vecTfSpawnPoint.z );
+	}
+	else if( !strcmp( stage, "latch-round-report" ))
+	{
+		char list[256];
+		ItemList( pl, list, sizeof( list ));
+		ALERT( at_console, "TFLOADOUTTEST %s latch-round-report: alive=%d latch=%d verdict=%s items=%s spawn=(%.0f %.0f %.0f) equip-lines=%d (before %d)\n", rules, pl->IsAlive() ? 1 : 0, pl->m_fTfWeaponUsed ? 1 : 0,
+			VerdictName( CurrentVerdict( pl )), list, pl->m_vecTfSpawnPoint.x, pl->m_vecTfSpawnPoint.y, pl->m_vecTfSpawnPoint.z, TestEquipLines(), g_equipBefore );
+		r.Check( TestEquipLines() > g_equipBefore, "no TFLOADOUT equip since the setup" );
+		r.Check( !pl->m_fTfWeaponUsed && CurrentVerdict( pl ) == Verdict::Allowed, "the new round did not clear the latch" );
+		r.Check( Has( pl, "weapon_glock17" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ), "the loadout is not complete after the round start" );
 	}
 	else
 	{

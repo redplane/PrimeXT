@@ -44,6 +44,7 @@ public:
 	virtual bool FPlayerCanTakeDamage( CBasePlayer *pl, CBaseEntity *attacker, bool defaultAnswer ) { return defaultAnswer; }
 	virtual int PlayerRelationship( CBaseEntity *pl, CBaseEntity *target, int defaultAnswer ) { return defaultAnswer; }
 	virtual bool CanHavePlayerItem( CBasePlayer *pl, CBasePlayerItem *item, bool defaultAnswer ) { return defaultAnswer; }
+	virtual bool AllowsLoadoutChange( const CBasePlayer *pl ) const { return true; }	// P15aq.3 (OQ-B): every mode allows the B loadout change; a later decision is one override
 	virtual bool SkipSpawnLoadout( CBasePlayer *pl ) { return false; }	// P15f: a survivor of a bomb-defuse round keeps what he carries (no USP top-up at the round restart)
 	// P15e: the bomb's three events (P15f turns them into round ends). planter / defuser may be null (an owner-less dev bomb, a disconnected player).
 	virtual void OnBombPlanted( CBasePlayer *planter, CBaseEntity *site ) {}

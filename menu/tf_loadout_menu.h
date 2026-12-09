@@ -27,6 +27,7 @@ public:
 	CTFLoadoutMenu();
 	void Show() override;
 	bool KeyDown( int key ) override;
+	void Draw() override;
 
 	// handlers: the widgets and tf_dev_loadoutmenu call exactly these. true = done, false = refused (the status line says why)
 	bool OnCard( const char *classname );
@@ -37,6 +38,7 @@ public:
 	bool OnProfileNew( const char *name );
 	bool OnProfileRename( const char *name );
 	bool OnProfileDelete( void );				// after the confirm box
+	bool OnUseNow( void );					// P15aq.3: "Use now": asks the server (tf_loadout_apply); it judges. false = refused here (the status line says why)
 	void ReloadFile( void );
 	void Close( void );
 	void Acknowledge( void );				// the OK of the "could not be read" box (the test build can press it without a mouse)
@@ -45,6 +47,9 @@ public:
 	Mode GetMode( void ) const { return m_mode; }
 	const char *Status( void ) const { return m_status; }
 	std::string StateLine( void ) const;			// one line describing what the screen shows (evidence)
+	const tf_loadout_choice::UiState &ServerState( void ) const { return m_state; }
+	int InUseTab( void ) const { return m_inUse; }		// 0-2, -1 unknown
+	bool UseNowEnabled( void ) const;
 
 	// widget callbacks
 	void OnCardIndex( int index );
@@ -61,6 +66,8 @@ private:
 	void Refresh( void );
 	void PushWire( void );
 	void SetStatus( const char *text, bool warn = false );
+	void PollState( void );					// the cvar tf_loadout_state (the server's verdict) changed: show it
+	void RefreshState( void );				// the in-game lines under the rows
 	CMenuAction &Mk( CMenuAction &a, const char *text, int x, int y, int w, int h, unsigned int color = 0, unsigned int focus = 0, bool inactive = false );
 	const tf_loadout_profile::Profile *Selected( void ) const;
 
@@ -87,11 +94,16 @@ private:
 	CMenuAction m_filterBtn[tf_loadout_choice::kFilterCount];
 	CMenuAction m_card[tf_menu_style::kMaxCards], m_cardKind[tf_menu_style::kMaxCards], m_cardMark[tf_menu_style::kMaxCards];
 	CMenuAction m_emptyNote, m_readOnlyNote, m_statusLine;
+	CMenuAction m_inUseLine, m_stateLine, m_btnUse, m_useHint;	// P15aq.3
+	tf_loadout_choice::UiState m_state;
+	int m_inUse = -1;
+	bool m_hadProfile = false;
 	CMenuYesNoMessageBox m_confirm, m_alert;
 
 	// text buffers (the items keep pointers)
 	char m_profText[96] = "", m_rowText[tf_loadout_choice::kSlotCount][80] = {}, m_cardText[tf_menu_style::kMaxCards][40] = {}, m_markText[tf_menu_style::kMaxCards][40] = {},
-		m_kindText[tf_menu_style::kMaxCards][24] = {}, m_confirmText[96] = "", m_alertText[260] = "", m_statusText[200] = "", m_editMsgText[64] = "", m_noProfileText[96] = "";
+		m_kindText[tf_menu_style::kMaxCards][24] = {}, m_confirmText[96] = "", m_alertText[260] = "", m_statusText[200] = "", m_editMsgText[64] = "", m_noProfileText[96] = "",
+		m_inUseText[48] = "", m_stateText[120] = "", m_hintText[200] = "";
 	const char *m_cardClass[tf_menu_style::kMaxCards] = {};
 	int m_cardCount = 0;
 	int m_shift = 0;

@@ -63,4 +63,41 @@ int BuildWire( const Loadout &loadout, char *out, int size );	// the length writ
 const char *RejectName( Reject r );		// "", "unknown", "wrong-slot", "not-choosable", "melee-locked"
 const char *MalformedName( Malformed m );	// "none", "too-long", "fields", "version"
 
+// P15aq.3: the in-game change (B). The rule is pure; the server judges, the client and the menu only show the verdict it sends.
+constexpr float kChangeRadius = 10.0f * 39.37f;	// 393.7 u: 10 m from the spawn point (inclusive)
+constexpr float kApplyCooldown = 0.5f;		// seconds between two accepted "tf_loadout_apply" commands
+constexpr float kStatusInterval = 0.25f;	// seconds between two verdict checks for the status push
+
+enum class Verdict : unsigned char { Allowed = 0, NotPlaying, ModeForbids, WeaponUsed, NoSpawnPoint, TooFar };	// wire value of TFLoadout byte 0
+enum class Event : unsigned char { Status = 0, Applied, Refused };	// TFLoadout byte 1
+constexpr int kVerdictCount = 6;
+
+struct ChangeFacts
+{
+	bool playing;		// alive, not a spectator / observer, on a team in a team mode, no intermission
+	bool modeAllows;	// ITfGameMode::AllowsLoadoutChange
+	bool weaponUsed;	// the weapon-used latch of the last spawn
+	bool hasSpawnPoint;	// false after a level change or a loaded save
+	float distance;		// straight-line 3D distance to the spawn point (u)
+};
+
+Verdict DecideChange( const ChangeFacts &f );	// the first failing condition, in the order of the enum; a distance that is NaN or < 0 is TooFar
+bool ApplyCooldownOver( float now, float lastApply );	// now - lastApply >= kApplyCooldown (a clock that went back counts as over)
+const char *VerdictName( Verdict v );		// "allowed", "not-playing", "mode", "weapon-used", "no-spawn-point", "too-far"; "" out of range
+const char *VerdictText( Verdict v );		// the status line of the screen; "" out of range
+
+// the weapon actions that set the weapon-used latch (human, 2026-12-09): the buttons newly pressed this frame
+enum class WeaponAction : unsigned char { None = 0, Attack, Attack2, Reload, FireMode };
+WeaponAction WeaponActionFromButtons( int pressed );	// IN_ATTACK > IN_ATTACK2 > IN_RELOAD > IN_ALT1; any other button or none -> None
+const char *WeaponActionName( WeaponAction a );		// "none", "attack", "attack2", "reload", "firemode"
+
+// the loadout in use is told to the screen as a tag of its wire (the server knows the wire, not the tab number): the screen tags the wire of each of the three tabs and marks the match
+unsigned WireTag( const char *wire );		// 1..65535 for any text (FNV-1a folded to 16 bits, never 0); 0 for a null pointer. 0 on the wire = nothing equipped yet
+
+// the client cvar tf_loadout_state = "<verdict> <event> <sequence> <tag>" (verdict -1: nothing heard yet); the menu reads it
+struct UiState { int verdict = -1; int event = 0; int sequence = 0; int tag = 0; };
+UiState ParseState( const char *text );		// a missing or damaged text gives the "waiting" state (-1 0 0)
+const char *UiStatusLine( const UiState &s );	// the line the screen shows: "Change allowed", the verdict text, "Loadout changed", "Waiting for the server"
+bool UiCanApply( const UiState &s );		// true only for a heard Allowed verdict (Use now enabled)
+
 }
