@@ -38,7 +38,15 @@ const Choice *FindByToken( const char *token );		// exact match
 
 struct Loadout { const Choice *slot[kSlotCount]; };	// nullptr = empty
 
-enum class Reject : unsigned char { None = 0, Unknown, WrongSlot, NotChoosable, MeleeLocked };
+// P15as.3: every loadout always holds a melee weapon (the knife by default)
+constexpr const char *kDefaultMeleeClassname = "weapon_knife";
+const Choice *DefaultMelee( void );		// the catalogue row of kDefaultMeleeClassname
+bool FillDefaultMelee( Loadout &l );		// slot[Melee] empty -> DefaultMelee(); true when it filled
+bool IsMeleeChoice( const char *classname );	// a catalogue row in Slot::Melee
+// index of the slot to put in hand at spawn: the highest weight, ties -> the lower slot index; -1 = none; weights[s] < 0 = nothing given in slot s
+int PickInHand( const int weights[kSlotCount] );
+
+enum class Reject : unsigned char { None = 0, Unknown, WrongSlot, NotChoosable };
 enum class Malformed : unsigned char { None = 0, TooLong, Fields, Version };
 
 struct SlotReject { Slot slot; Reject why; char token[kMaxTokenLength + 1]; };	// token sanitised (printable, cut to 16)
@@ -60,7 +68,7 @@ const char *FilterLabel( Filter f );			// "All", "Primary", "Secondary", "Melee"
 int FitText( const char *text, int maxChars, char *out, int size );	// the length written; a text longer than maxChars is cut to maxChars - 3 plus "..."
 
 int BuildWire( const Loadout &loadout, char *out, int size );	// the length written, -1 if size is too small
-const char *RejectName( Reject r );		// "", "unknown", "wrong-slot", "not-choosable", "melee-locked"
+const char *RejectName( Reject r );		// "", "unknown", "wrong-slot", "not-choosable"
 const char *MalformedName( Malformed m );	// "none", "too-long", "fields", "version"
 
 // P15aq.3: the in-game change (B). The rule is pure; the server judges, the client and the menu only show the verdict it sends.

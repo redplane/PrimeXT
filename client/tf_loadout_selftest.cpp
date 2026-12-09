@@ -68,14 +68,15 @@ void TestLoadoutCatalogue( void )
 			using WC = tf_weapon_registry::WeaponClass;
 			const bool pistol = e->weaponClass == WC::Pistol, grenade = e->weaponClass == WC::Grenade;
 			classes = classes && e->weaponClass != WC::Equipment && e->weaponClass != WC::Tool;
-			if( pistol ) classes = classes && c.slot == Slot::Secondary;
+			if( e->weaponClass == WC::Melee ) classes = classes && c.slot == Slot::Melee;
+			else if( pistol ) classes = classes && c.slot == Slot::Secondary;
 			else if( grenade ) classes = classes && ( c.slot == Slot::Explosive || c.slot == Slot::Flash );
 			else classes = classes && c.slot == Slot::Primary;
 		}
 		classes = classes && !strstr( c.classname, "dev" ) && strcmp( c.classname, "weapon_meter" ) && strcmp( c.classname, "weapon_c4" );
 	}
-	Check( Count() == 19, "P15aq loadout: the catalogue has 19 rows" );
-	Check( per[0] == 14 && per[1] == 3 && per[2] == 0 && per[3] == 1 && per[4] == 1, "P15aq loadout: 14 primary, 3 secondary, 0 melee, 1 explosive, 1 flash" );
+	Check( Count() == 20, "P15aq loadout: the catalogue has 20 rows" );
+	Check( per[0] == 14 && per[1] == 3 && per[2] == 1 && per[3] == 1 && per[4] == 1, "P15as.3 loadout: 14 primary, 3 secondary, 1 melee (the knife), 1 explosive, 1 flash" );
 	Check( registry, "P15aq loadout: every catalogue class is in the weapon registry" );
 	Check( tokens, "P15aq loadout: a token is the class name without weapon_" );
 	Check( names, "P15aq loadout: display names are unique and non-empty" );
@@ -95,7 +96,7 @@ void TestLoadoutCatalogueCoversRegistry( void )
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
 		if( strstr( e.classname, "dev" ) || !strcmp( e.classname, "weapon_meter" ))
 			continue;
-		const bool weapon = e.weaponClass != WC::Equipment && e.weaponClass != WC::Tool && e.weaponClass != WC::Melee;	// P15as.1: the knife has no catalogue row yet (P15as.3 adds the Melee row and removes this exemption)
+		const bool weapon = e.weaponClass != WC::Equipment && e.weaponClass != WC::Tool;
 		if( weapon && !FindByClassname( e.classname ))
 		{
 			covered = false;
@@ -131,9 +132,12 @@ void TestLoadoutWireParse( void )
 	p = ParseWire( "1,c4,meter,,devgrenade1,", Known );
 	Check( HasReject( p, Slot::Primary, Reject::NotChoosable ) && HasReject( p, Slot::Secondary, Reject::NotChoosable ) && HasReject( p, Slot::Explosive, Reject::NotChoosable ),
 		"P15aq wire: the C4 and the dev weapons are known but not choosable" );
+	p = ParseWire( "1,ak47,,knife,,flashbang", Known );
+	Check( p.rejectCount == 0 && !strcmp( Cls( p, Slot::Melee ), "weapon_knife" ) && !strcmp( Cls( p, Slot::Primary ), "weapon_ak47" ) && !strcmp( Cls( p, Slot::Flash ), "weapon_flashbang" ),
+		"P15as.3 wire: the knife in the melee field is accepted, the rest is kept" );
 	p = ParseWire( "1,ak47,,hkusp,,flashbang", Known );
-	Check( HasReject( p, Slot::Melee, Reject::MeleeLocked ) && !strcmp( Cls( p, Slot::Primary ), "weapon_ak47" ) && !strcmp( Cls( p, Slot::Flash ), "weapon_flashbang" ),
-		"P15aq wire: anything in the melee field is refused, the rest is kept" );
+	Check( HasReject( p, Slot::Melee, Reject::WrongSlot ) && !p.loadout.slot[2] && !strcmp( Cls( p, Slot::Primary ), "weapon_ak47" ) && !strcmp( Cls( p, Slot::Flash ), "weapon_flashbang" ),
+		"P15as.3 wire: a non-melee token in the melee field is wrong-slot, the rest is kept" );
 	p = ParseWire( "1,c4,,,,", nullptr );
 	Check( HasReject( p, Slot::Primary, Reject::Unknown ), "P15aq wire: without a registry lookup a non-choosable token is unknown" );
 
@@ -213,9 +217,9 @@ void TestLoadoutProfileJson( void )
 	Store s;
 	LoadReport r = ParseJson( kJsonOk, s );
 	Check( r.result == LoadResult::Ok && s.profiles.size() == 2 && s.selectedProfile == 1 && s.profiles[1].loadouts[0].slot[0] == "weapon_ak47" && s.profiles[0].selectedLoadout == 1, "P15aq profile: a valid file" );
-	Check( WireForSelected( s ) == "1,ak47,glock17,,m61,flashbang", "P15aq profile: the wire of the selected loadout" );
+	Check( WireForSelected( s ) == "1,ak47,glock17,knife,m61,flashbang", "P15as.3 profile: the wire of the selected loadout (the empty melee read as the knife)" );
 	s.profiles[1].selectedLoadout = 1;
-	Check( WireForSelected( s ) == "1,awp,,,,", "P15aq profile: an unknown class name is kept in the store but left out of the wire" );
+	Check( WireForSelected( s ) == "1,awp,,knife,,", "P15aq profile: an unknown class name is kept in the store but left out of the wire" );
 	Check( s.profiles[1].loadouts[1].slot[1] == "weapon_nothere", "P15aq profile: the unknown class name stays in the store" );
 	Store e;
 	Check( ParseJson( "not json", e ).result == LoadResult::Unreadable && ParseJson( "[1]", e ).result == LoadResult::Unreadable && ParseJson( "{}", e ).result == LoadResult::Unreadable && ParseJson( nullptr, e ).result == LoadResult::Unreadable,
@@ -274,7 +278,7 @@ void TestLoadoutProfileOps( void )
 	Check( LoadoutMarks( u.profiles[0], "weapon_ak47" ) == 5u && LoadoutMarks( u.profiles[0], "weapon_awp" ) == 0u && LoadoutMarks( u.profiles[0], "" ) == 0u, "P15aq profile: LoadoutMarks bits for loadouts 1 and 3" );
 	Check( ClearSlot( u, 0, Slot::Primary ) && u.profiles[0].loadouts[0].slot[0].empty() && !ClearSlot( u, 7, Slot::Primary ), "P15aq profile: ClearSlot" );
 	SelectLoadout( u, 2 );
-	Check( WireForSelected( u ) == "1,ak47,,,," , "P15aq profile: WireForSelected follows the selected loadout" );
+	Check( WireForSelected( u ) == "1,ak47,,knife,," , "P15aq profile: WireForSelected follows the selected loadout" );
 }
 
 // ---- P15aq.2: what the menu screen runs (the screen is built on exactly these calls) ----
@@ -286,7 +290,7 @@ void TestLoadoutFilter( void )
 		for( int i = 0; i < Count(); i++ )
 			if( MatchesFilter( At( i ), (Filter)f ))
 				n[f]++;
-	Check( n[0] == 19 && n[1] == 14 && n[2] == 3 && n[3] == 0 && n[4] == 2, "P15aq filter: All 19, Primary 14, Secondary 3, Melee 0 (an empty result), Grenade 2" );
+	Check( n[0] == 20 && n[1] == 14 && n[2] == 3 && n[3] == 1 && n[4] == 2, "P15as.3 filter: All 20, Primary 14, Secondary 3, Melee 1 (the knife), Grenade 2" );
 	bool gren = true;
 	for( int i = 0; i < Count(); i++ )
 		gren = gren && ( MatchesFilter( At( i ), Filter::Grenade ) == ( At( i ).slot == Slot::Explosive || At( i ).slot == Slot::Flash ));
@@ -383,15 +387,15 @@ void TestLoadoutMenuModelFlow( void )
 	PlaceWeapon( s, 0, "weapon_glock17", &placed );
 	PlaceWeapon( s, 0, "weapon_m61", &placed );
 	PlaceWeapon( s, 0, "weapon_flashbang", &placed );
-	Check( WireForSelected( s ) == "1,ak47,glock17,,m61,flashbang", "P15aq flow: four clicks fill primary, secondary, explosive and flash of loadout 1" );
+	Check( WireForSelected( s ) == "1,ak47,glock17,knife,m61,flashbang", "P15aq flow: four clicks fill primary, secondary, explosive and flash of loadout 1" );
 	SelectLoadout( s, 1 );
 	PlaceWeapon( s, 1, "weapon_awp", &placed );
-	Check( WireForSelected( s ) == "1,awp,,,," , "P15aq flow: tab 2 and the AWP" );
+	Check( WireForSelected( s ) == "1,awp,,knife,," , "P15aq flow: tab 2 and the AWP" );
 	SelectLoadout( s, 2 );
 	PlaceWeapon( s, 2, "weapon_ak47", &placed );
 	Check( LoadoutMarks( s.profiles[0], "weapon_ak47" ) == 5u && LoadoutMarks( s.profiles[0], "weapon_awp" ) == 2u, "P15aq flow: the AK-47 is marked in loadouts 1 and 3, the AWP in 2" );
 	ClearSlot( s, 2, Slot::Primary );
-	Check( WireForSelected( s ) == "1,,,,," && LoadoutMarks( s.profiles[0], "weapon_ak47" ) == 1u, "P15aq flow: remove primary of loadout 3 -> an empty wire, the mark stays in loadout 1" );
+	Check( WireForSelected( s ) == "1,,,knife,," && LoadoutMarks( s.profiles[0], "weapon_ak47" ) == 1u, "P15aq flow: remove primary of loadout 3 -> an empty wire, the mark stays in loadout 1" );
 	Check( CreateProfile( s, "linh" ) == NameCheck::Duplicate && CreateProfile( s, "" ) == NameCheck::Empty && CreateProfile( s, "0123456789012345678901234" ) == NameCheck::TooLong, "P15aq flow: duplicate, empty and 25-character names are refused" );
 	int made = 1;
 	for( int i = 0; i < 12; i++ )
@@ -405,7 +409,7 @@ void TestLoadoutMenuModelFlow( void )
 	Store t;
 	Check( CreateProfile( t, "012345678901234567890123" ) == NameCheck::Ok, "P15aq flow: a 24-character name is accepted" );
 	t.profiles[0].loadouts[0].slot[0] = "weapon_from_a_newer_version";
-	Check( WireForSelected( t ) == "1,,,,," && t.profiles[0].loadouts[0].slot[0] == "weapon_from_a_newer_version", "P15aq flow: an unknown stored class is kept but never sent" );
+	Check( WireForSelected( t ) == "1,,,knife,," && t.profiles[0].loadouts[0].slot[0] == "weapon_from_a_newer_version", "P15aq flow: an unknown stored class is kept but never sent" );
 }
 
 
@@ -542,6 +546,115 @@ void TestLoadoutUiState( void )
 	Check( a && b && c && a != b && a == WireTag( "1,ak47,glock17,,m61,flashbang" ) && a <= 65535 && WireTag( nullptr ) == 0, "P15aq.3 state: the wire tag is stable, distinct for two loadouts, never 0 (0 = none)" );
 }
 
+// ---- P15as.3: the knife in every loadout ----
+
+void TestMeleeCatalogue( void )
+{
+	using WC = tf_weapon_registry::WeaponClass;
+	const Choice *k = FindByClassname( "weapon_knife" );
+	Check( k && k->slot == Slot::Melee && !strcmp( k->token, "knife" ) && !strcmp( k->displayName, "Knife" ) && FindByToken( "knife" ) == k, "P15as.3 catalogue: the knife row is in the Melee slot" );
+	int melee = 0;
+	for( int i = 0; i < Count(); i++ )
+		if( At( i ).slot == Slot::Melee )
+			melee++;
+	Check( melee == 1, "P15as.3 catalogue: the Melee slot holds only the knife" );
+	Parsed p = ParseWire( "1,,,knife,,", Known );
+	Check( p.malformed == Malformed::None && p.rejectCount == 0 && p.loadout.slot[2] == k && !p.loadout.slot[0] && !p.loadout.slot[1], "P15as.3 wire: 1,,,knife,, is accepted" );
+	const char *wrong[] = { "1,knife,,,,", "1,,knife,,,", "1,,,,knife,", "1,,,,,knife" };
+	const Slot wrongSlot[] = { Slot::Primary, Slot::Secondary, Slot::Explosive, Slot::Flash };
+	bool ok = true;
+	for( int i = 0; i < 4; i++ )
+	{
+		p = ParseWire( wrong[i], Known );
+		ok = ok && p.rejectCount == 1 && HasReject( p, wrongSlot[i], Reject::WrongSlot ) && !p.loadout.slot[(int)wrongSlot[i]];
+	}
+	Check( ok, "P15as.3 wire: the knife in the primary, secondary, explosive or flash field is wrong-slot" );
+	p = ParseWire( "1,,,ak47,,", Known );
+	Check( HasReject( p, Slot::Melee, Reject::WrongSlot ) && !p.loadout.slot[2], "P15as.3 wire: the AK-47 in the melee field is wrong-slot" );
+	p = ParseWire( "1,,,c4,,", Known );
+	Check( HasReject( p, Slot::Melee, Reject::NotChoosable ), "P15as.3 wire: the C4 in the melee field is not choosable" );
+	p = ParseWire( "1,,,zzz,,", Known );
+	Check( HasReject( p, Slot::Melee, Reject::Unknown ), "P15as.3 wire: an unknown token in the melee field is unknown" );
+	Check( DefaultMelee() == k && !strcmp( kDefaultMeleeClassname, "weapon_knife" ), "P15as.3 catalogue: DefaultMelee is the knife" );
+	Loadout l = {};
+	Check( FillDefaultMelee( l ) && l.slot[2] == k && !FillDefaultMelee( l ) && l.slot[2] == k, "P15as.3 catalogue: FillDefaultMelee fills an empty melee slot once" );
+	Loadout other = {};
+	other.slot[2] = FindByToken( "ak47" );
+	Check( !FillDefaultMelee( other ) && other.slot[2] == FindByToken( "ak47" ), "P15as.3 catalogue: FillDefaultMelee never replaces a filled slot" );
+	Check( IsMeleeChoice( "weapon_knife" ) && !IsMeleeChoice( "weapon_ak47" ) && !IsMeleeChoice( "weapon_c4" ) && !IsMeleeChoice( nullptr ) && !IsMeleeChoice( "weapon_nothere" ), "P15as.3 catalogue: IsMeleeChoice" );
+	bool reg = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		if( e.weaponClass == WC::Melee && !strstr( e.classname, "dev" ))
+			reg = reg && IsMeleeChoice( e.classname );
+	}
+	Check( reg, "P15as.3 catalogue: every registry melee weapon has a catalogue row in the Melee slot" );
+	Check( !strcmp( RejectName( Reject::NotChoosable ), "not-choosable" ) && !strcmp( RejectName( (Reject)9 ), "" ), "P15as.3 wire: no melee-locked reject name remains" );
+}
+
+void TestMeleeProfile( void )
+{
+	using namespace tf_loadout_profile;
+	Store s;
+	CreateProfile( s, "New" );
+	bool all = true;
+	for( int l = 0; l < kLoadouts; l++ )
+		all = all && s.profiles[0].loadouts[l].slot[(int)Slot::Melee] == "weapon_knife";
+	Check( all && WireForSelected( s ) == "1,,,knife,,", "P15as.3 profile: a new profile has the knife in all 3 loadouts" );
+
+	// an old file: an empty melee and no melee key at all
+	const char *old = "{\"format\":1,\"selectedProfile\":\"Old\",\"profiles\":[{\"name\":\"Old\",\"selectedLoadout\":1,\"loadouts\":[{\"primary\":\"weapon_ak47\",\"secondary\":\"weapon_glock17\",\"melee\":\"\",\"explosive\":\"weapon_m61\",\"flash\":\"weapon_flashbang\"},"
+		"{\"primary\":\"weapon_awp\"},{\"melee\":\"weapon_future_blade\"}]}]}";
+	Store o;
+	const LoadReport r = ParseJson( old, o );
+	Check( r.result == LoadResult::Ok && r.filledMelee == 2 && o.profiles[0].loadouts[0].slot[2] == "weapon_knife" && o.profiles[0].loadouts[1].slot[2] == "weapon_knife", "P15as.3 profile: an old file's empty or missing melee reads as the knife (2 filled)" );
+	Check( o.profiles[0].loadouts[2].slot[2] == "weapon_future_blade", "P15as.3 profile: an unknown stored melee name is kept" );
+	Check( o.profiles[0].loadouts[0].slot[0] == "weapon_ak47" && o.profiles[0].loadouts[0].slot[1] == "weapon_glock17" && o.profiles[0].loadouts[0].slot[3] == "weapon_m61" && o.profiles[0].loadouts[0].slot[4] == "weapon_flashbang"
+		&& o.profiles[0].loadouts[1].slot[0] == "weapon_awp", "P15as.3 profile: the rest of an old loadout is unchanged" );
+	o.profiles[0].selectedLoadout = 1;
+	Check( WireForSelected( o ) == "1,awp,,knife,,", "P15as.3 profile: the wire of an old loadout carries the knife" );
+	o.profiles[0].selectedLoadout = 2;
+	Check( WireForSelected( o ) == "1,,,,,", "P15as.3 profile: an unknown melee name is left out of the wire (the server gives the knife)" );
+	Store none;
+	Check( ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"A\"}]}", none ).filledMelee == 3 && none.profiles[0].loadouts[2].slot[2] == "weapon_knife", "P15as.3 profile: a profile with no loadouts at all gets the knife in all 3" );
+	Check( EnsureMeleeAll( none ) == 0, "P15as.3 profile: EnsureMeleeAll on a filled store fills nothing" );
+	tf_loadout_profile::Loadout lo;
+	Check( EnsureMelee( lo ) && lo.slot[2] == "weapon_knife" && !EnsureMelee( lo ), "P15as.3 profile: EnsureMelee fills an empty slot once" );
+
+	// ClearSlot never empties the Melee slot
+	Check( !ClearSlot( s, 0, Slot::Melee ) && s.profiles[0].loadouts[0].slot[2] == "weapon_knife" && ClearSlot( s, 0, Slot::Primary ), "P15as.3 profile: ClearSlot( Melee ) is false and changes nothing" );
+	Slot placed = Slot::Primary;
+	Check( PlaceWeapon( s, 1, "weapon_knife", &placed ) == PlaceResult::Placed && placed == Slot::Melee && s.profiles[0].loadouts[1].slot[2] == "weapon_knife", "P15as.3 profile: PlaceWeapon( knife ) places it in Melee" );
+
+	// the round trip keeps it, and a save writes weapon_knife
+	Store back;
+	const std::string text = ToJson( o );
+	ParseJson( text.c_str(), back );
+	Check( text.find( "\"melee\": \"weapon_knife\"" ) != std::string::npos && back.profiles[0].loadouts[0].slot[2] == "weapon_knife" && ParseJson( text.c_str(), back ).filledMelee == 0, "P15as.3 profile: ToJson writes weapon_knife and reads it back (nothing left to fill)" );
+}
+
+void TestPickInHand( void )
+{
+	// weights: primary 25, secondary 5, melee 4, explosive 2, flash 2 (the HL auto-switch weights)
+	int w[kSlotCount] = { 25, 5, 4, 2, 2 };
+	Check( PickInHand( w ) == 0, "P15as.3 pick: a full loadout puts the primary in hand" );
+	w[0] = -1;
+	Check( PickInHand( w ) == 1, "P15as.3 pick: no primary -> the secondary" );
+	w[1] = -1;
+	Check( PickInHand( w ) == 2, "P15as.3 pick: only the knife and grenades -> the knife (a grenade is never put in hand over it)" );
+	w[2] = -1;
+	Check( PickInHand( w ) == 3, "P15as.3 pick: only grenades -> the explosive (a tie goes to the lower slot)" );
+	w[3] = -1;
+	Check( PickInHand( w ) == 4, "P15as.3 pick: only the flashbang" );
+	w[4] = -1;
+	Check( PickInHand( w ) == -1, "P15as.3 pick: nothing given -> -1" );
+	const int alt[kSlotCount] = { -1, 5, 8, -1, -1 };
+	Check( PickInHand( alt ) == 2, "P15as.3 pick: a melee weight of 8 would beat the secondary (the O2 alternative is one constant)" );
+	const int tie[kSlotCount] = { -1, 4, 4, -1, -1 };
+	Check( PickInHand( tie ) == 1, "P15as.3 pick: equal weights -> the lower slot" );
+}
+
 void LoadoutSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -564,6 +677,9 @@ void LoadoutSelfTest_f( void )
 	TestLoadoutVerdictText();
 	TestLoadoutUiState();
 	TestLoadoutBKey();
+	TestMeleeCatalogue();
+	TestMeleeProfile();
+	TestPickInHand();
 	gEngfuncs.Con_Printf( "tf_loadout_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

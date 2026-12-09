@@ -142,8 +142,7 @@ void CTFLoadoutMenu::_Init()
 		{
 			x = kRowX + ( s - 3 ) * ( kGrenW + kGrenGap ); y = kGrenY; w = kGrenW; h = kGrenH;
 		}
-		const bool locked = s == (int)Slot::Melee;
-		Mk( m_rowBg[s], "", x, y, w, h, locked ? Locked() : Cell(), locked ? Locked() : Cell(), true );
+		Mk( m_rowBg[s], "", x, y, w, h, Cell(), Cell(), true );
 		Mk( m_rowKind[s], s == (int)Slot::Explosive ? "Explosive" : SlotLabel( (Slot)s ), x + 8, y + 4, w - 16, 20, 0, 0, true );
 		m_rowKind[s].eTextAlignment = QM_LEFT;
 		m_rowKind[s].colorBase = RowTitle();
@@ -519,19 +518,16 @@ void CTFLoadoutMenu::Refresh( void )
 		m_tab[i].SetBackground( on ? st::TabOn() : st::Button(), on ? st::TabOn() : st::ButtonFocus() );
 		m_tab[i].colorBase = on ? PackRGBA( 20, 20, 20, 255 ) : st::Text();
 	}
-	snprintf( m_noProfileText, sizeof( m_noProfileText ), pre ? "Create a profile to start.\nWithout one you play with nothing." : "No profile.\nYou play with nothing." );
+	snprintf( m_noProfileText, sizeof( m_noProfileText ), pre ? "Create a profile to start.\nWithout one you play with the knife only." : "No profile.\nYou play with the knife only." );
 	m_noProfile.SetVisibility( !p );
 	m_btnCreate.SetVisibility( !p && pre );
 	for( int s = 0; s < kSlotCount; s++ )
 	{
-		const bool locked = s == (int)Slot::Melee;
 		const std::string &stored = p ? p->loadouts[p->selectedLoadout].slot[s] : std::string();
-		const bool filled = p && !locked && !stored.empty();
+		const bool filled = p && !stored.empty();
 		const Choice *c = filled ? FindByClassname( stored.c_str()) : nullptr;
 		const int maxc = s < 3 ? 34 : 17;
-		if( locked )
-			FitText( "Locked (none yet)", maxc, m_rowText[s], sizeof( m_rowText[s] ));
-		else if( !filled )
+		if( !filled )
 			snprintf( m_rowText[s], sizeof( m_rowText[s] ), "Empty" );
 		else if( c )
 			FitText( c->displayName, maxc, m_rowText[s], sizeof( m_rowText[s] ));
@@ -541,11 +537,11 @@ void CTFLoadoutMenu::Refresh( void )
 			snprintf( b, sizeof( b ), "Unknown: %s", stored.c_str());
 			FitText( b, maxc, m_rowText[s], sizeof( m_rowText[s] ));
 		}
-		m_rowName[s].colorBase = locked ? st::Dim() : ( filled ? ( c ? st::Text() : st::Warn() ) : st::Dim() );
+		m_rowName[s].colorBase = filled ? ( c ? st::Text() : st::Warn() ) : st::Dim();
 		m_rowBg[s].SetVisibility( p != nullptr );
 		m_rowKind[s].SetVisibility( p != nullptr );
 		m_rowName[s].SetVisibility( p != nullptr );
-		m_rowRemove[s].SetVisibility( pre && filled );
+		m_rowRemove[s].SetVisibility( pre && filled && s != (int)Slot::Melee );	// P15as.3: a loadout always has a melee weapon, no Remove for it
 	}
 
 	RefreshState();
@@ -592,7 +588,7 @@ void CTFLoadoutMenu::Refresh( void )
 		m_cardKind[i].SetVisibility( on );
 		m_cardMark[i].SetVisibility( on );
 	}
-	m_emptyNote.szName = m_filter == Filter::Melee ? "No melee weapon is available yet." : "Nothing to show.";
+	m_emptyNote.szName = "Nothing to show.";
 	m_emptyNote.SetVisibility( pre && m_cardCount == 0 );
 }
 
@@ -634,9 +630,9 @@ bool CTFLoadoutMenu::OnRemove( Slot slot )
 		SetStatus( "Read-only in a game: change your weapons in the main menu", true );
 		return false;
 	}
-	if( !p || slot == Slot::Melee || !ClearSlot( m_store, p->selectedLoadout, slot ))
+	if( !p || !ClearSlot( m_store, p->selectedLoadout, slot ))
 	{
-		SetStatus( slot == Slot::Melee ? "The melee slot is locked" : "Nothing to remove", true );
+		SetStatus( slot == Slot::Melee ? "A loadout always has a melee weapon" : "Nothing to remove", true );
 		return false;
 	}
 	Save();

@@ -107,7 +107,7 @@ void TF_Loadout_Reload( void )
 	g_haveDir = tf_loadout_profile::Directory( g_dir );
 	if( !g_haveDir )
 	{
-		gEngfuncs.Con_Printf( "Loadout: your saved loadouts could not be read (no folder); you will get nothing\n" );
+		gEngfuncs.Con_Printf( "Loadout: your saved loadouts could not be read (no folder); you will get the knife only\n" );
 		SendWire( "" );
 		return;
 	}
@@ -117,11 +117,13 @@ void TF_Loadout_Reload( void )
 	case tf_loadout_profile::LoadResult::Ok:
 		if( rep.droppedProfiles > 0 )
 			gEngfuncs.Con_Printf( "Loadout: %d profile(s) in your saved loadouts could not be used\n", rep.droppedProfiles );
+		if( rep.filledMelee > 0 )
+			gEngfuncs.Con_Printf( "TFLOADOUT profile melee-filled=%d\n", rep.filledMelee );
 		break;
 	case tf_loadout_profile::LoadResult::Missing:
 		break;	// a brand-new player: no profile, an empty loadout, nothing to say
 	default:
-		gEngfuncs.Con_Printf( "Loadout: your saved loadouts could not be read (%s); you will get nothing\n", rep.detail.c_str());
+		gEngfuncs.Con_Printf( "Loadout: your saved loadouts could not be read (%s); you will get the knife only\n", rep.detail.c_str());
 		break;
 	}
 	SendSelected();

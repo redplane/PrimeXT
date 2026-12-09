@@ -64,6 +64,25 @@ NameCheck CheckName( const Store &s, const char *name, int ignoreIndex )
 const char *FieldName( int slot ) { return tf_loadout_choice::SlotName( (Slot)slot ); }
 }
 
+bool EnsureMelee( Loadout &l )
+{
+	std::string &m = l.slot[(int)Slot::Melee];
+	if( !m.empty())
+		return false;
+	m = tf_loadout_choice::kDefaultMeleeClassname;
+	return true;
+}
+
+int EnsureMeleeAll( Store &s )
+{
+	int n = 0;
+	for( Profile &p : s.profiles )
+		for( int l = 0; l < kLoadouts; l++ )
+			if( EnsureMelee( p.loadouts[l] ))
+				n++;
+	return n;
+}
+
 LoadReport ParseJson( const char *text, Store &out )
 {
 	LoadReport rep;
@@ -140,6 +159,7 @@ LoadReport ParseJson( const char *text, Store &out )
 			out.profiles.push_back( p );
 		}
 	}
+	rep.filledMelee = EnsureMeleeAll( out );
 	out.selectedProfile = out.profiles.empty() ? -1 : 0;
 	for( int i = 0; i < (int)out.profiles.size(); i++ )
 		if( out.profiles[i].name == selected )
@@ -277,6 +297,8 @@ NameCheck CreateProfile( Store &s, const char *name )
 		return c;
 	Profile p;
 	p.name = name;
+	for( int l = 0; l < kLoadouts; l++ )
+		EnsureMelee( p.loadouts[l] );
 	s.profiles.push_back( p );
 	s.selectedProfile = (int)s.profiles.size() - 1;
 	return NameCheck::Ok;
@@ -349,6 +371,8 @@ bool ClearSlot( Store &s, int loadout, Slot slot )
 {
 	Profile *p = Selected( s );
 	if( !p || loadout < 0 || loadout >= kLoadouts || (int)slot < 0 || (int)slot >= kSlotCount )
+		return false;
+	if( slot == Slot::Melee )
 		return false;
 	p->loadouts[loadout].slot[(int)slot].clear();
 	return true;

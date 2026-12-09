@@ -123,7 +123,7 @@ int BotReserveRefill( int reserve, int maxClip, int maxCarry, bool enabled, int 
 float RateWeapon( int weaponClass, float dist, Difficulty d, Personality p )
 {
 	// near < 300, mid < 1000, far
-	static const float table[9][3] =
+	static const float table[10][3] =
 	{
 		{ 20.0f, 10.0f, 5.0f },		// pistol
 		{ 80.0f, 30.0f, 5.0f },		// shotgun
@@ -134,8 +134,9 @@ float RateWeapon( int weaponClass, float dist, Difficulty d, Personality p )
 		{ 0.0f, 0.0f, 0.0f },		// equipment
 		{ 0.0f, 0.0f, 0.0f },		// grenade (P15ac: bots do not throw grenades yet; the future bot grenade task changes this row)
 		{ 0.0f, 0.0f, 0.0f },		// tool (P15ae: the dev meter is never rated)
+		{ 0.0f, 0.0f, 0.0f },		// melee (P15as.3: a bot never prefers the knife over a gun; P15as.4 refines)
 	};
-	if( weaponClass < 0 || weaponClass > 8 || !( dist == dist ))
+	if( weaponClass < 0 || weaponClass > 9 || !( dist == dist ))
 		return 0.0f;
 	const int band = dist < 300.0f ? 0 : ( dist < 1000.0f ? 1 : 2 );
 	float r = table[weaponClass][band];

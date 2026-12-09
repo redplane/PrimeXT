@@ -33,6 +33,7 @@ const Choice kChoices[] = {
 	{ "weapon_hkusp",      "hkusp",      Slot::Secondary, "HK USP" },
 	{ "weapon_coltpython", "coltpython", Slot::Secondary, "Colt Python" },
 	{ "weapon_glock17",    "glock17",    Slot::Secondary, "Glock 17" },
+	{ "weapon_knife",      "knife",      Slot::Melee,     "Knife" },
 	{ "weapon_m61",        "m61",        Slot::Explosive, "M61" },
 	{ "weapon_flashbang",  "flashbang",  Slot::Flash,     "Flashbang" },
 };
@@ -125,7 +126,6 @@ const char *RejectName( Reject r )
 	case Reject::Unknown: return "unknown";
 	case Reject::WrongSlot: return "wrong-slot";
 	case Reject::NotChoosable: return "not-choosable";
-	case Reject::MeleeLocked: return "melee-locked";
 	default: return "";
 	}
 }
@@ -194,11 +194,6 @@ Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classna
 		const int tl = flen[i + 1];
 		if( tl == 0 )
 			continue;
-		if( slot == Slot::Melee )
-		{
-			AddReject( p, slot, Reject::MeleeLocked, tok, tl );
-			continue;
-		}
 		if( !TokenSyntaxOk( tok, tl ))
 		{
 			AddReject( p, slot, Reject::Unknown, tok, tl );
@@ -221,6 +216,35 @@ Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classna
 		AddReject( p, slot, ( isKnownWeapon && isKnownWeapon( cls )) ? Reject::NotChoosable : Reject::Unknown, tok, tl );
 	}
 	return p;
+}
+
+const Choice *DefaultMelee( void )
+{
+	return FindByClassname( kDefaultMeleeClassname );
+}
+
+bool FillDefaultMelee( Loadout &l )
+{
+	const int m = (int)Slot::Melee;
+	if( l.slot[m] )
+		return false;
+	l.slot[m] = DefaultMelee();
+	return l.slot[m] != nullptr;
+}
+
+bool IsMeleeChoice( const char *classname )
+{
+	const Choice *c = FindByClassname( classname );
+	return c && c->slot == Slot::Melee;
+}
+
+int PickInHand( const int weights[kSlotCount] )
+{
+	int best = -1;
+	for( int i = 0; i < kSlotCount; i++ )
+		if( weights[i] >= 0 && ( best < 0 || weights[i] > weights[best] ))
+			best = i;
+	return best;
 }
 
 int BuildWire( const Loadout &loadout, char *out, int size )

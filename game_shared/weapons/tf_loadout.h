@@ -14,7 +14,7 @@ namespace tf_loadout
 struct LoadoutItem
 {
 	const char *classname;
-	const char *ammoName;	// a tf_ammo name
+	const char *ammoName;	// a tf_ammo name; nullptr = the item has no ammo (the knife)
 	int reserveAmmo;	// the reserve the player has at least after the loadout (P12c)
 };
 

@@ -71,7 +71,7 @@ void PrintNotices( CBasePlayer *pl )
 	const Parsed &p = st.parsed;
 	if( p.malformed != Malformed::None )
 	{
-		Notice( pl, "Loadout: the server could not read your loadout; you get nothing" );
+		Notice( pl, "Loadout: the server could not read your loadout; you get the knife only" );
 		return;
 	}
 	for( int i = 0; i < p.rejectCount; i++ )
@@ -91,9 +91,6 @@ void PrintNotices( CBasePlayer *pl )
 				Notice( pl, "Loadout: the C4 cannot be chosen" );
 			else
 				Notice( pl, UTIL_VarArgs( "Loadout: \"%s\" cannot be chosen", r.token ));
-			break;
-		case Reject::MeleeLocked:
-			Notice( pl, "Loadout: no melee weapon can be chosen yet" );
 			break;
 		default:
 			break;
@@ -143,6 +140,13 @@ int ItemCount( CBasePlayer *pl )
 		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
 			n++;
 	return n;
+}
+
+// the HL auto-switch weight of a weapon class, -1 if unknown (P15as.3: the spawn selection and GetNextBestWeapon use the same number)
+int WeightOf( const char *classname )
+{
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( classname );
+	return e ? CBaseWeaponContext::ItemInfoArray[e->weaponId].iWeight : -1;
 }
 
 CBasePlayerItem *FindItem( CBasePlayer *pl, const char *classname )
@@ -299,14 +303,14 @@ CBasePlayerItem *TF_GiveLoadoutItem( CBasePlayer *pl, const char *classname )
 
 void Give( CBasePlayer *pl, const Loadout &l, const char *why )
 {
-	static const int order[4] = { (int)Slot::Primary, (int)Slot::Secondary, (int)Slot::Explosive, (int)Slot::Flash };
-	for( int k = 0; k < 4; k++ )
+	static const int order[5] = { (int)Slot::Primary, (int)Slot::Secondary, (int)Slot::Melee, (int)Slot::Explosive, (int)Slot::Flash };
+	for( int k = 0; k < 5; k++ )
 	{
 		const Choice *c = l.slot[order[k]];
 		if( !c )
 			continue;
 		const int hud = HudSlotOf( c->classname );
-		if( order[k] == (int)Slot::Primary || order[k] == (int)Slot::Secondary )
+		if( order[k] == (int)Slot::Primary || order[k] == (int)Slot::Secondary || order[k] == (int)Slot::Melee )
 		{
 			// NQ-1: a map item that fills the slot is replaced (removed, never dropped)
 			CBasePlayerItem *occupants[8];
@@ -330,26 +334,36 @@ void Equip( CBasePlayer *pl, const char *why )
 	const bool hadBomb = FindBomb( pl ) != nullptr;
 	const int stripped = Strip( pl, why );
 	const int mapEquip = TouchMapEquip( pl );
-	Give( pl, st.parsed.loadout, why );
 
-	// select: the primary, else the secondary, else the explosive grenade, else the flashbang, else the kept C4
+	// P15as.3: a loadout always holds a melee weapon: a missing or rejected melee entry (an old client, hand-edited data) is the knife
+	Loadout eff = st.parsed.loadout;
+	if( FillDefaultMelee( eff ))
+	{
+		bool rejected = false;
+		for( int i = 0; i < st.parsed.rejectCount; i++ )
+			if( st.parsed.rejects[i].slot == Slot::Melee )
+				rejected = true;
+		ALERT( at_console, "TFLOADOUT melee-default player=%d why=%s\n", pl->entindex(),
+			st.parsed.malformed != Malformed::None ? "malformed" : rejected ? "rejected" : "empty" );
+	}
+	Give( pl, eff, why );
+
+	// select (P15as.3): the given item with the highest auto-switch weight (primary, secondary, knife, grenades), ties in slot order, else the kept C4
 	if( !pl->m_pActiveItem )
 	{
-		const Slot pr[4] = { Slot::Primary, Slot::Secondary, Slot::Explosive, Slot::Flash };
-		const char *name = nullptr;
-		for( int k = 0; k < 4 && !name; k++ )
-			if( st.parsed.loadout.slot[(int)pr[k]] && FindItem( pl, st.parsed.loadout.slot[(int)pr[k]]->classname ))
-				name = st.parsed.loadout.slot[(int)pr[k]]->classname;
-		if( !name )
-			name = "weapon_c4";
-		if( name && FindItem( pl, name ))
+		int weights[kSlotCount];
+		for( int s = 0; s < kSlotCount; s++ )
+			weights[s] = ( eff.slot[s] && FindItem( pl, eff.slot[s]->classname )) ? WeightOf( eff.slot[s]->classname ) : -1;
+		const int pick = PickInHand( weights );
+		const char *name = pick >= 0 ? eff.slot[pick]->classname : "weapon_c4";
+		if( FindItem( pl, name ))
 			pl->SelectItem( name, tf_weapon_switch::How::Instant );
 	}
 
 	char given[256] = "";
 	for( int s = 0; s < kSlotCount; s++ )
 	{
-		const Choice *c = st.parsed.loadout.slot[s];
+		const Choice *c = eff.slot[s];
 		if( c && FindItem( pl, c->classname ))
 		{
 			if( given[0] )
