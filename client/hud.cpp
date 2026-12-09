@@ -8,6 +8,7 @@
 #include "minimap_markers.h"
 #include "hud_panels.h"
 #include "hud_firemode.h"
+#include "tf_loadout_client.h"
 
 #ifdef TF_DEV_TESTS
 extern void TF_HudStyle_RegisterSelfTest( void );
@@ -17,6 +18,7 @@ extern void TF_Bot_RegisterSelfTest( void );	// P15o
 extern void TF_Grenade_RegisterSelfTest( void );	// P15ac
 extern void TF_Corpse_RegisterSelfTest( void );	// P15o B
 extern void TF_Npc_RegisterSelfTest( void );	// P14c
+extern void TF_Loadout_RegisterSelfTest( void );	// P15aq.1
 #endif
 #include "tf_flash_effect.h"	// P15ag
 
@@ -67,6 +69,7 @@ static void TfDropUp_f( void ) { gEngfuncs.pfnServerCmd( "tf_dropup" ); }
 void CHud :: Init( void )
 {
 	InitHUDMessages();
+	TF_Loadout_Init();	// P15aq.1: the profile file, the _tfl userinfo key
 	gEngfuncs.pfnAddCommand( "+tfdrop", TfDropDown_f );
 	gEngfuncs.pfnAddCommand( "-tfdrop", TfDropUp_f );
 #ifdef TF_DEV_TESTS
@@ -77,6 +80,7 @@ void CHud :: Init( void )
 	TF_Grenade_RegisterSelfTest();	// P15ac
 	TF_Corpse_RegisterSelfTest();	// P15o B
 	TF_Npc_RegisterSelfTest();	// P14c
+	TF_Loadout_RegisterSelfTest();	// P15aq.1
 #endif
 
 	m_Ammo.Init();

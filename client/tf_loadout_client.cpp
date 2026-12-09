@@ -1,0 +1,164 @@
+/*
+tf_loadout_client.cpp - Tactical Force P15aq.1: see tf_loadout_client.h
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#include "hud.h"
+#include "utils.h"
+#include "tf_loadout_client.h"
+#include "tf_loadout_profile.h"
+#include <string>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+
+namespace
+{
+tf_loadout_profile::Store g_store;
+std::string g_dir;
+bool g_haveDir = false;
+
+void SendWire( const char *wire )
+{
+	gEngfuncs.Cvar_Set( tf_loadout_choice::kUserInfoKey, wire );
+	gEngfuncs.Con_DPrintf( "TFLOADOUT client wire=%s\n", wire[0] ? wire : "(empty)" );
+}
+
+void SendSelected( void )
+{
+	SendWire( tf_loadout_profile::WireForSelected( g_store ).c_str());
+}
+}
+
+void TF_Loadout_Reload( void )
+{
+	g_store = tf_loadout_profile::Store();
+	g_haveDir = tf_loadout_profile::Directory( g_dir );
+	if( !g_haveDir )
+	{
+		gEngfuncs.Con_Printf( "Loadout: your saved loadouts could not be read (no folder); you will get nothing\n" );
+		SendWire( "" );
+		return;
+	}
+	const tf_loadout_profile::LoadReport rep = tf_loadout_profile::LoadFile( g_dir, g_store );
+	switch( rep.result )
+	{
+	case tf_loadout_profile::LoadResult::Ok:
+		if( rep.droppedProfiles > 0 )
+			gEngfuncs.Con_Printf( "Loadout: %d profile(s) in your saved loadouts could not be used\n", rep.droppedProfiles );
+		break;
+	case tf_loadout_profile::LoadResult::Missing:
+		break;	// a brand-new player: no profile, an empty loadout, nothing to say
+	default:
+		gEngfuncs.Con_Printf( "Loadout: your saved loadouts could not be read (%s); you will get nothing\n", rep.detail.c_str());
+		break;
+	}
+	SendSelected();
+}
+
+#ifdef TF_DEV_TESTS
+namespace
+{
+using namespace tf_loadout_profile;
+
+void Save( void )
+{
+	if( !g_haveDir )
+		return;
+	if( SaveFile( g_dir, g_store, false, nullptr ) != SaveResult::Ok )
+		gEngfuncs.Con_Printf( "Loadout: the loadouts could not be saved in %s\n", g_dir.c_str());
+	SendSelected();
+}
+
+void Show_f( void )
+{
+	gEngfuncs.Con_Printf( "loadouts: dir=%s profiles=%d selected=%d wire=%s\n", g_dir.c_str(), (int)g_store.profiles.size(), g_store.selectedProfile, WireForSelected( g_store ).c_str());
+	for( int i = 0; i < (int)g_store.profiles.size(); i++ )
+	{
+		const Profile &p = g_store.profiles[i];
+		for( int l = 0; l < kLoadouts; l++ )
+			gEngfuncs.Con_Printf( "  %s%s #%d%s: %s / %s / %s / %s / %s\n", i == g_store.selectedProfile ? "*" : " ", p.name.c_str(), l + 1, l == p.selectedLoadout ? " (selected)" : "",
+				p.loadouts[l].slot[0].c_str(), p.loadouts[l].slot[1].c_str(), p.loadouts[l].slot[2].c_str(), p.loadouts[l].slot[3].c_str(), p.loadouts[l].slot[4].c_str());
+	}
+}
+
+void Profile_f( void )
+{
+	if( gEngfuncs.Cmd_Argc() < 2 )
+	{
+		gEngfuncs.Con_Printf( "usage: tf_dev_loadout_profile <name>\n" );
+		return;
+	}
+	const char *name = gEngfuncs.Cmd_Argv( 1 );
+	for( int i = 0; i < (int)g_store.profiles.size(); i++ )
+		if( g_store.profiles[i].name == name )
+		{
+			SelectProfile( g_store, i );
+			Save();
+			return;
+		}
+	const NameCheck c = CreateProfile( g_store, name );
+	if( c != NameCheck::Ok )
+		gEngfuncs.Con_Printf( "tf_dev_loadout_profile: refused (%d)\n", (int)c );
+	Save();
+}
+
+void Select_f( void )
+{
+	if( gEngfuncs.Cmd_Argc() < 2 || !SelectLoadout( g_store, atoi( gEngfuncs.Cmd_Argv( 1 )) - 1 ))
+		gEngfuncs.Con_Printf( "usage: tf_dev_loadout_select <1-3> (needs a profile)\n" );
+	Save();
+}
+
+void Set_f( void )
+{
+	if( gEngfuncs.Cmd_Argc() < 4 )
+	{
+		gEngfuncs.Con_Printf( "usage: tf_dev_loadout_set <1-3> <primary|secondary|melee|explosive|flash> <classname|->\n" );
+		return;
+	}
+	const int l = atoi( gEngfuncs.Cmd_Argv( 1 )) - 1;
+	const char *slotName = gEngfuncs.Cmd_Argv( 2 );
+	const char *cls = gEngfuncs.Cmd_Argv( 3 );
+	if( g_store.selectedProfile < 0 || l < 0 || l >= kLoadouts )
+	{
+		gEngfuncs.Con_Printf( "tf_dev_loadout_set: needs a profile and a loadout 1-3\n" );
+		return;
+	}
+	int slot = -1;
+	for( int s = 0; s < tf_loadout_choice::kSlotCount; s++ )
+		if( !strcmp( slotName, tf_loadout_choice::SlotName( (tf_loadout_choice::Slot)s )))
+			slot = s;
+	if( slot < 0 )
+	{
+		gEngfuncs.Con_Printf( "tf_dev_loadout_set: unknown slot %s\n", slotName );
+		return;
+	}
+	// a dev command: any class name is stored as typed (the server judges it), "-" clears
+	g_store.profiles[g_store.selectedProfile].loadouts[l].slot[slot] = strcmp( cls, "-" ) ? cls : "";
+	Save();
+}
+
+void Wire_f( void )
+{
+	SendWire( gEngfuncs.Cmd_Argc() > 1 ? gEngfuncs.Cmd_Argv( 1 ) : "" );	// raw, bypassing the file (the malformed cases)
+}
+}
+#endif
+
+void TF_Loadout_Init( void )
+{
+	gEngfuncs.pfnRegisterVariable( tf_loadout_choice::kUserInfoKey, "", FCVAR_USERINFO );
+#ifdef TF_DEV_TESTS
+	gEngfuncs.pfnAddCommand( "tf_dev_loadout_show", Show_f );
+	gEngfuncs.pfnAddCommand( "tf_dev_loadout_profile", Profile_f );
+	gEngfuncs.pfnAddCommand( "tf_dev_loadout_select", Select_f );
+	gEngfuncs.pfnAddCommand( "tf_dev_loadout_set", Set_f );
+	gEngfuncs.pfnAddCommand( "tf_dev_loadout_wire", Wire_f );
+#endif
+	TF_Loadout_Reload();
+}

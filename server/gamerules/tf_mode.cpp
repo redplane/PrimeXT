@@ -204,7 +204,7 @@ public:
 		return m_phase == Phase::Idle ? defaultAnswer : false;
 	}
 
-	bool SkipSpawnLoadout( CBasePlayer *pl ) override { return pl && pl == m_keepFor; }
+	bool SkipSpawnLoadout( CBasePlayer *pl ) override { return pl && pl == m_keepFor && FBitSet( pl->pev->flags, FL_FAKECLIENT ); }	// P15aq.1 (NQ-5): bots only; a human survivor is stripped and re-equipped at every round start
 
 protected:
 	bool TeamDamageExempt( void ) const override { return tf_bomb::BlastInProgress(); }	// the bomb blast (CS: it hurts everyone) is not team damage
@@ -412,9 +412,15 @@ private:
 		}
 	}
 
-	// a survivor keeps his weapons, magazines and reserve ammo (Q-F3); the rest of the spawn is the ordinary one
+	// a BOT survivor keeps his weapons, magazines and reserve ammo (Q-F3); the rest of the spawn is the ordinary one.
+	// P15aq.1 (NQ-5): a human survivor is the plain respawn: tf_loadout_server::PlayerSpawn strips him and gives his loadout
 	void RespawnSurvivor( CBasePlayer *p )
 	{
+		if( !FBitSet( p->pev->flags, FL_FAKECLIENT ))
+		{
+			respawn( p, FALSE );
+			return;
+		}
 		int ammo[MAX_AMMO_SLOTS];
 		memcpy( ammo, p->m_rgAmmo, sizeof( ammo ));
 		CBasePlayerItem *active = p->m_pActiveItem;
@@ -445,6 +451,7 @@ private:
 		ALERT( at_console, "TFROUND restart removed bombs=%d boxes=%d armouries=%d bodies=%d\n", bombs, boxes, armouries, bodies );
 
 		tf_bot_manager::RoundStartBegin();		// P15o-D: the respawns below leave the bots' primary to OnRoundStart
+		tf_loadout_server::SetSpawnReason( "round", m_round );	// P15aq.1: every human is re-equipped (strip, then his loadout) before the C4 is handed out
 		CBasePlayer *rebels[32];
 		int nRebels = 0;
 		int nPlayers = 0;
@@ -468,6 +475,7 @@ private:
 				rebels[nRebels++] = p;
 		}
 
+		tf_loadout_server::SetSpawnReason( "spawn", 0 );
 		const int pick = tf_round_rules::PickC4Carrier( nRebels, (unsigned)RANDOM_LONG( 0, 0x7fffff ));
 		if( pick >= 0 )
 		{

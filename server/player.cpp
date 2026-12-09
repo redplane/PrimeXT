@@ -168,6 +168,9 @@ BEGIN_DATADESC( CBasePlayer )
 	DEFINE_FUNCTION( PlayerDeathThink ),
 	DEFINE_FIELD( m_iSndRoomtype, FIELD_INTEGER ),
 	DEFINE_FIELD( m_flFlashMuffleEnd, FIELD_TIME ),
+	DEFINE_FIELD( m_vecTfSpawnPoint, FIELD_VECTOR ),	// P15aq.1
+	DEFINE_FIELD( m_fTfHasSpawnPoint, FIELD_BOOLEAN ),
+	DEFINE_FIELD( m_fTfWeaponUsed, FIELD_BOOLEAN ),
 END_DATADESC()	
 
 LINK_ENTITY_TO_CLASS( player, CBasePlayer );
@@ -3263,6 +3266,7 @@ int CBasePlayer::Restore( CRestore &restore )
 
 	g_ulModelIndexPlayer = pev->modelindex;
 	m_iTfModelIndex = pev->modelindex;
+	tf_loadout_server::OnRestore( this );	// P15aq.1: a level change or a loaded save is not a new game: the player keeps what he carries
 
 	if ( FBitSet(pev->flags, FL_DUCKING) ) 
 	{
@@ -3742,7 +3746,8 @@ void CBasePlayer::GiveNamedItem( const char *pszName )
 	DispatchTouch( pEnt->edict(), ENT( pev ));
 }
 
-// P11c: the default Tactical Force loadout (OQ-P1): every spawn gives each item of tf_loadout, then its reserve ammo
+// P11c: the default Tactical Force loadout (OQ-P1): each item of tf_loadout, then its reserve ammo.
+// P15aq.1: given to BOTS only (the spawn of a human is tf_loadout_server::PlayerSpawn: his own loadout, an empty one gives nothing)
 void TF_GiveDefaultLoadout( CBasePlayer *pPlayer )
 {
 	int count = 0;

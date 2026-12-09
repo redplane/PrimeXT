@@ -1,0 +1,390 @@
+/*
+tf_loadout_server.cpp - Tactical Force P15aq.1: see tf_loadout_server.h
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "player.h"
+#include "weapons.h"
+#include "gamerules.h"
+#include "tf_loadout_server.h"
+#include "tf_bomb.h"
+#include "user_messages.h"
+#include "tf_mode.h"
+#include "tf_game_mode.h"
+#include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_ammo.h"
+#include "weapons/tf_loadout.h"
+#include "bot/tf_bot_manager.h"
+#include <string.h>
+#include <stdio.h>
+
+namespace tf_loadout_server
+{
+using namespace tf_loadout_choice;
+
+namespace
+{
+char g_reason[16] = "spawn";
+int g_reasonRound = 0;
+int g_recvLines = 0;
+int g_equipLines = 0;
+
+bool IsKnownWeapon( const char *classname )
+{
+	return tf_weapon_registry::FindByClassname( classname ) != nullptr;
+}
+
+bool IsBotPlayer( const CBasePlayer *pl )
+{
+	return pl && FBitSet( pl->pev->flags, FL_FAKECLIENT );
+}
+
+const char *SlotText( const Loadout &l, int s )
+{
+	return l.slot[s] ? l.slot[s]->classname : "-";
+}
+
+void Notice( CBasePlayer *pl, const char *text )
+{
+	ClientPrint( pl->pev, HUD_PRINTTALK, UTIL_VarArgs( "%s\n", text ));
+}
+
+// the messages a parse earned (printed once per new raw value)
+void PrintNotices( CBasePlayer *pl )
+{
+	PlayerState &st = pl->m_tfLoadout;
+	if( !st.noticePending )
+		return;
+	st.noticePending = false;
+	const Parsed &p = st.parsed;
+	if( p.malformed != Malformed::None )
+	{
+		Notice( pl, "Loadout: the server could not read your loadout; you get nothing" );
+		return;
+	}
+	for( int i = 0; i < p.rejectCount; i++ )
+	{
+		const SlotReject &r = p.rejects[i];
+		const Choice *c = FindByToken( r.token );
+		switch( r.why )
+		{
+		case Reject::Unknown:
+			Notice( pl, UTIL_VarArgs( "Loadout: \"%s\" is not a weapon on this server", r.token ));
+			break;
+		case Reject::WrongSlot:
+			Notice( pl, UTIL_VarArgs( "Loadout: %s was not given (it is not a %s weapon)", c ? c->displayName : r.token, SlotName( r.slot )));
+			break;
+		case Reject::NotChoosable:
+			if( !strcmp( r.token, "c4" ))
+				Notice( pl, "Loadout: the C4 cannot be chosen" );
+			else
+				Notice( pl, UTIL_VarArgs( "Loadout: \"%s\" cannot be chosen", r.token ));
+			break;
+		case Reject::MeleeLocked:
+			Notice( pl, "Loadout: no melee weapon can be chosen yet" );
+			break;
+		default:
+			break;
+		}
+	}
+}
+
+void LogParsed( CBasePlayer *pl, const char *source )
+{
+	PlayerState &st = pl->m_tfLoadout;
+	const Parsed &p = st.parsed;
+	const float now = gpGlobals->time;
+	if( now - st.logWindowStart >= kLogWindow || now < st.logWindowStart )
+	{
+		st.logWindowStart = now;
+		st.logCount = 0;
+	}
+	if( st.logCount >= kLogBurst )
+	{
+		st.suppressed++;
+		return;
+	}
+	st.logCount++;
+	char extra[32] = "";
+	if( st.suppressed > 0 )
+		snprintf( extra, sizeof( extra ), " suppressed=%d", st.suppressed );
+	st.suppressed = 0;
+	g_recvLines++;
+	ALERT( at_console, "TFLOADOUT recv player=%d src=%s primary=%s secondary=%s melee=%s explosive=%s flash=%s rejected=%d malformed=%s%s\n", pl->entindex(), source,
+		SlotText( p.loadout, 0 ), SlotText( p.loadout, 1 ), SlotText( p.loadout, 2 ), SlotText( p.loadout, 3 ), SlotText( p.loadout, 4 ),
+		p.rejectCount, MalformedName( p.malformed ), extra );
+	for( int i = 0; i < p.rejectCount; i++ )
+		ALERT( at_console, "TFLOADOUT reject player=%d slot=%s token=%s why=%s\n", pl->entindex(), SlotName( p.rejects[i].slot ), p.rejects[i].token, RejectName( p.rejects[i].why ));
+}
+
+// the HUD slot (ItemInfo::iSlot) of a weapon class, -1 if unknown
+int HudSlotOf( const char *classname )
+{
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( classname );
+	return e ? CBaseWeaponContext::ItemInfoArray[e->weaponId].iSlot : -1;
+}
+
+int ItemCount( CBasePlayer *pl )
+{
+	int n = 0;
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+			n++;
+	return n;
+}
+
+CBasePlayerItem *FindItem( CBasePlayer *pl, const char *classname )
+{
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+			if( FClassnameIs( it->pev, classname ))
+				return it;
+	return nullptr;
+}
+
+CBasePlayerItem *FindBomb( CBasePlayer *pl )
+{
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+			if( it->TF_IsBomb())
+				return it;
+	return nullptr;
+}
+
+void RemoveOne( CBasePlayer *pl, CBasePlayerItem *it )
+{
+	pl->RemoveWeapon( it->iWeaponID());
+	pl->RemovePlayerItem( it );
+	it->Kill();
+}
+
+// touch every game_player_equip: returns how many items the player has after minus before
+int TouchMapEquip( CBasePlayer *pl )
+{
+	const int before = ItemCount( pl );
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, "game_player_equip" )))
+		e->Touch( pl );
+	return ItemCount( pl ) - before;
+}
+
+void TopUpAmmo( CBasePlayer *pl, const char *classname )
+{
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( classname );
+	if( !e )
+		return;
+	const char *ammoName = CBaseWeaponContext::ItemInfoArray[e->weaponId].pszAmmo1;
+	const tf_ammo::AmmoType *ammo = ammoName ? tf_ammo::ByName( ammoName ) : nullptr;
+	if( !ammo )
+		return;
+	const int idx = CBasePlayer::GetAmmoIndex( ammo->name );
+	if( idx < 0 )
+		return;
+	const int have = pl->AmmoInventory( idx );
+	if( have < ammo->maxCarry )
+		pl->GiveAmmo( ammo->maxCarry - have, (char *)ammo->name, ammo->maxCarry );
+}
+}
+
+void SetSpawnReason( const char *why, int round )
+{
+	snprintf( g_reason, sizeof( g_reason ), "%s", why ? why : "spawn" );
+	g_reasonRound = round;
+}
+
+#ifdef TF_DEV_TESTS
+int TestRecvLines( void ) { return g_recvLines; }
+int TestEquipLines( void ) { return g_equipLines; }
+const Parsed &TestParsed( CBasePlayer *pl ) { return pl->m_tfLoadout.parsed; }
+void TestResetLogLimit( CBasePlayer *pl ) { pl->m_tfLoadout.logCount = 0; pl->m_tfLoadout.suppressed = 0; pl->m_tfLoadout.logWindowStart = gpGlobals->time; }
+#endif
+
+void OnUserInfo( CBasePlayer *pl, const char *wire, const char *source )
+{
+	if( !pl || IsBotPlayer( pl ))	// a bot never has a loadout
+		return;
+	if( !wire )
+		wire = "";
+	PlayerState &st = pl->m_tfLoadout;
+	const int len = (int)strlen( wire );
+	if( st.rawLen == len && !strncmp( st.raw, wire, sizeof( st.raw ) - 1 ))
+		return;		// unchanged (spam costs a compare)
+
+	st.rawLen = len;
+	snprintf( st.raw, sizeof( st.raw ), "%s", wire );	// cut to 63 characters
+	st.parsed = ParseWire( wire, IsKnownWeapon );
+	st.noticePending = ( st.parsed.malformed != Malformed::None ) || st.parsed.rejectCount > 0;
+
+	LogParsed( pl, source ? source : "userinfo" );
+
+	if( source && !strcmp( source, "userinfo" ) && pl->IsAlive() && !IsBotPlayer( pl ))
+		PrintNotices( pl );
+}
+
+int Strip( CBasePlayer *pl, const char *why )
+{
+	pl->TF_CancelPendingSwitch( "loadout", false );
+	pl->TF_DropKeyCancel( why );
+	tf_bomb::PlantAbort( pl, why );
+
+	if( pl->m_pActiveItem )
+	{
+		pl->ResetAutoaim();
+		pl->m_pActiveItem->Holster();		// a pin-out grenade becomes safe: never released live here
+		pl->m_pActiveItem = nullptr;
+	}
+	pl->m_pLastItem = nullptr;
+
+	CBasePlayerItem *bomb = FindBomb( pl );
+	int removed = 0;
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+	{
+		CBasePlayerItem *it = pl->m_rgpPlayerItems[t];
+		while( it )
+		{
+			CBasePlayerItem *next = it->m_pNext;
+			if( !it->TF_IsBomb())
+			{
+				RemoveOne( pl, it );
+				removed++;
+			}
+			it = next;
+		}
+	}
+
+	int keepAmmo = -1;
+	if( bomb )
+	{
+		const char *a = CBaseWeaponContext::ItemInfoArray[bomb->iWeaponID()].pszAmmo1;
+		keepAmmo = a ? CBasePlayer::GetAmmoIndex( a ) : -1;
+	}
+	for( int i = 0; i < MAX_AMMO_SLOTS; i++ )
+		if( i != keepAmmo )
+			pl->m_rgAmmo[i] = 0;
+
+	if( !pl->m_pActiveItem )
+	{
+		pl->pev->viewmodel = 0;
+		pl->pev->weaponmodel = 0;
+	}
+	pl->UpdateClientData();
+	MESSAGE_BEGIN( MSG_ONE, gmsgCurWeapon, NULL, pl->pev );
+		WRITE_BYTE( 0 );
+		WRITE_BYTE( 0 );
+		WRITE_BYTE( 0 );
+	MESSAGE_END();
+	return removed;
+}
+
+CBasePlayerItem *TF_GiveLoadoutItem( CBasePlayer *pl, const char *classname )
+{
+	if( !pl->TF_GiveNewItem( classname ))	// a refused entity is removed there
+		return nullptr;
+	return FindItem( pl, classname );
+}
+
+void Give( CBasePlayer *pl, const Loadout &l, const char *why )
+{
+	static const int order[4] = { (int)Slot::Primary, (int)Slot::Secondary, (int)Slot::Explosive, (int)Slot::Flash };
+	for( int k = 0; k < 4; k++ )
+	{
+		const Choice *c = l.slot[order[k]];
+		if( !c )
+			continue;
+		const int hud = HudSlotOf( c->classname );
+		if( order[k] == (int)Slot::Primary || order[k] == (int)Slot::Secondary )
+		{
+			// NQ-1: a map item that fills the slot is replaced (removed, never dropped)
+			CBasePlayerItem *occupants[8];
+			const int n = pl->TF_CountItemsInSlot( hud, occupants, 8 );
+			for( int i = 0; i < n; i++ )
+				if( !occupants[i]->TF_IsBomb())
+					RemoveOne( pl, occupants[i] );
+		}
+		if( !TF_GiveLoadoutItem( pl, c->classname ))
+		{
+			ALERT( at_console, "TFLOADOUT give-failed player=%d weapon=%s why=%s\n", pl->entindex(), c->classname, why );
+			continue;
+		}
+		TopUpAmmo( pl, c->classname );
+	}
+}
+
+void Equip( CBasePlayer *pl, const char *why )
+{
+	PlayerState &st = pl->m_tfLoadout;
+	const bool hadBomb = FindBomb( pl ) != nullptr;
+	const int stripped = Strip( pl, why );
+	const int mapEquip = TouchMapEquip( pl );
+	Give( pl, st.parsed.loadout, why );
+
+	// select: the primary, else the secondary, else the explosive grenade, else the flashbang, else the kept C4
+	if( !pl->m_pActiveItem )
+	{
+		const Slot pr[4] = { Slot::Primary, Slot::Secondary, Slot::Explosive, Slot::Flash };
+		const char *name = nullptr;
+		for( int k = 0; k < 4 && !name; k++ )
+			if( st.parsed.loadout.slot[(int)pr[k]] && FindItem( pl, st.parsed.loadout.slot[(int)pr[k]]->classname ))
+				name = st.parsed.loadout.slot[(int)pr[k]]->classname;
+		if( !name )
+			name = "weapon_c4";
+		if( name && FindItem( pl, name ))
+			pl->SelectItem( name, tf_weapon_switch::How::Instant );
+	}
+
+	char given[256] = "";
+	for( int s = 0; s < kSlotCount; s++ )
+	{
+		const Choice *c = st.parsed.loadout.slot[s];
+		if( c && FindItem( pl, c->classname ))
+		{
+			if( given[0] )
+				strncat( given, ",", sizeof( given ) - strlen( given ) - 1 );
+			strncat( given, c->classname, sizeof( given ) - strlen( given ) - 1 );
+		}
+	}
+	char round[24] = "";
+	if( !strcmp( why, "round" ))
+		snprintf( round, sizeof( round ), " round=%d", g_reasonRound );
+	g_equipLines++;
+	ALERT( at_console, "TFLOADOUT equip player=%d why=%s%s stripped=%d kept-c4=%d map-equip=%d given=%s active=%s mode=%s sp=%d\n", pl->entindex(), why, round, stripped,
+		hadBomb ? 1 : 0, mapEquip, given[0] ? given : "none", pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none",
+		tf_game_mode::Name( g_pGameRules->Mode()->Kind()), g_pGameRules->IsMultiplayer() ? 0 : 1 );
+	PrintNotices( pl );
+}
+
+void PlayerSpawn( CBasePlayer *pl, bool keepCarried )
+{
+	if( IsBotPlayer( pl ))
+	{
+		// bots: today's spawn (game_player_equip, then the default loadout unless the bomb-defuse survivor keeps what he carries)
+		TouchMapEquip( pl );
+		if( !keepCarried )
+			TF_GiveDefaultLoadout( pl );
+		return;
+	}
+
+	pl->m_vecTfSpawnPoint = pl->GetAbsOrigin();
+	pl->m_fTfHasSpawnPoint = TRUE;
+	pl->m_fTfWeaponUsed = FALSE;
+
+	// the client's value is already in the info buffer at the first spawn (ClientUserInfoChanged returns early before the entity exists)
+	char *info = g_engfuncs.pfnGetInfoKeyBuffer( pl->edict());
+	OnUserInfo( pl, info ? g_engfuncs.pfnInfoKeyValue( info, kUserInfoKey ) : "", "spawn" );
+	Equip( pl, g_reason );
+}
+
+void OnRestore( CBasePlayer *pl )
+{
+	if( pl )
+		pl->m_fTfHasSpawnPoint = FALSE;
+}
+
+}
