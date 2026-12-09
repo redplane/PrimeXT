@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #pragma once
 #include "weapon_context.h"
+#include "weapons/tf_gun_weapon.h"
 #include "weapon_layer.h"
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/tf_trigger_mode.h"
@@ -64,7 +65,7 @@ constexpr tf_recoil::CsKickParams kKickStand = { 0.3f, 0.225f, 0.125f, 0.02f, 3.
 const tf_recoil::CsKickParams &KickFor( bool onGround, bool ducking, float speed2D );
 }
 
-class CP90WeaponContext : public CBaseWeaponContext
+class CP90WeaponContext : public CBasePlayerGun
 {
 public:
 	CP90WeaponContext() = delete;

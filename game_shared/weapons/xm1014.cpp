@@ -27,7 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #endif
 
 CXM1014WeaponContext::CXM1014WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), XM1014_CHAMBER, XM1014_EJECTS_SHELLS, XM1014_TRIGGER_MODES ),
+	CBasePlayerGun( std::move( layer ), XM1014_CHAMBER, XM1014_EJECTS_SHELLS, XM1014_TRIGGER_MODES ),
 	m_fReloadInterrupt( 0 ),
 	m_fReloadFromEmpty( 0 )
 {

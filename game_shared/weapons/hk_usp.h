@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #pragma once
 #include "weapon_context.h"
+#include "weapons/tf_gun_weapon.h"
 #include "weapon_layer.h"
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/tf_trigger_mode.h"
@@ -50,7 +51,7 @@ static_assert( tf_trigger::IsValidDef( HKUSP_TRIGGER_MODES ), "P12i A3: the defa
 #define HKUSP_SHELL_RIGHT	5.0f
 
 // P14c: the speed penalty comes from the weight (WeightKg)
-class CHKUSPWeaponContext : public CBaseWeaponContext
+class CHKUSPWeaponContext : public CBasePlayerGun
 {
 public:
 	CHKUSPWeaponContext() = delete;

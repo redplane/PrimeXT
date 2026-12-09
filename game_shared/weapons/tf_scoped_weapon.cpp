@@ -26,7 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #endif
 
 CScopedWeaponContext::CScopedWeaponContext( std::unique_ptr<IWeaponLayer> &&layer, bool canChamberRound, bool ejectsShells, tf_trigger::ModeDef modes ) :
-	CBaseWeaponContext( std::move( layer ), canChamberRound, ejectsShells, modes ),
+	CBasePlayerGun( std::move( layer ), canChamberRound, ejectsShells, modes ),
 	m_fResumeZoom( 0 ),
 	m_fMissingRowLogged( false )
 {

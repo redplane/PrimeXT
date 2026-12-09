@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #pragma once
 #include "weapon_context.h"
+#include "weapons/tf_gun_weapon.h"
 #include "weapon_layer.h"
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/tf_shotgun_reload.h"
@@ -78,7 +79,7 @@ constexpr int InterruptOf( int extra ) { return extra & 1; }
 constexpr int FromEmptyOf( int extra ) { return ( extra >> 1 ) & 1; }
 }
 
-class CM3WeaponContext : public CBaseWeaponContext
+class CM3WeaponContext : public CBasePlayerGun
 {
 public:
 	CM3WeaponContext() = delete;

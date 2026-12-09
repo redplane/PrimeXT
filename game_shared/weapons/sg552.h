@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #pragma once
 #include "weapon_context.h"
+#include "weapons/tf_gun_weapon.h"
 #include "weapon_layer.h"
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/tf_trigger_mode.h"
@@ -42,8 +43,9 @@ the Free Software Foundation, either version 3 of the License, or
 #define SG552_CHAMBER		true	// [human] 2026-12-04: a reload with a round loaded gives 30 + 1, from empty 30 (P11f flag)
 #define SG552_EJECTS_SHELLS	true
 #define SG552_TRACER		true
-#define SG552_BURST_DEF	tf_trigger::BurstDef{ 3, 0.05f, 0.10f, 0.55f }	// P15q2: a 3-round burst with the FAMAS timings (CS burst: [RGD] wpn_famas.cpp:117, :213; weapons.cpp:815, :861-866)
+#define SG552_BURST_DEF	tf_trigger::MakeBurst( 0.05f, 0.10f, 0.55f )	// P15q2: a 3-round burst with the FAMAS timings (CS burst: [RGD] wpn_famas.cpp:117, :213; weapons.cpp:815, :861-866)
 #define SG552_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto | tf_trigger::kBurst, tf_trigger::kFullAuto, SG552_BURST_DEF }	// [human] 2026-12-04: Semi, Full-Auto and 3-round Burst, born in Full-Auto
+static_assert( tf_trigger::SameBurst( SG552_BURST_DEF, tf_trigger::BurstDef{ 3, 0.05f, 0.10f, 0.55f } ), "P15au.1: the burst is unchanged: 3 rounds, 0.05 / 0.10 s gaps, 0.55 s cycle" );
 static_assert( tf_trigger::IsValidDef( SG552_TRIGGER_MODES ), "P15q: the SG 552 mode table is valid" );
 // sustained-fire accuracy: the defaults (CLAUDE.md: drop 1 %, min 70 %, stable 1.5 s); no override was named, so no SustainedFor row
 // P15p: used only when the model cannot be read (the named set reads every length from the v_ model)
@@ -69,7 +71,7 @@ constexpr tf_recoil::CsKickParams kKickStand = { 0.625f, 0.375f, 0.25f, 0.0125f,
 const tf_recoil::CsKickParams &KickFor( bool onGround, bool ducking, float speed2D );
 }
 
-class CSG552WeaponContext : public CBaseWeaponContext
+class CSG552WeaponContext : public CBasePlayerGun
 {
 public:
 	CSG552WeaponContext() = delete;

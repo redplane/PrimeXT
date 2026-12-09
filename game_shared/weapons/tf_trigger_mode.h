@@ -47,6 +47,23 @@ constexpr bool IsValidBurst( const BurstDef &b )
 	return b.rounds >= 2 && b.rounds <= 3 && b.firstGap > 0.0f && b.laterGap > 0.0f
 		&& b.cycle >= b.firstGap + ( b.rounds - 2 ) * b.laterGap;
 }
+
+// P15au.1 (human, 2026-12-10): the rounds one pull fires in Burst mode is a property of the gun type (CBasePlayerGun::BurstRounds); it is stored in the
+// gun's burst table so that the timing is validated against it at compile time (IsValidBurst). The default is 3. Valid only with 2 or 3 rounds: the
+// networked "burst rounds left" field is 2 bits (PackNetState, m_iWeaponState bits 4-5); a longer burst would first widen that field.
+constexpr uint8_t kDefaultBurstRounds = 3;
+constexpr BurstDef MakeBurst( float firstGap, float laterGap, float cycle, uint8_t rounds = kDefaultBurstRounds )
+{
+	return BurstDef{ rounds, firstGap, laterGap, cycle };
+}
+// P15au.1: the rounds one pull fires in Burst mode for this mode table; 0 when Burst is not supported.
+constexpr int BurstRoundsOf( const ModeDef &d ) { return ( d.supported & kBurst ) ? d.burst.rounds : 0; }
+constexpr bool SameBurst( const BurstDef &a, const BurstDef &b )
+{
+	return a.rounds == b.rounds && a.firstGap == b.firstGap && a.laterGap == b.laterGap && a.cycle == b.cycle;
+}
+static_assert( MakeBurst( 0.05f, 0.10f, 0.55f ).rounds == 3, "P15au.1: a burst that names no rounds fires 3" );
+static_assert( MakeBurst( 0.075f, 0.075f, 0.55f, 2 ).rounds == 2, "P15au.1: a burst may name 2 rounds" );
 constexpr bool IsValidDef( const ModeDef &d )
 {
 	return d.supported != 0 && ( d.supported & ~(int)kKnownModes ) == 0 && IsSupported( d, d.defaultMode )

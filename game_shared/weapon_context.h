@@ -39,6 +39,8 @@ struct WeaponNetExtra
 	float fuser3 = 0.0f;
 };
 
+class CBasePlayerGun;	// P15au.1
+
 class CBaseWeaponContext
 {
 public:
@@ -121,6 +123,10 @@ public:
 	float GetNextPrimaryAttackDelay(float delay);
 	bool CanAttack(float attack_time);
 
+	// P15au.1: nullptr unless the weapon is a gun (CBasePlayerGun overrides). Generic code asks here instead of switching on the weapon id.
+	virtual CBasePlayerGun *AsGun() { return nullptr; }
+	virtual const CBasePlayerGun *AsGun() const { return nullptr; }
+	bool IsGun() const { return AsGun() != nullptr; }
 	// Tactical Force P11f: can this weapon keep one round in the chamber? Fixed per weapon, set by its constructor, read-only.
 	// With a chamber, a reload with at least 1 round loaded fills to magazine + 1; from empty it fills to the magazine.
 	bool CanChamberRound() const { return m_fCanChamberRound; }

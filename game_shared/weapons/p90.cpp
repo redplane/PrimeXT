@@ -41,7 +41,7 @@ const tf_recoil::CsKickParams &KickFor( bool onGround, bool ducking, float speed
 }
 
 CP90WeaponContext::CP90WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), P90_CHAMBER, P90_EJECTS_SHELLS, P90_TRIGGER_MODES ),
+	CBasePlayerGun( std::move( layer ), P90_CHAMBER, P90_EJECTS_SHELLS, P90_TRIGGER_MODES ),
 	m_iKickDirection( 0 )
 {
 	m_iDefaultAmmo = P90_DEFAULT_GIVE;

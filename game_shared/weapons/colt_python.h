@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #pragma once
 #include "weapon_context.h"
+#include "weapons/tf_gun_weapon.h"
 #include "weapon_layer.h"
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/tf_trigger_mode.h"
@@ -73,7 +74,7 @@ inline const char *FireSoundForRoll( int roll )
 }
 
 // P14c: the speed penalty comes from the weight (WeightKg)
-class CColtPythonWeaponContext : public CBaseWeaponContext
+class CColtPythonWeaponContext : public CBasePlayerGun
 {
 public:
 	CColtPythonWeaponContext() = delete;
