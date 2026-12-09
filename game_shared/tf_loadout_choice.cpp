@@ -385,6 +385,11 @@ bool UiCanApply( const UiState &s )
 	return s.verdict == (int)Verdict::Allowed;
 }
 
+bool ShouldOpenOnB( const UiState &s )
+{
+	return UiCanApply( s );	// waiting (-1), locked, not playing, no spawn point: B does nothing
+}
+
 int FitText( const char *text, int maxChars, char *out, int size )
 {
 	if( !out || size <= 0 )

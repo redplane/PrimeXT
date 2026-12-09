@@ -98,6 +98,7 @@ unsigned WireTag( const char *wire );		// 1..65535 for any text (FNV-1a folded t
 struct UiState { int verdict = -1; int event = 0; int sequence = 0; int tag = 0; };
 UiState ParseState( const char *text );		// a missing or damaged text gives the "waiting" state (-1 0 0)
 const char *UiStatusLine( const UiState &s );	// the line the screen shows: "Change allowed", the verdict text, "Loadout changed", "Waiting for the server"
-bool UiCanApply( const UiState &s );		// true only for a heard Allowed verdict (Use now enabled)
+bool UiCanApply( const UiState &s );
+bool ShouldOpenOnB( const UiState &s );	// P15aq.3c: the key B opens the screen only on an Allowed verdict (human 2026-12-09: locked = B does nothing)		// true only for a heard Allowed verdict (Use now enabled)
 
 }
