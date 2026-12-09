@@ -230,6 +230,24 @@ DECLARE_COMMAND( m_Ammo, PrevWeapon );
 #define AMMO_LARGE_WIDTH	20
 #define HISTORY_DRAW_TIME	"5"
 
+#ifdef TF_DEV_TESTS
+// P15aq.3b: tf_test_clientsync [want]: the client weapon table holds every weapon the server says the player carries (bits == table) and the HUD is not in the dead state
+static void TfClientSync_f( void )
+{
+	int bits = 0, table = 0;
+	for( int i = 0; i < MAX_WEAPONS; i++ )
+		if( gHUD.HasWeapon( i ))
+			bits++;
+	for( int s = 0; s <= MAX_WEAPON_SLOTS; s++ )
+		for( int p = 0; p <= MAX_WEAPON_POSITIONS; p++ )
+			if( gWR.GetWeaponSlot( s, p ) && gWR.GetWeaponSlot( s, p )->iId )
+				table++;
+	const int want = gEngfuncs.Cmd_Argc() > 1 ? atoi( gEngfuncs.Cmd_Argv( 1 )) : -1;
+	const bool ok = bits > 0 && table == bits && ( want < 0 || table >= want ) && !gHUD.m_fPlayerDead;
+	gEngfuncs.Con_Printf( "TFLOADOUTTEST client-sync: %s bits=%d table=%d want=%d dead=%d\n", ok ? "ok" : "FAIL", bits, table, want, gHUD.m_fPlayerDead ? 1 : 0 );
+}
+#endif
+
 int CHudAmmo::Init( void )
 {
 	gHUD.AddHudElem( this );
@@ -257,6 +275,9 @@ int CHudAmmo::Init( void )
 	HOOK_COMMAND( "invprev", PrevWeapon );
 
 	Reset();
+#ifdef TF_DEV_TESTS
+	gEngfuncs.pfnAddCommand( "tf_test_clientsync", TfClientSync_f );
+#endif
 
 	CVAR_REGISTER( "hud_drawhistory_time", HISTORY_DRAW_TIME, 0 );
 
