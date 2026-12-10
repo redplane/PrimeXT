@@ -139,6 +139,7 @@ if(BUILD_MENU)
 	target_sources(menu PRIVATE
 		"${CMAKE_SOURCE_DIR}/menu/tf_loadout_menu.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_menu_hooks.cpp"
+		"${CMAKE_SOURCE_DIR}/menu/tf_menu_entry.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_profile.cpp")
