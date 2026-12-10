@@ -1,0 +1,91 @@
+/*
+tf_handshake_test.cpp - tf_test_handshake console command (Tactical Force P15ax.5)
+Compiled only when TF_DEV_TESTS is defined (never in real builds). Server-side check of the published handshake cvars and of the connect check, on the ACTIVE rules class
+(single-player and multiplayer). Every check prints one line: TFHANDSHAKETEST <single-player|multiplayer> ok|FAIL <name>.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#ifdef TF_DEV_TESTS
+
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "gamerules/gamerules.h"
+#include "gamerules/tf_mode.h"
+#include "tf_handshake_server.h"
+#include "tf_handshake.h"
+#include <string.h>
+
+namespace
+{
+int g_passed, g_failed;
+
+void Check( bool ok, const char *name )
+{
+	const char *side = ( g_pGameRules && g_pGameRules->IsMultiplayer()) ? "multiplayer" : "single-player";
+	if( ok ) { g_passed++; ALERT( at_console, "TFHANDSHAKETEST %s ok %s\n", side, name ); }
+	else { g_failed++; ALERT( at_console, "TFHANDSHAKETEST %s FAIL %s\n", side, name ); }
+}
+
+const char *Cv( const char *name ) { return CVAR_GET_STRING( name ); }
+
+void Cmd_TestHandshake_f( void )
+{
+	g_passed = g_failed = 0;
+	if( !g_pGameRules )
+	{
+		ALERT( at_console, "TFHANDSHAKETEST FAIL no game rules (run it in a map)\n" );
+		return;
+	}
+	// 1. the six published cvars
+	const tf_game_mode::Mode mode = tf_mode::Active() ? tf_mode::Active()->Kind() : tf_game_mode::Mode::Classic;
+	const char *want = tf_handshake::GameplayName( tf_handshake::GameplayFor( mode ));
+	Check( !strcmp( Cv( "sv_tf_handshake" ), "1" ), "sv_tf_handshake is 1" );
+	Check( !strcmp( Cv( "sv_tf_version" ), "1.0.0" ) && !strcmp( Cv( "sv_tf_client_min" ), "1.0.0" ) && !strcmp( Cv( "sv_tf_client_below" ), "2.0.0" ), "version 1.0.0, accepts 1.0.0 to below 2.0.0" );
+	Check( !strcmp( Cv( "sv_tf_gameplay" ), want ), "sv_tf_gameplay names the game play really running" );
+	Check( strlen( Cv( "sv_tf_id" )) == 16, "sv_tf_id has 16 characters" );
+	char line[512];
+	snprintf( line, sizeof( line ), "\\sv_tf_handshake\\%s\\sv_tf_version\\%s\\sv_tf_client_min\\%s\\sv_tf_client_below\\%s\\sv_tf_gameplay\\%s\\sv_tf_id\\%s", Cv( "sv_tf_handshake" ), Cv( "sv_tf_version" ),
+		Cv( "sv_tf_client_min" ), Cv( "sv_tf_client_below" ), Cv( "sv_tf_gameplay" ), Cv( "sv_tf_id" ));
+	tf_handshake::Answer a;
+	Check( tf_handshake::ParseAnswer( line, a ), "the published values parse as a valid answer" );
+
+	// 2. an operator change is put back
+	CVAR_SET_STRING( "sv_tf_gameplay", "Free for all" );
+	CVAR_SET_STRING( "sv_tf_version", "9.9.9" );
+	tf_handshake_server::Reassert();
+	Check( !strcmp( Cv( "sv_tf_gameplay" ), want ) && !strcmp( Cv( "sv_tf_version" ), "1.0.0" ), "a hand-set sv_tf_gameplay and sv_tf_version are put back" );
+
+	// 3. the connect check (the pure path): a client with no / bad / old / new version
+	const tf_version::Range r = tf_handshake_server::ServerRange();
+	char reason[128];
+	Check( tf_handshake::CheckClient( "1.0.0", r ) == tf_version::Verdict::Accepted, "1.0.0 is accepted" );
+	Check( tf_handshake::CheckClient( "0.9.0", r ) == tf_version::Verdict::TooOld && tf_handshake::RefuseReason( tf_version::Verdict::TooOld, "0.9.0", r, reason, 128 ) > 0 && strstr( reason, "too old" ) && strstr( reason, "0.9.0" ) && strstr( reason, "1.0.0" ), "0.9.0 is refused as too old, both versions named" );
+	Check( tf_handshake::CheckClient( "2.0.0", r ) == tf_version::Verdict::TooNew && tf_handshake::RefuseReason( tf_version::Verdict::TooNew, "2.0.0", r, reason, 128 ) > 0 && strstr( reason, "too new" ) && strstr( reason, "2.0.0" ), "2.0.0 is refused as too new, both versions named" );
+	Check( tf_handshake::CheckClient( "", r ) == tf_version::Verdict::Malformed && tf_handshake::CheckClient( "abc", r ) == tf_version::Verdict::Malformed, "no or malformed version is refused" );
+
+	// 4. CheckConnect: a fake client is not checked; a null edict is accepted
+	edict_t *bot = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && !bot; i++ )
+	{
+		edict_t *e = INDEXENT( i );
+		if( e && !e->free && ( e->v.flags & FL_FAKECLIENT ))
+			bot = e;
+	}
+	if( bot )
+		Check( tf_handshake_server::CheckConnect( bot, reason ) && reason[0] == '\0', "a bot is not checked" );
+	Check( tf_handshake_server::CheckConnect( nullptr, reason ), "a null edict is accepted" );
+	ALERT( at_console, "tf_test_handshake: %d passed, %d failed\n", g_passed, g_failed );
+}
+}
+
+void TF_Handshake_RegisterTest( void )
+{
+	g_engfuncs.pfnAddServerCommand( "tf_test_handshake", Cmd_TestHandshake_f );
+}
+
+#endif // TF_DEV_TESTS

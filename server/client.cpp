@@ -34,6 +34,7 @@
 #include "gamerules.h"
 #include "game.h"
 #include "tf_locked_server.h"
+#include "tf_handshake_server.h"
 #include "tf_item_push_server.h"
 #include "tf_occlusion.h"
 #include "nav/tf_nav_world.h"
@@ -106,6 +107,8 @@ called when a player connects to a server
 */
 BOOL ClientConnect( edict_t *pEntity, const char *pszName, const char *pszAddress, char szRejectReason[ 128 ]  )
 {	
+	if( !tf_handshake_server::CheckConnect( pEntity, szRejectReason ))	// P15ax.5: a client outside the accepted Tactical Force versions is refused, however it connects
+		return FALSE;
 	return g_pGameRules->ClientConnected( pEntity, pszName, pszAddress, szRejectReason );
 }
 
@@ -916,6 +919,7 @@ void ParmsChangeLevel( void )
 //
 void StartFrame( void )
 {
+	tf_handshake_server::Reassert();	// P15ax.5
 	tf_locked_server::Enforce( "frame" );	// P15ax.3: a console command, rcon or a config line never changes a locked rule
 //	ALERT( at_console, "SV_Physics( %g, frametime %g )\n", gpGlobals->time, gpGlobals->frametime );
 

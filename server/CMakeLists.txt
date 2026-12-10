@@ -65,6 +65,8 @@ list(APPEND SVDLL_SOURCES
 	"tf_loadout_test.cpp"
 	"tf_melee_test.cpp"
 	"tf_locked_server.cpp"
+	"tf_handshake_server.cpp"
+	"tf_handshake_test.cpp"
 	"tf_locked_test.cpp"
 	"world.cpp"
 )
@@ -82,6 +84,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/stringlib.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_game_mode.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_locked_rules.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_handshake.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_next_map.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"

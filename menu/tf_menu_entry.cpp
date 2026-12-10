@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "Framework.h"
 #include "tf_create_server_menu.h"
 #include "ModHooks.h"
+#include "tf_handshake_client.h"
 #include <chrono>
 #include <vector>
 #include <string.h>
@@ -124,6 +125,13 @@ void LaterPump( void )
 	}
 }
 
+// every frame of the test build: the timed commands, and the handshake queue (the server list of P15ax.6 calls Frame from its own Think)
+void DevFrame( void )
+{
+	LaterPump();
+	TFHandshake().Frame();
+}
+
 void Later_f( void )
 {
 	if( EngFuncs::CmdArgc() < 3 )
@@ -132,12 +140,58 @@ void Later_f( void )
 		return;
 	}
 	g_later.push_back( { NowSeconds() + atof( EngFuncs::CmdArgv( 1 )), EngFuncs::CmdArgv( 2 ) } );
-	ModHooks::SetFrameCallback( LaterPump );
+	ModHooks::SetFrameCallback( DevFrame );
+}
+
+// tf_dev_handshake <address>: one handshake (logged by the queue, TFHANDSHAKE client ...); tf_dev_handshake_burst <address> <count>: count at once
+int g_burstLeft = 0, g_burstAnswered = 0, g_burstNone = 0;
+void HandshakeDone( const netadr_t &adr, const CTFHandshakeQueue::Result &r, void *user )
+{
+	Con_Printf( "TFHANDSHAKE result addr=%s state=%s tries=%d ms=%.0f version=%s gameplay=\"%s\" verdict=%s\n", EngFuncs::NET_AdrToString( adr ),
+		r.state == CTFHandshakeQueue::State::Answered ? "answered" : "no-answer", r.tries, r.ms,
+		r.state == CTFHandshakeQueue::State::Answered ? "ok" : "-", r.state == CTFHandshakeQueue::State::Answered ? tf_handshake::GameplayName( r.answer.gameplay ) : "-",
+		r.state == CTFHandshakeQueue::State::Answered ? tf_version::VerdictName( r.verdict ) : "-" );
+	if( user )
+	{
+		( r.state == CTFHandshakeQueue::State::Answered ? g_burstAnswered : g_burstNone )++;
+		if( --g_burstLeft == 0 )
+			Con_Printf( "TFHANDSHAKE burst done answered=%d no-answer=%d\n", g_burstAnswered, g_burstNone );
+	}
+}
+
+void Handshake_f( void )
+{
+	netadr_t adr;
+	if( EngFuncs::CmdArgc() < 2 || !EngFuncs::textfuncs.pNetAPI->StringToAdr( (char *)EngFuncs::CmdArgv( 1 ), &adr ))
+	{
+		Con_Printf( "usage: tf_dev_handshake <address>\n" );
+		return;
+	}
+	TFHandshake().Request( adr, HandshakeDone, nullptr );
+	ModHooks::SetFrameCallback( DevFrame );
+}
+
+void HandshakeBurst_f( void )
+{
+	netadr_t adr;
+	const int count = EngFuncs::CmdArgc() > 2 ? atoi( EngFuncs::CmdArgv( 2 )) : 0;
+	if( count < 1 || count > 1000 || !EngFuncs::textfuncs.pNetAPI->StringToAdr( (char *)EngFuncs::CmdArgv( 1 ), &adr ))
+	{
+		Con_Printf( "usage: tf_dev_handshake_burst <address> <count 1..1000>\n" );
+		return;
+	}
+	g_burstLeft = count;
+	g_burstAnswered = g_burstNone = 0;
+	for( int i = 0; i < count; i++ )
+		TFHandshake().Request( adr, HandshakeDone, &g_burstLeft );
+	ModHooks::SetFrameCallback( DevFrame );
 }
 }
 
 ADD_COMMAND( tf_dev_createserver, CreateServerDev_f );
 ADD_COMMAND( tf_dev_later, Later_f );
+ADD_COMMAND( tf_dev_handshake, Handshake_f );
+ADD_COMMAND( tf_dev_handshake_burst, HandshakeBurst_f );
 ADD_COMMAND( tf_dev_menukey, MenuKey_f );
 ADD_COMMAND( tf_dev_menudump, MenuDump_f );
 #endif

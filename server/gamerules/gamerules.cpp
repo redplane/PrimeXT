@@ -29,6 +29,7 @@
 #include "weapons/tf_loadout.h"
 #include "weapons/tf_carry.h"
 #include "tf_locked_server.h"
+#include "tf_handshake_server.h"
 #include "weapons/tf_grenade.h"
 
 extern edict_t *EntSelectSpawnPoint( CBaseEntity *pPlayer );
@@ -444,6 +445,7 @@ CGameRules *InstallGameRules( void )
 
 	CGameRules *pRules = bMultiplayer ? (CGameRules *)new CHalfLifeMultiplay : (CGameRules *)new CHalfLifeRules;
 	pRules->SetMode( tf_mode::Create( res.mode ));
+	tf_handshake_server::Publish( res );	// P15ax.5: the handshake answer follows every map change
 
 	ALERT( at_console, "TFGAMERULES rules=%s deathmatch=%d mode=%s source=%s map=%s setting=\"%s\"\n",
 		bMultiplayer ? "multiplay" : "singleplay", (int)gpGlobals->deathmatch, tf_game_mode::Name( res.mode ),

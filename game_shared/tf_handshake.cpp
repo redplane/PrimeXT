@@ -1,0 +1,160 @@
+/*
+tf_handshake.cpp - Tactical Force P15ax.5: see tf_handshake.h
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#include "tf_handshake.h"
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <initializer_list>
+
+namespace tf_handshake
+{
+const char *GameplayName( Gameplay g )
+{
+	switch( g )
+	{
+	case Gameplay::Deathmatch: return "Deathmatch";
+	case Gameplay::BombDefuse: return "Bomb defuse";
+	case Gameplay::TeamDeathmatch: return "Team Deathmatch";
+	case Gameplay::FreeForAll: return "Free for all";
+	}
+	return "";
+}
+
+bool GameplayFromName( const char *name, Gameplay &out )
+{
+	if( !name )
+		return false;
+	for( Gameplay g : { Gameplay::Deathmatch, Gameplay::BombDefuse, Gameplay::TeamDeathmatch, Gameplay::FreeForAll } )
+		if( !strcmp( name, GameplayName( g )))
+		{
+			out = g;
+			return true;
+		}
+	return false;
+}
+
+Gameplay GameplayFor( tf_game_mode::Mode m )
+{
+	switch( m )
+	{
+	case tf_game_mode::Mode::BombDefuse: return Gameplay::BombDefuse;
+	case tf_game_mode::Mode::TeamDeathmatch: return Gameplay::TeamDeathmatch;
+	case tf_game_mode::Mode::FreeForAll: return Gameplay::FreeForAll;
+	default: return Gameplay::Deathmatch;
+	}
+}
+
+namespace
+{
+// the value of `key` in "\k\v\k\v...": copied into out (size bytes); false when the key is missing
+bool InfoValue( const char *info, const char *key, char *out, int size )
+{
+	const size_t klen = strlen( key );
+	const char *p = info;
+	while( *p == '\\' )
+	{
+		const char *k = p + 1;
+		const char *kend = strchr( k, '\\' );
+		if( !kend )
+			return false;	// a key without a value
+		const char *v = kend + 1;
+		const char *vend = strchr( v, '\\' );
+		const size_t vlen = vend ? (size_t)( vend - v ) : strlen( v );
+		if( (size_t)( kend - k ) == klen && !strncmp( k, key, klen ))
+		{
+			if( (int)vlen >= size )
+				return false;
+			memcpy( out, v, vlen );
+			out[vlen] = '\0';
+			return true;
+		}
+		if( !vend )
+			return false;
+		p = vend;
+	}
+	return false;
+}
+
+bool HexId( const char *s )
+{
+	if( strlen( s ) != 16 )
+		return false;
+	for( ; *s; s++ )
+		if( !(( *s >= '0' && *s <= '9' ) || ( *s >= 'a' && *s <= 'f' ) || ( *s >= 'A' && *s <= 'F' )))
+			return false;
+	return true;
+}
+}
+
+bool ParseAnswer( const char *info, Answer &out )
+{
+	if( !info || info[0] != '\\' )
+		return false;
+	char fmt[16], ver[32], mn[32], bl[32], gp[48], id[32];
+	if( !InfoValue( info, kFormatKey, fmt, sizeof( fmt )) || !InfoValue( info, kVersionKey, ver, sizeof( ver )) || !InfoValue( info, kMinKey, mn, sizeof( mn ))
+		|| !InfoValue( info, kBelowKey, bl, sizeof( bl )) || !InfoValue( info, kGameplayKey, gp, sizeof( gp )) || !InfoValue( info, kIdKey, id, sizeof( id )))
+		return false;
+	if( atoi( fmt ) != kFormat || strcmp( fmt, "1" ) != 0 )
+		return false;
+	Answer a;
+	memset( &a, 0, sizeof( a ));
+	if( !tf_version::Parse( ver, a.version ) || !tf_version::Parse( mn, a.accepts.min ) || !tf_version::Parse( bl, a.accepts.below ))
+		return false;
+	if( tf_version::Compare( a.accepts.min, a.version ) > 0 || tf_version::Compare( a.version, a.accepts.below ) >= 0 )
+		return false;
+	if( !GameplayFromName( gp, a.gameplay ) || !HexId( id ))
+		return false;
+	memcpy( a.id, id, 16 );
+	a.id[16] = '\0';
+	out = a;
+	return true;
+}
+
+int FormatId( unsigned long long value, char *out, int size )
+{
+	if( !out || size < 17 )
+		return 0;
+	snprintf( out, size, "%016llx", value );
+	return 16;
+}
+
+tf_version::Verdict CheckClient( const char *userinfoVersion, const tf_version::Range &r )
+{
+	return tf_version::Check( userinfoVersion, r );
+}
+
+int RefuseReason( tf_version::Verdict v, const char *clientVersion, const tf_version::Range &r, char *out, int size )
+{
+	if( !out || size <= 0 )
+		return 0;
+	out[0] = '\0';
+	if( v == tf_version::Verdict::Accepted )
+		return 0;
+	char lo[24], hi[24], cv[24] = "";
+	tf_version::Format( r.min, lo, sizeof( lo ));
+	tf_version::Format( r.below, hi, sizeof( hi ));
+	tf_version::Version c;
+	if( clientVersion && tf_version::Parse( clientVersion, c ))
+		tf_version::Format( c, cv, sizeof( cv ));
+	int n;
+	if( v == tf_version::Verdict::TooOld )
+		n = snprintf( out, size, "Your Tactical Force %s is too old for this server (it accepts %s to below %s).", cv, lo, hi );
+	else if( v == tf_version::Verdict::TooNew )
+		n = snprintf( out, size, "Your Tactical Force %s is too new for this server (it accepts %s to below %s).", cv, lo, hi );
+	else
+		n = snprintf( out, size, "This server accepts Tactical Force %s to below %s; your game sent no Tactical Force version.", lo, hi );
+	if( n < 0 || n >= size )
+	{
+		out[size - 1] = '\0';
+		n = (int)strlen( out );
+	}
+	return n;
+}
+}
