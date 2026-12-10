@@ -11,6 +11,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "tf_build.h"
 #include "tf_version_client.h"
+#include "tf_handshake.h"
+#include <string.h>
 
 #ifdef TF_DEV_TESTS
 static cvar_t *g_devClientVersion = nullptr;
@@ -35,6 +37,27 @@ void TF_Version_Init( void )
 #ifdef TF_DEV_TESTS
 	g_devClientVersion = gEngfuncs.pfnRegisterVariable( "tf_dev_client_version", "", 0 );	// test build only; "" = the build's own version
 #endif
+	gEngfuncs.pfnRegisterVariable( tf_handshake::kUserinfoKey, "", FCVAR_USERINFO );	// P15ax.5: the version a server checks at connect
+	TF_Version_Frame();
+}
+
+void TF_Version_Frame( void )
+{
+	static char last[48] = "";
+	char want[48];
+	tf_version::Format( tf_version::kVersion, want, sizeof( want ));
+#ifdef TF_DEV_TESTS
+	if( g_devClientVersion && g_devClientVersion->string && g_devClientVersion->string[0] )
+	{
+		strncpy( want, g_devClientVersion->string, sizeof( want ) - 1 );
+		want[sizeof( want ) - 1] = '\0';
+	}
+#endif
+	if( strcmp( want, last ) != 0 )
+	{
+		gEngfuncs.Cvar_Set( tf_handshake::kUserinfoKey, want );
+		strcpy( last, want );
+	}
 }
 
 tf_version::Version TF_Version_ClientClaim( void )

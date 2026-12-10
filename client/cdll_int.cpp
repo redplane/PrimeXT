@@ -40,6 +40,7 @@
 #include "tf_back_weapon_draw.h"
 #include "tf_ground_weapon_draw.h"
 #include "tf_npc_ground_draw.h"
+#include "tf_version_client.h"
 void TF_MuzzleFlash_Init( void );	// entity.cpp (P13t)
 #include <memory>
 
@@ -347,6 +348,7 @@ extern "C" void DLLEXPORT HUD_Frame( double time )
 {
 	// run anti (_-=ZhekA=-_) system for Xash3D engine
 	gEngfuncs.VGui_ViewportPaintBackground( VGUI_GetRect( ));
+	TF_Version_Frame();	// P15ax.5: the _tfver userinfo key follows tf_dev_client_version (test build)
 	CDebugVisualizer::GetInstance().RunFrame();
 }
 
