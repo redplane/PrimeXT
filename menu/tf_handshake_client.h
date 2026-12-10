@@ -23,14 +23,16 @@ public:
 	};
 	typedef void ( *Done )( const struct netadr_s &adr, const Result &r, void *user );
 
-	// queues a handshake; no deduplication (every request is answered by its own callback)
-	void Request( const struct netadr_s &adr, Done cb, void *user );
+	// queues a handshake. A request for an address that is already queued or in flight shares its handshake (every callback is called when it ends): one handshake
+	// per address at a time. knownAlive: the address answered an info query (a timeout may then be a busy server: tf_handshake::kTriesKnownAlive tries).
+	void Request( const struct netadr_s &adr, Done cb, void *user, bool knownAlive = false );
 	void CancelAll( void );	// a refresh, or the screen closing: nothing is called back
-	void Frame( void );	// starts queued tries up to kMaxInFlight (the screen calls it from Think or Draw)
+	void Frame( void );	// starts queued tries up to kMaxInFlight, paced (tf_handshake.h: one new address per kStartGap, kMinGapSameAddress between two tries to one address); the screen calls it every frame
 	int InFlight( void ) const;
 	int Waiting( void ) const;	// queued, not started
 	bool Idle( void ) const { return InFlight() == 0 && Waiting() == 0; }
 
+	static void SetLegacy( bool on );	// test build: the P15ax.5 behaviour (no coalescing, no pacing, no extra try), to show the cause of the flood result
 	static tf_version::Version ClientVersion( void );	// kVersion, or tf_dev_client_version when it parses (test build)
 };
 

@@ -26,6 +26,16 @@ constexpr int kTries = 2;	// one try and one retry
 constexpr int kMaxInFlight = 16;	// handshakes asked at the same time by one client
 constexpr int kReasonMax = 128;	// the engine's refusal reason buffer
 
+// P15ax.6 pacing. A server answers a handshake through the challenge bucket of its asking address (SV_RATELIMIT_CHALLENGE: 1 token per second, burst 5, fixed) and an
+// info / rules query through the query bucket (sv_query_rate_limit: 1 per second, burst 5), so the same address must not be asked again and again: one handshake per address at a time (requests for it share the result), at least kMinGapSameAddress seconds
+// between two tries to it, at most one new address started every kStartGap seconds (8 per second), and a server that was found alive (it answered info) gets
+// kTriesKnownAlive tries (a busy timeout is not an answer); every other address keeps kTries.
+constexpr double kMinGapSameAddress = 1.2, kStartGap = 0.125, kBackoffKnownAlive = 2.0;
+constexpr int kTriesKnownAlive = 3;
+int TriesAllowed( bool knownAlive );	// kTriesKnownAlive or kTries
+double RetryDelay( int triesDone, bool knownAlive );	// seconds to wait after a timed-out try: 0 before the second try (the 2 s timeout already covers the gap), kBackoffKnownAlive before the third
+bool InfoValue( const char *info, const char *key, char *out, int size );	// the value of key in "\k\k...": copied into out; false when the key is missing or the value does not fit
+
 enum class Gameplay : unsigned char { Deathmatch = 0, BombDefuse, TeamDeathmatch, FreeForAll };
 const char *GameplayName( Gameplay g );	// "Deathmatch", "Bomb defuse", "Team Deathmatch", "Free for all"; "" out of range
 bool GameplayFromName( const char *name, Gameplay &out );	// exact names only (case matters)

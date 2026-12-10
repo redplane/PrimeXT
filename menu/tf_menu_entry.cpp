@@ -19,12 +19,14 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_create_server_menu.h"
 #include "ModHooks.h"
 #include "tf_handshake_client.h"
+#include "tf_join_server_menu.h"
 #include <chrono>
 #include <vector>
 #include <string.h>
 #include <stdio.h>
 
 void UI_TFCreateServer_Menu( void );	// menu/tf_create_server_menu.cpp
+void UI_TFJoinServer_Menu( void );	// menu/tf_join_server_menu.cpp	// menu/tf_create_server_menu.cpp
 
 namespace
 {
@@ -37,7 +39,7 @@ void CreateServer_f( void )
 void JoinServer_f( void )
 {
 	Con_Printf( "TFMENU menu_tfjoinserver\n" );
-	UI_InternetGames_Menu();
+	UI_TFJoinServer_Menu();	// P15ax.6: the Join server list (Tactical Force servers only)
 }
 }
 
@@ -100,6 +102,16 @@ void CreateServerDev_f( void )
 	Con_Printf( "TFCREATE %s %s\n", action, r.c_str());
 }
 
+// tf_dev_joinserver <action> [a] [b]: open, refresh, tab, filter, sort, select, join, connect, password, confirm, add, favorite, state, done
+void JoinServerDev_f( void )
+{
+	const std::string action = EngFuncs::CmdArgc() > 1 ? EngFuncs::CmdArgv( 1 ) : "";
+	const std::string a = EngFuncs::CmdArgc() > 2 ? EngFuncs::CmdArgv( 2 ) : "";
+	const std::string b = EngFuncs::CmdArgc() > 3 ? EngFuncs::CmdArgv( 3 ) : "";
+	const std::string r = tf_join_server_menu::Dev( action.c_str(), a.c_str(), b.c_str());
+	Con_Printf( "TFJOIN %s %s\n", action.c_str(), r.c_str());
+}
+
 // tf_dev_later <seconds> "<command>": the command runs that many seconds (wall clock) from now, also while a game is running and across a server restart
 // (the menu DLL stays loaded): an evidence run schedules what it wants to see after the OK of the form, because a wait in a config blocks the
 // command buffer and so the server start
@@ -147,6 +159,7 @@ void Later_f( void )
 int g_burstLeft = 0, g_burstAnswered = 0, g_burstNone = 0;
 void HandshakeDone( const netadr_t &adr, const CTFHandshakeQueue::Result &r, void *user )
 {
+	if( !user )
 	Con_Printf( "TFHANDSHAKE result addr=%s state=%s tries=%d ms=%.0f version=%s gameplay=\"%s\" verdict=%s\n", EngFuncs::NET_AdrToString( adr ),
 		r.state == CTFHandshakeQueue::State::Answered ? "answered" : "no-answer", r.tries, r.ms,
 		r.state == CTFHandshakeQueue::State::Answered ? "ok" : "-", r.state == CTFHandshakeQueue::State::Answered ? tf_handshake::GameplayName( r.answer.gameplay ) : "-",
@@ -171,27 +184,54 @@ void Handshake_f( void )
 	ModHooks::SetFrameCallback( DevFrame );
 }
 
+// tf_dev_handshake_burst <address> <count> [servers]: count requests (spread over the rows of `servers` consecutive ports starting at the address, default 1)
 void HandshakeBurst_f( void )
 {
-	netadr_t adr;
 	const int count = EngFuncs::CmdArgc() > 2 ? atoi( EngFuncs::CmdArgv( 2 )) : 0;
-	if( count < 1 || count > 1000 || !EngFuncs::textfuncs.pNetAPI->StringToAdr( (char *)EngFuncs::CmdArgv( 1 ), &adr ))
+	const int servers = EngFuncs::CmdArgc() > 3 ? atoi( EngFuncs::CmdArgv( 3 )) : 1;
+	std::string host = EngFuncs::CmdArgc() > 1 ? EngFuncs::CmdArgv( 1 ) : "";
+	const size_t colon = host.rfind( ':' );
+	int port = 27015;
+	if( colon != std::string::npos )
 	{
-		Con_Printf( "usage: tf_dev_handshake_burst <address> <count 1..1000>\n" );
+		port = atoi( host.c_str() + colon + 1 );
+		host.resize( colon );
+	}
+	if( count < 1 || count > 5000 || servers < 1 || servers > 64 || host.empty())
+	{
+		Con_Printf( "usage: tf_dev_handshake_burst <address> <count 1..5000> [servers 1..64]\n" );
 		return;
 	}
 	g_burstLeft = count;
 	g_burstAnswered = g_burstNone = 0;
 	for( int i = 0; i < count; i++ )
-		TFHandshake().Request( adr, HandshakeDone, &g_burstLeft );
+	{
+		netadr_t adr;
+		const std::string a = host + ":" + std::to_string( port + i % servers );
+		if( !EngFuncs::textfuncs.pNetAPI->StringToAdr( (char *)a.c_str(), &adr ))
+		{
+			g_burstLeft--;
+			continue;
+		}
+		TFHandshake().Request( adr, HandshakeDone, &g_burstLeft, true );	// as a list row of a server that answered info
+	}
 	ModHooks::SetFrameCallback( DevFrame );
+}
+
+// tf_dev_handshake_legacy <0|1>: 1 = the P15ax.5 queue (no coalescing, no pacing, no extra try)
+void HandshakeLegacy_f( void )
+{
+	CTFHandshakeQueue::SetLegacy( EngFuncs::CmdArgc() > 1 && atoi( EngFuncs::CmdArgv( 1 )) != 0 );
+	Con_Printf( "TFHANDSHAKE legacy %s\n", EngFuncs::CmdArgc() > 1 && atoi( EngFuncs::CmdArgv( 1 )) != 0 ? "on" : "off" );
 }
 }
 
 ADD_COMMAND( tf_dev_createserver, CreateServerDev_f );
 ADD_COMMAND( tf_dev_later, Later_f );
+ADD_COMMAND( tf_dev_joinserver, JoinServerDev_f );
 ADD_COMMAND( tf_dev_handshake, Handshake_f );
 ADD_COMMAND( tf_dev_handshake_burst, HandshakeBurst_f );
+ADD_COMMAND( tf_dev_handshake_legacy, HandshakeLegacy_f );
 ADD_COMMAND( tf_dev_menukey, MenuKey_f );
 ADD_COMMAND( tf_dev_menudump, MenuDump_f );
 #endif

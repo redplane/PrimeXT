@@ -29,6 +29,7 @@ extern void TF_Version_RegisterSelfTest( void );
 extern void TF_Locked_RegisterSelfTest( void );
 extern void TF_CreateServer_RegisterSelfTest( void );
 extern void TF_Handshake_RegisterSelfTest( void );
+extern void TF_ServerList_RegisterSelfTest( void );
 extern void TF_Bomb_RegisterSelfTest( void );
 extern void TF_WeaponAnim_RegisterSelfTest( void );
 extern void TF_ViewTilt_RegisterSelfTest( void );
@@ -51,6 +52,7 @@ int CHudSpreadDebug::Init( void )
 	TF_Locked_RegisterSelfTest();	// P15ax.3
 	TF_CreateServer_RegisterSelfTest();	// P15ax.4
 	TF_Handshake_RegisterSelfTest();	// P15ax.5
+	TF_ServerList_RegisterSelfTest();	// P15ax.6
 	TF_Bomb_RegisterSelfTest();	// P15e
 	TF_WeaponAnim_RegisterSelfTest();	// P15p
 	TF_ViewTilt_RegisterSelfTest();	// P15r
