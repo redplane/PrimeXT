@@ -199,7 +199,7 @@ int MuzzleFlashType( int weaponId )
 	switch( weaponId )
 	{
 	case 16: case 26: case 30: return 10;		// HK USP, Colt Python, the dev primary: pistols
-	case 22: case 23: case 17: case 19: case 28: case 29: case 33: case 36: return 30;	// MP7, P90, FAMAS, AUG, AK-47, MAC-10, SG 552 (P15q), M4A1 (P15ao): SMG / assault rifle flash
+	case 22: case 23: case 17: case 19: case 28: case 29: case 33: case 36: case 39: return 30;	// MP7, P90, FAMAS, AUG, AK-47, MAC-10, SG 552 (P15q), M4A1 (P15ao), MP5 (P15au.2): SMG / assault rifle flash
 	case 20: case 18: case 24: case 37: return 40;		// AR-10, AWP, Dragunov, Scout (P15ap): rifle flash
 	case 21: case 25: return 50;				// M3, XM1014: shotgun flash
 	default: return 10;

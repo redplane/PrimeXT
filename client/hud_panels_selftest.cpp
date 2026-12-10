@@ -863,7 +863,7 @@ static void TestWeaponSlotTableM4A1( void )
 	memcpy( &gWR, saved, sizeof( gWR ));
 }
 
-// P15ap: the Scout sits at Primary position 15, the last cell of the table; the METER (13) and the M4A1 (14) are separate cells
+// P15ap: the Scout sits at Primary position 15 (the last cell until P15au.2 raised the table to 32 positions); the METER (13) and the M4A1 (14) are separate cells
 static void TestWeaponSlotTableScout( void )
 {
 	Check( MAX_WEAPON_POSITIONS >= 16, "weapon table P15ap: room for position 15 (the Scout, the last Primary cell)" );
@@ -882,7 +882,7 @@ static void TestWeaponSlotTableScout( void )
 	Check( gWR.GetWeaponSlot( 0, 13 ) == &meter && gWR.GetWeaponSlot( 0, 14 ) == &m4 && gWR.GetWeaponSlot( 0, 15 ) == &sc && gWR.GetNextActivePos( 0, 14 ) == &sc && gWR.GetNextActivePos( 0, 15 ) == NULL && gWR.GetNextActivePos( 0, 13 ) == &m4,
 		"weapon table: the METER (13), the M4A1 (14) and the Scout (15) are different cells, next / previous reach all of them" );
 	const ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_SCOUT];
-	Check( ii.iId != WEAPON_SCOUT || ( ii.iSlot == 0 && ii.iPosition == 15 && ii.iPosition == MAX_WEAPON_POSITIONS - 1 ), "weapon table: the Scout's ItemInfo ( when the client knows it ) is slot 0, position 15, the last cell" );
+	Check( ii.iId != WEAPON_SCOUT || ( ii.iSlot == 0 && ii.iPosition == 15 && ii.iPosition < MAX_WEAPON_POSITIONS ), "weapon table: the Scout's ItemInfo ( when the client knows it ) is slot 0, position 15, inside the table (P15au.2: the table has 32 positions now, the MP5 is 16)" );
 	memcpy( &gWR, saved, sizeof( gWR ));
 }
 

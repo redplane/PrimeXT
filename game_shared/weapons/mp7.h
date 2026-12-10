@@ -22,7 +22,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include <memory>
 
 #define WEAPON_MP7		22	// lowest free id >= 16 (16-21, 26 and 30 are taken; m_iId is 5 bits in delta.lst)
-#define MP7_CODE		"mp7"
+// P15au.2: the MP7 is no longer the weapon of the armoury's CS item 0 (that is the MP5): it is armoury item 100 (tf_armoury::kTfItemBase), a Tactical Force item.
+#define MP7_CODE		"mp-7"	// [human] 2026-12-10 (P15au.2): the asset code with a hyphen (class weapon_mp7 = weapon_ + code without hyphens): models/weapons/mp-7/{v,p}_mp-7.mdl; the events keep "mp7"
 #define MP7_P_MODEL	TF_WEAPON_MODEL( MP7_CODE, "p" )	// P13m: the one source of the p_ model (Precache, Deploy, PlayerWeaponModel, registry)
 #define MP7_HOLD_EXT	"mp5"	// P14w: the third-person hold extension, the one source of this weapon's Deploy and its tf_weapon_registry row
 #define MP7_CLASSNAME		weapon_mp7

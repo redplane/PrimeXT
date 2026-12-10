@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/aug_a1.h"
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
+#include "weapons/mp5.h"
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 
@@ -36,7 +37,7 @@ const Row kTable[] =
 	{ WEAPON_M3, BotClass::Shotgunner }, { WEAPON_XM1014, BotClass::Shotgunner },
 	{ WEAPON_AK47, BotClass::Rifleman }, { WEAPON_FAMASG2, BotClass::Rifleman }, { WEAPON_AUGA1, BotClass::Rifleman }, { WEAPON_SG552, BotClass::Rifleman }, { WEAPON_M4A1, BotClass::Rifleman },
 	{ WEAPON_AWP, BotClass::Sniper }, { WEAPON_DRAGUNOV, BotClass::Sniper }, { WEAPON_AR10, BotClass::Sniper }, { WEAPON_SCOUT, BotClass::Sniper },
-	{ WEAPON_MP7, BotClass::SubMachineGunner }, { WEAPON_P90, BotClass::SubMachineGunner }, { WEAPON_MAC10, BotClass::SubMachineGunner },
+	{ WEAPON_MP7, BotClass::SubMachineGunner }, { WEAPON_MP5NAVY, BotClass::SubMachineGunner }, { WEAPON_P90, BotClass::SubMachineGunner }, { WEAPON_MAC10, BotClass::SubMachineGunner },
 };
 constexpr int kTableN = (int)( sizeof( kTable ) / sizeof( kTable[0] ));
 

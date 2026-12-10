@@ -49,7 +49,7 @@ int CScoutWeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->iMaxAmmo2 = -1;
 	p->iMaxClip = SCOUT_MAX_CLIP;
 	p->iSlot = 0;		// Primary slot, key 1
-	p->iPosition = 15;	// the last free Primary position (MAX_WEAPON_POSITIONS 16)
+	p->iPosition = 15;	// the last Primary position of the first 16 (MAX_WEAPON_POSITIONS is 32 since P15au.2: the MP5 is 16)
 	p->iFlags = ITEM_FLAG_SELECTONEMPTY;
 	p->iId = m_iId;
 	p->iWeight = SCOUT_WEIGHT;

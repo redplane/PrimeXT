@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_player_anim.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/mp7.h"
+#include "weapons/mp5.h"
 #include "weapons/p90.h"
 #include "tf_back_weapon_draw.h"
 #include "tf_back_fit.h"
@@ -580,7 +581,7 @@ void TestUpperBlendMask( void )
 }
 
 // the two-point sling on the real model
-const char *const kPrimaryCodes[] = { "mp7", "awp", "m-3", "famas-g2", "aug-a1", "ar-10", "p-90", "dragunov", "ak-47", "mac-10", "xm-1014", "m4a1", "scout" };	// P15ap: the Scout joins the penetration check	// P15ao: the M4A1 joins the penetration check ("sg-552" was tried (Q-M9) and fails its P15q back placement: reported, not re-tuned here)	// P15an: the MAC-10 code is mac-10	// P15u: the AK-47 code is ak-47
+const char *const kPrimaryCodes[] = { "mp-7", "awp", "m-3", "famas-g2", "aug-a1", "ar-10", "p-90", "dragunov", "ak-47", "mac-10", "xm-1014", "m4a1", "scout" };	// P15ap: the Scout joins the penetration check	// P15ao: the M4A1 joins the penetration check ("sg-552" was tried (Q-M9) and fails its P15q back placement: reported, not re-tuned here)	// P15an: the MAC-10 code is mac-10	// P15u: the AK-47 code is ak-47
 
 int SeqByActivity( const studiohdr_t *hdr, int act )
 {
@@ -962,6 +963,7 @@ void TestHoldExtRegistry( void )
 	CAugA1WeaponContext aug( L() );
 	CAR10WeaponContext ar( L() );
 	CMP7WeaponContext mp7( L() );
+	CMP5WeaponContext mp5n( L() );	// P15au.2
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CAK47WeaponContext ak( L() );
@@ -980,7 +982,7 @@ void TestHoldExtRegistry( void )
 	CDevMeleeWeaponContext dm( L() );	// P15as
 	struct Row { CBaseWeaponContext *w; const char *constant; };
 	const Row rows[] = { { &usp, HKUSP_HOLD_EXT }, { &colt, COLTPYTHON_HOLD_EXT }, { &glock, GLOCK17_HOLD_EXT }, { &awp, AWP_HOLD_EXT }, { &m3, M3_HOLD_EXT }, { &xm, XM1014_HOLD_EXT }, { &famas, FAMASG2_HOLD_EXT },
-		{ &aug, AUGA1_HOLD_EXT }, { &ar, AR10_HOLD_EXT }, { &mp7, MP7_HOLD_EXT }, { &p90, P90_HOLD_EXT }, { &dr, DRAGUNOV_HOLD_EXT }, { &ak, AK47_HOLD_EXT }, { &mac, MAC10_HOLD_EXT }, { &c4, C4_HOLD_EXT }, { &sg, SG552_HOLD_EXT }, { &m4, M4A1_HOLD_EXT }, { &sc, SCOUT_HOLD_EXT }, { &m61, M61_HOLD_EXT }, { &fb, FLASHBANG_HOLD_EXT }, { &dg1, M61_HOLD_EXT }, { &dg2, M61_HOLD_EXT }, { &dg3, M61_HOLD_EXT }, { &mtr, METER_HOLD_EXT }, { &kn, KNIFE_HOLD_EXT }, { &dm, KNIFE_HOLD_EXT } };
+		{ &aug, AUGA1_HOLD_EXT }, { &ar, AR10_HOLD_EXT }, { &mp7, MP7_HOLD_EXT }, { &mp5n, MP5_HOLD_EXT }, { &p90, P90_HOLD_EXT }, { &dr, DRAGUNOV_HOLD_EXT }, { &ak, AK47_HOLD_EXT }, { &mac, MAC10_HOLD_EXT }, { &c4, C4_HOLD_EXT }, { &sg, SG552_HOLD_EXT }, { &m4, M4A1_HOLD_EXT }, { &sc, SCOUT_HOLD_EXT }, { &m61, M61_HOLD_EXT }, { &fb, FLASHBANG_HOLD_EXT }, { &dg1, M61_HOLD_EXT }, { &dg2, M61_HOLD_EXT }, { &dg3, M61_HOLD_EXT }, { &mtr, METER_HOLD_EXT }, { &kn, KNIFE_HOLD_EXT }, { &dm, KNIFE_HOLD_EXT } };
 	Check( (int)( sizeof( rows ) / sizeof( rows[0] )) == tf_weapon_registry::Count(), "P14w TestHoldExtRegistry: one context per registry weapon (a new weapon must be added here)" );
 	bool nonEmpty = true, same = true, npc = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
@@ -1010,7 +1012,7 @@ void TestHoldExtRegistry( void )
 	Check( npc, "P14w TestHoldExtRegistry: ExtensionFor( row ) = Resolve( ForClass( class ), false, holdExt ) = the player's resolved extension, for every row" );
 	const tf_weapon_registry::WeaponEntry *m = tf_weapon_registry::FindByCode( "mac-10" );
 	Check( m && !strcmp( m->holdExt, "onehanded" ) && !strcmp( tf_npc_player::ExtensionFor( m ), "onehanded" ) && !strcmp( mac.PlayerAnimExtension( MAC10_HOLD_EXT ), "onehanded" ), "P14w the MAC-10 holds onehanded (player and NPC)" );
-	const tf_weapon_registry::WeaponEntry *mp = tf_weapon_registry::FindByCode( "mp7" );
+	const tf_weapon_registry::WeaponEntry *mp = tf_weapon_registry::FindByCode( "mp-7" );
 	Check( mp && !strcmp( mp->holdExt, "mp5" ) && !strcmp( tf_npc_player::ExtensionFor( mp ), "mp5" ), "P14w the MP7 keeps the MP5 hold" );
 }
 

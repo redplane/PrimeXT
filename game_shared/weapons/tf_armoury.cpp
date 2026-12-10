@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/aug_a1.h"
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
+#include "weapons/mp5.h"
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 #include "weapons/tf_loadout.h"
@@ -43,7 +44,7 @@ const ItemMap kItems[] = {
 	{ 20, "weapon_famasg2",    "FAMAS" },	// P12o-B: [RGD] weapons.h:101 ARMOURY_FAMAS (ReGameDLL numbering); appended so At( 0..3 ) keep their indices
 	{ 7, "weapon_auga1",       "AUG" },	// P12r: [RGD] weapons.h:79-88 ARMOURY_AUG = 7 (a retail CS 1.6 item); appended so At( 0..4 ) keep their indices
 	{ 21, "weapon_ar10",       "SG550" },	// P12s: [RGD] weapons.h:102 ARMOURY_SG550 = 21 (a ReGameDLL addition like the FAMAS 20: retail maps never contain it); appended so At( 0..5 ) keep their indices
-	{ 0, "weapon_mp7",         "MP5 Navy" },	// P13b: [RGD] weapons.h:81 ARMOURY_MP5NAVY = 0 (a retail CS 1.6 item; an entity with no item key is item 0); appended so At( 0..6 ) keep their indices
+	{ kTfItemBase, "weapon_mp7", "MP7" },	// P13b; P15au.2: a Tactical Force item (no CS counterpart; the human, 2026-12-10), no longer the CS item 0, which is the MP5 below
 	{ 2, "weapon_p90",         "P90" },	// P13c: [RGD] weapons.h:83 ARMOURY_P90 = 2 (a retail CS 1.6 item); appended so At( 0..7 ) keep their indices
 	{ 9, "weapon_dragunov",    "G3SG1" },	// P13d: [RGD] weapons.h:90 ARMOURY_G3SG1 = 9 (a retail CS 1.6 item; fy_dust_c11 has none, test with tf_dev_armoury 9); appended so At( 0..8 ) keep their indices
 	{ 12, "weapon_xm1014",     "XM1014" },	// P14l: [RGD] weapons.h:93 ARMOURY_XM1014 = 12 (a retail CS 1.6 item); appended so At( 0..9 ) keep their indices
@@ -55,6 +56,7 @@ const ItemMap kItems[] = {
 	{ 15, "weapon_m61",        "HE Grenade" },	// P15ac: [RGD] weapons.h ARMOURY_HEGRENADE = 15 (a retail CS 1.6 item); appended so At( 0..14 ) keep their indices
 	{ 6, "weapon_m4a1",        "M4A1" },	// P15ao: [RGD] weapons.h ARMOURY_M4A1 = 6 (a retail CS 1.6 item); appended so At( 0..16 ) keep their indices
 	{ 8, "weapon_scout",       "Scout" },	// P15ap: [RGD] weapons.h:89 ARMOURY_SCOUT = 8 (a retail CS 1.6 item; fy_dust_c11 has none, test with tf_dev_armoury 8); appended so At( 0..17 ) keep their indices
+	{ 0, "weapon_mp5navy",     "MP5 Navy" },	// P15au.2: [RGD] weapons.h:81 ARMOURY_MP5NAVY = 0 (a retail CS 1.6 item; an entity with no item key is item 0); appended so At( 0..18 ) keep their indices
 };
 constexpr int kItemCount = (int)( sizeof( kItems ) / sizeof( kItems[0] ));
 Tally g_mapTally;

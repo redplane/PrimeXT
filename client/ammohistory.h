@@ -21,7 +21,7 @@
 // position loop (GetFirstPos, the next/prev weapon keys, the weapon list): slot 1 could not select it while a secondary was carried.
 // The server sends the position in one byte; rgSlots is sized MAX_WEAPON_POSITIONS + 1.
 // P14v: 10 -> 16 (the AK-47 is Primary position 10, the MAC-10 of P14w position 11; room for four more).
-#define MAX_WEAPON_POSITIONS		16
+#define MAX_WEAPON_POSITIONS		32
 
 class WeaponsResource
 {

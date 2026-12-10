@@ -33,6 +33,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/aug_a1.h"
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
+#include "weapons/mp5.h"
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 #include <math.h>
@@ -202,6 +203,16 @@ constexpr Profile kMP7 = {
 	"MP7"
 };
 
+// MP5 (P15au.2). The CS MP5 Navy formula, the same numbers as the MP7 above: [RGD] wpn_mp5navy.cpp:72 air 0.2 * acc, :76 ground 0.04 * acc. Sustained-fire accuracy: the defaults (no SustainedFor row).
+constexpr Profile kMP5 = {
+	ProfileKind::Shots,
+	{ 0.2f, 0.04f * 1.5f, 0.04f * 0.5f, 0.04f },
+	{ 0.2f, 0.04f * 1.5f, 0.04f * 0.5f, 0.04f },
+	0.0f, 0.0f, 0.0f, 0.0f,
+	220.1f, 0.45f, 0.75f, 0.4f, 0.0225f, 15,
+	"MP5"
+};
+
 // FN P90 (P13c). Rifle archetype with no offsets (the CS formula, [RGD] wpn_p90.cpp:73-84): air 0.3 * acc, moving 0.115 * acc, otherwise 0.045 * acc (no ducking term in CS: ducking keeps
 // the standing value); acc = 0.2 at rest (deploy and reload, :64, :182), else min( 0.45 + shots^2 / 175, 1.0 ) ([RGD] :95-98, weapons.h:1568). The decay is the P10a one
 // ([RGD] weapons.cpp:1124-1154). TF keeps P10a's linear speed blend instead of CS's hard step above 170 u/s (the FAMAS R-B3 precedent: a walking player is between
@@ -308,6 +319,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_AUGA1, &kAugA1 },
 	{ WEAPON_AR10, &kAR10 },
 	{ WEAPON_MP7, &kMP7 },
+	{ WEAPON_MP5NAVY, &kMP5 },	// P15au.2
 	{ WEAPON_P90, &kP90 },
 	{ WEAPON_AK47, &kAK47 },
 	{ WEAPON_MAC10, &kMac10 },
