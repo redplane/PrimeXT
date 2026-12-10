@@ -25,6 +25,7 @@ extern void TF_Weapons_RegisterSelfTest( void );
 extern void TF_Trigger_RegisterSelfTest( void );
 extern void TF_PlayerAnim_RegisterSelfTest( void );
 extern void TF_Mode_RegisterSelfTest( void );
+extern void TF_Version_RegisterSelfTest( void );
 extern void TF_Bomb_RegisterSelfTest( void );
 extern void TF_WeaponAnim_RegisterSelfTest( void );
 extern void TF_ViewTilt_RegisterSelfTest( void );
@@ -43,6 +44,7 @@ int CHudSpreadDebug::Init( void )
 	TF_Trigger_RegisterSelfTest();
 	TF_PlayerAnim_RegisterSelfTest();
 	TF_Mode_RegisterSelfTest();	// P15b
+	TF_Version_RegisterSelfTest();	// P15ax.1
 	TF_Bomb_RegisterSelfTest();	// P15e
 	TF_WeaponAnim_RegisterSelfTest();	// P15p
 	TF_ViewTilt_RegisterSelfTest();	// P15r

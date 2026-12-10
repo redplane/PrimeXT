@@ -23,6 +23,7 @@
 #include "tf_radar.h"
 #include "tf_occlusion.h"
 #include "tf_build.h"
+#include "tf_version.h"
 #include "nav/tf_nav_world.h"
 #include "npc/tf_npc_spawner.h"
 #include "bot/tf_bot_manager.h"
@@ -2694,6 +2695,11 @@ void TF_Melee_RegisterTest( void );	// server/tf_melee_test.cpp (P15as)
 void GameDLLInit( void )
 {
 	ALERT( at_console, "TFBUILD kind=%s side=server\n", tf_build::KindName() );	// P14e
+	{	// P15ax.1: the build's version and the client range it accepts
+		char versionLine[160];
+		if( tf_version::InfoLine( "server", tf_build::KindName(), versionLine, sizeof( versionLine )))
+			ALERT( at_console, "%s\n", versionLine );
+	}
 
 	// Register cvars here:
 
