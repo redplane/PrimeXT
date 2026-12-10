@@ -23,7 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <memory>
 
 #define WEAPON_MP5NAVY		39	// the next free id of the 6-bit m_iId range after the knife's 38 (59-63 are test-build dev weapons)
-#define MP5_CODE		"mp5"	// the asset code: models/weapons/mp5/{v,p}_mp5.mdl, the skins folder build_mp5
+#define MP5_CODE		"mp5-navy"	// [human] 2026-12-10: the asset code (class weapon_mp5navy = weapon_ + code without hyphens): models/weapons/mp5-navy/{v,p}_mp5-navy.mdl; the skins folder is build_mp5
 #define MP5_P_MODEL		TF_WEAPON_MODEL( MP5_CODE, "p" )	// the one source of the p_ model (Precache, Spawn, Deploy, PlayerWeaponModel, registry, ground, armoury)
 #define MP5_HOLD_EXT		"mp5"	// the third-person hold extension of the CS MP5 Navy / the MP7
 #define MP5_CLASSNAME		weapon_mp5navy
@@ -57,7 +57,7 @@ static_assert( tf_trigger::BurstRoundsOf( MP5_TRIGGER_MODES ) == 2, "P15au.2: th
 #define MP5_HOLSTER_ANIM_TIME		tf_shoot_anim::FrameLength( 14, 30.0f )	// holster, holster_empty: 0.433 s
 
 // the named 11-animation set (tf_weapon_anim.h), found by name in the v_ model: idle, idle_empty, draw, draw_initial, draw_empty, shoot, shoot_empty,
-// reload, reload_empty, holster, holster_empty. The model plays weapons/mp5/mp5_<role>.wav from baked paths (installed by the MP5 block of import-dev-assets).
+// reload, reload_empty, holster, holster_empty. The model plays weapons/mp5/mp5_<role>.wav from baked paths (the folder weapons/mp5/ is NOT the asset folder weapons/mp5-navy/: the human's compiled v_ model asks for it) (installed by the MP5 block of import-dev-assets).
 #define MP5_NAMED_ANIMS		true
 #define MP5_LAST_SHOT_ANIM	-1	// P14i: the named set owns the last shot (shoot_empty)
 // P11h: the shell leaves the ejection port at this offset from the eye (up, forward, right; world units along the view axes), tuned by eye on the right-handed model

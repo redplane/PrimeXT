@@ -1109,22 +1109,22 @@ static void TestMP7( void )
 	Check( MP7_NAMED_ANIMS && MP7_LAST_SHOT_ANIM == -1 && tf_weapon_registry::FindByCode( MP7_CODE ) && tf_weapon_registry::FindByCode( MP7_CODE )->namedAnims,
 		"MP7: the named 11-animation set (P15ah, no index enum), the registry row says so" );
 	Check( Near( MP7_SHOOT_ANIM_TIME, 20.0f / 30.0f ), "MP7 fallback shoot animation 0.667 s (21 frames at 30 fps)" );
-	Check( !strcmp( TF_WEAPON_MODEL( MP7_CODE, "v" ), "models/weapons/mp7/v_mp7.mdl" ) && !strcmp( TF_WEAPON_MODEL( MP7_CODE, "p" ), "models/weapons/mp7/p_mp7.mdl" )
-		&& !strcmp( TF_WEAPON_FIRE_SOUND( MP7_CODE ), "weapons/mp7/mp7.wav" )
-		&& !strcmp( TF_WEAPON_SOUND( MP7_CODE, "dryfire" ), "weapons/mp7/dryfire_mp7.wav" ) && !strcmp( TF_AMMO_SHELL( MP7_AMMO ), "models/ammo/46x30/shell_46x30.mdl" ),
+	Check( !strcmp( TF_WEAPON_MODEL( MP7_CODE, "v" ), "models/weapons/mp-7/v_mp-7.mdl" ) && !strcmp( TF_WEAPON_MODEL( MP7_CODE, "p" ), "models/weapons/mp-7/p_mp-7.mdl" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( MP7_CODE ), "weapons/mp-7/mp-7.wav" )
+		&& !strcmp( TF_WEAPON_SOUND( MP7_CODE, "dryfire" ), "weapons/mp-7/dryfire_mp-7.wav" ) && !strcmp( TF_AMMO_SHELL( MP7_AMMO ), "models/ammo/46x30/shell_46x30.mdl" ),
 		"MP7 asset names follow the CLAUDE.md convention" );
 	Check( sizeof( TF_WEAPON_MODEL( MP7_CODE, "v" )) < 64 && sizeof( TF_WEAPON_SOUND( MP7_CODE, "dryfire" )) < 64 && sizeof( "sprites/" TF_WEAPON_SPRITE( MP7_CODE, "select-active" ) ".spr" ) < 64
 		&& sizeof( "sprites/" TF_AMMO_SPRITE( "46x30" ) ".spr" ) < 64, "MP7 asset paths are shorter than MAX_QPATH 64" );
 
 	// registry
-	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "mp7" );
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "mp-7" );
 	Check( e && !strcmp( e->classname, "weapon_mp7" ) && e->weaponId == 22 && !strcmp( e->hudName, "MP7" ) && e->triggerModes.supported == 3
 		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && e->weaponClass == tf_weapon_registry::WeaponClass::SubmachineGun && tf_trigger::IsValidDef( e->triggerModes ),
-		"registry: mp7 -> weapon_mp7, id 22, MP7, modes 3 (Semi + Full-Auto), default Full-Auto, submachine gun" );
-	Check( tf_weapon_registry::Resolve( "mp7" ) == e && tf_weapon_registry::Resolve( "weapon_mp7" ) == e && tf_weapon_registry::Resolve( "MP7" ) == e, "registry: Resolve mp7, weapon_mp7 and a case change -> the row" );
+		"registry: mp-7 -> weapon_mp7, id 22, MP7, modes 3 (Semi + Full-Auto), default Full-Auto, submachine gun" );
+	Check( tf_weapon_registry::Resolve( "mp-7" ) == e && tf_weapon_registry::Resolve( "weapon_mp7" ) == e && tf_weapon_registry::Resolve( "MP-7" ) == e, "registry: Resolve mp-7, weapon_mp7 and a case change -> the row" );
 	// P15au.2 (human-approved change of OQ-M1): the real MP5 now owns these names; the MP7 still takes none of them. "mp5navy" is only the loadout wire token, not a registry code or class.
 	const tf_weapon_registry::WeaponEntry *mp5Row = tf_weapon_registry::FindByClassname( "weapon_mp5navy" );
-	Check( mp5Row && mp5Row != e && tf_weapon_registry::Resolve( "weapon_mp5navy" ) == mp5Row && tf_weapon_registry::Resolve( "mp5" ) == mp5Row && tf_weapon_registry::Resolve( "mp5navy" ) == NULL, "registry: weapon_mp5navy and mp5 -> the MP5 row (never the MP7's); mp5navy is no registry name (P15au.2, was OQ-M1)" );
+	Check( mp5Row && mp5Row != e && tf_weapon_registry::Resolve( "weapon_mp5navy" ) == mp5Row && tf_weapon_registry::Resolve( "mp5-navy" ) == mp5Row && tf_weapon_registry::Resolve( "mp5navy" ) == NULL && tf_weapon_registry::Resolve( "mp5" ) == NULL, "registry: weapon_mp5navy and mp5-navy -> the MP5 row (never the MP7's); mp5navy and mp5 are no registry names (P15au.2, was OQ-M1)" );
 	Check( tf_weapon_registry::FindById( 22 ) == e, "registry: FindById 22 -> the MP7" );
 	bool unique = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
@@ -1770,7 +1770,7 @@ static void TestWeightPenalty( void )
 	Check( Near( kScopeZoomExtraPenalty, 60.0f * 147.5f / 225.0f, 1e-4f ), "P14c: the zoom extra is 39.33 (60 x 147.5 / 225)" );
 
 	struct Row { const char *code; float kg; float penalty; float speed; } rows[] = {
-		{ "hk-usp", 0.9f, 3.371f, 144.13f }, { "colt-python", 1.2f, 4.495f, 143.00f }, { "mp7", 2.1f, 7.867f, 139.63f }, { "p-90", 3.0f, 11.238f, 136.26f },
+		{ "hk-usp", 0.9f, 3.371f, 144.13f }, { "colt-python", 1.2f, 4.495f, 143.00f }, { "mp-7", 2.1f, 7.867f, 139.63f }, { "p-90", 3.0f, 11.238f, 136.26f },
 		{ "m-3", 3.6f, 13.486f, 134.01f }, { "famas-g2", 3.8f, 14.235f, 133.27f }, { "aug-a1", 4.0f, 14.984f, 132.52f }, { "ar-10", 4.5f, 16.857f, 130.64f },
 		{ "dragunov", 4.7f, 17.606f, 129.89f }, { "awp", 7.0f, 26.222f, 121.28f } };
 	for( const Row &r : rows )
@@ -2148,14 +2148,14 @@ static void TestMP5( void )
 	Check( WEAPON_MP5NAVY == 39 && MP5_MAX_CLIP == 30 && MP5_DEFAULT_GIVE == 30 && MP5_DEFAULT_CARRY == 90 && MP5_WEIGHT == 25 && Near( MP5_DAMAGE, 26.0f ) && MP5_CHAMBER && MP5_EJECTS_SHELLS && MP5_TRACER
 		&& Near( MP5_CYCLE_TIME, 0.075f ) && Near( MP5_RELOAD_TIME, 2.63f ) && Near( MP5_RANGE_MODIFIER, 0.84f ) && Near( MP5_DISTANCE, 8192.0f ) && Near( MP5_WEIGHT_KG, 3.4f ) && !strcmp( MP5_AMMO, "9mm" ) && MP5_BURST_ROUNDS == 2,
 		"MP5 constants: id 39, clip 30 (+1 chambered), give 30, carry 90, weight 25 / 3.4 kg, damage 26, range modifier 0.84, cycle 0.075, reload 2.63, 9 mm, 2-round burst" );
-	Check( !strcmp( TF_WEAPON_MODEL( MP5_CODE, "v" ), "models/weapons/mp5/v_mp5.mdl" ) && !strcmp( MP5_P_MODEL, "models/weapons/mp5/p_mp5.mdl" )
-		&& !strcmp( TF_WEAPON_FIRE_SOUND( MP5_CODE ), "weapons/mp5/mp5.wav" ) && !strcmp( TF_WEAPON_SOUND( MP5_CODE, "dryfire" ), "weapons/mp5/dryfire_mp5.wav" )
-		&& !strcmp( TF_WEAPON_SPRITE( MP5_CODE, "select-active" ), "weapons/mp5/select-active_mp5" ), "MP5 asset names follow the convention with the code mp5 (v_ and p_ only, no w_)" );
-	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "mp5" );
+	Check( !strcmp( TF_WEAPON_MODEL( MP5_CODE, "v" ), "models/weapons/mp5-navy/v_mp5-navy.mdl" ) && !strcmp( MP5_P_MODEL, "models/weapons/mp5-navy/p_mp5-navy.mdl" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( MP5_CODE ), "weapons/mp5-navy/mp5-navy.wav" ) && !strcmp( TF_WEAPON_SOUND( MP5_CODE, "dryfire" ), "weapons/mp5-navy/dryfire_mp5-navy.wav" )
+		&& !strcmp( TF_WEAPON_SPRITE( MP5_CODE, "select-active" ), "weapons/mp5-navy/select-active_mp5-navy" ), "MP5 asset names follow the convention with the code mp5-navy (v_ and p_ only, no w_)" );
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "mp5-navy" );
 	Check( e && !strcmp( e->classname, "weapon_mp5navy" ) && e->weaponId == 39 && !strcmp( e->hudName, "MP5" ) && e->triggerModes.supported == ( tf_trigger::kFullAuto | tf_trigger::kBurst )
 		&& e->triggerModes.burst.rounds == 2 && e->triggerModes.defaultMode == tf_trigger::kFullAuto && e->weaponClass == tf_weapon_registry::WeaponClass::SubmachineGun && e->namedAnims && e->lastShotAnim == -1
 		&& !strcmp( e->playerModel, MP5_P_MODEL ) && Near( e->weightKg, 3.4f ) && !strcmp( e->holdExt, "mp5" ) && tf_weapon_registry::Resolve( "weapon_mp5navy" ) == e && tf_weapon_registry::FindById( 39 ) == e
-		&& e != tf_weapon_registry::FindByCode( "mp7" ),
+		&& e != tf_weapon_registry::FindByCode( "mp-7" ),
 		"registry: mp5 -> weapon_mp5navy, id 39, MP5, Full-Auto and 2-round Burst (born Full-Auto), SubmachineGun, named set, p_ model, 3.4 kg, never the MP7's row" );
 	Check( WEAPON_MP5NAVY <= tf_back_weapon::kMaxId && WEAPON_MP5NAVY <= tf_ground_weapon::kMaxId && tf_weapon_pose::BackIdOf( tf_weapon_pose::PackPlayerClass( WEAPON_MP5NAVY, 3 )) == WEAPON_MP5NAVY,
 		"MP5: id 39 fits the back weapon id (6 bits), the floor tag and the playerclass carrier" );
@@ -2188,7 +2188,7 @@ static void TestMP5( void )
 		Check( ii.iSlot == 0 && ii.iPosition == 16 && ii.iPosition < MAX_WEAPON_POSITIONS && ii.iMaxClip == 30 && ii.iId == WEAPON_MP5NAVY && ii.iWeight == 25 && mp.iItemSlot() == 1 && !strcmp( ii.pszAmmo1, "9mm" ) && ii.iMaxAmmo1 == 120
 			&& ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0, "MP5 ItemInfo: Primary (slot 0), position 16 (below MAX_WEAPON_POSITIONS), clip 30, id 39, weight 25, 9 mm max 120, select-on-empty" );
 		Check( MAX_WEAPON_POSITIONS == 32, "MP5: MAX_WEAPON_POSITIONS is 32 (positions 0-15 are taken)" );
-		Check( mp.UsesNamedAnims() && !strcmp( mp.PlayerWeaponModel(), MP5_P_MODEL ) && !strcmp( mp.EmptySound(), "weapons/mp5/dryfire_mp5.wav" ) && mp.m_iDefaultAmmo == 30 && mp.DefaultTriggerMode() == tf_trigger::kFullAuto && mp.IsGun() && mp.BurstRounds() == 2 && mp.AsGun() == &mp,
+		Check( mp.UsesNamedAnims() && !strcmp( mp.PlayerWeaponModel(), MP5_P_MODEL ) && !strcmp( mp.EmptySound(), "weapons/mp5-navy/dryfire_mp5-navy.wav" ) && mp.m_iDefaultAmmo == 30 && mp.DefaultTriggerMode() == tf_trigger::kFullAuto && mp.IsGun() && mp.BurstRounds() == 2 && mp.AsGun() == &mp,
 			"MP5 context: named set, p_ model, dry-fire sound, a new weapon holds 30, born in Full-Auto, a gun with 2 rounds per burst" );
 	}
 }
@@ -2678,7 +2678,7 @@ static void TestWeaponClasses( void )
 	Check( sniperRows, "P12q classes: every sniper rifle has a scope row" );
 	Check( R::FindByCode( "hk-usp" )->weaponClass == WeaponClass::Pistol && R::FindByCode( "colt-python" )->weaponClass == WeaponClass::Pistol
 		&& R::FindByCode( "m-3" )->weaponClass == WeaponClass::Shotgun && R::FindByCode( "famas-g2" )->weaponClass == WeaponClass::Rifle
-		&& R::FindByCode( "awp" )->weaponClass == WeaponClass::SniperRifle && R::FindByCode( "mp7" )->weaponClass == WeaponClass::SubmachineGun, "P12q classes: USP and Colt pistol, M3 shotgun, FAMAS rifle, AWP sniper rifle, MP7 submachine gun" );	// P13b (approved, D 8.1 row 5)
+		&& R::FindByCode( "awp" )->weaponClass == WeaponClass::SniperRifle && R::FindByCode( "mp-7" )->weaponClass == WeaponClass::SubmachineGun, "P12q classes: USP and Colt pistol, M3 shotgun, FAMAS rifle, AWP sniper rifle, MP7 submachine gun" );	// P13b (approved, D 8.1 row 5)
 	Check( HidesHipCrosshair( WeaponClass::SniperRifle ) && !HidesHipCrosshair( WeaponClass::MarksmanRifle ) && !HidesHipCrosshair( WeaponClass::Rifle )
 		&& !HidesHipCrosshair( WeaponClass::Pistol ) && !HidesHipCrosshair( WeaponClass::Shotgun ) && !HidesHipCrosshair( WeaponClass::SubmachineGun ), "P12q classes: only SniperRifle hides the crosshair (a marksman rifle and a submachine gun do not)" );
 	Check( !strcmp( WeaponClassName( WeaponClass::Pistol ), "pistol" ) && !strcmp( WeaponClassName( WeaponClass::Shotgun ), "shotgun" ) && !strcmp( WeaponClassName( WeaponClass::Rifle ), "rifle" )

@@ -783,7 +783,7 @@ void tf_npc_spawner::TrialFrame( void )
 	}
 	if( g_trialLeft <= 0 || now < g_trialNext )
 		return;
-	CNpcHuman *npc = SpawnAt( "blackops", g_trialFeet, g_trialAngles, "mp7", -2, -1.0f, -1.0f, -1, 1 );	// unlimited reserve, mission Hunt
+	CNpcHuman *npc = SpawnAt( "blackops", g_trialFeet, g_trialAngles, "mp-7", -2, -1.0f, -1.0f, -1, 1 );	// unlimited reserve, mission Hunt
 	g_trialLeft--;
 	g_trialNpc = npc;
 	g_trialSpawned = now;

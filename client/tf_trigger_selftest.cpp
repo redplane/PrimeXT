@@ -1787,7 +1787,7 @@ void TestMP7Context( void )
 		Check( ii.iId == WEAPON_MP7 && ii.iSlot == 0 && ii.iPosition == 6 && ii.iMaxClip == 30 && ii.iWeight == 25 && !strcmp( ii.pszAmmo1, "46x30" ) && ii.iMaxAmmo1 == 120,
 			"MP7 ItemInfo: id 22, slot 0 (primary, human), position 6, clip 30, weight 25, 46x30, max 120" );
 		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == 3 && Near( probe.GetSpeedPenalty(), 7.867f, 0.01f ), "MP7: born in Full-Auto, modes 3 (Semi + Full-Auto), speed penalty 7.9 (139.6 u/s)" );
-		Check( probe.m_iId == WEAPON_MP7 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/mp7/dryfire_mp7.wav" ), "MP7: weapon id 22, item slot 1, the dry-fire click path" );
+		Check( probe.m_iId == WEAPON_MP7 && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/mp-7/dryfire_mp-7.wav" ), "MP7: weapon id 22, item slot 1, the dry-fire click path" );
 		Check( probe.m_flMinAccuracy == 70.0f && probe.m_flAccuracyDrop == 1.0f && probe.m_flAccuracyStableTime == 1.5f, "MP7 sustained fire: the defaults (min 70, drop 1, stable 1.5 s)" );
 		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_MP7 ), got = probe.GetSustained();
 		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.burstDrop == got.burstDrop, "MP7 sustained fire: the HUD registry agrees with the context" );
