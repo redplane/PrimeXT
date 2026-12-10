@@ -435,6 +435,7 @@ CGameRules *InstallGameRules( void )
 	SERVER_COMMAND( "exec game.cfg\n" );
 	COMMAND_EXECUTE( );
 	tf_locked_server::Enforce( "map-start" );	// P15ax.3: a config file never wins, not even for the first round
+	tf_locked_server::LogServer();	// P15ax.4
 
 	const bool bMultiplayer = gpGlobals->deathmatch ? true : false;
 	const char *pszMap = STRING( gpGlobals->mapname );

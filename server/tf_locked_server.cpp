@@ -37,6 +37,14 @@ int Enforce( const char *when )
 	return fixed;
 }
 
+void LogServer( void )
+{
+	// P15ax.4: what the server was started with (the Create server form sets these cvars)
+	const char *pw = CVAR_GET_STRING( "sv_password" );
+	ALERT( at_console, "TFSERVER hostname=\"%s\" password=%s maxplayers=%d public=%d mode=%s target=%s\n", CVAR_GET_STRING( "hostname" ), ( pw && pw[0] && strcmp( pw, "none" )) ? "set" : "empty",
+		(int)CVAR_GET_FLOAT( "maxplayers" ), (int)CVAR_GET_FLOAT( "public" ), CVAR_GET_STRING( "tf_mode" )[0] ? CVAR_GET_STRING( "tf_mode" ) : "default", CVAR_GET_STRING( "tf_rounds_target" ));
+}
+
 #ifdef TF_DEV_TESTS
 static bool g_capture = false;
 static int g_captured = 0;

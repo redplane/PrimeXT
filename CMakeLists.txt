@@ -140,6 +140,10 @@ if(BUILD_MENU)
 		"${CMAKE_SOURCE_DIR}/menu/tf_loadout_menu.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_menu_hooks.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_menu_entry.cpp"
+		"${CMAKE_SOURCE_DIR}/menu/tf_create_server_menu.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_create_server.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_game_mode.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/weapons/tf_map_loadout.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_profile.cpp")
