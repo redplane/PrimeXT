@@ -52,4 +52,14 @@ ClockKind ClockFor( int phase, int bombState );
 float BombRemaining( float timer, float elapsed );	// timer - elapsed clamped to 0..timer; NaN / timer <= 0 -> 0
 const char *WhyName( Why w );	// "target-bombed", "bomb-defused", "sf-eliminated", "rebels-eliminated", "all-dead", "target-saved"; "" otherwise
 const char *WinnerName( Winner w );	// "rebel", "sf", "draw", "player"; "none" otherwise
+
+// P15ax.3: the bomb-defuse match is a best of N rounds (N = 5, 7, 9, 11 or 13, default 9)
+constexpr int kDefaultRoundTarget = 9;
+int RoundTarget( const char *value, bool &valid );	// 5/7/9/11/13 (also "9.0") -> that, valid; anything else (nullptr, "", 8, abc) -> 9, valid = false
+int WinsNeeded( int target );	// target / 2 + 1
+enum class MatchWhy : unsigned char { None = 0, Majority, Rounds };
+struct MatchEnd { bool over; Winner winner; MatchWhy why; };	// winner Rebel / SpecialForce / Draw when over
+// a team with the majority of the target ends the match at once; else when `target` rounds were played (a drawn round counts as played) the team with more wins takes it, equal wins is a draw
+MatchEnd CheckMatch( int rebelWins, int sfWins, int roundsPlayed, int target );
+const char *MatchWhyName( MatchWhy w );	// "majority", "rounds"; "" otherwise
 }

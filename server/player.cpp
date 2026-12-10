@@ -20,6 +20,7 @@
 
 */
 
+#include "tf_locked_rules.h"
 #include "extdll.h"
 #include "util.h"
 
@@ -1265,7 +1266,7 @@ void CBasePlayer::PlayerDeathThink(void)
 	
 // wait for any button down,  or mp_forcerespawn is set and the respawn time is up
 	if (!fAnyButtonDown 
-		&& !( g_pGameRules->IsMultiplayer() && forcerespawn.value > 0 && (gpGlobals->time > (m_fDeadTime + 5))) )
+		&& !( g_pGameRules->IsMultiplayer() && tf_locked_rules::kForceRespawn && (gpGlobals->time > (m_fDeadTime + 5))) )	// P15ax.3: force respawn is on for every server
 		return;
 
 	pev->button = 0;
@@ -2624,7 +2625,9 @@ void CBasePlayer::PostThink()
 		else if ( m_flFallVelocity > PLAYER_MAX_SAFE_FALL_SPEED )
 		{// after this point, we start doing damage
 			
+			const float fallSpeed = m_flFallVelocity;
 			float flFallDamage = g_pGameRules->FlPlayerFallDamage( this );
+			ALERT( at_console, "TFFALL speed=%.0f damage=%.0f rules=%s\n", fallSpeed, flFallDamage, g_pGameRules->IsMultiplayer() ? "multiplay" : "singleplay" );	// P15ax.3
 
 			if ( flFallDamage > pev->health )
 			{//splat

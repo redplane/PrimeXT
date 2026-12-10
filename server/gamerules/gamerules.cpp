@@ -28,6 +28,7 @@
 #include "tf_mode.h"
 #include "weapons/tf_loadout.h"
 #include "weapons/tf_carry.h"
+#include "tf_locked_server.h"
 #include "weapons/tf_grenade.h"
 
 extern edict_t *EntSelectSpawnPoint( CBaseEntity *pPlayer );
@@ -433,6 +434,7 @@ CGameRules *InstallGameRules( void )
 {
 	SERVER_COMMAND( "exec game.cfg\n" );
 	COMMAND_EXECUTE( );
+	tf_locked_server::Enforce( "map-start" );	// P15ax.3: a config file never wins, not even for the first round
 
 	const bool bMultiplayer = gpGlobals->deathmatch ? true : false;
 	const char *pszMap = STRING( gpGlobals->mapname );

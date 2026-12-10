@@ -29,6 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_round_rules.h"
 #include "tf_mission_result.h"
 #include "bot/tf_bot_manager.h"
+#include "tf_locked_server.h"
 
 extern DLL_GLOBAL BOOL g_fGameOver;
 extern void respawn( CBaseEntity *pClient, BOOL fCopyCorpse );
@@ -61,7 +62,7 @@ public:
 // P15f round settings (design 4; the CS names, the TFM values)
 cvar_t mp_roundtime_cvar = { "mp_roundtime", "2.5", FCVAR_SERVER };		// minutes, clamped 1..9
 cvar_t mp_freezetime_cvar = { "mp_freezetime", "0", FCVAR_SERVER };		// seconds, clamped 0..60
-cvar_t mp_maxrounds_cvar = { "mp_maxrounds", "9", FCVAR_SERVER };		// 0 = no limit
+cvar_t tf_rounds_target_cvar = { "tf_rounds_target", "9", FCVAR_SERVER };	// P15ax.3: the bomb-defuse match is a best of N rounds: 5, 7, 9, 11 or 13 (anything else: 9); latched when the match starts. mp_maxrounds is retired
 cvar_t mp_round_restart_delay_cvar = { "mp_round_restart_delay", "5", FCVAR_SERVER };	// seconds, clamped 1..15
 
 static bool g_roundFrozen = false;
@@ -216,7 +217,13 @@ protected:
 
 	void EndRoundDev( void ) override
 	{
-		tf_round_rules::Decision d = { Winner::Draw, tf_round_rules::Why::None };
+		// P15ax.3 test aid: tf_dev_round_restart [rebel|sf|draw] ends the round with that winner (default draw)
+		Winner w = Winner::Draw;
+		if( CMD_ARGC() > 1 && FStrEq( CMD_ARGV( 1 ), "rebel" ))
+			w = Winner::Rebel;
+		else if( CMD_ARGC() > 1 && FStrEq( CMD_ARGV( 1 ), "sf" ))
+			w = Winner::SpecialForce;
+		tf_round_rules::Decision d = { w, tf_round_rules::Why::None };
 		EndRound( d, "dev" );
 	}
 
@@ -224,6 +231,7 @@ private:
 	bool m_bombExploded = false;
 	bool m_bombDefused = false;
 	bool m_matchOver = false;
+	int m_target = 0;	// P15ax.3: latched at the first round
 	bool m_inRound[33] = {};	// takes part in the round (alive, or died in it); a late joiner who waits is not
 	CBasePlayer *m_keepFor = nullptr;	// the survivor being respawned: no loadout top-up
 	int m_bombState = 0;	// P15e: tf_bomb::BombState, for the late joiner
@@ -284,13 +292,13 @@ private:
 		case Phase::Ended:
 			if( now < m_phaseEnd || m_matchOver )
 				break;
-			if( tf_round_rules::MatchOver( m_round, tf_round_rules::ClampMaxRounds( mp_maxrounds_cvar.value )))
+			if( const tf_round_rules::MatchEnd me = tf_round_rules::CheckMatch( m_score[(int)Team::Rebel], m_score[(int)Team::SpecialForce], m_round, m_target ); me.over )
 			{
 				m_matchOver = true;
 				SendMission( nullptr, tf_mission_result::Result::None );	// P15h
-				ALERT( at_console, "TFROUND match end rounds=%d score=%d-%d\n", m_round, m_score[(int)Team::Rebel], m_score[(int)Team::SpecialForce] );
-				if( g_pGameRules )
-					g_pGameRules->EndMultiplayerGame();
+				ALERT( at_console, "TFROUND match end rounds=%d score=%d-%d target=%d winner=%s why=%s\n", m_round, m_score[(int)Team::Rebel], m_score[(int)Team::SpecialForce], m_target,
+					tf_round_rules::WinnerName( me.winner ), tf_round_rules::MatchWhyName( me.why ));
+				tf_locked_server::RequestMatchEnd( "bomb-defuse" );	// the intermission, then a random map of the same kind
 			}
 			else if( onTeams > 0 )
 				StartRound();
@@ -436,9 +444,31 @@ private:
 	}
 
 
+	// P15ax.3: best of N: the target of this match (5, 7, 9, 11 or 13; anything else uses 9 and is logged)
+	void LatchTarget( void )
+	{
+		bool valid = false;
+		m_target = tf_round_rules::RoundTarget( tf_rounds_target_cvar.string, valid );
+		if( valid )
+			ALERT( at_console, "TFROUND target=%d\n", m_target );
+		else
+			ALERT( at_console, "TFROUND target invalid=\"%s\" used=%d\n", tf_rounds_target_cvar.string ? tf_rounds_target_cvar.string : "", m_target );
+	}
+
+	// the 8th byte of TFRound in bomb defuse carries N (the HUD shows "Best of N")
+	int KillLimitByte( void ) const override
+	{
+		if( m_target > 0 )
+			return m_target;
+		bool valid = false;
+		return tf_round_rules::RoundTarget( tf_rounds_target_cvar.string, valid );
+	}
+
 	// R3: the restart: clean up, bring every player on a team back, draw the C4, count the round
 	void StartRound( void )
 	{
+		if( m_round == 0 )
+			LatchTarget();	// P15ax.3: the round target is read once, when the match starts
 		m_round++;
 		m_winner = Winner::None;
 		m_bombExploded = m_bombDefused = false;
@@ -645,7 +675,7 @@ void RegisterCvars( void )
 {
 	CVAR_REGISTER( &mp_roundtime_cvar );
 	CVAR_REGISTER( &mp_freezetime_cvar );
-	CVAR_REGISTER( &mp_maxrounds_cvar );
+	CVAR_REGISTER( &tf_rounds_target_cvar );	// P15ax.3
 	CVAR_REGISTER( &mp_round_restart_delay_cvar );
 	tf_tdm_mode::RegisterCvars();	// P15s
 	tf_ffa_mode::RegisterCvars();	// P15y

@@ -26,6 +26,7 @@
 #include	"items.h"
 #include "user_messages.h"
 #include "tf_mode.h"
+#include "tf_locked_rules.h"
 
 extern DLL_GLOBAL CGameRules	*g_pGameRules;
 extern DLL_GLOBAL BOOL	g_fGameOver;
@@ -91,10 +92,8 @@ void CHalfLifeRules :: ClientDisconnected( edict_t *pClient )
 //=========================================================
 float CHalfLifeRules::FlPlayerFallDamage( CBasePlayer *pPlayer )
 {
-	// subtract off the speed at which a player is allowed to fall without being hurt,
-	// so damage will be based on speed beyond that, not the entire fall
-	pPlayer->m_flFallVelocity -= PLAYER_MAX_SAFE_FALL_SPEED;
-	return pPlayer->m_flFallVelocity * DAMAGE_FOR_FALL_SPEED;
+	// P15ax.3 (single-player = multiplayer): the stock fixed fall damage, not speed-based
+	return tf_locked_rules::kFallDamage;
 }
 
 //=========================================================
@@ -111,7 +110,7 @@ void CHalfLifeRules :: PlayerSpawn( CBasePlayer *pPlayer )
 //=========================================================
 BOOL CHalfLifeRules :: AllowAutoTargetCrosshair( void )
 {
-	return ( g_iSkillLevel == SKILL_EASY );
+	return tf_locked_rules::kAutoCrosshair;	// P15ax.3: no aim assist, whatever the skill level
 }
 
 //=========================================================

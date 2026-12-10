@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_tdm_rules.h"
 #include <math.h>
 #include <string.h>
+#include "tf_locked_server.h"
 
 cvar_t mp_tdm_timelimit_cvar = { "mp_tdm_timelimit", "10", FCVAR_SERVER };	// minutes, clamped 10..30 (P15s D2)
 cvar_t mp_tdm_killlimit_cvar = { "mp_tdm_killlimit", "100", FCVAR_SERVER };	// team kills, clamped 50..150
@@ -155,10 +156,15 @@ protected:
 			break;
 		}
 		case Phase::Ended:
-			if( now < m_phaseEnd )
+			if( now < m_phaseEnd || m_handedOver )
 				break;
 			if( onTeams > 0 )
-				StartMatch();
+			{
+				// P15ax.3: the match ended: the stock intermission, then a random map of the same kind (no restart on the same map)
+				m_handedOver = true;
+				ALERT( at_console, "TFTDM match handover t=%.1f\n", now );
+				tf_locked_server::RequestMatchEnd( "team-deathmatch" );
+			}
 			else
 				GoIdle();
 			break;
@@ -168,6 +174,7 @@ protected:
 private:
 	rules::MatchScore m_ms = { 0, 0, Team::Unassigned };
 	int m_killLimit = rules::kDefaultKillLimit;
+	bool m_handedOver = false;	// P15ax.3: the end of the match was handed to the map change
 	float m_timeLimitMin = rules::kDefaultTimeLimitMin;
 	tf_respawn_protect::Tracker m_track;
 	float (&m_protectUntil)[33];	// the tracker's arrays (0 = not protected); the self-test reads and ages them
@@ -228,6 +235,7 @@ private:
 	// D7: a new match: settings latched, the map cleaned, scores and frags zero, every player on a team respawns (protected: the phase is Live first)
 	void StartMatch( void )
 	{
+		m_handedOver = false;
 		m_timeLimitMin = Latch( mp_tdm_timelimit_cvar, rules::ClampTimeLimit( mp_tdm_timelimit_cvar.value ));
 		m_killLimit = (int)Latch( mp_tdm_killlimit_cvar, (float)rules::ClampKillLimit( mp_tdm_killlimit_cvar.value ));
 		m_round++;

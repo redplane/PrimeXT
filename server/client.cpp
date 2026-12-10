@@ -33,6 +33,7 @@
 #include "soundent.h"
 #include "gamerules.h"
 #include "game.h"
+#include "tf_locked_server.h"
 #include "tf_item_push_server.h"
 #include "tf_occlusion.h"
 #include "nav/tf_nav_world.h"
@@ -915,6 +916,7 @@ void ParmsChangeLevel( void )
 //
 void StartFrame( void )
 {
+	tf_locked_server::Enforce( "frame" );	// P15ax.3: a console command, rcon or a config line never changes a locked rule
 //	ALERT( at_console, "SV_Physics( %g, frametime %g )\n", gpGlobals->time, gpGlobals->frametime );
 
 	if ( g_pGameRules )

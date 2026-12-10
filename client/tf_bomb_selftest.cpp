@@ -378,7 +378,7 @@ void TestRoundSettings()
 	Check( Near( ClampFreeze( 0.0f ), 0.0f ) && Near( ClampFreeze( 6.0f ), 6.0f ) && Near( ClampFreeze( -5.0f ), 0.0f ) && Near( ClampFreeze( 600.0f ), 60.0f ) && Near( ClampFreeze( nan ), 0.0f ), "round: mp_freezetime clamps to 0..60 (NaN -> 0)" );
 	Check( ClampMaxRounds( 9.0f ) == 9 && ClampMaxRounds( 0.0f ) == 0 && ClampMaxRounds( -4.0f ) == 0 && ClampMaxRounds( 100000.0f ) == 250 && ClampMaxRounds( nan ) == 9 && ClampMaxRounds( 3.9f ) == 3, "round: mp_maxrounds clamps to 0..250 (NaN -> 9, fractions cut)" );
 	Check( Near( ClampRestartDelay( 5.0f ), 5.0f ) && Near( ClampRestartDelay( 0.0f ), 1.0f ) && Near( ClampRestartDelay( -1.0f ), 1.0f ) && Near( ClampRestartDelay( 99.0f ), 15.0f ) && Near( ClampRestartDelay( nan ), 5.0f ), "round: mp_round_restart_delay clamps to 1..15 (NaN -> 5)" );
-	Check( !MatchOver( 9, 0 ) && !MatchOver( 1000, 0 ) && !MatchOver( 8, 9 ) && MatchOver( 9, 9 ) && MatchOver( 10, 9 ) && !MatchOver( 0, 9 ) && !MatchOver( 5, -1 ), "round: the match ends when mp_maxrounds rounds were played (0 = never)" );
+	Check( !MatchOver( 9, 0 ) && !MatchOver( 1000, 0 ) && !MatchOver( 8, 9 ) && MatchOver( 9, 9 ) && MatchOver( 10, 9 ) && !MatchOver( 0, 9 ) && !MatchOver( 5, -1 ), "round: the match ends when the round target is reached (0 = never)" );
 
 	char buf[16];
 	Check( FormatClock( 150.0f, buf, sizeof( buf )) == 4 && strcmp( buf, "2:30" ) == 0, "round: the clock shows 150 s as 2:30" );

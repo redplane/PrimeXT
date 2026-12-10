@@ -30,6 +30,11 @@
 #include "user_messages.h"
 #include "tf_mode.h"
 #include "bot/tf_bot_manager.h"
+#include "tf_locked_rules.h"
+#include "tf_next_map.h"
+#include "physcallback.h"
+#include <string>
+#include <vector>
 
 extern DLL_GLOBAL CGameRules	*g_pGameRules;
 extern DLL_GLOBAL BOOL	g_fGameOver;
@@ -180,18 +185,18 @@ void CHalfLifeMultiplay :: Think ( void )
 		m_flIntermissionEndTime = g_flIntermissionStartTime + mp_chattime.value;
 
 		// check to see if we should change levels now
+		// P15ax.3: the server moves on by itself when mp_chattime is over (the stock rules also waited for a key press or 120 s: a server with
+		// only bots would sit in the intermission for two minutes)
 		if ( m_flIntermissionEndTime < gpGlobals->time )
-		{
-			if ( m_iEndIntermissionButtonHit  // check that someone has pressed a key, or the max intermission time is over
-				|| ( ( g_flIntermissionStartTime + MAX_INTERMISSION_TIME ) < gpGlobals->time) ) 
-				ChangeLevel(); // intermission is over
-		}
+			ChangeLevel(); // intermission is over
 
 		return;
 	}
 
-	float flTimeLimit = timelimit.value * 60;
-	float flFragLimit = fraglimit.value;
+	// P15ax.3: a Default deathmatch has no frag limit and no time limit (the cvars are locked to 0 and are not read); a match that ends
+	// (bomb defuse, team deathmatch, free for all) calls EndMultiplayerGame itself
+	float flTimeLimit = 0.0f;
+	float flFragLimit = 0.0f;
 
 	time_remaining = (int)(flTimeLimit ? ( flTimeLimit - gpGlobals->time ) : 0);
 	
@@ -365,19 +370,8 @@ void CHalfLifeMultiplay :: ClientDisconnected( edict_t *pClient )
 //=========================================================
 float CHalfLifeMultiplay :: FlPlayerFallDamage( CBasePlayer *pPlayer )
 {
-	int iFallDamage = (int)falldamage.value;
-
-	switch ( iFallDamage )
-	{
-	case 1://progressive
-		pPlayer->m_flFallVelocity -= PLAYER_MAX_SAFE_FALL_SPEED;
-		return pPlayer->m_flFallVelocity * DAMAGE_FOR_FALL_SPEED;
-		break;
-	default:
-	case 0:// fixed
-		return 10;
-		break;
-	}
+	// P15ax.3: realistic fall damage is off for every server: the stock fixed damage
+	return tf_locked_rules::kFallDamage;
 } 
 
 //=========================================================
@@ -431,7 +425,7 @@ float CHalfLifeMultiplay :: FlPlayerSpawnTime( CBasePlayer *pPlayer )
 
 BOOL CHalfLifeMultiplay :: AllowAutoTargetCrosshair( void )
 {
-	return ( aimcrosshair.value != 0 );
+	return tf_locked_rules::kAutoCrosshair;	// P15ax.3: auto crosshair is off for every server
 }
 
 //=========================================================
@@ -681,7 +675,7 @@ void CHalfLifeMultiplay :: PlayerGotWeapon( CBasePlayer *pPlayer, CBasePlayerIte
 //=========================================================
 float CHalfLifeMultiplay :: FlWeaponRespawnTime( CBasePlayerItem *pWeapon )
 {
-	if ( weaponstay.value > 0 )
+	if ( tf_locked_rules::kWeaponStay )	// P15ax.3: weapons stay is off for every server
 	{
 		// make sure it's only certain weapons
 		if ( !(pWeapon->iFlags() & ITEM_FLAG_LIMITINWORLD) )
@@ -745,7 +739,7 @@ int CHalfLifeMultiplay :: WeaponShouldRespawn( CBasePlayerItem *pWeapon )
 //=========================================================
 BOOL CHalfLifeMultiplay::CanHavePlayerItem( CBasePlayer *pPlayer, CBasePlayerItem *pItem )
 {
-	if ( weaponstay.value > 0 )
+	if ( tf_locked_rules::kWeaponStay )	// P15ax.3: weapons stay is off for every server
 	{
 		if ( pItem->iFlags() & ITEM_FLAG_LIMITINWORLD )
 			return CGameRules::CanHavePlayerItem( pPlayer, pItem );
@@ -904,9 +898,7 @@ int CHalfLifeMultiplay::PlayerRelationship( CBaseEntity *pPlayer, CBaseEntity *p
 
 BOOL CHalfLifeMultiplay :: PlayFootstepSounds( CBasePlayer *pl, float fvol )
 {
-	if ( g_footsteps && g_footsteps->value == 0 )
-		return FALSE;
-
+	// P15ax.3: footsteps are always on (mp_footsteps is locked to 1); the walk / run rule below still decides who is heard
 	if ( pl->IsOnLadder() || pl->GetAbsVelocity().Length2D() > 220 )
 		return TRUE;  // only make step sounds in multiplayer if the player is moving fast enough
 
@@ -1202,134 +1194,42 @@ void ExtractCommandString( char *s, char *szCommand )
 ==============
 ChangeLevel
 
-Server is changing to a new level, check mapcycle.txt for map name and setup info
+P15ax.3: the server is changing level after a match ended. The next map is a random installed map of the same kind (the prefix of the current map)
+other than the current one; none: the current map is restarted. mapcyclefile is no longer used. The players stay connected, the mode, the server name,
+the password, the player count and the round target are cvars and stay; the scores reset with the map.
 ==============
 */
+static bool NextMapValid( const char *map, void * )
+{
+	return IS_MAP_VALID( (char *)map ) != 0;
+}
+
 void CHalfLifeMultiplay :: ChangeLevel( void )
 {
-	static char szPreviousMapCycleFile[ 256 ];
-	static mapcycle_t mapcycle;
+	std::vector<std::string> installed;
+	int num = 0;
+	char **files = GET_FILES_LIST( "maps/*.bsp", &num, 0 );
+	if( files )
+		for( int i = 0; i < num; i++ )
+			if( files[i] )
+				installed.push_back( files[i] );
 
-	char szNextMap[32];
-	char szFirstMapInList[32];
-	char szCommands[ 1500 ];
-	char szRules[ 1500 ];
-	int minplayers = 0, maxplayers = 0;
-	strcpy( szFirstMapInList, "hldm1" );  // the absolute default level is hldm1
+	const char *current = STRING( gpGlobals->mapname );
+	const tf_next_map::Pick pick = tf_next_map::Choose( installed, current, NextMapValid, nullptr, (unsigned)RANDOM_LONG( 0, 0x7fffffff ));
+	const std::string kind = tf_next_map::Kind( current );
 
-	int	curplayers;
-	BOOL do_cycle = TRUE;
+	char szNextMap[64];
+	strncpy( szNextMap, pick.next.c_str(), sizeof( szNextMap ) - 1 );
+	szNextMap[sizeof( szNextMap ) - 1] = '\0';
+	if( !szNextMap[0] || !IS_MAP_VALID( szNextMap ))	// never leave the server without a map
+		strncpy( szNextMap, current, sizeof( szNextMap ) - 1 );
 
-	// find the map to change to
-	char *mapcfile = (char*)CVAR_GET_STRING( "mapcyclefile" );
-	ASSERT( mapcfile != NULL );
-
-	szCommands[ 0 ] = '\0';
-	szRules[ 0 ] = '\0';
-
-	curplayers = CountPlayers();
-
-	// Has the map cycle filename changed?
-	if ( stricmp( mapcfile, szPreviousMapCycleFile ) )
-	{
-		strcpy( szPreviousMapCycleFile, mapcfile );
-
-		DestroyMapCycle( &mapcycle );
-
-		if ( !ReloadMapCycleFile( mapcfile, &mapcycle ) || ( !mapcycle.items ) )
-		{
-			ALERT( at_console, "Unable to load map cycle file %s\n", mapcfile );
-			do_cycle = FALSE;
-		}
-	}
-
-	if ( do_cycle && mapcycle.items )
-	{
-		BOOL keeplooking = FALSE;
-		BOOL found = FALSE;
-		mapcycle_item_s *item;
-
-		// Assume current map
-		strcpy( szNextMap, STRING(gpGlobals->mapname) );
-		strcpy( szFirstMapInList, STRING(gpGlobals->mapname) );
-
-		// Traverse list
-		for ( item = mapcycle.next_item; item->next != mapcycle.next_item; item = item->next )
-		{
-			keeplooking = FALSE;
-
-			ASSERT( item != NULL );
-
-			if ( item->minplayers != 0 )
-			{
-				if ( curplayers >= item->minplayers )
-				{
-					found = TRUE;
-					minplayers = item->minplayers;
-				}
-				else
-				{
-					keeplooking = TRUE;
-				}
-			}
-
-			if ( item->maxplayers != 0 )
-			{
-				if ( curplayers <= item->maxplayers )
-				{
-					found = TRUE;
-					maxplayers = item->maxplayers;
-				}
-				else
-				{
-					keeplooking = TRUE;
-				}
-			}
-
-			if ( keeplooking )
-				continue;
-
-			found = TRUE;
-			break;
-		}
-
-		if ( !found )
-		{
-			item = mapcycle.next_item;
-		}			
-		
-		// Increment next item pointer
-		mapcycle.next_item = item->next;
-
-		// Perform logic on current item
-		strcpy( szNextMap, item->mapname );
-
-		ExtractCommandString( item->rulebuffer, szCommands );
-		strcpy( szRules, item->rulebuffer );
-	}
-
-	if ( !IS_MAP_VALID(szNextMap) )
-	{
-		strcpy( szNextMap, szFirstMapInList );
-	}
+	ALERT( at_console, "TFNEXTMAP current=%s kind=%s candidates=%d skipped=%d next=%s why=%s\n", current, kind.c_str(), pick.candidates, pick.skipped, szNextMap, pick.sameMap ? "same-map" : "random" );
 
 	g_fGameOver = TRUE;
 
 	ALERT( at_console, "CHANGE LEVEL: %s\n", szNextMap );
-	if ( minplayers || maxplayers )
-	{
-		ALERT( at_console, "PLAYER COUNT:  min %i max %i current %i\n", minplayers, maxplayers, curplayers );
-	}
-	if ( strlen( szRules ) > 0 )
-	{
-		ALERT( at_console, "RULES:  %s\n", szRules );
-	}
-	
 	CHANGE_LEVEL( szNextMap, NULL );
-	if ( strlen( szCommands ) > 0 )
-	{
-		SERVER_COMMAND( szCommands );
-	}
 }
 
 #define MAX_MOTD_CHUNK	  60
