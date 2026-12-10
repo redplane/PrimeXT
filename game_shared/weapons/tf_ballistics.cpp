@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mp5.h"
 #include "weapons/tmp.h"
 #include "weapons/deagle.h"
+#include "weapons/galil.h"
 #include "item_info.h"
 #include <math.h>
 
@@ -70,6 +71,8 @@ const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_9MM_TMP, TMP_DAMAGE, TMP_RANGE_MODIFIER, TMP_DISTANCE, "TMP 9mm" },
 	// Desert Eagle .50 AE (P15ay.1): [RGD] weapons.h DEAGLE_DAMAGE 54, DEAGLE_RANGE_MODIFER 0.81, wpn_deagle.cpp FireBullets3 distance 4096 (penetration 2 is not modelled)
 	{ BULLET_PLAYER_50AE_DEAGLE, DEAGLE_DAMAGE, DEAGLE_RANGE_MODIFIER, DEAGLE_DISTANCE, "Desert Eagle .50 AE" },
+	// Galil 5.56 NATO (P15ay.2): [RGD] weapons.h GALIL_DAMAGE 30, GALIL_RANGE_MODIFER 0.98, wpn_galil.cpp FireBullets3 distance 8192 (penetration 2 is not modelled)
+	{ BULLET_PLAYER_556_GALIL, GALIL_DAMAGE, GALIL_RANGE_MODIFIER, GALIL_DISTANCE, "Galil 5.56 NATO" },
 };
 }
 

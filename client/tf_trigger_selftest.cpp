@@ -46,6 +46,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mp5.h"
 #include "weapons/tmp.h"
 #include "weapons/deagle.h"
+#include "weapons/galil.h"
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 #include "weapons/tf_accuracy.h"
@@ -211,7 +212,7 @@ void TestModeTable( void )
 {
 	// every registry row
 	bool rowsOk = true, semiOk = true;
-	int famasRows = 0, augRows = 0, mp7Rows = 0, mp5Rows = 0;
+	int famasRows = 0, augRows = 0, mp7Rows = 0, mp5Rows = 0, galilRows = 0;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
@@ -222,14 +223,16 @@ void TestModeTable( void )
 			augRows++;	// P12r (approved, D 8.1 row 1): the AUG row is checked on its own in TestAugA1Modes
 		else if( e.weaponId == WEAPON_MP5NAVY )
 			mp5Rows += ( e.triggerModes.supported == ( kSemi | kFullAuto | kBurst ) && e.triggerModes.defaultMode == kFullAuto && e.triggerModes.burst.rounds == 2 ) ? 1 : 100;	// P15au.2: Semi, Full-Auto and a 2-round Burst (human, 2026-12-10); checked on its own in TestMP5Burst
+		else if( e.weaponId == WEAPON_GALIL )
+			galilRows += ( e.triggerModes.supported == kFullAuto && e.triggerModes.defaultMode == kFullAuto && e.triggerModes.burst.rounds == 0 ) ? 1 : 100;	// P15ay.2: Full-Auto only (the CS Galil has no mode switch); checked on its own in TestGalilContext
 		else if( e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_TMP )
 			mp7Rows++;	// P15aw: the TMP supports Semi and Full-Auto too (TestTMPContext)
 			//	// P15j (approved, Q-J1): the AK-47 and the MAC-10 support Semi and Full-Auto too (TestAK47Context / TestMac10Context)	// P13b (NOT in D 8.1, flagged in the PR): the MP7 supports Semi and Full-Auto, so it is checked on its own in TestMP7Context
 		else
 			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
-	Check( rowsOk && tf_weapon_registry::Count() == 29, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (18 rows; P15q: the SG 552 is the sixteenth, P15ao: the M4A1 the seventeenth, P15ap: the Scout the eighteenth, Semi only)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
-	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 7 && mp5Rows == 1, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (P15ap: and the Scout; the FAMAS, AUG, MP7, P90, AK-47, MAC-10, SG 552 and M4A1 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
+	Check( rowsOk && tf_weapon_registry::Count() == 30, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (18 rows; P15q: the SG 552 is the sixteenth, P15ao: the M4A1 the seventeenth, P15ap: the Scout the eighteenth, Semi only)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
+	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 7 && mp5Rows == 1 && galilRows == 1, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (P15ap: and the Scout; the FAMAS, AUG, MP7, P90, AK-47, MAC-10, SG 552 and M4A1 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m-3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
 
@@ -708,7 +711,7 @@ void TestArmouryMode( void )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
 		rowsOk = rowsOk && IsSupported( e.triggerModes, ArmouryMode( e.triggerModes ));
-		const TriggerMode want = ( e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_MP5NAVY || e.weaponId == WEAPON_TMP ) ? kFullAuto : kSemi;	// P15aw: the TMP gives Full-Auto too
+		const TriggerMode want = ( e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_MP5NAVY || e.weaponId == WEAPON_TMP || e.weaponId == WEAPON_GALIL ) ? kFullAuto : kSemi;	// P15aw: the TMP gives Full-Auto too
 		//	// P15au.2: the MP5 gives Full-Auto too	// P14v: the AK-47 (Full-Auto only)	// P12r (approved beyond D 8.1): the AUG A1 supports Full-Auto too
 		namedOk = namedOk && ArmouryMode( e.triggerModes ) == want;
 	}
@@ -2553,7 +2556,7 @@ void TestLastShotRegistry( void )
 			gEngfuncs.Con_Printf( "  last-shot registry mismatch: %s\n", r.what );
 		ok = ok && good;
 	}
-	Check( ok && tf_weapon_registry::Count() == 29, "last shot registry: USP, Glock 17 and SG 552 -1 (named set), every row -1 (P15av: the Colt joins the named set), the others (the C4 included) -1 (no last-shot sequence)" );
+	Check( ok && tf_weapon_registry::Count() == 30, "last shot registry: USP, Glock 17 and SG 552 -1 (named set), every row -1 (P15av: the Colt joins the named set), the others (the C4 included) -1 (no last-shot sequence)" );
 	Check( HKUSP_LAST_SHOT_ANIM == -1 && COLTPYTHON_LAST_SHOT_ANIM == -1, "last shot registry: the Colt and the USP declare none (P15p / P15av: the named set owns its last shot)" );
 	{
 		State st = State();
@@ -3502,6 +3505,162 @@ void TestDeagleContext( void )
 }
 
 
+// =====================================================================================================================
+// P15ay.2: the real Galil context (the registry row, Full-Auto only, the 0.0875 s cycle, the CS kick, the chambered round, the default sustained fire)
+// =====================================================================================================================
+struct GalilSim
+{
+	State state;
+	std::unique_ptr<CGalilWeaponContext> w;
+	float dt;
+	int frame;
+	int lastClip;
+	std::vector<int> shotFrames;	// the frame of every round (the clip dropped)
+
+	GalilSim( float frameTime, int clip, int reserve ) : state(), dt( frameTime ), frame( 0 ), lastClip( clip )
+	{
+		state.runfuncs = false;
+		state.time = 0.0;
+		state.flags = FL_ONGROUND;
+		state.randomSeed = 7531;
+		w = std::make_unique<CGalilWeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w->m_iClip = clip;
+		w->m_iPrimaryAmmoType = 0;
+		state.ammo[0] = reserve;
+	}
+	void Frame( int buttons )
+	{
+		state.buttons = buttons;
+		state.randomSeed += 19;	// a new seed per command, as the game
+		w->TriggerSwitchFrame();
+		if( state.nextAttack <= 0.0f )	// the game gate: no ItemPostFrame while the player next attack is pending
+			w->ItemPostFrame();
+		for( int n = w->m_iClip; n < lastClip; n++ ) shotFrames.push_back( frame );
+		lastClip = w->m_iClip;
+		w->m_flNextPrimaryAttack -= dt; if( w->m_flNextPrimaryAttack < -1.0f ) w->m_flNextPrimaryAttack = -1.0f;
+		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
+		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
+		w->m_flShootAnimEnd -= dt; if( w->m_flShootAnimEnd < -0.001f ) w->m_flShootAnimEnd = -0.001f;
+		state.nextAttack -= dt; if( state.nextAttack < -0.001f ) state.nextAttack = -0.001f;
+		frame++;
+	}
+	void Run( int frames, int buttons ) { for( int i = 0; i < frames; i++ ) Frame( buttons ); }
+	bool SetMode( int m ) { return w->SetTriggerMode( m ); }
+	bool Gaps( float cycle ) const
+	{
+		for( size_t i = 1; i < shotFrames.size(); i++ )
+			if(( shotFrames[i] - shotFrames[i - 1] ) * dt < cycle - 0.0101f ) return false;
+		return true;
+	}
+};
+
+void TestGalilContext( void )
+{
+	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_GALIL];
+	{
+		State st = State();
+		CGalilWeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_GALIL] );
+		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_GALIL];
+		Check( ii.iId == WEAPON_GALIL && ii.iSlot == 0 && ii.iPosition == 18 && ii.iMaxClip == 35 && ii.iWeight == 25 && !strcmp( ii.pszAmmo1, "556nato" ) && ii.iMaxAmmo1 == 180 && ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0,
+			"Galil ItemInfo: id 42, slot 0 (primary), position 18, clip 35, weight 25, 556nato, max 180, select-on-empty" );
+		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == kFullAuto && probe.DefaultTriggerMode() == kFullAuto && !probe.IsSemiAuto() && !probe.SupportsBurst() && probe.BurstRounds() == 0 && probe.IsGun()
+			&& Near( probe.GetSpeedPenalty(), 4.4f * tf_speed::kPenaltyPerKg, 0.01f ), "Galil: Full-Auto only (no Semi, no Burst), a gun with no burst, speed penalty from 4.4 kg (real speeds)" );
+		Check( probe.m_iId == WEAPON_GALIL && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/galil/dryfire_galil.wav" ) && !strcmp( probe.PlayerWeaponModel(), GALIL_P_MODEL ) && probe.m_iDefaultAmmo == 35,
+			"Galil: weapon id 42, item slot 1, the dry-fire click path, the p_ model, 35 rounds in a new weapon" );
+		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "Galil sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
+		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_GALIL ), got = probe.GetSustained();
+		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.drop == 1.0f, "Galil sustained fire: the HUD registry agrees with the context (every round is one drop of 1)" );
+		Check( galil::KickFor( true, false, 200.0f ).upBase == 1.0f && galil::KickFor( false, false, 200.0f ).upBase == 1.0f && galil::KickFor( false, true, 200.0f ).dirChange == 7
+			&& galil::KickFor( false, false, 0.0f ).upBase == 1.2f && galil::KickFor( false, false, 0.0f ).dirChange == 6 && galil::KickFor( true, true, 0.0f ).upBase == 0.6f && galil::KickFor( true, false, 0.0f ).upBase == 0.65f
+			&& galil::KickFor( true, true, 0.0f ).dirChange == 7 && galil::KickFor( true, false, 0.0f ).dirChange == 7,
+			"Galil KickFor: moving first (1.0, even in the air), then air (1.2), ducking (0.6), standing (0.65)" );
+		WeaponNetExtra ex = WeaponNetExtra(), back = WeaponNetExtra();
+		probe.m_iKickDirection = 1;
+		probe.WriteNetExtra( ex );
+		CGalilWeaponContext other( std::make_unique<CClientWeaponLayerImpl>( st ));
+		other.ReadNetExtra( ex );
+		other.WriteNetExtra( back );
+		Check( ex.iuser3 == 1 && other.m_iKickDirection == 1 && back.iuser3 == 1, "Galil: the kick direction round-trips through WriteNetExtra / ReadNetExtra (iuser3)" );
+	}
+	{
+		GalilSim s( 0.01f, 35, 105 );
+		Check( !s.SetMode( kSemi ) && !s.SetMode( kBurst ) && !s.SetMode( 0 ) && !s.SetMode( 3 ) && s.w->GetTriggerMode() == kFullAuto, "Galil: switch_fire_mode / SetTriggerMode refuses Semi, Burst, 0 and 3 (Full-Auto only, T refused)" );
+		Check( NextSupported( s.w->TriggerModeDef(), kFullAuto ) == kFullAuto && tf_trigger::ArmouryMode( s.w->TriggerModeDef() ) == kFullAuto, "Galil: the T cycle stays Full-Auto, an armoury Galil gives Full-Auto" );
+		using tf_weapon_anim::Role;
+		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 25.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 25.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::Draw ), 17.0 / 30.0 )
+			&& Near( s.w->FallbackAnimLength( Role::DrawEmpty ), 17.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::DrawInitial ), 40.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::Reload ), 55.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::ReloadEmpty ), 79.0 / 30.0 )
+			&& Near( s.w->FallbackAnimLength( Role::Holster ), 13.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::HolsterEmpty ), 13.0 / 30.0 ) && s.w->FallbackAnimLength( Role::Idle ) == 0.0f && s.w->FallbackAnimLength( Role::IdleEmpty ) == 0.0f,
+			"P15ay.2 Galil: named set; FallbackAnimLength shoot / shoot_empty 0.714 s, draw / draw_empty 0.567 s, draw_initial 1.143 s, reload 1.833 s, reload_empty 2.633 s, holster 0.433 s, idle 0 (used only when the model cannot be read)" );
+	}
+	// Full-Auto, Fire held 1 s: 0.0875 s per round
+	{
+		GalilSim s( 0.01f, 35, 105 );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.size() >= 11 && s.shotFrames.size() <= 13 && s.Gaps( GALIL_CYCLE_TIME ), "Galil Full-Auto: Fire held 1 s -> 11 to 13 rounds, each at least 0.0875 s (+-1 frame) after the last" );
+		Check( s.w->m_accuracy.shots == (int)s.shotFrames.size(), "Galil Full-Auto: every round counts as a shot for the accuracy" );
+		Check( s.w->m_accuracy.sustained < 100.0f && s.w->m_accuracy.sustained >= 70.0f && s.w->m_accuracy.sustained <= 100.0f - 1.0f * (float)s.shotFrames.size() + 0.5f,
+			"Galil Full-Auto: sustained accuracy fell 1 per round and not below the 70 % floor" );
+		GalilSim e( 0.01f, 35, 105 );
+		e.Run( 800, IN_ATTACK );
+		Check( e.w->m_iClip == 0 && e.shotFrames.size() == 35, "Galil Full-Auto: Fire held to the end fires the 35 rounds and stops (the dry click does not fire)" );
+		Check( e.w->m_accuracy.sustained >= 69.99f && e.w->m_accuracy.sustained <= 72.0f, "Galil: 35 rounds held reach the 70 % floor and stay there" );
+	}
+	// chambered round (P11f): a reload with rounds left -> 36, from empty -> 35, a reload at 35 loads the chamber round, no reload at 36
+	{
+		GalilSim r( 0.01f, 10, 105 );
+		r.Run( 1, IN_RELOAD );
+		Check( r.w->m_fInReload, "Galil reload with rounds missing: the reload starts" );
+		r.Run( 400, 0 );
+		Check( r.w->m_iClip == 36 && r.state.ammo[0] == 79, "Galil reload with 10 left: clip 10 -> 36 (chambered round), reserve 105 -> 79" );
+		GalilSim e( 0.01f, 0, 105 );
+		e.Run( 1, IN_RELOAD ); e.Run( 400, 0 );
+		Check( e.w->m_iClip == 35 && e.state.ammo[0] == 70, "Galil empty reload: clip 0 -> 35, reserve 105 -> 70" );
+		GalilSim f( 0.01f, 35, 105 );
+		f.Run( 1, IN_RELOAD ); f.Run( 50, 0 );
+		Check( f.w->m_fInReload, "Galil: a reload at 35 starts (the chamber takes one more)" );
+		f.Run( 400, 0 );
+		Check( f.w->m_iClip == 36 && f.state.ammo[0] == 104, "Galil reload at 35: clip 36, reserve 105 -> 104" );
+		GalilSim g( 0.01f, 36, 105 );
+		g.Run( 1, IN_RELOAD ); g.Run( 50, 0 );
+		Check( !g.w->m_fInReload && g.w->m_iClip == 36 && g.state.ammo[0] == 105, "Galil: no reload at 36 (full with the chamber)" );
+		GalilSim n( 0.01f, 12, 0 );
+		n.Run( 1, IN_RELOAD ); n.Run( 50, 0 );
+		Check( !n.w->m_fInReload && n.w->m_iClip == 12, "Galil: no reload without a reserve" );
+		GalilSim p( 0.01f, 10, 1 );
+		p.Run( 1, IN_RELOAD ); p.Run( 400, 0 );
+		Check( p.w->m_iClip == 11 && p.state.ammo[0] == 0, "Galil reload with 1 reserve: clip 10 -> 11, reserve 0" );
+	}
+	// the CS kick: standing first round 0.65, the second adds 2 x 0.25 + 0.65
+	{
+		GalilSim s( 0.01f, 35, 105 );
+		s.Run( 1, IN_ATTACK );
+		Check( Near( s.state.punchAngle.x, -0.65f ), "Galil: a standing first round kicks up 0.65 (CS up_base)" );
+		s.Run( 9, IN_ATTACK );	// 0.09 s later: the second round
+		Check( s.shotFrames.size() == 2 && Near( s.state.punchAngle.x, -0.65f - ( 2.0f * 0.25f + 0.65f )), "Galil: the 2nd round kicks up 2 x 0.25 + 0.65 more (CS up_mod, shots 2)" );
+	}
+	// the dry click: one per press
+	{
+		GalilSim s( 0.01f, 0, 0 );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.empty() && s.w->m_fTriggerLatched == 1, "Galil empty: no round fires, the dry click latches until the trigger is released (one click per press, never per frame)" );
+	}
+	// the first Deploy waits draw_initial, a later one draw; a shot sets the shoot-animation end
+	{
+		GalilSim d( 0.01f, 35, 105 );
+		d.w->Deploy();
+		const float first = d.state.nextAttack;
+		d.state.nextAttack = 0.0f;
+		d.w->Deploy();
+		Check( Near( first, GALIL_DRAW_INITIAL_ANIM_TIME, 0.015f ) && Near( d.state.nextAttack, GALIL_DRAW_ANIM_TIME, 0.015f ), "P15ay.2 Galil: the first Deploy waits draw_initial (1.143 s), a second one draw (0.567 s)" );
+		GalilSim sh( 0.01f, 35, 105 );
+		sh.Run( 1, IN_ATTACK );
+		Check( sh.shotFrames.size() == 1 && Near( sh.w->m_flShootAnimEnd, GALIL_SHOOT_ANIM_TIME, 0.015f ), "P15ay.2 Galil: a shot sets the shoot-animation end to the shoot length (the reload waits for it)" );
+	}
+	CBaseWeaponContext::ItemInfoArray[WEAPON_GALIL] = saved;
+}
+
+
 void TestLastShotContext( void )
 {
 	// P15p: the USP runs on the named set (idle_empty after shoot_empty, not a held frame): TestNamedUspSim covers it; P15q: the Glock too; P15ab: the AR-10 (shoot_empty by name, TestAR10ModelLength); P15ah: the MP7 (TestMP7ModelLength); P15aj: the P90 (TestP90ModelLength)
@@ -3976,6 +4135,7 @@ void TriggerSelfTest_f( void )
 	TestTMPSemiMode();	// P15aw
 	TestTMPChamberReload();	// P15aw
 	TestDeagleContext();	// P15ay.1
+	TestGalilContext();	// P15ay.2
 	TestEmptyRealWeapons();	// P15k
 	TestNoClash();
 

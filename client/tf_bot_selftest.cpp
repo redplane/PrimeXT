@@ -1026,7 +1026,7 @@ bool InCat( BotClass c, const PrimaryPool &pool, int id )
 void TestBotLoadout( void )
 {
 	const PrimaryPool pool = RegistryPool();
-	Check( pool.count == 16, "loadout: the registry has 16 primaries (a new primary needs a class: update the table)" );
+	Check( pool.count == 17, "loadout: the registry has 17 primaries (a new primary needs a class: update the table)" );
 	bool allFound = true, exactlyOne = true;
 	for( int i = 0; i < pool.count; i++ )
 	{
@@ -1039,7 +1039,7 @@ void TestBotLoadout( void )
 	}
 	Check( allFound && exactlyOne, "loadout: every registry primary is in exactly one class" );
 	Check( InCat( BotClass::Shotgunner, pool, IdOf( "weapon_m3" )) && InCat( BotClass::Shotgunner, pool, IdOf( "weapon_xm1014" )), "loadout: Shotgunner = M3, XM1014" );
-	Check( InCat( BotClass::Rifleman, pool, IdOf( "weapon_ak47" )) && InCat( BotClass::Rifleman, pool, IdOf( "weapon_famasg2" )) && InCat( BotClass::Rifleman, pool, IdOf( "weapon_auga1" )) && InCat( BotClass::Rifleman, pool, IdOf( "weapon_m4a1" )), "loadout: Rifleman = AK-47, FAMAS G2, AUG A1, M4A1" );
+	Check( InCat( BotClass::Rifleman, pool, IdOf( "weapon_ak47" )) && InCat( BotClass::Rifleman, pool, IdOf( "weapon_famasg2" )) && InCat( BotClass::Rifleman, pool, IdOf( "weapon_auga1" )) && InCat( BotClass::Rifleman, pool, IdOf( "weapon_m4a1" )) && InCat( BotClass::Rifleman, pool, IdOf( "weapon_galil" )), "loadout: Rifleman = AK-47, FAMAS G2, AUG A1, Galil (P15ay.2), M4A1" );
 	Check( InCat( BotClass::Sniper, pool, IdOf( "weapon_awp" )) && InCat( BotClass::Sniper, pool, IdOf( "weapon_dragunov" )) && InCat( BotClass::Sniper, pool, IdOf( "weapon_ar10" )) && InCat( BotClass::Sniper, pool, IdOf( "weapon_scout" )), "loadout: Sniper = AWP, Dragunov, AR-10, Scout" );
 	Check( InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_mp7" )) && InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_p90" )) && InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_mac10" )) && InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_tmp" )), "loadout: Sub-machine gunner = MP7, P90, MAC-10, TMP (P15aw)" );
 	bool f = true;

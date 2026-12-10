@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
 #include "weapons/deagle.h"
+#include "weapons/galil.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
 #include "weapons/sg552.h"
@@ -259,6 +260,22 @@ constexpr Profile kAK47 = {
 	{ { 0.04f, 0.04f, 0.0f, 0.0f }, { 0.04f, 0.04f, 0.0f, 0.0f }, 0.2f, 0.35f, 200.0f, 1.25f, 3 }
 };
 
+// Galil (P15ay.2). Rifle archetype, the CS Galil formula [RGD] wpn_galil.cpp PrimaryAttack / GalilFire: air 0.04 + 0.3 * acc, moving (> 140 u/s) 0.04 + 0.07 * acc, else 0.0375 * acc; CS has
+// no ducking and no full-auto term (ducking = standing; the one mode, Full-Auto, equals the primary tier: both offsets equal, as the AK-47). acc = shots^3 / 200 + 0.35 (max 1.25, GalilFire),
+// 0.2 at rest (Deploy, Reload). As the AK-47 the CS integer division in shots^3 / 200 is not copied (float division, the Rifle profile code) and the 140 u/s step is the linear speed blend.
+// The decay is the P10a one ([RGD] weapons.cpp:1124-1154). Sustained-fire accuracy: the defaults (no SustainedFor row).
+constexpr Profile kGalil = {
+	ProfileKind::Rifle,
+	{ 0.3f, 0.07f, 0.0375f, 0.0375f },
+	{ 0.3f, 0.07f, 0.0375f, 0.0375f },
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.4f, 0.0225f, 15,
+	"Galil",
+	{},
+	{},
+	{ { 0.04f, 0.04f, 0.0f, 0.0f }, { 0.04f, 0.04f, 0.0f, 0.0f }, 0.2f, 0.35f, 200.0f, 1.25f, 3 }
+};
+
 // MAC-10 (P14w). Rifle archetype with no offsets (the P90 pattern), the CS formula [RGD] wpn_mac10.cpp:67-90: air 0.375 * acc, otherwise 0.03 * acc: CS has no moving or ducking term, so
 // moving, ducking and standing share one scale (and Semi / Full-Auto one cone); acc = 0.6 + shots^3 / 200 (max 1.65, :87-90), 0.15 at rest (deploy :60; TF keeps one rested value after a
 // reload, R-B2). The decay is the P10a one ([RGD] weapons.cpp:1124-1154). Sustained-fire accuracy: the defaults (no SustainedFor row).
@@ -342,6 +359,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_COLTPYTHON, &kColtPython },
 	{ WEAPON_GLOCK17, &kGlock17 },
 	{ WEAPON_DEAGLE, &kDeagle },	// P15ay.1
+	{ WEAPON_GALIL, &kGalil },	// P15ay.2
 	{ WEAPON_AWP, &kAWP },
 	{ WEAPON_M3, &kM3 },
 	{ WEAPON_XM1014, &kXM1014 },
