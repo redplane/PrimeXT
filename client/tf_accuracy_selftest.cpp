@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
+#include "weapons/deagle.h"
 #include "weapons/ak47.h"
 #include "weapons/m4a1.h"
 #include "weapons/mac10.h"
@@ -928,6 +929,29 @@ static void TestGlock17Profile( void )
 	Check( Near( NextSpread( *g, FireMode::Primary, full, STILL ), 0.0100f, 0.0002f ), "Glock 17 recovery after 3 s is resting (0.0100)" );
 	const Sustained su = SustainedFor( WEAPON_GLOCK17 );
 	Check( Near( su.minAccuracy, 70.0f ) && Near( su.drop, 1.0f ) && Near( su.stableTime, 1.5f ), "Glock 17 sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no SustainedFor row" );
+}
+
+// P15ay.1: the Desert Eagle profile (CS Desert Eagle values: air 1.5, moving 0.25, ducking 0.115, standing 0.13; accuracy 0.55..0.9, default sustained-fire rule)
+static void TestDeagleProfile( void )
+{
+	const Profile *d = GetProfile( WEAPON_DEAGLE );
+	Check( d && d->kind == ProfileKind::Pistol && !strcmp( d->csName, "Desert Eagle" ), "GetProfile 41 -> the Desert Eagle, Pistol archetype" );
+	if( !d )
+		return;
+	const Profile &f = kFixtureDeagle;
+	Check( Near( d->primary.air, f.primary.air ) && Near( d->primary.move, f.primary.move ) && Near( d->primary.duck, f.primary.duck ) && Near( d->primary.stand, f.primary.stand )
+		&& Near( d->secondary.air, f.primary.air ) && Near( d->secondary.stand, f.primary.stand ) && Near( d->accMin, f.accMin ) && Near( d->accMax, f.accMax ) && Near( d->window, f.window ) && Near( d->rate, f.rate ),
+		"the Desert Eagle profile equals the P10a kFixtureDeagle numbers (air 1.5, move 0.25, duck 0.115, stand 0.13, acc 0.55 .. 0.9, window 0.4, rate 0.35)" );
+	State s;
+	ResetState( *d, s );
+	Check( Near( NextSpread( *d, FireMode::Primary, s, STILL ), 0.0130f ) && Near( NextSpread( *d, FireMode::Primary, s, DUCK ), 0.0115f )
+		&& Near( NextSpread( *d, FireMode::Primary, s, RUN ), 0.0250f ) && Near( NextSpread( *d, FireMode::Primary, s, AIR ), 0.1500f ), "Desert Eagle resting (accuracy 0.9): stand 0.0130, duck 0.0115, move 0.0250, air 0.1500" );
+	s.accuracy = 0.0f; s.age = 0.0f;	// clamps to accMin 0.55
+	Check( Near( NextSpread( *d, FireMode::Primary, s, STILL ), 0.0585f ) && Near( NextSpread( *d, FireMode::Primary, s, DUCK ), 0.05175f )
+		&& Near( NextSpread( *d, FireMode::Primary, s, RUN ), 0.1125f ) && Near( NextSpread( *d, FireMode::Primary, s, AIR ), 0.6750f ), "Desert Eagle maximum (accuracy 0.55): stand 0.0585, duck 0.0518, move 0.1125, air 0.6750" );
+	Check( Near( NextSpread( *d, FireMode::Secondary, s, STILL ), NextSpread( *d, FireMode::Primary, s, STILL )), "Desert Eagle secondary tier equals primary (one bullet mode)" );
+	const Sustained su = SustainedFor( WEAPON_DEAGLE );
+	Check( Near( su.minAccuracy, 70.0f ) && Near( su.drop, 1.0f ) && Near( su.stableTime, 1.5f ), "Desert Eagle sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no SustainedFor row" );
 }
 
 // P12d: the M3 profile (the P10a shotgun numbers, now a real weapon)
@@ -1895,6 +1919,7 @@ static void AccuracySelfTest_f( void )
 	TestM3Profile();
 	TestXM1014Profile();
 	TestGlock17Profile();
+	TestDeagleProfile();	// P15ay.1
 	TestCrosshairParams();
 	TestRifleKind();
 	TestAugA1Profile();

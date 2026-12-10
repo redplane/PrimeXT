@@ -47,6 +47,8 @@ const AmmoType kTypes[] = {
 	{ 26, M61_AMMO, "M61 grenade", M61_MAX_CARRY, nullptr, 0, nullptr, nullptr, TF_AMMO_SPRITE( "m61" ), "HEGrenade", true },
 	// P15ag: the flashbang count (grenade slot 2); the CS ammo name is Flashbang
 	{ 27, FLASHBANG_AMMO, "Flashbang", FLASHBANG_MAX_CARRY, nullptr, 0, nullptr, nullptr, TF_AMMO_SPRITE( "flashbang" ), "Flashbang", true },
+	// .50 AE (P15ay.1): [RGD] weapontype.h MAX_AMMO_50AE 35, AMMO_50AE_BUY 7 (one Desert Eagle magazine); the CS ammo name is 50AE. Id 28 is the last free real-build id (29-31 are the test-build dev grenade counts)
+	{ 28, "50ae", ".50 AE", 35, "ammo_50ae", 7, TF_AMMO_MODEL( "50ae" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "50ae" ), "50AE" },
 #ifdef TF_DEV_TESTS
 	{ 31, TF_DEVGRENADE1_AMMO, "dev grenade 1", 2, nullptr, 0, nullptr, nullptr, TF_AMMO_SPRITE( "m61" ), "", true },
 	{ 30, TF_DEVGRENADE2_AMMO, "dev grenade 2", 2, nullptr, 0, nullptr, nullptr, TF_AMMO_SPRITE( "m61" ), "", true },

@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
+#include "weapons/deagle.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
 #include "weapons/sg552.h"
@@ -66,6 +67,18 @@ constexpr Profile kGlock17 = {
 	0.6f, 0.9f, 0.325f, 0.275f,	// accMin accMax window rate
 	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
 	"Glock 17"
+};
+
+// Desert Eagle (P15ay.1). Pistol archetype with the CS Desert Eagle values, one bullet mode (the secondary tier equals the primary).
+// [RGD] wpn_deagle.cpp PrimaryAttack: air 1.5, moving 0.25, ducking 0.115, standing 0.13 (each * (1 - accuracy));
+// accuracy 0.9 at rest, -= ( 0.4 - dt ) * 0.35 per shot, clamp [0.55, 0.9]; reset to 0.9 on reload. The default sustained-fire rule applies (no SustainedFor row).
+constexpr Profile kDeagle = {
+	ProfileKind::Pistol,
+	{ 1.5f, 0.25f, 0.115f, 0.13f },	// primary: air, moving, ducking, standing
+	{ 1.5f, 0.25f, 0.115f, 0.13f },	// secondary = primary (no burst)
+	DEAGLE_ACC_MIN, DEAGLE_ACC_MAX, DEAGLE_ACC_WINDOW, DEAGLE_ACC_RATE,	// accMin accMax window rate
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"Desert Eagle"
 };
 
 // Colt Python: the REST cone is Half-Life weapon_357's VECTOR_CONE_1DEGREES = 0.00873 (python.cpp PrimaryAttack; git a56747f^ before P11a
@@ -328,6 +341,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_HKUSP, &kUSP },
 	{ WEAPON_COLTPYTHON, &kColtPython },
 	{ WEAPON_GLOCK17, &kGlock17 },
+	{ WEAPON_DEAGLE, &kDeagle },	// P15ay.1
 	{ WEAPON_AWP, &kAWP },
 	{ WEAPON_M3, &kM3 },
 	{ WEAPON_XM1014, &kXM1014 },
