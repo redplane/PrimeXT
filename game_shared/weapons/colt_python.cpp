@@ -57,13 +57,8 @@ const char *CColtPythonWeaponContext::EmptySound() const
 
 bool CColtPythonWeaponContext::Deploy()
 {
-	if( !DefaultDeploy( TF_WEAPON_MODEL( COLTPYTHON_CODE, "v" ), COLTPYTHON_P_MODEL, COLTPYTHON_DRAW, COLTPYTHON_HOLD_EXT ))
-		return false;
-
-	// CS DefaultDeploy: next attack +0.75 s, idle +1.5 s. [RGD] weapons.cpp:1509-1510 (HL's base uses 0.5 and 1.0)
-	m_pLayer->SetPlayerNextAttackTime( m_pLayer->GetWeaponTimeBase( UsePredicting()) + COLTPYTHON_DEPLOY_DELAY );
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 1.5f;
-	return true;
+	// P15av: draw_initial / draw / draw_empty from the named set; the wait before the weapon can fire is the animation's length
+	return DefaultDeploy( TF_WEAPON_MODEL( COLTPYTHON_CODE, "v" ), COLTPYTHON_P_MODEL, tf_weapon_anim::kFromSet, COLTPYTHON_HOLD_EXT );
 }
 
 void CColtPythonWeaponContext::PrimaryAttack()
@@ -89,12 +84,9 @@ void CColtPythonWeaponContext::PrimaryAttack()
 	ALERT( at_aiconsole, "TFSHOT fire clip=%d\n", m_iClip );
 #endif
 
-	// shoot1 or shoot2 at random, the last round plays its own animation (the CS client event, [CSC] event_deagle.cpp)
+	// P15av: one shoot animation; the round that empties the cylinder plays shoot_empty (found by name)
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	int anim = LastShotAnim();	// P14i: the shared rule, the last round plays the model's last-shot sequence
-	if( !PlaysLastShotAnim())
-		anim = COLTPYTHON_SHOOT1 + m_pLayer->GetRandomInt( seed, 0, 1 );
-	SendShootAnim( anim );	// P12i: also starts the reload block for the length of this animation
+	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P12i: also starts the reload block for the length of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -130,37 +122,39 @@ void CColtPythonWeaponContext::PrimaryAttack()
 
 	m_pLayer->AddPlayerPunchangle( COLTPYTHON_PUNCH_X, 0.0f, 0.0f );	// HL weapon_357: punchangle.x -= 10 (shared by the server and the client prediction)
 
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 2.0f;	// [RGD] wpn_deagle.cpp
+	// P15av: the idle ( idle / idle_empty ) is due when the shot animation ends (SendNamedShootAnim)
 }
 
-float CColtPythonWeaponContext::FallbackShootAnimLength( int iAnim ) const
+float CColtPythonWeaponContext::FallbackAnimLength( tf_weapon_anim::Role r ) const
 {
-	if( iAnim == COLTPYTHON_SHOOT_EMPTY )
-		return COLTPYTHON_SHOOT_EMPTY_ANIM_TIME;
-	if( iAnim == COLTPYTHON_SHOOT1 || iAnim == COLTPYTHON_SHOOT2 )
+	using tf_weapon_anim::Role;
+	switch( r )
+	{
+	case Role::Draw: case Role::DrawEmpty:
+		return COLTPYTHON_DRAW_ANIM_TIME;
+	case Role::DrawInitial:
+		return COLTPYTHON_DRAW_INITIAL_ANIM_TIME;
+	case Role::Shoot:
 		return COLTPYTHON_SHOOT_ANIM_TIME;
-	return 0.0f;
+	case Role::ShootEmpty:
+		return COLTPYTHON_SHOOT_EMPTY_ANIM_TIME;
+	case Role::Reload: case Role::ReloadEmpty:
+		return COLTPYTHON_RELOAD_ANIM_TIME;
+	case Role::Holster: case Role::HolsterEmpty:
+		return COLTPYTHON_HOLSTER_ANIM_TIME;
+	default:
+		return 0.0f;	// idle: none
+	}
 }
 
 void CColtPythonWeaponContext::Reload()
 {
-	// DefaultReload refuses when the magazine is full or there is no reserve. [RGD] wpn_deagle.cpp Reload
-	DefaultReload( COLTPYTHON_MAX_CLIP, COLTPYTHON_RELOAD, COLTPYTHON_RELOAD_TIME );
+	// DefaultReload refuses when the cylinder is full or there is no reserve; no chambered round: 6, never 7. [RGD] wpn_deagle.cpp Reload
+	DefaultReload( COLTPYTHON_MAX_CLIP, tf_weapon_anim::kFromSet, COLTPYTHON_RELOAD_TIME );	// P15av: reload / reload_empty, the time is the animation's length
 }
 
 void CColtPythonWeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
-
-	if( HoldsLastShotPose())	// P14i: the last-shot pose stays until reload or switch
-		return;
-
-	if( m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting()))
-		return;
-
-	if( m_iClip != 0 )
-	{
-		m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting()) + 60.0f;	// [RGD] wpn_deagle.cpp WeaponIdle
-		SendWeaponAnim( COLTPYTHON_IDLE1 );
-	}
+	NamedWeaponIdle();	// P15av: idle, or idle_empty while empty (replaces P14i's held last frame)
 }

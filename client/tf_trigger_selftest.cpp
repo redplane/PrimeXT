@@ -601,16 +601,16 @@ void TestShootAnimLength( void )
 
 	// the fallback constants equal the finding values
 	Check( Near( HKUSP_SHOOT_ANIM_TIME, 0.9333, 1e-4 ) && Near( HKUSP_SHOOT_EMPTY_ANIM_TIME, 0.9333, 1e-4 ) && Near( COLTPYTHON_SHOOT_ANIM_TIME, 0.7429, 1e-4 )
-		&& Near( COLTPYTHON_SHOOT_EMPTY_ANIM_TIME, 0.6500, 1e-4 ) && Near( AWP_SHOOT_ANIM_TIME, 1.9143, 1e-4 ) && Near( AWP_SHOOT_EMPTY_ANIM_TIME, 1.9143, 1e-4 ) && Near( M3_SHOOT_ANIM_TIME, 0.5556, 1e-4 ),
-		"fallback constants: USP 0.9333 / 0.9333, Colt 0.7429 / 0.6500, AWP 1.9143 / 1.9143, M3 0.5556" );
+		&& Near( COLTPYTHON_SHOOT_EMPTY_ANIM_TIME, 0.7429, 1e-4 ) && Near( AWP_SHOOT_ANIM_TIME, 1.9143, 1e-4 ) && Near( AWP_SHOOT_EMPTY_ANIM_TIME, 1.9143, 1e-4 ) && Near( M3_SHOOT_ANIM_TIME, 0.5556, 1e-4 ),
+		"fallback constants: USP 0.9333 / 0.9333, Colt 0.7429 / 0.7429, AWP 1.9143 / 1.9143, M3 0.5556" );
 	Check( COLTPYTHON_CYCLE_TIME >= COLTPYTHON_SHOOT_ANIM_TIME, "the Colt's cycle time is not shorter than its shoot animation" );
 
 	// the installed models (dev install): the model length equals the fallback within 1 ms
 	struct { const char *code; int seqFrom, seqTo; float fallback; const char *what; const char *label = nullptr; } rows[] = {	// P15p: a label looks the sequence up by name (the USP no longer has index constants)
 		{ HKUSP_CODE, 0, 0, HKUSP_SHOOT_ANIM_TIME, "USP shoot", "shoot" },
 		{ HKUSP_CODE, 0, 0, HKUSP_SHOOT_EMPTY_ANIM_TIME, "USP shoot_empty", "shoot_empty" },
-		{ COLTPYTHON_CODE, COLTPYTHON_SHOOT1, COLTPYTHON_SHOOT2, COLTPYTHON_SHOOT_ANIM_TIME, "Colt shoot1-2" },
-		{ COLTPYTHON_CODE, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_SHOOT_EMPTY_ANIM_TIME, "Colt shoot_empty" },
+		{ COLTPYTHON_CODE, 0, 0, COLTPYTHON_SHOOT_ANIM_TIME, "Colt shoot", "shoot" },	// P15av: the human's model on the named set
+		{ COLTPYTHON_CODE, 0, 0, COLTPYTHON_SHOOT_EMPTY_ANIM_TIME, "Colt shoot_empty", "shoot_empty" },
 		{ AWP_CODE, 0, 0, AWP_SHOOT_ANIM_TIME, "AWP shoot", "shoot" },	// P15aa: the human's model on the named set
 		{ AWP_CODE, 0, 0, AWP_SHOOT_EMPTY_ANIM_TIME, "AWP shoot_empty", "shoot_empty" },
 		{ FAMASG2_CODE, 0, 0, FAMASG2_SHOOT_ANIM_TIME, "FAMAS G2 shoot", "shoot" },	// P15am: the human's model on the named set
@@ -2537,7 +2537,7 @@ void TestM4A1Context( void )
 void TestLastShotRegistry( void )
 {
 	const struct { int id; int expect; const char *what; } rows[] = {
-		{ WEAPON_TF_METER, -1, "meter" }, { WEAPON_HKUSP, -1, "HK USP" }, { WEAPON_COLTPYTHON, 3, "Colt Python" }, { WEAPON_AWP, -1, "AWP" }, { WEAPON_M3, -1, "M3" }, { WEAPON_FAMASG2, -1, "FAMAS G2" },
+		{ WEAPON_TF_METER, -1, "meter" }, { WEAPON_HKUSP, -1, "HK USP" }, { WEAPON_COLTPYTHON, -1, "Colt Python" }, { WEAPON_AWP, -1, "AWP" }, { WEAPON_M3, -1, "M3" }, { WEAPON_FAMASG2, -1, "FAMAS G2" },
 		{ WEAPON_AUGA1, -1, "AUG A1" }, { WEAPON_AR10, -1, "AR-10" }, { WEAPON_MP7, -1, "MP7" }, { WEAPON_MP5NAVY, -1, "MP5" }, { WEAPON_P90, -1, "P90" }, { WEAPON_DRAGUNOV, -1, "Dragunov" }, { WEAPON_XM1014, -1, "XM1014" }, { WEAPON_GLOCK17, -1, "Glock 17" }, { WEAPON_AK47, -1, "AK-47" }, { WEAPON_MAC10, -1, "MAC-10" }, { WEAPON_C4, -1, "C4" }, { WEAPON_SG552, -1, "SG 552" }, { WEAPON_M4A1, -1, "M4A1" }, { WEAPON_SCOUT, -1, "Scout" },
 	};
 	bool ok = true;
@@ -2549,8 +2549,8 @@ void TestLastShotRegistry( void )
 			gEngfuncs.Con_Printf( "  last-shot registry mismatch: %s\n", r.what );
 		ok = ok && good;
 	}
-	Check( ok && tf_weapon_registry::Count() == 27, "last shot registry: USP, Glock 17 and SG 552 -1 (named set), Colt 3 (shoot_empty), the others (the C4 included) -1 (no last-shot sequence)" );
-	Check( HKUSP_LAST_SHOT_ANIM == -1 && COLTPYTHON_LAST_SHOT_ANIM == COLTPYTHON_SHOOT_EMPTY, "last shot registry: the Colt constant is its existing shoot_empty enum value, the USP declares none (P15p: the named set owns its last shot)" );
+	Check( ok && tf_weapon_registry::Count() == 27, "last shot registry: USP, Glock 17 and SG 552 -1 (named set), every row -1 (P15av: the Colt joins the named set), the others (the C4 included) -1 (no last-shot sequence)" );
+	Check( HKUSP_LAST_SHOT_ANIM == -1 && COLTPYTHON_LAST_SHOT_ANIM == -1, "last shot registry: the Colt and the USP declare none (P15p / P15av: the named set owns its last shot)" );
 	{
 		State st = State();
 		CTestWeapon noRow( st, kAllModes, 0.1f, 0.1f );
@@ -2637,42 +2637,6 @@ template< class W > struct LastShotSim
 	void Run( int frames, int buttons ) { for( int i = 0; i < frames; i++ ) Frame( buttons ); }
 	void Pull() { state.weaponanim = -99; Frame( IN_ATTACK ); Frame( 0 ); }	// one trigger pull, then released
 };
-
-template< class W > void LastShotPistolChecks( int id, int lastSeq, int idleSeq, int shoot1, int shoot2, const char *what )
-{
-	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[id];
-	{
-		State st = State();
-		W probe( std::make_unique<CClientWeaponLayerImpl>( st ));
-		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[id] );
-	}
-	char name[200];
-	LastShotSim<W> s( 2, 0 );	// no reserve: the automatic reload of an empty weapon (tf_reload_gate::AutoReloadDue) must not start, so the held pose can be seen
-	s.Pull();
-	sprintf_s( name, sizeof( name ), "%s last shot: round 1 of 2 plays a normal shoot animation (%d), not the last-shot one", what, s.state.weaponanim );
-	Check( s.w->m_iClip == 1 && s.state.weaponanim >= shoot1 && s.state.weaponanim <= shoot2 && !s.w->HoldsLastShotPose() && !s.w->PlaysLastShotAnim(), name );
-	s.Run( 300, 0 );
-	sprintf_s( name, sizeof( name ), "%s last shot: with rounds left the idle still plays (anim %d)", what, s.state.weaponanim );
-	Check( s.state.weaponanim == idleSeq, name );
-	s.Pull();
-	sprintf_s( name, sizeof( name ), "%s last shot: the round that empties the magazine plays sequence %d (shoot_empty), got %d", what, lastSeq, s.state.weaponanim );
-	Check( s.w->m_iClip == 0 && s.state.weaponanim == lastSeq && s.w->HoldsLastShotPose(), name );
-	s.state.weaponanim = -99;
-	s.Run( 500, 0 );
-	sprintf_s( name, sizeof( name ), "%s last shot: 5 s after the last round no idle was sent, the pose is held (anim %d)", what, s.state.weaponanim );
-	Check( s.state.weaponanim == -99, name );
-	s.state.weaponanim = -99;
-	s.Frame( IN_ATTACK );
-	s.Frame( 0 );
-	Check( s.w->m_iClip == 0 && s.state.weaponanim == -99, "last shot: a dry click on the empty weapon plays no animation" );
-	s.state.weaponanim = -99;
-	s.state.ammo[0] = 60;	// ammo arrives: the reload releases the pose
-	s.Run( 1, IN_RELOAD );
-	s.Run( 600, 0 );
-	sprintf_s( name, sizeof( name ), "%s last shot: after the reload the magazine is refilled and the hold is released (clip %d)", what, s.w->m_iClip );
-	Check( s.w->m_iClip > 1 && !s.w->HoldsLastShotPose(), name );
-	CBaseWeaponContext::ItemInfoArray[id] = saved;
-}
 
 template< class W > void LastShotNoSequenceChecks( int id, int shoot1, int shoot2, int idleSeq, const char *what )
 {
@@ -3199,8 +3163,59 @@ void TestMac10ModelLength( void )
 
 void TestLastShotContext( void )
 {
-	// P15p: the USP runs on the named set (idle_empty after shoot_empty, not a held frame): TestNamedUspSim covers it; P15q: the Glock too; P15ab: the AR-10 (shoot_empty by name, TestAR10ModelLength); P15ah: the MP7 (TestMP7ModelLength); P15aj: the P90 (TestP90ModelLength); the Colt keeps these checks
-	LastShotPistolChecks<CColtPythonWeaponContext>( WEAPON_COLTPYTHON, COLTPYTHON_SHOOT_EMPTY, COLTPYTHON_IDLE1, COLTPYTHON_SHOOT1, COLTPYTHON_SHOOT2, "Colt Python" );
+	// P15p: the USP runs on the named set (idle_empty after shoot_empty, not a held frame): TestNamedUspSim covers it; P15q: the Glock too; P15ab: the AR-10 (shoot_empty by name, TestAR10ModelLength); P15ah: the MP7 (TestMP7ModelLength); P15aj: the P90 (TestP90ModelLength)
+	// P15av: the Colt Python joined the named set, so no weapon keeps a P14i last-shot pose: every registry row declares -1
+	bool none = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+		none = none && tf_weapon_registry::At( i ).lastShotAnim == -1;
+	Check( none, "P15av last shot: no registry row declares a last-shot index (every lastShotAnim == -1); the named set owns the last shot" );
+}
+
+// P15av: the Colt Python on the named set (a sim on the client layer with no readable model, so the fallback lengths drive the timing)
+void TestColtPythonNamedContext( void )
+{
+	// the first Deploy waits draw_initial, a second draw
+	{
+		LastShotSim<CColtPythonWeaponContext> d( 6, 30 );
+		d.w->Deploy();
+		const float first = d.state.nextAttack;
+		d.state.nextAttack = 0.0f;
+		d.w->Deploy();
+		Check( Near( first, COLTPYTHON_DRAW_INITIAL_ANIM_TIME, 0.015f ) && Near( d.state.nextAttack, COLTPYTHON_DRAW_ANIM_TIME, 0.015f ), "P15av Colt: the first Deploy waits draw_initial (1.6 s), a second one draw (0.567 s)" );
+	}
+	// a shot sets the shoot-animation end; the next shot comes at the 0.75 s cycle; the round that empties plays no P14i pose
+	{
+		LastShotSim<CColtPythonWeaponContext> s( 2, 0 );
+		s.Frame( IN_ATTACK );
+		Check( s.w->m_iClip == 1 && Near( s.w->m_flShootAnimEnd, COLTPYTHON_SHOOT_ANIM_TIME, 0.015f ), "P15av Colt: a shot sets the shoot-animation end to the shoot length (the reload waits for it)" );
+		s.Frame( 0 );
+		int frames = 0, clip = s.w->m_iClip;
+		while( s.w->m_iClip == clip && frames < 200 ) { s.Frame( IN_ATTACK ); s.Frame( 0 ); frames += 2; }
+		Check( s.w->m_iClip == 0 && frames >= 70 && frames <= 78, "P15av Colt: the next shot comes at the 0.75 s cycle" );
+		Check( !s.w->PlaysLastShotAnim() && !s.w->HoldsLastShotPose() && s.w->LastShotAnim() == -1, "P15av Colt: the round that empties the cylinder uses no P14i last-shot pose (the named set plays shoot_empty)" );
+	}
+	// the revolver chamber rule: 3 -> 6 (never 7), 0 -> 6, 6 refused, no reserve refused; a reload lasts the model length (the fallback here)
+	{
+		const struct { int clip, reserve, wantClip, wantReserve; const char *what; } rows[] = {
+			{ 3, 30, 6, 27, "3 -> 6" }, { 0, 30, 6, 24, "0 -> 6" }, { 6, 30, 6, 30, "6 refused" }, { 3, 0, 3, 0, "no reserve refused" }, { 5, 1, 6, 0, "5 + 1 -> 6" },
+		};
+		for( const auto &r : rows )
+		{
+			LastShotSim<CColtPythonWeaponContext> s( r.clip, r.reserve );
+			s.Run( 1, IN_RELOAD );
+			const bool started = s.w->m_fInReload;
+			int endFrame = -1;
+			for( int f = 0; f < 500 && endFrame < 0; f++ )
+			{
+				s.Run( 1, 0 );
+				if( !s.w->m_fInReload )
+					endFrame = f + 1;
+			}
+			char name[200];
+			sprintf_s( name, sizeof( name ), "P15av Colt reload %s: clip %d reserve %d (wanted %d / %d), never 7", r.what, s.w->m_iClip, s.state.ammo[0], r.wantClip, r.wantReserve );
+			Check( s.w->m_iClip == r.wantClip && s.state.ammo[0] == r.wantReserve && ( r.wantClip == r.clip ? !started : ( started && endFrame > 0 && fabsf( endFrame * 0.01f - COLTPYTHON_RELOAD_TIME ) <= 0.04f ) ), name );
+		}
+	}
 }
 
 // ---- P15k: an empty weapon stays in hand and is reloaded by hand (players); a bot keeps the automatic switch and reload
@@ -3604,6 +3619,7 @@ void TriggerSelfTest_f( void )
 	TestXM1014ModelLength();
 	TestLastShotInstalledModels();
 	TestLastShotContext();
+	TestColtPythonNamedContext();	// P15av
 	TestGlock17Context();
 	TestGlock17ModelLength();
 	TestTriggerFullAutoOnly();	// P14v
