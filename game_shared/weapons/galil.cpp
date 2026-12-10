@@ -1,5 +1,5 @@
 /*
-galil.cpp - Tactical Force P15ay.2: the Galil weapon context (CS 1.6 Galil handling; Full-Auto only)
+galil.cpp - Tactical Force P15ay.2: the Galil weapon context (CS 1.6 Galil handling; Semi and Full-Auto)
 Every value is cited as [RGD] = ReGameDLL_CS 1f16a7f25c14225931f8df1abc51f68d18ded839 file (wpn_galil.cpp, weapons.h, weapontype.h).
 
 This program is free software: you can redistribute it and/or modify

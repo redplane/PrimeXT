@@ -261,7 +261,7 @@ constexpr Profile kAK47 = {
 };
 
 // Galil (P15ay.2). Rifle archetype, the CS Galil formula [RGD] wpn_galil.cpp PrimaryAttack / GalilFire: air 0.04 + 0.3 * acc, moving (> 140 u/s) 0.04 + 0.07 * acc, else 0.0375 * acc; CS has
-// no ducking and no full-auto term (ducking = standing; the one mode, Full-Auto, equals the primary tier: both offsets equal, as the AK-47). acc = shots^3 / 200 + 0.35 (max 1.25, GalilFire),
+// no ducking and no full-auto term (ducking = standing; Semi and Full-Auto share one cone, the secondary tier equals the primary: both offsets equal, as the AK-47; P15ay.4). acc = shots^3 / 200 + 0.35 (max 1.25, GalilFire),
 // 0.2 at rest (Deploy, Reload). As the AK-47 the CS integer division in shots^3 / 200 is not copied (float division, the Rifle profile code) and the 140 u/s step is the linear speed blend.
 // The decay is the P10a one ([RGD] weapons.cpp:1124-1154). Sustained-fire accuracy: the defaults (no SustainedFor row).
 constexpr Profile kGalil = {

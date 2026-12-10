@@ -224,7 +224,7 @@ void TestModeTable( void )
 		else if( e.weaponId == WEAPON_MP5NAVY )
 			mp5Rows += ( e.triggerModes.supported == ( kSemi | kFullAuto | kBurst ) && e.triggerModes.defaultMode == kFullAuto && e.triggerModes.burst.rounds == 2 ) ? 1 : 100;	// P15au.2: Semi, Full-Auto and a 2-round Burst (human, 2026-12-10); checked on its own in TestMP5Burst
 		else if( e.weaponId == WEAPON_GALIL )
-			galilRows += ( e.triggerModes.supported == kFullAuto && e.triggerModes.defaultMode == kFullAuto && e.triggerModes.burst.rounds == 0 ) ? 1 : 100;	// P15ay.2: Full-Auto only (the CS Galil has no mode switch); checked on its own in TestGalilContext
+			galilRows += ( e.triggerModes.supported == ( kSemi | kFullAuto ) && e.triggerModes.defaultMode == kFullAuto && e.triggerModes.burst.rounds == 0 ) ? 1 : 100;	// P15ay.4: Semi and Full-Auto, born in Full-Auto (human 2026-12-11; was Full-Auto only in P15ay.2); checked on its own in TestGalilContext
 		else if( e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_TMP )
 			mp7Rows++;	// P15aw: the TMP supports Semi and Full-Auto too (TestTMPContext)
 			//	// P15j (approved, Q-J1): the AK-47 and the MAC-10 support Semi and Full-Auto too (TestAK47Context / TestMac10Context)	// P13b (NOT in D 8.1, flagged in the PR): the MP7 supports Semi and Full-Auto, so it is checked on its own in TestMP7Context
@@ -3506,7 +3506,7 @@ void TestDeagleContext( void )
 
 
 // =====================================================================================================================
-// P15ay.2: the real Galil context (the registry row, Full-Auto only, the 0.0875 s cycle, the CS kick, the chambered round, the default sustained fire)
+// P15ay.2 / P15ay.4: the real Galil context (the registry row, Semi and Full-Auto, the 0.0875 s cycle, the CS kick, the chambered round, the default sustained fire)
 // =====================================================================================================================
 struct GalilSim
 {
@@ -3564,8 +3564,8 @@ void TestGalilContext( void )
 		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_GALIL];
 		Check( ii.iId == WEAPON_GALIL && ii.iSlot == 0 && ii.iPosition == 18 && ii.iMaxClip == 35 && ii.iWeight == 25 && !strcmp( ii.pszAmmo1, "556nato" ) && ii.iMaxAmmo1 == 180 && ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0,
 			"Galil ItemInfo: id 42, slot 0 (primary), position 18, clip 35, weight 25, 556nato, max 180, select-on-empty" );
-		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == kFullAuto && probe.DefaultTriggerMode() == kFullAuto && !probe.IsSemiAuto() && !probe.SupportsBurst() && probe.BurstRounds() == 0 && probe.IsGun()
-			&& Near( probe.GetSpeedPenalty(), 4.4f * tf_speed::kPenaltyPerKg, 0.01f ), "Galil: Full-Auto only (no Semi, no Burst), a gun with no burst, speed penalty from 4.4 kg (real speeds)" );
+		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == ( kSemi | kFullAuto ) && probe.DefaultTriggerMode() == kFullAuto && !probe.IsSemiAuto() && !probe.SupportsBurst() && probe.BurstRounds() == 0 && probe.IsGun()
+			&& Near( probe.GetSpeedPenalty(), 4.4f * tf_speed::kPenaltyPerKg, 0.01f ), "P15ay.4 Galil: Semi and Full-Auto, born in Full-Auto (no Burst), a gun with no burst, speed penalty from 4.4 kg (real speeds)" );
 		Check( probe.m_iId == WEAPON_GALIL && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/galil/dryfire_galil.wav" ) && !strcmp( probe.PlayerWeaponModel(), GALIL_P_MODEL ) && probe.m_iDefaultAmmo == 35,
 			"Galil: weapon id 42, item slot 1, the dry-fire click path, the p_ model, 35 rounds in a new weapon" );
 		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "Galil sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
@@ -3585,8 +3585,8 @@ void TestGalilContext( void )
 	}
 	{
 		GalilSim s( 0.01f, 35, 105 );
-		Check( !s.SetMode( kSemi ) && !s.SetMode( kBurst ) && !s.SetMode( 0 ) && !s.SetMode( 3 ) && s.w->GetTriggerMode() == kFullAuto, "Galil: switch_fire_mode / SetTriggerMode refuses Semi, Burst, 0 and 3 (Full-Auto only, T refused)" );
-		Check( NextSupported( s.w->TriggerModeDef(), kFullAuto ) == kFullAuto && tf_trigger::ArmouryMode( s.w->TriggerModeDef() ) == kFullAuto, "Galil: the T cycle stays Full-Auto, an armoury Galil gives Full-Auto" );
+		Check( !s.SetMode( kBurst ) && !s.SetMode( 0 ) && !s.SetMode( 3 ) && s.w->GetTriggerMode() == kFullAuto && s.SetMode( kFullAuto ) && s.SetMode( kSemi ) && s.w->GetTriggerMode() == kSemi && s.SetMode( kFullAuto ), "P15ay.4 Galil: switch_fire_mode / SetTriggerMode accepts Semi and Full-Auto and refuses Burst, 0 and 3" );
+		Check( NextSupported( s.w->TriggerModeDef(), kFullAuto ) == kSemi && NextSupported( s.w->TriggerModeDef(), kSemi ) == kFullAuto && tf_trigger::ArmouryMode( s.w->TriggerModeDef() ) == kFullAuto, "P15ay.4 Galil: the T cycle is Full-Auto -> Semi -> Full-Auto (no Burst), an armoury Galil gives Full-Auto" );
 		using tf_weapon_anim::Role;
 		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 25.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 25.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::Draw ), 17.0 / 30.0 )
 			&& Near( s.w->FallbackAnimLength( Role::DrawEmpty ), 17.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::DrawInitial ), 40.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::Reload ), 55.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::ReloadEmpty ), 79.0 / 30.0 )
@@ -3659,6 +3659,8 @@ void TestGalilContext( void )
 	}
 	CBaseWeaponContext::ItemInfoArray[WEAPON_GALIL] = saved;
 }
+
+void TestGalilSemiMode( void ) { SemiModeChecks<GalilSim>( WEAPON_GALIL, GALIL_CYCLE_TIME, 36, "Galil" ); }	// P15ay.4: Semi one round per pull at the same cycle, T toggles
 
 
 void TestLastShotContext( void )
@@ -4136,6 +4138,7 @@ void TriggerSelfTest_f( void )
 	TestTMPChamberReload();	// P15aw
 	TestDeagleContext();	// P15ay.1
 	TestGalilContext();	// P15ay.2
+	TestGalilSemiMode();	// P15ay.4
 	TestEmptyRealWeapons();	// P15k
 	TestNoClash();
 
