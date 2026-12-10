@@ -36,6 +36,7 @@ GNU General Public License for more details.
 #include "mac10_fire_event.h"
 #include "sg552_fire_event.h"
 #include "mp5_fire_event.h"
+#include "tmp_fire_event.h"
 #include "m4a1_fire_event.h"
 #include "scout_fire_event.h"
 #include "firemode_event.h"
@@ -57,6 +58,7 @@ CGameEventManager::CGameEventManager()
 	RegisterMac10Events();
 	RegisterSG552Events();
 	RegisterMP5Events();
+	RegisterTMPEvents();
 	RegisterM4A1Events();
 	RegisterScoutEvents();
 	RegisterFamasG2Events();
@@ -202,6 +204,14 @@ void CGameEventManager::RegisterMP5Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("mp5"), [](event_args_s *args) {
 		CMP5FireEvent event(args);
+		event.Execute();
+	});
+}
+
+void CGameEventManager::RegisterTMPEvents()
+{
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("tmp"), [](event_args_s *args) {
+		CTMPFireEvent event(args);
 		event.Execute();
 	});
 }

@@ -380,6 +380,8 @@ void W_Precache(void)
 	UTIL_PrecacheOtherWeapon( "weapon_mp7" );
 	// Tactical Force (P15au.2): the MP5 (CS MP5 Navy, class weapon_mp5navy); it shares the 9mm ammo of the Glock 17
 	UTIL_PrecacheOtherWeapon( "weapon_mp5navy" );
+	// Tactical Force (P15aw): the TMP (CS TMP, class weapon_tmp); it shares the 9mm ammo too
+	UTIL_PrecacheOtherWeapon( "weapon_tmp" );
 	UTIL_PrecacheOther( "ammo_46x30" );
 	// Tactical Force (P13c): the FN P90 and its 5.7x28mm ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_p90" );

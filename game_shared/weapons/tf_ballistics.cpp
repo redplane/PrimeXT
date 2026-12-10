@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m4a1.h"
 #include "weapons/scout.h"
 #include "weapons/mp5.h"
+#include "weapons/tmp.h"
 #include "item_info.h"
 #include <math.h>
 
@@ -64,6 +65,8 @@ const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_762NATO_SCOUT, SCOUT_DAMAGE, SCOUT_RANGE_MODIFIER, SCOUT_DISTANCE, "Scout 7.62 NATO" },
 	// MP5 9 mm (P15au.2, [human] "the same as Counter-Strike"): [RGD] weapons.h:596-597 MP5N_DAMAGE 26, MP5N_RANGE_MODIFER 0.84, wpn_mp5navy.cpp:123 distance 8192 (penetration is not modelled)
 	{ BULLET_PLAYER_9MM_MP5, MP5_DAMAGE, MP5_RANGE_MODIFIER, MP5_DISTANCE, "MP5 9mm" },
+	// TMP 9 mm (P15aw): [RGD] weapons.h TMP_DAMAGE 20, TMP_RANGE_MODIFER 0.85, wpn_tmp.cpp FireBullets3 distance 8192 (penetration is not modelled)
+	{ BULLET_PLAYER_9MM_TMP, TMP_DAMAGE, TMP_RANGE_MODIFIER, TMP_DISTANCE, "TMP 9mm" },
 };
 }
 

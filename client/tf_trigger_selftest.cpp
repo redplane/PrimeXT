@@ -44,6 +44,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
 #include "weapons/mp5.h"
+#include "weapons/tmp.h"
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 #include "weapons/tf_accuracy.h"
@@ -220,13 +221,14 @@ void TestModeTable( void )
 			augRows++;	// P12r (approved, D 8.1 row 1): the AUG row is checked on its own in TestAugA1Modes
 		else if( e.weaponId == WEAPON_MP5NAVY )
 			mp5Rows += ( e.triggerModes.supported == ( kSemi | kFullAuto | kBurst ) && e.triggerModes.defaultMode == kFullAuto && e.triggerModes.burst.rounds == 2 ) ? 1 : 100;	// P15au.2: Semi, Full-Auto and a 2-round Burst (human, 2026-12-10); checked on its own in TestMP5Burst
-		else if( e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_M4A1 )
-			mp7Rows++;	// P15j (approved, Q-J1): the AK-47 and the MAC-10 support Semi and Full-Auto too (TestAK47Context / TestMac10Context)	// P13b (NOT in D 8.1, flagged in the PR): the MP7 supports Semi and Full-Auto, so it is checked on its own in TestMP7Context
+		else if( e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_TMP )
+			mp7Rows++;	// P15aw: the TMP supports Semi and Full-Auto too (TestTMPContext)
+			//	// P15j (approved, Q-J1): the AK-47 and the MAC-10 support Semi and Full-Auto too (TestAK47Context / TestMac10Context)	// P13b (NOT in D 8.1, flagged in the PR): the MP7 supports Semi and Full-Auto, so it is checked on its own in TestMP7Context
 		else
 			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
-	Check( rowsOk && tf_weapon_registry::Count() == 27, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (18 rows; P15q: the SG 552 is the sixteenth, P15ao: the M4A1 the seventeenth, P15ap: the Scout the eighteenth, Semi only)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
-	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 6 && mp5Rows == 1, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (P15ap: and the Scout; the FAMAS, AUG, MP7, P90, AK-47, MAC-10, SG 552 and M4A1 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
+	Check( rowsOk && tf_weapon_registry::Count() == 28, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (18 rows; P15q: the SG 552 is the sixteenth, P15ao: the M4A1 the seventeenth, P15ap: the Scout the eighteenth, Semi only)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
+	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 7 && mp5Rows == 1, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (P15ap: and the Scout; the FAMAS, AUG, MP7, P90, AK-47, MAC-10, SG 552 and M4A1 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m-3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
 
@@ -705,7 +707,8 @@ void TestArmouryMode( void )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
 		rowsOk = rowsOk && IsSupported( e.triggerModes, ArmouryMode( e.triggerModes ));
-		const TriggerMode want = ( e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_MP5NAVY ) ? kFullAuto : kSemi;	// P15au.2: the MP5 gives Full-Auto too	// P14v: the AK-47 (Full-Auto only)	// P12r (approved beyond D 8.1): the AUG A1 supports Full-Auto too
+		const TriggerMode want = ( e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_MP5NAVY || e.weaponId == WEAPON_TMP ) ? kFullAuto : kSemi;	// P15aw: the TMP gives Full-Auto too
+		//	// P15au.2: the MP5 gives Full-Auto too	// P14v: the AK-47 (Full-Auto only)	// P12r (approved beyond D 8.1): the AUG A1 supports Full-Auto too
 		namedOk = namedOk && ArmouryMode( e.triggerModes ) == want;
 	}
 	Check( rowsOk, "ArmouryMode: every registry row gets a mode its row supports" );
@@ -2549,7 +2552,7 @@ void TestLastShotRegistry( void )
 			gEngfuncs.Con_Printf( "  last-shot registry mismatch: %s\n", r.what );
 		ok = ok && good;
 	}
-	Check( ok && tf_weapon_registry::Count() == 27, "last shot registry: USP, Glock 17 and SG 552 -1 (named set), every row -1 (P15av: the Colt joins the named set), the others (the C4 included) -1 (no last-shot sequence)" );
+	Check( ok && tf_weapon_registry::Count() == 28, "last shot registry: USP, Glock 17 and SG 552 -1 (named set), every row -1 (P15av: the Colt joins the named set), the others (the C4 included) -1 (no last-shot sequence)" );
 	Check( HKUSP_LAST_SHOT_ANIM == -1 && COLTPYTHON_LAST_SHOT_ANIM == -1, "last shot registry: the Colt and the USP declare none (P15p / P15av: the named set owns its last shot)" );
 	{
 		State st = State();
@@ -3161,6 +3164,201 @@ void TestMac10ModelLength( void )
 	Check( lsh >= 0.0f && lse >= 0.0f && fabs( lsh - MAC10_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep && fabs( lse - MAC10_SHOOT_EMPTY_ANIM_TIME ) <= tf_shoot_anim::kTimerStep, name );
 }
 
+// =====================================================================================================================
+// P15aw: the real TMP context (the registry row, Semi and Full-Auto, the cycle, the CS kick, the chambered round, the default sustained fire)
+// =====================================================================================================================
+struct TMPSim
+{
+	State state;
+	std::unique_ptr<CTMPWeaponContext> w;
+	float dt;
+	int frame;
+	int lastClip;
+	std::vector<int> shotFrames;	// the frame of every round (the clip dropped)
+
+	TMPSim( float frameTime, int clip, int reserve ) : state(), dt( frameTime ), frame( 0 ), lastClip( clip )
+	{
+		state.runfuncs = false;
+		state.time = 0.0;
+		state.flags = FL_ONGROUND;
+		state.randomSeed = 7531;
+		w = std::make_unique<CTMPWeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w->m_iClip = clip;
+		w->m_iPrimaryAmmoType = 0;
+		state.ammo[0] = reserve;
+	}
+	void Frame( int buttons )
+	{
+		state.buttons = buttons;
+		state.randomSeed += 19;	// a new seed per command, as the game
+		w->TriggerSwitchFrame();
+		if( state.nextAttack <= 0.0f )	// the game gate: no ItemPostFrame while the player next attack is pending
+			w->ItemPostFrame();
+		for( int n = w->m_iClip; n < lastClip; n++ ) shotFrames.push_back( frame );
+		lastClip = w->m_iClip;
+		w->m_flNextPrimaryAttack -= dt; if( w->m_flNextPrimaryAttack < -1.0f ) w->m_flNextPrimaryAttack = -1.0f;
+		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
+		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
+		w->m_flShootAnimEnd -= dt; if( w->m_flShootAnimEnd < -0.001f ) w->m_flShootAnimEnd = -0.001f;
+		state.nextAttack -= dt; if( state.nextAttack < -0.001f ) state.nextAttack = -0.001f;
+		frame++;
+	}
+	void Run( int frames, int buttons ) { for( int i = 0; i < frames; i++ ) Frame( buttons ); }
+	bool SetMode( int m ) { return w->SetTriggerMode( m ); }
+	bool Gaps( float cycle ) const
+	{
+		for( size_t i = 1; i < shotFrames.size(); i++ )
+			if(( shotFrames[i] - shotFrames[i - 1] ) * dt < cycle - 0.0101f ) return false;
+		return true;
+	}
+};
+
+void TestTMPContext( void )
+{
+	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_TMP];
+	{
+		State st = State();
+		CTMPWeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_TMP] );
+		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_TMP];
+		Check( ii.iId == WEAPON_TMP && ii.iSlot == 0 && ii.iPosition == 17 && ii.iMaxClip == 30 && ii.iWeight == 25 && !strcmp( ii.pszAmmo1, "9mm" ) && ii.iMaxAmmo1 == 120,
+			"TMP ItemInfo: id 40, slot 0 (primary), position 17, clip 30, weight 25, 9mm, max 120" );
+		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == ( kSemi | kFullAuto ) && probe.DefaultTriggerMode() == kFullAuto && !probe.IsSemiAuto() && Near( probe.GetSpeedPenalty(), 1.8f * tf_speed::kPenaltyPerKg, 0.01f ),
+			"TMP: born in Full-Auto, modes 3 (Semi and Full-Auto), speed penalty from 1.8 kg (real speeds)" );
+		Check( probe.m_iId == WEAPON_TMP && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/tmp/dryfire_tmp.wav" ) && !strcmp( probe.PlayerWeaponModel(), TMP_P_MODEL ) && probe.m_iDefaultAmmo == 30,
+			"TMP: weapon id 40, item slot 1, the dry-fire click path, the p_ model, 30 rounds in a new weapon" );
+		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "TMP sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
+		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_TMP ), got = probe.GetSustained();
+		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.burstDrop == got.burstDrop && reg.drop == 1.0f && reg.burstDrop == 1.0f,
+			"TMP sustained fire: the HUD registry agrees with the context (every round is one drop of 1)" );
+		Check( tmp::KickFor( false, false, 200.0f ).upBase == 1.1f && tmp::KickFor( false, false, 0.0f ).upBase == 1.1f && tmp::KickFor( false, false, 0.0f ).dirChange == 6
+			&& tmp::KickFor( true, true, 0.0f ).upBase == 0.7f && tmp::KickFor( true, false, 0.0f ).upBase == 0.725f && tmp::KickFor( true, true, 100.0f ).upBase == 0.8f && tmp::KickFor( true, false, 100.0f ).dirChange == 7
+			&& tmp::KickFor( true, true, 0.0f ).dirChange == 10 && tmp::KickFor( true, false, 0.0f ).dirChange == 9,
+			"TMP KickFor: air first (1.1, even moving), then moving (0.8), ducking (0.7), standing (0.725)" );
+		WeaponNetExtra ex = WeaponNetExtra(), back = WeaponNetExtra();
+		probe.m_iKickDirection = 1;
+		probe.WriteNetExtra( ex );
+		CTMPWeaponContext other( std::make_unique<CClientWeaponLayerImpl>( st ));
+		other.ReadNetExtra( ex );
+		other.WriteNetExtra( back );
+		Check( ex.iuser3 == 1 && other.m_iKickDirection == 1 && back.iuser3 == 1, "TMP: the kick direction round-trips through WriteNetExtra / ReadNetExtra (iuser3)" );
+	}
+	{
+		TMPSim s( 0.01f, 30, 90 );
+		Check( !s.SetMode( kBurst ) && !s.SetMode( 0 ) && !s.SetMode( 3 ) && s.w->GetTriggerMode() == kFullAuto && s.SetMode( kFullAuto ) && s.SetMode( kSemi ) && s.w->GetTriggerMode() == kSemi && s.SetMode( kFullAuto ), "TMP: switch_fire_mode / SetTriggerMode accepts Semi and Full-Auto and refuses Burst, 0 and 3 (P15j)" );
+		Check( NextSupported( s.w->TriggerModeDef(), kFullAuto ) == kSemi && NextSupported( s.w->TriggerModeDef(), kSemi ) == kFullAuto, "TMP: the T cycle is Full-Auto -> Semi -> Full-Auto (no Burst, P15j)" );
+		using tf_weapon_anim::Role;
+		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 20.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 20.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::Draw ), 30.0 / 30.0 )
+			&& Near( s.w->FallbackAnimLength( Role::DrawEmpty ), 30.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::DrawInitial ), 67.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::Reload ), 72.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::ReloadEmpty ), 83.0 / 35.0 )
+			&& Near( s.w->FallbackAnimLength( Role::Holster ), 14.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::HolsterEmpty ), 14.0 / 30.0 ) && s.w->FallbackAnimLength( Role::Idle ) == 0.0f && s.w->FallbackAnimLength( Role::IdleEmpty ) == 0.0f,
+			"P15aw TMP: named set; FallbackAnimLength shoot / shoot_empty 0.667 s, draw / draw_empty 1.0 s, draw_initial 2.233 s, reload 2.057 s, reload_empty 2.371 s, holster 0.467 s, idle 0 (used only when the model cannot be read)" );
+	}
+	// Full-Auto, Fire held 1 s: 0.07 s per round
+	{
+		TMPSim s( 0.01f, 30, 90 );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.size() >= 13 && s.shotFrames.size() <= 15 && s.Gaps( TMP_CYCLE_TIME ), "TMP Full-Auto: Fire held 1 s -> 13 to 15 rounds, each at least 0.07 s (+-1 frame) after the last" );
+		Check( s.w->m_accuracy.shots == (int)s.shotFrames.size() || s.w->m_accuracy.shots == 15, "TMP Full-Auto: every round counts as a shot for the accuracy" );
+		Check( s.w->m_accuracy.sustained < 100.0f && s.w->m_accuracy.sustained >= 70.0f && s.w->m_accuracy.sustained <= 100.0f - 1.0f * (float)s.shotFrames.size() + 0.5f,
+			"TMP Full-Auto: sustained accuracy fell 1 per round and not below the 70 % floor" );
+		TMPSim e( 0.01f, 30, 90 );
+		e.Run( 600, IN_ATTACK );
+		Check( e.w->m_iClip == 0 && e.shotFrames.size() == 30, "TMP Full-Auto: Fire held to the end fires the 30 rounds and stops (the dry click does not fire)" );
+		Check( e.w->m_accuracy.sustained >= 69.99f && e.w->m_accuracy.sustained <= 72.0f, "TMP: 30 rounds held reach the 70 % floor and stay there" );
+	}
+	// chambered round (P15j): a reload with rounds left -> 31, from empty -> 30, a reload at 30 loads the chamber round, no reload at 31
+	{
+		TMPSim r( 0.01f, 10, 90 );
+		r.Run( 1, IN_RELOAD );
+		Check( r.w->m_fInReload, "TMP reload with rounds missing: the reload starts" );
+		r.Run( 400, 0 );
+		Check( r.w->m_iClip == 31 && r.state.ammo[0] == 69, "TMP reload with 10 left: clip 10 -> 31 (chambered round, P15j), reserve 90 -> 69" );
+		TMPSim e( 0.01f, 0, 90 );
+		e.Run( 1, IN_RELOAD ); e.Run( 400, 0 );
+		Check( e.w->m_iClip == 30 && e.state.ammo[0] == 60, "TMP empty reload: clip 0 -> 30, reserve 90 -> 60" );
+		TMPSim f( 0.01f, 30, 90 );
+		f.Run( 1, IN_RELOAD ); f.Run( 50, 0 );
+		Check( f.w->m_fInReload, "TMP: a reload at 30 starts (P15j: the chamber takes one more)" );
+		f.Run( 400, 0 );
+		Check( f.w->m_iClip == 31 && f.state.ammo[0] == 89, "TMP reload at 30: clip 31, reserve 90 -> 89" );
+		TMPSim g( 0.01f, 31, 90 );
+		g.Run( 1, IN_RELOAD ); g.Run( 50, 0 );
+		Check( !g.w->m_fInReload && g.w->m_iClip == 31, "TMP: no reload at 31 (full with the chamber)" );
+		TMPSim n( 0.01f, 12, 0 );
+		n.Run( 1, IN_RELOAD ); n.Run( 50, 0 );
+		Check( !n.w->m_fInReload && n.w->m_iClip == 12, "TMP: no reload without a reserve" );
+	}
+	// the CS kick: standing first round 1.0, the second adds 2 x 0.175 + 1.0
+	{
+		TMPSim s( 0.01f, 30, 90 );
+		s.Run( 1, IN_ATTACK );
+		Check( Near( s.state.punchAngle.x, -0.725f ), "TMP: a standing first round kicks up 0.725 (CS up_base)" );
+		s.Run( 8, IN_ATTACK );	// 0.08 s later: the second round
+		Check( s.shotFrames.size() == 2 && Near( s.state.punchAngle.x, -0.725f - ( 2.0f * 0.15f + 0.725f )), "TMP: the 2nd round kicks up 2 x 0.15 + 0.725 more (CS up_mod, shots 2)" );
+	}
+	// the dry click: one per press
+	{
+		TMPSim s( 0.01f, 0, 0 );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.empty() && s.w->m_fTriggerLatched == 1, "TMP empty: no round fires, the dry click latches until the trigger is released" );
+	}
+	// P15aw: the first Deploy waits draw_initial, a later one draw; a shot sets the shoot-animation end (no model is read in this sim: the fallback lengths)
+	{
+		TMPSim d( 0.01f, 30, 90 );
+		d.w->Deploy();
+		const float first = d.state.nextAttack;
+		d.state.nextAttack = 0.0f;
+		d.w->Deploy();
+		Check( Near( first, TMP_DRAW_INITIAL_ANIM_TIME, 0.015f ) && Near( d.state.nextAttack, TMP_DRAW_ANIM_TIME, 0.015f ), "P15aw TMP: the first Deploy waits draw_initial (2.233 s), a second one draw (1.0 s)" );
+		TMPSim sh( 0.01f, 30, 90 );
+		sh.Run( 1, IN_ATTACK );
+		Check( sh.shotFrames.size() == 1 && Near( sh.w->m_flShootAnimEnd, TMP_SHOOT_ANIM_TIME, 0.015f ), "P15aw TMP: a shot sets the shoot-animation end to the shoot length (the reload waits for it)" );
+	}
+	// P15aw: not suppressed, one hit of 20 at the table row; no burst, no secondary fire
+	{
+		TMPSim s( 0.01f, 30, 90 );
+		Check( !s.w->SupportsBurst() && s.w->BurstRounds() == 0 && s.w->IsGun(), "P15aw TMP: a gun with no burst mode" );
+	}
+	CBaseWeaponContext::ItemInfoArray[WEAPON_TMP] = saved;
+}
+
+
+void TestTMPSemiMode( void ) { SemiModeChecks<TMPSim>( WEAPON_TMP, TMP_CYCLE_TIME, 31, "TMP" ); }
+
+void TestTMPChamberReload( void )
+{
+	{
+		TMPSim s( 0.01f, 10, 90 );
+		s.Run( 1, IN_RELOAD ); s.Run( 400, 0 );
+		Check( s.w->m_iClip == 31 && s.state.ammo[0] == 69, "P15aw TMP reload: clip 10 -> 31, reserve 90 -> 69" );
+	}
+	{
+		TMPSim s( 0.01f, 30, 90 );
+		s.Run( 1, IN_RELOAD ); s.Run( 400, 0 );
+		Check( s.w->m_iClip == 31 && s.state.ammo[0] == 89, "P15aw TMP reload: clip 30 -> 31, reserve 90 -> 89" );
+	}
+	{
+		TMPSim s( 0.01f, 31, 90 );
+		s.Run( 1, IN_RELOAD ); s.Run( 50, 0 );
+		Check( !s.w->m_fInReload && s.w->m_iClip == 31 && s.state.ammo[0] == 90, "P15aw TMP reload: clip 31 -> no reload" );
+	}
+	{
+		TMPSim s( 0.01f, 0, 90 );
+		s.Run( 1, IN_RELOAD ); s.Run( 400, 0 );
+		Check( s.w->m_iClip == 30 && s.state.ammo[0] == 60, "P15aw TMP reload: clip 0 -> 30 (no chambered round from empty), reserve 90 -> 60" );
+	}
+	{
+		TMPSim s( 0.01f, 10, 0 );
+		s.Run( 1, IN_RELOAD ); s.Run( 50, 0 );
+		Check( !s.w->m_fInReload && s.w->m_iClip == 10, "P15aw TMP reload: clip 10, no reserve -> no reload" );
+		TMPSim t( 0.01f, 10, 1 );
+		t.Run( 1, IN_RELOAD ); t.Run( 400, 0 );
+		Check( t.w->m_iClip == 11 && t.state.ammo[0] == 0, "P15aw TMP reload: clip 10, reserve 1 -> 11" );
+	}
+	Check( hud_panels::DisplayClip( 31 ) == 31, "P15aw TMP: the HUD shows a clip of 31 (three cells)" );
+}
+
+
 void TestLastShotContext( void )
 {
 	// P15p: the USP runs on the named set (idle_empty after shoot_empty, not a held frame): TestNamedUspSim covers it; P15q: the Glock too; P15ab: the AR-10 (shoot_empty by name, TestAR10ModelLength); P15ah: the MP7 (TestMP7ModelLength); P15aj: the P90 (TestP90ModelLength)
@@ -3631,6 +3829,9 @@ void TriggerSelfTest_f( void )
 	TestMac10SemiMode();	// P15j
 	TestMac10ChamberReload();	// P15j
 	TestMac10ModelLength();
+	TestTMPContext();	// P15aw
+	TestTMPSemiMode();	// P15aw
+	TestTMPChamberReload();	// P15aw
 	TestEmptyRealWeapons();	// P15k
 	TestNoClash();
 
