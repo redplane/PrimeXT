@@ -43,6 +43,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/aug_a1.h"
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
+#include "weapons/mp5.h"
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 #include "weapons/tf_accuracy.h"
@@ -208,7 +209,7 @@ void TestModeTable( void )
 {
 	// every registry row
 	bool rowsOk = true, semiOk = true;
-	int famasRows = 0, augRows = 0, mp7Rows = 0;
+	int famasRows = 0, augRows = 0, mp7Rows = 0, mp5Rows = 0;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
@@ -217,13 +218,15 @@ void TestModeTable( void )
 			famasRows++;	// P12o-B (approved, D 8.1 row 4): the FAMAS row is checked on its own below
 		else if( e.weaponId == WEAPON_AUGA1 )
 			augRows++;	// P12r (approved, D 8.1 row 1): the AUG row is checked on its own in TestAugA1Modes
+		else if( e.weaponId == WEAPON_MP5NAVY )
+			mp5Rows += ( e.triggerModes.supported == ( kFullAuto | kBurst ) && e.triggerModes.defaultMode == kFullAuto && e.triggerModes.burst.rounds == 2 ) ? 1 : 100;	// P15au.2: Full-Auto and a 2-round Burst, no Semi; checked on its own in TestMP5Burst
 		else if( e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_M4A1 )
 			mp7Rows++;	// P15j (approved, Q-J1): the AK-47 and the MAC-10 support Semi and Full-Auto too (TestAK47Context / TestMac10Context)	// P13b (NOT in D 8.1, flagged in the PR): the MP7 supports Semi and Full-Auto, so it is checked on its own in TestMP7Context
 		else
 			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
-	Check( rowsOk && tf_weapon_registry::Count() == 26, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (18 rows; P15q: the SG 552 is the sixteenth, P15ao: the M4A1 the seventeenth, P15ap: the Scout the eighteenth, Semi only)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
-	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 6, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (P15ap: and the Scout; the FAMAS, AUG, MP7, P90, AK-47, MAC-10, SG 552 and M4A1 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
+	Check( rowsOk && tf_weapon_registry::Count() == 27, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (18 rows; P15q: the SG 552 is the sixteenth, P15ao: the M4A1 the seventeenth, P15ap: the Scout the eighteenth, Semi only)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
+	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 6 && mp5Rows == 1, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (P15ap: and the Scout; the FAMAS, AUG, MP7, P90, AK-47, MAC-10, SG 552 and M4A1 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m-3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
 
@@ -702,7 +705,7 @@ void TestArmouryMode( void )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
 		rowsOk = rowsOk && IsSupported( e.triggerModes, ArmouryMode( e.triggerModes ));
-		const TriggerMode want = ( e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_M4A1 ) ? kFullAuto : kSemi;	// P14v: the AK-47 (Full-Auto only)	// P12r (approved beyond D 8.1): the AUG A1 supports Full-Auto too
+		const TriggerMode want = ( e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_MP5NAVY ) ? kFullAuto : kSemi;	// P15au.2: the MP5 gives Full-Auto too	// P14v: the AK-47 (Full-Auto only)	// P12r (approved beyond D 8.1): the AUG A1 supports Full-Auto too
 		namedOk = namedOk && ArmouryMode( e.triggerModes ) == want;
 	}
 	Check( rowsOk, "ArmouryMode: every registry row gets a mode its row supports" );
@@ -1478,6 +1481,134 @@ void TestAR10Context( void )
 		Check( s.shotFrames.empty() && s.w->m_fTriggerLatched == 1 && s.state.fov == 40.0f, "AR-10 empty: no round fires, the dry click latches, the zoom stays" );
 	}
 	CBaseWeaponContext::ItemInfoArray[WEAPON_AR10] = saved;
+}
+
+// =====================================================================================================================
+// P15au.2: the real MP5 context (Full-Auto and a 2-round Burst, no Semi; the CS MP5 Navy cycle; the 0.55 s burst cycle; the chamber)
+// =====================================================================================================================
+struct MP5Sim
+{
+	State state;
+	std::unique_ptr<CMP5WeaponContext> w;
+	float dt;
+	int frame;
+	int lastClip;
+	std::vector<int> shotFrames;	// the frame of every round (the clip dropped)
+
+	MP5Sim( float frameTime, int clip, int reserve ) : state(), dt( frameTime ), frame( 0 ), lastClip( clip )
+	{
+		state.runfuncs = false;
+		state.time = 0.0;
+		state.flags = FL_ONGROUND;
+		state.randomSeed = 1234;
+		w = std::make_unique<CMP5WeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w->m_iClip = clip;
+		w->m_iPrimaryAmmoType = 0;
+		state.ammo[0] = reserve;
+	}
+	void Frame( int buttons )
+	{
+		state.buttons = buttons;
+		state.randomSeed += 17;
+		w->TriggerSwitchFrame();
+		if( state.nextAttack <= 0.0f )
+			w->ItemPostFrame();
+		for( int n = w->m_iClip; n < lastClip; n++ ) shotFrames.push_back( frame );
+		lastClip = w->m_iClip;
+		w->m_flNextPrimaryAttack -= dt; if( w->m_flNextPrimaryAttack < -1.0f ) w->m_flNextPrimaryAttack = -1.0f;
+		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
+		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
+		w->m_flShootAnimEnd -= dt; if( w->m_flShootAnimEnd < -0.001f ) w->m_flShootAnimEnd = -0.001f;
+		w->m_flBurstNext -= dt; if( w->m_flBurstNext < -0.001f ) w->m_flBurstNext = -0.001f;
+		state.nextAttack -= dt; if( state.nextAttack < -0.001f ) state.nextAttack = -0.001f;
+		frame++;
+	}
+	void Run( int frames, int buttons ) { for( int i = 0; i < frames; i++ ) Frame( buttons ); }
+	bool SetMode( int m ) { return w->SetTriggerMode( m ); }
+};
+
+void TestMP5Burst( void )
+{
+	{
+		State st = State();
+		CMP5WeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == ( kFullAuto | kBurst ) && probe.DefaultTriggerMode() == kFullAuto,
+			"MP5: born in Full-Auto, modes Full-Auto and Burst, no Semi" );
+		Check( probe.BurstRounds() == 2 && probe.SupportsBurst() && probe.TriggerModeDef().burst.rounds == 2 && MP5_BURST_ROUNDS == 2, "MP5: rounds per burst is 2 (CBasePlayerGun::BurstRounds; the default of the property is 3)" );
+		Check( NextSupported( probe.TriggerModeDef(), kFullAuto ) == kBurst && NextSupported( probe.TriggerModeDef(), kBurst ) == kFullAuto, "MP5: T toggles Full-Auto -> Burst -> Full-Auto (the missing Semi is skipped)" );
+		const tf_accuracy::Sustained su = tf_accuracy::SustainedFor( WEAPON_MP5NAVY );
+		Check( Near( su.drop, 1.0f ) && Near( su.minAccuracy, 70.0f ) && Near( su.stableTime, 1.5f ) && Near( su.burstDrop, 1.0f ) && Near( probe.m_flAccuracyDrop, 1.0f ) && Near( probe.m_flMinAccuracy, 70.0f ) && Near( probe.m_flAccuracyStableTime, 1.5f ),
+			"MP5 sustained-fire accuracy: the defaults (1 % per round, 70 %, 1.5 s); a burst of 2 drops 2 points" );
+		using tf_weapon_anim::Role;
+		Check( probe.UsesNamedAnims() && Near( probe.FallbackAnimLength( Role::Shoot ), 14.0 / 30.0 ) && Near( probe.FallbackAnimLength( Role::Draw ), 17.0 / 30.0 ) && Near( probe.FallbackAnimLength( Role::DrawInitial ), 81.0 / 37.0 )
+			&& Near( probe.FallbackAnimLength( Role::Reload ), 70.0 / 40.0 ) && Near( probe.FallbackAnimLength( Role::ReloadEmpty ), 87.0 / 40.0 ) && probe.FallbackAnimLength( Role::Idle ) == 0.0f,
+			"MP5: named set; FallbackAnimLength from the v_ model's frame counts (used only when the model cannot be read)" );
+	}
+	{
+		MP5Sim s( 0.01f, 31, 90 );
+		Check( !s.SetMode( kSemi ) && s.w->GetTriggerMode() == kFullAuto && !s.SetMode( 0 ) && !s.SetMode( 3 ) && s.SetMode( kBurst ) && s.w->GetTriggerMode() == kBurst && s.SetMode( kFullAuto ),
+			"MP5: SetTriggerMode refuses Semi, 0 and 3; accepts Burst and Full-Auto" );
+	}
+	{
+		MP5Sim s( 0.01f, 31, 90 );
+		s.Run( 100, IN_ATTACK );
+		bool gaps = s.shotFrames.size() >= 12 && s.shotFrames.size() <= 14;
+		for( size_t i = 1; i < s.shotFrames.size(); i++ )
+			if(( s.shotFrames[i] - s.shotFrames[i - 1] ) * 0.01f < MP5_CYCLE_TIME - 0.0101f ) gaps = false;
+		Check( gaps, "MP5 Full-Auto: Fire held 1 s -> 12 to 14 rounds, each at least 0.075 s (+-1 frame) after the last" );
+	}
+	{
+		MP5Sim s( 0.01f, 31, 90 );
+		s.SetMode( kBurst );
+		s.Run( 200, IN_ATTACK );	// Fire held 2 s: one burst only
+		Check( s.shotFrames.size() == 2 && s.w->m_iClip == 29, "MP5 Burst: Fire held 2 s -> one burst of 2 rounds, clip 31 -> 29" );
+		const bool times = s.shotFrames.size() == 2 && abs( s.shotFrames[1] - s.shotFrames[0] - 8 ) <= 1;
+		Check( times, "MP5 Burst: the 2nd round comes 0.075 s after the 1st (+-1 frame)" );
+		Check( s.w->m_accuracy.shots == 1 && s.w->m_iBurstLeft == 0 && s.w->m_flBurstNext <= 0.0f, "MP5 Burst: a burst counts as one shot for the spread, nothing is left running after it" );
+	}
+	{
+		MP5Sim s( 0.01f, 31, 90 );
+		s.SetMode( kBurst );
+		s.Run( 1, IN_ATTACK ); s.Run( 29, 0 );		// pull at t=0 (round 1), release; the burst finishes
+		s.Run( 1, IN_ATTACK );				// pull again at 0.30 s: inside the 0.55 s cycle
+		Check( s.shotFrames.size() == 2, "MP5 Burst: a pull at 0.30 s (inside the 0.55 s cycle) fires nothing more" );
+		s.Run( 1, 0 ); s.Run( 26, 0 );			// 0.58 s
+		s.Run( 1, IN_ATTACK );
+		Check( s.shotFrames.size() == 3 && s.w->m_iBurstLeft == 1, "MP5 Burst: a pull after 0.55 s starts the next burst (1 round left to fire)" );
+	}
+	{
+		MP5Sim s( 0.01f, 1, 90 );
+		s.SetMode( kBurst );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.size() == 1 && s.w->m_iClip == 0 && s.w->m_iBurstLeft == 0, "MP5 Burst: one round left -> 1 round, the burst ends silently at the empty clip" );
+	}
+	{
+		MP5Sim s( 0.01f, 31, 90 );
+		s.SetMode( kBurst );
+		s.Run( 2, IN_ATTACK );				// round 1 fired, round 2 pending
+		s.w->Holster();
+		Check( s.w->m_iBurstLeft == 0, "MP5 Burst: Holster mid-burst ends the burst" );
+	}
+	{
+		MP5Sim s( 0.01f, 31, 90 );
+		s.SetMode( kBurst );
+		s.Run( 1, IN_ATTACK );
+		const float afterFirst = s.state.punchAngle.x;
+		s.Run( 30, IN_ATTACK );
+		Check( afterFirst < 0.0f && Near( afterFirst, -0.25f ) && Near( s.state.punchAngle.x, afterFirst ), "MP5 Burst: a standing pull kicks up 0.25 (the CS MP5 Navy up_base), round 2 adds nothing" );
+	}
+	{
+		MP5Sim s( 0.01f, 20, 90 );
+		s.Run( 1, IN_RELOAD ); s.Run( 400, 0 );
+		Check( s.w->m_iClip == 31 && s.state.ammo[0] == 79, "MP5 tactical reload: clip 20 -> 31 (30 + the chambered round), reserve 90 -> 79" );
+		MP5Sim e( 0.01f, 0, 90 );
+		e.Run( 1, IN_RELOAD ); e.Run( 400, 0 );
+		Check( e.w->m_iClip == 30 && e.state.ammo[0] == 60, "MP5 empty reload: clip 0 -> 30, reserve 90 -> 60" );
+		MP5Sim b( 0.01f, 31, 90 );
+		b.SetMode( kBurst );
+		for( int i = 0; i < 20; i++ ) { b.Run( 1, IN_ATTACK ); b.Run( 70, 0 ); }
+		Check( b.w->m_iClip == 0 && b.shotFrames.size() == 31, "MP5 Burst: 31 rounds (30 + chambered) are all fired, the last burst ends on the empty clip" );
+	}
 }
 
 // P12u: the sustained-fire properties on the real contexts (defaults, the AR-10 override, clamping, the drop per trigger pull)
@@ -2399,7 +2530,7 @@ void TestLastShotRegistry( void )
 {
 	const struct { int id; int expect; const char *what; } rows[] = {
 		{ WEAPON_TF_METER, -1, "meter" }, { WEAPON_HKUSP, -1, "HK USP" }, { WEAPON_COLTPYTHON, 3, "Colt Python" }, { WEAPON_AWP, -1, "AWP" }, { WEAPON_M3, -1, "M3" }, { WEAPON_FAMASG2, -1, "FAMAS G2" },
-		{ WEAPON_AUGA1, -1, "AUG A1" }, { WEAPON_AR10, -1, "AR-10" }, { WEAPON_MP7, -1, "MP7" }, { WEAPON_P90, -1, "P90" }, { WEAPON_DRAGUNOV, -1, "Dragunov" }, { WEAPON_XM1014, -1, "XM1014" }, { WEAPON_GLOCK17, -1, "Glock 17" }, { WEAPON_AK47, -1, "AK-47" }, { WEAPON_MAC10, -1, "MAC-10" }, { WEAPON_C4, -1, "C4" }, { WEAPON_SG552, -1, "SG 552" }, { WEAPON_M4A1, -1, "M4A1" }, { WEAPON_SCOUT, -1, "Scout" },
+		{ WEAPON_AUGA1, -1, "AUG A1" }, { WEAPON_AR10, -1, "AR-10" }, { WEAPON_MP7, -1, "MP7" }, { WEAPON_MP5NAVY, -1, "MP5" }, { WEAPON_P90, -1, "P90" }, { WEAPON_DRAGUNOV, -1, "Dragunov" }, { WEAPON_XM1014, -1, "XM1014" }, { WEAPON_GLOCK17, -1, "Glock 17" }, { WEAPON_AK47, -1, "AK-47" }, { WEAPON_MAC10, -1, "MAC-10" }, { WEAPON_C4, -1, "C4" }, { WEAPON_SG552, -1, "SG 552" }, { WEAPON_M4A1, -1, "M4A1" }, { WEAPON_SCOUT, -1, "Scout" },
 	};
 	bool ok = true;
 	for( const auto &r : rows )
@@ -2410,7 +2541,7 @@ void TestLastShotRegistry( void )
 			gEngfuncs.Con_Printf( "  last-shot registry mismatch: %s\n", r.what );
 		ok = ok && good;
 	}
-	Check( ok && tf_weapon_registry::Count() == 26, "last shot registry: USP, Glock 17 and SG 552 -1 (named set), Colt 3 (shoot_empty), the others (the C4 included) -1 (no last-shot sequence)" );
+	Check( ok && tf_weapon_registry::Count() == 27, "last shot registry: USP, Glock 17 and SG 552 -1 (named set), Colt 3 (shoot_empty), the others (the C4 included) -1 (no last-shot sequence)" );
 	Check( HKUSP_LAST_SHOT_ANIM == -1 && COLTPYTHON_LAST_SHOT_ANIM == COLTPYTHON_SHOOT_EMPTY, "last shot registry: the Colt constant is its existing shoot_empty enum value, the USP declares none (P15p: the named set owns its last shot)" );
 	{
 		State st = State();
@@ -3444,6 +3575,7 @@ void TriggerSelfTest_f( void )
 	TestBurstSimulation();
 	TestSwitchOnContexts();
 	TestFamasContext();
+	TestMP5Burst();	// P15au.2
 	TestAugContext();
 	TestRateOfFireRules();
 	TestRateOfFireAugContext();

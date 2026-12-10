@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/aug_a1.h"
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
+#include "weapons/mp5.h"
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 #include "weapons/c4.h"
@@ -48,6 +49,7 @@ const WeaponEntry kEntries[] = {
 	{ AUGA1_CODE, "weapon_auga1", WEAPON_AUGA1, "AUG A1", AUGA1_TRIGGER_MODES, WeaponClass::MarksmanRifle, AUGA1_P_MODEL, AUGA1_WEIGHT_KG, AUGA1_LAST_SHOT_ANIM, AUGA1_HOLD_EXT, AUGA1_NAMED_ANIMS },	// P15w: the AUG A1 (was the AUG A2), the named set,
 	{ AR10_CODE, "weapon_ar10", WEAPON_AR10, "AR-10", AR10_TRIGGER_MODES, WeaponClass::SniperRifle, AR10_P_MODEL, AR10_WEIGHT_KG, AR10_LAST_SHOT_ANIM, AR10_HOLD_EXT, AR10_NAMED_ANIMS },	// P15ab: the named set
 	{ MP7_CODE, "weapon_mp7", WEAPON_MP7, "MP7", MP7_TRIGGER_MODES, WeaponClass::SubmachineGun, MP7_P_MODEL, MP7_WEIGHT_KG, MP7_LAST_SHOT_ANIM, MP7_HOLD_EXT, MP7_NAMED_ANIMS },	// P15ah: the named set
+	{ MP5_CODE, "weapon_mp5navy", WEAPON_MP5NAVY, "MP5", MP5_TRIGGER_MODES, WeaponClass::SubmachineGun, MP5_P_MODEL, MP5_WEIGHT_KG, MP5_LAST_SHOT_ANIM, MP5_HOLD_EXT, MP5_NAMED_ANIMS },	// P15au.2: the CS MP5 Navy, Full-Auto and a 2-round Burst
 	{ P90_CODE, "weapon_p90", WEAPON_P90, "P90", P90_TRIGGER_MODES, WeaponClass::SubmachineGun, P90_P_MODEL, P90_WEIGHT_KG, P90_LAST_SHOT_ANIM, P90_HOLD_EXT, P90_NAMED_ANIMS },	// P15aj: the named set
 	{ DRAGUNOV_CODE, "weapon_dragunov", WEAPON_DRAGUNOV, "DRAGUNOV", DRAGUNOV_TRIGGER_MODES, WeaponClass::SniperRifle, DRAGUNOV_P_MODEL, DRAGUNOV_WEIGHT_KG, DRAGUNOV_LAST_SHOT_ANIM, DRAGUNOV_HOLD_EXT, DRAGUNOV_NAMED_ANIMS },	// P15ar: the named set
 	{ XM1014_CODE, "weapon_xm1014", WEAPON_XM1014, "XM1014", XM1014_TRIGGER_MODES, WeaponClass::Shotgun, XM1014_P_MODEL, XM1014_WEIGHT_KG, XM1014_LAST_SHOT_ANIM, XM1014_HOLD_EXT, XM1014_NAMED_ANIMS, false, XM1014_SHOTGUN_ANIMS },	// P15ak: the shotgun set
