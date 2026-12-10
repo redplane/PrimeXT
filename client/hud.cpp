@@ -9,6 +9,7 @@
 #include "hud_panels.h"
 #include "hud_firemode.h"
 #include "tf_loadout_client.h"
+#include "tf_version_client.h"
 
 #ifdef TF_DEV_TESTS
 extern void TF_HudStyle_RegisterSelfTest( void );
@@ -88,6 +89,7 @@ void CHud :: Init( void )
 {
 	InitHUDMessages();
 	TF_Loadout_Init();	// P15aq.1: the profile file, the _tfl userinfo key
+	TF_Version_Init();	// P15ax.1: TFVERSION client log line, tf_version command
 	gEngfuncs.pfnAddCommand( "+tfdrop", TfDropDown_f );
 	gEngfuncs.pfnAddCommand( "-tfdrop", TfDropUp_f );
 #ifdef TF_DEV_TESTS
