@@ -160,14 +160,17 @@ void CTFCreateServerMenu::_Init( void )
 	confirm.SetMessage( "Starting a new game will exit any current game, OK to exit?" );
 	confirm.Link( this );
 
-	// the drop-downs are added last so their open lists are drawn over the rows below them
+	// mainui draws the items in the order they were added, so a drop-down's open list is drawn over
+	// only the controls added BEFORE it. Visual rows top to bottom: room, mode, map, type, target,
+	// players, password. Mode's list covers map and everything below; map's list covers type, target,
+	// players, password. So: the plain controls first, then map, then mode (last, topmost).
 	AddItem( room );
 	AddItem( type );
 	AddItem( target );
 	AddItem( players );
 	AddItem( password );
-	AddItem( mode );
 	AddItem( map );
+	AddItem( mode );
 }
 
 void CTFCreateServerMenu::_VidInit( void )
@@ -423,7 +426,7 @@ std::string tf_create_server_menu::Dev( const char *action, const char *value )
 	if( a == "target" ) return m->SetTarget( atoi( v.c_str())) ? "ok" : "refused bad-target";
 	if( a == "players" ) return m->SetPlayers( atoi( v.c_str())) ? "ok" : "refused bad-players";
 	if( a == "loadouts" ) { m->OpenLoadouts(); return "ok"; }
-	if( a == "opendrop" ) { m->map.MenuOpen(); return "ok"; }
+	if( a == "opendrop" ) { if( v == "mode" ) m->mode.MenuOpen(); else m->map.MenuOpen(); return "ok"; }	// opendrop [mode]: open the Mode list (default: the Map list)
 	if( a == "nomap" ) { m->DevNoMaps(); return "ok"; }
 	if( a == "cancel" ) { m->Hide(); return "ok"; }
 	if( a == "ok" ) { const bool r = m->Start( true ); return r ? "ok started" : "refused " + m->m_reason; }
