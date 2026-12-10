@@ -34,6 +34,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
 #include "weapons/mp5.h"
+#include "weapons/tmp.h"
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 #include <math.h>
@@ -260,6 +261,21 @@ constexpr Profile kMac10 = {
 	{ { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f }, 0.15f, 0.6f, 200.0f, 1.65f, 3 }
 };
 
+// TMP (P15aw). Rifle archetype with no offsets (the MAC-10 pattern), the CS formula [RGD] wpn_tmp.cpp PrimaryAttack / TMPFire: air 0.25 * acc, otherwise 0.03 * acc (CS has no moving or ducking term, so
+// moving, ducking and standing share one scale, and Semi / Full-Auto one cone); acc = 0.55 + shots^3 / 200 (max 1.4), 0.2 at rest (deploy and reload). As the MAC-10 the CS integer division in
+// shots^3 / 200 is not copied (float division, the Rifle profile code). The decay is the P10a one ([RGD] weapons.cpp:1124-1154). Sustained-fire accuracy: the defaults (no SustainedFor row).
+constexpr Profile kTMP = {
+	ProfileKind::Rifle,
+	{ 0.25f, 0.03f, 0.03f, 0.03f },
+	{ 0.25f, 0.03f, 0.03f, 0.03f },
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.4f, 0.0225f, 15,
+	"TMP",
+	{},
+	{},
+	{ { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f }, 0.2f, 0.55f, 200.0f, 1.4f, 3 }
+};
+
 // SG 552 (P15q). Rifle archetype, the CS SG 552 formula unzoomed ([RGD] wpn_sg552.cpp PrimaryAttack): air 0.035 + 0.45 * acc, moving (> 140 u/s) 0.035 + 0.075 * acc,
 // else 0.02 * acc (CS has no ducking term: ducking = standing; no zoom, so the zoomed 0.135 s cycle is never used); Full-Auto equals Semi (both tiers equal, as the AK-47).
 // acc = shots^3 / 220 + 0.3 (max 1.0), 0.2 at rest (Deploy). The decay is the P10a one. Sustained-fire accuracy: the defaults (no SustainedFor row).
@@ -323,6 +339,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_P90, &kP90 },
 	{ WEAPON_AK47, &kAK47 },
 	{ WEAPON_MAC10, &kMac10 },
+	{ WEAPON_TMP, &kTMP },	// P15aw
 	{ WEAPON_SG552, &kSG552 },	// P15q
 	{ WEAPON_M4A1, &kM4A1 },	// P15ao
 	{ WEAPON_SCOUT, &kScout },	// P15ap

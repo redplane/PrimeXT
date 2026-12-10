@@ -227,10 +227,12 @@ void StartCmd_f( void )
 		return;
 	}
 	// the wanted frame in the player frame at yaw 0 (forward +x, left +y, up +z, the back is -x): muzzle direction, back normal, width
-	const float lean = 15.0f * 3.14159265f / 180.0f;
+	const float leanDeg = gEngfuncs.Cmd_Argc() > 3 ? (float)atof( gEngfuncs.Cmd_Argv( 3 )) : 15.0f;	// tf_dev_backweapon_start <code> [outward] [lean degrees, default 15] [apply]: the long axis turned in the back plane (0 = up, positive = towards the right)
+	const float lean = leanDeg * 3.14159265f / 180.0f;
 	const Vector D( 0.0f, -sinf( lean ), cosf( lean )), N( -1.0f, 0.0f, 0.0f );
 	const Vector W( N.y * D.z - N.z * D.y, N.z * D.x - N.x * D.z, N.x * D.y - N.y * D.x );
-	auto img = [&]( const Vector &v ) { return D * ( v.x * ax.l.x + v.y * ax.l.y + v.z * ax.l.z ) + W * ( v.x * ax.w.x + v.y * ax.w.y + v.z * ax.w.z ) + N * ( v.x * ax.t.x + v.y * ax.t.y + v.z * ax.t.z ); };
+	const float flipSign = HasArg( "flip" ) ? -1.0f : 1.0f;	// "flip": the gun turned 180 degrees about its long axis (the other flat face outward, the grip on the other side)
+	auto img = [&]( const Vector &v ) { return D * ( v.x * ax.l.x + v.y * ax.l.y + v.z * ax.l.z ) + W * flipSign * ( v.x * ax.w.x + v.y * ax.w.y + v.z * ax.w.z ) + N * flipSign * ( v.x * ax.t.x + v.y * ax.t.y + v.z * ax.t.z ); };
 	const Vector rx = img( Vector( 1, 0, 0 )), ry = img( Vector( 0, 1, 0 )), rz = img( Vector( 0, 0, 1 ));
 	const Vector cOwn = ax.l * ( 0.5f * ( ax.lMin + ax.lMax )) + ax.w * ( 0.5f * ( ax.wMin + ax.wMax )) + ax.t * ( 0.5f * ( ax.tMin + ax.tMax ));
 	const Vector bo = ref[bomb].GetOrigin();
@@ -245,6 +247,13 @@ void StartCmd_f( void )
 	MatrixAngles( place, ang );
 	gEngfuncs.Con_Printf( "tf_dev_backweapon_start: a STARTING row (tune it by eye with tf_dev_backweapon_id / ofs / ang):\n" );
 	PrintRow( e->weaponId, o, ang );
+	if( HasArg( "apply" ))	// the row becomes the live override (tf_dev_backweapon_id / _ofs / _ang), to look at it at once
+	{
+		char buf[96];
+		snprintf( buf, sizeof( buf ), "%d", e->weaponId ); gEngfuncs.Cvar_SetValue( "tf_dev_backweapon_id", (float)e->weaponId );
+		snprintf( buf, sizeof( buf ), "%.1f %.1f %.1f", o[0], o[1], o[2] ); gEngfuncs.Cvar_Set( "tf_dev_backweapon_ofs", buf );
+		snprintf( buf, sizeof( buf ), "%.1f %.1f %.1f", ang[0], ang[1], ang[2] ); gEngfuncs.Cvar_Set( "tf_dev_backweapon_ang", buf );
+	}
 }
 
 // tf_dev_backweapon_fit <code>: refines the weapon's CURRENT row (the table row with the dev override) in the standing idle reference pose of terror.mdl: the gun's flat side (thin axis) is turned

@@ -30,6 +30,7 @@ const Choice kChoices[] = {
 	{ "weapon_p90",        "p90",        Slot::Primary,   "P90" },
 	{ "weapon_scout",      "scout",      Slot::Primary,   "Scout" },
 	{ "weapon_sg552",      "sg552",      Slot::Primary,   "SG 552" },
+	{ "weapon_tmp",        "tmp",        Slot::Primary,   "TMP" },	// P15aw
 	{ "weapon_xm1014",     "xm1014",     Slot::Primary,   "XM1014" },
 	{ "weapon_hkusp",      "hkusp",      Slot::Secondary, "HK USP" },
 	{ "weapon_coltpython", "coltpython", Slot::Secondary, "Colt Python" },
