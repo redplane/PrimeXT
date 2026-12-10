@@ -12,7 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_bot
 {
 constexpr int kClassCount = 4;
-constexpr int kPoolMax = 16;
+constexpr int kPoolMax = 32;	// P15ay.2: 16 until the Galil, the 17th primary, which the pool would have silently dropped (Primary positions are below MAX_WEAPON_POSITIONS 32)
 constexpr float kPrefDefaultMin = 40.0f, kPrefDefaultMax = 70.0f;
 
 // the registry weapon ids that are installed primaries (the server builds it from tf_weapon_registry)

@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
 #include "weapons/deagle.h"
+#include "weapons/galil.h"
 #include "weapons/ak47.h"
 #include "weapons/m4a1.h"
 #include "weapons/mac10.h"
@@ -952,6 +953,29 @@ static void TestDeagleProfile( void )
 	Check( Near( NextSpread( *d, FireMode::Secondary, s, STILL ), NextSpread( *d, FireMode::Primary, s, STILL )), "Desert Eagle secondary tier equals primary (one bullet mode)" );
 	const Sustained su = SustainedFor( WEAPON_DEAGLE );
 	Check( Near( su.minAccuracy, 70.0f ) && Near( su.drop, 1.0f ) && Near( su.stableTime, 1.5f ), "Desert Eagle sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no SustainedFor row" );
+}
+
+// P15ay.2: the Galil profile (Rifle archetype, the CS Galil formula [RGD] wpn_galil.cpp: air 0.04 + 0.3 * acc, moving 0.04 + 0.07 * acc, else 0.0375 * acc; acc = 0.35 + k^3 / 200, max 1.25, 0.2 at rest) and the default sustained fire
+static void TestGalilProfile( void )
+{
+	const Profile *p = GetProfile( WEAPON_GALIL );
+	Check( p && p->kind == ProfileKind::Rifle && !strcmp( p->csName, "Galil" ) && p->rifle.accRest == 0.2f && p->rifle.accBase == 0.35f && p->rifle.accDivisor == 200.0f
+		&& p->rifle.accMax == 1.25f && p->rifle.exponent == 3 && p->decayDelay == 0.4f && p->decayStep == 0.0225f && p->shotsCap == 15,
+		"P15ay.2 GetProfile 42 -> the Galil, Rifle archetype with the CS numbers (rest 0.2, 0.35 + k^3 / 200, max 1.25, decay 0.4 s / 0.0225 s, cap 15)" );
+	if( !p )
+		return;
+	const Profile &m = *p;
+	const FireMode P = FireMode::Primary;
+	State s;
+	ResetState( m, s );
+	Check( Near( NextSpread( m, P, s, STILL ), 0.0375f * 0.2f, 0.00002f ) && Near( NextSpread( m, P, s, DUCK ), 0.0375f * 0.2f, 0.00002f ) && Near( NextSpread( m, P, s, AIR ), 0.04f + 0.3f * 0.2f, 0.00002f )
+		&& Near( NextSpread( m, P, s, RUN ), 0.04f + 0.07f * 0.2f, 0.00002f ), "P15ay.2 Galil resting (acc 0.2): standing and ducking 0.0075, air 0.1, moving 0.0540" );
+	s.shots = 15; s.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, AIR ), 0.04f + 0.3f * 1.25f ) && Near( NextSpread( m, P, s, RUN ), 0.04f + 0.07f * 1.25f ) && Near( NextSpread( m, P, s, STILL ), 0.0375f * 1.25f )
+		&& Near( NextSpread( m, FireMode::Secondary, s, STILL ), NextSpread( m, P, s, STILL )),
+		"P15ay.2 Galil maximum (acc 1.25): air 0.415, moving 0.1275, standing 0.0469; the secondary tier equals the primary (one mode)" );
+	const Sustained su = SustainedFor( WEAPON_GALIL );
+	Check( Near( su.minAccuracy, 70.0f ) && Near( su.drop, 1.0f ) && Near( su.stableTime, 1.5f ), "P15ay.2 Galil sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no SustainedFor row" );
 }
 
 // P12d: the M3 profile (the P10a shotgun numbers, now a real weapon)
@@ -1920,6 +1944,7 @@ static void AccuracySelfTest_f( void )
 	TestXM1014Profile();
 	TestGlock17Profile();
 	TestDeagleProfile();	// P15ay.1
+	TestGalilProfile();	// P15ay.2
 	TestCrosshairParams();
 	TestRifleKind();
 	TestAugA1Profile();

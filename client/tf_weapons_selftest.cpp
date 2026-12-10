@@ -49,6 +49,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mp5.h"
 #include "weapons/tmp.h"
 #include "weapons/deagle.h"
+#include "weapons/galil.h"
 #include "tf_loadout_choice.h"
 #include "ammohistory.h"
 #include "weapons/p90.h"
@@ -949,7 +950,7 @@ static void TestFamasG2( void )
 	Check( f && !strcmp( f->classname, "weapon_famasg2" ) && !strcmp( tf_armoury::ModelFor( *f ), FAMASG2_P_MODEL) && !strcmp( f->csName, "FAMAS" ), "armoury: Find( 20 ) -> weapon_famasg2, its p_ model, FAMAS" );
 	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
 	Check( r == e && Find( 19 ) == NULL && Find( 30 ) == NULL, "armoury: item 20 links to the registry row; 19 and 30 stay unmapped" );	// P12s (approved, D 8.1 row 4): item 21 is the AR-10 (checked in TestAR10)
-	Check( tf_armoury::Count() == 22 && tf_armoury::At( 4 ).item == 20 && kQuantity == 1, "armoury: item 20 keeps index 4; quantity 1 (the count key is ignored)" );	// P12r / P12s (approved, D 8.1 row 4): items 7 and 21 are appended
+	Check( tf_armoury::Count() == 23 && tf_armoury::At( 4 ).item == 20 && kQuantity == 1, "armoury: item 20 keeps index 4; quantity 1 (the count key is ignored)" );	// P12r / P12s (approved, D 8.1 row 4): items 7 and 21 are appended
 	const int kPrimary = (int)tf_loadout::Slot::Primary;
 	Check( Decide( 1, kPrimary, false, 0, false ) == TouchResult::TakeWeapon, "armoury FAMAS: primary free -> TakeWeapon" );
 	Check( Decide( 1, kPrimary, true, 0, false ) == TouchResult::TakeAmmo, "armoury FAMAS: FAMAS held -> TakeAmmo" );
@@ -1090,7 +1091,7 @@ static void TestAR10( void )
 	Check( f && !strcmp( f->classname, "weapon_ar10" ) && !strcmp( tf_armoury::ModelFor( *f ), AR10_P_MODEL) && !strcmp( f->csName, "SG550" ) && f == &tf_armoury::At( 6 ),
 		"armoury: Find( 21 ) -> weapon_ar10, its w_ model, SG550, the last row (At( 6 ))" );
 	const tf_weapon_registry::WeaponEntry *r = f ? tf_weapon_registry::FindByClassname( f->classname ) : NULL;
-	Check( r == e && Find( 22 ) == NULL, "armoury: item 21 links to the registry row; 22 stays unmapped" );
+	Check( r == e && Find( 16 ) == NULL, "armoury: item 21 links to the registry row; 16 (item_kevlar) stays unmapped; 22 is the Galil since P15ay.2" );
 	const int kPrimary = (int)tf_loadout::Slot::Primary;
 	Check( Decide( 1, kPrimary, false, 0, false ) == TouchResult::TakeWeapon && Decide( 1, kPrimary, true, 0, false ) == TouchResult::TakeAmmo
 		&& Decide( 1, kPrimary, true, 0, true ) == TouchResult::RefuseAtCap && Decide( 1, kPrimary, false, 1, false ) == TouchResult::RefuseSlotFull && Decide( 0, kPrimary, false, 0, false ) == TouchResult::Empty,
@@ -2178,7 +2179,7 @@ static void TestMP5( void )
 		&& tf_occlusion::MuzzleFlashType( WEAPON_MP5NAVY ) == tf_occlusion::MuzzleFlashType( WEAPON_MP7 ), "MP5: its own accuracy profile with the MP7's CS MP5 Navy numbers; SMG muzzle flash" );
 	// armoury: item 0 is the MP5 (CS MP5 Navy), the MP7 is the Tactical Force item 100
 	const tf_armoury::ItemMap *it = tf_armoury::Find( 0 );
-	Check( it && !strcmp( it->classname, "weapon_mp5navy" ) && !strcmp( tf_armoury::ModelFor( *it ), MP5_P_MODEL ) && !strcmp( it->csName, "MP5 Navy" ) && it == &tf_armoury::At( 19 ) && tf_armoury::Count() == 22,
+	Check( it && !strcmp( it->classname, "weapon_mp5navy" ) && !strcmp( tf_armoury::ModelFor( *it ), MP5_P_MODEL ) && !strcmp( it->csName, "MP5 Navy" ) && it == &tf_armoury::At( 19 ) && tf_armoury::Count() == 23,
 		"armoury: Find( 0 ) -> weapon_mp5navy (p_ model), MP5 Navy, appended at index 19" );
 	const tf_armoury::ItemMap *it7 = tf_armoury::Find( 100 );
 	Check( tf_armoury::kTfItemBase == 100 && it7 && !strcmp( it7->classname, "weapon_mp7" ) && !strcmp( it7->csName, "MP7" ) && it7 == &tf_armoury::At( 7 ) && tf_armoury::Find( 16 ) == NULL && tf_armoury::Find( 99 ) == NULL && tf_armoury::Find( 102 ) == NULL,
@@ -2232,7 +2233,7 @@ static void TestTMP( void )
 		&& Near( pTmp->primary.air, 0.25f ) && Near( pTmp->primary.stand, 0.03f ) && Near( pTmp->primary.move, 0.03f ) && Near( pTmp->primary.duck, 0.03f ) && tf_occlusion::MuzzleFlashType( WEAPON_TMP ) == tf_occlusion::MuzzleFlashType( WEAPON_MP7 ), "TMP: its own Rifle accuracy profile (rest 0.2, 0.55 + shots^3 / 200, max 1.4, air 0.25, ground 0.03); SMG muzzle flash" );
 	// armoury: CS item 1 is the TMP, appended
 	const tf_armoury::ItemMap *it = tf_armoury::Find( 1 );
-	Check( it && !strcmp( it->classname, "weapon_tmp" ) && !strcmp( tf_armoury::ModelFor( *it ), TMP_P_MODEL ) && !strcmp( it->csName, "TMP" ) && it == &tf_armoury::At( 20 ) && tf_armoury::Count() == 22 && tf_armoury::At( 19 ).item == 0,
+	Check( it && !strcmp( it->classname, "weapon_tmp" ) && !strcmp( tf_armoury::ModelFor( *it ), TMP_P_MODEL ) && !strcmp( it->csName, "TMP" ) && it == &tf_armoury::At( 20 ) && tf_armoury::Count() == 23 && tf_armoury::At( 19 ).item == 0,
 		"armoury: Find( 1 ) -> weapon_tmp (p_ model), TMP, appended at index 20 (At( 0..19 ) keep their indices)" );
 	Check( tf_trigger::ArmouryMode( TMP_TRIGGER_MODES ) == tf_trigger::kFullAuto, "armoury TMP: a new TMP from a display starts in Full-Auto" );
 	const int kPrimary = (int)tf_loadout::Slot::Primary;
@@ -2285,7 +2286,7 @@ static void TestDeagle( void )
 		"Desert Eagle: its own Pistol accuracy profile (the CS numbers); the pistol muzzle flash (10)" );
 	// armoury: CS item 29 is the Desert Eagle again (the table row keeps index 3), the Colt Python is the Tactical Force item 101 (checked in TestArmoury)
 	const tf_armoury::ItemMap *it = tf_armoury::Find( 29 );
-	Check( it && !strcmp( it->classname, "weapon_deagle" ) && !strcmp( tf_armoury::ModelFor( *it ), DEAGLE_P_MODEL ) && !strcmp( it->csName, "Desert Eagle" ) && it == &tf_armoury::At( 3 ) && tf_armoury::Count() == 22,
+	Check( it && !strcmp( it->classname, "weapon_deagle" ) && !strcmp( tf_armoury::ModelFor( *it ), DEAGLE_P_MODEL ) && !strcmp( it->csName, "Desert Eagle" ) && it == &tf_armoury::At( 3 ) && tf_armoury::Count() == 23,
 		"armoury: Find( 29 ) -> weapon_deagle (p_ model), Desert Eagle, index 3 (At( 0..20 ) keep their indices)" );
 	Check( tf_trigger::ArmouryMode( DEAGLE_TRIGGER_MODES ) == tf_trigger::kSemi, "armoury Desert Eagle: a new Desert Eagle from a display is Semi" );
 	const int kSecondary = (int)tf_loadout::Slot::Secondary;
@@ -2304,6 +2305,61 @@ static void TestDeagle( void )
 	// the loadout catalogue: the Desert Eagle is a Secondary choice
 	const tf_loadout_choice::Choice *ch = tf_loadout_choice::FindByToken( "deagle" );
 	Check( ch && ch->slot == tf_loadout_choice::Slot::Secondary && !strcmp( ch->classname, "weapon_deagle" ) && !strcmp( ch->displayName, "Desert Eagle" ), "loadout catalogue: deagle is a Secondary choice named Desert Eagle" );
+}
+
+// P15ay.2: the Galil (weapon id 42, class weapon_galil, 5.56 NATO shared with the FAMAS G2, AUG A1, AR-10, SG 552 and M4A1, armoury item 22, the named 11-animation set, Full-Auto only, chambered round)
+static void TestGalil( void )
+{
+	using namespace tf_carry;
+	using namespace tf_ballistics;
+	Check( WEAPON_GALIL == 42 && GALIL_MAX_CLIP == 35 && GALIL_DEFAULT_GIVE == 35 && GALIL_DEFAULT_CARRY == 105 && GALIL_WEIGHT == 25 && Near( GALIL_DAMAGE, 30.0f ) && GALIL_CHAMBER && GALIL_EJECTS_SHELLS && GALIL_TRACER
+		&& Near( GALIL_CYCLE_TIME, 0.0875f ) && Near( GALIL_RELOAD_TIME, 2.45f ) && Near( GALIL_RANGE_MODIFIER, 0.98f ) && Near( GALIL_DISTANCE, 8192.0f ) && Near( GALIL_DRY_DELAY, 0.2f ) && Near( GALIL_WEIGHT_KG, 4.4f )
+		&& !strcmp( GALIL_AMMO, "556nato" ) && !strcmp( GALIL_HOLD_EXT, "ak47" ) && GALIL_NAMED_ANIMS && GALIL_LAST_SHOT_ANIM == -1,
+		"Galil constants: id 42, clip 35 (+1 chambered), give 35, carry 105, weight 25 / 4.4 kg, damage 30, range modifier 0.98, distance 8192, cycle 0.0875, reload 2.45, 5.56 NATO, hold ak47 (ReGameDLL 1f16a7f2 wpn_galil.cpp / weapons.h / weapontype.h)" );
+	Check( !strcmp( TF_WEAPON_MODEL( GALIL_CODE, "v" ), "models/weapons/galil/v_galil.mdl" ) && !strcmp( GALIL_P_MODEL, "models/weapons/galil/p_galil.mdl" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( GALIL_CODE ), "weapons/galil/galil.wav" ) && !strcmp( TF_WEAPON_SOUND( GALIL_CODE, "dryfire" ), "weapons/galil/dryfire_galil.wav" )
+		&& !strcmp( TF_WEAPON_SPRITE( GALIL_CODE, "select" ), "weapons/galil/select_galil" ) && !strcmp( TF_WEAPON_SPRITE( GALIL_CODE, "select-active" ), "weapons/galil/select-active_galil" ),
+		"Galil asset names follow the convention with the code galil (v_ and p_ only, no w_)" );
+	Check( strlen( TF_WEAPON_MODEL( GALIL_CODE, "v" )) < 64 && strlen( GALIL_P_MODEL ) < 64 && strlen( TF_WEAPON_FIRE_SOUND( GALIL_CODE )) < 64 && strlen( TF_WEAPON_SOUND( GALIL_CODE, "dryfire" )) < 64, "Galil asset paths are shorter than 64 characters" );
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "galil" );
+	Check( e && !strcmp( e->classname, "weapon_galil" ) && e->weaponId == 42 && !strcmp( e->hudName, "GALIL" ) && e->triggerModes.supported == tf_trigger::kFullAuto
+		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && tf_trigger::BurstRoundsOf( e->triggerModes ) == 0 && e->weaponClass == tf_weapon_registry::WeaponClass::Rifle && e->namedAnims && e->lastShotAnim == -1
+		&& !strcmp( e->playerModel, GALIL_P_MODEL ) && Near( e->weightKg, 4.4f ) && !strcmp( e->holdExt, "ak47" ) && tf_weapon_registry::Resolve( "weapon_galil" ) == e && tf_weapon_registry::Resolve( "galil" ) == e && tf_weapon_registry::FindById( 42 ) == e,
+		"registry: galil -> weapon_galil, id 42, GALIL, Full-Auto only (no burst), Rifle, named set, p_ model, 4.4 kg, hold ak47" );
+	Check( WEAPON_GALIL <= tf_back_weapon::kMaxId && WEAPON_GALIL <= tf_ground_weapon::kMaxId && tf_weapon_pose::BackIdOf( tf_weapon_pose::PackPlayerClass( WEAPON_GALIL, 3 )) == WEAPON_GALIL,
+		"Galil: id 42 fits the back weapon id (6 bits), the floor tag and the playerclass carrier" );
+	const tf_ammo::AmmoType *a = tf_ammo::ByName( GALIL_AMMO );
+	Check( a && a == tf_ammo::ByName( "556nato" ) && a->maxCarry == 180 && DefaultCarryFor( WEAPON_GALIL ) == 105 && DefaultCarryFor( WEAPON_GALIL ) <= a->maxCarry, "Galil: the existing 5.56 NATO row shared with the other 5.56 rifles (max carry 180), DefaultCarry 105, no new ammo type" );
+	Check( tf_reload::ReloadTarget( GALIL_MAX_CLIP, GALIL_CHAMBER, 5 ) == 36 && tf_reload::ReloadTarget( GALIL_MAX_CLIP, GALIL_CHAMBER, 0 ) == 35, "Galil chamber: a reload with rounds left gives 36, from empty 35" );
+	const BulletDef *d = GetBulletDef( BULLET_PLAYER_556_GALIL );
+	Check( d && d->baseDamage == 30 && Near( d->rangeModifier, 0.98f ) && Near( d->maxDistance, 8192.0f ) && BULLET_PLAYER_50AE_DEAGLE < BULLET_PLAYER_556_GALIL, "GetBulletDef 556_GALIL -> 30 / 0.98 / 8192, appended after the Desert Eagle bullet" );
+	const BulletDef *m4 = GetBulletDef( BULLET_PLAYER_556_M4A1 );
+	Check( m4 && m4 != d && m4->baseDamage == 32, "Galil: the M4A1 bullet row (32 / 0.97) is a different row and stays" );
+	const tf_accuracy::Profile *pGal = tf_accuracy::GetProfile( WEAPON_GALIL );
+	Check( pGal && pGal->kind == tf_accuracy::ProfileKind::Rifle && !strcmp( pGal->csName, "Galil" ) && Near( pGal->rifle.accRest, 0.2f ) && Near( pGal->rifle.accBase, 0.35f ) && Near( pGal->rifle.accDivisor, 200.0f ) && Near( pGal->rifle.accMax, 1.25f ) && pGal->rifle.exponent == 3
+		&& Near( pGal->primary.air, 0.3f ) && Near( pGal->primary.stand, 0.0375f ) && Near( pGal->primary.move, 0.07f ) && Near( pGal->primary.duck, 0.0375f ) && Near( pGal->rifle.offsetPrimary.air, 0.04f ) && Near( pGal->rifle.offsetPrimary.move, 0.04f )
+		&& tf_occlusion::MuzzleFlashType( WEAPON_GALIL ) == tf_occlusion::MuzzleFlashType( WEAPON_AK47 ), "Galil: its own Rifle accuracy profile (rest 0.2, 0.35 + shots^3 / 200, max 1.25, air 0.04 + 0.3, moving 0.04 + 0.07, ground 0.0375); assault-rifle muzzle flash" );
+	// armoury: CS item 22 is the Galil, appended
+	const tf_armoury::ItemMap *it = tf_armoury::Find( 22 );
+	Check( it && !strcmp( it->classname, "weapon_galil" ) && !strcmp( tf_armoury::ModelFor( *it ), GALIL_P_MODEL ) && !strcmp( it->csName, "Galil" ) && it == &tf_armoury::At( 22 ) && tf_armoury::Count() == 23 && tf_armoury::At( 21 ).item == 101,
+		"armoury: Find( 22 ) -> weapon_galil (p_ model), Galil, appended at index 22 (At( 0..21 ) keep their indices)" );
+	Check( tf_trigger::ArmouryMode( GALIL_TRIGGER_MODES ) == tf_trigger::kFullAuto, "armoury Galil: a new Galil from a display starts in Full-Auto" );
+	const int kPrimary = (int)tf_loadout::Slot::Primary;
+	Check( tf_armoury::Decide( 22, kPrimary, false, 0, false ) == tf_armoury::TouchResult::TakeWeapon && tf_armoury::Decide( 22, kPrimary, false, 1, false ) == tf_armoury::TouchResult::RefuseSlotFull
+		&& tf_armoury::Decide( 22, kPrimary, true, 0, false ) == tf_armoury::TouchResult::TakeAmmo, "armoury Galil: primary free -> TakeWeapon, another primary -> RefuseSlotFull, held -> TakeAmmo (the slot rule)" );
+	{
+		CWeaponPredictingContext::PlayerState st = CWeaponPredictingContext::PlayerState();
+		CGalilWeaponContext gl( std::make_unique<CClientWeaponLayerImpl>( st ));
+		ItemInfo ii = {};
+		gl.GetItemInfo( &ii );
+		Check( ii.iSlot == 0 && ii.iPosition == 18 && ii.iPosition < MAX_WEAPON_POSITIONS && ii.iMaxClip == 35 && ii.iId == WEAPON_GALIL && ii.iWeight == 25 && gl.iItemSlot() == 1 && !strcmp( ii.pszAmmo1, "556nato" ) && ii.iMaxAmmo1 == 180
+			&& ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0, "Galil ItemInfo: Primary (slot 0), position 18 (below MAX_WEAPON_POSITIONS), clip 35, id 42, weight 25, 5.56 NATO max 180, select-on-empty" );
+		Check( gl.UsesNamedAnims() && !strcmp( gl.PlayerWeaponModel(), GALIL_P_MODEL ) && !strcmp( gl.EmptySound(), "weapons/galil/dryfire_galil.wav" ) && gl.m_iDefaultAmmo == 35 && gl.DefaultTriggerMode() == tf_trigger::kFullAuto && gl.IsGun() && gl.BurstRounds() == 0 && gl.AsGun() == &gl,
+			"Galil context: named set, p_ model, dry-fire sound, a new weapon holds 35, born in Full-Auto, a gun with no burst" );
+	}
+	// the loadout catalogue (the rifleman bot class is checked in tf_bot_selftest)
+	const tf_loadout_choice::Choice *ch = tf_loadout_choice::FindByToken( "galil" );
+	Check( ch && ch->slot == tf_loadout_choice::Slot::Primary && !strcmp( ch->classname, "weapon_galil" ) && !strcmp( ch->displayName, "Galil" ), "loadout catalogue: galil is a Primary choice named Galil" );
 }
 
 // P15ao: the M4A1 (weapon id 36, 5.56 NATO shared with the FAMAS, the AUG and the SG 552, armoury item 6, the named 11-animation set, no silencer)
@@ -2716,11 +2772,11 @@ static void TestArmoury( void )
 		"Find: world models are the weapons' own p_ models (P13p)" );
 	bool others = true;
 	for( int i = -1; i <= 40; i++ )
-		if( i != 0 && i != 1 && i != 2 && i != 3 && i != 4 && i != 5 && i != 9 && i != 10 && i != 11 && i != 12 && i != 24 && i != 25 && i != 29 && i != 20 && i != 7 && i != 21 && i != 15 && i != 14 && i != 6 && i != 8 && Find( i ))	/* P13b (approved, D 8.1 row 3): item 0 is the MP7 */	/* P12o-B: item 20 is the FAMAS (the same row-7 change; not listed in D 8.1, flagged in the PR) */
+		if( i != 0 && i != 1 && i != 2 && i != 3 && i != 4 && i != 5 && i != 9 && i != 10 && i != 11 && i != 12 && i != 24 && i != 25 && i != 29 && i != 20 && i != 7 && i != 21 && i != 15 && i != 14 && i != 6 && i != 8 && i != 22 && Find( i ))	/* P13b (approved, D 8.1 row 3): item 0 is the MP7 */	/* P12o-B: item 20 is the FAMAS (the same row-7 change; not listed in D 8.1, flagged in the PR) */
 			others = false;
 	Check( others && !Find( 99 ) && Find( 14 ) && Find( 15 ) && !Find( 16 ) && !Find( 17 ) && !Find( 18 ) && !Find( 19 ),
 		"Find: every other value -1..40 and 99 (CS weapons, grenades, armour, shield) -> nullptr" );
-	Check( tf_armoury::Count() == 22 && tf_armoury::At( 0 ).item == 10 && tf_armoury::At( 3 ).item == 29 && tf_armoury::At( 4 ).item == 20 && tf_armoury::At( 5 ).item == 7 && tf_armoury::At( 6 ).item == 21 && tf_armoury::At( 7 ).item == 100 && tf_armoury::At( 8 ).item == 2 && tf_armoury::At( 9 ).item == 9, "Count 15 (P15q: the SG 552 is appended), At( 4 ) is item 20, At( 5 ) is item 7, At( 6 ) is item 21, At( 7 ) is item 100 (P15au.2: the MP7 is a TF item), At( 8 ) is item 2, At( 9 ) is item 9" );	// P13b / P13c / P13d (approved, D 8.1 row 4)	// P12s (approved, D 8.1 row 5); P12r (approved, D 8.1 row 5)	// P12o-B (approved, D 8.1 row 7)
+	Check( tf_armoury::Count() == 23 && tf_armoury::At( 0 ).item == 10 && tf_armoury::At( 3 ).item == 29 && tf_armoury::At( 4 ).item == 20 && tf_armoury::At( 5 ).item == 7 && tf_armoury::At( 6 ).item == 21 && tf_armoury::At( 7 ).item == 100 && tf_armoury::At( 8 ).item == 2 && tf_armoury::At( 9 ).item == 9, "Count 15 (P15q: the SG 552 is appended), At( 4 ) is item 20, At( 5 ) is item 7, At( 6 ) is item 21, At( 7 ) is item 100 (P15au.2: the MP7 is a TF item), At( 8 ) is item 2, At( 9 ) is item 9" );	// P13b / P13c / P13d (approved, D 8.1 row 4)	// P12s (approved, D 8.1 row 5); P12r (approved, D 8.1 row 5)	// P12o-B (approved, D 8.1 row 7)
 	const tf_weapon_registry::WeaponEntry *ra = tf_weapon_registry::FindByClassname( a->classname ), *rm = tf_weapon_registry::FindByClassname( m->classname ),
 		*ru = tf_weapon_registry::FindByClassname( u->classname ), *rc = tf_weapon_registry::FindByClassname( c->classname );
 	Check( ra && ra->weaponId == 18 && rm && rm->weaponId == 21 && ru && ru->weaponId == 16 && rc && rc->weaponId == 41,
@@ -2911,6 +2967,7 @@ static void TestBackModelSingleSource( void )
 	CMP5WeaponContext mp5n( L() );	// P15au.2
 	CTMPWeaponContext tmpw( L() );	// P15aw
 	CDeagleWeaponContext deag( L() );	// P15ay.1
+	CGalilWeaponContext gal( L() );	// P15ay.2
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
@@ -2929,7 +2986,7 @@ static void TestBackModelSingleSource( void )
 	CMeterWeaponContext mtr( L() );	// P15ae
 	CPlayerMeleeKnife kn( L() );	// P15as
 	CDevMeleeWeaponContext dm( L() );	// P15as
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm };
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &gal, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P13m source: one context per registry weapon (a new weapon must be added here)" );
 	bool rows = true, same = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
@@ -2978,6 +3035,7 @@ static void TestChamberRule( void )
 	CMP5WeaponContext mp5n( L() );	// P15au.2
 	CTMPWeaponContext tmpw( L() );	// P15aw
 	CDeagleWeaponContext deag( L() );	// P15ay.1
+	CGalilWeaponContext gal( L() );	// P15ay.2
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
@@ -2996,7 +3054,7 @@ static void TestChamberRule( void )
 	CMeterWeaponContext mtr( L() );	// P15ae
 	CPlayerMeleeKnife kn( L() );	// P15as
 	CDevMeleeWeaponContext dm( L() );	// P15as
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm };
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &gal, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P15v chamber rule: one context per registry weapon (a new weapon must be added here)" );
 	bool ok = true;
 	int noChamber = 0;
@@ -3032,6 +3090,7 @@ static void TestGunBase( void )
 	CMP5WeaponContext mp5n( L() );	// P15au.2
 	CTMPWeaponContext tmpw( L() );	// P15aw
 	CDeagleWeaponContext deag( L() );	// P15ay.1
+	CGalilWeaponContext gal( L() );	// P15ay.2
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
@@ -3050,7 +3109,7 @@ static void TestGunBase( void )
 	CMeterWeaponContext mtr( L() );
 	CPlayerMeleeKnife kn( L() );
 	CDevMeleeWeaponContext dm( L() );
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm };
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &gal, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P15au.1 gun base: one context per registry weapon (a new weapon must be added here)" );
 
 	bool agree = true, identity = true, constIdentity = true, nonGunNull = true, burstOk = true, supportsOk = true;
@@ -3081,7 +3140,7 @@ static void TestGunBase( void )
 		}
 	}
 	Check( agree, "P15au.1 gun base: IsGun() equals the registry weapon class (pistol, submachine gun, rifle, shotgun, sniper, marksman, plus the meter)" );
-	Check( guns == 21, "P15au.1 gun base: 21 registry guns (USP, Colt Python, Glock 17, Desert Eagle (P15ay.1), AWP, M3, FAMAS G2, AUG A1, AR-10, MP7, MP5, TMP (P15aw), P90, Dragunov, XM1014, AK-47, MAC-10, SG 552, M4A1, Scout, meter)" );
+	Check( guns == 22, "P15au.1 gun base: 22 registry guns (USP, Colt Python, Glock 17, Desert Eagle (P15ay.1), Galil (P15ay.2), AWP, M3, FAMAS G2, AUG A1, AR-10, MP7, MP5, TMP (P15aw), P90, Dragunov, XM1014, AK-47, MAC-10, SG 552, M4A1, Scout, meter)" );
 	Check( identity && constIdentity, "P15au.1 gun base: AsGun() of a gun is the gun itself, const and non-const" );
 	Check( nonGunNull, "P15au.1 gun base: the knife, the dev melee, every grenade and the C4 are not guns (AsGun() is nullptr, both overloads)" );
 	Check( burstOk && supportsOk && burstGuns == 3, "P15au.1 gun base: BurstRounds() is 3 for the FAMAS G2 and the SG 552, 2 for the MP5 (P15au.2) and 0 for every other gun; SupportsBurst() agrees" );
@@ -3128,6 +3187,7 @@ static void TestRateOfFireTable( void )
 	CMP5WeaponContext mp5n( L() );	// P15au.2
 	CTMPWeaponContext tmpw( L() );	// P15aw
 	CDeagleWeaponContext deag( L() );	// P15ay.1
+	CGalilWeaponContext gal( L() );	// P15ay.2
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
@@ -3146,7 +3206,7 @@ static void TestRateOfFireTable( void )
 	CMeterWeaponContext mtr( L() );	// P15ae
 	CPlayerMeleeKnife kn( L() );	// P15as
 	CDevMeleeWeaponContext dm( L() );	// P15as
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm };
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &gal, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P15x rate of fire table: one context per registry weapon (a new weapon must be added here)" );
 	bool match = true, unpicked = true;
 	int defined = 0;
@@ -3904,7 +3964,7 @@ static void TestMuzzleFlash( void )
 	// the option of each v_ model event 5001 and the sprite it gives (a model swap that changes the option shows here)
 	struct Row { int weaponId; int option; int sprite; };
 	const Row rows[] = { { WEAPON_HKUSP, 24, 1 }, { WEAPON_COLTPYTHON, 33, 0 }, { WEAPON_M3, 15, 2 }, { WEAPON_MP7, 11, 1 }, { WEAPON_P90, 22, 2 },
-		{ WEAPON_FAMASG2, 11, 1 }, { WEAPON_AUGA1, 51, 1 }, { WEAPON_AR10, 22, 2 }, { WEAPON_AWP, 51, 1 }, { WEAPON_DRAGUNOV, 22, 2 }, { WEAPON_TMP, 11, 1 }, { WEAPON_DEAGLE, 21, 1 } };	// P15aw: the TMP (option 11 of the human's model); P15ay.1: the Desert Eagle (option 21)
+		{ WEAPON_FAMASG2, 11, 1 }, { WEAPON_AUGA1, 51, 1 }, { WEAPON_AR10, 22, 2 }, { WEAPON_AWP, 51, 1 }, { WEAPON_DRAGUNOV, 22, 2 }, { WEAPON_TMP, 11, 1 }, { WEAPON_DEAGLE, 21, 1 }, { WEAPON_GALIL, 22, 2 } };	// P15aw: the TMP (option 11 of the human's model); P15ay.1: the Desert Eagle (option 21); P15ay.2: the Galil (option 22, sprite 2)
 	bool table = true;
 	for( const Row &r : rows ) table = table && SpriteIndex( r.option ) == r.sprite && tf_weapon_registry::FindById( r.weaponId ) != nullptr;
 	Check( table, "P13t the 10 weapons: option -> sprite as the v_ models fire them, every weapon is in the registry" );
@@ -4023,6 +4083,7 @@ static void TestSelectOnEmptyFlag( void )
 	CMP5WeaponContext mp5n( L() );	// P15au.2
 	CTMPWeaponContext tmpw( L() );	// P15aw
 	CDeagleWeaponContext deag( L() );	// P15ay.1
+	CGalilWeaponContext gal( L() );	// P15ay.2
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
@@ -4041,7 +4102,7 @@ static void TestSelectOnEmptyFlag( void )
 	CMeterWeaponContext mtr( L() );	// P15ae
 	CPlayerMeleeKnife kn( L() );	// P15as
 	CDevMeleeWeaponContext dm( L() );	// P15as
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm };
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &gal, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P14p empty: one context per registry weapon (a new weapon must be added here)" );
 	bool flagged = true;
 	for( CBaseWeaponContext *c : all )
@@ -4200,6 +4261,7 @@ static void WeaponsSelfTest_f( void )
 	TestMP5();	// P15au.2
 	TestTMP();	// P15aw
 	TestDeagle();	// P15ay.1
+	TestGalil();	// P15ay.2
 	TestChamberRule();
 	TestGunBase();	// P15au.1
 	TestRateOfFireTable();

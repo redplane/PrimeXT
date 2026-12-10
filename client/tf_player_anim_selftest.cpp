@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mp5.h"
 #include "weapons/tmp.h"
 #include "weapons/deagle.h"
+#include "weapons/galil.h"
 #include "weapons/p90.h"
 #include "tf_back_weapon_draw.h"
 #include "tf_back_fit.h"
@@ -321,7 +322,7 @@ void TestReloadRateLive( void )
 	const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( (const byte *)hdr + hdr->seqindex );
 	struct W { const char *name; const char *ext; float reload; };
 	const W ws[] = { { "USP", "onehanded", HKUSP_RELOAD_TIME }, { "Colt", "onehanded", COLTPYTHON_RELOAD_TIME }, { "AWP", "ak47", AWP_RELOAD_TIME }, { "FAMAS", "ak47", FAMASG2_RELOAD_TIME },
-		{ "AUG", "carbine", AUGA1_RELOAD_TIME }, { "AR-10", "ak47", AR10_RELOAD_TIME }, { "Dragunov", "ak47", DRAGUNOV_RELOAD_TIME }, { "AK-47", "ak47", AK47_RELOAD_TIME }, { "MAC-10", "onehanded", MAC10_RELOAD_TIME }, { "TMP", "onehanded", TMP_RELOAD_TIME }, { "Desert Eagle", "onehanded", DEAGLE_RELOAD_TIME }, { "M4A1", "ak47", M4A1_RELOAD_TIME }, { "Scout", "ak47", SCOUT_RELOAD_TIME }, { "MP7", "mp5", MP7_RELOAD_TIME }, { "P90", "carbine", P90_RELOAD_TIME },
+		{ "AUG", "carbine", AUGA1_RELOAD_TIME }, { "AR-10", "ak47", AR10_RELOAD_TIME }, { "Dragunov", "ak47", DRAGUNOV_RELOAD_TIME }, { "AK-47", "ak47", AK47_RELOAD_TIME }, { "MAC-10", "onehanded", MAC10_RELOAD_TIME }, { "TMP", "onehanded", TMP_RELOAD_TIME }, { "Desert Eagle", "onehanded", DEAGLE_RELOAD_TIME }, { "Galil", "ak47", GALIL_RELOAD_TIME }, { "M4A1", "ak47", M4A1_RELOAD_TIME }, { "Scout", "ak47", SCOUT_RELOAD_TIME }, { "MP7", "mp5", MP7_RELOAD_TIME }, { "P90", "carbine", P90_RELOAD_TIME },
 		{ "M3 (one shell)", "shotgun", M3_START_RELOAD_ANIM_TIME + M3_INSERT_ANIM_TIME + M3_END_RELOAD_ANIM_TIME } };
 	bool exist = true, timed = true;
 	for( const W &w : ws )
@@ -968,6 +969,7 @@ void TestHoldExtRegistry( void )
 	CMP5WeaponContext mp5n( L() );	// P15au.2
 	CTMPWeaponContext tmpw( L() );	// P15aw
 	CDeagleWeaponContext deag( L() );	// P15ay.1
+	CGalilWeaponContext gal( L() );	// P15ay.2
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CAK47WeaponContext ak( L() );
@@ -986,7 +988,7 @@ void TestHoldExtRegistry( void )
 	CDevMeleeWeaponContext dm( L() );	// P15as
 	struct Row { CBaseWeaponContext *w; const char *constant; };
 	const Row rows[] = { { &usp, HKUSP_HOLD_EXT }, { &colt, COLTPYTHON_HOLD_EXT }, { &glock, GLOCK17_HOLD_EXT }, { &awp, AWP_HOLD_EXT }, { &m3, M3_HOLD_EXT }, { &xm, XM1014_HOLD_EXT }, { &famas, FAMASG2_HOLD_EXT },
-		{ &aug, AUGA1_HOLD_EXT }, { &ar, AR10_HOLD_EXT }, { &mp7, MP7_HOLD_EXT }, { &mp5n, MP5_HOLD_EXT }, { &tmpw, TMP_HOLD_EXT }, { &deag, DEAGLE_HOLD_EXT }, { &p90, P90_HOLD_EXT }, { &dr, DRAGUNOV_HOLD_EXT }, { &ak, AK47_HOLD_EXT }, { &mac, MAC10_HOLD_EXT }, { &c4, C4_HOLD_EXT }, { &sg, SG552_HOLD_EXT }, { &m4, M4A1_HOLD_EXT }, { &sc, SCOUT_HOLD_EXT }, { &m61, M61_HOLD_EXT }, { &fb, FLASHBANG_HOLD_EXT }, { &dg1, M61_HOLD_EXT }, { &dg2, M61_HOLD_EXT }, { &dg3, M61_HOLD_EXT }, { &mtr, METER_HOLD_EXT }, { &kn, KNIFE_HOLD_EXT }, { &dm, KNIFE_HOLD_EXT } };
+		{ &aug, AUGA1_HOLD_EXT }, { &ar, AR10_HOLD_EXT }, { &mp7, MP7_HOLD_EXT }, { &mp5n, MP5_HOLD_EXT }, { &tmpw, TMP_HOLD_EXT }, { &deag, DEAGLE_HOLD_EXT }, { &gal, GALIL_HOLD_EXT }, { &p90, P90_HOLD_EXT }, { &dr, DRAGUNOV_HOLD_EXT }, { &ak, AK47_HOLD_EXT }, { &mac, MAC10_HOLD_EXT }, { &c4, C4_HOLD_EXT }, { &sg, SG552_HOLD_EXT }, { &m4, M4A1_HOLD_EXT }, { &sc, SCOUT_HOLD_EXT }, { &m61, M61_HOLD_EXT }, { &fb, FLASHBANG_HOLD_EXT }, { &dg1, M61_HOLD_EXT }, { &dg2, M61_HOLD_EXT }, { &dg3, M61_HOLD_EXT }, { &mtr, METER_HOLD_EXT }, { &kn, KNIFE_HOLD_EXT }, { &dm, KNIFE_HOLD_EXT } };
 	Check( (int)( sizeof( rows ) / sizeof( rows[0] )) == tf_weapon_registry::Count(), "P14w TestHoldExtRegistry: one context per registry weapon (a new weapon must be added here)" );
 	bool nonEmpty = true, same = true, npc = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )

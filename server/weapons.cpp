@@ -397,6 +397,8 @@ void W_Precache(void)
 	// Tactical Force (P15ay.1): the Desert Eagle and its .50 AE ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_deagle" );
 	UTIL_PrecacheOther( "ammo_50ae" );
+	// Tactical Force (P15ay.2): the Galil (CS Galil, class weapon_galil); it shares the 5.56 NATO ammo
+	UTIL_PrecacheOtherWeapon( "weapon_galil" );
 	// Tactical Force (P14v): the AK-47 and its 7.62x39mm ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_ak47" );
 	UTIL_PrecacheOther( "ammo_762x39" );
