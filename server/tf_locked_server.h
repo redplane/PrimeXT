@@ -10,6 +10,9 @@ namespace tf_locked_server
 // A change is logged once: TFLOCKED cvar=<name> tried="<value>" kept=<locked> when=<when>. Returns the number of cvars it had to put back.
 int Enforce( const char *when );
 
+// logs TFSERVER hostname="..." password=<set|empty> maxplayers=N public=N mode=<default|tdm|ffa> target=N (called at the start of every map)
+void LogServer( void );
+
 // A match ended (bomb defuse by its rounds, team deathmatch and free for all by their limits): after the end pause the stock intermission runs and the
 // server changes to a random map of the same kind (CHalfLifeMultiplay::ChangeLevel). `who` names the mode for the log.
 void RequestMatchEnd( const char *who );

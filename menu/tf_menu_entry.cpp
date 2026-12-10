@@ -16,16 +16,21 @@ the Free Software Foundation, either version 3 of the License, or
 #include "Utils.h"
 #include "keydefs.h"
 #include "Framework.h"
+#include "tf_create_server_menu.h"
+#include "ModHooks.h"
+#include <chrono>
+#include <vector>
 #include <string.h>
 #include <stdio.h>
+
+void UI_TFCreateServer_Menu( void );	// menu/tf_create_server_menu.cpp
 
 namespace
 {
 void CreateServer_f( void )
 {
 	Con_Printf( "TFMENU menu_tfcreateserver\n" );
-	EngFuncs::CvarSetValue( "public", 1.0f );	// visible on the Internet list as well as the LAN (human decision D4, P15ax)
-	UI_CreateGame_Menu();
+	UI_TFCreateServer_Menu();	// P15ax.4: the form (it sets public 1 when OK starts the server)
 }
 
 void JoinServer_f( void )
@@ -84,8 +89,55 @@ void MenuDump_f( void )
 	}
 	Con_Printf( "TFMENUITEMS menu=%s focus=%s items=%s\n", w->szName ? w->szName : "", focus && focus->szName ? focus->szName : "", items );
 }
+
+// tf_dev_createserver <action> [value]: open, room, mode, map, target, players, password, ok, loadouts, cancel, state
+void CreateServerDev_f( void )
+{
+	const char *action = EngFuncs::CmdArgc() > 1 ? EngFuncs::CmdArgv( 1 ) : "";
+	const char *value = EngFuncs::CmdArgc() > 2 ? EngFuncs::CmdArgv( 2 ) : "";
+	const std::string r = tf_create_server_menu::Dev( action, value );
+	Con_Printf( "TFCREATE %s %s\n", action, r.c_str());
 }
 
+// tf_dev_later <seconds> "<command>": the command runs that many seconds (wall clock) from now, also while a game is running and across a server restart
+// (the menu DLL stays loaded): an evidence run schedules what it wants to see after the OK of the form, because a wait in a config blocks the
+// command buffer and so the server start
+struct Later { double due; std::string cmd; };
+std::vector<Later> g_later;
+double NowSeconds( void ) { return std::chrono::duration<double>( std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+void LaterPump( void )
+{
+	if( g_later.empty())
+		return;
+	const double now = NowSeconds();
+	for( size_t i = 0; i < g_later.size(); )
+	{
+		if( g_later[i].due <= now )
+		{
+			const std::string c = g_later[i].cmd + "\n";
+			g_later.erase( g_later.begin() + i );
+			EngFuncs::ClientCmd( false, c.c_str());
+		}
+		else
+			i++;
+	}
+}
+
+void Later_f( void )
+{
+	if( EngFuncs::CmdArgc() < 3 )
+	{
+		Con_Printf( "usage: tf_dev_later <seconds> <command>\n" );
+		return;
+	}
+	g_later.push_back( { NowSeconds() + atof( EngFuncs::CmdArgv( 1 )), EngFuncs::CmdArgv( 2 ) } );
+	ModHooks::SetFrameCallback( LaterPump );
+}
+}
+
+ADD_COMMAND( tf_dev_createserver, CreateServerDev_f );
+ADD_COMMAND( tf_dev_later, Later_f );
 ADD_COMMAND( tf_dev_menukey, MenuKey_f );
 ADD_COMMAND( tf_dev_menudump, MenuDump_f );
 #endif
