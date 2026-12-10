@@ -142,6 +142,8 @@ if(BUILD_MENU)
 		"${CMAKE_SOURCE_DIR}/menu/tf_menu_entry.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_create_server_menu.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_handshake_client.cpp"
+		"${CMAKE_SOURCE_DIR}/menu/tf_join_server_menu.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_server_list.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_handshake.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_create_server.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_game_mode.cpp"

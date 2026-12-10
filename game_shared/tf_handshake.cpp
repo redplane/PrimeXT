@@ -51,11 +51,20 @@ Gameplay GameplayFor( tf_game_mode::Mode m )
 	}
 }
 
-namespace
+int TriesAllowed( bool knownAlive )
 {
-// the value of `key` in "\k\v\k\v...": copied into out (size bytes); false when the key is missing
+	return knownAlive ? kTriesKnownAlive : kTries;
+}
+
+double RetryDelay( int triesDone, bool knownAlive )
+{
+	return ( knownAlive && triesDone >= 2 ) ? kBackoffKnownAlive : 0.0;
+}
+
 bool InfoValue( const char *info, const char *key, char *out, int size )
 {
+	if( !info || !key || !out || size <= 0 )
+		return false;
 	const size_t klen = strlen( key );
 	const char *p = info;
 	while( *p == '\\' )
@@ -82,6 +91,8 @@ bool InfoValue( const char *info, const char *key, char *out, int size )
 	return false;
 }
 
+namespace
+{
 bool HexId( const char *s )
 {
 	if( strlen( s ) != 16 )
