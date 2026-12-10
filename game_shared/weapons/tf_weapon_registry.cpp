@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
+#include "weapons/deagle.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
 #include "weapons/sg552.h"
@@ -56,6 +57,7 @@ const WeaponEntry kEntries[] = {
 	{ DRAGUNOV_CODE, "weapon_dragunov", WEAPON_DRAGUNOV, "DRAGUNOV", DRAGUNOV_TRIGGER_MODES, WeaponClass::SniperRifle, DRAGUNOV_P_MODEL, DRAGUNOV_WEIGHT_KG, DRAGUNOV_LAST_SHOT_ANIM, DRAGUNOV_HOLD_EXT, DRAGUNOV_NAMED_ANIMS },	// P15ar: the named set
 	{ XM1014_CODE, "weapon_xm1014", WEAPON_XM1014, "XM1014", XM1014_TRIGGER_MODES, WeaponClass::Shotgun, XM1014_P_MODEL, XM1014_WEIGHT_KG, XM1014_LAST_SHOT_ANIM, XM1014_HOLD_EXT, XM1014_NAMED_ANIMS, false, XM1014_SHOTGUN_ANIMS },	// P15ak: the shotgun set
 	{ GLOCK17_CODE, "weapon_glock17", WEAPON_GLOCK17, "GLOCK 17", GLOCK17_TRIGGER_MODES, WeaponClass::Pistol, GLOCK17_P_MODEL, GLOCK17_WEIGHT_KG, GLOCK17_LAST_SHOT_ANIM, GLOCK17_HOLD_EXT, GLOCK17_NAMED_ANIMS },
+	{ DEAGLE_CODE, "weapon_deagle", WEAPON_DEAGLE, "DESERT EAGLE", DEAGLE_TRIGGER_MODES, WeaponClass::Pistol, DEAGLE_P_MODEL, DEAGLE_WEIGHT_KG, DEAGLE_LAST_SHOT_ANIM, DEAGLE_HOLD_EXT, DEAGLE_NAMED_ANIMS },	// P15ay.1: the CS Desert Eagle, Semi only, one-handed hold
 	{ AK47_CODE, "weapon_ak47", WEAPON_AK47, "AK-47", AK47_TRIGGER_MODES, WeaponClass::Rifle, AK47_P_MODEL, AK47_WEIGHT_KG, AK47_LAST_SHOT_ANIM, AK47_HOLD_EXT, AK47_NAMED_ANIMS },	// P15u: the named set
 	{ MAC10_CODE, "weapon_mac10", WEAPON_MAC10, "MAC-10", MAC10_TRIGGER_MODES, WeaponClass::SubmachineGun, MAC10_P_MODEL, MAC10_WEIGHT_KG, MAC10_LAST_SHOT_ANIM, MAC10_HOLD_EXT, MAC10_NAMED_ANIMS },	// P15an: the named set, code mac-10
 	{ C4_CODE, "weapon_c4", WEAPON_C4, "C4", C4_TRIGGER_MODES, WeaponClass::Equipment, C4_P_MODEL, C4_WEIGHT_KG, -1, C4_HOLD_EXT },	// P15d: no last-shot sequence

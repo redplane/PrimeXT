@@ -455,7 +455,7 @@ void ClientCommand( edict_t *pEntity )
 #ifdef TF_DEV_TESTS
 	else if ( FStrEq( pcmd, "tf_dev_armoury" ))
 	{
-		// P12e (dev builds only): tf_dev_armoury <item> [count] [distance] spawns an armoury (default 64 units) in front of the player, so items 25 and 29,
+		// P12e (dev builds only): tf_dev_armoury <item> [count] [distance] spawns an armoury (default 64 units) in front of the player, so items 25, 29 and 101,
 		// counts other than 1 and unmapped numbers can be tried on a map that has none. Needs sv_cheats 1.
 		if ( !TF_CheatsAllowed() )
 		{

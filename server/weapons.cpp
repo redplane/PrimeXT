@@ -394,6 +394,9 @@ void W_Precache(void)
 	// Tactical Force (P14m): the Glock 17 and its 9mm ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_glock17" );
 	UTIL_PrecacheOther( "ammo_9mm" );
+	// Tactical Force (P15ay.1): the Desert Eagle and its .50 AE ammo box
+	UTIL_PrecacheOtherWeapon( "weapon_deagle" );
+	UTIL_PrecacheOther( "ammo_50ae" );
 	// Tactical Force (P14v): the AK-47 and its 7.62x39mm ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_ak47" );
 	UTIL_PrecacheOther( "ammo_762x39" );

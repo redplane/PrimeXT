@@ -37,6 +37,7 @@ GNU General Public License for more details.
 #include "sg552_fire_event.h"
 #include "mp5_fire_event.h"
 #include "tmp_fire_event.h"
+#include "deagle_fire_event.h"
 #include "m4a1_fire_event.h"
 #include "scout_fire_event.h"
 #include "firemode_event.h"
@@ -54,6 +55,7 @@ CGameEventManager::CGameEventManager()
 	RegisterM3Events();
 	RegisterXM1014Events();
 	RegisterGlock17Events();
+	RegisterDeagleEvents();
 	RegisterAK47Events();
 	RegisterMac10Events();
 	RegisterSG552Events();
@@ -172,6 +174,14 @@ void CGameEventManager::RegisterGlock17Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("glock17"), [](event_args_s *args) {
 		CGlock17FireEvent event(args);
+		event.Execute();
+	});
+}
+
+void CGameEventManager::RegisterDeagleEvents()
+{
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("deagle"), [](event_args_s *args) {
+		CDeagleFireEvent event(args);
 		event.Execute();
 	});
 }

@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/scout.h"
 #include "weapons/mp5.h"
 #include "weapons/tmp.h"
+#include "weapons/deagle.h"
 #include "item_info.h"
 #include <math.h>
 
@@ -67,6 +68,8 @@ const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_9MM_MP5, MP5_DAMAGE, MP5_RANGE_MODIFIER, MP5_DISTANCE, "MP5 9mm" },
 	// TMP 9 mm (P15aw): [RGD] weapons.h TMP_DAMAGE 20, TMP_RANGE_MODIFER 0.85, wpn_tmp.cpp FireBullets3 distance 8192 (penetration is not modelled)
 	{ BULLET_PLAYER_9MM_TMP, TMP_DAMAGE, TMP_RANGE_MODIFIER, TMP_DISTANCE, "TMP 9mm" },
+	// Desert Eagle .50 AE (P15ay.1): [RGD] weapons.h DEAGLE_DAMAGE 54, DEAGLE_RANGE_MODIFER 0.81, wpn_deagle.cpp FireBullets3 distance 4096 (penetration 2 is not modelled)
+	{ BULLET_PLAYER_50AE_DEAGLE, DEAGLE_DAMAGE, DEAGLE_RANGE_MODIFIER, DEAGLE_DISTANCE, "Desert Eagle .50 AE" },
 };
 }
 

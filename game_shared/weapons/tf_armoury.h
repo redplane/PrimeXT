@@ -13,7 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_armoury
 {
 
-// Item numbers are the ReGameDLL ArmouryItemPack numbering: 10 AWP, 11 M3, 25 USP, 29 Desert Eagle (-> Colt Python), 20 FAMAS (-> FAMAS G2, P12o-B), 7 AUG (-> AUG A1, P12r), 21 SG550 (-> AR-10, P12s), 0 MP5 Navy (-> MP5, P15au.2; an entity with no item key is item 0), 1 TMP (-> TMP, P15aw), 100 = the first Tactical Force item (HK MP7, P13b; P15au.2), 2 P90 (-> FN P90, P13c), 9 G3SG1 (-> Dragunov, P13d).
+// Item numbers are the ReGameDLL ArmouryItemPack numbering: 10 AWP, 11 M3, 25 USP, 29 Desert Eagle (-> Desert Eagle, P15ay.1; the Colt Python until then), 20 FAMAS (-> FAMAS G2, P12o-B), 7 AUG (-> AUG A1, P12r), 21 SG550 (-> AR-10, P12s), 0 MP5 Navy (-> MP5, P15au.2; an entity with no item key is item 0), 1 TMP (-> TMP, P15aw), 100 = the first Tactical Force item (HK MP7, P13b; P15au.2), 101 = the Colt Python (P15ay.1), 2 P90 (-> FN P90, P13c), 9 G3SG1 (-> Dragunov, P13d).
 // P15au.2: item numbers below kTfItemBase are CS / ReGameDLL numbers (they end at 29); from kTfItemBase on they are Tactical Force items with no CS counterpart.
 constexpr int kTfItemBase = 100;
 

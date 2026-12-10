@@ -84,6 +84,7 @@ typedef	enum
 	BULLET_PLAYER_762NATO_SCOUT, // Scout (P15ap): CS Scout damage 75, range modifier 0.98
 	BULLET_PLAYER_9MM_MP5, // MP5 (P15au.2): CS MP5 Navy damage 26, range modifier 0.84 (the Glock 17 row is 28 / 0.75)
 	BULLET_PLAYER_9MM_TMP, // TMP (P15aw): CS TMP damage 20, range modifier 0.85
+	BULLET_PLAYER_50AE_DEAGLE, // Desert Eagle (P15ay.1): CS Desert Eagle damage 54, range modifier 0.81
 } Bullet;
 
 typedef struct
