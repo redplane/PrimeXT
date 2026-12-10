@@ -1,7 +1,7 @@
 /*
 mp5.h - Tactical Force P15au.2: the MP5 weapon context (CS 1.6 MP5 Navy handling; Full-Auto and a 2-round Burst)
 Primary slot (key 1, position 16), 30 round magazine of 9 mm (the Glock 17 tf_ammo type) plus a chambered round (a tactical reload gives 30 + 1), no secondary fire.
-Full-Auto and 2-round Burst (T), no Semi, born in Full-Auto. Not suppressed (unlike the MP7): bright flash, tracer. It is the weapon of the armoury's CS item 0 (MP5 Navy).
+Semi, Full-Auto and 2-round Burst (T), born in Full-Auto. Not suppressed (unlike the MP7): bright flash, tracer. It is the weapon of the armoury's CS item 0 (MP5 Navy).
 It runs on the named 11-animation set (P15p) with the human's right-handed models (build_mp5). The class is weapon_mp5navy (weapon_mp5 is Half-Life's tombstoned MP5).
 Values: [RGD] = ReGameDLL_CS wpn_mp5navy.cpp / weapons.h / weapontype.h (the same numbers the MP7 carries); [human] marks Tactical Force decisions (2026-12-10:
 "MP5 the same as Counter-Strike, 2-round Burst and Full-Auto only; the burst rounds is a property of the gun, default 3, the MP5 sets 2").
@@ -44,7 +44,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define MP5_TRACER		true
 #define MP5_BURST_ROUNDS	2	// [human] 2026-12-10: a 2-round burst (CBasePlayerGun::BurstRounds; the default is 3)
 #define MP5_BURST_DEF		tf_trigger::MakeBurst( MP5_CYCLE_TIME, MP5_CYCLE_TIME, 0.55f, MP5_BURST_ROUNDS )	// 2nd round 0.075 s after the 1st; laterGap unused with 2 rounds; the next pull 0.55 s after the 1st round
-#define MP5_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kFullAuto | tf_trigger::kBurst, tf_trigger::kFullAuto, MP5_BURST_DEF }	// no Semi, born in Full-Auto
+#define MP5_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto | tf_trigger::kBurst, tf_trigger::kFullAuto, MP5_BURST_DEF }	// [human] 2026-12-10: Semi, Full-Auto and a 2-round Burst, born in Full-Auto; T cycles Semi -> Full-Auto -> Burst -> Semi (the FAMAS order)
 static_assert( tf_trigger::IsValidDef( MP5_TRIGGER_MODES ), "P15au.2: the MP5 mode table is valid" );
 static_assert( tf_trigger::BurstRoundsOf( MP5_TRIGGER_MODES ) == 2, "P15au.2: the MP5 fires 2 rounds per burst" );
 // sustained-fire accuracy: the defaults (CLAUDE.md: drop 1 % per round, min 70 %, stable 1.5 s); no override was named, so no SustainedFor row

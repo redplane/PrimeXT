@@ -2152,11 +2152,11 @@ static void TestMP5( void )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( MP5_CODE ), "weapons/mp5-navy/mp5-navy.wav" ) && !strcmp( TF_WEAPON_SOUND( MP5_CODE, "dryfire" ), "weapons/mp5-navy/dryfire_mp5-navy.wav" )
 		&& !strcmp( TF_WEAPON_SPRITE( MP5_CODE, "select-active" ), "weapons/mp5-navy/select-active_mp5-navy" ), "MP5 asset names follow the convention with the code mp5-navy (v_ and p_ only, no w_)" );
 	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "mp5-navy" );
-	Check( e && !strcmp( e->classname, "weapon_mp5navy" ) && e->weaponId == 39 && !strcmp( e->hudName, "MP5" ) && e->triggerModes.supported == ( tf_trigger::kFullAuto | tf_trigger::kBurst )
+	Check( e && !strcmp( e->classname, "weapon_mp5navy" ) && e->weaponId == 39 && !strcmp( e->hudName, "MP5" ) && e->triggerModes.supported == ( tf_trigger::kSemi | tf_trigger::kFullAuto | tf_trigger::kBurst )
 		&& e->triggerModes.burst.rounds == 2 && e->triggerModes.defaultMode == tf_trigger::kFullAuto && e->weaponClass == tf_weapon_registry::WeaponClass::SubmachineGun && e->namedAnims && e->lastShotAnim == -1
 		&& !strcmp( e->playerModel, MP5_P_MODEL ) && Near( e->weightKg, 3.4f ) && !strcmp( e->holdExt, "mp5" ) && tf_weapon_registry::Resolve( "weapon_mp5navy" ) == e && tf_weapon_registry::FindById( 39 ) == e
 		&& e != tf_weapon_registry::FindByCode( "mp-7" ),
-		"registry: mp5 -> weapon_mp5navy, id 39, MP5, Full-Auto and 2-round Burst (born Full-Auto), SubmachineGun, named set, p_ model, 3.4 kg, never the MP7's row" );
+		"registry: mp5-navy -> weapon_mp5navy, id 39, MP5, Semi, Full-Auto and 2-round Burst (born Full-Auto), SubmachineGun, named set, p_ model, 3.4 kg, never the MP7's row" );
 	Check( WEAPON_MP5NAVY <= tf_back_weapon::kMaxId && WEAPON_MP5NAVY <= tf_ground_weapon::kMaxId && tf_weapon_pose::BackIdOf( tf_weapon_pose::PackPlayerClass( WEAPON_MP5NAVY, 3 )) == WEAPON_MP5NAVY,
 		"MP5: id 39 fits the back weapon id (6 bits), the floor tag and the playerclass carrier" );
 	const tf_ammo::AmmoType *a = tf_ammo::ByName( MP5_AMMO );

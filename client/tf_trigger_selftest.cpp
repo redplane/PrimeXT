@@ -219,7 +219,7 @@ void TestModeTable( void )
 		else if( e.weaponId == WEAPON_AUGA1 )
 			augRows++;	// P12r (approved, D 8.1 row 1): the AUG row is checked on its own in TestAugA1Modes
 		else if( e.weaponId == WEAPON_MP5NAVY )
-			mp5Rows += ( e.triggerModes.supported == ( kFullAuto | kBurst ) && e.triggerModes.defaultMode == kFullAuto && e.triggerModes.burst.rounds == 2 ) ? 1 : 100;	// P15au.2: Full-Auto and a 2-round Burst, no Semi; checked on its own in TestMP5Burst
+			mp5Rows += ( e.triggerModes.supported == ( kSemi | kFullAuto | kBurst ) && e.triggerModes.defaultMode == kFullAuto && e.triggerModes.burst.rounds == 2 ) ? 1 : 100;	// P15au.2: Semi, Full-Auto and a 2-round Burst (human, 2026-12-10); checked on its own in TestMP5Burst
 		else if( e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_M4A1 )
 			mp7Rows++;	// P15j (approved, Q-J1): the AK-47 and the MAC-10 support Semi and Full-Auto too (TestAK47Context / TestMac10Context)	// P13b (NOT in D 8.1, flagged in the PR): the MP7 supports Semi and Full-Auto, so it is checked on its own in TestMP7Context
 		else
@@ -1532,10 +1532,10 @@ void TestMP5Burst( void )
 	{
 		State st = State();
 		CMP5WeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
-		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == ( kFullAuto | kBurst ) && probe.DefaultTriggerMode() == kFullAuto,
-			"MP5: born in Full-Auto, modes Full-Auto and Burst, no Semi" );
+		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == ( kSemi | kFullAuto | kBurst ) && probe.DefaultTriggerMode() == kFullAuto,
+			"MP5: born in Full-Auto, modes Semi, Full-Auto and Burst" );
 		Check( probe.BurstRounds() == 2 && probe.SupportsBurst() && probe.TriggerModeDef().burst.rounds == 2 && MP5_BURST_ROUNDS == 2, "MP5: rounds per burst is 2 (CBasePlayerGun::BurstRounds; the default of the property is 3)" );
-		Check( NextSupported( probe.TriggerModeDef(), kFullAuto ) == kBurst && NextSupported( probe.TriggerModeDef(), kBurst ) == kFullAuto, "MP5: T toggles Full-Auto -> Burst -> Full-Auto (the missing Semi is skipped)" );
+		Check( NextSupported( probe.TriggerModeDef(), kSemi ) == kFullAuto && NextSupported( probe.TriggerModeDef(), kFullAuto ) == kBurst && NextSupported( probe.TriggerModeDef(), kBurst ) == kSemi, "MP5: T cycles Semi -> Full-Auto -> Burst -> Semi (the FAMAS order)" );
 		const tf_accuracy::Sustained su = tf_accuracy::SustainedFor( WEAPON_MP5NAVY );
 		Check( Near( su.drop, 1.0f ) && Near( su.minAccuracy, 70.0f ) && Near( su.stableTime, 1.5f ) && Near( su.burstDrop, 1.0f ) && Near( probe.m_flAccuracyDrop, 1.0f ) && Near( probe.m_flMinAccuracy, 70.0f ) && Near( probe.m_flAccuracyStableTime, 1.5f ),
 			"MP5 sustained-fire accuracy: the defaults (1 % per round, 70 %, 1.5 s); a burst of 2 drops 2 points" );
@@ -1546,8 +1546,8 @@ void TestMP5Burst( void )
 	}
 	{
 		MP5Sim s( 0.01f, 31, 90 );
-		Check( !s.SetMode( kSemi ) && s.w->GetTriggerMode() == kFullAuto && !s.SetMode( 0 ) && !s.SetMode( 3 ) && s.SetMode( kBurst ) && s.w->GetTriggerMode() == kBurst && s.SetMode( kFullAuto ),
-			"MP5: SetTriggerMode refuses Semi, 0 and 3; accepts Burst and Full-Auto" );
+		Check( s.SetMode( kSemi ) && s.w->GetTriggerMode() == kSemi && !s.SetMode( 0 ) && !s.SetMode( 3 ) && s.w->GetTriggerMode() == kSemi && s.SetMode( kBurst ) && s.w->GetTriggerMode() == kBurst && s.SetMode( kFullAuto ),
+			"MP5: SetTriggerMode accepts Semi, Burst and Full-Auto; refuses 0 and 3" );
 	}
 	{
 		MP5Sim s( 0.01f, 31, 90 );
@@ -1556,6 +1556,14 @@ void TestMP5Burst( void )
 		for( size_t i = 1; i < s.shotFrames.size(); i++ )
 			if(( s.shotFrames[i] - s.shotFrames[i - 1] ) * 0.01f < MP5_CYCLE_TIME - 0.0101f ) gaps = false;
 		Check( gaps, "MP5 Full-Auto: Fire held 1 s -> 12 to 14 rounds, each at least 0.075 s (+-1 frame) after the last" );
+	}
+	{
+		MP5Sim s( 0.01f, 31, 90 );
+		s.SetMode( kSemi );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.size() == 1, "MP5 Semi: Fire held 1 s -> exactly 1 round" );
+		for( int i = 0; i < 10; i++ ) { s.Run( 1, 0 ); s.Run( 12, IN_ATTACK ); }
+		Check( s.shotFrames.size() == 11 && s.w->m_iBurstLeft == 0, "MP5 Semi: ten more releases and clicks 0.12 s apart -> one round per click (11 in all), never a burst" );
 	}
 	{
 		MP5Sim s( 0.01f, 31, 90 );
