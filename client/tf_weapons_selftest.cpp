@@ -2322,10 +2322,10 @@ static void TestGalil( void )
 		"Galil asset names follow the convention with the code galil (v_ and p_ only, no w_)" );
 	Check( strlen( TF_WEAPON_MODEL( GALIL_CODE, "v" )) < 64 && strlen( GALIL_P_MODEL ) < 64 && strlen( TF_WEAPON_FIRE_SOUND( GALIL_CODE )) < 64 && strlen( TF_WEAPON_SOUND( GALIL_CODE, "dryfire" )) < 64, "Galil asset paths are shorter than 64 characters" );
 	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "galil" );
-	Check( e && !strcmp( e->classname, "weapon_galil" ) && e->weaponId == 42 && !strcmp( e->hudName, "GALIL" ) && e->triggerModes.supported == tf_trigger::kFullAuto
+	Check( e && !strcmp( e->classname, "weapon_galil" ) && e->weaponId == 42 && !strcmp( e->hudName, "GALIL" ) && e->triggerModes.supported == ( tf_trigger::kSemi | tf_trigger::kFullAuto )
 		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && tf_trigger::BurstRoundsOf( e->triggerModes ) == 0 && e->weaponClass == tf_weapon_registry::WeaponClass::Rifle && e->namedAnims && e->lastShotAnim == -1
 		&& !strcmp( e->playerModel, GALIL_P_MODEL ) && Near( e->weightKg, 4.4f ) && !strcmp( e->holdExt, "ak47" ) && tf_weapon_registry::Resolve( "weapon_galil" ) == e && tf_weapon_registry::Resolve( "galil" ) == e && tf_weapon_registry::FindById( 42 ) == e,
-		"registry: galil -> weapon_galil, id 42, GALIL, Full-Auto only (no burst), Rifle, named set, p_ model, 4.4 kg, hold ak47" );
+		"registry: galil -> weapon_galil, id 42, GALIL, Semi and Full-Auto born in Full-Auto (no burst; P15ay.4), Rifle, named set, p_ model, 4.4 kg, hold ak47" );
 	Check( WEAPON_GALIL <= tf_back_weapon::kMaxId && WEAPON_GALIL <= tf_ground_weapon::kMaxId && tf_weapon_pose::BackIdOf( tf_weapon_pose::PackPlayerClass( WEAPON_GALIL, 3 )) == WEAPON_GALIL,
 		"Galil: id 42 fits the back weapon id (6 bits), the floor tag and the playerclass carrier" );
 	const tf_ammo::AmmoType *a = tf_ammo::ByName( GALIL_AMMO );

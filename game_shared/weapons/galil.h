@@ -1,7 +1,7 @@
 /*
-galil.h - Tactical Force P15ay.2: the Galil weapon context (CS 1.6 Galil handling; Full-Auto only)
+galil.h - Tactical Force P15ay.2: the Galil weapon context (CS 1.6 Galil handling; Semi and Full-Auto)
 Primary slot (key 1, position 18), 35 round magazine of 5.56 NATO (the FAMAS G2 / AUG A1 / AR-10 / SG 552 / M4A1 tf_ammo type, one shared reserve), a chambered round (a reload with a round left gives 35 + 1, from empty 35),
-no secondary fire, Full-Auto only like the CS Galil (T is refused). Not suppressed: normal report, bright flash, tracer.
+no secondary fire, Semi and Full-Auto (T, P15ay.4), born in Full-Auto like the CS Galil (an armoury Galil gives Full-Auto). Not suppressed: normal report, bright flash, tracer.
 It is the weapon of the armoury's CS item 22 (Galil). Third person: the CS Galil rifle hold ("ak47", every TF rifle's).
 It runs on the named 11-animation set (P15p) with the human's right-handed models (build_galil).
 Values: [RGD] = ReGameDLL_CS 1f16a7f25c14225931f8df1abc51f68d18ded839 wpn_galil.cpp / weapons.h / weapontype.h (all verified against that commit on 2026-12-11); [human] marks Tactical Force decisions.
@@ -42,8 +42,8 @@ the Free Software Foundation, either version 3 of the License, or
 #define GALIL_CHAMBER		true	// CLAUDE.md chamber rule: 35 + 1 after a reload with a round left, 35 from empty (P11f)
 #define GALIL_EJECTS_SHELLS	true
 #define GALIL_TRACER		true	// not suppressed
-#define GALIL_TRIGGER_MODES	tf_trigger::kFullAutoOnly	// [human] "the same as Counter-Strike": the CS Galil is automatic and has no mode switch (T refused)
-static_assert( tf_trigger::IsValidDef( GALIL_TRIGGER_MODES ), "P15ay.2: the Galil mode table is valid" );
+#define GALIL_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// [human 2026-12-11, P15ay.4] Semi and Full-Auto, born in Full-Auto (the CS Galil is automatic); supersedes the P15ay.2 Full-Auto-only row
+static_assert( tf_trigger::IsValidDef( GALIL_TRIGGER_MODES ), "P15ay.4: the Galil mode table is valid" );
 // sustained-fire accuracy: the defaults (CLAUDE.md: drop 1 % per round, min 70 %, stable 1.5 s); no override was named, so no SustainedFor row. No rate-of-fire range (0 / 0: the 0.0875 s cycle).
 // used only when the model cannot be read (the named set reads every length from the v_ model); frame counts and fps of the human's v_galil.qc
 #define GALIL_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 26, 35.0f )	// shoot, shoot_empty: 0.7143 s
@@ -84,7 +84,7 @@ public:
 	bool Deploy() override;
 	const char *PlayerWeaponModel() const override { return GALIL_P_MODEL; }
 	void PrimaryAttack() override;
-	void SecondaryAttack() override {}	// none; the mode is switched with T
+	void SecondaryAttack() override {}	// none; the mode is switched with T (Semi / Full-Auto)
 	void Reload() override;
 	void WeaponIdle() override;
 	float FallbackAnimLength( tf_weapon_anim::Role r ) const override;	// used when the model cannot be read
