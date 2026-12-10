@@ -31,6 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_trigger_mode.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
+#include "weapons/c4.h"
 #include "weapons/glock17.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
@@ -528,6 +529,41 @@ void TestScoutNamedSet( void )
 }
 
 // P15ar: the Dragunov on the human's v_ model: the lengths the named set reads (SKIP when the model is not installed)
+// P15av: the Colt Python on the human's v_ model: the lengths the named set reads (SKIP when the model is not installed)
+void TestColtPythonNamedSet( void )
+{
+	State st = State();
+	CColtPythonWeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+	Check( probe.UsesNamedAnims() && Near( probe.FallbackAnimLength( Role::Draw ), 17.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::DrawEmpty ), 17.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::DrawInitial ), 48.0f / 30.0f )
+		&& Near( probe.FallbackAnimLength( Role::Shoot ), 26.0f / 35.0f ) && Near( probe.FallbackAnimLength( Role::ShootEmpty ), 26.0f / 35.0f ) && Near( probe.FallbackAnimLength( Role::Reload ), 97.0f / 34.0f )
+		&& Near( probe.FallbackAnimLength( Role::ReloadEmpty ), 97.0f / 34.0f ) && Near( probe.FallbackAnimLength( Role::Holster ), 13.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::HolsterEmpty ), 13.0f / 30.0f )
+		&& probe.FallbackAnimLength( Role::Idle ) == 0.0f && probe.FallbackAnimLength( Role::IdleEmpty ) == 0.0f,
+		"P15av Colt: named set, the fallback lengths per role (draw 0.567, draw_initial 1.6, shoot 0.743, reload 2.853, holster 0.433, idle 0)" );
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( TF_WEAPON_MODEL( COLTPYTHON_CODE, "v" ), &idx );
+	const studiohdr_t *hdr = TF_ClientStudioHeader( idx );
+	if( !hdr )
+	{
+		gEngfuncs.Con_Printf( "SKIP TestColtPythonNamedSet (model part): the Colt Python v_ model is not installed (run scripts\\import-dev-assets.bat)\n" );
+		return;
+	}
+	const struct { Role role; float len; const char *what; } rows[] = {
+		{ Role::Draw, 0.5667f, "draw" }, { Role::DrawInitial, 1.6f, "draw_initial" }, { Role::DrawEmpty, 0.5667f, "draw_empty" }, { Role::Shoot, 0.7429f, "shoot" }, { Role::ShootEmpty, 0.7429f, "shoot_empty" },
+		{ Role::Reload, 2.8529f, "reload" }, { Role::ReloadEmpty, 2.8529f, "reload_empty" }, { Role::Holster, 0.4333f, "holster" }, { Role::HolsterEmpty, 0.4333f, "holster_empty" },
+	};
+	bool ok = true;
+	for( const auto &r : rows )
+	{
+		const int seq = tf_shoot_anim::FindSequenceByLabel( hdr, RoleLabel( r.role ));
+		const float got = seq >= 0 ? tf_shoot_anim::SequenceLength( hdr, seq ) : -1.0f;
+		const bool good = fabsf( got - r.len ) <= 0.001f;
+		if( !good )
+			gEngfuncs.Con_Printf( "  Colt %s length %.4f, expected %.4f\n", r.what, got, r.len );
+		ok = ok && good;
+	}
+	Check( ok, "P15av Colt installed model: draw 0.567, draw_initial 1.6, draw_empty 0.567, shoot 0.743, shoot_empty 0.743, reload 2.853, reload_empty 2.853, holster 0.433, holster_empty 0.433 s (within 1 ms)" );
+}
+
 void TestDragunovNamedSet( void )
 {
 	State st = State();
@@ -567,16 +603,17 @@ void TestNonMigratedUnchanged( void )
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_AWP || e.weaponId == WEAPON_AR10 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_MP5NAVY || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_SCOUT || e.weaponId == WEAPON_DRAGUNOV || e.weaponId == WEAPON_TF_METER ));	// P15ar: the Dragunov	// P15ap: the Scout	// P15ao: the M4A1	// P15an: the MAC-10	// P15am: the FAMAS G2	// P15aj: the P90	// P15ah: the MP7	// P15ae: weapon_meter runs on the AR-10 named set
+		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_AWP || e.weaponId == WEAPON_AR10 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_MP5NAVY || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_SCOUT || e.weaponId == WEAPON_DRAGUNOV || e.weaponId == WEAPON_COLTPYTHON || e.weaponId == WEAPON_TF_METER ));	// P15av: the Colt Python	// P15ar: the Dragunov	// P15ap: the Scout	// P15ao: the M4A1	// P15an: the MAC-10	// P15am: the FAMAS G2	// P15aj: the P90	// P15ah: the MP7	// P15ae: weapon_meter runs on the AR-10 named set
 	}
-	Check( onlyMigrated, "P15p / P15q / P15u / P15w / P15aa / P15ab / P15ah / P15aj / P15am / P15an / P15ao / P15ap / P15ar registry: the HK USP, the Glock 17, the SG 552, the AK-47, the AUG A1, the AWP, the AR-10, the MP7, the MP5 (P15au.2), the P90, the FAMAS G2, the MAC-10, the M4A1, the Scout and the Dragunov run on the named set; the other weapons keep their index lists" );
+	Check( onlyMigrated, "P15p / P15q / P15u / P15w / P15aa / P15ab / P15ah / P15aj / P15am / P15an / P15ao / P15ap / P15ar registry: the HK USP, the Glock 17, the SG 552, the AK-47, the AUG A1, the AWP, the AR-10, the MP7, the MP5 (P15au.2), the P90, the FAMAS G2, the MAC-10, the M4A1, the Scout, the Dragunov and the Colt Python (P15av) run on the named set; the other weapons keep their index lists" );
 
 	State st = State();
-	CColtPythonWeaponContext colt( std::make_unique<CClientWeaponLayerImpl>( st ));
+	CC4WeaponContext c4( std::make_unique<CClientWeaponLayerImpl>( st ));	// P15av: the one shipped weapon with no animation set (the Colt moved to the named set)
 	CMac10WeaponContext mac( std::make_unique<CClientWeaponLayerImpl>( st ));
 	CAK47WeaponContext ak( std::make_unique<CClientWeaponLayerImpl>( st ));
-	Check( !colt.UsesNamedAnims() && colt.HolsterLength() == 0.0f
-		&& !colt.StartHolster(), "P15p non-migrated weapon (Colt): no named set, no holster wait, StartHolster refuses (instant switch as today)" );
+	Check( !c4.UsesNamedAnims() && c4.HolsterLength() == 0.0f
+		&& !c4.StartHolster(), "P15p non-migrated weapon (C4, P15av): no named set, no holster wait, StartHolster refuses (instant switch as today)" );
+	Check( CColtPythonWeaponContext( std::make_unique<CClientWeaponLayerImpl>( st )).UsesNamedAnims(), "P15av: the Colt Python context runs on the named set" );
 	Check( ak.UsesNamedAnims(), "P15u: the AK-47 context runs on the named set" );
 	Check( mac.UsesNamedAnims(), "P15an: the MAC-10 context runs on the named set" );
 	// P15aa: the AWP (the human's build_awp model) runs on the named set; the fallback lengths match that model (used only when it cannot be read)
@@ -1318,6 +1355,7 @@ void WeaponAnimSelfTest_f( void )
 	TestM4A1NamedSet();	// P15ao
 	TestScoutNamedSet();	// P15ap
 	TestDragunovNamedSet();	// P15ar
+	TestColtPythonNamedSet();	// P15av
 	TestPredictedHolsterReal();
 	TestPoseSequence();
 	TestPoseRenderRules();

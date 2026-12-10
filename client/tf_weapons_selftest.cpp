@@ -651,8 +651,12 @@ static void TestColtPython( void )
 		&& !strcmp( coltpython::FireSoundForRoll( 99 ), "weapons/colt-python/colt-python.wav" ) && coltpython::kFireSoundCount == 2, "FireSoundForRoll -1, 2, 99 -> main; two fire sounds" );
 
 	static_assert( !COLTPYTHON_CHAMBER && !COLTPYTHON_EJECTS_SHELLS && COLTPYTHON_MAX_CLIP == 6, "the Colt has no chamber, no shells and 6 rounds" );
-	Check( COLTPYTHON_CHAMBER == false && COLTPYTHON_EJECTS_SHELLS == false && COLTPYTHON_MAX_CLIP == 6 && COLTPYTHON_DRAW == 5 && COLTPYTHON_RELOAD == 4
-		&& WEAPON_COLTPYTHON == 26, "Colt constants: no chamber, no shells, 6 rounds, DRAW 5, RELOAD 4, id 26" );
+	Check( COLTPYTHON_CHAMBER == false && COLTPYTHON_EJECTS_SHELLS == false && COLTPYTHON_MAX_CLIP == 6
+		&& WEAPON_COLTPYTHON == 26, "Colt constants: no chamber, no shells, 6 rounds, id 26" );
+	{	// P15av: the named set replaces the Deagle index enum
+		const tf_weapon_registry::WeaponEntry *colt = tf_weapon_registry::FindByCode( COLTPYTHON_CODE );
+		Check( COLTPYTHON_NAMED_ANIMS && COLTPYTHON_LAST_SHOT_ANIM == -1 && colt && colt->namedAnims && colt->lastShotAnim == -1, "P15av Colt: COLTPYTHON_NAMED_ANIMS, no last-shot index (-1), the registry row says namedAnims" );
+	}
 	Check( tf_reload::RoundsToLoad( 6, false, 0, 36 ) == 6 && tf_reload::RoundsToLoad( 6, false, 3, 36 ) == 3 && tf_reload::RoundsToLoad( 6, false, 6, 36 ) == 0
 		&& tf_reload::ReloadTarget( 6, false, 3 ) == 6, "Colt reload math: clip 0 / 3 / 6 with reserve 36 -> load 6 / 3 / 0, never 7" );
 	Check( tf_map_filter::Find( "weapon_coltpython" ) == NULL && tf_map_filter::Find( "ammo_357mag" ) == NULL && tf_map_filter::Find( "ammo_357" ) != NULL,
