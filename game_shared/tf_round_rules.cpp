@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_round_rules.h"
+#include <stdlib.h>
 #include <math.h>
 
 namespace tf_round_rules
@@ -174,6 +175,49 @@ const char *WinnerName( Winner w )
 	case Winner::Draw: return "draw";
 	case Winner::Player: return "player";
 	default: return "none";
+	}
+}
+// P15ax.3: best of N
+int RoundTarget( const char *value, bool &valid )
+{
+	valid = false;
+	if( value && value[0] )
+	{
+		char *end = nullptr;
+		const double v = strtod( value, &end );
+		if( end != value && *end == '\0' && ( v == 5.0 || v == 7.0 || v == 9.0 || v == 11.0 || v == 13.0 ))
+		{
+			valid = true;
+			return (int)v;
+		}
+	}
+	return kDefaultRoundTarget;
+}
+
+int WinsNeeded( int target )
+{
+	return target / 2 + 1;
+}
+
+MatchEnd CheckMatch( int rebelWins, int sfWins, int roundsPlayed, int target )
+{
+	const int need = WinsNeeded( target );
+	if( rebelWins >= need )
+		return { true, Winner::Rebel, MatchWhy::Majority };
+	if( sfWins >= need )
+		return { true, Winner::SpecialForce, MatchWhy::Majority };
+	if( MatchOver( roundsPlayed, target ))
+		return { true, rebelWins > sfWins ? Winner::Rebel : ( sfWins > rebelWins ? Winner::SpecialForce : Winner::Draw ), MatchWhy::Rounds };
+	return { false, Winner::None, MatchWhy::None };
+}
+
+const char *MatchWhyName( MatchWhy w )
+{
+	switch( w )
+	{
+	case MatchWhy::Majority: return "majority";
+	case MatchWhy::Rounds: return "rounds";
+	default: return "";
 	}
 }
 }

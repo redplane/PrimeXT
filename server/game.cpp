@@ -24,6 +24,7 @@
 #include "tf_occlusion.h"
 #include "tf_build.h"
 #include "tf_version.h"
+#include "tf_locked_server.h"
 #include "nav/tf_nav_world.h"
 #include "npc/tf_npc_spawner.h"
 #include "bot/tf_bot_manager.h"
@@ -83,7 +84,7 @@ cvar_t	timelimit	= {"mp_timelimit","0", FCVAR_SERVER };
 cvar_t	falldamage	= {"mp_falldamage","0", FCVAR_SERVER };
 cvar_t	weaponstay	= {"mp_weaponstay","0", FCVAR_SERVER };
 cvar_t	forcerespawn= {"mp_forcerespawn","1", FCVAR_SERVER };
-cvar_t	aimcrosshair= {"mp_autocrosshair","1", FCVAR_SERVER };
+cvar_t	aimcrosshair= {"mp_autocrosshair","0", FCVAR_SERVER };	// P15ax.3: locked to 0
 cvar_t	decalfrequency = {"decalfrequency","1", FCVAR_SERVER };
 cvar_t	allowmonsters={"mp_allowmonsters","0", FCVAR_SERVER };
 
@@ -2732,6 +2733,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_meter", Cmd_TestMeter_f );	// P15ae
 	TF_Loadout_RegisterTest();	// P15aq.1: tf_test_loadout
 	TF_Melee_RegisterTest();	// P15as: tf_test_melee
+	TF_Locked_RegisterTest();	// P15ax.3: tf_test_locked
 	CVAR_REGISTER( &tf_dev_grenade_fuse );	// P15ac
 	tf_eye_server::RegisterDev();	// P15z: tf_dev_eye_* cvars
 	g_engfuncs.pfnAddServerCommand( "tf_test_eye", Cmd_TestEye_f );	// P15z
@@ -3216,6 +3218,7 @@ void GameDLLInit( void )
 	// initialize material system
 	COM_InitMatdef();
 	SV_InitMaterials();
+	tf_locked_server::Enforce( "init" );	// P15ax.3: every cvar is registered now: the locked rules from the first moment (mp_footsteps, sv_aim and the others)
 }
 
 void GameDLLShutdown( void )

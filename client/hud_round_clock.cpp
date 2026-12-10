@@ -161,5 +161,7 @@ int CHudRoundClock::Draw( float flTime )
 		r = 150; g = 185; b = 235;
 	}
 	HUD_DrawClockPanel( text, r, g, b );
+	if( gHUD.m_tfKillLimit >= 5 && gHUD.m_tfKillLimit <= 13 )
+		HUD_DrawBestOf( gHUD.m_tfKillLimit );	// P15ax.3: the bomb-defuse round target rides in the limit byte
 	return 1;
 }

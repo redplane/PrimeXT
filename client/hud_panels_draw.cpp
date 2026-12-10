@@ -474,6 +474,23 @@ static void DrawCodeText( int x, int y, int scale, const char *text, int r, int 
 	gEngfuncs.pTriAPI->End();
 }
 
+// P15ax.3: the bomb-defuse match is a best of N rounds: the target under the round clock (above it when the clock sits at the screen edge)
+void HUD_DrawBestOf( int n )
+{
+	if( n < 1 || n > 99 ) return;
+	char text[16];
+	snprintf( text, sizeof( text ), "BEST OF %d", n );
+	const Metrics m = HUD_PanelMetrics();
+	const ClockLayout L = LayoutClock( m );
+	const int scale = L.digitH / 12 > 1 ? L.digitH / 12 : 1;
+	const int w = (int)strlen( text ) * 6 * scale - scale;
+	const int h = 7 * scale;
+	int y = L.box.y + L.box.h + 2 * scale;
+	if( y + h > m.screenH ) y = L.box.y - h - 2 * scale;
+	DrawCodeText( L.box.x + ( L.box.w - w ) / 2, y, scale, text, gHUD.m_color.r, gHUD.m_color.g, gHUD.m_color.b );
+	SetMode( kRenderNormal );
+}
+
 // P15y: the middle frame of the top-centre score display: the kill (frag) limit to win, the digits of the ammo row centred in the frame, no icon, no text
 static void DrawLimitFrame( const ClockLayout &CL, int limit, int r, int g, int b )
 {

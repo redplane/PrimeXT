@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_ffa_rules.h"
 #include "tf_tdm_rules.h"
 #include "tf_teams.h"
+#include "tf_locked_server.h"
 #include "bot/tf_bot_perception.h"
 #include <math.h>
 #include <string.h>
@@ -217,10 +218,15 @@ protected:
 			break;
 		}
 		case Phase::Ended:
-			if( now < m_phaseEnd )
+			if( now < m_phaseEnd || m_handedOver )
 				break;
 			if( AnySpawned())
-				StartMatch();
+			{
+				// P15ax.3: the match ended: the stock intermission, then a random map of the same kind (no restart on the same map)
+				m_handedOver = true;
+				ALERT( at_console, "TFFFA match handover t=%.1f\n", now );
+				tf_locked_server::RequestMatchEnd( "free-for-all" );
+			}
 			else
 				GoIdle();
 			break;
@@ -231,6 +237,7 @@ private:
 	tf_respawn_protect::Tracker m_track;
 	float (&m_protectUntil)[33];	// the tracker's arrays (0 = not protected); the self-test reads and ages them
 	float (&m_protectStart)[33];
+	bool m_handedOver = false;	// P15ax.3: the end of the match was handed to the map change
 	unsigned m_reach[33] = {};	// the kill sequence number of each player's last scored kill, 0 = none
 	unsigned m_seq = 0;
 	unsigned char m_model[33] = {};	// 0 not picked, 1 terror, 2 sas
@@ -360,6 +367,7 @@ private:
 	// a new match: settings latched, the map cleaned, frags and deaths zero, every player respawns (protected: the phase is Live first)
 	void StartMatch( void )
 	{
+		m_handedOver = false;
 		m_timeLimitMin = Latch( mp_ffa_timelimit_cvar, rules::ClampTimeLimit( mp_ffa_timelimit_cvar.value ), rules::kDefaultTimeLimitMin, IsNumber( mp_ffa_timelimit_cvar.string ));
 		m_fragLimit = (int)Latch( mp_ffa_fraglimit_cvar, (float)rules::ClampFragLimit( mp_ffa_fraglimit_cvar.value ), (float)rules::kDefaultFragLimit, IsNumber( mp_ffa_fraglimit_cvar.string ));
 		m_round++;
@@ -665,14 +673,20 @@ public:
 		}
 		rules::PlayerScore sc[32];
 		const int limit = m_fragLimit;
+		tf_locked_server::ClearCapturedMatchEnds();
+		tf_locked_server::CaptureMatchEnd( true );	// P15ax.3: the match end hands over to the map change; the self-test records the request and stays on its map
 		DevSetScore( 1, limit );
 		RoundThink();
 		check( m_phase == Phase::Ended && m_winner == Winner::Player && m_winnerSlot == 1 && m_topSlot == 1 && m_topScore == limit, "a player at the frag limit ends the match at once and wins" );
 		check( m_lastSuccess == 1 && m_lastFailed == humans - 1, "the winner sees mission_success, every other human mission_failed" );
 		m_phaseEnd = gpGlobals->time - 0.1f;
 		RoundThink();
-		check( m_phase == Phase::Live && m_round == roundBefore + 1 && host->pev->frags == 0 && host->m_iDeaths == 0 && botA->pev->frags == 0 && botB->pev->frags == 0 && m_topSlot == 0, "the restart zeroes frags and deaths and starts the next match" );
-		check( IsSpawnProtected( host ) && host->IsAlive(), "after the restart every player is respawned and protected" );
+		check( m_phase == Phase::Ended && tf_locked_server::CapturedMatchEnds() == 1, "after the end pause the match hands over to the map change (one request, no restart on the same map)" );
+		RoundThink();
+		check( tf_locked_server::CapturedMatchEnds() == 1, "the hand-over is asked for once" );
+		StartMatch();	// P15ax.3: the self-test starts the next match itself to continue its later cases
+		check( m_phase == Phase::Live && m_round == roundBefore + 1 && host->pev->frags == 0 && host->m_iDeaths == 0 && botA->pev->frags == 0 && botB->pev->frags == 0 && m_topSlot == 0, "the next match (started by the self-test) zeroes frags and deaths" );
+		check( IsSpawnProtected( host ) && host->IsAlive(), "in the next match every player is respawned and protected" );
 		// time out: a tie goes to the player who reached the score first
 		DevSetScore( botA->entindex(), 5 );
 		DevSetScore( botB->entindex(), 5 );
@@ -682,6 +696,8 @@ public:
 		check( m_lastSuccess == 0 && m_lastFailed == humans, "a bot won: every human sees mission_failed" );
 		m_phaseEnd = gpGlobals->time - 0.1f;
 		RoundThink();
+		check( m_phase == Phase::Ended && tf_locked_server::CapturedMatchEnds() == 2, "the tie-break win hands over to the map change too" );
+		StartMatch();	// the self-test continues in a new match
 		// time out, nobody scored: a draw
 		m_liveEnd = gpGlobals->time;
 		RoundThink();
@@ -689,7 +705,10 @@ public:
 		check( m_lastSuccess == 0 && m_lastFailed == 0, "a draw sends no mission image" );
 		m_phaseEnd = gpGlobals->time - 0.1f;
 		RoundThink();
-		check( m_phase == Phase::Live, "the draw restarts a new match" );
+		check( m_phase == Phase::Ended && tf_locked_server::CapturedMatchEnds() == 3, "the draw hands over to the map change" );
+		StartMatch();	// the self-test continues in a new match
+		tf_locked_server::CaptureMatchEnd( false );
+		check( m_phase == Phase::Live, "the self-test's own next match is live" );
 
 		// a disconnect clears the slot (the leader leaves)
 		DevSetScore( botB->entindex(), 7 );
