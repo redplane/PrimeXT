@@ -23,10 +23,14 @@ struct BombState { bool planted, exploded, defused; };
 struct Decision { Winner winner; Why why; };
 
 // The CS order ([RGD] CheckWinConditions): 1 (one-team rule off) a team with no player: no decision; 2 exploded: Rebel; 3 defused: Special Force;
-// 4 all Special Force dead, a Rebel alive: Rebel (also with the bomb planted); 5 all Rebels dead, a Special Force alive, no bomb planted: Special Force;
-// 6 everybody dead, no bomb planted: draw; 7 the round clock expired, no bomb planted: Special Force (target saved).
-// Rows 4 to 6 need a player in both teams. With nobody on a team there is no round and no decision. A planted bomb stops the clock and leaves rows 5 and 6 to the bomb.
+// 4 all Special Force dead, a Rebel alive or no Rebel at all: Rebel (also with the bomb planted); 5 all Rebels dead, a Special Force alive or no Special Force at all, no bomb planted: Special Force;
+// 6 both teams have players, everybody dead, no bomb planted: draw; 7 the round clock expired, no bomb planted: Special Force (target saved).
+// P15az.1: a wiped-out team loses also when the other team has nobody (rows 4 and 5); the draw needs both teams. With nobody on a team there is no round and no decision.
+// A planted bomb stops the clock and leaves rows 5 and 6 to the bomb.
 Decision Decide( const Counts &c, const BombState &b, bool clockExpired, bool roundsWithOneTeam );
+// P15az.1: the elimination rows (4, 5, 6) of every team round, one function: Decide calls it, and the fy_ / aim_ / cs_ team rounds (P15az.7) call it with bombPlanted false.
+// Winner::None when no row applies.
+Decision Eliminated( const Counts &c, bool bombPlanted );
 
 constexpr float kDefaultRoundTimeMin = 2.5f, kDefaultFreeze = 0.0f, kDefaultRestartDelay = 5.0f;
 constexpr int kDefaultMaxRounds = 9;
