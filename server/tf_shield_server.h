@@ -38,6 +38,8 @@ void Log( CBasePlayer *holder, tf_shield::Carry carry, tf_shield::Kind kind, CBa
 // the last stopped hit (the tf_test_shield command reads it)
 struct LastHit { int count; tf_shield::Kind kind; tf_shield::Carry carry; int before, reduction, after; float dist; };
 extern LastHit g_lastHit;
+extern float g_lastInModel[4][3], g_lastAnchor[4][3], g_lastLocalMid[3];	// the shield in model space, the back anchor (with the correction), the hitbox middle in the bone frame
+extern bool g_lastAnchorOk;
 extern float g_lastShieldBone[4][3];	// the world matrix of the last posed shield bone (matrix3x4 layout)
 extern bool g_forceNoBox;		// test: the boxes are ignored (the unprotected control shot)
 void StartFrame( void );		// tf_dev_shield_draw 1: the box edges of every shield, every 0.1 s

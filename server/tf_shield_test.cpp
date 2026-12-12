@@ -13,6 +13,7 @@ Usage: tf_test_shield <client#> <stage> [args]. Stages (the holder is a client; 
   knife <attacker#> <front|side|left|behind> <box|body> <stopped|full>     the real knife slash (tf_player_melee::Slash) of another client (a bot, tf_bot_add) from 22 u beyond the box (or at the body)
   blast <front|side|behind> <box|body> <stopped|full>     RadiusDamage( 120, radius 300 ) from 100 u out, like an M61 (box / body as above)
   clear                        remove the weapon boxes the stages made
+  backfit <x> <y> <z>          (shield held, yaw 0) print the back row that stands the shield vertically straight with its centre at x y z from the holder
   tele <x> <y> <z> [yaw] [pitch]   put the holder there, facing yaw (pitch + = down)
   fov <degrees>                the holder's field of view (0 = default), for the close ground screenshots
   ground <dist>                strip the holder and lay the ballistic shield on the floor dist u in front of him (the ground screenshots)
@@ -47,6 +48,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_weapon_switch.h"
 #include <string.h>
+#include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -400,6 +402,68 @@ void StageWhere( CBasePlayer *pl )
 	Line( "where", true, why );
 }
 
+// backfit <centre x> <centre y> <centre z> [yaw]: the back row that stands the shield VERTICALLY STRAIGHT on the back. Run with the shield held (setup hold) and the holder facing yaw 0: the held pose gives
+// which bone axis is the panel's long edge (up) and which is its normal; the back target is the same panel turned half a turn about the vertical, long edge exactly up, centre at the given point (relative to the holder).
+void StageBackFit( CBasePlayer *pl, float cx, float cy, float cz )
+{
+	tf_shield::Box b;
+	int red;
+	tf_shield::Carry c;
+	if( !tf_shield_server::BoxFor( pl, b, red, c ) || c != tf_shield::Carry::InHand || !tf_shield_server::g_lastAnchorOk )
+	{
+		Line( "backfit", false, "needs the shield in hand (setup hold) and an anchor" );
+		return;
+	}
+	const float ( *H )[3] = tf_shield_server::g_lastShieldBone;
+	// the held bone axes in world: find which one is the long edge (the most vertical)
+	int up = 0;
+	for( int i = 1; i < 3; i++ )
+		if( fabsf( H[i][2] ) > fabsf( H[up][2] ))
+			up = i;
+	// target axes: the long axis exactly vertical (keeping its sign), the other two rotated half a turn about the vertical, levelled
+	float R[3][3];
+	for( int i = 0; i < 3; i++ )
+	{
+		R[i][0] = -H[i][0]; R[i][1] = -H[i][1]; R[i][2] = H[i][2];
+		if( i == up )
+		{
+			R[i][0] = 0.0f; R[i][1] = 0.0f; R[i][2] = H[i][2] > 0 ? 1.0f : -1.0f;
+		}
+		else
+			R[i][2] = 0.0f;
+	}
+	for( int i = 0; i < 3; i++ )	// normalise
+	{
+		const float l = sqrtf( R[i][0] * R[i][0] + R[i][1] * R[i][1] + R[i][2] * R[i][2] );
+		for( int k = 0; k < 3; k++ ) R[i][k] /= l;
+	}
+	// the two horizontal axes must stay orthogonal: orthogonalise the second against the first
+	const int a1 = ( up + 1 ) % 3, a2 = ( up + 2 ) % 3;
+	const float d = R[a1][0] * R[a2][0] + R[a1][1] * R[a2][1];
+	R[a2][0] -= d * R[a1][0]; R[a2][1] -= d * R[a1][1];
+	const float l2 = sqrtf( R[a2][0] * R[a2][0] + R[a2][1] * R[a2][1] );
+	R[a2][0] /= l2; R[a2][1] /= l2;
+	// bone origin so that the hitbox middle lands on the wanted centre
+	const float *mid = tf_shield_server::g_lastLocalMid;
+	const float C[3] = { pl->pev->origin.x + cx, pl->pev->origin.y + cy, pl->pev->origin.z + cz };
+	float W[4][3];
+	for( int i = 0; i < 3; i++ ) for( int k = 0; k < 3; k++ ) W[i][k] = R[i][k];
+	for( int k = 0; k < 3; k++ )
+		W[3][k] = C[k] - ( mid[0] * R[0][k] + mid[1] * R[1][k] + mid[2] * R[2][k] );
+	// row = inverse( anchor ) x W x inverse( the shield in model space )
+	float invA[4][3], invM[4][3], t1[4][3], row[4][3];
+	tf_shield::InvertRigid( tf_shield_server::g_lastAnchor, invA );
+	tf_shield::InvertRigid( tf_shield_server::g_lastInModel, invM );
+	tf_shield::Concat( invA, W, t1 );
+	tf_shield::Concat( t1, invM, row );
+	// angles of the row (engine order): pitch = asin( -forward.z ), yaw = atan2( forward.y, forward.x ), roll = atan2( left.z, up.z )
+	const float r2d = 180.0f / 3.14159265f;
+	const float pitch = asinf( fmaxf( -1.0f, fminf( 1.0f, -row[0][2] ))) * r2d, yaw = atan2f( row[0][1], row[0][0] ) * r2d, roll = atan2f( row[1][2], row[2][2] ) * r2d;
+	char why[300];
+	snprintf( why, sizeof( why ), "the vertical back row: origin [%.1f, %.1f, %.1f], angles [%.1f, %.1f, %.1f] (long axis = bone axis %d, centre (%.1f %.1f %.1f) from the holder)", row[3][0], row[3][1], row[3][2], pitch, yaw, roll, up, cx, cy, cz );
+	Line( "backfit", true, why );
+}
+
 void StageClear()
 {
 	CBaseEntity *e = nullptr;
@@ -439,6 +503,7 @@ void Cmd_TestShield_f( void )
 		StageKnife( pl, ( !FNullEnt( ae ) && ( ae->v.flags & FL_CLIENT )) ? (CBasePlayer *)CBaseEntity::Instance( ae ) : nullptr, a4, a5, a6 );
 	}
 	else if( !strcmp( stage, "clear" )) StageClear();
+	else if( !strcmp( stage, "backfit" )) StageBackFit( pl, (float)atof( a3 ), (float)atof( a4 ), (float)atof( a5 ));
 	else if( !strcmp( stage, "where" )) StageWhere( pl );
 	else if( !strcmp( stage, "fov" ))	// fov <degrees>: the holder's field of view (0 = default), for the close ground screenshots
 	{
