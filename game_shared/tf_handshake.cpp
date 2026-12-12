@@ -23,6 +23,7 @@ const char *GameplayName( Gameplay g )
 	case Gameplay::BombDefuse: return "Bomb defuse";
 	case Gameplay::TeamDeathmatch: return "Team Deathmatch";
 	case Gameplay::FreeForAll: return "Free for all";
+	case Gameplay::TeamRounds: return "Team rounds";
 	}
 	return "";
 }
@@ -31,7 +32,7 @@ bool GameplayFromName( const char *name, Gameplay &out )
 {
 	if( !name )
 		return false;
-	for( Gameplay g : { Gameplay::Deathmatch, Gameplay::BombDefuse, Gameplay::TeamDeathmatch, Gameplay::FreeForAll } )
+	for( Gameplay g : { Gameplay::Deathmatch, Gameplay::BombDefuse, Gameplay::TeamDeathmatch, Gameplay::FreeForAll, Gameplay::TeamRounds } )
 		if( !strcmp( name, GameplayName( g )))
 		{
 			out = g;
@@ -47,6 +48,7 @@ Gameplay GameplayFor( tf_game_mode::Mode m )
 	case tf_game_mode::Mode::BombDefuse: return Gameplay::BombDefuse;
 	case tf_game_mode::Mode::TeamDeathmatch: return Gameplay::TeamDeathmatch;
 	case tf_game_mode::Mode::FreeForAll: return Gameplay::FreeForAll;
+	case tf_game_mode::Mode::Elimination: return Gameplay::TeamRounds;
 	default: return Gameplay::Deathmatch;
 	}
 }

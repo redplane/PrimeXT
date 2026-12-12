@@ -137,7 +137,7 @@ int CHudRoundClock::Draw( float flTime )
 		}
 		return 1;
 	}
-	if( gHUD.m_tfMode != 1 )
+	if( !tf_game_mode::PlaysTeamRounds( (tf_game_mode::Mode)gHUD.m_tfMode ))	// P15az.7: bomb defuse and the team rounds of fy_ / aim_ / cs_ (the bomb parts read m_tfBombState, which stays 0 there)
 		return 1;
 
 	// P15j (human 2026-12-03): a planted bomb shows its own remaining time in the frame, for both teams (display only: the bomb timer decides the round)

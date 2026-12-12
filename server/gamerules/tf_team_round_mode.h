@@ -1,0 +1,57 @@
+/*
+tf_team_round_mode.h - Tactical Force P15az.7: the round machinery shared by every team-round mode (bomb defuse and elimination)
+CTeamRoundModeBase holds what CBombDefuseMode (P15f) kept that is not about the bomb: the phases (Idle, Freeze, Live, Ended), the round and its clock, the best of N
+match, the late joiners, the restart (map clean-up, every player back on a team), the dead who wait for the next round (no respawn) and the P15h mission-result
+images. A mode derives from it and supplies the round decision (DecideRound) plus the optional hooks of the bomb. Moved here from tf_mode.cpp; behaviour and log
+lines of bomb defuse are unchanged.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "tf_team_mode.h"
+
+class CTeamRoundModeBase : public CTeamModeBase
+{
+public:
+	CTeamRoundModeBase();
+	~CTeamRoundModeBase() override;
+	static bool Frozen( void );	// the freeze time of a round is running (players cannot move or fire)
+
+	// A player who died waits for the next round; one who joins in the first 20 s of a round spawns at once (a later joiner is put to wait at once).
+	bool FPlayerCanRespawn( CBasePlayer *pl, bool defaultAnswer ) override;
+	bool SkipSpawnLoadout( CBasePlayer *pl ) override;	// P15aq.1 (NQ-5): bots only; a human survivor is stripped and re-equipped at every round start
+	void ClientDisconnected( CBasePlayer *pl ) override;
+
+protected:
+	virtual tf_round_rules::Decision DecideRound( const tf_round_rules::Counts &c, bool clockExpired ) = 0;	// bomb defuse: Decide( c, bomb, ... ); elimination: DecideElimination
+	virtual const char *MatchKind( void ) const = 0;							// "bomb-defuse" / "elimination": RequestMatchEnd
+	virtual void OnRoundReset( void ) {}									// StartRound, first: the mode's own round state goes
+	virtual int OnRoundCleanup( void ) { return 0; }							// StartRound: the mode's map clean-up (bomb: the planted bombs); returns how many entities went
+	virtual void OnRoundPlayer( CBasePlayer *p ) {}								// StartRound, per player on a team, before the respawn (bomb: strip the C4)
+	virtual void OnRoundSpawned( CBasePlayer **rebels, int nRebels ) {}					// after every respawn (bomb: the C4 carrier is drawn)
+	virtual void OnRoundBegun( void ) {}									// after the bots' round start (bomb: the bomb state goes to every client)
+	virtual void OnRoundEnded( const tf_round_rules::Decision &d ) {}					// EndRound (bomb: the bomb icon goes away)
+
+	void EndRoundDev( void ) override;
+	int KillLimitByte( void ) const override;	// the 8th byte of TFRound carries the best-of-N target (the HUD shows "Best of N")
+
+	bool m_inRound[33] = {};	// takes part in the round (alive, or died in it); a late joiner who waits is not
+
+private:
+	bool m_matchOver = false;
+	int m_target = 0;	// P15ax.3: latched at the first round
+	CBasePlayer *m_keepFor = nullptr;	// the survivor being respawned: no loadout top-up
+
+	void RoundThink( void ) override;
+	tf_round_rules::Counts CountRound( void );
+	void GoIdle( void );
+	void GoLive( void );
+	void HandleJoiners( void );
+	void EndRound( const tf_round_rules::Decision &d, const char *whyName );
+	void RespawnSurvivor( CBasePlayer *p );
+	void LatchTarget( void );
+	void StartRound( void );
+};

@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_mode.h"
 #include "tf_teams.h"
 #include "tf_team_mode.h"
+#include "tf_team_round_mode.h"
 #include "tf_tdm_mode.h"
 #include "tf_ffa_mode.h"
 #include "tf_match_mode.h"
@@ -65,8 +66,6 @@ cvar_t mp_freezetime_cvar = { "mp_freezetime", "0", FCVAR_SERVER };		// seconds,
 cvar_t tf_rounds_target_cvar = { "tf_rounds_target", "9", FCVAR_SERVER };	// P15ax.3: the bomb-defuse match is a best of N rounds: 5, 7, 9, 11 or 13 (anything else: 9); latched when the match starts. mp_maxrounds is retired
 cvar_t mp_round_restart_delay_cvar = { "mp_round_restart_delay", "5", FCVAR_SERVER };	// seconds, clamped 1..15
 
-static bool g_roundFrozen = false;
-
 cvar_t mp_friendlyfire_cvar = { "mp_friendlyfire", "0", FCVAR_SERVER };	// P15c Q-C3: 0 = teammates do not hurt each other (the CS default)
 
 static bool g_sasInstalled = false;
@@ -75,8 +74,9 @@ static bool g_sasMissingLogged = false;
 using tf_teams::Team;
 
 // P15c: bomb defuse has two teams, Rebel and Special Force (D1 to D8 of the design). P15s: the team machinery and the round tools moved to CTeamModeBase
-// (tf_team_mode.h), shared with the team deathmatch; this class keeps what is bomb specific: the C4, the bomb events, the rounds and the CS win table.
-class CBombDefuseMode : public CTeamModeBase
+// (tf_team_mode.h), shared with the team deathmatch. P15az.7: the rounds moved to CTeamRoundModeBase (tf_team_round_mode.h), shared with the elimination mode
+// (fy_ / aim_ / cs_ maps); this class keeps what is bomb specific: the C4, the bomb events and the CS win table with the bomb rows.
+class CBombDefuseMode : public CTeamRoundModeBase
 {
 public:
 	tf_game_mode::Mode Kind() const override { return tf_game_mode::Mode::BombDefuse; }
@@ -98,12 +98,6 @@ public:
 	CBombDefuseMode()
 	{
 		tf_bomb::ResetMap();	// the radius, the planted bomb and the visibility answers start fresh with every map
-		g_roundFrozen = false;
-	}
-
-	~CBombDefuseMode() override
-	{
-		g_roundFrozen = false;
 	}
 
 	// P15e (design 3.1 S5): the bomb sites of the map
@@ -175,9 +169,7 @@ public:
 		if( !pl )
 			return;
 		tf_bomb::PlantAbort( pl, "disconnected" );
-		if( pl->entindex() > 0 && pl->entindex() < 33 )
-			m_inRound[pl->entindex()] = false;
-		CTeamModeBase::ClientDisconnected( pl );
+		CTeamRoundModeBase::ClientDisconnected( pl );
 	}
 
 	// P15d (design D3): only a Rebel carries the C4; a Special Force touch on a dropped C4 does nothing (no message, CS)
@@ -198,15 +190,6 @@ public:
 		return can;
 	}
 
-	// ---- P15f: the rounds (design 3.1, 3.2) ----
-	// A player who died waits for the next round; one who joins in the first 20 s of a round spawns at once (a later joiner is put to wait at once).
-	bool FPlayerCanRespawn( CBasePlayer *pl, bool defaultAnswer ) override
-	{
-		return m_phase == Phase::Idle ? defaultAnswer : false;
-	}
-
-	bool SkipSpawnLoadout( CBasePlayer *pl ) override { return pl && pl == m_keepFor && FBitSet( pl->pev->flags, FL_FAKECLIENT ); }	// P15aq.1 (NQ-5): bots only; a human survivor is stripped and re-equipped at every round start
-
 protected:
 	bool TeamDamageExempt( void ) const override { return tf_bomb::BlastInProgress(); }	// the bomb blast (CS: it hurts everyone) is not team damage
 	void SendModeState( CBasePlayer *pl ) override
@@ -215,183 +198,23 @@ protected:
 			tf_bomb::SendState( pl, m_bombState );	// P15e: a late joiner learns the bomb state (no position)
 	}
 
-	void EndRoundDev( void ) override
+	tf_round_rules::Decision DecideRound( const tf_round_rules::Counts &c, bool clockExpired ) override
 	{
-		// P15ax.3 test aid: tf_dev_round_restart [rebel|sf|draw] ends the round with that winner (default draw)
-		Winner w = Winner::Draw;
-		if( CMD_ARGC() > 1 && FStrEq( CMD_ARGV( 1 ), "rebel" ))
-			w = Winner::Rebel;
-		else if( CMD_ARGC() > 1 && FStrEq( CMD_ARGV( 1 ), "sf" ))
-			w = Winner::SpecialForce;
-		tf_round_rules::Decision d = { w, tf_round_rules::Why::None };
-		EndRound( d, "dev" );
+		const tf_round_rules::BombState b = { m_bombState == tf_bomb::StatePlanted, m_bombExploded, m_bombDefused };
+		return tf_round_rules::Decide( c, b, clockExpired, true );
 	}
+	const char *MatchKind( void ) const override { return "bomb-defuse"; }
 
-private:
-	bool m_bombExploded = false;
-	bool m_bombDefused = false;
-	bool m_matchOver = false;
-	int m_target = 0;	// P15ax.3: latched at the first round
-	bool m_inRound[33] = {};	// takes part in the round (alive, or died in it); a late joiner who waits is not
-	CBasePlayer *m_keepFor = nullptr;	// the survivor being respawned: no loadout top-up
-	int m_bombState = 0;	// P15e: tf_bomb::BombState, for the late joiner
-
-	tf_round_rules::Counts CountRound( void )
+	void OnRoundReset( void ) override
 	{
-		tf_round_rules::Counts c = {};
-		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
-		{
-			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
-			if( !p || !p->IsPlayer() || !m_inRound[i] )
-				continue;
-			const bool alive = p->IsAlive() ? true : false;
-			if( p->m_tfTeam == Team::Rebel )
-			{
-				c.rebels++;
-				( alive ? c.rebelsAlive : c.rebelsDead )++;
-			}
-			else if( p->m_tfTeam == Team::SpecialForce )
-			{
-				c.sf++;
-				( alive ? c.sfAlive : c.sfDead )++;
-			}
-		}
-		return c;
-	}
-
-	void RoundThink( void )
-	{
-		const float now = gpGlobals->time;
-		const int onTeams = PlayersOnTeams();
-		switch( m_phase )
-		{
-		case Phase::Idle:
-			if( onTeams > 0 )
-				StartRound();
-			break;
-		case Phase::Freeze:
-			if( onTeams == 0 )
-				GoIdle();
-			else if( now >= m_phaseEnd )
-				GoLive();
-			break;
-		case Phase::Live:
-		{
-			if( onTeams == 0 )
-			{
-				GoIdle();
-				break;
-			}
-			HandleJoiners();
-			tf_round_rules::BombState b = { m_bombState == tf_bomb::StatePlanted, m_bombExploded, m_bombDefused };
-			const tf_round_rules::Decision d = tf_round_rules::Decide( CountRound(), b, now >= m_liveEnd, true );
-			if( d.winner != Winner::None )
-				EndRound( d, tf_round_rules::WhyName( d.why ));
-			break;
-		}
-		case Phase::Ended:
-			if( now < m_phaseEnd || m_matchOver )
-				break;
-			if( const tf_round_rules::MatchEnd me = tf_round_rules::CheckMatch( m_score[(int)Team::Rebel], m_score[(int)Team::SpecialForce], m_round, m_target ); me.over )
-			{
-				m_matchOver = true;
-				SendMission( nullptr, tf_mission_result::Result::None );	// P15h
-				ALERT( at_console, "TFROUND match end rounds=%d score=%d-%d target=%d winner=%s why=%s\n", m_round, m_score[(int)Team::Rebel], m_score[(int)Team::SpecialForce], m_target,
-					tf_round_rules::WinnerName( me.winner ), tf_round_rules::MatchWhyName( me.why ));
-				tf_locked_server::RequestMatchEnd( "bomb-defuse" );	// the intermission, then a random map of the same kind
-			}
-			else if( onTeams > 0 )
-				StartRound();
-			else
-				GoIdle();
-			break;
-		}
-	}
-
-	void GoIdle( void )
-	{
-		m_phase = Phase::Idle;
-		g_roundFrozen = false;
-		ALERT( at_console, "TFROUND idle (no player on a team)\n" );
-		SendMission( nullptr, tf_mission_result::Result::None );	// P15h: the image goes
-		SendRound( nullptr );
-	}
-
-	// freeze 0 goes straight to Live; the clock starts here
-	void GoLive( void )
-	{
-		m_phase = Phase::Live;
-		g_roundFrozen = false;
-		m_liveStart = gpGlobals->time;
-		m_liveEnd = m_liveStart + tf_round_rules::ClampRoundTime( mp_roundtime_cvar.value ) * 60.0f;
-		ALERT( at_console, "TFROUND live round=%d clock=%.0f t=%.1f\n", m_round, m_liveEnd - m_liveStart, gpGlobals->time );
-		SendMission( nullptr, tf_mission_result::Result::None );	// P15h: the plugin's Round_Start: the image of the last round goes
-		SendRound( nullptr );
-	}
-
-	// a player put on a team since the last frame: in the first 20 s of a Live round he is in, later he waits for the next round
-	void HandleJoiners( void )
-	{
-		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
-		{
-			if( !m_joined[i] )
-				continue;
-			m_joined[i] = false;
-			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
-			if( !p || !p->IsPlayer() || p->m_tfTeam == Team::Unassigned )
-				continue;
-			const float into = gpGlobals->time - m_liveStart;
-			if( tf_round_rules::CanLateSpawn( into ))
-			{
-				m_inRound[i] = true;
-				ALERT( at_console, "TFROUND late-join player=%d into=%.1f spawn=1\n", i, into );
-				continue;
-			}
-			m_inRound[i] = false;
-			ALERT( at_console, "TFROUND late-join player=%d into=%.1f spawn=0 (waits for the next round)\n", i, into );
-			if( p->IsAlive())
-			{
-				const float frags = p->pev->frags;
-				const int deaths = p->m_iDeaths;
-				p->pev->health = 0;
-				p->Killed( p->pev, GIB_NEVER );
-				p->pev->frags = frags;		// waiting is not a suicide
-				p->m_iDeaths = deaths;
-			}
-		}
-	}
-
-	// R2: one place for the end of a round. A win or a loss shows the P15h mission-result image (OnRoundEnded); a draw shows "Round draw" (the human's text, no image).
-	void EndRound( const tf_round_rules::Decision &d, const char *whyName )
-	{
-		m_phase = Phase::Ended;
-		g_roundFrozen = false;
-		m_winner = d.winner;
-		m_phaseEnd = gpGlobals->time + tf_round_rules::ClampRestartDelay( mp_round_restart_delay_cvar.value );
-		if( d.winner == Winner::Rebel )
-			m_score[(int)Team::Rebel]++;
-		else if( d.winner == Winner::SpecialForce )
-			m_score[(int)Team::SpecialForce]++;
-		if( d.winner == Winner::Draw )
-			UTIL_ClientPrintAll( HUD_PRINTCENTER, "Round draw" );
-		if( m_bombState == tf_bomb::StatePlanted )
-		{
-			m_bombState = tf_bomb::StateNone;		// the icon of P15g goes away with the round
-			tf_bomb::SendState( nullptr, m_bombState );
-		}
-		ALERT( at_console, "TFROUND end winner=%s why=%s round=%d score=%d-%d t=%.1f\n", tf_round_rules::WinnerName( d.winner ), whyName, m_round,
-			m_score[(int)Team::Rebel], m_score[(int)Team::SpecialForce], gpGlobals->time - m_liveStart );
-		SendRound( nullptr );
-#ifdef TF_DEV_TESTS
-		m_endStart = gpGlobals->time;
-#endif
-		SendMissionResults( m_round, d.winner );
+		m_bombExploded = m_bombDefused = false;
+		m_bombState = tf_bomb::StateNone;
 	}
 
 	// R3: the map back to a fresh round (Q-F5): the planted bomb goes (the shared clean-up does the rest)
-	void CleanUpMap( int &bombs, int &boxes, int &armouries, int &bodies )
+	int OnRoundCleanup( void ) override
 	{
-		bombs = 0;
+		int bombs = 0;
 		CBaseEntity *e = nullptr;
 		while(( e = UTIL_FindEntityByClassname( e, "tf_planted_c4" )) != nullptr )
 		{
@@ -399,8 +222,46 @@ private:
 			bombs++;
 		}
 		tf_bomb::SetPlanted( nullptr );
-		CleanUpMapCommon( boxes, armouries, bodies );
+		return bombs;
 	}
+
+	void OnRoundPlayer( CBasePlayer *p ) override
+	{
+		StripC4( p );
+		tf_bomb::PlantAbort( p, "round restart" );
+		tf_bomb::SendBar( p, 0 );
+	}
+
+	void OnRoundSpawned( CBasePlayer **rebels, int nRebels ) override
+	{
+		const int pick = tf_round_rules::PickC4Carrier( nRebels, (unsigned)RANDOM_LONG( 0, 0x7fffff ));
+		if( pick >= 0 )
+		{
+			rebels[pick]->GiveNamedItem( "weapon_c4" );
+			ALERT( at_console, "TFROUND give-c4 player=%d\n", rebels[pick]->entindex());
+		}
+		else
+			ALERT( at_console, "TFROUND give-c4 player=none (no Rebel)\n" );
+	}
+
+	void OnRoundBegun( void ) override
+	{
+		tf_bomb::SendState( nullptr, tf_bomb::StateNone );
+	}
+
+	void OnRoundEnded( const tf_round_rules::Decision &d ) override
+	{
+		if( m_bombState == tf_bomb::StatePlanted )
+		{
+			m_bombState = tf_bomb::StateNone;		// the icon of P15g goes away with the round
+			tf_bomb::SendState( nullptr, m_bombState );
+		}
+	}
+
+private:
+	bool m_bombExploded = false;
+	bool m_bombDefused = false;
+	int m_bombState = 0;	// P15e: tf_bomb::BombState, for the late joiner
 
 	// the C4 is taken from whoever still carries it (the next carrier is drawn again)
 	static void StripC4( CBasePlayer *p )
@@ -419,120 +280,38 @@ private:
 			}
 		}
 	}
+};
 
-	// a BOT survivor keeps his weapons, magazines and reserve ammo (Q-F3); the rest of the spawn is the ordinary one.
-	// P15aq.1 (NQ-5): a human survivor is the plain respawn: tf_loadout_server::PlayerSpawn strips him and gives his loadout
-	void RespawnSurvivor( CBasePlayer *p )
+// P15az.7: team rounds on fy_, aim_ and cs_ maps (and by `tf_mode elimination`): the bomb defuse rounds without a bomb. A team wiped out loses (a team of one included),
+// every player of both teams dead is a draw, the round clock running out is a draw. No mission: the bots hunt and roam, no C4, no bomb sites.
+class CEliminationMode : public CTeamRoundModeBase
+{
+public:
+	tf_game_mode::Mode Kind() const override { return tf_game_mode::Mode::Elimination; }
+	const char *GetGameDescription() const override { return "Tactical Force - Team Rounds"; }
+
+	// D6: no mission (the bots' mission code needs bomb sites), but the real phase, round and clock: the bots respect the freeze and the restart
+	void GetMissionFacts( tf_bot::MissionFacts &out ) const override
 	{
-		if( !FBitSet( p->pev->flags, FL_FAKECLIENT ))
-		{
-			respawn( p, FALSE );
-			return;
-		}
-		int ammo[MAX_AMMO_SLOTS];
-		memcpy( ammo, p->m_rgAmmo, sizeof( ammo ));
-		CBasePlayerItem *active = p->m_pActiveItem;
-		m_keepFor = p;
-		respawn( p, FALSE );
-		m_keepFor = nullptr;
-		memcpy( p->m_rgAmmo, ammo, sizeof( ammo ));
-		if( active && p->m_pActiveItem == active )
-		{
-			active->Deploy();
-			active->UpdateItemInfo();
-		}
+		out.hasMission = false;
+		out.round = m_round;
+		out.phase = m_phase == Phase::Freeze ? tf_bot::Phase::Freeze : ( m_phase == Phase::Live ? tf_bot::Phase::Live : ( m_phase == Phase::Ended ? tf_bot::Phase::Ended : tf_bot::Phase::Idle ));
+		out.roundLeft = m_phase == Phase::Live ? ( m_liveEnd > gpGlobals->time ? m_liveEnd - gpGlobals->time : 0.0f ) : 0.0f;
+		out.bombState = 0;
+		out.bombLeft = 0.0f;
 	}
 
-
-	// P15ax.3: best of N: the target of this match (5, 7, 9, 11 or 13; anything else uses 9 and is logged)
-	void LatchTarget( void )
+	void OnLevelStart() override
 	{
-		bool valid = false;
-		m_target = tf_round_rules::RoundTarget( tf_rounds_target_cvar.string, valid );
-		if( valid )
-			ALERT( at_console, "TFROUND target=%d\n", m_target );
-		else
-			ALERT( at_console, "TFROUND target invalid=\"%s\" used=%d\n", tf_rounds_target_cvar.string ? tf_rounds_target_cvar.string : "", m_target );
+		tf_map_reset::Seal();	// P15j: the entities the round restart puts back
 	}
 
-	// the 8th byte of TFRound in bomb defuse carries N (the HUD shows "Best of N")
-	int KillLimitByte( void ) const override
+protected:
+	tf_round_rules::Decision DecideRound( const tf_round_rules::Counts &c, bool clockExpired ) override
 	{
-		if( m_target > 0 )
-			return m_target;
-		bool valid = false;
-		return tf_round_rules::RoundTarget( tf_rounds_target_cvar.string, valid );
+		return tf_round_rules::DecideElimination( c, clockExpired, true );
 	}
-
-	// R3: the restart: clean up, bring every player on a team back, draw the C4, count the round
-	void StartRound( void )
-	{
-		if( m_round == 0 )
-			LatchTarget();	// P15ax.3: the round target is read once, when the match starts
-		m_round++;
-		m_winner = Winner::None;
-		m_bombExploded = m_bombDefused = false;
-		m_bombState = tf_bomb::StateNone;
-		m_matchOver = false;
-		g_roundFrozen = false;
-
-		int bombs, boxes, armouries, bodies;
-		CleanUpMap( bombs, boxes, armouries, bodies );
-		ALERT( at_console, "TFROUND restart removed bombs=%d boxes=%d armouries=%d bodies=%d\n", bombs, boxes, armouries, bodies );
-
-		tf_bot_manager::RoundStartBegin();		// P15o-D: the respawns below leave the bots' primary to OnRoundStart
-		tf_loadout_server::SetSpawnReason( "round", m_round );	// P15aq.1: every human is re-equipped (strip, then his loadout) before the C4 is handed out
-		CBasePlayer *rebels[32];
-		int nRebels = 0;
-		int nPlayers = 0;
-		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
-		{
-			m_joined[i] = false;
-			m_inRound[i] = false;
-			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
-			if( !p || !p->IsPlayer() || p->m_tfTeam == Team::Unassigned )
-				continue;
-			StripC4( p );
-			tf_bomb::PlantAbort( p, "round restart" );
-			tf_bomb::SendBar( p, 0 );
-			if( p->IsAlive())
-				RespawnSurvivor( p );
-			else
-				RespawnDead( p );
-			m_inRound[i] = true;
-			nPlayers++;
-			if( p->m_tfTeam == Team::Rebel && nRebels < 32 )
-				rebels[nRebels++] = p;
-		}
-
-		tf_loadout_server::SetSpawnReason( "spawn", 0 );
-		const int pick = tf_round_rules::PickC4Carrier( nRebels, (unsigned)RANDOM_LONG( 0, 0x7fffff ));
-		if( pick >= 0 )
-		{
-			rebels[pick]->GiveNamedItem( "weapon_c4" );
-			ALERT( at_console, "TFROUND give-c4 player=%d\n", rebels[pick]->entindex());
-		}
-		else
-			ALERT( at_console, "TFROUND give-c4 player=none (no Rebel)\n" );
-
-		tf_bot_manager::OnRoundStart();		// P15o-D: after the respawns and the C4 give: a new primary for every living bot
-		tf_bomb::SendState( nullptr, tf_bomb::StateNone );
-		ALERT( at_console, "TFROUND start round=%d players=%d rebels=%d t=%.1f\n", m_round, nPlayers, nRebels, gpGlobals->time );
-
-		const float freeze = tf_round_rules::ClampFreeze( mp_freezetime_cvar.value );
-		if( freeze > 0.0f )
-		{
-			m_phase = Phase::Freeze;
-#ifdef TF_DEV_TESTS
-			m_freezeStart = gpGlobals->time;
-#endif
-			m_phaseEnd = gpGlobals->time + freeze;
-			g_roundFrozen = true;
-			SendRound( nullptr );
-		}
-		else
-			GoLive();
-	}
+	const char *MatchKind( void ) const override { return "elimination"; }
 };
 
 namespace tf_mode
@@ -541,6 +320,8 @@ ITfGameMode *Create( tf_game_mode::Mode m )
 {
 	if( m == tf_game_mode::Mode::BombDefuse )
 		return new CBombDefuseMode;
+	if( m == tf_game_mode::Mode::Elimination )
+		return new CEliminationMode;	// P15az.7
 	if( m == tf_game_mode::Mode::TeamDeathmatch )
 		return tf_tdm_mode::Create();	// P15s
 	if( m == tf_game_mode::Mode::FreeForAll )
@@ -555,7 +336,7 @@ ITfGameMode *Active( void )
 
 bool RoundFrozen( void )
 {
-	return g_roundFrozen;
+	return CTeamRoundModeBase::Frozen();
 }
 
 #ifdef TF_DEV_TESTS

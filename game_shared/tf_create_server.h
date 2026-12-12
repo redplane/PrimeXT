@@ -18,12 +18,12 @@ const char *ModeName( Mode m );	// "Default", "Team Deathmatch", "Free for all";
 const char *ModeSetting( Mode m );	// the server cvar tf_mode: "", "tdm", "ffa"
 bool ModeFromSaved( const char *saved, Mode &out );	// the ui_tf_cs_mode text (a ModeName); false (and Default) for anything else
 
-// what the mode Default plays on a map: a de_ map bomb defuse, fy_ / aim_ deathmatch with the melee-only spawn, every other map deathmatch (letter case ignored)
-enum class DefaultPlay : unsigned char { BombDefuse = 0, Deathmatch, MeleeDeathmatch };
+// what the mode Default plays on a map (P15az.7): a de_ map bomb defuse, fy_ / aim_ team rounds with the melee-only spawn, a cs_ map team rounds, every other map deathmatch (letter case ignored)
+enum class DefaultPlay : unsigned char { BombDefuse = 0, Deathmatch, MeleeTeamRounds, TeamRounds };
 DefaultPlay DefaultPlayFor( const char *map );
-const char *DefaultPlayLabel( DefaultPlay p );	// "bomb defuse", "deathmatch", "deathmatch, melee only"
+const char *DefaultPlayLabel( DefaultPlay p );	// "bomb defuse", "deathmatch", "team rounds, melee only", "team rounds"
 int MapEntry( const char *map, char *out, int size );	// "de_dust2: bomb defuse"; returns the length, 0 when it does not fit
-bool RoundsActive( Mode m, const char *map );	// the Type and Target rows are active: Mode Default and a bomb-defuse map
+bool RoundsActive( Mode m, const char *map );	// the Type and Target rows are active: Mode Default and a map that plays rounds (de_, fy_, aim_, cs_)
 
 constexpr int kTargetCount = 5, kPlayerCount = 8;
 constexpr int kTargets[kTargetCount] = { 5, 7, 9, 11, 13 };

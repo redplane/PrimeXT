@@ -15,7 +15,7 @@ namespace tf_round_rules
 {
 enum class Phase : unsigned char { Idle = 0, Freeze, Live, Ended };
 enum class Winner : unsigned char { None = 0, Rebel, SpecialForce, Draw, Player };	// Player: P15y free-for-all, the winner's slot is in TFRound byte 6
-enum class Why : unsigned char { None = 0, TargetBombed, BombDefused, SfEliminated, RebelsEliminated, AllDead, TargetSaved };
+enum class Why : unsigned char { None = 0, TargetBombed, BombDefused, SfEliminated, RebelsEliminated, AllDead, TargetSaved, TimeUp };	// P15az.7: TimeUp (a team-round draw by the clock)
 
 // the players who take part in the round (a player who joined late and waits for the next round is not counted)
 struct Counts { int rebels, rebelsAlive, rebelsDead, sf, sfAlive, sfDead; };
@@ -31,6 +31,9 @@ Decision Decide( const Counts &c, const BombState &b, bool clockExpired, bool ro
 // P15az.1: the elimination rows (4, 5, 6) of every team round, one function: Decide calls it, and the fy_ / aim_ / cs_ team rounds (P15az.7) call it with bombPlanted false.
 // Winner::None when no row applies.
 Decision Eliminated( const Counts &c, bool bombPlanted );
+// P15az.7: the round decision of a team round with no mission (fy_ / aim_ / cs_): nobody on a team -> none; the one-team rule off (roundsWithOneTeam false) and a team with no player -> none;
+// the elimination rows (Eliminated( c, false )); else the round clock expired -> Draw / TimeUp (CS gives the Terrorists a map with no objective; with no hostages a draw is the fair default).
+Decision DecideElimination( const Counts &c, bool clockExpired, bool roundsWithOneTeam );
 
 constexpr float kDefaultRoundTimeMin = 2.5f, kDefaultFreeze = 0.0f, kDefaultRestartDelay = 5.0f;
 constexpr int kDefaultMaxRounds = 9;
@@ -54,7 +57,7 @@ enum class ClockKind : unsigned char { Hidden = 0, Round, Freeze, Bomb };
 // what the frame shows: a planted bomb (TFBomb state 1) wins over the phase; defused (2), exploded (3) and none (0) fall back to the phase rules: Live -> Round, Freeze -> Freeze, Idle / Ended -> Hidden
 ClockKind ClockFor( int phase, int bombState );
 float BombRemaining( float timer, float elapsed );	// timer - elapsed clamped to 0..timer; NaN / timer <= 0 -> 0
-const char *WhyName( Why w );	// "target-bombed", "bomb-defused", "sf-eliminated", "rebels-eliminated", "all-dead", "target-saved"; "" otherwise
+const char *WhyName( Why w );	// "target-bombed", "bomb-defused", "sf-eliminated", "rebels-eliminated", "all-dead", "target-saved", "time-up"; "" otherwise
 const char *WinnerName( Winner w );	// "rebel", "sf", "draw", "player"; "none" otherwise
 
 // P15ax.3: the bomb-defuse match is a best of N rounds (N = 5, 7, 9, 11 or 13, default 9)

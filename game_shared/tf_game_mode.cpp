@@ -59,6 +59,11 @@ bool FromSetting( const char *value, Mode &out, bool &known )
 		out = Mode::BombDefuse;
 		return true;
 	}
+	if( WordIs( b, e, "elimination" ) || WordIs( b, e, "rounds" ) || WordIs( b, e, "teamrounds" ))
+	{
+		out = Mode::Elimination;	// P15az.7
+		return true;
+	}
 	if( WordIs( b, e, "tdm" ) || WordIs( b, e, "teamdeathmatch" ))
 	{
 		out = Mode::TeamDeathmatch;
@@ -80,9 +85,14 @@ Mode FromMapName( const char *map, Missing &missing )
 		return Mode::Classic;
 	if( PrefixIs( map, "de_" ))
 		return Mode::BombDefuse;
+	if( PrefixIs( map, "fy_" ) || PrefixIs( map, "aim_" ))
+		return Mode::Elimination;	// P15az.7 (human 2026-12-11): the default game play is team rounds
 	if( PrefixIs( map, "cs_" ))
-		missing = Missing::Hostage;
-	else if( PrefixIs( map, "as_" ))
+	{
+		missing = Missing::Hostage;	// the hostage mission is not implemented: team rounds by elimination
+		return Mode::Elimination;
+	}
+	if( PrefixIs( map, "as_" ))
 		missing = Missing::Vip;
 	else if( PrefixIs( map, "es_" ))
 		missing = Missing::Escape;
@@ -91,7 +101,9 @@ Mode FromMapName( const char *map, Missing &missing )
 
 bool KeepsBombSites( Mode m ) { return m == Mode::BombDefuse; }
 
-bool HasTeams( Mode m ) { return m == Mode::BombDefuse || m == Mode::TeamDeathmatch; }
+bool HasTeams( Mode m ) { return m == Mode::BombDefuse || m == Mode::TeamDeathmatch || m == Mode::Elimination; }
+
+bool PlaysTeamRounds( Mode m ) { return m == Mode::BombDefuse || m == Mode::Elimination; }
 
 Resolution Resolve( const char *setting, const char *map, bool multiplayer )
 {
@@ -105,12 +117,12 @@ Resolution Resolve( const char *setting, const char *map, bool multiplayer )
 	}
 	else
 	{
-		bool isPrefix = map && ( PrefixIs( map, "de_" ) || PrefixIs( map, "cs_" ) || PrefixIs( map, "as_" ) || PrefixIs( map, "es_" ));
+		bool isPrefix = map && ( PrefixIs( map, "de_" ) || PrefixIs( map, "fy_" ) || PrefixIs( map, "aim_" ) || PrefixIs( map, "cs_" ) || PrefixIs( map, "as_" ) || PrefixIs( map, "es_" ));
 		r.mode = FromMapName( map, r.missing );
 		r.source = isPrefix ? Source::Prefix : Source::Default;
 	}
 	r.requested = r.mode;
-	if( !multiplayer && ( r.mode == Mode::BombDefuse || r.mode == Mode::TeamDeathmatch || r.mode == Mode::FreeForAll ))
+	if( !multiplayer && ( r.mode == Mode::BombDefuse || r.mode == Mode::TeamDeathmatch || r.mode == Mode::FreeForAll || r.mode == Mode::Elimination ))
 	{
 		r.mode = Mode::Classic;
 		r.spDowngraded = true;
@@ -126,6 +138,7 @@ const char *Name( Mode m )
 	case Mode::BombDefuse: return "bomb-defuse";
 	case Mode::TeamDeathmatch: return "team-deathmatch";
 	case Mode::FreeForAll: return "free-for-all";
+	case Mode::Elimination: return "elimination";
 	}
 	return "";
 }

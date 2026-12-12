@@ -41,7 +41,7 @@ namespace
 {
 enum { COL_LOCK = 0, COL_FAV, COL_NAME, COL_MODE, COL_MAP, COL_VERSION, COL_PLAYERS, COL_PING, COL_COUNT };
 enum { TAB_SERVERS = 0, TAB_FAVORITES, TAB_HISTORY, TAB_COUNT };
-const char *const kModes[] = { "All", "Bomb defuse", "Deathmatch", "Team Deathmatch", "Free for all" };
+const char *const kModes[] = { "All", "Bomb defuse", "Deathmatch", "Team Deathmatch", "Free for all", "Team rounds" };
 const char *const kTabFile[] = { "", "favorite_servers.lst", "history_servers.lst" };
 const int kHistoryMax = 20;
 
@@ -847,7 +847,7 @@ std::string tf_join_server_menu::Dev( const char *action, const char *a, const c
 	if( act == "filter" )
 	{
 		// the mode name, or an alias without spaces (an evidence config cannot nest quotes): all, bomb, dm, tdm, ffa
-		const char *mode = va == "bomb" ? "Bomb defuse" : ( va == "dm" ? "Deathmatch" : ( va == "tdm" ? "Team Deathmatch" : ( va == "ffa" ? "Free for all" : ( va == "all" ? "All" : va.c_str()))));
+		const char *mode = va == "bomb" ? "Bomb defuse" : ( va == "dm" ? "Deathmatch" : ( va == "rounds" ? "Team rounds" : va == "tdm" ? "Team Deathmatch" : ( va == "ffa" ? "Free for all" : ( va == "all" ? "All" : va.c_str()))));
 		m->SetModeFilter( mode );
 		return "ok";
 	}

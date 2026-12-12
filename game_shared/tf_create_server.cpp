@@ -55,10 +55,11 @@ DefaultPlay DefaultPlayFor( const char *map )
 	if( !map || !map[0] )
 		return DefaultPlay::Deathmatch;
 	tf_game_mode::Missing missing = tf_game_mode::Missing::None;
-	if( tf_game_mode::FromMapName( map, missing ) == tf_game_mode::Mode::BombDefuse )
+	const tf_game_mode::Mode m = tf_game_mode::FromMapName( map, missing );
+	if( m == tf_game_mode::Mode::BombDefuse )
 		return DefaultPlay::BombDefuse;
-	if( tf_map_loadout::RuleForMap( map ) == tf_map_loadout::MapRule::MeleeOnly )
-		return DefaultPlay::MeleeDeathmatch;
+	if( m == tf_game_mode::Mode::Elimination )
+		return tf_map_loadout::RuleForMap( map ) == tf_map_loadout::MapRule::MeleeOnly ? DefaultPlay::MeleeTeamRounds : DefaultPlay::TeamRounds;
 	return DefaultPlay::Deathmatch;
 }
 
@@ -68,7 +69,8 @@ const char *DefaultPlayLabel( DefaultPlay p )
 	{
 	case DefaultPlay::BombDefuse: return "bomb defuse";
 	case DefaultPlay::Deathmatch: return "deathmatch";
-	case DefaultPlay::MeleeDeathmatch: return "deathmatch, melee only";
+	case DefaultPlay::MeleeTeamRounds: return "team rounds, melee only";
+	case DefaultPlay::TeamRounds: return "team rounds";
 	}
 	return "";
 }
@@ -89,7 +91,7 @@ int MapEntry( const char *map, char *out, int size )
 
 bool RoundsActive( Mode m, const char *map )
 {
-	return m == Mode::Default && DefaultPlayFor( map ) == DefaultPlay::BombDefuse;
+	return m == Mode::Default && DefaultPlayFor( map ) != DefaultPlay::Deathmatch;
 }
 
 namespace

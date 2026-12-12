@@ -17,7 +17,7 @@ namespace tf_score_panel
 enum class Panel : unsigned char { None = 0, Teams, FreeForAll };
 
 // Keyed on the MODE (human 2026-12-12: the default game play is team rounds): every team-round mode shows the Teams frames (SF round wins | best-of target |
-// REB round wins). Today that mode is bomb defuse; a future team-round mode for fy_ / aim_ / cs_ maps adds its wire value to PanelFor.
+// REB round wins): bomb defuse and (P15az.7) the team rounds of fy_ / aim_ / cs_ maps, the wire value 4 (Elimination).
 // mode = tf_game_mode::Mode wire value, phase = tf_round_rules::Phase wire value, multiplayer = more than one client slot,
 // intermission = the stock intermission is on
 Panel PanelFor( int mode, int phase, bool multiplayer, bool intermission );

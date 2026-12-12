@@ -75,10 +75,10 @@ bool Map( const char *map, Mode expect, Missing expectMissing )
 void TestModeFromMapName( void )
 {
 	Check( Map( "de_dust2_cz", Mode::BombDefuse, Missing::None ) && Map( "DE_Aztec", Mode::BombDefuse, Missing::None ), "FromMapName: de_ -> BombDefuse (case-insensitive)" );
-	Check( Map( "cs_office", Mode::Classic, Missing::Hostage ) && Map( "as_oilrig", Mode::Classic, Missing::Vip ) && Map( "es_trinity", Mode::Classic, Missing::Escape ),
-		"FromMapName: cs_ / as_ / es_ -> Classic with the missing mode named" );
-	Check( Map( "fy_dust_c11", Mode::Classic, Missing::None ) && Map( "aim_map", Mode::Classic, Missing::None ) && Map( "awp_india", Mode::Classic, Missing::None )
-		&& Map( "dm_x", Mode::Classic, Missing::None ) && Map( "ka_x", Mode::Classic, Missing::None ), "FromMapName: fy_ aim_ awp_ dm_ ka_ -> Classic" );
+	Check( Map( "cs_office", Mode::Elimination, Missing::Hostage ) && Map( "as_oilrig", Mode::Classic, Missing::Vip ) && Map( "es_trinity", Mode::Classic, Missing::Escape ),
+		"FromMapName: cs_ -> Elimination (team rounds) with the missing hostage mode named; as_ / es_ -> Classic with the missing mode named (P15az.7)" );
+	Check( Map( "fy_dust_c11", Mode::Elimination, Missing::None ) && Map( "FY_x", Mode::Elimination, Missing::None ) && Map( "aim_map", Mode::Elimination, Missing::None ) && Map( "awp_india", Mode::Classic, Missing::None )
+		&& Map( "dm_x", Mode::Classic, Missing::None ) && Map( "ka_x", Mode::Classic, Missing::None ), "FromMapName: fy_ aim_ -> Elimination; awp_ dm_ ka_ -> Classic (P15az.7)" );
 	Check( Map( "de", Mode::Classic, Missing::None ) && Map( "dex_", Mode::Classic, Missing::None ) && Map( "", Mode::Classic, Missing::None )
 		&& Map( nullptr, Mode::Classic, Missing::None ) && Map( "maps/de_x", Mode::Classic, Missing::None ) && Map( "d", Mode::Classic, Missing::None ),
 		"FromMapName: no underscore, no prefix, empty, nullptr, a path -> Classic/None" );
@@ -96,8 +96,10 @@ void TestModeResolve( void )
 	Check( Res( "de", "fy_x", true, Mode::BombDefuse, Source::Setting, Missing::None, false ), "Resolve: de on fy_x -> BombDefuse/setting (the setting wins)" );
 	Check( Res( "", "de_x", true, Mode::BombDefuse, Source::Prefix, Missing::None, false ) && Res( "auto", "de_x", true, Mode::BombDefuse, Source::Prefix, Missing::None, false ),
 		"Resolve: undefined, de_x -> BombDefuse/prefix" );
-	Check( Res( "", "cs_x", true, Mode::Classic, Source::Prefix, Missing::Hostage, false ), "Resolve: undefined, cs_x -> Classic/prefix with Missing::Hostage" );
-	Check( Res( "", "fy_x", true, Mode::Classic, Source::Default, Missing::None, false ) && Res( nullptr, nullptr, true, Mode::Classic, Source::Default, Missing::None, false ),
+	Check( Res( "", "cs_x", true, Mode::Elimination, Source::Prefix, Missing::Hostage, false ), "Resolve: undefined, cs_x -> Elimination/prefix with Missing::Hostage (P15az.7)" );
+	Check( Res( "", "fy_x", true, Mode::Elimination, Source::Prefix, Missing::None, false ) && Res( "auto", "AIM_x", true, Mode::Elimination, Source::Prefix, Missing::None, false ),
+		"Resolve: undefined, fy_x / AIM_x -> Elimination/prefix (P15az.7)" );
+	Check( Res( "", "awp_x", true, Mode::Classic, Source::Default, Missing::None, false ) && Res( nullptr, nullptr, true, Mode::Classic, Source::Default, Missing::None, false ),
 		"Resolve: no prefix row (or no map) -> Classic/default" );
 	Check( Res( "bogus", "de_x", true, Mode::Classic, Source::SettingUnknown, Missing::None, false ), "Resolve: unknown setting on de_x -> Classic/setting-unknown" );
 	Check( !strcmp( Name( Mode::Classic ), "classic" ) && !strcmp( Name( Mode::BombDefuse ), "bomb-defuse" ) && !strcmp( Name( (Mode)9 ), "" ), "Name: exact strings, out of range is empty" );
@@ -113,8 +115,10 @@ void TestModeSingleplayer( void )
 	Check( Res( "", "de_dust2_cz", false, Mode::Classic, Source::Prefix, Missing::None, true ), "Singleplayer: de_dust2_cz, undefined -> Classic, downgraded, source prefix" );
 	Check( Res( "de", "fy_x", false, Mode::Classic, Source::Setting, Missing::None, true ), "Singleplayer: de on fy_x -> Classic, downgraded, source setting" );
 	Check( Res( "classic", "de_x", false, Mode::Classic, Source::Setting, Missing::None, false ), "Singleplayer: classic on de_x -> Classic, not downgraded" );
-	Check( Res( "", "fy_x", false, Mode::Classic, Source::Default, Missing::None, false ) && Res( "", "cs_x", false, Mode::Classic, Source::Prefix, Missing::Hostage, false ),
+	Check( Res( "", "awp_x", false, Mode::Classic, Source::Default, Missing::None, false ) && Res( "", "as_x", false, Mode::Classic, Source::Prefix, Missing::Vip, false ),
 		"Singleplayer: classic maps are the same as in multiplayer" );
+	Check( Res( "", "fy_x", false, Mode::Classic, Source::Prefix, Missing::None, true ) && Res( "", "cs_x", false, Mode::Classic, Source::Prefix, Missing::Hostage, true ),
+		"Singleplayer: fy_x and cs_x (team rounds in multiplayer) -> Classic, downgraded (P15az.7)" );
 	Check( Res( "", "de_x", true, Mode::BombDefuse, Source::Prefix, Missing::None, false ) && Res( "de", "fy_x", true, Mode::BombDefuse, Source::Setting, Missing::None, false ),
 		"Multiplayer: BombDefuse is never downgraded" );
 }
@@ -138,10 +142,32 @@ void TestModeTdmResolve( void )
 	const Resolution spde = Resolve( "", "de_x", false );
 	Check( spde.mode == Mode::Classic && spde.spDowngraded && spde.requested == Mode::BombDefuse, "Resolve: de_x in single-player -> Classic, downgraded, requested BombDefuse" );
 	const Resolution mp = Resolve( "tdm", "fy_x", true );
-	Check( !mp.spDowngraded && mp.requested == Mode::TeamDeathmatch && Resolve( "", "fy_x", true ).requested == Mode::Classic, "Resolve: requested equals mode when not downgraded" );
+	Check( !mp.spDowngraded && mp.requested == Mode::TeamDeathmatch && Resolve( "", "fy_x", true ).requested == Mode::Elimination, "Resolve: requested equals mode when not downgraded" );
 	Check( !strcmp( Name( Mode::TeamDeathmatch ), "team-deathmatch" ), "Name: TeamDeathmatch is team-deathmatch" );
 	Check( HasTeams( Mode::BombDefuse ) && HasTeams( Mode::TeamDeathmatch ) && !HasTeams( Mode::Classic ) && !HasTeams( (Mode)9 ), "HasTeams: BombDefuse and TeamDeathmatch only" );
 	Check( !KeepsBombSites( Mode::TeamDeathmatch ), "KeepsBombSites: TeamDeathmatch removes the bomb sites" );
+}
+
+// ---- P15az.7: team rounds on fy_ / aim_ / cs_ (the Elimination mode) ----
+void TestModeElimination( void )
+{
+	Check( Setting( "elimination", Mode::Elimination, true ) && Setting( "rounds", Mode::Elimination, true ) && Setting( "teamrounds", Mode::Elimination, true ) && Setting( "ROUNDS", Mode::Elimination, true )
+		&& Setting( " TeamRounds ", Mode::Elimination, true ), "FromSetting: elimination, rounds, teamrounds, ROUNDS -> Elimination (known, trimmed)" );
+	Check( Setting( "round", Mode::Classic, false ) && Setting( "team", Mode::Classic, false ) && Setting( "eliminations", Mode::Classic, false ) && Setting( "rounds x", Mode::Classic, false ),
+		"FromSetting: round, team, eliminations, 'rounds x' -> Classic, unknown" );
+	Check( Res( "classic", "fy_x", true, Mode::Classic, Source::Setting, Missing::None, false ) && Res( "tdm", "fy_x", true, Mode::TeamDeathmatch, Source::Setting, Missing::None, false )
+		&& Res( "ffa", "cs_x", true, Mode::FreeForAll, Source::Setting, Missing::None, false ) && Res( "de", "aim_x", true, Mode::BombDefuse, Source::Setting, Missing::None, false ),
+		"Resolve: a forced classic / tdm / ffa / de wins over the fy_ / aim_ / cs_ prefix" );
+	Check( Res( "rounds", "crossfire", true, Mode::Elimination, Source::Setting, Missing::None, false ) && Res( "elimination", "de_x", true, Mode::Elimination, Source::Setting, Missing::None, false ),
+		"Resolve: rounds / elimination forces team rounds on any map" );
+	const Resolution sp = Resolve( "rounds", "crossfire", false );
+	Check( sp.mode == Mode::Classic && sp.spDowngraded && sp.requested == Mode::Elimination && sp.source == Source::Setting, "Resolve: rounds in single-player -> Classic, downgraded, requested Elimination" );
+	Check( Resolve( "", "fy_dust_c11", true ).mode == Mode::Elimination && !Resolve( "", "fy_dust_c11", true ).spDowngraded, "Resolve: multiplayer fy_dust_c11 is never downgraded" );
+	Check( !strcmp( Name( Mode::Elimination ), "elimination" ) && (int)Mode::Elimination == 4, "Name: Elimination is elimination; wire value 4 (TFMode)" );
+	Check( HasTeams( Mode::Elimination ) && !KeepsBombSites( Mode::Elimination ), "HasTeams: Elimination has teams; KeepsBombSites: no bomb sites" );
+	Check( PlaysTeamRounds( Mode::BombDefuse ) && PlaysTeamRounds( Mode::Elimination ) && !PlaysTeamRounds( Mode::Classic ) && !PlaysTeamRounds( Mode::TeamDeathmatch )
+		&& !PlaysTeamRounds( Mode::FreeForAll ) && !PlaysTeamRounds( (Mode)9 ), "PlaysTeamRounds: BombDefuse and Elimination only" );
+	Check( HasTeams( Mode::BombDefuse ) && HasTeams( Mode::TeamDeathmatch ) && !HasTeams( Mode::FreeForAll ) && !HasTeams( Mode::Classic ), "HasTeams: the other four modes unchanged" );
 }
 
 void TestTdmClamps( void )
@@ -254,7 +280,9 @@ void TestModeFfaResolve( void )
 		"Resolve: no setting: sm_x -> Classic/default (no map prefix gives free-for-all), de_x -> BombDefuse/prefix" );
 	const Resolution sp = Resolve( "ffa", "fy_x", false );
 	Check( sp.mode == Mode::Classic && sp.spDowngraded && sp.requested == Mode::FreeForAll && sp.source == Source::Setting, "Resolve: ffa in single-player -> Classic, downgraded, requested FreeForAll" );
-	Check( Resolve( "", "fy_x", false ).mode == Mode::Classic && !Resolve( "", "fy_x", false ).spDowngraded, "Resolve: no setting in single-player is unchanged" );
+	Check( Resolve( "", "sm_x", false ).mode == Mode::Classic && !Resolve( "", "sm_x", false ).spDowngraded, "Resolve: no setting in single-player is unchanged (an unprefixed map)" );
+	Check( Resolve( "", "fy_x", false ).mode == Mode::Classic && Resolve( "", "fy_x", false ).spDowngraded && Resolve( "", "fy_x", false ).requested == Mode::Elimination,
+		"Resolve: no setting in single-player on fy_x is downgraded from team rounds (P15az.7)" );
 	const Resolution mp = Resolve( "ffa", "fy_x", true );
 	Check( !mp.spDowngraded && mp.requested == Mode::FreeForAll, "Resolve: requested equals mode when free-for-all is not downgraded" );
 	Check( !strcmp( Name( Mode::FreeForAll ), "free-for-all" ), "Name: FreeForAll is free-for-all" );
@@ -556,6 +584,7 @@ void TestModeSelfTest_f( void )
 	TestModeFromMapName();
 	TestModeResolve();
 	TestModeSingleplayer();
+	TestModeElimination();	// P15az.7
 	TestModeTdmSetting();	// P15s
 	TestModeTdmResolve();
 	TestTdmClamps();
