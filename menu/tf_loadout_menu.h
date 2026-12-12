@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_loadout_profile.h"
 #include "tf_menu_style.h"
 #include <string>
+#include <vector>
 
 class CTFLoadoutMenu : public CMenuFramework
 {
@@ -26,6 +27,7 @@ public:
 
 	CTFLoadoutMenu();
 	void Show() override;
+	void Hide() override;					// P15az.3: puts ui_renderworld back (D2), then CMenuFramework::Hide
 	bool KeyDown( int key ) override;
 	void Draw() override;
 
@@ -50,6 +52,9 @@ public:
 	const tf_loadout_choice::UiState &ServerState( void ) const { return m_state; }
 	int InUseTab( void ) const { return m_inUse; }		// 0-2, -1 unknown
 	bool UseNowEnabled( void ) const;
+	bool OnTabKey( int tab );				// P15az.3: the key path (1, 2, 3): select, ask the server, close; true = handled
+	bool TranslucentNow( void ) const { return m_mode == Mode::InGame; }	// P15az.3: over a game the see-through colour set is used
+	bool RenderWorldOwned( void ) const { return m_renderWorldOwned; }
 
 	// widget callbacks
 	void OnCardIndex( int index );
@@ -68,6 +73,9 @@ private:
 	void SetStatus( const char *text, bool warn = false );
 	void PollState( void );					// the cvar tf_loadout_state (the server's verdict) changed: show it
 	void RefreshState( void );				// the in-game lines under the rows
+	void ApplyLook( void );					// P15az.3: the colour set of every filled widget for the current mode
+	unsigned int Look( unsigned int color ) const { return TranslucentNow() ? tf_menu_style::ingame::Soften( color ) : color; }
+	void RestoreRenderWorld( void );
 	CMenuAction &Mk( CMenuAction &a, const char *text, int x, int y, int w, int h, unsigned int color = 0, unsigned int focus = 0, bool inactive = false );
 	const tf_loadout_profile::Profile *Selected( void ) const;
 
@@ -96,6 +104,13 @@ private:
 	CMenuAction m_emptyNote, m_readOnlyNote, m_statusLine;
 	CMenuAction m_inUseLine, m_stateLine, m_btnUse, m_useHint;	// P15aq.3
 	tf_loadout_choice::UiState m_state;
+	// P15az.3
+	struct Filled { CMenuAction *item; unsigned int color, focus; };
+	std::vector<Filled> m_filled;				// every widget with a background fill, with its opaque colours
+	bool m_renderWorldOwned = false;			// we set ui_renderworld and must put it back
+	char m_renderWorldSaved[16] = "";
+	int m_closeOnAppliedSeq = -1;				// the tf_loadout_state sequence after which an Applied event closes the screen (-1 = none)
+	int m_keyApplyAt = 0;					// menu real time (ms) of the key request; 1000 ms without an answer closes the screen
 	int m_inUse = -1;
 	bool m_hadProfile = false;
 	CMenuYesNoMessageBox m_confirm, m_alert;

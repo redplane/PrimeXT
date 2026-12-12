@@ -107,6 +107,13 @@ struct UiState { int verdict = -1; int event = 0; int sequence = 0; int tag = 0;
 UiState ParseState( const char *text );		// a missing or damaged text gives the "waiting" state (-1 0 0)
 const char *UiStatusLine( const UiState &s );	// the line the screen shows: "Change allowed", the verdict text, "Loadout changed", "Waiting for the server"
 bool UiCanApply( const UiState &s );
+// P15az.3: the loadout tab a menu key selects: '1'..'3' and the keypad End / Down / PgDn -> 0..2; any other key -> -1.
+// The keypad codes are passed in by the caller (the menu's key numbers) so the function stays free of engine headers.
+int TabForKey( int key, int kpEnd, int kpDown, int kpPgDn );
+// P15az.3: what a tab key does: Nothing (in game, no profile), SelectOnly (before a game), Apply (in game: ask the server), Close (in game: the tab is already in use)
+enum class KeyAction : unsigned char { Nothing = 0, SelectOnly, Apply, Close };
+KeyAction ActionForTabKey( bool inGame, bool hasProfile, int tab, int inUseTab );
+const char *KeyActionName( KeyAction a );	// "nothing", "select", "apply", "close"
 bool ShouldOpenOnB( const UiState &s );	// P15aq.3c: the key B opens the screen only on an Allowed verdict (human 2026-12-09: locked = B does nothing)		// true only for a heard Allowed verdict (Use now enabled)
 
 }
