@@ -21,6 +21,7 @@ extern void TF_Corpse_RegisterSelfTest( void );	// P15o B
 extern void TF_Npc_RegisterSelfTest( void );	// P14c
 extern void TF_Loadout_RegisterSelfTest( void );	// P15aq.1
 extern void TF_Melee_RegisterSelfTest( void );	// P15as
+extern void TF_Shield_RegisterSelfTest( void );	// P15az.5
 #endif
 #include "tf_flash_effect.h"	// P15ag
 
@@ -102,6 +103,7 @@ void CHud :: Init( void )
 	TF_Npc_RegisterSelfTest();	// P14c
 	TF_Loadout_RegisterSelfTest();	// P15aq.1
 	TF_Melee_RegisterSelfTest();	// P15as
+	TF_Shield_RegisterSelfTest();	// P15az.5
 #endif
 
 	m_Ammo.Init();

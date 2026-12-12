@@ -57,6 +57,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m61.h"
 #include "weapons/flashbang.h"
 #include "weapons/knife.h"
+#include "weapons/ballistic_shield.h"
 #include "weapons/tf_dev_melee.h"
 #include "weapons/tf_dev_grenade.h"
 #include "weapons/tf_dev_meter.h"
@@ -986,9 +987,10 @@ void TestHoldExtRegistry( void )
 	CMeterWeaponContext mtr( L() );	// P15ae
 	CPlayerMeleeKnife kn( L() );	// P15as
 	CDevMeleeWeaponContext dm( L() );	// P15as
+	CBallisticShieldWeaponContext bsh( L() );	// P15az.5
 	struct Row { CBaseWeaponContext *w; const char *constant; };
 	const Row rows[] = { { &usp, HKUSP_HOLD_EXT }, { &colt, COLTPYTHON_HOLD_EXT }, { &glock, GLOCK17_HOLD_EXT }, { &awp, AWP_HOLD_EXT }, { &m3, M3_HOLD_EXT }, { &xm, XM1014_HOLD_EXT }, { &famas, FAMASG2_HOLD_EXT },
-		{ &aug, AUGA1_HOLD_EXT }, { &ar, AR10_HOLD_EXT }, { &mp7, MP7_HOLD_EXT }, { &mp5n, MP5_HOLD_EXT }, { &tmpw, TMP_HOLD_EXT }, { &deag, DEAGLE_HOLD_EXT }, { &gal, GALIL_HOLD_EXT }, { &p90, P90_HOLD_EXT }, { &dr, DRAGUNOV_HOLD_EXT }, { &ak, AK47_HOLD_EXT }, { &mac, MAC10_HOLD_EXT }, { &c4, C4_HOLD_EXT }, { &sg, SG552_HOLD_EXT }, { &m4, M4A1_HOLD_EXT }, { &sc, SCOUT_HOLD_EXT }, { &m61, M61_HOLD_EXT }, { &fb, FLASHBANG_HOLD_EXT }, { &dg1, M61_HOLD_EXT }, { &dg2, M61_HOLD_EXT }, { &dg3, M61_HOLD_EXT }, { &mtr, METER_HOLD_EXT }, { &kn, KNIFE_HOLD_EXT }, { &dm, KNIFE_HOLD_EXT } };
+		{ &aug, AUGA1_HOLD_EXT }, { &ar, AR10_HOLD_EXT }, { &mp7, MP7_HOLD_EXT }, { &mp5n, MP5_HOLD_EXT }, { &tmpw, TMP_HOLD_EXT }, { &deag, DEAGLE_HOLD_EXT }, { &gal, GALIL_HOLD_EXT }, { &p90, P90_HOLD_EXT }, { &dr, DRAGUNOV_HOLD_EXT }, { &ak, AK47_HOLD_EXT }, { &mac, MAC10_HOLD_EXT }, { &c4, C4_HOLD_EXT }, { &sg, SG552_HOLD_EXT }, { &m4, M4A1_HOLD_EXT }, { &sc, SCOUT_HOLD_EXT }, { &m61, M61_HOLD_EXT }, { &fb, FLASHBANG_HOLD_EXT }, { &dg1, M61_HOLD_EXT }, { &dg2, M61_HOLD_EXT }, { &dg3, M61_HOLD_EXT }, { &mtr, METER_HOLD_EXT }, { &kn, KNIFE_HOLD_EXT }, { &dm, KNIFE_HOLD_EXT }, { &bsh, BALLISTICSHIELD_HOLD_EXT } };
 	Check( (int)( sizeof( rows ) / sizeof( rows[0] )) == tf_weapon_registry::Count(), "P14w TestHoldExtRegistry: one context per registry weapon (a new weapon must be added here)" );
 	bool nonEmpty = true, same = true, npc = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
@@ -1042,6 +1044,8 @@ void TestHoldSetsInstalled( void )
 		for( const char *stance : { "ref", "crouch" } )
 			for( const char *kind : { "aim", "shoot", "reload" } )
 			{
+				if( tf_weapon_registry::At( i ).weaponClass == tf_weapon_registry::WeaponClass::Shield && strcmp( kind, "aim" ))
+					continue;	// P15az.5: terror.mdl / sas.mdl have only ref_aim_shielded and crouch_aim_shielded (a shield never shoots or reloads)
 				if( !strcmp( kind, "reload" ) && ( tf_weapon_registry::At( i ).weaponClass == tf_weapon_registry::WeaponClass::Equipment || tf_weapon_registry::At( i ).weaponClass == tf_weapon_registry::WeaponClass::Grenade || tf_weapon_registry::At( i ).weaponClass == tf_weapon_registry::WeaponClass::Melee ))
 					continue;	// P15d: the C4 has no reload (terror.mdl has ref_reload_c4 only); P15ac (flagged): nor has a grenade; P15as: nor has a melee weapon
 				char name[64];

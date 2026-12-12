@@ -1170,7 +1170,7 @@ void TestBotAmmo( void )
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const int c = (int)tf_weapon_registry::At( i ).weaponClass;
-		if( c == 6 || c == 7 || c == 8 || c == 9 ) continue;		// equipment (the C4) and grenades: no magazine, the caller skips them (P15ac, flagged)
+		if( c == 6 || c == 7 || c == 8 || c == 9 || c == 10 ) continue;		// equipment (the C4) and grenades: no magazine, the caller skips them (P15ac, flagged)
 		primariesOk = primariesOk && c >= 0 && c <= 5;
 	}
 	Check( primariesOk, "reserve: every registry row except the C4 is a weapon the top-up covers" );

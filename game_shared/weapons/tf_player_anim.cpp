@@ -31,6 +31,9 @@ const AnimSet kGrenadeSet = { nullptr, nullptr, false };
 // P15as: the knife is held with the "knife" extension (ref_aim_knife / ref_shoot_knife); it never reloads, so no reload pose
 const AnimSet kMeleeSet = { nullptr, nullptr, false };
 
+// P15az.5: a shield is held with the "shielded" extension (ref_aim_shielded / crouch_aim_shielded); it never reloads, so no reload pose
+const AnimSet kShieldSet = { nullptr, nullptr, false };
+
 struct ClassRow { tf_weapon_registry::WeaponClass cls; const AnimSet *set; };
 const ClassRow kRows[] =
 {
@@ -41,6 +44,7 @@ const ClassRow kRows[] =
 	{ tf_weapon_registry::WeaponClass::Equipment, &kEquipmentSet },	// P15d
 	{ tf_weapon_registry::WeaponClass::Grenade, &kGrenadeSet },	// P15ac
 	{ tf_weapon_registry::WeaponClass::Melee, &kMeleeSet },	// P15as
+	{ tf_weapon_registry::WeaponClass::Shield, &kShieldSet },	// P15az.5
 	{ tf_weapon_registry::WeaponClass::Tool, &kRifleSet },	// P15ae: weapon_meter is held like the AR-10
 	// Pistol and Shotgun: no row, they keep the extension their weapon deploys with (onehanded, shotgun)
 };

@@ -76,8 +76,8 @@ void TestLoadoutCatalogue( void )
 		}
 		classes = classes && !strstr( c.classname, "dev" ) && strcmp( c.classname, "weapon_meter" ) && strcmp( c.classname, "weapon_c4" );
 	}
-	Check( Count() == 24, "P15aq loadout: the catalogue has 24 rows (P15aw: the TMP; P15ay.1: the Desert Eagle; P15ay.2: the Galil)" );
-	Check( per[0] == 17 && per[1] == 4 && per[2] == 1 && per[3] == 1 && per[4] == 1, "P15as.3 loadout: 17 primary (P15aw: the TMP; P15ay.2: the Galil), 4 secondary (P15ay.1: the Desert Eagle), 1 melee (the knife), 1 explosive, 1 flash" );
+	Check( Count() == 25, "P15aq loadout: the catalogue has 25 rows (P15aw: the TMP; P15ay.1: the Desert Eagle; P15ay.2: the Galil; P15az.5: the ballistic shield)" );
+	Check( per[0] == 18 && per[1] == 4 && per[2] == 1 && per[3] == 1 && per[4] == 1, "P15as.3 loadout: 18 primary (P15aw: the TMP; P15ay.2: the Galil; P15az.5: the ballistic shield), 4 secondary (P15ay.1: the Desert Eagle), 1 melee (the knife), 1 explosive, 1 flash" );
 	Check( registry, "P15aq loadout: every catalogue class is in the weapon registry" );
 	Check( tokens, "P15aq loadout: a token is the class name without weapon_" );
 	Check( names, "P15aq loadout: display names are unique and non-empty" );
@@ -291,7 +291,7 @@ void TestLoadoutFilter( void )
 		for( int i = 0; i < Count(); i++ )
 			if( MatchesFilter( At( i ), (Filter)f ))
 				n[f]++;
-	Check( n[0] == 24 && n[1] == 17 && n[2] == 4 && n[3] == 1 && n[4] == 2, "P15as.3 filter: All 24, Primary 17 (P15ay.2: the Galil), Secondary 4 (P15ay.1: the Desert Eagle), Melee 1 (the knife), Grenade 2" );
+	Check( n[0] == 25 && n[1] == 18 && n[2] == 4 && n[3] == 1 && n[4] == 2, "P15as.3 filter: All 25, Primary 18 (P15ay.2: the Galil; P15az.5: the ballistic shield), Secondary 4 (P15ay.1: the Desert Eagle), Melee 1 (the knife), Grenade 2" );
 	bool gren = true;
 	for( int i = 0; i < Count(); i++ )
 		gren = gren && ( MatchesFilter( At( i ), Filter::Grenade ) == ( At( i ).slot == Slot::Explosive || At( i ).slot == Slot::Flash ));

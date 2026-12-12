@@ -40,6 +40,7 @@ struct WeaponNetExtra
 };
 
 class CBasePlayerGun;	// P15au.1
+class CBasePlayerShield;	// P15az.5
 
 class CBaseWeaponContext
 {
@@ -126,6 +127,10 @@ public:
 	virtual CBasePlayerGun *AsGun() { return nullptr; }
 	virtual const CBasePlayerGun *AsGun() const { return nullptr; }
 	bool IsGun() const { return AsGun() != nullptr; }
+	// P15az.5: nullptr unless the weapon is a shield (CBasePlayerShield overrides). A shield is not a gun (AsGun() is nullptr).
+	virtual CBasePlayerShield *AsShield() { return nullptr; }
+	virtual const CBasePlayerShield *AsShield() const { return nullptr; }
+	bool IsShield() const { return AsShield() != nullptr; }
 	// Tactical Force P11f: can this weapon keep one round in the chamber? Fixed per weapon, set by its constructor, read-only.
 	// P15az.4: the data lives in CBasePlayerGun; these are the read-only views for generic code (a knife, grenade, C4 or shield never chambers and never ejects).
 	// With a chamber, a reload with at least 1 round loaded fills to magazine + 1; from empty it fills to the magazine.
@@ -198,6 +203,12 @@ public:
 	float MeleeAnimLength( tf_weapon_anim::MeleeRole r, int *seqOut = nullptr, bool *fromModel = nullptr );	// the model length, else FallbackMeleeAnimLength( r )
 	virtual float FallbackMeleeAnimLength( tf_weapon_anim::MeleeRole r ) const { return 0.0f; }
 	virtual void OnMeleeHolsterStart() {}		// StartHolster sent the melee holster sequence
+	// P15az.5: the shield set (idle, draw, holster, bash), found by name, no fallbacks
+	bool UsesShieldAnims() const;			// the registry row of m_iId has shieldAnims
+	const tf_weapon_anim::ShieldAnimSet &ShieldAnims();	// resolved from the current view model, cached by its header
+	int ShieldAnim( tf_weapon_anim::ShieldRole r );	// the role's sequence, -1 when the model has none
+	float ShieldAnimLength( tf_weapon_anim::ShieldRole r, int *seqOut = nullptr, bool *fromModel = nullptr );	// the model length, else FallbackShieldAnimLength( r )
+	virtual float FallbackShieldAnimLength( tf_weapon_anim::ShieldRole r ) const { return 0.0f; }
 	bool IsAnimEmpty() const;			// a magazine weapon with m_iClip <= 0 (reserve ammo does not matter; the USP chambered round is inside m_iClip)
 	const tf_weapon_anim::AnimSet &NamedAnims();	// resolved from the current view model, cached by its header
 	int NamedAnim( tf_weapon_anim::Role r );	// Pick on NamedAnims(): the role, else its fallback, else -1
@@ -245,6 +256,9 @@ protected:
 	const tf_trigger::ModeDef m_triggerDef;	// P12i: set once by the constructor
 
 private:
+	tf_weapon_anim::ShieldAnimSet m_shieldSet;	// P15az.5: cache of ShieldAnims()
+	const studiohdr_t *m_shieldSetHdr = nullptr;
+	bool m_shieldSetValid = false;
 	tf_weapon_anim::MeleeAnimSet m_meleeSet;	// P15as: cache of MeleeAnims()
 	const studiohdr_t *m_meleeSetHdr = nullptr;
 	bool m_meleeSetValid = false;
