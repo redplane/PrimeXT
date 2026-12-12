@@ -127,6 +127,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_next_map.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_weapon_data_parse.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_profile.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_teams.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_bomb_rules.cpp"

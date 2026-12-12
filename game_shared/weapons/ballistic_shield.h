@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define BALLISTICSHIELD_P_MODEL		TF_WEAPON_MODEL( BALLISTICSHIELD_CODE, "p" )	// the one source of the p_ model (Precache, Spawn, Deploy, PlayerWeaponModel, registry, ground, back, armoury)
 #define BALLISTICSHIELD_HOLD_EXT	"shielded"	// ref_aim_shielded / crouch_aim_shielded (terror.mdl and sas.mdl); no reload pose
 #define BALLISTICSHIELD_DAMAGE_REDUCTION	80	// [human] 2026-12-11: whole damage points (P15az.6 reads it from the carried shield's context)
+#define BALLISTICSHIELD_HIT_SOUND	"weapons/ballistic-shield/hit_ballistic-shield.wav"	// P15az.6: the Counter-Strike metal ricochet (ric_metal-1) played where a hit is stopped
 #define BALLISTICSHIELD_BASHABLE	false	// [human] 2026-12-11: the ballistic shield cannot bash
 #define BALLISTICSHIELD_WEIGHT_KG	8.0f	// speed penalty = weight x tf_speed::kPenaltyPerKg while it is held; on the back it costs nothing
 #define BALLISTICSHIELD_WEIGHT		20	// HL auto-switch weight (TF has no auto switch)
@@ -61,6 +62,7 @@ public:
 	const char *ViewModel() const override { return BALLISTICSHIELD_V_MODEL; }
 	const char *WorldModel() const override { return BALLISTICSHIELD_P_MODEL; }
 	const char *HoldExtension() const override { return BALLISTICSHIELD_HOLD_EXT; }
+	const char *HitSound() const override { return BALLISTICSHIELD_HIT_SOUND; }
 };
 
 template<>

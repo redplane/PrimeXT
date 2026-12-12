@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "game.h"
 #include "tf_item_push_server.h"
+#include "tf_shield_server.h"
 
 Vector TF_FireBullets( CBaseEntity *shooter, int bullets, const Vector &origin, const matrix3x3 &orientation, float distance, float spread,
 	int bulletType, uint32_t seed, int damage, const IBulletDamageFilter *filter )
@@ -47,6 +48,33 @@ Vector TF_FireBullets( CBaseEntity *shooter, int bullets, const Vector &origin, 
 		SetBits(gpGlobals->trace_flags, FTRACE_MATERIAL_TRACE);
 		UTIL_TraceLine(origin, vecEnd, dont_ignore_monsters, ENT(shooter->pev), &tr);
 		ClearBits(gpGlobals->trace_flags, FTRACE_MATERIAL_TRACE);
+
+		// P15az.6: a shield on the path (held in front of its holder, or on his back) stops the bullet before whatever the engine found: the weapon's damage
+		// after the range falloff at the shield, less the shield's damage reduction, is what its holder takes; the target behind is not hit
+		tf_shield_server::BulletStop stop;
+		if ( tf_shield_server::InterceptBullet( shooter, origin, tr.vecEndPos, stop ) )
+		{
+			const tf_ballistics::BulletDef *shieldDef = tf_ballistics::GetBulletDef( bulletType );
+			const float shieldDist = ( stop.point - origin ).Length();
+			int stopDamage = shieldDef ? tf_ballistics::DamageAtDistance( *shieldDef, shieldDist ) : damage;
+			if ( !shieldDef && !stopDamage )
+				stopDamage = gSkillData.plrDmg9MM;	// the legacy default of the bullet loop below
+			const int left = tf_shield::ReduceDamage( stopDamage, stop.reduction );
+			tf_shield_server::HitEffects( stop.holder, stop.point, vecDir );
+			tf_shield_server::Log( stop.holder, stop.carry, tf_shield::Kind::Bullet, shooter, shieldDist, stopDamage, stop.reduction, left );
+			if ( left > 0 && ( !filter || filter->ApplyDamage( shooter, stop.holder ) ) )
+			{
+				TraceResult shieldTr = tr;
+				shieldTr.pHit = stop.holder->edict();
+				shieldTr.vecEndPos = stop.point;
+				shieldTr.flFraction = shieldDist / distance;
+				shieldTr.iHitgroup = tf_ballistics::kHitShield;
+				stop.holder->TraceAttack( shooter->pev, (float)left, vecDir, &shieldTr, DMG_BULLET | DMG_NEVERGIB );
+			}
+			itemScan.TestPellet( origin, stop.point, vecDir, bulletType, damage );
+			UTIL_BubbleTrail( origin, stop.point, shieldDist / 64.0 );
+			continue;
+		}
 
 		// do damage, paint decals
 		if (tr.flFraction != 1.0)

@@ -23,6 +23,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/hk_usp.h"
 #include "weapons/tf_weapon_anim.h"
 #include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_shield.h"
+#include "weapons/tf_ballistics.h"
 #include "weapons/tf_player_anim.h"
 #include "weapons/tf_shoot_anim.h"
 #include "weapons/tf_armoury.h"
@@ -314,6 +316,128 @@ void TestShieldRegistry( void )
 		&& strlen( c->token ) <= (size_t)tf_loadout_choice::kMaxTokenLength, "P15az.5 loadout: the catalogue row is in the Primary slot (token ballisticshield, name Ballistic Shield)" );
 }
 
+
+// ---- P15az.6: the shield's protection (the pure rule and geometry; the server side is tf_test_shield)
+bool V3Near( const float a[3], float x, float y, float z, float eps = 0.001f ) { return Near( a[0], x, eps ) && Near( a[1], y, eps ) && Near( a[2], z, eps ); }
+
+void TestShieldReduce( void )
+{
+	using tf_shield::ReduceDamage;
+	Check( ReduceDamage( 0, 80 ) == 0 && ReduceDamage( 79, 80 ) == 0 && ReduceDamage( 80, 80 ) == 0, "P15az.6 reduce: 0, 79 and 80 points become 0 with reduction 80" );
+	Check( ReduceDamage( 81, 80 ) == 1 && ReduceDamage( 115, 80 ) == 35 && ReduceDamage( 1000, 80 ) == 920, "P15az.6 reduce: 81 -> 1, 115 -> 35 (the AWP), 1000 -> 920" );
+	Check( ReduceDamage( -5, 80 ) == 0 && ReduceDamage( 50, 0 ) == 50 && ReduceDamage( 50, -10 ) == 50 && ReduceDamage( 0, 0 ) == 0, "P15az.6 reduce: a negative damage is 0, reduction 0 or negative leaves the damage" );
+	CBasePlayerShield *sh = nullptr;
+	ShieldSim s;
+	sh = s.w->AsShield();
+	Check( sh && tf_shield::ReduceDamage( 34, sh->DamageReduction()) == 0 && tf_shield::ReduceDamage( 113, sh->DamageReduction()) == 33, "P15az.6 reduce: the number is read from the ballistic shield's damage reduction property (80)" );
+	Check( !strcmp( s.w->HitSound(), BALLISTICSHIELD_HIT_SOUND ) && !strcmp( BALLISTICSHIELD_HIT_SOUND, "weapons/ballistic-shield/hit_ballistic-shield.wav" ), "P15az.6 reduce: the shield's hit sound is its own file" );
+	Check( tf_ballistics::kHitShield == 8 && tf_ballistics::PlayerHitgroupMultiplier( tf_ballistics::kHitShield ) == 1.0f, "P15az.6 reduce: the shield hit group is 8 and takes no multiplier" );
+}
+
+void TestShieldBox( void )
+{
+	using namespace tf_shield;
+	float id[4][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 0, 0, 0 } };
+	const float mins[3] = { -10, -5, -2 }, maxs[3] = { 10, 5, 2 };
+	Box b = BoxFromBone( id, mins, maxs );
+	Check( V3Near( b.centre, 0, 0, 0 ) && V3Near( b.half, 10, 5, 2 ), "P15az.6 box: an identity bone gives the centred box with the hitbox half sizes" );
+	float f = -1.0f;
+	const float a1[3] = { -20, 0, 0 }, a2[3] = { 20, 0, 0 };
+	Check( SegmentHitsBox( b, a1, a2, f ) && Near( f, 0.25 ), "P15az.6 box: a segment through the centre enters at fraction 0.25" );
+	const float m1[3] = { -20, 0, 2.01f }, m2[3] = { 20, 0, 2.01f }, h1[3] = { -20, 0, 1.99f }, h2[3] = { 20, 0, 1.99f };
+	Check( !SegmentHitsBox( b, m1, m2, f ) && SegmentHitsBox( b, h1, h2, f ), "P15az.6 box: a parallel segment 0.01 above the top face misses, 0.01 below hits" );
+	const float in1[3] = { 1, 1, 0 }, in2[3] = { 30, 0, 0 };
+	Check( SegmentHitsBox( b, in1, in2, f ) && Near( f, 0.0 ), "P15az.6 box: a segment starting inside enters at fraction 0" );
+	const float e1[3] = { -20, 0, 0 }, e2[3] = { -12, 0, 0 };
+	Check( !SegmentHitsBox( b, e1, e2, f ), "P15az.6 box: a segment that ends before the box misses" );
+	const float p1[3] = { -20, 1, 1 }, p2[3] = { 20, 1, 1 }, o1[3] = { -20, 6, 1 }, o2[3] = { 20, 6, 1 };
+	Check( SegmentHitsBox( b, p1, p2, f ) && !SegmentHitsBox( b, o1, o2, f ), "P15az.6 box: a segment parallel to a face is inside or outside its slab" );
+	const float d1[3] = { 0, 0, 0 };
+	Check( SegmentHitsBox( b, d1, d1, f ) && Near( f, 0.0 ) && !SegmentHitsBox( b, a1, a1, f ), "P15az.6 box: a zero length segment is a point test" );
+
+	// rotated: yaw 90 turns the long axis along world y
+	float yaw90[4][3];
+	const float o0[3] = { 0, 0, 0 }, ang90[3] = { 0, 90, 0 };
+	FromOriginAngles( o0, ang90, yaw90 );
+	Box r = BoxFromBone( yaw90, mins, maxs );
+	const float x1[3] = { -20, 0, 0 }, x2[3] = { 20, 0, 0 };
+	Check( SegmentHitsBox( r, x1, x2, f ) && Near( f, 0.375 ), "P15az.6 box: the box turned 90 degrees in yaw is 5 u wide along world x (enters at x = -5, fraction 0.375)" );
+	// roll 30 and a translation: a segment along the box's own first axis through its centre enters at 0.25 whatever the rotation
+	const float org[3] = { 100, -40, 7 }, ang[3] = { 20, 33, 30 };
+	float m[4][3];
+	FromOriginAngles( org, ang, m );
+	Box t = BoxFromBone( m, mins, maxs );
+	const float s1[3] = { t.centre[0] - t.axis[0][0] * 20, t.centre[1] - t.axis[0][1] * 20, t.centre[2] - t.axis[0][2] * 20 };
+	const float s2[3] = { t.centre[0] + t.axis[0][0] * 20, t.centre[1] + t.axis[0][1] * 20, t.centre[2] + t.axis[0][2] * 20 };
+	Check( SegmentHitsBox( t, s1, s2, f ) && Near( f, 0.25, 0.001 ), "P15az.6 box: a rotated, moved box is hit along its own axis at 0.25" );
+	const float n1[3] = { t.centre[0] + t.axis[2][0] * 2.05f - t.axis[0][0] * 20, t.centre[1] + t.axis[2][1] * 2.05f - t.axis[0][1] * 20, t.centre[2] + t.axis[2][2] * 2.05f - t.axis[0][2] * 20 };
+	const float n2[3] = { n1[0] + t.axis[0][0] * 40, n1[1] + t.axis[0][1] * 40, n1[2] + t.axis[0][2] * 40 };
+	Check( !SegmentHitsBox( t, n1, n2, f ), "P15az.6 box: 0.05 above the top face of the rotated box misses" );
+	// a translated bone and an off-centre hitbox
+	float tr[4][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 100, 0, 0 } };
+	const float om[3] = { -1, -2, -3 }, ox[3] = { 3, 2, 1 };
+	Box off = BoxFromBone( tr, om, ox );
+	Check( V3Near( off.centre, 101, 0, -1 ) && V3Near( off.half, 2, 2, 2 ), "P15az.6 box: a translated bone and an off-centre hitbox give the centre (101, 0, -1), half sizes 2" );
+	float c[3];
+	BoxCorner( off, 7, c );
+	Check( V3Near( c, 103, 2, 1 ), "P15az.6 box: corner 7 is the max corner" );
+	BoxCorner( off, 0, c );
+	Check( V3Near( c, 99, -2, -3 ), "P15az.6 box: corner 0 is the min corner" );
+}
+
+void TestShieldMatrix( void )
+{
+	using namespace tf_shield;
+	const float zero[3] = { 0, 0, 0 };
+	float m[4][3];
+	const float yaw[3] = { 0, 90, 0 }, pitch[3] = { 90, 0, 0 }, roll[3] = { 0, 0, 90 };
+	FromOriginAngles( zero, yaw, m );
+	Check( V3Near( m[0], 0, 1, 0 ) && V3Near( m[1], -1, 0, 0 ) && V3Near( m[2], 0, 0, 1 ), "P15az.6 matrix: yaw 90 turns forward to +y, left to -x" );
+	FromOriginAngles( zero, pitch, m );
+	Check( V3Near( m[0], 0, 0, -1 ) && V3Near( m[2], 1, 0, 0 ), "P15az.6 matrix: pitch 90 points forward down (the engine pitch sign)" );
+	FromOriginAngles( zero, roll, m );
+	Check( V3Near( m[1], 0, 0, 1 ) && V3Near( m[2], 0, -1, 0 ), "P15az.6 matrix: roll 90 turns left to up" );
+	// Concat: the parent a quarter turn in yaw at (10, 0, 0), the child 1 u ahead of it
+	float par[4][3], loc[4][3], out[4][3];
+	const float po[3] = { 10, 0, 0 }, lo[3] = { 1, 0, 0 };
+	FromOriginAngles( po, yaw, par );
+	FromOriginAngles( lo, zero, loc );
+	Concat( par, loc, out );
+	Check( V3Near( out[3], 10, 1, 0 ) && V3Near( out[0], 0, 1, 0 ), "P15az.6 matrix: Concat puts the child 1 u along the parent's forward (10, 1, 0), turned with it" );
+	// InvertRigid and TransformPoint
+	const float ro[3] = { 5, -7, 3 }, ra[3] = { 20, 40, 60 };
+	float g[4][3], inv[4][3], idm[4][3];
+	FromOriginAngles( ro, ra, g );
+	InvertRigid( g, inv );
+	Concat( g, inv, idm );
+	Check( V3Near( idm[0], 1, 0, 0, 0.0005f ) && V3Near( idm[1], 0, 1, 0, 0.0005f ) && V3Near( idm[2], 0, 0, 1, 0.0005f ) && V3Near( idm[3], 0, 0, 0, 0.0005f ), "P15az.6 matrix: a matrix times its inverse is the identity" );
+	const float pt[3] = { 1, 2, 3 };
+	float w[3], back[3];
+	TransformPoint( g, pt, w );
+	TransformPoint( inv, w, back );
+	Check( V3Near( back, 1, 2, 3, 0.001f ), "P15az.6 matrix: TransformPoint and the inverse bring a point back" );
+}
+
+void TestShieldCarry( void )
+{
+	using namespace tf_shield;
+	Check( CarryOf( false, true, true ) == Carry::None && CarryOf( false, true, false ) == Carry::None, "P15az.6 carry: a dead holder protects nobody" );
+	Check( CarryOf( true, false, false ) == Carry::None && CarryOf( true, false, true ) == Carry::None, "P15az.6 carry: a living player without a shield has none" );
+	Check( CarryOf( true, true, true ) == Carry::InHand && CarryOf( true, true, false ) == Carry::OnBack, "P15az.6 carry: active = in hand, carried but not active = on the back" );
+	Check( !strcmp( CarryName( Carry::None ), "none" ) && !strcmp( CarryName( Carry::InHand ), "hand" ) && !strcmp( CarryName( Carry::OnBack ), "back" ), "P15az.6 carry: the names" );
+	Check( !strcmp( KindName( Kind::Bullet ), "bullet" ) && !strcmp( KindName( Kind::Melee ), "melee" ) && !strcmp( KindName( Kind::Blast ), "blast" ), "P15az.6 carry: the hit kind names" );
+}
+
+void TestShieldHook( void )
+{
+	using namespace tf_shield;
+	auto reduces = []( int bits ) { return HookReduces( bits, DMG_BULLET, DMG_SLASH, DMG_CLUB, DMG_BLAST ); };
+	Check( reduces( DMG_SLASH ) && reduces( DMG_CLUB ) && reduces( DMG_BLAST ) && reduces( DMG_SLASH | DMG_NEVERGIB ), "P15az.6 hook: slash, club and blast damage are reduced" );
+	Check( !reduces( DMG_BULLET ) && !reduces( DMG_BULLET | DMG_BLAST ) && !reduces( DMG_BULLET | DMG_NEVERGIB ), "P15az.6 hook: a bullet is never reduced by the hook (the bullet loop did it)" );
+	Check( !reduces( DMG_FALL ) && !reduces( DMG_DROWN ) && !reduces( DMG_BURN ) && !reduces( DMG_GENERIC ) && !reduces( DMG_ACID ) && !reduces( 0 ), "P15az.6 hook: falls, drowning, burns and generic damage are not reduced" );
+	Check( HookKind( DMG_BLAST, DMG_BLAST ) == Kind::Blast && HookKind( DMG_SLASH, DMG_BLAST ) == Kind::Melee && HookKind( DMG_CLUB, DMG_BLAST ) == Kind::Melee, "P15az.6 hook: a blast is a blast, slash and club are melee" );
+}
+
 void ShieldSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -322,6 +446,11 @@ void ShieldSelfTest_f( void )
 	TestShieldAnimSet();
 	TestShieldModelsComplete();
 	TestShieldRegistry();
+	TestShieldReduce();
+	TestShieldBox();
+	TestShieldMatrix();
+	TestShieldCarry();
+	TestShieldHook();
 	gEngfuncs.Con_Printf( "tf_shield_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
