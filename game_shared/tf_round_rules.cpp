@@ -12,6 +12,23 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_round_rules
 {
+Decision Eliminated( const Counts &c, bool bombPlanted )
+{
+	// row 4: every Special Force dead, a Rebel alive or no Rebel at all (also with the bomb planted)
+	if( c.sf > 0 && c.sfAlive <= 0 && c.sfDead > 0 && ( c.rebelsAlive > 0 || c.rebels == 0 ) )
+		return { Winner::Rebel, Why::SfEliminated };
+	if( !bombPlanted && c.rebels > 0 )
+	{
+		// row 5: every Rebel dead, a Special Force alive or no Special Force at all
+		if( c.rebelsAlive <= 0 && c.rebelsDead > 0 && ( c.sfAlive > 0 || c.sf == 0 ) )
+			return { Winner::SpecialForce, Why::RebelsEliminated };
+		// row 6: both teams have players and everybody is dead
+		if( c.sf > 0 && c.rebelsAlive <= 0 && c.sfAlive <= 0 && c.rebelsDead > 0 && c.sfDead > 0 )
+			return { Winner::Draw, Why::AllDead };
+	}
+	return { Winner::None, Why::None };
+}
+
 Decision Decide( const Counts &c, const BombState &b, bool clockExpired, bool roundsWithOneTeam )
 {
 	const Decision none = { Winner::None, Why::None };
@@ -27,18 +44,9 @@ Decision Decide( const Counts &c, const BombState &b, bool clockExpired, bool ro
 	if( b.defused )
 		return { Winner::SpecialForce, Why::BombDefused };
 
-	if( both )
-	{
-		if( c.sfAlive <= 0 && c.sfDead > 0 && c.rebelsAlive > 0 )
-			return { Winner::Rebel, Why::SfEliminated };
-		if( !b.planted )
-		{
-			if( c.rebelsAlive <= 0 && c.rebelsDead > 0 && c.sfAlive > 0 )
-				return { Winner::SpecialForce, Why::RebelsEliminated };
-			if( c.rebelsAlive <= 0 && c.sfAlive <= 0 && c.rebelsDead > 0 && c.sfDead > 0 )
-				return { Winner::Draw, Why::AllDead };
-		}
-	}
+	const Decision e = Eliminated( c, b.planted );	// P15az.1: rows 4 to 6, shared with the team rounds of P15az.7
+	if( e.winner != Winner::None )
+		return e;
 
 	if( clockExpired && !b.planted )
 		return { Winner::SpecialForce, Why::TargetSaved };

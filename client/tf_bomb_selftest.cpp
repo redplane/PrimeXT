@@ -351,12 +351,24 @@ void TestRoundDecide()
 	Check( Decide( Cn( 2, 2, 2, 2 ), planted, true, true ).winner == Winner::None, "round: time-out with the bomb planted -> no decision (a planted bomb stops the clock)" );
 	Check( Is( Decide( Cn( 2, 0, 2, 1 ), none, true, true ), Winner::SpecialForce, Why::RebelsEliminated ), "round: rebels-eliminated comes before target-saved" );
 
-	// one team empty (Q-F1b): rows 2, 3 and 7 apply, 4 to 6 do not
+	// one team empty (Q-F1b, P15az.1): rows 2 to 5 and 7 apply, 6 (draw) does not
 	Check( Is( Decide( Cn( 1, 1, 0, 0 ), exploded, false, true ), Winner::Rebel, Why::TargetBombed ), "round: a lone Rebel's explosion ends the round (one-team rule on)" );
 	Check( Is( Decide( Cn( 1, 1, 0, 0 ), defused, false, true ), Winner::SpecialForce, Why::BombDefused ), "round: defused with no Special Force counted (one-team rule on)" );
 	Check( Is( Decide( Cn( 1, 1, 0, 0 ), none, true, true ), Winner::SpecialForce, Why::TargetSaved ), "round: a lone Rebel's time-out -> Special Force win (one-team rule on)" );
-	Check( Decide( Cn( 1, 0, 0, 0 ), none, false, true ).winner == Winner::None, "round: a lone Rebel dead -> no extermination, no draw (one-team rule on)" );
-	Check( Decide( Cn( 0, 0, 1, 0 ), none, false, true ).winner == Winner::None, "round: a lone Special Force dead -> no decision (one-team rule on)" );
+	Check( Is( Decide( Cn( 1, 0, 0, 0 ), none, false, true ), Winner::SpecialForce, Why::RebelsEliminated ), "round: a lone Rebel dead, no bomb -> Special Force win (rebels-eliminated, P15az.1)" );
+	Check( Is( Decide( Cn( 0, 0, 1, 0 ), none, false, true ), Winner::Rebel, Why::SfEliminated ), "round: a lone Special Force dead -> Rebel win (sf-eliminated, P15az.1)" );
+	Check( Decide( Cn( 1, 0, 0, 0 ), planted, false, true ).winner == Winner::None, "round: a lone Rebel dead with the bomb planted -> the bomb decides (P15az.1)" );
+	Check( Is( Decide( Cn( 1, 0, 0, 0 ), plantedExploded, false, true ), Winner::Rebel, Why::TargetBombed ), "round: a lone Rebel dead, the bomb exploded -> Rebel win (target-bombed, P15az.1)" );
+	Check( Is( Decide( Cn( 0, 0, 1, 0 ), planted, false, true ), Winner::Rebel, Why::SfEliminated ), "round: a lone Special Force dead with a bomb flag -> Rebel win (row order, P15az.1)" );
+	Check( Is( Decide( Cn( 2, 0, 0, 0 ), none, false, true ), Winner::SpecialForce, Why::RebelsEliminated ), "round: two Rebels, both dead, no Special Force -> Special Force win (P15az.1)" );
+	Check( Decide( Cn( 2, 1, 0, 0 ), none, false, true ).winner == Winner::None, "round: two Rebels, one alive, no Special Force -> no decision (P15az.1)" );
+	Check( Decide( Cn( 1, 0, 0, 0 ), none, false, false ).winner == Winner::None, "round: a lone Rebel dead, one-team rule off -> free play, no decision (P15az.1)" );
+	Check( Is( Decide( Cn( 1, 0, 1, 0 ), none, false, true ), Winner::Draw, Why::AllDead ), "round: both teams present and dead -> draw still needs both teams (P15az.1)" );
+	// P15az.1: Eliminated directly (the shared rows 4 to 6)
+	Check( Is( Eliminated( Cn( 1, 0, 0, 0 ), false ), Winner::SpecialForce, Why::RebelsEliminated ) && Eliminated( Cn( 1, 0, 0, 0 ), true ).winner == Winner::None, "eliminated: a lone Rebel dead, with and without a bomb" );
+	Check( Is( Eliminated( Cn( 0, 0, 1, 0 ), false ), Winner::Rebel, Why::SfEliminated ) && Is( Eliminated( Cn( 0, 0, 1, 0 ), true ), Winner::Rebel, Why::SfEliminated ), "eliminated: a lone Special Force dead, with and without a bomb" );
+	Check( Is( Eliminated( Cn( 1, 0, 1, 0 ), false ), Winner::Draw, Why::AllDead ) && Eliminated( Cn( 1, 0, 1, 0 ), true ).winner == Winner::None, "eliminated: everybody dead is a draw only without a bomb" );
+	Check( Eliminated( Cn( 1, 1, 1, 1 ), false ).winner == Winner::None && Eliminated( Cn( 0, 0, 0, 0 ), false ).winner == Winner::None && Eliminated( Cn( 0, 0, 0, 0 ), true ).winner == Winner::None, "eliminated: everybody alive or nobody -> no decision" );
 	Check( Decide( Cn( 1, 1, 0, 0 ), exploded, true, false ).winner == Winner::None, "round: one team empty, one-team rule off -> no decision even with an explosion (waiting)" );
 	Check( Decide( Cn( 0, 0, 1, 1 ), none, true, false ).winner == Winner::None, "round: the other team empty, one-team rule off -> no decision" );
 	Check( Is( Decide( Cn( 1, 1, 1, 1 ), exploded, false, false ), Winner::Rebel, Why::TargetBombed ), "round: both teams present, one-team rule off -> the rules apply" );
