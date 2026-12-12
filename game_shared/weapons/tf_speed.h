@@ -59,6 +59,16 @@ constexpr float kMinCrouchSpeed = kBaseMaxSpeed * kCrouchFactor;
 // The walk key scales by the same factor, so it stays proportional. A frozen speed (the plant / defuse freeze), a maxspeed of 0 (no limit), a negative or NaN one keep the plain kCrouchFactor.
 float CrouchMoveScale( float maxspeed );
 
+// P15az.12 (human, 2026-12-13: "Crouch-walking: Fix it, player cannot walk while crouching"): the walk key has no effect while crouched. The walk key shrinks the command to a
+// wish speed of 23 to 29 u/s, below what friction allows (sv_stopspeed 100 x sv_friction 4, sv_accelerate 10: anything under about 40 u/s stalls at 2 to 3 u/s), so a crouched player
+// that held walk could not move. A crouched player now always moves at the crouch top speed (maxspeed x CrouchMoveScale, 49.1 u/s), walk key or not.
+// The pmove command is already shrunk by the client's walk key (cl_forwardspeed 400 x cl_movespeedkey 0.171875 = 68.75, kMinMaxSpeed), so PM_Duck rescales the horizontal
+// (forward / side) input by magnitude: an input of at least kCrouchFullInput x the walk (the walk key, a run, a bot's full command) gives the crouch top speed; a smaller
+// (partial) input gives the same share of it (proportional), keeping the direction. A frozen speed, a maxspeed of 0 (no limit), a negative, NaN or infinite one, and a zero
+// or NaN input keep the plain CrouchMoveScale (nothing to normalise). Returns the factor for forwardmove and sidemove.
+constexpr float kCrouchFullInput = 0.95f;
+float CrouchCommandScale( float maxspeed, float inputMagnitude );
+
 static_assert( kMinMaxSpeed > 0.0f && kMinMaxSpeed < kBaseMaxSpeed, "the floor is a real, slower speed" );
 static_assert( kMinCrouchSpeed < kMinMaxSpeed, "the crouch floor is slower than the walking floor" );
 static_assert( kRunThreshold > kMinMaxSpeed && kRunThreshold < kBaseMaxSpeed - kAwpCalibrationPenalty - kScopeZoomExtraPenalty, "walk < run threshold < slowest run" );

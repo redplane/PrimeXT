@@ -44,6 +44,20 @@ float CrouchMoveScale( float maxspeed )
 	return scale > kCrouchFactor ? scale : kCrouchFactor;
 }
 
+float CrouchCommandScale( float maxspeed, float inputMagnitude )
+{
+	const float plain = CrouchMoveScale( maxspeed );
+	if( !( maxspeed > 0.0f ) || maxspeed > 3.0e38f || IsFrozenSpeed( maxspeed ))	// no limit, NaN, negative, +inf, or the plant / defuse freeze
+		return plain;
+	if( !( inputMagnitude > 0.0f ) || inputMagnitude > 3.0e38f )	// no input, NaN, negative, +inf: nothing to normalise
+		return plain;
+	const float top = maxspeed * plain;	// the crouch top speed (49.1 u/s for every maxspeed above it)
+	const float walk = kMinMaxSpeed < maxspeed ? kMinMaxSpeed : maxspeed;
+	const float full = walk * kCrouchFullInput;
+	const float target = inputMagnitude >= full ? top : top * inputMagnitude / full;
+	return target / inputMagnitude;
+}
+
 float EffectiveMaxSpeed( bool alive, bool observing, bool hasActiveWeapon, float weaponPenalty, bool frozen )
 {
 	if( !alive || observing )

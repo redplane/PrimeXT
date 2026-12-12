@@ -158,8 +158,10 @@ void CNpcBase::TraceAttack( entvars_t *pevAttacker, float flDamage, Vector vecDi
 {
 	if( !pev->takedamage )
 		return;
-	m_LastHitGroup = ptr->iHitgroup;
-	flDamage *= tf_ballistics::PlayerHitgroupMultiplier( ptr->iHitgroup );
+	// P15az.13: a blast is never a head, stomach or leg hit (generic, x1), as for the player
+	const int hitgroup = tf_ballistics::EffectiveHitgroup( ptr->iHitgroup, ( bitsDamageType & DMG_BLAST ) != 0 );
+	m_LastHitGroup = hitgroup;
+	flDamage *= tf_ballistics::PlayerHitgroupMultiplier( hitgroup );
 	SpawnBlood( ptr->vecEndPos, BloodColor(), flDamage );
 	TraceBleed( flDamage, vecDir, ptr, bitsDamageType );
 	AddMultiDamage( pevAttacker, this, flDamage, bitsDamageType );

@@ -13,6 +13,8 @@ Usage: tf_test_shield <client#> <stage> [args]. Stages (the holder is a client; 
   melee <front|side|behind> <box|body> <stopped|full>     a 35 point slash (the knife's damage) from 60 u out: box = on the shield side, in line with the shield box; body = from that side of the holder, at his chest
   knife <attacker#> <front|side|left|behind> <box|body> <stopped|full>     the real knife slash (tf_player_melee::Slash) of another client (a bot, tf_bot_add) from 22 u beyond the box (or at the body)
   blast <front|side|behind> <box|body> <stopped|full>     RadiusDamage( 120, radius 300 ) from 100 u out, like an M61 (box / body as above)
+  blastdirect <group> <blast|bullet> <from> <box|body> <stopped|full>   (P15az.13) one hit of 120 (blast) or 30 (bullet) with the trace hit group 1 head, 2 chest, 3 stomach, 6 leg: a blast takes no hit group (x1), a bullet keeps it
+  blastradius <elevation> [n]  (P15az.13) n real RadiusDamage blasts of 120 from 100 u at that elevation (90 = above, a head hit): none does more than 120, none records a hit group
   clear                        remove the weapon boxes the stages made
   backfit <x> <y> <z> [tilt]   (shield held, yaw 0) print the back row that stands the shield vertically straight with its centre at x y z from the holder
   tele <x> <y> <z> [yaw] [pitch]   put the holder there, facing yaw (pitch + = down)
@@ -360,6 +362,100 @@ void StageBlast( CBasePlayer *pl, const char *from, const char *target, const ch
 	Line( "blast", ok, why );
 }
 
+// P15az.13: the hit group rule. direct: one hit with the given hit group the engine trace met (1 head, 2 chest, 3 stomach, 6 leg), as RadiusDamage hands it to TraceAttack (a blast)
+// or a bullet does, from the shield side (box) or the body side: a blast takes no hit group (x1, minus the shield's reduction when the shield stops it), a bullet keeps it
+void StageBlastDirect( CBasePlayer *pl, int group, const char *kind, const char *from, const char *target, const char *expect )
+{
+	const bool wantStop = !strcmp( expect, "stopped" );
+	const bool blast = !strcmp( kind, "blast" );
+	const bool box = !strcmp( target, "box" );
+	const char *carry = "none";
+	int reduction = 0;
+	Vector src, aim;
+	if( !Source( pl, box, from, 100.0f, src, aim, &carry, &reduction ))
+	{
+		Line( "blastdirect", false, "the holder has no shield box" );
+		return;
+	}
+	CBaseEntity *probe = MakeProbe( src );
+	if( !probe )
+	{
+		Line( "blastdirect", false, "the probe was not created" );
+		return;
+	}
+	const float dmg = blast ? 120.0f : 30.0f;
+	const float h0 = pl->pev->health;
+	const int count0 = tf_shield_server::g_lastHit.count;
+	TraceResult tr;
+	memset( &tr, 0, sizeof( tr ));
+	tr.flFraction = 0.5f;
+	tr.iHitgroup = group;
+	tr.pHit = pl->edict();
+	tr.vecEndPos = pl->pev->origin;
+	ClearMultiDamage();
+	pl->TraceAttack( probe->pev, dmg, ( aim - src ).Normalize(), &tr, blast ? DMG_BLAST : DMG_BULLET );
+	ApplyMultiDamage( probe->pev, probe->pev );
+	const int taken = (int)( h0 - pl->pev->health );
+	const bool stopped = tf_shield_server::g_lastHit.count > count0;
+	const float mult = blast ? 1.0f : tf_ballistics::PlayerHitgroupMultiplier( group );
+	const int full = (int)( dmg * mult );
+	int expected = full;
+	if( stopped )
+		expected = tf_shield::ReduceDamage( full, reduction );
+	bool ok = ( stopped == wantStop ) && taken >= expected - 1 && taken <= expected + 1 && ( !blast || pl->m_LastHitGroup == tf_ballistics::kHitGeneric );
+	if( stopped )
+		ok = ok && tf_shield_server::g_lastHit.before >= full - 1 && tf_shield_server::g_lastHit.before <= full + 1;
+	char why[260];
+	snprintf( why, sizeof( why ), "a %s of %.0f with trace hit group %d from the %s at the %s: %s (carry %s, reduction %d, before %d after %d), the holder lost %d (expected %d, x%.2f), m_LastHitGroup %d", kind, dmg, group, from, target,
+		stopped ? "STOPPED" : "not stopped", carry, reduction, stopped ? tf_shield_server::g_lastHit.before : 0, stopped ? tf_shield_server::g_lastHit.after : 0, taken, expected, mult, pl->m_LastHitGroup );
+	UTIL_Remove( probe );
+	pl->pev->health = 1000;
+	Line( "blastdirect", ok, why );
+}
+
+// the real RadiusDamage path: n blasts of 120 (radius 300) from 100 u away at the elevation (degrees, 90 = straight above, a head hit), the player's BodyTarget is random so the trace meets
+// the head, chest or legs; no hit may be multiplied (a blast never does more than its 120) and none may record a head: counts the hit groups the traces met
+void StageBlastRadius( CBasePlayer *pl, float elevDeg, int n )
+{
+	if( n < 1 ) n = 1;
+	if( n > 200 ) n = 200;
+	const float r = elevDeg * 3.14159265f / 180.0f;
+	const Vector src = pl->pev->origin + Vector( 100.0f * cosf( r ), 0.0f, 100.0f * sinf( r ));
+	CBaseEntity *probe = MakeProbe( src );
+	if( !probe )
+	{
+		Line( "blastradius", false, "the probe was not created" );
+		return;
+	}
+	int groups[12] = { 0 }, maxTaken = 0, minTaken = 100000, badGroup = 0, traced = 0;
+	for( int i = 0; i < n; i++ )
+	{
+		pl->pev->health = 1000;
+		pl->m_LastHitGroup = -1;
+		TraceResult dt;
+		UTIL_TraceLine( src, pl->BodyTarget( src ), dont_ignore_monsters, probe->edict(), &dt );
+		RadiusDamage( src, probe->pev, probe->pev, 120.0f, 300.0f, CLASS_NONE, DMG_BLAST );
+		const int taken = (int)( 1000.0f - pl->pev->health );
+		if( dt.pHit == pl->edict() && dt.iHitgroup >= 0 && dt.iHitgroup < 12 ) { groups[dt.iHitgroup]++; traced++; }
+		if( taken > maxTaken ) maxTaken = taken;
+		if( taken < minTaken ) minTaken = taken;
+		if( pl->m_LastHitGroup > tf_ballistics::kHitGeneric ) badGroup++;	// -1: no TraceAttack call (the blast did not see him)
+	}
+	pl->pev->health = 1000;
+	char why[260];
+	snprintf( why, sizeof( why ), "%d blasts of 120 from 100 u at elevation %.0f: the damage taken %d..%d (a blast is at most 120), m_LastHitGroup above generic %d times; sample traces met hit groups head %d chest %d stomach %d legs %d",
+		n, elevDeg, minTaken, maxTaken, badGroup, groups[1], groups[2], groups[3], groups[6] + groups[7] );
+	UTIL_Remove( probe );
+	if( traced < n / 2 )
+	{
+		char bad[330];
+		snprintf( bad, sizeof( bad ), "INVALID SETUP: only %d of %d traces from the blast met the holder (a wall or the ceiling is in the way; use another elevation). %s", traced, n, why );
+		Line( "blastradius", false, bad );
+		return;
+	}
+	Line( "blastradius", maxTaken <= 120 && minTaken > 0 && badGroup == 0, why );
+}
+
 void StageStatus( CBasePlayer *pl )
 {
 	tf_shield::Box b;
@@ -537,6 +633,8 @@ void Cmd_TestShield_f( void )
 	}
 	else if( !strcmp( stage, "melee" )) StageMelee( pl, a3, a4, a5 );
 	else if( !strcmp( stage, "blast" )) StageBlast( pl, a3, a4, a5 );
+	else if( !strcmp( stage, "blastdirect" )) StageBlastDirect( pl, atoi( a3 ), a4, a5, a6, CMD_ARGC() > 7 ? CMD_ARGV( 7 ) : "full" );	// blastdirect <group> <blast|bullet> <from> <box|body> <stopped|full>
+	else if( !strcmp( stage, "blastradius" )) StageBlastRadius( pl, (float)atof( a3 ), a4[0] ? atoi( a4 ) : 20 );	// blastradius <elevation> [n]
 	else if( !strcmp( stage, "knife" ))	// knife <attacker#> <front|side|left|behind> <box|body> <stopped|full>
 	{
 		edict_t *ae = INDEXENT( atoi( a3 ));

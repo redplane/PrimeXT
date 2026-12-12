@@ -75,6 +75,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_reload.h"
 #include "weapons/tf_shells.h"
 #include "weapons/tf_speed.h"
+#include "weapons/tf_shield.h"
 #include "weapons/tf_carry.h"
 #include "weapons/tf_pellets.h"
 #include "weapons/tf_shotgun_reload.h"
@@ -256,6 +257,23 @@ static void TestBallistics( void )
 	Check( Near( PlayerHitgroupMultiplier( kHitLeftArm ), 1.0f ) && Near( PlayerHitgroupMultiplier( kHitRightArm ), 1.0f )
 		&& Near( PlayerHitgroupMultiplier( kHitLeftLeg ), 0.75f ) && Near( PlayerHitgroupMultiplier( kHitRightLeg ), 0.75f )
 		&& Near( PlayerHitgroupMultiplier( 10 ), 1.0f ), "PlayerHitgroupMultiplier arms 1, legs 0.75, unknown 10 -> 1" );
+	// P15az.13: a blast takes no hit group (generic, x1: a head blast does the same damage as a chest blast); a bullet keeps its group (head still x4)
+	{
+		bool allGeneric = true, blastFlat = true, bulletKept = true;
+		for( int g = 0; g <= 10; g++ )
+		{
+			if( EffectiveHitgroup( g, true ) != kHitGeneric ) allGeneric = false;
+			if( !Near( PlayerHitgroupMultiplier( EffectiveHitgroup( g, true )), 1.0f )) blastFlat = false;
+			if( EffectiveHitgroup( g, false ) != g ) bulletKept = false;
+		}
+		Check( allGeneric && blastFlat, "EffectiveHitgroup: a blast is generic, x1, for every hit group (head, stomach and legs included)" );
+		Check( bulletKept && Near( PlayerHitgroupMultiplier( EffectiveHitgroup( kHitHead, false )), 4.0f )
+			&& Near( PlayerHitgroupMultiplier( EffectiveHitgroup( kHitStomach, false )), 1.25f ) && Near( PlayerHitgroupMultiplier( EffectiveHitgroup( kHitLeftLeg, false )), 0.75f ), "EffectiveHitgroup: a bullet keeps its hit group (head x4, stomach x1.25, leg x0.75)" );
+		const int blastDmg = 120;
+		Check( (int)( blastDmg * PlayerHitgroupMultiplier( EffectiveHitgroup( kHitHead, true ))) == (int)( blastDmg * PlayerHitgroupMultiplier( EffectiveHitgroup( kHitChest, true ))) && (int)( blastDmg * PlayerHitgroupMultiplier( EffectiveHitgroup( kHitHead, true ))) == 120,
+			"a blast at head height does the same damage as at chest height (120, not 480)" );
+		Check( tf_shield::ReduceDamage( (int)( blastDmg * PlayerHitgroupMultiplier( EffectiveHitgroup( kHitHead, true ))), 80 ) == 40, "a blast on a shield holder is the blast damage minus 80 (120 -> 40), with no x4" );
+	}
 }
 
 static void TestLoadoutAndPaths( void )
@@ -1775,6 +1793,39 @@ static void TestSpeed( void )
 	Check( CrouchMoveScale( kFrozenSpeed ) == kCrouchFactor && CrouchMoveScale( kFrozenReadLimit ) == kCrouchFactor, "tf_speed: a frozen speed (plant / defuse) keeps the plain factor" );
 	Check( CrouchMoveScale( 0.0f ) == kCrouchFactor && CrouchMoveScale( -5.0f ) == kCrouchFactor && CrouchMoveScale( nan ) == kCrouchFactor, "tf_speed: maxspeed 0 (no limit), negative or NaN keeps the plain factor" );
 	Check( CrouchMoveScale( inf ) == kCrouchFactor && CrouchMoveScale( 1.6f ) == 1.0f && CrouchMoveScale( 30.0f ) == 1.0f && Near( 60.0f * CrouchMoveScale( 60.0f ), 49.1175f, 0.001f ), "tf_speed: +inf is the plain factor; a maxspeed at or under the floor is not slowed (never above maxspeed)" );
+
+	// P15az.12: the walk key has no effect crouched: the horizontal input is normalised to the crouch top speed
+	{
+		const float top = kMinCrouchSpeed;
+		// crouch + walk key (the client's command 400 x 0.171875 = 68.75) gives the top speed, empty-handed and with the shield alike
+		Check( Near( 68.75f * CrouchCommandScale( 147.5f, 68.75f ), top, 0.001f ) && Near( 68.75f * CrouchCommandScale( shieldMax, 68.75f ), top, 0.001f ), "tf_speed: crouch + walk gives the crouch speed 49.1 (empty-handed and shield)" );
+		// crouch without the walk key (a full run command, clipped to maxspeed) is unchanged: 49.1
+		Check( Near( 147.5f * CrouchCommandScale( 147.5f, 147.5f ), top, 0.001f ) && Near( 147.5f * CrouchCommandScale( 147.5f, 147.5f ), 147.5f * CrouchMoveScale( 147.5f ), 0.001f )
+			&& Near( shieldMax * CrouchCommandScale( shieldMax, shieldMax ), top, 0.001f ), "tf_speed: crouch without walk is unchanged, 49.1" );
+		// a full command that was not clipped (a bot sets 400) is the top speed too
+		Check( Near( 400.0f * CrouchCommandScale( 147.5f, 400.0f ), top, 0.001f ), "tf_speed: an unclipped full command crouches at 49.1" );
+		// partial input (half a walk) is half the top speed (the same share), above the fraction kCrouchFullInput of the walk is the top speed
+		Check( Near( 20.0f * CrouchCommandScale( 147.5f, 20.0f ), top * 20.0f / ( kMinMaxSpeed * kCrouchFullInput ), 0.001f ) && 20.0f * CrouchCommandScale( 147.5f, 20.0f ) < top, "tf_speed: partial analog input crouches proportionally" );
+		Check( Near( 66.0f * CrouchCommandScale( 147.5f, 66.0f ), top, 0.001f ) && Near( 65.4f * CrouchCommandScale( 147.5f, 65.4f ), top, 0.001f ) && 60.0f * CrouchCommandScale( 147.5f, 60.0f ) < top, "tf_speed: an input within 95 % of the walk is the top speed" );
+		// never above the top speed, never slower than the plain factor says for a full command
+		bool inRange = true;
+		for( int m = 1; m <= 400; m += 3 )
+		{
+			const float v = (float)m * CrouchCommandScale( 147.5f, (float)m );
+			if( v > top + 0.001f || v <= 0.0f ) inRange = false;
+		}
+		Check( inRange, "tf_speed: a crouched command never exceeds 49.1 and never stalls to zero (input 1..400)" );
+		// a frozen speed, maxspeed 0 (no limit), negative, NaN, +inf and a zero or NaN input keep the plain factor
+		Check( CrouchCommandScale( kFrozenSpeed, 68.75f ) == kCrouchFactor && CrouchCommandScale( kFrozenReadLimit, 1.0f ) == kCrouchFactor, "tf_speed: a frozen speed keeps the plain factor with the walk-rescale" );
+		Check( CrouchCommandScale( 0.0f, 68.75f ) == kCrouchFactor && CrouchCommandScale( -5.0f, 68.75f ) == kCrouchFactor && CrouchCommandScale( nan, 68.75f ) == kCrouchFactor
+			&& CrouchCommandScale( inf, 68.75f ) == kCrouchFactor, "tf_speed: maxspeed 0 (no limit), negative, NaN or +inf keeps the plain factor" );
+		Check( CrouchCommandScale( 147.5f, 0.0f ) == CrouchMoveScale( 147.5f ) && CrouchCommandScale( 147.5f, nan ) == CrouchMoveScale( 147.5f ) && CrouchCommandScale( 147.5f, -3.0f ) == CrouchMoveScale( 147.5f )
+			&& CrouchCommandScale( 147.5f, inf ) == CrouchMoveScale( 147.5f ), "tf_speed: no input (zero, negative, NaN, +inf) keeps the plain factor" );
+		// a maxspeed under the walk (60): the top is 49.1 and the full input is that maxspeed
+		Check( Near( 60.0f * CrouchCommandScale( 60.0f, 60.0f ), top, 0.001f ), "tf_speed: maxspeed 60 crouches at 49.1 under full input" );
+		// the crouch speed stays below the run threshold (footsteps are not louder) and under the walk
+		Check( top < kRunThreshold && top < kMinMaxSpeed, "tf_speed: the crouch speed 49.1 is below the run threshold 75 (footsteps not louder)" );
+	}
 
 	bool inRange = true;
 	for( int p = -1000; p <= 1000; p += 7 )
