@@ -4,6 +4,7 @@ Compiled only when TF_DEV_TESTS is defined (never in real builds). Server-side t
 multiplayer (listen server, +maxplayers 4): known shots at a shield holder, a melee hit and a blast. NPC bullets and zombie claws come from tf_dev_npc_spawn (the NPC code of P14). Every stage prints one line:
 TFSHIELDTEST <single-player|multiplayer> <stage>: ok|FAIL <why>.
 Usage: tf_test_shield <client#> <stage> [args]. Stages (the holder is a client; the shooter is a probe entity):
+  empty                        (P15az.11) strip the holder of every weapon: nothing in hand, the empty-handed speed (tf_dev_speed_log 1 prints it)
   setup <hold|back>            strip the holder, give the ballistic shield and the HK USP, health 1000, armour 0, face yaw 0; hold = the shield in hand, back = the USP in hand (the shield on the back)
   status                       print the holder's shield: carry, reduction, the box centre and half sizes
   shot <usp|awp> <front|side|left|behind> <box|body> [dist] <stopped|full>
@@ -87,6 +88,18 @@ void FaceYaw0( CBasePlayer *pl )
 	pl->pev->v_angle = Vector( 0, 0, 0 );
 	pl->pev->angles = pl->pev->v_angle;
 	pl->pev->fixangle = 1;
+}
+
+// P15az.11: nothing in hand, so the empty-handed speed can be measured next to the shield's
+void StageEmpty( CBasePlayer *pl )
+{
+	pl->RemoveAllItems( FALSE );
+	pl->pev->health = 1000;
+	pl->pev->max_health = 1000;
+	FaceYaw0( pl );
+	char why[120];
+	snprintf( why, sizeof( why ), "nothing in hand (active %s), maxspeed %g", pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "nothing", pl->pev->maxspeed );
+	Line( "empty", pl->m_pActiveItem == nullptr, why );
 }
 
 void StageSetup( CBasePlayer *pl, const char *how )
@@ -498,6 +511,7 @@ void Cmd_TestShield_f( void )
 	const char *a5 = CMD_ARGC() > 5 ? CMD_ARGV( 5 ) : "";
 	const char *a6 = CMD_ARGC() > 6 ? CMD_ARGV( 6 ) : "";
 	if( !strcmp( stage, "setup" )) StageSetup( pl, a3 );
+	else if( !strcmp( stage, "empty" )) StageEmpty( pl );
 	else if( !strcmp( stage, "status" )) StageStatus( pl );
 	else if( !strcmp( stage, "shot" ))
 	{

@@ -1804,9 +1804,11 @@ void PM_Duck( void )
 
 	if ( pmove->flags & FL_DUCKING )
 	{
-		pmove->cmd.forwardmove *= 0.333;
-		pmove->cmd.sidemove    *= 0.333;
-		pmove->cmd.upmove      *= 0.333;
+		// P15az.11: x kCrouchFactor, but never below the empty-handed crouch run (kMinCrouchSpeed): a heavy weapon (the shield) keeps it
+		const float crouchScale = tf_speed::CrouchMoveScale( pmove->maxspeed );
+		pmove->cmd.forwardmove *= crouchScale;
+		pmove->cmd.sidemove    *= crouchScale;
+		pmove->cmd.upmove      *= crouchScale;
 	}
 
 	if ( ( pmove->cmd.buttons & IN_DUCK ) || ( pmove->bInDuck ) || ( pmove->flags & FL_DUCKING ) )

@@ -51,6 +51,15 @@ constexpr float kFrozenSpeed = 1.0f;
 constexpr float kFrozenReadLimit = 1.5f;
 bool IsFrozenSpeed( float serverMaxSpeed );	// 0 < v <= kFrozenReadLimit
 
+// P15az.11 (human, 2026-12-12): a crouched player's command is scaled by kCrouchFactor (the HL PLAYER_DUCKING_MULTIPLIER, PM_Duck), so a heavy weapon crouched crawled
+// (the ballistic shield, 117.5 u/s, gave 39 u/s). The crouched top speed has a floor, the empty-handed crouch run: kBaseMaxSpeed x kCrouchFactor = 49.1 u/s (1.25 m/s).
+constexpr float kCrouchFactor = 0.333f;
+constexpr float kMinCrouchSpeed = kBaseMaxSpeed * kCrouchFactor;
+// The factor PM_Duck applies to the (already maxspeed-clipped) command of a crouched player: max( kCrouchFactor, kMinCrouchSpeed / maxspeed ), never above 1 (never faster than maxspeed).
+// The walk key scales by the same factor, so it stays proportional. A frozen speed (the plant / defuse freeze), a maxspeed of 0 (no limit), a negative or NaN one keep the plain kCrouchFactor.
+float CrouchMoveScale( float maxspeed );
+
 static_assert( kMinMaxSpeed > 0.0f && kMinMaxSpeed < kBaseMaxSpeed, "the floor is a real, slower speed" );
+static_assert( kMinCrouchSpeed < kMinMaxSpeed, "the crouch floor is slower than the walking floor" );
 static_assert( kRunThreshold > kMinMaxSpeed && kRunThreshold < kBaseMaxSpeed - kAwpCalibrationPenalty - kScopeZoomExtraPenalty, "walk < run threshold < slowest run" );
 }
