@@ -1767,6 +1767,16 @@ Rounds per burst: `CBasePlayerGun::BurstRounds()` (read-only, fixed per weapon t
 - **Data files:** `content/tactical-force/data/weapons/weapon_galil.json` (`backWeapon` slot 0 and `ground` rows, hand-tuned on screenshots), `sprites/weapon_galil.txt`, `events/galil.sc`. Loadout catalogue: Primary `weapon_galil` / token `galil` / "Galil".
 - Self-tests: `TestGalil`, `TestGalilContext` (Semi and Full-Auto, T toggles, Burst / 0 / 3 refused; `TestGalilSemiMode` = the shared `SemiModeChecks`: one round per pull, same cycle, one sustained drop per round; cycle, dry click, kick, every chamber branch, first deploy, net extra), `TestGalilNamedSet`, `TestGalilProfile`; the registry-wide lists and counts were updated (see the P15ay.2 plan).
 
+## Score display on the default maps (P15az.2)
+
+The top-centre score display (the three frames of P15s / P15y: label and number left, middle number, label and number right) is chosen by one pure rule,
+`tf_score_panel::PanelFor( mode, phase, multiplayer, intermission )` (`game_shared/tf_score_panel.{h,cpp}`), asked by `CHudRoundClock::Draw`, `HUD_ScoreboardTop`
+(the Tab scoreboard starts below it) and `HUD_DeathNoticeTop`. It is keyed on the game **mode**, not on a map prefix (human 2026-12-12: the default game play is
+team rounds): every team-round mode shows `SF round wins | best-of target N | REB round wins` (`MiddleNumber`: the target rides in `TFRound` byte 7). Today the
+team-round mode is bomb defuse (`de_` maps): shown in Freeze, Live and Ended, hidden when idle. The task that turns fy_ / aim_ / cs_ into team rounds adds its
+mode's wire value to `PanelFor` (one `case`). Team deathmatch and free-for-all keep their display (Live / Ended). Plain classic deathmatch and single-player show
+nothing (single-player has no score). The round clock stays at the bottom centre. Self-test: `TestScorePanel` (test build).
+
 ## Version (P15ax.1)
 
 - **One place:** `game_shared/tf_version.h` holds the build's version `kVersion` (semantic, major.minor.patch, today 1.0.0) and `kMinClient` (the oldest client this build accepts, today 1.0.0). It is compiled into the client, server and menu DLLs; no other file holds a version number, every text is formatted from these. **Only the human raises them** (an agent never changes them unless the human says so). Only `kMinClient` is set by hand for the range: the upper bound is always the next major version of the build (`UpperBound`, never stored). A `static_assert` refuses a build whose minimum is above its own version.

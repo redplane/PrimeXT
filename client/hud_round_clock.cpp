@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "parsemsg.h"
 #include "tf_round_rules.h"
 #include "tf_game_mode.h"
+#include "tf_score_panel.h"
 #include "hud_panels.h"
 #include "r_efx.h"
 #include <math.h>
@@ -83,6 +84,27 @@ int CHudRoundClock::MsgFunc_TFMapReset( const char *pszName, int iSize, void *pb
 	return 1;
 }
 
+// P15az.2: draws the top-centre display chosen by tf_score_panel::PanelFor
+static void DrawScorePanel( tf_score_panel::Panel panel )
+{
+	cl_entity_t *lp = gEngfuncs.GetLocalPlayer();
+	const int localIndex = lp ? lp->index : 0;
+	const bool inRange = localIndex > 0 && localIndex <= MAX_PLAYERS;
+	if( panel == tf_score_panel::Panel::Teams )
+	{
+		HUD_DrawTdmScorePanel( gHUD.m_tfWins[2], gHUD.m_tfWins[1], tf_score_panel::MiddleNumber( gHUD.m_tfMode, gHUD.m_tfKillLimit ));
+		return;
+	}
+	if( panel == tf_score_panel::Panel::FreeForAll )
+	{
+		int own = inRange ? (int)g_PlayerExtraInfo[localIndex].frags : 0;
+		own = own < 0 ? 0 : ( own > 999 ? 999 : own );
+		const int top = gHUD.m_tfTopScore > 999 ? 999 : gHUD.m_tfTopScore;
+		HUD_DrawFfaScorePanel( own, top, gHUD.m_tfKillLimit, gHUD.m_tfTopSlot != 0 && gHUD.m_tfTopSlot == localIndex );
+		return;
+	}
+}
+
 int CHudRoundClock::Draw( float flTime )
 {
 	if( gHUD.m_iHideHUDDisplay & HIDEHUD_ALL )
@@ -90,13 +112,15 @@ int CHudRoundClock::Draw( float flTime )
 	const int phase = gHUD.m_tfRoundPhase;
 	const double now = gEngfuncs.GetClientTime();
 
-	// P15s: team deathmatch: the match time left in the clock frame (red in the last 10 s), both team scores and the kill limit around it.
-	// Shown while the match is live and, scores only, while the result is on screen (the clock frame hides then, like between bomb-defuse rounds).
-	// P15y (human 2026-12-04): the SCORE display of the team deathmatch and the free-for-all sits at the top centre; the round clock stays at the bottom centre in every mode ("do not change the round time position").
+	// P15az.2: the top-centre score display is chosen by one pure rule (tf_score_panel::PanelFor): the team frames in bomb defuse and team
+	// deathmatch, YOU | TOP in free-for-all (multiplayer only). The clock stays at the bottom centre.
+	const tf_score_panel::Panel panel = tf_score_panel::PanelFor( gHUD.m_tfMode, phase, gEngfuncs.GetMaxClients() > 1, gHUD.m_iIntermission != 0 );
+	if( panel != tf_score_panel::Panel::None )
+		DrawScorePanel( panel );
 	if( gHUD.m_tfMode == (int)tf_game_mode::Mode::TeamDeathmatch || gHUD.m_tfMode == (int)tf_game_mode::Mode::FreeForAll )
 	{
-		if( phase != (int)tf_round_rules::Phase::Live && phase != (int)tf_round_rules::Phase::Ended )
-			return 1;
+		// P15s: team deathmatch: the match time left in the clock frame (red in the last 10 s), shown while the match is live; the clock frame hides while the result is on screen.
+		// P15y (human 2026-12-04): the round clock stays at the bottom centre in every mode ("do not change the round time position").
 		if( phase == (int)tf_round_rules::Phase::Live )
 		{
 			const float left = (float)( gHUD.m_tfRoundEndAt - now );
@@ -111,17 +135,6 @@ int CHudRoundClock::Draw( float flTime )
 				HUD_DrawClockPanel( text, r, g, b );
 			}
 		}
-		if( gHUD.m_tfMode == (int)tf_game_mode::Mode::FreeForAll )
-		{
-			cl_entity_t *lp = gEngfuncs.GetLocalPlayer();
-			const int localIndex = lp ? lp->index : 0;
-			int own = ( localIndex > 0 && localIndex <= MAX_PLAYERS ) ? (int)g_PlayerExtraInfo[localIndex].frags : 0;
-			own = own < 0 ? 0 : ( own > 999 ? 999 : own );
-			const int top = gHUD.m_tfTopScore > 999 ? 999 : gHUD.m_tfTopScore;
-			HUD_DrawFfaScorePanel( own, top, gHUD.m_tfKillLimit, gHUD.m_tfTopSlot != 0 && gHUD.m_tfTopSlot == localIndex );
-		}
-		else
-			HUD_DrawTdmScorePanel( gHUD.m_tfWins[2], gHUD.m_tfWins[1], gHUD.m_tfKillLimit );
 		return 1;
 	}
 	if( gHUD.m_tfMode != 1 )

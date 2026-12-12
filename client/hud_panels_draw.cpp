@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud_glyph_bake.h"
 #include "hud_firemode.h"
 #include "tf_tdm_rules.h"
+#include "tf_score_panel.h"
 #include "weapons/tf_trigger_mode.h"
 #include <string.h>
 #include <stdio.h>
@@ -551,16 +552,14 @@ void HUD_DrawFfaScorePanel( int ownFrags, int topFrags, int fragLimit, bool loca
 // P15y: the Tab scoreboard starts below the score display in team deathmatch and free-for-all (the display is shown while Live and Ended)
 int HUD_ScoreboardTop( void )
 {
-	const bool shown = ( gHUD.m_tfMode == 2 || gHUD.m_tfMode == 3 ) && ( gHUD.m_tfRoundPhase == 2 || gHUD.m_tfRoundPhase == 3 );
+	const bool shown = tf_score_panel::PanelFor( gHUD.m_tfMode, gHUD.m_tfRoundPhase, gEngfuncs.GetMaxClients() > 1, gHUD.m_iIntermission != 0 ) != tf_score_panel::Panel::None;
 	return ScoreboardTop( HUD_PanelMetrics(), shown );
 }
 
 // P15y: the death notices start at y = 32 as in HL, or below the top-centre score frames when the two would meet (a narrow screen)
 int HUD_DeathNoticeTop( void )
 {
-	if( gHUD.m_tfMode != 2 && gHUD.m_tfMode != 3 )
-		return 32;
-	if( gHUD.m_tfRoundPhase != 2 && gHUD.m_tfRoundPhase != 3 )	// the HUD is only drawn while live or on the end screen
+	if( tf_score_panel::PanelFor( gHUD.m_tfMode, gHUD.m_tfRoundPhase, gEngfuncs.GetMaxClients() > 1, gHUD.m_iIntermission != 0 ) == tf_score_panel::Panel::None )
 		return 32;
 	return DeathNoticeTop( HUD_PanelMetrics(), ScoreHudBounds( HUD_PanelMetrics()));
 }
