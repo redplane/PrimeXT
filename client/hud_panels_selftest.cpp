@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m4a1.h"
 #include "weapons/scout.h"
 #include "weapons/tf_dev_meter.h"
+#include "tf_score_panel.h"
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
@@ -1018,6 +1019,25 @@ static void TestDeathNoticeTop( void )
 	Check( DeathNoticeTop( m, edge ) == 32, "death notices: a match HUD that ends exactly at the corner's left edge does not meet it" );
 }
 
+// P15az.2: which top-centre score display is drawn (mode and phase wire values: classic 0, bomb defuse 1, team deathmatch 2, free-for-all 3; idle 0, freeze 1, live 2, ended 3)
+static void TestScorePanel( void )
+{
+	using tf_score_panel::Panel;
+	using tf_score_panel::PanelFor;
+	Check( PanelFor( 0, 2, true, false ) == Panel::None && PanelFor( 0, 0, true, false ) == Panel::None, "score panel: plain (classic) deathmatch shows no team frames (the default game play is team rounds)" );
+	Check( PanelFor( 0, 2, false, false ) == Panel::None, "score panel: classic single-player shows nothing" );
+	Check( PanelFor( 1, 0, true, false ) == Panel::None, "score panel: bomb defuse idle (nobody on a team) shows nothing" );
+	Check( PanelFor( 1, 1, true, false ) == Panel::Teams && PanelFor( 1, 2, true, false ) == Panel::Teams && PanelFor( 1, 3, true, false ) == Panel::Teams, "score panel: bomb defuse shows the team frames in freeze, live and ended" );
+	Check( PanelFor( 1, 2, true, true ) == Panel::Teams, "score panel: bomb defuse keeps the last scores in the intermission" );
+	Check( PanelFor( 1, 2, false, false ) == Panel::None, "score panel: bomb defuse in single-player (cannot happen) shows nothing" );
+	Check( PanelFor( 2, 2, true, false ) == Panel::Teams && PanelFor( 2, 3, true, false ) == Panel::Teams && PanelFor( 2, 1, true, false ) == Panel::None && PanelFor( 2, 0, true, false ) == Panel::None, "score panel: team deathmatch unchanged (live and ended only)" );
+	Check( PanelFor( 3, 2, true, false ) == Panel::FreeForAll && PanelFor( 3, 3, true, false ) == Panel::FreeForAll && PanelFor( 3, 0, true, false ) == Panel::None, "score panel: free-for-all unchanged (live and ended only)" );
+	Check( PanelFor( 2, 2, false, false ) == Panel::None && PanelFor( 3, 2, false, false ) == Panel::None, "score panel: single-player shows nothing in any mode" );
+	Check( PanelFor( 99, 2, true, false ) == Panel::None, "score panel: an unknown mode shows nothing" );
+	Check( tf_score_panel::MiddleNumber( 1, 9 ) == 9 && tf_score_panel::MiddleNumber( 2, 50 ) == 50, "score panel: the middle frame holds the round target (bomb defuse) or the kill limit (team deathmatch)" );
+	Check( tf_score_panel::MiddleNumber( 0, 9 ) == 0 && tf_score_panel::MiddleNumber( 1, 0 ) == 0, "score panel: classic and a zero byte leave the middle frame empty" );
+}
+
 void TF_HudPanelsSelfTest( int &passed, int &failed )
 {
 	s_passed = s_failed = 0;
@@ -1047,6 +1067,7 @@ void TF_HudPanelsSelfTest( int &passed, int &failed )
 	TestClockStaysBottom();
 	TestScoreboardBelowScore();
 	TestDeathNoticeTop();
+	TestScorePanel();	// P15az.2
 	passed += s_passed;
 	failed += s_failed;
 }
