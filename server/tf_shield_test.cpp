@@ -198,6 +198,22 @@ void StageShot( CBasePlayer *pl, const char *weapon, const char *from, const cha
 	const Vector up = CrossProduct( dir, right );
 	const matrix3x3 orientation( dir.x, dir.y, dir.z, right.x, right.y, right.z, up.x, up.y, up.z );
 	pl->m_LastHitGroup = 0;
+	{	// the engine's own trace of the same bullet: what it meets first (the shot below must meet the same)
+		TraceResult dt;
+		UTIL_TraceLine( src, src + dir * ( dist * 2.0f + 200.0f ), dont_ignore_monsters, probe->edict(), &dt );
+		ALERT( at_console, "TFSHIELDTEST trace: from (%.0f %.0f %.0f) frac=%.3f dist=%.0f startsolid=%d hit=%s hitgroup=%d holder at (%.0f %.0f %.0f) vel (%.0f %.0f %.0f)\n", src.x, src.y, src.z, dt.flFraction, dt.flFraction * ( dist * 2.0f + 200.0f ),
+			dt.fStartSolid ? 1 : 0, FNullEnt( dt.pHit ) ? "none" : STRING( dt.pHit->v.classname ), dt.iHitgroup, pl->pev->origin.x, pl->pev->origin.y, pl->pev->origin.z, pl->pev->velocity.x, pl->pev->velocity.y, pl->pev->velocity.z );
+	}
+	{	// a shooter inside the world is no setup: the engine's trace starts in solid and passes through every entity (the bullet then crosses the shield box only because nothing else is hit)
+		TraceResult st;
+		UTIL_TraceLine( src, src + dir * ( dist * 2.0f + 200.0f ), dont_ignore_monsters, probe->edict(), &st );
+		if( st.fStartSolid && FNullEnt( st.pHit ))
+		{
+			UTIL_Remove( probe );
+			Line( "shot", false, "INVALID SETUP: the probe stands inside the world (start solid), the engine trace passes through the holder; move the holder to open floor (tele) or use a shorter distance" );
+			return;
+		}
+	}
 	TF_FireBullets( probe, 1, src, orientation, dist * 2.0f + 200.0f, 0.0f, bulletType, 12345, 0, nullptr );
 	const int taken = (int)( h0 - pl->pev->health );
 	const bool stopped = tf_shield_server::g_lastHit.count > count0;
