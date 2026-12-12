@@ -71,6 +71,18 @@ MeleeAnimSet ResolveMelee( const studiohdr_t *hdr );		// by label, case-insensit
 uint32_t MeleeMissingMask( const MeleeAnimSet &s );		// bit per role the model does not have; a null header = every bit
 int MeleeMissingLabels( uint32_t mask, char *out, int outSize );	// "slash,holster" or "none"
 
+// P15az.5: the shield set (found by name, no fallbacks): idle, draw, holster, and bash (required only for a bashable shield). Independent of the gun, grenade, shotgun and melee sets.
+// No _empty variants, no draw_initial, no shoot, no reload.
+enum class ShieldRole : uint8_t { Idle, Draw, Holster, Bash, Count };
+constexpr int kShieldRoleCount = (int)ShieldRole::Count;	// 4
+constexpr int kFromShieldSet = -5;				// DefaultDeploy animation argument: the draw of the shield set
+struct ShieldAnimSet { int16_t seq[kShieldRoleCount]; };	// -1 = the model has no such animation
+const char *ShieldRoleLabel( ShieldRole r );			// "idle" "draw" "holster" "bash"; "" out of range
+ShieldAnimSet ResolveShield( const studiohdr_t *hdr );		// by label, case-insensitive; null header: all -1
+uint32_t ShieldMissingMask( const ShieldAnimSet &s );		// bit per role the model does not have; a null header = every bit
+int ShieldMissingLabels( uint32_t mask, char *out, int outSize );	// "bash,holster" or "none"
+bool ShieldSetComplete( const ShieldAnimSet &s, bool bashable );	// idle, draw and holster present; bash too when the shield is bashable
+
 // P15ai: the shotgun reload roles (shell-by-shell reload), found by name; the 14-animation shotgun set = the 9 gun roles other than
 // reload / reload_empty + these 5. start_reload_empty -> start_reload and end_reload_empty -> end_reload are the fallbacks.
 enum class ShotgunRole : uint8_t { StartReload, StartReloadEmpty, Insert, EndReload, EndReloadEmpty, Count };

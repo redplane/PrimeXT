@@ -100,6 +100,9 @@ int tf_bot_perception::FindWeaponsInReach( CBasePlayer *pl, int slot, const char
 				CBasePlayerItem *bi = box->m_rgpPlayerItems[s];
 				if( !bi || bi->TF_IsBomb() || bi->iWeaponID() <= 0 || bi->iWeaponID() >= MAX_WEAPONS || CBaseWeaponContext::ItemInfoArray[bi->iWeaponID()].iSlot != slot )
 					continue;
+				const tf_weapon_registry::WeaponEntry *bwe = tf_weapon_registry::FindById( bi->iWeaponID());
+				if( bwe && !tf_weapon_registry::BotMayCarry( bwe->weaponClass ))
+					continue;		// P15az.5 (D12): a bot never walks to a shield
 				CBasePlayerWeapon *gun = (CBasePlayerWeapon *)bi->GetWeaponPtr();
 				if( gun && gun->m_pWeaponContext && gun->iMaxClip() > 0 && tf_bot::MagazineLow( gun->m_pWeaponContext->m_iClip, gun->iMaxClip()))
 					continue;		// a dropped weapon with an empty or nearly empty magazine does not help
@@ -111,7 +114,7 @@ int tf_bot_perception::FindWeaponsInReach( CBasePlayer *pl, int slot, const char
 			CArmoury *a = (CArmoury *)it;
 			const char *c = a->HasItem() ? a->WeaponClassname() : nullptr;
 			const tf_weapon_registry::WeaponEntry *we = c ? tf_weapon_registry::FindByClassname( c ) : nullptr;
-			if( we && we->weaponClass != tf_weapon_registry::WeaponClass::Equipment && CBaseWeaponContext::ItemInfoArray[we->weaponId].iSlot == slot )
+			if( we && we->weaponClass != tf_weapon_registry::WeaponClass::Equipment && tf_weapon_registry::BotMayCarry( we->weaponClass ) && CBaseWeaponContext::ItemInfoArray[we->weaponId].iSlot == slot )
 				wc = c;
 		}
 		if( !wc || ( skipClass && !strcmp( wc, skipClass )))

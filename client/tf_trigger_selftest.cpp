@@ -232,7 +232,7 @@ void TestModeTable( void )
 		else
 			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
-	Check( rowsOk && tf_weapon_registry::Count() == 30, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (18 rows; P15q: the SG 552 is the sixteenth, P15ao: the M4A1 the seventeenth, P15ap: the Scout the eighteenth, Semi only)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
+	Check( rowsOk && tf_weapon_registry::Count() == 31, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (18 rows; P15q: the SG 552 is the sixteenth, P15ao: the M4A1 the seventeenth, P15ap: the Scout the eighteenth, Semi only)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
 	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 7 && mp5Rows == 1 && galilRows == 1, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (P15ap: and the Scout; the FAMAS, AUG, MP7, P90, AK-47, MAC-10, SG 552 and M4A1 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m-3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
@@ -2558,7 +2558,7 @@ void TestLastShotRegistry( void )
 			gEngfuncs.Con_Printf( "  last-shot registry mismatch: %s\n", r.what );
 		ok = ok && good;
 	}
-	Check( ok && tf_weapon_registry::Count() == 30, "last shot registry: USP, Glock 17 and SG 552 -1 (named set), every row -1 (P15av: the Colt joins the named set), the others (the C4 included) -1 (no last-shot sequence)" );
+	Check( ok && tf_weapon_registry::Count() == 31, "last shot registry: USP, Glock 17 and SG 552 -1 (named set), every row -1 (P15av: the Colt joins the named set), the others (the C4 included) -1 (no last-shot sequence)" );
 	Check( HKUSP_LAST_SHOT_ANIM == -1 && COLTPYTHON_LAST_SHOT_ANIM == -1, "last shot registry: the Colt and the USP declare none (P15p / P15av: the named set owns its last shot)" );
 	{
 		State st = State();

@@ -33,6 +33,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/m61.h"
 #include "weapons/flashbang.h"
 #include "weapons/knife.h"
+#include "weapons/ballistic_shield.h"
 #ifdef TF_DEV_TESTS
 #include "weapons/tf_dev_grenade.h"
 #include "weapons/tf_dev_meter.h"
@@ -69,6 +70,7 @@ const WeaponEntry kEntries[] = {
 	{ M61_CODE, "weapon_m61", WEAPON_M61, "M61", M61_TRIGGER_MODES, WeaponClass::Grenade, M61_P_MODEL, M61_WEIGHT_KG, -1, M61_HOLD_EXT, M61_NAMED_ANIMS, M61_GRENADE_ANIMS },	// P15ac
 	{ FLASHBANG_CODE, "weapon_flashbang", WEAPON_FLASHBANG, "Flashbang", FLASHBANG_TRIGGER_MODES, WeaponClass::Grenade, FLASHBANG_P_MODEL, FLASHBANG_WEIGHT_KG, -1, FLASHBANG_HOLD_EXT, FLASHBANG_NAMED_ANIMS, FLASHBANG_GRENADE_ANIMS },	// P15ag
 	{ KNIFE_CODE, "weapon_knife", WEAPON_KNIFE, "KNIFE", KNIFE_TRIGGER_MODES, WeaponClass::Melee, KNIFE_P_MODEL, KNIFE_WEIGHT_KG, -1, KNIFE_HOLD_EXT, KNIFE_NAMED_ANIMS, KNIFE_GRENADE_ANIMS, KNIFE_SHOTGUN_ANIMS, KNIFE_MELEE_ANIMS },	// P15as: the first melee weapon
+	{ BALLISTICSHIELD_CODE, "weapon_ballisticshield", WEAPON_BALLISTICSHIELD, "SHIELD", BALLISTICSHIELD_TRIGGER_MODES, WeaponClass::Shield, BALLISTICSHIELD_P_MODEL, BALLISTICSHIELD_WEIGHT_KG, -1, BALLISTICSHIELD_HOLD_EXT, BALLISTICSHIELD_NAMED_ANIMS, BALLISTICSHIELD_GRENADE_ANIMS, BALLISTICSHIELD_SHOTGUN_ANIMS, BALLISTICSHIELD_MELEE_ANIMS, BALLISTICSHIELD_SHIELD_ANIMS },	// P15az.5: the ballistic shield, the first shield
 #ifdef TF_DEV_TESTS
 	{ TF_DEVMELEE_CODE, "weapon_devmelee", WEAPON_TF_DEVMELEE, "DEV MELEE", KNIFE_TRIGGER_MODES, WeaponClass::Melee, KNIFE_P_MODEL, KNIFE_WEIGHT_KG, -1, KNIFE_HOLD_EXT, false, false, false, true },	// P15as: the droppable dev melee weapon (knife models)
 	{ TF_DEVGRENADE1_CODE, "weapon_devgrenade1", WEAPON_TF_DEVGRENADE1, "DEV GREN 1", M61_TRIGGER_MODES, WeaponClass::Grenade, M61_P_MODEL, M61_WEIGHT_KG, -1, M61_HOLD_EXT, false, true },
@@ -107,6 +109,7 @@ const char *WeaponClassName( WeaponClass c )
 	case WeaponClass::Grenade: return "grenade";
 	case WeaponClass::Tool: return "tool";
 	case WeaponClass::Melee: return "melee";
+	case WeaponClass::Shield: return "shield";
 	}
 	return "";
 }

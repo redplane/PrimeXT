@@ -31,6 +31,7 @@
 #include "tf_locked_server.h"
 #include "tf_handshake_server.h"
 #include "weapons/tf_grenade.h"
+#include "weapons/tf_weapon_registry.h"
 
 extern edict_t *EntSelectSpawnPoint( CBaseEntity *pPlayer );
 extern DLL_GLOBAL CBaseEntity *g_pLastSpawn;
@@ -100,6 +101,14 @@ BOOL CGameRules::CanHavePlayerItemDefault( CBasePlayer *pPlayer, CBasePlayerItem
 	// only living players can have items
 	if ( pPlayer->pev->deadflag != DEAD_NO )
 		return FALSE;
+
+	// P15az.5 (D12): a bot never carries a shield (it is never given one and never picks one up)
+	if ( pPlayer->pev->flags & FL_FAKECLIENT )
+	{
+		const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( pWeapon->iWeaponID() );
+		if ( we && !tf_weapon_registry::BotMayCarry( we->weaponClass ))
+			return FALSE;
+	}
 
 	// P15ac (D9): a grenade follows its own pick-up rule (one type per grenade slot, up to its max carry). One code for every rules class.
 	if ( const tf_grenade::Def *gd = tf_grenade::DefFor( pWeapon->iWeaponID() ))

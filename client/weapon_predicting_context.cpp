@@ -42,6 +42,7 @@ GNU General Public License for more details.
 #include "weapons/m61.h"
 #include "weapons/flashbang.h"
 #include "weapons/knife.h"
+#include "weapons/ballistic_shield.h"
 #include "tf_view_frame.h"
 #include "weapons/tf_dev_melee.h"
 #ifdef TF_DEV_TESTS
@@ -560,6 +561,9 @@ CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID
 				break;
 			case WEAPON_FLASHBANG:	// P15ag
 				m_weaponsState[weaponID] = std::make_unique<CFlashbangWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+				break;
+			case WEAPON_BALLISTICSHIELD:	// P15az.5
+				m_weaponsState[weaponID] = std::make_unique<CBallisticShieldWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
 				break;
 			case WEAPON_KNIFE:	// P15as
 				m_weaponsState[weaponID] = std::make_unique<CPlayerMeleeKnife>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));

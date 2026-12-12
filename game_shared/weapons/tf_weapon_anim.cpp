@@ -257,6 +257,70 @@ int MeleeMissingLabels( uint32_t mask, char *out, int outSize )
 	return n;
 }
 
+// P15az.5: the shield set (idle, draw, holster, bash; found by name, no fallbacks)
+namespace
+{
+const char *const kShieldLabels[kShieldRoleCount] = { "idle", "draw", "holster", "bash" };
+}
+
+const char *ShieldRoleLabel( ShieldRole r )
+{
+	const int i = (int)r;
+	return ( i >= 0 && i < kShieldRoleCount ) ? kShieldLabels[i] : "";
+}
+
+ShieldAnimSet ResolveShield( const studiohdr_t *hdr )
+{
+	ShieldAnimSet s;
+	for( int i = 0; i < kShieldRoleCount; i++ )
+		s.seq[i] = hdr ? (int16_t)tf_shoot_anim::FindSequenceByLabel( hdr, kShieldLabels[i] ) : (int16_t)-1;
+	return s;
+}
+
+uint32_t ShieldMissingMask( const ShieldAnimSet &s )
+{
+	uint32_t mask = 0;
+	for( int i = 0; i < kShieldRoleCount; i++ )
+		if( s.seq[i] < 0 )
+			mask |= 1u << i;
+	return mask;
+}
+
+int ShieldMissingLabels( uint32_t mask, char *out, int outSize )
+{
+	if( !out || outSize <= 0 )
+		return 0;
+	out[0] = 0;
+	int n = 0;
+	for( int i = 0; i < kShieldRoleCount; i++ )
+	{
+		if( !( mask & ( 1u << i )))
+			continue;
+		const char *label = kShieldLabels[i];
+		const int need = (int)strlen( label ) + ( n ? 1 : 0 );
+		if( n + need >= outSize )
+			break;
+		if( n )
+			out[n++] = ',';
+		memcpy( out + n, label, strlen( label ) + 1 );
+		n += (int)strlen( label );
+	}
+	if( n == 0 )
+	{
+		strncpy( out, "none", outSize - 1 );
+		out[outSize - 1] = 0;
+		n = (int)strlen( out );
+	}
+	return n;
+}
+
+bool ShieldSetComplete( const ShieldAnimSet &s, bool bashable )
+{
+	if( s.seq[(int)ShieldRole::Idle] < 0 || s.seq[(int)ShieldRole::Draw] < 0 || s.seq[(int)ShieldRole::Holster] < 0 )
+		return false;
+	return !bashable || s.seq[(int)ShieldRole::Bash] >= 0;
+}
+
 // P15ai: the shotgun reload roles
 namespace
 {

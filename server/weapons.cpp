@@ -417,6 +417,8 @@ void W_Precache(void)
 	UTIL_PrecacheOtherWeapon( "weapon_flashbang" );	// P15ag: the flashbang grenade (grenade slot 2)
 	// Tactical Force (P15as): the knife (the Melee slot, no ammo)
 	UTIL_PrecacheOtherWeapon( "weapon_knife" );
+	// Tactical Force (P15az.5): the ballistic shield (the Primary slot, no ammo)
+	UTIL_PrecacheOtherWeapon( "weapon_ballisticshield" );
 #ifdef TF_DEV_TESTS
 	UTIL_PrecacheOtherWeapon( "weapon_devmelee" );	// P15as: the droppable dev melee weapon
 	UTIL_PrecacheOtherWeapon( "weapon_devgrenade1" );
