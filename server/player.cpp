@@ -2462,12 +2462,19 @@ void CBasePlayer::UpdateWeaponTimers()
 
 				if (gun && ctx->UsePredicting())
 				{
-					tf_accuracy::AdvanceSustained(ctx->GetSustained(), ctx->m_accuracy, gpGlobals->frametime, ctx->GetAccuracyMovement());	// P12u: before AdvanceAge (uses the age)
-					tf_accuracy::AdvanceAge(ctx->m_accuracy, gpGlobals->frametime);	// P10a
+					CBasePlayerGun *gunCtx = ctx->AsGun();	// P15az.4: the accuracy state, the shoot-animation block and the burst timer are gun-only
+					if (gunCtx)
+					{
+						tf_accuracy::AdvanceSustained(gunCtx->GetSustained(), gunCtx->m_accuracy, gpGlobals->frametime, gunCtx->GetAccuracyMovement());	// P12u: before AdvanceAge (uses the age)
+						tf_accuracy::AdvanceAge(gunCtx->m_accuracy, gpGlobals->frametime);	// P10a
+					}
 					ctx->m_flNextPrimaryAttack = std::max(ctx->m_flNextPrimaryAttack - gpGlobals->frametime, -1.0f);
 					ctx->m_flNextSecondaryAttack = std::max(ctx->m_flNextSecondaryAttack - gpGlobals->frametime, -0.001f);
-					ctx->m_flShootAnimEnd = std::max(ctx->m_flShootAnimEnd - gpGlobals->frametime, -0.001f);	// P12i
-					ctx->m_flBurstNext = std::max(ctx->m_flBurstNext - gpGlobals->frametime, -0.001f);	// P12o
+					if (gunCtx)
+					{
+						gunCtx->m_flShootAnimEnd = std::max(gunCtx->m_flShootAnimEnd - gpGlobals->frametime, -0.001f);	// P12i
+						gunCtx->m_flBurstNext = std::max(gunCtx->m_flBurstNext - gpGlobals->frametime, -0.001f);	// P12o
+					}
 					ctx->AdvanceTimers( gpGlobals->frametime );	// P15ac: the grenade's phase
 
 					if (ctx->m_flTimeWeaponIdle != 1000)

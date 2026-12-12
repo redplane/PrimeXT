@@ -61,6 +61,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_shotgun_reload.h"
 #include "tf_back_fit.h"
 #include <vector>
+#include <type_traits>
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_scope.h"
 #include "client_weapon_layer_impl.h"
@@ -3013,7 +3014,7 @@ static void TestBackModelSingleSource( void )
 	}
 	Check( rows, "P13m source: every registry row's playerModel is models/weapons/<code>/p_<code>.mdl" );
 	Check( same, "P13m source: every weapon context's PlayerWeaponModel() equals its registry row's playerModel" );
-	struct Probe : CBaseWeaponContext { Probe( std::unique_ptr<IWeaponLayer> &&l ) : CBaseWeaponContext( std::move( l )) {} };
+	struct Probe : CBasePlayerGun { Probe( std::unique_ptr<IWeaponLayer> &&l ) : CBasePlayerGun( std::move( l ), tf_reload::kDefaultCanChamberRound, tf_shells::kDefaultEjectsShells, tf_trigger::kLegacyAuto ) {} };
 	Probe probe( L() );
 	Check( probe.PlayerWeaponModel() == nullptr, "P13m source: the base context has no p_ model (nullptr)" );
 }
@@ -3066,7 +3067,7 @@ static void TestChamberRule( void )
 	}
 	Check( ok && noChamber == 11, "P15v chamber rule: every weapon chambers a round except M3, XM1014, Colt Python, the C4, every grenade (P15ac: the M61 and the three dev grenades; P15ag: the flashbang) and every melee weapon (P15as: the knife and the dev melee)" );
 	Check( !M3_CHAMBER && !XM1014_CHAMBER && !COLTPYTHON_CHAMBER && AWP_CHAMBER && HKUSP_CHAMBER && DRAGUNOV_CHAMBER, "P15v chamber rule: the three exception macros are false, the AWP, USP and Dragunov macros true" );
-	struct Probe : CBaseWeaponContext { Probe( std::unique_ptr<IWeaponLayer> &&l ) : CBaseWeaponContext( std::move( l )) {} };
+	struct Probe : CBasePlayerGun { Probe( std::unique_ptr<IWeaponLayer> &&l ) : CBasePlayerGun( std::move( l ), tf_reload::kDefaultCanChamberRound, tf_shells::kDefaultEjectsShells, tf_trigger::kLegacyAuto ) {} };
 	Probe probe( L() );
 	Check( probe.CanChamberRound(), "P15v chamber rule: a context built with the defaults chambers a round" );
 }
@@ -3170,6 +3171,182 @@ static void TestGunBase( void )
 		"P15au.1 gun base: SameBurst notices a change in each of the four fields" );
 }
 
+// P15az.4: the magazine ("gun clip") and reserve ("gun backpack ammo") properties of the gun base, for every gun. The contexts are built on a client layer with a known
+// ammo array; a gun's ammo type index is one per ammo name, so two guns of the same ammo share one reserve (as the player's m_rgAmmo does).
+static void TestGunProperties( void )
+{
+	typedef CWeaponPredictingContext::PlayerState State;
+	State s = State();
+	auto L = [&]() { return std::make_unique<CClientWeaponLayerImpl>( s ); };
+	CHKUSPWeaponContext usp( L() );
+	CColtPythonWeaponContext colt( L() );
+	CAWPWeaponContext awp( L() );
+	CM3WeaponContext m3( L() );
+	CFamasG2WeaponContext fa( L() );
+	CAugA1WeaponContext aug( L() );
+	CAR10WeaponContext ar( L() );
+	CMP7WeaponContext mp7( L() );
+	CMP5WeaponContext mp5n( L() );
+	CTMPWeaponContext tmpw( L() );
+	CDeagleWeaponContext deag( L() );
+	CGalilWeaponContext gal( L() );
+	CP90WeaponContext p90( L() );
+	CDragunovWeaponContext dr( L() );
+	CXM1014WeaponContext xm( L() );
+	CGlock17WeaponContext glock( L() );
+	CAK47WeaponContext ak( L() );
+	CMac10WeaponContext mac( L() );
+	CM4A1WeaponContext m4( L() );
+	CScoutWeaponContext sc( L() );
+	CSG552WeaponContext sg( L() );
+	CMeterWeaponContext mtr( L() );
+	CBasePlayerGun *guns[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &gal, &p90, &dr, &xm, &glock, &ak, &mac, &m4, &sc, &sg };
+
+	std::vector<std::string> names;	// ammo name -> index (1-based; 0 is "none")
+	auto ammoIndex = [&]( const char *name ) -> int {
+		for( size_t i = 0; i < names.size(); i++ )
+			if( names[i] == name ) return (int)i + 1;
+		names.push_back( name );
+		return (int)names.size();
+	};
+
+	bool magOk = true, fullOk = true, clipClampOk = true, clipReadOk = true, emptyOk = true, reserveReadOk = true, reserveClampOk = true, reserveNegOk = true;
+	bool maxOk = true, nameOk = true, reloadOk = true, formulaOk = true, unknownOk = true, hasOk = true;
+	int checkedMax = 0;
+	std::vector<ItemInfo> saved;
+	for( CBasePlayerGun *g : guns )
+	{
+		saved.push_back( CBaseWeaponContext::ItemInfoArray[g->m_iId] );
+		ItemInfo ii;
+		memset( &ii, 0, sizeof( ii ));
+		g->GetItemInfo( &ii );
+		CBaseWeaponContext::ItemInfoArray[g->m_iId] = ii;
+		const bool noChamber = g->m_iId == WEAPON_M3 || g->m_iId == WEAPON_XM1014 || g->m_iId == WEAPON_COLTPYTHON;
+		const int mag = ii.iMaxClip > 0 ? ii.iMaxClip : 0;
+		const int full = ( mag > 0 && !noChamber ) ? mag + 1 : mag;
+		g->m_iPrimaryAmmoType = ii.pszAmmo1 ? ammoIndex( ii.pszAmmo1 ) : 0;
+
+		magOk = magOk && g->MagazineSize() == mag;
+		fullOk = fullOk && g->FullLoad() == full && ( g->CanChamberRound() == !noChamber );
+		g->SetClip( -5 );
+		clipClampOk = clipClampOk && g->Clip() == 0 && g->IsClipEmpty() && g->m_iClip == 0;
+		g->SetClip( 999 );
+		clipClampOk = clipClampOk && g->Clip() == full && !g->IsClipEmpty();
+		g->m_iClip = full + 5;	// a clip above the full load (a test faking a huge magazine) is only ever lowered, never raised
+		g->SetClip( full + 4 );
+		clipClampOk = clipClampOk && g->Clip() == full + 4;
+		g->SetClip( full + 9 );
+		clipClampOk = clipClampOk && g->Clip() == full + 4;	// SetClip never raises a clip above the full load
+		g->SetClip( 1 );
+		clipReadOk = clipReadOk && g->Clip() == 1 && g->m_iClip == 1 && !g->IsClipEmpty();
+		g->m_iClip = 2;	// the generic item field is the storage: the property reads it
+		emptyOk = emptyOk && g->Clip() == 2;
+		g->SetClip( 0 );
+		emptyOk = emptyOk && g->IsClipEmpty();
+
+		s.ammo[g->m_iPrimaryAmmoType] = 7;
+		reserveReadOk = reserveReadOk && g->ReserveAmmo() == 7 && g->HasReserveAmmo();
+		nameOk = nameOk && ( ii.pszAmmo1 ? ( g->AmmoTypeName() && !strcmp( g->AmmoTypeName(), ii.pszAmmo1 )) : g->AmmoTypeName() == nullptr );
+		const int maxCarry = g->MaxReserveAmmo();
+		maxOk = maxOk && maxCarry == ii.iMaxAmmo1;
+		if( maxCarry > 0 )
+		{
+			checkedMax++;
+			g->SetReserveAmmo( maxCarry + 10 );
+			reserveClampOk = reserveClampOk && g->ReserveAmmo() == maxCarry && s.ammo[g->m_iPrimaryAmmoType] == maxCarry;
+		}
+		g->SetReserveAmmo( -1 );
+		reserveNegOk = reserveNegOk && g->ReserveAmmo() == 0 && !g->HasReserveAmmo();
+		g->SetReserveAmmo( 5 );
+		reserveNegOk = reserveNegOk && g->ReserveAmmo() == 5 && s.ammo[g->m_iPrimaryAmmoType] == 5;
+
+		// RoundsToReload: the P11f chamber rule limited by the reserve
+		if( mag > 0 )
+		{
+			struct Case { int clip, reserve, expect; };
+			const int chamberExtra = noChamber ? 0 : 1;
+			const Case cases[] = {
+				{ 0, 999, mag },								// empty: the magazine (no chamber round yet)
+				{ 1, 999, mag + chamberExtra - 1 },				// one round left: magazine + 1 with a chamber (so mag), else mag - 1
+				{ mag, 999, chamberExtra },						// full magazine: the chamber round only (0 without a chamber)
+				{ full, 999, 0 },								// full: nothing
+				{ full + 1, 999, 0 },							// over full: nothing
+				{ 0, 2, mag < 2 ? mag : 2 },					// the reserve is smaller than the need
+				{ 1, 0, 0 },									// no reserve
+				{ 0, 0, 0 },
+			};
+			for( const Case &c : cases )
+			{
+				g->m_iClip = c.clip;
+				s.ammo[g->m_iPrimaryAmmoType] = c.reserve;
+				reloadOk = reloadOk && g->RoundsToReload() == c.expect;
+				formulaOk = formulaOk && g->RoundsToReload() == tf_reload::RoundsToLoad( mag, !noChamber, c.clip, c.reserve );
+			}
+		}
+
+		// a gun with no known ammo type: the reserve is 0 and a write is ignored
+		const int type = g->m_iPrimaryAmmoType;
+		s.ammo[type] = 11;
+		g->m_iPrimaryAmmoType = -1;
+		g->SetReserveAmmo( 20 );
+		unknownOk = unknownOk && g->ReserveAmmo() == 0 && !g->HasReserveAmmo() && s.ammo[type] == 11;
+		g->m_iPrimaryAmmoType = type;
+		hasOk = hasOk && g->ReserveAmmo() == 11;
+	}
+	Check( magOk, "P15az.4 gun properties: MagazineSize() is the item info max clip for every gun" );
+	Check( fullOk, "P15az.4 gun properties: FullLoad() is the magazine + 1 for the chambered guns and the magazine for the M3, XM1014 and Colt Python" );
+	Check( clipClampOk, "P15az.4 gun properties: SetClip() clamps to 0..FullLoad()" );
+	Check( clipReadOk && emptyOk, "P15az.4 gun properties: Clip() reads and SetClip() writes the generic item field; IsClipEmpty()" );
+	Check( reserveReadOk, "P15az.4 gun properties: ReserveAmmo() reads the player's ammo of the gun's type; HasReserveAmmo()" );
+	Check( maxOk && nameOk && checkedMax >= 20, "P15az.4 gun properties: MaxReserveAmmo() and AmmoTypeName() are the item info values" );
+	Check( reserveClampOk, "P15az.4 gun properties: SetReserveAmmo() clamps to the carry limit" );
+	Check( reserveNegOk, "P15az.4 gun properties: SetReserveAmmo( -1 ) gives 0, a normal value is stored in the player's ammo" );
+	Check( reloadOk, "P15az.4 gun properties: RoundsToReload() (empty, one left, full magazine, full load, over full, small reserve, no reserve)" );
+	Check( formulaOk, "P15az.4 gun properties: RoundsToReload() is tf_reload::RoundsToLoad (one formula)" );
+	Check( unknownOk && hasOk, "P15az.4 gun properties: an unknown ammo type (-1) reads 0 and ignores a write" );
+
+	// two guns of the same ammo share one reserve (5.56: M4A1 and SG 552)
+	CM4A1WeaponContext r1( L() );
+	CSG552WeaponContext r2( L() );
+	ItemInfo a, b;
+	memset( &a, 0, sizeof( a )); memset( &b, 0, sizeof( b ));
+	r1.GetItemInfo( &a ); r2.GetItemInfo( &b );
+	CBaseWeaponContext::ItemInfoArray[r1.m_iId] = a;
+	CBaseWeaponContext::ItemInfoArray[r2.m_iId] = b;
+	r1.m_iPrimaryAmmoType = r2.m_iPrimaryAmmoType = ammoIndex( a.pszAmmo1 );
+	r1.SetReserveAmmo( 33 );
+	Check( a.pszAmmo1 && b.pszAmmo1 && !strcmp( a.pszAmmo1, b.pszAmmo1 ) && r2.ReserveAmmo() == 33, "P15az.4 gun properties: two guns of one ammo type (M4A1, SG 552: 5.56) share one reserve" );
+	r2.SetReserveAmmo( 12 );
+	Check( r1.ReserveAmmo() == 12, "P15az.4 gun properties: a write through one gun is seen by the other" );
+
+	// the test-build meter is a gun with no magazine and no ammo: the properties answer 0 / none
+	{
+		ItemInfo mi;
+		memset( &mi, 0, sizeof( mi ));
+		mtr.GetItemInfo( &mi );
+		const ItemInfo savedMeter = CBaseWeaponContext::ItemInfoArray[mtr.m_iId];
+		CBaseWeaponContext::ItemInfoArray[mtr.m_iId] = mi;
+		Check( mtr.MagazineSize() == 0 && mtr.FullLoad() == 0 && mtr.AmmoTypeName() == nullptr && mtr.MaxReserveAmmo() == -1, "P15az.4 gun properties: a gun with no magazine and no ammo (the test meter) has no magazine size, load or ammo type" );
+		CBaseWeaponContext::ItemInfoArray[mtr.m_iId] = savedMeter;
+	}
+
+	// a weapon that is not a gun carries none of it (the property class is the gun base only)
+	static_assert( !std::is_base_of<CBasePlayerGun, CPlayerMeleeKnife>::value, "the knife is not a gun" );
+	static_assert( !std::is_base_of<CBasePlayerGun, CM61WeaponContext>::value, "the M61 is not a gun" );
+	static_assert( !std::is_base_of<CBasePlayerGun, CFlashbangWeaponContext>::value, "the flashbang is not a gun" );
+	static_assert( !std::is_base_of<CBasePlayerGun, CC4WeaponContext>::value, "the C4 is not a gun" );
+	static_assert( !std::is_base_of<CBasePlayerGun, CDevMeleeWeaponContext>::value, "the dev melee is not a gun" );
+	static_assert( std::is_base_of<CBasePlayerGun, CAK47WeaponContext>::value && std::is_base_of<CBaseWeaponContext, CBasePlayerGun>::value, "a gun is a weapon context" );
+	CPlayerMeleeKnife kn( L() );
+	CM61WeaponContext m61( L() );
+	CC4WeaponContext c4( L() );
+	Check( kn.AsGun() == nullptr && m61.AsGun() == nullptr && c4.AsGun() == nullptr && !kn.CanChamberRound() && !m61.EjectsShells() && !c4.CanChamberRound() && !kn.EjectsShells(),
+		"P15az.4 gun properties: the knife, M61 and C4 are not guns: no gun base, the chamber and shell views answer false" );
+
+	for( size_t i = 0; i < saved.size(); i++ )
+		CBaseWeaponContext::ItemInfoArray[guns[i]->m_iId] = saved[i];
+}
+
 // P15x: the rate of fire table. Only the AUG A1 has a range (650 / 750); every context's range equals tf_rate_of_fire::RangeFor( id ) and starts unpicked.
 static void TestRateOfFireTable( void )
 {
@@ -3213,9 +3390,11 @@ static void TestRateOfFireTable( void )
 	for( CBaseWeaponContext *c : all )
 	{
 		const tf_rate_of_fire::Range r = tf_rate_of_fire::RangeFor( c->m_iId );
-		match = match && c->m_iMinRateOfFire == r.minRpm && c->m_iMaxRateOfFire == r.maxRpm;
-		unpicked = unpicked && c->RateOfFire() == 0 && !c->HasRateOfFire();
-		if( tf_rate_of_fire::IsDefined( c->RateOfFireRange())) defined++;
+		const CBasePlayerGun *g = c->AsGun();	// P15az.4: the rate of fire is gun state; a non-gun has none (the undefined range 0 / 0)
+		const tf_rate_of_fire::Range have = g ? g->RateOfFireRange() : tf_rate_of_fire::Range{ 0, 0 };
+		match = match && have.minRpm == r.minRpm && have.maxRpm == r.maxRpm;
+		unpicked = unpicked && ( !g || ( g->RateOfFire() == 0 && !g->HasRateOfFire()));
+		if( tf_rate_of_fire::IsDefined( have )) defined++;
 	}
 	Check( match && unpicked, "P15x rate of fire table: every context's range equals RangeFor( id ) and no RPM is picked on a new context" );
 	Check( defined == 1 && aug.m_iMinRateOfFire == 650 && aug.m_iMaxRateOfFire == 750 && AUGA1_MIN_RPM == 650 && AUGA1_MAX_RPM == 750, "P15x rate of fire table: only the AUG A1 has a range, 650 to 750 [human]" );
@@ -4264,6 +4443,7 @@ static void WeaponsSelfTest_f( void )
 	TestGalil();	// P15ay.2
 	TestChamberRule();
 	TestGunBase();	// P15au.1
+	TestGunProperties();	// P15az.4
 	TestRateOfFireTable();
 	TestRateOfFireDelta();
 	TestBackModelDelta();

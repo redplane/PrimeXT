@@ -41,8 +41,7 @@ const tf_recoil::CsKickParams &KickFor( bool onGround, bool ducking, float speed
 }
 
 CP90WeaponContext::CP90WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBasePlayerGun( std::move( layer ), P90_CHAMBER, P90_EJECTS_SHELLS, P90_TRIGGER_MODES ),
-	m_iKickDirection( 0 )
+	CBasePlayerGun( std::move( layer ), P90_CHAMBER, P90_EJECTS_SHELLS, P90_TRIGGER_MODES )
 {
 	m_iDefaultAmmo = P90_DEFAULT_GIVE;
 	m_iId = WEAPON_P90;
@@ -82,7 +81,7 @@ bool CP90WeaponContext::Deploy()
 
 void CP90WeaponContext::PrimaryAttack()
 {
-	if( m_iClip <= 0 )
+	if( Clip() <= 0 )
 	{
 		// one dry click per press
 		if( m_fFireOnEmpty )
@@ -97,14 +96,14 @@ void CP90WeaponContext::PrimaryAttack()
 		return;
 	}
 
-	m_iClip--;
+	SetClip( Clip() - 1 );
 #ifndef CLIENT_DLL
-	ALERT( at_aiconsole, "TFSHOT fire clip=%d mode=%s\n", m_iClip, tf_trigger::ModeName( GetTriggerMode()));
+	ALERT( at_aiconsole, "TFSHOT fire clip=%d mode=%s\n", Clip(), tf_trigger::ModeName( GetTriggerMode()));
 #endif
 
 	// P15aj: one shoot animation; the round that empties the magazine plays shoot_empty (found by name)
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P12i: also moves the reload block to the end of this animation
+	const int anim = SendNamedShootAnim( Clip() == 0 );	// P12i: also moves the reload block to the end of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -132,7 +131,7 @@ void CP90WeaponContext::PrimaryAttack()
 	params.fparam2 = vecDir.y;
 	params.iparam1 = anim;
 	params.iparam2 = 0;
-	params.bparam1 = ( m_iClip == 0 ) ? 1 : 0;
+	params.bparam1 = ( Clip() == 0 ) ? 1 : 0;
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
 	// P15aj: the idle ( idle / idle_empty ) is due when the shot animation ends (SendNamedShootAnim)

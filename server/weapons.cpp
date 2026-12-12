@@ -495,14 +495,16 @@ BEGIN_DATADESC( CBasePlayerWeapon )
 	// P15x: the picked rate of fire (RPM), sanitised to the weapon's range on load. An old save has no such field: 0 = TF_EnsureRateOfFire( "late" ) picks on the first frame.
 	DEFINE_CUSTOM_FIELD( m_iRateOfFire, FIELD_INTEGER, [](CBaseEntity *pEntity, void *pData, size_t dataSize) {
 		CBasePlayerWeapon *p = reinterpret_cast<CBasePlayerWeapon*>(pEntity);
-		const int v = p->m_pWeaponContext->m_iRateOfFire;
+		const CBasePlayerGun *gun = p->m_pWeaponContext->AsGun();	// P15az.4: a non-gun saves the neutral value
+		const int v = gun ? gun->m_iRateOfFire : tf_rate_of_fire::kUndefined;
 		std::memcpy(pData, &v, dataSize);
 	},
 	[](CBaseEntity *pEntity, const void *pData, size_t dataSize) {
 		CBasePlayerWeapon *p = reinterpret_cast<CBasePlayerWeapon*>(pEntity);
 		int v = 0;
 		std::memcpy(&v, pData, dataSize);
-		p->m_pWeaponContext->ApplyRateOfFireState(v);
+		if( CBasePlayerGun *gun = p->m_pWeaponContext->AsGun())
+			gun->ApplyRateOfFireState(v);
 	}),
 	// P15ac: the throw state of a grenade (its state and the queued-switch bit, through the net extra); the pin stays out across a save. Other weapons save 0 and ignore it. The phase time is not saved (a restored phase ends at once).
 	DEFINE_CUSTOM_FIELD( m_iTfGrenadeState, FIELD_INTEGER, [](CBaseEntity *pEntity, void *pData, size_t dataSize) {
@@ -820,7 +822,8 @@ int CBasePlayerWeapon::AddToPlayer( CBasePlayer *pPlayer )
 	// whoever picks it up. A duplicate pick-up only takes ammo and destroys the dropped instance; the carried weapon keeps its own flag.
 	TF_EnsureRateOfFire( "give" );	// P15x: every way a player gets a weapon ends here (a re-picked dropped instance keeps its RPM)
 	pPlayer->AddWeapon( m_pWeaponContext->m_iId );
-	tf_accuracy::MarkRested( m_pWeaponContext->m_accuracy );	// P12g A10: a newly obtained weapon is fully settled
+	if ( CBasePlayerGun *gun = m_pWeaponContext->AsGun() )
+		tf_accuracy::MarkRested( gun->m_accuracy );	// P12g A10: a newly obtained weapon is fully settled
 
 	if ( !m_pWeaponContext->m_iPrimaryAmmoType )
 	{
@@ -901,13 +904,16 @@ void CBasePlayerWeapon::TF_EnsureRateOfFire( const char *why )
 {
 	if ( !m_pWeaponContext )
 		return;
-	const tf_rate_of_fire::Range r = m_pWeaponContext->RateOfFireRange();
+	CBasePlayerGun *gun = m_pWeaponContext->AsGun();	// P15az.4: the rate of fire is a gun property; a non-gun has none
+	if ( !gun )
+		return;
+	const tf_rate_of_fire::Range r = gun->RateOfFireRange();
 	if ( !tf_rate_of_fire::IsDefined( r ))
 		return;
-	if ( !tf_rate_of_fire::NeedsPick( r, m_pWeaponContext->m_iRateOfFire ))
+	if ( !tf_rate_of_fire::NeedsPick( r, gun->m_iRateOfFire ))
 	{
 		if ( why && !strcmp( why, "give" ))
-			ALERT( at_aiconsole, "TFROF keep w=%s rpm=%d why=%s ent=%d p=%d\n", m_pWeaponContext->WeaponLogName(), m_pWeaponContext->m_iRateOfFire, why,
+			ALERT( at_aiconsole, "TFROF keep w=%s rpm=%d why=%s ent=%d p=%d\n", m_pWeaponContext->WeaponLogName(), gun->m_iRateOfFire, why,
 				entindex(), m_pPlayer ? m_pPlayer->entindex() : 0 );
 		return;
 	}
@@ -920,7 +926,7 @@ void CBasePlayerWeapon::TF_EnsureRateOfFire( const char *why )
 		forced = true;
 	}
 #endif
-	m_pWeaponContext->PickRateOfFire( roll, why, forced );
+	gun->PickRateOfFire( roll, why, forced );
 }
 
 BOOL CBasePlayerWeapon :: AddPrimaryAmmo( int iCount, char *szName, int iMaxClip, int iMaxCarry )

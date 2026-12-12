@@ -518,7 +518,7 @@ void ClientCommand( edict_t *pEntity )
 				CBaseWeaponContext *ctx = weapon->m_pWeaponContext.get();
 				const tf_weapon_registry::WeaponEntry *row = tf_weapon_registry::FindById( ctx->m_iId );
 				ALERT( at_aiconsole, "TFTRIGGER state w=%s mode=%s mask=%d default=%s queued=%d\n", row ? row->code : ( ctx->WeaponLogName()), tf_trigger::ModeName( ctx->GetTriggerMode()),
-					(int)ctx->SupportedTriggerModes(), tf_trigger::ModeName( ctx->DefaultTriggerMode()), ctx->m_fReloadQueued );
+					(int)ctx->SupportedTriggerModes(), tf_trigger::ModeName( ctx->DefaultTriggerMode()), ctx->AsGun() ? ctx->AsGun()->m_fReloadQueued : 0 );
 			}
 		}
 	}
@@ -1957,22 +1957,23 @@ int GetWeaponData( struct edict_s *player, struct weapon_data_s *info )
 						data->m_fInReload = ctx->m_fInReload;
 						data->m_fInSpecialReload = ctx->m_fInSpecialReload;
 
-						if (tf_accuracy::GetProfile(itemInfo.iId))
+						const CBasePlayerGun *gun = ctx->AsGun();	// P15az.4: a non-gun sends the neutral values (the same bytes as before)
+						if (gun && tf_accuracy::GetProfile(itemInfo.iId))
 						{
 							// P10a: accuracy state for client prediction
 							// the engine delta encoder truncates float * 1000, so bias by 0.4 of a step to make it round
-							data->fuser1 = ctx->m_accuracy.accuracy + 0.0004f;
-							data->iuser1 = ctx->m_accuracy.shots;
-							data->fuser4 = ctx->m_accuracy.age + 0.0004f;
-							data->m_fReloadTime = ctx->m_accuracy.sustained + 0.004f;	// P12u: percent, delta scale x100 (truncates), so bias 0.4 of a step
+							data->fuser1 = gun->m_accuracy.accuracy + 0.0004f;
+							data->iuser1 = gun->m_accuracy.shots;
+							data->fuser4 = gun->m_accuracy.age + 0.0004f;
+							data->m_fReloadTime = gun->m_accuracy.sustained + 0.004f;	// P12u: percent, delta scale x100 (truncates), so bias 0.4 of a step
 						}
 						data->iuser2 = ctx->m_fTriggerLatched;	// P11c: the trigger latch (prediction); P12i: every weapon
-						data->iuser4 = ctx->m_iRateOfFire;	// P15x: the picked rate of fire (RPM), 0 = none
-						data->m_flNextReload = std::max(ctx->m_flShootAnimEnd, -0.001f);	// P12i: the end of the shoot animation (prediction)
-						data->m_fInZoom = ctx->m_fReloadQueued;	// P12i: a reload is queued
-						data->m_iWeaponState = tf_weapon_anim::PackDrawn( tf_trigger::PackNetState( ctx->GetTriggerMode(), ctx->m_fSwitchLatched, ctx->m_iBurstLeft ), ctx->m_fDrawnBefore != 0 );	// P12i / P12o: mode, switch latch, burst rounds left; P15p: bit 6 = drawn before
-						data->m_flPumpTime = std::max(ctx->m_flBurstNext, -0.001f);	// P12o: the burst timer
-						data->m_fNextAimBonus = ctx->m_flBurstSpread + 0.0004f;	// P12o: the burst spread (the delta encoder truncates x1000)
+						data->iuser4 = gun ? gun->m_iRateOfFire : tf_rate_of_fire::kUndefined;	// P15x: the picked rate of fire (RPM), 0 = none
+						data->m_flNextReload = std::max(gun ? gun->m_flShootAnimEnd : -0.001f, -0.001f);	// P12i: the end of the shoot animation (prediction)
+						data->m_fInZoom = gun ? gun->m_fReloadQueued : 0;	// P12i: a reload is queued
+						data->m_iWeaponState = tf_weapon_anim::PackDrawn( tf_trigger::PackNetState( ctx->GetTriggerMode(), ctx->m_fSwitchLatched, gun ? gun->m_iBurstLeft : 0 ), ctx->m_fDrawnBefore != 0 );	// P12i / P12o: mode, switch latch, burst rounds left; P15p: bit 6 = drawn before
+						data->m_flPumpTime = std::max(gun ? gun->m_flBurstNext : -0.001f, -0.001f);	// P12o: the burst timer
+						data->m_fNextAimBonus = ( gun ? gun->m_flBurstSpread : 0.0f ) + 0.0004f;	// P12o: the burst spread (the delta encoder truncates x1000)
 						{
 							// P12q: the weapon-owned part (AWP resume flag and kick, M3 reload interrupt, FAMAS kick direction) through the virtual hook
 							WeaponNetExtra extra;

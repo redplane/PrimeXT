@@ -19,6 +19,7 @@
 #include "effects.h"
 #include "item_info.h"
 #include "weapon_context.h"
+#include "weapons/tf_gun_weapon.h"
 #include <memory>
 #include "weapons/tf_back_weapon.h"
 #include "weapons/tf_item_push.h"

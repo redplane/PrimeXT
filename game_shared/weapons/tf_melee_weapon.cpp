@@ -34,7 +34,7 @@ using tf_melee::Action;
 using tf_weapon_anim::MeleeRole;
 
 CPlayerBaseMelee::CPlayerBaseMelee( std::unique_ptr<IWeaponLayer> &&layer, int weaponId, bool droppable ) :
-	CBaseWeaponContext( std::move( layer ), false, false, tf_trigger::kSemiOnly ),
+	CBaseWeaponContext( std::move( layer ), tf_trigger::kSemiOnly ),
 	m_fDroppable( droppable )
 {
 	m_iId = weaponId;

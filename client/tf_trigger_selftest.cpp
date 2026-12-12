@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "const.h"
 #include "client_weapon_layer_impl.h"
 #include "weapon_context.h"
+#include "weapons/tf_gun_weapon.h"
 #include "weapons/tf_trigger_mode.h"
 #include "weapons/tf_reload_gate.h"
 #include "weapons/tf_empty_weapon.h"
@@ -75,11 +76,11 @@ bool Near( double a, double b, double eps = 1e-4 ) { return fabs( a - b ) <= eps
 // ---- a test-only weapon: the real CBaseWeaponContext::ItemPostFrame, with a shoot animation of length L and a cycle time C
 const int kTestId = 31;
 
-class CTestWeapon : public CBaseWeaponContext
+class CTestWeapon : public CBasePlayerGun
 {
 public:
 	CTestWeapon( State &state, ModeDef modes, float shootLen, float cycle ) :
-		CBaseWeaponContext( std::make_unique<CClientWeaponLayerImpl>( state ), false, false, modes ),
+		CBasePlayerGun( std::make_unique<CClientWeaponLayerImpl>( state ), false, false, modes ),
 		m_len( shootLen ), m_cycle( cycle ), m_shots( 0 ), m_dry( 0 )
 	{
 		m_iId = kTestId;
@@ -248,8 +249,9 @@ void TestModeTable( void )
 	{
 		const tf_weapon_registry::WeaponEntry *row = tf_weapon_registry::FindById( ctx[i]->m_iId );
 		agree = agree && row && ctx[i]->SupportedTriggerModes() == row->triggerModes.supported && ctx[i]->DefaultTriggerMode() == row->triggerModes.defaultMode;
-		fresh = fresh && ctx[i]->GetTriggerMode() == ctx[i]->DefaultTriggerMode() && ctx[i]->IsSemiAuto() && ctx[i]->m_flShootAnimEnd < 0.0f
-			&& ctx[i]->m_fReloadQueued == 0 && ctx[i]->ShootAnimOver();
+		CBasePlayerGun *gunCtx = ctx[i]->AsGun();	// P15az.4: the shoot-animation block is gun state
+		fresh = fresh && ctx[i]->GetTriggerMode() == ctx[i]->DefaultTriggerMode() && ctx[i]->IsSemiAuto() && gunCtx && gunCtx->m_flShootAnimEnd < 0.0f
+			&& gunCtx->m_fReloadQueued == 0 && gunCtx->ShootAnimOver();
 	}
 	Check( agree, "contexts: the registry row and the context agree on the supported mask and the default (USP, Colt, AWP, M3)" );
 	Check( fresh, "contexts: a new weapon is in its default mode (Semi), has no shoot animation block and nothing queued" );
@@ -4056,7 +4058,7 @@ void TestRateOfFireUndefinedWeapons( void )
 	}
 	{
 		State st = State();
-		struct Probe : CBaseWeaponContext { Probe( std::unique_ptr<IWeaponLayer> &&l ) : CBaseWeaponContext( std::move( l )) {} };
+		struct Probe : CBasePlayerGun { Probe( std::unique_ptr<IWeaponLayer> &&l ) : CBasePlayerGun( std::move( l ), tf_reload::kDefaultCanChamberRound, tf_shells::kDefaultEjectsShells, tf_trigger::kLegacyAuto ) {} };
 		Probe p( std::make_unique<CClientWeaponLayerImpl>( st ));
 		Check( p.m_iMinRateOfFire == 0 && p.m_iMaxRateOfFire == 0 && p.RateOfFire() == 0 && p.ShotInterval( 0.123f ) == 0.123f && !p.PickRateOfFire( 700, "test", false ) && p.RateOfFire() == 0,
 			"P15x base context: 0 / 0 by default, ShotInterval is the fallback, a pick on an undefined range does nothing" );
