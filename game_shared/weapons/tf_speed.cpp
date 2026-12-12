@@ -34,6 +34,16 @@ bool IsFrozenSpeed( float v )
 	return v > 0.0f && v <= kFrozenReadLimit;
 }
 
+float CrouchMoveScale( float maxspeed )
+{
+	if( !( maxspeed > 0.0f ) || IsFrozenSpeed( maxspeed ))	// no limit, NaN, negative, or the plant / defuse freeze
+		return kCrouchFactor;
+	const float scale = kMinCrouchSpeed / maxspeed;
+	if( scale >= 1.0f )
+		return 1.0f;
+	return scale > kCrouchFactor ? scale : kCrouchFactor;
+}
+
 float EffectiveMaxSpeed( bool alive, bool observing, bool hasActiveWeapon, float weaponPenalty, bool frozen )
 {
 	if( !alive || observing )

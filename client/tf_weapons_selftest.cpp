@@ -51,6 +51,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/deagle.h"
 #include "weapons/galil.h"
 #include "weapons/ballistic_shield.h"
+#include "npc/tf_npc_player.h"
 #include "tf_loadout_choice.h"
 #include "ammohistory.h"
 #include "weapons/p90.h"
@@ -1756,6 +1757,24 @@ static void TestSpeed( void )
 	Check( EffectiveMaxSpeed( false, false, false, 100.0f ) == 0.0f, "tf_speed: dead, no weapon -> no clamp" );
 	Check( EffectiveMaxSpeed( true, true, true, 0.0f ) == 0.0f, "tf_speed: observing -> no clamp" );
 	Check( EffectiveMaxSpeed( false, true, true, 40.0f ) == 0.0f, "tf_speed: dead and observing -> no clamp" );
+
+	// P15az.11: the crouched top speed has a floor, the empty-handed crouch run
+	const float shieldMax = SpeedFromPenalty( PenaltyFromWeight( BALLISTICSHIELD_WEIGHT_KG ));
+	Check( Near( kCrouchFactor, 0.333f, 1e-6f ) && Near( kMinCrouchSpeed, 49.1175f, 0.001f ) && kMinCrouchSpeed < kMinMaxSpeed, "tf_speed: the crouch factor 0.333 and the crouch floor 49.1 u/s (1.25 m/s)" );
+	Check( tf_npc_player::kCrouchFactor == kCrouchFactor, "tf_speed: the player-model NPC crouch factor is the same constant" );
+	Check( Near( shieldMax, 117.53f, 0.01f ), "tf_speed: the ballistic shield held gives 117.5 u/s" );
+	Check( Near( shieldMax * CrouchMoveScale( shieldMax ), 49.1175f, 0.01f ), "tf_speed: the shield crouched runs at the floor, 49.1 u/s (was 39.1)" );
+	Check( Near( 134.0f * CrouchMoveScale( 134.0f ), 49.1175f, 0.01f ) && Near( 90.0f * CrouchMoveScale( 90.0f ), 49.1175f, 0.01f ), "tf_speed: every weapon load now crouches at the floor, 49.1 u/s (the M3 134, a 90 u/s load)" );
+	Check( Near( 147.5f * CrouchMoveScale( 147.5f ), 49.1175f, 0.001f ) && Near( CrouchMoveScale( 147.5f ), kCrouchFactor, 1e-6f ), "tf_speed: empty-handed crouched is unchanged, 49.1 u/s" );
+	Check( Near( kMinMaxSpeed * CrouchMoveScale( kMinMaxSpeed ), 49.1175f, 0.01f ), "tf_speed: even the walking floor 68.75 crouches at 49.1" );
+	{
+		// the walk key (a command of 68.75 clipped to the maxspeed) scales by the same factor
+		const float s1 = CrouchMoveScale( shieldMax );
+		Check( Near( 68.75f * s1, 68.75f * ( kMinCrouchSpeed / shieldMax ), 0.001f ) && s1 > kCrouchFactor && s1 < 1.0f, "tf_speed: the crouched walk key is proportional (the same factor), 28.7 u/s with the shield" );
+	}
+	Check( CrouchMoveScale( kFrozenSpeed ) == kCrouchFactor && CrouchMoveScale( kFrozenReadLimit ) == kCrouchFactor, "tf_speed: a frozen speed (plant / defuse) keeps the plain factor" );
+	Check( CrouchMoveScale( 0.0f ) == kCrouchFactor && CrouchMoveScale( -5.0f ) == kCrouchFactor && CrouchMoveScale( nan ) == kCrouchFactor, "tf_speed: maxspeed 0 (no limit), negative or NaN keeps the plain factor" );
+	Check( CrouchMoveScale( inf ) == kCrouchFactor && CrouchMoveScale( 1.6f ) == 1.0f && CrouchMoveScale( 30.0f ) == 1.0f && Near( 60.0f * CrouchMoveScale( 60.0f ), 49.1175f, 0.001f ), "tf_speed: +inf is the plain factor; a maxspeed at or under the floor is not slowed (never above maxspeed)" );
 
 	bool inRange = true;
 	for( int p = -1000; p <= 1000; p += 7 )

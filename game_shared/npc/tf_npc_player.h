@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #pragma once
 #include "nav/tf_nav_types.h"
 #include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_speed.h"
 #include "npc/tf_npc_team.h"
 
 namespace tf_npc_player
@@ -33,7 +34,7 @@ const PlayerNpcType *FindByClassname( const char *classname );
 int Count( void );
 const PlayerNpcType &At( int index );				// clamps
 
-constexpr float kCrouchFactor = 0.333f, kSwimFactor = 0.8f;	// the player's PLAYER_DUCKING_MULTIPLIER and the water speed
+constexpr float kCrouchFactor = tf_speed::kCrouchFactor, kSwimFactor = 0.8f;	// the player's PLAYER_DUCKING_MULTIPLIER and the water speed
 float CrouchSpeed( float runSpeed );				// NaN or < 0 -> 0
 float SwimSpeed( float runSpeed );
 

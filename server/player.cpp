@@ -2620,10 +2620,10 @@ void CBasePlayer::PostThink()
 		// real speeds (2026-12-05): the measured 2D speed, to check the top speed in game (m/s and km/h at 1 u = 1 inch)
 		if ( tf_dev_speed_log.value != 0.0f && ( gpGlobals->time >= m_flTfSpeedLogAt || gpGlobals->time < m_flTfSpeedLogAt - 1.0f ))
 		{
-			m_flTfSpeedLogAt = gpGlobals->time + 0.5f;
+			m_flTfSpeedLogAt = gpGlobals->time + ( tf_dev_speed_log.value > 0.0f && tf_dev_speed_log.value < 1.0f ? tf_dev_speed_log.value : 0.5f );	// P15az.11: a value under 1 is the interval in seconds
 			const float v2 = pev->velocity.Length2D();
-			ALERT( at_console, "TFSPEEDLOG v=%.1f u/s (%.2f m/s, %.1f km/h) max=%g weapon=%d duck=%d ground=%d\n", v2, v2 * 0.0254f, v2 * 0.0254f * 3.6f, pev->maxspeed, weaponId,
-				( pev->flags & FL_DUCKING ) ? 1 : 0, ( pev->flags & FL_ONGROUND ) ? 1 : 0 );
+			ALERT( at_console, "TFSPEEDLOG v=%.1f u/s (%.2f m/s, %.1f km/h) max=%g weapon=%d duck=%d ground=%d t=%.2f\n", v2, v2 * 0.0254f, v2 * 0.0254f * 3.6f, pev->maxspeed, weaponId,
+				( pev->flags & FL_DUCKING ) ? 1 : 0, ( pev->flags & FL_ONGROUND ) ? 1 : 0, gpGlobals->time );
 		}
 #endif
 	}
