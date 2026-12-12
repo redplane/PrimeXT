@@ -1196,17 +1196,18 @@ behaviour). `CBombDefuseMode` is a skeleton (P15c to P15f fill it): with P15b al
 
   | `tf_mode` | Result | Source |
   |---|---|---|
-  | `""` or `auto` | by map prefix: `de_` bomb defuse; `cs_` (hostage), `as_` (VIP), `es_` (escape) are not implemented and play classic (log line); every other name classic | `prefix` (`default` when no prefix row matched) |
+  | `""` or `auto` | by map prefix: `de_` bomb defuse; **`fy_`, `aim_`, `cs_` team rounds (elimination, P15az.7)**; `as_` (VIP) and `es_` (escape) are not implemented and play classic (log line); every other name classic | `prefix` (`default` when no prefix row matched) |
   | `classic`, `dm` | classic | `setting` |
   | `ffa`, `freeforall` (P15y; before P15y `ffa` meant classic) | free-for-all (no map prefix gives it) | `setting` |
   | `de`, `defuse`, `bomb`, `bombdefuse` | bomb defuse | `setting` |
+  | `elimination`, `rounds`, `teamrounds` (P15az.7) | team rounds on any map | `setting` |
   | `tdm`, `teamdeathmatch` (P15s) | team deathmatch (no map prefix gives it) | `setting` |
   | anything else | classic | `setting-unknown` |
 
   A forced mode is used even when the map does not fit it. **Single-player (human decision 2026-12-03, a recorded exception to the SP/MP parity rule):** bomb-defuse rounds run in multiplayer only, so a
-  resolution of bomb defuse in single-player (`deathmatch 0`) becomes classic, with one log line. Everything else is the same in SP and MP.
-- **Logs (both builds):** `TFGAMERULES rules=singleplay|multiplay deathmatch=<n> mode=<classic|bomb-defuse|team-deathmatch|free-for-all> source=<setting|setting-unknown|prefix|default> map=<name> setting="<tf_mode>"`;
-  `TFMODE prefix=<cs_|as_|es_> mode=<hostage|vip|escape> not implemented, using classic`; `TFMODE singleplayer: <bomb-defuse|team-deathmatch|free-for-all> is multiplayer only, using classic map=<name> source=<prefix|setting>`.
+  resolution of bomb defuse (and, from P15az.7, of team rounds) in single-player (`deathmatch 0`) becomes classic, with one log line. Everything else is the same in SP and MP.
+- **Logs (both builds):** `TFGAMERULES rules=singleplay|multiplay deathmatch=<n> mode=<classic|bomb-defuse|team-deathmatch|free-for-all|elimination> source=<setting|setting-unknown|prefix|default> map=<name> setting="<tf_mode>"`;
+  `TFMODE prefix=<cs_|as_|es_> mode=<hostage|vip|escape> not implemented, using <classic|elimination>`; `TFMODE singleplayer: <bomb-defuse|team-deathmatch|free-for-all|elimination> is multiplayer only, using classic map=<name> source=<prefix|setting>`.
 - **Client:** the user message `TFMode` (1 byte, `tf_game_mode::Mode`; sent in `InitHUD`, so on every connect, level change and SP load) sets `gHUD.m_tfMode` (0 until received, reset in `VidInit`).
   Developer 1 logs `TFMODE client mode=<n>`.
 - **Bomb sites outside bomb defuse (design 3.5).** When the mode is not bomb defuse, no bomb site survives map start and the radar never shows one:
@@ -1302,6 +1303,31 @@ Bomb defuse runs in rounds, in multiplayer only (human 2026-12-03: a single-play
 - **Messages:** `TFRound` (byte phase 0 idle / 1 freeze / 2 live / 3 ended, short seconds left in the phase, byte round number, byte winner 0 none / 1 Rebel / 2 Special Force / 3 draw, byte Rebel wins, byte Special Force wins), `MSG_ALL` on every phase change and to a new client in `InitHUD`. The scoreboard shows the round wins in the ping column of each team row ("2 wins"): `TeamScore` is not used, because the HL scoreboard would show its numbers as frags and deaths. Client: `CHudRoundClock` (`client/hud_round_clock.cpp`): the clock bottom centre ("2:30", the HUD number font, red in the last 10 s, blue-grey during a freeze), counted down locally, hidden between rounds. **P15j replaces the look and the planted rule: a gradient frame like HP / AMMO showing `mm:ss`, and the bomb time while a bomb is planted (section P15j).**
 - **Logs (both builds):** `TFROUND start round=<n> players=<p> rebels=<r> t=`, `TFROUND live round=<n> clock=<s>`, `TFROUND end winner=<rebel|sf|draw> why=<..> round=<n> score=<r>-<s> t=<s>`, `TFROUND give-c4 player=<n>|none`, `TFROUND restart removed bombs= boxes= armouries= bodies=`, `TFROUND late-join player= into= spawn=0|1`, `TFROUND match end rounds= score=`, `TFROUND idle`.
 - **Test build only:** `tf_bomb_selftest` gains the round cases (`TestRoundDecide`, `TestRoundSettings`, `TestLateJoin`, `TestPickC4Carrier`); server commands `tf_dev_round_restart` (end the round as a draw now), `tf_dev_round_time <s>` (the clock shows <s> seconds left) and `tf_dev_kill <player index>` (kill a player now, no frag or death change).
+
+## Team rounds on fy_, aim_ and cs_ maps (P15az.7, F15.17)
+
+Human 2026-12-11 / 2026-12-12: the default game play on fy_, aim_, cs_ and de_ maps is team rounds (Counter-Strike style: two teams, no respawn until the round ends, a team wiped out loses, even a team of
+one). `de_` keeps bomb defuse; `fy_`, `aim_` and `cs_` play **`tf_game_mode::Mode::Elimination`** (TFMode wire value 4, name `elimination`, game description "Tactical Force - Team Rounds"): bomb defuse
+without a bomb. `tf_mode elimination` (also `rounds`, `teamrounds`) forces it on any map; a forced `classic`, `tdm`, `ffa` or `de` still wins over the prefix. `as_` / `es_` and every other map stay deathmatch.
+
+- **One round implementation.** The round machinery moved out of `CBombDefuseMode` into `CTeamRoundModeBase` (`server/gamerules/tf_team_round_mode.{h,cpp}`, derived from `CTeamModeBase`): the phases (Idle,
+  Freeze, Live, Ended), `mp_freezetime`, `mp_roundtime`, `mp_round_restart_delay`, the best of N match (`tf_rounds_target`), the late joiners (20 s), the restart (map clean-up, armouries back, every player on a team
+  respawned: a survivor bot keeps his weapons, a survivor human is re-equipped with his loadout), the dead who wait (`FPlayerCanRespawn` is false outside Idle), the mission-result images. The bomb is a set of
+  hooks (`OnRoundReset`, `OnRoundCleanup`, `OnRoundPlayer`, `OnRoundSpawned`, `OnRoundBegun`, `OnRoundEnded`, `DecideRound`); `CBombDefuseMode` keeps its behaviour and log lines, `CEliminationMode` has no mission.
+- **Round decision without a mission** (`tf_round_rules::DecideElimination( c, clockExpired, roundsWithOneTeam )`): nobody on a team -> none; one-team rule off and a team empty -> none; then
+  `Eliminated( c, false )` (P15az.1: a team wiped out loses, a team of one included: `sf-eliminated`, `rebels-eliminated`; everybody on both teams dead: draw `all-dead`); then the round clock expired -> **Draw,
+  `Why::TimeUp`** (`time-up`, "Round draw"). The mode passes `roundsWithOneTeam = true`. No target-saved row (that is the bomb's).
+- **No C4, no bomb sites** (the bomb-site filter keeps removing them: `KeepsBombSites( Elimination )` is false). The melee-only spawn of fy_ / aim_ (P15as.5) applies at every round start (`tf_dev_melee_only 0`
+  in the test build turns it off); cs_ maps give the full loadout. Bots (MP): `GetMissionFacts` returns `hasMission = false` with the real phase and clock, so they hunt and roam as in team deathmatch and respect
+  the freeze.
+- **Single-player stays classic** (recorded exception to the SP/MP parity rule, the same as bomb defuse, human 2026-12-03): rounds need two teams of players and the bots that fill them are multiplayer only; `TFMODE
+  singleplayer: elimination is multiplayer only, using classic`. The melee-only spawn on fy_ / aim_ still applies in SP. Every rule inside a round (weapons, damage, loadouts) is shared.
+- **HUD:** `tf_game_mode::PlaysTeamRounds( mode )` (bomb defuse, elimination) drives the clock (bottom centre, "BEST OF N") and the top-centre team score (`tf_score_panel::PanelFor`: `SF wins | best-of | REB wins` in
+  Freeze / Live / Ended); the Tab team rows show round wins. Handshake / server list: the gameplay "Team rounds" (`Gameplay::TeamRounds`), also a Join server filter entry.
+- **Create server** (`tf_create_server::DefaultPlay`): `{ BombDefuse, Deathmatch, MeleeTeamRounds, TeamRounds }`, labels "bomb defuse", "deathmatch", "team rounds, melee only" (fy_, aim_), "team rounds" (cs_); the Type and
+  Target rows are active for Default on a de_, fy_, aim_ or cs_ map.
+- **Logs:** `TFGAMERULES ... mode=elimination source=prefix`; the TFROUND lines of bomb defuse (no `give-c4`; `restart removed bombs=0`), `TFROUND end winner=<rebel|sf|draw> why=<sf-eliminated|rebels-eliminated|all-dead|time-up>`.
+- **Evidence runs** that need deathmatch respawns on a fy_ / aim_ / cs_ map set `tf_mode classic`.
 
 ## Bomb defuse: the bomb-planted notification (P15g, F15.7)
 
@@ -1815,7 +1841,7 @@ nothing (single-player has no score). The round clock stays at the bottom centre
 ## Create server (P15ax.4)
 
 - **Where:** Multiplayer > Create server opens `menu_tfcreateserverform` (`menu/tf_create_server_menu.cpp`, a TF screen of the game's menu DLL); `menu_tfcreateserver` (P15ax.2) now opens it. The stock create-game screen and its Adv. Options page stay in the mainui fork, unreachable. The rules are pure (`game_shared/tf_create_server.{h,cpp}`).
-- **Rows**, label left and control right: Room name (text, default "Tactical Force", 32 bytes), Mode (Default, Team Deathmatch, Free for all), Map (every installed map from the engine's maps list, sorted; each entry `<map>: <what Default plays>`: `bomb defuse` for a `de_` map, `deathmatch, melee only` for `fy_` / `aim_`, `deathmatch` for every other map; letter case ignored; no random entry), Type (checkbox "Rounds", always ticked), Target (5 7 9 11 13, default 9), Players (2 4 6 8 10 12 14 16, default 8), Password; buttons OK, Loadouts, Cancel. Type and Target are active only for Mode Default on a `de_` map (greyed otherwise, no effect). There is no Adv. Options, frag / time limit, fall damage, weapon stay, force respawn, footsteps, auto crosshair, NAT bypass, spectator or view-all control.
+- **Rows**, label left and control right: Room name (text, default "Tactical Force", 32 bytes), Mode (Default, Team Deathmatch, Free for all), Map (every installed map from the engine's maps list, sorted; each entry `<map>: <what Default plays>`: `bomb defuse` for a `de_` map, `team rounds, melee only` for `fy_` / `aim_`, `team rounds` for a `cs_` map (P15az.7), `deathmatch` for every other map; letter case ignored; no random entry), Type (checkbox "Rounds", always ticked), Target (5 7 9 11 13, default 9), Players (2 4 6 8 10 12 14 16, default 8), Password; buttons OK, Loadouts, Cancel. Type and Target are active only for Mode Default on a `de_`, `fy_`, `aim_` or `cs_` map (greyed otherwise, no effect). There is no Adv. Options, frag / time limit, fall damage, weapon stay, force respawn, footsteps, auto crosshair, NAT bypass, spectator or view-all control.
 - **OK** (a running game asks to be left first): `exec <listen server config>`, then the form wins: `deathmatch 1`, `hostname` (room name: control characters removed, backslash and quote become a space, trimmed, empty gives "Tactical Force", cut at 32 bytes at a UTF-8 boundary), `sv_password`, `tf_mode` ("" / `tdm` / `ffa`), `tf_rounds_target` (bomb defuse only), `maxplayers`, `public 1`, `sv_nat 0`, then `disconnect; menu_connectionprogress localserver; wait; wait; wait; maxplayers N; latch; map <map>`. The server is listed on the LAN and the Internet (no private option); the locked rules are the server's (P15ax.3). Log `TFCREATE start map=<map> mode=<default|tdm|ffa> target=<N> players=<N> room="<name>" password=<set|empty>`; refusals `TFCREATE start refused <no-map|bad-password>` with a message box.
 - **Password:** up to 32 printable ASCII characters except space, backslash, quote and semicolon; anything else is refused with a message, never changed. **Remembered** (archived menu cvars `ui_tf_cs_room`, `_mode`, `_map`, `_target`, `_players`, saved on OK): everything except the password, which is empty each time the form is opened from Multiplayer (it keeps its text while Loadouts is open).
 - **Loadouts** runs `menu_tfloadout` (today's screen); Back returns to the form. Loadouts left the main menu (Options, Multiplayer, Quit; Resume game and Disconnect in a game). The loadout screen's read-only texts name "Multiplayer > Create server > Loadouts".

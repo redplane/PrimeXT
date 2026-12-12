@@ -36,8 +36,8 @@ int TriesAllowed( bool knownAlive );	// kTriesKnownAlive or kTries
 double RetryDelay( int triesDone, bool knownAlive );	// seconds to wait after a timed-out try: 0 before the second try (the 2 s timeout already covers the gap), kBackoffKnownAlive before the third
 bool InfoValue( const char *info, const char *key, char *out, int size );	// the value of key in "\k\k...": copied into out; false when the key is missing or the value does not fit
 
-enum class Gameplay : unsigned char { Deathmatch = 0, BombDefuse, TeamDeathmatch, FreeForAll };
-const char *GameplayName( Gameplay g );	// "Deathmatch", "Bomb defuse", "Team Deathmatch", "Free for all"; "" out of range
+enum class Gameplay : unsigned char { Deathmatch = 0, BombDefuse, TeamDeathmatch, FreeForAll, TeamRounds };	// P15az.7: TeamRounds
+const char *GameplayName( Gameplay g );	// "Deathmatch", "Bomb defuse", "Team Deathmatch", "Free for all", "Team rounds"; "" out of range
 bool GameplayFromName( const char *name, Gameplay &out );	// exact names only (case matters)
 Gameplay GameplayFor( tf_game_mode::Mode m );	// Classic -> Deathmatch, BombDefuse -> Bomb defuse, ...
 

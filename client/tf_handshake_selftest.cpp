@@ -66,6 +66,9 @@ void TestGameplay( void )
 	using M = tf_game_mode::Mode;
 	Check( GameplayFor( M::Classic ) == Gameplay::Deathmatch && GameplayFor( M::BombDefuse ) == Gameplay::BombDefuse && GameplayFor( M::TeamDeathmatch ) == Gameplay::TeamDeathmatch && GameplayFor( M::FreeForAll ) == Gameplay::FreeForAll,
 		"GameplayFor: classic -> Deathmatch, the other three by name" );
+	Gameplay tr = Gameplay::Deathmatch;
+	Check( GameplayFor( M::Elimination ) == Gameplay::TeamRounds && !strcmp( GameplayName( Gameplay::TeamRounds ), "Team rounds" ) && GameplayFromName( "Team rounds", tr ) && tr == Gameplay::TeamRounds,
+		"GameplayFor: Elimination -> TeamRounds, named \"Team rounds\" (P15az.7)" );
 }
 
 void TestParse( void )

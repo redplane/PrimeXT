@@ -1034,6 +1034,10 @@ static void TestScorePanel( void )
 	Check( PanelFor( 3, 2, true, false ) == Panel::FreeForAll && PanelFor( 3, 3, true, false ) == Panel::FreeForAll && PanelFor( 3, 0, true, false ) == Panel::None, "score panel: free-for-all unchanged (live and ended only)" );
 	Check( PanelFor( 2, 2, false, false ) == Panel::None && PanelFor( 3, 2, false, false ) == Panel::None, "score panel: single-player shows nothing in any mode" );
 	Check( PanelFor( 99, 2, true, false ) == Panel::None, "score panel: an unknown mode shows nothing" );
+	Check( PanelFor( 4, 1, true, false ) == Panel::Teams && PanelFor( 4, 2, true, false ) == Panel::Teams && PanelFor( 4, 3, true, false ) == Panel::Teams && PanelFor( 4, 0, true, false ) == Panel::None,
+		"score panel: team rounds (fy_ / aim_ / cs_, P15az.7) show the team frames in freeze, live and ended, nothing when idle" );
+	Check( PanelFor( 4, 2, false, false ) == Panel::None && PanelFor( 4, 2, true, true ) == Panel::Teams, "score panel: team rounds in single-player show nothing; the intermission keeps the last scores" );
+	Check( tf_score_panel::MiddleNumber( 4, 9 ) == 9 && tf_score_panel::MiddleNumber( 4, 0 ) == 0, "score panel: team rounds put the round target in the middle frame" );
 	Check( tf_score_panel::MiddleNumber( 1, 9 ) == 9 && tf_score_panel::MiddleNumber( 2, 50 ) == 50, "score panel: the middle frame holds the round target (bomb defuse) or the kill limit (team deathmatch)" );
 	Check( tf_score_panel::MiddleNumber( 0, 9 ) == 0 && tf_score_panel::MiddleNumber( 1, 0 ) == 0, "score panel: classic and a zero byte leave the middle frame empty" );
 }

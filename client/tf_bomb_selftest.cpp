@@ -317,6 +317,36 @@ Counts Cn( int rebels, int rebelsAlive, int sf, int sfAlive )
 
 bool Is( const Decision &d, Winner w, Why y ) { return d.winner == w && d.why == y; }
 
+// P15az.7: the team rounds with no mission (fy_ / aim_ / cs_)
+void TestRoundDecideElimination()
+{
+	// a team wiped out loses, a team of one included
+	Check( Is( DecideElimination( Cn( 2, 1, 2, 0 ), false, true ), Winner::Rebel, Why::SfEliminated ), "elimination: every Special Force dead, a Rebel alive -> Rebel (sf-eliminated)" );
+	Check( Is( DecideElimination( Cn( 2, 0, 2, 1 ), false, true ), Winner::SpecialForce, Why::RebelsEliminated ), "elimination: every Rebel dead, a Special Force alive -> Special Force (rebels-eliminated)" );
+	Check( Is( DecideElimination( Cn( 1, 0, 0, 0 ), false, true ), Winner::SpecialForce, Why::RebelsEliminated ), "elimination: a lone Rebel dead with nobody on Special Force -> Special Force wins" );
+	Check( Is( DecideElimination( Cn( 0, 0, 1, 0 ), false, true ), Winner::Rebel, Why::SfEliminated ), "elimination: a lone Special Force dead with nobody on Rebel -> Rebel wins" );
+	Check( Is( DecideElimination( Cn( 1, 0, 1, 1 ), false, true ), Winner::SpecialForce, Why::RebelsEliminated ), "elimination: a team of one wiped out loses to a team of one" );
+	// everybody dead on both teams: a draw
+	Check( Is( DecideElimination( Cn( 2, 0, 2, 0 ), false, true ), Winner::Draw, Why::AllDead ), "elimination: both teams dead -> Draw (all-dead)" );
+	// the round clock
+	Check( Is( DecideElimination( Cn( 2, 2, 2, 2 ), true, true ), Winner::Draw, Why::TimeUp ), "elimination: the clock expired with both teams alive -> Draw (time-up)" );
+	Check( Is( DecideElimination( Cn( 2, 1, 2, 1 ), true, true ), Winner::Draw, Why::TimeUp ), "elimination: the clock expired with both teams hurt -> Draw (time-up)" );
+	Check( Is( DecideElimination( Cn( 1, 1, 0, 0 ), true, true ), Winner::Draw, Why::TimeUp ), "elimination: a lone Rebel alive when the clock expires -> Draw (time-up)" );
+	Check( Is( DecideElimination( Cn( 2, 2, 2, 0 ), true, true ), Winner::Rebel, Why::SfEliminated ), "elimination: an extermination beats the clock" );
+	Check( Is( DecideElimination( Cn( 2, 0, 2, 0 ), true, true ), Winner::Draw, Why::AllDead ), "elimination: everybody dead beats the clock (all-dead, not time-up)" );
+	// no decision
+	Check( Is( DecideElimination( Cn( 2, 2, 2, 2 ), false, true ), Winner::None, Why::None ), "elimination: both teams alive, the clock running -> no decision" );
+	Check( Is( DecideElimination( Cn( 1, 1, 0, 0 ), false, true ), Winner::None, Why::None ), "elimination: a lone living Rebel with nobody on Special Force and time left -> no decision" );
+	Check( Is( DecideElimination( Cn( 0, 0, 0, 0 ), false, true ), Winner::None, Why::None ) && Is( DecideElimination( Cn( 0, 0, 0, 0 ), true, true ), Winner::None, Why::None ),
+		"elimination: nobody on a team -> no round, no decision (also with the clock expired)" );
+	// the one-team rule off
+	Check( Is( DecideElimination( Cn( 1, 0, 0, 0 ), false, false ), Winner::None, Why::None ) && Is( DecideElimination( Cn( 1, 1, 0, 0 ), true, false ), Winner::None, Why::None ),
+		"elimination: one-team rule off and a team with no player -> no decision (also with the clock expired)" );
+	Check( Is( DecideElimination( Cn( 2, 0, 2, 1 ), false, false ), Winner::SpecialForce, Why::RebelsEliminated ), "elimination: one-team rule off, both teams present -> the elimination rows apply" );
+	// the bomb rows are not used: the same counts through Decide with a planted bomb would wait for the bomb
+	Check( !Is( DecideElimination( Cn( 2, 0, 2, 1 ), false, true ), Winner::None, Why::None ), "elimination: no bomb state is read (rebels dead ends the round)" );
+}
+
 void TestRoundDecide()
 {
 	const BombState none = { false, false, false }, planted = { true, false, false }, exploded = { false, true, false }, defused = { false, false, true };
@@ -378,7 +408,7 @@ void TestRoundDecide()
 
 	Check( strcmp( WhyName( Why::TargetBombed ), "target-bombed" ) == 0 && strcmp( WhyName( Why::BombDefused ), "bomb-defused" ) == 0 && strcmp( WhyName( Why::SfEliminated ), "sf-eliminated" ) == 0
 		&& strcmp( WhyName( Why::RebelsEliminated ), "rebels-eliminated" ) == 0 && strcmp( WhyName( Why::AllDead ), "all-dead" ) == 0 && strcmp( WhyName( Why::TargetSaved ), "target-saved" ) == 0
-		&& WhyName( Why::None )[0] == 0, "round: the Why names" );
+		&& WhyName( Why::None )[0] == 0 && strcmp( WhyName( Why::TimeUp ), "time-up" ) == 0, "round: the Why names (time-up: P15az.7)" );
 	Check( strcmp( WinnerName( Winner::Rebel ), "rebel" ) == 0 && strcmp( WinnerName( Winner::SpecialForce ), "sf" ) == 0 && strcmp( WinnerName( Winner::Draw ), "draw" ) == 0 && strcmp( WinnerName( Winner::None ), "none" ) == 0, "round: the Winner names" );
 }
 
@@ -766,6 +796,7 @@ void TestBombSelfTest_f( void )
 	TestExplodeVsDefuse();
 	TestFrozenSpeed();
 	TestRoundDecide();
+	TestRoundDecideElimination();	// P15az.7
 	TestRoundSettings();
 	TestLateJoin();
 	TestPickC4Carrier();

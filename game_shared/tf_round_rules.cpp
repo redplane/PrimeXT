@@ -53,6 +53,21 @@ Decision Decide( const Counts &c, const BombState &b, bool clockExpired, bool ro
 	return none;
 }
 
+Decision DecideElimination( const Counts &c, bool clockExpired, bool roundsWithOneTeam )
+{
+	const Decision none = { Winner::None, Why::None };
+	if( c.rebels + c.sf <= 0 )
+		return none;	// nobody on a team: no round
+	if( !roundsWithOneTeam && !( c.rebels > 0 && c.sf > 0 ))
+		return none;
+	const Decision e = Eliminated( c, false );
+	if( e.winner != Winner::None )
+		return e;
+	if( clockExpired )
+		return { Winner::Draw, Why::TimeUp };
+	return none;
+}
+
 bool CanLateSpawn( float secondsIntoLive )
 {
 	return secondsIntoLive < kLateSpawnWindow;
@@ -170,6 +185,7 @@ const char *WhyName( Why w )
 	case Why::RebelsEliminated: return "rebels-eliminated";
 	case Why::AllDead: return "all-dead";
 	case Why::TargetSaved: return "target-saved";
+	case Why::TimeUp: return "time-up";
 	default: return "";
 	}
 }

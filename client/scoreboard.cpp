@@ -316,7 +316,7 @@ int CHudScoreboard :: Draw( float fTime )
 		g = gHUD.m_color.g;
 		b = gHUD.m_color.b;
 		// P15f: a team row of bomb defuse shows the round wins of the team in the ping column (the team's average ping is of no use there)
-		if( gHUD.m_tfMode == 1 )
+		if( tf_game_mode::PlaysTeamRounds( (tf_game_mode::Mode)gHUD.m_tfMode ))	// P15az.7: bomb defuse and team rounds
 		{
 			const int t = !Q_stricmp( team_info->name, "Rebel" ) ? 1 : ( !Q_stricmp( team_info->name, "Special Force" ) ? 2 : 0 );
 			if( t )
