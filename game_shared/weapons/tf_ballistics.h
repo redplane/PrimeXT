@@ -36,5 +36,6 @@ float PlayerHitgroupMultiplier( int hitgroup );	// HITGROUP_* from const.h; unkn
 // sequence-independent hit group ids (const.h): kept here so the client self-test needs no engine headers
 constexpr int kHitGeneric = 0, kHitHead = 1, kHitChest = 2, kHitStomach = 3, kHitLeftArm = 4, kHitRightArm = 5,
 	kHitLeftLeg = 6, kHitRightLeg = 7;
+constexpr int kHitShield = 8;	// P15az.6: CS HITGROUP_SHIELD: a bullet the shield stopped; no multiplier, no blood
 
 }

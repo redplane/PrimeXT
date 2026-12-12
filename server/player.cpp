@@ -51,6 +51,8 @@
 #include "weapons/tf_player_anim.h"
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_ballistics.h"
+#include "weapons/tf_shield.h"
+#include "tf_shield_server.h"
 #include "weapons/tf_speed.h"
 #include "tf_bomb.h"
 #include "tf_eye_server.h"
@@ -297,8 +299,11 @@ void CBasePlayer :: TraceAttack( entvars_t *pevAttacker, float flDamage, Vector 
 		// player. [RGD] player.cpp:722-790; OQ-P3 approved.
 		flDamage *= tf_ballistics::PlayerHitgroupMultiplier( ptr->iHitgroup );
 
-		SpawnBlood(ptr->vecEndPos, BloodColor(), flDamage);// a little surface blood.
-		TraceBleed( flDamage, vecDir, ptr, bitsDamageType );
+		if ( ptr->iHitgroup != tf_ballistics::kHitShield )	// P15az.6: a bullet the shield stopped bleeds nothing (the shield spark was shown at the stop point)
+		{
+			SpawnBlood(ptr->vecEndPos, BloodColor(), flDamage);// a little surface blood.
+			TraceBleed( flDamage, vecDir, ptr, bitsDamageType );
+		}
 		AddMultiDamage( pevAttacker, this, flDamage, bitsDamageType );
 	}
 }
@@ -344,6 +349,14 @@ int CBasePlayer :: TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, 
 	{
 		// Refuse the damage
 		return 0;
+	}
+
+	// P15az.6: melee and blast damage that crosses the shield (held in front, or on the back) loses the shield's damage reduction; a bullet was reduced in the bullet loop
+	if ( tf_shield::HookReduces( bitsDamageType, DMG_BULLET, DMG_SLASH, DMG_CLUB, DMG_BLAST ) )
+	{
+		flDamage = tf_shield_server::FilterDamage( this, pevInflictor, pevAttacker, flDamage, bitsDamageType );
+		if ( flDamage < 1.0f )
+			return 0;	// the shield stopped it all: no pain, no punch, no blood
 	}
 
 	// keep track of amount of damage last sustained
@@ -1746,6 +1759,10 @@ void CBasePlayer :: UpdateKeyCatchers( void )
 
 void CBasePlayer::PreThink(void)
 {
+	// P15az.6: the stock engine traces the Counter-Strike shield hitbox (hit group 8, index 21) of a player model unless gamestate is 1 ("shield not drawn"). It sits in front of the left arm of every
+	// terror.mdl / sas.mdl, where it would stop a bullet before the shield box of the carried shield (tf_shield_server) is reached: the shield is the p_ model's own box, so the model's is switched off.
+	pev->gamestate = 1;
+
 	int buttonsChanged = (m_afButtonLast ^ pev->button);	// These buttons have changed this frame
 	
 	// Debounced button codes for pressed/released

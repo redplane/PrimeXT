@@ -44,6 +44,7 @@
 #include "server_weapon_layer_impl.h"
 #include "weapons/tf_muzzle_flash.h"
 #include "game.h"
+#include "tf_shield_server.h"
 
 extern int gEvilImpulse101;
 
@@ -323,6 +324,7 @@ tf_back_weapon::ModelIndexCache g_tfBackModelIndex;
 void W_Precache(void)
 {
 	g_tfBackModelIndex.Reset();
+	tf_shield_server::Reset();	// P15az.6: the shield boxes read the p_ model again
 #ifdef TF_DEV_TESTS
 	{
 		// P13n smoke: placeholder models first, so every weapon model below lands at a high index (scripts\dev-model-pad.bat stages the files; a missing one is optional)

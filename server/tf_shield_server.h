@@ -1,0 +1,45 @@
+/*
+tf_shield_server.h - Tactical Force P15az.6: the server side of the shield's protection
+Every player carrying a shield has one protected box: the box of the p_ model's `shield` bone hitbox, posed where the client draws the p_ model (held: on the bone the shield hangs on,
+"Bip01 L Hand"; on the back: the Bomb anchor times the data/weapons/<class>.json back row). A bullet whose path crosses a box stops there (TF_FireBullets), melee and blast damage test the line
+from the source to the victim (CBasePlayer::TakeDamage). The rule is tf_shield::ReduceDamage with CBasePlayerShield::DamageReduction() of the carried shield. See TACTICAL_FORCE.md.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#pragma once
+#include "weapons/tf_shield.h"
+
+class CBasePlayer;
+class CBaseEntity;
+
+namespace tf_shield_server
+{
+void Reset( void );	// every map start (W_Precache): forget the model data of the last map
+
+// The world box of `pl`'s shield and its reduction; false when he has no shield, is dead / observing, or the shield has no box.
+bool BoxFor( CBasePlayer *pl, tf_shield::Box &out, int &reduction, tf_shield::Carry &carry );
+
+struct BulletStop { CBasePlayer *holder; float fraction; Vector point; tf_shield::Carry carry; int reduction; };
+// The nearest shield crossed by start -> end among the alive players except `shooter`; false when none.
+bool InterceptBullet( CBaseEntity *shooter, const Vector &start, const Vector &end, BulletStop &out );
+
+// The TakeDamage hook (melee and blast): the damage after the victim's own shield; unchanged when the line source -> victim centre misses it.
+float FilterDamage( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, float damage, int bitsDamageType );
+
+// the spark and the metal ricochet of a hit the shield stopped (everyone sees and hears it) and the TFSHIELD log line (both builds)
+void HitEffects( CBasePlayer *holder, const Vector &point, const Vector &dir );
+void Log( CBasePlayer *holder, tf_shield::Carry carry, tf_shield::Kind kind, CBaseEntity *attacker, float dist, int before, int reduction, int after );
+
+#ifdef TF_DEV_TESTS
+// the last stopped hit (the tf_test_shield command reads it)
+struct LastHit { int count; tf_shield::Kind kind; tf_shield::Carry carry; int before, reduction, after; float dist; };
+extern LastHit g_lastHit;
+extern float g_lastShieldBone[4][3];	// the world matrix of the last posed shield bone (matrix3x4 layout)
+extern bool g_forceNoBox;		// test: the boxes are ignored (the unprotected control shot)
+void StartFrame( void );		// tf_dev_shield_draw 1: the box edges of every shield, every 0.1 s
+#endif
+}

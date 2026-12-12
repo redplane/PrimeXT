@@ -49,6 +49,7 @@ public:
 	virtual const char *ViewModel() const = 0;
 	virtual const char *WorldModel() const = 0;			// the p_ model (also the world model)
 	virtual const char *HoldExtension() const = 0;			// third-person extension ("shielded")
+	virtual const char *HitSound() const { return "weapons/ric1.wav"; }	// P15az.6: the metal ricochet of a hit the shield stops (a type overrides it with its own, precached by its entity)
 
 protected:
 	bool ShieldDeploy();						// DefaultDeploy( ..., kFromShieldSet, HoldExtension() ); no magazine

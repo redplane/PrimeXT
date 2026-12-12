@@ -52,6 +52,8 @@ list(APPEND SVDLL_SOURCES
 	"tf_radar.cpp"
 	"tf_item_push_server.cpp"
 	"tf_bullets.cpp"
+	"tf_shield_server.cpp"
+	"tf_shield_test.cpp"
 	"tf_occlusion.cpp"
 	"tf_bomb.cpp"
 	"tf_player_grenade.cpp"
@@ -88,6 +90,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_next_map.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_weapon_data_parse.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_teams.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_bomb_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_round_rules.cpp"
@@ -220,6 +223,10 @@ endif()
 # link dependency libraries
 find_package(fmt CONFIG REQUIRED)
 target_link_libraries(${PROJECT_NAME} PRIVATE fmt::fmt)
+
+# P15az.6: the server reads the shield's back row with the shared data-file parsers
+find_package(RapidJSON CONFIG REQUIRED)
+target_link_libraries(${PROJECT_NAME} PRIVATE rapidjson)
 
 if(ENABLE_PHYSX)
 	find_package(PhysX REQUIRED)

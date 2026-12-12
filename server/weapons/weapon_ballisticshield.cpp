@@ -33,4 +33,5 @@ void CBallisticShield::Precache( void )
 	// dev assets (scripts\import-dev-assets.bat): without them the engine only logs a missing file; the shield has no sound of its own
 	PRECACHE_MODEL( BALLISTICSHIELD_V_MODEL );
 	PRECACHE_MODEL( BALLISTICSHIELD_P_MODEL );
+	PRECACHE_SOUND( BALLISTICSHIELD_HIT_SOUND );	// P15az.6: the ricochet of a stopped hit
 }

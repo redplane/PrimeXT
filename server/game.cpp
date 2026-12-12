@@ -2717,6 +2717,7 @@ static void Cmd_TestMeter_f( void )
 #ifdef TF_DEV_TESTS
 void TF_Loadout_RegisterTest( void );	// server/tf_loadout_test.cpp
 void TF_Melee_RegisterTest( void );	// server/tf_melee_test.cpp (P15as)
+void TF_Shield_RegisterTest( void );	// server/tf_shield_test.cpp (P15az.6)
 #endif
 
 void GameDLLInit( void )
@@ -2760,6 +2761,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_meter", Cmd_TestMeter_f );	// P15ae
 	TF_Loadout_RegisterTest();	// P15aq.1: tf_test_loadout
 	TF_Melee_RegisterTest();	// P15as: tf_test_melee
+	TF_Shield_RegisterTest();	// P15az.6: tf_test_shield, tf_dev_shield_draw
 	TF_Locked_RegisterTest();	// P15ax.3: tf_test_locked
 	TF_Handshake_RegisterTest();	// P15ax.5: tf_test_handshake
 	CVAR_REGISTER( &tf_dev_grenade_fuse );	// P15ac

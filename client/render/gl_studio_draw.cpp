@@ -2907,6 +2907,33 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 				m_pModelInstance->weaponMuzzleFrame = tr.realframecount;
 			}
 
+#ifdef TF_DEV_TESTS
+			// P15az.6: tf_dev_shield_cl 1: the drawn pose of the held shield (the truth the server's box is compared with), one TFSHIELDCL line per second per player
+			if( gEngfuncs.pfnGetCvarFloat( "tf_dev_shield_cl" ) > 0.0f && RI->currententity->player )
+			{
+				static float s_nextLog = 0.0f;
+				if( tr.time > s_nextLog )
+				{
+					s_nextLog = tr.time + 1.0f;
+					const mstudiobone_t *wb = (const mstudiobone_t *)( (const byte *)m_pStudioHeader + m_pStudioHeader->boneindex );
+					const studiohdr_t *ph = (const studiohdr_t *)IEngineStudio.Mod_Extradata( RI->currentmodel );
+					const mstudiobone_t *pb = (const mstudiobone_t *)( (const byte *)ph + ph->boneindex );
+					int sh = -1, hand = -1;
+					for( int i = 0; i < m_pStudioHeader->numbones; i++ ) if( !Q_stricmp( wb[i].name, "shield" )) sh = i;
+					for( int i = 0; i < ph->numbones; i++ ) if( !Q_stricmp( pb[i].name, "Bip01 L Hand" )) hand = i;
+					if( sh >= 0 && hand >= 0 )
+					{
+						const Vector po = RI->currententity->origin;
+						const matrix3x4 &hm = m_pModelInstance->m_pbones[hand], &sm = m_pModelInstance->m_pwpnbones[sh];
+						const Vector ho = hm.GetOrigin() - po, so = sm.GetOrigin() - po;
+						ALERT( at_console, "TFSHIELDCL ent=%d seq=%d gait=%d frame=%.2f blend=%d,%d ctrl=%d,%d yaw=%.1f hand-origin=(%.1f %.1f %.1f) hand-fwd=(%.2f %.2f %.2f) hand-up=(%.2f %.2f %.2f) shield-origin=(%.1f %.1f %.1f) shield-fwd=(%.2f %.2f %.2f) shield-up=(%.2f %.2f %.2f)\n",
+							RI->currententity->index, RI->currententity->curstate.sequence, RI->currententity->curstate.gaitsequence, RI->currententity->curstate.frame, RI->currententity->curstate.blending[0], RI->currententity->curstate.blending[1],
+							RI->currententity->curstate.controller[0], RI->currententity->curstate.controller[1], RI->currententity->angles.y, ho.x, ho.y, ho.z, hm.GetForward().x, hm.GetForward().y, hm.GetForward().z, hm.GetUp().x, hm.GetUp().y, hm.GetUp().z,
+							so.x, so.y, so.z, sm.GetForward().x, sm.GetForward().y, sm.GetForward().z, sm.GetUp().x, sm.GetUp().y, sm.GetUp().z );
+					}
+				}
+			}
+#endif
 			mposetobone_t *m = pweaponmodel->poseToBone;
 
 			// convert bones into compacted GLSL array

@@ -91,6 +91,7 @@ void V_Init( void )
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER( "tf_dev_cam_yaw", "0", 0 );		// P13j: dev aid for the back-weapon screenshots: the third person camera orbits this many degrees around the player (90 = from the right side)
 	CVAR_REGISTER( "tf_dev_cam_pitch", "0", 0 );
+	CVAR_REGISTER( "tf_dev_shield_cl", "0", 0 );	// P15az.6: 1 = TFSHIELDCL lines: the drawn pose of the held shield and the hand it hangs on (test build)
 #endif
 	ADD_COMMAND( "thirdperson", V_ThirdPerson );
 	ADD_COMMAND( "firstperson", V_FirstPerson );

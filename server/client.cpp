@@ -38,6 +38,7 @@
 #include "tf_item_push_server.h"
 #include "tf_occlusion.h"
 #include "nav/tf_nav_world.h"
+#include "tf_shield_server.h"
 #include "customentity.h"
 #include "weapons.h"
 #include "weaponinfo.h"
@@ -940,6 +941,9 @@ void StartFrame( void )
 	g_TFRadar.Think();
 	TF_Occlusion_StartFrame();	// P13q: the per frame trace budget and the TFVIS summary
 	tf_nav_world::StartFrame();	// P14b: the search budget (test build: the debug drawing)
+#ifdef TF_DEV_TESTS
+	tf_shield_server::StartFrame();	// P15az.6: tf_dev_shield_draw
+#endif
 
 	if ( g_fGameOver )
 		return;
