@@ -32,6 +32,9 @@ struct BulletDef
 const BulletDef *GetBulletDef( int bulletType );	// nullptr = the legacy damage path
 int DamageAtDistance( const BulletDef &def, float distance );	// CS truncation; a negative distance counts as 0
 float PlayerHitgroupMultiplier( int hitgroup );	// HITGROUP_* from const.h; unknown -> 1
+// P15az.13 (human, 2026-12-13: "The explosive will not counted as head hit"): a blast (DMG_BLAST, RadiusDamage goes through TraceAttack with the hit group its trace met) takes no
+// hit group at all: generic (0) and a multiplier of 1, never head x4 and never the stomach or leg multipliers. Bullets and everything else keep their hit group.
+int EffectiveHitgroup( int hitgroup, bool blast );
 
 // sequence-independent hit group ids (const.h): kept here so the client self-test needs no engine headers
 constexpr int kHitGeneric = 0, kHitHead = 1, kHitChest = 2, kHitStomach = 3, kHitLeftArm = 4, kHitRightArm = 5,

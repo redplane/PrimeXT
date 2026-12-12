@@ -293,11 +293,13 @@ void CBasePlayer :: TraceAttack( entvars_t *pevAttacker, float flDamage, Vector 
 {
 	if ( pev->takedamage )
 	{
-		m_LastHitGroup = ptr->iHitgroup;
+		// P15az.13: a blast (RadiusDamage traces to the body and meets some hit group) is never a head, stomach or leg hit: generic, x1
+		const int hitgroup = tf_ballistics::EffectiveHitgroup( ptr->iHitgroup, ( bitsDamageType & DMG_BLAST ) != 0 );
+		m_LastHitGroup = hitgroup;
 
 		// P11c: CS hit group multipliers (head x4, stomach x1.25, legs x0.75, others x1) for every bullet hitting a
 		// player. [RGD] player.cpp:722-790; OQ-P3 approved.
-		flDamage *= tf_ballistics::PlayerHitgroupMultiplier( ptr->iHitgroup );
+		flDamage *= tf_ballistics::PlayerHitgroupMultiplier( hitgroup );
 
 		if ( ptr->iHitgroup != tf_ballistics::kHitShield )	// P15az.6: a bullet the shield stopped bleeds nothing (the shield spark was shown at the stop point)
 		{

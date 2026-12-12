@@ -1806,8 +1806,11 @@ void PM_Duck( void )
 	{
 		// P15az.11: x kCrouchFactor, but never below the empty-handed crouch run (kMinCrouchSpeed): a heavy weapon (the shield) keeps it
 		const float crouchScale = tf_speed::CrouchMoveScale( pmove->maxspeed );
-		pmove->cmd.forwardmove *= crouchScale;
-		pmove->cmd.sidemove    *= crouchScale;
+		// P15az.12: the walk key has no effect crouched: the horizontal input is normalised to the crouch top speed (a walk-shrunk command would stall in friction)
+		const float moveScale = tf_speed::CrouchCommandScale( pmove->maxspeed,
+			sqrtf( pmove->cmd.forwardmove * pmove->cmd.forwardmove + pmove->cmd.sidemove * pmove->cmd.sidemove ));
+		pmove->cmd.forwardmove *= moveScale;
+		pmove->cmd.sidemove    *= moveScale;
 		pmove->cmd.upmove      *= crouchScale;
 	}
 

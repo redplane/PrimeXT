@@ -1355,9 +1355,11 @@ void CBaseMonster :: TraceAttack( entvars_t *pevAttacker, float flDamage, Vector
 {
 	if ( pev->takedamage )
 	{
-		m_LastHitGroup = ptr->iHitgroup;
+		// P15az.13: a blast is never a head, chest, stomach, arm or leg hit: generic, x1
+		const int hitgroup = ( bitsDamageType & DMG_BLAST ) ? HITGROUP_GENERIC : ptr->iHitgroup;
+		m_LastHitGroup = hitgroup;
 
-		switch ( ptr->iHitgroup )
+		switch ( hitgroup )
 		{
 		case HITGROUP_GENERIC:
 			break;

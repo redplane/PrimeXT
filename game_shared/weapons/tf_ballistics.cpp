@@ -103,6 +103,11 @@ int DamageAtDistance( const BulletDef &def, float distance )
 	return (int)( (float)def.baseDamage * powf( def.rangeModifier, distance / 500.0f ));
 }
 
+int EffectiveHitgroup( int hitgroup, bool blast )
+{
+	return blast ? kHitGeneric : hitgroup;
+}
+
 // [RGD] player.cpp:722-790 TraceAttack: head x4, chest x1, stomach x1.25, arms x1, legs x0.75
 float PlayerHitgroupMultiplier( int hitgroup )
 {
