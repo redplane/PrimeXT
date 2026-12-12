@@ -413,6 +413,39 @@ bool UiCanApply( const UiState &s )
 	return s.verdict == (int)Verdict::Allowed;
 }
 
+int TabForKey( int key, int kpEnd, int kpDown, int kpPgDn )
+{
+	if( key >= '1' && key <= '3' )
+		return key - '1';
+	if( key == kpEnd )
+		return 0;
+	if( key == kpDown )
+		return 1;
+	if( key == kpPgDn )
+		return 2;
+	return -1;
+}
+
+KeyAction ActionForTabKey( bool inGame, bool hasProfile, int tab, int inUseTab )
+{
+	if( !inGame )
+		return KeyAction::SelectOnly;
+	if( !hasProfile || tab < 0 || tab >= 3 )
+		return KeyAction::Nothing;
+	return tab == inUseTab ? KeyAction::Close : KeyAction::Apply;
+}
+
+const char *KeyActionName( KeyAction a )
+{
+	switch( a )
+	{
+	case KeyAction::SelectOnly: return "select";
+	case KeyAction::Apply:      return "apply";
+	case KeyAction::Close:      return "close";
+	default:                    return "nothing";
+	}
+}
+
 bool ShouldOpenOnB( const UiState &s )
 {
 	return UiCanApply( s );	// waiting (-1), locked, not playing, no spawn point: B does nothing

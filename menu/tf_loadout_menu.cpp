@@ -74,7 +74,10 @@ CMenuAction &CTFLoadoutMenu::Mk( CMenuAction &a, const char *text, int x, int y,
 	a.colorFocus = st::Amber();
 	a.bIgnoreColorstring = true;
 	if( color )
-		a.SetBackground( color, focus ? focus : color );
+	{
+		a.SetBackground( Look( color ), Look( focus ? focus : color ));
+		m_filled.push_back( { &a, color, focus ? focus : color } );
+	}
 	if( inactive )
 		a.iFlags |= QMF_INACTIVE;
 	return a;
@@ -214,6 +217,8 @@ void CTFLoadoutMenu::_Init()
 
 void CTFLoadoutMenu::_VidInit()
 {
+	if( m_renderWorldOwned && !InGameNow())
+		RestoreRenderWorld();	// a disconnect while the screen was open
 	// the layout is 1024 wide: centre it on a wider window (the items are moved by the change of the shift)
 	int shift = ( uiStatic.width - 1024 ) / 2;
 	if( shift < 0 )
@@ -336,6 +341,15 @@ void CTFLoadoutMenu::Show()
 		m_hadProfile = false;
 	m_edit = Edit::None;
 	m_filter = Filter::All;
+	m_closeOnAppliedSeq = -1;
+	if( m_mode == Mode::InGame && !m_renderWorldOwned )
+	{
+		// P15az.3: draw the game behind the screen (the engine draws no world under a menu unless ui_renderworld is set); Hide puts the user's value back
+		snprintf( m_renderWorldSaved, sizeof( m_renderWorldSaved ), "%s", EngFuncs::GetCvarString( "ui_renderworld" ));
+		EngFuncs::CvarSetString( "ui_renderworld", "1" );
+		m_renderWorldOwned = true;
+	}
+	ApplyLook();
 	CMenuFramework::Show();
 	Refresh();
 	if( m_unreadable && !m_unreadableShown )
@@ -347,6 +361,27 @@ void CTFLoadoutMenu::Show()
 	}
 	if( !m_unreadable )
 		m_unreadableShown = false;
+}
+
+void CTFLoadoutMenu::RestoreRenderWorld( void )
+{
+	if( !m_renderWorldOwned )
+		return;
+	EngFuncs::CvarSetString( "ui_renderworld", m_renderWorldSaved );
+	m_renderWorldOwned = false;
+	m_closeOnAppliedSeq = -1;
+}
+
+void CTFLoadoutMenu::Hide()
+{
+	RestoreRenderWorld();
+	CMenuFramework::Hide();
+}
+
+void CTFLoadoutMenu::ApplyLook( void )
+{
+	for( const Filled &f : m_filled )
+		f.item->SetBackground( Look( f.color ), Look( f.focus ));
 }
 
 void CTFLoadoutMenu::Acknowledge( void )
@@ -361,6 +396,13 @@ void CTFLoadoutMenu::Close( void )
 
 bool CTFLoadoutMenu::KeyDown( int key )
 {
+	if( m_edit == Edit::None )
+	{
+		// P15az.3: 1, 2, 3 (and the keypad twins) pick a loadout; the screen owns the digits, so the slot binds behind it do not fire
+		const int tab = TabForKey( key, K_KP_END, K_KP_DOWNARROW, K_KP_PGDN );
+		if( tab >= 0 )
+			return OnTabKey( tab );
+	}
 	if( m_mode == Mode::InGame && m_edit == Edit::None )
 	{
 		// the key bound to tf_loadout_menu (B by default) closes the screen it opened
@@ -384,8 +426,42 @@ bool CTFLoadoutMenu::KeyDown( int key )
 	return CMenuFramework::KeyDown( key );
 }
 
+bool CTFLoadoutMenu::OnTabKey( int tab )
+{
+	const KeyAction act = ActionForTabKey( m_mode == Mode::InGame, Selected() != nullptr, tab, m_inUse );
+	Con_Printf( "TFMENU loadout key tab=%d action=%s\n", tab + 1, KeyActionName( act ));
+	switch( act )
+	{
+	case KeyAction::SelectOnly:
+		OnTab( tab );
+		break;
+	case KeyAction::Close:
+		OnTab( tab );
+		Close();
+		break;
+	case KeyAction::Apply:
+		OnTab( tab );
+		if( OnUseNow())
+		{
+			m_closeOnAppliedSeq = m_state.sequence;
+			m_keyApplyAt = uiStatic.realTime;
+		}
+		break;
+	default:
+		break;
+	}
+	return true;
+}
+
 void CTFLoadoutMenu::Draw()
 {
+	if( m_renderWorldOwned && !InGameNow())
+	{
+		RestoreRenderWorld();	// disconnected while open: the screen goes back to the pre-join look
+		m_mode = Mode::PreJoin;
+		ApplyLook();
+		Refresh();
+	}
 	PollState();
 	CMenuFramework::Draw();
 }
@@ -394,6 +470,11 @@ void CTFLoadoutMenu::PollState( void )
 {
 	if( m_mode != Mode::InGame )
 		return;
+	if( m_closeOnAppliedSeq >= 0 && uiStatic.realTime - m_keyApplyAt > 1000 )
+	{
+		Close();	// P15az.3: no answer within a second of the key: the game goes on (a refusal is also printed by the server)
+		return;
+	}
 	const UiState s = ParseState( EngFuncs::GetCvarString( "tf_loadout_state" ));
 	if( s.sequence == m_state.sequence && s.verdict == m_state.verdict && s.event == m_state.event && s.tag == m_state.tag )
 		return;
@@ -401,9 +482,14 @@ void CTFLoadoutMenu::PollState( void )
 	m_state = s;
 	RefreshState();
 	if( news && s.event == (int)Event::Applied )
+	{
 		SetStatus( "Loadout changed" );
+		if( m_closeOnAppliedSeq >= 0 )
+			Close();	// P15az.3: the key asked for it and the server did it
+	}
 	else if( news && s.event == (int)Event::Refused )
 	{
+		m_closeOnAppliedSeq = -1;
 		char b[200];
 		snprintf( b, sizeof( b ), "%s. The chosen loadout will be used at your next spawn.", UiStatusLine( s ));
 		SetStatus( b, true );
@@ -444,7 +530,7 @@ void CTFLoadoutMenu::RefreshState( void )
 	{
 		const bool on = p && p->selectedLoadout == i;
 		const bool used = in && i == m_inUse;
-		m_tab[i].SetBackground( on ? st::TabOn() : ( used ? st::CellInLoadout() : st::Button() ), on ? st::TabOn() : ( used ? st::CellInLoadout() : st::ButtonFocus() ));
+		m_tab[i].SetBackground( Look( on ? st::TabOn() : ( used ? st::CellInLoadout() : st::Button() )), Look( on ? st::TabOn() : ( used ? st::CellInLoadout() : st::ButtonFocus() )));
 	}
 
 	const char *line = UiStatusLine( m_state );
@@ -515,7 +601,7 @@ void CTFLoadoutMenu::Refresh( void )
 	{
 		m_tab[i].SetVisibility( p != nullptr );
 		const bool on = p && p->selectedLoadout == i;
-		m_tab[i].SetBackground( on ? st::TabOn() : st::Button(), on ? st::TabOn() : st::ButtonFocus() );
+		m_tab[i].SetBackground( Look( on ? st::TabOn() : st::Button()), Look( on ? st::TabOn() : st::ButtonFocus()));
 		m_tab[i].colorBase = on ? PackRGBA( 20, 20, 20, 255 ) : st::Text();
 	}
 	snprintf( m_noProfileText, sizeof( m_noProfileText ), pre ? "Create a profile to start.\nWithout one you play with the knife only." : "No profile.\nYou play with the knife only." );
@@ -552,7 +638,7 @@ void CTFLoadoutMenu::Refresh( void )
 	{
 		m_filterBtn[f].SetVisibility( pre );
 		const bool on = m_filter == (Filter)f;
-		m_filterBtn[f].SetBackground( on ? st::TabOn() : st::Button(), on ? st::TabOn() : st::ButtonFocus() );
+		m_filterBtn[f].SetBackground( Look( on ? st::TabOn() : st::Button()), Look( on ? st::TabOn() : st::ButtonFocus()));
 		m_filterBtn[f].colorBase = on ? PackRGBA( 20, 20, 20, 255 ) : st::Text();
 	}
 	m_cardCount = 0;
@@ -579,7 +665,7 @@ void CTFLoadoutMenu::Refresh( void )
 				}
 		}
 		const bool inSelected = p && ( marks & ( 1u << p->selectedLoadout ));
-		m_card[k].SetBackground( inSelected ? st::CellInLoadout() : st::Cell(), st::CellFocus() );
+		m_card[k].SetBackground( Look( inSelected ? st::CellInLoadout() : st::Cell()), Look( st::CellFocus()));
 	}
 	for( int i = 0; i < st::kMaxCards; i++ )
 	{
@@ -817,6 +903,7 @@ std::string CTFLoadoutMenu::StateLine( void ) const
 	if( m_mode == Mode::InGame )
 		s += " server=" + std::string( m_state.verdict < 0 ? "waiting" : VerdictName( (Verdict)m_state.verdict )) + " event=" + std::to_string( m_state.event ) + " inuse=" + std::to_string( m_inUse + 1 )
 			+ " useNow=" + ( UseNowEnabled() ? "1" : "0" ) + " line=\"" + m_stateText + "\" hint=\"" + m_hintText + "\"";
+	s += std::string( " translucent=" ) + ( TranslucentNow() ? "1" : "0" ) + " renderworld=" + EngFuncs::GetCvarString( "ui_renderworld" );
 	return s;
 }
 
@@ -871,7 +958,7 @@ static void TFDevLoadoutMenu_f( void )
 	else if( !strcmp( a, "use" ))
 		ok = m->OnUseNow();
 	else if( !strcmp( a, "key" ))
-		ok = m->KeyDown( arg[0] );	// a character key, e.g. b: closes the screen when it is bound to tf_loadout_menu
+		ok = m->KeyDown( arg[0] );	// a character key: b closes the screen when it is bound to tf_loadout_menu; 1, 2, 3 are the loadout keys (P15az.3)
 	else if( !strcmp( a, "place" ))
 		ok = m->OnCard( arg );
 	else if( !strcmp( a, "filter" ))

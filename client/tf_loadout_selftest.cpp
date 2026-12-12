@@ -547,6 +547,21 @@ void TestLoadoutUiState( void )
 	Check( a && b && c && a != b && a == WireTag( "1,ak47,glock17,,m61,flashbang" ) && a <= 65535 && WireTag( nullptr ) == 0, "P15aq.3 state: the wire tag is stable, distinct for two loadouts, never 0 (0 = none)" );
 }
 
+// ---- P15az.3: the 1 / 2 / 3 keys ----
+
+void TestLoadoutTabKeys( void )
+{
+	const int kEnd = 1001, kDown = 1002, kPgDn = 1003;
+	Check( TabForKey( '1', kEnd, kDown, kPgDn ) == 0 && TabForKey( '2', kEnd, kDown, kPgDn ) == 1 && TabForKey( '3', kEnd, kDown, kPgDn ) == 2, "P15az.3 keys: 1, 2, 3 select tab 1, 2, 3" );
+	Check( TabForKey( '0', kEnd, kDown, kPgDn ) == -1 && TabForKey( '4', kEnd, kDown, kPgDn ) == -1 && TabForKey( 'b', kEnd, kDown, kPgDn ) == -1 && TabForKey( -1, kEnd, kDown, kPgDn ) == -1, "P15az.3 keys: 0, 4, b and -1 select nothing" );
+	Check( TabForKey( kEnd, kEnd, kDown, kPgDn ) == 0 && TabForKey( kDown, kEnd, kDown, kPgDn ) == 1 && TabForKey( kPgDn, kEnd, kDown, kPgDn ) == 2, "P15az.3 keys: the keypad End, Down and PgDn select tab 1, 2, 3" );
+	Check( ActionForTabKey( false, true, 1, -1 ) == KeyAction::SelectOnly && ActionForTabKey( false, false, 1, -1 ) == KeyAction::SelectOnly, "P15az.3 keys: before a game a key only selects" );
+	Check( ActionForTabKey( true, false, 1, -1 ) == KeyAction::Nothing, "P15az.3 keys: in game with no profile nothing happens" );
+	Check( ActionForTabKey( true, true, 1, 1 ) == KeyAction::Close, "P15az.3 keys: in game the tab in use closes the screen" );
+	Check( ActionForTabKey( true, true, 2, 1 ) == KeyAction::Apply && ActionForTabKey( true, true, 0, -1 ) == KeyAction::Apply, "P15az.3 keys: in game another tab (or an unknown one in use) asks the server" );
+	Check( !strcmp( KeyActionName( KeyAction::Apply ), "apply" ) && !strcmp( KeyActionName( KeyAction::Close ), "close" ) && !strcmp( KeyActionName( KeyAction::SelectOnly ), "select" ) && !strcmp( KeyActionName( KeyAction::Nothing ), "nothing" ), "P15az.3 keys: action names" );
+}
+
 // ---- P15as.3: the knife in every loadout ----
 
 void TestMeleeCatalogue( void )
@@ -745,6 +760,7 @@ void LoadoutSelfTest_f( void )
 	TestLoadoutVerdictText();
 	TestLoadoutUiState();
 	TestLoadoutBKey();
+	TestLoadoutTabKeys();
 	TestMeleeCatalogue();
 	TestMeleeProfile();
 	TestPickInHand();

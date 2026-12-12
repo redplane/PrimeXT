@@ -28,6 +28,22 @@ inline unsigned int Warn( void )	{ return PackRGBA( 255, 120, 90, 255 ); }
 inline unsigned int Good( void )	{ return PackRGBA( 120, 220, 110, 255 ); }	// P15aq.3: "Change allowed"
 inline unsigned int RowTitle( void )	{ return PackRGBA( 242, 234, 216, 255 ); }	// slot titles of the left panel: a pale warm white (was amber)
 
+// P15az.3: the colours of the screen over a running game: the same fills with less alpha so the game shows through (the text keeps alpha 255).
+// Soften() maps an opaque-look colour of the set above to its see-through twin; the factors are tuned on screenshots (human: "a bit transparent").
+namespace ingame
+{
+constexpr float kPanelAlpha = 0.52f;	// the big panels and bars (Graphite, Panel): about 120 of 235
+constexpr float kCellAlpha = 0.62f;	// cells, buttons, tabs (the things you read and click): about 150 of 240
+inline unsigned int Soften( unsigned int color )
+{
+	int r, g, b, a;
+	UnpackRGBA( r, g, b, a, color );
+	// the panels are the darkest fills (alpha 225-235 and a dark colour); every other fill is a cell or a button
+	const float k = ( a >= 225 && a <= 235 && r + g + b < 160 ) ? kPanelAlpha : kCellAlpha;
+	return PackRGBA( r, g, b, (int)( a * k ));
+}
+}
+
 // text height of the left panel rows (the small font is 20): about 15 % smaller than the cards and the buttons. Only the slot titles and the weapon names use it.
 constexpr int kRowCharHeight = 17;
 
