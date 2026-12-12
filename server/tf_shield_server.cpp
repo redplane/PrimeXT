@@ -35,7 +35,8 @@ extern short g_sModelIndexLaser;
 namespace tf_shield_server
 {
 #ifdef TF_DEV_TESTS
-extern float g_lastShieldBone[4][3];
+extern float g_lastShieldBone[4][3], g_lastInModel[4][3], g_lastAnchor[4][3], g_lastLocalMid[3];
+extern bool g_lastAnchorOk;
 #endif
 namespace
 {
@@ -398,6 +399,28 @@ bool Compute( CBasePlayer *pl, CBasePlayerWeapon *sh, tf_shield::Carry carry, tf
 	static matrix3x4 pose[MAXSTUDIOBONES];
 	const bool posed = PosePlayer( pl, hdr, pose );
 	auto bone = [&]( int index, float out[4][3] ) { if( posed ) memcpy( out, &pose[index].mat[0][0], sizeof( float ) * 12 ); else BoneMatrix( pl->edict(), index, out ); };
+	// the anchor of the back weapon (Bomb / Bip01 Spine2 / Bip01 Spine, the virtual Bomb of a model with no Bomb, then the model's correction); false when the model has none
+	auto anchorOf = [&]( float anchor[4][3] ) -> bool
+	{
+		int bn = -1;
+		const char *name = nullptr;
+		for( int a = 0; a < tf_back_weapon::kAnchorBoneCount && bn < 0; a++ )
+		{
+			bn = FindBone( hdr, tf_back_weapon::kAnchorBones[a] );
+			if( bn >= 0 ) name = tf_back_weapon::kAnchorBones[a];
+		}
+		if( bn < 0 )
+			return false;
+		bone( bn, anchor );
+		float bomb[4][3];
+		if( name && !strcmp( name, "Bip01 Spine2" ) && TerrorBombLocal( bomb ))
+			tf_back_weapon::VirtualBombFromSpine2( anchor, bomb, anchor );
+		float co[3], ca[3], corr[4][3];
+		PlayerCorrection( TF_PlayerModelPath( pl ), co, ca );
+		tf_shield::FromOriginAngles( co, ca, corr );
+		tf_shield::Concat( anchor, corr, anchor );
+		return true;
+	};
 	float world[4][3];
 	if( carry == tf_shield::Carry::InHand )
 	{
@@ -416,27 +439,9 @@ bool Compute( CBasePlayer *pl, CBasePlayerWeapon *sh, tf_shield::Carry carry, tf
 		{
 			return false;
 		}
-		// the anchor: the first of Bomb / Bip01 Spine2 / Bip01 Spine of the player model; a model with no Bomb hangs it on the virtual Bomb
-		int bn = -1;
-		const char *name = nullptr;
-		for( int a = 0; a < tf_back_weapon::kAnchorBoneCount && bn < 0; a++ )
-		{
-			bn = FindBone( hdr, tf_back_weapon::kAnchorBones[a] );
-			if( bn >= 0 ) name = tf_back_weapon::kAnchorBones[a];
-		}
-		if( bn < 0 )
-		{
-			return false;
-		}
 		float anchor[4][3];
-		bone( bn, anchor );
-		float bomb[4][3];
-		if( name && !strcmp( name, "Bip01 Spine2" ) && TerrorBombLocal( bomb ))
-			tf_back_weapon::VirtualBombFromSpine2( anchor, bomb, anchor );
-		float co[3], ca[3], corr[4][3];
-		PlayerCorrection( TF_PlayerModelPath( pl ), co, ca );
-		tf_shield::FromOriginAngles( co, ca, corr );
-		tf_shield::Concat( anchor, corr, anchor );
+		if( !anchorOf( anchor ))
+			return false;
 		float row[4][3], root[4][3];
 		tf_shield::FromOriginAngles( m->backOrigin, m->backAngles, row );
 		tf_shield::Concat( anchor, row, root );
@@ -445,6 +450,9 @@ bool Compute( CBasePlayer *pl, CBasePlayerWeapon *sh, tf_shield::Carry carry, tf
 	out = tf_shield::BoxFromBone( world, m->mins, m->maxs );
 #ifdef TF_DEV_TESTS
 	memcpy( g_lastShieldBone, world, sizeof( world ));
+	memcpy( g_lastInModel, m->inModel, sizeof( m->inModel ));
+	for( int k = 0; k < 3; k++ ) g_lastLocalMid[k] = 0.5f * ( m->mins[k] + m->maxs[k] );
+	g_lastAnchorOk = anchorOf( g_lastAnchor );
 #endif
 	reduction = ctx->DamageReduction();
 	return true;
@@ -459,7 +467,8 @@ void Reset( void )
 }
 
 #ifdef TF_DEV_TESTS
-float g_lastShieldBone[4][3];
+float g_lastShieldBone[4][3], g_lastInModel[4][3], g_lastAnchor[4][3], g_lastLocalMid[3];
+bool g_lastAnchorOk = false;
 LastHit g_lastHit = { 0, tf_shield::Kind::Bullet, tf_shield::Carry::None, 0, 0, 0, 0.0f };
 bool g_forceNoBox = false;
 #endif
