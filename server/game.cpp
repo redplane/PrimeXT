@@ -748,6 +748,28 @@ static void Cmd_TestGive_f( void )
 		pPlayer->GiveNamedItem( CMD_ARGV( 2 ));
 }
 
+// tf_test_gunprops <client#>: P15az.4, logs the magazine and reserve properties of the gun the client holds
+//   TFGUNPROPS w=<code> clip=<n> mag=<n> full=<n> reserve=<n> max=<n> reload=<n>   (a weapon that is not a gun logs TFGUNPROPS w=<code> gun=0)
+static void Cmd_TestGunProps_f( void )
+{
+	if ( CMD_ARGC() < 2 )
+		return;
+	CBasePlayer *pPlayer = TestClientArg( 1 );
+	if ( !pPlayer || !pPlayer->m_pActiveItem )
+		return;
+	CBasePlayerWeapon *pWeapon = dynamic_cast<CBasePlayerWeapon *>( pPlayer->m_pActiveItem->GetWeaponPtr());
+	if ( !pWeapon || !pWeapon->m_pWeaponContext )
+		return;
+	CBasePlayerGun *gun = pWeapon->m_pWeaponContext->AsGun();
+	if ( !gun )
+	{
+		ALERT( at_console, "TFGUNPROPS w=%s gun=0\n", pWeapon->m_pWeaponContext->WeaponLogName());
+		return;
+	}
+	ALERT( at_console, "TFGUNPROPS w=%s clip=%d mag=%d full=%d reserve=%d max=%d reload=%d\n", gun->WeaponLogName(), gun->Clip(), gun->MagazineSize(), gun->FullLoad(),
+		gun->ReserveAmmo(), gun->MaxReserveAmmo(), gun->RoundsToReload());
+}
+
 // tf_test_ammo <client#> <ammo name> <count>
 static void Cmd_TestAmmo_f( void )
 {
@@ -1609,7 +1631,10 @@ static CBasePlayerWeapon *TestBoxWeapon( CWeaponBox *pBox, const char *classname
 
 static int TestRpmOf( CBasePlayerWeapon *pWeapon )
 {
-	return ( pWeapon && pWeapon->m_pWeaponContext ) ? pWeapon->m_pWeaponContext->RateOfFire() : -1;
+	if ( !pWeapon || !pWeapon->m_pWeaponContext )
+		return -1;
+	const CBasePlayerGun *gun = pWeapon->m_pWeaponContext->AsGun();	// P15az.4
+	return gun ? gun->RateOfFire() : tf_rate_of_fire::kUndefined;
 }
 
 // tf_test_rof <client#> [setup [rpm] | report]: P15x self-test of the per-instance rate of fire, on the ACTIVE rules class (single-player or listen server).
@@ -2721,6 +2746,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_c4", Cmd_TestC4_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_give", Cmd_TestGive_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_ammo", Cmd_TestAmmo_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_gunprops", Cmd_TestGunProps_f );	// P15az.4
 	g_engfuncs.pfnAddServerCommand( "tf_test_kill", Cmd_TestKill_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_drop", Cmd_TestDrop_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_dropreserve", Cmd_TestDropReserve_f );

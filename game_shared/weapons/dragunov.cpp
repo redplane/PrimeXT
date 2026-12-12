@@ -72,7 +72,7 @@ bool CDragunovWeaponContext::Deploy()
 
 void CDragunovWeaponContext::PrimaryAttack()
 {
-	if( m_iClip <= 0 )
+	if( Clip() <= 0 )
 	{
 		// one dry click per press, the zoom stays. [RGD] the CS sniper dry-fire delay, next attack +0.2 s
 		if( m_fFireOnEmpty )
@@ -94,14 +94,14 @@ void CDragunovWeaponContext::PrimaryAttack()
 	const float flSpread = ConsumeShotSpread( tf_scope::AccuracyMode( WEAPON_DRAGUNOV, false, zoomed ));
 	ScopedShot();	// no-op for this row (resumeAfterShot false): a shot keeps the zoom, OQ-S6
 
-	m_iClip--;
+	SetClip( Clip() - 1 );
 #ifndef CLIENT_DLL
-	ALERT( at_aiconsole, "TFSHOT fire clip=%d zoomed=%d\n", m_iClip, zoomed ? 1 : 0 );
+	ALERT( at_aiconsole, "TFSHOT fire clip=%d zoomed=%d\n", Clip(), zoomed ? 1 : 0 );
 #endif
 
 	const uint32_t seed = m_pLayer->GetRandomSeed();
 	// P15ar: one shoot animation; the round that empties the magazine plays shoot_empty (found by name)
-	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P12i: also moves the reload block to the end of this animation
+	const int anim = SendNamedShootAnim( Clip() == 0 );	// P12i: also moves the reload block to the end of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -128,7 +128,7 @@ void CDragunovWeaponContext::PrimaryAttack()
 	params.fparam2 = vecDir.y;
 	params.iparam1 = anim;
 	params.iparam2 = 0;
-	params.bparam1 = ( m_iClip == 0 ) ? 1 : 0;
+	params.bparam1 = ( Clip() == 0 ) ? 1 : 0;
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
 	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( DRAGUNOV_CYCLE_TIME );	// [RGD] wpn_g3sg1.cpp:91-106
@@ -169,7 +169,7 @@ float CDragunovWeaponContext::FallbackAnimLength( tf_weapon_anim::Role r ) const
 void CDragunovWeaponContext::Reload()
 {
 	// a reload with a full magazine or no reserve does nothing, and the zoom stays
-	if( !tf_reload::CanReload( DRAGUNOV_MAX_CLIP, DRAGUNOV_CHAMBER, m_iClip, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType )))
+	if( !tf_reload::CanReload( DRAGUNOV_MAX_CLIP, DRAGUNOV_CHAMBER, Clip(), ReserveAmmo()))
 		return;
 
 	ScopedReload();	// the reload drops the zoom, [RGD] wpn_g3sg1.cpp (the reload drops the zoom)

@@ -57,8 +57,8 @@ public:
 		std::terminate();
 	}
 
-	CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, bool canChamberRound = tf_reload::kDefaultCanChamberRound,
-		bool ejectsShells = tf_shells::kDefaultEjectsShells, tf_trigger::ModeDef triggerModes = tf_trigger::kLegacyAuto);
+	// P15az.4: the gun arguments (chamber, shells) moved to CBasePlayerGun; every weapon has a trigger-mode table (a non-gun reports a single mode)
+	CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, tf_trigger::ModeDef triggerModes = tf_trigger::kLegacyAuto);
 	virtual ~CBaseWeaponContext();
 
 	// called by CBasePlayerWeapons ItemPostFrame()
@@ -104,18 +104,17 @@ public:
 
 	virtual int iItemSlot();
 	virtual int	iItemPosition();
-	virtual const char *pszAmmo1();
-	virtual int iMaxAmmo1();
-	virtual const char *pszAmmo2();
-	virtual int	iMaxAmmo2();
+	virtual const char *pszAmmo1() const;
+	virtual int iMaxAmmo1() const;
+	virtual const char *pszAmmo2() const;
+	virtual int	iMaxAmmo2() const;
 	virtual const char *pszName();
-	virtual int	iMaxClip();
+	virtual int	iMaxClip() const;
 	int DefaultCarry() const;	// P12m: reserve a new weapon brings (tf_carry)
 	virtual int	iWeight();
 	virtual	int iFlags();
 
 	bool DefaultDeploy( char *szViewModel, char *szWeaponModel, int iAnim, char *szAnimExt, int body = 0 );
-	int DefaultReload( int iClipSize, int iAnim, float fDelay, int body = 0 );
 	void StartReloadPose( float duration );		// P13g: server only (no-op in the client DLL)
 	void RetimeReloadPose( float remaining );
 	void EndReloadPose( const char *why );
@@ -128,10 +127,11 @@ public:
 	virtual const CBasePlayerGun *AsGun() const { return nullptr; }
 	bool IsGun() const { return AsGun() != nullptr; }
 	// Tactical Force P11f: can this weapon keep one round in the chamber? Fixed per weapon, set by its constructor, read-only.
+	// P15az.4: the data lives in CBasePlayerGun; these are the read-only views for generic code (a knife, grenade, C4 or shield never chambers and never ejects).
 	// With a chamber, a reload with at least 1 round loaded fills to magazine + 1; from empty it fills to the magazine.
-	bool CanChamberRound() const { return m_fCanChamberRound; }
+	bool CanChamberRound() const;
 	// Tactical Force P11h: does this weapon eject a shell when it fires? Fixed per weapon, set by its constructor, read-only.
-	bool EjectsShells() const { return m_fEjectsShells; }
+	bool EjectsShells() const;
 	// Tactical Force P11p: u/s taken from the base speed (tf_speed::kBaseMaxSpeed) while this weapon is the active item.
 	// 0 by default; a negative value counts as 0 and the total is held at the walking floor (tf_speed::SpeedFromPenalty).
 	// P14c (human, 2026-12-01): the penalty comes from the weapon's weight (kg, loaded; tf_speed::PenaltyFromWeight) plus an extra
@@ -161,35 +161,14 @@ public:
 	bool SetTriggerMode( int requested );				// A2: refused -> unchanged, developer 2 warning; returns accepted
 	void ApplyTriggerModeState( int raw, bool warn );		// A2: save / network value; an invalid one becomes the default
 
-	// Tactical Force P12o burst (A-2). Rounds 2..n run from ItemPostFrame on both sides; the weapon fires each one in FireBurstRound().
-	int m_iBurstLeft;			// rounds still to fire in the running burst, 0 = none (weapon_data_t.m_iWeaponState bits 4-5)
-	float m_flBurstNext;			// countdown to the next burst round (weapon time base); -0.001 = none (weapon_data_t.m_flPumpTime)
-	float m_flBurstSpread;			// the 1st round's spread WITHOUT its sustained term, quantised to 0.001; round k adds the term of its own accuracy (P12x) (weapon_data_t.m_fNextAimBonus)
+	// Tactical Force P12o burst (A-2): the burst state and operations live in CBasePlayerGun (P15az.4); the switch-fire-mode press is every weapon's
 	int m_fSwitchLatched;			// IN_ALT1 was down in the previous command (weapon_data_t.m_iWeaponState bit 3)
 	uint16_t m_usTriggerSwitch;		// events/firemode.sc, precached by the constructor (every context)
-	bool BurstRunning() const { return m_iBurstLeft > 0; }
-	void StartBurst();			// call right after the 1st round in kBurst: rounds-1 left, the gap timer, the spread, the burst cycle
-	virtual void FireBurstRound() {}	// a weapon with kBurst fires ONE later round: bullet, shoot animation, fire event; no accuracy update, no kick
-	float BurstRoundSpread();		// m_flBurstSpread; counts the round for the crosshair (shot counter, last spread, TFAccuracy message)
-	void EndBurst( const char *reason );	// left = 0, timer off; logs when a burst was running
 	void TriggerSwitchFrame();		// P12o: once per command, BEFORE the player next-attack gate (switch_fire_mode / IN_ALT1)
 	tf_trigger::IdleIn GetIdleIn();
-	bool ReloadAnimOver() { return ShootAnimOver() && !BurstRunning(); }	// the reload gate input: no reload before the burst and its animation end
 
-	// Tactical Force P12i shoot-animation reload rule (A6 to A12): a reload starts only after the last shoot animation has played to its last frame
-	float m_flShootAnimEnd;			// countdown to the end of the last shoot animation (weapon time base); -0.001 = none (weapon_data_t.m_flNextReload)
-	int m_fReloadQueued;			// 1 = R was pressed during the shoot animation; the reload starts when it ends (weapon_data_t.m_fInZoom)
-	bool ShootAnimOver();			// tf_reload_gate::Due( m_flShootAnimEnd )
-	void SendShootAnim( int iAnim, int body = 0 );	// SendWeaponAnim + the end of the animation; real shots only (a dry click blocks nothing)
-	float ShootAnimLength( int iAnim, bool *fromModel = nullptr );	// the model's length of the sequence, else FallbackShootAnimLength
-	virtual float FallbackShootAnimLength( int iAnim ) const { return 0.0f; }	// a weapon with no shoot animation blocks nothing
-	// P14i: the last-shot rule. The registry row names the v_ model's last-shot sequence (-1 = none: the normal shoot animation plays)
-	int LastShotAnim() const;		// the registry row of m_iId, else -1
-	bool PlaysLastShotAnim() const { return m_iClip == 0 && LastShotAnim() >= 0; }	// call after the round was taken from the magazine
-	bool HoldsLastShotPose() const { return !UsesNamedAnims() && m_iClip == 0 && LastShotAnim() >= 0; }	// WeaponIdle returns: the last frame stays until reload or switch (P15p: not for a named weapon, idle_empty replaces it)
-	void CancelQueuedReload( const char *reason );	// clears the queue (logs "cancel" when one was set)
+	// Tactical Force P12i shoot-animation reload rule (A6 to A12): the state (m_flShootAnimEnd, m_fReloadQueued) and its operations live in CBasePlayerGun (P15az.4)
 	const char *WeaponLogName() const;		// the registry code for the id, else "id<N>"
-	void ReloadQLog( const char *what, const char *detail = "" );	// a TFRELOADQ line (developer 2)
 	int m_fEmptyHoldLogged = 0;			// P15k: TFEMPTY hold was logged for this empty spell (not saved, not networked)
 
 	// Tactical Force P15p: the named 11-animation set (tf_weapon_anim.h). A weapon whose registry row has namedAnims finds its view-model
@@ -224,18 +203,11 @@ public:
 	int NamedAnim( tf_weapon_anim::Role r );	// Pick on NamedAnims(): the role, else its fallback, else -1
 	float NamedAnimLength( tf_weapon_anim::Role r, int *seqOut = nullptr, bool *fromModel = nullptr );	// the model length of the picked sequence, else FallbackAnimLength( r )
 	virtual float FallbackAnimLength( tf_weapon_anim::Role r ) const { return 0.0f; }	// used when the model cannot be read
-	int SendNamedShootAnim( bool lastRound );	// returns the sequence sent	// the shoot (or shoot_empty) animation + the P12i reload block; the idle is due when it ends
-	void NamedWeaponIdle();				// idle / idle_empty when the idle is due (a Hold keeps the last-shot frame)
 	float HolsterLength();				// 0 = instant switch (not a named weapon, or the model has no holster animation)
 	bool StartHolster();				// plays holster / holster_empty, ends a burst, cancels a reload; false = no holster (switch at once)
 	void NamedLog( const char *line );		// a TFWANIM line with side= (and p= on the server)
 
-	// Tactical Force P10a: accuracy model (shared by client prediction and server)
-	const tf_accuracy::Profile *AccuracyProfile() const;
-	float ConsumeShotSpread( tf_accuracy::FireMode mode );	// spread for the shot about to fire; updates m_accuracy
-	void NoteShotResult( const Vector &dir );	// after FireBullets: completes the tf_spread_log line
-	void ResetAccuracy( const char *reason, bool notify = true );
-	tf_accuracy::Movement GetAccuracyMovement();
+	// Tactical Force P10a: the accuracy model (shot spread, sustained accuracy, the result of a shot, the reset) lives in CBasePlayerGun (P15az.4)
 
 	static ItemInfo ItemInfoArray[ MAX_WEAPONS ];
 	static AmmoInfo AmmoInfoArray[ MAX_AMMO_SLOTS ];
@@ -258,50 +230,19 @@ public:
 	int	m_iClientWeaponState;			// the last version of the weapon state sent to hud dll (is current weapon, is on target)
 	int	m_fInReload;					// Are we in the middle of a reload;
 	int	m_iDefaultAmmo;					// how much ammo you get when you pick up this weapon as placed by a level designer.
-	// P12u sustained-fire accuracy: per-weapon properties (percent / percentage points per shot / seconds). The defaults apply to every weapon; a weapon
-	// overrides them in its constructor with SetSustainedAccuracy. A sniper or marksman rifle never keeps its accuracy under sustained fire.
-	float m_flMinAccuracy = tf_accuracy::kDefaultMinAccuracy;		// 0 to 100: the floor the accuracy never drops below
-	float m_flAccuracyDrop = tf_accuracy::kDefaultAccuracyDrop;		// percentage points lost per shot
-	float m_flAccuracyBurstDrop = tf_accuracy::kDefaultAccuracyDrop;	// P12y: per round fired in Burst trigger mode (SetSustainedAccuracy: -1 = the same as m_flAccuracyDrop)
-	float m_flAccuracyStableTime = tf_accuracy::kDefaultAccuracyStableTime;	// s standing still to recover min -> 100 (crouching: x0.8)
-	void SetSustainedAccuracy( float minAccuracy, float drop, float stableTime, float burstDrop = -1.0f );	// clamps min to [0,100], drop to [0,100], stable to >= 0
-	tf_accuracy::Sustained GetSustained() const;
-	// P15x rate of fire (RPM). The range is fixed per weapon type (set by the constructor through SetRateOfFireRange; 0 / 0 = undefined: the weapon keeps its own
-	// cycle time). The picked value is per instance, chosen once by the server when a player first gets the instance (CBasePlayerWeapon::TF_EnsureRateOfFire)
-	// and networked in weapon_data_t.iuser4. The client never picks.
-	int m_iMinRateOfFire = tf_rate_of_fire::kUndefined;
-	int m_iMaxRateOfFire = tf_rate_of_fire::kUndefined;
-	int m_iRateOfFire = tf_rate_of_fire::kUndefined;	// 0 = undefined / not picked yet: the weapon's own cycle time
-	void SetRateOfFireRange( int minRpm, int maxRpm );	// tf_rate_of_fire::MakeRange; constructor only
-	tf_rate_of_fire::Range RateOfFireRange() const { return { m_iMinRateOfFire, m_iMaxRateOfFire }; }
-	int RateOfFire() const { return m_iRateOfFire; }
-	bool HasRateOfFire() const { return m_iRateOfFire > 0; }
-	bool PickRateOfFire( int roll, const char *why, bool forced );	// NeedsPick -> m_iRateOfFire = Pick( roll ), logs TFROF pick; returns true when it picked
-	void ApplyRateOfFireState( int raw );	// tf_rate_of_fire::FromState (client net read, save restore); logs TFROF net on the client when it changes
-	float ShotInterval( float fallbackCycle ) const { return tf_rate_of_fire::ShotInterval( m_iRateOfFire, fallbackCycle ); }
-	tf_accuracy::Sustained GetSustainedActive() const;	// GetSustained with drop = the burst drop while the trigger mode is Burst (the drop of the shot about to fire)
-	tf_accuracy::State m_accuracy;		// P10a: networked via weapon_data_t (fuser1, iuser1, fuser4); not saved
-	float m_flLastShotSpread;			// P10a: spread of the last counted shot (readout, local only)
-	unsigned m_uShotCounter;			// P10b: counted local shots (shots with ShouldRunFuncs), for the crosshair shot detection
-	tf_accuracy::FireMode m_lastShotMode;
-	struct {
-		bool pending;
-		tf_accuracy::State before;
-		tf_accuracy::Movement mv;
-	} m_shotLog;						// P10a: data for the tf_spread_log line, completed by NoteShotResult
+	// P12u sustained-fire accuracy, P15x rate of fire, P10a accuracy state: the gun-only state lives in CBasePlayerGun (P15az.4)
 	std::unique_ptr<IWeaponLayer> m_pLayer;
 
 protected:
-	static bool SpreadLogOn();			// P12g: tf_spread_log (server) / tf_spread_debug (client)
-	static void SpreadLogLine( const char *line );
 	// P11h: every fire event goes through this. It writes the shell flag into params.bparam2, then plays the event
 	// (only when m_pLayer->ShouldRunFuncs()).
 	void PlaybackFireEvent( WeaponEventParams &params );
+	// P12o / P10a: the server tells a non-predicting client the accuracy state (the TFAccuracy message); a no-op in the client DLL
+	void SendAccuracyMessage( const tf_accuracy::State &s, float lastSpread );
+	// A weapon that is not a gun (knife, grenade, C4, shield) has no accuracy state; its deploy still tells the client which weapon is active
+	void NotifyNonGunDeployed();
 
 	const tf_trigger::ModeDef m_triggerDef;	// P12i: set once by the constructor
-	const bool m_fEjectsShells;		// P11h: set once by the constructor, never written afterwards (const)
-	const bool m_fCanChamberRound;	// P11f: set once by the constructor, never written afterwards (const)
-	void FinishShootAnim( int iAnim, float len, bool fromModel );	// m_flShootAnimEnd, the TFANIM line, the queued reload moves
 
 private:
 	tf_weapon_anim::MeleeAnimSet m_meleeSet;	// P15as: cache of MeleeAnims()
@@ -316,6 +257,5 @@ private:
 	tf_weapon_anim::AnimSet m_animSet;		// P15p: cache of NamedAnims()
 	const studiohdr_t *m_animSetHdr = nullptr;	// the header m_animSet was resolved from
 	bool m_animSetValid = false;
-	float m_flPendingBurstSpread = 0.0f;	// P12o: the spread ConsumeShotSpread returned last, taken by StartBurst
 	tf_trigger::TriggerMode m_iTriggerMode;	// P12i: always exactly one flag inside m_triggerDef.supported (the default after construction, A3)
 };

@@ -464,7 +464,7 @@ void TestKnifeContext( void )
 	Check( s.w->GetItemInfo( &ii ) == 1 && ii.iSlot == 2 && ii.iPosition == 0 && ii.iMaxClip == WEAPON_NOCLIP && ii.pszAmmo1 == NULL && ii.pszAmmo2 == NULL && ii.iMaxAmmo1 == -1 && ii.iId == WEAPON_KNIFE
 		&& s.w->iItemSlot() == 3 && ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) && ( ii.iFlags & ITEM_FLAG_NOAUTORELOAD ) && ( ii.iFlags & ITEM_FLAG_NOAUTOSWITCHEMPTY ) && ii.iWeight == tf_melee::kAutoSelectWeight
 		&& !strcmp( ii.pszName, "weapon_knife" ), "P15as knife: HUD slot 3 (iSlot 2, list index 3), position 0, no clip, no ammo, weight 4" );
-	Check( !s.w->CanChamberRound() && !s.w->EjectsShells() && !s.w->AccuracyProfile() && s.w->m_iMinRateOfFire == 0 && s.w->m_iMaxRateOfFire == 0 && s.w->UsesMeleeAnims() && !s.w->UsesNamedAnims()
+	Check( !s.w->CanChamberRound() && !s.w->EjectsShells() && s.w->AsGun() == nullptr /* P15az.4: no gun state: no accuracy profile, no rate of fire range */ && s.w->UsesMeleeAnims() && !s.w->UsesNamedAnims()
 		&& !s.w->UsesGrenadeAnims() && !s.w->UsesShotgunAnims() && s.w->m_iDefaultAmmo == 0, "P15as knife: no chamber, no shells, no accuracy profile, no rate of fire range, the melee anim set only, no ammo" );
 	Check( Near( s.w->WeightKg(), 0.0 ) && s.w->GetSpeedPenalty() == 0.0f, "P15as knife: no weight penalty (the full 147.5 u/s run)" );
 	Check( !s.w->IsDroppable() && s.w->DropOverride() == tf_loadout::DropOverride::NotDroppable, "P15as knife: not droppable, the override says NotDroppable" );

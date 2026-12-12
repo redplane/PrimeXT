@@ -21,6 +21,7 @@ GNU General Public License for more details.
 #include "event_api.h"
 #include <math.h>
 #include "weapons/tf_accuracy.h"
+#include "weapons/tf_gun_weapon.h"
 #include "weapons/tf_speed.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
@@ -232,8 +233,12 @@ void CWeaponPredictingContext::UpdateWeaponTimers(CBaseWeaponContext *weapon, co
 	weapon->m_flNextPrimaryAttack		-= cmd->msec / 1000.0;
 	weapon->m_flNextSecondaryAttack		-= cmd->msec / 1000.0;
 	weapon->m_flTimeWeaponIdle			-= cmd->msec / 1000.0;
-	weapon->m_flShootAnimEnd			-= cmd->msec / 1000.0;	// P12i
-	weapon->m_flBurstNext			-= cmd->msec / 1000.0;	// P12o
+	CBasePlayerGun *gun = weapon->AsGun();	// P15az.4: the burst, the shoot-animation block and the accuracy state are gun-only
+	if (gun)
+	{
+		gun->m_flShootAnimEnd			-= cmd->msec / 1000.0;	// P12i
+		gun->m_flBurstNext			-= cmd->msec / 1000.0;	// P12o
+	}
 	weapon->AdvanceTimers( cmd->msec / 1000.0f );	// P15ac: the grenade's phase
 
 	if (weapon->m_flNextPrimaryAttack < -1.0)
@@ -245,14 +250,17 @@ void CWeaponPredictingContext::UpdateWeaponTimers(CBaseWeaponContext *weapon, co
 	if (weapon->m_flTimeWeaponIdle < -0.001)
 		weapon->m_flTimeWeaponIdle = -0.001;
 
-	if (weapon->m_flBurstNext < -0.001)
-		weapon->m_flBurstNext = -0.001;
+	if (!gun)
+		return;
 
-	if (weapon->m_flShootAnimEnd < -0.001)
-		weapon->m_flShootAnimEnd = -0.001;
+	if (gun->m_flBurstNext < -0.001)
+		gun->m_flBurstNext = -0.001;
 
-	tf_accuracy::AdvanceSustained(weapon->GetSustained(), weapon->m_accuracy, cmd->msec / 1000.0f, weapon->GetAccuracyMovement());	// P12u: before AdvanceAge
-	tf_accuracy::AdvanceAge(weapon->m_accuracy, cmd->msec / 1000.0f);
+	if (gun->m_flShootAnimEnd < -0.001)
+		gun->m_flShootAnimEnd = -0.001;
+
+	tf_accuracy::AdvanceSustained(gun->GetSustained(), gun->m_accuracy, cmd->msec / 1000.0f, gun->GetAccuracyMovement());	// P12u: before AdvanceAge
+	tf_accuracy::AdvanceAge(gun->m_accuracy, cmd->msec / 1000.0f);
 }
 
 void CWeaponPredictingContext::ReadWeaponsState(const local_state_t *from)
@@ -309,20 +317,24 @@ void CWeaponPredictingContext::WriteWeaponsState(local_state_t *to, const usercm
 void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon, const local_state_t *from)
 {
 	const weapon_data_t &data = from->weapondata[weapon->m_iId];
-	if (tf_accuracy::GetProfile(weapon->m_iId))
+	CBasePlayerGun *gun = weapon->AsGun();	// P15az.4: the accuracy, rate of fire, shoot-animation block and burst state are gun-only (a non-gun keeps the neutral values)
+	if (gun && tf_accuracy::GetProfile(weapon->m_iId))
 	{
 		// P10a: networked at x1000, so re-quantise to get exactly the server value
-		weapon->m_accuracy.accuracy = tf_accuracy::Quantize(data.fuser1);
-		weapon->m_accuracy.shots = data.iuser1;
-		weapon->m_accuracy.age = data.fuser4;
+		gun->m_accuracy.accuracy = tf_accuracy::Quantize(data.fuser1);
+		gun->m_accuracy.shots = data.iuser1;
+		gun->m_accuracy.age = data.fuser4;
 		// P12u: networked at x100 in m_fReloadTime; 0 = never sent (a new context): full accuracy
-		weapon->m_accuracy.sustained = data.m_fReloadTime > 0.0f ? tf_accuracy::QuantizeSustained(data.m_fReloadTime) : 100.0f;
+		gun->m_accuracy.sustained = data.m_fReloadTime > 0.0f ? tf_accuracy::QuantizeSustained(data.m_fReloadTime) : 100.0f;
 	}
 
 	weapon->m_fTriggerLatched = data.iuser2;	// P11c: the trigger latch (P12i: every weapon, the base class honours it for every mode)
-	weapon->ApplyRateOfFireState(data.iuser4);	// P15x: the RPM the server picked for this instance (0 = none; sanitised to the weapon range)
-	weapon->m_flShootAnimEnd = data.m_flNextReload;	// P12i: the end of the shoot animation
-	weapon->m_fReloadQueued = data.m_fInZoom;		// P12i: a reload is queued
+	if (gun)
+	{
+		gun->ApplyRateOfFireState(data.iuser4);	// P15x: the RPM the server picked for this instance (0 = none; sanitised to the weapon range)
+		gun->m_flShootAnimEnd = data.m_flNextReload;	// P12i: the end of the shoot animation
+		gun->m_fReloadQueued = data.m_fInZoom;		// P12i: a reload is queued
+	}
 	{
 		// P12o: m_iWeaponState is packed (mode, switch latch, burst rounds left); the burst timer and spread ride in m_flPumpTime / m_fNextAimBonus
 		int mode = 0, latch = 0, left = 0;
@@ -330,9 +342,12 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 		weapon->ApplyTriggerModeState(mode, mode != 0);	// P12i: 0 = a weapon the server did not send: the default, silently
 		weapon->m_fSwitchLatched = latch;
 		weapon->m_fDrawnBefore = tf_weapon_anim::DrawnOf(data.m_iWeaponState) ? 1 : 0;	// P15p: bit 6
-		weapon->m_iBurstLeft = left;
-		weapon->m_flBurstNext = data.m_flPumpTime;
-		weapon->m_flBurstSpread = tf_accuracy::Quantize(data.m_fNextAimBonus);
+		if (gun)
+		{
+			gun->m_iBurstLeft = left;
+			gun->m_flBurstNext = data.m_flPumpTime;
+			gun->m_flBurstSpread = tf_accuracy::Quantize(data.m_fNextAimBonus);
+		}
 	}
 
 	{
@@ -348,21 +363,22 @@ void CWeaponPredictingContext::ReadWeaponSpecificData(CBaseWeaponContext *weapon
 void CWeaponPredictingContext::WriteWeaponSpecificData(CBaseWeaponContext *weapon, local_state_t *to)
 {
 	weapon_data_t &data = to->weapondata[weapon->m_iId];
-	if (tf_accuracy::GetProfile(weapon->m_iId))
+	const CBasePlayerGun *gun = weapon->AsGun();	// P15az.4: a non-gun writes the neutral values (no rate, no shoot-animation block, no burst), the same bytes as before
+	if (gun && tf_accuracy::GetProfile(weapon->m_iId))
 	{
-		data.fuser1 = weapon->m_accuracy.accuracy;
-		data.iuser1 = weapon->m_accuracy.shots;
-		data.fuser4 = weapon->m_accuracy.age;
-		data.m_fReloadTime = weapon->m_accuracy.sustained;	// P12u
+		data.fuser1 = gun->m_accuracy.accuracy;
+		data.iuser1 = gun->m_accuracy.shots;
+		data.fuser4 = gun->m_accuracy.age;
+		data.m_fReloadTime = gun->m_accuracy.sustained;	// P12u
 	}
 
 	data.iuser2 = weapon->m_fTriggerLatched;	// P11c: the trigger latch (P12i: every weapon)
-	data.iuser4 = weapon->m_iRateOfFire;	// P15x
-	data.m_flNextReload = weapon->m_flShootAnimEnd;	// P12i
-	data.m_fInZoom = weapon->m_fReloadQueued;		// P12i
-	data.m_iWeaponState = tf_weapon_anim::PackDrawn(tf_trigger::PackNetState(weapon->GetTriggerMode(), weapon->m_fSwitchLatched, weapon->m_iBurstLeft), weapon->m_fDrawnBefore != 0);	// P12i / P12o; P15p: bit 6 = drawn before
-	data.m_flPumpTime = weapon->m_flBurstNext;
-	data.m_fNextAimBonus = weapon->m_flBurstSpread;
+	data.iuser4 = gun ? gun->m_iRateOfFire : tf_rate_of_fire::kUndefined;	// P15x
+	data.m_flNextReload = gun ? gun->m_flShootAnimEnd : -0.001f;	// P12i
+	data.m_fInZoom = gun ? gun->m_fReloadQueued : 0;		// P12i
+	data.m_iWeaponState = tf_weapon_anim::PackDrawn(tf_trigger::PackNetState(weapon->GetTriggerMode(), weapon->m_fSwitchLatched, gun ? gun->m_iBurstLeft : 0), weapon->m_fDrawnBefore != 0);	// P12i / P12o; P15p: bit 6 = drawn before
+	data.m_flPumpTime = gun ? gun->m_flBurstNext : -0.001f;
+	data.m_fNextAimBonus = gun ? gun->m_flBurstSpread : 0.0f;
 
 	{
 		WeaponNetExtra extra;
@@ -634,7 +650,8 @@ void CWeaponPredictingContext::CaptureAccuracySample(const local_state_t *to, co
 
 	s.weaponId = weapon->m_iId;
 	s.profile = tf_accuracy::GetProfile(weapon->m_iId);
-	s.state = weapon->m_accuracy;
+	const CBasePlayerGun *gun = weapon->AsGun();	// P15az.4
+	s.state = gun ? gun->m_accuracy : tf_accuracy::State{ 0.9f, 0, tf_accuracy::kAgeCap };
 	s.movement.onGround = (m_playerState.flags & FL_ONGROUND) != 0;
 	s.movement.ducking = (m_playerState.flags & FL_DUCKING) != 0;
 	s.movement.speed2D = sqrtf(m_playerState.velocity.x * m_playerState.velocity.x + m_playerState.velocity.y * m_playerState.velocity.y);
@@ -642,8 +659,8 @@ void CWeaponPredictingContext::CaptureAccuracySample(const local_state_t *to, co
 	s.zoomed = tf_scope::IsZoomedFov(to->client.fov);	// P11o: scoped weapons pick the spread tier by the zoom
 	s.predicted = true;
 	s.sampleTime = gEngfuncs.GetClientTime();
-	s.lastShotSpread = weapon->m_flLastShotSpread;
-	s.shotCounter = weapon->m_uShotCounter;
+	s.lastShotSpread = gun ? gun->m_flLastShotSpread : 0.0f;
+	s.shotCounter = gun ? gun->m_uShotCounter : 0u;
 	s.triggerMode = weapon->GetTriggerMode();	// P12o-B: a Rifle profile picks the spread tier by the firing mode
 }
 

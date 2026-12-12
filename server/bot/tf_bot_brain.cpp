@@ -368,7 +368,8 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	in.scoped = wclass == kClassSniper || wclass == kClassMarksman;
 	in.zoomed = pl->m_iFOV > 0 && pl->m_iFOV < 90;
 	in.dist = dist;
-	in.weaponAccuracy = ( w && w->m_pWeaponContext ) ? w->m_pWeaponContext->m_accuracy.sustained : 100.0f;
+	const CBasePlayerGun *gunCtx = ( w && w->m_pWeaponContext ) ? w->m_pWeaponContext->AsGun() : nullptr;	// P15az.4: a non-gun keeps its accuracy (100)
+	in.weaponAccuracy = gunCtx ? gunCtx->m_accuracy.sustained : 100.0f;
 	in.tapAccuracy = row.tapAccuracy;
 	in.triggerWasDown = m_triggerDown;
 	const FireOutput out = DecideFire( in );

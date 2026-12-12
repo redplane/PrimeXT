@@ -20,6 +20,7 @@ GNU General Public License for more details.
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/tf_player_anim.h"
 #include "weapons/tf_empty_weapon.h"
+#include "weapons/tf_gun_weapon.h"
 #include <cmath>
 #include <utility>
 
@@ -48,7 +49,7 @@ static void TriggerLog( CBaseWeaponContext *ctx, const char *line );
 ItemInfo CBaseWeaponContext::ItemInfoArray[ MAX_WEAPONS ];
 AmmoInfo CBaseWeaponContext::AmmoInfoArray[ MAX_AMMO_SLOTS ];
 
-CBaseWeaponContext::CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, bool canChamberRound, bool ejectsShells, tf_trigger::ModeDef triggerModes) :
+CBaseWeaponContext::CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, tf_trigger::ModeDef triggerModes) :
 	m_pLayer(std::move(layer)),
 	m_fFireOnEmpty(false),
 	m_fTriggerLatched(0),
@@ -68,29 +69,55 @@ CBaseWeaponContext::CBaseWeaponContext(std::unique_ptr<IWeaponLayer> &&layer, bo
 	m_iPrimaryAmmoType(0),
 	m_iSecondaryAmmoType(0),
 	m_iId(-1),
-	m_accuracy{ 0.9f, 0, tf_accuracy::kAgeCap },
-	m_flLastShotSpread(0.0f),
-	m_uShotCounter(0),
-	m_lastShotMode(tf_accuracy::FireMode::Primary),
-	m_iBurstLeft(0),
-	m_flBurstNext(-0.001f),
-	m_flBurstSpread(0.0f),
 	m_fSwitchLatched(0),
 	m_usTriggerSwitch(0),
-	m_flShootAnimEnd(-0.001f),
-	m_fReloadQueued(0),
 	m_triggerDef(triggerModes),
-	m_fEjectsShells(ejectsShells),
-	m_fCanChamberRound(canChamberRound),
 	m_iTriggerMode(triggerModes.defaultMode)
 {
-	m_shotLog.pending = false;
 	m_usTriggerSwitch = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "firemode" ));	// P12o: the switch click (every weapon)
+}
+
+// P15az.4: the chamber and shell flags are gun properties; a knife, grenade, C4 or shield never chambers a round and never ejects a shell
+bool CBaseWeaponContext::CanChamberRound() const
+{
+	const CBasePlayerGun *gun = AsGun();
+	return gun && gun->CanChamberRound();
+}
+
+bool CBaseWeaponContext::EjectsShells() const
+{
+	const CBasePlayerGun *gun = AsGun();
+	return gun && gun->EjectsShells();
+}
+
+void CBaseWeaponContext::SendAccuracyMessage( const tf_accuracy::State &s, float lastSpread )
+{
+#ifndef CLIENT_DLL
+	// The client does not predict (cl_lw 0): tell it the accuracy state so the readout and P10b still work.
+	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
+	if( ENGINE_CANSKIP( player->edict() ))
+		return;
+	MESSAGE_BEGIN( MSG_ONE_UNRELIABLE, gmsgTFAccuracy, NULL, player->pev );
+		WRITE_BYTE( m_iId );
+		WRITE_SHORT( (int)floorf( s.accuracy * 1000.0f + 0.5f ));
+		WRITE_BYTE( s.shots );
+		WRITE_SHORT( (int)floorf( lastSpread * 10000.0f + 0.5f ));
+		WRITE_SHORT( (int)floorf( s.age * 1000.0f + 0.5f ));	// P12g: the settle clock (0 to 10000)
+		WRITE_SHORT( (int)floorf( s.sustained * 100.0f + 0.5f ));	// P12u: the sustained-fire accuracy (0 to 10000)
+	MESSAGE_END();
+#endif
+}
+
+void CBaseWeaponContext::NotifyNonGunDeployed()
+{
+	// not a bullet weapon: still tell a non-predicting client which weapon is active
+	tf_accuracy::State none = { 0.0f, 0, 0.0f };
+	SendAccuracyMessage( none, 0.0f );
 }
 
 void CBaseWeaponContext::PlaybackFireEvent( WeaponEventParams &params )
 {
-	params.bparam2 = tf_shells::EncodeEventFlag( m_fEjectsShells );	// P11h: reserved for the shell flag
+	params.bparam2 = tf_shells::EncodeEventFlag( EjectsShells());	// P11h: reserved for the shell flag
 
 	if( m_pLayer->ShouldRunFuncs() )
 		m_pLayer->PlaybackWeaponEvent( params );
@@ -104,44 +131,16 @@ void CBaseWeaponContext::ItemPostFrame()
 {
 	ItemPostFrameBegin();	// P11o: per-weapon hook, a no-op for every weapon but the AWP
 
-	// P12o step 1b: the running burst. One round per command at most (the gap is measured from the previous round's frame).
-	switch( tf_trigger::NextBurstStep( m_iBurstLeft, tf_reload_gate::Due( m_flBurstNext ), m_iClip ))
-	{
-	case tf_trigger::BurstStep::Fire:
-	{
-		const float late = -m_flBurstNext;
-		FireBurstRound();
-		--m_iBurstLeft;
-		m_flBurstNext = m_iBurstLeft > 0 ? m_pLayer->GetWeaponTimeBase( UsePredicting() ) + m_triggerDef.burst.laterGap : -0.001f;
-		char line[96];
-		sprintf_s( line, sizeof( line ), "TFBURST round w=%s left=%d late=%.3f", WeaponLogName(), m_iBurstLeft, late );
-		TriggerLog( this, line );
-		if( m_iBurstLeft == 0 )
-		{
-			sprintf_s( line, sizeof( line ), "TFBURST done w=%s", WeaponLogName() );
-			TriggerLog( this, line );
-		}
-		break;
-	}
-	case tf_trigger::BurstStep::EndEmpty:
-		EndBurst( "empty" );	// no dry click (CS weapons.cpp FireRemaining)
-		break;
-	case tf_trigger::BurstStep::Wait:
-		break;
-	}
+	// P15az.4: the gun-only state is reached through the gun base; a weapon that is not a gun has no burst, no queued reload and no shoot-animation block
+	CBasePlayerGun *gun = AsGun();
+	if( gun )
+		gun->StepBurst();	// P12o step 1b: the running burst
 
 	if ((m_fInReload) && m_pLayer->GetPlayerNextAttackTime() <= m_pLayer->GetWeaponTimeBase(false))
 	{
-		// complete the reload. 
-		// P11f: the same arithmetic as when the reload started (the clip does not change in between), with the chamber rule
-		int j = tf_reload::RoundsToLoad( iMaxClip(), m_fCanChamberRound, m_iClip, m_pLayer->GetPlayerAmmo(m_iPrimaryAmmoType) );
-#ifndef CLIENT_DLL
-		ALERT( at_aiconsole, "TFRELOAD done clip=%d reserve=%d\n", m_iClip + j, m_pLayer->GetPlayerAmmo(m_iPrimaryAmmoType) - j );
-#endif
-
-		// Add them to the clip
-		m_iClip += j;
-		m_pLayer->SetPlayerAmmo( m_iPrimaryAmmoType,  m_pLayer->GetPlayerAmmo(m_iPrimaryAmmoType) - j );
+		// complete the reload.
+		if( gun )
+			gun->CompleteReload();	// P11f: the same arithmetic as when the reload started (the clip does not change in between), with the chamber rule
 
 		m_fInReload = FALSE;
 		if( UsesNamedAnims())
@@ -179,41 +178,36 @@ void CBaseWeaponContext::ItemPostFrame()
 		m_fTriggerLatched = tf_trigger::LatchAfterAttack( GetTriggerMode(), m_fTriggerLatched );
 
 		// R held in the very frame of the shot: queued (the animation has just started). A dry click starts no animation, so nothing is queued there.
-		if (reloadHeld && !ReloadAnimOver())
-		{
-			const tf_reload_gate::Out out = tf_reload_gate::Decide( { true, m_fReloadQueued != 0, false, m_fInReload != 0 } );
-			m_fReloadQueued = out.queued ? 1 : 0;
-			if (out.newlyQueued)
-			{
-				char detail[48];
-				sprintf_s( detail, sizeof( detail ), "left=%.3f", m_flShootAnimEnd );
-				ReloadQLog( "queued", detail );
-			}
-		}
+		if (reloadHeld && gun)
+			gun->QueueReloadAfterShot();
 	}
-	else if ( reloadHeld || ( m_fReloadQueued && ReloadAnimOver() ))
+	else if ( reloadHeld || ( gun && gun->m_fReloadQueued && gun->ReloadAnimOver() ))
 	{
 		// reload when reload is pressed, or if no buttons are down and weapon is empty.
 		// P12i: no reload during the shoot animation. An earlier request is queued and starts by itself when the animation has finished.
-		const bool animOver = ReloadAnimOver();
-		const tf_reload_gate::Out out = tf_reload_gate::Decide( { reloadHeld, m_fReloadQueued != 0, animOver, m_fInReload != 0 } );
-		m_fReloadQueued = out.queued ? 1 : 0;
-		if (out.newlyQueued)
+		// (a weapon that is not a gun has no shoot animation block and no queue: the animation is always over)
+		const bool animOver = !gun || gun->ReloadAnimOver();
+		const tf_reload_gate::Out out = tf_reload_gate::Decide( { reloadHeld, gun && gun->m_fReloadQueued != 0, animOver, m_fInReload != 0 } );
+		if (gun)
 		{
-			char detail[48];
-			sprintf_s( detail, sizeof( detail ), "left=%.3f", m_flShootAnimEnd );
-			ReloadQLog( "queued", detail );
+			gun->m_fReloadQueued = out.queued ? 1 : 0;
+			if (out.newlyQueued)
+			{
+				char detail[48];
+				sprintf_s( detail, sizeof( detail ), "left=%.3f", gun->m_flShootAnimEnd );
+				gun->ReloadQLog( "queued", detail );
+			}
 		}
 		if (out.startReload)
 		{
 			const bool wasReloading = m_fInReload || m_fInSpecialReload;
 			Reload();
-			if (out.fromQueue)
+			if (out.fromQueue && gun)
 			{
 				const bool began = !wasReloading && ( m_fInReload || m_fInSpecialReload );
 				char detail[96];
-				sprintf_s( detail, sizeof( detail ), "late=%.3f clip=%d reserve=%d", -m_flShootAnimEnd, m_iClip, m_pLayer->GetPlayerAmmo(m_iPrimaryAmmoType) );
-				ReloadQLog( began ? "start" : "nothing", detail );
+				sprintf_s( detail, sizeof( detail ), "late=%.3f clip=%d reserve=%d", -gun->m_flShootAnimEnd, gun->Clip(), gun->ReserveAmmo() );
+				gun->ReloadQLog( began ? "start" : "nothing", detail );
 			}
 		}
 	}
@@ -235,7 +229,7 @@ void CBaseWeaponContext::ItemPostFrame()
 #endif
 		in.useable = IsUseable();
 		in.cycleOver = m_flNextPrimaryAttack < m_pLayer->GetWeaponTimeBase(UsePredicting());
-		in.animOver = ReloadAnimOver();
+		in.animOver = !gun || gun->ReloadAnimOver();
 		in.clip = m_iClip;
 		in.noAutoSwitchFlag = ( iFlags() & ITEM_FLAG_NOAUTOSWITCHEMPTY ) != 0;
 		in.noAutoReloadFlag = ( iFlags() & ITEM_FLAG_NOAUTORELOAD ) != 0;
@@ -259,8 +253,8 @@ void CBaseWeaponContext::ItemPostFrame()
 			// P12i A10: the automatic reload of an empty weapon waits for the last-round shoot animation as well
 			const bool wasReloading = m_fInReload || m_fInSpecialReload;
 			Reload();
-			if ( !wasReloading && ( m_fInReload || m_fInSpecialReload ))
-				ReloadQLog( "auto" );
+			if ( gun && !wasReloading && ( m_fInReload || m_fInSpecialReload ))
+				gun->ReloadQLog( "auto" );
 			return;
 		}
 		case tf_empty_weapon::Action::HoldEmpty:
@@ -290,13 +284,11 @@ void CBaseWeaponContext::ItemPostFrame()
 
 void CBaseWeaponContext::Holster()
 { 
-	EndBurst( "holster" );		// P12o: the remaining rounds are never fired (switch, drop, give, death)
-	CancelQueuedReload( "holster" );	// P12i A8: any weapon change, drop, death or give cancels a queued reload (switching away and back too)
-	m_flShootAnimEnd = -0.001f;		// P12i A9: the shoot animation is gone, no block carries over
+	if( CBasePlayerGun *gun = AsGun() )
+		gun->OnHolstered();		// P12o, P12i A8/A9, accuracy reset: no burst round, queued reload, shoot-animation block or accuracy state carries over (switch, drop, give, death)
 	m_fEmptyHoldLogged = FALSE;		// P15k
 	m_fInReload = FALSE; // cancel any reload in progress.
 	EndReloadPose( "cancel" );		// P13g: switch, drop, death or give: the reload gesture ends at once
-	ResetAccuracy( "holster", false );
 	m_pLayer->DisablePlayerViewmodel();
 #ifndef CLIENT_DLL
 	m_pLayer->GetWeaponEntity()->m_pPlayer->pev->weaponmodel = 0;
@@ -417,12 +409,12 @@ bool CBaseWeaponContext :: DefaultDeploy( char *szViewModel, char *szWeaponModel
 	m_pLayer->SetPlayerNextAttackTime(m_pLayer->GetWeaponTimeBase(UsePredicting()) + drawLen);
 	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase(UsePredicting()) + idleDue;
 	m_flLastFireTime = 0.0f;
-	EndBurst( "deploy" );			// P12o
 	m_fSwitchLatched = 0;
 	m_fEmptyHoldLogged = FALSE;		// P15k
-	CancelQueuedReload( "deploy" );		// P12i A8/A9: a redeployed weapon carries no queue and no block
-	m_flShootAnimEnd = -0.001f;
-	ResetAccuracy( "deploy" );
+	if( CBasePlayerGun *gun = AsGun() )
+		gun->OnDeployed();		// P12o, P12i A8/A9, accuracy reset: a redeployed weapon carries no burst, queue, block or accuracy state
+	else
+		NotifyNonGunDeployed();		// no accuracy state; the client is still told which weapon is active
 	return TRUE;
 }
 
@@ -460,48 +452,6 @@ void CBaseWeaponContext::EndReloadPose( const char *why )
 #ifndef CLIENT_DLL
 	m_pLayer->GetWeaponEntity()->m_pPlayer->TF_EndReloadPose( why );
 #endif
-}
-
-BOOL CBaseWeaponContext :: DefaultReload( int iClipSize, int iAnim, float fDelay, int body )
-{
-	// P11f: a reload starts only if it adds at least 1 round and there is reserve (the chamber adds 1 to a non-empty magazine)
-	const int reserve = m_pLayer->GetPlayerAmmo(m_iPrimaryAmmoType);
-	if (!tf_reload::CanReload( iClipSize, m_fCanChamberRound, m_iClip, reserve ))
-		return FALSE;
-#ifndef CLIENT_DLL
-	ALERT( at_aiconsole, "TFRELOAD start clip=%d reserve=%d target=%d load=%d\n", m_iClip, reserve,
-		tf_reload::ReloadTarget( iClipSize, m_fCanChamberRound, m_iClip ), tf_reload::RoundsToLoad( iClipSize, m_fCanChamberRound, m_iClip, reserve ));
-#endif
-
-	bool idleAtEnd = false;
-	if( iAnim == tf_weapon_anim::kFromSet )
-	{
-		// P15p: reload, or reload_empty when the magazine is empty; the reload takes the animation's length (fDelay is the fallback)
-		const tf_weapon_anim::Role role = tf_weapon_anim::ReloadRole( m_iClip <= 0 );
-		int seq = -1;
-		bool fromModel = false;
-		const float len = NamedAnimLength( role, &seq, &fromModel );
-		if( fromModel )
-			fDelay = len;
-		iAnim = seq >= 0 ? seq : 0;
-		idleAtEnd = true;
-		char line[160];
-		sprintf_s( line, sizeof( line ), "TFWANIM reload w=%s role=%s seq=%d len=%.4f src=%s", WeaponLogName(), tf_weapon_anim::RoleLabel( role ), seq, fDelay, fromModel ? "model" : "fallback" );
-		NamedLog( line );
-	}
-
-	m_pLayer->SetPlayerNextAttackTime(m_pLayer->GetWeaponTimeBase(UsePredicting()) + fDelay);
-
-	//!!UNDONE -- reload sound goes here !!!
-	SendWeaponAnim( iAnim, body );
-
-	StartReloadPose( fDelay );	// P13g: every class plays its reload pose, timed to the reload
-
-	m_fInReload = TRUE;
-	ResetAccuracy( "reload" );
-
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase(UsePredicting()) + ( idleAtEnd ? fDelay : 3 );
-	return TRUE;
 }
 
 void CBaseWeaponContext::SendWeaponAnim( int iAnim, int body )
@@ -604,12 +554,12 @@ int CBaseWeaponContext::SecondaryAmmoIndex()
 
 int CBaseWeaponContext::iItemSlot()				{ return 0; }	// return 0 to MAX_ITEMS_SLOTS, used in hud
 int	CBaseWeaponContext::iItemPosition() 		{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].iPosition; }
-const char *CBaseWeaponContext::pszAmmo1() 		{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].pszAmmo1; }
-int CBaseWeaponContext::iMaxAmmo1() 			{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].iMaxAmmo1; }
-const char *CBaseWeaponContext::pszAmmo2() 		{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].pszAmmo2; }
-int	CBaseWeaponContext::iMaxAmmo2() 			{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].iMaxAmmo2; }
+const char *CBaseWeaponContext::pszAmmo1() const	{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].pszAmmo1; }
+int CBaseWeaponContext::iMaxAmmo1() const		{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].iMaxAmmo1; }
+const char *CBaseWeaponContext::pszAmmo2() const	{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].pszAmmo2; }
+int	CBaseWeaponContext::iMaxAmmo2() const		{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].iMaxAmmo2; }
 const char *CBaseWeaponContext::pszName() 		{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].pszName; }
-int	CBaseWeaponContext::iMaxClip() 				{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].iMaxClip; }
+int	CBaseWeaponContext::iMaxClip() const			{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].iMaxClip; }
 int	CBaseWeaponContext::iWeight() 				{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].iWeight; }
 int CBaseWeaponContext::DefaultCarry() const { return tf_carry::DefaultCarryFor( m_iId ); }
 int CBaseWeaponContext::iFlags() 				{ return CBaseWeaponContext::ItemInfoArray[ m_iId ].iFlags; }
@@ -626,22 +576,6 @@ const char *CBaseWeaponContext::WeaponLogName() const
 		return e->code;
 	sprintf_s( fallback, sizeof( fallback ), "id%d", m_iId );
 	return fallback;
-}
-
-void CBaseWeaponContext::ReloadQLog( const char *what, const char *detail )
-{
-	char line[256];
-#ifdef CLIENT_DLL
-	if( !m_pLayer->ShouldRunFuncs() )
-		return;
-	sprintf_s( line, sizeof( line ), "TFRELOADQ %s w=%s %s t=%.3f side=client\n", what, WeaponLogName(), detail, m_pLayer->GetTime() );
-	gEngfuncs.Con_DPrintf( "%s", line );
-#else
-	CBasePlayerWeapon *ent = m_pLayer->GetWeaponEntity();
-	sprintf_s( line, sizeof( line ), "TFRELOADQ %s w=%s %s t=%.3f side=server p=%d\n", what, WeaponLogName(), detail, m_pLayer->GetTime(),
-		( ent && ent->m_pPlayer ) ? ent->m_pPlayer->entindex() : 0 );
-	ALERT( at_aiconsole, "%s", line );
-#endif
 }
 
 static void TriggerLog( CBaseWeaponContext *ctx, const char *line )
@@ -681,48 +615,19 @@ void CBaseWeaponContext::ApplyTriggerModeState( int raw, bool warn )
 	}
 }
 
-//=========================================================
-// Tactical Force P12o: Burst and the switch_fire_mode command
-//=========================================================
-void CBaseWeaponContext::StartBurst()
-{
-	const tf_trigger::BurstDef &b = m_triggerDef.burst;
-	if( !tf_trigger::IsValidBurst( b ))
-		return;
-	m_iBurstLeft = b.rounds - 1;
-	m_flBurstNext = m_pLayer->GetWeaponTimeBase( UsePredicting() ) + b.firstGap;
-	m_flBurstSpread = tf_accuracy::Quantize( m_flPendingBurstSpread );
-	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( b.cycle );
-	char line[96];
-	sprintf_s( line, sizeof( line ), "TFBURST start w=%s left=%d spread=%.4f", WeaponLogName(), m_iBurstLeft, m_flBurstSpread );
-	TriggerLog( this, line );
-}
-
-void CBaseWeaponContext::EndBurst( const char *reason )
-{
-	const bool wasRunning = m_iBurstLeft > 0;
-	m_iBurstLeft = 0;
-	m_flBurstNext = -0.001f;
-	if( wasRunning )
-	{
-		char line[96];
-		sprintf_s( line, sizeof( line ), "TFBURST end w=%s reason=%s", WeaponLogName(), reason );
-		TriggerLog( this, line );
-	}
-}
-
 tf_trigger::IdleIn CBaseWeaponContext::GetIdleIn()
 {
 	tf_trigger::IdleIn in;
 	in.inReload = m_fInReload != 0;
 	in.inSpecialReload = m_fInSpecialReload != 0;
-	in.burstLeft = m_iBurstLeft;
+	CBasePlayerGun *gun = AsGun();
+	in.burstLeft = gun ? gun->m_iBurstLeft : 0;
 	// the player next attack is a countdown (the same test as the ItemPostFrame gates on both sides: server m_flNextAttack > 0, client nextAttack <= 0).
 	// NOT compared with GetWeaponTimeBase( false ): that is the absolute time, which would make the test always true.
 	in.playerReady = m_pLayer->GetPlayerNextAttackTime() <= 0.0f;
 	in.primaryReady = CanAttack( m_flNextPrimaryAttack );
 	in.secondaryReady = CanAttack( m_flNextSecondaryAttack );
-	in.shootAnimOver = ShootAnimOver();
+	in.shootAnimOver = !gun || gun->ShootAnimOver();
 	in.attackHeld = m_pLayer->CheckPlayerButtonFlag( IN_ATTACK );
 	in.attack2Held = m_pLayer->CheckPlayerButtonFlag( IN_ATTACK2 );
 	return in;
@@ -763,318 +668,6 @@ void CBaseWeaponContext::TriggerSwitchFrame()
 	params.bparam2 = 0;	// not a fire event: no shell flag
 	if( m_pLayer->ShouldRunFuncs() )
 		m_pLayer->PlaybackWeaponEvent( params );
-}
-
-bool CBaseWeaponContext::ShootAnimOver()
-{
-	return tf_reload_gate::Due( m_flShootAnimEnd );
-}
-
-float CBaseWeaponContext::ShootAnimLength( int iAnim, bool *fromModel )
-{
-	const float len = m_pLayer->GetViewModelSequenceLength( iAnim );
-	if( fromModel )
-		*fromModel = len >= 0.0f;
-	return len >= 0.0f ? len : FallbackShootAnimLength( iAnim );
-}
-
-void CBaseWeaponContext::SendShootAnim( int iAnim, int body )
-{
-	SendWeaponAnim( iAnim, body );
-
-	bool fromModel = false;
-	const float len = ShootAnimLength( iAnim, &fromModel );
-	FinishShootAnim( iAnim, len, fromModel );
-}
-
-void CBaseWeaponContext::FinishShootAnim( int iAnim, float len, bool fromModel )
-{
-	m_flShootAnimEnd = m_pLayer->GetWeaponTimeBase( UsePredicting() ) + len;
-
-	char line[160];
-#ifdef CLIENT_DLL
-	if( m_pLayer->ShouldRunFuncs() )
-	{
-		sprintf_s( line, sizeof( line ), "TFANIM shoot w=%s seq=%d len=%.4f src=%s t=%.3f side=client\n", WeaponLogName(), iAnim, len, fromModel ? "model" : "fallback", m_pLayer->GetTime() );
-		gEngfuncs.Con_DPrintf( "%s", line );
-	}
-#else
-	sprintf_s( line, sizeof( line ), "TFANIM shoot w=%s seq=%d len=%.4f src=%s t=%.3f side=server p=%d\n", WeaponLogName(), iAnim, len, fromModel ? "model" : "fallback", m_pLayer->GetTime(),
-		m_pLayer->GetWeaponEntity()->m_pPlayer->entindex() );
-	ALERT( at_aiconsole, "%s", line );
-#endif
-	if( m_fReloadQueued )	// A8: a shot does not cancel the queue, it moves it to the end of its own animation
-	{
-		char detail[48];
-		sprintf_s( detail, sizeof( detail ), "left=%.3f", m_flShootAnimEnd );
-		ReloadQLog( "moved", detail );
-	}
-}
-
-int CBaseWeaponContext::LastShotAnim() const
-{
-	const tf_weapon_registry::WeaponEntry *row = tf_weapon_registry::FindById( m_iId );
-	return row ? row->lastShotAnim : -1;
-}
-
-void CBaseWeaponContext::CancelQueuedReload( const char *reason )
-{
-	if( !m_fReloadQueued )
-		return;
-	m_fReloadQueued = 0;
-	char detail[48];
-	sprintf_s( detail, sizeof( detail ), "reason=%s", reason );
-	ReloadQLog( "cancel", detail );
-}
-
-//=========================================================
-// Tactical Force P10a: accuracy model glue (the model itself is tf_accuracy.cpp, shared and pure)
-//=========================================================
-const tf_accuracy::Profile *CBaseWeaponContext::AccuracyProfile() const
-{
-	return tf_accuracy::GetProfile( m_iId );
-}
-
-void CBaseWeaponContext::SetSustainedAccuracy( float minAccuracy, float drop, float stableTime, float burstDrop )
-{
-	const tf_accuracy::Sustained su = tf_accuracy::MakeSustained( minAccuracy, drop, stableTime, burstDrop );
-	m_flMinAccuracy = su.minAccuracy;
-	m_flAccuracyDrop = su.drop;
-	m_flAccuracyBurstDrop = su.burstDrop;
-	m_flAccuracyStableTime = su.stableTime;
-}
-
-void CBaseWeaponContext::SetRateOfFireRange( int minRpm, int maxRpm )
-{
-	const tf_rate_of_fire::Range r = tf_rate_of_fire::MakeRange( minRpm, maxRpm );
-	m_iMinRateOfFire = r.minRpm;
-	m_iMaxRateOfFire = r.maxRpm;
-}
-
-bool CBaseWeaponContext::PickRateOfFire( int roll, const char *why, bool forced )
-{
-	const tf_rate_of_fire::Range r = RateOfFireRange();
-	if( !tf_rate_of_fire::NeedsPick( r, m_iRateOfFire ))
-		return false;
-	m_iRateOfFire = tf_rate_of_fire::Pick( r, roll );
-#ifndef CLIENT_DLL
-	CBasePlayerWeapon *ent = m_pLayer->GetWeaponEntity();
-	ALERT( at_aiconsole, "TFROF pick w=%s rpm=%d interval=%.4f range=%d-%d src=%s why=%s ent=%d p=%d side=server\n", WeaponLogName(), m_iRateOfFire,
-		tf_rate_of_fire::IntervalFor( m_iRateOfFire ), r.minRpm, r.maxRpm, forced ? "forced" : "random", why ? why : "?",
-		ent ? ent->entindex() : 0, ( ent && ent->m_pPlayer ) ? ent->m_pPlayer->entindex() : 0 );
-#endif
-	return true;
-}
-
-void CBaseWeaponContext::ApplyRateOfFireState( int raw )
-{
-	const int v = tf_rate_of_fire::FromState( RateOfFireRange(), raw );
-#ifdef CLIENT_DLL
-	if( v != m_iRateOfFire && m_pLayer->ShouldRunFuncs())
-		gEngfuncs.Con_DPrintf( "TFROF net w=%s rpm=%d->%d side=client\n", WeaponLogName(), m_iRateOfFire, v );
-#endif
-	m_iRateOfFire = v;
-}
-
-tf_accuracy::Sustained CBaseWeaponContext::GetSustained() const
-{
-	tf_accuracy::Sustained su = tf_accuracy::kDefaultSustained;
-	su.minAccuracy = m_flMinAccuracy;
-	su.drop = m_flAccuracyDrop;
-	su.burstDrop = m_flAccuracyBurstDrop;
-	su.stableTime = m_flAccuracyStableTime;
-	return su;
-}
-
-tf_accuracy::Sustained CBaseWeaponContext::GetSustainedActive() const
-{
-	tf_accuracy::Sustained su = GetSustained();
-	if( GetTriggerMode() == tf_trigger::kBurst )
-		su.drop = su.burstDrop;	// P12y: per-mode drop; only a weapon that overrides burstDrop differs
-	return su;
-}
-
-tf_accuracy::Movement CBaseWeaponContext::GetAccuracyMovement()
-{
-	tf_accuracy::Movement mv;
-	const int flags = m_pLayer->GetPlayerFlags();
-	const Vector vel = m_pLayer->GetPlayerVelocity();
-	mv.onGround = ( flags & FL_ONGROUND ) != 0;
-	mv.ducking = ( flags & FL_DUCKING ) != 0;
-	mv.speed2D = sqrtf( vel.x * vel.x + vel.y * vel.y );
-	return mv;
-}
-
-static bool SpreadLogEnabled( void )
-{
-#ifdef CLIENT_DLL
-	return gEngfuncs.pfnGetCvarFloat( "tf_spread_debug" ) != 0.0f;
-#else
-	return CVAR_GET_FLOAT( "tf_spread_log" ) != 0.0f;
-#endif
-}
-
-static void SpreadLogPrint( const char *line )
-{
-#ifdef CLIENT_DLL
-	gEngfuncs.Con_Printf( "%s", line );
-#else
-	ALERT( at_console, "%s", line );
-#endif
-}
-
-bool CBaseWeaponContext::SpreadLogOn()
-{
-	return SpreadLogEnabled();
-}
-
-void CBaseWeaponContext::SpreadLogLine( const char *line )
-{
-	SpreadLogPrint( line );
-}
-
-#ifndef CLIENT_DLL
-// The client does not predict (cl_lw 0): tell it the accuracy state so the readout and P10b still work.
-static void SendAccuracyMessage( CBasePlayer *player, int weaponId, const tf_accuracy::State &s, float lastSpread )
-{
-	if( ENGINE_CANSKIP( player->edict() ))
-		return;
-	MESSAGE_BEGIN( MSG_ONE_UNRELIABLE, gmsgTFAccuracy, NULL, player->pev );
-		WRITE_BYTE( weaponId );
-		WRITE_SHORT( (int)floorf( s.accuracy * 1000.0f + 0.5f ));
-		WRITE_BYTE( s.shots );
-		WRITE_SHORT( (int)floorf( lastSpread * 10000.0f + 0.5f ));
-		WRITE_SHORT( (int)floorf( s.age * 1000.0f + 0.5f ));	// P12g: the settle clock (0 to 10000)
-		WRITE_SHORT( (int)floorf( s.sustained * 100.0f + 0.5f ));	// P12u: the sustained-fire accuracy (0 to 10000)
-	MESSAGE_END();
-}
-#endif
-
-float CBaseWeaponContext::ConsumeShotSpread( tf_accuracy::FireMode mode )
-{
-	const tf_accuracy::Profile *p = AccuracyProfile();
-	if( !p )
-		return 0.0f;
-
-	const tf_accuracy::Movement mv = GetAccuracyMovement();
-	m_shotLog.before = m_accuracy;
-	m_shotLog.mv = mv;
-	m_shotLog.pending = m_pLayer->ShouldRunFuncs() && SpreadLogEnabled();
-
-	const tf_accuracy::Sustained su = GetSustainedActive();
-	float spread = tf_accuracy::ConsumeShot( *p, mode, m_accuracy, mv, &su );	// P12u: the sustained term, then the drop (once per trigger pull)
-	// P12o: StartBurst reuses it. P12x: without the sustained term (the one thing that changes inside the burst): round k adds the term of the accuracy it is fired with
-	m_flPendingBurstSpread = spread - tf_accuracy::SustainedSpread( su, m_shotLog.before.sustained );
-	if( m_pLayer->ShouldRunFuncs() )
-	{
-		m_flLastShotSpread = spread;
-		m_uShotCounter++;
-		m_lastShotMode = mode;
-	}
-#ifndef CLIENT_DLL
-	SendAccuracyMessage( m_pLayer->GetWeaponEntity()->m_pPlayer, m_iId, m_accuracy, spread );
-#endif
-	return spread;
-}
-
-float CBaseWeaponContext::BurstRoundSpread()
-{
-	// P12w/P12x (human 2026-11-30): every round a burst fires is a shot for the sustained-fire accuracy, and a round is fired with the accuracy left by the
-	// previous rounds: spread = the 1st round's spread without its sustained term + the term of the current accuracy, then the drop. So a FAMAS burst at 2 % per
-	// shot goes 100 -> 98 -> 96, and rounds 2 and 3 spread wider (capped by the minimum accuracy, since the accuracy never goes below it). Only rounds actually
-	// fired get here (an empty magazine ends the burst before FireBurstRound). The Rifle shots-fired counter and the kick still belong to the 1st round only.
-	const tf_accuracy::Sustained su = GetSustainedActive();
-	const float sustainedBefore = m_accuracy.sustained;
-	const float spread = m_flBurstSpread + tf_accuracy::SustainedSpread( su, sustainedBefore );
-	tf_accuracy::NoteSustainedShot( su, m_accuracy );
-	if( m_pLayer->ShouldRunFuncs() )
-	{
-		m_flLastShotSpread = spread;	// a burst round counts as a shot for the crosshair (P10b)
-		m_uShotCounter++;
-		if( SpreadLogEnabled() )
-		{
-			char line[160];
-#ifdef CLIENT_DLL
-			sprintf_s( line, sizeof( line ), "TFSPREAD client p=0 w=%s burst-round spread=%.4f sust=%.2f\n", WeaponLogName(), spread, sustainedBefore );
-#else
-			sprintf_s( line, sizeof( line ), "TFSPREAD server p=%d w=%s burst-round spread=%.4f sust=%.2f\n", m_pLayer->GetWeaponEntity()->m_pPlayer->entindex(), WeaponLogName(), spread, sustainedBefore );
-#endif
-			SpreadLogPrint( line );
-		}
-	}
-#ifndef CLIENT_DLL
-	SendAccuracyMessage( m_pLayer->GetWeaponEntity()->m_pPlayer, m_iId, m_accuracy, spread );
-#endif
-	return spread;
-}
-
-void CBaseWeaponContext::NoteShotResult( const Vector &dir )
-{
-	if( !m_shotLog.pending )
-		return;
-	m_shotLog.pending = false;
-
-	const tf_accuracy::Profile *p = AccuracyProfile();
-	if( !p )
-		return;
-
-	char line[320];
-#ifdef CLIENT_DLL
-	const int player = 0;
-	const char *side = "client";
-#else
-	const int player = m_pLayer->GetWeaponEntity()->m_pPlayer->entindex();
-	const char *side = "server";
-#endif
-	if( p->kind == tf_accuracy::ProfileKind::Settle )
-	{
-		// P12g: A1 accuracy of the shot spread, the tier by the profile's own speed thresholds, and the settle before the shot
-		sprintf_s( line, sizeof( line ), "TFSPREAD %s p=%d w=%s mode=%s tier=%s acc=%.3f shots=%d age=%.3f spread=%.4f dx=%.5f dy=%.5f speed=%.1f settle=%.3f sust=%.2f\n",
-			side, player, p->csName, m_lastShotMode == tf_accuracy::FireMode::Secondary ? "sec" : "pri",
-			tf_accuracy::TierNameFor( *p, m_shotLog.mv ), tf_accuracy::AccuracyFromSpread( m_flLastShotSpread ), m_shotLog.before.shots, m_shotLog.before.age,
-			m_flLastShotSpread, dir.x, dir.y, m_shotLog.mv.speed2D, tf_accuracy::Settle( *p, m_shotLog.before ), m_shotLog.before.sustained );
-		SpreadLogPrint( line );
-		return;
-	}
-	sprintf_s( line, sizeof( line ), "TFSPREAD %s p=%d w=%s mode=%s tier=%s acc=%.3f shots=%d age=%.3f spread=%.4f dx=%.5f dy=%.5f speed=%.1f sust=%.2f\n",
-		side, player, p->csName, m_lastShotMode == tf_accuracy::FireMode::Secondary ? "sec" : "pri",
-		tf_accuracy::TierName( m_shotLog.mv ), m_shotLog.before.accuracy, m_shotLog.before.shots, m_shotLog.before.age,
-		m_flLastShotSpread, dir.x, dir.y, m_shotLog.mv.speed2D, m_shotLog.before.sustained );
-	SpreadLogPrint( line );
-}
-
-void CBaseWeaponContext::ResetAccuracy( const char *reason, bool notify )
-{
-	const tf_accuracy::Profile *p = AccuracyProfile();
-	if( !p )
-	{
-#ifndef CLIENT_DLL
-		// not a bullet weapon: still tell a non-predicting client which weapon is active
-		if( notify )
-		{
-			tf_accuracy::State none = { 0.0f, 0, 0.0f };
-			SendAccuracyMessage( m_pLayer->GetWeaponEntity()->m_pPlayer, m_iId, none, 0.0f );
-		}
-#endif
-		return;
-	}
-
-	tf_accuracy::ResetState( *p, m_accuracy );
-	m_flLastShotSpread = 0.0f;
-	if( m_pLayer->ShouldRunFuncs() && SpreadLogEnabled() )
-	{
-		char line[160];
-#ifdef CLIENT_DLL
-		sprintf_s( line, sizeof( line ), "TFSPREAD client p=0 w=%s reset=%s\n", p->csName, reason );
-#else
-		sprintf_s( line, sizeof( line ), "TFSPREAD server p=%d w=%s reset=%s\n", m_pLayer->GetWeaponEntity()->m_pPlayer->entindex(), p->csName, reason );
-#endif
-		SpreadLogPrint( line );
-	}
-#ifndef CLIENT_DLL
-	if( notify )
-		SendAccuracyMessage( m_pLayer->GetWeaponEntity()->m_pPlayer, m_iId, m_accuracy, 0.0f );
-#endif
 }
 
 //=========================================================
@@ -1174,42 +767,6 @@ float CBaseWeaponContext::NamedAnimLength( tf_weapon_anim::Role r, int *seqOut, 
 	if( fromModel )
 		*fromModel = len >= 0.0f;
 	return len >= 0.0f ? len : FallbackAnimLength( r );
-}
-
-int CBaseWeaponContext::SendNamedShootAnim( bool lastRound )
-{
-	const tf_weapon_anim::Role role = tf_weapon_anim::ShootRole( lastRound );
-	int seq = -1;
-	bool fromModel = false;
-	const float len = NamedAnimLength( role, &seq, &fromModel );
-	SendWeaponAnim( seq >= 0 ? seq : 0 );
-	FinishShootAnim( seq, len, fromModel );
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting() ) + len;	// the idle ( idle_empty after the last round ) follows the shot animation at once
-
-	char line[160];
-	sprintf_s( line, sizeof( line ), "TFWANIM shoot w=%s role=%s seq=%d len=%.4f src=%s", WeaponLogName(), tf_weapon_anim::RoleLabel( role ), seq, len, fromModel ? "model" : "fallback" );
-	NamedLog( line );
-	return seq;
-}
-
-void CBaseWeaponContext::NamedWeaponIdle()
-{
-	if( m_fInReload || m_flTimeWeaponIdle > m_pLayer->GetWeaponTimeBase( UsePredicting() ))
-		return;
-
-	const bool empty = IsAnimEmpty();
-	const tf_weapon_anim::IdleAction action = tf_weapon_anim::IdleFor( empty, NamedAnims() );
-	if( action.kind == tf_weapon_anim::IdleKind::Hold )
-		return;	// no idle_empty in the model: the last-shot frame stays (P14i)
-
-	const int seq = NamedAnim( action.role );
-	m_flTimeWeaponIdle = m_pLayer->GetWeaponTimeBase( UsePredicting() ) + 60.0f;
-	if( seq < 0 )
-		return;
-	SendWeaponAnim( seq );
-	char line[160];
-	sprintf_s( line, sizeof( line ), "TFWANIM idle w=%s role=%s seq=%d len=0.0000 src=model", WeaponLogName(), tf_weapon_anim::RoleLabel( action.role ), seq );
-	NamedLog( line );
 }
 
 bool CBaseWeaponContext::UsesGrenadeAnims() const
@@ -1355,9 +912,12 @@ bool CBaseWeaponContext::StartHolster()
 	bool fromModel = false;
 	NamedAnimLength( role, &seq, &fromModel );
 
-	EndBurst( "holster" );
-	CancelQueuedReload( "holster" );
-	m_flShootAnimEnd = -0.001f;
+	if( CBasePlayerGun *gun = AsGun() )
+	{
+		gun->EndBurst( "holster" );
+		gun->CancelQueuedReload( "holster" );
+		gun->m_flShootAnimEnd = -0.001f;
+	}
 	OnHolsterStart();				// P15ai: the weapon ends its own reload state (the shell-by-shell reload)
 	if( m_fInReload )
 	{

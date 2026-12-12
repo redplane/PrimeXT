@@ -93,7 +93,6 @@ public:
 	void WriteNetExtra( WeaponNetExtra &out ) const override { out.iuser3 = m_iKickDirection; }
 	void ReadNetExtra( const WeaponNetExtra &in ) override { m_iKickDirection = in.iuser3; }
 
-	int m_iKickDirection;		// CS m_iDirection (0/1), networked in weapon_data_t.iuser3
 	uint16_t m_usFireTMP;
 };
 

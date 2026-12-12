@@ -65,7 +65,7 @@ bool CGlock17WeaponContext::Deploy()
 
 void CGlock17WeaponContext::PrimaryAttack()
 {
-	if( m_iClip <= 0 )
+	if( Clip() <= 0 )
 	{
 		// one dry click per press, next attack +0.2 s ([RGD] wpn_glock18.cpp GlockFire: PlayEmptySound)
 		if( m_fFireOnEmpty )
@@ -81,14 +81,14 @@ void CGlock17WeaponContext::PrimaryAttack()
 	}
 
 	m_fTriggerLatched = tf_semiauto::NextTriggerLatch( m_fTriggerLatched, true, true );
-	m_iClip--;
+	SetClip( Clip() - 1 );
 #ifndef CLIENT_DLL
-	ALERT( at_aiconsole, "TFSHOT fire clip=%d\n", m_iClip );
+	ALERT( at_aiconsole, "TFSHOT fire clip=%d\n", Clip() );
 #endif
 
 	// P15q: one shoot animation; the round that empties the magazine plays shoot_empty (found by name)
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P12i: also starts the reload block for the length of this animation
+	const int anim = SendNamedShootAnim( Clip() == 0 );	// P12i: also starts the reload block for the length of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -119,7 +119,7 @@ void CGlock17WeaponContext::PrimaryAttack()
 	params.fparam2 = vecDir.y;
 	params.iparam1 = anim;
 	params.iparam2 = 0;
-	params.bparam1 = ( m_iClip == 0 ) ? 1 : 0;
+	params.bparam1 = ( Clip() == 0 ) ? 1 : 0;
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
 	// no view punch: [RGD] wpn_glock18.cpp only makes a dummy KickBack call (design D4)

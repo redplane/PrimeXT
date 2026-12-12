@@ -162,7 +162,7 @@ float CAWPWeaponContext::FallbackAnimLength( tf_weapon_anim::Role r ) const
 
 void CAWPWeaponContext::PrimaryAttack()
 {
-	if( m_iClip <= 0 )
+	if( Clip() <= 0 )
 	{
 		// one dry click per press, the zoom stays (OQ-W13). [RGD] wpn_awp.cpp: PlayEmptySound(), next attack +0.2 s
 		if( m_fFireOnEmpty )
@@ -186,14 +186,14 @@ void CAWPWeaponContext::PrimaryAttack()
 
 	ScopedShot();	// a scoped shot drops the zoom and arms the resume (row.resumeAfterShot)
 
-	m_iClip--;
+	SetClip( Clip() - 1 );
 #ifndef CLIENT_DLL
-	ALERT( at_aiconsole, "TFSHOT fire clip=%d zoomed=%d\n", m_iClip, zoomed ? 1 : 0 );
+	ALERT( at_aiconsole, "TFSHOT fire clip=%d zoomed=%d\n", Clip(), zoomed ? 1 : 0 );
 #endif
 
 	const uint32_t seed = m_pLayer->GetRandomSeed();
 	// P15aa: one shoot animation (the bolt cycle is in it); the round that empties the magazine plays shoot_empty (found by name)
-	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P12i: also starts the reload block for the length of this animation
+	const int anim = SendNamedShootAnim( Clip() == 0 );	// P12i: also starts the reload block for the length of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -223,7 +223,7 @@ void CAWPWeaponContext::PrimaryAttack()
 	params.fparam2 = vecDir.y;
 	params.iparam1 = anim;
 	params.iparam2 = 0;
-	params.bparam1 = ( m_iClip == 0 ) ? 1 : 0;
+	params.bparam1 = ( Clip() == 0 ) ? 1 : 0;
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
 	// P12g A7: the kick comes after the bullet, so it never moves the shot that caused it. The yaw is drawn from the shot's seed
@@ -246,7 +246,7 @@ void CAWPWeaponContext::PrimaryAttack()
 void CAWPWeaponContext::Reload()
 {
 	// a reload that would add nothing (11 loaded, or no reserve) does nothing, and the zoom stays
-	if( !tf_reload::CanReload( AWP_MAX_CLIP, AWP_CHAMBER, m_iClip, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType )))
+	if( !tf_reload::CanReload( AWP_MAX_CLIP, AWP_CHAMBER, Clip(), ReserveAmmo()))
 		return;
 
 	ScopedReload();

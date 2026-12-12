@@ -119,10 +119,10 @@ void CXM1014WeaponContext::ReloadLog( int from, int to, bool interrupted ) const
 #ifdef CLIENT_DLL
 	if( m_pLayer->ShouldRunFuncs())
 		gEngfuncs.Con_DPrintf( "TFRELOAD xm1014 %s->%s clip=%d reserve=%d interrupt=%d fromEmpty=%d side=client\n", tf_shotgun_reload::PhaseName( from ),
-			tf_shotgun_reload::PhaseName( to ), m_iClip, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType ), interrupted ? 1 : 0, m_fReloadFromEmpty );
+			tf_shotgun_reload::PhaseName( to ), Clip(), ReserveAmmo(), interrupted ? 1 : 0, m_fReloadFromEmpty );
 #else
 	ALERT( at_aiconsole, "TFRELOAD xm1014 %s->%s clip=%d reserve=%d interrupt=%d fromEmpty=%d side=server p=%d\n", tf_shotgun_reload::PhaseName( from ),
-		tf_shotgun_reload::PhaseName( to ), m_iClip, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType ), interrupted ? 1 : 0, m_fReloadFromEmpty,
+		tf_shotgun_reload::PhaseName( to ), Clip(), ReserveAmmo(), interrupted ? 1 : 0, m_fReloadFromEmpty,
 		m_pLayer->GetWeaponEntity()->m_pPlayer->entindex() );
 #endif
 }
@@ -134,8 +134,8 @@ void CXM1014WeaponContext::ApplyReload( const tf_shotgun_reload::Out &out, int f
 
 	if( out.addShell )
 	{
-		m_iClip++;
-		m_pLayer->SetPlayerAmmo( m_iPrimaryAmmoType, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType ) - 1 );
+		SetClip( Clip() + 1 );
+		SetReserveAmmo( ReserveAmmo() - 1 );
 	}
 
 	if( out.anim != Anim::None )
@@ -189,9 +189,9 @@ void CXM1014WeaponContext::ItemPostFrameBegin()
 	in.interrupt = m_fReloadInterrupt != 0;
 	in.fireHeld = m_pLayer->CheckPlayerButtonFlag( IN_ATTACK );
 	in.phaseDone = CanAttack( m_flTimeWeaponIdle );
-	in.clip = m_iClip;
+	in.clip = Clip();
 	in.maxClip = XM1014_MAX_CLIP;
-	in.reserve = m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType );
+	in.reserve = ReserveAmmo();
 	ApplyReload( Step( in, ReloadTiming(), xm1014::kReloadRules ), in.phase, in.interrupt || in.fireHeld );
 }
 
@@ -201,7 +201,7 @@ void CXM1014WeaponContext::Reload()
 	// (P13g: the third-person reload pose, ref_/crouch_reload_shotgun, is started below and timed to the whole reload) a reload starts only from Idle, with room in the magazine, a reserve, and not during the pump cycle ([RGD] weapons.cpp:1582)
 	if( m_fInSpecialReload != kIdle )
 		return;
-	if( !CanStart( m_iClip, XM1014_MAX_CLIP, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType )))
+	if( !CanStart( Clip(), XM1014_MAX_CLIP, ReserveAmmo()))
 		return;
 	// the deploy delay and the pump: the secondary timer. A dry click sets only the primary one, so R right after a dry click reloads at once (P12i A9);
 	// the shot's pump is inside the shoot animation that the base class gate already waits for (P12i)
@@ -210,9 +210,9 @@ void CXM1014WeaponContext::Reload()
 
 	ResetAccuracy( "reload" );
 	m_fReloadInterrupt = 0;
-	m_fReloadFromEmpty = m_iClip == 0 ? 1 : 0;	// P15ak: latched before the start animation
+	m_fReloadFromEmpty = Clip() == 0 ? 1 : 0;	// P15ak: latched before the start animation
 	const Timing t = ReloadTiming();
-	StartReloadPose( PlannedDuration( m_iClip, XM1014_MAX_CLIP, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType ), t ));	// P13g
+	StartReloadPose( PlannedDuration( Clip(), XM1014_MAX_CLIP, ReserveAmmo(), t ));	// P13g
 	ApplyReload( Begin( t ), kIdle, false );
 }
 
@@ -257,7 +257,7 @@ void CXM1014WeaponContext::PrimaryAttack()
 	if( m_fInSpecialReload != tf_shotgun_reload::kIdle )
 		return;	// defensive: a phase holds m_flNextPrimaryAttack, so this is not reached
 
-	if( m_iClip <= 0 )
+	if( Clip() <= 0 )
 	{
 		// one dry click per press. [RGD] wpn_xm1014.cpp: PlayEmptySound(), next attack +0.2 s
 		if( m_fFireOnEmpty )
@@ -274,13 +274,13 @@ void CXM1014WeaponContext::PrimaryAttack()
 
 	// P12i: Semi, one shot per click: the base class latches the trigger after every attack, so a held Fire does not repeat (CS repeats it)
 	const float flSpread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );
-	m_iClip--;
+	SetClip( Clip() - 1 );
 #ifndef CLIENT_DLL
-	ALERT( at_aiconsole, "TFSHOT fire xm1014 clip=%d p=%d\n", m_iClip, m_pLayer->GetWeaponEntity()->m_pPlayer->entindex() );
+	ALERT( at_aiconsole, "TFSHOT fire xm1014 clip=%d p=%d\n", Clip(), m_pLayer->GetWeaponEntity()->m_pPlayer->entindex() );
 #endif
 
 	const uint32_t seed = m_pLayer->GetRandomSeed() & 0x7FFF;
-	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P15ak: shoot, or shoot_empty on the last shell; also moves the reload block to its end
+	const int anim = SendNamedShootAnim( Clip() == 0 );	// P15ak: shoot, or shoot_empty on the last shell; also moves the reload block to its end
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;

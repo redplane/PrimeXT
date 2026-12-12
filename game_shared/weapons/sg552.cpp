@@ -41,8 +41,7 @@ const tf_recoil::CsKickParams &KickFor( bool onGround, bool ducking, float speed
 }
 
 CSG552WeaponContext::CSG552WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBasePlayerGun( std::move( layer ), SG552_CHAMBER, SG552_EJECTS_SHELLS, SG552_TRIGGER_MODES ),
-	m_iKickDirection( 0 )
+	CBasePlayerGun( std::move( layer ), SG552_CHAMBER, SG552_EJECTS_SHELLS, SG552_TRIGGER_MODES )
 {
 	m_iDefaultAmmo = SG552_DEFAULT_GIVE;
 	m_iId = WEAPON_SG552;
@@ -81,7 +80,7 @@ bool CSG552WeaponContext::Deploy()
 
 void CSG552WeaponContext::PrimaryAttack()
 {
-	if( m_iClip <= 0 )
+	if( Clip() <= 0 )
 	{
 		// one dry click per press
 		if( m_fFireOnEmpty )
@@ -101,7 +100,7 @@ void CSG552WeaponContext::PrimaryAttack()
 
 void CSG552WeaponContext::FireBurstRound()
 {
-	if( m_iClip <= 0 )	// the base ends the burst on an empty clip before calling; defensive
+	if( Clip() <= 0 )	// the base ends the burst on an empty clip before calling; defensive
 		return;
 	FireRound( false );
 }
@@ -110,14 +109,14 @@ void CSG552WeaponContext::FireBurstRound()
 void CSG552WeaponContext::FireRound( bool first )
 {
 	const bool burst = GetTriggerMode() == tf_trigger::kBurst;
-	m_iClip--;
+	SetClip( Clip() - 1 );
 #ifndef CLIENT_DLL
-	ALERT( at_aiconsole, "TFSHOT fire clip=%d mode=%s\n", m_iClip, tf_trigger::ModeName( GetTriggerMode()));
+	ALERT( at_aiconsole, "TFSHOT fire clip=%d mode=%s\n", Clip(), tf_trigger::ModeName( GetTriggerMode()));
 #endif
 
 	// P15p: one shoot animation; the round that empties the magazine plays shoot_empty (found by name)
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P12i: also moves the reload block to the end of this animation
+	const int anim = SendNamedShootAnim( Clip() == 0 );	// P12i: also moves the reload block to the end of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -146,7 +145,7 @@ void CSG552WeaponContext::FireRound( bool first )
 	params.fparam2 = vecDir.y;
 	params.iparam1 = anim;
 	params.iparam2 = 0;
-	params.bparam1 = ( m_iClip == 0 ) ? 1 : 0;
+	params.bparam1 = ( Clip() == 0 ) ? 1 : 0;
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
 	// P15p: the idle ( idle / idle_empty ) is due when the shot animation ends (SendNamedShootAnim)

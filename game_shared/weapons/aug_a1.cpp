@@ -42,8 +42,7 @@ const tf_recoil::CsKickParams &KickFor( bool onGround, bool ducking, float speed
 }
 
 CAugA1WeaponContext::CAugA1WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CScopedWeaponContext( std::move( layer ), AUGA1_CHAMBER, AUGA1_EJECTS_SHELLS, AUGA1_TRIGGER_MODES ),
-	m_iKickDirection( 0 )
+	CScopedWeaponContext( std::move( layer ), AUGA1_CHAMBER, AUGA1_EJECTS_SHELLS, AUGA1_TRIGGER_MODES )
 {
 	m_iDefaultAmmo = AUGA1_DEFAULT_GIVE;
 	SetRateOfFireRange( AUGA1_MIN_RPM, AUGA1_MAX_RPM );	// P15x
@@ -100,7 +99,7 @@ bool CAugA1WeaponContext::Deploy()
 
 void CAugA1WeaponContext::PrimaryAttack()
 {
-	if( m_iClip <= 0 )
+	if( Clip() <= 0 )
 	{
 		// one dry click per press, the zoom stays. [RGD] wpn_aug.cpp:124 next attack +0.2 s
 		if( m_fFireOnEmpty )
@@ -120,15 +119,15 @@ void CAugA1WeaponContext::PrimaryAttack()
 	const float flSpread = ConsumeShotSpread( tf_accuracy::ModeForTrigger( *AccuracyProfile(), GetTriggerMode()));
 	ScopedShot();	// no-op for this row (resumeAfterShot false): a shot keeps the zoom, OQ-R4
 
-	m_iClip--;
+	SetClip( Clip() - 1 );
 	const float shotGap = auga1::ShotCycle( zoomed, RateOfFire());	// P15x: 60 / RPM once picked (zoom does not matter), else the CS cycle
 #ifndef CLIENT_DLL
-	ALERT( at_aiconsole, "TFSHOT fire clip=%d mode=%s zoomed=%d rpm=%d next=%.4f t=%.3f\n", m_iClip, tf_trigger::ModeName( GetTriggerMode()), zoomed ? 1 : 0, RateOfFire(), shotGap, m_pLayer->GetTime());
+	ALERT( at_aiconsole, "TFSHOT fire clip=%d mode=%s zoomed=%d rpm=%d next=%.4f t=%.3f\n", Clip(), tf_trigger::ModeName( GetTriggerMode()), zoomed ? 1 : 0, RateOfFire(), shotGap, m_pLayer->GetTime());
 #endif
 
 	// P15w: one shoot animation; the round that empties the magazine plays shoot_empty (found by name)
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P12i: also moves the reload block to the end of this animation
+	const int anim = SendNamedShootAnim( Clip() == 0 );	// P12i: also moves the reload block to the end of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -155,7 +154,7 @@ void CAugA1WeaponContext::PrimaryAttack()
 	params.fparam2 = vecDir.y;
 	params.iparam1 = anim;
 	params.iparam2 = 0;
-	params.bparam1 = ( m_iClip == 0 ) ? 1 : 0;
+	params.bparam1 = ( Clip() == 0 ) ? 1 : 0;
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
 	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( shotGap );	// [RGD] wpn_aug.cpp:90: 0.0825 s, 0.135 s zoomed
@@ -191,7 +190,7 @@ float CAugA1WeaponContext::FallbackAnimLength( tf_weapon_anim::Role r ) const
 void CAugA1WeaponContext::Reload()
 {
 	// a reload with a full magazine or no reserve does nothing, and the zoom stays
-	if( !tf_reload::CanReload( AUGA1_MAX_CLIP, AUGA1_CHAMBER, m_iClip, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType )))
+	if( !tf_reload::CanReload( AUGA1_MAX_CLIP, AUGA1_CHAMBER, Clip(), ReserveAmmo()))
 		return;
 
 	ScopedReload();	// the reload drops the zoom, [RGD] wpn_aug.cpp:198-205

@@ -23,7 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #endif
 
 CC4WeaponContext::CC4WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBaseWeaponContext( std::move( layer ), false, false, C4_TRIGGER_MODES )
+	CBaseWeaponContext( std::move( layer ), C4_TRIGGER_MODES )
 {
 	m_iId = WEAPON_C4;
 	m_iClip = WEAPON_NOCLIP;	// no magazine: the base class would auto-reload a clip of 0

@@ -39,7 +39,7 @@ constexpr int kDeferredBit = 16;	// iuser3 bit 4: the player's switch is queued 
 }
 
 CGrenadeWeaponContext::CGrenadeWeaponContext( std::unique_ptr<IWeaponLayer> &&layer, int weaponId, int defaultAmmo ) :
-	CBaseWeaponContext( std::move( layer ), false, false, tf_trigger::kSemiOnly )
+	CBaseWeaponContext( std::move( layer ), tf_trigger::kSemiOnly )
 {
 	m_iId = weaponId;
 	m_iClip = WEAPON_NOCLIP;	// no magazine

@@ -100,7 +100,6 @@ public:
 private:
 	void FireRound( bool first );	// first = the round of the pull (Full-Auto, round 1 of a burst); !first = a later burst round
 public:
-	int m_iKickDirection;		// CS m_iDirection (0/1), networked in weapon_data_t.iuser3
 	uint16_t m_usFireMP5;
 };
 

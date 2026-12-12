@@ -97,7 +97,6 @@ public:
 	void WriteNetExtra( WeaponNetExtra &out ) const override;	// the scope resume (iuser3) + the kick direction (fuser2)
 	void ReadNetExtra( const WeaponNetExtra &in ) override;
 
-	int m_iKickDirection;		// CS m_iDirection (0/1), networked in weapon_data_t.fuser2
 	uint16_t m_usFireAugA1;
 };
 

@@ -73,7 +73,7 @@ bool CAR10WeaponContext::Deploy()
 
 void CAR10WeaponContext::PrimaryAttack()
 {
-	if( m_iClip <= 0 )
+	if( Clip() <= 0 )
 	{
 		// one dry click per press, the zoom stays. [RGD] wpn_sg550.cpp:202-218 next attack +0.2 s
 		if( m_fFireOnEmpty )
@@ -95,14 +95,14 @@ void CAR10WeaponContext::PrimaryAttack()
 	const float flSpread = ConsumeShotSpread( tf_scope::AccuracyMode( WEAPON_AR10, false, zoomed ));
 	ScopedShot();	// no-op for this row (resumeAfterShot false): a shot keeps the zoom, OQ-S6
 
-	m_iClip--;
+	SetClip( Clip() - 1 );
 #ifndef CLIENT_DLL
-	ALERT( at_aiconsole, "TFSHOT fire clip=%d zoomed=%d\n", m_iClip, zoomed ? 1 : 0 );
+	ALERT( at_aiconsole, "TFSHOT fire clip=%d zoomed=%d\n", Clip(), zoomed ? 1 : 0 );
 #endif
 
 	const uint32_t seed = m_pLayer->GetRandomSeed();
 	// P15ab: one shoot animation; the round that empties the magazine plays shoot_empty (found by name)
-	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P12i: also moves the reload block to the end of this animation
+	const int anim = SendNamedShootAnim( Clip() == 0 );	// P12i: also moves the reload block to the end of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -129,7 +129,7 @@ void CAR10WeaponContext::PrimaryAttack()
 	params.fparam2 = vecDir.y;
 	params.iparam1 = anim;
 	params.iparam2 = 0;
-	params.bparam1 = ( m_iClip == 0 ) ? 1 : 0;
+	params.bparam1 = ( Clip() == 0 ) ? 1 : 0;
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
 	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( AR10_CYCLE_TIME );	// [RGD] wpn_sg550.cpp:100-112
@@ -170,7 +170,7 @@ float CAR10WeaponContext::FallbackAnimLength( tf_weapon_anim::Role r ) const
 void CAR10WeaponContext::Reload()
 {
 	// a reload with a full magazine or no reserve does nothing, and the zoom stays
-	if( !tf_reload::CanReload( AR10_MAX_CLIP, AR10_CHAMBER, m_iClip, m_pLayer->GetPlayerAmmo( m_iPrimaryAmmoType )))
+	if( !tf_reload::CanReload( AR10_MAX_CLIP, AR10_CHAMBER, Clip(), ReserveAmmo()))
 		return;
 
 	ScopedReload();	// the reload drops the zoom, [RGD] wpn_sg550.cpp:202-218

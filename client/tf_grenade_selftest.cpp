@@ -450,9 +450,9 @@ void TestM61Context( void )
 	s.w->GetItemInfo( &ii );
 	Check( ii.iSlot == 3 && ii.iPosition == 0 && ii.iMaxClip == WEAPON_NOCLIP && !strcmp( ii.pszAmmo1, "m61" ) && ii.iMaxAmmo1 == 2 && ii.iId == WEAPON_M61 && Near( s.w->WeightKg(), 0.45 )
 		&& ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) && ( ii.iFlags & ITEM_FLAG_EXHAUSTIBLE ), "P15ac M61: HUD slot 3 (key 4), position 0, no clip, ammo m61 max 2, select-on-empty and exhaustible, 0.45 kg" );
-	Check( !s.w->CanChamberRound() && !s.w->EjectsShells() && !s.w->AccuracyProfile() && s.w->m_iMinRateOfFire == 0 && s.w->m_iMaxRateOfFire == 0 && s.w->UsesGrenadeAnims() && !s.w->UsesNamedAnims() && s.w->m_iDefaultAmmo == 1,
+	Check( !s.w->CanChamberRound() && !s.w->EjectsShells() && s.w->AsGun() == nullptr /* P15az.4: no gun state at all: no accuracy profile, no rate of fire range */ && s.w->UsesGrenadeAnims() && !s.w->UsesNamedAnims() && s.w->m_iDefaultAmmo == 1,
 		"P15ac M61: no chamber, no shells, no accuracy profile, no rate of fire range, the grenade anim set and not the gun set, one grenade when new" );
-	Check( Near( s.w->m_flMinAccuracy, tf_accuracy::kDefaultMinAccuracy ) && Near( s.w->m_flAccuracyDrop, tf_accuracy::kDefaultAccuracyDrop ), "P15ac M61: the sustained-fire values are the defaults (exempt: it fires no shot)" );
+	Check( s.w->AsGun() == nullptr && !s.w->IsGun(), "P15ac M61: P15az.4: it carries no sustained-fire accuracy properties (exempt: it fires no shot; the gun base owns them)" );
 
 	s.w->Deploy();
 	Check( s.St() == tf_grenade::State::Drawing && s.state.nextAttack > 0.9f && s.w->BusyAnimLeft() > 0.9f, "P15ac M61: deploy plays draw (1.0 s) and the weapon is busy" );

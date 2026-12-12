@@ -63,7 +63,7 @@ bool CColtPythonWeaponContext::Deploy()
 
 void CColtPythonWeaponContext::PrimaryAttack()
 {
-	if( m_iClip <= 0 )
+	if( Clip() <= 0 )
 	{
 		// one dry click per press. [RGD] wpn_deagle.cpp DeagleFire: PlayEmptySound(), next attack +0.2 s
 		if( m_fFireOnEmpty )
@@ -79,14 +79,14 @@ void CColtPythonWeaponContext::PrimaryAttack()
 	}
 
 	m_fTriggerLatched = tf_semiauto::NextTriggerLatch( m_fTriggerLatched, true, true );
-	m_iClip--;
+	SetClip( Clip() - 1 );
 #ifndef CLIENT_DLL
-	ALERT( at_aiconsole, "TFSHOT fire clip=%d\n", m_iClip );
+	ALERT( at_aiconsole, "TFSHOT fire clip=%d\n", Clip() );
 #endif
 
 	// P15av: one shoot animation; the round that empties the cylinder plays shoot_empty (found by name)
 	const uint32_t seed = m_pLayer->GetRandomSeed();
-	const int anim = SendNamedShootAnim( m_iClip == 0 );	// P12i: also starts the reload block for the length of this animation
+	const int anim = SendNamedShootAnim( Clip() == 0 );	// P12i: also starts the reload block for the length of this animation
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
@@ -117,7 +117,7 @@ void CColtPythonWeaponContext::PrimaryAttack()
 	params.fparam2 = vecDir.y;
 	params.iparam1 = anim;
 	params.iparam2 = 0;
-	params.bparam1 = ( m_iClip == 0 ) ? 1 : 0;
+	params.bparam1 = ( Clip() == 0 ) ? 1 : 0;
 	PlaybackFireEvent( params );	// P11h: also writes the shell flag into bparam2
 
 	m_pLayer->AddPlayerPunchangle( COLTPYTHON_PUNCH_X, 0.0f, 0.0f );	// HL weapon_357: punchangle.x -= 10 (shared by the server and the client prediction)
