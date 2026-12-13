@@ -225,7 +225,7 @@ void CTeamRoundModeBase::EndRound( const tf_round_rules::Decision &d, const char
 // P15aq.1 (NQ-5): a human survivor is the plain respawn: tf_loadout_server::PlayerSpawn strips him and gives his loadout
 void CTeamRoundModeBase::RespawnSurvivor( CBasePlayer *p )
 {
-	if( !FBitSet( p->pev->flags, FL_FAKECLIENT ))
+	if( !FBitSet( p->pev->flags, FL_FAKECLIENT ) || !KeepsCarried( p ))
 	{
 		respawn( p, FALSE );
 		return;
@@ -279,6 +279,8 @@ void CTeamRoundModeBase::StartRound( void )
 	const int bombs = OnRoundCleanup();
 	CleanUpMapCommon( boxes, armouries, bodies );
 	ALERT( at_console, "TFROUND restart removed bombs=%d boxes=%d armouries=%d bodies=%d\n", bombs, boxes, armouries, bodies );
+
+	OnRoundPrepare();	// P15ba.2: the VIP is picked before any respawn, so the ordinary spawn gives him the model and the start
 
 	tf_bot_manager::RoundStartBegin();		// P15o-D: the respawns below leave the bots' primary to OnRoundStart
 	tf_loadout_server::SetSpawnReason( "round", m_round );	// P15aq.1: every human is re-equipped (strip, then his loadout) before the C4 is handed out

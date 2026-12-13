@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "studio.h"
 #include "filesystem_utils.h"
 #include "tf_vip_rules.h"
+#include "tf_round_rules.h"
 #include "tf_game_mode.h"
 #include "tf_create_server.h"
 #include "nav/tf_nav_pwf.h"
@@ -130,9 +131,92 @@ void TestVipAssetsInstalled( void )
 	}
 }
 
+// P15ba.2: the round decision of a VIP round (D5)
+void TestDecideVip( void )
+{
+	using namespace tf_round_rules;
+	auto is = []( const Decision &d, Winner w, Why y ) { return d.winner == w && d.why == y; };
+	const Counts alive = { 3, 3, 0, 3, 3, 0 };	// rebels, rebelsAlive, rebelsDead, sf, sfAlive, sfDead
+	const Counts none = {};
+	Check( is( DecideVip( none, VipState::Alive, true ), Winner::None, Why::None ) && is( DecideVip( none, VipState::Escaped, false ), Winner::None, Why::None )
+		&& is( DecideVip( none, VipState::Dead, false ), Winner::None, Why::None ), "P15ba.2 DecideVip: nobody on a team -> no decision (also with Escaped / Dead / the clock)" );
+	Check( is( DecideVip( alive, VipState::Escaped, false ), Winner::SpecialForce, Why::VipEscaped ) && is( DecideVip( alive, VipState::Escaped, true ), Winner::SpecialForce, Why::VipEscaped ),
+		"P15ba.2 DecideVip: Escaped -> Special Force / vip-escaped (every Rebel alive, and the clock out in the same frame)" );
+	const Counts rebelsDead = { 3, 0, 3, 3, 3, 0 };
+	Check( is( DecideVip( alive, VipState::Dead, false ), Winner::Rebel, Why::VipAssassinated ) && is( DecideVip( rebelsDead, VipState::Dead, false ), Winner::Rebel, Why::VipAssassinated ),
+		"P15ba.2 DecideVip: Dead -> Rebel / vip-assassinated (also when every Rebel is dead in the same frame)" );
+	Check( is( DecideVip( rebelsDead, VipState::Alive, false ), Winner::SpecialForce, Why::RebelsEliminated ) && is( DecideVip( rebelsDead, VipState::None, false ), Winner::SpecialForce, Why::RebelsEliminated ),
+		"P15ba.2 DecideVip: every Rebel dead -> Special Force / rebels-eliminated, the VIP not escaped" );
+	const Counts lastSf = { 3, 3, 0, 3, 1, 2 };
+	Check( is( DecideVip( lastSf, VipState::Alive, false ), Winner::None, Why::None ), "P15ba.2 DecideVip: the VIP the last Special Force alive and the Rebels alive -> the round goes on" );
+	Check( is( DecideVip( alive, VipState::Alive, true ), Winner::Rebel, Why::VipNotEscaped ), "P15ba.2 DecideVip: the clock out with the VIP alive -> Rebel / vip-not-escaped" );
+	Check( is( DecideVip( alive, VipState::None, true ), Winner::Draw, Why::TimeUp ) && is( DecideVip( alive, VipState::None, false ), Winner::None, Why::None ),
+		"P15ba.2 DecideVip: no VIP and the clock out -> draw / time-up; before the clock nothing" );
+	const Counts sfDead = { 3, 3, 0, 3, 0, 3 };
+	const Counts allDead = { 3, 0, 3, 3, 0, 3 };
+	Check( is( DecideVip( sfDead, VipState::None, false ), Winner::Rebel, Why::SfEliminated ) && is( DecideVip( allDead, VipState::None, false ), Winner::Draw, Why::AllDead ),
+		"P15ba.2 DecideVip: no VIP -> the elimination rows (Special Force wiped -> Rebel, everybody dead -> draw)" );
+	const Counts onlySf = { 0, 0, 0, 2, 2, 0 };
+	Check( is( DecideVip( onlySf, VipState::Alive, true ), Winner::Rebel, Why::VipNotEscaped ) && is( DecideVip( onlySf, VipState::Alive, false ), Winner::None, Why::None )
+		&& is( DecideVip( onlySf, VipState::Escaped, false ), Winner::SpecialForce, Why::VipEscaped ), "P15ba.2 DecideVip: no Rebel on the server: the clock gives the Rebels the round, the escape still wins" );
+	Check( !strcmp( WhyName( Why::VipEscaped ), "vip-escaped" ) && !strcmp( WhyName( Why::VipAssassinated ), "vip-assassinated" ) && !strcmp( WhyName( Why::VipNotEscaped ), "vip-not-escaped" ),
+		"P15ba.2 WhyName: the three VIP reasons" );
+	Check( !strcmp( VipStateName( VipState::None ), "none" ) && !strcmp( VipStateName( VipState::Alive ), "alive" ) && !strcmp( VipStateName( VipState::Escaped ), "escaped" )
+		&& !strcmp( VipStateName( VipState::Dead ), "dead" ) && VipStateName( (VipState)9 )[0] == 0, "P15ba.2 VipStateName: the four states, out of range is empty" );
+	// the older deciders never return a VIP reason
+	bool never = true;
+	for( int a = 0; a < 4; a++ )
+		for( int b = 0; b < 4; b++ )
+			for( int k = 0; k < 2; k++ )
+			{
+				const Counts c = { 2, a % 3, 2 - a % 3, 2, b % 3, 2 - b % 3 };
+				const BombState bs = { false, false, false };
+				const Decision d[2] = { DecideElimination( c, k != 0, true ), Decide( c, bs, k != 0, true ) };
+				for( const Decision &x : d )
+					if( x.why == Why::VipEscaped || x.why == Why::VipAssassinated || x.why == Why::VipNotEscaped )
+						never = false;
+			}
+	Check( never, "P15ba.2 Decide / DecideElimination never return a VIP reason" );
+}
+
+void TestPickVip( void )
+{
+	using tf_vip_rules::PickVip;
+	Check( PickVip( 0, 5 ) == -1 && PickVip( -3, 5 ) == -1, "P15ba.2 PickVip: no candidate -> -1" );
+	Check( PickVip( 1, 0 ) == 0 && PickVip( 1, 12345 ) == 0 && PickVip( 1, 0xffffffffu ) == 0, "P15ba.2 PickVip: one candidate -> 0 for any seed" );
+	bool seen[5] = {}, inRange = true;
+	for( unsigned s = 0; s < 5; s++ )
+		seen[PickVip( 5, s )] = true;
+	const unsigned big[3] = { 0x7fffffffu, 0xffffffffu, 1234567u };
+	for( unsigned s : big )
+		inRange = inRange && PickVip( 5, s ) >= 0 && PickVip( 5, s ) < 5;
+	Check( seen[0] && seen[1] && seen[2] && seen[3] && seen[4] && inRange, "P15ba.2 PickVip: five candidates cover 0..4 over seeds 0..4 and stay in range for a large seed" );
+}
+
+void TestVipStateOf( void )
+{
+	using namespace tf_vip_rules;
+	using tf_round_rules::VipState;
+	GoneWhy w = GoneWhy::Killed;
+	// hasVip, escaped, connected, sameUser, onSf, alive
+	Check( StateOf( false, false, false, false, false, false, w ) == VipState::None && w == GoneWhy::None, "P15ba.2 StateOf: no VIP -> None" );
+	Check( StateOf( true, true, false, false, false, false, w ) == VipState::Escaped && w == GoneWhy::None, "P15ba.2 StateOf: escaped (latched) -> Escaped, whatever else" );
+	Check( StateOf( true, false, true, true, true, true, w ) == VipState::Alive && w == GoneWhy::None, "P15ba.2 StateOf: connected, same user, Special Force, alive -> Alive" );
+	Check( StateOf( true, false, true, true, true, false, w ) == VipState::Dead && w == GoneWhy::Killed, "P15ba.2 StateOf: not alive -> Dead / killed" );
+	Check( StateOf( true, false, false, false, false, false, w ) == VipState::Dead && w == GoneWhy::Disconnected, "P15ba.2 StateOf: not connected -> Dead / disconnected" );
+	Check( StateOf( true, false, true, false, true, true, w ) == VipState::Dead && w == GoneWhy::Disconnected, "P15ba.2 StateOf: another user in the slot -> Dead / disconnected" );
+	Check( StateOf( true, false, true, true, false, true, w ) == VipState::Dead && w == GoneWhy::TeamChange, "P15ba.2 StateOf: off Special Force -> Dead / team-change" );
+	Check( StateOf( true, false, true, true, false, false, w ) == VipState::Dead && w == GoneWhy::TeamChange, "P15ba.2 StateOf: off Special Force and dead -> team-change (the change comes first)" );
+	Check( !strcmp( GoneWhyName( GoneWhy::Killed ), "killed" ) && !strcmp( GoneWhyName( GoneWhy::Disconnected ), "disconnected" ) && !strcmp( GoneWhyName( GoneWhy::TeamChange ), "team-change" )
+		&& GoneWhyName( GoneWhy::None )[0] == 0, "P15ba.2 GoneWhyName: the three causes, None is empty" );
+}
+
 void VipSelfTest_f( void )
 {
 	g_passed = g_failed = g_skipped = 0;
+	TestDecideVip();
+	TestPickVip();
+	TestVipStateOf();
 	TestVipMapName();
 	TestVipModeResolve();
 	TestVipCreateServer();
