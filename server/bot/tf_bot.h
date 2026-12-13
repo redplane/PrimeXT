@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_loadout.h"
 #include "bot/tf_bot_combat.h"
 #include "bot/tf_bot_vip.h"
+#include "bot/tf_bot_blind.h"
 #include "nav/tf_nav_blockers.h"
 
 class CBasePlayer;
@@ -68,6 +69,19 @@ public:
 	int AmmoActionNow( void ) const { return (int)m_ammoAction; }
 	bool IsVipBot( void ) const { return m_isVip; }		// P15ba.6: this bot is the VIP of the round (no pickups, never selects the shield)
 	const char *RoleLogName( void ) const { return tf_bot::RoleName( m_role ); }
+	// P15ba.9: flashbang blindness and the retreat (tf_bot_blind.cpp)
+	void OnFlashed( float img, float tin, float effectTime, const Vector &blast );	// the server's strength for this bot (the human rule); a longer flash replaces a running one
+	tf_bot::Sight SightNow( float now ) const;	// Blind: no new sightings; Dazzled: reaction x 2; Clear
+	bool DeafNow( float now ) const { return tf_bot::DeafAt( now, m_muffleEnd ); }
+	float ReactionNow( float now ) const;		// the difficulty's reaction time, x kDazzleReactionScale while Dazzled
+	void BeginRetreat( CBasePlayer *pl, const Vector &threat, int threatEnt, const char *why );	// the Retreat task's goal: public for the other brain parts (P15ba.8 calls it with why=shield)
+	void EndRetreat( const char *why );
+	bool Retreating( void ) const { return m_retreat.active; }
+	bool BlindFireOn( void ) const { return m_blindFire; }
+	int BurstCount( void ) const { return m_bursts; }
+	float FlashImg( void ) const { return m_flashImg; }
+	const char *LastRetreatEnd( void ) const { return m_retreatEnd; }
+	float FlashAt( void ) const { return m_flashAt; }
 	void SetStand( bool s ) { m_stand = s; }	// test build: it sees, aims and fires but never walks	// test build: stand or crouch while paused
 
 private:
@@ -89,6 +103,11 @@ private:
 	void MeleeFightStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt );		// P15as.4: the knife in hand: approach into reach, then slash (never stab)
 	void HuntStep( CBasePlayer *pl, float dt );
 	void CoverStep( CBasePlayer *pl, float dt );
+	void RetreatStep( CBasePlayer *pl, float dt );		// P15ba.9 (tf_bot_retreat.cpp)
+	int PickRetreat( CBasePlayer *pl );		// 1 chosen, 0 none, -1 ask again next frame
+	void BackAway( CBasePlayer *pl, float dt );
+	void BlindFireStep( CBasePlayer *pl, float now, const Vector &threat, bool &attack );
+	void BlindCheck( CBasePlayer *pl, float now );		// the 10 Hz sight edge (called by BrainDecide)
 	void PickupStep( CBasePlayer *pl, float dt );
 	// phase D (tf_bot_ammo.cpp)
 	void AmmoStep( CBasePlayer *pl, float now, bool haveSeen, float nearest );
@@ -213,4 +232,32 @@ private:
 	int m_ammoLoggedN = 0;
 	unsigned long long m_reserveInit = 0;	// P15t: the ammo types whose spawn reserve was set this life (bit per ammo index); reset in ResetLife
 	float m_coverHold = 0.0f;
+	// P15ba.9: the flash a bot is under, the retreat and the blind fire
+	float m_flashAt = -100.0f, m_flashImg = 0.0f, m_flashT = 0.0f, m_muffleEnd = 0.0f;
+	Vector m_flashFrom = Vector( 0, 0, 0 );
+	Vector m_lastSeenPos = Vector( 0, 0, 0 );		// the nearest enemy in view at the last brain tick that saw one (the Server notes overwrite a stale sighting in the memory)
+	int m_lastSeenEnt = 0;
+	float m_lastSeenAt = -100.0f;
+	int m_sightLogged = -1;
+	bool m_blindFire = false;
+	int m_burstRounds = 0, m_burstSize = 0, m_bursts = 0, m_burstClipPrev = -1;
+	float m_burstPhaseAt = 0.0f, m_burstPause = 0.0f;
+	unsigned short m_extraButtons = 0;
+	char m_retreatEnd[8] = "";
+public:
+	struct Face { bool on = false; int ent = 0; Vector pos = Vector( 0, 0, 0 ); };	// the view stays on this point while the path drives the walk (D4)
+	struct RetreatState
+	{
+		bool active = false, planned = false, arrived = false, cover = false, backing = false;
+		Vector threat = Vector( 0, 0, 0 );
+		int threatEnt = 0, node = -1, planFails = 0, nRejected = 0, rejected[16] = {};
+		float sampleAt = 0.0f, startAt = 0.0f, until = 0.0f, maxBack = 0.0f, awayAt = 0.0f, awayYaw = 0.0f;
+		char why[16] = "";
+	};
+	const Face &FaceNow( void ) const { return m_face; }
+	void SetFace( bool on, int ent, const Vector &pos ) { m_face.on = on; m_face.ent = ent; m_face.pos = pos; }
+	const RetreatState &RetreatNow( void ) const { return m_retreat; }
+private:
+	Face m_face;
+	RetreatState m_retreat;
 };

@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/flashbang.h"
 #include "weapons/tf_flashbang.h"
 #include "tf_flash_trace.h"
+#include "bot/tf_bot_manager.h"
 #include "weapons/tf_speed.h"
 #include "server_weapon_layer_impl.h"
 
@@ -259,7 +260,7 @@ void TF_ClearFlashLog( void )
 
 // Flash (the flashbang): a white light and a few sparks, up to maxDamage to every player and NPC in range (the wall curve of the path to the body), and for every
 // live player in range the white flash / afterimage / tinnitus by the strength rules (tf_flashbang), decided here by the server. Single-player and multiplayer alike:
-// nothing in the game rules classes is involved. NPCs and bots take the damage only.
+// nothing in the game rules classes is involved. NPCs take the damage only; a bot (P15ba.9) gets the same strength a human in its place gets, handed to its controller.
 static void TF_FlashBlast( CPlayerGrenade &g, const tf_grenade::Def &def, const Vector &center, entvars_t *owner, TraceResult *, int bitsDamageType )
 {
 	MESSAGE_BEGIN( MSG_PVS, SVC_TEMPENTITY, center );
@@ -301,12 +302,16 @@ static void TF_FlashBlast( CPlayerGrenade &g, const tf_grenade::Def &def, const 
 			e->TakeDamage( g.pev, attacker, dmg, bitsDamageType | DMG_NEVERGIB );	// friendly fire through the game rules, as the M61
 	}
 
-	// the eyes: every live player in range (a spectator and a dead player get nothing; a bot takes the damage only)
+	// the eyes: every live player in range (a spectator and a dead player get nothing; a bot has no client: its controller is told instead of a message)
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )
 	{
 		CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );
-		if( !pl || !pl->IsPlayer() || !pl->IsAlive() || ( pl->m_afPhysicsFlags & PFLAG_OBSERVER ) || ( pl->pev->flags & FL_FAKECLIENT ))
+		if( !pl || !pl->IsPlayer() || !pl->IsAlive() || ( pl->m_afPhysicsFlags & PFLAG_OBSERVER ))
 			continue;
+#ifdef TF_DEV_TESTS
+		if( pl->entindex() == 1 && CVAR_GET_FLOAT( "tf_dev_flash_spare_host" ) != 0.0f )
+			continue;		// the evidence camera (the host) is not flashed, so screenshots show the bots
+#endif
 		const Vector eye = pl->pev->origin + pl->pev->view_ofs;
 		const float dist = ( eye - src ).Length();
 		if( !( dist < R ))
@@ -321,10 +326,18 @@ static void TF_FlashBlast( CPlayerGrenade &g, const tf_grenade::Def &def, const 
 		in.viewForward = { fwd.x, fwd.y, fwd.z };
 		in.eyeToBlast = { toBlast.x, toBlast.y, toBlast.z };
 		const tf_flashbang::Strength st = tf_flashbang::StrengthFor( def, in );
-		ALERT( at_aiconsole, "TFFLASH hit ent=%d kind=player d=%.2f wall=%.2f glass=%.2f capped=%d range=%.3f img=%.3f tin=%.3f facing=%s (eye)\n", pl->entindex(), dist / tf_grenade::kInchesPerMeter,
+		const bool isBot = ( pl->pev->flags & FL_FAKECLIENT ) != 0;
+		ALERT( at_aiconsole, "TFFLASH hit ent=%d kind=%s d=%.2f wall=%.2f glass=%.2f capped=%d range=%.3f img=%.3f tin=%.3f facing=%s (eye)\n", pl->entindex(), isBot ? "bot" : "player", dist / tf_grenade::kInchesPerMeter,
 			path.wallU / tf_grenade::kInchesPerMeter, path.glassU / tf_grenade::kInchesPerMeter, path.capped ? 1 : 0, st.range, st.afterimage, st.tinnitus, st.facing < 1.0f ? "away" : "toward" );
 		if( st.afterimage >= tf_flashbang::kMinStrength || st.tinnitus >= tf_flashbang::kMinStrength )
+		{
+			if( isBot )
+			{
+				tf_bot_manager::OnPlayerFlashed( pl, st.afterimage >= tf_flashbang::kMinStrength ? st.afterimage : 0.0f, st.tinnitus >= tf_flashbang::kMinStrength ? st.tinnitus : 0.0f, def.effectTime, center );
+				continue;
+			}
 			pl->TF_ApplyFlash( st.afterimage >= tf_flashbang::kMinStrength ? st.afterimage : 0.0f, st.tinnitus >= tf_flashbang::kMinStrength ? st.tinnitus : 0.0f, def.effectTime, center );
+		}
 	}
 }
 

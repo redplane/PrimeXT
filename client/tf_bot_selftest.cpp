@@ -26,6 +26,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_mission.h"
 #include "bot/tf_bot_loadout.h"
 #include "bot/tf_bot_vip.h"
+#include "bot/tf_bot_blind.h"
+#include "weapons/tf_flashbang.h"
 #include "weapons/tf_weapon_registry.h"
 #include <string.h>
 #include <stdio.h>
@@ -1361,6 +1363,148 @@ void TestBotShieldNeverUsable( void )
 	Check( !tf_weapon_registry::BotMayCarry( tf_weapon_registry::WeaponClass::Shield ), "shield: a bot never carries one by default (BotMayCarry stays false)" );
 }
 
+// P15ba.9: the blind rules, the blind fire, the retreat pick, the facing
+void TestBotBlindLevel( void )
+{
+	const float img = 1.0f, T = 5.0f;		// a full-strength flash: 5 s
+	Check( Near( BlindLevel( 0.0f, img, T ), 1.0f ) && Near( BlindLevel( 0.15f * 5.0f - 0.01f, img, T ), 1.0f ), "blind: level 1 at 0 and through the 15 % hold" );
+	Check( BlindLevel( 0.4f * 5.0f, img, T ) > 0.2f && BlindLevel( 0.4f * 5.0f, img, T ) < 0.9f, "blind: the level at 40 % of the duration is between the white and the frame" );
+	Check( BlindLevel( 0.99f * 5.0f, img, T ) > 0.0f && BlindLevel( 0.99f * 5.0f, img, T ) < 0.1f, "blind: the level at 99 % is almost 0" );
+	Check( Near( BlindLevel( 5.0f, img, T ), 0.0f ) && Near( BlindLevel( 7.0f, img, T ), 0.0f ) && Near( BlindLevel( -1.0f, img, T ), 0.0f ), "blind: 0 at 100 %, after the duration and before the flash" );
+	Check( Near( BlindLevel( 0.0f, 0.01f, T ), 0.0f ) && Near( BlindLevel( 0.0f, 0.0f, T ), 0.0f ), "blind: a strength below kMinStrength (0.01) has no level" );
+	// the same curve as the human's: max( white, frame ) of the overlay
+	bool same = true;
+	for( int i = 0; i <= 20; i++ )
+	{
+		const float t = 0.25f * i * 0.9f;
+		const tf_flashbang::Overlay o = tf_flashbang::OverlayAt( t, 0.8f, T );
+		if( !Near( BlindLevel( t, 0.8f, T ), o.white > o.frame ? o.white : o.frame, 0.0001f ))
+			same = false;
+	}
+	Check( same, "blind: BlindLevel is max( white, frame ) of the human overlay at every sampled time" );
+	Check( SightAt( 0.5f ) == Sight::Blind && SightAt( 1.0f ) == Sight::Blind && SightAt( 0.4999f ) == Sight::Dazzled && SightAt( 0.15f ) == Sight::Dazzled
+		&& SightAt( 0.1499f ) == Sight::Clear && SightAt( 0.0f ) == Sight::Clear, "blind: SightAt boundaries 0.5 and 0.15" );
+	Check( DeafAt( 1.0f, 2.0f ) && !DeafAt( 2.0f, 2.0f ) && !DeafAt( 3.0f, 2.0f ) && !DeafAt( 0.0f, 0.0f ), "blind: DeafAt before, at and after the muffle end" );
+	Check( Near( kDazzleReactionScale, 2.0f ) && TaskStack::DefaultDesire( TaskId::Retreat ) == 96.0f, "blind: the dazzle reaction x 2 and the Retreat desire 96" );
+	Check( TaskStack::DefaultDesire( TaskId::Retreat ) > 90.0f && TaskStack::DefaultDesire( TaskId::Retreat ) < TaskStack::DefaultDesire( TaskId::EscapeFromBomb )
+		&& TaskStack::DefaultDesire( TaskId::Retreat ) > TaskStack::DefaultDesire( TaskId::DefuseBomb ), "blind: Retreat 96 is above a fight while hit (90) and the defuse (95), below the bomb escape (100)" );
+	TaskStack ts;
+	ts.Push( TaskStack::Make( TaskId::FightEnemy, 3 ));
+	ts.Push( TaskStack::Make( TaskId::Retreat, 3 ));
+	Check( ts.Current().id == TaskId::Retreat, "blind: a pushed Retreat runs over the fight" );
+	ts.Remove( TaskId::Retreat );
+	Check( ts.Current().id == TaskId::FightEnemy, "blind: ... and the fight resumes when it is removed" );
+}
+
+void TestBotBlindFire( void )
+{
+	BlindFireIn in = { true, 30, 30, 0.0f, Personality::Normal };
+	Check( BlindFireAllowed( in ), "blindfire: a 30-round rifle with a full clip and a winning roll fires" );
+	in.maxClip = 20;
+	Check( BlindFireAllowed( in ), "blindfire: a 20-round magazine is enough (kBlindFireMinMag)" );
+	in.maxClip = 17;
+	Check( !BlindFireAllowed( in ), "blindfire: a 17-round magazine (Glock) is not many bullets" );
+	in.maxClip = 7;
+	Check( !BlindFireAllowed( in ), "blindfire: a 7-round pistol does not" );
+	in.maxClip = 1;
+	Check( !BlindFireAllowed( in ), "blindfire: a 1-round weapon does not" );
+	in = { true, 30, 10, 0.0f, Personality::Normal };
+	Check( BlindFireAllowed( in ), "blindfire: clip 10 is enough" );
+	in.clip = 9;
+	Check( !BlindFireAllowed( in ), "blindfire: clip 9 is not" );
+	in = { false, 30, 30, 0.0f, Personality::Normal };
+	Check( !BlindFireAllowed( in ), "blindfire: not a gun (knife, grenade) never fires" );
+	const Personality ps[3] = { Personality::Rusher, Personality::Normal, Personality::Careful };
+	const float ch[3] = { 0.8f, 0.5f, 0.25f };
+	bool rolls = true;
+	for( int i = 0; i < 3; i++ )
+	{
+		BlindFireIn a = { true, 30, 30, ch[i] - 0.001f, ps[i] }, b = { true, 30, 30, ch[i], ps[i] };
+		if( !Near( BlindFireChance( ps[i] ), ch[i] ) || !BlindFireAllowed( a ) || BlindFireAllowed( b ))
+			rolls = false;
+	}
+	Check( rolls, "blindfire: Rusher 0.8, Normal 0.5, Careful 0.25: a roll just under wins, at the chance loses" );
+
+	BlindBurstIn bi = { true, false, false, 30, 0.0f, 0, 4, 0.0f };
+	BlindBurstOut o = DecideBlindBurst( bi );
+	Check( o.attack && !o.stop && !o.startPause, "blindburst: blind, a clip, no friend: attack" );
+	bi.blind = false;
+	o = DecideBlindBurst( bi );
+	Check( !o.attack && o.stop, "blindburst: not blind any more: stop" );
+	bi = { true, true, false, 30, 0.0f, 0, 4, 0.0f };
+	o = DecideBlindBurst( bi );
+	Check( !o.attack && !o.stop, "blindburst: the round freeze: no attack (and no stop)" );
+	bi = { true, false, true, 30, 0.0f, 0, 4, 0.0f };
+	o = DecideBlindBurst( bi );
+	Check( !o.attack && !o.stop, "blindburst: a friend in the line: no attack" );
+	bi = { true, false, false, 4, 0.0f, 0, 4, 0.0f };
+	o = DecideBlindBurst( bi );
+	Check( !o.attack && o.stop, "blindburst: clip 4 (< 5): stop" );
+	bi = { true, false, false, 5, 0.0f, 0, 4, 0.0f };
+	Check( DecideBlindBurst( bi ).attack, "blindburst: clip 5 still fires" );
+	bi = { true, false, false, 30, 1.0f, 4, 4, 0.0f };
+	o = DecideBlindBurst( bi );
+	Check( !o.attack && o.startPause, "blindburst: the burst count reached: start the pause" );
+	bi = { true, false, false, 30, 0.2f, 0, 4, 0.6f };
+	Check( !DecideBlindBurst( bi ).attack, "blindburst: the pause is running: no attack" );
+	bi = { true, false, false, 30, 0.7f, 0, 4, 0.6f };
+	Check( DecideBlindBurst( bi ).attack, "blindburst: the pause is over: attack" );
+	Check( kBlindBurstMin == 3 && kBlindBurstMax == 5 && Near( kBlindPauseMin, 0.4f ) && Near( kBlindPauseMax, 0.8f ) && Near( kBlindSpreadDeg, 6.0f ), "blindburst: bursts of 3 to 5, pauses 0.4 to 0.8 s, spread 6 degrees" );
+}
+
+void TestBotRetreatPick( void )
+{
+	// dist, reachable, ladderOnPath, blockedFromThreat, awayDeg, threatDist
+	RetreatCand c[6] = {};
+	c[0] = { 30.0f, true, false, true, 10.0f, 500.0f };		// too near
+	c[1] = { 300.0f, true, true, true, 10.0f, 600.0f };		// a ladder
+	c[2] = { 300.0f, false, false, true, 10.0f, 600.0f };		// unreachable
+	c[3] = { 300.0f, true, false, true, 120.0f, 100.0f };		// toward the threat
+	Check( PickRetreatNode( c, 4 ) == -1, "retreat pick: too near, a ladder, unreachable and toward the threat are all rejected -> none" );
+	c[4] = { 500.0f, true, false, true, 40.0f, 700.0f };		// cover, far
+	c[5] = { 200.0f, true, false, true, 60.0f, 400.0f };		// cover, nearer
+	Check( PickRetreatNode( c, 6 ) == 5, "retreat pick: the nearest cover wins" );
+	c[4].blockedFromThreat = false;
+	c[5].blockedFromThreat = false;
+	Check( PickRetreatNode( c, 6 ) == 4, "retreat pick: no cover -> the largest distance from the threat" );
+	c[4].blockedFromThreat = true;
+	Check( PickRetreatNode( c, 6 ) == 4, "retreat pick: a cover node beats a nearer open one" );
+	Check( PickRetreatNode( c, 0 ) == -1 && PickRetreatNode( nullptr, 0 ) == -1, "retreat pick: no candidates -> -1" );
+	RetreatCand e = { 64.0f, true, false, false, 100.0f, 10.0f };
+	Check( PickRetreatNode( &e, 1 ) == 0, "retreat pick: 64 u and away 100 degrees are the inclusive limits" );
+	e.awayDeg = 100.5f;
+	Check( PickRetreatNode( &e, 1 ) == -1, "retreat pick: away 100.5 degrees is toward the threat" );
+}
+
+void TestBotFacedLook( void )
+{
+	bool all = true;
+	for( int mv = 0; mv < 360; mv += 10 )
+		if( !Near( FacedLookYaw( true, true, 77.0f, (float)mv ), 77.0f ) || !Near( FacedLookYaw( false, true, 77.0f, (float)mv ), (float)mv ) || !Near( FacedLookYaw( true, false, 77.0f, (float)mv ), (float)mv ))
+			all = false;
+	Check( all, "faced look: the threat yaw when on and known, the move yaw otherwise (every move yaw 0..350)" );
+	// a retreat: the threat fixed, the path turning through 360 degrees, the view turning at the Easy rate in 0.05 s steps for 4 s
+	const float rate = RowFor( Difficulty::Easy ).turnRate;
+	const float threatYaw = 0.0f;
+	float view = 180.0f;		// the worst start: its back to the threat
+	bool backed = false, backward = true;
+	for( int i = 0; i < 80; i++ )
+	{
+		const float t = 0.05f * ( i + 1 );
+		const float moveYaw = NormalizeAngle( 360.0f * t / 4.0f );
+		view = TurnToward( view, FacedLookYaw( true, true, threatYaw, moveYaw ), rate * 1.5f, 0.05f );
+		if( t > 1.0f && BackTurned( view, threatYaw ))
+			backed = true;
+		float fwd, side;
+		MoveFromDirection( view, NormalizeAngle( threatYaw + 180.0f ), 147.5f, fwd, side );
+		if( t > 1.0f && !( fwd < 0.0f ))
+			backward = false;
+	}
+	Check( !backed, "faced look: the view is never more than 90 degrees off the threat after 1 s of a retreat (Easy turn rate)" );
+	Check( backward, "faced look: walking away from the threat while facing him is backward input (forward < 0)" );
+	Check( BackTurned( 180.0f, 0.0f ) && BackTurned( -91.0f, 0.0f ) && !BackTurned( 90.0f, 0.0f ) && !BackTurned( 0.0f, 0.0f ) && !BackTurned( 350.0f, 10.0f ), "faced look: BackTurned above 90 degrees only, across the wrap" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1385,6 +1529,10 @@ void BotSelfTest_f( void )
 	TestBotVipDecide();
 	TestBotVipTarget();
 	TestBotShieldNeverUsable();
+	TestBotBlindLevel();
+	TestBotBlindFire();
+	TestBotRetreatPick();
+	TestBotFacedLook();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
