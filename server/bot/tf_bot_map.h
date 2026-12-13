@@ -27,4 +27,10 @@ bool InZoneBox( int site, const Vector &p );
 // camp node candidates around a point: camp / sniper nodes within 1024 u, else nodes 256..1024 u with a clear line; indices into the graph
 int CampAround( const Vector &centre, int *out, int max );
 void NodeFlags( int node, bool &camp, bool &sniper, bool &teamT, bool &teamCt );
+
+// P15ba.6 (D3): the escape route of a VIP round, computed once per map on first use (one TFBOT vip-zone line)
+int VipZoneNodes( int *out, int max );			// the goal nodes inside a func_vip_safetyzone box grown by 32 u (else the node nearest the zone in the largest connected part); 0 = none
+int NearestVipZoneNode( const Vector &from );		// the zone node nearest to a point (-1 none)
+bool InVipZone( const Vector &p );			// inside a func_vip_safetyzone box
+Vector VipZoneCentre( const Vector &from );		// the centre of the zone box nearest to a point (g_vecZero when there is none)
 }

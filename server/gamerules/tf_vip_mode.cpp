@@ -38,10 +38,15 @@ public:
 	tf_game_mode::Mode Kind() const override { return tf_game_mode::Mode::VipAssassination; }
 	const char *GetGameDescription() const override { return "Tactical Force - VIP Assassination"; }
 
-	// D9: no mission yet (task 6), but the real phase, round and clock, so the bots respect the freeze and the restart
+	// D9: no bomb mission (hasMission stays false), but the real phase, round and clock, so the bots respect the freeze and the restart;
+	// P15ba.6 (D1): the VIP round facts (the VIP's identity is public, his position is not in the facts)
 	void GetMissionFacts( tf_bot::MissionFacts &out ) const override
 	{
 		out.hasMission = false;
+		out.vipRound = true;
+		out.vipEnt = m_vip > 0 ? m_vip : 0;
+		CBasePlayer *vp = m_vip > 0 ? (CBasePlayer *)UTIL_PlayerByIndex( m_vip ) : nullptr;
+		out.vipAlive = vp && vp->IsPlayer() && IsVip( vp ) && vp->IsAlive() && vp->m_tfTeam == Team::SpecialForce && !m_escaped && m_gone == tf_vip_rules::GoneWhy::None;
 		out.round = m_round;
 		out.phase = m_phase == Phase::Freeze ? tf_bot::Phase::Freeze : ( m_phase == Phase::Live ? tf_bot::Phase::Live : ( m_phase == Phase::Ended ? tf_bot::Phase::Ended : tf_bot::Phase::Idle ));
 		out.roundLeft = m_phase == Phase::Live ? ( m_liveEnd > gpGlobals->time ? m_liveEnd - gpGlobals->time : 0.0f ) : 0.0f;

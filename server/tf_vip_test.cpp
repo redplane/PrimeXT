@@ -24,6 +24,11 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_weapon_switch.h"
+#include "bot/tf_bot.h"
+#include "bot/tf_bot_manager.h"
+#include "bot/tf_bot_map.h"
+#include "bot/tf_bot_nav.h"
+#include "nav/tf_nav_world.h"
 #include <stdarg.h>
 #include <stdio.h>
 
@@ -195,6 +200,7 @@ bool KitComplete( CBasePlayer *pl, char *why, int whySize )
 }
 
 struct ThrowCheck { int idx = 0; float start = 0.0f; int phase = 0; int boxes = 0; } g_throw;
+struct BotVipWatch { float until = 0.0f, next = 0.0f; } g_botVip;	// P15ba.6: tf_test_vip botvip (20 s of one line per second)
 }
 
 namespace tf_vip_test
@@ -208,8 +214,39 @@ bool IsEquipStage( const char *what )
 	return false;
 }
 
+// P15ba.6: one line per second: the VIP (role, goal node, distance to the zone node, weapon in hand, in the zone) and the role of every other living bot
+static void ThinkBotVip( void )
+{
+	if( g_botVip.until <= gpGlobals->time || gpGlobals->time < g_botVip.next || !g_pGameRules || !g_pGameRules->Mode())
+		return;
+	g_botVip.next = gpGlobals->time + 1.0f;
+	const int vipIdx = g_pGameRules->Mode()->VipIndex();
+	CBasePlayer *vip = PlayerAtIndex( vipIdx );
+	if( !vip || !vip->IsAlive())
+	{
+		ReportStage( "botvip", false, "no living VIP (index %d)", vipIdx );
+		return;
+	}
+	CTfBot *vb = tf_bot_manager::Find( vipIdx );
+	const Vector f = vip->pev->origin + Vector( 0, 0, vip->pev->mins.z );
+	const int node = tf_bot_map::NearestVipZoneNode( f );
+	const bool shield = vip->m_pActiveItem && !strcmp( STRING( vip->m_pActiveItem->pev->classname ), "weapon_ballisticshield" );
+	char others[400] = "";
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = PlayerAtIndex( i );
+		CTfBot *b = i == vipIdx ? nullptr : tf_bot_manager::Find( i );
+		if( !p || !b || !p->IsAlive())
+			continue;
+		strncat( others, UTIL_VarArgs( " %d:%s:%s@%.0f", i, p->m_tfTeam == tf_teams::Team::SpecialForce ? "sf" : "rebel", b->RoleLogName(), ( p->pev->origin - vip->pev->origin ).Length()), sizeof( others ) - strlen( others ) - 1 );
+	}
+	ReportStage( "botvip", !shield, "vip=%d bot=%d role=%s goalnode=%d zone-node=%d zone-dist=%.0f pos=(%.0f %.0f %.0f) active=%s inzone=%d others=[%s ]", vipIdx, vb ? 1 : 0, vb ? vb->RoleLogName() : "-", vb ? vb->GoalNode() : -1,
+		node, node >= 0 ? ( tf_bot_map::Floor( node ) - f ).Length() : -1.0f, f.x, f.y, f.z, vip->m_pActiveItem ? STRING( vip->m_pActiveItem->pev->classname ) : "none", tf_bot_map::InVipZone( f ) ? 1 : 0, others );
+}
+
 void ThinkEquip( void )
 {
+	ThinkBotVip();
 	if( g_throw.idx <= 0 )
 		return;
 	CBasePlayer *vip = PlayerAtIndex( g_throw.idx );
@@ -261,7 +298,7 @@ void ThinkEquip( void )
 
 bool IsBanStage( const char *what )
 {
-	static const char *names[] = { "ban", "banspawn", "banpickup", "banbot", "banboxes" };
+	static const char *names[] = { "ban", "banspawn", "banpickup", "banbot", "banboxes", "zonenodes", "botvip", "node", "route" };
 	for( const char *n : names )
 		if( !strcmp( what, n ))
 			return true;
@@ -272,6 +309,65 @@ bool IsBanStage( const char *what )
 void RunBanStage( const char *what )
 {
 	CBasePlayer *pl = PlayerAtIndex( CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 0 );
+	if( !strcmp( what, "zonenodes" ))
+	{
+		int nodes[8];
+		const int n = tf_bot_map::VipZoneNodes( nodes, 8 );
+		char list[96] = "";
+		for( int i = 0; i < n && i < 8; i++ )
+			strncat( list, UTIL_VarArgs( " %d", nodes[i] ), sizeof( list ) - strlen( list ) - 1 );
+		Vector mn, mx;
+		const bool zone = tf_vip_zone::Bounds( 0, mn, mx );
+		ReportStage( what, n > 0, "nodes=%d list=[%s ] zone0=%s", n, list, zone ? UTIL_VarArgs( "(%.0f %.0f %.0f)-(%.0f %.0f %.0f)", mn.x, mn.y, mn.z, mx.x, mx.y, mx.z ) : "none" );
+		return;
+	}
+	if( !strcmp( what, "node" ))		// node <n>: the origin, flags and links of a waypoint
+	{
+		const int n = CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : -1;
+		const tf_nav::Graph &g = tf_nav_world::Graph();
+		if( !g.Valid( n ))
+		{
+			ReportStage( what, false, "no node %d", n );
+			return;
+		}
+		const tf_nav::Node &nd = g.At( n );
+		char links[300] = "";
+		for( int i = 0; i < nd.linkCount; i++ )
+			strncat( links, UTIL_VarArgs( " %d(f%x)", nd.links[i].to, (unsigned)nd.links[i].flags ), sizeof( links ) - strlen( links ) - 1 );
+		ReportStage( what, true, "node=%d origin=(%.0f %.0f %.0f) floor=(%.0f %.0f %.0f) flags=%x links=[%s ]", n, nd.origin.x, nd.origin.y, nd.origin.z, nd.floor.x, nd.floor.y, nd.floor.z, (unsigned)nd.flags, links );
+		return;
+	}
+	if( !strcmp( what, "route" ))		// route <client#>: the waypoint path from that player's feet to the nearest zone node (nodes with their origins, every 8th)
+	{
+		CBasePlayer *p = PlayerAtIndex( CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 0 );
+		if( !p )
+		{
+			ReportStage( what, false, "needs a client number (tf_test_vip route <client#>)" );
+			return;
+		}
+		const Vector feet = p->pev->origin + Vector( 0, 0, p->pev->mins.z );
+		const int from = tf_nav_world::NearestReachableNode( feet, tf_bot_nav::kMask, p->edict());
+		const int to = tf_bot_map::NearestVipZoneNode( feet );
+		tf_nav::Path *path = new tf_nav::Path();
+		const tf_nav::SearchResult r = ( from >= 0 && to >= 0 ) ? tf_nav_world::FindPath( from, to, tf_bot_nav::kMask, nullptr, gpGlobals->time, *path ) : tf_nav::SearchResult::BadStart;
+		char list[400] = "";
+		if( r == tf_nav::SearchResult::Found )
+			for( int i = 0; i < path->count; i += 8 )
+			{
+				const Vector f = tf_bot_map::Floor( path->nodes[i] );
+				strncat( list, UTIL_VarArgs( " %d(%.0f %.0f %.0f)", path->nodes[i], f.x, f.y, f.z ), sizeof( list ) - strlen( list ) - 1 );
+			}
+		ReportStage( what, r == tf_nav::SearchResult::Found, "from=%d to=%d result=%d nodes=%d cost=%.0f path=[%s ]", from, to, (int)r, r == tf_nav::SearchResult::Found ? path->count : 0, r == tf_nav::SearchResult::Found ? path->cost : 0.0f, list );
+		delete path;
+		return;
+	}
+	if( !strcmp( what, "botvip" ))
+	{
+		g_botVip.until = gpGlobals->time + 20.0f;
+		g_botVip.next = 0.0f;
+		ReportStage( what, true, "watching the VIP and the bots for 20 s" );
+		return;
+	}
 	if( !strcmp( what, "banbot" ))
 	{
 		int bots = 0, bad = 0;

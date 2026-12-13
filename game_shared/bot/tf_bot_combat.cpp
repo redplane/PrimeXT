@@ -25,7 +25,7 @@ int PickTarget( const TargetInfo *t, int n )
 		if( score < 0.0f ) score = 0.0f;
 		if( t[i].facingMe ) score += 300.0f;
 		if( t[i].shooting ) score += 300.0f;
-		if( t[i].carriesC4 || t[i].defusing ) score *= 2.0f;
+		if( t[i].carriesC4 || t[i].defusing || t[i].isVip ) score *= 2.0f;
 		if( score > bestScore )
 		{
 			bestScore = score;
@@ -134,6 +134,8 @@ MeleeFireOutput DecideMeleeFire( const MeleeFireInput &in )
 
 bool WeaponUsable( int weaponClass, int clip, int maxClip, int reserve, bool carriesMelee )
 {
+	if( weaponClass == kClassShield )
+		return false;		// P15ba.6 (OQ-3.2): the bot VIP carries the shield and never selects it
 	if( weaponClass == kClassMelee )
 		return true;
 	if( carriesMelee && maxClip > 0 && clip <= 0 && reserve <= 0 )
