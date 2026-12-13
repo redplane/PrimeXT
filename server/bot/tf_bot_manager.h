@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "extdll.h"
 #include "util.h"
 #include "bot/tf_bot_types.h"
+#include "bot/tf_bot_grenade.h"
 
 class CBasePlayer;
 class CTfBot;
@@ -32,5 +33,7 @@ int Count( void );
 void RoundStartBegin( void );	// phase D: StartRound is about to respawn everyone (the spawn hook then leaves the loadout to OnRoundStart)
 void OnRoundStart( void );	// phase D: after the respawns and the C4 give: every living bot gets a new primary (design 6.10)
 void OnPlayerFlashed( CBasePlayer *pl, float img, float tin, float effectTime, const Vector &blast );	// P15ba.9: a flashbang reached this player's eyes / ears: a bot's controller takes the strength a human would get
+void MarkSpot( CBasePlayer *thrower, const Vector &pos, float now, float hold = tf_bot::kTeamSpotTime );	// P15ba.10 (D7): a throw to this spot is on its way: no teammate throws within 300 u of it for 4 s
+bool SpotTaken( CBasePlayer *thrower, const Vector &pos, float now );
 void OnBotSpawn( CBasePlayer *pl );	// phase D: a spawn outside a round restart (classic: every spawn; a bomb-defuse late joiner): the class primary
 }

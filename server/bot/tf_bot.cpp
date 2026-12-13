@@ -57,7 +57,7 @@ CBasePlayer *CTfBot::Player( void ) const
 
 static const char *TaskLogName( tf_bot::TaskId id )
 {
-	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break", "retreat" };
+	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break", "retreat", "throw" };
 	const int i = (int)id;
 	return ( i >= 0 && i < (int)( sizeof( n ) / sizeof( n[0] ))) ? n[i] : "?";
 }
@@ -178,7 +178,7 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 		if( cur == tf_bot::TaskId::Normal )
 			m_state = tf_bot_nav::Available() ? Roam::NeedGoal : Roam::Hold;
 	}
-	if( m_stand && cur != tf_bot::TaskId::FightEnemy && cur != tf_bot::TaskId::PickupItem && cur != tf_bot::TaskId::SeekCover )	// the test stand-still still lets the ammo rules walk (D3)
+	if( m_stand && cur != tf_bot::TaskId::FightEnemy && cur != tf_bot::TaskId::PickupItem && cur != tf_bot::TaskId::SeekCover && cur != tf_bot::TaskId::ThrowGrenade )	// the test stand-still still lets the ammo rules walk (D3)
 	{
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 		return;

@@ -27,6 +27,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_loadout.h"
 #include "bot/tf_bot_vip.h"
 #include "bot/tf_bot_blind.h"
+#include "bot/tf_bot_grenade.h"
+#include "weapons/m61.h"
+#include "weapons/flashbang.h"
 #include "weapons/tf_flashbang.h"
 #include "weapons/tf_weapon_registry.h"
 #include <string.h>
@@ -1505,6 +1508,174 @@ void TestBotFacedLook( void )
 	Check( BackTurned( 180.0f, 0.0f ) && BackTurned( -91.0f, 0.0f ) && !BackTurned( 90.0f, 0.0f ) && !BackTurned( 0.0f, 0.0f ) && !BackTurned( 350.0f, 10.0f ), "faced look: BackTurned above 90 degrees only, across the wrap" );
 }
 
+// P15ba.10: bots carry and throw grenades
+void TestBotGrenadeDecide( void )
+{
+	GrenadeIn base = {};
+	base.live = true;
+	base.opp = Opportunity::Hunt;
+	base.willRoll = true;
+	base.hasFrag = base.fragLanding = base.hasFlash = base.flashLanding = true;
+	base.willPush = true;
+	Check( DecideGrenade( base ) == GrenadeKind::Flash, "grenade decide: a hunt with both landings and a push after it throws the flashbang first" );
+	GrenadeIn g = base;
+	g.live = false;
+	Check( DecideGrenade( g ) == GrenadeKind::None, "grenade decide: not a live round: none" );
+	g = base; g.frozen = true;
+	Check( DecideGrenade( g ) == GrenadeKind::None, "grenade decide: the round is frozen: none" );
+	g = base; g.blind = true;
+	Check( DecideGrenade( g ) == GrenadeKind::None, "grenade decide: the bot is blind: none" );
+	g = base; g.busyTask = true;
+	Check( DecideGrenade( g ) == GrenadeKind::None, "grenade decide: a task that must not be interrupted runs: none" );
+	g = base; g.opp = Opportunity::None;
+	Check( DecideGrenade( g ) == GrenadeKind::None, "grenade decide: no opportunity: none" );
+	g = base; g.willRoll = false;
+	Check( DecideGrenade( g ) == GrenadeKind::None, "grenade decide: the roll was lost: none" );
+	g = base; g.flashLanding = false;
+	Check( DecideGrenade( g ) == GrenadeKind::Frag, "grenade decide: no flash landing: the frag" );
+	g = base; g.flashCooldown = true;
+	Check( DecideGrenade( g ) == GrenadeKind::Frag, "grenade decide: the flashbang cools down: the frag" );
+	g = base; g.hasFlash = false;
+	Check( DecideGrenade( g ) == GrenadeKind::Frag, "grenade decide: no flashbang carried: the frag" );
+	g = base; g.fragLanding = false;
+	Check( DecideGrenade( g ) == GrenadeKind::Flash, "grenade decide: no frag landing: the flashbang" );
+	g = base; g.fragLanding = false; g.flashLanding = false;
+	Check( DecideGrenade( g ) == GrenadeKind::None, "grenade decide: no landing at all: none" );
+	g = base; g.willPush = false;
+	Check( DecideGrenade( g ) == GrenadeKind::Frag, "grenade decide: no push follows: the frag, never the flashbang" );
+	g = base; g.willPush = false; g.fragCooldown = true;
+	Check( DecideGrenade( g ) == GrenadeKind::None, "grenade decide: no push and the frag cools down: none" );
+	g = base; g.opp = Opportunity::Group; g.willPush = false;
+	Check( DecideGrenade( g ) == GrenadeKind::Frag, "grenade decide: a group is a frag even with both landings" );
+	g.hasFrag = false;
+	Check( DecideGrenade( g ) == GrenadeKind::None, "grenade decide: a group and no M61: none (never a flashbang at a group in view)" );
+	g = base; g.opp = Opportunity::Shield;
+	Check( DecideGrenade( g ) == GrenadeKind::Flash, "grenade decide: the shield opportunity (P15ba.8) decides like a hunt" );
+	Check( !strcmp( OpportunityName( Opportunity::Route ), "route" ) && !strcmp( OpportunityName( Opportunity::Duel ), "duel" ) && !strcmp( GrenadeKindName( GrenadeKind::Flash ), "flash" ) && !strcmp( OpportunityName( Opportunity::None ), "none" ), "grenade decide: the log names" );
+}
+
+void TestBotFragSafe( void )
+{
+	const float r = 8.0f * 39.37f;		// the M61 blast radius, 314.96 u
+	const float none[1] = { 9999.0f };
+	Check( !FragSafe( 346.0f, r, none, 0 ), "frag safe: the bot at 346 u (radius + 32 = 346.96) is not safe" );
+	Check( FragSafe( 347.0f, r, none, 0 ), "frag safe: the bot at 347 u is safe" );
+	const float in1[1] = { 340.0f }, out1[1] = { 350.0f }, two[2] = { 400.0f, 300.0f };
+	Check( !FragSafe( 400.0f, r, in1, 1 ), "frag safe: a teammate inside radius + 32 of the landing: not safe" );
+	Check( FragSafe( 400.0f, r, out1, 1 ), "frag safe: a teammate outside: safe" );
+	Check( !FragSafe( 400.0f, r, two, 2 ), "frag safe: the second teammate inside: not safe" );
+	const float nanv[1] = { std::numeric_limits<float>::quiet_NaN() };
+	Check( !FragSafe( std::numeric_limits<float>::quiet_NaN(), r, none, 0 ) && !FragSafe( 400.0f, r, nanv, 1 ), "frag safe: a NaN distance (the bot's or a teammate's) is never safe" );
+}
+
+void TestBotFlashLanding( void )
+{
+	const float R = 15.0f * 39.37f;		// the flashbang's 590.55 u
+	FlashCand good = { true, 300.0f, true, false, true, 100.0f };
+	FlashCand c[4];
+	c[0] = good;
+	Check( PickFlashLanding( c, 1, R ) == 0, "flash landing: bot eye blocked, enemy eye clear, no teammate, reachable: valid" );
+	c[0] = good; c[0].botEyeBlocked = false; c[0].botEyeDist = 400.0f;
+	Check( PickFlashLanding( c, 1, R ) == -1, "flash landing: the bot's eye is clear within 590 u: the bot would see the flash" );
+	c[0].botEyeDist = 600.0f;
+	Check( PickFlashLanding( c, 1, R ) == 0, "flash landing: the bot's eye is clear but beyond 590.55 u: valid" );
+	c[0] = good; c[0].enemyEyeClear = false;
+	Check( PickFlashLanding( c, 1, R ) == -1, "flash landing: the enemy's eye does not see the burst: not valid" );
+	c[0] = good; c[0].teammateClearWithin = true;
+	Check( PickFlashLanding( c, 1, R ) == -1, "flash landing: a teammate within 590 u with a clear eye line: not valid" );
+	c[0] = good; c[0].reachable = false;
+	Check( PickFlashLanding( c, 1, R ) == -1, "flash landing: the flight does not reach it: not valid" );
+	c[0] = good; c[0].toEnemy = 200.0f;
+	c[1] = good; c[1].toEnemy = 60.0f;
+	c[2] = good; c[2].toEnemy = 30.0f; c[2].reachable = false;
+	c[3] = good; c[3].toEnemy = 120.0f;
+	Check( PickFlashLanding( c, 4, R ) == 1, "flash landing: the nearest valid one to the enemy wins (an unreachable nearer one is skipped)" );
+	c[0] = good; c[0].toEnemy = std::numeric_limits<float>::quiet_NaN();
+	Check( PickFlashLanding( c, 1, R ) == -1 && PickFlashLanding( c, 0, R ) == -1, "flash landing: a NaN distance and an empty list: none" );
+}
+
+void TestBotGrenadePitch( void )
+{
+	const int ids[2] = { WEAPON_M61, WEAPON_FLASHBANG };
+	const float eyeH = 64.0f;
+	bool allMeet = true, anyReach = false, reachNear = true;
+	float worst = 0.0f;
+	for( int w = 0; w < 2; w++ )
+		for( float h = 150.0f; h <= 450.0f; h += 50.0f )
+			for( float dz = -64.0f; dz <= 64.0f; dz += 64.0f )
+			{
+				float pitch = 0.0f;
+				const bool ok = GrenadeViewPitch( ids[w], eyeH, h, dz, pitch );
+				if( !ok )
+				{
+					if( h <= 350.0f && dz <= 0.0f )
+						reachNear = false;
+					continue;
+				}
+				anyReach = true;
+				Vec3 pts[41];
+				const Vec3 eye = { 0.0f, 0.0f, eyeH };
+				const int n = GrenadeArc( ids[w], eyeH, eye, pitch, 0.0f, pts, 41 );
+				float zAt = 1e9f;
+				for( int i = 1; i < n; i++ )
+					if( pts[i - 1].x < h && pts[i].x >= h )
+						zAt = pts[i - 1].z + ( pts[i].z - pts[i - 1].z ) * ( h - pts[i - 1].x ) / ( pts[i].x - pts[i - 1].x );
+				const float err = fabsf( zAt - ( eyeH + dz ));
+				if( err > worst ) worst = err;
+				if( !( err <= 8.0f )) allMeet = false;
+			}
+	Check( anyReach && reachNear, "grenade pitch: the M61 and the flashbang reach every point up to 350 u at or below the eye (and some farther)" );
+	Check( allMeet, "grenade pitch: the real flight at the returned pitch meets the height of the point within 8 u of the asked distance (M61, flashbang, 150-450 u, dz -64 / 0 / 64)" );
+	float p = 0.0f;
+	Check( !GrenadeViewPitch( WEAPON_M61, eyeH, 600.0f, -64.0f, p ) && !GrenadeViewPitch( WEAPON_FLASHBANG, eyeH, 600.0f, -64.0f, p ), "grenade pitch: 600 u is beyond the 12 m throw: false" );
+	Check( !GrenadeViewPitch( 0, eyeH, 300.0f, -64.0f, p ) && !GrenadeViewPitch( WEAPON_M61, eyeH, 0.0f, -64.0f, p ) && !GrenadeViewPitch( WEAPON_M61, eyeH, std::numeric_limits<float>::quiet_NaN(), -64.0f, p ), "grenade pitch: not a grenade, zero or NaN distance: false" );
+	Vec3 pts[41];
+	const Vec3 eye = { 0.0f, 0.0f, 64.0f };
+	Check( GrenadeArc( 0, eyeH, eye, 0.0f, 0.0f, pts, 41 ) == 0 && GrenadeArc( WEAPON_M61, eyeH, eye, 0.0f, 0.0f, pts, 0 ) == 0 && GrenadeArc( WEAPON_M61, eyeH, eye, 0.0f, 0.0f, pts, 10 ) == 10 && GrenadeArc( WEAPON_M61, eyeH, eye, 0.0f, 0.0f, pts, 100 ) == 41, "grenade arc: no grenade or no room: 0 points; the cap is 41 points (2 s)" );
+	const Vec3 from = { 0.0f, 0.0f, 64.0f }, land = { 400.0f, 0.0f, 0.0f };
+	const Vec3 aim = AimPointFor( from, land );
+	Check( Near( aim.x, 340.0f ) && Near( aim.y, 0.0f ) && Near( aim.z, 0.0f ), "aim point: the landing pulled 15 % of the horizontal distance toward the thrower" );
+	Check( worst >= 0.0f, "grenade pitch: the worst height error is a number" );
+}
+
+void TestBotThrowWill( void )
+{
+	Check( Near( ThrowWill( Difficulty::Easy ), 0.3f ) && Near( ThrowWill( Difficulty::Normal ), 0.6f ) && Near( ThrowWill( Difficulty::Hard ), 0.85f ) && Near( ThrowWill( Difficulty::Expert ), 1.0f ), "throw will: Easy 0.3, Normal 0.6, Hard 0.85, Expert 1.0" );
+	Check( TaskStack::DefaultDesire( TaskId::ThrowGrenade ) == 88.0f && TaskStack::DefaultDesire( TaskId::ThrowGrenade ) > TaskStack::DefaultDesire( TaskId::FightEnemy ) && TaskStack::DefaultDesire( TaskId::ThrowGrenade ) < TaskStack::DefaultDesire( TaskId::PlantBomb ), "throw task: desire 88, above a fight (85), below the plant (89)" );
+	Check( kPushDesire == 89.0f && kPushDesire > TaskStack::DefaultDesire( TaskId::ThrowGrenade ), "throw task: the push desire is 89" );
+}
+
+void TestBotSpotTaken( void )
+{
+	TeamSpot s[2] = { { { 0.0f, 0.0f, 0.0f }, 10.0f }, { { 1000.0f, 0.0f, 0.0f }, 3.0f } };
+	const Vec3 near1 = { 299.0f, 0.0f, 0.0f }, far1 = { 301.0f, 0.0f, 0.0f }, other = { 1000.0f, 0.0f, 0.0f };
+	Check( SpotTaken( s, 2, near1, 5.0f ), "team spot: inside 300 u of a live spot: taken" );
+	Check( !SpotTaken( s, 2, far1, 5.0f ), "team spot: outside 300 u: free" );
+	Check( !SpotTaken( s, 2, other, 5.0f ), "team spot: an expired spot (until 3 s at 5 s): free" );
+	Check( !SpotTaken( s, 0, near1, 5.0f ), "team spot: an empty table: free" );
+	Check( kTeamSpotTime == 4.0f && kTeamSpotRadius == 300.0f && kThrowCooldown == 8.0f, "team spot: 4 s, 300 u; own cooldown 8 s" );
+}
+
+void TestBotGrenadeGive( void )
+{
+	const int none[2] = { 0, 0 }, one[2] = { 1, 1 }, max[2] = { 2, 2 };
+	GrenadeCounts c = BotGrenadeCounts( false, false, false, none, max );
+	Check( c.frag == 2 && c.flash == 2, "grenade give: a bot carries 2 M61 and 2 flashbangs" );
+	c = BotGrenadeCounts( true, false, false, none, max );
+	Check( c.frag == 0 && c.flash == 2, "grenade give: the as_ ban: no M61, 2 flashbangs" );
+	c = BotGrenadeCounts( false, true, false, none, max );
+	Check( c.frag == 0 && c.flash == 0, "grenade give: a melee-only map: nothing" );
+	c = BotGrenadeCounts( true, false, true, one, max );
+	Check( c.frag == 1 && c.flash == 1, "grenade give: the VIP keeps his fixed kit (1 + 1)" );
+	c = BotGrenadeCounts( false, false, false, one, max );
+	Check( c.frag == 2 && c.flash == 2, "grenade give: a survivor holding 1 + 1 is topped up to 2 + 2" );
+	const int full[2] = { 2, 2 };
+	c = BotGrenadeCounts( false, false, false, full, max );
+	Check( c.frag == 2 && c.flash == 2, "grenade give: never above the max carry" );
+	c = BotGrenadeCounts( true, true, false, none, max );
+	Check( c.frag == 0 && c.flash == 0, "grenade give: banned on a melee-only map: nothing" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1533,6 +1704,13 @@ void BotSelfTest_f( void )
 	TestBotBlindFire();
 	TestBotRetreatPick();
 	TestBotFacedLook();
+	TestBotGrenadeDecide();
+	TestBotFragSafe();
+	TestBotFlashLanding();
+	TestBotGrenadePitch();
+	TestBotThrowWill();
+	TestBotSpotTaken();
+	TestBotGrenadeGive();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

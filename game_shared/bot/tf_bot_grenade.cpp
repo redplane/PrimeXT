@@ -1,0 +1,192 @@
+/*
+tf_bot_grenade.cpp - Tactical Force P15ba.10: bots carry and throw explosive grenades and flashbangs (see tf_bot_grenade.h)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "tf_bot_grenade.h"
+#include "weapons/tf_grenade.h"
+#include <math.h>
+
+namespace tf_bot
+{
+namespace
+{
+constexpr float kDeg2Rad = 3.14159265358979f / 180.0f;
+constexpr float kStepSeconds = 0.05f;
+constexpr int kMaxArcPoints = 41;		// 2 s
+
+// the speed the real throw leaves the hand with (standing still): the cap of the landing range from the release height
+float SpeedAt( const tf_grenade::Def &d, float releaseHeight )
+{
+	tf_grenade::ThrowIn in = {};
+	in.dir = { 1.0f, 0.0f, 0.0f };
+	in.power = d.throwPower;
+	in.playerVel = { 0.0f, 0.0f, 0.0f };
+	in.runSpeed = 1.0f;
+	in.releaseHeight = releaseHeight;
+	const tf_grenade::ThrowOut o = tf_grenade::ThrowVelocity( d, in );
+	return sqrtf( o.velocity.x * o.velocity.x + o.velocity.y * o.velocity.y + o.velocity.z * o.velocity.z );
+}
+}
+
+float ThrowWill( Difficulty d )
+{
+	switch( d )
+	{
+	case Difficulty::Easy: return 0.3f;
+	case Difficulty::Normal: return 0.6f;
+	case Difficulty::Hard: return 0.85f;
+	default: return 1.0f;
+	}
+}
+
+const char *OpportunityName( Opportunity o )
+{
+	switch( o )
+	{
+	case Opportunity::Hunt: return "hunt";
+	case Opportunity::Route: return "route";
+	case Opportunity::Duel: return "duel";
+	case Opportunity::Group: return "group";
+	case Opportunity::Shield: return "shield";
+	default: return "none";
+	}
+}
+
+const char *GrenadeKindName( GrenadeKind k )
+{
+	switch( k )
+	{
+	case GrenadeKind::Frag: return "frag";
+	case GrenadeKind::Flash: return "flash";
+	default: return "none";
+	}
+}
+
+GrenadeKind DecideGrenade( const GrenadeIn &in )
+{
+	if( !in.live || in.frozen || in.blind || in.busyTask || in.opp == Opportunity::None || !in.willRoll )
+		return GrenadeKind::None;
+	const bool frag = in.hasFrag && in.fragLanding && !in.fragCooldown;
+	const bool flash = in.hasFlash && in.flashLanding && !in.flashCooldown;
+	if( in.opp == Opportunity::Group )
+		return frag ? GrenadeKind::Frag : GrenadeKind::None;
+	if( in.willPush && flash )
+		return GrenadeKind::Flash;
+	return frag ? GrenadeKind::Frag : GrenadeKind::None;
+}
+
+bool FragSafe( float botToLanding, float blastRadius, const float *teammateToLanding, int nTeam )
+{
+	const float safe = blastRadius + kFragSafetyMargin;
+	if( !( botToLanding >= safe ))
+		return false;
+	for( int i = 0; i < nTeam; i++ )
+		if( !( teammateToLanding[i] >= safe ))
+			return false;
+	return true;
+}
+
+int PickFlashLanding( const FlashCand *c, int n, float flashRadius )
+{
+	int best = -1;
+	for( int i = 0; i < n; i++ )
+	{
+		const FlashCand &k = c[i];
+		if( !k.reachable || !k.enemyEyeClear || k.teammateClearWithin || !( k.toEnemy == k.toEnemy ))
+			continue;
+		if( !( k.botEyeBlocked || k.botEyeDist > flashRadius ))
+			continue;
+		if( best < 0 || k.toEnemy < c[best].toEnemy )
+			best = i;
+	}
+	return best;
+}
+
+bool GrenadeViewPitch( int grenadeWeaponId, float eyeHeight, float horiz, float dz, float &pitchOut )
+{
+	const tf_grenade::Def *d = tf_grenade::DefFor( grenadeWeaponId );
+	if( !d || !( horiz > 1.0f ) || !( dz == dz ) || !( eyeHeight == eyeHeight ))
+		return false;
+	const float g = tf_grenade::kRealGravity;
+	float theta = 0.0f;		// the elevation of the launch, radians; the release point depends on it (16 u ahead), so refine a few times
+	for( int it = 0; it < 4; it++ )
+	{
+		const float sx = tf_grenade::kSpawnForward * cosf( theta ), sz = tf_grenade::kSpawnForward * sinf( theta );
+		const float v = SpeedAt( *d, eyeHeight + sz );
+		const float x = horiz - sx, z = dz - sz;
+		if( !( x > 1.0f ) || !( v > 1.0f ))
+			return false;
+		const float disc = v * v * v * v - g * ( g * x * x + 2.0f * z * v * v );
+		if( !( disc >= 0.0f ))
+			return false;
+		theta = atanf(( v * v - sqrtf( disc )) / ( g * x ));
+	}
+	const float launch = -theta / kDeg2Rad;		// the launch pitch, engine sign (down positive)
+	if( fabsf( launch ) > tf_grenade::kMaxPitchDeg - 1.0f )
+		return false;
+	pitchOut = launch + tf_grenade::kThrowLoftDeg;		// LaunchPitch( view ) = view - loft
+	return true;
+}
+
+int GrenadeArc( int grenadeWeaponId, float eyeHeight, const Vec3 &eye, float viewPitch, float viewYaw, Vec3 *out, int max )
+{
+	const tf_grenade::Def *d = tf_grenade::DefFor( grenadeWeaponId );
+	if( !d || !out || max <= 0 )
+		return 0;
+	const float lp = tf_grenade::LaunchPitch( viewPitch ) * kDeg2Rad, yw = viewYaw * kDeg2Rad;
+	const tf_grenade::V3 dir = { cosf( lp ) * cosf( yw ), cosf( lp ) * sinf( yw ), -sinf( lp ) };
+	const Vec3 start = { eye.x + dir.x * tf_grenade::kSpawnForward, eye.y + dir.y * tf_grenade::kSpawnForward, eye.z + dir.z * tf_grenade::kSpawnForward };
+	tf_grenade::ThrowIn in = {};
+	in.dir = dir;
+	in.power = d->throwPower;
+	in.playerVel = { 0.0f, 0.0f, 0.0f };
+	in.runSpeed = 1.0f;
+	in.releaseHeight = eyeHeight + dir.z * tf_grenade::kSpawnForward;
+	const tf_grenade::ThrowOut o = tf_grenade::ThrowVelocity( *d, in );
+	const int n = max < kMaxArcPoints ? max : kMaxArcPoints;
+	for( int i = 0; i < n; i++ )
+	{
+		const float t = kStepSeconds * (float)i;
+		out[i].x = start.x + o.velocity.x * t;
+		out[i].y = start.y + o.velocity.y * t;
+		out[i].z = start.z + o.velocity.z * t - 0.5f * tf_grenade::kRealGravity * t * t;
+	}
+	return n;
+}
+
+Vec3 AimPointFor( const Vec3 &from, const Vec3 &landing )
+{
+	Vec3 r = landing;
+	r.x += ( from.x - landing.x ) * kThrowShortFraction;
+	r.y += ( from.y - landing.y ) * kThrowShortFraction;
+	return r;
+}
+
+bool SpotTaken( const TeamSpot *spots, int n, const Vec3 &p, float now )
+{
+	for( int i = 0; i < n; i++ )
+	{
+		if( !( spots[i].until > now ))
+			continue;
+		const float dx = spots[i].pos.x - p.x, dy = spots[i].pos.y - p.y, dz = spots[i].pos.z - p.z;
+		if( sqrtf( dx * dx + dy * dy + dz * dz ) <= kTeamSpotRadius )
+			return true;
+	}
+	return false;
+}
+
+GrenadeCounts BotGrenadeCounts( bool bannedFrag, bool meleeOnly, bool isVip, const int held[2], const int maxCarry[2] )
+{
+	GrenadeCounts c = { held[0], held[1] };
+	if( isVip || meleeOnly )
+		return c;		// the VIP keeps his fixed kit; a melee-only map gives nothing
+	if( !bannedFrag )
+		c.frag = maxCarry[0] > held[0] ? maxCarry[0] : held[0];
+	c.flash = maxCarry[1] > held[1] ? maxCarry[1] : held[1];
+	return c;
+}
+}

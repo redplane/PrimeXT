@@ -18,6 +18,7 @@ float TaskStack::DefaultDesire( TaskId id )
 	case TaskId::DefuseBomb: return 95.0f;
 	case TaskId::PlantBomb: return 89.0f;
 	case TaskId::Retreat: return 96.0f;		// P15ba.9: above a fight while hit (90), below the bomb escape (100)
+	case TaskId::ThrowGrenade: return 88.0f;	// P15ba.10: above a fight (85), below the plant (89) and a fight while hit (90)
 	case TaskId::FightEnemy: return 85.0f;
 	case TaskId::SeekCover: return 75.0f;
 	case TaskId::HuntEnemy: return 60.0f;

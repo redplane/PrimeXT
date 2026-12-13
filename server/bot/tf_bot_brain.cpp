@@ -39,7 +39,7 @@ constexpr float kRad2Deg = 180.0f / 3.14159265f;
 
 const char *TaskLogName( TaskId id )
 {
-	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break", "retreat" };
+	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break", "retreat", "throw" };
 	const int i = (int)id;
 	return ( i >= 0 && i < (int)( sizeof( n ) / sizeof( n[0] ))) ? n[i] : "?";
 }
@@ -79,6 +79,13 @@ void CTfBot::ClearKnowledge( void )
 	m_blindFire = false;
 	m_sightLogged = -1;
 	m_lastSeenAt = -100.0f;
+	m_throw = ThrowState();		// P15ba.10: no throw, no push, nothing known survives a death or a round
+	m_nKnown = 0;
+	m_oppKey = -1;
+	m_oppWon = false;
+	m_pushUntil = 0.0f;
+	m_aim = AimCache();
+	m_grenFailUntil = 0.0f;
 }
 
 // ---- turn the view toward a point (the eye to the point), at the difficulty's turn rate ----
@@ -250,14 +257,19 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 		}
 	}
 
-	AmmoStep( pl, now, haveSeen, nearest );		// phase D: low magazine, the low-ammo pickup
+	NoteKnown( now );		// P15ba.10: what the bot knows about the enemies, then the grenade check
+	if( m_throw.active && m_tasks.Current().id != TaskId::ThrowGrenade )
+		AbortThrow( "preempted" );		// a higher task (a fight while hit, the bomb, the blind retreat) took over: the pin goes back in
+	GrenadeStep( pl, now, haveSeen );
+	if( !m_throw.active )
+		AmmoStep( pl, now, haveSeen, nearest );		// phase D: low magazine, the low-ammo pickup
 	WeaponStep( pl, now, haveSeen, haveSeen ? nearest : 500.0f );
 }
 
 // ---- weapon: the best class for the distance, reload when idle ----
 void CTfBot::WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist )
 {
-	if( now >= m_nextWeapon && !m_wantC4 )		// a bot that is about to plant keeps the C4 in hand
+	if( now >= m_nextWeapon && !m_wantC4 && !m_throw.active )		// a bot that is about to plant keeps the C4 in hand; a throw keeps the grenade in hand
 	{
 		m_nextWeapon = now + 0.5f;
 		CBasePlayerItem *active = pl->m_pActiveItem;
@@ -301,7 +313,7 @@ void CTfBot::WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist
 				if( it == active ) activeScore = r;
 				if( r > bestScore ) { bestScore = r; best = it; }
 			}
-		if( best && best != active && tf_bot::ShouldSwitchWeapon( activeClass, activeScore, ClassOf( best ), bestScore ) && now - m_lastSwitch > 1.5f )
+		if( best && best != active && ( activeClass == kClassGrenade || tf_bot::ShouldSwitchWeapon( activeClass, activeScore, ClassOf( best ), bestScore )) && now - m_lastSwitch > 1.5f )
 		{
 			m_lastSwitch = now;
 			pl->SelectItem( STRING( best->pev->classname ));
@@ -312,7 +324,7 @@ void CTfBot::WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist
 			pl->SelectItem( STRING( melee->pev->classname ));
 		}
 	}
-	if( !enemyKnown && now >= m_nextReload && !m_retreat.active )		// P15ba.9: no reload while blind
+	if( !enemyKnown && now >= m_nextReload && !m_retreat.active && !m_throw.active )		// P15ba.9: no reload while blind
 	{
 		m_nextReload = now + 2.0f;
 		CBasePlayerItem *a = pl->m_pActiveItem;
@@ -338,6 +350,7 @@ void CTfBot::RunTask( CBasePlayer *pl, float dt )
 	case TaskId::EscapeFromBomb: EscapeStep( pl, dt ); break;
 	case TaskId::DestroyBreakable: BreakStep( pl, dt ); break;
 	case TaskId::Retreat: RetreatStep( pl, dt ); break;
+	case TaskId::ThrowGrenade: ThrowStep( pl, dt ); break;
 	default: Send( pl, 0.0f, 0.0f, 0.0f, 0, dt ); break;
 	}
 }

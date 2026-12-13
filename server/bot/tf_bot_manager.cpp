@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_quota.h"
 #include "bot/tf_bot_profile.h"
 #include "bot/tf_bot_loadout.h"
+#include "bot/tf_bot_grenade.h"
 #include "weapons.h"
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_map.h"
@@ -49,7 +50,18 @@ cvar_t tf_bot_class_chance_max = { "tf_bot_class_chance_max", "70", FCVAR_SERVER
 cvar_t tf_bot_class_weights = { "tf_bot_class_weights", "1 1 1 1", FCVAR_SERVER };
 cvar_t tf_bot_random_primary = { "tf_bot_random_primary", "1", FCVAR_SERVER };
 cvar_t tf_bot_unlimited_ammo = { "tf_bot_unlimited_ammo", "1", FCVAR_SERVER };
+// P15ba.10: what a bot gets at a round start / spawn: the grenades (D1), then the rolled primary (tf_bot_random_primary 0 keeps the loadout's own)
+void GiveBotKit( CTfBot *b, CBasePlayer *pl, const char *why )
+{
+	b->GiveRoundGrenades( pl, why );
+	if( tf_bot_random_primary.value != 0.0f )
+		b->GiveRolledPrimary( pl, why );
+}
 bool g_inRoundStart = false;
+// P15ba.10 (D7): the team spot table: where a teammate's grenade is on its way (one table per team, the oldest entry replaced when full), cleared at every round start
+tf_bot::TeamSpot g_spots[3][tf_bot::kTeamSpotMax];
+int g_spotCount[3] = {};
+int TeamOf( const CBasePlayer *pl ) { const int t = pl ? (int)pl->m_tfTeam : 0; return t >= 0 && t < 3 ? t : 0; }
 
 CTfBot *g_bots[33];
 char g_names[tf_bot::kMaxNames][tf_bot::kNameLen];
@@ -577,8 +589,11 @@ void Cmd_DevOrder_f( void )
 #ifdef TF_DEV_TESTS
 cvar_t tf_bot_debug_cvar = { "tf_bot_debug", "0", 0 };
 cvar_t tf_dev_flash_spare_cvar = { "tf_dev_flash_spare_host", "0", 0 };		// P15ba.9: 1 = the host (slot 1) is not flashed (the evidence camera)
+cvar_t tf_dev_bot_throwwill_cvar = { "tf_dev_bot_throwwill", "-1", 0 };		// P15ba.10: -1 roll the throw once per opportunity, 0 never, 1 always
+cvar_t tf_dev_bot_throwhold_cvar = { "tf_dev_bot_throwhold", "0", 0 };		// P15ba.10: seconds the pin stays out before the release (the abort test)
 cvar_t tf_dev_bot_blindfire_cvar = { "tf_dev_bot_blindfire", "-1", 0 };		// P15ba.9: -1 roll the blind fire once per flash, 0 never, 1 always
 void TF_Bot_RegisterBlindTest( void );
+void TF_Bot_RegisterGrenadeTest( void );
 #endif
 
 void tf_bot_manager::RegisterCvars( void )
@@ -602,6 +617,9 @@ void tf_bot_manager::RegisterCvars( void )
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER( &tf_bot_debug_cvar );
 	CVAR_REGISTER( &tf_dev_bot_blindfire_cvar );
+	CVAR_REGISTER( &tf_dev_bot_throwwill_cvar );
+	CVAR_REGISTER( &tf_dev_bot_throwhold_cvar );
+	TF_Bot_RegisterGrenadeTest();
 	CVAR_REGISTER( &tf_dev_flash_spare_cvar );
 	TF_Bot_RegisterBlindTest();
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_pause", Cmd_DevPause_f );
@@ -690,28 +708,51 @@ CTfBot *tf_bot_manager::Find( int entIndex )
 void tf_bot_manager::RoundStartBegin( void )
 {
 	g_inRoundStart = true;
+	for( int t = 0; t < 3; t++ )
+		g_spotCount[t] = 0;
+}
+
+void tf_bot_manager::MarkSpot( CBasePlayer *thrower, const Vector &pos, float now, float hold )
+{
+	const int t = TeamOf( thrower );
+	tf_bot::TeamSpot s = { { pos.x, pos.y, pos.z }, now + hold };
+	if( g_spotCount[t] < tf_bot::kTeamSpotMax )
+	{
+		g_spots[t][g_spotCount[t]++] = s;
+		return;
+	}
+	int oldest = 0;
+	for( int i = 1; i < g_spotCount[t]; i++ )
+		if( g_spots[t][i].until < g_spots[t][oldest].until )
+			oldest = i;
+	g_spots[t][oldest] = s;
+}
+
+bool tf_bot_manager::SpotTaken( CBasePlayer *thrower, const Vector &pos, float now )
+{
+	const int t = TeamOf( thrower );
+	const tf_bot::Vec3 p = { pos.x, pos.y, pos.z };
+	return tf_bot::SpotTaken( g_spots[t], g_spotCount[t], p, now );
 }
 
 void tf_bot_manager::OnRoundStart( void )
 {
 	g_inRoundStart = false;
-	if( tf_bot_random_primary.value == 0.0f )
-		return;
 	for( int i = 1; i <= MaxClients(); i++ )
 	{
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
 		if( g_bots[i] && p && p->IsAlive() && !g_bots[i]->Kicking())
-			g_bots[i]->GiveRolledPrimary( p, "round" );
+			GiveBotKit( g_bots[i], p, "round" );
 	}
 }
 
 void tf_bot_manager::OnBotSpawn( CBasePlayer *pl )
 {
-	if( g_inRoundStart || tf_bot_random_primary.value == 0.0f || !pl || !FBitSet( pl->pev->flags, FL_FAKECLIENT ))
+	if( g_inRoundStart || !pl || !FBitSet( pl->pev->flags, FL_FAKECLIENT ))
 		return;
 	CTfBot *b = Find( pl->entindex());
 	if( b && !b->Kicking())
-		b->GiveRolledPrimary( pl, "spawn" );
+		GiveBotKit( b, pl, "spawn" );
 }
 
 int tf_bot_manager::Count( void )
@@ -796,8 +837,8 @@ bool tf_bot_manager::Add( tf_bot::TeamArg team, tf_bot::Difficulty d, const char
 	}
 	ALERT( at_console, "TFBOT add slot=%d name=%s team=%s difficulty=%s personality=%s why=%s\n", idx, nm, pl->m_szTeamName[0] ? pl->m_szTeamName : "none", tf_bot::Name( d ), tf_bot::Name( pers ), why ? why : "" );
 	ALERT( at_console, "TFBOT class slot=%d class=%s p=%.0f\n", idx, tf_bot::ClassName( g_bots[idx]->Class()), g_bots[idx]->Preference());
-	if( tf_bot_random_primary.value != 0.0f && pl->IsAlive())
-		g_bots[idx]->GiveRolledPrimary( pl, "spawn" );
+	if( pl->IsAlive())
+		GiveBotKit( g_bots[idx], pl, "spawn" );
 	return true;
 }
 
