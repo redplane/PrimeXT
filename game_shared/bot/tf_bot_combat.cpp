@@ -164,7 +164,7 @@ float RateWeapon( int weaponClass, float dist, Difficulty d, Personality p )
 		{ 10.0f, 50.0f, 100.0f },	// sniper rifle
 		{ 70.0f, 50.0f, 20.0f },	// submachine gun
 		{ 0.0f, 0.0f, 0.0f },		// equipment
-		{ 0.0f, 0.0f, 0.0f },		// grenade (P15ac: bots do not throw grenades yet; the future bot grenade task changes this row)
+		{ 0.0f, 0.0f, 0.0f },		// grenade (never rated as a gun: P15ba.10 bots throw it through the ThrowGrenade task, a throw selects it by name)
 		{ 0.0f, 0.0f, 0.0f },		// tool (P15ae: the dev meter is never rated)
 		{ 0.0f, 0.0f, 0.0f },		// melee (P15as.3: a bot never prefers the knife over a gun; P15as.4 keeps 0: it is the weapon only when no gun is usable)
 	};

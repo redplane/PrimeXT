@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_combat.h"
 #include "bot/tf_bot_vip.h"
 #include "bot/tf_bot_blind.h"
+#include "bot/tf_bot_grenade.h"
 #include "nav/tf_nav_blockers.h"
 
 class CBasePlayer;
@@ -82,6 +83,17 @@ public:
 	float FlashImg( void ) const { return m_flashImg; }
 	const char *LastRetreatEnd( void ) const { return m_retreatEnd; }
 	float FlashAt( void ) const { return m_flashAt; }
+	// P15ba.10: grenades (tf_bot_grenade_run.cpp)
+	void GiveRoundGrenades( CBasePlayer *pl, const char *why );	// the round give: the M61 and the flashbang topped up to their max carry (the as_ ban, melee-only maps, the VIP kit)
+	// plan a throw of this kind at this landing (the aim solved against the real flight, the ThrowGrenade task pushed); public: P15ba.8 calls it with Opportunity::Shield
+	bool PlanThrow( CBasePlayer *pl, tf_bot::GrenadeKind k, const Vector &landing, int targetEnt, tf_bot::Opportunity why );
+	void AbortThrow( const char *why );
+	bool Throwing( void ) const { return m_throw.active; }
+	float PushUntil( void ) const { return m_pushUntil; }
+#ifdef TF_DEV_TESTS
+	bool TestNoteEnemyAheadOnRoute( float ahead );	// test build: a team report of an enemy on the bot's own path about `ahead` u from here (the route opportunity); false when it walks no path
+#endif
+	int GrenadeCount( CBasePlayer *pl, tf_bot::GrenadeKind k ) const;
 	void SetStand( bool s ) { m_stand = s; }	// test build: it sees, aims and fires but never walks	// test build: stand or crouch while paused
 
 private:
@@ -108,6 +120,10 @@ private:
 	void BackAway( CBasePlayer *pl, float dt );
 	void BlindFireStep( CBasePlayer *pl, float now, const Vector &threat, bool &attack );
 	void BlindCheck( CBasePlayer *pl, float now );		// the 10 Hz sight edge (called by BrainDecide)
+	// P15ba.10 (tf_bot_grenade_run.cpp)
+	void NoteKnown( float now );				// the last non-Server position of every enemy the bot knows (a Server note must never aim a grenade)
+	void GrenadeStep( CBasePlayer *pl, float now, bool haveSeen );	// the 2 Hz opportunity check
+	void ThrowStep( CBasePlayer *pl, float dt );		// the ThrowGrenade task
 	void PickupStep( CBasePlayer *pl, float dt );
 	// phase D (tf_bot_ammo.cpp)
 	void AmmoStep( CBasePlayer *pl, float now, bool haveSeen, float nearest );
@@ -244,6 +260,39 @@ private:
 	float m_burstPhaseAt = 0.0f, m_burstPause = 0.0f;
 	unsigned short m_extraButtons = 0;
 	char m_retreatEnd[8] = "";
+public:
+	// P15ba.10: what the bot knows about the enemies, the throw in progress and the push after it
+	struct KnownEnemy { int ent = 0; tf_bot::KnowSource src = tf_bot::KnowSource::Seen; Vector pos = Vector( 0, 0, 0 ); float time = -100.0f; };
+	struct ThrowState
+	{
+		enum Phase { Draw = 0, Aim, Pull, Release, Wait };
+		bool active = false;
+		tf_bot::GrenadeKind kind = tf_bot::GrenadeKind::None;
+		tf_bot::Opportunity why = tf_bot::Opportunity::None;
+		int phase = Draw, targetEnt = 0, countStart = 0;
+		Vector land = Vector( 0, 0, 0 ), enemyPos = Vector( 0, 0, 0 );
+		float yaw = 0.0f, pitch = 0.0f, err = 0.0f, startAt = 0.0f, selectAt = 0.0f, phaseAt = 0.0f, burstAt = 0.0f;
+	};
+	const ThrowState &ThrowNow( void ) const { return m_throw; }
+	float LastThrowAt( tf_bot::GrenadeKind k ) const { return m_throwAt[k == tf_bot::GrenadeKind::Flash ? 1 : 0]; }
+	int ThrownTotal( void ) const { return m_thrown; }
+private:
+	KnownEnemy m_known[8];
+	int m_nKnown = 0;
+	ThrowState m_throw;
+	float m_throwAt[2] = { -100.0f, -100.0f };	// the last throw per type: frag, flash
+	float m_nextGrenade = 0.0f, m_grenFailUntil = 0.0f, m_oppAt = -100.0f, m_pushUntil = 0.0f, m_skipLogAt = 0.0f;
+	int m_oppKey = -1, m_thrown = 0;
+	bool m_oppWon = false;
+	struct AimCache { bool valid = false; tf_bot::GrenadeKind kind = tf_bot::GrenadeKind::None; Vector land = Vector( 0, 0, 0 ); float yaw = 0.0f, pitch = 0.0f, err = 0.0f, at = -100.0f; Vector impact = Vector( 0, 0, 0 ); };
+	AimCache m_aim;
+	bool SolveAim( CBasePlayer *pl, tf_bot::GrenadeKind k, const Vector &landing, float &yaw, float &pitch, float &err, Vector *impact = nullptr );	// impact: where the traced flight first meets the floor
+	bool ThrowSafe( CBasePlayer *pl, tf_bot::GrenadeKind k, const Vector &landing, const char *&why ) const;
+public:
+	bool FragLandingFor( CBasePlayer *pl, const Vector &enemyPos, Vector &landing, const char *&why );	// D4: a safe, reachable frag landing on the enemy's position
+	bool FlashLandingFor( CBasePlayer *pl, const Vector &enemyPos, Vector &landing, int &candidates );	// D3: a flash landing that blinds him and neither the bot nor a teammate
+private:
+	void StartPush( CBasePlayer *pl, float now );
 public:
 	struct Face { bool on = false; int ent = 0; Vector pos = Vector( 0, 0, 0 ); };	// the view stays on this point while the path drives the walk (D4)
 	struct RetreatState

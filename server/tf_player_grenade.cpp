@@ -126,7 +126,7 @@ void CPlayerGrenade::GrenadeTouch( CBaseEntity *pOther )
 
 	const tf_grenade::V3 vout = tf_grenade::BounceVelocity( ToV3( vin ), vn );
 	const float speedIn = vin.Length(), speedOut = ToVec( vout ).Length();
-	ALERT( at_aiconsole, "TFGREN bounce ent=%d n=%d speed=%.1f->%.1f normal=(%.2f %.2f %.2f) %s dist=%.1f m\n", entindex(), m_iBounces, speedIn, speedOut, n.x, n.y, n.z, floor ? "floor" : "wall", Vector( GetAbsOrigin().x - m_vecReleaseOrigin.x, GetAbsOrigin().y - m_vecReleaseOrigin.y, 0 ).Length() / tf_grenade::kInchesPerMeter );
+	ALERT( at_aiconsole, "TFGREN bounce ent=%d n=%d speed=%.1f->%.1f normal=(%.2f %.2f %.2f) %s dist=%.1f m at=(%.0f %.0f %.0f)\n", entindex(), m_iBounces, speedIn, speedOut, n.x, n.y, n.z, floor ? "floor" : "wall", Vector( GetAbsOrigin().x - m_vecReleaseOrigin.x, GetAbsOrigin().y - m_vecReleaseOrigin.y, 0 ).Length() / tf_grenade::kInchesPerMeter, GetAbsOrigin().x, GetAbsOrigin().y, GetAbsOrigin().z );
 
 	Vector av = GetLocalAvelocity();
 	av = av * tf_grenade::kSpinKeepOnBounce;
@@ -369,8 +369,8 @@ void CPlayerGrenade::Explode( TraceResult *pTrace, int bitsDamageType )
 		if( e->pev->takedamage != DAMAGE_NO )
 			hits++;
 
-	ALERT( at_aiconsole, "TFGREN explode ent=%d w=%d fuse=%.2f radius=%.1f dmg=%.1f hits=%d owner=%d kind=%s\n", entindex(), m_iWeaponId, m_flFuse, radius, damage, hits, pevOwner ? ENTINDEX( ENT( pevOwner )) : 0,
-		def ? tf_grenade::BlastKindName( def->blastKind ) : "frag" );
+	ALERT( at_aiconsole, "TFGREN explode ent=%d w=%d fuse=%.2f radius=%.1f dmg=%.1f hits=%d owner=%d kind=%s at=(%.0f %.0f %.0f)\n", entindex(), m_iWeaponId, m_flFuse, radius, damage, hits, pevOwner ? ENTINDEX( ENT( pevOwner )) : 0,
+		def ? tf_grenade::BlastKindName( def->blastKind ) : "frag", absOrigin.x, absOrigin.y, absOrigin.z );
 
 	if( def )
 		kBlastFns[(int)def->blastKind]( *this, *def, absOrigin, pevOwner, pTrace, bitsDamageType );
