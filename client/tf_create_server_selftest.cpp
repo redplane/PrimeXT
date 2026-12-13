@@ -47,9 +47,9 @@ void TestDefaultPlay( void )
 {
 	Check( DefaultPlayFor( "de_dust2" ) == DefaultPlay::BombDefuse && DefaultPlayFor( "DE_Nuke" ) == DefaultPlay::BombDefuse, "DefaultPlayFor: de_dust2 and DE_Nuke are bomb defuse" );
 	bool dm = true;
-	for( const char *m : { "as_oilrig", "es_trinity", "awp_map", "crossfire", "", "_test" } )
+	for( const char *m : { "es_trinity", "awp_map", "crossfire", "", "_test" } )
 		dm = dm && DefaultPlayFor( m ) == DefaultPlay::Deathmatch;
-	Check( dm && DefaultPlayFor( nullptr ) == DefaultPlay::Deathmatch, "DefaultPlayFor: as_, es_, awp_, no prefix, empty, nullptr are deathmatch" );
+	Check( dm && DefaultPlayFor( nullptr ) == DefaultPlay::Deathmatch, "DefaultPlayFor: es_, awp_, no prefix, empty, nullptr are deathmatch (as_ is VIP rounds since P15ba.1)" );
 	Check( DefaultPlayFor( "cs_office" ) == DefaultPlay::TeamRounds && DefaultPlayFor( "CS_Italy" ) == DefaultPlay::TeamRounds, "DefaultPlayFor: cs_ maps are team rounds (P15az.7)" );
 	Check( DefaultPlayFor( "fy_dust_c11" ) == DefaultPlay::MeleeTeamRounds && DefaultPlayFor( "AIM_map" ) == DefaultPlay::MeleeTeamRounds, "DefaultPlayFor: fy_ and AIM_ are team rounds with the melee-only spawn (P15az.7)" );
 	Check( !strcmp( DefaultPlayLabel( DefaultPlay::BombDefuse ), "bomb defuse" ) && !strcmp( DefaultPlayLabel( DefaultPlay::Deathmatch ), "deathmatch" )
@@ -63,7 +63,7 @@ void TestDefaultPlay( void )
 	Check( MapEntry( "de_dust2", tiny, sizeof( tiny )) == 0 && tiny[0] == '\0' && MapEntry( "x", nullptr, 4 ) == 0 && MapEntry( "x", buf, 0 ) == 0, "MapEntry: a buffer that is too small gives 0 and an empty text" );
 	Check( RoundsActive( Mode::Default, "de_dust2" ) && RoundsActive( Mode::Default, "cs_office" ) && RoundsActive( Mode::Default, "fy_x" ) && RoundsActive( Mode::Default, "AIM_x" )
 		&& !RoundsActive( Mode::TeamDeathmatch, "de_dust2" ) && !RoundsActive( Mode::TeamDeathmatch, "fy_x" ) && !RoundsActive( Mode::FreeForAll, "de_dust2" ) && !RoundsActive( Mode::Default, "" )
-		&& !RoundsActive( Mode::Default, "crossfire" ) && !RoundsActive( Mode::Default, "as_x" ), "RoundsActive: only Default on a de_, fy_, aim_ or cs_ map (P15az.7)" );
+		&& !RoundsActive( Mode::Default, "crossfire" ) && RoundsActive( Mode::Default, "as_x" ), "RoundsActive: only Default on a de_, fy_, aim_, cs_ or as_ map (P15az.7, P15ba.1)" );
 }
 
 void TestSaved( void )

@@ -49,6 +49,7 @@ Gameplay GameplayFor( tf_game_mode::Mode m )
 	case tf_game_mode::Mode::TeamDeathmatch: return Gameplay::TeamDeathmatch;
 	case tf_game_mode::Mode::FreeForAll: return Gameplay::FreeForAll;
 	case tf_game_mode::Mode::Elimination: return Gameplay::TeamRounds;
+	case tf_game_mode::Mode::VipAssassination: return Gameplay::TeamRounds;	// P15ba.1
 	default: return Gameplay::Deathmatch;
 	}
 }

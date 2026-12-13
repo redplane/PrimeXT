@@ -64,6 +64,11 @@ bool FromSetting( const char *value, Mode &out, bool &known )
 		out = Mode::Elimination;	// P15az.7
 		return true;
 	}
+	if( WordIs( b, e, "vip" ) || WordIs( b, e, "as" ) || WordIs( b, e, "assassination" ))
+	{
+		out = Mode::VipAssassination;	// P15ba.1
+		return true;
+	}
 	if( WordIs( b, e, "tdm" ) || WordIs( b, e, "teamdeathmatch" ))
 	{
 		out = Mode::TeamDeathmatch;
@@ -93,17 +98,17 @@ Mode FromMapName( const char *map, Missing &missing )
 		return Mode::Elimination;
 	}
 	if( PrefixIs( map, "as_" ))
-		missing = Missing::Vip;
-	else if( PrefixIs( map, "es_" ))
+		return Mode::VipAssassination;	// P15ba.1: VIP assassination team rounds (Missing::Vip stays in the enum, unused)
+	if( PrefixIs( map, "es_" ))
 		missing = Missing::Escape;
 	return Mode::Classic;
 }
 
 bool KeepsBombSites( Mode m ) { return m == Mode::BombDefuse; }
 
-bool HasTeams( Mode m ) { return m == Mode::BombDefuse || m == Mode::TeamDeathmatch || m == Mode::Elimination; }
+bool HasTeams( Mode m ) { return m == Mode::BombDefuse || m == Mode::TeamDeathmatch || m == Mode::Elimination || m == Mode::VipAssassination; }
 
-bool PlaysTeamRounds( Mode m ) { return m == Mode::BombDefuse || m == Mode::Elimination; }
+bool PlaysTeamRounds( Mode m ) { return m == Mode::BombDefuse || m == Mode::Elimination || m == Mode::VipAssassination; }
 
 Resolution Resolve( const char *setting, const char *map, bool multiplayer )
 {
@@ -122,7 +127,7 @@ Resolution Resolve( const char *setting, const char *map, bool multiplayer )
 		r.source = isPrefix ? Source::Prefix : Source::Default;
 	}
 	r.requested = r.mode;
-	if( !multiplayer && ( r.mode == Mode::BombDefuse || r.mode == Mode::TeamDeathmatch || r.mode == Mode::FreeForAll || r.mode == Mode::Elimination ))
+	if( !multiplayer && ( r.mode == Mode::BombDefuse || r.mode == Mode::TeamDeathmatch || r.mode == Mode::FreeForAll || r.mode == Mode::Elimination || r.mode == Mode::VipAssassination ))
 	{
 		r.mode = Mode::Classic;
 		r.spDowngraded = true;
@@ -139,6 +144,7 @@ const char *Name( Mode m )
 	case Mode::TeamDeathmatch: return "team-deathmatch";
 	case Mode::FreeForAll: return "free-for-all";
 	case Mode::Elimination: return "elimination";
+	case Mode::VipAssassination: return "vip-assassination";
 	}
 	return "";
 }

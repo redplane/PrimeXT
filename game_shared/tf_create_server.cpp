@@ -60,6 +60,8 @@ DefaultPlay DefaultPlayFor( const char *map )
 		return DefaultPlay::BombDefuse;
 	if( m == tf_game_mode::Mode::Elimination )
 		return tf_map_loadout::RuleForMap( map ) == tf_map_loadout::MapRule::MeleeOnly ? DefaultPlay::MeleeTeamRounds : DefaultPlay::TeamRounds;
+	if( m == tf_game_mode::Mode::VipAssassination )
+		return DefaultPlay::VipRounds;	// P15ba.1
 	return DefaultPlay::Deathmatch;
 }
 
@@ -71,6 +73,7 @@ const char *DefaultPlayLabel( DefaultPlay p )
 	case DefaultPlay::Deathmatch: return "deathmatch";
 	case DefaultPlay::MeleeTeamRounds: return "team rounds, melee only";
 	case DefaultPlay::TeamRounds: return "team rounds";
+	case DefaultPlay::VipRounds: return "VIP assassination";
 	}
 	return "";
 }
