@@ -23,6 +23,7 @@
 #include "parsemsg.h"
 
 DECLARE_MESSAGE( m_Health, Health )
+DECLARE_MESSAGE( m_Health, Battery )
 DECLARE_MESSAGE( m_Health, Damage )
 
 #define PAIN_NAME	"sprites/640_pain.spr"
