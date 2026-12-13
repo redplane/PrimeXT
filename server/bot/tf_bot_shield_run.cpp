@@ -356,20 +356,6 @@ void CTfBot::ShieldPostureStep( CBasePlayer *pl, float now )
 			m_shieldUp = false;		// the raise did not happen (the switch was refused): the weapon step takes over again
 	}
 
-	// D2: the shield up, the view on the threat: the fight target if Seen, else the nearest remembered enemy within kShieldThreatRange (a Server note too: bots may know hidden positions)
-	if( m_vsFaceOn || m_retreat.active )
-	{
-		m_shieldFaceOn = false;
-		return;
-	}
-	const bool raised = m_shieldUp && in.shieldActive;
-	if( !raised )
-	{
-		if( m_shieldFaceOn )
-			SetFace( false, 0, Vector( 0, 0, 0 ));
-		m_shieldFaceOn = false;
-		return;
-	}
 	int tent = 0;
 	Vector tpos( 0, 0, 0 );
 	const Entry *se = m_targetEnt > 0 ? m_mem.LastKnown( m_targetEnt ) : nullptr;
@@ -396,6 +382,35 @@ void CTfBot::ShieldPostureStep( CBasePlayer *pl, float now )
 			}
 		}
 	}
+#ifdef TF_DEV_TESTS
+	if( m_adv.threat > 0 && tent > 0 )
+	{
+		// the test arms this (advance): one sample per brain tick while a threat is known: is the shield in hand, and is the view on the threat the posture chose (D2)
+		m_adv.samples++;
+		if( in.shieldActive )
+			m_adv.up++;
+		if( now - m_adv.startAt > 1.0f )
+		{
+			m_adv.afterFirst++;
+			if( fabsf( NormalizeAngle( m_viewYaw - YawTo( pl->pev->origin, tpos ))) <= 30.0f )
+				m_adv.faced++;
+		}
+	}
+#endif
+	// D2: the shield up, the view on the threat: the fight target if Seen, else the nearest remembered enemy within kShieldThreatRange (a Server note too: bots may know hidden positions)
+	if( m_vsFaceOn || m_retreat.active )
+	{
+		m_shieldFaceOn = false;
+		return;
+	}
+	const bool raised = m_shieldUp && in.shieldActive;
+	if( !raised )
+	{
+		if( m_shieldFaceOn )
+			SetFace( false, 0, Vector( 0, 0, 0 ));
+		m_shieldFaceOn = false;
+		return;
+	}
 	if( tent > 0 )
 	{
 		SetFace( true, tent, tpos );
@@ -418,24 +433,6 @@ void CTfBot::ShieldPostureStep( CBasePlayer *pl, float now )
 			ALERT( at_aiconsole, "TFBOT shield-face slot=%d threat=path err=0\n", m_index );
 		}
 	}
-#ifdef TF_DEV_TESTS
-	if( m_adv.threat > 0 )
-	{
-		CBaseEntity *te = CBaseEntity::Instance( INDEXENT( m_adv.threat ));
-		if( te && te->IsPlayer())
-		{
-			m_adv.samples++;
-			if( in.shieldActive )
-				m_adv.up++;
-			if( now - m_adv.startAt > 1.0f )
-			{
-				m_adv.afterFirst++;
-				if( fabsf( NormalizeAngle( m_viewYaw - YawTo( pl->pev->origin, te->pev->origin ))) <= 30.0f )
-					m_adv.faced++;
-			}
-		}
-	}
-#endif
 }
 
 // ---- D5 rule 4 / 5, D11: walk round to his side (or behind him when pressing), or straight at him, the view on him. Returns true when the walk is over (arrived / no path) ----

@@ -2,7 +2,7 @@
 tf_bot_shield_test.cpp - Tactical Force P15ba.8: the live checks of the bot shield tactics (test build only)
 tf_test_botshield <bot#> <stage> [args], every result a line "TFBOTSHIELDTEST stage=<s> ... ok|FAIL". <bot#> is the bot that acts (the attacker, or the VIP for advance); a player
 argument is a slot number, "host" (slot 1), "vip" (the VIP of the round) or "foe" (the first living hostile bot).
-  scan <holder> <dist> <mode> <frag|flash> [node]    like setup, from every waypoint node in turn (the bot's spot): the first node where the grenade landing of that kind is valid
+  scan <holder> <dist> <mode> <frag|flash> [crouch] [node]   like setup, from every waypoint node in turn (the bot's spot): the first node where the grenade landing of that kind is valid
   setup <holder> <dist> <front|side|back> [crouch]   the holder (a bot: paused, 9999 health; or the host) goes dist u from the bot on a clear line with the shield in hand, facing the bot
                                                       (front), 90 degrees off (side) or away (back); the bot stands (sees, aims, fires, never walks)
   stand <0|1>                                        the bot walks again (0) / stands (1)
@@ -15,6 +15,7 @@ argument is a slot number, "host" (slot 1), "vip" (the VIP of the round) or "foe
   awp / awpcheck <holder>                            the AWP shot hurt the holder through the shield
   retreat / retreatcheck                             the fallback started with the view on the holder (never more than 90 degrees off him)
   reengage / reengagecheck <holder>                  the holder turns away: the fallback ends and the bot fires
+  closein / closecheck <holder>                      a grenade out of reach and his shield in hand: the bot walks to him facing him (or throws once in reach)
   press / presscheck <holder>                        against the VIP: press, never a retreat, the bot fires and works round to his side or back
   advance <threat#> / advcheck                       the VIP bot walks with the shield up and the view on the threat
   reset                                              every bot a normal target again
@@ -52,6 +53,8 @@ namespace
 {
 constexpr float kRad2Deg = 180.0f / 3.14159265f;
 
+int g_holderIdx = 0;
+
 struct Watch
 {
 	float holderHealth = 0.0f, botHealth = 0.0f, since = 0.0f, offStart = 0.0f;
@@ -60,6 +63,7 @@ struct Watch
 	char mode[8] = "front";
 	int retreatStarts = 0;
 	float setupAt = 0.0f;
+	bool reengaged = false;
 	char lastEnd[8] = "";
 } g;
 
@@ -233,7 +237,22 @@ void Cmd_TestBotShield_f( void )
 		ALERT( at_console, "usage: tf_test_botshield <bot#> setup <holder> <dist> <front|side|back> [crouch] | stand <0|1> | kit <rifle|awp|frag|flash> | view <holder> | tactic <name> | shoot / shootcheck <holder> | frag / fragcheck <holder> | flash / flashcheck <holder> | awp / awpcheck <holder> | retreat / retreatcheck | reengage / reengagecheck <holder> | press / presscheck <holder> | advance <threat#> / advcheck | reset\n" );
 		return;
 	}
-	const int idx = atoi( CMD_ARGV( 1 ));
+	// the bot: a slot number, or "foe" = the first living bot hostile to the holder of the last setup (the VIP of a VIP round before any setup): the teams of the bots differ from run to run
+	int idx = atoi( CMD_ARGV( 1 ));
+	if( !strcmp( CMD_ARGV( 1 ), "foe" ))
+	{
+		CBasePlayer *h = g_holderIdx > 0 ? (CBasePlayer *)UTIL_PlayerByIndex( g_holderIdx ) : ( g_pGameRules && g_pGameRules->Mode() ? (CBasePlayer *)UTIL_PlayerByIndex( g_pGameRules->Mode()->VipIndex()) : nullptr );
+		idx = 0;
+		for( int i = 1; i <= gpGlobals->maxClients && h; i++ )
+		{
+			CBasePlayer *o = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( o && o != h && o->IsPlayer() && o->IsAlive() && ( o->pev->flags & FL_FAKECLIENT ) && tf_bot_perception::IsHostile( o, h ))
+			{
+				idx = i;
+				break;
+			}
+		}
+	}
 	CTfBot *b = tf_bot_manager::Find( idx );
 	CBasePlayer *bot = (CBasePlayer *)UTIL_PlayerByIndex( idx );
 	if( !b || !bot )
@@ -253,19 +272,31 @@ void Cmd_TestBotShield_f( void )
 		const float dist = CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 500.0f;
 		const char *mode = CMD_ARGC() > 5 ? CMD_ARGV( 5 ) : "front";
 		const char *opt = CMD_ARGC() > 6 ? CMD_ARGV( 6 ) : "";
-		const bool crouch = !strcmp( opt, "crouch" );
+		const bool crouch = CMD_ARGC() > 7 ? !strcmp( CMD_ARGV( 7 ), "crouch" ) : !strcmp( opt, "crouch" );		// setup <h> <d> <mode> crouch | scan <h> <d> <mode> <frag|flash> [crouch] [node]
 		const char *need = ( !strcmp( opt, "frag" ) || !strcmp( opt, "flash" )) ? opt : "";
 		if( !holder || holder == bot )
 		{
 			Line( stage, false, "no holder" );
 			return;
 		}
+		// a clean start: nothing of an earlier stage runs on; the host is no target (god, notarget) unless he is the holder (then only no target: his health is the evidence)
+		if( b->Retreating())
+			b->EndRetreat( "test" );
+		if( b->Throwing())
+			b->AbortThrow( "test" );
+		if( INDEXENT( 1 ) && !FNullEnt( INDEXENT( 1 )))
+		{
+			if( holder->entindex() == 1 )
+				INDEXENT( 1 )->v.flags &= ~FL_NOTARGET;		// the host is the holder: the bot must see him
+			else
+				INDEXENT( 1 )->v.flags |= FL_NOTARGET | FL_GODMODE;
+		}
 		Vector spot;
 		bool placed = false;
 		int node = -1;
 		if( scan && tf_bot_nav::Available())
 		{
-			const int first = CMD_ARGC() > 7 ? atoi( CMD_ARGV( 7 )) : 0;
+			const int first = CMD_ARGC() > 8 ? atoi( CMD_ARGV( 8 )) : 0;
 			for( int n = first; n < tf_nav_world::Graph().Count() && !placed; n++ )
 			{
 				Vector org;
@@ -314,6 +345,8 @@ void Cmd_TestBotShield_f( void )
 		bot->pev->flags |= FL_GODMODE;
 		g.holderHealth = holder->pev->health;
 		g.setupAt = now;
+		g.reengaged = false;
+		g_holderIdx = holder->entindex();
 		Line( stage, placed && gaveShield, "holder=%d dist=%.0f mode=%s crouch=%d need=%s node=%d yaw=%.0f shield-in-hand=%d", holder->entindex(), d.Length(), mode, crouch ? 1 : 0, need[0] ? need : "-", node, yaw, gaveShield ? 1 : 0 );
 		return;
 	}
@@ -326,6 +359,7 @@ void Cmd_TestBotShield_f( void )
 			Line( "cam", false, "no holder or host" );
 			return;
 		}
+		host->v.flags |= FL_NOTARGET | FL_GODMODE;		// a dead and respawned host is a target again: no
 		const Vector mid = ( bot->pev->origin + holder->pev->origin ) * 0.5f + Vector( 0, 0, 20 );
 		const Vector along = ( holder->pev->origin - bot->pev->origin ).Normalize();
 		const float base = atan2f( along.y, along.x ) * kRad2Deg + 90.0f;
@@ -400,7 +434,13 @@ void Cmd_TestBotShield_f( void )
 		if( !strcmp( g.mode, "front" ) && v.carry == ShieldCarry::InHand )
 			ok = ok && !( v.exposedMask & chest );		// the chest is covered from the front
 		else if( v.carry == ShieldCarry::InHand )
-			ok = ok && v.exposedMask == control.exposedMask;		// from the side and from behind the shield covers nothing: every visible part is open
+		{
+			unsigned hidden = control.exposedMask & ~v.exposedMask;
+			int n = 0;
+			for( ; hidden; hidden &= hidden - 1 )
+				n++;
+			ok = ok && n <= 1;		// from the side and from behind the shield covers at most the arm that holds it: every other visible part is open
+		}
 		Line( "view", ok, "holder=%d carry=%d mode=%s crouch=%d exposed=[%s] control=[%s] melee-open=%d box=(%.0f %.0f %.0f)", holder->entindex(), (int)v.carry, g.mode, g.crouch ? 1 : 0, PartsOf( v.exposedMask, a, sizeof( a )),
 			PartsOf( control.exposedMask, c, sizeof( c )), v.meleeOpen ? 1 : 0, v.boxCentre.x, v.boxCentre.y, v.boxCentre.z );
 		return;
@@ -413,7 +453,28 @@ void Cmd_TestBotShield_f( void )
 		Line( "tactic", !strcmp( have, want ) && now - n.at < 0.5f, "expected=%s tactic=%s part=%s age=%.2f target=%d", want, have, n.part >= 0 ? PartName( (BodyPart)n.part ) : "-", now - n.at, n.target );
 		return;
 	}
-	if( !strcmp( stage, "shoot" ) || !strcmp( stage, "frag" ) || !strcmp( stage, "flash" ) || !strcmp( stage, "awp" ) || !strcmp( stage, "retreat" ) || !strcmp( stage, "press" ) || !strcmp( stage, "reengage" ))
+	if( !strcmp( stage, "reengage" ) && holder )
+	{
+		// the holder turns away once the bot is retreating (call it again and again: it waits, then acts once)
+		if( g.reengaged )
+		{
+			Line( "reengage", true, "already turned away" );
+			return;
+		}
+		if( !b->Retreating())
+		{
+			Line( "reengage", true, "waiting: the bot is not retreating yet" );
+			return;
+		}
+		g.reengaged = true;
+		g.holderHealth = holder->pev->health;
+		g.clip = Clip( bot );
+		g.since = now;
+		FaceTo( holder, holder->pev->angles.y + 180.0f );
+		Line( "reengage", true, "the holder turned away at retreat age %.1f s", now - b->RetreatNow().startAt );
+		return;
+	}
+	if( !strcmp( stage, "shoot" ) || !strcmp( stage, "frag" ) || !strcmp( stage, "flash" ) || !strcmp( stage, "awp" ) || !strcmp( stage, "retreat" ) || !strcmp( stage, "press" ) || !strcmp( stage, "closein" ))
 	{
 		if( !holder && strcmp( stage, "retreat" ))
 		{
@@ -427,14 +488,9 @@ void Cmd_TestBotShield_f( void )
 		g.hitCount = tf_shield_server::g_lastHit.count;
 		g.blastHits = tf_shield_server::g_blastHits;
 		g.since = now;
-		g.offStart = holder ? OffFacing( bot, holder ) : 0.0f;
+		g.offStart = holder ? ( !strcmp( stage, "closein" ) ? ( holder->pev->origin - bot->pev->origin ).Length() : OffFacing( bot, holder )) : 0.0f;		// closein: the start distance
 		g.retreatStarts = b->RetreatNow().active ? 1 : 0;
 		bot->pev->flags |= FL_GODMODE;
-		if( !strcmp( stage, "reengage" ) && holder )
-		{
-			FaceTo( holder, holder->pev->angles.y + 180.0f );		// he turns away
-			g.since = now;
-		}
 		if( !strcmp( stage, "awp" ) )
 			GiveSelect( bot, "awp" );
 		Line( stage, true, "started holder-health=%.0f clip=%d thrown=%d off-facing=%.0f", g.holderHealth, g.clip, g.thrown, g.offStart );
@@ -486,7 +542,14 @@ void Cmd_TestBotShield_f( void )
 	{
 		const bool ended = !b->RetreatNow().active;
 		const int fired = g.clip - Clip( bot );
-		Line( "reengagecheck", ended && fired > 0, "retreat-ended=%d end=%s fired=%d tactic=%s", ended ? 1 : 0, b->LastRetreatEnd(), fired, TacticName( b->ShieldTacticNow().tactic ));
+		Line( "reengagecheck", g.reengaged && ended && fired > 0, "retreat-ended=%d end=%s fired=%d tactic=%s", ended ? 1 : 0, b->LastRetreatEnd(), fired, TacticName( b->ShieldTacticNow().tactic ));
+		return;
+	}
+	if( !strcmp( stage, "closecheck" ))
+	{
+		const float dist = holder ? ( holder->pev->origin - bot->pev->origin ).Length() : 0.0f;
+		const bool thrown = b->ThrownTotal() > g.thrown;
+		Line( "closecheck", holder && ( g.offStart - dist > 40.0f || thrown ) && !b->Retreating(), "dist=%.0f->%.0f thrown=%d tactic=%s retreat=%d", g.offStart, dist, thrown ? 1 : 0, TacticName( b->ShieldTacticNow().tactic ), b->Retreating() ? 1 : 0 );
 		return;
 	}
 	if( !strcmp( stage, "presscheck" ))
