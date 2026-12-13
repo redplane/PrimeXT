@@ -574,6 +574,18 @@ void TestPlayerCorrectionParse( void )
 	}
 	else
 		gEngfuncs.Con_Printf( "SKIP data/players/sas.json: sas.mdl is not installed\n" );
+	{
+		int vlen = 0;
+		byte *vf = gEngfuncs.COM_LoadFile( "models/player/vip/vip.mdl", 5, &vlen );
+		if( vf )
+		{
+			gEngfuncs.COM_FreeFile( vf );
+			PlayerCorrection vip;
+			Check( LoadPlayerCorrection( "vip", vip ), "P15ba.3 data/players/vip.json exists and is valid (vip.mdl is installed)" );
+		}
+		else
+			gEngfuncs.Con_Printf( "SKIP data/players/vip.json: vip.mdl is not installed\n" );
+	}
 	Check( !LoadPlayerCorrection( "terror", none ), "P15c terror.mdl has no correction file (its Bomb bone is the anchor)" );
 }
 

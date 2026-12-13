@@ -45,6 +45,9 @@ public:
 	virtual int PlayerRelationship( CBaseEntity *pl, CBaseEntity *target, int defaultAnswer ) { return defaultAnswer; }
 	virtual bool CanHavePlayerItem( CBasePlayer *pl, CBasePlayerItem *item, bool defaultAnswer ) { return defaultAnswer; }
 	virtual bool AllowsLoadoutChange( const CBasePlayer *pl ) const { return true; }	// P15aq.3 (OQ-B): every mode allows the B loadout change; a later decision is one override
+	virtual bool AllowsDrop( const CBasePlayer *pl ) const { return true; }	// P15ba.3: the VIP cannot drop a weapon (TF_DropItem)
+	virtual bool AllowsWorldPickup( const CBasePlayer *pl ) const { return true; }	// P15ba.3: the VIP picks nothing up from the ground, a box or an armoury
+	virtual bool StripsAtSpawn( const CBasePlayer *pl ) const { return false; }	// P15ba.3: a bot of this mode that did not keep his weapons starts from nothing (the former VIP bot loses the VIP kit)
 	virtual bool SkipSpawnLoadout( CBasePlayer *pl ) { return false; }	// P15f: a survivor of a bomb-defuse round keeps what he carries (no USP top-up at the round restart)
 	// P15e: the bomb's three events (P15f turns them into round ends). planter / defuser may be null (an owner-less dev bomb, a disconnected player).
 	virtual void OnBombPlanted( CBasePlayer *planter, CBaseEntity *site ) {}

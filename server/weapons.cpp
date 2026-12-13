@@ -31,6 +31,7 @@
 #include "decals.h"
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
+#include "tf_vip_server.h"
 #include "sv_materials.h"
 #include "user_messages.h"
 #include "weapons/tf_ammo.h"
@@ -1034,6 +1035,9 @@ void CBasePlayerAmmo :: DefaultTouch( CBaseEntity *pOther )
 		return;
 	}
 
+	if ( tf_vip_server::RefusesPickup( (CBasePlayer *)pOther, STRING( pev->classname ) ) )
+		return;	// P15ba.3 (D5): the VIP takes no ammo
+
 	if (AddAmmo( pOther ))
 	{
 		if ( g_pGameRules->AmmoShouldRespawn( this ) == GR_AMMO_RESPAWN_YES )
@@ -1309,6 +1313,10 @@ void CWeaponBox::Touch( CBaseEntity *pOther )
 		// no dead guys.
 		return;
 	}
+
+	// P15ba.3 (D5): the VIP takes nothing from a box (weapons, ammo)
+	if ( tf_vip_server::RefusesPickup( (CBasePlayer *)pOther, "weaponbox" ) )
+		return;
 
 	// P14z2: the player who dropped this box cannot take it back for tf_loadout::kDropRepickDelay (a box that lands in the dropper's hull would
 	// be handed straight back). Everyone else can take it at once. The same in single-player and multiplayer.

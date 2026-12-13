@@ -29,6 +29,7 @@
 #include	"hltv.h"
 #include "user_messages.h"
 #include "tf_mode.h"
+#include "tf_vip_server.h"
 #include "bot/tf_bot_manager.h"
 #include "tf_locked_rules.h"
 #include "tf_next_map.h"
@@ -768,7 +769,7 @@ BOOL CHalfLifeMultiplay::CanHavePlayerItem( CBasePlayer *pPlayer, CBasePlayerIte
 //=========================================================
 BOOL CHalfLifeMultiplay::CanHaveItem( CBasePlayer *pPlayer, CItem *pItem )
 {
-	return TRUE;
+	return tf_vip_server::RefusesPickup( pPlayer, STRING( pItem->pev->classname ) ) ? FALSE : TRUE;	// P15ba.3 (D5): the VIP takes no item
 }
 
 //=========================================================

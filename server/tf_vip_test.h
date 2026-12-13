@@ -8,8 +8,13 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #pragma once
 
+class CBasePlayer;
+
 namespace tf_vip_test
 {
 void Think( void );	// the zone beams of tf_dev_vip_draw 1 (test build)
 void Register( void );	// tf_test_vip status|zone|start, tf_dev_vip_draw (test build)
+bool IsEquipStage( const char *what );	// P15ba.3: kit, armour, drop, pickup, give, change, switch, throw, next (test build)
+bool RunEquipStage( const char *what, CBasePlayer *vip, int formerIdx );	// true = handled (prints the TFVIPTEST line)
+void ThinkEquip( void );
 }

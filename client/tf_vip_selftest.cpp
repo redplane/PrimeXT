@@ -17,6 +17,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "filesystem_utils.h"
 #include "tf_vip_rules.h"
 #include "tf_round_rules.h"
+#include "tf_loadout_choice.h"
+#include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_grenade.h"
 #include "tf_game_mode.h"
 #include "tf_create_server.h"
 #include "nav/tf_nav_pwf.h"
@@ -211,12 +214,52 @@ void TestVipStateOf( void )
 		&& GoneWhyName( GoneWhy::None )[0] == 0, "P15ba.2 GoneWhyName: the three causes, None is empty" );
 }
 
+void TestVipKit( void )
+{
+	using namespace tf_vip_rules;
+	using tf_loadout_choice::Slot;
+	const Slot want[5] = { Slot::Primary, Slot::Secondary, Slot::Melee, Slot::Explosive, Slot::Flash };
+	const char *names[5] = { "weapon_ballisticshield", "weapon_deagle", "weapon_knife", "weapon_m61", "weapon_flashbang" };
+	bool rows = KitCount() == 5, reg = true, cat = true, grenades = true, fullReserve = true;
+	for( int i = 0; i < 5 && rows; i++ )
+	{
+		const KitItem &k = KitAt( i );
+		rows = rows && k.classname && !strcmp( k.classname, names[i] );
+		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( k.classname );
+		reg = reg && e;
+		const tf_loadout_choice::Choice *c = tf_loadout_choice::FindByClassname( k.classname );
+		cat = cat && c && c->slot == want[i];
+		const tf_grenade::Def *gd = e ? tf_grenade::DefFor( e->weaponId ) : nullptr;
+		if( gd )
+			grenades = grenades && k.grenadeCount == 1 && k.grenadeCount <= gd->maxCarry;
+		else
+			grenades = grenades && k.grenadeCount == 0;
+		fullReserve = fullReserve && ( k.fullReserve == !strcmp( k.classname, "weapon_deagle" ));
+	}
+	Check( rows, "P15ba.3 Kit: 5 rows: shield, Deagle, knife, M61, flashbang" );
+	Check( reg && cat, "P15ba.3 Kit: every row is a registry row and a loadout catalogue row in its slot (primary, secondary, melee, explosive, flash)" );
+	Check( grenades, "P15ba.3 Kit: the grenade rows hold 1 (within the max carry), the others 0" );
+	Check( fullReserve, "P15ba.3 Kit: only the Deagle has the full reserve" );
+	Check( InKit( kKitInHand ) && !strcmp( kKitInHand, "weapon_deagle" ), "P15ba.3 Kit: the Desert Eagle is the one in hand and is in the kit" );
+	Check( InKit( "weapon_m61" ) && InKit( "weapon_ballisticshield" ) && InKit( "weapon_knife" ) && InKit( "weapon_flashbang" ) && !InKit( "weapon_awp" ) && !InKit( "" ) && !InKit( nullptr ) && !InKit( "weapon_deagle2" ),
+		"P15ba.3 InKit: the five are in the kit; weapon_awp, empty, nullptr, a longer name are not" );
+	Check( KitAt( -1 ).classname == KitAt( 0 ).classname && KitAt( 99 ).classname == KitAt( 0 ).classname, "P15ba.3 KitAt: out of range returns the first row" );
+}
+
+void TestVipArmourCap( void )
+{
+	using namespace tf_vip_rules;
+	Check( ArmourCap( true ) == 200 && ArmourCap( false ) == 100 && kNormalArmourCap == 100 && kVipArmour == 200, "P15ba.3 ArmourCap: 200 for the VIP, 100 for everyone else" );
+}
+
 void VipSelfTest_f( void )
 {
 	g_passed = g_failed = g_skipped = 0;
 	TestDecideVip();
 	TestPickVip();
 	TestVipStateOf();
+	TestVipKit();
+	TestVipArmourCap();
 	TestVipMapName();
 	TestVipModeResolve();
 	TestVipCreateServer();

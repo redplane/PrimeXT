@@ -41,6 +41,7 @@ void Equip( CBasePlayer *pl, const char *why );					// Strip, game_player_equip 
 int Strip( CBasePlayer *pl, const char *why );					// everything but the C4; never a weapon box
 void Give( CBasePlayer *pl, const tf_loadout_choice::Loadout &l, const char *why );
 CBasePlayerItem *TF_GiveLoadoutItem( CBasePlayer *pl, const char *classname );	// the given item, or nullptr (the entity is removed)
+void TopUpReserve( CBasePlayer *pl, const char *classname );				// P15ba.3: the reserve of the weapon's ammo type up to its max carry
 // P15as.5: the rule of the map being played (fy_ / aim_ -> melee only; the test build cvar tf_dev_melee_only overrides it); logs "TFLOADOUT map-rule" once per map
 tf_map_loadout::MapRule CurrentMapRule( void );
 void OnRestore( CBasePlayer *pl );						// level change / save load: no spawn point until the next spawn

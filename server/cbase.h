@@ -415,6 +415,7 @@ public:
 	virtual int	TakeDamage( entvars_t* pevInflictor, entvars_t* pevAttacker, float flDamage, int bitsDamageType );
 	virtual int	TakeHealth( float flHealth, int bitsDamageType );
 	virtual int	TakeArmor( float flArmor, int suit = 0 );
+	virtual int	ArmourCap( void ) const;	// P15ba.3: the most armour this entity can hold (the VIP: 200)
 	virtual void	Killed( entvars_t *pevAttacker, int iGib );
 	virtual int	BloodColor( void ) { return DONT_BLEED; }
 	virtual void	TraceBleed( float flDamage, Vector vecDir, TraceResult *ptr, int bitsDamageType );
