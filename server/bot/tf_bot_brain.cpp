@@ -257,6 +257,8 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 		}
 	}
 
+	VsShieldStep( pl, now );		// P15ba.8: the tactic against a shield holder (D5, D11), then the bot's own shield posture (D1, D2)
+	ShieldPostureStep( pl, now );
 	NoteKnown( now );		// P15ba.10: what the bot knows about the enemies, then the grenade check
 	if( m_throw.active && m_tasks.Current().id != TaskId::ThrowGrenade )
 		AbortThrow( "preempted" );		// a higher task (a fight while hit, the bomb, the blind retreat) took over: the pin goes back in
@@ -269,7 +271,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 // ---- weapon: the best class for the distance, reload when idle ----
 void CTfBot::WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist )
 {
-	if( now >= m_nextWeapon && !m_wantC4 && !m_throw.active )		// a bot that is about to plant keeps the C4 in hand; a throw keeps the grenade in hand
+	if( now >= m_nextWeapon && !m_wantC4 && !m_throw.active && !m_shieldUp && m_vs.tactic != ShieldTactic::ShootThrough )		// a bot that is about to plant keeps the C4 in hand; a throw keeps the grenade in hand; P15ba.8: a raised shield and a shoot-through gun stay in hand
 	{
 		m_nextWeapon = now + 0.5f;
 		CBasePlayerItem *active = pl->m_pActiveItem;
@@ -313,7 +315,7 @@ void CTfBot::WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist
 				if( it == active ) activeScore = r;
 				if( r > bestScore ) { bestScore = r; best = it; }
 			}
-		if( best && best != active && ( activeClass == kClassGrenade || tf_bot::ShouldSwitchWeapon( activeClass, activeScore, ClassOf( best ), bestScore )) && now - m_lastSwitch > 1.5f )
+		if( best && best != active && ( activeClass == kClassGrenade || activeClass == kClassShield || tf_bot::ShouldSwitchWeapon( activeClass, activeScore, ClassOf( best ), bestScore )) && now - m_lastSwitch > 1.5f )
 		{
 			m_lastSwitch = now;
 			pl->SelectItem( STRING( best->pev->classname ));
@@ -371,6 +373,9 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 		return;
 	}
+	// P15ba.8: the tactic against a shield holder this tick (the target must be the holder it was decided for)
+	const ShieldTactic vsTactic = ( m_vs.target > 0 && m_vs.target == m_targetEnt && now - m_vs.at < 0.5f ) ? m_vs.tactic : ShieldTactic::None;
+	const ShieldView *vsView = vsTactic != ShieldTactic::None ? ShieldViewOf( m_targetEnt ) : nullptr;
 	// a head shot is tried now and then (the difficulty's headshot %): the point is decided every 0.7 s
 	if( now >= m_aimRollAt )
 	{
@@ -379,7 +384,15 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		m_aimRollB = RANDOM_FLOAT( 0.0f, 1.0f );
 		m_headAim = RANDOM_FLOAT( 0.0f, 100.0f ) < row.headshot;
 	}
-	const Vector point( te->pos.x, te->pos.y, te->pos.z + ( m_headAim ? 18.0f : 0.0f ));
+	Vector point( te->pos.x, te->pos.y, te->pos.z + ( m_headAim ? 18.0f : 0.0f ));
+	if( vsView )
+	{
+		// D6: the open part's point; through-the-shield and pressing shots go at the middle of the box (a shot may be stopped, but it presses him)
+		if( vsTactic == ShieldTactic::AimExposed && m_vs.part >= 0 )
+			point = vsView->partPoint[m_vs.part];
+		else if( vsTactic == ShieldTactic::ShootThrough || vsTactic == ShieldTactic::Press )
+			point = vsView->boxCentre;
+	}
 	const Vector eye = pl->EyePosition();
 	Vector axis = point - eye;
 	const float dist = axis.Length();
@@ -403,7 +416,9 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		return;
 	}
 	FireInput in = {};
-	in.canAim = m_mem.CanAimAt( m_targetEnt, now, ReactionNow( now )) && w && wclass != kClassEquipment && wclass != kClassGrenade && wclass != kClassMelee && wclass >= 0;
+	in.canAim = m_mem.CanAimAt( m_targetEnt, now, ReactionNow( now )) && w && wclass != kClassEquipment && wclass != kClassGrenade && wclass != kClassMelee && wclass != kClassShield && wclass >= 0;
+	if( vsTactic == ShieldTactic::CloseIn || vsTactic == ShieldTactic::FallBack || vsTactic == ShieldTactic::ThrowFrag || vsTactic == ShieldTactic::ThrowFlash )
+		in.canAim = false;		// P15ba.8: nothing it holds hurts him now: no shots into the shield while it closes in, flanks or waits for a throw
 	in.inCone = inCone;
 	in.friendInLine = in.canAim && tf_bot_perception::FriendInLine( pl, view, dist );
 	in.frozen = tf_mode::RoundFrozen();
@@ -449,10 +464,18 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 #endif
 	}
 	// a duel that does not end (6 s on the same target, still far): advance on him in turns of 2 s (shots through a grate or an equal fight decide nothing)
-	if( now - m_targetSince > 6.0f && dist > 250.0f && fmodf( now - m_targetSince - 6.0f, 4.0f ) < 2.0f && !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard ))
+	if( vsTactic == ShieldTactic::None && now - m_targetSince > 6.0f && dist > 250.0f && fmodf( now - m_targetSince - 6.0f, 4.0f ) < 2.0f && !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard ))
 	{
 		m_triggerDown = false;
 		WalkTo( pl, Vector( te->pos.x, te->pos.y, te->pos.z ), dt, false );
+		return;
+	}
+	// P15ba.8: close in, flank (a flash window) or press (the VIP): walk with the view on him, the shot (an open part or the box) fired on the way
+	if( vsView && !m_stand && ( vsTactic == ShieldTactic::CloseIn || vsTactic == ShieldTactic::Press || ( vsTactic == ShieldTactic::ThrowFlash && m_vs.flank )))
+	{
+		m_extraButtons = buttons;
+		m_triggerDown = out.attack;
+		FlankStep( pl, dt, vsView, Vector( te->pos.x, te->pos.y, te->pos.z ), vsTactic == ShieldTactic::Press );
 		return;
 	}
 	// stand and shoot (standing still keeps the accuracy); a far target is approached

@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_vip_server.h"
+#include "tf_shield_server.h"
 #include "tf_radar.h"
 #include "tf_bomb_vis.h"
 #include "weapons/tf_weapon_registry.h"
@@ -212,6 +213,67 @@ bool tf_bot_perception::Sees( CBasePlayer *viewer, CBaseEntity *target )
 	return false;
 }
 
+bool tf_bot_perception::ComputeShieldView( CBasePlayer *bot, CBasePlayer *holder, CTfBotShieldView &out, float now, bool ignoreBox, bool takeBudget )
+{
+	out = CTfBotShieldView();
+	if( !bot || !holder || !holder->IsPlayer())
+		return false;
+	tf_shield::Box box;
+	int reduction = 0;
+	tf_shield::Carry carry = tf_shield::Carry::None;
+	const bool hasBox = tf_shield_server::BoxFor( holder, box, reduction, carry );
+	if( !hasBox && !ignoreBox )
+		return false;
+	tf_shield_server::BodySample bs[24];
+	const int n = tf_shield_server::BodySamples( holder, bs, 24 );
+	if( n <= 0 )
+		return false;
+	const Vector eye = bot->EyePosition();
+	const float e[3] = { eye.x, eye.y, eye.z };
+	out.ent = holder->entindex();
+	out.carry = (tf_bot::ShieldCarry)(int)carry;
+	out.reduction = reduction;
+	out.at = now;
+	out.facingYaw = holder->pev->angles.y;
+	if( hasBox )
+	{
+		out.boxCentre = Vector( box.centre[0], box.centre[1], box.centre[2] );
+		// the melee line (the attacker's eye to the holder's origin, tf_shield_server::FilterDamage) misses the box
+		const float o[3] = { holder->pev->origin.x, holder->pev->origin.y, holder->pev->origin.z };
+		float f = 0.0f;
+		out.meleeOpen = !tf_shield::SegmentHitsBox( box, e, o, f );
+	}
+	else
+		out.meleeOpen = true;
+	for( int i = 0; i < n; i++ )
+	{
+		tf_bot::BodyPart part;
+		if( !tf_bot::PartOfHitgroup( bs[i].hitgroup, part ) || ( out.exposedMask & ( 1u << (int)part )))
+			continue;
+		const float p[3] = { bs[i].point.x, bs[i].point.y, bs[i].point.z };
+		float f = 0.0f;
+		if( !ignoreBox && hasBox && tf_shield::SegmentHitsBox( box, e, p, f ))
+			continue;		// the box is on the way: a bullet to this part stops at the shield (pure math before the world trace)
+		if( takeBudget && !TakeTrace())
+			break;
+		TraceResult tr;
+		// the line goes 16 u past the sample (a posed centre a few units off the engine's hitbox still meets it); the part is the one the trace really meets
+		const Vector dir = ( bs[i].point - eye ).Normalize();
+		UTIL_TraceLine( eye, bs[i].point + dir * 16.0f, dont_ignore_monsters, dont_ignore_glass, bot->edict(), &tr );
+		if( tr.pHit != holder->edict())
+			continue;		// a wall or another player in the way
+		tf_bot::BodyPart hit;
+		if( !tf_bot::PartOfHitgroup( tr.iHitgroup, hit ) || ( out.exposedMask & ( 1u << (int)hit )))
+			continue;
+		const float h[3] = { tr.vecEndPos.x, tr.vecEndPos.y, tr.vecEndPos.z };
+		if( !ignoreBox && hasBox && tf_shield::SegmentHitsBox( box, e, h, f ))
+			continue;
+		out.exposedMask |= 1u << (int)hit;
+		out.partPoint[(int)hit] = hit == part ? bs[i].point : tr.vecEndPos;
+	}
+	return true;
+}
+
 bool tf_bot_perception::FriendInLine( CBasePlayer *shooter, const Vector &aimDir, float dist )
 {
 	if( !shooter || !g_pGameRules )
@@ -295,6 +357,44 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 		s.facingMe = facingMe;
 		s.shooting = shooting;
 		s.carriesC4 = false;
+	}
+
+	// ---- P15ba.8 (D3): the open body parts of the (at most two nearest) Seen enemies that carry a shield, recomputed at 5 Hz per holder ----
+	{
+		CTfBot::ShieldView old[2];
+		const int oldCount = pc.shieldCount;
+		for( int k = 0; k < oldCount && k < 2; k++ )
+			old[k] = pc.shield[k];
+		pc.shieldCount = 0;
+		bool used[8] = {};
+		for( int pass = 0; pass < 2; pass++ )
+		{
+			int best = -1;
+			for( int i = 0; i < pc.seenCount; i++ )
+				if( !used[i] && ( best < 0 || pc.seen[i].dist < pc.seen[best].dist ))
+				{
+					CBaseEntity *he = INDEXENT( pc.seen[i].ent ) ? CBaseEntity::Instance( INDEXENT( pc.seen[i].ent )) : nullptr;
+					if( he && he->IsPlayer())
+						best = i;
+				}
+			if( best < 0 )
+				break;
+			used[best] = true;
+			CBasePlayer *holder = (CBasePlayer *)CBaseEntity::Instance( INDEXENT( pc.seen[best].ent ));
+			tf_shield::Box bx;
+			int red;
+			tf_shield::Carry cr;
+			if( !tf_shield_server::BoxFor( holder, bx, red, cr ))
+				continue;
+			int reuse = -1;
+			for( int k = 0; k < oldCount && k < 2; k++ )
+				if( old[k].ent == pc.seen[best].ent && now - old[k].at < 0.2f )
+					reuse = k;
+			if( reuse >= 0 )
+				pc.shield[pc.shieldCount++] = old[reuse];
+			else if( ComputeShieldView( pl, holder, pc.shield[pc.shieldCount], now, false, true ))
+				pc.shieldCount++;
+		}
 	}
 
 	// ---- Server (Q-B12, lenient bots): every living enemy player's position, refreshed each tick; never allows aim or fire (only Seen does, Q-B13) ----

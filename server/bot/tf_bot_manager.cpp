@@ -594,6 +594,7 @@ cvar_t tf_dev_bot_throwhold_cvar = { "tf_dev_bot_throwhold", "0", 0 };		// P15ba
 cvar_t tf_dev_bot_blindfire_cvar = { "tf_dev_bot_blindfire", "-1", 0 };		// P15ba.9: -1 roll the blind fire once per flash, 0 never, 1 always
 void TF_Bot_RegisterBlindTest( void );
 void TF_Bot_RegisterGrenadeTest( void );
+void TF_Bot_RegisterShieldTest( void );
 #endif
 
 void tf_bot_manager::RegisterCvars( void )
@@ -620,6 +621,7 @@ void tf_bot_manager::RegisterCvars( void )
 	CVAR_REGISTER( &tf_dev_bot_throwwill_cvar );
 	CVAR_REGISTER( &tf_dev_bot_throwhold_cvar );
 	TF_Bot_RegisterGrenadeTest();
+	TF_Bot_RegisterShieldTest();
 	CVAR_REGISTER( &tf_dev_flash_spare_cvar );
 	TF_Bot_RegisterBlindTest();
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_pause", Cmd_DevPause_f );

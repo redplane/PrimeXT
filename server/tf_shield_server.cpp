@@ -471,6 +471,7 @@ float g_lastShieldBone[4][3], g_lastInModel[4][3], g_lastAnchor[4][3], g_lastLoc
 bool g_lastAnchorOk = false;
 LastHit g_lastHit = { 0, tf_shield::Kind::Bullet, tf_shield::Carry::None, 0, 0, 0, 0.0f };
 bool g_forceNoBox = false;
+int g_blastHits = 0;
 #endif
 
 bool BoxFor( CBasePlayer *pl, tf_shield::Box &out, int &reduction, tf_shield::Carry &carry )
@@ -508,6 +509,33 @@ bool BoxFor( CBasePlayer *pl, tf_shield::Box &out, int &reduction, tf_shield::Ca
 		if( ok ) { c->box = out; c->reduction = reduction; }
 	}
 	return ok;
+}
+
+int BodySamples( CBasePlayer *pl, BodySample *out, int max )
+{
+	if( !pl || !pl->pev || !out || max <= 0 )
+		return 0;
+	const studiohdr_t *hdr = (const studiohdr_t *)GET_MODEL_PTR( pl->edict());
+	if( !hdr || hdr->ident != IDSTUDIOHEADER || hdr->numhitboxes <= 0 || hdr->hitboxindex <= 0 )
+		return 0;
+	static matrix3x4 pose[MAXSTUDIOBONES];
+	if( !PosePlayer( pl, hdr, pose ))
+		return 0;
+	const mstudiobbox_t *hb = (const mstudiobbox_t *)( (const byte *)hdr + hdr->hitboxindex );
+	int n = 0;
+	for( int i = 0; i < hdr->numhitboxes && n < max; i++ )
+	{
+		if( hb[i].group == 8 || hb[i].bone < 0 || hb[i].bone >= hdr->numbones )
+			continue;
+		float m[4][3], w[3];
+		memcpy( m, &pose[hb[i].bone].mat[0][0], sizeof( m ));
+		const float mid[3] = { 0.5f * ( hb[i].bbmin[0] + hb[i].bbmax[0] ), 0.5f * ( hb[i].bbmin[1] + hb[i].bbmax[1] ), 0.5f * ( hb[i].bbmin[2] + hb[i].bbmax[2] ) };
+		tf_shield::TransformPoint( m, mid, w );
+		out[n].hitgroup = hb[i].group;
+		out[n].point = Vector( w[0], w[1], w[2] );
+		n++;
+	}
+	return n;
 }
 
 bool InterceptBullet( CBaseEntity *shooter, const Vector &start, const Vector &end, BulletStop &out )
@@ -561,6 +589,8 @@ void Log( CBasePlayer *holder, tf_shield::Carry carry, tf_shield::Kind kind, CBa
 		tf_shield::CarryName( carry ), tf_shield::KindName( kind ), who, dist, before, reduction, after, gpGlobals->time );
 #ifdef TF_DEV_TESTS
 	g_lastHit.count++;
+	if( kind == tf_shield::Kind::Blast )
+		g_blastHits++;
 	g_lastHit.kind = kind;
 	g_lastHit.carry = carry;
 	g_lastHit.before = before;

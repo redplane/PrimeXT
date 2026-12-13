@@ -28,6 +28,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_vip.h"
 #include "bot/tf_bot_blind.h"
 #include "bot/tf_bot_grenade.h"
+#include "bot/tf_bot_shield.h"
+#include "weapons/tf_ballistics.h"
+#include "weapons/tf_shield.h"
 #include "weapons/m61.h"
 #include "weapons/flashbang.h"
 #include "weapons/tf_flashbang.h"
@@ -1676,6 +1679,301 @@ void TestBotGrenadeGive( void )
 	Check( c.frag == 0 && c.flash == 0, "grenade give: banned on a melee-only map: nothing" );
 }
 
+// ---- P15ba.8: bots and the shield ----
+int ShIdOf( const char *classname )
+{
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( classname );
+	return e ? e->weaponId : -1;
+}
+
+bool IsGunRow( const tf_weapon_registry::WeaponEntry &e )
+{
+	using tf_weapon_registry::WeaponClass;
+	return e.weaponClass == WeaponClass::Pistol || e.weaponClass == WeaponClass::Shotgun || e.weaponClass == WeaponClass::Rifle || e.weaponClass == WeaponClass::MarksmanRifle
+		|| e.weaponClass == WeaponClass::SniperRifle || e.weaponClass == WeaponClass::SubmachineGun;
+}
+
+void TestBotShieldParts( void )
+{
+	BodyPart p = BodyPart::Count;
+	bool all = true;
+	for( int hg = 1; hg <= 7; hg++ )
+		all = all && PartOfHitgroup( hg, p ) && (int)p == hg - 1;
+	Check( all, "shield parts: hit groups 1..7 map to head, chest, stomach, left arm, right arm, left leg, right leg" );
+	bool none = !PartOfHitgroup( 0, p ) && !PartOfHitgroup( 8, p ) && !PartOfHitgroup( 9, p ) && !PartOfHitgroup( -1, p ) && !PartOfHitgroup( 100, p );
+	Check( none, "shield parts: hit group 0 (generic), 8 (the CS shield) and anything else are no body part" );
+	Check( !strcmp( PartName( BodyPart::Head ), "head" ) && !strcmp( PartName( BodyPart::Chest ), "chest" ) && !strcmp( PartName( BodyPart::Stomach ), "stomach" )
+		&& !strcmp( PartName( BodyPart::LeftArm ), "left-arm" ) && !strcmp( PartName( BodyPart::RightArm ), "right-arm" ) && !strcmp( PartName( BodyPart::LeftLeg ), "left-leg" )
+		&& !strcmp( PartName( BodyPart::RightLeg ), "right-leg" ) && !strcmp( PartName( BodyPart::Count ), "-" ), "shield parts: the part names" );
+	Check( PickExposedPart( 0, true ) == -1 && PickExposedPart( 0, false ) == -1, "shield parts: nothing exposed -> -1" );
+	Check( PickExposedPart( 1u << 0, true ) == 0 && PickExposedPart( 1u << 0, false ) == 0, "shield parts: only the head exposed -> the head, either roll" );
+	Check( PickExposedPart(( 1u << 0 ) | ( 1u << 1 ), true ) == 0 && PickExposedPart(( 1u << 0 ) | ( 1u << 1 ), false ) == 1, "shield parts: head and chest: the head with the roll, the chest without" );
+	Check( PickExposedPart(( 1u << 5 ) | ( 1u << 6 ), false ) == 5 && PickExposedPart( 1u << 6, true ) == 6, "shield parts: legs only -> a leg" );
+	Check( PickExposedPart( 0x7Fu, false ) == 1 && PickExposedPart( 0x7Eu, false ) == 1 && PickExposedPart( 0x7Cu, false ) == 2 && PickExposedPart( 0x78u, false ) == 3
+		&& PickExposedPart( 0x70u, false ) == 4 && PickExposedPart( 0x60u, false ) == 5 && PickExposedPart( 0x7Fu, true ) == 0, "shield parts: the full order chest, stomach, left arm, right arm, left leg, right leg, head" );
+	Check( PickExposedPart( 0x80u, false ) == -1, "shield parts: bits above the seven parts are ignored" );
+}
+
+void TestBotShieldThroughWeapons( void )
+{
+	const int awp = ShIdOf( "weapon_awp" );
+	Check( ThroughShieldDamage( awp, 0.0f, 80 ) == 35 && ThroughShieldDamage( awp, 500.0f, 80 ) == 33 && ThroughShieldDamage( awp, 1500.0f, 80 ) == 31 && ThroughShieldDamage( awp, 8192.0f, 80 ) == 17,
+		"through shield: the AWP does 35 / 33 / 31 / 17 at 0 / 500 / 1500 / 8192 u" );
+	Check( ThroughShieldDamage( awp, 8193.0f, 80 ) == 0 && ThroughShieldDamage( awp, 20000.0f, 80 ) == 0, "through shield: nothing beyond the AWP's 8192 u range" );
+	Check( ThroughShieldDamage( awp, 0.0f, 0 ) == 115 && ThroughShieldDamage( awp, 0.0f, 114 ) == 1 && ThroughShieldDamage( awp, 0.0f, 115 ) == 0 && ThroughShieldDamage( awp, 0.0f, 200 ) == 0, "through shield: reduction 0 = the full damage; reduction >= damage = 0" );
+	Check( ThroughShieldDamage( awp, NAN, 80 ) == 0 && ThroughShieldDamage( awp, -50.0f, 80 ) == 35, "through shield: a NaN distance -> 0; a negative distance counts as 0" );
+	int hurt = 0;
+	char names[160] = "";
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		if( !IsGunRow( e ))
+			continue;
+		if( ThroughShieldDamage( e.weaponId, 0.0f, 80 ) > 0 )
+		{
+			hurt++;
+			strncat( names, e.classname, sizeof( names ) - strlen( names ) - 2 );
+			strncat( names, " ", 1 );
+		}
+	}
+	Check( hurt == 1 && !strcmp( names, "weapon_awp " ), "through shield: the guns that hurt a holder through the shield at 0 u are exactly { weapon_awp }" );
+	Check( ThroughShieldDamage( ShIdOf( "weapon_dragunov" ), 0.0f, 80 ) == 0 && ThroughShieldDamage( ShIdOf( "weapon_scout" ), 0.0f, 80 ) == 0 && ThroughShieldDamage( ShIdOf( "weapon_ar10" ), 0.0f, 80 ) == 0
+		&& ThroughShieldDamage( ShIdOf( "weapon_deagle" ), 0.0f, 80 ) == 0 && ThroughShieldDamage( ShIdOf( "weapon_m3" ), 0.0f, 80 ) == 0, "through shield: Dragunov, Scout, AR-10, Desert Eagle and an M3 pellet do nothing" );
+	Check( ThroughShieldDamage( ShIdOf( "weapon_knife" ), 0.0f, 80 ) == 0 && ThroughShieldDamage( ShIdOf( "weapon_m61" ), 0.0f, 80 ) == 0 && ThroughShieldDamage( ShIdOf( "weapon_flashbang" ), 0.0f, 80 ) == 0
+		&& ThroughShieldDamage( ShIdOf( "weapon_c4" ), 0.0f, 80 ) == 0 && ThroughShieldDamage( ShIdOf( "weapon_ballisticshield" ), 0.0f, 80 ) == 0 && ThroughShieldDamage( -5, 0.0f, 80 ) == 0, "through shield: the knife, grenades, C4, the shield and an unknown id -> 0" );
+}
+
+void TestBulletForWeaponCoversGuns( void )
+{
+	bool guns = true, others = true, pellets = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		int bullet = 0, n = 0;
+		const bool has = tf_ballistics::BulletForWeapon( e.weaponId, bullet, n );
+		if( IsGunRow( e ))
+		{
+			if( !has || !tf_ballistics::GetBulletDef( bullet ))
+				guns = false;
+			const bool shotgun = e.weaponClass == tf_weapon_registry::WeaponClass::Shotgun;
+			if( has && ( shotgun ? n < 2 : n != 1 ))
+				pellets = false;
+		}
+		else if( has )
+			others = false;
+	}
+	Check( guns, "bullet table: every gun row of the registry has a BulletForWeapon row with a bullet definition" );
+	Check( others, "bullet table: no non-gun row (knife, grenades, C4, shield, tools) has one" );
+	Check( pellets, "bullet table: one pellet per pull except the shotguns (more than one)" );
+}
+
+ShieldFightIn FightIn( void )
+{
+	ShieldFightIn in = {};
+	in.carry = ShieldCarry::InHand;
+	in.dist = 500.0f;
+	return in;
+}
+
+void TestBotShieldTactic( void )
+{
+	ShieldFightIn in = FightIn();
+	in.carry = ShieldCarry::None;
+	in.exposedMask = 0x7F;
+	ShieldFightOut o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::None && !o.nothing, "shield tactic: no shield on him: today's fight (none)" );
+	in = FightIn();
+	in.exposedMask = ( 1u << 1 ) | ( 1u << 5 );
+	in.throughWeaponId = 18;
+	in.fragReady = in.flashReady = true;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::AimExposed && o.part == 1, "shield tactic: an open part wins over every weapon and grenade (aim-exposed, the chest)" );
+	in.headRoll = true;
+	in.exposedMask |= 1u;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::AimExposed && o.part == 0, "shield tactic: the head roll picks the open head" );
+	in = FightIn();
+	in.meleeOpen = true;
+	in.meleeInHand = false;
+	o = DecideVsShield( in );
+	Check( o.tactic != ShieldTactic::AimExposed, "shield tactic: his side open but no knife in hand: not aim-exposed" );
+	in.meleeInHand = true;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::AimExposed && o.part == -1, "shield tactic: the knife in hand and his side open: aim-exposed with no part" );
+	in = FightIn();
+	in.meleeInHand = true;
+	o = DecideVsShield( in );
+	Check( o.tactic != ShieldTactic::AimExposed, "shield tactic: the knife in hand, his side covered: not aim-exposed" );
+	in = FightIn();
+	in.throughWeaponId = 18;
+	in.fragReady = true;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::ShootThrough && o.switchToWeaponId == 18, "shield tactic: a gun that works through the shield: shoot-through with its id, before the grenades" );
+	in = FightIn();
+	in.fragReady = in.flashReady = true;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::ThrowFrag && !o.flank, "shield tactic: the M61 ready: throw-frag before the flashbang" );
+	in = FightIn();
+	in.flashReady = true;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::ThrowFlash && !o.flank, "shield tactic: the flashbang ready: throw-flash" );
+	in.flankWindow = true;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::ThrowFlash && o.flank, "shield tactic: our flash blinded him and the window runs: flank (no second flash)" );
+	in = FightIn();
+	in.fragTooClose = true;
+	o = DecideVsShield( in );
+	Check( o.nothing && o.tactic == ShieldTactic::None, "shield tactic: the M61 too close to throw is no throw: the first tick of nothing gives no fallback" );
+	in.ticksNothing = 1;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::FallBack && o.nothing, "shield tactic: the M61 too close, the second tick of nothing: fallback" );
+	in = FightIn();
+	in.grenadeTooFar = true;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::CloseIn, "shield tactic: a grenade fails only on reach and his shield is in hand: close-in" );
+	in.carry = ShieldCarry::OnBack;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::None && o.nothing, "shield tactic: the same with his shield on his back (he can shoot): no close-in, the first tick of nothing" );
+	in.ticksNothing = 1;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::FallBack, "shield tactic: the same, the second tick: fallback" );
+	in = FightIn();
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::None && o.nothing && o.part == -1 && o.switchToWeaponId == 0 && !o.flank, "shield tactic: nothing at all, the first tick: none (the fight is today's)" );
+	in.ticksNothing = 5;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::FallBack, "shield tactic: nothing, tick 6: fallback" );
+	// D11: the VIP is never fallen back from
+	in = FightIn();
+	in.holderIsVip = true;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::Press && !o.nothing, "VIP tactic: the input that gives a fallback gives press (already on the first tick)" );
+	in.ticksNothing = 7;
+	in.fragTooClose = true;
+	in.carry = ShieldCarry::OnBack;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::Press, "VIP tactic: press on the second tick, with fragTooClose and his shield on his back: never fallback" );
+	in = FightIn();
+	in.holderIsVip = true;
+	in.grenadeTooFar = true;
+	in.carry = ShieldCarry::OnBack;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::CloseIn, "VIP tactic: a grenade too far with his shield on his back: close-in whatever his carry" );
+	in = FightIn();
+	in.holderIsVip = true;
+	in.exposedMask = 1u << 3;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::AimExposed && o.part == 3, "VIP tactic: an open part still wins over press" );
+	in = FightIn();
+	in.holderIsVip = true;
+	in.throughWeaponId = 18;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::ShootThrough, "VIP tactic: a gun that works still wins over press" );
+	in = FightIn();
+	in.holderIsVip = true;
+	in.fragReady = true;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::ThrowFrag, "VIP tactic: a grenade throw still wins over press" );
+	in.fragReady = false;
+	in.flashReady = true;
+	o = DecideVsShield( in );
+	Check( o.tactic == ShieldTactic::ThrowFlash, "VIP tactic: the flashbang still wins over press" );
+	Check( !strcmp( TacticName( ShieldTactic::Press ), "press" ) && !strcmp( TacticName( ShieldTactic::None ), "none" ) && !strcmp( TacticName( ShieldTactic::AimExposed ), "aim-exposed" )
+		&& !strcmp( TacticName( ShieldTactic::ShootThrough ), "shoot-through" ) && !strcmp( TacticName( ShieldTactic::ThrowFrag ), "throw-frag" ) && !strcmp( TacticName( ShieldTactic::ThrowFlash ), "throw-flash" )
+		&& !strcmp( TacticName( ShieldTactic::CloseIn ), "close-in" ) && !strcmp( TacticName( ShieldTactic::FallBack ), "fallback" ) && !strcmp( TacticName( ShieldTactic::Count ), "?" ), "shield tactic: the tactic names" );
+}
+
+PostureIn PostIn( TaskId task, bool active )
+{
+	PostureIn in = {};
+	in.carriesShield = true;
+	in.shieldActive = active;
+	in.task = task;
+	in.gunUsable = true;
+	in.sinceSwitch = 10.0f;
+	in.seenEnemyDist = -1.0f;
+	return in;
+}
+
+void TestBotShieldPosture( void )
+{
+	PostureIn in = PostIn( TaskId::MoveToPosition, false );
+	in.carriesShield = false;
+	Check( DecideShieldPosture( in ) == Posture::Keep, "shield posture: no shield -> keep" );
+	const TaskId raise[] = { TaskId::Normal, TaskId::Pause, TaskId::MoveToPosition, TaskId::PickupItem, TaskId::Camp, TaskId::HuntEnemy, TaskId::SeekCover, TaskId::Retreat };
+	bool up = true, already = true;
+	for( TaskId t : raise )
+	{
+		up = up && DecideShieldPosture( PostIn( t, false )) == Posture::Raise;
+		already = already && DecideShieldPosture( PostIn( t, true )) == Posture::Keep;
+	}
+	Check( up, "shield posture: move / hunt / cover / retreat / camp / roam / pickup with the shield away -> raise" );
+	Check( already, "shield posture: the same with the shield in hand -> keep" );
+	Check( DecideShieldPosture( PostIn( TaskId::FightEnemy, true )) == Posture::Lower, "shield posture: a fight with a usable gun -> lower" );
+	in = PostIn( TaskId::FightEnemy, true );
+	in.gunUsable = false;
+	Check( DecideShieldPosture( in ) == Posture::Keep, "shield posture: a fight with no usable gun -> keep" );
+	Check( DecideShieldPosture( PostIn( TaskId::FightEnemy, false )) == Posture::Keep, "shield posture: a fight with the shield already away -> keep" );
+	Check( DecideShieldPosture( PostIn( TaskId::DestroyBreakable, true )) == Posture::Lower && DecideShieldPosture( PostIn( TaskId::ThrowGrenade, true )) == Posture::Lower, "shield posture: breaking an obstacle and throwing -> lower" );
+	Check( DecideShieldPosture( PostIn( TaskId::PlantBomb, true )) == Posture::Keep && DecideShieldPosture( PostIn( TaskId::EscapeFromBomb, false )) == Posture::Keep, "shield posture: the bomb tasks leave it alone" );
+	in = PostIn( TaskId::MoveToPosition, false );
+	in.sinceSwitch = 1.0f;
+	Check( DecideShieldPosture( in ) == Posture::Keep, "shield posture: the 2 s hold keeps a raise waiting" );
+	in = PostIn( TaskId::FightEnemy, true );
+	in.sinceSwitch = 1.0f;
+	Check( DecideShieldPosture( in ) == Posture::Keep, "shield posture: the 2 s hold keeps a lower waiting" );
+	in.seenEnemyDist = 350.0f;
+	Check( DecideShieldPosture( in ) == Posture::Lower, "shield posture: an enemy Seen within 400 u breaks the hold for a lower" );
+	in.seenEnemyDist = 450.0f;
+	Check( DecideShieldPosture( in ) == Posture::Keep, "shield posture: an enemy Seen at 450 u does not" );
+	in = PostIn( TaskId::MoveToPosition, false );
+	in.sinceSwitch = 1.0f;
+	in.seenEnemyDist = 100.0f;
+	Check( DecideShieldPosture( in ) == Posture::Keep, "shield posture: a near enemy never breaks the hold for a raise" );
+	in = PostIn( TaskId::MoveToPosition, false );
+	in.inReload = true;
+	Check( DecideShieldPosture( in ) == Posture::Keep, "shield posture: in a reload -> keep" );
+	Check( kShieldPostureHold == 2.0f && kShieldLowerNowDist == 400.0f && kShieldThreatRange == 2500.0f, "shield posture: 2 s hold, 400 u, 2500 u threat range" );
+}
+
+void TestBotShieldFlank( void )
+{
+	const FlankCand a = { 300.0f, 20.0f, false, true }, b = { 400.0f, 85.0f, false, true }, c = { 200.0f, 100.0f, false, true }, d = { 100.0f, 90.0f, true, true }, e = { 100.0f, 90.0f, false, false }, f = { 700.0f, 90.0f, false, true };
+	const FlankCand list[] = { a, b, c, d, e, f };
+	Check( PickFlankNode( list, 6 ) == 1, "flank: the nearest to 90 degrees (85 beats 100); a ladder, an unreachable and a too-far node are rejected" );
+	const FlankCand list2[] = { d, e, f };
+	Check( PickFlankNode( list2, 3 ) == -1 && PickFlankNode( nullptr, 0 ) == -1, "flank: no usable node -> -1" );
+	const FlankCand g = { 500.0f, 175.0f, false, true }, h = { 150.0f, 95.0f, false, true };
+	const FlankCand list3[] = { g, h };
+	Check( PickFlankNode( list3, 2 ) == 1 && PickFlankNode( list3, 2, true ) == 1, "flank: his side beats his back" );
+	const FlankCand tie1 = { 500.0f, 120.0f, false, true }, tie2 = { 150.0f, 160.0f, false, true };
+	const FlankCand list4[] = { tie1, tie2 };
+	Check( PickFlankNode( list4, 2 ) == 0, "flank: without allowBehind 120 is nearer to 90 than 160" );
+	Check( PickFlankNode( list4, 2, true ) == 1, "flank: with allowBehind every angle past 90 scores alike: the nearer node wins" );
+	const FlankCand nan = { 100.0f, NAN, false, true };
+	Check( PickFlankNode( &nan, 1 ) == -1, "flank: a NaN angle is rejected" );
+	Check( kFlankRadius == 600.0f, "flank: the radius is 600 u" );
+}
+
+void TestBotShieldLanding( void )
+{
+	const Vec3 feet = { 100.0f, 200.0f, 0.0f }, origin = { 100.0f, 200.0f, 36.0f };
+	Vec3 box = { 120.0f, 200.0f, 30.0f };		// the box 20 u in front of him (he faces +x), the bot in front
+	Vec3 l = GrenadeLandingPoint( feet, origin, box );
+	Check( Near( l.x, 40.0f ) && Near( l.y, 200.0f ) && Near( l.z, 0.0f ), "landing: the shield in hand: 60 u behind him (away from the box)" );
+	box.x = 80.0f;		// the box on his back (behind him)
+	l = GrenadeLandingPoint( feet, origin, box );
+	Check( Near( l.x, 160.0f ) && Near( l.y, 200.0f ), "landing: the shield on his back: 60 u in front of him" );
+	box.x = 100.0f;
+	box.y = 200.0f;
+	l = GrenadeLandingPoint( feet, origin, box );
+	Check( Near( l.x, 160.0f ) && Near( l.y, 200.0f ), "landing: a box right above him: a fixed direction, still 60 u away" );
+	Vec3 side = { 100.0f, 230.0f, 30.0f };
+	l = GrenadeLandingPoint( feet, origin, side );
+	Check( Near( l.x, 100.0f ) && Near( l.y, 140.0f ), "landing: the direction is from the box through him (any angle)" );
+	Check( kLandBehind == 60.0f, "landing: 60 u" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1711,6 +2009,13 @@ void BotSelfTest_f( void )
 	TestBotThrowWill();
 	TestBotSpotTaken();
 	TestBotGrenadeGive();
+	TestBotShieldParts();
+	TestBotShieldThroughWeapons();
+	TestBulletForWeaponCoversGuns();
+	TestBotShieldTactic();
+	TestBotShieldPosture();
+	TestBotShieldFlank();
+	TestBotShieldLanding();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

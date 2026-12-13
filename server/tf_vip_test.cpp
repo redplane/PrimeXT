@@ -200,7 +200,7 @@ bool KitComplete( CBasePlayer *pl, char *why, int whySize )
 }
 
 struct ThrowCheck { int idx = 0; float start = 0.0f; int phase = 0; int boxes = 0; } g_throw;
-struct BotVipWatch { float until = 0.0f, next = 0.0f; } g_botVip;	// P15ba.6: tf_test_vip botvip (20 s of one line per second)
+struct BotVipWatch { float until = 0.0f, next = 0.0f, fightShieldSince = 0.0f; bool raised = false, reported = true; } g_botVip;	// P15ba.6: tf_test_vip botvip (20 s of one line per second); P15ba.8: the posture check
 }
 
 namespace tf_vip_test
@@ -217,6 +217,12 @@ bool IsEquipStage( const char *what )
 // P15ba.6: one line per second: the VIP (role, goal node, distance to the zone node, weapon in hand, in the zone) and the role of every other living bot
 static void ThinkBotVip( void )
 {
+	if( !g_botVip.reported && g_botVip.until <= gpGlobals->time )
+	{
+		// P15ba.8 (OQ-8.1): the bot VIP carries the shield up while he moves: he raised it at least once in the 20 s
+		g_botVip.reported = true;
+		ReportStage( "botvip", g_botVip.raised, "end of the watch: the shield was %s in the 20 s", g_botVip.raised ? "raised" : "never raised" );
+	}
 	if( g_botVip.until <= gpGlobals->time || gpGlobals->time < g_botVip.next || !g_pGameRules || !g_pGameRules->Mode())
 		return;
 	g_botVip.next = gpGlobals->time + 1.0f;
@@ -240,7 +246,16 @@ static void ThinkBotVip( void )
 			continue;
 		strncat( others, UTIL_VarArgs( " %d:%s:%s@%.0f", i, p->m_tfTeam == tf_teams::Team::SpecialForce ? "sf" : "rebel", b->RoleLogName(), ( p->pev->origin - vip->pev->origin ).Length()), sizeof( others ) - strlen( others ) - 1 );
 	}
-	ReportStage( "botvip", !shield, "vip=%d bot=%d role=%s goalnode=%d zone-node=%d zone-dist=%.0f pos=(%.0f %.0f %.0f) active=%s inzone=%d others=[%s ]", vipIdx, vb ? 1 : 0, vb ? vb->RoleLogName() : "-", vb ? vb->GoalNode() : -1,
+	// P15ba.8 (OQ-8.1): FAIL only when he holds the shield in a fight with a usable gun after the posture hold and the draw ran out (3 s), or never raises it
+	const bool fighting = vb && !strcmp( vb->TaskName(), "fight" );
+	if( shield )
+		g_botVip.raised = true;
+	if( !( shield && fighting ))
+		g_botVip.fightShieldSince = 0.0f;
+	else if( g_botVip.fightShieldSince == 0.0f )
+		g_botVip.fightShieldSince = gpGlobals->time;
+	const bool stuckUp = g_botVip.fightShieldSince > 0.0f && gpGlobals->time - g_botVip.fightShieldSince > 3.0f;
+	ReportStage( "botvip", !stuckUp, "posture=%s vip=%d bot=%d role=%s goalnode=%d zone-node=%d zone-dist=%.0f pos=(%.0f %.0f %.0f) active=%s inzone=%d others=[%s ]", vb && vb->ShieldUp() ? "raise" : "lower", vipIdx, vb ? 1 : 0, vb ? vb->RoleLogName() : "-", vb ? vb->GoalNode() : -1,
 		node, node >= 0 ? ( tf_bot_map::Floor( node ) - f ).Length() : -1.0f, f.x, f.y, f.z, vip->m_pActiveItem ? STRING( vip->m_pActiveItem->pev->classname ) : "none", tf_bot_map::InVipZone( f ) ? 1 : 0, others );
 }
 
@@ -365,6 +380,9 @@ void RunBanStage( const char *what )
 	{
 		g_botVip.until = gpGlobals->time + 20.0f;
 		g_botVip.next = 0.0f;
+		g_botVip.fightShieldSince = 0.0f;
+		g_botVip.raised = false;
+		g_botVip.reported = false;
 		ReportStage( what, true, "watching the VIP and the bots for 20 s" );
 		return;
 	}
