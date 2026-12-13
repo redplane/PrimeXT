@@ -29,15 +29,23 @@ using namespace tf_bot;
 namespace
 {
 // the primary pool: every registry row of an installed rifle-type class (the C4, the pistols and the equipment are not primaries)
-void BuildPool( PrimaryPool &pool )
+void BuildPool( PrimaryPool &pool, CBasePlayer *pl, int &banned )
 {
 	pool.count = 0;
+	banned = 0;
 	for( int i = 0; i < tf_weapon_registry::Count() && pool.count < kPoolMax; i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
 		using WC = tf_weapon_registry::WeaponClass;
 		if( e.weaponClass == WC::Shotgun || e.weaponClass == WC::Rifle || e.weaponClass == WC::MarksmanRifle || e.weaponClass == WC::SniperRifle || e.weaponClass == WC::SubmachineGun )
+		{
+			if( tf_vip_server::Banned( pl, e.weaponId ))	// P15ba.4: a VIP round bans the sniper rifles (the Sniper class rolls another primary)
+			{
+				banned++;
+				continue;
+			}
 			pool.ids[pool.count++] = e.weaponId;
+		}
 	}
 }
 }
@@ -45,7 +53,19 @@ void BuildPool( PrimaryPool &pool )
 void CTfBot::GiveRolledPrimary( CBasePlayer *pl, const char *why )
 {
 	PrimaryPool pool;
-	BuildPool( pool );
+	int banned = 0;
+	BuildPool( pool, pl, banned );
+	if( banned > 0 && ( !g_pGameRules || !g_pGameRules->Mode() || !g_pGameRules->Mode()->IsVip( pl )))
+	{
+		static int s_lastRound = -1;
+		tf_bot::MissionFacts mf;
+		g_pGameRules->Mode()->GetMissionFacts( mf );
+		if( mf.round != s_lastRound )
+		{
+			s_lastRound = mf.round;
+			ALERT( at_console, "TFBOT loadout pool vip-ban removed=%d\n", banned );
+		}
+	}
 	bool preferred = false;
 	const float rollPref = RANDOM_FLOAT( 0.0f, 0.9999f ), rollPick = RANDOM_FLOAT( 0.0f, 0.9999f );
 	const int id = RollPrimary( m_class, m_pref, pool, rollPref, rollPick, preferred );

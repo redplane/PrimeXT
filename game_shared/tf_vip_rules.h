@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #pragma once
 #include "tf_round_rules.h"
+#include "tf_loadout_choice.h"
 
 namespace tf_vip_rules
 {
@@ -37,4 +38,17 @@ bool InKit( const char *classname );	// nullptr and "" are false
 const char *RoundStartText( bool forTheVip );	// false: "%s is the VIP" (the name is the TextMsg parameter); true: "You are the VIP. Reach the escape zone!"
 const char *RoundEndText( tf_round_rules::Why w );	// VipEscaped "The VIP has escaped", VipAssassinated "The VIP has been assassinated", every other reason nullptr
 bool ShowsVipMarker( int tfMode, int vipIndex, int playerIndex );	// mode 5 (VipAssassination), a VIP picked (vipIndex > 0) and the row is his
+
+// P15ba.4: the weapon ban of a VIP round (everyone but the VIP; shields, sniper rifles and explosive grenades). The registry view (BannedWeapon) is in tf_vip_ban.h
+// (client and server only); this is the catalogue view the menu and the loadout server use. TestVipBanAgreement keeps the two equal.
+extern const char *const kBannedPrimaries[];	// weapon_ballisticshield, weapon_awp, weapon_ar10, weapon_dragunov, weapon_scout
+extern const int kBannedPrimaryCount;
+bool BannedChoice( const tf_loadout_choice::Choice &c );	// Slot::Explosive, or a class name of kBannedPrimaries (the flashbang, melee and secondaries are never banned)
+// clears every banned slot of the loadout when `active` and returns the cleared slots as a mask (bit = (int)Slot); 0 when inactive or nothing is banned
+int ClearBanned( tf_loadout_choice::Loadout &l, bool active );
+constexpr const char *kBanCvar = "tf_loadout_ban";	// the menu's map context (client + menu cvar, not archived)
+constexpr const char *kBanVip = "vip";
+const char *BanContextForMode( int tfMode );	// 5 (VipAssassination) -> "vip", anything else ""
+const char *BanContextForCreate( bool defaultMode, const char *map );	// the Create server screen: the Default mode on an as_ map -> "vip", else ""
+bool BanContextIsVip( const char *context );	// the cvar text is "vip" (nullptr is false)
 }

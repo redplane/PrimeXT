@@ -1083,6 +1083,21 @@ void TestBotLoadout( void )
 	Check( RollPrimary( BotClass::Sniper, 50, PrimaryPool{}, 0.1f, 0.1f, pr ) == -1 && !pr, "loadout: an empty pool rolls -1" );
 	const int any = RollPrimary( BotClass::Sniper, 100, small, 0.1f, 0.5f, pr );
 	Check( ( any == small.ids[0] || any == small.ids[1] ) && !pr, "loadout: p = 100 with an empty category picks from the whole pool, not preferred" );
+	{	// P15ba.4: a VIP round removes the sniper rifles from the pool: the Sniper class rolls a pool member (another primary), whatever the preference
+		PrimaryPool noSnipers = {};
+		const char *rest[] = { "weapon_ak47", "weapon_m4a1", "weapon_m3", "weapon_mp5navy" };
+		for( const char *r : rest ) noSnipers.ids[noSnipers.count++] = IdOf( r );
+		bool member = true;
+		for( int i = 0; i < 20; i++ )
+		{
+			bool p2 = false;
+			const int id = RollPrimary( BotClass::Sniper, i % 2 ? 100.0f : 0.0f, noSnipers, (float)i / 20.0f, (float)( 19 - i ) / 20.0f, p2 );
+			bool in = false;
+			for( int k = 0; k < noSnipers.count; k++ ) in = in || noSnipers.ids[k] == id;
+			member = member && in;
+		}
+		Check( member, "P15ba.4 loadout: RollPrimary( Sniper, pool without sniper rifles ) always returns a pool member" );
+	}
 	PrimaryPool onlyCat = {};
 	onlyCat.ids[0] = IdOf( "weapon_m3" ); onlyCat.count = 1;
 	Check( RollPrimary( BotClass::Shotgunner, 0, onlyCat, 0.9f, 0.5f, pr ) == onlyCat.ids[0] && pr, "loadout: nothing outside the category -> the category" );

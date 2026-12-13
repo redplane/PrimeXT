@@ -380,6 +380,7 @@ void Equip( CBasePlayer *pl, const char *why )
 	}
 	const tf_map_loadout::MapRule mapRule = CurrentMapRule();
 	tf_map_loadout::Apply( mapRule, eff );		// P15as.5: fy_ / aim_ maps give only the melee weapon (the strip already cleared every ammo count)
+	tf_vip_server::ApplyBan( pl, eff );		// P15ba.4: a VIP round bans shields, sniper rifles and explosive grenades (the slot stays empty)
 	Give( pl, eff, why );
 
 	// select (P15as.3): the given item with the highest auto-switch weight (primary, secondary, knife, grenades), ties in slot order, else the kept C4

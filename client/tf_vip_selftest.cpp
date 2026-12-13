@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "studio.h"
 #include "filesystem_utils.h"
 #include "tf_vip_rules.h"
+#include "tf_vip_ban.h"
 #include "tf_round_rules.h"
 #include "tf_loadout_choice.h"
 #include "weapons/tf_weapon_registry.h"
@@ -277,6 +278,105 @@ void TestVipMarker( void )
 	Check( (int)tf_game_mode::Mode::VipAssassination == 5, "P15ba.5 ShowsVipMarker: 5 is the VipAssassination wire value" );
 }
 
+// P15ba.4: the weapon ban
+bool BannedId( int weaponId )
+{
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( weaponId );
+	const tf_grenade::Def *g = tf_grenade::DefFor( weaponId );
+	return e && tf_vip_rules::BannedWeapon( e->weaponClass, g && g->blastKind == tf_grenade::BlastKind::Frag );
+}
+
+bool BannedClass( const char *classname )
+{
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( classname );
+	return e && BannedId( e->weaponId );
+}
+
+void TestVipBanKinds( void )
+{
+	using WC = tf_weapon_registry::WeaponClass;
+	using tf_vip_rules::BannedWeapon;
+	Check( BannedWeapon( WC::Shield, false ) && BannedWeapon( WC::SniperRifle, false ) && BannedWeapon( WC::Grenade, true ), "P15ba.4 BannedWeapon: Shield, SniperRifle and a Frag grenade are banned" );
+	Check( !BannedWeapon( WC::Pistol, false ) && !BannedWeapon( WC::Shotgun, false ) && !BannedWeapon( WC::Rifle, false ) && !BannedWeapon( WC::MarksmanRifle, false ) && !BannedWeapon( WC::SubmachineGun, false )
+		&& !BannedWeapon( WC::Melee, false ) && !BannedWeapon( WC::Equipment, false ) && !BannedWeapon( WC::Tool, false ) && !BannedWeapon( WC::Grenade, false ),
+		"P15ba.4 BannedWeapon: pistol, shotgun, rifle, marksman rifle, SMG, melee, equipment, tool and a non-frag grenade are allowed" );
+	Check( !BannedWeapon( WC::Pistol, true ) && !BannedWeapon( WC::Rifle, true ), "P15ba.4 BannedWeapon: the frag flag matters only for a grenade" );
+}
+
+void TestVipBanRegistry( void )
+{
+	const char *banned[] = { "weapon_awp", "weapon_ar10", "weapon_dragunov", "weapon_scout", "weapon_ballisticshield", "weapon_m61" };
+	const char *allowed[] = { "weapon_auga1", "weapon_sg552", "weapon_flashbang", "weapon_knife", "weapon_deagle", "weapon_hkusp", "weapon_glock17", "weapon_coltpython", "weapon_mp5navy", "weapon_mp7",
+		"weapon_tmp", "weapon_p90", "weapon_mac10", "weapon_m3", "weapon_xm1014", "weapon_ak47", "weapon_m4a1", "weapon_galil", "weapon_famasg2" };
+	bool okB = true, okA = true;
+	for( const char *c : banned )
+		okB = okB && tf_weapon_registry::FindByClassname( c ) && BannedClass( c );
+	for( const char *c : allowed )
+		okA = okA && tf_weapon_registry::FindByClassname( c ) && !BannedClass( c );
+	Check( okB, "P15ba.4 registry: AWP, AR-10, Dragunov, Scout, ballistic shield and M61 are banned" );
+	Check( okA, "P15ba.4 registry: AUG A1, SG552, flashbang, knife, Desert Eagle, every pistol, SMG, shotgun and the other rifles are allowed" );
+}
+
+void TestVipBanAgreement( void )
+{
+	bool ok = true;
+	int rows = 0;
+	for( int i = 0; i < tf_loadout_choice::Count(); i++ )
+	{
+		const tf_loadout_choice::Choice &c = tf_loadout_choice::At( i );
+		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( c.classname );
+		const bool menuView = tf_vip_rules::BannedChoice( c );
+		const bool registryView = e && BannedId( e->weaponId );
+		rows++;
+		if( !e || menuView != registryView )
+		{
+			ok = false;
+			gEngfuncs.Con_Printf( "  disagree: %s menu=%d registry=%d\n", c.classname, menuView ? 1 : 0, registryView ? 1 : 0 );
+		}
+	}
+	Check( ok && rows > 20, "P15ba.4 BannedChoice agrees with BannedWeapon for every catalogue row (a new sniper or shield must join kBannedPrimaries)" );
+	bool listed = tf_vip_rules::kBannedPrimaryCount == 5;
+	for( int i = 0; i < tf_vip_rules::kBannedPrimaryCount; i++ )
+		listed = listed && tf_loadout_choice::FindByClassname( tf_vip_rules::kBannedPrimaries[i] );
+	Check( listed, "P15ba.4 kBannedPrimaries: five catalogue class names" );
+}
+
+void TestVipBanContext( void )
+{
+	using namespace tf_vip_rules;
+	Check( !strcmp( BanContextForMode( 5 ), "vip" ) && !strcmp( BanContextForMode( 0 ), "" ) && !strcmp( BanContextForMode( 1 ), "" ) && !strcmp( BanContextForMode( 2 ), "" )
+		&& !strcmp( BanContextForMode( 3 ), "" ) && !strcmp( BanContextForMode( 4 ), "" ) && !strcmp( BanContextForMode( 9 ), "" ), "P15ba.4 BanContextForMode: 5 -> vip, 0..4 and 9 -> empty" );
+	Check( !strcmp( BanContextForCreate( true, "as_oilrig" ), "vip" ) && !strcmp( BanContextForCreate( false, "as_oilrig" ), "" ) && !strcmp( BanContextForCreate( true, "de_x" ), "" )
+		&& !strcmp( BanContextForCreate( true, nullptr ), "" ) && !strcmp( BanContextForCreate( true, "AS_X" ), "vip" ), "P15ba.4 BanContextForCreate: Default + as_ -> vip, another mode, another map, nullptr -> empty" );
+	Check( BanContextIsVip( "vip" ) && !BanContextIsVip( "" ) && !BanContextIsVip( nullptr ) && !BanContextIsVip( "VIP" ), "P15ba.4 BanContextIsVip" );
+}
+
+void TestVipBanLoadout( void )
+{
+	using namespace tf_loadout_choice;
+	using tf_vip_rules::ClearBanned;
+	Loadout l = {};
+	l.slot[(int)Slot::Primary] = FindByClassname( "weapon_awp" );
+	l.slot[(int)Slot::Secondary] = FindByClassname( "weapon_glock17" );
+	l.slot[(int)Slot::Melee] = FindByClassname( "weapon_knife" );
+	l.slot[(int)Slot::Explosive] = FindByClassname( "weapon_m61" );
+	l.slot[(int)Slot::Flash] = FindByClassname( "weapon_flashbang" );
+	Loadout inactive = l;
+	Check( ClearBanned( inactive, false ) == 0 && inactive.slot[0] && inactive.slot[3], "P15ba.4 ClearBanned: inactive clears nothing" );
+	const int mask = ClearBanned( l, true );
+	Check( mask == ( ( 1 << (int)Slot::Primary ) | ( 1 << (int)Slot::Explosive ) ) && !l.slot[(int)Slot::Primary] && !l.slot[(int)Slot::Explosive]
+		&& l.slot[(int)Slot::Secondary] && l.slot[(int)Slot::Melee] && l.slot[(int)Slot::Flash], "P15ba.4 ClearBanned: AWP / Glock / knife / M61 / flashbang -> Primary and Explosive cleared, the rest kept" );
+	Loadout ok = {};
+	ok.slot[(int)Slot::Primary] = FindByClassname( "weapon_auga1" );
+	ok.slot[(int)Slot::Secondary] = FindByClassname( "weapon_deagle" );
+	ok.slot[(int)Slot::Melee] = FindByClassname( "weapon_knife" );
+	ok.slot[(int)Slot::Flash] = FindByClassname( "weapon_flashbang" );
+	Check( ClearBanned( ok, true ) == 0 && ok.slot[0], "P15ba.4 ClearBanned: an all-allowed loadout (AUG A1, Deagle, knife, flashbang) is unchanged" );
+	Loadout shield = {};
+	shield.slot[(int)Slot::Primary] = FindByClassname( "weapon_ballisticshield" );
+	Check( ClearBanned( shield, true ) == 1 && !shield.slot[0], "P15ba.4 ClearBanned: a shield-only primary leaves the slot empty (no replacement)" );
+}
+
 void VipSelfTest_f( void )
 {
 	g_passed = g_failed = g_skipped = 0;
@@ -287,6 +387,11 @@ void VipSelfTest_f( void )
 	TestVipArmourCap();
 	TestVipTexts();
 	TestVipMarker();
+	TestVipBanKinds();
+	TestVipBanRegistry();
+	TestVipBanAgreement();
+	TestVipBanContext();
+	TestVipBanLoadout();
 	TestVipMapName();
 	TestVipModeResolve();
 	TestVipCreateServer();

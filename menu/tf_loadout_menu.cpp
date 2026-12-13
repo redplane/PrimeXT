@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "FontManager.h"
 #include "FontRenderer.h"
 #include "tf_loadout_menu.h"
+#include "tf_vip_rules.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -26,6 +27,7 @@ namespace
 {
 CTFLoadoutMenu *Me( CMenuBaseItem *item ) { return static_cast<CTFLoadoutMenu *>( item->Parent()); }
 bool InGameNow( void ) { return CL_IsActive() != 0; }
+bool g_fromCreate = false;	// P15ba.4: the screen was opened by the Create server screen (menu_tfloadout_create), which has set the ban context itself
 
 const char *NameCheckText( NameCheck c )
 {
@@ -334,6 +336,9 @@ void CTFLoadoutMenu::Show()
 	SetStatus( "" );
 	ReloadFile();
 	m_mode = InGameNow() ? Mode::InGame : Mode::PreJoin;
+	if( m_mode == Mode::PreJoin && !g_fromCreate )
+		EngFuncs::CvarSetString( tf_vip_rules::kBanCvar, "" );	// P15ba.4: the main menu knows no map: nothing is marked
+	g_fromCreate = false;
 	m_state = ParseState( EngFuncs::GetCvarString( "tf_loadout_state" ));
 	if( m_mode == Mode::InGame )
 		EngFuncs::ClientCmd( false, "tf_loadout_status\n" );	// the server answers with its verdict now (the push only happens when it changes)
@@ -641,6 +646,20 @@ void CTFLoadoutMenu::Refresh( void )
 		m_filterBtn[f].SetBackground( Look( on ? st::TabOn() : st::Button()), Look( on ? st::TabOn() : st::ButtonFocus()));
 		m_filterBtn[f].colorBase = on ? PackRGBA( 20, 20, 20, 255 ) : st::Text();
 	}
+	m_banVip = tf_vip_rules::BanContextIsVip( EngFuncs::GetCvarString( tf_vip_rules::kBanCvar ));
+	for( int s = 0; s < kSlotCount; s++ )
+	{
+		const std::string &stored = p ? p->loadouts[p->selectedLoadout].slot[s] : std::string();
+		const Choice *c = stored.empty() ? nullptr : FindByClassname( stored.c_str());
+		m_rowBanned[s] = m_banVip && c && tf_vip_rules::BannedChoice( *c );
+		if( m_rowBanned[s] )	// P15ba.4: the row shows what the server will not give on an as_ map
+		{
+			char b[80];
+			snprintf( b, sizeof( b ), "%s - not on as_%s", c->displayName, s < 3 ? " maps" : "" );
+			FitText( b, s < 3 ? 34 : 17, m_rowText[s], sizeof( m_rowText[s] ));
+			m_rowName[s].colorBase = st::Warn();
+		}
+	}
 	m_cardCount = 0;
 	for( int i = 0; i < Count() && pre; i++ )
 	{
@@ -664,6 +683,10 @@ void CTFLoadoutMenu::Refresh( void )
 					first = false;
 				}
 		}
+		m_cardBanned[k] = m_banVip && tf_vip_rules::BannedChoice( c );
+		if( m_cardBanned[k] )
+			snprintf( m_markText[k], sizeof( m_markText[k] ), "Not on as_ maps" );	// P15ba.4: a banned weapon cannot be chosen for an as_ map
+		m_cardMark[k].colorBase = m_cardBanned[k] ? st::Warn() : st::Amber();
 		const bool inSelected = p && ( marks & ( 1u << p->selectedLoadout ));
 		m_card[k].SetBackground( Look( inSelected ? st::CellInLoadout() : st::Cell()), Look( st::CellFocus()));
 	}
@@ -685,6 +708,12 @@ bool CTFLoadoutMenu::OnCard( const char *classname )
 		SetStatus( "Read-only in a game: change your weapons in Multiplayer > Create server > Loadouts", true );
 		return false;
 	}
+	if( const Choice *banned = FindByClassname( classname ))
+		if( tf_vip_rules::BanContextIsVip( EngFuncs::GetCvarString( tf_vip_rules::kBanCvar )) && tf_vip_rules::BannedChoice( *banned ))
+		{
+			SetStatus( "Not available on as_ maps (VIP rounds)", true );	// P15ba.4: the server would not give it; refused before joining
+			return false;
+		}
 	Slot placed;
 	switch( PlaceWeapon( m_store, Selected() ? Selected()->selectedLoadout : 0, classname, &placed ))
 	{
@@ -895,10 +924,18 @@ std::string CTFLoadoutMenu::StateLine( void ) const
 		for( int i = 0; i < kSlotCount; i++ )
 			s += m_rowRemove[i].IsVisible() ? "1" : "0";
 	}
+	s += " ban=" + std::string( m_banVip ? tf_vip_rules::kBanVip : "none" );
+	for( int i = 0; i < kSlotCount; i++ )
+		if( m_rowBanned[i] )
+			s += " row-" + std::string( SlotName( (Slot)i )) + "[banned]";
 	s += " filter=" + std::string( FilterLabel( m_filter )) + " cards=" + std::to_string( m_cardCount );
 	for( int i = 0; i < m_cardCount; i++ )
-		if( m_markText[i][0] )
+	{
+		if( m_markText[i][0] && !m_cardBanned[i] )
 			s += std::string( " " ) + m_cardClass[i] + "[" + m_markText[i] + "]";
+		if( m_cardBanned[i] )
+			s += std::string( " " ) + m_cardClass[i] + "[banned]";
+	}
 	s += std::string( " catalogueShown=" ) + ( m_card[0].IsVisible() ? "1" : "0" ) + " status=\"" + m_status + "\"";
 	if( m_mode == Mode::InGame )
 		s += " server=" + std::string( m_state.verdict < 0 ? "waiting" : VerdictName( (Verdict)m_state.verdict )) + " event=" + std::to_string( m_state.event ) + " inuse=" + std::to_string( m_inUse + 1 )
@@ -916,6 +953,14 @@ static void UI_TFLoadout_InGame( void )
 		menu_tfloadout->Show();
 }
 ADD_COMMAND( menu_tfloadout_ingame, UI_TFLoadout_InGame );
+
+// P15ba.4: the Create server screen opens the loadouts for its chosen map and mode (it has set tf_loadout_ban); the main menu's menu_tfloadout clears the context
+void UI_TFLoadout_Create( void )
+{
+	g_fromCreate = true;
+	menu_tfloadout->Show();
+}
+ADD_COMMAND( menu_tfloadout_create, UI_TFLoadout_Create );
 
 #ifdef TF_DEV_TESTS
 // Test build only: tf_dev_loadoutmenu <action> [args] drives the screen without a mouse; each action calls the handler the widget calls.
