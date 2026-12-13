@@ -824,8 +824,7 @@ static void Cmd_TestArmour_f( void )
 	if ( !pPlayer )
 		return;
 	pPlayer->TakeArmor( (float)atoi( CMD_ARGV( 2 )), 0 );
-	ALERT( at_console, "TFDEV armour %s -> armour %g
-", CMD_ARGV( 1 ), pPlayer->pev->armorvalue );
+	ALERT( at_console, "TFDEV armour %s -> armour %g\n", CMD_ARGV( 1 ), pPlayer->pev->armorvalue );
 }
 
 // tf_test_drop <client#> [classname]: runs the G drop for another client
