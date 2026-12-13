@@ -75,8 +75,8 @@ bool Map( const char *map, Mode expect, Missing expectMissing )
 void TestModeFromMapName( void )
 {
 	Check( Map( "de_dust2_cz", Mode::BombDefuse, Missing::None ) && Map( "DE_Aztec", Mode::BombDefuse, Missing::None ), "FromMapName: de_ -> BombDefuse (case-insensitive)" );
-	Check( Map( "cs_office", Mode::Elimination, Missing::Hostage ) && Map( "as_oilrig", Mode::Classic, Missing::Vip ) && Map( "es_trinity", Mode::Classic, Missing::Escape ),
-		"FromMapName: cs_ -> Elimination (team rounds) with the missing hostage mode named; as_ / es_ -> Classic with the missing mode named (P15az.7)" );
+	Check( Map( "cs_office", Mode::Elimination, Missing::Hostage ) && Map( "as_oilrig", Mode::VipAssassination, Missing::None ) && Map( "es_trinity", Mode::Classic, Missing::Escape ),
+		"FromMapName: cs_ -> Elimination (team rounds) with the missing hostage mode named; as_ -> VipAssassination, no missing mode (P15ba.1); es_ -> Classic with the missing mode named" );
 	Check( Map( "fy_dust_c11", Mode::Elimination, Missing::None ) && Map( "FY_x", Mode::Elimination, Missing::None ) && Map( "aim_map", Mode::Elimination, Missing::None ) && Map( "awp_india", Mode::Classic, Missing::None )
 		&& Map( "dm_x", Mode::Classic, Missing::None ) && Map( "ka_x", Mode::Classic, Missing::None ), "FromMapName: fy_ aim_ -> Elimination; awp_ dm_ ka_ -> Classic (P15az.7)" );
 	Check( Map( "de", Mode::Classic, Missing::None ) && Map( "dex_", Mode::Classic, Missing::None ) && Map( "", Mode::Classic, Missing::None )
@@ -115,8 +115,8 @@ void TestModeSingleplayer( void )
 	Check( Res( "", "de_dust2_cz", false, Mode::Classic, Source::Prefix, Missing::None, true ), "Singleplayer: de_dust2_cz, undefined -> Classic, downgraded, source prefix" );
 	Check( Res( "de", "fy_x", false, Mode::Classic, Source::Setting, Missing::None, true ), "Singleplayer: de on fy_x -> Classic, downgraded, source setting" );
 	Check( Res( "classic", "de_x", false, Mode::Classic, Source::Setting, Missing::None, false ), "Singleplayer: classic on de_x -> Classic, not downgraded" );
-	Check( Res( "", "awp_x", false, Mode::Classic, Source::Default, Missing::None, false ) && Res( "", "as_x", false, Mode::Classic, Source::Prefix, Missing::Vip, false ),
-		"Singleplayer: classic maps are the same as in multiplayer" );
+	Check( Res( "", "awp_x", false, Mode::Classic, Source::Default, Missing::None, false ) && Res( "", "as_x", false, Mode::Classic, Source::Prefix, Missing::None, true ),
+		"Singleplayer: awp_x is classic as in multiplayer; as_x (VIP assassination in multiplayer, P15ba.1) -> Classic, downgraded" );
 	Check( Res( "", "fy_x", false, Mode::Classic, Source::Prefix, Missing::None, true ) && Res( "", "cs_x", false, Mode::Classic, Source::Prefix, Missing::Hostage, true ),
 		"Singleplayer: fy_x and cs_x (team rounds in multiplayer) -> Classic, downgraded (P15az.7)" );
 	Check( Res( "", "de_x", true, Mode::BombDefuse, Source::Prefix, Missing::None, false ) && Res( "de", "fy_x", true, Mode::BombDefuse, Source::Setting, Missing::None, false ),

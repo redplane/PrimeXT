@@ -1037,6 +1037,9 @@ static void TestScorePanel( void )
 	Check( PanelFor( 4, 1, true, false ) == Panel::Teams && PanelFor( 4, 2, true, false ) == Panel::Teams && PanelFor( 4, 3, true, false ) == Panel::Teams && PanelFor( 4, 0, true, false ) == Panel::None,
 		"score panel: team rounds (fy_ / aim_ / cs_, P15az.7) show the team frames in freeze, live and ended, nothing when idle" );
 	Check( PanelFor( 4, 2, false, false ) == Panel::None && PanelFor( 4, 2, true, true ) == Panel::Teams, "score panel: team rounds in single-player show nothing; the intermission keeps the last scores" );
+	Check( PanelFor( 5, 1, true, false ) == Panel::Teams && PanelFor( 5, 2, true, false ) == Panel::Teams && PanelFor( 5, 3, true, false ) == Panel::Teams && PanelFor( 5, 0, true, false ) == Panel::None && PanelFor( 5, 2, false, false ) == Panel::None,
+		"score panel: VIP assassination (as_, P15ba.1) shows the team frames in freeze, live and ended, nothing when idle or in single-player" );
+	Check( tf_score_panel::MiddleNumber( 5, 9 ) == 9 && tf_score_panel::MiddleNumber( 5, 0 ) == 0, "score panel: VIP assassination puts the round target in the middle frame" );
 	Check( tf_score_panel::MiddleNumber( 4, 9 ) == 9 && tf_score_panel::MiddleNumber( 4, 0 ) == 0, "score panel: team rounds put the round target in the middle frame" );
 	Check( tf_score_panel::MiddleNumber( 1, 9 ) == 9 && tf_score_panel::MiddleNumber( 2, 50 ) == 50, "score panel: the middle frame holds the round target (bomb defuse) or the kill limit (team deathmatch)" );
 	Check( tf_score_panel::MiddleNumber( 0, 9 ) == 0 && tf_score_panel::MiddleNumber( 1, 0 ) == 0, "score panel: classic and a zero byte leave the middle frame empty" );

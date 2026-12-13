@@ -461,7 +461,7 @@ CGameRules *InstallGameRules( void )
 		tf_game_mode::SourceName( res.source ), pszMap, pszSetting );
 	if ( res.missing != tf_game_mode::Missing::None )
 	{
-		const char *pszPrefix = res.missing == tf_game_mode::Missing::Hostage ? "cs_" : res.missing == tf_game_mode::Missing::Vip ? "as_" : "es_";
+		const char *pszPrefix = res.missing == tf_game_mode::Missing::Hostage ? "cs_" : "es_";	// P15ba.1: as_ plays VIP assassination, Missing::Vip is never produced
 		ALERT( at_console, "TFMODE prefix=%s mode=%s not implemented, using %s\n", pszPrefix, tf_game_mode::MissingName( res.missing ), tf_game_mode::Name( res.mode ));	// P15az.7: cs_ plays team rounds without the hostages
 	}
 	if ( res.spDowngraded )
