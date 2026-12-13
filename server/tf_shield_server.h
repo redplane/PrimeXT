@@ -27,6 +27,11 @@ struct BulletStop { CBasePlayer *holder; float fraction; Vector point; tf_shield
 // The nearest shield crossed by start -> end among the alive players except `shooter`; false when none.
 bool InterceptBullet( CBaseEntity *shooter, const Vector &start, const Vector &end, BulletStop &out );
 
+// P15ba.8: the centres of the model hitboxes of `pl` posed where the client draws him (the shield's own PosePlayer), hit group 8 (the CS shield) skipped; the bots aim at these.
+// Returns the count written (at most `max`), 0 when the model cannot be posed.
+struct BodySample { int hitgroup; Vector point; };
+int BodySamples( CBasePlayer *pl, BodySample *out, int max );
+
 // The TakeDamage hook (melee and blast): the damage after the victim's own shield; unchanged when the line source -> victim centre misses it.
 float FilterDamage( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, float damage, int bitsDamageType );
 
@@ -38,6 +43,7 @@ void Log( CBasePlayer *holder, tf_shield::Carry carry, tf_shield::Kind kind, CBa
 // the last stopped hit (the tf_test_shield command reads it)
 struct LastHit { int count; tf_shield::Kind kind; tf_shield::Carry carry; int before, reduction, after; float dist; };
 extern LastHit g_lastHit;
+extern int g_blastHits;	// P15ba.8: how many blasts a shield cut (the bot test reads it: a bullet hit after the blast overwrites g_lastHit)
 extern float g_lastInModel[4][3], g_lastAnchor[4][3], g_lastLocalMid[3];	// the shield in model space, the back anchor (with the correction), the hitbox middle in the bone frame
 extern bool g_lastAnchorOk;
 extern float g_lastShieldBone[4][3];	// the world matrix of the last posed shield bone (matrix3x4 layout)

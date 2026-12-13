@@ -286,6 +286,12 @@ bool CTfBot::ThrowSafe( CBasePlayer *pl, GrenadeKind k, const Vector &landing, c
 bool CTfBot::FragLandingFor( CBasePlayer *pl, const Vector &enemyPos, Vector &landing, const char *&why )
 {
 	landing = FloorOf( enemyPos );
+	return FragLandingAt( pl, enemyPos, landing, why );
+}
+
+// the same checks for a landing the caller chose (P15ba.8: the shield holder's landing 40 u behind him, D7)
+bool CTfBot::FragLandingAt( CBasePlayer *pl, const Vector &enemyPos, const Vector &landing, const char *&why )
+{
 	why = "";
 	float yaw = 0.0f, pitch = 0.0f, err = 0.0f;
 	if( UTIL_PointContents( landing ) == CONTENTS_WATER )
@@ -637,6 +643,14 @@ void CTfBot::StartPush( CBasePlayer *pl, float now )
 {
 	( void )pl;
 	const bool flash = m_throw.kind == GrenadeKind::Flash;
+	if( m_throw.why == Opportunity::Shield )
+	{
+		// P15ba.8: against a shield holder the fight goes on (the flash opens a flank window: the bot walks round to his side while he is blind), no hunt to a point
+		if( flash )
+			m_flankUntil = now + fmaxf( 1.5f, 0.7f * DefOfKind( GrenadeKind::Flash ).effectTime );
+		ALERT( at_console, "TFBOT push slot=%d after=%s until=%.1f note=shield-flank\n", m_index, GrenadeKindName( m_throw.kind ), m_flankUntil );
+		return;
+	}
 	const float window = flash ? fmaxf( kMinPushTime, 0.7f * DefOfKind( GrenadeKind::Flash ).effectTime ) : 6.0f;
 	m_huntPos = m_throw.enemyPos;
 	m_huntUntil = now + window;

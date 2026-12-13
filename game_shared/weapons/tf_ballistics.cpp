@@ -19,6 +19,16 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tmp.h"
 #include "weapons/deagle.h"
 #include "weapons/galil.h"
+#include "weapons/hk_usp.h"
+#include "weapons/colt_python.h"
+#include "weapons/awp.h"
+#include "weapons/m3.h"
+#include "weapons/famas_g2.h"
+#include "weapons/aug_a1.h"
+#include "weapons/ar10.h"
+#include "weapons/mp7.h"
+#include "weapons/p90.h"
+#include "weapons/dragunov.h"
 #include "item_info.h"
 #include <math.h>
 
@@ -82,6 +92,46 @@ const BulletDef *GetBulletDef( int bulletType )
 		if( d.bulletType == bulletType )
 			return &d;
 	return nullptr;
+}
+
+// P15ba.8: one row per gun: the weapon id, the bullet type its .cpp passes to FireBullets and the pellets of one trigger pull (the FAMAS burst rounds use BULLET_PLAYER_556NATO_BURST, 34, never above the shield)
+bool BulletForWeapon( int weaponId, int &bulletType, int &pellets )
+{
+	struct Row { int weaponId, bulletType, pellets; };
+	static const Row rows[] =
+	{
+		{ WEAPON_HKUSP, BULLET_PLAYER_45ACP, 1 },
+		{ WEAPON_COLTPYTHON, BULLET_PLAYER_357MAG, 1 },
+		{ WEAPON_AWP, BULLET_PLAYER_338MAG, 1 },
+		{ WEAPON_M3, BULLET_PLAYER_12GAUGE, M3_PELLETS },
+		{ WEAPON_FAMASG2, BULLET_PLAYER_556NATO, 1 },
+		{ WEAPON_AUGA1, BULLET_PLAYER_556NATO_AUG, 1 },
+		{ WEAPON_AR10, BULLET_PLAYER_556NATO_AR10, 1 },
+		{ WEAPON_MP7, BULLET_PLAYER_46X30_MP7, 1 },
+		{ WEAPON_MP5NAVY, BULLET_PLAYER_9MM_MP5, 1 },
+		{ WEAPON_TMP, BULLET_PLAYER_9MM_TMP, 1 },
+		{ WEAPON_P90, BULLET_PLAYER_57MM, 1 },
+		{ WEAPON_DRAGUNOV, BULLET_PLAYER_762NATO_DRAGUNOV, 1 },
+		{ WEAPON_XM1014, BULLET_PLAYER_12GAUGE_XM1014, XM1014_PELLETS },
+		{ WEAPON_GLOCK17, BULLET_PLAYER_9MM_GLOCK17, 1 },
+		{ WEAPON_GALIL, BULLET_PLAYER_556_GALIL, 1 },
+		{ WEAPON_DEAGLE, BULLET_PLAYER_50AE_DEAGLE, 1 },
+		{ WEAPON_AK47, BULLET_PLAYER_762X39_AK47, 1 },
+		{ WEAPON_MAC10, BULLET_PLAYER_45ACP_MAC10, 1 },
+		{ WEAPON_SG552, BULLET_PLAYER_556_SG552, 1 },
+		{ WEAPON_M4A1, BULLET_PLAYER_556_M4A1, 1 },
+		{ WEAPON_SCOUT, BULLET_PLAYER_762NATO_SCOUT, 1 },
+	};
+	for( const Row &r : rows )
+		if( r.weaponId == weaponId )
+		{
+			bulletType = r.bulletType;
+			pellets = r.pellets;
+			return true;
+		}
+	bulletType = 0;
+	pellets = 0;
+	return false;
 }
 
 // [RGD] cbase.cpp:1432  iCurrentDamage *= Q_pow( flRangeModifier, flCurrentDistance / 500 )  (int, so truncated)

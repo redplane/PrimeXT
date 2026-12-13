@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_vip.h"
 #include "bot/tf_bot_blind.h"
 #include "bot/tf_bot_grenade.h"
+#include "bot/tf_bot_shield.h"
 #include "nav/tf_nav_blockers.h"
 
 class CBasePlayer;
@@ -43,7 +44,19 @@ public:
 	// what perception hands the brain (never an entity pointer): fresh sightings with the facts the target scoring needs, and one weapon lying in view
 	struct SeenInfo { int ent; float dist; bool facingMe, shooting, carriesC4; };
 	struct ItemInfo { bool valid; int ent; Vector pos; int weaponClass; };
-	struct Percept { SeenInfo seen[8]; int seenCount; ItemInfo item; bool preAim; Vector preAimPos; };
+	// P15ba.8 (D3): a Seen enemy that carries a shield: the box, and which body parts are damageable and visible past it (bit per tf_bot::BodyPart) with the point to aim at
+	struct ShieldView
+	{
+		int ent = 0;
+		tf_bot::ShieldCarry carry = tf_bot::ShieldCarry::None;
+		int reduction = 0;
+		Vector boxCentre = Vector( 0, 0, 0 );
+		unsigned exposedMask = 0;
+		Vector partPoint[7] = {};
+		bool meleeOpen = false;
+		float facingYaw = 0.0f, at = -100.0f;
+	};
+	struct Percept { SeenInfo seen[8]; int seenCount; ItemInfo item; bool preAim; Vector preAimPos; ShieldView shield[2]; int shieldCount; };
 	float ViewYaw( void ) const { return m_viewYaw; }
 	tf_bot::Memory &Mem( void ) { return m_mem; }
 	Percept &Pc( void ) { return m_pc; }
@@ -68,7 +81,7 @@ public:
 	void RefillReserve( bool enabled );	// P15t, after pfnRunPlayerMove: 1 or 2 magazines of reserve at spawn and each time a reserve reaches 0 (tf_bot_unlimited_ammo); replaces the P15o top-up
 	void ResetLife( void );			// death: the per-life ammo and last-seen state
 	int AmmoActionNow( void ) const { return (int)m_ammoAction; }
-	bool IsVipBot( void ) const { return m_isVip; }		// P15ba.6: this bot is the VIP of the round (no pickups, never selects the shield)
+	bool IsVipBot( void ) const { return m_isVip; }		// P15ba.6: this bot is the VIP of the round (no pickups; P15ba.8: he raises the shield while he moves and lowers it to fight)
 	const char *RoleLogName( void ) const { return tf_bot::RoleName( m_role ); }
 	// P15ba.9: flashbang blindness and the retreat (tf_bot_blind.cpp)
 	void OnFlashed( float img, float tin, float effectTime, const Vector &blast );	// the server's strength for this bot (the human rule); a longer flash replaces a running one
@@ -276,6 +289,15 @@ public:
 	const ThrowState &ThrowNow( void ) const { return m_throw; }
 	float LastThrowAt( tf_bot::GrenadeKind k ) const { return m_throwAt[k == tf_bot::GrenadeKind::Flash ? 1 : 0]; }
 	int ThrownTotal( void ) const { return m_thrown; }
+	// P15ba.8: the shield tactics (tf_bot_shield_run.cpp)
+	struct ShieldNow { tf_bot::ShieldTactic tactic = tf_bot::ShieldTactic::None; int part = -1, target = 0, switchTo = 0, ticksNothing = 0; bool flank = false; float at = -100.0f; };
+	const ShieldNow &ShieldTacticNow( void ) const { return m_vs; }
+	bool ShieldUp( void ) const { return m_shieldUp; }		// the posture wants the shield in hand
+	float FlankUntil( void ) const { return m_flankUntil; }
+#ifdef TF_DEV_TESTS
+	struct AdvanceWatch { int threat = 0; int samples = 0, up = 0, faced = 0, afterFirst = 0; float startAt = 0.0f; };
+	AdvanceWatch &Advance( void ) { return m_adv; }
+#endif
 private:
 	KnownEnemy m_known[8];
 	int m_nKnown = 0;
@@ -294,6 +316,7 @@ public:
 private:
 	void StartPush( CBasePlayer *pl, float now );
 public:
+	bool FragLandingAt( CBasePlayer *pl, const Vector &enemyPos, const Vector &landing, const char *&why );	// P15ba.8: FragLandingFor with the landing chosen by the caller
 	struct Face { bool on = false; int ent = 0; Vector pos = Vector( 0, 0, 0 ); };	// the view stays on this point while the path drives the walk (D4)
 	struct RetreatState
 	{
@@ -309,4 +332,20 @@ public:
 private:
 	Face m_face;
 	RetreatState m_retreat;
+	// P15ba.8: the shield tactics (tf_bot_shield_run.cpp)
+	void ShieldPostureStep( CBasePlayer *pl, float now );	// D1, D2: raise the shield while moving, lower it to fight, face the threat while it is up
+	void VsShieldStep( CBasePlayer *pl, float now );	// D5: the tactic against the target when it carries a shield
+	void ShieldGrenadeCheck( CBasePlayer *pl, float now, const ShieldView &sv, const Vector &holderPos, const Vector &holderFeet );	// the 2 Hz grenade facts of DecideVsShield
+	bool FlankStep( CBasePlayer *pl, float dt, const ShieldView *sv, const Vector &holderPos, bool press );	// D5 rule 4 / 5, D11: walk round to his side (or straight at him), the view on him
+	const ShieldView *ShieldViewOf( int ent ) const;
+	ShieldNow m_vs;
+	bool m_shieldUp = false, m_shieldFaceOn = false, m_vsFaceOn = false;
+	float m_postureAt = -100.0f, m_shieldFaceLogAt = 0.0f, m_vsLogAt = 0.0f, m_flankUntil = 0.0f, m_flankPickAt = 0.0f, m_lastHolderAt = -100.0f, m_shGrenAt = 0.0f, m_shGrenFailUntil = 0.0f, m_shSwitchAt = -100.0f;
+	int m_flankPlanFails = 0, m_flankNode = -1, m_nFlankRejected = 0, m_flankRejected[16] = {};
+	bool m_shFragReady = false, m_shFragTooClose = false, m_shFlashReady = false, m_shTooFar = false;
+	Vector m_shFragLand = Vector( 0, 0, 0 ), m_shFlashLand = Vector( 0, 0, 0 );
+	int m_shGrenEnt = 0;
+#ifdef TF_DEV_TESTS
+	AdvanceWatch m_adv;
+#endif
 };

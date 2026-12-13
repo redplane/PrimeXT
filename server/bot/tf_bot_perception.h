@@ -16,6 +16,8 @@ the Free Software Foundation, either version 3 of the License, or
 class CBasePlayer;
 class CBaseEntity;
 class CTfBot;
+#include "bot/tf_bot.h"
+typedef CTfBot::ShieldView CTfBotShieldView;
 
 namespace tf_bot_perception
 {
@@ -30,6 +32,10 @@ struct WeaponSpot { int ent; Vector pos; char classname[32]; };
 int FindWeaponsInReach( CBasePlayer *pl, int slot, const char *skipClass, float radius, WeaponSpot *out, int max );
 // 6.9.2 / Q-B14: a shot from `from` to `to` passes when the line meets nothing but breakables with health left (or the target entity itself)
 bool ShotPasses( CBasePlayer *shooter, const Vector &from, const Vector &to, int targetEnt );
+// P15ba.8 (D3): the damageable, visible body parts of a Seen enemy that carries a shield (tf_shield_server::BodySamples traced from the bot's eye, a part counts when the path to it
+// misses the shield box). false when he has no box (or, with ignoreBox, no pose). ignoreBox: the control for the self-test (the boxes are ignored, every visible part counts).
+// takeBudget: the shared per-second trace budget applies.
+bool ComputeShieldView( CBasePlayer *bot, CBasePlayer *holder, CTfBotShieldView &out, float now, bool ignoreBox, bool takeBudget );
 float Fov( void );
 bool PickupEnabled( void );
 int TracesUsedThisSecond( void );

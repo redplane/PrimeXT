@@ -36,6 +36,10 @@ float PlayerHitgroupMultiplier( int hitgroup );	// HITGROUP_* from const.h; unkn
 // hit group at all: generic (0) and a multiplier of 1, never head x4 and never the stomach or leg multipliers. Bullets and everything else keep their hit group.
 int EffectiveHitgroup( int hitgroup, bool blast );
 
+// P15ba.8: the bullet type a gun passes to FireBullets and its pellets per shot; false for a weapon that fires no bullet (knife, grenade, C4, shield, tools).
+// New gun -> add its row in tf_ballistics.cpp (TestBulletForWeaponCoversGuns fails without it): the bots use it to know which weapons hurt a shield holder.
+bool BulletForWeapon( int weaponId, int &bulletType, int &pellets );
+
 // sequence-independent hit group ids (const.h): kept here so the client self-test needs no engine headers
 constexpr int kHitGeneric = 0, kHitHead = 1, kHitChest = 2, kHitStomach = 3, kHitLeftArm = 4, kHitRightArm = 5,
 	kHitLeftLeg = 6, kHitRightLeg = 7;
