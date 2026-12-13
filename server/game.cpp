@@ -815,6 +815,19 @@ static void Cmd_TestHealth_f( void )
 		ALERT( at_console, "tf_test_health: client %s health=%g armor=%g\n", CMD_ARGV( 1 ), pPlayer->pev->health, pPlayer->pev->armorvalue );
 }
 
+// tf_test_armour <client#> <amount>: P15ba.7, gives the client armour (TakeArmor: capped at his ArmourCap), for the HUD AC row evidence (SP and MP)
+static void Cmd_TestArmour_f( void )
+{
+	if ( CMD_ARGC() < 3 )
+		return;
+	CBasePlayer *pPlayer = TestClientArg( 1 );
+	if ( !pPlayer )
+		return;
+	pPlayer->TakeArmor( (float)atoi( CMD_ARGV( 2 )), 0 );
+	ALERT( at_console, "TFDEV armour %s -> armour %g
+", CMD_ARGV( 1 ), pPlayer->pev->armorvalue );
+}
+
 // tf_test_drop <client#> [classname]: runs the G drop for another client
 static void Cmd_TestDrop_f( void )
 {
@@ -2769,6 +2782,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_eye", Cmd_TestEye_f );	// P15z
 	g_engfuncs.pfnAddServerCommand( "tf_test_health", Cmd_TestHealth_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_hurt", Cmd_TestHurt_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_armour", Cmd_TestArmour_f );	// P15ba.7
 #endif
 
 	g_engfuncs.pfnAddServerCommand( "dump_entity_sizes", DumpEntitySizes_f );
