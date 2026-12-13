@@ -14,4 +14,5 @@ namespace tf_vip_mode
 {
 ITfGameMode *Create( void );
 void RegisterCvars( void );	// test build: tf_test_vip, tf_dev_vip_draw
+bool RunTestStage( const char *what );	// test build: the scripted stages of tf_test_vip (false when the running mode is not a VIP round)
 }

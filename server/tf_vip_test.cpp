@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_vip_test.h"
 #include "tf_vip_zone.h"
 #include "weapons.h"
+#include "gamerules/tf_vip_mode.h"
 
 #ifdef TF_DEV_TESTS
 static cvar_t tf_dev_vip_draw_cvar = { "tf_dev_vip_draw", "0", 0 };	// 1: the escape zone boxes drawn as beams, refreshed once a second
@@ -41,8 +42,14 @@ static void Cmd_TestVip_f( void )
 		else
 			ALERT( at_console, "TFVIP start none\n" );
 	}
-	else
+	else if( !strcmp( what, "status" ))
+	{
 		ALERT( at_console, "TFVIP status mode=%s zones=%d starts=%d map=%s\n", mode, tf_vip_zone::Count(), tf_vip_zone::StartCount(), STRING( gpGlobals->mapname ));
+		if( !tf_vip_mode::RunTestStage( what ))
+			ALERT( at_console, "TFVIPTEST %s status: ok mode=%s (no VIP round, no VIP)\n", gpGlobals->maxClients > 1 ? "multiplayer" : "single-player", mode );
+	}
+	else if( !tf_vip_mode::RunTestStage( what ))
+		ALERT( at_console, "TFVIPTEST %s %s: FAIL not a VIP round (mode=%s)\n", gpGlobals->maxClients > 1 ? "multiplayer" : "single-player", what, mode );
 }
 
 // box beams: the 12 edges of every zone, sent to the listen-server host once a second (a beam lives 1.2 s)

@@ -66,6 +66,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_loadout_server.cpp"
 	"tf_loadout_test.cpp"
 	"tf_vip_test.cpp"
+	"tf_vip_server.cpp"
 	"tf_melee_test.cpp"
 	"tf_locked_server.cpp"
 	"tf_handshake_server.cpp"

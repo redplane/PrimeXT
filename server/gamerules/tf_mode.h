@@ -60,6 +60,9 @@ public:
 	// (-1, IPointsForKill, -1) as `defaultDelta`; `killer` is the killing entity (null when none). Free-for-all: +1 for another player in a live match, otherwise 0.
 	// P15ba.1: a living player touches a func_vip_safetyzone (the escape zone). A no-op in every mode until the VIP rules (task 2).
 	virtual void OnVipZoneTouch( CBasePlayer *pl ) {}
+	// P15ba.2: the VIP of a VIP round (null / 0 in every other mode and in single-player)
+	virtual bool IsVip( const CBasePlayer *pl ) const { return false; }
+	virtual int VipIndex( void ) const { return 0; }	// the VIP's player index, 0 = none (task 5 sends it)
 	virtual int FragDelta( CBasePlayer *victim, CBaseEntity *killer, int defaultDelta ) const { return defaultDelta; }
 };
 

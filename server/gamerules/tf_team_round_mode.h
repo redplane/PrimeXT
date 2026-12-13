@@ -30,6 +30,8 @@ protected:
 	virtual const char *MatchKind( void ) const = 0;							// "bomb-defuse" / "elimination": RequestMatchEnd
 	virtual void OnRoundReset( void ) {}									// StartRound, first: the mode's own round state goes
 	virtual int OnRoundCleanup( void ) { return 0; }							// StartRound: the mode's map clean-up (bomb: the planted bombs); returns how many entities went
+	virtual void OnRoundPrepare( void ) {}									// StartRound: after OnRoundCleanup / CleanUpMapCommon, before tf_bot_manager::RoundStartBegin and the respawns (VIP: the pick)
+	virtual bool KeepsCarried( CBasePlayer *p ) const { return true; }					// RespawnSurvivor: a bot survivor keeps his weapons only when true (else the plain respawn)
 	virtual void OnRoundPlayer( CBasePlayer *p ) {}								// StartRound, per player on a team, before the respawn (bomb: strip the C4)
 	virtual void OnRoundSpawned( CBasePlayer **rebels, int nRebels ) {}					// after every respawn (bomb: the C4 carrier is drawn)
 	virtual void OnRoundBegun( void ) {}									// after the bots' round start (bomb: the bomb state goes to every client)

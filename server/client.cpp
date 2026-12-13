@@ -68,6 +68,7 @@
 #include <algorithm>
 #include "weapons/tf_player_anim.h"
 #include "tf_eye_server.h"
+#include "tf_vip_server.h"
 #include "weapons/tf_weapon_pose.h"
 #include <locale>
 
@@ -88,7 +89,7 @@ const char *g_pszTfPlayerModel = "models/player.mdl";	// P12z: set by ClientPrec
  */
 void set_suicide_frame(entvars_t* pev)
 {       
-	if (!FStrEq(STRING(pev->model), g_pszTfPlayerModel) && !FStrEq(STRING(pev->model), "models/player.mdl") && !FStrEq(STRING(pev->model), "models/player/sas/sas.mdl"))
+	if (!FStrEq(STRING(pev->model), g_pszTfPlayerModel) && !FStrEq(STRING(pev->model), "models/player.mdl") && !FStrEq(STRING(pev->model), "models/player/sas/sas.mdl") && !FStrEq(STRING(pev->model), "models/player/vip/vip.mdl"))
 		return; // allready gibbed
 
 //	pev->frame		= $deatha11;
@@ -1073,6 +1074,15 @@ void ClientPrecache( void )
 	}
 	else
 		tf_mode::NoteSpecialForceModel( false );
+
+	// P15ba.2: the VIP model (a dev asset, imported with as_oilrig); without it the VIP wears the Special Force model (one log line per map)
+	if( g_engfuncs.pfnGetFileSize( tf_vip_server::kModelPath ) > 0 )
+	{
+		tf_eye_server::PrecachePlayerModel( tf_vip_server::kModelPath );
+		tf_vip_server::NoteModel( true );
+	}
+	else
+		tf_vip_server::NoteModel( false );
 
 	// hud sounds
 

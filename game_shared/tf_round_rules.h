@@ -15,7 +15,9 @@ namespace tf_round_rules
 {
 enum class Phase : unsigned char { Idle = 0, Freeze, Live, Ended };
 enum class Winner : unsigned char { None = 0, Rebel, SpecialForce, Draw, Player };	// Player: P15y free-for-all, the winner's slot is in TFRound byte 6
-enum class Why : unsigned char { None = 0, TargetBombed, BombDefused, SfEliminated, RebelsEliminated, AllDead, TargetSaved, TimeUp };	// P15az.7: TimeUp (a team-round draw by the clock)
+enum class Why : unsigned char { None = 0, TargetBombed, BombDefused, SfEliminated, RebelsEliminated, AllDead, TargetSaved, TimeUp,
+	VipEscaped, VipAssassinated, VipNotEscaped };	// P15az.7: TimeUp (a team-round draw by the clock); P15ba.2: the three VIP reasons (appended)
+enum class VipState : unsigned char { None = 0, Alive, Escaped, Dead };	// P15ba.2: None = no VIP this round
 
 // the players who take part in the round (a player who joined late and waits for the next round is not counted)
 struct Counts { int rebels, rebelsAlive, rebelsDead, sf, sfAlive, sfDead; };
@@ -34,6 +36,12 @@ Decision Eliminated( const Counts &c, bool bombPlanted );
 // P15az.7: the round decision of a team round with no mission (fy_ / aim_ / cs_): nobody on a team -> none; the one-team rule off (roundsWithOneTeam false) and a team with no player -> none;
 // the elimination rows (Eliminated( c, false )); else the round clock expired -> Draw / TimeUp (CS gives the Terrorists a map with no objective; with no hostages a draw is the fair default).
 Decision DecideElimination( const Counts &c, bool clockExpired, bool roundsWithOneTeam );
+
+// P15ba.2: the round decision of a VIP round: nobody on a team -> none; VIP escaped -> Special Force / VipEscaped; VIP dead (killed, gone, changed team) -> Rebel / VipAssassinated;
+// the elimination rows (Eliminated( c, false ): every Rebel dead -> Special Force even when the VIP has not escaped); the clock expired: VIP alive -> Rebel / VipNotEscaped, no VIP -> Draw / TimeUp.
+// The VIP being the last Special Force alive decides nothing.
+Decision DecideVip( const Counts &c, VipState v, bool clockExpired );
+const char *VipStateName( VipState v );	// "none", "alive", "escaped", "dead"; "" out of range
 
 constexpr float kDefaultRoundTimeMin = 2.5f, kDefaultFreeze = 0.0f, kDefaultRestartDelay = 5.0f;
 constexpr int kDefaultMaxRounds = 9;
@@ -57,7 +65,7 @@ enum class ClockKind : unsigned char { Hidden = 0, Round, Freeze, Bomb };
 // what the frame shows: a planted bomb (TFBomb state 1) wins over the phase; defused (2), exploded (3) and none (0) fall back to the phase rules: Live -> Round, Freeze -> Freeze, Idle / Ended -> Hidden
 ClockKind ClockFor( int phase, int bombState );
 float BombRemaining( float timer, float elapsed );	// timer - elapsed clamped to 0..timer; NaN / timer <= 0 -> 0
-const char *WhyName( Why w );	// "target-bombed", "bomb-defused", "sf-eliminated", "rebels-eliminated", "all-dead", "target-saved", "time-up"; "" otherwise
+const char *WhyName( Why w );	// "target-bombed", "bomb-defused", "sf-eliminated", "rebels-eliminated", "all-dead", "target-saved", "time-up", "vip-escaped", "vip-assassinated", "vip-not-escaped"; "" otherwise
 const char *WinnerName( Winner w );	// "rebel", "sf", "draw", "player"; "none" otherwise
 
 // P15ax.3: the bomb-defuse match is a best of N rounds (N = 5, 7, 9, 11 or 13, default 9)

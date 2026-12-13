@@ -68,6 +68,34 @@ Decision DecideElimination( const Counts &c, bool clockExpired, bool roundsWithO
 	return none;
 }
 
+Decision DecideVip( const Counts &c, VipState v, bool clockExpired )
+{
+	if( c.rebels + c.sf <= 0 )
+		return { Winner::None, Why::None };	// nobody on a team: no round
+	if( v == VipState::Escaped )
+		return { Winner::SpecialForce, Why::VipEscaped };
+	if( v == VipState::Dead )
+		return { Winner::Rebel, Why::VipAssassinated };
+	const Decision e = Eliminated( c, false );
+	if( e.winner != Winner::None )
+		return e;
+	if( clockExpired )
+		return v == VipState::Alive ? Decision{ Winner::Rebel, Why::VipNotEscaped } : Decision{ Winner::Draw, Why::TimeUp };
+	return { Winner::None, Why::None };
+}
+
+const char *VipStateName( VipState v )
+{
+	switch( v )
+	{
+	case VipState::None: return "none";
+	case VipState::Alive: return "alive";
+	case VipState::Escaped: return "escaped";
+	case VipState::Dead: return "dead";
+	default: return "";
+	}
+}
+
 bool CanLateSpawn( float secondsIntoLive )
 {
 	return secondsIntoLive < kLateSpawnWindow;
@@ -186,6 +214,9 @@ const char *WhyName( Why w )
 	case Why::AllDead: return "all-dead";
 	case Why::TargetSaved: return "target-saved";
 	case Why::TimeUp: return "time-up";
+	case Why::VipEscaped: return "vip-escaped";
+	case Why::VipAssassinated: return "vip-assassinated";
+	case Why::VipNotEscaped: return "vip-not-escaped";
 	default: return "";
 	}
 }
