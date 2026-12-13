@@ -303,9 +303,17 @@ private:
 	int m_nKnown = 0;
 	ThrowState m_throw;
 	float m_throwAt[2] = { -100.0f, -100.0f };	// the last throw per type: frag, flash
+	float m_entryNextAt = 0.0f;		// P15ba.11: the next entry roll
+	bool m_entryWon = false;
 	float m_nextGrenade = 0.0f, m_grenFailUntil = 0.0f, m_oppAt = -100.0f, m_pushUntil = 0.0f, m_skipLogAt = 0.0f;
 	int m_oppKey = -1, m_thrown = 0;
 	bool m_oppWon = false;
+public:
+	// P15ba.11: where the opportunities die (counts since the last round give, logged by GiveRoundGrenades)
+	struct GrenStats { int evals = 0, seen = 0, huntTask = 0, huntKnown = 0, missionMove = 0, routeKnown = 0, duel = 0, formed[7] = {}, visibleOut = 0, rollWon = 0, rollLost = 0, failWait = 0, cooldown = 0, fragOk = 0, fragNo = 0, flashOk = 0, flashNo = 0, planned = 0, knownAny = 0;
+		int fr[8] = {}, fl[10] = {}, sa[8] = {}; };		// sa: SolveAim failures (range no-impact not-flat entity error)		// fr: frag rejects (water self-blast team-blast no-aim no-blast-line blocked-roll short-impact), fl: flash candidates rejected (unreach enemy-blind team bot-sees aim impact roll)
+	GrenStats m_gs;
+private:
 	struct AimCache { bool valid = false; tf_bot::GrenadeKind kind = tf_bot::GrenadeKind::None; Vector land = Vector( 0, 0, 0 ); float yaw = 0.0f, pitch = 0.0f, err = 0.0f, at = -100.0f; Vector impact = Vector( 0, 0, 0 ); };
 	AimCache m_aim;
 	bool SolveAim( CBasePlayer *pl, tf_bot::GrenadeKind k, const Vector &landing, float &yaw, float &pitch, float &err, Vector *impact = nullptr );	// impact: where the traced flight first meets the floor
