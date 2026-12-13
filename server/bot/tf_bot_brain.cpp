@@ -39,7 +39,7 @@ constexpr float kRad2Deg = 180.0f / 3.14159265f;
 
 const char *TaskLogName( TaskId id )
 {
-	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break" };
+	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break", "retreat" };
 	const int i = (int)id;
 	return ( i >= 0 && i < (int)( sizeof( n ) / sizeof( n[0] ))) ? n[i] : "?";
 }
@@ -71,6 +71,14 @@ void CTfBot::ClearKnowledge( void )
 	m_lastTask = -1;
 	m_hasFire = false;
 	m_bombSrc = -1;
+	m_retreat = RetreatState();		// P15ba.9: a new life / round starts unblinded
+	m_face = Face();
+	m_flashAt = -100.0f;
+	m_flashImg = 0.0f;
+	m_muffleEnd = 0.0f;
+	m_blindFire = false;
+	m_sightLogged = -1;
+	m_lastSeenAt = -100.0f;
 }
 
 // ---- turn the view toward a point (the eye to the point), at the difficulty's turn rate ----
@@ -102,7 +110,8 @@ bool CTfBot::WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct
 			return true;
 		}
 		const float moveYaw = atan2f( d.y, d.x ) * kRad2Deg;
-		m_viewYaw = TurnToward( m_viewYaw, moveYaw, RowFor( m_difficulty ).turnRate * 1.5f, dt );
+		const float lookYaw = FacedLookYaw( m_face.on, true, atan2f( m_face.pos.y - pl->pev->origin.y, m_face.pos.x - pl->pev->origin.x ) * kRad2Deg, moveYaw );		// P15ba.9 (D4)
+		m_viewYaw = TurnToward( m_viewYaw, lookYaw, RowFor( m_difficulty ).turnRate * 1.5f, dt );
 		m_viewPitch = TurnToward( m_viewPitch, 0.0f, RowFor( m_difficulty ).turnRate, dt );
 		float fwd, side;
 		const float speed = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;
@@ -133,6 +142,7 @@ bool CTfBot::WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct
 void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 {
 	m_mem.Age( now );
+	BlindCheck( pl, now );		// P15ba.9: the flash state: the sight edge and the Retreat task
 	MissionStep( pl, now );		// phase C: the bomb-defuse mission (nothing in classic or outside a live round)
 	const DifficultyRow &row = RowFor( m_difficulty );
 
@@ -176,6 +186,16 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 		m_targetEnt = pick;
 	}
 	const bool haveSeen = pick >= 0;
+	if( haveSeen )
+	{
+		const Entry *se = m_mem.LastKnown( pick );		// P15ba.9: the nearest seen enemy is the threat of a flash that follows
+		if( se )
+		{
+			m_lastSeenPos = Vector( se->pos.x, se->pos.y, se->pos.z );
+			m_lastSeenEnt = pick;
+			m_lastSeenAt = now;
+		}
+	}
 	const float health = pl->pev->health;
 	if( haveSeen && m_lsFiring && !m_lsDone )
 	{
@@ -292,7 +312,7 @@ void CTfBot::WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist
 			pl->SelectItem( STRING( melee->pev->classname ));
 		}
 	}
-	if( !enemyKnown && now >= m_nextReload )
+	if( !enemyKnown && now >= m_nextReload && !m_retreat.active )		// P15ba.9: no reload while blind
 	{
 		m_nextReload = now + 2.0f;
 		CBasePlayerItem *a = pl->m_pActiveItem;
@@ -317,6 +337,7 @@ void CTfBot::RunTask( CBasePlayer *pl, float dt )
 	case TaskId::DefuseBomb: DefuseStep( pl, dt ); break;
 	case TaskId::EscapeFromBomb: EscapeStep( pl, dt ); break;
 	case TaskId::DestroyBreakable: BreakStep( pl, dt ); break;
+	case TaskId::Retreat: RetreatStep( pl, dt ); break;
 	default: Send( pl, 0.0f, 0.0f, 0.0f, 0, dt ); break;
 	}
 }
@@ -369,7 +390,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		return;
 	}
 	FireInput in = {};
-	in.canAim = m_mem.CanAimAt( m_targetEnt, now, row.reaction ) && w && wclass != kClassEquipment && wclass != kClassGrenade && wclass != kClassMelee && wclass >= 0;
+	in.canAim = m_mem.CanAimAt( m_targetEnt, now, ReactionNow( now )) && w && wclass != kClassEquipment && wclass != kClassGrenade && wclass != kClassMelee && wclass >= 0;
 	in.inCone = inCone;
 	in.friendInLine = in.canAim && tf_bot_perception::FriendInLine( pl, view, dist );
 	in.frozen = tf_mode::RoundFrozen();
@@ -460,7 +481,7 @@ void CTfBot::MeleeFightStep( CBasePlayer *pl, const Entry &te, float dt )
 	const tf_melee::Def *def = act ? tf_melee::DefFor( act->iWeaponID()) : nullptr;
 	const float reach = def ? def->slashReach : 48.0f;
 	MeleeFireInput in = {};
-	in.canAim = m_mem.CanAimAt( m_targetEnt, now, row.reaction );
+	in.canAim = m_mem.CanAimAt( m_targetEnt, now, ReactionNow( now ));
 	in.inCone = inCone;
 	in.friendInLine = in.canAim && tf_bot_perception::FriendInLine( pl, view, dist );
 	in.frozen = tf_mode::RoundFrozen();

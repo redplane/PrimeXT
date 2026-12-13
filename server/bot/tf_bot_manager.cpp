@@ -576,6 +576,9 @@ void Cmd_DevOrder_f( void )
 
 #ifdef TF_DEV_TESTS
 cvar_t tf_bot_debug_cvar = { "tf_bot_debug", "0", 0 };
+cvar_t tf_dev_flash_spare_cvar = { "tf_dev_flash_spare_host", "0", 0 };		// P15ba.9: 1 = the host (slot 1) is not flashed (the evidence camera)
+cvar_t tf_dev_bot_blindfire_cvar = { "tf_dev_bot_blindfire", "-1", 0 };		// P15ba.9: -1 roll the blind fire once per flash, 0 never, 1 always
+void TF_Bot_RegisterBlindTest( void );
 #endif
 
 void tf_bot_manager::RegisterCvars( void )
@@ -598,6 +601,9 @@ void tf_bot_manager::RegisterCvars( void )
 	g_engfuncs.pfnAddServerCommand( "tf_bot_list", Cmd_List_f );
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER( &tf_bot_debug_cvar );
+	CVAR_REGISTER( &tf_dev_bot_blindfire_cvar );
+	CVAR_REGISTER( &tf_dev_flash_spare_cvar );
+	TF_Bot_RegisterBlindTest();
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_pause", Cmd_DevPause_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_ammo", Cmd_DevAmmo_f );
 	TF_Bot_RegisterAmmoCvars();
@@ -667,6 +673,13 @@ void tf_bot_manager::OnDamaged( CBasePlayer *victim, entvars_t *inflictor, entva
 		if( a && a->IsPlayer() && ((CBasePlayer *)a)->m_tfTeam == victim->m_tfTeam )
 			ALERT( at_console, "TFBOT friendly-damage attacker=%d victim=%d\n", a->entindex(), victim->entindex());
 	}
+}
+
+void tf_bot_manager::OnPlayerFlashed( CBasePlayer *pl, float img, float tin, float effectTime, const Vector &blast )
+{
+	CTfBot *b = pl ? Find( pl->entindex()) : nullptr;
+	if( b )
+		b->OnFlashed( img, tin, effectTime, blast );
 }
 
 CTfBot *tf_bot_manager::Find( int entIndex )

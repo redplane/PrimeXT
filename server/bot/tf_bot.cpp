@@ -57,7 +57,7 @@ CBasePlayer *CTfBot::Player( void ) const
 
 static const char *TaskLogName( tf_bot::TaskId id )
 {
-	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break" };
+	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break", "retreat" };
 	const int i = (int)id;
 	return ( i >= 0 && i < (int)( sizeof( n ) / sizeof( n[0] ))) ? n[i] : "?";
 }
@@ -98,6 +98,8 @@ void CTfBot::Send( CBasePlayer *pl, float forward, float side, float up, unsigne
 		yaw = m_fireYaw;
 		m_hasFire = false;
 	}
+	buttons |= m_extraButtons;		// P15ba.9: the blind burst of the Retreat task
+	m_extraButtons = 0;
 	if( m_wantReload )
 	{
 		buttons |= IN_RELOAD;
@@ -423,6 +425,15 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 		while( diff < -180.0f ) diff += 360.0f;
 		if( fabsf( diff ) <= 100.0f )
 			lookYaw = moveYaw + ( diff > 60.0f ? 60.0f : ( diff < -60.0f ? -60.0f : diff ));
+	}
+	if( m_face.on && s.style != MoveStyle::Ladder && s.style != MoveStyle::Swim )
+	{
+		// P15ba.9 (D4): the retreat keeps the view on the threat (no 60 degree limit); the path still drives the walk, MoveFromDirection turns it into backward / side input
+		lookYaw = tf_bot::FacedLookYaw( true, true, atan2f( m_face.pos.y - pl->pev->origin.y, m_face.pos.x - pl->pev->origin.x ) * ( 180.0f / 3.14159265f ), moveYaw );
+		const Vector dd = m_face.pos - pl->EyePosition();
+		const float hh = sqrtf( dd.x * dd.x + dd.y * dd.y );
+		const float pf = atan2f( -dd.z, hh < 1.0f ? 1.0f : hh ) * ( 180.0f / 3.14159265f );
+		pitchWanted = pf > tf_bot::kFacePitchClamp ? tf_bot::kFacePitchClamp : ( pf < -tf_bot::kFacePitchClamp ? -tf_bot::kFacePitchClamp : pf );
 	}
 	m_viewYaw = tf_bot::TurnToward( m_viewYaw, lookYaw, rate * 1.5f, dt );		// the view follows the walk a little faster than an aim turn
 	m_viewPitch = tf_bot::TurnToward( m_viewPitch, pitchWanted, rate, dt );

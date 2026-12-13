@@ -254,8 +254,10 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 	const Vector eye = pl->EyePosition();
 
 	// ---- Seen: candidates in a sphere, admitted only through the cone and trace gate ----
+	// P15ba.9: a bot under a flashbang's white screen sees nothing new (it keeps what it remembered); the afterimage only slows its reaction (the brain)
+	const bool blind = bot.SightNow( now ) == tf_bot::Sight::Blind;
 	CBaseEntity *e = nullptr;
-	while(( e = UTIL_FindEntityInSphere( e, eye, 2500.0f )) != nullptr && pc.seenCount < 8 )
+	while( !blind && ( e = UTIL_FindEntityInSphere( e, eye, 2500.0f )) != nullptr && pc.seenCount < 8 )
 	{
 		if( e == pl || ( e->pev->flags & FL_NOTARGET ))
 			continue;
@@ -341,7 +343,7 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 	}
 
 	// ---- Heard: combat and player sounds that reach the bot (the hearing scale of the difficulty), the position with an error of +-10 % of the distance ----
-	for( int i = CSoundEnt::ActiveList(); i != SOUNDLIST_EMPTY; )
+	for( int i = bot.DeafNow( now ) ? SOUNDLIST_EMPTY : CSoundEnt::ActiveList(); i != SOUNDLIST_EMPTY; )		// P15ba.9: the ears ring: nothing is heard
 	{
 		CSound *snd = CSoundEnt::SoundPointerForIndex( i );
 		if( !snd )
