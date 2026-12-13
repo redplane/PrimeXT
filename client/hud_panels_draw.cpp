@@ -330,7 +330,7 @@ static void TestValues( int &hp, int &ac, int &clip, int &reserve )
 }
 #endif
 
-void HUD_DrawHealthPanel( int health, int hpR, int hpG, int hpB )
+void HUD_DrawHealthPanel( int health, int armour, int hpR, int hpG, int hpB )
 {
 	const Metrics m = HUD_PanelMetrics();
 	const HealthLayout L = LayoutHealth( m );
@@ -345,11 +345,11 @@ void HUD_DrawHealthPanel( int health, int hpR, int hpG, int hpB )
 #endif
 	HUD_DrawPanelBox( L.box, "health", L.radius );
 
-	// AC row keeps the P12f colour (placeholder 0, not wired to armour); HP row is red at low health, cross and number together
+	// AC row keeps the P12f colour, shows the local player's own armour (P15ba.7); HP row is red at low health, cross and number together
 	int ar = gHUD.m_color.r, ag = gHUD.m_color.g, ab = gHUD.m_color.b;
 	ScaleColors( ar, ag, ab, MIN_ALPHA );
 	DrawGlyph( s_suit, L.acIcon.x, L.acIcon.y, ar, ag, ab );
-	int shownAc = kArmorPlaceholder;
+	int shownAc = DisplayValue( armour );
 #ifdef TF_DEV_TESTS
 	{ int c = -1, rs = -1; TestValues( health, shownAc, c, rs ); }
 #endif

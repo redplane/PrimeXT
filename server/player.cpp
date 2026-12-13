@@ -4399,6 +4399,7 @@ void CBasePlayer :: UpdateClientData( void )
 	if (m_fInitHUD)
 	{
 		m_fInitHUD = FALSE;
+		m_iClientBattery = -1;	// P15ba.7: resend the armour (join, respawn, level change, load)
 		m_iClientTriggerState = -1;	// P12o: resend the TFTrigger state (join, respawn, level change, load)
 		gInitHUD = FALSE;
 
@@ -4516,6 +4517,18 @@ void CBasePlayer :: UpdateClientData( void )
 		MESSAGE_END();
 
 		m_iClientHealth = pev->health;
+	}
+
+	// P15ba.7: the HUD AC row shows the player's own armour (a dead player reads 0); sent only when it changes
+	{
+		const int iArmour = ( pev->deadflag == DEAD_NO ) ? Q_min( Q_max( (int)pev->armorvalue, 0 ), 32767 ) : 0;
+		if( iArmour != m_iClientBattery )
+		{
+			MESSAGE_BEGIN( MSG_ONE, gmsgBattery, NULL, pev );
+				WRITE_SHORT( iArmour );
+			MESSAGE_END();
+			m_iClientBattery = iArmour;
+		}
 	}
 
 

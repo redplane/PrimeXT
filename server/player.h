@@ -187,6 +187,7 @@ public:
 
 	float		m_tSneaking;
 	int		m_iUpdateTime;		// stores the number of frame ticks before sending HUD update messages
+	int		m_iClientBattery;	// P15ba.7: the armour the client knows (-1 = resend)
 	int		m_iClientHealth;	// the health currently known by the client.  If this changes, send a new
 	int		m_iHideHUD;		// the players hud weapon info is to be hidden
 	int		m_iClientHideHUD;

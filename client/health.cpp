@@ -23,6 +23,7 @@
 #include "parsemsg.h"
 
 DECLARE_MESSAGE( m_Health, Health )
+DECLARE_MESSAGE( m_Health, Battery )
 DECLARE_MESSAGE( m_Health, Damage )
 
 #define PAIN_NAME	"sprites/640_pain.spr"
@@ -46,8 +47,10 @@ int giDmgFlags[NUM_DMG_TYPES] =
 int CHudHealth::Init( void )
 {
 	HOOK_MESSAGE( Health );
+	HOOK_MESSAGE( Battery );
 	HOOK_MESSAGE( Damage );
 	m_iHealth = 100;
+	m_iArmor = 0;
 	m_fFade = 0;
 	m_iFlags = 0;
 	m_bitsDamage = 0;
@@ -64,6 +67,7 @@ int CHudHealth::Init( void )
 
 void CHudHealth::Reset( void )
 {
+	m_iArmor = 0;	// P15ba.7: a respawn / map change starts at 0 until the server sends the armour
 	// make sure the pain compass is cleared when the player respawns
 	m_fAttackFront = m_fAttackRear = m_fAttackRight = m_fAttackLeft = 0;
 
@@ -78,6 +82,7 @@ void CHudHealth::Reset( void )
 
 int CHudHealth::VidInit( void )
 {
+	m_iArmor = 0;	// P15ba.7
 	m_hSprite = 0;
 
 	m_HUD_dmg_bio = gHUD.GetSpriteIndex( "dmg_bio" ) + 1;
@@ -105,6 +110,16 @@ int CHudHealth:: MsgFunc_Health( const char *pszName,  int iSize, void *pbuf )
 
 	END_READ();
 
+	return 1;
+}
+
+// P15ba.7: the player's own armour (a short), shown in the AC row of the health panel
+int CHudHealth:: MsgFunc_Battery( const char *pszName, int iSize, void *pbuf )
+{
+	BEGIN_READ( pszName, pbuf, iSize );
+	m_iArmor = READ_SHORT();
+	m_iFlags |= HUD_ACTIVE;
+	END_READ();
 	return 1;
 }
 
@@ -199,7 +214,7 @@ int CHudHealth::Draw( float flTime )
 	if( m_iHealth > 0 && !gHUD.m_fPlayerDead )
 	{
 		// P12f: one panel with the AC and HP rows. No divider bar is drawn next to HP.
-		HUD_DrawHealthPanel( m_iHealth, r, g, b );
+		HUD_DrawHealthPanel( m_iHealth, m_iArmor, r, g, b );
 	}
 
 	DrawDamage( flTime );

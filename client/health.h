@@ -48,6 +48,7 @@ public:
 	virtual int VidInit( void );
 	virtual int Draw(float fTime);
 	virtual void Reset( void );
+	int MsgFunc_Battery( const char *pszName, int iSize, void *pbuf );	// P15ba.7
 	int MsgFunc_Health( const char *pszName, int iSize, void *pbuf );
 	int MsgFunc_Damage( const char *pszName, int iSize, void *pbuf );
 	float m_fAttackFront, m_fAttackRear, m_fAttackLeft, m_fAttackRight;
@@ -55,6 +56,7 @@ public:
 
 	float	m_fFade;
 	int	m_iHealth;
+	int	m_iArmor;	// P15ba.7: the local player's own armour (Battery message), 0 until sent
 	int	m_HUD_dmg_bio;
 	int	m_HUD_cross;
 private:

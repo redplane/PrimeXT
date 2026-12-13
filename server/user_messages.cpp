@@ -14,6 +14,7 @@ int gmsgShowGameTitle = 0;
 int gmsgCurWeapon = 0;
 int gmsgWeapons = 0;
 int gmsgHealth = 0;
+int gmsgBattery = 0;	// P15ba.7: the armour the HUD AC row shows
 int gmsgDamage = 0;
 int gmsgTrain = 0;
 int gmsgLogo = 0;
@@ -79,6 +80,7 @@ void LinkUserMessages()
 	gmsgWeapons = REG_USER_MSG("Weapons", MAX_WEAPON_BYTES);
 	gmsgGeigerRange = REG_USER_MSG("Geiger", 1);
 	gmsgHealth = REG_USER_MSG("Health", 1);
+	gmsgBattery = REG_USER_MSG("Battery", 2);
 	gmsgDamage = REG_USER_MSG("Damage", 12);
 	gmsgTrain = REG_USER_MSG("Train", 1);
 	gmsgHudText = REG_USER_MSG("HudText", -1);

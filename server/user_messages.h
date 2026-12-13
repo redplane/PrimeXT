@@ -10,6 +10,7 @@ extern int gmsgShowGameTitle;
 extern int gmsgCurWeapon;
 extern int gmsgWeapons;
 extern int gmsgHealth;
+extern int gmsgBattery;
 extern int gmsgDamage;
 extern int gmsgTrain;
 extern int gmsgLogo;

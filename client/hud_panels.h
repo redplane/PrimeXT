@@ -19,7 +19,6 @@ namespace hud_panels
 using hud_style::Rect;
 
 // ---- fixed values ----
-constexpr int   kArmorPlaceholder = 0;	// AC always shows 0 (not wired to armour)
 constexpr float kMarginAt1080 = 16.0f;	// panel distance from the screen edges at 1080 lines
 constexpr float kRowPadAt1080 = 4.0f;	// space above and below the tallest item of a strip at 1080 lines
 constexpr int   kMaxDisplay = 1000;	// HP, AC and reserve ammo are shown 0..1000 (4 digits); larger values clamp to 1000
@@ -191,7 +190,7 @@ bool HUD_PanelTexInfo( int which, int &w, int &h, int &engineW, int &engineH );
 int HUD_PanelJitterCount( void );	// dev builds: number of frames in which a drawn rect moved without a screen or slot change
 bool HUD_PanelExitModes( int &health, int &ammo );	// the TriAPI render mode the last health / ammo panel draw left behind (-1 = none yet)
 void HUD_DrawPanelBox( const hud_style::Rect &box, const char *name, int radius = -1 );
-void HUD_DrawHealthPanel( int health, int hpR, int hpG, int hpB );
+void HUD_DrawHealthPanel( int health, int armour, int hpR, int hpG, int hpB );
 void HUD_DrawBestOf( int n );	// P15ax.3: "BEST OF 9" under the bomb-defuse round clock (above it when there is no room below)
 void HUD_DrawClockPanel( const char *text, int r, int g, int b );	// P15j: "mm:ss" in the gradient frame (P15k: with the clock icon, same colour); hud_panels::LayoutClock gives the frame
 void HUD_DrawTdmScorePanel( int sfScore, int rebelScore, int killLimit );	// P15s: both score frames and the "FIRST TO n" label (hud_panels::LayoutTdm)
