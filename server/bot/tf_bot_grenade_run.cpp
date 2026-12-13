@@ -42,7 +42,9 @@ extern cvar_t tf_dev_bot_throwhold_cvar;	// seconds the pin stays out before the
 namespace
 {
 constexpr float kRad2Deg = 180.0f / 3.14159265f;
-constexpr float kKnownFresh = 6.0f, kHeardFresh = 4.0f, kThrowTimeout = 5.0f, kAimTolerance = 1.2f;
+constexpr float kThrowTimeout = 5.0f, kAimTolerance = 1.2f;
+constexpr int kFlashMaxCand = 40;			// P15ba.11: flash landing candidates per search (was 20)
+constexpr float kFlashReachBound = 560.0f;	// a candidate whose burst is farther than this from the bot's eye is not traced (the throw reaches 472 u; the real test is the traced flight)
 
 int WeaponIdOf( GrenadeKind k ) { return k == GrenadeKind::Flash ? WEAPON_FLASHBANG : WEAPON_M61; }
 const char *ClassOfKind( GrenadeKind k ) { return k == GrenadeKind::Flash ? "weapon_flashbang" : "weapon_m61"; }
@@ -79,6 +81,14 @@ int Teammates( CBasePlayer *pl, CBasePlayer **out, int max )
 		out[n++] = o;
 	}
 	return n;
+}
+
+// P15ba.11: a landing on a slope or a stair edge cannot pass the aim (the first landing must be on a flat floor), so it is not worth a traced search
+bool FlatFloorAt( const Vector &p )
+{
+	TraceResult tr;
+	UTIL_TraceLine( p + Vector( 0, 0, 16 ), p - Vector( 0, 0, 32 ), ignore_monsters, nullptr, &tr );
+	return tr.flFraction < 1.0f && tr.vecPlaneNormal.z >= kFlatFloorNormalZ;
 }
 
 Vector FloorOf( const Vector &p )
@@ -119,6 +129,13 @@ void CTfBot::GiveRoundGrenades( CBasePlayer *pl, const char *why )
 		tf_loadout_server::TopUpReserve( pl, cls );
 	}
 	ALERT( at_console, "TFBOT grenades slot=%d m61=%d flashbang=%d why=%s banned=%d\n", m_index, GrenadeCount( pl, GrenadeKind::Frag ), GrenadeCount( pl, GrenadeKind::Flash ), why ? why : "", banned ? 1 : 0 );
+	{
+		const GrenStats &g = m_gs;
+		ALERT( at_aiconsole, "TFBOT grenade-stats slot=%d evals=%d seen=%d known=%d hunt-task=%d mission-move=%d visible-out=%d formed=hunt:%d,route:%d,duel:%d,group:%d,shield:%d,entry:%d roll=%d/%d fail-wait=%d cooldown=%d frag=%d/%d flash=%d/%d planned=%d thrown=%d frag-no=water:%d,self:%d,team:%d,aim:%d,blastline:%d,roll:%d,short:%d flash-cand=slope:%d,unreach:%d,enemy-blind:%d,team:%d,bot-sees:%d,valid:%d flash-try=aim:%d,first-seen:%d,roll:%d solve-no=range:%d,no-impact:%d,not-flat:%d,entity:%d,error:%d\n", m_index, g.evals, g.seen, g.knownAny, g.huntTask, g.missionMove, g.visibleOut,
+			g.formed[1], g.formed[2], g.formed[3], g.formed[4], g.formed[5], g.formed[6], g.rollWon, g.rollLost, g.failWait, g.cooldown, g.fragOk, g.fragNo, g.flashOk, g.flashNo, g.planned, m_thrown,
+			g.fr[0], g.fr[1], g.fr[2], g.fr[3], g.fr[4], g.fr[5], g.fr[6], g.fl[8], g.fl[0], g.fl[1], g.fl[2], g.fl[3], g.fl[4], g.fl[5], g.fl[6], g.fl[7], g.sa[0], g.sa[1], g.sa[2], g.sa[3], g.sa[4] );
+		m_gs = GrenStats();
+	}
 }
 
 // ---- what the bot knows (D2): the last non-Server position of every enemy ----
@@ -162,11 +179,11 @@ void CTfBot::NoteKnown( float now )
 }
 
 // ---- the aim (D5): the view that makes the real throw land on `landing`, the flight traced ----
-static bool ArcImpact( CBasePlayer *pl, int id, float eyeH, float viewPitch, float viewYaw, Vector &impact, bool &floorHit )
+static bool ArcImpact( CBasePlayer *pl, int id, float eyeH, float viewPitch, float viewYaw, Vector &impact, bool &floorHit, int *reason = nullptr )
 {
 	const Vector eye = pl->GetGunPosition();
-	Vec3 pts[41];
-	const int n = GrenadeArc( id, eyeH, V( eye ), viewPitch, viewYaw, pts, 41 );
+	Vec3 pts[61];
+	const int n = GrenadeArcLong( id, eyeH, V( eye ), viewPitch, viewYaw, pts, 61 );
 	Vector prev = eye;
 	for( int i = 0; i < n; i++ )
 	{
@@ -178,6 +195,8 @@ static bool ArcImpact( CBasePlayer *pl, int id, float eyeH, float viewPitch, flo
 		{
 			impact = tr.vecEndPos;
 			floorHit = tr.vecPlaneNormal.z >= kFlatFloorNormalZ && ( FNullEnt( tr.pHit ) || tr.pHit == INDEXENT( 0 ));
+			if( reason )
+				*reason = floorHit ? 0 : ( tr.vecPlaneNormal.z < kFlatFloorNormalZ ? 2 : 3 );		// 2: not a flat floor, 3: a body or an entity
 			return true;
 		}
 		prev = cur;
@@ -204,32 +223,47 @@ bool CTfBot::SolveAim( CBasePlayer *pl, GrenadeKind k, const Vector &landing, fl
 	const Vec3 aim = AimPointFor( from, V( landing ));
 	const float dx = aim.x - eye.x, dy = aim.y - eye.y;
 	const float horiz = sqrtf( dx * dx + dy * dy );
-	float p0 = 0.0f;
-	if( !GrenadeViewPitch( id, eyeH, horiz, aim.z - eye.z, p0 ))
-		return false;
 	const float y = atan2f( dy, dx ) * kRad2Deg;
 	const float offs[3] = { 0.0f, -2.0f, 2.0f };
-	float best = 1e9f, bestPitch = p0;
+	float best = 1e9f, bestPitch = 0.0f;
+	int why[4] = {};		// the arcs that failed: 0 range, 1 no impact, 2 not flat, 3 entity
 	Vector bestImpact = eye;
 	const Vector aimV( aim.x, aim.y, aim.z );
-	for( int a = 0; a < 3; a++ )
+	// the low arc first; P15ba.11: when it does not reach (a wall or a crate in the way, the corner of a choke) the lob, the high arc, over it
+	for( int lob = 0; lob < 2 && best > kLandTolerance; lob++ )
 	{
-		Vector impact = eye;
-		bool floorHit = false;
-		if( !ArcImpact( pl, id, eyeH, p0 + offs[a], y, impact, floorHit ) || !floorHit )
-			continue;
-		const float e = ( impact - aimV ).Length();
-		if( e < best )
+		float p0 = 0.0f;
+		if( !GrenadeViewPitch( id, eyeH, horiz, aim.z - eye.z, p0, lob != 0 ))
 		{
-			best = e;
-			bestPitch = p0 + offs[a];
-			bestImpact = impact;
+			why[0]++;
+			continue;
 		}
-		if( best <= kLandTolerance * 0.5f )
-			break;
+		for( int a = 0; a < 3; a++ )
+		{
+			Vector impact = eye;
+			bool floorHit = false;
+			int reason = 1;
+			if( !ArcImpact( pl, id, eyeH, p0 + offs[a], y, impact, floorHit, &reason ) || !floorHit )
+			{
+				why[reason]++;
+				continue;
+			}
+			const float e = ( impact - aimV ).Length();
+			if( e < best )
+			{
+				best = e;
+				bestPitch = p0 + offs[a];
+				bestImpact = impact;
+			}
+			if( best <= kLandTolerance * 0.5f )
+				break;
+		}
 	}
 	if( best > kLandTolerance )
+	{
+		m_gs.sa[best > 1e8f ? ( why[3] ? 3 : why[2] ? 2 : why[1] ? 1 : 0 ) : 4]++;		// the commonest cause (an arc that met the floor but too far from the aim: 4)
 		return false;
+	}
 	yaw = y;
 	pitch = bestPitch;
 	err = best;
@@ -286,7 +320,37 @@ bool CTfBot::ThrowSafe( CBasePlayer *pl, GrenadeKind k, const Vector &landing, c
 bool CTfBot::FragLandingFor( CBasePlayer *pl, const Vector &enemyPos, Vector &landing, const char *&why )
 {
 	landing = FloorOf( enemyPos );
-	return FragLandingAt( pl, enemyPos, landing, why );
+	if( FragLandingAt( pl, enemyPos, landing, why ))
+		return true;
+	// P15ba.11: not on him (out of reach, a slope, a teammate near him): at a choke or room ahead of him, a waypoint node within kFragCandRadius of his position, nearest to him first;
+	// the same safety, aim and blast-line checks (the blast line to his position is the one FragLandingAt traces), at most kFragCandTries traced aims
+	if( !tf_bot_nav::Available())
+		return false;
+	const char *firstWhy = why;
+	const Vector eye = pl->GetGunPosition();
+	const float safe = DefOfKind( GrenadeKind::Frag ).blastRadius + kFragSafetyMargin;
+	int cn[24];
+	const int n = tf_nav_world::Graph().NearestCandidates( tf_nav_world::FromVector( enemyPos ), tf_bot_nav::kMask, kFragCandRadius, cn, 24 );
+	int tries = 0;
+	for( int i = 0; i < n && tries < kFragCandTries; i++ )
+	{
+		const Vector at = tf_nav_world::ToVector( tf_nav_world::Graph().At( cn[i] ).floor ) + Vector( 0, 0, 2 );
+		const float d = ( eye - at ).Length();
+		if( d < safe || d > 540.0f )
+			continue;		// the cheap bounds: inside the blast margin, or beyond what a throw reaches
+		if( !FlatFloorAt( at ))
+			continue;
+		tries++;
+		const char *w = "";
+		if( FragLandingAt( pl, enemyPos, at, w ))
+		{
+			landing = at;
+			why = "";
+			return true;
+		}
+	}
+	why = firstWhy;
+	return false;
 }
 
 // the same checks for a landing the caller chose (P15ba.8: the shield holder's landing 40 u behind him, D7)
@@ -334,26 +398,37 @@ bool CTfBot::FlashLandingFor( CBasePlayer *pl, const Vector &enemyPos, Vector &l
 	const tf_grenade::Def &flashDef = DefOfKind( GrenadeKind::Flash );
 	const Vector eye = pl->GetGunPosition();
 	const Vector enemyEye = enemyPos + Vector( 0, 0, 24 );
-	FlashCand cand[20];
-	Vector spot[20];
-	int nc = 0;
+	FlashCand cand[kFlashMaxCand];
+	Vector spot[kFlashMaxCand];
+	int nc = 0, nFar = 0;
 	CBasePlayer *tm[32];
 	const int nt = Teammates( pl, tm, 32 );
-	Vector pts[20];
+	Vector pts[kFlashMaxCand];
 	int np = 0;
 	pts[np++] = FloorOf( enemyPos );
 	if( tf_bot_nav::Available())
 	{
-		int cn[16];
-		const int n = tf_nav_world::Graph().NearestCandidates( tf_nav_world::FromVector( enemyPos ), tf_bot_nav::kMask, kFlashCandRadius, cn, 16 );
-		for( int i = 0; i < n && np < 20; i++ )
+		// P15ba.11: up to 40 nodes (was 16): the nearest 16 to a far enemy are all beyond the throw reach
+		int cn[kFlashMaxCand];
+		const int n = tf_nav_world::Graph().NearestCandidates( tf_nav_world::FromVector( enemyPos ), tf_bot_nav::kMask, kFlashCandRadius, cn, kFlashMaxCand - 1 );
+		for( int i = 0; i < n && np < kFlashMaxCand; i++ )
 			pts[np++] = tf_nav_world::ToVector( tf_nav_world::Graph().At( cn[i] ).floor ) + Vector( 0, 0, 2 );
 	}
-	for( int i = 0; i < np && nc < 20; i++ )
+	for( int i = 0; i < np && nc < kFlashMaxCand; i++ )
 	{
 		const Vector burst = pts[i] + Vector( 0, 0, 16 );
+		if(( eye - burst ).Length() >= kFlashReachBound )
+		{
+			nFar++;		// the cheap bound first: no traces for a landing beyond what a throw reaches
+			continue;
+		}
 		if( UTIL_PointContents( pts[i] ) == CONTENTS_WATER )
 			continue;
+		if( !FlatFloorAt( pts[i] ))
+		{
+			m_gs.fl[8]++;
+			continue;
+		}
 		FlashCand c = {};
 		c.botEyeDist = ( eye - burst ).Length();
 		c.botEyeBlocked = TF_FlashPath( eye, burst, pl->edict(), nullptr ).blocked;
@@ -362,13 +437,28 @@ bool CTfBot::FlashLandingFor( CBasePlayer *pl, const Vector &enemyPos, Vector &l
 		for( int t = 0; t < nt && !c.teammateClearWithin; t++ )
 			if(( tm[t]->EyePosition() - burst ).Length() <= flashDef.blastRadius && !TF_FlashPath( tm[t]->EyePosition(), burst, tm[t]->edict(), nullptr ).blocked )
 				c.teammateClearWithin = true;
-		c.reachable = c.botEyeDist < 560.0f;		// the cheap bound: the real test (the traced flight) is below, nearest first
+		c.reachable = true;		// within the cheap bound: the real test (the traced flight) is below, nearest first
 		c.toEnemy = ( pts[i] - enemyPos ).Length();
 		cand[nc] = c;
 		spot[nc++] = pts[i];
 	}
-	candidates = nc;
-	for( int tries = 0; tries < 4; tries++ )
+	candidates = nc + nFar;
+	m_gs.fl[0] += nFar;
+	for( int i = 0; i < nc; i++ )
+	{
+		const FlashCand &k = cand[i];
+		if( !k.reachable )
+			m_gs.fl[0]++;
+		else if( !k.enemyEyeClear )
+			m_gs.fl[1]++;
+		else if( k.teammateClearWithin )
+			m_gs.fl[2]++;
+		else if( !( k.botEyeBlocked || k.botEyeDist > flashDef.blastRadius ))
+			m_gs.fl[3]++;
+		else
+			m_gs.fl[4]++;		// valid before the flight
+	}
+	for( int tries = 0; tries < 16; tries++ )
 	{
 		const int pick = PickFlashLanding( cand, nc, flashDef.blastRadius );
 		if( pick < 0 )
@@ -388,7 +478,10 @@ bool CTfBot::FlashLandingFor( CBasePlayer *pl, const Vector &enemyPos, Vector &l
 				landing = spot[pick];
 				return true;
 			}
+			m_gs.fl[tr.flFraction >= 1.0f ? 6 : 7]++;		// 6: the first landing is seen by the bot, 7: the roll is blocked
 		}
+		else
+			m_gs.fl[5]++;		// the flight does not meet the aim, or the enemy cannot see the first landing
 		cand[pick].reachable = false;
 	}
 	return false;
@@ -427,6 +520,11 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 		return;
 	const Vector eye = pl->GetGunPosition();
 	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+	m_gs.evals++;
+	if( haveSeen )
+		m_gs.seen++;
+	if( m_nKnown > 0 )
+		m_gs.knownAny++;
 
 	// ---- the opportunity ----
 	Opp o;
@@ -459,16 +557,18 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 	if( o.kind == Opportunity::None && !haveSeen )
 	{
 		// the enemy is not in view now: a duel that does not end (c), a hunt (a), a route past him (b)
-		if( m_lastSeenEnt > 0 && now - m_targetLostAt <= 4.0f && m_targetLostAt - m_targetSince >= 6.0f && now - m_lastSeenAt <= 4.0f )
+		if( m_lastSeenEnt > 0 && now - m_targetLostAt <= 4.0f && m_targetLostAt - m_targetSince >= kDuelMinTime && now - m_lastSeenAt <= 4.0f )
 		{
 			o.kind = Opportunity::Duel;
 			o.pos = m_lastSeenPos;
 			o.ent = m_lastSeenEnt;
 		}
 		const TaskId cur = m_tasks.Current().id;
+		if( cur == TaskId::HuntEnemy )
+			m_gs.huntTask++;
 		if( o.kind == Opportunity::None && cur == TaskId::HuntEnemy )
 		{
-			float best = 300.0f;
+			float best = kHuntMatchRadius;
 			for( int k = 0; k < m_nKnown; k++ )
 			{
 				const float age = now - m_known[k].time;
@@ -482,11 +582,12 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 				}
 			}
 		}
-		const bool mission = m_role == Role::Rush || m_role == Role::Fetch || m_role == Role::Escort || m_role == Role::VipEscape || m_role == Role::Hunt;
-		if( o.kind == Opportunity::None && cur == TaskId::MoveToPosition && mission && m_follower.Active() && m_nKnown > 0 && tf_bot_nav::Available())
+		if( cur == TaskId::MoveToPosition && m_follower.Active())
+			m_gs.missionMove++;
+		if( o.kind == Opportunity::None && cur == TaskId::MoveToPosition && m_follower.Active() && m_nKnown > 0 && tf_bot_nav::Available())
 		{
-			int nodes[12];
-			const int n = m_follower.RemainingWindow( nodes, 12 );
+			int nodes[24];
+			const int n = m_follower.RemainingWindow( nodes, 24 );
 			Vector prev = feet;
 			float cum = 0.0f;
 			for( int i = 0; i < n && cum <= kRouteLookAhead && o.kind == Opportunity::None; i++ )
@@ -504,13 +605,53 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 					}
 			}
 		}
+		if( o.kind == Opportunity::None && cur == TaskId::MoveToPosition && m_follower.Active() && tf_bot_nav::Available() && EntryRole( m_role ) && in.hasFlash
+			&& GrenadeCount( pl, GrenadeKind::Flash ) >= kEntryMinFlash )
+		{
+			// P15ba.11: the entry flash: no known enemy, a believed one in the room / choke ahead: the first path node 150 to 500 u ahead that the bot's eye cannot see; one roll per kEntryRollGap
+			if( now >= m_entryNextAt )
+			{
+				m_entryNextAt = now + kEntryRollGap;
+				m_entryWon = RANDOM_FLOAT( 0.0f, 0.9999f ) < ThrowWill( m_difficulty ) * kEntryWill;
+#ifdef TF_DEV_TESTS
+				if( tf_dev_bot_throwwill_cvar.value >= 0.0f )
+					m_entryWon = tf_dev_bot_throwwill_cvar.value > 0.0f;
+#endif
+			}
+			if( m_entryWon )
+			{
+				int nodes[24];
+				const int n = m_follower.RemainingWindow( nodes, 24 );
+				Vector prev = feet;
+				float cum = 0.0f;
+				for( int i = 0; i < n && cum <= kEntryMaxAhead && o.kind == Opportunity::None; i++ )
+				{
+					const Vector at = tf_nav_world::ToVector( tf_nav_world::Graph().At( nodes[i] ).floor );
+					cum += ( at - prev ).Length();
+					prev = at;
+					if( cum < kEntryMinAhead )
+						continue;
+					TraceResult tr;
+					UTIL_TraceLine( eye, at + Vector( 0, 0, 16 ), ignore_monsters, pl->edict(), &tr );
+					if( tr.flFraction < 1.0f )
+					{
+						o.kind = Opportunity::Entry;
+						o.pos = at + Vector( 0, 0, 36 );		// a standing man's origin: his eye is where a real enemy's would be
+						o.ent = 0;
+					}
+				}
+			}
+		}
 		if( o.kind != Opportunity::None )
 		{
 			// the enemy must be out of view now (a seen one is shot, not grenaded): the line from the eye to him is blocked
 			TraceResult tr;
 			UTIL_TraceLine( eye, o.pos + Vector( 0, 0, 16 ), ignore_monsters, pl->edict(), &tr );
 			if( tr.flFraction >= 1.0f )
+			{
 				o.kind = Opportunity::None;
+				m_gs.visibleOut++;
+			}
 		}
 	}
 	if( o.kind == Opportunity::None )
@@ -519,6 +660,7 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 			m_oppKey = -1;
 		return;
 	}
+	m_gs.formed[(int)o.kind]++;
 	in.opp = o.kind;
 	in.willPush = o.kind != Opportunity::Group;
 
@@ -527,30 +669,46 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 	if( key != m_oppKey || now - m_oppAt > 3.0f )
 	{
 		m_oppKey = key;
-		float p = ThrowWill( m_difficulty );
+		float p = o.kind == Opportunity::Entry ? 1.0f : ThrowWill( m_difficulty );		// an entry was rolled when it was found
 		bool won = RANDOM_FLOAT( 0.0f, 0.9999f ) < p;
 #ifdef TF_DEV_TESTS
 		if( tf_dev_bot_throwwill_cvar.value >= 0.0f )
 			won = tf_dev_bot_throwwill_cvar.value > 0.0f;
 #endif
 		m_oppWon = won;
+		( won ? m_gs.rollWon : m_gs.rollLost )++;
 		m_grenFailUntil = 0.0f;
 		ALERT( at_aiconsole, "TFBOT throw-roll slot=%d why=%s target=%d will=%.2f won=%d\n", m_index, OpportunityName( o.kind ), o.ent, p, won ? 1 : 0 );
 	}
 	m_oppAt = now;
 	in.willRoll = m_oppWon;
 	if( !in.willRoll || now < m_grenFailUntil )
+	{
+		if( in.willRoll )
+			m_gs.failWait++;
 		return;
+	}
 
 	// ---- the landings ----
 	const bool spotTaken = tf_bot_manager::SpotTaken( pl, o.pos, now );		// D7: a teammate grenade is on its way to this spot
 	in.fragCooldown = spotTaken || now - m_throwAt[0] < kThrowCooldown;
 	in.flashCooldown = spotTaken || now - m_throwAt[1] < kThrowCooldown;
 	Vector fragLand = FloorOf( o.pos ), flashLand = fragLand;
-	if( in.hasFrag && !in.fragCooldown )
+	if( in.hasFrag && !in.fragCooldown && o.kind != Opportunity::Entry )
 	{
 		const char *why = "";
 		in.fragLanding = FragLandingFor( pl, o.pos, fragLand, why );
+		( in.fragLanding ? m_gs.fragOk : m_gs.fragNo )++;
+		if( !in.fragLanding )
+		{
+			static const char *const names[7] = { "water", "self-blast", "team-blast", "", "no-blast-line", "blocked-roll", "short-impact" };
+			for( int i = 0; i < 7; i++ )
+				if( !strcmp( why, names[i] ))
+				{
+					m_gs.fr[i]++;
+					break;
+				}
+		}
 		if( !in.fragLanding && now >= m_skipLogAt )
 			ALERT( at_aiconsole, "TFBOT throw-frag slot=%d why=%s dist=%.0f note=%s\n", m_index, OpportunityName( o.kind ), ( eye - fragLand ).Length(), why[0] ? why : "no-aim" );
 	}
@@ -558,13 +716,16 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 	{
 		int nc = 0;
 		in.flashLanding = FlashLandingFor( pl, o.pos, flashLand, nc );
+		( in.flashLanding ? m_gs.flashOk : m_gs.flashNo )++;
 		if( !in.flashLanding && now >= m_skipLogAt )
 			ALERT( at_aiconsole, "TFBOT throw-flash slot=%d why=%s candidates=%d note=no-landing\n", m_index, OpportunityName( o.kind ), nc );
 	}
 	const GrenadeKind kind = DecideGrenade( in );
+	if( in.fragCooldown && in.flashCooldown )
+		m_gs.cooldown++;
 	if( kind == GrenadeKind::None )
 	{
-		m_grenFailUntil = now + 2.0f;
+		m_grenFailUntil = now + kRetryAfterFail;
 		if( now >= m_skipLogAt )
 		{
 			m_skipLogAt = now + 1.0f;
@@ -572,7 +733,8 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 		}
 		return;
 	}
-	PlanThrow( pl, kind, kind == GrenadeKind::Frag ? fragLand : flashLand, o.ent, o.kind );
+	if( PlanThrow( pl, kind, kind == GrenadeKind::Frag ? fragLand : flashLand, o.ent, o.kind ))
+		m_gs.planned++;
 	m_throw.enemyPos = o.pos;
 }
 

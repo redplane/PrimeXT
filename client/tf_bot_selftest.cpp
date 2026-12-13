@@ -1554,6 +1554,11 @@ void TestBotGrenadeDecide( void )
 	Check( DecideGrenade( g ) == GrenadeKind::None, "grenade decide: a group and no M61: none (never a flashbang at a group in view)" );
 	g = base; g.opp = Opportunity::Shield;
 	Check( DecideGrenade( g ) == GrenadeKind::Flash, "grenade decide: the shield opportunity (P15ba.8) decides like a hunt" );
+	g = base; g.opp = Opportunity::Entry; g.fragLanding = false;
+	Check( DecideGrenade( g ) == GrenadeKind::Flash, "grenade decide: an entry (P15ba.11) with a flash landing throws the flashbang" );
+	g.flashLanding = false;
+	Check( DecideGrenade( g ) == GrenadeKind::None, "grenade decide: an entry with no flash landing: none" );
+	Check( !strcmp( OpportunityName( Opportunity::Entry ), "entry" ), "opportunity name: entry" );
 	Check( !strcmp( OpportunityName( Opportunity::Route ), "route" ) && !strcmp( OpportunityName( Opportunity::Duel ), "duel" ) && !strcmp( GrenadeKindName( GrenadeKind::Flash ), "flash" ) && !strcmp( OpportunityName( Opportunity::None ), "none" ), "grenade decide: the log names" );
 }
 
@@ -1627,6 +1632,31 @@ void TestBotGrenadePitch( void )
 				if( err > worst ) worst = err;
 				if( !( err <= 8.0f )) allMeet = false;
 			}
+	{
+		// P15ba.11: the lob (the high arc) meets the same point as the low arc, with a steeper launch, and stays up longer
+		bool lobMeets = true, lobSteeper = true, anyLob = false;
+		for( int w = 0; w < 2; w++ )
+			for( float h = 200.0f; h <= 400.0f; h += 50.0f )
+			{
+				float low = 0.0f, high = 0.0f;
+				if( !GrenadeViewPitch( ids[w], eyeH, h, 0.0f, low ) || !GrenadeViewPitch( ids[w], eyeH, h, 0.0f, high, true ))
+					continue;
+				anyLob = true;
+				Vec3 pts[61];
+				const Vec3 eye = { 0.0f, 0.0f, eyeH };
+				const int n = GrenadeArcLong( ids[w], eyeH, eye, high, 0.0f, pts, 61 );
+				float zAt = 1e9f;
+				for( int i = 1; i < n; i++ )
+					if( pts[i - 1].x < h && pts[i].x >= h )
+						zAt = pts[i - 1].z + ( pts[i].z - pts[i - 1].z ) * ( h - pts[i - 1].x ) / ( pts[i].x - pts[i - 1].x );
+				if( !( fabsf( zAt - eyeH ) <= 8.0f ))
+					lobMeets = false;
+				if( !( high < low ))		// engine sign: more negative = more upward
+					lobSteeper = false;
+			}
+		Check( anyLob && lobMeets, "grenade pitch (P15ba.11): the lob arc meets the target point" );
+		Check( lobSteeper, "grenade pitch (P15ba.11): the lob launches steeper than the low arc" );
+	}
 	Check( anyReach && reachNear, "grenade pitch: the M61 and the flashbang reach every point up to 350 u at or below the eye (and some farther)" );
 	Check( allMeet, "grenade pitch: the real flight at the returned pitch meets the height of the point within 8 u of the asked distance (M61, flashbang, 150-450 u, dz -64 / 0 / 64)" );
 	float p = 0.0f;
@@ -1643,7 +1673,19 @@ void TestBotGrenadePitch( void )
 
 void TestBotThrowWill( void )
 {
-	Check( Near( ThrowWill( Difficulty::Easy ), 0.3f ) && Near( ThrowWill( Difficulty::Normal ), 0.6f ) && Near( ThrowWill( Difficulty::Hard ), 0.85f ) && Near( ThrowWill( Difficulty::Expert ), 1.0f ), "throw will: Easy 0.3, Normal 0.6, Hard 0.85, Expert 1.0" );
+	Check( Near( ThrowWill( Difficulty::Easy ), 0.4f ) && Near( ThrowWill( Difficulty::Normal ), 0.75f ) && Near( ThrowWill( Difficulty::Hard ), 0.9f ) && Near( ThrowWill( Difficulty::Expert ), 1.0f ), "throw will (P15ba.11): Easy 0.4, Normal 0.75, Hard 0.9, Expert 1.0" );
+	Check( ThrowWill( Difficulty::Easy ) < ThrowWill( Difficulty::Normal ) && ThrowWill( Difficulty::Normal ) < ThrowWill( Difficulty::Hard ) && ThrowWill( Difficulty::Hard ) < ThrowWill( Difficulty::Expert ), "throw will: harder bots throw more often" );
+	{
+		// P15ba.11: the tuning constants keep their meaning (the M61 and flashbang human-set values are not among them)
+		const float fragBlast = M61_BLAST_RADIUS_M * 39.37f, flashBlast = FLASHBANG_BLAST_RADIUS_M * 39.37f;
+		Check( kFragCandRadius < fragBlast, "tuning: a frag landing ahead stays inside the blast radius of the enemy's position" );
+		Check( kFlashCandRadius < flashBlast, "tuning: a flash landing stays inside the flash radius of the enemy's position" );
+		Check( kKnownFresh > kHeardFresh && kKnownFresh >= 6.0f && kRouteLookAhead >= kRoutePassDist && kHuntMatchRadius >= 300.0f, "tuning: known positions are trusted at least as long as before, the route and hunt windows are at least as wide" );
+		Check( EntryRole( Role::Rush ) && EntryRole( Role::Hunt ) && EntryRole( Role::Search ) && EntryRole( Role::Escort ) && EntryRole( Role::Fetch ), "entry flash: the pushing roles" );
+		Check( !EntryRole( Role::None ) && !EntryRole( Role::Carry ) && !EntryRole( Role::Guard ) && !EntryRole( Role::Defend ) && !EntryRole( Role::Defuse ) && !EntryRole( Role::VipEscape ), "entry flash: never the planter, the guard, the defender, the defuser or the VIP" );
+		Check( kEntryMinAhead > 0.0f && kEntryMaxAhead > kEntryMinAhead && kEntryMaxAhead < 2.0f * flashBlast && kEntryWill > 0.0f && kEntryWill <= 1.0f && kEntryRollGap > 0.0f && kEntryMinFlash >= 1 && kEntryMinFlash <= 2, "entry flash: a window ahead inside the flash reach, a share of the willingness, a flashbang or two needed" );
+		Check( kDuelMinTime > 0.0f && kRetryAfterFail > 0.0f && kRetryAfterFail <= 2.0f && kFragCandTries >= 1 && kFragCandTries <= 12, "tuning: positive duel time and retry, a bounded number of traced frag aims" );
+	}
 	Check( TaskStack::DefaultDesire( TaskId::ThrowGrenade ) == 88.0f && TaskStack::DefaultDesire( TaskId::ThrowGrenade ) > TaskStack::DefaultDesire( TaskId::FightEnemy ) && TaskStack::DefaultDesire( TaskId::ThrowGrenade ) < TaskStack::DefaultDesire( TaskId::PlantBomb ), "throw task: desire 88, above a fight (85), below the plant (89)" );
 	Check( kPushDesire == 89.0f && kPushDesire > TaskStack::DefaultDesire( TaskId::ThrowGrenade ), "throw task: the push desire is 89" );
 }

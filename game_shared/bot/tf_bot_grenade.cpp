@@ -17,6 +17,7 @@ namespace
 constexpr float kDeg2Rad = 3.14159265358979f / 180.0f;
 constexpr float kStepSeconds = 0.05f;
 constexpr int kMaxArcPoints = 41;		// 2 s
+constexpr int kMaxLongArcPoints = 61;	// 3 s (P15ba.11: a lob stays up about 2.5 s)
 
 // the speed the real throw leaves the hand with (standing still): the cap of the landing range from the release height
 float SpeedAt( const tf_grenade::Def &d, float releaseHeight )
@@ -36,9 +37,9 @@ float ThrowWill( Difficulty d )
 {
 	switch( d )
 	{
-	case Difficulty::Easy: return 0.3f;
-	case Difficulty::Normal: return 0.6f;
-	case Difficulty::Hard: return 0.85f;
+	case Difficulty::Easy: return 0.4f;
+	case Difficulty::Normal: return 0.75f;
+	case Difficulty::Hard: return 0.9f;
 	default: return 1.0f;
 	}
 }
@@ -52,6 +53,7 @@ const char *OpportunityName( Opportunity o )
 	case Opportunity::Duel: return "duel";
 	case Opportunity::Group: return "group";
 	case Opportunity::Shield: return "shield";
+	case Opportunity::Entry: return "entry";
 	default: return "none";
 	}
 }
@@ -64,6 +66,11 @@ const char *GrenadeKindName( GrenadeKind k )
 	case GrenadeKind::Flash: return "flash";
 	default: return "none";
 	}
+}
+
+bool EntryRole( Role r )
+{
+	return r == Role::Rush || r == Role::Hunt || r == Role::Search || r == Role::Escort || r == Role::Fetch;
 }
 
 GrenadeKind DecideGrenade( const GrenadeIn &in )
@@ -106,13 +113,13 @@ int PickFlashLanding( const FlashCand *c, int n, float flashRadius )
 	return best;
 }
 
-bool GrenadeViewPitch( int grenadeWeaponId, float eyeHeight, float horiz, float dz, float &pitchOut )
+bool GrenadeViewPitch( int grenadeWeaponId, float eyeHeight, float horiz, float dz, float &pitchOut, bool lob )
 {
 	const tf_grenade::Def *d = tf_grenade::DefFor( grenadeWeaponId );
 	if( !d || !( horiz > 1.0f ) || !( dz == dz ) || !( eyeHeight == eyeHeight ))
 		return false;
 	const float g = tf_grenade::kRealGravity;
-	float theta = 0.0f;		// the elevation of the launch, radians; the release point depends on it (16 u ahead), so refine a few times
+	float theta = lob ? 1.0f : 0.0f;		// the elevation of the launch, radians; the release point depends on it (16 u ahead), so refine a few times
 	for( int it = 0; it < 4; it++ )
 	{
 		const float sx = tf_grenade::kSpawnForward * cosf( theta ), sz = tf_grenade::kSpawnForward * sinf( theta );
@@ -123,7 +130,7 @@ bool GrenadeViewPitch( int grenadeWeaponId, float eyeHeight, float horiz, float 
 		const float disc = v * v * v * v - g * ( g * x * x + 2.0f * z * v * v );
 		if( !( disc >= 0.0f ))
 			return false;
-		theta = atanf(( v * v - sqrtf( disc )) / ( g * x ));
+		theta = atanf(( v * v + ( lob ? 1.0f : -1.0f ) * sqrtf( disc )) / ( g * x ));
 	}
 	const float launch = -theta / kDeg2Rad;		// the launch pitch, engine sign (down positive)
 	if( fabsf( launch ) > tf_grenade::kMaxPitchDeg - 1.0f )
@@ -132,7 +139,7 @@ bool GrenadeViewPitch( int grenadeWeaponId, float eyeHeight, float horiz, float 
 	return true;
 }
 
-int GrenadeArc( int grenadeWeaponId, float eyeHeight, const Vec3 &eye, float viewPitch, float viewYaw, Vec3 *out, int max )
+static int ArcPoints( int grenadeWeaponId, float eyeHeight, const Vec3 &eye, float viewPitch, float viewYaw, Vec3 *out, int max, int cap )
 {
 	const tf_grenade::Def *d = tf_grenade::DefFor( grenadeWeaponId );
 	if( !d || !out || max <= 0 )
@@ -147,7 +154,7 @@ int GrenadeArc( int grenadeWeaponId, float eyeHeight, const Vec3 &eye, float vie
 	in.runSpeed = 1.0f;
 	in.releaseHeight = eyeHeight + dir.z * tf_grenade::kSpawnForward;
 	const tf_grenade::ThrowOut o = tf_grenade::ThrowVelocity( *d, in );
-	const int n = max < kMaxArcPoints ? max : kMaxArcPoints;
+	const int n = max < cap ? max : cap;
 	for( int i = 0; i < n; i++ )
 	{
 		const float t = kStepSeconds * (float)i;
@@ -156,6 +163,16 @@ int GrenadeArc( int grenadeWeaponId, float eyeHeight, const Vec3 &eye, float vie
 		out[i].z = start.z + o.velocity.z * t - 0.5f * tf_grenade::kRealGravity * t * t;
 	}
 	return n;
+}
+
+int GrenadeArc( int grenadeWeaponId, float eyeHeight, const Vec3 &eye, float viewPitch, float viewYaw, Vec3 *out, int max )
+{
+	return ArcPoints( grenadeWeaponId, eyeHeight, eye, viewPitch, viewYaw, out, max, kMaxArcPoints );
+}
+
+int GrenadeArcLong( int grenadeWeaponId, float eyeHeight, const Vec3 &eye, float viewPitch, float viewYaw, Vec3 *out, int max )
+{
+	return ArcPoints( grenadeWeaponId, eyeHeight, eye, viewPitch, viewYaw, out, max, kMaxLongArcPoints );
 }
 
 Vec3 AimPointFor( const Vec3 &from, const Vec3 &landing )

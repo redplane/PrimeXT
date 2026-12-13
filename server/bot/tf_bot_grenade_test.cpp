@@ -82,12 +82,15 @@ bool Blocked( const Vector &a, const Vector &b, edict_t *ignore )
 // a spot for the target round the bot (cover between, so the target is out of view) where the throw of this mode can be tested
 bool FindSpot( CTfBot *b, CBasePlayer *bot, CBasePlayer *target, const char *mode, Vector &spot, float &used )
 {
-	const bool wantFrag = !strcmp( mode, "frag" ), wantFlash = !strcmp( mode, "flash" );
+	// "ahead" (P15ba.11): a target beyond the throw reach, so the frag can only land short of him (a choke or room ahead of him): the landing must not be on him
+	const bool wantAhead = !strcmp( mode, "ahead" );
+	const bool wantFrag = !strcmp( mode, "frag" ) || wantAhead, wantFlash = !strcmp( mode, "flash" );
 	const float dists[6] = { 400.0f, 380.0f, 420.0f, 440.0f, 360.0f, 250.0f };
-	const int nd = wantFrag ? 5 : ( wantFlash ? 6 : 3 );
+	const float aheadDists[5] = { 600.0f, 560.0f, 640.0f, 680.0f, 520.0f };
+	const int nd = wantAhead ? 5 : wantFrag ? 5 : ( wantFlash ? 6 : 3 );
 	for( int di = 0; di < nd; di++ )
 	{
-		const float dist = !strcmp( mode, "near" ) ? ( 150.0f + 50.0f * di ) : dists[di];
+		const float dist = wantAhead ? aheadDists[di] : !strcmp( mode, "near" ) ? ( 150.0f + 50.0f * di ) : dists[di];
 		for( int k = 0; k < 36; k++ )
 		{
 			const float r = k * 10.0f * 3.14159265f / 180.0f;
@@ -107,6 +110,8 @@ bool FindSpot( CTfBot *b, CBasePlayer *bot, CBasePlayer *target, const char *mod
 				landing = b->FlashLandingFor( bot, org, land, nc );
 			if( !landing )
 				continue;
+			if( wantAhead && ( land - org ).Length() < 60.0f )
+				continue;		// a landing on him is not the test
 			spot = org;
 			used = dist;
 			return true;
@@ -136,7 +141,7 @@ void Cmd_TestBotGrenade_f( void )
 {
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_botgrenade <bot#> give | strip <frag|flash> | place <target#> <frag|flash|near> | known <target#> | mate <mate#> <target#> | probe <target#> <expect> | fragcheck <target#> | flashcheck <target#> | pushmark | pushmove <target#> | abortnear <target#> | abortcheck | total\n" );
+		ALERT( at_console, "usage: tf_test_botgrenade <bot#> give | strip <frag|flash> | place <target#> <frag|flash|near|ahead> | known <target#> | mate <mate#> <target#> | probe <target#> <expect> | fragcheck <target#> | flashcheck <target#> | pushmark | pushmove <target#> | abortnear <target#> | abortcheck | total\n" );
 		return;
 	}
 	const int idx = atoi( CMD_ARGV( 1 ));
@@ -325,7 +330,7 @@ void Cmd_TestBotGrenade_f( void )
 		if( frag )
 			ok = ok && tdmg > 0.0f && b->FlashImg() <= 0.0f;
 		else
-			ok = ok && ( tb ? timg > 0.5f : true ) && b->FlashImg() <= 0.0f && bot->pev->health >= g_botHealth;
+			ok = ok && ( tb ? timg > 0.3f : true )		/* P15ba.11: the landing may be up to 400 u from him (strength 1 - 400 / 590 = 0.32 at the farthest), was 0.5 at 300 u */ && b->FlashImg() <= 0.0f && bot->pev->health >= g_botHealth;
 		Line( stage, ok, "thrown=%d target-damage=%.0f target-flash-img=%.2f thrower-damage=%.0f thrower-flash-img=%.2f", thrown, tdmg, timg, g_botHealth - bot->pev->health, b->FlashImg());
 		return;
 	}
