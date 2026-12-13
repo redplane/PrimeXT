@@ -23,6 +23,7 @@
 #include "parsemsg.h"
 #include "tf_teams.h"
 #include "tf_game_mode.h"
+#include "tf_vip_rules.h"
 #include "hud_panels.h"
 
 // P15s: both team modes (bomb defuse, team deathmatch) use the two fixed team rows and the team colours
@@ -412,6 +413,12 @@ int CHudScoreboard :: DrawPlayers( int xpos_rel, float list_slot, int nameoffset
 
 		// draw their name (left to right)
 		gHUD.DrawHudString( xpos + nameoffset, ypos, NAME_RANGE_MAX + xpos_rel, pl_info->name, r, g, b );
+
+		// P15ba.5: the VIP marker, right-aligned just left of the kills column
+		if( tf_vip_rules::ShowsVipMarker( gHUD.m_tfMode, gHUD.m_tfVipIndex, best_player ))
+		{
+			gHUD.DrawHudStringReverse( KILLS_RANGE_MIN + xpos_rel - 8, ypos, KILLS_RANGE_MIN + xpos_rel - 8 - 40, "VIP", 255, 160, 0 );	// amber (the stock RGB_YELLOWISH, 255 160 0)
+		}
 
 		// draw kills (right to left)
 		xpos = KILLS_RANGE_MAX + xpos_rel;

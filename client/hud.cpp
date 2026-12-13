@@ -213,6 +213,7 @@ void CHud :: VidInit( void )
 	m_tfBombElapsed = 0.0f;
 	m_tfBombTimer = 0;
 	m_tfBombStamp = 0.0;
+	m_tfVipIndex = 0;	// P15ba.5
 	m_tfMode = 0;	// P15b: "not bomb defuse" until the server says otherwise (bomb sites stay off the radar)
 	g_MinimapMarkers.SetBombSiteMode( 0 );
 	int j;

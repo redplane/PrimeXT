@@ -35,6 +35,7 @@ protected:
 	virtual void OnRoundPlayer( CBasePlayer *p ) {}								// StartRound, per player on a team, before the respawn (bomb: strip the C4)
 	virtual void OnRoundSpawned( CBasePlayer **rebels, int nRebels ) {}					// after every respawn (bomb: the C4 carrier is drawn)
 	virtual void OnRoundBegun( void ) {}									// after the bots' round start (bomb: the bomb state goes to every client)
+	virtual void OnRoundLive( void ) {}									// P15ba.5: end of GoLive (VIP: the "is the VIP" print again when the freeze was long)
 	virtual void OnRoundEnded( const tf_round_rules::Decision &d ) {}					// EndRound (bomb: the bomb icon goes away)
 
 	void EndRoundDev( void ) override;
