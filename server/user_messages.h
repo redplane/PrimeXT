@@ -25,6 +25,7 @@ extern int gmsgTFTrigger;
 extern int gmsgTeamScore;
 extern int gmsgGameMode;
 extern int gmsgTFMode;
+extern int gmsgTFVip;	// P15ba.5
 extern int gmsgTFFlash;
 extern int gmsgTFBarTime;	// P15e: a progress bar (seconds, 0 = hide)
 extern int gmsgTFBomb;	// P15e: the bomb state (no position)

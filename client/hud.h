@@ -654,6 +654,7 @@ public:
 	int m_tfTopScore;	// P15y: free-for-all (m_tfMode 3): the leader's frags, TFRound byte 5
 	int m_tfTopSlot;	// P15y: the leader's player index (the winner on the end screen), 0 = nobody has scored, TFRound byte 6
 	double m_tfRoundEndAt;	// client time at which the phase ends (the clock)
+	int m_tfVipIndex;	// P15ba.5: the TFVip message: the VIP's player index (0 = none; cleared by TFMode and VidInit)
 	int m_tfMode;	// P15b: tf_game_mode::Mode from the TFMode message (0 = classic, also until the message arrives)
 	int m_iRes;
 	cvar_t *m_pCvarDraw;
@@ -732,6 +733,7 @@ public:
 	int _cdecl MsgFunc_Damage( const char *pszName, int iSize, void *pbuf );
 	int _cdecl MsgFunc_GameMode( const char *pszName, int iSize, void *pbuf );
 	int _cdecl MsgFunc_TFMode( const char *pszName, int iSize, void *pbuf );
+	int _cdecl MsgFunc_TFVip( const char *pszName, int iSize, void *pbuf );
 	int _cdecl MsgFunc_Logo( const char *pszName, int iSize, void *pbuf );
 	int _cdecl MsgFunc_ResetHUD( const char *pszName,  int iSize, void *pbuf );
 	int _cdecl MsgFunc_InitHUD( const char *pszName, int iSize, void *pbuf );

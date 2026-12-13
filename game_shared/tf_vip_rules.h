@@ -32,4 +32,9 @@ int KitCount( void );			// 5
 const KitItem &KitAt( int i );		// out of range: the first row
 constexpr const char *kKitInHand = "weapon_deagle";
 bool InKit( const char *classname );	// nullptr and "" are false
+
+// P15ba.5: the HUD texts and the scoreboard marker
+const char *RoundStartText( bool forTheVip );	// false: "%s is the VIP" (the name is the TextMsg parameter); true: "You are the VIP. Reach the escape zone!"
+const char *RoundEndText( tf_round_rules::Why w );	// VipEscaped "The VIP has escaped", VipAssassinated "The VIP has been assassinated", every other reason nullptr
+bool ShowsVipMarker( int tfMode, int vipIndex, int playerIndex );	// mode 5 (VipAssassination), a VIP picked (vipIndex > 0) and the row is his
 }

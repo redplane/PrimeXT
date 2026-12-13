@@ -29,6 +29,7 @@ int gmsgTFTrigger = 0;
 int gmsgTeamScore = 0;
 int gmsgGameMode = 0;
 int gmsgTFMode = 0;
+int gmsgTFVip = 0;
 int gmsgTFFlash = 0;
 int gmsgTFBarTime = 0;
 int gmsgTFBomb = 0;
@@ -94,6 +95,7 @@ void LinkUserMessages()
 	gmsgGameMode = REG_USER_MSG("GameMode", 1);
 	gmsgTFFlash = REG_USER_MSG("TFFlash", -1);	// P15ag: byte afterimage, byte tinnitus, short effect time (cs), coord x3 blast point
 	gmsgTFMode = REG_USER_MSG("TFMode", 1);	// P15b: byte = tf_game_mode::Mode
+	gmsgTFVip = REG_USER_MSG("TFVip", 1);	// P15ba.5: byte = the VIP's player index (0 = none)
 	gmsgTFBarTime = REG_USER_MSG("TFBarTime", 2);	// P15e: short seconds (0 = hide)
 	gmsgTFBomb = REG_USER_MSG("TFBomb", 4);	// P15e: byte state, short tenths since the plant, byte timer seconds
 	gmsgTFBombSnd = REG_USER_MSG("TFBombSnd", 15);	// P15e: byte sound, long x y z, byte volume, byte attenuation x 64

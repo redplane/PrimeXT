@@ -83,6 +83,25 @@ bool InKit( const char *classname )
 	return false;
 }
 
+const char *RoundStartText( bool forTheVip )
+{
+	return forTheVip ? "You are the VIP. Reach the escape zone!" : "%s is the VIP";
+}
+
+const char *RoundEndText( tf_round_rules::Why w )
+{
+	if( w == tf_round_rules::Why::VipEscaped )
+		return "The VIP has escaped";
+	if( w == tf_round_rules::Why::VipAssassinated )
+		return "The VIP has been assassinated";
+	return nullptr;
+}
+
+bool ShowsVipMarker( int tfMode, int vipIndex, int playerIndex )
+{
+	return tfMode == 5 && vipIndex > 0 && vipIndex == playerIndex;	// 5 = tf_game_mode::Mode::VipAssassination
+}
+
 bool IsVipMapName( const char *map )
 {
 	if( !map || !map[0] )

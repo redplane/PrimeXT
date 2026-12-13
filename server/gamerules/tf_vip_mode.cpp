@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "player.h"
 #include "gamerules.h"
 #include "enginecallback.h"
+#include "user_messages.h"
 #include "tf_vip_mode.h"
 #include "tf_team_round_mode.h"
 #include "tf_map_reset.h"
@@ -151,6 +152,12 @@ public:
 	}
 
 protected:
+	// P15ba.5: who the VIP is, for a late joiner (the round-start print is not repeated: the round is running)
+	void SendModeState( CBasePlayer *pl ) override
+	{
+		SendVip( pl );
+	}
+
 	tf_round_rules::Decision DecideRound( const tf_round_rules::Counts &c, bool clockExpired ) override
 	{
 		return tf_round_rules::DecideVip( c, VipNow(), clockExpired );
@@ -161,11 +168,13 @@ protected:
 	{
 		m_formerVip = m_vip;
 		m_vip = 0;
+		SendVip( nullptr );	// P15ba.5: the old marker goes at the round start
 		m_vipUserId = -1;
 		m_escaped = false;
 		m_gone = tf_vip_rules::GoneWhy::None;
 		m_killer[0] = 0;
 		m_goneLogged = false;
+		m_announceAt = -1.0f;
 	}
 
 	// D1 to D3: one random Special Force player (humans and bots alike), before any respawn
@@ -203,8 +212,29 @@ protected:
 		tf_vip_server::LogModelMissingOnce();
 	}
 
+	// P15ba.5 D1, D3: after the respawns: everybody learns who the VIP is
+	void OnRoundBegun( void ) override
+	{
+		SendVip( nullptr );
+		if( m_vip > 0 )
+			AnnounceVip();
+	}
+
+	// P15ba.5 D1: a freeze longer than 3 s would have taken the first print off the screen: print again when play starts
+	void OnRoundLive( void ) override
+	{
+		if( m_vip > 0 && m_announceAt >= 0.0f && gpGlobals->time - m_announceAt > 3.0f )
+			AnnounceVip();
+	}
+
 	void OnRoundEnded( const tf_round_rules::Decision &d ) override
 	{
+		const char *text = tf_vip_rules::RoundEndText( d.why );	// P15ba.5 D2: the two VIP ends; every other end keeps the mission images and "Round draw"
+		if( text )
+		{
+			UTIL_ClientPrintAll( HUD_PRINTCENTER, text );
+			ALERT( at_console, "TFVIP end-text why=%s\n", tf_round_rules::WhyName( d.why ));
+		}
 #ifdef TF_DEV_TESTS
 		m_endWinner = d.winner;
 		m_endWhy = d.why;
@@ -219,6 +249,34 @@ protected:
 	}
 
 private:
+	float m_announceAt = -1.0f;
+	void SendVip( CBasePlayer *to )
+	{
+		MESSAGE_BEGIN( to ? MSG_ONE : MSG_ALL, gmsgTFVip, NULL, to ? to->edict() : NULL );
+			WRITE_BYTE( m_vip > 0 ? m_vip : 0 );
+		MESSAGE_END();
+		if( to )
+			ALERT( at_aiconsole, "TFVIP sent vip=%d to=%d\n", m_vip, to->entindex());
+	}
+	void AnnounceVip( void )
+	{
+		CBasePlayer *vip = (CBasePlayer *)UTIL_PlayerByIndex( m_vip );
+		if( !vip || !vip->IsPlayer())
+			return;
+		m_announceAt = gpGlobals->time;
+		const char *name = STRING( vip->pev->netname );	// a parameter of the TextMsg, never part of its format
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !p || !p->IsPlayer() || FBitSet( p->pev->flags, FL_FAKECLIENT ))
+				continue;
+			if( i == m_vip )
+				ClientPrint( p->pev, HUD_PRINTCENTER, tf_vip_rules::RoundStartText( true ));
+			else
+				ClientPrint( p->pev, HUD_PRINTCENTER, tf_vip_rules::RoundStartText( false ), name );
+		}
+		ALERT( at_console, "TFVIP announce player=%d round=%d\n", m_vip, m_round );
+	}
 	int m_vip = 0, m_vipUserId = -1, m_formerVip = 0;
 	bool m_escaped = false;
 	tf_vip_rules::GoneWhy m_gone = tf_vip_rules::GoneWhy::None;
@@ -334,6 +392,21 @@ void CVipMode::RunStage( const char *what )
 	{
 		m_forcePick = CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 0;
 		Report( "pick", m_forcePick > 0, "next VIP forced to client %d (then tf_dev_round_restart draw)", m_forcePick );
+		return;
+	}
+	if( !strcmp( what, "hud" ))	// P15ba.5: the VIP index every client is sent (TFVip), and a fresh send to everybody
+	{
+		int humans = 0;
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		{
+			CBasePlayer *p = PlayerAt( i );
+			if( p && !FBitSet( p->pev->flags, FL_FAKECLIENT ))
+			{
+				humans++;
+				SendVip( p );
+			}
+		}
+		Report( "hud", m_vip > 0, "TFVip=%d sent to %d humans, announced round time=%.1f", m_vip, humans, m_announceAt );
 		return;
 	}
 	if( !strcmp( what, "model" ))

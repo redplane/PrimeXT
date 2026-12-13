@@ -164,6 +164,7 @@ void CTeamRoundModeBase::GoLive( void )
 	ALERT( at_console, "TFROUND live round=%d clock=%.0f t=%.1f\n", m_round, m_liveEnd - m_liveStart, gpGlobals->time );
 	SendMission( nullptr, tf_mission_result::Result::None );	// P15h: the plugin's Round_Start: the image of the last round goes
 	SendRound( nullptr );
+	OnRoundLive();
 }
 
 // a player put on a team since the last frame: in the first 20 s of a Live round he is in, later he waits for the next round

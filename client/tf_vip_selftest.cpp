@@ -252,6 +252,31 @@ void TestVipArmourCap( void )
 	Check( ArmourCap( true ) == 200 && ArmourCap( false ) == 100 && kNormalArmourCap == 100 && kVipArmour == 200, "P15ba.3 ArmourCap: 200 for the VIP, 100 for everyone else" );
 }
 
+void TestVipTexts( void )
+{
+	using namespace tf_vip_rules;
+	using tf_round_rules::Why;
+	Check( !strcmp( RoundStartText( false ), "%s is the VIP" ) && !strcmp( RoundStartText( true ), "You are the VIP. Reach the escape zone!" ), "P15ba.5 RoundStartText: the exact strings" );
+	int pct = 0, pctVip = 0;
+	for( const char *p = RoundStartText( false ); *p; p++ ) pct += *p == '%';
+	for( const char *p = RoundStartText( true ); *p; p++ ) pctVip += *p == '%';
+	Check( pct == 1 && pctVip == 0, "P15ba.5 RoundStartText: the name text has exactly one %s, the VIP text none" );
+	Check( !strcmp( RoundEndText( Why::VipEscaped ), "The VIP has escaped" ) && !strcmp( RoundEndText( Why::VipAssassinated ), "The VIP has been assassinated" ), "P15ba.5 RoundEndText: escaped / assassinated" );
+	bool others = true;
+	const Why other[] = { Why::None, Why::TargetBombed, Why::BombDefused, Why::SfEliminated, Why::RebelsEliminated, Why::AllDead, Why::TargetSaved, Why::TimeUp, Why::VipNotEscaped };
+	for( Why w : other )
+		others = others && RoundEndText( w ) == nullptr;
+	Check( others, "P15ba.5 RoundEndText: nullptr for every other reason (None..TimeUp, VipNotEscaped)" );
+}
+
+void TestVipMarker( void )
+{
+	using namespace tf_vip_rules;
+	Check( ShowsVipMarker( 5, 3, 3 ), "P15ba.5 ShowsVipMarker: mode 5, the VIP's row" );
+	Check( !ShowsVipMarker( 5, 3, 4 ) && !ShowsVipMarker( 5, 0, 0 ) && !ShowsVipMarker( 4, 3, 3 ) && !ShowsVipMarker( 1, 3, 3 ), "P15ba.5 ShowsVipMarker: not another row, not without a VIP, not in another mode" );
+	Check( (int)tf_game_mode::Mode::VipAssassination == 5, "P15ba.5 ShowsVipMarker: 5 is the VipAssassination wire value" );
+}
+
 void VipSelfTest_f( void )
 {
 	g_passed = g_failed = g_skipped = 0;
@@ -260,6 +285,8 @@ void VipSelfTest_f( void )
 	TestVipStateOf();
 	TestVipKit();
 	TestVipArmourCap();
+	TestVipTexts();
+	TestVipMarker();
 	TestVipMapName();
 	TestVipModeResolve();
 	TestVipCreateServer();

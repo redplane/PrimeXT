@@ -41,6 +41,7 @@ DECLARE_HUDMESSAGE( SetFOV );
 DECLARE_HUDMESSAGE( Concuss );
 DECLARE_HUDMESSAGE( GameMode );
 DECLARE_HUDMESSAGE( TFMode );
+DECLARE_HUDMESSAGE( TFVip );
 DECLARE_HUDMESSAGE( MusicFade );
 DECLARE_HUDMESSAGE( WeaponAnim );
 DECLARE_HUDMESSAGE( KillDecals );
@@ -55,7 +56,9 @@ int CHud :: InitHUDMessages( void )
 	HOOK_MESSAGE( ResetHUD );
 	HOOK_MESSAGE( GameMode );
 	HOOK_MESSAGE( TFMode );
+	HOOK_MESSAGE( TFVip );
 	m_tfMode = 0;
+	m_tfVipIndex = 0;
 	HOOK_MESSAGE( InitHUD );
 	HOOK_MESSAGE( ViewMode );
 	HOOK_MESSAGE( SetFOV );
@@ -233,11 +236,25 @@ int CHud :: MsgFunc_TFMode( const char *pszName, int iSize, void *pbuf )
 	BEGIN_READ( pszName, pbuf, iSize );
 
 	m_tfMode = READ_BYTE();
+	m_tfVipIndex = 0;	// P15ba.5
 
 	END_READ();
 
 	gEngfuncs.Con_DPrintf( "TFMODE client mode=%d\n", m_tfMode );
 	g_MinimapMarkers.SetBombSiteMode( m_tfMode );
+	return 1;
+}
+
+// P15ba.5: the VIP of the round (the player index, 0 = none); the scoreboard marks his row
+int CHud :: MsgFunc_TFVip( const char *pszName, int iSize, void *pbuf )
+{
+	BEGIN_READ( pszName, pbuf, iSize );
+
+	m_tfVipIndex = READ_BYTE();
+
+	END_READ();
+
+	gEngfuncs.Con_DPrintf( "TFVIP client vip=%d\n", m_tfVipIndex );
 	return 1;
 }
 
