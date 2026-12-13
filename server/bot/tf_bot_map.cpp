@@ -15,6 +15,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_map.h"
 #include "bot/tf_bot_nav.h"
 #include "nav/tf_nav_world.h"
+#include "entities/tf_vip_zone.h"
+#include <vector>
 #include <string.h>
 #include <stdio.h>
 
@@ -38,8 +40,144 @@ void tf_bot_map::RegisterCvars( void )
 #endif
 }
 
+namespace
+{
+constexpr int kMaxVipNodes = 8;
+int g_vipNodes[kMaxVipNodes];
+int g_vipCount = 0;
+bool g_vipDone = false;
+
+void BuildVipNodes( void )
+{
+	if( g_vipDone )
+		return;
+	g_vipDone = true;
+	g_vipCount = 0;
+	if( !tf_bot_nav::Available())
+	{
+		ALERT( at_console, "TFBOT vip-zone nodes=0 source=none (no waypoints)\n" );
+		return;
+	}
+	const int zones = tf_vip_zone::Count();
+	if( zones == 0 )
+	{
+		ALERT( at_console, "TFBOT vip-zone nodes=0 source=none (no escape zone)\n" );
+		return;
+	}
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	const int n = g.Count();
+	for( int z = 0; z < zones; z++ )
+	{
+		Vector mn, mx;
+		if( !tf_vip_zone::Bounds( z, mn, mx ))
+			continue;
+		mn = mn - Vector( 32, 32, 32 );
+		mx = mx + Vector( 32, 32, 32 );
+		for( int i = 0; i < n && g_vipCount < kMaxVipNodes; i++ )
+		{
+			const tf_nav::Node &nd = g.At( i );
+			if(( nd.flags & tf_nav::kNodeGoal ) == 0 || tf_bot_nav::Component( i ) < 0 )
+				continue;
+			const Vector f = tf_nav_world::ToVector( nd.floor );
+			if( f.x >= mn.x && f.x <= mx.x && f.y >= mn.y && f.y <= mx.y && f.z >= mn.z && f.z <= mx.z )
+				g_vipNodes[g_vipCount++] = i;
+		}
+	}
+	const char *source = "goal";
+	if( g_vipCount == 0 )
+	{
+		// no goal node in a zone: the node nearest the first zone's centre, in the largest connected part of the graph
+		source = "nearest";
+		std::vector<int> size( n + 1, 0 );
+		int bestComp = -1;
+		for( int i = 0; i < n; i++ )
+		{
+			const int c = tf_bot_nav::Component( i );
+			if( c < 0 || c > n )
+				continue;
+			if( ++size[c] > ( bestComp >= 0 ? size[bestComp] : 0 ))
+				bestComp = c;
+		}
+		Vector mn, mx;
+		if( bestComp >= 0 && tf_vip_zone::Bounds( 0, mn, mx ))
+		{
+			const Vector centre = ( mn + mx ) * 0.5f;
+			int best = -1;
+			float bd = 1e9f;
+			for( int i = 0; i < n; i++ )
+			{
+				if( tf_bot_nav::Component( i ) != bestComp )
+					continue;
+				const float d = ( tf_nav_world::ToVector( g.At( i ).floor ) - centre ).Length();
+				if( d < bd ) { bd = d; best = i; }
+			}
+			if( best >= 0 )
+				g_vipNodes[g_vipCount++] = best;
+		}
+	}
+	if( g_vipCount == 0 )
+		source = "none";
+	char list[128] = "";
+	int len = 0;
+	for( int i = 0; i < g_vipCount && len < (int)sizeof( list ) - 12; i++ )
+		len += snprintf( list + len, sizeof( list ) - len, " %d", g_vipNodes[i] );
+	ALERT( at_console, "TFBOT vip-zone nodes=%d source=%s zones=%d map=%s list=[%s ]\n", g_vipCount, source, zones, STRING( gpGlobals->mapname ), list );
+}
+}
+
+int tf_bot_map::VipZoneNodes( int *out, int max )
+{
+	BuildVipNodes();
+	int k = 0;
+	for( ; k < g_vipCount && k < max && out; k++ )
+		out[k] = g_vipNodes[k];
+	return g_vipCount;
+}
+
+int tf_bot_map::NearestVipZoneNode( const Vector &from )
+{
+	BuildVipNodes();
+	int best = -1;
+	float bd = 1e9f;
+	for( int k = 0; k < g_vipCount; k++ )
+	{
+		const float d = ( Floor( g_vipNodes[k] ) - from ).Length();
+		if( d < bd ) { bd = d; best = g_vipNodes[k]; }
+	}
+	return best;
+}
+
+bool tf_bot_map::InVipZone( const Vector &p )
+{
+	for( int z = 0; z < tf_vip_zone::Count(); z++ )
+	{
+		Vector mn, mx;
+		if( tf_vip_zone::Bounds( z, mn, mx ) && p.x >= mn.x && p.x <= mx.x && p.y >= mn.y && p.y <= mx.y && p.z >= mn.z && p.z <= mx.z )
+			return true;
+	}
+	return false;
+}
+
+Vector tf_bot_map::VipZoneCentre( const Vector &from )
+{
+	Vector best = g_vecZero;
+	float bd = 1e9f;
+	for( int z = 0; z < tf_vip_zone::Count(); z++ )
+	{
+		Vector mn, mx;
+		if( !tf_vip_zone::Bounds( z, mn, mx ))
+			continue;
+		const Vector c = ( mn + mx ) * 0.5f;
+		const float d = ( c - from ).Length();
+		if( d < bd ) { bd = d; best = c; }
+	}
+	return best;
+}
+
 void tf_bot_map::LevelInit( void )
 {
+	g_vipDone = false;
+	g_vipCount = 0;
 	g_count = 0;
 	if( !tf_bot_nav::Available() || !g_pGameRules || !g_pGameRules->Mode() || !g_pGameRules->Mode()->KeepsBombSites())
 		return;

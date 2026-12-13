@@ -31,6 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_mission.h"
 #include "bot/tf_bot_goals.h"
+#include "bot/tf_bot_vip.h"
 #include "nav/tf_nav_world.h"
 #include "weapons/tf_speed.h"
 #include <math.h>
@@ -42,6 +43,31 @@ namespace
 constexpr float kRad2Deg = 180.0f / 3.14159265f;
 
 Vector Feet( CBasePlayer *pl ) { return pl->pev->origin + Vector( 0, 0, pl->pev->mins.z ); }
+
+// P15ba.6: how long the (human) VIP has stood still: one anchor shared by every bot, updated once per frame; reset in a round change and outside Live
+struct VipStill { int ent = -1, round = -1; Vector pos = Vector( 0, 0, 0 ); float since = 0.0f, at = -1.0f; } g_vipStill;
+
+float VipStillFor( CBasePlayer *vip, const MissionFacts &f, float now )
+{
+	if( g_vipStill.at != now )
+	{
+		g_vipStill.at = now;
+		if( vip->entindex() != g_vipStill.ent || f.round != g_vipStill.round || f.phase != Phase::Live || ( vip->pev->origin - g_vipStill.pos ).Length() > 24.0f )
+		{
+			g_vipStill.ent = vip->entindex();
+			g_vipStill.round = f.round;
+			g_vipStill.pos = vip->pev->origin;
+			g_vipStill.since = now;
+		}
+	}
+	return now - g_vipStill.since;
+}
+
+const char *GoalName( VipOrder::Goal g )
+{
+	static const char *const n[] = { "none", "zone", "vip", "vip-route" };
+	return n[(int)g];
+}
 
 bool IsMissionTask( TaskId id )
 {
@@ -90,6 +116,20 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 	ITfGameMode *mode = tf_mode::Active();
 	if( mode )
 		mode->GetMissionFacts( f );
+	if( f.vipRound )
+	{
+		VipMissionStep( pl, now, f );		// P15ba.6: before the "no bomb sites" return, the bomb table stays untouched
+		return;
+	}
+	if( m_vipActive )
+	{
+		// left a VIP round (a map change keeps the object only in tests): forget the VIP orders
+		m_vipActive = m_isVip = false;
+		RemoveMissionTasks();
+		if( m_role == Role::Hunt )
+			m_tasks.Remove( TaskId::HuntEnemy );
+		m_role = Role::None;
+	}
 	const int sites = tf_bot_map::SiteCount();
 	if( !f.hasMission || sites == 0 )
 	{
@@ -164,8 +204,7 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 	const Order o = Decide( f, s, t, m_mem.Bomb(), posKnown, f.bombLeft, m_escapeTime );
 	if( o.role != m_role )
 	{
-		static const char *const names[] = { "none", "carry", "rush", "fetch", "escort", "guard", "escape", "defend", "hunt", "defuse", "cover", "search" };
-		ALERT( at_aiconsole, "TFBOT mission slot=%d role=%s site=%s\n", m_index, names[(int)o.role], o.site >= 0 ? tf_bot_map::SiteName( o.site ) : "-" );
+		ALERT( at_aiconsole, "TFBOT mission slot=%d role=%s site=%s\n", m_index, tf_bot::RoleName( o.role ), o.site >= 0 ? tf_bot_map::SiteName( o.site ) : "-" );
 		if( o.role == Role::Escape )
 			m_escapeNode = -1;
 		if( m_role == Role::Defuse )
@@ -218,10 +257,177 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 	}
 }
 
+// ---- P15ba.6: the VIP round (design D2 to D6): the pure decision is tf_bot::DecideVip ----
+void CTfBot::VipMissionStep( CBasePlayer *pl, float now, const MissionFacts &f )
+{
+	ITfGameMode *mode = tf_mode::Active();
+	m_vipActive = true;
+	if( f.round != m_round )
+	{
+		// a new round: what the bot knew and planned dies
+		m_round = f.round;
+		ClearKnowledge();
+		m_role = Role::None;
+		m_wantC4 = false;
+		m_campNode = -1;
+		m_follower.Clear();
+		m_goalNode = -1;
+		m_vipSeenAt = -100.0f;
+		m_vipHuntPushAt = 0.0f;
+		m_vipGoal = VipOrder::Goal::None;
+		m_directUntil = 0.0f;
+	}
+	m_vipEnt = f.vipEnt;
+	m_isVip = mode && mode->IsVip( pl );
+	CBasePlayer *vip = f.vipEnt > 0 ? (CBasePlayer *)UTIL_PlayerByIndex( f.vipEnt ) : nullptr;
+	if( vip && ( !vip->IsPlayer() || !vip->IsAlive()))
+		vip = nullptr;
+	VipSelf s = {};
+	s.team = pl->m_tfTeam == tf_teams::Team::Rebel ? Team::Rebel : ( pl->m_tfTeam == tf_teams::Team::SpecialForce ? Team::SpecialForce : Team::None );
+	s.alive = pl->IsAlive();
+	s.isVip = m_isVip;
+	s.rusher = m_personality == tf_bot::Personality::Rusher;
+	if( vip && !m_isVip && s.team == Team::SpecialForce )
+	{
+		s.distToVip = ( vip->pev->origin - pl->pev->origin ).Length();
+		if( !FBitSet( vip->pev->flags, FL_FAKECLIENT ))
+			s.vipStillFor = VipStillFor( vip, f, now );
+	}
+	s.hasZone = tf_bot_map::VipZoneNodes( nullptr, 0 ) > 0;
+	float nearest = 1e9f;
+	for( int i = 0; i < m_pc.seenCount; i++ )
+		if( m_pc.seen[i].dist < nearest )
+			nearest = m_pc.seen[i].dist;
+	s.enemyNear = nearest <= kFightFirstDist || now - m_hitAt < 1.0f;
+	// a fight that lasts (several enemies swap the target, so the clock is the fight, not one target): from the first enemy near until 2 s without any
+	if( s.enemyNear )
+	{
+		if( now - m_vipEnemyAt > 2.0f )
+			m_vipFightSince = now;
+		m_vipEnemyAt = now;
+	}
+	s.duelLong = m_isVip && s.enemyNear && now - m_vipFightSince > kVipDuelTime;
+	const VipOrder o = DecideVip( f, s );
+	Role applied = o.role;
+	if( s.team == Team::Rebel && !m_isVip )
+	{
+		// D6: no wallhack for the hunt goal: only where the bot itself last SAW the VIP (the Server source is never used for him)
+		const Entry *e = f.vipEnt > 0 ? m_mem.LastKnown( f.vipEnt ) : nullptr;
+		if( e && e->src == KnowSource::Seen && now - e->time < 0.3f )
+		{
+			m_vipSeenPos = Vector( e->pos.x, e->pos.y, e->pos.z );
+			m_vipSeenAt = now;
+		}
+		if( m_vipHuntPushAt > 0.0f && m_huntDoneAt >= m_vipHuntPushAt )
+		{
+			m_vipSeenAt = -100.0f;		// he got to the spot: the sighting is used up
+			m_vipHuntPushAt = 0.0f;
+		}
+		if( applied == Role::Hunt && now - m_vipSeenAt >= kVipHuntMemory )
+			applied = Role::None;
+	}
+	if( applied != m_role || o.goal != m_vipGoal )
+	{
+		ALERT( at_aiconsole, "TFBOT mission slot=%d role=%s goal=%s vip=%d\n", m_index, tf_bot::RoleName( applied ), GoalName( o.goal ), f.vipEnt );
+		if( m_isVip && applied == Role::VipEscape )
+			ALERT( at_console, "TFBOT vip slot=%d heads for the escape zone nodes=%d\n", m_index, tf_bot_map::VipZoneNodes( nullptr, 0 ));
+	}
+	RemoveMissionTasks();
+	if( m_role == Role::Hunt && applied != Role::Hunt )
+		m_tasks.Remove( TaskId::HuntEnemy );
+	m_role = applied;
+	m_vipGoal = applied == Role::None ? VipOrder::Goal::None : o.goal;
+	m_missionSite = -1;
+	m_wantC4 = false;
+	if( applied == Role::Hunt )
+	{
+		m_huntPos = m_vipSeenPos;
+		m_huntEnt = -1;
+		m_huntUntil = now + 2.0f;
+		if( !m_tasks.Has( TaskId::HuntEnemy ))
+		{
+			m_tasks.Push( TaskStack::Make( TaskId::HuntEnemy ));
+			m_vipHuntPushAt = now;
+		}
+	}
+	else if( applied != Role::None && o.task != TaskId::Normal )
+	{
+		Task task = TaskStack::Make( o.task );
+		if( o.desire > 0.0f )
+			task.desire = o.desire;
+		m_tasks.Push( task );
+	}
+}
+
+// the walk of the VIP round roles: the VIP and a holding guard go to the zone node, an escort to the VIP or along the route
+void CTfBot::VipMoveStep( CBasePlayer *pl, float dt )
+{
+	const float now = gpGlobals->time;
+	const Vector feet = Feet( pl );
+	if( now - m_vipMoveAt > 0.5f )
+		m_follower.Clear();		// another task ran in between: plan again
+	m_vipMoveAt = now;
+	if( m_isVip && now >= m_vipLogAt )
+	{
+		m_vipLogAt = now + 3.0f;
+		const int node = tf_bot_map::NearestVipZoneNode( feet );
+		ALERT( at_console, "TFBOT vip-move slot=%d node=%d dist=%.0f goalnode=%d inzone=%d\n", m_index, node, node >= 0 ? ( tf_bot_map::Floor( node ) - feet ).Length() : -1.0f, m_goalNode, tf_bot_map::InVipZone( feet ) ? 1 : 0 );
+	}
+	CBasePlayer *vip = m_vipEnt > 0 ? (CBasePlayer *)UTIL_PlayerByIndex( m_vipEnt ) : nullptr;
+	if( vip && ( !vip->IsPlayer() || !vip->IsAlive()))
+		vip = nullptr;
+	VipOrder::Goal goal = m_vipGoal;
+	if( goal == VipOrder::Goal::Vip )
+	{
+		if( !vip )
+		{
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+			return;
+		}
+		const Vector vf = Feet( vip );
+		if(( vf - feet ).Length() < 150.0f )
+		{
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );		// close enough: he stays with the VIP
+			return;
+		}
+		if( !m_follower.Active() || ( vf - m_vipPlanPos ).Length() > 200.0f )
+		{
+			m_follower.Clear();
+			m_vipPlanPos = vf;
+		}
+		WalkTo( pl, m_vipPlanPos, dt, false );
+		return;
+	}
+	// VipRoute: along the route toward the zone and on to the zone node (an escort never stands still ahead of the VIP: in a corridor he would block him)
+	const int node = tf_bot_map::NearestVipZoneNode( feet );
+	if( node < 0 )
+	{
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	if( now < m_directUntil )
+	{
+		WalkTo( pl, tf_bot_map::VipZoneCentre( feet ), dt, true );		// the goal node may be outside the brush: the last steps straight to its centre
+		return;
+	}
+	if( tf_bot_map::InVipZone( feet ))
+	{
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );		// in the zone: the VIP has escaped (the mode ends the round), anybody else just holds
+		return;
+	}
+	if( WalkTo( pl, tf_bot_map::Floor( node ), dt, false ) && m_isVip )
+		m_directUntil = now + 4.0f;
+}
+
 // ---- walking to the plan site, a search site, the nearest zone ----
 void CTfBot::MoveStep( CBasePlayer *pl, float dt )
 {
 	const float now = gpGlobals->time;
+	if( m_vipActive && ( m_role == Role::VipEscape || m_role == Role::Escort || m_role == Role::Guard ))
+	{
+		VipMoveStep( pl, dt );
+		return;
+	}
 	const Vector feet = Feet( pl );
 	int site = m_missionSite;
 	if( m_role == Role::Rush && !tf_bomb::InZone( pl, nullptr ))

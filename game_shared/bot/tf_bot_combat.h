@@ -16,12 +16,12 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_bot
 {
 // weapon class numbers are tf_weapon_registry's WeaponClass: 0 pistol 1 shotgun 2 rifle 3 marksman 4 sniper 5 submachine gun 6 equipment (the C4)
-constexpr int kClassPistol = 0, kClassShotgun = 1, kClassRifle = 2, kClassMarksman = 3, kClassSniper = 4, kClassSmg = 5, kClassEquipment = 6, kClassGrenade = 7, kClassMelee = 9;	// P15as.3/4: a bot carries the knife and slashes with it when no gun is usable (8 = tool);	// P15ac: a grenade is never rated, picked or aimed by a bot (they do not throw yet)
+constexpr int kClassPistol = 0, kClassShotgun = 1, kClassRifle = 2, kClassMarksman = 3, kClassSniper = 4, kClassSmg = 5, kClassEquipment = 6, kClassGrenade = 7, kClassMelee = 9, kClassShield = 10;	// P15as.3/4: a bot carries the knife and slashes with it when no gun is usable (8 = tool);	// P15ac: a grenade is never rated, picked or aimed by a bot (they do not throw yet)
 constexpr float kZoomDist = 800.0f;		// scoped weapons zoom above this
 constexpr float kTapDist = 1000.0f;		// a non-sniper taps above this
 constexpr float kFriendCapsule = 16.0f;
 
-struct TargetInfo { int ent; float dist; bool facingMe, shooting, carriesC4, defusing; };
+struct TargetInfo { int ent; float dist; bool facingMe, shooting, carriesC4, defusing; bool isVip = false; };	// P15ba.6: a VIP scores double, like the C4 carrier
 // nearer, facing the bot and shooting score higher; the C4 carrier and a defuser score double. Returns the entity, -1 when none. Ties: the first.
 int PickTarget( const TargetInfo *t, int n );
 
@@ -36,7 +36,7 @@ struct MeleeFireInput { bool canAim, inCone, friendInLine, frozen; float reachDi
 struct MeleeFireOutput { bool attack; bool approach; };
 // attack = canAim && inCone && !friendInLine && !frozen && reachDist <= reach; approach = canAim && !frozen && reachDist > reach; a NaN reach distance -> neither
 MeleeFireOutput DecideMeleeFire( const MeleeFireInput &in );
-// may this carried weapon be chosen? A gun with no rounds at all (clip 0 and reserve 0) is not usable while a melee weapon is carried; maxClip <= 0 (no magazine) is always usable
+// may this carried weapon be chosen? A shield is never chosen by a bot (P15ba.6: the bot VIP carries it on his back); a gun with no rounds at all (clip 0 and reserve 0) is not usable while a melee weapon is carried; maxClip <= 0 (no magazine) is always usable
 bool WeaponUsable( int weaponClass, int clip, int maxClip, int reserve, bool carriesMelee );
 // switch from the weapon in hand to the best one? The usual rule is best >= active + 15; a melee weapon in hand gives way to any usable gun (best is a gun, never a melee weapon)
 bool ShouldSwitchWeapon( int activeClass, float activeScore, int bestClass, float bestScore );

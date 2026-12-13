@@ -136,19 +136,29 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 	MissionStep( pl, now );		// phase C: the bomb-defuse mission (nothing in classic or outside a live round)
 	const DifficultyRow &row = RowFor( m_difficulty );
 
-	// the target: the best of what is in view now
+	// the target: the best of what is in view now (P15ba.6: the VIP of a VIP round counts double)
+	const int vipEnt = tf_mode::Active() ? tf_mode::Active()->VipIndex() : 0;
 	TargetInfo ti[8];
 	int n = 0;
 	float nearest = 99999.0f;
 	for( int i = 0; i < m_pc.seenCount && n < 8; i++ )
 	{
 		const SeenInfo &s = m_pc.seen[i];
-		ti[n++] = TargetInfo{ s.ent, s.dist, s.facingMe, s.shooting, s.carriesC4, false };
+		ti[n++] = TargetInfo{ s.ent, s.dist, s.facingMe, s.shooting, s.carriesC4, false, vipEnt > 0 && s.ent == vipEnt };
 		if( s.dist < nearest ) nearest = s.dist;
 	}
 	const int pick = PickTarget( ti, n );
 	if( pick != m_targetEnt )
 	{
+		if( pick > 0 && pick == vipEnt && n > 1 )
+		{
+			// P15ba.6 (D6): the VIP was chosen although others are in view: how many, and how near the nearest other one is
+			float other = 99999.0f, vd = 0.0f;
+			for( int i = 0; i < n; i++ )
+				if( ti[i].ent == vipEnt ) vd = ti[i].dist;
+				else if( ti[i].dist < other ) other = ti[i].dist;
+			ALERT( at_console, "TFBOT target slot=%d vip=%d dist=%.0f others=%d nearest-other=%.0f\n", m_index, vipEnt, vd, n - 1, other );
+		}
 		m_firedFor = -1;
 		if( pick >= 0 )
 			m_targetSince = now;
@@ -192,7 +202,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 		}
 		// a bot on a mission task does not wander off after every noise (the carrier, the escort, the defuser, the searcher)
 		const bool onMission = m_role == Role::Carry || m_role == Role::Rush || m_role == Role::Fetch || m_role == Role::Escort || m_role == Role::Guard
-			|| m_role == Role::Escape || m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Search;
+			|| m_role == Role::Escape || m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Search || m_role == Role::VipEscape;
 		if( !onMission && !m_tasks.Has( TaskId::FightEnemy ) && !m_tasks.Has( TaskId::HuntEnemy ))
 		{
 			// news without a sighting: a shot, a footstep, a hit, a radar dot -> walk there (never aim at it unseen)

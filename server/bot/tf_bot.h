@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_tasks.h"
 #include "bot/tf_bot_loadout.h"
 #include "bot/tf_bot_combat.h"
+#include "bot/tf_bot_vip.h"
 #include "nav/tf_nav_blockers.h"
 
 class CBasePlayer;
@@ -65,6 +66,8 @@ public:
 	void RefillReserve( bool enabled );	// P15t, after pfnRunPlayerMove: 1 or 2 magazines of reserve at spawn and each time a reserve reaches 0 (tf_bot_unlimited_ammo); replaces the P15o top-up
 	void ResetLife( void );			// death: the per-life ammo and last-seen state
 	int AmmoActionNow( void ) const { return (int)m_ammoAction; }
+	bool IsVipBot( void ) const { return m_isVip; }		// P15ba.6: this bot is the VIP of the round (no pickups, never selects the shield)
+	const char *RoleLogName( void ) const { return tf_bot::RoleName( m_role ); }
 	void SetStand( bool s ) { m_stand = s; }	// test build: it sees, aims and fires but never walks	// test build: stand or crouch while paused
 
 private:
@@ -95,6 +98,8 @@ private:
 	void WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist );
 	// phase C (tf_bot_mission_run.cpp)
 	void MissionStep( CBasePlayer *pl, float now );
+	void VipMissionStep( CBasePlayer *pl, float now, const tf_bot::MissionFacts &f );	// P15ba.6: the VIP round (tf_bot_mission_run.cpp)
+	void VipMoveStep( CBasePlayer *pl, float dt );
 	void RemoveMissionTasks( void );
 	void MoveStep( CBasePlayer *pl, float dt );
 	void CampStep( CBasePlayer *pl, float dt );
@@ -181,6 +186,12 @@ private:
 	float m_fireYaw = 0.0f, m_firePitch = 0.0f, m_lastSwitch = 0.0f;
 	int m_wantedWeapon = 0;
 	float m_wantUnzoomAt = 0.0f;
+	// P15ba.6: the VIP round
+	bool m_vipActive = false, m_isVip = false;
+	tf_bot::VipOrder::Goal m_vipGoal = tf_bot::VipOrder::Goal::None;
+	int m_vipEnt = 0;
+	Vector m_vipSeenPos = Vector( 0, 0, 0 ), m_vipPlanPos = Vector( 0, 0, 0 );
+	float m_vipFightSince = 0.0f, m_vipEnemyAt = -100.0f, m_vipSeenAt = -100.0f, m_vipMoveAt = -100.0f, m_vipLogAt = 0.0f, m_vipHuntPushAt = 0.0f;
 	// phase D
 	tf_bot::BotClass m_class = tf_bot::BotClass::Rifleman;
 	float m_pref = 55.0f;

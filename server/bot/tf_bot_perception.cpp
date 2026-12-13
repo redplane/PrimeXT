@@ -386,7 +386,7 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 	}
 
 	// ---- items: a weapon lying in view within 600 u (a human sees it), never while an enemy is known ----
-	if( PickupEnabled())
+	if( PickupEnabled() && !bot.IsVipBot())		// P15ba.6: the bot VIP never looks for a weapon on the ground
 	{
 		float best = 1e9f;
 		CBaseEntity *it = nullptr;

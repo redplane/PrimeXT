@@ -165,7 +165,7 @@ void CTfBot::AmmoStep( CBasePlayer *pl, float now, bool haveSeen, float nearest 
 	in.otherLow = otherLow;
 	// the human's rule: nothing to switch to, fighting -> one roll per occurrence; the search only after a won roll
 	const bool nothingToSwitch = other == nullptr;
-	if( nothingToSwitch && fighting && !m_lowRolled )
+	if( nothingToSwitch && fighting && !m_lowRolled && !m_isVip )		// P15ba.6: the VIP picks nothing up
 	{
 		m_lowRolled = true;
 		float roll = RANDOM_FLOAT( 0.0f, 0.9999f );

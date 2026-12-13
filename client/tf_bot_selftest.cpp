@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_sites.h"
 #include "bot/tf_bot_mission.h"
 #include "bot/tf_bot_loadout.h"
+#include "bot/tf_bot_vip.h"
 #include "weapons/tf_weapon_registry.h"
 #include <string.h>
 #include <stdio.h>
@@ -1235,6 +1236,131 @@ void TestBotPickupSetting( void )
 	Check( kLowAmmoPickupRadius == 800.0f && kLowAmmoPickupChance == 0.80f, "pickup: the low-ammo rule searches 800 u and rolls 80 %" );
 }
 
+// ---- P15ba.6: the VIP round ----
+MissionFacts VipFacts( bool round = true, Phase ph = Phase::Live, bool vipAlive = true, int vipEnt = 3 )
+{
+	MissionFacts f = { false, ph, 1, 100.0f, 0, 0.0f };
+	f.vipRound = round;
+	f.vipEnt = vipEnt;
+	f.vipAlive = vipAlive;
+	return f;
+}
+
+VipSelf SelfOf( Team t, bool isVip = false )
+{
+	VipSelf s = {};
+	s.team = t;
+	s.alive = true;
+	s.isVip = isVip;
+	s.hasZone = true;
+	return s;
+}
+
+void TestBotVipDecide( void )
+{
+	VipOrder o = DecideVip( VipFacts( false ), SelfOf( Team::SpecialForce, true ));
+	Check( o.role == Role::None && o.task == TaskId::Normal, "vip: no VIP round -> no order (the bomb table is untouched)" );
+	Check( DecideVip( VipFacts( true, Phase::Freeze ), SelfOf( Team::SpecialForce, true )).role == Role::None, "vip: Freeze -> no order" );
+	Check( DecideVip( VipFacts( true, Phase::Ended ), SelfOf( Team::Rebel )).role == Role::None && DecideVip( VipFacts( true, Phase::Idle ), SelfOf( Team::Rebel )).role == Role::None, "vip: Ended and Idle -> no order" );
+	VipSelf dead = SelfOf( Team::SpecialForce, true );
+	dead.alive = false;
+	Check( DecideVip( VipFacts(), dead ).role == Role::None, "vip: a dead bot -> no order" );
+	VipSelf noZone = SelfOf( Team::SpecialForce, true );
+	noZone.hasZone = false;
+	Check( DecideVip( VipFacts(), noZone ).role == Role::None, "vip: the VIP without a zone -> no order" );
+	noZone.isVip = false;
+	Check( DecideVip( VipFacts(), noZone ).role == Role::None, "vip: an escort without a zone -> no order" );
+	VipSelf rebelNoZone = SelfOf( Team::Rebel );
+	rebelNoZone.hasZone = false;
+	Check( DecideVip( VipFacts(), rebelNoZone ).role == Role::Hunt, "vip: a Rebel hunts even without a zone" );
+
+	o = DecideVip( VipFacts(), SelfOf( Team::SpecialForce, true ));
+	Check( o.role == Role::VipEscape && o.task == TaskId::MoveToPosition && o.goal == VipOrder::Goal::Zone && o.desire == kCarryRunDesire, "vip: the bot VIP -> VipEscape / MoveToPosition / Zone at 88" );
+	VipSelf vipFight = SelfOf( Team::SpecialForce, true );
+	vipFight.enemyNear = true;
+	o = DecideVip( VipFacts(), vipFight );
+	Check( o.role == Role::VipEscape && o.desire == kVipFightDesire && kVipFightDesire < 85.0f && kCarryRunDesire > 85.0f, "vip: an enemy within 800 u (or a hit) lowers the desire below FightEnemy 85" );
+	VipSelf vipDuel = SelfOf( Team::SpecialForce, true );
+	vipDuel.enemyNear = true;
+	vipDuel.duelLong = true;
+	o = DecideVip( VipFacts(), vipDuel );
+	Check( o.role == Role::VipEscape && o.desire == kVipRunOnDesire && kVipRunOnDesire > 90.0f && kVipDuelTime == 5.0f, "vip: a duel that lasts 5 s -> he runs on at 92 (above FightEnemy even when hit, 90)" );
+	Check( DecideVip( VipFacts( true, Phase::Live, false ), SelfOf( Team::SpecialForce, true )).role == Role::VipEscape, "vip: the VIP himself keeps walking whatever the facts say about vipAlive" );
+
+	VipSelf farVip = SelfOf( Team::SpecialForce );
+	farVip.distToVip = 900.0f;
+	o = DecideVip( VipFacts(), farVip );
+	Check( o.role == Role::Escort && o.goal == VipOrder::Goal::Vip && o.task == TaskId::MoveToPosition, "vip: a Special Force bot farther than 500 u -> Escort / Vip" );
+	VipSelf edge = SelfOf( Team::SpecialForce );
+	edge.distToVip = kVipEscortFar;
+	Check( DecideVip( VipFacts(), edge ).goal == VipOrder::Goal::VipRoute, "vip: exactly 500 u -> the route (the farVip rule is strictly above)" );
+	VipSelf nearVip = SelfOf( Team::SpecialForce );
+	nearVip.distToVip = 200.0f;
+	o = DecideVip( VipFacts(), nearVip );
+	Check( o.role == Role::Escort && o.goal == VipOrder::Goal::VipRoute, "vip: a Special Force bot nearVip him -> Escort / VipRoute" );
+	VipSelf rush = SelfOf( Team::SpecialForce );
+	rush.rusher = true;
+	rush.distToVip = 900.0f;
+	o = DecideVip( VipFacts(), rush );
+	Check( o.role == Role::Guard && o.goal == VipOrder::Goal::Zone, "vip: a rusher -> Guard / Zone" );
+	VipSelf still = SelfOf( Team::SpecialForce );
+	still.distToVip = 200.0f;
+	still.vipStillFor = kVipStillTime;
+	o = DecideVip( VipFacts(), still );
+	Check( o.role == Role::Guard && o.goal == VipOrder::Goal::Zone, "vip: a human VIP still for 3 s -> Guard / Zone" );
+	still.vipStillFor = 2.9f;
+	Check( DecideVip( VipFacts(), still ).role == Role::Escort, "vip: still for 2.9 s -> still an escort" );
+	Check( DecideVip( VipFacts( true, Phase::Live, false ), farVip ).role == Role::None, "vip: Special Force with the VIP dead -> no VIP role" );
+	Check( DecideVip( VipFacts( true, Phase::Live, true, 0 ), farVip ).role == Role::None, "vip: Special Force with no VIP -> no VIP role" );
+
+	o = DecideVip( VipFacts(), SelfOf( Team::Rebel ));
+	Check( o.role == Role::Hunt && o.task == TaskId::HuntEnemy && o.goal == VipOrder::Goal::None, "vip: a Rebel -> Hunt" );
+	Check( DecideVip( VipFacts( true, Phase::Live, false ), SelfOf( Team::Rebel )).role == Role::None, "vip: a Rebel with the VIP dead -> no order" );
+	Check( DecideVip( VipFacts(), SelfOf( Team::None )).role == Role::None, "vip: no team -> no order" );
+
+	Check( !strcmp( RoleName( Role::VipEscape ), "vip-escape" ) && !strcmp( RoleName( Role::None ), "none" ) && !strcmp( RoleName( Role::Carry ), "carry" )
+		&& !strcmp( RoleName( Role::Escort ), "escort" ) && !strcmp( RoleName( Role::Guard ), "guard" ) && !strcmp( RoleName( Role::Hunt ), "hunt" )
+		&& !strcmp( RoleName( Role::Search ), "search" ) && !strcmp( RoleName( (Role)99 ), "?" ), "vip: RoleName, VipEscape = vip-escape, the others keep their log names" );
+	// the existing six-value facts initialiser still compiles and means "no VIP round"
+	const MissionFacts old = { true, Phase::Live, 1, 50.0f, 0, 0.0f };
+	Check( !old.vipRound && old.vipEnt == 0 && !old.vipAlive, "vip: a six-value MissionFacts has no VIP round" );
+}
+
+void TestBotVipTarget( void )
+{
+	TargetInfo a = { 1, 500.0f, false, false, false, false }, b = { 2, 300.0f, false, false, false, false };
+	TargetInfo list[2] = { a, b };
+	Check( PickTarget( list, 2 ) == 2, "vip target: the nearer one without a VIP" );
+	list[0].isVip = true;
+	Check( PickTarget( list, 2 ) == 1, "vip target: two seen enemies at 500 and 300 u, the farther one the VIP -> the VIP is picked" );
+	list[0].isVip = false;
+	list[0].carriesC4 = true;
+	Check( PickTarget( list, 2 ) == 1, "vip target: a C4 carrier doubles as before" );
+	list[0].isVip = true;
+	TargetInfo c = { 7, 400.0f, false, false, false, false, true }, d = { 8, 400.0f, false, false, true, false, false };
+	TargetInfo eq[2] = { c, d };
+	Check( PickTarget( eq, 2 ) == 7, "vip target: equal VIP and C4 flags -> a tie keeps the first" );
+	TargetInfo veryFar = { 9, 1900.0f, false, false, false, false, true }, close = { 10, 100.0f, true, true, false, false, false };
+	TargetInfo mix[2] = { veryFar, close };
+	Check( PickTarget( mix, 2 ) == 10, "vip target: the double is not unbounded: a VIP at 1900 u loses to a shooter at 100 u" );
+}
+
+void TestBotShieldNeverUsable( void )
+{
+	bool all = true;
+	for( int clip = 0; clip <= 1; clip++ )
+		for( int maxClip = 0; maxClip <= 1; maxClip++ )
+			for( int reserve = 0; reserve <= 1; reserve++ )
+				for( int melee = 0; melee <= 1; melee++ )
+					if( WeaponUsable( kClassShield, clip, maxClip, reserve, melee != 0 ))
+						all = false;
+	Check( all, "shield: WeaponUsable( shield, ... ) is false in every combination" );
+	Check( kClassShield == 10 && RateWeapon( kClassShield, 100.0f, Difficulty::Normal, Personality::Normal ) == 0.0f
+		&& RateWeapon( kClassShield, 1500.0f, Difficulty::Expert, Personality::Careful ) == 0.0f, "shield: RateWeapon( 10, ... ) is 0 (out of the table)" );
+	Check( WeaponUsable( kClassPistol, 7, 7, 35, true ) && WeaponUsable( kClassMelee, 0, 0, 0, true ) && WeaponUsable( kClassRifle, 0, 30, 0, false ), "shield: every other class keeps its rule" );
+	Check( !tf_weapon_registry::BotMayCarry( tf_weapon_registry::WeaponClass::Shield ), "shield: a bot never carries one by default (BotMayCarry stays false)" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1256,6 +1382,9 @@ void BotSelfTest_f( void )
 	TestBotAmmo();
 	TestBotLastSeen();
 	TestBotPickupSetting();
+	TestBotVipDecide();
+	TestBotVipTarget();
+	TestBotShieldNeverUsable();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
