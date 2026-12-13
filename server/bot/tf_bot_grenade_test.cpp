@@ -167,7 +167,9 @@ void Cmd_TestBotGrenade_f( void )
 		if( vip ) { ef = 1; el = 1; }
 		else if( melee ) { ef = 0; el = 0; }
 		else if( as ) { ef = 0; }
-		Line( "give", nFrag == ef && nFlash == el, "map=%s vip=%d m61=%d flashbang=%d expect=%d+%d", map, vip ? 1 : 0, nFrag, nFlash, ef, el );
+		// after a throw of this life the counts are the carried ones minus what was thrown: never above the expected
+		const bool ok = b->ThrownTotal() > 0 ? ( nFrag <= ef && nFlash <= el && nFrag + nFlash > 0 ) : ( nFrag == ef && nFlash == el );
+		Line( "give", ok, "map=%s vip=%d m61=%d flashbang=%d expect=%d+%d thrown=%d", map, vip ? 1 : 0, nFrag, nFlash, ef, el, b->ThrownTotal());
 		return;
 	}
 	if( !strcmp( stage, "strip" ))
