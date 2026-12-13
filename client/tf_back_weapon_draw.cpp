@@ -33,7 +33,8 @@ struct CorrectionEntry { char key[32]; bool has; tf_weapon_data::PlayerCorrectio
 CorrectionEntry g_corrections[4];
 int g_correctionCount = 0;
 #ifdef TF_DEV_TESTS
-cvar_t *g_pDevCorrOfs, *g_pDevCorrAng;	// tf_dev_backcorr_ofs / _ang: "x y z" overrides of the loaded correction of sas while it is being tuned
+cvar_t *g_pDevCorrOfs, *g_pDevCorrAng, *g_pDevCorrModel;	// tf_dev_backcorr_ofs / _ang: "x y z" overrides of the loaded correction of the model key tf_dev_backcorr_model (sas by default) while it is being tuned
+bool DevCorrModelIs( const char *key ) { return key && !strcmp( key, g_pDevCorrModel && g_pDevCorrModel->string[0] ? g_pDevCorrModel->string : "sas" ); }
 #endif
 }
 
@@ -373,6 +374,7 @@ void TF_BackWeapon_Init( void )
 	g_pDevId = gEngfuncs.pfnRegisterVariable( "tf_dev_backweapon_id", "0", FCVAR_CLIENTDLL );
 	g_pDevCorrOfs = gEngfuncs.pfnRegisterVariable( "tf_dev_backcorr_ofs", "", FCVAR_CLIENTDLL );	// P15c: sas correction while tuning ("x y z"; empty = the data file)
 	g_pDevCorrAng = gEngfuncs.pfnRegisterVariable( "tf_dev_backcorr_ang", "", FCVAR_CLIENTDLL );
+	g_pDevCorrModel = gEngfuncs.pfnRegisterVariable( "tf_dev_backcorr_model", "sas", FCVAR_CLIENTDLL );	// P15ba.3: the model key the two overrides above apply to (sas, vip)
 	gEngfuncs.pfnAddCommand( "tf_dev_backweapon_print", PrintCmd_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_backweapon_start", StartCmd_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_backweapon_fit", FitCmd_f );
@@ -617,12 +619,12 @@ bool TF_BackWeapon_PlayerCorrection( const char *modelName, float origin[3], flo
 	}
 #ifdef TF_DEV_TESTS
 	float v[3];
-	if( !strcmp( key, "sas" ) && g_pDevCorrOfs && g_pDevCorrOfs->string[0] && sscanf( g_pDevCorrOfs->string, "%f %f %f", &v[0], &v[1], &v[2] ) == 3 )
+	if( DevCorrModelIs( key ) && g_pDevCorrOfs && g_pDevCorrOfs->string[0] && sscanf( g_pDevCorrOfs->string, "%f %f %f", &v[0], &v[1], &v[2] ) == 3 )
 	{
 		for( int k = 0; k < 3; k++ ) origin[k] = v[k];
 		has = true;
 	}
-	if( !strcmp( key, "sas" ) && g_pDevCorrAng && g_pDevCorrAng->string[0] && sscanf( g_pDevCorrAng->string, "%f %f %f", &v[0], &v[1], &v[2] ) == 3 )
+	if( DevCorrModelIs( key ) && g_pDevCorrAng && g_pDevCorrAng->string[0] && sscanf( g_pDevCorrAng->string, "%f %f %f", &v[0], &v[1], &v[2] ) == 3 )
 	{
 		for( int k = 0; k < 3; k++ ) angles[k] = v[k];
 		has = true;

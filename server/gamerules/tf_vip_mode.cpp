@@ -60,6 +60,7 @@ public:
 		CTeamRoundModeBase::Think();
 		tf_vip_test::Think();
 #ifdef TF_DEV_TESTS
+		tf_vip_test::ThinkEquip();
 		TestThink();
 #endif
 	}
@@ -72,6 +73,17 @@ public:
 		return p->entindex() == m_vip && GETPLAYERUSERID( p->edict()) == m_vipUserId;	// a reconnect into the same slot is not the VIP
 	}
 	int VipIndex( void ) const override { return m_vip; }
+
+	// P15ba.3 (D5 to D7): the VIP's kit is fixed: no loadout change, no drop, no pickup (the server's own give opens a grant scope)
+	bool AllowsLoadoutChange( const CBasePlayer *pl ) const override { return !IsVip( pl ); }
+	bool AllowsDrop( const CBasePlayer *pl ) const override { return !IsVip( pl ); }
+	bool AllowsWorldPickup( const CBasePlayer *pl ) const override { return !IsVip( pl ); }
+	// P15ba.3: the former VIP of the last round (a bot survivor) starts from nothing: the kit (shield, Deagle, one grenade each) is gone before the default loadout
+	bool StripsAtSpawn( const CBasePlayer *pl ) const override
+	{
+		const int i = pl ? const_cast<CBasePlayer *>( pl )->entindex() : 0;
+		return i > 0 && i == m_formerVip && i != m_vip;
+	}
 
 	// D7: the VIP wears the VIP model while he is on Special Force and the model is installed, else the Special Force model
 	const char *PlayerModelKey( CBasePlayer *pl ) const override
@@ -199,7 +211,7 @@ protected:
 #endif
 	}
 
-	// D9: the VIP and the former VIP take the plain respawn (the kit comes with task 3)
+	// D9: the VIP and the former VIP take the plain respawn (P15ba.3: the kit is given by tf_vip_server::EquipKit at the spawn)
 	bool KeepsCarried( CBasePlayer *p ) const override
 	{
 		const int i = p ? const_cast<CBasePlayer *>( p )->entindex() : 0;
@@ -340,6 +352,11 @@ void CVipMode::RunStage( const char *what )
 		const float d = ( vip && s ) ? dv.Length() : -1.0f;
 		Report( "spot", vip && s && sqrtf( dv.x * dv.x + dv.y * dv.y ) <= 1.0f && fabsf( dv.z ) <= 8.0f, "distance=%.2f origin=(%.1f %.1f %.1f) start=(%.1f %.1f %.1f)", d, vip ? vip->GetAbsOrigin().x : 0.0f, vip ? vip->GetAbsOrigin().y : 0.0f, vip ? vip->GetAbsOrigin().z : 0.0f,
 			s ? s->GetAbsOrigin().x : 0.0f, s ? s->GetAbsOrigin().y : 0.0f, s ? s->GetAbsOrigin().z : 0.0f );
+		return;
+	}
+	if( tf_vip_test::IsEquipStage( what ))	// P15ba.3: the equipment stages (kit, armour, drop, pickup, give, change, switch, throw, next)
+	{
+		tf_vip_test::RunEquipStage( what, vip, m_formerVip );
 		return;
 	}
 	if( m_phase != Phase::Live || !vip || !vip->IsAlive())

@@ -22,4 +22,14 @@ enum class GoneWhy : unsigned char { None = 0, Killed, Disconnected, TeamChange 
 // not on Special Force any more, or not alive -> Dead (`why` says which, in that order); else Alive. `why` is None unless the state is Dead.
 tf_round_rules::VipState StateOf( bool hasVip, bool escaped, bool connected, bool sameUser, bool onSpecialForce, bool alive, GoneWhy &why );
 const char *GoneWhyName( GoneWhy w );	// "", "killed", "disconnected", "team-change"
+
+// P15ba.3: the VIP's fixed kit and armour
+constexpr int kVipArmour = 200;
+constexpr int kNormalArmourCap = 100;	// == MAX_NORMAL_BATTERY (static_assert in the server)
+int ArmourCap( bool isVip );		// 200 for the VIP, 100 for everyone else
+struct KitItem { const char *classname; int grenadeCount; bool fullReserve; };	// grenadeCount 0 = not a grenade
+int KitCount( void );			// 5
+const KitItem &KitAt( int i );		// out of range: the first row
+constexpr const char *kKitInHand = "weapon_deagle";
+bool InKit( const char *classname );	// nullptr and "" are false
 }

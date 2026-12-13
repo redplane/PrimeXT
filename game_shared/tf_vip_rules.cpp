@@ -42,6 +42,47 @@ const char *GoneWhyName( GoneWhy w )
 	}
 }
 
+int ArmourCap( bool isVip )
+{
+	return isVip ? kVipArmour : kNormalArmourCap;
+}
+
+static const KitItem g_kit[] = {
+	{ "weapon_ballisticshield", 0, false },
+	{ "weapon_deagle", 0, true },
+	{ "weapon_knife", 0, false },
+	{ "weapon_m61", 1, false },
+	{ "weapon_flashbang", 1, false },
+};
+
+int KitCount( void )
+{
+	return (int)( sizeof( g_kit ) / sizeof( g_kit[0] ));
+}
+
+const KitItem &KitAt( int i )
+{
+	return ( i >= 0 && i < KitCount()) ? g_kit[i] : g_kit[0];
+}
+
+bool InKit( const char *classname )
+{
+	if( !classname || !classname[0] )
+		return false;
+	for( int i = 0; i < KitCount(); i++ )
+	{
+		const char *a = g_kit[i].classname, *b = classname;
+		while( *a && *a == *b )
+		{
+			a++;
+			b++;
+		}
+		if( !*a && !*b )
+			return true;
+	}
+	return false;
+}
+
 bool IsVipMapName( const char *map )
 {
 	if( !map || !map[0] )

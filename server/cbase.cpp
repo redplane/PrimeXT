@@ -1185,17 +1185,23 @@ int CBaseEntity :: TakeHealth( float flHealth, int bitsDamageType )
 	return 1;
 }
 
+// P15ba.3: the most armour this entity can hold (CBasePlayer: 200 for the VIP)
+int CBaseEntity :: ArmourCap( void ) const
+{
+	return MAX_NORMAL_BATTERY;
+}
+
 // give battery charge
 int CBaseEntity :: TakeArmor( float flArmor, int suit )
 {
 	if (!pev->takedamage)
 		return 0;
 
-	if ( pev->armorvalue >= MAX_NORMAL_BATTERY )
+	if ( pev->armorvalue >= ArmourCap() )
 		return 0;
 
 	pev->armorvalue += flArmor;
-	pev->armorvalue = Q_min(pev->armorvalue, MAX_NORMAL_BATTERY);
+	pev->armorvalue = Q_min(pev->armorvalue, (float)ArmourCap());
 
 	return 1;
 }

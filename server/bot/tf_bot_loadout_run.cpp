@@ -15,6 +15,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "player.h"
 #include "weapons.h"
 #include "gamerules.h"
+#include "tf_vip_server.h"
+#include "tf_mode.h"
 #include "weapons/tf_weapon_registry.h"
 #include "tf_loadout_server.h"
 #include "bot/tf_bot.h"
@@ -50,6 +52,11 @@ void CTfBot::GiveRolledPrimary( CBasePlayer *pl, const char *why )
 	const tf_weapon_registry::WeaponEntry *we = id >= 0 ? tf_weapon_registry::FindById( id ) : nullptr;
 	if( !we || !pl->IsAlive())
 		return;
+	if( g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->IsVip( pl ))	// P15ba.3 (D3): the VIP kit is fixed
+	{
+		ALERT( at_console, "TFBOT loadout slot=%d skipped why=vip\n", m_index );
+		return;
+	}
 	if( tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly )	// P15as.5: fy_ / aim_ maps give only the knife
 	{
 		ALERT( at_console, "TFBOT loadout slot=%d skipped why=melee-only-map\n", m_index );
@@ -94,6 +101,7 @@ void CTfBot::RefillReserve( bool enabled )
 	CBasePlayer *pl = Player();
 	if( !enabled || !pl || !pl->IsAlive())
 		return;
+	const bool vip = g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->IsVip( pl );
 	unsigned long long seen = 0;	// each ammo type once per call, the primary first (a shared type, 45acp: sized from the primary's magazine)
 	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
 		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
@@ -102,6 +110,8 @@ void CTfBot::RefillReserve( bool enabled )
 			if( ai < 0 || ai >= MAX_AMMO_SLOTS || ai >= 64 || it->TF_IsBomb() || ( seen & ( 1ULL << ai )))
 				continue;		// no ammo type (the C4 and other equipment), or the type was handled
 			seen |= 1ULL << ai;
+			if( vip )
+				m_reserveInit |= 1ULL << ai;	// P15ba.3: the VIP keeps the kit's full reserve (the spawn clamp to 1 or 2 magazines is for the rolled loadout); only an empty reserve is refilled
 			const int magazines = RANDOM_LONG( 1, 2 );
 			const int before = pl->m_rgAmmo[ai];
 			int after = before;

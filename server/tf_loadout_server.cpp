@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_loadout.h"
 #include "bot/tf_bot_manager.h"
+#include "tf_vip_server.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -186,7 +187,10 @@ int TouchMapEquip( CBasePlayer *pl )
 	return ItemCount( pl ) - before;
 }
 
-void TopUpAmmo( CBasePlayer *pl, const char *classname )
+}
+
+// the reserve of the weapon's ammo type up to its max carry (P15ba.3: public, the VIP kit uses it too)
+void TopUpReserve( CBasePlayer *pl, const char *classname )
 {
 	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( classname );
 	if( !e )
@@ -201,7 +205,6 @@ void TopUpAmmo( CBasePlayer *pl, const char *classname )
 	const int have = pl->AmmoInventory( idx );
 	if( have < ammo->maxCarry )
 		pl->GiveAmmo( ammo->maxCarry - have, (char *)ammo->name, ammo->maxCarry );
-}
 }
 
 tf_map_loadout::MapRule CurrentMapRule( void )
@@ -353,7 +356,7 @@ void Give( CBasePlayer *pl, const Loadout &l, const char *why )
 			ALERT( at_console, "TFLOADOUT give-failed player=%d weapon=%s why=%s\n", pl->entindex(), c->classname, why );
 			continue;
 		}
-		TopUpAmmo( pl, c->classname );
+		TopUpReserve( pl, c->classname );
 	}
 }
 
@@ -416,9 +419,17 @@ void Equip( CBasePlayer *pl, const char *why )
 
 void PlayerSpawn( CBasePlayer *pl, bool keepCarried )
 {
+	const bool vip = g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->IsVip( pl );	// P15ba.3: the VIP's kit is fixed, humans and bots alike
+	if( vip && IsBotPlayer( pl ))
+	{
+		tf_vip_server::EquipKit( pl, g_reason );
+		return;
+	}
 	if( IsBotPlayer( pl ))
 	{
 		// bots: today's spawn (game_player_equip, then the default loadout unless the bomb-defuse survivor keeps what he carries)
+		if( !keepCarried && g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->StripsAtSpawn( pl ))
+			Strip( pl, g_reason );	// P15ba.3: the former VIP bot loses the kit
 		TouchMapEquip( pl );
 		if( !keepCarried )
 			TF_GiveDefaultLoadout( pl );
@@ -436,7 +447,10 @@ void PlayerSpawn( CBasePlayer *pl, bool keepCarried )
 	// the client's value is already in the info buffer at the first spawn (ClientUserInfoChanged returns early before the entity exists)
 	char *info = g_engfuncs.pfnGetInfoKeyBuffer( pl->edict());
 	OnUserInfo( pl, info ? g_engfuncs.pfnInfoKeyValue( info, kUserInfoKey ) : "", "spawn" );
-	Equip( pl, g_reason );
+	if( vip )
+		tf_vip_server::EquipKit( pl, g_reason );	// his own profile is parsed (the log) but not given
+	else
+		Equip( pl, g_reason );
 }
 
 void OnRestore( CBasePlayer *pl )

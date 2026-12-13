@@ -46,6 +46,8 @@
 #include <algorithm>
 #include "weapons/tf_loadout.h"
 #include "tf_loadout_server.h"
+#include "tf_vip_server.h"
+#include "tf_vip_rules.h"
 #include "weapons/tf_back_weapon.h"
 #include "weapons/tf_weapon_pose.h"
 #include "weapons/tf_player_anim.h"
@@ -319,6 +321,12 @@ void CBasePlayer :: TraceAttack( entvars_t *pevAttacker, float flDamage, Vector 
 
 #define ARMOR_RATIO	 0.2	// Armor Takes 80% of the damage
 #define ARMOR_BONUS  0.5	// Each Point of Armor is work 1/x points of health
+
+// P15ba.3 (D4): the VIP holds up to 200 armour, everyone else 100
+int CBasePlayer :: ArmourCap( void ) const
+{
+	return tf_vip_rules::ArmourCap( g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->IsVip( this ));
+}
 
 int CBasePlayer :: TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, float flDamage, int bitsDamageType )
 {
@@ -5132,6 +5140,10 @@ void CBasePlayer::TF_DropKeyThink( void )
 //=========================================================
 bool CBasePlayer::TF_DropItem( CBasePlayerItem *pWeapon, bool withReserve )
 {
+	// P15ba.3 (D6): the VIP drops nothing (the G tap, the G hold, drop, dropreserve, the pickup swaps)
+	if ( tf_vip_server::RefusesDrop( this, STRING( pWeapon->pev->classname ) ) )
+		return false;
+
 	// the slot rule says whether this slot may be dropped by G; P15as: a weapon's own droppable property (a melee weapon) wins over it. The knife: nothing happens.
 	const int iId = pWeapon->iWeaponID();
 	const int iSlot = ( iId >= 0 && iId < MAX_WEAPONS ) ? CBaseWeaponContext::ItemInfoArray[ iId ].iSlot : -1;

@@ -26,6 +26,7 @@
 #include	"game.h"
 #include "user_messages.h"
 #include "tf_mode.h"
+#include "tf_vip_server.h"
 #include "weapons/tf_loadout.h"
 #include "weapons/tf_carry.h"
 #include "tf_locked_server.h"
@@ -92,6 +93,8 @@ edict_t *CGameRules :: GetPlayerSpawnSpot( CBasePlayer *pPlayer )
 //=========================================================
 BOOL CGameRules::CanHavePlayerItem( CBasePlayer *pPlayer, CBasePlayerItem *pWeapon )
 {
+	if ( tf_vip_server::RefusesPickup( pPlayer, STRING( pWeapon->pev->classname ) ) )
+		return FALSE;	// P15ba.3 (D5): the VIP picks nothing up (the kit is given inside a grant scope)
 	const BOOL bDefault = CanHavePlayerItemDefault( pPlayer, pWeapon );
 	return Mode()->CanHavePlayerItem( pPlayer, pWeapon, bDefault ? true : false ) ? TRUE : FALSE;	// P15b: P15d (only Rebels carry the C4)
 }
@@ -103,7 +106,7 @@ BOOL CGameRules::CanHavePlayerItemDefault( CBasePlayer *pPlayer, CBasePlayerItem
 		return FALSE;
 
 	// P15az.5 (D12): a bot never carries a shield (it is never given one and never picks one up)
-	if ( pPlayer->pev->flags & FL_FAKECLIENT )
+	if ( ( pPlayer->pev->flags & FL_FAKECLIENT ) && !tf_vip_server::GrantActive() )	// P15ba.3 (OQ-3.2): only the VIP kit (a grant scope) gives a bot the shield
 	{
 		const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( pWeapon->iWeaponID() );
 		if ( we && !tf_weapon_registry::BotMayCarry( we->weaponClass ))

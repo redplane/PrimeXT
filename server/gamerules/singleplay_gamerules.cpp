@@ -26,6 +26,7 @@
 #include	"items.h"
 #include "user_messages.h"
 #include "tf_mode.h"
+#include "tf_vip_server.h"
 #include "tf_locked_rules.h"
 
 extern DLL_GLOBAL CGameRules	*g_pGameRules;
@@ -207,7 +208,7 @@ int CHalfLifeRules :: WeaponShouldRespawn( CBasePlayerItem *pWeapon )
 //=========================================================
 BOOL CHalfLifeRules::CanHaveItem( CBasePlayer *pPlayer, CItem *pItem )
 {
-	return TRUE;
+	return tf_vip_server::RefusesPickup( pPlayer, STRING( pItem->pev->classname ) ) ? FALSE : TRUE;	// P15ba.3 (D5): the VIP takes no item
 }
 
 //=========================================================
