@@ -83,6 +83,45 @@ bool RefusesPickup( CBasePlayer *pl, const char *what )
 	return true;
 }
 
+bool Banned( CBasePlayer *pl, int weaponId )
+{
+	return pl && weaponId > 0 && g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->WeaponBanned( pl, weaponId );
+}
+
+bool RefusesBanned( CBasePlayer *pl, int weaponId, const char *classname )
+{
+	if( !Banned( pl, weaponId ))
+		return false;
+	static float s_next = 0.0f;
+	if( gpGlobals->time >= s_next || gpGlobals->time < s_next - 5.0f )
+	{
+		s_next = gpGlobals->time + 1.0f;
+		ALERT( at_console, "TFVIP ban refused player=%d weapon=%s via=pickup\n", pl->entindex(), classname ? classname : "" );
+	}
+	return true;
+}
+
+int ApplyBan( CBasePlayer *pl, tf_loadout_choice::Loadout &l )
+{
+	if( !pl || !g_pGameRules || !g_pGameRules->Mode() )
+		return 0;
+	// the mode decides per weapon (the VIP is exempt); a catalogue row maps to its registry id by class name
+	int cleared = 0;
+	for( int s = 0; s < tf_loadout_choice::kSlotCount; s++ )
+	{
+		const tf_loadout_choice::Choice *c = l.slot[s];
+		const tf_weapon_registry::WeaponEntry *we = c ? tf_weapon_registry::FindByClassname( c->classname ) : nullptr;
+		if( !we || !Banned( pl, we->weaponId ))
+			continue;
+		l.slot[s] = nullptr;
+		cleared++;
+		ALERT( at_console, "TFLOADOUT vip-ban player=%d slot=%s weapon=%s\n", pl->entindex(), tf_loadout_choice::SlotName( (tf_loadout_choice::Slot)s ), c->classname );
+		if( !( pl->pev->flags & FL_FAKECLIENT ))
+			ClientPrint( pl->pev, HUD_PRINTTALK, UTIL_VarArgs( "Not allowed on as_ maps: %s\n", c->displayName ));
+	}
+	return cleared;
+}
+
 bool RefusesDrop( CBasePlayer *pl, const char *what )
 {
 	if( !VipMode( pl ) || g_pGameRules->Mode()->AllowsDrop( pl ))

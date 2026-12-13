@@ -96,6 +96,8 @@ BOOL CGameRules::CanHavePlayerItem( CBasePlayer *pPlayer, CBasePlayerItem *pWeap
 	if ( tf_vip_server::RefusesPickup( pPlayer, STRING( pWeapon->pev->classname ) ) )
 		return FALSE;	// P15ba.3 (D5): the VIP picks nothing up (the kit is given inside a grant scope)
 	const BOOL bDefault = CanHavePlayerItemDefault( pPlayer, pWeapon );
+	if ( bDefault && tf_vip_server::RefusesBanned( pPlayer, pWeapon->iWeaponID(), STRING( pWeapon->pev->classname ) ) )
+		return FALSE;	// P15ba.4 (D5): shields, sniper rifles and explosive grenades are banned on a VIP round (everyone but the VIP)
 	return Mode()->CanHavePlayerItem( pPlayer, pWeapon, bDefault ? true : false ) ? TRUE : FALSE;	// P15b: P15d (only Rebels carry the C4)
 }
 

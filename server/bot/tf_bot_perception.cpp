@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "soundent.h"
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
+#include "tf_vip_server.h"
 #include "tf_radar.h"
 #include "tf_bomb_vis.h"
 #include "weapons/tf_weapon_registry.h"
@@ -103,6 +104,8 @@ int tf_bot_perception::FindWeaponsInReach( CBasePlayer *pl, int slot, const char
 				const tf_weapon_registry::WeaponEntry *bwe = tf_weapon_registry::FindById( bi->iWeaponID());
 				if( bwe && !tf_weapon_registry::BotMayCarry( bwe->weaponClass ))
 					continue;		// P15az.5 (D12): a bot never walks to a shield
+				if( tf_vip_server::Banned( pl, bi->iWeaponID()))
+					continue;		// P15ba.4: nor to a weapon the VIP round bans
 				CBasePlayerWeapon *gun = (CBasePlayerWeapon *)bi->GetWeaponPtr();
 				if( gun && gun->m_pWeaponContext && gun->iMaxClip() > 0 && tf_bot::MagazineLow( gun->m_pWeaponContext->m_iClip, gun->iMaxClip()))
 					continue;		// a dropped weapon with an empty or nearly empty magazine does not help
@@ -114,7 +117,7 @@ int tf_bot_perception::FindWeaponsInReach( CBasePlayer *pl, int slot, const char
 			CArmoury *a = (CArmoury *)it;
 			const char *c = a->HasItem() ? a->WeaponClassname() : nullptr;
 			const tf_weapon_registry::WeaponEntry *we = c ? tf_weapon_registry::FindByClassname( c ) : nullptr;
-			if( we && we->weaponClass != tf_weapon_registry::WeaponClass::Equipment && tf_weapon_registry::BotMayCarry( we->weaponClass ) && CBaseWeaponContext::ItemInfoArray[we->weaponId].iSlot == slot )
+			if( we && we->weaponClass != tf_weapon_registry::WeaponClass::Equipment && tf_weapon_registry::BotMayCarry( we->weaponClass ) && CBaseWeaponContext::ItemInfoArray[we->weaponId].iSlot == slot && !tf_vip_server::Banned( pl, we->weaponId ))
 				wc = c;
 		}
 		if( !wc || ( skipClass && !strcmp( wc, skipClass )))
@@ -398,14 +401,14 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 					if( box->m_rgpPlayerItems[s] )
 					{
 						const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( box->m_rgpPlayerItems[s]->iWeaponID());
-						if( we )
+						if( we && !tf_vip_server::Banned( pl, we->weaponId ))	// P15ba.4: a banned weapon is no pickup target
 							wclass = (int)we->weaponClass;
 					}
 			}
 			else if( !strncmp( cn, "weapon_", 7 ) && it->pev->owner == nullptr && !( it->pev->effects & EF_NODRAW ))
 			{
 				const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindByClassname( cn );
-				if( we )
+				if( we && !tf_vip_server::Banned( pl, we->weaponId ))
 					wclass = (int)we->weaponClass;
 			}
 			if( wclass < 0 || wclass > 5 )

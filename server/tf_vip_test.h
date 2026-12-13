@@ -17,4 +17,6 @@ void Register( void );	// tf_test_vip status|zone|start, tf_dev_vip_draw (test b
 bool IsEquipStage( const char *what );	// P15ba.3: kit, armour, drop, pickup, give, change, switch, throw, next (test build)
 bool RunEquipStage( const char *what, CBasePlayer *vip, int formerIdx );	// true = handled (prints the TFVIPTEST line)
 void ThinkEquip( void );
+bool IsBanStage( const char *what );	// P15ba.4: ban, banspawn, banpickup, banbot (test build; they work in every mode: the expectation is what the active mode bans)
+void RunBanStage( const char *what );
 }

@@ -21,6 +21,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_map_reset.h"
 #include "tf_round_rules.h"
 #include "tf_vip_rules.h"
+#include "tf_vip_ban.h"
+#include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_grenade.h"
 #include "tf_vip_zone.h"
 #include "tf_vip_server.h"
 #include "../tf_vip_test.h"
@@ -79,6 +82,17 @@ public:
 	bool AllowsLoadoutChange( const CBasePlayer *pl ) const override { return !IsVip( pl ); }
 	bool AllowsDrop( const CBasePlayer *pl ) const override { return !IsVip( pl ); }
 	bool AllowsWorldPickup( const CBasePlayer *pl ) const override { return !IsVip( pl ); }
+	// P15ba.4 (D3): everybody but the VIP may not carry a shield, a sniper rifle or an explosive grenade
+	bool WeaponBanned( const CBasePlayer *pl, int weaponId ) const override
+	{
+		if( IsVip( pl ))
+			return false;
+		const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( weaponId );
+		if( !we )
+			return false;
+		const tf_grenade::Def *gd = tf_grenade::DefFor( weaponId );
+		return tf_vip_rules::BannedWeapon( we->weaponClass, gd && gd->blastKind == tf_grenade::BlastKind::Frag );
+	}
 	// P15ba.3: the former VIP of the last round (a bot survivor) starts from nothing: the kit (shield, Deagle, one grenade each) is gone before the default loadout
 	bool StripsAtSpawn( const CBasePlayer *pl ) const override
 	{

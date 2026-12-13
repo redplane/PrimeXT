@@ -24,6 +24,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "YesNoMessageBox.h"
 #include "tf_create_server.h"
 #include "tf_create_server_menu.h"
+#include "tf_vip_rules.h"
+
+void UI_TFLoadout_Create( void );	// tf_loadout_menu.cpp (command menu_tfloadout_create)
 #include <algorithm>
 #include <deque>
 #include <string>
@@ -64,7 +67,7 @@ public:
 	bool SetMap( const char *name );
 	bool SetTarget( int t );
 	bool SetPlayers( int p );
-	void OpenLoadouts( void );
+	void OpenLoadouts( bool now = false );	// now: the screen opens at once (the test build's tf_dev_createserver loadouts); the button queues the command
 	void DevNoMaps( void );	// test build: the form as on an install without a map
 	std::string State( void );
 
@@ -323,10 +326,15 @@ void CTFCreateServerMenu::DevNoMaps( void )
 	OnModeOrMap();
 }
 
-void CTFCreateServerMenu::OpenLoadouts( void )
+void CTFCreateServerMenu::OpenLoadouts( bool now )
 {
-	Con_Printf( "TFCREATE loadouts\n" );
-	EngFuncs::ClientCmd( false, "menu_tfloadout\n" );
+	const char *ctx = tf_vip_rules::BanContextForCreate( CurrentMode() == cs::Mode::Default, CurrentMap());	// P15ba.4: banned weapons are marked for an as_ map
+	EngFuncs::CvarSetString( tf_vip_rules::kBanCvar, ctx );
+	Con_Printf( "TFCREATE loadouts ban=%s\n", ctx[0] ? ctx : "none" );
+	if( now )
+		UI_TFLoadout_Create();	// the test build's tf_dev_createserver loadouts: at once (a queued command would run after the rest of the script)
+	else
+		EngFuncs::ClientCmd( false, "menu_tfloadout_create\n" );
 }
 
 std::string CTFCreateServerMenu::State( void )
@@ -425,7 +433,7 @@ std::string tf_create_server_menu::Dev( const char *action, const char *value )
 	if( a == "map" ) return m->SetMap( v.c_str()) ? "ok" : "refused unknown-map";
 	if( a == "target" ) return m->SetTarget( atoi( v.c_str())) ? "ok" : "refused bad-target";
 	if( a == "players" ) return m->SetPlayers( atoi( v.c_str())) ? "ok" : "refused bad-players";
-	if( a == "loadouts" ) { m->OpenLoadouts(); return "ok"; }
+	if( a == "loadouts" ) { m->OpenLoadouts( true ); return "ok"; }
 	if( a == "opendrop" ) { if( v == "mode" ) m->mode.MenuOpen(); else m->map.MenuOpen(); return "ok"; }	// opendrop [mode]: open the Mode list (default: the Map list)
 	if( a == "nomap" ) { m->DevNoMaps(); return "ok"; }
 	if( a == "cancel" ) { m->Hide(); return "ok"; }

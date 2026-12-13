@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "parsemsg.h"
 #include "tf_loadout_client.h"
 #include "tf_loadout_profile.h"
+#include "tf_vip_rules.h"
 #include <string>
 #include <stdlib.h>
 #include <string.h>
@@ -98,6 +99,7 @@ void Apply_f( void )
 
 void TF_Loadout_VidInit( void )
 {
+	gEngfuncs.Cvar_Set( tf_vip_rules::kBanCvar, "" );	// P15ba.4: a new map: the server's TFMode message sets the context again
 	SetState( -1, 0, 0 );
 }
 
@@ -223,6 +225,7 @@ void TF_Loadout_Init( void )
 {
 	gEngfuncs.pfnRegisterVariable( tf_loadout_choice::kUserInfoKey, "", FCVAR_USERINFO );
 	gEngfuncs.pfnRegisterVariable( "tf_loadout_state", "-1 0 0 0", 0 );	// P15aq.3: not archived
+	gEngfuncs.pfnRegisterVariable( tf_vip_rules::kBanCvar, "", 0 );	// P15ba.4: the map context of the loadout screen (the menu sets and reads the same engine cvar), not archived
 	gEngfuncs.pfnHookUserMsg( "TFLoadout", TF_MsgLoadout );
 	gEngfuncs.pfnAddCommand( "tf_loadout_menu", Menu_f );
 	gEngfuncs.pfnAddCommand( "tf_loadout_status", Status_f );

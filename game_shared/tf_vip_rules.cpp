@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_vip_rules.h"
+#include <string.h>
 
 namespace tf_vip_rules
 {
@@ -100,6 +101,48 @@ const char *RoundEndText( tf_round_rules::Why w )
 bool ShowsVipMarker( int tfMode, int vipIndex, int playerIndex )
 {
 	return tfMode == 5 && vipIndex > 0 && vipIndex == playerIndex;	// 5 = tf_game_mode::Mode::VipAssassination
+}
+
+const char *const kBannedPrimaries[] = { "weapon_ballisticshield", "weapon_awp", "weapon_ar10", "weapon_dragunov", "weapon_scout" };
+const int kBannedPrimaryCount = (int)( sizeof( kBannedPrimaries ) / sizeof( kBannedPrimaries[0] ));
+
+bool BannedChoice( const tf_loadout_choice::Choice &c )
+{
+	if( c.slot == tf_loadout_choice::Slot::Explosive )
+		return true;
+	for( int i = 0; i < kBannedPrimaryCount; i++ )
+		if( c.classname && !strcmp( c.classname, kBannedPrimaries[i] ))
+			return true;
+	return false;
+}
+
+int ClearBanned( tf_loadout_choice::Loadout &l, bool active )
+{
+	if( !active )
+		return 0;
+	int mask = 0;
+	for( int s = 0; s < tf_loadout_choice::kSlotCount; s++ )
+		if( l.slot[s] && BannedChoice( *l.slot[s] ))
+		{
+			l.slot[s] = nullptr;
+			mask |= 1 << s;
+		}
+	return mask;
+}
+
+const char *BanContextForMode( int tfMode )
+{
+	return tfMode == 5 ? kBanVip : "";	// 5 = tf_game_mode::Mode::VipAssassination
+}
+
+const char *BanContextForCreate( bool defaultMode, const char *map )
+{
+	return defaultMode && IsVipMapName( map ) ? kBanVip : "";
+}
+
+bool BanContextIsVip( const char *context )
+{
+	return context && !strcmp( context, kBanVip );
 }
 
 bool IsVipMapName( const char *map )

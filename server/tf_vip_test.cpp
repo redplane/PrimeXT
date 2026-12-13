@@ -17,6 +17,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons.h"
 #include "gamerules/tf_vip_mode.h"
 #include "tf_vip_rules.h"
+#include "tf_vip_server.h"
+#include "weapons/tf_armoury.h"
 #include "tf_loadout_server.h"
 #include "tf_loadout_choice.h"
 #include "weapons/tf_weapon_registry.h"
@@ -56,6 +58,8 @@ static void Cmd_TestVip_f( void )
 		if( !tf_vip_mode::RunTestStage( what ))
 			ALERT( at_console, "TFVIPTEST %s status: ok mode=%s (no VIP round, no VIP)\n", gpGlobals->maxClients > 1 ? "multiplayer" : "single-player", mode );
 	}
+	else if( tf_vip_test::IsBanStage( what ))
+		tf_vip_test::RunBanStage( what );
 	else if( !tf_vip_mode::RunTestStage( what ))
 		ALERT( at_console, "TFVIPTEST %s %s: FAIL not a VIP round (mode=%s)\n", gpGlobals->maxClients > 1 ? "multiplayer" : "single-player", what, mode );
 }
@@ -253,6 +257,247 @@ void ThinkEquip( void )
 		ReportStage( "throw", still, "5 s with an M61 at his feet: the grenade slot stays empty" );
 		g_throw.idx = 0;
 	}
+}
+
+bool IsBanStage( const char *what )
+{
+	static const char *names[] = { "ban", "banspawn", "banpickup", "banbot", "banboxes" };
+	for( const char *n : names )
+		if( !strcmp( what, n ))
+			return true;
+	return false;
+}
+
+// P15ba.4: the expectation of every ban stage is what the active mode bans for this player (nothing in single-player and in a mode that is not a VIP round)
+void RunBanStage( const char *what )
+{
+	CBasePlayer *pl = PlayerAtIndex( CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 0 );
+	if( !strcmp( what, "banbot" ))
+	{
+		int bots = 0, bad = 0;
+		char list[200] = "";
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *b = PlayerAtIndex( i );
+			if( !b || !( b->pev->flags & FL_FAKECLIENT ) || !b->IsAlive() || g_pGameRules->Mode()->IsVip( b ))
+				continue;
+			bots++;
+			for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+				for( CBasePlayerItem *it = b->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+					if( tf_vip_server::Banned( b, it->iWeaponID()))
+					{
+						bad++;
+						strncat( list, UTIL_VarArgs( " %d:%s", i, STRING( it->pev->classname )), sizeof( list ) - strlen( list ) - 1 );
+					}
+		}
+		ReportStage( what, bad == 0, "%d living non-VIP bots, %d carry a banned weapon%s", bots, bad, list );
+		return;
+	}
+	if( !strcmp( what, "banboxes" ))
+	{
+		// every weapon box lying in the world (the real drop paths: a death drop, a G drop) is touched by this player: the verdict is per weapon in the box
+		int boxes = 0, banned = 0, bannedTaken = 0, allowedLeft = 0;
+		char taken[200] = "", left[200] = "";
+		CBaseEntity *e = nullptr;
+		while( pl && pl->IsAlive() && ( e = UTIL_FindEntityByClassname( e, "weaponbox" )) != nullptr )
+		{
+			CWeaponBox *box = (CWeaponBox *)e;
+			CBasePlayerItem *items[8];
+			int n = 0;
+			for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+				for( CBasePlayerItem *it = box->m_rgpPlayerItems[t]; it && n < 8; it = it->m_pNext )
+					items[n++] = it;
+			if( n == 0 || ( box->pev->flags & FL_KILLME ))
+				continue;
+			boxes++;
+			const char *names[8];
+			bool ban[8];
+			bool had[8];
+			for( int i = 0; i < n; i++ )
+			{
+				names[i] = STRING( items[i]->pev->classname );
+				ban[i] = tf_vip_server::Banned( pl, items[i]->iWeaponID());
+				had[i] = pl->HasNamedPlayerItem( names[i] ) ? true : false;
+				banned += ban[i] ? 1 : 0;
+			}
+			if( CMD_ARGC() > 3 && !strcmp( CMD_ARGV( 3 ), "free" ))	// banboxes <client#> free: the toucher's HUD slots of the box's weapons are emptied first (the slot rule would refuse them)
+				for( int i = 0; i < n; i++ )
+				{
+					const int wid = items[i]->iWeaponID();
+					if( wid <= 0 || wid >= MAX_WEAPONS )
+						continue;
+					const int slot = CBaseWeaponContext::ItemInfoArray[wid].iSlot;
+					for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+					{
+						CBasePlayerItem *nx = nullptr;
+						for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = nx )
+						{
+							nx = it->m_pNext;
+							if( it->TF_IsBomb() || it->iWeaponID() <= 0 || it->iWeaponID() >= MAX_WEAPONS || CBaseWeaponContext::ItemInfoArray[it->iWeaponID()].iSlot != slot )
+								continue;
+							if( pl->m_pActiveItem == it )
+								g_pGameRules->GetNextBestWeapon( pl, it );
+							pl->RemovePlayerItem( it );
+							it->Kill();
+						}
+					}
+				}
+			for( int i = 0; i < n; i++ )
+				had[i] = pl->HasNamedPlayerItem( names[i] ) ? true : false;
+			box->SetAbsOrigin( pl->GetAbsOrigin());
+			box->SetAbsVelocity( g_vecZero );
+			box->m_flDropperNoTakeUntil = 0.0f;
+			box->pev->flags |= FL_ONGROUND;
+			DispatchTouch( box->edict(), pl->edict());
+			for( int i = 0; i < n; i++ )
+			{
+				const bool now = pl->HasNamedPlayerItem( names[i] ) ? true : false;
+				if( now && !had[i] )
+				{
+					strncat( taken, UTIL_VarArgs( " %s", names[i] ), sizeof( taken ) - strlen( taken ) - 1 );
+					bannedTaken += ban[i] ? 1 : 0;
+				}
+				else if( !now )
+					strncat( left, UTIL_VarArgs( " %s", names[i] ), sizeof( left ) - strlen( left ) - 1 );
+			}
+		}
+		ReportStage( what, boxes > 0 && bannedTaken == 0, "player=%d boxes=%d banned-in-boxes=%d banned-taken=%d taken=[%s ] left=[%s ]", pl ? pl->entindex() : 0, boxes, banned, bannedTaken, taken, left );
+		(void)allowedLeft;
+		return;
+	}
+	const char *cn = CMD_ARGC() > 3 ? CMD_ARGV( 3 ) : "weapon_awp";
+	if( !pl || !pl->IsAlive())
+	{
+		ReportStage( what, false, "needs a living client number (tf_test_vip %s <client#> ...)", what );
+		return;
+	}
+	const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindByClassname( cn );
+	const bool banned = we && tf_vip_server::Banned( pl, we->weaponId );
+	if( !strcmp( what, "ban" ))
+	{
+		ReportStage( what, we != nullptr, "player=%d weapon=%s banned=%d mode=%s vip=%d", pl->entindex(), cn, banned ? 1 : 0, tf_game_mode::Name( g_pGameRules->Mode()->Kind()), g_pGameRules->Mode()->IsVip( pl ) ? 1 : 0 );
+		return;
+	}
+	if( !strcmp( what, "banspawn" ))
+	{
+		// the loadout of the design: AWP, Glock, knife, M61, flashbang; the equip gives everything the mode does not ban, the first allowed slot in hand
+		const char *wire = "1,awp,glock17,knife,m61,flashbang";
+		tf_loadout_server::OnUserInfo( pl, wire, "test" );
+		tf_loadout_server::Equip( pl, "test" );
+		const char *want[] = { "weapon_awp", "weapon_glock17", "weapon_knife", "weapon_m61", "weapon_flashbang" };
+		bool ok = true;
+		char held[160] = "", wrong[160] = "";
+		for( const char *w : want )
+		{
+			const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( w );
+			const bool has = pl->HasNamedPlayerItem( w ) ? true : false;
+			const bool expect = e && !tf_vip_server::Banned( pl, e->weaponId );
+			if( has )
+				strncat( held, UTIL_VarArgs( "%s%s", held[0] ? "," : "", w ), sizeof( held ) - strlen( held ) - 1 );
+			if( has != expect )
+			{
+				ok = false;
+				strncat( wrong, UTIL_VarArgs( " %s", w ), sizeof( wrong ) - strlen( wrong ) - 1 );
+			}
+		}
+		const char *inHand = pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none";
+		ReportStage( what, ok, "holds=%s active=%s wrong=%s", held, inHand, wrong[0] ? wrong : "none" );
+		return;
+	}
+	// banpickup <client#> <classname> [weapon|box|armoury]: the item lies at his feet (a touch); the verdict is "taken" == "not banned"
+	const char *kind = CMD_ARGC() > 4 ? CMD_ARGV( 4 ) : "weapon";
+	if( !we )
+	{
+		ReportStage( what, false, "unknown weapon %s", cn );
+		return;
+	}
+	const bool had = pl->HasNamedPlayerItem( cn ) ? true : false;
+	// the target's HUD slot is freed first (another weapon in it would refuse the pickup for the slot rule, not for the ban)
+	int freed = 0;
+	if( !had && we->weaponId > 0 && we->weaponId < MAX_WEAPONS )
+	{
+		const int slot = CBaseWeaponContext::ItemInfoArray[we->weaponId].iSlot;
+		for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		{
+			CBasePlayerItem *next = nullptr;
+			for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = next )
+			{
+				next = it->m_pNext;
+				if( it->TF_IsBomb() || it->iWeaponID() <= 0 || it->iWeaponID() >= MAX_WEAPONS || CBaseWeaponContext::ItemInfoArray[it->iWeaponID()].iSlot != slot )
+					continue;
+				if( pl->m_pActiveItem == it )
+					g_pGameRules->GetNextBestWeapon( pl, it );
+				pl->RemovePlayerItem( it );
+				it->Kill();
+				freed++;
+			}
+		}
+	}
+	bool taken = false;
+	if( !strcmp( kind, "armoury" ))
+	{
+		int item = -1;
+		for( int i = 0; i < tf_armoury::Count() && item < 0; i++ )
+			if( tf_armoury::At( i ).classname && !strcmp( tf_armoury::At( i ).classname, cn ))
+				item = tf_armoury::At( i ).item;
+		if( item < 0 )
+		{
+			ReportStage( what, false, "no armoury item for %s", cn );
+			return;
+		}
+		CBaseEntity *ar = CreateEntityByName( "armoury_entity" );
+		edict_t *ed = ar ? ar->edict() : nullptr;
+		if( !FNullEnt( ed ))
+		{
+			char kn[] = "armoury_entity", k[] = "item";
+			char v[16];
+			snprintf( v, sizeof( v ), "%d", item );
+			KeyValueData kv = { kn, k, v, 0 };
+			DispatchKeyValue( ed, &kv );
+			ar->SetAbsOrigin( pl->GetAbsOrigin());
+			DispatchSpawn( ed );
+			CBaseEntity::Instance( ed )->Touch( pl );
+			taken = pl->HasNamedPlayerItem( cn ) ? true : false;
+			UTIL_Remove( CBaseEntity::Instance( ed ));
+		}
+	}
+	else if( !strcmp( kind, "box" ))
+	{
+		CBaseEntity *w = CreateEntityByName( cn );
+		if( w )
+		{
+			w->SetAbsOrigin( pl->GetAbsOrigin());
+			w->pev->spawnflags |= SF_NORESPAWN;
+			DispatchSpawn( w->edict());
+		}
+		CWeaponBox *box = w ? TF_PackWeaponInBox( (CBasePlayerItem *)w, pl->GetAbsOrigin(), g_vecZero, g_vecZero, nullptr ) : nullptr;
+		if( box )
+		{
+			box->SetAbsVelocity( g_vecZero );
+			box->m_flDropperNoTakeUntil = 0.0f;
+			box->pev->flags |= FL_ONGROUND;
+			DispatchTouch( box->edict(), pl->edict());
+			taken = pl->HasNamedPlayerItem( cn ) ? true : false;
+			UTIL_Remove( box );
+		}
+	}
+	else
+	{
+		CBaseEntity *e = CreateEntityByName( cn );
+		if( e )
+		{
+			e->SetAbsOrigin( pl->GetAbsOrigin());
+			e->pev->spawnflags |= SF_NORESPAWN;
+			DispatchSpawn( e->edict());
+			DispatchTouch( e->edict(), pl->edict());
+			taken = pl->HasNamedPlayerItem( cn ) ? true : false;
+			if( !( e->pev->flags & FL_KILLME ))
+				UTIL_Remove( e );
+		}
+	}
+	// the expectation: a banned weapon is never taken; an allowed one is taken unless the slot rules refuse it (the evidence picks a free slot)
+	const bool ok = had || ( banned ? !taken : taken );
+	ReportStage( what, ok, "player=%d weapon=%s kind=%s banned=%d taken=%d slot-freed=%d", pl->entindex(), cn, kind, banned ? 1 : 0, taken ? 1 : 0, freed );
 }
 
 bool RunEquipStage( const char *what, CBasePlayer *vip, int formerIdx )
