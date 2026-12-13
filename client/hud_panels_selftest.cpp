@@ -509,6 +509,23 @@ static void TestSweep( void )
 }
 
 
+// ---- P15ba.7: the AC row shows the received armour (replaces the P12f "AC always 0" placeholder) ----
+static void TestArmourReadout( void )
+{
+	Check( DisplayValue( 0 ) == 0 && DisplayValue( 100 ) == 100 && DisplayValue( 200 ) == 200, "AC: the received armour 0 / 100 / 200 is the shown value (a VIP's 200 fits)" );
+	Check( DisplayValue( -5 ) == 0 && DisplayValue( 1000 ) == 1000 && DisplayValue( 1001 ) == 1000 && DisplayValue( 32767 ) == 1000, "AC: clamp at 0 and 1000" );
+	Check( Digits( 200 ) == 3, "AC: 200 is drawn with 3 digits in the 4-cell field" );
+	CHudHealth &hh = gHUD.m_Health;
+	const int saved = hh.m_iArmor;
+	hh.m_iArmor = 200;
+	hh.Reset();
+	Check( hh.m_iArmor == 0, "AC: ResetHUD (respawn, map change) clears the armour to 0" );
+	hh.m_iArmor = 150;
+	hh.VidInit();
+	Check( hh.m_iArmor == 0, "AC: VidInit clears the armour to 0" );
+	hh.m_iArmor = saved;
+}
+
 // ---- human requirement (P12k): HP, AC and reserve ammo show 0..1000, the clip 0..999, in fixed fields ----
 static void TestValueRanges( void )
 {
@@ -1059,6 +1076,7 @@ void TF_HudPanelsSelfTest( int &passed, int &failed )
 	TestBakeDigits();
 	TestBakeIcons();
 	TestValueRanges();
+	TestArmourReadout();	// P15ba.7
 	TestSweep();
 	TestNeighbours();
 	TestFireModeLayout();	// P12o
