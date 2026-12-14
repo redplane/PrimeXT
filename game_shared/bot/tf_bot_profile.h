@@ -12,7 +12,8 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_bot
 {
 // design 6.6. reaction in seconds, turnRate in degrees per second, aim errors and tapAccuracy in percent, aimIn in seconds, hearing a scale
-struct DifficultyRow { float reaction, turnRate, aimMin, aimMax, aimIn, headshot, tapAccuracy, hearing; };
+// P15bb.3a: burstRounds = rounds a full-auto gun fires before the bot releases the trigger, burstResume = the weapon's own sustained accuracy (percent) it waits for before the next burst
+struct DifficultyRow { float reaction, turnRate, aimMin, aimMax, aimIn, headshot, tapAccuracy, hearing, burstRounds, burstResume; };
 // SyPB m_agressionLevel / m_fearLevel, 0..100
 struct PersonalityRow { float aggression, fear; };
 

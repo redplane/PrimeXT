@@ -298,6 +298,9 @@ private:
 	int m_sightLogged = -1;
 	bool m_blindFire = false;
 	int m_burstRounds = 0, m_burstSize = 0, m_bursts = 0, m_burstClipPrev = -1;
+	int m_fbRounds = 0, m_fbClip = -1, m_fbBursts = 0;		// P15bb.3a: rounds of the current full-auto run, the clip last seen, bursts ended
+	bool m_fbWait = false;
+	float m_fbWaitAt = 0.0f, m_fbShotAt = -100.0f;
 	float m_burstPhaseAt = 0.0f, m_burstPause = 0.0f;
 	unsigned short m_extraButtons = 0;
 	char m_retreatEnd[8] = "";

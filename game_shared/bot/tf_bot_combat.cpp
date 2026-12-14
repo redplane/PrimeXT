@@ -60,6 +60,25 @@ FireOutput DecideFire( const FireInput &in )
 		return o;
 	if( in.scoped && wantZoom && !in.zoomed )
 		return o;		// zoom first, stand still, then shoot
+	if( !in.semi && !in.burst && !in.scoped && in.burstLimit > 0 )
+	{
+		// P15bb.3a: a full-auto gun fires burstLimit rounds, then the trigger stays released until the weapon's own sustained accuracy is back at resumeAccuracy
+		// (never longer than kBurstMaxPause). The weapon's accuracy loss and recovery are not touched: the bot only waits for them.
+		if( in.waiting )
+		{
+			if( in.weaponAccuracy < in.resumeAccuracy && in.waited < kBurstMaxPause )
+			{
+				o.wait = true;
+				return o;
+			}
+		}
+		else if( in.roundsInBurst >= in.burstLimit )
+		{
+			o.startWait = true;
+			o.wait = true;
+			return o;
+		}
+	}
 	if( !in.scoped && in.dist > kTapDist && in.weaponAccuracy < in.tapAccuracy )
 		return o;		// a tap: wait until the weapon's accuracy is back (the sustained-fire loss is respected)
 	if(( in.semi || in.burst ) && in.triggerWasDown )
