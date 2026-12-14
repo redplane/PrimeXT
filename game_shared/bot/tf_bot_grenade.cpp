@@ -33,6 +33,13 @@ float SpeedAt( const tf_grenade::Def &d, float releaseHeight )
 }
 }
 
+bool GrenadeOverGun( const GunVsGrenadeIn &in )
+{
+	if( in.opp == Opportunity::None )
+		return false;
+	return in.opp == Opportunity::Group || !in.gunTargetInView;
+}
+
 float ThrowWill( Difficulty d )
 {
 	switch( d )

@@ -45,6 +45,7 @@ struct ShieldFightIn
 	bool grenadeTooFar;		// a carried grenade fails only on reach
 	bool flankWindow;		// our flash blinded him and the window runs
 	int ticksNothing;		// consecutive earlier ticks with nothing better (kept by the caller)
+	bool gunTargetElsewhere = false;	// P15bb.1 D3: another Seen enemy is a gun target: no throw and no flank window (rules 3 and 4), and CloseIn never (grenadeTooFar counts as false)
 };
 struct ShieldFightOut { ShieldTactic tactic; int part; int switchToWeaponId; bool flank; bool nothing; };	// nothing: no rule 1 to 5 and no Press: the caller counts it
 // D5 / D11, first match wins: 1 AimExposed, 2 ShootThrough, 3 ThrowFrag, 4 ThrowFlash (a running flank window first), 5 CloseIn, then Press (the VIP) or FallBack (after kFallBackStartTicks ticks of nothing)

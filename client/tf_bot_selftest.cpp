@@ -1937,6 +1937,116 @@ PostureIn PostIn( TaskId task, bool active )
 	return in;
 }
 
+// P15bb.1: the shield preference in the target choice (D1, D2, D3, AC1, AC3 at the pure level)
+void TestBotTargetShieldPreference( void )
+{
+	auto T = []( int ent, float dist, bool facing, bool shooting ) { TargetInfo t = { ent, dist, facing, shooting, false, false }; return t; };
+	TargetInfo holder = T( 1, 300.0f, true, true ), plain = T( 2, 900.0f, false, false );
+	holder.shieldBlocked = true;
+	TargetInfo l[2] = { holder, plain };
+	Check( PickTarget( l, 2 ) == 2, "shield pref: a blocked holder at 300 u facing and shooting loses to a plain enemy at 900 u" );
+	l[0].shieldException = true;
+	Check( PickTarget( l, 2 ) == 1, "shield pref: the exception (very close / the only shooter) keeps the holder in the choice" );
+	l[0].dist = 200.0f;
+	l[0].shieldException = false;
+	holder = l[0];
+	holder.shieldException = holder.dist <= kShieldPreferCloseDist;
+	l[0] = holder;
+	Check( holder.shieldException && PickTarget( l, 2 ) == 1, "shield pref: a holder at 200 u (within 250) is picked" );
+	l[0].shieldException = true;
+	l[0].demoted = true;
+	Check( PickTarget( l, 2 ) == 2, "shield pref: demoted beats the exception: the plain enemy" );
+	l[0].isVip = true;
+	Check( PickTarget( l, 2 ) == 1 && !TargetDemoted( l[0] ), "shield pref: the VIP is never demoted (Q16): the VIP at x2 wins" );
+	l[0].isVip = false;
+	l[0].carriesC4 = true;
+	Check( !TargetDemoted( l[0] ) && PickTarget( l, 2 ) == 1, "shield pref: a blocked C4 carrier is never skipped" );
+	l[0].carriesC4 = false;
+	l[0].defusing = true;
+	Check( !TargetDemoted( l[0] ), "shield pref: a blocked defuser is never skipped" );
+	// both blocked: the P15o score decides (the nearer)
+	TargetInfo b1 = T( 5, 300.0f, false, false ), b2 = T( 6, 800.0f, false, false );
+	b1.shieldBlocked = b2.shieldBlocked = true;
+	TargetInfo bb[2] = { b2, b1 };
+	Check( PickTarget( bb, 2 ) == 5, "shield pref: only blocked holders in view: nobody is skipped, the nearer wins" );
+	b1.demoted = b2.demoted = true;
+	TargetInfo dd[2] = { b2, b1 };
+	Check( PickTarget( dd, 2 ) == 5, "shield pref: every candidate demoted: all stay candidates (P15ba.8 as today)" );
+	// the VIP behind a shield vs an escort without one at the same distance
+	TargetInfo vip = T( 7, 500.0f, false, false ), esc = T( 8, 500.0f, false, false );
+	vip.isVip = true;
+	vip.shieldBlocked = true;
+	TargetInfo ve[2] = { esc, vip };
+	Check( PickTarget( ve, 2 ) == 7, "shield pref: the VIP with a shield beats an escort at the same distance (x2, Q16)" );
+	TargetInfo farVip = T( 9, 1900.0f, false, false ), shooter = T( 10, 100.0f, true, true );
+	farVip.isVip = true;
+	farVip.shieldBlocked = true;
+	TargetInfo vs[2] = { farVip, shooter };
+	Check( PickTarget( vs, 2 ) == 10, "shield pref: the bounded double is kept: a shielded VIP at 1900 u loses to a shooter at 100 u" );
+	// a plain enemy and a holder whose shield is down (not blocked): the P15o score
+	TargetInfo open = T( 11, 300.0f, false, false ), far1 = T( 12, 900.0f, false, false );
+	TargetInfo oo[2] = { far1, open };
+	Check( PickTarget( oo, 2 ) == 11 && !TargetDemoted( open ), "shield pref: a holder with an exposed part (not blocked) is an ordinary gun target" );
+	// AC3 at the pure level: the candidates are the hostile ones only; a teammate's shield never enters the list, so the list of one plain enemy gives him
+	TargetInfo only = T( 13, 700.0f, false, false );
+	Check( PickTarget( &only, 1 ) == 13 && PickTarget( nullptr, 0 ) == -1 && PickTarget( &only, 0 ) == -1, "shield pref: one hostile candidate is the target; an empty list gives -1" );
+	// all flags false: the four TestBotVipTarget results through the new path
+	TargetInfo p0 = T( 1, 500.0f, false, false ), p1 = T( 2, 300.0f, false, false );
+	TargetInfo pl[2] = { p0, p1 };
+	Check( PickTarget( pl, 2 ) == 2 && !TargetDemoted( p0 ) && !TargetDemoted( p1 ), "shield pref: no flags: the nearer wins as before" );
+	pl[0].isVip = true;
+	Check( PickTarget( pl, 2 ) == 1, "shield pref: no flags: the VIP double as before" );
+}
+
+// P15bb.1 D4: a gun target in plain view is shot, not grenaded
+void TestBotGrenadeOverGun( void )
+{
+	const Opportunity all[] = { Opportunity::Hunt, Opportunity::Route, Opportunity::Duel, Opportunity::Shield, Opportunity::Entry };
+	bool ok = true;
+	for( Opportunity o : all )
+		ok = ok && GrenadeOverGun( GunVsGrenadeIn{ o, false } ) && !GrenadeOverGun( GunVsGrenadeIn{ o, true } );
+	Check( ok, "grenade over gun: hunt / route / duel / shield / entry only when no gun target is in view" );
+	Check( GrenadeOverGun( GunVsGrenadeIn{ Opportunity::Group, true } ) && GrenadeOverGun( GunVsGrenadeIn{ Opportunity::Group, false } ), "grenade over gun: a group (2+ bunched) is allowed with or without a gun target" );
+	Check( !GrenadeOverGun( GunVsGrenadeIn{ Opportunity::None, false } ) && !GrenadeOverGun( GunVsGrenadeIn{ Opportunity::None, true } ), "grenade over gun: no opportunity -> false" );
+	Check( kGrenadeLostGrace > 0.1f && kGrenadeLostGrace < kDuelMinTime, "grenade over gun: the lost-sight grace is longer than one brain tick" );
+}
+
+// P15bb.1 D3: with a gun target elsewhere no throw, no flank window, no close-in
+void TestBotShieldTacticGunElsewhere( void )
+{
+	ShieldFightIn in = FightIn();
+	in.fragReady = in.flashReady = true;
+	Check( DecideVsShield( in ).tactic == ShieldTactic::ThrowFrag, "gun elsewhere: (control) a frag ready without a gun target -> throw-frag" );
+	in.gunTargetElsewhere = true;
+	ShieldFightOut o = DecideVsShield( in );
+	Check( o.tactic != ShieldTactic::ThrowFrag && o.tactic != ShieldTactic::ThrowFlash && o.nothing, "gun elsewhere: no throw while another enemy can be shot" );
+	in = FightIn();
+	in.flashReady = true;
+	in.flankWindow = true;
+	in.gunTargetElsewhere = true;
+	o = DecideVsShield( in );
+	Check( o.tactic != ShieldTactic::ThrowFlash && !o.flank, "gun elsewhere: no flank window" );
+	in = FightIn();
+	in.grenadeTooFar = true;
+	Check( DecideVsShield( in ).tactic == ShieldTactic::CloseIn, "gun elsewhere: (control) too far to throw, shield in hand -> close-in" );
+	in.gunTargetElsewhere = true;
+	o = DecideVsShield( in );
+	Check( o.tactic != ShieldTactic::CloseIn && o.nothing, "gun elsewhere: no close-in" );
+	in.ticksNothing = kFallBackStartTicks - 1;
+	Check( DecideVsShield( in ).tactic == ShieldTactic::FallBack, "gun elsewhere: nothing for 2 ticks -> fall back (non-VIP)" );
+	in.holderIsVip = true;
+	Check( DecideVsShield( in ).tactic == ShieldTactic::Press, "gun elsewhere: the VIP is pressed, never fallen back from" );
+	in = FightIn();
+	in.exposedMask = 1u << 1;
+	in.fragReady = true;
+	in.gunTargetElsewhere = true;
+	Check( DecideVsShield( in ).tactic == ShieldTactic::AimExposed, "gun elsewhere: an open part is still aimed at" );
+	in = FightIn();
+	in.throughWeaponId = 18;
+	in.gunTargetElsewhere = true;
+	Check( DecideVsShield( in ).tactic == ShieldTactic::ShootThrough, "gun elsewhere: a gun through the shield still shoots through" );
+}
+
 void TestBotShieldPosture( void )
 {
 	PostureIn in = PostIn( TaskId::MoveToPosition, false );
@@ -2055,6 +2165,9 @@ void BotSelfTest_f( void )
 	TestBotShieldThroughWeapons();
 	TestBulletForWeaponCoversGuns();
 	TestBotShieldTactic();
+	TestBotTargetShieldPreference();
+	TestBotGrenadeOverGun();
+	TestBotShieldTacticGunElsewhere();
 	TestBotShieldPosture();
 	TestBotShieldFlank();
 	TestBotShieldLanding();

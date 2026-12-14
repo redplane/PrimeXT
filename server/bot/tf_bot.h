@@ -42,7 +42,7 @@ public:
 
 	void Frame( void );					// once per server frame: decide and run the user command
 	// what perception hands the brain (never an entity pointer): fresh sightings with the facts the target scoring needs, and one weapon lying in view
-	struct SeenInfo { int ent; float dist; bool facingMe, shooting, carriesC4; };
+	struct SeenInfo { int ent; float dist; bool facingMe, shooting, carriesC4; int shieldCarry = 0; bool frontal = false; };	// P15bb.1: shieldCarry 0 none, 1 in hand, 2 on back; frontal: his yaw within kShieldFrontalDeg of the line to the bot
 	struct ItemInfo { bool valid; int ent; Vector pos; int weaponClass; };
 	// P15ba.8 (D3): a Seen enemy that carries a shield: the box, and which body parts are damageable and visible past it (bit per tf_bot::BodyPart) with the point to aim at
 	struct ShieldView
@@ -297,6 +297,11 @@ public:
 #ifdef TF_DEV_TESTS
 	struct AdvanceWatch { int threat = 0; int samples = 0, up = 0, faced = 0, afterFirst = 0; float startAt = 0.0f; };
 	AdvanceWatch &Advance( void ) { return m_adv; }
+	int TestTargetEnt( void ) const { return m_targetEnt; }		// P15bb.1 test stages
+	int TestDemotes( void ) const { return m_demoteCount; }
+	int TestSidesteps( void ) const { return m_sidestepCount; }
+	void TestSetTarget( int ent, float since ) { m_targetEnt = ent; m_targetSince = since; }
+	void TestForceDuel( int ent, float lostAgo, float duelTime );	// P15bb.1 grace stage: a duel of duelTime s on the last target that ended lostAgo s ago (the Duel opportunity of GrenadeStep)
 #endif
 private:
 	KnownEnemy m_known[8];
@@ -346,6 +351,17 @@ private:
 	void ShieldGrenadeCheck( CBasePlayer *pl, float now, const ShieldView &sv, const Vector &holderPos, const Vector &holderFeet );	// the 2 Hz grenade facts of DecideVsShield
 	bool FlankStep( CBasePlayer *pl, float dt, const ShieldView *sv, const Vector &holderPos, bool press );	// D5 rule 4 / 5, D11: walk round to his side (or straight at him), the view on him
 	const ShieldView *ShieldViewOf( int ent ) const;
+public:
+	// P15bb.1 D1: a Seen enemy that carries a shield and that nothing the bot holds hurts now (no exposed part, no gun through the shield, no knife reach); no view: the shield in hand faces the bot
+	bool ShieldBlocked( CBasePlayer *pl, const SeenInfo &s ) const;
+	// P15bb.1 D3 / D4: a Seen enemy (not exceptEnt) the bot can shoot now: not shield-blocked, aimable after its reaction, within kGunTargetRange
+	bool GunTargetInView( CBasePlayer *pl, float now, int exceptEnt ) const;
+private:
+	int m_demoteEnt = 0;			// P15bb.1 D3: the holder forced out of the target choice until m_demoteUntil
+	float m_demoteUntil = 0.0f, m_targetLogAt = 0.0f, m_gunSkipLogAt = 0.0f;
+	float m_lineHeldSince = -1.0f, m_sidestepUntil = 0.0f, m_sidestepYaw = 0.0f, m_sidestepLogAt = 0.0f, m_sidestepAt = -100.0f;	// P15bb.1 D5
+	int m_lineHeldEnt = 0;
+	int m_demoteCount = 0, m_sidestepCount = 0;
 	ShieldNow m_vs;
 	bool m_shieldUp = false, m_shieldFaceOn = false, m_vsFaceOn = false;
 	float m_postureAt = -100.0f, m_shieldFaceLogAt = 0.0f, m_vsLogAt = 0.0f, m_flankUntil = 0.0f, m_flankPickAt = 0.0f, m_lastHolderAt = -100.0f, m_shGrenAt = 0.0f, m_shGrenFailUntil = 0.0f, m_shSwitchAt = -100.0f;

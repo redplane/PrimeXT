@@ -83,12 +83,27 @@ CBasePlayer *Resolve( CBasePlayer *bot, const char *spec )
 		return (CBasePlayer *)UTIL_PlayerByIndex( 1 );
 	if( !strcmp( spec, "vip" ))
 		return ( g_pGameRules && g_pGameRules->Mode()) ? (CBasePlayer *)UTIL_PlayerByIndex( g_pGameRules->Mode()->VipIndex()) : nullptr;
-	if( !strcmp( spec, "foe" ))
+	if( !strcmp( spec, "foe" ) || !strcmp( spec, "foe2" ))
 	{
+		int skip = !strcmp( spec, "foe2" ) ? 1 : 0;		// P15bb.1: foe2 = the second living hostile bot
 		for( int i = 1; i <= gpGlobals->maxClients; i++ )
 		{
 			CBasePlayer *o = (CBasePlayer *)UTIL_PlayerByIndex( i );
 			if( o && o != bot && o->IsPlayer() && o->IsAlive() && ( o->pev->flags & FL_FAKECLIENT ) && tf_bot_perception::IsHostile( bot, o ))
+			{
+				if( skip-- > 0 )
+					continue;
+				return o;
+			}
+		}
+		return nullptr;
+	}
+	if( !strcmp( spec, "friend" ))		// P15bb.1: the first living bot of the bot's own team
+	{
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *o = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( o && o != bot && o->IsPlayer() && o->IsAlive() && ( o->pev->flags & FL_FAKECLIENT ) && !tf_bot_perception::IsHostile( bot, o ))
 				return o;
 		}
 		return nullptr;
@@ -417,6 +432,12 @@ void Cmd_TestBotShield_f( void )
 		Line( "kit", ok, "kit=%s m61=%d flashbang=%d active=%s", what, b->GrenadeCount( bot, GrenadeKind::Frag ), b->GrenadeCount( bot, GrenadeKind::Flash ), bot->m_pActiveItem ? STRING( bot->m_pActiveItem->pev->classname ) : "none" );
 		return;
 	}
+	if( !strcmp( stage, "rifle" ))		// P15bb.1: the AK-47 in hand, the grenades kept (the scene must leave the bot the grenade choice)
+	{
+		const bool ok = GiveSelect( bot, "ak-47" );
+		Line( "rifle", ok, "m61=%d flashbang=%d active=%s", b->GrenadeCount( bot, GrenadeKind::Frag ), b->GrenadeCount( bot, GrenadeKind::Flash ), bot->m_pActiveItem ? STRING( bot->m_pActiveItem->pev->classname ) : "none" );
+		return;
+	}
 	if( !strcmp( stage, "view" ))
 	{
 		if( !holder )
@@ -578,6 +599,153 @@ void Cmd_TestBotShield_f( void )
 		const float up = a.samples > 0 ? (float)a.up / a.samples : 0.0f, faced = a.afterFirst > 0 ? (float)a.faced / a.afterFirst : 0.0f;
 		Line( "advcheck", a.samples >= 20 && up >= 0.8f && faced >= 0.8f, "samples=%d shield-up=%.0f%% view-on-threat=%.0f%% (after the first second: %d samples) task=%s", a.samples, up * 100.0f, faced * 100.0f, a.afterFirst, b->TaskName());
 		a.threat = 0;
+		return;
+	}
+	// ---- P15bb.1 ----
+	// prefer <other#> [line [deg]]   the second player (paused, 9999 health, no shield) goes ~600 u from the bot on a clear line, off the holder's bearing by >= 35 degrees (line: on it, `deg` off it, default 5: a
+	//                                teammate holder stands between), facing the bot (600 u down to 400 u: a hard bot hits at that range); the bot (standing) is watched from now. The holder is the one of the last setup.
+	// prefercheck <other#> [demote]  ok when the bot's target is <other#>, it fired and he lost health, no grenade was thrown or is in hand, and (demote) a demotion happened
+	if( !strcmp( stage, "prefer" ))
+	{
+		CBasePlayer *other = holder;
+		CBasePlayer *hold = g_holderIdx > 0 ? (CBasePlayer *)UTIL_PlayerByIndex( g_holderIdx ) : nullptr;
+		if( !other || !hold || other == hold || other == bot )
+		{
+			Line( stage, false, "no other player or no holder (run setup first)" );
+			return;
+		}
+		const bool line = CMD_ARGC() > 4 && !strcmp( CMD_ARGV( 4 ), "line" );
+		const float lineDeg = CMD_ARGC() > 5 ? (float)atof( CMD_ARGV( 5 )) : 5.0f;
+		const Vector hd = hold->pev->origin - bot->pev->origin;
+		const float holdBearing = atan2f( hd.y, hd.x ) * kRad2Deg;
+		bool placed = false;
+		const float offs[10] = { 35.0f, -35.0f, 40.0f, -40.0f, 30.0f, -30.0f, 45.0f, -45.0f, 25.0f, -25.0f };		// off the holder's bearing, inside the bot's 100 degree view
+		for( int k = 0; k < 40 && !placed; k++ )
+		{
+			const float deg = line ? holdBearing + ( k % 2 ? 1 : -1 ) * ( lineDeg + 0.5f * ( k / 2 )) : holdBearing + offs[k % 10] + ( k / 10 ) * 0.0f;
+			const float r = deg / kRad2Deg;
+			for( float dist = line ? 700.0f : 600.0f; dist >= ( line ? 450.0f : 400.0f ) && !placed; dist -= 25.0f )
+			{
+				Vector org;
+				if( !FloorSpot( bot->pev->origin + Vector( cosf( r ), sinf( r ), 0 ) * dist, other, org ))
+					continue;
+				TraceResult tr;
+				UTIL_TraceLine( bot->pev->origin + bot->pev->view_ofs, org + Vector( 0, 0, 24 ), ignore_monsters, bot->edict(), &tr );
+				if( tr.flFraction < 1.0f )
+					continue;
+				UTIL_SetOrigin( other, org );
+				placed = true;
+			}
+		}
+		CTfBot *ob = tf_bot_manager::Find( other->entindex());
+		if( ob )
+			ob->SetPaused( true );
+		other->pev->velocity = g_vecZero;
+		other->pev->health = other->pev->max_health = 9999.0f;
+		other->pev->flags &= ~( FL_NOTARGET | FL_GODMODE );
+		const Vector od = bot->pev->origin - other->pev->origin;
+		FaceTo( other, atan2f( od.y, od.x ) * kRad2Deg );
+		if( INDEXENT( 1 ) && !FNullEnt( INDEXENT( 1 )) && other->entindex() != 1 && hold->entindex() != 1 )
+			INDEXENT( 1 )->v.flags |= FL_NOTARGET | FL_GODMODE;
+		g.holderHealth = other->pev->health;
+		g.botHealth = hold->pev->health;
+		g.clip = Clip( bot );
+		g.thrown = b->ThrownTotal();
+		g.since = now;
+		g.retreatStarts = b->TestDemotes();
+		g.hitCount = b->TestSidesteps();
+		Line( stage, placed, "other=%d dist=%.0f holder=%d holder-dist=%.0f line=%d", other->entindex(), od.Length(), hold->entindex(), hd.Length(), line ? 1 : 0 );
+		return;
+	}
+	// scene <friend#>   the human's scene (Bug B1): after `setup <host> 900 front` the friendly bot stands 55 u beside the shield holder facing the bot; both bots stand, see, aim and fire, nobody is god
+	// scenecheck <friend#>   both bots fired and each lost health, neither threw a grenade nor holds one
+	if( !strcmp( stage, "scene" ))
+	{
+		CBasePlayer *hold = g_holderIdx > 0 ? (CBasePlayer *)UTIL_PlayerByIndex( g_holderIdx ) : nullptr;
+		CBasePlayer *mate = holder;
+		CTfBot *mb = mate ? tf_bot_manager::Find( mate->entindex()) : nullptr;
+		if( !hold || !mate || !mb || mate == hold || mate == bot )
+		{
+			Line( stage, false, "needs the holder of a setup and a friendly bot" );
+			return;
+		}
+		const Vector hd = hold->pev->origin - bot->pev->origin;
+		const float r = atan2f( hd.y, hd.x );
+		Vector org;
+		bool placed = false;
+		const float minOff = CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 55.0f;		// scene <friend#> [min offset]: 55 = bunched with the host (within the 150 u group radius), 200 = apart
+		for( int k = 0; k < 24 && !placed; k++ )
+		{
+			const float sgn = k % 2 ? -1.0f : 1.0f;
+			const float off = minOff + 20.0f * ( k / 2 % 4 );
+			const Vector want = hold->pev->origin + Vector( -sinf( r ), cosf( r ), 0 ) * ( sgn * off ) + Vector( cosf( r ), sinf( r ), 0 ) * ( k >= 8 ? ( k >= 16 ? -80.0f : 50.0f ) : 0.0f );
+			if( FloorSpot( want, mate, org ) && fabsf( org.z - hold->pev->origin.z ) < 24.0f )
+			{
+				TraceResult tr;
+				UTIL_TraceLine( bot->pev->origin + bot->pev->view_ofs, org + Vector( 0, 0, 24 ), ignore_monsters, bot->edict(), &tr );
+				placed = tr.flFraction >= 1.0f;
+			}
+		}
+		if( placed )
+		{
+			UTIL_SetOrigin( mate, org );
+			mate->pev->velocity = g_vecZero;
+		}
+		FaceTo( mate, atan2f( -hd.y, -hd.x ) * kRad2Deg );
+		mb->SetPaused( false );
+		mb->SetStand( true );
+		mb->ClearKnowledge();
+		b->ClearKnowledge();
+		b->SetPaused( false );
+		b->SetStand( true );
+		bot->pev->flags &= ~( FL_GODMODE | FL_NOTARGET );
+		mate->pev->flags &= ~( FL_GODMODE | FL_NOTARGET );
+		bot->pev->health = bot->pev->max_health = 9999.0f;
+		mate->pev->health = mate->pev->max_health = 9999.0f;
+		hold->pev->health = hold->pev->max_health = 9999.0f;
+		g.holderHealth = mate->pev->health;
+		g.botHealth = bot->pev->health;
+		g.clip = Clip( bot );
+		g.rounds = Clip( mate );
+		g.thrown = b->ThrownTotal() + mb->ThrownTotal();
+		g.since = now;
+		Line( stage, placed, "enemy bot=%d host=%d friend=%d friend-beside-host=%.0f u enemy-to-host=%.0f u", bot->entindex(), hold->entindex(), mate->entindex(), ( mate->pev->origin - hold->pev->origin ).Length(), hd.Length());
+		return;
+	}
+	if( !strcmp( stage, "scenecheck" ))
+	{
+		CBasePlayer *mate = holder;
+		CTfBot *mb = mate ? tf_bot_manager::Find( mate->entindex()) : nullptr;
+		if( !mate || !mb )
+		{
+			Line( stage, false, "no friendly bot" );
+			return;
+		}
+		const int firedE = g.clip - Clip( bot ), firedF = g.rounds - Clip( mate );
+		const float lostF = g.holderHealth - mate->pev->health, lostE = g.botHealth - bot->pev->health;
+		const bool noThrow = b->ThrownTotal() + mb->ThrownTotal() == g.thrown && !b->Throwing() && !mb->Throwing();
+		Line( stage, lostF > 0.0f && lostE > 0.0f && noThrow, "(clip change: reloads count) enemy-fired=%d friend-fired=%d friend-lost=%.0f enemy-lost=%.0f thrown=%d throwing=%d/%d enemy-target=%d friend-target=%d enemy-tactic=%s over=%.1f s",
+			firedE, firedF, lostF, lostE, b->ThrownTotal() + mb->ThrownTotal() - g.thrown, b->Throwing() ? 1 : 0, mb->Throwing() ? 1 : 0, b->TestTargetEnt(), mb->TestTargetEnt(), TacticName( b->ShieldTacticNow().tactic ), now - g.since );
+		return;
+	}
+	if( !strcmp( stage, "prefercheck" ))
+	{
+		if( !holder )
+		{
+			Line( stage, false, "no other player" );
+			return;
+		}
+		const bool wantDemote = CMD_ARGC() > 4 && !strcmp( CMD_ARGV( 4 ), "demote" );
+		const bool wantStep = CMD_ARGC() > 4 && !strcmp( CMD_ARGV( 4 ), "sidestep" );
+		const int fired = g.clip - Clip( bot );
+		const float lost = g.holderHealth - holder->pev->health;
+		const int demotes = b->TestDemotes() - g.retreatStarts, steps = b->TestSidesteps() - g.hitCount;
+		const CBasePlayer *hold = g_holderIdx > 0 ? (CBasePlayer *)UTIL_PlayerByIndex( g_holderIdx ) : nullptr;
+		const bool targetOk = b->TestTargetEnt() == holder->entindex();
+		const bool noThrow = b->ThrownTotal() == g.thrown && !b->Throwing();
+		const bool ok = targetOk && ( lost > 0.0f || wantStep ) && fired != 0 && noThrow && ( !wantDemote || demotes > 0 ) && ( !wantStep || steps > 0 );		// a sidestep run: the hits are not required (700 u), the step and the shots are
+		Line( stage, ok, "target=%d expect=%d fired=%d other-lost=%.0f thrown=%d throwing=%d demotes=%d sidesteps=%d holder-lost=%.0f over=%.1f s", b->TestTargetEnt(), holder->entindex(), fired, lost,
+			b->ThrownTotal() - g.thrown, b->Throwing() ? 1 : 0, demotes, steps, hold ? g.botHealth - hold->pev->health : 0.0f, now - g.since );
 		return;
 	}
 	if( !strcmp( stage, "reset" ))

@@ -363,6 +363,127 @@ void Cmd_TestBotGrenade_f( void )
 		Line( "abortnear", placed, "target at 220 u in front, phase=%d active=%d", b->ThrowNow().phase, b->ThrowNow().active ? 1 : 0 );
 		return;
 	}
+	// ---- P15bb.1 (D4) ----
+	// guntarget <target#>   like abortnear, but the target steps into plain view 600 u in front of the throw (a gun target at gun range): the pin must go back in (needs tf_dev_bot_throwhold 2)
+	// guntargetcheck <target#>   nothing was thrown, the pin is back in, the count is unchanged (the shots at him are the TFBOT fire lines)
+	if( !strcmp( stage, "guntarget" ))
+	{
+		if( !target )
+			return;
+		const float yaw = ( b->ThrowNow().active ? b->ThrowNow().yaw : b->ViewYaw()) * 3.14159265f / 180.0f;
+		Vector org;
+		bool placed = false;
+		for( float d = 600.0f; d >= 400.0f && !placed; d -= 50.0f )
+			if( Floor( bot->pev->origin + Vector( cosf( yaw ), sinf( yaw ), 0 ) * d, target, org ) && !Blocked( bot->GetGunPosition(), org + Vector( 0, 0, 20 ), bot->edict()))
+				placed = true;
+		if( placed )
+		{
+			UTIL_SetOrigin( target, org );
+			target->pev->velocity = g_vecZero;
+			target->pev->flags &= ~FL_NOTARGET;
+			if( CTfBot *tb = tf_bot_manager::Find( target->entindex()))
+				tb->SetPaused( true );
+		}
+		g_targetHealth = target->pev->health;
+		Line( "guntarget", placed, "target in plain view %.0f u in front, phase=%d active=%d", placed ? ( org - bot->pev->origin ).Length() : 0.0f, b->ThrowNow().phase, b->ThrowNow().active ? 1 : 0 );
+		return;
+	}
+	if( !strcmp( stage, "guntargetcheck" ))
+	{
+		const float lost = target ? g_targetHealth - target->pev->health : 0.0f;
+		Line( "guntargetcheck", b->ThrownTotal() == g_thrownBase[idx] && !b->Throwing() && nFrag == g_fragStart && nFlash == g_flashStart, "thrown=%d active=%d m61=%d flashbang=%d (was %d+%d) target-lost=%.0f (the TFBOT fire lines show the shots)", b->ThrownTotal() - g_thrownBase[idx], b->Throwing() ? 1 : 0, nFrag, nFlash, g_fragStart, g_flashStart, lost );
+		return;
+	}
+	// grace <target#>       the bot lost <target#> 0.2 s ago after a 4 s duel (he is behind cover: run `place <target#> frag` first): a Duel opportunity in the making
+	// graceshow <target#>   the target steps into plain view 600 u in front of the bot (0.3 s later)
+	// gracecheck            nothing was thrown and no throw is in hand (the duel never formed: he was seen again before the grace ran out)
+	if( !strcmp( stage, "grace" ))
+	{
+		if( !target )
+			return;
+		b->TestForceDuel( target->entindex(), 0.2f, 4.0f );
+		g_thrownBase[idx] = b->ThrownTotal();
+		Line( "grace", true, "duel of 4.0 s on %d lost 0.2 s ago, grace=%.1f s", target->entindex(), kGrenadeLostGrace );
+		return;
+	}
+	if( !strcmp( stage, "graceshow" ))
+	{
+		if( !target )
+			return;
+		const float yaw = b->ViewYaw() * 3.14159265f / 180.0f;
+		Vector org;
+		bool placed = false;
+		for( float d = 600.0f; d >= 400.0f && !placed; d -= 50.0f )
+			if( Floor( bot->pev->origin + Vector( cosf( yaw ), sinf( yaw ), 0 ) * d, target, org ) && !Blocked( bot->GetGunPosition(), org + Vector( 0, 0, 20 ), bot->edict()))
+				placed = true;
+		if( placed )
+		{
+			UTIL_SetOrigin( target, org );
+			target->pev->velocity = g_vecZero;
+		}
+		Line( "graceshow", placed, "target back in plain view" );
+		return;
+	}
+	if( !strcmp( stage, "gracecheck" ))
+	{
+		Line( "gracecheck", b->ThrownTotal() == g_thrownBase[idx] && !b->Throwing() && !b->Throwing(), "thrown=%d active=%d", b->ThrownTotal() - g_thrownBase[idx], b->Throwing() ? 1 : 0 );
+		return;
+	}
+	// group <a#> <b#>      two enemies 100 u apart in plain view about 420 u ahead (Group is the one opportunity that may throw at visible enemies; run with tf_dev_bot_throwwill 1)
+	// groupcheck           a frag was thrown or is in the pin pull with why=group, never aborted for a gun target
+	if( !strcmp( stage, "group" ))
+	{
+		CBasePlayer *other = CMD_ARGC() > 4 ? ResolveArg( bot, CMD_ARGV( 4 )) : nullptr;
+		if( !target || !other || target == other )
+		{
+			Line( "group", false, "needs two enemies" );
+			return;
+		}
+		const float yaw = b->ViewYaw() * 3.14159265f / 180.0f;
+		bool placed = false;
+		Vector oa, ob;
+		for( int k = 0; k < 36 && !placed; k++ )
+		{
+			const float r = yaw + ( k % 2 ? 1 : -1 ) * ( k / 2 ) * 0.17f;
+			for( float d = 420.0f; d >= 360.0f && !placed; d -= 30.0f )
+			{
+				const Vector c = bot->pev->origin + Vector( cosf( r ), sinf( r ), 0 ) * d;
+				const Vector side( -sinf( r ), cosf( r ), 0 );
+				if( Floor( c + side * 50.0f, target, oa ) && Floor( c - side * 50.0f, other, ob ) && !Blocked( bot->GetGunPosition(), oa + Vector( 0, 0, 20 ), bot->edict()) && !Blocked( bot->GetGunPosition(), ob + Vector( 0, 0, 20 ), bot->edict()))
+					placed = true;
+			}
+		}
+		if( placed )
+		{
+			CBasePlayer *pair[2] = { target, other };
+			const Vector at[2] = { oa, ob };
+			for( int i = 0; i < 2; i++ )
+			{
+				UTIL_SetOrigin( pair[i], at[i] );
+				pair[i]->pev->velocity = g_vecZero;
+				pair[i]->pev->health = pair[i]->pev->max_health = 9999.0f;
+				pair[i]->pev->flags &= ~( FL_NOTARGET | FL_GODMODE );
+				if( CTfBot *tb = tf_bot_manager::Find( pair[i]->entindex()))
+				{
+					tb->SetPaused( true );
+					tb->ClearKnowledge();
+				}
+			}
+		}
+		g_thrownBase[idx] = b->ThrownTotal();
+		g_fragStart = nFrag;
+		b->SetPaused( false );
+		b->SetStand( true );
+		Line( "group", placed, "two enemies %.0f u apart in plain view", placed ? ( oa - ob ).Length() : 0.0f );
+		return;
+	}
+	if( !strcmp( stage, "groupcheck" ))
+	{
+		const bool threw = b->ThrownTotal() > g_thrownBase[idx];
+		const bool inHand = b->Throwing() && b->ThrowNow().why == Opportunity::Group;
+		Line( "groupcheck", threw || inHand, "thrown=%d active=%d why=%s", b->ThrownTotal() - g_thrownBase[idx], b->Throwing() ? 1 : 0, OpportunityName( b->ThrowNow().why ));
+		return;
+	}
 	if( !strcmp( stage, "abortcheck" ))
 	{
 		Line( "abortcheck", b->ThrownTotal() == g_thrownBase[idx] && !b->Throwing() && nFrag == g_fragStart && nFlash == g_flashStart, "thrown=%d active=%d m61=%d flashbang=%d (was %d+%d)", b->ThrownTotal() - g_thrownBase[idx], b->Throwing() ? 1 : 0, nFrag, nFlash, g_fragStart, g_flashStart );

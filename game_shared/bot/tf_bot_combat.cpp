@@ -12,14 +12,29 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_bot
 {
+bool TargetDemoted( const TargetInfo &t )
+{
+	if( t.isVip || t.carriesC4 || t.defusing )
+		return false;		// the objective outweighs the shield (Q16): never skipped
+	if( t.demoted )
+		return true;
+	return t.shieldBlocked && !t.shieldException;
+}
+
 int PickTarget( const TargetInfo *t, int n )
 {
 	if( !t || n <= 0 )
 		return -1;
+	bool anyKept = false;
+	for( int i = 0; i < n; i++ )
+		if( !TargetDemoted( t[i] ))
+			anyKept = true;
 	int best = -1;
 	float bestScore = -1.0f;
 	for( int i = 0; i < n; i++ )
 	{
+		if( anyKept && TargetDemoted( t[i] ))
+			continue;
 		float d = t[i].dist == t[i].dist ? t[i].dist : 99999.0f;
 		float score = 2000.0f - d;
 		if( score < 0.0f ) score = 0.0f;

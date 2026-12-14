@@ -38,8 +38,14 @@ constexpr float kFlatFloorNormalZ = 0.98f;	// the flight must first meet a flat 
 constexpr float kImpactSafeFraction = 0.75f;	// a frag may first land no nearer the thrower than this fraction of its blast radius (the roll after the first bounce is never exactly known)
 constexpr float kPlanSpotHold = 3.0f;		// a planned throw holds its spot this long before the release (then kTeamSpotTime from the release)
 
+// P15bb.1 D4 (Q18): a gun target in plain view is shot, not grenaded. A grenade is planned or kept only against a Group (2+ Seen enemies within kGroupRadius)
+// or when no gun target is in view (the enemy is behind cover). opp None -> false.
+constexpr float kGrenadeLostGrace = 0.6f;	// s: a Duel / Hunt opportunity needs the enemy unseen this long (a one-tick loss of sight never starts a throw)
+constexpr float kGunTargetRange = 2500.0f;	// u: a gun target is within this (the perception sphere)
 float ThrowWill( Difficulty d );		// Easy 0.4, Normal 0.75, Hard 0.9, Expert 1.0 (P15ba.11; was 0.3 / 0.6 / 0.85 / 1.0)
 enum class Opportunity : unsigned char { None = 0, Hunt, Route, Duel, Group, Shield, Entry };
+struct GunVsGrenadeIn { Opportunity opp; bool gunTargetInView; };
+bool GrenadeOverGun( const GunVsGrenadeIn &in );	// P15bb.1 D4: true: opp == Group, or (opp != None and no gun target in view); false otherwise
 const char *OpportunityName( Opportunity o );	// "none" "hunt" "route" "duel" "group" "shield" "entry"
 enum class GrenadeKind : unsigned char { None = 0, Frag, Flash };
 const char *GrenadeKindName( GrenadeKind k );	// "none" "frag" "flash"

@@ -21,8 +21,18 @@ constexpr float kZoomDist = 800.0f;		// scoped weapons zoom above this
 constexpr float kTapDist = 1000.0f;		// a non-sniper taps above this
 constexpr float kFriendCapsule = 16.0f;
 
-struct TargetInfo { int ent; float dist; bool facingMe, shooting, carriesC4, defusing; bool isVip = false; };	// P15ba.6: a VIP scores double, like the C4 carrier
+constexpr float kShieldPreferCloseDist = 250.0f;	// P15bb.1 D2: u, a blocked holder this near keeps his place in the target choice (Q15 "very close")
+constexpr float kShieldFrontalDeg = 60.0f;		// P15bb.1 D1: a holder with no ShieldView counts as blocked when his shield is in hand and he faces the bot within this angle
+constexpr float kShieldDemoteTime = 1.5f;		// P15bb.1 D3: s, a holder whose tactic would be close-in / fall-back is ignored this long while another enemy can be shot
+
+struct TargetInfo { int ent; float dist; bool facingMe, shooting, carriesC4, defusing; bool isVip = false;	// P15ba.6: a VIP scores double, like the C4 carrier
+	bool shieldBlocked = false;	// P15bb.1 D1: a shield holder the bot cannot hurt now
+	bool shieldException = false;	// P15bb.1 D2: within kShieldPreferCloseDist, or the only enemy shooting at the bot
+	bool demoted = false; };	// P15bb.1 D3: forced out for kShieldDemoteTime (wins over the exception, never over the VIP / C4 carrier / defuser)
+// P15bb.1: is this candidate skipped in the choice? ( shieldBlocked && !shieldException || demoted ) && !isVip && !carriesC4 && !defusing
+bool TargetDemoted( const TargetInfo &t );
 // nearer, facing the bot and shooting score higher; the C4 carrier and a defuser score double. Returns the entity, -1 when none. Ties: the first.
+// P15bb.1: when at least one candidate is not demoted, the demoted ones are skipped; when all are, all stay candidates (P15ba.8 tactics as before).
 int PickTarget( const TargetInfo *t, int n );
 
 struct FireInput { bool canAim, inCone, friendInLine, frozen, semi, burst, scoped, zoomed; float dist, weaponAccuracy, tapAccuracy; bool triggerWasDown; };

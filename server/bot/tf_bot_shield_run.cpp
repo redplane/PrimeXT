@@ -142,6 +142,37 @@ const CTfBot::ShieldView *CTfBot::ShieldViewOf( int ent ) const
 	return nullptr;
 }
 
+// ---- P15bb.1 D1: a Seen enemy with a shield that nothing the bot holds hurts now ----
+bool CTfBot::ShieldBlocked( CBasePlayer *pl, const SeenInfo &s ) const
+{
+	if( s.shieldCarry == 0 )
+		return false;
+	const ShieldView *sv = ShieldViewOf( s.ent );
+	if( !sv )
+		return s.shieldCarry == 1 && s.frontal;		// no view this tick (more than 2 holders in view): the shield in hand facing the bot blocks
+	if( sv->exposedMask != 0 )
+		return false;
+	if( sv->meleeOpen && ClassOf( pl->m_pActiveItem ) == kClassMelee )
+		return false;
+	return BestThroughWeapon( pl, s.dist, sv->reduction ) == 0;
+}
+
+// P15bb.1 D3 / D4: another Seen enemy the bot can shoot now
+bool CTfBot::GunTargetInView( CBasePlayer *pl, float now, int exceptEnt ) const
+{
+	if( !GunUsable( pl ))
+		return false;
+	for( int i = 0; i < m_pc.seenCount; i++ )
+	{
+		const SeenInfo &s = m_pc.seen[i];
+		if( s.ent == exceptEnt || s.dist > kGunTargetRange || ShieldBlocked( pl, s ))
+			continue;
+		if( m_mem.CanAimAt( s.ent, now, ReactionNow( now )))
+			return true;
+	}
+	return false;
+}
+
 // ---- the 2 Hz grenade facts for DecideVsShield: the M61 lands where D7 says (40 u behind him), the flashbang where P15ba.10's flash rule finds a point ----
 void CTfBot::ShieldGrenadeCheck( CBasePlayer *pl, float now, const ShieldView &sv, const Vector &holderPos, const Vector &holderFeet )
 {
@@ -232,6 +263,7 @@ void CTfBot::VsShieldStep( CBasePlayer *pl, float now )
 	in.grenadeTooFar = m_shTooFar;
 	in.flankWindow = now < m_flankUntil;
 	in.ticksNothing = m_vs.ticksNothing;
+	in.gunTargetElsewhere = GunTargetInView( pl, now, sv->ent );		// P15bb.1 D3
 	const ShieldFightOut o = DecideVsShield( in );
 
 	const ShieldTactic before = m_vs.tactic;
@@ -251,6 +283,28 @@ void CTfBot::VsShieldStep( CBasePlayer *pl, float now )
 		ALERT( at_console, "TFBOT vsshield slot=%d target=%d carry=%s exposed=%s tactic=%s part=%s weapon=%s dist=%.0f vip=%d through=%d\n", m_index, sv->ent,
 			sv->carry == ShieldCarry::InHand ? "hand" : "back", PartList( sv->exposedMask, parts, sizeof( parts )), TacticName( o.tactic ),
 			o.part >= 0 ? PartName( (BodyPart)o.part ) : "-", we ? we->classname : "none", in.dist, in.holderIsVip ? 1 : 0, o.switchToWeaponId );
+	}
+
+	// P15bb.1 D3: the tactic would only close in, fall back or wait while another enemy can be shot: ignore this holder for kShieldDemoteTime and shoot the gun target
+	// (never the VIP of a VIP round or the C4 carrier: the objective stays first; perception does not report a defuser as a target flag today)
+	if( in.gunTargetElsewhere && ( o.tactic == ShieldTactic::CloseIn || o.tactic == ShieldTactic::FallBack || o.nothing ) && !in.holderIsVip && now >= m_demoteUntil )
+	{
+		bool objective = false;
+		for( int i = 0; i < m_pc.seenCount; i++ )
+			if( m_pc.seen[i].ent == sv->ent && m_pc.seen[i].carriesC4 )
+				objective = true;
+		if( !objective )
+		{
+			m_demoteEnt = sv->ent;
+			m_demoteUntil = now + kShieldDemoteTime;
+			m_demoteCount++;
+			ALERT( at_console, "TFBOT vsshield slot=%d demote=%d for=%.1f why=%s note=gun-elsewhere\n", m_index, sv->ent, kShieldDemoteTime, o.tactic == ShieldTactic::FallBack ? "fallback" : ( o.tactic == ShieldTactic::CloseIn ? "close-in" : "nothing" ));
+			m_vs = ShieldNow();
+			if( m_vsFaceOn && !m_retreat.active )
+				SetFace( false, 0, Vector( 0, 0, 0 ));
+			m_vsFaceOn = false;
+			return;
+		}
 	}
 
 	// a fallback ends when something better shows (D8)
