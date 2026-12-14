@@ -337,7 +337,8 @@ bool CTfBot::LastSeenStep( CBasePlayer *pl, float dt )
 	if( attack )
 	{
 		const Vec3 ax = { axis.x, axis.y, axis.z };
-		const Vec3 d = AimDirection( ax, row, 0.3f, RANDOM_FLOAT( 0.0f, 1.0f ), RANDOM_FLOAT( 0.0f, 1.0f ));
+		float acc = 0.0f, cone = 0.0f;
+		const Vec3 d = AimShot( pl, m_huntEnt, ax, 0.3f, RANDOM_FLOAT( 0.0f, 1.0f ), RANDOM_FLOAT( 0.0f, 1.0f ), acc, cone );
 		m_fireYaw = atan2f( d.y, d.x ) * kRad2Deg;
 		m_firePitch = atan2f( -d.z, sqrtf( d.x * d.x + d.y * d.y )) * kRad2Deg;
 		m_hasFire = true;

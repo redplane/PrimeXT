@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_grenade.h"
 #include "bot/tf_bot_shield.h"
 #include "bot/tf_bot_react.h"
+#include "bot/tf_bot_aim.h"
 #include "nav/tf_nav_blockers.h"
 
 class CBasePlayer;
@@ -148,6 +149,8 @@ private:
 	void ReactAnswerLog( float now, int target );		// the first aimed shot at the attacker
 	void RunTask( CBasePlayer *pl, float dt );
 	void FightStep( CBasePlayer *pl, float dt );
+	// P15bb.3: the aimed shot's direction: the accuracy of the difficulty and the weapon in hand as a hit share at 20 m (tf_bot_aim.h); acc and cone are returned for the log
+	tf_bot::Vec3 AimShot( CBasePlayer *pl, int targetEnt, const tf_bot::Vec3 &axis, float timeOnTarget, float rollA, float rollB, float &acc, float &cone );
 	void MeleeFightStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt );		// P15as.4: the knife in hand: approach into reach, then slash (never stab)
 	void HuntStep( CBasePlayer *pl, float dt );
 	void CoverStep( CBasePlayer *pl, float dt );

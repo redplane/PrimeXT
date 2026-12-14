@@ -48,11 +48,16 @@ float ConeHalfAngleDeg( float accuracy )
 
 tf_nav::Vec3 Deviate( const tf_nav::Vec3 &axis, float accuracy, float rollA, float rollB )
 {
+	return DeviateByCone( axis, ConeHalfAngleDeg( accuracy ), rollA, rollB );
+}
+
+tf_nav::Vec3 DeviateByCone( const tf_nav::Vec3 &axis, float coneDeg, float rollA, float rollB )
+{
 	const float len = sqrtf( axis.x * axis.x + axis.y * axis.y + axis.z * axis.z );
 	if( !( len > 1e-6f ))
 		return tf_nav::MakeVec3( 1.0f, 0.0f, 0.0f );
 	const tf_nav::Vec3 a = tf_nav::MakeVec3( axis.x / len, axis.y / len, axis.z / len );
-	const float cone = ConeHalfAngleDeg( accuracy ) * kPi / 180.0f;
+	const float cone = coneDeg * kPi / 180.0f;
 	if( !( cone > 0.0f ))
 		return a;
 

@@ -95,6 +95,7 @@ int BotReserveRefill( int reserve, int maxClip, int maxCarry, bool enabled, int 
 int BotSpawnReserve( int reserve, int maxClip, int maxCarry, bool enabled, int magazines );
 
 // the aim: accuracy percent from the time the target has been kept in view, and the shot direction deviated from the axis by that error
+// P15bb.3: kept for its self-test and no longer called by the bot code (tf_bot_aim.h: BotAimAccuracy / BotAimDirection, the accuracy as a hit share)
 float AimAccuracy( const DifficultyRow &row, float timeOnTarget );
 Vec3 AimDirection( const Vec3 &axis, const DifficultyRow &row, float timeOnTarget, float rollA, float rollB );
 }
