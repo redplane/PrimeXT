@@ -87,6 +87,10 @@ void CTfBot::ClearKnowledge( void )
 	m_pushUntil = 0.0f;
 	m_aim = AimCache();
 	m_grenFailUntil = 0.0f;
+	m_spacingOn = false;		// P15bb.5
+	m_spacingBase = false;
+	m_slideLeft = 0.0f;
+	memset( m_spaceWait, 0, sizeof( m_spaceWait ));
 }
 
 // ---- turn the view toward a point (the eye to the point), at the difficulty's turn rate ----
@@ -152,6 +156,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 	m_mem.Age( now );
 	BlindCheck( pl, now );		// P15ba.9: the flash state: the sight edge and the Retreat task
 	MissionStep( pl, now );		// phase C: the bomb-defuse mission (nothing in classic or outside a live round)
+	SpacingTick( pl, now );		// P15bb.5: hard and expert bots keep apart in a fight (state and radius)
 	const DifficultyRow &row = RowFor( m_difficulty );
 
 	// the target: the best of what is in view now (P15ba.6: the VIP of a VIP round counts double)
@@ -633,6 +638,8 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		WalkTo( pl, Vector( te->pos.x, te->pos.y, te->pos.z ), dt, false );
 		return;
 	}
+	if( SpacingSlideStep( pl, axis, out.attack, m_fbWait, dt ))		// P15bb.5: a teammate too close: slide apart between shots
+		return;
 	Send( pl, 0.0f, 0.0f, 0.0f, buttons, dt );
 }
 
@@ -729,7 +736,7 @@ void CTfBot::CoverStep( CBasePlayer *pl, float dt )
 	{
 		// nearest node out of the enemy's line (SyPB FindCoverWaypoint), the enemy position from the memory
 		const Entry *e = m_mem.Best( now );
-		int pick = -1;
+		int pick = -1, spare = -1;
 		if( e && tf_bot_nav::Available())
 		{
 			const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
@@ -742,8 +749,18 @@ void CTfBot::CoverStep( CBasePlayer *pl, float dt )
 				TraceResult tr;
 				UTIL_TraceLine( from, at, ignore_monsters, nullptr, &tr );
 				if( tr.flFraction < 1.0f && ( at - feet ).Length() > 64.0f )
-					pick = cand[i];
+				{
+					if( SpacingNodeTaken( pl, tf_nav_world::ToVector( tf_nav_world::Graph().At( cand[i] ).floor )))
+					{
+						if( spare < 0 )
+							spare = cand[i];		// P15bb.5 D6: a node by a teammate only when no other cover is valid
+					}
+					else
+						pick = cand[i];
+				}
 			}
+			if( pick < 0 )
+				pick = spare;
 		}
 		if( pick < 0 || !PlanTo( pl, pick ))
 		{

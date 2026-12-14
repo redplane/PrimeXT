@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_shield.h"
 #include "bot/tf_bot_react.h"
 #include "bot/tf_bot_aim.h"
+#include "bot/tf_bot_spacing.h"
 #include "nav/tf_nav_blockers.h"
 
 class CBasePlayer;
@@ -86,7 +87,7 @@ public:
 	void ClearKnowledge( void );
 	int BombSource( void ) const { return m_bombSrc; }
 	void SetBombSource( int s ) { m_bombSrc = s; }
-	void OrderGoto( int node );			// test build: walk to this node now (then roam on)
+	bool OrderGoto( int node );			// test build: walk to this node now (then roam on)
 	bool Paused( void ) const { return m_paused; }
 	bool Kicking( void ) const { return m_kicking; }
 	void SetKicking( void ) { m_kicking = true; }
@@ -127,6 +128,19 @@ public:
 	bool TestNoteEnemyAheadOnRoute( float ahead );	// test build: a team report of an enemy on the bot's own path about `ahead` u from here (the route opportunity); false when it walks no path
 #endif
 	int GrenadeCount( CBasePlayer *pl, tf_bot::GrenadeKind k ) const;
+	// P15bb.5: hard and expert bots keep apart in a fight (tf_bot_spacing_run.cpp)
+	bool SpacingExempt( int otherEnt ) const { (void)otherEnt; return false; }		// P15bb.7 makes it true for a shield holder and his follower (the one exception)
+	bool SpacingOn( void ) const { return m_spacingOn; }
+	void TestForceKnown( bool on ) { m_testKnown = on; }
+	bool SpacingWould( void ) const { return m_spaceWould; }		// the rule would apply (the baseline run switches it off with tf_dev_bot_spacing 0)
+#ifdef TF_DEV_TESTS
+	void TestPushTask( tf_bot::TaskId id ) { m_tasks.Push( tf_bot::TaskStack::Make( id, 0, gpGlobals->time + 5.0f, false )); }
+#endif
+	int FiredFor( void ) const { return m_firedFor; }
+#ifdef TF_DEV_TESTS
+	void TestNoteTeamEnemy( int ent, const Vector &pos ) { m_mem.Note( ent, tf_bot::KnowSource::Team, tf_bot::Vec3{ pos.x, pos.y, pos.z }, gpGlobals->time ); }	// test build: a team report of an enemy
+#endif
+	float SpacingRadiusNow( void ) const { return m_spaceRadius; }
 	void SetStand( bool s ) { m_stand = s; }	// test build: it sees, aims and fires but never walks	// test build: stand or crouch while paused
 
 private:
@@ -189,6 +203,12 @@ private:
 	bool WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct );
 	void Send( CBasePlayer *pl, float forward, float side, float up, unsigned short buttons, float dt );
 	float Avoid( CBasePlayer *pl, float moveYaw ) const;
+	int SpacingMates( CBasePlayer *pl, tf_bot::Mate *out, int max ) const;		// P15bb.5: the living teammates (humans included) as spacing mates
+	void SpacingTick( CBasePlayer *pl, float now );		// 10 Hz, called by BrainDecide: the state, the radius, the logs
+	void SpacingWalkInput( CBasePlayer *pl, float moveYaw, float speed, float dt, float &fwd, float &side );	// a walking bot waits for or steps aside from a teammate
+	bool SpacingSlideStep( CBasePlayer *pl, const Vector &aim, bool attacking, bool burstWait, float dt );	// a fighting, standing bot slides apart between shots; true = it moved
+	bool SpacingNodeTaken( CBasePlayer *pl, const Vector &floor ) const;	// a node within the radius of a teammate (D6)
+	bool SpacingStepClear( CBasePlayer *pl, float yaw ) const;
 
 	edict_t *m_edict;
 	int m_index;
@@ -235,6 +255,14 @@ private:
 	int m_lastTask = -1;
 	int m_firedFor = -1;
 	int m_lastStyle = -1;
+	// P15bb.5
+	bool m_spacingOn = false, m_spacingBase = false;		// on = the rule applies now; base = on ignoring an exempt task (the node choice)
+	float m_spaceRadius = tf_bot::kSpacingDist, m_spaceWait[33] = {}, m_slideAt = -100.0f, m_slideLeft = 0.0f, m_slideYaw = 0.0f;
+	float m_spaceWidth = 999.0f, m_spaceLogAt = -100.0f, m_spaceNarrowAt = -100.0f;
+	const char *m_spaceWhy = "calm";
+	bool m_slideUrgent = false, m_spaceWould = false, m_testKnown = false;
+	int m_spaceLink = 0;
+	float m_spaceLinkAt = -100.0f, m_spaceHoldAt = -100.0f;
 	float m_holdLogAt = 0.0f, m_shotLogAt = 0.0f, m_huntDoneAt = 0.0f, m_meleeLogAt = 0.0f;
 	// phase C
 	int m_round = -1;

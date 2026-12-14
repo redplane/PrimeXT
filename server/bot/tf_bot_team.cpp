@@ -177,6 +177,20 @@ bool tf_bot_team::CampUsed( int node, int byIdx )
 	return false;
 }
 
+bool tf_bot_team::CampNear( const Vector &floor, int byIdx, float radius )
+{
+	for( int i = 1; i < 33; i++ )
+	{
+		if( i == byIdx || g.camp[i] < 0 )
+			continue;
+		const Vector c = tf_bot_map::Floor( g.camp[i] );
+		const float dx = c.x - floor.x, dy = c.y - floor.y;
+		if( sqrtf( dx * dx + dy * dy ) < radius )
+			return true;
+	}
+	return false;
+}
+
 void tf_bot_team::Reset( void )
 {
 	g_recent[0] = g_recent[1] = -1;

@@ -272,14 +272,18 @@ bool CTfBot::PlanTo( CBasePlayer *pl, int goal )
 	return ok;
 }
 
-void CTfBot::OrderGoto( int node )
+bool CTfBot::OrderGoto( int node )
 {
 	CBasePlayer *pl = Player();
 	if( !pl || !pl->IsAlive() || !tf_bot_nav::Available())
-		return;
+		return false;
 	m_follower.Clear();
 	if( !PlanTo( pl, node ))
+	{
 		ALERT( at_console, "TFBOT order slot=%d goto=%d refused\n", m_index, node );
+		return false;
+	}
+	return true;
 }
 
 bool CTfBot::Replan( CBasePlayer *pl )
@@ -353,6 +357,8 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 	const AgentState as = { tf_nav_world::FromVector( feet ), tf_nav_world::FromVector( pl->pev->velocity ), FBitSet( pl->pev->flags, FL_ONGROUND ) != 0, gpGlobals->time };
 	FollowParams prm;
 	prm.blockers = &tf_nav_world::Blockers();
+	if( gpGlobals->time - m_spaceHoldAt < 2.5f )
+		prm.stuckWindow = 3.0f;		// P15bb.5: a wait for a teammate is no sign of a blocked link
 	const Steer s = m_follower.Update( tf_nav_world::Graph(), as, &tf_nav_world::HullProbe( m_edict ), prm );
 	switch( s.status )
 	{
@@ -444,6 +450,9 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 	const float strafe = gpGlobals->time < m_strafeUntil ? m_strafeDir : Avoid( pl, moveYaw );
 	if( strafe != 0.0f )
 		side += strafe * speed * 0.7f;
+	m_spaceLink = (int)s.style;
+	if( s.style != MoveStyle::Ladder && s.style != MoveStyle::Swim )
+		SpacingWalkInput( pl, moveYaw, speed, dt, fwd, side );		// P15bb.5: hard and expert bots keep apart in a fight
 	float up = 0.0f;
 	if( s.style == MoveStyle::Swim )
 		up = delta.z > 8.0f ? speed : ( delta.z < -8.0f ? -speed : 0.0f );

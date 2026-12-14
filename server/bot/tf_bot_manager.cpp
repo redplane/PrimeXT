@@ -598,6 +598,9 @@ void TF_Bot_RegisterShieldTest( void );
 void TF_Bot_RegisterReactTest( void );
 void TF_Bot_RegisterAimTest( void );
 void TF_Bot_RegisterSplitTest( void );
+void TF_Bot_RegisterSpacingTest( void );
+void TF_Bot_SpacingStatsFrame( void );
+cvar_t tf_dev_bot_spacing_cvar = { "tf_dev_bot_spacing", "1", 0 };		// P15bb.5: 0 = the spacing rule is off (the baseline of the evidence)
 #endif
 
 void tf_bot_manager::RegisterCvars( void )
@@ -628,6 +631,8 @@ void tf_bot_manager::RegisterCvars( void )
 	TF_Bot_RegisterReactTest();
 	TF_Bot_RegisterAimTest();
 	TF_Bot_RegisterSplitTest();
+	CVAR_REGISTER( &tf_dev_bot_spacing_cvar );
+	TF_Bot_RegisterSpacingTest();
 	CVAR_REGISTER( &tf_dev_flash_spare_cvar );
 	TF_Bot_RegisterBlindTest();
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_pause", Cmd_DevPause_f );
@@ -912,6 +917,9 @@ int tf_bot_manager::Kick( const char *selector, const char *why )
 void tf_bot_manager::Frame( void )
 {
 	tf_bot_team::Update();		// phase C: the team board, once per 0.5 s, before the bots run
+#ifdef TF_DEV_TESTS
+	TF_Bot_SpacingStatsFrame();
+#endif
 	for( int i = 1; i <= MaxClients(); i++ )
 	{
 		if( !g_bots[i] )

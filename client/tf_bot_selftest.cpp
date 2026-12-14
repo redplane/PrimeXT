@@ -30,6 +30,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_grenade.h"
 #include "bot/tf_bot_shield.h"
 #include "bot/tf_bot_react.h"
+#include "bot/tf_bot_spacing.h"
 #include "bot/tf_bot_aim.h"
 #include "bot/tf_bot_split.h"
 #include "npc/tf_npc_aim.h"
@@ -2623,6 +2624,134 @@ void TestBotZoneGuard( void )
 	VipSelf sf = SelfOf( Team::SpecialForce );
 	sf.guardZone = 1;
 	Check( DecideVip( VipFacts(), sf ).role == Role::Escort, "zone guard: a Special Force bot ignores the Rebel guard zone" );
+// ---- P15bb.5: hard and expert bots keep apart in a fight ----
+Mate MateAt( float x, float y, int ent, bool exempt = false, bool spacer = false )
+{
+	Mate m;
+	m.pos = Vec3{ x, y, 0.0f };
+	m.ent = ent;
+	m.exempt = exempt;
+	m.spacer = spacer;
+	return m;
+}
+
+void TestBotSpacingActive( void )
+{
+	SpacingActiveIn in = { Difficulty::Hard, true, 99.0f, 99.0f, false, false, false };
+	Check( SpacingActive( in ), "spacing active: hard in a fight task" );
+	in.d = Difficulty::Expert;
+	Check( SpacingActive( in ), "spacing active: expert in a fight task" );
+	bool never = true;
+	for( Difficulty d : { Difficulty::Easy, Difficulty::Normal } )
+	{
+		in = { d, true, 0.0f, 0.0f, true, false, false };
+		never = never && !SpacingActive( in );
+	}
+	Check( never, "spacing active: easy and normal never (AC5)" );
+	in = { Difficulty::Hard, false, 1.0f, 99.0f, false, false, false };
+	Check( SpacingActive( in ), "spacing active: seen 1 s ago" );
+	in = { Difficulty::Hard, false, 99.0f, 2.0f, false, false, false };
+	Check( SpacingActive( in ), "spacing active: hit 2 s ago" );
+	in = { Difficulty::Hard, false, 99.0f, 99.0f, true, false, false };
+	Check( SpacingActive( in ), "spacing active: an enemy known near" );
+	in = { Difficulty::Hard, false, 99.0f, 99.0f, false, false, false };
+	Check( !SpacingActive( in ), "spacing active: Server-only knowledge and no fight -> off (AC3, spawn)" );
+	in = { Difficulty::Hard, false, 3.0f, 4.0f, false, false, false };
+	Check( !SpacingActive( in ), "spacing active: seen 3 s and hit 4 s ago, nothing known -> off" );
+	in = { Difficulty::Hard, true, 0.0f, 0.0f, true, true, false };
+	Check( !SpacingActive( in ), "spacing active: an exempt task -> off" );
+	in = { Difficulty::Hard, true, 0.0f, 0.0f, true, false, true };
+	Check( !SpacingActive( in ), "spacing active: a ladder or swim -> off" );
+	Check( SpacerDifficulty( Difficulty::Hard ) && SpacerDifficulty( Difficulty::Expert ) && !SpacerDifficulty( Difficulty::Easy ) && !SpacerDifficulty( Difficulty::Normal ), "spacer difficulty: hard and expert only" );
+}
+
+void TestBotSpacingRadius( void )
+{
+	Check( Near( SpacingRadius( 300.0f, 0 ), 157.0f ) && Near( SpacingRadius( 128.0f, 1 ), 157.0f ), "spacing radius: an open place 157 u (4 m)" );
+	Check( Near( SpacingRadius( 100.0f, 0 ), 40.0f ) && Near( SpacingRadius( 127.9f, 0 ), 40.0f ), "spacing radius: width below 128 -> 40 u" );
+	bool links = true;
+	for( int st = 2; st <= 6; st++ )
+		links = links && Near( SpacingRadius( 300.0f, st ), 40.0f );
+	Check( links, "spacing radius: crouch, jump, ladder, swim, drop links -> 40 u at any width" );
+	Check( Near( SpacingRadius( NAN, 0 ), 40.0f ) && Near( SpacingRadius( -5.0f, 0 ), 40.0f ), "spacing radius: NaN and negative width -> 40 u" );
+}
+
+void TestBotSpacingWalk( void )
+{
+	Mate m[2];
+	float waited[2] = { 0.0f, 0.0f };
+	SpacingWalkIn in = { Vec3{ 0, 0, 0 }, 0.0f, 5, 157.0f, m, 1, waited, false };
+	m[0] = MateAt( 100.0f, 0.0f, 3 );
+	SpacingWalkOut o = SpacingWalk( in );
+	Check( o.waitFwd && o.waitOn == 0, "spacing walk: a mate 100 u ahead -> wait" );
+	waited[0] = 1.5f;
+	o = SpacingWalk( in );
+	Check( !o.waitFwd, "spacing walk: after 1.5 s waited, walk on" );
+	waited[0] = 0.0f;
+	m[0] = MateAt( 0.0f, 100.0f, 3 );		// yaw 0 faces +x; +y is the left
+	o = SpacingWalk( in );
+	Check( !o.waitFwd && o.lateral > 0.0f, "spacing walk: a mate 100 u to the left -> lateral right" );
+	m[0] = MateAt( 0.0f, -100.0f, 3 );
+	o = SpacingWalk( in );
+	Check( !o.waitFwd && o.lateral < 0.0f, "spacing walk: a mate 100 u to the right -> lateral left" );
+	m[0] = MateAt( 200.0f, 0.0f, 3 );
+	o = SpacingWalk( in );
+	Check( !o.waitFwd && o.lateral == 0.0f, "spacing walk: a mate 200 u ahead -> nothing" );
+	m[0] = MateAt( 100.0f, 0.0f, 3, true );
+	o = SpacingWalk( in );
+	Check( !o.waitFwd && o.lateral == 0.0f, "spacing walk: an exempt mate -> nothing" );
+	m[0] = MateAt( -100.0f, 0.0f, 3 );
+	o = SpacingWalk( in );
+	Check( !o.waitFwd && o.lateral == 0.0f, "spacing walk: a mate behind -> nothing" );
+	m[0] = MateAt( 100.0f, 0.0f, 9, false, true );		// two spacers: self 5 < mate 9 -> self walks
+	o = SpacingWalk( in );
+	Check( !o.waitFwd, "spacing walk: two spacers, the lower entity index walks" );
+	in.selfEnt = 12;
+	o = SpacingWalk( in );
+	Check( o.waitFwd, "spacing walk: two spacers, the higher entity index waits" );
+	in.selfEnt = 5;
+	m[0] = MateAt( 100.0f, 0.0f, 3 );
+	in.selfLeads = true;
+	o = SpacingWalk( in );
+	Check( !o.waitFwd, "spacing walk: a leader (C4 carrier, VIP) never waits" );
+	in.selfLeads = false;
+	in.n = 0;
+	o = SpacingWalk( in );
+	Check( !o.waitFwd && o.lateral == 0.0f && o.waitOn == -1, "spacing walk: no mates -> zero" );
+	in.n = 2;
+	m[0] = MateAt( 0.0f, 100.0f, 3 );
+	m[1] = MateAt( 0.0f, 60.0f, 4 );
+	o = SpacingWalk( in );
+	Check( o.lateral <= 1.0f && o.lateral > 0.0f, "spacing walk: lateral stays within 1" );
+}
+
+void TestBotSpacingSlide( void )
+{
+	Vec3 dir;
+	float need;
+	Mate m[2];
+	m[0] = MateAt( 0.0f, 100.0f, 3 );		// left of a bot aiming along +x
+	Check( !SpacingSlide( Vec3{ 0, 0, 0 }, Vec3{ 1, 0, 0 }, 157.0f, m, 0, dir, need ), "spacing slide: no mates -> false" );
+	m[0] = MateAt( 400.0f, 0.0f, 3 );
+	Check( !SpacingSlide( Vec3{ 0, 0, 0 }, Vec3{ 1, 0, 0 }, 157.0f, m, 1, dir, need ), "spacing slide: nobody within the radius -> false" );
+	m[0] = MateAt( 0.0f, 100.0f, 3 );
+	bool ok = SpacingSlide( Vec3{ 0, 0, 0 }, Vec3{ 1, 0, 0 }, 157.0f, m, 1, dir, need );
+	Check( ok && Near( dir.x, 0.0f ) && dir.y < -0.99f && Near( dir.z, 0.0f ), "spacing slide: perpendicular to the aim, away from the mate" );
+	Check( need > 50.0f && need <= kSpacingSlideMax + 0.01f, "spacing slide: the distance to the radius" );
+	m[0] = MateAt( 0.0f, 10.0f, 3 );
+	SpacingSlide( Vec3{ 0, 0, 0 }, Vec3{ 1, 0, 0 }, 157.0f, m, 1, dir, need );
+	Check( Near( need, kSpacingSlideMax ), "spacing slide: capped at 128 u" );
+	m[0] = MateAt( 0.0f, 100.0f, 3 );
+	m[1] = MateAt( 0.0f, -300.0f, 4 );
+	SpacingSlide( Vec3{ 0, 0, 0 }, Vec3{ 1, 0, 0 }, 157.0f, m, 2, dir, need );
+	Check( dir.y < 0.0f, "spacing slide: mates on both sides -> the side with the larger gap" );
+	m[0] = MateAt( 0.0f, 100.0f, 3, true );
+	Check( !SpacingSlide( Vec3{ 0, 0, 0 }, Vec3{ 1, 0, 0 }, 157.0f, m, 1, dir, need ), "spacing slide: an exempt mate is ignored" );
+	m[0] = MateAt( 0.0f, 100.0f, 3 );
+	m[1] = MateAt( 0.0f, 50.0f, 4 );
+	Check( NearestTooClose( Vec3{ 0, 0, 0 }, 157.0f, m, 2 ) == 1 && NearestTooClose( Vec3{ 0, 0, 0 }, 30.0f, m, 2 ) == -1, "nearest too close: the nearest, -1 for none" );
+	m[1] = MateAt( 0.0f, 50.0f, 4, true );
+	Check( NearestTooClose( Vec3{ 0, 0, 0 }, 157.0f, m, 2 ) == 0, "nearest too close: exempt skipped" );
 }
 
 void BotSelfTest_f( void )
@@ -2682,6 +2811,10 @@ void BotSelfTest_f( void )
 	TestBotSplitDefence();
 	TestBotSplitAttack();
 	TestBotZoneGuard();
+	TestBotSpacingActive();
+	TestBotSpacingRadius();
+	TestBotSpacingWalk();
+	TestBotSpacingSlide();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
