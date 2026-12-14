@@ -595,6 +595,7 @@ cvar_t tf_dev_bot_blindfire_cvar = { "tf_dev_bot_blindfire", "-1", 0 };		// P15b
 void TF_Bot_RegisterBlindTest( void );
 void TF_Bot_RegisterGrenadeTest( void );
 void TF_Bot_RegisterShieldTest( void );
+void TF_Bot_RegisterReactTest( void );
 #endif
 
 void tf_bot_manager::RegisterCvars( void )
@@ -622,6 +623,7 @@ void tf_bot_manager::RegisterCvars( void )
 	CVAR_REGISTER( &tf_dev_bot_throwhold_cvar );
 	TF_Bot_RegisterGrenadeTest();
 	TF_Bot_RegisterShieldTest();
+	TF_Bot_RegisterReactTest();
 	CVAR_REGISTER( &tf_dev_flash_spare_cvar );
 	TF_Bot_RegisterBlindTest();
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_pause", Cmd_DevPause_f );
@@ -676,16 +678,46 @@ bool tf_bot_manager::IsBot( const CBasePlayer *pl )
 	return idx >= 1 && idx < 33 && g_bots[idx] != nullptr;
 }
 
-void tf_bot_manager::OnDamaged( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker )
+void tf_bot_manager::OnDamaged( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, float damage )
 {
 	CTfBot *b = victim ? Find( victim->entindex()) : nullptr;
 #ifdef TF_DEV_TESTS
 	if( b )
 		ALERT( at_aiconsole, "TFBOT damaged slot=%d health=%.0f\n", victim->entindex(), victim->pev->health );
 #endif
-	entvars_t *from = inflictor ? inflictor : attacker;
-	if( b && from )
-		b->NoteHit( from->origin, gpGlobals->time );
+	// P15bb.2 D1: who is the attacker. A bullet or blow: a living hostile player. A blast (the inflictor is not a player): the thrower, only when the bot knows him.
+	// The world, a fall, a trigger, a teammate and the bot himself are no attacker: no hit knowledge and no turn.
+	if( b )
+	{
+		const float now = gpGlobals->time;
+		CBaseEntity *a = attacker ? CBaseEntity::Instance( attacker ) : nullptr;
+		CBaseEntity *inf = inflictor ? CBaseEntity::Instance( inflictor ) : nullptr;
+		tf_bot::HitFacts f = {};
+		f.attackerIsPlayer = a && a->IsPlayer();
+		f.attackerAlive = f.attackerIsPlayer && a->IsAlive();
+		f.attackerIsVictim = a == victim;
+		f.attackerHostile = f.attackerIsPlayer && tf_bot_perception::IsHostile( victim, a );
+		f.inflictorIsPlayer = inf ? inf->IsPlayer() : f.attackerIsPlayer;
+		if( f.attackerIsPlayer )
+		{
+			const tf_bot::Entry *k = b->Mem().LastKnown( a->entindex());
+			f.attackerKnown = k && ( k->src == tf_bot::KnowSource::Seen || k->src == tf_bot::KnowSource::LastSeen );
+		}
+		const tf_bot::HitKind kind = tf_bot::AttributeHit( f );
+		if( kind != tf_bot::HitKind::None )
+		{
+			const Vector eye = ((CBasePlayer *)a )->EyePosition();
+			b->NoteHit( eye, now );
+			b->OnHit( a->entindex(), kind, eye, damage, now );
+		}
+		else
+		{
+			const char *why = !f.attackerIsPlayer ? "world" : ( f.attackerIsVictim ? "self" : ( !f.attackerHostile ? "teammate" : ( !f.attackerAlive ? "gone" : "unknown-thrower" )));
+			b->LogHitIgnored( why, now );
+			if( f.attackerIsPlayer && f.attackerAlive && f.attackerHostile && !f.inflictorIsPlayer && inflictor )
+				b->NoteHit( inflictor->origin, now );		// an unknown thrower's blast: the hit knowledge as before (P15ba.10), no turn
+		}
+	}
 	// a bot that hurts a teammate: logged (the friendly-fire evidence; a bot never fires with a teammate in the line)
 	if( attacker && victim && attacker != victim->pev && ( attacker->flags & FL_FAKECLIENT ) && tf_mode::Active() && tf_mode::Active()->HasTeams())
 	{

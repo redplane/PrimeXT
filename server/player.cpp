@@ -336,7 +336,7 @@ int CBasePlayer :: TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, 
 	float flBonus;
 
 	if ( flDamage > 0 && FBitSet( pev->flags, FL_FAKECLIENT ))
-		tf_bot_manager::OnDamaged( this, pevInflictor, pevAttacker );	// P15o phase B: the Hit knowledge of a bot
+		tf_bot_manager::OnDamaged( this, pevInflictor, pevAttacker, flDamage );	// P15o phase B: the Hit knowledge of a bot
 
 	flBonus = ARMOR_BONUS;
 	flRatio = ARMOR_RATIO;

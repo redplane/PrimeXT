@@ -29,6 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_blind.h"
 #include "bot/tf_bot_grenade.h"
 #include "bot/tf_bot_shield.h"
+#include "bot/tf_bot_react.h"
 #include "weapons/tf_ballistics.h"
 #include "weapons/tf_shield.h"
 #include "weapons/m61.h"
@@ -2012,6 +2013,137 @@ void TestBotGrenadeOverGun( void )
 	Check( kGrenadeLostGrace > 0.1f && kGrenadeLostGrace < kDuelMinTime, "grenade over gun: the lost-sight grace is longer than one brain tick" );
 }
 
+// P15bb.2: bots answer an attack fast, also from behind
+void TestBotHitReactRows( void )
+{
+	const struct { Difficulty d; float b, t, s; } rows[4] = { { Difficulty::Easy, 1.2f, 300.0f, 0.40f }, { Difficulty::Normal, 0.8f, 450.0f, 0.25f }, { Difficulty::Hard, 0.5f, 720.0f, 0.12f }, { Difficulty::Expert, 0.5f, 900.0f, 0.08f } };
+	bool ok = true;
+	for( int i = 0; i < 4; i++ )
+	{
+		const HitReactRow &r = HitRowFor( rows[i].d );
+		ok = ok && Near( r.budget, rows[i].b ) && Near( r.turnRate, rows[i].t ) && Near( r.sightReaction, rows[i].s );
+	}
+	Check( ok, "hit react rows: easy 1.2 / 300 / 0.40, normal 0.8 / 450 / 0.25, hard 0.5 / 720 / 0.12, expert 0.5 / 900 / 0.08" );
+	bool below = true;
+	for( int i = 0; i < 4; i++ )
+		below = below && WorstCaseAnswer( HitRowFor( rows[i].d ), 100.0f, kAnswerTick ) < HitRowFor( rows[i].d ).budget;
+	Check( below, "hit react rows: the worst case (attacker straight behind, 100 degree view) is inside the budget for every difficulty" );
+	const float e = WorstCaseAnswer( HitRowFor( Difficulty::Expert ), 100.0f, kAnswerTick ), h = WorstCaseAnswer( HitRowFor( Difficulty::Hard ), 100.0f, kAnswerTick );
+	const float n = WorstCaseAnswer( HitRowFor( Difficulty::Normal ), 100.0f, kAnswerTick ), z = WorstCaseAnswer( HitRowFor( Difficulty::Easy ), 100.0f, kAnswerTick );
+	Check( e < h && h < n && n < z, "hit react rows: the worst case rises from expert to easy" );
+	Check( Near( e, 0.324f, 0.01f ) && Near( h, 0.401f, 0.01f ) && Near( n, 0.64f, 0.01f ) && Near( z, 0.933f, 0.01f ), "hit react rows: the worst case is 0.32 / 0.40 / 0.64 / 0.93 s" );
+	Check( HitRowFor( Difficulty::Hard ).budget <= 0.5f && HitRowFor( Difficulty::Expert ).budget <= 0.5f, "hit react rows: hard and expert answer within 0.5 s (AC1)" );
+	Check( Near( HitRowFor( (Difficulty)9 ).budget, 0.8f ), "hit react rows: an unknown difficulty gives the normal row" );
+	Check( Near( kAnswerTick, 0.05f ) && kAnswerDesire > 96.0f && kAnswerDesire < 100.0f, "hit react rows: tick 0.05 s, desire between Retreat 96 and EscapeFromBomb 100" );
+	bool turnFaster = true;
+	for( int i = 0; i < 4; i++ )
+		turnFaster = turnFaster && HitRowFor( rows[i].d ).turnRate > RowFor( rows[i].d ).turnRate && HitRowFor( rows[i].d ).sightReaction < RowFor( rows[i].d ).reaction;
+	Check( turnFaster, "hit react rows: the answer turns faster and sees sooner than the ordinary row" );
+}
+
+void TestBotHitAttribution( void )
+{
+	HitFacts f = { true, true, false, true, true, false };
+	Check( AttributeHit( f ) == HitKind::Bullet, "hit attribution: a hostile living player's bullet -> Bullet" );
+	HitFacts d = f; d.attackerAlive = false;
+	Check( AttributeHit( d ) == HitKind::None, "hit attribution: the attacker already dead -> None" );
+	HitFacts w = f; w.attackerIsPlayer = false;
+	Check( AttributeHit( w ) == HitKind::None, "hit attribution: no player attacker (world, fall, trigger, bomb) -> None (AC5)" );
+	HitFacts s = f; s.attackerIsVictim = true;
+	Check( AttributeHit( s ) == HitKind::None, "hit attribution: the victim himself -> None" );
+	HitFacts t = f; t.attackerHostile = false;
+	Check( AttributeHit( t ) == HitKind::None, "hit attribution: a teammate -> None" );
+	HitFacts b = f; b.inflictorIsPlayer = false; b.attackerKnown = true;
+	Check( AttributeHit( b ) == HitKind::Blast, "hit attribution: a grenade of a known hostile thrower -> Blast" );
+	b.attackerKnown = false;
+	Check( AttributeHit( b ) == HitKind::None, "hit attribution: a grenade of an unknown thrower -> None" );
+	b.attackerKnown = true; b.attackerHostile = false;
+	Check( AttributeHit( b ) == HitKind::None, "hit attribution: a grenade of a teammate -> None" );
+}
+
+void TestBotPickHitAttacker( void )
+{
+	Check( PickHitAttacker( nullptr, 0, -1, 9.0f ) == -1, "pick hit attacker: empty -> -1" );
+	HitCand a = { 5, false, 30.0f, 0.2f, 500.0f }, b = { 6, true, 5.0f, 0.2f, 900.0f };
+	HitCand two[2] = { a, b };
+	Check( PickHitAttacker( two, 2, -1, 9.0f ) == 6, "pick hit attacker: the one in view beats the unseen one that did more damage" );
+	HitCand c = { 7, false, 5.0f, 0.3f, 400.0f };
+	HitCand cur[2] = { a, c };
+	cur[1].damage1s = 50.0f;
+	Check( PickHitAttacker( cur, 2, 5, 9.0f ) == 5, "pick hit attacker: the current one, who hit within 1 s, is kept" );
+	HitCand old[2] = { a, c };
+	old[0].lastHitAgo = 1.5f;
+	old[1].damage1s = 50.0f;
+	Check( PickHitAttacker( old, 2, 5, 9.0f ) == 7, "pick hit attacker: the current one lost his claim after 1 s: the most damage wins" );
+	HitCand tie[2] = { { 8, false, 10.0f, 0.2f, 700.0f }, { 9, false, 10.0f, 0.2f, 300.0f } };
+	Check( PickHitAttacker( tie, 2, -1, 9.0f ) == 9, "pick hit attacker: a tie goes to the nearer" );
+	HitCand gap[2] = { { 5, false, 5.0f, 1.5f, 500.0f }, { 6, true, 5.0f, 0.1f, 500.0f } };
+	Check( PickHitAttacker( gap, 2, 5, 0.2f ) == 5 && PickHitAttacker( gap, 2, 5, 0.6f ) == 6, "pick hit attacker: a switch waits for the 0.5 s gap" );
+}
+
+void TestBotStepHitReact( void )
+{
+	ReactIn in = {};
+	in.phase = ReactPhase::Idle;
+	in.budget = 0.5f;
+	ReactOut o = StepHitReact( in );
+	Check( o.phase == ReactPhase::Idle && !o.pushAnswer && !o.pushFight && !o.end, "step hit react: Idle and no hit stays Idle" );
+	in.newHit = true;
+	o = StepHitReact( in );
+	Check( o.phase == ReactPhase::Turn && o.pushAnswer && !o.pushFight, "step hit react: Idle + a hit -> Turn, AnswerHit pushed" );
+	in.attackerSeen = true;
+	o = StepHitReact( in );
+	Check( o.phase == ReactPhase::Engage && o.pushFight && !o.pushAnswer, "step hit react: Idle + a hit by an enemy already in view -> Engage at once" );
+	in = ReactIn{}; in.phase = ReactPhase::Turn; in.budget = 0.5f; in.attackerSeen = true; in.viewErrDeg = 90.0f;
+	o = StepHitReact( in );
+	Check( o.phase == ReactPhase::Engage && o.pushFight, "step hit react: Turn + the attacker seen -> Engage, fight pushed (AC2)" );
+	in = ReactIn{}; in.phase = ReactPhase::Turn; in.budget = 0.5f; in.viewErrDeg = 5.0f; in.facedUnseenFor = 0.45f; in.sinceStart = 0.6f;
+	o = StepHitReact( in );
+	Check( o.pushCover && o.end && o.phase == ReactPhase::Idle && !o.pushFight, "step hit react: Turn, facing the point 0.4 s without a sighting -> cover, end (AC3)" );
+	in.facedUnseenFor = 0.3f;
+	o = StepHitReact( in );
+	Check( !o.pushCover && !o.end && o.phase == ReactPhase::Turn, "step hit react: Turn, faced only 0.3 s -> keeps looking" );
+	in.facedUnseenFor = 0.0f; in.viewErrDeg = 120.0f;
+	o = StepHitReact( in );
+	Check( !o.pushCover && o.phase == ReactPhase::Turn, "step hit react: Turn with the view still far off and nobody seen -> stays Turn, no early cover" );
+	in.viewErrDeg = 5.0f; in.facedUnseenFor = 0.5f; in.attackerGone = true;
+	o = StepHitReact( in );
+	Check( o.end && !o.pushCover, "step hit react: Turn, the attacker gone -> end without cover" );
+	in = ReactIn{}; in.phase = ReactPhase::Engage; in.budget = 0.5f; in.attackerGone = true;
+	o = StepHitReact( in );
+	Check( o.end && o.phase == ReactPhase::Idle, "step hit react: Engage, the attacker gone -> end" );
+	in = ReactIn{}; in.phase = ReactPhase::Engage; in.budget = 0.5f; in.sinceStart = 3.6f;
+	o = StepHitReact( in );
+	Check( o.end, "step hit react: Engage past budget + 3 s -> end" );
+	in.sinceStart = 3.0f;
+	o = StepHitReact( in );
+	Check( !o.end && o.phase == ReactPhase::Engage, "step hit react: Engage inside the window continues" );
+	in = ReactIn{}; in.phase = ReactPhase::Idle; in.newHit = true; in.blind = true; in.budget = 0.5f;
+	o = StepHitReact( in );
+	Check( o.phase == ReactPhase::Idle && !o.pushAnswer && !o.pushFight, "step hit react: a blind bot ignores the hit (D8)" );
+	in.blind = false; in.defuseAlmostDone = true;
+	o = StepHitReact( in );
+	Check( o.phase == ReactPhase::Idle && !o.pushAnswer, "step hit react: a defuser 1 s from done keeps defusing (D7)" );
+	in = ReactIn{}; in.phase = ReactPhase::Engage; in.blind = true; in.budget = 0.5f;
+	o = StepHitReact( in );
+	Check( o.end && o.phase == ReactPhase::Idle, "step hit react: a reaction running when the flash hits ends" );
+	Check( strcmp( ReactPhaseName( ReactPhase::Idle ), "idle" ) == 0 && strcmp( ReactPhaseName( ReactPhase::Turn ), "turn" ) == 0 && strcmp( ReactPhaseName( ReactPhase::Engage ), "engage" ) == 0, "step hit react: phase names" );
+}
+
+void TestBotAnswerTaskDesire( void )
+{
+	const float a = TaskStack::DefaultDesire( TaskId::AnswerHit );
+	Check( Near( a, 97.0f ) && Near( a, kAnswerDesire ), "answer task: desire 97" );
+	Check( a > TaskStack::DefaultDesire( TaskId::MoveToPosition ) && a > TaskStack::DefaultDesire( TaskId::Camp ) && a > TaskStack::DefaultDesire( TaskId::PlantBomb ) && a > TaskStack::DefaultDesire( TaskId::DefuseBomb ) && a > TaskStack::DefaultDesire( TaskId::Retreat ), "answer task: above every mission task (move, camp, plant, defuse) and the blind retreat (AC4)" );
+	Check( a < TaskStack::DefaultDesire( TaskId::EscapeFromBomb ), "answer task: below the bomb escape" );
+	TaskStack ts;
+	ts.Push( TaskStack::Make( TaskId::MoveToPosition ));
+	ts.Push( TaskStack::Make( TaskId::AnswerHit, 3 ));
+	Check( ts.Current().id == TaskId::AnswerHit, "answer task: it takes over from a mission walk" );
+	ts.Remove( TaskId::AnswerHit );
+	Check( ts.Current().id == TaskId::MoveToPosition, "answer task: the mission task is the highest again when it ends (AC4)" );
+}
+
 // P15bb.1 D3: with a gun target elsewhere no throw, no flank window, no close-in
 void TestBotShieldTacticGunElsewhere( void )
 {
@@ -2169,6 +2301,11 @@ void BotSelfTest_f( void )
 	TestBotTargetShieldPreference();
 	TestBotGrenadeOverGun();
 	TestBotShieldTacticGunElsewhere();
+	TestBotHitReactRows();
+	TestBotHitAttribution();
+	TestBotPickHitAttacker();
+	TestBotStepHitReact();
+	TestBotAnswerTaskDesire();
 	TestBotShieldPosture();
 	TestBotShieldFlank();
 	TestBotShieldLanding();

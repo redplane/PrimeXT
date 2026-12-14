@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_blind.h"
 #include "bot/tf_bot_grenade.h"
 #include "bot/tf_bot_shield.h"
+#include "bot/tf_bot_react.h"
 #include "nav/tf_nav_blockers.h"
 
 class CBasePlayer;
@@ -61,6 +62,24 @@ public:
 	tf_bot::Memory &Mem( void ) { return m_mem; }
 	Percept &Pc( void ) { return m_pc; }
 	void NoteHit( const Vector &from, float now );
+	// P15bb.2: a bot answers an attack fast (tf_bot_react.h; tf_bot_react_run.cpp)
+	struct HitReact
+	{
+		tf_bot::ReactPhase phase = tf_bot::ReactPhase::Idle;
+		int attacker = -1;
+		Vector point = Vector( 0, 0, 0 );
+		float startAt = -100.0f, facedUnseenAt = -1.0f, switchAt = -100.0f, lastSeenAt = -100.0f, hitAt = -100.0f;
+		bool newHit = false, answered = true, kindBlast = false, covered = false, attackerDied = false;
+		float firstShot = -1.0f;		// seconds from the first hit to the first aimed shot at the attacker (-1: none yet)
+		float logAt = 0.0f;
+		int attacks = 0;			// attack decisions (at anyone) since the first hit, while the answer window is open
+		struct Recent { int ent; float dmg; float at; } recent[4] = { { -1, 0, -100 }, { -1, 0, -100 }, { -1, 0, -100 }, { -1, 0, -100 } };
+	};
+	void OnHit( int attacker, tf_bot::HitKind k, const Vector &point, float dmg, float now );	// TakeDamage: a hit with a known attacker (never the world, a teammate or himself)
+	void LogHitIgnored( const char *why, float now );
+	float ReactionFor( int ent, float now ) const;		// ReactionNow, shortened while this enemy is the attacker of a running reaction
+	const HitReact &ReactNow( void ) const { return m_react; }
+	bool ReactActive( void ) const { return m_react.phase != tf_bot::ReactPhase::Idle; }
 	float NextPerception( void ) const { return m_nextPerception; }
 	void SchedulePerception( float t ) { m_nextPerception = t; }
 	void ClearKnowledge( void );
@@ -123,6 +142,10 @@ private:
 	void StepWalk( CBasePlayer *pl, float dt );
 	// phase B (tf_bot_brain.cpp)
 	void BrainDecide( CBasePlayer *pl, float now );
+	int ReactForcedTarget( void ) const;		// P15bb.2: the attacker while he is in view during a reaction, else -1
+	void ReactTick( CBasePlayer *pl, float now, bool haveSeen );	// P15bb.2: the reaction state machine (after the target pick)
+	void AnswerStep( CBasePlayer *pl, float dt );		// P15bb.2: the AnswerHit task: stand, turn toward the shot
+	void ReactAnswerLog( float now, int target );		// the first aimed shot at the attacker
 	void RunTask( CBasePlayer *pl, float dt );
 	void FightStep( CBasePlayer *pl, float dt );
 	void MeleeFightStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt );		// P15as.4: the knife in hand: approach into reach, then slash (never stab)
@@ -195,6 +218,8 @@ private:
 	float m_nextPerception = 0.0f, m_nextBrain = 0.0f, m_nextWeapon = 0.0f, m_nextReload = 0.0f;
 	int m_targetEnt = -1;
 	float m_targetSince = 0.0f, m_targetLostAt = 0.0f, m_hitAt = -100.0f;
+	HitReact m_react;		// P15bb.2
+	float m_hitIgnoredAt = -100.0f;
 	bool m_triggerDown = false;
 	Vector m_huntPos = Vector( 0, 0, 0 );
 	float m_huntUntil = 0.0f;

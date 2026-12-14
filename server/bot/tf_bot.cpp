@@ -57,7 +57,7 @@ CBasePlayer *CTfBot::Player( void ) const
 
 static const char *TaskLogName( tf_bot::TaskId id )
 {
-	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break", "retreat", "throw" };
+	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break", "retreat", "throw", "answer" };
 	const int i = (int)id;
 	return ( i >= 0 && i < (int)( sizeof( n ) / sizeof( n[0] ))) ? n[i] : "?";
 }
@@ -163,7 +163,7 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 	const float now = gpGlobals->time;
 	if( now >= m_nextBrain )
 	{
-		m_nextBrain = now + 0.1f + 0.002f * m_index;
+		m_nextBrain = now + ( ReactActive() ? tf_bot::kAnswerTick : 0.1f + 0.002f * m_index );		// P15bb.2: 20 Hz while a reaction runs
 		tf_bot_perception::Update( *this, now );
 		BrainDecide( pl, now );
 	}
@@ -178,7 +178,7 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 		if( cur == tf_bot::TaskId::Normal )
 			m_state = tf_bot_nav::Available() ? Roam::NeedGoal : Roam::Hold;
 	}
-	if( m_stand && cur != tf_bot::TaskId::FightEnemy && cur != tf_bot::TaskId::PickupItem && cur != tf_bot::TaskId::SeekCover && cur != tf_bot::TaskId::ThrowGrenade )	// the test stand-still still lets the ammo rules walk (D3)
+	if( m_stand && cur != tf_bot::TaskId::FightEnemy && cur != tf_bot::TaskId::PickupItem && cur != tf_bot::TaskId::SeekCover && cur != tf_bot::TaskId::ThrowGrenade && cur != tf_bot::TaskId::AnswerHit )	// the test stand-still still lets the ammo rules walk (D3)
 	{
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 		return;

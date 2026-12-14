@@ -33,6 +33,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/tf_mode.h"
 #include "tf_flash_trace.h"
 #include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_weapon_switch.h"
+#include "tf_vip_server.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_nav.h"
@@ -46,7 +48,7 @@ using namespace tf_bot;
 namespace
 {
 float g_targetHealth = 0.0f, g_botHealth = 0.0f;
-int g_fragStart = 0, g_flashStart = 0;
+int g_fragStart = 0, g_flashStart = 0, g_groupA = 0, g_groupB = 0;
 float g_pushDist = 0.0f;
 Vector g_targetPos = Vector( 0, 0, 0 );
 int g_thrownBase[33] = {};
@@ -429,10 +431,13 @@ void Cmd_TestBotGrenade_f( void )
 		Line( "gracecheck", b->ThrownTotal() == g_thrownBase[idx] && !b->Throwing() && !b->Throwing(), "thrown=%d active=%d", b->ThrownTotal() - g_thrownBase[idx], b->Throwing() ? 1 : 0 );
 		return;
 	}
-	// group <a#> <b#>      two enemies 100 u apart in plain view about 420 u ahead (Group is the one opportunity that may throw at visible enemies; run with tf_dev_bot_throwwill 1)
-	// groupcheck           a frag was thrown or is in the pin pull with why=group, never aborted for a gun target
-	if( !strcmp( stage, "group" ))
+	// group <a#> <b#>      two enemies 100 u apart in plain view about 420 u ahead (run with tf_dev_bot_throwwill 1)
+	// groupcheck           P15bb.1a: two plain enemies are shot, not grenaded: no throw, no Group pin pull, the bot's target is one of the two (the TFBOT fire lines show the shots)
+	// groupshield <a#> <b#>  the same pair, each holding the ballistic shield facing the bot (the bot's gun cannot hurt either of them): no gun target, so a Group frag is still thrown
+	// groupshieldcheck     a frag was thrown or is in the pin pull (why=group or the shield tactic), never aborted for a gun target
+	if( !strcmp( stage, "group" ) || !strcmp( stage, "groupshield" ))
 	{
+		const bool shields = !strcmp( stage, "groupshield" );
 		CBasePlayer *other = CMD_ARGC() > 4 ? ResolveArg( bot, CMD_ARGV( 4 )) : nullptr;
 		if( !target || !other || target == other )
 		{
@@ -445,7 +450,8 @@ void Cmd_TestBotGrenade_f( void )
 		for( int k = 0; k < 36 && !placed; k++ )
 		{
 			const float r = yaw + ( k % 2 ? 1 : -1 ) * ( k / 2 ) * 0.17f;
-			for( float d = 420.0f; d >= 360.0f && !placed; d -= 30.0f )
+			const float d0 = CMD_ARGC() > 5 ? (float)atof( CMD_ARGV( 5 )) : 420.0f;		// groupshield <a#> <b#> [dist]
+			for( float d = d0; d >= d0 - 60.0f && !placed; d -= 30.0f )
 			{
 				const Vector c = bot->pev->origin + Vector( cosf( r ), sinf( r ), 0 ) * d;
 				const Vector side( -sinf( r ), cosf( r ), 0 );
@@ -463,6 +469,39 @@ void Cmd_TestBotGrenade_f( void )
 				pair[i]->pev->velocity = g_vecZero;
 				pair[i]->pev->health = pair[i]->pev->max_health = 9999.0f;
 				pair[i]->pev->flags &= ~( FL_NOTARGET | FL_GODMODE );
+				if( shields )
+				{
+					for( CBasePlayerItem *it = pair[i]->m_rgpPlayerItems[0]; it; )		// the shield takes the Primary slot: the rolled primary goes first
+					{
+						CBasePlayerItem *next = it->m_pNext;
+						if( strcmp( STRING( it->pev->classname ), "weapon_ballisticshield" ))
+						{
+							const int ai = it->PrimaryAmmoIndex();
+							pair[i]->RemoveWeapon( it->iWeaponID());
+							pair[i]->RemovePlayerItem( it );
+							it->Kill();
+							if( ai >= 0 )
+								pair[i]->m_rgAmmo[ai] = 0;
+						}
+						it = next;
+					}
+					if( CTfBot *tb = tf_bot_manager::Find( pair[i]->entindex()))
+						tb->SetDuck( true );		// a crouching holder shows no leg under the shield box: nothing for the gun to hit
+					tf_vip_server::GrantScope grant;		// the test hands a bot the shield the way the VIP kit does
+					const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindByCode( "ballistic-shield" );
+					if( we )
+					{
+						pair[i]->TF_GiveWeapon( *we );
+						pair[i]->SelectItem( we->classname, tf_weapon_switch::How::Instant );
+					}
+					const Vector toBot = bot->pev->origin - at[i];
+					const float yawB = atan2f( toBot.y, toBot.x ) * 180.0f / 3.14159265f;
+					if( CTfBot *tb = tf_bot_manager::Find( pair[i]->entindex()))
+						tb->SetView( yawB );
+					pair[i]->pev->angles = Vector( 0, yawB, 0 );
+					pair[i]->pev->v_angle = pair[i]->pev->angles;
+					pair[i]->pev->fixangle = 1;
+				}
 				if( CTfBot *tb = tf_bot_manager::Find( pair[i]->entindex()))
 				{
 					tb->SetPaused( true );
@@ -474,14 +513,25 @@ void Cmd_TestBotGrenade_f( void )
 		g_fragStart = nFrag;
 		b->SetPaused( false );
 		b->SetStand( true );
-		Line( "group", placed, "two enemies %.0f u apart in plain view", placed ? ( oa - ob ).Length() : 0.0f );
+		g_groupA = target ? target->entindex() : 0;
+		g_groupB = other ? other->entindex() : 0;
+		Line( shields ? "groupshield" : "group", placed, "two enemies %.0f u apart in plain view%s", placed ? ( oa - ob ).Length() : 0.0f, shields ? ", each behind a ballistic shield facing the bot" : "" );
 		return;
 	}
 	if( !strcmp( stage, "groupcheck" ))
 	{
 		const bool threw = b->ThrownTotal() > g_thrownBase[idx];
 		const bool inHand = b->Throwing() && b->ThrowNow().why == Opportunity::Group;
-		Line( "groupcheck", threw || inHand, "thrown=%d active=%d why=%s", b->ThrownTotal() - g_thrownBase[idx], b->Throwing() ? 1 : 0, OpportunityName( b->ThrowNow().why ));
+		const int tgt = b->TestTargetEnt();
+		Line( "groupcheck", !threw && !inHand && ( tgt == g_groupA || tgt == g_groupB ), "thrown=%d active=%d target=%d pair=%d,%d (shot, not grenaded)", b->ThrownTotal() - g_thrownBase[idx], b->Throwing() ? 1 : 0, tgt, g_groupA, g_groupB );
+		return;
+	}
+	if( !strcmp( stage, "groupshieldcheck" ))
+	{
+		const bool threw = b->ThrownTotal() > g_thrownBase[idx];
+		const bool inHand = b->Throwing();
+		CBasePlayer *pa = (CBasePlayer *)UTIL_PlayerByIndex( g_groupA ), *pb = (CBasePlayer *)UTIL_PlayerByIndex( g_groupB );
+		Line( "groupshieldcheck", threw || inHand, "thrown=%d active=%d why=%s holders-ducking=%d,%d", b->ThrownTotal() - g_thrownBase[idx], b->Throwing() ? 1 : 0, OpportunityName( b->ThrowNow().why ), ( pa && ( pa->pev->flags & FL_DUCKING )) ? 1 : 0, ( pb && ( pb->pev->flags & FL_DUCKING )) ? 1 : 0 );
 		return;
 	}
 	if( !strcmp( stage, "abortcheck" ))
