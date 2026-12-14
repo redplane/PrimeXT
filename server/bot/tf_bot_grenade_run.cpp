@@ -498,6 +498,18 @@ struct Opp
 }
 
 // ---- the 2 Hz check ----
+// P15bb.1a: the bot's current target is a Seen gun target within gun range (not a shield holder it cannot hurt): it is shooting him, or about to (the reaction time before the first shot counts)
+bool CTfBot::ShootingGunTarget( CBasePlayer *pl, float now ) const
+{
+	( void )now;
+	if( m_targetEnt <= 0 )
+		return false;
+	for( int i = 0; i < m_pc.seenCount; i++ )
+		if( m_pc.seen[i].ent == m_targetEnt )
+			return m_pc.seen[i].dist <= kGunTargetRange && !ShieldBlocked( pl, m_pc.seen[i] );
+	return false;
+}
+
 #ifdef TF_DEV_TESTS
 void CTfBot::TestForceDuel( int ent, float lostAgo, float duelTime )
 {
@@ -678,7 +690,7 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 		return;
 	}
 	// P15bb.1 D4 (Q18): a gun target in plain view is shot, not grenaded: only a Group, or no gun target in view (the enemy is behind cover)
-	if( !GrenadeOverGun( GunVsGrenadeIn{ o.kind, GunTargetInView( pl, now, 0 ) } ))
+	if( !GrenadeOverGun( GunVsGrenadeIn{ o.kind, GunTargetInView( pl, now, 0 ), ShootingGunTarget( pl, now ) } ))
 	{
 		if( now >= m_gunSkipLogAt )
 		{
@@ -884,7 +896,7 @@ void CTfBot::ThrowStep( CBasePlayer *pl, float dt )
 			why = "timeout";
 		else if( now - m_hitAt < 0.5f )
 			why = "hit";
-		else if( t.why != Opportunity::Group && GunTargetInView( pl, now, 0 ))
+		else if(( t.why != Opportunity::Group && GunTargetInView( pl, now, 0 )) || ( t.why == Opportunity::Group && ShootingGunTarget( pl, now )))
 			why = "gun-target";		// P15bb.1 D4: a gun target is in plain view: the pin goes back in and the bot shoots (a Group throw is the exception: it was decided for bunched enemies)
 		else
 			for( int i = 0; i < m_pc.seenCount && !why; i++ )

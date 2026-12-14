@@ -37,7 +37,9 @@ bool GrenadeOverGun( const GunVsGrenadeIn &in )
 {
 	if( in.opp == Opportunity::None )
 		return false;
-	return in.opp == Opportunity::Group || !in.gunTargetInView;
+	if( in.opp == Opportunity::Group )
+		return !in.shootingGroupMember;		// P15bb.1a (human 2026-12-15): bunched enemies, but one is a gun target it is already shooting: it keeps shooting
+	return !in.gunTargetInView;
 }
 
 float ThrowWill( Difficulty d )

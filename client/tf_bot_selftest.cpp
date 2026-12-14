@@ -2007,6 +2007,7 @@ void TestBotGrenadeOverGun( void )
 		ok = ok && GrenadeOverGun( GunVsGrenadeIn{ o, false } ) && !GrenadeOverGun( GunVsGrenadeIn{ o, true } );
 	Check( ok, "grenade over gun: hunt / route / duel / shield / entry only when no gun target is in view" );
 	Check( GrenadeOverGun( GunVsGrenadeIn{ Opportunity::Group, true } ) && GrenadeOverGun( GunVsGrenadeIn{ Opportunity::Group, false } ), "grenade over gun: a group (2+ bunched) is allowed with or without a gun target" );
+	Check( GrenadeOverGun( GunVsGrenadeIn{ Opportunity::Group, true, false } ) && GrenadeOverGun( GunVsGrenadeIn{ Opportunity::Group, false, false } ) && !GrenadeOverGun( GunVsGrenadeIn{ Opportunity::Group, true, true } ) && !GrenadeOverGun( GunVsGrenadeIn{ Opportunity::Group, false, true } ), "grenade over gun: a group is refused only while the bot is already shooting a gun target (P15bb.1a)" );
 	Check( !GrenadeOverGun( GunVsGrenadeIn{ Opportunity::None, false } ) && !GrenadeOverGun( GunVsGrenadeIn{ Opportunity::None, true } ), "grenade over gun: no opportunity -> false" );
 	Check( kGrenadeLostGrace > 0.1f && kGrenadeLostGrace < kDuelMinTime, "grenade over gun: the lost-sight grace is longer than one brain tick" );
 }
