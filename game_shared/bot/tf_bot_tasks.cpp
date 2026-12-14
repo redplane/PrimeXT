@@ -15,6 +15,7 @@ float TaskStack::DefaultDesire( TaskId id )
 	switch( id )
 	{
 	case TaskId::EscapeFromBomb: return 100.0f;
+	case TaskId::AnswerHit: return 97.0f;		// P15bb.2: a bot answers an attack: above Defuse / Retreat, below the bomb escape
 	case TaskId::DefuseBomb: return 95.0f;
 	case TaskId::PlantBomb: return 89.0f;
 	case TaskId::Retreat: return 96.0f;		// P15ba.9: above a fight while hit (90), below the bomb escape (100)

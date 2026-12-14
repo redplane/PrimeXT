@@ -39,7 +39,7 @@ constexpr float kRad2Deg = 180.0f / 3.14159265f;
 
 const char *TaskLogName( TaskId id )
 {
-	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break", "retreat", "throw" };
+	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break", "retreat", "throw", "answer" };
 	const int i = (int)id;
 	return ( i >= 0 && i < (int)( sizeof( n ) / sizeof( n[0] ))) ? n[i] : "?";
 }
@@ -73,6 +73,7 @@ void CTfBot::ClearKnowledge( void )
 	m_bombSrc = -1;
 	m_retreat = RetreatState();		// P15ba.9: a new life / round starts unblinded
 	m_face = Face();
+	m_react = HitReact();		// P15bb.2: no reaction survives a death or a round
 	m_flashAt = -100.0f;
 	m_flashImg = 0.0f;
 	m_muffleEnd = 0.0f;
@@ -176,7 +177,10 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 		n++;
 		if( s.dist < nearest ) nearest = s.dist;
 	}
-	const int pick = PickTarget( ti, n );
+	int pick = PickTarget( ti, n );
+	const int forcedTarget = ReactForcedTarget();		// P15bb.2: a reaction in progress fights its attacker as soon as he is in view
+	if( forcedTarget > 0 )
+		pick = forcedTarget;
 	if( pick > 0 && now >= m_targetLogAt )
 	{
 		// log a pick that the shield preference changed (what the plain P15o score would have taken)
@@ -294,6 +298,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 		}
 	}
 
+	ReactTick( pl, now, haveSeen );		// P15bb.2: the answer to a hit: turn, fight, or cover
 	VsShieldStep( pl, now );		// P15ba.8: the tactic against a shield holder (D5, D11), then the bot's own shield posture (D1, D2)
 	ShieldPostureStep( pl, now );
 	NoteKnown( now );		// P15ba.10: what the bot knows about the enemies, then the grenade check
@@ -390,6 +395,7 @@ void CTfBot::RunTask( CBasePlayer *pl, float dt )
 	case TaskId::DestroyBreakable: BreakStep( pl, dt ); break;
 	case TaskId::Retreat: RetreatStep( pl, dt ); break;
 	case TaskId::ThrowGrenade: ThrowStep( pl, dt ); break;
+	case TaskId::AnswerHit: AnswerStep( pl, dt ); break;
 	default: Send( pl, 0.0f, 0.0f, 0.0f, 0, dt ); break;
 	}
 }
@@ -435,7 +441,10 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	const Vector eye = pl->EyePosition();
 	Vector axis = point - eye;
 	const float dist = axis.Length();
-	Look( pl, point, dt, 1.0f );
+	float lookScale = 1.0f;
+	if( m_react.phase != ReactPhase::Idle && m_targetEnt == m_react.attacker )		// P15bb.2: a man snaps round when shot
+		lookScale = fmaxf( 1.0f, HitRowFor( m_difficulty ).turnRate / row.turnRate );
+	Look( pl, point, dt, lookScale );
 	if( dist > 1.0f )
 		axis = axis * ( 1.0f / dist );
 
@@ -455,7 +464,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		return;
 	}
 	FireInput in = {};
-	in.canAim = m_mem.CanAimAt( m_targetEnt, now, ReactionNow( now )) && w && wclass != kClassEquipment && wclass != kClassGrenade && wclass != kClassMelee && wclass != kClassShield && wclass >= 0;
+	in.canAim = m_mem.CanAimAt( m_targetEnt, now, ReactionFor( m_targetEnt, now )) && w && wclass != kClassEquipment && wclass != kClassGrenade && wclass != kClassMelee && wclass != kClassShield && wclass >= 0;
 	if( vsTactic == ShieldTactic::CloseIn || vsTactic == ShieldTactic::FallBack || vsTactic == ShieldTactic::ThrowFrag || vsTactic == ShieldTactic::ThrowFlash )
 		in.canAim = false;		// P15ba.8: nothing it holds hurts him now: no shots into the shield while it closes in, flanks or waits for a throw
 	if( m_targetEnt == m_demoteEnt && now < m_demoteUntil )
@@ -533,6 +542,8 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		return;
 	}
 	m_triggerDown = out.attack;
+	if( out.attack )
+		ReactAnswerLog( now, m_targetEnt );		// P15bb.2
 	if( out.attack && m_firedFor != m_targetEnt )
 	{
 		m_firedFor = m_targetEnt;
@@ -612,7 +623,7 @@ void CTfBot::MeleeFightStep( CBasePlayer *pl, const Entry &te, float dt )
 	const tf_melee::Def *def = act ? tf_melee::DefFor( act->iWeaponID()) : nullptr;
 	const float reach = def ? def->slashReach : 48.0f;
 	MeleeFireInput in = {};
-	in.canAim = m_mem.CanAimAt( m_targetEnt, now, ReactionNow( now ));
+	in.canAim = m_mem.CanAimAt( m_targetEnt, now, ReactionFor( m_targetEnt, now ));
 	in.inCone = inCone;
 	in.friendInLine = in.canAim && tf_bot_perception::FriendInLine( pl, view, dist );
 	in.frozen = tf_mode::RoundFrozen();
@@ -620,6 +631,8 @@ void CTfBot::MeleeFightStep( CBasePlayer *pl, const Entry &te, float dt )
 	in.reach = reach;
 	const MeleeFireOutput out = DecideMeleeFire( in );
 	m_triggerDown = out.attack;
+	if( out.attack )
+		ReactAnswerLog( now, m_targetEnt );		// P15bb.2
 	if( now >= m_meleeLogAt )
 	{
 		m_meleeLogAt = now + 0.5f;
