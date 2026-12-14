@@ -402,6 +402,17 @@ void CTfBot::RunTask( CBasePlayer *pl, float dt )
 
 constexpr float kFriendLineSidestep = 0.8f, kSidestepDist = 64.0f;		// P15bb.1 D5
 
+tf_bot::Vec3 CTfBot::AimShot( CBasePlayer *pl, int targetEnt, const tf_bot::Vec3 &axis, float timeOnTarget, float rollA, float rollB, float &acc, float &cone )
+{
+	// P15bb.3: accuracy = the share of aim rays that land on the body at 20 m; the weapon's cone and the sustained-fire drop apply on top when the shot leaves the gun
+	const int wid = pl->m_pActiveItem ? pl->m_pActiveItem->iWeaponID() : 0;
+	edict_t *tgt = ( targetEnt > 0 && targetEnt <= gpGlobals->maxEntities ) ? INDEXENT( targetEnt ) : nullptr;
+	const bool crouched = tgt && !FNullEnt( tgt ) && ( tgt->v.flags & FL_DUCKING );
+	acc = BotAimAccuracy( m_difficulty, wid, timeOnTarget );
+	cone = BotAimConeDeg( acc, crouched );
+	return BotAimDirection( axis, acc, crouched, rollA, rollB );
+}
+
 void CTfBot::FightStep( CBasePlayer *pl, float dt )
 {
 	const float now = gpGlobals->time;
@@ -555,7 +566,8 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	{
 		// the bot's aim error, on top of the weapon's own cone and the sustained-fire rule (never instead of them)
 		const Vec3 ax = { axis.x, axis.y, axis.z };
-		const Vec3 d = AimDirection( ax, row, now - m_targetSince, m_aimRollA, m_aimRollB );
+		float acc = 0.0f, cone = 0.0f;
+		const Vec3 d = AimShot( pl, m_targetEnt, ax, now - m_targetSince, m_aimRollA, m_aimRollB, acc, cone );
 		m_fireYaw = atan2f( d.y, d.x ) * kRad2Deg;
 		m_firePitch = atan2f( -d.z, sqrtf( d.x * d.x + d.y * d.y )) * kRad2Deg;
 		m_hasFire = true;
@@ -563,9 +575,9 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		if( now >= m_shotLogAt )
 		{
 			m_shotLogAt = now + 0.3f;
-			const float acc = AimAccuracy( row, now - m_targetSince );
+			const AccuracyRange rng = BotAccuracyRange( m_difficulty, pl->m_pActiveItem ? pl->m_pActiveItem->iWeaponID() : 0 );
 			const float err = acosf( bound( -1.0f, d.x * axis.x + d.y * axis.y + d.z * axis.z, 1.0f )) * kRad2Deg;
-			ALERT( at_console, "TFBOT aim slot=%d dist=%.0f accuracy=%.0f%% error=%.1fdeg view-error=%.1fdeg\n", m_index, dist, acc, err, acosf( bound( -1.0f, cosAng, 1.0f )) * kRad2Deg );
+			ALERT( at_console, "TFBOT aim slot=%d dist=%.0f accuracy=%.0f%% cone=%.2fdeg range=%.0f-%.0f error=%.1fdeg view-error=%.1fdeg\n", m_index, dist, acc, cone, rng.low, rng.high, err, acosf( bound( -1.0f, cosAng, 1.0f )) * kRad2Deg );
 		}
 #endif
 	}

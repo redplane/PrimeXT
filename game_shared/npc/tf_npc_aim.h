@@ -24,6 +24,8 @@ float ConeHalfAngleDeg( float accuracy );		// 45 x ( 1 - accuracy / 100 )
 // A direction inside the cone around `axis` (any length, normalised inside; a zero axis gives +X). rollA picks the radius (0..1, uniform over
 // the disc of the cone), rollB the direction around the axis (0..1). Unit result, angle to the axis <= ConeHalfAngleDeg( accuracy ).
 tf_nav::Vec3 Deviate( const tf_nav::Vec3 &axis, float accuracy, float rollA, float rollB );
+// P15bb.3: the same disc sampling with the cone half-angle given in degrees (Deviate = DeviateByCone( ConeHalfAngleDeg( accuracy ) ), bit for bit)
+tf_nav::Vec3 DeviateByCone( const tf_nav::Vec3 &axis, float coneDeg, float rollA, float rollB );
 // Q16: grows while the enemy is visible inside the view cone and the NPC stands still; pauses while it is hidden for < 1 s, outside the
 // cone or while the NPC moves; resets to 0 once it has not been seen for kLostSightReset seconds. Never negative.
 float AdvanceAimTime( float aimTime, float dt, bool enemyVisibleInCone, bool selfStill, float sinceSeen );

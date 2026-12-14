@@ -30,6 +30,14 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_grenade.h"
 #include "bot/tf_bot_shield.h"
 #include "bot/tf_bot_react.h"
+#include "bot/tf_bot_aim.h"
+#include "npc/tf_npc_aim.h"
+#include "weapons/awp.h"
+#include "weapons/scout.h"
+#include "weapons/ak47.h"
+#include "weapons/ar10.h"
+#include "weapons/dragunov.h"
+#include "weapons/m3.h"
 #include "weapons/tf_ballistics.h"
 #include "weapons/tf_shield.h"
 #include "weapons/m61.h"
@@ -59,10 +67,10 @@ void TestBotProfile( void )
 	const float nan = NAN;
 	const struct { Difficulty d; float r[8]; } rows[4] =
 	{
-		{ Difficulty::Easy,   { 0.50f, 150.0f, 20.0f, 55.0f, 1.6f,  5.0f, 85.0f, 0.6f } },
-		{ Difficulty::Normal, { 0.35f, 240.0f, 35.0f, 75.0f, 1.1f, 15.0f, 80.0f, 0.8f } },
-		{ Difficulty::Hard,   { 0.22f, 360.0f, 50.0f, 88.0f, 0.7f, 30.0f, 75.0f, 1.0f } },
-		{ Difficulty::Expert, { 0.12f, 540.0f, 65.0f, 96.0f, 0.4f, 45.0f, 72.0f, 1.0f } },
+		{ Difficulty::Easy,   { 0.50f, 150.0f, 40.0f, 60.0f, 1.6f,  5.0f, 85.0f, 0.6f } },
+		{ Difficulty::Normal, { 0.35f, 240.0f, 60.0f, 70.0f, 1.1f, 15.0f, 80.0f, 0.8f } },
+		{ Difficulty::Hard,   { 0.22f, 360.0f, 70.0f, 85.0f, 0.7f, 30.0f, 75.0f, 1.0f } },
+		{ Difficulty::Expert, { 0.12f, 540.0f, 85.0f, 90.0f, 0.4f, 45.0f, 72.0f, 1.0f } },
 	};
 	bool all = true;
 	for( int i = 0; i < 4; i++ )
@@ -2014,6 +2022,139 @@ void TestBotGrenadeOverGun( void )
 }
 
 // P15bb.2: bots answer an attack fast, also from behind
+// P15bb.3: the share of a deterministic 64 x 64 roll grid through BotAimDirection whose ray (at range) lands inside the model rectangle (percent)
+float GridShare( float acc, bool crouched, float range )
+{
+	const float hw = kBodyHalfWidth, hh = crouched ? kBodyHalfHeightCrouched : kBodyHalfHeight;
+	const Vec3 axis = V( 1, 0, 0 );
+	int in = 0, n = 0;
+	for( int a = 0; a < 64; a++ )
+		for( int b = 0; b < 64; b++ )
+		{
+			const Vec3 d = BotAimDirection( axis, acc, crouched, ( a + 0.5f ) / 64.0f, ( b + 0.5f ) / 64.0f );
+			// the ray hits the plane x = range at ( d.y, d.z ) * range / d.x; the rectangle is |y| <= hw, |z| <= hh
+			const float y = d.y * range / d.x, z = d.z * range / d.x;
+			n++;
+			if( fabsf( y ) <= hw && fabsf( z ) <= hh ) in++;
+		}
+	return 100.0f * in / n;
+}
+
+void TestBotAccuracyTable( void )
+{
+	const Difficulty ds[4] = { Difficulty::Easy, Difficulty::Normal, Difficulty::Hard, Difficulty::Expert };
+	const float lo[4] = { 40, 60, 70, 85 }, hi[4] = { 60, 70, 85, 90 };
+	bool rifle = true;
+	for( int i = 0; i < 4; i++ )
+	{
+		const AccuracyRange r = BotAccuracyRange( ds[i], WEAPON_AK47 );
+		rifle = rifle && Near( r.low, lo[i] ) && Near( r.high, hi[i] );
+	}
+	Check( rifle, "accuracy table: a rifle reads 40-60, 60-70, 70-85, 85-90 for easy, normal, hard, expert" );
+	const AccuracyRange awpE = BotAccuracyRange( Difficulty::Expert, WEAPON_AWP ), scE = BotAccuracyRange( Difficulty::Expert, WEAPON_SCOUT );
+	Check( Near( awpE.low, 85 ) && Near( awpE.high, 100 ) && Near( scE.low, 85 ) && Near( scE.high, 100 ), "accuracy table: expert with the AWP or the Scout goes 85 -> 100" );
+	const AccuracyRange awpH = BotAccuracyRange( Difficulty::Hard, WEAPON_AWP ), awpN = BotAccuracyRange( Difficulty::Normal, WEAPON_SCOUT );
+	Check( Near( awpH.low, 70 ) && Near( awpH.high, 85 ) && Near( awpN.low, 60 ) && Near( awpN.high, 70 ), "accuracy table: the bolt-action bonus is expert only" );
+	const AccuracyRange ar10 = BotAccuracyRange( Difficulty::Expert, WEAPON_AR10 ), dra = BotAccuracyRange( Difficulty::Expert, WEAPON_DRAGUNOV ), m3 = BotAccuracyRange( Difficulty::Expert, WEAPON_M3 );
+	Check( Near( ar10.high, 90 ) && Near( dra.high, 90 ) && Near( m3.high, 90 ) && Near( BotAccuracyRange( Difficulty::Expert, 0 ).high, 90 ) && Near( BotAccuracyRange( Difficulty::Expert, -1 ).high, 90 ), "accuracy table: every other gun (AR-10, Dragunov, shotgun, unknown id) is capped at 90" );
+	Check( BotAccuracyRange( (Difficulty)9, WEAPON_AK47 ).low == 60.0f, "accuracy table: an unknown difficulty reads the normal row" );
+	bool boltOk = true;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		const bool want = !strcmp( e.classname, "weapon_awp" ) || !strcmp( e.classname, "weapon_scout" );
+		boltOk = boltOk && IsBoltAction( e.weaponId ) == want;
+	}
+	Check( boltOk, "accuracy table: IsBoltAction is true exactly for weapon_awp and weapon_scout over the whole registry" );
+	const float aimIn = RowFor( Difficulty::Hard ).aimIn;
+	Check( Near( BotAimAccuracy( Difficulty::Hard, WEAPON_AK47, 0.0f ), 70.0f ) && Near( BotAimAccuracy( Difficulty::Hard, WEAPON_AK47, aimIn ), 85.0f ) && Near( BotAimAccuracy( Difficulty::Hard, WEAPON_AK47, aimIn * 0.5f ), 77.5f ) && Near( BotAimAccuracy( Difficulty::Hard, WEAPON_AK47, 99.0f ), 85.0f ), "accuracy table: BotAimAccuracy runs low -> middle -> high over aimIn and stays high" );
+	Check( Near( BotAimAccuracy( Difficulty::Expert, WEAPON_AWP, 5.0f ), 100.0f ) && Near( BotAimAccuracy( Difficulty::Expert, WEAPON_AWP, 0.0f ), 85.0f ), "accuracy table: the AWP expert accuracy settles at 100" );
+}
+
+void TestBotAimShare( void )
+{
+	const float hw = kBodyHalfWidth, hh = kBodyHalfHeight;
+	Check( DiscInRectShare( 0.0f, hw, hh ) == 1.0f && DiscInRectShare( -3.0f, hw, hh ) == 1.0f && DiscInRectShare( NAN, hw, hh ) == 1.0f && DiscInRectShare( hw, hw, hh ) == 1.0f && DiscInRectShare( 5.0f, 0.0f, hh ) == 1.0f, "aim share: a radius inside the rectangle (or an invalid one) reads 1" );
+	// radius between the half-width and the half-height: a disc cut by the two sides only
+	const float r1 = 20.0f;
+	const float cut = 1.0f - 2.0f * ( r1 * r1 * acosf( hw / r1 ) - hw * sqrtf( r1 * r1 - hw * hw )) / ( 3.14159265f * r1 * r1 );
+	Check( Near( DiscInRectShare( r1, hw, hh ), cut, 0.0005f ), "aim share: a disc cut by the two sides matches the circular segment formula" );
+	const float big = 1000.0f;
+	Check( Near( DiscInRectShare( big, hw, hh ), 4.0f * hw * hh / ( 3.14159265f * big * big ), 0.0002f ), "aim share: a huge radius -> the rectangle area over the disc area" );
+	bool mono = true;
+	float prev = 1.0f;
+	for( float r = 5.0f; r < 800.0f; r *= 1.15f )
+	{
+		const float s = DiscInRectShare( r, hw, hh );
+		mono = mono && s <= prev + 1e-6f && s >= 0.0f && s <= 1.0f;
+		prev = s;
+	}
+	Check( mono, "aim share: the share only falls as the radius grows" );
+	bool inv = true;
+	const float ps[6] = { 40, 60, 70, 85, 90, 100 };
+	for( int i = 0; i < 6; i++ )
+	{
+		const float r = BotAimRadius( ps[i], hw, hh );
+		inv = inv && fabsf( 100.0f * DiscInRectShare( r, hw, hh ) - ps[i] ) < 0.5f;
+	}
+	Check( inv, "aim share: BotAimRadius inverts the share within 0.5 points for 40, 60, 70, 85, 90, 100" );
+	Check( Near( BotAimRadius( 100.0f, hw, hh ), hw ) && Near( BotAimRadius( 250.0f, hw, hh ), hw ) && BotAimRadius( 0.0f, hw, hh ) > 700.0f && BotAimRadius( NAN, hw, hh ) > 700.0f && BotAimRadius( -5.0f, hw, hh ) > 700.0f, "aim share: 100 % -> the smaller half-size, 0 % / NaN -> the 45 degree cap" );
+	Check( BotAimConeDeg( 0.0f, false ) <= tf_npc_aim::kMaxDeviationDeg + 0.001f && BotAimConeDeg( 40.0f, false ) > BotAimConeDeg( 60.0f, false ) && BotAimConeDeg( 60.0f, false ) > BotAimConeDeg( 90.0f, false ) && BotAimConeDeg( 90.0f, false ) > BotAimConeDeg( 100.0f, false ) && BotAimConeDeg( 100.0f, false ) > 0.0f, "aim share: the cone falls as the accuracy rises" );
+	bool rows = true;
+	const Difficulty ds[4] = { Difficulty::Easy, Difficulty::Normal, Difficulty::Hard, Difficulty::Expert };
+	for( int i = 0; i < 4; i++ )
+	{
+		// the model rectangle takes the calibrated model accuracy (ModelAccuracy), the real share is what the in-game calibration (tf_test_botaim) pins
+		const AccuracyRange r = BotAccuracyRange( ds[i], WEAPON_AK47 );
+		rows = rows && fabsf( GridShare( BotAimAccuracy( ds[i], WEAPON_AK47, 0.0f ), false, kAimRefRange ) - ModelAccuracy( r.low, false )) <= 2.0f && fabsf( GridShare( BotAimAccuracy( ds[i], WEAPON_AK47, RowFor( ds[i] ).aimIn ), false, kAimRefRange ) - ModelAccuracy( r.high, false )) <= 2.0f;
+	}
+	Check( rows, "aim share: at 787 u the roll grid lands the model accuracy of the low value at 0 s and of the high value at aimIn within 2 points, for every difficulty" );
+	bool knots = true;
+	float pm = -1.0f, pc = -1.0f;
+	for( float p = 0.0f; p <= 90.0f; p += 2.5f )
+	{
+		knots = knots && ModelAccuracy( p, false ) >= pm && ModelAccuracy( p, true ) >= pc && ModelAccuracy( p, false ) <= 100.0f && ModelAccuracy( p, true ) <= 100.0f;
+		pm = ModelAccuracy( p, false );
+		pc = ModelAccuracy( p, true );
+	}
+	Check( knots && ModelAccuracy( 0.0f, false ) == 0.0f && ModelAccuracy( NAN, true ) == 0.0f && ModelAccuracy( 250.0f, false ) == ModelAccuracy( 90.0f, false ), "aim share: the calibration table is non-decreasing, 0 at 0, clamped above 90 and NaN safe" );
+	bool radii = true;
+	float pr = 1e9f;
+	for( float p = 1.0f; p <= 100.0f; p += 1.0f )
+	{
+		const float r = BotAimRadiusFor( p, false );
+		radii = radii && r <= pr + 1e-3f && r >= kBodyCoreRadius - 1e-3f;
+		pr = r;
+	}
+	Check( radii && Near( BotAimRadiusFor( 100.0f, false ), kBodyCoreRadius, 0.001f ) && Near( BotAimRadiusFor( 100.0f, true ), kBodyCoreRadiusCrouched, 0.001f ) && fabsf( BotAimRadiusFor( 89.99f, false ) - BotAimRadiusFor( 90.0f, false )) < 0.05f, "aim share: the aim radius only shrinks as the accuracy rises, is continuous at 90 and ends at the core radius at 100" );
+	Check( fabsf( GridShare( 100.0f, false, kAimRefRange ) - 100.0f ) <= 0.01f, "aim share: 100 % lands every ray" );
+	Check( GridShare( 85.0f, false, kAimRefRange * 2.0f ) < GridShare( 85.0f, false, kAimRefRange ) - 5.0f && GridShare( 85.0f, false, kAimRefRange * 0.5f ) > GridShare( 85.0f, false, kAimRefRange ), "aim share: a target at 40 m is hit less often and one at 10 m more often than the table" );
+	Check( fabsf( GridShare( 70.0f, true, kAimRefRange ) - ModelAccuracy( 70.0f, true )) <= 2.0f && fabsf( GridShare( 85.0f, true, kAimRefRange ) - ModelAccuracy( 85.0f, true )) <= 2.0f, "aim share: a crouched target at 787 u keeps the model share (its own rectangle and table)" );
+	const Vec3 d = BotAimDirection( V( 0, 0, 0 ), 85.0f, false, 0.5f, 0.5f );
+	Check( fabsf( sqrtf( d.x * d.x + d.y * d.y + d.z * d.z ) - 1.0f ) < 0.001f, "aim share: a zero axis still gives a unit direction" );
+}
+
+void TestNpcAimUnchanged( void )
+{
+	// the SP NPCs keep tf_npc_aim::Deviate: it is now DeviateByCone( ConeHalfAngleDeg( accuracy ) ), the result bit for bit
+	const Vec3 axes[5] = { V( 1, 0, 0 ), V( 0, 0, 1 ), V( -0.3f, 0.8f, 0.2f ), V( 5, -2, 9 ), V( 0, 0, 0 ) };
+	const float accs[8] = { 0.0f, 10.0f, 35.0f, 50.0f, 88.0f, 99.0f, 100.0f, NAN };
+	const float rolls[5] = { 0.0f, 0.13f, 0.5f, 0.77f, 1.0f };
+	bool same = true;
+	for( int ai = 0; ai < 5; ai++ )
+		for( int ci = 0; ci < 8; ci++ )
+			for( int a = 0; a < 5; a++ )
+				for( int b = 0; b < 5; b++ )
+				{
+					const Vec3 x = tf_npc_aim::Deviate( axes[ai], accs[ci], rolls[a], rolls[b] );
+					const Vec3 y = tf_npc_aim::DeviateByCone( axes[ai], tf_npc_aim::ConeHalfAngleDeg( accs[ci] ), rolls[a], rolls[b] );
+					same = same && memcmp( &x, &y, sizeof( x )) == 0;
+				}
+	Check( same, "npc aim: Deviate equals DeviateByCone( ConeHalfAngleDeg ) bit for bit on the whole grid" );
+	const Vec3 st = tf_npc_aim::DeviateByCone( V( 0, 1, 0 ), 0.0f, 0.3f, 0.3f );
+	Check( Near( st.y, 1.0f, 0.0001f ) && tf_npc_aim::ConeHalfAngleDeg( 0.0f ) == 45.0f && tf_npc_aim::ConeHalfAngleDeg( 100.0f ) == 0.0f, "npc aim: a zero cone goes straight; the NPC mapping is still 45 x ( 1 - accuracy )" );
+}
+
 void TestBotHitReactRows( void )
 {
 	const struct { Difficulty d; float b, t, s; } rows[4] = { { Difficulty::Easy, 1.2f, 300.0f, 0.40f }, { Difficulty::Normal, 0.8f, 450.0f, 0.25f }, { Difficulty::Hard, 0.5f, 720.0f, 0.12f }, { Difficulty::Expert, 0.5f, 900.0f, 0.08f } };
@@ -2302,6 +2443,9 @@ void BotSelfTest_f( void )
 	TestBotGrenadeOverGun();
 	TestBotShieldTacticGunElsewhere();
 	TestBotHitReactRows();
+	TestBotAccuracyTable();
+	TestBotAimShare();
+	TestNpcAimUnchanged();
 	TestBotHitAttribution();
 	TestBotPickHitAttacker();
 	TestBotStepHitReact();
