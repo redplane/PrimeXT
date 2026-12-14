@@ -266,6 +266,7 @@ private:
 	bool m_vipActive = false, m_isVip = false;
 	tf_bot::VipOrder::Goal m_vipGoal = tf_bot::VipOrder::Goal::None;
 	int m_vipEnt = 0;
+	int m_vipZone = -1;		// P15bb.4: the escape zone a Rebel guard holds (-1 none)
 	Vector m_vipSeenPos = Vector( 0, 0, 0 ), m_vipPlanPos = Vector( 0, 0, 0 );
 	float m_vipFightSince = 0.0f, m_vipEnemyAt = -100.0f, m_vipSeenAt = -100.0f, m_vipMoveAt = -100.0f, m_vipLogAt = 0.0f, m_vipHuntPushAt = 0.0f;
 	// phase D

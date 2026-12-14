@@ -24,9 +24,14 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_map.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_goals.h"
+#include "bot/tf_bot_split.h"
 #include "bot/tf_bot_mission.h"
 #include "nav/tf_nav_world.h"
 #include "weapons/tf_speed.h"
+
+#ifdef TF_DEV_TESTS
+extern cvar_t tf_dev_bot_attack_even_cvar;	// tf_bot_split_test.cpp
+#endif
 
 namespace
 {
@@ -44,8 +49,18 @@ struct Board
 	float travel[33];
 	int camp[33];
 	float next = 0.0f;
+	// P15bb.4
+	bool sfDecided = false, rebelDecided = false, presenceDone = false;
+	int alloc[tf_bot::kMaxSites] = {}, dealtCnt[tf_bot::kMaxSites] = {};
+	int attack[33];			// Rebel: the second site of the split group, -1 = the plan site
+	int guardZone[33];		// VIP round Rebel: the zone he guards, -1 hunts
+	int plantedSite = -1;
+	float pendDeaths[2][tf_bot::kMaxSites] = {};	// the round's deaths per team and target, added at the round end after the decay
 };
 Board g;
+tf_bot::TargetExperience g_exp;
+bool g_expOn = false;
+char g_skipWhy[16] = "";
 int g_recent[2] = { -1, -1 };		// the last two sites a bomb was planted at (this map), newest first
 
 void ResetBoard( int round )
@@ -58,7 +73,59 @@ void ResetBoard( int round )
 		g.defuser[i] = false;
 		g.travel[i] = 0.0f;
 		g.camp[i] = -1;
+		g.attack[i] = -1;
+		g.guardZone[i] = -1;
 	}
+}
+
+const char *TargetName( int t )
+{
+	static const char *const z[] = { "Z0", "Z1", "Z2", "Z3" };
+	if( g_exp.kind == tf_bot::TargetKind::Site )
+		return tf_bot_map::SiteName( t );
+	return t >= 0 && t < 4 ? z[t] : "?";
+}
+
+// (re)start the experience of the map when the number or the kind of targets is first known
+void EnsureExp( int targets, tf_bot::TargetKind kind )
+{
+	if( g_expOn && g_exp.targets == targets && g_exp.kind == kind )
+		return;
+	tf_bot::ResetExperience( g_exp, targets, kind );
+	g_expOn = true;
+	ALERT( at_console, "TFBOT exp-init map=%s kind=%s targets=%d\n", STRING( gpGlobals->mapname ), kind == tf_bot::TargetKind::Site ? "site" : "zone", targets );
+}
+
+void LogSkipped( const char *why )
+{
+	if( !strcmp( g_skipWhy, why ))
+		return;
+	snprintf( g_skipWhy, sizeof( g_skipWhy ), "%s", why );
+	ALERT( at_console, "TFBOT split skipped why=%s map=%s\n", why, STRING( gpGlobals->mapname ));
+}
+
+// "A:loss=1.8,d=2.0,pl=1.0,df=0.0,ex=1.0;B:..." for the log
+void ExpText( int team, char *out, int max )
+{
+	int len = 0;
+	out[0] = 0;
+	for( int t = 0; t < g_exp.targets && len < max - 80; t++ )
+	{
+		const tf_bot::TeamExp &r = g_exp.team[0][t], &sf = g_exp.team[1][t];
+		if( g_exp.kind == tf_bot::TargetKind::Zone )
+			len += snprintf( out + len, max - len, "%s%s:loss=%.1f,d=%.1f,esc=%.1f,vk=%.1f", t ? ";" : "", TargetName( t ), tf_bot::LossScore( g_exp, team, t ), g_exp.team[team][t].deaths, sf.escapes, r.vipKills );
+		else
+			len += snprintf( out + len, max - len, "%s%s:loss=%.1f,d=%.1f,pl=%.1f,df=%.1f,ex=%.1f,np=%.1f,pr=%.2f", t ? ";" : "", TargetName( t ), tf_bot::LossScore( g_exp, team, t ),
+				g_exp.team[team][t].deaths, r.plants, sf.defuses, r.explosions, r.attackedNoPlant, sf.presence );
+	}
+}
+
+void AllocText( const int *count, int n, char *out, int max )
+{
+	int len = 0;
+	out[0] = 0;
+	for( int t = 0; t < n && len < max - 12; t++ )
+		len += snprintf( out + len, max - len, "%s%s:%d", t ? "," : "", TargetName( t ), count[t] );
 }
 
 // path distance from a point to a node (-1: no path); one search per call
@@ -92,6 +159,14 @@ int tf_bot_team::Fetcher( void ) { return g.fetcher; }
 bool tf_bot_team::IsDefuser( int idx ) { return idx > 0 && idx < 33 && g.defuser[idx]; }
 float tf_bot_team::TravelToBomb( int idx ) { return idx > 0 && idx < 33 ? g.travel[idx] : 0.0f; }
 int tf_bot_team::DefendSite( int idx ) { return idx > 0 && idx < 33 && g.defend[idx] != -2 ? g.defend[idx] : -1; }
+int tf_bot_team::GuardZone( int idx ) { return idx > 0 && idx < 33 ? g.guardZone[idx] : -1; }
+const tf_bot::TargetExperience &tf_bot_team::Experience( void ) { return g_exp; }
+int tf_bot_team::PlanSiteFor( int idx, bool carriesC4 )
+{
+	if( idx > 0 && idx < 33 && g.attack[idx] >= 0 && !carriesC4 && idx != g.carrier && idx != g.fetcher && !g.bombKnown )
+		return g.attack[idx];
+	return g.planSite;
+}
 bool tf_bot_team::BombKnown( void ) { return g.bombKnown; }
 
 bool tf_bot_team::CampUsed( int node, int byIdx )
@@ -106,6 +181,11 @@ void tf_bot_team::Reset( void )
 {
 	g_recent[0] = g_recent[1] = -1;
 	g = Board();
+	for( int i = 0; i < 33; i++ )
+		g.attack[i] = g.guardZone[i] = -1;
+	g_expOn = false;
+	g_skipWhy[0] = 0;
+	memset( &g_exp, 0, sizeof( g_exp ));
 }
 
 // living players of a team within 1024 u of each site's centre (humans included): what the Rebel plan weighs and the Special Force defence is dealt from
@@ -130,11 +210,72 @@ void tf_bot_team::ClaimCamp( int node, int idx )
 		g.camp[idx] = node;
 }
 
+namespace
+{
+// P15bb.4 D5: the VIP round: half of the Rebel bots guard the escape zones (stack or split by experience), the rest hunt the VIP as before
+void VipUpdate( const tf_bot::MissionFacts &f )
+{
+	if( f.round != g.round )
+		ResetBoard( f.round );
+	if( f.phase != tf_bot::Phase::Live || g.rebelDecided || gpGlobals->time < g.next )
+		return;
+	g.next = gpGlobals->time + 0.5f;
+	const int zones = tf_bot_map::VipZoneCount();
+	if( zones < 2 )
+	{
+		LogSkipped( tf_bot_nav::Available() ? "one-target" : "no-waypoints" );
+		return;
+	}
+	EnsureExp( zones, tf_bot::TargetKind::Zone );
+	CBasePlayer *rebels[33];
+	int nr = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		if( CBasePlayer *p = BotPlayer( i, tf_teams::Team::Rebel ))
+			rebels[nr++] = p;
+	if( nr == 0 )
+		return;
+	bool reach[tf_bot::kMaxSites] = {};
+	for( int z = 0; z < zones; z++ )
+	{
+		const Vector c = tf_bot_map::VipZoneCentreOf( z );
+		reach[z] = PathDist( rebels[0]->pev->origin, tf_nav_world::NearestReachableNode( c, tf_bot_nav::kMask, nullptr )) >= 0.0f;
+	}
+	const int guards = tf_bot::ZoneGuardCount( nr, zones );
+	tf_bot::DefenceIn in = { &g_exp, 0, zones, reach, guards };
+	const tf_bot::DefenceOut out = tf_bot::DecideDefence( in );
+	g.rebelDecided = true;
+	int left[tf_bot::kMaxSites];
+	memcpy( left, out.count, sizeof( left ));
+	int given = 0;
+	for( int i = 0; i < nr && given < guards; i++ )
+		for( int z = 0; z < zones; z++ )
+			if( left[z] > 0 )
+			{
+				left[z]--;
+				g.guardZone[rebels[i]->entindex()] = z;
+				given++;
+				break;
+			}
+	char al[96], ex[400];
+	AllocText( out.count, zones, al, sizeof( al ));
+	ExpText( 0, ex, sizeof( ex ));
+	ALERT( at_console, "TFBOT split map=%s round=%d team=rebel kind=zone mode=%s alloc=%s hunters=%d exp=%s rounds=%d\n", STRING( gpGlobals->mapname ), f.round,
+		tf_bot::SplitModeName( out.mode ), al, nr - given, ex, g_exp.rounds );
+}
+}
+
 void tf_bot_team::Update( void )
 {
 	tf_bot::MissionFacts f = { false, tf_bot::Phase::NoMission, 0, 0.0f, 0, 0.0f };
 	if( g_pGameRules && g_pGameRules->Mode())
 		g_pGameRules->Mode()->GetMissionFacts( f );
+	if( f.vipRound )
+	{
+		VipUpdate( f );
+		return;
+	}
+	if( f.hasMission && tf_bot_map::SiteCount() == 0 && f.phase == tf_bot::Phase::Live )
+		LogSkipped( "no-waypoints" );
 	if( !f.hasMission || tf_bot_map::SiteCount() == 0 )
 		return;
 	if( f.round != g.round )
@@ -143,6 +284,10 @@ void tf_bot_team::Update( void )
 		return;
 	g.next = gpGlobals->time + 0.5f;
 	const int sites = tf_bot_map::SiteCount();
+	if( sites > 1 )
+		EnsureExp( sites, tf_bot::TargetKind::Site );
+	else
+		LogSkipped( "one-target" );
 	if( g.liveAt < 0.0f )
 		g.liveAt = gpGlobals->time;
 
@@ -172,7 +317,60 @@ void tf_bot_team::Update( void )
 			int sfNear[tf_bot::kMaxSites];
 			float wts[tf_bot::kMaxSites];
 			CountNear( tf_teams::Team::SpecialForce, sites, sfNear );
-			g.planSite = tf_bot::PickAttackSite( d, sites, chooser ? chooser->Personality() : tf_bot::Personality::Normal, sfNear, g_recent, RANDOM_FLOAT( 0.0f, 0.9999f ), wts );
+			const float planRoll = RANDOM_FLOAT( 0.0f, 0.9999f );
+			g.planSite = tf_bot::PickAttackSite( d, sites, chooser ? chooser->Personality() : tf_bot::Personality::Normal, sfNear, g_recent, planRoll, wts );
+			if( sites > 1 && g_expOn && g.planSite >= 0 )
+			{
+				// P15bb.4 D4: what the Rebels met at each site shifts the odds; with no experience every site has the same factor (the pick is today's)
+				float fw[tf_bot::kMaxSites], fac[tf_bot::kMaxSites] = {};
+				bool reach[tf_bot::kMaxSites];
+				for( int s = 0; s < sites; s++ )
+				{
+					fac[s] = tf_bot::ExpAttackFactor( g_exp, s );
+					fw[s] = wts[s] * fac[s];
+					reach[s] = d[s] >= 0.0f;
+				}
+				const int plan = tf_bot::PickWeighted( fw, sites, planRoll );
+				if( plan >= 0 )
+					g.planSite = plan;
+				const float splitRoll = RANDOM_FLOAT( 0.0f, 0.9999f );
+#ifdef TF_DEV_TESTS
+				float ew[tf_bot::kMaxSites];		// tf_dev_bot_attack_even 1: every reachable site weighs the same in the split decision (the evidence's way to meet the near-tie)
+				for( int s = 0; s < sites; s++ )
+					ew[s] = reach[s] ? 1.0f : 0.0f;
+				tf_bot::AttackIn ain = { tf_dev_bot_attack_even_cvar.value > 0.0f ? ew : fw, sites, reach, nr, g.planSite, splitRoll };
+#else
+				tf_bot::AttackIn ain = { fw, sites, reach, nr, g.planSite, splitRoll };
+#endif
+				const tf_bot::AttackOut aout = tf_bot::DecideAttack( ain );
+				g.rebelDecided = true;
+				if( aout.mode == tf_bot::SplitMode::Split )
+				{
+					int given = 0;
+					for( int i = nr - 1; i >= 0 && given < aout.secondCount; i-- )
+					{
+						const int idx = rebels[i]->entindex();
+						if( idx == carrierIdx || idx == g.fetcher )
+							continue;
+						g.attack[idx] = aout.second;
+						given++;
+					}
+				}
+				char fs[96] = "", al[96], ex[400];
+				int fl = 0;
+				for( int s = 0; s < sites && fl < 80; s++ )
+					fl += snprintf( fs + fl, sizeof( fs ) - fl, "%s%s:%.2f", s ? "," : "", tf_bot_map::SiteName( s ), fac[s] );
+				int cnt[tf_bot::kMaxSites] = {};
+				const bool sp = aout.mode == tf_bot::SplitMode::Split;
+				for( int s = 0; s < sites; s++ )
+					cnt[s] = s == g.planSite ? nr - ( sp ? aout.secondCount : 0 ) : ( sp && s == aout.second ? aout.secondCount : 0 );
+				AllocText( cnt, sites, al, sizeof( al ));
+				ExpText( 0, ex, sizeof( ex ));
+				ALERT( at_console, "TFBOT split-attack map=%s round=%d plan=%s second=%s second-count=%d factors=%s roll=%.2f/%.2f\n", STRING( gpGlobals->mapname ), f.round,
+					tf_bot_map::SiteName( g.planSite ), sp ? tf_bot_map::SiteName( aout.second ) : "-", sp ? aout.secondCount : 0, fs, planRoll, splitRoll );
+				ALERT( at_console, "TFBOT split map=%s round=%d team=rebel kind=site mode=%s alloc=%s exp=%s rounds=%d\n", STRING( gpGlobals->mapname ), f.round,
+					tf_bot::SplitModeName( aout.mode ), al, ex, g_exp.rounds );
+			}
 			{
 				char ws[64] = "";
 				int wl = 0;
@@ -260,13 +458,64 @@ void tf_bot_team::Update( void )
 	for( int i = 1; i < 33; i++ )
 		if( g.defend[i] >= 0 )
 			dealt++;
+	// P15bb.4 D3: the round's decision (once, from the experience of the past rounds): stack on one site or split; Rushers keep hunting
+	if( !g.sfDecided && sites > 1 && g_expOn && ns > 0 )
+	{
+		int bots = 0;
+		for( int i = 0; i < ns; i++ )
+		{
+			CTfBot *b = tf_bot_manager::Find( sf[i]->entindex());
+			if( !( b && b->Personality() == tf_bot::Personality::Rusher ))
+				bots++;
+		}
+		bool reach[tf_bot::kMaxSites];
+		for( int s = 0; s < sites; s++ )
+			reach[s] = PathDist( sf[0]->pev->origin, tf_bot_map::NodeNear( s, sf[0]->pev->origin )) >= 0.0f;
+		tf_bot::DefenceIn din = { &g_exp, 1, sites, reach, bots };
+		const tf_bot::DefenceOut dout = tf_bot::DecideDefence( din );
+		g.sfDecided = true;
+		memcpy( g.alloc, dout.count, sizeof( g.alloc ));
+		char al[96], ex[400];
+		AllocText( dout.count, sites, al, sizeof( al ));
+		ExpText( 1, ex, sizeof( ex ));
+		ALERT( at_console, "TFBOT split map=%s round=%d team=sf kind=site mode=%s alloc=%s rushers=%d exp=%s rounds=%d\n", STRING( gpGlobals->mapname ), f.round,
+			tf_bot::SplitModeName( dout.mode ), al, ns - bots, ex, g_exp.rounds );
+	}
 	for( int i = 0; i < ns; i++ )
 	{
 		const int idx = sf[i]->entindex();
 		if( g.defend[idx] == -2 )
 		{
 			CTfBot *b = tf_bot_manager::Find( idx );
-			g.defend[idx] = ( b && b->Personality() == tf_bot::Personality::Rusher ) ? -1 : dealt++ % sites;
+			if( b && b->Personality() == tf_bot::Personality::Rusher )
+				g.defend[idx] = -1;
+			else if( g.sfDecided )
+			{
+				int best = 0;
+				for( int s = 1; s < sites; s++ )
+					if( g.alloc[s] - g.dealtCnt[s] > g.alloc[best] - g.dealtCnt[best] )
+						best = s;
+				g.dealtCnt[best]++;
+				g.defend[idx] = best;
+			}
+			else
+				g.defend[idx] = dealt++ % sites;
+		}
+	}
+	// the Special Force presence seen at each site 20 s into the round (the moment of the replan below): what the Rebels meet there
+	if( !g.presenceDone && sites > 1 && g_expOn && gpGlobals->time - g.liveAt >= 20.0f )
+	{
+		g.presenceDone = true;
+		int sfNear[tf_bot::kMaxSites], total = 0;
+		CountNear( tf_teams::Team::SpecialForce, sites, sfNear );
+		for( int s = 0; s < sites; s++ )
+			total += sfNear[s];
+		if( total > 0 )
+		{
+			float share[tf_bot::kMaxSites];
+			for( int s = 0; s < sites; s++ )
+				share[s] = (float)sfNear[s] / (float)total;
+			tf_bot::SetPresence( g_exp, share, sites );
 		}
 	}
 	// Q-B12: the bomb's position is always known: the team knows it as soon as it is planted
@@ -281,6 +530,7 @@ void tf_bot_team::Update( void )
 				{
 					g_recent[1] = g_recent[0];
 					g_recent[0] = s;
+					g.plantedSite = s;
 					ALERT( at_aiconsole, "TFBOT plan planted site=%s recent=%d,%d\n", tf_bot_map::SiteName( s ), g_recent[0], g_recent[1] );
 					break;
 				}
@@ -331,3 +581,127 @@ void tf_bot_team::Update( void )
 		}
 	}
 }
+
+// ---- P15bb.4 D10: the events of the experience ----
+namespace
+{
+int NearestTarget( const Vector &p )
+{
+	int best = -1;
+	float bd = tf_bot::kTargetRegion;
+	for( int t = 0; t < g_exp.targets; t++ )
+	{
+		const Vector c = g_exp.kind == tf_bot::TargetKind::Site ? tf_bot_map::Centre( t ) : tf_bot_map::VipZoneCentreOf( t );
+		const float d = ( c - p ).Length();
+		if( d < bd ) { bd = d; best = t; }
+	}
+	return best;
+}
+
+void FactsAndSync( tf_bot::MissionFacts &f )
+{
+	f = { false, tf_bot::Phase::NoMission, 0, 0.0f, 0, 0.0f };
+	if( g_pGameRules && g_pGameRules->Mode())
+		g_pGameRules->Mode()->GetMissionFacts( f );
+	if( f.round != g.round )
+		ResetBoard( f.round );
+}
+}
+
+void tf_bot_team::OnPlayerKilled( int victimTeam, const Vector &where )
+{
+	if( !g_expOn || ( victimTeam != (int)tf_teams::Team::Rebel && victimTeam != (int)tf_teams::Team::SpecialForce ))
+		return;
+	tf_bot::MissionFacts f;
+	FactsAndSync( f );
+	if( f.phase != tf_bot::Phase::Live )
+		return;
+	const int t = NearestTarget( where );
+	if( t >= 0 )
+		g.pendDeaths[victimTeam == (int)tf_teams::Team::Rebel ? 0 : 1][t] += 1.0f;
+}
+
+void tf_bot_team::OnRoundEnd( const tf_round_rules::Decision &d )
+{
+	if( !g_expOn )
+		return;
+	tf_bot::MissionFacts f;
+	FactsAndSync( f );
+	using tf_bot::ExpEvent;
+	tf_bot::DecayExperience( g_exp );
+	char ev[200] = "";
+	int el = 0;
+	auto note = [&]( const char *name, int target )
+	{
+		if( el < (int)sizeof( ev ) - 40 )
+			el += snprintf( ev + el, sizeof( ev ) - el, "%s%s@%s", el ? "," : "", name, TargetName( target ));
+	};
+	for( int team = 0; team < 2; team++ )
+		for( int t = 0; t < g_exp.targets; t++ )
+			if( g.pendDeaths[team][t] > 0.0f )
+			{
+				tf_bot::AddEvent( g_exp, team, t, ExpEvent::Death, g.pendDeaths[team][t] );
+				if( el < (int)sizeof( ev ) - 40 )
+					el += snprintf( ev + el, sizeof( ev ) - el, "%sdeath-%s=%.0f@%s", el ? "," : "", team ? "sf" : "rebel", g.pendDeaths[team][t], TargetName( t ));
+			}
+	int target = -1;
+	if( g_exp.kind == tf_bot::TargetKind::Site )
+	{
+		target = g.plantedSite;
+		if( target >= 0 )
+		{
+			tf_bot::AddEvent( g_exp, 0, target, ExpEvent::Plant );
+			note( "plant", target );
+			if( d.why == tf_round_rules::Why::TargetBombed )
+			{
+				tf_bot::AddEvent( g_exp, 0, target, ExpEvent::Explode );
+				note( "explode", target );
+			}
+			else if( d.why == tf_round_rules::Why::BombDefused )
+			{
+				tf_bot::AddEvent( g_exp, 1, target, ExpEvent::Defuse );
+				note( "defuse", target );
+			}
+		}
+		else if( d.winner == tf_round_rules::Winner::SpecialForce && g.planSite >= 0 )
+		{
+			target = g.planSite;
+			tf_bot::AddEvent( g_exp, 0, target, ExpEvent::AttackedNoPlant );
+			note( "attackedNoPlant", target );
+		}
+	}
+	else if( f.vipEnt > 0 )
+	{
+		CBasePlayer *vip = (CBasePlayer *)UTIL_PlayerByIndex( f.vipEnt );
+		const int z = vip && vip->IsPlayer() ? tf_bot_map::VipZoneOf( vip->pev->origin ) : -1;
+		if( z >= 0 && d.why == tf_round_rules::Why::VipEscaped )
+		{
+			target = z;
+			tf_bot::AddEvent( g_exp, 1, z, ExpEvent::Escape );
+			note( "escape", z );
+		}
+		else if( z >= 0 && d.why == tf_round_rules::Why::VipAssassinated )
+		{
+			target = z;
+			tf_bot::AddEvent( g_exp, 0, z, ExpEvent::VipKill );
+			note( "vipkill", z );
+		}
+	}
+	memset( g.pendDeaths, 0, sizeof( g.pendDeaths ));
+	ALERT( at_console, "TFBOT exp-update map=%s round=%d winner=%s reason=%s target=%s events=%s rounds=%d\n", STRING( gpGlobals->mapname ), f.round, tf_round_rules::WinnerName( d.winner ),
+		tf_round_rules::WhyName( d.why ), target >= 0 ? TargetName( target ) : "-", ev[0] ? ev : "-", g_exp.rounds );
+}
+
+#ifdef TF_DEV_TESTS
+tf_bot::TargetExperience &tf_bot_team::DevExperience( void ) { return g_exp; }
+bool tf_bot_team::DevAlloc( int *count, int *n, bool sf )
+{
+	if( !g_expOn || !( sf ? g.sfDecided : g.rebelDecided ))
+		return false;
+	*n = g_exp.targets;
+	for( int i = 0; i < tf_bot::kMaxSites; i++ )
+		count[i] = sf ? g.alloc[i] : 0;
+	return true;
+}
+int tf_bot_team::DevAttackSite( int idx ) { return idx > 0 && idx < 33 ? g.attack[idx] : -1; }
+#endif

@@ -28,6 +28,7 @@ struct VipSelf
 	bool hasZone;		// the map has an escape route (a goal node near a func_vip_safetyzone)
 	bool enemyNear = false;	// the bot VIP sees an enemy within kFightFirstDist, or was hit in the last second
 	bool duelLong = false;	// the bot VIP has been dueling the same enemy for kVipDuelTime: he runs on
+	int guardZone = -1;	// P15bb.4: a Rebel dealt to guard this escape zone (index), -1 = hunt as before
 };
 struct VipOrder
 {
@@ -35,6 +36,7 @@ struct VipOrder
 	TaskId task;
 	float desire;		// 0 = the task's default
 	enum class Goal : unsigned char { None = 0, Zone, Vip, VipRoute } goal;
+	int zone = -1;		// P15bb.4: the zone a Rebel guard holds (goal Zone), else -1
 };
 
 // No order outside a Live VIP round, for a dead bot or (except a Rebel hunt) without a zone.

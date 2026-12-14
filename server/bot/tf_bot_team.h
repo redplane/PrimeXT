@@ -11,6 +11,8 @@ the Free Software Foundation, either version 3 of the License, or
 #pragma once
 #include "extdll.h"
 #include "util.h"
+#include "tf_round_rules.h"
+#include "bot/tf_bot_split.h"
 
 namespace tf_bot_team
 {
@@ -22,6 +24,17 @@ int Fetcher( void );				// entity index of the Rebel bot fetching a dropped C4 (
 bool IsDefuser( int idx );
 float TravelToBomb( int idx );			// seconds
 int DefendSite( int idx );			// SF: the dealt site, -1 hunt
+// P15bb.4: the team split by experience (design D1-D10)
+int PlanSiteFor( int idx, bool carriesC4 );	// Rebel: the site this bot attacks: the plan site, or the second site for a bot of the split group (never the carrier or the fetcher; after the plant, the planted site)
+int GuardZone( int idx );			// VIP round, Rebel: the escape zone this bot guards, -1 hunts as before
+void OnPlayerKilled( int victimTeam, const Vector &where );	// tf_teams::Team as int: counted in the death region of a target (humans too)
+void OnRoundEnd( const tf_round_rules::Decision &d );		// EndRound: decay the experience, add the round's events, log
+const tf_bot::TargetExperience &Experience( void );
+#ifdef TF_DEV_TESTS
+tf_bot::TargetExperience &DevExperience( void );			// tf_test_botsplit inject
+bool DevAlloc( int *count, int *n, bool sf );			// this round's decided allocation (SF sites / Rebel attack is not kept: use DevAttackSite); false = not decided yet
+int DevAttackSite( int idx );					// the second site of a Rebel of the split group, -1 none
+#endif
 bool CampUsed( int node, int byIdx );
 void ClaimCamp( int node, int idx );
 void Reset( void );				// a map start: the attack-site history and the board

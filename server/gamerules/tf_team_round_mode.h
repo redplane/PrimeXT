@@ -24,6 +24,7 @@ public:
 	bool FPlayerCanRespawn( CBasePlayer *pl, bool defaultAnswer ) override;
 	bool SkipSpawnLoadout( CBasePlayer *pl ) override;	// P15aq.1 (NQ-5): bots only; a human survivor is stripped and re-equipped at every round start
 	void ClientDisconnected( CBasePlayer *pl ) override;
+	void PlayerKilled( CBasePlayer *victim, entvars_t *killer ) override;	// P15bb.4: the bot team split's death experience
 
 protected:
 	virtual tf_round_rules::Decision DecideRound( const tf_round_rules::Counts &c, bool clockExpired ) = 0;	// bomb defuse: Decide( c, bomb, ... ); elimination: DecideElimination
