@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_round_rules.h"
 #include "tf_mission_result.h"
 #include "bot/tf_bot_manager.h"
+#include "bot/tf_bot_team.h"
 #include "tf_locked_server.h"
 
 extern cvar_t mp_roundtime_cvar, mp_freezetime_cvar, tf_rounds_target_cvar, mp_round_restart_delay_cvar;	// tf_mode.cpp (P15f round settings)
@@ -199,6 +200,13 @@ void CTeamRoundModeBase::HandleJoiners( void )
 	}
 }
 
+// P15bb.4: where a player died, for the experience of the bot team split (humans count: the team lost them there)
+void CTeamRoundModeBase::PlayerKilled( CBasePlayer *victim, entvars_t *killer )
+{
+	if( victim )
+		tf_bot_team::OnPlayerKilled( (int)victim->m_tfTeam, victim->pev->origin );
+}
+
 // R2: one place for the end of a round. A win or a loss shows the P15h mission-result image; a draw shows "Round draw" (the human's text, no image).
 void CTeamRoundModeBase::EndRound( const tf_round_rules::Decision &d, const char *whyName )
 {
@@ -213,6 +221,7 @@ void CTeamRoundModeBase::EndRound( const tf_round_rules::Decision &d, const char
 	if( d.winner == Winner::Draw )
 		UTIL_ClientPrintAll( HUD_PRINTCENTER, "Round draw" );
 	OnRoundEnded( d );
+	tf_bot_team::OnRoundEnd( d );		// P15bb.4: the experience of the bot team split
 	ALERT( at_console, "TFROUND end winner=%s why=%s round=%d score=%d-%d t=%.1f\n", tf_round_rules::WinnerName( d.winner ), whyName, m_round,
 		m_score[(int)Team::Rebel], m_score[(int)Team::SpecialForce], gpGlobals->time - m_liveStart );
 	SendRound( nullptr );

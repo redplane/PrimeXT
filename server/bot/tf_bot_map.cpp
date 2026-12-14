@@ -326,3 +326,60 @@ int tf_bot_map::CampAround( const Vector &centre, int *out, int max )
 	}
 	return tf_bot::CampCandidates( pts, pd, lc, n, V3( centre ), out, max );
 }
+
+// ---- P15bb.4: the escape zones one by one ----
+#ifdef TF_DEV_TESTS
+namespace
+{
+bool g_vzOn = false;
+Vector g_vzCentre;
+float g_vzRadius = 0.0f;
+}
+void tf_bot_map::SetVirtualZone( bool on, const Vector &centre, float radius )
+{
+	g_vzOn = on;
+	g_vzCentre = centre;
+	g_vzRadius = radius;
+}
+#endif
+
+int tf_bot_map::VipZoneCount( void )
+{
+	int n = tf_vip_zone::Count();
+#ifdef TF_DEV_TESTS
+	if( g_vzOn )
+		n++;
+#endif
+	return n < tf_bot::kMaxSites ? n : tf_bot::kMaxSites;
+}
+
+Vector tf_bot_map::VipZoneCentreOf( int z )
+{
+	Vector mn, mx;
+	if( z >= 0 && z < tf_vip_zone::Count() && tf_vip_zone::Bounds( z, mn, mx ))
+		return ( mn + mx ) * 0.5f;
+#ifdef TF_DEV_TESTS
+	if( g_vzOn && z == tf_vip_zone::Count())
+		return g_vzCentre;
+#endif
+	return g_vecZero;
+}
+
+int tf_bot_map::VipZoneOf( const Vector &p )
+{
+	const int n = VipZoneCount();
+	for( int z = 0; z < n; z++ )
+	{
+		Vector mn, mx;
+		if( z < tf_vip_zone::Count() && tf_vip_zone::Bounds( z, mn, mx ) && p.x >= mn.x && p.x <= mx.x && p.y >= mn.y && p.y <= mx.y && p.z >= mn.z && p.z <= mx.z )
+			return z;
+	}
+	int best = -1;
+	float bd = 1024.0f;
+	for( int z = 0; z < n; z++ )
+	{
+		const float d = ( VipZoneCentreOf( z ) - p ).Length();
+		if( d < bd ) { bd = d; best = z; }
+	}
+	return best;
+}

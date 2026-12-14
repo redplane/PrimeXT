@@ -181,7 +181,7 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 		m_bombPos = Vector( bp.x, bp.y, bp.z );
 	TeamState t = {};
 	t.sites = sites;
-	t.planSite = tf_bot_team::PlanSite();
+	t.planSite = tf_bot_team::PlanSiteFor( m_index, s.carriesC4 );		// P15bb.4: the second attack group has its own site
 	t.c4Dropped = m_mem.Bomb() == BombKind::Dropped;
 	t.iAmFetcher = tf_bot_team::Fetcher() == m_index;
 	t.carrierIsBot = tf_bot_team::CarrierIsBot();
@@ -287,6 +287,7 @@ void CTfBot::VipMissionStep( CBasePlayer *pl, float now, const MissionFacts &f )
 	s.alive = pl->IsAlive();
 	s.isVip = m_isVip;
 	s.rusher = m_personality == tf_bot::Personality::Rusher;
+	s.guardZone = tf_bot_team::GuardZone( m_index );		// P15bb.4 D5: a Rebel dealt to hold an escape zone
 	if( vip && !m_isVip && s.team == Team::SpecialForce )
 	{
 		s.distToVip = ( vip->pev->origin - pl->pev->origin ).Length();
@@ -337,6 +338,7 @@ void CTfBot::VipMissionStep( CBasePlayer *pl, float now, const MissionFacts &f )
 		m_tasks.Remove( TaskId::HuntEnemy );
 	m_role = applied;
 	m_vipGoal = applied == Role::None ? VipOrder::Goal::None : o.goal;
+	m_vipZone = applied == Role::Guard && s.team == Team::Rebel ? o.zone : -1;
 	m_missionSite = -1;
 	m_wantC4 = false;
 	if( applied == Role::Hunt )
@@ -377,6 +379,19 @@ void CTfBot::VipMoveStep( CBasePlayer *pl, float dt )
 	if( vip && ( !vip->IsPlayer() || !vip->IsAlive()))
 		vip = nullptr;
 	VipOrder::Goal goal = m_vipGoal;
+	if( m_vipZone >= 0 && goal == VipOrder::Goal::Zone )
+	{
+		// P15bb.4 D5: a Rebel guard of one escape zone walks to the node nearest its centre and holds it
+		const Vector zc = tf_bot_map::VipZoneCentreOf( m_vipZone );
+		const int zn = tf_nav_world::NearestReachableNode( zc, tf_bot_nav::kMask, nullptr );
+		if( zn < 0 || ( zc - feet ).Length() < 200.0f )
+		{
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+			return;
+		}
+		WalkTo( pl, tf_bot_map::Floor( zn ), dt, false );
+		return;
+	}
 	if( goal == VipOrder::Goal::Vip )
 	{
 		if( !vip )

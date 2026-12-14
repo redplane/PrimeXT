@@ -33,4 +33,11 @@ int VipZoneNodes( int *out, int max );			// the goal nodes inside a func_vip_saf
 int NearestVipZoneNode( const Vector &from );		// the zone node nearest to a point (-1 none)
 bool InVipZone( const Vector &p );			// inside a func_vip_safetyzone box
 Vector VipZoneCentre( const Vector &from );		// the centre of the zone box nearest to a point (g_vecZero when there is none)
+// P15bb.4: the escape zones one by one (the split decision); the test build can add one virtual zone that only the decision knows
+int VipZoneCount( void );
+Vector VipZoneCentreOf( int z );			// g_vecZero out of range
+int VipZoneOf( const Vector &p );			// the zone box that holds the point, else the nearest centre within 1024 u, else -1
+#ifdef TF_DEV_TESTS
+void SetVirtualZone( bool on, const Vector &centre, float radius );
+#endif
 }

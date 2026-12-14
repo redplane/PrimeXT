@@ -31,6 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_shield.h"
 #include "bot/tf_bot_react.h"
 #include "bot/tf_bot_aim.h"
+#include "bot/tf_bot_split.h"
 #include "npc/tf_npc_aim.h"
 #include "weapons/awp.h"
 #include "weapons/scout.h"
@@ -2436,6 +2437,194 @@ void TestBotShieldLanding( void )
 	Check( kLandBehind == 60.0f, "landing: 60 u" );
 }
 
+// ---- P15bb.4: the team split by experience ----
+float SumExp( const TargetExperience &e )
+{
+	float v = 0.0f;
+	for( int t = 0; t < 2; t++ )
+		for( int s = 0; s < kMaxSites; s++ )
+		{
+			const TeamExp &x = e.team[t][s];
+			v += x.deaths + x.enemyDeaths + x.plants + x.defuses + x.explosions + x.attackedNoPlant + x.presence + x.escapes + x.vipKills;
+		}
+	return v;
+}
+
+void TestBotExpUpdate( void )
+{
+	TargetExperience e;
+	memset( &e, 0xAB, sizeof( e ));
+	ResetExperience( e, 2, TargetKind::Site );
+	Check( e.targets == 2 && e.kind == TargetKind::Site && e.rounds == 0 && SumExp( e ) == 0.0f, "exp: reset zeroes the table" );
+	ResetExperience( e, 9, TargetKind::Site );
+	Check( e.targets == kMaxSites, "exp: more than kMaxSites targets are capped" );
+	ResetExperience( e, 2, TargetKind::Site );
+	AddEvent( e, 1, 0, ExpEvent::Death, 2.0f );
+	Check( e.team[1][0].deaths == 2.0f && e.team[0][0].enemyDeaths == 2.0f && e.team[1][0].enemyDeaths == 0.0f, "exp: a Special Force death adds the Rebels' enemyDeaths" );
+	const float before = SumExp( e );
+	AddEvent( e, 2, 0, ExpEvent::Death );
+	AddEvent( e, -1, 0, ExpEvent::Plant );
+	AddEvent( e, 0, 2, ExpEvent::Plant );
+	AddEvent( e, 0, -1, ExpEvent::Plant );
+	AddEvent( e, 0, 0, ExpEvent::Plant, std::numeric_limits<float>::quiet_NaN());
+	Check( SumExp( e ) == before, "exp: out-of-range team or target and a NaN amount are ignored" );
+	AddEvent( e, 0, 0, ExpEvent::Explode, 3.0f );
+	AddEvent( e, 0, 1, ExpEvent::Plant );
+	AddEvent( e, 1, 1, ExpEvent::Defuse );
+	AddEvent( e, 0, 1, ExpEvent::AttackedNoPlant );
+	Check( e.team[0][0].explosions == 3.0f && e.team[0][1].plants == 1.0f && e.team[1][1].defuses == 1.0f && e.team[0][1].attackedNoPlant == 1.0f, "exp: every site event goes to its own counter" );
+	// Special Force at site 0: 3 x 3 explosions + 0 plants + 0.5 x 2 deaths - 0 defuses - 0.25 x 0 = 10; Rebels: 0 + 0.5 x 0 - 0 - 9 - 0.25 x 2 = -9.5
+	Check( fabsf( LossScore( e, 1, 0 ) - 10.0f ) < 1e-4f && fabsf( LossScore( e, 0, 0 ) + 9.5f ) < 1e-4f, "exp: LossScore at a site, both teams (10 and -9.5)" );
+	// site 1: SF 0 + 1 plant - 2 defuses = -1; Rebels 2 attackedNoPlant - 1 plant = 1
+	Check( fabsf( LossScore( e, 1, 1 ) + 1.0f ) < 1e-4f && fabsf( LossScore( e, 0, 1 ) - 1.0f ) < 1e-4f, "exp: LossScore at site 1 (-1 and 1)" );
+	Check( LossScore( e, 3, 0 ) == 0.0f && LossScore( e, 0, 5 ) == 0.0f, "exp: LossScore out of range is 0" );
+	DecayExperience( e );
+	Check( e.rounds == 1 && fabsf( e.team[0][0].explosions - 2.4f ) < 1e-5f && fabsf( e.team[1][0].deaths - 1.6f ) < 1e-5f, "exp: decay x0.8 and the round count" );
+	const float sh[2] = { 0.8f, 0.2f };
+	SetPresence( e, sh, 2 );
+	Check( fabsf( e.team[1][0].presence - 0.4f ) < 1e-5f && fabsf( e.team[1][1].presence - 0.1f ) < 1e-5f, "exp: presence is half the new share the first time" );
+	SetPresence( e, sh, 2 );
+	DecayExperience( e );
+	Check( fabsf( e.team[1][0].presence - 0.6f ) < 1e-5f && fabsf( e.team[1][1].presence - 0.15f ) < 1e-5f, "exp: presence is a running average and is not decayed" );
+	// a zone table: Rebels at zone 1: 3 x 2 escapes + 0.5 x 2 deaths - 2 x 1 vip kill = 5
+	ResetExperience( e, 2, TargetKind::Zone );
+	AddEvent( e, 1, 1, ExpEvent::Escape, 2.0f );
+	AddEvent( e, 0, 1, ExpEvent::Death, 2.0f );
+	AddEvent( e, 0, 1, ExpEvent::VipKill );
+	Check( fabsf( LossScore( e, 0, 1 ) - 5.0f ) < 1e-4f && LossScore( e, 1, 1 ) == 0.0f && LossScore( e, 0, 0 ) == 0.0f, "exp: LossScore of a zone (5), none for Special Force" );
+	Check( !strcmp( ExpEventName( ExpEvent::AttackedNoPlant ), "attackednoplant" ) && !strcmp( SplitModeName( SplitMode::Split ), "split" ) && !strcmp( SplitModeName( SplitMode::None ), "none" ), "exp: names" );
+}
+
+void TestBotSplitDefence( void )
+{
+	TargetExperience e;
+	ResetExperience( e, 2, TargetKind::Site );
+	const bool both[kMaxSites] = { true, true, true, true };
+	DefenceIn in = { &e, 1, 2, both, 4 };
+	DefenceOut o = DecideDefence( in );
+	Check( o.mode == SplitMode::Split && o.count[0] == 2 && o.count[1] == 2, "defence: no experience, 4 bots, 2 sites -> an even split 2 / 2 (AC4)" );
+	AddEvent( e, 0, 0, ExpEvent::Explode, 3.0f );
+	o = DecideDefence( in );
+	Check( o.mode == SplitMode::Stack && o.top == 0 && o.count[0] == 3 && o.count[1] == 1, "defence: 3 explosions at A -> stack 3 / 1 with a watcher at B" );
+	ResetExperience( e, 2, TargetKind::Site );
+	AddEvent( e, 1, 0, ExpEvent::Death, 0.8f );		// loss 0.4: weights 1.4 / 1, share 0.583 < 0.6
+	in.bots = 5;
+	o = DecideDefence( in );
+	Check( o.mode == SplitMode::Split && o.count[0] == 3 && o.count[1] == 2, "defence: a mild loss at A -> split 3 / 2 (largest remainder)" );
+	ResetExperience( e, 2, TargetKind::Site );
+	in.bots = 1;
+	o = DecideDefence( in );
+	Check( o.mode == SplitMode::Stack && o.count[0] == 1 && o.count[1] == 0, "defence: 1 bot picks one target (D7)" );
+	in.bots = 0;
+	o = DecideDefence( in );
+	Check( o.mode == SplitMode::None && o.count[0] == 0 && o.count[1] == 0, "defence: 0 bots -> no decision" );
+	const bool onlyB[kMaxSites] = { false, true, true, true };
+	in = { &e, 1, 2, onlyB, 4 };
+	o = DecideDefence( in );
+	Check( o.mode == SplitMode::None && o.top == 1 && o.count[1] == 4 && o.count[0] == 0, "defence: one reachable site -> all there, mode none (AC5)" );
+	const bool none[kMaxSites] = { false, false, false, false };
+	in.reachable = none;
+	o = DecideDefence( in );
+	Check( o.mode == SplitMode::None && o.top == -1 && o.count[0] + o.count[1] == 0, "defence: no reachable site -> nobody is dealt" );
+	ResetExperience( e, 3, TargetKind::Site );
+	in = { &e, 1, 3, both, 2 };
+	o = DecideDefence( in );
+	Check( o.mode == SplitMode::Split && o.count[0] == 1 && o.count[1] == 1 && o.count[2] == 0, "defence: 3 sites, 2 bots -> the two best, one each" );
+	AddEvent( e, 0, 2, ExpEvent::Explode, 2.0f );
+	o = DecideDefence( in );
+	Check( o.mode == SplitMode::Stack && o.count[2] == 1 && o.count[0] + o.count[1] == 1, "defence: 3 sites, 2 bots, losses at C -> C and one watcher" );
+	in = { &e, 1, 3, both, 7 };
+	o = DecideDefence( in );
+	Check( o.count[0] + o.count[1] + o.count[2] == 7 && o.count[0] >= 1 && o.count[1] >= 1 && o.count[2] > o.count[0], "defence: the counts always add up to the bots, a watcher at each site" );
+	// zones: Rebel guards
+	ResetExperience( e, 2, TargetKind::Zone );
+	in = { &e, 0, 2, both, 4 };
+	o = DecideDefence( in );
+	Check( o.mode == SplitMode::Split && o.count[0] == 2 && o.count[1] == 2, "defence: zones, no experience -> 2 / 2" );
+	AddEvent( e, 1, 0, ExpEvent::Escape, 3.0f );
+	in.bots = 3;
+	o = DecideDefence( in );
+	Check( o.mode == SplitMode::Stack && o.top == 0 && o.count[0] == 2 && o.count[1] == 1, "defence: zones, 3 escapes through zone 0 -> stack 2 / 1" );
+	in = { nullptr, 1, 2, both, 4 };
+	o = DecideDefence( in );
+	Check( o.mode == SplitMode::Split && o.count[0] == 2, "defence: no table at all is the even split" );
+}
+
+void TestBotSplitAttack( void )
+{
+	const bool both[kMaxSites] = { true, true, true, true };
+	float w[kMaxSites] = { 1.0f, 1.0f, 0.0f, 0.0f };
+	AttackIn in = { w, 2, both, 6, 0, 0.1f };
+	AttackOut o = DecideAttack( in );
+	Check( o.mode == SplitMode::Split && o.plan == 0 && o.second == 1 && o.secondCount == 2, "attack: equal sites, 6 bots, roll 0.1 -> split, 2 go to the second site" );
+	in.roll = 0.9f;
+	Check( DecideAttack( in ).mode == SplitMode::Stack, "attack: roll 0.9 -> stack" );
+	in.roll = 0.1f;
+	in.bots = 3;
+	Check( DecideAttack( in ).mode == SplitMode::Stack, "attack: 3 bots never split" );
+	in.bots = 4;
+	Check( DecideAttack( in ).secondCount == 1, "attack: 4 bots -> one goes to the second site" );
+	in.bots = 6;
+	w[1] = 0.7f;
+	Check( DecideAttack( in ).mode == SplitMode::Stack, "attack: a site worse by more than 20 % -> stack" );
+	w[1] = 0.85f;
+	Check( DecideAttack( in ).mode == SplitMode::Split, "attack: within 20 % -> split" );
+	w[1] = 1.0f;
+	const bool noB[kMaxSites] = { true, false, true, true };
+	in.reachable = noB;
+	o = DecideAttack( in );
+	Check( o.mode == SplitMode::Stack && o.second == -1, "attack: an unreachable second site is never chosen" );
+	in.reachable = both;
+	in.targets = 1;
+	Check( DecideAttack( in ).mode == SplitMode::None, "attack: one site -> no decision (AC5)" );
+	in.targets = 2;
+	in.plan = -1;
+	Check( DecideAttack( in ).mode == SplitMode::None, "attack: no plan site -> none" );
+	in.plan = 0;
+	in.bots = 0;
+	Check( DecideAttack( in ).mode == SplitMode::None, "attack: no bots -> none" );
+
+	TargetExperience e;
+	ResetExperience( e, 2, TargetKind::Site );
+	Check( fabsf( ExpAttackFactor( e, 0 ) - 1.5f ) < 1e-5f && ExpAttackFactor( e, 0 ) == ExpAttackFactor( e, 1 ), "attack: no experience -> the same factor (1.5) at every site" );
+	AddEvent( e, 0, 0, ExpEvent::Explode, 10.0f );
+	AddEvent( e, 0, 1, ExpEvent::AttackedNoPlant, 10.0f );
+	Check( ExpAttackFactor( e, 0 ) == 3.0f && ExpAttackFactor( e, 1 ) == 0.25f, "attack: the factor clamps at 3 and 0.25" );
+	Check( ExpAttackFactor( e, 5 ) == 1.0f, "attack: an unknown site has factor 1" );
+	const float sh[2] = { 0.0f, 1.0f };
+	ResetExperience( e, 2, TargetKind::Site );
+	SetPresence( e, sh, 2 );
+	Check( ExpAttackFactor( e, 0 ) > ExpAttackFactor( e, 1 ), "attack: the site with the Special Force present is less attractive" );
+
+	const float p[2] = { 1.0f, 1.0f };
+	Check( PickWeighted( p, 2, 0.25f ) == 0 && PickWeighted( p, 2, 0.75f ) == 1 && PickWeighted( p, 2, 5.0f ) == 1 && PickWeighted( p, 2, -1.0f ) == 0, "pick: the roll falls on the cumulative weights, clamped" );
+	const float z[2] = { 0.0f, 0.0f }, y[2] = { 0.0f, 2.0f };
+	Check( PickWeighted( z, 2, 0.5f ) == -1 && PickWeighted( y, 2, 0.0f ) == 1 && PickWeighted( nullptr, 2, 0.5f ) == -1, "pick: zero weights are never picked, none -> -1" );
+}
+
+void TestBotZoneGuard( void )
+{
+	Check( ZoneGuardCount( 5, 1 ) == 0 && ZoneGuardCount( 1, 1 ) == 0 && ZoneGuardCount( 5, 0 ) == 0, "zone guard: one zone (or none) -> no guard (AC5)" );
+	Check( ZoneGuardCount( 1, 2 ) == 1 && ZoneGuardCount( 4, 2 ) == 2 && ZoneGuardCount( 5, 2 ) == 3 && ZoneGuardCount( 0, 2 ) == 0, "zone guard: two zones -> ceil( n / 2 ) (1, 2, 3; none for 0)" );
+	VipSelf s = SelfOf( Team::Rebel );
+	s.guardZone = 1;
+	VipOrder o = DecideVip( VipFacts(), s );
+	Check( o.role == Role::Guard && o.task == TaskId::MoveToPosition && o.goal == VipOrder::Goal::Zone && o.zone == 1, "zone guard: a Rebel with a guard zone -> Guard / Zone 1" );
+	s.guardZone = -1;
+	o = DecideVip( VipFacts(), s );
+	Check( o.role == Role::Hunt && o.zone == -1, "zone guard: -1 -> Hunt as before" );
+	s.guardZone = 0;
+	s.hasZone = false;
+	Check( DecideVip( VipFacts(), s ).role == Role::Hunt, "zone guard: no zone on the map -> Hunt" );
+	s.hasZone = true;
+	Check( DecideVip( VipFacts( true, Phase::Freeze ), s ).role == Role::None && DecideVip( VipFacts( false ), s ).role == Role::None, "zone guard: only in a Live VIP round" );
+	s.alive = false;
+	Check( DecideVip( VipFacts(), s ).role == Role::None, "zone guard: a dead bot -> no order" );
+	VipSelf sf = SelfOf( Team::SpecialForce );
+	sf.guardZone = 1;
+	Check( DecideVip( VipFacts(), sf ).role == Role::Escort, "zone guard: a Special Force bot ignores the Rebel guard zone" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -2489,6 +2678,10 @@ void BotSelfTest_f( void )
 	TestBotShieldPosture();
 	TestBotShieldFlank();
 	TestBotShieldLanding();
+	TestBotExpUpdate();
+	TestBotSplitDefence();
+	TestBotSplitAttack();
+	TestBotZoneGuard();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

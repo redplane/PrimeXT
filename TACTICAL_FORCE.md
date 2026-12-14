@@ -2076,3 +2076,26 @@ The weapon's spread and the sustained-fire drop still apply on top, so the real 
 **Test build:** `tf_test_botaim <bot#> <target#> place [dist] [crouch] [weapon <code>] [tweapon <code>] | ray [n] | rayacc <n> <p>... | sil | fire start [dist] | fire stop` (see the header of `server/bot/tf_bot_aim_test.cpp`); self-tests `TestBotAccuracyTable`, `TestBotAimShare`, `TestNpcAimUnchanged`.
 
 **Bot burst control (P15bb.3a):** a full-auto, non-scoped gun (the rifles and SMGs; semi-auto, scoped and the weapon's own burst modes are unchanged) fires `DifficultyRow::burstRounds` rounds, then the bot releases the trigger until the weapon's own sustained accuracy (`m_accuracy.sustained`) is back at `burstResume` percent, never longer than `kBurstMaxPause` 1 s (the accuracy recovers only while the bot stands still). The weapon's accuracy loss and recovery are untouched: the bot only waits for them. Easy 5 rounds / 95 %, normal 4 / 96 %, hard 3 / 98 %, expert 3 / 99 %. The `kTapDist` rule (above 1000 u wait for `tapAccuracy`) stays on top. Rounds are counted from the clip (`DecideFire` input `roundsInBurst`); log (test build, `at_aiconsole`): `TFBOT burst slot= rounds= accuracy= resume=`. Why: at 20 m a held AK-47 trigger put about 70 % of the first 3 rounds on the target and almost none after (the spray walks off), so the real share was about 15 % on every difficulty; with bursts it is 37 / 54 / 65 / 70 %.
+
+### Bots split the team by experience (P15bb.4, F15bb.4)
+
+On a map with 2 or more bomb sites (de_) or escape zones (as_, VIP rounds) the bot teams decide every round whether to stack on one target or split across them, from what happened at each target in the past rounds of the **same map**. Every difficulty uses it (team strategy). Bots are multiplayer only; single-player NPCs do not change. SyPB's per-goal experience (a team value raised or lowered by what the team met there) is the inspiration; no SyPB code is ported, so no new credit line.
+
+**Experience (`game_shared/bot/tf_bot_split.{h,cpp}`, pure):** one `TargetExperience` per map (at most `kMaxSites` 4 targets), reset on map change (`tf_bot_team::Reset`), kept in memory only. Per target and team it counts deaths (players killed within 1024 u of the target's centre, humans too, the nearer centre wins), the enemy's deaths there, plants, defuses, explosions, `attackedNoPlant` (the Rebels' plan site of a round they lost without a plant), the Special Force `presence` near each site 20 s into the round, escapes and VIP kills. At every round end all counters are multiplied by 0.8 (`kExpDecay`) and then the round's events are added, so the last rounds weigh most. A new map starts empty: the first round is an even split.
+
+**Loss score** (higher = my team lost there): Special Force at a site `3 explosions + plants + 0.5 deaths - 2 defuses - 0.25 enemy deaths`; Rebels at a site `2 attackedNoPlant + 0.5 deaths - plants - 3 explosions - 0.25 enemy deaths`; Rebels at a zone `3 escapes + 0.5 deaths - 2 VIP kills`.
+
+**Decisions** (once per round, at the first 2 Hz `tf_bot_team::Update` of the live phase):
+- *Special Force defenders of a de_ map:* weight per reachable site `1 + max( 0, loss )`. The top share at 0.6 or more (`kStackShare`) **stacks**: the top site gets every defender but one watcher at each other site; otherwise the team **splits** by the largest-remainder rule (one at least per site). No experience: an even split. Rushers keep hunting. The rotation when the C4 nears a site stays.
+- *Rebels of a de_ map:* the plan site is today's weighted pick times `ExpAttackFactor` (fewer losses and less Special Force presence seen there: more likely; clamp 0.25 to 3). With 4 or more Rebel bots and the two best sites within 20 %, a roll under 0.35 splits: a third of the bots (at least one) attack the second site. The carrier, the fetcher and (once the bomb is planted) everybody keep the plan site.
+- *Rebels of a VIP round with 2 or more zones:* half the Rebel bots (rounded up) guard the zones (stack or split by the same rule), the others hunt the VIP as before. One zone: nothing changes.
+- One target, no waypoints, an unreachable target (never chosen): behaviour as today, one `TFBOT split skipped why=...` line per map. 1 bot picks one target.
+- The C4 carrier, the fetcher, the defuser, the VIP and his escort keep their roles.
+
+**Hooks:** `CTeamRoundModeBase::PlayerKilled` and `EndRound` call `tf_bot_team::OnPlayerKilled` / `OnRoundEnd` (multiplayer team-round modes only).
+
+**Logs (both builds):** `TFBOT split map= round= team=sf|rebel kind=site|zone mode=stack|split|none alloc=A:3,B:1 exp=... rounds=`, `TFBOT split-attack ... plan= second= second-count= factors= roll=`, `TFBOT exp-update ... winner= reason= target= events=` at every round end, `TFBOT split skipped why=one-target|no-waypoints|unreachable`.
+
+**as_oilrig has one escape zone**, so the two-zone path is shown there only through the test-build virtual second zone (`tf_dev_bot_vzone` / `tf_test_botsplit vzone`), used by the decision and the guards' walk, never by the VIP's escape.
+
+**Test build:** `tf_test_botsplit dump | inject <sf|rebel> <target> <event> <n> | decide | deal | vzone <x> <y> <z> <r> | zones`; self-tests `TestBotExpUpdate`, `TestBotSplitDefence`, `TestBotSplitAttack`, `TestBotZoneGuard`.

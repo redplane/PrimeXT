@@ -49,6 +49,13 @@ VipOrder DecideVip( const MissionFacts &f, const VipSelf &s )
 	}
 	if( s.team == Team::Rebel )
 	{
+		if( s.guardZone >= 0 && s.hasZone )
+		{
+			// P15bb.4 D5: a guard dealt to one escape zone walks there and holds it (the order is a walk; the bot stays at the zone)
+			VipOrder g = { Role::Guard, TaskId::MoveToPosition, 0.0f, VipOrder::Goal::Zone };
+			g.zone = s.guardZone;
+			return g;
+		}
 		const VipOrder o = { Role::Hunt, TaskId::HuntEnemy, 0.0f, VipOrder::Goal::None };
 		return o;
 	}
