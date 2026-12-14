@@ -492,7 +492,38 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	in.weaponAccuracy = gunCtx ? gunCtx->m_accuracy.sustained : 100.0f;
 	in.tapAccuracy = row.tapAccuracy;
 	in.triggerWasDown = m_triggerDown;
+	// P15bb.3a: burst control of a full-auto gun (rounds counted from the clip)
+	if( gunCtx )
+	{
+		const int clip = w->m_pWeaponContext->m_iClip;
+		if( m_fbClip >= 0 && clip < m_fbClip )
+		{
+			m_fbRounds += m_fbClip - clip;
+			m_fbShotAt = now;
+		}
+		m_fbClip = clip;
+		if( !m_fbWait && now - m_fbShotAt > 0.5f )
+			m_fbRounds = 0;		// a new run
+		in.burstLimit = (int)row.burstRounds;
+		in.roundsInBurst = m_fbRounds;
+		in.resumeAccuracy = row.burstResume;
+		in.waiting = m_fbWait;
+		in.waited = now - m_fbWaitAt;
+	}
 	const FireOutput out = DecideFire( in );
+	if( out.startWait )
+	{
+		m_fbWait = true;
+		m_fbWaitAt = now;
+		m_fbBursts++;
+		ALERT( at_aiconsole, "TFBOT burst slot=%d rounds=%d accuracy=%.0f resume=%.0f\n", m_index, m_fbRounds, in.weaponAccuracy, in.resumeAccuracy );
+		m_fbRounds = 0;
+	}
+	else if( m_fbWait && !out.wait )
+	{
+		m_fbWait = false;
+		m_fbRounds = 0;
+	}
 	if( in.canAim && in.inCone && in.friendInLine && now >= m_holdLogAt )
 	{
 		m_holdLogAt = now + 1.0f;

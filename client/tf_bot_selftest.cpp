@@ -65,19 +65,19 @@ bool Near( float a, float b, float eps = 0.01f ) { return fabsf( a - b ) <= eps;
 void TestBotProfile( void )
 {
 	const float nan = NAN;
-	const struct { Difficulty d; float r[8]; } rows[4] =
+	const struct { Difficulty d; float r[10]; } rows[4] =
 	{
-		{ Difficulty::Easy,   { 0.50f, 150.0f, 40.0f, 60.0f, 1.6f,  5.0f, 85.0f, 0.6f } },
-		{ Difficulty::Normal, { 0.35f, 240.0f, 60.0f, 70.0f, 1.1f, 15.0f, 80.0f, 0.8f } },
-		{ Difficulty::Hard,   { 0.22f, 360.0f, 70.0f, 85.0f, 0.7f, 30.0f, 75.0f, 1.0f } },
-		{ Difficulty::Expert, { 0.12f, 540.0f, 85.0f, 90.0f, 0.4f, 45.0f, 72.0f, 1.0f } },
+		{ Difficulty::Easy,   { 0.50f, 150.0f, 40.0f, 60.0f, 1.6f,  5.0f, 85.0f, 0.6f, 5.0f, 95.0f } },
+		{ Difficulty::Normal, { 0.35f, 240.0f, 60.0f, 70.0f, 1.1f, 15.0f, 80.0f, 0.8f, 4.0f, 96.0f } },
+		{ Difficulty::Hard,   { 0.22f, 360.0f, 70.0f, 85.0f, 0.7f, 30.0f, 75.0f, 1.0f, 3.0f, 98.0f } },
+		{ Difficulty::Expert, { 0.12f, 540.0f, 85.0f, 90.0f, 0.4f, 45.0f, 72.0f, 1.0f, 3.0f, 99.0f } },
 	};
 	bool all = true;
 	for( int i = 0; i < 4; i++ )
 	{
 		const DifficultyRow &r = RowFor( rows[i].d );
 		const float *e = rows[i].r;
-		all = all && Near( r.reaction, e[0] ) && Near( r.turnRate, e[1] ) && Near( r.aimMin, e[2] ) && Near( r.aimMax, e[3] ) && Near( r.aimIn, e[4] ) && Near( r.headshot, e[5] ) && Near( r.tapAccuracy, e[6] ) && Near( r.hearing, e[7] );
+		all = all && Near( r.reaction, e[0] ) && Near( r.turnRate, e[1] ) && Near( r.aimMin, e[2] ) && Near( r.aimMax, e[3] ) && Near( r.aimIn, e[4] ) && Near( r.headshot, e[5] ) && Near( r.tapAccuracy, e[6] ) && Near( r.hearing, e[7] ) && Near( r.burstRounds, e[8] ) && Near( r.burstResume, e[9] );
 	}
 	Check( all, "profile: the four difficulty rows are the design 6.6 table" );
 	Check( RowFor( (Difficulty)9 ).turnRate == RowFor( Difficulty::Normal ).turnRate, "profile: an unknown difficulty reads the normal row" );
@@ -575,6 +575,42 @@ void TestBotCombat( void )
 	Check( DecideFire( x ).attack, "fire: the tap fires once the accuracy is back (edge 80)" );
 	x = in; x.dist = 1000.0f; x.weaponAccuracy = 10.0f;
 	Check( DecideFire( x ).attack, "fire: at exactly 1000 u there is no tap rule" );
+	// P15bb.3a: burst control of a full-auto, non-scoped gun
+	{
+		FireInput b = in; b.burstLimit = 3; b.resumeAccuracy = 98.0f;
+		b.roundsInBurst = 2;
+		Check( DecideFire( b ).attack && !DecideFire( b ).wait, "burst: under the limit the gun keeps firing" );
+		b.roundsInBurst = 3;
+		FireOutput bo = DecideFire( b );
+		Check( !bo.attack && bo.startWait && bo.wait, "burst: at the limit the trigger is released and the pause starts" );
+		b.waiting = true; b.roundsInBurst = 0; b.weaponAccuracy = 94.0f; b.waited = 0.3f;
+		bo = DecideFire( b );
+		Check( !bo.attack && bo.wait && !bo.startWait, "burst: waiting while the weapon's accuracy is below the resume value" );
+		b.weaponAccuracy = 98.0f;
+		bo = DecideFire( b );
+		Check( bo.attack && !bo.wait, "burst: the next burst starts once the accuracy is back (edge 98)" );
+		b.weaponAccuracy = 90.0f; b.waited = kBurstMaxPause;
+		Check( DecideFire( b ).attack, "burst: never waits longer than kBurstMaxPause" );
+		b.waited = kBurstMaxPause - 0.01f;
+		Check( !DecideFire( b ).attack, "burst: still waiting just under kBurstMaxPause" );
+		FireInput c = in; c.burstLimit = 0; c.roundsInBurst = 99;
+		Check( DecideFire( c ).attack, "burst: a limit of 0 switches the rule off" );
+		c = in; c.burstLimit = 3; c.roundsInBurst = 9; c.semi = true; c.triggerWasDown = false;
+		Check( DecideFire( c ).attack && !DecideFire( c ).startWait, "burst: a semi-auto gun is unchanged" );
+		c = in; c.burstLimit = 3; c.roundsInBurst = 9; c.scoped = true; c.zoomed = true; c.dist = 500.0f;
+		Check( DecideFire( c ).attack && !DecideFire( c ).startWait, "burst: a scoped gun is unchanged" );
+		c = in; c.burstLimit = 3; c.roundsInBurst = 9; c.burst = true;
+		Check( DecideFire( c ).attack && !DecideFire( c ).startWait, "burst: a weapon's own burst mode is unchanged" );
+		c = in; c.burstLimit = 3; c.roundsInBurst = 9; c.canAim = false;
+		Check( !DecideFire( c ).attack && !DecideFire( c ).startWait, "burst: no sighting -> no fire and no pause started" );
+		c = in; c.burstLimit = 3; c.roundsInBurst = 0; c.dist = 1200.0f; c.weaponAccuracy = 70.0f;
+		Check( !DecideFire( c ).attack, "burst: the kTapDist rule still applies on top" );
+		bool order = true;
+		const Difficulty dd[4] = { Difficulty::Easy, Difficulty::Normal, Difficulty::Hard, Difficulty::Expert };
+		for( int i = 1; i < 4; i++ )
+			order = order && RowFor( dd[i] ).burstRounds <= RowFor( dd[i - 1] ).burstRounds && RowFor( dd[i] ).burstResume >= RowFor( dd[i - 1] ).burstResume;
+		Check( order && RowFor( Difficulty::Easy ).burstRounds == 5.0f && RowFor( Difficulty::Expert ).burstRounds == 3.0f, "burst: a better bot fires shorter bursts and waits for more accuracy" );
+	}
 	x = in; x.scoped = true; x.dist = 1200.0f; x.weaponAccuracy = 10.0f; x.zoomed = true;
 	Check( DecideFire( x ).attack && !DecideFire( x ).attack2, "fire: a scoped weapon zoomed at range fires (no tap rule for snipers)" );
 	x.zoomed = false;
