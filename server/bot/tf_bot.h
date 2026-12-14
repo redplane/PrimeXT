@@ -356,6 +356,7 @@ public:
 	bool ShieldBlocked( CBasePlayer *pl, const SeenInfo &s ) const;
 	// P15bb.1 D3 / D4: a Seen enemy (not exceptEnt) the bot can shoot now: not shield-blocked, aimable after its reaction, within kGunTargetRange
 	bool GunTargetInView( CBasePlayer *pl, float now, int exceptEnt ) const;
+	bool ShootingGunTarget( CBasePlayer *pl, float now ) const;	// P15bb.1a: already firing at a gun target
 private:
 	int m_demoteEnt = 0;			// P15bb.1 D3: the holder forced out of the target choice until m_demoteUntil
 	float m_demoteUntil = 0.0f, m_targetLogAt = 0.0f, m_gunSkipLogAt = 0.0f;

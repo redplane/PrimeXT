@@ -44,8 +44,8 @@ constexpr float kGrenadeLostGrace = 0.6f;	// s: a Duel / Hunt opportunity needs 
 constexpr float kGunTargetRange = 2500.0f;	// u: a gun target is within this (the perception sphere)
 float ThrowWill( Difficulty d );		// Easy 0.4, Normal 0.75, Hard 0.9, Expert 1.0 (P15ba.11; was 0.3 / 0.6 / 0.85 / 1.0)
 enum class Opportunity : unsigned char { None = 0, Hunt, Route, Duel, Group, Shield, Entry };
-struct GunVsGrenadeIn { Opportunity opp; bool gunTargetInView; };
-bool GrenadeOverGun( const GunVsGrenadeIn &in );	// P15bb.1 D4: true: opp == Group, or (opp != None and no gun target in view); false otherwise
+struct GunVsGrenadeIn { Opportunity opp; bool gunTargetInView; bool shootingGroupMember = false; };	// P15bb.1a: the bot is already firing at a gun target of the group
+bool GrenadeOverGun( const GunVsGrenadeIn &in );	// P15bb.1 D4 (P15bb.1a: a Group is refused while the bot is already shooting a gun target): true: opp == Group, or (opp != None and no gun target in view); false otherwise
 const char *OpportunityName( Opportunity o );	// "none" "hunt" "route" "duel" "group" "shield" "entry"
 enum class GrenadeKind : unsigned char { None = 0, Frag, Flash };
 const char *GrenadeKindName( GrenadeKind k );	// "none" "frag" "flash"
