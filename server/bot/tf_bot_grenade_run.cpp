@@ -498,6 +498,22 @@ struct Opp
 }
 
 // ---- the 2 Hz check ----
+#ifdef TF_DEV_TESTS
+void CTfBot::TestForceDuel( int ent, float lostAgo, float duelTime )
+{
+	const float now = gpGlobals->time;
+	CBaseEntity *e = ( ent > 0 && ent <= gpGlobals->maxClients ) ? CBaseEntity::Instance( INDEXENT( ent )) : nullptr;
+	if( e )
+		m_lastSeenPos = e->pev->origin + ( e->pev->mins + e->pev->maxs ) * 0.5f;
+	m_lastSeenEnt = ent;
+	m_lastSeenAt = now - lostAgo;
+	m_targetLostAt = now - lostAgo;
+	m_targetSince = m_targetLostAt - duelTime;
+	m_targetEnt = -1;
+	m_oppKey = -1;
+}
+#endif
+
 void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 {
 	if( now < m_nextGrenade )
@@ -557,7 +573,8 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 	if( o.kind == Opportunity::None && !haveSeen )
 	{
 		// the enemy is not in view now: a duel that does not end (c), a hunt (a), a route past him (b)
-		if( m_lastSeenEnt > 0 && now - m_targetLostAt <= 4.0f && m_targetLostAt - m_targetSince >= kDuelMinTime && now - m_lastSeenAt <= 4.0f )
+		// P15bb.1 D4: a one-tick loss of sight (a teammate's body or a corner crossing the sight lines) never starts a throw: the enemy must stay unseen kGrenadeLostGrace
+		if( m_lastSeenEnt > 0 && now - m_targetLostAt <= 4.0f && m_targetLostAt - m_targetSince >= kDuelMinTime && now - m_lastSeenAt <= 4.0f && now - m_lastSeenAt >= kGrenadeLostGrace )
 		{
 			o.kind = Opportunity::Duel;
 			o.pos = m_lastSeenPos;
@@ -566,7 +583,7 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 		const TaskId cur = m_tasks.Current().id;
 		if( cur == TaskId::HuntEnemy )
 			m_gs.huntTask++;
-		if( o.kind == Opportunity::None && cur == TaskId::HuntEnemy )
+		if( o.kind == Opportunity::None && cur == TaskId::HuntEnemy && now - m_lastSeenAt >= kGrenadeLostGrace )
 		{
 			float best = kHuntMatchRadius;
 			for( int k = 0; k < m_nKnown; k++ )
@@ -658,6 +675,16 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 	{
 		if( now - m_oppAt > 3.0f )
 			m_oppKey = -1;
+		return;
+	}
+	// P15bb.1 D4 (Q18): a gun target in plain view is shot, not grenaded: only a Group, or no gun target in view (the enemy is behind cover)
+	if( !GrenadeOverGun( GunVsGrenadeIn{ o.kind, GunTargetInView( pl, now, 0 ) } ))
+	{
+		if( now >= m_gunSkipLogAt )
+		{
+			m_gunSkipLogAt = now + 1.0f;
+			ALERT( at_console, "TFBOT throw-skip slot=%d why=gun-target\n", m_index );
+		}
 		return;
 	}
 	m_gs.formed[(int)o.kind]++;
@@ -857,6 +884,8 @@ void CTfBot::ThrowStep( CBasePlayer *pl, float dt )
 			why = "timeout";
 		else if( now - m_hitAt < 0.5f )
 			why = "hit";
+		else if( t.why != Opportunity::Group && GunTargetInView( pl, now, 0 ))
+			why = "gun-target";		// P15bb.1 D4: a gun target is in plain view: the pin goes back in and the bot shoots (a Group throw is the exception: it was decided for bunched enemies)
 		else
 			for( int i = 0; i < m_pc.seenCount && !why; i++ )
 				if( m_pc.seen[i].ent != t.targetEnt && m_pc.seen[i].dist < kThrowAbortSeenDist )

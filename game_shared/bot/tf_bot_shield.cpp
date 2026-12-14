@@ -86,24 +86,28 @@ ShieldFightOut DecideVsShield( const ShieldFightIn &in )
 		return o;
 	}
 	// 3 ThrowFrag, 4 ThrowFlash (the flank window of our own flash runs first: no second throw)
-	if( in.fragReady )
+	// P15bb.1 D3: with a gun target elsewhere in view no throw is planned (a grenade never takes the place of a gun that can fire)
+	if( !in.gunTargetElsewhere )
 	{
-		o.tactic = ShieldTactic::ThrowFrag;
-		return o;
-	}
-	if( in.flankWindow )
-	{
-		o.tactic = ShieldTactic::ThrowFlash;
-		o.flank = true;
-		return o;
-	}
-	if( in.flashReady )
-	{
-		o.tactic = ShieldTactic::ThrowFlash;
-		return o;
+		if( in.fragReady )
+		{
+			o.tactic = ShieldTactic::ThrowFrag;
+			return o;
+		}
+		if( in.flankWindow )
+		{
+			o.tactic = ShieldTactic::ThrowFlash;
+			o.flank = true;
+			return o;
+		}
+		if( in.flashReady )
+		{
+			o.tactic = ShieldTactic::ThrowFlash;
+			return o;
+		}
 	}
 	// 5 CloseIn: a grenade fails only on reach and he cannot shoot (his shield is in hand), or he is the VIP
-	if( in.grenadeTooFar && ( in.carry == ShieldCarry::InHand || in.holderIsVip ))
+	if( !in.gunTargetElsewhere && in.grenadeTooFar && ( in.carry == ShieldCarry::InHand || in.holderIsVip ))
 	{
 		o.tactic = ShieldTactic::CloseIn;
 		return o;

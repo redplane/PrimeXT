@@ -357,6 +357,23 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 		s.facingMe = facingMe;
 		s.shooting = shooting;
 		s.carriesC4 = false;
+		// P15bb.1 D1 / D7: what he carries, and whether the front of his shield-in-hand faces the bot within kShieldFrontalDeg (the fallback when no ShieldView is computed for him)
+		s.shieldCarry = 0;
+		s.frontal = false;
+		if( e->IsPlayer())
+		{
+			tf_shield::Box fbx;
+			int fred;
+			tf_shield::Carry fcr;
+			if( tf_shield_server::BoxFor( (CBasePlayer *)e, fbx, fred, fcr ))
+			{
+				s.shieldCarry = fcr == tf_shield::Carry::InHand ? 1 : ( fcr == tf_shield::Carry::OnBack ? 2 : 0 );
+				UTIL_MakeVectors( Vector( 0, e->pev->v_angle.y, 0 ));
+				const Vector flat = Vector( eye.x - e->pev->origin.x, eye.y - e->pev->origin.y, 0 );
+				if( flat.Length() > 1.0f )
+					s.frontal = DotProduct( gpGlobals->v_forward, flat.Normalize()) >= cosf( tf_bot::kShieldFrontalDeg * 3.14159265f / 180.0f );
+			}
+		}
 	}
 
 	// ---- P15ba.8 (D3): the open body parts of the (at most two nearest) Seen enemies that carry a shield, recomputed at 5 Hz per holder ----
@@ -371,8 +388,9 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 		{
 			int best = -1;
 			for( int i = 0; i < pc.seenCount; i++ )
-				if( !used[i] && ( best < 0 || pc.seen[i].dist < pc.seen[best].dist ))
+				if( !used[i] && pc.seen[i].shieldCarry != 0 && ( best < 0 || pc.seen[i].dist < pc.seen[best].dist ))
 				{
+					// P15bb.1 D7: the two nearest Seen players that carry a shield (a holder is not skipped because two nearer players have none)
 					CBaseEntity *he = INDEXENT( pc.seen[i].ent ) ? CBaseEntity::Instance( INDEXENT( pc.seen[i].ent )) : nullptr;
 					if( he && he->IsPlayer())
 						best = i;

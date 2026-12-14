@@ -158,13 +158,50 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 	TargetInfo ti[8];
 	int n = 0;
 	float nearest = 99999.0f;
+	// P15bb.1 D2: the enemy the bot can hurt comes first; the only enemy shooting at the bot is the "only shooter" exception
+	int shootersFacing = 0;
+	for( int i = 0; i < m_pc.seenCount && i < 8; i++ )
+		if( m_pc.seen[i].shooting && m_pc.seen[i].facingMe )
+			shootersFacing++;
 	for( int i = 0; i < m_pc.seenCount && n < 8; i++ )
 	{
 		const SeenInfo &s = m_pc.seen[i];
-		ti[n++] = TargetInfo{ s.ent, s.dist, s.facingMe, s.shooting, s.carriesC4, false, vipEnt > 0 && s.ent == vipEnt };
+		ti[n] = TargetInfo{ s.ent, s.dist, s.facingMe, s.shooting, s.carriesC4, false, vipEnt > 0 && s.ent == vipEnt };
+		if( s.shieldCarry != 0 )
+		{
+			ti[n].shieldBlocked = ShieldBlocked( pl, s );
+			ti[n].shieldException = s.dist <= kShieldPreferCloseDist || ( s.shooting && s.facingMe && shootersFacing == 1 );
+			ti[n].demoted = s.ent == m_demoteEnt && now < m_demoteUntil;
+		}
+		n++;
 		if( s.dist < nearest ) nearest = s.dist;
 	}
 	const int pick = PickTarget( ti, n );
+	if( pick > 0 && now >= m_targetLogAt )
+	{
+		// log a pick that the shield preference changed (what the plain P15o score would have taken)
+		TargetInfo plain[8];
+		bool skipped = false;
+		for( int i = 0; i < n; i++ )
+		{
+			plain[i] = ti[i];
+			plain[i].shieldBlocked = false;
+			plain[i].shieldException = false;
+			plain[i].demoted = false;
+			if( TargetDemoted( ti[i] ))
+				skipped = true;
+		}
+		const int plainPick = PickTarget( plain, n );
+		if( skipped && plainPick != pick )
+		{
+			m_targetLogAt = now + 1.0f;
+			char list[48] = "";
+			for( int i = 0; i < n; i++ )
+				if( TargetDemoted( ti[i] ))
+					snprintf( list + strlen( list ), sizeof( list ) - strlen( list ), "%s%d", list[0] ? "," : "", ti[i].ent );
+			ALERT( at_console, "TFBOT target slot=%d pick=%d skipped-shield=%s why=prefer-hurtable\n", m_index, pick, list );
+		}
+	}
 	if( pick != m_targetEnt )
 	{
 		if( pick > 0 && pick == vipEnt && n > 1 )
@@ -357,6 +394,8 @@ void CTfBot::RunTask( CBasePlayer *pl, float dt )
 	}
 }
 
+constexpr float kFriendLineSidestep = 0.8f, kSidestepDist = 64.0f;		// P15bb.1 D5
+
 void CTfBot::FightStep( CBasePlayer *pl, float dt )
 {
 	const float now = gpGlobals->time;
@@ -419,6 +458,8 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	in.canAim = m_mem.CanAimAt( m_targetEnt, now, ReactionNow( now )) && w && wclass != kClassEquipment && wclass != kClassGrenade && wclass != kClassMelee && wclass != kClassShield && wclass >= 0;
 	if( vsTactic == ShieldTactic::CloseIn || vsTactic == ShieldTactic::FallBack || vsTactic == ShieldTactic::ThrowFrag || vsTactic == ShieldTactic::ThrowFlash )
 		in.canAim = false;		// P15ba.8: nothing it holds hurts him now: no shots into the shield while it closes in, flanks or waits for a throw
+	if( m_targetEnt == m_demoteEnt && now < m_demoteUntil )
+		in.canAim = false;		// P15bb.1 D3: a holder just demoted: no shot into his shield while the next brain tick picks the gun target
 	in.inCone = inCone;
 	in.friendInLine = in.canAim && tf_bot_perception::FriendInLine( pl, view, dist );
 	in.frozen = tf_mode::RoundFrozen();
@@ -436,6 +477,60 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	{
 		m_holdLogAt = now + 1.0f;
 		ALERT( at_console, "TFBOT holdfire slot=%d target=%d why=teammate-in-line\n", m_index, m_targetEnt );
+	}
+	// P15bb.1 D5: a teammate stood in the line for kFriendLineSidestep: step aside (up to 64 u, the side with room and a floor, never into a teammate), facing the target, then stand again
+	if( in.canAim && in.inCone && in.friendInLine )
+	{
+		if( m_lineHeldEnt != m_targetEnt || m_lineHeldSince < 0.0f )
+		{
+			m_lineHeldEnt = m_targetEnt;
+			m_lineHeldSince = now;
+		}
+		if( now - m_lineHeldSince >= kFriendLineSidestep && now >= m_sidestepUntil && now - m_sidestepAt > 1.0f )
+		{
+			m_sidestepAt = now;
+			const float speed = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;
+			float bestClear = -1.0f, bestYaw = 0.0f;
+			for( int sgn = -1; sgn <= 1; sgn += 2 )
+			{
+				const float moveYaw = m_viewYaw - 90.0f * (float)sgn;		// sgn 1: the bot's right, -1: its left
+				const float ym = moveYaw / kRad2Deg;
+				const Vector dir( cosf( ym ), sinf( ym ), 0 );
+				const Vector from = pl->pev->origin;
+				TraceResult tr;
+				UTIL_TraceHull( from, from + dir * kSidestepDist, dont_ignore_monsters, ( pl->pev->flags & FL_DUCKING ) ? head_hull : human_hull, pl->edict(), &tr );
+				const float clear = tr.flFraction * kSidestepDist;
+				if( clear < 24.0f )
+					continue;
+				TraceResult fl;
+				UTIL_TraceLine( tr.vecEndPos, tr.vecEndPos - Vector( 0, 0, 36.0f + 24.0f ), ignore_monsters, pl->edict(), &fl );
+				if( fl.flFraction >= 1.0f )
+					continue;		// no floor within 24 u below the feet: never off a ledge
+				if( clear > bestClear )
+				{
+					bestClear = clear;
+					bestYaw = moveYaw;
+				}
+			}
+			if( bestClear >= 24.0f )
+			{
+				m_sidestepYaw = bestYaw;
+				m_sidestepCount++;
+				m_sidestepUntil = now + bestClear / speed;
+				ALERT( at_console, "TFBOT sidestep slot=%d target=%d why=teammate-in-line dir=%s dist=%.0f\n", m_index, m_targetEnt, NormalizeAngle( bestYaw - m_viewYaw ) < 0.0f ? "right" : "left", bestClear );
+			}
+		}
+	}
+	else
+		m_lineHeldSince = -1.0f;
+	if( now < m_sidestepUntil )
+	{
+		float fwd, side;
+		const float speed = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;
+		MoveFromDirection( m_viewYaw, m_sidestepYaw, speed, fwd, side );
+		m_triggerDown = false;
+		Send( pl, fwd, side, 0.0f, 0, dt );
+		return;
 	}
 	m_triggerDown = out.attack;
 	if( out.attack && m_firedFor != m_targetEnt )
