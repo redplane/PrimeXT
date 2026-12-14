@@ -36,6 +36,7 @@ Vector VipZoneCentre( const Vector &from );		// the centre of the zone box neare
 // P15bb.4: the escape zones one by one (the split decision); the test build can add one virtual zone that only the decision knows
 int VipZoneCount( void );
 Vector VipZoneCentreOf( int z );			// g_vecZero out of range
+int VipZoneNodeOf( int z );			// the node a guard of zone z walks to: the escape goal node nearest the zone's centre (a virtual zone: the node nearest its centre), -1 none
 int VipZoneOf( const Vector &p );			// the zone box that holds the point, else the nearest centre within 1024 u, else -1
 #ifdef TF_DEV_TESTS
 void SetVirtualZone( bool on, const Vector &centre, float radius );

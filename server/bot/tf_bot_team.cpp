@@ -29,6 +29,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_world.h"
 #include "weapons/tf_speed.h"
 
+#ifdef TF_DEV_TESTS
+extern cvar_t tf_dev_bot_attack_even_cvar;	// tf_bot_split_test.cpp
+#endif
+
 namespace
 {
 struct Board
@@ -330,7 +334,14 @@ void tf_bot_team::Update( void )
 				if( plan >= 0 )
 					g.planSite = plan;
 				const float splitRoll = RANDOM_FLOAT( 0.0f, 0.9999f );
+#ifdef TF_DEV_TESTS
+				float ew[tf_bot::kMaxSites];		// tf_dev_bot_attack_even 1: every reachable site weighs the same in the split decision (the evidence's way to meet the near-tie)
+				for( int s = 0; s < sites; s++ )
+					ew[s] = reach[s] ? 1.0f : 0.0f;
+				tf_bot::AttackIn ain = { tf_dev_bot_attack_even_cvar.value > 0.0f ? ew : fw, sites, reach, nr, g.planSite, splitRoll };
+#else
 				tf_bot::AttackIn ain = { fw, sites, reach, nr, g.planSite, splitRoll };
+#endif
 				const tf_bot::AttackOut aout = tf_bot::DecideAttack( ain );
 				g.rebelDecided = true;
 				if( aout.mode == tf_bot::SplitMode::Split )

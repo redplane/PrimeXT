@@ -382,14 +382,18 @@ void CTfBot::VipMoveStep( CBasePlayer *pl, float dt )
 	if( m_vipZone >= 0 && goal == VipOrder::Goal::Zone )
 	{
 		// P15bb.4 D5: a Rebel guard of one escape zone walks to the node nearest its centre and holds it
-		const Vector zc = tf_bot_map::VipZoneCentreOf( m_vipZone );
-		const int zn = tf_nav_world::NearestReachableNode( zc, tf_bot_nav::kMask, nullptr );
-		if( zn < 0 || ( zc - feet ).Length() < 200.0f )
+		const int zn = tf_bot_map::VipZoneNodeOf( m_vipZone );
+		if( zn < 0 || ( tf_bot_map::Floor( zn ) - feet ).Length() < 150.0f )
 		{
 			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 			return;
 		}
-		WalkTo( pl, tf_bot_map::Floor( zn ), dt, false );
+		const bool arrived = WalkTo( pl, tf_bot_map::Floor( zn ), dt, false );
+		if( now >= m_vipLogAt )
+		{
+			m_vipLogAt = now + 3.0f;
+			ALERT( at_aiconsole, "TFBOT guard-walk slot=%d zone=%d node=%d dist=%.0f follower=%d arrived=%d\n", m_index, m_vipZone, zn, ( tf_bot_map::Floor( zn ) - feet ).Length(), m_follower.Active() ? 1 : 0, arrived ? 1 : 0 );
+		}
 		return;
 	}
 	if( goal == VipOrder::Goal::Vip )

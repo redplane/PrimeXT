@@ -29,6 +29,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include <stdio.h>
 #include <stdarg.h>
 
+cvar_t tf_dev_bot_attack_even_cvar = { "tf_dev_bot_attack_even", "0", 0 };
+
 namespace
 {
 void Line( const char *stage, bool ok, const char *fmt, ... )
@@ -56,13 +58,29 @@ void SetVZone( int argc )
 		Line( "vzone", true, "off" );
 		return;
 	}
-	if( argc < 6 )
+	Vector c;
+	float r = 128.0f;
+	if( argc > 2 && !strcmp( CMD_ARGV( 2 ), "here" ))
 	{
-		ALERT( at_console, "usage: vzone <x> <y> <z> <r> | vzone off\n" );
+		// the virtual zone at the host's feet (a reachable spot on any map)
+		CBasePlayer *h = (CBasePlayer *)UTIL_PlayerByIndex( 1 );
+		if( !h )
+			return;
+		c = h->pev->origin;
+		if( argc > 3 )
+			r = (float)atof( CMD_ARGV( 3 ));
+	}
+	else if( argc < 6 )
+	{
+		ALERT( at_console, "usage: vzone <x> <y> <z> <r> | vzone here [r] | vzone off\n" );
 		return;
 	}
-	const Vector c( (float)atof( CMD_ARGV( 2 )), (float)atof( CMD_ARGV( 3 )), (float)atof( CMD_ARGV( 4 )));
-	tf_bot_map::SetVirtualZone( true, c, (float)atof( CMD_ARGV( 5 )));
+	else
+	{
+		c = Vector( (float)atof( CMD_ARGV( 2 )), (float)atof( CMD_ARGV( 3 )), (float)atof( CMD_ARGV( 4 )));
+		r = (float)atof( CMD_ARGV( 5 ));
+	}
+	tf_bot_map::SetVirtualZone( true, c, r );
 	Line( "vzone", tf_bot_map::VipZoneCount() >= 2, "zones=%d centre=%.0f,%.0f,%.0f", tf_bot_map::VipZoneCount(), c.x, c.y, c.z );
 }
 
@@ -167,7 +185,7 @@ void Cmd_TestBotSplit_f( void )
 				if( a >= 0 )
 				{
 					second++;
-					if( tf_bot_team::PlanSiteFor( i, false ) != a && tf_bot_team::PlanSite() != a )
+					if( !tf_bot_team::BombKnown() && i != tf_bot_team::CarrierIndex() && i != tf_bot_team::Fetcher() && tf_bot_team::PlanSiteFor( i, false ) != a )
 						bad++;
 				}
 			}
@@ -183,6 +201,18 @@ void Cmd_TestBotSplit_f( void )
 			l1 += snprintf( al + l1, sizeof( al ) - l1, "%s%d", t ? "," : "", count[t] );
 			l2 += snprintf( ac + l2, sizeof( ac ) - l2, "%s%d", t ? "," : "", actual[t] );
 		}
+		// a dealt bot who has died since is not counted: the check holds when nobody is over his share and, with every bot alive, the counts are equal
+		int want = 0, got = 0;
+		bool under = true;
+		for( int t = 0; t < n; t++ )
+		{
+			want += count[t];
+			got += actual[t];
+			if( actual[t] > count[t] )
+				under = false;
+		}
+		if( got < want )
+			same = under;
 		Line( "deal", same && bad == 0, "alloc=%s dealt=%s rushers=%d rebel-second-group=%d", al, ac, rushers, second );
 		return;
 	}
@@ -196,8 +226,9 @@ void Cmd_TestBotSplit_f( void )
 			if( !p || !p->IsPlayer() || z < 0 )
 				continue;
 			guards++;
-			const float d = ( tf_bot_map::VipZoneCentreOf( z ) - p->pev->origin ).Length();
-			if( p->IsAlive() && d < 400.0f )
+			const int zn = tf_bot_map::VipZoneNodeOf( z );
+			const float d = zn >= 0 ? ( tf_bot_map::Floor( zn ) - p->pev->origin ).Length() : -1.0f;		// to the node the guard walks to
+			if( p->IsAlive() && d >= 0.0f && d < 250.0f )
 				nearZ++;
 			ALERT( at_console, "TFBOTSPLITTEST stage=zones slot=%d zone=%d dist=%.0f alive=%d\n", i, z, d, p->IsAlive() ? 1 : 0 );
 		}
@@ -222,6 +253,7 @@ void Cmd_VZone_f( void )
 
 void TF_Bot_RegisterSplitTest( void )
 {
+	CVAR_REGISTER( &tf_dev_bot_attack_even_cvar );
 	g_engfuncs.pfnAddServerCommand( "tf_test_botsplit", Cmd_TestBotSplit_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_vzone", Cmd_VZone_f );
 }

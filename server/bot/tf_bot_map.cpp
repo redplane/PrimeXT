@@ -383,3 +383,24 @@ int tf_bot_map::VipZoneOf( const Vector &p )
 	}
 	return best;
 }
+
+int tf_bot_map::VipZoneNodeOf( int z )
+{
+	if( z < 0 || z >= VipZoneCount())
+		return -1;
+	const Vector c = VipZoneCentreOf( z );
+	if( z < tf_vip_zone::Count())
+	{
+		BuildVipNodes();
+		int best = -1;
+		float bd = 1e9f;
+		for( int k = 0; k < g_vipCount; k++ )
+		{
+			const float d = ( Floor( g_vipNodes[k] ) - c ).Length();
+			if( d < bd ) { bd = d; best = g_vipNodes[k]; }
+		}
+		if( best >= 0 )
+			return best;
+	}
+	return tf_nav_world::NearestReachableNode( c, tf_bot_nav::kMask, nullptr );
+}
