@@ -304,7 +304,7 @@ void StepFrame( FrameState &fs, const FrameIn &in, FrameOut &out )
 	// circle radius (pixels)
 	const float dotPx = st.dot * s;
 	const float thPx = st.thickness * s > 1.0f ? st.thickness * s : 1.0f;
-	const float rMin = MinRadiusPx( dotPx, thPx, s * CircleSizeFactor( st.size ));	// P15be.1: a bigger size shows a bigger circle at rest
+	const float rMin = MinRadiusPx( dotPx, thPx, s * CircleSizeFactor( st.size ));	// P15bg.1: a bigger size shows a bigger circle at rest
 	float r = in.hasProfile && !range ? spreadPx + userGap * s : fs.shownGap * s;
 	if( r < rMin ) r = rMin;
 	const float rMax = gapMax * s;
