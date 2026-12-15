@@ -124,6 +124,7 @@ public:
 	}
 
 	float WeaponStayTime( float defaultSeconds ) const override { return rules::kWeaponStaySeconds; }	// P15s2
+	float CorpseStayTime() const override { return rules::kCorpseStaySeconds; }	// P15bm.1
 
 	bool IsSpawnProtected( const CBasePlayer *pl ) const override
 	{
@@ -340,6 +341,7 @@ public:
 		const int me = pl->entindex();
 		check( !FPlayerCanRespawn( pl, true ), "FPlayerCanRespawn is always false" );
 		check( WeaponStayTime( 120.0f ) == 15.0f && WeaponStayTime( 0.0f ) == 15.0f, "a dropped weapon stays 15 s in team deathmatch (the setting is ignored)" );
+		check( CorpseStayTime() == 5.0f && CorpseStayTime() < rules::kRespawnDelay, "P15bm.1 a dead body is hidden 5 s after the death, before the 7 s respawn" );
 		RespawnDead( pl );
 		check( IsSpawnProtected( pl ), "a respawned player is protected" );
 		rules::Rgb c = { 0, 0, 0 };

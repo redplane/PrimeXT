@@ -31,6 +31,8 @@
 #include "effects.h"
 #include "player.h"
 #include "tf_corpse_support.h"
+#include "gamerules/tf_mode.h"	// P15bm.1
+#include "tf_game_mode.h"
 #include "weapons.h"
 #include "gamerules.h"
 #include "physcallback.h"
@@ -359,6 +361,19 @@ class CCorpse : public CBaseEntity
 public:
 	virtual int ObjectCaps( void ) { return FCAP_DONT_SAVE; }	
 	int TF_OcclusionClass( void ) override { return TF_OCCLUSION_ITEM; }	// P13q: a weapon, ammo or item lying in the world is culled by line of sight
+
+	// P15bm.1: team deathmatch / free-for-all hide a dead player's body a few seconds after the death (the same EF_NODRAW the round reset uses)
+	void EXPORT HideThink( void )
+	{
+		pev->effects |= EF_NODRAW;
+		pev->nextthink = 0.0f;
+		SetThink( NULL );
+		const bool tdm = g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->Kind() == tf_game_mode::Mode::TeamDeathmatch;
+		ALERT( at_console, "TFCORPSE hide player=%d slot=%d age=%.1f why=time mode=%s\n", m_iTfOwner, ENTINDEX( edict() ), gpGlobals->time - m_flTfCopiedAt, tdm ? "tdm" : "ffa" );
+	}
+
+	int m_iTfOwner = 0;
+	float m_flTfCopiedAt = 0.0f;
 };
 
 LINK_ENTITY_TO_CLASS( bodyque, CCorpse );
@@ -386,10 +401,10 @@ static void InitBodyQue(void)
 //
 // GLOBALS ASSUMED SET:  g_eoBodyQueueHead
 //
-void CopyToBodyQue( CBaseEntity *pCorpse ) 
+CBaseEntity *CopyToBodyQue( CBaseEntity *pCorpse, float hideAt )
 {
 	if (pCorpse->pev->effects & EF_NODRAW)
-		return;
+		return NULL;
 
 	CBaseEntity *pHead = CBaseEntity::Instance( g_pBodyQueueHead );
 
@@ -413,6 +428,26 @@ void CopyToBodyQue( CBaseEntity *pCorpse )
 	pHead->pev->animtime	= pCorpse->pev->animtime;
 	g_pBodyQueueHead		= pHead->pev->owner;
 	tf_corpse_support::NoteCopy( pHead, ENTINDEX( pCorpse->edict()));	// P15o phase B: tf_dev_corpse_cam
+	// P15bm.1: the slot's own timer, set or cleared on every reuse (a reused slot never inherits the older body's timer)
+	CCorpse *pSlot = (CCorpse *)pHead;
+	pSlot->m_iTfOwner = ENTINDEX( pCorpse->edict());
+	pSlot->m_flTfCopiedAt = pCorpse->IsPlayer() ? ((CBasePlayer *)pCorpse)->m_flTfDiedAt : gpGlobals->time;	// the age in the TFCORPSE log counts from the death
+	if( hideAt < 0.0f )
+	{
+		pSlot->SetThink( NULL );
+		pSlot->pev->nextthink = 0.0f;
+	}
+	else
+	{
+		pSlot->SetThink( &CCorpse::HideThink );
+		pSlot->pev->nextthink = hideAt;
+	}
+	return pHead;
+}
+
+void CopyToBodyQue( CBaseEntity *pCorpse )
+{
+	CopyToBodyQue( pCorpse, -1.0f );
 }
 
 CGlobalState::CGlobalState( void )

@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_teams.h"
 #include "tf_tdm_rules.h"
 #include "tf_ffa_rules.h"
+#include "tf_corpse_rules.h"
 #include "tf_spawn_file.h"
 #include "tf_mission_result.h"
 #include "tf_round_rules.h"
@@ -697,6 +698,26 @@ void TestSpawnFileParse( void )
 	}
 }
 
+// P15bm.1: when a dead body is hidden (game_shared/tf_corpse_rules.h)
+void TestCorpseRules( void )
+{
+	namespace cr = tf_corpse_rules;
+	const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+	float h = 123.0f;
+	Check( cr::Decide( 101.0f, 100.0f, -1.0f, h ) == cr::CorpseAction::Keep && cr::Decide( 9999.0f, 100.0f, -1.0f, h ) == cr::CorpseAction::Keep, "P15bm.1 Decide: stay -1 -> Keep at any time" );
+	Check( cr::Decide( 101.0f, 100.0f, -0.001f, h ) == cr::CorpseAction::Keep, "P15bm.1 Decide: a tiny negative stay -> Keep" );
+	Check( cr::Decide( 101.0f, 100.0f, 5.0f, h ) == cr::CorpseAction::HideAt && h == 105.0f, "P15bm.1 Decide: stay 5, died 100, now 101 -> HideAt 105" );
+	Check( cr::Decide( 105.0f, 100.0f, 5.0f, h ) == cr::CorpseAction::HideNow && h == 105.0f, "P15bm.1 Decide: now == hideAt (the boundary) -> HideNow" );
+	Check( cr::Decide( 110.0f, 100.0f, 5.0f, h ) == cr::CorpseAction::HideNow, "P15bm.1 Decide: now past hideAt -> HideNow" );
+	Check( cr::Decide( 50.0f, 100.0f, 5.0f, h ) == cr::CorpseAction::HideAt && h == 105.0f, "P15bm.1 Decide: died in the future (clock reset) -> HideAt diedAt + stay" );
+	Check( cr::Decide( nan, 100.0f, 5.0f, h ) == cr::CorpseAction::Keep && cr::Decide( 101.0f, nan, 5.0f, h ) == cr::CorpseAction::Keep && cr::Decide( 101.0f, 100.0f, nan, h ) == cr::CorpseAction::Keep
+		&& cr::Decide( inf, 100.0f, 5.0f, h ) == cr::CorpseAction::Keep && cr::Decide( 101.0f, 100.0f, inf, h ) == cr::CorpseAction::Keep, "P15bm.1 Decide: NaN or infinite now / diedAt / stay -> Keep" );
+	Check( cr::Decide( 100.0f, 100.0f, 0.0f, h ) == cr::CorpseAction::HideNow, "P15bm.1 Decide: stay 0 -> HideNow at once" );
+	Check( !strcmp( cr::ActionName( cr::CorpseAction::Keep ), "keep" ) && !strcmp( cr::ActionName( cr::CorpseAction::HideAt ), "hide-at" ) && !strcmp( cr::ActionName( cr::CorpseAction::HideNow ), "hide-now" )
+		&& !strcmp( cr::ActionName( (cr::CorpseAction)99 ), "unknown" ), "P15bm.1 ActionName: each value and an out-of-range one" );
+	Check( tf_tdm_rules::kCorpseStaySeconds == 5.0f && tf_tdm_rules::kCorpseStaySeconds < tf_tdm_rules::kRespawnDelay, "P15bm.1 kCorpseStaySeconds is 5 and shorter than the 7 s respawn (the body is gone before the respawn)" );
+}
+
 void TestSpawnFileDecide( void )
 {
 	using sf::Reason;
@@ -806,6 +827,7 @@ void TestModeSelfTest_f( void )
 	TestSpawnFileDecide();
 	TestSpawnFileTeam();
 	TestSpawnFileAngles();
+	TestCorpseRules();	// P15bm.1
 	gEngfuncs.Con_Printf( "tf_mode_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
