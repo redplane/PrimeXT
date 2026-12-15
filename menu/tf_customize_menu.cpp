@@ -2,12 +2,13 @@
 tf_customize_menu.cpp - Tactical Force P15bg.1: the Customize screen (Multiplayer > Customize)
 
 Replaces mainui's menus/PlayerSetup.cpp (the PrimeXT CMakeLists removes that file from the menu library, so mainui needs no edit).
-Shown: player name, spray image (with its colour button), high quality models, and the Crosshair section: type (Cross, Cross with dot,
-Circle), colour and size, with a preview. A crosshair choice writes the client's archived cvars at once (tf_crosshair_style, _color,
+Shown: player name, spray image (with its colour button), and the Crosshair section: type (Cross, Cross with dot,
+Circle with dot), colour and size, with a preview. A crosshair choice writes the client's archived cvars at once (tf_crosshair_style, _color,
 _size, _thickness, _dot; game_shared/tf_crosshair_options), so it is kept across restarts and the HUD draws it the same in single-player
 and multiplayer. Removed (their cvars keep their values, a fresh install the defaults): the player model viewer and model choice (the
 server forces the team model), the top and bottom colour sliders, the voice options (enable, transmit and receive volume, codec notice),
-Show 3D preview, and the Game options and Adv. Options buttons.
+Show 3D preview, the Game options and Adv. Options buttons, and (P15bg.2) High quality models (cl_himodels keeps its value: it
+only affects a player drawn with a Half-Life model, never the TF team models).
 Test build only: tf_dev_customize <type|color|size> <row> | state, drives the crosshair rows without a mouse (logged as TFCUSTOMIZE).
 
 Based on mainui_cpp menus/PlayerSetup.cpp:
@@ -167,7 +168,6 @@ public:
 		CUtlVector<bool> m_isPngs;
 	} logosModel;
 
-	CMenuCheckBox hiModels;
 	CMenuField	name;
 
 	class CMenuLogoPreview : public CMenuBaseItem
@@ -300,7 +300,6 @@ void CTFCustomizeMenu::CLogosListModel::Update( )
 void CTFCustomizeMenu::SetConfig( void )
 {
 	name.WriteCvar();
-	hiModels.WriteCvar();
 	WriteNewLogo();
 }
 
@@ -565,11 +564,6 @@ void CTFCustomizeMenu::_Init( void )
 
 	AddButton( L( "Done" ), nullptr, PC_DONE, VoidCb( &CTFCustomizeMenu::SaveAndPopMenu ) );
 
-	hiModels.szName = L( "GameUI_HighModels" );
-	hiModels.onCvarChange = CMenuEditable::WriteCvarCb;
-	hiModels.LinkCvar( "cl_himodels" );
-	hiModels.SetCoord( 77, 400 );	// below the buttons, clear of the name field (the long label would run into it on the name row)
-
 	logosModel.Update();
 	if( !logosModel.GetRows() )
 	{
@@ -638,7 +632,6 @@ void CTFCustomizeMenu::_Init( void )
 		AddItem( logoImage );
 	}
 
-	AddItem( hiModels );
 	AddItem( crosshairTitle );
 	AddItem( crosshairType );
 	AddItem( crosshairColor );
