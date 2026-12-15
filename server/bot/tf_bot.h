@@ -98,6 +98,8 @@ public:
 	float Preference( void ) const { return m_pref; }
 	void SetClass( tf_bot::BotClass c, float pref ) { m_class = c; m_pref = pref; }
 	void GiveRolledPrimary( CBasePlayer *pl, const char *why );	// strip the old primary, roll a new one by class and preference, give and select it (tf_bot_loadout_run.cpp)
+	void GiveShieldKit( CBasePlayer *pl, const char *why );		// P15bb.6: this bot carries the ballistic shield instead of a rolled primary (tf_bot_loadout_run.cpp)
+	bool ShieldCarrier( void ) const;				// P15bb.6: the bot holds a ballistic shield now (in hand or on its back): the mission leads with it, the shield posture applies
 	void RefillReserve( bool enabled );	// P15t, after pfnRunPlayerMove: 1 or 2 magazines of reserve at spawn and each time a reserve reaches 0 (tf_bot_unlimited_ammo); replaces the P15o top-up
 	void ResetLife( void );			// death: the per-life ammo and last-seen state
 	int AmmoActionNow( void ) const { return (int)m_ammoAction; }
@@ -264,6 +266,8 @@ private:
 	float m_wantUnzoomAt = 0.0f;
 	// P15ba.6: the VIP round
 	bool m_vipActive = false, m_isVip = false;
+	bool m_itemShield = false;		// P15bb.6: the PickupItem target is a shield: the bot walks on until it touches it (the weapon pick-up stops 40 u short)
+	bool m_hadShield = false;		// P15bb.6: the bot held a ballistic shield at the last brain tick (a new one not given by the kit is a pick-up)
 	tf_bot::VipOrder::Goal m_vipGoal = tf_bot::VipOrder::Goal::None;
 	int m_vipEnt = 0;
 	int m_vipZone = -1;		// P15bb.4: the escape zone a Rebel guard holds (-1 none)
@@ -327,7 +331,7 @@ public:
 	bool ShieldUp( void ) const { return m_shieldUp; }		// the posture wants the shield in hand
 	float FlankUntil( void ) const { return m_flankUntil; }
 #ifdef TF_DEV_TESTS
-	struct AdvanceWatch { int threat = 0; int samples = 0, up = 0, faced = 0, afterFirst = 0; float startAt = 0.0f; };
+	struct AdvanceWatch { int threat = 0; int samples = 0, up = 0, faced = 0, afterFirst = 0; float startAt = 0.0f; int moveSamples = 0, moveUp = 0, fightSamples = 0, fightLowered = 0; };	// P15bb.6: the last four split the samples by task (moving / holding vs fighting or throwing)
 	AdvanceWatch &Advance( void ) { return m_adv; }
 	int TestTargetEnt( void ) const { return m_targetEnt; }		// P15bb.1 test stages
 	int TestDemotes( void ) const { return m_demoteCount; }

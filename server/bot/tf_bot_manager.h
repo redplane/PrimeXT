@@ -35,5 +35,10 @@ void OnRoundStart( void );	// phase D: after the respawns and the C4 give: every
 void OnPlayerFlashed( CBasePlayer *pl, float img, float tin, float effectTime, const Vector &blast );	// P15ba.9: a flashbang reached this player's eyes / ears: a bot's controller takes the strength a human would get
 void MarkSpot( CBasePlayer *thrower, const Vector &pos, float now, float hold = tf_bot::kTeamSpotTime );	// P15ba.10 (D7): a throw to this spot is on its way: no teammate throws within 300 u of it for 4 s
 bool SpotTaken( CBasePlayer *thrower, const Vector &pos, float now );
+bool ShieldPickupOk( CBasePlayer *pl, bool enemySeen );	// P15bb.6 (D7): this bot may walk to and take a ballistic shield now (free Primary slot, team under its count, not the VIP, not banned)
+#ifdef TF_DEV_TESTS
+int ShieldCountOf( int group );			// P15bb.6 tests: the drawn count of a group (0 = none drawn), group 0 = the no-team group
+int ShieldCarriersOf( int group, int *eligibleBots );	// the living bot carriers of the group; eligibleBots (optional) = the living bots of it
+#endif
 void OnBotSpawn( CBasePlayer *pl );	// phase D: a spawn outside a round restart (classic: every spawn; a bomb-defuse late joiner): the class primary
 }

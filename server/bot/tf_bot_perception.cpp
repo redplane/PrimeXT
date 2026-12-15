@@ -23,6 +23,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_combat.h"
+#include "bot/tf_bot_manager.h"
+#include "bot/tf_bot_shieldcarry.h"
 #include "entities/armoury_entity.h"
 #include <string.h>
 #include <math.h>
@@ -541,6 +543,47 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 			pc.item.ent = it->entindex();
 			pc.item.pos = it->pev->origin;
 			pc.item.weaponClass = wclass;
+		}
+	}
+
+	// ---- P15bb.6 (D7): a ballistic shield lying in view within 600 u, for a bot with a free Primary slot whose team is under its count (not gated by tf_bot_pickup_weapons: that is about guns) ----
+	if( !pc.item.valid && !bot.IsVipBot() && tf_bot_manager::ShieldPickupOk( pl, pc.seenCount > 0 ))
+	{
+		float best = 1e9f;
+		CBaseEntity *it = nullptr;
+		while(( it = UTIL_FindEntityInSphere( it, pl->pev->origin, tf_bot::kShieldPickupRange )) != nullptr )
+		{
+			const char *cn = STRING( it->pev->classname );
+			bool isShield = false;
+			if( !strcmp( cn, "weaponbox" ))
+			{
+				CWeaponBox *box = (CWeaponBox *)it;
+				for( int s = 0; s < MAX_ITEM_TYPES && !isShield; s++ )
+					if( box->m_rgpPlayerItems[s] && !strcmp( STRING( box->m_rgpPlayerItems[s]->pev->classname ), "weapon_ballisticshield" ))
+						isShield = true;
+			}
+			else if( !strcmp( cn, "weapon_ballisticshield" ))
+				isShield = it->pev->owner == nullptr && !( it->pev->effects & EF_NODRAW );
+			else if( !strcmp( cn, "armoury_entity" ))
+			{
+				CArmoury *a = (CArmoury *)it;
+				const char *c = a->HasItem() ? a->WeaponClassname() : nullptr;
+				isShield = c && !strcmp( c, "weapon_ballisticshield" );
+			}
+			if( !isShield )
+				continue;
+			const float d = ( it->pev->origin - pl->pev->origin ).Length();
+			if( d >= best )
+				continue;
+			TraceResult tr;		// a clear line from the eye to the item (a bot turns to look at what lies near it: no view cone for the shield)
+			UTIL_TraceLine( eye, it->pev->origin + Vector( 0, 0, 4 ), ignore_monsters, dont_ignore_glass, pl->edict(), &tr );
+			if( tr.flFraction < 1.0f && tr.pHit != it->edict())
+				continue;
+			best = d;
+			pc.item.valid = true;
+			pc.item.ent = it->entindex();
+			pc.item.pos = it->pev->origin;
+			pc.item.weaponClass = tf_bot::kClassShield;
 		}
 	}
 }

@@ -241,7 +241,7 @@ bool CTfBot::LowAmmoPickup( CBasePlayer *pl, float now, CBasePlayerItem *low )
 		strncpy( m_lpTargetClass, spots[i].classname, sizeof( m_lpTargetClass ) - 1 );
 		m_itemPos = spots[i].pos;
 		m_itemEnt = spots[i].ent;
-		m_itemUntil = now + 8.0f;
+		m_itemShield = false; m_itemUntil = now + 8.0f;
 		Task t = TaskStack::Make( TaskId::PickupItem );
 		t.desire = 88.0f;		// above FightEnemy (85, 90 when hit): the walk to the weapon is the decision
 		m_tasks.Push( t );

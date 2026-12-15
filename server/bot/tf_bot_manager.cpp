@@ -26,6 +26,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_map.h"
 #include "bot/tf_bot_team.h"
+#include "bot/tf_bot_shieldcarry.h"
+#include "weapons/ballistic_shield.h"
+#include "tf_loadout_server.h"
+#include "tf_vip_server.h"
 #include "tf_bomb_vis.h"
 #include "nav/tf_nav_world.h"
 #include <string.h>
@@ -50,10 +54,119 @@ cvar_t tf_bot_class_chance_max = { "tf_bot_class_chance_max", "70", FCVAR_SERVER
 cvar_t tf_bot_class_weights = { "tf_bot_class_weights", "1 1 1 1", FCVAR_SERVER };
 cvar_t tf_bot_random_primary = { "tf_bot_random_primary", "1", FCVAR_SERVER };
 cvar_t tf_bot_unlimited_ammo = { "tf_bot_unlimited_ammo", "1", FCVAR_SERVER };
+// ---- P15bb.6: shield carriers (tf_bot_shieldcarry.h): 1 or 2 bots per team carry the ballistic shield ----
+// the group of a bot: its team in the team modes, 0 (one server-wide group) in classic and free-for-all
+bool g_shieldCountDrawn[3] = {};
+int g_shieldCount[3] = {};		// the drawn count per group, 0 = not drawn yet (respawn modes: once per map; round modes: redrawn every round)
+int g_kitCarriers[3] = {};		// the carriers given in this round start so far, per group (the k of the log)
+bool g_roundCarrier[33] = {};		// round modes: the bots the round start picked
+int g_shieldSkipKey = -1;		// the round (or 1000000 for the map) the skip line was printed for
+#ifdef TF_DEV_TESTS
+cvar_t tf_dev_bot_shieldcount_cvar = { "tf_dev_bot_shieldcount", "-1", 0 };	// -1 the random rule, 0 none, 1 or 2 fixed (the regression runs)
+#endif
+int TeamOf( const CBasePlayer *pl );
+int ShieldGroupOf( const CBasePlayer *pl )
+{
+	ITfGameMode *mode = tf_mode::Active();
+	return mode && mode->HasTeams() ? TeamOf( pl ) : 0;
+}
+bool ShieldRoundMode( void )
+{
+	ITfGameMode *mode = tf_mode::Active();
+	return mode && tf_game_mode::PlaysTeamRounds( mode->Kind());
+}
+// D1: are shield bots allowed here; why = the skip reason when not
+bool ShieldsOn( const char **why )
+{
+	ITfGameMode *mode = tf_mode::Active();
+	const bool vipRound = mode && mode->Kind() == tf_game_mode::Mode::VipAssassination;
+	const tf_bot::ShieldMapRule rule = tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly ? tf_bot::ShieldMapRule::MeleeOnly : tf_bot::ShieldMapRule::Normal;
+	if( why )
+		*why = rule == tf_bot::ShieldMapRule::MeleeOnly ? "melee-only" : "vip-round";
+	return mode && tf_bot::ShieldBotsAllowed( rule, vipRound );
+}
+void NoteShieldSkip( const char *why, int key )
+{
+	if( g_shieldSkipKey == key )
+		return;
+	g_shieldSkipKey = key;
+	ALERT( at_console, "TFBOT shield-skip why=%s\n", why );
+}
+const char *ShieldGroupName( int group )
+{
+	return group == 1 ? "rebel" : ( group == 2 ? "sf" : "all" );
+}
+int DrawShieldCount( int group, const char *scope, int round )
+{
+	int count = tf_bot::ShieldCountRoll( RANDOM_FLOAT( 0.0f, 0.9999f ));
+#ifdef TF_DEV_TESTS
+	const int forced = (int)tf_dev_bot_shieldcount_cvar.value;
+	if( forced >= 0 && forced <= tf_bot::kShieldMaxCount )
+		count = forced;
+#endif
+	g_shieldCount[group] = count;
+	ALERT( at_console, "TFBOT shield-count team=%s count=%d scope=%s round=%d\n", ShieldGroupName( group ), count, scope, round );
+	return count;
+}
+int ShieldCountFor( int group )	// the count of a group in a respawn mode (drawn on first use), or the round's count (a late joiner)
+{
+	if( g_shieldCount[group] > 0 || ( g_shieldCount[group] == 0 && g_shieldCountDrawn[group] ))
+		return g_shieldCount[group];
+	tf_bot::MissionFacts mf = { false, tf_bot::Phase::NoMission, 0, 0.0f, 0, 0.0f };
+	if( tf_mode::Active())
+		tf_mode::Active()->GetMissionFacts( mf );
+	g_shieldCountDrawn[group] = true;
+	return DrawShieldCount( group, ShieldRoundMode() ? "round" : "map", mf.round );
+}
+bool HoldsC4( CBasePlayer *p )
+{
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		for( CBasePlayerItem *it = p->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+			if( it->TF_IsBomb())
+				return true;
+	return false;
+}
+CBasePlayer *PlayerOf( int i ) { return (CBasePlayer *)UTIL_PlayerByIndex( i ); }
+CTfBot *g_bots[33];
+int LivingBotCarriers( int group, const CBasePlayer *except )
+{
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = PlayerOf( i );
+		if( g_bots[i] && p && p != except && p->IsAlive() && !g_bots[i]->Kicking() && ShieldGroupOf( p ) == group && g_bots[i]->ShieldCarrier())
+			n++;
+	}
+	return n;
+}
+
 // P15ba.10: what a bot gets at a round start / spawn: the grenades (D1), then the rolled primary (tf_bot_random_primary 0 keeps the loadout's own)
+// P15bb.6: or, for a shield carrier, the ballistic shield (D4): the round start's pick, or (respawn modes, a late joiner) the spawn rule
 void GiveBotKit( CTfBot *b, CBasePlayer *pl, const char *why )
 {
 	b->GiveRoundGrenades( pl, why );
+	bool shield = false;
+	const char *skip = nullptr;
+	if( ShieldsOn( &skip ))
+	{
+		const int idx = pl->entindex();
+		if( !strcmp( why ? why : "", "round" ))
+			shield = idx >= 0 && idx < 33 && g_roundCarrier[idx];
+		else
+		{
+			const int group = ShieldGroupOf( pl );
+			shield = tf_bot::SpawnTakesShield( LivingBotCarriers( group, pl ), ShieldCountFor( group ));
+		}
+	}
+	else if( skip && !ShieldRoundMode())
+		NoteShieldSkip( skip, 1000000 );
+	if( shield )
+	{
+		b->GiveShieldKit( pl, why );
+		const int group = ShieldGroupOf( pl );
+		ALERT( at_console, "TFBOT shield-carrier slot=%d team=%s why=%s carriers=%d/%d\n", pl->entindex(), ShieldGroupName( group ), why ? why : "", ( !strcmp( why ? why : "", "round" ) ? ++g_kitCarriers[group] : LivingBotCarriers( group, pl ) + 1 ), g_shieldCount[group] );
+		return;
+	}
 	if( tf_bot_random_primary.value != 0.0f )
 		b->GiveRolledPrimary( pl, why );
 }
@@ -63,7 +176,6 @@ tf_bot::TeamSpot g_spots[3][tf_bot::kTeamSpotMax];
 int g_spotCount[3] = {};
 int TeamOf( const CBasePlayer *pl ) { const int t = pl ? (int)pl->m_tfTeam : 0; return t >= 0 && t < 3 ? t : 0; }
 
-CTfBot *g_bots[33];
 char g_names[tf_bot::kMaxNames][tf_bot::kNameLen];
 int g_nameCount = 0;
 float g_quotaAt = 0.0f;		// the next quota check
@@ -155,6 +267,13 @@ CTfBot *Resolve( const char *s )	// "<index>" or a name
 #ifdef TF_DEV_TESTS
 	if( !_stricmp( s, "carrier" ) && tf_bot_team::CarrierIndex() >= 1 && tf_bot_team::CarrierIndex() <= MaxClients() )	// the C4 carrier (a test shortcut: evidence cameras)
 		return g_bots[tf_bot_team::CarrierIndex()];
+	if( !_stricmp( s, "shield" ) || !_stricmp( s, "shield2" ) || !_stricmp( s, "shield3" ) || !_stricmp( s, "shield4" ))	// P15bb.6: the 1st .. 4th living shield carrier (evidence cameras)
+	{
+		int want = s[6] ? s[6] - '0' : 1;
+		for( int i = 1; i <= MaxClients(); i++ )
+			if( g_bots[i] && g_bots[i]->ShieldCarrier() && --want == 0 )
+				return g_bots[i];
+	}
 	if( !_stricmp( s, "defuser" ))
 		for( int i = 1; i <= MaxClients(); i++ )
 			if( g_bots[i] && tf_bot_team::IsDefuser( i ))
@@ -598,6 +717,8 @@ void TF_Bot_RegisterShieldTest( void );
 void TF_Bot_RegisterReactTest( void );
 void TF_Bot_RegisterAimTest( void );
 void TF_Bot_RegisterSplitTest( void );
+void TF_Bot_RegisterShieldCarryTest( void );
+void TF_Bot_ShieldCarryNoteRound( const int count[3], const bool *carrier );
 #endif
 
 void tf_bot_manager::RegisterCvars( void )
@@ -621,6 +742,8 @@ void tf_bot_manager::RegisterCvars( void )
 #ifdef TF_DEV_TESTS
 	CVAR_REGISTER( &tf_bot_debug_cvar );
 	CVAR_REGISTER( &tf_dev_bot_blindfire_cvar );
+	CVAR_REGISTER( &tf_dev_bot_shieldcount_cvar );
+	TF_Bot_RegisterShieldCarryTest();
 	CVAR_REGISTER( &tf_dev_bot_throwwill_cvar );
 	CVAR_REGISTER( &tf_dev_bot_throwhold_cvar );
 	TF_Bot_RegisterGrenadeTest();
@@ -656,6 +779,10 @@ void tf_bot_manager::LevelStart( void )
 	tf_bot_nav::LevelInit();
 	tf_bot_map::LevelInit();		// phase C: the bomb sites of the map
 	tf_bot_team::Reset();
+	memset( g_shieldCount, 0, sizeof( g_shieldCount ));
+	memset( g_shieldCountDrawn, 0, sizeof( g_shieldCountDrawn ));
+	memset( g_roundCarrier, 0, sizeof( g_roundCarrier ));
+	g_shieldSkipKey = -1;
 	g_levelAt = gpGlobals->time;
 	g_quotaAt = gpGlobals->time + 2.0f;		// the host is in by then
 }
@@ -773,15 +900,100 @@ bool tf_bot_manager::SpotTaken( CBasePlayer *thrower, const Vector &pos, float n
 	return tf_bot::SpotTaken( g_spots[t], g_spotCount[t], p, now );
 }
 
+// P15bb.6 (D2, D3): a round start draws the count of each team and picks the carriers among its bots (after the C4 give, so a C4 carrier is never picked)
+static void AssignShieldCarriers( void )
+{
+	memset( g_roundCarrier, 0, sizeof( g_roundCarrier ));
+	memset( g_kitCarriers, 0, sizeof( g_kitCarriers ));
+	tf_bot::MissionFacts mf = { false, tf_bot::Phase::NoMission, 0, 0.0f, 0, 0.0f };
+	if( tf_mode::Active())
+		tf_mode::Active()->GetMissionFacts( mf );
+	const char *skip = nullptr;
+	if( !ShieldsOn( &skip ))
+	{
+		NoteShieldSkip( skip, mf.round );
+		return;
+	}
+	const bool teams = tf_mode::Active() && tf_mode::Active()->HasTeams();
+	for( int group = teams ? 1 : 0; group <= ( teams ? 2 : 0 ); group++ )
+	{
+		g_shieldCountDrawn[group] = true;
+		const int count = DrawShieldCount( group, "round", mf.round );
+		tf_bot::CarrierCand cands[33];
+		int n = 0;
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		{
+			CBasePlayer *p = PlayerOf( i );
+			if( !g_bots[i] || !p || ShieldGroupOf( p ) != group )
+				continue;
+			cands[n].ent = i;
+			cands[n].alive = p->IsAlive();
+			cands[n].kicking = g_bots[i]->Kicking();
+			cands[n].isVip = tf_mode::Active() && tf_mode::Active()->IsVip( p );
+			cands[n].carriesC4 = HoldsC4( p );
+			n++;
+		}
+		float rolls[tf_bot::kShieldMaxCount];
+		for( int k = 0; k < tf_bot::kShieldMaxCount; k++ )
+			rolls[k] = RANDOM_FLOAT( 0.0f, 0.9999f );
+		int out[tf_bot::kShieldMaxCount];
+		const int got = tf_bot::PickCarriers( cands, n, count, rolls, out );
+		for( int k = 0; k < got; k++ )
+			g_roundCarrier[out[k]] = true;
+		if( got == 0 && count > 0 )
+			NoteShieldSkip( "no-eligible", mf.round * 4 + group );
+	}
+#ifdef TF_DEV_TESTS
+	TF_Bot_ShieldCarryNoteRound( g_shieldCount, g_roundCarrier );
+#endif
+}
+
 void tf_bot_manager::OnRoundStart( void )
 {
 	g_inRoundStart = false;
+	AssignShieldCarriers();
 	for( int i = 1; i <= MaxClients(); i++ )
 	{
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
 		if( g_bots[i] && p && p->IsAlive() && !g_bots[i]->Kicking())
 			GiveBotKit( g_bots[i], p, "round" );
 	}
+}
+
+#ifdef TF_DEV_TESTS
+void TF_Bot_ShieldCarryNoteRound( const int count[3], const bool *carrier );
+int tf_bot_manager::ShieldCountOf( int group ) { return group >= 0 && group < 3 ? g_shieldCount[group] : 0; }
+int tf_bot_manager::ShieldCarriersOf( int group, int *eligibleBots )
+{
+	if( eligibleBots )
+	{
+		*eligibleBots = 0;
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		{
+			CBasePlayer *p = PlayerOf( i );
+			if( g_bots[i] && p && p->IsAlive() && !g_bots[i]->Kicking() && ShieldGroupOf( p ) == group && !( tf_mode::Active() && tf_mode::Active()->IsVip( p )))
+				( *eligibleBots )++;
+		}
+	}
+	return LivingBotCarriers( group, nullptr );
+}
+#endif
+
+bool tf_bot_manager::ShieldPickupOk( CBasePlayer *pl, bool enemySeen )
+{
+	if( !pl || !pl->IsAlive() || !FBitSet( pl->pev->flags, FL_FAKECLIENT ))
+		return false;
+	const int group = ShieldGroupOf( pl );
+	tf_bot::ShieldPickupIn in = {};
+	in.allowed = ShieldsOn( nullptr );
+	in.itemIsShield = true;
+	in.primaryFree = pl->TF_CountItemsInSlot( 0, nullptr, 0 ) == 0;		// HUD slot 1 (iSlot 0), not the item list 0
+	in.enemySeen = enemySeen;
+	in.isVip = tf_mode::Active() && tf_mode::Active()->IsVip( pl );
+	in.banned = tf_vip_server::Banned( pl, WEAPON_BALLISTICSHIELD );
+	in.livingCarriers = in.allowed ? LivingBotCarriers( group, pl ) : 0;
+	in.count = in.allowed ? ShieldCountFor( group ) : 0;
+	return tf_bot::MayPickUpShield( in );
 }
 
 void tf_bot_manager::OnBotSpawn( CBasePlayer *pl )

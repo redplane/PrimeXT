@@ -59,7 +59,7 @@ static Order Make( Role r, TaskId t, int site = -1, float desire = 0.0f )
 	return o;
 }
 
-Order Decide( const MissionFacts &f, const SelfState &s, const TeamState &t, BombKind knownBomb, bool bombPosKnown, float bombLeft, float escapeTime )
+static Order DecideBase( const MissionFacts &f, const SelfState &s, const TeamState &t, BombKind knownBomb, bool bombPosKnown, float bombLeft, float escapeTime )
 {
 	// no mission order without a live round (Freeze, Ended and Idle never start a task), without a mission, without sites, for the dead
 	if( !f.hasMission || f.phase != Phase::Live || t.sites <= 0 || !s.alive )
@@ -135,6 +135,19 @@ Order Decide( const MissionFacts &f, const SelfState &s, const TeamState &t, Bom
 		return Make( Role::Hunt, TaskId::HuntEnemy );
 	}
 	return None();
+}
+
+// P15bb.6 (D6): a shield carrier leads the push: a holding or covering order becomes a forward one (Guard -> Escort of the plan site, Defend / Cover -> Hunt, or Escape when the blast is near)
+Order Decide( const MissionFacts &f, const SelfState &s, const TeamState &t, BombKind knownBomb, bool bombPosKnown, float bombLeft, float escapeTime )
+{
+	Order o = DecideBase( f, s, t, knownBomb, bombPosKnown, bombLeft, escapeTime );
+	if( !s.shieldCarrier )
+		return o;
+	if( o.role == Role::Guard )
+		return f.bombState == 1 && bombLeft <= escapeTime ? Make( Role::Escape, TaskId::EscapeFromBomb ) : Make( Role::Escort, TaskId::MoveToPosition, t.planSite );
+	if( o.role == Role::Defend || o.role == Role::Cover )
+		return f.bombState == 1 && bombLeft <= escapeTime ? Make( Role::Escape, TaskId::EscapeFromBomb ) : Make( Role::Hunt, TaskId::HuntEnemy );
+	return o;
 }
 
 bool ReplanOnDefenders( int atPlan, int atOther ) { return atPlan >= atOther + 2; }
