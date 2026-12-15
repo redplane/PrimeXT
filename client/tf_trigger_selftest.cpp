@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 
+// P15bh.1: messages are formatted with snprintf (it truncates); sprintf_s aborted the whole game (0xC0000409) when a message overflowed its buffer
 #ifdef TF_DEV_TESTS
 
 #include "hud.h"
@@ -417,7 +418,7 @@ void TestReloadGate( void )
 	const float dts[3] = { 0.01f, 1.0f / 30.0f, 1.0f / 300.0f };
 	for( const WeaponCase &wc : kCases )
 	{
-		char name[160];
+		char name[256];	// P15bh.1: room for the "(dev assets missing, ...)" suffix (the AR-10 line below overflowed 160)
 		for( float dt : dts )
 		{
 			const int Lf = (int)ceil( wc.L / dt );	// frames until the animation has ended
@@ -434,7 +435,7 @@ void TestReloadGate( void )
 				s.Run( Lf + 5, 0 );
 				startOk = startOk && s.reloadFrame > 0 && s.reloadStarts == 1 && fabs( s.reloadFrame * dt - wc.L ) <= tol;
 			}
-			sprintf_s( name, sizeof( name ), "%s dt=%.4f: R tapped at 0, L/2 and one frame before L is queued, not started, and starts within one frame of L", wc.name, dt );
+			snprintf( name, sizeof( name ), "%s dt=%.4f: R tapped at 0, L/2 and one frame before L is queued, not started, and starts within one frame of L", wc.name, dt );
 			Check( queuedOk && startOk, name );
 
 			// R at L and one frame later starts at once
@@ -450,7 +451,7 @@ void TestReloadGate( void )
 				s.Frame( kReload );
 				immediate = immediate && over && s.reloadFrame == before && s.w->m_fReloadQueued == 0;
 			}
-			sprintf_s( name, sizeof( name ), "%s dt=%.4f: R at L and one frame later starts in that frame", wc.name, dt );
+			snprintf( name, sizeof( name ), "%s dt=%.4f: R at L and one frame later starts in that frame", wc.name, dt );
 			Check( immediate, name );
 
 			// three taps, and R held from 0 to L + 0.5 s
@@ -465,7 +466,7 @@ void TestReloadGate( void )
 				h.Run( (int)( ( wc.L + 0.5f ) / dt ), kReload );
 				once = once && h.reloadStarts == 1;
 			}
-			sprintf_s( name, sizeof( name ), "%s dt=%.4f: three taps give one reload, R held past the end gives one reload", wc.name, dt );
+			snprintf( name, sizeof( name ), "%s dt=%.4f: three taps give one reload, R held past the end gives one reload", wc.name, dt );
 			Check( once, name );
 		}
 
@@ -483,12 +484,12 @@ void TestReloadGate( void )
 				const int second = s.w->m_shots == 2 ? s.frame - 1 : -1;
 				const bool moved = s.w->m_fReloadQueued == 1 && s.reloadFrame < 0;
 				s.Run( Lf + 10, 0 );
-				sprintf_s( name, sizeof( name ), "%s: a second shot at the cycle moves the queued start to the end of its own animation", wc.name );
+				snprintf( name, sizeof( name ), "%s: a second shot at the cycle moves the queued start to the end of its own animation", wc.name );
 				Check( second > 0 && moved && fabs( ( s.reloadFrame - second ) * dt - wc.L ) <= 0.02, name );
 			}
 			else
 			{
-				sprintf_s( name, sizeof( name ), "%s: the cycle time is not shorter than the shoot animation (no second shot inside it)", wc.name );
+				snprintf( name, sizeof( name ), "%s: the cycle time is not shorter than the shoot animation (no second shot inside it)", wc.name );
 				Check( wc.C >= wc.L - dt, name );
 			}
 		}
@@ -506,7 +507,7 @@ void TestReloadGate( void )
 				s.Run( Lf * 3, 0 );
 				noStart = noStart && s.reloadStarts == 0;
 			}
-			sprintf_s( name, sizeof( name ), "%s: Holster (switch, drop, death) and holster-then-deploy cancel the queue: no reload, ever", wc.name );
+			snprintf( name, sizeof( name ), "%s: Holster (switch, drop, death) and holster-then-deploy cancel the queue: no reload, ever", wc.name );
 			Check( noStart && cleared, name );
 		}
 		{	// a dry click starts no animation: R right after it reloads at once
@@ -515,7 +516,7 @@ void TestReloadGate( void )
 			s.Frame( 0 );
 			const bool dry = s.w->m_dry == 1 && s.w->m_shots == 0 && s.w->ShootAnimOver();
 			s.Frame( kReload );
-			sprintf_s( name, sizeof( name ), "%s: R right after a dry click reloads at once (a dry click blocks nothing)", wc.name );
+			snprintf( name, sizeof( name ), "%s: R right after a dry click reloads at once (a dry click blocks nothing)", wc.name );
 			Check( dry && s.reloadFrame == 2 && s.w->m_fReloadQueued == 0, name );
 		}
 		{	// the automatic reload of an empty weapon starts at the end of the last-round animation, not at the cycle time
@@ -524,7 +525,7 @@ void TestReloadGate( void )
 			s.state.emptyPolicy = tf_empty_weapon::kBotPolicy;
 			s.Frame( kFire );
 			s.Run( Lf + 20, 0 );
-			sprintf_s( name, sizeof( name ), "%s: bot: the automatic reload starts when the last-round animation ends (%.4f s), not at the cycle time %.3f", wc.name, wc.L, wc.C );
+			snprintf( name, sizeof( name ), "%s: bot: the automatic reload starts when the last-round animation ends (%.4f s), not at the cycle time %.3f", wc.name, wc.L, wc.C );
 			const double startAt = s.reloadFrame * dt;
 			Check( s.reloadFrame > 0 && s.w->m_iClip == 0 && startAt >= wc.L - 0.0011 && startAt <= fmax( wc.L, wc.C ) + dt + 0.0011, name );
 		}
@@ -534,7 +535,7 @@ void TestReloadGate( void )
 			s.Run( Lf + 20, kFire );
 			const bool heldNone = s.reloadStarts == 0;
 			s.Run( 5, 0 );
-			sprintf_s( name, sizeof( name ), "%s: bot: with Fire held through the end there is no automatic reload until release", wc.name );
+			snprintf( name, sizeof( name ), "%s: bot: with Fire held through the end there is no automatic reload until release", wc.name );
 			Check( heldNone && s.reloadStarts == 1, name );
 		}
 		{	// a full magazine or no reserve at the due time: nothing starts and the queue is cleared
@@ -544,7 +545,7 @@ void TestReloadGate( void )
 			Sim none( kSemiOnly, wc.L, wc.C, dt, 5, 0 );
 			none.Frame( kFire | kReload );
 			none.Run( Lf + 5, 0 );
-			sprintf_s( name, sizeof( name ), "%s: a queued reload that has nothing to do (full magazine, or no reserve) starts nothing and clears the queue", wc.name );
+			snprintf( name, sizeof( name ), "%s: a queued reload that has nothing to do (full magazine, or no reserve) starts nothing and clears the queue", wc.name );
 			Check( full.reloadStarts == 0 && full.w->m_fReloadQueued == 0 && none.reloadStarts == 0 && none.w->m_fReloadQueued == 0, name );
 		}
 	}
@@ -628,7 +629,7 @@ void TestShootAnimLength( void )
 	for( auto &row : rows )
 	{
 		char path[96];
-		sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", row.code, row.code );
+		snprintf( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", row.code, row.code );
 		int idx = 0;
 		gEngfuncs.CL_LoadModel( path, &idx );
 		bool ok = idx > 0;
@@ -645,7 +646,7 @@ void TestShootAnimLength( void )
 			ok = len >= 0.0f && fabs( len - row.fallback ) <= tf_shoot_anim::kTimerStep;
 		}
 		char name[160];
-		sprintf_s( name, sizeof( name ), "installed model: %s length %.4f s is within 1 ms of the fallback constant %.4f%s", row.what, len, row.fallback,
+		snprintf( name, sizeof( name ), "installed model: %s length %.4f s is within 1 ms of the fallback constant %.4f%s", row.what, len, row.fallback,
 			idx > 0 ? "" : " (dev assets missing, run scripts\\import-dev-assets.bat)" );
 		Check( ok, name );
 	}
@@ -1174,7 +1175,7 @@ void TestFamasContext( void )
 		e.Run( 1, IN_RELOAD );
 		e.Run( 400, 0 );
 		char en[128];
-		sprintf_s( en, sizeof( en ), "FAMAS empty reload: clip 0 -> 30, reserve 90 -> 60 (got %d / %d)", e.w->m_iClip, (int)e.state.ammo[0] );
+		snprintf( en, sizeof( en ), "FAMAS empty reload: clip 0 -> 30, reserve 90 -> 60 (got %d / %d)", e.w->m_iClip, (int)e.state.ammo[0] );
 		Check( e.w->m_iClip == 30 && e.state.ammo[0] == 60, en );
 		FamasSim f( 0.01f, 31, 90 );
 		f.Run( 1, IN_RELOAD ); f.Run( 50, 0 );
@@ -1725,7 +1726,7 @@ void TestSustainedContext( void )
 void TestAR10ModelLength( void )
 {
 	char path[96];
-	sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", AR10_CODE, AR10_CODE );
+	snprintf( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", AR10_CODE, AR10_CODE );
 	int idx = 0;
 	gEngfuncs.CL_LoadModel( path, &idx );
 	bool ok = idx > 0;
@@ -1739,8 +1740,8 @@ void TestAR10ModelLength( void )
 		len = TF_ClientSequenceLength( idx, s );
 		ok = len >= 0.0f && fabs( len - AR10_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep;
 	}
-	char name[160];
-	sprintf_s( name, sizeof( name ), "installed model: AR-10 shoot / shoot_empty length %.4f s is within 1 ms of the fallback constant %.4f%s", len, (float)AR10_SHOOT_ANIM_TIME,
+	char name[256];	// P15bh.1: room for the "(dev assets missing, ...)" suffix (160 overflowed: sprintf_s aborted the game)
+	snprintf( name, sizeof( name ), "installed model: AR-10 shoot / shoot_empty length %.4f s is within 1 ms of the fallback constant %.4f%s", len, (float)AR10_SHOOT_ANIM_TIME,
 		idx > 0 ? "" : " (dev assets missing, run scripts\\import-dev-assets.bat)" );
 	Check( ok, name );
 }
@@ -1885,7 +1886,7 @@ void TestMP7Context( void )
 void TestMP7ModelLength( void )
 {
 	char path[96];
-	sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", MP7_CODE, MP7_CODE );
+	snprintf( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", MP7_CODE, MP7_CODE );
 	int idx = 0;
 	gEngfuncs.CL_LoadModel( path, &idx );
 	if( idx <= 0 )
@@ -1907,7 +1908,7 @@ void TestMP7ModelLength( void )
 			break;
 	}
 	char name[160];
-	sprintf_s( name, sizeof( name ), "installed model: MP7 shoot / shoot_empty length %.4f s is within 1 ms of the fallback constant %.4f", len, (float)MP7_SHOOT_ANIM_TIME );
+	snprintf( name, sizeof( name ), "installed model: MP7 shoot / shoot_empty length %.4f s is within 1 ms of the fallback constant %.4f", len, (float)MP7_SHOOT_ANIM_TIME );
 	Check( ok, name );
 }
 
@@ -2051,7 +2052,7 @@ void TestP90Context( void )
 void TestP90ModelLength( void )
 {
 	char path[96];
-	sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", P90_CODE, P90_CODE );
+	snprintf( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", P90_CODE, P90_CODE );
 	int idx = 0;
 	gEngfuncs.CL_LoadModel( path, &idx );
 	if( idx <= 0 )
@@ -2073,7 +2074,7 @@ void TestP90ModelLength( void )
 			break;
 	}
 	char name[160];
-	sprintf_s( name, sizeof( name ), "installed model: P90 shoot / shoot_empty length %.4f s is within 1 ms of the fallback constant %.4f", len, (float)P90_SHOOT_ANIM_TIME );
+	snprintf( name, sizeof( name ), "installed model: P90 shoot / shoot_empty length %.4f s is within 1 ms of the fallback constant %.4f", len, (float)P90_SHOOT_ANIM_TIME );
 	Check( ok, name );
 }
 
@@ -2211,7 +2212,7 @@ void TestDragunovContext( void )
 			}
 			const float want = DRAGUNOV_RELOAD_TIME;
 			char name[200];
-			sprintf_s( name, sizeof( name ), "P15ar Dragunov: a %s reload (no model: the fallback delay) ends after %.2f s (wanted %.3f s), clip %d", empty ? "empty" : "tactical", endFrame * 0.01f, want, rt.w->m_iClip );
+			snprintf( name, sizeof( name ), "P15ar Dragunov: a %s reload (no model: the fallback delay) ends after %.2f s (wanted %.3f s), clip %d", empty ? "empty" : "tactical", endFrame * 0.01f, want, rt.w->m_iClip );
 			Check( started && endFrame > 0 && fabsf( endFrame * 0.01f - want ) <= 0.04f && rt.w->m_iClip == ( empty ? 10 : 11 ), name );
 		}
 		DragunovSim f( 0.01f, 11, 30 );
@@ -2269,7 +2270,7 @@ void TestDragunovContext( void )
 void TestDragunovModelLength( void )
 {
 	char path[96];
-	sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", DRAGUNOV_CODE, DRAGUNOV_CODE );
+	snprintf( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", DRAGUNOV_CODE, DRAGUNOV_CODE );
 	int idx = 0;
 	gEngfuncs.CL_LoadModel( path, &idx );
 	if( idx <= 0 )
@@ -2289,7 +2290,7 @@ void TestDragunovModelLength( void )
 		ok = len >= 0.0f && fabs( len - DRAGUNOV_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep;
 	}
 	char name[160];
-	sprintf_s( name, sizeof( name ), "installed model: Dragunov shoot / shoot_empty length %.4f s is within 1 ms of the fallback constant %.4f", len, (float)DRAGUNOV_SHOOT_ANIM_TIME );
+	snprintf( name, sizeof( name ), "installed model: Dragunov shoot / shoot_empty length %.4f s is within 1 ms of the fallback constant %.4f", len, (float)DRAGUNOV_SHOOT_ANIM_TIME );
 	Check( ok, name );
 }
 
@@ -2573,7 +2574,7 @@ void TestLastShotRegistry( void )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
 		char path[128];
-		sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
+		snprintf( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
 		int idx = 0;
 		gEngfuncs.CL_LoadModel( path, &idx );
 		const studiohdr_t *hdr = TF_ClientStudioHeader( idx );
@@ -2593,7 +2594,7 @@ void TestLastShotInstalledModels( void )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
 		char path[128];
-		sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
+		snprintf( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
 		int idx = 0;
 		gEngfuncs.CL_LoadModel( path, &idx );
 		const studiohdr_t *hdr = TF_ClientStudioHeader( idx );
@@ -2609,7 +2610,7 @@ void TestLastShotInstalledModels( void )
 		}
 		const int found = tf_shoot_anim::FindLastShotSequence( hdr );
 		char name[200];
-		sprintf_s( name, sizeof( name ), "installed model: %s v_ model last-shot sequence %d equals the declared last-shot animation %d", e.code, found, e.lastShotAnim );
+		snprintf( name, sizeof( name ), "installed model: %s v_ model last-shot sequence %d equals the declared last-shot animation %d", e.code, found, e.lastShotAnim );
 		Check( found == e.lastShotAnim, name );
 	}
 }
@@ -2659,7 +2660,7 @@ template< class W > void LastShotNoSequenceChecks( int id, int shoot1, int shoot
 	LastShotSim<W> s( 1, 60 );
 	s.Pull();
 	char name[200];
-	sprintf_s( name, sizeof( name ), "%s last shot: no last-shot sequence, the last round plays a normal shoot animation (%d)", what, s.state.weaponanim );
+	snprintf( name, sizeof( name ), "%s last shot: no last-shot sequence, the last round plays a normal shoot animation (%d)", what, s.state.weaponanim );
 	Check( s.w->m_iClip == 0 && s.state.weaponanim >= shoot1 && s.state.weaponanim <= shoot2 && !s.w->HoldsLastShotPose() && !s.w->PlaysLastShotAnim() && s.w->LastShotAnim() == -1, name );
 	(void)idleSeq;
 	CBaseWeaponContext::ItemInfoArray[id] = saved;
@@ -3027,7 +3028,7 @@ template<class S> void SustClick( S &s, int gapFrames ) { SustFrame( s, IN_ATTAC
 template<class S> void SemiModeChecks( int weaponId, float cycle, int clipSize, const char *name )
 {
 	char msg[200];
-	#define SEMI_MSG( text ) ( sprintf_s( msg, sizeof( msg ), "P15j %s: %s", name, text ), msg )
+	#define SEMI_MSG( text ) ( snprintf( msg, sizeof( msg ), "P15j %s: %s", name, text ), msg )
 	const tf_weapon_registry::WeaponEntry *row = tf_weapon_registry::FindById( weaponId );
 	{	// (a) born in Full-Auto, modes 3, the registry row agrees
 		S s( 0.01f, clipSize, 90 );
@@ -3167,7 +3168,7 @@ void TestMac10ModelLength( void )
 	const int sh = tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( idx ), "shoot" ), se = tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( idx ), "shoot_empty" );
 	const float lsh = sh >= 0 ? TF_ClientSequenceLength( idx, sh ) : -1.0f, lse = se >= 0 ? TF_ClientSequenceLength( idx, se ) : -1.0f;
 	char name[200];
-	sprintf_s( name, sizeof( name ), "installed model: MAC-10 shoot %.4f s and shoot_empty %.4f s are within 1 ms of the fallback constants %.4f / %.4f", lsh, lse, (float)MAC10_SHOOT_ANIM_TIME, (float)MAC10_SHOOT_EMPTY_ANIM_TIME );
+	snprintf( name, sizeof( name ), "installed model: MAC-10 shoot %.4f s and shoot_empty %.4f s are within 1 ms of the fallback constants %.4f / %.4f", lsh, lse, (float)MAC10_SHOOT_ANIM_TIME, (float)MAC10_SHOOT_EMPTY_ANIM_TIME );
 	Check( lsh >= 0.0f && lse >= 0.0f && fabs( lsh - MAC10_SHOOT_ANIM_TIME ) <= tf_shoot_anim::kTimerStep && fabs( lse - MAC10_SHOOT_EMPTY_ANIM_TIME ) <= tf_shoot_anim::kTimerStep, name );
 }
 
@@ -3875,7 +3876,7 @@ void TestColtPythonNamedContext( void )
 					endFrame = f + 1;
 			}
 			char name[200];
-			sprintf_s( name, sizeof( name ), "P15av Colt reload %s: clip %d reserve %d (wanted %d / %d), never 7", r.what, s.w->m_iClip, s.state.ammo[0], r.wantClip, r.wantReserve );
+			snprintf( name, sizeof( name ), "P15av Colt reload %s: clip %d reserve %d (wanted %d / %d), never 7", r.what, s.w->m_iClip, s.state.ammo[0], r.wantClip, r.wantReserve );
 			Check( s.w->m_iClip == r.wantClip && s.state.ammo[0] == r.wantReserve && ( r.wantClip == r.clip ? !started : ( started && endFrame > 0 && fabsf( endFrame * 0.01f - COLTPYTHON_RELOAD_TIME ) <= 0.04f ) ), name );
 		}
 	}
@@ -3939,13 +3940,13 @@ void TestEmptyNoAutoReloadSim( void )
 				Sim s( kSemiOnly, wc.L, wc.C, dt, 1, 30 );
 				s.Frame( kFire );
 				s.Run( Lf + (int)( 2.0f / dt ), 0 );
-				sprintf_s( name, sizeof( name ), "%s dt=%.4f: player: an empty weapon with reserve never reloads by itself (clip 0, no reload start in %.1f s)", wc.name, dt, wc.L + 2.0f );
+				snprintf( name, sizeof( name ), "%s dt=%.4f: player: an empty weapon with reserve never reloads by itself (clip 0, no reload start in %.1f s)", wc.name, dt, wc.L + 2.0f );
 				Check( s.reloadStarts == 0 && !s.w->m_fInReload && s.w->m_iClip == 0 && s.w->m_shots == 1 && s.w->m_fReloadQueued == 0, name );
 				// then R: the reload starts in that very frame (the animation is long over) and fills the magazine
 				s.Frame( kReload );
 				const bool started = s.reloadStarts == 1 && s.w->m_fInReload;
 				s.Run( (int)( 2.5f / dt ), 0 );
-				sprintf_s( name, sizeof( name ), "%s dt=%.4f: player: R on the empty weapon starts the reload at once and it fills the magazine", wc.name, dt );
+				snprintf( name, sizeof( name ), "%s dt=%.4f: player: R on the empty weapon starts the reload at once and it fills the magazine", wc.name, dt );
 				Check( started && s.w->m_iClip == 10 && s.state.ammo[0] == 20 && s.reloadStarts == 1, name );
 			}
 			{	// R during the last-round animation is queued and starts when it ends (P12i, unchanged)
@@ -3954,7 +3955,7 @@ void TestEmptyNoAutoReloadSim( void )
 				s.Frame( kReload );
 				const bool queued = s.w->m_fReloadQueued == 1 && !s.w->m_fInReload;
 				s.Run( Lf + 5, 0 );
-				sprintf_s( name, sizeof( name ), "%s dt=%.4f: player: R during the last-round animation is queued and starts when it ends", wc.name, dt );
+				snprintf( name, sizeof( name ), "%s dt=%.4f: player: R during the last-round animation is queued and starts when it ends", wc.name, dt );
 				Check( queued && s.reloadStarts == 1 && fabs( s.reloadFrame * dt - wc.L ) <= dt + 0.0011, name );
 			}
 			{	// Fire held on the empty weapon: one dry click per press, no reload
@@ -3963,7 +3964,7 @@ void TestEmptyNoAutoReloadSim( void )
 				s.Frame( 0 );
 				s.Run( Lf + 10, 0 );
 				for( int press = 0; press < 3; press++ ) { s.Run( (int)( 0.5f / dt ), kFire ); s.Frame( 0 ); s.Run( (int)( 0.5f / dt ), 0 ); }
-				sprintf_s( name, sizeof( name ), "%s dt=%.4f: player: Fire on the empty weapon gives one dry click per press and never a reload (%d clicks)", wc.name, dt, s.w->m_dry );
+				snprintf( name, sizeof( name ), "%s dt=%.4f: player: Fire on the empty weapon gives one dry click per press and never a reload (%d clicks)", wc.name, dt, s.w->m_dry );
 				Check( s.w->m_dry == 3 && s.reloadStarts == 0 && s.w->m_iClip == 0, name );
 			}
 			{	// no reserve + R: nothing
@@ -3972,7 +3973,7 @@ void TestEmptyNoAutoReloadSim( void )
 				s.Run( Lf + 20, 0 );
 				s.Frame( kReload );
 				s.Run( (int)( 1.0f / dt ), 0 );
-				sprintf_s( name, sizeof( name ), "%s dt=%.4f: player: no reserve and R starts nothing, no queue", wc.name, dt );
+				snprintf( name, sizeof( name ), "%s dt=%.4f: player: no reserve and R starts nothing, no queue", wc.name, dt );
 				Check( s.reloadStarts == 0 && s.w->m_fReloadQueued == 0 && s.w->m_iClip == 0, name );
 			}
 		}
@@ -3984,12 +3985,12 @@ template< class W > void EmptyRealWeaponChecks( const char *what, int reserve, i
 {
 	char name[200];
 	char label[64];
-	sprintf_s( label, sizeof( label ), "%s%s", what, mode == kSemi ? " Semi" : mode == kFullAuto ? " Full-Auto" : "" );
+	snprintf( label, sizeof( label ), "%s%s", what, mode == kSemi ? " Semi" : mode == kFullAuto ? " Full-Auto" : "" );
 	what = label;
 	if( mode )
 	{
 		LastShotSim<W> probe( 1, reserve );
-		sprintf_s( name, sizeof( name ), "P15k %s: the weapon accepts the mode", what );
+		snprintf( name, sizeof( name ), "P15k %s: the weapon accepts the mode", what );
 		Check( probe.w->SetTriggerMode( mode ), name );
 	}
 	{	// the player: nothing starts by itself, R reloads
@@ -4002,7 +4003,7 @@ template< class W > void EmptyRealWeaponChecks( const char *what, int reserve, i
 		const bool started = s.w->m_fInReload || s.w->m_fInSpecialReload;
 		s.Frame( 0 );
 		s.Run( 1200, 0 );
-		sprintf_s( name, sizeof( name ), "P15k %s: player: empty with reserve, 3 s idle -> no reload; R starts it and the clip fills (%d)", what, s.w->m_iClip );
+		snprintf( name, sizeof( name ), "P15k %s: player: empty with reserve, 3 s idle -> no reload; R starts it and the clip fills (%d)", what, s.w->m_iClip );
 		Check( held && started && s.w->m_iClip > 0, name );
 	}
 	{	// the bot hook keeps today's rule
@@ -4013,7 +4014,7 @@ template< class W > void EmptyRealWeaponChecks( const char *what, int reserve, i
 		s.Run( 300, 0 );
 		const bool started = s.w->m_iClip > 0 || s.w->m_fInReload || s.w->m_fInSpecialReload;
 		s.Run( 700, 0 );
-		sprintf_s( name, sizeof( name ), "P15k %s: bot policy: the same empty weapon reloads by itself and fills the clip (%d)", what, s.w->m_iClip );
+		snprintf( name, sizeof( name ), "P15k %s: bot policy: the same empty weapon reloads by itself and fills the clip (%d)", what, s.w->m_iClip );
 		Check( started && s.w->m_iClip > 0, name );
 	}
 	{	// Fire held until the magazine is empty and beyond (the MAC-10 run of the P15j evidence): dry clicks only, never a reload by itself
@@ -4024,7 +4025,7 @@ template< class W > void EmptyRealWeaponChecks( const char *what, int reserve, i
 		const int clip = s.w->m_iClip;
 		s.Frame( 0 );
 		s.Run( 300, 0 );
-		sprintf_s( name, sizeof( name ), "P15k %s: player: Fire held through the last round and 6 s more, then released: no automatic reload (clip %d)", what, clip );
+		snprintf( name, sizeof( name ), "P15k %s: player: Fire held through the last round and 6 s more, then released: no automatic reload (clip %d)", what, clip );
 		Check( clip == 0 && noneYet && !s.w->m_fInReload && !s.w->m_fInSpecialReload && s.w->m_iClip == 0, name );
 	}
 	{	// no reserve: the weapon stays, nothing starts, the player policy or not
@@ -4034,7 +4035,7 @@ template< class W > void EmptyRealWeaponChecks( const char *what, int reserve, i
 		s.Run( 300, 0 );
 		s.Frame( IN_RELOAD );
 		s.Run( 200, 0 );
-		sprintf_s( name, sizeof( name ), "P15k %s: player: empty with no reserve stays empty, R does nothing", what );
+		snprintf( name, sizeof( name ), "P15k %s: player: empty with no reserve stays empty, R does nothing", what );
 		Check( s.w->m_iClip == 0 && !s.w->m_fInReload && !s.w->m_fInSpecialReload, name );
 	}
 }
@@ -4101,12 +4102,12 @@ void TestRateOfFireAugContext( void )
 		a.w->ApplyRateOfFireState( 750 );
 		a.Run( 100, IN_ATTACK );
 		char n[160];
-		sprintf_s( n, sizeof( n ), "P15x AUG 750 RPM: Fire held 1 s -> 12 to 13 rounds, each at least 0.08 s after the last (got %d)", (int)a.shotFrames.size() );
+		snprintf( n, sizeof( n ), "P15x AUG 750 RPM: Fire held 1 s -> 12 to 13 rounds, each at least 0.08 s after the last (got %d)", (int)a.shotFrames.size() );
 		Check( a.shotFrames.size() >= 12 && a.shotFrames.size() <= 13 && a.Gaps( 60.0f / 750.0f ), n );
 		AugSim b( 0.01f, 30, 90 );
 		b.w->ApplyRateOfFireState( 650 );
 		b.Run( 100, IN_ATTACK );
-		sprintf_s( n, sizeof( n ), "P15x AUG 650 RPM: Fire held 1 s -> 10 to 11 rounds, each at least 0.0923 s after the last (got %d)", (int)b.shotFrames.size() );
+		snprintf( n, sizeof( n ), "P15x AUG 650 RPM: Fire held 1 s -> 10 to 11 rounds, each at least 0.0923 s after the last (got %d)", (int)b.shotFrames.size() );
 		Check( b.shotFrames.size() >= 10 && b.shotFrames.size() <= 11 && b.Gaps( 60.0f / 650.0f ), n );
 	}
 	// 3 s at 700 RPM: the average gap keeps the rate (no creep)
@@ -4117,7 +4118,7 @@ void TestRateOfFireAugContext( void )
 		const size_t n = s.shotFrames.size();
 		const double mean = n > 1 ? ( s.shotFrames[n - 1] - s.shotFrames[0] ) * 0.01 / ( n - 1 ) : 0.0;
 		char t[160];
-		sprintf_s( t, sizeof( t ), "P15x AUG 700 RPM: 3 s held -> the mean gap is 60 / 700 +- 0.01 s (got %.4f over %d rounds)", mean, (int)n );
+		snprintf( t, sizeof( t ), "P15x AUG 700 RPM: 3 s held -> the mean gap is 60 / 700 +- 0.01 s (got %.4f over %d rounds)", mean, (int)n );
 		Check( n > 30 && Near( mean, 60.0 / 700.0, 0.01 ), t );
 	}
 	// the shoot animation does not gate fire (requirement 4)
@@ -4166,7 +4167,7 @@ void TestRateOfFireAugContext( void )
 		int minGap = 1000;
 		for( size_t i = 1; i < s.shotFrames.size(); i++ ) minGap = s.shotFrames[i] - s.shotFrames[i - 1] < minGap ? s.shotFrames[i] - s.shotFrames[i - 1] : minGap;
 		char sn[200];
-		sprintf_s( sn, sizeof( sn ), "P15x AUG Semi 700 RPM: a click every 0.06 s -> a round every 9 frames at most, never closer than 60 / 700 s (%d rounds, shortest gap %d frames)", (int)s.shotFrames.size(), minGap );
+		snprintf( sn, sizeof( sn ), "P15x AUG Semi 700 RPM: a click every 0.06 s -> a round every 9 frames at most, never closer than 60 / 700 s (%d rounds, shortest gap %d frames)", (int)s.shotFrames.size(), minGap );
 		Check( s.shotFrames.size() >= 10 && s.shotFrames.size() <= 16 && minGap >= 9 && s.Gaps( 60.0f / 700.0f ), sn );
 	}
 	// R and T still wait for the shoot animation (Q-X3, P12i)

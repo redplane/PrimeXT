@@ -370,7 +370,7 @@ void TestMeleeModelsComplete( void )
 		if( !e.meleeAnims || e.weaponId >= 59 )
 			continue;
 		char path[128];
-		sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
+		snprintf( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
 		int idx = 0;
 		gEngfuncs.CL_LoadModel( path, &idx );
 		const studiohdr_t *hdr = idx > 0 ? TF_ClientStudioHeader( idx ) : nullptr;
@@ -382,7 +382,7 @@ void TestMeleeModelsComplete( void )
 		char list[100], name[200];
 		const uint32_t mask = tf_weapon_anim::MeleeMissingMask( tf_weapon_anim::ResolveMelee( hdr ));
 		tf_weapon_anim::MeleeMissingLabels( mask, list, sizeof( list ));
-		sprintf_s( name, sizeof( name ), "P15as melee model: %s v_ model has all 6 animations (missing: %s)", e.code, list );
+		snprintf( name, sizeof( name ), "P15as melee model: %s v_ model has all 6 animations (missing: %s)", e.code, list );
 		Check( mask == 0, name );
 		if( mask == 0 )
 		{
@@ -717,7 +717,7 @@ void TestKnifeStabContext( void )
 			float fa = -1, fb = -1; int na = 0, nb = 0;
 			ok = ok && a.w->ViewFrameOverride( fa, na ) == b.w->ViewFrameOverride( fb, nb ) && Near( fa, fb, 0.05 ) && na == nb;
 			char name[160];
-			sprintf_s( name, sizeof( name ), "P15as stab: WriteNetExtra / ReadNetExtra carry the %s stage, the time left and the latch (the reverse frame is the same on the client)", names[stage] );
+			snprintf( name, sizeof( name ), "P15as stab: WriteNetExtra / ReadNetExtra carry the %s stage, the time left and the latch (the reverse frame is the same on the client)", names[stage] );
 			Check( ok, name );
 		}
 	}

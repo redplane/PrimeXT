@@ -53,7 +53,7 @@ void Check( bool ok, const char *name )
 }
 
 bool Near( double a, double b, double eps = 0.01 ) { return fabs( a - b ) <= eps; }
-const char *Fmt( const char *f, double v ) { static char buf[4][200]; static int i = 0; i = ( i + 1 ) & 3; sprintf_s( buf[i], sizeof( buf[i] ), f, v ); return buf[i]; }
+const char *Fmt( const char *f, double v ) { static char buf[4][200]; static int i = 0; i = ( i + 1 ) & 3; snprintf( buf[i], sizeof( buf[i] ), f, v ); return buf[i]; }
 
 const Def *M61Row() { return DefFor( WEAPON_M61 ); }
 
@@ -627,7 +627,7 @@ void TestGrenadeModelsComplete( void )
 		if( !e.grenadeAnims || DefFor( e.weaponId ) == nullptr || e.weaponId >= 60 )
 			continue;
 		char path[128];
-		sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
+		snprintf( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
 		int idx = 0;
 		gEngfuncs.CL_LoadModel( path, &idx );
 		const studiohdr_t *hdr = idx > 0 ? TF_ClientStudioHeader( idx ) : nullptr;
@@ -639,7 +639,7 @@ void TestGrenadeModelsComplete( void )
 		char list[100], name[200];
 		const uint32_t mask = tf_weapon_anim::GrenadeMissingMask( tf_weapon_anim::ResolveGrenade( hdr ));
 		tf_weapon_anim::GrenadeMissingLabels( mask, list, sizeof( list ));
-		sprintf_s( name, sizeof( name ), "P15af grenade model: %s v_ model has all 6 animations (missing: %s)", e.code, list );
+		snprintf( name, sizeof( name ), "P15af grenade model: %s v_ model has all 6 animations (missing: %s)", e.code, list );
 		Check( mask == 0, name );
 	}
 }
