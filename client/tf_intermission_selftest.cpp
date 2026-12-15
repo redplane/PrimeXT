@@ -149,6 +149,36 @@ void TestLatch( void )
 	Check( ok3, "Latch store: copies the values; Begin(false) clears Has()" );
 }
 
+void TestPlayerEye( void )
+{
+	const float sim[3] = { 1, 2, 3 }, vh[3] = { 0, 0, 28 }, org[3] = { 10, 20, 30 };
+	float out[3] = { -1, -1, -1 };
+	bool ok = PlayerEye( true, sim, vh, false, nullptr, 17.25f, out ) == EyeSource::Predicted && out[0] == 1 && out[1] == 2 && out[2] == 31;
+	out[0] = out[1] = out[2] = -1;
+	ok = ok && PlayerEye( true, sim, vh, true, org, 17.25f, out ) == EyeSource::Predicted && out[0] == 1 && out[2] == 31;
+	Check( ok, "PlayerEye predicted: simorg + viewheight, whatever the packet arguments" );
+
+	out[0] = out[1] = out[2] = -1;
+	Check( PlayerEye( false, sim, vh, true, org, 17.25f, out ) == EyeSource::Packet && out[0] == 10 && out[1] == 20 && out[2] == 47.25f, "PlayerEye packet: packet origin + stand eye height" );
+
+	out[0] = out[1] = out[2] = 555;
+	bool none = PlayerEye( false, sim, vh, false, org, 17.25f, out ) == EyeSource::None && out[0] == 555 && out[1] == 555 && out[2] == 555;
+	none = none && PlayerEye( false, nullptr, nullptr, false, nullptr, 17.25f, out ) == EyeSource::None && PlayerEye( true, nullptr, nullptr, false, nullptr, 17.25f, out ) == EyeSource::None;
+	none = none && out[0] == 555 && out[2] == 555;
+	Check( none, "PlayerEye none: not predicted and no packet -> None, out untouched; all nulls -> None" );
+
+	out[0] = out[1] = out[2] = -1;
+	Check( PlayerEye( true, nullptr, vh, true, org, 17.25f, out ) == EyeSource::Packet && out[2] == 47.25f && PlayerEye( true, sim, vh, true, nullptr, 1.0f, out ) == EyeSource::Predicted
+		&& PlayerEye( false, sim, vh, true, org, 1.0f, nullptr ) == EyeSource::None, "PlayerEye: predicted with a null simorg falls to the packet; null out -> None" );
+
+	Check( !strcmp( EyeSourceName( EyeSource::None ), "-" ) && !strcmp( EyeSourceName( EyeSource::Predicted ), "predicted" ) && !strcmp( EyeSourceName( EyeSource::Packet ), "packet" )
+		&& !strcmp( EyeSourceName( (EyeSource)9 ), "?" ), "EyeSourceName: -, predicted, packet; unknown -> ?" );
+
+	Latch l;
+	l.Reset();
+	Check( l.Begin( true ) && l.Serial() == 1, "Joiner sequence: a new Latch, Reset(), Begin(true) on the first drawn frame chooses" );
+}
+
 void TestAgain( void )
 {
 	std::vector<SpotCandidate> four = MakeList( { true, true, true, true } );
@@ -183,6 +213,7 @@ void TestIntermissionSelfTest_f( void )
 	TestChooseMany();
 	TestResolveAndNames();
 	TestLatch();
+	TestPlayerEye();
 	TestAgain();
 	gEngfuncs.Con_Printf( "tf_intermission_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }

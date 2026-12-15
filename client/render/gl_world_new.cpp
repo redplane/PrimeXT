@@ -1232,6 +1232,10 @@ static void Mod_PrecacheShaders( void )
 	msurface_t	*surf;
 	int		i;
 
+	// P15bi.2: the world load runs while the engine has freed the client entity array (a map change): the entity the last frame drew (an intermission frame draws no view model, which
+	// is what clears it) would be a dangling pointer, and R_TextureAnimation reads RI->currententity->curstate.frame. Nothing is drawn here, so no current entity.
+	RI->currententity = NULL;
+
 	// preload shaders for all the world faces (but ignore watery faces)
 	for( i = 0; i < worldmodel->submodels[0].numfaces; i++ )
 	{

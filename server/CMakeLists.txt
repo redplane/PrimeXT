@@ -60,6 +60,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_bomb.cpp"
 	"tf_spawn_file_server.cpp"
 	"tf_intermission_server.cpp"
+	"tf_intermission_join.cpp"
 	"tf_player_grenade.cpp"
 	"tf_player_melee.cpp"
 	"tf_flash_trace.cpp"

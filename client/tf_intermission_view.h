@@ -32,6 +32,16 @@ Source Resolve( int chosen, bool playerReadable );
 // "spot", "player-view", "previous-frame"; any other value -> "?"
 const char *SourceName( Source s );
 
+// P15bi.2 (D5): where the player-view eye comes from. A joiner whose first drawn frame is an intermission frame never ran the prediction (CL_PredictMovement returns first), so simorg and
+// viewheight are still zero: his eye is then his own entity of the latest packet plus the stand eye height.
+enum class EyeSource : unsigned char { None = 0, Predicted = 1, Packet = 2 };
+
+// predicted && simorg && viewheight -> simorg + viewheight; else packetValid && packetOrigin -> packetOrigin + ( 0, 0, standEye ); else None (out untouched). Null arrays count as not given.
+EyeSource PlayerEye( bool predicted, const float simorg[3], const float viewheight[3], bool packetValid, const float packetOrigin[3], float standEye, float out[3] );
+
+// "-", "predicted", "packet"; any other value -> "?"
+const char *EyeSourceName( EyeSource s );
+
 class Latch
 {
 public:

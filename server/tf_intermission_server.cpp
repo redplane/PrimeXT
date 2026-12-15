@@ -14,11 +14,17 @@ the Free Software Foundation, either version 3 of the License, or
 #include "entity_state.h"
 #include "info_intermission.h"
 #include "tf_intermission_server.h"
+#include "tf_intermission_join.h"
 #include "gamerules/tf_mode.h"
+#include "gamerules/tf_team_mode.h"
+#include "tf_teams.h"
 #include "tf_game_mode.h"
+#include "bot/tf_bot_manager.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+extern DLL_GLOBAL BOOL g_fGameOver;
 
 namespace tf_intermission_server
 {
@@ -68,6 +74,134 @@ int CountSpots( void )
 	return n;
 }
 
+// ---- P15bi.2: a player who joins during the intermission ----
+namespace
+{
+struct HeldPlace
+{
+	const char *spotClass;
+	int ent;
+	Vector origin, angles;
+};
+HeldPlace g_lastPlace = { nullptr, -1, Vector( 0, 0, 0 ), Vector( 0, 0, 0 ) };
+
+int CountClass( const char *cls )
+{
+	int n = 0;
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, cls )) != nullptr )
+		n++;
+	return n;
+}
+
+bool IsBotPlayer( const CBasePlayer *pl )
+{
+	return pl && FBitSet( pl->pev->flags, FL_FAKECLIENT );
+}
+}
+
+bool HoldsNewPlayers( void )
+{
+	return tf_intermission_join::HoldOnSpawn( g_fGameOver != 0 );
+}
+
+bool IsHeld( const CBasePlayer *pl )
+{
+	return pl && pl->m_bTfIntermissionHeld;
+}
+
+void PlaceHeld( CBasePlayer *pl )
+{
+	pl->m_bTfIntermissionHeld = true;
+
+	const tf_teams::Team team = pl->m_tfTeam;
+	const tf_teams::Team other = team == tf_teams::Team::Rebel ? tf_teams::Team::SpecialForce : ( team == tf_teams::Team::SpecialForce ? tf_teams::Team::Rebel : tf_teams::Team::Unassigned );
+	const char *order[4];
+	const int n = tf_intermission_join::SpotClassOrder( tf_teams::SpawnClass( team ), tf_teams::SpawnClass( other ), order, 4 );
+
+	const char *cls = nullptr;
+	int count = 0;
+	for( int i = 0; i < n && !cls; i++ )
+	{
+		count = CountClass( order[i] );
+		if( count > 0 )
+			cls = order[i];
+	}
+
+	CBaseEntity *spot = nullptr;
+	if( cls )
+	{
+		int pick = tf_intermission_join::PickSpot( count, (unsigned)RANDOM_LONG( 0, 0x7fffffff ));
+		CBaseEntity *e = nullptr;
+		while(( e = UTIL_FindEntityByClassname( e, cls )) != nullptr )
+		{
+			spot = e;
+			if( pick-- <= 0 )
+				break;
+		}
+	}
+
+	Vector origin = g_vecZero, angles = g_vecZero;
+	if( spot )
+	{
+		origin = spot->GetAbsOrigin() + Vector( 0, 0, 1 );
+		angles = spot->GetAbsAngles();
+	}
+	pl->SetAbsOrigin( origin );
+	pl->SetAbsVelocity( g_vecZero );
+	pl->SetAbsAngles( angles );
+	pl->pev->v_angle = angles;
+	pl->pev->punchangle = g_vecZero;
+	pl->pev->fixangle = 1;
+	pl->m_vecTfHoldOrigin = origin;
+
+	g_lastPlace.spotClass = spot ? cls : nullptr;
+	g_lastPlace.ent = spot ? spot->entindex() : -1;
+	g_lastPlace.origin = origin;
+	g_lastPlace.angles = angles;
+}
+
+void Hold( CBasePlayer *pl )
+{
+	pl->m_bTfIntermissionHeld = true;
+	{
+		// RemoveAllItems ends with UpdateClientData, which would send the HUD start now (inside the spawn, before the joiner can take it); JoinerThink sends it on his first PreThink
+		const BOOL initPending = pl->m_fInitHUD;
+		pl->m_fInitHUD = FALSE;
+		pl->RemoveAllItems( FALSE );
+		pl->m_fInitHUD = initPending;
+	}
+
+	entvars_t *pev = pl->pev;
+	pev->effects = EF_NODRAW;	// the model stays set: the host still receives his own entity
+	pev->solid = SOLID_NOT;
+	pev->movetype = MOVETYPE_NONE;
+	pev->takedamage = DAMAGE_NO;
+	pev->flags |= FL_NOTARGET;
+	pl->SetAbsVelocity( g_vecZero );
+	pl->RelinkEntity( FALSE );
+
+	const bool bot = IsBotPlayer( pl );
+	if( !bot )
+	{
+		MESSAGE_BEGIN( MSG_ONE, SVC_INTERMISSION, NULL, pev );
+		MESSAGE_END();
+	}
+
+	const char *team = tf_team_mode::LogName( pl->m_tfTeam );
+	ALERT( at_console, "TFINTERMISSION join player=%d bot=%d team=%s spot=%s ent=%d origin=%.0f %.0f %.0f angles=%.1f %.1f %.1f\n", pl->entindex(), bot ? 1 : 0, team,
+		g_lastPlace.spotClass ? g_lastPlace.spotClass : "none", g_lastPlace.ent, g_lastPlace.origin.x, g_lastPlace.origin.y, g_lastPlace.origin.z,
+		g_lastPlace.angles.x, g_lastPlace.angles.y, g_lastPlace.angles.z );
+}
+
+void JoinerThink( CBasePlayer *pl )
+{
+	if( !pl || !tf_intermission_join::SendHudNow( g_fGameOver != 0, pl->m_fInitHUD != 0 ))
+		return;
+	ALERT( at_console, "TFINTERMISSION inithud player=%d bot=%d\n", pl->entindex(), IsBotPlayer( pl ) ? 1 : 0 );
+	pl->SendInitHUD( false );
+}
+
 void LogBegin( void )
 {
 	const char *mode = "-";
@@ -87,6 +221,7 @@ namespace tf_intermission_server
 namespace
 {
 cvar_t tf_dev_intermission_autospots_cvar = { "tf_dev_intermission_autospots", "0", 0 };	// spots at the first n spawn points on every map start
+cvar_t tf_dev_intermission_on_connect_cvar = { "tf_dev_intermission_on_connect", "0", 0 };	// P15bi.2: 1 = the next human client's connect ends the match at once
 
 CBasePlayer *Host( void )
 {
@@ -391,8 +526,240 @@ void Cmd_Test_f( void )
 }
 }
 
+// ---- P15bi.2: tf_intermission_join_selftest (pure) ----
+namespace
+{
+int g_jp, g_jf;
+void JCheck( bool ok, const char *name )
+{
+	( ok ? g_jp : g_jf )++;
+	ALERT( at_console, "%s %s\n", ok ? "PASS" : "FAIL", name );
+}
+
+void Cmd_JoinSelftest_f( void )
+{
+	using namespace tf_intermission_join;
+	g_jp = g_jf = 0;
+
+	JCheck( !HoldOnSpawn( false ) && HoldOnSpawn( true ), "HoldOnSpawn follows gameOver" );
+	JCheck( !SendHudNow( false, false ) && !SendHudNow( false, true ) && !SendHudNow( true, false ) && SendHudNow( true, true ), "SendHudNow only for gameOver and pending" );
+
+	{
+		const unsigned draws[] = { 0u, 7u, 0xFFFFFFFFu };
+		bool ok = true;
+		for( unsigned d : draws )
+			ok = ok && PickSpot( 0, d ) == -1 && PickSpot( -2, d ) == -1;
+		JCheck( ok, "PickSpot count 0 and -2 give -1" );
+	}
+	{
+		bool ok = true;
+		for( unsigned d = 0; d < 100; d++ )
+			ok = ok && PickSpot( 1, d * 2654435761u ) == 0;
+		JCheck( ok, "PickSpot count 1 gives 0" );
+	}
+	{
+		bool seen[5] = { false, false, false, false, false };
+		bool inRange = true;
+		unsigned x = 12345u;
+		for( int i = 0; i < 10000; i++ )
+		{
+			x = x * 1664525u + 1013904223u;
+			const int p = PickSpot( 5, x >> 8 );
+			if( p < 0 || p >= 5 ) { inRange = false; continue; }
+			seen[p] = true;
+		}
+		JCheck( inRange && seen[0] && seen[1] && seen[2] && seen[3] && seen[4], "PickSpot count 5 stays in range and reaches every index" );
+	}
+	{
+		const char *out[4] = { nullptr, nullptr, nullptr, nullptr };
+		int n = SpotClassOrder( "info_player_deathmatch", "info_player_start", out, 4 );
+		JCheck( n == 2 && !strcmp( out[0], "info_player_deathmatch" ) && !strcmp( out[1], "info_player_start" ), "SpotClassOrder removes duplicates of the fixed tail" );
+		n = SpotClassOrder( nullptr, nullptr, out, 4 );
+		JCheck( n == 2 && !strcmp( out[0], "info_player_deathmatch" ) && !strcmp( out[1], "info_player_start" ), "SpotClassOrder nullptr entries give the fixed classes" );
+		n = SpotClassOrder( "", "x", out, 4 );
+		JCheck( n == 3 && !strcmp( out[0], "x" ), "SpotClassOrder skips an empty entry, keeps x first" );
+		n = SpotClassOrder( "a", "b", out, 1 );
+		JCheck( n == 1 && !strcmp( out[0], "a" ), "SpotClassOrder max 1 gives one entry" );
+		JCheck( SpotClassOrder( "a", "b", nullptr, 4 ) == 0 && SpotClassOrder( "a", "b", out, 0 ) == 0, "SpotClassOrder null out or max 0 gives 0" );
+		n = SpotClassOrder( "INFO_PLAYER_START", nullptr, out, 4 );
+		JCheck( n == 2 && !strcmp( out[0], "INFO_PLAYER_START" ) && !strcmp( out[1], "info_player_deathmatch" ), "SpotClassOrder duplicates are case-insensitive" );
+	}
+	JCheck( RefuseCommand( true, "jointeam" ) && RefuseCommand( true, "JoinTeam" ) && !RefuseCommand( false, "jointeam" ) && !RefuseCommand( true, "say" ) && !RefuseCommand( true, nullptr ), "RefuseCommand" );
+
+	ALERT( at_console, "tf_intermission_join_selftest: %d passed, %d failed\n", g_jp, g_jf );
+}
+
+// ---- P15bi.2: tf_test_intermission_join (live) ----
+int g_lp, g_lf;
+void LCheck( bool ok, const char *name, const char *what )
+{
+	( ok ? g_lp : g_lf )++;
+	ALERT( at_console, "TFINTERMISSIONJOIN %s %s %s\n", name, ok ? "PASS" : "FAIL", what );
+}
+
+bool CarriesNothing( CBasePlayer *p )
+{
+	if( p->m_pActiveItem )
+		return false;
+	for( int i = 0; i < MAX_ITEM_TYPES; i++ )
+		if( p->m_rgpPlayerItems[i] )
+			return false;
+	for( int i = 0; i < MAX_AMMO_SLOTS; i++ )
+		if( p->m_rgAmmo[i] != 0 )
+			return false;
+	return true;
+}
+
+// the staged part (DevFrame, called from StartFrame): 2 s after the bot was added, then 1 s after its kick
+struct JoinTestState
+{
+	bool active = false;
+	int stage = 0;		// 0 = bot-still, 1 = kick check
+	float due = 0.0f;
+	int botSlot = 0;
+	int botUserId = 0;
+	Vector botOrigin;
+	Vector origins[33];
+	bool wasHeld[33];
+};
+JoinTestState g_jt;
+
+void JoinTestSummary( void )
+{
+	int humans = 0, bots = 0, held = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer())
+			continue;
+		( FBitSet( p->pev->flags, FL_FAKECLIENT ) ? bots : humans )++;
+		if( IsHeld( p ))
+			held++;
+	}
+	ALERT( at_console, "TFINTERMISSIONJOIN summary passed=%d failed=%d held=%d humans=%d bots=%d\n", g_lp, g_lf, held, humans, bots );
+}
+
+void Cmd_JoinTest_f( void )
+{
+	g_lp = g_lf = 0;
+	if( !g_fGameOver || !g_pGameRules || !g_pGameRules->IsMultiplayer())
+	{
+		ALERT( at_console, "TFINTERMISSIONJOIN SKIP no intermission\n" );
+		ALERT( at_console, "TFINTERMISSIONJOIN summary passed=0 failed=0 held=0 humans=0 bots=0\n" );
+		return;
+	}
+
+	bool had[33] = { false };
+	int heldBefore = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer())
+			continue;
+		had[i] = true;
+		if( !IsHeld( p ))
+			continue;
+		heldBefore++;
+		const bool bot = FBitSet( p->pev->flags, FL_FAKECLIENT ) != 0;
+		LCheck( ( p->pev->effects & EF_NODRAW ) && p->pev->solid == SOLID_NOT && p->pev->movetype == MOVETYPE_NONE && p->pev->takedamage == DAMAGE_NO && CarriesNothing( p ) && p->IsAlive(), "held",
+			UTIL_VarArgs( "player %d (%s): not drawn, not solid, no movement, no damage, nothing carried, alive", i, bot ? "bot" : "human" ));
+		if( !bot )
+			LCheck( p->m_fGameHUDInitialized && !p->m_fInitHUD, "hud", UTIL_VarArgs( "player %d: the HUD start ran during the intermission", i ));
+		LCheck(( p->pev->origin - p->m_vecTfHoldOrigin ).Length() < 1.0f && p->m_vecTfHoldOrigin.Length() > 0.5f, "place", UTIL_VarArgs( "player %d is at his hold origin (not the world origin)", i ));
+	}
+	if( !heldBefore )
+		ALERT( at_console, "TFINTERMISSIONJOIN held SKIP no held player yet\n" );
+
+	const bool added = tf_bot_manager::Add( tf_bot::TeamArg::Auto, tf_bot::Difficulty::Normal, nullptr, "test" );
+	int slot = 0;
+	CBasePlayer *bot = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && added; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && !had[i] )
+		{
+			slot = i;
+			bot = p;
+		}
+	}
+	LCheck( added && bot && IsHeld( bot ) && CarriesNothing( bot ), "bot-add", "a bot added during the intermission is held and carries nothing after Add returned" );
+	if( !bot )
+	{
+		LCheck( false, "bot-still", "no test bot to watch" );
+		JoinTestSummary();
+		return;
+	}
+	g_jt.active = true;
+	g_jt.stage = 0;
+	g_jt.botSlot = slot;
+	g_jt.botUserId = GETPLAYERUSERID( bot->edict());
+	g_jt.botOrigin = bot->pev->origin;
+	g_jt.due = gpGlobals->time + 2.0f;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		g_jt.wasHeld[i] = p && p->IsPlayer() && IsHeld( p ) && i != slot;
+		if( p && p->IsPlayer())
+			g_jt.origins[i] = p->pev->origin;
+	}
+}
+}
+
+void DevFrame( void )
+{
+	if( !g_jt.active || gpGlobals->time < g_jt.due )
+		return;
+	CBasePlayer *bot = (CBasePlayer *)UTIL_PlayerByIndex( g_jt.botSlot );
+	if( g_jt.stage == 0 )
+	{
+		const bool ok = bot && bot->IsPlayer() && ( bot->pev->origin - g_jt.botOrigin ).Length() < 1.0f && CarriesNothing( bot ) && bot->pev->button == 0 && IsHeld( bot );
+		LCheck( ok, "bot-still", "2 s later the held bot is at its hold place, carries nothing, presses nothing" );
+		if( bot && bot->IsPlayer())
+		{
+			char sel[24];
+			_snprintf( sel, sizeof( sel ), "#%d", GETPLAYERUSERID( bot->edict()));
+			const int n = tf_bot_manager::Kick( sel, "test" );
+			LCheck( n == 1, "kick", "the test bot was kicked" );
+		}
+		g_jt.stage = 1;
+		g_jt.due = gpGlobals->time + 1.0f;
+		return;
+	}
+	const bool freed = !bot || !bot->IsPlayer() || !tf_bot_manager::IsBot( bot ) || GETPLAYERUSERID( bot->edict()) != g_jt.botUserId;	// the stock ClientDisconnect returns early during the intermission: the player object stays; the bot is gone (or the quota gave the slot to a new bot, another user id)
+	bool unchanged = true;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( i == g_jt.botSlot || !p || !p->IsPlayer() || !g_jt.wasHeld[i] )
+			continue;
+		if( !IsHeld( p ) || ( p->pev->origin - g_jt.origins[i] ).Length() > 1.0f )
+			unchanged = false;
+	}
+	// the kick is a console command (the bot manager's KickOne): the engine runs it when the command buffer reaches it, which a driver that keeps a wait loop in the buffer can delay, so the slot being free is only reported
+	LCheck( g_fGameOver && unchanged, "kick", UTIL_VarArgs( "1 s after the kick the intermission still runs (%d), no other held player changed (%d)", g_fGameOver ? 1 : 0, unchanged ? 1 : 0 ));
+	ALERT( at_console, "TFINTERMISSIONJOIN kick INFO slot-free=%d\n", freed ? 1 : 0 );
+	JoinTestSummary();
+	g_jt.active = false;
+}
+
+void OnClientConnect( edict_t *ent )
+{
+	if( (int)CVAR_GET_FLOAT( "tf_dev_intermission_on_connect" ) == 0 )
+		return;
+	if( !ent || FBitSet( ent->v.flags, FL_FAKECLIENT ) || ENTINDEX( ent ) <= 1 )
+		return;
+	if( g_fGameOver || !g_pGameRules || !g_pGameRules->IsMultiplayer())
+		return;
+	CVAR_SET_FLOAT( "tf_dev_intermission_on_connect", 0 );
+	ALERT( at_console, "TFINTERMISSION dev match-end why=connect player=%d\n", ENTINDEX( ent ));
+	g_pGameRules->EndMultiplayerGame();
+}
+
 void RegisterDevCommands( void )
 {
+	CVAR_REGISTER( &tf_dev_intermission_on_connect_cvar );
+	g_engfuncs.pfnAddServerCommand( "tf_intermission_join_selftest", Cmd_JoinSelftest_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_intermission_join", Cmd_JoinTest_f );
 	CVAR_REGISTER( &tf_dev_intermission_autospots_cvar );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_match_end", Cmd_MatchEnd_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_intermission_spot", Cmd_Spot_f );

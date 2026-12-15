@@ -280,6 +280,9 @@ public:
 
 	// JOHN:  sends custom messages if player HUD data has changed  (eg health, ammo)
 	virtual void UpdateClientData( void );
+	void SendInitHUD( bool fireMapTargets );	// P15bi.2: the HUD start of UpdateClientData (m_fInitHUD pending); fireMapTargets false = no game_playerjoin / game_playerspawn (the intermission)
+	bool		m_bTfIntermissionHeld;	// P15bi.2: spawned while the match was over: held until the map change (not saved)
+	Vector		m_vecTfHoldOrigin;		// P15bi.2: where a held player was put
 	
 	DECLARE_DATADESC();
 
