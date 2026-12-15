@@ -32,6 +32,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_mission_result.h"
 #include "bot/tf_bot_manager.h"
 #include "tf_locked_server.h"
+#include "weapons/tf_weapon_registry.h"
 
 extern DLL_GLOBAL BOOL g_fGameOver;
 extern void respawn( CBaseEntity *pClient, BOOL fCopyCorpse );
@@ -389,23 +390,104 @@ static void Cmd_RoundTime_f( void )
 		ALERT( at_console, "tf_dev_round_time: the game mode has no rounds or matches\n" );
 }
 
-// tf_test_round: the armoury reset of a round restart (needs player 1 in the game): a taken armoury comes back, a slid one goes home, a removed one stays removed
+// tf_test_round (P15f, rewritten P15bi.1): the armoury take and the armoury reset of a round restart. The test owns its premise: the taker's Primary slot is emptied for
+// its cases and restored after (fy_ maps put an armoury under every spawn, so the slot is often full a frame after the spawn), the take uses the AK-47 (never banned),
+// the taker is not the VIP. Cases that need a VIP, a ban or a second player are skipped (and said so) where the game has none.
+static CBasePlayer *RoundTestTaker( void )
+{
+	CBasePlayer *first = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer() || !p->IsAlive())
+			continue;
+		if( g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->IsVip( p ))
+			continue;
+		if( i == 1 )
+			return p;
+		if( !first )
+			first = p;
+	}
+	return first;
+}
+
+// removes (no drop) every item the player holds in a HUD slot; lists the class names (space separated) in out; returns the count
+static int RoundTestClearSlot( CBasePlayer *pl, int hudSlot, char *out, int outSize )
+{
+	CBasePlayerItem *held[ 16 ];
+	const int n = pl->TF_CountItemsInSlot( hudSlot, held, 16 );
+	if( out && outSize > 0 )
+		out[0] = '\0';
+	char names[ 16 ][ 40 ];
+	int m = n < 16 ? n : 16;
+	for( int i = 0; i < m; i++ )
+		Q_strncpy( names[i], STRING( held[i]->pev->classname ), sizeof( names[i] ));
+	for( int i = 0; i < m; i++ )
+		held[i]->DestroyItem();
+	for( int i = 0; i < m; i++ )
+		if( out && (int)( strlen( out ) + strlen( names[i] ) + 2 ) < outSize )
+		{
+			strcat( out, names[i] );
+			strcat( out, " " );
+		}
+	return n;
+}
+
+static void RoundTestRestore( CBasePlayer *pl, int hudSlot, const char *classes )
+{
+	RoundTestClearSlot( pl, hudSlot, nullptr, 0 );
+	char buf[ 256 ];
+	Q_strncpy( buf, classes ? classes : "", sizeof( buf ));
+	for( char *tok = strtok( buf, " " ); tok; tok = strtok( nullptr, " " ))
+		pl->GiveNamedItem( tok );
+	if( !pl->m_pActiveItem && g_pGameRules )
+		g_pGameRules->GetNextBestWeapon( pl, nullptr );
+}
+
 static void Cmd_TestRound_f( void )
 {
-	int passed = 0, failed = 0;
+	int passed = 0, failed = 0, skipped = 0;
 	auto check = [&]( bool ok, const char *name ) { ( ok ? passed : failed )++; ALERT( at_console, "%s tf_test_round %s\n", ok ? "PASS" : "FAIL", name ); };
-	CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( 1 );
-	if( !pl || !pl->IsPlayer() || !pl->IsAlive())
+	auto skip = [&]( const char *name, const char *why ) { skipped++; ALERT( at_console, "SKIP tf_test_round %s: %s\n", name, why ); };
+	CBasePlayer *taker = RoundTestTaker();
+	if( !taker )
 	{
-		ALERT( at_console, "tf_test_round: needs a living player 1\n" );
+		ALERT( at_console, "FAIL tf_test_round needs a living non-VIP player\n" );
 		return;
 	}
-	auto make = [&]( const char *item ) -> CArmoury *
+	ITfGameMode *mode = g_pGameRules ? g_pGameRules->Mode() : nullptr;
+	const tf_weapon_registry::WeaponEntry *akEntry = tf_weapon_registry::FindByClassname( "weapon_ak47" );
+	const tf_weapon_registry::WeaponEntry *awpEntry = tf_weapon_registry::FindByClassname( "weapon_awp" );
+	if( !akEntry || !awpEntry )
+	{
+		ALERT( at_console, "FAIL tf_test_round the AK-47 and the AWP are in the registry\n" );
+		return;
+	}
+	const int hudSlot = CBaseWeaponContext::ItemInfoArray[ akEntry->weaponId ].iSlot;
+	CBasePlayer *other = nullptr;	// another living player (index order), for the second-taker case
+	CBasePlayer *vip = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer() || !p->IsAlive())
+			continue;
+		if( mode && mode->IsVip( p ))
+			vip = p;
+		else if( p != taker && !other )
+			other = p;
+	}
+	const char *akAmmo = CBaseWeaponContext::ItemInfoArray[ akEntry->weaponId ].pszAmmo1;
+	char before[ 256 ];
+	const int nBefore = RoundTestClearSlot( taker, hudSlot, before, sizeof( before ));
+	ALERT( at_console, "TFROUNDTEST premise taker=%s primary-before=%d [%s] vip=%s other=%s\n", STRING( taker->pev->netname ), nBefore, before,
+		vip ? STRING( vip->pev->netname ) : "none", other ? STRING( other->pev->netname ) : "none" );
+
+	auto make = [&]( const char *item, CBasePlayer *at ) -> CArmoury *
 	{
 		CBaseEntity *e = CreateEntityByName( "armoury_entity" );
 		if( !e )
 			return nullptr;
-		e->SetAbsOrigin( pl->GetAbsOrigin() + Vector( 0, 0, 8 ));
+		e->SetAbsOrigin( at->GetAbsOrigin() + Vector( 0, 0, 8 ));
 		KeyValueData kv;
 		char key[] = "item";
 		kv.szClassName = (char *)"armoury_entity";
@@ -416,24 +498,103 @@ static void Cmd_TestRound_f( void )
 		DispatchSpawn( e->edict());
 		return static_cast<CArmoury *>( e );
 	};
-	CArmoury *a = make( "10" );	// the AWP
+	auto shown = []( CArmoury *a ) { return ( a->pev->effects & EF_NODRAW ) == 0 && a->pev->solid == SOLID_TRIGGER && a->HasItem(); };
+	auto hidden = []( CArmoury *a ) { return ( a->pev->effects & EF_NODRAW ) != 0 && a->pev->solid == SOLID_NOT; };
+
+	CArmoury *a = make( "4", taker );	// the AK-47
 	check( a != nullptr, "an armoury is created" );
 	if( a )
 	{
 		const Vector home = a->GetAbsOrigin();
 		check( !a->ResetForRound(), "an untouched armoury needs no reset" );
-		a->ArmouryTouch( pl );
-		check(( a->pev->effects & EF_NODRAW ) != 0 && a->pev->solid == SOLID_NOT, "taking the armoury hides it" );
+
+		taker->GiveNamedItem( "weapon_m4a1" );
+		a->ArmouryTouch( taker );
+		check( shown( a ) && !taker->HasNamedPlayerItem( "weapon_ak47" ), "a different weapon in the slot refuses the take" );
+		check( !a->ResetForRound() && ( a->GetAbsOrigin() - home ).Length() < 1.0f, "a refused take is not counted by the reset" );
+
+		RoundTestClearSlot( taker, hudSlot, nullptr, 0 );
+		a->ArmouryTouch( taker );
+		check( hidden( a ) && taker->HasNamedPlayerItem( "weapon_ak47" ), "taking the armoury hides it" );
+
+		if( other )
+		{
+			const int items = other->TF_CountItemsInSlot( hudSlot, nullptr, 0 );
+			const int reserve = other->AmmoInventory( other->GetAmmoIndex( akAmmo ));
+			a->ArmouryTouch( other );
+			const int ammoAfter = other->AmmoInventory( other->GetAmmoIndex( akAmmo ));
+			check( other->TF_CountItemsInSlot( hudSlot, nullptr, 0 ) == items && ammoAfter == reserve && hidden( a ), "a second player cannot take it again" );
+		}
+		else
+			skip( "a second player cannot take it again", "no second living player" );
+
 		check( a->ResetForRound(), "the reset reports a taken armoury" );
-		check(( a->pev->effects & EF_NODRAW ) == 0 && a->pev->solid == SOLID_TRIGGER, "the reset shows it again and makes it touchable" );
+		check(( a->pev->effects & EF_NODRAW ) == 0 && a->pev->solid == SOLID_TRIGGER && a->HasItem(), "the reset shows it again and makes it touchable" );
 		check(( a->GetAbsOrigin() - home ).Length() < 1.0f, "the reset leaves it at its place" );
 		UTIL_SetOrigin( a, home + Vector( 60, 0, 0 ));
 		check( !a->ResetForRound() && ( a->GetAbsOrigin() - home ).Length() < 1.0f, "a slid armoury goes home (not counted as taken)" );
 		UTIL_Remove( a );
 	}
-	CArmoury *u = make( "9999" );	// an item the map filter removes
+
+	if( vip )
+	{
+		RoundTestClearSlot( vip, hudSlot, nullptr, 0 );
+		CArmoury *v = make( "4", vip );
+		if( v )
+		{
+			v->ArmouryTouch( vip );
+			check( shown( v ) && !v->ResetForRound() && !vip->HasNamedPlayerItem( "weapon_ak47" ), "the VIP takes nothing (not counted)" );
+			UTIL_Remove( v );
+		}
+		else
+			check( false, "the VIP takes nothing (not counted)" );
+	}
+	else
+		skip( "the VIP takes nothing (not counted)", "no living VIP in this mode" );
+
+	if( mode && mode->WeaponBanned( taker, awpEntry->weaponId ))
+	{
+		RoundTestClearSlot( taker, hudSlot, nullptr, 0 );
+		CArmoury *b = make( "10", taker );	// the AWP
+		if( b )
+		{
+			b->ArmouryTouch( taker );
+			check( shown( b ) && !taker->HasNamedPlayerItem( "weapon_awp" ) && !b->ResetForRound(), "a banned weapon is left (not counted)" );
+			UTIL_Remove( b );
+		}
+		else
+			check( false, "a banned weapon is left (not counted)" );
+	}
+	else
+		skip( "a banned weapon is left (not counted)", "the AWP is not banned in this mode" );
+
+	CArmoury *u = make( "9999", taker );	// an item the map filter removes
 	check( u == nullptr || ( u->pev->flags & FL_KILLME ) != 0 || !u->ResetForRound(), "an unknown item stays removed" );
+
+	RoundTestRestore( taker, hudSlot, before );
+	ALERT( at_console, "TFROUNDTEST map=%s rules=%s mode=%s skipped=%d\n", STRING( gpGlobals->mapname ), g_pGameRules && g_pGameRules->IsMultiplayer() ? "mp" : "sp",
+		mode ? tf_game_mode::Name( mode->Kind()) : "none", skipped );
 	ALERT( at_console, "tf_test_round: %d passed, %d failed\n", passed, failed );
+}
+
+// tf_dev_armouries (P15bi.1): one line per armoury (item, shown, count, home, place) and a summary; the evidence that a taken item comes back at the next round
+static void Cmd_Armouries_f( void )
+{
+	int total = 0, nShown = 0, taken = 0;
+	CBaseEntity *e = nullptr;
+	while(( e = UTIL_FindEntityByClassname( e, "armoury_entity" )) != nullptr )
+	{
+		CArmoury *a = static_cast<CArmoury *>( e );
+		if( e->pev->flags & FL_KILLME )
+			continue;
+		total++;
+		const bool sh = a->HasItem();
+		( sh ? nShown : taken )++;
+		const Vector &h = a->Home(), p = a->GetAbsOrigin();
+		ALERT( at_console, "TFARMOURY state ent=%d item=%d shown=%d count=%d home=%.0f %.0f %.0f at=%.0f %.0f %.0f\n", a->entindex(), a->Item(), sh ? 1 : 0, a->Count(),
+			h.x, h.y, h.z, p.x, p.y, p.z );
+	}
+	ALERT( at_console, "TFARMOURY summary total=%d shown=%d taken=%d t=%.1f\n", total, nShown, taken, gpGlobals->time );
 }
 
 // tf_dev_kill <player index>: kills that player now (a scripted run needs a death at a known time); no frag or death is changed
@@ -471,6 +632,7 @@ void RegisterCvars( void )
 	g_engfuncs.pfnAddServerCommand( "tf_dev_round_time", Cmd_RoundTime_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_kill", Cmd_DevKill_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_round", Cmd_TestRound_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_armouries", Cmd_Armouries_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_round_when", Cmd_RoundWhen_f );
 #endif
 	CVAR_REGISTER( &tf_mode_cvar );
