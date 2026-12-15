@@ -2624,6 +2624,8 @@ void TestBotZoneGuard( void )
 	VipSelf sf = SelfOf( Team::SpecialForce );
 	sf.guardZone = 1;
 	Check( DecideVip( VipFacts(), sf ).role == Role::Escort, "zone guard: a Special Force bot ignores the Rebel guard zone" );
+}
+
 // ---- P15bb.5: hard and expert bots keep apart in a fight ----
 Mate MateAt( float x, float y, int ent, bool exempt = false, bool spacer = false )
 {
