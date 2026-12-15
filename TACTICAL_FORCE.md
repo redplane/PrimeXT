@@ -1797,7 +1797,7 @@ Rounds per burst: `CBasePlayerGun::BurstRounds()` (read-only, fixed per weapon t
 
 ## UMP-45 (P15bf.1)
 
-`weapon_ump45` (asset code `ump-45`, id 44, HUD name UMP-45, Primary slot position 20 (0-19 taken: 18 Galil, 19 shield), class **sub-machine gun**, `models/weapons/ump-45/{v,p}_ump-45.mdl` from the human's `build_ump45`, hold `carbine`) is the Counter-Strike UMP45. Values are ReGameDLL_CS `1f16a7f2` (`wpn_ump45.cpp`, `weapons.h`, `weapontype.h`), cited in `game_shared/weapons/ump45.{h,cpp}`.
+`weapon_ump45` (asset code `ump-45`, id 44, HUD name UMP-45, Primary slot position 20 (0-19 taken: 18 Galil, 19 shield), class **sub-machine gun**, `models/weapons/ump-45/{v,p}_ump-45.mdl` from the human's `build_ump45`, hold `mp5` (the human, 2026-12-15: no CS grip, held like the MP5; the CS value was `carbine`)) is the Counter-Strike UMP45. Values are ReGameDLL_CS `1f16a7f2` (`wpn_ump45.cpp`, `weapons.h`, `weapontype.h`), cited in `game_shared/weapons/ump45.{h,cpp}`.
 
 - **Fire:** Semi and Full-Auto (T), born in Full-Auto, never Burst; 0.1 s per round (600 RPM, no rate-of-fire range). Damage 30, range modifier 0.82, distance 8192 (own bullet row `BULLET_PLAYER_45ACP_UMP45`, id 31, and its `tf_ballistics::BulletForWeapon` row, 1 pellet). Normal report, dim muzzle flash (`DIM_GUN_FLASH`, as the MAC-10), tracer, shells ejected.
 - **Magazine / ammo:** 25 + 1 chambered (`UMP45_CHAMBER true`: a reload with a round left gives 26, from empty 25). The existing `45acp` ammo (carry limit 100, shared with the HK USP and the MAC-10); a new UMP-45 brings 25 loaded and 75 in reserve.

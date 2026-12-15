@@ -2445,8 +2445,8 @@ static void TestUMP45( void )
 	using namespace tf_ballistics;
 	Check( WEAPON_UMP45 == 44 && UMP45_MAX_CLIP == 25 && UMP45_DEFAULT_GIVE == 25 && UMP45_DEFAULT_CARRY == 75 && UMP45_WEIGHT == 25 && Near( UMP45_DAMAGE, 30.0f ) && UMP45_CHAMBER && UMP45_EJECTS_SHELLS && UMP45_TRACER
 		&& Near( UMP45_CYCLE_TIME, 0.1f ) && Near( UMP45_RELOAD_TIME, 3.5f ) && Near( UMP45_RANGE_MODIFIER, 0.82f ) && Near( UMP45_DISTANCE, 8192.0f ) && Near( UMP45_DRY_DELAY, 0.2f ) && Near( UMP45_WEIGHT_KG, 3.0f )
-		&& !strcmp( UMP45_AMMO, "45acp" ) && !strcmp( UMP45_HOLD_EXT, "carbine" ) && UMP45_NAMED_ANIMS && UMP45_LAST_SHOT_ANIM == -1,
-		"UMP-45 constants: id 44, clip 25 (+1 chambered), give 25, carry 75, weight 25 / 3.0 kg, damage 30, range modifier 0.82, distance 8192, cycle 0.1, reload 3.5, .45 ACP, hold carbine (ReGameDLL 1f16a7f2 wpn_ump45.cpp / weapons.h / weapontype.h)" );
+		&& !strcmp( UMP45_AMMO, "45acp" ) && !strcmp( UMP45_HOLD_EXT, "mp5" ) && UMP45_NAMED_ANIMS && UMP45_LAST_SHOT_ANIM == -1,
+		"UMP-45 constants: id 44, clip 25 (+1 chambered), give 25, carry 75, weight 25 / 3.0 kg, damage 30, range modifier 0.82, distance 8192, cycle 0.1, reload 3.5, .45 ACP, hold mp5 (ReGameDLL 1f16a7f2 wpn_ump45.cpp / weapons.h / weapontype.h)" );
 	Check( !strcmp( TF_WEAPON_MODEL( UMP45_CODE, "v" ), "models/weapons/ump-45/v_ump-45.mdl" ) && !strcmp( UMP45_P_MODEL, "models/weapons/ump-45/p_ump-45.mdl" )
 		&& !strcmp( TF_WEAPON_FIRE_SOUND( UMP45_CODE ), "weapons/ump-45/ump-45.wav" ) && !strcmp( TF_WEAPON_SOUND( UMP45_CODE, "dryfire" ), "weapons/ump-45/dryfire_ump-45.wav" )
 		&& !strcmp( TF_WEAPON_SPRITE( UMP45_CODE, "select" ), "weapons/ump-45/select_ump-45" ) && !strcmp( TF_WEAPON_SPRITE( UMP45_CODE, "select-active" ), "weapons/ump-45/select-active_ump-45" ),
@@ -2455,8 +2455,8 @@ static void TestUMP45( void )
 	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "ump-45" );
 	Check( e && !strcmp( e->classname, "weapon_ump45" ) && e->weaponId == 44 && !strcmp( e->hudName, "UMP-45" ) && e->triggerModes.supported == ( tf_trigger::kSemi | tf_trigger::kFullAuto )
 		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && tf_trigger::BurstRoundsOf( e->triggerModes ) == 0 && e->weaponClass == tf_weapon_registry::WeaponClass::SubmachineGun && e->namedAnims && e->lastShotAnim == -1
-		&& !strcmp( e->playerModel, UMP45_P_MODEL ) && Near( e->weightKg, 3.0f ) && !strcmp( e->holdExt, "carbine" ) && tf_weapon_registry::Resolve( "weapon_ump45" ) == e && tf_weapon_registry::Resolve( "ump-45" ) == e && tf_weapon_registry::FindById( 44 ) == e,
-		"registry: ump-45 -> weapon_ump45, id 44, UMP-45, Semi and Full-Auto (born Full-Auto, no burst), SubmachineGun, named set, p_ model, 3.0 kg, hold carbine" );
+		&& !strcmp( e->playerModel, UMP45_P_MODEL ) && Near( e->weightKg, 3.0f ) && !strcmp( e->holdExt, "mp5" ) && tf_weapon_registry::Resolve( "weapon_ump45" ) == e && tf_weapon_registry::Resolve( "ump-45" ) == e && tf_weapon_registry::FindById( 44 ) == e,
+		"registry: ump-45 -> weapon_ump45, id 44, UMP-45, Semi and Full-Auto (born Full-Auto, no burst), SubmachineGun, named set, p_ model, 3.0 kg, hold mp5" );
 	Check( WEAPON_UMP45 <= tf_back_weapon::kMaxId && WEAPON_UMP45 <= tf_ground_weapon::kMaxId && tf_weapon_pose::BackIdOf( tf_weapon_pose::PackPlayerClass( WEAPON_UMP45, 3 )) == WEAPON_UMP45,
 		"UMP-45: id 44 fits the back weapon id (6 bits), the floor tag and the playerclass carrier" );
 	const tf_ammo::AmmoType *a = tf_ammo::ByName( UMP45_AMMO );
