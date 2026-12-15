@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tmp.h"
 #include "weapons/deagle.h"
 #include "weapons/galil.h"
+#include "weapons/ump45.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
@@ -83,6 +84,8 @@ const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_50AE_DEAGLE, DEAGLE_DAMAGE, DEAGLE_RANGE_MODIFIER, DEAGLE_DISTANCE, "Desert Eagle .50 AE" },
 	// Galil 5.56 NATO (P15ay.2): [RGD] weapons.h GALIL_DAMAGE 30, GALIL_RANGE_MODIFER 0.98, wpn_galil.cpp FireBullets3 distance 8192 (penetration 2 is not modelled)
 	{ BULLET_PLAYER_556_GALIL, GALIL_DAMAGE, GALIL_RANGE_MODIFIER, GALIL_DISTANCE, "Galil 5.56 NATO" },
+	// UMP-45 .45 ACP (P15bf.1): [RGD] weapons.h:1931-1932 UMP45_DAMAGE 30, UMP45_RANGE_MODIFER 0.82, wpn_ump45.cpp:126 FireBullets3 distance 8192 (penetration 1 is not modelled)
+	{ BULLET_PLAYER_45ACP_UMP45, UMP45_DAMAGE, UMP45_RANGE_MODIFIER, UMP45_DISTANCE, "UMP-45 .45 ACP" },
 };
 }
 
@@ -110,6 +113,7 @@ bool BulletForWeapon( int weaponId, int &bulletType, int &pellets )
 		{ WEAPON_MP7, BULLET_PLAYER_46X30_MP7, 1 },
 		{ WEAPON_MP5NAVY, BULLET_PLAYER_9MM_MP5, 1 },
 		{ WEAPON_TMP, BULLET_PLAYER_9MM_TMP, 1 },
+		{ WEAPON_UMP45, BULLET_PLAYER_45ACP_UMP45, 1 },	// P15bf.1
 		{ WEAPON_P90, BULLET_PLAYER_57MM, 1 },
 		{ WEAPON_DRAGUNOV, BULLET_PLAYER_762NATO_DRAGUNOV, 1 },
 		{ WEAPON_XM1014, BULLET_PLAYER_12GAUGE_XM1014, XM1014_PELLETS },

@@ -37,6 +37,7 @@ GNU General Public License for more details.
 #include "sg552_fire_event.h"
 #include "mp5_fire_event.h"
 #include "tmp_fire_event.h"
+#include "ump45_fire_event.h"
 #include "deagle_fire_event.h"
 #include "galil_fire_event.h"
 #include "m4a1_fire_event.h"
@@ -63,6 +64,7 @@ CGameEventManager::CGameEventManager()
 	RegisterSG552Events();
 	RegisterMP5Events();
 	RegisterTMPEvents();
+	RegisterUMP45Events();
 	RegisterM4A1Events();
 	RegisterScoutEvents();
 	RegisterFamasG2Events();
@@ -232,6 +234,14 @@ void CGameEventManager::RegisterTMPEvents()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("tmp"), [](event_args_s *args) {
 		CTMPFireEvent event(args);
+		event.Execute();
+	});
+}
+
+void CGameEventManager::RegisterUMP45Events()
+{
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("ump45"), [](event_args_s *args) {
+		CUMP45FireEvent event(args);
 		event.Execute();
 	});
 }
