@@ -268,6 +268,12 @@ class CWeaponBox : public CBaseEntity
 
 public:
 	void Kill ( void );
+	void TF_ExpireThink( void );	// P15bd.1: the stay time ran out: log reason=expired, then Kill()
+	void TF_RemoveNow( void );	// P15bd.1: UTIL_Remove every item still linked in the box, then the box (cap and low-edict backstop)
+	int  TF_PackedItemCount( void ) const;	// P15bd.1: items still linked in m_rgpPlayerItems
+	float m_flTFDropTime = 0.0f;	// P15bd.1: gpGlobals->time of the drop (tf_dropped_server::OnDropped)
+	int   m_iTFDropSeq = 0;	// P15bd.1: drop sequence, higher = newer
+	bool  m_bTFDropped = false;	// P15bd.1: a dropped item (counts toward the cap of 128)
 
 	DECLARE_DATADESC();
 

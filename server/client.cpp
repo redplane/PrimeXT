@@ -28,6 +28,7 @@
 #include "cbase.h"
 #include "saverestore.h"
 #include "player.h"
+#include "tf_dropped_items_server.h"
 #include "spectator.h"
 #include "client.h"
 #include "soundent.h"
@@ -927,6 +928,8 @@ void StartFrame( void )
 
 	if ( g_pGameRules )
 		g_pGameRules->Think();
+
+	tf_dropped_server::StartFrame();	// P15bd.1: the low-edict backstop, the census (test build)
 
 	tf_bot_manager::Frame();	// P15o: the bots decide and run their user commands (the round phase is fresh)
 

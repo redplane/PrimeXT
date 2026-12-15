@@ -26,6 +26,7 @@
 
 #include "cbase.h"
 #include "player.h"
+#include "tf_dropped_items_server.h"
 #include "trains.h"
 #include "nodes.h"
 #include "weapons.h"
@@ -619,6 +620,7 @@ void CBasePlayer::PackDeadPlayerItems( void )
 
 	pWeaponBox->SetModelOfContents();	// P11l: show the first packed weapon (removes the box if none has a model)
 	pWeaponBox->SetAbsVelocity( GetAbsVelocity() * 1.2 ); // weaponbox has player's velocity, then some.
+	tf_dropped_server::OnDropped( pWeaponBox );	// P15bd.1: the legacy death box counts toward the cap too
 
 	RemoveAllItems( TRUE );// now strip off everything that wasn't handled by the code above.
 }
