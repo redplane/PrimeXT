@@ -46,6 +46,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mp5.h"
 #include "weapons/tmp.h"
 #include "weapons/deagle.h"
+#include "weapons/fiveseven.h"
 #include "weapons/galil.h"
 #include "weapons/ump45.h"
 #include "weapons/p90.h"
@@ -638,6 +639,41 @@ void TestDeagleNamedSet( void )
 	Check( ok, "P15ay.1 Desert Eagle installed model: draw 1.067, draw_initial 1.367, draw_empty 1.067, shoot 1.067, shoot_empty 1.067, reload 1.929, reload_empty 2.238, holster 0.433, holster_empty 0.433 s (within 1 ms)" );
 }
 
+// P15bl.1: the Five-seveN on the human's v_ model: the lengths the named set reads (SKIP when the model is not installed)
+void TestFiveSevenNamedSet( void )
+{
+	State st = State();
+	CFiveSevenWeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+	Check( probe.UsesNamedAnims() && Near( probe.FallbackAnimLength( Role::Draw ), 25.0f / 25.0f ) && Near( probe.FallbackAnimLength( Role::DrawEmpty ), 25.0f / 25.0f ) && Near( probe.FallbackAnimLength( Role::DrawInitial ), 40.0f / 30.0f )
+		&& Near( probe.FallbackAnimLength( Role::Shoot ), 20.0f / 31.3043f ) && Near( probe.FallbackAnimLength( Role::ShootEmpty ), 20.0f / 31.3043f ) && Near( probe.FallbackAnimLength( Role::Reload ), 71.0f / 30.0f )
+		&& Near( probe.FallbackAnimLength( Role::ReloadEmpty ), 96.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::Holster ), 13.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::HolsterEmpty ), 13.0f / 30.0f )
+		&& probe.FallbackAnimLength( Role::Idle ) == 0.0f && probe.FallbackAnimLength( Role::IdleEmpty ) == 0.0f,
+		"P15bl.1 Five-seveN: named set, the fallback lengths per role (draw 1.0, draw_initial 1.333, shoot 0.639, reload 2.367, reload_empty 3.2, holster 0.433, idle 0)" );
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( TF_WEAPON_MODEL( FIVESEVEN_CODE, "v" ), &idx );
+	const studiohdr_t *hdr = TF_ClientStudioHeader( idx );
+	if( !hdr )
+	{
+		gEngfuncs.Con_Printf( "SKIP TestFiveSevenNamedSet (model part): the Five-seveN v_ model is not installed (run scripts\\import-dev-assets.bat)\n" );
+		return;
+	}
+	const struct { Role role; float len; const char *what; } rows[] = {
+		{ Role::Draw, 1.0f, "draw" }, { Role::DrawInitial, 1.3333f, "draw_initial" }, { Role::DrawEmpty, 1.0f, "draw_empty" }, { Role::Shoot, 0.6389f, "shoot" }, { Role::ShootEmpty, 0.6389f, "shoot_empty" },
+		{ Role::Reload, 2.3667f, "reload" }, { Role::ReloadEmpty, 3.2f, "reload_empty" }, { Role::Holster, 0.4333f, "holster" }, { Role::HolsterEmpty, 0.4333f, "holster_empty" },
+	};
+	bool ok = true;
+	for( const auto &r : rows )
+	{
+		const int seq = tf_shoot_anim::FindSequenceByLabel( hdr, RoleLabel( r.role ));
+		const float got = seq >= 0 ? tf_shoot_anim::SequenceLength( hdr, seq ) : -1.0f;
+		const bool good = fabsf( got - r.len ) <= 0.001f;
+		if( !good )
+			gEngfuncs.Con_Printf( "  Five-seveN %s length %.4f, expected %.4f\n", r.what, got, r.len );
+		ok = ok && good;
+	}
+	Check( ok, "P15bl.1 Five-seveN installed model: draw 1.0, draw_initial 1.333, draw_empty 1.0, shoot 0.639, shoot_empty 0.639, reload 2.367, reload_empty 3.2, holster 0.433, holster_empty 0.433 s (within 1 ms)" );
+}
+
 // P15ay.2: the Galil on the human's v_ model: the lengths the named set reads (SKIP when the model is not installed)
 void TestGalilNamedSet( void )
 {
@@ -747,7 +783,7 @@ void TestNonMigratedUnchanged( void )
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_AWP || e.weaponId == WEAPON_AR10 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_MP5NAVY || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_SCOUT || e.weaponId == WEAPON_DRAGUNOV || e.weaponId == WEAPON_COLTPYTHON || e.weaponId == WEAPON_TMP || e.weaponId == WEAPON_DEAGLE || e.weaponId == WEAPON_GALIL || e.weaponId == WEAPON_UMP45 || e.weaponId == WEAPON_TF_METER ));	// P15bf.1: the UMP-45	// P15ay.1: the Desert Eagle	// P15aw: the TMP	// P15av: the Colt Python	// P15ar: the Dragunov	// P15ap: the Scout	// P15ao: the M4A1	// P15an: the MAC-10	// P15am: the FAMAS G2	// P15aj: the P90	// P15ah: the MP7	// P15ae: weapon_meter runs on the AR-10 named set
+		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_FIVESEVEN || e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_AWP || e.weaponId == WEAPON_AR10 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_MP5NAVY || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_SCOUT || e.weaponId == WEAPON_DRAGUNOV || e.weaponId == WEAPON_COLTPYTHON || e.weaponId == WEAPON_TMP || e.weaponId == WEAPON_DEAGLE || e.weaponId == WEAPON_GALIL || e.weaponId == WEAPON_UMP45 || e.weaponId == WEAPON_TF_METER ));	// P15bf.1: the UMP-45	// P15ay.1: the Desert Eagle	// P15aw: the TMP	// P15av: the Colt Python	// P15ar: the Dragunov	// P15ap: the Scout	// P15ao: the M4A1	// P15an: the MAC-10	// P15am: the FAMAS G2	// P15aj: the P90	// P15ah: the MP7	// P15ae: weapon_meter runs on the AR-10 named set
 	}
 	Check( onlyMigrated, "P15p / P15q / P15u / P15w / P15aa / P15ab / P15ah / P15aj / P15am / P15an / P15ao / P15ap / P15ar registry: the HK USP, the Glock 17, the SG 552, the AK-47, the AUG A1, the AWP, the AR-10, the MP7, the MP5 (P15au.2), the P90, the FAMAS G2, the MAC-10, the M4A1, the Scout, the Dragunov, the Colt Python (P15av) and the TMP (P15aw) run on the named set; the other weapons keep their index lists" );
 
@@ -1502,6 +1538,7 @@ void WeaponAnimSelfTest_f( void )
 	TestColtPythonNamedSet();	// P15av
 	TestTMPNamedSet();	// P15aw
 	TestDeagleNamedSet();	// P15ay.1
+	TestFiveSevenNamedSet();	// P15bl.1
 	TestGalilNamedSet();	// P15ay.2
 	TestUMP45NamedSet();	// P15bf.1
 	TestPredictedHolsterReal();

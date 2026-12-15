@@ -48,6 +48,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mp5.h"
 #include "weapons/tmp.h"
 #include "weapons/deagle.h"
+#include "weapons/fiveseven.h"
 #include "weapons/galil.h"
 #include "weapons/ump45.h"
 #include "weapons/p90.h"
@@ -234,7 +235,7 @@ void TestModeTable( void )
 		else
 			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
-	Check( rowsOk && tf_weapon_registry::Count() == 32, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (18 rows; P15q: the SG 552 is the sixteenth, P15ao: the M4A1 the seventeenth, P15ap: the Scout the eighteenth, Semi only)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
+	Check( rowsOk && tf_weapon_registry::Count() == 33, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (18 rows; P15q: the SG 552 is the sixteenth, P15ao: the M4A1 the seventeenth, P15ap: the Scout the eighteenth, Semi only)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
 	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 8 && mp5Rows == 1 && galilRows == 1, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (P15ap: and the Scout; the FAMAS, AUG, MP7, P90, AK-47, MAC-10, SG 552 and M4A1 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m-3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
@@ -2560,7 +2561,7 @@ void TestLastShotRegistry( void )
 			gEngfuncs.Con_Printf( "  last-shot registry mismatch: %s\n", r.what );
 		ok = ok && good;
 	}
-	Check( ok && tf_weapon_registry::Count() == 32, "last shot registry: USP, Glock 17 and SG 552 -1 (named set), every row -1 (P15av: the Colt joins the named set), the others (the C4 included) -1 (no last-shot sequence)" );
+	Check( ok && tf_weapon_registry::Count() == 33, "last shot registry: USP, Glock 17 and SG 552 -1 (named set), every row -1 (P15av: the Colt joins the named set), the others (the C4 included) -1 (no last-shot sequence)" );
 	Check( HKUSP_LAST_SHOT_ANIM == -1 && COLTPYTHON_LAST_SHOT_ANIM == -1, "last shot registry: the Colt and the USP declare none (P15p / P15av: the named set owns its last shot)" );
 	{
 		State st = State();
@@ -3508,6 +3509,144 @@ void TestDeagleContext( void )
 	CBaseWeaponContext::ItemInfoArray[WEAPON_DEAGLE] = saved;
 }
 
+struct FiveSevenSim
+{
+	State state;
+	std::unique_ptr<CFiveSevenWeaponContext> w;
+	float dt;
+	int frame;
+	int lastClip;
+	std::vector<int> shotFrames;	// the frame of every round (the clip dropped)
+
+	FiveSevenSim( float frameTime, int clip, int reserve ) : state(), dt( frameTime ), frame( 0 ), lastClip( clip )
+	{
+		state.runfuncs = false;
+		state.time = 0.0;
+		state.flags = FL_ONGROUND;
+		state.randomSeed = 7531;
+		w = std::make_unique<CFiveSevenWeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w->m_iClip = clip;
+		w->m_iPrimaryAmmoType = 0;
+		state.ammo[0] = reserve;
+	}
+	void Frame( int buttons )
+	{
+		state.buttons = buttons;
+		state.randomSeed += 19;	// a new seed per command, as the game
+		w->TriggerSwitchFrame();
+		if( state.nextAttack <= 0.0f )	// the game gate: no ItemPostFrame while the player next attack is pending
+			w->ItemPostFrame();
+		for( int n = w->m_iClip; n < lastClip; n++ ) shotFrames.push_back( frame );
+		lastClip = w->m_iClip;
+		w->m_flNextPrimaryAttack -= dt; if( w->m_flNextPrimaryAttack < -1.0f ) w->m_flNextPrimaryAttack = -1.0f;
+		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
+		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
+		w->m_flShootAnimEnd -= dt; if( w->m_flShootAnimEnd < -0.001f ) w->m_flShootAnimEnd = -0.001f;
+		state.nextAttack -= dt; if( state.nextAttack < -0.001f ) state.nextAttack = -0.001f;
+		frame++;
+	}
+	void Run( int frames, int buttons ) { for( int i = 0; i < frames; i++ ) Frame( buttons ); }
+	bool Gaps( float cycle ) const
+	{
+		for( size_t i = 1; i < shotFrames.size(); i++ )
+			if(( shotFrames[i] - shotFrames[i - 1] ) * dt < cycle - 0.0101f ) return false;
+		return true;
+	}
+};
+
+void TestFiveSevenContext( void )
+{
+	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_FIVESEVEN];
+	{
+		State st = State();
+		CFiveSevenWeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_FIVESEVEN] );
+		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_FIVESEVEN];
+		Check( ii.iId == WEAPON_FIVESEVEN && ii.iSlot == 1 && ii.iPosition == 4 && ii.iMaxClip == 20 && ii.iWeight == 5 && !strcmp( ii.pszAmmo1, "57mm" ) && ii.iMaxAmmo1 == 100 && ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0,
+			"Five-seveN ItemInfo: id 45, slot 1 (secondary, key 2), position 4, clip 20, weight 5, 57mm, max 100, select-on-empty" );
+		Check( probe.GetTriggerMode() == kSemi && probe.SupportedTriggerModes() == kSemi && probe.DefaultTriggerMode() == kSemi && probe.IsSemiAuto() && !probe.SupportsBurst() && probe.BurstRounds() == 0 && probe.IsGun()
+			&& Near( probe.GetSpeedPenalty(), 0.75f * tf_speed::kPenaltyPerKg, 0.01f ), "Five-seveN: Semi only (no Burst), a gun with no burst, speed penalty from 0.75 kg (real speeds)" );
+		Check( probe.m_iId == WEAPON_FIVESEVEN && probe.iItemSlot() == 2 && !strcmp( probe.EmptySound(), "weapons/five-seven/dryfire_five-seven.wav" ) && !strcmp( probe.PlayerWeaponModel(), FIVESEVEN_P_MODEL ) && probe.m_iDefaultAmmo == 20,
+			"Five-seveN: weapon id 45, server item slot 2, the dry-fire click path, the p_ model, 20 rounds in a new weapon" );
+		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "Five-seveN sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
+		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_FIVESEVEN ), got = probe.GetSustained();
+		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.drop == 1.0f, "Five-seveN sustained fire: the HUD registry agrees with the context" );
+		using tf_weapon_anim::Role;
+		Check( probe.UsesNamedAnims() && Near( probe.FallbackAnimLength( Role::Shoot ), 20.0f / 31.3043f ) && Near( probe.FallbackAnimLength( Role::ShootEmpty ), 20.0f / 31.3043f ) && Near( probe.FallbackAnimLength( Role::Draw ), 25.0f / 25.0f ),
+			"Five-seveN: named set, the fallback shoot length 0.6389 s" );
+	}
+	// Semi: Fire held 3 s -> one round; a pull after the cycle fires again; a pull before it does not
+	{
+		FiveSevenSim s( 0.01f, 20, 60 );
+		s.Run( 300, IN_ATTACK );
+		Check( s.shotFrames.size() == 1, "Five-seveN Semi: Fire held 3 s gives exactly 1 round" );
+		s.Run( 1, 0 ); s.Run( 1, IN_ATTACK );
+		Check( s.shotFrames.size() == 2, "Five-seveN Semi: releasing and pressing again fires the next round" );
+		FiveSevenSim c( 0.01f, 20, 60 );
+		for( int i = 0; i < 50; i++ ) { c.Run( 1, IN_ATTACK ); c.Run( 1, 0 ); }
+		Check( c.shotFrames.size() >= 6 && c.shotFrames.size() <= 7 && c.Gaps( FIVESEVEN_CYCLE_TIME ), "Five-seveN Semi: a click every 0.02 s for 1 s fires 6 or 7 rounds, never closer than 0.15 s" );
+		FiveSevenSim t( 0.01f, 20, 60 );
+		Check( !t.w->SetTriggerMode( kFullAuto ) && !t.w->SetTriggerMode( kBurst ) && !t.w->SetTriggerMode( 0 ) && t.w->GetTriggerMode() == kSemi, "Five-seveN: the fire-mode key is refused (Semi only)" );
+		t.Run( 1, IN_ALT1 ); t.Run( 1, 0 );
+		Check( t.w->GetTriggerMode() == kSemi, "Five-seveN: the switch_fire_mode button changes nothing" );
+		Check( tf_trigger::ArmouryMode( FIVESEVEN_TRIGGER_MODES ) == kSemi, "Five-seveN: a new weapon from an armoury is Semi" );
+	}
+	// the dry click: one per press, 0.2 s
+	{
+		FiveSevenSim s( 0.01f, 0, 0 );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.empty() && s.w->m_fTriggerLatched == 1, "Five-seveN empty: no round fires, the dry click latches until the trigger is released" );
+	}
+	// the CS kick: 2 degrees up per round (server and prediction)
+	{
+		FiveSevenSim s( 0.01f, 20, 60 );
+		s.Run( 1, IN_ATTACK );
+		Check( Near( s.state.punchAngle.x, -2.0f ), "Five-seveN: a round kicks the view up 2 degrees (CS punchangle.x -= 2)" );
+		s.Run( 1, 0 ); s.Run( 30, 0 ); s.Run( 1, IN_ATTACK );
+		Check( s.shotFrames.size() == 2 && Near( s.state.punchAngle.x, -4.0f ), "Five-seveN: the second round adds another 2 degrees" );
+	}
+	// chambered round: a reload with rounds left -> 21, from empty -> 7, 8 refused, with little reserve
+	{
+		FiveSevenSim r( 0.01f, 10, 60 );
+		r.Run( 1, IN_RELOAD );
+		Check( r.w->m_fInReload, "Five-seveN reload with rounds missing: the reload starts" );
+		r.Run( 600, 0 );
+		Check( r.w->m_iClip == 21 && r.state.ammo[0] == 49, "Five-seveN reload with 10 left: clip 10 -> 21 (chambered round), reserve 60 -> 49" );
+		FiveSevenSim f( 0.01f, 20, 60 );
+		f.Run( 1, IN_RELOAD ); f.Run( 600, 0 );
+		Check( f.w->m_iClip == 21 && f.state.ammo[0] == 59, "Five-seveN reload at 20: clip 21, reserve 60 -> 59" );
+		FiveSevenSim g( 0.01f, 21, 60 );
+		g.Run( 1, IN_RELOAD ); g.Run( 50, 0 );
+		Check( !g.w->m_fInReload && g.w->m_iClip == 21 && g.state.ammo[0] == 60, "Five-seveN: no reload at 21 (full with the chamber)" );
+		FiveSevenSim e( 0.01f, 0, 60 );
+		e.Run( 1, IN_RELOAD ); e.Run( 600, 0 );
+		Check( e.w->m_iClip == 20 && e.state.ammo[0] == 40, "Five-seveN empty reload: clip 0 -> 20 (no chambered round from empty), reserve 60 -> 40" );
+		FiveSevenSim n( 0.01f, 10, 0 );
+		n.Run( 1, IN_RELOAD ); n.Run( 50, 0 );
+		Check( !n.w->m_fInReload && n.w->m_iClip == 10, "Five-seveN: no reload without a reserve" );
+		FiveSevenSim p( 0.01f, 10, 1 );
+		p.Run( 1, IN_RELOAD ); p.Run( 600, 0 );
+		Check( p.w->m_iClip == 11 && p.state.ammo[0] == 0, "Five-seveN: clip 10, reserve 1 -> 11" );
+	}
+	// the first Deploy waits draw_initial, a later one draw; a shot sets the shoot-animation end; the reload waits for it (P12i)
+	{
+		FiveSevenSim d( 0.01f, 20, 60 );
+		d.w->Deploy();
+		const float first = d.state.nextAttack;
+		d.state.nextAttack = 0.0f;
+		d.w->Deploy();
+		Check( Near( first, FIVESEVEN_DRAW_INITIAL_ANIM_TIME, 0.015f ) && Near( d.state.nextAttack, FIVESEVEN_DRAW_ANIM_TIME, 0.015f ), "Five-seveN: the first Deploy waits draw_initial (1.333 s), a second one draw (1.0 s)" );
+		FiveSevenSim sh( 0.01f, 20, 60 );
+		sh.Run( 1, IN_ATTACK );
+		Check( sh.shotFrames.size() == 1 && Near( sh.w->m_flShootAnimEnd, FIVESEVEN_SHOOT_ANIM_TIME, 0.015f ), "Five-seveN: a shot sets the shoot-animation end to the shoot length (the reload waits for it)" );
+		sh.Run( 1, IN_RELOAD );
+		Check( !sh.w->m_fInReload, "Five-seveN: R during the shoot animation does not start the reload at once (queued)" );
+		sh.Run( 120, 0 );
+		Check( sh.w->m_iClip == 21 || sh.w->m_fInReload, "Five-seveN: the queued R starts when the shoot animation ends" );
+	}
+	CBaseWeaponContext::ItemInfoArray[WEAPON_FIVESEVEN] = saved;
+}
+
 
 // =====================================================================================================================
 // P15ay.2 / P15ay.4: the real Galil context (the registry row, Semi and Full-Auto, the 0.0875 s cycle, the CS kick, the chambered round, the default sustained fire)
@@ -4299,6 +4438,7 @@ void TriggerSelfTest_f( void )
 	TestTMPSemiMode();	// P15aw
 	TestTMPChamberReload();	// P15aw
 	TestDeagleContext();	// P15ay.1
+	TestFiveSevenContext();	// P15bl.1
 	TestGalilContext();	// P15ay.2
 	TestGalilSemiMode();	// P15ay.4
 	TestUMP45Context();	// P15bf.1

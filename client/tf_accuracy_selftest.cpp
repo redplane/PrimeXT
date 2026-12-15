@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
 #include "weapons/deagle.h"
+#include "weapons/fiveseven.h"
 #include "weapons/galil.h"
 #include "weapons/ump45.h"
 #include "weapons/ak47.h"
@@ -954,6 +955,38 @@ static void TestDeagleProfile( void )
 	Check( Near( NextSpread( *d, FireMode::Secondary, s, STILL ), NextSpread( *d, FireMode::Primary, s, STILL )), "Desert Eagle secondary tier equals primary (one bullet mode)" );
 	const Sustained su = SustainedFor( WEAPON_DEAGLE );
 	Check( Near( su.minAccuracy, 70.0f ) && Near( su.drop, 1.0f ) && Near( su.stableTime, 1.5f ), "Desert Eagle sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no SustainedFor row" );
+}
+
+// P15bl.1: the Five-seveN profile (CS Five-SeveN values: air 1.5, moving 0.255, ducking 0.075, standing 0.15; accuracy 0.725..0.92, default sustained-fire rule)
+static void TestFiveSevenProfile( void )
+{
+	const Profile *d = GetProfile( WEAPON_FIVESEVEN );
+	Check( d && d->kind == ProfileKind::Pistol && !strcmp( d->csName, "Five-seveN" ), "GetProfile 45 -> the Five-seveN, Pistol archetype" );
+	if( !d )
+		return;
+	Check( Near( d->primary.air, 1.5f ) && Near( d->primary.move, 0.255f ) && Near( d->primary.duck, 0.075f ) && Near( d->primary.stand, 0.15f )
+		&& Near( d->secondary.air, 1.5f ) && Near( d->secondary.stand, 0.15f ) && Near( d->accMin, 0.725f ) && Near( d->accMax, 0.92f ) && Near( d->window, 0.275f ) && Near( d->rate, 0.25f ),
+		"the Five-seveN profile has the CS numbers (air 1.5, move 0.255, duck 0.075, stand 0.15, acc 0.725 .. 0.92, window 0.275, rate 0.25)" );
+	State s;
+	ResetState( *d, s );
+	Check( Near( NextSpread( *d, FireMode::Primary, s, STILL ), 0.0120f ) && Near( NextSpread( *d, FireMode::Primary, s, DUCK ), 0.0060f )
+		&& Near( NextSpread( *d, FireMode::Primary, s, RUN ), 0.0204f ) && Near( NextSpread( *d, FireMode::Primary, s, AIR ), 0.1200f ), "Five-seveN resting (accuracy 0.92): stand 0.0120, duck 0.0060, move 0.0204, air 0.1200" );
+	s.accuracy = 0.0f; s.age = 0.0f;	// clamps to accMin 0.725
+	Check( Near( NextSpread( *d, FireMode::Primary, s, STILL ), 0.04125f ) && Near( NextSpread( *d, FireMode::Primary, s, DUCK ), 0.020625f )
+		&& Near( NextSpread( *d, FireMode::Primary, s, RUN ), 0.070125f ) && Near( NextSpread( *d, FireMode::Primary, s, AIR ), 0.4125f ), "Five-seveN maximum (accuracy 0.725): stand 0.0413, duck 0.0206, move 0.0701, air 0.4125" );
+	Check( Near( NextSpread( *d, FireMode::Secondary, s, STILL ), NextSpread( *d, FireMode::Primary, s, STILL )), "Five-seveN secondary tier equals primary (one bullet mode)" );
+	const Sustained su = SustainedFor( WEAPON_FIVESEVEN );
+	Check( Near( su.minAccuracy, 70.0f ) && Near( su.drop, 1.0f ) && Near( su.stableTime, 1.5f ), "Five-seveN sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no SustainedFor row" );
+	// the per-shot accuracy rule: acc -= ( 0.275 - dt ) * 0.25, clamped to [0.725, 0.92]
+	State a;
+	ResetState( *d, a );
+	ConsumeShot( *d, FireMode::Primary, a, STILL );
+	AdvanceAge( a, 0.1f );
+	Check( Near( NextAccuracy( *d, a ), 0.92f - ( 0.275f - 0.1f ) * 0.25f, 0.0005f ), "Five-seveN: two shots 0.1 s apart lower the accuracy by ( 0.275 - 0.1 ) * 0.25" );
+	a.accuracy = 0.1f; a.age = 0.0f;
+	Check( Near( NextAccuracy( *d, a ), 0.725f ), "Five-seveN: the accuracy clamps at the minimum 0.725" );
+	a.age = 99.0f;
+	Check( Near( NextAccuracy( *d, a ), 0.92f ), "Five-seveN: the accuracy clamps at the maximum 0.92" );
 }
 
 // P15ay.2: the Galil profile (Rifle archetype, the CS Galil formula [RGD] wpn_galil.cpp: air 0.04 + 0.3 * acc, moving 0.04 + 0.07 * acc, else 0.0375 * acc; acc = 0.35 + k^3 / 200, max 1.25, 0.2 at rest) and the default sustained fire
@@ -1975,6 +2008,7 @@ static void AccuracySelfTest_f( void )
 	TestXM1014Profile();
 	TestGlock17Profile();
 	TestDeagleProfile();	// P15ay.1
+	TestFiveSevenProfile();	// P15bl.1
 	TestGalilProfile();	// P15ay.2
 	TestUMP45Profile();	// P15bf.1
 	TestCrosshairParams();
