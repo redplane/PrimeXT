@@ -2,8 +2,8 @@
 armoury_entity.cpp - Tactical Force P12e: armoury_entity on Counter-Strike maps
 Item 10 -> weapon_awp, 11 -> weapon_m3, 25 -> weapon_hkusp, 29 -> weapon_deagle, 101 -> weapon_coltpython, 20 -> weapon_famasg2, 7 -> weapon_auga1, 21 -> weapon_ar10, 0 -> weapon_mp5navy, 1 -> weapon_tmp, 100 -> weapon_mp7, 2 -> weapon_p90, 9 -> weapon_dragunov, 12 -> weapon_xm1014, 4 -> weapon_ak47, 3 -> weapon_mac10, 24 -> weapon_glock17, 5 -> weapon_sg552, 6 -> weapon_m4a1, 8 -> weapon_scout, 22 -> weapon_galil, 23 -> weapon_ump45, 19 -> weapon_ballisticshield (see game_shared/weapons/tf_armoury.h).
 Any other item is removed at map load (one summary line per map). One pick-up uses an armoury up (P12m: quantity 1, the `count` key is ignored); then the
-model is hidden. There is no respawn during a round: a map restart re-creates the entities from the BSP, and a bomb-defuse round restart
-(P15f) brings every armoury back (ResetForRound).
+model is hidden. There is no respawn during a round: a map restart re-creates the entities from the BSP, and every round restart
+(every round mode and map kind, P15f; fy_ / aim_ too, P15bi.1) brings every armoury back (ResetForRound).
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -100,6 +100,7 @@ bool CArmoury::ResetForRound( void )
 	const bool moved = ( GetAbsOrigin() - m_vecHome ).Length() > 4.0f;	// a shot push slides it; the settling of the toss does not count
 	if( !taken && !moved )
 		return false;
+	ALERT( at_aiconsole, "TFARMOURY reset ent=%d item=%d taken=%d moved=%d\n", entindex(), m_iItem, taken ? 1 : 0, moved ? 1 : 0 );
 	m_iCount = tf_armoury::kQuantity;
 	m_tfSlide = {};
 	pev->effects &= ~EF_NODRAW;
@@ -177,8 +178,8 @@ void CArmoury::ArmouryTouch( CBaseEntity *pOther )
 		return;	// nothing taken: the count stays
 
 	m_iCount = 0;	// P12m: one successful take uses the armoury up (also an old save with a larger count)
-	ALERT( at_aiconsole, "TFARMOURY take item=%d weapon=%s player=%s result=%s left=%d\n", m_iItem, map->classname,
-		STRING( pPlayer->pev->netname ), tf_armoury::TouchResultName( r ), m_iCount );
+	ALERT( at_aiconsole, "TFARMOURY take item=%d weapon=%s player=%s result=%s left=%d ent=%d\n", m_iItem, map->classname,
+		STRING( pPlayer->pev->netname ), tf_armoury::TouchResultName( r ), m_iCount, entindex());
 
 	if( m_iCount <= 0 )
 		Hide();
