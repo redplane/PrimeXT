@@ -77,7 +77,7 @@ void TestLoadoutCatalogue( void )
 		classes = classes && !strstr( c.classname, "dev" ) && strcmp( c.classname, "weapon_meter" ) && strcmp( c.classname, "weapon_c4" );
 	}
 	Check( Count() == 27, "P15aq loadout: the catalogue has 27 rows (P15bl.1: the Five-seveN; P15bf.1: the UMP-45; P15aw: the TMP; P15ay.1: the Desert Eagle; P15ay.2: the Galil; P15az.5: the ballistic shield)" );
-	Check( per[0] == 19 && per[1] == 5 && per[2] == 1 && per[3] == 1 && per[4] == 1, "P15as.3 loadout: 19 primary (P15bf.1: the UMP-45; P15aw: the TMP; P15ay.2: the Galil; P15az.5: the ballistic shield), 5 secondary (P15bl.1: the Five-seveN; P15ay.1: the Desert Eagle), 1 melee (the knife), 1 explosive, 1 flash" );
+	Check( per[0] == 18 && per[1] == 6 && per[2] == 1 && per[3] == 1 && per[4] == 1, "P15as.3 loadout: 18 primary (P15bn.1: the TMP left it; P15bf.1: the UMP-45; P15aw: the TMP; P15ay.2: the Galil; P15az.5: the ballistic shield), 6 secondary (P15bn.1: the TMP; P15bl.1: the Five-seveN; P15ay.1: the Desert Eagle), 1 melee (the knife), 1 explosive, 1 flash" );
 	Check( registry, "P15aq loadout: every catalogue class is in the weapon registry" );
 	Check( tokens, "P15aq loadout: a token is the class name without weapon_" );
 	Check( names, "P15aq loadout: display names are unique and non-empty" );
@@ -291,7 +291,7 @@ void TestLoadoutFilter( void )
 		for( int i = 0; i < Count(); i++ )
 			if( MatchesFilter( At( i ), (Filter)f ))
 				n[f]++;
-	Check( n[0] == 27 && n[1] == 19 && n[2] == 5 && n[3] == 1 && n[4] == 2, "P15as.3 filter: All 27, Primary 19 (P15bf.1: the UMP-45; P15ay.2: the Galil; P15az.5: the ballistic shield), Secondary 5 (P15bl.1: the Five-seveN; P15ay.1: the Desert Eagle), Melee 1 (the knife), Grenade 2" );
+	Check( n[0] == 27 && n[1] == 18 && n[2] == 6 && n[3] == 1 && n[4] == 2, "P15as.3 filter: All 27, Primary 18 (P15bn.1: the TMP left it; P15bf.1: the UMP-45; P15ay.2: the Galil; P15az.5: the ballistic shield), Secondary 6 (P15bn.1: the TMP; P15bl.1: the Five-seveN; P15ay.1: the Desert Eagle), Melee 1 (the knife), Grenade 2" );
 	bool gren = true;
 	for( int i = 0; i < Count(); i++ )
 		gren = gren && ( MatchesFilter( At( i ), Filter::Grenade ) == ( At( i ).slot == Slot::Explosive || At( i ).slot == Slot::Flash ));
@@ -637,6 +637,20 @@ void TestMeleeProfile( void )
 	Check( EnsureMeleeAll( none ) == 0, "P15as.3 profile: EnsureMeleeAll on a filled store fills nothing" );
 	tf_loadout_profile::Loadout lo;
 	Check( EnsureMelee( lo ) && lo.slot[2] == "weapon_knife" && !EnsureMelee( lo ), "P15as.3 profile: EnsureMelee fills an empty slot once" );
+
+	{	// P15bn.1: a stored weapon in a slot that is not its catalogue slot moves there
+		Store m;
+		const LoadReport mr = ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"A\",\"loadouts\":[{\"primary\":\"weapon_tmp\",\"secondary\":\"weapon_hkusp\",\"melee\":\"weapon_knife\"},"
+			"{\"primary\":\"weapon_future_gun\",\"secondary\":\"weapon_deagle\"},{\"primary\":\"weapon_ak47\",\"secondary\":\"weapon_tmp\"}]},{\"name\":\"B\",\"loadouts\":[{\"primary\":\"weapon_tmp\"}]}]}", m );
+		Check( mr.result == LoadResult::Ok && mr.movedSlots == 2, "P15bn.1 profile: reading moves the TMP stored as Primary in two profiles (2 moved)" );
+		Check( m.profiles[0].loadouts[0].slot[0].empty() && m.profiles[0].loadouts[0].slot[1] == "weapon_tmp" && m.profiles[0].loadouts[0].slot[2] == "weapon_knife", "P15bn.1 profile: Primary empty, Secondary = TMP (it replaced the USP), melee untouched" );
+		Check( m.profiles[0].loadouts[1].slot[0] == "weapon_future_gun" && m.profiles[0].loadouts[1].slot[1] == "weapon_deagle", "P15bn.1 profile: an unknown name stays, a right slot is untouched" );
+		Check( m.profiles[0].loadouts[2].slot[0] == "weapon_ak47" && m.profiles[0].loadouts[2].slot[1] == "weapon_tmp", "P15bn.1 profile: the TMP already in Secondary is unchanged" );
+		Check( m.profiles[1].loadouts[0].slot[0].empty() && m.profiles[1].loadouts[0].slot[1] == "weapon_tmp", "P15bn.1 profile: the second profile is fixed too" );
+		Check( RelocateMisplacedAll( m ) == 0, "P15bn.1 profile: a second pass moves nothing" );
+		Store empty;
+		Check( RelocateMisplacedAll( empty ) == 0, "P15bn.1 profile: an empty store moves nothing" );
+	}
 
 	// ClearSlot never empties the Melee slot
 	Check( !ClearSlot( s, 0, Slot::Melee ) && s.profiles[0].loadouts[0].slot[2] == "weapon_knife" && ClearSlot( s, 0, Slot::Primary ), "P15as.3 profile: ClearSlot( Melee ) is false and changes nothing" );

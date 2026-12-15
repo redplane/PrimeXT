@@ -24,6 +24,10 @@ bool ParseBotClass( const char *s, BotClass &out );			// shotgunner rifleman sni
 BotClass ClassForPrimary( int weaponId, bool &found );
 // the ids of the class that are present in the pool
 void CategoryOf( BotClass c, const PrimaryPool &pool, PrimaryPool &out );
+// P15bn.1 (human 2026-12-16): the bot secondary pool is { HK USP, TMP }; the other pistols are never bot secondaries
+constexpr float kTmpSecondaryChance = 0.25f;
+// roll in [0, 1): < kTmpSecondaryChance -> WEAPON_TMP, else WEAPON_HKUSP; out of range clamped, NaN -> HK USP
+int RollSecondary( float roll );
 // p in [min, max] percent: both clamped to 0..100, swapped when min > max; roll in [0, 1]
 float DrawPreference( float minPct, float maxPct, float roll );
 // roll < p -> a uniform pick in the class's category (an empty category: any primary); else a uniform pick outside it (nothing outside: the category).

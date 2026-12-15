@@ -56,6 +56,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "npc/tf_npc_player.h"
 #include "tf_loadout_choice.h"
 #include "tf_vip_rules.h"
+#include "tf_vip_ban.h"
 #include "bot/tf_bot_loadout.h"
 #include "tf_dropped_items.h"
 #include "ammohistory.h"
@@ -2279,11 +2280,35 @@ static void TestMP5( void )
 }
 
 // P15aw: the TMP (weapon id 40, class weapon_tmp, 9 mm shared with the Glock 17 and the MP5, armoury item 1, the named 11-animation set, Semi and Full-Auto, chambered round)
+// P15bn.1: no two registry weapons share a HUD cell (slot, position)
+static void TestHudSlotPositionsUnique( void )
+{
+	bool unique = true;
+	int n = 0;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const ItemInfo &a = CBaseWeaponContext::ItemInfoArray[tf_weapon_registry::At( i ).weaponId];
+		if( a.iId <= 0 || a.iId >= 59 )		// 59-63 are the test-build dev weapons, which share cells with real ones
+			continue;
+		n++;
+		for( int j = i + 1; j < tf_weapon_registry::Count(); j++ )
+		{
+			const ItemInfo &b = CBaseWeaponContext::ItemInfoArray[tf_weapon_registry::At( j ).weaponId];
+			if( b.iId > 0 && b.iId < 59 && a.iSlot == b.iSlot && a.iPosition == b.iPosition )
+			{
+				unique = false;
+				ALERT( at_console, "TF HUD cell clash: slot %d position %d: ids %d and %d\n", a.iSlot, a.iPosition, a.iId, b.iId );
+			}
+		}
+	}
+	Check( unique && n > 0, "P15bn.1 HUD: no two registry weapons share (slot, position)" );
+}
+
 static void TestTMP( void )
 {
 	using namespace tf_carry;
 	using namespace tf_ballistics;
-	Check( WEAPON_TMP == 40 && TMP_MAX_CLIP == 30 && TMP_DEFAULT_GIVE == 30 && TMP_DEFAULT_CARRY == 90 && TMP_WEIGHT == 25 && Near( TMP_DAMAGE, 20.0f ) && TMP_CHAMBER && TMP_EJECTS_SHELLS && TMP_TRACER
+	Check( WEAPON_TMP == 40 && TMP_MAX_CLIP == 30 && TMP_DEFAULT_GIVE == 30 && TMP_DEFAULT_CARRY == 90 && TMP_WEIGHT == 7 && Near( TMP_DAMAGE, 20.0f ) && TMP_CHAMBER && TMP_EJECTS_SHELLS && TMP_TRACER
 		&& Near( TMP_CYCLE_TIME, 0.07f ) && Near( TMP_RELOAD_TIME, 2.12f ) && Near( TMP_RANGE_MODIFIER, 0.85f ) && Near( TMP_DISTANCE, 8192.0f ) && Near( TMP_DRY_DELAY, 0.2f ) && Near( TMP_WEIGHT_KG, 1.8f ) && !strcmp( TMP_AMMO, "9mm" ),
 		"TMP constants: id 40, clip 30 (+1 chambered), give 30, carry 90, weight 25 / 1.8 kg, damage 20, range modifier 0.85, cycle 0.07, reload 2.12, 9 mm (ReGameDLL 1f16a7f2 wpn_tmp.cpp / weapons.h / weapontype.h)" );
 	Check( !strcmp( TF_WEAPON_MODEL( TMP_CODE, "v" ), "models/weapons/tmp/v_tmp.mdl" ) && !strcmp( TMP_P_MODEL, "models/weapons/tmp/p_tmp.mdl" )
@@ -2293,11 +2318,23 @@ static void TestTMP( void )
 	Check( strlen( TF_WEAPON_MODEL( TMP_CODE, "v" )) < 64 && strlen( TMP_P_MODEL ) < 64 && strlen( TF_WEAPON_FIRE_SOUND( TMP_CODE )) < 64 && strlen( TF_WEAPON_SOUND( TMP_CODE, "dryfire" )) < 64, "TMP asset paths are shorter than 64 characters" );
 	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "tmp" );
 	Check( e && !strcmp( e->classname, "weapon_tmp" ) && e->weaponId == 40 && !strcmp( e->hudName, "TMP" ) && e->triggerModes.supported == ( tf_trigger::kSemi | tf_trigger::kFullAuto )
-		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && tf_trigger::BurstRoundsOf( e->triggerModes ) == 0 && e->weaponClass == tf_weapon_registry::WeaponClass::SubmachineGun && e->namedAnims && e->lastShotAnim == -1
+		&& e->triggerModes.defaultMode == tf_trigger::kFullAuto && tf_trigger::BurstRoundsOf( e->triggerModes ) == 0 && e->weaponClass == tf_weapon_registry::WeaponClass::Pistol && e->namedAnims && e->lastShotAnim == -1
 		&& !strcmp( e->playerModel, TMP_P_MODEL ) && Near( e->weightKg, 1.8f ) && !strcmp( e->holdExt, "onehanded" ) && tf_weapon_registry::Resolve( "weapon_tmp" ) == e && tf_weapon_registry::Resolve( "tmp" ) == e && tf_weapon_registry::FindById( 40 ) == e,
-		"registry: tmp -> weapon_tmp, id 40, TMP, Semi and Full-Auto (born Full-Auto, no burst), SubmachineGun, named set, p_ model, 1.8 kg, hold onehanded" );
+		"registry: tmp -> weapon_tmp, id 40, TMP, Semi and Full-Auto (born Full-Auto, no burst), Pistol (machine pistol, P15bn.1), named set, p_ model, 1.8 kg, hold onehanded" );
 	Check( WEAPON_TMP <= tf_back_weapon::kMaxId && WEAPON_TMP <= tf_ground_weapon::kMaxId && tf_weapon_pose::BackIdOf( tf_weapon_pose::PackPlayerClass( WEAPON_TMP, 3 )) == WEAPON_TMP,
 		"TMP: id 40 fits the back weapon id (6 bits), the floor tag and the playerclass carrier" );
+	{	// P15bn.1: the TMP is a Secondary-slot machine pistol
+		const tf_loadout_choice::Choice *ch = tf_loadout_choice::FindByClassname( "weapon_tmp" );
+		Check( ch && ch->slot == tf_loadout_choice::Slot::Secondary, "P15bn.1 TMP: the loadout catalogue lists it in Secondary" );
+		bool found = true;
+		tf_bot::ClassForPrimary( WEAPON_TMP, found );
+		Check( !found, "P15bn.1 TMP: it is in no bot primary class" );
+		Check( !tf_back_weapon::HasOwnPlacement( WEAPON_TMP, 0 ), "P15bn.1 TMP: no back-weapon row (a Secondary is never drawn on the back)" );
+		const int weights[tf_loadout_choice::kSlotCount] = { 20, TMP_WEIGHT, 4, -1, -1 };	// M3, TMP, knife
+		Check( tf_loadout_choice::PickInHand( weights ) == 0, "P15bn.1 TMP: with an M3 the primary is the spawn weapon (weight 7 below every primary)" );
+		const tf_weapon_registry::WeaponEntry *te = tf_weapon_registry::FindByCode( "tmp" );
+		Check( te && !tf_vip_rules::BannedWeapon( te->weaponClass, false ), "P15bn.1 TMP: still allowed on as_ maps (Pistol class)" );
+	}
 	const tf_ammo::AmmoType *a = tf_ammo::ByName( TMP_AMMO );
 	Check( a && a == tf_ammo::ByName( "9mm" ) && a->maxCarry == 120 && DefaultCarryFor( WEAPON_TMP ) == 90, "TMP: the existing 9 mm row shared with the Glock 17 and the MP5 (max carry 120), DefaultCarry 90, no new ammo type" );
 	Check( tf_reload::ReloadTarget( TMP_MAX_CLIP, TMP_CHAMBER, 5 ) == 31 && tf_reload::ReloadTarget( TMP_MAX_CLIP, TMP_CHAMBER, 0 ) == 30, "TMP chamber: a reload with rounds left gives 31, from empty 30" );
@@ -2321,8 +2358,8 @@ static void TestTMP( void )
 		CTMPWeaponContext tm( std::make_unique<CClientWeaponLayerImpl>( st ));
 		ItemInfo ii = {};
 		tm.GetItemInfo( &ii );
-		Check( ii.iSlot == 0 && ii.iPosition == 17 && ii.iPosition < MAX_WEAPON_POSITIONS && ii.iMaxClip == 30 && ii.iId == WEAPON_TMP && ii.iWeight == 25 && tm.iItemSlot() == 1 && !strcmp( ii.pszAmmo1, "9mm" ) && ii.iMaxAmmo1 == 120
-			&& ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0, "TMP ItemInfo: Primary (slot 0), position 17 (below MAX_WEAPON_POSITIONS), clip 30, id 40, weight 25, 9 mm max 120, select-on-empty" );
+		Check( ii.iSlot == 1 && ii.iPosition == 5 && ii.iPosition < MAX_WEAPON_POSITIONS && ii.iMaxClip == 30 && ii.iId == WEAPON_TMP && ii.iWeight == 7 && tm.iItemSlot() == 2 && !strcmp( ii.pszAmmo1, "9mm" ) && ii.iMaxAmmo1 == 120
+			&& ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0, "TMP ItemInfo: Secondary (slot 1, P15bn.1), position 5 (below MAX_WEAPON_POSITIONS), clip 30, id 40, weight 7, 9 mm max 120, select-on-empty" );
 		Check( tm.UsesNamedAnims() && !strcmp( tm.PlayerWeaponModel(), TMP_P_MODEL ) && !strcmp( tm.EmptySound(), "weapons/tmp/dryfire_tmp.wav" ) && tm.m_iDefaultAmmo == 30 && tm.DefaultTriggerMode() == tf_trigger::kFullAuto && tm.IsGun() && tm.BurstRounds() == 0 && tm.AsGun() == &tm,
 			"TMP context: named set, p_ model, dry-fire sound, a new weapon holds 30, born in Full-Auto, a gun with no burst" );
 	}
@@ -4714,6 +4751,7 @@ static void WeaponsSelfTest_f( void )
 	TestBackModelSingleSource();
 	TestMP5();	// P15au.2
 	TestTMP();	// P15aw
+	TestHudSlotPositionsUnique();	// P15bn.1
 	TestDeagle();	// P15ay.1
 	TestFiveSeven();	// P15bl.1
 	TestGalil();	// P15ay.2

@@ -3230,12 +3230,12 @@ void TestTMPContext( void )
 		CTMPWeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
 		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_TMP] );
 		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_TMP];
-		Check( ii.iId == WEAPON_TMP && ii.iSlot == 0 && ii.iPosition == 17 && ii.iMaxClip == 30 && ii.iWeight == 25 && !strcmp( ii.pszAmmo1, "9mm" ) && ii.iMaxAmmo1 == 120,
-			"TMP ItemInfo: id 40, slot 0 (primary), position 17, clip 30, weight 25, 9mm, max 120" );
+		Check( ii.iId == WEAPON_TMP && ii.iSlot == 1 && ii.iPosition == 5 && ii.iMaxClip == 30 && ii.iWeight == 7 && !strcmp( ii.pszAmmo1, "9mm" ) && ii.iMaxAmmo1 == 120,
+			"TMP ItemInfo: id 40, slot 1 (secondary, P15bn.1), position 5, clip 30, weight 7, 9mm, max 120" );
 		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == ( kSemi | kFullAuto ) && probe.DefaultTriggerMode() == kFullAuto && !probe.IsSemiAuto() && Near( probe.GetSpeedPenalty(), 1.8f * tf_speed::kPenaltyPerKg, 0.01f ),
 			"TMP: born in Full-Auto, modes 3 (Semi and Full-Auto), speed penalty from 1.8 kg (real speeds)" );
-		Check( probe.m_iId == WEAPON_TMP && probe.iItemSlot() == 1 && !strcmp( probe.EmptySound(), "weapons/tmp/dryfire_tmp.wav" ) && !strcmp( probe.PlayerWeaponModel(), TMP_P_MODEL ) && probe.m_iDefaultAmmo == 30,
-			"TMP: weapon id 40, item slot 1, the dry-fire click path, the p_ model, 30 rounds in a new weapon" );
+		Check( probe.m_iId == WEAPON_TMP && probe.iItemSlot() == 2 && !strcmp( probe.EmptySound(), "weapons/tmp/dryfire_tmp.wav" ) && !strcmp( probe.PlayerWeaponModel(), TMP_P_MODEL ) && probe.m_iDefaultAmmo == 30,
+			"TMP: weapon id 40, item slot 2 (P15bn.1), the dry-fire click path, the p_ model, 30 rounds in a new weapon" );
 		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "TMP sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
 		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_TMP ), got = probe.GetSustained();
 		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.burstDrop == got.burstDrop && reg.drop == 1.0f && reg.burstDrop == 1.0f,
