@@ -558,7 +558,6 @@ private:
 	int			m_iDrawModelType;	// various modes of rendering
 
 	// Cvars that studio model code needs to reference
-	cvar_t			*m_pCvarHiModels;	// Use high quality models?	
 	cvar_t			*m_pCvarDrawViewModel;
 
 	// P11e: the view model's muzzle (attachment 0) relative to the rendered view, for the bullet tracer
