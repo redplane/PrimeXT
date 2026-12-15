@@ -61,6 +61,7 @@ int tf_bot_nav::Gather( int from, const Vector &feet, tf_bot::RoamCandidate *out
 		out[n].dist = tf_nav::Dist3( nd.floor, f );
 		out[n].goalFlag = ( nd.flags & tf_nav::kNodeGoal ) != 0;
 		out[n].campFlag = ( nd.flags & tf_nav::kNodeCamp ) != 0;
+		out[n].pos = nd.floor;
 		n++;
 	}
 	return n;

@@ -157,6 +157,11 @@ const Entry *Memory::LastKnown( int ent ) const
 
 const Entry *Memory::Best( float now ) const
 {
+	return Best( now, true );
+}
+
+const Entry *Memory::Best( float now, bool includeServer ) const
+{
 	const Entry *seen = nullptr, *other = nullptr;
 	for( int i = 0; i < m_n; i++ )
 	{
@@ -165,6 +170,8 @@ const Entry *Memory::Best( float now ) const
 		{
 			if( !seen || e.time > seen->time ) seen = &e;
 		}
+		else if( !includeServer && e.src == KnowSource::Server )
+			continue;
 		else if( !other || e.time > other->time )
 			other = &e;
 	}

@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_quota.h"
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_goals.h"
+#include "bot/tf_bot_roam.h"
 #include "bot/tf_bot_knowledge.h"
 #include "bot/tf_bot_tasks.h"
 #include "bot/tf_bot_combat.h"
@@ -322,6 +323,129 @@ void TestBotGoalsRoam( void )
 }
 
 Vec3 V( float x, float y, float z ) { Vec3 v = { x, y, z }; return v; }
+
+void TestBotRoamModes( void )
+{
+	using tf_game_mode::Mode;
+	Check( RoamsFreely( Mode::TeamDeathmatch ) && RoamsFreely( Mode::FreeForAll ) && RoamsFreely( Mode::Classic ), "roam modes: team deathmatch, free-for-all and classic roam freely" );
+	Check( !RoamsFreely( Mode::BombDefuse ) && !RoamsFreely( Mode::Elimination ) && !RoamsFreely( Mode::VipAssassination ), "roam modes: bomb defuse, elimination and VIP rounds do not" );
+}
+
+void TestBotRoamNews( void )
+{
+	const KnowSource all[] = { KnowSource::Seen, KnowSource::LastSeen, KnowSource::Radar, KnowSource::Heard, KnowSource::Hit, KnowSource::Bomb, KnowSource::Team, KnowSource::Server };
+	Check( !NewsStartsHunt( KnowSource::Server, true, true ) && NewsStartsHunt( KnowSource::Server, true, false ) && !NewsStartsHunt( KnowSource::Server, false, false ) && !NewsStartsHunt( KnowSource::Server, false, true ), "roam news: a Server entry starts a hunt only with no role and outside the roam modes" );
+	bool seenNever = true, othersAlways = true;
+	for( KnowSource s : all )
+		for( int r = 0; r < 4; r++ )
+		{
+			const bool roleNone = ( r & 1 ) != 0, roam = ( r & 2 ) != 0;
+			if( s == KnowSource::Seen ) seenNever = seenNever && !NewsStartsHunt( s, roleNone, roam );
+			else if( s != KnowSource::Server ) othersAlways = othersAlways && NewsStartsHunt( s, roleNone, roam );
+		}
+	Check( seenNever && othersAlways, "roam news: a sighting never is news; heard, hit, team, last-seen entries start a hunt in every mode" );
+	Check( !HuntFollows( KnowSource::Server, true ) && HuntFollows( KnowSource::Server, false ) && HuntFollows( KnowSource::Seen, true ) && HuntFollows( KnowSource::Seen, false ) && !HuntFollows( KnowSource::Heard, true ) && !HuntFollows( KnowSource::Heard, false ), "roam news: a hunt follows a live Seen entry, a Server one only outside the roam modes" );
+	Memory m;
+	m.Reset();
+	m.Note( 3, KnowSource::Heard, V( 1, 0, 0 ), 1.0f );
+	m.Note( 4, KnowSource::Server, V( 2, 0, 0 ), 2.0f );
+	m.Note( 5, KnowSource::Server, V( 3, 0, 0 ), 2.0f );
+	const Entry *b = m.Best( 2.5f, false ), *bt = m.Best( 2.5f, true ), *b0 = m.Best( 2.5f );
+	Check( b && b->src == KnowSource::Heard && bt && bt->src == KnowSource::Server && b0 && b0->src == KnowSource::Server, "roam news: Best( now, false ) skips the newer Server entries; Best( now ) and Best( now, true ) are as before" );
+	Memory s;
+	s.Reset();
+	s.Note( 4, KnowSource::Server, V( 2, 0, 0 ), 2.0f );
+	Check( s.Best( 2.5f, false ) == nullptr && s.Best( 2.5f, true ) != nullptr, "roam news: only Server entries -> no news without them" );
+	s.Note( 6, KnowSource::Seen, V( 5, 0, 0 ), 2.4f );
+	Check( s.Best( 2.5f, false ) && s.Best( 2.5f, false )->src == KnowSource::Seen && s.Best( 2.5f, true )->src == KnowSource::Seen, "roam news: a fresh sighting wins either way" );
+}
+
+void TestBotRoamStuck( void )
+{
+	RoamStuckCount c;
+	Check( kRoamStuckLimit == 3 && !c.Note( 7 ) && !c.Note( 7 ) && c.Note( 7 ), "roam stuck: the third stuck re-plan on the same destination drops it" );
+	Check( c.goal == -1 && c.count == 0 && !c.Note( 7 ), "roam stuck: the count restarts after a drop" );
+	RoamStuckCount d;
+	d.Note( 4 ); d.Note( 4 );
+	Check( !d.Note( 5 ) && d.goal == 5 && d.count == 1, "roam stuck: another destination restarts the count" );
+	d.Note( 5 );
+	Check( !d.Note( -1 ) && d.goal == -1 && d.count == 0 && !d.Note( 5 ), "roam stuck: no destination resets the count" );
+	RoamStuckCount e;
+	e.Note( 9 ); e.Note( 9 ); e.Reset();
+	Check( !e.Note( 9 ) && !e.Note( 9 ) && e.Note( 9 ), "roam stuck: Reset (a new pick) clears the count" );
+	RoamProgress p;
+	Check( !p.Note( V( 0, 0, 0 ), 0.0f ) && !p.Note( V( 10, 0, 0 ), 7.0f ) && p.Note( V( 20, 10, 0 ), 8.0f ), "roam progress: 8 s within 64 u of one spot -> stuck" );
+	Check( !p.Note( V( 20, 10, 0 ), 9.0f ) && !p.Note( V( 20, 10, 0 ), 16.0f ) && p.Note( V( 20, 10, 0 ), 17.5f ), "roam progress: the watch restarts after it fires" );
+	RoamProgress q;
+	q.Note( V( 0, 0, 0 ), 0.0f );
+	Check( !q.Note( V( 100, 0, 0 ), 7.0f ) && !q.Note( V( 100, 0, 0 ), 14.0f ) && q.Note( V( 110, 0, 0 ), 15.5f ), "roam progress: moving 64 u or more restarts the 8 s" );
+	// the pick that follows a drop: with the stuck node removed from the candidates it is never picked
+	RoamCandidate c4[3] = { { 0, 900.0f, false, false, V( 0, 0, 0 ) }, { 1, 900.0f, false, false, V( 1000, 0, 0 ) }, { 2, 900.0f, false, false, V( 2000, 0, 0 ) } };
+	bool never = true;
+	for( int i = 0; i < 100; i++ )
+		never = never && PickRoamNodeSpread( c4, 2, 7, Personality::Normal, i / 100.0f, nullptr, 0 ) != 2;
+	Check( never, "roam stuck: a destination left out of the candidates is never picked" );
+}
+
+void TestBotRoamSpread( void )
+{
+	// the pick takes no enemy input (the contract has none): unseen enemy positions cannot change it
+	RoamCandidate c[6];
+	const float xs[6] = { 0, 600, 1200, 1800, 2400, 300 };
+	for( int i = 0; i < 6; i++ ) { c[i].node = i; c[i].dist = xs[i]; c[i].goalFlag = ( i == 2 ); c[i].campFlag = ( i == 3 ); c[i].pos = V( xs[i], 0, 0 ); }
+	const Personality ps[3] = { Personality::Normal, Personality::Rusher, Personality::Careful };
+	bool same = true;
+	for( int p = 0; p < 3; p++ )
+		for( int i = 0; i < 100; i++ )
+			same = same && PickRoamNodeSpread( c, 6, 0, ps[p], i / 100.0f, nullptr, 0 ) == PickRoamNode( c, 6, 0, ps[p], i / 100.0f );
+	Check( same, "roam spread: with nothing taken the pick equals PickRoamNode (the personality weights are kept)" );
+	bool farOk = true;
+	for( int i = 0; i < 100; i++ )
+		farOk = farOk && PickRoamNodeSpread( c, 6, 0, Personality::Normal, i / 100.0f, nullptr, 0 ) >= 1;
+	RoamPickInfo inf;
+	PickRoamNodeSpread( c, 6, 0, Personality::Normal, 0.3f, nullptr, 0, &inf );
+	Check( farOk && inf.pass == 1 && inf.nearestTaken > 1e8f, "roam spread: nodes nearer than 512 u are skipped when a far one exists (pass 1, nothing taken)" );
+	Vec3 taken1[1] = { V( 1200, 0, 0 ) };		// node 2
+	bool apart = true, passOne = true;
+	for( int i = 0; i < 100; i++ )
+	{
+		RoamPickInfo pi;
+		const int n = PickRoamNodeSpread( c, 6, 0, Personality::Normal, i / 100.0f, taken1, 1, &pi );
+		apart = apart && n >= 0 && fabsf( xs[n] - 1200.0f ) >= 768.0f && pi.nearestTaken >= 768.0f;
+		passOne = passOne && pi.pass == 1;
+	}
+	Check( apart && passOne, "roam spread: every pick is at least 768 u from a taken destination when a far spread node exists (pass 1, nearest-taken reported)" );
+	// pass 2: far nodes only 400..767 from the taken spot
+	RoamCandidate p2[2] = { { 0, 100.0f, false, false, V( 0, 0, 0 ) }, { 1, 800.0f, false, false, V( 800, 0, 0 ) } };
+	Vec3 t2[1] = { V( 800 + 500, 0, 0 ) };
+	RoamPickInfo i2;
+	Check( PickRoamNodeSpread( p2, 2, 0, Personality::Normal, 0.5f, t2, 1, &i2 ) == 1 && i2.pass == 2 && i2.nearestTaken == 500.0f, "roam spread: far nodes within 768 u but beyond 384 u of a taken spot -> pass 2" );
+	// pass 3: a near node is spread, the only far node is within 384 u of the taken spot
+	RoamCandidate p3[3] = { { 0, 100.0f, false, false, V( 0, 0, 0 ) }, { 1, 800.0f, false, false, V( 800, 0, 0 ) }, { 2, 300.0f, false, false, V( 0, 900, 0 ) } };
+	Vec3 t3[1] = { V( 800, 100, 0 ) };
+	RoamPickInfo i3;
+	Check( PickRoamNodeSpread( p3, 3, 0, Personality::Normal, 0.5f, t3, 1, &i3 ) == 2 && i3.pass == 3, "roam spread: no far spread node -> a near node that is spread (pass 3)" );
+	// pass 4: a near node 500 u from the taken spot, the far node is on it
+	RoamCandidate p4[3] = { { 0, 100.0f, false, false, V( 0, 0, 0 ) }, { 1, 800.0f, false, false, V( 800, 0, 0 ) }, { 2, 300.0f, false, false, V( 0, 500, 0 ) } };
+	Vec3 t4[2] = { V( 800, 0, 0 ), V( 0, 1000, 0 ) };
+	RoamPickInfo i4;
+	Check( PickRoamNodeSpread( p4, 3, 0, Personality::Normal, 0.5f, t4, 2, &i4 ) == 2 && i4.pass == 4, "roam spread: no spread node at all -> a half-spread near node (pass 4)" );
+	// pass 5: far but not spread: every node is on a taken spot
+	RoamCandidate p5[3] = { { 0, 100.0f, false, false, V( 0, 0, 0 ) }, { 1, 800.0f, false, false, V( 800, 0, 0 ) }, { 2, 300.0f, false, false, V( 100, 0, 0 ) } };
+	Vec3 t5[2] = { V( 800, 0, 0 ), V( 100, 0, 0 ) };
+	RoamPickInfo i5;
+	Check( PickRoamNodeSpread( p5, 3, 0, Personality::Normal, 0.5f, t5, 2, &i5 ) == 1 && i5.pass == 5, "roam spread: nothing spread -> a far node (pass 5)" );
+	// pass 6: only near nodes, all on taken spots
+	RoamCandidate p6[2] = { { 0, 100.0f, false, false, V( 0, 0, 0 ) }, { 1, 200.0f, false, false, V( 200, 0, 0 ) } };
+	Vec3 t6[1] = { V( 200, 0, 0 ) };
+	RoamPickInfo i6;
+	Check( PickRoamNodeSpread( p6, 2, 0, Personality::Normal, 0.5f, t6, 1, &i6 ) == 1 && i6.pass == 6, "roam spread: a small map -> any node but the current one (pass 6)" );
+	RoamCandidate one[1] = { { 7, 900.0f, true, true, V( 0, 0, 0 ) } };
+	Check( PickRoamNodeSpread( one, 1, 7, Personality::Normal, 0.5f, nullptr, 0 ) == -1 && PickRoamNodeSpread( one, 1, 3, Personality::Normal, 0.5f, nullptr, 0 ) == 7, "roam spread: only the current node -> -1; another -> it" );
+	Check( PickRoamNodeSpread( nullptr, 3, 0, Personality::Normal, 0.5f, nullptr, 0 ) == -1 && PickRoamNodeSpread( c, 0, 0, Personality::Normal, 0.5f, nullptr, 0 ) == -1, "roam spread: no candidates -> -1" );
+	Check( PickRoamNodeSpread( c, 6, 0, Personality::Normal, NAN, taken1, 1 ) == PickRoamNodeSpread( c, 6, 0, Personality::Normal, 0.0f, taken1, 1 ) && PickRoamNodeSpread( c, 6, 0, Personality::Normal, 7.0f, taken1, 1 ) >= 0, "roam spread: NaN and out-of-range rolls are clamped" );
+	Check( PickRoamNodeSpread( c, 6, 0, Personality::Rusher, 0.37f, taken1, 1 ) == PickRoamNodeSpread( c, 6, 0, Personality::Rusher, 0.37f, taken1, 1 ), "roam spread: the same inputs give the same pick" );
+}
 
 void TestBotKnowledge( void )
 {
@@ -3089,6 +3213,10 @@ void BotSelfTest_f( void )
 	TestBotQuota();
 	TestBotSteer();
 	TestBotGoalsRoam();
+	TestBotRoamModes();
+	TestBotRoamNews();
+	TestBotRoamSpread();
+	TestBotRoamStuck();
 	TestBotKnowledge();
 	TestBotNearestK();	// P15y
 	TestBotTasks();

@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "util.h"
 #include "cbase.h"
 #include "bot/tf_bot_types.h"
+#include "bot/tf_bot_roam.h"
 #include "bot/tf_bot_profile.h"
 #include "nav/tf_nav_follow.h"
 #include "bot/tf_bot_knowledge.h"
@@ -43,6 +44,8 @@ public:
 	tf_bot::Personality Personality( void ) const { return m_personality; }
 	const char *TaskName( void ) const;
 	int GoalNode( void ) const { return m_goalNode; }
+	bool RoamWalking( void ) const;		// P15bc.2 tests: the Normal task walks to its roam destination
+	int RoamGoal( void ) const;		// P15bc.2 (D5): the destination of the roam walk or pause (Normal task, walking or pausing), -1 otherwise
 
 	void Frame( void );					// once per server frame: decide and run the user command
 	// what perception hands the brain (never an entity pointer): fresh sightings with the facts the target scoring needs, and one weapon lying in view
@@ -243,6 +246,11 @@ private:
 	float m_respawnAt = 0.0f;
 	float m_pauseUntil = 0.0f;
 	float m_retryAt = 0.0f;
+	tf_bot::RoamProgress m_roamProgress;	// P15bc.2: the bot walks its roam destination but stays on the spot
+	void AbandonRoamGoal( const char *why );	// P15bc.2: drop the roam destination (avoided for a while), pick another
+	tf_bot::RoamStuckCount m_roamStuck;		// P15bc.2: stuck re-plans on the current roam destination
+	int m_avoidGoal = -1;					// P15bc.2: a roam destination dropped for being stuck on it, skipped until m_avoidUntil
+	float m_avoidUntil = 0.0f;
 	float m_holdTurnAt = 0.0f;
 	float m_holdYaw = 0.0f;
 	float m_viewYaw = 0.0f, m_viewPitch = 0.0f;
