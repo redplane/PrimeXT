@@ -59,11 +59,12 @@ struct Stats
 	int serverHunts = 0, serverFollows = 0, huntsBySrc[8] = {};
 	int picks = 0, spreadPicks = 0, spreadChecked = 0, spreadOk = 0, passHist[7] = {};
 	int stuck = 0, pingPong = 0, pingChecked = 0;
-	int deaths0 = 0;
+	int deaths = 0, ticks = 0;		// deaths: the positive steps of every player's m_iDeaths (a match restart resets them); ticks: samples taken (1 s of game time each)
 	float t0 = 0.0f;
 } s;
 
 PerBot pb[33];
+int g_lastDeaths[33] = {};
 bool g_on = false;
 float g_next = 0.0f;
 std::vector<Vector> g_path;
@@ -95,14 +96,16 @@ long long Cell( const Vector &o, float size, float band )
 	return ( x * 1000 + y ) * 1000 + z;
 }
 
-int TotalDeaths( void )
+void SampleDeaths( bool reset )
 {
-	int n = 0;
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )
-		if( CBasePlayer *p = Pl( i ))
-			if( p->IsPlayer() )
-				n += p->m_iDeaths;
-	return n;
+	{
+		CBasePlayer *p = Pl( i );
+		const int d = ( p && p->IsPlayer()) ? p->m_iDeaths : 0;
+		if( !reset && d > g_lastDeaths[i] )
+			s.deaths += d - g_lastDeaths[i];
+		g_lastDeaths[i] = d;
+	}
 }
 
 bool Centroid( const char *cls, Vector &out )
@@ -147,7 +150,7 @@ void Start( void )
 {
 	s = Stats();
 	for( int i = 0; i < 33; i++ ) { pb[i] = PerBot(); }
-	s.deaths0 = TotalDeaths();
+	SampleDeaths( true );
 	s.t0 = gpGlobals->time;
 	g_next = gpGlobals->time;
 	g_on = true;
@@ -161,7 +164,8 @@ void Stop( const char *name )
 {
 	g_on = false;
 	for( int i = 1; i < 33; i++ ) EndLife( i );
-	const double minutes = ( gpGlobals->time - s.t0 ) / 60.0, botMin = s.botSeconds / 60.0;
+	SampleDeaths( false );
+	const double minutes = s.ticks / 60.0, botMin = s.botSeconds / 60.0;
 	int top3 = 0;
 	{
 		std::vector<int> v;
@@ -181,7 +185,7 @@ void Stop( const char *name )
 	Put( "contacts", s.contacts ); Put( "contact-cells", (double)s.contactCells.size());
 	Put( "contact-top3", s.contacts ? 100.0 * top3 / s.contacts : 0 );
 	Put( "contact-on-path", teams && s.contacts && !g_path.empty() ? 100.0 * s.contactOnPath / s.contacts : -1 );
-	const int deaths = TotalDeaths() - s.deaths0;
+	const int deaths = s.deaths;
 	Put( "deaths", deaths ); Put( "kpm", minutes > 0 ? deaths / minutes : 0 );
 	Put( "server-hunts", s.serverHunts ); Put( "server-follows", s.serverFollows );
 	Put( "picks", s.picks ); Put( "spread-picks", s.spreadPicks );
@@ -334,9 +338,14 @@ void TF_Bot_RoamNoteFight( int slot, float x, float y, float z )
 
 void TF_Bot_RoamTestFrame( float now )
 {
-	if( !g_on || now < g_next )
+	if( !g_on )
+		return;
+	if( now < g_next - 2.0f ) g_next = now;		// the time went back (a match restart)
+	if( now < g_next )
 		return;
 	g_next = now + 1.0f;
+	s.ticks++;
+	SampleDeaths( false );
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )
 	{
 		CBasePlayer *p = Pl( i );
@@ -361,7 +370,7 @@ void TF_Bot_RoamTestFrame( float now )
 		{
 			if( !pb[i].anchored ) { pb[i].anchored = true; pb[i].anchor = p->pev->origin; pb[i].anchorT = now; }
 			else if(( p->pev->origin - pb[i].anchor ).Length() >= 64.0f ) { pb[i].anchor = p->pev->origin; pb[i].anchorT = now; }
-			else if( now - pb[i].anchorT >= 15.0f ) { s.stuck++; pb[i].anchor = p->pev->origin; pb[i].anchorT = now; }
+			else if( now - pb[i].anchorT >= 15.0f ) { s.stuck++; ALERT( at_console, "TFBOT roamstuck slot=%d goal=%d pos=%.0f,%.0f,%.0f\n", i, b->RoamGoal(), p->pev->origin.x, p->pev->origin.y, p->pev->origin.z ); pb[i].anchor = p->pev->origin; pb[i].anchorT = now; }
 		}
 		else
 			pb[i].anchored = false;
