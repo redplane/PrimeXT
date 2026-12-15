@@ -118,7 +118,7 @@ void AddClear()
 {
 	AddOnce( "clear", []() {
 		for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, "weaponbox" )) != nullptr; )
-			UTIL_Remove( e );
+			( (CWeaponBox *)e )->TF_RemoveNow();	// the box and the weapons packed in it
 		if( g_vipDropper ) { UTIL_Remove( g_vipDropper ); g_vipDropper = nullptr; }
 		for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, "grenade" )) != nullptr; )
 			UTIL_Remove( e );
