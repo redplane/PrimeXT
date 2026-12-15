@@ -360,6 +360,33 @@ void TestBotRoamNews( void )
 	Check( s.Best( 2.5f, false ) && s.Best( 2.5f, false )->src == KnowSource::Seen && s.Best( 2.5f, true )->src == KnowSource::Seen, "roam news: a fresh sighting wins either way" );
 }
 
+void TestBotRoamStuck( void )
+{
+	RoamStuckCount c;
+	Check( kRoamStuckLimit == 3 && !c.Note( 7 ) && !c.Note( 7 ) && c.Note( 7 ), "roam stuck: the third stuck re-plan on the same destination drops it" );
+	Check( c.goal == -1 && c.count == 0 && !c.Note( 7 ), "roam stuck: the count restarts after a drop" );
+	RoamStuckCount d;
+	d.Note( 4 ); d.Note( 4 );
+	Check( !d.Note( 5 ) && d.goal == 5 && d.count == 1, "roam stuck: another destination restarts the count" );
+	d.Note( 5 );
+	Check( !d.Note( -1 ) && d.goal == -1 && d.count == 0 && !d.Note( 5 ), "roam stuck: no destination resets the count" );
+	RoamStuckCount e;
+	e.Note( 9 ); e.Note( 9 ); e.Reset();
+	Check( !e.Note( 9 ) && !e.Note( 9 ) && e.Note( 9 ), "roam stuck: Reset (a new pick) clears the count" );
+	RoamProgress p;
+	Check( !p.Note( V( 0, 0, 0 ), 0.0f ) && !p.Note( V( 10, 0, 0 ), 7.0f ) && p.Note( V( 20, 10, 0 ), 8.0f ), "roam progress: 8 s within 64 u of one spot -> stuck" );
+	Check( !p.Note( V( 20, 10, 0 ), 9.0f ) && !p.Note( V( 20, 10, 0 ), 16.0f ) && p.Note( V( 20, 10, 0 ), 17.5f ), "roam progress: the watch restarts after it fires" );
+	RoamProgress q;
+	q.Note( V( 0, 0, 0 ), 0.0f );
+	Check( !q.Note( V( 100, 0, 0 ), 7.0f ) && !q.Note( V( 100, 0, 0 ), 14.0f ) && q.Note( V( 110, 0, 0 ), 15.5f ), "roam progress: moving 64 u or more restarts the 8 s" );
+	// the pick that follows a drop: with the stuck node removed from the candidates it is never picked
+	RoamCandidate c4[3] = { { 0, 900.0f, false, false, V( 0, 0, 0 ) }, { 1, 900.0f, false, false, V( 1000, 0, 0 ) }, { 2, 900.0f, false, false, V( 2000, 0, 0 ) } };
+	bool never = true;
+	for( int i = 0; i < 100; i++ )
+		never = never && PickRoamNodeSpread( c4, 2, 7, Personality::Normal, i / 100.0f, nullptr, 0 ) != 2;
+	Check( never, "roam stuck: a destination left out of the candidates is never picked" );
+}
+
 void TestBotRoamSpread( void )
 {
 	// the pick takes no enemy input (the contract has none): unseen enemy positions cannot change it
@@ -3189,6 +3216,7 @@ void BotSelfTest_f( void )
 	TestBotRoamModes();
 	TestBotRoamNews();
 	TestBotRoamSpread();
+	TestBotRoamStuck();
 	TestBotKnowledge();
 	TestBotNearestK();	// P15y
 	TestBotTasks();

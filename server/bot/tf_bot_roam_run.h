@@ -25,6 +25,7 @@ void RegisterCvars( void );
 void TF_Bot_RoamNotePick( int slot, int goal, bool spread, int pass, float nearestTaken, int nTaken );
 void TF_Bot_RoamNoteHunt( int slot, int src );
 void TF_Bot_RoamNoteFollow( void );
+void TF_Bot_RoamNoteAbandon( void );
 void TF_Bot_RoamNoteFight( int slot, float x, float y, float z );
 void TF_Bot_RegisterRoamTest( void );
 void TF_Bot_RoamTestFrame( float now );

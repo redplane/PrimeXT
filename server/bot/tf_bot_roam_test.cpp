@@ -58,7 +58,7 @@ struct Stats
 	int contacts = 0, contactOnPath = 0;
 	int serverHunts = 0, serverFollows = 0, huntsBySrc[8] = {};
 	int picks = 0, spreadPicks = 0, spreadChecked = 0, spreadOk = 0, passHist[7] = {};
-	int stuck = 0, pingPong = 0, pingChecked = 0;
+	int stuck = 0, pingPong = 0, pingChecked = 0, abandons = 0;
 	int deaths = 0, ticks = 0;		// deaths: the positive steps of every player's m_iDeaths (a match restart resets them); ticks: samples taken (1 s of game time each)
 	float t0 = 0.0f;
 } s;
@@ -190,7 +190,7 @@ void Stop( const char *name )
 	Put( "server-hunts", s.serverHunts ); Put( "server-follows", s.serverFollows );
 	Put( "picks", s.picks ); Put( "spread-picks", s.spreadPicks );
 	Put( "spread-ok", s.spreadChecked ? 100.0 * s.spreadOk / s.spreadChecked : -1 );
-	Put( "stuck", s.stuck ); Put( "stuck-per-100", botMin > 0 ? 100.0 * s.stuck / botMin : 0 );
+	Put( "abandons", s.abandons ); Put( "stuck", s.stuck ); Put( "stuck-per-100", botMin > 0 ? 100.0 * s.stuck / botMin : 0 );
 	Put( "ping-pong", s.pingPong ); Put( "ping-pong-pct", s.pingChecked ? 100.0 * s.pingPong / s.pingChecked : 0 );
 	g_haveSummary = true;
 	char hs[160], ph[160];
@@ -312,6 +312,11 @@ void TF_Bot_RoamNoteHunt( int slot, int src )
 	if( !g_on ) return;
 	if( src >= 0 && src < 8 ) s.huntsBySrc[src]++;
 	if( src == (int)KnowSource::Server ) s.serverHunts++;
+}
+
+void TF_Bot_RoamNoteAbandon( void )
+{
+	if( g_on ) s.abandons++;
 }
 
 void TF_Bot_RoamNoteFollow( void )

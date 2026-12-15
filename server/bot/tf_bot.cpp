@@ -211,9 +211,16 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 	}
 	if( m_state == Roam::Walking )
 	{
+		// P15bc.2: a roam walk that stays within 64 u of one spot for 15 s is abandoned (the stuck path follower does not always see a blocked link)
+		if( tf_bot_roam_server::Active() && m_roamProgress.Note( tf_bot::Vec3{ pl->pev->origin.x, pl->pev->origin.y, pl->pev->origin.z }, gpGlobals->time ))
+		{
+			AbandonRoamGoal( "no-progress" );
+			return;
+		}
 		StepWalk( pl, dt );
 		return;
 	}
+	m_roamProgress.Reset();
 	Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 }
 
@@ -228,6 +235,23 @@ void CTfBot::RunHold( CBasePlayer *pl, float dt )
 	}
 	m_viewYaw = tf_bot::TurnToward( m_viewYaw, m_holdYaw, tf_bot::RowFor( m_difficulty ).turnRate * 0.5f, dt );
 	Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+}
+
+void CTfBot::AbandonRoamGoal( const char *why )
+{
+	if( BotDebug() >= 1 )
+		ALERT( at_console, "TFBOT roam-abandon slot=%d goal=%d why=%s\n", m_index, m_goalNode, why );
+	m_avoidGoal = m_goalNode;
+	m_avoidUntil = gpGlobals->time + tf_bot::kRoamAvoidSeconds;
+#ifdef TF_DEV_TESTS
+	TF_Bot_RoamNoteAbandon();
+#endif
+	m_follower.Clear();
+	m_goalNode = -1;
+	m_state = Roam::NeedGoal;
+	m_retryAt = gpGlobals->time;
+	m_roamProgress.Reset();
+	m_roamStuck.Reset();
 }
 
 bool CTfBot::RoamWalking( void ) const
@@ -250,7 +274,14 @@ bool CTfBot::PickGoal( CBasePlayer *pl )
 	if( from < 0 )
 		return false;
 	static tf_bot::RoamCandidate cand[kMaxNodes];
-	const int n = tf_bot_nav::Gather( from, feet, cand, kMaxNodes );
+	int n = tf_bot_nav::Gather( from, feet, cand, kMaxNodes );
+	if( m_avoidGoal >= 0 && gpGlobals->time < m_avoidUntil && n > 1 )		// P15bc.2: not the destination it got stuck on
+		for( int i = 0; i < n; i++ )
+			if( cand[i].node == m_avoidGoal )
+			{
+				cand[i] = cand[--n];
+				break;
+			}
 	const float roll = RANDOM_FLOAT( 0.0f, 0.9999f );
 	// P15bc.2 (D6): in team deathmatch, free-for-all and classic the goal keeps away from the other bots' goals; the other modes pick as before
 	const bool roam = tf_bot_roam_server::Active();
@@ -266,6 +297,8 @@ bool CTfBot::PickGoal( CBasePlayer *pl )
 	const int goal = roam ? tf_bot::PickRoamNodeSpread( cand, n, from, m_personality, roll, taken, nTaken, &info ) : tf_bot::PickRoamNode( cand, n, from, m_personality, roll );
 	if( goal < 0 )
 		return false;
+	m_roamStuck.Reset();
+	m_roamProgress.Reset();
 #ifdef TF_DEV_TESTS
 	{
 		float nearest = 1e9f, dist = 0.0f;
@@ -352,6 +385,11 @@ void CTfBot::HandleStuck( CBasePlayer *pl, const Steer &s )
 		return;
 	}
 	m_stuckSteps = 0;
+	if( tf_bot_roam_server::Active() && RoamWalking() && m_roamStuck.Note( m_goalNode ))
+	{
+		AbandonRoamGoal( "stuck" );		// P15bc.2: the third stuck re-plan on the same roam destination: drop it and pick another (avoided for a while)
+		return;
+	}
 	if( s.blockedFrom >= 0 && s.blockedTo >= 0 )
 	{
 		tf_nav_world::ReportStuck( tf_bot_nav::kMask, s.blockedFrom, s.blockedTo );

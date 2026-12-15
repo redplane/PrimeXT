@@ -51,6 +51,43 @@ bool Eligible( const RoamCandidate &c, int current, bool farReq, float spread, c
 }
 }
 
+bool RoamStuckCount::Note( int node )
+{
+	if( node < 0 )
+	{
+		Reset();
+		return false;
+	}
+	if( node != goal )
+	{
+		goal = node;
+		count = 0;
+	}
+	if( ++count >= kRoamStuckLimit )
+	{
+		Reset();
+		return true;
+	}
+	return false;
+}
+
+bool RoamProgress::Note( const Vec3 &pos, float now )
+{
+	if( !set || tf_nav::Dist3( pos, anchor ) >= kRoamProgressDist )
+	{
+		anchor = pos;
+		since = now;
+		set = true;
+		return false;
+	}
+	if( now - since >= kRoamProgressSeconds )
+	{
+		set = false;
+		return true;
+	}
+	return false;
+}
+
 bool RoamsFreely( tf_game_mode::Mode m )
 {
 	return m == tf_game_mode::Mode::TeamDeathmatch || m == tf_game_mode::Mode::FreeForAll || m == tf_game_mode::Mode::Classic;
