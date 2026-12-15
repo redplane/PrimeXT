@@ -2,12 +2,13 @@
 tf_customize_menu.cpp - Tactical Force P15bg.1: the Customize screen (Multiplayer > Customize)
 
 Replaces mainui's menus/PlayerSetup.cpp (the PrimeXT CMakeLists removes that file from the menu library, so mainui needs no edit).
-Shown: player name, spray image (with its colour button), and the Crosshair section: type (Cross, Cross with dot,
+Shown: player name and the Crosshair section: type (Cross, Cross with dot,
 Circle with dot), colour and size, with a preview. A crosshair choice writes the client's archived cvars at once (tf_crosshair_style, _color,
 _size, _thickness, _dot; game_shared/tf_crosshair_options), so it is kept across restarts and the HUD draws it the same in single-player
 and multiplayer. Removed (their cvars keep their values, a fresh install the defaults): the player model viewer and model choice (the
 server forces the team model), the top and bottom colour sliders, the voice options (enable, transmit and receive volume, codec notice),
-Show 3D preview, the Game options and Adv. Options buttons, and (P15bg.2) High quality models.
+Show 3D preview, the Game options and Adv. Options buttons, (P15bg.2) High quality models, and (P15bj.1) the spray image and its
+colour button (sprays are not supported: the server ignores the spray impulse and custom logos).
 Test build only: tf_dev_customize <type|color|size> <row> | state, drives the crosshair rows without a mouse (logged as TFCUSTOMIZE).
 
 Based on mainui_cpp menus/PlayerSetup.cpp:
@@ -26,16 +27,11 @@ See the GNU General Public License for more details.
 */
 
 #include "Framework.h"
-#include "Bitmap.h"
-#include "PicButton.h"
-#include "CheckBox.h"
 #include "Field.h"
 #include "Action.h"
 #include "SpinControl.h"
 #include "YesNoMessageBox.h"
-#include "StringVectorModel.h"
 #include "StringArrayModel.h"
-#include "ColorPickerDialog.h"
 #include "tf_crosshair_options.h"
 #include <math.h>
 #include <stdio.h>
@@ -128,11 +124,6 @@ public:
 	CTFCustomizeMenu() : CMenuFramework( "CMenuPlayerSetup" ), msgBox( true ) { }
 
 	void SetConfig();
-	void UpdateLogo();
-	void ApplyColorToLogoPreview();
-	void WriteNewLogo();
-	void ShowColorPicker();
-	void OnColorPickerOk();
 	void SaveAndPopMenu() override;
 
 	// P15bg.1: the crosshair rows; the spin controls and tf_dev_customize call exactly these
@@ -143,163 +134,18 @@ public:
 	std::string CrosshairState();
 	bool m_reading = false;	// ReadCrosshair (and the test driver) set the spin controls: their change event must not write the cvars
 
-	class CLogosListModel : public CStringVectorModel
-	{
-	public:
-		void Update() override;
-
-		int GetFullPath( char *buf, size_t size, int pos )
-		{
-			const char *file, *ext;
-
-			file = Element( pos ).String();
-			ext = IsPng( pos ) ? "png" : "bmp";
-
-			return snprintf( buf, size, "logos/%s.%s", file, ext );
-		}
-
-		bool IsPng( int pos )
-		{
-			return m_isPngs[pos];
-		}
-
-	private:
-		CUtlVector<bool> m_isPngs;
-	} logosModel;
-
 	CMenuField	name;
-
-	class CMenuLogoPreview : public CMenuBaseItem
-	{
-	public:
-		virtual void Draw();
-		HIMAGE hImage;
-		const byte ( *stripes )[3];
-		int stripeCount;
-		bool colorable;
-		const bool *horizontal;
-	} logoImage;
-
-	CMenuSpinControl	logo;
-	CMenuPicButton		btnChooseColor;
-	CMenuColorPickerDialog	colorPickerDlg;
-	byte			m_stripes[MAX_LOGO_STRIPES][3];
-	int			m_stripeCount;
-	bool			m_horizontal;
-	bool			m_logoColorable;
-
-	void ParseLogoColorCvar();
-	void WriteLogoColorCvar();
 
 	CMenuAction crosshairTitle;
 	CMenuSpinControl crosshairType, crosshairColor, crosshairSize;
 	CTFCrosshairPreview crosshairPreview;
 
 	CMenuYesNoMessageBox msgBox;
-
-	bool hideLogos;
 };
-
-void CTFCustomizeMenu::CMenuLogoPreview::Draw()
-{
-	if( !hImage )
-	{
-		// draw the background
-		UI_FillRect( m_scPos, m_scSize, uiPromptBgColor );
-
-		UI_DrawString( font, m_scPos, m_scSize, L( "No logo" ), colorBase, m_scChSize, QM_CENTER, ETF_SHADOW );
-	}
-	else if( !colorable || stripeCount <= 1 )
-	{
-		byte r = colorable ? stripes[0][0] : 255;
-		byte g = colorable ? stripes[0][1] : 255;
-		byte b = colorable ? stripes[0][2] : 255;
-		EngFuncs::PIC_Set( hImage, r, g, b );
-		EngFuncs::PIC_DrawTrans( m_scPos, m_scSize );
-	}
-	else
-	{
-		const Size img_sz = EngFuncs::PIC_Size( hImage );
-		const bool hz = horizontal && *horizontal;
-
-		const double tex_per_stripe = ( hz ? img_sz.w  : img_sz.h  ) / (double)stripeCount;
-		const double scr_per_stripe = ( hz ? m_scSize.w : m_scSize.h ) / (double)stripeCount;
-
-		for( int i = 0; i < stripeCount; i++ )
-		{
-			int scr_start = (int)( i * scr_per_stripe + 0.5 );
-			int scr_next  = (int)(( i + 1 ) * scr_per_stripe + 0.5 );
-			int tex_start = (int)( i * tex_per_stripe + 0.5 );
-			int tex_next  = (int)(( i + 1 ) * tex_per_stripe + 0.5 );
-
-			wrect_t rc = {};
-			if( hz )
-			{
-				rc.left   = tex_start;
-				rc.right  = tex_next;
-				rc.bottom = img_sz.h;
-			}
-			else
-			{
-				rc.right  = img_sz.w;
-				rc.top    = tex_start;
-				rc.bottom = tex_next;
-			}
-
-			Point ui_pt = hz ? Point( m_scPos.x + scr_start, m_scPos.y ) : Point( m_scPos.x, m_scPos.y + scr_start );
-			Size  ui_sz = hz ? Size( scr_next - scr_start, m_scSize.h ) : Size( m_scSize.w, scr_next - scr_start );
-
-			EngFuncs::PIC_Set( hImage, stripes[i][0], stripes[i][1], stripes[i][2] );
-			EngFuncs::PIC_DrawTrans( ui_pt, ui_sz, &rc );
-		}
-	}
-
-	int textHeight = m_scPos.y - (m_scChSize * 1.5f);
-	uint textflags = ( iFlags & QMF_DROPSHADOW ) ? ETF_SHADOW : 0;
-	UI_DrawString( font, m_scPos.x, textHeight, m_scSize.w, m_scChSize, szName, uiColorHelp, m_scChSize, QM_LEFT, textflags | ETF_FORCECOL | ETF_NOSIZELIMIT );
-
-	// draw the rectangle
-	if( eFocusAnimation == QM_HIGHLIGHTIFFOCUS && IsCurrentSelected() )
-		UI_DrawRectangle( m_scPos, m_scSize, uiInputTextColor );
-	else
-		UI_DrawRectangle( m_scPos, m_scSize, uiInputFgColor );
-}
-
-void CTFCustomizeMenu::CLogosListModel::Update( )
-{
-	char	**filenames;
-	int numFiles, i;
-
-	m_isPngs.RemoveAll();
-	RemoveAll();
-
-	// Get file list
-	filenames = EngFuncs::GetFilesList( "logos/*.*", &numFiles, false );
-
-	// build the model list
-	for( i = 0; i < numFiles; i++ )
-	{
-		CUtlString logoFileName = filenames[i];
-		char temp[256];
-		bool png = logoFileName.BEndsWithCaseless( ".png" );
-
-		if( png || logoFileName.BEndsWithCaseless( ".bmp" ))
-		{
-			COM_FileBase( logoFileName.String(), temp, sizeof( temp ));
-
-			if( !stricmp( temp, "remapped" ))
-				continue;
-
-			AddToTail( temp );
-			m_isPngs.AddToTail( png );
-		}
-	}
-}
 
 void CTFCustomizeMenu::SetConfig( void )
 {
 	name.WriteCvar();
-	WriteNewLogo();
 }
 
 void CTFCustomizeMenu::SaveAndPopMenu()
@@ -312,165 +158,6 @@ void CTFCustomizeMenu::SaveAndPopMenu()
 
 	SetConfig();
 	CMenuFramework::SaveAndPopMenu();
-}
-
-void CTFCustomizeMenu::UpdateLogo()
-{
-	const int pos = logo.GetCurrentValue();
-	bool colorable = false;
-
-	if( pos < 0 )
-	{
-		logoImage.hImage = 0;
-	}
-	else
-	{
-		char filename[1024];
-		const int temp = logosModel.GetFullPath( filename, sizeof( filename ), pos );
-		if(( temp < 0 ) || ( temp > (int)sizeof( filename )))
-		{
-			logoImage.hImage = 0;
-		}
-		else
-		{
-			logoImage.hImage = EngFuncs::PIC_Load( filename, 0 );
-
-			if( !logosModel.IsPng( pos ))
-			{
-				CBMP *bmpFile = CBMP::LoadFile( filename );
-				if( bmpFile && bmpFile->GetBitmapHdr()->bitsPerPixel == 8 )
-					colorable = true;
-				delete bmpFile;
-			}
-		}
-	}
-
-	m_logoColorable    = colorable;
-	logoImage.colorable    = m_logoColorable;
-	logoImage.stripes      = m_stripes;
-	logoImage.stripeCount  = m_stripeCount;
-	logoImage.horizontal   = &m_horizontal;
-
-	btnChooseColor.SetGrayed( !m_logoColorable );
-}
-
-void CTFCustomizeMenu::ShowColorPicker()
-{
-	if( !m_logoColorable )
-		return;
-
-	colorPickerDlg.Show( m_stripes, m_stripeCount, m_horizontal, logoImage.hImage );
-}
-
-void CTFCustomizeMenu::OnColorPickerOk()
-{
-	colorPickerDlg.GetStripes( m_stripes, m_stripeCount, m_horizontal );
-	EngFuncs::CvarSetValue( "ui_logohorizontal", m_horizontal ? 1.f : 0.f );
-	ApplyColorToLogoPreview();
-}
-
-void CTFCustomizeMenu::ApplyColorToLogoPreview()
-{
-	logoImage.colorable = m_logoColorable;
-	logoImage.stripes = m_stripes;
-	logoImage.stripeCount = m_stripeCount;
-	logoImage.horizontal = &m_horizontal;
-}
-
-void CTFCustomizeMenu::ParseLogoColorCvar()
-{
-	m_stripeCount = 1;
-	m_stripes[0][0] = m_stripes[0][1] = m_stripes[0][2] = 255;
-
-	const char *logoColor = EngFuncs::GetCvarString( "cl_logocolor" );
-	if( !logoColor || !*logoColor )
-		return;
-
-	int parsed = 0;
-	const char *p = logoColor;
-	while( parsed < MAX_LOGO_STRIPES )
-	{
-		int r, g, b, n = 0;
-		while( *p == ' ' || *p == '\t' || *p == ',' )
-			p++;
-		if( !*p )
-			break;
-		if( sscanf( p, "%d %d %d%n", &r, &g, &b, &n ) != 3 || n <= 0 )
-			break;
-		m_stripes[parsed][0] = (byte)Q_max( 0, Q_min( 255, r ));
-		m_stripes[parsed][1] = (byte)Q_max( 0, Q_min( 255, g ));
-		m_stripes[parsed][2] = (byte)Q_max( 0, Q_min( 255, b ));
-		parsed++;
-		p += n;
-	}
-
-	if( parsed > 0 )
-		m_stripeCount = parsed;
-}
-
-void CTFCustomizeMenu::WriteLogoColorCvar()
-{
-	CUtlString s;
-	for( int i = 0; i < m_stripeCount; i++ )
-	{
-		if( i > 0 )
-			s += " ";
-		CUtlString triple;
-		triple.Format( "%d %d %d", m_stripes[i][0], m_stripes[i][1], m_stripes[i][2] );
-		s += triple;
-	}
-	EngFuncs::CvarSetString( "cl_logocolor", s.String() );
-}
-
-void CTFCustomizeMenu::WriteNewLogo( void )
-{
-	char filename[1024];
-	int pos = logo.GetCurrentValue();
-
-	if( pos < 0 || hideLogos )
-		return;
-
-	EngFuncs::DeleteFile( "logos/remapped.png" );
-	EngFuncs::DeleteFile( "logos/remapped.bmp" );
-
-	logosModel.GetFullPath( filename, sizeof( filename ), pos );
-
-	if( logosModel.IsPng( pos ))
-	{
-		int len;
-		void *afile = EngFuncs::COM_LoadFile( filename, &len );
-
-		// just copy file, nothing special
-		EngFuncs::COM_SaveFile( "logos/remapped.png", afile, len );
-
-		EngFuncs::COM_FreeFile( afile );
-
-		EngFuncs::CvarSetString( "cl_logoext", "png" );
-	}
-	else
-	{
-		CBMP *bmpFile = CBMP::LoadFile( filename );
-
-		// not valid logo BMP file
-		if( !bmpFile )
-			return;
-
-		// remap logo if needed
-		if( m_logoColorable )
-			bmpFile->RemapLogo( m_stripeCount, &m_stripes[0][0], m_horizontal );
-
-		bmpFile->Save( "logos/remapped.bmp" );
-		EngFuncs::CvarSetString( "cl_logoext", "bmp" );
-
-		delete bmpFile;
-	}
-
-	if( m_logoColorable )
-		WriteLogoColorCvar();
-
-	logo.WriteCvar();
-
-	EngFuncs::CvarSetValue( "@cl_logoupdate", !EngFuncs::GetCvarFloat( "@cl_logoupdate" ));
 }
 
 // P15bg.1: a crosshair row writes its cvars at once (the HUD reads them every frame; FCVAR_ARCHIVE keeps them in config.cfg)
@@ -539,22 +226,12 @@ std::string CTFCustomizeMenu::CrosshairState()
 
 void CTFCustomizeMenu::_Init( void )
 {
-	hideLogos = false;
-
-	ParseLogoColorCvar();
-	m_horizontal = EngFuncs::GetCvarFloat( "ui_logohorizontal" ) != 0.f;
-	m_logoColorable = false;
-	logoImage.stripes = m_stripes;
-	logoImage.stripeCount = m_stripeCount;
-	logoImage.horizontal = &m_horizontal;
-	logoImage.colorable = false;
-
 	banner.SetPicture( ART_BANNER );
 
 	name.szName = L( "GameUI_PlayerName" );
 	name.iMaxLength = 32;
 	name.LinkCvar( "name" );
-	name.SetRect( 360, 270, 300, 36 );
+	name.SetRect( 360, 270, 300, 36 );	// P15bj.1: the column: name, then the Crosshair section
 
 	msgBox.SetMessage( L( "Please, choose another player name" ) );
 	msgBox.Link( this );
@@ -563,31 +240,7 @@ void CTFCustomizeMenu::_Init( void )
 
 	AddButton( L( "Done" ), nullptr, PC_DONE, VoidCb( &CTFCustomizeMenu::SaveAndPopMenu ) );
 
-	logosModel.Update();
-	if( !logosModel.GetRows() )
-	{
-		// don't add to framework
-		hideLogos = true;
-	}
-	else
-	{
-		logoImage.szName = L( "GameUI_SpraypaintImage" );
-		logoImage.SetRect( 460, 370, 200, 200 );
-
-		logo.Setup( &logosModel );
-		logo.LinkCvar( "cl_logofile", CMenuEditable::CVAR_STRING );
-		logo.onChanged = VoidCb( &CTFCustomizeMenu::UpdateLogo );
-		logo.SetRect( 460, logoImage.pos.y + logoImage.size.h + UI_OUTLINE_WIDTH, 200, 32 );
-
-		btnChooseColor.szName = L( "Choose logo color" );
-		btnChooseColor.SetRect( 460, logo.pos.y + logo.size.h + UI_OUTLINE_WIDTH, 200, 32 );
-		btnChooseColor.onReleased = VoidCb( &CTFCustomizeMenu::ShowColorPicker );
-
-		colorPickerDlg.Link( this );
-		colorPickerDlg.onOk = VoidCb( &CTFCustomizeMenu::OnColorPickerOk );
-	}
-
-	// P15bg.1: the Crosshair section (where the model viewer was)
+	// P15bg.1: the Crosshair section. P15bj.1: one column under the name (the spray image is gone), the preview beside the rows
 	static const char *typeItems[8], *colorItems[16], *sizeItems[8];
 	for( int i = 0; i < xo::TypeCount() && i < 8; i++ ) typeItems[i] = xo::TypeAt( i ).label;
 	for( int i = 0; i < xo::ColorCount() && i < 16; i++ ) colorItems[i] = xo::ColorAt( i ).label;
@@ -600,37 +253,28 @@ void CTFCustomizeMenu::_Init( void )
 	crosshairTitle.iFlags |= QMF_INACTIVE;
 	crosshairTitle.eTextAlignment = QM_LEFT;
 	crosshairTitle.SetCharSize( QM_BIGFONT );
-	crosshairTitle.SetRect( 700, 200, 260, 40 );
+	crosshairTitle.SetRect( 360, 336, 300, 40 );
 
 	crosshairType.szName = "Type";
 	crosshairType.Setup( &typeModel );
 	crosshairType.onChanged = VoidCb( &CTFCustomizeMenu::OnCrosshairType );
-	crosshairType.SetRect( 700, 300, 260, 32 );
+	crosshairType.SetRect( 360, 420, 300, 32 );
 
 	crosshairColor.szName = "Color";
 	crosshairColor.Setup( &colorModel );
 	crosshairColor.onChanged = VoidCb( &CTFCustomizeMenu::OnCrosshairColor );
-	crosshairColor.SetRect( 700, 370, 260, 32 );
+	crosshairColor.SetRect( 360, 490, 300, 32 );
 
 	crosshairSize.szName = "Size";
 	crosshairSize.Setup( &sizeModel );
 	crosshairSize.onChanged = VoidCb( &CTFCustomizeMenu::OnCrosshairSize );
-	crosshairSize.SetRect( 700, 440, 260, 32 );
+	crosshairSize.SetRect( 360, 560, 300, 32 );
 
 	crosshairPreview.szName = "Preview";
 	crosshairPreview.iFlags |= QMF_INACTIVE;
-	crosshairPreview.SetRect( 700, 510, 260, 160 );
+	crosshairPreview.SetRect( 700, 420, 260, 172 );
 
 	AddItem( name );
-
-	if( !hideLogos )
-	{
-		UpdateLogo();
-		AddItem( logo );
-		AddItem( btnChooseColor );
-		AddItem( logoImage );
-	}
-
 	AddItem( crosshairTitle );
 	AddItem( crosshairType );
 	AddItem( crosshairColor );
@@ -640,12 +284,6 @@ void CTFCustomizeMenu::_Init( void )
 
 void CTFCustomizeMenu::Reload()
 {
-	if( !hideLogos )
-	{
-		ParseLogoColorCvar();
-		m_horizontal = EngFuncs::GetCvarFloat( "ui_logohorizontal" ) != 0.f;
-		UpdateLogo();
-	}
 	ReadCrosshair();
 }
 

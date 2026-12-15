@@ -46,6 +46,5 @@
 "`"				"toggleconsole"
 "t"				"switch_fire_mode"
 "b"				"tf_loadout_menu"
-"j"				"impulse 201"
 "y"				"messagemode"
 "u"				"messagemode2"
