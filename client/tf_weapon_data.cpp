@@ -120,8 +120,8 @@ bool LoadOne( const char *className, WeaponData &out, char *error, int errorSize
 
 int LoadAll( bool keepPrevious, char *summary, int summarySize )
 {
-	Target targets[32];
-	const int nt = Targets( targets, 32 );
+	Target targets[64];
+	const int nt = Targets( targets, 64 );
 	std::vector<tf_back_weapon::Placement> rows;
 	int problems = 0, files = 0;
 	for( int t = 0; t < nt; t++ )
@@ -168,8 +168,8 @@ int LoadAll( bool keepPrevious, char *summary, int summarySize )
 
 int LoadAllGround( bool keepPrevious, char *summary, int summarySize )
 {
-	Target targets[32];
-	const int nt = GroundTargets( targets, 32 );
+	Target targets[64];
+	const int nt = GroundTargets( targets, 64 );
 	std::vector<tf_ground_weapon::Row> rows;
 	int problems = 0;
 	for( int t = 0; t < nt; t++ )

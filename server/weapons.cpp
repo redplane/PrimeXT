@@ -387,6 +387,8 @@ void W_Precache(void)
 	UTIL_PrecacheOtherWeapon( "weapon_mp5navy" );
 	// Tactical Force (P15aw): the TMP (CS TMP, class weapon_tmp); it shares the 9mm ammo too
 	UTIL_PrecacheOtherWeapon( "weapon_tmp" );
+	// Tactical Force (P15bf.1): the UMP-45 (CS UMP45, class weapon_ump45); it shares the .45 ACP ammo with the HK USP and the MAC-10
+	UTIL_PrecacheOtherWeapon( "weapon_ump45" );
 	UTIL_PrecacheOther( "ammo_46x30" );
 	// Tactical Force (P13c): the FN P90 and its 5.7x28mm ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_p90" );
