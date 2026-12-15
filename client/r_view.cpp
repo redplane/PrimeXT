@@ -16,6 +16,7 @@
 #include "tf_view_tilt.h"
 #include "tf_view_frame.h"
 #include "tf_intermission_view.h"
+#include "tf_eye_height.h"
 #include <mathlib.h>
 #include <vector>
 
@@ -641,6 +642,7 @@ void V_CalcCameraRefdef( struct ref_params_s *pparams )
 static tf_intermission_view::Latch g_intermissionView;
 static Vector g_lastVieworg, g_lastViewangles;	// the previous drawn frame (the last resort when even the local player cannot be read)
 static bool g_haveLastView = false;
+static bool g_drewPlayFrame = false;	// P15bi.2 (D5): a non-intermission frame was drawn since V_ResetIntermission, so the prediction ran and simorg / viewheight are real
 
 //==========================
 // V_ResetIntermission: HUD_VidInit (every map load, map change, reconnect, new connection)
@@ -649,6 +651,7 @@ void V_ResetIntermission( void )
 {
 	g_intermissionView.Reset();
 	g_haveLastView = false;
+	g_drewPlayFrame = false;
 }
 
 // the intermission spots the client knows now: entities after the players with EFLAG_INTERMISSION; present = in the latest packet. The latest packet is the highest curstate.messagenum of any
@@ -699,7 +702,23 @@ static void V_ChooseIntermissionView( struct ref_params_s *pparams )
 	int flagged = 0;
 	const int present = V_CollectIntermissionSpots( pparams->maxclients, pparams->max_entities, spots, &flagged );
 	const int chosen = ChooseSpot( spots.empty() ? nullptr : spots.data(), (int)spots.size(), (unsigned)RANDOM_LONG( 0, 0x7fffffff ));
-	const bool playerReadable = GET_LOCAL_PLAYER() != NULL;
+	cl_entity_t *local = GET_LOCAL_PLAYER();
+
+	// P15bi.2 (D5): a joiner whose first drawn frame is an intermission frame never ran the prediction (simorg and viewheight are zero): his eye is then his entity of the latest packet
+	int latest = 0;
+	for( int i = 1; i < pparams->max_entities; i++ )
+	{
+		cl_entity_t *e = GET_ENTITY( i );
+		if( e && e->curstate.messagenum > latest )
+			latest = e->curstate.messagenum;
+	}
+	const bool packetValid = local != NULL && local->curstate.messagenum == latest;
+	tf_eye::Heights eyes = tf_eye::Stock();
+	if( !tf_eye::Parse( gEngfuncs.PhysInfo_ValueForKey( tf_eye::kPhysKey ), &eyes ))
+		eyes = tf_eye::Stock();
+	float eyeOrg[3] = { 0, 0, 0 };
+	const EyeSource eye = PlayerEye( g_drewPlayFrame, pparams->simorg, pparams->viewheight, packetValid, local ? (const float *)local->curstate.origin : nullptr, eyes.h[tf_eye::kStand], eyeOrg );
+	const bool playerReadable = eye != EyeSource::None;
 	const Source src = Resolve( chosen, playerReadable );
 
 	Vector org, ang;
@@ -712,7 +731,7 @@ static void V_ChooseIntermissionView( struct ref_params_s *pparams )
 	}
 	else if( src == Source::PlayerView )
 	{
-		org = pparams->simorg + pparams->viewheight;
+		org = Vector( eyeOrg );
 		ang = pparams->cl_viewangles;
 	}
 	else if( g_haveLastView )
@@ -727,8 +746,8 @@ static void V_ChooseIntermissionView( struct ref_params_s *pparams )
 	}
 
 	g_intermissionView.Store( src, entIndex, org, ang );
-	gEngfuncs.Con_Printf( "TFINTERMISSION client n=%d view=%s ent=%d spots=%d/%d origin=%.1f %.1f %.1f angles=%.1f %.1f %.1f map=%s\n", g_intermissionView.Serial(), SourceName( src ), entIndex,
-		present, flagged, org.x, org.y, org.z, ang.x, ang.y, ang.z, gEngfuncs.pfnGetLevelName());
+	gEngfuncs.Con_Printf( "TFINTERMISSION client n=%d view=%s ent=%d spots=%d/%d origin=%.1f %.1f %.1f angles=%.1f %.1f %.1f map=%s eye=%s\n", g_intermissionView.Serial(), SourceName( src ), entIndex,
+		present, flagged, org.x, org.y, org.z, ang.x, ang.y, ang.z, gEngfuncs.pfnGetLevelName(), src == Source::PlayerView ? EyeSourceName( eye ) : "-" );
 }
 
 #ifdef TF_DEV_TESTS
@@ -1149,6 +1168,9 @@ void V_CalcRefdef( struct ref_params_s *pparams )
 		V_CalcFirstPersonRefdef( pparams );
 		TF_ApplyViewFrameOverride( GET_VIEWMODEL());	// P15as.2: the stab's reverse draws stab_start backwards
 	}
+
+	if( !pparams->intermission )
+		g_drewPlayFrame = true;		// P15bi.2 (D5)
 
 	// P15be.1: the last drawn view, the last resort of an intermission that cannot read even the local player
 	g_lastVieworg = pparams->vieworg;

@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 struct entity_state_s;
 struct edict_s;
+class CBasePlayer;
 
 namespace tf_intermission_server
 {
@@ -29,7 +30,16 @@ int CountSpots( void );
 // "TFINTERMISSION server begin rules=<multiplay|singleplay> mode=<mode name> map=<map> spots=<n>"
 void LogBegin( void );
 
+// P15bi.2: a player who spawns while the match is over is held until the map change (tf_intermission_join.h)
+bool HoldsNewPlayers( void );			// g_fGameOver
+void PlaceHeld( CBasePlayer *pl );		// a spawn point (no occupancy test, no telefrag); sets m_bTfIntermissionHeld and m_vecTfHoldOrigin
+void Hold( CBasePlayer *pl );			// no items, not drawn, not solid, no movement; SVC_INTERMISSION to a human; the TFINTERMISSION join line
+bool IsHeld( const CBasePlayer *pl );
+void JoinerThink( CBasePlayer *pl );	// PreThink of an intermission frame: the deferred HUD start
+
 #ifdef TF_DEV_TESTS
+void DevFrame( void );					// StartFrame: the staged part of tf_test_intermission_join
+void OnClientConnect( edict_s *ent );	// cvar tf_dev_intermission_on_connect: the next human client's connect ends the match
 void RegisterDevCommands( void );	// tf_dev_match_end, tf_dev_intermission_spot, cvar tf_dev_intermission_autospots, tf_test_intermission
 void OnServerActivate( void );		// creates the autospots
 #endif

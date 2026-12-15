@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "player.h"
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
+#include "tf_intermission_server.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_roam.h"
@@ -156,7 +157,7 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 		m_state = tf_bot_nav::Available() ? Roam::NeedGoal : Roam::Hold;
 		m_retryAt = 0.0f;
 	}
-	if( m_paused || tf_mode::RoundFrozen())
+	if( m_paused || tf_mode::RoundFrozen() || tf_intermission_server::IsHeld( pl ))	// P15bi.2 (D4): a bot held during the intermission waits for the map change
 	{
 		Send( pl, 0.0f, 0.0f, 0.0f, m_forceDuck ? tf_bot::kBtnDuck : 0, dt );
 		return;

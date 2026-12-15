@@ -32,6 +32,7 @@
 #include "weapons.h"
 #include "tf_corpse_support.h"
 #include "info_intermission.h"
+#include "tf_intermission_server.h"
 #include "bot/tf_bot_manager.h"
 #include "soundent.h"
 #include "monsters.h"
@@ -1788,6 +1789,7 @@ void CBasePlayer::PreThink(void)
 	if ( g_fGameOver )
 	{
 		m_tfDropKey.Reset();
+		tf_intermission_server::JoinerThink( this );	// P15bi.2: the HUD start a joiner has not had yet
 		return;         // intermission or finale
 	}
 	TF_DropKeyThink();	// P15t: the held drop key
@@ -2855,6 +2857,7 @@ tf_empty_weapon::Policy CBasePlayer::EmptyWeaponPolicy( void ) const
 
 void CBasePlayer::Spawn( void )
 {
+	m_bTfIntermissionHeld = false;	// P15bi.2: a reused object is never held by mistake
 #ifdef TF_DEV_TESTS
 	m_iTfDevEmptyOwner = -1;
 	m_iTfDevForceButtons = 0;
@@ -2930,7 +2933,10 @@ void CBasePlayer::Spawn( void )
 
 	g_pGameRules->SetDefaultPlayerTeam( this );
 	g_pGameRules->Mode()->AssignTeam( this );	// P15c: bomb defuse puts a new player on Rebel or Special Force (before the spawn spot and the model)
-	g_pGameRules->GetPlayerSpawnSpot( this );
+	if( tf_intermission_server::HoldsNewPlayers())
+		tf_intermission_server::PlaceHeld( this );	// P15bi.2: spawned while the match is over: a spawn point, no telefrag, held until the map change
+	else
+		g_pGameRules->GetPlayerSpawnSpot( this );
 
 	// P12z: terror.mdl (models/player.mdl when it is not installed); P15c: sas.mdl for Special Force
 	SET_MODEL(ENT(pev), TF_PlayerModelPath( this ));
@@ -2986,7 +2992,10 @@ void CBasePlayer::Spawn( void )
 	
 	m_flNextChatTime = gpGlobals->time;
 
-	g_pGameRules->PlayerSpawn( this );
+	if( m_bTfIntermissionHeld )
+		tf_intermission_server::Hold( this );	// P15bi.2: no loadout, not drawn, not solid, no movement
+	else
+		g_pGameRules->PlayerSpawn( this );
 
 	// create a cinematic collision box
 	m_pUserData = WorldPhysic->CreateBoxFromEntity( this );
@@ -4397,9 +4406,9 @@ ForceClientDllUpdate to ensure the demo gets messages
 reflecting all of the HUD state info.
 =========================================================
 */
-void CBasePlayer :: UpdateClientData( void )
+// P15bi.2: the HUD start (moved unchanged out of UpdateClientData); the intermission sends it with fireMapTargets false
+void CBasePlayer :: SendInitHUD( bool fireMapTargets )
 {
-	if (m_fInitHUD)
 	{
 		m_fInitHUD = FALSE;
 		m_iClientBattery = -1;	// P15ba.7: resend the armour (join, respawn, level change, load)
@@ -4417,7 +4426,7 @@ void CBasePlayer :: UpdateClientData( void )
 
 			g_pGameRules->InitHUD( this );
 			m_fGameHUDInitialized = TRUE;
-			if ( g_pGameRules->IsMultiplayer() )
+			if ( fireMapTargets && g_pGameRules->IsMultiplayer() )
 			{
 				UTIL_FireTargets( "game_playerjoin", this, this, USE_TOGGLE, 0 );
 			}
@@ -4426,10 +4435,17 @@ void CBasePlayer :: UpdateClientData( void )
 			m_iStartMessage = 1; //send player init messages
 		}
 
-		UTIL_FireTargets( "game_playerspawn", this, this, USE_TOGGLE, 0 );
+		if ( fireMapTargets )
+			UTIL_FireTargets( "game_playerspawn", this, this, USE_TOGGLE, 0 );
 
 		InitStatusBar();
 	}
+}
+
+void CBasePlayer :: UpdateClientData( void )
+{
+	if (m_fInitHUD)
+		SendInitHUD( true );
 
 	if ( m_iHideHUD != m_iClientHideHUD )
 	{

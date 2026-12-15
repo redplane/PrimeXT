@@ -26,6 +26,7 @@
 #include	"game.h"
 #include "user_messages.h"
 #include "tf_mode.h"
+#include "tf_intermission_join.h"
 #include "tf_vip_server.h"
 #include "bot/tf_bot_manager.h"
 #include "weapons/tf_loadout.h"
@@ -441,6 +442,13 @@ BOOL CGameRules::FPlayerCanTakeDamage( CBasePlayer *pPlayer, CBaseEntity *pAttac
 
 BOOL CGameRules::ClientCommand( CBasePlayer *pPlayer, const char *pcmd )
 {
+	if( tf_intermission_join::RefuseCommand( g_fGameOver != 0, pcmd ))	// P15bi.2 (D7): a team change kills and respawns; nobody spawns during the intermission
+	{
+		if( pPlayer )
+			CLIENT_PRINTF( pPlayer->edict(), print_console, "jointeam: the match is over; teams are chosen on the next map\n" );
+		ALERT( at_console, "TFINTERMISSION refuse cmd=jointeam player=%d\n", pPlayer ? pPlayer->entindex() : 0 );
+		return TRUE;
+	}
 	return Mode()->ClientCommand( pPlayer, pcmd ) ? TRUE : FALSE;
 }
 

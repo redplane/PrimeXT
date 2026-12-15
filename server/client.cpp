@@ -113,6 +113,9 @@ BOOL ClientConnect( edict_t *pEntity, const char *pszName, const char *pszAddres
 {	
 	if( !tf_handshake_server::CheckConnect( pEntity, szRejectReason ))	// P15ax.5: a client outside the accepted Tactical Force versions is refused, however it connects
 		return FALSE;
+#ifdef TF_DEV_TESTS
+	tf_intermission_server::OnClientConnect( pEntity );	// P15bi.2: tf_dev_intermission_on_connect
+#endif
 	return g_pGameRules->ClientConnected( pEntity, pszName, pszAddress, szRejectReason );
 }
 
@@ -951,6 +954,7 @@ void StartFrame( void )
 	tf_nav_world::StartFrame();	// P14b: the search budget (test build: the debug drawing)
 #ifdef TF_DEV_TESTS
 	tf_shield_server::StartFrame();	// P15az.6: tf_dev_shield_draw
+	tf_intermission_server::DevFrame();	// P15bi.2: tf_test_intermission_join
 #endif
 
 	if ( g_fGameOver )

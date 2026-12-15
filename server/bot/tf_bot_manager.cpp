@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "player.h"
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
+#include "tf_intermission_server.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_nav.h"
@@ -1156,7 +1157,7 @@ bool tf_bot_manager::Add( tf_bot::TeamArg team, tf_bot::Difficulty d, const char
 	}
 	ALERT( at_console, "TFBOT add slot=%d name=%s team=%s difficulty=%s personality=%s why=%s\n", idx, nm, pl->m_szTeamName[0] ? pl->m_szTeamName : "none", tf_bot::Name( d ), tf_bot::Name( pers ), why ? why : "" );
 	ALERT( at_console, "TFBOT class slot=%d class=%s p=%.0f\n", idx, tf_bot::ClassName( g_bots[idx]->Class()), g_bots[idx]->Preference());
-	if( pl->IsAlive())
+	if( pl->IsAlive() && !tf_intermission_server::IsHeld( pl ))	// P15bi.2 (D4): a bot added during the intermission is held: no kit until the map change
 		GiveBotKit( g_bots[idx], pl, "spawn" );
 	return true;
 }
@@ -1208,7 +1209,8 @@ void tf_bot_manager::Frame( void )
 		if( !g_bots[i]->Kicking())
 		{
 			g_bots[i]->Frame();
-			g_bots[i]->RefillReserve( tf_bot_unlimited_ammo.value != 0.0f );		// P15t: after the weapon frame of pfnRunPlayerMove
+			if( !tf_intermission_server::IsHeld( (CBasePlayer *)e ))	// P15bi.2 (D4): a held bot carries nothing
+				g_bots[i]->RefillReserve( tf_bot_unlimited_ammo.value != 0.0f );		// P15t: after the weapon frame of pfnRunPlayerMove
 		}
 	}
 	if( gpGlobals->time >= g_shieldCheckAt )		// P15bc.1 (D5): a join, leave or team change that moves a respawn-mode group into another row redraws its count now

@@ -53,6 +53,37 @@ const char *SourceName( Source s )
 	return "?";
 }
 
+EyeSource PlayerEye( bool predicted, const float simorg[3], const float viewheight[3], bool packetValid, const float packetOrigin[3], float standEye, float out[3] )
+{
+	if( !out )
+		return EyeSource::None;
+	if( predicted && simorg && viewheight )
+	{
+		for( int i = 0; i < 3; i++ )
+			out[i] = simorg[i] + viewheight[i];
+		return EyeSource::Predicted;
+	}
+	if( packetValid && packetOrigin )
+	{
+		out[0] = packetOrigin[0];
+		out[1] = packetOrigin[1];
+		out[2] = packetOrigin[2] + standEye;
+		return EyeSource::Packet;
+	}
+	return EyeSource::None;
+}
+
+const char *EyeSourceName( EyeSource s )
+{
+	switch( s )
+	{
+	case EyeSource::None: return "-";
+	case EyeSource::Predicted: return "predicted";
+	case EyeSource::Packet: return "packet";
+	}
+	return "?";
+}
+
 void Latch::Reset( void )
 {
 	m_armed = true;
