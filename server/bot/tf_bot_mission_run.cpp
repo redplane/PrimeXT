@@ -507,7 +507,9 @@ int CTfBot::PickCamp( CBasePlayer *pl, const Vector &centre )
 	{
 		bool camp, sniper, tT, tCt;
 		tf_bot_map::NodeFlags( cands[i], camp, sniper, tT, tCt );
-		c[i] = Candidate{ cands[i], 0.0f, camp, sniper, tT, tCt, tf_bot_team::CampUsed( cands[i], m_index ), true };
+		const Vector floor = tf_bot_map::Floor( cands[i] );
+		const bool apart = SpacingNodeTaken( pl, floor ) || ( m_spacingBase && tf_bot_team::CampNear( floor, m_index, kSpacingDist ));		// P15bb.5 D6
+		c[i] = Candidate{ cands[i], 0.0f, camp, sniper, tT, tCt, tf_bot_team::CampUsed( cands[i], m_index ) || apart, true };
 	}
 	const Team team = pl->m_tfTeam == tf_teams::Team::Rebel ? Team::Rebel : Team::SpecialForce;
 	int node = PickDefendNode( c, n, team, false, RANDOM_FLOAT( 0.0f, 0.9999f ));
@@ -539,6 +541,15 @@ void CTfBot::CampStep( CBasePlayer *pl, float dt )
 			WalkTo( pl, node, dt, false );
 			return;
 		}
+	}
+	// P15bb.5 D6: standing on a node a teammate is too close to: take another one (at most once per 5 s; the pick skips nodes by teammates)
+	if( m_campNode >= 0 && m_spacingBase && now - m_campRepickAt > 5.0f && SpacingNodeTaken( pl, tf_bot_map::Floor( m_campNode )))
+	{
+		m_campRepickAt = now;
+		const int again = PickCamp( pl, centre );
+		if( again >= 0 && again != m_campNode )
+			m_campNode = again;
+		return;
 	}
 	// arrived: stand, look toward the site, sweep a little now and then
 	if( now >= m_scanAt )

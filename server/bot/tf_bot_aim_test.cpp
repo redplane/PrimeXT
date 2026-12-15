@@ -157,7 +157,8 @@ void Cmd_TestBotAim_f( void )
 	{
 		const bool fire = !strcmp( stage, "fire" );
 		float dist = kAimRefRange;
-		bool crouch = false, here = false;
+		bool crouch = false, here = false, free = false;
+		int mateSlot = 0;		// P15bb.5: free = the bot may walk (no pin); mate <bot#> = a paused teammate of the bot is put 60 u beside it (the spacing slide's cost on the hit share)
 		const char *weapon = nullptr, *tweapon = nullptr;
 		for( int i = 4; i < CMD_ARGC(); i++ )
 		{
@@ -165,6 +166,10 @@ void Cmd_TestBotAim_f( void )
 				crouch = true;
 			else if( !strcmp( CMD_ARGV( i ), "here" ))
 				here = true;
+			else if( !strcmp( CMD_ARGV( i ), "free" ))
+				free = true;
+			else if( !strcmp( CMD_ARGV( i ), "mate" ) && i + 1 < CMD_ARGC())
+				mateSlot = atoi( CMD_ARGV( ++i ));
 			else if( !strcmp( CMD_ARGV( i ), "weapon" ) && i + 1 < CMD_ARGC())
 				weapon = CMD_ARGV( ++i );
 			else if( !strcmp( CMD_ARGV( i ), "tweapon" ) && i + 1 < CMD_ARGC())
@@ -196,7 +201,7 @@ void Cmd_TestBotAim_f( void )
 		}
 		bb->ClearKnowledge();
 		bb->SetPaused( !fire );
-		bb->SetStand( true );
+		bb->SetStand( !free );
 		bb->SetDuck( false );
 		bot->pev->health = 1000.0f;
 		bot->pev->flags |= FL_GODMODE;
@@ -221,6 +226,25 @@ void Cmd_TestBotAim_f( void )
 		{
 			Line( "place", false, "no clear line of %.0f u on this map", dist );
 			return;
+		}
+		if( mateSlot > 0 )
+		{
+			CBasePlayer *mate = (CBasePlayer *)UTIL_PlayerByIndex( mateSlot );
+			bool put = false;
+			for( int k = 0; mate && !put && k < 8; k++ )
+			{
+				Vector mo;
+				const float r = ( yaw + 90.0f + k * 45.0f ) / kRad2Deg;
+				if( FloorSpot( bot->pev->origin + Vector( cosf( r ), sinf( r ), 0 ) * 60.0f, mate, mo ))
+				{
+					UTIL_SetOrigin( mate, mo );
+					put = true;
+				}
+			}
+			if( CTfBot *mb = mate ? tf_bot_manager::Find( mateSlot ) : nullptr )
+				mb->SetPaused( true );
+			if( mate )
+				mate->pev->flags |= FL_NOTARGET | FL_GODMODE;
 		}
 		bot->pev->velocity = g_vecZero;
 		tgt->pev->velocity = g_vecZero;

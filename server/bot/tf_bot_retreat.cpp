@@ -252,6 +252,27 @@ int CTfBot::PickRetreat( CBasePlayer *pl )
 		rc[m] = c;
 		nodeOf[m++] = cand[i];
 	}
+	if( m_spacingBase && m > 1 )
+	{
+		// P15bb.5 D6: a node by a teammate is dropped when another one remains
+		RetreatCand keepC[32];
+		int keepN[32], keep = 0;
+		for( int i = 0; i < m; i++ )
+			if( !SpacingNodeTaken( pl, tf_nav_world::ToVector( tf_nav_world::Graph().At( nodeOf[i] ).floor )))
+			{
+				keepC[keep] = rc[i];
+				keepN[keep++] = nodeOf[i];
+			}
+		if( keep > 0 && keep < m )
+		{
+			for( int i = 0; i < keep; i++ )
+			{
+				rc[i] = keepC[i];
+				nodeOf[i] = keepN[i];
+			}
+			m = keep;
+		}
+	}
 	static tf_nav::Path path;
 	for( int tries = 0; tries < 3; tries++ )
 	{
