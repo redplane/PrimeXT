@@ -116,7 +116,6 @@ Init
 void CStudioModelRenderer :: Init( void )
 {
 	// Set up some variables shared with engine
-	m_pCvarHiModels		= IEngineStudio.GetCvar( "cl_himodels" );
 	m_pCvarDrawViewModel	= IEngineStudio.GetCvar( "r_drawviewmodel" );
 	m_vmMuzzleFrame	= 0;	// P11e
 	m_vmMuzzleRel	= g_vecZero;
@@ -147,7 +146,6 @@ CStudioModelRenderer :: CStudioModelRenderer( void )
 {
 	m_iDrawModelType	= DRAWSTUDIO_NORMAL;
 	m_pCurrentMaterial	= NULL;
-	m_pCvarHiModels	= NULL;
 	m_pCvarDrawViewModel= NULL;
 	m_pStudioHeader	= NULL;
 	m_pVboModel	= NULL;
@@ -199,12 +197,9 @@ bool CStudioModelRenderer :: StudioSetEntity( cl_entity_t *pEnt )
 
 			RI->currentmodel = IEngineStudio.SetupPlayerModel( iPlayerIndex );
 
-			// P12z: the HL body hacks must not touch terror.mdl (its body 1 is the C4 backpack); P15c: nor sas.mdl (Special Force)
+			// P12z: the HL helmet hack must not touch terror.mdl (its body 1 is the C4 backpack); P15c: nor sas.mdl (Special Force), nor vip.mdl.
+			// P15bg.3: no high-detail body switch: every player keeps the body it was sent.
 			const bool isTerror = RI->currentmodel && ( !strcmp( RI->currentmodel->name, "models/player/terror/terror.mdl" ) || !strcmp( RI->currentmodel->name, "models/player/sas/sas.mdl" ) || !strcmp( RI->currentmodel->name, "models/player/vip/vip.mdl" ));
-
-			// show highest resolution multiplayer model
-			if( !isTerror && CVAR_TO_BOOL( m_pCvarHiModels ) && RI->currentmodel != RI->currententity->model )
-				RI->currententity->curstate.body = 255;
 
 			if( !isTerror && !( !developer_level && GET_MAX_CLIENTS() == 1 ) && ( RI->currentmodel == RI->currententity->model ))
 				RI->currententity->curstate.body = 1; // force helmet

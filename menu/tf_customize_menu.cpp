@@ -7,8 +7,7 @@ Circle with dot), colour and size, with a preview. A crosshair choice writes the
 _size, _thickness, _dot; game_shared/tf_crosshair_options), so it is kept across restarts and the HUD draws it the same in single-player
 and multiplayer. Removed (their cvars keep their values, a fresh install the defaults): the player model viewer and model choice (the
 server forces the team model), the top and bottom colour sliders, the voice options (enable, transmit and receive volume, codec notice),
-Show 3D preview, the Game options and Adv. Options buttons, and (P15bg.2) High quality models (cl_himodels keeps its value: it
-only affects a player drawn with a Half-Life model, never the TF team models).
+Show 3D preview, the Game options and Adv. Options buttons, and (P15bg.2) High quality models.
 Test build only: tf_dev_customize <type|color|size> <row> | state, drives the crosshair rows without a mouse (logged as TFCUSTOMIZE).
 
 Based on mainui_cpp menus/PlayerSetup.cpp:
