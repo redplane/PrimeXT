@@ -1,5 +1,5 @@
 /*
-tf_crosshair_options.cpp - Tactical Force P15be.1: the crosshair choices of the Customize screen (pure tables)
+tf_crosshair_options.cpp - Tactical Force P15bg.1: the crosshair choices of the Customize screen (pure tables)
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by

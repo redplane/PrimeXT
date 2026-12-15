@@ -1,5 +1,5 @@
 /*
-tf_crosshair_options.h - Tactical Force P15be.1: the crosshair choices of the Customize screen (pure, no engine calls)
+tf_crosshair_options.h - Tactical Force P15bg.1: the crosshair choices of the Customize screen (pure, no engine calls)
 
 The menu (menu/tf_customize_menu.cpp) offers three lists: type, colour and size. Each choice writes the client's archived crosshair
 cvars (client/hud_crosshair.cpp registers them); the HUD reads only the cvars, so single-player and multiplayer draw the same crosshair.

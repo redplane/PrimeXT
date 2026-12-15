@@ -1072,7 +1072,7 @@ static void TestGlock17Crosshair( void )
 	Check( sim.p && sim.p == p && Near( tf_accuracy::TierBase( *p, tf_accuracy::FireMode::Primary, STILL ), 0.1f, 1e-6f ), "Glock 17 crosshair: the simulation uses the Glock profile, base 0.1 standing" );
 }
 
-// P15be.1: the Customize screen's crosshair choices (game_shared/tf_crosshair_options) write only values the HUD keeps as they are, the defaults
+// P15bg.1: the Customize screen's crosshair choices (game_shared/tf_crosshair_options) write only values the HUD keeps as they are, the defaults
 // are the rows the menu shows first, the read-back finds every row and "Custom" for a hand-set value, and the size changes what is drawn
 static void TestCustomizeOptions( void )
 {
@@ -1186,7 +1186,7 @@ static void Crosshair_SelfTest_f( void )
 	TestXM1014Crosshair();
 	TestGlock17Crosshair();
 	TestHostileRange();
-	TestCustomizeOptions();	// P15be.1
+	TestCustomizeOptions();	// P15bg.1
 	gEngfuncs.Con_Printf( "tf_crosshair_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

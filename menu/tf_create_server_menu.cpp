@@ -1,7 +1,7 @@
 /*
 tf_create_server_menu.cpp - Tactical Force P15ax.4: the Create server form
 
-Rows (label on the left, control on the right): Room name, Mode, Map, Type, Target, Players, Password; buttons OK, Cancel (P15be.1: Loadouts moved to the Multiplayer screen).
+Rows (label on the left, control on the right): Room name, Mode, Map, Type, Target, Players, Password; buttons OK, Cancel (P15bg.1: Loadouts moved to the Multiplayer screen).
 OK starts a listen server like the stock create-game screen did: exec the listen server config, then the form's values win over the config.
 
 This program is free software: you can redistribute it and/or modify
@@ -67,7 +67,7 @@ public:
 	bool SetMap( const char *name );
 	bool SetTarget( int t );
 	bool SetPlayers( int p );
-	void OpenLoadouts( bool now = false );	// P15be.1: no button any more (Loadouts is on the Multiplayer screen); the test build's tf_dev_createserver loadouts and the menu_tfloadout_create command still open the screen with this form's map context
+	void OpenLoadouts( bool now = false );	// P15bg.1: no button any more (Loadouts is on the Multiplayer screen); the test build's tf_dev_createserver loadouts and the menu_tfloadout_create command still open the screen with this form's map context
 	void DevNoMaps( void );	// test build: the form as on an install without a map
 	std::string State( void );
 

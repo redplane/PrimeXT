@@ -1,5 +1,5 @@
 /*
-tf_customize_menu.cpp - Tactical Force P15be.1: the Customize screen (Multiplayer > Customize)
+tf_customize_menu.cpp - Tactical Force P15bg.1: the Customize screen (Multiplayer > Customize)
 
 Replaces mainui's menus/PlayerSetup.cpp (the PrimeXT CMakeLists removes that file from the menu library, so mainui needs no edit).
 Shown: player name, spray image (with its colour button), high quality models, and the Crosshair section: type (Cross, Cross with dot,
@@ -135,7 +135,7 @@ public:
 	void OnColorPickerOk();
 	void SaveAndPopMenu() override;
 
-	// P15be.1: the crosshair rows; the spin controls and tf_dev_customize call exactly these
+	// P15bg.1: the crosshair rows; the spin controls and tf_dev_customize call exactly these
 	void OnCrosshairType();
 	void OnCrosshairColor();
 	void OnCrosshairSize();
@@ -475,7 +475,7 @@ void CTFCustomizeMenu::WriteNewLogo( void )
 	EngFuncs::CvarSetValue( "@cl_logoupdate", !EngFuncs::GetCvarFloat( "@cl_logoupdate" ));
 }
 
-// P15be.1: a crosshair row writes its cvars at once (the HUD reads them every frame; FCVAR_ARCHIVE keeps them in config.cfg)
+// P15bg.1: a crosshair row writes its cvars at once (the HUD reads them every frame; FCVAR_ARCHIVE keeps them in config.cfg)
 void CTFCustomizeMenu::OnCrosshairType()
 {
 	if( m_reading )
@@ -594,7 +594,7 @@ void CTFCustomizeMenu::_Init( void )
 		colorPickerDlg.onOk = VoidCb( &CTFCustomizeMenu::OnColorPickerOk );
 	}
 
-	// P15be.1: the Crosshair section (where the model viewer was)
+	// P15bg.1: the Crosshair section (where the model viewer was)
 	static const char *typeItems[8], *colorItems[16], *sizeItems[8];
 	for( int i = 0; i < xo::TypeCount() && i < 8; i++ ) typeItems[i] = xo::TypeAt( i ).label;
 	for( int i = 0; i < xo::ColorCount() && i < 16; i++ ) colorItems[i] = xo::ColorAt( i ).label;

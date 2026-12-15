@@ -131,7 +131,7 @@ if(BUILD_MENU)
 			RELWITHDEBINFO_POSTFIX "${XASH_BUILD_POSTFIX}" MINSIZEREL_POSTFIX "${XASH_BUILD_POSTFIX}")
 	endfunction()
 	add_subdirectory(external/mainui_cpp)
-	# P15be.1: the Multiplayer and Customize screens are ours (menu/tf_multiplayer_menu.cpp, menu/tf_customize_menu.cpp): mainui's own
+	# P15bg.1: the Multiplayer and Customize screens are ours (menu/tf_multiplayer_menu.cpp, menu/tf_customize_menu.cpp): mainui's own
 	# files are taken out of the library (same menu names and show functions), so the mainui fork needs no edit
 	get_target_property(TF_MENU_SOURCES menu SOURCES)
 	list(FILTER TF_MENU_SOURCES EXCLUDE REGEX "/menus/(Multiplayer|PlayerSetup)[.]cpp$")

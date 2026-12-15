@@ -1,8 +1,8 @@
 /*
-tf_multiplayer_menu.cpp - Tactical Force P15be.1: the Multiplayer screen
+tf_multiplayer_menu.cpp - Tactical Force P15bg.1: the Multiplayer screen
 
 Replaces mainui's menus/Multiplayer.cpp (the PrimeXT CMakeLists removes that file from the menu library, so mainui needs no edit).
-Buttons: Create server, Join server, Loadouts, Customize, Controls, Done. Loadouts moved here from the Create server screen (P15be.1);
+Buttons: Create server, Join server, Loadouts, Customize, Controls, Done. Loadouts moved here from the Create server screen (P15bg.1);
 it opens the loadout screen with no map context (menu_tfloadout, menu/tf_loadout_menu.cpp), in a game too.
 
 Based on mainui_cpp menus/Multiplayer.cpp:
@@ -62,7 +62,7 @@ void CTFMultiplayerMenu::_Init( void )
 	createServer->onReleased.SetCommand( false, "menu_tfcreateserver\n" );
 	CMenuPicButton *joinServer = AddButton( "Join server", "Find a Tactical Force server and join it", PC_INET_GAME, CEventCallback(), QMF_NOTIFY );
 	joinServer->onReleased.SetCommand( false, "menu_tfjoinserver\n" );
-	// P15be.1: Loadouts (was in Create server); menu_tfloadout clears the as_ ban context, the screen marks nothing before a game
+	// P15bg.1: Loadouts (was in Create server); menu_tfloadout clears the as_ ban context, the screen marks nothing before a game
 	CMenuPicButton *loadouts = AddButton( "Loadouts", "Set up your profiles and weapon loadouts", PC_CUSTOMIZE, CEventCallback(), QMF_NOTIFY );
 	loadouts->onReleased.SetCommand( false, "menu_tfloadout\n" );
 	AddButton( L( "GameUI_GameMenu_Customize" ), "Choose your player name, spray and crosshair", PC_CUSTOMIZE, UI_PlayerSetup_Menu, QMF_NOTIFY );
