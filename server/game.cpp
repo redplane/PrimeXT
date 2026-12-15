@@ -13,6 +13,7 @@
 *
 ****/
 #include "tf_intermission_server.h"
+#include "tf_spawn_file_server.h"
 #include "extdll.h"
 #include "eiface.h"
 #include "util.h"
@@ -2807,6 +2808,7 @@ void GameDLLInit( void )
 	tf_mode::RegisterCvars();	// P15b: tf_mode
 #ifdef TF_DEV_TESTS
 	tf_intermission_server::RegisterDevCommands();	// P15be.1
+	tf_spawn_file_server::RegisterCommands();	// P15bk.1
 #endif
 	tf_bomb::RegisterCvars();	// P15e: mp_c4timer (test build: tf_test_bomb)
 	// P15y: the match settings of the team modes (mp_ffa_*, mp_tdm_*) come from the configuration the mod ships. Queued once per process after the cvars exist: it runs at the first

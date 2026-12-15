@@ -1223,6 +1223,34 @@ behaviour). `CBombDefuseMode` is a skeleton (P15c to P15f fill it): with P15b al
 - **Test build only:** `tf_mode_selftest` (client: the resolution, the SP downgrade and the bomb-site filter list), `tf_minimap_selftest` (adds `TestObjectivesByMode`), server command `tf_test_bombsites` (prints
   `TFBOMBSITES mode=<name> func_bomb_target=<n> info_bomb_target=<n> weapon_c4=<n>`, the entities that exist now).
 
+### Spawn point files (P15bk.1)
+
+In team deathmatch and free-for-all (multiplayer only) a player spawns at a random point of the map's CSDM 2.1.2 spawn file, when the map has a valid one.
+Design: `plans/2026-12-14_2026-12-18/p15bk1-csdm-spawn-files/architecture-design.md`; the files are third-party data (CSDM 2.1.2, `<map>.spawns.cfg`), never committed:
+they reach a dev install only through `scripts\import-dev-assets.bat` (`TF_CSDM_SPAWNS_DIR`: the pinned `de_dust2_cz.spawns.cfg` and a bulk copy of the others, never overwriting, files over 64 KiB skipped).
+
+- **File:** `maps/<mapname>.spawns.cfg` (`<mapname>` as the engine gives it, no extension), read with the engine file system (mod folder first), once per map load
+  (`tf_spawn_file_server::OnLevelStart`, in `ServerActivate` after the mode's `OnLevelStart`). A map name with `/`, `\`, `:` or `..`, empty, or over 64 characters is not looked up.
+- **Modes (D1, D2):** only `TeamDeathmatch` and `FreeForAll`. Classic, bomb defuse, team rounds and VIP rounds keep the map's spawns (`result=off`, no file read). TDM and FFA are
+  downgraded to classic in single-player, so single-player never reads a file.
+- **Format (D5):** one point per line, **10 numbers** (origin x y z, body angles pitch yaw roll, team, view angles pitch yaw roll) or **6 numbers** (origin, body angles). Blank lines and lines
+  starting with `[`, `;`, `#` or `//` are comments; a UTF-8 BOM, CRLF or LF, no final newline, decimals and signs are accepted. Team column: 0 any, 1 Rebel, 2 Special Force.
+- **Bad lines (D6):** skipped and counted (`columns`, `number`, `range` = an origin beyond +-65536, `team`, `too-long` = over 256 characters); the first 4 are logged. Points after the first 128 are
+  ignored and counted. A file over 64 KiB is not parsed.
+- **World checks (D7):** each point is traced with the standing player hull. Blocked: tried 18 units higher (a point recorded crouched), else dropped (`solid`). A kept point with no floor within 256 units
+  below is dropped (`no-floor`).
+- **Valid (D8):** found, at most 64 KiB, at least 2 usable points. Otherwise the map's spawns are used and one `result=fallback reason=<missing|empty|too-large|too-few|bad-name>` line is logged.
+- **View at the spawn (D9):** the file's view angles (10-number lines, columns 8-10; 6-number lines use their body angles), pitch clamped to -89..89, roll applied as 0 (logged when not 0). The body columns
+  cannot be shown apart from the view (the engine sends one angle at spawn); they are checked against the view (`angles-disagree`).
+- **Pick (D11-D13):** each point is a hidden `tf_spawnfile_point` entity (no model, never sent to clients), returned by the mode's `GetPlayerSpawnSpot`. Random among the free points (nobody within 128 units) in the
+  farthest third from living enemies (`tf_ffa_rules::PickSpawn`). TDM: team 0 points for both teams, a team 1 or 2 point only for that team; a team with no point of its kind uses every point (logged once per team
+  per map). Every allowed point occupied: that one spawn uses the map's spawns (no telefrag, `TFSPAWNFILE full`).
+- **Logs (both builds):** `TFSPAWNFILE map=<m> mode=<mode> rules=<sp|mp> file=<path> result=<used|off|fallback> reason=<r> lines= parsed= bad= ignored= solid= nofloor= lifted= used= min=2`,
+  `TFSPAWNFILE bad line=<n> why=<kind>`, `TFSPAWNFILE spawn player=<n> team=<any|rebel|special-force> line=<n> origin=(x y z) view=(p y r) nearest=<d> free=<n>/<n>` (developer 2),
+  `TFSPAWNFILE point line=<n> check=<lifted|solid|no-floor|pitch-clamped|roll-ignored|angles-disagree>`, `TFSPAWNFILE full`, `TFSPAWNFILE team-fallback`.
+- **Test build only:** `tf_test_spawnfile` (the live self-test, run in TDM, FFA, team rounds and single-player), `tf_dev_spawnfile_load [<game-relative path>]` (re-read a file, for scratch files),
+  `tf_dev_spawnfile_list`; the pure cases are in `tf_mode_selftest` (`TestSpawnFile*`).
+
 ## Bomb defuse: teams and player models (P15c, F15.3)
 
 In bomb defuse (multiplayer only, see "Game modes (P15b)") every player is on one of two teams, the CS team numbers: **Rebel** (1, the Counter-Strike Terrorists, `terror.mdl`, spawns on `info_player_deathmatch`)

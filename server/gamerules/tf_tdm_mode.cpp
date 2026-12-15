@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons.h"
 #include "tf_map_reset.h"
 #include "tf_tdm_rules.h"
+#include "tf_spawn_file_server.h"
 #include <math.h>
 #include <string.h>
 #include "tf_locked_server.h"
@@ -63,6 +64,18 @@ public:
 	{
 		tf_map_reset::Seal();	// the entities the match restart puts back
 		ClearPlayers();
+	}
+
+	// P15bk.1: a point of the map's CSDM spawn file for a player on a team, else the team spawns as before
+	bool GetPlayerSpawnSpot( CBasePlayer *pl, CBaseEntity *&spot ) override
+	{
+		if( pl && pl->m_tfTeam != Team::Unassigned )
+			if( CBaseEntity *fp = tf_spawn_file_server::Pick( pl, true ))
+			{
+				spot = fp;
+				return true;
+			}
+		return CTeamModeBase::GetPlayerSpawnSpot( pl, spot );
 	}
 
 	// a respawned player on a team starts the protection and the glow while the match is live
