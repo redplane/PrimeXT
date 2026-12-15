@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons.h"
 #include "tf_map_reset.h"
 #include "tf_ffa_rules.h"
+#include "tf_spawn_file_server.h"
 #include "tf_tdm_rules.h"
 #include "tf_teams.h"
 #include "tf_locked_server.h"
@@ -112,6 +113,11 @@ public:
 	// D10: a spawn point of either class, away from the nearest living enemy; the classic code when the map has none
 	bool GetPlayerSpawnSpot( CBasePlayer *pl, CBaseEntity *&spot ) override
 	{
+		if( CBaseEntity *fp = tf_spawn_file_server::Pick( pl, false ))	// P15bk.1: a point of the map's CSDM spawn file
+		{
+			spot = fp;
+			return true;
+		}
 		return PickSpot( pl, false, spot );
 	}
 
