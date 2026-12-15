@@ -163,6 +163,7 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 	s.inZone = tf_bomb::InZone( pl, nullptr );
 	s.pers = m_personality;
 	s.defendSite = tf_bot_team::DefendSite( m_index );
+	s.shieldCarrier = ShieldCarrier();		// P15bb.6 (D6): a shield carrier leads the push, never guards
 	s.hit = now - m_hitAt < 1.0f;
 	s.arming = pl->m_tfPlant.arming;
 	s.plantLeft = s.arming ? ( tf_bomb_rules::kArmingTime - ( now - pl->m_tfPlant.armedAt )) : 0.0f;
@@ -252,7 +253,7 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 		if( o.role == Role::Fetch && m_mem.Bomb() == BombKind::Dropped && posKnown )
 		{
 			m_itemPos = m_bombPos;
-			m_itemUntil = now + 3.0f;
+			m_itemShield = false; m_itemUntil = now + 3.0f;
 		}
 	}
 }

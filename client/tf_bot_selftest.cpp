@@ -32,6 +32,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_react.h"
 #include "bot/tf_bot_aim.h"
 #include "bot/tf_bot_split.h"
+#include "bot/tf_bot_shieldcarry.h"
 #include "npc/tf_npc_aim.h"
 #include "weapons/awp.h"
 #include "weapons/scout.h"
@@ -2625,6 +2626,117 @@ void TestBotZoneGuard( void )
 	Check( DecideVip( VipFacts(), sf ).role == Role::Escort, "zone guard: a Special Force bot ignores the Rebel guard zone" );
 }
 
+// ---- P15bb.6: bots carry the ballistic shield ----
+void TestBotShieldAllowed( void )
+{
+	Check( !ShieldBotsAllowed( ShieldMapRule::MeleeOnly, false ) && !ShieldBotsAllowed( ShieldMapRule::MeleeOnly, true ), "shield bots: a melee-only map (fy_, aim_) -> none, in or out of a VIP round" );
+	Check( !ShieldBotsAllowed( ShieldMapRule::Normal, true ), "shield bots: a VIP round (as_) -> none (only the VIP, P15ba.4)" );
+	Check( ShieldBotsAllowed( ShieldMapRule::Normal, false ), "shield bots: any other map and mode -> allowed" );
+}
+
+void TestBotShieldCount( void )
+{
+	Check( ShieldCountRoll( 0.0f ) == 1 && ShieldCountRoll( 0.49f ) == 1, "shield count: roll 0 and 0.49 -> 1" );
+	Check( ShieldCountRoll( 0.5f ) == 2 && ShieldCountRoll( 0.999f ) == 2, "shield count: roll 0.5 and 0.999 -> 2" );
+	Check( ShieldCountRoll( NAN ) == 1, "shield count: NaN -> 1" );
+	Check( ShieldCountPerRound( true ) && !ShieldCountPerRound( false ), "shield count: drawn per round in round modes, once per map in respawn modes" );
+}
+
+void TestBotShieldPick( void )
+{
+	CarrierCand c[5] = { { 1, true, false, false, false }, { 2, true, false, false, false }, { 3, true, false, false, false }, { 4, true, false, false, false }, { 5, true, false, false, false } };
+	float rolls[2] = { 0.0f, 0.0f };
+	int out[2] = { -1, -1 };
+	Check( PickCarriers( c, 5, 2, rolls, out ) == 2 && out[0] == 1 && out[1] == 2, "shield pick: count 2 of 5, rolls 0 / 0 -> the first two" );
+	rolls[0] = 0.99f;
+	rolls[1] = 0.99f;
+	Check( PickCarriers( c, 5, 2, rolls, out ) == 2 && out[0] == 5 && out[1] == 4 && out[0] != out[1], "shield pick: rolls 0.99 -> the last two, distinct" );
+	rolls[0] = 0.5f;
+	rolls[1] = 0.0f;
+	int again[2];
+	PickCarriers( c, 5, 2, rolls, out );
+	PickCarriers( c, 5, 2, rolls, again );
+	Check( out[0] == again[0] && out[1] == again[1] && out[0] == 3 && out[1] == 1, "shield pick: the same rolls give the same pick (deterministic, no repeat)" );
+	CarrierCand one[3] = { { 7, true, false, false, false }, { 8, false, false, false, false }, { 9, true, false, false, false } };
+	one[2].isVip = true;
+	Check( PickCarriers( one, 3, 2, rolls, out ) == 1 && out[0] == 7, "shield pick: count 2 with one eligible bot -> one (a dead bot and the VIP never)" );
+	CarrierCand bad[4] = { { 1, true, false, true, false }, { 2, true, false, false, true }, { 3, false, false, false, false }, { 4, true, true, false, false } };
+	Check( PickCarriers( bad, 4, 2, rolls, out ) == 0, "shield pick: a C4 carrier, a kicked, a dead bot and the VIP are never picked" );
+	Check( PickCarriers( c, 5, 0, rolls, out ) == 0 && PickCarriers( c, 0, 2, rolls, out ) == 0 && PickCarriers( nullptr, 5, 2, rolls, out ) == 0 && PickCarriers( c, 5, 2, nullptr, out ) == 0, "shield pick: count 0, no candidates, null -> none" );
+	float nanRolls[2] = { NAN, -1.0f };
+	Check( PickCarriers( c, 5, 2, nanRolls, out ) == 2 && out[0] == 1 && out[1] == 2, "shield pick: a NaN or negative roll is the first candidate" );
+	float big[2] = { 5.0f, 5.0f };
+	Check( PickCarriers( c, 5, 2, big, out ) == 2 && out[0] == 5 && out[1] == 4, "shield pick: a roll above 1 clamps to the last candidate" );
+}
+
+void TestBotShieldSpawnRule( void )
+{
+	Check( SpawnTakesShield( 0, 2 ) && SpawnTakesShield( 1, 2 ) && !SpawnTakesShield( 2, 2 ), "shield spawn: count 2 -> the first two spawns take it, the third not" );
+	Check( SpawnTakesShield( 0, 1 ) && !SpawnTakesShield( 1, 1 ), "shield spawn: count 1" );
+	Check( !SpawnTakesShield( 0, 0 ) && !SpawnTakesShield( 3, 2 ), "shield spawn: count 0 or over the count -> no" );
+}
+
+void TestBotShieldPickup()
+{
+	ShieldPickupIn in = { true, true, true, false, false, false, 1, 2 };
+	Check( MayPickUpShield( in ), "shield pickup: every gate passes -> true" );
+	ShieldPickupIn g = in; g.allowed = false;
+	Check( !MayPickUpShield( g ), "shield pickup: not allowed (as_, fy_, aim_) -> false" );
+	g = in; g.itemIsShield = false;
+	Check( !MayPickUpShield( g ), "shield pickup: not a shield -> false" );
+	g = in; g.primaryFree = false;
+	Check( !MayPickUpShield( g ), "shield pickup: Primary slot taken -> false" );
+	g = in; g.enemySeen = true;
+	Check( !MayPickUpShield( g ), "shield pickup: an enemy seen -> false" );
+	g = in; g.isVip = true;
+	Check( !MayPickUpShield( g ), "shield pickup: the VIP -> false" );
+	g = in; g.banned = true;
+	Check( !MayPickUpShield( g ), "shield pickup: banned -> false" );
+	g = in; g.livingCarriers = 2;
+	Check( !MayPickUpShield( g ), "shield pickup: the team at its count -> false" );
+	g = in; g.livingCarriers = 0; g.count = 1;
+	Check( MayPickUpShield( g ), "shield pickup: under a count of 1 -> true" );
+}
+
+void TestBotShieldRoles( void )
+{
+	TeamState t = Ts();
+	SelfState sf = Sf( 1 );
+	sf.shieldCarrier = true;
+	Order o = Decide( LiveFacts(), sf, t, BombKind::None, false, 0.0f, 10.0f );
+	Check( o.role == Role::Hunt && o.task == TaskId::HuntEnemy, "shield roles: an SF carrier with a defend site hunts, never Defend / Camp" );
+	sf.defendSite = -1;
+	Check( Decide( LiveFacts(), sf, t, BombKind::None, false, 0.0f, 10.0f ).role == Role::Hunt, "shield roles: an SF carrier with no site hunts" );
+	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), sf, t, BombKind::Planted, true, 40.0f, 10.0f );
+	Check( o.role == Role::Hunt, "shield roles: after a plant a non-defuser SF carrier hunts (toward the known bomb), never Cover" );
+	o = Decide( LiveFacts( 1, 100.0f, 8.0f ), sf, t, BombKind::Planted, true, 8.0f, 10.0f );
+	Check( o.role == Role::Escape && o.task == TaskId::EscapeFromBomb, "shield roles: an SF carrier near the blast escapes" );
+	TeamState d = t;
+	d.iAmDefuser = true;
+	d.travelToBomb = 8.0f;
+	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), sf, d, BombKind::Planted, true, 40.0f, 10.0f );
+	Check( o.role == Role::Defuse, "shield roles: a carrier who is the defuser still defuses" );
+	o = Decide( LiveFacts( 1, 100.0f, 9.0f ), sf, d, BombKind::Planted, true, 9.0f, 5.0f );
+	Check( o.role != Role::Cover && o.role != Role::Defend && o.role != Role::Guard, "shield roles: an SF defuser carrier who cannot make it is never Cover" );
+	SelfState rb = Rebel( false, false );
+	rb.shieldCarrier = true;
+	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), rb, t, BombKind::Planted, true, 40.0f, 10.0f );
+	Check( o.role == Role::Escort && o.task == TaskId::MoveToPosition && o.site == t.planSite, "shield roles: a Rebel carrier after the plant goes to the plan site (Escort), never Guard / Camp" );
+	o = Decide( LiveFacts( 1, 100.0f, 8.0f ), rb, t, BombKind::Planted, true, 8.0f, 10.0f );
+	Check( o.role == Role::Escape, "shield roles: a Rebel carrier near the blast escapes" );
+	o = Decide( LiveFacts(), rb, t, BombKind::None, false, 0.0f, 10.0f );
+	Check( o.role == Role::Escort && o.site == t.planSite, "shield roles: a Rebel carrier before the plant escorts the plan site as any Rebel" );
+	SelfState c4 = Rebel( true, false );
+	c4.shieldCarrier = true;
+	o = Decide( LiveFacts(), c4, t, BombKind::None, false, 0.0f, 10.0f );
+	Check( o.role == Role::Carry && o.wantC4, "shield roles: the C4 order of a carrier is unchanged" );
+	SelfState plain = Sf( 1 );
+	Check( Decide( LiveFacts(), plain, t, BombKind::None, false, 0.0f, 10.0f ).role == Role::Defend, "shield roles: with shieldCarrier false the result is as before" );
+	Check( Decide( LiveFacts( 1, 100.0f, 40.0f ), Sf(), t, BombKind::Planted, true, 40.0f, 10.0f ).role == Role::Cover, "shield roles: a plain SF non-defuser still covers" );
+	Check( Decide( LiveFacts( 1, 100.0f, 40.0f ), Rebel(), t, BombKind::Planted, true, 40.0f, 10.0f ).role == Role::Guard, "shield roles: a plain Rebel still guards" );
+	Check( Decide( LiveFacts( 0, 100.0f ), sf, Ts(), BombKind::None, false, 0.0f, 10.0f ).role != Role::None && Decide( MissionFacts{ true, Phase::Freeze, 1, 100.0f, 0, 0.0f }, sf, t, BombKind::None, false, 0.0f, 10.0f ).role == Role::None, "shield roles: no order in Freeze for a carrier either" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -2682,6 +2794,12 @@ void BotSelfTest_f( void )
 	TestBotSplitDefence();
 	TestBotSplitAttack();
 	TestBotZoneGuard();
+	TestBotShieldAllowed();
+	TestBotShieldCount();
+	TestBotShieldPick();
+	TestBotShieldSpawnRule();
+	TestBotShieldPickup();
+	TestBotShieldRoles();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

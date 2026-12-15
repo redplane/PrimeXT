@@ -27,6 +27,7 @@
 #include "user_messages.h"
 #include "tf_mode.h"
 #include "tf_vip_server.h"
+#include "bot/tf_bot_manager.h"
 #include "weapons/tf_loadout.h"
 #include "weapons/tf_carry.h"
 #include "tf_locked_server.h"
@@ -111,8 +112,8 @@ BOOL CGameRules::CanHavePlayerItemDefault( CBasePlayer *pPlayer, CBasePlayerItem
 	if ( ( pPlayer->pev->flags & FL_FAKECLIENT ) && !tf_vip_server::GrantActive() )	// P15ba.3 (OQ-3.2): only the VIP kit (a grant scope) gives a bot the shield
 	{
 		const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( pWeapon->iWeaponID() );
-		if ( we && !tf_weapon_registry::BotMayCarry( we->weaponClass ))
-			return FALSE;
+		if ( we && !tf_weapon_registry::BotMayCarry( we->weaponClass ) && !tf_bot_manager::ShieldPickupOk( pPlayer, false ))
+			return FALSE;	// P15bb.6 (D7): a bot that may take a shield now (free Primary slot, its team under its count, a map that allows shield bots) is let through
 	}
 
 	// P15ac (D9): a grenade follows its own pick-up rule (one type per grenade slot, up to its max carry). One code for every rules class.
