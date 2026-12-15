@@ -1,8 +1,9 @@
 /*
 tf_bot_shieldcarry_test.cpp - Tactical Force P15bb.6: the live checks of the bot shield carriers (test build only)
 tf_test_botshieldcarry <stage> [args], every result a line "TFBOTSHIELDCARRYTEST stage=<s> ... ok|FAIL".
-  count                  each team's (or the one group's) living BOT carriers equal min( drawn count, eligible bots ), the count is 1 or 2 (a human holding a shield is never counted)
-  rounds start|check     start: forget the rounds seen; check: after the rounds that ran since, the drawn count of a team took both 1 and 2 and the carriers changed between rounds
+  count                  per group: people (a fresh recount), table row, cap, drawn count, eligible bots, carriers; ok when the count is within the row's cap and the living BOT carriers equal min( count, eligible ) (respawn modes: dead bots still to respawn, and carriers kept by a lowering redraw, are no failure)
+  rounds start|check   start: forget the rounds seen; check: ok when no draw was above its row's cap, no round's bot carriers were above its count, and a group that stayed in row 4-8 for 12 or more rounds drew both 0 and 1; prints how often each count and row was drawn
+  redraw <group> <n>     respawn modes: record the group, then add n bots to it (n < 0: kick -n non-carriers); redrawcheck <group>: the row moved with a "redraw" draw and no recorded carrier lost its shield
   spawn <team 1|2|0>     kills every living bot carrier of the group (respawn modes); spawncheck: the carriers are back at min( count, eligible bots ), never above
   pickup <bot#> [full]   the bot's primary is stripped and a shield is dropped 200 u in front of it (full: its team is counted at its count first by arming the count to the carriers it has);
                          pickupcheck <bot#> [full]: it holds the shield (or, with full, it does not)
@@ -35,7 +36,12 @@ namespace
 struct State
 {
 	int rounds = 0;
-	int seen[3][3] = {};		// per group: how often the count was 1, 2 (index 1, 2)
+	int seen[3][5] = {};		// per group: how often the count was 0..4
+	int rowSeen[3][5] = {};		// per group: how often the draw was in table row 0..4
+	int overCap = 0, overCount = 0;	// rounds whose count was above the row's cap, rounds whose bot carriers were above the count
+	// redraw stage: what was recorded before the bots joined or left
+	int redrawGroup = -1, redrawRow = -1, redrawCount = 0, redrawCarrierMask = 0;
+	bool redrawCarrier[33] = {};
 	bool last[33] = {};
 	bool haveLast = false;
 	int changes = 0;
@@ -70,16 +76,23 @@ int GroupOf( CBasePlayer *p ) { return HasTeams() ? (int)p->m_tfTeam : 0; }
 
 void RunCount( const char *stage, bool kill )
 {
+	(void)kill;
 	const bool teams = HasTeams();
+	const bool respawnMode = !( tf_mode::Active() && tf_game_mode::PlaysTeamRounds( tf_mode::Active()->Kind()));
 	bool all = true;
-	char what[200] = "";
+	char what[400] = "";
 	for( int group = teams ? 1 : 0; group <= ( teams ? 2 : 0 ); group++ )
 	{
 		int elig = 0;
 		const int carriers = tf_bot_manager::ShieldCarriersOf( group, &elig );
 		const int count = tf_bot_manager::ShieldCountOf( group );
+		const int row = tf_bot_manager::ShieldRowOf( group );
+		const int people = tf_bot_manager::ShieldPeopleCount( group );
+		const int cap = row >= 0 ? tf_bot::ShieldCapOfRow( row ) : 0;
 		const int want = count < elig ? count : elig;
-		// a respawn mode: a carrier that died is replaced by the next spawn, so a shortage that the dead bots of the group can fill is no failure
+		const int kept = tf_bot_manager::ShieldKeptOf( group );
+		// a respawn mode: a carrier that died is replaced by the next spawn, so a shortage that the dead bots of the group can fill is no failure;
+		// after a lowering redraw the carriers that were alive keep their shield (no strip), so more than the count is no failure up to `kept`
 		int dead = 0;
 		for( int i = 1; i <= gpGlobals->maxClients; i++ )
 		{
@@ -87,11 +100,21 @@ void RunCount( const char *stage, bool kill )
 			if( p && tf_bot_manager::Find( i ) && !p->IsAlive() && GroupOf( p ) == group )
 				dead++;
 		}
-		const bool respawnMode = !( tf_mode::Active() && tf_game_mode::PlaysTeamRounds( tf_mode::Active()->Kind()));
-		const bool ok = ( count == 1 || count == 2 ) && ( carriers == want || ( respawnMode && carriers < want && carriers + dead >= want ));
+		// a count that was never drawn (no bot kit yet) is a row of -1: nothing to check but that no bot carries
+		const bool drawn = row >= 0;
+		bool ok;
+		if( !drawn )
+			ok = carriers == 0;
+		else if( respawnMode )
+			ok = count >= 0 && count <= cap && ( carriers == want || ( carriers < want && carriers + dead >= want ) || ( carriers > want && carriers <= ( count > kept ? count : kept )));
+		else
+			ok = count >= 0 && count <= cap && carriers == want;
+		// the people of the draw: the row is the one of the people at the draw, so a fresh recount must agree in a round mode (nobody joined) or in the row of a respawn mode (redrawn within 1 s)
+		const bool peopleOk = !drawn || tf_bot::ShieldCapRow( people ) == row || respawnMode;
+		ok = ok && peopleOk;
 		all = all && ok;
-		char one[60];
-		snprintf( one, sizeof( one ), " group%d: count=%d eligible=%d carriers=%d%s", group, count, elig, carriers, ok ? "" : "!" );
+		char one[100];
+		snprintf( one, sizeof( one ), " group%d: people=%d row=%s cap=%d count=%d eligible=%d carriers=%d%s", group, people, drawn ? tf_bot::ShieldRowName( row ) : "-", cap, count, elig, carriers, ok ? "" : "!" );
 		strncat( what, one, sizeof( what ) - strlen( what ) - 1 );
 	}
 	Line( stage, all, "%s", what );
@@ -101,9 +124,26 @@ void RunCount( const char *stage, bool kill )
 void TF_Bot_ShieldCarryNoteRound( const int count[3], const bool *carrier )
 {
 	g.rounds++;
+	int picked[3] = {};
+	for( int i = 1; i < 33; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( carrier[i] && p && tf_bot_manager::Find( i ))
+			picked[GroupOf( p )]++;
+	}
 	for( int t = 0; t < 3; t++ )
-		if( count[t] == 1 || count[t] == 2 )
+	{
+		const int row = tf_bot_manager::ShieldRowOf( t );
+		if( row < 0 )
+			continue;
+		if( count[t] >= 0 && count[t] <= tf_bot::kShieldMaxCount )
 			g.seen[t][count[t]]++;
+		g.rowSeen[t][row]++;
+		if( count[t] > tf_bot::ShieldCapOfRow( row ) || ( row == 0 && count[t] > 1 ))
+			g.overCap++;
+		if( picked[t] > count[t] )
+			g.overCount++;
+	}
 	bool changed = false;
 	if( g.haveLast )
 		for( int i = 1; i < 33; i++ )
@@ -143,16 +183,69 @@ void Cmd_Test_f( void )
 		}
 		bool both = true;
 		const bool teams = HasTeams();
-		char buf[200] = "";
+		char buf[400] = "";
 		for( int t = teams ? 1 : 0; t <= ( teams ? 2 : 0 ); t++ )
 		{
-			char one[60];
-			snprintf( one, sizeof( one ), " group%d: count1=%d count2=%d", t, g.seen[t][1], g.seen[t][2] );
+			char one[120];
+			snprintf( one, sizeof( one ), " group%d: count0=%d count1=%d count2=%d count3=%d count4=%d rows(1-3/4-8/9-16/17-24/25+)=%d/%d/%d/%d/%d", t, g.seen[t][0], g.seen[t][1], g.seen[t][2], g.seen[t][3], g.seen[t][4], g.rowSeen[t][0], g.rowSeen[t][1], g.rowSeen[t][2], g.rowSeen[t][3], g.rowSeen[t][4] );
 			strncat( buf, one, sizeof( buf ) - strlen( buf ) - 1 );
-			if( g.seen[t][1] == 0 || g.seen[t][2] == 0 )
+			// a group that stayed in row 1 (4-8 people) for 12 or more rounds drew both 0 and 1
+			if( g.rowSeen[t][1] >= 12 && ( g.seen[t][0] == 0 || g.seen[t][1] == 0 ))
 				both = false;
 		}
-		Line( "rounds", g.rounds >= 2 && both && g.changes > 0, "rounds=%d carrier-changes=%d%s", g.rounds, g.changes, buf );
+		Line( "rounds", g.rounds >= 2 && both && g.overCap == 0 && g.overCount == 0, "rounds=%d carrier-changes=%d rounds-over-cap=%d rounds-carriers-over-count=%d%s", g.rounds, g.changes, g.overCap, g.overCount, buf );
+		return;
+	}
+	if( !strcmp( stage, "redraw" ) || !strcmp( stage, "redrawcheck" ))
+	{
+		// redraw <group> <n>: respawn modes; records the group's row, count and living carriers, then adds n bots to it (n < 0: kicks -n bots that carry no shield, moving down a row)
+		// redrawcheck <group>: a "redraw" count line followed (the row moved), and every carrier recorded before is still holding its shield if it is alive (nobody is stripped)
+		const int group = CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 1;
+		if( !strcmp( stage, "redraw" ))
+		{
+			const int n = CMD_ARGC() > 3 ? atoi( CMD_ARGV( 3 )) : 1;
+			g.redrawGroup = group;
+			g.redrawRow = tf_bot_manager::ShieldRowOf( group );
+			g.redrawCount = tf_bot_manager::ShieldCountOf( group );
+			memset( g.redrawCarrier, 0, sizeof( g.redrawCarrier ));
+			int carriers = 0, done = 0;
+			for( int i = 1; i <= gpGlobals->maxClients; i++ )
+			{
+				CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+				if( p && tf_bot_manager::Find( i ) && Holds( p ) && GroupOf( p ) == group )
+				{
+					g.redrawCarrier[i] = true;
+					carriers++;
+				}
+			}
+			if( n > 0 )
+			{
+				const tf_bot::TeamArg team = group == 1 ? tf_bot::TeamArg::Rebel : ( group == 2 ? tf_bot::TeamArg::SpecialForce : tf_bot::TeamArg::Auto );
+				for( int k = 0; k < n; k++ )
+					if( tf_bot_manager::Add( team, tf_bot::ClampDifficulty( 1.0f ), nullptr, "test", -1 ))
+						done++;
+			}
+			else
+				for( int i = 1; i <= gpGlobals->maxClients && done < -n; i++ )
+				{
+					CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+					if( p && tf_bot_manager::Find( i ) && !g.redrawCarrier[i] && GroupOf( p ) == group && tf_bot_manager::Kick( STRING( p->pev->netname ), "test" ) > 0 )
+						done++;
+				}
+			CVAR_SET_FLOAT( "tf_bot_quota", (float)tf_bot_manager::Count());		// the quota follows, or the manager would kick the surplus
+			Line( "redraw", done == ( n > 0 ? n : -n ), "group=%d row=%d count=%d carriers=%d people=%d, %s %d bots", group, g.redrawRow, g.redrawCount, carriers, tf_bot_manager::ShieldPeopleCount( group ), n > 0 ? "added" : "kicked", done );
+			return;
+		}
+		int stripped = 0;
+		for( int i = 1; i < 33; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( g.redrawCarrier[i] && p && p->IsAlive() && !Holds( p ))
+				stripped++;
+		}
+		const int row = tf_bot_manager::ShieldRowOf( group );
+		const bool moved = group == g.redrawGroup && row >= 0 && row == tf_bot::ShieldCapRow( tf_bot_manager::ShieldPeopleCount( group )) && row != g.redrawRow;
+		Line( "redrawcheck", moved && stripped == 0, "group=%d row %d -> %d count %d -> %d people=%d stripped-carriers=%d kept=%d", group, g.redrawRow, row, g.redrawCount, tf_bot_manager::ShieldCountOf( group ), tf_bot_manager::ShieldPeopleCount( group ), stripped, tf_bot_manager::ShieldKeptOf( group ));
 		return;
 	}
 	if( !strcmp( stage, "spawn" ) || !strcmp( stage, "spawncheck" ))
@@ -444,7 +537,7 @@ void Cmd_Test_f( void )
 		Line( "holders", true, "holders=%d non-vip=%d", holders, nonVip );
 		return;
 	}
-	ALERT( at_console, "usage: tf_test_botshieldcarry count | rounds start|check | spawn <group> / spawncheck <group> | pickup <bot#> [full] / pickupcheck <bot#> [full] | push <bot#> <enemy#> / pushcheck <bot#> | pickcam | faceoff [dist] / faceoffcheck | watch | holders | banned | melee | reset\n" );
+	ALERT( at_console, "usage: tf_test_botshieldcarry count | rounds start|check | redraw <group> <n> / redrawcheck <group> | spawn <group> / spawncheck <group> | pickup <bot#> [full] / pickupcheck <bot#> [full] | push <bot#> <enemy#> / pushcheck <bot#> | pickcam | faceoff [dist] / faceoffcheck | watch | holders | banned | melee | reset\n" );
 }
 }
 

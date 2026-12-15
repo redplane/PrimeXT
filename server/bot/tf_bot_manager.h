@@ -38,6 +38,9 @@ bool SpotTaken( CBasePlayer *thrower, const Vector &pos, float now );
 bool ShieldPickupOk( CBasePlayer *pl, bool enemySeen );	// P15bb.6 (D7): this bot may walk to and take a ballistic shield now (free Primary slot, team under its count, not the VIP, not banned)
 #ifdef TF_DEV_TESTS
 int ShieldCountOf( int group );			// P15bb.6 tests: the drawn count of a group (0 = none drawn), group 0 = the no-team group
+int ShieldRowOf( int group );			// P15bc.1 tests: the table row (0..4) the group's count was drawn for, -1 = none
+int ShieldPeopleCount( int group );		// P15bc.1 tests: a fresh recount of the group's people (D3)
+int ShieldKeptOf( int group );			// P15bc.1 tests: the living bot carriers the last redraw of the group found
 int ShieldCarriersOf( int group, int *eligibleBots );	// the living bot carriers of the group; eligibleBots (optional) = the living bots of it
 #endif
 void OnBotSpawn( CBasePlayer *pl );	// phase D: a spawn outside a round restart (classic: every spawn; a bomb-defuse late joiner): the class primary

@@ -55,7 +55,7 @@ cvar_t tf_bot_class_chance_max = { "tf_bot_class_chance_max", "70", FCVAR_SERVER
 cvar_t tf_bot_class_weights = { "tf_bot_class_weights", "1 1 1 1", FCVAR_SERVER };
 cvar_t tf_bot_random_primary = { "tf_bot_random_primary", "1", FCVAR_SERVER };
 cvar_t tf_bot_unlimited_ammo = { "tf_bot_unlimited_ammo", "1", FCVAR_SERVER };
-// ---- P15bb.6: shield carriers (tf_bot_shieldcarry.h): 1 or 2 bots per team carry the ballistic shield ----
+// ---- P15bb.6 / P15bc.1: shield carriers (tf_bot_shieldcarry.h): a number of bots per team (the table of the team size) carry the ballistic shield ----
 // the group of a bot: its team in the team modes, 0 (one server-wide group) in classic and free-for-all
 bool g_shieldCountDrawn[3] = {};
 int g_shieldCount[3] = {};		// the drawn count per group, 0 = not drawn yet (respawn modes: once per map; round modes: redrawn every round)
@@ -63,7 +63,7 @@ int g_kitCarriers[3] = {};		// the carriers given in this round start so far, pe
 bool g_roundCarrier[33] = {};		// round modes: the bots the round start picked
 int g_shieldSkipKey = -1;		// the round (or 1000000 for the map) the skip line was printed for
 #ifdef TF_DEV_TESTS
-cvar_t tf_dev_bot_shieldcount_cvar = { "tf_dev_bot_shieldcount", "-1", 0 };	// -1 the random rule, 0 none, 1 or 2 fixed (the regression runs)
+cvar_t tf_dev_bot_shieldcount_cvar = { "tf_dev_bot_shieldcount", "-1", 0 };	// -1 the random rule, 0 none, 1 to 4 fixed (the regression runs)
 #endif
 int TeamOf( const CBasePlayer *pl );
 int ShieldGroupOf( const CBasePlayer *pl )
@@ -97,23 +97,62 @@ const char *ShieldGroupName( int group )
 {
 	return group == 1 ? "rebel" : ( group == 2 ? "sf" : "all" );
 }
+CBasePlayer *PlayerOf( int i );
+extern CTfBot *g_bots[33];
+int LivingBotCarriers( int group, const CBasePlayer *except );
+int g_shieldRow[3] = { -1, -1, -1 };	// the table row the group's count was drawn for (-1 = none); respawn modes redraw when the people move into another row
+float g_shieldCheckAt = 0.0f;
+#ifdef TF_DEV_TESTS
+int g_shieldKept[3] = {};		// the living bot carriers a lowering redraw found (the test stages)
+#endif
+// D3: every connected human and bot of the group (a team in the team modes, every player in classic / free-for-all); dead ones count, a human with a shield counts
+int ShieldPeopleOf( int group )
+{
+	ITfGameMode *mode = tf_mode::Active();
+	const bool teams = mode && mode->HasTeams();
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = PlayerOf( i );
+		if( !p || !p->IsPlayer() || FBitSet( p->pev->flags, FL_PROXY ) || ( g_bots[i] && g_bots[i]->Kicking()))
+			continue;
+		if( teams )
+		{
+			const int t = TeamOf( p );
+			if( t != group || t < 1 || t > 2 )
+				continue;
+		}
+		n++;
+	}
+	return n;
+}
 int DrawShieldCount( int group, const char *scope, int round )
 {
-	int count = tf_bot::ShieldCountRoll( RANDOM_FLOAT( 0.0f, 0.9999f ));
+	const int people = ShieldPeopleOf( group );
+	const int row = tf_bot::ShieldCapRow( people );
+	int count = tf_bot::ShieldCountDraw( people, RANDOM_FLOAT( 0.0f, 0.9999f ));
 #ifdef TF_DEV_TESTS
 	const int forced = (int)tf_dev_bot_shieldcount_cvar.value;
 	if( forced >= 0 && forced <= tf_bot::kShieldMaxCount )
 		count = forced;
+	g_shieldKept[group] = !strcmp( scope, "redraw" ) ? LivingBotCarriers( group, nullptr ) : 0;
 #endif
 	g_shieldCount[group] = count;
-	ALERT( at_console, "TFBOT shield-count team=%s count=%d scope=%s round=%d\n", ShieldGroupName( group ), count, scope, round );
+	g_shieldRow[group] = row;
+	ALERT( at_console, "TFBOT shield-count team=%s people=%d row=%s cap=%d count=%d scope=%s round=%d\n", ShieldGroupName( group ), people, tf_bot::ShieldRowName( row ), tf_bot::ShieldCapOfRow( row ), count, scope, round );
 	return count;
 }
-int ShieldCountFor( int group )	// the count of a group in a respawn mode (drawn on first use), or the round's count (a late joiner)
+int ShieldCountFor( int group )	// the count of a group in a respawn mode (drawn on first use, redrawn on a row change), or the round's count (a late joiner)
 {
-	if( g_shieldCount[group] > 0 || ( g_shieldCount[group] == 0 && g_shieldCountDrawn[group] ))
-		return g_shieldCount[group];
 	tf_bot::MissionFacts mf = { false, tf_bot::Phase::NoMission, 0, 0.0f, 0, 0.0f };
+	if( g_shieldCountDrawn[group] )
+	{
+		if( ShieldRoundMode() || !tf_bot::ShieldCountRedraw( g_shieldRow[group], ShieldPeopleOf( group )))
+			return g_shieldCount[group];
+		if( tf_mode::Active())
+			tf_mode::Active()->GetMissionFacts( mf );
+		return DrawShieldCount( group, "redraw", mf.round );
+	}
 	if( tf_mode::Active())
 		tf_mode::Active()->GetMissionFacts( mf );
 	g_shieldCountDrawn[group] = true;
@@ -792,6 +831,9 @@ void tf_bot_manager::LevelStart( void )
 	tf_bot_cover::Reset();		// P15bb.7
 	memset( g_shieldCount, 0, sizeof( g_shieldCount ));
 	memset( g_shieldCountDrawn, 0, sizeof( g_shieldCountDrawn ));
+	for( int g = 0; g < 3; g++ )
+		g_shieldRow[g] = -1;
+	g_shieldCheckAt = 0.0f;
 	memset( g_roundCarrier, 0, sizeof( g_roundCarrier ));
 	g_shieldSkipKey = -1;
 	g_levelAt = gpGlobals->time;
@@ -954,7 +996,7 @@ static void AssignShieldCarriers( void )
 			cands[n].carriesC4 = HoldsC4( p );
 			n++;
 		}
-		float rolls[tf_bot::kShieldMaxCount];
+		float rolls[tf_bot::kShieldMaxCount];	// the pick needs `count` values
 		for( int k = 0; k < tf_bot::kShieldMaxCount; k++ )
 			rolls[k] = RANDOM_FLOAT( 0.0f, 0.9999f );
 		int out[tf_bot::kShieldMaxCount];
@@ -984,6 +1026,9 @@ void tf_bot_manager::OnRoundStart( void )
 #ifdef TF_DEV_TESTS
 void TF_Bot_ShieldCarryNoteRound( const int count[3], const bool *carrier );
 int tf_bot_manager::ShieldCountOf( int group ) { return group >= 0 && group < 3 ? g_shieldCount[group] : 0; }
+int tf_bot_manager::ShieldRowOf( int group ) { return group >= 0 && group < 3 ? g_shieldRow[group] : -1; }
+int tf_bot_manager::ShieldPeopleCount( int group ) { return ShieldPeopleOf( group ); }
+int tf_bot_manager::ShieldKeptOf( int group ) { return group >= 0 && group < 3 ? g_shieldKept[group] : 0; }
 int tf_bot_manager::ShieldCarriersOf( int group, int *eligibleBots )
 {
 	if( eligibleBots )
@@ -1161,6 +1206,14 @@ void tf_bot_manager::Frame( void )
 			g_bots[i]->Frame();
 			g_bots[i]->RefillReserve( tf_bot_unlimited_ammo.value != 0.0f );		// P15t: after the weapon frame of pfnRunPlayerMove
 		}
+	}
+	if( gpGlobals->time >= g_shieldCheckAt )		// P15bc.1 (D5): a join, leave or team change that moves a respawn-mode group into another row redraws its count now
+	{
+		g_shieldCheckAt = gpGlobals->time + 1.0f;
+		if( !ShieldRoundMode() && ShieldsOn( nullptr ))
+			for( int g = 0; g < 3; g++ )
+				if( g_shieldCountDrawn[g] )
+					ShieldCountFor( g );
 	}
 	if( gpGlobals->time < g_quotaAt )
 		return;

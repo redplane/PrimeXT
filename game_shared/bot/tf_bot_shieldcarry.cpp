@@ -15,11 +15,48 @@ bool ShieldBotsAllowed( ShieldMapRule rule, bool vipRound )
 	return rule != ShieldMapRule::MeleeOnly && !vipRound;
 }
 
-int ShieldCountRoll( float roll )
+int ShieldCapRow( int people )
 {
-	if( !( roll == roll ))
+	if( people <= 3 )
+		return 0;
+	if( people <= 8 )
 		return 1;
-	return roll < 0.5f ? 1 : 2;
+	if( people <= 16 )
+		return 2;
+	if( people <= 24 )
+		return 3;
+	return 4;
+}
+
+int ShieldCapOfRow( int row )
+{
+	static const int cap[kShieldRowCount] = { 1, 1, 2, 3, 4 };
+	return cap[row < 0 ? 0 : ( row >= kShieldRowCount ? kShieldRowCount - 1 : row )];
+}
+
+const char *ShieldRowName( int row )
+{
+	static const char *const names[kShieldRowCount] = { "1-3", "4-8", "9-16", "17-24", "25+" };
+	return names[row < 0 ? 0 : ( row >= kShieldRowCount ? kShieldRowCount - 1 : row )];
+}
+
+int ShieldCountDraw( int people, float roll )
+{
+	const int row = ShieldCapRow( people );
+	if( !( roll == roll ) || roll < 0.0f )
+		return 0;
+	if( row == 0 )
+		return roll >= 1.0f ? 0 : ( roll < kShieldSmallTeamChance ? 1 : 0 );
+	const int cap = ShieldCapOfRow( row );
+	if( roll >= 1.0f )
+		return cap;
+	int n = (int)( roll * (float)( cap + 1 ));
+	return n > cap ? cap : n;
+}
+
+bool ShieldCountRedraw( int drawnRow, int people )
+{
+	return drawnRow < 0 || ShieldCapRow( people ) != drawnRow;
 }
 
 bool ShieldCountPerRound( bool roundMode ) { return roundMode; }
