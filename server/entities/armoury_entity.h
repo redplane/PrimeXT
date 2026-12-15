@@ -30,6 +30,9 @@ public:
 	int TF_OcclusionClass( void ) override { return TF_OCCLUSION_ITEM; }	// P13q: a weapon, ammo or item lying in the world is culled by line of sight
 	const char *WeaponClassname( void ) const;	// P15o-D: the weapon this armoury gives (nullptr: not a TF item); the bots' low-ammo pickup reads it
 	bool HasItem( void ) const { return m_iCount > 0 && !( pev->effects & EF_NODRAW ) && !( pev->flags & FL_KILLME ); }
+	int Item( void ) const { return m_iItem; }	// P15bi.1: logs and the tf_dev_armouries list
+	int Count( void ) const { return m_iCount; }
+	const Vector &Home( void ) const { return m_vecHome; }
 	bool ResetForRound( void );	// P15f: back to its spawn place with one item again (also when a shot slid it); true when it had been taken
 
 private:
