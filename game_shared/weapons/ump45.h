@@ -2,7 +2,7 @@
 ump45.h - Tactical Force P15bf.1: the UMP-45 weapon context (CS 1.6 UMP45 handling; Semi and Full-Auto)
 Primary slot (key 1, position 20), 25 round magazine of .45 ACP (the HK USP / MAC-10 tf_ammo type, one shared reserve), a chambered round (a reload with a round left gives 25 + 1, from empty 25),
 no secondary fire, Semi and Full-Auto (T), born in Full-Auto. Normal report, dim flash (as the MAC-10), tracer. It is the weapon of the armoury's CS item 23 (UMP45).
-Third person: the CS "carbine" hold. It runs on the named 11-animation set (P15p) with the human's right-handed models (build_ump45).
+Third person: the "mp5" hold (the human, 2026-12-15: the UMP45 has no grip as in CS, so it is held like the MP5). It runs on the named 11-animation set (P15p) with the human's right-handed models (build_ump45).
 Values: [RGD] = ReGameDLL_CS 1f16a7f25c14225931f8df1abc51f68d18ded839 wpn_ump45.cpp / weapons.h / weapontype.h (verified against commit 1f16a7f2 on 2026-12-15); [human] marks Tactical Force decisions.
 
 This program is free software: you can redistribute it and/or modify
@@ -24,7 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define WEAPON_UMP45		44	// the next free id of the 6-bit m_iId range after the ballistic shield's 43 (59-63 are test-build dev weapons)
 #define UMP45_CODE		"ump-45"	// class weapon_ump45 = weapon_ + code without hyphens: models/weapons/ump-45/{v,p}_ump-45.mdl; the skins folder is build_ump45
 #define UMP45_P_MODEL		TF_WEAPON_MODEL( UMP45_CODE, "p" )	// the one source of the p_ model (Precache, Spawn, Deploy, PlayerWeaponModel, registry, ground, back, armoury)
-#define UMP45_HOLD_EXT		"carbine"	// [RGD] wpn_ump45.cpp:68; terror.mdl has the carbine set (P90, AUG A1)
+#define UMP45_HOLD_EXT		"mp5"	// the human, 2026-12-15: no CS grip, held like the MP5 (was the CS "carbine", [RGD] wpn_ump45.cpp:68)
 #define UMP45_CLASSNAME		weapon_ump45
 #define UMP45_MAX_CLIP		25	// [RGD] weapontype.h:198
 #define UMP45_DEFAULT_GIVE	25	// [RGD] weapontype.h:168

@@ -74,7 +74,7 @@ const char *CUMP45WeaponContext::EmptySound() const
 
 bool CUMP45WeaponContext::Deploy()
 {
-	// the CS UMP45 uses the "carbine" player animation set ([RGD] wpn_ump45.cpp Deploy); the draw animation is picked from the named set
+	// the UMP-45 uses the "mp5" player animation set (the human, 2026-12-15; CS used "carbine"); the draw animation is picked from the named set
 	// (draw_initial / draw / draw_empty) and the wait before the weapon can fire is its length
 	return DefaultDeploy( TF_WEAPON_MODEL( UMP45_CODE, "v" ), UMP45_P_MODEL, tf_weapon_anim::kFromSet, UMP45_HOLD_EXT );
 }
