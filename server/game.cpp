@@ -2733,6 +2733,7 @@ void TF_Loadout_RegisterTest( void );	// server/tf_loadout_test.cpp
 void TF_Melee_RegisterTest( void );	// server/tf_melee_test.cpp (P15as)
 void TF_Shield_RegisterTest( void );	// server/tf_shield_test.cpp (P15az.6)
 void TF_DroppedItems_RegisterTest( void );	// server/tf_dropped_items_test.cpp (P15bd.1)
+void TF_Corpse_RegisterTest( void );	// server/tf_corpse_test.cpp (P15bm.1)
 #endif
 
 void GameDLLInit( void )
@@ -2777,6 +2778,7 @@ void GameDLLInit( void )
 	TF_Loadout_RegisterTest();	// P15aq.1: tf_test_loadout
 	TF_Melee_RegisterTest();	// P15as: tf_test_melee
 	TF_Shield_RegisterTest();	// P15az.6: tf_test_shield, tf_dev_shield_draw
+	TF_Corpse_RegisterTest();	// P15bm.1: tf_test_corpse
 	TF_DroppedItems_RegisterTest();	// P15bd.1: tf_test_dropclean, tf_dev_edicts
 	TF_Locked_RegisterTest();	// P15ax.3: tf_test_locked
 	TF_Handshake_RegisterTest();	// P15ax.5: tf_test_handshake

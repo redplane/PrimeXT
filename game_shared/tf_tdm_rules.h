@@ -22,6 +22,7 @@ constexpr float kDefaultTimeLimitMin = 10.0f, kMinTimeLimitMin = 10.0f, kMaxTime
 constexpr int kDefaultKillLimit = 100, kMinKillLimit = 50, kMaxKillLimit = 150;
 constexpr float kRespawnDelay = 7.0f, kProtectSeconds = 3.0f, kEndSeconds = 5.0f;	// kEndSeconds == tf_mission_result::kHoldSeconds
 constexpr float kWeaponStaySeconds = 15.0f;	// P15s2: a dropped weapon (weaponbox) stays on the ground 15 s in team deathmatch
+constexpr float kCorpseStaySeconds = 5.0f;	// P15bm.1: a dead body is hidden 5 s after the death in team deathmatch and free-for-all (before the 7 s respawn)
 constexpr int kGlowAmount = 16;	// TFM fm_set_rendering amount
 
 float ClampTimeLimit( float minutes );	// 10..30 (fractions kept); NaN -> 10

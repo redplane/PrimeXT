@@ -54,6 +54,8 @@
 #include "weapons/tf_back_weapon.h"
 #include "weapons/tf_weapon_pose.h"
 #include "weapons/tf_player_anim.h"
+#include "tf_corpse_rules.h"	// P15bm.1
+#include "tf_game_mode.h"
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_ballistics.h"
 #include "weapons/tf_shield.h"
@@ -82,6 +84,7 @@ extern DLL_GLOBAL int		g_iSkillLevel, gDisplayTitle;
 BOOL gInitHUD = TRUE;
 
 extern void CopyToBodyQue( CBaseEntity *pCorpse );
+extern CBaseEntity *CopyToBodyQue( CBaseEntity *pCorpse, float hideAt );	// P15bm.1
 extern void respawn( CBaseEntity *pClient, BOOL fCopyCorpse );
 extern Vector VecBModelOrigin(entvars_t *pevBModel );
 extern edict_t *EntSelectSpawnPoint( CBaseEntity *pPlayer );
@@ -692,6 +695,7 @@ void CBasePlayer::Killed( entvars_t *pevAttacker, int iGib )
 {
 	CSound *pSound;
 
+	m_flTfDiedAt = gpGlobals->time;	// P15bm.1
 	TF_CancelPendingSwitch( "death", false );	// P15p: no holster on death
 	TF_DropKeyCancel( "death" );	// P15t
 
@@ -1253,7 +1257,14 @@ void CBasePlayer::PlayerDeathThink(void)
 		// multiplayer: leave a copy of the finished death animation in the body queue
 		if ( g_pGameRules->IsMultiplayer() && pev->movetype == MOVETYPE_NONE )
 		{
-			CopyToBodyQue( this );
+			// P15bm.1: team deathmatch / free-for-all hide the body 5 s after the death (never in the other modes)
+			float hideAt = -1.0f;
+			const float stay = g_pGameRules->Mode()->CorpseStayTime();
+			const tf_corpse_rules::CorpseAction act = tf_corpse_rules::Decide( gpGlobals->time, m_flTfDiedAt, stay, hideAt );
+			if( act == tf_corpse_rules::CorpseAction::HideNow )
+				ALERT( at_console, "TFCORPSE hide player=%d slot=-1 age=%.1f why=late mode=%s\n", entindex(), gpGlobals->time - m_flTfDiedAt, g_pGameRules->Mode()->Kind() == tf_game_mode::Mode::TeamDeathmatch ? "tdm" : "ffa" );
+			else
+				CopyToBodyQue( this, act == tf_corpse_rules::CorpseAction::HideAt ? hideAt : -1.0f );
 			pev->modelindex = 0;
 		}
 

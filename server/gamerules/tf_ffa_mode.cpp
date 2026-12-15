@@ -170,6 +170,7 @@ public:
 	}
 
 	float WeaponStayTime( float defaultSeconds ) const override { return tdm::kWeaponStaySeconds; }
+	float CorpseStayTime() const override { return tdm::kCorpseStaySeconds; }	// P15bm.1
 
 	bool IsSpawnProtected( const CBasePlayer *pl ) const override { return m_track.IsProtected( pl ); }
 
@@ -609,6 +610,7 @@ public:
 		check( !FPlayerCanRespawn( host, true ), "FPlayerCanRespawn is always false" );
 		check( WeaponStayTime( 120.0f ) == 15.0f && WeaponStayTime( 0.0f ) == 15.0f, "a dropped weapon stays 15 s in free-for-all (the setting is ignored)" );
 
+		check( CorpseStayTime() == 5.0f && CorpseStayTime() < tdm::kRespawnDelay, "P15bm.1 a dead body is hidden 5 s after the death, before the 7 s respawn" );
 		RespawnDead( host );
 		check( IsSpawnProtected( host ), "a respawned player is protected" );
 		check( host->pev->renderfx == kRenderFxGlowShell && host->pev->renderamt == tdm::kGlowAmount && host->pev->rendermode == kRenderNormal
