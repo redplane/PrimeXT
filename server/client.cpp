@@ -36,6 +36,7 @@
 #include "game.h"
 #include "tf_locked_server.h"
 #include "tf_handshake_server.h"
+#include "tf_spawn_file_server.h"
 #include "tf_item_push_server.h"
 #include "tf_occlusion.h"
 #include "nav/tf_nav_world.h"
@@ -859,6 +860,8 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	tf_map_filter::SetLoadingMapEntities( false );	// run-time creation (give c4) is not a map entity
 	if ( g_pGameRules )
 		g_pGameRules->Mode()->OnLevelStart();	// P15b: P15e finds the bomb targets, P15f resets the rounds
+	if ( g_pGameRules )
+		tf_spawn_file_server::OnLevelStart( g_pGameRules->Mode()->Kind(), g_pGameRules->IsMultiplayer() != FALSE );	// P15bk.1: the CSDM spawn file of TDM and FFA
 
 	// P12e: one armoury summary line per map (nothing on a map without armouries)
 	if ( tf_armoury::MapTally().kept + tf_armoury::MapTally().removed > 0 )
@@ -976,7 +979,6 @@ void EndFrame( void )
 void ClientPrecache( void )
 {
 	// setup precaches always needed
-	PRECACHE_SOUND("player/sprayer.wav");			// spray paint sound for PreAlpha
 	
 	// PRECACHE_SOUND("player/pl_jumpland2.wav");		// UNDONE: play 2x step sound
 	
@@ -1204,7 +1206,8 @@ void PlayerCustomization( edict_t *pEntity, customization_t *pCust )
 	switch (pCust->resource.type)
 	{
 	case t_decal:
-		pPlayer->SetCustomDecalFrames(pCust->nUserData2); // Second int is max # of frames.
+		// P15bj.1: sprays are not supported: an uploaded logo is never used (the player keeps no custom decal frames)
+		ALERT( at_aiconsole, "TFSPRAY custom logo ignored player=%d\n", pPlayer->entindex( ));
 		break;
 	case t_sound:
 	case t_skin:

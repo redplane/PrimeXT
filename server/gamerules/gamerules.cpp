@@ -27,6 +27,7 @@
 #include "user_messages.h"
 #include "tf_mode.h"
 #include "tf_intermission_join.h"
+#include "tf_spawn_file_server.h"
 #include "tf_vip_server.h"
 #include "bot/tf_bot_manager.h"
 #include "weapons/tf_loadout.h"
@@ -82,9 +83,14 @@ edict_t *CGameRules :: GetPlayerSpawnSpot( CBasePlayer *pPlayer )
 	CBaseEntity *pSpawnSpot = CBaseEntity::Instance( pentSpawnSpot );
 
 	pPlayer->SetAbsOrigin( pSpawnSpot->GetAbsOrigin() + Vector(0,0,1) );
-	pPlayer->pev->v_angle  = g_vecZero;
 	pPlayer->SetAbsVelocity( g_vecZero );
-	pPlayer->SetAbsAngles( pSpawnSpot->GetAbsAngles() );
+	if ( tf_spawn_file_server::IsFilePoint( pSpawnSpot ))
+		tf_spawn_file_server::ApplySpawnView( pPlayer, pSpawnSpot );	// P15bk.1 (D9, D10): the view of a CSDM file point (pitch included, roll 0)
+	else
+	{
+		pPlayer->pev->v_angle  = g_vecZero;
+		pPlayer->SetAbsAngles( pSpawnSpot->GetAbsAngles() );
+	}
 	pPlayer->pev->punchangle = g_vecZero;
 	pPlayer->pev->fixangle = TRUE;
 	// P11b: the START WITH SUIT spawn flag (1) is ignored: there is no suit

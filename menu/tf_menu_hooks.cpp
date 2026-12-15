@@ -1,6 +1,7 @@
 /*
 tf_menu_hooks.cpp - Tactical Force P15ax.1: the mod's hooks into the menu library at menu start-up
-Registers at load time: the main menu corner text (the player's own Tactical Force version) and the TFVERSION menu log line.
+Registers at load time: the main menu corner text (the player's own Tactical Force version) and the TFVERSION menu log line;
+at menu start (P15bj.1) a stale spray logo (logos/remapped.*) is removed.
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -28,6 +29,16 @@ void MenuInit( void )
 	char line[160];
 	if( tf_version::InfoLine( "menu", kind, line, sizeof( line )))
 		Con_Printf( "%s\n", line );
+
+	// P15bj.1: sprays are not supported. The engine uploads logos/remapped.bmp or .png (written by the old Customize screen) as the
+	// player's custom decal when it joins a server; remove a stale one so nothing is sent (the server ignores it anyway)
+	static const char *const kStaleLogos[] = { "logos/remapped.bmp", "logos/remapped.png" };
+	for( const char *f : kStaleLogos )
+		if( EngFuncs::FileExists( f, true ))
+		{
+			EngFuncs::DeleteFile( f );
+			Con_Printf( "TFSPRAY removed stale %s (sprays are not supported)\n", f );
+		}
 }
 
 // Runs once when the menu DLL is loaded. ModHooks keeps its text in a zero-initialised static buffer, so the order of static initialisers does not matter.

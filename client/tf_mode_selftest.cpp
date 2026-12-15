@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_teams.h"
 #include "tf_tdm_rules.h"
 #include "tf_ffa_rules.h"
+#include "tf_spawn_file.h"
 #include "tf_mission_result.h"
 #include "tf_round_rules.h"
 #include "tf_weapon_data.h"
@@ -589,6 +590,183 @@ void TestPlayerCorrectionParse( void )
 	Check( !LoadPlayerCorrection( "terror", none ), "P15c terror.mdl has no correction file (its Bomb bone is the anchor)" );
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// P15bk.1: the CSDM spawn point files (game_shared/tf_spawn_file.h); synthetic numbers only, no CSDM data
+// ---------------------------------------------------------------------------------------------------------------------------------------
+namespace sf = tf_spawn_file;
+
+int ParseText( const char *text, sf::Point *out, int max, sf::ParseStats &st )
+{
+	return sf::Parse( text, (int)strlen( text ), out, max, st );
+}
+
+void TestSpawnFileName( void )
+{
+	char b[128];
+	Check( sf::FileName( "de_dust2_cz", b, sizeof( b )) && !strcmp( b, "maps/de_dust2_cz.spawns.cfg" ), "P15bk.1 FileName: de_dust2_cz -> maps/de_dust2_cz.spawns.cfg" );
+	char longName[80];
+	memset( longName, 'a', 65 );
+	longName[65] = 0;
+	char exact[80];
+	memset( exact, 'a', 64 );
+	exact[64] = 0;
+	Check( !sf::FileName( nullptr, b, sizeof( b )) && !sf::FileName( "", b, sizeof( b )) && !sf::FileName( longName, b, sizeof( b )) && sf::FileName( exact, b, sizeof( b )),
+		"P15bk.1 FileName: null, empty and 65 characters refused, 64 accepted" );
+	Check( !sf::FileName( "a/b", b, sizeof( b )) && !sf::FileName( "a\\b", b, sizeof( b )) && !sf::FileName( "c:x", b, sizeof( b )) && !sf::FileName( "..x", b, sizeof( b ))
+		&& !sf::FileName( "a..b", b, sizeof( b )), "P15bk.1 FileName: '/', '\\', ':' and '..' refused" );
+	Check( !sf::FileName( "de_dust2_cz", b, 10 ) && !sf::FileName( "x", b, 0 ) && !sf::FileName( "x", nullptr, 128 ) && sf::FileName( "x", b, 18 ) && !sf::FileName( "x", b, 17 ),
+		"P15bk.1 FileName: a too small buffer is refused (exact fit accepted)" );
+}
+
+void TestSpawnFileModes( void )
+{
+	Check( sf::ModeUsesFile( Mode::TeamDeathmatch ) && sf::ModeUsesFile( Mode::FreeForAll ), "P15bk.1 ModeUsesFile: team deathmatch and free-for-all" );
+	Check( !sf::ModeUsesFile( Mode::Classic ) && !sf::ModeUsesFile( Mode::BombDefuse ) && !sf::ModeUsesFile( Mode::Elimination ) && !sf::ModeUsesFile( Mode::VipAssassination ),
+		"P15bk.1 ModeUsesFile: classic, bomb defuse, team rounds and VIP rounds keep the map spawns" );
+	Check( !sf::ModeUsesFile( Resolve( "tdm", "de_x", false ).mode ) && !sf::ModeUsesFile( Resolve( "ffa", "de_x", false ).mode ), "P15bk.1 ModeUsesFile: tdm and ffa in single-player resolve to classic, no file" );
+}
+
+void TestSpawnFileParse( void )
+{
+	sf::Point p[sf::kMaxPoints];
+	sf::ParseStats st;
+	int n = ParseText( "-2198 -538 179 10 90 0 0 -3 90 0\r\n", p, 8, st );
+	Check( n == 1 && p[0].origin[0] == -2198.0f && p[0].origin[1] == -538.0f && p[0].origin[2] == 179.0f && p[0].body[0] == 10.0f && p[0].body[1] == 90.0f && p[0].hasView
+		&& p[0].view[0] == -3.0f && p[0].view[1] == 90.0f && p[0].team == tf_teams::Team::Unassigned && p[0].line == 1 && st.lines == 1 && st.parsed == 1 && st.bad == 0,
+		"P15bk.1 Parse: a 10-column line (origin, body, team any, view, line number)" );
+	n = ParseText( "1 2 3 5 6 7\n", p, 8, st );
+	Check( n == 1 && !p[0].hasView && p[0].view[0] == 5.0f && p[0].view[1] == 6.0f && p[0].view[2] == 7.0f && p[0].team == tf_teams::Team::Unassigned, "P15bk.1 Parse: a 6-column line has no view, the body serves" );
+	n = ParseText( "1 2 3 0 0 0 1 0 0 0\n4 5 6 0 0 0 2 0 0 0\n7 8 9 0 0 0 0 0 0 0\n", p, 8, st );
+	Check( n == 3 && p[0].team == tf_teams::Team::Rebel && p[1].team == tf_teams::Team::SpecialForce && p[2].team == tf_teams::Team::Unassigned && p[2].line == 3, "P15bk.1 Parse: team 1 Rebel, 2 Special Force, 0 any" );
+	n = ParseText( "-1.5 +2.25 3.0 -10.5 20 0\n", p, 8, st );
+	Check( n == 1 && p[0].origin[0] == -1.5f && p[0].origin[1] == 2.25f && p[0].body[0] == -10.5f, "P15bk.1 Parse: decimals, signs and negatives" );
+	n = ParseText( "1 2 3 0 0 0\n4 5 6 0 0 0", p, 8, st );
+	Check( n == 2 && st.lines == 2, "P15bk.1 Parse: no final newline" );
+	n = ParseText( "1 2 3 0 0 0\n4 5 6 0 0 0\n", p, 8, st );
+	Check( n == 2 && st.lines == 2, "P15bk.1 Parse: LF ends, a final newline adds no line" );
+	n = ParseText( "\xEF\xBB\xBF" "1 2 3 0 0 0\n", p, 8, st );
+	Check( n == 1 && p[0].origin[0] == 1.0f && st.bad == 0, "P15bk.1 Parse: a UTF-8 BOM is skipped" );
+	n = ParseText( "\n   \n[x]\n; c\n# c\n// c\n  \t[y]\n1 2 3 0 0 0\n", p, 8, st );
+	Check( n == 1 && st.comments == 7 && st.bad == 0 && p[0].line == 8, "P15bk.1 Parse: blank, whitespace, '[', ';', '#' and '//' lines are comments (line numbers kept)" );
+	n = ParseText( "1 2 3 0 0\n1 2 3 0 0 0 0 0 0 0 0\n1 2 3 0 0 0 0\n", p, 8, st );
+	Check( n == 0 && st.bad == 3 && st.badWhy[0] == sf::LineError::Columns && st.badWhy[1] == sf::LineError::Columns && st.badWhy[2] == sf::LineError::Columns && st.badLine[2] == 3,
+		"P15bk.1 Parse: 5, 11 and 7 tokens are Columns" );
+	n = ParseText( "12abc 2 3 0 0 0\nx 2 3 0 0 0\nnan 2 3 0 0 0\ninf 2 3 0 0 0\n1 2 3 0 0 -\n1 2 3 0 0 1e5\n1 2 3 . 0 0\n", p, 8, st );
+	Check( n == 0 && st.bad == 7 && st.badWhy[0] == sf::LineError::Number && st.badWhy[1] == sf::LineError::Number && st.badWhy[2] == sf::LineError::Number && st.badWhy[3] == sf::LineError::Number,
+		"P15bk.1 Parse: 12abc, x, nan, inf, a lone sign, an exponent and a lone dot are Number" );
+	n = ParseText( "70000 2 3 0 0 0\n1 -70000 3 0 0 0\n1 2 65536 0 0 0\n1 2 65536.5 0 0 0\n", p, 8, st );
+	Check( n == 1 && st.bad == 3 && st.badWhy[0] == sf::LineError::Range && st.badWhy[2] == sf::LineError::Range && p[0].origin[2] == 65536.0f, "P15bk.1 Parse: |origin| above 65536 is Range (65536 itself is kept)" );
+	n = ParseText( "1 2 3 0 0 0 3 0 0 0\n1 2 3 0 0 0 -1 0 0 0\n1 2 3 0 0 0 1.5 0 0 0\n", p, 8, st );
+	Check( n == 0 && st.bad == 3 && st.badWhy[0] == sf::LineError::Team && st.badWhy[2] == sf::LineError::Team, "P15bk.1 Parse: a team other than 0, 1, 2 is Team" );
+	{
+		char big[400];
+		memset( big, '1', 300 );
+		big[300] = '\n';
+		big[301] = 0;
+		n = ParseText( big, p, 8, st );
+		Check( n == 0 && st.bad == 1 && st.badWhy[0] == sf::LineError::TooLong, "P15bk.1 Parse: a 300-character line is TooLong" );
+		char longComment[400];
+		longComment[0] = ';';
+		memset( longComment + 1, 'x', 299 );
+		longComment[300] = 0;
+		n = ParseText( longComment, p, 8, st );
+		Check( n == 0 && st.bad == 0 && st.comments == 1, "P15bk.1 Parse: a long comment line is still a comment" );
+	}
+	n = ParseText( "a\nb\nc\nd\ne\nf 2 3 0 0 0\n1 2 3 0 0 0\n", p, 8, st );
+	Check( n == 1 && st.bad == 6 && st.badLine[0] == 1 && st.badLine[3] == 4 && st.lines == 7 && st.badWhy[0] == sf::LineError::Columns, "P15bk.1 Parse: the first 4 bad lines are recorded in order, the rest only counted" );
+	{
+		static char many[130 * 16];
+		many[0] = 0;
+		for( int i = 0; i < 130; i++ )
+			strcat( many, "1 2 3 0 0 0\n" );
+		n = ParseText( many, p, sf::kMaxPoints, st );
+		Check( n == 128 && st.parsed == 128 && st.ignored == 2, "P15bk.1 Parse: 130 good lines -> 128 points, 2 ignored" );
+		n = ParseText( many, p, 5, st );
+		Check( n == 5 && st.ignored == 125, "P15bk.1 Parse: a smaller maxOut is respected" );
+	}
+	n = sf::Parse( "", 0, p, 8, st );
+	Check( n == 0 && st.lines == 0, "P15bk.1 Parse: empty text and length 0 -> 0 points" );
+	n = sf::Parse( nullptr, 5, p, 8, st );
+	Check( n == 0, "P15bk.1 Parse: null text -> 0 points" );
+	{
+		const char buf[] = "1 2 3 0 0 0\n4 5 6 0 0 0\n";
+		n = sf::Parse( buf, 12, p, 8, st );
+		Check( n == 1 && st.lines == 1, "P15bk.1 Parse: only `length` bytes are read" );
+		n = sf::Parse( buf, 10, p, 8, st );
+		Check( n == 0 && st.bad == 1, "P15bk.1 Parse: a line cut by `length` is judged as cut" );
+	}
+}
+
+void TestSpawnFileDecide( void )
+{
+	using sf::Reason;
+	Check( sf::Decide( false, false, false, 0, 0, 0 ) == Reason::Off && sf::Decide( false, true, true, 100, 10, 10 ) == Reason::Off, "P15bk.1 Decide: a mode without files is Off whatever else" );
+	Check( sf::Decide( true, false, true, 100, 10, 10 ) == Reason::BadName, "P15bk.1 Decide: a bad map name" );
+	Check( sf::Decide( true, true, false, 0, 0, 0 ) == Reason::Missing, "P15bk.1 Decide: no file" );
+	Check( sf::Decide( true, true, true, sf::kMaxFileBytes + 1, 0, 0 ) == Reason::TooLarge && sf::Decide( true, true, true, sf::kMaxFileBytes, 5, 5 ) == Reason::Used, "P15bk.1 Decide: over 64 KiB is TooLarge, exactly 64 KiB is fine" );
+	Check( sf::Decide( true, true, true, 10, 0, 0 ) == Reason::Empty, "P15bk.1 Decide: no parsed point is Empty" );
+	Check( sf::Decide( true, true, true, 10, 3, 1 ) == Reason::TooFew && sf::Decide( true, true, true, 10, 1, 1 ) == Reason::TooFew && sf::Decide( true, true, true, 10, 2, 2 ) == Reason::Used
+		&& sf::Decide( true, true, true, 10, 128, 128 ) == Reason::Used, "P15bk.1 Decide: 1 usable is TooFew, 2 is Used, 128 is Used" );
+	Check( !strcmp( sf::ReasonName( Reason::Used ), "used" ) && !strcmp( sf::ReasonName( Reason::Off ), "off" ) && !strcmp( sf::ReasonName( Reason::BadName ), "bad-name" )
+		&& !strcmp( sf::ReasonName( Reason::Missing ), "missing" ) && !strcmp( sf::ReasonName( Reason::Empty ), "empty" ) && !strcmp( sf::ReasonName( Reason::TooLarge ), "too-large" )
+		&& !strcmp( sf::ReasonName( Reason::TooFew ), "too-few" ) && !strcmp( sf::ReasonName( (Reason)99 ), "" ), "P15bk.1 ReasonName: every value, empty out of range" );
+	using sf::LineError;
+	Check( !strcmp( sf::LineErrorName( LineError::None ), "" ) && !strcmp( sf::LineErrorName( LineError::Columns ), "columns" ) && !strcmp( sf::LineErrorName( LineError::Number ), "number" )
+		&& !strcmp( sf::LineErrorName( LineError::Range ), "range" ) && !strcmp( sf::LineErrorName( LineError::Team ), "team" ) && !strcmp( sf::LineErrorName( LineError::TooLong ), "too-long" )
+		&& !strcmp( sf::LineErrorName( (LineError)99 ), "" ), "P15bk.1 LineErrorName: every value, empty out of range" );
+}
+
+void TestSpawnFileTeam( void )
+{
+	using tf_teams::Team;
+	Check( sf::TeamAllows( Team::Rebel, Team::SpecialForce, false ) && sf::TeamAllows( Team::Unassigned, Team::Unassigned, false ) && sf::TeamAllows( Team::SpecialForce, Team::Rebel, false ),
+		"P15bk.1 TeamAllows: free-for-all allows every team" );
+	Check( sf::TeamAllows( Team::Unassigned, Team::Rebel, true ) && sf::TeamAllows( Team::Unassigned, Team::SpecialForce, true ), "P15bk.1 TeamAllows: a team 0 point is for both teams" );
+	Check( sf::TeamAllows( Team::Rebel, Team::Rebel, true ) && !sf::TeamAllows( Team::Rebel, Team::SpecialForce, true ), "P15bk.1 TeamAllows: a Rebel point only for Rebel" );
+	Check( sf::TeamAllows( Team::SpecialForce, Team::SpecialForce, true ) && !sf::TeamAllows( Team::SpecialForce, Team::Rebel, true ), "P15bk.1 TeamAllows: a Special Force point only for Special Force" );
+}
+
+void TestSpawnFileAngles( void )
+{
+	Check( sf::NormalizeAngle( 0 ) == 0 && sf::NormalizeAngle( 180 ) == 180 && sf::NormalizeAngle( -180 ) == 180 && sf::NormalizeAngle( 270 ) == -90 && sf::NormalizeAngle( -190 ) == 170
+		&& sf::NormalizeAngle( 720 ) == 0 && sf::NormalizeAngle( -90 ) == -90, "P15bk.1 NormalizeAngle: (-180, 180]" );
+	sf::Point p = {};
+	p.hasView = true;
+	p.body[0] = 10; p.body[1] = 90;
+	p.view[0] = -3; p.view[1] = 90;
+	sf::SpawnView v = sf::ViewFor( p );
+	Check( v.angles[0] == -3.0f && v.angles[1] == 90.0f && v.angles[2] == 0 && !v.pitchClamped && !v.rollIgnored && !v.disagree, "P15bk.1 ViewFor: a 10-column point uses columns 8-10 (view pitch -3, not body pitch 10)" );
+	p.hasView = false;
+	p.body[0] = 5; p.body[1] = 45; p.view[0] = 0; p.view[1] = 0;
+	v = sf::ViewFor( p );
+	Check( v.angles[0] == 5.0f && v.angles[1] == 45.0f && !v.disagree, "P15bk.1 ViewFor: a 6-column point uses its body angles, never disagrees" );
+	p.hasView = true;
+	p.view[0] = 120; p.view[1] = 0;
+	v = sf::ViewFor( p );
+	const bool hi = v.angles[0] == 89.0f && v.pitchClamped;
+	p.view[0] = -95;
+	v = sf::ViewFor( p );
+	Check( hi && v.angles[0] == -89.0f && v.pitchClamped, "P15bk.1 ViewFor: pitch 120 -> 89 and -95 -> -89, flagged" );
+	p.view[0] = 89;
+	v = sf::ViewFor( p );
+	Check( v.angles[0] == 89.0f && !v.pitchClamped, "P15bk.1 ViewFor: pitch 89 is not clamped" );
+	p.body[0] = 0; p.body[1] = 0; p.body[2] = 0; p.view[0] = 0; p.view[1] = 0; p.view[2] = 15;
+	v = sf::ViewFor( p );
+	Check( v.angles[2] == 0 && v.rollIgnored, "P15bk.1 ViewFor: a view roll becomes 0, flagged" );
+	p.view[2] = 0; p.body[2] = 8;
+	v = sf::ViewFor( p );
+	Check( v.angles[2] == 0 && v.rollIgnored, "P15bk.1 ViewFor: a body roll is flagged too" );
+	p.body[2] = 0;
+	v = sf::ViewFor( p );
+	Check( !v.rollIgnored, "P15bk.1 ViewFor: a zero roll is not flagged" );
+	p.body[1] = 10; p.view[1] = 12;
+	Check( sf::ViewFor( p ).disagree, "P15bk.1 ViewFor: body yaw 10 / view yaw 12 disagree" );
+	p.view[1] = 10.5f;
+	Check( !sf::ViewFor( p ).disagree, "P15bk.1 ViewFor: body yaw 10 / view yaw 10.5 agree" );
+	p.body[1] = 179; p.view[1] = -179;
+	Check( sf::ViewFor( p ).disagree, "P15bk.1 ViewFor: 179 and -179 are 2 degrees apart (wrap-around)" );
+}
+
 void TestModeSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -622,6 +800,12 @@ void TestModeSelfTest_f( void )
 	TestFriendlyFirePolicy();
 	TestC4Carry();	// P15d
 	TestPlayerCorrectionParse();
+	TestSpawnFileName();	// P15bk.1
+	TestSpawnFileModes();
+	TestSpawnFileParse();
+	TestSpawnFileDecide();
+	TestSpawnFileTeam();
+	TestSpawnFileAngles();
 	gEngfuncs.Con_Printf( "tf_mode_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

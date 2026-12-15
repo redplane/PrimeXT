@@ -34,7 +34,6 @@
 "switch_fire_mode"	"Switch fire mode"
 "tf_loadout_menu"	"Loadout (change before you fight)"
 "+speed"		"#Valve_Walk"
-"impulse 201"	"#Valve_Spray_Logo"
 "slot1"			"#Valve_Weapon_Category_1"
 "slot2"			"#Valve_Weapon_Category_2"
 "slot3" 		"#Valve_Weapon_Category_3"
