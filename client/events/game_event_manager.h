@@ -40,6 +40,7 @@ private:
 	void RegisterSG552Events();
 	void RegisterMP5Events();
 	void RegisterTMPEvents();
+	void RegisterUMP45Events();
 	void RegisterM4A1Events();
 	void RegisterScoutEvents();
 	void RegisterFamasG2Events();

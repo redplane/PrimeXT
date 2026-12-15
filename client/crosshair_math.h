@@ -69,6 +69,8 @@ float DecayExcess( float excess, float dt );	// CS decay curve, frame-rate indep
 float LineLength( float shownGap, float restGap, float size );	// [size, 3 * size]
 float SpreadToPixels( float spread, float fovYDeg, int screenH );
 float MinRadiusPx( float dotPx, float thicknessPx, float scale );	// circle floor: kMinRadius * scale, never inside dot + ring + 2 px
+constexpr float kDefaultSize = 5.0f;	// P15bg.1: tf_crosshair_size default (480-line units), the Medium size of the Customize screen
+float CircleSizeFactor( float size );	// P15bg.1: the circle floor scales with the size setting: size / kDefaultSize (1 at the default), clamped 0.2 .. 8
 int AlphaLevelIndex( float alphaCur, float baseAlpha );	// 0 .. kAlphaLevels - 1: which baked texture is closest to alphaCur
 int AlphaLevelByte( int level, float baseAlpha );	// alpha byte baked into texture `level` (level kAlphaLevels - 1 = baseAlpha)
 float FovYFallback( float fovXDeg );	// 4:3 rule, degrees

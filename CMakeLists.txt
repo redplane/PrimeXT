@@ -131,6 +131,11 @@ if(BUILD_MENU)
 			RELWITHDEBINFO_POSTFIX "${XASH_BUILD_POSTFIX}" MINSIZEREL_POSTFIX "${XASH_BUILD_POSTFIX}")
 	endfunction()
 	add_subdirectory(external/mainui_cpp)
+	# P15bg.1: the Multiplayer and Customize screens are ours (menu/tf_multiplayer_menu.cpp, menu/tf_customize_menu.cpp): mainui's own
+	# files are taken out of the library (same menu names and show functions), so the mainui fork needs no edit
+	get_target_property(TF_MENU_SOURCES menu SOURCES)
+	list(FILTER TF_MENU_SOURCES EXCLUDE REGEX "/menus/(Multiplayer|PlayerSetup)[.]cpp$")
+	set_target_properties(menu PROPERTIES SOURCES "${TF_MENU_SOURCES}")
 	include(CompilerRuntime)
 	if(ENABLE_STATIC_CRT_LINKING)
 		set_compiler_runtime(menu STATIC)
@@ -143,6 +148,9 @@ if(BUILD_MENU)
 		"${CMAKE_SOURCE_DIR}/menu/tf_create_server_menu.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_handshake_client.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_join_server_menu.cpp"
+		"${CMAKE_SOURCE_DIR}/menu/tf_multiplayer_menu.cpp"
+		"${CMAKE_SOURCE_DIR}/menu/tf_customize_menu.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_crosshair_options.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_server_list.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_handshake.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_create_server.cpp"

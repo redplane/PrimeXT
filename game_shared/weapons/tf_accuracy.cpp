@@ -37,6 +37,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mp7.h"
 #include "weapons/mp5.h"
 #include "weapons/tmp.h"
+#include "weapons/ump45.h"
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 #include <math.h>
@@ -306,6 +307,21 @@ constexpr Profile kTMP = {
 	{ { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f }, 0.2f, 0.55f, 200.0f, 1.4f, 3 }
 };
 
+// UMP-45 (P15bf.1). Rifle archetype with no offsets (the MAC-10 / TMP pattern), the CS formula [RGD] wpn_ump45.cpp:73-94: air 0.24 * acc, otherwise 0.04 * acc (CS has no moving or ducking term, so
+// moving, ducking and standing share one scale, and Semi / Full-Auto one cone); acc = shots^2 / 210 + 0.5 (max 1.0), 0 at rest (Spawn :13, Deploy :64 and Reload :179-180). The divisor is the float 210.0f
+// of ReGameDLL with REGAMEDLL_FIXES (weapons.h:1934-1938); the retail integer division is not copied. The decay is the P10a one ([RGD] weapons.cpp:1124-1154). Sustained-fire accuracy: the defaults (no SustainedFor row).
+constexpr Profile kUMP45 = {
+	ProfileKind::Rifle,
+	{ 0.24f, 0.04f, 0.04f, 0.04f },
+	{ 0.24f, 0.04f, 0.04f, 0.04f },
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.4f, 0.0225f, 15,
+	"UMP-45",
+	{},
+	{},
+	{ { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f }, 0.0f, 0.5f, 210.0f, 1.0f, 2 }
+};
+
 // SG 552 (P15q). Rifle archetype, the CS SG 552 formula unzoomed ([RGD] wpn_sg552.cpp PrimaryAttack): air 0.035 + 0.45 * acc, moving (> 140 u/s) 0.035 + 0.075 * acc,
 // else 0.02 * acc (CS has no ducking term: ducking = standing; no zoom, so the zoomed 0.135 s cycle is never used); Full-Auto equals Semi (both tiers equal, as the AK-47).
 // acc = shots^3 / 220 + 0.3 (max 1.0), 0.2 at rest (Deploy). The decay is the P10a one. Sustained-fire accuracy: the defaults (no SustainedFor row).
@@ -360,6 +376,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_GLOCK17, &kGlock17 },
 	{ WEAPON_DEAGLE, &kDeagle },	// P15ay.1
 	{ WEAPON_GALIL, &kGalil },	// P15ay.2
+	{ WEAPON_UMP45, &kUMP45 },	// P15bf.1
 	{ WEAPON_AWP, &kAWP },
 	{ WEAPON_M3, &kM3 },
 	{ WEAPON_XM1014, &kXM1014 },

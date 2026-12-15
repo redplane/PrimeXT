@@ -131,6 +131,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_next_map.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_version.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_choice.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_crosshair_options.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_dropped_items.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_weapon_data_parse.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_loadout_profile.cpp"

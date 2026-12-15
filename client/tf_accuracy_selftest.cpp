@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/glock17.h"
 #include "weapons/deagle.h"
 #include "weapons/galil.h"
+#include "weapons/ump45.h"
 #include "weapons/ak47.h"
 #include "weapons/m4a1.h"
 #include "weapons/mac10.h"
@@ -976,6 +977,36 @@ static void TestGalilProfile( void )
 		"P15ay.2 Galil maximum (acc 1.25): air 0.415, moving 0.1275, standing 0.0469; the secondary tier equals the primary (one mode)" );
 	const Sustained su = SustainedFor( WEAPON_GALIL );
 	Check( Near( su.minAccuracy, 70.0f ) && Near( su.drop, 1.0f ) && Near( su.stableTime, 1.5f ), "P15ay.2 Galil sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no SustainedFor row" );
+}
+
+// P15bf.1: the UMP-45 profile (CS UMP45: air 0.24, ground 0.04, acc = k^2 / 210 + 0.5 (max 1.0), 0 at rest; wpn_ump45.cpp:73-94)
+static void TestUMP45Profile( void )
+{
+	const Profile *p = GetProfile( WEAPON_UMP45 );
+	Check( p && p->kind == ProfileKind::Rifle && !strcmp( p->csName, "UMP-45" ) && p->rifle.accRest == 0.0f && p->rifle.accBase == 0.5f && p->rifle.accDivisor == 210.0f
+		&& p->rifle.accMax == 1.0f && p->rifle.exponent == 2 && p->decayDelay == 0.4f && p->decayStep == 0.0225f && p->shotsCap == 15,
+		"P15bf.1 GetProfile 44 -> the UMP-45, Rifle archetype with the CS numbers (rest 0, 0.5 + k^2 / 210, max 1.0, decay 0.4 s / 0.0225 s, cap 15)" );
+	if( !p )
+		return;
+	const Profile &m = *p;
+	const FireMode P = FireMode::Primary;
+	State s;
+	ResetState( m, s );
+	Check( Near( NextSpread( m, P, s, STILL ), 0.0f, 0.00002f ) && Near( NextSpread( m, P, s, DUCK ), 0.0f, 0.00002f ) && Near( NextSpread( m, P, s, AIR ), 0.0f, 0.00002f ) && Near( NextSpread( m, P, s, RUN ), 0.0f, 0.00002f ),
+		"P15bf.1 UMP-45 resting (acc 0): no spread standing, ducking, moving or in the air" );
+	s.shots = 1; s.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, STILL ), 0.04f * ( 0.5f + 1.0f / 210.0f ), 0.00002f ) && Near( NextSpread( m, P, s, AIR ), 0.24f * ( 0.5f + 1.0f / 210.0f ), 0.00002f ),
+		"P15bf.1 UMP-45 after one counted shot: standing 0.04 x ( 0.5 + 1 / 210 ), air 0.24 x the same" );
+	s.shots = 10; s.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, STILL ), 0.04f * ( 0.5f + 100.0f / 210.0f ), 0.00002f ), "P15bf.1 UMP-45 at k = 10: 0.04 x 0.97619" );
+	s.shots = 11; s.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, STILL ), 0.04f * 1.0f, 0.00002f ) && Near( NextSpread( m, P, s, AIR ), 0.24f * 1.0f, 0.00002f ), "P15bf.1 UMP-45 at k = 11: the accuracy is capped at 1.0 (standing 0.04, air 0.24)" );
+	s.shots = 15; s.age = 0.0f;
+	Check( Near( NextSpread( m, P, s, STILL ), 0.04f, 0.00002f ) && Near( NextSpread( m, P, s, RUN ), NextSpread( m, P, s, STILL ), 0.00002f ) && Near( NextSpread( m, P, s, DUCK ), NextSpread( m, P, s, STILL ), 0.00002f )
+		&& Near( NextSpread( m, FireMode::Secondary, s, STILL ), NextSpread( m, P, s, STILL )),
+		"P15bf.1 UMP-45 at k = 15: moving and ducking equal standing (CS has no such term); the secondary tier equals the primary (one mode)" );
+	const Sustained su = SustainedFor( WEAPON_UMP45 );
+	Check( Near( su.minAccuracy, 70.0f ) && Near( su.drop, 1.0f ) && Near( su.stableTime, 1.5f ), "P15bf.1 UMP-45 sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no SustainedFor row" );
 }
 
 // P12d: the M3 profile (the P10a shotgun numbers, now a real weapon)
@@ -1945,6 +1976,7 @@ static void AccuracySelfTest_f( void )
 	TestGlock17Profile();
 	TestDeagleProfile();	// P15ay.1
 	TestGalilProfile();	// P15ay.2
+	TestUMP45Profile();	// P15bf.1
 	TestCrosshairParams();
 	TestRifleKind();
 	TestAugA1Profile();

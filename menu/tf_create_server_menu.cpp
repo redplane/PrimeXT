@@ -1,7 +1,7 @@
 /*
 tf_create_server_menu.cpp - Tactical Force P15ax.4: the Create server form
 
-Rows (label on the left, control on the right): Room name, Mode, Map, Type, Target, Players, Password; buttons OK, Loadouts, Cancel.
+Rows (label on the left, control on the right): Room name, Mode, Map, Type, Target, Players, Password; buttons OK, Cancel (P15bg.1: Loadouts moved to the Multiplayer screen).
 OK starts a listen server like the stock create-game screen did: exec the listen server config, then the form's values win over the config.
 
 This program is free software: you can redistribute it and/or modify
@@ -67,7 +67,7 @@ public:
 	bool SetMap( const char *name );
 	bool SetTarget( int t );
 	bool SetPlayers( int p );
-	void OpenLoadouts( bool now = false );	// now: the screen opens at once (the test build's tf_dev_createserver loadouts); the button queues the command
+	void OpenLoadouts( bool now = false );	// P15bg.1: no button any more (Loadouts is on the Multiplayer screen); the test build's tf_dev_createserver loadouts and the menu_tfloadout_create command still open the screen with this form's map context
 	void DevNoMaps( void );	// test build: the form as on an install without a map
 	std::string State( void );
 
@@ -78,7 +78,7 @@ public:
 	CMenuDropDownStr mode, map;
 	CMenuCheckBox type;
 	CMenuSwitch target, players;
-	CMenuPicButton *ok, *loadouts;
+	CMenuPicButton *ok;
 	CMenuYesNoMessageBox confirm;
 
 private:
@@ -99,7 +99,6 @@ private:
 
 static CTFCreateServerMenu *Me( CMenuBaseItem *item ) { return static_cast<CTFCreateServerMenu *>( item->Parent()); }
 static void CbOk( CMenuBaseItem *s, void * ) { Me( s )->Start( false ); }
-static void CbLoadouts( CMenuBaseItem *s, void * ) { Me( s )->OpenLoadouts(); }
 static void CbChanged( CMenuBaseItem *s, void * ) { Me( s )->OnModeOrMap(); }
 static void CbConfirmed( CMenuBaseItem *s, void * ) { Me( s )->Start( true ); }
 static void CbTypeKeep( CMenuBaseItem *s, void * ) { static_cast<CMenuCheckBox *>( s )->bChecked = true; }	// bomb defuse is always played in rounds
@@ -120,7 +119,6 @@ void CTFCreateServerMenu::_Init( void )
 	cvPlayers = EngFuncs::CvarRegister( "ui_tf_cs_players", "8", FCVAR_ARCHIVE );
 
 	ok = AddButton( "OK", "Start the server", PC_OK, CbOk );
-	loadouts = AddButton( "Loadouts", "Set up your profiles and weapon loadouts", PC_CUSTOMIZE, CbLoadouts );
 	AddButton( "Cancel", "Back to Multiplayer", PC_CANCEL, VoidCb( &CTFCreateServerMenu::Hide ));
 
 	CMenuAction *labels[] = { &lblRoom, &lblMode, &lblMap, &lblType, &lblTarget, &lblPlayers, &lblPassword };

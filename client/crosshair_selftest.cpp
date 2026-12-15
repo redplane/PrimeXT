@@ -31,6 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 #include "weapons/tf_scope.h"
+#include "tf_crosshair_options.h"
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
@@ -1071,6 +1072,87 @@ static void TestGlock17Crosshair( void )
 	Check( sim.p && sim.p == p && Near( tf_accuracy::TierBase( *p, tf_accuracy::FireMode::Primary, STILL ), 0.1f, 1e-6f ), "Glock 17 crosshair: the simulation uses the Glock profile, base 0.1 standing" );
 }
 
+// P15bg.1: the Customize screen's crosshair choices (game_shared/tf_crosshair_options) write only values the HUD keeps as they are, the defaults
+// are the rows the menu shows first, the read-back finds every row and "Custom" for a hand-set value, and the size changes what is drawn
+static void TestCustomizeOptions( void )
+{
+	namespace xo = tf_crosshair_options;
+	bool typesOk = xo::TypeCount() == 3;
+	for( int i = 0; i < xo::TypeCount(); i++ )
+		typesOk = typesOk && ClampStyle( (float)xo::TypeAt( i ).style ) == xo::TypeAt( i ).style && xo::TypeIndexForStyle( (float)xo::TypeAt( i ).style ) == i;
+	Check( typesOk && xo::TypeAt( 0 ).style == 0 && xo::TypeAt( 1 ).style == 1 && xo::TypeAt( 2 ).style == 2, "customize: types Cross 0, Cross with dot 1, Circle 2, read back" );
+	Check( xo::TypeIndexForStyle( 5.0f ) == -1 && xo::TypeIndexForStyle( 0.5f ) == -1 && xo::TypeIndexForStyle( NAN ) == -1, "customize: a hand-set style reads back as Custom" );
+
+	bool colorsOk = xo::ColorCount() >= 6;
+	for( int i = 0; i < xo::ColorCount(); i++ )
+	{
+		char buf[32];
+		int r = -1, g = -1, b = -1;
+		colorsOk = colorsOk && xo::ColorString( i, buf, sizeof( buf )) && ParseColor( buf, r, g, b ) && r == xo::ColorAt( i ).r && g == xo::ColorAt( i ).g && b == xo::ColorAt( i ).b
+			&& xo::ColorIndexFor( buf ) == i;
+		for( int j = 0; j < i; j++ )
+			colorsOk = colorsOk && strcmp( xo::ColorAt( j ).label, xo::ColorAt( i ).label ) != 0;
+	}
+	Check( colorsOk, "customize: every colour row parses as the HUD parses it and reads back" );
+	char small[4];
+	Check( xo::ColorIndexFor( "1 2 3" ) == -1 && xo::ColorIndexFor( "garbage" ) == -1 && xo::ColorIndexFor( NULL ) == -1 && !xo::ColorString( 0, small, sizeof( small )),
+		"customize: a hand-set colour reads back as Custom; a short buffer is refused" );
+
+	bool sizesOk = xo::SizeCount() >= 3;
+	for( int i = 0; i < xo::SizeCount(); i++ )
+	{
+		const xo::SizeRow &z = xo::SizeAt( i );
+		const Settings st = Sanitize( 0.0f, z.size, z.thickness, 0.0f, "50 250 50", 130.0f, 0.0f, z.dot, 1.0f );
+		sizesOk = sizesOk && Near( st.size, z.size ) && Near( st.thickness, z.thickness ) && Near( st.dot, z.dot ) && xo::SizeIndexFor( z.size, z.thickness, z.dot ) == i;
+		if( i > 0 )
+			sizesOk = sizesOk && z.size > xo::SizeAt( i - 1 ).size && z.thickness >= xo::SizeAt( i - 1 ).thickness && z.dot > xo::SizeAt( i - 1 ).dot;
+	}
+	Check( sizesOk, "customize: every size row is kept by Sanitize, reads back, and grows from row to row" );
+	Check( xo::SizeIndexFor( 5.0f, 1.0f, 2.5f ) == -1 && xo::SizeIndexFor( NAN, 1.0f, 2.0f ) == -1, "customize: a hand-set size reads back as Custom" );
+
+	// the defaults: the rows the menu shows on a fresh install are the client cvar defaults (style 0, "50 250 50", size 5, thickness 1, dot 2)
+	char def[32];
+	xo::ColorString( xo::DefaultColor(), def, sizeof( def ));
+	const xo::SizeRow &dz = xo::SizeAt( xo::DefaultSize());
+	Check( xo::TypeAt( xo::DefaultType()).style == 0 && !strcmp( def, "50 250 50" ) && Near( dz.size, kDefaultSize ) && Near( dz.thickness, 1.0f ) && Near( dz.dot, 2.0f ),
+		"customize: the default rows equal the client cvar defaults" );
+
+	// the circle: the default size keeps the old floor; a bigger size shows a bigger circle at rest, a smaller one a smaller circle
+	Check( Near( CircleSizeFactor( kDefaultSize ), 1.0f ) && Near( CircleSizeFactor( NAN ), 1.0f ) && Near( CircleSizeFactor( 40.0f ), 8.0f ) && Near( CircleSizeFactor( 1.0f ), 0.2f ),
+		"customize: CircleSizeFactor 1 at the default, 0.2 .. 8" );
+	float prevR = 0.0f, prevLen = 0.0f;
+	bool grows = true, valid = true;
+	const int res[2][2] = { { 640, 480 }, { 1600, 900 } };
+	for( int i = 0; i < xo::SizeCount(); i++ )
+	{
+		const xo::SizeRow &z = xo::SizeAt( i );
+		for( int t = 0; t < xo::TypeCount(); t++ )
+		for( int r = 0; r < 2; r++ )
+		{
+			FireSim sim;
+			SimInit( sim, r == 1 ? 0 : WEAPON_HKUSP, xo::TypeAt( t ).style, res[r][0], res[r][1], 130.0f, 0.0f );	// 1600x900: no profile, so the rest circle is the floor
+			sim.set = Sanitize( (float)xo::TypeAt( t ).style, z.size, z.thickness, 0.0f, "50 250 50", 130.0f, 0.0f, z.dot, 1.0f );
+			FrameOut o = {};
+			for( int f = 0; f < 60; f++ ) o = SimFrame( sim, STILL, f == 20, 0.01f );
+			valid = valid && sim.badFrames == 0;
+			if( t == 2 && r == 1 )
+			{
+				for( int f = 0; f < 200; f++ ) o = SimFrame( sim, STILL, false, 0.01f );
+				grows = grows && o.radius > prevR && ( i != xo::DefaultSize() || Near( o.radius, MinRadiusPx( 2.0f * 1.875f, 1.875f, 1.875f ), 0.05f ));
+				prevR = o.radius;
+			}
+			if( t == 0 && r == 1 )
+			{
+				for( int f = 0; f < 200; f++ ) o = SimFrame( sim, STILL, false, 0.01f );
+				grows = grows && (float)o.len > prevLen;
+				prevLen = (float)o.len;
+			}
+		}
+	}
+	Check( grows, "customize: at rest the circle and the cross lines grow with every size row (Medium keeps the old circle floor)" );
+	Check( valid, "customize: every type x size frame is valid at 640x480 and 1600x900, firing included" );
+}
+
 static void Crosshair_SelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1104,6 +1186,7 @@ static void Crosshair_SelfTest_f( void )
 	TestXM1014Crosshair();
 	TestGlock17Crosshair();
 	TestHostileRange();
+	TestCustomizeOptions();	// P15bg.1
 	gEngfuncs.Con_Printf( "tf_crosshair_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 
