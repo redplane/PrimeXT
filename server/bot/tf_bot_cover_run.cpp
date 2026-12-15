@@ -307,17 +307,11 @@ bool CTfBot::FollowSlotNow( CBasePlayer *pl, Vector &slot, Vector &faceAt )
 			clear = !tr.fStartSolid && tr.flFraction >= 0.99f;
 		}
 		if( !clear )
-		{
-			if( k == 0 ) ALERT( at_aiconsole, "TFBOT follow-dbg slot=%d try=%d clear=0 yaw=%.0f holder=(%.0f %.0f %.0f) at=(%.0f %.0f %.0f)\n", m_index, k, yaw, holder->pev->origin.x, holder->pev->origin.y, holder->pev->origin.z, at.x, at.y, at.z );
 			continue;
-		}
 		TraceResult fl;
 		UTIL_TraceLine( at, at - Vector( 0, 0, 36.0f + 24.0f ), ignore_monsters, holder->edict(), &fl );
 		if( fl.flFraction >= 1.0f )
-		{
-			if( k == 0 ) ALERT( at_aiconsole, "TFBOT follow-dbg slot=%d try=%d floor=0 yaw=%.0f at=(%.0f %.0f %.0f)\n", m_index, k, yaw, at.x, at.y, at.z );
 			continue;
-		}
 		found = at;
 		foundSide = tries[k][1] ? 2 : tries[k][0];
 		ok = true;
@@ -419,13 +413,7 @@ void CTfBot::FollowStep( CBasePlayer *pl, float dt )
 			m_follower.Clear();		// the holder moved on: plan again
 			m_followPlan = slot;
 		}
-		const bool done = WalkTo( pl, slot, dt, false );
-		static float s_dbgAt = 0.0f;
-		if( gpGlobals->time > s_dbgAt )
-		{
-			s_dbgAt = gpGlobals->time + 1.0f;
-			ALERT( at_aiconsole, "TFBOT follow-dbg slot=%d walk done=%d active=%d d=%.0f vel=%.0f\n", m_index, done ? 1 : 0, m_follower.Active() ? 1 : 0, d, pl->pev->velocity.Length2D());
-		}
+		WalkTo( pl, slot, dt, false );
 	}
 	else if( d > kFollowStand )
 		WalkTo( pl, slot, dt, true );

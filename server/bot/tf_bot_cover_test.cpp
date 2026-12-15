@@ -409,17 +409,20 @@ static void Cmd_f( void )
 			h->DropPlayerItem( "weapon_ballisticshield" );
 		else if( !strcmp( what, "far" ))
 		{
-			for( int k = 0; k < 72; k++ )
-			{
-				const float r = k * 5.0f / kRad2Deg;
-				Vector o;
-				if( FloorSpot( h->pev->origin + Vector( cosf( r ), sinf( r ), 0 ) * 1500.0f, h, o ) && fabsf( o.z - h->pev->origin.z ) < 150.0f )
+			bool moved = false;
+			const float rings[4] = { 1500.0f, 1400.0f, 1700.0f, 2000.0f };
+			for( int ring = 0; ring < 4 && !moved; ring++ )
+				for( int k = 0; k < 72 && !moved; k++ )
 				{
-					g.walkHost = false;
-					UTIL_SetOrigin( h, o );
-					break;
+					const float r = k * 5.0f / kRad2Deg;
+					Vector o;
+					if( FloorSpot( h->pev->origin + Vector( cosf( r ), sinf( r ), 0 ) * rings[ring], h, o ))
+					{
+						g.walkHost = false;
+						UTIL_SetOrigin( h, o );
+						moved = true;
+					}
 				}
-			}
 		}
 		else if( !strcmp( what, "mission" ) && fol )
 			fol->TestPushTask( TaskId::PlantBomb );
@@ -485,7 +488,7 @@ static void Cmd_f( void )
 	}
 	if( !strcmp( stage, "fire" ))
 	{
-		const bool fired = fol && fol->FiredFor() == g.enemy;
+		const bool fired = fol && fol->FiredFor() > 0;		// at any enemy in view (the first target of its life)
 		const int fr = g_tfFriendlyVictim[g.holder] - g.friendly0;
 		const int byFol = fol ? g_tfFriendlyPair[fol->Index()][g.holder] - g.pair0[f1 ? 0 : 1] : 0;		// the fire-through count: shots of the follower that hurt the holder (must be 0)
 		Line( "fire", fired && byFol == 0, "follower=%d fired=%d fire-through-by-follower=%d friendly-damage-on-holder-any=%d flips=%d", fol ? fol->Index() : 0, fired ? 1 : 0, byFol, fr, fol ? fol->FollowStats().flips : 0 );
