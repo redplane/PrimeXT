@@ -53,6 +53,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ballistic_shield.h"
 #include "npc/tf_npc_player.h"
 #include "tf_loadout_choice.h"
+#include "tf_dropped_items.h"
 #include "ammohistory.h"
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
@@ -4428,6 +4429,62 @@ static void TestDefaultKeyLayout( void )
 	Check( act.find( "\"lastinv\"" ) != std::string::npos && def.find( "\"lastinv\"" ) != std::string::npos, "P14p keys: lastinv (Q) is still listed and bound" );
 }
 
+// P15bd.1: dropped items are bounded (tf_dropped_items)
+static void TestDroppedClean( void )
+{
+	using namespace tf_dropped_items;
+	Check( !strcmp( ReasonName( Reason::Expired ), "expired" ) && !strcmp( ReasonName( Reason::Cap ), "cap" ) && !strcmp( ReasonName( Reason::LowEdicts ), "low-edicts" ), "dropclean ReasonName: the three names" );
+	Check( !strcmp( ReasonName( (Reason)9 ), "?" ), "dropclean ReasonName: out of range -> ?" );
+
+	Check( Counts( { true, false, false, false } ), "dropclean Counts: a stamped box counts" );
+	Check( !Counts( { false, false, false, false } ) && !Counts( { true, true, false, false } ) && !Counts( { true, false, true, false } ) && !Counts( { true, false, false, true } ), "dropclean Counts: unstamped, pending, bomb and VIP do not" );
+
+	Check( !MayExpire( false, false, false ) && !MayExpire( false, true, true ), "dropclean MayExpire: single-player never" );
+	Check( MayExpire( true, false, false ) && !MayExpire( true, true, false ) && !MayExpire( true, false, true ), "dropclean MayExpire: multiplayer yes, not the C4 or the VIP's" );
+
+	Candidate a = { 1.0f, 5, 2 }, b = { 2.0f, 1, 2 }, c = { 1.0f, 6, 2 };
+	Check( OlderThan( a, b ) && !OlderThan( b, a ), "dropclean OlderThan: earlier time first" );
+	Check( OlderThan( a, c ) && !OlderThan( c, a ), "dropclean OlderThan: same time, lower seq first" );
+	Check( !OlderThan( a, a ), "dropclean OlderThan: equal -> false" );
+	Check( NextSeq( 0 ) == 1 && NextSeq( 41 ) == 42 && NextSeq( -5 ) == 1, "dropclean NextSeq" );
+
+	Candidate items[200];
+	int out[200];
+	for( int i = 0; i < 200; i++ ) { items[i].dropTime = (float)i; items[i].seq = i + 1; items[i].edicts = 2; }
+	Check( ChooseCapRemovals( items, 100, 128, out, 200 ) == 0 && ChooseCapRemovals( items, 128, 128, out, 200 ) == 0, "dropclean cap: n < cap and n == cap -> 0" );
+	int r = ChooseCapRemovals( items, 130, 128, out, 200 );
+	Check( r == 2 && out[0] == 0 && out[1] == 1, "dropclean cap: 130 items -> the 2 oldest" );
+	Candidate rev[130];
+	for( int i = 0; i < 130; i++ ) rev[i] = items[129 - i];
+	r = ChooseCapRemovals( rev, 130, 128, out, 200 );
+	Check( r == 2 && out[0] == 129 && out[1] == 128, "dropclean cap: unsorted input -> the oldest by time" );
+	Candidate tie[130];
+	for( int i = 0; i < 130; i++ ) { tie[i].dropTime = 5.0f; tie[i].seq = 130 - i; tie[i].edicts = 2; }
+	r = ChooseCapRemovals( tie, 130, 128, out, 200 );
+	Check( r == 2 && out[0] == 129 && out[1] == 128, "dropclean cap: a tie -> the lower seq" );
+	Candidate redrop[130];
+	for( int i = 0; i < 130; i++ ) redrop[i] = items[i];
+	redrop[0].dropTime = 500.0f; redrop[0].seq = 999;	// the oldest item dropped again: newest
+	r = ChooseCapRemovals( redrop, 130, 128, out, 200 );
+	Check( r == 2 && out[0] == 1 && out[1] == 2, "dropclean cap: a re-dropped item survives while older ones go" );
+	Check( ChooseCapRemovals( items, 130, 128, out, 1 ) == 1 && ChooseCapRemovals( items, 130, -1, out, 200 ) == 0, "dropclean cap: maxOut limits, cap < 0 -> 0" );
+
+	Check( MarginEdicts( 2048 ) == 205 && MarginEdicts( 1000 ) == 100 && MarginEdicts( 0 ) == 0 && MarginEdicts( -1 ) == 0, "dropclean MarginEdicts" );
+
+	Check( ChooseBackstopRemovals( items, 50, 1843, 2048, 0, out, 200 ) == 0, "dropclean backstop: used 1843 (free 205) -> 0" );
+	r = ChooseBackstopRemovals( items, 50, 1844, 2048, 0, out, 200 );
+	Check( r == 1 && out[0] == 0, "dropclean backstop: 1 edict missing -> the oldest 1" );
+	r = ChooseBackstopRemovals( items, 50, 1850, 2048, 0, out, 200 );
+	Check( r == 4 && out[0] == 0 && out[3] == 3, "dropclean backstop: 7 missing -> the oldest 4" );
+	Check( ChooseBackstopRemovals( items, 50, 1850, 2048, 10, out, 200 ) == 0, "dropclean backstop: pendingFree 10 covers it -> 0" );
+	r = ChooseBackstopRemovals( items, 3, 2000, 2048, 0, out, 200 );
+	Check( r == 3 && out[0] == 0 && out[2] == 2, "dropclean backstop: not enough candidates -> all, oldest first" );
+	Check( ChooseBackstopRemovals( items, 0, 2000, 2048, 0, out, 200 ) == 0, "dropclean backstop: n 0 -> 0" );
+	Candidate big[10];
+	for( int i = 0; i < 10; i++ ) { big[i].dropTime = (float)i; big[i].seq = i + 1; big[i].edicts = 3; }
+	Check( ChooseBackstopRemovals( big, 10, 1850, 2048, 0, out, 200 ) == 3, "dropclean backstop: 3-edict items counted as 3 (7 missing -> 3 items)" );
+}
+
 static void WeaponsSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -4438,6 +4495,7 @@ static void WeaponsSelfTest_f( void )
 	TestAmmo();
 	TestBallistics();
 	TestLoadoutAndPaths();
+	TestDroppedClean();	// P15bd.1
 	TestSemiAutoLatch();
 	TestSlotRules();
 	TestDeathDrops();

@@ -45,6 +45,8 @@
 #include "server_weapon_layer_impl.h"
 #include "weapons/tf_muzzle_flash.h"
 #include "game.h"
+#include "tf_dropped_items.h"
+#include "tf_dropped_items_server.h"
 #include "tf_shield_server.h"
 
 extern int gEvilImpulse101;
@@ -1194,6 +1196,10 @@ BEGIN_DATADESC( CWeaponBox )
 	DEFINE_FIELD( m_cAmmoTypes, FIELD_INTEGER ),
 	DEFINE_FIELD( m_flDropperNoTakeUntil, FIELD_TIME ),
 	DEFINE_FUNCTION( Kill ),
+	DEFINE_FUNCTION( TF_ExpireThink ),
+	DEFINE_FIELD( m_flTFDropTime, FIELD_TIME ),
+	DEFINE_FIELD( m_iTFDropSeq, FIELD_INTEGER ),
+	DEFINE_FIELD( m_bTFDropped, FIELD_BOOLEAN ),
 END_DATADESC()
 
 //=========================================================
@@ -1282,6 +1288,34 @@ void CWeaponBox::Kill( void )
 	}
 
 	// remove the box
+	UTIL_Remove( this );
+}
+
+// P15bd.1: the stay time ran out
+void CWeaponBox::TF_ExpireThink( void )
+{
+	tf_dropped_server::LogRemoval( this, tf_dropped_items::Reason::Expired );
+	Kill();
+}
+
+int CWeaponBox::TF_PackedItemCount( void ) const
+{
+	int n = 0;
+	for ( int i = 0 ; i < MAX_ITEM_TYPES ; i++ )
+		for ( CBasePlayerItem *p = m_rgpPlayerItems[ i ]; p; p = p->m_pNext )
+			n++;
+	return n;
+}
+
+// P15bd.1: remove at once (the cap and the backstop count the freed edicts on the next frame). Only items still linked in the box go: an item a
+// player took was unlinked in Touch and is never removed here.
+void CWeaponBox::TF_RemoveNow( void )
+{
+	if ( pev->flags & FL_KILLME )
+		return;
+	for ( int i = 0 ; i < MAX_ITEM_TYPES ; i++ )
+		for ( CBasePlayerItem *p = m_rgpPlayerItems[ i ]; p; p = p->m_pNext )
+			UTIL_Remove( p );
 	UTIL_Remove( this );
 }
 
@@ -1819,9 +1853,11 @@ CWeaponBox *TF_PackWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, co
 	{
 		float flStay = tf_loadout::ClampStayTime( tf_weapon_staytime.value );
 		flStay = g_pGameRules->Mode()->WeaponStayTime( flStay );	// P15s2: team deathmatch 15 s
-		if ( flStay > 0.0f )
+		// P15bd.1: the C4 and a box dropped by the VIP never expire (the round clean-up still removes them)
+		const bool vip = tf_dropped_server::DropperIsVip( pOwner );
+		if ( flStay > 0.0f && tf_dropped_items::MayExpire( true, pWeaponBox->TF_IsBomb(), vip ))
 		{
-			pWeaponBox->SetThink( &CWeaponBox::Kill );
+			pWeaponBox->SetThink( &CWeaponBox::TF_ExpireThink );
 			pWeaponBox->SetNextThink( flStay );
 		}
 		ALERT( at_aiconsole, "TFDROP %s clip=%d reserve-packed=%d reserve-left=%d staytime=%g (0 = never)\n", STRING( pItem->pev->classname ), iClip, reservePacked, reserveLeft, flStay );
@@ -1831,5 +1867,6 @@ CWeaponBox *TF_PackWeaponInBox( CBasePlayerItem *pItem, const Vector &origin, co
 		ALERT( at_aiconsole, "TFDROP %s clip=%d reserve-packed=%d reserve-left=%d (single-player: stays)\n", STRING( pItem->pev->classname ), iClip, reservePacked, reserveLeft );
 	}
 
+	tf_dropped_server::OnDropped( pWeaponBox );	// P15bd.1: stamp, the cap of 128, the low-edict backstop (SP and MP)
 	return pWeaponBox;
 }
