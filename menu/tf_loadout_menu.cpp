@@ -183,7 +183,7 @@ void CTFLoadoutMenu::_Init()
 	}
 	Mk( m_emptyNote, "", kRightX + 20, 170, kRightW - 40, 40, 0, 0, true );
 	m_emptyNote.colorBase = Amber();
-	Mk( m_readOnlyNote, "In a game your loadouts are read-only.\nPick loadout 1, 2 or 3 with the tabs.\nEdit weapons and profiles in\nMultiplayer > Create server > Loadouts.", kRightX + 20, 170, kRightW - 40, 90, 0, 0, true );
+	Mk( m_readOnlyNote, "In a game your loadouts are read-only.\nPick loadout 1, 2 or 3 with the tabs.\nEdit weapons and profiles outside a game\nin Multiplayer > Loadouts.", kRightX + 20, 170, kRightW - 40, 90, 0, 0, true );
 	m_readOnlyNote.colorBase = Text();
 	Mk( m_statusLine, m_statusText, 24, st::kStatusY, 976, st::kStatusH, Graphite(), Graphite(), true );
 	m_statusLine.eTextAlignment = QM_LEFT;
@@ -705,7 +705,7 @@ bool CTFLoadoutMenu::OnCard( const char *classname )
 {
 	if( m_mode != Mode::PreJoin )
 	{
-		SetStatus( "Read-only in a game: change your weapons in Multiplayer > Create server > Loadouts", true );
+		SetStatus( "Read-only in a game: change your weapons in Multiplayer > Loadouts", true );
 		return false;
 	}
 	if( const Choice *banned = FindByClassname( classname ))
@@ -742,7 +742,7 @@ bool CTFLoadoutMenu::OnRemove( Slot slot )
 	const Profile *p = Selected();
 	if( m_mode != Mode::PreJoin )
 	{
-		SetStatus( "Read-only in a game: change your weapons in Multiplayer > Create server > Loadouts", true );
+		SetStatus( "Read-only in a game: change your weapons in Multiplayer > Loadouts", true );
 		return false;
 	}
 	if( !p || !ClearSlot( m_store, p->selectedLoadout, slot ))
@@ -800,7 +800,7 @@ bool CTFLoadoutMenu::OnProfileSelect( int index )
 {
 	if( m_mode != Mode::PreJoin )
 	{
-		SetStatus( "Read-only in a game: pick the profile in Multiplayer > Create server > Loadouts", true );
+		SetStatus( "Read-only in a game: pick the profile in Multiplayer > Loadouts", true );
 		return false;
 	}
 	if( !SelectProfile( m_store, index ))
@@ -814,7 +814,7 @@ bool CTFLoadoutMenu::OnProfileNew( const char *name )
 {
 	if( m_mode != Mode::PreJoin )
 	{
-		SetStatus( "Read-only in a game: profiles are made in Multiplayer > Create server > Loadouts", true );
+		SetStatus( "Read-only in a game: profiles are made in Multiplayer > Loadouts", true );
 		return false;
 	}
 	const NameCheck c = CreateProfile( m_store, name );
@@ -835,7 +835,7 @@ bool CTFLoadoutMenu::OnProfileRename( const char *name )
 {
 	if( m_mode != Mode::PreJoin )
 	{
-		SetStatus( "Read-only in a game: profiles are changed in Multiplayer > Create server > Loadouts", true );
+		SetStatus( "Read-only in a game: profiles are changed in Multiplayer > Loadouts", true );
 		return false;
 	}
 	const NameCheck c = m_store.selectedProfile < 0 ? NameCheck::Empty : RenameProfile( m_store, m_store.selectedProfile, name );
@@ -856,7 +856,7 @@ bool CTFLoadoutMenu::OnProfileDelete( void )
 {
 	if( m_mode != Mode::PreJoin )
 	{
-		SetStatus( "Read-only in a game: profiles are deleted in Multiplayer > Create server > Loadouts", true );
+		SetStatus( "Read-only in a game: profiles are deleted in Multiplayer > Loadouts", true );
 		return false;
 	}
 	if( m_store.selectedProfile < 0 || !DeleteProfile( m_store, m_store.selectedProfile ))
