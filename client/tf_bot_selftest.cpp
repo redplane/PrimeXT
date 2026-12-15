@@ -2776,12 +2776,73 @@ void TestBotShieldAllowed( void )
 	Check( ShieldBotsAllowed( ShieldMapRule::Normal, false ), "shield bots: any other map and mode -> allowed" );
 }
 
+void TestBotShieldCapRows( void )
+{
+	const int rowOf[][2] = { { 0, 0 }, { 1, 0 }, { 3, 0 }, { 4, 1 }, { 8, 1 }, { 9, 2 }, { 16, 2 }, { 17, 3 }, { 24, 3 }, { 25, 4 }, { 32, 4 }, { 64, 4 }, { -5, 0 } };
+	bool rowsOk = true;
+	for( const auto &r : rowOf )
+		rowsOk = rowsOk && ShieldCapRow( r[0] ) == r[1];
+	Check( rowsOk, "shield cap rows: 0-3 -> row 0, 4-8 -> 1, 9-16 -> 2, 17-24 -> 3, 25+ -> 4, a negative count -> row 0" );
+	Check( ShieldCapRow( 3 ) == 0 && ShieldCapRow( 4 ) == 1 && ShieldCapRow( 8 ) == 1 && ShieldCapRow( 9 ) == 2, "shield cap rows: the boundaries 3/4 and 8/9" );
+	Check( ShieldCapRow( 16 ) == 2 && ShieldCapRow( 17 ) == 3 && ShieldCapRow( 24 ) == 3 && ShieldCapRow( 25 ) == 4, "shield cap rows: the boundaries 16/17 and 24/25" );
+	Check( ShieldCapOfRow( 0 ) == 1 && ShieldCapOfRow( 1 ) == 1 && ShieldCapOfRow( 2 ) == 2 && ShieldCapOfRow( 3 ) == 3 && ShieldCapOfRow( 4 ) == 4, "shield cap rows: the caps are 1, 1, 2, 3, 4" );
+	Check( ShieldCapOfRow( -1 ) == 1 && ShieldCapOfRow( 9 ) == 4, "shield cap rows: a row outside 0..4 is clamped" );
+	Check( !strcmp( ShieldRowName( 0 ), "1-3" ) && !strcmp( ShieldRowName( 1 ), "4-8" ) && !strcmp( ShieldRowName( 2 ), "9-16" ) && !strcmp( ShieldRowName( 3 ), "17-24" ) && !strcmp( ShieldRowName( 4 ), "25+" ), "shield cap rows: the row names" );
+	Check( !strcmp( ShieldRowName( -1 ), "1-3" ) && !strcmp( ShieldRowName( 7 ), "25+" ), "shield cap rows: a row name outside 0..4 is clamped" );
+	Check( kShieldMaxCount == 4 && kShieldRowCount == 5, "shield cap rows: the largest cap is 4, five rows" );
+}
+
 void TestBotShieldCount( void )
 {
-	Check( ShieldCountRoll( 0.0f ) == 1 && ShieldCountRoll( 0.49f ) == 1, "shield count: roll 0 and 0.49 -> 1" );
-	Check( ShieldCountRoll( 0.5f ) == 2 && ShieldCountRoll( 0.999f ) == 2, "shield count: roll 0.5 and 0.999 -> 2" );
-	Check( ShieldCountRoll( NAN ) == 1, "shield count: NaN -> 1" );
+	const int smallTeams[3] = { 1, 2, 3 };
+	bool edgeOk = true;
+	for( int people : smallTeams )
+		edgeOk = edgeOk && ShieldCountDraw( people, 0.0f ) == 1 && ShieldCountDraw( people, 0.2999f ) == 1 && ShieldCountDraw( people, 0.30f ) == 0 && ShieldCountDraw( people, 0.9999f ) == 0;
+	Check( edgeOk, "shield count: 1-3 people, roll 0 and 0.2999 -> 1, roll 0.30 and 0.9999 -> 0" );
+	int ones = 0;
+	for( int i = 0; i < 1000; i++ )
+		ones += ShieldCountDraw( 2, (float)i / 1000.0f );
+	Check( ones >= 299 && ones <= 301, "shield count: 1-3 people, 1000 evenly spread rolls -> 300 (+-1) shield bots, the 30 % rate" );
+	const int rowPeople[4] = { 4, 9, 17, 25 };
+	for( int r = 0; r < 4; r++ )
+	{
+		const int cap = ShieldCapOfRow( ShieldCapRow( rowPeople[r] ));
+		int hist[6] = {};
+		bool within = true;
+		for( int i = 0; i < 1000; i++ )
+		{
+			const int n = ShieldCountDraw( rowPeople[r], ( (float)i + 0.5f ) / 1000.0f );
+			if( n < 0 || n > cap )
+				within = false;
+			else
+				hist[n]++;
+		}
+		bool even = within;
+		for( int n = 0; n <= cap; n++ )
+		{
+			const int want = 1000 / ( cap + 1 );
+			if( hist[n] < want - 1 || hist[n] > want + 1 )
+				even = false;
+		}
+		Check( even, "shield count: rows 4-8, 9-16, 17-24, 25+: every value 0..cap is equally likely over 1000 rolls and none is above the cap" );
+	}
+	bool human = true;
+	for( int i = 0; i < 1000; i++ )
+		human = human && ShieldCountDraw( 4, (float)i / 1000.0f ) <= 1;
+	Check( human, "shield count: a team of 4 (the human's case) never draws above 1" );
+	Check( ShieldCountDraw( 4, NAN ) == 0 && ShieldCountDraw( 4, -1.0f ) == 0 && ShieldCountDraw( 2, NAN ) == 0 && ShieldCountDraw( 2, -1.0f ) == 0, "shield count: NaN and a negative roll -> 0 (no shield)" );
+	Check( ShieldCountDraw( 4, 1.0f ) == 1 && ShieldCountDraw( 10, 7.0f ) == 2 && ShieldCountDraw( 20, 1.0f ) == 3 && ShieldCountDraw( 30, 7.0f ) == 4 && ShieldCountDraw( 2, 1.0f ) == 0 && ShieldCountDraw( 2, 7.0f ) == 0, "shield count: a roll of 1 or more -> the row's top (cap; 0 for 1-3 people)" );
 	Check( ShieldCountPerRound( true ) && !ShieldCountPerRound( false ), "shield count: drawn per round in round modes, once per map in respawn modes" );
+}
+
+void TestBotShieldRedraw( void )
+{
+	Check( ShieldCountRedraw( -1, 4 ) && ShieldCountRedraw( -1, 0 ), "shield redraw: nothing drawn yet -> draw" );
+	Check( !ShieldCountRedraw( 1, 4 ) && !ShieldCountRedraw( 1, 8 ), "shield redraw: the people stay in the same row (4-8) -> kept" );
+	Check( ShieldCountRedraw( 1, 9 ) && ShieldCountRedraw( 1, 3 ), "shield redraw: the people move to the row above or below -> redraw" );
+	Check( !ShieldCountRedraw( 2, 16 ) && ShieldCountRedraw( 2, 17 ), "shield redraw: 16 stays in 9-16, 17 moves out" );
+	Check( !ShieldCountRedraw( 4, 40 ) && ShieldCountRedraw( 4, 24 ), "shield redraw: the top row keeps a bigger team, a smaller one redraws" );
+	Check( !ShieldCountRedraw( 0, 1 ) && !ShieldCountRedraw( 0, 3 ) && ShieldCountRedraw( 0, 4 ), "shield redraw: the 1-3 row keeps 1 to 3 people" );
 }
 
 void TestBotShieldPick( void )
@@ -2805,6 +2866,13 @@ void TestBotShieldPick( void )
 	CarrierCand bad[4] = { { 1, true, false, true, false }, { 2, true, false, false, true }, { 3, false, false, false, false }, { 4, true, true, false, false } };
 	Check( PickCarriers( bad, 4, 2, rolls, out ) == 0, "shield pick: a C4 carrier, a kicked, a dead bot and the VIP are never picked" );
 	Check( PickCarriers( c, 5, 0, rolls, out ) == 0 && PickCarriers( c, 0, 2, rolls, out ) == 0 && PickCarriers( nullptr, 5, 2, rolls, out ) == 0 && PickCarriers( c, 5, 2, nullptr, out ) == 0, "shield pick: count 0, no candidates, null -> none" );
+	{
+		CarrierCand six[6] = { { 1, true, false, false, false }, { 2, true, false, false, false }, { 3, true, false, false, false }, { 4, true, false, false, false }, { 5, true, false, false, false }, { 6, true, false, false, false } };
+		float r4[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+		int o4[4] = { -1, -1, -1, -1 };
+		Check( PickCarriers( six, 6, 4, r4, o4 ) == 4 && o4[0] == 1 && o4[1] == 2 && o4[2] == 3 && o4[3] == 4, "shield pick: count 4 of 6 eligible -> 4 distinct" );
+		Check( PickCarriers( six, 2, 4, r4, o4 ) == 2, "shield pick: count 4 of 2 eligible -> 2 (every eligible bot)" );
+	}
 	float nanRolls[2] = { NAN, -1.0f };
 	Check( PickCarriers( c, 5, 2, nanRolls, out ) == 2 && out[0] == 1 && out[1] == 2, "shield pick: a NaN or negative roll is the first candidate" );
 	float big[2] = { 5.0f, 5.0f };
@@ -2816,6 +2884,8 @@ void TestBotShieldSpawnRule( void )
 	Check( SpawnTakesShield( 0, 2 ) && SpawnTakesShield( 1, 2 ) && !SpawnTakesShield( 2, 2 ), "shield spawn: count 2 -> the first two spawns take it, the third not" );
 	Check( SpawnTakesShield( 0, 1 ) && !SpawnTakesShield( 1, 1 ), "shield spawn: count 1" );
 	Check( !SpawnTakesShield( 0, 0 ) && !SpawnTakesShield( 3, 2 ), "shield spawn: count 0 or over the count -> no" );
+	Check( SpawnTakesShield( 0, 4 ) && SpawnTakesShield( 3, 4 ) && !SpawnTakesShield( 4, 4 ), "shield spawn: count 4 -> the first four take it, the fifth not" );
+	Check( !SpawnTakesShield( 2, 1 ) && !SpawnTakesShield( 1, 0 ), "shield spawn: a smaller count than the carriers -> no new carrier (nobody is stripped)" );
 }
 
 void TestBotShieldPickup()
@@ -2838,6 +2908,12 @@ void TestBotShieldPickup()
 	Check( !MayPickUpShield( g ), "shield pickup: the team at its count -> false" );
 	g = in; g.livingCarriers = 0; g.count = 1;
 	Check( MayPickUpShield( g ), "shield pickup: under a count of 1 -> true" );
+	g = in; g.livingCarriers = 0; g.count = 0;
+	Check( !MayPickUpShield( g ), "shield pickup: a count of 0 -> false" );
+	g = in; g.livingCarriers = 3; g.count = 2;
+	Check( !MayPickUpShield( g ), "shield pickup: more carriers than a smaller count -> false" );
+	g = in; g.livingCarriers = 3; g.count = 4;
+	Check( MayPickUpShield( g ), "shield pickup: 3 carriers of a count of 4 -> true" );
 }
 
 void TestBotShieldRoles( void )
@@ -3074,7 +3150,9 @@ void BotSelfTest_f( void )
 	TestBotFollowFlip();
 
 	TestBotShieldAllowed();
+	TestBotShieldCapRows();
 	TestBotShieldCount();
+	TestBotShieldRedraw();
 	TestBotShieldPick();
 	TestBotShieldSpawnRule();
 	TestBotShieldPickup();
