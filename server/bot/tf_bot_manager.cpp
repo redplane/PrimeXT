@@ -33,6 +33,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_vip_server.h"
 #include "tf_bomb_vis.h"
 #include "nav/tf_nav_world.h"
+#include "bot/tf_bot_roam_run.h"
 #include <string.h>
 #include <stdlib.h>
 #include <string>
@@ -798,8 +799,10 @@ void tf_bot_manager::RegisterCvars( void )
 	TF_Bot_RegisterAimTest();
 	TF_Bot_RegisterSplitTest();
 	CVAR_REGISTER( &tf_dev_bot_spacing_cvar );
+	tf_bot_roam_server::RegisterCvars();
 	TF_Bot_RegisterSpacingTest();
 	TF_Bot_RegisterCoverTest();
+	TF_Bot_RegisterRoamTest();
 	CVAR_REGISTER( &tf_dev_flash_spare_cvar );
 	TF_Bot_RegisterBlindTest();
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_pause", Cmd_DevPause_f );
@@ -1193,6 +1196,7 @@ void tf_bot_manager::Frame( void )
 	tf_bot_cover::Update( gpGlobals->time );		// P15bb.7: shield cover: a follower for every shield holder
 #ifdef TF_DEV_TESTS
 	TF_Bot_SpacingStatsFrame();
+	TF_Bot_RoamTestFrame( gpGlobals->time );
 #endif
 	for( int i = 1; i <= MaxClients(); i++ )
 	{

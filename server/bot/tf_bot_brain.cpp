@@ -22,6 +22,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_nav.h"
+#include "bot/tf_bot_roam.h"
+#include "bot/tf_bot_roam_run.h"
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_combat.h"
 #include "bot/tf_bot_perception.h"
@@ -260,6 +262,10 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 
 	if( haveSeen )
 	{
+#ifdef TF_DEV_TESTS
+		if( !m_tasks.Has( TaskId::FightEnemy ))
+			TF_Bot_RoamNoteFight( m_index, pl->pev->origin.x, pl->pev->origin.y, pl->pev->origin.z );
+#endif
 		Task t = TaskStack::Make( TaskId::FightEnemy, pick );
 		t.desire = ( now - m_hitAt < 1.0f ) ? 90.0f : ( health < 30.0f ? 70.0f : 85.0f );
 		m_tasks.Push( t );
@@ -281,12 +287,16 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 		if( !onMission && !m_tasks.Has( TaskId::FightEnemy ) && !m_tasks.Has( TaskId::HuntEnemy ))
 		{
 			// news without a sighting: a shot, a footstep, a hit, a radar dot -> walk there (never aim at it unseen)
-			const Entry *best = m_mem.Best( now );
-			if( best && best->src != KnowSource::Seen && ( best->src != KnowSource::Server || m_role == Role::None ) && best->time > m_huntDoneAt && now - m_huntDoneAt > ( ShieldCarrier() ? 2.0f : 4.0f ))		// P15bb.6 (D6): a shield carrier re-arms its hunt every 2 s so it keeps pushing		// only news newer than the last hunt, and not right after one (a heard shot is walked to once)
+			const bool roam = tf_bot_roam_server::Active();		// P15bc.2 (D2): in the roam modes an unseen enemy's server position never starts a hunt
+			const Entry *best = m_mem.Best( now, !roam );
+			if( best && NewsStartsHunt( best->src, m_role == Role::None, roam ) && best->time > m_huntDoneAt && now - m_huntDoneAt > ( ShieldCarrier() ? 2.0f : 4.0f ))		// P15bb.6 (D6): a shield carrier re-arms its hunt every 2 s so it keeps pushing		// only news newer than the last hunt, and not right after one (a heard shot is walked to once)
 			{
 				m_huntPos = Vector( best->pos.x, best->pos.y, best->pos.z );
 				m_huntUntil = now + 8.0f;
 				m_huntEnt = best->ent;
+#ifdef TF_DEV_TESTS
+				TF_Bot_RoamNoteHunt( m_index, (int)best->src );
+#endif
 				m_tasks.Push( TaskStack::Make( TaskId::HuntEnemy ));
 			}
 		}
@@ -742,8 +752,12 @@ void CTfBot::HuntStep( CBasePlayer *pl, float dt )
 	{
 		// the hunted enemy's current position (Server, or a sighting): the hunt goes where he is now
 		const Entry *e = m_mem.LastKnown( m_huntEnt );
-		if( e && ( e->src == KnowSource::Server || e->src == KnowSource::Seen ) && now - e->time < 0.6f )
+		if( e && HuntFollows( e->src, tf_bot_roam_server::Active()) && now - e->time < 0.6f )		// P15bc.2 (D2): no Server follow in the roam modes
 		{
+#ifdef TF_DEV_TESTS
+			if( e->src == KnowSource::Server )
+				TF_Bot_RoamNoteFollow();
+#endif
 			if(( Vector( e->pos.x, e->pos.y, e->pos.z ) - m_huntPos ).Length() > 96.0f )
 				m_follower.Clear();		// he moved: plan again
 			m_huntPos = Vector( e->pos.x, e->pos.y, e->pos.z );
@@ -764,7 +778,7 @@ void CTfBot::CoverStep( CBasePlayer *pl, float dt )
 	if( m_goalNode < 0 || !m_follower.Active())
 	{
 		// nearest node out of the enemy's line (SyPB FindCoverWaypoint), the enemy position from the memory
-		const Entry *e = m_mem.Best( now );
+		const Entry *e = m_mem.Best( now, !tf_bot_roam_server::Active());		// P15bc.2 (D2)
 		int pick = -1, spare = -1;
 		if( e && tf_bot_nav::Available())
 		{

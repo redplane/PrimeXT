@@ -37,6 +37,7 @@ public:
 	void Age( float now );					// Seen -> LastSeen when stale; forgetting per source
 	bool CanAimAt( int ent, float now, float reaction ) const;	// a fresh Seen entry, first seen at least `reaction` seconds ago
 	const Entry *LastKnown( int ent ) const;
+	const Entry *Best( float now, bool includeServer ) const;		// P15bc.2: as Best( now ), but a Server entry is never the "other" pick when includeServer is false
 	const Entry *Best( float now ) const;		// the newest fresh Seen, else the newest other entry
 	void NoteBomb( BombKind k, const Vec3 *pos, bool allowed, float now );	// allowed == false: the position is never stored
 	bool BombPos( Vec3 &out ) const;
