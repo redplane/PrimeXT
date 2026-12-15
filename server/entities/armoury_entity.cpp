@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_armoury.h"
 #include "weapons/tf_ammo.h"
 #include "tf_vip_server.h"
+#include "bot/tf_bot_manager.h"
 #include "weapons/tf_grenade.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_ground_weapon.h"
@@ -130,7 +131,7 @@ void CArmoury::ArmouryTouch( CBaseEntity *pOther )
 	const tf_weapon_registry::WeaponEntry *entry = map ? tf_weapon_registry::FindByClassname( map->classname ) : NULL;
 	if( !entry )
 		return;
-	if(( pPlayer->pev->flags & FL_FAKECLIENT ) && !tf_weapon_registry::BotMayCarry( entry->weaponClass ))
+	if(( pPlayer->pev->flags & FL_FAKECLIENT ) && !tf_weapon_registry::BotMayCarry( entry->weaponClass ) && !tf_bot_manager::ShieldPickupOk( pPlayer, false ))
 		return;	// P15az.5 (D12): a bot never picks up a shield
 	if( tf_vip_server::RefusesPickup( pPlayer, map->classname ))
 		return;	// P15ba.3 (D5): the VIP takes nothing from an armoury

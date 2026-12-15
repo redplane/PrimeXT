@@ -443,6 +443,19 @@ void CTfBot::ShieldPostureStep( CBasePlayer *pl, float now )
 		m_adv.samples++;
 		if( in.shieldActive )
 			m_adv.up++;
+		const bool fighting = in.task == TaskId::FightEnemy || in.task == TaskId::ThrowGrenade || in.task == TaskId::DestroyBreakable;		// P15bb.6
+		if( fighting )
+		{
+			m_adv.fightSamples++;
+			if( !in.shieldActive )
+				m_adv.fightLowered++;
+		}
+		else
+		{
+			m_adv.moveSamples++;
+			if( in.shieldActive )
+				m_adv.moveUp++;
+		}
 		if( now - m_adv.startAt > 1.0f )
 		{
 			m_adv.afterFirst++;

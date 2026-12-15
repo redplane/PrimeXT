@@ -280,7 +280,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 		{
 			// news without a sighting: a shot, a footstep, a hit, a radar dot -> walk there (never aim at it unseen)
 			const Entry *best = m_mem.Best( now );
-			if( best && best->src != KnowSource::Seen && ( best->src != KnowSource::Server || m_role == Role::None ) && best->time > m_huntDoneAt && now - m_huntDoneAt > 4.0f )		// only news newer than the last hunt, and not right after one (a heard shot is walked to once)
+			if( best && best->src != KnowSource::Seen && ( best->src != KnowSource::Server || m_role == Role::None ) && best->time > m_huntDoneAt && now - m_huntDoneAt > ( ShieldCarrier() ? 2.0f : 4.0f ))		// P15bb.6 (D6): a shield carrier re-arms its hunt every 2 s so it keeps pushing		// only news newer than the last hunt, and not right after one (a heard shot is walked to once)
 			{
 				m_huntPos = Vector( best->pos.x, best->pos.y, best->pos.z );
 				m_huntUntil = now + 8.0f;
@@ -291,13 +291,16 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 	}
 
 	// a better weapon lying in view
-	if( !haveSeen && m_role == Role::None && m_pc.item.valid && tf_bot_perception::PickupEnabled() && !m_tasks.Has( TaskId::PickupItem ) && !m_tasks.Has( TaskId::HuntEnemy ))
+	const bool shieldItem = m_pc.item.valid && m_pc.item.weaponClass == kClassShield;		// P15bb.6: a shield offered by perception passed the pick-up rule (and is not gated by tf_bot_pickup_weapons)
+	const bool roleFree = m_role == Role::None || ( shieldItem && m_role != Role::Carry && m_role != Role::Rush && m_role != Role::Fetch && m_role != Role::Escape && m_role != Role::Defuse && m_role != Role::VipEscape );
+	if( !haveSeen && roleFree && m_pc.item.valid && ( shieldItem || tf_bot_perception::PickupEnabled()) && !m_tasks.Has( TaskId::PickupItem ) && ( shieldItem || !m_tasks.Has( TaskId::HuntEnemy )))
 	{
 		CBasePlayerItem *primary = pl->m_rgpPlayerItems[0];
-		if( ShouldPickUp( ClassOf( primary ), m_pc.item.weaponClass, m_difficulty, m_personality, false ))
+		if( m_pc.item.weaponClass == kClassShield || ShouldPickUp( ClassOf( primary ), m_pc.item.weaponClass, m_difficulty, m_personality, false ))		// P15bb.6 (D7): a shield perception offered passed the pick-up rule
 		{
 			m_itemPos = m_pc.item.pos;
 			m_itemEnt = m_pc.item.ent;
+			m_itemShield = shieldItem;
 			m_itemUntil = now + 12.0f;
 			m_tasks.Push( TaskStack::Make( TaskId::PickupItem ));
 		}
@@ -306,6 +309,17 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 	ReactTick( pl, now, haveSeen );		// P15bb.2: the answer to a hit: turn, fight, or cover
 	VsShieldStep( pl, now );		// P15ba.8: the tactic against a shield holder (D5, D11), then the bot's own shield posture (D1, D2)
 	ShieldPostureStep( pl, now );
+	{	// P15bb.6: a shield the bot did not get from the kit (a pick-up)
+		const bool held = ShieldCarrier();
+		if( held && !m_hadShield )
+		{
+			m_hadShield = true;
+			if( !m_isVip )		// the VIP's kit is not a pick-up
+			ALERT( at_console, "TFBOT shield-carrier slot=%d team=%s why=pickup\n", m_index, pl->m_szTeamName[0] ? pl->m_szTeamName : "none" );
+		}
+		else if( !held )
+			m_hadShield = false;
+	}
 	NoteKnown( now );		// P15ba.10: what the bot knows about the enemies, then the grenade check
 	if( m_throw.active && m_tasks.Current().id != TaskId::ThrowGrenade )
 		AbortThrow( "preempted" );		// a higher task (a fight while hit, the bomb, the blind retreat) took over: the pin goes back in
@@ -851,9 +865,19 @@ void CTfBot::PickupStep( CBasePlayer *pl, float dt )
 			m_itemUntil = 0.0f;
 		return;
 	}
-	if( now > m_itemUntil || dist < 40.0f )
+	if( now > m_itemUntil || dist < ( m_itemShield ? 10.0f : 40.0f ))
 	{
 		m_tasks.Remove( TaskId::PickupItem );
+		return;
+	}
+	if( m_itemShield && dist < 80.0f )
+	{
+		// P15bb.6: the last steps straight onto the shield (the direct walk stops 24 u short, and a lying shield's touch box is small)
+		const float moveYaw = atan2f( d.y, d.x ) * kRad2Deg;
+		m_viewYaw = TurnToward( m_viewYaw, moveYaw, RowFor( m_difficulty ).turnRate * 1.5f, dt );
+		float fwd, side;
+		MoveFromDirection( m_viewYaw, moveYaw, pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed, fwd, side );
+		Send( pl, fwd, side, 0.0f, 0, dt );
 		return;
 	}
 	if( WalkTo( pl, m_itemPos, dt, dist < 150.0f ) && dist >= 150.0f )

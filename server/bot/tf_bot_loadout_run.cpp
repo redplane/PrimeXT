@@ -116,6 +116,49 @@ void CTfBot::GiveRolledPrimary( CBasePlayer *pl, const char *why )
 	ALERT( at_console, "TFBOT loadout slot=%d class=%s p=%.0f roll=%.2f preferred=%d weapon=%s stripped=%s why=%s\n", m_index, ClassName( m_class ), m_pref, rollPref, preferred ? 1 : 0, we->classname, stripped, why ? why : "" );
 }
 
+// P15bb.6 (D4): the shield kit: the HUD-slot-1 items go without a drop, the ballistic shield is given and selected (it starts raised); the pistol and the knife stay
+void CTfBot::GiveShieldKit( CBasePlayer *pl, const char *why )
+{
+	if( !pl || !pl->IsAlive())
+		return;
+	if( g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->IsVip( pl ))
+		return;		// the VIP kit is fixed (P15ba.3)
+	char stripped[32] = "none";
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+	{
+		CBasePlayerItem *next = nullptr;
+		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = next )
+		{
+			next = it->m_pNext;
+			const int wid = it->iWeaponID();
+			if( it->TF_IsBomb() || wid <= 0 || wid >= MAX_WEAPONS || CBaseWeaponContext::ItemInfoArray[wid].iSlot != 0 )
+				continue;
+			if( !strcmp( STRING( it->pev->classname ), "weapon_ballisticshield" ))
+				continue;		// already carrying one
+			strncpy( stripped, STRING( it->pev->classname ), sizeof( stripped ) - 1 );
+			stripped[sizeof( stripped ) - 1] = 0;
+			if( g_pGameRules && pl->m_pActiveItem == it )
+				g_pGameRules->GetNextBestWeapon( pl, it );
+			pl->RemovePlayerItem( it );
+			it->Kill();
+		}
+	}
+	if( !pl->HasNamedPlayerItem( "weapon_ballisticshield" ))
+	{
+		tf_vip_server::GrantScope grant;		// the bot-shield rule (P15az.5 D12) lets this server give through
+		pl->GiveNamedItem( "weapon_ballisticshield" );
+	}
+	m_hadShield = true;
+	pl->SelectItem( "weapon_ballisticshield", tf_weapon_switch::How::Instant );
+	ALERT( at_console, "TFBOT loadout slot=%d class=%s shield=1 stripped=%s why=%s\n", m_index, ClassName( m_class ), stripped, why ? why : "" );
+}
+
+bool CTfBot::ShieldCarrier( void ) const
+{
+	CBasePlayer *pl = Player();
+	return pl && pl->IsAlive() && pl->HasNamedPlayerItem( "weapon_ballisticshield" );
+}
+
 void CTfBot::RefillReserve( bool enabled )
 {
 	CBasePlayer *pl = Player();

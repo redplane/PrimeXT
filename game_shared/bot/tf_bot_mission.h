@@ -35,6 +35,7 @@ struct SelfState
 	bool arming;
 	bool hit;		// damaged in the last second
 	float defuseLeft = 10.0f;	// SF: seconds of defusing still needed (10 until the defuse started: a defuse in progress is not given up while it can still finish)
+	bool shieldCarrier = false;	// P15bb.6: this bot holds the ballistic shield: it leads, never guards, covers, defends or camps
 };
 
 struct TeamState
