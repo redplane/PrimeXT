@@ -972,7 +972,6 @@ void EndFrame( void )
 void ClientPrecache( void )
 {
 	// setup precaches always needed
-	PRECACHE_SOUND("player/sprayer.wav");			// spray paint sound for PreAlpha
 	
 	// PRECACHE_SOUND("player/pl_jumpland2.wav");		// UNDONE: play 2x step sound
 	
@@ -1200,7 +1199,8 @@ void PlayerCustomization( edict_t *pEntity, customization_t *pCust )
 	switch (pCust->resource.type)
 	{
 	case t_decal:
-		pPlayer->SetCustomDecalFrames(pCust->nUserData2); // Second int is max # of frames.
+		// P15bj.1: sprays are not supported: an uploaded logo is never used (the player keeps no custom decal frames)
+		ALERT( at_aiconsole, "TFSPRAY custom logo ignored player=%d\n", pPlayer->entindex( ));
 		break;
 	case t_sound:
 	case t_skin:

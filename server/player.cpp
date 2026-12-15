@@ -3662,74 +3662,7 @@ const char *CBasePlayer::TeamID( void )
 }
 
 
-//==============================================
-// !!!UNDONE:ultra temporary SprayCan entity to apply
-// decal frame at a time. For PreAlpha CD
-//==============================================
-class CSprayCan : public CBaseEntity
-{
-	DECLARE_CLASS( CSprayCan, CBaseEntity );
-public:
-	void	Spawn( CBaseEntity *pOwner );
-	void	Think( void );
-
-	virtual int ObjectCaps( void ) { return FCAP_DONT_SAVE; }
-};
-
-void CSprayCan::Spawn( CBaseEntity *pOwner )
-{
-	SetAbsOrigin( pOwner->GetAbsOrigin() + Vector ( 0, 0, 32 ));
-	SetAbsAngles( pOwner->pev->v_angle );
-	pev->owner = pOwner->edict();
-	pev->frame = 0;
-
-	SetNextThink( 0.1 );
-	EMIT_SOUND( edict(), CHAN_VOICE, "player/sprayer.wav", 1, ATTN_NORM );
-}
-
-void CSprayCan::Think( void )
-{
-	TraceResult	tr;	
-	int playernum;
-	int nFrames;
-	CBasePlayer *pPlayer;
-	
-	pPlayer = (CBasePlayer *)GET_PRIVATE(pev->owner);
-
-	if (pPlayer)
-		nFrames = pPlayer->GetCustomDecalFrames();
-	else
-		nFrames = -1;
-
-	playernum = ENTINDEX(pev->owner);
-	
-	// ALERT(at_console, "Spray by player %i, %i of %i\n", playernum, (int)(pev->frame + 1), nFrames);
-
-	UTIL_MakeVectors( GetAbsAngles( ));
-	UTIL_TraceLine( GetAbsOrigin(), GetAbsOrigin() + gpGlobals->v_forward * 128, dont_ignore_monsters, pev->owner, &tr );
-
-	// No customization present.
-	if (nFrames == -1)
-	{
-		CBaseEntity *pEntity = CBaseEntity::Instance( tr.pHit );
-
-		if( pEntity && UTIL_GetModelType( pEntity->pev->modelindex ) == mod_studio )
-			UTIL_StudioDecalTrace( &tr, "decal_ban4" );
-		else 
-			UTIL_DecalTrace( &tr, "decal_ban4" );
-
-		UTIL_Remove( this );
-	}
-	else
-	{
-		UTIL_PlayerDecalTrace( &tr, playernum, pev->frame );
-		// Just painted last custom frame.
-		if( pev->frame++ >= (nFrames - 1))
-			UTIL_Remove( this );
-	}
-
-	SetNextThink( 0.1 );
-}
+// P15bj.1: no CSprayCan: sprays are not supported (impulse 201 is refused in ImpulseCommands)
 
 class CBloodSplat : public CBaseEntity
 {
@@ -3914,23 +3847,8 @@ void CBasePlayer::ImpulseCommands( )
 		break;
 		}
 	case 201:// paint decal
-		if ( gpGlobals->time < m_flNextDecalTime )
-		{
-			// too early!
-			break;
-		}
-
-		UTIL_MakeVectors( pev->v_angle );
-		UTIL_TraceLine( EyePosition(), EyePosition() + gpGlobals->v_forward * 128, dont_ignore_monsters, edict(), &tr );
-
-		if ( tr.flFraction != 1.0 )
-		{
-			// line hit something, so paint a decal
-			m_flNextDecalTime = gpGlobals->time + decalfrequency.value;
-			CSprayCan *pCan = GetClassPtr((CSprayCan *)NULL);
-			pCan->Spawn( this );
-		}
-
+		// P15bj.1: sprays are not supported (decided by the human 2026-12-15): the spray impulse does nothing, single-player and multiplayer alike
+		ALERT( at_console, "TFSPRAY refused player=%d (sprays are not supported)\n", entindex( ));
 		break;
 
 	default:
