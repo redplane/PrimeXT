@@ -204,6 +204,8 @@ extern void *KB_Find( const char *name );
 extern void CL_CreateMove( float frametime, struct usercmd_s *cmd, int active );
 extern int CL_IsDead( void );
 extern void V_CalcRefdef( struct ref_params_s *pparams );
+extern bool V_IntermissionActive( void );	// P15be.1: an intermission view is latched: no v_ model is drawn
+extern void V_ResetIntermission( void );	// P15be.1: HUD_VidInit forgets the intermission view
 
 extern void CreateDecal(const Vector &p, const Vector &n, float ang, const char *sz, int flags = 0, int eIdx = 0, int mIdx = 0, bool source = true);
 

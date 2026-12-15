@@ -3133,6 +3133,10 @@ void CStudioModelRenderer :: DrawViewModel( void )
 	if( FBitSet( RI->params, RP_THIRDPERSON ) || CL_IsDead() || !UTIL_IsLocal( RI->view.entity ))
 		return;
 
+	// P15be.1: the weapon is hidden in the intermission view
+	if( V_IntermissionActive( ))
+		return;
+
 	if( !RP_NORMALPASS( ) )
 		return;
 

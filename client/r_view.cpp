@@ -15,7 +15,9 @@
 #include "gl_cvars.h"
 #include "tf_view_tilt.h"
 #include "tf_view_frame.h"
+#include "tf_intermission_view.h"
 #include <mathlib.h>
+#include <vector>
 
 // thirdperson camera
 void CAM_Think( void ) {}
@@ -24,7 +26,6 @@ extern "C" {
 	int DLLEXPORT CL_IsThirdPerson(void) { return (gHUD.m_iCameraMode ? 1 : 0); }
 }
 
-cl_entity_t *v_intermission_spot;
 float v_idlescale;
 static bool is_paused = false;
 
@@ -636,56 +637,138 @@ void V_CalcCameraRefdef( struct ref_params_s *pparams )
 	}
 }
 
-#define MAX_SPOTS	16
+// P15be.1: the intermission view is latched BY VALUE (tf_intermission_view): no cl_entity_t pointer survives a frame, so a map change that frees the client entity array can not leave a dangling view entity.
+static tf_intermission_view::Latch g_intermissionView;
+static Vector g_lastVieworg, g_lastViewangles;	// the previous drawn frame (the last resort when even the local player cannot be read)
+static bool g_haveLastView = false;
 
 //==========================
-// V_FindIntermisionSpot
+// V_ResetIntermission: HUD_VidInit (every map load, map change, reconnect, new connection)
 //==========================
-cl_entity_t *V_FindIntermisionSpot( struct ref_params_s *pparams )
+void V_ResetIntermission( void )
 {
-	int i, j, spotindex[MAX_SPOTS];
-	cl_entity_t *ent;
+	g_intermissionView.Reset();
+	g_haveLastView = false;
+}
 
-	// found intermission point
-	for( i = 0, j = 0; i < pparams->max_entities; i++ )
+// the intermission spots the client knows now: entities after the players with EFLAG_INTERMISSION; present = in the latest packet. The latest packet is the highest curstate.messagenum of any
+// entity (every entity of one packet shares it): the local player is not used, he is not in the packet while he is not spawned or is spectating
+static int V_CollectIntermissionSpots( int maxclients, int maxentities, std::vector<tf_intermission_view::SpotCandidate> &out, int *flagged )
+{
+	int present = 0;
+	int latest = 0;
+
+	*flagged = 0;
+	for( int i = 1; i < maxentities; i++ )
 	{
-		ent = GET_ENTITY( i );
+		cl_entity_t *ent = GET_ENTITY( i );
+		if( ent && ent->curstate.messagenum > latest )
+			latest = ent->curstate.messagenum;
+	}
 
-		if( ent && ent->curstate.eflags & EFLAG_INTERMISSION )
+	for( int i = maxclients + 1; i < maxentities; i++ )
+	{
+		cl_entity_t *ent = GET_ENTITY( i );
+		if( !ent || !( ent->curstate.eflags & EFLAG_INTERMISSION ))
+			continue;
+
+		tf_intermission_view::SpotCandidate c;
+		c.entIndex = i;
+		c.present = ent->curstate.messagenum == latest;
+		for( int k = 0; k < 3; k++ )
 		{
-			spotindex[j] = ent->index;
-			if( ++j >= MAX_SPOTS ) break; // full
+			c.origin[k] = ent->curstate.origin[k];
+			c.angles[k] = ent->curstate.angles[k];
 		}
-	}	
-	
-	// ok, we have list of intermission spots
-	if( j != 0 )
+		(*flagged)++;
+		if( c.present )
+			present++;
+		out.push_back( c );
+	}
+	return present;
+}
+
+//==========================
+// V_ChooseIntermissionView: once per intermission (D2, D3): a random present spot, else the player's own view, else the previous frame
+//==========================
+static void V_ChooseIntermissionView( struct ref_params_s *pparams )
+{
+	using namespace tf_intermission_view;
+
+	std::vector<SpotCandidate> spots;
+	int flagged = 0;
+	const int present = V_CollectIntermissionSpots( pparams->maxclients, pparams->max_entities, spots, &flagged );
+	const int chosen = ChooseSpot( spots.empty() ? nullptr : spots.data(), (int)spots.size(), (unsigned)RANDOM_LONG( 0, 0x7fffffff ));
+	const bool playerReadable = GET_LOCAL_PLAYER() != NULL;
+	const Source src = Resolve( chosen, playerReadable );
+
+	Vector org, ang;
+	int entIndex = -1;
+	if( src == Source::Spot )
 	{
-		if( j > 1 ) j = RANDOM_LONG( 0, j );
-		ent = GET_ENTITY( spotindex[j-1] );
+		org = Vector( spots[chosen].origin );
+		ang = Vector( spots[chosen].angles );
+		entIndex = spots[chosen].entIndex;
+	}
+	else if( src == Source::PlayerView )
+	{
+		org = pparams->simorg + pparams->viewheight;
+		ang = pparams->cl_viewangles;
+	}
+	else if( g_haveLastView )
+	{
+		org = g_lastVieworg;
+		ang = g_lastViewangles;
 	}
 	else
 	{
-		// defaulted to player view
-		ent = gEngfuncs.GetLocalPlayer();
-	}	
+		org = pparams->vieworg;
+		ang = pparams->viewangles;
+	}
 
-	return ent;
+	g_intermissionView.Store( src, entIndex, org, ang );
+	gEngfuncs.Con_Printf( "TFINTERMISSION client n=%d view=%s ent=%d spots=%d/%d origin=%.1f %.1f %.1f angles=%.1f %.1f %.1f map=%s\n", g_intermissionView.Serial(), SourceName( src ), entIndex,
+		present, flagged, org.x, org.y, org.z, ang.x, ang.y, ang.z, gEngfuncs.pfnGetLevelName());
+}
+
+#ifdef TF_DEV_TESTS
+// tf_dev_intermission_dump
+void TF_IntermissionDump( void )
+{
+	std::vector<tf_intermission_view::SpotCandidate> spots;
+	int flagged = 0;
+	const int maxclients = gEngfuncs.GetMaxClients();
+	const int present = V_CollectIntermissionSpots( maxclients, tr.viewparams.max_entities > 0 ? tr.viewparams.max_entities : 2048, spots, &flagged );
+	for( const auto &c : spots )
+		gEngfuncs.Con_Printf( "TFINTERMISSION dump ent=%d present=%d origin=%.1f %.1f %.1f angles=%.1f %.1f %.1f\n", c.entIndex, c.present ? 1 : 0, c.origin[0], c.origin[1], c.origin[2], c.angles[0], c.angles[1], c.angles[2] );
+	gEngfuncs.Con_Printf( "TFINTERMISSION dump total=%d present=%d latch has=%d kind=%s ent=%d serial=%d\n", flagged, present, g_intermissionView.Has() ? 1 : 0,
+		tf_intermission_view::SourceName( g_intermissionView.Kind()), g_intermissionView.EntIndex(), g_intermissionView.Serial());
+}
+#endif
+
+// the intermission view is latched (the renderer must not draw the v_ model then: it re-sets the model every frame)
+bool V_IntermissionActive( void )
+{
+	return g_intermissionView.Has();
 }
 
 //==========================
 // V_CalcIntermisionRefdef
 //==========================
-void V_CalcIntermisionRefdef( struct ref_params_s *pparams )
+void V_CalcIntermisionRefdef( struct ref_params_s *pparams, bool begin )
 {
-          if( !v_intermission_spot )
-          	v_intermission_spot = V_FindIntermisionSpot( pparams );
+	if( begin )
+		V_ChooseIntermissionView( pparams );
 
-	pparams->vieworg = v_intermission_spot->origin;
-	pparams->viewangles = v_intermission_spot->angles;
+	if( g_intermissionView.Has())
+	{
+		pparams->vieworg = Vector( g_intermissionView.Origin());
+		pparams->viewangles = Vector( g_intermissionView.Angles());
+	}
 
-	cl_entity_t *view = GET_VIEWMODEL();	
-	view->model = NULL;
+	cl_entity_t *view = GET_VIEWMODEL();
+	if( view )
+		view->model = NULL;
 
 	// allways idle in intermission
 	float old = v_idlescale;
@@ -700,6 +783,9 @@ void V_CalcIntermisionRefdef( struct ref_params_s *pparams )
 void V_CalcThirdPersonRefdef( struct ref_params_s * pparams )
 {
 	static float lasttime, oldz = 0;
+
+	if( !GET_LOCAL_PLAYER())
+		return;	// P15be.1 (D8): the local player is missing
 
 	pparams->vieworg = pparams->simorg;
 	pparams->vieworg += pparams->viewheight;
@@ -752,6 +838,8 @@ void V_CalcThirdPersonRefdef( struct ref_params_s * pparams )
 	pitch /= -3.0;
 
 	cl_entity_t *ent = GET_LOCAL_PLAYER();
+	if( !ent )
+		return;	// P15be.1: never dereference a missing local player
 
 	// slam local player's pitch value
 	ent->angles[PITCH] = pitch;
@@ -1042,9 +1130,11 @@ void V_CalcRefdef( struct ref_params_s *pparams )
 	if( is_paused ) 
 		return;
 
+	const bool beginIntermission = g_intermissionView.Begin( pparams->intermission != 0 );	// P15be.1: true on the first intermission frame only
+
 	if( pparams->intermission )
 	{
-		V_CalcIntermisionRefdef( pparams );
+		V_CalcIntermisionRefdef( pparams, beginIntermission );
 	}
 	else if( pparams->viewentity > pparams->maxclients )
 	{
@@ -1059,4 +1149,9 @@ void V_CalcRefdef( struct ref_params_s *pparams )
 		V_CalcFirstPersonRefdef( pparams );
 		TF_ApplyViewFrameOverride( GET_VIEWMODEL());	// P15as.2: the stab's reverse draws stab_start backwards
 	}
+
+	// P15be.1: the last drawn view, the last resort of an intermission that cannot read even the local player
+	g_lastVieworg = pparams->vieworg;
+	g_lastViewangles = pparams->viewangles;
+	g_haveLastView = true;
 }

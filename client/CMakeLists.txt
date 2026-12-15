@@ -66,6 +66,8 @@ list(APPEND CLDLL_SOURCES
 	"tf_eye_height_selftest.cpp"
 	"tf_player_anim_selftest.cpp"
 	"tf_mode_selftest.cpp"
+	"tf_intermission_view.cpp"
+	"tf_intermission_selftest.cpp"
 	"tf_vip_selftest.cpp"
 	"tf_version_selftest.cpp"
 	"tf_locked_rules_selftest.cpp"

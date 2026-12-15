@@ -31,6 +31,7 @@
 #include "nodes.h"
 #include "weapons.h"
 #include "tf_corpse_support.h"
+#include "info_intermission.h"
 #include "bot/tf_bot_manager.h"
 #include "soundent.h"
 #include "monsters.h"
@@ -5891,19 +5892,16 @@ void CRevertSaved :: LoadThink( void )
 //=========================================================
 // Multiplayer intermission spots.
 //=========================================================
-class CInfoIntermission : public CPointEntity
-{
-	DECLARE_CLASS( CInfoIntermission, CPointEntity );
-public:
-	void Spawn( void );
-	void Think( void );
-};
+BEGIN_DATADESC( CInfoIntermission )
+	DEFINE_FIELD( m_vecViewAngles, FIELD_VECTOR ),
+END_DATADESC()
 
 void CInfoIntermission::Spawn( void )
 {
 	pev->solid = SOLID_NOT;
 	pev->effects = EF_NODRAW;
 	pev->v_angle = g_vecZero;
+	m_vecViewAngles = pev->angles;	// P15be.1: what the map maker set, until the aim at the target is found
 
 	pev->nextthink = gpGlobals->time + 2;// let targets spawn!
 }
@@ -5918,6 +5916,7 @@ void CInfoIntermission::Think ( void )
 	if ( !FNullEnt(pTarget) )
 	{
 		pev->v_angle = UTIL_VecToAngles( (pTarget->GetAbsOrigin() - GetAbsOrigin()).Normalize() );
+		m_vecViewAngles = pev->v_angle;	// P15be.1: the client view looks at the target
 	}
 }
 

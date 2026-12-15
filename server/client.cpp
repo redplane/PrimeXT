@@ -70,6 +70,7 @@
 #include "weapons/tf_player_anim.h"
 #include "tf_eye_server.h"
 #include "tf_vip_server.h"
+#include "tf_intermission_server.h"
 #include "weapons/tf_weapon_pose.h"
 #include <locale>
 
@@ -829,6 +830,9 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 		}
 	}
 
+#ifdef TF_DEV_TESTS
+	tf_intermission_server::OnServerActivate();	// P15be.1: the autospots of the dev cvar
+#endif
 	tf_nav_world::LevelInit();	// P14b: load maps/<map>.pwf (one TFNAV line)
 	tf_bot_manager::LevelStart();	// P15o: forget the controllers, load the names, re-add the quota in 2 s
 
@@ -1332,6 +1336,10 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 {
 	int	i;
 
+	// P15be.1 (D5, D7): an info_intermission is sent to every client, invisibly, whatever the PVS; only that class takes this branch, every other decision below is unchanged
+	if ( tf_intermission_server::IsSpot( ent ))
+		return tf_intermission_server::FillSpotState( state, e, ent );
+
 	// don't send if flagged for NODRAW and it's not the host getting the message
 	if ( ( ent->v.effects == EF_NODRAW ) && ( ent != host ) )
 		return 0;
@@ -1468,11 +1476,6 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	if( !player && ent->v.animtime && ent->v.velocity == g_vecZero && pEntity->m_hParent == NULL )
 	{
 		state->eflags |= EFLAG_SLERP;
-	}
-
-	if( FClassnameIs( &ent->v, "info_intermission" ))
-	{
-		state->eflags |= EFLAG_INTERMISSION;
 	}
 
 	state->scale	  = ent->v.scale;

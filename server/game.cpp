@@ -12,6 +12,7 @@
 *   without written permission from Valve LLC.
 *
 ****/
+#include "tf_intermission_server.h"
 #include "extdll.h"
 #include "eiface.h"
 #include "util.h"
@@ -2804,6 +2805,9 @@ void GameDLLInit( void )
 #endif
 	CVAR_REGISTER (&tf_hl_allow);
 	tf_mode::RegisterCvars();	// P15b: tf_mode
+#ifdef TF_DEV_TESTS
+	tf_intermission_server::RegisterDevCommands();	// P15be.1
+#endif
 	tf_bomb::RegisterCvars();	// P15e: mp_c4timer (test build: tf_test_bomb)
 	// P15y: the match settings of the team modes (mp_ffa_*, mp_tdm_*) come from the configuration the mod ships. Queued once per process after the cvars exist: it runs at the first
 	// command-buffer pass, before config.cfg, the command line, the console and the server.cfg, so each of those overrides the shipped values.

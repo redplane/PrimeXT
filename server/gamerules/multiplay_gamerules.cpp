@@ -15,6 +15,7 @@
 //
 // multiplay_gamerules.cpp
 //
+#include "tf_intermission_server.h"
 #include	"extdll.h"
 #include	"util.h"
 #include	"cbase.h"
@@ -937,6 +938,7 @@ void CHalfLifeMultiplay :: GoToIntermission( void )
 
 	g_fGameOver = TRUE;
 	m_iEndIntermissionButtonHit = FALSE;
+	tf_intermission_server::LogBegin();	// P15be.1
 }
 
 #define MAX_RULE_BUFFER 1024
