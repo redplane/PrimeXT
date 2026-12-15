@@ -39,7 +39,7 @@ constexpr float kRad2Deg = 180.0f / 3.14159265f;
 
 const char *TaskLogName( TaskId id )
 {
-	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break", "retreat", "throw", "answer" };
+	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break", "retreat", "throw", "answer", "follow" };
 	const int i = (int)id;
 	return ( i >= 0 && i < (int)( sizeof( n ) / sizeof( n[0] ))) ? n[i] : "?";
 }
@@ -63,6 +63,7 @@ void CTfBot::NoteHit( const Vector &from, float now )
 
 void CTfBot::ClearKnowledge( void )
 {
+	EndFollow( "reset", gpGlobals->time );		// P15bb.7: a new life or round ends a follow
 	m_mem.Reset();
 	m_tasks.Reset();
 	m_pc = Percept();
@@ -157,6 +158,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 	BlindCheck( pl, now );		// P15ba.9: the flash state: the sight edge and the Retreat task
 	MissionStep( pl, now );		// phase C: the bomb-defuse mission (nothing in classic or outside a live round)
 	SpacingTick( pl, now );		// P15bb.5: hard and expert bots keep apart in a fight (state and radius)
+	FollowTick( pl, now );		// P15bb.7: the end checks of a shield follower and its task
 	const DifficultyRow &row = RowFor( m_difficulty );
 
 	// the target: the best of what is in view now (P15ba.6: the VIP of a VIP round counts double)
@@ -415,6 +417,7 @@ void CTfBot::RunTask( CBasePlayer *pl, float dt )
 	case TaskId::Retreat: RetreatStep( pl, dt ); break;
 	case TaskId::ThrowGrenade: ThrowStep( pl, dt ); break;
 	case TaskId::AnswerHit: AnswerStep( pl, dt ); break;
+	case TaskId::FollowShield: FollowStep( pl, dt ); break;
 	default: Send( pl, 0.0f, 0.0f, 0.0f, 0, dt ); break;
 	}
 }
@@ -556,7 +559,13 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 			m_lineHeldEnt = m_targetEnt;
 			m_lineHeldSince = now;
 		}
-		if( now - m_lineHeldSince >= kFriendLineSidestep && now >= m_sidestepUntil && now - m_sidestepAt > 1.0f )
+		if( m_followHolder )
+		{
+			// P15bb.7 (D6): a follower flips to the other side of the holder instead of the random step
+			if( ShouldFlipSide( now - m_lineHeldSince, now - m_followFlipAt ))
+				FollowFlipSide( now, "line" );
+		}
+		else if( now - m_lineHeldSince >= kFriendLineSidestep && now >= m_sidestepUntil && now - m_sidestepAt > 1.0f )
 		{
 			m_sidestepAt = now;
 			const float speed = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;
@@ -631,8 +640,8 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		}
 #endif
 	}
-	// a duel that does not end (6 s on the same target, still far): advance on him in turns of 2 s (shots through a grate or an equal fight decide nothing)
-	if( vsTactic == ShieldTactic::None && now - m_targetSince > 6.0f && dist > 250.0f && fmodf( now - m_targetSince - 6.0f, 4.0f ) < 2.0f && !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard ))
+	// a duel that does not end (6 s on the same target, still far): advance on him in turns of 2 s (P15bb.7: never a shield follower, it keeps its slot) (shots through a grate or an equal fight decide nothing)
+	if( !m_followHolder && vsTactic == ShieldTactic::None && now - m_targetSince > 6.0f && dist > 250.0f && fmodf( now - m_targetSince - 6.0f, 4.0f ) < 2.0f && !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard ))
 	{
 		m_triggerDown = false;
 		WalkTo( pl, Vector( te->pos.x, te->pos.y, te->pos.z ), dt, false );
@@ -652,7 +661,13 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		WalkTo( pl, Vector( te->pos.x, te->pos.y, te->pos.z ), dt, false );
 		return;
 	}
-	if( SpacingSlideStep( pl, axis, out.attack, m_fbWait, dt ))		// P15bb.5: a teammate too close: slide apart between shots
+	if( m_followHolder )
+	{
+		// P15bb.7 (D5): a follower stays in its slot behind the holder (and never slides: the holder is exempt from the spacing, the slot is its place)
+		if( FollowKeepSlot( pl, buttons, Vector( te->pos.x, te->pos.y, te->pos.z ), m_targetEnt, dt ))
+			return;
+	}
+	else if( SpacingSlideStep( pl, axis, out.attack, m_fbWait, dt ))		// P15bb.5: a teammate too close: slide apart between shots
 		return;
 	Send( pl, 0.0f, 0.0f, 0.0f, buttons, dt );
 }

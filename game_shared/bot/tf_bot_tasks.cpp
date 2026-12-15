@@ -21,6 +21,7 @@ float TaskStack::DefaultDesire( TaskId id )
 	case TaskId::Retreat: return 96.0f;		// P15ba.9: above a fight while hit (90), below the bomb escape (100)
 	case TaskId::ThrowGrenade: return 88.0f;	// P15ba.10: above a fight (85), below the plant (89) and a fight while hit (90)
 	case TaskId::FightEnemy: return 85.0f;
+	case TaskId::FollowShield: return 65.0f;		// P15bb.7: above a hunt (60) and the mission walk, below a fight (85)
 	case TaskId::SeekCover: return 75.0f;
 	case TaskId::HuntEnemy: return 60.0f;
 	case TaskId::PickupItem: return 50.0f;
