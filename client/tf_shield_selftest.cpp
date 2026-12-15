@@ -248,7 +248,7 @@ void TestShieldModelsComplete( void )
 		if( !e.shieldAnims || e.weaponId >= 59 )
 			continue;
 		char path[128];
-		sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
+		snprintf( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
 		int idx = 0;
 		gEngfuncs.CL_LoadModel( path, &idx );
 		const studiohdr_t *hdr = idx > 0 ? TF_ClientStudioHeader( idx ) : nullptr;
@@ -262,7 +262,7 @@ void TestShieldModelsComplete( void )
 		const tf_weapon_anim::ShieldAnimSet set = tf_weapon_anim::ResolveShield( hdr );
 		const uint32_t mask = tf_weapon_anim::ShieldMissingMask( set );
 		tf_weapon_anim::ShieldMissingLabels( mask, list, sizeof( list ));
-		sprintf_s( name, sizeof( name ), "P15az.5 shield model: %s v_ model has the required animations idle, draw, holster (missing: %s)", e.code, list );
+		snprintf( name, sizeof( name ), "P15az.5 shield model: %s v_ model has the required animations idle, draw, holster (missing: %s)", e.code, list );
 		Check( tf_weapon_anim::ShieldSetComplete( set, bashable ), name );
 		using tf_weapon_anim::ShieldRole;
 		if( tf_weapon_anim::ShieldSetComplete( set, bashable ))

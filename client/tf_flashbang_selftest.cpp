@@ -183,7 +183,7 @@ void TestFlashModel( void )
 	char list[100], name[200];
 	const uint32_t mask = tf_weapon_anim::GrenadeMissingMask( tf_weapon_anim::ResolveGrenade( hdr ));
 	tf_weapon_anim::GrenadeMissingLabels( mask, list, sizeof( list ));
-	sprintf_s( name, sizeof( name ), "P15ag model: the flashbang v_ model (%s) has all 6 grenade animations (missing: %s)", FLASHBANG_V_MODEL, list );
+	snprintf( name, sizeof( name ), "P15ag model: the flashbang v_ model (%s) has all 6 grenade animations (missing: %s)", FLASHBANG_V_MODEL, list );
 	Check( mask == 0, name );
 	// P15ag model: the animation lengths and the pin-seat frame of the weapon's own model are the header's fallbacks
 	const tf_weapon_anim::GrenadeAnimSet set = tf_weapon_anim::ResolveGrenade( hdr );
@@ -257,9 +257,9 @@ void NoEmptySoundFor( const char *who )
 	const bool armed = s.St() == tf_grenade::State::Armed;
 	s.w->ResetEmptySound();		// the hook that arms a dry click: a grenade must still stay silent
 	s.w->PlayEmptySound();
-	sprintf_s( name, sizeof( name ), "P15ag hold: %s one pullpin per pull: exactly 1 animation sent by the pull and 0 during 5 s of held Fire (got %d / %d)", who, animsAfterPull - animsBefore, CBaseWeaponContext::s_weaponAnimsSent - animsAfterPull );
+	snprintf( name, sizeof( name ), "P15ag hold: %s one pullpin per pull: exactly 1 animation sent by the pull and 0 during 5 s of held Fire (got %d / %d)", who, animsAfterPull - animsBefore, CBaseWeaponContext::s_weaponAnimsSent - animsAfterPull );
 	Check( armed && animsAfterPull - animsBefore == 1 && CBaseWeaponContext::s_weaponAnimsSent == animsAfterPull, name );
-	sprintf_s( name, sizeof( name ), "P15ag dry fire: %s pin pulled and held for 6.7 s (Armed): no empty sound", who );
+	snprintf( name, sizeof( name ), "P15ag dry fire: %s pin pulled and held for 6.7 s (Armed): no empty sound", who );
 	Check( armed && CBaseWeaponContext::s_emptySoundsPlayed == before && !s.w->PlaysEmptySound(), name );
 	s.Frame( 0 );
 	s.Run( 150, 0 );
@@ -268,7 +268,7 @@ void NoEmptySoundFor( const char *who )
 	s.Run( 100, IN_ATTACK );
 	s.w->ResetEmptySound();
 	s.w->PlayEmptySound();
-	sprintf_s( name, sizeof( name ), "P15ag dry fire: %s with the last grenade thrown / count 0 and Fire held: no empty sound", who );
+	snprintf( name, sizeof( name ), "P15ag dry fire: %s with the last grenade thrown / count 0 and Fire held: no empty sound", who );
 	Check( CBaseWeaponContext::s_emptySoundsPlayed == before, name );
 }
 

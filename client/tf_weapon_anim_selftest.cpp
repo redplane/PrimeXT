@@ -325,7 +325,7 @@ void TestNamedUspSim( void )
 	Check( s.w->Deploy(), "P15p USP: Deploy succeeds" );
 	const int sDI = s.Seq( "draw_initial" ), sD = s.Seq( "draw" ), sDE = s.Seq( "draw_empty" ), sIdle = s.Seq( "idle" ), sIE = s.Seq( "idle_empty" );
 	const int sShoot = s.Seq( "shoot" ), sSE = s.Seq( "shoot_empty" ), sRel = s.Seq( "reload" ), sREmpty = s.Seq( "reload_empty" ), sH = s.Seq( "holster" ), sHE = s.Seq( "holster_empty" );
-	sprintf_s( name, sizeof( name ), "P15p USP: the first draw plays draw_initial (seq %d, got %d), next attack %.4f is its length, the drawn flag is set", sDI, s.state.weaponanim, s.state.nextAttack );
+	snprintf( name, sizeof( name ), "P15p USP: the first draw plays draw_initial (seq %d, got %d), next attack %.4f is its length, the drawn flag is set", sDI, s.state.weaponanim, s.state.nextAttack );
 	Check( s.state.weaponanim == sDI && Near( s.state.nextAttack, tf_shoot_anim::SequenceLength( TF_ClientStudioHeader( s.state.viewmodel ), sDI )) && s.w->m_fDrawnBefore == 1, name );
 	s.state.weaponanim = -99;
 	s.Run( 200, 0 );
@@ -333,7 +333,7 @@ void TestNamedUspSim( void )
 
 	s.state.weaponanim = -99;
 	s.w->Deploy();
-	sprintf_s( name, sizeof( name ), "P15p USP: a later draw plays draw (seq %d, got %d), %.4f s", sD, s.state.weaponanim, s.state.nextAttack );
+	snprintf( name, sizeof( name ), "P15p USP: a later draw plays draw (seq %d, got %d), %.4f s", sD, s.state.weaponanim, s.state.nextAttack );
 	const float lenDraw = UspSeqLength( "draw" ), lenRel = UspSeqLength( "reload" ), lenREmpty = UspSeqLength( "reload_empty" );
 	Check( s.state.weaponanim == sD && lenDraw > 0.0f && Near( s.state.nextAttack, lenDraw ), name );
 	s.Run( (int)( lenDraw / s.dt ) + 10, 0 );
@@ -348,20 +348,20 @@ void TestNamedUspSim( void )
 	}
 	Check( shootOk == 11 && s.w->m_iClip == 1, "P15p USP: eleven pulls play shoot (the one animation, no random pick)" );
 	s.Pull();
-	sprintf_s( name, sizeof( name ), "P15p USP: the last round plays shoot_empty (seq %d, got %d), clip %d", sSE, s.state.weaponanim, s.w->m_iClip );
+	snprintf( name, sizeof( name ), "P15p USP: the last round plays shoot_empty (seq %d, got %d), clip %d", sSE, s.state.weaponanim, s.w->m_iClip );
 	Check( s.state.weaponanim == sSE && s.w->m_iClip == 0 && !s.w->HoldsLastShotPose(), name );
 	s.state.weaponanim = -99;
 	s.Run( (int)( UspSeqLength( "shoot_empty" ) / s.dt ) + 20, 0 );	// the whole shoot_empty, then the idle
-	sprintf_s( name, sizeof( name ), "P15p USP: after shoot_empty the idle_empty plays (seq %d, got %d), no held frame", sIE, s.state.weaponanim );
+	snprintf( name, sizeof( name ), "P15p USP: after shoot_empty the idle_empty plays (seq %d, got %d), no held frame", sIE, s.state.weaponanim );
 	Check( s.state.weaponanim == sIE, name );
 
 	// reload from empty
 	s.state.weaponanim = -99;
 	s.Frame( IN_RELOAD );
-	sprintf_s( name, sizeof( name ), "P15p USP: a reload from empty plays reload_empty (seq %d, got %d), %.4f s", sREmpty, s.state.weaponanim, s.state.nextAttack );
+	snprintf( name, sizeof( name ), "P15p USP: a reload from empty plays reload_empty (seq %d, got %d), %.4f s", sREmpty, s.state.weaponanim, s.state.nextAttack );
 	Check( s.state.weaponanim == sREmpty && lenREmpty > 0.0f && Near( s.state.nextAttack, lenREmpty, 0.02 ), name );
 	s.Run( (int)( lenREmpty / s.dt ) + 20, 0 );
-	sprintf_s( name, sizeof( name ), "P15p USP: the empty reload fills the magazine to 12 after %.3f s (clip %d), then the idle shows (anim %d)", lenREmpty, s.w->m_iClip, s.state.weaponanim );
+	snprintf( name, sizeof( name ), "P15p USP: the empty reload fills the magazine to 12 after %.3f s (clip %d), then the idle shows (anim %d)", lenREmpty, s.w->m_iClip, s.state.weaponanim );
 	Check( s.w->m_iClip == 12 && s.state.weaponanim == sIdle, name );
 
 	// reload with rounds left
@@ -370,7 +370,7 @@ void TestNamedUspSim( void )
 	r.Run( 200, 0 );
 	r.state.weaponanim = -99;
 	r.Frame( IN_RELOAD );
-	sprintf_s( name, sizeof( name ), "P15p USP: a reload with 5 rounds plays reload (seq %d, got %d), %.4f s", sRel, r.state.weaponanim, r.state.nextAttack );
+	snprintf( name, sizeof( name ), "P15p USP: a reload with 5 rounds plays reload (seq %d, got %d), %.4f s", sRel, r.state.weaponanim, r.state.nextAttack );
 	Check( r.state.weaponanim == sRel && lenRel > 0.0f && Near( r.state.nextAttack, lenRel, 0.02 ), name );
 	r.Run( (int)( lenRel / r.dt ) + 20, 0 );
 	Check( r.w->m_iClip == 13, "P15p USP: a reload with rounds left fills 12 + 1 (the chambered round) after the reload animation" );
@@ -399,7 +399,7 @@ void TestNamedUspSim( void )
 	UspSim h( 12, 24 );
 	h.w->Deploy();
 	h.Run( 200, 0 );
-	sprintf_s( name, sizeof( name ), "P15p USP: HolsterLength is the model's 0.4333 s (%.4f)", h.w->HolsterLength() );
+	snprintf( name, sizeof( name ), "P15p USP: HolsterLength is the model's 0.4333 s (%.4f)", h.w->HolsterLength() );
 	Check( Near( h.w->HolsterLength(), 0.4333 ), name );
 	h.w->m_fInReload = 1;
 	h.w->m_fReloadQueued = 1;
@@ -443,7 +443,7 @@ void TestMigratedModelsComplete( void )
 		if( !e.namedAnims )
 			continue;
 		char path[128];
-		sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
+		snprintf( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
 		int idx = 0;
 		gEngfuncs.CL_LoadModel( path, &idx );
 		const studiohdr_t *hdr = TF_ClientStudioHeader( idx );
@@ -458,7 +458,7 @@ void TestMigratedModelsComplete( void )
 				mask |= 1u << r;
 		char list[200], name[300];
 		MissingLabels( mask, list, sizeof( list ));
-		sprintf_s( name, sizeof( name ), "P15p migrated model: %s v_ model has all 11 animations (missing: %s)", e.code, list );
+		snprintf( name, sizeof( name ), "P15p migrated model: %s v_ model has all 11 animations (missing: %s)", e.code, list );
 		Check( mask == 0, name );
 	}
 }
@@ -824,7 +824,7 @@ void TestPredictedHolsterReal( void )
 	reset( 12 );
 	step( 0, 0 );
 	step( WEAPON_AK47, 0 );
-	sprintf_s( name, sizeof( name ), "P15p prediction: selecting the AK-47 starts the USP holster (anim %d = holster %d, pending %d, hand %d, next attack %.3f)", to.client.weaponanim, seqOf( "holster" ), pending(), to.client.m_iId, to.client.m_flNextAttack );
+	snprintf( name, sizeof( name ), "P15p prediction: selecting the AK-47 starts the USP holster (anim %d = holster %d, pending %d, hand %d, next attack %.3f)", to.client.weaponanim, seqOf( "holster" ), pending(), to.client.m_iId, to.client.m_flNextAttack );
 	Check( to.client.weaponanim == seqOf( "holster" ) && pending() == WEAPON_AK47 && to.client.m_iId == WEAPON_HKUSP && Near( to.client.m_flNextAttack, 0.4233, 0.005 ), name );
 	int cmds = 0, shots = 0;
 	while( pending() && cmds < 100 )
@@ -834,7 +834,7 @@ void TestPredictedHolsterReal( void )
 		shots += clipBefore != from.weapondata[WEAPON_HKUSP].m_iClip;
 		cmds++;
 	}
-	sprintf_s( name, sizeof( name ), "P15p prediction: the holster ends after %d commands (about 43), the AK-47 is in hand (id %d), the USP fired %d times", cmds, to.client.m_iId, shots );
+	snprintf( name, sizeof( name ), "P15p prediction: the holster ends after %d commands (about 43), the AK-47 is in hand (id %d), the USP fired %d times", cmds, to.client.m_iId, shots );
 	Check( cmds >= 40 && cmds <= 46 && to.client.m_iId == WEAPON_AK47 && shots == 0 && from.weapondata[WEAPON_HKUSP].m_iClip == 12, name );
 
 	// the same with an empty USP: holster_empty
@@ -854,7 +854,7 @@ void TestPredictedHolsterReal( void )
 
 	// selecting the USP again cancels and plays draw
 	step( WEAPON_HKUSP, 0 );
-	sprintf_s( name, sizeof( name ), "P15p prediction: selecting the USP during its holster cancels the switch and plays draw (anim %d = %d, pending %d, next attack %.3f)", to.client.weaponanim, seqOf( "draw" ), pending(), to.client.m_flNextAttack );
+	snprintf( name, sizeof( name ), "P15p prediction: selecting the USP during its holster cancels the switch and plays draw (anim %d = %d, pending %d, next attack %.3f)", to.client.weaponanim, seqOf( "draw" ), pending(), to.client.m_flNextAttack );
 	Check( pending() == 0 && to.client.m_iId == WEAPON_HKUSP && to.client.weaponanim == seqOf( "draw" ) && Near( to.client.m_flNextAttack, UspSeqLength( "draw" ) - 0.01f, 0.01 ), name );	// one 10 ms command after the draw started
 
 	// a weapon with no holster animation switches at once (AK-47 -> USP)
@@ -879,7 +879,7 @@ int DeltaBits( const char *text, const char *block, const char *field )
 	const char *b = strstr( text, block );
 	if( !b ) return -1;
 	char key[96];
-	sprintf_s( key, sizeof( key ), "DEFINE_DELTA( %s,", field );
+	snprintf( key, sizeof( key ), "DEFINE_DELTA( %s,", field );
 	const char *p = strstr( b, key );
 	if( !p ) return -1;
 	const char *t = strstr( p, "DT_INTEGER," );
@@ -1026,7 +1026,7 @@ void TestShotgunModelsComplete( void )
 			continue;
 		rows++;
 		char path[128];
-		sprintf_s( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
+		snprintf( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e.code, e.code );
 		int idx = 0;
 		gEngfuncs.CL_LoadModel( path, &idx );
 		const studiohdr_t *hdr = TF_ClientStudioHeader( idx );
@@ -1043,7 +1043,7 @@ void TestShotgunModelsComplete( void )
 		char l1[200], l2[200], name[500];
 		MissingLabels( mask, l1, sizeof( l1 ));
 		ShotgunMissingLabels( smask, l2, sizeof( l2 ));
-		sprintf_s( name, sizeof( name ), "P15ai shotgun model: %s v_ model has all 14 animations (missing gun: %s, shotgun: %s)", e.code, l1, l2 );
+		snprintf( name, sizeof( name ), "P15ai shotgun model: %s v_ model has all 14 animations (missing gun: %s, shotgun: %s)", e.code, l1, l2 );
 		Check( mask == 0 && smask == 0, name );
 	}
 	Check( twoSets == 0 && rows == 2 && tf_weapon_registry::FindById( WEAPON_M3 ) && tf_weapon_registry::FindById( WEAPON_M3 )->shotgunAnims
@@ -1165,7 +1165,7 @@ void TestM3NamedSim( void )
 		r.Run( 1000, 0 );
 		bool order = r.seqs.size() >= 10 && r.seqs[0] == sSRE && r.seqs[9] == sERE;
 		for( int i = 1; i <= 8 && order; i++ ) order = r.seqs[i] == sIns;
-		sprintf_s( name, sizeof( name ), "P15ai M3: reload from empty plays start_reload_empty, 8 inserts, end_reload_empty (got %d stages), clip %d reserve %d", (int)r.seqs.size(), r.w->m_iClip, r.state.ammo[0] );
+		snprintf( name, sizeof( name ), "P15ai M3: reload from empty plays start_reload_empty, 8 inserts, end_reload_empty (got %d stages), clip %d reserve %d", (int)r.seqs.size(), r.w->m_iClip, r.state.ammo[0] );
 		Check( latched && order && r.w->m_iClip == 8 && r.state.ammo[0] == 24 && r.w->m_fReloadFromEmpty == 0 && r.seqs.size() >= 11 && r.seqs[10] == sIdle, name );
 		// each stage starts at the previous stage's length
 		bool timing = r.frameOf.size() >= 10;
@@ -1175,7 +1175,7 @@ void TestM3NamedSim( void )
 			for( int i = 0; i < 9 && timing; i++ )
 				timing = fabs( ( r.frameOf[i + 1] - r.frameOf[i] ) * r.dt - want[i] ) <= 0.025f;
 		}
-		sprintf_s( name, sizeof( name ), "P15ai M3: each reload stage starts when the previous stage's length is over (AC 12) [d0=%.3f want %.3f, d1=%.3f want %.3f, n=%d]", r.frameOf.size() > 1 ? ( r.frameOf[1] - r.frameOf[0] ) * r.dt : -1.0f,
+		snprintf( name, sizeof( name ), "P15ai M3: each reload stage starts when the previous stage's length is over (AC 12) [d0=%.3f want %.3f, d1=%.3f want %.3f, n=%d]", r.frameOf.size() > 1 ? ( r.frameOf[1] - r.frameOf[0] ) * r.dt : -1.0f,
 			r.Len( "start_reload_empty" ), r.frameOf.size() > 2 ? ( r.frameOf[2] - r.frameOf[1] ) * r.dt : -1.0f, r.Len( "insert" ), (int)r.frameOf.size() );
 		Check( timing, name );
 
@@ -1197,7 +1197,7 @@ void TestM3NamedSim( void )
 		for( int i = 0; i < 1000 && p.Count( sIns ) < 2; i++ ) p.Frame( 0 );
 		p.Frame( IN_ATTACK );
 		p.Run( 1000, 0 );
-		sprintf_s( name, sizeof( name ), "P15ai M3: a pull during insert 2 (from empty) lets it finish, 2 shells, end_reload_empty, no shot (clip %d, inserts %d)", p.w->m_iClip, p.Count( sIns ) );
+		snprintf( name, sizeof( name ), "P15ai M3: a pull during insert 2 (from empty) lets it finish, 2 shells, end_reload_empty, no shot (clip %d, inserts %d)", p.w->m_iClip, p.Count( sIns ) );
 		Check( p.w->m_iClip == 2 && p.Count( sIns ) == 2 && p.Count( sERE ) == 1 && p.Count( sShoot ) == 0 && p.Count( sSE ) == 0, name );
 		p.Clear();
 		p.Pull();
@@ -1364,7 +1364,7 @@ void TestXM1014NamedSim( void )
 		r.Run( 1000, 0 );
 		bool order = r.seqs.size() >= 9 && r.seqs[0] == sSRE && r.seqs[8] == sERE;
 		for( int i = 1; i <= 7 && order; i++ ) order = r.seqs[i] == sIns;
-		sprintf_s( name, sizeof( name ), "P15ak XM1014: reload from empty plays start_reload_empty, 7 inserts, end_reload_empty, idle (got %d stages), clip %d reserve %d", (int)r.seqs.size(), r.w->m_iClip, r.state.ammo[0] );
+		snprintf( name, sizeof( name ), "P15ak XM1014: reload from empty plays start_reload_empty, 7 inserts, end_reload_empty, idle (got %d stages), clip %d reserve %d", (int)r.seqs.size(), r.w->m_iClip, r.state.ammo[0] );
 		Check( latched && order && r.w->m_iClip == 7 && r.state.ammo[0] == 25 && r.w->m_fReloadFromEmpty == 0 && r.seqs.size() >= 10 && r.seqs[9] == sIdle, name );
 		bool timing = r.frameOf.size() >= 9;
 		for( int i = 0; i < 8 && timing; i++ )
@@ -1389,7 +1389,7 @@ void TestXM1014NamedSim( void )
 		for( int i = 0; i < 1000 && p.Count( sIns ) < 2; i++ ) p.Frame( 0 );
 		p.Frame( IN_ATTACK );
 		p.Run( 1000, 0 );
-		sprintf_s( name, sizeof( name ), "P15ak XM1014: a pull during insert 2 (from empty) lets it finish, 2 shells, end_reload_empty, no shot (clip %d, inserts %d)", p.w->m_iClip, p.Count( sIns ) );
+		snprintf( name, sizeof( name ), "P15ak XM1014: a pull during insert 2 (from empty) lets it finish, 2 shells, end_reload_empty, no shot (clip %d, inserts %d)", p.w->m_iClip, p.Count( sIns ) );
 		Check( p.w->m_iClip == 2 && p.Count( sIns ) == 2 && p.Count( sERE ) == 1 && p.Count( sShoot ) == 0 && p.Count( sSE ) == 0, name );
 		p.Clear();
 		p.Pull();
