@@ -32,7 +32,6 @@ const Choice kChoices[] = {
 	{ "weapon_p90",        "p90",        Slot::Primary,   "P90" },
 	{ "weapon_scout",      "scout",      Slot::Primary,   "Scout" },
 	{ "weapon_sg552",      "sg552",      Slot::Primary,   "SG 552" },
-	{ "weapon_tmp",        "tmp",        Slot::Primary,   "TMP" },	// P15aw
 	{ "weapon_ump45",      "ump45",      Slot::Primary,   "UMP-45" },	// P15bf.1
 	{ "weapon_xm1014",     "xm1014",     Slot::Primary,   "XM1014" },
 	{ "weapon_hkusp",      "hkusp",      Slot::Secondary, "HK USP" },
@@ -40,6 +39,7 @@ const Choice kChoices[] = {
 	{ "weapon_glock17",    "glock17",    Slot::Secondary, "Glock 17" },
 	{ "weapon_deagle",     "deagle",     Slot::Secondary, "Desert Eagle" },	// P15ay.1
 	{ "weapon_fiveseven",   "fiveseven",  Slot::Secondary, "Five-seveN" },	// P15bl.1
+	{ "weapon_tmp",        "tmp",        Slot::Secondary, "TMP" },	// P15aw, P15bn.1: a machine pistol
 	{ "weapon_knife",      "knife",      Slot::Melee,     "Knife" },
 	{ "weapon_m61",        "m61",        Slot::Explosive, "M61" },
 	{ "weapon_flashbang",  "flashbang",  Slot::Flash,     "Flashbang" },

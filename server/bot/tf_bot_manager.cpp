@@ -43,6 +43,7 @@ extern BOOL ClientConnect( edict_t *pEntity, const char *pszName, const char *ps
 extern void ClientPutInServer( edict_t *pEntity );
 #ifdef TF_DEV_TESTS
 extern void TF_Bot_RegisterAmmoCvars( void );
+extern void TF_Bot_RegisterSecondaryTest( void );		// P15bn.1
 #endif
 
 namespace
@@ -187,6 +188,7 @@ int LivingBotCarriers( int group, const CBasePlayer *except )
 void GiveBotKit( CTfBot *b, CBasePlayer *pl, const char *why )
 {
 	b->GiveRoundGrenades( pl, why );
+	b->GiveRolledSecondary( pl, why );		// P15bn.1: the HK USP or, one in four, the TMP; before the shield / primary branch so a shield carrier is covered too
 	bool shield = false;
 	const char *skip = nullptr;
 	if( ShieldsOn( &skip ))
@@ -809,6 +811,7 @@ void tf_bot_manager::RegisterCvars( void )
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_pause", Cmd_DevPause_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_ammo", Cmd_DevAmmo_f );
 	TF_Bot_RegisterAmmoCvars();
+	TF_Bot_RegisterSecondaryTest();
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_info", Cmd_DevInfo_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_order", Cmd_DevOrder_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_knows", Cmd_DevKnows_f );

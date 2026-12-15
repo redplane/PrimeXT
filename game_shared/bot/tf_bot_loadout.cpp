@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mp7.h"
 #include "weapons/mp5.h"
 #include "weapons/tmp.h"
+#include "weapons/hk_usp.h"
 #include "weapons/ump45.h"
 #include "weapons/galil.h"
 #include "weapons/p90.h"
@@ -40,7 +41,7 @@ const Row kTable[] =
 	{ WEAPON_M3, BotClass::Shotgunner }, { WEAPON_XM1014, BotClass::Shotgunner },
 	{ WEAPON_AK47, BotClass::Rifleman }, { WEAPON_FAMASG2, BotClass::Rifleman }, { WEAPON_AUGA1, BotClass::Rifleman }, { WEAPON_SG552, BotClass::Rifleman }, { WEAPON_M4A1, BotClass::Rifleman }, { WEAPON_GALIL, BotClass::Rifleman },
 	{ WEAPON_AWP, BotClass::Sniper }, { WEAPON_DRAGUNOV, BotClass::Sniper }, { WEAPON_AR10, BotClass::Sniper }, { WEAPON_SCOUT, BotClass::Sniper },
-	{ WEAPON_MP7, BotClass::SubMachineGunner }, { WEAPON_MP5NAVY, BotClass::SubMachineGunner }, { WEAPON_P90, BotClass::SubMachineGunner }, { WEAPON_MAC10, BotClass::SubMachineGunner }, { WEAPON_TMP, BotClass::SubMachineGunner }, { WEAPON_UMP45, BotClass::SubMachineGunner },
+	{ WEAPON_MP7, BotClass::SubMachineGunner }, { WEAPON_MP5NAVY, BotClass::SubMachineGunner }, { WEAPON_P90, BotClass::SubMachineGunner }, { WEAPON_MAC10, BotClass::SubMachineGunner }, { WEAPON_UMP45, BotClass::SubMachineGunner },
 };
 constexpr int kTableN = (int)( sizeof( kTable ) / sizeof( kTable[0] ));
 
@@ -130,6 +131,13 @@ float DrawPreference( float minPct, float maxPct, float roll )
 		maxPct = t;
 	}
 	return minPct + ( maxPct - minPct ) * Clamp01( roll );
+}
+
+int RollSecondary( float roll )
+{
+	if( roll != roll )
+		return WEAPON_HKUSP;		// NaN: the default pistol
+	return Clamp01( roll ) < kTmpSecondaryChance ? WEAPON_TMP : WEAPON_HKUSP;
 }
 
 int RollPrimary( BotClass c, float pPct, const PrimaryPool &pool, float rollPref, float rollPick, bool &preferred )

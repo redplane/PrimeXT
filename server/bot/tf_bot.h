@@ -103,6 +103,7 @@ public:
 	float Preference( void ) const { return m_pref; }
 	void SetClass( tf_bot::BotClass c, float pref ) { m_class = c; m_pref = pref; }
 	void GiveRolledPrimary( CBasePlayer *pl, const char *why );	// strip the old primary, roll a new one by class and preference, give and select it (tf_bot_loadout_run.cpp)
+	void GiveRolledSecondary( CBasePlayer *pl, const char *why );	// P15bn.1: roll the secondary ({ HK USP, TMP }, the TMP 25 %), swap the HUD-slot-2 item without a drop when it differs, active weapon unchanged (tf_bot_loadout_run.cpp)
 	void GiveShieldKit( CBasePlayer *pl, const char *why );		// P15bb.6: this bot carries the ballistic shield instead of a rolled primary (tf_bot_loadout_run.cpp)
 	bool ShieldCarrier( void ) const;				// P15bb.6: the bot holds a ballistic shield now (in hand or on its back): the mission leads with it, the shield posture applies
 	void RefillReserve( bool enabled );	// P15t, after pfnRunPlayerMove: 1 or 2 magazines of reserve at spawn and each time a reserve reaches 0 (tf_bot_unlimited_ammo); replaces the P15o top-up

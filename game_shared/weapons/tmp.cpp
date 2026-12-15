@@ -59,8 +59,8 @@ int CTMPWeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->pszAmmo2 = NULL;
 	p->iMaxAmmo2 = -1;
 	p->iMaxClip = TMP_MAX_CLIP;	// 30; the chambered round makes it 31 after a reload with a round left
-	p->iSlot = 0;		// Primary slot, key 1 ([RGD] wpn_tmp.cpp iSlot 0)
-	p->iPosition = 17;	// the lowest free primary position: 0 dev primary .. 16 MP5 (MAX_WEAPON_POSITIONS is 32)
+	p->iSlot = 1;		// Secondary slot, key 2 (P15bn.1: a machine pistol; [RGD] had Primary slot 0)
+	p->iPosition = 5;	// after the USP 0, Colt Python 1, Glock 17 2, Desert Eagle 3, Five-seveN 4
 	p->iFlags = ITEM_FLAG_SELECTONEMPTY;
 	p->iId = m_iId;
 	p->iWeight = TMP_WEIGHT;

@@ -26,6 +26,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_sites.h"
 #include "bot/tf_bot_mission.h"
 #include "bot/tf_bot_loadout.h"
+#include "tf_loadout_choice.h"
+#include "weapons/tmp.h"
 #include "bot/tf_bot_vip.h"
 #include "bot/tf_bot_blind.h"
 #include "bot/tf_bot_grenade.h"
@@ -1205,10 +1207,29 @@ bool InCat( BotClass c, const PrimaryPool &pool, int id )
 	return false;
 }
 
+// P15bn.1: the bot secondary roll
+void TestBotSecondaryRoll( void )
+{
+	const int tmp = IdOf( "weapon_tmp" ), usp = IdOf( "weapon_hkusp" );
+	Check( kTmpSecondaryChance == 0.25f, "P15bn.1 bot secondary: the TMP chance is 0.25" );
+	Check( RollSecondary( 0.0f ) == tmp && RollSecondary( 0.2499f ) == tmp, "P15bn.1 bot secondary: rolls 0 and 0.2499 give the TMP" );
+	Check( RollSecondary( 0.25f ) == usp && RollSecondary( 0.9999f ) == usp, "P15bn.1 bot secondary: rolls 0.25 (boundary) and 0.9999 give the HK USP" );
+	Check( RollSecondary( -1.0f ) == tmp && RollSecondary( 2.0f ) == usp && RollSecondary( NAN ) == usp, "P15bn.1 bot secondary: -1 clamps to 0 (TMP), 2 to 1 (USP), NaN gives the HK USP" );
+	bool ok = true;
+	for( int k = 0; k < 100; k++ )
+	{
+		const int id = RollSecondary( (float)k / 100.0f );
+		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( id );
+		const tf_loadout_choice::Choice *c = e ? tf_loadout_choice::FindByClassname( e->classname ) : nullptr;
+		ok = ok && c && c->slot == tf_loadout_choice::Slot::Secondary && id != IdOf( "weapon_fiveseven" ) && id != IdOf( "weapon_glock17" ) && id != IdOf( "weapon_coltpython" ) && id != IdOf( "weapon_deagle" );
+	}
+	Check( ok, "P15bn.1 bot secondary: every result is a catalogue Secondary row, never the Five-seveN, Glock 17, Colt Python or Desert Eagle" );
+}
+
 void TestBotLoadout( void )
 {
 	const PrimaryPool pool = RegistryPool();
-	Check( pool.count == 18, "loadout: the registry has 18 primaries (a new primary needs a class: update the table)" );
+	Check( pool.count == 17, "loadout: the registry has 17 primaries (P15bn.1: the TMP is a secondary) (a new primary needs a class: update the table)" );
 	bool allFound = true, exactlyOne = true;
 	for( int i = 0; i < pool.count; i++ )
 	{
@@ -1223,7 +1244,12 @@ void TestBotLoadout( void )
 	Check( InCat( BotClass::Shotgunner, pool, IdOf( "weapon_m3" )) && InCat( BotClass::Shotgunner, pool, IdOf( "weapon_xm1014" )), "loadout: Shotgunner = M3, XM1014" );
 	Check( InCat( BotClass::Rifleman, pool, IdOf( "weapon_ak47" )) && InCat( BotClass::Rifleman, pool, IdOf( "weapon_famasg2" )) && InCat( BotClass::Rifleman, pool, IdOf( "weapon_auga1" )) && InCat( BotClass::Rifleman, pool, IdOf( "weapon_m4a1" )) && InCat( BotClass::Rifleman, pool, IdOf( "weapon_galil" )), "loadout: Rifleman = AK-47, FAMAS G2, AUG A1, Galil (P15ay.2), M4A1" );
 	Check( InCat( BotClass::Sniper, pool, IdOf( "weapon_awp" )) && InCat( BotClass::Sniper, pool, IdOf( "weapon_dragunov" )) && InCat( BotClass::Sniper, pool, IdOf( "weapon_ar10" )) && InCat( BotClass::Sniper, pool, IdOf( "weapon_scout" )), "loadout: Sniper = AWP, Dragunov, AR-10, Scout" );
-	Check( InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_mp7" )) && InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_p90" )) && InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_mac10" )) && InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_tmp" )) && InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_ump45" )), "loadout: Sub-machine gunner = MP7, P90, MAC-10, TMP (P15aw), UMP-45 (P15bf.1)" );
+	Check( InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_mp7" )) && InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_p90" )) && InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_mac10" )) && InCat( BotClass::SubMachineGunner, pool, IdOf( "weapon_ump45" )), "loadout: Sub-machine gunner = MP7, P90, MAC-10, UMP-45 (P15bf.1); the TMP left it in P15bn.1" );
+	{
+		bool found = true;
+		ClassForPrimary( WEAPON_TMP, found );
+		Check( !found, "P15bn.1 loadout: the TMP is in no bot class (it is a secondary)" );
+	}
 	bool f = true;
 	ClassForPrimary( IdOf( "weapon_hkusp" ), f );
 	bool f2 = true;
@@ -3227,6 +3253,7 @@ void BotSelfTest_f( void )
 	TestBotMissionRebel();
 	TestBotMissionSf();
 	TestBotLoadout();
+	TestBotSecondaryRoll();
 	TestBotAmmo();
 	TestBotLastSeen();
 	TestBotPickupSetting();
