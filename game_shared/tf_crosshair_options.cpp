@@ -20,7 +20,7 @@ namespace
 const TypeRow kTypes[] = {
 	{ "Cross", 0 },
 	{ "Cross with dot", 1 },
-	{ "Circle", 2 },
+	{ "Circle with dot", 2 },	// P15bg.2: the label says what is drawn (the circle keeps its centre dot)
 };
 
 // Green is the client default (tf_crosshair_color "50 250 50")
