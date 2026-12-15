@@ -53,6 +53,7 @@ int CTfBot::SpacingMates( CBasePlayer *pl, Mate *out, int max ) const
 		out[n].ent = i;
 		out[n].exempt = SpacingExempt( i );
 		out[n].spacer = ob && SpacerDifficulty( ob->Difficulty());
+		out[n].waiting = ob && ob->SpacingHolding();
 		n++;
 	}
 	return n;
@@ -172,6 +173,9 @@ void CTfBot::SpacingWalkInput( CBasePlayer *pl, float moveYaw, float speed, floa
 	m_spaceLinkAt = gpGlobals->time;
 	if( !m_spacingOn )
 		return;
+	// never make a bot stuck: no wait and no step aside in a narrow place, while the path is blocked (a stuck nudge or a strafe is running) or on a non-walking link
+	if( m_spaceRadius < kSpacingDist || m_stuckSteps > 0 || gpGlobals->time < m_strafeUntil )
+		return;
 	Mate mates[32];
 	float waited[32];
 	const int n = SpacingMates( pl, mates, 32 );
@@ -201,6 +205,7 @@ void CTfBot::SpacingWalkInput( CBasePlayer *pl, float moveYaw, float speed, floa
 		mate = mates[o.waitOn].ent;
 		m_spaceWait[mate] += dt;
 		m_spaceHoldAt = gpGlobals->time;
+		m_spaceWaitAt = gpGlobals->time;
 		fwd = 0.0f;
 		side = 0.0f;
 		mode = "wait";

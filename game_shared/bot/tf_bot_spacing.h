@@ -21,7 +21,7 @@ constexpr float kSpacingUrgent = 96.0f;		// a fighting bot this close may slide 
 constexpr float kSpacingOverlap = 48.0f;		// bodies nearly touching: the only gap that slides during a shot or a burst pause (P15bb.5 measurement: sliding mid-fight cost the hit share)
 constexpr float kSpacingEnemyNear = 1500.0f;	// an enemy known within this makes spacing apply
 constexpr float kSpacingKnownFresh = 5.0f;	// ... when the note is newer than this
-constexpr float kSpacingWaitMax = 1.5f;		// the longest a walking bot waits on one mate
+constexpr float kSpacingWaitMax = 1.0f;		// the longest a walking bot waits on one mate
 constexpr float kSpacingSlideGap = 2.0f;		// at most one slide per this
 constexpr float kSpacingSlideMax = 128.0f;	// the longest slide
 constexpr float kSpacingFightSeen = 2.0f;	// a sighting this recent is a fight
@@ -41,7 +41,7 @@ bool SpacingActive( const SpacingActiveIn &in );
 // link styles are the tf_nav::MoveStyle numbers: 0 walk, 1 run, 2 crouch, 3 jump, 4 ladder, 5 swim, 6 drop
 float SpacingRadius( float freeWidth, int linkStyle );
 
-struct Mate { Vec3 pos; int ent; bool exempt; bool spacer; };		// spacer: a hard or expert bot running the rule itself
+struct Mate { Vec3 pos; int ent; bool exempt; bool spacer; bool waiting = false; };		// spacer: a hard or expert bot running the rule itself
 struct SpacingWalkIn { Vec3 self; float walkYaw; int selfEnt; float radius; const Mate *mates; int n; const float *waitedFor; bool selfLeads; };
 struct SpacingWalkOut { bool waitFwd; int waitOn; float lateral; };		// lateral in [-1, 1], left negative; waitOn: the mate's index in `mates`, -1 none
 SpacingWalkOut SpacingWalk( const SpacingWalkIn &in );

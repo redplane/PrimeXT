@@ -131,6 +131,7 @@ public:
 	// P15bb.5: hard and expert bots keep apart in a fight (tf_bot_spacing_run.cpp)
 	bool SpacingExempt( int otherEnt ) const { (void)otherEnt; return false; }		// P15bb.7 makes it true for a shield holder and his follower (the one exception)
 	bool SpacingOn( void ) const { return m_spacingOn; }
+	bool SpacingHolding( void ) const { return gpGlobals->time - m_spaceWaitAt < 0.3f; }		// it is waiting on a teammate now
 	void TestForceKnown( bool on ) { m_testKnown = on; }
 	bool SpacingWould( void ) const { return m_spaceWould; }		// the rule would apply (the baseline run switches it off with tf_dev_bot_spacing 0)
 #ifdef TF_DEV_TESTS
@@ -262,7 +263,7 @@ private:
 	const char *m_spaceWhy = "calm";
 	bool m_slideUrgent = false, m_spaceWould = false, m_testKnown = false;
 	int m_spaceLink = 0;
-	float m_spaceLinkAt = -100.0f, m_spaceHoldAt = -100.0f;
+	float m_spaceLinkAt = -100.0f, m_spaceHoldAt = -100.0f, m_spaceWaitAt = -100.0f, m_campRepickAt = -100.0f;
 	float m_holdLogAt = 0.0f, m_shotLogAt = 0.0f, m_huntDoneAt = 0.0f, m_meleeLogAt = 0.0f;
 	// phase C
 	int m_round = -1;

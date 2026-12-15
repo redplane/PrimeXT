@@ -84,6 +84,8 @@ SpacingWalkOut SpacingWalk( const SpacingWalkIn &in )
 				continue;
 			if( in.waitedFor && in.waitedFor[i] >= kSpacingWaitMax )
 				continue;
+			if( m.waiting && in.selfEnt < m.ent )
+				continue;		// no mutual waits: the lower index never waits on a mate that is itself waiting
 			if( m.spacer && in.selfEnt < m.ent )
 				continue;		// two spacers in each other's way: the higher entity index waits, the lower walks
 			if( f.len < bestWaitLen )

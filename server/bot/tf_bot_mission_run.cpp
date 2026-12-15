@@ -541,6 +541,15 @@ void CTfBot::CampStep( CBasePlayer *pl, float dt )
 			return;
 		}
 	}
+	// P15bb.5 D6: standing on a node a teammate is too close to: take another one (at most once per 5 s; the pick skips nodes by teammates)
+	if( m_campNode >= 0 && m_spacingBase && now - m_campRepickAt > 5.0f && SpacingNodeTaken( pl, tf_bot_map::Floor( m_campNode )))
+	{
+		m_campRepickAt = now;
+		const int again = PickCamp( pl, centre );
+		if( again >= 0 && again != m_campNode )
+			m_campNode = again;
+		return;
+	}
 	// arrived: stand, look toward the site, sweep a little now and then
 	if( now >= m_scanAt )
 	{

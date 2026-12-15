@@ -95,6 +95,32 @@ float Gap( CBasePlayer *a, CBasePlayer *b )
 }
 
 // the enemy in the open, in view of b1, as far as fits (800 u down to 300)
+// the most open graph node of the map: the smallest of 8 free distances (traces up to 400 u at waist height) is the largest; the same node every run
+bool OpenSpot( CBasePlayer *who, Vector &org )
+{
+	const tf_nav::Graph &gr = tf_nav_world::Graph();
+	float best = 0.0f;
+	for( int i = 0; i < gr.Count(); i++ )
+	{
+		const Vector f = tf_bot_map::Floor( i );
+		float m = 400.0f;
+		for( int k = 0; k < 8 && m > best; k++ )
+		{
+			const float r = k * 45.0f / kRad2Deg;
+			TraceResult tr;
+			UTIL_TraceLine( f + Vector( 0, 0, 36 ), f + Vector( 0, 0, 36 ) + Vector( cosf( r ), sinf( r ), 0 ) * 400.0f, ignore_monsters, nullptr, &tr );
+			m = fminf( m, tr.flFraction * 400.0f );
+		}
+		Vector o;
+		if( m > best && FloorSpot( f, who, o ))
+		{
+			best = m;
+			org = o;
+		}
+	}
+	return best > 200.0f;
+}
+
 bool PlaceEnemy( CBasePlayer *b1, CBasePlayer *en, float &yawToEnemy )
 {
 	const Vector eye = b1->pev->origin + b1->pev->view_ofs;
@@ -289,6 +315,12 @@ void Cmd_f( void )
 		Ready( en, true );
 		en->pev->flags &= ~FL_NOTARGET;
 		float yaw = 0.0f;
+		Vector openAt;
+		if( OpenSpot( b1, openAt ))
+		{
+			UTIL_SetOrigin( b1, openAt );		// fixed placement in the widest open area of the map (the same spot every run)
+			b1->pev->velocity = g_vecZero;
+		}
 		if( !PlaceEnemy( b1, en, yaw ) || !PlaceMate( b1, b2, yaw, 60.0f ))
 		{
 			Line( stage, false, "no open ground for the pair" );

@@ -2686,9 +2686,9 @@ void TestBotSpacingWalk( void )
 	m[0] = MateAt( 100.0f, 0.0f, 3 );
 	SpacingWalkOut o = SpacingWalk( in );
 	Check( o.waitFwd && o.waitOn == 0, "spacing walk: a mate 100 u ahead -> wait" );
-	waited[0] = 1.5f;
+	waited[0] = 1.0f;
 	o = SpacingWalk( in );
-	Check( !o.waitFwd, "spacing walk: after 1.5 s waited, walk on" );
+	Check( !o.waitFwd, "spacing walk: after 1.0 s waited, walk on" );
 	waited[0] = 0.0f;
 	m[0] = MateAt( 0.0f, 100.0f, 3 );		// yaw 0 faces +x; +y is the left
 	o = SpacingWalk( in );
@@ -2712,7 +2712,16 @@ void TestBotSpacingWalk( void )
 	o = SpacingWalk( in );
 	Check( o.waitFwd, "spacing walk: two spacers, the higher entity index waits" );
 	in.selfEnt = 5;
+	m[0] = MateAt( 100.0f, 0.0f, 9 );
+	m[0].waiting = true;
+	o = SpacingWalk( in );
+	Check( !o.waitFwd, "spacing walk: the lower index never waits on a mate that is waiting (no mutual waits)" );
+	in.selfEnt = 12;
+	o = SpacingWalk( in );
+	Check( o.waitFwd, "spacing walk: the higher index may wait on a waiting mate" );
+	in.selfEnt = 5;
 	m[0] = MateAt( 100.0f, 0.0f, 3 );
+	m[0].waiting = false;
 	in.selfLeads = true;
 	o = SpacingWalk( in );
 	Check( !o.waitFwd, "spacing walk: a leader (C4 carrier, VIP) never waits" );
