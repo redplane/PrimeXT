@@ -31,6 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_shield.h"
 #include "bot/tf_bot_react.h"
 #include "bot/tf_bot_spacing.h"
+#include "bot/tf_bot_cover.h"
 #include "bot/tf_bot_aim.h"
 #include "bot/tf_bot_split.h"
 #include "bot/tf_bot_shieldcarry.h"
@@ -2878,6 +2879,132 @@ void TestBotShieldRoles( void )
 	Check( Decide( LiveFacts( 0, 100.0f ), sf, Ts(), BombKind::None, false, 0.0f, 10.0f ).role != Role::None && Decide( MissionFacts{ true, Phase::Freeze, 1, 100.0f, 0, 0.0f }, sf, t, BombKind::None, false, 0.0f, 10.0f ).role == Role::None, "shield roles: no order in Freeze for a carrier either" );
 }
 
+// ---- P15bb.7: shield cover ----
+FollowCand FC( int ent, Difficulty d, float path )
+{
+	FollowCand c = { ent, d, true, true, false, false, false, false, false, path, 99.0f };
+	return c;
+}
+
+void TestBotFollowPick( void )
+{
+	FollowCand c[6];
+	Check( PickFollower( c, 0 ) == -1, "follow pick: nobody -> -1" );
+	c[0] = FC( 3, Difficulty::Easy, 100.0f );
+	c[1] = FC( 4, Difficulty::Normal, 100.0f );
+	Check( PickFollower( c, 2 ) == -1, "follow pick: easy and normal never follow" );
+	c[0] = FC( 3, Difficulty::Hard, 300.0f );
+	c[1] = FC( 4, Difficulty::Expert, 200.0f );
+	Check( PickFollower( c, 2 ) == 1, "follow pick: hard and expert follow, the shortest path wins" );
+	c[0] = FC( 7, Difficulty::Hard, 200.0f );
+	c[1] = FC( 5, Difficulty::Hard, 200.0f );
+	Check( PickFollower( c, 2 ) == 1, "follow pick: a tie goes to the lower entity index" );
+	const char *names[8] = { "dead", "not a teammate", "a holder", "the VIP", "on a bomb task", "carries the C4", "already following", "released 2.9 s ago" };
+	for( int k = 0; k < 8; k++ )
+	{
+		c[0] = FC( 3, Difficulty::Hard, 100.0f );
+		if( k == 0 ) c[0].alive = false;
+		if( k == 1 ) c[0].teammate = false;
+		if( k == 2 ) c[0].isHolder = true;
+		if( k == 3 ) c[0].isVip = true;
+		if( k == 4 ) c[0].onBombTask = true;
+		if( k == 5 ) c[0].carriesC4 = true;
+		if( k == 6 ) c[0].following = true;
+		if( k == 7 ) c[0].sinceReleased = 2.9f;
+		char nm[64];
+		snprintf( nm, sizeof( nm ), "follow pick: %s is never picked", names[k] );
+		Check( PickFollower( c, 1 ) == -1, nm );
+	}
+	c[0] = FC( 3, Difficulty::Hard, 100.0f );
+	c[0].sinceReleased = 3.1f;
+	Check( PickFollower( c, 1 ) == 0, "follow pick: released 3.1 s ago is fine again" );
+	c[0] = FC( 3, Difficulty::Hard, 1201.0f );
+	Check( PickFollower( c, 1 ) == -1, "follow pick: a path of 1201 u is too long" );
+	c[0] = FC( 3, Difficulty::Hard, 1200.0f );
+	Check( PickFollower( c, 1 ) == 0, "follow pick: a path of 1200 u is fine" );
+	c[0] = FC( 3, Difficulty::Hard, NAN );
+	Check( PickFollower( c, 1 ) == -1, "follow pick: a NaN path is never picked" );
+}
+
+void TestBotFollowActive( void )
+{
+	FollowActiveIn in = { true, true, false, false, false };
+	Check( !FollowActive( in ), "follow active: no fight, nothing known, not advancing -> off" );
+	in = { true, true, true, false, false };
+	Check( FollowActive( in ), "follow active: a fight near -> on" );
+	in = { true, true, false, true, false };
+	Check( FollowActive( in ), "follow active: an enemy known near -> on" );
+	in = { true, true, false, false, true };
+	Check( FollowActive( in ), "follow active: the holder advancing -> on" );
+	in = { false, true, true, true, true };
+	Check( !FollowActive( in ), "follow active: a dead holder -> off" );
+	in = { true, false, true, true, true };
+	Check( !FollowActive( in ), "follow active: no shield -> off" );
+}
+
+void TestBotFollowSlot( void )
+{
+	const Vec3 h = { 100.0f, 200.0f, 30.0f };
+	Vec3 s = FollowSlot( h, 0.0f, 0, kFollowBack, kFollowSide );
+	Check( Near( s.x, 44.0f ) && Near( s.y, 200.0f ) && Near( s.z, 30.0f ), "follow slot: 56 u straight behind along yaw 0, the holder's z" );
+	s = FollowSlot( h, 0.0f, 1, kFollowBack, kFollowSide );
+	Check( Near( s.x, 44.0f ) && Near( s.y, 152.0f ), "follow slot: side +1 is 48 u to the right (yaw 0 faces +x, right is -y)" );
+	s = FollowSlot( h, 0.0f, -1, kFollowBack, kFollowSide );
+	Check( Near( s.x, 44.0f ) && Near( s.y, 248.0f ), "follow slot: side -1 is 48 u to the left" );
+	s = FollowSlot( h, 90.0f, 1, kFollowBack, kFollowSide );
+	Check( Near( s.x, 148.0f ) && Near( s.y, 144.0f ), "follow slot: yaw 90, right side" );
+	s = FollowSlot( h, 180.0f, -1, kFollowBack, kFollowSide );
+	Check( Near( s.x, 156.0f ) && Near( s.y, 152.0f ), "follow slot: yaw 180, left side" );
+	s = FollowSlot( h, -90.0f, 0, kFollowBack, kFollowSide );
+	Check( Near( s.x, 100.0f ) && Near( s.y, 256.0f ), "follow slot: negative yaw, straight behind" );
+	s = FollowSlot( h, NAN, 1, kFollowBack, kFollowSide );
+	Check( Near( s.x, 100.0f ) && Near( s.y, 200.0f ) && Near( s.z, 30.0f ), "follow slot: a NaN yaw gives the holder's position" );
+	s = FollowSlot( h, 0.0f, 0, kFollowLoose, 0.0f );
+	Check( Near( s.x, 4.0f ), "follow slot: the loose slot is 96 u behind" );
+}
+
+void TestBotFollowCheck( void )
+{
+	Check( FollowCheck( true, true, 300.0f, true, true, false ) == FollowEnd::None, "follow check: all fine -> none" );
+	Check( FollowCheck( false, true, 300.0f, true, true, false ) == FollowEnd::Dead, "follow check: the holder died" );
+	Check( FollowCheck( true, false, 300.0f, true, true, false ) == FollowEnd::NoShield, "follow check: the shield was dropped" );
+	Check( FollowCheck( true, true, 1200.0f, true, true, false ) == FollowEnd::None && FollowCheck( true, true, 1201.0f, true, true, false ) == FollowEnd::Far, "follow check: far from 1201 u" );
+	Check( FollowCheck( true, true, 300.0f, false, true, false ) == FollowEnd::Far, "follow check: unreachable is far" );
+	Check( FollowCheck( true, true, NAN, true, true, false ) == FollowEnd::Far, "follow check: a NaN distance is far" );
+	Check( FollowCheck( true, true, 300.0f, true, true, true ) == FollowEnd::Mission, "follow check: a mission task ends it" );
+	Check( FollowCheck( true, true, 300.0f, true, false, false ) == FollowEnd::Inactive, "follow check: following not active" );
+	Check( FollowCheck( false, false, 5000.0f, false, false, true ) == FollowEnd::Dead, "follow check: the first match wins (dead before the rest)" );
+	Check( !strcmp( FollowEndName( FollowEnd::None ), "none" ) && !strcmp( FollowEndName( FollowEnd::Dead ), "dead" ) && !strcmp( FollowEndName( FollowEnd::NoShield ), "no-shield" )
+		&& !strcmp( FollowEndName( FollowEnd::Far ), "far" ) && !strcmp( FollowEndName( FollowEnd::Inactive ), "inactive" ) && !strcmp( FollowEndName( FollowEnd::Mission ), "mission" )
+		&& !strcmp( FollowEndName( FollowEnd::HolderLeft ), "holder-left" ), "follow check: the end names" );
+}
+
+void TestBotFollowFlip( void )
+{
+	Check( !ShouldFlipSide( 0.2f, 99.0f ), "follow flip: held 0.2 s -> no" );
+	Check( ShouldFlipSide( 0.3f, 99.0f ), "follow flip: held 0.3 s -> yes" );
+	Check( !ShouldFlipSide( 0.5f, 0.5f ), "follow flip: a flip 0.5 s ago -> no" );
+	Check( ShouldFlipSide( 0.5f, 1.0f ), "follow flip: a flip 1.0 s ago -> yes" );
+	Check( TaskStack::DefaultDesire( TaskId::FollowShield ) == 65.0f && TaskStack::DefaultDesire( TaskId::FollowShield ) > TaskStack::DefaultDesire( TaskId::HuntEnemy )
+		&& TaskStack::DefaultDesire( TaskId::FollowShield ) < TaskStack::DefaultDesire( TaskId::FightEnemy ), "follow task: desire 65, above a hunt (60), below a fight (85)" );
+}
+
+void TestBotSpacingExempt( void )
+{
+	Mate m[2];
+	m[0] = MateAt( 0.0f, 100.0f, 3, true );		// the holder (exempt)
+	m[1] = MateAt( 0.0f, 120.0f, 4 );		// another mate (still counted)
+	Check( NearestTooClose( Vec3{ 0, 0, 0 }, 157.0f, m, 2 ) == 1, "spacing exempt: the holder is skipped, another mate still counts" );
+	float waited[2] = { 0.0f, 0.0f };
+	SpacingWalkIn in = { Vec3{ 0, 0, 0 }, 0.0f, 5, 157.0f, m, 1, waited, false };
+	m[0] = MateAt( 56.0f, 24.0f, 3, true );		// the follower's own slot spot
+	SpacingWalkOut o = SpacingWalk( in );
+	Check( !o.waitFwd && o.lateral == 0.0f, "spacing exempt: the exempt holder 56 u ahead makes the bot neither wait nor step aside" );
+	m[0] = MateAt( 56.0f, 24.0f, 3, false );
+	o = SpacingWalk( in );
+	Check( o.waitFwd || o.lateral != 0.0f, "spacing exempt: the same mate not exempt does" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -2939,6 +3066,12 @@ void BotSelfTest_f( void )
 	TestBotSpacingRadius();
 	TestBotSpacingWalk();
 	TestBotSpacingSlide();
+	TestBotSpacingExempt();
+	TestBotFollowPick();
+	TestBotFollowActive();
+	TestBotFollowSlot();
+	TestBotFollowCheck();
+	TestBotFollowFlip();
 
 	TestBotShieldAllowed();
 	TestBotShieldCount();

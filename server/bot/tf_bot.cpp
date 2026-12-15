@@ -57,7 +57,7 @@ CBasePlayer *CTfBot::Player( void ) const
 
 static const char *TaskLogName( tf_bot::TaskId id )
 {
-	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break", "retreat", "throw", "answer" };
+	static const char *const n[] = { "normal", "pause", "move", "pickup", "camp", "plant", "defuse", "fight", "hunt", "cover", "escape", "break", "retreat", "throw", "answer", "follow" };
 	const int i = (int)id;
 	return ( i >= 0 && i < (int)( sizeof( n ) / sizeof( n[0] ))) ? n[i] : "?";
 }

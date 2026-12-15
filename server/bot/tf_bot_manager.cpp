@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_map.h"
 #include "bot/tf_bot_team.h"
+#include "bot/tf_bot_cover_board.h"
 #include "bot/tf_bot_shieldcarry.h"
 #include "weapons/ballistic_shield.h"
 #include "tf_loadout_server.h"
@@ -718,6 +719,9 @@ void TF_Bot_RegisterReactTest( void );
 void TF_Bot_RegisterAimTest( void );
 void TF_Bot_RegisterSplitTest( void );
 void TF_Bot_RegisterSpacingTest( void );
+void TF_Bot_RegisterCoverTest( void );
+int g_tfFriendlyVictim[33] = {};
+int g_tfFriendlyPair[33][33] = {};		// [attacker][victim]		// P15bb.7: friendly-damage lines by victim (the shield cover evidence)
 void TF_Bot_SpacingStatsFrame( void );
 cvar_t tf_dev_bot_spacing_cvar = { "tf_dev_bot_spacing", "1", 0 };		// P15bb.5: 0 = the spacing rule is off (the baseline of the evidence)
 void TF_Bot_RegisterShieldCarryTest( void );
@@ -756,6 +760,7 @@ void tf_bot_manager::RegisterCvars( void )
 	TF_Bot_RegisterSplitTest();
 	CVAR_REGISTER( &tf_dev_bot_spacing_cvar );
 	TF_Bot_RegisterSpacingTest();
+	TF_Bot_RegisterCoverTest();
 	CVAR_REGISTER( &tf_dev_flash_spare_cvar );
 	TF_Bot_RegisterBlindTest();
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_pause", Cmd_DevPause_f );
@@ -784,6 +789,7 @@ void tf_bot_manager::LevelStart( void )
 	tf_bot_nav::LevelInit();
 	tf_bot_map::LevelInit();		// phase C: the bomb sites of the map
 	tf_bot_team::Reset();
+	tf_bot_cover::Reset();		// P15bb.7
 	memset( g_shieldCount, 0, sizeof( g_shieldCount ));
 	memset( g_shieldCountDrawn, 0, sizeof( g_shieldCountDrawn ));
 	memset( g_roundCarrier, 0, sizeof( g_roundCarrier ));
@@ -859,7 +865,17 @@ void tf_bot_manager::OnDamaged( CBasePlayer *victim, entvars_t *inflictor, entva
 	{
 		CBaseEntity *a = CBaseEntity::Instance( attacker );
 		if( a && a->IsPlayer() && ((CBasePlayer *)a)->m_tfTeam == victim->m_tfTeam )
+		{
 			ALERT( at_console, "TFBOT friendly-damage attacker=%d victim=%d\n", a->entindex(), victim->entindex());
+#ifdef TF_DEV_TESTS
+			if( victim->entindex() > 0 && victim->entindex() < 33 )
+			{
+				g_tfFriendlyVictim[victim->entindex()]++;
+				if( a->entindex() > 0 && a->entindex() < 33 )
+					g_tfFriendlyPair[a->entindex()][victim->entindex()]++;
+			}
+#endif
+		}
 	}
 }
 
@@ -1129,6 +1145,7 @@ int tf_bot_manager::Kick( const char *selector, const char *why )
 void tf_bot_manager::Frame( void )
 {
 	tf_bot_team::Update();		// phase C: the team board, once per 0.5 s, before the bots run
+	tf_bot_cover::Update( gpGlobals->time );		// P15bb.7: shield cover: a follower for every shield holder
 #ifdef TF_DEV_TESTS
 	TF_Bot_SpacingStatsFrame();
 #endif

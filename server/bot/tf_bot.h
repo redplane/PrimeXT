@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_react.h"
 #include "bot/tf_bot_aim.h"
 #include "bot/tf_bot_spacing.h"
+#include "bot/tf_bot_cover.h"
 #include "nav/tf_nav_blockers.h"
 
 class CBasePlayer;
@@ -131,7 +132,15 @@ public:
 #endif
 	int GrenadeCount( CBasePlayer *pl, tf_bot::GrenadeKind k ) const;
 	// P15bb.5: hard and expert bots keep apart in a fight (tf_bot_spacing_run.cpp)
-	bool SpacingExempt( int otherEnt ) const { (void)otherEnt; return false; }		// P15bb.7 makes it true for a shield holder and his follower (the one exception)
+	bool SpacingExempt( int otherEnt ) const;		// P15bb.7 (D8): true for the shield holder this bot follows and, on a holder bot, for his follower: the one exception (tf_bot_cover_run.cpp)
+	// P15bb.7: shield cover (tf_bot_cover_run.cpp)
+	struct FollowStat { int holder = 0; float startAt = 0.0f, inSlot = 0.0f, total = 0.0f; int samples = 0, good = 0, flips = 0, evals = 0, bothBlocked = 0; };
+	int FollowingHolder( void ) const { return m_followHolder; }
+	const FollowStat &FollowStats( void ) const { return m_fs; }
+	float FollowReleasedAt( void ) const { return m_followReleasedAt; }
+	bool FollowCandidate( CBasePlayer *pl, CBasePlayer *holder, float now, tf_bot::FollowCand &out );		// the board's candidate record (D2); false: not a candidate at all
+	void StartFollow( CBasePlayer *pl, CBasePlayer *holder, float now );
+	void EndFollow( const char *why, float now );
 	bool SpacingOn( void ) const { return m_spacingOn; }
 	bool SpacingHolding( void ) const { return gpGlobals->time - m_spaceWaitAt < 0.3f; }		// it is waiting on a teammate now
 	void TestForceKnown( bool on ) { m_testKnown = on; }
@@ -212,6 +221,14 @@ private:
 	bool SpacingSlideStep( CBasePlayer *pl, const Vector &aim, bool attacking, bool burstWait, float dt );	// a fighting, standing bot slides apart between shots; true = it moved
 	bool SpacingNodeTaken( CBasePlayer *pl, const Vector &floor ) const;	// a node within the radius of a teammate (D6)
 	bool SpacingStepClear( CBasePlayer *pl, float yaw ) const;
+	// P15bb.7: shield cover (tf_bot_cover_run.cpp)
+	void FollowTick( CBasePlayer *pl, float now );		// 10 Hz from BrainDecide: the end checks, the task, the stats
+	void FollowStep( CBasePlayer *pl, float dt );		// the FollowShield task: walk to the slot, face the cover direction
+	bool FollowSlotNow( CBasePlayer *pl, Vector &slot, Vector &faceAt );	// the slot behind the holder (D4), cached 0.2 s; false: no holder
+	bool FollowActiveNow( CBasePlayer *pl, CBasePlayer *holder, float now ) const;		// D3 inputs for this bot and this holder
+	bool FollowMissionTask( CBasePlayer *pl );
+	bool FollowKeepSlot( CBasePlayer *pl, unsigned short buttons, const Vector &targetPos, int targetEnt, float dt );	// FightStep: stay within kFollowFightTol of the slot while aiming; true = it moved
+	void FollowFlipSide( float now, const char *why );
 
 	edict_t *m_edict;
 	int m_index;
@@ -266,6 +283,12 @@ private:
 	bool m_slideUrgent = false, m_spaceWould = false, m_testKnown = false;
 	int m_spaceLink = 0;
 	float m_spaceLinkAt = -100.0f, m_spaceHoldAt = -100.0f, m_spaceWaitAt = -100.0f, m_campRepickAt = -100.0f;
+	// P15bb.7
+	int m_followHolder = 0, m_followSide = 1;
+	float m_followFlipAt = -100.0f, m_followReleasedAt = -100.0f, m_followSlotAt = -100.0f, m_followGapLogAt = 0.0f, m_followSideLogAt = -100.0f, m_followTickAt = 0.0f;
+	Vector m_followSlot = Vector( 0, 0, 0 ), m_followFace = Vector( 0, 0, 0 ), m_followPlan = Vector( 0, 0, 0 );
+	int m_followSideNow = 1;		// the side the slot is on now (1 right, -1 left, 0 behind, 2 loose)
+	FollowStat m_fs;
 	float m_holdLogAt = 0.0f, m_shotLogAt = 0.0f, m_huntDoneAt = 0.0f, m_meleeLogAt = 0.0f;
 	// phase C
 	int m_round = -1;
