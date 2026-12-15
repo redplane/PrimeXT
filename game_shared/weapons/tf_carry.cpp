@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mp5.h"
 #include "weapons/tmp.h"
 #include "weapons/ump45.h"
+#include "weapons/fiveseven.h"
 #include "weapons/deagle.h"
 #include "weapons/galil.h"
 #include "weapons/p90.h"
@@ -64,6 +65,7 @@ constexpr Row kRows[] = {
 	{ WEAPON_DEAGLE, DEAGLE_DEFAULT_CARRY },	// P15ay.1
 	{ WEAPON_GALIL, GALIL_DEFAULT_CARRY },	// P15ay.2
 	{ WEAPON_UMP45, UMP45_DEFAULT_CARRY },	// P15bf.1
+	{ WEAPON_FIVESEVEN, FIVESEVEN_DEFAULT_CARRY },	// P15bl.1
 	{ WEAPON_P90, P90_DEFAULT_CARRY },
 	{ WEAPON_DRAGUNOV, DRAGUNOV_DEFAULT_CARRY },
 	{ WEAPON_FLASHBANG, FLASHBANG_DEFAULT_CARRY },	// P15ag

@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/xm1014.h"
 #include "weapons/glock17.h"
 #include "weapons/deagle.h"
+#include "weapons/fiveseven.h"
 #include "weapons/galil.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
@@ -81,6 +82,18 @@ constexpr Profile kDeagle = {
 	DEAGLE_ACC_MIN, DEAGLE_ACC_MAX, DEAGLE_ACC_WINDOW, DEAGLE_ACC_RATE,	// accMin accMax window rate
 	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
 	"Desert Eagle"
+};
+
+// Five-seveN (P15bl.1). Pistol archetype with the CS Five-SeveN values, one bullet mode (the secondary tier equals the primary).
+// [RGD] wpn_fiveseven.cpp:75-90 PrimaryAttack: air 1.5, moving 0.255, ducking 0.075, standing 0.15 (each * (1 - accuracy));
+// accuracy 0.92 at rest, -= ( 0.275 - dt ) * 0.25 per shot, clamp [0.725, 0.92]; reset to 0.92 on reload. The default sustained-fire rule applies (no SustainedFor row).
+constexpr Profile kFiveSeven = {
+	ProfileKind::Pistol,
+	{ 1.5f, 0.255f, 0.075f, 0.15f },	// primary: air, moving, ducking, standing
+	{ 1.5f, 0.255f, 0.075f, 0.15f },	// secondary = primary (no burst)
+	FIVESEVEN_ACC_MIN, FIVESEVEN_ACC_MAX, FIVESEVEN_ACC_WINDOW, FIVESEVEN_ACC_RATE,	// accMin accMax window rate
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"Five-seveN"
 };
 
 // Colt Python: the REST cone is Half-Life weapon_357's VECTOR_CONE_1DEGREES = 0.00873 (python.cpp PrimaryAttack; git a56747f^ before P11a
@@ -377,6 +390,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_DEAGLE, &kDeagle },	// P15ay.1
 	{ WEAPON_GALIL, &kGalil },	// P15ay.2
 	{ WEAPON_UMP45, &kUMP45 },	// P15bf.1
+	{ WEAPON_FIVESEVEN, &kFiveSeven },	// P15bl.1
 	{ WEAPON_AWP, &kAWP },
 	{ WEAPON_M3, &kM3 },
 	{ WEAPON_XM1014, &kXM1014 },
