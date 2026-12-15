@@ -58,6 +58,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_dropped_items_test.cpp"
 	"tf_occlusion.cpp"
 	"tf_bomb.cpp"
+	"tf_intermission_server.cpp"
 	"tf_player_grenade.cpp"
 	"tf_player_melee.cpp"
 	"tf_flash_trace.cpp"

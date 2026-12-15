@@ -13,6 +13,7 @@
 *
 ****/
 
+#include "tf_intermission_server.h"
 #include "trigger_changelevel.h"
 #include "gamerules.h"
 #include "fireanddie.h"
@@ -98,6 +99,7 @@ void CChangeLevel :: ExecuteChangeLevel( void )
 
 	MESSAGE_BEGIN(MSG_ALL, SVC_INTERMISSION);
 	MESSAGE_END();
+	tf_intermission_server::LogBegin();	// P15be.1
 }
 
 FILE_GLOBAL char st_szNextMap[cchMapNameMost];

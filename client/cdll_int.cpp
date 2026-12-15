@@ -180,6 +180,7 @@ so the HUD can reinitialize itself.
 */
 extern "C" int DLLEXPORT HUD_VidInit( void )
 {
+	V_ResetIntermission();	// P15be.1: a new map or connection: no intermission view is kept
 	gHUD.VidInit();
 	R_VidInit();
 	TF_BackWeapon_VidInit();	// P13e: after R_VidInit, which resets the model instances
