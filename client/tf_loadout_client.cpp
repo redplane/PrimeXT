@@ -119,6 +119,8 @@ void TF_Loadout_Reload( void )
 	case tf_loadout_profile::LoadResult::Ok:
 		if( rep.droppedProfiles > 0 )
 			gEngfuncs.Con_Printf( "Loadout: %d profile(s) in your saved loadouts could not be used\n", rep.droppedProfiles );
+		if( rep.renamedSlots > 0 )
+			gEngfuncs.Con_Printf( "TFLOADOUT profile renamed=%d\n", rep.renamedSlots );
 		if( rep.filledMelee > 0 )
 			gEngfuncs.Con_Printf( "TFLOADOUT profile melee-filled=%d\n", rep.filledMelee );
 		break;

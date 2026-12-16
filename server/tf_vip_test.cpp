@@ -495,10 +495,10 @@ void RunBanStage( const char *what )
 	if( !strcmp( what, "banspawn" ))
 	{
 		// the loadout of the design: AWP, Glock, knife, M61, flashbang; the equip gives everything the mode does not ban, the first allowed slot in hand
-		const char *wire = "1,awp,glock17,knife,m61,flashbang";
+		const char *wire = "1,awp,glock18,knife,m61,flashbang";
 		tf_loadout_server::OnUserInfo( pl, wire, "test" );
 		tf_loadout_server::Equip( pl, "test" );
-		const char *want[] = { "weapon_awp", "weapon_glock17", "weapon_knife", "weapon_m61", "weapon_flashbang" };
+		const char *want[] = { "weapon_awp", "weapon_glock18", "weapon_knife", "weapon_m61", "weapon_flashbang" };
 		bool ok = true;
 		char held[160] = "", wrong[160] = "";
 		for( const char *w : want )
@@ -760,7 +760,7 @@ bool RunEquipStage( const char *what, CBasePlayer *vip, int formerIdx )
 	else if( !strcmp( what, "change" ))
 	{
 		tf_loadout_choice::Verdict v = tf_loadout_choice::Verdict::Allowed;
-		const tf_loadout_server::ApplyResult r = tf_loadout_server::Apply( vip, "1,ak47,glock17,knife,m61,flashbang", &v );
+		const tf_loadout_server::ApplyResult r = tf_loadout_server::Apply( vip, "1,ak47,glock18,knife,m61,flashbang", &v );
 		const bool complete = KitComplete( vip, why, sizeof( why ));
 		ReportStage( "change", r == tf_loadout_server::ApplyResult::Refused && v == tf_loadout_choice::Verdict::ModeForbids && complete, "apply result=%d verdict=%s kit=%s", (int)r, tf_loadout_choice::VerdictName( v ), complete ? "intact" : why );
 	}

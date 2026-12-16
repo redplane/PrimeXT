@@ -32,7 +32,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/c4.h"
-#include "weapons/glock17.h"
+#include "weapons/glock18.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
 #include "weapons/sg552.h"
@@ -783,9 +783,9 @@ void TestNonMigratedUnchanged( void )
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
-		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_FIVESEVEN || e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK17 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_AWP || e.weaponId == WEAPON_AR10 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_MP5NAVY || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_SCOUT || e.weaponId == WEAPON_DRAGUNOV || e.weaponId == WEAPON_COLTPYTHON || e.weaponId == WEAPON_TMP || e.weaponId == WEAPON_DEAGLE || e.weaponId == WEAPON_GALIL || e.weaponId == WEAPON_UMP45 || e.weaponId == WEAPON_TF_METER ));	// P15bf.1: the UMP-45	// P15ay.1: the Desert Eagle	// P15aw: the TMP	// P15av: the Colt Python	// P15ar: the Dragunov	// P15ap: the Scout	// P15ao: the M4A1	// P15an: the MAC-10	// P15am: the FAMAS G2	// P15aj: the P90	// P15ah: the MP7	// P15ae: weapon_meter runs on the AR-10 named set
+		onlyMigrated = onlyMigrated && ( e.namedAnims == ( e.weaponId == WEAPON_FIVESEVEN || e.weaponId == WEAPON_HKUSP || e.weaponId == WEAPON_GLOCK18 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_AWP || e.weaponId == WEAPON_AR10 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_MP5NAVY || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_SCOUT || e.weaponId == WEAPON_DRAGUNOV || e.weaponId == WEAPON_COLTPYTHON || e.weaponId == WEAPON_TMP || e.weaponId == WEAPON_DEAGLE || e.weaponId == WEAPON_GALIL || e.weaponId == WEAPON_UMP45 || e.weaponId == WEAPON_TF_METER ));	// P15bf.1: the UMP-45	// P15ay.1: the Desert Eagle	// P15aw: the TMP	// P15av: the Colt Python	// P15ar: the Dragunov	// P15ap: the Scout	// P15ao: the M4A1	// P15an: the MAC-10	// P15am: the FAMAS G2	// P15aj: the P90	// P15ah: the MP7	// P15ae: weapon_meter runs on the AR-10 named set
 	}
-	Check( onlyMigrated, "P15p / P15q / P15u / P15w / P15aa / P15ab / P15ah / P15aj / P15am / P15an / P15ao / P15ap / P15ar registry: the HK USP, the Glock 17, the SG 552, the AK-47, the AUG A1, the AWP, the AR-10, the MP7, the MP5 (P15au.2), the P90, the FAMAS G2, the MAC-10, the M4A1, the Scout, the Dragunov, the Colt Python (P15av) and the TMP (P15aw) run on the named set; the other weapons keep their index lists" );
+	Check( onlyMigrated, "P15p / P15q / P15u / P15w / P15aa / P15ab / P15ah / P15aj / P15am / P15an / P15ao / P15ap / P15ar registry: the HK USP, the Glock 18, the SG 552, the AK-47, the AUG A1, the AWP, the AR-10, the MP7, the MP5 (P15au.2), the P90, the FAMAS G2, the MAC-10, the M4A1, the Scout, the Dragunov, the Colt Python (P15av) and the TMP (P15aw) run on the named set; the other weapons keep their index lists" );
 
 	State st = State();
 	CC4WeaponContext c4( std::make_unique<CClientWeaponLayerImpl>( st ));	// P15av: the one shipped weapon with no animation set (the Colt moved to the named set)

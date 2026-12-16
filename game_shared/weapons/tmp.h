@@ -1,6 +1,6 @@
 /*
 tmp.h - Tactical Force P15aw: the TMP weapon context (CS 1.6 TMP handling; Semi and Full-Auto)
-Secondary slot (key 2, position 5; a machine pistol, P15bn.1: was a Primary SMG), 30 round magazine of 9 mm (the Glock 17 / MP5 tf_ammo type, one shared reserve), a chambered round (a reload with a round left gives 30 + 1, from empty 30),
+Secondary slot (key 2, position 5; a machine pistol, P15bn.1: was a Primary SMG), 30 round magazine of 9 mm (the Glock 18 / MP5 tf_ammo type, one shared reserve), a chambered round (a reload with a round left gives 30 + 1, from empty 30),
 no secondary fire, Semi and Full-Auto (T), born in Full-Auto. NOT suppressed (human's model has its suppressor removed into a separate model and fires the loud CS mp5-1 sound): normal report, bright flash, tracer.
 It is the weapon of the armoury's CS item 1 (TMP). Third person: the CS one-handed TMP / MAC-10 hold ("onehanded").
 It runs on the named 11-animation set (P15p) with the human's right-handed models (build_tmp).
@@ -29,7 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define TMP_CLASSNAME		weapon_tmp
 #define TMP_MAX_CLIP		30	// [RGD] weapontype.h TMP_MAX_CLIP
 #define TMP_DEFAULT_GIVE	30	// [RGD] weapontype.h TMP_DEFAULT_GIVE
-#define TMP_DEFAULT_CARRY	90	// the reserve a new TMP brings (3 magazines of 30; the 9 mm carry limit is 120, shared with the Glock 17 and the MP5)
+#define TMP_DEFAULT_CARRY	90	// the reserve a new TMP brings (3 magazines of 30; the 9 mm carry limit is 90, shared with the Glock 18 and the MP5)
 #define TMP_AMMO		"9mm"	// a tf_ammo name; the carry limit comes from the ammo table
 #define TMP_WEIGHT		7	// [architect] P15bn.1: below every primary (20-30) so the primary stays the spawn / next-best weapon, above the knife 4 and the grenades 2 (the Desert Eagle's 7); the CS value 25 is a primary's weight
 #define TMP_WEIGHT_KG		1.8f	// Steyr TMP about 1.3 kg + a loaded 30-round magazine about 0.45 kg (speed penalty = weight x tf_speed::kPenaltyPerKg, real units)

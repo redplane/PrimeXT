@@ -38,6 +38,12 @@ const Choice &At( int index );
 const Choice *FindByClassname( const char *classname );	// exact match; nullptr if not choosable
 const Choice *FindByToken( const char *token );		// exact match
 
+// P15bw.1: a weapon that was renamed or replaced; its old names still resolve to the new catalogue row on reading
+struct Retired { const char *classname; const char *token; const char *replacedBy; };	// replacedBy: a catalogue classname
+int RetiredCount( void );
+const Retired &RetiredAt( int index );
+const char *ReplacementFor( const char *classname );	// "weapon_glock17" -> "weapon_glock18"; nullptr when not retired (or null)
+
 // P15bv.4 (human 2026-12-16): a grenade slot holds a count, 1 to 5 (the carry cap of a grenade type, tf_grenade::kMaxPerSlot; a self-test checks they agree)
 constexpr int kMaxGrenadeCount = 5, kDefaultGrenadeCount = 1;
 bool IsGrenadeSlot( Slot s );				// Explosive, Flash

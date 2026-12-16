@@ -58,7 +58,7 @@ static_assert( tf_trigger::IsValidDef( DEAGLE_TRIGGER_MODES ), "P15ay.1: the Des
 // the named 11-animation set (tf_weapon_anim.h), found by name in the right-handed v_ model; the model plays weapons/deagle_draw, deagle_slideforward, deagle_clipout, deagle_clipthrow, deagle_clipin (baked flat paths)
 #define DEAGLE_NAMED_ANIMS	true
 #define DEAGLE_LAST_SHOT_ANIM	-1	// the named set owns the last shot (shoot_empty); -1 = the registry names no index
-// the shell leaves the ejection port at this offset from the eye (up, forward, right; world units along the view axes); start values (the Glock 17's), tuned by eye
+// the shell leaves the ejection port at this offset from the eye (up, forward, right; world units along the view axes); start values (the Glock 18's), tuned by eye
 #define DEAGLE_SHELL_UP		-10.0f
 #define DEAGLE_SHELL_FORWARD	13.0f
 #define DEAGLE_SHELL_RIGHT	5.0f
@@ -70,7 +70,7 @@ public:
 	CDeagleWeaponContext( std::unique_ptr<IWeaponLayer> &&layer );
 	~CDeagleWeaponContext() = default;
 
-	int iItemSlot() override { return 2; }	// server item-list index (as the USP / Glock 17); the HUD slot is ItemInfo::iSlot = 1 (key 2)
+	int iItemSlot() override { return 2; }	// server item-list index (as the USP / Glock 18); the HUD slot is ItemInfo::iSlot = 1 (key 2)
 	int GetItemInfo( ItemInfo *p ) const override;
 	bool Deploy() override;
 	const char *PlayerWeaponModel() const override { return DEAGLE_P_MODEL; }

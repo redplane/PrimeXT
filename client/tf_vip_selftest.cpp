@@ -306,7 +306,7 @@ void TestVipBanKinds( void )
 void TestVipBanRegistry( void )
 {
 	const char *banned[] = { "weapon_awp", "weapon_ar10", "weapon_dragunov", "weapon_scout", "weapon_ballisticshield", "weapon_m61" };
-	const char *allowed[] = { "weapon_auga1", "weapon_sg552", "weapon_flashbang", "weapon_knife", "weapon_deagle", "weapon_fiveseven", "weapon_hkusp", "weapon_glock17", "weapon_coltpython", "weapon_mp5navy", "weapon_mp7",
+	const char *allowed[] = { "weapon_auga1", "weapon_sg552", "weapon_flashbang", "weapon_knife", "weapon_deagle", "weapon_fiveseven", "weapon_hkusp", "weapon_glock18", "weapon_coltpython", "weapon_mp5navy", "weapon_mp7",
 		"weapon_tmp", "weapon_p90", "weapon_mac10", "weapon_m3", "weapon_xm1014", "weapon_ak47", "weapon_m4a1", "weapon_galil", "weapon_famasg2" };
 	bool okB = true, okA = true;
 	for( const char *c : banned )
@@ -359,7 +359,7 @@ void TestVipBanLoadout( void )
 	using tf_vip_rules::ClearBanned;
 	Loadout l = {};
 	l.slot[(int)Slot::Primary] = FindByClassname( "weapon_awp" );
-	l.slot[(int)Slot::Secondary] = FindByClassname( "weapon_glock17" );
+	l.slot[(int)Slot::Secondary] = FindByClassname( "weapon_glock18" );
 	l.slot[(int)Slot::Melee] = FindByClassname( "weapon_knife" );
 	l.slot[(int)Slot::Explosive] = FindByClassname( "weapon_m61" );
 	l.slot[(int)Slot::Flash] = FindByClassname( "weapon_flashbang" );

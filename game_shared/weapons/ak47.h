@@ -21,7 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_recoil.h"
 #include <memory>
 
-#define WEAPON_AK47		28	// lowest free id in [16, 32) after the Glock 17 (27); with the MAC-10 (29) the 5-bit m_iId is full (31 is HL's WEAPON_SUIT)
+#define WEAPON_AK47		28	// lowest free id in [16, 32) after the Glock 18 (27); with the MAC-10 (29) the 5-bit m_iId is full (31 is HL's WEAPON_SUIT)
 #define AK47_CODE		"ak-47"	// P15u (human, 2026-12-04): the asset code, models/weapons/ak-47/{v,p}_ak-47.mdl (was "ak47"); the class stays weapon_ak47, the fire event stays "ak47"
 #define AK47_P_MODEL		TF_WEAPON_MODEL( AK47_CODE, "p" )	// the one source of the p_ model (Precache, Spawn, Deploy, PlayerWeaponModel, registry, ground)
 #define AK47_HOLD_EXT	"ak47"	// P14w: the third-person hold extension, the one source of this weapon's Deploy and its tf_weapon_registry row

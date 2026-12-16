@@ -83,6 +83,23 @@ int EnsureMeleeAll( Store &s )
 	return n;
 }
 
+int RenameRetiredAll( Store &s )
+{
+	int n = 0;
+	for( Profile &p : s.profiles )
+		for( int l = 0; l < kLoadouts; l++ )
+			for( int sl = 0; sl < kSlotCount; sl++ )
+			{
+				std::string &name = p.loadouts[l].slot[sl];
+				const char *to = name.empty() ? nullptr : tf_loadout_choice::ReplacementFor( name.c_str());
+				if( !to )
+					continue;
+				name = to;
+				n++;
+			}
+	return n;
+}
+
 int RelocateMisplacedAll( Store &s )
 {
 	int n = 0;
@@ -189,6 +206,7 @@ LoadReport ParseJson( const char *text, Store &out )
 			out.profiles.push_back( p );
 		}
 	}
+	rep.renamedSlots = RenameRetiredAll( out );		// P15bw.1: before the relocation
 	rep.movedSlots = RelocateMisplacedAll( out );		// P15bn.1: before the knife fill
 	rep.filledMelee = EnsureMeleeAll( out );
 	out.selectedProfile = out.profiles.empty() ? -1 : 0;

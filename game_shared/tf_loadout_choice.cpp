@@ -36,7 +36,7 @@ const Choice kChoices[] = {
 	{ "weapon_xm1014",     "xm1014",     Slot::Primary,   "XM1014" },
 	{ "weapon_hkusp",      "hkusp",      Slot::Secondary, "HK USP" },
 	{ "weapon_coltpython", "coltpython", Slot::Secondary, "Colt Python" },
-	{ "weapon_glock17",    "glock17",    Slot::Secondary, "Glock 17" },
+	{ "weapon_glock18",    "glock18",    Slot::Secondary, "Glock 18" },
 	{ "weapon_deagle",     "deagle",     Slot::Secondary, "Desert Eagle" },	// P15ay.1
 	{ "weapon_fiveseven",   "fiveseven",  Slot::Secondary, "Five Seven" },	// P15bl.1; P15bq.1 (human 2026-12-16): shown as "Five Seven"
 	{ "weapon_tmp",        "tmp",        Slot::Secondary, "TMP" },	// P15aw, P15bn.1: a machine pistol
@@ -217,6 +217,10 @@ Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classna
 		memcpy( t, tok, tl );
 		t[tl] = 0;
 		const Choice *c = FindByToken( t );
+		if( !c )		// P15bw.1: a retired token ("glock17", an older client) resolves to its replacement
+			for( int ri = 0; ri < RetiredCount() && !c; ri++ )
+				if( !strcmp( RetiredAt( ri ).token, t ))
+					c = FindByClassname( RetiredAt( ri ).replacedBy );
 		if( c )
 		{
 			if( c->slot == slot )
@@ -284,6 +288,25 @@ Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classna
 bool IsGrenadeSlot( Slot s )
 {
 	return s == Slot::Explosive || s == Slot::Flash;
+}
+
+// P15bw.1: the one place a rename adds a row
+static const Retired kRetired[] =
+{
+	{ "weapon_glock17", "glock17", "weapon_glock18" },	// the Glock 17 was replaced by the Glock 18
+};
+
+int RetiredCount( void ) { return (int)( sizeof( kRetired ) / sizeof( kRetired[0] )); }
+const Retired &RetiredAt( int index ) { return kRetired[index]; }
+
+const char *ReplacementFor( const char *classname )
+{
+	if( !classname )
+		return nullptr;
+	for( int i = 0; i < RetiredCount(); i++ )
+		if( !strcmp( kRetired[i].classname, classname ))
+			return kRetired[i].replacedBy;
+	return nullptr;
 }
 
 int WireFieldCount( int version )

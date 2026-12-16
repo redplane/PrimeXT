@@ -76,13 +76,13 @@ typedef	enum
 	BULLET_PLAYER_57MM, // FN P90 (P13c): CS P90 damage 21
 	BULLET_PLAYER_762NATO_DRAGUNOV, // Dragunov (P13d): CS G3SG1 damage 80
 	BULLET_PLAYER_12GAUGE_XM1014, // XM1014 (P14l): M3 pellet curve, 12 per pellet
-	BULLET_PLAYER_9MM_GLOCK17, // Glock 17 (P14m): damage 28, range modifier 0.75 (the legacy BULLET_PLAYER_9MM is not reused)
+	BULLET_PLAYER_9MM_GLOCK18, // Glock 18 (P14m, P15bw.1): damage 28, range modifier 0.75 (the legacy BULLET_PLAYER_9MM is not reused)
 	BULLET_PLAYER_762X39_AK47, // AK-47 (P14v): CS AK-47 damage 36, range modifier 0.98
 	BULLET_PLAYER_45ACP_MAC10, // MAC-10 (P14w): CS MAC-10 damage 29, range modifier 0.82 (BULLET_PLAYER_45ACP is the USP's row)
 	BULLET_PLAYER_556_SG552, // SG 552 (P15q): CS SG 552 damage 33, range modifier 0.955
 	BULLET_PLAYER_556_M4A1, // M4A1 (P15ao): CS M4A1 damage 32, range modifier 0.97
 	BULLET_PLAYER_762NATO_SCOUT, // Scout (P15ap): CS Scout damage 75, range modifier 0.98
-	BULLET_PLAYER_9MM_MP5, // MP5 (P15au.2): CS MP5 Navy damage 26, range modifier 0.84 (the Glock 17 row is 28 / 0.75)
+	BULLET_PLAYER_9MM_MP5, // MP5 (P15au.2): CS MP5 Navy damage 26, range modifier 0.84 (the Glock 18 row is 28 / 0.75)
 	BULLET_PLAYER_9MM_TMP, // TMP (P15aw): CS TMP damage 20, range modifier 0.85
 	BULLET_PLAYER_50AE_DEAGLE, // Desert Eagle (P15ay.1): CS Desert Eagle damage 54, range modifier 0.81
 	BULLET_PLAYER_556_GALIL, // Galil (P15ay.2): CS Galil damage 30, range modifier 0.98
