@@ -36,6 +36,10 @@ public:
 	bool OnRemove( tf_loadout_choice::Slot slot );
 	bool OnTab( int loadout );				// 0-2
 	bool OnFilter( tf_loadout_choice::Filter f );
+	bool OnScroll( int notches );				// P15bv.1: the wheel; notches > 0 scroll down. false when the tab does not scroll or the screen is in game
+	bool OnScrollTo( int row );				// P15bv.1: the bar (track click, drag); clamped. false in game
+	int ScrollRow( void ) const { return m_scrollRow; }
+	int ScrollMax( void ) const;
 	bool OnProfileSelect( int index );
 	bool OnProfileNew( const char *name );
 	bool OnProfileRename( const char *name );
@@ -58,6 +62,8 @@ public:
 
 	// widget callbacks
 	void OnCardIndex( int index );
+	void OnTrackClick( void );				// P15bv.1: a click on the bar's track: one page towards the click
+	void OnThumbPress( void );				// P15bv.1: starts a thumb drag
 	void OnNameOk( void );
 	void OnNameCancel( void );
 	void OnDeleteAsk( void );
@@ -100,7 +106,8 @@ private:
 	CMenuAction m_noProfile, m_btnCreate;
 	CMenuAction m_rowBg[tf_loadout_choice::kSlotCount], m_rowKind[tf_loadout_choice::kSlotCount], m_rowName[tf_loadout_choice::kSlotCount], m_rowRemove[tf_loadout_choice::kSlotCount];
 	CMenuAction m_filterBtn[tf_loadout_choice::kFilterCount];
-	CMenuAction m_card[tf_menu_style::kMaxCards], m_cardKind[tf_menu_style::kMaxCards], m_cardMark[tf_menu_style::kMaxCards];
+	CMenuAction m_card[tf_menu_style::kVisibleCards], m_cardKind[tf_menu_style::kVisibleCards], m_cardMark[tf_menu_style::kVisibleCards];
+	CMenuAction m_scrollTrack, m_scrollThumb;		// P15bv.1
 	CMenuAction m_emptyNote, m_readOnlyNote, m_statusLine;
 	CMenuAction m_inUseLine, m_stateLine, m_btnUse, m_useHint;	// P15aq.3
 	tf_loadout_choice::UiState m_state;
@@ -116,14 +123,22 @@ private:
 	CMenuYesNoMessageBox m_confirm, m_alert;
 
 	// text buffers (the items keep pointers)
-	char m_profText[96] = "", m_rowText[tf_loadout_choice::kSlotCount][80] = {}, m_cardText[tf_menu_style::kMaxCards][40] = {}, m_markText[tf_menu_style::kMaxCards][40] = {},
-		m_kindText[tf_menu_style::kMaxCards][24] = {}, m_confirmText[96] = "", m_alertText[260] = "", m_statusText[200] = "", m_editMsgText[64] = "", m_noProfileText[96] = "",
+	char m_profText[96] = "", m_rowText[tf_loadout_choice::kSlotCount][80] = {}, m_cardText[tf_menu_style::kVisibleCards][40] = {}, m_markText[tf_menu_style::kVisibleCards][40] = {},
+		m_kindText[tf_menu_style::kVisibleCards][24] = {}, m_confirmText[96] = "", m_alertText[260] = "", m_statusText[200] = "", m_editMsgText[64] = "", m_noProfileText[96] = "",
 		m_inUseText[48] = "", m_stateText[120] = "", m_hintText[200] = "";
-	const char *m_cardClass[tf_menu_style::kMaxCards] = {};
+	const char *m_cardClass[tf_menu_style::kVisibleCards] = {};
 	bool m_banVip = false;					// P15ba.4: the context cvar tf_loadout_ban is "vip": shields, sniper rifles and explosive grenades are not available (VIP rounds on as_ maps)
-	bool m_cardBanned[tf_menu_style::kMaxCards] = {};
+	bool m_cardBanned[tf_menu_style::kVisibleCards] = {};
 	bool m_rowBanned[tf_loadout_choice::kSlotCount] = {};
-	int m_cardCount = 0;
+	int m_cardCount = 0;					// the cards shown now (visible widgets)
+	std::vector<int> m_filtered;				// P15bv.1: catalogue indices of the current filter (no cap)
+	int m_scrollRow = 0;
+	bool m_dragging = false;
+	int m_dragGrabDy = 0;					// layout units from the thumb top to the cursor when the drag began
+	int m_thumbY = 0, m_thumbH = 0;				// the thumb now (layout units)
+	void RefreshThumb( void );
+	void PollDrag( void );
+	int CursorLayoutY( void ) const;
 	int m_shift = 0;
 	HFont m_rowFont = 0;
 	int m_rowFontTall = 0;

@@ -482,4 +482,69 @@ int FitText( const char *text, int maxChars, char *out, int size )
 	return maxChars;
 }
 
+// ---- P15bv.1: the scrolling card window ----
+
+int ScrollMaxRow( int items, int cols, int visibleRows )
+{
+	if( items <= 0 || cols <= 0 || visibleRows <= 0 )
+		return 0;
+	const int rows = ( items + cols - 1 ) / cols;
+	return rows > visibleRows ? rows - visibleRows : 0;
+}
+
+int ClampScrollRow( int row, int items, int cols, int visibleRows )
+{
+	const int max = ScrollMaxRow( items, cols, visibleRows );
+	if( row < 0 )
+		return 0;
+	return row > max ? max : row;
+}
+
+int ScrollRowAfterWheel( int row, int notches, int items, int cols, int visibleRows )
+{
+	return ClampScrollRow( row + notches, items, cols, visibleRows );
+}
+
+ScrollThumb ThumbFor( int row, int items, int cols, int visibleRows, int trackY, int trackH, int minThumbH )
+{
+	ScrollThumb t = { false, trackY, trackH };
+	const int max = ScrollMaxRow( items, cols, visibleRows );
+	if( max <= 0 || trackH <= 0 )
+		return t;
+	const int rows = max + visibleRows;
+	int h = trackH * visibleRows / rows;
+	if( h < minThumbH )
+		h = minThumbH;
+	if( h > trackH )
+		h = trackH;
+	row = ClampScrollRow( row, items, cols, visibleRows );
+	t.shown = true;
+	t.h = h;
+	t.y = trackY + ( trackH - h ) * row / max;
+	return t;
+}
+
+int RowForTrackClick( int row, int clickY, const ScrollThumb &thumb, int items, int cols, int visibleRows )
+{
+	if( thumb.shown && clickY < thumb.y )
+		row -= visibleRows;
+	else if( thumb.shown && clickY >= thumb.y + thumb.h )
+		row += visibleRows;
+	return ClampScrollRow( row, items, cols, visibleRows );
+}
+
+int RowForThumbDrag( int thumbTopY, int trackY, int trackH, int thumbH, int items, int cols, int visibleRows )
+{
+	const int max = ScrollMaxRow( items, cols, visibleRows );
+	const int range = trackH - thumbH;
+	if( max <= 0 || range <= 0 )
+		return 0;
+	int d = thumbTopY - trackY;
+	if( d < 0 )
+		d = 0;
+	if( d > range )
+		d = range;
+	return ClampScrollRow(( d * max + range / 2 ) / range, items, cols, visibleRows );
+}
+
 }

@@ -307,6 +307,40 @@ void TestLoadoutFilter( void )
 		&& !strcmp( FilterLabel( Filter::Melee ), "Melee" ) && !strcmp( FilterLabel( Filter::Grenade ), "Grenade" ) && !strcmp( FilterLabel( (Filter)99 ), "" ), "P15aq filter: labels" );
 }
 
+// ---- P15bv.1: the scrolling card window of the loadout screen ----
+
+void TestLoadoutScrollModel( void )
+{
+	Check( ScrollMaxRow( 27, 3, 7 ) == 2 && ScrollMaxRow( 21, 3, 7 ) == 0 && ScrollMaxRow( 22, 3, 7 ) == 1 && ScrollMaxRow( 0, 3, 7 ) == 0 && ScrollMaxRow( -5, 3, 7 ) == 0
+		&& ScrollMaxRow( 27, 0, 7 ) == 0 && ScrollMaxRow( 27, 3, 0 ) == 0, "P15bv.1 scroll: ScrollMaxRow (27 -> 2, 21 -> 0, 22 -> 1, bad input -> 0)" );
+	Check( ClampScrollRow( -1, 27, 3, 7 ) == 0 && ClampScrollRow( 5, 27, 3, 7 ) == 2 && ClampScrollRow( 1, 27, 3, 7 ) == 1 && ClampScrollRow( 3, 10, 3, 7 ) == 0, "P15bv.1 scroll: ClampScrollRow" );
+	Check( ScrollRowAfterWheel( 0, 1, 27, 3, 7 ) == 1 && ScrollRowAfterWheel( 0, 10, 27, 3, 7 ) == 2 && ScrollRowAfterWheel( 1, -3, 27, 3, 7 ) == 0 && ScrollRowAfterWheel( 0, 1, 12, 3, 7 ) == 0,
+		"P15bv.1 scroll: the wheel moves one row per notch, clamped; a list that fits stays at 0" );
+	const int trackY = 152, trackH = 524, minH = 24;
+	const ScrollThumb none = ThumbFor( 0, 21, 3, 7, trackY, trackH, minH );
+	Check( !none.shown, "P15bv.1 scroll: no thumb when every item fits" );
+	const ScrollThumb t0 = ThumbFor( 0, 27, 3, 7, trackY, trackH, minH ), t1 = ThumbFor( 1, 27, 3, 7, trackY, trackH, minH ), t2 = ThumbFor( 2, 27, 3, 7, trackY, trackH, minH );
+	Check( t0.shown && t0.h == trackH * 7 / 9 && t0.y == trackY && t2.y + t2.h == trackY + trackH && t0.y < t1.y && t1.y < t2.y, "P15bv.1 scroll: thumb size, ends and monotonic position" );
+	const ScrollThumb tiny = ThumbFor( 0, 3000, 3, 7, trackY, trackH, minH );
+	Check( tiny.shown && tiny.h == minH && ThumbFor( 0, 27, 3, 7, trackY, 10, 24 ).h == 10 && !ThumbFor( 0, 27, 3, 7, trackY, 0, 24 ).shown, "P15bv.1 scroll: the thumb is at least minThumbH and never longer than the track" );
+	Check( RowForTrackClick( 1, t1.y - 5, t1, 27, 3, 7 ) == 0 && RowForTrackClick( 0, t0.y + t0.h + 5, t0, 27, 3, 7 ) == 2 && RowForTrackClick( 1, t1.y + 3, t1, 27, 3, 7 ) == 1
+		&& RowForTrackClick( 1, t1.y + t1.h, t1, 27, 3, 7 ) == 2 && RowForTrackClick( 1, 0, none, 21, 3, 7 ) == 0, "P15bv.1 scroll: a click above the thumb pages up, below pages down, on it does nothing (all clamped)" );
+	Check( RowForThumbDrag( trackY, trackY, trackH, t0.h, 27, 3, 7 ) == 0 && RowForThumbDrag( trackY + trackH - t0.h, trackY, trackH, t0.h, 27, 3, 7 ) == 2 && RowForThumbDrag( trackY - 50, trackY, trackH, t0.h, 27, 3, 7 ) == 0
+		&& RowForThumbDrag( trackY + trackH + 50, trackY, trackH, t0.h, 27, 3, 7 ) == 2 && RowForThumbDrag( trackY + ( trackH - t0.h ) / 2, trackY, trackH, t0.h, 27, 3, 7 ) == 1
+		&& RowForThumbDrag( trackY + 9, trackY, trackH, t0.h, 12, 3, 7 ) == 0 && RowForThumbDrag( trackY + 9, trackY, trackH, trackH, 27, 3, 7 ) == 0, "P15bv.1 scroll: a thumb drag maps to the nearest row, clamped" );
+	bool reach = true;
+	for( int f = 0; f < kFilterCount; f++ )
+	{
+		int n = 0;
+		for( int i = 0; i < Count(); i++ )
+			if( MatchesFilter( At( i ), (Filter)f ))
+				n++;
+		const int max = ScrollMaxRow( n, 3, 7 );
+		reach = reach && ( max + 7 ) * 3 >= n && ( n > 21 || max == 0 ) && ( n <= 21 || max > 0 );
+	}
+	Check( reach, "P15bv.1 scroll: every filter tab can reach its last item at the maximum scroll; a tab of 21 or fewer does not scroll" );
+}
+
 void TestLoadoutFitText( void )
 {
 	char o[64];
@@ -771,6 +805,7 @@ void LoadoutSelfTest_f( void )
 	TestLoadoutProfileJson();
 	TestLoadoutProfileOps();
 	TestLoadoutFilter();
+	TestLoadoutScrollModel();
 	TestLoadoutFitText();
 	TestLoadoutUnreadableKeep();
 	TestLoadoutTwoWriters();
