@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 
 #include "tf_back_fit.h"
+#include "gl_studio_userdata.h"
 #include <math.h>
 #include <map>
 #include <utility>
@@ -268,11 +269,12 @@ void SpeckBones( const Vector *verts, const byte *vinfo, int numverts, bool spec
 		speck[b] = used[b] && ( mx[b] - mn[b] ).Length() < kSpeckSize;
 }
 
-int SkinFrame( const studiohdr_t *hdr, const matrix3x4 bones[], const Frame &f, float *out3, int maxOut, int onlyBodypart, int *outBone )
+int SkinFrame( const studiohdr_t *hdr, const matrix3x4 bones[], const Frame &f, float *out3, int maxOut, int onlyBodypart, int *outBone, const mposetobone_t *poseToBone )
 {
 	if( !hdr || !bones || !out3 || hdr->numbodyparts <= 0 )
 		return 0;
 	int n = 0;
+	const bool weighted = poseToBone && ( hdr->flags & STUDIO_HAS_BONEWEIGHTS ) != 0;
 	const mstudiobodyparts_t *bp = (const mstudiobodyparts_t *)( (const byte *)hdr + hdr->bodypartindex );
 	for( int b = 0; b < hdr->numbodyparts; b++ )
 	{
@@ -287,7 +289,7 @@ int SkinFrame( const studiohdr_t *hdr, const matrix3x4 bones[], const Frame &f, 
 		{
 			if( vinfo[v] < MAXSTUDIOBONES && speck[vinfo[v]] )
 				continue;	// P15u: a bone-anchor speck (invisible), not part of the gun's shape
-			const Vector w = bones[vinfo[v]].VectorTransform( verts[v] ) - f.o;
+			const Vector w = ( weighted ? bones[vinfo[v]].ConcatTransforms( poseToBone->posetobone[vinfo[v]] ).VectorTransform( verts[v] ) : bones[vinfo[v]].VectorTransform( verts[v] )) - f.o;
 			out3[n * 3 + 0] = Dot3( w, f.x );
 			out3[n * 3 + 1] = Dot3( w, f.y );
 			out3[n * 3 + 2] = Dot3( w, f.z );

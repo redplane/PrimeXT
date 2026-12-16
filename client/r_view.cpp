@@ -1053,26 +1053,9 @@ void V_CalcFirstPersonRefdef( struct ref_params_s *pparams )
 	view->angles[PITCH] -= bob * 0.3f;
 	view->angles[YAW] -= bob * 0.5f;
 	view->angles[ROLL] -= bob * 1.0f;
-	view->origin.z -= 1;
-
-	// fudge position around to keep amount of weapon visible
-	// roughly equal with different FOV
-	if( pparams->viewsize == 110 )
-	{
-		view->origin[2] += 1;
-	}
-	else if( pparams->viewsize == 100 )
-	{
-		view->origin[2] += 2;
-	}
-	else if( pparams->viewsize == 90 )
-	{
-		view->origin[2] += 1;
-	}
-	else if( pparams->viewsize == 80 )
-	{
-		view->origin[2] += 0.5;
-	}
+	// P15bu.1: the GoldSrc 1-unit drop plus the viewsize fudge (keeps the amount of weapon visible roughly equal with different FOV), or none for a
+	// model that carries its own view settings (the CS:S eye position); tf_viewmodel_style::OriginUp
+	view->origin.z += tf_viewmodel_style::OriginUp( R_ViewModelProfile(), pparams->viewsize );
 
 	V_CalcViewModelLag( pparams, view->origin, view->angles, lastAngles );
 
