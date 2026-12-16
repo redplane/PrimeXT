@@ -51,15 +51,16 @@ constexpr int kRowCharHeight = 17;
 constexpr int kLeftX = 24, kLeftY = 98, kLeftW = 380, kPanelH = 592;
 constexpr int kRightX = 420, kRightY = 98, kRightW = 580;
 constexpr int kTabY = 110, kTabW = 110, kTabH = 36, kTabGap = 8, kTabX = 36;
-constexpr int kRowX = 36, kRowW = 356, kRowH = 66, kRowY0 = 164, kRowStep = 74;	// primary, secondary, melee
-constexpr int kGrenY = 386, kGrenW = 174, kGrenH = 96, kGrenGap = 8;		// explosive, flashbang side by side
+constexpr int kRowX = 36, kRowW = 356, kRowH = 56, kRowY0 = 164, kRowStep = 62;	// primary, secondary, melee (P15bv.2: 66 / 74 before the Armor row)
+constexpr int kGrenY = 352, kGrenW = 174, kGrenH = 96, kGrenGap = 8;		// explosive, flashbang side by side
+constexpr int kArmorY = 456, kArmorH = 40;	// P15bv.2: the Armor row, one line (title left, name, Remove right); y 504 to 528 is kept free for the points bar of P15bv.5
 constexpr int kRemoveW = 84, kRemoveH = 26;
-constexpr int kFilterY = 110, kFilterW = 108, kFilterH = 30, kFilterGap = 6, kFilterX = 432;
+constexpr int kFilterY = 110, kFilterW = 90, kFilterH = 30, kFilterGap = 5, kFilterX = 428;	// P15bv.2: six filter buttons (428 + 6 x 90 + 5 x 5 = 993), drawn in the small row font
 constexpr int kCardCols = 3, kCardW = 178, kCardH = 68, kCardGapX = 8, kCardStepY = 76, kCardX = 428, kCardY0 = 152;
 // P15bv.1: the card grid is a window of 7 whole rows (all inside the panel, which ends at y 690) that scrolls; the bar sits at the panel's right edge
 constexpr int kVisibleCardRows = 7, kVisibleCards = kCardCols * kVisibleCardRows;
 constexpr int kScrollX = 984, kScrollW = 10, kTrackH = kVisibleCardRows * kCardStepY - ( kCardStepY - kCardH ), kMinThumbH = 24;
 constexpr int kStatusY = 700, kStatusH = 28;
 // P15aq.3 (in game only, under the rows of the left panel): the loadout in use, the verdict of the server, Use now, a hint
-constexpr int kInUseY = 494, kInUseH = 26, kStateY = 524, kStateH = 34, kUseY = 568, kUseW = 170, kUseH = 40, kHintY = 618, kHintH = 62;
+constexpr int kInUseY = 536, kInUseH = 24, kStateY = 562, kStateH = 30, kUseY = 598, kUseW = 170, kUseH = 36, kHintY = 640, kHintH = 44;
 }

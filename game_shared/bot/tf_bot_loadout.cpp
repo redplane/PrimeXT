@@ -140,6 +140,17 @@ int RollSecondary( float roll )
 	return Clamp01( roll ) < kTmpSecondaryChance ? WEAPON_TMP : WEAPON_HKUSP;
 }
 
+tf_loadout_choice::ArmorKind RollBotArmor( Difficulty d, float chanceRoll, float kindRoll )
+{
+	const bool always = d == Difficulty::Hard || d == Difficulty::Expert;
+	const bool lucky = ( d == Difficulty::Easy || d == Difficulty::Normal ) && chanceRoll == chanceRoll && Clamp01( chanceRoll ) < kBotEasyArmorChance;
+	if( !always && !lucky )
+		return tf_loadout_choice::ArmorKind::None;
+	if( kindRoll != kindRoll )
+		return tf_loadout_choice::ArmorKind::Kevlar;
+	return Clamp01( kindRoll ) < kBotHelmetChance ? tf_loadout_choice::ArmorKind::Kevlar : tf_loadout_choice::ArmorKind::KevlarHelmet;
+}
+
 int RollPrimary( BotClass c, float pPct, const PrimaryPool &pool, float rollPref, float rollPick, bool &preferred )
 {
 	preferred = false;

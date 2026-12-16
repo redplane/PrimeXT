@@ -19,6 +19,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_loadout_server.h"
+#include "bot/tf_bot_manager.h"
+#include "bot/tf_bot.h"
 #include "tf_player_grenade.h"
 #include "weapons/tf_grenade.h"
 #include "weapons/tf_weapon_registry.h"
@@ -253,7 +255,7 @@ void Cmd_f( void )
 	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_loadout <client#> <full|partial|empty|strip|shared|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map>\n" );
+		ALERT( at_console, "usage: tf_test_loadout <client#> <full|partial|empty|strip|shared|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots>\n" );
 		return;
 	}
 	CBasePlayer *pl = Client( 1 );
@@ -928,6 +930,92 @@ void Cmd_f( void )
 		r.Check( TestEquipLines() > g_equipBefore, "no TFLOADOUT equip since the setup" );
 		r.Check( !pl->m_fTfWeaponUsed && CurrentVerdict( pl ) == Verdict::Allowed, "the new round did not clear the latch" );
 		r.Check( Has( pl, "weapon_glock17" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ) && KnifeCount( pl ) == 1, "the loadout and the knife are not complete after the round start" );
+	}
+	// ---- P15bv.2: the Armor slot (SP and MP): armour 100 at spawn with an armour item, 0 without; the helmet kind is recorded ----
+	else if( !strcmp( stage, "armor-kevlar" ))
+	{
+		Fresh( pl, "2,ak47,hkusp,knife,,,kevlar" );
+		r.Check( TestParsed( pl ).rejectCount == 0 && TestParsed( pl ).malformed == Malformed::None, "the v2 wire with kevlar was rejected" );
+		r.Check( (int)pl->pev->armorvalue == 100 && pl->m_iTfArmorKind == (int)ArmorKind::Kevlar, UTIL_VarArgs( "armour %d kind %d (want 100, Kevlar)", (int)pl->pev->armorvalue, pl->m_iTfArmorKind ));
+		r.Check( ActiveIs( pl, "weapon_ak47" ) && Has( pl, "weapon_hkusp" ) && KnifeCount( pl ) == 1 && ItemCount( pl ) == 2, "the weapons were disturbed by the armour (the AK-47 must be in hand)" );
+		ALERT( at_console, "TFLOADOUT armor-test stage=armor-kevlar armour=%d kind=%s pass=%d\n", (int)pl->pev->armorvalue, ArmorKindName( (ArmorKind)pl->m_iTfArmorKind ), r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "armor-helmet" ))
+	{
+		Fresh( pl, "2,,,knife,,,assaultsuit" );
+		r.Check( (int)pl->pev->armorvalue == 100 && pl->m_iTfArmorKind == (int)ArmorKind::KevlarHelmet, UTIL_VarArgs( "armour %d kind %d (want 100, KevlarHelmet)", (int)pl->pev->armorvalue, pl->m_iTfArmorKind ));
+		ALERT( at_console, "TFLOADOUT armor-test stage=armor-helmet armour=%d kind=%s pass=%d\n", (int)pl->pev->armorvalue, ArmorKindName( (ArmorKind)pl->m_iTfArmorKind ), r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "armor-none" ))
+	{
+		Fresh( pl, "2,ak47,,knife,,," );
+		r.Check( (int)pl->pev->armorvalue == 0 && pl->m_iTfArmorKind == (int)ArmorKind::None, UTIL_VarArgs( "v2 without armour: armour %d kind %d (want 0, None)", (int)pl->pev->armorvalue, pl->m_iTfArmorKind ));
+		Fresh( pl, "1,ak47,,knife,," );	// an old client (v1 wire): no armour
+		r.Check( TestParsed( pl ).malformed == Malformed::None && (int)pl->pev->armorvalue == 0 && pl->m_iTfArmorKind == (int)ArmorKind::None, UTIL_VarArgs( "v1 wire: armour %d kind %d (want 0, None)", (int)pl->pev->armorvalue, pl->m_iTfArmorKind ));
+		Fresh( pl, "2,ak47,,knife,,,ak47" );	// a weapon in the armour field is rejected: no armour, the rest stays
+		r.Check( TestParsed( pl ).rejectCount == 1 && (int)pl->pev->armorvalue == 0 && Has( pl, "weapon_ak47" ), "a rejected armour field gave armour or cost the rest of the loadout" );
+		ALERT( at_console, "TFLOADOUT armor-test stage=armor-none armour=%d kind=%s pass=%d\n", (int)pl->pev->armorvalue, ArmorKindName( (ArmorKind)pl->m_iTfArmorKind ), r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "armor-melee-map" ))
+	{
+		// a melee-only map (fy_ / aim_, or tf_dev_melee_only 1): the knife only, and the armour
+		CVAR_SET_FLOAT( "tf_dev_melee_only", 1 );
+		Fresh( pl, "2,ak47,glock17,knife,m61,flashbang,assaultsuit" );
+		const bool knifeOnly = ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" );
+		const int armour = (int)pl->pev->armorvalue, kind = pl->m_iTfArmorKind;
+		CVAR_SET_FLOAT( "tf_dev_melee_only", -1 );
+		r.Check( knifeOnly, "the melee-only map gave more than the knife" );
+		r.Check( armour == 100 && kind == (int)ArmorKind::KevlarHelmet, UTIL_VarArgs( "melee-only map: armour %d kind %d (want 100, KevlarHelmet)", armour, kind ));
+		ALERT( at_console, "TFLOADOUT armor-test stage=armor-melee-map armour=%d kind=%d pass=%d\n", armour, kind, r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "armor-use-now" ))
+	{
+		// the B change sets the armour as a spawn does: 100 with an item (and its kind), 0 without
+		Fresh( pl, "2,ak47,,knife,,,kevlar" );
+		r.Check( (int)pl->pev->armorvalue == 100 && pl->m_iTfArmorKind == (int)ArmorKind::Kevlar, "setup: no Kevlar at the spawn" );
+		r.Check( Do( pl, "2,ak47,,knife,,,", nullptr ) == ApplyResult::Applied && (int)pl->pev->armorvalue == 0 && pl->m_iTfArmorKind == (int)ArmorKind::None, UTIL_VarArgs( "change to no armour: armour %d kind %d (want 0, None)", (int)pl->pev->armorvalue, pl->m_iTfArmorKind ));
+		r.Check( Do( pl, "2,ak47,,knife,,,assaultsuit", nullptr ) == ApplyResult::Applied && (int)pl->pev->armorvalue == 100 && pl->m_iTfArmorKind == (int)ArmorKind::KevlarHelmet, UTIL_VarArgs( "change to Kevlar + Helmet: armour %d kind %d (want 100, KevlarHelmet)", (int)pl->pev->armorvalue, pl->m_iTfArmorKind ));
+		pl->pev->armorvalue = 30;	// worn down: the change tops it up to 100 as a spawn would
+		r.Check( Do( pl, "2,ak47,,knife,,,kevlar", nullptr ) == ApplyResult::Applied && (int)pl->pev->armorvalue == 100 && pl->m_iTfArmorKind == (int)ArmorKind::Kevlar, "change to Kevlar did not set 100" );
+		ALERT( at_console, "TFLOADOUT armor-test stage=armor-use-now armour=%d kind=%s pass=%d\n", (int)pl->pev->armorvalue, ArmorKindName( (ArmorKind)pl->m_iTfArmorKind ), r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "armor-bots" ))
+	{
+		// P15bv.2 (MP only: bots): hard and expert bots always spawn with armour 100 (Kevlar or helmet), easy and normal with 100 or 0 (a 70 % chance; checked over many spawns)
+		int bots = 0, armoured = 0, bare = 0, kevlar = 0, helmet = 0, easyGot = 0, easyTries = 0;
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *b = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !b || !b->IsPlayer() || !IsBot( b ) || !tf_bot_manager::Find( i ))
+				continue;
+			b->Spawn();
+			tf_bot_manager::OnRoundStart();	// the kit of a team-round game; classic gave it at the spawn already (a second give just rolls again)
+			const tf_bot::Difficulty d = tf_bot_manager::Find( i )->Difficulty();
+			const bool wears = d == tf_bot::Difficulty::Hard || d == tf_bot::Difficulty::Expert;
+			bots++;
+			const bool has = (int)b->pev->armorvalue == 100 && ( b->m_iTfArmorKind == (int)ArmorKind::Kevlar || b->m_iTfArmorKind == (int)ArmorKind::KevlarHelmet );
+			const bool none = (int)b->pev->armorvalue == 0 && b->m_iTfArmorKind == (int)ArmorKind::None;
+			r.Check( wears ? has : ( has || none ), UTIL_VarArgs( "bot %d (%s): armour %d kind %d", i, tf_bot::Name( d ), (int)b->pev->armorvalue, b->m_iTfArmorKind ));
+			if( !wears )
+			{
+				// easy / normal: re-give 20 times, the share with armour is about 70 %
+				int got = 0;
+				for( int t = 0; t < 20; t++ )
+				{
+					tf_bot_manager::OnRoundStart();
+					got += (int)b->pev->armorvalue == 100 ? 1 : 0;
+				}
+				easyGot += got;
+				easyTries += 20;
+			}
+			armoured += wears ? 1 : 0;
+			bare += wears ? 0 : 1;
+			kevlar += b->m_iTfArmorKind == (int)ArmorKind::Kevlar ? 1 : 0;
+			helmet += b->m_iTfArmorKind == (int)ArmorKind::KevlarHelmet ? 1 : 0;
+			ALERT( at_console, "TFLOADOUT armor-test stage=armor-bots slot=%d difficulty=%s armour=%d kind=%s\n", i, tf_bot::Name( d ), (int)b->pev->armorvalue, ArmorKindName( (ArmorKind)b->m_iTfArmorKind ));
+		}
+		r.Check( bots > 0, "no bot in the game (add some with tf_bot_add <team> <difficulty>)" );
+		ALERT( at_console, "TFLOADOUT armor-test stage=armor-bots bots=%d hard-expert=%d easy-normal=%d kevlar=%d helmet=%d easy-with-armour=%d/%d pass=%d\n", bots, armoured, bare, kevlar, helmet, easyGot, easyTries, r.ok ? 1 : 0 );
 	}
 	// ---- P15as.3: the knife in every loadout, at spawn and as the last weapon (SP and MP) ----
 	else if( !strcmp( stage, "knife-full" ))

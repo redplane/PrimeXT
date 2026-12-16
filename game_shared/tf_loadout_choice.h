@@ -13,15 +13,17 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_loadout_choice
 {
 
-enum class Slot : unsigned char { Primary = 0, Secondary, Melee, Explosive, Flash };
-constexpr int kSlotCount = 5;
-constexpr int kWireVersion = 1;
+enum class Slot : unsigned char { Primary = 0, Secondary, Melee, Explosive, Flash, Armor };	// P15bv.2: Armor is the sixth slot (Kevlar or Kevlar + Helmet; not a weapon)
+constexpr int kSlotCount = 6;
+constexpr int kWireVersion = 2;	// BuildWire writes it; ParseWire also reads 1 (no armour field)
+constexpr int kMinWireVersion = 1;
+int WireFieldCount( int version );	// P15bv.2: 1 -> 6, 2 -> 7, any other version 0
 constexpr int kMaxWireLength = 63;
 constexpr int kMaxTokenLength = 16;
 constexpr const char *kUserInfoKey = "_tfl";	// a "_" key is never sent to the other clients by the engine
 
-const char *SlotName( Slot s );		// "primary", "secondary", "melee", "explosive", "flash"; "" out of range
-const char *SlotLabel( Slot s );	// "Primary", "Secondary", "Melee", "Explosive grenade", "Flashbang"
+const char *SlotName( Slot s );		// "primary", "secondary", "melee", "explosive", "flash", "armor"; "" out of range
+const char *SlotLabel( Slot s );	// "Primary", "Secondary", "Melee", "Explosive grenade", "Flashbang", "Armor"
 
 struct Choice
 {
@@ -37,6 +39,14 @@ const Choice *FindByClassname( const char *classname );	// exact match; nullptr 
 const Choice *FindByToken( const char *token );		// exact match
 
 struct Loadout { const Choice *slot[kSlotCount]; };	// nullptr = empty
+
+// P15bv.2: the armour of a loadout (the Armor slot: item_kevlar or item_assaultsuit; they are not weapons, never in the weapon registry)
+enum class ArmorKind : unsigned char { None = 0, Kevlar, KevlarHelmet };
+constexpr int kSpawnArmour = 100;	// the armour value a player spawns with when his loadout holds an armour item
+ArmorKind ArmorOf( const Loadout &l );			// from slot[Armor]; nothing or an unknown row -> None
+ArmorKind ArmorKindOfClassname( const char *classname );	// "item_kevlar" -> Kevlar, "item_assaultsuit" -> KevlarHelmet, else None
+const char *ArmorKindName( ArmorKind k );		// "none", "kevlar", "kevlar-helmet"; "" out of range
+bool IsArmorChoice( const char *classname );		// a catalogue row in Slot::Armor
 
 // P15as.3: every loadout always holds a melee weapon (the knife by default)
 constexpr const char *kDefaultMeleeClassname = "weapon_knife";
@@ -61,10 +71,10 @@ struct Parsed
 // isKnownWeapon: true for any class name this build knows (the server passes a registry lookup); nullptr = every non-choosable token is Unknown
 Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classname ));
 // P15aq.2: the catalogue filter of the menu screen and the text fitting (pure; the menu also measures pixels, FitText is the character fallback)
-enum class Filter : unsigned char { All = 0, Primary, Secondary, Melee, Grenade };
-constexpr int kFilterCount = 5;
+enum class Filter : unsigned char { All = 0, Primary, Secondary, Melee, Grenade, Equipment };	// P15bv.2: Equipment = the Armor rows
+constexpr int kFilterCount = 6;
 bool MatchesFilter( const Choice &c, Filter f );	// Grenade = Explosive or Flash; an out-of-range filter matches everything
-const char *FilterLabel( Filter f );			// "All", "Primary", "Secondary", "Melee", "Grenade"; "" out of range
+const char *FilterLabel( Filter f );			// "All", "Primary", "Secondary", "Melee", "Grenade", "Equipment"; "" out of range
 int FitText( const char *text, int maxChars, char *out, int size );	// the length written; a text longer than maxChars is cut to maxChars - 3 plus "..."
 
 // P15bv.1: the scrolling card window of the loadout screen (whole rows; pure). cols and visibleRows must be > 0 and items >= 0; any other input counts as "nothing to scroll"

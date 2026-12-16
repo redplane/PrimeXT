@@ -145,20 +145,28 @@ void CTFLoadoutMenu::_Init()
 		{
 			x = kRowX; y = kRowY0 + s * kRowStep; w = kRowW; h = kRowH;
 		}
+		else if( s == (int)Slot::Armor )
+		{
+			x = kRowX; y = kArmorY; w = kRowW; h = kArmorH;
+		}
 		else
 		{
 			x = kRowX + ( s - 3 ) * ( kGrenW + kGrenGap ); y = kGrenY; w = kGrenW; h = kGrenH;
 		}
 		Mk( m_rowBg[s], "", x, y, w, h, Cell(), Cell(), true );
-		Mk( m_rowKind[s], s == (int)Slot::Explosive ? "Explosive" : SlotLabel( (Slot)s ), x + 8, y + 4, w - 16, 20, 0, 0, true );
+		const bool armorRow = s == (int)Slot::Armor;
+		Mk( m_rowKind[s], s == (int)Slot::Explosive ? "Explosive" : SlotLabel( (Slot)s ), x + 8, armorRow ? y + 8 : y + 4, armorRow ? 70 : w - 16, 20, 0, 0, true );
 		m_rowKind[s].eTextAlignment = QM_LEFT;
 		m_rowKind[s].colorBase = RowTitle();
 		m_rowKind[s].charSize = kRowCharHeight;
-		Mk( m_rowName[s], m_rowText[s], x + 8, y + 26, s < 3 ? w - 110 : w - 16, 24, 0, 0, true );
+		if( armorRow )
+			Mk( m_rowName[s], m_rowText[s], x + 80, y + 8, w - 80 - kRemoveW - 16, 24, 0, 0, true );
+		else
+			Mk( m_rowName[s], m_rowText[s], x + 8, y + 26, s < 3 ? w - 110 : w - 16, 24, 0, 0, true );
 		m_rowName[s].eTextAlignment = QM_LEFT;
 		m_rowName[s].charSize = kRowCharHeight;
-		if( s < 3 )
-			Mk( m_rowRemove[s], "Remove", x + w - kRemoveW - 8, y + h - kRemoveH - 8, kRemoveW, kRemoveH, Button(), ButtonFocus() );
+		if( s < 3 || armorRow )
+			Mk( m_rowRemove[s], "Remove", x + w - kRemoveW - 8, y + h - kRemoveH - ( armorRow ? 7 : 8 ), kRemoveW, kRemoveH, Button(), ButtonFocus() );
 		else
 			Mk( m_rowRemove[s], "Remove", x + 8, y + h - kRemoveH - 8, kRemoveW, kRemoveH, Button(), ButtonFocus() );
 		m_rowRemove[s].onReleased = CEventCallback( CbRemove, (void *)(intptr_t)s );
@@ -250,6 +258,11 @@ void CTFLoadoutMenu::_VidInit()
 	{
 		m_rowKind[s].font = m_rowFont;
 		m_rowName[s].font = m_rowFont;
+	}
+	for( int f = 0; f < kFilterCount; f++ )	// P15bv.2: six tabs: the smaller font keeps "Secondary" and "Equipment" whole
+	{
+		m_filterBtn[f].font = m_rowFont;
+		m_filterBtn[f].charSize = st::kRowCharHeight;
 	}
 	m_useHint.font = m_rowFont;
 	m_stateLine.font = m_rowFont;
@@ -641,7 +654,7 @@ void CTFLoadoutMenu::Refresh( void )
 		const std::string &stored = p ? p->loadouts[p->selectedLoadout].slot[s] : std::string();
 		const bool filled = p && !stored.empty();
 		const Choice *c = filled ? FindByClassname( stored.c_str()) : nullptr;
-		const int maxc = s < 3 ? 34 : 17;
+		const int maxc = s < 3 ? 34 : s == (int)Slot::Armor ? 16 : 17;
 		if( !filled )
 			snprintf( m_rowText[s], sizeof( m_rowText[s] ), "Empty" );
 		else if( c )
@@ -680,7 +693,7 @@ void CTFLoadoutMenu::Refresh( void )
 		{
 			char b[80];
 			snprintf( b, sizeof( b ), "%s - not on as_%s", c->displayName, s < 3 ? " maps" : "" );
-			FitText( b, s < 3 ? 34 : 17, m_rowText[s], sizeof( m_rowText[s] ));
+			FitText( b, s < 3 ? 34 : s == (int)Slot::Armor ? 16 : 17, m_rowText[s], sizeof( m_rowText[s] ));
 			m_rowName[s].colorBase = st::Warn();
 		}
 	}
@@ -700,7 +713,7 @@ void CTFLoadoutMenu::Refresh( void )
 		m_cardCount++;
 		m_cardClass[k] = c.classname;
 		FitText( c.displayName, 20, m_cardText[k], sizeof( m_cardText[k] ));
-		snprintf( m_kindText[k], sizeof( m_kindText[k] ), "%s", c.slot == Slot::Primary ? "Primary" : c.slot == Slot::Secondary ? "Secondary" : c.slot == Slot::Explosive ? "Explosive" : c.slot == Slot::Flash ? "Flash" : "Melee" );
+		snprintf( m_kindText[k], sizeof( m_kindText[k] ), "%s", c.slot == Slot::Primary ? "Primary" : c.slot == Slot::Secondary ? "Secondary" : c.slot == Slot::Explosive ? "Explosive" : c.slot == Slot::Flash ? "Flash" : c.slot == Slot::Armor ? "Armor" : "Melee" );
 		const unsigned marks = p ? LoadoutMarks( *p, c.classname ) : 0;
 		m_markText[k][0] = 0;
 		if( marks )

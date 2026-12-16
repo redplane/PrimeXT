@@ -43,6 +43,8 @@ const Choice kChoices[] = {
 	{ "weapon_knife",      "knife",      Slot::Melee,     "Knife" },
 	{ "weapon_m61",        "m61",        Slot::Explosive, "M61" },
 	{ "weapon_flashbang",  "flashbang",  Slot::Flash,     "Flashbang" },
+	{ "item_kevlar",       "kevlar",       Slot::Armor,   "Kevlar" },	// P15bv.2: armour items (CS entity names), never weapons
+	{ "item_assaultsuit",  "assaultsuit",  Slot::Armor,   "Kevlar + Helmet" },
 };
 
 void Sanitise( const char *in, int len, char *out )
@@ -86,6 +88,7 @@ const char *SlotName( Slot s )
 	case Slot::Melee: return "melee";
 	case Slot::Explosive: return "explosive";
 	case Slot::Flash: return "flash";
+	case Slot::Armor: return "armor";
 	}
 	return "";
 }
@@ -99,6 +102,7 @@ const char *SlotLabel( Slot s )
 	case Slot::Melee: return "Melee";
 	case Slot::Explosive: return "Explosive grenade";
 	case Slot::Flash: return "Flashbang";
+	case Slot::Armor: return "Armor";
 	}
 	return "";
 }
@@ -161,16 +165,16 @@ Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classna
 		return p;
 	}
 
-	// exactly 6 fields: version + 5 slots
-	const char *start[6];
-	int flen[6];
+	// P15bv.2: version 1 = 6 fields (version + 5 slots), version 2 = 7 (the armour field added); the first field says which
+	const char *start[8];
+	int flen[8];
 	int nf = 0;
 	const char *cur = wire;
 	for( const char *c = wire;; c++ )
 	{
 		if( *c == ',' || *c == 0 )
 		{
-			if( nf >= 6 )
+			if( nf >= 7 )
 			{
 				p.malformed = Malformed::Fields;
 				return p;
@@ -183,18 +187,18 @@ Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classna
 				break;
 		}
 	}
-	if( nf != 6 )
-	{
-		p.malformed = Malformed::Fields;
-		return p;
-	}
-	if( flen[0] != 1 || start[0][0] != '0' + kWireVersion )
+	if( flen[0] != 1 || WireFieldCount( start[0][0] - '0' ) == 0 )
 	{
 		p.malformed = Malformed::Version;
 		return p;
 	}
+	if( nf != WireFieldCount( start[0][0] - '0' ))
+	{
+		p.malformed = Malformed::Fields;
+		return p;
+	}
 
-	for( int i = 0; i < kSlotCount; i++ )
+	for( int i = 0; i < nf - 1; i++ )
 	{
 		const Slot slot = (Slot)i;
 		const char *tok = start[i + 1];
@@ -218,11 +222,55 @@ Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classna
 				AddReject( p, slot, Reject::WrongSlot, tok, tl );
 			continue;
 		}
+		if( slot == Slot::Armor )	// no armour item is in the weapon registry: never NotChoosable
+		{
+			AddReject( p, slot, Reject::Unknown, tok, tl );
+			continue;
+		}
 		char cls[kMaxTokenLength + 8];
 		snprintf( cls, sizeof( cls ), "weapon_%s", t );
 		AddReject( p, slot, ( isKnownWeapon && isKnownWeapon( cls )) ? Reject::NotChoosable : Reject::Unknown, tok, tl );
 	}
 	return p;
+}
+
+int WireFieldCount( int version )
+{
+	return version == 1 ? 6 : version == 2 ? 7 : 0;
+}
+
+ArmorKind ArmorKindOfClassname( const char *classname )
+{
+	if( !classname )
+		return ArmorKind::None;
+	if( !strcmp( classname, "item_kevlar" ))
+		return ArmorKind::Kevlar;
+	if( !strcmp( classname, "item_assaultsuit" ))
+		return ArmorKind::KevlarHelmet;
+	return ArmorKind::None;
+}
+
+ArmorKind ArmorOf( const Loadout &l )
+{
+	const Choice *c = l.slot[(int)Slot::Armor];
+	return c ? ArmorKindOfClassname( c->classname ) : ArmorKind::None;
+}
+
+const char *ArmorKindName( ArmorKind k )
+{
+	switch( k )
+	{
+	case ArmorKind::None: return "none";
+	case ArmorKind::Kevlar: return "kevlar";
+	case ArmorKind::KevlarHelmet: return "kevlar-helmet";
+	}
+	return "";
+}
+
+bool IsArmorChoice( const char *classname )
+{
+	const Choice *c = FindByClassname( classname );
+	return c && c->slot == Slot::Armor;
 }
 
 const Choice *DefaultMelee( void )
@@ -276,6 +324,7 @@ bool MatchesFilter( const Choice &c, Filter f )
 	case Filter::Secondary: return c.slot == Slot::Secondary;
 	case Filter::Melee:     return c.slot == Slot::Melee;
 	case Filter::Grenade:   return c.slot == Slot::Explosive || c.slot == Slot::Flash;
+	case Filter::Equipment: return c.slot == Slot::Armor;
 	default:                return true;
 	}
 }
@@ -289,6 +338,7 @@ const char *FilterLabel( Filter f )
 	case Filter::Secondary: return "Secondary";
 	case Filter::Melee:     return "Melee";
 	case Filter::Grenade:   return "Grenade";
+	case Filter::Equipment: return "Equipment";
 	}
 	return "";
 }

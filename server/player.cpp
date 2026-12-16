@@ -110,6 +110,7 @@ extern CGraph	WorldGraph;
 BEGIN_DATADESC( CBasePlayer )
 
 	DEFINE_FIELD( m_tfTeam, FIELD_INTEGER ),
+	DEFINE_FIELD( m_iTfArmorKind, FIELD_INTEGER ),
 	DEFINE_FIELD( m_afButtonLast, FIELD_INTEGER ),
 	DEFINE_FIELD( m_afButtonPressed, FIELD_INTEGER ),
 	DEFINE_FIELD( m_afButtonReleased, FIELD_INTEGER ),
@@ -2881,6 +2882,7 @@ void CBasePlayer::Spawn( void )
 	pev->classname		= MAKE_STRING("player");
 	pev->health		= 100;
 	pev->armorvalue		= 0;
+	m_iTfArmorKind		= 0;	// P15bv.2: ArmorKind::None
 	pev->takedamage		= DAMAGE_AIM;
 	pev->solid		= SOLID_SLIDEBOX;
 	pev->movetype		= MOVETYPE_WALK;
