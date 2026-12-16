@@ -679,11 +679,11 @@ void TestGalilNamedSet( void )
 {
 	State st = State();
 	CGalilWeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
-	Check( probe.UsesNamedAnims() && Near( probe.FallbackAnimLength( Role::Draw ), 17.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::DrawEmpty ), 17.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::DrawInitial ), 40.0f / 35.0f )
-		&& Near( probe.FallbackAnimLength( Role::Shoot ), 25.0f / 35.0f ) && Near( probe.FallbackAnimLength( Role::ShootEmpty ), 25.0f / 35.0f ) && Near( probe.FallbackAnimLength( Role::Reload ), 55.0f / 30.0f )
-		&& Near( probe.FallbackAnimLength( Role::ReloadEmpty ), 79.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::Holster ), 13.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::HolsterEmpty ), 13.0f / 30.0f )
+	Check( probe.UsesNamedAnims() && Near( probe.FallbackAnimLength( Role::Draw ), 25.0f / 32.0f ) && Near( probe.FallbackAnimLength( Role::DrawEmpty ), 25.0f / 32.0f ) && Near( probe.FallbackAnimLength( Role::DrawInitial ), 35.0f / 30.0f )
+		&& Near( probe.FallbackAnimLength( Role::Shoot ), 30.0f / 35.0f ) && Near( probe.FallbackAnimLength( Role::ShootEmpty ), 30.0f / 35.0f ) && Near( probe.FallbackAnimLength( Role::Reload ), 76.0f / 42.0f )
+		&& Near( probe.FallbackAnimLength( Role::ReloadEmpty ), 102.0f / 42.0f ) && Near( probe.FallbackAnimLength( Role::Holster ), 13.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::HolsterEmpty ), 13.0f / 30.0f )
 		&& probe.FallbackAnimLength( Role::Idle ) == 0.0f && probe.FallbackAnimLength( Role::IdleEmpty ) == 0.0f,
-		"P15ay.2 Galil: named set, the fallback lengths per role (draw 0.567, draw_initial 1.143, shoot 0.714, reload 1.833, reload_empty 2.633, holster 0.433, idle 0)" );
+		"P15ay.2 Galil: named set, the fallback lengths per role (draw 0.781, draw_initial 1.167, shoot 0.857, reload 1.810, reload_empty 2.429, holster 0.433, idle 0)" );
 	int idx = 0;
 	gEngfuncs.CL_LoadModel( TF_WEAPON_MODEL( GALIL_CODE, "v" ), &idx );
 	const studiohdr_t *hdr = TF_ClientStudioHeader( idx );
@@ -693,8 +693,8 @@ void TestGalilNamedSet( void )
 		return;
 	}
 	const struct { Role role; float len; const char *what; } rows[] = {
-		{ Role::Draw, 0.5667f, "draw" }, { Role::DrawInitial, 1.1429f, "draw_initial" }, { Role::DrawEmpty, 0.5667f, "draw_empty" }, { Role::Shoot, 0.7143f, "shoot" }, { Role::ShootEmpty, 0.7143f, "shoot_empty" },
-		{ Role::Reload, 1.8333f, "reload" }, { Role::ReloadEmpty, 2.6333f, "reload_empty" }, { Role::Holster, 0.4333f, "holster" }, { Role::HolsterEmpty, 0.4333f, "holster_empty" },
+		{ Role::Draw, 0.7813f, "draw" }, { Role::DrawInitial, 1.1667f, "draw_initial" }, { Role::DrawEmpty, 0.7813f, "draw_empty" }, { Role::Shoot, 0.8571f, "shoot" }, { Role::ShootEmpty, 0.8571f, "shoot_empty" },
+		{ Role::Reload, 1.8095f, "reload" }, { Role::ReloadEmpty, 2.4286f, "reload_empty" }, { Role::Holster, 0.4333f, "holster" }, { Role::HolsterEmpty, 0.4333f, "holster_empty" },
 	};
 	bool ok = true;
 	for( const auto &r : rows )
@@ -706,7 +706,7 @@ void TestGalilNamedSet( void )
 			gEngfuncs.Con_Printf( "  Galil %s length %.4f, expected %.4f\n", r.what, got, r.len );
 		ok = ok && good;
 	}
-	Check( ok, "P15ay.2 Galil installed model: draw 0.567, draw_initial 1.143, draw_empty 0.567, shoot 0.714, shoot_empty 0.714, reload 1.833, reload_empty 2.633, holster 0.433, holster_empty 0.433 s (within 1 ms)" );
+	Check( ok, "P15ay.2 Galil installed model: draw 0.781, draw_initial 1.167, draw_empty 0.781, shoot 0.857, shoot_empty 0.857, reload 1.810, reload_empty 2.429, holster 0.433, holster_empty 0.433 s (within 1 ms)" );
 }
 
 // P15bf.1: the UMP-45 on the human's v_ model: the lengths the named set reads (SKIP when the model is not installed)
