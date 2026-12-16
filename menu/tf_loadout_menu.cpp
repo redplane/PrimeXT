@@ -43,6 +43,8 @@ const char *NameCheckText( NameCheck c )
 }
 
 void CbCard( CMenuBaseItem *s, void *ex ) { Me( s )->OnCardIndex( (int)(intptr_t)ex ); }
+void CbTrack( CMenuBaseItem *s, void * ) { Me( s )->OnTrackClick(); }
+void CbThumb( CMenuBaseItem *s, void * ) { Me( s )->OnThumbPress(); }
 void CbRemove( CMenuBaseItem *s, void *ex ) { Me( s )->OnRemove( (Slot)(int)(intptr_t)ex ); }
 void CbTab( CMenuBaseItem *s, void *ex ) { Me( s )->OnTab( (int)(intptr_t)ex ); }
 void CbFilter( CMenuBaseItem *s, void *ex ) { Me( s )->OnFilter( (Filter)(int)(intptr_t)ex ); }
@@ -167,9 +169,9 @@ void CTFLoadoutMenu::_Init()
 		Mk( m_filterBtn[f], FilterLabel( (Filter)f ), kFilterX + f * ( kFilterW + kFilterGap ), kFilterY, kFilterW, kFilterH, Button(), ButtonFocus() );
 		m_filterBtn[f].onReleased = CEventCallback( CbFilter, (void *)(intptr_t)f );
 	}
-	for( int i = 0; i < kMaxCards; i++ )
+	for( int i = 0; i < kVisibleCards; i++ )
 	{
-		const int x = kCardX + ( i % kCardCols ) * ( kCardW + kCardGapX ), y = kCardY0 + ( i / kCardCols ) * kCardStepY;
+		const int x = kCardX + ( i % st::kCardCols ) * ( kCardW + kCardGapX ), y = kCardY0 + ( i / st::kCardCols ) * kCardStepY;
 		Mk( m_card[i], m_cardText[i], x, y, kCardW, kCardH, Cell(), CellFocus() );
 		m_card[i].eTextAlignment = QM_TOPLEFT;
 		m_card[i].colorBase = Text();
@@ -181,6 +183,13 @@ void CTFLoadoutMenu::_Init()
 		m_cardMark[i].eTextAlignment = QM_LEFT;
 		m_cardMark[i].colorBase = Amber();
 	}
+	// P15bv.1: the scroll bar (track and thumb) at the right edge of the panel; the thumb is placed by RefreshThumb
+	Mk( m_scrollTrack, "", kScrollX, kCardY0, kScrollW, kTrackH, Button(), ButtonFocus() );
+	m_scrollTrack.iFlags |= QMF_MOUSEONLY;
+	m_scrollTrack.onReleased = CbTrack;
+	Mk( m_scrollThumb, "", kScrollX, kCardY0, kScrollW, kTrackH, Amber(), Amber() );
+	m_scrollThumb.iFlags |= QMF_MOUSEONLY;
+	m_scrollThumb.onPressed = CbThumb;
 	Mk( m_emptyNote, "", kRightX + 20, 170, kRightW - 40, 40, 0, 0, true );
 	m_emptyNote.colorBase = Amber();
 	Mk( m_readOnlyNote, "In a game your loadouts are read-only.\nPick loadout 1, 2 or 3 with the tabs.\nEdit weapons and profiles outside a game\nin Multiplayer > Loadouts.", kRightX + 20, 170, kRightW - 40, 90, 0, 0, true );
@@ -210,7 +219,8 @@ void CTFLoadoutMenu::_Init()
 	AddItem( m_noProfile ); AddItem( m_btnCreate );
 	for( int s = 0; s < kSlotCount; s++ ) { AddItem( m_rowBg[s] ); AddItem( m_rowKind[s] ); AddItem( m_rowName[s] ); AddItem( m_rowRemove[s] ); }
 	for( int f = 0; f < kFilterCount; f++ ) AddItem( m_filterBtn[f] );
-	for( int i = 0; i < kMaxCards; i++ ) { AddItem( m_card[i] ); AddItem( m_cardKind[i] ); AddItem( m_cardMark[i] ); }
+	for( int i = 0; i < kVisibleCards; i++ ) { AddItem( m_card[i] ); AddItem( m_cardKind[i] ); AddItem( m_cardMark[i] ); }
+	AddItem( m_scrollTrack ); AddItem( m_scrollThumb );
 	AddItem( m_emptyNote ); AddItem( m_readOnlyNote );
 	AddItem( m_editLabel ); AddItem( m_editField ); AddItem( m_editOk ); AddItem( m_editCancel ); AddItem( m_editMsg );
 	AddItem( m_statusLine );
@@ -346,6 +356,8 @@ void CTFLoadoutMenu::Show()
 		m_hadProfile = false;
 	m_edit = Edit::None;
 	m_filter = Filter::All;
+	m_scrollRow = 0;
+	m_dragging = false;
 	m_closeOnAppliedSeq = -1;
 	if( m_mode == Mode::InGame && !m_renderWorldOwned )
 	{
@@ -418,6 +430,17 @@ bool CTFLoadoutMenu::KeyDown( int key )
 			return true;
 		}
 	}
+	if(( key == K_MWHEELDOWN || key == K_MWHEELUP ) && m_mode == Mode::PreJoin && m_edit == Edit::None )
+	{
+		// P15bv.1: the wheel over the right panel scrolls the catalogue by one row per notch
+		const Point pp = m_rightPanel.GetRenderPosition();
+		const Size ps = m_rightPanel.GetRenderSize();
+		if( uiStatic.cursorX >= pp.x && uiStatic.cursorX <= pp.x + ps.w && uiStatic.cursorY >= pp.y && uiStatic.cursorY <= pp.y + ps.h )
+		{
+			OnScroll( key == K_MWHEELDOWN ? 1 : -1 );
+			return true;
+		}
+	}
 	if( UI::Key::IsEscape( key ) && m_edit != Edit::None )
 	{
 		OnNameCancel();
@@ -468,6 +491,7 @@ void CTFLoadoutMenu::Draw()
 		Refresh();
 	}
 	PollState();
+	PollDrag();
 	CMenuFramework::Draw();
 }
 
@@ -660,13 +684,20 @@ void CTFLoadoutMenu::Refresh( void )
 			m_rowName[s].colorBase = st::Warn();
 		}
 	}
-	m_cardCount = 0;
+	// P15bv.1: the full filtered list (no cap); the 21 widgets show the window starting at m_scrollRow
+	m_filtered.clear();
 	for( int i = 0; i < Count() && pre; i++ )
+		if( MatchesFilter( At( i ), m_filter ))
+			m_filtered.push_back( i );
+	m_scrollRow = ClampScrollRow( m_scrollRow, (int)m_filtered.size(), st::kCardCols, st::kVisibleCardRows );
+	m_cardCount = 0;
+	for( int k = 0; k < st::kVisibleCards; k++ )
 	{
-		const Choice &c = At( i );
-		if( !MatchesFilter( c, m_filter ) || m_cardCount >= st::kMaxCards )
-			continue;
-		const int k = m_cardCount++;
+		const int idx = m_scrollRow * st::kCardCols + k;
+		if( idx >= (int)m_filtered.size())
+			break;
+		const Choice &c = At( m_filtered[idx] );
+		m_cardCount++;
 		m_cardClass[k] = c.classname;
 		FitText( c.displayName, 20, m_cardText[k], sizeof( m_cardText[k] ));
 		snprintf( m_kindText[k], sizeof( m_kindText[k] ), "%s", c.slot == Slot::Primary ? "Primary" : c.slot == Slot::Secondary ? "Secondary" : c.slot == Slot::Explosive ? "Explosive" : c.slot == Slot::Flash ? "Flash" : "Melee" );
@@ -690,15 +721,91 @@ void CTFLoadoutMenu::Refresh( void )
 		const bool inSelected = p && ( marks & ( 1u << p->selectedLoadout ));
 		m_card[k].SetBackground( Look( inSelected ? st::CellInLoadout() : st::Cell()), Look( st::CellFocus()));
 	}
-	for( int i = 0; i < st::kMaxCards; i++ )
+	for( int i = 0; i < st::kVisibleCards; i++ )
 	{
 		const bool on = i < m_cardCount;
 		m_card[i].SetVisibility( on );
 		m_cardKind[i].SetVisibility( on );
 		m_cardMark[i].SetVisibility( on );
 	}
+	RefreshThumb();
 	m_emptyNote.szName = "Nothing to show.";
-	m_emptyNote.SetVisibility( pre && m_cardCount == 0 );
+	m_emptyNote.SetVisibility( pre && m_filtered.empty());
+}
+
+int CTFLoadoutMenu::ScrollMax( void ) const
+{
+	return ScrollMaxRow( (int)m_filtered.size(), st::kCardCols, st::kVisibleCardRows );
+}
+
+int CTFLoadoutMenu::CursorLayoutY( void ) const
+{
+	return (int)( uiStatic.cursorY / uiStatic.scaleY );
+}
+
+void CTFLoadoutMenu::RefreshThumb( void )
+{
+	const ScrollThumb t = ThumbFor( m_scrollRow, (int)m_filtered.size(), st::kCardCols, st::kVisibleCardRows, st::kCardY0, st::kTrackH, st::kMinThumbH );
+	const bool show = m_mode == Mode::PreJoin && t.shown;
+	if( !show )
+		m_dragging = false;
+	m_scrollTrack.SetVisibility( show );
+	m_scrollThumb.SetVisibility( show );
+	if( !show )
+		return;
+	m_thumbY = t.y;
+	m_thumbH = t.h;
+	m_scrollThumb.pos.y = t.y;
+	m_scrollThumb.size.h = t.h;
+	m_scrollThumb.CalcPosition();
+	m_scrollThumb.CalcSizes();
+}
+
+void CTFLoadoutMenu::PollDrag( void )
+{
+	if( !m_dragging )
+		return;
+	if( !EngFuncs::KEY_IsDown( K_MOUSE1 ))
+	{
+		m_dragging = false;
+		return;
+	}
+	const int row = RowForThumbDrag( CursorLayoutY() - m_dragGrabDy, st::kCardY0, st::kTrackH, m_thumbH, (int)m_filtered.size(), st::kCardCols, st::kVisibleCardRows );
+	if( row != m_scrollRow )
+	{
+		m_scrollRow = row;
+		Refresh();
+	}
+}
+
+void CTFLoadoutMenu::OnTrackClick( void )
+{
+	const ScrollThumb t = ThumbFor( m_scrollRow, (int)m_filtered.size(), st::kCardCols, st::kVisibleCardRows, st::kCardY0, st::kTrackH, st::kMinThumbH );
+	OnScrollTo( RowForTrackClick( m_scrollRow, CursorLayoutY(), t, (int)m_filtered.size(), st::kCardCols, st::kVisibleCardRows ));
+}
+
+void CTFLoadoutMenu::OnThumbPress( void )
+{
+	if( m_mode != Mode::PreJoin )
+		return;
+	m_dragging = true;
+	m_dragGrabDy = CursorLayoutY() - m_thumbY;
+}
+
+bool CTFLoadoutMenu::OnScroll( int notches )
+{
+	if( m_mode != Mode::PreJoin || ScrollMax() == 0 )
+		return false;
+	return OnScrollTo( ScrollRowAfterWheel( m_scrollRow, notches, (int)m_filtered.size(), st::kCardCols, st::kVisibleCardRows ));
+}
+
+bool CTFLoadoutMenu::OnScrollTo( int row )
+{
+	if( m_mode != Mode::PreJoin )
+		return false;
+	m_scrollRow = ClampScrollRow( row, (int)m_filtered.size(), st::kCardCols, st::kVisibleCardRows );
+	Refresh();
+	return true;
 }
 
 bool CTFLoadoutMenu::OnCard( const char *classname )
@@ -734,7 +841,7 @@ bool CTFLoadoutMenu::OnCard( const char *classname )
 void CTFLoadoutMenu::OnCardIndex( int index )
 {
 	if( index >= 0 && index < m_cardCount )
-		OnCard( m_cardClass[index] );
+		OnCard( m_cardClass[index] );	// bound by Refresh to the item the widget shows
 }
 
 bool CTFLoadoutMenu::OnRemove( Slot slot )
@@ -792,6 +899,7 @@ bool CTFLoadoutMenu::OnFilter( Filter f )
 	if( m_mode != Mode::PreJoin )
 		return false;
 	m_filter = f;
+	m_scrollRow = 0;	// P15bv.1: a new tab starts at its top
 	Refresh();
 	return true;
 }
@@ -928,13 +1036,26 @@ std::string CTFLoadoutMenu::StateLine( void ) const
 	for( int i = 0; i < kSlotCount; i++ )
 		if( m_rowBanned[i] )
 			s += " row-" + std::string( SlotName( (Slot)i )) + "[banned]";
-	s += " filter=" + std::string( FilterLabel( m_filter )) + " cards=" + std::to_string( m_cardCount );
-	for( int i = 0; i < m_cardCount; i++ )
+	s += " filter=" + std::string( FilterLabel( m_filter )) + " cards=" + std::to_string( m_filtered.size()) + " visible=" + std::to_string( m_cardCount )
+		+ " scroll=" + std::to_string( m_scrollRow ) + "/" + std::to_string( ScrollMax()) + " bar=" + ( m_scrollThumb.IsVisible() ? "1" : "0" );
+	for( int idx : m_filtered )	// every filtered item, whatever the scroll position (P15bv.1)
 	{
-		if( m_markText[i][0] && !m_cardBanned[i] )
-			s += std::string( " " ) + m_cardClass[i] + "[" + m_markText[i] + "]";
-		if( m_cardBanned[i] )
-			s += std::string( " " ) + m_cardClass[i] + "[banned]";
+		const Choice &c = At( idx );
+		const unsigned marks = p ? LoadoutMarks( *p, c.classname ) : 0;
+		if( m_banVip && tf_vip_rules::BannedChoice( c ))
+			s += std::string( " " ) + c.classname + "[banned]";
+		else if( marks )
+		{
+			s += std::string( " " ) + c.classname + "[Loadout";
+			bool first = true;
+			for( int l = 0; l < kLoadouts; l++ )
+				if( marks & ( 1u << l ))
+				{
+					s += ( first ? " " : ", " ) + std::to_string( l + 1 );
+					first = false;
+				}
+			s += "]";
+		}
 	}
 	s += std::string( " catalogueShown=" ) + ( m_card[0].IsVisible() ? "1" : "0" ) + " status=\"" + m_status + "\"";
 	if( m_mode == Mode::InGame )
@@ -1004,6 +1125,22 @@ static void TFDevLoadoutMenu_f( void )
 		ok = m->OnUseNow();
 	else if( !strcmp( a, "key" ))
 		ok = m->KeyDown( arg[0] );	// a character key: b closes the screen when it is bound to tf_loadout_menu; 1, 2, 3 are the loadout keys (P15az.3)
+	else if( !strcmp( a, "scroll" ))
+		ok = m->OnScroll( atoi( arg ));
+	else if( !strcmp( a, "scrollto" ))
+		ok = m->OnScrollTo( atoi( arg ));
+	else if( !strcmp( a, "wheel" ))
+	{
+		// the real wheel path: the cursor goes to the right panel, then KeyDown( wheel ) once per notch
+		uiStatic.cursorX = (int)( ( 420 + 290 + ( uiStatic.width - 1024 ) / 2 ) * uiStatic.scaleX );
+		uiStatic.cursorY = (int)( 400 * uiStatic.scaleY );
+		const int n = atoi( arg );
+		ok = false;
+		for( int i = 0; i < ( n < 0 ? -n : n ); i++ )
+			ok = m->KeyDown( n > 0 ? K_MWHEELDOWN : K_MWHEELUP ) || ok;
+	}
+	else if( !strcmp( a, "card" ))
+		m->OnCardIndex( atoi( arg ));
 	else if( !strcmp( a, "place" ))
 		ok = m->OnCard( arg );
 	else if( !strcmp( a, "filter" ))

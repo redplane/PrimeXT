@@ -67,6 +67,15 @@ bool MatchesFilter( const Choice &c, Filter f );	// Grenade = Explosive or Flash
 const char *FilterLabel( Filter f );			// "All", "Primary", "Secondary", "Melee", "Grenade"; "" out of range
 int FitText( const char *text, int maxChars, char *out, int size );	// the length written; a text longer than maxChars is cut to maxChars - 3 plus "..."
 
+// P15bv.1: the scrolling card window of the loadout screen (whole rows; pure). cols and visibleRows must be > 0 and items >= 0; any other input counts as "nothing to scroll"
+int ScrollMaxRow( int items, int cols, int visibleRows );	// max( 0, ceil( items / cols ) - visibleRows )
+int ClampScrollRow( int row, int items, int cols, int visibleRows );	// row clamped to [0, ScrollMaxRow]
+int ScrollRowAfterWheel( int row, int notches, int items, int cols, int visibleRows );	// notches > 0 scroll down; one row per notch, clamped
+struct ScrollThumb { bool shown; int y; int h; };
+ScrollThumb ThumbFor( int row, int items, int cols, int visibleRows, int trackY, int trackH, int minThumbH );	// shown = false when nothing scrolls
+int RowForTrackClick( int row, int clickY, const ScrollThumb &thumb, int items, int cols, int visibleRows );	// above the thumb: one page up; below: one page down; on it: the same row
+int RowForThumbDrag( int thumbTopY, int trackY, int trackH, int thumbH, int items, int cols, int visibleRows );	// the row whose thumb top is nearest thumbTopY, clamped
+
 int BuildWire( const Loadout &loadout, char *out, int size );	// the length written, -1 if size is too small
 const char *RejectName( Reject r );		// "", "unknown", "wrong-slot", "not-choosable"
 const char *MalformedName( Malformed m );	// "none", "too-long", "fields", "version"

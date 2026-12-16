@@ -55,8 +55,10 @@ constexpr int kRowX = 36, kRowW = 356, kRowH = 66, kRowY0 = 164, kRowStep = 74;	
 constexpr int kGrenY = 386, kGrenW = 174, kGrenH = 96, kGrenGap = 8;		// explosive, flashbang side by side
 constexpr int kRemoveW = 84, kRemoveH = 26;
 constexpr int kFilterY = 110, kFilterW = 108, kFilterH = 30, kFilterGap = 6, kFilterX = 432;
-constexpr int kCardCols = 3, kCardW = 184, kCardH = 68, kCardGapX = 8, kCardStepY = 76, kCardX = 428, kCardY0 = 152;
-constexpr int kMaxCards = 24;
+constexpr int kCardCols = 3, kCardW = 178, kCardH = 68, kCardGapX = 8, kCardStepY = 76, kCardX = 428, kCardY0 = 152;
+// P15bv.1: the card grid is a window of 7 whole rows (all inside the panel, which ends at y 690) that scrolls; the bar sits at the panel's right edge
+constexpr int kVisibleCardRows = 7, kVisibleCards = kCardCols * kVisibleCardRows;
+constexpr int kScrollX = 984, kScrollW = 10, kTrackH = kVisibleCardRows * kCardStepY - ( kCardStepY - kCardH ), kMinThumbH = 24;
 constexpr int kStatusY = 700, kStatusH = 28;
 // P15aq.3 (in game only, under the rows of the left panel): the loadout in use, the verdict of the server, Use now, a hint
 constexpr int kInUseY = 494, kInUseH = 26, kStateY = 524, kStateH = 34, kUseY = 568, kUseW = 170, kUseH = 40, kHintY = 618, kHintH = 62;
