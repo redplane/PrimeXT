@@ -150,6 +150,8 @@ if(BUILD_MENU)
 		"${CMAKE_SOURCE_DIR}/menu/tf_join_server_menu.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_multiplayer_menu.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_customize_menu.cpp"
+		"${CMAKE_SOURCE_DIR}/menu/tf_menu_dropdown.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_dropdown_rule.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_crosshair_options.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_server_list.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_handshake.cpp"
