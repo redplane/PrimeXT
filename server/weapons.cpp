@@ -48,6 +48,7 @@
 #include "tf_dropped_items.h"
 #include "tf_dropped_items_server.h"
 #include "tf_shield_server.h"
+#include "tf_gore.h"
 
 extern int gEvilImpulse101;
 
@@ -193,28 +194,9 @@ void DecalGunshot( TraceResult *pTrace, int iBulletType, const vec3_t &origin, c
 	}
 	else if (characterEntity)
 	{
-		// Decal the model with a blood
-		switch (iBulletType)
-		{
-			case BULLET_PLAYER_9MM:
-			case BULLET_MONSTER_9MM:
-			case BULLET_PLAYER_MP5:
-			case BULLET_MONSTER_MP5:
-			case BULLET_PLAYER_BUCKSHOT:
-			case BULLET_PLAYER_357:
-			default:
-				// smoke and decal
-				UTIL_StudioDecalTrace(pTrace, DamageDecal(pTarget, DMG_BULLET));
-				break;
-			case BULLET_MONSTER_12MM:
-				// smoke and decal
-				UTIL_StudioDecalTrace(pTrace, DamageDecal(pTarget, DMG_BULLET));
-				break;
-			case BULLET_PLAYER_CROWBAR:
-				// wall decal
-				UTIL_StudioDecalTrace(pTrace, DamageDecal(pTarget, DMG_CLUB));
-				break;
-		}
+		// P15bp.1 (human 2026-12-16): no wound decal and no mark of any kind on a hit body
+		tf_gore::NoteRefused( tf_gore::Kind::BodyDecal );
+		return;
 	}
 	else if (studiomodelEntity)
 	{
@@ -444,8 +426,7 @@ void W_Precache(void)
 	g_sModelIndexWExplosion = PRECACHE_MODEL ("sprites/WXplo1.spr");// underwater fireball
 	g_sModelIndexSmoke = PRECACHE_MODEL ("sprites/steam1.spr");// smoke
 	g_sModelIndexBubbles = PRECACHE_MODEL ("sprites/bubble.spr");//bubbles
-	g_sModelIndexBloodSpray = PRECACHE_MODEL ("sprites/bloodspray.spr"); // initial blood
-	g_sModelIndexBloodDrop = PRECACHE_MODEL ("sprites/blood.spr"); // splattered blood 
+	// P15bp.1: no blood sprites are precached; g_sModelIndexBloodSpray / g_sModelIndexBloodDrop stay 0 and are never sent
 
 	g_sModelIndexLaser = PRECACHE_MODEL( (char *)g_pModelNameLaser );
 	g_sModelIndexLaserDot = PRECACHE_MODEL("sprites/laserdot.spr");

@@ -29,6 +29,10 @@
 #include "animation.h"
 #include "weapons.h"
 #include "func_break.h"
+#include "tf_gore.h"
+
+// P15bp.1: tf_gore mirrors the GIB_* values (cbase.h)
+static_assert( tf_gore::kGibNormal == GIB_NORMAL && tf_gore::kGibNever == GIB_NEVER && tf_gore::kGibAlways == GIB_ALWAYS, "tf_gore GIB_* values" );
 
 extern DLL_GLOBAL Vector		g_vecAttackDir;
 extern DLL_GLOBAL int		g_iSkillLevel;
@@ -84,6 +88,12 @@ void CGib :: SpawnStickyGibs( entvars_t *pevVictim, Vector vecOrigin, int cGibs 
 {
 	int i;
 
+	if ( !tf_gore::AllowGib() )	// P15bp.1: no gibs
+	{
+		tf_gore::NoteRefused( tf_gore::Kind::GibSpawn );
+		return;
+	}
+
 	if ( g_Language == LANGUAGE_GERMAN )
 	{
 		// no sticky gibs in germany right now!
@@ -137,6 +147,12 @@ void CGib :: SpawnStickyGibs( entvars_t *pevVictim, Vector vecOrigin, int cGibs 
 
 void CGib :: SpawnHeadGib( entvars_t *pevVictim )
 {
+	if ( !tf_gore::AllowGib() )	// P15bp.1: no gibs
+	{
+		tf_gore::NoteRefused( tf_gore::Kind::GibSpawn );
+		return;
+	}
+
 	CGib *pGib = GetClassPtr( (CGib *)NULL );
 
 	if ( g_Language == LANGUAGE_GERMAN )
@@ -190,6 +206,12 @@ void CGib :: SpawnHeadGib( entvars_t *pevVictim )
 void CGib :: SpawnRandomGibs( entvars_t *pevVictim, int cGibs, int human )
 {
 	int cSplat;
+
+	if ( !tf_gore::AllowGib() )	// P15bp.1: no gibs
+	{
+		tf_gore::NoteRefused( tf_gore::Kind::GibSpawn );
+		return;
+	}
 
 	for ( cSplat = 0 ; cSplat < cGibs ; cSplat++ )
 	{
@@ -307,12 +329,18 @@ void CBaseMonster :: GibMonster( void )
 	TraceResult	tr;
 	BOOL		gibbed = FALSE;
 
+	if ( !tf_gore::AllowGib() )	// P15bp.1: no gibs, no body splat sound, the monster stays
+	{
+		tf_gore::NoteRefused( tf_gore::Kind::GibSpawn );
+		return;
+	}
+
 	EMIT_SOUND(ENT(pev), CHAN_WEAPON, "common/bodysplat.wav", 1, ATTN_NORM);		
 
 	// only humans throw skulls !!!UNDONE - eventually monsters will have their own sets of gibs
 	if ( HasHumanGibs() )
 	{
-		if ( CVAR_GET_FLOAT("violence_hgibs") != 0 )	// Only the player will ever get here
+		if ( tf_gore::AllowGib() )	// Only the player will ever get here
 		{
 			CGib::SpawnHeadGib( pev );
 			CGib::SpawnRandomGibs( pev, 4, 1 );	// throw some human gibs.
@@ -321,7 +349,7 @@ void CBaseMonster :: GibMonster( void )
 	}
 	else if ( HasAlienGibs() )
 	{
-		if ( CVAR_GET_FLOAT("violence_agibs") != 0 )	// Should never get here, but someone might call it directly
+		if ( tf_gore::AllowGib() )	// Should never get here, but someone might call it directly
 		{
 			CGib::SpawnRandomGibs( pev, 4, 0 );	// Throw alien gibs
 		}
@@ -532,9 +560,14 @@ void CBaseMonster::BecomeDead( void )
 
 BOOL CBaseMonster::ShouldGibMonster( int iGib )
 {
-	if ( ( iGib == GIB_NORMAL && pev->health < GIB_HEALTH_VALUE ) || ( iGib == GIB_ALWAYS ) )
-		return TRUE;
-	
+	// P15bp.1 (human 2026-12-16): no gibs. A death the stock Half-Life rule would gib is a normal death (BecomeDead, the corpse).
+	if ( tf_gore::StockWouldGib( iGib, pev->health, GIB_HEALTH_VALUE ) )
+	{
+		if ( tf_gore::AllowGib() )
+			return TRUE;
+		tf_gore::NoteRefused( tf_gore::Kind::GibDeath );
+		ALERT( at_console, "TFGORE gib refused ent=%d class=%s igib=%d health=%g -> corpse\n", ENTINDEX( edict() ), STRING( pev->classname ), iGib, pev->health );
+	}
 	return FALSE;
 }
 
@@ -545,12 +578,12 @@ void CBaseMonster::CallGibMonster( void )
 
 	if ( HasHumanGibs() )
 	{
-		if ( CVAR_GET_FLOAT("violence_hgibs") == 0 )
+		if ( !tf_gore::AllowGib() )
 			fade = TRUE;
 	}
 	else if ( HasAlienGibs() )
 	{
-		if ( CVAR_GET_FLOAT("violence_agibs") == 0 )
+		if ( !tf_gore::AllowGib() )
 			fade = TRUE;
 	}
 
@@ -582,15 +615,7 @@ void CBaseMonster::CallGibMonster( void )
 
 const char *CBaseMonster::DamageDecal( int bitsDamageType )
 {
-	if (bitsDamageType & (DMG_BULLET | DMG_CLUB))
-	{
-		if (BloodColor() == BLOOD_COLOR_RED)
-			return "bodyhurt_red";
-		else if (BloodColor() == BLOOD_COLOR_YELLOW)
-			return "bodyhurt_yellow";
-	}
-
-	// Assume no blood is vehicles or furniture
+	// P15bp.1: no wound decal on a body (never bodyhurt_red / bodyhurt_yellow)
 	return "shot";
 }
 
@@ -808,6 +833,19 @@ void CGib :: Spawn( const char *szGibModel )
 	pev->renderfx = kRenderFxNone;
 	pev->solid = SOLID_SLIDEBOX; // hopefully this will fix the VELOCITY TOO LOW crap
 	pev->classname = MAKE_STRING( "gib" );
+
+	if ( tf_gore::IsGoreModel( szGibModel ) )	// P15bp.1: backstop, a gore model is never set (and may not be precached)
+	{
+		tf_gore::NoteRefused( tf_gore::Kind::GibSpawn );
+		ALERT( at_console, "TFGORE gib refused ent=%d class=gib why=model model=%s\n", ENTINDEX( edict() ), szGibModel );
+		pev->flags |= FL_KILLME;
+		pev->solid = SOLID_NOT;
+		pev->movetype = MOVETYPE_NONE;
+		pev->effects |= EF_NODRAW;
+		SetThink( NULL );
+		SetTouch( NULL );
+		return;
+	}
 
 	SET_MODEL( edict(), szGibModel );
 	UTIL_SetSize( pev, g_vecZero, g_vecZero );

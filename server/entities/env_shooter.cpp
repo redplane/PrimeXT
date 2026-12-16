@@ -15,6 +15,7 @@ GNU General Public License for more details.
 
 #include "env_shooter.h"
 #include "monsters.h"
+#include "tf_gore.h"
 #include "shot.h"
 #include "func_break.h"
 
@@ -96,7 +97,8 @@ void CEnvShooter :: KeyValue( KeyValueData *pkvd )
 
 void CEnvShooter :: Precache ( void )
 {
-	m_iGibModelIndex = PRECACHE_MODEL( GetModel() );
+	// P15bp.1: a body-gib model is never precached or shot (tf_gore::IsGoreModel); other models (glass, rocks) are unchanged
+	m_iGibModelIndex = tf_gore::IsGoreModel( GetModel() ) ? 0 : PRECACHE_MODEL( GetModel() );
 
 	CBreakable::MaterialSoundPrecache( (Materials)m_iGibMaterial );
 }
@@ -110,6 +112,12 @@ void CEnvShooter::Spawn( void )
 
 CBaseEntity *CEnvShooter :: CreateGib( void )
 {
+	if( tf_gore::IsGoreModel( GetModel() ))
+	{
+		tf_gore::NoteRefused( tf_gore::Kind::GibShooter );
+		return NULL;
+	}
+
 	if( m_iPhysics <= 1 )
 	{
 		// normal gib or sticky gib

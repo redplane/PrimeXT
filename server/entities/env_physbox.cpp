@@ -14,6 +14,7 @@ GNU General Public License for more details.
 */
 
 #include "env_physbox.h"
+#include "tf_gore.h"
 
 extern DLL_GLOBAL Vector		g_vecAttackDir;
 
@@ -84,7 +85,7 @@ void CPhysEntity :: Precache( void )
 	if ( m_iszGibModel )
 		pGibName = STRING(m_iszGibModel);
 
-	if( pGibName != NULL )
+	if( pGibName != NULL && !tf_gore::IsGoreModel( pGibName ))	// P15bp.1: no flesh chunks
 		m_idShard = PRECACHE_MODEL( (char *)pGibName );
 
 	if ( m_iszSpawnObject )
@@ -507,6 +508,12 @@ void CPhysEntity :: Killed( entvars_t *pevAttacker, int iGib )
 	}    
 
 	vecSpot = GetAbsOrigin() + (pev->mins + pev->maxs) * 0.5f;
+	// P15bp.1 (human 2026-12-16): a flesh breakable (or any breakable whose chunk model is a body-gib model) breaks with its sound and no chunks
+	const bool noChunks = tf_gore::IsGoreModel( m_iszGibModel ? STRING( m_iszGibModel ) : ( m_Material == matFlesh ? "models/fleshgibs.mdl" : NULL ));
+	if ( noChunks )
+		tf_gore::NoteRefused( tf_gore::Kind::GibSpawn );
+	else
+	{
 	MESSAGE_BEGIN( MSG_PVS, SVC_TEMPENTITY, vecSpot );
 		WRITE_BYTE( TE_BREAKMODEL);
 
@@ -540,6 +547,7 @@ void CPhysEntity :: Killed( entvars_t *pevAttacker, int iGib )
 		// flags
 		WRITE_BYTE( cFlag );
 	MESSAGE_END();
+	}
 
 	// Don't fire something that could fire myself
 	pev->targetname = 0;

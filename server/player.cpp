@@ -55,6 +55,7 @@
 #include "weapons/tf_weapon_pose.h"
 #include "weapons/tf_player_anim.h"
 #include "tf_corpse_rules.h"	// P15bm.1
+#include "tf_gore.h"	// P15bp.1
 #include "tf_game_mode.h"
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_ballistics.h"
@@ -771,7 +772,13 @@ void CBasePlayer::Killed( entvars_t *pevAttacker, int iGib )
 	// UNDONE: Put this in, but add FFADE_PERMANENT and make fade time 8.8 instead of 4.12
 	// UTIL_ScreenFade( edict(), Vector(128,0,0), 6, 15, 255, FFADE_OUT | FFADE_MODULATE );
 
-	if ( ( pev->health < -40 && iGib != GIB_NEVER ) || iGib == GIB_ALWAYS )
+	// P15bp.1 (human 2026-12-16): no gibs. A death the stock rule would gib is a normal death (death sound, death think, body copy).
+	if ( tf_gore::StockWouldGib( iGib == GIB_NEVER ? GIB_NEVER : ( iGib == GIB_ALWAYS ? GIB_ALWAYS : GIB_NORMAL ), pev->health, -40.0f ) && !tf_gore::AllowGib() )
+	{
+		tf_gore::NoteRefused( tf_gore::Kind::GibDeath );
+		ALERT( at_console, "TFGORE gib refused ent=%d class=%s igib=%d health=%g -> corpse\n", ENTINDEX( edict() ), STRING( pev->classname ), iGib, pev->health );
+	}
+	if ( tf_gore::AllowGib() && ( ( pev->health < -40 && iGib != GIB_NEVER ) || iGib == GIB_ALWAYS ) )
 	{
 		pev->solid			= SOLID_NOT;
 		GibMonster();	// This clears pev->model
@@ -2679,11 +2686,7 @@ void CBasePlayer::PostThink()
 			float flFallDamage = g_pGameRules->FlPlayerFallDamage( this );
 			ALERT( at_console, "TFFALL speed=%.0f damage=%.0f rules=%s\n", fallSpeed, flFallDamage, g_pGameRules->IsMultiplayer() ? "multiplay" : "singleplay" );	// P15ax.3
 
-			if ( flFallDamage > pev->health )
-			{//splat
-				// note: play on item channel because we play footstep landing on body channel
-				EMIT_SOUND(ENT(pev), CHAN_ITEM, "common/bodysplat.wav", 1, ATTN_NORM);
-			}
+			// P15bp.1: no body splat sound on a lethal fall (the stock HL splat belongs to the gib death)
 
 			if ( flFallDamage > 0 )
 			{

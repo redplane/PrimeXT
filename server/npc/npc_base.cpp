@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "decals.h"
 #include "studio.h"
 #include <stdlib.h>
+#include "tf_gore.h"
 
 BEGIN_DATADESC( CNpcBase )
 	// P14q: the shared fields moved from CNpcHuman (the same names; an old save keeps them in the CNpcHuman block, see Restore)
@@ -194,7 +195,8 @@ void CNpcBase::Killed( entvars_t *pevAttacker, int iGib )
 	const bool first = !HasMemory( bits_MEMORY_KILLED );
 	if( first )
 		m_flTfFeetDepth = -pev->mins.z;		// P14r: the living hull (0 for a feet origin, 36 / 18 for a player-model NPC)
-	const bool gibbed = first && ShouldGibMonster( iGib );
+	// P15bp.1: no gibs ever (tf_gore::kGibs false): the NPC always dies normally and keeps the corpse set-up below. CBaseMonster::Killed logs the refusal once.
+	const bool gibbed = tf_gore::kGibs && first && ShouldGibMonster( iGib );
 	BaseClass::Killed( pevAttacker, iGib );
 	if( first && !gibbed && !FBitSet( pev->flags, FL_KILLME ))
 	{
