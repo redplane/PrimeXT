@@ -1,5 +1,5 @@
 /*
-glock17.cpp - Tactical Force P14m: the Glock 17 weapon context (CS 1.6 Glock 18, semi-automatic mode only)
+glock18.cpp - Tactical Force P14m: the Glock 18 weapon context (CS 1.6 Glock 18, semi-automatic mode only)
 Every value is cited as [RGD] = ReGameDLL_CS 1f16a7f25c14225931f8df1abc51f68d18ded839 file:line.
 
 This program is free software: you can redistribute it and/or modify
@@ -8,7 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 
-#include "glock17.h"
+#include "glock18.h"
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_semiauto.h"
 #include <utility>
@@ -24,46 +24,46 @@ the Free Software Foundation, either version 3 of the License, or
 #include "player.h"
 #endif
 
-CGlock17WeaponContext::CGlock17WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
-	CBasePlayerGun( std::move( layer ), GLOCK17_CHAMBER, GLOCK17_EJECTS_SHELLS, GLOCK17_TRIGGER_MODES )
+CGlock18WeaponContext::CGlock18WeaponContext( std::unique_ptr<IWeaponLayer> &&layer ) :
+	CBasePlayerGun( std::move( layer ), GLOCK18_CHAMBER, GLOCK18_EJECTS_SHELLS, GLOCK18_TRIGGER_MODES )
 {
-	m_iDefaultAmmo = GLOCK17_DEFAULT_GIVE;
-	m_iId = WEAPON_GLOCK17;
-	m_usFireGlock17 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "glock17" ));
+	m_iDefaultAmmo = GLOCK18_DEFAULT_GIVE;
+	m_iId = WEAPON_GLOCK18;
+	m_usFireGlock18 = m_pLayer->PrecacheEvent( TF_WEAPON_EVENT( "glock18" ));
 	// sustained-fire accuracy: the defaults (1 %, 70 %, 1.5 s); a pistol is not a sniper, so no SetSustainedAccuracy call
 }
 
-int CGlock17WeaponContext::GetItemInfo( ItemInfo *p ) const
+int CGlock18WeaponContext::GetItemInfo( ItemInfo *p ) const
 {
-	const tf_ammo::AmmoType *ammo = tf_ammo::ByName( GLOCK17_AMMO );
+	const tf_ammo::AmmoType *ammo = tf_ammo::ByName( GLOCK18_AMMO );
 
-	p->pszName = CLASSNAME_STR( GLOCK17_CLASSNAME );
-	p->pszAmmo1 = GLOCK17_AMMO;
+	p->pszName = CLASSNAME_STR( GLOCK18_CLASSNAME );
+	p->pszAmmo1 = GLOCK18_AMMO;
 	p->iMaxAmmo1 = ammo ? ammo->maxCarry : -1;	// the carry limit belongs to the ammo type, not the weapon
 	p->pszAmmo2 = NULL;
 	p->iMaxAmmo2 = -1;
-	p->iMaxClip = GLOCK17_MAX_CLIP;
+	p->iMaxClip = GLOCK18_MAX_CLIP;
 	p->iSlot = 1;		// Secondary slot, key 2 (the USP is position 0, the Colt Python 1)
 	p->iPosition = 2;
 	p->iFlags = ITEM_FLAG_SELECTONEMPTY;
 	p->iId = m_iId;
-	p->iWeight = GLOCK17_WEIGHT;
+	p->iWeight = GLOCK18_WEIGHT;
 	return 1;
 }
 
-const char *CGlock17WeaponContext::EmptySound() const
+const char *CGlock18WeaponContext::EmptySound() const
 {
-	return TF_WEAPON_SOUND( GLOCK17_CODE, "dryfire" );	// the CS pistol dry-fire click, [RGD] weapons.cpp:1650
+	return TF_WEAPON_SOUND( GLOCK18_CODE, "dryfire" );	// the CS pistol dry-fire click, [RGD] weapons.cpp:1650
 }
 
-bool CGlock17WeaponContext::Deploy()
+bool CGlock18WeaponContext::Deploy()
 {
 	// P15q: the draw animation is picked from the named set (draw_initial / draw / draw_empty) and the wait before the weapon can fire is its length
-	// (GLOCK17_DEPLOY_DELAY, the CS 0.75 s [RGD] weapons.cpp:1509, is the fallback when the model cannot be read)
-	return DefaultDeploy( TF_WEAPON_MODEL( GLOCK17_CODE, "v" ), GLOCK17_P_MODEL, tf_weapon_anim::kFromSet, GLOCK17_HOLD_EXT );
+	// (GLOCK18_DEPLOY_DELAY, the CS 0.75 s [RGD] weapons.cpp:1509, is the fallback when the model cannot be read)
+	return DefaultDeploy( TF_WEAPON_MODEL( GLOCK18_CODE, "v" ), GLOCK18_P_MODEL, tf_weapon_anim::kFromSet, GLOCK18_HOLD_EXT );
 }
 
-void CGlock17WeaponContext::PrimaryAttack()
+void CGlock18WeaponContext::PrimaryAttack()
 {
 	if( Clip() <= 0 )
 	{
@@ -71,7 +71,7 @@ void CGlock17WeaponContext::PrimaryAttack()
 		if( m_fFireOnEmpty )
 		{
 			PlayEmptySound();
-			m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( 0.2f );
+			m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( GLOCK18_DRY_DELAY );
 		}
 		m_fTriggerLatched = tf_semiauto::NextTriggerLatch( m_fTriggerLatched, true, true );
 #ifndef CLIENT_DLL
@@ -103,15 +103,15 @@ void CGlock17WeaponContext::PrimaryAttack()
 
 	const float flSpread = ConsumeShotSpread( tf_accuracy::FireMode::Primary );
 	// distance 8192, one hit (no wall penetration). [RGD] wpn_glock18.cpp FireBullets3( ..., 8192, 1, ... )
-	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, GLOCK17_DISTANCE, flSpread, BULLET_PLAYER_9MM_GLOCK17, seed );
+	Vector vecDir = m_pLayer->FireBullets( 1, vecSrc, aimMatrix, GLOCK18_DISTANCE, flSpread, BULLET_PLAYER_9MM_GLOCK18, seed );
 	NoteShotResult( vecDir );
 
-	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( GLOCK17_CYCLE_TIME );
+	m_flNextPrimaryAttack = GetNextPrimaryAttackDelay( GLOCK18_CYCLE_TIME );
 	m_flNextSecondaryAttack = m_flNextPrimaryAttack;
 
 	WeaponEventParams params;
 	params.flags = WeaponEventFlags::NotHost;
-	params.eventindex = m_usFireGlock17;
+	params.eventindex = m_usFireGlock18;
 	params.delay = 0.0f;
 	params.origin = vecSrc;
 	params.angles = aimMatrix.GetAngles();
@@ -126,31 +126,31 @@ void CGlock17WeaponContext::PrimaryAttack()
 	// P15q: the idle ( idle / idle_empty ) is due when the shot animation ends (SendNamedShootAnim); CS waited 2.0 s
 }
 
-float CGlock17WeaponContext::FallbackAnimLength( tf_weapon_anim::Role r ) const
+float CGlock18WeaponContext::FallbackAnimLength( tf_weapon_anim::Role r ) const
 {
 	using tf_weapon_anim::Role;
 	switch( r )
 	{
 	case Role::Draw: case Role::DrawInitial: case Role::DrawEmpty:
-		return GLOCK17_DEPLOY_DELAY;
+		return GLOCK18_DEPLOY_DELAY;
 	case Role::Shoot:
-		return GLOCK17_SHOOT_ANIM_TIME;
+		return GLOCK18_SHOOT_ANIM_TIME;
 	case Role::ShootEmpty:
-		return GLOCK17_SHOOT_EMPTY_ANIM_TIME;
+		return GLOCK18_SHOOT_EMPTY_ANIM_TIME;
 	case Role::Reload: case Role::ReloadEmpty:
-		return GLOCK17_RELOAD_TIME;
+		return GLOCK18_RELOAD_TIME;
 	default:
 		return 0.0f;	// idle: none; holster: an unreadable model switches at once
 	}
 }
 
-void CGlock17WeaponContext::Reload()
+void CGlock18WeaponContext::Reload()
 {
 	// DefaultReload refuses when the magazine is full or there is no reserve
-	DefaultReload( GLOCK17_MAX_CLIP, tf_weapon_anim::kFromSet, GLOCK17_RELOAD_TIME );	// P15q: reload / reload_empty, the time is the animation's length
+	DefaultReload( GLOCK18_MAX_CLIP, tf_weapon_anim::kFromSet, GLOCK18_RELOAD_TIME );	// P15q: reload / reload_empty, the time is the animation's length
 }
 
-void CGlock17WeaponContext::WeaponIdle()
+void CGlock18WeaponContext::WeaponIdle()
 {
 	ResetEmptySound();
 	NamedWeaponIdle();	// P15q: idle, or idle_empty while empty

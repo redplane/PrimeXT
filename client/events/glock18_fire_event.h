@@ -1,5 +1,5 @@
 /*
-glock17_fire_event.h - Tactical Force P14m: the Glock 17 fire event (events/glock17.sc)
+glock18_fire_event.h - Tactical Force P14m: the Glock 18 fire event (events/glock18.sc)
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -11,11 +11,11 @@ the Free Software Foundation, either version 3 of the License, or
 #include "base_game_event.h"
 #include "matrix.h"
 
-class CGlock17FireEvent : public CBaseGameEvent
+class CGlock18FireEvent : public CBaseGameEvent
 {
 public:
-	CGlock17FireEvent(event_args_t *args);
-	~CGlock17FireEvent() = default;
+	CGlock18FireEvent(event_args_t *args);
+	~CGlock18FireEvent() = default;
 
 	void Execute();
 

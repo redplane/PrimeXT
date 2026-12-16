@@ -24,7 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/scout.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
-#include "weapons/glock17.h"
+#include "weapons/glock18.h"
 #include "weapons/deagle.h"
 #include "weapons/fiveseven.h"
 #include "weapons/galil.h"
@@ -60,16 +60,16 @@ constexpr Profile kUSP = {
 	"USP"
 };
 
-// Glock 17 (P14m). Pistol archetype with the CS Glock 18 semi-automatic values, one bullet mode (the secondary tier equals the primary).
+// Glock 18 (P14m, P15bw.1). Pistol archetype with the CS Glock 18 semi-automatic values, one bullet mode (the secondary tier equals the primary).
 // [RGD] wpn_glock18.cpp GlockFire (semi): air 1.0, moving 0.165, ducking 0.075, standing 0.1 (each * (1 - accuracy));
 // accuracy 0.9 at rest, -= ( 0.325 - dt ) * 0.275 per shot, clamp [0.6, 0.9]; reset to 0.9 on reload. The default sustained-fire rule applies (no SustainedFor row).
-constexpr Profile kGlock17 = {
+constexpr Profile kGlock18 = {
 	ProfileKind::Pistol,
 	{ 1.0f, 0.165f, 0.075f, 0.1f },	// primary: air, moving, ducking, standing
 	{ 1.0f, 0.165f, 0.075f, 0.1f },	// secondary = primary (no burst)
 	0.6f, 0.9f, 0.325f, 0.275f,	// accMin accMax window rate
 	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
-	"Glock 17"
+	"Glock 18"
 };
 
 // Desert Eagle (P15ay.1). Pistol archetype with the CS Desert Eagle values, one bullet mode (the secondary tier equals the primary).
@@ -386,7 +386,7 @@ struct RegistryEntry { int weaponId; const Profile *profile; };
 constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_HKUSP, &kUSP },
 	{ WEAPON_COLTPYTHON, &kColtPython },
-	{ WEAPON_GLOCK17, &kGlock17 },
+	{ WEAPON_GLOCK18, &kGlock18 },
 	{ WEAPON_DEAGLE, &kDeagle },	// P15ay.1
 	{ WEAPON_GALIL, &kGalil },	// P15ay.2
 	{ WEAPON_UMP45, &kUMP45 },	// P15bf.1

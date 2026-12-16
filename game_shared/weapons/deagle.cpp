@@ -43,7 +43,7 @@ int CDeagleWeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->pszAmmo2 = NULL;
 	p->iMaxAmmo2 = -1;
 	p->iMaxClip = DEAGLE_MAX_CLIP;
-	p->iSlot = 1;		// Secondary slot, key 2 (the USP is position 0, the Colt Python 1, the Glock 17 2)
+	p->iSlot = 1;		// Secondary slot, key 2 (the USP is position 0, the Colt Python 1, the Glock 18 2)
 	p->iPosition = 3;
 	p->iFlags = ITEM_FLAG_SELECTONEMPTY;
 	p->iId = m_iId;

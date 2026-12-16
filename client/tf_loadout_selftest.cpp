@@ -120,8 +120,8 @@ void TestLoadoutCatalogueCoversRegistry( void )
 
 void TestLoadoutWireParse( void )
 {
-	Parsed p = ParseWire( "1,ak47,glock17,,m61,flashbang", Known );
-	Check( p.malformed == Malformed::None && p.rejectCount == 0 && !strcmp( Cls( p, Slot::Primary ), "weapon_ak47" ) && !strcmp( Cls( p, Slot::Secondary ), "weapon_glock17" )
+	Parsed p = ParseWire( "1,ak47,glock18,,m61,flashbang", Known );
+	Check( p.malformed == Malformed::None && p.rejectCount == 0 && !strcmp( Cls( p, Slot::Primary ), "weapon_ak47" ) && !strcmp( Cls( p, Slot::Secondary ), "weapon_glock18" )
 		&& !p.loadout.slot[2] && !strcmp( Cls( p, Slot::Explosive ), "weapon_m61" ) && !strcmp( Cls( p, Slot::Flash ), "weapon_flashbang" ), "P15aq wire: a full loadout" );
 	p = ParseWire( "1,,hkusp,,,", Known );
 	Check( p.malformed == Malformed::None && p.rejectCount == 0 && !p.loadout.slot[0] && !strcmp( Cls( p, Slot::Secondary ), "weapon_hkusp" ), "P15aq wire: a partial loadout" );
@@ -132,7 +132,7 @@ void TestLoadoutWireParse( void )
 	p = ParseWire( "1,,,,,", Known );
 	Check( p.malformed == Malformed::None && p.rejectCount == 0 && !p.loadout.slot[0] && !p.loadout.slot[4], "P15aq wire: 1,,,,, is empty" );
 
-	p = ParseWire( "1,glock17,ak47,,flashbang,m61", Known );
+	p = ParseWire( "1,glock18,ak47,,flashbang,m61", Known );
 	Check( p.rejectCount == 4 && HasReject( p, Slot::Primary, Reject::WrongSlot ) && HasReject( p, Slot::Secondary, Reject::WrongSlot ) && HasReject( p, Slot::Explosive, Reject::WrongSlot )
 		&& HasReject( p, Slot::Flash, Reject::WrongSlot ) && !p.loadout.slot[0] && !p.loadout.slot[1] && !p.loadout.slot[3] && !p.loadout.slot[4], "P15aq wire: weapons in the wrong slot are refused, each slot empty" );
 	p = ParseWire( "1,xyz,AK47,,,abcdefghijklmnopq", Known );
@@ -154,7 +154,7 @@ void TestLoadoutWireParse( void )
 	memset( longWire, 'a', 80 ); longWire[80] = 0;	// P15bv.4: the limit is 79 now (was 63)
 	p = ParseWire( longWire, Known );
 	Check( p.malformed == Malformed::TooLong && !p.loadout.slot[0], "P15aq wire: 80 characters is too long (the whole loadout is empty)" );
-	Check( ParseWire( "1,ak47,glock17,,m61", Known ).malformed == Malformed::Fields && ParseWire( "1,ak47,glock17,,m61,flashbang,x", Known ).malformed == Malformed::Fields,
+	Check( ParseWire( "1,ak47,glock18,,m61", Known ).malformed == Malformed::Fields && ParseWire( "1,ak47,glock18,,m61,flashbang,x", Known ).malformed == Malformed::Fields,
 		"P15aq wire: 5 or 7 fields is malformed" );
 	p = ParseWire( "4,ak47,,,,,,,", Known );
 	Check( p.malformed == Malformed::Version && !p.loadout.slot[0], "P15aq wire: version 4 is malformed (P15bv.2: version 2 is the armour wire; P15bv.4: version 3 has the grenade counts)" );
@@ -217,7 +217,7 @@ void TestLoadoutFullCarry( void )
 }
 
 const char *kJsonOk = "{\"format\":1,\"selectedProfile\":\"Linh\",\"profiles\":[{\"name\":\"Ann\",\"selectedLoadout\":2,\"loadouts\":[]},"
-	"{\"name\":\"Linh\",\"selectedLoadout\":1,\"loadouts\":[{\"primary\":\"weapon_ak47\",\"secondary\":\"weapon_glock17\",\"melee\":\"\",\"explosive\":\"weapon_m61\",\"flash\":\"weapon_flashbang\"},"
+	"{\"name\":\"Linh\",\"selectedLoadout\":1,\"loadouts\":[{\"primary\":\"weapon_ak47\",\"secondary\":\"weapon_glock18\",\"melee\":\"\",\"explosive\":\"weapon_m61\",\"flash\":\"weapon_flashbang\"},"
 	"{\"primary\":\"weapon_awp\",\"secondary\":\"weapon_nothere\"},{}]}]}";
 
 void TestLoadoutProfileJson( void )
@@ -226,7 +226,7 @@ void TestLoadoutProfileJson( void )
 	Store s;
 	LoadReport r = ParseJson( kJsonOk, s );
 	Check( r.result == LoadResult::Ok && s.profiles.size() == 2 && s.selectedProfile == 1 && s.profiles[1].loadouts[0].slot[0] == "weapon_ak47" && s.profiles[0].selectedLoadout == 1, "P15aq profile: a valid file" );
-	Check( WireForSelected( s ) == "3,ak47,glock17,knife,m61,flashbang,,1,1", "P15as.3 profile: the wire of the selected loadout (the empty melee read as the knife)" );
+	Check( WireForSelected( s ) == "3,ak47,glock18,knife,m61,flashbang,,1,1", "P15as.3 profile: the wire of the selected loadout (the empty melee read as the knife)" );
 	s.profiles[1].selectedLoadout = 1;
 	Check( WireForSelected( s ) == "3,awp,,knife,,,,,", "P15aq profile: an unknown class name is kept in the store but left out of the wire" );
 	Check( s.profiles[1].loadouts[1].slot[1] == "weapon_nothere", "P15aq profile: the unknown class name stays in the store" );
@@ -427,10 +427,10 @@ void TestLoadoutMenuModelFlow( void )
 	Check( PlaceWeapon( s, 0, "weapon_ak47", &placed ) == PlaceResult::NoProfile && WireForSelected( s ).empty(), "P15aq flow: no profile -> a click is refused and the wire is empty" );
 	CreateProfile( s, "Linh" );
 	PlaceWeapon( s, 0, "weapon_ak47", &placed );
-	PlaceWeapon( s, 0, "weapon_glock17", &placed );
+	PlaceWeapon( s, 0, "weapon_glock18", &placed );
 	PlaceWeapon( s, 0, "weapon_m61", &placed );
 	PlaceWeapon( s, 0, "weapon_flashbang", &placed );
-	Check( WireForSelected( s ) == "3,ak47,glock17,knife,m61,flashbang,,1,1", "P15aq flow: four clicks fill primary, secondary, explosive and flash of loadout 1" );
+	Check( WireForSelected( s ) == "3,ak47,glock18,knife,m61,flashbang,,1,1", "P15aq flow: four clicks fill primary, secondary, explosive and flash of loadout 1" );
 	SelectLoadout( s, 1 );
 	PlaceWeapon( s, 1, "weapon_awp", &placed );
 	Check( WireForSelected( s ) == "3,awp,,knife,,,,," , "P15aq flow: tab 2 and the AWP" );
@@ -585,8 +585,8 @@ void TestLoadoutUiState( void )
 	Check( !strcmp( UiStatusLine( ParseState( "0 0 1 0" )), "Change allowed" ) && !strcmp( UiStatusLine( ParseState( "3 2 1 0" )), "Locked: you have used a weapon" ), "P15aq.3 state: allowed and refused lines" );
 	Check( !strcmp( UiStatusLine( ParseState( "0 1 1 0" )), "Loadout changed" ), "P15aq.3 state: an Applied event says the loadout changed" );
 	Check( UiCanApply( ParseState( "0 0 1 0" )) && !UiCanApply( ParseState( "3 0 1 0" )) && !UiCanApply( ParseState( "-1 0 0 0" )) && !UiCanApply( ParseState( "5 2 1 0" )), "P15aq.3 state: Use now is enabled only for an Allowed verdict" );
-	const unsigned a = WireTag( "1,ak47,glock17,,m61,flashbang" ), b = WireTag( "1,awp,,,," ), c = WireTag( "" );
-	Check( a && b && c && a != b && a == WireTag( "1,ak47,glock17,,m61,flashbang" ) && a <= 65535 && WireTag( nullptr ) == 0, "P15aq.3 state: the wire tag is stable, distinct for two loadouts, never 0 (0 = none)" );
+	const unsigned a = WireTag( "1,ak47,glock18,,m61,flashbang" ), b = WireTag( "1,awp,,,," ), c = WireTag( "" );
+	Check( a && b && c && a != b && a == WireTag( "1,ak47,glock18,,m61,flashbang" ) && a <= 65535 && WireTag( nullptr ) == 0, "P15aq.3 state: the wire tag is stable, distinct for two loadouts, never 0 (0 = none)" );
 }
 
 // ---- P15az.3: the 1 / 2 / 3 keys ----
@@ -668,7 +668,7 @@ void TestMeleeProfile( void )
 	const LoadReport r = ParseJson( old, o );
 	Check( r.result == LoadResult::Ok && r.filledMelee == 2 && o.profiles[0].loadouts[0].slot[2] == "weapon_knife" && o.profiles[0].loadouts[1].slot[2] == "weapon_knife", "P15as.3 profile: an old file's empty or missing melee reads as the knife (2 filled)" );
 	Check( o.profiles[0].loadouts[2].slot[2] == "weapon_future_blade", "P15as.3 profile: an unknown stored melee name is kept" );
-	Check( o.profiles[0].loadouts[0].slot[0] == "weapon_ak47" && o.profiles[0].loadouts[0].slot[1] == "weapon_glock17" && o.profiles[0].loadouts[0].slot[3] == "weapon_m61" && o.profiles[0].loadouts[0].slot[4] == "weapon_flashbang"
+	Check( o.profiles[0].loadouts[0].slot[0] == "weapon_ak47" && o.profiles[0].loadouts[0].slot[1] == "weapon_glock18" && o.profiles[0].loadouts[0].slot[3] == "weapon_m61" && o.profiles[0].loadouts[0].slot[4] == "weapon_flashbang"
 		&& o.profiles[0].loadouts[1].slot[0] == "weapon_awp", "P15as.3 profile: the rest of an old loadout is unchanged" );
 	o.profiles[0].selectedLoadout = 1;
 	Check( WireForSelected( o ) == "3,awp,,knife,,,,,", "P15as.3 profile: the wire of an old loadout carries the knife" );
@@ -764,7 +764,7 @@ void TestMapRule( void )
 
 	Loadout l = {};
 	l.slot[(int)Slot::Primary] = FindByClassname( "weapon_ak47" );
-	l.slot[(int)Slot::Secondary] = FindByClassname( "weapon_glock17" );
+	l.slot[(int)Slot::Secondary] = FindByClassname( "weapon_glock18" );
 	l.slot[(int)Slot::Melee] = FindByClassname( "weapon_knife" );
 	l.slot[(int)Slot::Explosive] = FindByClassname( "weapon_m61" );
 	l.slot[(int)Slot::Flash] = FindByClassname( "weapon_flashbang" );
@@ -1004,7 +1004,7 @@ void TestLoadoutCosts( void )
 	const struct { const char *token; int cost; } table[] = {
 		{ "ak47", 5 }, { "ar10", 6 }, { "auga1", 5 }, { "awp", 6 }, { "ballisticshield", 4 }, { "dragunov", 5 }, { "famasg2", 4 }, { "galil", 4 }, { "m3", 4 }, { "m4a1", 4 },
 		{ "mac10", 2 }, { "mp5navy", 3 }, { "mp7", 3 }, { "p90", 3 }, { "scout", 5 }, { "sg552", 4 }, { "ump45", 3 }, { "xm1014", 5 },
-		{ "hkusp", 2 }, { "coltpython", 5 }, { "glock17", 2 }, { "deagle", 4 }, { "fiveseven", 3 }, { "tmp", 5 },
+		{ "hkusp", 2 }, { "coltpython", 5 }, { "glock18", 2 }, { "deagle", 4 }, { "fiveseven", 3 }, { "tmp", 5 },
 		{ "knife", 0 }, { "m61", 2 }, { "flashbang", 2 }, { "kevlar", 2 }, { "assaultsuit", 3 } };
 	bool all = true;
 	for( const auto &t : table )
@@ -1149,6 +1149,38 @@ void TestLoadoutPointsBar( void )
 	Check( !BarIsLow( 10 ) && !BarIsLow( 3 ) && BarIsLow( 2 ) && BarIsLow( 1 ) && BarIsLow( 0 ) && BarIsLow( -1 ), "P15bv.5 bar: red at 2 left or fewer, over budget too, not at 3" );
 }
 
+// P15bw.1: a retired weapon (the Glock 17) still reads as its replacement (the Glock 18)
+void TestLoadoutRetired( void )
+{
+	using namespace tf_loadout_profile;
+	Check( ReplacementFor( "weapon_glock17" ) && !strcmp( ReplacementFor( "weapon_glock17" ), "weapon_glock18" ) && !ReplacementFor( "weapon_ak47" ) && !ReplacementFor( nullptr ),
+		"P15bw.1 retired: weapon_glock17 -> weapon_glock18; a live weapon and nullptr -> nullptr" );
+	bool inv = RetiredCount() >= 1;
+	for( int i = 0; i < RetiredCount(); i++ )
+	{
+		const Retired &r = RetiredAt( i );
+		inv = inv && FindByClassname( r.replacedBy ) && !FindByClassname( r.classname ) && !FindByToken( r.token ) && !tf_weapon_registry::Resolve( r.classname );
+	}
+	Check( inv, "P15bw.1 retired: every replacement is a catalogue row; no retired class or token is a catalogue row or a registry class" );
+
+	Parsed p = ParseWire( "1,ak47,glock17,,m61,flashbang", Known );
+	Check( p.malformed == Malformed::None && p.rejectCount == 0 && p.loadout.slot[(int)Slot::Secondary] && !strcmp( p.loadout.slot[(int)Slot::Secondary]->classname, "weapon_glock18" ),
+		"P15bw.1 retired: the wire token glock17 (an older client) is accepted as the Glock 18" );
+	p = ParseWire( "1,glock17,,,,", Known );
+	Check( p.rejectCount == 1 && p.rejects[0].why == Reject::WrongSlot, "P15bw.1 retired: glock17 in the Primary slot is still a wrong-slot reject (as the Glock 18 would be)" );
+
+	Store s;
+	LoadReport r = ParseJson( "{\"format\":1,\"selectedProfile\":\"P\",\"profiles\":[{\"name\":\"P\",\"selectedLoadout\":1,\"loadouts\":["
+		"{\"primary\":\"weapon_ak47\",\"secondary\":\"weapon_glock17\",\"melee\":\"weapon_knife\",\"explosive\":\"\",\"flash\":\"\"},"
+		"{\"primary\":\"weapon_glock17\",\"secondary\":\"\",\"melee\":\"weapon_knife\"}]}]}", s );
+	Check( r.result == LoadResult::Ok && r.renamedSlots == 2 && r.movedSlots == 1 && s.profiles[0].loadouts[0].slot[1] == "weapon_glock18" && s.profiles[0].loadouts[1].slot[0].empty() && s.profiles[0].loadouts[1].slot[1] == "weapon_glock18",
+		"P15bw.1 retired: a stored weapon_glock17 reads as weapon_glock18 (renamed 2), one in Primary is then moved to Secondary (moved 1)" );
+	Check( WireForSelected( s ) == "3,ak47,glock18,knife,,,,,", "P15bw.1 retired: the wire of the renamed profile carries glock18" );
+	Check( RenameRetiredAll( s ) == 0, "P15bw.1 retired: a second pass renames nothing" );
+	s.profiles[0].loadouts[2].slot[1] = "weapon_foo";
+	Check( RenameRetiredAll( s ) == 0 && s.profiles[0].loadouts[2].slot[1] == "weapon_foo", "P15bw.1 retired: an unknown name is kept and not counted" );
+}
+
 void LoadoutSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1189,6 +1221,7 @@ void LoadoutSelfTest_f( void )
 	TestLoadoutTryPlace();
 	TestLoadoutProfileValidity();
 	TestLoadoutPointsBar();
+	TestLoadoutRetired();
 	gEngfuncs.Con_Printf( "tf_loadout_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

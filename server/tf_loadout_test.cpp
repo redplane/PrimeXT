@@ -164,7 +164,7 @@ int HumanCount( void )
 	return n;
 }
 
-const char *kFull = "3,ak47,glock17,,m61,flashbang,,2,2";	// P15bv.4: v3 with counts 2 + 2 (a v1 wire now gives 1 + 1)
+const char *kFull = "3,ak47,glock18,,m61,flashbang,,2,2";	// P15bv.4: v3 with counts 2 + 2 (a v1 wire now gives 1 + 1)
 
 // state kept between the two halves of the round stages
 int g_boxesBefore = 0;
@@ -277,17 +277,28 @@ void Cmd_f( void )
 		r.Check( ItemCount( pl ) == 4, UTIL_VarArgs( "carries %d items, not 4", ItemCount( pl )));
 		r.Check( ActiveIs( pl, "weapon_ak47" ), "the AK-47 is not in hand" );
 		r.Check( Reserve( pl, "weapon_ak47" ) == MaxCarry( "weapon_ak47" ) && MaxCarry( "weapon_ak47" ) > 0, "AK-47 reserve is not the full carry" );
-		r.Check( Reserve( pl, "weapon_glock17" ) == MaxCarry( "weapon_glock17" ) && MaxCarry( "weapon_glock17" ) > 0, "Glock 17 reserve is not the full carry" );
+		r.Check( Reserve( pl, "weapon_glock18" ) == MaxCarry( "weapon_glock18" ) && MaxCarry( "weapon_glock18" ) > 0, "Glock 18 reserve is not the full carry" );
 		r.Check( Reserve( pl, "weapon_m61" ) == 2 && Reserve( pl, "weapon_flashbang" ) == 2, UTIL_VarArgs( "grenades %d + %d, not 2 + 2", Reserve( pl, "weapon_m61" ), Reserve( pl, "weapon_flashbang" )));
 		r.Check( !Has( pl, "weapon_hkusp" ), "the HK USP default was given to a human" );
 		r.Check( KnifeCount( pl ) == 1, UTIL_VarArgs( "%d knives carried, not 1", KnifeCount( pl )));
+	}
+	else if( !strcmp( stage, "ninemm-shared" ))	// P15bw.1: every 9 mm weapon shares one pool, capped at 90 (human 2026-12-16)
+	{
+		r.Check( MaxCarry( "weapon_glock18" ) == 90 && MaxCarry( "weapon_mp5navy" ) == 90 && MaxCarry( "weapon_tmp" ) == 90, "the 9 mm carry limit is not 90" );
+		SetWire( pl, "1,mp5navy,glock18,,," );
+		Respawn( pl );
+		r.Check( Has( pl, "weapon_mp5navy" ) && Has( pl, "weapon_glock18" ), "the MP5 or the Glock 18 was not given" );
+		r.Check( Reserve( pl, "weapon_mp5navy" ) == 90 && Reserve( pl, "weapon_glock18" ) == 90, UTIL_VarArgs( "9 mm pool %d / %d, not one pool of 90", Reserve( pl, "weapon_mp5navy" ), Reserve( pl, "weapon_glock18" )));
+		SetWire( pl, "1,,tmp,,," );
+		Respawn( pl );
+		r.Check( Has( pl, "weapon_tmp" ) && Reserve( pl, "weapon_tmp" ) == 90, UTIL_VarArgs( "TMP reserve %d, not 90", Reserve( pl, "weapon_tmp" )));
 	}
 	else if( !strcmp( stage, "partial" ))
 	{
 		SetWire( pl, "1,ak47,,,,flashbang" );
 		Respawn( pl );
 		r.Check( ItemCount( pl ) == 2 && Has( pl, "weapon_ak47" ) && Has( pl, "weapon_flashbang" ) && ActiveIs( pl, "weapon_ak47" ), UTIL_VarArgs( "carries %d items (want ak47 + flashbang, ak47 in hand)", ItemCount( pl )));
-		r.Check( !Has( pl, "weapon_hkusp" ) && !Has( pl, "weapon_glock17" ), "something was given for the empty secondary" );
+		r.Check( !Has( pl, "weapon_hkusp" ) && !Has( pl, "weapon_glock18" ), "something was given for the empty secondary" );
 		r.Check( KnifeCount( pl ) == 1, UTIL_VarArgs( "%d knives carried, not 1", KnifeCount( pl )));
 	}
 	else if( !strcmp( stage, "empty" ))
@@ -361,9 +372,9 @@ void Cmd_f( void )
 			r.Fail( "the C4 could not be given (bomb defuse, Rebel team needed)" );
 		else
 		{
-			SetWire( pl, "1,ak47,glock17,,," );
+			SetWire( pl, "1,ak47,glock18,,," );
 			Equip( pl, "test" );
-			r.Check( Has( pl, "weapon_c4" ) && Has( pl, "weapon_ak47" ) && Has( pl, "weapon_glock17" ) && ItemCount( pl ) == 3, UTIL_VarArgs( "carries %d items; the C4 must survive the strip", ItemCount( pl )));
+			r.Check( Has( pl, "weapon_c4" ) && Has( pl, "weapon_ak47" ) && Has( pl, "weapon_glock18" ) && ItemCount( pl ) == 3, UTIL_VarArgs( "carries %d items; the C4 must survive the strip", ItemCount( pl )));
 			Respawn( pl );
 			r.Check( Has( pl, "weapon_c4" ) && ItemCount( pl ) == 3, "the C4 did not survive a real spawn" );
 			SetWire( pl, "" );
@@ -374,7 +385,7 @@ void Cmd_f( void )
 	else if( !strcmp( stage, "reject" ))
 	{
 		const int rejects = 4;
-		SetWire( pl, "1,glock17,ak47,,flashbang,m61" );
+		SetWire( pl, "1,glock18,ak47,,flashbang,m61" );
 		r.Check( TestParsed( pl ).rejectCount == rejects, UTIL_VarArgs( "%d rejects, not %d", TestParsed( pl ).rejectCount, rejects ));
 		Respawn( pl );
 		r.Check( ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), UTIL_VarArgs( "carries %d items + %d knives: a wrong-slot weapon was given, or the knife is missing", ItemCount( pl ), KnifeCount( pl )));
@@ -433,7 +444,7 @@ void Cmd_f( void )
 		SetWire( pl, kFull );
 		Respawn( pl );
 		const int boxes = CountEntities( "weaponbox" );
-		pl->SelectItem( "weapon_glock17", tf_weapon_switch::How::Holster );	// a holster is running (a pending switch)
+		pl->SelectItem( "weapon_glock18", tf_weapon_switch::How::Holster );	// a holster is running (a pending switch)
 		const bool pending = pl->m_pTfPendingItem != nullptr;
 		pl->TF_DropKeyDown();	// the drop key is held
 		const bool keyDown = pl->m_tfDropKey.down;
@@ -467,9 +478,9 @@ void Cmd_f( void )
 			Respawn( pl );
 			r.Check( Has( pl, "weapon_ak47" ) && !Has( pl, "weapon_m4a1" ), "the loadout primary did not replace the map's primary" );
 			r.Check( Has( pl, "weapon_hkusp" ) && ItemCount( pl ) == 2, UTIL_VarArgs( "the empty secondary slot did not keep the map's item (%d items)", ItemCount( pl )));
-			SetWire( pl, "1,ak47,glock17,,," );
+			SetWire( pl, "1,ak47,glock18,,," );
 			Respawn( pl );
-			r.Check( Has( pl, "weapon_glock17" ) && !Has( pl, "weapon_hkusp" ) && ItemCount( pl ) == 2, "the loadout secondary did not replace the map's secondary" );
+			r.Check( Has( pl, "weapon_glock18" ) && !Has( pl, "weapon_hkusp" ) && ItemCount( pl ) == 2, "the loadout secondary did not replace the map's secondary" );
 			UTIL_Remove( CBaseEntity::Instance( ed ));
 		}
 	}
@@ -534,10 +545,10 @@ void Cmd_f( void )
 	else if( !strcmp( stage, "round-setup" ))
 	{
 		// the human has a pick-up and spent ammo; the host then restarts the round (tf_dev_round_restart) and runs round-report
-		SetWire( pl, "1,,glock17,,m61,flashbang" );
+		SetWire( pl, "1,,glock18,,m61,flashbang" );
 		Equip( pl, "test" );
 		pl->GiveNamedItem( "weapon_m4a1" );
-		const int glockAmmo = pl->GetAmmoIndex( CBaseWeaponContext::ItemInfoArray[tf_weapon_registry::FindByClassname( "weapon_glock17" )->weaponId].pszAmmo1 );
+		const int glockAmmo = pl->GetAmmoIndex( CBaseWeaponContext::ItemInfoArray[tf_weapon_registry::FindByClassname( "weapon_glock18" )->weaponId].pszAmmo1 );
 		pl->m_rgAmmo[glockAmmo] = 3;
 		pl->m_rgAmmo[CBasePlayer::GetAmmoIndex( "m61" )] = 1;
 		g_boxesBefore = CountEntities( "weaponbox" );
@@ -552,8 +563,8 @@ void Cmd_f( void )
 			CountEntities( "weaponbox" ), g_boxesBefore, TestEquipLines(), g_equipBefore );
 		r.Check( TestEquipLines() > g_equipBefore, "no TFLOADOUT equip happened since the setup" );
 		r.Check( !Has( pl, "weapon_m4a1" ), "the picked-up M4A1 survived the round start" );
-		r.Check( Has( pl, "weapon_glock17" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ), "the loadout is not complete" );
-		r.Check( Reserve( pl, "weapon_glock17" ) == MaxCarry( "weapon_glock17" ), UTIL_VarArgs( "Glock reserve %d, not the full %d", Reserve( pl, "weapon_glock17" ), MaxCarry( "weapon_glock17" )));
+		r.Check( Has( pl, "weapon_glock18" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ), "the loadout is not complete" );
+		r.Check( Reserve( pl, "weapon_glock18" ) == MaxCarry( "weapon_glock18" ), UTIL_VarArgs( "Glock reserve %d, not the full %d", Reserve( pl, "weapon_glock18" ), MaxCarry( "weapon_glock18" )));
 		r.Check( Reserve( pl, "weapon_m61" ) == 2 && Reserve( pl, "weapon_flashbang" ) == 2, "the grenades are not back to 2 + 2" );
 		r.Check( CountEntities( "weaponbox" ) <= g_boxesBefore, "a weapon box appeared (the strip dropped something)" );
 		r.Check( KnifeCount( pl ) == 1, UTIL_VarArgs( "%d knives carried after the round start, not 1", KnifeCount( pl )));
@@ -621,13 +632,13 @@ void Cmd_f( void )
 		r.Check( ItemCount( pl ) >= 3, "setup: no picked-up weapons carried" );
 		CheckOpen( r, pl, "after the spawn" );
 		tf_loadout_choice::Verdict v = tf_loadout_choice::Verdict::TooFar;
-		r.Check( Do( pl, "3,awp,glock17,,m61,flashbang,,2,2", &v ) == ApplyResult::Applied && v == tf_loadout_choice::Verdict::Allowed, "apply was not accepted right after the spawn" );
-		r.Check( ItemCount( pl ) == 4 && Has( pl, "weapon_awp" ) && Has( pl, "weapon_glock17" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ), UTIL_VarArgs( "carries %d items, not the 4 of loadout 2", ItemCount( pl )));
+		r.Check( Do( pl, "3,awp,glock18,,m61,flashbang,,2,2", &v ) == ApplyResult::Applied && v == tf_loadout_choice::Verdict::Allowed, "apply was not accepted right after the spawn" );
+		r.Check( ItemCount( pl ) == 4 && Has( pl, "weapon_awp" ) && Has( pl, "weapon_glock18" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ), UTIL_VarArgs( "carries %d items, not the 4 of loadout 2", ItemCount( pl )));
 		r.Check( !Has( pl, "weapon_ak47" ) && !Has( pl, "weapon_coltpython" ) && !Has( pl, "weapon_hkusp" ), "an old or picked-up weapon survived" );
 		r.Check( ActiveIs( pl, "weapon_awp" ), "the primary is not in hand" );
 		r.Check( CountEntities( "weaponbox" ) == boxes, UTIL_VarArgs( "weapon boxes %d -> %d: the change dropped something", boxes, CountEntities( "weaponbox" )));
 		r.Check( TestEquipLines() == lines + 1, "not exactly one TFLOADOUT equip" );
-		r.Check( Reserve( pl, "weapon_awp" ) == MaxCarry( "weapon_awp" ) && Reserve( pl, "weapon_glock17" ) == MaxCarry( "weapon_glock17" ) && Reserve( pl, "weapon_m61" ) == 2, "not a full carry" );
+		r.Check( Reserve( pl, "weapon_awp" ) == MaxCarry( "weapon_awp" ) && Reserve( pl, "weapon_glock18" ) == MaxCarry( "weapon_glock18" ) && Reserve( pl, "weapon_m61" ) == 2, "not a full carry" );
 		CheckOpen( r, pl, "after the change" );
 		r.Check( pl->m_fTfHasSpawnPoint, "the change cleared the spawn point" );
 	}
@@ -652,7 +663,7 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "refuse-shot" ))
 	{
-		Fresh( pl, "1,ak47,glock17,,," );
+		Fresh( pl, "1,ak47,glock18,,," );
 		CheckOpen( r, pl, "before the shot" );
 		const int clip = Ctx( pl ) ? Ctx( pl )->m_iClip : -1;
 		Press( pl, IN_ATTACK );
@@ -661,7 +672,7 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "used-dryfire" ))
 	{
-		Fresh( pl, "1,ak47,glock17,,," );
+		Fresh( pl, "1,ak47,glock18,,," );
 		if( Ctx( pl ))
 			Ctx( pl )->m_iClip = 0;
 		Press( pl, IN_ATTACK );
@@ -669,21 +680,21 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "used-reload" ))
 	{
-		Fresh( pl, "1,ak47,glock17,,," );
+		Fresh( pl, "1,ak47,glock18,,," );
 		Press( pl, IN_RELOAD );	// a full magazine: the reload is refused, the press still counts
 		CheckLocked( r, pl, "R with a full magazine" );
-		Fresh( pl, "1,ak47,glock17,,," );
+		Fresh( pl, "1,ak47,glock18,,," );
 		CheckOpen( r, pl, "a new life" );
 		if( Ctx( pl ))
 			Ctx( pl )->m_iClip -= 5;
 		Press( pl, IN_RELOAD );
 		CheckLocked( r, pl, "R with a partial magazine" );
-		pl->SelectItem( "weapon_glock17", tf_weapon_switch::How::Instant );	// the reload is cancelled by a weapon switch; the lock stays
+		pl->SelectItem( "weapon_glock18", tf_weapon_switch::How::Instant );	// the reload is cancelled by a weapon switch; the lock stays
 		CheckLocked( r, pl, "R then a weapon switch" );
 	}
 	else if( !strcmp( stage, "used-scope" ))
 	{
-		Fresh( pl, "1,awp,glock17,,," );
+		Fresh( pl, "1,awp,glock18,,," );
 		Press( pl, IN_ATTACK2 );
 		CheckLocked( r, pl, "a scope press" );
 		Press( pl, IN_ATTACK2 );	// zoom out
@@ -691,7 +702,7 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "used-firemode" ))
 	{
-		Fresh( pl, "1,famasg2,glock17,,," );
+		Fresh( pl, "1,famasg2,glock18,,," );
 		Press( pl, IN_ALT1 );
 		CheckLocked( r, pl, "the fire-mode key" );
 	}
@@ -722,7 +733,7 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "used-c4" ))
 	{
-		Fresh( pl, "1,ak47,glock17,,," );
+		Fresh( pl, "1,ak47,glock18,,," );
 		pl->GiveNamedItem( "weapon_c4" );
 		if( !Has( pl, "weapon_c4" ))
 		{
@@ -736,8 +747,8 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "free-switch" ))
 	{
-		Fresh( pl, "1,ak47,glock17,,m61," );
-		pl->SelectItem( "weapon_glock17", tf_weapon_switch::How::Holster );
+		Fresh( pl, "1,ak47,glock18,,m61," );
+		pl->SelectItem( "weapon_glock18", tf_weapon_switch::How::Holster );
 		pl->SelectItem( "weapon_ak47", tf_weapon_switch::How::Instant );
 		pl->SelectLastItem();
 		pl->SelectItem( "weapon_m61", tf_weapon_switch::How::Instant );
@@ -748,7 +759,7 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "free-move" ))
 	{
-		Fresh( pl, "1,ak47,glock17,,," );
+		Fresh( pl, "1,ak47,glock18,,," );
 		Press( pl, IN_FORWARD | IN_MOVELEFT );
 		Press( pl, IN_JUMP );
 		Press( pl, IN_DUCK );
@@ -762,14 +773,14 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "free-use" ))
 	{
-		Fresh( pl, "1,ak47,glock17,,," );
+		Fresh( pl, "1,ak47,glock18,,," );
 		Press( pl, IN_USE );
 		CheckOpen( r, pl, "the use key" );
 	}
 	else if( !strcmp( stage, "free-drop" ))
 	{
-		Fresh( pl, "1,ak47,glock17,,," );
-		pl->DropPlayerItem( (char *)"weapon_glock17" );	// the G key
+		Fresh( pl, "1,ak47,glock18,,," );
+		pl->DropPlayerItem( (char *)"weapon_glock18" );	// the G key
 		CheckOpen( r, pl, "dropping a weapon" );
 	}
 	else if( !strcmp( stage, "held-at-spawn" ))
@@ -777,7 +788,7 @@ void Cmd_f( void )
 		// multiplayer respawns on an attack press: the same press must not lock the new life
 		pl->pev->button = IN_ATTACK;
 		pl->m_afButtonPressed = IN_ATTACK;
-		SetWire( pl, "1,ak47,glock17,,," );
+		SetWire( pl, "1,ak47,glock18,,," );
 		Respawn( pl );
 		pl->ItemPostFrame();	// the same frame, the press still "newly pressed"
 		CheckOpen( r, pl, "the press that respawned the player" );
@@ -791,7 +802,7 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "refuse-far" ))
 	{
-		Fresh( pl, "1,ak47,glock17,,," );
+		Fresh( pl, "1,ak47,glock18,,," );
 		const Vector sp = pl->m_vecTfSpawnPoint;
 		PlaceAt( pl, sp + Vector( 394.0f, 0, 0 ));
 		r.Check( CurrentVerdict( pl ) == Verdict::TooFar, UTIL_VarArgs( "394 u: verdict %s", VerdictName( CurrentVerdict( pl ))));
@@ -812,7 +823,7 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "edge" ))
 	{
-		Fresh( pl, "1,ak47,glock17,,," );
+		Fresh( pl, "1,ak47,glock18,,," );
 		const Vector sp = pl->m_vecTfSpawnPoint;
 		PlaceAt( pl, sp + Vector( kChangeRadius - 0.1f, 0, 0 ));
 		r.Check( CurrentVerdict( pl ) == Verdict::Allowed, "393.6 u is not allowed" );
@@ -824,7 +835,7 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "twice" ))
 	{
-		Fresh( pl, "1,ak47,glock17,,," );
+		Fresh( pl, "1,ak47,glock18,,," );
 		const int boxes = CountEntities( "weaponbox" );
 		const int lines = TestEquipLines();
 		pl->m_flTfLastApply = -1000.0f;
@@ -837,15 +848,15 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "same" ))
 	{
-		Fresh( pl, "1,ak47,glock17,,," );
+		Fresh( pl, "1,ak47,glock18,,," );
 		const int lines = TestEquipLines();
-		r.Check( Do( pl, "1,ak47,glock17,,,", nullptr ) == ApplyResult::Applied, "the loadout in use again was refused" );
+		r.Check( Do( pl, "1,ak47,glock18,,,", nullptr ) == ApplyResult::Applied, "the loadout in use again was refused" );
 		r.Check( TestEquipLines() == lines, "the loadout in use again was stripped and given again" );
 		CheckOpen( r, pl, "choosing the loadout in use" );
 	}
 	else if( !strcmp( stage, "again" ))
 	{
-		Fresh( pl, "1,ak47,glock17,,," );
+		Fresh( pl, "1,ak47,glock18,,," );
 		const Vector sp = pl->m_vecTfSpawnPoint;
 		r.Check( Do( pl, "1,awp,,,,", nullptr ) == ApplyResult::Applied && Has( pl, "weapon_awp" ), "the first change failed" );
 		r.Check( Do( pl, "1,m4a1,hkusp,,,flashbang", nullptr ) == ApplyResult::Applied && Has( pl, "weapon_m4a1" ) && Has( pl, "weapon_hkusp" ) && Has( pl, "weapon_flashbang" ) && !Has( pl, "weapon_awp" ) && ItemCount( pl ) == 3, "the second change failed" );
@@ -855,7 +866,7 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "respawn" ))
 	{
-		Fresh( pl, "1,ak47,glock17,,," );
+		Fresh( pl, "1,ak47,glock18,,," );
 		Press( pl, IN_ATTACK );
 		SetWire( pl, "1,awp,hkusp,,," );	// the menu sets _tfl, then asks
 		r.Check( Do( pl, "1,awp,hkusp,,,", nullptr ) == ApplyResult::Refused && Has( pl, "weapon_ak47" ), "setup: the change was not refused after a shot" );
@@ -868,7 +879,7 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "levelchange" ))
 	{
-		Fresh( pl, "1,ak47,glock17,,," );
+		Fresh( pl, "1,ak47,glock18,,," );
 		OnRestore( pl );
 		r.Check( CurrentVerdict( pl ) == Verdict::NoSpawnPoint, UTIL_VarArgs( "after a restore the verdict is %s", VerdictName( CurrentVerdict( pl ))));
 		r.Check( Do( pl, kOther, nullptr ) == ApplyResult::Refused && Has( pl, "weapon_ak47" ), "a change without a spawn point was accepted" );
@@ -877,7 +888,7 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "not-playing" ))
 	{
-		Fresh( pl, "1,ak47,glock17,,," );
+		Fresh( pl, "1,ak47,glock18,,," );
 		pl->pev->flags |= FL_SPECTATOR;
 		r.Check( CurrentVerdict( pl ) == Verdict::NotPlaying, "a spectator is not 'not playing'" );
 		pl->pev->flags &= ~FL_SPECTATOR;
@@ -890,7 +901,7 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "mode" ))
 	{
-		Fresh( pl, "1,ak47,glock17,,," );
+		Fresh( pl, "1,ak47,glock18,,," );
 		tf_loadout_server::TestForbidMode( true );
 		Verdict v = Verdict::Allowed;
 		r.Check( CurrentVerdict( pl ) == Verdict::ModeForbids && Do( pl, kOther, &v ) == ApplyResult::Refused && v == Verdict::ModeForbids && Has( pl, "weapon_ak47" ), "a mode that forbids the change did not refuse it" );
@@ -918,7 +929,7 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "latch-round-setup" ))
 	{
-		Fresh( pl, "1,,glock17,,m61,flashbang" );
+		Fresh( pl, "1,,glock18,,m61,flashbang" );
 		Press( pl, IN_ATTACK );
 		g_equipBefore = TestEquipLines();
 		r.Check( pl->m_fTfWeaponUsed != FALSE, "setup: the latch is not set" );
@@ -932,7 +943,7 @@ void Cmd_f( void )
 			VerdictName( CurrentVerdict( pl )), list, pl->m_vecTfSpawnPoint.x, pl->m_vecTfSpawnPoint.y, pl->m_vecTfSpawnPoint.z, TestEquipLines(), g_equipBefore );
 		r.Check( TestEquipLines() > g_equipBefore, "no TFLOADOUT equip since the setup" );
 		r.Check( !pl->m_fTfWeaponUsed && CurrentVerdict( pl ) == Verdict::Allowed, "the new round did not clear the latch" );
-		r.Check( Has( pl, "weapon_glock17" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ) && KnifeCount( pl ) == 1, "the loadout and the knife are not complete after the round start" );
+		r.Check( Has( pl, "weapon_glock18" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ) && KnifeCount( pl ) == 1, "the loadout and the knife are not complete after the round start" );
 	}
 	// ---- P15bv.2: the Armor slot (SP and MP): armour 100 at spawn with an armour item, 0 without; the helmet kind is recorded ----
 	else if( !strcmp( stage, "armor-kevlar" ))
@@ -963,7 +974,7 @@ void Cmd_f( void )
 	{
 		// a melee-only map (fy_ / aim_, or tf_dev_melee_only 1): the knife only, and the armour
 		CVAR_SET_FLOAT( "tf_dev_melee_only", 1 );
-		Fresh( pl, "2,ak47,glock17,knife,m61,flashbang,assaultsuit" );
+		Fresh( pl, "2,ak47,glock18,knife,m61,flashbang,assaultsuit" );
 		const bool knifeOnly = ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" );
 		const int armour = (int)pl->pev->armorvalue, kind = pl->m_iTfArmorKind;
 		CVAR_SET_FLOAT( "tf_dev_melee_only", -1 );
@@ -1182,8 +1193,8 @@ void Cmd_f( void )
 	// ---- P15as.3: the knife in every loadout, at spawn and as the last weapon (SP and MP) ----
 	else if( !strcmp( stage, "knife-full" ))
 	{
-		Fresh( pl, "1,ak47,glock17,knife,m61,flashbang" );
-		r.Check( ItemCount( pl ) == 4 && KnifeCount( pl ) == 1 && Has( pl, "weapon_ak47" ) && Has( pl, "weapon_glock17" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ),
+		Fresh( pl, "1,ak47,glock18,knife,m61,flashbang" );
+		r.Check( ItemCount( pl ) == 4 && KnifeCount( pl ) == 1 && Has( pl, "weapon_ak47" ) && Has( pl, "weapon_glock18" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ),
 			UTIL_VarArgs( "carries %d items + %d knives, not the full loadout + 1 knife", ItemCount( pl ), KnifeCount( pl )));
 		r.Check( ActiveIs( pl, "weapon_ak47" ), "the primary is not in hand" );
 		r.Check( TestParsed( pl ).rejectCount == 0, "the wire with the knife was rejected" );
@@ -1268,9 +1279,9 @@ void Cmd_f( void )
 	// ---- P15as.5: fy_ / aim_ maps give only the melee weapon (SP and MP; the bomb-defuse round and the bot run on the map the host loaded) ----
 	else if( !strcmp( stage, "melee-map-full" ))
 	{
-		// a full loadout (ak47, glock17, knife, m61, flashbang) is reduced to the knife, in hand, no ammo
+		// a full loadout (ak47, glock18, knife, m61, flashbang) is reduced to the knife, in hand, no ammo
 		r.Check( tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly, UTIL_VarArgs( "the rule of map %s is not melee-only", STRING( gpGlobals->mapname )));
-		Fresh( pl, "1,ak47,glock17,knife,m61,flashbang" );
+		Fresh( pl, "1,ak47,glock18,knife,m61,flashbang" );
 		r.Check( ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), UTIL_VarArgs( "carries %d items + %d knives, active=%s (want the knife only, in hand)", ItemCount( pl ), KnifeCount( pl ), pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none" ));
 		int ammoLeft = 0;
 		for( int i = 0; i < MAX_AMMO_SLOTS; i++ )
@@ -1281,7 +1292,7 @@ void Cmd_f( void )
 	else if( !strcmp( stage, "melee-map-respawn" ))
 	{
 		// picked-up weapons are stripped (never dropped) by the respawn, then only the knife
-		Fresh( pl, "1,ak47,glock17,knife,m61,flashbang" );
+		Fresh( pl, "1,ak47,glock18,knife,m61,flashbang" );
 		pl->GiveNamedItem( "weapon_awp" );
 		pl->GiveNamedItem( "weapon_m61" );
 		const int boxes = CountEntities( "weaponbox" );
@@ -1293,7 +1304,7 @@ void Cmd_f( void )
 	else if( !strcmp( stage, "melee-map-pickup" ))
 	{
 		// after the spawn a weapon on the floor (the AK-47) and, after a fresh spawn, an armoury item (CS item 4, the AK-47) can be picked up
-		Fresh( pl, "1,ak47,glock17,knife,m61,flashbang" );
+		Fresh( pl, "1,ak47,glock18,knife,m61,flashbang" );
 		r.Check( ItemCount( pl ) == 0, "setup: the spawn gave a weapon" );
 		pl->GiveNamedItem( "weapon_ak47" );
 		r.Check( Has( pl, "weapon_ak47" ), "a weapon on the floor could not be picked up" );
@@ -1323,14 +1334,14 @@ void Cmd_f( void )
 		pl->GiveNamedItem( "weapon_coltpython" );
 		const int boxes = CountEntities( "weaponbox" );
 		tf_loadout_choice::Verdict v = tf_loadout_choice::Verdict::TooFar;
-		r.Check( Do( pl, "1,awp,glock17,knife,m61,flashbang", &v ) == ApplyResult::Applied && v == tf_loadout_choice::Verdict::Allowed, "apply was not accepted right after the spawn" );
+		r.Check( Do( pl, "1,awp,glock18,knife,m61,flashbang", &v ) == ApplyResult::Applied && v == tf_loadout_choice::Verdict::Allowed, "apply was not accepted right after the spawn" );
 		r.Check( ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), UTIL_VarArgs( "carries %d items + %d knives after the change (want the knife only)", ItemCount( pl ), KnifeCount( pl )));
 		r.Check( CountEntities( "weaponbox" ) == boxes, "the change dropped something" );
 	}
 	else if( !strcmp( stage, "melee-map-round-setup" ))
 	{
 		// the human has a pick-up; the host then restarts the round (tf_dev_round_restart) and runs melee-map-round-report
-		Fresh( pl, "1,ak47,glock17,knife,m61,flashbang" );
+		Fresh( pl, "1,ak47,glock18,knife,m61,flashbang" );
 		pl->GiveNamedItem( "weapon_m4a1" );
 		g_boxesBefore = CountEntities( "weaponbox" );
 		g_equipBefore = TestEquipLines();
@@ -1382,8 +1393,8 @@ void Cmd_f( void )
 	{
 		// the test-build override: the full loadout on a melee-only map
 		CVAR_SET_FLOAT( "tf_dev_melee_only", 0 );
-		Fresh( pl, "1,ak47,glock17,knife,m61,flashbang" );
-		const bool full = ItemCount( pl ) == 4 && Has( pl, "weapon_ak47" ) && Has( pl, "weapon_glock17" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ) && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_ak47" );
+		Fresh( pl, "1,ak47,glock18,knife,m61,flashbang" );
+		const bool full = ItemCount( pl ) == 4 && Has( pl, "weapon_ak47" ) && Has( pl, "weapon_glock18" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ) && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_ak47" );
 		const bool ruleFull = tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::FullLoadout;
 		CVAR_SET_FLOAT( "tf_dev_melee_only", -1 );
 		r.Check( ruleFull, "tf_dev_melee_only 0 did not give the full-loadout rule" );
@@ -1392,9 +1403,9 @@ void Cmd_f( void )
 	else if( !strcmp( stage, "full-map" ))
 	{
 		// a non-prefixed map (auto): the full loadout plus the knife
-		Fresh( pl, "1,ak47,glock17,,m61,flashbang" );
+		Fresh( pl, "1,ak47,glock18,,m61,flashbang" );
 		r.Check( tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::FullLoadout, UTIL_VarArgs( "the rule of map %s is not full", STRING( gpGlobals->mapname )));
-		r.Check( ItemCount( pl ) == 4 && Has( pl, "weapon_ak47" ) && Has( pl, "weapon_glock17" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ) && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_ak47" ), UTIL_VarArgs( "carries %d items + %d knives (want the 4 of the loadout + the knife)", ItemCount( pl ), KnifeCount( pl )));
+		r.Check( ItemCount( pl ) == 4 && Has( pl, "weapon_ak47" ) && Has( pl, "weapon_glock18" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ) && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_ak47" ), UTIL_VarArgs( "carries %d items + %d knives (want the 4 of the loadout + the knife)", ItemCount( pl ), KnifeCount( pl )));
 	}
 	else
 	{

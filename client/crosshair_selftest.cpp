@@ -20,7 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
-#include "weapons/glock17.h"
+#include "weapons/glock18.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
 #include "weapons/tf_occlusion.h"
@@ -1062,14 +1062,14 @@ static void TestXM1014Crosshair( void )
 	Check( sim.p && sim.p == p && Near( tf_accuracy::TierBase( *p, tf_accuracy::FireMode::Primary, STILL ), 0.0725f, 1e-6f ), "XM1014 crosshair: the simulation uses the XM1014 profile, cone 0.0725 standing" );
 }
 
-// P14m: the Glock 17 uses the pistol rule (a Spread gap model, as the USP), not the Range rule of the shotguns
-static void TestGlock17Crosshair( void )
+// P14m: the Glock 18 uses the pistol rule (a Spread gap model, as the USP), not the Range rule of the shotguns
+static void TestGlock18Crosshair( void )
 {
-	const tf_accuracy::Profile *p = tf_accuracy::GetProfile( WEAPON_GLOCK17 ), *u = tf_accuracy::GetProfile( WEAPON_HKUSP );
-	Check( p && u && p->kind == tf_accuracy::ProfileKind::Pistol && p->crosshair.gap == u->crosshair.gap && p->crosshair.gap != tf_accuracy::CrosshairGap::Range, "Glock 17 crosshair: the pistol rule (the USP gap model, not Range)" );
+	const tf_accuracy::Profile *p = tf_accuracy::GetProfile( WEAPON_GLOCK18 ), *u = tf_accuracy::GetProfile( WEAPON_HKUSP );
+	Check( p && u && p->kind == tf_accuracy::ProfileKind::Pistol && p->crosshair.gap == u->crosshair.gap && p->crosshair.gap != tf_accuracy::CrosshairGap::Range, "Glock 18 crosshair: the pistol rule (the USP gap model, not Range)" );
 	FireSim sim;
-	SimInit( sim, WEAPON_GLOCK17, 0, 1920, 1200, 130.0f, 0.0f );
-	Check( sim.p && sim.p == p && Near( tf_accuracy::TierBase( *p, tf_accuracy::FireMode::Primary, STILL ), 0.1f, 1e-6f ), "Glock 17 crosshair: the simulation uses the Glock profile, base 0.1 standing" );
+	SimInit( sim, WEAPON_GLOCK18, 0, 1920, 1200, 130.0f, 0.0f );
+	Check( sim.p && sim.p == p && Near( tf_accuracy::TierBase( *p, tf_accuracy::FireMode::Primary, STILL ), 0.1f, 1e-6f ), "Glock 18 crosshair: the simulation uses the Glock profile, base 0.1 standing" );
 }
 
 // P15bg.1: the Customize screen's crosshair choices (game_shared/tf_crosshair_options) write only values the HUD keeps as they are, the defaults
@@ -1184,7 +1184,7 @@ static void Crosshair_SelfTest_f( void )
 	TestSpreadModelUnchanged();
 	TestFiringM3Range();
 	TestXM1014Crosshair();
-	TestGlock17Crosshair();
+	TestGlock18Crosshair();
 	TestHostileRange();
 	TestCustomizeOptions();	// P15bg.1
 	gEngfuncs.Con_Printf( "tf_crosshair_selftest: %d passed, %d failed\n", g_passed, g_failed );

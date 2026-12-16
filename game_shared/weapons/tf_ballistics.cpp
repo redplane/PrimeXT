@@ -9,7 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "weapons/tf_ballistics.h"
 #include "weapons/xm1014.h"
-#include "weapons/glock17.h"
+#include "weapons/glock18.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
 #include "weapons/sg552.h"
@@ -65,8 +65,8 @@ const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_12GAUGE, 15, 1.0f, 3000.0f, "M3 12-gauge pellet", Falloff::Linear, 590.0f, 1969.0f, 1 },
 	// XM1014 12-gauge pellet (P14l, human Q6): floor( 0.8 x the M3 pellet damage ) = 12, the M3 curve (12 up to 15 m, linear to 1 HP at 50 m, 1 HP to 3000 u, nothing beyond)
 	{ BULLET_PLAYER_12GAUGE_XM1014, XM1014_PELLET_DAMAGE, 1.0f, XM1014_DISTANCE, "XM1014 12-gauge pellet", Falloff::Linear, XM1014_FULL_DAMAGE_DISTANCE, XM1014_MIN_DAMAGE_DISTANCE, XM1014_MIN_PELLET_DAMAGE },
-	// Glock 17 9x19mm (P14m, [human] 2026-12-01): the CS Glock 18 25 + 10 % = 27.5 set to the whole number 28; [RGD] weapons.h:1062 range modifier 0.75, wpn_glock18.cpp distance 8192 (penetration 1 is not modelled)
-	{ BULLET_PLAYER_9MM_GLOCK17, GLOCK17_DAMAGE, GLOCK17_RANGE_MODIFIER, GLOCK17_DISTANCE, "Glock 17 9x19mm" },
+	// Glock 18 9x19mm (P15bw.1, [human] 2026-12-16: 28 like the Glock 17; CS 25 + 10 % = 27.5 set to the whole number 28; [RGD] weapons.h:1062 range modifier 0.75, wpn_glock18.cpp distance 8192 (penetration 1 is not modelled)
+	{ BULLET_PLAYER_9MM_GLOCK18, GLOCK18_DAMAGE, GLOCK18_RANGE_MODIFIER, GLOCK18_DISTANCE, "Glock 18 9x19mm" },
 	// AK-47 7.62x39mm (P14v): [RGD] weapons.h:702-703 damage 36, range modifier 0.98, wpn_ak47.cpp:132 distance 8192 (penetration 2 is not modelled)
 	{ BULLET_PLAYER_762X39_AK47, AK47_DAMAGE, AK47_RANGE_MODIFIER, AK47_DISTANCE, "AK-47 7.62x39" },
 	// MAC-10 .45 ACP (P14w): [RGD] weapons.h:1447-1448 damage 29, range modifier 0.82, wpn_mac10.cpp:125 distance 8192 (penetration 1 is not modelled)
@@ -121,7 +121,7 @@ bool BulletForWeapon( int weaponId, int &bulletType, int &pellets )
 		{ WEAPON_P90, BULLET_PLAYER_57MM, 1 },
 		{ WEAPON_DRAGUNOV, BULLET_PLAYER_762NATO_DRAGUNOV, 1 },
 		{ WEAPON_XM1014, BULLET_PLAYER_12GAUGE_XM1014, XM1014_PELLETS },
-		{ WEAPON_GLOCK17, BULLET_PLAYER_9MM_GLOCK17, 1 },
+		{ WEAPON_GLOCK18, BULLET_PLAYER_9MM_GLOCK18, 1 },
 		{ WEAPON_GALIL, BULLET_PLAYER_556_GALIL, 1 },
 		{ WEAPON_DEAGLE, BULLET_PLAYER_50AE_DEAGLE, 1 },
 		{ WEAPON_AK47, BULLET_PLAYER_762X39_AK47, 1 },

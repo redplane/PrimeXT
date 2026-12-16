@@ -366,7 +366,7 @@ void W_Precache(void)
 	UTIL_PrecacheOtherWeapon( "weapon_ar10" );
 	// Tactical Force (P13b): the HK MP7 and its 4.6x30mm ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_mp7" );
-	// Tactical Force (P15au.2): the MP5 (CS MP5 Navy, class weapon_mp5navy); it shares the 9mm ammo of the Glock 17
+	// Tactical Force (P15au.2): the MP5 (CS MP5 Navy, class weapon_mp5navy); it shares the 9mm ammo of the Glock 18
 	UTIL_PrecacheOtherWeapon( "weapon_mp5navy" );
 	// Tactical Force (P15aw): the TMP (CS TMP, class weapon_tmp); it shares the 9mm ammo too
 	UTIL_PrecacheOtherWeapon( "weapon_tmp" );
@@ -381,8 +381,8 @@ void W_Precache(void)
 	UTIL_PrecacheOther( "ammo_762nato" );
 	// Tactical Force (P14l): the XM1014 (shares the 12-gauge ammo)
 	UTIL_PrecacheOtherWeapon( "weapon_xm1014" );
-	// Tactical Force (P14m): the Glock 17 and its 9mm ammo box
-	UTIL_PrecacheOtherWeapon( "weapon_glock17" );
+	// Tactical Force (P14m): the Glock 18 and its 9mm ammo box
+	UTIL_PrecacheOtherWeapon( "weapon_glock18" );
 	UTIL_PrecacheOther( "ammo_9mm" );
 	// Tactical Force (P15ay.1): the Desert Eagle and its .50 AE ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_deagle" );

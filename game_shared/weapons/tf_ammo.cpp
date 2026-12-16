@@ -39,8 +39,8 @@ const AmmoType kTypes[] = {
 	{ 22, "57mm", "5.7x28mm", 100, "ammo_57mm", 50, TF_AMMO_MODEL( "57mm" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "57mm" ), "57mm" },
 	// 7.62 NATO (P13d): [RGD] weapontype.h:255 MAX_AMMO_762NATO 90 ([human] F-1: keep 90, now 9 magazines of 10); the box is one 10 round magazine (the TF pattern; CS buys 30, :313); the CS ammo name is 762Nato
 	{ 23, "762nato", "7.62 NATO", 90, "ammo_762nato", 10, TF_AMMO_MODEL( "762nato" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "762nato" ), "762Nato" },
-	// 9x19mm (P14m, [human] 2026-12-01): MaxCarry 120 = [RGD] weapontype.h:252 MAX_AMMO_9MM, box 30 = AMMO_9MM_BUY (:314); the CS ammo name is 9mm
-	{ 24, "9mm", "9x19mm", 120, "ammo_9mm", 30, TF_AMMO_MODEL( "9mm" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "9mm" ), "9mm" },
+	// 9x19mm (P14m; P15bw.1 [human] 2026-12-16 "make 90 for all": MaxCarry 90 for every 9 mm weapon, no longer the CS MAX_AMMO_9MM 120), box 30 = AMMO_9MM_BUY (:314); the CS ammo name is 9mm
+	{ 24, "9mm", "9x19mm", 90, "ammo_9mm", 30, TF_AMMO_MODEL( "9mm" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "9mm" ), "9mm" },
 	// 7.62x39mm (P14v, [human] 2026-12-02): own type, MaxCarry 180, box 30 = AMMO_762NATO_BUY ([RGD] weapontype.h:313); the CS AK shares 762Nato with the G3SG1, TF's 762nato row is the Dragunov's, so the CS ammo name is empty (as the MP7's 4.6x30)
 	{ 25, "762x39", "7.62x39mm", 180, "ammo_762x39", 30, TF_AMMO_MODEL( "762x39" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "762x39" ), "" },
 	// P15ac: the carried count of a grenade type. No box / ammo_ entity (the grenade is its own pick-up), the HUD icon is the weapon's ammo sprite

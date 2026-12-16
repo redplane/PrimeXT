@@ -23,7 +23,10 @@ struct Profile { std::string name; int selectedLoadout = 0; Loadout loadouts[kLo
 struct Store { std::vector<Profile> profiles; int selectedProfile = -1; };
 
 enum class LoadResult { Ok, Missing, Unreadable, NewerFormat };
-struct LoadReport { LoadResult result = LoadResult::Ok; std::string detail; int droppedProfiles = 0; int filledMelee = 0; int movedSlots = 0; };	// filledMelee: Melee slots filled with the knife on reading (P15as.3); movedSlots: stored weapons moved to their catalogue slot on reading (P15bn.1)
+struct LoadReport { LoadResult result = LoadResult::Ok; std::string detail; int droppedProfiles = 0; int filledMelee = 0; int movedSlots = 0; int renamedSlots = 0; };	// filledMelee: Melee slots filled with the knife on reading (P15as.3); renamedSlots: retired weapons rewritten to their replacement on reading (P15bw.1); movedSlots: stored weapons moved to their catalogue slot on reading (P15bn.1)
+
+// P15bw.1: a stored retired weapon (tf_loadout_choice::Retired) is rewritten to its replacement; runs before RelocateMisplacedAll
+int RenameRetiredAll( Store &s );		// how many slots it rewrote
 
 // P15bn.1: a stored weapon whose catalogue slot is not the slot it is stored in moves to its catalogue slot, replacing what is there; the slot it left becomes empty
 // (the TMP moved from Primary to Secondary). Unknown names stay where they are.
