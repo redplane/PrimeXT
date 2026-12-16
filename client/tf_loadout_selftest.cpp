@@ -81,6 +81,13 @@ void TestLoadoutCatalogue( void )
 	Check( registry, "P15aq loadout: every catalogue class is in the weapon registry" );
 	Check( tokens, "P15aq loadout: a token is the class name without weapon_" );
 	Check( names, "P15aq loadout: display names are unique and non-empty" );
+	// P15bq.1 (human 2026-12-16): the pistol is shown as "Five Seven"; the token and class stay (old profiles load)
+	bool noOldName = true;
+	for( int i = 0; i < Count(); i++ )
+		noOldName = noOldName && !strstr( At( i ).displayName, "Five-seveN" );
+	const Choice *fs = FindByToken( "fiveseven" );
+	Check( fs && !strcmp( fs->displayName, "Five Seven" ) && !strcmp( fs->classname, "weapon_fiveseven" ) && fs->slot == Slot::Secondary && noOldName,
+		"P15bq.1 loadout: token fiveseven is shown as Five Seven (class and slot unchanged, no catalogue name reads Five-seveN)" );
 	Check( classes, "P15aq loadout: a pistol is a secondary, a grenade a grenade slot, the rest primary; no C4, tool or dev weapon" );
 	Check( FindByClassname( "weapon_ak47" ) && !FindByClassname( "weapon_AK47" ) && !FindByClassname( "weapon_c4" ) && FindByToken( "m61" ) && !FindByToken( "M61" ) && !FindByToken( nullptr ),
 		"P15aq loadout: lookups are exact" );

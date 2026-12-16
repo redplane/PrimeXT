@@ -2438,7 +2438,7 @@ static void TestFiveSeven( void )
 	Check( strlen( TF_WEAPON_MODEL( FIVESEVEN_CODE, "v" )) < 64 && strlen( FIVESEVEN_P_MODEL ) < 64 && strlen( TF_WEAPON_FIRE_SOUND( FIVESEVEN_CODE )) < 64 && strlen( TF_WEAPON_SOUND( FIVESEVEN_CODE, "dryfire" )) < 64 && strlen( TF_AMMO_SHELL( FIVESEVEN_AMMO )) < 64,
 		"Five-seveN asset paths are shorter than 64 characters" );
 	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "five-seven" );
-	Check( e && !strcmp( e->classname, "weapon_fiveseven" ) && e->weaponId == 45 && !strcmp( e->hudName, "FIVE-SEVEN" ) && e->triggerModes.supported == tf_trigger::kSemi && e->triggerModes.defaultMode == tf_trigger::kSemi
+	Check( e && !strcmp( e->classname, "weapon_fiveseven" ) && e->weaponId == 45 && !strcmp( e->hudName, "FIVE SEVEN" ) && e->triggerModes.supported == tf_trigger::kSemi && e->triggerModes.defaultMode == tf_trigger::kSemi
 		&& tf_trigger::BurstRoundsOf( e->triggerModes ) == 0 && e->weaponClass == tf_weapon_registry::WeaponClass::Pistol && e->namedAnims && e->lastShotAnim == -1 && !strcmp( e->playerModel, FIVESEVEN_P_MODEL )
 		&& Near( e->weightKg, 0.75f ) && !strcmp( e->holdExt, "onehanded" ) && tf_weapon_registry::Resolve( "weapon_fiveseven" ) == e && tf_weapon_registry::Resolve( "five-seven" ) == e && tf_weapon_registry::FindById( 45 ) == e,
 		"registry: five-seven -> weapon_fiveseven, id 45, FIVE-SEVEN, Semi only, Pistol, named set, p_ model, 0.75 kg, hold onehanded" );
@@ -2479,7 +2479,7 @@ static void TestFiveSeven( void )
 	}
 	// the loadout catalogue: the Five-seveN is a Secondary choice
 	const tf_loadout_choice::Choice *ch = tf_loadout_choice::FindByToken( "fiveseven" );
-	Check( ch && ch->slot == tf_loadout_choice::Slot::Secondary && !strcmp( ch->classname, "weapon_fiveseven" ) && !strcmp( ch->displayName, "Five-seveN" ), "loadout catalogue: fiveseven is a Secondary choice named Five-seveN" );
+	Check( ch && ch->slot == tf_loadout_choice::Slot::Secondary && !strcmp( ch->classname, "weapon_fiveseven" ) && !strcmp( ch->displayName, "Five Seven" ), "loadout catalogue: fiveseven is a Secondary choice named Five Seven" );
 }
 
 // P15ay.2: the Galil (weapon id 42, class weapon_galil, 5.56 NATO shared with the FAMAS G2, AUG A1, AR-10, SG 552 and M4A1, armoury item 22, the named 11-animation set, Full-Auto only, chambered round)

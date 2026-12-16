@@ -3731,10 +3731,10 @@ void TestGalilContext( void )
 		Check( !s.SetMode( kBurst ) && !s.SetMode( 0 ) && !s.SetMode( 3 ) && s.w->GetTriggerMode() == kFullAuto && s.SetMode( kFullAuto ) && s.SetMode( kSemi ) && s.w->GetTriggerMode() == kSemi && s.SetMode( kFullAuto ), "P15ay.4 Galil: switch_fire_mode / SetTriggerMode accepts Semi and Full-Auto and refuses Burst, 0 and 3" );
 		Check( NextSupported( s.w->TriggerModeDef(), kFullAuto ) == kSemi && NextSupported( s.w->TriggerModeDef(), kSemi ) == kFullAuto && tf_trigger::ArmouryMode( s.w->TriggerModeDef() ) == kFullAuto, "P15ay.4 Galil: the T cycle is Full-Auto -> Semi -> Full-Auto (no Burst), an armoury Galil gives Full-Auto" );
 		using tf_weapon_anim::Role;
-		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 25.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 25.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::Draw ), 17.0 / 30.0 )
-			&& Near( s.w->FallbackAnimLength( Role::DrawEmpty ), 17.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::DrawInitial ), 40.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::Reload ), 55.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::ReloadEmpty ), 79.0 / 30.0 )
+		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 30.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 30.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::Draw ), 25.0 / 32.0 )
+			&& Near( s.w->FallbackAnimLength( Role::DrawEmpty ), 25.0 / 32.0 ) && Near( s.w->FallbackAnimLength( Role::DrawInitial ), 35.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::Reload ), 76.0 / 42.0 ) && Near( s.w->FallbackAnimLength( Role::ReloadEmpty ), 102.0 / 42.0 )
 			&& Near( s.w->FallbackAnimLength( Role::Holster ), 13.0 / 30.0 ) && Near( s.w->FallbackAnimLength( Role::HolsterEmpty ), 13.0 / 30.0 ) && s.w->FallbackAnimLength( Role::Idle ) == 0.0f && s.w->FallbackAnimLength( Role::IdleEmpty ) == 0.0f,
-			"P15ay.2 Galil: named set; FallbackAnimLength shoot / shoot_empty 0.714 s, draw / draw_empty 0.567 s, draw_initial 1.143 s, reload 1.833 s, reload_empty 2.633 s, holster 0.433 s, idle 0 (used only when the model cannot be read)" );
+			"P15ay.2 Galil: named set; FallbackAnimLength shoot / shoot_empty 0.857 s, draw / draw_empty 0.781 s, draw_initial 1.167 s, reload 1.810 s, reload_empty 2.429 s, holster 0.433 s, idle 0 (used only when the model cannot be read)" );
 	}
 	// Full-Auto, Fire held 1 s: 0.0875 s per round
 	{
@@ -3795,7 +3795,7 @@ void TestGalilContext( void )
 		const float first = d.state.nextAttack;
 		d.state.nextAttack = 0.0f;
 		d.w->Deploy();
-		Check( Near( first, GALIL_DRAW_INITIAL_ANIM_TIME, 0.015f ) && Near( d.state.nextAttack, GALIL_DRAW_ANIM_TIME, 0.015f ), "P15ay.2 Galil: the first Deploy waits draw_initial (1.143 s), a second one draw (0.567 s)" );
+		Check( Near( first, GALIL_DRAW_INITIAL_ANIM_TIME, 0.015f ) && Near( d.state.nextAttack, GALIL_DRAW_ANIM_TIME, 0.015f ), "P15ay.2 Galil: the first Deploy waits draw_initial (1.167 s), a second one draw (0.781 s)" );
 		GalilSim sh( 0.01f, 35, 105 );
 		sh.Run( 1, IN_ATTACK );
 		Check( sh.shotFrames.size() == 1 && Near( sh.w->m_flShootAnimEnd, GALIL_SHOOT_ANIM_TIME, 0.015f ), "P15ay.2 Galil: a shot sets the shoot-animation end to the shoot length (the reload waits for it)" );
