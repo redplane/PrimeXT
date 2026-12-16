@@ -4347,7 +4347,18 @@ static void TestGroundPrecache( void )
 	}
 	bool all = count > 0;
 	for( int r = 0; r < tf_weapon_registry::Count(); r++ )
-		all = all && found[r];
+	{
+		if( found[r] ) continue;
+		const char *model = tf_weapon_registry::At( r ).playerModel;
+		// P15bo.1: the server cannot precache a file this install does not hold (third-party assets are imported by hand into a dev install, a worktree dist may lack some): that is a gap of the install, not a precache bug; say which file and skip it. A file that is installed but not precached still fails.
+		if( !fs::FileExists( model ))
+		{
+			gEngfuncs.Con_Printf( "SKIP P13p precache: %s: %s is not installed in this game folder\n", tf_weapon_registry::At( r ).classname, model );
+			continue;
+		}
+		gEngfuncs.Con_Printf( "P13p precache: %s: %s is installed but not in the client's model list\n", tf_weapon_registry::At( r ).classname, model );
+		all = false;
+	}
 	Check( all, "P13p precache: the client's model list holds the p_ model of every registry weapon" );
 	Check( !anyW, "P13p precache: no weapon w_ model is precached (models/weapons/<code>/w_<code>.mdl)" );
 }
