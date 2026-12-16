@@ -3,7 +3,7 @@ galil.h - Tactical Force P15ay.2: the Galil weapon context (CS 1.6 Galil handlin
 Primary slot (key 1, position 18), 35 round magazine of 5.56 NATO (the FAMAS G2 / AUG A1 / AR-10 / SG 552 / M4A1 tf_ammo type, one shared reserve), a chambered round (a reload with a round left gives 35 + 1, from empty 35),
 no secondary fire, Semi and Full-Auto (T, P15ay.4), born in Full-Auto like the CS Galil (an armoury Galil gives Full-Auto). Not suppressed: normal report, bright flash, tracer.
 It is the weapon of the armoury's CS item 22 (Galil). Third person: the CS Galil rifle hold ("ak47", every TF rifle's).
-It runs on the named 11-animation set (P15p) with the human's right-handed models (build_galil).
+It runs on the named 11-animation set (P15p) with the human's right-handed IWI Galil ACE 23 models (build_galil, 2026-12-16, P15br.1; the CZ Galil AR of P15ay.2 is in old_cz_build).
 Values: [RGD] = ReGameDLL_CS 1f16a7f25c14225931f8df1abc51f68d18ded839 wpn_galil.cpp / weapons.h / weapontype.h (all verified against that commit on 2026-12-11); [human] marks Tactical Force decisions.
 
 This program is free software: you can redistribute it and/or modify
@@ -45,12 +45,12 @@ the Free Software Foundation, either version 3 of the License, or
 #define GALIL_TRIGGER_MODES	tf_trigger::ModeDef{ tf_trigger::kSemi | tf_trigger::kFullAuto, tf_trigger::kFullAuto, tf_trigger::BurstDef{} }	// [human 2026-12-11, P15ay.4] Semi and Full-Auto, born in Full-Auto (the CS Galil is automatic); supersedes the P15ay.2 Full-Auto-only row
 static_assert( tf_trigger::IsValidDef( GALIL_TRIGGER_MODES ), "P15ay.4: the Galil mode table is valid" );
 // sustained-fire accuracy: the defaults (CLAUDE.md: drop 1 % per round, min 70 %, stable 1.5 s); no override was named, so no SustainedFor row. No rate-of-fire range (0 / 0: the 0.0875 s cycle).
-// used only when the model cannot be read (the named set reads every length from the v_ model); frame counts and fps of the human's v_galil.qc
-#define GALIL_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 26, 35.0f )	// shoot, shoot_empty: 0.7143 s
-#define GALIL_DRAW_ANIM_TIME		tf_shoot_anim::FrameLength( 18, 30.0f )	// draw, draw_empty: 0.5667 s
-#define GALIL_DRAW_INITIAL_ANIM_TIME	tf_shoot_anim::FrameLength( 41, 35.0f )	// draw_initial (with the charging handle pull): 1.1429 s
-#define GALIL_RELOAD_ANIM_TIME		tf_shoot_anim::FrameLength( 56, 30.0f )	// reload: 1.8333 s
-#define GALIL_RELOAD_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 80, 30.0f )	// reload_empty: 2.6333 s
+// used only when the model cannot be read (the named set reads every length from the v_ model); frame counts and fps of the human's ACE 23 v_galil.qc (P15br.1)
+#define GALIL_SHOOT_ANIM_TIME		tf_shoot_anim::FrameLength( 31, 35.0f )	// shoot, shoot_empty: 0.8571 s
+#define GALIL_DRAW_ANIM_TIME		tf_shoot_anim::FrameLength( 26, 32.0f )	// draw, draw_empty: 0.7813 s
+#define GALIL_DRAW_INITIAL_ANIM_TIME	tf_shoot_anim::FrameLength( 36, 30.0f )	// draw_initial (with the charging handle pull): 1.1667 s
+#define GALIL_RELOAD_ANIM_TIME		tf_shoot_anim::FrameLength( 77, 42.0f )	// reload: 1.8095 s
+#define GALIL_RELOAD_EMPTY_ANIM_TIME	tf_shoot_anim::FrameLength( 103, 42.0f )	// reload_empty: 2.4286 s
 #define GALIL_HOLSTER_ANIM_TIME		tf_shoot_anim::FrameLength( 14, 30.0f )	// holster, holster_empty: 0.4333 s
 
 // the named 11-animation set (tf_weapon_anim.h), found by name in the v_ model: idle, idle_empty, draw, draw_initial, draw_empty, shoot, shoot_empty,
