@@ -185,8 +185,20 @@ int LivingBotCarriers( int group, const CBasePlayer *except )
 
 // P15ba.10: what a bot gets at a round start / spawn: the grenades (D1), then the rolled primary (tf_bot_random_primary 0 keeps the loadout's own)
 // P15bb.6: or, for a shield carrier, the ballistic shield (D4): the round start's pick, or (respawn modes, a late joiner) the spawn rule
+// P15bv.2 (human 2026-12-16): hard and expert bots always have armour, easy and normal ones with a 70 % chance per spawn / round start; the kind (Kevlar or Kevlar + Helmet) is rolled each time.
+// The VIP's fixed kit (armour 200) is left alone. Bots are multiplayer only, so this has no single-player twin by design.
+void GiveBotArmour( CTfBot *b, CBasePlayer *pl, const char *why )
+{
+	if( !pl || !pl->IsAlive() || ( g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->IsVip( pl )))
+		return;
+	const tf_loadout_choice::ArmorKind kind = tf_bot::RollBotArmor( b->Difficulty(), RANDOM_FLOAT( 0.0f, 0.9999f ), RANDOM_FLOAT( 0.0f, 0.9999f ));
+	tf_loadout_server::ApplyArmour( pl, kind );
+	ALERT( at_console, "TFBOT armor slot=%d difficulty=%s kind=%s armour=%d why=%s\n", pl->entindex(), tf_bot::Name( b->Difficulty()), tf_loadout_choice::ArmorKindName( kind ), (int)pl->pev->armorvalue, why ? why : "" );
+}
+
 void GiveBotKit( CTfBot *b, CBasePlayer *pl, const char *why )
 {
+	GiveBotArmour( b, pl, why );
 	b->GiveRoundGrenades( pl, why );
 	b->GiveRolledSecondary( pl, why );		// P15bn.1: the HK USP or, one in four, the TMP; before the shield / primary branch so a shield carrier is covered too
 	bool shield = false;

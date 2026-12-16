@@ -47,7 +47,8 @@ MapRule Override( MapRule fromName, int devValue )
 
 bool SlotGiven( MapRule r, tf_loadout_choice::Slot s )
 {
-	return r != MapRule::MeleeOnly || s == tf_loadout_choice::Slot::Melee;
+	// P15bv.2 (human): the armour is given on every map prefix, melee-only maps included
+	return r != MapRule::MeleeOnly || s == tf_loadout_choice::Slot::Melee || s == tf_loadout_choice::Slot::Armor;
 }
 
 void Apply( MapRule r, tf_loadout_choice::Loadout &l )

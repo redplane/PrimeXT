@@ -333,8 +333,23 @@ CBasePlayerItem *TF_GiveLoadoutItem( CBasePlayer *pl, const char *classname )
 	return FindItem( pl, classname );
 }
 
+void ApplyArmour( CBasePlayer *pl, ArmorKind k )
+{
+	if( !pl )
+		return;
+	if( k == ArmorKind::None )
+	{
+		pl->pev->armorvalue = 0;
+		pl->m_iTfArmorKind = (int)ArmorKind::None;
+		return;
+	}
+	pl->pev->armorvalue = (float)Q_min( kSpawnArmour, pl->ArmourCap());
+	pl->m_iTfArmorKind = (int)k;
+}
+
 void Give( CBasePlayer *pl, const Loadout &l, const char *why )
 {
+	// P15bv.2: the Armor slot is not an item (Equip applies it), so it is not in this order
 	static const int order[5] = { (int)Slot::Primary, (int)Slot::Secondary, (int)Slot::Melee, (int)Slot::Explosive, (int)Slot::Flash };
 	for( int k = 0; k < 5; k++ )
 	{
@@ -382,13 +397,15 @@ void Equip( CBasePlayer *pl, const char *why )
 	tf_map_loadout::Apply( mapRule, eff );		// P15as.5: fy_ / aim_ maps give only the melee weapon (the strip already cleared every ammo count)
 	tf_vip_server::ApplyBan( pl, eff );		// P15ba.4: a VIP round bans shields, sniper rifles and explosive grenades (the slot stays empty)
 	Give( pl, eff, why );
+	const ArmorKind armor = ArmorOf( eff );		// P15bv.2: a spawn and the B change set the armour the same way (100 with an item, else 0)
+	ApplyArmour( pl, armor );
 
 	// select (P15as.3): the given item with the highest auto-switch weight (primary, secondary, knife, grenades), ties in slot order, else the kept C4
 	if( !pl->m_pActiveItem )
 	{
 		int weights[kSlotCount];
 		for( int s = 0; s < kSlotCount; s++ )
-			weights[s] = ( eff.slot[s] && FindItem( pl, eff.slot[s]->classname )) ? WeightOf( eff.slot[s]->classname ) : -1;
+			weights[s] = ( s != (int)Slot::Armor && eff.slot[s] && FindItem( pl, eff.slot[s]->classname )) ? WeightOf( eff.slot[s]->classname ) : -1;
 		const int pick = PickInHand( weights );
 		const char *name = pick >= 0 ? eff.slot[pick]->classname : "weapon_c4";
 		if( FindItem( pl, name ))
@@ -399,7 +416,7 @@ void Equip( CBasePlayer *pl, const char *why )
 	for( int s = 0; s < kSlotCount; s++ )
 	{
 		const Choice *c = eff.slot[s];
-		if( c && FindItem( pl, c->classname ))
+		if( c && s != (int)Slot::Armor && FindItem( pl, c->classname ))
 		{
 			if( given[0] )
 				strncat( given, ",", sizeof( given ) - strlen( given ) - 1 );
@@ -412,8 +429,8 @@ void Equip( CBasePlayer *pl, const char *why )
 	snprintf( st.equipped, sizeof( st.equipped ), "%s", st.raw );
 	st.hasEquipped = true;
 	g_equipLines++;
-	ALERT( at_console, "TFLOADOUT equip player=%d why=%s%s stripped=%d kept-c4=%d map-equip=%d given=%s active=%s mode=%s sp=%d map-rule=%s\n", pl->entindex(), why, round, stripped,
-		hadBomb ? 1 : 0, mapEquip, given[0] ? given : "none", pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none",
+	ALERT( at_console, "TFLOADOUT equip player=%d why=%s%s stripped=%d kept-c4=%d map-equip=%d given=%s armor=%s armour=%d active=%s mode=%s sp=%d map-rule=%s\n", pl->entindex(), why, round, stripped,
+		hadBomb ? 1 : 0, mapEquip, given[0] ? given : "none", ArmorKindName( armor ), (int)pl->pev->armorvalue, pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none",
 		tf_game_mode::Name( g_pGameRules->Mode()->Kind()), g_pGameRules->IsMultiplayer() ? 0 : 1, tf_map_loadout::RuleName( mapRule ));
 	PrintNotices( pl );
 }

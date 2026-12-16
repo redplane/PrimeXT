@@ -1226,6 +1226,33 @@ void TestBotSecondaryRoll( void )
 	Check( ok, "P15bn.1 bot secondary: every result is a catalogue Secondary row, never the Five-seveN, Glock 17, Colt Python or Desert Eagle" );
 }
 
+// P15bv.2 (human 2026-12-16): hard and expert bots always wear armour; easy and normal ones with chance 0.70 per spawn; the kind is a coin flip
+void TestBotArmorRoll( void )
+{
+	using tf_loadout_choice::ArmorKind;
+	bool hard = true, expert = true, easy = true, normal = true, kinds[2] = { false, false };
+	for( int c = 0; c < 100; c++ )
+		for( int k = 0; k < 100; k += 7 )
+		{
+			const float rc = (float)c / 100.0f, rk = (float)k / 100.0f;
+			const ArmorKind want = rk < kBotHelmetChance ? ArmorKind::Kevlar : ArmorKind::KevlarHelmet;
+			hard = hard && RollBotArmor( Difficulty::Hard, rc, rk ) == want;
+			expert = expert && RollBotArmor( Difficulty::Expert, rc, rk ) == want;
+			const ArmorKind e = RollBotArmor( Difficulty::Easy, rc, rk ), n = RollBotArmor( Difficulty::Normal, rc, rk );
+			easy = easy && e == ( rc < kBotEasyArmorChance ? want : ArmorKind::None );
+			normal = normal && n == ( rc < kBotEasyArmorChance ? want : ArmorKind::None );
+			kinds[0] = kinds[0] || e == ArmorKind::Kevlar;
+			kinds[1] = kinds[1] || e == ArmorKind::KevlarHelmet;
+		}
+	Check( hard && expert, "P15bv.2 bot armor: hard and expert bots always wear armour whatever the chance roll; kind roll below 0.5 Kevlar, else Kevlar + Helmet" );
+	Check( easy && normal, "P15bv.2 bot armor: easy and normal bots wear armour when the chance roll is below 0.70, none otherwise" );
+	Check( kBotEasyArmorChance == 0.70f && kBotHelmetChance == 0.5f && kinds[0] && kinds[1], "P15bv.2 bot armor: the constants are 0.70 and 0.5; both kinds are reachable by an easy bot" );
+	Check( RollBotArmor( Difficulty::Easy, 0.6999f, 0.0f ) == ArmorKind::Kevlar && RollBotArmor( Difficulty::Easy, 0.70f, 0.0f ) == ArmorKind::None && RollBotArmor( Difficulty::Normal, 0.0f, 0.5f ) == ArmorKind::KevlarHelmet && RollBotArmor( Difficulty::Normal, 0.0f, 0.4999f ) == ArmorKind::Kevlar, "P15bv.2 bot armor: the boundaries (chance 0.70, kind 0.5)" );
+	Check( RollBotArmor( Difficulty::Expert, 0.9f, -1.0f ) == ArmorKind::Kevlar && RollBotArmor( Difficulty::Expert, 0.9f, 2.0f ) == ArmorKind::KevlarHelmet && RollBotArmor( Difficulty::Expert, 0.9f, NAN ) == ArmorKind::Kevlar, "P15bv.2 bot armor: kind roll -1 clamps to Kevlar, 2 to the helmet, NaN gives Kevlar" );
+	Check( RollBotArmor( Difficulty::Easy, NAN, 0.0f ) == ArmorKind::None && RollBotArmor( Difficulty::Easy, -1.0f, 0.0f ) == ArmorKind::Kevlar && RollBotArmor( Difficulty::Easy, 2.0f, 0.0f ) == ArmorKind::None, "P15bv.2 bot armor: a NaN chance roll fails, -1 clamps to 0 (armour), 2 to 1 (none)" );
+	Check( RollBotArmor( (Difficulty)9, 0.0f, 0.7f ) == ArmorKind::None, "P15bv.2 bot armor: an out-of-range difficulty wears none" );
+}
+
 void TestBotLoadout( void )
 {
 	const PrimaryPool pool = RegistryPool();
@@ -3254,6 +3281,7 @@ void BotSelfTest_f( void )
 	TestBotMissionSf();
 	TestBotLoadout();
 	TestBotSecondaryRoll();
+	TestBotArmorRoll();
 	TestBotAmmo();
 	TestBotLastSeen();
 	TestBotPickupSetting();

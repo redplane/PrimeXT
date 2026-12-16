@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #pragma once
 #include "tf_bot_types.h"
+#include "tf_loadout_choice.h"
 
 namespace tf_bot
 {
@@ -28,6 +29,13 @@ void CategoryOf( BotClass c, const PrimaryPool &pool, PrimaryPool &out );
 constexpr float kTmpSecondaryChance = 0.25f;
 // roll in [0, 1): < kTmpSecondaryChance -> WEAPON_TMP, else WEAPON_HKUSP; out of range clamped, NaN -> HK USP
 int RollSecondary( float roll );
+// P15bv.2 (human 2026-12-16): hard and expert bots always wear armour; easy and normal bots wear it with chance kBotEasyArmorChance (0.70) per spawn.
+// When a bot wears armour the kind is a coin flip: kindRoll in [0, 1): < kBotHelmetChance -> Kevlar, else Kevlar + Helmet.
+// chanceRoll in [0, 1): < kBotEasyArmorChance -> armour (easy / normal only). Out of range rolls are clamped, NaN: chance fails, kind Kevlar.
+// The server rolls both at every bot spawn / round start.
+constexpr float kBotHelmetChance = 0.5f;
+constexpr float kBotEasyArmorChance = 0.70f;
+tf_loadout_choice::ArmorKind RollBotArmor( Difficulty d, float chanceRoll, float kindRoll );
 // p in [min, max] percent: both clamped to 0..100, swapped when min > max; roll in [0, 1]
 float DrawPreference( float minPct, float maxPct, float roll );
 // roll < p -> a uniform pick in the class's category (an empty category: any primary); else a uniform pick outside it (nothing outside: the category).
