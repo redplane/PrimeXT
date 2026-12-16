@@ -41,6 +41,7 @@
 #include "env_message.h"
 #include "weapons/tf_map_filter.h"
 #include "weapons/tf_armoury.h"
+#include "tf_gore.h"
 
 extern CGraph WorldGraph;
 extern CSoundEnt *pSoundEnt;
@@ -760,15 +761,8 @@ void CWorld :: Precache( void )
 	PRECACHE_SOUND( "common/bodydrop4.wav" );
 	
 	g_Language = (int)CVAR_GET_FLOAT( "sv_language" );
-	if ( g_Language == LANGUAGE_GERMAN )
-	{
-		PRECACHE_MODEL( "models/germangibs.mdl" );
-	}
-	else
-	{
-		PRECACHE_MODEL( "models/hgibs.mdl" );
-		PRECACHE_MODEL( "models/agibs.mdl" );
-	}
+	// P15bp.1 (human 2026-12-16): no blood and no gibs; no gib model is precached (game_shared/tf_gore.h)
+	ALERT( at_console, "TFGORE rule blood=%s gibs=%s\n", tf_gore::kBlood ? "on" : "off", tf_gore::kGibs ? "on" : "off" );
 
 	PRECACHE_SOUND ("weapons/ric1.wav");
 	PRECACHE_SOUND ("weapons/ric2.wav");

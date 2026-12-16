@@ -30,6 +30,7 @@ GNU General Public License for more details.
 #include "gl_shader.h"
 #include "gl_world.h"
 #include "gl_cvars.h"
+#include "tf_gore.h"
 
 /*
 =============================================================
@@ -1274,6 +1275,12 @@ simplified version
 */
 void CStudioModelRenderer :: StudioDecalShoot( struct pmtrace_s *tr, const char *name, bool visent )
 {
+	if( tf_gore::IsBloodDecal( name ))	// P15bp.1: no blood decal on screen, whatever the source (old server, old save, pastedecal)
+	{
+		tf_gore::NoteRefused( tf_gore::Kind::ClientDecal );
+		return;
+	}
+
 	if( !g_fRenderInitialized )
 		return;
 
@@ -1354,6 +1361,12 @@ void CStudioModelRenderer :: StudioDecalShoot( const Vector &vecNormal, const Ve
 	DecalBuildInfo_t buildInfo;
 	float flLocalScale = 1.0f;
 	
+	if( tf_gore::IsBloodDecal( name ))	// P15bp.1: no blood decal on screen, whatever the source (old server, old save, pastedecal)
+	{
+		tf_gore::NoteRefused( tf_gore::Kind::ClientDecal );
+		return;
+	}
+
 	if( !g_fRenderInitialized )
 		return;
 

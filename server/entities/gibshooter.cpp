@@ -15,6 +15,7 @@
 
 #include "gibshooter.h"
 #include "monsters.h"
+#include "tf_gore.h"
 
 #define SF_GIBSHOOTER_REPEATABLE	1 // allows a gibshooter to be refired
 
@@ -36,18 +37,8 @@ LINK_ENTITY_TO_CLASS( gibshooter, CGibShooter );
 
 void CGibShooter :: Precache ( void )
 {
-	if ( g_Language == LANGUAGE_GERMAN )
-	{
-		m_iGibModelIndex = PRECACHE_MODEL ("models/germanygibs.mdl");
-	}
-	else if (m_iBloodColor == BLOOD_COLOR_YELLOW)
-	{
-		m_iGibModelIndex = PRECACHE_MODEL ("models/agibs.mdl");
-	}
-	else
-	{
-		m_iGibModelIndex = PRECACHE_MODEL ("models/hgibs.mdl");
-	}
+	// P15bp.1 (human 2026-12-16): no gibs; no gib model is precached and the shooter makes none
+	m_iGibModelIndex = 0;
 }
 
 void CGibShooter::KeyValue( KeyValueData *pkvd )
@@ -121,14 +112,17 @@ void CGibShooter::Spawn( void )
 		m_flGibLife = 25;
 	}
 
-	pev->body = MODEL_FRAMES( m_iGibModelIndex );
+	pev->body = m_iGibModelIndex ? MODEL_FRAMES( m_iGibModelIndex ) : 0;
 }
 
 
 CBaseEntity *CGibShooter :: CreateGib( void )
 {
-	if ( CVAR_GET_FLOAT("violence_hgibs") == 0 )
+	if ( !tf_gore::AllowGib() )	// P15bp.1: no gibs (replaces the violence_hgibs test)
+	{
+		tf_gore::NoteRefused( tf_gore::Kind::GibShooter );
 		return NULL;
+	}
 
 	CGib *pGib = GetClassPtr( (CGib *)NULL );
 

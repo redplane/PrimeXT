@@ -20,6 +20,7 @@
 
 */
 #include "func_break.h"
+#include "tf_gore.h"
 
 extern DLL_GLOBAL Vector		g_vecAttackDir;
 
@@ -340,7 +341,7 @@ void CBreakable::Precache( void )
 		pGibName = STRING(m_iszGibModel);
 
 	// an unknown material leaves no gib model: do not precache garbage
-	if ( pGibName )
+	if ( pGibName && !tf_gore::IsGoreModel( pGibName ) )	// P15bp.1: no flesh chunks
 		m_idShard = PRECACHE_MODEL( (char *)pGibName );
 
 	// Precache the spawn item's data
@@ -682,6 +683,12 @@ void CBreakable::Die( void )
 	}
 
 	vecSpot = GetAbsOrigin() + (pev->mins + pev->maxs) * 0.5f;
+	// P15bp.1 (human 2026-12-16): a flesh breakable (or any breakable whose chunk model is a body-gib model) breaks with its sound and no chunks
+	const bool noChunks = tf_gore::IsGoreModel( m_iszGibModel ? STRING( m_iszGibModel ) : ( m_Material == matFlesh ? "models/fleshgibs.mdl" : NULL ));
+	if ( noChunks )
+		tf_gore::NoteRefused( tf_gore::Kind::GibSpawn );
+	else
+	{
 	MESSAGE_BEGIN( MSG_PVS, SVC_TEMPENTITY, vecSpot );
 		WRITE_BYTE( TE_BREAKMODEL);
 
@@ -715,6 +722,7 @@ void CBreakable::Die( void )
 		// flags
 		WRITE_BYTE( cFlag );
 	MESSAGE_END();
+	}
 
 	float size = pev->size.x;
 	if ( size < pev->size.y )

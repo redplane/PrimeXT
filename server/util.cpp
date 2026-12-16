@@ -36,6 +36,7 @@
 #include "render_api.h"
 #include "user_messages.h"
 #include "entities/tf_removed_item.h"
+#include "tf_gore.h"
 
 //-----------------------------------------------------------------------------
 // Entity creation factory
@@ -1715,20 +1716,8 @@ void UTIL_FireTargets( const char *targetName, CBaseEntity *pActivator, CBaseEnt
 
 BOOL UTIL_ShouldShowBlood( int color )
 {
-	if ( color != DONT_BLEED )
-	{
-		if ( color == BLOOD_COLOR_RED )
-		{
-			if ( CVAR_GET_FLOAT("violence_hblood") != 0 )
-				return TRUE;
-		}
-		else
-		{
-			if ( CVAR_GET_FLOAT("violence_ablood") != 0 )
-				return TRUE;
-		}
-	}
-	return FALSE;
+	// P15bp.1: no blood anywhere, no setting: the violence_* cvars are not read (game_shared/tf_gore.h)
+	return tf_gore::ShowBlood( color != DONT_BLEED ) ? TRUE : FALSE;
 }
 
 int UTIL_PointContents(	const Vector &vec )
@@ -1739,7 +1728,10 @@ int UTIL_PointContents(	const Vector &vec )
 void UTIL_BloodStream( const Vector &origin, const Vector &direction, int color, int amount )
 {
 	if ( !UTIL_ShouldShowBlood( color ) )
+	{
+		tf_gore::NoteRefused( tf_gore::Kind::BloodStream );
 		return;
+	}
 
 	if ( g_Language == LANGUAGE_GERMAN && color == BLOOD_COLOR_RED )
 		color = 0;
@@ -1761,7 +1753,10 @@ void UTIL_BloodStream( const Vector &origin, const Vector &direction, int color,
 void UTIL_BloodDrips( const Vector &origin, const Vector &direction, int color, int amount )
 {
 	if ( !UTIL_ShouldShowBlood( color ) )
+	{
+		tf_gore::NoteRefused( tf_gore::Kind::BloodSprite );
 		return;
+	}
 
 	if ( color == DONT_BLEED || amount == 0 )
 		return;
@@ -1804,7 +1799,9 @@ Vector UTIL_RandomBloodVector( void )
 
 void UTIL_BloodDecalTrace( TraceResult *pTrace, int bloodColor )
 {
-	if (UTIL_ShouldShowBlood(bloodColor))
+	if (!UTIL_ShouldShowBlood(bloodColor))
+		tf_gore::NoteRefused( tf_gore::Kind::BloodDecal );
+	else
 	{
 		if (bloodColor == BLOOD_COLOR_RED)
 			UTIL_TraceCustomDecal(pTrace, "redblood", RANDOM_FLOAT(0.0f, 360.0f));
@@ -1815,7 +1812,9 @@ void UTIL_BloodDecalTrace( TraceResult *pTrace, int bloodColor )
 
 void UTIL_BloodStudioDecalTrace(TraceResult *pTrace, int bloodColor)
 {
-	if (UTIL_ShouldShowBlood(bloodColor))
+	if (!UTIL_ShouldShowBlood(bloodColor))
+		tf_gore::NoteRefused( tf_gore::Kind::BloodStudioDecal );
+	else
 	{
 		if (bloodColor == BLOOD_COLOR_RED)
 			UTIL_StudioDecalTrace(pTrace, "redblood"); // TODO make it more varying

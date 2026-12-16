@@ -23,6 +23,7 @@
 #include "gl_occlusion.h"
 #include "gl_cvars.h"
 #include "brush_material.h"
+#include "tf_gore.h"
 
 #define MAX_CLIPVERTS		64	// don't change this
 #define MAX_GROUPENTRIES		512
@@ -937,6 +938,12 @@ void CreateDecal(const Vector &vecEndPos, const Vector &vecPlaneNormal, float an
 {
 	int	srcFlags = flags;
 
+	if( tf_gore::IsBloodDecal( name ))	// P15bp.1: no blood decal on screen, whatever the source (old server, old save, pastedecal)
+	{
+		tf_gore::NoteRefused( tf_gore::Kind::ClientDecal );
+		return;
+	}
+
 	if( !pDecalGroupList )
 		return;
 
@@ -1119,6 +1126,12 @@ void CreateDecal(const Vector &vecEndPos, const Vector &vecPlaneNormal, float an
 
 void CreateDecal( pmtrace_t *tr, const char *name, float angle, bool visent )
 {
+	if( tf_gore::IsBloodDecal( name ))	// P15bp.1: no blood decal on screen, whatever the source (old server, old save, pastedecal)
+	{
+		tf_gore::NoteRefused( tf_gore::Kind::ClientDecal );
+		return;
+	}
+
 	if( !g_fRenderInitialized )
 		return;
 

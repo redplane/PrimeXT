@@ -18,6 +18,7 @@ extern void TF_Nav_RegisterSelfTest( void );	// P14b
 extern void TF_Bot_RegisterSelfTest( void );	// P15o
 extern void TF_Grenade_RegisterSelfTest( void );	// P15ac
 extern void TF_Corpse_RegisterSelfTest( void );	// P15o B
+extern void TF_Gore_RegisterSelfTest( void );	// P15bp.1
 extern void TF_Npc_RegisterSelfTest( void );	// P14c
 extern void TF_Loadout_RegisterSelfTest( void );	// P15aq.1
 extern void TF_Melee_RegisterSelfTest( void );	// P15as
@@ -100,6 +101,7 @@ void CHud :: Init( void )
 	TF_Bot_RegisterSelfTest();	// P15o
 	TF_Grenade_RegisterSelfTest();	// P15ac
 	TF_Corpse_RegisterSelfTest();	// P15o B
+	TF_Gore_RegisterSelfTest();	// P15bp.1
 	TF_Npc_RegisterSelfTest();	// P14c
 	TF_Loadout_RegisterSelfTest();	// P15aq.1
 	TF_Melee_RegisterSelfTest();	// P15as
