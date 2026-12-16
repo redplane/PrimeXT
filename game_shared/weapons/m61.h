@@ -23,8 +23,8 @@ the Free Software Foundation, either version 3 of the License, or
 #define M61_P_MODEL		TF_WEAPON_MODEL( M61_CODE, "p" )	// also the world model (the box, the floor, the flying grenade): there is no w_m-61
 #define M61_AMMO		"m61"		// the carried count is player ammo of this type (tf_ammo id 26)
 #define M61_GRENADE_SLOT	1		// grenade slot 1..3 (one type per slot)
-#define M61_MAX_CARRY		2		// [human] at most 2 of the type
-static_assert( M61_MAX_CARRY >= 1 && M61_MAX_CARRY <= 2, "P15ac: no grenade slot holds more than 2" );
+#define M61_MAX_CARRY		5		// [human] P15bv.4 (2026-12-16): at most 5 of the type (was 2)
+static_assert( M61_MAX_CARRY >= 1 && M61_MAX_CARRY <= tf_grenade::kMaxPerSlot, "P15bv.4: no grenade type holds more than 5" );
 #define M61_FUSE_TIME		4.0f		// s, [human] counted from the release
 #define M61_BLAST_RADIUS_M	8.0f		// m, [human] 2026-12-06 (was 15)
 #define M61_MAX_DAMAGE		150.0f		// [human] 2026-12-06 (was 250)

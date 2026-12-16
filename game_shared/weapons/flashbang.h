@@ -25,8 +25,8 @@ the Free Software Foundation, either version 3 of the License, or
 #define FLASHBANG_P_MODEL		TF_WEAPON_MODEL( FLASHBANG_CODE, "p" )	// also the world model (the box, the floor, the flying grenade): there is no w_
 #define FLASHBANG_AMMO			"flashbang"	// the carried count is player ammo of this type (tf_ammo id 27)
 #define FLASHBANG_GRENADE_SLOT		2		// grenade slot 1..3 (one type per slot): the M61 keeps 1
-#define FLASHBANG_MAX_CARRY		2
-static_assert( FLASHBANG_MAX_CARRY >= 1 && FLASHBANG_MAX_CARRY <= 2, "P15ac: no grenade slot holds more than 2" );
+#define FLASHBANG_MAX_CARRY		5	// P15bv.4 (2026-12-16): at most 5 (was 2)
+static_assert( FLASHBANG_MAX_CARRY >= 1 && FLASHBANG_MAX_CARRY <= tf_grenade::kMaxPerSlot, "P15bv.4: no grenade type holds more than 5" );
 #define FLASHBANG_FUSE_TIME		1.5f		// s, from the release
 #define FLASHBANG_BLAST_RADIUS_M	15.0f		// m, [human] 2026-12-08 (P15al: the effective range; was the M61's 8 m)
 static_assert( FLASHBANG_BLAST_RADIUS_M > 0.0f, "P15al: the flashbang has a radius" );

@@ -73,7 +73,7 @@ void TestGrenadeTable( void )
 	Check( Count() >= 1 && valid && slots && carry, "P15ac table: every row is valid, slot 1..3, max carry <= 2" );
 	Check( unique && hud, "P15ac table: ids, codes and ammo names are unique, the HUD position is below 16" );
 	const Def *m = M61Row();
-	Check( m && m->grenadeSlot == 1 && m->maxCarry == 2 && Near( m->fuseSeconds, 4.0 ) && Near( m->blastRadius, 314.96, 0.1 ) && Near( m->maxDamage, 150.0 ) && Near( m->throwPower, 1.0 )
+	Check( m && m->grenadeSlot == 1 && m->maxCarry == 5 && Near( m->fuseSeconds, 4.0 ) && Near( m->blastRadius, 314.96, 0.1 ) && Near( m->maxDamage, 150.0 ) && Near( m->throwPower, 1.0 )
 		&& Near( m->shakeRadius, 708.66, 0.1 ) && Near( m->throwRange, 472.44, 0.1 ) && Near( m->runThrowRange, 590.55, 0.1 ),
 		"P15af table: the M61 row is slot 1, max 2, fuse 4.0 s, radius 8 m = 314.96 u, damage 150, throw power 1.0, shake 18 m = 708.66 u, throw range 12 m = 472.44 u, 15 m = 590.55 u at a run" );
 	Check( DefFor( WEAPON_HKUSP ) == nullptr && DefFor( 0 ) == nullptr, "P15ac table: DefFor of a gun is null" );
@@ -82,7 +82,7 @@ void TestGrenadeTable( void )
 	bad.grenadeSlot = 0; allBad = allBad && !IsValid( bad ); bad = *m;
 	bad.grenadeSlot = 4; allBad = allBad && !IsValid( bad ); bad = *m;
 	bad.maxCarry = 0; allBad = allBad && !IsValid( bad ); bad = *m;
-	bad.maxCarry = 3; allBad = allBad && !IsValid( bad ); bad = *m;
+	bad.maxCarry = 6; allBad = allBad && !IsValid( bad ); bad = *m;
 	bad.fuseSeconds = 0; allBad = allBad && !IsValid( bad ); bad = *m;
 	bad.blastRadius = 0; allBad = allBad && !IsValid( bad ); bad = *m;
 	bad.maxDamage = 0; allBad = allBad && !IsValid( bad ); bad = *m;
@@ -448,8 +448,8 @@ void TestM61Context( void )
 	ItemInfo ii;
 	memset( &ii, 0, sizeof( ii ));
 	s.w->GetItemInfo( &ii );
-	Check( ii.iSlot == 3 && ii.iPosition == 0 && ii.iMaxClip == WEAPON_NOCLIP && !strcmp( ii.pszAmmo1, "m61" ) && ii.iMaxAmmo1 == 2 && ii.iId == WEAPON_M61 && Near( s.w->WeightKg(), 0.45 )
-		&& ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) && ( ii.iFlags & ITEM_FLAG_EXHAUSTIBLE ), "P15ac M61: HUD slot 3 (key 4), position 0, no clip, ammo m61 max 2, select-on-empty and exhaustible, 0.45 kg" );
+	Check( ii.iSlot == 3 && ii.iPosition == 0 && ii.iMaxClip == WEAPON_NOCLIP && !strcmp( ii.pszAmmo1, "m61" ) && ii.iMaxAmmo1 == 5 && ii.iId == WEAPON_M61 && Near( s.w->WeightKg(), 0.45 )
+		&& ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) && ( ii.iFlags & ITEM_FLAG_EXHAUSTIBLE ), "P15ac M61: HUD slot 3 (key 4), position 0, no clip, ammo m61 max 5 (P15bv.4), select-on-empty and exhaustible, 0.45 kg" );
 	Check( !s.w->CanChamberRound() && !s.w->EjectsShells() && s.w->AsGun() == nullptr /* P15az.4: no gun state at all: no accuracy profile, no rate of fire range */ && s.w->UsesGrenadeAnims() && !s.w->UsesNamedAnims() && s.w->m_iDefaultAmmo == 1,
 		"P15ac M61: no chamber, no shells, no accuracy profile, no rate of fire range, the grenade anim set and not the gun set, one grenade when new" );
 	Check( s.w->AsGun() == nullptr && !s.w->IsGun(), "P15ac M61: P15az.4: it carries no sustained-fire accuracy properties (exempt: it fires no shot; the gun base owns them)" );
@@ -592,7 +592,7 @@ void TestGrenadeRegistry( void )
 	const tf_armoury::ItemMap *a = tf_armoury::Find( 15 );
 	Check( a && !strcmp( a->classname, "weapon_m61" ), "P15ac registry: armoury item 15 is the M61" );
 	const tf_ammo::AmmoType *am = tf_ammo::ByName( "m61" );
-	Check( am && am->id == 26 && am->maxCarry == 2 && am->isGrenade && !am->pickupClass, "P15ac registry: ammo m61 is id 26, max carry 2, a grenade type with no ammo_ entity" );
+	Check( am && am->id == 26 && am->maxCarry == 5 && am->isGrenade && !am->pickupClass, "P15ac registry: ammo m61 is id 26, max carry 5 (P15bv.4), a grenade type with no ammo_ entity" );
 	Check( tf_carry::DefaultCarryFor( WEAPON_M61 ) == 1 && M61_DEFAULT_CARRY == 1, "P15ac registry: a new M61 brings one grenade (DefaultCarry 1; the grenade rule gives it, not the reserve rule)" );
 	const tf_loadout::SlotRule *r = tf_loadout::GetSlotRule( 3 );
 	Check( r && r->slot == tf_loadout::Slot::Grenade && r->maxItems == 3 && r->droppable && !r->dropOnDeath, "P15ac registry: slot rule 3 is Grenade, max 3 (one per grenade slot), droppable, not dropped on death" );

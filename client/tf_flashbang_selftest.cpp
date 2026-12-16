@@ -52,7 +52,7 @@ constexpr float kR = FLASHBANG_BLAST_RADIUS_M * tf_grenade::kInchesPerMeter;	// 
 void TestFlashTable( void )
 {
 	const tf_grenade::Def *f = FbRow(), *m = tf_grenade::DefFor( WEAPON_M61 );
-	Check( f && m && tf_grenade::IsValid( *f ) && f->grenadeSlot == 2 && f->maxCarry == 2 && Near( f->fuseSeconds, 1.5 ) && Near( f->blastRadius, 590.55, 0.1 ) && f->blastRadius > m->blastRadius
+	Check( f && m && tf_grenade::IsValid( *f ) && f->grenadeSlot == 2 && f->maxCarry == 5 && Near( f->fuseSeconds, 1.5 ) && Near( f->blastRadius, 590.55, 0.1 ) && f->blastRadius > m->blastRadius
 		&& Near( f->maxDamage, 15.0 ) && Near( f->shakeRadius, 0.0 ) && Near( f->throwRange, 472.44, 0.1 ) && Near( f->runThrowRange, 590.55, 0.1 ) && f->blastKind == tf_grenade::BlastKind::Flash
 		&& Near( f->effectTime, 5.0 ) && f->explodeSound && f->bounceSound,
 		"P15ag table: the flashbang row is slot 2, max 2, fuse 1.5 s, radius 15 m (own value; the M61 keeps 8 m), damage 15, no shake, throw 12 m / 15 m, Flash, effect time 5 s, sounds set" );
@@ -94,7 +94,7 @@ void TestFlashRegistry( void )
 	Check( e && !strcmp( e->classname, "weapon_flashbang" ) && e->weaponId == 35 && e->weaponClass == tf_weapon_registry::WeaponClass::Grenade && e->grenadeAnims && !e->namedAnims
 		&& !strcmp( e->playerModel, FLASHBANG_P_MODEL ) && Near( e->weightKg, 0.24 ) && !strcmp( e->holdExt, "grenade" ), "P15ag registry: the flashbang row (id 35, Grenade, grenade anims, p_ model, 0.24 kg)" );
 	const tf_ammo::AmmoType *am = tf_ammo::ByName( "flashbang" );
-	Check( am && am->id == 27 && am->maxCarry == 2 && am->isGrenade && !am->pickupClass, "P15ag registry: ammo flashbang is id 27, max carry 2, a grenade type with no ammo_ entity" );
+	Check( am && am->id == 27 && am->maxCarry == 5 && am->isGrenade && !am->pickupClass, "P15ag registry: ammo flashbang is id 27, max carry 5 (P15bv.4), a grenade type with no ammo_ entity" );
 	const tf_armoury::ItemMap *a = tf_armoury::Find( 14 );
 	Check( a && !strcmp( a->classname, "weapon_flashbang" ), "P15ag registry: armoury item 14 is the flashbang" );
 	Check( tf_carry::DefaultCarryFor( WEAPON_FLASHBANG ) == 1 && !FLASHBANG_CHAMBER && FLASHBANG_GRENADE_SLOT == 2 && tf_grenade::HudPosition( *FbRow(), 0 ) == 4,
@@ -291,8 +291,8 @@ void TestFlashbangContext( void )
 	ItemInfo ii;
 	memset( &ii, 0, sizeof( ii ));
 	s.w->GetItemInfo( &ii );
-	Check( ii.iSlot == 3 && ii.iPosition == 4 && ii.iMaxClip == WEAPON_NOCLIP && !strcmp( ii.pszAmmo1, "flashbang" ) && ii.iMaxAmmo1 == 2 && ii.iId == WEAPON_FLASHBANG && Near( s.w->WeightKg(), 0.24 )
-		&& ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) && ( ii.iFlags & ITEM_FLAG_EXHAUSTIBLE ), "P15ag flashbang: HUD slot 3 (key 4), position 4, no clip, ammo flashbang max 2, select-on-empty and exhaustible, 0.24 kg" );
+	Check( ii.iSlot == 3 && ii.iPosition == 4 && ii.iMaxClip == WEAPON_NOCLIP && !strcmp( ii.pszAmmo1, "flashbang" ) && ii.iMaxAmmo1 == 5 && ii.iId == WEAPON_FLASHBANG && Near( s.w->WeightKg(), 0.24 )
+		&& ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) && ( ii.iFlags & ITEM_FLAG_EXHAUSTIBLE ), "P15ag flashbang: HUD slot 3 (key 4), position 4, no clip, ammo flashbang max 5 (P15bv.4), select-on-empty and exhaustible, 0.24 kg" );
 	Check( !s.w->CanChamberRound() && s.w->UsesGrenadeAnims() && !s.w->UsesNamedAnims() && s.w->m_iDefaultAmmo == 1, "P15ag flashbang: no chamber, the grenade anim set, one grenade when new" );
 	s.w->Deploy();
 	s.Run( 120, 0 );

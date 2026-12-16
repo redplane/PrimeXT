@@ -2,7 +2,7 @@
 tf_grenade.h - Tactical Force P15ac: player grenades, the pure rules (no engine calls)
 One row per grenade type (Def), the throw / bounce / blast physics in real units (1 u = 1 inch), the carry / give / pick-up rules and the throw state machine.
 Compiled into both DLLs: the server weapon, the predicting client weapon and the self-tests call the same functions.
-A new grenade type adds a header (<W>_GRENADE_SLOT, <W>_MAX_CARRY, <W>_FUSE_TIME, <W>_BLAST_RADIUS_M, <W>_MAX_DAMAGE, <W>_THROW_RANGE_M, <W>_RUN_THROW_RANGE_M,
+A new grenade type adds a header (<W>_GRENADE_SLOT, <W>_MAX_CARRY (at most 5: P15bv.4, human 2026-12-16; a human spawns with the count of his loadout, a bot carries at most tf_bot::kBotGrenadeCarry 2), <W>_FUSE_TIME, <W>_BLAST_RADIUS_M, <W>_MAX_DAMAGE, <W>_THROW_RANGE_M, <W>_RUN_THROW_RANGE_M,
 <W>_PIN_SEAT_FRAME) and one row in tf_grenade.cpp.
 P15af: the throw reaches at most Def::throwRange on the floor (Def::runThrowRange at a full forward run); a switch with the pin pulled puts the pin back (PinReturning).
 
@@ -20,7 +20,7 @@ struct V3 { float x, y, z; };	// plain floats: the pure module needs no engine V
 constexpr float kInchesPerMeter = 39.37f;
 constexpr float kRealGravity = 9.80665f * kInchesPerMeter;		// 386.09 u/s^2
 constexpr float kMaxReleaseHeight = 128.0f;				// u: the release height above the feet the throw cap is solved for is clamped to 0..this
-constexpr int kGrenadeSlots = 3, kMaxPerSlot = 2, kHudSlot = 3;		// grenade slots 1..3 under HUD key 4 (iSlot 3)
+constexpr int kGrenadeSlots = 3, kMaxPerSlot = 5, kHudSlot = 3;		// grenade slots 1..3 under HUD key 4 (iSlot 3)
 constexpr float kThrowLoftDeg = 10.0f, kMaxPitchDeg = 80.0f, kSpawnForward = 16.0f;
 constexpr float kWallRestitution = 0.45f, kFloorRestitution = 0.30f, kWallTangentKeep = 0.70f, kFloorTangentKeep = 0.80f;
 constexpr float kFloorNormalZ = 0.7f;

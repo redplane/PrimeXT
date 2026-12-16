@@ -2105,8 +2105,13 @@ static void Cmd_TestGrenade_f( void )
 	check( TestGrenadeCount( pl, "m61" ) == 1 && pl->m_pActiveItem && FClassnameIs( pl->m_pActiveItem->pev, "weapon_m61" ), "give m-61: 1 grenade, selected" );
 	pl->TF_GiveWeapon( *m61 );
 	check( TestGrenadeCount( pl, "m61" ) == 2, "give m-61 again: 2 grenades" );
+	// P15bv.4: the carry cap is 5 now: the third to the fifth give are taken, the sixth is ignored; the count is then set back to 2 for the checks below
 	const bool gaveThird = pl->TF_GiveWeapon( *m61 );
-	check( !gaveThird && TestGrenadeCount( pl, "m61" ) == 2, "give m-61 at max carry (2): ignored, still 2" );
+	const bool gaveFourth = pl->TF_GiveWeapon( *m61 );
+	const bool gaveFifth = pl->TF_GiveWeapon( *m61 );
+	const bool gaveSixth = pl->TF_GiveWeapon( *m61 );
+	check( gaveThird && gaveFourth && gaveFifth && !gaveSixth && TestGrenadeCount( pl, "m61" ) == 5, "give m-61 up to the max carry (5): taken; the sixth is ignored, still 5" );
+	pl->m_rgAmmo[ CBasePlayer::GetAmmoIndex( "m61" ) ] = 2;
 
 	pl->TF_GiveWeapon( *d2 );
 	pl->TF_GiveWeapon( *d3 );
@@ -2139,10 +2144,11 @@ static void Cmd_TestGrenade_f( void )
 	check( pl->HasNamedPlayerItem( "weapon_m61" ) && !pl->HasNamedPlayerItem( "weapon_devgrenade1" ) && TestGrenadeCount( pl, "m61" ) == 1, "give m-61 back: the M61 returns (1), dev-grenade-1 is dropped" );
 
 	// the pick-up counts (a box offers 2): with 1 carried it gives 1, with 2 it is refused, with none it gives 2
-	const bool took1 = pl->TF_GiveNewItem( "weapon_m61", false, 2 );
-	check( took1 && TestGrenadeCount( pl, "m61" ) == 2, "pick-up of a box of 2 with 1 carried: 1 is taken (max carry 2)" );
-	const bool took0 = pl->TF_GiveNewItem( "weapon_m61", false, 2 );
-	check( !took0 && TestGrenadeCount( pl, "m61" ) == 2, "pick-up with 2 carried: refused" );
+	// P15bv.4 (cap 5): a box of 5 with 1 carried gives 4, with 5 it is refused
+	const bool took1 = pl->TF_GiveNewItem( "weapon_m61", false, 5 );
+	check( took1 && TestGrenadeCount( pl, "m61" ) == 5, "pick-up of a box of 5 with 1 carried: 4 are taken (max carry 5)" );
+	const bool took0 = pl->TF_GiveNewItem( "weapon_m61", false, 5 );
+	check( !took0 && TestGrenadeCount( pl, "m61" ) == 5, "pick-up with 5 carried: refused" );
 	const tf_armoury::ItemMap *arm = tf_armoury::Find( 15 );
 	check( arm && !strcmp( arm->classname, "weapon_m61" ), "armoury item 15 is the M61" );
 
@@ -2150,7 +2156,7 @@ static void Cmd_TestGrenade_f( void )
 	pl->SelectItem( "weapon_m61", tf_weapon_switch::How::Instant );
 	pl->DropPlayerItem( (char *)"", false );
 	CWeaponBox *box2 = TestNewestBoxWith( "weapon_m61" );
-	check( box2 && TestBoxAmmo( box2, "m61" ) == 2 && TestGrenadeCount( pl, "m61" ) == 0 && !pl->HasNamedPlayerItem( "weapon_m61" ), "drop the active M61 (G tap): the box holds the whole stack of 2" );
+	check( box2 && TestBoxAmmo( box2, "m61" ) == 5 && TestGrenadeCount( pl, "m61" ) == 0 && !pl->HasNamedPlayerItem( "weapon_m61" ), "drop the active M61 (G tap): the box holds the whole stack of 5" );
 	check( pl->HasNamedPlayerItem( "weapon_hkusp" ) && pl->HasNamedPlayerItem( "weapon_devgrenade2" ) && pl->m_pActiveItem != NULL, "... the USP and dev-grenade-2 are still carried and a weapon is in hand (next best)" );
 
 	// the explosion: distances come from the type's row (P15af): half the radius costs about half the damage, one metre past the radius nothing

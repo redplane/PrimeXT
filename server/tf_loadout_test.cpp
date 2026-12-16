@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_loadout_server.h"
+#include "tf_vip_server.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot.h"
 #include "tf_player_grenade.h"
@@ -163,7 +164,7 @@ int HumanCount( void )
 	return n;
 }
 
-const char *kFull = "1,ak47,glock17,,m61,flashbang";
+const char *kFull = "3,ak47,glock17,,m61,flashbang,,2,2";	// P15bv.4: v3 with counts 2 + 2 (a v1 wire now gives 1 + 1)
 
 // state kept between the two halves of the round stages
 int g_boxesBefore = 0;
@@ -255,7 +256,7 @@ void Cmd_f( void )
 	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_loadout <client#> <full|partial|empty|strip|shared|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots>\n" );
+		ALERT( at_console, "usage: tf_test_loadout <client#> <full|partial|empty|strip|shared|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot>\n" );
 		return;
 	}
 	CBasePlayer *pl = Client( 1 );
@@ -324,7 +325,7 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "pin" ))
 	{
-		SetWire( pl, "1,,,,m61," );
+		SetWire( pl, "3,,,,m61,,,2," );	// P15bv.4: v3 with the count 2 (a v1 wire now gives 1)
 		Respawn( pl );
 		pl->SelectItem( "weapon_m61", tf_weapon_switch::How::Instant );	// P15as.3: the knife outranks a grenade at spawn
 		CBasePlayerWeapon *w = (CBasePlayerWeapon *)( pl->m_pActiveItem ? pl->m_pActiveItem->GetWeaponPtr() : nullptr );
@@ -378,13 +379,13 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "malformed" ))
 	{
-		char big[80];
-		memset( big, 'a', 64 );
-		big[64] = 0;
+		char big[96];
+		memset( big, 'a', 80 );
+		big[80] = 0;
 		TestResetLogLimit( pl );
 		const int lines = TestRecvLines();
 		SetWire( pl, big );
-		r.Check( TestParsed( pl ).malformed == tf_loadout_choice::Malformed::TooLong, "64 characters is not reported as too long" );
+		r.Check( TestParsed( pl ).malformed == tf_loadout_choice::Malformed::TooLong, "80 characters is not reported as too long" );
 		r.Check( TestRecvLines() == lines + 1, "malformed value did not log exactly one line" );
 		Respawn( pl );
 		r.Check( ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), "a malformed loadout gave a weapon, or not the knife only" );
@@ -420,7 +421,7 @@ void Cmd_f( void )
 			if( c.slot != Slot::Melee )
 				r.Check( MaxCarry( c.classname ) > 0, UTIL_VarArgs( "%s: no ammo type with a carry", c.classname ));
 			if( c.slot == Slot::Explosive || c.slot == Slot::Flash )
-				r.Check( MaxCarry( c.classname ) == 2, UTIL_VarArgs( "%s: grenade carry is %d, not 2", c.classname, MaxCarry( c.classname )));
+				r.Check( MaxCarry( c.classname ) == 5, UTIL_VarArgs( "%s: grenade carry is %d, not 5", c.classname, MaxCarry( c.classname )));
 		}
 		r.Check( MaxCarry( "weapon_mac10" ) == MaxCarry( "weapon_hkusp" ) && MaxCarry( "weapon_mac10" ) > 0, "MAC-10 and USP do not share an ammo type" );
 		pl->RemoveAllItems( FALSE );
@@ -618,7 +619,7 @@ void Cmd_f( void )
 		r.Check( ItemCount( pl ) >= 3, "setup: no picked-up weapons carried" );
 		CheckOpen( r, pl, "after the spawn" );
 		tf_loadout_choice::Verdict v = tf_loadout_choice::Verdict::TooFar;
-		r.Check( Do( pl, "1,awp,glock17,,m61,flashbang", &v ) == ApplyResult::Applied && v == tf_loadout_choice::Verdict::Allowed, "apply was not accepted right after the spawn" );
+		r.Check( Do( pl, "3,awp,glock17,,m61,flashbang,,2,2", &v ) == ApplyResult::Applied && v == tf_loadout_choice::Verdict::Allowed, "apply was not accepted right after the spawn" );
 		r.Check( ItemCount( pl ) == 4 && Has( pl, "weapon_awp" ) && Has( pl, "weapon_glock17" ) && Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ), UTIL_VarArgs( "carries %d items, not the 4 of loadout 2", ItemCount( pl )));
 		r.Check( !Has( pl, "weapon_ak47" ) && !Has( pl, "weapon_coltpython" ) && !Has( pl, "weapon_hkusp" ), "an old or picked-up weapon survived" );
 		r.Check( ActiveIs( pl, "weapon_awp" ), "the primary is not in hand" );
@@ -1017,6 +1018,91 @@ void Cmd_f( void )
 		r.Check( bots > 0, "no bot in the game (add some with tf_bot_add <team> <difficulty>)" );
 		ALERT( at_console, "TFLOADOUT armor-test stage=armor-bots bots=%d hard-expert=%d easy-normal=%d kevlar=%d helmet=%d easy-with-armour=%d/%d pass=%d\n", bots, armoured, bare, kevlar, helmet, easyGot, easyTries, r.ok ? 1 : 0 );
 	}
+	// ---- P15bv.4: the grenade count of a loadout (1 to 5), the carry cap 5 for a human, 2 for a bot (SP and MP; the bot stage needs bots: MP only) ----
+	else if( !strcmp( stage, "gren-count" ))
+	{
+		Fresh( pl, "3,,,knife,m61,flashbang,,3,1" );
+		r.Check( TestParsed( pl ).rejectCount == 0 && TestParsed( pl ).malformed == Malformed::None, "the v3 wire with counts was rejected" );
+		r.Check( Reserve( pl, "weapon_m61" ) == 3 && Reserve( pl, "weapon_flashbang" ) == 1, UTIL_VarArgs( "M61 %d flashbang %d (want 3 and 1)", Reserve( pl, "weapon_m61" ), Reserve( pl, "weapon_flashbang" )));
+		Fresh( pl, "3,,,knife,m61,flashbang,,2,5" );
+		r.Check( Reserve( pl, "weapon_m61" ) == 2 && Reserve( pl, "weapon_flashbang" ) == 5, UTIL_VarArgs( "M61 %d flashbang %d (want 2 and 5)", Reserve( pl, "weapon_m61" ), Reserve( pl, "weapon_flashbang" )));
+		ALERT( at_console, "TFLOADOUT gren-test stage=gren-count m61=%d flashbang=%d pass=%d\n", Reserve( pl, "weapon_m61" ), Reserve( pl, "weapon_flashbang" ), r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "gren-max" ))
+	{
+		Fresh( pl, "3,,,knife,m61,flashbang,,5,5" );
+		r.Check( Reserve( pl, "weapon_m61" ) == 5 && Reserve( pl, "weapon_flashbang" ) == 5, UTIL_VarArgs( "M61 %d flashbang %d (want 5 and 5)", Reserve( pl, "weapon_m61" ), Reserve( pl, "weapon_flashbang" )));
+		ALERT( at_console, "TFLOADOUT gren-test stage=gren-max m61=%d flashbang=%d pass=%d\n", Reserve( pl, "weapon_m61" ), Reserve( pl, "weapon_flashbang" ), r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "gren-old-wire" ))
+	{
+		Fresh( pl, "2,,,knife,m61,flashbang," );
+		r.Check( Reserve( pl, "weapon_m61" ) == 1 && Reserve( pl, "weapon_flashbang" ) == 1, UTIL_VarArgs( "v2 wire: M61 %d flashbang %d (want 1 and 1)", Reserve( pl, "weapon_m61" ), Reserve( pl, "weapon_flashbang" )));
+		Fresh( pl, "1,,,knife,m61,flashbang" );
+		r.Check( Reserve( pl, "weapon_m61" ) == 1 && Reserve( pl, "weapon_flashbang" ) == 1, UTIL_VarArgs( "v1 wire: M61 %d flashbang %d (want 1 and 1)", Reserve( pl, "weapon_m61" ), Reserve( pl, "weapon_flashbang" )));
+		ALERT( at_console, "TFLOADOUT gren-test stage=gren-old-wire m61=%d flashbang=%d pass=%d\n", Reserve( pl, "weapon_m61" ), Reserve( pl, "weapon_flashbang" ), r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "gren-bad-count" ))
+	{
+		Fresh( pl, "3,ak47,,knife,m61,flashbang,,6,2" );
+		r.Check( TestParsed( pl ).rejectCount == 1 && TestParsed( pl ).rejects[0].why == Reject::BadCount, "a count of 6 was not a BadCount reject" );
+		r.Check( !Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ) && Reserve( pl, "weapon_flashbang" ) == 2 && Has( pl, "weapon_ak47" ), "a bad count must empty only its own slot" );
+		Fresh( pl, "3,,,knife,m61,flashbang,,0,2" );
+		r.Check( !Has( pl, "weapon_m61" ) && Has( pl, "weapon_flashbang" ), "a count of 0 gave the M61" );
+		Fresh( pl, "3,,,knife,m61,flashbang,,,2" );
+		r.Check( !Has( pl, "weapon_m61" ), "an empty count gave the M61" );
+		ALERT( at_console, "TFLOADOUT gren-test stage=gren-bad-count rejects=%d pass=%d\n", TestParsed( pl ).rejectCount, r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "gren-pickup-human" ))
+	{
+		Fresh( pl, "3,,,knife,m61,flashbang,,2,1" );
+		r.Check( Reserve( pl, "weapon_m61" ) == 2, "setup: no 2 M61" );
+		pl->TF_GiveNewItem( "weapon_m61", false, 5 );	// a box of 5: a human takes it up to the cap of 5
+		r.Check( Reserve( pl, "weapon_m61" ) == 5, UTIL_VarArgs( "after a box of 5 on 2 the human holds %d (want 5)", Reserve( pl, "weapon_m61" )));
+		const bool again = pl->TF_GiveNewItem( "weapon_m61", false, 3 );
+		r.Check( !again && Reserve( pl, "weapon_m61" ) == 5, "a box on top of 5 was taken or went beyond 5" );
+		ALERT( at_console, "TFLOADOUT gren-test stage=gren-pickup-human m61=%d pass=%d\n", Reserve( pl, "weapon_m61" ), r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "gren-melee-map" ))
+	{
+		CVAR_SET_FLOAT( "tf_dev_melee_only", 1 );
+		Fresh( pl, "3,,,knife,m61,flashbang,,5,5" );
+		const bool none = !Has( pl, "weapon_m61" ) && !Has( pl, "weapon_flashbang" );
+		CVAR_SET_FLOAT( "tf_dev_melee_only", -1 );
+		r.Check( none, "a melee-only map gave grenades" );
+		ALERT( at_console, "TFLOADOUT gren-test stage=gren-melee-map none=%d pass=%d\n", none ? 1 : 0, r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "gren-vip" ))
+	{
+		tf_vip_server::EquipKit( pl, "test" );
+		r.Check( Reserve( pl, "weapon_m61" ) == 1 && Reserve( pl, "weapon_flashbang" ) == 1, UTIL_VarArgs( "the VIP kit holds M61 %d flashbang %d (want 1 and 1)", Reserve( pl, "weapon_m61" ), Reserve( pl, "weapon_flashbang" )));
+		ALERT( at_console, "TFLOADOUT gren-test stage=gren-vip m61=%d flashbang=%d pass=%d\n", Reserve( pl, "weapon_m61" ), Reserve( pl, "weapon_flashbang" ), r.ok ? 1 : 0 );
+		Respawn( pl );
+	}
+	else if( !strcmp( stage, "gren-bot" ))
+	{
+		int bots = 0;
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *b = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !b || !b->IsPlayer() || !IsBot( b ) || !tf_bot_manager::Find( i ))
+				continue;
+			bots++;
+			b->Spawn();
+			tf_bot_manager::OnRoundStart();	// the kit of a team-round game (classic gave it at the spawn)
+			r.Check( Reserve( b, "weapon_m61" ) == 2 && Reserve( b, "weapon_flashbang" ) == 2, UTIL_VarArgs( "bot %d holds M61 %d flashbang %d after the round give (want 2 and 2)", i, Reserve( b, "weapon_m61" ), Reserve( b, "weapon_flashbang" )));
+			b->TF_GiveNewItem( "weapon_m61", false, 5 );	// a box of 5: a bot never holds more than 2
+			b->TF_GiveNewItem( "weapon_flashbang", false, 5 );
+			r.Check( Reserve( b, "weapon_m61" ) == 2 && Reserve( b, "weapon_flashbang" ) == 2, UTIL_VarArgs( "bot %d holds M61 %d flashbang %d after a box of 5 (want 2 and 2)", i, Reserve( b, "weapon_m61" ), Reserve( b, "weapon_flashbang" )));
+			ALERT( at_console, "TFLOADOUT gren-test stage=gren-bot slot=%d m61=%d flashbang=%d\n", i, Reserve( b, "weapon_m61" ), Reserve( b, "weapon_flashbang" ));
+		}
+		r.Check( bots > 0, "no bot in the game (bots are multiplayer only)" );
+		// the same box on a human goes beyond 2
+		Fresh( pl, "3,,,knife,m61,flashbang,,2,2" );
+		pl->TF_GiveNewItem( "weapon_m61", false, 5 );
+		r.Check( Reserve( pl, "weapon_m61" ) == 5, "the human did not take the box up to 5" );
+		ALERT( at_console, "TFLOADOUT gren-test stage=gren-bot bots=%d human-m61=%d pass=%d\n", bots, Reserve( pl, "weapon_m61" ), r.ok ? 1 : 0 );
+	}
 	// ---- P15as.3: the knife in every loadout, at spawn and as the last weapon (SP and MP) ----
 	else if( !strcmp( stage, "knife-full" ))
 	{
@@ -1050,11 +1136,11 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( stage, "knife-malformed" ))
 	{
-		char big[80];
-		memset( big, 'a', 64 );
-		big[64] = 0;
+		char big[96];
+		memset( big, 'a', 80 );
+		big[80] = 0;
 		Fresh( pl, big );
-		r.Check( TestParsed( pl ).malformed == tf_loadout_choice::Malformed::TooLong, "64 characters is not reported as too long" );
+		r.Check( TestParsed( pl ).malformed == tf_loadout_choice::Malformed::TooLong, "80 characters is not reported as too long" );
 		r.Check( ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), "a malformed loadout did not give the knife only, in hand" );
 	}
 	else if( !strcmp( stage, "knife-dropchain" ))

@@ -137,6 +137,7 @@ const char *RejectName( Reject r )
 	case Reject::Unknown: return "unknown";
 	case Reject::WrongSlot: return "wrong-slot";
 	case Reject::NotChoosable: return "not-choosable";
+	case Reject::BadCount: return "bad-count";
 	default: return "";
 	}
 }
@@ -166,15 +167,15 @@ Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classna
 	}
 
 	// P15bv.2: version 1 = 6 fields (version + 5 slots), version 2 = 7 (the armour field added); the first field says which
-	const char *start[8];
-	int flen[8];
+	const char *start[10];
+	int flen[10];
 	int nf = 0;
 	const char *cur = wire;
 	for( const char *c = wire;; c++ )
 	{
 		if( *c == ',' || *c == 0 )
 		{
-			if( nf >= 7 )
+			if( nf >= 10 )
 			{
 				p.malformed = Malformed::Fields;
 				return p;
@@ -198,7 +199,9 @@ Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classna
 		return p;
 	}
 
-	for( int i = 0; i < nf - 1; i++ )
+	const int version = start[0][0] - '0';
+	const int slotFields = version == 3 ? 6 : nf - 1;	// the slot fields; a v3 wire then has the two grenade counts
+	for( int i = 0; i < slotFields; i++ )
 	{
 		const Slot slot = (Slot)i;
 		const char *tok = start[i + 1];
@@ -231,12 +234,61 @@ Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classna
 		snprintf( cls, sizeof( cls ), "weapon_%s", t );
 		AddReject( p, slot, ( isKnownWeapon && isKnownWeapon( cls )) ? Reject::NotChoosable : Reject::Unknown, tok, tl );
 	}
+
+	// P15bv.4: the counts. A filled weapon or armour slot counts 1; a filled grenade slot counts kDefaultGrenadeCount in a v1 / v2 wire (Q-OLDCOUNT) and the wire's own
+	// count in a v3 wire: one decimal digit 1..kMaxGrenadeCount, no sign, no leading zero. A bad count (missing, out of range, malformed, or with no grenade in the slot) is
+	// a BadCount reject: the slot is emptied, like the other rejects.
+	for( int i = 0; i < slotFields; i++ )
+		if( p.loadout.slot[i] )
+			p.loadout.count[i] = IsGrenadeSlot( (Slot)i ) ? kDefaultGrenadeCount : 1;
+	if( version == 3 )
+	{
+		for( int g = 0; g < 2; g++ )
+		{
+			const Slot slot = g == 0 ? Slot::Explosive : Slot::Flash;
+			const int si = (int)slot;
+			const char *cs = start[7 + g];
+			const int cl = flen[7 + g];
+			bool rejectedAlready = false;
+			for( int r = 0; r < p.rejectCount; r++ )
+				rejectedAlready = rejectedAlready || p.rejects[r].slot == slot;
+			if( rejectedAlready )
+				continue;
+			const bool filled = p.loadout.slot[si] != nullptr;
+			const bool numeric = cl > 0 && cl <= 2 && cs[0] >= '1' && cs[0] <= '9';
+			int n = 0;
+			if( numeric )
+			{
+				for( int k = 0; k < cl; k++ )
+				{
+					if( cs[k] < '0' || cs[k] > '9' )
+						n = -1;
+					else if( n >= 0 )
+						n = n * 10 + ( cs[k] - '0' );
+				}
+			}
+			const bool good = filled && numeric && n >= 1 && n <= kMaxGrenadeCount;
+			if( good )
+				p.loadout.count[si] = n;
+			else if( filled || cl > 0 )
+			{
+				AddReject( p, slot, Reject::BadCount, cs, cl );
+				p.loadout.slot[si] = nullptr;
+				p.loadout.count[si] = 0;
+			}
+		}
+	}
 	return p;
+}
+
+bool IsGrenadeSlot( Slot s )
+{
+	return s == Slot::Explosive || s == Slot::Flash;
 }
 
 int WireFieldCount( int version )
 {
-	return version == 1 ? 6 : version == 2 ? 7 : 0;
+	return version == 1 ? 6 : version == 2 ? 7 : version == 3 ? 9 : 0;
 }
 
 ArmorKind ArmorKindOfClassname( const char *classname )
@@ -310,6 +362,14 @@ int BuildWire( const Loadout &loadout, char *out, int size )
 	int n = snprintf( buf, sizeof( buf ), "%d", kWireVersion );
 	for( int i = 0; i < kSlotCount; i++ )
 		n += snprintf( buf + n, sizeof( buf ) - n, ",%s", loadout.slot[i] ? loadout.slot[i]->token : "" );
+	for( int g = 0; g < 2; g++ )	// P15bv.4: the explosive and flash counts (empty for an empty slot; a filled slot with a count out of range is written as it is: the server refuses it)
+	{
+		const int si = g == 0 ? (int)Slot::Explosive : (int)Slot::Flash;
+		if( loadout.slot[si] )
+			n += snprintf( buf + n, sizeof( buf ) - n, ",%d", loadout.count[si] > 0 ? loadout.count[si] : kDefaultGrenadeCount );	// 0 = a hand-built loadout that set no count
+		else
+			n += snprintf( buf + n, sizeof( buf ) - n, "," );
+	}
 	if( n + 1 > size )
 		return -1;
 	memcpy( out, buf, n + 1 );

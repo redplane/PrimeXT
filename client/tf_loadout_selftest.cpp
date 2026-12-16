@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_map_loadout.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_ammo.h"
+#include "weapons/tf_grenade.h"
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -149,14 +150,14 @@ void TestLoadoutWireParse( void )
 	p = ParseWire( "1,c4,,,,", nullptr );
 	Check( HasReject( p, Slot::Primary, Reject::Unknown ), "P15aq wire: without a registry lookup a non-choosable token is unknown" );
 
-	char longWire[80];
-	memset( longWire, 'a', 64 ); longWire[64] = 0;
+	char longWire[96];
+	memset( longWire, 'a', 80 ); longWire[80] = 0;	// P15bv.4: the limit is 79 now (was 63)
 	p = ParseWire( longWire, Known );
-	Check( p.malformed == Malformed::TooLong && !p.loadout.slot[0], "P15aq wire: 64 characters is too long (the whole loadout is empty)" );
+	Check( p.malformed == Malformed::TooLong && !p.loadout.slot[0], "P15aq wire: 80 characters is too long (the whole loadout is empty)" );
 	Check( ParseWire( "1,ak47,glock17,,m61", Known ).malformed == Malformed::Fields && ParseWire( "1,ak47,glock17,,m61,flashbang,x", Known ).malformed == Malformed::Fields,
 		"P15aq wire: 5 or 7 fields is malformed" );
-	p = ParseWire( "3,ak47,,,,,", Known );
-	Check( p.malformed == Malformed::Version && !p.loadout.slot[0], "P15aq wire: version 3 is malformed (P15bv.2: version 2 is now the armour wire)" );
+	p = ParseWire( "4,ak47,,,,,,,", Known );
+	Check( p.malformed == Malformed::Version && !p.loadout.slot[0], "P15aq wire: version 4 is malformed (P15bv.2: version 2 is the armour wire; P15bv.4: version 3 has the grenade counts)" );
 	p = ParseWire( "1,a\x01z\xff,,,,", Known );
 	bool clean = p.rejectCount == 1;
 	for( const char *c = p.rejects[0].token; *c; c++ )
@@ -212,7 +213,7 @@ void TestLoadoutFullCarry( void )
 		ok = ok && ( e || At( i ).slot == Slot::Armor );	// P15bv.2: the armour rows are not weapons, no registry row
 	}
 	const tf_ammo::AmmoType *m61 = tf_ammo::ByName( "m61" ), *fb = tf_ammo::ByName( "flashbang" ), *acp = tf_ammo::ByName( "45acp" );
-	Check( ok && m61 && fb && acp && m61->maxCarry == 2 && fb->maxCarry == 2 && acp->maxCarry > 0 && m61->isGrenade && fb->isGrenade, "P15aq carry: M61 and flashbang carry 2, .45 ACP has a reserve" );
+	Check( ok && m61 && fb && acp && m61->maxCarry == 5 && fb->maxCarry == 5 && acp->maxCarry > 0 && m61->isGrenade && fb->isGrenade, "P15aq carry: M61 and flashbang carry 5 (P15bv.4), .45 ACP has a reserve" );
 }
 
 const char *kJsonOk = "{\"format\":1,\"selectedProfile\":\"Linh\",\"profiles\":[{\"name\":\"Ann\",\"selectedLoadout\":2,\"loadouts\":[]},"
@@ -225,9 +226,9 @@ void TestLoadoutProfileJson( void )
 	Store s;
 	LoadReport r = ParseJson( kJsonOk, s );
 	Check( r.result == LoadResult::Ok && s.profiles.size() == 2 && s.selectedProfile == 1 && s.profiles[1].loadouts[0].slot[0] == "weapon_ak47" && s.profiles[0].selectedLoadout == 1, "P15aq profile: a valid file" );
-	Check( WireForSelected( s ) == "2,ak47,glock17,knife,m61,flashbang,", "P15as.3 profile: the wire of the selected loadout (the empty melee read as the knife)" );
+	Check( WireForSelected( s ) == "3,ak47,glock17,knife,m61,flashbang,,1,1", "P15as.3 profile: the wire of the selected loadout (the empty melee read as the knife)" );
 	s.profiles[1].selectedLoadout = 1;
-	Check( WireForSelected( s ) == "2,awp,,knife,,,", "P15aq profile: an unknown class name is kept in the store but left out of the wire" );
+	Check( WireForSelected( s ) == "3,awp,,knife,,,,,", "P15aq profile: an unknown class name is kept in the store but left out of the wire" );
 	Check( s.profiles[1].loadouts[1].slot[1] == "weapon_nothere", "P15aq profile: the unknown class name stays in the store" );
 	Store e;
 	Check( ParseJson( "not json", e ).result == LoadResult::Unreadable && ParseJson( "[1]", e ).result == LoadResult::Unreadable && ParseJson( "{}", e ).result == LoadResult::Unreadable && ParseJson( nullptr, e ).result == LoadResult::Unreadable,
@@ -286,7 +287,7 @@ void TestLoadoutProfileOps( void )
 	Check( LoadoutMarks( u.profiles[0], "weapon_ak47" ) == 5u && LoadoutMarks( u.profiles[0], "weapon_awp" ) == 0u && LoadoutMarks( u.profiles[0], "" ) == 0u, "P15aq profile: LoadoutMarks bits for loadouts 1 and 3" );
 	Check( ClearSlot( u, 0, Slot::Primary ) && u.profiles[0].loadouts[0].slot[0].empty() && !ClearSlot( u, 7, Slot::Primary ), "P15aq profile: ClearSlot" );
 	SelectLoadout( u, 2 );
-	Check( WireForSelected( u ) == "2,ak47,,knife,,," , "P15aq profile: WireForSelected follows the selected loadout" );
+	Check( WireForSelected( u ) == "3,ak47,,knife,,,,," , "P15aq profile: WireForSelected follows the selected loadout" );
 }
 
 // ---- P15aq.2: what the menu screen runs (the screen is built on exactly these calls) ----
@@ -429,15 +430,15 @@ void TestLoadoutMenuModelFlow( void )
 	PlaceWeapon( s, 0, "weapon_glock17", &placed );
 	PlaceWeapon( s, 0, "weapon_m61", &placed );
 	PlaceWeapon( s, 0, "weapon_flashbang", &placed );
-	Check( WireForSelected( s ) == "2,ak47,glock17,knife,m61,flashbang,", "P15aq flow: four clicks fill primary, secondary, explosive and flash of loadout 1" );
+	Check( WireForSelected( s ) == "3,ak47,glock17,knife,m61,flashbang,,1,1", "P15aq flow: four clicks fill primary, secondary, explosive and flash of loadout 1" );
 	SelectLoadout( s, 1 );
 	PlaceWeapon( s, 1, "weapon_awp", &placed );
-	Check( WireForSelected( s ) == "2,awp,,knife,,," , "P15aq flow: tab 2 and the AWP" );
+	Check( WireForSelected( s ) == "3,awp,,knife,,,,," , "P15aq flow: tab 2 and the AWP" );
 	SelectLoadout( s, 2 );
 	PlaceWeapon( s, 2, "weapon_ak47", &placed );
 	Check( LoadoutMarks( s.profiles[0], "weapon_ak47" ) == 5u && LoadoutMarks( s.profiles[0], "weapon_awp" ) == 2u, "P15aq flow: the AK-47 is marked in loadouts 1 and 3, the AWP in 2" );
 	ClearSlot( s, 2, Slot::Primary );
-	Check( WireForSelected( s ) == "2,,,knife,,," && LoadoutMarks( s.profiles[0], "weapon_ak47" ) == 1u, "P15aq flow: remove primary of loadout 3 -> an empty wire, the mark stays in loadout 1" );
+	Check( WireForSelected( s ) == "3,,,knife,,,,," && LoadoutMarks( s.profiles[0], "weapon_ak47" ) == 1u, "P15aq flow: remove primary of loadout 3 -> an empty wire, the mark stays in loadout 1" );
 	Check( CreateProfile( s, "linh" ) == NameCheck::Duplicate && CreateProfile( s, "" ) == NameCheck::Empty && CreateProfile( s, "0123456789012345678901234" ) == NameCheck::TooLong, "P15aq flow: duplicate, empty and 25-character names are refused" );
 	int made = 1;
 	for( int i = 0; i < 12; i++ )
@@ -451,7 +452,7 @@ void TestLoadoutMenuModelFlow( void )
 	Store t;
 	Check( CreateProfile( t, "012345678901234567890123" ) == NameCheck::Ok, "P15aq flow: a 24-character name is accepted" );
 	t.profiles[0].loadouts[0].slot[0] = "weapon_from_a_newer_version";
-	Check( WireForSelected( t ) == "2,,,knife,,," && t.profiles[0].loadouts[0].slot[0] == "weapon_from_a_newer_version", "P15aq flow: an unknown stored class is kept but never sent" );
+	Check( WireForSelected( t ) == "3,,,knife,,,,," && t.profiles[0].loadouts[0].slot[0] == "weapon_from_a_newer_version", "P15aq flow: an unknown stored class is kept but never sent" );
 }
 
 
@@ -658,7 +659,7 @@ void TestMeleeProfile( void )
 	bool all = true;
 	for( int l = 0; l < kLoadouts; l++ )
 		all = all && s.profiles[0].loadouts[l].slot[(int)Slot::Melee] == "weapon_knife";
-	Check( all && WireForSelected( s ) == "2,,,knife,,,", "P15as.3 profile: a new profile has the knife in all 3 loadouts" );
+	Check( all && WireForSelected( s ) == "3,,,knife,,,,,", "P15as.3 profile: a new profile has the knife in all 3 loadouts" );
 
 	// an old file: an empty melee and no melee key at all
 	const char *old = "{\"format\":1,\"selectedProfile\":\"Old\",\"profiles\":[{\"name\":\"Old\",\"selectedLoadout\":1,\"loadouts\":[{\"primary\":\"weapon_ak47\",\"secondary\":\"weapon_glock17\",\"melee\":\"\",\"explosive\":\"weapon_m61\",\"flash\":\"weapon_flashbang\"},"
@@ -670,9 +671,9 @@ void TestMeleeProfile( void )
 	Check( o.profiles[0].loadouts[0].slot[0] == "weapon_ak47" && o.profiles[0].loadouts[0].slot[1] == "weapon_glock17" && o.profiles[0].loadouts[0].slot[3] == "weapon_m61" && o.profiles[0].loadouts[0].slot[4] == "weapon_flashbang"
 		&& o.profiles[0].loadouts[1].slot[0] == "weapon_awp", "P15as.3 profile: the rest of an old loadout is unchanged" );
 	o.profiles[0].selectedLoadout = 1;
-	Check( WireForSelected( o ) == "2,awp,,knife,,,", "P15as.3 profile: the wire of an old loadout carries the knife" );
+	Check( WireForSelected( o ) == "3,awp,,knife,,,,,", "P15as.3 profile: the wire of an old loadout carries the knife" );
 	o.profiles[0].selectedLoadout = 2;
-	Check( WireForSelected( o ) == "2,,,,,,", "P15as.3 profile: an unknown melee name is left out of the wire (the server gives the knife)" );
+	Check( WireForSelected( o ) == "3,,,,,,,,", "P15as.3 profile: an unknown melee name is left out of the wire (the server gives the knife)" );
 	Store none;
 	Check( ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"A\"}]}", none ).filledMelee == 3 && none.profiles[0].loadouts[2].slot[2] == "weapon_knife", "P15as.3 profile: a profile with no loadouts at all gets the knife in all 3" );
 	Check( EnsureMeleeAll( none ) == 0, "P15as.3 profile: EnsureMeleeAll on a filled store fills nothing" );
@@ -833,7 +834,7 @@ void TestLoadoutArmorWire( void )
 	Check( p.malformed == Malformed::None && ArmorOf( p.loadout ) == ArmorKind::None && p.loadout.slot[0], "P15bv.2 wire: a v1 wire (6 fields) still parses, no armour" );
 	Check( ParseWire( "2,ak47,hkusp,knife,m61,flashbang", Known ).malformed == Malformed::Fields && ParseWire( "1,ak47,hkusp,knife,m61,flashbang,kevlar", Known ).malformed == Malformed::Fields, "P15bv.2 wire: v2 with 6 fields and v1 with 7 fields are Fields" );
 	Check( ParseWire( "2,,,,,,,", Known ).malformed == Malformed::Fields, "P15bv.2 wire: 8 fields are Fields" );
-	Check( ParseWire( "3,,,,,,", Known ).malformed == Malformed::Version && ParseWire( "0,,,,,", Known ).malformed == Malformed::Version, "P15bv.2 wire: version 3 and 0 are Version" );
+	Check( ParseWire( "4,,,,,,", Known ).malformed == Malformed::Version && ParseWire( "0,,,,,", Known ).malformed == Malformed::Version, "P15bv.2 wire: version 4 and 0 are Version" );
 	p = ParseWire( "2,,,knife,,,ak47", Known );
 	Check( HasReject( p, Slot::Armor, Reject::WrongSlot ) && ArmorOf( p.loadout ) == ArmorKind::None, "P15bv.2 wire: a weapon in the armour field is WrongSlot" );
 	p = ParseWire( "2,,,knife,,,xyz", Known );
@@ -849,14 +850,14 @@ void TestLoadoutArmorWire( void )
 		char buf[kMaxWireLength + 1];
 		const int n = BuildWire( l, buf, sizeof( buf ));
 		const Parsed r = ParseWire( buf, Known );
-		Check( n > 0 && buf[0] == '2' && r.malformed == Malformed::None && ArmorOf( r.loadout ) == ( i ? ArmorKind::KevlarHelmet : ArmorKind::Kevlar ), i ? "P15bv.2 wire: BuildWire round trip with Kevlar + Helmet" : "P15bv.2 wire: BuildWire round trip with Kevlar" );
+		Check( n > 0 && buf[0] == '3' && r.malformed == Malformed::None && ArmorOf( r.loadout ) == ( i ? ArmorKind::KevlarHelmet : ArmorKind::Kevlar ), i ? "P15bv.2 wire: BuildWire round trip with Kevlar + Helmet" : "P15bv.2 wire: BuildWire round trip with Kevlar" );
 	}
 	Loadout big = {};
 	big.slot[0] = FindByToken( "ballisticshield" ); big.slot[1] = FindByToken( "coltpython" ); big.slot[2] = FindByToken( "knife" ); big.slot[3] = FindByToken( "m61" ); big.slot[4] = FindByToken( "flashbang" ); big.slot[5] = FindByToken( "assaultsuit" );
 	char longest[kMaxWireLength + 1];
 	const int n = BuildWire( big, longest, sizeof( longest ));
-	Check( n == 60 && n <= kMaxWireLength && !strcmp( longest, "2,ballisticshield,coltpython,knife,m61,flashbang,assaultsuit" ), "P15bv.2 wire: the longest v2 wire is 60 characters (limit 63)" );
-	Check( WireFieldCount( 1 ) == 6 && WireFieldCount( 2 ) == 7 && WireFieldCount( 0 ) == 0 && WireFieldCount( 3 ) == 0 && kWireVersion == 2 && kMinWireVersion == 1, "P15bv.2 wire: WireFieldCount" );
+	Check( n == 64 && n <= kMaxWireLength && !strcmp( longest, "3,ballisticshield,coltpython,knife,m61,flashbang,assaultsuit,1,1" ), "P15bv.2 wire: the longest wire is 64 characters with the P15bv.4 counts (limit 79)" );
+	Check( WireFieldCount( 1 ) == 6 && WireFieldCount( 2 ) == 7 && WireFieldCount( 0 ) == 0 && WireFieldCount( 3 ) == 9 && WireFieldCount( 4 ) == 0 && kWireVersion == 3 && kMinWireVersion == 1, "P15bv.2 wire: WireFieldCount" );
 }
 
 void TestLoadoutArmorProfile( void )
@@ -864,13 +865,13 @@ void TestLoadoutArmorProfile( void )
 	using namespace tf_loadout_profile;
 	Store s;
 	ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"A\",\"loadouts\":[{\"primary\":\"weapon_ak47\",\"armor\":\"item_assaultsuit\"},{},{}]}]}", s );
-	Check( s.profiles.size() == 1 && s.profiles[0].loadouts[0].slot[(int)Slot::Armor] == "item_assaultsuit" && WireForSelected( s ) == "2,ak47,,knife,,,assaultsuit", "P15bv.2 profile: the armor key is read and sent (WireForSelected ends with assaultsuit)" );
+	Check( s.profiles.size() == 1 && s.profiles[0].loadouts[0].slot[(int)Slot::Armor] == "item_assaultsuit" && WireForSelected( s ) == "3,ak47,,knife,,,assaultsuit,,", "P15bv.2 profile: the armor key is read and sent (WireForSelected ends with assaultsuit)" );
 	Store back;
 	ParseJson( ToJson( s ).c_str(), back );
 	Check( back.profiles.size() == 1 && back.profiles[0].loadouts[0].slot[(int)Slot::Armor] == "item_assaultsuit" && ToJson( s ).find( "\"armor\"" ) != std::string::npos, "P15bv.2 profile: the armor key round trips through ToJson" );
 	Store old;
 	ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"B\",\"loadouts\":[{\"primary\":\"weapon_ak47\"},{},{}]}]}", old );
-	Check( old.profiles.size() == 1 && old.profiles[0].loadouts[0].slot[(int)Slot::Armor].empty() && WireForSelected( old ) == "2,ak47,,knife,,,", "P15bv.2 profile: a file without the armor key means no armour" );
+	Check( old.profiles.size() == 1 && old.profiles[0].loadouts[0].slot[(int)Slot::Armor].empty() && WireForSelected( old ) == "3,ak47,,knife,,,,,", "P15bv.2 profile: a file without the armor key means no armour" );
 	Slot placed = Slot::Primary;
 	Check( PlaceWeapon( s, 0, "item_kevlar", &placed ) == PlaceResult::Placed && placed == Slot::Armor && s.profiles[0].loadouts[0].slot[(int)Slot::Armor] == "item_kevlar", "P15bv.2 profile: clicking Kevlar fills the Armor slot" );
 	PlaceWeapon( s, 0, "item_assaultsuit", &placed );
@@ -879,7 +880,7 @@ void TestLoadoutArmorProfile( void )
 		armourSlots += ( s.profiles[0].loadouts[0].slot[i] == "item_kevlar" || s.profiles[0].loadouts[0].slot[i] == "item_assaultsuit" ) ? 1 : 0;
 	Check( armourSlots == 1 && s.profiles[0].loadouts[0].slot[(int)Slot::Armor] == "item_assaultsuit", "P15bv.2 profile: Kevlar then Kevlar + Helmet leaves only the helmet (one of them, never both)" );
 	Check( LoadoutMarks( s.profiles[0], "item_assaultsuit" ) == 1u && LoadoutMarks( s.profiles[0], "item_kevlar" ) == 0u, "P15bv.2 profile: the loadout mark of an armour item" );
-	Check( ClearSlot( s, 0, Slot::Armor ) && s.profiles[0].loadouts[0].slot[(int)Slot::Armor].empty() && WireForSelected( s ) == "2,ak47,,knife,,,", "P15bv.2 profile: Remove empties the Armor slot" );
+	Check( ClearSlot( s, 0, Slot::Armor ) && s.profiles[0].loadouts[0].slot[(int)Slot::Armor].empty() && WireForSelected( s ) == "3,ak47,,knife,,,,,", "P15bv.2 profile: Remove empties the Armor slot" );
 	Store mis;
 	ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"C\",\"loadouts\":[{\"primary\":\"item_kevlar\"},{},{}]}]}", mis );
 	RelocateMisplacedAll( mis );
@@ -896,6 +897,103 @@ void TestLoadoutArmorMapRule( void )
 	Check( SlotGiven( MapRule::MeleeOnly, Slot::Armor ) && SlotGiven( MapRule::FullLoadout, Slot::Armor ), "P15bv.2 map rule: the armour is given on every map" );
 	Apply( MapRule::MeleeOnly, l );
 	Check( !l.slot[(int)Slot::Primary] && l.slot[(int)Slot::Melee] && ArmorOf( l ) == ArmorKind::Kevlar, "P15bv.2 map rule: a melee-only map keeps the knife and the armour, drops the rest" );
+}
+
+// ---- P15bv.4: the grenade count of a loadout (1 to 5) and wire v3 ----
+
+void TestLoadoutGrenadeCountWire( void )
+{
+	Parsed p = ParseWire( "3,,,knife,m61,flashbang,,3,5", Known );
+	Check( p.malformed == Malformed::None && p.rejectCount == 0 && p.loadout.count[(int)Slot::Explosive] == 3 && p.loadout.count[(int)Slot::Flash] == 5, "P15bv.4 wire: v3 counts 3 and 5" );
+	p = ParseWire( "3,ak47,hkusp,knife,m61,flashbang,kevlar,1,1", Known );
+	Check( p.malformed == Malformed::None && p.rejectCount == 0 && p.loadout.count[3] == 1 && p.loadout.count[4] == 1 && p.loadout.count[0] == 1 && p.loadout.count[5] == 1 && p.loadout.count[2] == 1, "P15bv.4 wire: counts 1 and 1; a filled weapon or armour slot counts 1" );
+	p = ParseWire( "3,,,knife,m61,,,5,", Known );
+	Check( p.malformed == Malformed::None && p.loadout.count[3] == 5 && !p.loadout.slot[4] && p.loadout.count[4] == 0, "P15bv.4 wire: an empty flash slot has an empty count and count 0" );
+	const char *bad[] = { "0", "6", "10", "03", "-1", "+2", "x", "", "55", "1a" };
+	bool allBad = true, otherKept = true;
+	for( const char *b : bad )
+	{
+		char w[80];
+		snprintf( w, sizeof( w ), "3,,,knife,m61,flashbang,,%s,2", b );
+		p = ParseWire( w, Known );
+		allBad = allBad && p.malformed == Malformed::None && HasReject( p, Slot::Explosive, Reject::BadCount ) && !p.loadout.slot[3] && p.loadout.count[3] == 0 && p.rejectCount == 1;
+		otherKept = otherKept && p.loadout.slot[4] && p.loadout.count[4] == 2;
+	}
+	Check( allBad, "P15bv.4 wire: a count of 0, 6, 10, 03, -1, +2, x, empty, 55 or 1a is a BadCount reject and the slot is emptied" );
+	Check( otherKept, "P15bv.4 wire: a bad count empties only its own slot" );
+	p = ParseWire( "3,,,knife,,,,2,", Known );
+	Check( HasReject( p, Slot::Explosive, Reject::BadCount ) && p.rejectCount == 1, "P15bv.4 wire: a count with no grenade in the slot is BadCount" );
+	p = ParseWire( "3,,,knife,zzz,,,2,", Known );
+	Check( HasReject( p, Slot::Explosive, Reject::Unknown ) && !HasReject( p, Slot::Explosive, Reject::BadCount ) && p.rejectCount == 1, "P15bv.4 wire: an unknown grenade token keeps its own reject (one per slot)" );
+	p = ParseWire( "2,,,knife,m61,flashbang,", Known );
+	Check( p.malformed == Malformed::None && p.loadout.count[3] == 1 && p.loadout.count[4] == 1, "P15bv.4 wire: a v2 wire means 1 grenade of each type (Q-OLDCOUNT)" );
+	p = ParseWire( "1,,,knife,m61,flashbang", Known );
+	Check( p.malformed == Malformed::None && p.loadout.count[3] == 1 && p.loadout.count[4] == 1, "P15bv.4 wire: a v1 wire means 1 grenade of each type" );
+	Check( ParseWire( "3,,,knife,m61,flashbang,,1", Known ).malformed == Malformed::Fields && ParseWire( "3,,,knife,m61,flashbang,,1,1,1", Known ).malformed == Malformed::Fields, "P15bv.4 wire: v3 with 8 or 10 fields is Fields" );
+	Check( WireFieldCount( 3 ) == 9 && kMaxGrenadeCount == 5 && kDefaultGrenadeCount == 1 && IsGrenadeSlot( Slot::Explosive ) && IsGrenadeSlot( Slot::Flash ) && !IsGrenadeSlot( Slot::Primary ) && !IsGrenadeSlot( Slot::Armor ), "P15bv.4 wire: field count 9, the count limits, IsGrenadeSlot" );
+	Check( kMaxGrenadeCount == tf_grenade::kMaxPerSlot && tf_ammo::ByName( "m61" )->maxCarry == kMaxGrenadeCount && tf_ammo::ByName( "flashbang" )->maxCarry == kMaxGrenadeCount, "P15bv.4: the loadout count limit equals the grenade carry cap (5)" );
+	Check( !strcmp( RejectName( Reject::BadCount ), "bad-count" ), "P15bv.4 wire: RejectName( BadCount )" );
+	bool round = true;
+	for( int a = 1; a <= kMaxGrenadeCount; a++ )
+		for( int b = 1; b <= kMaxGrenadeCount; b++ )
+		{
+			Loadout l = {};
+			l.slot[3] = FindByToken( "m61" ); l.slot[4] = FindByToken( "flashbang" ); l.count[3] = a; l.count[4] = b;
+			char buf[kMaxWireLength + 1];
+			const int n = BuildWire( l, buf, sizeof( buf ));
+			const Parsed r = ParseWire( buf, Known );
+			round = round && n > 0 && r.malformed == Malformed::None && r.rejectCount == 0 && r.loadout.count[3] == a && r.loadout.count[4] == b;
+		}
+	Check( round, "P15bv.4 wire: BuildWire then ParseWire keeps every pair of counts 1 to 5" );
+	Loadout z = {};
+	z.slot[3] = FindByToken( "m61" );	// a hand-built grenade slot with no count: written as 1
+	char zb[kMaxWireLength + 1];
+	BuildWire( z, zb, sizeof( zb ));
+	Check( !strcmp( zb, "3,,,,m61,,,1," ), "P15bv.4 wire: a grenade slot with count 0 is written as 1, an empty flash slot as an empty field" );
+	Loadout big = {};
+	big.slot[0] = FindByToken( "ballisticshield" ); big.slot[1] = FindByToken( "coltpython" ); big.slot[2] = FindByToken( "knife" ); big.slot[3] = FindByToken( "m61" ); big.slot[4] = FindByToken( "flashbang" ); big.slot[5] = FindByToken( "assaultsuit" );
+	big.count[3] = big.count[4] = 5;
+	char lb[kMaxWireLength + 1];
+	const int n = BuildWire( big, lb, sizeof( lb ));
+	Check( n == 64 && !strcmp( lb, "3,ballisticshield,coltpython,knife,m61,flashbang,assaultsuit,5,5" ) && strlen( kUserInfoKey ) + 1 + n < 128, "P15bv.4 wire: the longest v3 wire is 64 characters (limit 79; key + value under 128)" );
+}
+
+void TestLoadoutGrenadeCountProfile( void )
+{
+	using namespace tf_loadout_profile;
+	Store s;
+	ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"G\",\"loadouts\":[{\"explosive\":\"weapon_m61\",\"flash\":\"weapon_flashbang\",\"explosiveCount\":3,\"flashCount\":2},"
+		"{\"explosive\":\"weapon_m61\",\"flash\":\"weapon_flashbang\"},{\"explosive\":\"weapon_m61\",\"explosiveCount\":12,\"flash\":\"weapon_flashbang\",\"flashCount\":-4}]}]}", s );
+	const Profile &p = s.profiles[0];
+	Check( p.loadouts[0].count[3] == 3 && p.loadouts[0].count[4] == 2 && p.loadouts[1].count[3] == 1 && p.loadouts[1].count[4] == 1, "P15bv.4 profile: counts are read, a missing count key means 1 (Q-OLDCOUNT)" );
+	Check( p.loadouts[2].count[3] == 12 && p.loadouts[2].count[4] == 1, "P15bv.4 profile: a hand-edited 12 is kept (the server refuses it), a negative one becomes 1" );
+	Check( WireForSelected( s ) == "3,,,knife,m61,flashbang,,3,2", "P15bv.4 profile: the wire of the selected loadout carries the counts" );
+	SelectLoadout( s, 2 );
+	Check( WireForSelected( s ) == "3,,,knife,m61,flashbang,,12,1", "P15bv.4 profile: a stored 12 is sent as 12 (the server answers BadCount)" );
+	SelectLoadout( s, 0 );
+	Store back;
+	ParseJson( ToJson( s ).c_str(), back );
+	Check( back.profiles[0].loadouts[0].count[3] == 3 && back.profiles[0].loadouts[0].count[4] == 2 && ToJson( s ).find( "explosiveCount" ) != std::string::npos, "P15bv.4 profile: ToJson then ParseJson keeps the counts" );
+	Store e;
+	CreateProfile( e, "E" );
+	Check( ToJson( e ).find( "explosiveCount" ) == std::string::npos && ToJson( e ).find( "flashCount" ) == std::string::npos, "P15bv.4 profile: no count key is written for an empty grenade slot" );
+	Slot placed = Slot::Primary;
+	Store noProfile;
+	Check( PlaceWeapon( e, 0, "weapon_m61", &placed ) == PlaceResult::Placed && e.profiles[0].loadouts[0].count[3] == 1, "P15bv.4 profile: a new grenade counts 1" );
+	Check( SetGrenadeCount( e, 0, Slot::Explosive, 4 ) == CountResult::Set && e.profiles[0].loadouts[0].count[3] == 4, "P15bv.4 profile: SetGrenadeCount 4" );
+	PlaceWeapon( e, 0, "weapon_m61", &placed );
+	Check( e.profiles[0].loadouts[0].count[3] == 4, "P15bv.4 profile: placing the same grenade again keeps the count" );
+	Check( SetGrenadeCount( e, 0, Slot::Explosive, 0 ) == CountResult::OutOfRange && SetGrenadeCount( e, 0, Slot::Explosive, 6 ) == CountResult::OutOfRange && SetGrenadeCount( e, 0, Slot::Explosive, 5 ) == CountResult::Set, "P15bv.4 profile: SetGrenadeCount 0 and 6 are OutOfRange, 5 is Set" );
+	Check( SetGrenadeCount( e, 0, Slot::Flash, 2 ) == CountResult::Empty && SetGrenadeCount( e, 0, Slot::Primary, 2 ) == CountResult::NotGrenadeSlot && SetGrenadeCount( noProfile, 0, Slot::Explosive, 2 ) == CountResult::NoProfile, "P15bv.4 profile: Empty, NotGrenadeSlot, NoProfile" );
+	Check( StepGrenadeCount( e, 0, Slot::Explosive, 1 ) == CountResult::OutOfRange && e.profiles[0].loadouts[0].count[3] == 5, "P15bv.4 profile: StepGrenadeCount stops at 5" );
+	SetGrenadeCount( e, 0, Slot::Explosive, 1 );
+	Check( StepGrenadeCount( e, 0, Slot::Explosive, -1 ) == CountResult::OutOfRange && e.profiles[0].loadouts[0].count[3] == 1 && StepGrenadeCount( e, 0, Slot::Explosive, 1 ) == CountResult::Set && e.profiles[0].loadouts[0].count[3] == 2, "P15bv.4 profile: StepGrenadeCount stops at 1 and steps by 1" );
+	PlaceWeapon( e, 0, "weapon_flashbang", &placed );
+	SetGrenadeCount( e, 0, Slot::Flash, 3 );
+	Check( WireForSelected( e ) == "3,,,knife,m61,flashbang,,2,3", "P15bv.4 profile: WireForSelected ends ,2,3" );
+	Check( ClearSlot( e, 0, Slot::Flash ) && e.profiles[0].loadouts[0].count[4] == 0 && WireForSelected( e ) == "3,,,knife,m61,,,2,", "P15bv.4 profile: Remove empties the slot and zeroes the count" );
+	PlaceWeapon( e, 0, "weapon_flashbang", &placed );
+	Check( e.profiles[0].loadouts[0].count[4] == 1, "P15bv.4 profile: a grenade placed again after Remove counts 1" );
 }
 
 void LoadoutSelfTest_f( void )
@@ -930,6 +1028,8 @@ void LoadoutSelfTest_f( void )
 	TestLoadoutArmorWire();
 	TestLoadoutArmorProfile();
 	TestLoadoutArmorMapRule();
+	TestLoadoutGrenadeCountWire();
+	TestLoadoutGrenadeCountProfile();
 	gEngfuncs.Con_Printf( "tf_loadout_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

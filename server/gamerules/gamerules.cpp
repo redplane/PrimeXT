@@ -30,6 +30,7 @@
 #include "tf_spawn_file_server.h"
 #include "tf_vip_server.h"
 #include "bot/tf_bot_manager.h"
+#include "bot/tf_bot_grenade.h"
 #include "weapons/tf_loadout.h"
 #include "weapons/tf_carry.h"
 #include "tf_locked_server.h"
@@ -143,7 +144,7 @@ BOOL CGameRules::CanHavePlayerItemDefault( CBasePlayer *pPlayer, CBasePlayerItem
 		}
 		const int idx = CBasePlayer::GetAmmoIndex( gd->ammoName );
 		const int count = ( same && idx >= 0 ) ? pPlayer->AmmoInventory( idx ) : 0;
-		const tf_grenade::Pickup pk = tf_grenade::DecidePickup( same, count, gd->maxCarry, other, offered );
+		const tf_grenade::Pickup pk = tf_grenade::DecidePickup( same, count, tf_bot::GrenadeCarryFor( FBitSet( pPlayer->pev->flags, FL_FAKECLIENT ) != 0, gd->maxCarry ), other, offered );	// P15bv.4: a bot never holds more than 2 of a type
 		if ( pk.kind == tf_grenade::PickupKind::Refuse )
 		{
 			static float s_flNextGrenLog = 0;

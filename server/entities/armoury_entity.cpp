@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_ammo.h"
 #include "tf_vip_server.h"
 #include "bot/tf_bot_manager.h"
+#include "bot/tf_bot_grenade.h"
 #include "weapons/tf_grenade.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_ground_weapon.h"
@@ -157,7 +158,7 @@ void CArmoury::ArmouryTouch( CBaseEntity *pOther )
 	bool atCap = false;
 	const tf_ammo::AmmoType *ammo = info.pszAmmo1 ? tf_ammo::ByName( info.pszAmmo1 ) : NULL;
 	if( ammo )
-		atCap = pPlayer->AmmoInventory( pPlayer->GetAmmoIndex( ammo->name )) >= ammo->maxCarry;
+		atCap = pPlayer->AmmoInventory( pPlayer->GetAmmoIndex( ammo->name )) >= ( ammo->isGrenade ? tf_bot::GrenadeCarryFor( FBitSet( pPlayer->pev->flags, FL_FAKECLIENT ) != 0, ammo->maxCarry ) : ammo->maxCarry );	// P15bv.4: a bot holds at most 2 grenades of a type
 
 	const tf_armoury::TouchResult r = tf_armoury::Decide( m_iCount, info.iSlot, same, other, atCap );
 	if( r == tf_armoury::TouchResult::Empty )

@@ -55,6 +55,7 @@ constexpr int kRowX = 36, kRowW = 356, kRowH = 56, kRowY0 = 164, kRowStep = 62;	
 constexpr int kGrenY = 352, kGrenW = 174, kGrenH = 96, kGrenGap = 8;		// explosive, flashbang side by side
 constexpr int kArmorY = 456, kArmorH = 40;	// P15bv.2: the Armor row, one line (title left, name, Remove right); y 504 to 528 is kept free for the points bar of P15bv.5
 constexpr int kRemoveW = 84, kRemoveH = 26;
+constexpr int kCountBtn = 26;	// P15bv.4: the "-" and "+" of a grenade cell
 constexpr int kFilterY = 110, kFilterW = 90, kFilterH = 30, kFilterGap = 5, kFilterX = 428;	// P15bv.2: six filter buttons (428 + 6 x 90 + 5 x 5 = 993), drawn in the small row font
 constexpr int kCardCols = 3, kCardW = 178, kCardH = 68, kCardGapX = 8, kCardStepY = 76, kCardX = 428, kCardY0 = 152;
 // P15bv.1: the card grid is a window of 7 whole rows (all inside the panel, which ends at y 690) that scrolls; the bar sits at the panel's right edge

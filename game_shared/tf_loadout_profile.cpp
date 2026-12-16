@@ -173,6 +173,16 @@ LoadReport ParseJson( const char *text, Store &out )
 						for( int s = 0; s < kSlotCount; s++ )
 							if( lv.HasMember( FieldName( s )) && lv[FieldName( s )].IsString())
 								p.loadouts[li].slot[s] = lv[FieldName( s )].GetString();
+						// P15bv.4: the grenade counts ("explosiveCount", "flashCount"): missing -> 1 (Q-OLDCOUNT, human 2026-12-16); a stored number is kept (1..99) so a hand-edited 12 shows up and is refused by the server, never silently changed
+						for( int g = 0; g < 2; g++ )
+						{
+							const int s = g == 0 ? (int)Slot::Explosive : (int)Slot::Flash;
+							const char *key = g == 0 ? "explosiveCount" : "flashCount";
+							int n = tf_loadout_choice::kDefaultGrenadeCount;
+							if( lv.IsObject() && lv.HasMember( key ) && lv[key].IsInt())
+								n = lv[key].GetInt();
+							p.loadouts[li].count[s] = n < 1 ? 1 : ( n > 99 ? 99 : n );
+						}
 					li++;
 				}
 			}
@@ -208,6 +218,11 @@ std::string ToJson( const Store &store )
 			rapidjson::Value lv( rapidjson::kObjectType );
 			for( int s = 0; s < kSlotCount; s++ )
 				lv.AddMember( rapidjson::Value( FieldName( s ), al ), rapidjson::Value( p.loadouts[l].slot[s].c_str(), al ), al );
+			// P15bv.4: the counts, only for a filled grenade slot
+			if( !p.loadouts[l].slot[(int)Slot::Explosive].empty())
+				lv.AddMember( "explosiveCount", p.loadouts[l].count[(int)Slot::Explosive] > 0 ? p.loadouts[l].count[(int)Slot::Explosive] : tf_loadout_choice::kDefaultGrenadeCount, al );
+			if( !p.loadouts[l].slot[(int)Slot::Flash].empty())
+				lv.AddMember( "flashCount", p.loadouts[l].count[(int)Slot::Flash] > 0 ? p.loadouts[l].count[(int)Slot::Flash] : tf_loadout_choice::kDefaultGrenadeCount, al );
 			lds.PushBack( lv, al );
 		}
 		pv.AddMember( "loadouts", lds, al );
@@ -382,7 +397,11 @@ PlaceResult PlaceWeapon( Store &s, int loadout, const char *classname, Slot *pla
 	const tf_loadout_choice::Choice *c = tf_loadout_choice::FindByClassname( classname );
 	if( !c )
 		return PlaceResult::NotChoosable;
+	// P15bv.4: a grenade placed into an empty slot or over another type counts 1; over the same type the count stays
+	const bool sameGrenade = tf_loadout_choice::IsGrenadeSlot( c->slot ) && p->loadouts[loadout].slot[(int)c->slot] == c->classname;
 	p->loadouts[loadout].slot[(int)c->slot] = c->classname;
+	if( tf_loadout_choice::IsGrenadeSlot( c->slot ) && !sameGrenade )
+		p->loadouts[loadout].count[(int)c->slot] = tf_loadout_choice::kDefaultGrenadeCount;
 	if( placed )
 		*placed = c->slot;
 	return PlaceResult::Placed;
@@ -396,7 +415,36 @@ bool ClearSlot( Store &s, int loadout, Slot slot )
 	if( slot == Slot::Melee )
 		return false;
 	p->loadouts[loadout].slot[(int)slot].clear();
+	p->loadouts[loadout].count[(int)slot] = 0;
 	return true;
+}
+
+CountResult SetGrenadeCount( Store &s, int loadout, Slot slot, int count )
+{
+	Profile *p = Selected( s );
+	if( !p || loadout < 0 || loadout >= kLoadouts )
+		return CountResult::NoProfile;
+	if( !tf_loadout_choice::IsGrenadeSlot( slot ))
+		return CountResult::NotGrenadeSlot;
+	if( p->loadouts[loadout].slot[(int)slot].empty())
+		return CountResult::Empty;
+	if( count < 1 || count > tf_loadout_choice::kMaxGrenadeCount )
+		return CountResult::OutOfRange;
+	p->loadouts[loadout].count[(int)slot] = count;
+	return CountResult::Set;
+}
+
+CountResult StepGrenadeCount( Store &s, int loadout, Slot slot, int delta )
+{
+	Profile *p = Selected( s );
+	if( !p || loadout < 0 || loadout >= kLoadouts )
+		return CountResult::NoProfile;
+	if( !tf_loadout_choice::IsGrenadeSlot( slot ))
+		return CountResult::NotGrenadeSlot;
+	if( p->loadouts[loadout].slot[(int)slot].empty())
+		return CountResult::Empty;
+	const int cur = p->loadouts[loadout].count[(int)slot] > 0 ? p->loadouts[loadout].count[(int)slot] : tf_loadout_choice::kDefaultGrenadeCount;
+	return SetGrenadeCount( s, loadout, slot, cur + delta );
 }
 
 unsigned LoadoutMarks( const Profile &p, const char *classname )
@@ -422,7 +470,10 @@ std::string WireForSelected( const Store &s )
 	{
 		const tf_loadout_choice::Choice *c = tf_loadout_choice::FindByClassname( l.slot[i].c_str());
 		if( c && (int)c->slot == i )
+		{
 			out.slot[i] = c;
+			out.count[i] = tf_loadout_choice::IsGrenadeSlot( c->slot ) ? ( l.count[i] > 0 ? l.count[i] : tf_loadout_choice::kDefaultGrenadeCount ) : 1;
+		}
 	}
 	char buf[128];
 	if( tf_loadout_choice::BuildWire( out, buf, sizeof( buf )) < 0 )

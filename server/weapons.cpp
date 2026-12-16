@@ -49,6 +49,7 @@
 #include "tf_dropped_items_server.h"
 #include "tf_shield_server.h"
 #include "tf_gore.h"
+#include "bot/tf_bot_grenade.h"	// P15bv.4: GrenadeCarryFor
 
 extern int gEvilImpulse101;
 
@@ -1067,12 +1068,12 @@ int CBasePlayerWeapon::ExtractAmmo( CBasePlayerWeapon *pWeapon )
 		const int before = idx >= 0 ? pWeapon->m_pPlayer->AmmoInventory( idx ) : 0;
 		if ( pWeapon == this )
 		{
-			pWeapon->AddPrimaryAmmo( n, (char *)gd->ammoName, -1, gd->maxCarry );
+			pWeapon->AddPrimaryAmmo( n, (char *)gd->ammoName, -1, tf_bot::GrenadeCarryFor( FBitSet( pWeapon->m_pPlayer->pev->flags, FL_FAKECLIENT ) != 0, gd->maxCarry ));	// P15bv.4: a bot holds at most 2
 			iReturn = TRUE;
 		}
 		else
 		{
-			pWeapon->m_pPlayer->GiveAmmo( n, (char *)gd->ammoName, gd->maxCarry );
+			pWeapon->m_pPlayer->GiveAmmo( n, (char *)gd->ammoName, tf_bot::GrenadeCarryFor( FBitSet( pWeapon->m_pPlayer->pev->flags, FL_FAKECLIENT ) != 0, gd->maxCarry ));
 			iReturn = ( idx >= 0 && pWeapon->m_pPlayer->AmmoInventory( idx ) > before ) ? TRUE : FALSE;
 			if ( iReturn )
 				EMIT_SOUND( ENT( pWeapon->m_pPlayer->pev ), CHAN_ITEM, "items/9mmclip1.wav", 1, ATTN_NORM );

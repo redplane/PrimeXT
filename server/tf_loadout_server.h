@@ -24,14 +24,14 @@ constexpr float kLogWindow = 10.0f;
 // per player (member of CBasePlayer, not saved: re-read from the userinfo at every spawn)
 struct PlayerState
 {
-	char raw[64] = {};			// the last raw value (cut to 63 characters)
+	char raw[80] = {};			// the last raw value (cut to 79 characters; P15bv.4: was 64)
 	int rawLen = -1;			// its full length; -1 = nothing parsed yet
 	tf_loadout_choice::Parsed parsed = {};
 	bool noticePending = false;
 	int logCount = 0;
 	float logWindowStart = -1000.0f;
 	int suppressed = 0;
-	char equipped[64] = {};		// P15aq.3: the wire the player was last equipped with (Apply of the same wire does nothing)
+	char equipped[80] = {};		// P15aq.3: the wire the player was last equipped with (Apply of the same wire does nothing)
 	bool hasEquipped = false;
 };
 

@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_mode.h"
 #include "tf_game_mode.h"
 #include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_grenade.h"
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_loadout.h"
 #include "bot/tf_bot_manager.h"
@@ -95,6 +96,9 @@ void PrintNotices( CBasePlayer *pl )
 			else
 				Notice( pl, UTIL_VarArgs( "Loadout: \"%s\" cannot be chosen", r.token ));
 			break;
+		case Reject::BadCount:
+			Notice( pl, UTIL_VarArgs( "Loadout: the %s was not given (its count must be 1 to %d)", SlotName( r.slot ), kMaxGrenadeCount ));
+			break;
 		default:
 			break;
 		}
@@ -122,8 +126,9 @@ void LogParsed( CBasePlayer *pl, const char *source )
 		snprintf( extra, sizeof( extra ), " suppressed=%d", st.suppressed );
 	st.suppressed = 0;
 	g_recvLines++;
-	ALERT( at_console, "TFLOADOUT recv player=%d src=%s primary=%s secondary=%s melee=%s explosive=%s flash=%s rejected=%d malformed=%s%s\n", pl->entindex(), source,
+	ALERT( at_console, "TFLOADOUT recv player=%d src=%s primary=%s secondary=%s melee=%s explosive=%s flash=%s counts=%d,%d len=%d rejected=%d malformed=%s%s\n", pl->entindex(), source,
 		SlotText( p.loadout, 0 ), SlotText( p.loadout, 1 ), SlotText( p.loadout, 2 ), SlotText( p.loadout, 3 ), SlotText( p.loadout, 4 ),
+		p.loadout.count[(int)Slot::Explosive], p.loadout.count[(int)Slot::Flash], st.rawLen,
 		p.rejectCount, MalformedName( p.malformed ), extra );
 	for( int i = 0; i < p.rejectCount; i++ )
 		ALERT( at_console, "TFLOADOUT reject player=%d slot=%s token=%s why=%s\n", pl->entindex(), SlotName( p.rejects[i].slot ), p.rejects[i].token, RejectName( p.rejects[i].why ));
@@ -260,7 +265,7 @@ void OnUserInfo( CBasePlayer *pl, const char *wire, const char *source )
 		return;		// unchanged (spam costs a compare)
 
 	st.rawLen = len;
-	snprintf( st.raw, sizeof( st.raw ), "%s", wire );	// cut to 63 characters
+	snprintf( st.raw, sizeof( st.raw ), "%s", wire );	// cut to 79 characters
 	st.parsed = ParseWire( wire, IsKnownWeapon );
 	st.noticePending = ( st.parsed.malformed != Malformed::None ) || st.parsed.rejectCount > 0;
 
@@ -366,6 +371,14 @@ void Give( CBasePlayer *pl, const Loadout &l, const char *why )
 				if( !occupants[i]->TF_IsBomb())
 					RemoveOne( pl, occupants[i] );
 		}
+		// P15bv.4: a grenade slot is given with exactly its count (not topped up to the carry cap)
+		if( IsGrenadeSlot( (Slot)order[k] ))
+		{
+			const int count = l.count[order[k]] > 0 ? l.count[order[k]] : kDefaultGrenadeCount;
+			if( !pl->TF_GiveNewItem( c->classname, false, count ) || !FindItem( pl, c->classname ))
+				ALERT( at_console, "TFLOADOUT give-failed player=%d weapon=%s why=%s\n", pl->entindex(), c->classname, why );
+			continue;
+		}
 		if( !TF_GiveLoadoutItem( pl, c->classname ))
 		{
 			ALERT( at_console, "TFLOADOUT give-failed player=%d weapon=%s why=%s\n", pl->entindex(), c->classname, why );
@@ -421,6 +434,12 @@ void Equip( CBasePlayer *pl, const char *why )
 			if( given[0] )
 				strncat( given, ",", sizeof( given ) - strlen( given ) - 1 );
 			strncat( given, c->classname, sizeof( given ) - strlen( given ) - 1 );
+			if( IsGrenadeSlot( (Slot)s ))	// P15bv.4: weapon_m61x3
+			{
+				char x[8];
+				snprintf( x, sizeof( x ), "x%d", pl->AmmoInventory( CBasePlayer::GetAmmoIndex( tf_grenade::DefFor( tf_weapon_registry::FindByClassname( c->classname )->weaponId )->ammoName )));
+				strncat( given, x, sizeof( given ) - strlen( given ) - 1 );
+			}
 		}
 	}
 	char round[24] = "";

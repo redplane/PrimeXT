@@ -46,6 +46,11 @@ void CbCard( CMenuBaseItem *s, void *ex ) { Me( s )->OnCardIndex( (int)(intptr_t
 void CbTrack( CMenuBaseItem *s, void * ) { Me( s )->OnTrackClick(); }
 void CbThumb( CMenuBaseItem *s, void * ) { Me( s )->OnThumbPress(); }
 void CbRemove( CMenuBaseItem *s, void *ex ) { Me( s )->OnRemove( (Slot)(int)(intptr_t)ex ); }
+void CbCount( CMenuBaseItem *s, void *ex )	// P15bv.4: ex = grenade * 2 + ( plus ? 1 : 0 )
+{
+	const int v = (int)(intptr_t)ex;
+	Me( s )->OnGrenadeCount( ( v >> 1 ) == 0 ? Slot::Explosive : Slot::Flash, ( v & 1 ) ? 1 : -1 );
+}
 void CbTab( CMenuBaseItem *s, void *ex ) { Me( s )->OnTab( (int)(intptr_t)ex ); }
 void CbFilter( CMenuBaseItem *s, void *ex ) { Me( s )->OnFilter( (Filter)(int)(intptr_t)ex ); }
 void CbProfileStep( CMenuBaseItem *s, void *ex )
@@ -162,7 +167,7 @@ void CTFLoadoutMenu::_Init()
 		if( armorRow )
 			Mk( m_rowName[s], m_rowText[s], x + 80, y + 8, w - 80 - kRemoveW - 16, 24, 0, 0, true );
 		else
-			Mk( m_rowName[s], m_rowText[s], x + 8, y + 26, s < 3 ? w - 110 : w - 16, 24, 0, 0, true );
+			Mk( m_rowName[s], m_rowText[s], x + 8, y + 26, s < 3 ? w - 110 : ( s == (int)Slot::Explosive || s == (int)Slot::Flash ) ? w - 16 - 2 * kCountBtn - 8 : w - 16, 24, 0, 0, true );
 		m_rowName[s].eTextAlignment = QM_LEFT;
 		m_rowName[s].charSize = kRowCharHeight;
 		if( s < 3 || armorRow )
@@ -170,6 +175,14 @@ void CTFLoadoutMenu::_Init()
 		else
 			Mk( m_rowRemove[s], "Remove", x + 8, y + h - kRemoveH - 8, kRemoveW, kRemoveH, Button(), ButtonFocus() );
 		m_rowRemove[s].onReleased = CEventCallback( CbRemove, (void *)(intptr_t)s );
+		if( s == (int)Slot::Explosive || s == (int)Slot::Flash )	// P15bv.4: "-" and "+" on the name line, right side of the cell
+		{
+			const int g = s == (int)Slot::Explosive ? 0 : 1;
+			Mk( m_cntPlus[g], "+", x + w - 8 - kCountBtn, y + 26, kCountBtn, kCountBtn, Button(), ButtonFocus() );
+			Mk( m_cntMinus[g], "-", x + w - 8 - 2 * kCountBtn - 4, y + 26, kCountBtn, kCountBtn, Button(), ButtonFocus() );
+			m_cntPlus[g].onReleased = CEventCallback( CbCount, (void *)(intptr_t)( g * 2 + 1 ));
+			m_cntMinus[g].onReleased = CEventCallback( CbCount, (void *)(intptr_t)( g * 2 ));
+		}
 	}
 
 	for( int f = 0; f < kFilterCount; f++ )
@@ -227,6 +240,7 @@ void CTFLoadoutMenu::_Init()
 	AddItem( m_noProfile ); AddItem( m_btnCreate );
 	for( int s = 0; s < kSlotCount; s++ ) { AddItem( m_rowBg[s] ); AddItem( m_rowKind[s] ); AddItem( m_rowName[s] ); AddItem( m_rowRemove[s] ); }
 	for( int f = 0; f < kFilterCount; f++ ) AddItem( m_filterBtn[f] );
+	for( int g = 0; g < 2; g++ ) { AddItem( m_cntMinus[g] ); AddItem( m_cntPlus[g] ); }
 	for( int i = 0; i < kVisibleCards; i++ ) { AddItem( m_card[i] ); AddItem( m_cardKind[i] ); AddItem( m_cardMark[i] ); }
 	AddItem( m_scrollTrack ); AddItem( m_scrollThumb );
 	AddItem( m_emptyNote ); AddItem( m_readOnlyNote );
@@ -657,6 +671,13 @@ void CTFLoadoutMenu::Refresh( void )
 		const int maxc = s < 3 ? 34 : s == (int)Slot::Armor ? 16 : 17;
 		if( !filled )
 			snprintf( m_rowText[s], sizeof( m_rowText[s] ), "Empty" );
+		else if( c && IsGrenadeSlot( (Slot)s ))	// P15bv.4: "M61 x3"
+		{
+			const int cnt = p->loadouts[p->selectedLoadout].count[s] > 0 ? p->loadouts[p->selectedLoadout].count[s] : kDefaultGrenadeCount;
+			char b[80];
+			snprintf( b, sizeof( b ), "%s x%d", c->displayName, cnt );
+			FitText( b, 12, m_rowText[s], sizeof( m_rowText[s] ));
+		}
 		else if( c )
 			FitText( c->displayName, maxc, m_rowText[s], sizeof( m_rowText[s] ));
 		else
@@ -669,6 +690,15 @@ void CTFLoadoutMenu::Refresh( void )
 		m_rowBg[s].SetVisibility( p != nullptr );
 		m_rowKind[s].SetVisibility( p != nullptr );
 		m_rowName[s].SetVisibility( p != nullptr );
+		if( IsGrenadeSlot( (Slot)s ))	// P15bv.4: "-" and "+" (pre-join, filled), greyed at 1 and at the cap
+		{
+			const int g = s == (int)Slot::Explosive ? 0 : 1;
+			const int cnt = filled ? ( p->loadouts[p->selectedLoadout].count[s] > 0 ? p->loadouts[p->selectedLoadout].count[s] : kDefaultGrenadeCount ) : 0;
+			m_cntMinus[g].SetVisibility( pre && filled );
+			m_cntPlus[g].SetVisibility( pre && filled );
+			m_cntMinus[g].colorBase = cnt > 1 ? st::Text() : st::Dim();
+			m_cntPlus[g].colorBase = cnt < kMaxGrenadeCount ? st::Text() : st::Dim();
+		}
 		m_rowRemove[s].SetVisibility( pre && filled && s != (int)Slot::Melee );	// P15as.3: a loadout always has a melee weapon, no Remove for it
 	}
 
@@ -868,6 +898,42 @@ bool CTFLoadoutMenu::OnRemove( Slot slot )
 	if( !p || !ClearSlot( m_store, p->selectedLoadout, slot ))
 	{
 		SetStatus( slot == Slot::Melee ? "A loadout always has a melee weapon" : "Nothing to remove", true );
+		return false;
+	}
+	Save();
+	Refresh();
+	return true;
+}
+
+bool CTFLoadoutMenu::OnGrenadeCount( Slot slot, int delta )
+{
+	const Profile *p = Selected();
+	if( m_mode != Mode::PreJoin )
+	{
+		SetStatus( "Read-only in a game: change your weapons in Multiplayer > Loadouts", true );
+		return false;
+	}
+	if( !p )
+	{
+		SetStatus( "Create a profile first", true );
+		return false;
+	}
+	switch( StepGrenadeCount( m_store, p->selectedLoadout, slot, delta ))
+	{
+	case CountResult::Set:
+		break;
+	case CountResult::OutOfRange:
+		{
+			char b[64];
+			snprintf( b, sizeof( b ), delta > 0 ? "At most %d of a grenade" : "At least 1 of a grenade", kMaxGrenadeCount );
+			SetStatus( b, true );
+		}
+		return false;
+	case CountResult::Empty:
+		SetStatus( "Choose a grenade first", true );
+		return false;
+	default:
+		SetStatus( "Not a grenade slot", true );
 		return false;
 	}
 	Save();
@@ -1163,6 +1229,31 @@ static void TFDevLoadoutMenu_f( void )
 			if( !stricmp( arg, FilterLabel( (Filter)i )))
 				f = i;
 		ok = f >= 0 && m->OnFilter( (Filter)f );
+	}
+	else if( !strcmp( a, "count" ))	// P15bv.4: count <explosive|flash> <+n|-n|=n>
+	{
+		const char *how = EngFuncs::CmdArgc() > 3 ? EngFuncs::CmdArgv( 3 ) : "";
+		const Slot sl = !stricmp( arg, "flash" ) ? Slot::Flash : Slot::Explosive;
+		const Store &st = m->Store();
+		ok = st.selectedProfile >= 0 && how[0];
+		if( ok && how[0] == '=' )
+		{
+			const int target = atoi( how + 1 );
+			for( int guard = 0; ok && guard < 12; guard++ )
+			{
+				const Profile &p = st.profiles[st.selectedProfile];
+				const int cur = p.loadouts[p.selectedLoadout].count[(int)sl];
+				if( cur == target )
+					break;
+				ok = m->OnGrenadeCount( sl, target > cur ? 1 : -1 );
+			}
+		}
+		else if( ok )
+		{
+			const int n = atoi( how );
+			for( int k = 0; k < ( n < 0 ? -n : n ) && ok; k++ )
+				ok = m->OnGrenadeCount( sl, n < 0 ? -1 : 1 );
+		}
 	}
 	else if( !strcmp( a, "remove" ))
 	{
