@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_create_server.h"
 #include "tf_create_server_menu.h"
 #include "tf_vip_rules.h"
+#include "tf_menu_dropdown.h"
 
 void UI_TFLoadout_Create( void );	// tf_loadout_menu.cpp (command menu_tfloadout_create)
 #include <algorithm>
@@ -67,6 +68,9 @@ class CTFCreateServerMenu : public CMenuFramework
 public:
 	CTFCreateServerMenu() : CMenuFramework( "CTFCreateServerMenu" ) { }
 	void Show() override;
+	void Hide() override;
+	bool KeyDown( int key ) override;	// P15bt.1: a click outside the open list or Escape closes it first
+	bool KeyUp( int key ) override;
 
 	// handlers: the widgets and tf_dev_createserver call exactly these. true = done, false = refused (reason in m_reason)
 	void OnGamePlay( void );
@@ -83,13 +87,15 @@ public:
 	bool SetBotDifficulty( const char *name );
 	void OpenLoadouts( bool now = false );	// P15bg.1: no button any more (Loadouts is on the Multiplayer screen); the test build's tf_dev_createserver loadouts and the menu_tfloadout_create command still open the screen with this form's map context
 	void DevNoMaps( void );	// test build: the form as on an install without a map
+	std::string DevClick( const char *target );	// test build (P15bt.1): a left click at the centre of a control, through KeyDown / KeyUp
 	std::string State( void );
 
 	std::string m_reason;
 
 	CMenuAction title, lblRoom, lblPlay, lblMap, lblA, lblB, lblBots, lblDiff, lblPlayers, lblPassword;
 	CMenuField room, password, roundTime;
-	CMenuDropDownStr play, map, botDiff;
+	CTFDropDownStr play, map, botDiff;
+	CTFDropDownGroup m_drops;	// P15bt.1: at most one of the three lists is open
 	CMenuCheckBox bots;
 	CMenuSwitch target, tdmKills, ffaKills, matchTime, players;
 	CMenuPicButton *ok;
@@ -219,6 +225,9 @@ void CTFCreateServerMenu::_Init( void )
 	AddItem( botDiff );
 	AddItem( map );
 	AddItem( play );
+	m_drops.Add( play, "play" );
+	m_drops.Add( map, "map" );
+	m_drops.Add( botDiff, "botdiff" );
 }
 
 void CTFCreateServerMenu::_VidInit( void )
@@ -381,10 +390,37 @@ void CTFCreateServerMenu::SaveChoices( void )
 void CTFCreateServerMenu::Show( void )
 {
 	CMenuFramework::Show();	// the first Show builds the widgets (_Init); the saved values go in after it
+	m_drops.CloseAll();	// P15bt.1: never a list left open
 	LoadSaved();
 	password.SetBuffer( "" );	// the password is not remembered
 	ApplyRows();
 	OnBots();
+}
+
+void CTFCreateServerMenu::Hide( void )
+{
+	m_drops.CloseAll();	// P15bt.1
+	CMenuFramework::Hide();
+}
+
+bool CTFCreateServerMenu::KeyDown( int key )
+{
+	if( m_drops.KeyDown( key ))
+		return true;
+	m_drops.BeforeKey();
+	const bool r = CMenuFramework::KeyDown( key );
+	m_drops.AfterKey();
+	return r;
+}
+
+bool CTFCreateServerMenu::KeyUp( int key )
+{
+	if( m_drops.KeyUp( key ))
+		return true;
+	m_drops.BeforeKey();
+	const bool r = CMenuFramework::KeyUp( key );
+	m_drops.AfterKey();
+	return r;
 }
 
 // the game play changed: the Map list is rebuilt (the chosen map stays when it fits), the rows are swapped
@@ -497,18 +533,50 @@ void CTFCreateServerMenu::OpenLoadouts( bool now )
 		EngFuncs::ClientCmd( false, "menu_tfloadout_create\n" );
 }
 
+#ifdef TF_DEV_TESTS
+// click <play|map|botdiff|room|bots|empty|mapitem N>: the cursor goes to the centre of the control's closed button (empty: a point right of the form, no control; mapitem N: row N of the open Map list)
+std::string CTFCreateServerMenu::DevClick( const char *target )
+{
+	const std::string t = target ? target : "";
+	CMenuBaseItem *item = nullptr;
+	int x = 0, y = 0;
+	if( t == "play" ) item = &play; else if( t == "map" ) item = &map; else if( t == "botdiff" ) item = &botDiff;
+	else if( t == "room" ) item = &room; else if( t == "bots" ) item = &bots;
+	if( item )
+	{
+		Point p = item->GetRenderPosition(); Size sz = item->GetRenderSize();
+		x = p.x + ( t == "bots" ? sz.w / 2 : sz.w / 3 ); y = p.y + sz.h / 2;	// a drop-down is clicked on its text part
+	}
+	else if( t == "empty" ) { x = (int)ScreenWidth - 40; y = (int)ScreenHeight - 40; }
+	else if( t.compare( 0, 7, "mapitem" ) == 0 )
+	{
+		const int row = atoi( t.c_str() + 7 );
+		const int rows = map.GetCount();
+		if( !map.IsOpen() || row < 0 || row >= rows ) return "refused no-open-list";
+		Point p = map.GetRenderPosition(); Size sz = map.GetRenderSize();
+		const int rowH = sz.h / ( rows + 1 );
+		x = p.x + sz.w / 3; y = p.y + rowH * ( row + 1 ) + rowH / 2;
+	}
+	else return "refused unknown-target";
+	UI_MouseMove( x, y );
+	KeyDown( K_MOUSE1 );
+	KeyUp( K_MOUSE1 );
+	return "ok";
+}
+#endif
+
 std::string CTFCreateServerMenu::State( void )
 {
-	char buf[800];
+	char buf[900];
 	const cs::GamePlay g = CurrentPlay();
 	const bool rounds = cs::IsRoundBased( g );
 	const char *setting = cs::ModeSetting( cs::ModeFor( g ));
-	snprintf( buf, sizeof( buf ), "TFCREATESTATE room=\"%s\" play=\"%s\" mode=%s map=%s maps=%d rows=%s roundtime=%s target=%s kills=%s time=%s bots=%s botdiff=%s players=%d password=%s",
+	snprintf( buf, sizeof( buf ), "TFCREATESTATE room=\"%s\" play=\"%s\" mode=%s map=%s maps=%d rows=%s roundtime=%s target=%s kills=%s time=%s bots=%s botdiff=%s players=%d password=%s open=%s openCount=%d",
 		room.GetBuffer(), cs::GamePlayName( g ), setting[0] ? setting : "default", CurrentMap(), (int)m_shown.size(), rounds ? "round" : ( g == cs::GamePlay::TeamDeathmatch ? "tdm" : "ffa" ),
 		rounds ? roundTime.GetBuffer() : "-", rounds ? std::to_string( cs::kTargets[target.GetState()] ).c_str() : "-",
 		rounds ? "-" : std::to_string( CurrentKills()).c_str(), rounds ? "-" : std::to_string( cs::kMatchMinutes[matchTime.GetState()] ).c_str(),
 		bots.bChecked ? "fill" : "off", bots.bChecked ? cs::BotDifficultyName( CurrentBotDiff()) : "grey",
-		cs::kPlayers[players.GetState()], password.GetBuffer()[0] ? "set" : "empty" );
+		cs::kPlayers[players.GetState()], password.GetBuffer()[0] ? "set" : "empty", m_drops.OpenName(), m_drops.OpenCount());
 	return buf;
 }
 
@@ -623,6 +691,8 @@ std::string tf_create_server_menu::Dev( const char *action, const char *value )
 	if( a == "loadouts" ) { m->OpenLoadouts( true ); return "ok"; }
 	if( a == "opendrop" ) { if( v == "play" || v == "mode" ) m->play.MenuOpen(); else if( v == "botdiff" ) m->botDiff.MenuOpen(); else m->map.MenuOpen(); return "ok"; }	// opendrop play|map|botdiff (default map; mode is an alias of play)
 	if( a == "closedrop" ) { m->play.MenuClose(); m->map.MenuClose(); m->botDiff.MenuClose(); return "ok"; }
+	if( a == "click" ) return m->DevClick( v.c_str());	// P15bt.1: the real dispatch path (cursor move, KeyDown, KeyUp of the left mouse button)
+	if( a == "escape" ) { m->KeyDown( K_ESCAPE ); m->KeyUp( K_ESCAPE ); return "ok"; }
 	if( a == "nomap" ) { m->DevNoMaps(); return "ok"; }
 	if( a == "cancel" ) { m->Hide(); return "ok"; }
 	if( a == "ok" ) { const bool r = m->Start( true ); return r ? "ok started" : "refused " + m->m_reason; }

@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_server_list.h"
 #include "tf_handshake_client.h"
 #include "tf_join_server_menu.h"
+#include "tf_menu_dropdown.h"
 #include <algorithm>
 #include <chrono>
 #include <string>
@@ -75,6 +76,8 @@ public:
 	~CTFJoinServerMenu() override { if( g_menu == this ) g_menu = nullptr; }
 	void Show() override;
 	void Hide() override;
+	bool KeyDown( int key ) override;	// P15bt.1: a click outside the open list or Escape closes it first
+	bool KeyUp( int key ) override;
 	void Draw() override;
 #ifdef TF_DEV_TESTS
 	friend std::string tf_join_server_menu::Dev( const char *, const char *, const char * );
@@ -121,7 +124,8 @@ public:
 	CMenuSwitch tabs;
 	CMenuTable table;
 	CTFJoinModel model;
-	CMenuDropDownStr modeFilter;
+	CTFDropDownStr modeFilter;
+	CTFDropDownGroup m_drops;	// P15bt.1
 	CMenuPicButton *joinBtn, *infoBtn, *favBtn, *refreshBtn;
 	CMenuYesNoMessageBox leaveBox, changeBox, askPassword, addBox;
 	CMenuField password, addressField;
@@ -333,6 +337,7 @@ void CTFJoinServerMenu::_Init( void )
 	AddItem( table );
 	AddItem( note );
 	AddItem( modeFilter );
+	m_drops.Add( modeFilter, "filter" );
 }
 
 void CTFJoinServerMenu::_VidInit( void )
@@ -349,6 +354,7 @@ void CTFJoinServerMenu::Show( void )
 	g_menu = this;
 	ModHooks::SetServerListSink( SinkThunk );
 	CMenuFramework::Show();
+	m_drops.CloseAll();	// P15bt.1: never a list left open
 	LoadLists();
 	m_model[TAB_SERVERS].Clear();
 	m_tab = TAB_SERVERS;
@@ -365,7 +371,28 @@ void CTFJoinServerMenu::Hide( void )
 	if( ModHooks::GetServerListSink() == SinkThunk )
 		ModHooks::SetServerListSink( nullptr );
 	m_joining = false;
+	m_drops.CloseAll();	// P15bt.1
 	CMenuFramework::Hide();
+}
+
+bool CTFJoinServerMenu::KeyDown( int key )
+{
+	if( m_drops.KeyDown( key ))
+		return true;
+	m_drops.BeforeKey();
+	const bool r = CMenuFramework::KeyDown( key );
+	m_drops.AfterKey();
+	return r;
+}
+
+bool CTFJoinServerMenu::KeyUp( int key )
+{
+	if( m_drops.KeyUp( key ))
+		return true;
+	m_drops.BeforeKey();
+	const bool r = CMenuFramework::KeyUp( key );
+	m_drops.AfterKey();
+	return r;
 }
 
 void CTFJoinServerMenu::Draw( void )
@@ -814,8 +841,8 @@ std::string CTFJoinServerMenu::State( void )
 	Rebuild();
 	std::string out;
 	char buf[512];
-	snprintf( buf, sizeof( buf ), "TFJOINSTATE tab=%d rows=%d shown=%d pending=%d removed=%d note=%s%s%s", m_tab, m_model[m_tab].Count(), (int)m_view.size(), m_model[m_tab].Pending(),
-		m_model[m_tab].Removed(), m_note.empty() ? "none" : "\"", m_note.c_str(), m_note.empty() ? "" : "\"" );
+	snprintf( buf, sizeof( buf ), "TFJOINSTATE tab=%d rows=%d shown=%d pending=%d removed=%d note=%s%s%s open=%s", m_tab, m_model[m_tab].Count(), (int)m_view.size(), m_model[m_tab].Pending(),
+		m_model[m_tab].Removed(), m_note.empty() ? "none" : "\"", m_note.c_str(), m_note.empty() ? "" : "\"", m_drops.OpenName());
 	out = buf;
 	for( int i = 0; i < (int)m_view.size(); i++ )
 	{
@@ -870,6 +897,19 @@ std::string tf_join_server_menu::Dev( const char *action, const char *a, const c
 		return m->AddServer( typed.c_str()) ? "ok checking" : "refused invalid-address";
 	}
 	if( act == "favorite" ) { m->ToggleFavorite(); return "ok"; }
+	if( act == "click" || act == "escape" )	// P15bt.1: the real dispatch path (cursor move, KeyDown, KeyUp); click <filter|table|empty>
+	{
+		if( act == "escape" ) { m->KeyDown( K_ESCAPE ); m->KeyUp( K_ESCAPE ); return "ok"; }
+		CMenuBaseItem *item = va == "filter" ? (CMenuBaseItem *)&m->modeFilter : ( va == "table" ? (CMenuBaseItem *)&m->table : nullptr );
+		int x, y;
+		if( item ) { Point p = item->GetRenderPosition(); Size sz = item->GetRenderSize(); x = p.x + ( va == "table" ? sz.w / 2 : sz.w / 3 ); y = p.y + ( va == "table" ? sz.h / 2 : sz.h / 2 ); }
+		else if( va == "empty" ) { x = (int)ScreenWidth - 40; y = (int)ScreenHeight - 40; }
+		else return "refused unknown-target";
+		UI_MouseMove( x, y );
+		m->KeyDown( K_MOUSE1 );
+		m->KeyUp( K_MOUSE1 );
+		return "ok";
+	}
 	if( act == "done" ) { m->Hide(); return "ok"; }
 	return "refused unknown-action";
 }
