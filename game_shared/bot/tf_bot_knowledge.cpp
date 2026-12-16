@@ -73,6 +73,8 @@ void Memory::Note( int ent, KnowSource src, const Vec3 &pos, float now, bool car
 		const bool fresh = e.src == KnowSource::Seen && now - e.time <= kSeenStale;
 		if( src != KnowSource::Seen && fresh )
 			return;		// an own sighting is better than a radar or sound note of the same moment
+		if( src == KnowSource::Server && e.src == KnowSource::Radar && now - e.time <= kRadarShotFresh )
+			return;		// P15by.1: a heard shot is kept against the Server note of every tick for its fresh time
 		if( src == KnowSource::Seen )
 			e.firstSeen = fresh ? e.firstSeen : now;
 		else
@@ -176,6 +178,20 @@ const Entry *Memory::Best( float now, bool includeServer ) const
 			other = &e;
 	}
 	return seen ? seen : other;
+}
+
+const Entry *FreshShotNews( const Memory &m, float now, float after )
+{
+	const Entry *best = nullptr;
+	for( int i = 0; i < m.Count(); i++ )
+	{
+		const Entry &e = m.At( i );
+		if( e.src != KnowSource::Radar || now - e.time > kRadarShotFresh || !( e.time > after ))
+			continue;
+		if( !best || e.time > best->time )
+			best = &e;
+	}
+	return best;
 }
 
 void Memory::NoteBomb( BombKind k, const Vec3 *pos, bool allowed, float now )

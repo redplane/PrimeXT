@@ -33,6 +33,8 @@ int Count( void );
 void RoundStartBegin( void );	// phase D: StartRound is about to respawn everyone (the spawn hook then leaves the loadout to OnRoundStart)
 void OnRoundStart( void );	// phase D: after the respawns and the C4 give: every living bot gets a new primary (design 6.10)
 void OnPlayerFlashed( CBasePlayer *pl, float img, float tin, float effectTime, const Vector &blast );	// P15ba.9: a flashbang reached this player's eyes / ears: a bot's controller takes the strength a human would get
+void OnShotHeard( int botIndex, int shooterIndex, const Vector &firingPos, float now, float dist, int viaHearer );	// P15by.1: a shot this bot heard (minimap rule, viaHearer 0) or was told of by a bot teammate that heard it (viaHearer = his slot): a Radar note of the shooter at the firing position
+bool IsFlashedBot( int botIndex, float now );		// P15by.1: this bot is Blind or its ears ring (the flashed rule of the minimap)
 void MarkSpot( CBasePlayer *thrower, const Vector &pos, float now, float hold = tf_bot::kTeamSpotTime );	// P15ba.10 (D7): a throw to this spot is on its way: no teammate throws within 300 u of it for 4 s
 bool SpotTaken( CBasePlayer *thrower, const Vector &pos, float now );
 bool ShieldPickupOk( CBasePlayer *pl, bool enemySeen );	// P15bb.6 (D7): this bot may walk to and take a ballistic shield now (free Primary slot, team under its count, not the VIP, not banned)

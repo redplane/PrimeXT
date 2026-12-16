@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud_style.h"
 #include "hud_font_metrics.h"
 #include "tf_radar_order.h"
+#include "tf_radar_rules.h"
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
@@ -586,6 +587,230 @@ static void TestBadgeLiveFont( void )
 	}
 }
 
+// ---- P15by.1: the radar rules ----
+using namespace tf_radar_rules;
+
+static void TestRadarPolicy( void )
+{
+	Policy p = PolicyFor( true, true, false );
+	Check( p.teammates && p.heardEnemies && !p.monsters, "TestRadarPolicy: MP with teams -> teammates and heard enemies, no monsters" );
+	p = PolicyFor( true, false, false );
+	Check( !p.teammates && !p.heardEnemies && !p.monsters, "TestRadarPolicy: MP without teams (FFA, classic) -> nothing" );
+	p = PolicyFor( false, false, false );
+	Check( !p.teammates && !p.heardEnemies && p.monsters, "TestRadarPolicy: SP -> monsters only" );
+	p = PolicyFor( true, false, true );
+	Check( !p.teammates && !p.heardEnemies && p.monsters, "TestRadarPolicy: coop without teams -> monsters only" );
+	p = PolicyFor( true, true, true );
+	Check( p.teammates && p.heardEnemies && p.monsters, "TestRadarPolicy: coop with teams -> all three" );
+}
+
+static void TestRadarRelation( void )
+{
+	Check( RelationOf( 1, 1 ) == Relation::Teammate && RelationOf( 2, 2 ) == Relation::Teammate, "TestRadarRelation: same team -> Teammate" );
+	Check( RelationOf( 1, 2 ) == Relation::Enemy && RelationOf( 2, 1 ) == Relation::Enemy, "TestRadarRelation: different teams -> Enemy" );
+	Check( RelationOf( 0, 1 ) == Relation::None && RelationOf( 1, 0 ) == Relation::None && RelationOf( 0, 0 ) == Relation::None, "TestRadarRelation: Unassigned on either or both sides -> None" );
+	Check( RelationOf( 3, 1 ) == Relation::None && RelationOf( -1, 2 ) == Relation::None && RelationOf( 2, 99 ) == Relation::None, "TestRadarRelation: out-of-range values -> None" );
+}
+
+static void TestHearRange( void )
+{
+	Check( Near( HearRangeUnits( 25.0f ), 984.25f, 0.01f ), "TestHearRange: 25 m = 984.25 u" );
+	Check( HearRangeUnits( 0.0f ) == 0.0f && HearRangeUnits( -5.0f ) == 0.0f, "TestHearRange: 0 and negative -> 0" );
+}
+
+static Member Mk( int index, int team, float x, float y, float z, bool alive = true, bool flashed = false )
+{
+	Member m;
+	m.index = index;
+	m.team = team;
+	m.alive = alive;
+	m.flashed = flashed;
+	m.pos[0] = x;
+	m.pos[1] = y;
+	m.pos[2] = z;
+	return m;
+}
+
+static void TestHears( void )
+{
+	const float origin[3] = { 0, 0, 0 };
+	const float range = HearRangeUnits( 25.0f );
+	const float m20 = 20.0f * kInchesPerMeter, m30 = 30.0f * kInchesPerMeter;
+	Check( Hears( Mk( 2, 2, m20, 0, 0 ), 1, 1, origin, range, false ) == HearResult::Heard, "TestHears: an enemy at 20 m hears" );
+	Check( Hears( Mk( 2, 2, range, 0, 0 ), 1, 1, origin, range, false ) == HearResult::Heard, "TestHears: exactly 984.25 u hears (inclusive)" );
+	Check( Hears( Mk( 2, 2, m30, 0, 0 ), 1, 1, origin, range, false ) == HearResult::Far, "TestHears: 30 m is Far" );
+	Check( Hears( Mk( 2, 2, m20, 0, 0, false ), 1, 1, origin, range, false ) == HearResult::Dead, "TestHears: a dead enemy hears nothing" );
+	Check( Hears( Mk( 2, 2, m20, 0, 0, true, true ), 1, 1, origin, range, false ) == HearResult::Flashed, "TestHears: a flashed enemy hears nothing" );
+	Check( Hears( Mk( 3, 1, 100, 0, 0 ), 1, 1, origin, range, false ) == HearResult::Teammate, "TestHears: the shooter's teammate" );
+	Check( Hears( Mk( 3, 0, 100, 0, 0 ), 1, 1, origin, range, false ) == HearResult::Unassigned, "TestHears: an Unassigned hearer" );
+	Check( Hears( Mk( 3, 2, 100, 0, 0 ), 1, 0, origin, range, false ) == HearResult::Unassigned, "TestHears: an Unassigned shooter" );
+	Check( Hears( Mk( 1, 1, 0, 0, 0 ), 1, 1, origin, range, false ) == HearResult::Self, "TestHears: the shooter himself" );
+	Check( Hears( Mk( 2, 2, 100, 0, 0 ), 1, 1, origin, range, true ) == HearResult::Suppressed, "TestHears: a suppressed shot is not heard" );
+	Check( Hears( Mk( 2, 2, 1, 0, 0 ), 1, 1, origin, 0.0f, false ) == HearResult::Far, "TestHears: range 0 -> Far at 1 u" );
+	Check( Hears( Mk( 2, 2, m20, 0, m20 ), 1, 1, origin, range, false ) == HearResult::Far, "TestHears: the distance is 3D (28.3 m)" );
+	Check( ShotIsHeard( false ) && !ShotIsHeard( true ), "TestHears: ShotIsHeard" );
+	Check( !FlashBlocksHearing( false, false ) && FlashBlocksHearing( true, false ) && FlashBlocksHearing( false, true ) && FlashBlocksHearing( true, true ), "TestHears: FlashBlocksHearing" );
+	Check( !strcmp( HearResultName( HearResult::Heard ), "heard" ) && !strcmp( HearResultName( HearResult::Far ), "far" ) && !strcmp( HearResultName( HearResult::Flashed ), "flashed" )
+		&& !strcmp( HearResultName( HearResult::Dead ), "dead" ) && !strcmp( HearResultName( HearResult::Teammate ), "teammate" ) && !strcmp( HearResultName( HearResult::Unassigned ), "unassigned" )
+		&& !strcmp( HearResultName( HearResult::Suppressed ), "suppressed" ) && !strcmp( HearResultName( HearResult::Self ), "self" ), "TestHears: result names" );
+	Check( !strcmp( StateName( EnemyState::Hidden ), "hidden" ) && !strcmp( StateName( EnemyState::Heard ), "heard" ), "TestHears: state names" );
+}
+
+// the scenario of the design: S (team 1) fires at the origin
+static int Scenario( Member *m, bool bots )
+{
+	( void )bots;
+	const float k = kInchesPerMeter;
+	m[0] = Mk( 2, 2, 20 * k, 0, 0 );		// A: 20 m
+	m[1] = Mk( 3, 2, 30 * k, 0, 0 );		// B: A's teammate, 30 m
+	m[2] = Mk( 4, 2, 5 * k, 0, 0, true, true );	// C: 5 m, flashed
+	m[3] = Mk( 5, 2, 10 * k, 0, 0, false );	// D: 10 m, dead
+	m[4] = Mk( 6, 1, 5 * k, 0, 0 );		// E: S's teammate, 5 m
+	return 5;
+}
+
+static void TestRevealBookShot( void )
+{
+	Member m[5];
+	const int n = Scenario( m, false );
+	HearResult res[5];
+	RevealBook book;
+	const float pos[3] = { 0, 0, 0 };
+	const int heard = book.NoteShot( 1, 1, pos, 10.0f, m, n, HearRangeUnits( 25.0f ), false, res );
+	float p[3] = { 9, 9, 9 };
+	Check( heard == 1, "TestRevealBookShot: one hearer" );
+	Check( book.Classify( 2, 1, 10.0f, 3.0f, p ) == EnemyState::Heard && p[0] == 0 && p[1] == 0 && p[2] == 0, "TestRevealBookShot: A hears, at the firing position" );
+	Check( book.Classify( 3, 1, 10.0f, 3.0f, p ) == EnemyState::Hidden && book.Classify( 4, 1, 10.0f, 3.0f, p ) == EnemyState::Hidden
+		&& book.Classify( 5, 1, 10.0f, 3.0f, p ) == EnemyState::Hidden && book.Classify( 6, 1, 10.0f, 3.0f, p ) == EnemyState::Hidden, "TestRevealBookShot: B (far), C (flashed), D (dead), E (teammate) get nothing" );
+	Check( res[0] == HearResult::Heard && res[1] == HearResult::Far && res[2] == HearResult::Flashed && res[3] == HearResult::Dead && res[4] == HearResult::Teammate, "TestRevealBookShot: the results array" );
+	Check( book.NoteShot( 1, 1, pos, 11.0f, m, n, HearRangeUnits( 25.0f ), false, nullptr ) == 1, "TestRevealBookShot: a null results array is allowed" );
+}
+
+static void TestRevealBookHold( void )
+{
+	RevealBook book;
+	Member a[1] = { Mk( 2, 2, 100, 0, 0 ) };
+	const float p1[3] = { 0, 0, 0 }, p2[3] = { 50, 60, 70 };
+	const float range = HearRangeUnits( 25.0f );
+	float out[3] = { 0, 0, 0 };
+	book.NoteShot( 1, 1, p1, 10.0f, a, 1, range, false, nullptr );
+	Check( book.Classify( 2, 1, 10.0f, 3.0f, out ) == EnemyState::Heard, "TestRevealBookHold: heard at +0 s" );
+	Check( book.Classify( 2, 1, 13.0f, 3.0f, out ) == EnemyState::Heard, "TestRevealBookHold: heard at +3.0 s" );
+	Check( book.Classify( 2, 1, 13.01f, 3.0f, out ) == EnemyState::Hidden, "TestRevealBookHold: hidden at +3.01 s" );
+	book.NoteShot( 1, 1, p2, 12.0f, a, 1, range, false, nullptr );
+	Check( book.Classify( 2, 1, 14.9f, 3.0f, out ) == EnemyState::Heard && out[0] == 50 && out[1] == 60 && out[2] == 70, "TestRevealBookHold: a second shot restarts the hold at the new position" );
+	Check( book.Classify( 2, 1, 15.01f, 3.0f, out ) == EnemyState::Hidden, "TestRevealBookHold: ... until +3 s after it" );
+	Member farOne[1] = { Mk( 2, 2, 5000, 0, 0 ) };
+	book.NoteShot( 1, 1, p1, 14.0f, farOne, 1, range, false, nullptr );
+	Check( book.Classify( 2, 1, 15.0f, 3.0f, out ) == EnemyState::Heard && out[0] == 50, "TestRevealBookHold: a shot he does not hear does not refresh the record" );
+	Check( book.Classify( 2, 1, 15.0f, 0.0f, out ) == EnemyState::Hidden, "TestRevealBookHold: hold 0 -> Hidden" );
+	Check( book.Classify( 2, 1, 11.0f, 3.0f, out ) == EnemyState::Hidden, "TestRevealBookHold: a record in the future -> Hidden" );
+	book.Forget( 1 );
+	Check( book.Classify( 2, 1, 15.0f, 3.0f, out ) == EnemyState::Hidden, "TestRevealBookHold: Forget( shooter ) clears it" );
+	book.NoteShot( 1, 1, p1, 20.0f, a, 1, range, false, nullptr );
+	book.Forget( 2 );
+	Check( book.Classify( 2, 1, 20.0f, 3.0f, out ) == EnemyState::Hidden, "TestRevealBookHold: Forget( hearer ) clears it" );
+	book.NoteShot( 1, 1, p1, 20.0f, a, 1, range, false, nullptr );
+	book.Reset();
+	Check( book.Classify( 2, 1, 20.0f, 3.0f, out ) == EnemyState::Hidden, "TestRevealBookHold: Reset clears all" );
+	Check( book.Classify( 0, 1, 20.0f, 3.0f, out ) == EnemyState::Hidden && book.Classify( 33, 1, 20.0f, 3.0f, out ) == EnemyState::Hidden
+		&& book.Classify( 2, -1, 20.0f, 3.0f, out ) == EnemyState::Hidden && book.Classify( 2, 33, 20.0f, 3.0f, out ) == EnemyState::Hidden, "TestRevealBookHold: out-of-range indices -> Hidden" );
+	Member bad[2] = { Mk( 0, 2, 100, 0, 0 ), Mk( 33, 2, 100, 0, 0 ) };
+	book.NoteShot( 1, 1, p1, 20.0f, bad, 2, range, false, nullptr );
+	book.NoteShot( 0, 1, p1, 20.0f, a, 1, range, false, nullptr );
+	book.NoteShot( 33, 1, p1, 20.0f, a, 1, range, false, nullptr );
+	book.Forget( 0 );
+	book.Forget( 99 );
+	Check( book.Classify( 2, 1, 20.0f, 3.0f, out ) == EnemyState::Hidden, "TestRevealBookHold: out-of-range members and shooters are ignored without a write" );
+}
+
+static void TestParseRadarLastKnown( void )
+{
+	CMinimapMarkers mm;
+	byte buf[256];
+	std::vector<MinimapMarker> out;
+	int size = BuildRadar( buf, 1, 1, 60, 2 | 64 );
+	mm.ParseRadar( buf, size );
+	mm.Collect( out );
+	Check( out.size() == 1 && out[0].type == MinimapMarkerType::SpottedEnemy && out[0].lastKnown && Near( out[0].origin.x, 100.0f ) && Near( out[0].origin.y, 101.0f ) && Near( out[0].origin.z, 102.0f ),
+		"TestParseRadarLastKnown: SPOTTED|LASTKNOWN -> a SpottedEnemy, lastKnown, at the message origin" );
+	size = BuildRadar( buf, 1, 1, 60, 2 );
+	mm.ParseRadar( buf, size );
+	mm.Collect( out );
+	Check( out.size() == 1 && out[0].type == MinimapMarkerType::SpottedEnemy && !out[0].lastKnown, "TestParseRadarLastKnown: SPOTTED alone -> lastKnown false" );
+	size = BuildRadar( buf, 1, 1, 60, 1 | 64 );
+	mm.ParseRadar( buf, size );
+	mm.Collect( out );
+	Check( out.size() == 1 && out[0].type == MinimapMarkerType::Teammate && !out[0].lastKnown, "TestParseRadarLastKnown: TEAMMATE|LASTKNOWN stays a plain Teammate" );
+	size = BuildRadar( buf, 1, 1, 60, 2 | 128 );
+	mm.ParseRadar( buf, size );
+	mm.Collect( out );
+	Check( out.size() == 1 && out[0].type == MinimapMarkerType::SpottedEnemy && !out[0].lastKnown, "TestParseRadarLastKnown: bit 7 is ignored" );
+}
+
+static void TestMarkerColours( void )
+{
+	const float *t = MinimapMath::kTeammateRgb, *e = MinimapMath::kEnemyRgb;
+	Check( t[2] > t[0] && t[2] > t[1], "TestMarkerColours: the teammate colour is blue-dominant" );
+	Check( e[0] > 0.8f && e[1] < 0.3f && e[2] < 0.3f, "TestMarkerColours: the enemy colour is red-dominant" );
+}
+
+// the bot news: every member a bot
+static void TestBotShotNews( void )
+{
+	Member m[5];
+	const int n = Scenario( m, true );
+	HearResult res[5];
+	RevealBook book;
+	const float pos[3] = { 0, 0, 0 };
+	book.NoteShot( 1, 1, pos, 10.0f, m, n, HearRangeUnits( 25.0f ), false, res );
+	const Policy team = PolicyFor( true, true, false ), ffa = PolicyFor( true, false, false ), sp = PolicyFor( false, false, false );
+	Check( BotGetsShotNews( team, res[0] ) && !BotGetsShotNews( team, res[1] ) && !BotGetsShotNews( team, res[2] ) && !BotGetsShotNews( team, res[3] ) && !BotGetsShotNews( team, res[4] ),
+		"TestBotShotNews: only the bot at 20 m gets the news (30 m far, flashed, dead, the shooter's teammate)" );
+	Check( !BotGetsShotNews( ffa, HearResult::Heard ) && !BotGetsShotNews( sp, HearResult::Heard ), "TestBotShotNews: no news under the FFA / classic and SP policies" );
+}
+
+static void TestShareShotNews( void )
+{
+	const float k = kInchesPerMeter;
+	Member m[8];
+	HearResult res[8];
+	bool bots[8], told[8];
+	const float pos[3] = { 0, 0, 0 };
+	const float range = HearRangeUnits( 25.0f );
+	auto run = [&]( int n ) { RevealBook b; b.NoteShot( 1, 1, pos, 1.0f, m, n, range, false, res ); return ShareShotNews( m, n, res, bots, told ); };
+
+	// S (team 1) is member 0; H hearer bot at 20 m, T teammate bot at 40 m
+	m[0] = Mk( 1, 1, 0, 0, 0 );  bots[0] = true;
+	m[1] = Mk( 2, 2, 20 * k, 0, 0 ); bots[1] = true;
+	m[2] = Mk( 3, 2, 40 * k, 0, 0 ); bots[2] = true;
+	Check( run( 3 ) == 2 && told[1] && told[2] && !told[0], "TestShareShotNews: the hearing bot and its far teammate are both told (2)" );
+
+	m[2] = Mk( 3, 2, 40 * k, 0, 0, true, true );
+	Check( run( 3 ) == 1 && told[1] && !told[2], "TestShareShotNews: a flashed bot teammate is not told" );
+
+	m[2] = Mk( 3, 2, 40 * k, 0, 0, false );
+	Check( run( 3 ) == 1 && told[1] && !told[2], "TestShareShotNews: a dead bot teammate is not told" );
+
+	m[1] = Mk( 2, 2, 20 * k, 0, 0 ); m[2] = Mk( 3, 1, 10 * k, 0, 0 ); m[3] = Mk( 4, 1, 90 * k, 0, 0 ); bots[3] = true;
+	Check( run( 4 ) == 1 && told[1] && !told[2] && !told[3] && !told[0], "TestShareShotNews: the shooter's team (near or far) is never told" );
+
+	m[1] = Mk( 2, 2, 40 * k, 0, 0 ); m[2] = Mk( 3, 2, 50 * k, 0, 0 );
+	Check( run( 3 ) == 0 && !told[1] && !told[2], "TestShareShotNews: nobody hears -> nobody told" );
+
+	m[1] = Mk( 2, 2, 20 * k, 0, 0 ); bots[1] = false;	// a human hearer
+	m[2] = Mk( 3, 2, 40 * k, 0, 0 ); bots[2] = true;
+	Check( run( 3 ) == 0 && !told[1] && !told[2], "TestShareShotNews: a human hearer tells nobody and is never told" );
+
+	bots[1] = true;
+	m[2] = Mk( 3, 2, 10 * k, 0, 0 );
+	m[3] = Mk( 4, 2, 60 * k, 0, 0 ); bots[3] = true;
+	Check( run( 4 ) == 3 && told[1] && told[2] && told[3], "TestShareShotNews: two hearing bots: each team 2 bot is told once (3)" );
+
+	m[1] = Mk( 2, 0, 20 * k, 0, 0 ); m[2] = Mk( 3, 2, 10 * k, 0, 0 ); m[3] = Mk( 4, 0, 60 * k, 0, 0 );
+	Check( run( 4 ) == 1 && !told[1] && told[2] && !told[3], "TestShareShotNews: an Unassigned bot is never told" );
+}
+
 static void Minimap_SelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -602,6 +827,16 @@ static void Minimap_SelfTest_f( void )
 	TestRadarStyle();
 	TestGlyphCentre();
 	TestBadgeLiveFont();
+	TestRadarPolicy();	// P15by.1
+	TestRadarRelation();
+	TestHearRange();
+	TestHears();
+	TestRevealBookShot();
+	TestRevealBookHold();
+	TestParseRadarLastKnown();
+	TestMarkerColours();
+	TestBotShotNews();
+	TestShareShotNews();
 
 	gEngfuncs.Con_Printf( "tf_minimap_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }

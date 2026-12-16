@@ -138,6 +138,7 @@ public:
 	float		m_flSndRange;			// dist from player to sound entity
 	float		m_flSndRoomtype;
 	float		m_flFlashMuffleEnd;	// P15ag: the world sound is muffled (DSP room type) until this time; 0 = not muffled (saved)
+	float		m_flTfFlashAt = -100.0f, m_flTfFlashImg = 0.0f, m_flTfFlashT = 0.0f;	// P15by.1: the flash afterimage that blinds this player now (time, strength, effect time; not saved): the radar hearing rule reads it
 	float		m_flFallVelocity;
 	
 	int		m_rgItems[MAX_ITEMS];

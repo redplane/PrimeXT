@@ -17,6 +17,7 @@ GNU General Public License for more details.
 #include "hud_style.h"
 #include "utils.h"
 #include "tf_bomb_rules.h"
+#include "tf_radar_rules.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -366,7 +367,19 @@ int CMinimapMarkers::ParseRadar( const byte *data, int size )
 // P15i: one developer log line when the bomb entries of the radar list change (the evidence that a Special Force client was or was not sent the bomb)
 void CMinimapMarkers::LogBombEntries()
 {
-	int kind = 0, n = (int)m_radar.size();
+	int kind = 0, n = (int)m_radar.size(), mates = 0, enemies = 0;
+	for( size_t i = 0; i < m_radar.size(); i++ )
+	{
+		if( FBitSet( m_radar[i].flags, 1 ))
+			mates++;
+		else if( FBitSet( m_radar[i].flags, 2 ))
+			enemies++;
+	}
+	if( mates * 1000 + enemies != m_loggedPlayers )
+	{
+		m_loggedPlayers = mates * 1000 + enemies;
+		gEngfuncs.Con_DPrintf( "TFRADARRX players teammates=%d enemies=%d\n", mates, enemies );
+	}
 	for( size_t i = 0; i < m_radar.size(); i++ )
 	{
 		const int k = (int)tf_bomb_rules::RadarBombKindOf( m_radar[i].flags );
@@ -400,10 +413,12 @@ void CMinimapMarkers::Collect( std::vector<MinimapMarker> &out ) const
 		// in the PVS the entity origin is interpolated at frame rate (the radar is 5 Hz)
 		Vector origin = e.origin;
 		cl_entity_t *ent = gEngfuncs.GetEntityByIndex( e.entindex );
-		if( !isLocal && ent && ent->curstate.messagenum == r_currentMessageNum && ent->model )
+		const bool frozen = FBitSet( e.flags, 2 ) && !FBitSet( e.flags, 1 ) && FBitSet( e.flags, tf_radar_rules::kFlagLastKnown );	// P15by.1: a heard enemy stays where he fired
+		if( !isLocal && !frozen && ent && ent->curstate.messagenum == r_currentMessageNum && ent->model )
 			origin = ent->origin;
 
 		bool teammate = FBitSet( e.flags, 1 );
+		const bool lastKnown = !teammate && FBitSet( e.flags, 2 ) && FBitSet( e.flags, tf_radar_rules::kFlagLastKnown );
 		bool enemy = FBitSet( e.flags, 2 );
 		if( !isLocal && ( teammate || enemy ))
 		{
@@ -411,6 +426,7 @@ void CMinimapMarkers::Collect( std::vector<MinimapMarker> &out ) const
 			memset( &m, 0, sizeof( m ));
 			m.type = teammate ? MinimapMarkerType::Teammate : MinimapMarkerType::SpottedEnemy;
 			m.entindex = e.entindex;
+			m.lastKnown = lastKnown;
 			m.origin = origin;
 			out.push_back( m );
 		}

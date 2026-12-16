@@ -36,6 +36,7 @@
 #include "game.h"
 #include "tf_locked_server.h"
 #include "tf_handshake_server.h"
+#include "tf_radar.h"
 #include "tf_spawn_file_server.h"
 #include "tf_item_push_server.h"
 #include "tf_occlusion.h"
@@ -135,6 +136,7 @@ GLOBALS ASSUMED SET:  g_fGameOver
 void ClientDisconnect( edict_t *pEdict )
 {
 	tf_bot_manager::OnDisconnect( pEdict );	// P15o: the controller of a bot goes first
+	TFRadar_OnPlayerDisconnect( pEdict );	// P15by.1: the reveal records of this player (as hearer and as shooter)
 	if (g_fGameOver)
 		return;
 

@@ -115,6 +115,7 @@ public:
 	void OnFlashed( float img, float tin, float effectTime, const Vector &blast );	// the server's strength for this bot (the human rule); a longer flash replaces a running one
 	tf_bot::Sight SightNow( float now ) const;	// Blind: no new sightings; Dazzled: reaction x 2; Clear
 	bool DeafNow( float now ) const { return tf_bot::DeafAt( now, m_muffleEnd ); }
+	const char *ShotNewsAction( void ) const;	// P15by.1: what a heard shot makes this bot do now: "fighting", "mission" (turns only) or "hunt" (tf_bot_brain.cpp)
 	float ReactionNow( float now ) const;		// the difficulty's reaction time, x kDazzleReactionScale while Dazzled
 	void BeginRetreat( CBasePlayer *pl, const Vector &threat, int threatEnt, const char *why );	// the Retreat task's goal: public for the other brain parts (P15ba.8 calls it with why=shield)
 	void EndRetreat( const char *why );
@@ -299,6 +300,7 @@ private:
 	int m_followSideNow = 1;		// the side the slot is on now (1 right, -1 left, 0 behind, 2 loose)
 	FollowStat m_fs;
 	float m_holdLogAt = 0.0f, m_shotLogAt = 0.0f, m_huntDoneAt = 0.0f, m_meleeLogAt = 0.0f;
+	float m_shotNewsAt = -100.0f;	// P15by.1: the time of the heard-shot news the hunt was last aimed at
 	// phase C
 	int m_round = -1;
 	tf_bot::Role m_role = tf_bot::Role::None;
