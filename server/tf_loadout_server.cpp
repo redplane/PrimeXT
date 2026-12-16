@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_game_mode.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_grenade.h"
+#include "tf_build.h"
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_loadout.h"
 #include "bot/tf_bot_manager.h"
@@ -41,6 +42,7 @@ int g_recvLines = 0;
 int g_equipLines = 0;
 #ifdef TF_DEV_TESTS
 bool g_testForbidMode = false;
+cvar_t tf_dev_loadout_kick = { "tf_dev_loadout_kick", "1", FCVAR_SERVER };	// P15bv.5, test build only: 1 (default) kicks a connected player whose loadout becomes invalid; 0 logs "would-kick" and keeps the old reject-and-skip behaviour (the older stages send over-budget wires)
 cvar_t tf_dev_melee_only = { "tf_dev_melee_only", "-1", FCVAR_SERVER };	// P15as.5, test build only: -1 auto from the map name, 0 full loadout, 1 melee only
 #endif
 char g_ruleLoggedMap[64] = "";
@@ -236,7 +238,7 @@ tf_map_loadout::MapRule CurrentMapRule( void )
 }
 
 #ifdef TF_DEV_TESTS
-void RegisterDevCvar( void ) { CVAR_REGISTER( &tf_dev_melee_only ); }
+void RegisterDevCvar( void ) { CVAR_REGISTER( &tf_dev_melee_only ); CVAR_REGISTER( &tf_dev_loadout_kick ); }
 #endif
 
 void SetSpawnReason( const char *why, int round )
@@ -252,6 +254,57 @@ int TestEquipLines( void ) { return g_equipLines; }
 const Parsed &TestParsed( CBasePlayer *pl ) { return pl->m_tfLoadout.parsed; }
 void TestResetLogLimit( CBasePlayer *pl ) { pl->m_tfLoadout.logCount = 0; pl->m_tfLoadout.suppressed = 0; pl->m_tfLoadout.logWindowStart = gpGlobals->time; }
 #endif
+
+static int g_kickLines = 0;
+#ifdef TF_DEV_TESTS
+int TestKickLines( void ) { return g_kickLines; }
+#endif
+
+bool CheckConnect( edict_t *e, char reason[128] )
+{
+	reason[0] = '\0';
+	if( !e || FBitSet( e->v.flags, FL_FAKECLIENT ))	// a bot has no loadout
+		return true;
+	char *buf = g_engfuncs.pfnGetInfoKeyBuffer( e );
+	const char *wire = buf ? g_engfuncs.pfnInfoKeyValue( buf, kUserInfoKey ) : "";
+	const Validity v = Validate( ParseWire( wire, IsKnownWeapon ));
+	if( v.kind == ValidityKind::Valid )
+		return true;
+	char text[80];
+	ValidityText( v, text, sizeof( text ));
+	snprintf( reason, 128, "Tactical Force: your loadout is not valid: %s. Fix it in Loadouts.", text );
+	const char *name = buf ? g_engfuncs.pfnInfoKeyValue( buf, "name" ) : "";
+	ALERT( at_console, "TFLOADOUT refuse name=\"%s\" why=%s detail=\"%s\" len=%d\n", name, ValidityKindName( v.kind ), text, (int)strlen( wire ));
+	return false;
+}
+
+// a connected player whose loadout is invalid (a changed userinfo, a tf_loadout_apply): he is told why and kicked, so the budget cannot be bypassed after the connect check
+static bool EnforceValid( CBasePlayer *pl, const char *source )
+{
+	PlayerState &st = pl->m_tfLoadout;
+	if( !st.spawned || st.kicked )
+		return false;
+	const Validity v = Validate( st.parsed );
+	if( v.kind == ValidityKind::Valid )
+		return false;
+	char text[80];
+	ValidityText( v, text, sizeof( text ));
+	bool kick = true;
+#ifdef TF_DEV_TESTS
+	kick = tf_build::DebugLevel( &tf_dev_loadout_kick ) != 0;
+#endif
+	g_kickLines++;
+	if( !kick )
+	{
+		ALERT( at_console, "TFLOADOUT kick player=%d src=%s why=%s detail=\"%s\" would-kick=1\n", pl->entindex(), source ? source : "", ValidityKindName( v.kind ), text );
+		return false;
+	}
+	st.kicked = true;
+	ALERT( at_console, "TFLOADOUT kick player=%d src=%s why=%s detail=\"%s\"\n", pl->entindex(), source ? source : "", ValidityKindName( v.kind ), text );
+	ClientPrint( pl->pev, HUD_PRINTTALK, UTIL_VarArgs( "Tactical Force: your loadout is not valid: %s. Fix it in Loadouts.\n", text ));
+	SERVER_COMMAND( UTIL_VarArgs( "kick #%d\n", GETPLAYERUSERID( pl->edict())));
+	return true;
+}
 
 void OnUserInfo( CBasePlayer *pl, const char *wire, const char *source )
 {
@@ -270,6 +323,9 @@ void OnUserInfo( CBasePlayer *pl, const char *wire, const char *source )
 	st.noticePending = ( st.parsed.malformed != Malformed::None ) || st.parsed.rejectCount > 0;
 
 	LogParsed( pl, source ? source : "userinfo" );
+
+	if( source && ( !strcmp( source, "userinfo" ) || !strcmp( source, "apply" )) && EnforceValid( pl, source ))
+		return;
 
 	if( source && !strcmp( source, "userinfo" ) && pl->IsAlive() && !IsBotPlayer( pl ))
 		PrintNotices( pl );
@@ -456,6 +512,7 @@ void Equip( CBasePlayer *pl, const char *why )
 
 void PlayerSpawn( CBasePlayer *pl, bool keepCarried )
 {
+	pl->m_tfLoadout.spawned = !IsBotPlayer( pl );	// P15bv.5
 	const bool vip = g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->IsVip( pl );	// P15ba.3: the VIP's kit is fixed, humans and bots alike
 	if( vip && IsBotPlayer( pl ))
 	{
@@ -484,6 +541,8 @@ void PlayerSpawn( CBasePlayer *pl, bool keepCarried )
 	// the client's value is already in the info buffer at the first spawn (ClientUserInfoChanged returns early before the entity exists)
 	char *info = g_engfuncs.pfnGetInfoKeyBuffer( pl->edict());
 	OnUserInfo( pl, info ? g_engfuncs.pfnInfoKeyValue( info, kUserInfoKey ) : "", "spawn" );
+	if( EnforceValid( pl, "spawn" ))	// P15bv.5: a loadout that became invalid before his first spawn (the connect check saw no value yet) never equips: he is told why and kicked
+		return;
 	if( vip )
 		tf_vip_server::EquipKit( pl, g_reason );	// his own profile is parsed (the log) but not given
 	else
@@ -574,6 +633,8 @@ ApplyResult Apply( CBasePlayer *pl, const char *wire, Verdict *verdictOut )
 
 	// the value is kept as the latest, so the next spawn uses it even when the change is refused now
 	OnUserInfo( pl, wire, "apply" );
+	if( pl->m_tfLoadout.kicked )	// P15bv.5: an invalid loadout asked for in a game: he is kicked (see EnforceValid)
+		return ApplyResult::Refused;
 	float dist = 0.0f;
 	const Verdict v = CurrentVerdict( pl, &dist );
 	if( verdictOut )

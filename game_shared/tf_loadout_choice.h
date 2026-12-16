@@ -31,6 +31,7 @@ struct Choice
 	const char *token;		// "ak47": the class name without "weapon_"
 	Slot slot;
 	const char *displayName;	// "AK-47"
+	int cost;			// P15bv.5: the points it costs (per grenade for a grenade row); the human named them 2026-12-16
 };
 
 int Count( void );
@@ -80,6 +81,21 @@ struct Parsed
 
 // isKnownWeapon: true for any class name this build knows (the server passes a registry lookup); nullptr = every non-choosable token is Unknown
 Parsed ParseWire( const char *wire, bool ( *isKnownWeapon )( const char *classname ));
+// P15bv.5 (human 2026-12-16): every loadout has 10 points; each item costs points (Choice::cost; a grenade slot costs cost x count); the knife is free.
+constexpr int kBudget = 10;
+constexpr int kLowPointsLeft = 2;	// the points bar turns red at or below this many points left (human 2026-12-16)
+int LoadoutCost( const Loadout &l );	// the sum over the filled slots of cost x count (count 1 outside the grenade slots; a grenade slot with count 0 counts 1)
+int SlotCost( const Loadout &l, Slot s );	// one slot's points (0 for an empty slot)
+// the one validity rule (the server at connect and at a userinfo change, the menu, the client): the first problem in this order: Malformed, a reject, over budget.
+// An empty wire (no profile), a missing melee entry and an item the as_ VIP rule bans are valid.
+enum class ValidityKind : unsigned char { Valid = 0, Malformed, Rejected, OverBudget };
+struct Validity { ValidityKind kind; int cost; Slot slot; Reject reject; char token[kMaxTokenLength + 1]; Malformed malformed; };
+Validity Validate( const Parsed &p );
+int ValidityText( const Validity &v, char *out, int size );	// the one-line reason ("Loadout over 10 points (12)"); "" for Valid; the length written
+const char *ValidityKindName( ValidityKind k );		// "valid", "malformed", "rejected", "over-budget"
+// the points bar (pure): the fill in pixels of a track `width` wide for `left` points left (clamped 0..kBudget); red at or below kLowPointsLeft (and over budget)
+int BarFill( int left, int width );
+bool BarIsLow( int left );
 // P15aq.2: the catalogue filter of the menu screen and the text fitting (pure; the menu also measures pixels, FitText is the character fallback)
 enum class Filter : unsigned char { All = 0, Primary, Secondary, Melee, Grenade, Equipment };	// P15bv.2: Equipment = the Armor rows
 constexpr int kFilterCount = 6;

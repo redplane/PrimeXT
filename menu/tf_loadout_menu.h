@@ -34,6 +34,8 @@ public:
 	// handlers: the widgets and tf_dev_loadoutmenu call exactly these. true = done, false = refused (the status line says why)
 	bool OnCard( const char *classname );
 	bool OnRemove( tf_loadout_choice::Slot slot );
+	int PointsLeft( void ) const { return m_pointsLeft; }
+	bool PointsLow( void ) const { return m_barLow; }
 	bool OnGrenadeCount( tf_loadout_choice::Slot slot, int delta );	// P15bv.4: the "-" and "+" of a grenade cell (1 to 5); pre-join only; false when refused (the status line says why)
 	bool OnTab( int loadout );				// 0-2
 	bool OnFilter( tf_loadout_choice::Filter f );
@@ -107,7 +109,9 @@ private:
 	CMenuAction m_noProfile, m_btnCreate;
 	CMenuAction m_rowBg[tf_loadout_choice::kSlotCount], m_rowKind[tf_loadout_choice::kSlotCount], m_rowName[tf_loadout_choice::kSlotCount], m_rowRemove[tf_loadout_choice::kSlotCount];
 	CMenuAction m_filterBtn[tf_loadout_choice::kFilterCount];
-	CMenuAction m_cntMinus[2], m_cntPlus[2];		// P15bv.4: the count buttons of the explosive (0) and flash (1) cells
+	CMenuAction m_cntMinus[2], m_cntPlus[2];
+	CMenuAction m_rowCost[tf_loadout_choice::kSlotCount], m_cardCost[tf_menu_style::kVisibleCards];	// P15bv.5: the points of a filled slot / of a catalogue item, right-aligned on the title line
+	CMenuAction m_barTrack, m_barFill, m_barText;	// P15bv.5: the points bar		// P15bv.4: the count buttons of the explosive (0) and flash (1) cells
 	CMenuAction m_card[tf_menu_style::kVisibleCards], m_cardKind[tf_menu_style::kVisibleCards], m_cardMark[tf_menu_style::kVisibleCards];
 	CMenuAction m_scrollTrack, m_scrollThumb;		// P15bv.1
 	CMenuAction m_emptyNote, m_readOnlyNote, m_statusLine;
@@ -132,6 +136,10 @@ private:
 	bool m_banVip = false;					// P15ba.4: the context cvar tf_loadout_ban is "vip": shields, sniper rifles and explosive grenades are not available (VIP rounds on as_ maps)
 	bool m_cardBanned[tf_menu_style::kVisibleCards] = {};
 	bool m_rowBanned[tf_loadout_choice::kSlotCount] = {};
+	char m_rowCostText[tf_loadout_choice::kSlotCount][16] = {}, m_cardCostText[tf_menu_style::kVisibleCards][16] = {}, m_barLabel[40] = "";
+	int m_barFillW = 0, m_pointsLeft = 10;
+	bool m_barLow = false;
+	bool LoadoutUsable( int loadout, char *why, int size ) const;	// P15bv.5: the server's rule on the wire of this loadout
 	int m_cardCount = 0;					// the cards shown now (visible widgets)
 	std::vector<int> m_filtered;				// P15bv.1: catalogue indices of the current filter (no cap)
 	int m_scrollRow = 0;

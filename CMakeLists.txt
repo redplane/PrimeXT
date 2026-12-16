@@ -143,6 +143,7 @@ if(BUILD_MENU)
 	find_package(RapidJSON CONFIG REQUIRED)
 	target_sources(menu PRIVATE
 		"${CMAKE_SOURCE_DIR}/menu/tf_loadout_menu.cpp"
+		"${CMAKE_SOURCE_DIR}/menu/tf_loadout_gate.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_menu_hooks.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_menu_entry.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_create_server_menu.cpp"

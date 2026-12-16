@@ -33,8 +33,13 @@ struct PlayerState
 	int suppressed = 0;
 	char equipped[80] = {};		// P15aq.3: the wire the player was last equipped with (Apply of the same wire does nothing)
 	bool hasEquipped = false;
+	bool spawned = false;			// P15bv.5: he has been in the game (a later invalid loadout kicks him; at connect the connect check refuses him)
+	bool kicked = false;			// P15bv.5: the kick for an invalid loadout was issued
 };
 
+// P15bv.5: the server refuses an invalid loadout (tf_loadout_choice::Validate: malformed, a reject, over the 10-point budget): at connect (the engine shows the reason and
+// disconnects), and later (a changed userinfo or an apply: he is told the reason and kicked). Bots are never checked.
+bool CheckConnect( edict_t *e, char reason[128] );
 void OnUserInfo( CBasePlayer *pl, const char *wire, const char *source );	// re-parses only when the raw value changed
 void PlayerSpawn( CBasePlayer *pl, bool keepCarried );				// both rules classes; bots take today's path
 void Equip( CBasePlayer *pl, const char *why );					// Strip, game_player_equip (humans), Give, select, log, notices
@@ -63,6 +68,7 @@ ApplyResult Apply( CBasePlayer *pl, const char *wire, tf_loadout_choice::Verdict
 void SetSpawnReason( const char *why, int round );
 
 #ifdef TF_DEV_TESTS
+int TestKickLines( void );	// P15bv.5: the number of "TFLOADOUT kick" lines printed so far
 void RegisterDevCvar( void );	// P15as.5: tf_dev_melee_only (-1 auto from the map name, 0 full loadout, 1 melee only)
 void TestForbidMode( bool forbid );	// P15aq.3: the mode refuses the B change (the real modes all allow it)
 int TestRecvLines( void );	// the number of "TFLOADOUT recv" lines printed so far (spam test)
