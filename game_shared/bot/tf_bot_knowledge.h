@@ -18,6 +18,7 @@ constexpr float kForgetSeen = 8.0f;		// LastSeen and Radar entries
 constexpr float kForgetHit = 3.0f;
 constexpr float kForgetHeard = 5.0f;
 constexpr float kForgetServer = 0.5f;		// Q-B12: refreshed every tick anyway
+constexpr float kRadarShotFresh = 3.0f;	// P15by.1: a heard shot (Radar entry) is fresh news for this long (the minimap hold); a Server note does not replace it meanwhile
 constexpr int kServerKnowMax = 8;		// P15y: the Server source notes only the nearest 8 hostile players per tick (a crowded free-for-all must not flood the 16 entries)
 
 struct Entry { int ent; KnowSource src; Vec3 pos; float time, firstSeen; bool carriesC4; };
@@ -57,4 +58,7 @@ private:
 	Vec3 m_bombPos = {};
 	bool m_bombHasPos = false;
 };
+
+// P15by.1: the newest Radar entry (a heard shot) with now - time <= kRadarShotFresh and time > after; nullptr when there is none
+const Entry *FreshShotNews( const Memory &m, float now, float after );
 }

@@ -41,6 +41,9 @@ namespace MinimapMath
 	constexpr float	kRingFeatherFrac = 0.4f;	// the outer feather is at most this fraction of the ring width (a 2 px ring keeps 1.2 px of body)
 	constexpr float	kRingOpacity = 0.45f;		// P14u: ring opacity, carried by the ring texture alpha (the TriAPI ignores vertex alpha)
 	constexpr float	kPinGapPx = 3.0f;		// marker margin when pinned to the rim
+	// P15by.1: marker colours (RGB 0..1): teammates blue, enemies red
+	constexpr float	kTeammateRgb[3] = { 0.25f, 0.55f, 1.0f };
+	constexpr float	kEnemyRgb[3] = { 0.95f, 0.18f, 0.15f };
 	constexpr int	kRadarBgR = 10, kRadarBgG = 15, kRadarBgB = 23;	// = the compose shader VOID_COLOR
 	constexpr int	kRadarBgAlpha = 255;		// opaque
 
@@ -68,6 +71,7 @@ struct MinimapMarker
 	unsigned char		bombKind;	// P15i: tf_bomb_rules::BombKind (1 carried, 2 dropped, 3 planted) for a Bomb marker, 0 for the others
 	bool			onEnemy;	// P15i: a carried bomb on a spotted enemy's diamond (Special Force view), not on a teammate's dot
 	bool			isLocal;	// P15i: a Bomb marker of the local player (he carries it): drawn at the disc centre
+	bool			lastKnown;	// P15by.1: an enemy heard firing: frozen at the firing position (the message origin, never the entity origin)
 };
 
 #define MINIMAP_MAX_RADAR_ENTRIES	64
@@ -97,6 +101,7 @@ private:
 	void RefreshVisible( bool log );
 	void LogBombEntries();
 	int m_loggedBombKind = -1;
+	int m_loggedPlayers = -1;	// P15by.1: teammates * 1000 + enemies of the last logged list
 	bool m_showBombSites = true;
 	bool m_showBombRadar = false;
 	struct RadarEntry { int entindex; int flags; Vector origin; };

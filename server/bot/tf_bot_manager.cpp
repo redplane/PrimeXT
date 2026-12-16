@@ -1283,3 +1283,22 @@ void tf_bot_manager::Frame( void )
 			break;
 	}
 }
+
+// P15by.1 (D15, D19, D20): a heard shot becomes a Radar note of the shooter at the firing position (never aimed at: only Seen allows that), shared by the hearing bot's team
+void tf_bot_manager::OnShotHeard( int botIndex, int shooterIndex, const Vector &firingPos, float now, float dist, int viaHearer )
+{
+	CTfBot *b = Find( botIndex );
+	if( !b )
+		return;
+	b->Mem().Note( shooterIndex, tf_bot::KnowSource::Radar, tf_bot::Vec3{ firingPos.x, firingPos.y, firingPos.z }, now );
+	if( viaHearer > 0 )
+		ALERT( at_console, "TFBOT shot-heard slot=%d shooter=%d dist=%.1fm via=team:%d action=%s\n", botIndex, shooterIndex, dist / 39.37f, viaHearer, b->ShotNewsAction());
+	else
+		ALERT( at_console, "TFBOT shot-heard slot=%d shooter=%d dist=%.1fm via=heard action=%s\n", botIndex, shooterIndex, dist / 39.37f, b->ShotNewsAction());
+}
+
+bool tf_bot_manager::IsFlashedBot( int botIndex, float now )
+{
+	CTfBot *b = Find( botIndex );
+	return b && ( b->SightNow( now ) == tf_bot::Sight::Blind || b->DeafNow( now ));
+}

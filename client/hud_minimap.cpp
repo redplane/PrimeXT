@@ -570,7 +570,7 @@ static int Minimap_DrawImpl( void )
 	// P14u: one translucent ring, grey ramp 200 -> 128 at 45 % (no rim ticks, no outline, no bevel)
 	Tri_GradientRing( L, ringRamp, ringOpacity, bgR / 255.0f, bgG / 255.0f, bgB / 255.0f );
 
-	// markers: teammates (blue dots), spotted enemies (orange diamonds), objectives (lettered badges).
+	// markers: teammates (blue dots), enemies heard firing, or spotted NPCs (red diamonds), objectives (lettered badges).
 	// Out of range teammates and objectives are pinned to the rim, enemies are not.
 	struct Badge { int drawX, drawY; char label[4]; };
 	std::vector<Badge> badges;
@@ -599,12 +599,12 @@ static int Minimap_DrawImpl( void )
 			{
 				float r = pinned ? 2.5f : 3.5f;
 				Tri_FillCircle( sx, sy, r + 1.0f, 12, 0.03f, 0.04f, 0.06f, 0.95f );
-				Tri_FillCircle( sx, sy, r, 12, 0.25f, 0.55f, 1.0f, 1.0f );
+				Tri_FillCircle( sx, sy, r, 12, MinimapMath::kTeammateRgb[0], MinimapMath::kTeammateRgb[1], MinimapMath::kTeammateRgb[2], 1.0f );
 			}
 			else if( m.type == MinimapMarkerType::SpottedEnemy )
 			{
 				Tri_Diamond( sx, sy, 6.0f, 0.03f, 0.04f, 0.06f, 0.95f );
-				Tri_Diamond( sx, sy, 4.5f, 1.0f, 0.55f, 0.1f, 1.0f );
+				Tri_Diamond( sx, sy, 4.5f, MinimapMath::kEnemyRgb[0], MinimapMath::kEnemyRgb[1], MinimapMath::kEnemyRgb[2], 1.0f );
 			}
 			else if( m.type == MinimapMarkerType::Bomb )
 			{

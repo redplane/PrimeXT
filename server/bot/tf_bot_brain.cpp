@@ -284,7 +284,24 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 		// a bot on a mission task does not wander off after every noise (the carrier, the escort, the defuser, the searcher)
 		const bool onMission = m_role == Role::Carry || m_role == Role::Rush || m_role == Role::Fetch || m_role == Role::Escort || m_role == Role::Guard
 			|| m_role == Role::Escape || m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Search || m_role == Role::VipEscape;
-		if( !onMission && !m_tasks.Has( TaskId::FightEnemy ) && !m_tasks.Has( TaskId::HuntEnemy ))
+		// P15by.1 (D18 b, c): a shot heard within 25 m (the minimap rule) is fresh news: the hunt goes to the firing position, also in the roam modes, with no wait after the
+		// last hunt, and it re-targets a hunt that runs for an older one. A bot on a mission or fighting only turns toward it (the pre-aim in perception).
+		bool shotApplied = false;
+		if( const Entry *shot = FreshShotNews( m_mem, now, m_huntDoneAt ))
+		{
+			if( !onMission && !m_tasks.Has( TaskId::FightEnemy ) && shot->time > m_shotNewsAt )
+			{
+				m_shotNewsAt = shot->time;
+				shotApplied = true;
+				m_huntPos = Vector( shot->pos.x, shot->pos.y, shot->pos.z );
+				m_huntUntil = now + 8.0f;
+				m_huntEnt = shot->ent;
+				m_follower.Clear();
+				if( !m_tasks.Has( TaskId::HuntEnemy ))
+					m_tasks.Push( TaskStack::Make( TaskId::HuntEnemy ));
+			}
+		}
+		if( !shotApplied && !onMission && !m_tasks.Has( TaskId::FightEnemy ) && !m_tasks.Has( TaskId::HuntEnemy ))
 		{
 			// news without a sighting: a shot, a footstep, a hit, a radar dot -> walk there (never aim at it unseen)
 			const bool roam = tf_bot_roam_server::Active();		// P15bc.2 (D2): in the roam modes an unseen enemy's server position never starts a hunt
@@ -911,4 +928,15 @@ void CTfBot::PickupStep( CBasePlayer *pl, float dt )
 	}
 	if( WalkTo( pl, m_itemPos, dt, dist < 150.0f ) && dist >= 150.0f )
 		m_tasks.Remove( TaskId::PickupItem );
+}
+
+// P15by.1 (D19): what a heard shot makes this bot do now. Fighting a seen enemy: keep fighting (the view still leads toward the shot when nothing is in sight);
+// a mission role: only turn toward it; otherwise the hunt walks to the firing position.
+const char *CTfBot::ShotNewsAction( void ) const
+{
+	if( m_tasks.Has( TaskId::FightEnemy ))
+		return "fighting";
+	const bool onMission = m_role == Role::Carry || m_role == Role::Rush || m_role == Role::Fetch || m_role == Role::Escort || m_role == Role::Guard
+		|| m_role == Role::Escape || m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Search || m_role == Role::VipEscape;
+	return onMission ? "mission" : "hunt";
 }

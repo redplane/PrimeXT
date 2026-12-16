@@ -114,6 +114,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_ffa_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_spawn_file.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_radar_order.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_radar_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_eye_height.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_eye_model.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/vector.cpp"

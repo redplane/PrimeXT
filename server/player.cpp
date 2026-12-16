@@ -43,6 +43,7 @@
 #include "game.h"
 #include "hltv.h"
 #include "user_messages.h"
+#include "tf_radar.h"
 #include "ropes/CRope.h"
 #include "mathlib.h"
 #include "cycler_weapon.h"
@@ -2873,6 +2874,10 @@ void CBasePlayer::Spawn( void )
 	m_flTfDevForceUntil = 0.0f;
 #endif
 	m_flFlashMuffleEnd = 0.0f;	// P15ag
+	m_flTfFlashAt = -100.0f;	// P15by.1
+	m_flTfFlashImg = 0.0f;
+	m_flTfFlashT = 0.0f;
+	TFRadar_OnPlayerSpawn( this );
 	pev->classname		= MAKE_STRING("player");
 	pev->health		= 100;
 	pev->armorvalue		= 0;
@@ -5330,6 +5335,16 @@ void CBasePlayer::TF_ApplyFlash( float afterimage, float tinnitus, float effectT
 	const unsigned char img = tf_flashbang::PackStrength( afterimage ), tin = tf_flashbang::PackStrength( tinnitus );
 	const float strength = afterimage > tinnitus ? afterimage : tinnitus;
 	const float dur = tf_flashbang::EffectDuration( strength, effectTime );
+	if( afterimage >= tf_flashbang::kMinStrength )	// P15by.1: the afterimage that blinds this player (the bots' rule: the longer remaining wins), read by the radar hearing rule
+	{
+		const tf_flashbang::Pending running = { m_flTfFlashImg, m_flTfFlashAt, m_flTfFlashT };
+		if( !( m_flTfFlashImg > 0.0f ) || tf_flashbang::NewFlashWins( running, gpGlobals->time, afterimage, effectTime ))
+		{
+			m_flTfFlashAt = gpGlobals->time;
+			m_flTfFlashImg = afterimage;
+			m_flTfFlashT = effectTime;
+		}
+	}
 	MESSAGE_BEGIN( MSG_ONE, gmsgTFFlash, NULL, pev );
 		WRITE_BYTE( img );
 		WRITE_BYTE( tin );

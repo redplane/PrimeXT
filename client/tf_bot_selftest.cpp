@@ -3271,6 +3271,56 @@ void TestBotSpacingExempt( void )
 	Check( o.waitFwd || o.lateral != 0.0f, "spacing exempt: the same mate not exempt does" );
 }
 
+// P15by.1 (D16, D17): a heard shot (a Radar entry) is kept against the Server note of every tick for 3 s
+void TestShotNewsMemory( void )
+{
+	Memory m;
+	m.Reset();
+	m.Note( 5, KnowSource::Radar, V( 7, 0, 0 ), 10.0f );
+	m.Note( 5, KnowSource::Server, V( 1, 0, 0 ), 10.1f );
+	m.Note( 5, KnowSource::Server, V( 2, 0, 0 ), 12.9f );
+	m.Note( 5, KnowSource::Server, V( 3, 0, 0 ), 13.0f );
+	const Entry *e = m.LastKnown( 5 );
+	Check( e && e->src == KnowSource::Radar && e->pos.x == 7.0f && m.Count() == 1, "shot news: Server notes at +0.1, +2.9 and +3.0 s keep the Radar entry and its position" );
+	m.Note( 5, KnowSource::Server, V( 4, 0, 0 ), 13.01f );
+	e = m.LastKnown( 5 );
+	Check( e && e->src == KnowSource::Server && e->pos.x == 4.0f, "shot news: a Server note at +3.01 s replaces it" );
+	Memory a;
+	a.Reset();
+	a.Note( 5, KnowSource::Radar, V( 7, 0, 0 ), 10.0f );
+	Check( !a.CanAimAt( 5, 10.1f, 0.0f ) && !a.CanAimAt( 5, 10.0f, 0.0f ), "shot news: a Radar entry is never aimed at" );
+	a.Note( 5, KnowSource::Seen, V( 8, 0, 0 ), 10.2f );
+	e = a.LastKnown( 5 );
+	Check( e && e->src == KnowSource::Seen && e->pos.x == 8.0f, "shot news: a fresh Seen note still replaces the Radar entry" );
+	Memory b;
+	b.Reset();
+	b.Note( 5, KnowSource::Radar, V( 7, 0, 0 ), 10.0f );
+	b.Note( 5, KnowSource::Radar, V( 9, 0, 0 ), 11.0f );
+	b.Note( 5, KnowSource::Server, V( 1, 0, 0 ), 13.5f );
+	e = b.LastKnown( 5 );
+	Check( e && e->src == KnowSource::Radar && e->pos.x == 9.0f && e->time == 11.0f, "shot news: a second Radar note (a new shot) moves the position and restarts the 3 s" );
+}
+
+void TestFreshShotNews( void )
+{
+	Memory m;
+	m.Reset();
+	Check( FreshShotNews( m, 10.0f, 0.0f ) == nullptr, "fresh shot news: none in an empty memory" );
+	m.Note( 1, KnowSource::Server, V( 1, 0, 0 ), 10.0f );
+	m.Note( 2, KnowSource::Heard, V( 2, 0, 0 ), 10.0f );
+	m.Note( 3, KnowSource::Seen, V( 3, 0, 0 ), 10.0f );
+	Check( FreshShotNews( m, 10.0f, 0.0f ) == nullptr, "fresh shot news: none with only Server, Heard and Seen entries" );
+	m.Note( 4, KnowSource::Radar, V( 4, 0, 0 ), 9.0f );
+	m.Note( 5, KnowSource::Radar, V( 5, 0, 0 ), 9.5f );
+	const Entry *e = FreshShotNews( m, 10.0f, 0.0f );
+	Check( e && e->ent == 5, "fresh shot news: with two Radar entries the newest" );
+	Check( FreshShotNews( m, 12.5f, 0.0f ) && FreshShotNews( m, 12.5f, 0.0f )->ent == 5, "fresh shot news: the newest is still fresh at +3.0 s" );
+	Check( FreshShotNews( m, 12.51f, 0.0f ) == nullptr, "fresh shot news: none when the newest is 3.01 s old" );
+	Check( FreshShotNews( m, 10.0f, 9.5f ) == nullptr && FreshShotNews( m, 10.0f, 9.7f ) == nullptr, "fresh shot news: none when its time is not newer than after (equal included)" );
+	e = FreshShotNews( m, 10.0f, 9.2f );
+	Check( e && e->ent == 5, "fresh shot news: an entry newer than after is returned" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -3354,6 +3404,8 @@ void BotSelfTest_f( void )
 	TestBotShieldSpawnRule();
 	TestBotShieldPickup();
 	TestBotShieldRoles();
+	TestShotNewsMemory();	// P15by.1
+	TestFreshShotNews();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

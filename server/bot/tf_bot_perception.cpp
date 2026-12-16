@@ -446,6 +446,12 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 			pc.preAimPos = enemy->pev->origin + Vector( 0, 0, 20 );
 		}
 	}
+	// P15by.1 (D18 a): a shot heard within 25 m (a fresh Radar entry) replaces the pre-aim target: the view leads toward the firing position, whatever the distance
+	if( const tf_bot::Entry *shot = tf_bot::FreshShotNews( mem, now, -1.0e9f ))
+	{
+		pc.preAim = true;
+		pc.preAimPos = Vector( shot->pos.x, shot->pos.y, shot->pos.z + 20.0f );
+	}
 	if( mem.Drops() != dropsBefore )
 	{
 		static float s_nextFullLog[33];
