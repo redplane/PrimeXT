@@ -32,6 +32,7 @@ GNU General Public License for more details.
 #include "jigglebones.h"
 #include "tbnfile.h"
 #include "studio_material.h"
+#include "tf_viewmodel_style.h"
 #include <stdint.h>
 
 #define EVENT_CLIENT	5000		// less than this value it's a server-side studio events
@@ -155,6 +156,7 @@ public:
 	// P13h: posing with the shared CStudioBoneSetup (the sling anchors, the self-test)
 	bool StudioPoseReference( model_t *mod, matrix3x4 *out, int *aimSeq, int *gaitSeq );
 	bool StudioPoseSequence0( model_t *mod, matrix3x4 *out );
+	bool StudioPoseSequence( model_t *mod, matrix3x4 *out, int sequence, float cycle );	// P15bu.1: posed in `sequence` at `cycle` (0 to 1), identity root
 	bool StudioPoseLayers( model_t *mod, matrix3x4 *out, int aim, float aimCycle, int gait, float gaitCycle );
 	// Construction/Destruction
 	CStudioModelRenderer( void );
@@ -666,6 +668,15 @@ public:
 
 	bool	ComputeCustomFov( matrix4x4 &projMatrix, matrix4x4 &worldViewProjMatrix );
 
+	// P15bu.1: the view-model profile read from the model's own key-values (tf_viewmodel_style.h), cached for one model
+	const tf_viewmodel_style::Profile &ViewModelProfile( model_t *mod );
+	model_t	*m_profileModel = NULL;
+	char	m_profileName[64] = "";
+	tf_viewmodel_style::Profile m_profile;
+	int	m_profileLogW = 0, m_profileLogH = 0;	// the TFVIEWMODEL line is printed again when the model or the window size changes
+	model_t	*m_profileLogModel = NULL;
+	int	m_profileLogKind = -1;
+
 	void	RestoreNormalFov( matrix4x4 &projMatrix, matrix4x4 &worldViewProjMatrix );
 
 	// Draw view model (at end the frame)
@@ -797,6 +808,9 @@ inline bool R_StudioViewModelTip( Vector &tip )
 {
 	return g_StudioRenderer.StudioViewModelTip( tip );
 }
+
+// P15bu.1: the view-model profile (tf_viewmodel_style.h) of the model the player holds
+const tf_viewmodel_style::Profile &R_ViewModelProfile( void );
 
 // P15r: the view model camera bone's rotation relative to the model root, whether a tilt sequence was playing, and its age in frames
 inline bool R_StudioGetViewModelCameraTilt( Vector4D &tilt, bool &tiltSequence, int &ageFrames )

@@ -43,6 +43,9 @@ GNU General Public License for more details.
 #include "tf_model_guard.h"
 #include "tf_studio_blend.h"
 #include "tf_view_tilt.h"
+#include "tf_viewmodel_style.h"
+#include <set>
+#include <string>
 #include "tf_load_entity.h"
 #include <vector>
 
@@ -1655,7 +1658,8 @@ bool CStudioModelRenderer :: StudioViewModelTip( Vector &tip )
 
 	tf_back_fit::Frame f;
 	f.o = Vector( 0, 0, 0 ); f.x = Vector( 1, 0, 0 ); f.y = Vector( 0, 1, 0 ); f.z = Vector( 0, 0, 1 );
-	const int n = tf_back_fit::SkinFrame( m_pStudioHeader, m_pModelInstance->m_pbones, f, verts, 60000 );
+	// P15bu.1: a bone-weighted model is skinned with its poseToBone, as it is drawn
+	const int n = tf_back_fit::SkinFrame( m_pStudioHeader, m_pModelInstance->m_pbones, f, verts, 60000, -1, nullptr, m_pModelInstance->m_pModel ? m_pModelInstance->m_pModel->poseToBone : nullptr );
 	if( n <= 0 )
 		return false;
 
@@ -2578,12 +2582,24 @@ P13h: a model posed in its sequence 0, frame 0, identity root (a weapon w_ model
 */
 bool CStudioModelRenderer :: StudioPoseSequence0( model_t *mod, matrix3x4 *out )
 {
+	return StudioPoseSequence( mod, out, 0, 0.0f );
+}
+
+/*
+====================
+StudioPoseSequence
+
+P15bu.1: the same, in any sequence at any cycle (0 to 1): the view-model near-plane self-test poses every frame of a v_ model with it.
+====================
+*/
+bool CStudioModelRenderer :: StudioPoseSequence( model_t *mod, matrix3x4 *out, int sequence, float cycle )
+{
 	studiohdr_t *hdr = ( mod && mod->type == mod_studio ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( mod ) : NULL;
 	static Vector	pos[MAXSTUDIOBONES];
 	static Vector4D	q[MAXSTUDIOBONES];
 	float		poseparams[MAXSTUDIOPOSEPARAM];
 
-	if( !hdr || hdr->numbones <= 0 || hdr->numbones > MAXSTUDIOBONES || hdr->numseq <= 0 )
+	if( !hdr || hdr->numbones <= 0 || hdr->numbones > MAXSTUDIOBONES || hdr->numseq <= 0 || sequence < 0 || sequence >= hdr->numseq )
 		return false;
 
 	studiohdr_t *oldheader = m_pStudioHeader;
@@ -2593,7 +2609,7 @@ bool CStudioModelRenderer :: StudioPoseSequence0( model_t *mod, matrix3x4 *out )
 	m_boneSetup.SetStudioPointers( hdr, poseparams );
 	m_boneSetup.CalcDefaultPoseParameters( poseparams );
 	m_boneSetup.InitPose( pos, q );
-	m_boneSetup.AccumulatePose( NULL, pos, q, 0, 0.0f, 1.0f );
+	m_boneSetup.AccumulatePose( NULL, pos, q, sequence, cycle, 1.0f );
 	mstudiobone_t *pbones = (mstudiobone_t *)((byte *)hdr + hdr->boneindex);
 	for( int i = 0; i < hdr->numbones; i++ )
 	{
@@ -3054,10 +3070,72 @@ void CStudioModelRenderer :: RunViewModelEvents( void )
 	RI->currentmodel = NULL;
 }
 
+/*
+====================
+ViewModelProfile
+
+P15bu.1: the view-model settings of a v_ model, read from the "viewmodel" block of its own key-values (tf_viewmodel_style.h). No block: the GoldSrc profile, exactly the
+code before this task. A block with a bad value: GoldSrc plus one TFVIEWMODEL warning per model per session. Cached for the last model.
+====================
+*/
+const tf_viewmodel_style::Profile &CStudioModelRenderer :: ViewModelProfile( model_t *mod )
+{
+	static const tf_viewmodel_style::Profile goldSrc;
+
+#ifdef TF_DEV_TESTS
+	// test-build tools: tf_dev_viewmodel_goldsrc 1 forces the GoldSrc profile, tf_dev_viewmodel_fov > 0 treats the model as if its block said that fov (znear 1)
+	{
+		static tf_viewmodel_style::Profile forced;
+		if( gEngfuncs.pfnGetCvarFloat( "tf_dev_viewmodel_goldsrc" ) != 0.0f )
+			return goldSrc;
+		const float devFov = gEngfuncs.pfnGetCvarFloat( "tf_dev_viewmodel_fov" );
+		if( devFov > 0.0f )
+		{
+			forced.fromModel = true;
+			forced.fov = devFov;
+			forced.zNear = tf_viewmodel_style::kDefaultZNear;
+			return forced;
+		}
+	}
+#endif
+
+	if( !mod || mod->type != mod_studio )
+		return goldSrc;
+
+	if( mod == m_profileModel && !Q_stricmp( mod->name, m_profileName ))
+		return m_profile;
+
+	const studiohdr_t *hdr = (const studiohdr_t *)IEngineStudio.Mod_Extradata( mod );
+	if( !hdr )
+		return goldSrc;	// not loaded yet: ask again next frame
+
+	tf_viewmodel_style::Profile p;
+	const tf_viewmodel_style::ParseResult r = tf_viewmodel_style::ParseFromHeader( hdr, p );
+	if( r != tf_viewmodel_style::ParseResult::Ok )
+	{
+		p = tf_viewmodel_style::Profile();
+		if( r != tf_viewmodel_style::ParseResult::NoBlock )
+		{
+			static std::set<std::string> warned;
+			if( warned.insert( mod->name ).second )
+				gEngfuncs.Con_Printf( "TFVIEWMODEL warning model=%s reason=%s\n", mod->name, tf_viewmodel_style::ParseResultName( r ));
+		}
+	}
+
+	m_profileModel = mod;
+	Q_strncpy( m_profileName, mod->name, sizeof( m_profileName ));
+	m_profile = p;
+	return m_profile;
+}
+
+// P15bu.1: the profile of the view model the player holds (r_view.cpp places the model by it)
+const tf_viewmodel_style::Profile &R_ViewModelProfile( void )
+{
+	return g_StudioRenderer.ViewModelProfile( MODEL_HANDLE( gHUD.m_iViewModelIndex ));
+}
+
 bool CStudioModelRenderer :: ComputeCustomFov( matrix4x4 &projMatrix, matrix4x4 &worldViewProjMatrix )
 {
-	float flDesiredFOV = 90.0f;
-
 	// bound FOV values
 	if( m_pCvarViewmodelFov->value < 50 )
 		gEngfuncs.Cvar_SetValue( "cl_viewmodel_fov", 50 );
@@ -3067,30 +3145,38 @@ bool CStudioModelRenderer :: ComputeCustomFov( matrix4x4 &projMatrix, matrix4x4 
 	if (m_pCvarViewmodelZNear->value <= 0.0)
 		m_pCvarViewmodelZNear->value = 4.0f;
 
-	// Find the offset our current FOV is from the default value
-	const float flFOVOffset = 90.0f - (float)RI->view.fov_x;
-	const float viewmodelZNear = m_pCvarViewmodelZNear->value;
+	// any other draw type: the world projection, unchanged
+	if( m_iDrawModelType != DRAWSTUDIO_VIEWMODEL )
+		return false;
 
-	switch( m_iDrawModelType )
+	// P15bu.1: the profile of the model (GoldSrc when it has no block, then the legacy arithmetic inside Compute)
+	model_t *vmodel = MODEL_HANDLE( gHUD.m_iViewModelIndex );
+	const tf_viewmodel_style::Profile &profile = ViewModelProfile( vmodel );
+	float worldFovX = RI->view.fov_x;
+	const float worldFovY = V_CalcFov( worldFovX, ScreenWidth, ScreenHeight );
+	const tf_viewmodel_style::Projection pr = tf_viewmodel_style::Compute( profile, m_pCvarViewmodelFov->value, m_pCvarViewmodelZNear->value, RI->view.fov_x, worldFovY, ScreenWidth, ScreenHeight );
+
+	// Adjust the viewmodel's FOV to move with any FOV offsets on the viewer's end
+	m_flViewmodelFov = pr.fovX;
+
+	if( vmodel != m_profileLogModel || ScreenWidth != m_profileLogW || ScreenHeight != m_profileLogH || ( profile.fromModel ? 1 : 0 ) != m_profileLogKind )
 	{
-	case DRAWSTUDIO_VIEWMODEL:
-		// Adjust the viewmodel's FOV to move with any FOV offsets on the viewer's end
-		m_flViewmodelFov = flDesiredFOV = m_pCvarViewmodelFov->value - flFOVOffset;
-		break;
-	default:	// failed case, unchanged
-		flDesiredFOV = RI->view.fov_x;
-		break;
+		m_profileLogModel = vmodel;
+		m_profileLogKind = profile.fromModel ? 1 : 0;
+		m_profileLogW = ScreenWidth;
+		m_profileLogH = ScreenHeight;
+		char fovText[16];
+		if( profile.fromModel ) Q_snprintf( fovText, sizeof( fovText ), "%.2f", profile.fov ); else Q_strcpy( fovText, "-" );
+		gEngfuncs.Con_DPrintf( "TFVIEWMODEL model=%s profile=%s fov=%s fovX=%.2f fovY=%.2f znear=%.2f up=%.2f custom=%d\n", vmodel ? vmodel->name : "-", profile.fromModel ? "model" : "goldsrc",
+			fovText, pr.fovX, pr.fovY, pr.zNear, tf_viewmodel_style::OriginUp( profile, gEngfuncs.pfnGetCvarFloat( "viewsize" )), pr.custom ? 1 : 0 );
 	}
 
-	// calc local FOV
-	float fov_x = flDesiredFOV;
-	float fov_y = V_CalcFov( fov_x, ScreenWidth, ScreenHeight );
-
-	if( fov_x != RI->view.fov_x )
+	if( pr.custom )
 	{
+		const float fov_x = pr.fovX, fov_y = pr.fovY;
 		projMatrix = RI->view.projectionMatrix;
 		worldViewProjMatrix = RI->view.worldProjectionMatrix;
-		R_SetupProjectionMatrix( fov_x, fov_y, RI->view.projectionMatrix, viewmodelZNear );
+		R_SetupProjectionMatrix( fov_x, fov_y, RI->view.projectionMatrix, pr.zNear );
 		RI->view.worldProjectionMatrix = RI->view.projectionMatrix.Concat( RI->view.worldMatrix );
 		RI->view.worldProjectionMatrix.CopyToArray( RI->glstate.modelviewProjectionMatrix );
 		RI->view.projectionMatrix.CopyToArray( RI->glstate.projectionMatrix );
