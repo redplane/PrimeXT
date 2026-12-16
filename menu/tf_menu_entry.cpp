@@ -93,7 +93,7 @@ void MenuDump_f( void )
 	Con_Printf( "TFMENUITEMS menu=%s focus=%s items=%s\n", w->szName ? w->szName : "", focus && focus->szName ? focus->szName : "", items );
 }
 
-// tf_dev_createserver <action> [value]: open, room, play <label>, mode (alias of play: Default is Bomb Defuse), map, target, players, roundtime <text>, kills <n>, time <n>, bots 0|1, botdiff <name|0..3>, password, opendrop play|map|botdiff, closedrop, nomap, ok, loadouts, cancel, state
+// tf_dev_createserver <action> [value]: open, room, play <label>, mode (alias of play: Default, Team Deathmatch, Free for all), map, target, players, roundtime <text>, kills <n>, time <n>, bots 0|1, botdiff <name|0..3>, password, opendrop play|map|botdiff, closedrop, nomap, ok, loadouts, cancel, state
 void CreateServerDev_f( void )
 {
 	const char *action = EngFuncs::CmdArgc() > 1 ? EngFuncs::CmdArgv( 1 ) : "";
