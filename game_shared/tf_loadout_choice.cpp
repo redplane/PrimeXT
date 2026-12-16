@@ -38,7 +38,7 @@ const Choice kChoices[] = {
 	{ "weapon_coltpython", "coltpython", Slot::Secondary, "Colt Python" },
 	{ "weapon_glock17",    "glock17",    Slot::Secondary, "Glock 17" },
 	{ "weapon_deagle",     "deagle",     Slot::Secondary, "Desert Eagle" },	// P15ay.1
-	{ "weapon_fiveseven",   "fiveseven",  Slot::Secondary, "Five-seveN" },	// P15bl.1
+	{ "weapon_fiveseven",   "fiveseven",  Slot::Secondary, "Five Seven" },	// P15bl.1; P15bq.1 (human 2026-12-16): shown as "Five Seven"
 	{ "weapon_tmp",        "tmp",        Slot::Secondary, "TMP" },	// P15aw, P15bn.1: a machine pistol
 	{ "weapon_knife",      "knife",      Slot::Melee,     "Knife" },
 	{ "weapon_m61",        "m61",        Slot::Explosive, "M61" },
