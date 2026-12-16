@@ -18,7 +18,7 @@ constexpr int kFormat = 1, kMaxProfiles = 10, kLoadouts = 3, kNameMax = 24;
 constexpr const char *kFileName = "loadouts.json";
 constexpr const char *kDirEnv = "TF_LOADOUT_DIR";
 
-struct Loadout { std::string slot[tf_loadout_choice::kSlotCount]; };	// stored class names, "" empty; unknown names are kept
+struct Loadout { std::string slot[tf_loadout_choice::kSlotCount]; int count[tf_loadout_choice::kSlotCount] = {}; };	// stored class names, "" empty; unknown names are kept. count (P15bv.4): the grenade count of a grenade slot (1 when the file has none; a hand-edited out-of-range value is kept, 1..99), 0 for the other slots
 struct Profile { std::string name; int selectedLoadout = 0; Loadout loadouts[kLoadouts]; };	// 0-based in memory, 1-based in the file
 struct Store { std::vector<Profile> profiles; int selectedProfile = -1; };
 
@@ -48,6 +48,10 @@ bool DeleteProfile( Store &s, int index );			// the selected one -> the next, el
 bool SelectProfile( Store &s, int index );
 bool SelectLoadout( Store &s, int loadout );			// 0-2
 enum class PlaceResult { Placed, NotChoosable, NoProfile };
+// P15bv.4: the count of a grenade slot (1..tf_loadout_choice::kMaxGrenadeCount). Remove (ClearSlot) empties the slot and zeroes the count.
+enum class CountResult { Set, NoProfile, NotGrenadeSlot, Empty, OutOfRange };
+CountResult SetGrenadeCount( Store &s, int loadout, tf_loadout_choice::Slot slot, int count );
+CountResult StepGrenadeCount( Store &s, int loadout, tf_loadout_choice::Slot slot, int delta );	// count + delta, refused below 1 or above the cap
 PlaceResult PlaceWeapon( Store &s, int loadout, const char *classname, tf_loadout_choice::Slot *placed );	// into its own slot, replacing
 bool ClearSlot( Store &s, int loadout, tf_loadout_choice::Slot slot );	// false (nothing changed) for the Melee slot: it is never emptied
 unsigned LoadoutMarks( const Profile &p, const char *classname );	// bit i set = in loadout i + 1

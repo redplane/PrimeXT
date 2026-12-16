@@ -15,10 +15,10 @@ namespace tf_loadout_choice
 
 enum class Slot : unsigned char { Primary = 0, Secondary, Melee, Explosive, Flash, Armor };	// P15bv.2: Armor is the sixth slot (Kevlar or Kevlar + Helmet; not a weapon)
 constexpr int kSlotCount = 6;
-constexpr int kWireVersion = 2;	// BuildWire writes it; ParseWire also reads 1 (no armour field)
+constexpr int kWireVersion = 3;	// BuildWire writes it; ParseWire also reads 1 (no armour field) and 2 (no grenade counts)
 constexpr int kMinWireVersion = 1;
-int WireFieldCount( int version );	// P15bv.2: 1 -> 6, 2 -> 7, any other version 0
-constexpr int kMaxWireLength = 63;
+int WireFieldCount( int version );	// P15bv.2, P15bv.4: 1 -> 6, 2 -> 7, 3 -> 9, any other version 0
+constexpr int kMaxWireLength = 79;	// P15bv.4: was 63 (the longest v3 wire is 64: 60 + the two counts)
 constexpr int kMaxTokenLength = 16;
 constexpr const char *kUserInfoKey = "_tfl";	// a "_" key is never sent to the other clients by the engine
 
@@ -38,7 +38,11 @@ const Choice &At( int index );
 const Choice *FindByClassname( const char *classname );	// exact match; nullptr if not choosable
 const Choice *FindByToken( const char *token );		// exact match
 
-struct Loadout { const Choice *slot[kSlotCount]; };	// nullptr = empty
+// P15bv.4 (human 2026-12-16): a grenade slot holds a count, 1 to 5 (the carry cap of a grenade type, tf_grenade::kMaxPerSlot; a self-test checks they agree)
+constexpr int kMaxGrenadeCount = 5, kDefaultGrenadeCount = 1;
+bool IsGrenadeSlot( Slot s );				// Explosive, Flash
+// nullptr = empty; count is 0 for an empty slot, 1 for a filled weapon or armour slot, 1..kMaxGrenadeCount for a filled grenade slot (ParseWire sets it; a hand-built Loadout sets it for a grenade slot)
+struct Loadout { const Choice *slot[kSlotCount]; int count[kSlotCount]; };
 
 // P15bv.2: the armour of a loadout (the Armor slot: item_kevlar or item_assaultsuit; they are not weapons, never in the weapon registry)
 enum class ArmorKind : unsigned char { None = 0, Kevlar, KevlarHelmet };
@@ -56,7 +60,7 @@ bool IsMeleeChoice( const char *classname );	// a catalogue row in Slot::Melee
 // index of the slot to put in hand at spawn: the highest weight, ties -> the lower slot index; -1 = none; weights[s] < 0 = nothing given in slot s
 int PickInHand( const int weights[kSlotCount] );
 
-enum class Reject : unsigned char { None = 0, Unknown, WrongSlot, NotChoosable };
+enum class Reject : unsigned char { None = 0, Unknown, WrongSlot, NotChoosable, BadCount };	// BadCount (P15bv.4): a grenade count that is missing, not 1..5, or without a grenade
 enum class Malformed : unsigned char { None = 0, TooLong, Fields, Version };
 
 struct SlotReject { Slot slot; Reject why; char token[kMaxTokenLength + 1]; };	// token sanitised (printable, cut to 16)
@@ -87,7 +91,7 @@ int RowForTrackClick( int row, int clickY, const ScrollThumb &thumb, int items, 
 int RowForThumbDrag( int thumbTopY, int trackY, int trackH, int thumbH, int items, int cols, int visibleRows );	// the row whose thumb top is nearest thumbTopY, clamped
 
 int BuildWire( const Loadout &loadout, char *out, int size );	// the length written, -1 if size is too small
-const char *RejectName( Reject r );		// "", "unknown", "wrong-slot", "not-choosable"
+const char *RejectName( Reject r );		// "", "unknown", "wrong-slot", "not-choosable", "bad-count"
 const char *MalformedName( Malformed m );	// "none", "too-long", "fields", "version"
 
 // P15aq.3: the in-game change (B). The rule is pure; the server judges, the client and the menu only show the verdict it sends.

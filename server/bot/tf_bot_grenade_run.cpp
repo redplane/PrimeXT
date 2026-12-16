@@ -115,7 +115,7 @@ void CTfBot::GiveRoundGrenades( CBasePlayer *pl, const char *why )
 	const bool meleeOnly = tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly;
 	const bool banned = tf_vip_server::Banned( pl, WEAPON_M61 );
 	const int held[2] = { GrenadeCount( pl, GrenadeKind::Frag ), GrenadeCount( pl, GrenadeKind::Flash ) };
-	const int maxCarry[2] = { DefOfKind( GrenadeKind::Frag ).maxCarry, DefOfKind( GrenadeKind::Flash ).maxCarry };
+	const int maxCarry[2] = { GrenadeCarryFor( true, DefOfKind( GrenadeKind::Frag ).maxCarry ), GrenadeCarryFor( true, DefOfKind( GrenadeKind::Flash ).maxCarry ) };	// P15bv.4: a bot carries 2
 	const GrenadeCounts want = BotGrenadeCounts( banned, meleeOnly, vip, held, maxCarry );
 	const GrenadeKind kinds[2] = { GrenadeKind::Frag, GrenadeKind::Flash };
 	const int target[2] = { want.frag, want.flash };
@@ -126,7 +126,10 @@ void CTfBot::GiveRoundGrenades( CBasePlayer *pl, const char *why )
 		const char *cls = ClassOfKind( kinds[i] );
 		if( !FindItem( pl, cls ) && !tf_loadout_server::TF_GiveLoadoutItem( pl, cls ))
 			continue;
-		tf_loadout_server::TopUpReserve( pl, cls );
+		// P15bv.4: exactly the missing count (TopUpReserve would fill to the human cap of 5)
+		const int have = GrenadeCount( pl, kinds[i] );
+		if( have < target[i] )
+			pl->GiveAmmo( target[i] - have, (char *)DefOfKind( kinds[i] ).ammoName, target[i] );
 	}
 	ALERT( at_console, "TFBOT grenades slot=%d m61=%d flashbang=%d why=%s banned=%d\n", m_index, GrenadeCount( pl, GrenadeKind::Frag ), GrenadeCount( pl, GrenadeKind::Flash ), why ? why : "", banned ? 1 : 0 );
 	{

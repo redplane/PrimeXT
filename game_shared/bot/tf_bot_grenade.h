@@ -78,6 +78,10 @@ Vec3 AimPointFor( const Vec3 &from, const Vec3 &landing );	// the landing pulled
 struct TeamSpot { Vec3 pos; float until; };
 bool SpotTaken( const TeamSpot *spots, int n, const Vec3 &p, float now );
 
+// P15bv.4 (human 2026-12-16): a grenade type carries up to 5 (tf_grenade::kMaxPerSlot), a human the count of his loadout; a bot never holds more than 2 of a type, pick-ups included
+constexpr int kBotGrenadeCarry = 2;
+inline int GrenadeCarryFor( bool isBot, int maxCarry ) { return ( isBot && maxCarry > kBotGrenadeCarry ) ? kBotGrenadeCarry : maxCarry; }
+
 // D1: what a bot carries at a round start: the target counts (frag, flash)
 struct GrenadeCounts { int frag, flash; };
 GrenadeCounts BotGrenadeCounts( bool bannedFrag, bool meleeOnly, bool isVip, const int held[2], const int maxCarry[2] );

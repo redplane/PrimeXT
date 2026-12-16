@@ -31,6 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_vip.h"
 #include "bot/tf_bot_blind.h"
 #include "bot/tf_bot_grenade.h"
+#include "weapons/tf_grenade.h"
 #include "bot/tf_bot_shield.h"
 #include "bot/tf_bot_react.h"
 #include "bot/tf_bot_spacing.h"
@@ -1947,6 +1948,18 @@ void TestBotGrenadeGive( void )
 	Check( c.frag == 0 && c.flash == 0, "grenade give: banned on a melee-only map: nothing" );
 }
 
+// P15bv.4 (human 2026-12-16): the grenade carry is 5 for a human, a bot never holds more than 2 of a type
+void TestBotGrenadeCarry( void )
+{
+	Check( kBotGrenadeCarry == 2 && tf_grenade::kMaxPerSlot == 5, "P15bv.4 bot carry: bots carry at most 2, the grenade types 5" );
+	Check( GrenadeCarryFor( true, 5 ) == 2 && GrenadeCarryFor( false, 5 ) == 5 && GrenadeCarryFor( true, 1 ) == 1 && GrenadeCarryFor( false, 1 ) == 1, "P15bv.4 bot carry: a bot is capped at 2, a human keeps the type's cap, a type that carries 1 stays 1" );
+	const int none[2] = { 0, 0 }, cap[2] = { GrenadeCarryFor( true, 5 ), GrenadeCarryFor( true, 5 ) }, five[2] = { 5, 5 };
+	GrenadeCounts c = BotGrenadeCounts( false, false, false, none, cap );
+	Check( c.frag == 2 && c.flash == 2, "P15bv.4 bot carry: the round give with the cap of 5 still gives a bot 2 + 2" );
+	c = BotGrenadeCounts( false, false, false, five, cap );
+	Check( c.frag == 5 && c.flash == 5, "P15bv.4 bot carry: a bot already holding 5 is never stripped by the round give (and never topped up)" );
+}
+
 // ---- P15ba.8: bots and the shield ----
 int ShIdOf( const char *classname )
 {
@@ -3299,6 +3312,7 @@ void BotSelfTest_f( void )
 	TestBotThrowWill();
 	TestBotSpotTaken();
 	TestBotGrenadeGive();
+	TestBotGrenadeCarry();
 	TestBotShieldParts();
 	TestBotShieldThroughWeapons();
 	TestBulletForWeaponCoversGuns();

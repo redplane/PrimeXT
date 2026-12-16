@@ -34,6 +34,7 @@ public:
 	// handlers: the widgets and tf_dev_loadoutmenu call exactly these. true = done, false = refused (the status line says why)
 	bool OnCard( const char *classname );
 	bool OnRemove( tf_loadout_choice::Slot slot );
+	bool OnGrenadeCount( tf_loadout_choice::Slot slot, int delta );	// P15bv.4: the "-" and "+" of a grenade cell (1 to 5); pre-join only; false when refused (the status line says why)
 	bool OnTab( int loadout );				// 0-2
 	bool OnFilter( tf_loadout_choice::Filter f );
 	bool OnScroll( int notches );				// P15bv.1: the wheel; notches > 0 scroll down. false when the tab does not scroll or the screen is in game
@@ -106,6 +107,7 @@ private:
 	CMenuAction m_noProfile, m_btnCreate;
 	CMenuAction m_rowBg[tf_loadout_choice::kSlotCount], m_rowKind[tf_loadout_choice::kSlotCount], m_rowName[tf_loadout_choice::kSlotCount], m_rowRemove[tf_loadout_choice::kSlotCount];
 	CMenuAction m_filterBtn[tf_loadout_choice::kFilterCount];
+	CMenuAction m_cntMinus[2], m_cntPlus[2];		// P15bv.4: the count buttons of the explosive (0) and flash (1) cells
 	CMenuAction m_card[tf_menu_style::kVisibleCards], m_cardKind[tf_menu_style::kVisibleCards], m_cardMark[tf_menu_style::kVisibleCards];
 	CMenuAction m_scrollTrack, m_scrollThumb;		// P15bv.1
 	CMenuAction m_emptyNote, m_readOnlyNote, m_statusLine;
