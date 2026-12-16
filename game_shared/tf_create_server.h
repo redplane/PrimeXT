@@ -48,14 +48,14 @@ enum class StartCheck : unsigned char { Ok = 0, NoMap, BadPassword, MapNotForPla
 // NoMap first (no map, or not installed), then BadPassword; Ok fills `out`
 StartCheck Plan( const Form &f, bool mapInstalled, StartPlan &out );
 // ---- P15bs.1: game play first ----
-enum class GamePlay : unsigned char { BombDefuse = 0, TeamRounds, VipAssassination, TeamDeathmatch, FreeForAll, Count };
-const char *GamePlayName( GamePlay g );	// "Bomb Defuse", "Team Rounds", "VIP Assassination", "Team Deathmatch", "Free For All"; "" out of range
-bool GamePlayFromSaved( const char *saved, GamePlay &out );	// a GamePlayName (case-insensitive); false and BombDefuse otherwise
-GamePlay GamePlayFromOld( const char *savedMode, const char *savedMap );	// the P15ax.4 ui_tf_cs_mode / ui_tf_cs_map translated
-constexpr GamePlay kDefaultGamePlay = GamePlay::BombDefuse;
-bool IsRoundBased( GamePlay g );	// BombDefuse, TeamRounds, VipAssassination
-Mode ModeFor( GamePlay g );	// round game plays -> Mode::Default (the map prefix decides), TDM -> TeamDeathmatch, FFA -> FreeForAll
-bool MapFits( GamePlay g, const char *map );	// the map list of a game play (letter case of the prefix ignored); nullptr and "" fit nothing
+enum class GamePlay : unsigned char { Default = 0, TeamDeathmatch, FreeForAll, Count };	// P15bs.2: only three
+const char *GamePlayName( GamePlay g );	// "Default", "Team Deathmatch", "Free For All"; "" out of range
+bool GamePlayFromSaved( const char *saved, GamePlay &out );	// a GamePlayName or a P15bs.1 round label ("Bomb Defuse", "Team Rounds", "VIP Assassination" -> Default), case-insensitive; false and Default otherwise
+GamePlay GamePlayFromOld( const char *savedMode );	// the P15ax.4 ui_tf_cs_mode translated: Team Deathmatch, Free for all, anything else Default
+constexpr GamePlay kDefaultGamePlay = GamePlay::Default;
+bool IsRoundBased( GamePlay g );	// Default only (the server detects the mission from the map prefix)
+Mode ModeFor( GamePlay g );	// Default -> Mode::Default (the map prefix decides), TDM -> TeamDeathmatch, FFA -> FreeForAll
+bool MapFits( GamePlay g, const char *map );	// Default: de_ as_ cs_ fy_ aim_ maps; TDM / FFA: every map (letter case of the prefix ignored); nullptr and "" fit nothing
 
 constexpr int kKillChoiceCount = 3, kTimeChoiceCount = 3;
 constexpr int kTdmKills[kKillChoiceCount] = { 50, 100, 150 };

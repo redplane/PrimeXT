@@ -1,8 +1,8 @@
 /*
 tf_create_server_menu.cpp - Tactical Force P15ax.4: the Create server form
 
-P15bs.1: the game play comes first. Rows (label on the left, control on the right): Room name, Game play, Map (only the maps of the game play, by name),
-Round time + Rounds (round game plays) or Kill limit + Time limit (Team Deathmatch, Free For All), Fill with bots, Bot difficulty, Players, Password; buttons OK, Cancel
+P15bs.1: the game play comes first (P15bs.2: Default, Team Deathmatch or Free For All; Default = the round play, the mission found from the map prefix). Rows (label on the left, control on the right): Room name, Game play, Map (only the maps of the game play, by name),
+Round time + Rounds (Default) or Kill limit + Time limit (Team Deathmatch, Free For All), Fill with bots, Bot difficulty, Players, Password; buttons OK, Cancel
 (P15bg.1: Loadouts moved to the Multiplayer screen).
 OK starts a listen server like the stock create-game screen did: exec the listen server config, then the form's values win over the config.
 
@@ -335,7 +335,7 @@ void CTFCreateServerMenu::LoadSaved( void )
 	room.SetBuffer( EngFuncs::GetCvarString( "ui_tf_cs_room" ));
 	cs::GamePlay g;
 	if( !cs::GamePlayFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_play" ), g ))
-		g = cs::GamePlayFromOld( EngFuncs::GetCvarString( "ui_tf_cs_mode" ), EngFuncs::GetCvarString( "ui_tf_cs_map" ));	// a host of the P15ax.4 form
+		g = cs::GamePlayFromOld( EngFuncs::GetCvarString( "ui_tf_cs_mode" ));	// a host of the P15ax.4 form
 	play.SelectItem( (int)g, false );
 	m_maps.clear();
 	RefreshMaps( EngFuncs::GetCvarString( "ui_tf_cs_map" ));
@@ -609,7 +609,7 @@ std::string tf_create_server_menu::Dev( const char *action, const char *value )
 	if( a == "play" ) return m->SetGamePlay( v.c_str()) ? "ok" : "refused unknown-play";
 	if( a == "mode" )	// the P15ax.4 action, kept for old scripts: Default is Bomb Defuse
 	{
-		const cs::GamePlay g = cs::GamePlayFromOld( v.c_str(), "" );
+		const cs::GamePlay g = cs::GamePlayFromOld( v.c_str());
 		return m->SetGamePlay( cs::GamePlayName( g )) ? "ok" : "refused unknown-mode";
 	}
 	if( a == "map" ) return m->SetMap( v.c_str()) ? "ok" : "refused unknown-map";

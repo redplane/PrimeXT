@@ -193,19 +193,26 @@ StartCheck Plan( const Form &f, bool mapInstalled, StartPlan &out )
 	out.players = PlayersFromSaved( std::to_string( f.players ).c_str());
 	return StartCheck::Ok;
 }
-// ---- P15bs.1: game play first ----
+// ---- P15bs.1: game play first; P15bs.2: only three game plays ----
 const char *GamePlayName( GamePlay g )
 {
 	switch( g )
 	{
-	case GamePlay::BombDefuse: return "Bomb Defuse";
-	case GamePlay::TeamRounds: return "Team Rounds";
-	case GamePlay::VipAssassination: return "VIP Assassination";
+	case GamePlay::Default: return "Default";
 	case GamePlay::TeamDeathmatch: return "Team Deathmatch";
 	case GamePlay::FreeForAll: return "Free For All";
 	default: break;
 	}
 	return "";
+}
+
+static bool SameLabel( const char *a, const char *b )
+{
+#ifdef _WIN32
+	return !_stricmp( a, b );
+#else
+	return !strcasecmp( a, b );
+#endif
 }
 
 bool GamePlayFromSaved( const char *saved, GamePlay &out )
@@ -216,20 +223,19 @@ bool GamePlayFromSaved( const char *saved, GamePlay &out )
 	for( int i = 0; i < (int)GamePlay::Count; i++ )
 	{
 		const GamePlay g = (GamePlay)i;
-#ifdef _WIN32
-		if( !_stricmp( saved, GamePlayName( g )))
-#else
-		if( !strcasecmp( saved, GamePlayName( g )))
-#endif
+		if( SameLabel( saved, GamePlayName( g )))
 		{
 			out = g;
 			return true;
 		}
 	}
+	// the P15bs.1 round labels migrate to Default
+	if( SameLabel( saved, "Bomb Defuse" ) || SameLabel( saved, "Team Rounds" ) || SameLabel( saved, "VIP Assassination" ))
+		return true;
 	return false;
 }
 
-GamePlay GamePlayFromOld( const char *savedMode, const char *savedMap )
+GamePlay GamePlayFromOld( const char *savedMode )
 {
 	Mode m = Mode::Default;
 	ModeFromSaved( savedMode, m );
@@ -237,18 +243,12 @@ GamePlay GamePlayFromOld( const char *savedMode, const char *savedMap )
 		return GamePlay::TeamDeathmatch;
 	if( m == Mode::FreeForAll )
 		return GamePlay::FreeForAll;
-	switch( DefaultPlayFor( savedMap ))
-	{
-	case DefaultPlay::MeleeTeamRounds:
-	case DefaultPlay::TeamRounds: return GamePlay::TeamRounds;
-	case DefaultPlay::VipRounds: return GamePlay::VipAssassination;
-	default: return GamePlay::BombDefuse;
-	}
+	return GamePlay::Default;
 }
 
 bool IsRoundBased( GamePlay g )
 {
-	return g == GamePlay::BombDefuse || g == GamePlay::TeamRounds || g == GamePlay::VipAssassination;
+	return g == GamePlay::Default;
 }
 
 Mode ModeFor( GamePlay g )
@@ -264,12 +264,9 @@ bool MapFits( GamePlay g, const char *map )
 {
 	if( !map || !map[0] )
 		return false;
-	const DefaultPlay p = DefaultPlayFor( map );
 	switch( g )
 	{
-	case GamePlay::BombDefuse: return p == DefaultPlay::BombDefuse;
-	case GamePlay::TeamRounds: return p == DefaultPlay::TeamRounds || p == DefaultPlay::MeleeTeamRounds;
-	case GamePlay::VipAssassination: return p == DefaultPlay::VipRounds;
+	case GamePlay::Default: return DefaultPlayFor( map ) != DefaultPlay::Deathmatch;
 	case GamePlay::TeamDeathmatch:
 	case GamePlay::FreeForAll: return true;
 	default: break;
