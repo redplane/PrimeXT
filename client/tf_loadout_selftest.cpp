@@ -996,6 +996,159 @@ void TestLoadoutGrenadeCountProfile( void )
 	Check( e.profiles[0].loadouts[0].count[4] == 1, "P15bv.4 profile: a grenade placed again after Remove counts 1" );
 }
 
+// ---- P15bv.5: the point budget ----
+
+void TestLoadoutCosts( void )
+{
+	// the human's table (2026-12-16)
+	const struct { const char *token; int cost; } table[] = {
+		{ "ak47", 5 }, { "ar10", 6 }, { "auga1", 5 }, { "awp", 6 }, { "ballisticshield", 4 }, { "dragunov", 5 }, { "famasg2", 4 }, { "galil", 4 }, { "m3", 4 }, { "m4a1", 4 },
+		{ "mac10", 2 }, { "mp5navy", 3 }, { "mp7", 3 }, { "p90", 3 }, { "scout", 5 }, { "sg552", 4 }, { "ump45", 3 }, { "xm1014", 5 },
+		{ "hkusp", 2 }, { "coltpython", 5 }, { "glock17", 2 }, { "deagle", 4 }, { "fiveseven", 3 }, { "tmp", 5 },
+		{ "knife", 0 }, { "m61", 2 }, { "flashbang", 2 }, { "kevlar", 2 }, { "assaultsuit", 3 } };
+	bool all = true;
+	for( const auto &t : table )
+	{
+		const Choice *c = FindByToken( t.token );
+		all = all && c && c->cost == t.cost;
+		if( !c || c->cost != t.cost )
+			gEngfuncs.Con_Printf( "  cost mismatch: %s\n", t.token );
+	}
+	Check( all && (int)( sizeof( table ) / sizeof( table[0] )) == Count(), "P15bv.5 costs: every catalogue row has the cost the human named (29 rows)" );
+	bool nonNeg = true;
+	for( int i = 0; i < Count(); i++ )
+		nonNeg = nonNeg && At( i ).cost >= 0;
+	Check( nonNeg && FindByToken( "knife" )->cost == 0 && kBudget == 10 && kLowPointsLeft == 2, "P15bv.5 costs: no negative cost, the knife is free, the budget is 10, the bar turns red at 2 left" );
+}
+
+void TestLoadoutCostSum( void )
+{
+	Loadout l = {};
+	l.slot[0] = FindByToken( "ak47" ); l.slot[1] = FindByToken( "hkusp" ); l.slot[2] = FindByToken( "knife" ); l.slot[3] = FindByToken( "m61" ); l.count[3] = 1;
+	Check( LoadoutCost( l ) == 9, "P15bv.5 cost: AK-47 + HK USP + knife + M61 x1 = 9" );
+	l.slot[4] = FindByToken( "flashbang" ); l.count[4] = 1;
+	Check( LoadoutCost( l ) == 11, "P15bv.5 cost: + Flashbang x1 = 11" );
+	Loadout g = {};
+	g.slot[3] = FindByToken( "m61" ); g.count[3] = 5;
+	Check( LoadoutCost( g ) == 10 && SlotCost( g, Slot::Explosive ) == 10, "P15bv.5 cost: M61 x5 = 10 (cost x count)" );
+	g.count[3] = 0;
+	Check( SlotCost( g, Slot::Explosive ) == 2, "P15bv.5 cost: a grenade slot with no count counts 1" );
+	Loadout a = {};
+	a.slot[0] = FindByToken( "awp" ); a.slot[1] = FindByToken( "deagle" );
+	Check( LoadoutCost( a ) == 10, "P15bv.5 cost: AWP + Desert Eagle = 10" );
+	Loadout none = {};
+	Check( LoadoutCost( none ) == 0 && SlotCost( none, Slot::Primary ) == 0, "P15bv.5 cost: an empty loadout is 0" );
+	Loadout k = {};
+	k.slot[5] = FindByToken( "assaultsuit" );
+	Check( LoadoutCost( k ) == 3 && SlotCost( k, Slot::Armor ) == 3, "P15bv.5 cost: Kevlar + Helmet is 3" );
+}
+
+void TestLoadoutValidate( void )
+{
+	Validity v = Validate( ParseWire( "3,ak47,hkusp,knife,m61,,,1,", Known ));
+	Check( v.kind == ValidityKind::Valid && v.cost == 9, "P15bv.5 validate: 9 points is valid" );
+	v = Validate( ParseWire( "3,awp,deagle,knife,,,,,", Known ));
+	Check( v.kind == ValidityKind::Valid && v.cost == 10, "P15bv.5 validate: exactly 10 points is valid" );
+	v = Validate( ParseWire( "3,awp,deagle,knife,m61,,,1,", Known ));
+	Check( v.kind == ValidityKind::OverBudget && v.cost == 12, "P15bv.5 validate: 12 points is over budget (cost 12)" );
+	Check( Validate( ParseWire( "", Known )).kind == ValidityKind::Valid && Validate( ParseWire( nullptr, Known )).kind == ValidityKind::Valid, "P15bv.5 validate: an empty wire (no profile) is valid" );
+	Check( Validate( ParseWire( "3,ak47,,,,,,,", Known )).kind == ValidityKind::Valid, "P15bv.5 validate: a missing melee entry is valid" );
+	char big[96];
+	memset( big, 'a', 80 ); big[80] = 0;
+	v = Validate( ParseWire( big, Known ));
+	Check( v.kind == ValidityKind::Malformed && v.malformed == Malformed::TooLong, "P15bv.5 validate: a too-long wire is Malformed" );
+	Check( Validate( ParseWire( "3,ak47,hkusp", Known )).malformed == Malformed::Fields && Validate( ParseWire( "9,,,,,", Known )).malformed == Malformed::Version, "P15bv.5 validate: wrong field count and version are Malformed" );
+	v = Validate( ParseWire( "3,xyz,,,,,,,", Known ));
+	Check( v.kind == ValidityKind::Rejected && v.reject == Reject::Unknown && v.slot == Slot::Primary && !strcmp( v.token, "xyz" ), "P15bv.5 validate: an unknown token is Rejected with its slot and token" );
+	v = Validate( ParseWire( "3,hkusp,,,,,,,", Known ));
+	Check( v.kind == ValidityKind::Rejected && v.reject == Reject::WrongSlot, "P15bv.5 validate: a wrong-slot item is Rejected" );
+	v = Validate( ParseWire( "3,,,,,,c4,,", Known ));
+	Check( v.kind == ValidityKind::Rejected, "P15bv.5 validate: a bad armour field is Rejected" );
+	v = Validate( ParseWire( "3,,,knife,m61,,,9,", Known ));
+	Check( v.kind == ValidityKind::Rejected && v.reject == Reject::BadCount && v.slot == Slot::Explosive, "P15bv.5 validate: a grenade count out of 1 to 5 is Rejected (bad count)" );
+	v = Validate( ParseWire( "3,awp,deagle,knife,m61,,,9,", Known ));
+	Check( v.kind == ValidityKind::Rejected, "P15bv.5 validate: a reject is reported before the budget (the order of the rule)" );
+	v = Validate( ParseWire( "3,ballisticshield,,knife,,,,,", Known ));
+	Check( v.kind == ValidityKind::Valid, "P15bv.5 validate: an item the as_ VIP rule bans is valid (the ban is about the map)" );
+	char t[160];
+	bool fit = true;
+	const char *wires[] = { "3,awp,deagle,knife,m61,,,1,", big, "3,abcdefghijklmnop,,,,,,,", "3,,,knife,m61,,,9,", "3,hkusp,,,,,,,", "4,,,,,,,,,", "3,,,,,,c4,," };
+	for( const char *w : wires )
+	{
+		const Validity vv = Validate( ParseWire( w, Known ));
+		const int n = ValidityText( vv, t, sizeof( t ));
+		fit = fit && n > 0 && n <= 80 && (int)strlen( t ) == n && ValidityKindName( vv.kind )[0];
+	}
+	Check( fit, "P15bv.5 validate: ValidityText gives a short one-line reason for each kind" );
+	ValidityText( Validate( ParseWire( "3,awp,deagle,knife,m61,,,1,", Known )), t, sizeof( t ));
+	Check( !strcmp( t, "Loadout over 10 points (12)" ), "P15bv.5 validate: the over-budget text names the points" );
+	Check( ValidityText( Validate( ParseWire( "", Known )), t, sizeof( t )) == 0 && t[0] == 0 && ValidityText( Validate( ParseWire( "", Known )), nullptr, 0 ) == 0, "P15bv.5 validate: a valid loadout has no text" );
+	Check( !strcmp( ValidityKindName( ValidityKind::Valid ), "valid" ) && !strcmp( ValidityKindName( ValidityKind::Malformed ), "malformed" ) && !strcmp( ValidityKindName( ValidityKind::Rejected ), "rejected" ) && !strcmp( ValidityKindName( ValidityKind::OverBudget ), "over-budget" ), "P15bv.5 validate: kind names" );
+	// the longest reason the server prints at connect fits the 127 characters of the engine's reject reason
+	ValidityText( Validate( ParseWire( "3,abcdefghijklmnop,,,,,,,", Known )), t, sizeof( t ));
+	char r[256];
+	snprintf( r, sizeof( r ), "Tactical Force: your loadout is not valid: %s. Fix it in Loadouts.", t );
+	Check( strlen( r ) <= 127, "P15bv.5 validate: the connect refusal reason fits 127 characters, even with a 16-character token" );
+}
+
+void TestLoadoutTryPlace( void )
+{
+	using namespace tf_loadout_profile;
+	Store s;
+	CreateProfile( s, "T" );
+	Slot placed = Slot::Primary;
+	int after = 0;
+	Check( TryPlace( s, 0, "weapon_awp", &placed, &after ) == PlaceResult::Placed && after == 6, "P15bv.5 TryPlace: the AWP (6) fits" );
+	Check( TryPlace( s, 0, "weapon_deagle", &placed, &after ) == PlaceResult::Placed && after == 10, "P15bv.5 TryPlace: + Desert Eagle = 10 fits" );
+	Check( TryPlace( s, 0, "weapon_m61", &placed, &after ) == PlaceResult::OverBudget && after == 12 && s.profiles[0].loadouts[0].slot[3].empty(), "P15bv.5 TryPlace: + M61 = 12 is refused, the store is unchanged, costAfter 12" );
+	Check( TryPlace( s, 0, "weapon_mac10", &placed, &after ) == PlaceResult::Placed && after == 6, "P15bv.5 TryPlace: the MAC-10 (2) replacing the AWP (6) frees points" );
+	Check( TryPlace( s, 0, "weapon_ak47", &placed, &after ) == PlaceResult::Placed && after == 9 && s.profiles[0].loadouts[0].slot[0] == "weapon_ak47", "P15bv.5 TryPlace: the AK-47 (5) replacing the MAC-10 (2) beside the Desert Eagle (4) = 9 fits" );
+	Check( TryPlace( s, 0, "weapon_awp", &placed, &after ) == PlaceResult::Placed && after == 10, "P15bv.5 TryPlace: the AWP (6) replacing the AK-47 (5) beside the Desert Eagle (4) = 10 fits" );
+	Check( TryPlace( s, 0, "weapon_nothere", &placed, &after ) == PlaceResult::NotChoosable, "P15bv.5 TryPlace: an item not in the catalogue is NotChoosable" );
+	Store none;
+	Check( TryPlace( none, 0, "weapon_awp", &placed, &after ) == PlaceResult::NoProfile, "P15bv.5 TryPlace: no profile" );
+	Store g;
+	CreateProfile( g, "G" );
+	PlaceWeapon( g, 0, "weapon_awp", &placed );
+	TryPlace( g, 0, "weapon_m61", &placed, &after );
+	Check( g.profiles[0].loadouts[0].count[3] == 1 && StepGrenadeCount( g, 0, Slot::Explosive, 1 ) == CountResult::Set && StepGrenadeCount( g, 0, Slot::Explosive, 1 ) == CountResult::OverBudget && g.profiles[0].loadouts[0].count[3] == 2, "P15bv.5 StepGrenadeCount: AWP (6) + M61 x2 = 10, a third M61 is OverBudget" );
+	Check( StepGrenadeCount( g, 0, Slot::Explosive, -1 ) == CountResult::Set && g.profiles[0].loadouts[0].count[3] == 1 && StepGrenadeCount( g, 0, Slot::Explosive, -1 ) == CountResult::OutOfRange, "P15bv.5 StepGrenadeCount: lowering always works, stops at 1" );
+	Check( ClearSlot( g, 0, Slot::Primary ) && TryPlace( g, 0, "weapon_ak47", &placed, &after ) == PlaceResult::Placed, "P15bv.5 TryPlace: Remove frees points" );
+	// an old profile over budget: a placement that does not raise the cost is not refused, one that raises it is
+	Store old;
+	ParseJson( "{" "\"format\":1,\"profiles\":[{\"name\":\"Old\",\"loadouts\":[{\"primary\":\"weapon_awp\",\"secondary\":\"weapon_deagle\",\"explosive\":\"weapon_m61\"},{},{}]}]}", old );
+	Check( LoadoutCost( old.profiles[0].loadouts[0] ) == 12 && SlotCostOf( old.profiles[0].loadouts[0], Slot::Explosive ) == 2, "P15bv.5 profile cost: an old loadout of 12 points reads as 12 (M61 slot 2)" );
+	Check( TryPlace( old, 0, "weapon_mac10", &placed, &after ) == PlaceResult::Placed && after == 8, "P15bv.5 TryPlace: swapping the AWP for the MAC-10 on an old over-budget loadout is allowed (it lowers the cost)" );
+}
+
+void TestLoadoutProfileValidity( void )
+{
+	using namespace tf_loadout_profile;
+	Store s;
+	ParseJson( "{\"format\":1,\"profiles\":[{\"name\":\"V\",\"loadouts\":[{\"primary\":\"weapon_ak47\"},{\"primary\":\"weapon_awp\",\"secondary\":\"weapon_deagle\",\"explosive\":\"weapon_m61\",\"explosiveCount\":2},{}]}]}", s );
+	ProfileCheck pc = ProfileValidity( s.profiles[0] );
+	Check( pc.loadout == 1 && pc.validity.kind == ValidityKind::OverBudget && pc.validity.cost == 14, "P15bv.5 profile validity: loadout 2 at 14 points -> index 1, OverBudget 14 (any invalid loadout invalidates the profile)" );
+	s.profiles[0].loadouts[1].slot[3].clear();
+	s.profiles[0].loadouts[1].count[3] = 0;
+	pc = ProfileValidity( s.profiles[0] );
+	Check( pc.loadout == -1 && pc.validity.kind == ValidityKind::Valid, "P15bv.5 profile validity: all three loadouts valid -> -1" );
+	s.profiles[0].loadouts[2].slot[3] = "weapon_m61";
+	s.profiles[0].loadouts[2].count[3] = 12;
+	pc = ProfileValidity( s.profiles[0] );
+	Check( pc.loadout == 2 && pc.validity.kind == ValidityKind::Rejected && pc.validity.reject == Reject::BadCount, "P15bv.5 profile validity: a stored count 12 -> Rejected bad count in loadout 3" );
+	s.profiles[0].loadouts[2].slot[3] = "weapon_from_a_newer_version";
+	pc = ProfileValidity( s.profiles[0] );
+	Check( pc.loadout == -1, "P15bv.5 profile validity: an unknown stored class is left out of the wire and does not invalidate" );
+	Check( WireForLoadout( s.profiles[0], 0 ) == "3,ak47,,knife,,,,,", "P15bv.5 profile validity: WireForLoadout gives the wire of a loadout" );
+	Check( WireForLoadout( s.profiles[0], 3 ).empty() && WireForLoadout( s.profiles[0], -1 ).empty(), "P15bv.5 profile validity: WireForLoadout out of range is empty" );
+}
+
+void TestLoadoutPointsBar( void )
+{
+	Check( BarFill( 10, 356 ) == 356 && BarFill( 5, 356 ) == 178 && BarFill( 0, 356 ) == 0 && BarFill( -2, 356 ) == 0 && BarFill( 12, 356 ) == 356 && BarFill( 5, 0 ) == 0, "P15bv.5 bar: the fill is full at 10 left, half at 5, empty at 0 and over budget" );
+	Check( !BarIsLow( 10 ) && !BarIsLow( 3 ) && BarIsLow( 2 ) && BarIsLow( 1 ) && BarIsLow( 0 ) && BarIsLow( -1 ), "P15bv.5 bar: red at 2 left or fewer, over budget too, not at 3" );
+}
+
 void LoadoutSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1030,6 +1183,12 @@ void LoadoutSelfTest_f( void )
 	TestLoadoutArmorMapRule();
 	TestLoadoutGrenadeCountWire();
 	TestLoadoutGrenadeCountProfile();
+	TestLoadoutCosts();
+	TestLoadoutCostSum();
+	TestLoadoutValidate();
+	TestLoadoutTryPlace();
+	TestLoadoutProfileValidity();
+	TestLoadoutPointsBar();
 	gEngfuncs.Con_Printf( "tf_loadout_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

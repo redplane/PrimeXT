@@ -114,6 +114,8 @@ BOOL ClientConnect( edict_t *pEntity, const char *pszName, const char *pszAddres
 {	
 	if( !tf_handshake_server::CheckConnect( pEntity, szRejectReason ))	// P15ax.5: a client outside the accepted Tactical Force versions is refused, however it connects
 		return FALSE;
+	if( !tf_loadout_server::CheckConnect( pEntity, szRejectReason ))	// P15bv.5: an invalid loadout (over the 10-point budget, a bad item or count, a damaged value) is refused with the reason; bots pass
+		return FALSE;
 #ifdef TF_DEV_TESTS
 	tf_intermission_server::OnClientConnect( pEntity );	// P15bi.2: tf_dev_intermission_on_connect
 #endif

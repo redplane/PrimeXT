@@ -37,6 +37,7 @@ void UI_TFLoadout_Create( void );	// tf_loadout_menu.cpp (command menu_tfloadout
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "tf_loadout_gate.h"
 
 namespace cs = tf_create_server;
 
@@ -616,6 +617,17 @@ bool CTFCreateServerMenu::Start( bool confirmed )
 		Con_Printf( "TFCREATE start refused bad-round-time\n" );
 		UI_ShowMessageBox( "Round time: type minutes:seconds from 1:00 to 9:00, for example 2:30." );
 		return false;
+	}
+	{
+		// P15bv.5: a profile with an invalid loadout (over the 10-point budget, ...) cannot start a game
+		char why[300];
+		if( !LoadoutGateOk( why, sizeof( why )))
+		{
+			m_reason = "loadout";
+			Con_Printf( "TFCREATE start refused loadout %s\n", why );
+			UI_ShowMessageBox( why );
+			return false;
+		}
 	}
 	if( CL_IsActive() && !confirmed )
 	{

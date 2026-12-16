@@ -53,6 +53,7 @@ constexpr int kRightX = 420, kRightY = 98, kRightW = 580;
 constexpr int kTabY = 110, kTabW = 110, kTabH = 36, kTabGap = 8, kTabX = 36;
 constexpr int kRowX = 36, kRowW = 356, kRowH = 56, kRowY0 = 164, kRowStep = 62;	// primary, secondary, melee (P15bv.2: 66 / 74 before the Armor row)
 constexpr int kGrenY = 352, kGrenW = 174, kGrenH = 96, kGrenGap = 8;		// explosive, flashbang side by side
+constexpr int kBarY = 504, kBarH = 24;	// P15bv.5: the points bar (under the Armor row, x kRowX, w kRowW)
 constexpr int kArmorY = 456, kArmorH = 40;	// P15bv.2: the Armor row, one line (title left, name, Remove right); y 504 to 528 is kept free for the points bar of P15bv.5
 constexpr int kRemoveW = 84, kRemoveH = 26;
 constexpr int kCountBtn = 26;	// P15bv.4: the "-" and "+" of a grenade cell

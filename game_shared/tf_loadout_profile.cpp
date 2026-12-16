@@ -444,6 +444,13 @@ CountResult StepGrenadeCount( Store &s, int loadout, Slot slot, int delta )
 	if( p->loadouts[loadout].slot[(int)slot].empty())
 		return CountResult::Empty;
 	const int cur = p->loadouts[loadout].count[(int)slot] > 0 ? p->loadouts[loadout].count[(int)slot] : tf_loadout_choice::kDefaultGrenadeCount;
+	if( delta > 0 && cur + delta <= tf_loadout_choice::kMaxGrenadeCount )	// P15bv.5: "+" never takes the loadout over the budget
+	{
+		Loadout trial = p->loadouts[loadout];
+		trial.count[(int)slot] = cur + delta;
+		if( LoadoutCost( trial ) > tf_loadout_choice::kBudget )
+			return CountResult::OverBudget;
+	}
 	return SetGrenadeCount( s, loadout, slot, cur + delta );
 }
 
@@ -464,7 +471,40 @@ std::string WireForSelected( const Store &s )
 	if( s.selectedProfile < 0 || s.selectedProfile >= (int)s.profiles.size())
 		return "";
 	const Profile &p = s.profiles[s.selectedProfile];
-	const Loadout &l = p.loadouts[( p.selectedLoadout >= 0 && p.selectedLoadout < kLoadouts ) ? p.selectedLoadout : 0];
+	return WireForLoadout( p, ( p.selectedLoadout >= 0 && p.selectedLoadout < kLoadouts ) ? p.selectedLoadout : 0 );
+}
+
+// the catalogue loadout a stored loadout means (unknown or misplaced names are left out, like the wire does; a grenade slot with no count counts 1)
+static tf_loadout_choice::Loadout ToChoice( const Loadout &l )
+{
+	tf_loadout_choice::Loadout out = {};
+	for( int i = 0; i < kSlotCount; i++ )
+	{
+		const tf_loadout_choice::Choice *c = tf_loadout_choice::FindByClassname( l.slot[i].c_str());
+		if( c && (int)c->slot == i )
+		{
+			out.slot[i] = c;
+			out.count[i] = tf_loadout_choice::IsGrenadeSlot( c->slot ) ? ( l.count[i] > 0 ? l.count[i] : tf_loadout_choice::kDefaultGrenadeCount ) : 1;
+		}
+	}
+	return out;
+}
+
+int LoadoutCost( const Loadout &l )
+{
+	return tf_loadout_choice::LoadoutCost( ToChoice( l ));
+}
+
+int SlotCostOf( const Loadout &l, tf_loadout_choice::Slot slot )
+{
+	return tf_loadout_choice::SlotCost( ToChoice( l ), slot );
+}
+
+std::string WireForLoadout( const Profile &p, int loadout )
+{
+	if( loadout < 0 || loadout >= kLoadouts )
+		return "";
+	const Loadout &l = p.loadouts[loadout];
 	tf_loadout_choice::Loadout out = {};
 	for( int i = 0; i < kSlotCount; i++ )
 	{
@@ -479,6 +519,46 @@ std::string WireForSelected( const Store &s )
 	if( tf_loadout_choice::BuildWire( out, buf, sizeof( buf )) < 0 )
 		return "";
 	return buf;
+}
+
+ProfileCheck ProfileValidity( const Profile &p )
+{
+	ProfileCheck pc;
+	memset( &pc, 0, sizeof( pc ));
+	pc.loadout = -1;
+	for( int i = 0; i < kLoadouts; i++ )
+	{
+		// the rule of the server: the loadout's wire, parsed and validated; the knife the server adds costs nothing
+		const tf_loadout_choice::Validity v = tf_loadout_choice::Validate( tf_loadout_choice::ParseWire( WireForLoadout( p, i ).c_str(), nullptr ));
+		if( v.kind != tf_loadout_choice::ValidityKind::Valid )
+		{
+			pc.loadout = i;
+			pc.validity = v;
+			return pc;
+		}
+	}
+	return pc;
+}
+
+PlaceResult TryPlace( Store &s, int loadout, const char *classname, Slot *placed, int *costAfter )
+{
+	Profile *p = Selected( s );
+	if( !p || loadout < 0 || loadout >= kLoadouts )
+		return PlaceResult::NoProfile;
+	const tf_loadout_choice::Choice *c = tf_loadout_choice::FindByClassname( classname );
+	if( !c )
+		return PlaceResult::NotChoosable;
+	Loadout trial = p->loadouts[loadout];
+	const bool sameGrenade = tf_loadout_choice::IsGrenadeSlot( c->slot ) && trial.slot[(int)c->slot] == c->classname;
+	trial.slot[(int)c->slot] = c->classname;
+	if( tf_loadout_choice::IsGrenadeSlot( c->slot ) && !sameGrenade )
+		trial.count[(int)c->slot] = tf_loadout_choice::kDefaultGrenadeCount;
+	const int cost = LoadoutCost( trial );
+	if( costAfter )
+		*costAfter = cost;
+	if( cost > tf_loadout_choice::kBudget && cost > LoadoutCost( p->loadouts[loadout] ))	// a placement that does not raise an already over-budget (old) loadout is never refused
+		return PlaceResult::OverBudget;
+	return PlaceWeapon( s, loadout, classname, placed );
 }
 
 }

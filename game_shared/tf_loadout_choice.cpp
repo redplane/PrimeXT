@@ -16,35 +16,35 @@ namespace tf_loadout_choice
 namespace
 {
 const Choice kChoices[] = {
-	{ "weapon_ak47",       "ak47",       Slot::Primary,   "AK-47" },
-	{ "weapon_ar10",       "ar10",       Slot::Primary,   "AR-10" },
-	{ "weapon_auga1",      "auga1",      Slot::Primary,   "AUG A1" },
-	{ "weapon_awp",        "awp",        Slot::Primary,   "AWP" },
-	{ "weapon_ballisticshield", "ballisticshield", Slot::Primary, "Ballistic Shield" },	// P15az.5
-	{ "weapon_dragunov",   "dragunov",   Slot::Primary,   "Dragunov" },
-	{ "weapon_famasg2",    "famasg2",    Slot::Primary,   "FAMAS G2" },
-	{ "weapon_galil",      "galil",      Slot::Primary,   "Galil" },	// P15ay.2
-	{ "weapon_m3",         "m3",         Slot::Primary,   "M3" },
-	{ "weapon_m4a1",       "m4a1",       Slot::Primary,   "M4A1" },
-	{ "weapon_mac10",      "mac10",      Slot::Primary,   "MAC-10" },
-	{ "weapon_mp5navy",    "mp5navy",    Slot::Primary,   "MP5" },	// P15au.2
-	{ "weapon_mp7",        "mp7",        Slot::Primary,   "MP7" },
-	{ "weapon_p90",        "p90",        Slot::Primary,   "P90" },
-	{ "weapon_scout",      "scout",      Slot::Primary,   "Scout" },
-	{ "weapon_sg552",      "sg552",      Slot::Primary,   "SG 552" },
-	{ "weapon_ump45",      "ump45",      Slot::Primary,   "UMP-45" },	// P15bf.1
-	{ "weapon_xm1014",     "xm1014",     Slot::Primary,   "XM1014" },
-	{ "weapon_hkusp",      "hkusp",      Slot::Secondary, "HK USP" },
-	{ "weapon_coltpython", "coltpython", Slot::Secondary, "Colt Python" },
-	{ "weapon_glock17",    "glock17",    Slot::Secondary, "Glock 17" },
-	{ "weapon_deagle",     "deagle",     Slot::Secondary, "Desert Eagle" },	// P15ay.1
-	{ "weapon_fiveseven",   "fiveseven",  Slot::Secondary, "Five Seven" },	// P15bl.1; P15bq.1 (human 2026-12-16): shown as "Five Seven"
-	{ "weapon_tmp",        "tmp",        Slot::Secondary, "TMP" },	// P15aw, P15bn.1: a machine pistol
-	{ "weapon_knife",      "knife",      Slot::Melee,     "Knife" },
-	{ "weapon_m61",        "m61",        Slot::Explosive, "M61" },
-	{ "weapon_flashbang",  "flashbang",  Slot::Flash,     "Flashbang" },
-	{ "item_kevlar",       "kevlar",       Slot::Armor,   "Kevlar" },	// P15bv.2: armour items (CS entity names), never weapons
-	{ "item_assaultsuit",  "assaultsuit",  Slot::Armor,   "Kevlar + Helmet" },
+	{ "weapon_ak47",       "ak47",       Slot::Primary,   "AK-47", 5 },
+	{ "weapon_ar10",       "ar10",       Slot::Primary,   "AR-10", 6 },
+	{ "weapon_auga1",      "auga1",      Slot::Primary,   "AUG A1", 5 },
+	{ "weapon_awp",        "awp",        Slot::Primary,   "AWP", 6 },
+	{ "weapon_ballisticshield", "ballisticshield", Slot::Primary, "Ballistic Shield", 4 },	// P15az.5
+	{ "weapon_dragunov",   "dragunov",   Slot::Primary,   "Dragunov", 5 },
+	{ "weapon_famasg2",    "famasg2",    Slot::Primary,   "FAMAS G2", 4 },
+	{ "weapon_galil",      "galil",      Slot::Primary,   "Galil", 4 },	// P15ay.2
+	{ "weapon_m3",         "m3",         Slot::Primary,   "M3", 4 },
+	{ "weapon_m4a1",       "m4a1",       Slot::Primary,   "M4A1", 4 },
+	{ "weapon_mac10",      "mac10",      Slot::Primary,   "MAC-10", 2 },
+	{ "weapon_mp5navy",    "mp5navy",    Slot::Primary,   "MP5", 3 },	// P15au.2
+	{ "weapon_mp7",        "mp7",        Slot::Primary,   "MP7", 3 },
+	{ "weapon_p90",        "p90",        Slot::Primary,   "P90", 3 },
+	{ "weapon_scout",      "scout",      Slot::Primary,   "Scout", 5 },
+	{ "weapon_sg552",      "sg552",      Slot::Primary,   "SG 552", 4 },
+	{ "weapon_ump45",      "ump45",      Slot::Primary,   "UMP-45", 3 },	// P15bf.1
+	{ "weapon_xm1014",     "xm1014",     Slot::Primary,   "XM1014", 5 },
+	{ "weapon_hkusp",      "hkusp",      Slot::Secondary, "HK USP", 2 },
+	{ "weapon_coltpython", "coltpython", Slot::Secondary, "Colt Python", 5 },
+	{ "weapon_glock17",    "glock17",    Slot::Secondary, "Glock 17", 2 },
+	{ "weapon_deagle",     "deagle",     Slot::Secondary, "Desert Eagle", 4 },	// P15ay.1
+	{ "weapon_fiveseven",   "fiveseven",  Slot::Secondary, "Five Seven", 3 },	// P15bl.1; P15bq.1 (human 2026-12-16): shown as "Five Seven"
+	{ "weapon_tmp",        "tmp",        Slot::Secondary, "TMP", 5 },	// P15aw, P15bn.1: a machine pistol
+	{ "weapon_knife",      "knife",      Slot::Melee,     "Knife", 0 },
+	{ "weapon_m61",        "m61",        Slot::Explosive, "M61", 2 },
+	{ "weapon_flashbang",  "flashbang",  Slot::Flash,     "Flashbang", 2 },
+	{ "item_kevlar",       "kevlar",       Slot::Armor,   "Kevlar", 2 },	// P15bv.2: armour items (CS entity names), never weapons
+	{ "item_assaultsuit",  "assaultsuit",  Slot::Armor,   "Kevlar + Helmet", 3 },
 };
 
 void Sanitise( const char *in, int len, char *out )
@@ -323,6 +323,105 @@ bool IsArmorChoice( const char *classname )
 {
 	const Choice *c = FindByClassname( classname );
 	return c && c->slot == Slot::Armor;
+}
+
+int SlotCost( const Loadout &l, Slot s )
+{
+	const Choice *c = l.slot[(int)s];
+	if( !c )
+		return 0;
+	const int n = IsGrenadeSlot( s ) ? ( l.count[(int)s] > 0 ? l.count[(int)s] : kDefaultGrenadeCount ) : 1;
+	return c->cost * n;
+}
+
+int LoadoutCost( const Loadout &l )
+{
+	int total = 0;
+	for( int i = 0; i < kSlotCount; i++ )
+		total += SlotCost( l, (Slot)i );
+	return total;
+}
+
+Validity Validate( const Parsed &p )
+{
+	Validity v;
+	memset( &v, 0, sizeof( v ));
+	if( p.malformed != Malformed::None )
+	{
+		v.kind = ValidityKind::Malformed;
+		v.malformed = p.malformed;
+		return v;
+	}
+	if( p.rejectCount > 0 )
+	{
+		v.kind = ValidityKind::Rejected;
+		v.slot = p.rejects[0].slot;
+		v.reject = p.rejects[0].why;
+		snprintf( v.token, sizeof( v.token ), "%s", p.rejects[0].token );
+		return v;
+	}
+	v.cost = LoadoutCost( p.loadout );
+	if( v.cost > kBudget )
+		v.kind = ValidityKind::OverBudget;
+	return v;
+}
+
+const char *ValidityKindName( ValidityKind k )
+{
+	switch( k )
+	{
+	case ValidityKind::Valid: return "valid";
+	case ValidityKind::Malformed: return "malformed";
+	case ValidityKind::Rejected: return "rejected";
+	case ValidityKind::OverBudget: return "over-budget";
+	}
+	return "";
+}
+
+int ValidityText( const Validity &v, char *out, int size )
+{
+	if( !out || size <= 0 )
+		return 0;
+	out[0] = 0;
+	int n = 0;
+	switch( v.kind )
+	{
+	case ValidityKind::Valid:
+		return 0;
+	case ValidityKind::Malformed:
+		n = snprintf( out, size, "Damaged loadout value (%s)", MalformedName( v.malformed ));
+		break;
+	case ValidityKind::Rejected:
+		switch( v.reject )
+		{
+		case Reject::Unknown: n = snprintf( out, size, "Unknown item in the %s slot (%s)", SlotName( v.slot ), v.token ); break;
+		case Reject::WrongSlot: n = snprintf( out, size, "%s does not belong in the %s slot", v.token, SlotName( v.slot )); break;
+		case Reject::NotChoosable: n = snprintf( out, size, "%s cannot be chosen", v.token ); break;
+		case Reject::BadCount: n = snprintf( out, size, "Grenade count must be 1 to %d (%s slot)", kMaxGrenadeCount, SlotName( v.slot )); break;
+		default: n = snprintf( out, size, "Bad item in the %s slot", SlotName( v.slot )); break;
+		}
+		break;
+	case ValidityKind::OverBudget:
+		n = snprintf( out, size, "Loadout over %d points (%d)", kBudget, v.cost );
+		break;
+	}
+	if( n >= size )
+		n = size - 1;
+	return n < 0 ? 0 : n;
+}
+
+int BarFill( int left, int width )
+{
+	if( width <= 0 || left <= 0 )
+		return 0;
+	if( left >= kBudget )
+		return width;
+	return width * left / kBudget;
+}
+
+bool BarIsLow( int left )
+{
+	return left <= kLowPointsLeft;
 }
 
 const Choice *DefaultMelee( void )

@@ -35,6 +35,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "tf_loadout_gate.h"
 
 namespace sl = tf_server_list;
 
@@ -748,6 +749,16 @@ void CTFJoinServerMenu::OnJoinHandshake( netadr_t adr, const CTFHandshakeQueue::
 
 void CTFJoinServerMenu::JoinProceed( void )
 {
+	{
+		// P15bv.5: a profile with an invalid loadout (over the 10-point budget, ...) cannot join a game (the server would refuse him at connect anyway)
+		char why[300];
+		if( !LoadoutGateOk( why, sizeof( why )))
+		{
+			Con_Printf( "TFJOIN refused loadout %s\n", why );
+			UI_ShowMessageBox( why );
+			return;
+		}
+	}
 	if( CL_IsActive() && !m_leaveAsked )
 	{
 		m_leaveAsked = true;
@@ -776,6 +787,15 @@ void CTFJoinServerMenu::Connect( bool now )
 	m_leaveAsked = false;
 	if( m_joinAddress.empty())
 		return;
+	{
+		char why[300];
+		if( !LoadoutGateOk( why, sizeof( why )))	// P15bv.5: the direct paths (history, console) too
+		{
+			Con_Printf( "TFJOIN refused loadout %s\n", why );
+			UI_ShowMessageBox( why );
+			return;
+		}
+	}
 	// History: the last kHistoryMax servers joined
 	bool inHistory = false;
 	for( const ListEntry &e : m_history )

@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "FontManager.h"
 #include "FontRenderer.h"
 #include "tf_loadout_menu.h"
+#include "tf_loadout_gate.h"
 #include "tf_vip_rules.h"
 #include <stdio.h>
 #include <string.h>
@@ -164,8 +165,16 @@ void CTFLoadoutMenu::_Init()
 		m_rowKind[s].eTextAlignment = QM_LEFT;
 		m_rowKind[s].colorBase = RowTitle();
 		m_rowKind[s].charSize = kRowCharHeight;
+		// P15bv.5: the points of the filled slot, right-aligned on the title line (the armour row: between its name and Remove)
 		if( armorRow )
-			Mk( m_rowName[s], m_rowText[s], x + 80, y + 8, w - 80 - kRemoveW - 16, 24, 0, 0, true );
+			Mk( m_rowCost[s], m_rowCostText[s], x + w - kRemoveW - 8 - 8 - 52, y + 8, 52, 20, 0, 0, true );
+		else
+			Mk( m_rowCost[s], m_rowCostText[s], x + 8, y + 4, w - 16, 20, 0, 0, true );
+		m_rowCost[s].eTextAlignment = QM_RIGHT;
+		m_rowCost[s].colorBase = Dim();
+		m_rowCost[s].charSize = kRowCharHeight;
+		if( armorRow )
+			Mk( m_rowName[s], m_rowText[s], x + 62, y + 8, 138, 24, 0, 0, true );
 		else
 			Mk( m_rowName[s], m_rowText[s], x + 8, y + 26, s < 3 ? w - 110 : ( s == (int)Slot::Explosive || s == (int)Slot::Flash ) ? w - 16 - 2 * kCountBtn - 8 : w - 16, 24, 0, 0, true );
 		m_rowName[s].eTextAlignment = QM_LEFT;
@@ -200,10 +209,18 @@ void CTFLoadoutMenu::_Init()
 		Mk( m_cardKind[i], m_kindText[i], x + 8, y + 24, kCardW - 16, 20, 0, 0, true );
 		m_cardKind[i].eTextAlignment = QM_LEFT;
 		m_cardKind[i].colorBase = Dim();
+		Mk( m_cardCost[i], m_cardCostText[i], x + kCardW - 8 - 56, y + 2, 56, 22, 0, 0, true );	// P15bv.5 (human 2026-12-16): the points at the TOP RIGHT of the card, on the name line, right-aligned
+		m_cardCost[i].eTextAlignment = QM_RIGHT;
+		m_cardCost[i].colorBase = Dim();
 		Mk( m_cardMark[i], m_markText[i], x + 8, y + 46, kCardW - 16, 20, 0, 0, true );
 		m_cardMark[i].eTextAlignment = QM_LEFT;
 		m_cardMark[i].colorBase = Amber();
 	}
+	// P15bv.5: the points bar under the Armor row: the dark track, the fill (its width set by Refresh), the number centred on top
+	Mk( m_barTrack, "", kRowX, kBarY, kRowW, kBarH, Graphite(), Graphite(), true );
+	Mk( m_barFill, "", kRowX, kBarY, kRowW, kBarH, 0, 0, true );
+	Mk( m_barText, m_barLabel, kRowX, kBarY, kRowW, kBarH, 0, 0, true );
+	m_barText.eTextAlignment = QM_CENTER;
 	// P15bv.1: the scroll bar (track and thumb) at the right edge of the panel; the thumb is placed by RefreshThumb
 	Mk( m_scrollTrack, "", kScrollX, kCardY0, kScrollW, kTrackH, Button(), ButtonFocus() );
 	m_scrollTrack.iFlags |= QMF_MOUSEONLY;
@@ -241,7 +258,9 @@ void CTFLoadoutMenu::_Init()
 	for( int s = 0; s < kSlotCount; s++ ) { AddItem( m_rowBg[s] ); AddItem( m_rowKind[s] ); AddItem( m_rowName[s] ); AddItem( m_rowRemove[s] ); }
 	for( int f = 0; f < kFilterCount; f++ ) AddItem( m_filterBtn[f] );
 	for( int g = 0; g < 2; g++ ) { AddItem( m_cntMinus[g] ); AddItem( m_cntPlus[g] ); }
-	for( int i = 0; i < kVisibleCards; i++ ) { AddItem( m_card[i] ); AddItem( m_cardKind[i] ); AddItem( m_cardMark[i] ); }
+	for( int s = 0; s < kSlotCount; s++ ) AddItem( m_rowCost[s] );
+	AddItem( m_barTrack ); AddItem( m_barFill ); AddItem( m_barText );
+	for( int i = 0; i < kVisibleCards; i++ ) { AddItem( m_card[i] ); AddItem( m_cardKind[i] ); AddItem( m_cardCost[i] ); AddItem( m_cardMark[i] ); }
 	AddItem( m_scrollTrack ); AddItem( m_scrollThumb );
 	AddItem( m_emptyNote ); AddItem( m_readOnlyNote );
 	AddItem( m_editLabel ); AddItem( m_editField ); AddItem( m_editOk ); AddItem( m_editCancel ); AddItem( m_editMsg );
@@ -272,6 +291,7 @@ void CTFLoadoutMenu::_VidInit()
 	{
 		m_rowKind[s].font = m_rowFont;
 		m_rowName[s].font = m_rowFont;
+		m_rowCost[s].font = m_rowFont;
 	}
 	for( int f = 0; f < kFilterCount; f++ )	// P15bv.2: six tabs: the smaller font keeps "Secondary" and "Equipment" whole
 	{
@@ -491,12 +511,11 @@ bool CTFLoadoutMenu::OnTabKey( int tab )
 		OnTab( tab );
 		break;
 	case KeyAction::Close:
-		OnTab( tab );
-		Close();
+		if( OnTab( tab ))
+			Close();
 		break;
 	case KeyAction::Apply:
-		OnTab( tab );
-		if( OnUseNow())
+		if( OnTab( tab ) && OnUseNow())
 		{
 			m_closeOnAppliedSeq = m_state.sequence;
 			m_keyApplyAt = uiStatic.realTime;
@@ -699,7 +718,31 @@ void CTFLoadoutMenu::Refresh( void )
 			m_cntMinus[g].colorBase = cnt > 1 ? st::Text() : st::Dim();
 			m_cntPlus[g].colorBase = cnt < kMaxGrenadeCount ? st::Text() : st::Dim();
 		}
+		// P15bv.5: the points of this slot (a grenade slot: its total, cost x count); nothing for an empty slot, "0 pts" for the knife
+		m_rowCostText[s][0] = 0;
+		if( filled && c )
+			snprintf( m_rowCostText[s], sizeof( m_rowCostText[s] ), "%d pts", SlotCostOf( p->loadouts[p->selectedLoadout], (Slot)s ));
+		m_rowCost[s].SetVisibility( p != nullptr && filled && c );
 		m_rowRemove[s].SetVisibility( pre && filled && s != (int)Slot::Melee );	// P15as.3: a loadout always has a melee weapon, no Remove for it
+	}
+
+	// P15bv.5: the points bar of the selected loadout (also in a game)
+	{
+		const int cost = p ? LoadoutCost( p->loadouts[p->selectedLoadout] ) : 0;
+		m_pointsLeft = kBudget - cost;
+		m_barLow = BarIsLow( m_pointsLeft );
+		m_barFillW = BarFill( m_pointsLeft, st::kRowW );
+		if( m_pointsLeft >= 0 )
+			snprintf( m_barLabel, sizeof( m_barLabel ), m_pointsLeft == 1 ? "%d point left" : "%d points left", m_pointsLeft );
+		else
+			snprintf( m_barLabel, sizeof( m_barLabel ), "%d points over", -m_pointsLeft );
+		m_barTrack.SetVisibility( p != nullptr );
+		m_barFill.SetVisibility( p != nullptr && m_barFillW > 0 );
+		m_barText.SetVisibility( p != nullptr );
+		m_barFill.size.w = m_barFillW > 0 ? m_barFillW : 1;
+		m_barFill.CalcSizes();
+		m_barFill.SetBackground( Look( m_barLow ? st::Warn() : st::Good()), Look( m_barLow ? st::Warn() : st::Good()));
+		m_barText.colorBase = m_barLow ? st::Warn() : st::Text();	// red text too when low or over (the fill alone is invisible at 0 and over budget)
 	}
 
 	RefreshState();
@@ -742,8 +785,12 @@ void CTFLoadoutMenu::Refresh( void )
 		const Choice &c = At( m_filtered[idx] );
 		m_cardCount++;
 		m_cardClass[k] = c.classname;
-		FitText( c.displayName, 20, m_cardText[k], sizeof( m_cardText[k] ));
+		FitText( c.displayName, 16, m_cardText[k], sizeof( m_cardText[k] ));	// P15bv.5: 16 characters (Ballistic Shield) never reach the points at the top right
 		snprintf( m_kindText[k], sizeof( m_kindText[k] ), "%s", c.slot == Slot::Primary ? "Primary" : c.slot == Slot::Secondary ? "Secondary" : c.slot == Slot::Explosive ? "Explosive" : c.slot == Slot::Flash ? "Flash" : c.slot == Slot::Armor ? "Armor" : "Melee" );
+		if( IsGrenadeSlot( c.slot ))
+			snprintf( m_kindText[k], sizeof( m_kindText[k] ), "%s - each", c.slot == Slot::Explosive ? "Explosive" : "Flash" );
+		// P15bv.5: the points of every catalogue item at the top right (the knife "0"); a grenade card says "each" on its kind line ("Explosive - each")
+		snprintf( m_cardCostText[k], sizeof( m_cardCostText[k] ), "%d", c.cost );
 		const unsigned marks = p ? LoadoutMarks( *p, c.classname ) : 0;
 		m_markText[k][0] = 0;
 		if( marks )
@@ -769,6 +816,7 @@ void CTFLoadoutMenu::Refresh( void )
 		const bool on = i < m_cardCount;
 		m_card[i].SetVisibility( on );
 		m_cardKind[i].SetVisibility( on );
+		m_cardCost[i].SetVisibility( on );
 		m_cardMark[i].SetVisibility( on );
 	}
 	RefreshThumb();
@@ -865,8 +913,21 @@ bool CTFLoadoutMenu::OnCard( const char *classname )
 			return false;
 		}
 	Slot placed;
-	switch( PlaceWeapon( m_store, Selected() ? Selected()->selectedLoadout : 0, classname, &placed ))
+	int costAfter = 0;
+	switch( TryPlace( m_store, Selected() ? Selected()->selectedLoadout : 0, classname, &placed, &costAfter ))
 	{
+	case PlaceResult::OverBudget:
+		{
+			// the points that slot may use: the budget minus the rest of the loadout (the item it replaces frees its own points)
+			const Choice *want = FindByClassname( classname );
+			tf_loadout_profile::Loadout rest = Selected()->loadouts[Selected()->selectedLoadout];
+			rest.slot[(int)want->slot].clear();
+			rest.count[(int)want->slot] = 0;
+			char b[120];
+			snprintf( b, sizeof( b ), "Not enough points: %s costs %d, %d left", want->displayName, want->cost, kBudget - LoadoutCost( rest ));
+			SetStatus( b, true );
+		}
+		return false;
 	case PlaceResult::NoProfile:
 		SetStatus( "Create a profile first", true );
 		return false;
@@ -922,6 +983,14 @@ bool CTFLoadoutMenu::OnGrenadeCount( Slot slot, int delta )
 	{
 	case CountResult::Set:
 		break;
+	case CountResult::OverBudget:
+		{
+			const Choice *g = FindByClassname( p->loadouts[p->selectedLoadout].slot[(int)slot].c_str());
+			char b[120];
+			snprintf( b, sizeof( b ), "Not enough points: one more %s costs %d, %d left", g ? g->displayName : "grenade", g ? g->cost : 0, kBudget - LoadoutCost( p->loadouts[p->selectedLoadout] ));
+			SetStatus( b, true );
+		}
+		return false;
 	case CountResult::OutOfRange:
 		{
 			char b[64];
@@ -941,8 +1010,37 @@ bool CTFLoadoutMenu::OnGrenadeCount( Slot slot, int delta )
 	return true;
 }
 
+// P15bv.5: the server's rule on the wire of loadout 0-2 of the selected profile (no profile: usable)
+bool CTFLoadoutMenu::LoadoutUsable( int loadout, char *why, int size ) const
+{
+	const Profile *p = Selected();
+	if( why && size > 0 )
+		why[0] = 0;
+	if( !p || loadout < 0 || loadout >= kLoadouts )
+		return true;
+	const Validity v = Validate( ParseWire( WireForLoadout( *p, loadout ).c_str(), nullptr ));
+	if( v.kind == ValidityKind::Valid )
+		return true;
+	if( why && size > 0 )
+	{
+		char t[96];
+		ValidityText( v, t, sizeof( t ));
+		snprintf( why, size, "Loadout %d is not valid: %s. Fix it outside a game, in Multiplayer > Loadouts", loadout + 1, t );
+	}
+	return false;
+}
+
 bool CTFLoadoutMenu::OnTab( int loadout )
 {
+	if( m_mode == Mode::InGame && Selected())	// P15bv.5: a loadout the server would refuse is never selected (nor pushed) in a game
+	{
+		char why[200];
+		if( !LoadoutUsable( loadout, why, sizeof( why )))
+		{
+			SetStatus( why, true );
+			return false;
+		}
+	}
 	if( !SelectLoadout( m_store, loadout ))
 	{
 		SetStatus( "Create a profile first", true );
@@ -1107,6 +1205,9 @@ std::string CTFLoadoutMenu::StateLine( void ) const
 		s += " tab=" + std::to_string( p->selectedLoadout + 1 ) + " rows=";
 		for( int i = 0; i < kSlotCount; i++ )
 			s += ( i ? "|" : "" ) + std::string( m_rowText[i] );
+		s += " points=" + std::to_string( m_pointsLeft ) + "/" + std::to_string( m_barFillW ) + ( m_barLow ? "/low" : "/ok" ) + " costs=";
+		for( int i = 0; i < kSlotCount; i++ )
+			s += ( i ? "|" : "" ) + std::string( m_rowCost[i].IsVisible() ? m_rowCostText[i] : "" );
 		s += " removeShown=";
 		for( int i = 0; i < kSlotCount; i++ )
 			s += m_rowRemove[i].IsVisible() ? "1" : "0";
@@ -1254,6 +1355,14 @@ static void TFDevLoadoutMenu_f( void )
 			for( int k = 0; k < ( n < 0 ? -n : n ) && ok; k++ )
 				ok = m->OnGrenadeCount( sl, n < 0 ? -1 : 1 );
 		}
+	}
+	else if( !strcmp( a, "points" ))	// P15bv.5: the bar and the costs are in the state line below
+		ok = m->Store().selectedProfile >= 0;
+	else if( !strcmp( a, "gate" ))	// P15bv.5: what Create server / Join server ask before they start or connect
+	{
+		char why[300];
+		ok = LoadoutGateOk( why, sizeof( why ));
+		Con_Printf( "TFMENU gate %s %s\n", ok ? "ok" : "refused", why );
 	}
 	else if( !strcmp( a, "remove" ))
 	{

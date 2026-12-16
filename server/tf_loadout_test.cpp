@@ -256,7 +256,7 @@ void Cmd_f( void )
 	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_loadout <client#> <full|partial|empty|strip|shared|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot>\n" );
+		ALERT( at_console, "usage: tf_test_loadout <client#> <full|partial|empty|strip|shared|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot>\n" );
 		return;
 	}
 	CBasePlayer *pl = Client( 1 );
@@ -267,6 +267,8 @@ void Cmd_f( void )
 	r.rules = rules;
 	r.stage = stage;
 	using namespace tf_loadout_server;
+	// P15bv.5: the older stages send wires of any size (over the 10-point budget included) through the userinfo / apply paths: they run with the kick off (the budget stages switch it on)
+	CVAR_SET_FLOAT( "tf_dev_loadout_kick", strncmp( stage, "budget-", 7 ) ? 0.0f : 1.0f );
 
 	if( !strcmp( stage, "full" ))
 	{
@@ -1102,6 +1104,80 @@ void Cmd_f( void )
 		pl->TF_GiveNewItem( "weapon_m61", false, 5 );
 		r.Check( Reserve( pl, "weapon_m61" ) == 5, "the human did not take the box up to 5" );
 		ALERT( at_console, "TFLOADOUT gren-test stage=gren-bot bots=%d human-m61=%d pass=%d\n", bots, Reserve( pl, "weapon_m61" ), r.ok ? 1 : 0 );
+	}
+	// ---- P15bv.5: the 10-point budget on the server (SP and MP) ----
+	else if( !strcmp( stage, "budget-ok" ))
+	{
+		Fresh( pl, "3,awp,deagle,knife,,,,," );	// 6 + 4 = 10
+		r.Check( tf_loadout_choice::Validate( TestParsed( pl )).kind == tf_loadout_choice::ValidityKind::Valid, "10 points is not valid" );
+		r.Check( Has( pl, "weapon_awp" ) && Has( pl, "weapon_deagle" ) && !pl->m_tfLoadout.kicked, "the 10-point loadout was not equipped" );
+		Fresh( pl, "3,ak47,hkusp,knife,m61,,,1," );	// 5 + 2 + 2 = 9, with a grenade
+		r.Check( Has( pl, "weapon_ak47" ) && Has( pl, "weapon_m61" ) && !pl->m_tfLoadout.kicked, "the 9-point loadout was not equipped" );
+		ALERT( at_console, "TFLOADOUT budget-test stage=budget-ok pass=%d\n", r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "budget-over-kick" ))
+	{
+		// the host himself is never kicked in a test: the kick is switched off (would-kick is logged and counted) so the rule can be shown on the one client there is
+		CVAR_SET_FLOAT( "tf_dev_loadout_kick", 0.0f );
+		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
+		const int before = TestKickLines();
+		TestResetLogLimit( pl );
+		OnUserInfo( pl, "3,awp,deagle,knife,m61,,,1,", "userinfo" );	// 12 points, changed while connected
+		r.Check( TestKickLines() == before + 1 && !pl->m_tfLoadout.kicked, UTIL_VarArgs( "an over-budget userinfo change: kick lines %d -> %d (want +1, would-kick only)", before, TestKickLines()));
+		OnUserInfo( pl, "3,awp,deagle,knife,,,,,", "userinfo" );	// back to 10
+		r.Check( TestKickLines() == before + 1, "a valid userinfo change was counted as a kick" );
+		OnUserInfo( pl, "3,ak47,,knife,,,,,", "test" );
+		OnUserInfo( pl, "3,awp,deagle,knife,m61,,,1,", "spawn" );	// the spawn re-read is not a kick path (the connect and userinfo checks come first)
+		r.Check( TestKickLines() == before + 1, "a spawn re-read was counted as a kick" );
+		OnUserInfo( pl, "3,xyz,,knife,,,,,", "userinfo" );	// an unknown item: also refused
+		r.Check( TestKickLines() == before + 2, "an unknown item in a userinfo change was not refused" );
+		OnUserInfo( pl, "3,,,knife,m61,,,9,", "apply" );	// a bad count through tf_loadout_apply: also refused
+		r.Check( TestKickLines() == before + 3, "a bad count in an apply was not refused" );
+		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
+		ALERT( at_console, "TFLOADOUT budget-test stage=budget-over-kick lines=%d pass=%d\n", TestKickLines() - before, r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "budget-connect-refuse" ))
+	{
+		const char *wires[] = { "3,awp,deagle,knife,m61,,,1,", "3,,,knife,m61,,,9,", "3,xyz,,,,,,,", "4,,,,,,,,," };
+		bool allRefused = true, textOk = true;
+		char reason[128];
+		for( const char *w : wires )
+		{
+			SetWire( pl, w );
+			const bool ok = CheckConnect( pl->edict(), reason );
+			allRefused = allRefused && !ok;
+			textOk = textOk && strstr( reason, "your loadout is not valid" ) && strlen( reason ) <= 127;
+			ALERT( at_console, "TFLOADOUT budget-test connect wire=%s ok=%d reason=%s\n", w, ok ? 1 : 0, reason );
+		}
+		r.Check( allRefused, "an invalid loadout was accepted at connect" );
+		r.Check( textOk, "the refusal reason was missing or longer than 127 characters" );
+		SetWire( pl, "3,awp,deagle,knife,,,,," );
+		const bool tenOk = CheckConnect( pl->edict(), reason );
+		SetWire( pl, "" );
+		const bool emptyOk = CheckConnect( pl->edict(), reason ) && !reason[0];
+		SetWire( pl, "3,,,knife,,,,," );
+		const bool kniveOk = CheckConnect( pl->edict(), reason );
+		r.Check( tenOk && emptyOk && kniveOk, UTIL_VarArgs( "a valid loadout was refused (10 points %d, no loadout %d, knife only %d)", tenOk ? 1 : 0, emptyOk ? 1 : 0, kniveOk ? 1 : 0 ));
+		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
+		ALERT( at_console, "TFLOADOUT budget-test stage=budget-connect-refuse refused=%d valid-ok=%d pass=%d\n", allRefused ? 1 : 0, ( tenOk && emptyOk && kniveOk ) ? 1 : 0, r.ok ? 1 : 0 );
+	}
+	else if( !strcmp( stage, "budget-bot" ))
+	{
+		int bots = 0;
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *b = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !b || !b->IsPlayer() || !IsBot( b ))
+				continue;
+			bots++;
+			char reason[128];
+			r.Check( CheckConnect( b->edict(), reason ) && !reason[0], UTIL_VarArgs( "bot %d was checked at connect", i ));
+			const int before = TestKickLines();
+			OnUserInfo( b, "3,awp,deagle,knife,m61,,,1,", "userinfo" );	// a bot never has a loadout: ignored
+			r.Check( TestKickLines() == before && !b->m_tfLoadout.kicked, UTIL_VarArgs( "bot %d was checked on a userinfo change", i ));
+		}
+		r.Check( bots > 0, "no bot in the game (bots are multiplayer only)" );
+		ALERT( at_console, "TFLOADOUT budget-test stage=budget-bot bots=%d pass=%d\n", bots, r.ok ? 1 : 0 );
 	}
 	// ---- P15as.3: the knife in every loadout, at spawn and as the last weapon (SP and MP) ----
 	else if( !strcmp( stage, "knife-full" ))

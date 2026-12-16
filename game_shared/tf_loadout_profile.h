@@ -47,13 +47,20 @@ NameCheck RenameProfile( Store &s, int index, const char *name );
 bool DeleteProfile( Store &s, int index );			// the selected one -> the next, else the previous, else none
 bool SelectProfile( Store &s, int index );
 bool SelectLoadout( Store &s, int loadout );			// 0-2
-enum class PlaceResult { Placed, NotChoosable, NoProfile };
+enum class PlaceResult { Placed, NotChoosable, NoProfile, OverBudget };	// OverBudget: P15bv.5, TryPlace only
 // P15bv.4: the count of a grenade slot (1..tf_loadout_choice::kMaxGrenadeCount). Remove (ClearSlot) empties the slot and zeroes the count.
-enum class CountResult { Set, NoProfile, NotGrenadeSlot, Empty, OutOfRange };
+enum class CountResult { Set, NoProfile, NotGrenadeSlot, Empty, OutOfRange, OverBudget };	// OverBudget: P15bv.5, StepGrenadeCount "+" only
 CountResult SetGrenadeCount( Store &s, int loadout, tf_loadout_choice::Slot slot, int count );
 CountResult StepGrenadeCount( Store &s, int loadout, tf_loadout_choice::Slot slot, int delta );	// count + delta, refused below 1 or above the cap
 PlaceResult PlaceWeapon( Store &s, int loadout, const char *classname, tf_loadout_choice::Slot *placed );	// into its own slot, replacing
 bool ClearSlot( Store &s, int loadout, tf_loadout_choice::Slot slot );	// false (nothing changed) for the Melee slot: it is never emptied
 unsigned LoadoutMarks( const Profile &p, const char *classname );	// bit i set = in loadout i + 1
+// P15bv.5: the point budget. TryPlace is PlaceWeapon that refuses a placement taking the loadout over kBudget (costAfter = the loadout's points with the item placed); PlaceWeapon stays the raw op.
+PlaceResult TryPlace( Store &s, int loadout, const char *classname, tf_loadout_choice::Slot *placed, int *costAfter );
+int LoadoutCost( const Loadout &l );				// the points of a stored loadout (unknown names cost nothing)
+int SlotCostOf( const Loadout &l, tf_loadout_choice::Slot slot );	// one slot's points (a grenade slot: cost x count)
+struct ProfileCheck { int loadout; tf_loadout_choice::Validity validity; };	// loadout -1 = every loadout valid; else the first invalid one (0-based) and why
+ProfileCheck ProfileValidity( const Profile &p );		// the server's rule applied to the wire of each of the 3 loadouts (Q-PROFILE: any invalid one invalidates the profile)
+std::string WireForLoadout( const Profile &p, int loadout );	// the wire of loadout 0-2
 std::string WireForSelected( const Store &s );			// "" when no profile; unknown names left out
 }
