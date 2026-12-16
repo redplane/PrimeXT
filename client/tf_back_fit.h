@@ -17,6 +17,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include <map>
 #include <utility>
 
+struct mposetobone_t;	// P15bu.1: render/gl_studio_userdata.h
+
 namespace tf_back_fit
 {
 struct Result
@@ -54,7 +56,9 @@ struct Frame { Vector o, x, y, z; };		// the origin and the three unit axes
 // automatic rows and the placement tests measure only the gun. speck[b] is true for such a bone of this vertex list.
 constexpr float kSpeckSize = 0.05f;
 void SpeckBones( const Vector *verts, const byte *vinfo, int numverts, bool speck[MAXSTUDIOBONES] );
-int SkinFrame( const studiohdr_t *hdr, const matrix3x4 bones[], const Frame &f, float *out3, int maxOut, int onlyBodypart = -1, int *outBone = nullptr );
+// P15bu.1: poseToBone (the model_t's, non-null only for a bone-weighted model) is applied like the renderer does: bone x poseToBone. Without it a bone-weighted model's
+// points are misplaced. A model without the STUDIO_HAS_BONEWEIGHTS flag ignores it.
+int SkinFrame( const studiohdr_t *hdr, const matrix3x4 bones[], const Frame &f, float *out3, int maxOut, int onlyBodypart = -1, int *outBone = nullptr, const mposetobone_t *poseToBone = nullptr );
 
 // The weapon model's own axes (own frame = the model space of its vertices): l = the long principal axis pointing to the muzzle (the narrower end), w the width axis, t the thin axis, l x w = t.
 struct WeaponAxes { Vector l, w, t; float lMin, lMax, wMin, wMax, tMin, tMax; bool valid; };

@@ -220,7 +220,7 @@ void StartCmd_f( void )
 	}
 	tf_back_fit::Frame id;
 	id.o = Vector( 0, 0, 0 ); id.x = Vector( 1, 0, 0 ); id.y = Vector( 0, 1, 0 ); id.z = Vector( 0, 0, 1 );
-	const int n = tf_back_fit::SkinFrame( ghdr, wb, id, own, 40000 );
+	const int n = tf_back_fit::SkinFrame( ghdr, wb, id, own, 40000, -1, nullptr, gun->poseToBone );
 	const tf_back_fit::WeaponAxes ax = tf_back_fit::ComputeWeaponAxes( own, n );
 	if( !ax.valid )
 	{
@@ -290,7 +290,7 @@ void FitCmd_f( void )
 	}
 	tf_back_fit::Frame id;
 	id.o = Vector( 0, 0, 0 ); id.x = Vector( 1, 0, 0 ); id.y = Vector( 0, 1, 0 ); id.z = Vector( 0, 0, 1 );
-	const int nOwn = tf_back_fit::SkinFrame( ghdr, wb, id, own, 40000 );
+	const int nOwn = tf_back_fit::SkinFrame( ghdr, wb, id, own, 40000, -1, nullptr, gun->poseToBone );
 	const tf_back_fit::WeaponAxes ax = tf_back_fit::ComputeWeaponAxes( own, nOwn );
 	const int nb = tf_back_fit::SkinPlayerFrame( phdr, ref, Vector( 0, 0, 0 ), 0.0f, body, 40000, 0, bodyBone );
 	tf_back_fit::Surface torso;

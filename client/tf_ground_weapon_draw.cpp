@@ -75,7 +75,7 @@ bool ComputeAuto( model_t *model, int id, Row &out )
 		return false;
 	tf_back_fit::Frame f;
 	f.o = Vector( 0, 0, 0 ); f.x = Vector( 1, 0, 0 ); f.y = Vector( 0, 1, 0 ); f.z = Vector( 0, 0, 1 );
-	const int n = tf_back_fit::SkinFrame( hdr, wb, f, own, 40000 );
+	const int n = tf_back_fit::SkinFrame( hdr, wb, f, own, 40000, -1, nullptr, model->poseToBone );
 	const tf_back_fit::WeaponAxes ax = tf_back_fit::ComputeWeaponAxes( own, n );
 	if( !ax.valid )
 		return false;
@@ -166,7 +166,7 @@ void MuzzleDumpCmd_f( void )
 	}
 	tf_back_fit::Frame f;
 	f.o = Vector( 0, 0, 0 ); f.x = Vector( 1, 0, 0 ); f.y = Vector( 0, 1, 0 ); f.z = Vector( 0, 0, 1 );
-	const int n = tf_back_fit::SkinFrame( hdr, wb, f, own, 60000 );
+	const int n = tf_back_fit::SkinFrame( hdr, wb, f, own, 60000, -1, nullptr, mod->poseToBone );
 	float maxX = -1e9f, minX = 1e9f, maxY = -1e9f, minY = 1e9f, maxZ = -1e9f, minZ = 1e9f;
 	for( int i = 0; i < n; i++ )
 	{
