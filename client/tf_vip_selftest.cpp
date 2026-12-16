@@ -324,6 +324,8 @@ void TestVipBanAgreement( void )
 	for( int i = 0; i < tf_loadout_choice::Count(); i++ )
 	{
 		const tf_loadout_choice::Choice &c = tf_loadout_choice::At( i );
+		if( c.slot == tf_loadout_choice::Slot::Armor )
+			continue;	// P15bv.3 (human 2026-12-16): the armour rows are not weapons, they have no registry entry (since P15bv.2)
 		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByClassname( c.classname );
 		const bool menuView = tf_vip_rules::BannedChoice( c );
 		const bool registryView = e && BannedId( e->weaponId );
