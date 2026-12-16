@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_map_loadout.h"
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 namespace tf_create_server
 {
@@ -190,6 +191,224 @@ StartCheck Plan( const Form &f, bool mapInstalled, StartPlan &out )
 	out.map = f.map;
 	out.target = TargetFromSaved( std::to_string( f.target ).c_str());
 	out.players = PlayersFromSaved( std::to_string( f.players ).c_str());
+	return StartCheck::Ok;
+}
+// ---- P15bs.1: game play first ----
+const char *GamePlayName( GamePlay g )
+{
+	switch( g )
+	{
+	case GamePlay::BombDefuse: return "Bomb Defuse";
+	case GamePlay::TeamRounds: return "Team Rounds";
+	case GamePlay::VipAssassination: return "VIP Assassination";
+	case GamePlay::TeamDeathmatch: return "Team Deathmatch";
+	case GamePlay::FreeForAll: return "Free For All";
+	default: break;
+	}
+	return "";
+}
+
+bool GamePlayFromSaved( const char *saved, GamePlay &out )
+{
+	out = kDefaultGamePlay;
+	if( !saved )
+		return false;
+	for( int i = 0; i < (int)GamePlay::Count; i++ )
+	{
+		const GamePlay g = (GamePlay)i;
+#ifdef _WIN32
+		if( !_stricmp( saved, GamePlayName( g )))
+#else
+		if( !strcasecmp( saved, GamePlayName( g )))
+#endif
+		{
+			out = g;
+			return true;
+		}
+	}
+	return false;
+}
+
+GamePlay GamePlayFromOld( const char *savedMode, const char *savedMap )
+{
+	Mode m = Mode::Default;
+	ModeFromSaved( savedMode, m );
+	if( m == Mode::TeamDeathmatch )
+		return GamePlay::TeamDeathmatch;
+	if( m == Mode::FreeForAll )
+		return GamePlay::FreeForAll;
+	switch( DefaultPlayFor( savedMap ))
+	{
+	case DefaultPlay::MeleeTeamRounds:
+	case DefaultPlay::TeamRounds: return GamePlay::TeamRounds;
+	case DefaultPlay::VipRounds: return GamePlay::VipAssassination;
+	default: return GamePlay::BombDefuse;
+	}
+}
+
+bool IsRoundBased( GamePlay g )
+{
+	return g == GamePlay::BombDefuse || g == GamePlay::TeamRounds || g == GamePlay::VipAssassination;
+}
+
+Mode ModeFor( GamePlay g )
+{
+	if( g == GamePlay::TeamDeathmatch )
+		return Mode::TeamDeathmatch;
+	if( g == GamePlay::FreeForAll )
+		return Mode::FreeForAll;
+	return Mode::Default;
+}
+
+bool MapFits( GamePlay g, const char *map )
+{
+	if( !map || !map[0] )
+		return false;
+	const DefaultPlay p = DefaultPlayFor( map );
+	switch( g )
+	{
+	case GamePlay::BombDefuse: return p == DefaultPlay::BombDefuse;
+	case GamePlay::TeamRounds: return p == DefaultPlay::TeamRounds || p == DefaultPlay::MeleeTeamRounds;
+	case GamePlay::VipAssassination: return p == DefaultPlay::VipRounds;
+	case GamePlay::TeamDeathmatch:
+	case GamePlay::FreeForAll: return true;
+	default: break;
+	}
+	return false;
+}
+
+namespace
+{
+template<int N> int FromList( const char *saved, const int ( &list )[N], int def )
+{
+	int v;
+	if( WholeNumber( saved, v ))
+		for( int x : list )
+			if( x == v )
+				return v;
+	return def;
+}
+}
+
+int TdmKillsFromSaved( const char *saved ) { return FromList( saved, kTdmKills, kDefaultTdmKills ); }
+int FfaKillsFromSaved( const char *saved ) { return FromList( saved, kFfaKills, kDefaultFfaKills ); }
+int MatchMinutesFromSaved( const char *saved ) { return FromList( saved, kMatchMinutes, kDefaultMatchMinutes ); }
+
+RoundTimeCheck ParseRoundTime( const char *typed, int &seconds )
+{
+	const std::string t = Trim( typed ? typed : "" );
+	if( t.empty())
+	{
+		seconds = kDefaultRoundSeconds;
+		return RoundTimeCheck::Ok;
+	}
+	size_t i = 0;
+	int minutes = 0, digits = 0;
+	while( i < t.size() && t[i] >= '0' && t[i] <= '9' )
+	{
+		minutes = minutes * 10 + ( t[i] - '0' );
+		i++;
+		if( ++digits > 2 )
+			return RoundTimeCheck::BadFormat;
+	}
+	if( digits == 0 )
+		return RoundTimeCheck::BadFormat;
+	int secs = 0;
+	if( i < t.size())
+	{
+		// ":ss", exactly two digits and nothing after
+		if( t[i] != ':' || t.size() != i + 3 || t[i + 1] < '0' || t[i + 1] > '9' || t[i + 2] < '0' || t[i + 2] > '9' )
+			return RoundTimeCheck::BadFormat;
+		secs = ( t[i + 1] - '0' ) * 10 + ( t[i + 2] - '0' );
+		if( secs > 59 )
+			return RoundTimeCheck::BadFormat;
+	}
+	const int total = minutes * 60 + secs;
+	if( total < kMinRoundSeconds || total > kMaxRoundSeconds )
+		return RoundTimeCheck::OutOfRange;
+	seconds = total;
+	return RoundTimeCheck::Ok;
+}
+
+std::string FormatRoundTime( int seconds )
+{
+	char buf[32];
+	snprintf( buf, sizeof( buf ), "%d:%02d", seconds / 60, seconds % 60 );
+	return buf;
+}
+
+std::string RoundTimeSetting( int seconds )
+{
+	char buf[48];
+	snprintf( buf, sizeof( buf ), "%.6f", seconds / 60.0 );
+	std::string s = buf;
+	while( !s.empty() && s.back() == '0' )
+		s.pop_back();
+	if( !s.empty() && s.back() == '.' )
+		s.pop_back();
+	return s;
+}
+
+const char *BotDifficultyName( int d )
+{
+	static const char *const names[kBotDifficultyCount] = { "Easy", "Normal", "Hard", "Expert" };
+	return d >= 0 && d < kBotDifficultyCount ? names[d] : "";
+}
+
+int BotDifficultyFromSaved( const char *saved )
+{
+	int v;
+	if( WholeNumber( saved, v ) && v >= 0 && v < kBotDifficultyCount )
+		return v;
+	return kDefaultBotDifficulty;
+}
+
+StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out )
+{
+	if( f.map.empty() || !mapInstalled )
+		return StartCheck::NoMap;
+	if( !MapFits( f.play, f.map.c_str()))
+		return StartCheck::MapNotForPlay;
+	if( CheckPassword( f.password.c_str()) != PasswordCheck::Ok )
+		return StartCheck::BadPassword;
+	const bool rounds = IsRoundBased( f.play );
+	int seconds = kDefaultRoundSeconds;
+	if( rounds && ParseRoundTime( f.roundTime.c_str(), seconds ) != RoundTimeCheck::Ok )
+		return StartCheck::BadRoundTime;
+
+	Form base = { f.room, ModeFor( f.play ), f.map, f.target, f.players, f.password };
+	StartPlan sp;
+	Plan( base, true, sp );
+	out.base = sp;
+	out.play = f.play;
+	out.roundSeconds = rounds ? seconds : 0;
+	out.matchMinutes = rounds ? 0 : MatchMinutesFromSaved( std::to_string( f.matchMinutes ).c_str());
+	out.kills = 0;
+	if( f.play == GamePlay::TeamDeathmatch ) out.kills = TdmKillsFromSaved( std::to_string( f.kills ).c_str());
+	if( f.play == GamePlay::FreeForAll ) out.kills = FfaKillsFromSaved( std::to_string( f.kills ).c_str());
+	out.fillBots = f.fillBots;
+	out.botDifficulty = BotDifficultyFromSaved( std::to_string( f.botDifficulty ).c_str());
+
+	out.settings.clear();
+	out.settings.push_back( { "tf_mode", sp.modeSetting } );
+	if( rounds )
+	{
+		out.settings.push_back( { "tf_rounds_target", std::to_string( sp.target ) } );
+		out.settings.push_back( { "mp_roundtime", RoundTimeSetting( seconds ) } );
+	}
+	else if( f.play == GamePlay::TeamDeathmatch )
+	{
+		out.settings.push_back( { "mp_tdm_killlimit", std::to_string( out.kills ) } );
+		out.settings.push_back( { "mp_tdm_timelimit", std::to_string( out.matchMinutes ) } );
+	}
+	else
+	{
+		out.settings.push_back( { "mp_ffa_fraglimit", std::to_string( out.kills ) } );
+		out.settings.push_back( { "mp_ffa_timelimit", std::to_string( out.matchMinutes ) } );
+	}
+	out.settings.push_back( { "tf_bot_quota_mode", f.fillBots ? "fill" : "normal" } );
+	out.settings.push_back( { "tf_bot_quota", f.fillBots ? std::to_string( sp.players ) : std::string( "0" ) } );
+	out.settings.push_back( { "tf_bot_difficulty", std::to_string( out.botDifficulty ) } );
 	return StartCheck::Ok;
 }
 }

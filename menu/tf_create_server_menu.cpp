@@ -1,7 +1,9 @@
 /*
 tf_create_server_menu.cpp - Tactical Force P15ax.4: the Create server form
 
-Rows (label on the left, control on the right): Room name, Mode, Map, Type, Target, Players, Password; buttons OK, Cancel (P15bg.1: Loadouts moved to the Multiplayer screen).
+P15bs.1: the game play comes first. Rows (label on the left, control on the right): Room name, Game play, Map (only the maps of the game play, by name),
+Round time + Rounds (round game plays) or Kill limit + Time limit (Team Deathmatch, Free For All), Fill with bots, Bot difficulty, Players, Password; buttons OK, Cancel
+(P15bg.1: Loadouts moved to the Multiplayer screen).
 OK starts a listen server like the stock create-game screen did: exec the listen server config, then the form's values win over the config.
 
 This program is free software: you can redistribute it and/or modify
@@ -52,6 +54,12 @@ bool ILess( const std::string &a, const std::string &b )
 {
 	return _stricmp( a.c_str(), b.c_str()) < 0;
 }
+std::string tolower_name( const char *s )
+{
+	std::string r = s ? s : "";
+	for( char &ch : r ) ch = (char)tolower( (unsigned char)ch );
+	return r;
+}
 }
 
 class CTFCreateServerMenu : public CMenuFramework
@@ -61,23 +69,29 @@ public:
 	void Show() override;
 
 	// handlers: the widgets and tf_dev_createserver call exactly these. true = done, false = refused (reason in m_reason)
-	void OnModeOrMap( void );
+	void OnGamePlay( void );
+	void OnBots( void );
 	bool Start( bool confirmed );
-	bool SetMode( const char *name );
+	bool SetGamePlay( const char *name );
 	bool SetMap( const char *name );
 	bool SetTarget( int t );
 	bool SetPlayers( int p );
+	bool SetRoundTime( const char *text );
+	bool SetKills( int k );
+	bool SetMatchMinutes( int m );
+	void SetBots( bool on );
+	bool SetBotDifficulty( const char *name );
 	void OpenLoadouts( bool now = false );	// P15bg.1: no button any more (Loadouts is on the Multiplayer screen); the test build's tf_dev_createserver loadouts and the menu_tfloadout_create command still open the screen with this form's map context
 	void DevNoMaps( void );	// test build: the form as on an install without a map
 	std::string State( void );
 
 	std::string m_reason;
 
-	CMenuAction title, lblRoom, lblMode, lblMap, lblType, lblTarget, lblPlayers, lblPassword;
-	CMenuField room, password;
-	CMenuDropDownStr mode, map;
-	CMenuCheckBox type;
-	CMenuSwitch target, players;
+	CMenuAction title, lblRoom, lblPlay, lblMap, lblA, lblB, lblBots, lblDiff, lblPlayers, lblPassword;
+	CMenuField room, password, roundTime;
+	CMenuDropDownStr play, map, botDiff;
+	CMenuCheckBox bots;
+	CMenuSwitch target, tdmKills, ffaKills, matchTime, players;
 	CMenuPicButton *ok;
 	CMenuYesNoMessageBox confirm;
 
@@ -86,22 +100,25 @@ private:
 	void _VidInit() override;
 
 	void RefreshMaps( const char *selectMap );
+	void ApplyRows( void );
 	void LoadSaved( void );
 	void SaveChoices( void );
-	cs::Mode CurrentMode( void ) { cs::Mode m; cs::ModeFromSaved( mode.GetItem(), m ); return m; }
+	cs::GamePlay CurrentPlay( void ) { cs::GamePlay g; cs::GamePlayFromSaved( play.GetItem(), g ); return g; }
 	const char *CurrentMap( void ) { const char *m = map.GetItem(); return m ? m : ""; }
+	int CurrentKills( void );
+	int CurrentBotDiff( void ) { const char *s = botDiff.GetItem(); for( int d = 0; d < cs::kBotDifficultyCount; d++ ) if( s && !strcmp( s, cs::BotDifficultyName( d ))) return d; return cs::kDefaultBotDifficulty; }
 	bool MapInstalled( const std::string &m );
 
 	std::deque<std::string> m_names;	// the drop-down keeps pointers to its texts: a deque never moves its strings
 	std::vector<std::string> m_maps;	// the installed maps, sorted
-	cvar_t *cvRoom = nullptr, *cvMode = nullptr, *cvMap = nullptr, *cvTarget = nullptr, *cvPlayers = nullptr;
+	std::vector<std::string> m_shown;	// the maps of the chosen game play (the Map list)
 };
 
 static CTFCreateServerMenu *Me( CMenuBaseItem *item ) { return static_cast<CTFCreateServerMenu *>( item->Parent()); }
 static void CbOk( CMenuBaseItem *s, void * ) { Me( s )->Start( false ); }
-static void CbChanged( CMenuBaseItem *s, void * ) { Me( s )->OnModeOrMap(); }
+static void CbPlay( CMenuBaseItem *s, void * ) { Me( s )->OnGamePlay(); }
+static void CbBots( CMenuBaseItem *s, void * ) { Me( s )->OnBots(); }
 static void CbConfirmed( CMenuBaseItem *s, void * ) { Me( s )->Start( true ); }
-static void CbTypeKeep( CMenuBaseItem *s, void * ) { static_cast<CMenuCheckBox *>( s )->bChecked = true; }	// bomb defuse is always played in rounds
 
 void CTFCreateServerMenu::_Init( void )
 {
@@ -112,18 +129,25 @@ void CTFCreateServerMenu::_Init( void )
 	title.SetCharSize( QM_BIGFONT );
 	AddItem( title );
 
-	cvRoom = EngFuncs::CvarRegister( "ui_tf_cs_room", cs::kDefaultRoomName, FCVAR_ARCHIVE );
-	cvMode = EngFuncs::CvarRegister( "ui_tf_cs_mode", cs::ModeName( cs::Mode::Default ), FCVAR_ARCHIVE );
-	cvMap = EngFuncs::CvarRegister( "ui_tf_cs_map", "", FCVAR_ARCHIVE );
-	cvTarget = EngFuncs::CvarRegister( "ui_tf_cs_target", "9", FCVAR_ARCHIVE );
-	cvPlayers = EngFuncs::CvarRegister( "ui_tf_cs_players", "8", FCVAR_ARCHIVE );
+	EngFuncs::CvarRegister( "ui_tf_cs_room", cs::kDefaultRoomName, FCVAR_ARCHIVE );
+	EngFuncs::CvarRegister( "ui_tf_cs_mode", cs::ModeName( cs::Mode::Default ), FCVAR_ARCHIVE );	// P15ax.4, read only to translate an old choice
+	EngFuncs::CvarRegister( "ui_tf_cs_play", "", FCVAR_ARCHIVE );
+	EngFuncs::CvarRegister( "ui_tf_cs_map", "", FCVAR_ARCHIVE );
+	EngFuncs::CvarRegister( "ui_tf_cs_target", "9", FCVAR_ARCHIVE );
+	EngFuncs::CvarRegister( "ui_tf_cs_players", "8", FCVAR_ARCHIVE );
+	EngFuncs::CvarRegister( "ui_tf_cs_roundtime", "2:30", FCVAR_ARCHIVE );
+	EngFuncs::CvarRegister( "ui_tf_cs_tdm_kills", "100", FCVAR_ARCHIVE );
+	EngFuncs::CvarRegister( "ui_tf_cs_ffa_kills", "30", FCVAR_ARCHIVE );
+	EngFuncs::CvarRegister( "ui_tf_cs_time", "10", FCVAR_ARCHIVE );
+	EngFuncs::CvarRegister( "ui_tf_cs_bots", "0", FCVAR_ARCHIVE );
+	EngFuncs::CvarRegister( "ui_tf_cs_botdiff", "1", FCVAR_ARCHIVE );
 
 	ok = AddButton( "OK", "Start the server", PC_OK, CbOk );
 	AddButton( "Cancel", "Back to Multiplayer", PC_CANCEL, VoidCb( &CTFCreateServerMenu::Hide ));
 
-	CMenuAction *labels[] = { &lblRoom, &lblMode, &lblMap, &lblType, &lblTarget, &lblPlayers, &lblPassword };
-	static const char *const names[] = { "Room name", "Mode", "Map", "Type", "Target", "Players", "Password" };
-	for( int i = 0; i < 7; i++ )
+	CMenuAction *labels[] = { &lblRoom, &lblPlay, &lblMap, &lblA, &lblB, &lblBots, &lblDiff, &lblPlayers, &lblPassword };
+	static const char *const names[] = { "Room name", "Game play", "Map", "Round time", "Rounds", "Bots", "Bot difficulty", "Players", "Password" };
+	for( int i = 0; i < 9; i++ )
 	{
 		labels[i]->szName = names[i];
 		labels[i]->iFlags |= QMF_INACTIVE;
@@ -136,20 +160,38 @@ void CTFCreateServerMenu::_Init( void )
 	password.szName = "";
 	password.iMaxLength = cs::kPasswordMaxChars;
 	password.bHideInput = true;
+	roundTime.szName = "";
+	roundTime.iMaxLength = 5;
 
-	for( cs::Mode m : { cs::Mode::Default, cs::Mode::TeamDeathmatch, cs::Mode::FreeForAll } )
-		mode.AddItem( cs::ModeName( m ), cs::ModeName( m ));
-	mode.onChanged = CbChanged;
-	map.onChanged = CbChanged;
+	for( int i = 0; i < (int)cs::GamePlay::Count; i++ )
+		play.AddItem( cs::GamePlayName( (cs::GamePlay)i ), cs::GamePlayName( (cs::GamePlay)i ));
+	play.onChanged = CbPlay;
+	for( int d = 0; d < cs::kBotDifficultyCount; d++ )
+		botDiff.AddItem( cs::BotDifficultyName( d ), cs::BotDifficultyName( d ));
 
-	type.szName = "Rounds";
-	type.bChecked = true;
-	type.onChanged = CbTypeKeep;
+	bots.szName = "Fill with bots";
+	bots.bChecked = false;
+	bots.onChanged = CbBots;
 
 	for( int t : cs::kTargets )
 	{
 		m_names.push_back( std::to_string( t ));
 		target.AddSwitch( m_names.back().c_str());
+	}
+	for( int k : cs::kTdmKills )
+	{
+		m_names.push_back( std::to_string( k ));
+		tdmKills.AddSwitch( m_names.back().c_str());
+	}
+	for( int k : cs::kFfaKills )
+	{
+		m_names.push_back( std::to_string( k ));
+		ffaKills.AddSwitch( m_names.back().c_str());
+	}
+	for( int m : cs::kMatchMinutes )
+	{
+		m_names.push_back( std::to_string( m ) + " min" );
+		matchTime.AddSwitch( m_names.back().c_str());
 	}
 	for( int p : cs::kPlayers )
 	{
@@ -162,30 +204,35 @@ void CTFCreateServerMenu::_Init( void )
 	confirm.Link( this );
 
 	// mainui draws the items in the order they were added, so a drop-down's open list is drawn over
-	// only the controls added BEFORE it. Visual rows top to bottom: room, mode, map, type, target,
-	// players, password. Mode's list covers map and everything below; map's list covers type, target,
-	// players, password. So: the plain controls first, then map, then mode (last, topmost).
+	// only the controls added BEFORE it. Visual rows top to bottom: room, game play, map, round time / kills,
+	// rounds / time, bots, bot difficulty, players, password. So: the plain controls first, then bot difficulty,
+	// then map, then game play (last, topmost).
 	AddItem( room );
-	AddItem( type );
+	AddItem( roundTime );
+	AddItem( tdmKills );
+	AddItem( ffaKills );
 	AddItem( target );
+	AddItem( matchTime );
+	AddItem( bots );
 	AddItem( players );
 	AddItem( password );
+	AddItem( botDiff );
 	AddItem( map );
-	AddItem( mode );
+	AddItem( play );
 }
 
 void CTFCreateServerMenu::_VidInit( void )
 {
-	CMenuAction *labels[] = { &lblRoom, &lblMode, &lblMap, &lblType, &lblTarget, &lblPlayers, &lblPassword };
-	CMenuBaseItem *ctls[] = { &room, &mode, &map, &type, &target, &players, &password };
-	for( int i = 0; i < 7; i++ )
-	{
-		const int y = kFirstY + i * kRowH;
-		labels[i]->SetRect( kRowX, y, 200, 36 );
-		ctls[i]->SetRect( kCtlX, y, kCtlW, 36 );
-	}
+	CMenuAction *labels[] = { &lblRoom, &lblPlay, &lblMap, &lblA, &lblB, &lblBots, &lblDiff, &lblPlayers, &lblPassword };
+	for( int i = 0; i < 9; i++ )
+		labels[i]->SetRect( kRowX, kFirstY + i * kRowH, 200, 36 );
+	auto at = [&]( CMenuBaseItem &it, int row ) { it.SetRect( kCtlX, kFirstY + row * kRowH, kCtlW, 36 ); };
+	at( room, 0 ); at( play, 1 ); at( map, 2 );
+	at( roundTime, 3 ); at( tdmKills, 3 ); at( ffaKills, 3 );	// shared slot A
+	at( target, 4 ); at( matchTime, 4 );	// shared slot B
+	at( botDiff, 6 ); at( players, 7 ); at( password, 8 );
+	bots.SetRect( kCtlX, kFirstY + 5 * kRowH, 36, 36 );	// the box is square; its text "Fill with bots" follows it
 	title.SetRect( 72, 90, 700, 70 );
-	type.SetRect( kCtlX, kFirstY + 3 * kRowH, 36, 36 );	// the box is square; its text "Rounds" follows it
 }
 
 bool CTFCreateServerMenu::MapInstalled( const std::string &m )
@@ -196,53 +243,101 @@ bool CTFCreateServerMenu::MapInstalled( const std::string &m )
 	return false;
 }
 
-void CTFCreateServerMenu::RefreshMaps( const char *selectMap )
+// the Map list: the installed maps of the chosen game play, by name; the chosen map stays when it fits, else the first one
+void CTFCreateServerMenu::RefreshMaps( const char *selectMapIn )
 {
-	m_maps.clear();
-	uiStatic.needMapListUpdate = true;
-	char *afile = nullptr;
-	if( EngFuncs::CreateMapsList( true ) && ( afile = (char *)EngFuncs::COM_LoadFile( "maps.lst", NULL )) != NULL )
-	{
-		char *pfile = afile;
-		char token[1024];
-		while(( pfile = EngFuncs::COM_ParseFile( pfile, token, sizeof( token ))) != NULL )
-		{
-			m_maps.push_back( token );
-			if(( pfile = EngFuncs::COM_ParseFile( pfile, token, sizeof( token ))) == NULL )
-				break;	// the title is not shown
-		}
-		EngFuncs::COM_FreeFile( afile );
-	}
-	std::sort( m_maps.begin(), m_maps.end(), ILess );
-	m_maps.erase( std::unique( m_maps.begin(), m_maps.end(), IEqual ), m_maps.end());
-
-	map.Clear();
+	const std::string selectMap = selectMapIn ? selectMapIn : "";	// a copy: the pointer may point into m_shown, which is rebuilt below
 	if( m_maps.empty())
 	{
-		m_names.push_back( "No map installed" );
+		uiStatic.needMapListUpdate = true;
+		char *afile = nullptr;
+		if( EngFuncs::CreateMapsList( true ) && ( afile = (char *)EngFuncs::COM_LoadFile( "maps.lst", NULL )) != NULL )
+		{
+			char *pfile = afile;
+			char token[1024];
+			while(( pfile = EngFuncs::COM_ParseFile( pfile, token, sizeof( token ))) != NULL )
+			{
+				m_maps.push_back( token );
+				if(( pfile = EngFuncs::COM_ParseFile( pfile, token, sizeof( token ))) == NULL )
+					break;	// the title is not shown
+			}
+			EngFuncs::COM_FreeFile( afile );
+		}
+		std::sort( m_maps.begin(), m_maps.end(), ILess );
+		m_maps.erase( std::unique( m_maps.begin(), m_maps.end(), IEqual ), m_maps.end());
+	}
+
+	const cs::GamePlay g = CurrentPlay();
+	m_shown.clear();
+	for( const std::string &x : m_maps )
+		if( cs::MapFits( g, x.c_str()))
+			m_shown.push_back( x );
+
+	map.Clear();
+	if( m_shown.empty())
+	{
+		m_names.push_back( m_maps.empty() ? "No map installed" : "No map for this game play" );
 		map.AddItem( m_names.back().c_str(), "" );
-		ok->SetGrayed( false );	// OK stays pressable: it answers with the message
+		map.SelectItem( 0, false );
 		return;
 	}
 	int sel = 0;
-	for( size_t i = 0; i < m_maps.size(); i++ )
+	for( size_t i = 0; i < m_shown.size(); i++ )
 	{
-		char label[256];
-		cs::MapEntry( m_maps[i].c_str(), label, sizeof( label ));
-		m_names.push_back( label );
-		map.AddItem( m_names.back().c_str(), m_maps[i].c_str());
-		if( selectMap && IEqual( m_maps[i], selectMap ))
+		map.AddItem( m_shown[i].c_str(), m_shown[i].c_str());	// the name only
+		if( IEqual( m_shown[i], selectMap ))
 			sel = (int)i;
 	}
 	map.SelectItem( sel, false );
 }
 
+// slot A / B: round game plays show Round time + Rounds; Team Deathmatch Kill limit + Time limit; Free For All Kill limit + Time limit
+void CTFCreateServerMenu::ApplyRows( void )
+{
+	const cs::GamePlay g = CurrentPlay();
+	const bool rounds = cs::IsRoundBased( g );
+	roundTime.iFlags &= ~QMF_HIDDEN; target.iFlags &= ~QMF_HIDDEN; tdmKills.iFlags &= ~QMF_HIDDEN; ffaKills.iFlags &= ~QMF_HIDDEN; matchTime.iFlags &= ~QMF_HIDDEN;
+	if( rounds )
+	{
+		tdmKills.Hide(); ffaKills.Hide(); matchTime.Hide();
+		lblA.szName = "Round time";
+		lblB.szName = "Rounds";
+	}
+	else
+	{
+		roundTime.Hide(); target.Hide();
+		if( g == cs::GamePlay::TeamDeathmatch ) ffaKills.Hide(); else tdmKills.Hide();
+		lblA.szName = "Kill limit";
+		lblB.szName = "Time limit";
+	}
+}
+
+void CTFCreateServerMenu::OnBots( void )
+{
+	// greyed while the box is off: a drop-down draws no grey of its own, so the text turns grey and the list cannot be opened (inactive)
+	const bool on = bots.bChecked;
+	botDiff.SetGrayed( !on );
+	if( on ) botDiff.iFlags &= ~QMF_INACTIVE; else { botDiff.MenuClose(); botDiff.iFlags |= QMF_INACTIVE; }
+	botDiff.iBgTextColor = on ? uiPromptTextColor : 0xFF707070u;
+	botDiff.iFgTextColor = on ? uiInputFgColor : 0xFF707070u;
+}
+
+int CTFCreateServerMenu::CurrentKills( void )
+{
+	const cs::GamePlay g = CurrentPlay();
+	if( g == cs::GamePlay::TeamDeathmatch ) return cs::kTdmKills[tdmKills.GetState()];
+	if( g == cs::GamePlay::FreeForAll ) return cs::kFfaKills[ffaKills.GetState()];
+	return 0;
+}
+
 void CTFCreateServerMenu::LoadSaved( void )
 {
 	room.SetBuffer( EngFuncs::GetCvarString( "ui_tf_cs_room" ));
-	cs::Mode m;
-	cs::ModeFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_mode" ), m );
-	mode.SelectItem( (int)m, false );
+	cs::GamePlay g;
+	if( !cs::GamePlayFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_play" ), g ))
+		g = cs::GamePlayFromOld( EngFuncs::GetCvarString( "ui_tf_cs_mode" ), EngFuncs::GetCvarString( "ui_tf_cs_map" ));	// a host of the P15ax.4 form
+	play.SelectItem( (int)g, false );
+	m_maps.clear();
 	RefreshMaps( EngFuncs::GetCvarString( "ui_tf_cs_map" ));
 	const int t = cs::TargetFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_target" ));
 	for( int i = 0; i < cs::kTargetCount; i++ )
@@ -250,16 +345,37 @@ void CTFCreateServerMenu::LoadSaved( void )
 	const int p = cs::PlayersFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_players" ));
 	for( int i = 0; i < cs::kPlayerCount; i++ )
 		if( cs::kPlayers[i] == p ) players.SetState( i );
-	type.bChecked = true;
+	int secs;
+	const char *rt = EngFuncs::GetCvarString( "ui_tf_cs_roundtime" );
+	roundTime.SetBuffer( cs::ParseRoundTime( rt, secs ) == cs::RoundTimeCheck::Ok ? rt : cs::FormatRoundTime( cs::kDefaultRoundSeconds ).c_str());
+	const int tk = cs::TdmKillsFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_tdm_kills" ));
+	for( int i = 0; i < cs::kKillChoiceCount; i++ )
+		if( cs::kTdmKills[i] == tk ) tdmKills.SetState( i );
+	const int fk = cs::FfaKillsFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_ffa_kills" ));
+	for( int i = 0; i < cs::kKillChoiceCount; i++ )
+		if( cs::kFfaKills[i] == fk ) ffaKills.SetState( i );
+	const int mm = cs::MatchMinutesFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_time" ));
+	for( int i = 0; i < cs::kTimeChoiceCount; i++ )
+		if( cs::kMatchMinutes[i] == mm ) matchTime.SetState( i );
+	bots.bChecked = atoi( EngFuncs::GetCvarString( "ui_tf_cs_bots" )) != 0;
+	botDiff.SelectItem( cs::BotDifficultyFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_botdiff" )), false );
 }
 
 void CTFCreateServerMenu::SaveChoices( void )
 {
 	EngFuncs::CvarSetString( "ui_tf_cs_room", room.GetBuffer());
-	EngFuncs::CvarSetString( "ui_tf_cs_mode", cs::ModeName( CurrentMode()));
+	EngFuncs::CvarSetString( "ui_tf_cs_play", cs::GamePlayName( CurrentPlay()));
 	EngFuncs::CvarSetString( "ui_tf_cs_map", CurrentMap());
 	EngFuncs::CvarSetString( "ui_tf_cs_target", std::to_string( cs::kTargets[target.GetState()] ).c_str());
 	EngFuncs::CvarSetString( "ui_tf_cs_players", std::to_string( cs::kPlayers[players.GetState()] ).c_str());
+	int secs;
+	if( cs::ParseRoundTime( roundTime.GetBuffer(), secs ) == cs::RoundTimeCheck::Ok )
+		EngFuncs::CvarSetString( "ui_tf_cs_roundtime", cs::FormatRoundTime( secs ).c_str());
+	EngFuncs::CvarSetString( "ui_tf_cs_tdm_kills", std::to_string( cs::kTdmKills[tdmKills.GetState()] ).c_str());
+	EngFuncs::CvarSetString( "ui_tf_cs_ffa_kills", std::to_string( cs::kFfaKills[ffaKills.GetState()] ).c_str());
+	EngFuncs::CvarSetString( "ui_tf_cs_time", std::to_string( cs::kMatchMinutes[matchTime.GetState()] ).c_str());
+	EngFuncs::CvarSetString( "ui_tf_cs_bots", bots.bChecked ? "1" : "0" );
+	EngFuncs::CvarSetString( "ui_tf_cs_botdiff", std::to_string( CurrentBotDiff()).c_str());
 }
 
 void CTFCreateServerMenu::Show( void )
@@ -267,35 +383,33 @@ void CTFCreateServerMenu::Show( void )
 	CMenuFramework::Show();	// the first Show builds the widgets (_Init); the saved values go in after it
 	LoadSaved();
 	password.SetBuffer( "" );	// the password is not remembered
-	OnModeOrMap();
+	ApplyRows();
+	OnBots();
 }
 
-// Type and Target are active only for Mode Default on a map whose Default game play is bomb defuse
-void CTFCreateServerMenu::OnModeOrMap( void )
+// the game play changed: the Map list is rebuilt (the chosen map stays when it fits), the rows are swapped
+void CTFCreateServerMenu::OnGamePlay( void )
 {
-	const bool active = cs::RoundsActive( CurrentMode(), CurrentMap());
-	type.SetGrayed( !active );
-	target.SetGrayed( !active );
-	type.bChecked = true;
+	RefreshMaps( CurrentMap());
+	ApplyRows();
 }
 
-bool CTFCreateServerMenu::SetMode( const char *name )
+bool CTFCreateServerMenu::SetGamePlay( const char *name )
 {
-	cs::Mode m;
-	if( !cs::ModeFromSaved( name, m ))
+	cs::GamePlay g;
+	if( !cs::GamePlayFromSaved( name, g ))
 		return false;
-	mode.SelectItem( (int)m, false );
-	OnModeOrMap();
+	play.SelectItem( (int)g, false );
+	OnGamePlay();
 	return true;
 }
 
 bool CTFCreateServerMenu::SetMap( const char *name )
 {
-	for( size_t i = 0; i < m_maps.size(); i++ )
-		if( IEqual( m_maps[i], name ? name : "" ))
+	for( size_t i = 0; i < m_shown.size(); i++ )
+		if( IEqual( m_shown[i], name ? name : "" ))
 		{
 			map.SelectItem( (int)i, false );
-			OnModeOrMap();
 			return true;
 		}
 	return false;
@@ -315,18 +429,66 @@ bool CTFCreateServerMenu::SetPlayers( int p )
 	return false;
 }
 
+bool CTFCreateServerMenu::SetRoundTime( const char *text )
+{
+	roundTime.SetBuffer( text ? text : "" );
+	return true;	// the check happens at OK, as for a typed text
+}
+
+bool CTFCreateServerMenu::SetKills( int k )
+{
+	const cs::GamePlay g = CurrentPlay();
+	if( g == cs::GamePlay::TeamDeathmatch )
+	{
+		for( int i = 0; i < cs::kKillChoiceCount; i++ ) if( cs::kTdmKills[i] == k ) { tdmKills.SetState( i ); return true; }
+	}
+	else if( g == cs::GamePlay::FreeForAll )
+	{
+		for( int i = 0; i < cs::kKillChoiceCount; i++ ) if( cs::kFfaKills[i] == k ) { ffaKills.SetState( i ); return true; }
+	}
+	return false;
+}
+
+bool CTFCreateServerMenu::SetMatchMinutes( int m )
+{
+	for( int i = 0; i < cs::kTimeChoiceCount; i++ )
+		if( cs::kMatchMinutes[i] == m ) { matchTime.SetState( i ); return true; }
+	return false;
+}
+
+void CTFCreateServerMenu::SetBots( bool on )
+{
+	bots.bChecked = on;
+	OnBots();
+}
+
+bool CTFCreateServerMenu::SetBotDifficulty( const char *name )
+{
+	for( int d = 0; d < cs::kBotDifficultyCount; d++ )
+	{
+		char digit[2] = { (char)( '0' + d ), 0 };
+		if( IEqual( cs::BotDifficultyName( d ), name ? name : "" ) || !strcmp( digit, name ? name : "" ))
+		{
+			botDiff.SelectItem( d, false );
+			return true;
+		}
+	}
+	return false;
+}
+
 void CTFCreateServerMenu::DevNoMaps( void )
 {
 	m_maps.clear();
+	m_shown.clear();
 	map.Clear();
 	m_names.push_back( "No map installed" );
 	map.AddItem( m_names.back().c_str(), "" );
-	OnModeOrMap();
+	map.SelectItem( 0, false );
 }
 
 void CTFCreateServerMenu::OpenLoadouts( bool now )
 {
-	const char *ctx = tf_vip_rules::BanContextForCreate( CurrentMode() == cs::Mode::Default, CurrentMap());	// P15ba.4: banned weapons are marked for an as_ map
+	const char *ctx = tf_vip_rules::BanContextForCreate( cs::ModeFor( CurrentPlay()) == cs::Mode::Default, CurrentMap());	// P15ba.4: banned weapons are marked for an as_ map
 	EngFuncs::CvarSetString( tf_vip_rules::kBanCvar, ctx );
 	Con_Printf( "TFCREATE loadouts ban=%s\n", ctx[0] ? ctx : "none" );
 	if( now )
@@ -337,33 +499,40 @@ void CTFCreateServerMenu::OpenLoadouts( bool now )
 
 std::string CTFCreateServerMenu::State( void )
 {
-	char buf[640];
-	const bool active = cs::RoundsActive( CurrentMode(), CurrentMap());
-	char label[256] = "";
-	cs::MapEntry( CurrentMap(), label, sizeof( label ));
-	snprintf( buf, sizeof( buf ), "TFCREATESTATE room=\"%s\" mode=%s map=%s label=\"%s\" type=%s target=%s players=%d password=%s",
-		room.GetBuffer(), cs::ModeSetting( CurrentMode())[0] ? cs::ModeSetting( CurrentMode()) : "default", CurrentMap(), label,
-		active ? "on" : "grey", active ? std::to_string( cs::kTargets[target.GetState()] ).c_str() : "grey",
+	char buf[800];
+	const cs::GamePlay g = CurrentPlay();
+	const bool rounds = cs::IsRoundBased( g );
+	const char *setting = cs::ModeSetting( cs::ModeFor( g ));
+	snprintf( buf, sizeof( buf ), "TFCREATESTATE room=\"%s\" play=\"%s\" mode=%s map=%s maps=%d rows=%s roundtime=%s target=%s kills=%s time=%s bots=%s botdiff=%s players=%d password=%s",
+		room.GetBuffer(), cs::GamePlayName( g ), setting[0] ? setting : "default", CurrentMap(), (int)m_shown.size(), rounds ? "round" : ( g == cs::GamePlay::TeamDeathmatch ? "tdm" : "ffa" ),
+		rounds ? roundTime.GetBuffer() : "-", rounds ? std::to_string( cs::kTargets[target.GetState()] ).c_str() : "-",
+		rounds ? "-" : std::to_string( CurrentKills()).c_str(), rounds ? "-" : std::to_string( cs::kMatchMinutes[matchTime.GetState()] ).c_str(),
+		bots.bChecked ? "fill" : "off", bots.bChecked ? cs::BotDifficultyName( CurrentBotDiff()) : "grey",
 		cs::kPlayers[players.GetState()], password.GetBuffer()[0] ? "set" : "empty" );
 	return buf;
 }
 
 bool CTFCreateServerMenu::Start( bool confirmed )
 {
-	cs::Form f;
+	cs::GameForm f;
 	f.room = room.GetBuffer();
-	f.mode = CurrentMode();
+	f.play = CurrentPlay();
 	f.map = CurrentMap();
 	f.target = cs::kTargets[target.GetState()];
 	f.players = cs::kPlayers[players.GetState()];
 	f.password = password.GetBuffer();
-	cs::StartPlan plan;
-	const cs::StartCheck check = cs::Plan( f, !m_maps.empty() && MapInstalled( f.map ), plan );
-	if( check == cs::StartCheck::NoMap )
+	f.roundTime = roundTime.GetBuffer();
+	f.kills = CurrentKills();
+	f.matchMinutes = cs::kMatchMinutes[matchTime.GetState()];
+	f.fillBots = bots.bChecked;
+	f.botDifficulty = CurrentBotDiff();
+	cs::GamePlan plan;
+	const cs::StartCheck check = cs::PlanGame( f, !m_shown.empty() && MapInstalled( f.map ), plan );
+	if( check == cs::StartCheck::NoMap || check == cs::StartCheck::MapNotForPlay )
 	{
 		m_reason = "no-map";
-		Con_Printf( "TFCREATE start refused no-map\n" );
-		UI_ShowMessageBox( "No map installed: add a map to tactical-force/maps." );
+		Con_Printf( "TFCREATE start refused %s\n", check == cs::StartCheck::NoMap ? "no-map" : "map-not-for-play" );
+		UI_ShowMessageBox( m_maps.empty() ? "No map installed: add a map to tactical-force/maps." : "No map for this game play: choose another game play or install a map." );
 		return false;
 	}
 	if( check == cs::StartCheck::BadPassword )
@@ -371,6 +540,13 @@ bool CTFCreateServerMenu::Start( bool confirmed )
 		m_reason = "bad-password";
 		Con_Printf( "TFCREATE start refused bad-password\n" );
 		UI_ShowMessageBox( "The password may use up to 32 letters, digits and symbols, without spaces, \\, \" or ;." );
+		return false;
+	}
+	if( check == cs::StartCheck::BadRoundTime )
+	{
+		m_reason = "bad-round-time";
+		Con_Printf( "TFCREATE start refused bad-round-time\n" );
+		UI_ShowMessageBox( "Round time: type minutes:seconds from 1:00 to 9:00, for example 2:30." );
 		return false;
 	}
 	if( CL_IsActive() && !confirmed )
@@ -392,22 +568,25 @@ bool CTFCreateServerMenu::Start( bool confirmed )
 	EngFuncs::ClientCmd( true, cmd );
 
 	// the form wins over a config file: set after the exec
-	EngFuncs::CvarSetString( "hostname", plan.hostname.c_str());
-	EngFuncs::CvarSetString( "sv_password", plan.password.c_str());
-	EngFuncs::CvarSetString( "tf_mode", plan.modeSetting.c_str());
-	if( cs::RoundsActive( f.mode, f.map.c_str()))
-		EngFuncs::CvarSetString( "tf_rounds_target", std::to_string( plan.target ).c_str());
+	EngFuncs::CvarSetString( "hostname", plan.base.hostname.c_str());
+	EngFuncs::CvarSetString( "sv_password", plan.base.password.c_str());
+	for( const cs::Setting &s : plan.settings )	// what is set is decided by the tested rules module (tf_create_server.cpp)
+		EngFuncs::CvarSetString( s.name.c_str(), s.value.c_str());
 	EngFuncs::CvarSetValue( "public", 1.0f );	// listed on the LAN and the Internet; no private option
 	EngFuncs::CvarSetValue( "sv_nat", 0.0f );
-	EngFuncs::CvarSetValue( "maxplayers", (float)plan.players );
+	EngFuncs::CvarSetValue( "maxplayers", (float)plan.base.players );
 
-	Con_Printf( "TFCREATE start map=%s mode=%s target=%d players=%d room=\"%s\" password=%s\n", plan.map.c_str(),
-		plan.modeSetting.empty() ? "default" : plan.modeSetting.c_str(), plan.target, plan.players, plan.hostname.c_str(), plan.password.empty() ? "empty" : "set" );
+	const bool rounds = cs::IsRoundBased( plan.play );
+	Con_Printf( "TFCREATE start map=%s play=\"%s\" mode=%s target=%s roundtime=%s kills=%s time=%s bots=%s botdiff=%s players=%d room=\"%s\" password=%s\n", plan.base.map.c_str(),
+		cs::GamePlayName( plan.play ), plan.base.modeSetting.empty() ? "default" : plan.base.modeSetting.c_str(),
+		rounds ? std::to_string( plan.base.target ).c_str() : "-", rounds ? cs::FormatRoundTime( plan.roundSeconds ).c_str() : "-",
+		plan.kills ? std::to_string( plan.kills ).c_str() : "-", rounds ? "-" : std::to_string( plan.matchMinutes ).c_str(),
+		plan.fillBots ? "fill" : "off", tolower_name( cs::BotDifficultyName( plan.botDifficulty )).c_str(), plan.base.players, plan.base.hostname.c_str(), plan.base.password.empty() ? "empty" : "set" );
 
 	// hack as the stock screen: wait three frames so the old server shuts down, reapply maxplayers and start the map
 	char mapEsc[256];
-	Com_EscapeCommand( mapEsc, plan.map.c_str(), sizeof( mapEsc ));
-	snprintf( cmd, sizeof( cmd ), "disconnect;menu_connectionprogress localserver;wait;wait;wait;maxplayers %i;latch;map %s\n", plan.players, mapEsc );
+	Com_EscapeCommand( mapEsc, plan.base.map.c_str(), sizeof( mapEsc ));
+	snprintf( cmd, sizeof( cmd ), "disconnect;menu_connectionprogress localserver;wait;wait;wait;maxplayers %i;latch;map %s\n", plan.base.players, mapEsc );
 	EngFuncs::ClientCmd( false, cmd );
 	m_reason = "started";
 	return true;
@@ -427,12 +606,23 @@ std::string tf_create_server_menu::Dev( const char *action, const char *value )
 	if( a == "state" ) return "ok " + m->State();
 	if( a == "room" ) { m->room.SetBuffer( v.c_str()); return "ok"; }
 	if( a == "password" ) { m->password.SetBuffer( v.c_str()); return "ok"; }
-	if( a == "mode" ) return m->SetMode( v.c_str()) ? "ok" : "refused unknown-mode";
+	if( a == "play" ) return m->SetGamePlay( v.c_str()) ? "ok" : "refused unknown-play";
+	if( a == "mode" )	// the P15ax.4 action, kept for old scripts: Default is Bomb Defuse
+	{
+		const cs::GamePlay g = cs::GamePlayFromOld( v.c_str(), "" );
+		return m->SetGamePlay( cs::GamePlayName( g )) ? "ok" : "refused unknown-mode";
+	}
 	if( a == "map" ) return m->SetMap( v.c_str()) ? "ok" : "refused unknown-map";
 	if( a == "target" ) return m->SetTarget( atoi( v.c_str())) ? "ok" : "refused bad-target";
 	if( a == "players" ) return m->SetPlayers( atoi( v.c_str())) ? "ok" : "refused bad-players";
+	if( a == "roundtime" ) return m->SetRoundTime( v.c_str()) ? "ok" : "refused bad-roundtime";
+	if( a == "kills" ) return m->SetKills( atoi( v.c_str())) ? "ok" : "refused bad-kills";
+	if( a == "time" ) return m->SetMatchMinutes( atoi( v.c_str())) ? "ok" : "refused bad-time";
+	if( a == "bots" ) { m->SetBots( atoi( v.c_str()) != 0 ); return "ok"; }
+	if( a == "botdiff" ) return m->SetBotDifficulty( v.c_str()) ? "ok" : "refused bad-botdiff";
 	if( a == "loadouts" ) { m->OpenLoadouts( true ); return "ok"; }
-	if( a == "opendrop" ) { if( v == "mode" ) m->mode.MenuOpen(); else m->map.MenuOpen(); return "ok"; }	// opendrop [mode]: open the Mode list (default: the Map list)
+	if( a == "opendrop" ) { if( v == "play" || v == "mode" ) m->play.MenuOpen(); else if( v == "botdiff" ) m->botDiff.MenuOpen(); else m->map.MenuOpen(); return "ok"; }	// opendrop play|map|botdiff (default map; mode is an alias of play)
+	if( a == "closedrop" ) { m->play.MenuClose(); m->map.MenuClose(); m->botDiff.MenuClose(); return "ok"; }
 	if( a == "nomap" ) { m->DevNoMaps(); return "ok"; }
 	if( a == "cancel" ) { m->Hide(); return "ok"; }
 	if( a == "ok" ) { const bool r = m->Start( true ); return r ? "ok started" : "refused " + m->m_reason; }
