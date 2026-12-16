@@ -24,7 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
-#include "weapons/glock17.h"
+#include "weapons/glock18.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
 #include "weapons/sg552.h"
@@ -2031,43 +2031,46 @@ static void TestXM1014( void )
 	Check( Near( tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( XM1014_WEIGHT_KG )), tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( 4.1f )), 0.01f ), "speed: 4.1 kg weight" );
 }
 
-// P14m: the Glock 17 (weapon id 27, 9mm ammo id 24, armoury item 24)
-static void TestGlock17( void )
+// P14m, P15bw.1: the Glock 18 (weapon id 27, 9mm ammo id 24, armoury item 24)
+static void TestGlock18( void )
 {
 	using namespace tf_carry;
 	using namespace tf_ballistics;
-	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "glock-17" );
-	Check( e && e->weaponId == 27 && WEAPON_GLOCK17 == 27 && e->weaponClass == tf_weapon_registry::WeaponClass::Pistol && e->lastShotAnim == -1 && GLOCK17_LAST_SHOT_ANIM == -1 && e->namedAnims
-		&& !strcmp( e->playerModel, GLOCK17_P_MODEL ) && Near( e->weightKg, 0.9f ) && tf_weapon_registry::Resolve( "weapon_glock17" ) == e && tf_weapon_registry::FindById( 27 ) == e,
-		"registry: glock-17 / weapon_glock17 -> the Glock 17 row (id 27, Pistol, p_ model, 0.9 kg, P15q: named set, no last-shot index)" );
-	Check( e && tf_trigger::IsValidDef( e->triggerModes ) && e->triggerModes.supported == tf_trigger::kSemi && e->triggerModes.defaultMode == tf_trigger::kSemi, "Glock 17: Semi only" );
-	Check( !strcmp( GLOCK17_P_MODEL, "models/weapons/glock-17/p_glock-17.mdl" ) && !strcmp( TF_WEAPON_MODEL( GLOCK17_CODE, "v" ), "models/weapons/glock-17/v_glock-17.mdl" )
-		&& !strcmp( TF_WEAPON_FIRE_SOUND( GLOCK17_CODE ), "weapons/glock-17/glock-17.wav" ) && !strcmp( TF_WEAPON_SOUND( GLOCK17_CODE, "dryfire" ), "weapons/glock-17/dryfire_glock-17.wav" )
-		&& !strcmp( TF_AMMO_SHELL( GLOCK17_AMMO ), "models/ammo/9mm/shell_9mm.mdl" ), "Glock 17 asset path macros expand as the convention (v_ and p_ only, no w_)" );
-	Check( GLOCK17_MAX_CLIP == 17 && GLOCK17_DEFAULT_GIVE == 17 && GLOCK17_CHAMBER && GLOCK17_EJECTS_SHELLS && GLOCK17_DAMAGE == 28 && Near( GLOCK17_RANGE_MODIFIER, 0.75f ) && Near( GLOCK17_DISTANCE, 8192.0f )
-		&& !strcmp( GLOCK17_AMMO, "9mm" ), "Glock 17 constants: 17 rounds, chambered, ejects, damage 28, range modifier 0.75, distance 8192, 9mm" );
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "glock-18" );
+	Check( e && e->weaponId == 27 && WEAPON_GLOCK18 == 27 && e->weaponClass == tf_weapon_registry::WeaponClass::Pistol && e->lastShotAnim == -1 && GLOCK18_LAST_SHOT_ANIM == -1 && e->namedAnims
+		&& !strcmp( e->playerModel, GLOCK18_P_MODEL ) && Near( e->weightKg, 0.9f ) && tf_weapon_registry::Resolve( "weapon_glock18" ) == e && tf_weapon_registry::FindById( 27 ) == e,
+		"registry: glock-18 / weapon_glock18 -> the Glock 18 row (id 27, Pistol, p_ model, 0.9 kg, P15q: named set, no last-shot index)" );
+	Check( !tf_weapon_registry::Resolve( "weapon_glock17" ) && !tf_weapon_registry::FindByCode( "glock-17" ), "P15bw.1: the Glock 17 is gone from the registry" );
+	Check( e && tf_trigger::IsValidDef( e->triggerModes ) && e->triggerModes.supported == tf_trigger::kSemi && e->triggerModes.defaultMode == tf_trigger::kSemi, "Glock 18: Semi only" );
+	Check( !strcmp( GLOCK18_P_MODEL, "models/weapons/glock-18/p_glock-18.mdl" ) && !strcmp( TF_WEAPON_MODEL( GLOCK18_CODE, "v" ), "models/weapons/glock-18/v_glock-18.mdl" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( GLOCK18_CODE ), "weapons/glock-18/glock-18.wav" ) && !strcmp( TF_WEAPON_SOUND( GLOCK18_CODE, "dryfire" ), "weapons/glock-18/dryfire_glock-18.wav" )
+		&& !strcmp( TF_AMMO_SHELL( GLOCK18_AMMO ), "models/ammo/9mm/shell_9mm.mdl" ), "Glock 18 asset path macros expand as the convention (v_ and p_ only, no w_)" );
+	Check( GLOCK18_MAX_CLIP == 20 && GLOCK18_DEFAULT_GIVE == 20 && GLOCK18_CHAMBER && GLOCK18_EJECTS_SHELLS && GLOCK18_DAMAGE == 28 && Near( GLOCK18_RANGE_MODIFIER, 0.75f ) && Near( GLOCK18_DISTANCE, 8192.0f )
+		&& !strcmp( GLOCK18_AMMO, "9mm" ), "Glock 18 constants: 20 rounds, chambered, ejects, damage 28, range modifier 0.75, distance 8192, 9mm" );
 
-	const tf_ammo::AmmoType *a = tf_ammo::ByName( GLOCK17_AMMO );
-	Check( a && a == tf_ammo::ById( 24 ) && a->id == 24 && a->maxCarry == 120 && a->pickupAmount == 30 && !strcmp( a->pickupClass, "ammo_9mm" ) && !strcmp( a->displayName, "9x19mm" )
-		&& !strcmp( a->pickupModel, "models/ammo/9mm/w_9mm.mdl" ), "tf_ammo 9mm: id 24, max 120, box 30, ammo_9mm, 9x19mm, pick-up model" );
-	Check( a && DefaultCarryFor( WEAPON_GLOCK17 ) == 51 && DefaultCarryFor( WEAPON_GLOCK17 ) <= a->maxCarry, "Glock 17: DefaultCarry 51 <= the 9mm carry limit" );
-	Grant g = ForNewWeapon( GLOCK17_MAX_CLIP, DefaultCarryFor( WEAPON_GLOCK17 ), 0, 120 );
-	Check( g.loaded == 17 && g.reserveAdded == 51, "ForNewWeapon Glock 17: 17 + 51" );
-	Check( tf_reload::ReloadTarget( GLOCK17_MAX_CLIP, GLOCK17_CHAMBER, 5 ) == 18 && tf_reload::ReloadTarget( GLOCK17_MAX_CLIP, GLOCK17_CHAMBER, 0 ) == 17 && tf_reload::ReloadTarget( GLOCK17_MAX_CLIP, GLOCK17_CHAMBER, 18 ) == 18
-		&& tf_reload::RoundsToLoad( GLOCK17_MAX_CLIP, GLOCK17_CHAMBER, 5, 51 ) == 13 && tf_reload::RoundsToLoad( GLOCK17_MAX_CLIP, GLOCK17_CHAMBER, 0, 51 ) == 17 && tf_reload::RoundsToLoad( GLOCK17_MAX_CLIP, GLOCK17_CHAMBER, 5, 3 ) == 3,
-		"Glock 17 chamber: a reload with rounds left gives 18, from empty 17, limited by the reserve" );
+	const tf_ammo::AmmoType *a = tf_ammo::ByName( GLOCK18_AMMO );
+	Check( a && a == tf_ammo::ById( 24 ) && a->id == 24 && a->maxCarry == 90 && a->pickupAmount == 30 && !strcmp( a->pickupClass, "ammo_9mm" ) && !strcmp( a->displayName, "9x19mm" )
+		&& !strcmp( a->pickupModel, "models/ammo/9mm/w_9mm.mdl" ), "tf_ammo 9mm: id 24, max 90, box 30, ammo_9mm, 9x19mm, pick-up model" );
+	Check( a && DefaultCarryFor( WEAPON_GLOCK18 ) == 90 && DefaultCarryFor( WEAPON_MP5NAVY ) == 90 && DefaultCarryFor( WEAPON_TMP ) == 90 && DefaultCarryFor( WEAPON_GLOCK18 ) <= a->maxCarry, "Glock 18, MP5, TMP: DefaultCarry 90 = the 9mm carry limit" );
+	Grant g = ForNewWeapon( GLOCK18_MAX_CLIP, DefaultCarryFor( WEAPON_GLOCK18 ), 0, 90 );
+	Check( g.loaded == 20 && g.reserveAdded == 90, "ForNewWeapon Glock 18: 20 + 90" );
+	const Grant g2 = ForNewWeapon( GLOCK18_MAX_CLIP, DefaultCarryFor( WEAPON_GLOCK18 ), 60, 90 );
+	Check( g2.loaded == 20 && g2.reserveAdded == 30, "ForNewWeapon Glock 18 with 60 in the shared 9 mm pool (an MP5 carried first): 20 + 30 (capped at 90)" );
+	Check( tf_reload::ReloadTarget( GLOCK18_MAX_CLIP, GLOCK18_CHAMBER, 5 ) == 21 && tf_reload::ReloadTarget( GLOCK18_MAX_CLIP, GLOCK18_CHAMBER, 0 ) == 20 && tf_reload::ReloadTarget( GLOCK18_MAX_CLIP, GLOCK18_CHAMBER, 21 ) == 21
+		&& tf_reload::RoundsToLoad( GLOCK18_MAX_CLIP, GLOCK18_CHAMBER, 5, 90 ) == 16 && tf_reload::RoundsToLoad( GLOCK18_MAX_CLIP, GLOCK18_CHAMBER, 0, 90 ) == 20 && tf_reload::RoundsToLoad( GLOCK18_MAX_CLIP, GLOCK18_CHAMBER, 5, 3 ) == 3,
+		"Glock 18 chamber: a reload with rounds left gives 21, from empty 20, limited by the reserve" );
 
-	const BulletDef *d = GetBulletDef( BULLET_PLAYER_9MM_GLOCK17 );
-	Check( d && d->baseDamage == 28 && Near( d->rangeModifier, 0.75f ) && Near( d->maxDistance, 8192.0f ), "GetBulletDef 9MM_GLOCK17 -> 28 / 0.75 / 8192" );
+	const BulletDef *d = GetBulletDef( BULLET_PLAYER_9MM_GLOCK18 );
+	Check( d && d->baseDamage == 28 && Near( d->rangeModifier, 0.75f ) && Near( d->maxDistance, 8192.0f ), "GetBulletDef 9MM_GLOCK18 -> 28 / 0.75 / 8192" );
 	Check( d && DamageAtDistance( *d, 0 ) == 28 && DamageAtDistance( *d, 250 ) == 24 && DamageAtDistance( *d, 500 ) == 21 && DamageAtDistance( *d, 1000 ) == 15 && DamageAtDistance( *d, 1500 ) == 11,
-		"Glock 17 damage at 0 / 250 / 500 / 1000 / 1500 u -> 28 / 24 / 21 / 15 / 11" );
-	Check( d && (int)( DamageAtDistance( *d, 0.0f ) * PlayerHitgroupMultiplier( kHitHead )) == 112, "Glock 17 head shot x4 -> 112" );
-	Check( BULLET_PLAYER_12GAUGE_XM1014 < BULLET_PLAYER_9MM_GLOCK17 && GetBulletDef( BULLET_PLAYER_9MM ) == NULL, "Bullet enum: the Glock bullet is appended, the legacy BULLET_PLAYER_9MM stays without a TF row" );
+		"Glock 18 damage at 0 / 250 / 500 / 1000 / 1500 u -> 28 / 24 / 21 / 15 / 11" );
+	Check( d && (int)( DamageAtDistance( *d, 0.0f ) * PlayerHitgroupMultiplier( kHitHead )) == 112, "Glock 18 head shot x4 -> 112" );
+	Check( BULLET_PLAYER_12GAUGE_XM1014 < BULLET_PLAYER_9MM_GLOCK18 && GetBulletDef( BULLET_PLAYER_9MM ) == NULL, "Bullet enum: the Glock bullet is appended, the legacy BULLET_PLAYER_9MM stays without a TF row" );
 
 	const tf_armoury::ItemMap *it = tf_armoury::Find( 24 );
-	Check( it && !strcmp( it->classname, "weapon_glock17" ) && !strcmp( tf_armoury::ModelFor( *it ), GLOCK17_P_MODEL ) && tf_armoury::At( 9 ).item == 9 && tf_armoury::At( 10 ).item == 12 && tf_armoury::At( 11 ).item == 24,
-		"armoury: item 24 -> weapon_glock17, the p_ model; At( 9 ) and At( 10 ) keep their items, At( 11 ) is item 24" );
-	Check( tf_occlusion::MuzzleFlashType( WEAPON_GLOCK17 ) == tf_occlusion::MuzzleFlashType( WEAPON_HKUSP ) && tf_occlusion::MuzzleFlashType( WEAPON_GLOCK17 ) == 10, "muzzle flash: the Glock 17 uses the pistol flash (10)" );
+	Check( it && !strcmp( it->classname, "weapon_glock18" ) && !strcmp( tf_armoury::ModelFor( *it ), GLOCK18_P_MODEL ) && tf_armoury::At( 9 ).item == 9 && tf_armoury::At( 10 ).item == 12 && tf_armoury::At( 11 ).item == 24,
+		"armoury: item 24 -> weapon_glock18, the p_ model; At( 9 ) and At( 10 ) keep their items, At( 11 ) is item 24" );
+	Check( tf_occlusion::MuzzleFlashType( WEAPON_GLOCK18 ) == tf_occlusion::MuzzleFlashType( WEAPON_HKUSP ) && tf_occlusion::MuzzleFlashType( WEAPON_GLOCK18 ) == 10, "muzzle flash: the Glock 18 uses the pistol flash (10)" );
 }
 
 // ---- P14v: the AK-47 (constants, registry, bullet, ammo 25, chamber 30 + 1, armoury item 4, no NPC row, muzzle flash) ----
@@ -2140,7 +2143,7 @@ static void TestAK47( void )
 
 	// bullet
 	const BulletDef *d = GetBulletDef( BULLET_PLAYER_762X39_AK47 );
-	Check( BULLET_PLAYER_9MM_GLOCK17 < BULLET_PLAYER_762X39_AK47, "Bullet enum: the AK-47 bullet is appended after the Glock bullet" );
+	Check( BULLET_PLAYER_9MM_GLOCK18 < BULLET_PLAYER_762X39_AK47, "Bullet enum: the AK-47 bullet is appended after the Glock bullet" );
 	Check( d && d->baseDamage == 36 && Near( d->rangeModifier, 0.98f ) && Near( d->maxDistance, 8192.0f ), "GetBulletDef 762X39_AK47 -> 36 / 0.98 / 8192" );
 	Check( d && DamageAtDistance( *d, 0 ) == 36 && DamageAtDistance( *d, 250 ) == 35 && DamageAtDistance( *d, 500 ) == 35 && DamageAtDistance( *d, 1000 ) == 34 && DamageAtDistance( *d, 2000 ) == 33 && DamageAtDistance( *d, 4096 ) == 30,
 		"AK-47 damage at 0 / 250 / 500 / 1000 / 2000 / 4096 u -> 36 / 35 / 35 / 34 / 33 / 30" );
@@ -2226,7 +2229,7 @@ static void TestSG552( void )
 	}
 }
 
-// P15au.2: the MP5 (weapon id 39, class weapon_mp5navy, 9 mm shared with the Glock 17, armoury item 0, the named 11-animation set, Full-Auto and a 2-round Burst)
+// P15au.2: the MP5 (weapon id 39, class weapon_mp5navy, 9 mm shared with the Glock 18, armoury item 0, the named 11-animation set, Full-Auto and a 2-round Burst)
 static void TestMP5( void )
 {
 	using namespace tf_carry;
@@ -2246,12 +2249,12 @@ static void TestMP5( void )
 	Check( WEAPON_MP5NAVY <= tf_back_weapon::kMaxId && WEAPON_MP5NAVY <= tf_ground_weapon::kMaxId && tf_weapon_pose::BackIdOf( tf_weapon_pose::PackPlayerClass( WEAPON_MP5NAVY, 3 )) == WEAPON_MP5NAVY,
 		"MP5: id 39 fits the back weapon id (6 bits), the floor tag and the playerclass carrier" );
 	const tf_ammo::AmmoType *a = tf_ammo::ByName( MP5_AMMO );
-	Check( a && a == tf_ammo::ByName( "9mm" ) && a->maxCarry == 120 && DefaultCarryFor( WEAPON_MP5NAVY ) == 90, "MP5: the existing 9 mm row shared with the Glock 17 (max carry 120), DefaultCarry 90, no new ammo type" );
+	Check( a && a == tf_ammo::ByName( "9mm" ) && a->maxCarry == 90 && DefaultCarryFor( WEAPON_MP5NAVY ) == 90, "MP5: the existing 9 mm row shared with the Glock 18 (max carry 90), DefaultCarry 90, no new ammo type" );
 	Check( tf_reload::ReloadTarget( MP5_MAX_CLIP, MP5_CHAMBER, 5 ) == 31 && tf_reload::ReloadTarget( MP5_MAX_CLIP, MP5_CHAMBER, 0 ) == 30, "MP5 chamber: a reload with rounds left gives 31, from empty 30" );
 	const BulletDef *d = GetBulletDef( BULLET_PLAYER_9MM_MP5 );
 	Check( d && d->baseDamage == 26 && Near( d->rangeModifier, 0.84f ) && Near( d->maxDistance, 8192.0f ) && BULLET_PLAYER_762NATO_SCOUT < BULLET_PLAYER_9MM_MP5, "GetBulletDef 9MM_MP5 -> 26 / 0.84 / 8192, appended after the Scout bullet" );
-	const BulletDef *g = GetBulletDef( BULLET_PLAYER_9MM_GLOCK17 );
-	Check( g && g != d && g->baseDamage == 28, "MP5: the Glock 17 bullet row (28 / 0.75) is a different row and stays" );
+	const BulletDef *g = GetBulletDef( BULLET_PLAYER_9MM_GLOCK18 );
+	Check( g && g != d && g->baseDamage == 28, "MP5: the Glock 18 bullet row (28 / 0.75) is a different row and stays" );
 	const tf_accuracy::Profile *pMp5 = tf_accuracy::GetProfile( WEAPON_MP5NAVY ), *pMp7 = tf_accuracy::GetProfile( WEAPON_MP7 );
 	Check( pMp5 && pMp7 && pMp5 != pMp7 && pMp5->kind == pMp7->kind && Near( pMp5->shotsDivisor, pMp7->shotsDivisor ) && Near( pMp5->shotsBase, pMp7->shotsBase ) && Near( pMp5->shotsAccMax, pMp7->shotsAccMax ) && !strcmp( pMp5->csName, "MP5" )
 		&& tf_occlusion::MuzzleFlashType( WEAPON_MP5NAVY ) == tf_occlusion::MuzzleFlashType( WEAPON_MP7 ), "MP5: its own accuracy profile with the MP7's CS MP5 Navy numbers; SMG muzzle flash" );
@@ -2271,15 +2274,15 @@ static void TestMP5( void )
 		CMP5WeaponContext mp( std::make_unique<CClientWeaponLayerImpl>( st ));
 		ItemInfo ii = {};
 		mp.GetItemInfo( &ii );
-		Check( ii.iSlot == 0 && ii.iPosition == 16 && ii.iPosition < MAX_WEAPON_POSITIONS && ii.iMaxClip == 30 && ii.iId == WEAPON_MP5NAVY && ii.iWeight == 25 && mp.iItemSlot() == 1 && !strcmp( ii.pszAmmo1, "9mm" ) && ii.iMaxAmmo1 == 120
-			&& ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0, "MP5 ItemInfo: Primary (slot 0), position 16 (below MAX_WEAPON_POSITIONS), clip 30, id 39, weight 25, 9 mm max 120, select-on-empty" );
+		Check( ii.iSlot == 0 && ii.iPosition == 16 && ii.iPosition < MAX_WEAPON_POSITIONS && ii.iMaxClip == 30 && ii.iId == WEAPON_MP5NAVY && ii.iWeight == 25 && mp.iItemSlot() == 1 && !strcmp( ii.pszAmmo1, "9mm" ) && ii.iMaxAmmo1 == 90
+			&& ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0, "MP5 ItemInfo: Primary (slot 0), position 16 (below MAX_WEAPON_POSITIONS), clip 30, id 39, weight 25, 9 mm max 90, select-on-empty" );
 		Check( MAX_WEAPON_POSITIONS == 32, "MP5: MAX_WEAPON_POSITIONS is 32 (positions 0-15 are taken)" );
 		Check( mp.UsesNamedAnims() && !strcmp( mp.PlayerWeaponModel(), MP5_P_MODEL ) && !strcmp( mp.EmptySound(), "weapons/mp5-navy/dryfire_mp5-navy.wav" ) && mp.m_iDefaultAmmo == 30 && mp.DefaultTriggerMode() == tf_trigger::kFullAuto && mp.IsGun() && mp.BurstRounds() == 2 && mp.AsGun() == &mp,
 			"MP5 context: named set, p_ model, dry-fire sound, a new weapon holds 30, born in Full-Auto, a gun with 2 rounds per burst" );
 	}
 }
 
-// P15aw: the TMP (weapon id 40, class weapon_tmp, 9 mm shared with the Glock 17 and the MP5, armoury item 1, the named 11-animation set, Semi and Full-Auto, chambered round)
+// P15aw: the TMP (weapon id 40, class weapon_tmp, 9 mm shared with the Glock 18 and the MP5, armoury item 1, the named 11-animation set, Semi and Full-Auto, chambered round)
 // P15bn.1: no two registry weapons share a HUD cell (slot, position)
 static void TestHudSlotPositionsUnique( void )
 {
@@ -2336,12 +2339,12 @@ static void TestTMP( void )
 		Check( te && !tf_vip_rules::BannedWeapon( te->weaponClass, false ), "P15bn.1 TMP: still allowed on as_ maps (Pistol class)" );
 	}
 	const tf_ammo::AmmoType *a = tf_ammo::ByName( TMP_AMMO );
-	Check( a && a == tf_ammo::ByName( "9mm" ) && a->maxCarry == 120 && DefaultCarryFor( WEAPON_TMP ) == 90, "TMP: the existing 9 mm row shared with the Glock 17 and the MP5 (max carry 120), DefaultCarry 90, no new ammo type" );
+	Check( a && a == tf_ammo::ByName( "9mm" ) && a->maxCarry == 90 && DefaultCarryFor( WEAPON_TMP ) == 90, "TMP: the existing 9 mm row shared with the Glock 18 and the MP5 (max carry 90), DefaultCarry 90, no new ammo type" );
 	Check( tf_reload::ReloadTarget( TMP_MAX_CLIP, TMP_CHAMBER, 5 ) == 31 && tf_reload::ReloadTarget( TMP_MAX_CLIP, TMP_CHAMBER, 0 ) == 30, "TMP chamber: a reload with rounds left gives 31, from empty 30" );
 	const BulletDef *d = GetBulletDef( BULLET_PLAYER_9MM_TMP );
 	Check( d && d->baseDamage == 20 && Near( d->rangeModifier, 0.85f ) && Near( d->maxDistance, 8192.0f ) && BULLET_PLAYER_9MM_MP5 < BULLET_PLAYER_9MM_TMP, "GetBulletDef 9MM_TMP -> 20 / 0.85 / 8192, appended after the MP5 bullet" );
-	const BulletDef *g = GetBulletDef( BULLET_PLAYER_9MM_GLOCK17 ), *m5 = GetBulletDef( BULLET_PLAYER_9MM_MP5 );
-	Check( g && m5 && g != d && m5 != d && g->baseDamage == 28 && m5->baseDamage == 26, "TMP: the Glock 17 (28 / 0.75) and MP5 (26 / 0.84) bullet rows are different rows and stay" );
+	const BulletDef *g = GetBulletDef( BULLET_PLAYER_9MM_GLOCK18 ), *m5 = GetBulletDef( BULLET_PLAYER_9MM_MP5 );
+	Check( g && m5 && g != d && m5 != d && g->baseDamage == 28 && m5->baseDamage == 26, "TMP: the Glock 18 (28 / 0.75) and MP5 (26 / 0.84) bullet rows are different rows and stay" );
 	const tf_accuracy::Profile *pTmp = tf_accuracy::GetProfile( WEAPON_TMP );
 	Check( pTmp && pTmp->kind == tf_accuracy::ProfileKind::Rifle && !strcmp( pTmp->csName, "TMP" ) && Near( pTmp->rifle.accRest, 0.2f ) && Near( pTmp->rifle.accBase, 0.55f ) && Near( pTmp->rifle.accDivisor, 200.0f ) && Near( pTmp->rifle.accMax, 1.4f ) && pTmp->rifle.exponent == 3
 		&& Near( pTmp->primary.air, 0.25f ) && Near( pTmp->primary.stand, 0.03f ) && Near( pTmp->primary.move, 0.03f ) && Near( pTmp->primary.duck, 0.03f ) && tf_occlusion::MuzzleFlashType( WEAPON_TMP ) == tf_occlusion::MuzzleFlashType( WEAPON_MP7 ), "TMP: its own Rifle accuracy profile (rest 0.2, 0.55 + shots^3 / 200, max 1.4, air 0.25, ground 0.03); SMG muzzle flash" );
@@ -2358,8 +2361,8 @@ static void TestTMP( void )
 		CTMPWeaponContext tm( std::make_unique<CClientWeaponLayerImpl>( st ));
 		ItemInfo ii = {};
 		tm.GetItemInfo( &ii );
-		Check( ii.iSlot == 1 && ii.iPosition == 5 && ii.iPosition < MAX_WEAPON_POSITIONS && ii.iMaxClip == 30 && ii.iId == WEAPON_TMP && ii.iWeight == 7 && tm.iItemSlot() == 2 && !strcmp( ii.pszAmmo1, "9mm" ) && ii.iMaxAmmo1 == 120
-			&& ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0, "TMP ItemInfo: Secondary (slot 1, P15bn.1), position 5 (below MAX_WEAPON_POSITIONS), clip 30, id 40, weight 7, 9 mm max 120, select-on-empty" );
+		Check( ii.iSlot == 1 && ii.iPosition == 5 && ii.iPosition < MAX_WEAPON_POSITIONS && ii.iMaxClip == 30 && ii.iId == WEAPON_TMP && ii.iWeight == 7 && tm.iItemSlot() == 2 && !strcmp( ii.pszAmmo1, "9mm" ) && ii.iMaxAmmo1 == 90
+			&& ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0, "TMP ItemInfo: Secondary (slot 1, P15bn.1), position 5 (below MAX_WEAPON_POSITIONS), clip 30, id 40, weight 7, 9 mm max 90, select-on-empty" );
 		Check( tm.UsesNamedAnims() && !strcmp( tm.PlayerWeaponModel(), TMP_P_MODEL ) && !strcmp( tm.EmptySound(), "weapons/tmp/dryfire_tmp.wav" ) && tm.m_iDefaultAmmo == 30 && tm.DefaultTriggerMode() == tf_trigger::kFullAuto && tm.IsGun() && tm.BurstRounds() == 0 && tm.AsGun() == &tm,
 			"TMP context: named set, p_ model, dry-fire sound, a new weapon holds 30, born in Full-Auto, a gun with no burst" );
 	}
@@ -3212,7 +3215,7 @@ static void TestBackModelSingleSource( void )
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
-	CGlock17WeaponContext glock( L() );
+	CGlock18WeaponContext glock( L() );
 	CAK47WeaponContext ak( L() );
 	CMac10WeaponContext mac( L() );
 	CC4WeaponContext c4( L() );	// P15d
@@ -3283,7 +3286,7 @@ static void TestChamberRule( void )
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
-	CGlock17WeaponContext glock( L() );
+	CGlock18WeaponContext glock( L() );
 	CAK47WeaponContext ak( L() );
 	CMac10WeaponContext mac( L() );
 	CC4WeaponContext c4( L() );
@@ -3341,7 +3344,7 @@ static void TestGunBase( void )
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
-	CGlock17WeaponContext glock( L() );
+	CGlock18WeaponContext glock( L() );
 	CAK47WeaponContext ak( L() );
 	CMac10WeaponContext mac( L() );
 	CC4WeaponContext c4( L() );
@@ -3388,7 +3391,7 @@ static void TestGunBase( void )
 		}
 	}
 	Check( agree, "P15au.1 gun base: IsGun() equals the registry weapon class (pistol, submachine gun, rifle, shotgun, sniper, marksman, plus the meter)" );
-	Check( guns == 24, "P15au.1 gun base: 24 registry guns (Five-seveN (P15bl.1), UMP-45 (P15bf.1), USP, Colt Python, Glock 17, Desert Eagle (P15ay.1), Galil (P15ay.2), AWP, M3, FAMAS G2, AUG A1, AR-10, MP7, MP5, TMP (P15aw), P90, Dragunov, XM1014, AK-47, MAC-10, SG 552, M4A1, Scout, meter)" );
+	Check( guns == 24, "P15au.1 gun base: 24 registry guns (Five-seveN (P15bl.1), UMP-45 (P15bf.1), USP, Colt Python, Glock 18, Desert Eagle (P15ay.1), Galil (P15ay.2), AWP, M3, FAMAS G2, AUG A1, AR-10, MP7, MP5, TMP (P15aw), P90, Dragunov, XM1014, AK-47, MAC-10, SG 552, M4A1, Scout, meter)" );
 	Check( identity && constIdentity, "P15au.1 gun base: AsGun() of a gun is the gun itself, const and non-const" );
 	Check( nonGunNull, "P15au.1 gun base: the knife, the dev melee, every grenade, the C4 and the ballistic shield (P15az.5) are not guns (AsGun() is nullptr, both overloads)" );
 	Check( burstOk && supportsOk && burstGuns == 3, "P15au.1 gun base: BurstRounds() is 3 for the FAMAS G2 and the SG 552, 2 for the MP5 (P15au.2) and 0 for every other gun; SupportsBurst() agrees" );
@@ -3442,7 +3445,7 @@ static void TestGunProperties( void )
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
-	CGlock17WeaponContext glock( L() );
+	CGlock18WeaponContext glock( L() );
 	CAK47WeaponContext ak( L() );
 	CMac10WeaponContext mac( L() );
 	CM4A1WeaponContext m4( L() );
@@ -3619,7 +3622,7 @@ static void TestRateOfFireTable( void )
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
-	CGlock17WeaponContext glock( L() );
+	CGlock18WeaponContext glock( L() );
 	CAK47WeaponContext ak( L() );
 	CMac10WeaponContext mac( L() );
 	CC4WeaponContext c4( L() );
@@ -4406,7 +4409,7 @@ static void TestMuzzleFlash( void )
 	// the option of each v_ model event 5001 and the sprite it gives (a model swap that changes the option shows here)
 	struct Row { int weaponId; int option; int sprite; };
 	const Row rows[] = { { WEAPON_HKUSP, 24, 1 }, { WEAPON_COLTPYTHON, 33, 0 }, { WEAPON_M3, 15, 2 }, { WEAPON_MP7, 11, 1 }, { WEAPON_P90, 22, 2 },
-		{ WEAPON_FAMASG2, 11, 1 }, { WEAPON_AUGA1, 51, 1 }, { WEAPON_AR10, 22, 2 }, { WEAPON_AWP, 51, 1 }, { WEAPON_DRAGUNOV, 22, 2 }, { WEAPON_TMP, 11, 1 }, { WEAPON_DEAGLE, 21, 1 }, { WEAPON_GALIL, 22, 2 }, { WEAPON_UMP45, 11, 1 }, { WEAPON_FIVESEVEN, 11, 1 } };	// P15aw: the TMP (option 11 of the human's model); P15ay.1: the Desert Eagle (option 21); P15ay.2: the Galil (option 22, sprite 2)
+		{ WEAPON_FAMASG2, 11, 1 }, { WEAPON_AUGA1, 51, 1 }, { WEAPON_AR10, 22, 2 }, { WEAPON_AWP, 51, 1 }, { WEAPON_DRAGUNOV, 22, 2 }, { WEAPON_TMP, 11, 1 }, { WEAPON_DEAGLE, 21, 1 }, { WEAPON_GALIL, 22, 2 }, { WEAPON_UMP45, 11, 1 }, { WEAPON_FIVESEVEN, 11, 1 }, { WEAPON_GLOCK18, 11, 1 } };	// P15aw: the TMP (option 11 of the human's model); P15ay.1: the Desert Eagle (option 21); P15ay.2: the Galil (option 22, sprite 2)
 	bool table = true;
 	for( const Row &r : rows ) table = table && SpriteIndex( r.option ) == r.sprite && tf_weapon_registry::FindById( r.weaponId ) != nullptr;
 	Check( table, "P13t the 10 weapons: option -> sprite as the v_ models fire them, every weapon is in the registry" );
@@ -4531,7 +4534,7 @@ static void TestSelectOnEmptyFlag( void )
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
-	CGlock17WeaponContext glock( L() );
+	CGlock18WeaponContext glock( L() );
 	CAK47WeaponContext ak( L() );
 	CMac10WeaponContext mac( L() );
 	CC4WeaponContext c4( L() );	// P15d
@@ -4713,7 +4716,7 @@ static void WeaponsSelfTest_f( void )
 	TestM3Data();
 	TestM3Damage();
 	TestXM1014();
-	TestGlock17();
+	TestGlock18();
 	TestAK47();	// P14v
 	TestMac10();	// P14w
 	TestSG552();	// P15q

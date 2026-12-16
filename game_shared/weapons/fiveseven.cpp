@@ -43,7 +43,7 @@ int CFiveSevenWeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->pszAmmo2 = NULL;
 	p->iMaxAmmo2 = -1;
 	p->iMaxClip = FIVESEVEN_MAX_CLIP;
-	p->iSlot = 1;		// Secondary slot, key 2 (the USP is position 0, the Colt Python 1, the Glock 17 2, the Desert Eagle 3; the TMP takes 5 in P15bn.1)
+	p->iSlot = 1;		// Secondary slot, key 2 (the USP is position 0, the Colt Python 1, the Glock 18 2, the Desert Eagle 3; the TMP takes 5 in P15bn.1)
 	p->iPosition = 4;
 	p->iFlags = ITEM_FLAG_SELECTONEMPTY;
 	p->iId = m_iId;

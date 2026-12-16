@@ -60,7 +60,7 @@ int CTMPWeaponContext::GetItemInfo( ItemInfo *p ) const
 	p->iMaxAmmo2 = -1;
 	p->iMaxClip = TMP_MAX_CLIP;	// 30; the chambered round makes it 31 after a reload with a round left
 	p->iSlot = 1;		// Secondary slot, key 2 (P15bn.1: a machine pistol; [RGD] had Primary slot 0)
-	p->iPosition = 5;	// after the USP 0, Colt Python 1, Glock 17 2, Desert Eagle 3, Five-seveN 4
+	p->iPosition = 5;	// after the USP 0, Colt Python 1, Glock 18 2, Desert Eagle 3, Five-seveN 4
 	p->iFlags = ITEM_FLAG_SELECTONEMPTY;
 	p->iId = m_iId;
 	p->iWeight = TMP_WEIGHT;

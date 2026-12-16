@@ -2,7 +2,7 @@
 tf_view_tilt_selftest.cpp - tf_view_tilt_selftest console command and the tf_view_tilt_debug cvar (Tactical Force P15r)
 Compiled only when TF_DEV_TESTS is defined (never in release builds). Prints PASS or FAIL per case and a summary line.
 Exercises tf_view_tilt.h: the camera bone and tilt sequence names, the bone rotation relative to the model root, the tilt applied to
-the view angles, the fade-out, and the installed v_ models (SG 552, Glock 17 and HK USP have the camera bone; SKIP when not installed).
+the view angles, the fade-out, and the installed v_ models (SG 552, Glock 18 and HK USP have the camera bone; SKIP when not installed).
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -19,7 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/sg552.h"
 #include "weapons/m4a1.h"
 #include "weapons/scout.h"
-#include "weapons/glock17.h"
+#include "weapons/glock18.h"
 #include "weapons/hk_usp.h"
 #include "tf_view_tilt.h"
 #include <math.h>
@@ -124,7 +124,7 @@ void TestInstalledModels( void )
 		{ TF_WEAPON_MODEL( SG552_CODE, "v" ), "SG 552" },
 		{ TF_WEAPON_MODEL( M4A1_CODE, "v" ), "M4A1" },
 		{ TF_WEAPON_MODEL( SCOUT_CODE, "v" ), "Scout" },
-		{ TF_WEAPON_MODEL( GLOCK17_CODE, "v" ), "Glock 17" },
+		{ TF_WEAPON_MODEL( GLOCK18_CODE, "v" ), "Glock 18" },
 		{ TF_WEAPON_MODEL( HKUSP_CODE, "v" ), "HK USP" },
 	};
 	for( const Row &r : rows )

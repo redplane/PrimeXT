@@ -1,5 +1,5 @@
 /*
-weapon_glock17.h - Tactical Force P14m: the Glock 17 server entity
+weapon_glock18.h - Tactical Force P14m: the Glock 18 server entity
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -16,12 +16,12 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nodes.h"
 #include "player.h"
 
-class CGlock17 : public CBasePlayerWeapon
+class CGlock18 : public CBasePlayerWeapon
 {
-	DECLARE_CLASS( CGlock17, CBasePlayerWeapon );
+	DECLARE_CLASS( CGlock18, CBasePlayerWeapon );
 
 public:
-	CGlock17();
+	CGlock18();
 
 	void Spawn( void );
 	void Precache( void );

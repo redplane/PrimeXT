@@ -31,7 +31,7 @@ GNU General Public License for more details.
 #include "scope_zoom_event.h"
 #include "m3_fire_event.h"
 #include "xm1014_fire_event.h"
-#include "glock17_fire_event.h"
+#include "glock18_fire_event.h"
 #include "ak47_fire_event.h"
 #include "mac10_fire_event.h"
 #include "sg552_fire_event.h"
@@ -57,7 +57,7 @@ CGameEventManager::CGameEventManager()
 	RegisterAWPEvents();
 	RegisterM3Events();
 	RegisterXM1014Events();
-	RegisterGlock17Events();
+	RegisterGlock18Events();
 	RegisterDeagleEvents();
 	RegisterFiveSevenEvents();
 	RegisterGalilEvents();
@@ -176,10 +176,10 @@ void CGameEventManager::RegisterXM1014Events()
 	});
 }
 
-void CGameEventManager::RegisterGlock17Events()
+void CGameEventManager::RegisterGlock18Events()
 {
-	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("glock17"), [](event_args_s *args) {
-		CGlock17FireEvent event(args);
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("glock18"), [](event_args_s *args) {
+		CGlock18FireEvent event(args);
 		event.Execute();
 	});
 }

@@ -35,7 +35,7 @@ void CDeagleFireEvent::Execute()
 	Vector right = -cameraMatrix.GetRight();
 	Vector forward = cameraMatrix.GetForward();
 	Vector shellVelocity = GetVelocity() + right * gEngfuncs.pfnRandomFloat(50, 70) + up * gEngfuncs.pfnRandomFloat(100, 150) + forward * 25.0f;
-	Vector shellOrigin = GetOrigin() + up * DEAGLE_SHELL_UP + forward * DEAGLE_SHELL_FORWARD + right * DEAGLE_SHELL_RIGHT;	// the offsets are in glock17.h
+	Vector shellOrigin = GetOrigin() + up * DEAGLE_SHELL_UP + forward * DEAGLE_SHELL_FORWARD + right * DEAGLE_SHELL_RIGHT;	// the offsets are in glock18.h
 
 	EjectShell(shellOrigin, GetAngles(), shellVelocity, TF_AMMO_SHELL( DEAGLE_AMMO ), TE_BOUNCE_SHELL);	// P11h: skipped when the weapon ejects no shells
 	GameEventUtils::FireBullet(m_arguments->entindex, IsEventLocal(), cameraMatrix, GetOrigin(), GetShootDirection(cameraMatrix), 1);

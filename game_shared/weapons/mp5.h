@@ -1,6 +1,6 @@
 /*
 mp5.h - Tactical Force P15au.2: the MP5 weapon context (CS 1.6 MP5 Navy handling; Full-Auto and a 2-round Burst)
-Primary slot (key 1, position 16), 30 round magazine of 9 mm (the Glock 17 tf_ammo type) plus a chambered round (a tactical reload gives 30 + 1), no secondary fire.
+Primary slot (key 1, position 16), 30 round magazine of 9 mm (the Glock 18 tf_ammo type) plus a chambered round (a tactical reload gives 30 + 1), no secondary fire.
 Semi, Full-Auto and 2-round Burst (T), born in Full-Auto. Not suppressed (unlike the MP7): bright flash, tracer. It is the weapon of the armoury's CS item 0 (MP5 Navy).
 It runs on the named 11-animation set (P15p) with the human's right-handed models (build_mp5). The class is weapon_mp5navy (weapon_mp5 is Half-Life's tombstoned MP5).
 Values: [RGD] = ReGameDLL_CS wpn_mp5navy.cpp / weapons.h / weapontype.h (the same numbers the MP7 carries); [human] marks Tactical Force decisions (2026-12-10:
@@ -29,7 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define MP5_CLASSNAME		weapon_mp5navy
 #define MP5_MAX_CLIP		30	// [RGD] weapontype.h MP5NAVY_MAX_CLIP
 #define MP5_DEFAULT_GIVE	30	// [RGD] weapontype.h MP5NAVY_DEFAULT_GIVE
-#define MP5_DEFAULT_CARRY	90	// the reserve a new MP5 brings (3 magazines of 30, as the MP7; the 9 mm carry limit is 120, shared with the Glock 17)
+#define MP5_DEFAULT_CARRY	90	// the reserve a new MP5 brings (3 magazines of 30, as the MP7; the 9 mm carry limit is 90, shared with the Glock 18)
 #define MP5_AMMO		"9mm"	// a tf_ammo name; the carry limit comes from the ammo table
 #define MP5_WEIGHT		25	// [RGD] weapontype.h MP5NAVY_WEIGHT
 #define MP5_WEIGHT_KG		3.4f	// HK MP5N about 2.9 kg + a loaded 30-round magazine about 0.5 kg (speed penalty = weight x tf_speed::kPenaltyPerKg, real units)

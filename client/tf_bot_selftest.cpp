@@ -1222,9 +1222,9 @@ void TestBotSecondaryRoll( void )
 		const int id = RollSecondary( (float)k / 100.0f );
 		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( id );
 		const tf_loadout_choice::Choice *c = e ? tf_loadout_choice::FindByClassname( e->classname ) : nullptr;
-		ok = ok && c && c->slot == tf_loadout_choice::Slot::Secondary && id != IdOf( "weapon_fiveseven" ) && id != IdOf( "weapon_glock17" ) && id != IdOf( "weapon_coltpython" ) && id != IdOf( "weapon_deagle" );
+		ok = ok && c && c->slot == tf_loadout_choice::Slot::Secondary && id != IdOf( "weapon_fiveseven" ) && id != IdOf( "weapon_glock18" ) && id != IdOf( "weapon_coltpython" ) && id != IdOf( "weapon_deagle" );
 	}
-	Check( ok, "P15bn.1 bot secondary: every result is a catalogue Secondary row, never the Five-seveN, Glock 17, Colt Python or Desert Eagle" );
+	Check( ok, "P15bn.1 bot secondary: every result is a catalogue Secondary row, never the Five-seveN, Glock 18, Colt Python or Desert Eagle" );
 }
 
 // P15bv.2 (human 2026-12-16): hard and expert bots always wear armour; easy and normal ones with chance 0.70 per spawn; the kind is a coin flip
