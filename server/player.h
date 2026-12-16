@@ -229,6 +229,7 @@ public:
 	float		m_flNextDecalTime;// next time this player can spray a decal
 
 	char		m_szTeamName[TEAM_NAME_LENGTH];
+	int		m_iTfDamageHitgroup;	// P15bv.3: the hit group of the damage being applied (generic 0 unless TraceAttack set it); read and reset by TakeDamage, not saved
 	int		m_iTfArmorKind;	// P15bv.2: tf_loadout_choice::ArmorKind of the armour worn (None when armorvalue is 0); P15bv.3 reads it
 	tf_teams::Team	m_tfTeam;		// P15c: Rebel / Special Force in bomb defuse (Unassigned in the classic mode); m_szTeamName holds its display name
 	tf_bomb_rules::PlantState m_tfPlant;	// P15e: the C4 arming of this player (not saved: bomb defuse is multiplayer only)

@@ -57,6 +57,7 @@
 #include "tf_corpse_rules.h"	// P15bm.1
 #include "tf_gore.h"	// P15bp.1
 #include "tf_game_mode.h"
+#include "tf_armour.h"	// P15bv.3
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_ballistics.h"
 #include "weapons/tf_shield.h"
@@ -306,6 +307,7 @@ void CBasePlayer :: TraceAttack( entvars_t *pevAttacker, float flDamage, Vector 
 		// P15az.13: a blast (RadiusDamage traces to the body and meets some hit group) is never a head, stomach or leg hit: generic, x1
 		const int hitgroup = tf_ballistics::EffectiveHitgroup( ptr->iHitgroup, ( bitsDamageType & DMG_BLAST ) != 0 );
 		m_LastHitGroup = hitgroup;
+		m_iTfDamageHitgroup = hitgroup;	// P15bv.3: TakeDamage (via ApplyMultiDamage) reads it for the armour; a multi-pellet shot ends with the last pellet's group
 
 		// P11c: CS hit group multipliers (head x4, stomach x1.25, legs x0.75, others x1) for every bullet hitting a
 		// player. [RGD] player.cpp:722-790; OQ-P3 approved.
@@ -327,8 +329,7 @@ void CBasePlayer :: TraceAttack( entvars_t *pevAttacker, float flDamage, Vector 
 	etc are implemented with subsequent calls to TakeDamage using DMG_GENERIC.
 */
 
-#define ARMOR_RATIO	 0.2	// Armor Takes 80% of the damage
-#define ARMOR_BONUS  0.5	// Each Point of Armor is work 1/x points of health
+// P15bv.3: the armour is the Counter-Strike model (game_shared/tf_armour.h); the Half-Life ARMOR_RATIO 0.2 / ARMOR_BONUS and the multiplayer-only blast x2 are gone
 
 // P15ba.3 (D4): the VIP holds up to 200 armour, everyone else 100
 int CBasePlayer :: ArmourCap( void ) const
@@ -340,20 +341,12 @@ int CBasePlayer :: TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, 
 {
 	// the HEV suit voice and its diagnosis were removed in P11b
 	int fTookDamage;
-	float flRatio;
-	float flBonus;
+	// P15bv.3: the hit group TraceAttack set for this damage (generic when the damage did not come through it); read first so it never leaks into a later call
+	const int iHitgroup = m_iTfDamageHitgroup;
+	m_iTfDamageHitgroup = tf_ballistics::kHitGeneric;
 
 	if ( flDamage > 0 && FBitSet( pev->flags, FL_FAKECLIENT ))
 		tf_bot_manager::OnDamaged( this, pevInflictor, pevAttacker, flDamage );	// P15o phase B: the Hit knowledge of a bot
-
-	flBonus = ARMOR_BONUS;
-	flRatio = ARMOR_RATIO;
-
-	if ( ( bitsDamageType & DMG_BLAST ) && g_pGameRules->IsMultiplayer() )
-	{
-		// blasts damage armor more.
-		flBonus *= 2;
-	}
 
 	// Already dead
 	if ( !IsAlive() )
@@ -380,27 +373,28 @@ int CBasePlayer :: TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, 
 	// keep track of amount of damage last sustained
 	m_lastDamageAmount = flDamage;
 
-	// Armor. 
-	if (pev->armorvalue && !(bitsDamageType & (DMG_FALL | DMG_DROWN)) )// armor doesn't protect against fall or drown damage!
+	// Armor (P15bv.3): the Counter-Strike model, the same in single-player and multiplayer, for humans, bots and the VIP. Armour with no kind (the HL battery) protects like Kevlar.
+	if ( pev->armorvalue > 0 )
 	{
-		float flNew = flDamage * flRatio;
-
-		float flArmor;
-
-		flArmor = (flDamage - flNew) * flBonus;
-
-		// Does this use more armor than we have?
-		if (flArmor > pev->armorvalue)
-		{
-			flArmor = pev->armorvalue;
-			flArmor *= (1/flBonus);
-			flNew = flDamage - flArmor;
-			pev->armorvalue = 0;
-		}
-		else
-			pev->armorvalue -= flArmor;
-		
-		flDamage = flNew;
+		using tf_loadout_choice::ArmorKind;
+		const ArmorKind kind = (ArmorKind)m_iTfArmorKind;
+		int weaponId = 0;
+		CBaseEntity *pWho = CBaseEntity::Instance( pevAttacker );
+		if ( pWho && pWho->IsPlayer() && ((CBasePlayer *)pWho)->m_pActiveItem )
+			weaponId = ((CBasePlayer *)pWho)->m_pActiveItem->iWeaponID();
+		const float flBefore = flDamage, armourBefore = pev->armorvalue;
+		const tf_armour::Result res = tf_armour::Absorb( flDamage, pev->armorvalue, iHitgroup, kind == ArmorKind::None ? ArmorKind::Kevlar : kind,
+			( bitsDamageType & ( DMG_FALL | DMG_DROWN )) != 0, tf_armour::PenetrationFor( weaponId ));
+		flDamage = res.healthDamage;
+		pev->armorvalue = res.armourLeft;
+		if ( pev->armorvalue <= 0 )
+			m_iTfArmorKind = (int)ArmorKind::None;	// the helmet is gone with the armour
+#ifdef TF_DEV_TESTS
+		if ( flBefore != flDamage || armourBefore != pev->armorvalue )
+			ALERT( at_console, "TFARMOUR hit p=%d group=%d kind=%s dmg=%.1f health-%.1f armour-%.1f left=%.1f%s", entindex(), iHitgroup, tf_loadout_choice::ArmorKindName( kind ), flBefore, flDamage, armourBefore - pev->armorvalue, pev->armorvalue, "\n" );
+#else
+		(void)flBefore; (void)armourBefore;
+#endif
 	}
 
 	// this cast to INT is critical!!! If a player ends up with 0.5 health, the engine will get that
@@ -2883,6 +2877,7 @@ void CBasePlayer::Spawn( void )
 	pev->health		= 100;
 	pev->armorvalue		= 0;
 	m_iTfArmorKind		= 0;	// P15bv.2: ArmorKind::None
+	m_iTfDamageHitgroup	= 0;	// P15bv.3
 	pev->takedamage		= DAMAGE_AIM;
 	pev->solid		= SOLID_SLIDEBOX;
 	pev->movetype		= MOVETYPE_WALK;

@@ -178,6 +178,7 @@ void EquipKit( CBasePlayer *pl, const char *why )
 	if( Holds( pl, tf_vip_rules::kKitInHand ))
 		pl->SelectItem( tf_vip_rules::kKitInHand, tf_weapon_switch::How::Instant );
 	pl->pev->armorvalue = (float)tf_vip_rules::kVipArmour;
+	pl->m_iTfArmorKind = (int)tf_loadout_choice::ArmorKind::KevlarHelmet;	// P15bv.3 (Q-VIP, human 2026-12-16): the VIP's 200 armour includes a helmet
 
 	ALERT( at_console, "TFVIP kit player=%d why=%s given=%s deagle-reserve=%d m61=%d flashbang=%d armour=%d active=%s profile-ignored=%d\n", pl->entindex(), why ? why : "spawn", given,
 		ReserveOf( pl, "weapon_deagle" ), ReserveOf( pl, "weapon_m61" ), ReserveOf( pl, "weapon_flashbang" ), (int)pl->pev->armorvalue,
