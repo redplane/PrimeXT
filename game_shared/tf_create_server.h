@@ -10,6 +10,7 @@ the Free Software Foundation, either version 3 of the License, or
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace tf_create_server
 {
@@ -43,7 +44,46 @@ PasswordCheck CheckPassword( const char *typed );
 
 struct Form { std::string room; Mode mode; std::string map; int target; int players; std::string password; };
 struct StartPlan { std::string hostname, password, modeSetting, map; int target, players; };
-enum class StartCheck : unsigned char { Ok = 0, NoMap, BadPassword };
+enum class StartCheck : unsigned char { Ok = 0, NoMap, BadPassword, MapNotForPlay, BadRoundTime };	// P15bs.1: the last two are appended
 // NoMap first (no map, or not installed), then BadPassword; Ok fills `out`
 StartCheck Plan( const Form &f, bool mapInstalled, StartPlan &out );
+// ---- P15bs.1: game play first ----
+enum class GamePlay : unsigned char { BombDefuse = 0, TeamRounds, VipAssassination, TeamDeathmatch, FreeForAll, Count };
+const char *GamePlayName( GamePlay g );	// "Bomb Defuse", "Team Rounds", "VIP Assassination", "Team Deathmatch", "Free For All"; "" out of range
+bool GamePlayFromSaved( const char *saved, GamePlay &out );	// a GamePlayName (case-insensitive); false and BombDefuse otherwise
+GamePlay GamePlayFromOld( const char *savedMode, const char *savedMap );	// the P15ax.4 ui_tf_cs_mode / ui_tf_cs_map translated
+constexpr GamePlay kDefaultGamePlay = GamePlay::BombDefuse;
+bool IsRoundBased( GamePlay g );	// BombDefuse, TeamRounds, VipAssassination
+Mode ModeFor( GamePlay g );	// round game plays -> Mode::Default (the map prefix decides), TDM -> TeamDeathmatch, FFA -> FreeForAll
+bool MapFits( GamePlay g, const char *map );	// the map list of a game play (letter case of the prefix ignored); nullptr and "" fit nothing
+
+constexpr int kKillChoiceCount = 3, kTimeChoiceCount = 3;
+constexpr int kTdmKills[kKillChoiceCount] = { 50, 100, 150 };
+constexpr int kDefaultTdmKills = 100;
+constexpr int kFfaKills[kKillChoiceCount] = { 15, 30, 60 };
+constexpr int kDefaultFfaKills = 30;
+constexpr int kMatchMinutes[kTimeChoiceCount] = { 10, 15, 30 };
+constexpr int kDefaultMatchMinutes = 10;
+int TdmKillsFromSaved( const char *saved );	// one of the list, else the default
+int FfaKillsFromSaved( const char *saved );
+int MatchMinutesFromSaved( const char *saved );
+
+constexpr int kDefaultRoundSeconds = 150, kMinRoundSeconds = 60, kMaxRoundSeconds = 540;
+enum class RoundTimeCheck : unsigned char { Ok = 0, BadFormat, OutOfRange };
+// "m:ss" (ss two digits 00-59) or "m"; spaces at both ends ignored; 1:00 to 9:00; empty and nullptr give 150. `seconds` is set only on Ok
+RoundTimeCheck ParseRoundTime( const char *typed, int &seconds );
+std::string FormatRoundTime( int seconds );	// "2:30"
+std::string RoundTimeSetting( int seconds );	// the mp_roundtime text (minutes): "2.5", "3", "2.333333"
+
+constexpr int kBotDifficultyCount = 4;
+constexpr int kDefaultBotDifficulty = 1;
+const char *BotDifficultyName( int d );	// "Easy", "Normal", "Hard", "Expert"; "" out of range
+int BotDifficultyFromSaved( const char *saved );	// "0".."3", else 1
+
+struct GameForm { std::string room; GamePlay play; std::string map; int target; int players; std::string password;
+	std::string roundTime; int kills; int matchMinutes; bool fillBots; int botDifficulty; };
+struct Setting { std::string name, value; };
+struct GamePlan { StartPlan base; GamePlay play; int roundSeconds; int kills; int matchMinutes; bool fillBots; int botDifficulty; std::vector<Setting> settings; };
+// NoMap, MapNotForPlay, BadPassword, BadRoundTime (round game plays only); Ok fills `out`: `base` (as Plan) and `settings`, the server cvars to set, in order, after the listen-server config
+StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out );
 }

@@ -14,7 +14,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud.h"
 #include "utils.h"
 #include "tf_create_server.h"
+#include "bot/tf_bot_profile.h"
 #include <string.h>
+#include <math.h>
+#include <stdlib.h>
 
 using namespace tf_create_server;
 
@@ -123,6 +126,162 @@ void TestPlan( void )
 	Check( Plan( f, true, p ) == StartCheck::Ok && p.target == 9 && p.players == 8 && p.password.empty(), "Plan: a target or player count outside the lists falls back to 9 and 8" );
 }
 
+// ---- P15bs.1 ----
+void TestGamePlays( void )
+{
+	Check( !strcmp( GamePlayName( GamePlay::BombDefuse ), "Bomb Defuse" ) && !strcmp( GamePlayName( GamePlay::TeamRounds ), "Team Rounds" ) && !strcmp( GamePlayName( GamePlay::VipAssassination ), "VIP Assassination" )
+		&& !strcmp( GamePlayName( GamePlay::TeamDeathmatch ), "Team Deathmatch" ) && !strcmp( GamePlayName( GamePlay::FreeForAll ), "Free For All" ) && !strcmp( GamePlayName( GamePlay::Count ), "" ) && !strcmp( GamePlayName( (GamePlay)9 ), "" ),
+		"GamePlayName: the five labels, empty out of range" );
+	bool ok = true;
+	for( int i = 0; i < (int)GamePlay::Count; i++ )
+	{
+		GamePlay g = GamePlay::FreeForAll;
+		ok = ok && GamePlayFromSaved( GamePlayName( (GamePlay)i ), g ) && g == (GamePlay)i;
+	}
+	GamePlay g = GamePlay::FreeForAll;
+	ok = ok && GamePlayFromSaved( "VIP ASSASSINATION", g ) && g == GamePlay::VipAssassination;
+	Check( ok, "GamePlayFromSaved: each label, any case" );
+	g = GamePlay::FreeForAll;
+	Check( !GamePlayFromSaved( "", g ) && g == GamePlay::BombDefuse && !GamePlayFromSaved( nullptr, g ) && g == GamePlay::BombDefuse && !GamePlayFromSaved( "junk", g ) && !GamePlayFromSaved( "Default", g ) && g == GamePlay::BombDefuse,
+		"GamePlayFromSaved: empty, nullptr, junk and Default give Bomb Defuse and false" );
+	Check( IsRoundBased( GamePlay::BombDefuse ) && IsRoundBased( GamePlay::TeamRounds ) && IsRoundBased( GamePlay::VipAssassination ) && !IsRoundBased( GamePlay::TeamDeathmatch ) && !IsRoundBased( GamePlay::FreeForAll ), "IsRoundBased: the three round game plays" );
+	Check( ModeFor( GamePlay::BombDefuse ) == Mode::Default && ModeFor( GamePlay::TeamRounds ) == Mode::Default && ModeFor( GamePlay::VipAssassination ) == Mode::Default
+		&& ModeFor( GamePlay::TeamDeathmatch ) == Mode::TeamDeathmatch && ModeFor( GamePlay::FreeForAll ) == Mode::FreeForAll && kDefaultGamePlay == GamePlay::BombDefuse, "ModeFor: round plays Default, TDM, FFA; default game play Bomb Defuse" );
+}
+
+void TestGamePlayFromOld( void )
+{
+	Check( GamePlayFromOld( "Team Deathmatch", "de_dust2" ) == GamePlay::TeamDeathmatch && GamePlayFromOld( "Team Deathmatch", "" ) == GamePlay::TeamDeathmatch && GamePlayFromOld( "Free for all", "as_oilrig" ) == GamePlay::FreeForAll, "GamePlayFromOld: Team Deathmatch and Free for all keep their game play" );
+	Check( GamePlayFromOld( "Default", "de_dust2" ) == GamePlay::BombDefuse && GamePlayFromOld( "Default", "cs_office" ) == GamePlay::TeamRounds && GamePlayFromOld( "Default", "fy_x" ) == GamePlay::TeamRounds
+		&& GamePlayFromOld( "Default", "AIM_x" ) == GamePlay::TeamRounds && GamePlayFromOld( "Default", "as_oilrig" ) == GamePlay::VipAssassination
+		&& GamePlayFromOld( "Default", "crossfire" ) == GamePlay::BombDefuse && GamePlayFromOld( "Default", "" ) == GamePlay::BombDefuse, "GamePlayFromOld: Default goes by the map prefix, else Bomb Defuse" );
+	Check( GamePlayFromOld( nullptr, "as_oilrig" ) == GamePlay::VipAssassination && GamePlayFromOld( nullptr, nullptr ) == GamePlay::BombDefuse && GamePlayFromOld( "junk", "cs_x" ) == GamePlay::TeamRounds, "GamePlayFromOld: nullptr or unknown mode is Default" );
+}
+
+void TestMapFits( void )
+{
+	const GamePlay all[] = { GamePlay::BombDefuse, GamePlay::TeamRounds, GamePlay::VipAssassination, GamePlay::TeamDeathmatch, GamePlay::FreeForAll };
+	struct Row { const char *map; bool fits[5]; };
+	const Row rows[] = {
+		{ "de_dust2_cz", { true, false, false, true, true } }, { "DE_Nuke", { true, false, false, true, true } },
+		{ "cs_office", { false, true, false, true, true } }, { "fy_dust_c11", { false, true, false, true, true } }, { "AIM_map", { false, true, false, true, true } },
+		{ "as_oilrig", { false, false, true, true, true } }, { "crossfire", { false, false, false, true, true } }, { "es_x", { false, false, false, true, true } },
+		{ "", { false, false, false, false, false } }, { nullptr, { false, false, false, false, false } } };
+	bool ok = true;
+	for( const Row &r : rows )
+		for( int i = 0; i < 5; i++ )
+			ok = ok && MapFits( all[i], r.map ) == r.fits[i];
+	Check( ok, "MapFits: de_ Bomb Defuse, cs_ fy_ aim_ Team Rounds, as_ VIP, TDM and FFA every map, empty and nullptr none" );
+	Check( !MapFits( GamePlay::Count, "de_x" ), "MapFits: out of range game play fits nothing" );
+}
+
+void TestRoundTime( void )
+{
+	struct Ok { const char *t; int s; };
+	const Ok oks[] = { { "2:30", 150 }, { " 3:00 ", 180 }, { "02:30", 150 }, { "1:00", 60 }, { "9:00", 540 }, { "3", 180 }, { "", 150 }, { nullptr, 150 }, { "1:45", 105 }, { "   ", 150 } };
+	bool ok = true;
+	for( const Ok &o : oks )
+	{
+		int s = -1;
+		ok = ok && ParseRoundTime( o.t, s ) == RoundTimeCheck::Ok && s == o.s;
+	}
+	Check( ok, "ParseRoundTime: 2:30, ' 3:00 ', 02:30, 1:00, 9:00, 3, empty, nullptr, 1:45 are Ok" );
+	ok = true;
+	for( const char *t : { "2:5", "2:60", "2:3a", "abc", ":30", "2:", "1:00:00", "-2:30", "2.5", "123" } )
+	{
+		int s = 77;
+		ok = ok && ParseRoundTime( t, s ) == RoundTimeCheck::BadFormat && s == 77;
+	}
+	Check( ok, "ParseRoundTime: 2:5, 2:60, 2:3a, abc, :30, 2:, 1:00:00, -2:30, 2.5, 123 are BadFormat, seconds untouched" );
+	ok = true;
+	for( const char *t : { "0:59", "9:01", "10", "0" } )
+	{
+		int s = 77;
+		ok = ok && ParseRoundTime( t, s ) == RoundTimeCheck::OutOfRange && s == 77;
+	}
+	Check( ok, "ParseRoundTime: 0:59, 9:01, 10, 0 are OutOfRange, seconds untouched" );
+	Check( FormatRoundTime( 150 ) == "2:30" && FormatRoundTime( 60 ) == "1:00" && FormatRoundTime( 545 ) == "9:05", "FormatRoundTime: 2:30, 1:00, 9:05" );
+	Check( RoundTimeSetting( 150 ) == "2.5" && RoundTimeSetting( 180 ) == "3" && RoundTimeSetting( 60 ) == "1" && fabs( atof( RoundTimeSetting( 140 ).c_str()) * 60.0 - 140.0 ) < 0.01, "RoundTimeSetting: 2.5, 3, 1 and 140 s within 0.01" );
+}
+
+void TestLimitsAndBots( void )
+{
+	Check( kTdmKills[0] == 50 && kTdmKills[1] == 100 && kTdmKills[2] == 150 && kDefaultTdmKills == 100 && kFfaKills[0] == 15 && kFfaKills[1] == 30 && kFfaKills[2] == 60 && kDefaultFfaKills == 30
+		&& kMatchMinutes[0] == 10 && kMatchMinutes[1] == 15 && kMatchMinutes[2] == 30 && kDefaultMatchMinutes == 10, "limits: TDM 50/100/150, FFA 15/30/60, time 10/15/30 and the defaults" );
+	bool ok = true;
+	for( int v : kTdmKills ) ok = ok && TdmKillsFromSaved( std::to_string( v ).c_str()) == v;
+	for( int v : kFfaKills ) ok = ok && FfaKillsFromSaved( std::to_string( v ).c_str()) == v;
+	for( int v : kMatchMinutes ) ok = ok && MatchMinutesFromSaved( std::to_string( v ).c_str()) == v;
+	Check( ok, "*FromSaved: every listed value is kept" );
+	Check( TdmKillsFromSaved( "30" ) == 100 && TdmKillsFromSaved( "" ) == 100 && TdmKillsFromSaved( nullptr ) == 100 && TdmKillsFromSaved( "100x" ) == 100
+		&& FfaKillsFromSaved( "100" ) == 30 && FfaKillsFromSaved( "" ) == 30 && FfaKillsFromSaved( nullptr ) == 30 && FfaKillsFromSaved( "30x" ) == 30
+		&& MatchMinutesFromSaved( "20" ) == 10 && MatchMinutesFromSaved( "" ) == 10 && MatchMinutesFromSaved( nullptr ) == 10 && MatchMinutesFromSaved( "15x" ) == 10, "*FromSaved: unlisted, empty, nullptr and 100x give the default" );
+	Check( !strcmp( BotDifficultyName( 0 ), "Easy" ) && !strcmp( BotDifficultyName( 1 ), "Normal" ) && !strcmp( BotDifficultyName( 2 ), "Hard" ) && !strcmp( BotDifficultyName( 3 ), "Expert" ) && !strcmp( BotDifficultyName( 4 ), "" ) && !strcmp( BotDifficultyName( -1 ), "" ),
+		"BotDifficultyName: Easy Normal Hard Expert, empty out of range" );
+	Check( BotDifficultyFromSaved( "0" ) == 0 && BotDifficultyFromSaved( "3" ) == 3 && BotDifficultyFromSaved( "4" ) == 1 && BotDifficultyFromSaved( "-1" ) == 1 && BotDifficultyFromSaved( "" ) == 1 && BotDifficultyFromSaved( nullptr ) == 1 && BotDifficultyFromSaved( "hard" ) == 1,
+		"BotDifficultyFromSaved: 0..3 kept, else Normal" );
+	ok = true;
+	for( int d = 0; d < kBotDifficultyCount; d++ )
+	{
+		tf_bot::Difficulty x = tf_bot::Difficulty::Normal;
+		ok = ok && tf_bot::ParseDifficulty( std::to_string( d ).c_str(), x ) && (int)x == d && !_stricmp( tf_bot::Name( x ), BotDifficultyName( d ));
+	}
+	Check( ok, "bot difficulty agrees with tf_bot::ParseDifficulty and tf_bot::Name" );
+}
+
+const Setting *Find( const GamePlan &p, const char *name )
+{
+	for( const Setting &s : p.settings )
+		if( s.name == name ) return &s;
+	return nullptr;
+}
+
+bool Is( const GamePlan &p, const char *name, const char *value )
+{
+	const Setting *s = Find( p, name );
+	return s && s->value == value;
+}
+
+void TestPlanGame( void )
+{
+	GameForm f = { "My room", GamePlay::BombDefuse, "de_dust2_cz", 7, 8, "", "2:20", 100, 10, true, 2 };
+	GamePlan p;
+	bool ok = PlanGame( f, true, p ) == StartCheck::Ok && p.settings.size() == 6 && p.roundSeconds == 140;
+	const char *const names[6] = { "tf_mode", "tf_rounds_target", "mp_roundtime", "tf_bot_quota_mode", "tf_bot_quota", "tf_bot_difficulty" };
+	for( size_t i = 0; ok && i < 6; i++ ) ok = p.settings[i].name == names[i];
+	Check( ok && Is( p, "tf_mode", "" ) && Is( p, "tf_rounds_target", "7" ) && fabs( atof( p.settings[2].value.c_str()) * 60.0 - 140.0 ) < 0.01 && Is( p, "tf_bot_quota_mode", "fill" ) && Is( p, "tf_bot_quota", "8" ) && Is( p, "tf_bot_difficulty", "2" )
+		&& !Find( p, "mp_tdm_killlimit" ) && !Find( p, "mp_ffa_fraglimit" ), "PlanGame: Bomb Defuse settings in order, no limits" );
+	StartPlan base;
+	Form bf = { f.room, Mode::Default, f.map, f.target, f.players, f.password };
+	Check( Plan( bf, true, base ) == StartCheck::Ok && p.base.hostname == base.hostname && p.base.map == base.map && p.base.players == base.players && p.base.target == base.target && p.base.modeSetting == base.modeSetting, "PlanGame: base equals Plan of ModeFor( play )" );
+
+	f.play = GamePlay::TeamDeathmatch; f.map = "fy_x"; f.kills = 150; f.matchMinutes = 15; f.fillBots = false; f.roundTime = "abc";
+	ok = PlanGame( f, true, p ) == StartCheck::Ok;
+	Check( ok && Is( p, "tf_mode", "tdm" ) && Is( p, "mp_tdm_killlimit", "150" ) && Is( p, "mp_tdm_timelimit", "15" ) && Is( p, "tf_bot_quota", "0" ) && Is( p, "tf_bot_quota_mode", "normal" )
+		&& !Find( p, "mp_roundtime" ) && !Find( p, "tf_rounds_target" ) && !Find( p, "mp_ffa_fraglimit" ), "PlanGame: TDM settings, bots off, a bad round time ignored" );
+	f.play = GamePlay::FreeForAll; f.kills = 60; f.matchMinutes = 30;
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && Is( p, "tf_mode", "ffa" ) && Is( p, "mp_ffa_fraglimit", "60" ) && Is( p, "mp_ffa_timelimit", "30" ) && !Find( p, "mp_tdm_killlimit" ), "PlanGame: FFA settings" );
+	f.kills = 100; f.matchMinutes = 12;
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && Is( p, "mp_ffa_fraglimit", "30" ) && Is( p, "mp_ffa_timelimit", "10" ), "PlanGame: FFA kills and minutes outside their lists fall back to 30 and 10" );
+	f.play = GamePlay::TeamDeathmatch; f.kills = 30;
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && Is( p, "mp_tdm_killlimit", "100" ), "PlanGame: TDM kills outside its list fall back to 100" );
+
+	f = { "r", GamePlay::BombDefuse, "de_x", 9, 8, "", "", 100, 10, false, 9 };
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && p.roundSeconds == 150 && Is( p, "mp_roundtime", "2.5" ) && Is( p, "tf_bot_difficulty", "1" ), "PlanGame: an empty round time is 2:30, a difficulty outside the list is Normal" );
+	f.map = "cs_office";
+	Check( PlanGame( f, false, p ) == StartCheck::NoMap, "PlanGame: not installed is NoMap before MapNotForPlay" );
+	f.map = "";
+	Check( PlanGame( f, true, p ) == StartCheck::NoMap, "PlanGame: no map is NoMap" );
+	f.map = "cs_office";
+	Check( PlanGame( f, true, p ) == StartCheck::MapNotForPlay, "PlanGame: Bomb Defuse on cs_office is MapNotForPlay" );
+	f.map = "de_x"; f.password = "a b"; f.roundTime = "9:01";
+	Check( PlanGame( f, true, p ) == StartCheck::BadPassword, "PlanGame: BadPassword comes before BadRoundTime" );
+	f.play = GamePlay::VipAssassination; f.map = "as_oilrig"; f.password = "";
+	Check( PlanGame( f, true, p ) == StartCheck::BadRoundTime, "PlanGame: VIP with 9:01 is BadRoundTime" );
+	f.roundTime = "9:00";
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && p.roundSeconds == 540 && Is( p, "mp_roundtime", "9" ), "PlanGame: VIP with 9:00 is Ok" );
+}
+
 void CreateServerSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -132,6 +291,12 @@ void CreateServerSelfTest_f( void )
 	TestRoomName();
 	TestPassword();
 	TestPlan();
+	TestGamePlays();
+	TestGamePlayFromOld();
+	TestMapFits();
+	TestRoundTime();
+	TestLimitsAndBots();
+	TestPlanGame();
 	gEngfuncs.Con_Printf( "tf_create_server_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
