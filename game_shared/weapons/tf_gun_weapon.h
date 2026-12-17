@@ -135,7 +135,7 @@ public:
 	void OnDeployed();
 	void OnHolstered();
 
-	// ---- P14c recoil: CS m_iDirection (0/1), networked in each gun's WeaponNetExtra (iuser3; the AUG A1 keeps fuser2) ----
+	// ---- P14c recoil: CS m_iDirection (0/1), networked in each gun's WeaponNetExtra (iuser3; the AUG A3 keeps fuser2) ----
 	int m_iKickDirection = 0;
 
 protected:

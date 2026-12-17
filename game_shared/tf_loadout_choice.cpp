@@ -18,7 +18,7 @@ namespace
 const Choice kChoices[] = {
 	{ "weapon_ak47",       "ak47",       Slot::Primary,   "AK-47", 5 },
 	{ "weapon_ar10",       "ar10",       Slot::Primary,   "AR-10", 6 },
-	{ "weapon_auga1",      "auga1",      Slot::Primary,   "AUG A1", 5 },
+	{ "weapon_aug",        "aug",        Slot::Primary,   "AUG A3", 5 },
 	{ "weapon_awp",        "awp",        Slot::Primary,   "AWP", 6 },
 	{ "weapon_ballisticshield", "ballisticshield", Slot::Primary, "Ballistic Shield", 4 },	// P15az.5
 	{ "weapon_dragunov",   "dragunov",   Slot::Primary,   "Dragunov", 5 },
@@ -294,6 +294,7 @@ bool IsGrenadeSlot( Slot s )
 static const Retired kRetired[] =
 {
 	{ "weapon_glock17", "glock17", "weapon_glock18" },	// the Glock 17 was replaced by the Glock 18
+	{ "weapon_auga1", "auga1", "weapon_aug" },	// P15ca.1: the AUG A1 was replaced by the AUG A3 (no alias of the class; a saved profile or a wire message is renamed)
 };
 
 int RetiredCount( void ) { return (int)( sizeof( kRetired ) / sizeof( kRetired[0] )); }

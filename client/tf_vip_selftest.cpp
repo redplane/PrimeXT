@@ -306,7 +306,7 @@ void TestVipBanKinds( void )
 void TestVipBanRegistry( void )
 {
 	const char *banned[] = { "weapon_awp", "weapon_ar10", "weapon_dragunov", "weapon_scout", "weapon_ballisticshield", "weapon_m61" };
-	const char *allowed[] = { "weapon_auga1", "weapon_sg552", "weapon_flashbang", "weapon_knife", "weapon_deagle", "weapon_fiveseven", "weapon_hkusp", "weapon_glock18", "weapon_coltpython", "weapon_mp5navy", "weapon_mp7",
+	const char *allowed[] = { "weapon_aug", "weapon_sg552", "weapon_flashbang", "weapon_knife", "weapon_deagle", "weapon_fiveseven", "weapon_hkusp", "weapon_glock18", "weapon_coltpython", "weapon_mp5navy", "weapon_mp7",
 		"weapon_tmp", "weapon_p90", "weapon_mac10", "weapon_m3", "weapon_xm1014", "weapon_ak47", "weapon_m4a1", "weapon_galil", "weapon_famasg2" };
 	bool okB = true, okA = true;
 	for( const char *c : banned )
@@ -314,7 +314,7 @@ void TestVipBanRegistry( void )
 	for( const char *c : allowed )
 		okA = okA && tf_weapon_registry::FindByClassname( c ) && !BannedClass( c );
 	Check( okB, "P15ba.4 registry: AWP, AR-10, Dragunov, Scout, ballistic shield and M61 are banned" );
-	Check( okA, "P15ba.4 registry: AUG A1, SG552, flashbang, knife, Desert Eagle, every pistol, SMG, shotgun and the other rifles are allowed" );
+	Check( okA, "P15ba.4 registry: AUG A3, SG552, flashbang, knife, Desert Eagle, every pistol, SMG, shotgun and the other rifles are allowed" );
 }
 
 void TestVipBanAgreement( void )
@@ -369,11 +369,11 @@ void TestVipBanLoadout( void )
 	Check( mask == ( ( 1 << (int)Slot::Primary ) | ( 1 << (int)Slot::Explosive ) ) && !l.slot[(int)Slot::Primary] && !l.slot[(int)Slot::Explosive]
 		&& l.slot[(int)Slot::Secondary] && l.slot[(int)Slot::Melee] && l.slot[(int)Slot::Flash], "P15ba.4 ClearBanned: AWP / Glock / knife / M61 / flashbang -> Primary and Explosive cleared, the rest kept" );
 	Loadout ok = {};
-	ok.slot[(int)Slot::Primary] = FindByClassname( "weapon_auga1" );
+	ok.slot[(int)Slot::Primary] = FindByClassname( "weapon_aug" );
 	ok.slot[(int)Slot::Secondary] = FindByClassname( "weapon_deagle" );
 	ok.slot[(int)Slot::Melee] = FindByClassname( "weapon_knife" );
 	ok.slot[(int)Slot::Flash] = FindByClassname( "weapon_flashbang" );
-	Check( ClearBanned( ok, true ) == 0 && ok.slot[0], "P15ba.4 ClearBanned: an all-allowed loadout (AUG A1, Deagle, knife, flashbang) is unchanged" );
+	Check( ClearBanned( ok, true ) == 0 && ok.slot[0], "P15ba.4 ClearBanned: an all-allowed loadout (AUG A3, Deagle, knife, flashbang) is unchanged" );
 	Loadout shield = {};
 	shield.slot[(int)Slot::Primary] = FindByClassname( "weapon_ballisticshield" );
 	Check( ClearBanned( shield, true ) == 1 && !shield.slot[0], "P15ba.4 ClearBanned: a shield-only primary leaves the slot empty (no replacement)" );

@@ -8,7 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 
 #include "tf_rate_of_fire.h"
-#include "weapons/aug_a1.h"
+#include "weapons/aug_a3.h"
 
 namespace tf_rate_of_fire
 {
@@ -64,8 +64,8 @@ float ShotInterval( int rpm, float fallback )
 
 Range RangeFor( int weaponId )
 {
-	if( weaponId == WEAPON_AUGA1 )
-		return MakeRange( AUGA1_MIN_RPM, AUGA1_MAX_RPM );
+	if( weaponId == WEAPON_AUGA3 )
+		return MakeRange( AUGA3_MIN_RPM, AUGA3_MAX_RPM );
 	return kNone;
 }
 }

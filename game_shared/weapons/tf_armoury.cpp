@@ -21,7 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/famas_g2.h"
-#include "weapons/aug_a1.h"
+#include "weapons/aug_a3.h"
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
 #include "weapons/mp5.h"
@@ -48,7 +48,7 @@ const ItemMap kItems[] = {
 	{ 25, "weapon_hkusp",      "USP" },
 	{ 29, "weapon_deagle",     "Desert Eagle" },	// P15ay.1: [RGD] weapons.h ARMOURY_DEAGLE = 29 gives the Desert Eagle again (the Colt Python from P11i until P15ay.1, now item 101 at the end of the table)
 	{ 20, "weapon_famasg2",    "FAMAS" },	// P12o-B: [RGD] weapons.h:101 ARMOURY_FAMAS (ReGameDLL numbering); appended so At( 0..3 ) keep their indices
-	{ 7, "weapon_auga1",       "AUG" },	// P12r: [RGD] weapons.h:79-88 ARMOURY_AUG = 7 (a retail CS 1.6 item); appended so At( 0..4 ) keep their indices
+	{ 7, "weapon_aug",         "AUG" },	// P12r: [RGD] weapons.h:79-88 ARMOURY_AUG = 7 (a retail CS 1.6 item); appended so At( 0..4 ) keep their indices
 	{ 21, "weapon_ar10",       "SG550" },	// P12s: [RGD] weapons.h:102 ARMOURY_SG550 = 21 (a ReGameDLL addition like the FAMAS 20: retail maps never contain it); appended so At( 0..5 ) keep their indices
 	{ kTfItemBase, "weapon_mp7", "MP7" },	// P13b; P15au.2: a Tactical Force item (no CS counterpart; the human, 2026-12-10), no longer the CS item 0, which is the MP5 below
 	{ 2, "weapon_p90",         "P90" },	// P13c: [RGD] weapons.h:83 ARMOURY_P90 = 2 (a retail CS 1.6 item); appended so At( 0..7 ) keep their indices

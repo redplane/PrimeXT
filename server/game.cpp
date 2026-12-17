@@ -57,7 +57,7 @@
 #include <type_traits>
 #include "weapons/tf_weapon_pose.h"
 #include "server_weapon_layer_impl.h"
-#include "weapons/aug_a1.h"
+#include "weapons/aug_a3.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
 #include "tf_eye_server.h"
@@ -1677,19 +1677,19 @@ static void Cmd_TestRof_f( void )
 		pPlayer->RemoveAllItems( FALSE );
 		if ( CMD_ARGC() > 3 )
 			CVAR_SET_FLOAT( "tf_dev_rof_force", (float)atoi( CMD_ARGV( 3 )));
-		pPlayer->GiveNamedItem( "weapon_auga1" );
+		pPlayer->GiveNamedItem( "weapon_aug" );
 		pPlayer->GiveNamedItem( "weapon_hkusp" );
 		CVAR_SET_FLOAT( "tf_dev_rof_force", 0.0f );
-		pPlayer->SelectItem( "weapon_auga1", tf_weapon_switch::How::Instant );
-		ALERT( at_console, "TFROFTEST %s: setup, carrying AUG A1 (rpm %d) + USP\n", rules, TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_auga1" )));
+		pPlayer->SelectItem( "weapon_aug", tf_weapon_switch::How::Instant );
+		ALERT( at_console, "TFROFTEST %s: setup, carrying AUG A3 (rpm %d) + USP\n", rules, TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_aug" )));
 		return;
 	}
 	if ( !strcmp( stage, "report" ))
 	{
 		ALERT( at_console, "TFROFTEST %s: t=%.2f carrying aug rpm=%d usp rpm=%d\n", rules, gpGlobals->time,
-			TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_auga1" )), TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_hkusp" )));
+			TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_aug" )), TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_hkusp" )));
 		for ( CBaseEntity *pBx = UTIL_FindEntityByClassname( NULL, "weaponbox" ); pBx; pBx = UTIL_FindEntityByClassname( pBx, "weaponbox" ))
-			ALERT( at_console, "TFROFTEST %s:   box aug rpm=%d\n", rules, TestRpmOf( TestBoxWeapon( (CWeaponBox *)pBx, "weapon_auga1" )));
+			ALERT( at_console, "TFROFTEST %s:   box aug rpm=%d\n", rules, TestRpmOf( TestBoxWeapon( (CWeaponBox *)pBx, "weapon_aug" )));
 		return;
 	}
 
@@ -1705,19 +1705,19 @@ static void Cmd_TestRof_f( void )
 
 	// a new AUG gets an rpm in range, the USP none
 	pPlayer->RemoveAllItems( FALSE );
-	pPlayer->GiveNamedItem( "weapon_auga1" );
+	pPlayer->GiveNamedItem( "weapon_aug" );
 	pPlayer->GiveNamedItem( "weapon_hkusp" );
-	pPlayer->SelectItem( "weapon_auga1", tf_weapon_switch::How::Instant );
-	CBasePlayerWeapon *pAug = TestCarriedWeapon( pPlayer, "weapon_auga1" );
+	pPlayer->SelectItem( "weapon_aug", tf_weapon_switch::How::Instant );
+	CBasePlayerWeapon *pAug = TestCarriedWeapon( pPlayer, "weapon_aug" );
 	const int rpm = TestRpmOf( pAug );
-	check( pAug && rpm >= AUGA1_MIN_RPM && rpm <= AUGA1_MAX_RPM, "a given AUG A1 has a picked rpm in 650..750" );
+	check( pAug && rpm >= AUGA3_MIN_RPM && rpm <= AUGA3_MAX_RPM, "a given AUG A3 has a picked rpm in 650..750" );
 	check( TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_hkusp" )) == 0, "the USP (no range) has no rpm" );
 	ALERT( at_console, "TFROFTEST %s: AUG rpm %d\n", rules, rpm );
 
 	// drop with the USP still carried; the box holds the same instance; the dropper takes it back after the delay: the same rpm (D-a)
-	pPlayer->DropPlayerItem( "weapon_auga1" );
+	pPlayer->DropPlayerItem( "weapon_aug" );
 	CWeaponBox *pBox = NULL;
-	check( TestCountBoxes( "weapon_auga1", &pBox ) == 1 && TestBoxWeapon( pBox, "weapon_auga1" ) == pAug && TestRpmOf( pAug ) == rpm, "the dropped box holds the same AUG instance with the same rpm" );
+	check( TestCountBoxes( "weapon_aug", &pBox ) == 1 && TestBoxWeapon( pBox, "weapon_aug" ) == pAug && TestRpmOf( pAug ) == rpm, "the dropped box holds the same AUG instance with the same rpm" );
 	check( pPlayer->HasNamedPlayerItem( "weapon_hkusp" ) && pPlayer->m_pActiveItem != NULL, "the USP is still carried and in hand after the drop" );
 	if ( pBox )
 	{
@@ -1727,11 +1727,11 @@ static void Cmd_TestRof_f( void )
 		pBox->m_flDropperNoTakeUntil = gpGlobals->time;
 		( (CBaseEntity *)pBox )->Touch( pPlayer );
 	}
-	check( TestCarriedWeapon( pPlayer, "weapon_auga1" ) == pAug && TestRpmOf( pAug ) == rpm && pPlayer->HasNamedPlayerItem( "weapon_hkusp" ), "the re-picked AUG is the same instance with the same rpm (kept, not re-rolled)" );
+	check( TestCarriedWeapon( pPlayer, "weapon_aug" ) == pAug && TestRpmOf( pAug ) == rpm && pPlayer->HasNamedPlayerItem( "weapon_hkusp" ), "the re-picked AUG is the same instance with the same rpm (kept, not re-rolled)" );
 
 	// a duplicate while carrying one only takes ammo (D-b)
-	pPlayer->GiveNamedItem( "weapon_auga1" );
-	check( TestCarriedWeapon( pPlayer, "weapon_auga1" ) == pAug && TestRpmOf( pAug ) == rpm, "a second weapon_auga1 while carrying one leaves the carried rpm unchanged" );
+	pPlayer->GiveNamedItem( "weapon_aug" );
+	check( TestCarriedWeapon( pPlayer, "weapon_aug" ) == pAug && TestRpmOf( pAug ) == rpm, "a second weapon_aug while carrying one leaves the carried rpm unchanged" );
 
 	// every new instance is random and in range
 	bool inRange = true;
@@ -1739,9 +1739,9 @@ static void Cmd_TestRof_f( void )
 	for ( int i = 0; i < 30; i++ )
 	{
 		pPlayer->RemoveAllItems( FALSE );
-		pPlayer->GiveNamedItem( "weapon_auga1" );
-		const int v = TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_auga1" ));
-		inRange = inRange && v >= AUGA1_MIN_RPM && v <= AUGA1_MAX_RPM;
+		pPlayer->GiveNamedItem( "weapon_aug" );
+		const int v = TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_aug" ));
+		inRange = inRange && v >= AUGA3_MIN_RPM && v <= AUGA3_MAX_RPM;
 		if ( v >= 0 && v < 2048 && !seen[v]++ )
 			distinct++;
 	}
@@ -1751,12 +1751,12 @@ static void Cmd_TestRof_f( void )
 	// the forced rpm (test build): clamped into the range
 	CVAR_SET_FLOAT( "tf_dev_rof_force", 712.0f );
 	pPlayer->RemoveAllItems( FALSE );
-	pPlayer->GiveNamedItem( "weapon_auga1" );
-	check( TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_auga1" )) == 712, "tf_dev_rof_force 712 -> a fresh give has rpm 712" );
+	pPlayer->GiveNamedItem( "weapon_aug" );
+	check( TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_aug" )) == 712, "tf_dev_rof_force 712 -> a fresh give has rpm 712" );
 	CVAR_SET_FLOAT( "tf_dev_rof_force", 900.0f );
 	pPlayer->RemoveAllItems( FALSE );
-	pPlayer->GiveNamedItem( "weapon_auga1" );
-	check( TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_auga1" )) == 750, "tf_dev_rof_force 900 -> clamped to 750" );
+	pPlayer->GiveNamedItem( "weapon_aug" );
+	check( TestRpmOf( TestCarriedWeapon( pPlayer, "weapon_aug" )) == 750, "tf_dev_rof_force 900 -> clamped to 750" );
 	CVAR_SET_FLOAT( "tf_dev_rof_force", 0.0f );
 
 	// another player takes the dropped AUG (multiplayer only): it keeps the host's rpm
@@ -1773,22 +1773,22 @@ static void Cmd_TestRof_f( void )
 	if ( pOther )
 	{
 		pPlayer->RemoveAllItems( FALSE );
-		pPlayer->GiveNamedItem( "weapon_auga1" );
+		pPlayer->GiveNamedItem( "weapon_aug" );
 		pPlayer->GiveNamedItem( "weapon_hkusp" );
-		CBasePlayerWeapon *pMine = TestCarriedWeapon( pPlayer, "weapon_auga1" );
+		CBasePlayerWeapon *pMine = TestCarriedWeapon( pPlayer, "weapon_aug" );
 		const int mine = TestRpmOf( pMine );
-		pPlayer->SelectItem( "weapon_auga1", tf_weapon_switch::How::Instant );
-		pPlayer->DropPlayerItem( "weapon_auga1" );
+		pPlayer->SelectItem( "weapon_aug", tf_weapon_switch::How::Instant );
+		pPlayer->DropPlayerItem( "weapon_aug" );
 		CWeaponBox *pBox2 = NULL;
 		pOther->RemoveAllItems( FALSE );
-		if ( TestCountBoxes( "weapon_auga1", &pBox2 ) == 1 && pBox2 )
+		if ( TestCountBoxes( "weapon_aug", &pBox2 ) == 1 && pBox2 )
 		{
 			pBox2->SetAbsOrigin( pOther->GetAbsOrigin() );
 			pBox2->SetAbsVelocity( g_vecZero );
 			pBox2->pev->flags |= FL_ONGROUND;
 			( (CBaseEntity *)pBox2 )->Touch( pOther );
 		}
-		check( TestCarriedWeapon( pOther, "weapon_auga1" ) == pMine && TestRpmOf( pMine ) == mine && mine > 0, "another player picking up the dropped AUG keeps its rpm (same instance)" );
+		check( TestCarriedWeapon( pOther, "weapon_aug" ) == pMine && TestRpmOf( pMine ) == mine && mine > 0, "another player picking up the dropped AUG keeps its rpm (same instance)" );
 		pOther->RemoveAllItems( FALSE );
 	}
 	else

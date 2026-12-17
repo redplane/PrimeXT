@@ -30,7 +30,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/mac10.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
-#include "weapons/aug_a1.h"
+#include "weapons/aug_a3.h"
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
@@ -137,9 +137,9 @@ static void TestGetProfile( void )
 {
 	bool othersNull = true;
 	for( int i = 0; i < 32; i++ )
-		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA1 && i != WEAPON_AR10 && i != WEAPON_MP7 && i != WEAPON_P90 && i != WEAPON_DRAGUNOV && i != WEAPON_XM1014 && i != WEAPON_GLOCK18 && i != WEAPON_AK47 && i != WEAPON_MAC10 && GetProfile( i ) != NULL )	/* P14w (approved, D 8.2 class): id 29 is the MAC-10 */	/* P14v (approved, D 8.2 class): id 28 is the AK-47 */	/* P13b / P13c / P13d: ids 22, 23 and 24 are the MP7, the P90 and the Dragunov (NOT in D 8.1, flagged in the PR) */
+		if( i != WEAPON_HKUSP && i != WEAPON_COLTPYTHON && i != WEAPON_AWP && i != WEAPON_M3 && i != WEAPON_FAMASG2 && i != WEAPON_AUGA3 && i != WEAPON_AR10 && i != WEAPON_MP7 && i != WEAPON_P90 && i != WEAPON_DRAGUNOV && i != WEAPON_XM1014 && i != WEAPON_GLOCK18 && i != WEAPON_AK47 && i != WEAPON_MAC10 && GetProfile( i ) != NULL )	/* P14w (approved, D 8.2 class): id 29 is the MAC-10 */	/* P14v (approved, D 8.2 class): id 28 is the AK-47 */	/* P13b / P13c / P13d: ids 22, 23 and 24 are the MP7, the P90 and the Dragunov (NOT in D 8.1, flagged in the PR) */
 			othersNull = false;
-	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 19 (AUG A1), 20 (AR-10), 21 (M3), 22 (MP7), 23 (P90), 24 (Dragunov), 28 (AK-47), 29 (MAC-10) and 26 (Colt Python)" );
+	Check( othersNull, "GetProfile ids 0..31 -> nullptr except 16 (USP), 17 (FAMAS G2), 18 (AWP), 19 (AUG A3), 20 (AR-10), 21 (M3), 22 (MP7), 23 (P90), 24 (Dragunov), 28 (AK-47), 29 (MAC-10) and 26 (Colt Python)" );
 	const Profile *usp = GetProfile( WEAPON_HKUSP );
 	Check( usp && usp->kind == ProfileKind::Pistol && !strcmp( usp->csName, "USP" ), "GetProfile 16 -> the USP, Pistol archetype" );
 	Check( GetProfile( -1 ) == NULL && GetProfile( MAX_WEAPONS ) == NULL, "GetProfile -1 and MAX_WEAPONS -> nullptr" );
@@ -1131,10 +1131,10 @@ static void TestRifleKind( void )
 		&& awp->kind == ProfileKind::Settle && colt->kind == ProfileKind::Pistol, "the USP, Colt, AWP and M3 profiles are unchanged by the Rifle kind (spot values)" );
 }
 
-// P12r: the AUG A1 profile (CS AUG formula, [RGD] wpn_aug.cpp:92-117): the same cone in Semi and Full-Auto, the zoom never matters
-static void TestAugA1Profile( void )
+// P12r: the AUG A3 profile (CS AUG formula, [RGD] wpn_aug.cpp:92-117): the same cone in Semi and Full-Auto, the zoom never matters
+static void TestAugA3Profile( void )
 {
-	const Profile *a = GetProfile( WEAPON_AUGA1 );
+	const Profile *a = GetProfile( WEAPON_AUGA3 );
 	Check( a && a->kind == ProfileKind::Rifle && !strcmp( a->csName, "AUG" ) && a->crosshair.gap == CrosshairGap::Spread, "P12r GetProfile 19 -> the AUG, Rifle archetype, Spread crosshair gap" );
 	if( !a )
 		return;
@@ -1161,8 +1161,8 @@ static void TestAugA1Profile( void )
 			same = same && NextSpread( *a, ModeForTrigger( *a, 2 ), t, mv ) == NextSpread( *a, ModeForTrigger( *a, 1 ), t, mv );
 		}
 	Check( same, "P12r AUG: Full-Auto and Semi give the same spread in every tier and at every shot count (CS has no full-auto penalty for the AUG)" );
-	Check( auga1::KickFor( true, false, 100.0f ).upBase == 1.0f && auga1::KickFor( false, false, 0.0f ).upBase == 1.25f && auga1::KickFor( false, true, 50.0f ).upBase == 1.0f
-		&& auga1::KickFor( true, true, 0.0f ).upBase == 0.575f && auga1::KickFor( true, false, 0.0f ).upBase == 0.625f, "P12r auga1::KickFor: moving, then air, then ducking, else standing (CS order)" );
+	Check( auga3::KickFor( true, false, 100.0f ).upBase == 1.0f && auga3::KickFor( false, false, 0.0f ).upBase == 1.25f && auga3::KickFor( false, true, 50.0f ).upBase == 1.0f
+		&& auga3::KickFor( true, true, 0.0f ).upBase == 0.575f && auga3::KickFor( true, false, 0.0f ).upBase == 0.625f, "P12r auga3::KickFor: moving, then air, then ducking, else standing (CS order)" );
 }
 
 // P12s: the AR-10 profile (Settle archetype reproducing the CS SG550 formula, [RGD] wpn_sg550.cpp:96-136)
@@ -2013,7 +2013,7 @@ static void AccuracySelfTest_f( void )
 	TestUMP45Profile();	// P15bf.1
 	TestCrosshairParams();
 	TestRifleKind();
-	TestAugA1Profile();
+	TestAugA3Profile();
 	TestCsKickBack();
 	TestAR10Profile();
 	TestMP7Profile();

@@ -45,7 +45,7 @@ private:
 	void RegisterM4A1Events();
 	void RegisterScoutEvents();
 	void RegisterFamasG2Events();
-	void RegisterAugA1Events();
+	void RegisterAugA3Events();
 	void RegisterAR10Events();
 	void RegisterMP7Events();
 	void RegisterP90Events();

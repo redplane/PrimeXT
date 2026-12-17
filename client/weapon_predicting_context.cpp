@@ -51,7 +51,7 @@ GNU General Public License for more details.
 #include "weapons/tf_dev_grenade.h"
 #endif
 #include "weapons/famas_g2.h"
-#include "weapons/aug_a1.h"
+#include "weapons/aug_a3.h"
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
 #include "weapons/p90.h"
@@ -513,8 +513,8 @@ CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID
 			case WEAPON_FAMASG2:
 				m_weaponsState[weaponID] = std::make_unique<CFamasG2WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
 				break;
-			case WEAPON_AUGA1:
-				m_weaponsState[weaponID] = std::make_unique<CAugA1WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+			case WEAPON_AUGA3:
+				m_weaponsState[weaponID] = std::make_unique<CAugA3WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
 				break;
 			case WEAPON_AR10:
 				m_weaponsState[weaponID] = std::make_unique<CAR10WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));

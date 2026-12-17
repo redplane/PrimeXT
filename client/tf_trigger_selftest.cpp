@@ -42,7 +42,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/c4.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/famas_g2.h"
-#include "weapons/aug_a1.h"
+#include "weapons/aug_a3.h"
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
 #include "weapons/mp5.h"
@@ -223,8 +223,8 @@ void TestModeTable( void )
 		rowsOk = rowsOk && IsValidDef( e.triggerModes ) && ( e.triggerModes.supported & ~kKnownModes ) == 0 && e.triggerModes.supported != 0;
 		if( e.weaponId == WEAPON_FAMASG2 )
 			famasRows++;	// P12o-B (approved, D 8.1 row 4): the FAMAS row is checked on its own below
-		else if( e.weaponId == WEAPON_AUGA1 )
-			augRows++;	// P12r (approved, D 8.1 row 1): the AUG row is checked on its own in TestAugA1Modes
+		else if( e.weaponId == WEAPON_AUGA3 )
+			augRows++;	// P12r (approved, D 8.1 row 1): the AUG row is checked on its own in TestAugA3Modes
 		else if( e.weaponId == WEAPON_MP5NAVY )
 			mp5Rows += ( e.triggerModes.supported == ( kSemi | kFullAuto | kBurst ) && e.triggerModes.defaultMode == kFullAuto && e.triggerModes.burst.rounds == 2 ) ? 1 : 100;	// P15au.2: Semi, Full-Auto and a 2-round Burst (human, 2026-12-10); checked on its own in TestMP5Burst
 		else if( e.weaponId == WEAPON_GALIL )
@@ -716,12 +716,12 @@ void TestArmouryMode( void )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
 		rowsOk = rowsOk && IsSupported( e.triggerModes, ArmouryMode( e.triggerModes ));
-		const TriggerMode want = ( e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_AUGA1 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_MP5NAVY || e.weaponId == WEAPON_TMP || e.weaponId == WEAPON_GALIL || e.weaponId == WEAPON_UMP45 ) ? kFullAuto : kSemi;	// P15aw: the TMP gives Full-Auto too
-		//	// P15au.2: the MP5 gives Full-Auto too	// P14v: the AK-47 (Full-Auto only)	// P12r (approved beyond D 8.1): the AUG A1 supports Full-Auto too
+		const TriggerMode want = ( e.weaponId == WEAPON_FAMASG2 || e.weaponId == WEAPON_AUGA3 || e.weaponId == WEAPON_MP7 || e.weaponId == WEAPON_P90 || e.weaponId == WEAPON_AK47 || e.weaponId == WEAPON_MAC10 || e.weaponId == WEAPON_SG552 || e.weaponId == WEAPON_M4A1 || e.weaponId == WEAPON_MP5NAVY || e.weaponId == WEAPON_TMP || e.weaponId == WEAPON_GALIL || e.weaponId == WEAPON_UMP45 ) ? kFullAuto : kSemi;	// P15aw: the TMP gives Full-Auto too
+		//	// P15au.2: the MP5 gives Full-Auto too	// P14v: the AK-47 (Full-Auto only)	// P12r (approved beyond D 8.1): the AUG A3 supports Full-Auto too
 		namedOk = namedOk && ArmouryMode( e.triggerModes ) == want;
 	}
 	Check( rowsOk, "ArmouryMode: every registry row gets a mode its row supports" );
-	Check( namedOk, "ArmouryMode: USP, Colt, AWP, M3 and AR-10 give Semi (P15ap: and the Scout), the FAMAS, the AUG A1, the MP7, the P90, the AK-47, the MAC-10, the SG 552 and the M4A1 give Full-Auto" );
+	Check( namedOk, "ArmouryMode: USP, Colt, AWP, M3 and AR-10 give Semi (P15ap: and the Scout), the FAMAS, the AUG A3, the MP7, the P90, the AK-47, the MAC-10, the SG 552 and the M4A1 give Full-Auto" );
 
 	Sim s( { kSemi | kFullAuto, kSemi }, 1.0f, 0.0825f, 0.01f );
 	Check( s.w->GetTriggerMode() == kSemi, "ArmouryMode context: born in Semi" );
@@ -1197,12 +1197,12 @@ void TestFamasContext( void )
 }
 
 // =====================================================================================================================
-// P12r: the real AUG A1 context (the registry row, Semi and Full-Auto, the zoom, the cycle, the kick, the chamber)
+// P12r: the real AUG A3 context (the registry row, Semi and Full-Auto, the zoom, the cycle, the kick, the chamber)
 // =====================================================================================================================
 struct AugSim
 {
 	State state;
-	std::unique_ptr<CAugA1WeaponContext> w;
+	std::unique_ptr<CAugA3WeaponContext> w;
 	float dt;
 	int frame;
 	int lastClip;
@@ -1214,7 +1214,7 @@ struct AugSim
 		state.time = 0.0;
 		state.flags = FL_ONGROUND;
 		state.randomSeed = 4321;
-		w = std::make_unique<CAugA1WeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w = std::make_unique<CAugA3WeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
 		w->m_iClip = clip;
 		w->m_iPrimaryAmmoType = 0;
 		state.ammo[0] = reserve;
@@ -1247,16 +1247,16 @@ struct AugSim
 
 void TestAugContext( void )
 {
-	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_AUGA1];
+	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_AUGA3];
 	{
 		State st = State();
-		CAugA1WeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
-		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_AUGA1] );
-		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_AUGA1];
-		Check( ii.iId == WEAPON_AUGA1 && ii.iSlot == 0 && ii.iPosition == 4 && ii.iMaxClip == 30 && ii.iWeight == 25 && !strcmp( ii.pszAmmo1, "556nato" ) && ii.iMaxAmmo1 == 180,
+		CAugA3WeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_AUGA3] );
+		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_AUGA3];
+		Check( ii.iId == WEAPON_AUGA3 && ii.iSlot == 0 && ii.iPosition == 4 && ii.iMaxClip == 30 && ii.iWeight == 25 && !strcmp( ii.pszAmmo1, "556nato" ) && ii.iMaxAmmo1 == 180,
 			"AUG ItemInfo: id 19, slot 0, position 4, clip 30, weight 25, 556nato, max 180" );
 		Check( probe.GetTriggerMode() == kFullAuto && probe.SupportedTriggerModes() == 3 && Near( probe.GetSpeedPenalty(), 14.984f, 0.01f ), "AUG: born in Full-Auto, modes 3 (Semi + Full-Auto), speed penalty 12.0 (4.0 kg, real speeds)" );
-		Check( probe.m_iId == WEAPON_AUGA1 && probe.Scope() == tf_scope::GetScope( WEAPON_AUGA1 ) && !strcmp( probe.EmptySound(), "weapons/aug-a1/dryfire_aug-a1.wav" ),
+		Check( probe.m_iId == WEAPON_AUGA3 && probe.Scope() == tf_scope::GetScope( WEAPON_AUGA3 ) && !strcmp( probe.EmptySound(), "weapons/aug-a3/dryfire_aug-a3.wav" ),
 			"AUG: weapon id 19, its own scope row, the dry-fire click path" );
 	}
 	{
@@ -1265,22 +1265,22 @@ void TestAugContext( void )
 		Check( !s.SetMode( kBurst ) && !s.SetMode( 0 ) && !s.SetMode( 3 ) && !s.SetMode( 8 ) && s.w->GetTriggerMode() == kFullAuto, "AUG: SetTriggerMode refuses Burst (4), 0, 3 and 8, the mode stays" );
 		Check( NextSupported( s.w->TriggerModeDef(), kFullAuto ) == kSemi && NextSupported( s.w->TriggerModeDef(), kSemi ) == kFullAuto, "AUG: the T cycle is Full-Auto -> Semi -> Full-Auto" );
 		using tf_weapon_anim::Role;
-		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 51.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 51.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::Draw ), 0.75 )
+		Check( s.w->UsesNamedAnims() && Near( s.w->FallbackAnimLength( Role::Shoot ), 31.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::ShootEmpty ), 31.0 / 35.0 ) && Near( s.w->FallbackAnimLength( Role::Draw ), 0.75 )
 			&& Near( s.w->FallbackAnimLength( Role::DrawInitial ), 0.75 ) && Near( s.w->FallbackAnimLength( Role::Reload ), 3.3 ) && Near( s.w->FallbackAnimLength( Role::ReloadEmpty ), 3.3 )
 			&& s.w->FallbackAnimLength( Role::Idle ) == 0.0f && s.w->FallbackAnimLength( Role::Holster ) == 0.0f,
-			"P15w AUG A1: named set; FallbackAnimLength shoot / shoot_empty 1.457 s, draw 0.75 s, reload 3.3 s, idle and holster 0 (used only when the model cannot be read)" );
+			"P15w / P15ca.1 AUG A3: named set; FallbackAnimLength shoot / shoot_empty 0.886 s (32 frames at 35 fps), draw 0.75 s, reload 3.3 s, idle and holster 0 (used only when the model cannot be read)" );
 	}
 
 	// Full-Auto, Fire held 1 s: 0.0825 s unzoomed, 0.135 s zoomed
 	{
 		AugSim s( 0.01f, 30, 90 );
 		s.Run( 100, IN_ATTACK );
-		Check( s.shotFrames.size() >= 11 && s.shotFrames.size() <= 13 && s.Gaps( AUGA1_CYCLE_TIME ), "AUG Full-Auto: Fire held 1 s -> 11 to 13 rounds, each at least 0.0825 s (+-1 frame) after the last" );
+		Check( s.shotFrames.size() >= 11 && s.shotFrames.size() <= 13 && s.Gaps( AUGA3_CYCLE_TIME ), "AUG Full-Auto: Fire held 1 s -> 11 to 13 rounds, each at least 0.0825 s (+-1 frame) after the last" );
 		Check( s.w->m_accuracy.shots == (int)s.shotFrames.size() || s.w->m_accuracy.shots == 15, "AUG Full-Auto: every round counts as a shot for the accuracy" );
 		AugSim z( 0.01f, 30, 90 );
 		z.state.fov = 55.0f;
 		z.Run( 100, IN_ATTACK );
-		Check( z.shotFrames.size() >= 6 && z.shotFrames.size() <= 8 && z.Gaps( AUGA1_CYCLE_TIME_ZOOM ), "AUG Full-Auto zoomed: Fire held 1 s -> 6 to 8 rounds, each at least 0.135 s (+-1 frame) after the last" );
+		Check( z.shotFrames.size() >= 6 && z.shotFrames.size() <= 8 && z.Gaps( AUGA3_CYCLE_TIME_ZOOM ), "AUG Full-Auto zoomed: Fire held 1 s -> 6 to 8 rounds, each at least 0.135 s (+-1 frame) after the last" );
 		Check( z.state.fov == 55.0f && z.w->m_fResumeZoom == 0, "AUG: the zoom stays through full-auto fire (FOV 55, no resume flag)" );
 	}
 	// Semi: one round per click
@@ -1338,22 +1338,22 @@ void TestAugContext( void )
 		s.Run( 100, IN_ATTACK );
 		Check( s.shotFrames.empty() && s.w->m_fTriggerLatched == 1 && s.state.fov == 55.0f, "AUG empty: no round fires, the dry click latches, the zoom stays" );
 	}
-	CBaseWeaponContext::ItemInfoArray[WEAPON_AUGA1] = saved;
+	CBaseWeaponContext::ItemInfoArray[WEAPON_AUGA3] = saved;
 }
 
-// P15w: the AUG A1 is on the named set: its installed right-handed v_ model must hold every one of the 11 animations (TestMigratedModelsComplete);
+// P15w: the AUG A3 is on the named set: its installed right-handed v_ model must hold every one of the 11 animations (TestMigratedModelsComplete);
 // its lengths are read from the model, the fallback constants are only used when it cannot be read (no length pin, as the AK-47)
 void TestAugModelLength( void )
 {
 	int idx = 0;
-	gEngfuncs.CL_LoadModel( TF_WEAPON_MODEL( AUGA1_CODE, "v" ), &idx );
+	gEngfuncs.CL_LoadModel( TF_WEAPON_MODEL( AUGA3_CODE, "v" ), &idx );
 	if( idx <= 0 )
 	{
 		gEngfuncs.Con_Printf( "SKIP TestAugModelLength: dev assets missing (run scripts\\import-dev-assets.bat)\n" );
 		return;
 	}
 	const int sh = tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( idx ), "shoot" ), se = tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( idx ), "shoot_empty" );
-	Check( sh >= 0 && se >= 0 && TF_ClientSequenceLength( idx, sh ) > 0.0f && TF_ClientSequenceLength( idx, se ) > 0.0f, "installed model: the AUG A1 v_ model has shoot and shoot_empty with a length" );
+	Check( sh >= 0 && se >= 0 && TF_ClientSequenceLength( idx, sh ) > 0.0f && TF_ClientSequenceLength( idx, se ) > 0.0f, "installed model: the AUG A3 v_ model has shoot and shoot_empty with a length" );
 }
 
 // =====================================================================================================================
@@ -2550,7 +2550,7 @@ void TestLastShotRegistry( void )
 {
 	const struct { int id; int expect; const char *what; } rows[] = {
 		{ WEAPON_TF_METER, -1, "meter" }, { WEAPON_HKUSP, -1, "HK USP" }, { WEAPON_COLTPYTHON, -1, "Colt Python" }, { WEAPON_AWP, -1, "AWP" }, { WEAPON_M3, -1, "M3" }, { WEAPON_FAMASG2, -1, "FAMAS G2" },
-		{ WEAPON_AUGA1, -1, "AUG A1" }, { WEAPON_AR10, -1, "AR-10" }, { WEAPON_MP7, -1, "MP7" }, { WEAPON_MP5NAVY, -1, "MP5" }, { WEAPON_P90, -1, "P90" }, { WEAPON_DRAGUNOV, -1, "Dragunov" }, { WEAPON_XM1014, -1, "XM1014" }, { WEAPON_GLOCK18, -1, "Glock 18" }, { WEAPON_AK47, -1, "AK-47" }, { WEAPON_MAC10, -1, "MAC-10" }, { WEAPON_C4, -1, "C4" }, { WEAPON_SG552, -1, "SG 552" }, { WEAPON_M4A1, -1, "M4A1" }, { WEAPON_SCOUT, -1, "Scout" },
+		{ WEAPON_AUGA3, -1, "AUG A3" }, { WEAPON_AR10, -1, "AR-10" }, { WEAPON_MP7, -1, "MP7" }, { WEAPON_MP5NAVY, -1, "MP5" }, { WEAPON_P90, -1, "P90" }, { WEAPON_DRAGUNOV, -1, "Dragunov" }, { WEAPON_XM1014, -1, "XM1014" }, { WEAPON_GLOCK18, -1, "Glock 18" }, { WEAPON_AK47, -1, "AK-47" }, { WEAPON_MAC10, -1, "MAC-10" }, { WEAPON_C4, -1, "C4" }, { WEAPON_SG552, -1, "SG 552" }, { WEAPON_M4A1, -1, "M4A1" }, { WEAPON_SCOUT, -1, "Scout" },
 	};
 	bool ok = true;
 	for( const auto &r : rows )
@@ -4195,7 +4195,7 @@ void TestEmptyRealWeapons( void )
 }
 
 // =====================================================================================================================
-// P15x: the rate of fire range (pure rules, then the real AUG A1 context driven by the RPM the server picked)
+// P15x: the rate of fire range (pure rules, then the real AUG A3 context driven by the RPM the server picked)
 // =====================================================================================================================
 void TestRateOfFireRules( void )
 {
@@ -4217,16 +4217,16 @@ void TestRateOfFireRules( void )
 		"P15x FromState: no range 0; raw 0 / -3 0; 600 -> 650; 800 -> 750; 700 kept" );
 	Check( Near( IntervalFor( 600 ), 0.1 ) && Near( IntervalFor( 750 ), 0.08 ) && Near( IntervalFor( 650 ), 0.0923, 1e-4 ) && IntervalFor( 0 ) == 0.0f && IntervalFor( -4 ) == 0.0f, "P15x IntervalFor: 600 0.1, 750 0.08, 650 0.0923, 0 and negative 0" );
 	Check( ShotInterval( 0, 0.0825f ) == 0.0825f && ShotInterval( -1, 0.5f ) == 0.5f && Near( ShotInterval( 700, 0.0825f ), 60.0 / 700.0 ), "P15x ShotInterval: no RPM -> the fallback; 700 RPM -> 60 / 700" );
-	Check( RangeFor( WEAPON_AUGA1 ).minRpm == 650 && RangeFor( WEAPON_AUGA1 ).maxRpm == 750 && !IsDefined( RangeFor( WEAPON_AK47 )) && !IsDefined( RangeFor( 0 )) && !IsDefined( RangeFor( -1 )), "P15x RangeFor: the AUG A1 650 / 750, the AK-47 and unknown ids none" );
+	Check( RangeFor( WEAPON_AUGA3 ).minRpm == 650 && RangeFor( WEAPON_AUGA3 ).maxRpm == 750 && !IsDefined( RangeFor( WEAPON_AK47 )) && !IsDefined( RangeFor( 0 )) && !IsDefined( RangeFor( -1 )), "P15x RangeFor: the AUG A3 650 / 750, the AK-47 and unknown ids none" );
 	static_assert( kMaxRpm <= ( 1 << kNetBits ) - 1, "P15x: kMaxRpm fits the networked bits" );
 	Check( kMaxRpm <= ( 1 << kNetBits ) - 1, "P15x: kMaxRpm fits the 11 networked bits" );
-	Check( Near( auga1::ShotCycle( true, 700 ), 60.0 / 700.0 ) && Near( auga1::ShotCycle( false, 700 ), 60.0 / 700.0 ) && auga1::ShotCycle( true, 0 ) == AUGA1_CYCLE_TIME_ZOOM && auga1::ShotCycle( false, 0 ) == AUGA1_CYCLE_TIME,
-		"P15x auga1::ShotCycle: with an RPM zoom does not matter (60 / RPM); without one the CS 0.0825 / 0.135 s" );
+	Check( Near( auga3::ShotCycle( true, 700 ), 60.0 / 700.0 ) && Near( auga3::ShotCycle( false, 700 ), 60.0 / 700.0 ) && auga3::ShotCycle( true, 0 ) == AUGA3_CYCLE_TIME_ZOOM && auga3::ShotCycle( false, 0 ) == AUGA3_CYCLE_TIME,
+		"P15x auga3::ShotCycle: with an RPM zoom does not matter (60 / RPM); without one the CS 0.0825 / 0.135 s" );
 }
 
 void TestRateOfFireAugContext( void )
 {
-	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_AUGA1];
+	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_AUGA3];
 	{
 		AugSim s( 0.01f, 30, 90 );
 		Check( s.w->m_iMinRateOfFire == 650 && s.w->m_iMaxRateOfFire == 750 && s.w->RateOfFire() == 0 && !s.w->HasRateOfFire() && s.w->ShotInterval( 0.0825f ) == 0.0825f,
@@ -4283,8 +4283,8 @@ void TestRateOfFireAugContext( void )
 				lastEnd = s.w->m_flShootAnimEnd;
 			}
 		}
-		Check( s.shotFrames.size() >= 10 && firedDuringAnim && !s.w->ShootAnimOver(), "P15x AUG 700 RPM: rounds 2 to n fire while the 1.46 s shoot animation is still running (it never gates the next shot)" );
-		Check( restarted && s.w->m_flShootAnimEnd > 1.0f, "P15x AUG 700 RPM: each round restarts the shoot animation (its end stays about 1.46 s away)" );
+		Check( s.shotFrames.size() >= 10 && firedDuringAnim && !s.w->ShootAnimOver(), "P15x AUG 700 RPM: rounds 2 to n fire while the 0.89 s shoot animation is still running (it never gates the next shot)" );
+		Check( restarted && s.w->m_flShootAnimEnd > 0.8f, "P15x AUG 700 RPM: each round restarts the shoot animation (its end stays about 0.89 s away)" );
 	}
 	// zoomed: the same gap as unzoomed (Q-X1 A)
 	{
@@ -4344,7 +4344,7 @@ void TestRateOfFireAugContext( void )
 		const tf_accuracy::Sustained su = s.w->GetSustained();
 		Check( su.drop == 1.0f && su.minAccuracy == 70.0f && s.w->m_accuracy.sustained < 100.0f && s.w->m_accuracy.sustained >= 70.0f, "P15x AUG 750 RPM: sustained accuracy keeps the default row (drop 1, min 70) and drops under fire" );
 	}
-	CBaseWeaponContext::ItemInfoArray[WEAPON_AUGA1] = saved;
+	CBaseWeaponContext::ItemInfoArray[WEAPON_AUGA3] = saved;
 }
 
 // a weapon without a range ignores a networked RPM and keeps its own cycle

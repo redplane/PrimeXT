@@ -1,5 +1,5 @@
 /*
-auga1_fire_event.h - Tactical Force P12r: the AUG A1 fire event (events/auga1.sc)
+aug_fire_event.h - Tactical Force P12r: the AUG A3 fire event (events/aug.sc)
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -11,11 +11,11 @@ the Free Software Foundation, either version 3 of the License, or
 #include "base_game_event.h"
 #include "matrix.h"
 
-class CAugA1FireEvent : public CBaseGameEvent
+class CAugA3FireEvent : public CBaseGameEvent
 {
 public:
-	CAugA1FireEvent(event_args_t *args);
-	~CAugA1FireEvent() = default;
+	CAugA3FireEvent(event_args_t *args);
+	~CAugA3FireEvent() = default;
 
 	void Execute();
 

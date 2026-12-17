@@ -1002,7 +1002,7 @@ void TestLoadoutCosts( void )
 {
 	// the human's table (2026-12-16)
 	const struct { const char *token; int cost; } table[] = {
-		{ "ak47", 5 }, { "ar10", 6 }, { "auga1", 5 }, { "awp", 6 }, { "ballisticshield", 4 }, { "dragunov", 5 }, { "famasg2", 4 }, { "galil", 4 }, { "m3", 4 }, { "m4a1", 4 },
+		{ "ak47", 5 }, { "ar10", 6 }, { "aug", 5 }, { "awp", 6 }, { "ballisticshield", 4 }, { "dragunov", 5 }, { "famasg2", 4 }, { "galil", 4 }, { "m3", 4 }, { "m4a1", 4 },
 		{ "mac10", 2 }, { "mp5navy", 3 }, { "mp7", 3 }, { "p90", 3 }, { "scout", 5 }, { "sg552", 4 }, { "ump45", 3 }, { "xm1014", 5 },
 		{ "hkusp", 2 }, { "coltpython", 5 }, { "glock18", 2 }, { "deagle", 4 }, { "fiveseven", 3 }, { "tmp", 5 },
 		{ "knife", 0 }, { "m61", 2 }, { "flashbang", 2 }, { "kevlar", 2 }, { "assaultsuit", 3 } };
@@ -1181,6 +1181,25 @@ void TestLoadoutRetired( void )
 	Check( RenameRetiredAll( s ) == 0 && s.profiles[0].loadouts[2].slot[1] == "weapon_foo", "P15bw.1 retired: an unknown name is kept and not counted" );
 }
 
+// P15ca.1: the AUG A1 is retired: its class and wire token read as the AUG A3 (weapon_aug), no alias of the class itself
+void TestLoadoutRetiredAug( void )
+{
+	using namespace tf_loadout_profile;
+	Check( ReplacementFor( "weapon_auga1" ) && !strcmp( ReplacementFor( "weapon_auga1" ), "weapon_aug" ) && !ReplacementFor( "weapon_aug" ),
+		"P15ca.1 retired: weapon_auga1 -> weapon_aug; the live class is not retired" );
+	Check( !tf_weapon_registry::Resolve( "weapon_auga1" ) && !tf_weapon_registry::Resolve( "aug-a1" ) && tf_weapon_registry::Resolve( "weapon_aug" ),
+		"P15ca.1 retired: no alias of the old names, weapon_aug is the class" );
+	Parsed p = ParseWire( "1,auga1,,,,", Known );
+	Check( p.malformed == Malformed::None && p.rejectCount == 0 && p.loadout.slot[(int)Slot::Primary] && !strcmp( p.loadout.slot[(int)Slot::Primary]->classname, "weapon_aug" ),
+		"P15ca.1 retired: the wire token auga1 (an older client) is accepted as the AUG A3" );
+	Store s;
+	LoadReport r = ParseJson( "{\"format\":1,\"selectedProfile\":\"P\",\"profiles\":[{\"name\":\"P\",\"selectedLoadout\":1,\"loadouts\":["
+		"{\"primary\":\"weapon_auga1\",\"secondary\":\"weapon_hkusp\",\"melee\":\"weapon_knife\",\"explosive\":\"\",\"flash\":\"\"}]}]}", s );
+	Check( r.result == LoadResult::Ok && r.renamedSlots == 1 && s.profiles[0].loadouts[0].slot[0] == "weapon_aug",
+		"P15ca.1 retired: a stored weapon_auga1 reads as weapon_aug (renamed 1)" );
+	Check( WireForSelected( s ).find( ",aug," ) != std::string::npos && WireForSelected( s ).find( "auga1" ) == std::string::npos, "P15ca.1 retired: the wire of the renamed profile carries aug" );
+}
+
 void LoadoutSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1222,6 +1241,7 @@ void LoadoutSelfTest_f( void )
 	TestLoadoutProfileValidity();
 	TestLoadoutPointsBar();
 	TestLoadoutRetired();
+	TestLoadoutRetiredAug();
 	gEngfuncs.Con_Printf( "tf_loadout_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
