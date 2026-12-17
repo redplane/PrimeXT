@@ -2374,3 +2374,7 @@ The real game never shows a debug overlay or debug text; only the test build doe
 - Tactical Force: `tf_minimap_debug`, `tf_spread_debug`, `tf_view_tilt_debug`.
 
 Left alone on purpose: `cl_showfps` and `net_graph` (player-facing), `crosshair`, `hud_draw`, `dev_overview` (the map overview), the render toggles `r_drawentities` / `r_drawparticles` / `r_drawtracers` / `r_drawbeams` / `r_drawviewmodel`, `r_dynamic` and the `gl_` quality settings, and the privileged console-text cvars the client cannot set (`http_show_headers`, `cl_log_outofband`, `sv_log_outofband`). A cheat-protected cvar that the engine refuses to set stays as it is (the engine prints "is cheat protected" at most every 0.5 s). `tf_hud_selftest` `TestDebugCvars` pins the list (the named overlays are in, the player-facing cvars are not, no duplicates), the test-build exemption, the nonzero-only reset and the recheck timing.
+
+## Material sounds (P15ca.5)
+
+`game_dir/scripts/materials.def` and the built-in fallback material (`game_shared/material.cpp`) name only sounds that Half-Life / Counter-Strike ship: the `default` and `wood` materials step on `player/pl_step1-4.wav` and the `default` impact is `debris/concrete1-3.wav` (the PrimeXT sample names `materials/pstep_1-6.wav`, `debris/concrete4.wav` and the Paranoia `player/pl_beton*` never existed in our installs, so the engine printed "Could not load sound"). The test-build command `tf_material_selftest` fails when any sound named by the loaded table or the fallback is missing from the install, or when one of those old names returns.

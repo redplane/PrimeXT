@@ -37,6 +37,7 @@ extern void TF_Bomb_RegisterSelfTest( void );
 extern void TF_WeaponAnim_RegisterSelfTest( void );
 extern void TF_ViewTilt_RegisterSelfTest( void );
 extern void TF_ViewModelStyle_RegisterSelfTest( void );
+extern void TF_Material_RegisterSelfTest( void );
 extern void TF_EyeHeight_RegisterSelfTest( void );
 #endif
 
@@ -64,6 +65,7 @@ int CHudSpreadDebug::Init( void )
 	TF_WeaponAnim_RegisterSelfTest();	// P15p
 	TF_ViewTilt_RegisterSelfTest();	// P15r
 	TF_ViewModelStyle_RegisterSelfTest();	// P15bu.1
+	TF_Material_RegisterSelfTest();	// P15ca.5
 	TF_EyeHeight_RegisterSelfTest();	// P15z
 #endif
 	m_iFlags |= HUD_ACTIVE;

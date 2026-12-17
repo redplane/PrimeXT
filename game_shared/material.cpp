@@ -55,11 +55,10 @@ matdef_t *COM_CreateDefaultMatdef( void )
 	mat.impact_sounds[0] = COM_CopyString( "debris/concrete1.wav" );
 	mat.impact_sounds[1] = COM_CopyString( "debris/concrete2.wav" );
 	mat.impact_sounds[2] = COM_CopyString( "debris/concrete3.wav" );
-	mat.impact_sounds[3] = COM_CopyString( "debris/concrete4.wav" );
-	mat.step_sounds[0] = COM_CopyString( "player/pl_beton1.wav" );
-	mat.step_sounds[1] = COM_CopyString( "player/pl_beton2.wav" );
-	mat.step_sounds[2] = COM_CopyString( "player/pl_beton3.wav" );
-	mat.step_sounds[3] = COM_CopyString( "player/pl_beton4.wav" );
+	mat.step_sounds[0] = COM_CopyString( "player/pl_step1.wav" );
+	mat.step_sounds[1] = COM_CopyString( "player/pl_step2.wav" );
+	mat.step_sounds[2] = COM_CopyString( "player/pl_step3.wav" );
+	mat.step_sounds[3] = COM_CopyString( "player/pl_step4.wav" );
 
 	return &mat;
 }
@@ -139,6 +138,16 @@ matdef_t *COM_MatDefFromSurface(msurface_t *surf, const Vector &pointOnSurf)
 	}
 
 	return surf->texinfo->texture->material->effects;
+}
+
+int COM_MatdefCount()
+{
+	return com_matcount;
+}
+
+matdef_t *COM_MatdefAt( int i )
+{
+	return ( i >= 0 && i < com_matcount ) ? com_matdef + i : NULL;
 }
 
 matdef_t *COM_DefaultMatdef()

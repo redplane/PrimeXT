@@ -67,6 +67,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_view_tilt_selftest.cpp"
 	"tf_viewmodel_style.cpp"
 	"tf_viewmodel_style_selftest.cpp"
+	"tf_material_selftest.cpp"
 	"tf_eye_height_selftest.cpp"
 	"tf_player_anim_selftest.cpp"
 	"tf_mode_selftest.cpp"
