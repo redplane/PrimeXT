@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "hud_panels.h"
 #include "hud_box_log.h"
+#include "tf_debug_cvars.h"
 #include "hud_glyph_bake.h"
 #include "minimap_markers.h"
 #include "ammohistory.h"
@@ -1097,6 +1098,35 @@ static void TestBoxLogOnce( void )
 	Check( ShouldLog( "n", { 5, 0, 1, 1 }, 800, 600 ) && ShouldLog( "tdm", A, 1600, 900 ), "box log: after Reset any entry is logged" );
 }
 
+// P15bz.2: the real game forces the debug display cvars off; the player-facing ones are never in the list
+static void TestDebugCvars( void )
+{
+	using namespace tf_debug_cvars;
+	Check( IsForcedOff( "s_show" ) && IsForcedOff( "r_speeds" ) && IsForcedOff( "r_showtree" ) && IsForcedOff( "developer" ), "debug cvars: s_show, r_speeds, r_showtree and developer are forced off" );
+	Check( IsForcedOff( "cl_showerror" ) && IsForcedOff( "cl_showevents" ) && IsForcedOff( "net_speeds" ) && IsForcedOff( "r_show_viewleaf" ) && IsForcedOff( "tf_spread_debug" ), "debug cvars: the other archived overlays, the renderer views and ours are forced off" );
+	const char *kept[] = { "cl_showfps", "net_graph", "net_graphpos", "crosshair", "hud_draw", "dev_overview", "r_drawentities", "r_drawviewmodel", "volume", "gamma", NULL };
+	bool keptOk = true;
+	for( int i = 0; kept[i]; i++ ) keptOk &= !IsForcedOff( kept[i] );
+	Check( keptOk, "debug cvars: the FPS counter, net_graph, the crosshair, the HUD and the player settings are not forced" );
+	Check( !IsForcedOff( NULL ) && !IsForcedOff( "" ) && !IsForcedOff( "s_show2" ) && !IsForcedOff( "S_SHOW" ), "debug cvars: a null, empty or near name is not in the list" );
+	bool unique = true, lower = true;
+	for( int i = 0; i < kCount; i++ )
+	{
+		for( int j = i + 1; j < kCount; j++ ) unique &= strcmp( kForcedOff[i], kForcedOff[j] ) != 0;
+		for( const char *c = kForcedOff[i]; *c; c++ ) lower &= !( *c >= 'A' && *c <= 'Z' );
+	}
+	Check( kCount >= 30 && unique && lower, "debug cvars: the list has no duplicate and only lower-case names" );
+	Check( Applies( false ) && !Applies( true ), "debug cvars: forced in the real build, never in the test build" );
+	Check( NeedsReset( 1.0f ) && NeedsReset( -2.0f ) && NeedsReset( 0.25f ) && !NeedsReset( 0.0f ), "debug cvars: only a nonzero value is reset" );
+	double last = -1.0;
+	bool first = Due( 10.0, last );
+	bool tooSoon = Due( 10.2, last );
+	bool later = Due( 10.0 + kRecheckSeconds, last );
+	Check( first && !tooSoon && later, "debug cvars: the recheck runs at once, not within 0.5 s, then again after 0.5 s" );
+	last = 50.0;
+	Check( Due( 3.0, last ) && last == 3.0, "debug cvars: a clock that went back (new map) rechecks at once" );
+}
+
 void TF_HudPanelsSelfTest( int &passed, int &failed )
 {
 	s_passed = s_failed = 0;
@@ -1129,6 +1159,7 @@ void TF_HudPanelsSelfTest( int &passed, int &failed )
 	TestDeathNoticeTop();
 	TestScorePanel();	// P15az.2
 	TestBoxLogOnce();	// P15bz.1
+	TestDebugCvars();	// P15bz.2
 	passed += s_passed;
 	failed += s_failed;
 }
