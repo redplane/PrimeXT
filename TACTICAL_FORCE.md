@@ -1534,6 +1534,10 @@ A dead body (a player, a bot, an NPC corpse) that comes to rest on a support too
 - Only the rendered view turns: the aim (`cl_viewangles`), the crosshair and the view model's placement do not, so the player looks through the animated camera. When the tilt sequence ends or the view model is not drawn, the tilt fades to none over 0.15 s (`kFadeOutTime`). A model without the bone never tilts; no per-weapon code. Client only: single-player and multiplayer are the same, bots get nothing.
 - Models with the bone (2026-12-04): SG 552, Glock 17 (only `draw_initial` moves it), HK USP. Test build: `tf_view_tilt_selftest`, `tf_view_tilt_debug 1` (a `TFViewTilt` line every 0.1 s).
 
+## Kill feed and scoreboard team colours (P15ca.4)
+
+The kill feed (death notice, top right) draws the killer and victim names in the team colour: Rebel red 255 110 90, Special Force blue 110 165 255 (`tf_tdm_rules::HudColour`, the score display colours). The same two colours colour the Tab scoreboard team rows and their wins column (they were sand / blue-grey in P15c), so the kill feed, the score display and the scoreboard agree. `GetClientColor` (`client/death.cpp`) reads the team **name** through `tf_tdm_rules::HudColourForTeamName` (never the team slot number, which is the server's list order); a player with no team (classic, free-for-all, spectator, single-player) keeps the HUD colour. Chat names and the status bar name share `GetClientColor`. The colours are taken when the notice arrives. The weapon icon colours are unchanged. Test: `tf_mode_selftest`.
+
 ## Team deathmatch (P15s, tf-base-138)
 
 `tf_mode tdm` (also `teamdeathmatch`) runs a multiplayer Team Deathmatch on any map; no map prefix selects it (the `de_` prefix is still bomb defuse). Human request 2026-12-04: ten minutes by default (10 to 30 by server setting), 100 team kills by default (50 to 150), a team that reaches the kill limit wins, at the end of the time the higher score wins, equal scores go to the team whose member made the first kill, a dead player respawns after 7 s.

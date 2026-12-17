@@ -29,7 +29,6 @@ DECLARE_MESSAGE( m_StatusBar, StatusValue );
 #define STATUSBAR_ID_LINE		1
 
 float *GetClientColor( int clientIndex );
-extern float g_ColorYellow[3];
 extern float *TF_NoTeamColor( void );
 
 int CHudStatusBar :: Init( void )
