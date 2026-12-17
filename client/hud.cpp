@@ -120,6 +120,7 @@ void CHud :: Init( void )
 	m_RoundClock.Init();	// P15f
 	m_BombNotify.Init();	// P15g
 	m_MissionResult.Init();	// P15h
+	m_KillMark.Init();	// P15ca.6
 #ifdef TF_DEV_TESTS
 	m_TestBuildTag.Init();	// P14e
 #endif
@@ -321,6 +322,7 @@ void CHud :: VidInit( void )
 	m_RoundClock.VidInit();
 	m_BombNotify.VidInit();
 	m_MissionResult.VidInit();	// P15h
+	m_KillMark.VidInit();	// P15ca.6
 #ifdef TF_DEV_TESTS
 	m_TestBuildTag.VidInit();
 	m_Meter.VidInit();	// P15ae

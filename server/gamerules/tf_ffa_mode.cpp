@@ -172,6 +172,12 @@ public:
 	float WeaponStayTime( float defaultSeconds ) const override { return tdm::kWeaponStaySeconds; }
 	float CorpseStayTime() const override { return tdm::kCorpseStaySeconds; }	// P15bm.1
 
+	// P15ca.6: the kill that reaches the frag limit (the rules class adds the frag before the kill mark asks)
+	bool IsMatchWinningKill( CBasePlayer *killer ) const override
+	{
+		return killer && m_phase == Phase::Live && (int)killer->pev->frags >= m_fragLimit;
+	}
+
 	bool IsSpawnProtected( const CBasePlayer *pl ) const override { return m_track.IsProtected( pl ); }
 
 	void ClientDisconnected( CBasePlayer *pl ) override

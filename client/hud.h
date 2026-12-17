@@ -458,6 +458,27 @@ private:
 //
 //-----------------------------------------------------
 //
+// Tactical Force P15ca.6: the kill mark image (hud_kill_mark.cpp). TFKillMark (one byte, tf_kill_mark::Mark) comes from the server, which decides it for the acting human only.
+class CHudKillMark: public CHudBase
+{
+public:
+	int Init( void );
+	int VidInit( void );
+	int Draw( float flTime );
+	int MsgFunc_TFKillMark( const char *pszName, int iSize, void *pbuf );
+	void Show( int mark );	// 0 clears; 1..16 a tf_kill_mark::Mark (also the test build's tf_dev_killmark)
+private:
+	static const int kCount = 17;	// tf_kill_mark::Mark::Count
+	TextureHandle m_tex[kCount];
+	bool m_missingLogged[kCount];
+	int m_mark;
+	double m_shownAt;
+	bool m_shotPending;
+};
+
+//
+//-----------------------------------------------------
+//
 // Tactical Force P14e: "TEST BUILD" tag, test build only (hud_test_build_tag.cpp)
 #ifdef TF_DEV_TESTS
 class CHudTestBuildTag: public CHudBase
@@ -698,6 +719,7 @@ public:
 	CHudRoundClock	m_RoundClock;	// P15f
 	CHudBombNotify	m_BombNotify;	// P15g
 	CHudMissionResult	m_MissionResult;	// P15h
+	CHudKillMark	m_KillMark;	// P15ca.6
 #ifdef TF_DEV_TESTS
 	CHudTestBuildTag	m_TestBuildTag;	// P14e
 	CHudMeter	m_Meter;	// P15ae

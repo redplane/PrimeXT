@@ -35,6 +35,7 @@
 #include "tf_locked_rules.h"
 #include "tf_next_map.h"
 #include "physcallback.h"
+#include "tf_kill_mark_server.h"
 #include <string>
 #include <vector>
 
@@ -502,6 +503,7 @@ void CHalfLifeMultiplay :: PlayerKilled( CBasePlayer *pVictim, entvars_t *pKille
 		PK->m_flNextDecalTime = gpGlobals->time;
 	}
 
+	tf_kill_mark_server::OnPlayerKilled( pVictim, pKiller, pInflictor );	// P15ca.6: the kill mark (the scores are updated)
 }
 
 //=========================================================

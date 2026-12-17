@@ -20,6 +20,7 @@
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_player_anim.h"
 #include "tf_teams.h"
+#include "tf_kill_mark.h"
 #include "tf_bomb_rules.h"
 #include "weapons/tf_empty_weapon.h"
 #include "weapons/tf_weapon_switch.h"
@@ -248,6 +249,7 @@ public:
 	float m_flTfDiedAt = 0.0f;	// P15bm.1: gpGlobals->time of the last death (CBasePlayer::Killed); the body hides this long after it in team deathmatch / free-for-all (not saved)
 	float m_flTfSpawnTime = -1000.0f;	// P15aq.3: gpGlobals->time of the last spawn (not saved); the "weapon-used" log shows the seconds since
 	int m_iTfSpawnPressed = 0;		// P15aq.3: the buttons "newly pressed" in the frame of the last spawn (the press that respawned the player is no weapon action; not saved)
+	tf_kill_mark::PlayerState m_tfKillMark;	// P15ca.6: the kill streak, the last kill time and who killed him last (not saved)
 
 	virtual void Spawn( void );
 	void Pain( void );

@@ -23,6 +23,7 @@ public:
 
 	void InitHUD( CBasePlayer *pl ) override;
 	void Think() override;
+	int KillMarkEpoch() const override { return m_round; }	// P15ca.6
 
 #ifdef TF_DEV_TESTS
 	void DevEndRound( void );			// tf_dev_round_restart: ends the round / match as a draw now (why "dev")

@@ -36,6 +36,7 @@
 #include "game.h"
 #include "tf_locked_server.h"
 #include "tf_handshake_server.h"
+#include "tf_kill_mark_server.h"
 #include "tf_radar.h"
 #include "tf_spawn_file_server.h"
 #include "tf_item_push_server.h"
@@ -864,6 +865,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	tf_map_filter::SetLoadingMapEntities( false );	// run-time creation (give c4) is not a map entity
 	if ( g_pGameRules )
 		g_pGameRules->Mode()->OnLevelStart();	// P15b: P15e finds the bomb targets, P15f resets the rounds
+	tf_kill_mark_server::OnLevelStart();	// P15ca.6: the first-kill flag and the test counters start again
 	if ( g_pGameRules )
 		tf_spawn_file_server::OnLevelStart( g_pGameRules->Mode()->Kind(), g_pGameRules->IsMultiplayer() != FALSE );	// P15bk.1: the CSDM spawn file of TDM and FFA
 

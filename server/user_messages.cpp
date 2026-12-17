@@ -37,6 +37,7 @@ int gmsgTFBomb = 0;
 int gmsgTFBombSnd = 0;
 int gmsgTFRound = 0;
 int gmsgTFMission = 0;
+int gmsgTFKillMark = 0;	// P15ca.6
 int gmsgTFMapReset = 0;
 int gmsgMOTD = 0;
 int gmsgServerName = 0;
@@ -104,6 +105,7 @@ void LinkUserMessages()
 	gmsgTFRound = REG_USER_MSG("TFRound", 8);	// P15f: byte phase, short seconds left in the phase, byte round number, byte winner, byte Rebel wins, byte Special Force wins; P15s: + byte kill limit (0 in bomb defuse), the wins are the team kills in team deathmatch
 	gmsgTFMapReset = REG_USER_MSG( "TFMapReset", 0 );	// P15j: the round restart cleaned the map: clear decals and temporary entities
 	gmsgTFMission = REG_USER_MSG("TFMission", 1);	// P15h: byte 0 clear, 1 mission success, 2 mission failed
+	gmsgTFKillMark = REG_USER_MSG("TFKillMark", 1);	// P15ca.6: byte tf_kill_mark::Mark (the kill mark image of the killer, the planter or the defuser)
 	gmsgTFLoadout = REG_USER_MSG("TFLoadout", 4);	// P15aq.3: byte verdict (tf_loadout_choice::Verdict), byte event (Status, Applied, Refused), short tag of the wire in use (0 = none)
 	gmsgMOTD = REG_USER_MSG("MOTD", -1);
 	gmsgServerName = REG_USER_MSG("ServerName", -1);

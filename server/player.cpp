@@ -55,6 +55,7 @@
 #include "weapons/tf_back_weapon.h"
 #include "weapons/tf_weapon_pose.h"
 #include "weapons/tf_player_anim.h"
+#include "tf_kill_mark_server.h"
 #include "tf_corpse_rules.h"	// P15bm.1
 #include "tf_gore.h"	// P15bp.1
 #include "tf_game_mode.h"
@@ -75,6 +76,7 @@
 #include "weapons/tf_grenade_weapon.h"
 #include "weapons/tf_player_anim.h"
 #include "tf_server_switch.h"
+#include "tf_kill_mark_server.h"
 
 // #define DUCKFIX
 
@@ -3020,6 +3022,7 @@ void CBasePlayer::Spawn( void )
 		tf_intermission_server::Hold( this );	// P15bi.2: no loadout, not drawn, not solid, no movement
 	else
 		g_pGameRules->PlayerSpawn( this );
+	tf_kill_mark_server::OnPlayerSpawn( this );	// P15ca.6: the kill streak ends with the respawn
 
 	// create a cinematic collision box
 	m_pUserData = WorldPhysic->CreateBoxFromEntity( this );

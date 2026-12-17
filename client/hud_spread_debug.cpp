@@ -34,6 +34,7 @@ extern void TF_Dropdown_RegisterSelfTest( void );
 extern void TF_Handshake_RegisterSelfTest( void );
 extern void TF_ServerList_RegisterSelfTest( void );
 extern void TF_Bomb_RegisterSelfTest( void );
+extern void TF_KillMark_RegisterSelfTest( void );
 extern void TF_WeaponAnim_RegisterSelfTest( void );
 extern void TF_ViewTilt_RegisterSelfTest( void );
 extern void TF_ViewModelStyle_RegisterSelfTest( void );
@@ -62,6 +63,7 @@ int CHudSpreadDebug::Init( void )
 	TF_Handshake_RegisterSelfTest();	// P15ax.5
 	TF_ServerList_RegisterSelfTest();	// P15ax.6
 	TF_Bomb_RegisterSelfTest();	// P15e
+	TF_KillMark_RegisterSelfTest();	// P15ca.6
 	TF_WeaponAnim_RegisterSelfTest();	// P15p
 	TF_ViewTilt_RegisterSelfTest();	// P15r
 	TF_ViewModelStyle_RegisterSelfTest();	// P15bu.1
