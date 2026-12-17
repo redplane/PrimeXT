@@ -29,7 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define M4A1_MAX_CLIP		30	// [RGD] weapontype.h M4A1_MAX_CLIP
 #define M4A1_DEFAULT_GIVE	30	// [RGD] weapontype.h M4A1_DEFAULT_GIVE
 #define M4A1_DEFAULT_CARRY	90	// the reserve a new M4A1 brings (3 magazines of 30, as the SG 552 and the AK-47; the 5.56 carry limit is 180)
-#define M4A1_AMMO		"556nato"	// a tf_ammo name (shared with the FAMAS G2, the AUG A1, the AR-10 and the SG 552); the carry limit comes from the ammo table
+#define M4A1_AMMO		"556nato"	// a tf_ammo name (shared with the FAMAS G2, the AUG A3, the AR-10 and the SG 552); the carry limit comes from the ammo table
 #define M4A1_WEIGHT		25	// [RGD] weapontype.h M4A1_WEIGHT
 #define M4A1_WEIGHT_KG		3.4f	// Colt M4A1 2.88 kg + a loaded 30-round magazine about 0.5 kg (speed penalty = weight x tf_speed::kPenaltyPerKg)
 #define M4A1_CYCLE_TIME		0.0875f	// [RGD] wpn_m4a1.cpp PrimaryAttack (686 RPM); no rate-of-fire range was named

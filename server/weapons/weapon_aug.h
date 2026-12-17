@@ -1,5 +1,5 @@
 /*
-weapon_auga1.h - Tactical Force P12r: the AUG A1 server entity
+weapon_aug.h - Tactical Force P12r: the AUG A3 server entity
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -16,12 +16,12 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nodes.h"
 #include "player.h"
 
-class CAugA1 : public CBasePlayerWeapon
+class CAug : public CBasePlayerWeapon
 {
-	DECLARE_CLASS( CAugA1, CBasePlayerWeapon );
+	DECLARE_CLASS( CAug, CBasePlayerWeapon );
 
 public:
-	CAugA1();
+	CAug();
 
 	void Spawn( void );
 	void Precache( void );

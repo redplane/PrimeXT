@@ -41,7 +41,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/colt_python.h"
 #include "weapons/m3.h"
 #include "weapons/famas_g2.h"
-#include "weapons/aug_a1.h"
+#include "weapons/aug_a3.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -115,7 +115,7 @@ void TestPoseFor( void )
 void TestLoadout( void )
 {
 	using namespace tf_npc_loadout;
-	const char *yes[] = { "mp-7", "p-90", "awp", "ar-10", "dragunov" }, *no[] = { "hk-usp", "colt-python", "m-3", "famas-g2", "aug-a1" };
+	const char *yes[] = { "mp-7", "p-90", "awp", "ar-10", "dragunov" }, *no[] = { "hk-usp", "colt-python", "m-3", "famas-g2", "aug-a3" };
 	bool canUse = true, cannot = true;
 	for( const char *c : yes ) { const auto *e = tf_weapon_registry::FindByCode( c ); if( !e || !NpcCanUse( *e )) canUse = false; }
 	for( const char *c : no ) { const auto *e = tf_weapon_registry::FindByCode( c ); if( !e || NpcCanUse( *e )) cannot = false; }
@@ -150,7 +150,7 @@ void TestLoadout( void )
 	Check( PickWeaponIn( 50.0f, 0.1f, 0.0f, 0 ) == nullptr, "TestLoadout: no usable class -> nullptr" );
 
 	// ForCode
-	Check( ForCode( "awp" ) && ForCode( "AWP" ) && ForCode( "m-3" ) == nullptr && ForCode( "" ) == nullptr && ForCode( nullptr ) == nullptr && ForCode( "aug-a1" ) == nullptr && ForCode( "nope" ) == nullptr, "TestLoadout: ForCode accepts snipers and SMGs only, case-insensitive" );
+	Check( ForCode( "awp" ) && ForCode( "AWP" ) && ForCode( "m-3" ) == nullptr && ForCode( "" ) == nullptr && ForCode( nullptr ) == nullptr && ForCode( "aug-a3" ) == nullptr && ForCode( "nope" ) == nullptr, "TestLoadout: ForCode accepts snipers and SMGs only, case-insensitive" );
 	bool models = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
@@ -186,7 +186,7 @@ void TestNpcWeaponSpecs( void )
 	Check( bullets, "TestNpcWeaponSpecs: every row has a bullet table row and one pellet" );
 	Check( sounds, "TestNpcWeaponSpecs: the fire sound is weapons/<code>/<code>.wav" );
 	Check( poses, "TestNpcWeaponSpecs: the pose of a row is the pose of the weapon class" );
-	Check( SpecFor( WEAPON_HKUSP ) == nullptr && SpecFor( WEAPON_COLTPYTHON ) == nullptr && SpecFor( WEAPON_M3 ) == nullptr && SpecFor( WEAPON_FAMASG2 ) == nullptr && SpecFor( WEAPON_AUGA1 ) == nullptr
+	Check( SpecFor( WEAPON_HKUSP ) == nullptr && SpecFor( WEAPON_COLTPYTHON ) == nullptr && SpecFor( WEAPON_M3 ) == nullptr && SpecFor( WEAPON_FAMASG2 ) == nullptr && SpecFor( WEAPON_AUGA3 ) == nullptr
 		&& SpecFor( 0 ) == nullptr && SpecFor( -5 ) == nullptr && SpecFor( 9999 ) == nullptr, "TestNpcWeaponSpecs: no row for USP, Colt, M3, FAMAS, AUG, 0, negative and unknown ids" );
 	Check( &At( -1 ) == &At( 0 ) && &At( 99 ) == &At( 0 ), "TestNpcWeaponSpecs: At clamps" );
 	bool picked = true;
@@ -949,7 +949,7 @@ void TestNpcPlayerAnim( void )
 	// every registry row against the literal list (keeps the table in step with the DefaultDeploy extensions of the weapons)
 	struct Row { const char *code, *ext; };
 	static const Row list[] = { { "meter", "ak47" }, { "hk-usp", "onehanded" }, { "colt-python", "onehanded" }, { "glock-18", "onehanded" }, { "m-3", "shotgun" }, { "xm-1014", "shotgun" }, { "mp-7", "mp5" }, { "mp5-navy", "mp5" }, { "tmp", "onehanded" }, { "deagle", "onehanded" }, { "five-seven", "onehanded" }, { "galil", "ak47" }, { "ump-45", "mp5" }, { "p-90", "carbine" },
-		{ "famas-g2", "ak47" }, { "aug-a1", "carbine" }, { "ar-10", "ak47" }, { "awp", "ak47" }, { "dragunov", "ak47" }, { "ak-47", "ak47" }, { "mac-10", "onehanded" }, { "c4", "c4" }, { "sg-552", "ak47" }, { "m4a1", "ak47" }, { "scout", "ak47" }, { "m-61", "grenade" }, { "flashbang", "grenade" }, { "dev-grenade-1", "grenade" }, { "dev-grenade-2", "grenade" }, { "dev-grenade-3", "grenade" }, { "knife", "knife" }, { "dev-melee", "knife" }, { "ballistic-shield", "shielded" } };	// P15ac (flagged): the grenades hold "grenade"	// P15d: the C4 (Equipment) holds "c4"
+		{ "famas-g2", "ak47" }, { "aug-a3", "carbine" }, { "ar-10", "ak47" }, { "awp", "ak47" }, { "dragunov", "ak47" }, { "ak-47", "ak47" }, { "mac-10", "onehanded" }, { "c4", "c4" }, { "sg-552", "ak47" }, { "m4a1", "ak47" }, { "scout", "ak47" }, { "m-61", "grenade" }, { "flashbang", "grenade" }, { "dev-grenade-1", "grenade" }, { "dev-grenade-2", "grenade" }, { "dev-grenade-3", "grenade" }, { "knife", "knife" }, { "dev-melee", "knife" }, { "ballistic-shield", "shielded" } };	// P15ac (flagged): the grenades hold "grenade"	// P15d: the C4 (Equipment) holds "c4"
 	bool all = true;
 	int seen = 0;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )

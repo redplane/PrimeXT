@@ -33,5 +33,5 @@ bool NeedsPick( const Range &r, int current );	// IsDefined( r ) && current == 0
 int FromState( const Range &r, int raw );	// a net / save value: undefined range -> 0; raw <= 0 -> 0; else clamped to [min, max]
 float IntervalFor( int rpm );			// rpm > 0 -> 60 / rpm; else 0
 float ShotInterval( int rpm, float fallback );	// rpm > 0 -> IntervalFor( rpm ); else fallback
-Range RangeFor( int weaponId );			// the per-weapon table: WEAPON_AUGA1 -> { AUGA1_MIN_RPM, AUGA1_MAX_RPM }, every other id kNone
+Range RangeFor( int weaponId );			// the per-weapon table: WEAPON_AUGA3 -> { AUGA3_MIN_RPM, AUGA3_MAX_RPM }, every other id kNone
 }

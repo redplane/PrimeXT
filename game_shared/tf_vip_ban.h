@@ -11,7 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_vip_rules
 {
-// by kind, not by name: every shield, every sniper rifle (AWP, AR-10, Dragunov, Scout; the AUG A1 is a marksman rifle and the SG552 a rifle: allowed)
+// by kind, not by name: every shield, every sniper rifle (AWP, AR-10, Dragunov, Scout; the AUG A3 is a marksman rifle and the SG552 a rifle: allowed)
 // and every explosive grenade (blastKind Frag; the flashbang is not one)
 inline bool BannedWeapon( tf_weapon_registry::WeaponClass c, bool fragGrenade )
 {

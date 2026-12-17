@@ -1,6 +1,6 @@
 /*
 galil.h - Tactical Force P15ay.2: the Galil weapon context (CS 1.6 Galil handling; Semi and Full-Auto)
-Primary slot (key 1, position 18), 35 round magazine of 5.56 NATO (the FAMAS G2 / AUG A1 / AR-10 / SG 552 / M4A1 tf_ammo type, one shared reserve), a chambered round (a reload with a round left gives 35 + 1, from empty 35),
+Primary slot (key 1, position 18), 35 round magazine of 5.56 NATO (the FAMAS G2 / AUG A3 / AR-10 / SG 552 / M4A1 tf_ammo type, one shared reserve), a chambered round (a reload with a round left gives 35 + 1, from empty 35),
 no secondary fire, Semi and Full-Auto (T, P15ay.4), born in Full-Auto like the CS Galil (an armoury Galil gives Full-Auto). Not suppressed: normal report, bright flash, tracer.
 It is the weapon of the armoury's CS item 22 (Galil). Third person: the CS Galil rifle hold ("ak47", every TF rifle's).
 It runs on the named 11-animation set (P15p) with the human's right-handed IWI Galil ACE 23 models (build_galil, 2026-12-16, P15br.1; the CZ Galil AR of P15ay.2 is in old_cz_build).
@@ -29,7 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #define GALIL_CLASSNAME		weapon_galil
 #define GALIL_MAX_CLIP		35	// [RGD] weapontype.h GALIL_MAX_CLIP
 #define GALIL_DEFAULT_GIVE	35	// [RGD] weapontype.h GALIL_DEFAULT_GIVE
-#define GALIL_DEFAULT_CARRY	105	// the reserve a new Galil brings (3 magazines of 35; the 5.56 carry limit is 180, shared with the FAMAS G2, AUG A1, AR-10, SG 552 and M4A1)
+#define GALIL_DEFAULT_CARRY	105	// the reserve a new Galil brings (3 magazines of 35; the 5.56 carry limit is 180, shared with the FAMAS G2, AUG A3, AR-10, SG 552 and M4A1)
 #define GALIL_AMMO		"556nato"	// a tf_ammo name; the carry limit comes from the ammo table
 #define GALIL_WEIGHT		25	// [RGD] weapontype.h GALIL_WEIGHT
 #define GALIL_WEIGHT_KG		4.4f	// IMI Galil AR about 3.95 kg + a loaded 35-round magazine about 0.5 kg (speed penalty = weight x tf_speed::kPenaltyPerKg, real units)

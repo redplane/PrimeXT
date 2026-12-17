@@ -22,7 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/sg552.h"
 #include "weapons/m4a1.h"
 #include "weapons/famas_g2.h"
-#include "weapons/aug_a1.h"
+#include "weapons/aug_a3.h"
 #include "weapons/ar10.h"
 #include "weapons/mp7.h"
 #include "weapons/mp5.h"
@@ -52,7 +52,7 @@ const WeaponEntry kEntries[] = {
 	{ AWP_CODE, "weapon_awp", WEAPON_AWP, "AWP", AWP_TRIGGER_MODES, WeaponClass::SniperRifle, AWP_P_MODEL, AWP_WEIGHT_KG, AWP_LAST_SHOT_ANIM, AWP_HOLD_EXT, AWP_NAMED_ANIMS },	// P15aa: the named set
 	{ M3_CODE, "weapon_m3", WEAPON_M3, "M3", M3_TRIGGER_MODES, WeaponClass::Shotgun, M3_P_MODEL, M3_WEIGHT_KG, M3_LAST_SHOT_ANIM, M3_HOLD_EXT, M3_NAMED_ANIMS, false, M3_SHOTGUN_ANIMS },	// P15ai: the shotgun set
 	{ FAMASG2_CODE, "weapon_famasg2", WEAPON_FAMASG2, "FAMAS G2", FAMASG2_TRIGGER_MODES, WeaponClass::Rifle, FAMASG2_P_MODEL, FAMASG2_WEIGHT_KG, FAMASG2_LAST_SHOT_ANIM, FAMASG2_HOLD_EXT, FAMASG2_NAMED_ANIMS },	// P15am: the named set
-	{ AUGA1_CODE, "weapon_auga1", WEAPON_AUGA1, "AUG A1", AUGA1_TRIGGER_MODES, WeaponClass::MarksmanRifle, AUGA1_P_MODEL, AUGA1_WEIGHT_KG, AUGA1_LAST_SHOT_ANIM, AUGA1_HOLD_EXT, AUGA1_NAMED_ANIMS },	// P15w: the AUG A1 (was the AUG A2), the named set,
+	{ AUGA3_CODE, "weapon_aug", WEAPON_AUGA3, "AUG A3", AUGA3_TRIGGER_MODES, WeaponClass::MarksmanRifle, AUGA3_P_MODEL, AUGA3_WEIGHT_KG, AUGA3_LAST_SHOT_ANIM, AUGA3_HOLD_EXT, AUGA3_NAMED_ANIMS },	// P15ca.1: the AUG A3 (was the AUG A1, before it the AUG A2), the named set,
 	{ AR10_CODE, "weapon_ar10", WEAPON_AR10, "AR-10", AR10_TRIGGER_MODES, WeaponClass::SniperRifle, AR10_P_MODEL, AR10_WEIGHT_KG, AR10_LAST_SHOT_ANIM, AR10_HOLD_EXT, AR10_NAMED_ANIMS },	// P15ab: the named set
 	{ MP7_CODE, "weapon_mp7", WEAPON_MP7, "MP7", MP7_TRIGGER_MODES, WeaponClass::SubmachineGun, MP7_P_MODEL, MP7_WEIGHT_KG, MP7_LAST_SHOT_ANIM, MP7_HOLD_EXT, MP7_NAMED_ANIMS },	// P15ah: the named set
 	{ MP5_CODE, "weapon_mp5navy", WEAPON_MP5NAVY, "MP5", MP5_TRIGGER_MODES, WeaponClass::SubmachineGun, MP5_P_MODEL, MP5_WEIGHT_KG, MP5_LAST_SHOT_ANIM, MP5_HOLD_EXT, MP5_NAMED_ANIMS },	// P15au.2: the CS MP5 Navy, Full-Auto and a 2-round Burst
