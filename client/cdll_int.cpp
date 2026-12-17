@@ -41,6 +41,7 @@
 #include "tf_ground_weapon_draw.h"
 #include "tf_npc_ground_draw.h"
 #include "tf_version_client.h"
+#include "tf_debug_cvars_client.h"
 void TF_MuzzleFlash_Init( void );	// entity.cpp (P13t)
 #include <memory>
 
@@ -207,6 +208,7 @@ void DLLEXPORT HUD_Init( void )
 	TF_MuzzleFlash_Init();	// P13t
 	TF_NpcGround_Init();	// P14n
 	tf_weapon_data::Init();	// P13l: data/weapons/<class>.json (the back-weapon rows)
+	TF_DebugCvars_Init();	// P15bz.2
 
 	if (g_fRenderInitialized)
 		GL_Init();
@@ -350,6 +352,7 @@ extern "C" void DLLEXPORT HUD_Frame( double time )
 	// run anti (_-=ZhekA=-_) system for Xash3D engine
 	gEngfuncs.VGui_ViewportPaintBackground( VGUI_GetRect( ));
 	TF_Version_Frame();	// P15ax.5: the _tfver userinfo key follows tf_dev_client_version (test build)
+	TF_DebugCvars_Frame( time );	// P15bz.2: the real game forces the debug display cvars off
 	CDebugVisualizer::GetInstance().RunFrame();
 }
 

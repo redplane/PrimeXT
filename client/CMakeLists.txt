@@ -80,6 +80,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_handshake_selftest.cpp"
 	"tf_server_list_selftest.cpp"
 	"tf_version_client.cpp"
+	"tf_debug_cvars.cpp"
 	"hud_round_clock.cpp"
 	"hud_bomb_notify.cpp"
 	"tf_bomb_notify.cpp"
