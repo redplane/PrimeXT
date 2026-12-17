@@ -257,7 +257,7 @@ void Cmd_f( void )
 	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_loadout <client#> <full|partial|empty|strip|shared|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot|draw-after-last-grenade|draw-after-retire-pending|draw-after-drop|no-force-own-switch|no-force-spawn|scope-nesting>\n" );
+		ALERT( at_console, "usage: tf_test_loadout <client#> <full|partial|empty|strip|shared|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot|draw-after-last-grenade|draw-after-retire-pending|draw-after-drop|no-force-own-switch|no-force-spawn|scope-nesting|change-during-draw|change-same-primary|change-to-knife-only|change-refused|change-same>\n" );
 		return;
 	}
 	CBasePlayer *pl = Client( 1 );
@@ -1230,6 +1230,51 @@ void Cmd_f( void )
 		Fresh( pl, big );
 		r.Check( TestParsed( pl ).malformed == tf_loadout_choice::Malformed::TooLong, "80 characters is not reported as too long" );
 		r.Check( ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), "a malformed loadout did not give the knife only, in hand" );
+	}
+	// ---- P15ca.3: a loadout change is a server-made switch: the new weapon's draw is sent to the owner, whatever the old weapon was playing ----
+	else if( !strcmp( stage, "change-during-draw" ))
+	{
+		Fresh( pl, "1,ak47,hkusp,knife,," );	// the AK was just deployed: its draw_initial is playing
+		r.Check( ActiveIs( pl, "weapon_ak47" ), "setup: the AK-47 is not in hand" );
+		const int before = CBaseWeaponContext::s_weaponAnimsToOwner;
+		tf_loadout_choice::Verdict v = tf_loadout_choice::Verdict::TooFar;
+		r.Check( Do( pl, "1,m4a1,hkusp,knife,,", &v ) == ApplyResult::Applied && v == tf_loadout_choice::Verdict::Allowed, "the change was not applied" );
+		r.Check( ActiveIs( pl, "weapon_m4a1" ), "the M4A1 is not in hand" );
+		r.Check( CBaseWeaponContext::s_weaponAnimsToOwner >= before + 1, UTIL_VarArgs( "the M4A1's draw was not sent to the owner (%d -> %d)", before, CBaseWeaponContext::s_weaponAnimsToOwner ));
+		r.Check( pl->m_iTfServerSwitch == 0, "the scope is still open" );
+	}
+	else if( !strcmp( stage, "change-same-primary" ))
+	{
+		Fresh( pl, "1,ak47,hkusp,knife,," );
+		const int before = CBaseWeaponContext::s_weaponAnimsToOwner;
+		r.Check( Do( pl, "1,ak47,glock18,knife,,", nullptr ) == ApplyResult::Applied, "the change was not applied" );
+		r.Check( ActiveIs( pl, "weapon_ak47" ) && Has( pl, "weapon_glock18" ) && !Has( pl, "weapon_hkusp" ), "the new AK-47 / Glock 18 are not carried" );
+		r.Check( CBaseWeaponContext::s_weaponAnimsToOwner >= before + 1, UTIL_VarArgs( "the new AK-47's draw was not sent to the owner (%d -> %d)", before, CBaseWeaponContext::s_weaponAnimsToOwner ));
+	}
+	else if( !strcmp( stage, "change-to-knife-only" ))
+	{
+		Fresh( pl, "1,ak47,hkusp,knife,," );
+		const int before = CBaseWeaponContext::s_weaponAnimsToOwner;
+		r.Check( Do( pl, "1,,,knife,,", nullptr ) == ApplyResult::Applied, "the change was not applied" );
+		r.Check( ActiveIs( pl, "weapon_knife" ) && ItemCount( pl ) == 0, "the knife is not alone in hand" );
+		r.Check( CBaseWeaponContext::s_weaponAnimsToOwner >= before + 1, UTIL_VarArgs( "the knife's draw was not sent to the owner (%d -> %d)", before, CBaseWeaponContext::s_weaponAnimsToOwner ));
+	}
+	else if( !strcmp( stage, "change-refused" ))
+	{
+		Fresh( pl, "1,ak47,hkusp,knife,," );
+		Press( pl, IN_ATTACK );	// a shot: the weapon-used latch refuses the change
+		const int before = CBaseWeaponContext::s_weaponAnimsToOwner;
+		r.Check( Do( pl, "1,m4a1,hkusp,knife,,", nullptr ) == ApplyResult::Refused, "the change was not refused" );
+		r.Check( ActiveIs( pl, "weapon_ak47" ), "the weapon in hand changed" );
+		r.Check( CBaseWeaponContext::s_weaponAnimsToOwner == before, "a refused change sent an animation to the owner" );
+	}
+	else if( !strcmp( stage, "change-same" ))
+	{
+		Fresh( pl, "1,ak47,hkusp,knife,," );
+		const int before = CBaseWeaponContext::s_weaponAnimsToOwner;
+		r.Check( Do( pl, "1,ak47,hkusp,knife,,", nullptr ) == ApplyResult::Applied, "the loadout in use again was refused" );
+		r.Check( ActiveIs( pl, "weapon_ak47" ), "the weapon in hand changed" );
+		r.Check( CBaseWeaponContext::s_weaponAnimsToOwner == before, "an unchanged loadout sent an animation to the owner" );
 	}
 	// ---- P15ca.2: a switch the server makes on its own shows its draw to the owner (root cause: SendWeaponAnim skips a predicting owner, the client's corrector
 	// replays only a different sequence index; the last throw is 2 and the next draw is 2). The counter counts the animations sent to a predicting owner. ----

@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_loadout.h"
 #include "bot/tf_bot_manager.h"
 #include "tf_vip_server.h"
+#include "tf_server_switch.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -658,7 +659,10 @@ ApplyResult Apply( CBasePlayer *pl, const char *wire, Verdict *verdictOut )
 		SendStatus( pl, Event::Status );	// the loadout in use again: nothing is stripped or given
 		return ApplyResult::Applied;
 	}
-	Equip( pl, "change" );
+	{
+		CTfServerSwitchScope tfServerSwitch( pl, "loadout-change" );	// P15ca.3: the new weapon's draw is sent to the owner, whatever the old weapon was playing
+		Equip( pl, "change" );
+	}
 	SendStatus( pl, Event::Applied );
 	ClientPrint( pl->pev, HUD_PRINTCENTER, "Loadout changed" );
 	return ApplyResult::Applied;
