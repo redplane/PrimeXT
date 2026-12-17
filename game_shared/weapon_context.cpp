@@ -482,7 +482,16 @@ void CBaseWeaponContext::SendWeaponAnim( int iAnim, int body )
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
 
 	if ( UsePredicting() && ENGINE_CANSKIP( player->edict() ) )
-		return;
+	{
+		// P15ca.2: a switch the server made on its own (the last grenade retired, a drop's auto-select, a loadout change) is never predicted by the client,
+		// and its desync corrector only replays an animation whose index differs from the last one played (throw 2 -> draw 2: nothing). Tell the owner.
+		if( !player->TF_AnimToOwner() )
+			return;
+		ALERT( at_aiconsole, "TFWANIM to-owner player=%d seq=%d\n", player->entindex(), iAnim );
+#ifdef TF_DEV_TESTS
+		s_weaponAnimsToOwner++;
+#endif
+	}
 
 	MESSAGE_BEGIN( MSG_ONE, SVC_WEAPONANIM, NULL, player->pev );
 		WRITE_BYTE( iAnim );							// sequence number
@@ -526,6 +535,7 @@ bool CBaseWeaponContext::CanAttack(float attack_time)
 #ifdef TF_DEV_TESTS
 int CBaseWeaponContext::s_emptySoundsPlayed = 0;
 int CBaseWeaponContext::s_weaponAnimsSent = 0;
+int CBaseWeaponContext::s_weaponAnimsToOwner = 0;
 #endif
 
 bool CBaseWeaponContext :: PlayEmptySound()

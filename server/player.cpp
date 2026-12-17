@@ -74,6 +74,7 @@
 #include "tf_player_grenade.h"
 #include "weapons/tf_grenade_weapon.h"
 #include "weapons/tf_player_anim.h"
+#include "tf_server_switch.h"
 
 // #define DUCKFIX
 
@@ -2867,6 +2868,13 @@ tf_empty_weapon::Policy CBasePlayer::EmptyWeaponPolicy( void ) const
 
 void CBasePlayer::Spawn( void )
 {
+	struct TfInSpawn	// P15ca.2: SwitchWeapon opens no server-switch scope during Spawn
+	{
+		bool &f;
+		explicit TfInSpawn( bool &flag ) : f( flag ) { f = true; }
+		~TfInSpawn() { f = false; }
+	} tfInSpawn( m_fTfInSpawn );
+	m_iTfServerSwitch = 0;
 	m_bTfIntermissionHeld = false;	// P15bi.2: a reused object is never held by mistake
 #ifdef TF_DEV_TESTS
 	m_iTfDevEmptyOwner = -1;
@@ -5548,6 +5556,9 @@ BOOL CBasePlayer :: SwitchWeapon( CBasePlayerItem *pWeapon )
 		return FALSE;
 	}
 	
+	// P15ca.2: a switch the server makes on its own (drop auto-select, last grenade, pick-up into an empty hand) shows its draw to the owner; not inside Spawn
+	// (the client deploys on respawn, P15aq.3b forbids early messages there)
+	CTfServerSwitchScope tfServerSwitch( IsAlive() && !m_fTfInSpawn ? this : nullptr, "switch-weapon" );
 	ResetAutoaim( );
 	TF_CancelPendingSwitch( "switch-weapon", false );	// P15p: the drop auto-select and a pick-up into an empty hand switch at once, no holster
 	
