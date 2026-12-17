@@ -52,6 +52,20 @@ extern void TF_MigrateBinds( void );	// hud.cpp (P12o)
 
 int CHud :: Redraw( float flTime, int intermission )
 {
+#ifdef TF_DEV_TESTS
+	{
+		// P15ca.2 (test build): one line whenever the view model's sequence or animation start changes, so a log shows when a draw started
+		static int s_vmSeq = -1;
+		static float s_vmAnimTime = -1.0f;
+		cl_entity_t *vm = gEngfuncs.GetViewModel();
+		if( vm && vm->model && ( vm->curstate.sequence != s_vmSeq || vm->curstate.animtime != s_vmAnimTime ))
+		{
+			s_vmSeq = vm->curstate.sequence;
+			s_vmAnimTime = vm->curstate.animtime;
+			gEngfuncs.Con_DPrintf( "TFVMANIM seq=%d model=%s t=%.3f\n", vm->curstate.sequence, vm->model->name, gEngfuncs.GetClientTime());
+		}
+	}
+#endif
 	TF_FlashEffect_Frame( gEngfuncs.GetClientTime());	// P15ag: the ringing fades with the effect
 	TF_MigrateBinds();	// P12o: once per start, in game (config.cfg has run)
 

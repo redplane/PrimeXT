@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "tf_player_grenade.h"
 #include "player.h"
+#include "tf_server_switch.h"
 #include "gamerules.h"
 #include "soundent.h"
 #include "user_messages.h"
@@ -438,6 +439,7 @@ bool TF_ReleaseLiveGrenade( CBasePlayer *pl, const char *why )
 
 void TF_RetireGrenadeWeapon( CBasePlayer *pl, CBasePlayerWeapon *weapon, bool selectPending )
 {
+	CTfServerSwitchScope tfServerSwitch( pl, "grenade-retire" );	// P15ca.2: the next weapon's draw is sent to the owner
 	CBasePlayerItem *target = selectPending ? pl->m_pTfPendingItem : NULL;
 	const int id = weapon->iWeaponID();
 	pl->m_pTfPendingItem = NULL;

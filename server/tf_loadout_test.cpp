@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_loadout_server.h"
+#include "tf_server_switch.h"
 #include "tf_vip_server.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot.h"
@@ -256,7 +257,7 @@ void Cmd_f( void )
 	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_loadout <client#> <full|partial|empty|strip|shared|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot>\n" );
+		ALERT( at_console, "usage: tf_test_loadout <client#> <full|partial|empty|strip|shared|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot|draw-after-last-grenade|draw-after-retire-pending|draw-after-drop|no-force-own-switch|no-force-spawn|scope-nesting>\n" );
 		return;
 	}
 	CBasePlayer *pl = Client( 1 );
@@ -1229,6 +1230,93 @@ void Cmd_f( void )
 		Fresh( pl, big );
 		r.Check( TestParsed( pl ).malformed == tf_loadout_choice::Malformed::TooLong, "80 characters is not reported as too long" );
 		r.Check( ItemCount( pl ) == 0 && KnifeCount( pl ) == 1 && ActiveIs( pl, "weapon_knife" ), "a malformed loadout did not give the knife only, in hand" );
+	}
+	// ---- P15ca.2: a switch the server makes on its own shows its draw to the owner (root cause: SendWeaponAnim skips a predicting owner, the client's corrector
+	// replays only a different sequence index; the last throw is 2 and the next draw is 2). The counter counts the animations sent to a predicting owner. ----
+	else if( !strcmp( stage, "draw-after-last-grenade" ))
+	{
+		const char *wires[2] = { "1,,hkusp,knife,m61,", "1,,,knife,m61," };
+		const char *nexts[2] = { "weapon_hkusp", "weapon_knife" };
+		for( int i = 0; i < 2 && r.ok; i++ )
+		{
+			Fresh( pl, wires[i] );
+			pl->SelectItem( "weapon_m61", tf_weapon_switch::How::Instant );
+			CBasePlayerItem *g = pl->m_pActiveItem;
+			r.Check( g && FClassnameIs( g->pev, "weapon_m61" ), "setup: the M61 is not in hand" );
+			if( !g )
+				break;
+			const int before = CBaseWeaponContext::s_weaponAnimsToOwner;
+			TF_RetireGrenadeWeapon( pl, (CBasePlayerWeapon *)g->GetWeaponPtr(), false );
+			r.Check( ActiveIs( pl, nexts[i] ), UTIL_VarArgs( "case %d: %s is not in hand after the last grenade", i, nexts[i] ));
+			r.Check( CBaseWeaponContext::s_weaponAnimsToOwner == before + 1, UTIL_VarArgs( "case %d: the draw of %s was not sent to the owner (%d -> %d)", i, nexts[i], before, CBaseWeaponContext::s_weaponAnimsToOwner ));
+			r.Check( pl->m_iTfServerSwitch == 0, UTIL_VarArgs( "case %d: the scope is still open (%d)", i, pl->m_iTfServerSwitch ));
+		}
+	}
+	else if( !strcmp( stage, "draw-after-retire-pending" ))
+	{
+		Fresh( pl, "1,,hkusp,knife,m61," );
+		pl->SelectItem( "weapon_m61", tf_weapon_switch::How::Instant );
+		CBasePlayerItem *g = pl->m_pActiveItem;
+		r.Check( g && FClassnameIs( g->pev, "weapon_m61" ), "setup: the M61 is not in hand" );
+		CBasePlayerItem *knife = nullptr;
+		for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+			for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it && !knife; it = it->m_pNext )
+				if( FClassnameIs( it->pev, "weapon_knife" ))
+					knife = it;
+		r.Check( knife != nullptr, "setup: no knife carried" );
+		if( g && knife )
+		{
+			pl->m_pTfPendingItem = knife;
+			const int before = CBaseWeaponContext::s_weaponAnimsToOwner;
+			TF_RetireGrenadeWeapon( pl, (CBasePlayerWeapon *)g->GetWeaponPtr(), true );
+			r.Check( ActiveIs( pl, "weapon_knife" ), "the pending knife is not in hand" );
+			r.Check( CBaseWeaponContext::s_weaponAnimsToOwner == before + 1, UTIL_VarArgs( "the knife's draw was not sent to the owner (%d -> %d)", before, CBaseWeaponContext::s_weaponAnimsToOwner ));
+			r.Check( pl->m_iTfServerSwitch == 0, "the scope is still open" );
+		}
+	}
+	else if( !strcmp( stage, "draw-after-drop" ))
+	{
+		Fresh( pl, "1,ak47,hkusp,knife,," );
+		r.Check( ActiveIs( pl, "weapon_ak47" ), "setup: the AK-47 is not in hand" );
+		const int before = CBaseWeaponContext::s_weaponAnimsToOwner;
+		pl->DropPlayerItem( nullptr );
+		r.Check( ActiveIs( pl, "weapon_hkusp" ), "the USP is not in hand after the drop" );
+		r.Check( CBaseWeaponContext::s_weaponAnimsToOwner == before + 1, UTIL_VarArgs( "the USP's draw was not sent to the owner (%d -> %d)", before, CBaseWeaponContext::s_weaponAnimsToOwner ));
+		r.Check( pl->m_iTfServerSwitch == 0, "the scope is still open" );
+	}
+	else if( !strcmp( stage, "no-force-own-switch" ))
+	{
+		Fresh( pl, "1,ak47,hkusp,knife,," );
+		const int before = CBaseWeaponContext::s_weaponAnimsToOwner;
+		pl->SelectItem( "weapon_hkusp", tf_weapon_switch::How::Holster );	// the player's own switch
+		pl->TF_CompletePendingSwitch();
+		r.Check( ActiveIs( pl, "weapon_hkusp" ), "the own switch did not put the USP in hand" );
+		r.Check( CBaseWeaponContext::s_weaponAnimsToOwner == before, UTIL_VarArgs( "a player-made switch sent %d animation(s) to the owner", CBaseWeaponContext::s_weaponAnimsToOwner - before ));
+	}
+	else if( !strcmp( stage, "no-force-spawn" ))
+	{
+		Fresh( pl, "1,ak47,hkusp,knife,," );
+		const int before = CBaseWeaponContext::s_weaponAnimsToOwner;
+		Respawn( pl );
+		r.Check( ActiveIs( pl, "weapon_ak47" ), "the loadout's primary is not in hand after the respawn" );
+		r.Check( CBaseWeaponContext::s_weaponAnimsToOwner == before, UTIL_VarArgs( "the respawn sent %d animation(s) to the owner", CBaseWeaponContext::s_weaponAnimsToOwner - before ));
+		r.Check( pl->m_iTfServerSwitch == 0 && !pl->m_fTfInSpawn, "a scope or the spawn flag is still set" );
+	}
+	else if( !strcmp( stage, "scope-nesting" ))
+	{
+		r.Check( pl->m_iTfServerSwitch == 0 && !pl->TF_AnimToOwner(), "setup: a scope is open" );
+		{
+			CTfServerSwitchScope a( pl, "test-a" );
+			r.Check( pl->m_iTfServerSwitch == 1 && pl->TF_AnimToOwner(), "depth is not 1" );
+			{
+				CTfServerSwitchScope b( pl, "test-b" );
+				r.Check( pl->m_iTfServerSwitch == 2, "depth is not 2" );
+			}
+			r.Check( pl->m_iTfServerSwitch == 1, "depth is not back to 1" );
+			CTfServerSwitchScope none( nullptr, "test-null" );	// a null player: no crash, no change
+			r.Check( pl->m_iTfServerSwitch == 1, "a null scope changed the depth" );
+		}
+		r.Check( pl->m_iTfServerSwitch == 0 && !pl->TF_AnimToOwner(), "depth is not back to 0" );
 	}
 	else if( !strcmp( stage, "knife-dropchain" ))
 	{

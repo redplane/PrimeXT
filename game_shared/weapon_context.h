@@ -152,6 +152,7 @@ public:
 	virtual bool PlaysEmptySound() const { return true; }
 #ifdef TF_DEV_TESTS
 	static int s_weaponAnimsSent;	// test build: every SendWeaponAnim call (the hold test counts them)
+	static int s_weaponAnimsToOwner;	// P15ca.2, test build: animations sent to a predicting owner because of a server-made switch
 	static int s_emptySoundsPlayed;	// test build: how many empty sounds were decided to be played (the self-tests check it stays 0 for a grenade)
 #endif
 	void ResetEmptySound();

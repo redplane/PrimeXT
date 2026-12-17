@@ -285,6 +285,9 @@ public:
 	// JOHN:  sends custom messages if player HUD data has changed  (eg health, ammo)
 	virtual void UpdateClientData( void );
 	void SendInitHUD( bool fireMapTargets );	// P15bi.2: the HUD start of UpdateClientData (m_fInitHUD pending); fireMapTargets false = no game_playerjoin / game_playerspawn (the intermission)
+	int		m_iTfServerSwitch = 0;	// P15ca.2: > 0 while the server deploys a weapon the client did not ask for (CTfServerSwitchScope; not saved)
+	bool		m_fTfInSpawn = false;	// P15ca.2: true during CBasePlayer::Spawn (SwitchWeapon opens no scope then; not saved)
+	bool		TF_AnimToOwner() const { return m_iTfServerSwitch > 0; }
 	bool		m_bTfIntermissionHeld;	// P15bi.2: spawned while the match was over: held until the map change (not saved)
 	Vector		m_vecTfHoldOrigin;		// P15bi.2: where a held player was put
 	
