@@ -471,6 +471,7 @@ private:
 	static const int kCount = 17;	// tf_kill_mark::Mark::Count
 	TextureHandle m_tex[kCount];
 	bool m_missingLogged[kCount];
+	int m_minCol[kCount], m_maxCol[kCount];	// the visible columns of each image (-1 = not measured: the canvas centre is used)
 	int m_mark;
 	double m_shownAt;
 	bool m_shotPending;
