@@ -69,6 +69,9 @@ public:
 	virtual bool IsVip( const CBasePlayer *pl ) const { return false; }
 	virtual int VipIndex( void ) const { return 0; }	// the VIP's player index, 0 = none (task 5 sends it)
 	virtual int FragDelta( CBasePlayer *victim, CBaseEntity *killer, int defaultDelta ) const { return defaultDelta; }
+	// P15ca.6: the kill mark. KillMarkEpoch changes when a new round (match) starts: the next counted kill is a "first kill" again. IsMatchWinningKill: this kill reached the team deathmatch kill limit or the free-for-all frag limit (asked at the end of PlayerKilled, the scores are updated).
+	virtual int KillMarkEpoch() const { return 0; }
+	virtual bool IsMatchWinningKill( CBasePlayer *killer ) const { return false; }
 };
 
 namespace tf_mode

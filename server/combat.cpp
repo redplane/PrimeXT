@@ -30,6 +30,7 @@
 #include "weapons.h"
 #include "func_break.h"
 #include "tf_gore.h"
+#include "tf_kill_mark_server.h"
 
 // P15bp.1: tf_gore mirrors the GIB_* values (cbase.h)
 static_assert( tf_gore::kGibNormal == GIB_NORMAL && tf_gore::kGibNever == GIB_NEVER && tf_gore::kGibAlways == GIB_ALWAYS, "tf_gore GIB_* values" );
@@ -637,6 +638,7 @@ void CBaseMonster :: Killed( entvars_t *pevAttacker, int iGib )
 	}
 
 	Remember( bits_MEMORY_KILLED );
+	tf_kill_mark_server::OnNpcKilled( this, pevAttacker, g_pevLastInflictor );	// P15ca.6: the kill mark of the player who killed this monster
 
 	// clear the deceased's sound channels.(may have been firing or reloading when killed)
 	EMIT_SOUND(ENT(pev), CHAN_WEAPON, "common/null.wav", 1, ATTN_NORM);

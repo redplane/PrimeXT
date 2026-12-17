@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/tf_mode.h"
 #include "user_messages.h"
 #include "tf_bomb.h"
+#include "tf_kill_mark_server.h"
 #include "tf_bomb_vis.h"
 #include "tf_teams.h"
 #include "weapons/c4.h"
@@ -62,6 +63,7 @@ CPlantedC4 *CPlantedC4::Plant( CBasePlayer *planter, CBaseEntity *site, const Ve
 	tf_bomb::SendSound( tf_bomb::Plant, origin + Vector( 0, 0, 4 ), 1.0f, 1.0f, true );
 	if( g_pGameRules )
 		g_pGameRules->Mode()->OnBombPlanted( planter, site );
+	tf_kill_mark_server::OnBombPlanted( planter );	// P15ca.6
 	return bomb;
 }
 
@@ -178,6 +180,7 @@ void CPlantedC4::FinishDefuse( void )
 	tf_bomb::SendSound( tf_bomb::Disarmed, pev->origin + Vector( 0, 0, 4 ), 1.0f, 1.0f, true );
 	if( g_pGameRules )
 		g_pGameRules->Mode()->OnBombDefused( d );
+	tf_kill_mark_server::OnBombDefused( d );	// P15ca.6
 }
 
 void CPlantedC4::Blink( void )

@@ -126,6 +126,14 @@ public:
 	float WeaponStayTime( float defaultSeconds ) const override { return rules::kWeaponStaySeconds; }	// P15s2
 	float CorpseStayTime() const override { return rules::kCorpseStaySeconds; }	// P15bm.1
 
+	// P15ca.6: the kill that reaches the kill limit (the score is already updated when the kill mark asks)
+	bool IsMatchWinningKill( CBasePlayer *killer ) const override
+	{
+		if( !killer || m_phase != Phase::Live )
+			return false;
+		return killer->m_tfTeam == Team::Rebel ? m_ms.rebel >= m_killLimit : ( killer->m_tfTeam == Team::SpecialForce && m_ms.sf >= m_killLimit );
+	}
+
 	bool IsSpawnProtected( const CBasePlayer *pl ) const override
 	{
 		return m_track.IsProtected( pl );
