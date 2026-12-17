@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud.h"
 #include "utils.h"
 #include "hud_panels.h"
+#include "hud_box_log.h"
 #include "hud_glyph_bake.h"
 #include "minimap_markers.h"
 #include "ammohistory.h"
@@ -1062,6 +1063,40 @@ static void TestScorePanel( void )
 	Check( tf_score_panel::MiddleNumber( 0, 9 ) == 0 && tf_score_panel::MiddleNumber( 1, 0 ) == 0, "score panel: classic and a zero byte leave the middle frame empty" );
 }
 
+// P15bz.1: each HUD panel box is logged once per (name, rect) and screen size, not every frame
+static void TestBoxLogOnce( void )
+{
+	using namespace hud_box_log;
+	Reset();
+	const Rect4 A = { 10, 10, 100, 40 }, B = { 120, 10, 100, 40 }, C = { 230, 10, 100, 40 }, H = { 20, 800, 200, 60 };
+	bool first = ShouldLog( "tdm", A, 1600, 900 );
+	bool again = ShouldLog( "tdm", A, 1600, 900 );
+	Check( first && !again, "box log: the same (name, rect) is logged once" );
+	Check( ShouldLog( "tdm", B, 1600, 900 ) && ShouldLog( "tdm", C, 1600, 900 ), "box log: three boxes under one name are logged once each" );
+	bool extra = ShouldLog( "health", H, 1600, 900 );
+	bool again2 = false;
+	for( int round = 0; round < 10; round++ )
+	{
+		again2 |= ShouldLog( "health", H, 1600, 900 );
+		again2 |= ShouldLog( "tdm", A, 1600, 900 );
+		again2 |= ShouldLog( "tdm", B, 1600, 900 );
+		again2 |= ShouldLog( "tdm", C, 1600, 900 );
+	}
+	Check( extra && !again2, "box log: alternating health and tdm boxes are never logged again (the per-frame flood)" );
+	const Rect4 H2 = { 21, 800, 200, 60 };
+	Check( ShouldLog( "health", H2, 1600, 900 ), "box log: a changed rect is logged" );
+	Check( ShouldLog( "tdm", A, 1920, 1080 ) && !ShouldLog( "tdm", A, 1920, 1080 ), "box log: a new screen size logs the box again, once" );
+	Reset();
+	bool overflow = true;
+	for( int i = 0; i < kMaxEntries; i++ ) overflow &= ShouldLog( "n", { i, 0, 1, 1 }, 800, 600 );
+	bool seventeenth = ShouldLog( "n", { kMaxEntries, 0, 1, 1 }, 800, 600 );
+	bool requery = ShouldLog( "n", { kMaxEntries, 0, 1, 1 }, 800, 600 );
+	Check( overflow && seventeenth && !requery, "box log: the 17th entry replaces the oldest, no overflow, a re-query is not logged" );
+	Check( ShouldLog( "n", { 0, 0, 1, 1 }, 800, 600 ), "box log: the replaced (oldest) entry is logged again" );
+	Reset();
+	Check( ShouldLog( "n", { 5, 0, 1, 1 }, 800, 600 ) && ShouldLog( "tdm", A, 1600, 900 ), "box log: after Reset any entry is logged" );
+}
+
 void TF_HudPanelsSelfTest( int &passed, int &failed )
 {
 	s_passed = s_failed = 0;
@@ -1093,6 +1128,7 @@ void TF_HudPanelsSelfTest( int &passed, int &failed )
 	TestScoreboardBelowScore();
 	TestDeathNoticeTop();
 	TestScorePanel();	// P15az.2
+	TestBoxLogOnce();	// P15bz.1
 	passed += s_passed;
 	failed += s_failed;
 }

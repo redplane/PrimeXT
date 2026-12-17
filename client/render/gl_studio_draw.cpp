@@ -3118,7 +3118,7 @@ const tf_viewmodel_style::Profile &CStudioModelRenderer :: ViewModelProfile( mod
 		{
 			static std::set<std::string> warned;
 			if( warned.insert( mod->name ).second )
-				gEngfuncs.Con_Printf( "TFVIEWMODEL warning model=%s reason=%s\n", mod->name, tf_viewmodel_style::ParseResultName( r ));
+				gEngfuncs.Con_DPrintf( "TFVIEWMODEL warning model=%s reason=%s\n", mod->name, tf_viewmodel_style::ParseResultName( r ));
 		}
 	}
 

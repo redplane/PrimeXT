@@ -28,7 +28,7 @@ void MenuInit( void )
 #endif
 	char line[160];
 	if( tf_version::InfoLine( "menu", kind, line, sizeof( line )))
-		Con_Printf( "%s\n", line );
+		Con_DPrintf( "%s\n", line );
 
 	// P15bj.1: sprays are not supported. The engine uploads logos/remapped.bmp or .png (written by the old Customize screen) as the
 	// player's custom decal when it joins a server; remove a stale one so nothing is sent (the server ignores it anyway)
@@ -37,7 +37,7 @@ void MenuInit( void )
 		if( EngFuncs::FileExists( f, true ))
 		{
 			EngFuncs::DeleteFile( f );
-			Con_Printf( "TFSPRAY removed stale %s (sprays are not supported)\n", f );
+			Con_DPrintf( "TFSPRAY removed stale %s (sprays are not supported)\n", f );
 		}
 }
 

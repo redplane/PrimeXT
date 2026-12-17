@@ -120,9 +120,9 @@ void TF_Loadout_Reload( void )
 		if( rep.droppedProfiles > 0 )
 			gEngfuncs.Con_Printf( "Loadout: %d profile(s) in your saved loadouts could not be used\n", rep.droppedProfiles );
 		if( rep.renamedSlots > 0 )
-			gEngfuncs.Con_Printf( "TFLOADOUT profile renamed=%d\n", rep.renamedSlots );
+			gEngfuncs.Con_DPrintf( "TFLOADOUT profile renamed=%d\n", rep.renamedSlots );
 		if( rep.filledMelee > 0 )
-			gEngfuncs.Con_Printf( "TFLOADOUT profile melee-filled=%d\n", rep.filledMelee );
+			gEngfuncs.Con_DPrintf( "TFLOADOUT profile melee-filled=%d\n", rep.filledMelee );
 		break;
 	case tf_loadout_profile::LoadResult::Missing:
 		break;	// a brand-new player: no profile, an empty loadout, nothing to say

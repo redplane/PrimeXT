@@ -527,7 +527,7 @@ void CTFCreateServerMenu::OpenLoadouts( bool now )
 {
 	const char *ctx = tf_vip_rules::BanContextForCreate( cs::ModeFor( CurrentPlay()) == cs::Mode::Default, CurrentMap());	// P15ba.4: banned weapons are marked for an as_ map
 	EngFuncs::CvarSetString( tf_vip_rules::kBanCvar, ctx );
-	Con_Printf( "TFCREATE loadouts ban=%s\n", ctx[0] ? ctx : "none" );
+	Con_DPrintf( "TFCREATE loadouts ban=%s\n", ctx[0] ? ctx : "none" );
 	if( now )
 		UI_TFLoadout_Create();	// the test build's tf_dev_createserver loadouts: at once (a queued command would run after the rest of the script)
 	else
@@ -600,21 +600,21 @@ bool CTFCreateServerMenu::Start( bool confirmed )
 	if( check == cs::StartCheck::NoMap || check == cs::StartCheck::MapNotForPlay )
 	{
 		m_reason = "no-map";
-		Con_Printf( "TFCREATE start refused %s\n", check == cs::StartCheck::NoMap ? "no-map" : "map-not-for-play" );
+		Con_DPrintf( "TFCREATE start refused %s\n", check == cs::StartCheck::NoMap ? "no-map" : "map-not-for-play" );
 		UI_ShowMessageBox( m_maps.empty() ? "No map installed: add a map to tactical-force/maps." : "No map for this game play: choose another game play or install a map." );
 		return false;
 	}
 	if( check == cs::StartCheck::BadPassword )
 	{
 		m_reason = "bad-password";
-		Con_Printf( "TFCREATE start refused bad-password\n" );
+		Con_DPrintf( "TFCREATE start refused bad-password\n" );
 		UI_ShowMessageBox( "The password may use up to 32 letters, digits and symbols, without spaces, \\, \" or ;." );
 		return false;
 	}
 	if( check == cs::StartCheck::BadRoundTime )
 	{
 		m_reason = "bad-round-time";
-		Con_Printf( "TFCREATE start refused bad-round-time\n" );
+		Con_DPrintf( "TFCREATE start refused bad-round-time\n" );
 		UI_ShowMessageBox( "Round time: type minutes:seconds from 1:00 to 9:00, for example 2:30." );
 		return false;
 	}
@@ -624,7 +624,7 @@ bool CTFCreateServerMenu::Start( bool confirmed )
 		if( !LoadoutGateOk( why, sizeof( why )))
 		{
 			m_reason = "loadout";
-			Con_Printf( "TFCREATE start refused loadout %s\n", why );
+			Con_DPrintf( "TFCREATE start refused loadout %s\n", why );
 			UI_ShowMessageBox( why );
 			return false;
 		}
@@ -657,7 +657,7 @@ bool CTFCreateServerMenu::Start( bool confirmed )
 	EngFuncs::CvarSetValue( "maxplayers", (float)plan.base.players );
 
 	const bool rounds = cs::IsRoundBased( plan.play );
-	Con_Printf( "TFCREATE start map=%s play=\"%s\" mode=%s target=%s roundtime=%s kills=%s time=%s bots=%s botdiff=%s players=%d room=\"%s\" password=%s\n", plan.base.map.c_str(),
+	Con_DPrintf( "TFCREATE start map=%s play=\"%s\" mode=%s target=%s roundtime=%s kills=%s time=%s bots=%s botdiff=%s players=%d room=\"%s\" password=%s\n", plan.base.map.c_str(),
 		cs::GamePlayName( plan.play ), plan.base.modeSetting.empty() ? "default" : plan.base.modeSetting.c_str(),
 		rounds ? std::to_string( plan.base.target ).c_str() : "-", rounds ? cs::FormatRoundTime( plan.roundSeconds ).c_str() : "-",
 		plan.kills ? std::to_string( plan.kills ).c_str() : "-", rounds ? "-" : std::to_string( plan.matchMinutes ).c_str(),

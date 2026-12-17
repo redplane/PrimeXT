@@ -138,7 +138,7 @@ int Initialize( cl_enginefunc_t *pEnginefuncs, int iVersion )
 
 	memcpy( &gEngfuncs, pEnginefuncs, sizeof( cl_enginefunc_t ));
 
-	gEngfuncs.Con_Printf( "TFBUILD kind=%s side=client\n", tf_build::KindName() );	// P14e
+	gEngfuncs.Con_DPrintf( "TFBUILD kind=%s side=client\n", tf_build::KindName() );	// P14e
 
 	// get developer level
 	developer_level = (int)CVAR_GET_FLOAT( "developer" );

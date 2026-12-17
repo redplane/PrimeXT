@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "triangleapi.h"
 #include "hud_panels.h"
+#include "hud_box_log.h"
 #include "hud_glyph_bake.h"
 #include "hud_firemode.h"
 #include "tf_tdm_rules.h"
@@ -238,13 +239,9 @@ void HUD_DrawPanelBox( const hud_style::Rect &box, const char *name, int radius 
 	if( radius < 0 ) radius = CornerRadius( box, ScreenHeight );
 	if( radius > ( box.w < box.h ? box.w : box.h ) / 2 ) radius = ( box.w < box.h ? box.w : box.h ) / 2;
 
-	static Rect s_last[4] = { { -1, 0, 0, 0 }, { -1, 0, 0, 0 }, { -1, 0, 0, 0 }, { -1, 0, 0, 0 } };
-	Rect &last = s_last[name[0] == 'a' ? 1 : ( name[0] == 'c' ? 2 : ( name[0] == 'b' ? 3 : 0 ))];
-	if( last.x != box.x || last.y != box.y || last.w != box.w || last.h != box.h )
-	{
-		last = box;
-		gEngfuncs.Con_DPrintf( "TFHUD box %s x=%d y=%d w=%d h=%d radius=%d screen=%dx%d\n", name, box.x, box.y, box.w, box.h, radius, RealParm( PARM_SCREEN_WIDTH, ScreenWidth ), RealParm( PARM_SCREEN_HEIGHT, ScreenHeight ));
-	}
+	const int screenW = RealParm( PARM_SCREEN_WIDTH, ScreenWidth ), screenH = RealParm( PARM_SCREEN_HEIGHT, ScreenHeight );
+	if( hud_box_log::ShouldLog( name, { box.x, box.y, box.w, box.h }, screenW, screenH ))	// P15bz.1: once per box and screen size
+		gEngfuncs.Con_DPrintf( "TFHUD box %s x=%d y=%d w=%d h=%d radius=%d screen=%dx%d\n", name, box.x, box.y, box.w, box.h, radius, screenW, screenH );
 
 	GL_Bind( 0, s_white.tex );
 	SetMode( kRenderTransTexture );

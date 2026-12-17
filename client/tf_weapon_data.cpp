@@ -36,7 +36,7 @@ std::string RelPath( const char *className ) { return std::string( "data/weapons
 
 void Warn( const char *className, const char *why, bool keeping )
 {
-	gEngfuncs.Con_Printf( "Warning: TFDATA %s: %s; %s %s\n", RelPath( className ).c_str(), why, className, keeping ? "keeps its previous row" : "is not drawn on the back" );
+	gEngfuncs.Con_DPrintf( "Warning: TFDATA %s: %s; %s %s\n", RelPath( className ).c_str(), why, className, keeping ? "keeps its previous row" : "is not drawn on the back" );
 }
 
 struct Target { const char *className; int id; };
@@ -89,7 +89,7 @@ bool LoadPlayerCorrection( const char *modelKey, PlayerCorrection &out )
 		return false;	// no file = no correction
 	const ParseResult r = ParsePlayerCorrection( (const char *)buf.data(), buf.size(), modelKey, out );
 	if( !r.ok )
-		gEngfuncs.Con_Printf( "Warning: TFDATA %s: %s (no back-weapon correction for this model)\n", rel.c_str(), r.error );
+		gEngfuncs.Con_DPrintf( "Warning: TFDATA %s: %s (no back-weapon correction for this model)\n", rel.c_str(), r.error );
 	return r.ok;
 }
 
@@ -107,7 +107,7 @@ bool LoadOne( const char *className, WeaponData &out, char *error, int errorSize
 		if( r.ok )
 		{
 			if( r.newerVersion && !quiet )
-				gEngfuncs.Con_Printf( "Warning: TFDATA %s: version %d newer than %d, reading known keys\n", RelPath( className ).c_str(), out.version, kVersion );
+				gEngfuncs.Con_DPrintf( "Warning: TFDATA %s: version %d newer than %d, reading known keys\n", RelPath( className ).c_str(), out.version, kVersion );
 			if( error && errorSize > 0 ) error[0] = 0;
 			return true;
 		}
@@ -132,7 +132,7 @@ int LoadAll( bool keepPrevious, char *summary, int summarySize )
 		{
 			files++;
 			if( d.version > kVersion )
-				gEngfuncs.Con_Printf( "Warning: TFDATA %s: version %d newer than %d, reading known keys\n", RelPath( targets[t].className ).c_str(), d.version, kVersion );
+				gEngfuncs.Con_DPrintf( "Warning: TFDATA %s: version %d newer than %d, reading known keys\n", RelPath( targets[t].className ).c_str(), d.version, kVersion );
 			for( int i = 0; i < d.slotCount; i++ )
 			{
 				tf_back_weapon::Placement p;
@@ -161,7 +161,7 @@ int LoadAll( bool keepPrevious, char *summary, int summarySize )
 	tf_back_weapon::SetLoadedPlacements( rows.data(), (int)rows.size());
 	char line[200];
 	snprintf( line, sizeof( line ), "TFDATA %s %d files, %d problems", keepPrevious ? "reloaded" : "loaded", files, problems );
-	gEngfuncs.Con_Printf( "%s\n", line );
+	gEngfuncs.Con_DPrintf( "%s\n", line );
 	if( summary && summarySize > 0 ) snprintf( summary, summarySize, "%s", line );
 	return problems;
 }
@@ -193,7 +193,7 @@ int LoadAllGround( bool keepPrevious, char *summary, int summarySize )
 			else
 			{
 				if( r.newerVersion )
-					gEngfuncs.Con_Printf( "Warning: TFDATA %s: version %d newer than %d, reading known keys\n", RelPath( cls ).c_str(), g.version, kVersion );
+					gEngfuncs.Con_DPrintf( "Warning: TFDATA %s: version %d newer than %d, reading known keys\n", RelPath( cls ).c_str(), g.version, kVersion );
 				tf_ground_weapon::Row row;
 				memset( &row, 0, sizeof( row ));
 				row.weaponId = targets[t].id;
@@ -210,12 +210,12 @@ int LoadAllGround( bool keepPrevious, char *summary, int summarySize )
 			const tf_ground_weapon::Row *old = tf_ground_weapon::RowFor( targets[t].id );
 			if( old ) { rows.push_back( *old ); kept = true; }
 		}
-		gEngfuncs.Con_Printf( "Warning: TFDATA %s: %s; %s %s\n", RelPath( cls ).c_str(), why, cls, kept ? "keeps its previous row" : "lies on the ground with the automatic row" );
+		gEngfuncs.Con_DPrintf( "Warning: TFDATA %s: %s; %s %s\n", RelPath( cls ).c_str(), why, cls, kept ? "keeps its previous row" : "lies on the ground with the automatic row" );
 	}
 	tf_ground_weapon::SetLoadedRows( rows.data(), (int)rows.size());
 	char line[200];
 	snprintf( line, sizeof( line ), "TFDATA ground: %d rows, %d problems", (int)rows.size(), problems );
-	gEngfuncs.Con_Printf( "%s\n", line );
+	gEngfuncs.Con_DPrintf( "%s\n", line );
 	if( summary && summarySize > 0 ) snprintf( summary, summarySize, "%s", line );
 	return problems;
 }

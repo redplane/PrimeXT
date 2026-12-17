@@ -135,7 +135,7 @@ void TF_NpcGroundDraw_Apply( int type, struct cl_entity_s *ent, const char *mode
 		if( now >= nextLog )
 		{
 			nextLog = now + 0.25f;
-			gEngfuncs.Con_Printf( "TFNPCDRAW idx=%d gap=%.1f offset=%.1f target=%.1f zspeed=%.0f gait=%d\n", ent->index, gap, s->offset, target, s->zSpeed, ent->curstate.gaitsequence );
+			gEngfuncs.Con_DPrintf( "TFNPCDRAW idx=%d gap=%.1f offset=%.1f target=%.1f zspeed=%.0f gait=%d\n", ent->index, gap, s->offset, target, s->zSpeed, ent->curstate.gaitsequence );
 		}
 	}
 	if( tf_build::DebugLevel( g_pDebug ) >= 2 )
@@ -167,8 +167,8 @@ void TF_NpcGroundDraw_Apply( int type, struct cl_entity_s *ent, const char *mode
 						const float f = floorAt( xs[i], ys[j], b[0].z );
 						if( f > -99000.0f && b[0].z - f < worst ) worst = b[0].z - f;
 					}
-				gEngfuncs.Con_Printf( "TFNPCDRAW state idx=%d seq=%d frame=%.1f framerate=%.2f animtime=%.2f gait=%d fuser1=%.1f effects=%d renderfx=%d\n", ent->index, ent->curstate.sequence, ent->curstate.frame, ent->curstate.framerate, ent->curstate.animtime, ent->curstate.gaitsequence, ent->curstate.fuser1, ent->curstate.effects, ent->curstate.renderfx );
-				gEngfuncs.Con_Printf( "TFNPCDRAW corpse idx=%d seq=%d originz=%.1f snap=%.1f boundsminz=%.1f boundsmaxz=%.1f size=%.0fx%.0f floorC=%.1f clearC=%.1f clearMinCorner=%.1f\n", ent->index, ent->curstate.sequence,
+				gEngfuncs.Con_DPrintf( "TFNPCDRAW state idx=%d seq=%d frame=%.1f framerate=%.2f animtime=%.2f gait=%d fuser1=%.1f effects=%d renderfx=%d\n", ent->index, ent->curstate.sequence, ent->curstate.frame, ent->curstate.framerate, ent->curstate.animtime, ent->curstate.gaitsequence, ent->curstate.fuser1, ent->curstate.effects, ent->curstate.renderfx );
+				gEngfuncs.Con_DPrintf( "TFNPCDRAW corpse idx=%d seq=%d originz=%.1f snap=%.1f boundsminz=%.1f boundsmaxz=%.1f size=%.0fx%.0f floorC=%.1f clearC=%.1f clearMinCorner=%.1f\n", ent->index, ent->curstate.sequence,
 					ent->origin[2], s->offset, b[0].z, b[1].z, b[1].x - b[0].x, b[1].y - b[0].y, fc, b[0].z - fc, worst );
 			}
 		}

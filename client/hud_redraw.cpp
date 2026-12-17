@@ -99,7 +99,7 @@ int CHud :: Redraw( float flTime, int intermission )
 			m_color.r = hud_style::kDefaultColor.r;
 			m_color.g = hud_style::kDefaultColor.g;
 			m_color.b = hud_style::kDefaultColor.b;
-			gEngfuncs.Con_Printf( "TFHUD colour reset once to 235 235 235 (rev %g -> 1)\n", oldRev );
+			gEngfuncs.Con_DPrintf( "TFHUD colour reset once to 235 235 235 (rev %g -> 1)\n", oldRev );
 		}
 		else
 			gEngfuncs.Con_DPrintf( "TFHUD colour kept %d %d %d (rev %g)\n", m_color.r, m_color.g, m_color.b, oldRev );

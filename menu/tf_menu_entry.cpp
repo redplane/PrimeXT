@@ -32,13 +32,13 @@ namespace
 {
 void CreateServer_f( void )
 {
-	Con_Printf( "TFMENU menu_tfcreateserver\n" );
+	Con_DPrintf( "TFMENU menu_tfcreateserver\n" );
 	UI_TFCreateServer_Menu();	// P15ax.4: the form (it sets public 1 when OK starts the server)
 }
 
 void JoinServer_f( void )
 {
-	Con_Printf( "TFMENU menu_tfjoinserver\n" );
+	Con_DPrintf( "TFMENU menu_tfjoinserver\n" );
 	UI_TFJoinServer_Menu();	// P15ax.6: the Join server list (Tactical Force servers only)
 }
 }

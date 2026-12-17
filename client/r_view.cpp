@@ -746,7 +746,7 @@ static void V_ChooseIntermissionView( struct ref_params_s *pparams )
 	}
 
 	g_intermissionView.Store( src, entIndex, org, ang );
-	gEngfuncs.Con_Printf( "TFINTERMISSION client n=%d view=%s ent=%d spots=%d/%d origin=%.1f %.1f %.1f angles=%.1f %.1f %.1f map=%s eye=%s\n", g_intermissionView.Serial(), SourceName( src ), entIndex,
+	gEngfuncs.Con_DPrintf( "TFINTERMISSION client n=%d view=%s ent=%d spots=%d/%d origin=%.1f %.1f %.1f angles=%.1f %.1f %.1f map=%s eye=%s\n", g_intermissionView.Serial(), SourceName( src ), entIndex,
 		present, flagged, org.x, org.y, org.z, ang.x, ang.y, ang.z, gEngfuncs.pfnGetLevelName(), src == Source::PlayerView ? EyeSourceName( eye ) : "-" );
 }
 

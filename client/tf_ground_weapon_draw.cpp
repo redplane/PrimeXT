@@ -260,9 +260,9 @@ void TF_GroundWeapon_Prepare( cl_entity_t *e )
 	a.valid = ComputeAuto( e->model, id, a.row );
 	const tf_weapon_registry::WeaponEntry *w = tf_weapon_registry::FindById( id );
 	if( g_warnedId.First( id ))
-		gEngfuncs.Con_Printf( "Warning: TFGROUND %s has no ground row (data/weapons/%s.json); it lies on the ground with the automatic row\n", w ? w->code : "?", w ? w->classname : "?" );
+		gEngfuncs.Con_DPrintf( "Warning: TFGROUND %s has no ground row (data/weapons/%s.json); it lies on the ground with the automatic row\n", w ? w->code : "?", w ? w->classname : "?" );
 	if( a.valid )
-		gEngfuncs.Con_Printf( "TFGROUND auto id=%d model=%s row=(%.1f %.1f %.1f) (%.1f %.1f %.1f)\n", id, e->model->name, a.row.origin[0], a.row.origin[1], a.row.origin[2], a.row.angles[0], a.row.angles[1], a.row.angles[2] );
+		gEngfuncs.Con_DPrintf( "TFGROUND auto id=%d model=%s row=(%.1f %.1f %.1f) (%.1f %.1f %.1f)\n", id, e->model->name, a.row.origin[0], a.row.origin[1], a.row.origin[2], a.row.angles[0], a.row.angles[1], a.row.angles[2] );
 }
 
 bool TF_GroundWeapon_GetPlacement( cl_entity_t *e, float origin[3], float angles[3] )
@@ -272,7 +272,7 @@ bool TF_GroundWeapon_GetPlacement( cl_entity_t *e, float origin[3], float angles
 	if( g_pDebug && g_pDebug->value != 0.0f && e->index > 0 && e->index < 8192 && g_lastSource[e->index] != (int)src )
 	{
 		g_lastSource[e->index] = (int)src;
-		gEngfuncs.Con_Printf( "TFGROUND draw ent=%d id=%d source=%s model=%s\n", e->index, tf_ground_weapon::TagWeaponId( e->curstate.iuser2 ), tf_ground_weapon::SourceName( src ), e->model ? e->model->name : "?" );
+		gEngfuncs.Con_DPrintf( "TFGROUND draw ent=%d id=%d source=%s model=%s\n", e->index, tf_ground_weapon::TagWeaponId( e->curstate.iuser2 ), tf_ground_weapon::SourceName( src ), e->model ? e->model->name : "?" );
 	}
 	return src != Source::None;
 }

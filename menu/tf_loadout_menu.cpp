@@ -504,7 +504,7 @@ bool CTFLoadoutMenu::KeyDown( int key )
 bool CTFLoadoutMenu::OnTabKey( int tab )
 {
 	const KeyAction act = ActionForTabKey( m_mode == Mode::InGame, Selected() != nullptr, tab, m_inUse );
-	Con_Printf( "TFMENU loadout key tab=%d action=%s\n", tab + 1, KeyActionName( act ));
+	Con_DPrintf( "TFMENU loadout key tab=%d action=%s\n", tab + 1, KeyActionName( act ));
 	switch( act )
 	{
 	case KeyAction::SelectOnly:
