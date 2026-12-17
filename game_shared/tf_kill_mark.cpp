@@ -132,10 +132,40 @@ float Alpha( float s )
 	return 1.0f - ( s - kHoldSeconds ) / kFadeSeconds;
 }
 
-Rect Place( int screenW, int screenH )
+bool MeasureTga( const unsigned char *d, int len, Extent &out )
+{
+	if( !d || len < 18 )
+		return false;
+	const int idLen = d[0];
+	const int w = d[12] | ( d[13] << 8 ), h = d[14] | ( d[15] << 8 );
+	if( d[1] != 0 || d[2] != 2 || d[16] != 32 || w != kCanvasW || h != kCanvasH )
+		return false;
+	const long need = 18L + idLen + (long)w * h * 4;
+	if( (long)len < need )
+		return false;
+	const bool mirrored = ( d[17] & 0x10 ) != 0;	// the origin is the right edge
+	const unsigned char *px = d + 18 + idLen;
+	int lo = w, hi = -1;
+	for( int y = 0; y < h; y++ )
+		for( int x = 0; x < w; x++ )
+			if( px[( (long)y * w + x ) * 4 + 3] > kOpaqueAlpha )
+			{
+				const int col = mirrored ? w - 1 - x : x;
+				if( col < lo ) lo = col;
+				if( col > hi ) hi = col;
+			}
+	if( hi < 0 )
+		return false;
+	out.minCol = lo;
+	out.maxCol = hi;
+	return true;
+}
+
+Rect Place( int screenW, int screenH, const Extent &e )
 {
 	if( screenW < 2 ) screenW = 2;
 	if( screenH < 2 ) screenH = 2;
+	const Extent use = ( e.minCol >= 0 && e.maxCol < kCanvasW && e.minCol <= e.maxCol ) ? e : kWholeCanvas;
 	const float scale = (float)screenH / (float)kRefScreenH;
 	int w = (int)floorf( kCanvasW * scale + 0.5f );
 	if( w < 2 ) w = 2;
@@ -143,7 +173,8 @@ Rect Place( int screenW, int screenH )
 	Rect r;
 	r.w = w;
 	r.h = w / 2;
-	r.x = screenW / 2 - (int)floorf( kAnchorX * scale + 0.5f );
+	const float middle = ( use.minCol + use.maxCol + 1 ) * 0.5f;	// the middle of the visible columns, in canvas pixels
+	r.x = (int)floorf( screenW * 0.5f - middle * scale + 0.5f );
 	r.y = (int)floorf( kCentreY * screenH + 0.5f ) - r.h / 2;
 	return r;
 }

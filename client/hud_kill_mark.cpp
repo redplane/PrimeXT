@@ -72,7 +72,10 @@ int CHudKillMark::Init( void )
 	m_shotPending = false;
 	memset( m_missingLogged, 0, sizeof( m_missingLogged ));
 	for( int i = 0; i < kCount; i++ )
+	{
 		m_tex[i] = TextureHandle::Null();
+		m_minCol[i] = m_maxCol[i] = -1;
+	}
 	gHUD.AddHudElem( this );
 #ifdef TF_DEV_TESTS
 	gEngfuncs.pfnAddCommand( "tf_dev_killmark", DevKillMark_f );
@@ -87,6 +90,24 @@ int CHudKillMark::VidInit( void )
 	m_shotPending = false;
 	for( int i = 1; i < kCount; i++ )
 		m_tex[i] = LOAD_TEXTURE( tf_kill_mark::ImagePath( (tf_kill_mark::Mark)i ), NULL, 0, TF_NOMIPMAP | TF_CLAMP );
+	for( int i = 1; i < kCount; i++ )
+	{
+		// the art sits in a different part of each canvas: measure its visible columns so Draw can centre the art, not the canvas
+		m_minCol[i] = m_maxCol[i] = -1;
+		int len = 0;
+		byte *file = gEngfuncs.COM_LoadFile( tf_kill_mark::ImagePath( (tf_kill_mark::Mark)i ), 5, &len );
+		if( !file )
+			continue;
+		tf_kill_mark::Extent e = tf_kill_mark::kWholeCanvas;
+		if( tf_kill_mark::MeasureTga( file, len, e ))
+		{
+			m_minCol[i] = e.minCol;
+			m_maxCol[i] = e.maxCol;
+		}
+		else
+			gEngfuncs.Con_DPrintf( "TFKILLMARK unmeasurable %s (canvas centre used)\n", tf_kill_mark::ImagePath( (tf_kill_mark::Mark)i ));
+		gEngfuncs.COM_FreeFile( file );
+	}
 	return 1;
 }
 
@@ -132,7 +153,7 @@ int CHudKillMark::Draw( float flTime )
 		return 1;
 	}
 
-	const tf_kill_mark::Rect r = tf_kill_mark::Place( ScreenWidth, ScreenHeight );
+	const tf_kill_mark::Rect r = tf_kill_mark::Place( ScreenWidth, ScreenHeight, tf_kill_mark::Extent{ m_minCol[m_mark], m_maxCol[m_mark] } );
 	AlphaTest( false );	// blend only
 	GL_Bind( 0, m_tex[m_mark] );
 	gEngfuncs.pTriAPI->RenderMode( kRenderTransTexture );

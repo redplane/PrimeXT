@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <string.h>
 #include <stdio.h>
 #include <limits>
+#include <vector>
 
 namespace {
 
@@ -208,32 +209,101 @@ void TestAlpha()
 	Check( Alpha( std::numeric_limits<float>::quiet_NaN()) == 0.0f, "kill mark: NaN shows nothing" );
 }
 
+// a 512 x 256 32-bit TGA with the visible block at columns [lo, hi] (alpha 255; the rest alpha `faint`)
+std::vector<unsigned char> MakeTga( int lo, int hi, int faint = 0, bool mirrored = false, int idLen = 0 )
+{
+	std::vector<unsigned char> t( 18 + idLen + 512 * 256 * 4, 0 );
+	t[0] = (unsigned char)idLen; t[2] = 2; t[12] = 0; t[13] = 2; t[14] = 0; t[15] = 1; t[16] = 32; t[17] = mirrored ? 0x30 : 0x20;
+	unsigned char *px = &t[18 + idLen];
+	for( int y = 0; y < 256; y++ )
+		for( int x = 0; x < 512; x++ )
+		{
+			unsigned char *p = px + ( y * 512 + x ) * 4;
+			const int col = mirrored ? 511 - x : x;	// the stored x is mirrored when the origin is the right edge
+			p[3] = ( col >= lo && col <= hi ) ? 255 : (unsigned char)faint;
+		}
+	return t;
+}
+
+void TestMeasureTga()
+{
+	Extent e = { -5, -5 };
+	std::vector<unsigned char> t = MakeTga( 40, 300 );
+	Check( MeasureTga( t.data(), (int)t.size(), e ) && e.minCol == 40 && e.maxCol == 300, "kill mark: the visible columns of a TGA are measured" );
+	t = MakeTga( 0, 511 );
+	Check( MeasureTga( t.data(), (int)t.size(), e ) && e.minCol == 0 && e.maxCol == 511, "kill mark: a full-width image measures 0 to 511" );
+	t = MakeTga( 77, 77 );
+	Check( MeasureTga( t.data(), (int)t.size(), e ) && e.minCol == 77 && e.maxCol == 77, "kill mark: a one-column image is measured" );
+	t = MakeTga( 100, 200, kOpaqueAlpha );
+	Check( MeasureTga( t.data(), (int)t.size(), e ) && e.minCol == 100 && e.maxCol == 200, "kill mark: a pixel at the alpha threshold is not visible" );
+	t = MakeTga( 100, 200, kOpaqueAlpha + 1 );
+	Check( MeasureTga( t.data(), (int)t.size(), e ) && e.minCol == 0 && e.maxCol == 511, "kill mark: a pixel just above the threshold is visible" );
+	t = MakeTga( 40, 300, 0, true );
+	Check( MeasureTga( t.data(), (int)t.size(), e ) && e.minCol == 40 && e.maxCol == 300, "kill mark: a right-origin TGA is mirrored back" );
+	t = MakeTga( 40, 300, 0, false, 7 );
+	Check( MeasureTga( t.data(), (int)t.size(), e ) && e.minCol == 40 && e.maxCol == 300, "kill mark: the image id field is skipped" );
+	e = Extent{ 11, 22 };
+	t = MakeTga( 1000, 1001 );	// all transparent
+	Check( !MeasureTga( t.data(), (int)t.size(), e ) && e.minCol == 11 && e.maxCol == 22, "kill mark: a fully transparent image is unmeasurable and leaves the extent alone" );
+	t = MakeTga( 40, 300 );
+	std::vector<unsigned char> bad = t;
+	Check( !MeasureTga( bad.data(), 17, e ) && !MeasureTga( bad.data(), (int)bad.size() - 1, e ) && !MeasureTga( nullptr, 100, e ), "kill mark: a short, truncated or missing file is unmeasurable" );
+	bad = t; bad[2] = 10;
+	Check( !MeasureTga( bad.data(), (int)bad.size(), e ), "kill mark: a compressed TGA is unmeasurable" );
+	bad = t; bad[1] = 1;
+	Check( !MeasureTga( bad.data(), (int)bad.size(), e ), "kill mark: a colour-mapped TGA is unmeasurable" );
+	bad = t; bad[16] = 24;
+	Check( !MeasureTga( bad.data(), (int)bad.size(), e ), "kill mark: a 24-bit TGA is unmeasurable" );
+	bad = t; bad[13] = 1;
+	Check( !MeasureTga( bad.data(), (int)bad.size(), e ), "kill mark: a TGA that is not 512 wide is unmeasurable" );
+	bad = t; bad[15] = 2;
+	Check( !MeasureTga( bad.data(), (int)bad.size(), e ), "kill mark: a TGA that is not 256 high is unmeasurable" );
+}
+
 void TestPlacement()
 {
-	const Rect a = Place( 1920, 1080 );
-	Check( a.w == 512 && a.h == 256 && a.x == 960 - 180, "kill mark: 1920x1080 is the 512 x 256 canvas 1:1, the anchor column on the centre" );
+	const Extent whole = kWholeCanvas;
+	const Rect a = Place( 1920, 1080, whole );
+	Check( a.w == 512 && a.h == 256 && a.x == 960 - 256, "kill mark: 1920x1080 is the 512 x 256 canvas 1:1, a whole-canvas image centred" );
 	Check( a.y == 756 - 128, "kill mark: the canvas centre is at 70 % of the height" );
+	// the art is centred, not the canvas: the middle of the visible columns lands on the screen centre
+	const Extent mid = { 100, 299 };
+	Check( Place( 1920, 1080, mid ).x == 960 - 200, "kill mark: art in columns 100 to 299 has its middle (200) on the screen centre" );
+	const Extent left = { 0, 370 };
+	Check( fabsf( Place( 1920, 1080, left ).x + 185.5f - 960.0f ) <= 0.5f, "kill mark: art in columns 0 to 370 has its middle (185.5) on the screen centre" );
 	const int sizes[][2] = { { 1600, 900 }, { 1280, 1024 }, { 1024, 768 }, { 640, 480 }, { 2560, 1440 }, { 1920, 1080 } };
-	bool inside = true, ratio = true, clear = true;
+	const Extent exts[] = { { 0, 370 }, { 30, 330 }, { 5, 505 }, { 200, 220 } };
+	bool inside = true, ratio = true, clear = true, centred = true;
 	for( const auto &s : sizes )
 	{
-		const Rect r = Place( s[0], s[1] );
+		const Rect r = Place( s[0], s[1], whole );
 		inside = inside && r.x >= 0 && r.y >= 0 && r.x + r.w <= s[0] && r.y + r.h <= s[1];
 		ratio = ratio && r.w == r.h * 2;
 		clear = clear && r.y >= s[1] / 2 && r.y + r.h <= s[1] - s[1] / 20;	// below the middle (the crosshair, the mission image) and above the very bottom
 		gEngfuncs.Con_Printf( "  %dx%d -> x=%d y=%d w=%d h=%d\n", s[0], s[1], r.x, r.y, r.w, r.h );
+		for( const Extent &e : exts )
+		{
+			const Rect q = Place( s[0], s[1], e );
+			const float scale = (float)s[1] / (float)kRefScreenH;
+			const float artMiddle = q.x + ( e.minCol + e.maxCol + 1 ) * 0.5f * scale;
+			centred = centred && fabsf( artMiddle - s[0] * 0.5f ) <= 1.0f && q.y == r.y;	// within a pixel, and the same height as for the whole canvas
+		}
 	}
-	Check( inside, "kill mark: inside the screen at 6 sizes" );
+	Check( inside, "kill mark: a whole-canvas image is inside the screen at 6 sizes" );
 	Check( ratio, "kill mark: 2:1 integer size at 6 sizes" );
 	Check( clear, "kill mark: in the lower half and clear of the bottom edge at 6 sizes" );
-	const Rect z = Place( 0, 0 );
+	Check( centred, "kill mark: the middle of the art is within 1 px of the screen centre at 6 sizes and 4 extents, the height unchanged" );
+	const Extent bad1 = { 300, 100 }, bad2 = { -1, -1 }, bad3 = { 0, 512 };
+	Check( Place( 1600, 900, bad1 ).x == Place( 1600, 900, whole ).x && Place( 1600, 900, bad2 ).x == Place( 1600, 900, whole ).x && Place( 1600, 900, bad3 ).x == Place( 1600, 900, whole ).x,
+		"kill mark: an invalid extent (reversed, unmeasured, past the canvas) falls back to the canvas centre" );
+	const Rect z = Place( 0, 0, whole );
 	Check( z.w >= 2 && z.h >= 1, "kill mark: a zero screen does not divide or go negative" );
 }
 
 // the installed images (dev assets, never committed): 512 x 256, 32 bit, uncompressed (type 2)
 void TestInstalledImages()
 {
-	int found = 0, good = 0;
+	int found = 0, good = 0, measured = 0;
 	for( int i = 1; i < (int)Mark::Count; i++ )
 	{
 		const char *path = ImagePath( (Mark)i );
@@ -244,7 +314,15 @@ void TestInstalledImages()
 		found++;
 		const bool ok = len > 18 && f[2] == 2 && ( f[12] | ( f[13] << 8 )) == kCanvasW && ( f[14] | ( f[15] << 8 )) == kCanvasH && f[16] == 32;
 		if( ok )
+		{
 			good++;
+			Extent e = kWholeCanvas;
+			if( MeasureTga( f, len, e ))
+				measured++;
+			else
+				gEngfuncs.Con_Printf( "  %s has no visible pixel\n", path );
+			gEngfuncs.Con_Printf( "  %s visible columns %d to %d (middle %.1f)\n", path, e.minCol, e.maxCol, ( e.minCol + e.maxCol + 1 ) * 0.5f );
+		}
 		else
 			gEngfuncs.Con_Printf( "  %s is not a 512 x 256 32-bit uncompressed TGA\n", path );
 		gEngfuncs.COM_FreeFile( f );
@@ -256,6 +334,7 @@ void TestInstalledImages()
 	}
 	Check( found == (int)Mark::Count - 1, "kill mark images: all 16 are installed (all or nothing)" );
 	Check( good == found, "kill mark images: every installed image is a 512 x 256 32-bit uncompressed TGA" );
+	Check( measured == found, "kill mark images: every installed image has visible pixels and is measured" );
 }
 
 void TestKillMarkSelfTest_f( void )
@@ -267,6 +346,7 @@ void TestKillMarkSelfTest_f( void )
 	TestRevenge();
 	TestNamesAndPaths();
 	TestAlpha();
+	TestMeasureTga();
 	TestPlacement();
 	TestInstalledImages();
 	gEngfuncs.Con_Printf( "tf_killmark_selftest: %d passed, %d failed\n", g_passed, g_failed );

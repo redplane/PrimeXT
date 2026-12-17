@@ -2,6 +2,7 @@
 tf_kill_mark.h - Tactical Force P15ca.6: the kill mark image effect (pure rules, no engine calls)
 Behaviour reference: the human's TFM_EffectKiller.sma (Counter Strike RED). The server decides per kill (and per bomb plant / defuse) which mark the acting human
 sees (TFKillMark, one byte = Mark); the client draws the image. Compiled into the server and the client so the client self-test can check every branch.
+Placement: each image is centred on the screen by its visible columns (the art sits in the left part of the canvas, and differs per image).
 Plugin rules kept: a kill 8 s or more after the killer's previous kill restarts his streak; the Nth kill of a streak shows "N KILL" (the 9th starts again at 1: the
 plugin indexed one past its table there and showed nothing, fixed); precedence FIRST KILL, LAST KILL, REVENGE, HEADSHOT, KNIFE KILL / GRENADE KILL (only as the first
 of a streak), then the streak image. Not copied: the plugin raised the level before it dropped a team kill, and its revenge never fired (it stored the killer's own index).
@@ -21,7 +22,7 @@ constexpr int   kStreakLevels = 8;
 constexpr float kStreakWindow = 8.0f;			// [sma] KILL_MARK_EXPIRE_TIME
 constexpr float kHoldSeconds = 2.5f, kFadeSeconds = 2.5f;	// [sma] MMCL_DrawTGA( ..., 2.5, 2.5 ): opaque 2.5 s, then a linear fade over 2.5 s
 constexpr int   kCanvasW = 512, kCanvasH = 256, kRefScreenH = 1080;	// the TGAs are 512 x 256; the canvas is scaled by screenH / 1080
-constexpr float kAnchorX = 180.0f;			// the canvas column that sits on the horizontal centre of the screen (the art is in the left part of the canvas)
+constexpr int   kOpaqueAlpha = 16;			// a pixel counts as visible when its alpha is above this (0..255)
 constexpr float kCentreY = 0.70f;			// the canvas centre, a fraction of the screen height (below the crosshair, above the HUD bars, clear of the mission image at 0.38)
 
 struct PlayerState
@@ -54,5 +55,9 @@ bool  IsValid( int wire );				// 1 .. Count - 1
 float Alpha( float secondsSinceShown );		// 1 in [0, 2.5], linear to 0 at 5.0, 0 after; negative and NaN -> 0
 
 struct Rect { int x, y, w, h; };
-Rect  Place( int screenW, int screenH );		// the canvas, 2:1, scaled by screenH / 1080, the anchor column on the screen centre, integer pixels
+struct Extent { int minCol, maxCol; };		// the first and last visible column of the 512 x 256 canvas; the default is the whole canvas
+constexpr Extent kWholeCanvas = { 0, kCanvasW - 1 };
+bool  MeasureTga( const unsigned char *data, int len, Extent &out );	// reads a 512 x 256, 32-bit, uncompressed TGA and finds its visible columns; false (out untouched) when it is not one or has no visible pixel
+// the canvas, 2:1, scaled by screenH / 1080, placed so the middle of the visible columns (e) sits on the screen's horizontal centre; an invalid extent falls back to the canvas centre
+Rect  Place( int screenW, int screenH, const Extent &e );
 }
