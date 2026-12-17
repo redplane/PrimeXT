@@ -281,7 +281,7 @@ void Cmd_f( void )
 {
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_killmark <client#> <streak|headshot|knife|grenade|revenge|teamkill-none|bot-killer-none|npc-kill|bomb|first|last|spawn-reset|suicide-reset> [victim# | last: victim# n]\n" );
+		ALERT( at_console, "usage: tf_test_killmark <client#> <streak|headshot|knife|grenade|revenge|teamkill-none|bot-killer-none|npc-kill|bomb|first|last|arm|fire|spawn-reset|suicide-reset> [victim# | last: victim# n]\n" );
 		return;
 	}
 	CBasePlayer *killer = Client( 1 );
@@ -463,6 +463,19 @@ void Cmd_f( void )
 		}
 		ALERT( at_console, "TFKILLMARKTEST last_kill_at=%d of %d\n", lastAt, n );
 		r.Check( lastAt == n, "last_kill must appear exactly at the kill that reaches the limit" );
+	}
+	else if( !strcmp( stage, "arm" ))
+	{
+		// arm / fire: one kill across two commands (a respawned victim is spawn protected for a frame in team deathmatch / free-for-all): the script spaces them
+		Respawn( victim );
+		r.Check( victim->IsAlive(), "the victim must be alive" );
+	}
+	else if( !strcmp( stage, "fire" ))
+	{
+		victim->m_LastHitGroup = HITGROUP_CHEST;
+		victim->m_iTfDamageHitgroup = HITGROUP_CHEST;
+		victim->TakeDamage( VARS( INDEXENT( 0 )), killer->pev, 1000.0f, DMG_BULLET );
+		r.Check( !victim->IsAlive(), "the victim must be dead (spawn protection over)" );
 	}
 	else if( !strcmp( stage, "spawn-reset" ))
 	{
