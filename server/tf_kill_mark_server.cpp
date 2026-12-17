@@ -281,7 +281,7 @@ void Cmd_f( void )
 {
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_killmark <client#> <streak|headshot|knife|grenade|revenge|teamkill-none|bot-killer-none|npc-kill|bomb|first|last|arm|fire|spawn-reset|suicide-reset> [victim# | last: victim# n]\n" );
+		ALERT( at_console, "usage: tf_test_killmark <client#> <streak|headshot|knife-select|knife|grenade|revenge|teamkill-none|bot-killer-none|npc-kill|bomb|first|last|arm|fire|spawn-reset|suicide-reset> [victim# | last: victim# n]\n" );
 		return;
 	}
 	CBasePlayer *killer = Client( 1 );
@@ -296,7 +296,7 @@ void Cmd_f( void )
 	}
 	const char *stage = CMD_ARGV( 2 );
 	CBasePlayer *victim = VictimFor( killer );
-	const bool needsVictim = strcmp( stage, "npc-kill" ) && strcmp( stage, "bomb" ) && strcmp( stage, "spawn-reset" ) && strcmp( stage, "suicide-reset" );
+	const bool needsVictim = strcmp( stage, "knife-select" ) && strcmp( stage, "npc-kill" ) && strcmp( stage, "bomb" ) && strcmp( stage, "spawn-reset" ) && strcmp( stage, "suicide-reset" );
 	if( needsVictim && !victim )
 	{
 		r.Fail( "no second player to kill (single-player has no bots: use npc-kill)" );
@@ -325,14 +325,21 @@ void Cmd_f( void )
 		KillPlayer( killer, victim, HITGROUP_HEAD, nullptr, DMG_BULLET );
 		r.Check( Sent( killer, Mark::Headshot ), "a head hit kill must show headshot" );
 	}
+	else if( !strcmp( stage, "knife-select" ))
+	{
+		if( !killer->HasNamedPlayerItem( "weapon_knife" ))
+			killer->GiveNamedItem( "weapon_knife" );
+		killer->SelectItem( "weapon_knife" );
+	}
 	else if( !strcmp( stage, "knife" ))
 	{
 		Prime( killer );
 		if( !killer->HasNamedPlayerItem( "weapon_knife" ))
 			killer->GiveNamedItem( "weapon_knife" );
-		killer->SelectItem( "weapon_knife" );
 		if( !killer->m_pActiveItem || !FClassnameIs( killer->m_pActiveItem->pev, "weapon_knife" ))
-			r.Fail( "the knife is not the active weapon" );
+			killer->SelectItem( "weapon_knife" );	// the switch holsters first (P15p): run "knife-select" some frames before "knife"
+		if( !killer->m_pActiveItem || !FClassnameIs( killer->m_pActiveItem->pev, "weapon_knife" ))
+			r.Fail( "the knife is not the active weapon (run knife-select first)" );
 		else
 		{
 			KillPlayer( killer, victim, HITGROUP_GENERIC, killer->pev, DMG_SLASH | DMG_NEVERGIB );
