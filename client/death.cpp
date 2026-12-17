@@ -19,6 +19,8 @@
 #include "utils.h"
 #include "parsemsg.h"
 #include "hud_panels.h"
+#include "tf_teams.h"
+#include "tf_tdm_rules.h"
 
 struct DeathNoticeItem
 {
@@ -39,11 +41,6 @@ struct DeathNoticeItem
 static int DEATHNOTICE_DISPLAY_TIME = 6;
 DeathNoticeItem rgDeathNoticeList[MAX_DEATHNOTICES+1];
 
-float g_ColorBlue[3] = { 0.6, 0.8, 1.0 };
-float g_ColorRed[3]	= { 1.0, 0.25, 0.25 };
-float g_ColorGreen[3] = { 0.6, 1.0, 0.6 };
-float g_ColorYellow[3] = { 1.0, 0.7, 0.0 };
-float g_ColorGrey[3] = { 0.8, 0.8, 0.8 };
 
 // P12a: the "no team" name colour follows the HUD colour (soft white) instead of the old yellow
 float *TF_NoTeamColor( void )
@@ -57,16 +54,19 @@ float *TF_NoTeamColor( void )
 
 float *GetClientColor( int clientIndex )
 {
-	switch( g_PlayerExtraInfo[clientIndex].teamnumber )
+	// P15ca.4: the team comes from the team NAME (the team slot number is the server's list order, not tf_teams::Team);
+	// Rebel red and Special Force blue, the score display colours (tf_tdm_rules::HudColour); no team keeps the HUD colour
+	static float s_rebel[3], s_specialForce[3];
+	tf_tdm_rules::Rgb c = { 0, 0, 0 };
+	if( clientIndex >= 0 && clientIndex < MAX_PLAYERS + 1 && tf_tdm_rules::HudColourForTeamName( g_PlayerExtraInfo[clientIndex].teamname, c ))
 	{
-	case 1: return g_ColorBlue;
-	case 2: return g_ColorRed;
-	case 3: return g_ColorYellow;
-	case 4: return g_ColorGreen;
-	case 0: return TF_NoTeamColor();
-	default: return g_ColorGrey;
+		float *out = tf_teams::FromDisplayName( g_PlayerExtraInfo[clientIndex].teamname ) == tf_teams::Team::Rebel ? s_rebel : s_specialForce;
+		out[0] = c.r / 255.0f;
+		out[1] = c.g / 255.0f;
+		out[2] = c.b / 255.0f;
+		return out;
 	}
-	return NULL;
+	return TF_NoTeamColor();
 }
 
 DECLARE_MESSAGE( m_DeathNotice, DeathMsg );
@@ -126,6 +126,8 @@ int CHudDeathNotice :: Draw( float flTime )
 			x -= (5 + ConsoleStringLen( rgDeathNoticeList[i].szKiller ));
 
 			// Draw killers name
+			if( rgDeathNoticeList[i].KillerColor )
+				DrawSetTextColor( rgDeathNoticeList[i].KillerColor[0], rgDeathNoticeList[i].KillerColor[1], rgDeathNoticeList[i].KillerColor[2] );
 			x = 5 + DrawConsoleString( x, y, rgDeathNoticeList[i].szKiller );
 		}
 
@@ -148,6 +150,8 @@ int CHudDeathNotice :: Draw( float flTime )
 		x += (gHUD.GetSpriteRect( id ).right - gHUD.GetSpriteRect( id ).left );
 
 		// Draw victims name
+		if( rgDeathNoticeList[i].VictimColor )
+			DrawSetTextColor( rgDeathNoticeList[i].VictimColor[0], rgDeathNoticeList[i].VictimColor[1], rgDeathNoticeList[i].VictimColor[2] );
 		x = DrawConsoleString( x, y, rgDeathNoticeList[i].szVictim );
 	}
 

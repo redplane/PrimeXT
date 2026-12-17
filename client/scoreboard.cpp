@@ -22,6 +22,7 @@
 #include "utils.h"
 #include "parsemsg.h"
 #include "tf_teams.h"
+#include "tf_tdm_rules.h"
 #include "tf_game_mode.h"
 #include "tf_vip_rules.h"
 #include "hud_panels.h"
@@ -271,9 +272,9 @@ int CHudScoreboard :: Draw( float fTime )
 		int r = 255, g = 225, b = 55; // draw the stuff kinda yellowish
 		if( TeamMode() )
 		{
-			// P15c: Special Force blue-grey, Rebel sand
-			if( !Q_stricmp( team_info->name, "Special Force" )) { r = 150; g = 185; b = 235; }
-			else if( !Q_stricmp( team_info->name, "Rebel" )) { r = 225; g = 190; b = 120; }
+			// P15ca.4: the score display colours (Rebel red, Special Force blue), the same as the kill feed
+			tf_tdm_rules::Rgb tc;
+			if( tf_tdm_rules::HudColourForTeamName( team_info->name, tc )) { r = tc.r; g = tc.g; b = tc.b; }
 		}
 		
 		if( team_info->ownteam ) // if it is their team, draw the background different color
@@ -324,9 +325,8 @@ int CHudScoreboard :: Draw( float fTime )
 			{
 				Q_snprintf( buf, sizeof( buf ), "%d %s", gHUD.m_tfWins[t], gHUD.m_tfWins[t] == 1 ? "win" : "wins" );
 				xpos = PING_RANGE_MAX + xpos_rel - 5;
-				r = t == 1 ? 225 : 150;
-				g = t == 1 ? 190 : 185;
-				b = t == 1 ? 120 : 235;
+				tf_tdm_rules::Rgb tc;
+				if( tf_tdm_rules::HudColourForTeamName( team_info->name, tc )) { r = tc.r; g = tc.g; b = tc.b; }
 			}
 		}
 		gHUD.DrawHudStringReverse( xpos, ypos, xpos - 70, buf, r, g, b );

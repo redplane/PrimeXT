@@ -53,5 +53,6 @@ const char *BlockName( Block b );	// "victim-protected", "match-ended"; "" for N
 
 struct Rgb { unsigned char r, g, b; };
 bool GlowColour( Team t, Rgb &out );	// Special Force 0 70 255 (blue), Rebel 220 20 20 (red); false otherwise
+bool HudColourForTeamName( const char *teamName, Rgb &out );	// P15ca.4: "Rebel" / "Special Force" (any case) -> HudColour; else false
 bool HudColour( Team t, Rgb &out );	// Special Force 110 165 255, Rebel 255 110 90; false otherwise
 }

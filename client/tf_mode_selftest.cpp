@@ -24,6 +24,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_round_rules.h"
 #include "tf_weapon_data.h"
 #include <string.h>
+
+float *GetClientColor( int clientIndex );	// death.cpp (P15ca.4)
+float *TF_NoTeamColor( void );
 #include <limits>
 
 using namespace tf_game_mode;
@@ -260,6 +263,27 @@ void TestTdmColours( void )
 	c = Rgb{ 1, 2, 3 };
 	Check( !GlowColour( Team::Unassigned, c ) && c.r == 1, "TDM glow: Unassigned has no colour (out untouched)" );
 	Check( HudColour( Team::SpecialForce, c ) && c.r == 110 && c.g == 165 && c.b == 255 && HudColour( Team::Rebel, c ) && c.r == 255 && c.g == 110 && c.b == 90 && !HudColour( Team::Unassigned, c ), "TDM HUD colours: SF 110 165 255, Rebel 255 110 90, Unassigned none" );
+	Rgb n = { 9, 9, 9 };
+	Check( HudColourForTeamName( "Rebel", n ) && n.r == 255 && n.g == 110 && n.b == 90, "P15ca.4: HudColourForTeamName Rebel = 255 110 90" );
+	Check( HudColourForTeamName( "special force", n ) && n.r == 110 && n.g == 165 && n.b == 255, "P15ca.4: HudColourForTeamName 'special force' (lower case) = 110 165 255" );
+	n = Rgb{ 9, 9, 9 };
+	Check( !HudColourForTeamName( "", n ) && !HudColourForTeamName( "Spectator", n ) && !HudColourForTeamName( nullptr, n ) && n.r == 9, "P15ca.4: HudColourForTeamName empty / Spectator / null -> false, out untouched" );
+	{
+		// the kill feed colour keys on the team NAME, not the team number (Rebel is slot 2 on the server's list: the old mapping gave blue)
+		extra_player_info_t saved = g_PlayerExtraInfo[1];
+		g_PlayerExtraInfo[1].teamnumber = 2;
+		Q_strncpy( g_PlayerExtraInfo[1].teamname, "Rebel", MAX_TEAM_NAME );
+		float *c = GetClientColor( 1 );
+		Check( c && (int)( c[0] * 255.0f + 0.5f ) == 255 && (int)( c[1] * 255.0f + 0.5f ) == 110 && (int)( c[2] * 255.0f + 0.5f ) == 90, "P15ca.4: GetClientColor Rebel (team number 2) = red" );
+		g_PlayerExtraInfo[1].teamnumber = 1;
+		Q_strncpy( g_PlayerExtraInfo[1].teamname, "Special Force", MAX_TEAM_NAME );
+		c = GetClientColor( 1 );
+		Check( c && (int)( c[0] * 255.0f + 0.5f ) == 110 && (int)( c[2] * 255.0f + 0.5f ) == 255, "P15ca.4: GetClientColor Special Force (team number 1) = blue" );
+		g_PlayerExtraInfo[1].teamname[0] = 0;
+		c = GetClientColor( 1 );
+		Check( c == TF_NoTeamColor(), "P15ca.4: GetClientColor no team = the HUD colour" );
+		g_PlayerExtraInfo[1] = saved;
+	}
 	Check( kWeaponStaySeconds == 15.0f, "TDM constants: a dropped weapon stays 15 s" );
 	Check( kRespawnDelay == 7.0f && kProtectSeconds == 3.0f && kEndSeconds == 5.0f && kGlowAmount == 16 && kDefaultKillLimit == 100 && kDefaultTimeLimitMin == 10.0f, "TDM constants: 7 s respawn, 3 s protection, 5 s end, glow 16, 100 kills, 10 min" );
 }

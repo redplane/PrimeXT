@@ -151,4 +151,9 @@ bool HudColour( Team t, Rgb &out )
 	if( t == Team::Rebel ) { out = Rgb{ 255, 110, 90 }; return true; }
 	return false;
 }
+
+bool HudColourForTeamName( const char *teamName, Rgb &out )
+{
+	return HudColour( tf_teams::FromDisplayName( teamName ), out );
+}
 }
