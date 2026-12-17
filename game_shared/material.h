@@ -61,6 +61,9 @@ struct matdesc_t
 matdef_t *COM_MatDefFromSurface(msurface_t *surf, const Vector &pointOnSurf);
 matdef_t *COM_FindMatdef(const char *name);
 matdef_t *COM_DefaultMatdef();
+int COM_MatdefCount();	// P15ca.5: the loaded table, for the self-test
+matdef_t *COM_MatdefAt( int i );
+matdef_t *COM_CreateDefaultMatdef( void );
 void COM_PrecacheMaterialsSounds();
 void COM_InitMatdef();
 
