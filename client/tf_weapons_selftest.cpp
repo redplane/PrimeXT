@@ -1564,7 +1564,7 @@ static void TestWeaponDataFiles( void )
 		{ "weapon_awp", WEAPON_AWP, { 4.5f, -1.6f, -3.3f }, { 17.5f, 24.4f, -81.8f } },
 		{ "weapon_m3", WEAPON_M3, { -18.7f, -42.8f, -50.8f }, { 36.4f, 13.6f, -65.7f } },
 		{ "weapon_famasg2", WEAPON_FAMASG2, { 14.4f, -44.8f, -50.8f }, { 15.8f, 30.4f, -73.8f } },
-		{ "weapon_aug", WEAPON_AUGA3, { -32.5f, -29.2f, -54.4f }, { 48.3f, 43.8f, -25.4f } },	// P15w: refitted for the human's AUG A3 p_ model (tf_dev_backweapon_fit, screenshots)
+		{ "weapon_aug", WEAPON_AUGA3, { 6.6f, -44.8f, -51.1f }, { -0.1f, 8.9f, -73.9f } },	// P15ca.1: refitted for the AUG A3 p_ model (tf_dev_backweapon_fit aug-a3 0, screenshots); was the AUG A1 row (tf_dev_backweapon_fit, screenshots)
 		{ "weapon_ar10", WEAPON_AR10, { 4.7f, -48.9f, -55.9f }, { 14.3f, 17.3f, -77.6f } },	// P15ab: refitted for the human's AR-10 p_ model (tf_dev_backweapon_fit, then 3 u lower for the crouch poses; screenshots)
 		{ "weapon_mp7", WEAPON_MP7, { 50.1f, 11.6f, -34.2f }, { -77.8f, -76.4f, 81.0f } },
 		{ "weapon_p90", WEAPON_P90, { 29.2f, -51.1f, 26.0f }, { -14.3f, -164.4f, 88.8f } },
