@@ -92,7 +92,7 @@ int CHudCrosshair::VidInit( void )
 	FreeAlphaTextures();	// the textures are rebuilt on the first Draw (video restart frees GL textures)
 	// P12k: a faint crosshair is easy to mistake for a missing one (a test run once left tf_crosshair_alpha 60 in a saved config)
 	if( P()->cAlpha && P()->cAlpha->value < 90.0f )
-		gEngfuncs.Con_Printf( "TFCROSS: tf_crosshair_alpha is %.0f (default 130): the crosshair is drawn but faint, set tf_crosshair_alpha 130 to restore it\n", P()->cAlpha->value );
+		gEngfuncs.Con_DPrintf( "TFCROSS: tf_crosshair_alpha is %.0f (default 130): the crosshair is drawn but faint, set tf_crosshair_alpha 130 to restore it\n", P()->cAlpha->value );
 
 	P()->hZoom = 0;
 	P()->stockApplied = -1;
@@ -158,7 +158,7 @@ void CHudCrosshair::UpdateStock( void )
 
 	if( p->cDebug && p->cDebug->value >= 2.0f && (int)p->visibility != p->lastDebugVis )
 	{
-		gEngfuncs.Con_Printf( "TFCROSS vis=%s stock_sprite=%d zoomed=%d\n",
+		gEngfuncs.Con_DPrintf( "TFCROSS vis=%s stock_sprite=%d zoomed=%d\n",
 			p->visibility == Visibility::Dynamic ? "dynamic" : ( p->visibility == Visibility::StockZoom ? "stockzoom" : "hidden" ), want, gHUD.m_zoomMode ? 1 : 0 );
 	}
 	p->lastDebugVis = (int)p->visibility;
@@ -428,14 +428,14 @@ int CHudCrosshair::DrawBody( float flTime )
 	if( !FrameIsValid( fo, ScreenWidth, H ))
 	{
 		// never draw broken geometry; restart from the rest state and log it once per occurrence
-		gEngfuncs.Con_Printf( "TFCROSS invalid frame (gap %d len %d r %.1f alpha %.1f): state reset\n", fo.gapPx, fo.len, fo.radius, fo.alpha );
+		gEngfuncs.Con_DPrintf( "TFCROSS invalid frame (gap %d len %d r %.1f alpha %.1f): state reset\n", fo.gapPx, fo.len, fo.radius, fo.alpha );
 		memset( &p->fs, 0, sizeof( p->fs ));
 		return 1;
 	}
 	if( detected && p->cDebug && p->cDebug->value != 0.0f )
 	{
 		const float tanHalf = tanf( fovY * 0.5f * kPi / 180.0f );
-		gEngfuncs.Con_Printf( "TFCROSS shot w=%d style=%d radius_px=%.2f circle_tan=%.5f fovY=%.2f H=%d last_spread=%.5f\n",
+		gEngfuncs.Con_DPrintf( "TFCROSS shot w=%d style=%d radius_px=%.2f circle_tan=%.5f fovY=%.2f H=%d last_spread=%.5f\n",
 			sample.weaponId, st.style, fo.radius, fo.radius * tanHalf / ( (float)H * 0.5f ), fovY, H, sample.lastShotSpread );
 	}
 	const float cr = st.r / 255.0f, cg = st.g / 255.0f, cb = st.b / 255.0f;
@@ -445,7 +445,7 @@ int CHudCrosshair::DrawBody( float flTime )
 	p->outerExtent = st.style == 2 ? (int)( fo.radius + thPx + 0.5f ) : fo.gapPx + fo.len;
 
 	if( p->cDebug && p->cDebug->value >= 4.0f )	// P12l: per-frame trace of what is drawn
-		gEngfuncs.Con_Printf( "TFCROSS frame t=%.3f have=%d profile=%d moving=%.0f air=%d spread=%.5f px=%.2f gapPx=%d len=%d r=%.2f alpha=%.1f outline=%d shot=%d fovY=%.2f H=%d gm=%s ratio=%.3f\n",
+		gEngfuncs.Con_DPrintf( "TFCROSS frame t=%.3f have=%d profile=%d moving=%.0f air=%d spread=%.5f px=%.2f gapPx=%d len=%d r=%.2f alpha=%.1f outline=%d shot=%d fovY=%.2f H=%d gm=%s ratio=%.3f\n",
 			now, have ? 1 : 0, sample.profile ? 1 : 0, sample.movement.speed2D, sample.movement.onGround ? 0 : 1, spread, spreadPx, fo.gapPx, fo.len, fo.radius, fo.alpha, fo.outline ? 1 : 0, detected ? 1 : 0, fovY, H,
 			fi.gapModel.gap == tf_accuracy::CrosshairGap::Range ? "range" : "spread", fi.restPx > 0.0f ? fi.spreadPx / fi.restPx : 1.0f );
 
@@ -496,7 +496,7 @@ int CHudCrosshair::Draw( float flTime )
 		if( ms > maxMs ) maxMs = ms;
 		if( ++frames >= 300 )
 		{
-			gEngfuncs.Con_Printf( "TFCROSS draw avg %.4f ms, max %.4f ms (%d frames)\n", sumMs / frames, maxMs, frames );
+			gEngfuncs.Con_DPrintf( "TFCROSS draw avg %.4f ms, max %.4f ms (%d frames)\n", sumMs / frames, maxMs, frames );
 			sumMs = maxMs = 0.0;
 			frames = 0;
 		}

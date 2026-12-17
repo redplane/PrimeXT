@@ -81,7 +81,7 @@ bool LoadImage( void )
 	if( !file )
 	{
 		g_img.missing = true;
-		gEngfuncs.Con_Printf( "TFBOMBHUD missing %s\n", kImage );
+		gEngfuncs.Con_DPrintf( "TFBOMBHUD missing %s\n", kImage );
 		return false;
 	}
 	std::vector<unsigned char> px( (size_t)tf_bomb_notify::kCanvasW * tf_bomb_notify::kCanvasH * 4 * 4 );	// room for a 512 x 256 image
@@ -91,7 +91,7 @@ bool LoadImage( void )
 	if( !ok )
 	{
 		g_img.missing = true;
-		gEngfuncs.Con_Printf( "TFBOMBHUD missing %s (not a 24 or 32-bit uncompressed TGA)\n", kImage );
+		gEngfuncs.Con_DPrintf( "TFBOMBHUD missing %s (not a 24 or 32-bit uncompressed TGA)\n", kImage );
 		return false;
 	}
 	px.resize( (size_t)w * h * 4 );

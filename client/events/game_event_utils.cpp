@@ -141,11 +141,11 @@ void GameEventUtils::CreateTracer(int entIndex, bool isLocal, const matrix3x3 &c
 	if( g_pTracerDebug && g_pTracerDebug->value != 0.0f )
 	{
 		if( spec.draw )
-			gEngfuncs.Con_Printf( "TFTRACER %s shooter=%d eye=(%.1f %.1f %.1f) muzzle=(%.1f %.1f %.1f) start=(%.1f %.1f %.1f) impact=(%.1f %.1f %.1f) offset=%.1f life=%.4f length=%.1f factor=%.4f vmAge=%d wmAge=%d\n",
+			gEngfuncs.Con_DPrintf( "TFTRACER %s shooter=%d eye=(%.1f %.1f %.1f) muzzle=(%.1f %.1f %.1f) start=(%.1f %.1f %.1f) impact=(%.1f %.1f %.1f) offset=%.1f life=%.4f length=%.1f factor=%.4f vmAge=%d wmAge=%d\n",
 				sourceName, entIndex, eye.x, eye.y, eye.z, muzzle.x, muzzle.y, muzzle.z, spec.start.x, spec.start.y, spec.start.z, end.x, end.y, end.z,
 				params.startOffset, spec.life, params.length, spec.lengthFactor, vmAge, wmAge );
 		else
-			gEngfuncs.Con_Printf( "TFTRACER %s shooter=%d no tracer (impact closer than offset + %g)\n", sourceName, entIndex, tf_tracer::kMinTravel );
+			gEngfuncs.Con_DPrintf( "TFTRACER %s shooter=%d no tracer (impact closer than offset + %g)\n", sourceName, entIndex, tf_tracer::kMinTravel );
 	}
 
 	if( !spec.draw )

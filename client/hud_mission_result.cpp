@@ -122,7 +122,7 @@ int CHudMissionResult::Draw( float flTime )
 		if( !m_missingLogged[m_result] )
 		{
 			m_missingLogged[m_result] = true;
-			gEngfuncs.Con_Printf( "TFMISSION missing %s\n", kPath[m_result] );
+			gEngfuncs.Con_DPrintf( "TFMISSION missing %s\n", kPath[m_result] );
 		}
 		return 1;
 	}

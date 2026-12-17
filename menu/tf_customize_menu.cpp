@@ -167,7 +167,7 @@ void CTFCustomizeMenu::OnCrosshairType()
 		return;
 	const xo::TypeRow &row = xo::TypeAt( (int)crosshairType.GetCurrentValue());
 	EngFuncs::CvarSetValue( xo::kStyleCvar, (float)row.style );
-	Con_Printf( "TFCUSTOMIZE crosshair type=\"%s\" %s=%d\n", row.label, xo::kStyleCvar, row.style );
+	Con_DPrintf( "TFCUSTOMIZE crosshair type=\"%s\" %s=%d\n", row.label, xo::kStyleCvar, row.style );
 }
 
 void CTFCustomizeMenu::OnCrosshairColor()
@@ -179,7 +179,7 @@ void CTFCustomizeMenu::OnCrosshairColor()
 	if( !xo::ColorString( i, buf, sizeof( buf )))
 		return;
 	EngFuncs::CvarSetString( xo::kColorCvar, buf );
-	Con_Printf( "TFCUSTOMIZE crosshair color=\"%s\" %s=\"%s\"\n", xo::ColorAt( i ).label, xo::kColorCvar, buf );
+	Con_DPrintf( "TFCUSTOMIZE crosshair color=\"%s\" %s=\"%s\"\n", xo::ColorAt( i ).label, xo::kColorCvar, buf );
 }
 
 void CTFCustomizeMenu::OnCrosshairSize()
@@ -190,7 +190,7 @@ void CTFCustomizeMenu::OnCrosshairSize()
 	EngFuncs::CvarSetValue( xo::kSizeCvar, row.size );
 	EngFuncs::CvarSetValue( xo::kThicknessCvar, row.thickness );
 	EngFuncs::CvarSetValue( xo::kDotCvar, row.dot );
-	Con_Printf( "TFCUSTOMIZE crosshair size=\"%s\" %s=%g %s=%g %s=%g\n", row.label, xo::kSizeCvar, row.size, xo::kThicknessCvar, row.thickness, xo::kDotCvar, row.dot );
+	Con_DPrintf( "TFCUSTOMIZE crosshair size=\"%s\" %s=%g %s=%g %s=%g\n", row.label, xo::kSizeCvar, row.size, xo::kThicknessCvar, row.thickness, xo::kDotCvar, row.dot );
 }
 
 // the rows the current cvars show; a hand-set value shows "Custom" (the first row is then one press away)

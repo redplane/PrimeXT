@@ -1580,7 +1580,7 @@ void GL_ReloadShader(word shaderNum)
 void GL_ReloadShaders()
 {
 	tr.params_changed = true;
-	gEngfuncs.Con_Printf("GL_ReloadShaders: reloading requested\n");
+	gEngfuncs.Con_DPrintf("GL_ReloadShaders: reloading requested\n");
 	
 	for (uint i = 1; i < num_glsl_programs; i++) 
 		GL_ReloadShader(i);

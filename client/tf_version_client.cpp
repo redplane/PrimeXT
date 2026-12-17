@@ -22,7 +22,7 @@ static void PrintVersionLine( void )
 {
 	char line[160];
 	if( tf_version::InfoLine( "client", tf_build::KindName(), line, sizeof( line )))
-		gEngfuncs.Con_Printf( "%s\n", line );
+		gEngfuncs.Con_DPrintf( "%s\n", line );
 }
 
 static void Version_f( void )

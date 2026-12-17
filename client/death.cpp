@@ -246,55 +246,59 @@ int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *p
 	DEATHNOTICE_DISPLAY_TIME = CVAR_GET_FLOAT( "hud_deathnotice_time" );
 	rgDeathNoticeList[i].flDisplayTime = gHUD.m_flTime + DEATHNOTICE_DISPLAY_TIME;
 
-	if( rgDeathNoticeList[i].iNonPlayerKill )
+	// P15bz.1: the console copy of the death notice (the HUD notice above is the player's) is developer-only, so the quiet real game prints nothing
+	if( developer_level > DEV_NONE )
 	{
-		ConsolePrint( rgDeathNoticeList[i].szKiller );
-		ConsolePrint( " killed a " );
-		ConsolePrint( rgDeathNoticeList[i].szVictim );
-		ConsolePrint( "\n" );
-	}
-	else
-	{
-		// record the death notice in the console
-		if( rgDeathNoticeList[i].iSuicide )
-		{
-			ConsolePrint( rgDeathNoticeList[i].szVictim );
-
-			if( !Q_strcmp( killedwith, "d_world" ))
-			{
-				ConsolePrint( " died" );
-			}
-			else
-			{
-				ConsolePrint( " killed self" );
-			}
-		}
-		else if( rgDeathNoticeList[i].iTeamKill )
+		if( rgDeathNoticeList[i].iNonPlayerKill )
 		{
 			ConsolePrint( rgDeathNoticeList[i].szKiller );
-			ConsolePrint( " killed his teammate " );
+			ConsolePrint( " killed a " );
 			ConsolePrint( rgDeathNoticeList[i].szVictim );
+			ConsolePrint( "\n" );
 		}
 		else
 		{
-			ConsolePrint( rgDeathNoticeList[i].szKiller );
-			ConsolePrint( " killed " );
-			ConsolePrint( rgDeathNoticeList[i].szVictim );
+			// record the death notice in the console
+			if( rgDeathNoticeList[i].iSuicide )
+			{
+				ConsolePrint( rgDeathNoticeList[i].szVictim );
+
+				if( !Q_strcmp( killedwith, "d_world" ))
+				{
+					ConsolePrint( " died" );
+				}
+				else
+				{
+					ConsolePrint( " killed self" );
+				}
+			}
+			else if( rgDeathNoticeList[i].iTeamKill )
+			{
+				ConsolePrint( rgDeathNoticeList[i].szKiller );
+				ConsolePrint( " killed his teammate " );
+				ConsolePrint( rgDeathNoticeList[i].szVictim );
+			}
+			else
+			{
+				ConsolePrint( rgDeathNoticeList[i].szKiller );
+				ConsolePrint( " killed " );
+				ConsolePrint( rgDeathNoticeList[i].szVictim );
+			}
+
+			if( killedwith && *killedwith && (*killedwith > 13 ) && Q_strcmp( killedwith, "d_world" ) && !rgDeathNoticeList[i].iTeamKill )
+			{
+				ConsolePrint( " with " );
+
+				// replace the code names with the 'real' names
+				if( !Q_strcmp( killedwith+2, "egon" ))
+					Q_strcpy( killedwith, "d_gluon gun" );
+				if( !Q_strcmp( killedwith+2, "gauss" ))
+					Q_strcpy( killedwith, "d_tau cannon" );
+
+				ConsolePrint( killedwith+2 ); // skip over the "d_" part
+			}
+			ConsolePrint( "\n" );
 		}
-
-		if( killedwith && *killedwith && (*killedwith > 13 ) && Q_strcmp( killedwith, "d_world" ) && !rgDeathNoticeList[i].iTeamKill )
-		{
-			ConsolePrint( " with " );
-
-			// replace the code names with the 'real' names
-			if( !Q_strcmp( killedwith+2, "egon" ))
-				Q_strcpy( killedwith, "d_gluon gun" );
-			if( !Q_strcmp( killedwith+2, "gauss" ))
-				Q_strcpy( killedwith, "d_tau cannon" );
-
-			ConsolePrint( killedwith+2 ); // skip over the "d_" part
-		}
-		ConsolePrint( "\n" );
 	}
 
 	END_READ();

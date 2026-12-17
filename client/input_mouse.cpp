@@ -69,10 +69,10 @@ void IN_Init( void )
 {
 #ifdef SUPPORT_GOLDSOURCE_INPUT
 	if (IsXashFWGS()) {
-		gEngfuncs.Con_Printf( "FWGS Xash3D input is in use\n" );
+		gEngfuncs.Con_DPrintf( "FWGS Xash3D input is in use\n" );
 		currentInput = &fwgsInput;
 	} else {
-		gEngfuncs.Con_Printf( "GoldSource input is in use\n" );
+		gEngfuncs.Con_DPrintf( "GoldSource input is in use\n" );
 		currentInput = &goldSourceInput;
 	}
 #else

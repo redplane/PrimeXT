@@ -683,7 +683,7 @@ bool CTFJoinServerMenu::Join( void )
 	const int i = table.GetCurrentIndex();
 	if( i < 0 || i >= (int)m_view.size() || m_joining )
 	{
-		Con_Printf( "TFJOIN join refused no-selection" "\n" );
+		Con_DPrintf( "TFJOIN join refused no-selection" "\n" );
 		return false;
 	}
 	netadr_t adr;
@@ -695,7 +695,7 @@ bool CTFJoinServerMenu::Join( void )
 	m_joining = true;
 	joinBtn->SetGrayed( true );
 	SetNote( "Checking the server..." );
-	Con_Printf( "TFJOIN join checking %s" "\n", m_joinAddress.c_str());
+	Con_DPrintf( "TFJOIN join checking %s" "\n", m_joinAddress.c_str());
 	TFHandshake().Request( adr, JoinDoneThunk, nullptr, true );
 	return true;
 }
@@ -715,7 +715,7 @@ void CTFJoinServerMenu::OnJoinHandshake( netadr_t adr, const CTFHandshakeQueue::
 	char text[200];
 	if( check == sl::JoinCheck::NoAnswer )
 	{
-		Con_Printf( "TFJOIN join refused no-answer" "\n" );
+		Con_DPrintf( "TFJOIN join refused no-answer" "\n" );
 		UI_ShowMessageBox( sl::kNoAnswerText );
 	}
 #ifdef TF_DEV_TESTS
@@ -731,7 +731,7 @@ void CTFJoinServerMenu::OnJoinHandshake( netadr_t adr, const CTFHandshakeQueue::
 		char cv[24];
 		tf_version::Format( CTFHandshakeQueue::ClientVersion(), cv, sizeof( cv ));
 		sl::VersionReason( cv, r.verdict, r.answer.accepts, text, sizeof( text ));
-		Con_Printf( "TFJOIN join refused not-accepted" "\n" );
+		Con_DPrintf( "TFJOIN join refused not-accepted" "\n" );
 		m_changeText = text;
 		UI_ShowMessageBox( m_changeText.c_str());
 	}
@@ -740,7 +740,7 @@ void CTFJoinServerMenu::OnJoinHandshake( netadr_t adr, const CTFHandshakeQueue::
 		sl::ChangeText( m_joinListed.valid ? m_joinListed.row : ref, r.answer, text, sizeof( text ));
 		m_changeText = text;
 		changeBox.SetMessage( m_changeText.c_str());
-		Con_Printf( "TFJOIN join changed %s" "\n", text );
+		Con_DPrintf( "TFJOIN join changed %s" "\n", text );
 		changeBox.Show();
 	}
 	else
@@ -754,7 +754,7 @@ void CTFJoinServerMenu::JoinProceed( void )
 		char why[300];
 		if( !LoadoutGateOk( why, sizeof( why )))
 		{
-			Con_Printf( "TFJOIN refused loadout %s\n", why );
+			Con_DPrintf( "TFJOIN refused loadout %s\n", why );
 			UI_ShowMessageBox( why );
 			return;
 		}
@@ -791,7 +791,7 @@ void CTFJoinServerMenu::Connect( bool now )
 		char why[300];
 		if( !LoadoutGateOk( why, sizeof( why )))	// P15bv.5: the direct paths (history, console) too
 		{
-			Con_Printf( "TFJOIN refused loadout %s\n", why );
+			Con_DPrintf( "TFJOIN refused loadout %s\n", why );
 			UI_ShowMessageBox( why );
 			return;
 		}
@@ -807,7 +807,7 @@ void CTFJoinServerMenu::Connect( bool now )
 		m_history.push_back( { m_joinAddress, "49" } );
 		SaveLists();
 	}
-	Con_Printf( "TFJOIN connect %s" "\n", m_joinAddress.c_str());
+	Con_DPrintf( "TFJOIN connect %s" "\n", m_joinAddress.c_str());
 	EngFuncs::ClientCmdF( now, "connect \"%s\" \"49\"\n", m_joinAddress.c_str());
 	UI_ConnectionProgress_Connect( "" );
 }
@@ -831,12 +831,12 @@ bool CTFJoinServerMenu::AddServer( const char *typed )
 	netadr_t adr;
 	if( !sl::NormalizeAddress( typed, a ) || !EngFuncs::textfuncs.pNetAPI->StringToAdr( (char *)a.c_str(), &adr ))
 	{
-		Con_Printf( "TFJOIN add refused invalid-address" "\n" );
+		Con_DPrintf( "TFJOIN add refused invalid-address" "\n" );
 		UI_ShowMessageBox( "Invalid address" );
 		return false;
 	}
 	m_addTyped = EngFuncs::NET_AdrToString( adr );
-	Con_Printf( "TFJOIN add checking %s" "\n", m_addTyped.c_str());
+	Con_DPrintf( "TFJOIN add checking %s" "\n", m_addTyped.c_str());
 	TFHandshake().Request( adr, AddDoneThunk, nullptr, false );
 	return true;
 }
@@ -845,14 +845,14 @@ void CTFJoinServerMenu::OnAddHandshake( netadr_t adr, const CTFHandshakeQueue::R
 {
 	if( r.state != CTFHandshakeQueue::State::Answered )
 	{
-		Con_Printf( "TFJOIN add refused no-answer" "\n" );
+		Con_DPrintf( "TFJOIN add refused no-answer" "\n" );
 		UI_ShowMessageBox( sl::kNoAnswerText );
 		return;
 	}
 	if( !IsFavorite( m_addTyped ))
 		m_favorites.push_back( { m_addTyped, "49" } );
 	SaveLists();
-	Con_Printf( "TFJOIN add ok %s" "\n", m_addTyped.c_str());
+	Con_DPrintf( "TFJOIN add ok %s" "\n", m_addTyped.c_str());
 	SetTab( TAB_FAVORITES );
 }
 

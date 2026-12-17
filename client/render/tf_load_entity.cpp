@@ -71,7 +71,7 @@ cl_entity_t *ForLoad( Site site, const char *what )
 	if( !what ) what = "";
 	if( !haveLast || lastSite != site || strcmp( lastWhat, what ))
 	{
-		gEngfuncs.Con_Printf( "TFLOADENT fallback site=%s model=%s reason=%s\n", SiteName( site ), what, reason );
+		gEngfuncs.Con_DPrintf( "TFLOADENT fallback site=%s model=%s reason=%s\n", SiteName( site ), what, reason );
 		lastSite = site;
 		strncpy( lastWhat, what, sizeof( lastWhat ) - 1 );
 		lastWhat[sizeof( lastWhat ) - 1] = '\0';
