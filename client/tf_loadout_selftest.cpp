@@ -77,8 +77,8 @@ void TestLoadoutCatalogue( void )
 		}
 		classes = classes && !strstr( c.classname, "dev" ) && strcmp( c.classname, "weapon_meter" ) && strcmp( c.classname, "weapon_c4" );
 	}
-	Check( Count() == 31, "P15aq loadout: the catalogue has 31 rows (P15ca.9: the Serbu Super-Shorty; P15ca.8: the Beretta M9; P15bv.2: Kevlar and Kevlar + Helmet; P15bl.1: the Five-seveN; P15bf.1: the UMP-45; P15aw: the TMP; P15ay.1: the Desert Eagle; P15ay.2: the Galil; P15az.5: the ballistic shield)" );
-	Check( per[0] == 18 && per[1] == 8 && per[2] == 1 && per[3] == 1 && per[4] == 1 && per[5] == 2, "P15as.3 loadout: 2 armour (P15bv.2), 18 primary (P15bn.1: the TMP left it; P15bf.1: the UMP-45; P15aw: the TMP; P15ay.2: the Galil; P15az.5: the ballistic shield), 7 secondary (P15ca.8: the Beretta M9; P15bn.1: the TMP; P15bl.1: the Five-seveN; P15ay.1: the Desert Eagle), 1 melee (the knife), 1 explosive, 1 flash" );
+	Check( Count() == 32, "P15aq loadout: the catalogue has 32 rows (P15ca.13: the P228; P15ca.9: the Serbu Super-Shorty; P15ca.8: the Beretta M9; P15bv.2: Kevlar and Kevlar + Helmet; P15bl.1: the Five-seveN; P15bf.1: the UMP-45; P15aw: the TMP; P15ay.1: the Desert Eagle; P15ay.2: the Galil; P15az.5: the ballistic shield)" );
+	Check( per[0] == 18 && per[1] == 9 && per[2] == 1 && per[3] == 1 && per[4] == 1 && per[5] == 2, "P15as.3 loadout: 2 armour (P15bv.2), 18 primary (P15bn.1: the TMP left it; P15bf.1: the UMP-45; P15aw: the TMP; P15ay.2: the Galil; P15az.5: the ballistic shield), 7 secondary (P15ca.8: the Beretta M9; P15bn.1: the TMP; P15bl.1: the Five-seveN; P15ay.1: the Desert Eagle), 1 melee (the knife), 1 explosive, 1 flash" );
 	Check( registry, "P15aq loadout: every catalogue class is in the weapon registry" );
 	Check( tokens, "P15aq loadout: a token is the class name without weapon_" );
 	Check( names, "P15aq loadout: display names are unique and non-empty" );
@@ -299,7 +299,7 @@ void TestLoadoutFilter( void )
 		for( int i = 0; i < Count(); i++ )
 			if( MatchesFilter( At( i ), (Filter)f ))
 				n[f]++;
-	Check( n[0] == 31 && n[1] == 18 && n[2] == 8 && n[3] == 1 && n[4] == 2 && n[5] == 2, "P15as.3 filter: All 30 (P15ca.8: the Beretta M9; P15bv.2: Equipment 2), Primary 18 (P15bn.1: the TMP left it; P15bf.1: the UMP-45; P15ay.2: the Galil; P15az.5: the ballistic shield), Secondary 7 (P15ca.8: the Beretta M9; P15bn.1: the TMP; P15bl.1: the Five-seveN; P15ay.1: the Desert Eagle), Melee 1 (the knife), Grenade 2" );
+	Check( n[0] == 32 && n[1] == 18 && n[2] == 9 && n[3] == 1 && n[4] == 2 && n[5] == 2, "P15as.3 filter: All 30 (P15ca.8: the Beretta M9; P15bv.2: Equipment 2), Primary 18 (P15bn.1: the TMP left it; P15bf.1: the UMP-45; P15ay.2: the Galil; P15az.5: the ballistic shield), Secondary 7 (P15ca.8: the Beretta M9; P15bn.1: the TMP; P15bl.1: the Five-seveN; P15ay.1: the Desert Eagle), Melee 1 (the knife), Grenade 2" );
 	bool gren = true;
 	for( int i = 0; i < Count(); i++ )
 		gren = gren && ( MatchesFilter( At( i ), Filter::Grenade ) == ( At( i ).slot == Slot::Explosive || At( i ).slot == Slot::Flash ));
@@ -1004,7 +1004,7 @@ void TestLoadoutCosts( void )
 	const struct { const char *token; int cost; } table[] = {
 		{ "ak47", 5 }, { "ar10", 6 }, { "aug", 5 }, { "awp", 6 }, { "ballisticshield", 4 }, { "dragunov", 5 }, { "famasg2", 4 }, { "galil", 4 }, { "m3", 4 }, { "m4a1", 4 },
 		{ "mac10", 2 }, { "mp5navy", 3 }, { "mp7", 3 }, { "p90", 3 }, { "scout", 5 }, { "sg552", 4 }, { "ump45", 3 }, { "xm1014", 5 },
-		{ "hkusp", 2 }, { "coltpython", 5 }, { "glock18", 2 }, { "deagle", 4 }, { "fiveseven", 3 }, { "elite", 2 }, { "tmp", 5 }, { "serbu", 5 },
+		{ "hkusp", 2 }, { "coltpython", 5 }, { "glock18", 2 }, { "deagle", 4 }, { "fiveseven", 3 }, { "elite", 2 }, { "tmp", 5 }, { "serbu", 5 }, { "p228", 2 },
 		{ "knife", 0 }, { "m61", 2 }, { "flashbang", 2 }, { "kevlar", 2 }, { "assaultsuit", 3 } };
 	bool all = true;
 	for( const auto &t : table )
@@ -1014,7 +1014,7 @@ void TestLoadoutCosts( void )
 		if( !c || c->cost != t.cost )
 			gEngfuncs.Con_Printf( "  cost mismatch: %s\n", t.token );
 	}
-	Check( all && (int)( sizeof( table ) / sizeof( table[0] )) == Count(), "P15bv.5 costs: every catalogue row has the cost the human named (31 rows)" );
+	Check( all && (int)( sizeof( table ) / sizeof( table[0] )) == Count(), "P15bv.5 costs: every catalogue row has the cost the human named (32 rows)" );
 	bool nonNeg = true;
 	for( int i = 0; i < Count(); i++ )
 		nonNeg = nonNeg && At( i ).cost >= 0;

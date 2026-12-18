@@ -89,6 +89,7 @@ typedef	enum
 	BULLET_PLAYER_45ACP_UMP45, // UMP-45 (P15bf.1): CS UMP45 damage 30, range modifier 0.82 (BULLET_PLAYER_45ACP is the USP's row, _MAC10 the MAC-10's)
 	BULLET_PLAYER_57MM_FIVESEVEN, // Five-seveN (P15bl.1): CS Five-SeveN damage 20, range modifier 0.885, distance 4096 (BULLET_PLAYER_57MM is the P90's row)
 	BULLET_PLAYER_9MM_BERETTAM9, // Beretta M9 (P15ca.8): CS Elites damage 36 x 1.1 = 40, range modifier 0.75, distance 8192
+	BULLET_PLAYER_357SIG_P228, // P228 (P15ca.13): CS P228 damage 32, range modifier 0.8, distance 4096
 } Bullet;
 
 typedef struct

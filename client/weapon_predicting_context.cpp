@@ -35,6 +35,7 @@ GNU General Public License for more details.
 #include "weapons/ump45.h"
 #include "weapons/fiveseven.h"
 #include "weapons/beretta_m9.h"
+#include "weapons/p228.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
 #include "weapons/sg552.h"
@@ -544,6 +545,9 @@ CBaseWeaponContext* CWeaponPredictingContext::GetWeaponContext(uint32_t weaponID
 				break;
 			case WEAPON_FIVESEVEN:
 				m_weaponsState[weaponID] = std::make_unique<CFiveSevenWeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
+				break;
+			case WEAPON_P228:
+				m_weaponsState[weaponID] = std::make_unique<CP228WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));
 				break;
 			case WEAPON_BERETTAM9:
 				m_weaponsState[weaponID] = std::make_unique<CBerettaM9WeaponContext>(std::make_unique<CClientWeaponLayerImpl>(m_playerState));

@@ -258,7 +258,7 @@ void Cmd_f( void )
 	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_loadout <client#> <full|beretta|partial|empty|strip|shared|serbu|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot|draw-after-last-grenade|draw-after-retire-pending|draw-after-drop|no-force-own-switch|no-force-spawn|scope-nesting|change-during-draw|change-same-primary|change-to-knife-only|change-refused|change-same>\n" );
+		ALERT( at_console, "usage: tf_test_loadout <client#> <full|beretta|p228|partial|empty|strip|shared|serbu|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot|draw-after-last-grenade|draw-after-retire-pending|draw-after-drop|no-force-own-switch|no-force-spawn|scope-nesting|change-during-draw|change-same-primary|change-to-knife-only|change-refused|change-same>\n" );
 		return;
 	}
 	CBasePlayer *pl = Client( 1 );
@@ -331,6 +331,19 @@ void Cmd_f( void )
 		r.Check( tf_loadout_choice::Validate( TestParsed( pl )).kind == tf_loadout_choice::ValidityKind::Valid && Has( pl, "weapon_elite" ) && Has( pl, "weapon_m61" ), "AWP (6) + Beretta M9 (2) + M61 x 1 (2) = 10 points was not accepted" );
 		SetWire( pl, "3,awp,elite,knife,m61,,,2," );	// 12 points
 		r.Check( tf_loadout_choice::Validate( TestParsed( pl )).kind != tf_loadout_choice::ValidityKind::Valid, "AWP + Beretta M9 + M61 x 2 = 12 points was accepted" );
+		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
+	}
+	else if( !strcmp( stage, "p228" ))	// P15ca.13: the SIG P228 (class weapon_p228, token p228, 2 points) from the loadout, on its own .357 SIG pool (52)
+	{
+		Fresh( pl, "3,ak47,p228,knife,,,,," );
+		r.Check( Has( pl, "weapon_ak47" ) && Has( pl, "weapon_p228" ) && !Has( pl, "weapon_hkusp" ), "the AK-47 + P228 loadout was not equipped" );
+		r.Check( Reserve( pl, "weapon_p228" ) == 52 && MaxCarry( "weapon_p228" ) == 52, UTIL_VarArgs( "P228 .357 SIG reserve %d, not 52", Reserve( pl, "weapon_p228" )));
+		SetWire( pl, "3,p228,,knife,,,,," );	// a wrong slot: the P228 is a Secondary
+		r.Check( TestParsed( pl ).rejectCount == 1, UTIL_VarArgs( "p228 in Primary: %d rejects, not 1", TestParsed( pl ).rejectCount ));
+		Fresh( pl, "3,awp,p228,knife,m61,,,1," );	// 6 + 2 + 2 = 10
+		r.Check( tf_loadout_choice::Validate( TestParsed( pl )).kind == tf_loadout_choice::ValidityKind::Valid && Has( pl, "weapon_p228" ) && Has( pl, "weapon_m61" ), "AWP (6) + P228 (2) + M61 x 1 (2) = 10 points was not accepted" );
+		SetWire( pl, "3,awp,p228,knife,m61,,,2," );	// 12 points
+		r.Check( tf_loadout_choice::Validate( TestParsed( pl )).kind != tf_loadout_choice::ValidityKind::Valid, "AWP + P228 + M61 x 2 = 12 points was accepted" );
 		Fresh( pl, "3,ak47,hkusp,knife,,,,," );
 	}
 	else if( !strcmp( stage, "partial" ))

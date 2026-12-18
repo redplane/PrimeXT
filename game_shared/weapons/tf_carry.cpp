@@ -29,6 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ump45.h"
 #include "weapons/fiveseven.h"
 #include "weapons/beretta_m9.h"
+#include "weapons/p228.h"
 #include "weapons/deagle.h"
 #include "weapons/galil.h"
 #include "weapons/p90.h"
@@ -70,6 +71,7 @@ constexpr Row kRows[] = {
 	{ WEAPON_UMP45, UMP45_DEFAULT_CARRY },	// P15bf.1
 	{ WEAPON_FIVESEVEN, FIVESEVEN_DEFAULT_CARRY },	// P15bl.1
 	{ WEAPON_BERETTAM9, BERETTAM9_DEFAULT_CARRY },	// P15ca.8
+	{ WEAPON_P228, P228_DEFAULT_CARRY },	// P15ca.13: 3 magazines of 13
 	{ WEAPON_P90, P90_DEFAULT_CARRY },
 	{ WEAPON_DRAGUNOV, DRAGUNOV_DEFAULT_CARRY },
 	{ WEAPON_FLASHBANG, FLASHBANG_DEFAULT_CARRY },	// P15ag

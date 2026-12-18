@@ -29,6 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/deagle.h"
 #include "weapons/fiveseven.h"
 #include "weapons/beretta_m9.h"
+#include "weapons/p228.h"
 #include "weapons/galil.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
@@ -108,6 +109,18 @@ constexpr Profile kBerettaM9 = {
 	BERETTAM9_ACC_MIN, BERETTAM9_ACC_MAX, BERETTAM9_ACC_WINDOW, BERETTAM9_ACC_RATE,	// accMin accMax window rate
 	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
 	"Beretta M9"
+};
+
+// SIG P228 (P15ca.13). Pistol archetype with the CS P228 values, one bullet mode (the secondary tier equals the primary).
+// [RGD] wpn_p228.cpp:75-90 PrimaryAttack: air 1.5, moving 0.255, ducking 0.075, standing 0.15 (each * (1 - accuracy));
+// accuracy 0.9 at rest, -= ( 0.325 - dt ) * 0.3 per shot, clamp [0.6, 0.9]; reset to 0.9 on deploy and reload. The default sustained-fire rule applies (no SustainedFor row).
+constexpr Profile kP228 = {
+	ProfileKind::Pistol,
+	{ 1.5f, 0.255f, 0.075f, 0.15f },	// primary: air, moving, ducking, standing
+	{ 1.5f, 0.255f, 0.075f, 0.15f },	// secondary = primary (no burst)
+	P228_ACC_MIN, P228_ACC_MAX, P228_ACC_WINDOW, P228_ACC_RATE,	// accMin accMax window rate
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"P228"
 };
 
 // Colt Python: the REST cone is Half-Life weapon_357's VECTOR_CONE_1DEGREES = 0.00873 (python.cpp PrimaryAttack; git a56747f^ before P11a
@@ -419,6 +432,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_UMP45, &kUMP45 },	// P15bf.1
 	{ WEAPON_FIVESEVEN, &kFiveSeven },	// P15bl.1
 	{ WEAPON_BERETTAM9, &kBerettaM9 },	// P15ca.8
+	{ WEAPON_P228, &kP228 },	// P15ca.13
 	{ WEAPON_AWP, &kAWP },
 	{ WEAPON_M3, &kM3 },
 	{ WEAPON_XM1014, &kXM1014 },
