@@ -76,6 +76,7 @@
 #include "tf_eye_server.h"
 #include "tf_vip_server.h"
 #include "tf_intermission_server.h"
+#include "tf_map_vote_server.h"
 #include "weapons/tf_weapon_pose.h"
 #include <locale>
 
@@ -122,6 +123,7 @@ BOOL ClientConnect( edict_t *pEntity, const char *pszName, const char *pszAddres
 		return FALSE;
 #ifdef TF_DEV_TESTS
 	tf_intermission_server::OnClientConnect( pEntity );	// P15bi.2: tf_dev_intermission_on_connect
+	tf_map_vote_server::DevOnConnect( pEntity );	// P15ca.17: tf_test_mapvote on_connect
 #endif
 	return g_pGameRules->ClientConnected( pEntity, pszName, pszAddress, szRejectReason );
 }
@@ -142,6 +144,7 @@ void ClientDisconnect( edict_t *pEdict )
 	tf_spectate::OnDisconnect( dynamic_cast<CBasePlayer *>( CBaseEntity::Instance( pEdict )));	// P15ca.15
 	TFRadar_OnPlayerDisconnect( pEdict );	// P15by.1: the reveal records of this player (as hearer and as shooter)
 	{ CBaseEntity *pDc = CBaseEntity::Instance( pEdict ); if( pDc && pDc->IsPlayer()) tf_killcam_server::OnDisconnect( (CBasePlayer *)pDc ); }	// P15ca.14
+	tf_map_vote_server::OnDisconnect( pEdict && pEdict->pvPrivateData ? GetClassPtr((CBasePlayer *)&pEdict->v ) : nullptr );	// P15ca.17: his vote goes (before the game-over return below)
 	if (g_fGameOver)
 		return;
 
@@ -430,6 +433,10 @@ void ClientCommand( edict_t *pEntity )
 	else if ( FStrEq(pcmd, "tf_killcam_ready" ) )
 	{
 		tf_killcam_server::ClientReady( GetClassPtr((CBasePlayer *)pev) );	// P15ca.14
+	}
+	else if ( tf_map_vote_server::ClientCommand( GetClassPtr((CBasePlayer *)pev), pcmd ) )
+	{
+		// P15ca.17: tf_vote <n> (the end-of-match vote)
 	}
 	else if ( FStrEq(pcmd, "fullupdate" ) )
 	{
@@ -974,6 +981,7 @@ void StartFrame( void )
 #ifdef TF_DEV_TESTS
 	tf_shield_server::StartFrame();	// P15az.6: tf_dev_shield_draw
 	tf_intermission_server::DevFrame();	// P15bi.2: tf_test_intermission_join
+	tf_map_vote_server::DevFrame();	// P15ca.17
 #endif
 
 	if ( g_fGameOver )

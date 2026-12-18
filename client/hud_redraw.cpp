@@ -16,6 +16,7 @@
 #include "hud.h"
 #include "tf_killcam_client.h"
 #include "tf_flash_effect.h"
+#include "tf_map_vote_client.h"
 #include "utils.h"
 
 #define MAX_LOGO_FRAMES 56
@@ -53,6 +54,7 @@ extern void TF_MigrateBinds( void );	// hud.cpp (P12o)
 
 int CHud :: Redraw( float flTime, int intermission )
 {
+	TF_MapVote_Frame();	// P15ca.17 (the test build runs its dev script here)
 #ifdef TF_DEV_TESTS
 	{
 		// P15ca.2 (test build): one line whenever the view model's sequence or animation start changes, so a log shows when a draw started

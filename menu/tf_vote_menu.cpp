@@ -1,0 +1,449 @@
+/*
+tf_vote_menu.cpp - Tactical Force P15ca.17: the end-of-match vote screen (menu_amd64.dll, command menu_tfvote_ingame)
+Stage 1: three big tiles (Default, Team Deathmatch, Free For All). Stage 2: up to six map tiles with the levelshot when the engine has one. After the vote: the winning map.
+The screen reads the client cvars tf_vote_state / tf_vote_options (client/tf_map_vote_client.cpp bridges the user message TFVote) and clicks send "tf_vote <n>".
+Escape hides the screen; the vote goes on and the next stage reopens it (or tf_vote_menu). It opens only while a game runs. Virtual 1024 x 768 layout like every TF screen.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+
+#include "extdll_menu.h"
+#include "BaseMenu.h"
+#include "Utils.h"
+#include "keydefs.h"
+#include "FontManager.h"
+#include "FontRenderer.h"
+#include "Framework.h"
+#include "Action.h"
+#include "tf_menu_style.h"
+#include "tf_map_vote.h"
+#include "tf_create_server.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <string>
+#include <vector>
+#include <algorithm>
+
+namespace st = tf_menu_style;
+using tf_map_vote::Stage;
+
+namespace
+{
+constexpr int kTiles = tf_map_vote::kMaxMapOptions;
+constexpr int kPlayW = 280, kPlayH = 290, kPlayGap = 22, kPlayY = 296;	// below the intermission scoreboard (the top 150 units)
+constexpr int kMapW = 280, kMapH = 206, kMapGapX = 22, kMapGapY = 14, kMapY = 296;
+constexpr int kBarX = 112, kBarY = 250, kBarW = 800, kBarH = 14;
+
+bool InGameNow( void ) { return CL_IsActive() != 0; }
+
+const char *Describe( int play )
+{
+	switch( (tf_create_server::GamePlay)play )
+	{
+	case tf_create_server::GamePlay::Default: return "Rounds: the mission comes from the map";
+	case tf_create_server::GamePlay::TeamDeathmatch: return "Two teams, first to the kill limit";
+	case tf_create_server::GamePlay::FreeForAll: return "Everyone for himself";
+	default: return "";
+	}
+}
+
+int PlayIndex( const std::string &name )
+{
+	for( int i = 0; i < (int)tf_create_server::GamePlay::Count; i++ )
+		if( name == tf_create_server::GamePlayName( (tf_create_server::GamePlay)i ))
+			return i;
+	return -1;
+}
+
+class CTFVoteMenu : public CMenuFramework
+{
+public:
+	CTFVoteMenu() : CMenuFramework( "CTFVoteMenu" ) { }
+	void Show() override;
+	void Hide() override;
+	bool KeyDown( int key ) override;
+	void Draw() override;
+
+	bool OnClick( int option );			// 1-based; true = sent
+	void Close( const char *why );
+	std::string StateLine( void ) const;
+	void Poll( void );				// the cvars changed: take them
+	bool Escape( void );
+
+private:
+	void _Init() override;
+	void _VidInit() override;
+	void Layout( void );				// tiles for the current stage and options
+	void Refresh( void );				// texts, frames, bar
+	CMenuAction &Mk( CMenuAction &a, const char *text, int x, int y, int w, int h, unsigned int color = 0, unsigned int focus = 0, bool inactive = true, EFontSizes font = QM_SMALLFONT );
+	void RestoreRenderWorld( void );
+	void Place( CMenuAction &a, int x, int y, int w, int h ) { a.SetRect( x + m_shift, y, w, h ); a.CalcPosition(); a.CalcSizes(); }
+	static void CbTile( CMenuBaseItem *s, void *ex );
+
+	CMenuAction m_title, m_context, m_barTrack, m_barFill, m_barText, m_hint;
+	CMenuAction m_tile[kTiles], m_pic[kTiles], m_name[kTiles], m_line[kTiles], m_count[kTiles];
+	tf_map_vote::State m_state = { 0, Stage::None, 0.0f, 0, 0, {} };
+	int m_seq = -1;
+	int m_stateTime = 0;				// uiStatic.realTime when the state arrived
+	std::string m_optionsText;
+	std::string m_ctx;
+	std::vector<std::string> m_options;
+	int m_shown = 0;				// tiles in use
+	bool m_renderWorldOwned = false;
+	char m_renderWorldSaved[16] = "";
+	int m_shift = 0;
+	HFont m_nameFont = 0;
+	int m_nameFontTall = 0;
+	char m_titleText[96] = "", m_ctxText[96] = "", m_barLabel[32] = "";
+	char m_nameText[kTiles][40] = {}, m_lineText[kTiles][64] = {}, m_countText[kTiles][24] = {};
+	char m_picPath[kTiles][96] = {};
+	bool m_hasPic[kTiles] = {};
+	bool m_hadStage = false;
+};
+
+void CTFVoteMenu::CbTile( CMenuBaseItem *s, void *ex )
+{
+	static_cast<CTFVoteMenu *>( s->Parent())->OnClick( (int)(intptr_t)ex + 1 );
+}
+
+CMenuAction &CTFVoteMenu::Mk( CMenuAction &a, const char *text, int x, int y, int w, int h, unsigned int color, unsigned int focus, bool inactive, EFontSizes font )
+{
+	a.szName = text;
+	a.SetRect( x, y, w, h );
+	a.SetCharSize( font );
+	a.eTextAlignment = QM_CENTER;
+	a.colorBase = st::Text();
+	a.colorFocus = st::Text();
+	a.bIgnoreColorstring = true;
+	if( color )
+		a.SetBackground( color, focus ? focus : color );
+	if( inactive )
+		a.iFlags |= QMF_INACTIVE;
+	return a;
+}
+
+void CTFVoteMenu::_Init()
+{
+	Mk( m_title, m_titleText, 112, 152, 800, 48, 0, 0, true, QM_BIGFONT );
+	m_title.colorBase = st::Amber();
+	Mk( m_context, m_ctxText, 112, 202, 800, 30, 0, 0, true );
+	m_context.colorBase = st::Dim();
+	Mk( m_barTrack, "", kBarX, kBarY, kBarW, kBarH, st::Graphite(), st::Graphite());
+	Mk( m_barFill, "", kBarX, kBarY, kBarW, kBarH, st::TabOn(), st::TabOn());
+	Mk( m_barText, m_barLabel, kBarX + kBarW + 8, kBarY - 6, 60, 26, 0, 0, true );
+	m_barText.eTextAlignment = QM_LEFT;
+	Mk( m_hint, "Click a tile to vote; you can change it until the time is up. Esc hides this screen.", 62, 732, 900, 30, 0, 0, true );
+	m_hint.colorBase = st::Dim();
+	for( int i = 0; i < kTiles; i++ )
+	{
+		Mk( m_tile[i], "", 0, 0, kMapW, kMapH, st::Cell(), st::CellFocus(), false );
+		m_tile[i].onReleased = CbTile;
+		m_tile[i].onReleased.pExtra = (void *)(intptr_t)i;
+		Mk( m_pic[i], "", 0, 0, 10, 10 );
+		Mk( m_name[i], m_nameText[i], 0, 0, 100, 40, 0, 0, true, QM_BIGFONT );
+		Mk( m_line[i], m_lineText[i], 0, 0, 100, 30 );
+		m_line[i].colorBase = st::Dim();
+		Mk( m_count[i], m_countText[i], 0, 0, 100, 30 );
+		m_count[i].colorBase = st::Amber();
+	}
+	AddItem( m_title ); AddItem( m_context ); AddItem( m_barTrack ); AddItem( m_barFill ); AddItem( m_barText ); AddItem( m_hint );
+	for( int i = 0; i < kTiles; i++ )
+	{
+		AddItem( m_tile[i] ); AddItem( m_pic[i] ); AddItem( m_name[i] ); AddItem( m_line[i] ); AddItem( m_count[i] );
+	}
+}
+
+void CTFVoteMenu::_VidInit()
+{
+	if( m_renderWorldOwned && !InGameNow())
+		RestoreRenderWorld();
+	int shift = ( uiStatic.width - 1024 ) / 2;	// the layout is 1024 wide: centred on a wider window
+	if( shift < 0 )
+		shift = 0;
+	for( int i = 0; i < ItemCount(); i++ )
+		GetItemByIndex( i )->pos.x += shift - m_shift;
+	m_shift = shift;
+	// the tile names use their own font: the big menu font is too wide for "Team Deathmatch" in a tile (the menu has only three fixed sizes)
+	const int tall = (int)( 27 * uiStatic.scaleY );
+	if( !g_FontMgr->GetIFontFromHandle( m_nameFont ) || m_nameFontTall != tall )
+	{
+		m_nameFont = CFontBuilder( "Trebuchet MS", tall, 500 ).Create();
+		m_nameFontTall = tall;
+	}
+	for( int i = 0; i < kTiles; i++ )
+	{
+		m_name[i].font = m_nameFont;
+		m_name[i].charSize = 27;
+	}
+}
+
+void CTFVoteMenu::RestoreRenderWorld( void )
+{
+	if( !m_renderWorldOwned )
+		return;
+	EngFuncs::CvarSetString( "ui_renderworld", m_renderWorldSaved );
+	m_renderWorldOwned = false;
+}
+
+void CTFVoteMenu::Show()
+{
+	if( !InGameNow())
+		return;
+	if( !m_renderWorldOwned )
+	{
+		snprintf( m_renderWorldSaved, sizeof( m_renderWorldSaved ), "%s", EngFuncs::GetCvarString( "ui_renderworld" ));	// the game is drawn behind the screen; Hide puts the user's value back
+		EngFuncs::CvarSetString( "ui_renderworld", "1" );
+		m_renderWorldOwned = true;
+	}
+	m_seq = -1;	// take the current state at once
+	CMenuFramework::Show();
+	Poll();
+	Con_DPrintf( "TFVOTEMENU open stage=%s options=%d\n", tf_map_vote::StageName( m_state.stage ), (int)m_options.size());
+}
+
+void CTFVoteMenu::Hide()
+{
+	RestoreRenderWorld();
+	CMenuFramework::Hide();
+}
+
+void CTFVoteMenu::Close( const char *why )
+{
+	Con_DPrintf( "TFVOTEMENU close why=%s\n", why );
+	Hide();
+}
+
+bool CTFVoteMenu::Escape( void )
+{
+	Close( "escape" );
+	return true;
+}
+
+bool CTFVoteMenu::KeyDown( int key )
+{
+	if( UI::Key::IsEscape( key ))
+		return Escape();
+	return CMenuFramework::KeyDown( key );
+}
+
+bool CTFVoteMenu::OnClick( int option )
+{
+	if(( m_state.stage != Stage::Play && m_state.stage != Stage::Map ) || option < 1 || option > (int)m_options.size())
+		return false;
+	Con_DPrintf( "TFVOTEMENU click option=%d\n", option );
+	char cmd[32];
+	snprintf( cmd, sizeof( cmd ), "tf_vote %d\n", option );
+	EngFuncs::ClientCmd( false, cmd );
+	return true;
+}
+
+void CTFVoteMenu::Poll( void )
+{
+	tf_map_vote::State s;
+	if( !tf_map_vote::ParseStateText( EngFuncs::GetCvarString( "tf_vote_state" ), s ))
+		return;
+	if( s.seq == m_seq )
+		return;
+	m_seq = s.seq;
+	if( s.stage != Stage::Play && s.stage != Stage::Map && s.stage != Stage::Show )
+	{
+		m_state = s;
+		if( IsVisible())
+			Close( "end" );	// the level changed or the vote is over
+		return;
+	}
+	m_state = s;
+	m_stateTime = uiStatic.realTime;
+	const char *opts = EngFuncs::GetCvarString( "tf_vote_options" );
+	if( m_optionsText != opts )
+	{
+		m_optionsText = opts;
+		std::vector<std::string> all = tf_map_vote::SplitOptions( opts );
+		m_ctx = all.empty() ? "" : all[0];
+		m_options.assign( all.begin() + ( all.empty() ? 0 : 1 ), all.end());
+	}
+	Layout();
+	Refresh();
+}
+
+void CTFVoteMenu::Layout( void )
+{
+	const int n = std::min( (int)m_options.size(), kTiles );
+	m_shown = n;
+	const bool play = m_state.stage == Stage::Play;
+	const bool show = m_state.stage == Stage::Show;
+	for( int i = 0; i < kTiles; i++ )
+	{
+		const bool on = i < n;
+		int x = 0, y = 0, w = 0, h = 0;
+		if( play )
+		{
+			w = kPlayW; h = kPlayH;
+			const int total = n * kPlayW + ( n - 1 ) * kPlayGap;
+			x = ( 1024 - total ) / 2 + i * ( kPlayW + kPlayGap );
+			y = kPlayY;
+		}
+		else if( show )
+		{
+			w = 420; h = 330;	// the winner only, large
+			x = ( 1024 - w ) / 2;
+			y = 290;
+		}
+		else
+		{
+			w = kMapW; h = kMapH;
+			const int cols = n <= 3 ? n : 3;
+			const int total = cols * kMapW + ( cols - 1 ) * kMapGapX;
+			x = ( 1024 - total ) / 2 + ( i % 3 ) * ( kMapW + kMapGapX );
+			y = kMapY + ( i / 3 ) * ( kMapH + kMapGapY );
+		}
+		const bool visible = on && ( !show || i == m_state.winner - 1 );
+		const int picH = play ? 0 : ( show ? 190 : 90 );
+		const int nameY = y + ( play ? 56 : ( show ? 206 : 100 ));
+		const int lineY = nameY + ( play ? 66 : ( show ? 46 : 40 ));
+		Place( m_tile[i], x, y, w, h );
+		Place( m_pic[i], x + 8, y + 6, w - 16, picH );
+		Place( m_name[i], x, nameY, w, 38 );
+		Place( m_line[i], x + 10, lineY, w - 20, play ? 90 : 26 );
+		Place( m_count[i], x, y + h - ( play ? 40 : 36 ), w, 28 );
+		m_tile[i].SetVisibility( visible );
+		m_pic[i].SetVisibility( visible && picH > 0 && m_hasPic[i] );
+		m_name[i].SetVisibility( visible );
+		m_line[i].SetVisibility( visible );
+		m_count[i].SetVisibility( visible );
+	}
+}
+
+void CTFVoteMenu::Refresh( void )
+{
+	const bool play = m_state.stage == Stage::Play;
+	const bool show = m_state.stage == Stage::Show;
+	if( play )
+	{
+		snprintf( m_titleText, sizeof( m_titleText ), "Vote: next game play" );
+		snprintf( m_ctxText, sizeof( m_ctxText ), "What do we play next?" );
+	}
+	else if( show )
+	{
+		const int w = m_state.winner - 1;
+		snprintf( m_titleText, sizeof( m_titleText ), "Next: %s", w >= 0 && w < (int)m_options.size() ? m_options[w].c_str() : "?" );
+		snprintf( m_ctxText, sizeof( m_ctxText ), "%s", m_ctx.c_str());
+	}
+	else
+	{
+		snprintf( m_titleText, sizeof( m_titleText ), "Vote: next map" );
+		snprintf( m_ctxText, sizeof( m_ctxText ), "%s", m_ctx.c_str());
+	}
+	for( int i = 0; i < m_shown; i++ )
+	{
+		const int count = i < (int)m_state.counts.size() ? m_state.counts[i] : 0;
+		snprintf( m_nameText[i], sizeof( m_nameText[i] ), "%s", m_options[i].c_str());
+		m_lineText[i][0] = '\0';
+		m_hasPic[i] = false;
+		if( play )
+		{
+			const int p = PlayIndex( m_options[i] );
+			snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", p >= 0 ? Describe( p ) : "" );
+		}
+		else
+		{
+			if( PlayIndex( m_ctx ) == (int)tf_create_server::GamePlay::Default )
+				snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", tf_create_server::DefaultPlayLabel( tf_create_server::DefaultPlayFor( m_options[i].c_str())));
+			else
+				snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", m_ctx.c_str());
+			static const char *exts[] = { "tga", "bmp", "png", "jpg" };
+			for( const char *e : exts )
+			{
+				char p[96];
+				snprintf( p, sizeof( p ), "levelshots/%s.%s", m_options[i].c_str(), e );
+				if( EngFuncs::FileExists( p, false ))
+				{
+					snprintf( m_picPath[i], sizeof( m_picPath[i] ), "%s", p );
+					m_hasPic[i] = true;
+					break;
+				}
+			}
+			if( m_hasPic[i] )
+				m_pic[i].SetBackground( m_picPath[i], PackRGBA( 255, 255, 255, 255 ));
+		}
+		if( show )
+			snprintf( m_countText[i], sizeof( m_countText[i] ), "%s", "" );
+		else
+			snprintf( m_countText[i], sizeof( m_countText[i] ), "%d vote%s", count, count == 1 ? "" : "s" );
+		const bool mine = m_state.myVote == i + 1 && !show;
+		const bool won = show && m_state.winner == i + 1;
+		m_tile[i].bDrawStroke = mine || won;
+		m_tile[i].colorStroke = won ? st::Good() : st::Amber();
+		m_tile[i].iStrokeWidth = ( mine || won ) ? 4 : 0;
+		m_tile[i].SetBackground( mine ? st::CellInLoadout() : st::Cell(), mine ? st::CellInLoadout() : st::CellFocus());
+		if( show )
+			m_tile[i].iFlags |= QMF_INACTIVE;
+		else
+			m_tile[i].iFlags &= ~QMF_INACTIVE;
+	}
+	Layout();	// the pictures are known now
+}
+
+void CTFVoteMenu::Draw()
+{
+	if( m_renderWorldOwned && !InGameNow())
+	{
+		Close( "end" );
+		return;
+	}
+	Poll();
+	// the countdown: the seconds left when the state arrived minus the time since
+	float left = m_state.secondsLeft - ( uiStatic.realTime - m_stateTime ) / 1000.0f;
+	if( left < 0.0f ) left = 0.0f;
+	const float len = m_state.stage == Stage::Play ? tf_map_vote::kPlaySeconds : ( m_state.stage == Stage::Map ? tf_map_vote::kMapSeconds : tf_map_vote::kShowSeconds );
+	float f = left / len;
+	if( f > 1.0f ) f = 1.0f;
+	int w = (int)( kBarW * f );
+	if( w < 1 ) w = 1;
+	m_barFill.size.w = w;
+	m_barFill.CalcSizes();
+	snprintf( m_barLabel, sizeof( m_barLabel ), "%d s", (int)( left + 0.99f ));
+	CMenuFramework::Draw();
+}
+
+std::string CTFVoteMenu::StateLine( void ) const
+{
+	std::string s = "TFVOTEMENUSTATE visible=" + std::string( IsVisible() ? "1" : "0" ) + " stage=" + tf_map_vote::StageName( m_state.stage ) + " seq=" + std::to_string( m_seq )
+		+ " title=\"" + m_titleText + "\" context=\"" + m_ctxText + "\" myVote=" + std::to_string( m_state.myVote ) + " winner=" + std::to_string( m_state.winner ) + " tiles=";
+	for( int i = 0; i < m_shown; i++ )
+		s += ( i ? "|" : "" ) + std::string( m_nameText[i] ) + "[" + m_lineText[i] + "," + m_countText[i] + ( m_hasPic[i] ? ",pic" : "" ) + "]";
+	return s;
+}
+}
+
+ADD_MENU( menu_tfvote_ingame, CTFVoteMenu, UI_TFVote_Menu );
+
+#ifdef TF_DEV_TESTS
+// Test build only: tf_dev_mapvote_menu <open|state|click n|escape> drives the screen without a mouse through the handlers the widgets call.
+static void TFDevMapVoteMenu_f( void )
+{
+	const char *a = EngFuncs::CmdArgc() > 1 ? EngFuncs::CmdArgv( 1 ) : "";
+	CTFVoteMenu *m = menu_tfvote_ingame;
+	if( !m )
+		return;
+	if( !strcmp( a, "open" ))
+		m->Show();
+	else if( !strcmp( a, "click" ))
+		Con_Printf( "TFMENU mapvote click %s\n", m->OnClick( EngFuncs::CmdArgc() > 2 ? atoi( EngFuncs::CmdArgv( 2 )) : 0 ) ? "ok" : "refused" );
+	else if( !strcmp( a, "escape" ))
+		m->Escape();
+	else if( strcmp( a, "state" ))
+	{
+		Con_Printf( "tf_dev_mapvote_menu <open|state|click n|escape>\n" );
+		return;
+	}
+	m->Poll();
+	Con_Printf( "%s\n", m->StateLine().c_str());
+}
+ADD_COMMAND( tf_dev_mapvote_menu, TFDevMapVoteMenu_f );
+#endif

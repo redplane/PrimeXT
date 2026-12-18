@@ -359,7 +359,7 @@ public:
 	virtual void EndMultiplayerGame( void ) { GoToIntermission(); }
 
 protected:
-	virtual void ChangeLevel( void );
+	virtual void ChangeLevel( const char *chosenMap = nullptr, const char *tfMode = nullptr );	// P15ca.17: the voted map and (optional) tf_mode; none = the random pick
 	virtual void GoToIntermission( void );
 	float m_flIntermissionEndTime;
 	BOOL m_iEndIntermissionButtonHit;

@@ -144,6 +144,7 @@ if(BUILD_MENU)
 	target_sources(menu PRIVATE
 		"${CMAKE_SOURCE_DIR}/menu/tf_loadout_menu.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_loadout_gate.cpp"
+		"${CMAKE_SOURCE_DIR}/menu/tf_vote_menu.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_menu_hooks.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_menu_entry.cpp"
 		"${CMAKE_SOURCE_DIR}/menu/tf_create_server_menu.cpp"
@@ -158,6 +159,7 @@ if(BUILD_MENU)
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_handshake.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_team_choice.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_create_server.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_map_vote.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_game_mode.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_vip_rules.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/weapons/tf_map_loadout.cpp"
