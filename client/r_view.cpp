@@ -17,6 +17,7 @@
 #include "tf_view_frame.h"
 #include "tf_intermission_view.h"
 #include "tf_eye_height.h"
+#include "tf_spectate_client.h"
 #include <mathlib.h>
 #include <vector>
 
@@ -1118,6 +1119,69 @@ void V_CalcFirstPersonRefdef( struct ref_params_s *pparams )
 }
 
 //==========================
+// V_CalcSpectatorRefdef (P15ca.15)
+// A dead player watching the round: first person = the watched player's eye (his origin + the server's view height, his angles; the player pitch is
+// sent divided by -3) with his view model, chase = behind him, roam = the stock free camera. The server put the spectator's own origin on the
+// watched player, so the engine's visibility is already his.
+//==========================
+void V_CalcSpectatorRefdef( struct ref_params_s *pparams )
+{
+	cl_entity_t *view = GET_VIEWMODEL();
+	const int mode = gHUD.m_iObserverMode;
+	const int target = tf_spectate_client::Target();
+	cl_entity_t *ent = target > 0 ? GET_ENTITY( target ) : NULL;
+
+	if( mode == OBS_ROAMING || !ent || !ent->player || ( mode != OBS_IN_EYE && mode != OBS_CHASE_FREE ))
+	{
+		// a free camera, or nobody to follow (the fixed death view): the predicted position and the player's own mouse angles
+		pparams->vieworg = pparams->simorg;
+		pparams->vieworg += pparams->viewheight;
+		pparams->viewangles = pparams->cl_viewangles;
+		if( view )
+			view->model = NULL;
+		return;
+	}
+
+	Vector eye = ent->origin;
+	eye += pparams->viewheight;
+	Vector angles = ent->angles;
+	angles[PITCH] *= -3.0f;
+	angles[ROLL] = 0.0f;
+	if( angles[PITCH] > 180.0f )
+		angles[PITCH] -= 360.0f;
+
+#ifdef TF_DEV_TESTS
+	{
+		static float s_next = 0.0f;
+		if( pparams->time >= s_next || pparams->time + 1.0f < s_next )
+		{
+			s_next = pparams->time + 1.0f;
+			gEngfuncs.Con_Printf( "TFSPECVIEW mode=%d target=%d eye=(%.1f %.1f %.1f) ang=(%.1f %.1f %.1f) entang=(%.1f %.1f %.1f) cur=(%.1f %.1f %.1f) viewheight=%.1f simorg=(%.1f %.1f %.1f)\n", mode, target, eye[0], eye[1], eye[2], angles[0], angles[1], angles[2],
+				ent->angles[0], ent->angles[1], ent->angles[2], ent->curstate.angles[0], ent->curstate.angles[1], ent->curstate.angles[2], pparams->viewheight[2], pparams->simorg[0], pparams->simorg[1], pparams->simorg[2] );
+		}
+	}
+#endif
+	if( mode == OBS_CHASE_FREE )
+	{
+		V_GetChaseOrigin( angles, eye, cl_chasedist->value, pparams->vieworg );
+		pparams->viewangles = angles;
+		if( view )
+			view->model = NULL;
+		return;
+	}
+
+	pparams->vieworg = eye;
+	pparams->viewangles = angles;
+	AngleVectors( angles, pparams->forward, pparams->right, pparams->up );
+	if( view )
+	{
+		view->origin = eye;
+		view->origin.z += tf_viewmodel_style::OriginUp( R_ViewModelProfile(), pparams->viewsize );
+		view->angles = angles;
+	}
+}
+
+//==========================
 // V_CalcRefdef
 //==========================
 extern void TF_NoteViewMovement( const float *simvel, int onground );
@@ -1137,6 +1201,10 @@ void V_CalcRefdef( struct ref_params_s *pparams )
 	if( pparams->intermission )
 	{
 		V_CalcIntermisionRefdef( pparams, beginIntermission );
+	}
+	else if( gHUD.m_iObserverMode != 0 )
+	{
+		V_CalcSpectatorRefdef( pparams );	// P15ca.15
 	}
 	else if( pparams->viewentity > pparams->maxclients )
 	{

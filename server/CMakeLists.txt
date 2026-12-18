@@ -63,6 +63,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_spawn_file_server.cpp"
 	"tf_intermission_server.cpp"
 	"tf_kill_mark_server.cpp"
+	"tf_spectate.cpp"	# P15ca.15
 	"tf_intermission_join.cpp"
 	"tf_player_grenade.cpp"
 	"tf_player_melee.cpp"
@@ -111,6 +112,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_round_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_mission_result.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_kill_mark.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_spectate_rules.cpp"	# P15ca.15
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_tdm_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_corpse_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_gore.cpp"

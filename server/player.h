@@ -246,6 +246,7 @@ public:
 	float m_flTfLastApply = -1000.0f;	// P15aq.3: the time of the last accepted tf_loadout_apply (not saved)
 	float m_flTfNextStatus = 0.0f;		// P15aq.3: the next time the loadout verdict is checked for the status push (not saved)
 	int m_iTfVerdictSent = -1;		// P15aq.3: the last verdict sent in TFLoadout (-1 = none yet; not saved)
+	int m_iTfKillerIndex = 0;	// P15ca.15: the player index of the killer of the last death (0 = the world, an NPC, himself; not saved)
 	float m_flTfDiedAt = 0.0f;	// P15bm.1: gpGlobals->time of the last death (CBasePlayer::Killed); the body hides this long after it in team deathmatch / free-for-all (not saved)
 	float m_flTfSpawnTime = -1000.0f;	// P15aq.3: gpGlobals->time of the last spawn (not saved); the "weapon-used" log shows the seconds since
 	int m_iTfSpawnPressed = 0;		// P15aq.3: the buttons "newly pressed" in the frame of the last spawn (the press that respawned the player is no weapon action; not saved)

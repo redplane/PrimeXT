@@ -424,6 +424,19 @@ private:
 //
 //-----------------------------------------------------
 //
+// Tactical Force P15ca.15: the spectator bar and the TFSpec message (hud_spectate.cpp)
+class CHudSpectate: public CHudBase
+{
+public:
+	int Init( void );
+	int VidInit( void );
+	int Draw( float flTime );
+	int MsgFunc_TFSpec( const char *pszName, int iSize, void *pbuf );
+};
+
+//
+//-----------------------------------------------------
+//
 // Tactical Force P15f: the round clock (bottom centre) and the TFRound message (hud_round_clock.cpp)
 class CHudRoundClock: public CHudBase
 {
@@ -718,6 +731,7 @@ public:
 	CHudSpreadDebug	m_SpreadDebug;
 	CHudProgressBar	m_ProgressBar;	// P15e
 	CHudRoundClock	m_RoundClock;	// P15f
+	CHudSpectate	m_Spectate;	// P15ca.15
 	CHudBombNotify	m_BombNotify;	// P15g
 	CHudMissionResult	m_MissionResult;	// P15h
 	CHudKillMark	m_KillMark;	// P15ca.6
