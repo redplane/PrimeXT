@@ -43,6 +43,7 @@
 #include "game.h"
 #include "hltv.h"
 #include "user_messages.h"
+#include "tf_killcam_server.h"
 #include "tf_radar.h"
 #include "ropes/CRope.h"
 #include "mathlib.h"
@@ -712,6 +713,7 @@ void CBasePlayer::Killed( entvars_t *pevAttacker, int iGib )
 		m_pActiveItem->Holster( );
 
 	g_pGameRules->PlayerKilled( this, pevAttacker, g_pevLastInflictor );
+	tf_killcam_server::OnKilled( this, pevAttacker, g_pevLastInflictor );	// P15ca.14: the killcam (the scores are updated)
 
 	if ( m_pTank != NULL )
 	{
@@ -1296,6 +1298,10 @@ void CBasePlayer::PlayerDeathThink(void)
 	pev->effects |= EF_NOINTERP;
 	pev->framerate = 0.0;
 
+	// P15ca.14: a killcam streams or plays: nothing below (respawn, death camera) until it ends
+	if ( pev->deadflag == DEAD_DEAD && tf_killcam_server::Holds( this ))
+		return;
+
 	BOOL fAnyButtonDown = (pev->button & ~IN_SCORE );
 	
 	// wait for all buttons released
@@ -1814,6 +1820,7 @@ void CBasePlayer::PreThink(void)
 	// UNDONE: Do we need auto-repeat?
 	m_afButtonPressed =  buttonsChanged & pev->button;		// The changed ones still down are "pressed"
 	m_afButtonReleased = buttonsChanged & (~pev->button);	// The ones not down are "released"
+	tf_killcam_server::OnButtons( this );	// P15ca.14: Space skips a killcam
 
 	g_pGameRules->PlayerThink( this );
 
@@ -3045,6 +3052,7 @@ void CBasePlayer::Spawn( void )
 	else
 		g_pGameRules->PlayerSpawn( this );
 	tf_kill_mark_server::OnPlayerSpawn( this );	// P15ca.6: the kill streak ends with the respawn
+	tf_killcam_server::OnSpawn( this );	// P15ca.14: a new life: the recording starts again
 
 	// create a cinematic collision box
 	m_pUserData = WorldPhysic->CreateBoxFromEntity( this );

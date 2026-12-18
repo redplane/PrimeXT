@@ -3,6 +3,7 @@
 //=======================================================================
 
 #include "hud.h"
+#include "tf_killcam_client.h"
 #include "utils.h"
 #include "parsemsg.h"
 #include "minimap_markers.h"
@@ -124,6 +125,7 @@ void CHud :: Init( void )
 	m_BombNotify.Init();	// P15g
 	m_MissionResult.Init();	// P15h
 	m_KillMark.Init();	// P15ca.6
+	tf_killcam_client::Init();	// P15ca.14
 #ifdef TF_DEV_TESTS
 	m_TestBuildTag.Init();	// P14e
 #endif
@@ -327,6 +329,7 @@ void CHud :: VidInit( void )
 	m_BombNotify.VidInit();
 	m_MissionResult.VidInit();	// P15h
 	m_KillMark.VidInit();	// P15ca.6
+	tf_killcam_client::Reset();	// P15ca.14
 #ifdef TF_DEV_TESTS
 	m_TestBuildTag.VidInit();
 	m_Meter.VidInit();	// P15ae

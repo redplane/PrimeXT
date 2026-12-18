@@ -4,6 +4,7 @@
 //=======================================================================
 
 #include "hud.h"
+#include "tf_killcam_client.h"
 #include "utils.h"
 #include "r_view.h"
 #include "ref_params.h"
@@ -1198,7 +1199,11 @@ void V_CalcRefdef( struct ref_params_s *pparams )
 
 	const bool beginIntermission = g_intermissionView.Begin( pparams->intermission != 0 );	// P15be.1: true on the first intermission frame only
 
-	if( pparams->intermission )
+	if( tf_killcam_client::Active())
+	{
+		tf_killcam_client::CalcRefdef( pparams );	// P15ca.14: through the killer's eyes (a final killcam also plays over the intermission)
+	}
+	else if( pparams->intermission )
 	{
 		V_CalcIntermisionRefdef( pparams, beginIntermission );
 	}

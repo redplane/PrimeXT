@@ -398,3 +398,20 @@ Decision TF_Occlusion_Decide( edict_t *ent, CBaseEntity *pEntity, edict_t *host,
 		ALERT( at_aiconsole, "TFVIS host=%d ent=%d %s -> %s\n", hostIdx, e, isPlayer ? "player" : "item", result == Decision::Full ? "visible" : "hidden" );
 	return result;
 }
+
+// P15ca.14: the P13q line test between a recorded eye and a recorded player box (the same target points, margin and world trace), for the killcam build
+bool TF_Occlusion_ClearLine( const Vector &eye, const Vector &absmin, const Vector &absmax, const Vector &head, edict_t *ignore, int *traces )
+{
+	using namespace tf_occlusion;
+	const Params prm = CurrentParams();
+	Vec3 tp[kMaxTargetPoints];
+	const int nt = TargetPoints( ToVec3( absmin ), ToVec3( absmax ), MakeVec3( 0, 0, 0 ), 0.0f, prm.margin, true, ToVec3( head ), tp );
+	const Vec3 e = ToVec3( eye );
+	for( int i = 0; i < nt; i++ )
+	{
+		if( traces ) ( *traces )++;
+		if( Clear( ignore, e, tp[i] ))
+			return true;
+	}
+	return false;
+}

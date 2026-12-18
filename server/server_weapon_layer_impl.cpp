@@ -18,6 +18,7 @@ GNU General Public License for more details.
 #include "weapons/tf_shoot_anim.h"
 #include "physcallback.h"
 #include "server_weapon_layer_impl.h"
+#include "tf_killcam_server.h"
 #include "gamerules.h"
 #include "game.h"
 #include "tf_item_push_server.h"
@@ -146,6 +147,7 @@ Vector CServerWeaponLayerImpl::GetAutoaimVector(float delta)
 Vector CServerWeaponLayerImpl::FireBullets(int bullets, Vector origin, matrix3x3 orientation, float distance, float spread, int bulletType, uint32_t seed, int damage)
 {
 	// P14d: the bullet loop is shared with the NPCs (tf_bullets.cpp); the player path passes no damage filter
+	tf_killcam_server::OnShot( m_pWeapon->m_pPlayer, m_pWeapon->iWeaponID());	// P15ca.14: the shot list of the killcam
 	TFRadar_OnPlayerShot( m_pWeapon->m_pPlayer );	// P15by.1: every player gun shot (a multi-pellet pull is one call): enemies within 25 m hear it, the shooter shows on their minimap
 	return TF_FireBullets( m_pWeapon->m_pPlayer, bullets, origin, orientation, distance, spread, bulletType, seed, damage, nullptr );
 }
@@ -163,6 +165,7 @@ void CServerWeaponLayerImpl::SetPlayerAmmo(int ammoType, int count)
 void CServerWeaponLayerImpl::SetPlayerWeaponAnim(int anim)
 {
 	m_pWeapon->m_pPlayer->pev->weaponanim = anim;
+	tf_killcam_server::OnWeaponAnim( m_pWeapon->m_pPlayer, anim );	// P15ca.14
 }
 
 void CServerWeaponLayerImpl::SetPlayerViewmodel(std::string_view model)

@@ -47,6 +47,7 @@ GNU General Public License for more details.
 
 void TF_VmFlash_Retarget( const Vector &pos );	// entity.cpp (P15ca.11)
 #include "tf_viewmodel_style.h"
+#include "tf_killcam_client.h"
 #include <set>
 #include <string>
 #include "tf_load_entity.h"
@@ -2296,7 +2297,7 @@ void CStudioModelRenderer :: StudioDrawDebug( cl_entity_t *e )
 	// ignore in thirdperson, camera view or client is died
 	if (e == GET_VIEWMODEL())
 	{
-		if( FBitSet( RI->params, RP_THIRDPERSON ) || CL_IsDead() || !UTIL_IsLocal( RI->view.entity ))
+		if( FBitSet( RI->params, RP_THIRDPERSON ) || ( CL_IsDead() && !tf_killcam_client::Active()) || !UTIL_IsLocal( RI->view.entity ))	// P15ca.14: a killcam shows the killer's view model to the dead
 			return;
 
 		if( !RP_NORMALPASS( ))
@@ -3092,7 +3093,7 @@ void CStudioModelRenderer :: RunViewModelEvents( void )
 		return;
 
 	// ignore in thirdperson, camera view or client is died
-	if( FBitSet( RI->params, RP_THIRDPERSON ) || CL_IsDead() || !UTIL_IsLocal( RI->view.entity ))
+	if( FBitSet( RI->params, RP_THIRDPERSON ) || ( CL_IsDead() && !tf_killcam_client::Active()) || !UTIL_IsLocal( RI->view.entity ))	// P15ca.14: a killcam shows the killer's view model to the dead
 		return;
 
 	if( !RP_NORMALPASS( )) return;
@@ -3266,7 +3267,7 @@ void CStudioModelRenderer :: DrawViewModel( void )
 		return;
 
 	// ignore in thirdperson, camera view or client is died
-	if( FBitSet( RI->params, RP_THIRDPERSON ) || CL_IsDead() || !UTIL_IsLocal( RI->view.entity ))
+	if( FBitSet( RI->params, RP_THIRDPERSON ) || ( CL_IsDead() && !tf_killcam_client::Active()) || !UTIL_IsLocal( RI->view.entity ))	// P15ca.14
 		return;
 
 	// P15be.1: the weapon is hidden in the intermission view

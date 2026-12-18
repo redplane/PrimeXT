@@ -11,7 +11,6 @@ the Free Software Foundation, either version 3 of the License, or
 #ifdef TF_DEV_TESTS
 
 #include "hud.h"
-#include "cl_util.h"
 #include "tf_killcam.h"
 #include "tf_round_rules.h"
 #include <math.h>

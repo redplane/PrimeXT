@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "extdll.h"
+#include "tf_killcam_server.h"
 #include "util.h"
 #include "cbase.h"
 #include "player.h"
@@ -340,7 +341,7 @@ ITfGameMode *Active( void )
 
 bool RoundFrozen( void )
 {
-	return CTeamRoundModeBase::Frozen();
+	return CTeamRoundModeBase::Frozen() || tf_killcam_server::FreezesPlayers();	// P15ca.14: the final killcam freezes alive players too
 }
 
 #ifdef TF_DEV_TESTS

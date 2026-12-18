@@ -10,6 +10,7 @@
 #include <memory.h>
 
 #include "hud.h"
+#include "tf_killcam_client.h"
 #include "utils.h"
 #include "tf_spectate_client.h"
 #include "const.h"
@@ -52,6 +53,8 @@ HUD_AddEntity
 */
 int DLLEXPORT HUD_AddEntity(int type, struct cl_entity_s *ent, const char *modelname)
 {
+	if( tf_killcam_client::SuppressEntity( type, ent ))
+		return 0;	// P15ca.14: the live players are not drawn while a killcam plays (the replay draws its own)
 	if( type == ET_PLAYER && tf_spectate_client::WatchesInEye( ent->index ))
 		return 0;	// P15ca.15: his own body would block the camera in first person
 	TF_NetModel_LogPlayer( ent );	// P13n
@@ -298,6 +301,7 @@ void DLLEXPORT HUD_CreateEntities( void )
 
 	tf_delayed_shells::Process( gEngfuncs.GetClientTime());	// P11o: spawn the shells that are due (AWP, 0.55 s after the shot)
 
+	tf_killcam_client::CreateEntities();	// P15ca.14: the puppets and the shot effects of a killcam
 	TF_BackWeapon_CreateEntities();	// P13e: the primary weapon on the back of every player that does not hold it
 	TF_VmFlash_Frame();	// P13u: the first-person muzzle flash, rebuilt every frame at the tracked barrel tip
 	TF_MuzzleDebug_Frame();	// P13t

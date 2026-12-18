@@ -98,6 +98,7 @@ list(APPEND CLDLL_SOURCES
 	"hud_font_metrics.cpp"
 	"minimap_selftest.cpp"
 	"tf_killcam_selftest.cpp"
+	"tf_killcam_client.cpp"
 	"input.cpp"
 	"input_xash3d.cpp"
 	"input_mouse.cpp"

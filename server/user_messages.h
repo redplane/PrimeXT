@@ -33,6 +33,7 @@ extern int gmsgTFBomb;	// P15e: the bomb state (no position)
 extern int gmsgTFMapReset;	// P15j: the round restart cleaned the map
 extern int gmsgTFMission;	// P15h: the mission-result image (0 clear, 1 success, 2 failed)
 extern int gmsgTFSpec;	// P15ca.15: the spectator view: byte view (OBS_*), byte target, byte setting, byte target health
+extern int gmsgTFKillcam;	// P15ca.14: the killcam replay stream (size -1)
 extern int gmsgTFKillMark;	// P15ca.6: the kill mark image (byte tf_kill_mark::Mark)
 extern int gmsgTFRound;	// P15f: the round phase, clock, number, winner and the team wins
 extern int gmsgTFBombSnd;	// P15e: a bomb sound at a point, only for clients allowed by the team visibility rule
