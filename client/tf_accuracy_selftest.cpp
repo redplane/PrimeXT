@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/glock18.h"
 #include "weapons/deagle.h"
 #include "weapons/fiveseven.h"
+#include "weapons/beretta_m9.h"
 #include "weapons/galil.h"
 #include "weapons/ump45.h"
 #include "weapons/ak47.h"
@@ -987,6 +988,38 @@ static void TestFiveSevenProfile( void )
 	Check( Near( NextAccuracy( *d, a ), 0.725f ), "Five-seveN: the accuracy clamps at the minimum 0.725" );
 	a.age = 99.0f;
 	Check( Near( NextAccuracy( *d, a ), 0.92f ), "Five-seveN: the accuracy clamps at the maximum 0.92" );
+}
+
+// P15ca.8: the Beretta M9 profile (CS Elites values: air 1.3, moving 0.175, ducking 0.08, standing 0.1; accuracy 0.55..0.88, default sustained-fire rule)
+static void TestBerettaM9Profile( void )
+{
+	const Profile *d = GetProfile( WEAPON_BERETTAM9 );
+	Check( d && d->kind == ProfileKind::Pistol && !strcmp( d->csName, "Beretta M9" ), "GetProfile 46 -> the Beretta M9, Pistol archetype" );
+	if( !d )
+		return;
+	Check( Near( d->primary.air, 1.3f ) && Near( d->primary.move, 0.175f ) && Near( d->primary.duck, 0.08f ) && Near( d->primary.stand, 0.1f )
+		&& Near( d->secondary.air, 1.3f ) && Near( d->secondary.stand, 0.1f ) && Near( d->accMin, 0.55f ) && Near( d->accMax, 0.88f ) && Near( d->window, 0.325f ) && Near( d->rate, 0.275f ),
+		"the Beretta M9 profile has the CS numbers (air 1.3, move 0.175, duck 0.08, stand 0.1, acc 0.55 .. 0.88, window 0.325, rate 0.275)" );
+	State s;
+	ResetState( *d, s );
+	Check( Near( NextSpread( *d, FireMode::Primary, s, STILL ), 0.0120f ) && Near( NextSpread( *d, FireMode::Primary, s, DUCK ), 0.0096f )
+		&& Near( NextSpread( *d, FireMode::Primary, s, RUN ), 0.0210f ) && Near( NextSpread( *d, FireMode::Primary, s, AIR ), 0.1560f ), "Beretta M9 resting (accuracy 0.88): stand 0.0120, duck 0.0096, move 0.0210, air 0.1560" );
+	s.accuracy = 0.0f; s.age = 0.0f;	// clamps to accMin 0.55
+	Check( Near( NextSpread( *d, FireMode::Primary, s, STILL ), 0.045f ) && Near( NextSpread( *d, FireMode::Primary, s, DUCK ), 0.036f )
+		&& Near( NextSpread( *d, FireMode::Primary, s, RUN ), 0.07875f ) && Near( NextSpread( *d, FireMode::Primary, s, AIR ), 0.585f ), "Beretta M9 maximum (accuracy 0.55): stand 0.045, duck 0.036, move 0.0788, air 0.585" );
+	Check( Near( NextSpread( *d, FireMode::Secondary, s, STILL ), NextSpread( *d, FireMode::Primary, s, STILL )), "Beretta M9 secondary tier equals primary (one bullet mode)" );
+	const Sustained su = SustainedFor( WEAPON_BERETTAM9 );
+	Check( Near( su.minAccuracy, 70.0f ) && Near( su.drop, 1.0f ) && Near( su.stableTime, 1.5f ), "Beretta M9 sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no SustainedFor row" );
+	// the per-shot accuracy rule: acc -= ( 0.325 - dt ) * 0.275, clamped to [0.55, 0.88]
+	State a;
+	ResetState( *d, a );
+	ConsumeShot( *d, FireMode::Primary, a, STILL );
+	AdvanceAge( a, 0.1f );
+	Check( Near( NextAccuracy( *d, a ), 0.88f - ( 0.325f - 0.1f ) * 0.275f, 0.0005f ), "Beretta M9: two shots 0.1 s apart lower the accuracy by ( 0.325 - 0.1 ) * 0.275" );
+	a.accuracy = 0.1f; a.age = 0.0f;
+	Check( Near( NextAccuracy( *d, a ), 0.55f ), "Beretta M9: the accuracy clamps at the minimum 0.55" );
+	a.age = 99.0f;
+	Check( Near( NextAccuracy( *d, a ), 0.88f ), "Beretta M9: the accuracy clamps at the maximum 0.88" );
 }
 
 // P15ay.2: the Galil profile (Rifle archetype, the CS Galil formula [RGD] wpn_galil.cpp: air 0.04 + 0.3 * acc, moving 0.04 + 0.07 * acc, else 0.0375 * acc; acc = 0.35 + k^3 / 200, max 1.25, 0.2 at rest) and the default sustained fire
@@ -2009,6 +2042,7 @@ static void AccuracySelfTest_f( void )
 	TestGlock18Profile();
 	TestDeagleProfile();	// P15ay.1
 	TestFiveSevenProfile();	// P15bl.1
+	TestBerettaM9Profile();	// P15ca.8
 	TestGalilProfile();	// P15ay.2
 	TestUMP45Profile();	// P15bf.1
 	TestCrosshairParams();

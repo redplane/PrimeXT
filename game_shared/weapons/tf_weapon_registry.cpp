@@ -29,6 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tmp.h"
 #include "weapons/ump45.h"
 #include "weapons/fiveseven.h"
+#include "weapons/beretta_m9.h"
 #include "weapons/p90.h"
 #include "weapons/dragunov.h"
 #include "weapons/c4.h"
@@ -75,6 +76,7 @@ const WeaponEntry kEntries[] = {
 	{ BALLISTICSHIELD_CODE, "weapon_ballisticshield", WEAPON_BALLISTICSHIELD, "SHIELD", BALLISTICSHIELD_TRIGGER_MODES, WeaponClass::Shield, BALLISTICSHIELD_P_MODEL, BALLISTICSHIELD_WEIGHT_KG, -1, BALLISTICSHIELD_HOLD_EXT, BALLISTICSHIELD_NAMED_ANIMS, BALLISTICSHIELD_GRENADE_ANIMS, BALLISTICSHIELD_SHOTGUN_ANIMS, BALLISTICSHIELD_MELEE_ANIMS, BALLISTICSHIELD_SHIELD_ANIMS },	// P15az.5: the ballistic shield, the first shield
 	{ UMP45_CODE, "weapon_ump45", WEAPON_UMP45, "UMP-45", UMP45_TRIGGER_MODES, WeaponClass::SubmachineGun, UMP45_P_MODEL, UMP45_WEIGHT_KG, UMP45_LAST_SHOT_ANIM, UMP45_HOLD_EXT, UMP45_NAMED_ANIMS },	// P15bf.1: the CS UMP45, Semi and Full-Auto, the "mp5" hold
 	{ FIVESEVEN_CODE, "weapon_fiveseven", WEAPON_FIVESEVEN, "FIVE SEVEN", FIVESEVEN_TRIGGER_MODES, WeaponClass::Pistol, FIVESEVEN_P_MODEL, FIVESEVEN_WEIGHT_KG, FIVESEVEN_LAST_SHOT_ANIM, FIVESEVEN_HOLD_EXT, FIVESEVEN_NAMED_ANIMS },	// P15bl.1; P15bq.1 (HUD name FIVE SEVEN): the CS Five-SeveN, Semi only, one-handed hold
+	{ BERETTAM9_CODE, "weapon_elite", WEAPON_BERETTAM9, "BERETTA M9", BERETTAM9_TRIGGER_MODES, WeaponClass::Pistol, BERETTAM9_P_MODEL, BERETTAM9_WEIGHT_KG, BERETTAM9_LAST_SHOT_ANIM, BERETTAM9_HOLD_EXT, BERETTAM9_NAMED_ANIMS },	// P15ca.8: the Beretta M9 behind the CS class weapon_elite, one gun, Semi only, one-handed hold
 #ifdef TF_DEV_TESTS
 	{ TF_DEVMELEE_CODE, "weapon_devmelee", WEAPON_TF_DEVMELEE, "DEV MELEE", KNIFE_TRIGGER_MODES, WeaponClass::Melee, KNIFE_P_MODEL, KNIFE_WEIGHT_KG, -1, KNIFE_HOLD_EXT, false, false, false, true },	// P15as: the droppable dev melee weapon (knife models)
 	{ TF_DEVGRENADE1_CODE, "weapon_devgrenade1", WEAPON_TF_DEVGRENADE1, "DEV GREN 1", M61_TRIGGER_MODES, WeaponClass::Grenade, M61_P_MODEL, M61_WEIGHT_KG, -1, M61_HOLD_EXT, false, true },
