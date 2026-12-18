@@ -51,6 +51,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/deagle.h"
 #include "weapons/fiveseven.h"
 #include "weapons/beretta_m9.h"
+#include "weapons/p228.h"
 #include "weapons/galil.h"
 #include "weapons/ump45.h"
 #include "weapons/p90.h"
@@ -237,7 +238,7 @@ void TestModeTable( void )
 		else
 			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
-	Check( rowsOk && tf_weapon_registry::Count() == 35, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (18 rows; P15q: the SG 552 is the sixteenth, P15ao: the M4A1 the seventeenth, P15ap: the Scout the eighteenth, Semi only)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
+	Check( rowsOk && tf_weapon_registry::Count() == 36, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (18 rows; P15q: the SG 552 is the sixteenth, P15ao: the M4A1 the seventeenth, P15ap: the Scout the eighteenth, Semi only)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
 	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 8 && mp5Rows == 1 && galilRows == 1, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (P15ap: and the Scout; the FAMAS, AUG, MP7, P90, AK-47, MAC-10, SG 552 and M4A1 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m-3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
@@ -2617,7 +2618,7 @@ void TestLastShotRegistry( void )
 			gEngfuncs.Con_Printf( "  last-shot registry mismatch: %s\n", r.what );
 		ok = ok && good;
 	}
-	Check( ok && tf_weapon_registry::Count() == 35, "last shot registry: USP, Glock 18 and SG 552 -1 (named set), every row -1 (P15av: the Colt joins the named set), the others (the C4 included) -1 (no last-shot sequence)" );
+	Check( ok && tf_weapon_registry::Count() == 36, "last shot registry: USP, Glock 18 and SG 552 -1 (named set), every row -1 (P15av: the Colt joins the named set), the others (the C4 included) -1 (no last-shot sequence)" );
 	Check( HKUSP_LAST_SHOT_ANIM == -1 && COLTPYTHON_LAST_SHOT_ANIM == -1, "last shot registry: the Colt and the USP declare none (P15p / P15av: the named set owns its last shot)" );
 	{
 		State st = State();
@@ -3808,7 +3809,7 @@ void TestBerettaM9Context( void )
 		s.Run( 1, 0 ); s.Run( 30, 0 ); s.Run( 1, IN_ATTACK );
 		Check( s.shotFrames.size() == 2 && Near( s.state.punchAngle.x, -4.0f ), "Beretta M9: the second round adds another 2 degrees" );
 	}
-	// chambered round: a reload with rounds left -> 16, from empty -> 15, 16 refused, with little reserve
+	// chambered round: a reload with rounds left -> 14, from empty -> 13, 14 refused, with little reserve
 	{
 		BerettaM9Sim r( 0.01f, 8, 90 );
 		r.Run( 1, IN_RELOAD );
@@ -3848,6 +3849,154 @@ void TestBerettaM9Context( void )
 		Check( sh.w->m_iClip == 16 || sh.w->m_fInReload, "Beretta M9: the queued R starts when the shoot animation ends" );
 	}
 	CBaseWeaponContext::ItemInfoArray[WEAPON_BERETTAM9] = saved;
+}
+
+
+// P15ca.13: the real SIG P228 context (the registry row, Semi only, the 0.15 s cycle, the CS kick, the chambered round 13 + 1, the default sustained fire, the .357 SIG pool)
+struct P228Sim
+{
+	State state;
+	std::unique_ptr<CP228WeaponContext> w;
+	float dt;
+	int frame;
+	int lastClip;
+	std::vector<int> shotFrames;	// the frame of every round (the clip dropped)
+
+	P228Sim( float frameTime, int clip, int reserve ) : state(), dt( frameTime ), frame( 0 ), lastClip( clip )
+	{
+		state.runfuncs = false;
+		state.time = 0.0;
+		state.flags = FL_ONGROUND;
+		state.randomSeed = 7531;
+		w = std::make_unique<CP228WeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w->m_iClip = clip;
+		w->m_iPrimaryAmmoType = 0;
+		state.ammo[0] = reserve;
+	}
+	void Frame( int buttons )
+	{
+		state.buttons = buttons;
+		state.randomSeed += 19;	// a new seed per command, as the game
+		w->TriggerSwitchFrame();
+		if( state.nextAttack <= 0.0f )	// the game gate: no ItemPostFrame while the player next attack is pending
+			w->ItemPostFrame();
+		for( int n = w->m_iClip; n < lastClip; n++ ) shotFrames.push_back( frame );
+		lastClip = w->m_iClip;
+		w->m_flNextPrimaryAttack -= dt; if( w->m_flNextPrimaryAttack < -1.0f ) w->m_flNextPrimaryAttack = -1.0f;
+		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
+		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
+		w->m_flShootAnimEnd -= dt; if( w->m_flShootAnimEnd < -0.001f ) w->m_flShootAnimEnd = -0.001f;
+		state.nextAttack -= dt; if( state.nextAttack < -0.001f ) state.nextAttack = -0.001f;
+		frame++;
+	}
+	void Run( int frames, int buttons ) { for( int i = 0; i < frames; i++ ) Frame( buttons ); }
+	bool Gaps( float cycle ) const
+	{
+		for( size_t i = 1; i < shotFrames.size(); i++ )
+			if(( shotFrames[i] - shotFrames[i - 1] ) * dt < cycle - 0.0101f ) return false;
+		return true;
+	}
+};
+
+void TestP228Context( void )
+{
+	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_P228];
+	{
+		State st = State();
+		CP228WeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_P228] );
+		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_P228];
+		Check( ii.iId == WEAPON_P228 && ii.iSlot == 1 && ii.iPosition == 8 && ii.iMaxClip == 13 && ii.iWeight == 5 && !strcmp( ii.pszAmmo1, "357sig" ) && ii.iMaxAmmo1 == 52 && ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0,
+			"P228 ItemInfo: id 48, slot 1 (secondary, key 2), position 8, clip 13, weight 5, 357sig, max 52, select-on-empty" );
+		Check( probe.GetTriggerMode() == kSemi && probe.SupportedTriggerModes() == kSemi && probe.DefaultTriggerMode() == kSemi && probe.IsSemiAuto() && !probe.SupportsBurst() && probe.BurstRounds() == 0 && probe.IsGun()
+			&& Near( probe.GetSpeedPenalty(), 1.0f * tf_speed::kPenaltyPerKg, 0.01f ), "P228: Semi only (no Burst), a gun with no burst, speed penalty from 1.0 kg (real speeds)" );
+		Check( probe.m_iId == WEAPON_P228 && probe.iItemSlot() == 2 && !strcmp( probe.EmptySound(), "weapons/p228/dryfire_p228.wav" ) && !strcmp( probe.PlayerWeaponModel(), P228_P_MODEL ) && probe.m_iDefaultAmmo == 13,
+			"P228: weapon id 48, server item slot 2, the dry-fire click path, the p_ model, 13 rounds in a new weapon" );
+		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "P228 sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
+		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_P228 ), got = probe.GetSustained();
+		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.drop == 1.0f, "P228 sustained fire: the HUD registry agrees with the context" );
+		using tf_weapon_anim::Role;
+		Check( probe.UsesNamedAnims() && Near( probe.FallbackAnimLength( Role::Shoot ), 9.0f / 18.0f ) && Near( probe.FallbackAnimLength( Role::ShootEmpty ), 9.0f / 23.0f ) && Near( probe.FallbackAnimLength( Role::Draw ), 30.0f / 30.0f ),
+			"P228: named set, the fallback shoot length 0.5 s, shoot_empty 0.391 s" );
+	}
+	// Semi: Fire held 3 s -> one round; a pull after the cycle fires again; a pull before it does not
+	{
+		P228Sim s( 0.01f, 13, 52 );
+		s.Run( 300, IN_ATTACK );
+		Check( s.shotFrames.size() == 1, "P228 Semi: Fire held 3 s gives exactly 1 round" );
+		s.Run( 1, 0 ); s.Run( 1, IN_ATTACK );
+		Check( s.shotFrames.size() == 2, "P228 Semi: releasing and pressing again fires the next round" );
+		P228Sim c( 0.01f, 13, 52 );
+		for( int i = 0; i < 50; i++ ) { c.Run( 1, IN_ATTACK ); c.Run( 1, 0 ); }
+		Check( c.shotFrames.size() >= 6 && c.shotFrames.size() <= 7 && c.Gaps( P228_CYCLE_TIME ), "P228 Semi: a click every 0.02 s for 1 s fires 6 or 7 rounds, never closer than 0.15 s" );
+		P228Sim t( 0.01f, 13, 52 );
+		Check( !t.w->SetTriggerMode( kFullAuto ) && !t.w->SetTriggerMode( kBurst ) && !t.w->SetTriggerMode( 0 ) && t.w->GetTriggerMode() == kSemi, "P228: the fire-mode key is refused (Semi only)" );
+		t.Run( 1, IN_ALT1 ); t.Run( 1, 0 );
+		Check( t.w->GetTriggerMode() == kSemi, "P228: the switch_fire_mode button changes nothing" );
+		Check( tf_trigger::ArmouryMode( P228_TRIGGER_MODES ) == kSemi, "P228: a new weapon from an armoury is Semi" );
+	}
+	// the dry click: one per press, 0.2 s
+	{
+		P228Sim s( 0.01f, 0, 0 );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.empty() && s.w->m_fTriggerLatched == 1, "P228 empty: no round fires, the dry click latches until the trigger is released" );
+	}
+	// the last round empties the magazine; the next press gives one dry click (no round) and the trigger latches
+	{
+		P228Sim s( 0.01f, 1, 0 );
+		s.Run( 1, IN_ATTACK );
+		Check( s.shotFrames.size() == 1 && s.w->m_iClip == 0, "P228: the last round empties the magazine" );
+		s.Run( 1, 0 ); s.Run( 30, 0 ); s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.size() == 1 && s.w->m_fTriggerLatched == 1, "P228 empty: the next press fires nothing (one dry click, latched)" );
+	}
+	// the CS kick: 2 degrees up per round (server and prediction)
+	{
+		P228Sim s( 0.01f, 13, 52 );
+		s.Run( 1, IN_ATTACK );
+		Check( Near( s.state.punchAngle.x, -2.0f ), "P228: a round kicks the view up 2 degrees (CS punchangle.x -= 2)" );
+		s.Run( 1, 0 ); s.Run( 30, 0 ); s.Run( 1, IN_ATTACK );
+		Check( s.shotFrames.size() == 2 && Near( s.state.punchAngle.x, -4.0f ), "P228: the second round adds another 2 degrees" );
+	}
+	// chambered round: a reload with rounds left -> 14, from empty -> 13, 14 refused, with little reserve
+	{
+		P228Sim r( 0.01f, 8, 52 );
+		r.Run( 1, IN_RELOAD );
+		Check( r.w->m_fInReload, "P228 reload with rounds missing: the reload starts" );
+		r.Run( 600, 0 );
+		Check( r.w->m_iClip == 14 && r.state.ammo[0] == 46, "P228 reload with 8 left: clip 8 -> 14 (chambered round), reserve 52 -> 46" );
+		P228Sim f( 0.01f, 13, 52 );
+		f.Run( 1, IN_RELOAD ); f.Run( 600, 0 );
+		Check( f.w->m_iClip == 14 && f.state.ammo[0] == 51, "P228 reload at 13: clip 14, reserve 52 -> 51" );
+		P228Sim g( 0.01f, 14, 52 );
+		g.Run( 1, IN_RELOAD ); g.Run( 50, 0 );
+		Check( !g.w->m_fInReload && g.w->m_iClip == 14 && g.state.ammo[0] == 52, "P228: no reload at 14 (full with the chamber)" );
+		P228Sim e( 0.01f, 0, 52 );
+		e.Run( 1, IN_RELOAD ); e.Run( 600, 0 );
+		Check( e.w->m_iClip == 13 && e.state.ammo[0] == 39, "P228 empty reload: clip 0 -> 13 (no chambered round from empty), reserve 52 -> 39" );
+		P228Sim n( 0.01f, 10, 0 );
+		n.Run( 1, IN_RELOAD ); n.Run( 50, 0 );
+		Check( !n.w->m_fInReload && n.w->m_iClip == 10, "P228: no reload without a reserve" );
+		P228Sim p( 0.01f, 10, 1 );
+		p.Run( 1, IN_RELOAD ); p.Run( 600, 0 );
+		Check( p.w->m_iClip == 11 && p.state.ammo[0] == 0, "P228: clip 10, reserve 1 -> 11" );
+	}
+	// the first Deploy waits draw_initial, a later one draw; a shot sets the shoot-animation end; the reload waits for it (P12i)
+	{
+		P228Sim d( 0.01f, 13, 52 );
+		d.w->Deploy();
+		const float first = d.state.nextAttack;
+		d.state.nextAttack = 0.0f;
+		d.w->Deploy();
+		Check( Near( first, P228_DRAW_INITIAL_ANIM_TIME, 0.015f ) && Near( d.state.nextAttack, P228_DRAW_ANIM_TIME, 0.015f ), "P228: the first Deploy waits draw_initial (1.433 s), a second one draw (1.0 s)" );
+		P228Sim sh( 0.01f, 13, 52 );
+		sh.Run( 1, IN_ATTACK );
+		Check( sh.shotFrames.size() == 1 && Near( sh.w->m_flShootAnimEnd, P228_SHOOT_ANIM_TIME, 0.015f ), "P228: a shot sets the shoot-animation end to the shoot length (the reload waits for it)" );
+		sh.Run( 1, IN_RELOAD );
+		Check( !sh.w->m_fInReload, "P228: R during the shoot animation does not start the reload at once (queued)" );
+		sh.Run( 120, 0 );
+		Check( sh.w->m_iClip == 14 || sh.w->m_fInReload, "P228: the queued R starts when the shoot animation ends" );
+	}
+	CBaseWeaponContext::ItemInfoArray[WEAPON_P228] = saved;
 }
 
 
@@ -4646,6 +4795,7 @@ void TriggerSelfTest_f( void )
 	TestDeagleContext();	// P15ay.1
 	TestFiveSevenContext();	// P15bl.1
 	TestBerettaM9Context();	// P15ca.8
+	TestP228Context();	// P15ca.13
 	TestGalilContext();	// P15ay.2
 	TestGalilSemiMode();	// P15ay.4
 	TestUMP45Context();	// P15bf.1

@@ -21,6 +21,8 @@ namespace
 {
 // .45 ACP: [RGD] weapontype.h MAX_AMMO_45ACP 100 (:256), AMMO_45ACP_BUY 12 (:308); ammo entity ammo_45acp (ammo.cpp:165-178)
 const AmmoType kTypes[] = {
+	// .357 SIG (P15ca.13): [RGD] weapontype.h:260 MAX_AMMO_357SIG 52, :307 AMMO_357SIG_BUY 13 (one P228 magazine); the CS ammo name is 357SIG ([RGD] wpn_p228.cpp:46). Id 13: the [16, 32) range is full in the test build and 13-15 were never HL ids
+	{ 13, "357sig", ".357 SIG", 52, "ammo_357sig", 13, TF_AMMO_MODEL( "357sig" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "357sig" ), "357SIG" },
 	{ 16, "45acp", ".45 ACP", 100, "ammo_45acp", 12, TF_AMMO_MODEL( "45acp" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "45acp" ), "45ACP" },
 	// .357 Magnum (P11i): box 6 = AMMO_357BOX_GIVE (six full cylinders); no CS ammo name
 	// P12m (human 2026-11-29): MaxCarry 60
@@ -47,7 +49,7 @@ const AmmoType kTypes[] = {
 	{ 26, M61_AMMO, "M61 grenade", M61_MAX_CARRY, nullptr, 0, nullptr, nullptr, TF_AMMO_SPRITE( "m61" ), "HEGrenade", true },
 	// P15ag: the flashbang count (grenade slot 2); the CS ammo name is Flashbang
 	{ 27, FLASHBANG_AMMO, "Flashbang", FLASHBANG_MAX_CARRY, nullptr, 0, nullptr, nullptr, TF_AMMO_SPRITE( "flashbang" ), "Flashbang", true },
-	// .50 AE (P15ay.1): [RGD] weapontype.h MAX_AMMO_50AE 35, AMMO_50AE_BUY 7 (one Desert Eagle magazine); the CS ammo name is 50AE. Id 28 is the last free real-build id (29-31 are the test-build dev grenade counts)
+	// .50 AE (P15ay.1): [RGD] weapontype.h MAX_AMMO_50AE 35, AMMO_50AE_BUY 7 (one Desert Eagle magazine); the CS ammo name is 50AE. Id 28 was the last free id of [16, 32); 14 and 15 are the next free ids (P15ca.13; 29-31 are the test-build dev grenade counts)
 	{ 28, "50ae", ".50 AE", 35, "ammo_50ae", 7, TF_AMMO_MODEL( "50ae" ), "items/9mmclip1.wav", TF_AMMO_SPRITE( "50ae" ), "50AE" },
 #ifdef TF_DEV_TESTS
 	{ 31, TF_DEVGRENADE1_AMMO, "dev grenade 1", 2, nullptr, 0, nullptr, nullptr, TF_AMMO_SPRITE( "m61" ), "", true },

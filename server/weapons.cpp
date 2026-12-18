@@ -383,6 +383,8 @@ void W_Precache(void)
 	UTIL_PrecacheOtherWeapon( "weapon_xm1014" );
 	// Tactical Force (P15ca.9): the Serbu Super-Shorty (Secondary shotgun; shares the 12-gauge ammo)
 	UTIL_PrecacheOtherWeapon( "weapon_serbu" );
+	// Tactical Force (P15ca.13): the SIG P228 (class weapon_p228); it has its own .357 SIG ammo and box
+	UTIL_PrecacheOtherWeapon( "weapon_p228" );
 	// Tactical Force (P14m): the Glock 18 and its 9mm ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_glock18" );
 	UTIL_PrecacheOther( "ammo_9mm" );
@@ -393,6 +395,7 @@ void W_Precache(void)
 	// Tactical Force (P15ca.8): the Beretta M9 (class weapon_elite, kept from CS); it shares the 9 mm ammo with the Glock 18, MP5 and TMP
 	UTIL_PrecacheOtherWeapon( "weapon_elite" );
 	UTIL_PrecacheOther( "ammo_50ae" );
+	UTIL_PrecacheOther( "ammo_357sig" );
 	// Tactical Force (P15ay.2): the Galil (CS Galil, class weapon_galil); it shares the 5.56 NATO ammo
 	UTIL_PrecacheOtherWeapon( "weapon_galil" );
 	// Tactical Force (P14v): the AK-47 and its 7.62x39mm ammo box

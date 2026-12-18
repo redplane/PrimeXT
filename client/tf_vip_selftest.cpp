@@ -306,7 +306,7 @@ void TestVipBanKinds( void )
 void TestVipBanRegistry( void )
 {
 	const char *banned[] = { "weapon_awp", "weapon_ar10", "weapon_dragunov", "weapon_scout", "weapon_ballisticshield", "weapon_m61" };
-	const char *allowed[] = { "weapon_aug", "weapon_sg552", "weapon_flashbang", "weapon_knife", "weapon_deagle", "weapon_fiveseven", "weapon_elite", "weapon_hkusp", "weapon_glock18", "weapon_coltpython", "weapon_mp5navy", "weapon_mp7",
+	const char *allowed[] = { "weapon_aug", "weapon_sg552", "weapon_flashbang", "weapon_knife", "weapon_deagle", "weapon_fiveseven", "weapon_elite", "weapon_p228", "weapon_hkusp", "weapon_glock18", "weapon_coltpython", "weapon_mp5navy", "weapon_mp7",
 		"weapon_tmp", "weapon_p90", "weapon_mac10", "weapon_m3", "weapon_xm1014", "weapon_serbu", "weapon_ak47", "weapon_m4a1", "weapon_galil", "weapon_famasg2" };
 	bool okB = true, okA = true;
 	for( const char *c : banned )

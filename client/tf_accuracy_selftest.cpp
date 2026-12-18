@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/deagle.h"
 #include "weapons/fiveseven.h"
 #include "weapons/beretta_m9.h"
+#include "weapons/p228.h"
 #include "weapons/galil.h"
 #include "weapons/ump45.h"
 #include "weapons/ak47.h"
@@ -1008,6 +1009,38 @@ static void TestFiveSevenProfile( void )
 	Check( Near( NextAccuracy( *d, a ), 0.725f ), "Five-seveN: the accuracy clamps at the minimum 0.725" );
 	a.age = 99.0f;
 	Check( Near( NextAccuracy( *d, a ), 0.92f ), "Five-seveN: the accuracy clamps at the maximum 0.92" );
+}
+
+// P15ca.13: the P228 profile (CS Elites values: air 1.3, moving 0.175, ducking 0.08, standing 0.1; accuracy 0.55..0.88, default sustained-fire rule)
+static void TestP228Profile( void )
+{
+	const Profile *d = GetProfile( WEAPON_P228 );
+	Check( d && d->kind == ProfileKind::Pistol && !strcmp( d->csName, "P228" ), "GetProfile 48 -> the P228, Pistol archetype" );
+	if( !d )
+		return;
+	Check( Near( d->primary.air, 1.5f ) && Near( d->primary.move, 0.255f ) && Near( d->primary.duck, 0.075f ) && Near( d->primary.stand, 0.15f )
+		&& Near( d->secondary.air, 1.5f ) && Near( d->secondary.stand, 0.15f ) && Near( d->accMin, 0.6f ) && Near( d->accMax, 0.9f ) && Near( d->window, 0.325f ) && Near( d->rate, 0.3f ),
+		"the P228 profile has the CS numbers (air 1.5, move 0.255, duck 0.075, stand 0.15, acc 0.6 .. 0.9, window 0.325, rate 0.3)" );
+	State s;
+	ResetState( *d, s );
+	Check( Near( NextSpread( *d, FireMode::Primary, s, STILL ), 0.0150f ) && Near( NextSpread( *d, FireMode::Primary, s, DUCK ), 0.0075f )
+		&& Near( NextSpread( *d, FireMode::Primary, s, RUN ), 0.0255f ) && Near( NextSpread( *d, FireMode::Primary, s, AIR ), 0.1500f ), "P228 resting (accuracy 0.9): stand 0.0150, duck 0.0075, move 0.0255, air 0.1500" );
+	s.accuracy = 0.0f; s.age = 0.0f;	// clamps to accMin 0.6
+	Check( Near( NextSpread( *d, FireMode::Primary, s, STILL ), 0.06f ) && Near( NextSpread( *d, FireMode::Primary, s, DUCK ), 0.03f )
+		&& Near( NextSpread( *d, FireMode::Primary, s, RUN ), 0.102f ) && Near( NextSpread( *d, FireMode::Primary, s, AIR ), 0.6f ), "P228 maximum (accuracy 0.6): stand 0.06, duck 0.03, move 0.102, air 0.6" );
+	Check( Near( NextSpread( *d, FireMode::Secondary, s, STILL ), NextSpread( *d, FireMode::Primary, s, STILL )), "P228 secondary tier equals primary (one bullet mode)" );
+	const Sustained su = SustainedFor( WEAPON_P228 );
+	Check( Near( su.minAccuracy, 70.0f ) && Near( su.drop, 1.0f ) && Near( su.stableTime, 1.5f ), "P228 sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no SustainedFor row" );
+	// the per-shot accuracy rule: acc -= ( 0.325 - dt ) * 0.3, clamped to [0.6, 0.9]
+	State a;
+	ResetState( *d, a );
+	ConsumeShot( *d, FireMode::Primary, a, STILL );
+	AdvanceAge( a, 0.1f );
+	Check( Near( NextAccuracy( *d, a ), 0.9f - ( 0.325f - 0.1f ) * 0.3f, 0.0005f ), "P228: two shots 0.1 s apart lower the accuracy by ( 0.325 - 0.1 ) * 0.3" );
+	a.accuracy = 0.1f; a.age = 0.0f;
+	Check( Near( NextAccuracy( *d, a ), 0.6f ), "P228: the accuracy clamps at the minimum 0.6" );
+	a.age = 99.0f;
+	Check( Near( NextAccuracy( *d, a ), 0.9f ), "P228: the accuracy clamps at the maximum 0.9" );
 }
 
 // P15ca.8: the Beretta M9 profile (CS Elites values: air 1.3, moving 0.175, ducking 0.08, standing 0.1; accuracy 0.55..0.88, default sustained-fire rule)
@@ -2064,6 +2097,7 @@ static void AccuracySelfTest_f( void )
 	TestDeagleProfile();	// P15ay.1
 	TestFiveSevenProfile();	// P15bl.1
 	TestBerettaM9Profile();	// P15ca.8
+	TestP228Profile();	// P15ca.13
 	TestGalilProfile();	// P15ay.2
 	TestUMP45Profile();	// P15bf.1
 	TestCrosshairParams();

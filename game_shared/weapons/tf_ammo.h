@@ -14,7 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_ammo
 {
 
-constexpr int kFirstTFAmmoId = 16;	// HL's dynamic ammo IDs 1-12 are never reused
+constexpr int kFirstTFAmmoId = 13;	// HL's dynamic ammo IDs 1-12 are never reused; 13-15 were never HL ids (P15ca.13: .357 SIG is id 13, 14 and 15 are free)
 
 struct AmmoType
 {

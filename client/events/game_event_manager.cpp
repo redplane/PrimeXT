@@ -42,6 +42,7 @@ GNU General Public License for more details.
 #include "deagle_fire_event.h"
 #include "fiveseven_fire_event.h"
 #include "berettam9_fire_event.h"
+#include "p228_fire_event.h"
 #include "galil_fire_event.h"
 #include "m4a1_fire_event.h"
 #include "scout_fire_event.h"
@@ -64,6 +65,7 @@ CGameEventManager::CGameEventManager()
 	RegisterDeagleEvents();
 	RegisterFiveSevenEvents();
 	RegisterBerettaM9Events();
+	RegisterP228Events();
 	RegisterGalilEvents();
 	RegisterAK47Events();
 	RegisterMac10Events();
@@ -216,6 +218,14 @@ void CGameEventManager::RegisterBerettaM9Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("berettam9"), [](event_args_s *args) {
 		CBerettaM9FireEvent event(args);
+		event.Execute();
+	});
+}
+
+void CGameEventManager::RegisterP228Events()
+{
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("p228"), [](event_args_s *args) {
+		CP228FireEvent event(args);
 		event.Execute();
 	});
 }
