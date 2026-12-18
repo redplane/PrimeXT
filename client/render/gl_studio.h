@@ -21,6 +21,7 @@ GNU General Public License for more details.
 #include "studio.h"
 #include "utllinkedlist.h"
 #include "utlarray.h"
+#include <vector>
 #include "stringlib.h"
 #include "gl_decals.h"
 #include "gl_studiodecal.h"
@@ -645,7 +646,9 @@ public:
 	bool	StudioGetViewModelMuzzleRel( Vector &rel, int &ageFrames ) const;
 	bool	m_trackTip = false;	// P13u: compute the view model barrel tip every frame while a first-person flash is alive
 	bool	m_trackTipTool = false;	// P15ae: the same, owned by weapon_meter (test build) so it never fights the flash code over m_trackTip
-	bool	StudioViewModelTip( Vector &tip );	// P13t: the farthest mesh point of the drawn view model along the view forward, in the world projection (valid inside the draw)
+	bool	StudioViewModelTip( Vector &tip, bool pick = false );	// pick: choose the muzzle vertices anew (the frame of the shot), else follow the vertices picked before while a flash is alive
+	std::vector<int> m_tipVerts;	// P15ca.12: the vertices of the muzzle face, picked at the frame of the shot
+	int m_tipVertsCount = 0;	// P13t: the farthest mesh point of the drawn view model along the view forward, in the world projection (valid inside the draw)
 	bool	StudioGetViewModelTipRel( Vector &rel, int &ageFrames ) const { rel = m_vmTipRel; ageFrames = m_vmTipFrame > 0 ? tr.realframecount - m_vmTipFrame : -1; return m_vmTipFrame > 0; }
 	Vector	m_vmTipRel;	// P13t: that point relative to the view (forward, right, up); debug only (tf_muzzle_debug 2)
 	int	m_vmTipFrame = 0;
@@ -801,12 +804,13 @@ inline void R_StudioTrackViewModelTipTool( bool on )
 inline void R_StudioTrackViewModelTip( bool on )
 {
 	g_StudioRenderer.m_trackTip = on;
+	if( !on ) g_StudioRenderer.m_tipVerts.clear();
 }
 
 // P13t: the drawn barrel tip of the view model (farthest vertex along the view forward), only while the view model is being drawn
 inline bool R_StudioViewModelTip( Vector &tip )
 {
-	return g_StudioRenderer.StudioViewModelTip( tip );
+	return g_StudioRenderer.StudioViewModelTip( tip, true );
 }
 
 // P15bu.1: the view-model profile (tf_viewmodel_style.h) of the model the player holds

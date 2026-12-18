@@ -400,6 +400,8 @@ void TF_VmFlash_Retarget( const Vector &pos )
 
 static void TF_VmFlash_Spawn( const Vector &pos )
 {
+	if( gEngfuncs.pfnGetCvarFloat( "tf_muzzle_debug" ) >= 3.0f )
+		{ const Vector dd = pos - GetVieworg(); ALERT( at_aiconsole, "TFMUZZLESPAWN rf=%d tiprel=(%.1f %.1f %.1f)\n", tr.realframecount, DotProduct( dd, GetVForward()), DotProduct( dd, GetVRight()), DotProduct( dd, GetVUp())); }
 	TEMPENTITY *pTemp = gEngfuncs.pEfxAPI->CL_TempEntAllocHigh((float *)&pos, MODEL_HANDLE( g_vmFlash.modelIndex ));
 	if( !pTemp )
 		return;
