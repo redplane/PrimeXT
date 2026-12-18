@@ -4593,6 +4593,9 @@ static void TestMuzzleFlash( void )
 	Check( smaller, "P13t a pistol flash is smaller than every SMG, shotgun, rifle and sniper flash" );
 	Check( ScaleForWeapon( 0 ) == kUnknownWeaponScale && ScaleForWeapon( 99 ) == kUnknownWeaponScale, "P13t ScaleForWeapon: an unknown id gives the unknown-weapon scale" );
 	Check( Scale( WEAPON_AWP, true ) == ScaleForWeapon( WEAPON_AWP ) && Scale( WEAPON_AWP, false ) == ScaleForWeapon( WEAPON_AWP ) * kThirdPersonFactor, "P13t Scale: the third person factor applies to a non view model flash" );
+	// P15ca.11: the first-person flash follows the drawn tip of the CURRENT frame (zero lag); a tip older than one frame is too old to follow a recoil, so the attachment is the fallback
+	Check( ChooseAnchor( 0 ) == Anchor::CurrentTip && ChooseAnchor( 1 ) == Anchor::LastTip && ChooseAnchor( 2 ) == Anchor::Attachment && ChooseAnchor( 30 ) == Anchor::Attachment && ChooseAnchor( -1 ) == Anchor::Attachment,
+		"P15ca.11 flash anchor: tip age 0 -> the current tip, 1 -> last frame's tip (a first guess), older or never -> attachment 0" );
 	Check( SuppressedZoomed( true, true ) && !SuppressedZoomed( true, false ) && !SuppressedZoomed( false, true ) && !SuppressedZoomed( false, false ), "P13u SuppressedZoomed: only the local view model while zoomed is suppressed (another shooter keeps his flash)" );
 	bool paths = true;
 	for( int i = 0; i < kSpriteCount; i++ ) paths = paths && !strncmp( kSprites[i], "sprites/weapons/muzzleflash", 27 ) && strstr( kSprites[i], ".spr" );

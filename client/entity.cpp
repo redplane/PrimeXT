@@ -281,6 +281,7 @@ Gives us a chance to add additional entities to the render this frame
 */
 void TF_MuzzleDebug_Frame( void );
 void TF_VmFlash_Frame( void );
+static void TF_VmFlash_Spawn( const Vector &pos );
 #ifdef TF_DEV_TESTS
 void TF_Meter_Frame( void );
 #endif
@@ -353,7 +354,7 @@ void TF_RemoteMuzzleFlash( int entIndex, bool isLocal, const Vector &eye, const 
 }
 
 // P13u: the first-person muzzle flash state (one flash at a time)
-static struct VmFlash { bool active; float until; int modelIndex; int frame; float roll; float scale; Vector rel; int frames; float start; } g_vmFlash;
+static struct VmFlash { bool active; float until; int modelIndex; int frame; float roll; float scale; Vector rel; int frames; float start; cl_entity_t *ent; int entFrame; } g_vmFlash;
 
 // every frame, from HUD_CreateEntities: while the flash lives, a sprite at the current drawn barrel tip (view relative, so it follows the gun and the view), drawn over the view model
 void TF_VmFlash_Frame( void )
@@ -379,10 +380,26 @@ void TF_VmFlash_Frame( void )
 	Vector rel = g_vmFlash.rel;
 	Vector tipRel;
 	int age = -1;
-	if( R_StudioGetViewModelTipRel( tipRel, age ) && age >= 0 && age < 2 )
-		rel = tipRel;	// the tip of the last drawn frame (the gun recoils)
+	if( R_StudioGetViewModelTipRel( tipRel, age ) && tf_muzzle_flash::ChooseAnchor( age ) != tf_muzzle_flash::Anchor::Attachment )
+		rel = tipRel;	// a first guess from the last drawn frame; the renderer moves the sprite to this frame's anchor once the pose is known (TF_VmFlash_Retarget)
 	const Vector pos = GetVieworg() + GetVForward() * rel.x + GetVRight() * rel.y + GetVUp() * rel.z;
+	TF_VmFlash_Spawn( pos );
+}
 
+// P15ca.11: the live first-person flash sprite of this frame is moved to where the view model's attachment 0 (or the drawn tip, for a model on tf_muzzle_flash::UsesTipFallback) is in the
+// pose of THIS frame. The renderer calls it right after it posed the view model (R_RunViewmodelEvents, before the entities are drawn), so the sprite never lags the recoil.
+void TF_VmFlash_Retarget( const Vector &pos )
+{
+	if( g_vmFlash.active && g_vmFlash.ent && g_vmFlash.entFrame == tr.realframecount )
+		{
+		if( gEngfuncs.pfnGetCvarFloat( "tf_muzzle_debug" ) != 0.0f )
+			ALERT( at_aiconsole, "TFMUZZLE retarget (%.1f %.1f %.1f) -> (%.1f %.1f %.1f) eye=(%.1f %.1f %.1f)\n", g_vmFlash.ent->origin.x, g_vmFlash.ent->origin.y, g_vmFlash.ent->origin.z, pos.x, pos.y, pos.z, GetVieworg().x, GetVieworg().y, GetVieworg().z );
+		g_vmFlash.ent->origin = pos;
+		}
+}
+
+static void TF_VmFlash_Spawn( const Vector &pos )
+{
 	TEMPENTITY *pTemp = gEngfuncs.pEfxAPI->CL_TempEntAllocHigh((float *)&pos, MODEL_HANDLE( g_vmFlash.modelIndex ));
 	if( !pTemp )
 		return;
@@ -398,6 +415,8 @@ void TF_VmFlash_Frame( void )
 	pTemp->frameMax = 0;
 	gEngfuncs.CL_CreateVisibleEntity( ET_TEMPENTITY, &pTemp->entity );
 	pTemp->entity.curstate.effects |= EF_FULLBRIGHT|EF_NOREFLECT|EF_NODEPTHTEST;
+	g_vmFlash.ent = &pTemp->entity;
+	g_vmFlash.entFrame = tr.realframecount;
 }
 
 /*
@@ -465,6 +484,7 @@ void HUD_MuzzleFlash( const cl_entity_t *e, const Vector &pos, const Vector &fwd
 		g_vmFlash.frames = 0;
 		g_vmFlash.start = gEngfuncs.GetClientTime();
 		R_StudioTrackViewModelTip( true );
+		TF_VmFlash_Spawn( pos );	// P15ca.11: the sprite of the frame the shot is in (the pose is known: this is the view model event pass), not the next one
 		if( gEngfuncs.pfnGetCvarFloat( "tf_muzzle_debug" ) != 0.0f )
 			ALERT( at_aiconsole, "TFMUZZLE ent=%d vm=1 weapon=%d option=%d sprite=%s scale=%.2f pos=(%.1f %.1f %.1f) life=%.3f\n", e->index, weaponId, type, path, g_vmFlash.scale, pos.x, pos.y, pos.z, life );
 		return;
@@ -602,10 +622,10 @@ void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct
 		R_StudioAttachmentPosDir( entity, 0, &pos, &dir );
 		TF_WeaponMuzzleOr( entity, pos );
 		if( entity == GET_VIEWMODEL( ))
-			R_StudioViewModelTip( pos );	// P13t: the drawn barrel tip (some v_ models have attachment 0 elsewhere); the attachment stays the fallback
+			R_StudioViewModelTip( pos );	// P13t: the drawn barrel tip (the attachment 0 of the posed view model is not on the barrel for many models); P15ca.11: of this frame's pose
 		HUD_MuzzleFlash( entity, pos, dir, atoi( event->options), FlashWeaponId( entity ));
 		DlightFlash( pos, entity->index ); 		
-		g_pParticles.GunSmoke(entity->attachment[0], 2);
+		g_pParticles.GunSmoke( entity == GET_VIEWMODEL( ) ? pos : Vector( entity->attachment[0] ), 2 );	// P15ca.11: the view model smoke starts where its flash is
 		break;
 	case 5007:		 		
 		g_pParticles.GunSmoke(entity->attachment[0], 2);

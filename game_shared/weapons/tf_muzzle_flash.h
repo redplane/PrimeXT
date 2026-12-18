@@ -29,5 +29,13 @@ extern const WeaponScale kWeaponScales[];
 bool SuppressedZoomed( bool viewModel, bool zoomed );
 int SpriteIndex( int option );				// ( option % 10 ) % kSpriteCount; negative -> 0
 float ScaleForWeapon( int weaponId );			// the override, else the class row of the registry weapon, else kUnknownWeaponScale
-float Scale( int weaponId, bool viewModel );		// ScaleForWeapon, times kThirdPersonFactor when not the view model
+float Scale( int weaponId, bool viewModel );
+
+// P15ca.11: where the first-person flash (and its smoke and light) sits. The flash is drawn with the view model, so it must follow the pose being drawn in THIS frame.
+// The engine's attachment 0 of the posed view model did not agree with the drawn barrel for many installed v_ models (tf_muzzle_debug 3 logs the distance per frame: the AK-47 12 u,
+// the Serbu 12 u in the recoil, the AR-10 59 u ...), so the anchor stays the drawn barrel tip (the farthest vertex along the view forward, P13t), now evaluated for the pose of the
+// current frame instead of the previous one. Attachment 0 is only the fallback when no tip could be computed.
+enum class Anchor { CurrentTip, LastTip, Attachment };
+// tipAgeFrames: frames since the tip was computed (0 = this frame, -1 = never); a tip older than one frame is too old to follow a recoil
+Anchor ChooseAnchor( int tipAgeFrames );
 }

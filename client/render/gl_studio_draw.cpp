@@ -43,6 +43,9 @@ GNU General Public License for more details.
 #include "tf_model_guard.h"
 #include "tf_studio_blend.h"
 #include "tf_view_tilt.h"
+#include "weapons/tf_muzzle_flash.h"
+
+void TF_VmFlash_Retarget( const Vector &pos );	// entity.cpp (P15ca.11)
 #include "tf_viewmodel_style.h"
 #include <set>
 #include <string>
@@ -1591,6 +1594,15 @@ void CStudioModelRenderer :: StudioCalcAttachments( matrix3x4 bones[] )
 		const Vector d = att[0].origin - GetVieworg();
 		m_vmMuzzleRel = Vector( DotProduct( d, GetVForward()), DotProduct( d, GetVRight()), DotProduct( d, GetVUp()));
 		m_vmMuzzleFrame = tr.realframecount;
+		// P15ca.11: the first-person flash sprite follows attachment 0 of THIS frame's pose (a model on tf_muzzle_flash::UsesTipFallback: the drawn tip of this frame)
+		if( m_trackTip )	// a first-person flash is alive: its sprite is moved to the drawn tip of THIS frame
+		{
+			Vector anchor = att[0].origin;
+			if( StudioViewModelTip( anchor ))
+				TF_VmFlash_Retarget( anchor );
+			if( gEngfuncs.pfnGetCvarFloat( "tf_muzzle_debug" ) >= 3.0f && RI->currentmodel )
+				ALERT( at_aiconsole, "TFMUZZLEFRAME %s seq=%d frame=%.1f att0-tip=%.1f\n", RI->currentmodel->name, RI->currententity->curstate.sequence, RI->currententity->curstate.frame, ( anchor - att[0].origin ).Length());
+		}
 		Vector tipPoint;
 		if(( m_trackTip || m_trackTipTool || gEngfuncs.pfnGetCvarFloat( "tf_muzzle_debug" ) >= 2.0f ) && StudioViewModelTip( tipPoint ))
 		{
@@ -1672,6 +1684,16 @@ bool CStudioModelRenderer :: StudioViewModelTip( Vector &tip )
 		const float d = DotProduct( p - org, fwd );
 		if( d > best ) { best = d; bestPoint = p; }
 	}
+	// P15ca.11: the centre of the muzzle face, not its lowest or highest vertex: the mean of the vertices within 0.6 u of the farthest depth (a flat muzzle face is a ring of vertices)
+	Vector sum = g_vecZero;
+	int count = 0;
+	for( int i = 0; i < n; i++ )
+	{
+		const Vector p( verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2] );
+		if( DotProduct( p - org, fwd ) >= best - 0.6f ) { sum += p; count++; }
+	}
+	if( count > 0 )
+		bestPoint = sum * ( 1.0f / (float)count );
 	StudioFormatAttachment( bestPoint );
 	tip = bestPoint;
 	return true;

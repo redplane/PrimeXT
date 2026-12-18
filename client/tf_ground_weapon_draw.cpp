@@ -143,6 +143,108 @@ void SaveRow( int id, const float o[3], const float a[3] )
 	gEngfuncs.Con_Printf( "TFDATA saved %s (copy it to content/tactical-force/data/weapons/ to commit)\n", path );
 }
 
+float g_auditNearest = 0.0f;	// the largest distance from attachment 0 to the nearest mesh vertex over the audited frames (a floating attachment is far from the gun)
+bool TF_MuzzleAuditImpl( const char *code, float &worst, int &worstSeq, int &worstFrame, float &idle, float &ahead )
+{
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( code );
+	if( !e ) return false;
+	char path[96];
+	snprintf( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e->code, e->code );
+	int idx = 0;
+	model_t *mod = gEngfuncs.CL_LoadModel( path, &idx );
+	studiohdr_t *hdr = ( mod && idx > 0 ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( mod ) : NULL;
+	if( !hdr || hdr->numattachments <= 0 ) return false;
+	static matrix3x4 wb[MAXSTUDIOBONES];
+	static float own[60000 * 3];
+	const mstudioattachment_t *att = (const mstudioattachment_t *)( (const byte *)hdr + hdr->attachmentindex );
+	const mstudioseqdesc_t *sd = (const mstudioseqdesc_t *)( (const byte *)hdr + hdr->seqindex );
+	tf_back_fit::Frame f;
+	f.o = Vector( 0, 0, 0 ); f.x = Vector( 1, 0, 0 ); f.y = Vector( 0, 1, 0 ); f.z = Vector( 0, 0, 1 );
+	worst = -1.0f; worstSeq = -1; worstFrame = -1; idle = -1.0f; ahead = 0.0f; g_auditNearest = 0.0f;
+	for( int pass = 0; pass < 1 + hdr->numseq; pass++ )
+	{
+		const int seq = pass == 0 ? 0 : pass - 1;
+		const bool isShoot = pass > 0 && strstr( sd[seq].label, "shoot" ) != NULL;
+		if( pass > 0 && !isShoot ) continue;
+		const int nf = pass == 0 ? 1 : ( sd[seq].numframes > 1 ? sd[seq].numframes : 1 );
+		for( int fr = 0; fr < nf; fr++ )
+		{
+			const float cycle = nf > 1 ? (float)fr / (float)( nf - 1 ) : 0.0f;
+			if( !g_StudioRenderer.StudioPoseSequence( mod, wb, seq, cycle )) continue;
+			const int n = tf_back_fit::SkinFrame( hdr, wb, f, own, 60000, -1, nullptr, mod->poseToBone );
+			if( n <= 0 ) continue;
+			int best = 0;
+			for( int i = 1; i < n; i++ ) if( own[i * 3] > own[best * 3] ) best = i;
+			const Vector tip( own[best * 3], own[best * 3 + 1], own[best * 3 + 2] );
+			const Vector a = wb[att[0].bone].VectorTransform( Vector( att[0].org[0], att[0].org[1], att[0].org[2] ));
+			const float d = ( a - tip ).Length();
+			float nearest = 1e9f;
+			for( int i = 0; i < n; i++ ) { const Vector v( own[i * 3], own[i * 3 + 1], own[i * 3 + 2] ); const float dd = ( v - a ).Length(); if( dd < nearest ) nearest = dd; }
+			if( nearest > g_auditNearest ) g_auditNearest = nearest;
+			if( pass == 0 ) idle = d;
+			else if( d > worst ) { worst = d; worstSeq = seq; worstFrame = fr; ahead = a.x - tip.x; }
+		}
+	}
+	return worst >= 0.0f;
+}
+
+// tf_dev_muzzle_bones <code>: the vertex nearest to attachment 0 in the idle pose is followed through every frame of the shoot sequences; for each bone, the point fixed to that bone
+// (placed on attachment 0 at idle) is compared with it: the worst distance says which bone carries the muzzle (P15ca.11: to attach attachment 0 to the right bone)
+void MuzzleBonesCmd_f( void )
+{
+	const char *code = gEngfuncs.Cmd_Argc() > 1 ? gEngfuncs.Cmd_Argv( 1 ) : "";
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( code );
+	if( !e ) return;
+	char path[96];
+	snprintf( path, sizeof( path ), "models/weapons/%s/v_%s.mdl", e->code, e->code );
+	int idx = 0;
+	model_t *mod = gEngfuncs.CL_LoadModel( path, &idx );
+	studiohdr_t *hdr = ( mod && idx > 0 ) ? (studiohdr_t *)IEngineStudio.Mod_Extradata( mod ) : NULL;
+	if( !hdr || hdr->numattachments <= 0 ) return;
+	static matrix3x4 wb0[MAXSTUDIOBONES], wb[MAXSTUDIOBONES];
+	static float own[60000 * 3];
+	const mstudioattachment_t *att = (const mstudioattachment_t *)( (const byte *)hdr + hdr->attachmentindex );
+	const mstudioseqdesc_t *sd = (const mstudioseqdesc_t *)( (const byte *)hdr + hdr->seqindex );
+	const mstudiobone_t *bones = (const mstudiobone_t *)( (const byte *)hdr + hdr->boneindex );
+	tf_back_fit::Frame f;
+	f.o = Vector( 0, 0, 0 ); f.x = Vector( 1, 0, 0 ); f.y = Vector( 0, 1, 0 ); f.z = Vector( 0, 0, 1 );
+	if( !g_StudioRenderer.StudioPoseSequence( mod, wb0, 0, 0.0f )) return;
+	const Vector a0 = wb0[att[0].bone].VectorTransform( Vector( att[0].org[0], att[0].org[1], att[0].org[2] ));
+	int n = tf_back_fit::SkinFrame( hdr, wb0, f, own, 60000, -1, nullptr, mod->poseToBone );
+	int vi = 0; float bd = 1e9f;
+	for( int i = 0; i < n; i++ ) { const float d = ( Vector( own[i * 3], own[i * 3 + 1], own[i * 3 + 2] ) - a0 ).Length(); if( d < bd ) { bd = d; vi = i; } }
+	Vector local[MAXSTUDIOBONES]; float worst[MAXSTUDIOBONES];
+	for( int b = 0; b < hdr->numbones; b++ ) { local[b] = wb0[b].Invert().VectorTransform( a0 ); worst[b] = 0.0f; }
+	for( int seq = 0; seq < hdr->numseq; seq++ )
+	{
+		if( !strstr( sd[seq].label, "shoot" )) continue;
+		const int nf = sd[seq].numframes > 1 ? sd[seq].numframes : 1;
+		for( int fr = 0; fr < nf; fr++ )
+		{
+			if( !g_StudioRenderer.StudioPoseSequence( mod, wb, seq, nf > 1 ? (float)fr / (float)( nf - 1 ) : 0.0f )) continue;
+			n = tf_back_fit::SkinFrame( hdr, wb, f, own, 60000, -1, nullptr, mod->poseToBone );
+			if( vi >= n ) continue;
+			const Vector m( own[vi * 3], own[vi * 3 + 1], own[vi * 3 + 2] );
+			for( int b = 0; b < hdr->numbones; b++ ) { const float d = ( wb[b].VectorTransform( local[b] ) - m ).Length(); if( d > worst[b] ) worst[b] = d; }
+		}
+	}
+	gEngfuncs.Con_Printf( "TFMUZZLEBONES %s tracked vertex %d (%.2f from attachment 0 at idle), attachment 0 bone %d local (%.2f %.2f %.2f)\n", e->code, vi, bd, att[0].bone, local[att[0].bone].x, local[att[0].bone].y, local[att[0].bone].z );
+	for( int b = 0; b < hdr->numbones; b++ )
+		if( worst[b] < 3.0f )
+			gEngfuncs.Con_Printf( "TFMUZZLEBONES %s bone %d %s worst=%.2f local=(%.3f %.3f %.3f)\n", e->code, b, bones[b].name, worst[b], local[b].x, local[b].y, local[b].z );
+}
+
+// tf_dev_muzzle_audit <code>: the audit of one weapon, one line
+void MuzzleAuditCmd_f( void )
+{
+	const char *code = gEngfuncs.Cmd_Argc() > 1 ? gEngfuncs.Cmd_Argv( 1 ) : "";
+	float worst, idle, ahead; int ws, wf;
+	if( TF_MuzzleAuditImpl( code, worst, ws, wf, idle, ahead ))
+		gEngfuncs.Con_Printf( "TFMUZZLEAUDIT %s idle=%.1f worst=%.1f seq=%d frame=%d ahead=%.1f nearestvertex=%.1f\n", code, idle, worst, ws, wf, ahead, g_auditNearest );
+	else
+		gEngfuncs.Con_Printf( "TFMUZZLEAUDIT %s not installed or no shoot sequence\n", code );
+}
+
 // tf_dev_muzzle_dump <code>: the attachments of the weapon v_ model posed in sequence 0 frame 0 (name, bone, model space position) and the farthest mesh vertices along +x, to compare
 // attachment 0 with the barrel tip (P13t)
 void MuzzleDumpCmd_f( void )
@@ -224,6 +326,13 @@ void PrintCmd_f( void )
 #endif
 }
 
+#ifdef TF_DEV_TESTS
+bool TF_MuzzleAudit( const char *code, float &worst, int &worstSeq, int &worstFrame, float &idle, float &ahead )
+{
+	return TF_MuzzleAuditImpl( code, worst, worstSeq, worstFrame, idle, ahead );
+}
+#endif
+
 void TF_GroundWeapon_Init( void )
 {
 #ifdef TF_DEV_TESTS
@@ -233,6 +342,8 @@ void TF_GroundWeapon_Init( void )
 	g_pDevAng = gEngfuncs.pfnRegisterVariable( "tf_dev_groundweapon_ang", "", FCVAR_CLIENTDLL );
 	gEngfuncs.pfnAddCommand( "tf_dev_groundweapon_start", StartCmd_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_muzzle_dump", MuzzleDumpCmd_f );
+	gEngfuncs.pfnAddCommand( "tf_dev_muzzle_audit", MuzzleAuditCmd_f );
+	gEngfuncs.pfnAddCommand( "tf_dev_muzzle_bones", MuzzleBonesCmd_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_groundweapon_print", PrintCmd_f );
 #endif
 }
