@@ -41,7 +41,7 @@ void CSerbu::Precache( void )
 	PRECACHE_SOUND( TF_WEAPON_FIRE_SOUND( SERBU_CODE ));
 	PRECACHE_SOUND( TF_WEAPON_SOUND( SERBU_CODE, "dryfire" ));
 	// sounds the model itself plays (baked into the human's model events, P15ca.9)
-	PRECACHE_SOUND( "weapons/serbu-shotty/serbu_pump.wav" );
-	PRECACHE_SOUND( "weapons/serbu-shotty/serbu_insertshell.wav" );
+	PRECACHE_SOUND( "weapons/serbu-shorty/serbu_pump.wav" );
+	PRECACHE_SOUND( "weapons/serbu-shorty/serbu_insertshell.wav" );
 	// the event events/serbu.sc is precached by the weapon context constructor (as every TF weapon)
 }

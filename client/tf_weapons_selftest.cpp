@@ -782,7 +782,7 @@ static void TestGive( void )
 		expect[n] = 0;
 		// P15ca.1 (human: "weapon_aug still maps to this weapon"): the one exception to the naming rule is the AUG A3, code aug-a3 with the Counter-Strike class weapon_aug
 		// P15ca.8 (human: the Beretta M9 keeps the CS class weapon_elite): the second exception, code beretta-m9
-		const char *wanted = !strcmp( e.code, "aug-a3" ) ? "weapon_aug" : !strcmp( e.code, "beretta-m9" ) ? "weapon_elite" : !strcmp( e.code, "serbu-shotty" ) ? "weapon_serbu" : expect;	// P15ca.9 (human 2026-12-18: class weapon_serbu, asset code serbu-shotty): the third exception
+		const char *wanted = !strcmp( e.code, "aug-a3" ) ? "weapon_aug" : !strcmp( e.code, "beretta-m9" ) ? "weapon_elite" : !strcmp( e.code, "serbu-shorty" ) ? "weapon_serbu" : expect;	// P15ca.9 (human 2026-12-18: class weapon_serbu, asset code serbu-shorty): the third exception
 		if( strcmp( wanted, e.classname ))
 			ok = false;
 		for( int j = i + 1; j < tf_weapon_registry::Count(); j++ )
@@ -2042,15 +2042,15 @@ static void TestSerbu( void )
 {
 	using namespace tf_carry;
 	using namespace tf_ballistics;
-	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "serbu-shotty" );
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "serbu-shorty" );
 	Check( e && e->weaponId == 47 && WEAPON_SERBU == 47 && e->weaponClass == tf_weapon_registry::WeaponClass::Pistol && e->shotgunAnims && !e->namedAnims && !e->grenadeAnims && !e->meleeAnims
 		&& SERBU_SHOTGUN_ANIMS && !SERBU_NAMED_ANIMS && e->lastShotAnim == -1 && !strcmp( e->playerModel, SERBU_P_MODEL ) && !strcmp( e->holdExt, "shotgun" ) && Near( e->weightKg, 2.2f )
 		&& !strcmp( e->classname, "weapon_serbu" ) && !strcmp( e->hudName, "SUPER SHORTY" ) && tf_weapon_registry::Resolve( "weapon_serbu" ) == e && tf_weapon_registry::FindById( 47 ) == e,
-		"P15ca.9 registry: serbu-shotty / weapon_serbu -> id 47, class Pistol (a Secondary), the shotgun set, p_ model, hold shotgun, 2.2 kg, HUD SUPER SHORTY" );
+		"P15ca.9 registry: serbu-shorty / weapon_serbu -> id 47, class Pistol (a Secondary), the shotgun set, p_ model, hold shotgun, 2.2 kg, HUD SUPER SHORTY" );
 	Check( e && tf_trigger::IsValidDef( e->triggerModes ) && e->triggerModes.supported == tf_trigger::kSemi && SERBU_TRIGGER_MODES.supported == tf_trigger::kSemi, "Serbu: Semi only" );
-	Check( strlen( e ? e->hudName : "" ) <= 12 && sizeof( SERBU_V_MODEL ) <= 64 && sizeof( SERBU_P_MODEL ) <= 64 && sizeof( "sound/weapons/serbu-shotty/dryfire_serbu-shotty.wav" ) <= 64, "Serbu: HUD name and the asset paths are short enough" );
-	Check( !strcmp( SERBU_P_MODEL, "models/weapons/serbu-shotty/p_serbu-shotty.mdl" ) && !strcmp( SERBU_V_MODEL, "models/weapons/serbu-shotty/v_serbu-shotty.mdl" )
-		&& !strcmp( TF_WEAPON_FIRE_SOUND( SERBU_CODE ), "weapons/serbu-shotty/serbu-shotty.wav" ) && !strcmp( TF_WEAPON_SOUND( SERBU_CODE, "dryfire" ), "weapons/serbu-shotty/dryfire_serbu-shotty.wav" ),
+	Check( strlen( e ? e->hudName : "" ) <= 12 && sizeof( SERBU_V_MODEL ) <= 64 && sizeof( SERBU_P_MODEL ) <= 64 && sizeof( "sound/weapons/serbu-shorty/dryfire_serbu-shorty.wav" ) <= 64, "Serbu: HUD name and the asset paths are short enough" );
+	Check( !strcmp( SERBU_P_MODEL, "models/weapons/serbu-shorty/p_serbu-shorty.mdl" ) && !strcmp( SERBU_V_MODEL, "models/weapons/serbu-shorty/v_serbu-shorty.mdl" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( SERBU_CODE ), "weapons/serbu-shorty/serbu-shorty.wav" ) && !strcmp( TF_WEAPON_SOUND( SERBU_CODE, "dryfire" ), "weapons/serbu-shorty/dryfire_serbu-shorty.wav" ),
 		"Serbu asset path macros expand as the convention (v_ and p_ only, no w_)" );
 	Check( SERBU_MAX_CLIP == 3 && SERBU_DEFAULT_GIVE == 3 && !SERBU_CHAMBER && SERBU_EJECTS_SHELLS && SERBU_WEIGHT == 5 && Near( SERBU_WEIGHT_KG, 2.2f ) && !strcmp( SERBU_AMMO, "12gauge" ) && !strcmp( SERBU_AMMO, M3_AMMO ),
 		"Serbu constants: 3 shells, no chamber, ejects, weight 5 / 2.2 kg, 12gauge (the M3's ammo)" );
@@ -2087,7 +2087,7 @@ static void TestSerbu( void )
 		sb.GetItemInfo( &ii );
 		Check( ii.iSlot == 1 && ii.iPosition == 7 && ii.iPosition < MAX_WEAPON_POSITIONS && ii.iMaxClip == 3 && ii.iId == WEAPON_SERBU && ii.iWeight == 5 && sb.iItemSlot() == 2 && !strcmp( ii.pszAmmo1, "12gauge" ) && ii.iMaxAmmo1 == 64
 			&& ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0, "Serbu ItemInfo: Secondary (slot 1), position 7, clip 3, id 47, weight 5, 12gauge max 64, select-on-empty" );
-		Check( sb.UsesShotgunAnims() && !strcmp( sb.PlayerWeaponModel(), SERBU_P_MODEL ) && !strcmp( sb.EmptySound(), "weapons/serbu-shotty/dryfire_serbu-shotty.wav" ) && sb.m_iDefaultAmmo == 3 && !sb.CanChamberRound()
+		Check( sb.UsesShotgunAnims() && !strcmp( sb.PlayerWeaponModel(), SERBU_P_MODEL ) && !strcmp( sb.EmptySound(), "weapons/serbu-shorty/dryfire_serbu-shorty.wav" ) && sb.m_iDefaultAmmo == 3 && !sb.CanChamberRound()
 			&& sb.IsGun() && sb.MagazineSize() == 3 && sb.FullLoad() == 3 && Near( sb.WeightKg(), 2.2f ), "Serbu context: shotgun set, p_ model, dry-fire sound, holds 3, no chamber (full load 3), a gun" );
 		Check( sb.m_iId == WEAPON_SERBU && m3::FromEmptyOf( m3::PackNetExtra( 1, 1 )) == 1 && m3::InterruptOf( m3::PackNetExtra( 0, 1 )) == 0, "Serbu: the net extra uses the M3 packing" );
 	}

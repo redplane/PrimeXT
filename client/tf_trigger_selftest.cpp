@@ -2400,7 +2400,7 @@ void TestSerbuContext( void )
 	ItemInfo ii = {};
 	x.GetItemInfo( &ii );
 	Check( ii.iSlot == 1 && ii.iPosition == 7 && ii.iMaxClip == 3 && !strcmp( ii.pszAmmo1, "12gauge" ) && ii.iId == WEAPON_SERBU && x.iItemSlot() == 2, "Serbu GetItemInfo: slot 1, position 7, clip 3, 12gauge, id 47" );
-	Check( Near( x.WeightKg(), 2.2f ) && !strcmp( x.PlayerWeaponModel(), SERBU_P_MODEL ) && !strcmp( x.EmptySound(), "weapons/serbu-shotty/dryfire_serbu-shotty.wav" ), "Serbu context: weight, p_ model, dry-fire sound" );
+	Check( Near( x.WeightKg(), 2.2f ) && !strcmp( x.PlayerWeaponModel(), SERBU_P_MODEL ) && !strcmp( x.EmptySound(), "weapons/serbu-shorty/dryfire_serbu-shorty.wav" ), "Serbu context: weight, p_ model, dry-fire sound" );
 	Check( x.m_iDefaultAmmo == 3, "Serbu context: a new weapon holds 3 shells" );
 	{	// the reload stages last their sequences' lengths (the model, or the fallbacks when it cannot be read); the start runs to its end
 		x.m_fReloadFromEmpty = 1;
