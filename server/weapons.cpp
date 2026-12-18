@@ -381,6 +381,8 @@ void W_Precache(void)
 	UTIL_PrecacheOther( "ammo_762nato" );
 	// Tactical Force (P14l): the XM1014 (shares the 12-gauge ammo)
 	UTIL_PrecacheOtherWeapon( "weapon_xm1014" );
+	// Tactical Force (P15ca.9): the Serbu Super-Shorty (Secondary shotgun; shares the 12-gauge ammo)
+	UTIL_PrecacheOtherWeapon( "weapon_serbu" );
 	// Tactical Force (P14m): the Glock 18 and its 9mm ammo box
 	UTIL_PrecacheOtherWeapon( "weapon_glock18" );
 	UTIL_PrecacheOther( "ammo_9mm" );

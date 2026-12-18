@@ -41,6 +41,7 @@ const Choice kChoices[] = {
 	{ "weapon_fiveseven",   "fiveseven",  Slot::Secondary, "Five Seven", 3 },	// P15bl.1; P15bq.1 (human 2026-12-16): shown as "Five Seven"
 	{ "weapon_elite",      "elite",      Slot::Secondary, "Beretta M9", 2 },	// P15ca.8 (human 2026-12-18: 2 points); class kept from CS
 	{ "weapon_tmp",        "tmp",        Slot::Secondary, "TMP", 5 },	// P15aw, P15bn.1: a machine pistol
+	{ "weapon_serbu",      "serbu",      Slot::Secondary, "Serbu Super-Shorty", 5 },	// P15ca.9 (human 2026-12-18: 5 points)
 	{ "weapon_knife",      "knife",      Slot::Melee,     "Knife", 0 },
 	{ "weapon_m61",        "m61",        Slot::Explosive, "M61", 2 },
 	{ "weapon_flashbang",  "flashbang",  Slot::Flash,     "Flashbang", 2 },

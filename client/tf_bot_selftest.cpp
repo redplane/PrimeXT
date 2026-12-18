@@ -1222,7 +1222,7 @@ void TestBotSecondaryRoll( void )
 		const int id = RollSecondary( (float)k / 100.0f );
 		const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindById( id );
 		const tf_loadout_choice::Choice *c = e ? tf_loadout_choice::FindByClassname( e->classname ) : nullptr;
-		ok = ok && c && c->slot == tf_loadout_choice::Slot::Secondary && id != IdOf( "weapon_fiveseven" ) && id != IdOf( "weapon_elite" ) && id != IdOf( "weapon_glock18" ) && id != IdOf( "weapon_coltpython" ) && id != IdOf( "weapon_deagle" );
+		ok = ok && c && c->slot == tf_loadout_choice::Slot::Secondary && id != IdOf( "weapon_fiveseven" ) && id != IdOf( "weapon_elite" ) && id != IdOf( "weapon_glock18" ) && id != IdOf( "weapon_coltpython" ) && id != IdOf( "weapon_deagle" ) && id != IdOf( "weapon_serbu" );
 	}
 	Check( ok, "P15bn.1 bot secondary: every result is a catalogue Secondary row, never the Five-seveN, Glock 18, Colt Python or Desert Eagle" );
 }
@@ -2036,7 +2036,7 @@ void TestBulletForWeaponCoversGuns( void )
 		{
 			if( !has || !tf_ballistics::GetBulletDef( bullet ))
 				guns = false;
-			const bool shotgun = e.weaponClass == tf_weapon_registry::WeaponClass::Shotgun;
+			const bool shotgun = e.weaponClass == tf_weapon_registry::WeaponClass::Shotgun || e.shotgunAnims;	// P15ca.9: the Serbu is class Pistol (a Secondary) but a shotgun
 			if( has && ( shotgun ? n < 2 : n != 1 ))
 				pellets = false;
 		}

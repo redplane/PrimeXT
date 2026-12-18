@@ -29,6 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_ammo.h"
 #include "weapons/tf_grenade_weapon.h"
 #include "weapons/tf_loadout.h"
+#include "weapons/serbu.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdarg.h>
@@ -257,7 +258,7 @@ void Cmd_f( void )
 	const char *rules = g_pGameRules->IsMultiplayer() ? "multiplayer" : "single-player";
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_loadout <client#> <full|beretta|partial|empty|strip|shared|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot|draw-after-last-grenade|draw-after-retire-pending|draw-after-drop|no-force-own-switch|no-force-spawn|scope-nesting|change-during-draw|change-same-primary|change-to-knife-only|change-refused|change-same>\n" );
+		ALERT( at_console, "usage: tf_test_loadout <client#> <full|beretta|partial|empty|strip|shared|serbu|pin|c4|reject|malformed|spam|carry|mid-action|map-equip|spectator|restore|bot|round-setup|round-report|round-c4|round-bot-setup|round-bot-report|change|change-empty|refuse-shot|used-dryfire|used-reload|used-scope|used-firemode|used-pin|used-throw-setup|used-throw-report|used-c4|free-switch|free-move|free-use|free-drop|held-at-spawn|refuse-far|edge|twice|same|again|respawn|levelchange|not-playing|mode|bot-apply|latch-round-setup|latch-round-report|spawn|knife-full|knife-only|knife-missing|knife-rejected|knife-malformed|knife-dropchain|knife-respawn|knife-bot|melee-map-full|melee-map-respawn|melee-map-pickup|melee-map-change|melee-map-round-setup|melee-map-round-report|melee-map-bot|clear-armoury|melee-map-off|full-map|armor-kevlar|armor-helmet|armor-none|armor-melee-map|armor-use-now|armor-bots|gren-count|gren-max|gren-old-wire|gren-bad-count|gren-pickup-human|gren-melee-map|gren-vip|gren-bot|budget-ok|budget-over-kick|budget-connect-refuse|budget-bot|draw-after-last-grenade|draw-after-retire-pending|draw-after-drop|no-force-own-switch|no-force-spawn|scope-nesting|change-during-draw|change-same-primary|change-to-knife-only|change-refused|change-same>\n" );
 		return;
 	}
 	CBasePlayer *pl = Client( 1 );
@@ -282,6 +283,29 @@ void Cmd_f( void )
 		r.Check( Reserve( pl, "weapon_m61" ) == 2 && Reserve( pl, "weapon_flashbang" ) == 2, UTIL_VarArgs( "grenades %d + %d, not 2 + 2", Reserve( pl, "weapon_m61" ), Reserve( pl, "weapon_flashbang" )));
 		r.Check( !Has( pl, "weapon_hkusp" ), "the HK USP default was given to a human" );
 		r.Check( KnifeCount( pl ) == 1, UTIL_VarArgs( "%d knives carried, not 1", KnifeCount( pl )));
+	}
+	else if( !strcmp( stage, "serbu" ))	// P15ca.9: the Serbu Super-Shorty, a 5-point secondary shotgun on the shared 12-gauge pool (SP and MP rules)
+	{
+		r.Check( MaxCarry( "weapon_serbu" ) == 64 && MaxCarry( "weapon_m3" ) == 64, "the 12-gauge carry limit is not 64" );
+		Fresh( pl, "3,ak47,serbu,knife,,,,," );
+		r.Check( Has( pl, "weapon_ak47" ) && Has( pl, "weapon_serbu" ) && !pl->m_tfLoadout.kicked, "the AK-47 + Serbu loadout was not equipped" );
+		CBasePlayerWeapon *sw = nullptr;
+		for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+			for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+				if( FClassnameIs( it->pev, "weapon_serbu" ))
+					sw = (CBasePlayerWeapon *)it->GetWeaponPtr();
+		r.Check( sw && sw->m_pWeaponContext && sw->m_pWeaponContext->m_iClip == SERBU_MAX_CLIP, "the Serbu does not hold 3 shells at spawn" );
+		r.Check( Reserve( pl, "weapon_serbu" ) == 64, UTIL_VarArgs( "12-gauge reserve %d, not 64", Reserve( pl, "weapon_serbu" )));
+		Fresh( pl, "3,m3,serbu,knife,,,,," );	// 4 + 5 = 9 points; one pool of 64
+		r.Check( Has( pl, "weapon_m3" ) && Has( pl, "weapon_serbu" ) && Reserve( pl, "weapon_m3" ) == 64 && Reserve( pl, "weapon_serbu" ) == 64, UTIL_VarArgs( "M3 + Serbu pool %d / %d, not one pool of 64", Reserve( pl, "weapon_m3" ), Reserve( pl, "weapon_serbu" )));
+		Fresh( pl, "3,serbu,,knife,,,,," );	// the wrong slot: refused
+		r.Check( !Has( pl, "weapon_serbu" ), "the Serbu was accepted in the Primary slot" );
+		Fresh( pl, "3,m3,serbu,knife,,,,," );
+		r.Check( tf_loadout_choice::Validate( TestParsed( pl )).kind == tf_loadout_choice::ValidityKind::Valid && tf_loadout_choice::Validate( TestParsed( pl )).cost == 9, "M3 (4) + Serbu (5) is not valid at 9 points" );
+		Fresh( pl, "3,ak47,serbu,knife,m61,,,1," );	// 5 + 5 + 2 = 12 points: refused by the budget
+		r.Check( tf_loadout_choice::Validate( TestParsed( pl )).kind == tf_loadout_choice::ValidityKind::OverBudget, "AK-47 + Serbu + M61 (12 points) was not over the budget" );
+		Fresh( pl, "3,m3,serbu,knife,,,,," );
+		ALERT( at_console, "TFLOADOUT serbu-test stage=serbu pass=%d\n", r.ok ? 1 : 0 );
 	}
 	else if( !strcmp( stage, "ninemm-shared" ))	// P15bw.1: every 9 mm weapon shares one pool, capped at 90 (human 2026-12-16)
 	{

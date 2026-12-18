@@ -33,6 +33,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
+#include "weapons/serbu.h"
 #include "weapons/glock18.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
@@ -236,7 +237,7 @@ void TestModeTable( void )
 		else
 			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
-	Check( rowsOk && tf_weapon_registry::Count() == 34, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (18 rows; P15q: the SG 552 is the sixteenth, P15ao: the M4A1 the seventeenth, P15ap: the Scout the eighteenth, Semi only)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
+	Check( rowsOk && tf_weapon_registry::Count() == 35, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (18 rows; P15q: the SG 552 is the sixteenth, P15ao: the M4A1 the seventeenth, P15ap: the Scout the eighteenth, Semi only)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
 	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 8 && mp5Rows == 1 && galilRows == 1, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (P15ap: and the Scout; the FAMAS, AUG, MP7, P90, AK-47, MAC-10, SG 552 and M4A1 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m-3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
@@ -2389,6 +2390,60 @@ void TestXM1014Context( void )
 	}
 }
 
+// P15ca.9: the Serbu Super-Shorty context: semi only, the M3's 0.875 s cycle, the shell-by-shell reload timings, the CBaseWeaponContext default sustained values
+void TestSerbuContext( void )
+{
+	using namespace tf_shotgun_reload;
+	State st = State();
+	CSerbuWeaponContext x( std::make_unique<CClientWeaponLayerImpl>( st ));
+	Check( x.m_flMinAccuracy == 70.0f && x.m_flAccuracyDrop == 1.0f && x.m_flAccuracyStableTime == 1.5f, "Serbu context: the default sustained values (70, 1, 1.5), no override (a 6-pellet pull is one shot)" );
+	ItemInfo ii = {};
+	x.GetItemInfo( &ii );
+	Check( ii.iSlot == 1 && ii.iPosition == 7 && ii.iMaxClip == 3 && !strcmp( ii.pszAmmo1, "12gauge" ) && ii.iId == WEAPON_SERBU && x.iItemSlot() == 2, "Serbu GetItemInfo: slot 1, position 7, clip 3, 12gauge, id 47" );
+	Check( Near( x.WeightKg(), 2.2f ) && !strcmp( x.PlayerWeaponModel(), SERBU_P_MODEL ) && !strcmp( x.EmptySound(), "weapons/serbu-shotty/dryfire_serbu-shotty.wav" ), "Serbu context: weight, p_ model, dry-fire sound" );
+	Check( x.m_iDefaultAmmo == 3, "Serbu context: a new weapon holds 3 shells" );
+	{	// the reload stages last their sequences' lengths (the model, or the fallbacks when it cannot be read); the start runs to its end
+		x.m_fReloadFromEmpty = 1;
+		const Timing t = x.ReloadTiming();
+		Check( t.start > 0.0f && t.insert > 0.0f && t.after > 0.0f && Near( t.idleAfter, 0.0f ) && serbu::kReloadRules.startRunsToEnd, "Serbu reload timing: every stage from its sequence, no idle gap, the start runs to its end" );
+		x.m_fReloadFromEmpty = 0;
+	}
+	Check( CanStart( 0, SERBU_MAX_CLIP, 32 ) && CanStart( 2, SERBU_MAX_CLIP, 1 ) && !CanStart( 3, SERBU_MAX_CLIP, 32 ) && !CanStart( 1, SERBU_MAX_CLIP, 0 ), "Serbu CanStart: room and reserve needed (a full tube of 3 starts nothing)" );
+	{	// Semi, Serbu cycle: Fire held for 3 s -> one shot; ten clicks 0.1 s apart -> a shot every 0.875 s at most
+		Sim s( kSemiOnly, SERBU_SHOOT_ANIM_TIME, SERBU_CYCLE_TIME, 0.01f );
+		s.Run( 300, kFire );
+		Check( s.w->m_shots == 1, "Serbu Semi (cycle 0.875): Fire held 3 s gives exactly 1 shot" );
+	}
+	{
+		Sim s( kSemiOnly, SERBU_SHOOT_ANIM_TIME, SERBU_CYCLE_TIME, 0.01f );
+		for( int i = 0; i < 10; i++ ) { s.Frame( kFire ); s.Frame( 0 ); s.Run( 8, 0 ); }	// a click every 0.1 s for 1 s
+		Check( s.w->m_shots >= 1 && s.w->m_shots <= 2, "Serbu Semi: clicks 0.1 s apart fire one shot per 0.875 s (1 or 2 in 1 s)" );
+	}
+}
+
+// P15ca.9: the shoot animation of the installed v_ model equals the fallback within 1 ms (skipped when the dev assets are missing)
+void TestSerbuModelLength( void )
+{
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( SERBU_V_MODEL, &idx );
+	if( idx <= 0 )
+	{
+		gEngfuncs.Con_Printf( "SKIP TestSerbuModelLength: dev assets missing (run scripts\\import-dev-assets.bat)\n" );
+		return;
+	}
+	const struct { const char *label; float fallback; } rows[] = { { "shoot", SERBU_SHOOT_ANIM_TIME }, { "shoot_empty", SERBU_SHOOT_EMPTY_ANIM_TIME }, { "draw", SERBU_DRAW_ANIM_TIME },
+		{ "draw_initial", SERBU_DRAW_INITIAL_ANIM_TIME }, { "holster", SERBU_HOLSTER_ANIM_TIME }, { "start_reload", SERBU_START_RELOAD_ANIM_TIME }, { "start_reload_empty", SERBU_START_RELOAD_EMPTY_ANIM_TIME },
+		{ "insert", SERBU_INSERT_ANIM_TIME }, { "end_reload", SERBU_END_RELOAD_ANIM_TIME }, { "end_reload_empty", SERBU_END_RELOAD_EMPTY_ANIM_TIME } };
+	bool ok = true;
+	for( const auto &r : rows )
+	{
+		const int sq = tf_shoot_anim::FindSequenceByLabel( TF_ClientStudioHeader( idx ), r.label );
+		const float len = sq >= 0 ? TF_ClientSequenceLength( idx, sq ) : -1.0f;
+		ok = ok && len >= 0.0f && fabs( len - r.fallback ) <= tf_shoot_anim::kTimerStep;
+	}
+	Check( ok, "installed model: the Serbu shoot, draw, holster and reload sequence lengths are within 1 ms of the fallback constants" );
+}
+
 // P14l: the shoot animation of the installed v_ model equals the fallback within 1 ms (skipped when the dev assets are missing)
 // P15ak: the shotgun set, so shoot and shoot_empty are found by name
 void TestXM1014ModelLength( void )
@@ -2551,7 +2606,7 @@ void TestLastShotRegistry( void )
 {
 	const struct { int id; int expect; const char *what; } rows[] = {
 		{ WEAPON_TF_METER, -1, "meter" }, { WEAPON_HKUSP, -1, "HK USP" }, { WEAPON_COLTPYTHON, -1, "Colt Python" }, { WEAPON_AWP, -1, "AWP" }, { WEAPON_M3, -1, "M3" }, { WEAPON_FAMASG2, -1, "FAMAS G2" },
-		{ WEAPON_AUGA3, -1, "AUG A3" }, { WEAPON_AR10, -1, "AR-10" }, { WEAPON_MP7, -1, "MP7" }, { WEAPON_MP5NAVY, -1, "MP5" }, { WEAPON_P90, -1, "P90" }, { WEAPON_DRAGUNOV, -1, "Dragunov" }, { WEAPON_XM1014, -1, "XM1014" }, { WEAPON_GLOCK18, -1, "Glock 18" }, { WEAPON_AK47, -1, "AK-47" }, { WEAPON_MAC10, -1, "MAC-10" }, { WEAPON_C4, -1, "C4" }, { WEAPON_SG552, -1, "SG 552" }, { WEAPON_M4A1, -1, "M4A1" }, { WEAPON_SCOUT, -1, "Scout" },
+		{ WEAPON_AUGA3, -1, "AUG A3" }, { WEAPON_AR10, -1, "AR-10" }, { WEAPON_MP7, -1, "MP7" }, { WEAPON_MP5NAVY, -1, "MP5" }, { WEAPON_P90, -1, "P90" }, { WEAPON_DRAGUNOV, -1, "Dragunov" }, { WEAPON_XM1014, -1, "XM1014" }, { WEAPON_SERBU, -1, "Serbu" }, { WEAPON_GLOCK18, -1, "Glock 18" }, { WEAPON_AK47, -1, "AK-47" }, { WEAPON_MAC10, -1, "MAC-10" }, { WEAPON_C4, -1, "C4" }, { WEAPON_SG552, -1, "SG 552" }, { WEAPON_M4A1, -1, "M4A1" }, { WEAPON_SCOUT, -1, "Scout" },
 	};
 	bool ok = true;
 	for( const auto &r : rows )
@@ -2562,7 +2617,7 @@ void TestLastShotRegistry( void )
 			gEngfuncs.Con_Printf( "  last-shot registry mismatch: %s\n", r.what );
 		ok = ok && good;
 	}
-	Check( ok && tf_weapon_registry::Count() == 34, "last shot registry: USP, Glock 18 and SG 552 -1 (named set), every row -1 (P15av: the Colt joins the named set), the others (the C4 included) -1 (no last-shot sequence)" );
+	Check( ok && tf_weapon_registry::Count() == 35, "last shot registry: USP, Glock 18 and SG 552 -1 (named set), every row -1 (P15av: the Colt joins the named set), the others (the C4 included) -1 (no last-shot sequence)" );
 	Check( HKUSP_LAST_SHOT_ANIM == -1 && COLTPYTHON_LAST_SHOT_ANIM == -1, "last shot registry: the Colt and the USP declare none (P15p / P15av: the named set owns its last shot)" );
 	{
 		State st = State();
@@ -4339,6 +4394,7 @@ void TestEmptyRealWeapons( void )
 	EmptyRealWeaponChecks<CMP7WeaponContext>( "MP7", 90 );
 	EmptyRealWeaponChecks<CM3WeaponContext>( "M3", 16 );
 	EmptyRealWeaponChecks<CXM1014WeaponContext>( "XM1014", 16 );
+	EmptyRealWeaponChecks<CSerbuWeaponContext>( "Serbu", 16 );	// P15ca.9
 }
 
 // =====================================================================================================================
@@ -4568,6 +4624,8 @@ void TriggerSelfTest_f( void )
 	TestLastShotRegistry();
 	TestXM1014Context();
 	TestXM1014ModelLength();
+	TestSerbuContext();	// P15ca.9
+	TestSerbuModelLength();
 	TestLastShotInstalledModels();
 	TestLastShotContext();
 	TestColtPythonNamedContext();	// P15av

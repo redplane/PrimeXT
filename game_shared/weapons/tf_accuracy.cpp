@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/scout.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
+#include "weapons/serbu.h"
 #include "weapons/glock18.h"
 #include "weapons/deagle.h"
 #include "weapons/fiveseven.h"
@@ -183,6 +184,19 @@ constexpr Profile kXM1014 = {
 	"XM1014",
 	{},
 	{ CrosshairGap::Range, XM1014_XHAIR_REST_RANGE, XM1014_XHAIR_SHOT_RANGE, XM1014_XHAIR_ANCHOR_GAP, XM1014_XHAIR_MAX_GAP }
+};
+
+// Serbu Super-Shorty (P15ca.9). The M3's Fixed archetype with the Serbu constants (the M3 cone and range crosshair); the default sustained-fire rule applies (no SustainedFor row).
+constexpr Tier kSerbuTier = { SERBU_CONE * 2.0f, SERBU_CONE * 1.5f, SERBU_CONE * 0.5f, SERBU_CONE };	// air, moving, ducking, standing
+constexpr Profile kSerbu = {
+	ProfileKind::Fixed,
+	kSerbuTier,
+	kSerbuTier,
+	0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"Serbu",
+	{},
+	{ CrosshairGap::Range, SERBU_XHAIR_REST_RANGE, SERBU_XHAIR_SHOT_RANGE, SERBU_XHAIR_ANCHOR_GAP, SERBU_XHAIR_MAX_GAP }
 };
 
 // FAMAS G2 (P12o-B). Rifle archetype, the CS formula [RGD] wpn_famas.cpp:95-130: air 0.030 + 0.3 * acc, moving (> 140 u/s) 0.030 + 0.07 * acc,
@@ -408,6 +422,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_AWP, &kAWP },
 	{ WEAPON_M3, &kM3 },
 	{ WEAPON_XM1014, &kXM1014 },
+	{ WEAPON_SERBU, &kSerbu },	// P15ca.9
 	{ WEAPON_FAMASG2, &kFamasG2 },
 	{ WEAPON_AUGA3, &kAugA3 },
 	{ WEAPON_AR10, &kAR10 },

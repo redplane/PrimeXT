@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
+#include "weapons/serbu.h"
 #include "weapons/glock18.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
@@ -781,7 +782,7 @@ static void TestGive( void )
 		expect[n] = 0;
 		// P15ca.1 (human: "weapon_aug still maps to this weapon"): the one exception to the naming rule is the AUG A3, code aug-a3 with the Counter-Strike class weapon_aug
 		// P15ca.8 (human: the Beretta M9 keeps the CS class weapon_elite): the second exception, code beretta-m9
-		const char *wanted = !strcmp( e.code, "aug-a3" ) ? "weapon_aug" : !strcmp( e.code, "beretta-m9" ) ? "weapon_elite" : expect;
+		const char *wanted = !strcmp( e.code, "aug-a3" ) ? "weapon_aug" : !strcmp( e.code, "beretta-m9" ) ? "weapon_elite" : !strcmp( e.code, "serbu-shotty" ) ? "weapon_serbu" : expect;	// P15ca.9 (human 2026-12-18: class weapon_serbu, asset code serbu-shotty): the third exception
 		if( strcmp( wanted, e.classname ))
 			ok = false;
 		for( int j = i + 1; j < tf_weapon_registry::Count(); j++ )
@@ -790,7 +791,7 @@ static void TestGive( void )
 		if( !ok )
 			integrity = false;
 	}
-	Check( integrity, "tf_weapon_registry integrity: codes [a-z0-9-] 1..20, classname = weapon_ + code without hyphens (the AUG A3 is weapon_aug, P15ca.1; the Beretta M9 is weapon_elite, P15ca.8), ids unique in [16, 32), not on the filter list" );
+	Check( integrity, "tf_weapon_registry integrity: codes [a-z0-9-] 1..20, classname = weapon_ + code without hyphens (the AUG A3 is weapon_aug, P15ca.1; the Beretta M9 is weapon_elite, P15ca.8; the Serbu is weapon_serbu, P15ca.9), ids unique in [16, 32), not on the filter list" );
 
 	using tf_loadout::GiveAction;
 	using tf_loadout::DecideGive;
@@ -2033,6 +2034,75 @@ static void TestXM1014( void )
 	Check( it && !strcmp( it->classname, "weapon_xm1014" ) && !strcmp( tf_armoury::ModelFor( *it ), XM1014_P_MODEL ) && tf_armoury::At( 9 ).item == 9, "armoury: item 12 -> weapon_xm1014, the p_ model; At( 9 ) is still item 9" );
 	Check( tf_occlusion::MuzzleFlashType( WEAPON_XM1014 ) == tf_occlusion::MuzzleFlashType( WEAPON_M3 ) && tf_occlusion::MuzzleFlashType( WEAPON_XM1014 ) == 50, "muzzle flash: the XM1014 uses the shotgun flash (50)" );
 	Check( Near( tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( XM1014_WEIGHT_KG )), tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( 4.1f )), 0.01f ), "speed: 4.1 kg weight" );
+}
+
+// ---- P15ca.9: the Serbu Super-Shorty (Secondary-slot pump shotgun, 3 shells, no chamber, the M3's damage and 12-gauge carry) ----
+
+static void TestSerbu( void )
+{
+	using namespace tf_carry;
+	using namespace tf_ballistics;
+	const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( "serbu-shotty" );
+	Check( e && e->weaponId == 47 && WEAPON_SERBU == 47 && e->weaponClass == tf_weapon_registry::WeaponClass::Pistol && e->shotgunAnims && !e->namedAnims && !e->grenadeAnims && !e->meleeAnims
+		&& SERBU_SHOTGUN_ANIMS && !SERBU_NAMED_ANIMS && e->lastShotAnim == -1 && !strcmp( e->playerModel, SERBU_P_MODEL ) && !strcmp( e->holdExt, "shotgun" ) && Near( e->weightKg, 2.2f )
+		&& !strcmp( e->classname, "weapon_serbu" ) && !strcmp( e->hudName, "SUPER SHORTY" ) && tf_weapon_registry::Resolve( "weapon_serbu" ) == e && tf_weapon_registry::FindById( 47 ) == e,
+		"P15ca.9 registry: serbu-shotty / weapon_serbu -> id 47, class Pistol (a Secondary), the shotgun set, p_ model, hold shotgun, 2.2 kg, HUD SUPER SHORTY" );
+	Check( e && tf_trigger::IsValidDef( e->triggerModes ) && e->triggerModes.supported == tf_trigger::kSemi && SERBU_TRIGGER_MODES.supported == tf_trigger::kSemi, "Serbu: Semi only" );
+	Check( strlen( e ? e->hudName : "" ) <= 12 && sizeof( SERBU_V_MODEL ) <= 64 && sizeof( SERBU_P_MODEL ) <= 64 && sizeof( "sound/weapons/serbu-shotty/dryfire_serbu-shotty.wav" ) <= 64, "Serbu: HUD name and the asset paths are short enough" );
+	Check( !strcmp( SERBU_P_MODEL, "models/weapons/serbu-shotty/p_serbu-shotty.mdl" ) && !strcmp( SERBU_V_MODEL, "models/weapons/serbu-shotty/v_serbu-shotty.mdl" )
+		&& !strcmp( TF_WEAPON_FIRE_SOUND( SERBU_CODE ), "weapons/serbu-shotty/serbu-shotty.wav" ) && !strcmp( TF_WEAPON_SOUND( SERBU_CODE, "dryfire" ), "weapons/serbu-shotty/dryfire_serbu-shotty.wav" ),
+		"Serbu asset path macros expand as the convention (v_ and p_ only, no w_)" );
+	Check( SERBU_MAX_CLIP == 3 && SERBU_DEFAULT_GIVE == 3 && !SERBU_CHAMBER && SERBU_EJECTS_SHELLS && SERBU_WEIGHT == 5 && Near( SERBU_WEIGHT_KG, 2.2f ) && !strcmp( SERBU_AMMO, "12gauge" ) && !strcmp( SERBU_AMMO, M3_AMMO ),
+		"Serbu constants: 3 shells, no chamber, ejects, weight 5 / 2.2 kg, 12gauge (the M3's ammo)" );
+	Check( SERBU_PELLETS == M3_PELLETS && Near( SERBU_DISTANCE, M3_DISTANCE ) && Near( SERBU_CONE, M3_CONE ) && Near( SERBU_CYCLE_TIME, M3_CYCLE_TIME ) && SERBU_PUNCH_MIN == M3_PUNCH_MIN && SERBU_PUNCH_MAX == M3_PUNCH_MAX
+		&& SERBU_PUNCH_AIR_MIN == M3_PUNCH_AIR_MIN && SERBU_PUNCH_AIR_MAX == M3_PUNCH_AIR_MAX && Near( SERBU_DRY_DELAY, M3_DRY_DELAY ), "Serbu: pellets, distance, cone, cycle, punch and dry delay are the M3's" );
+	Check( Near( SERBU_SHELL_DELAY, 16.0f / 29.0f, 0.001f ), "Serbu: the shell leaves at the pump of the model's shoot (frame 16 of 29 fps)" );
+
+	// damage and pellets: the M3's row, by construction
+	int bulletS = -1, pelS = 0, bulletM = -2, pelM = 0;
+	Check( BulletForWeapon( WEAPON_SERBU, bulletS, pelS ) && BulletForWeapon( WEAPON_M3, bulletM, pelM ) && bulletS == BULLET_PLAYER_12GAUGE && bulletS == bulletM && pelS == 6 && pelS == pelM,
+		"Serbu BulletForWeapon: BULLET_PLAYER_12GAUGE x 6, the same row as the M3" );
+	const BulletDef *d = GetBulletDef( bulletS );
+	Check( d && d->baseDamage == 15 && d->falloff == Falloff::Linear && Near( d->fullDamageDistance, 590.0f ) && Near( d->minDamageDistance, 1969.0f ) && d->minDamage == 1 && Near( d->maxDistance, 3000.0f )
+		&& DamageAtDistance( *d, 0 ) == 15 && DamageAtDistance( *d, 590 ) == 15 && DamageAtDistance( *d, 1969 ) == 1 && DamageAtDistance( *d, 2000 ) == 1 && DamageAtDistance( *d, 3000 ) == 1
+		&& DamageAtDistance( *d, 3000.5f ) == 0, "Serbu damage (the M3 curve): 15 to 590 u, linear to 1 at 1969 u, 1 to 3000 u, nothing beyond" );
+	bool mono = d != NULL;
+	for( float u = 590.0f; d && u < 1969.0f; u += 10.0f )
+		mono = mono && DamageAtDistance( *d, u + 10.0f ) <= DamageAtDistance( *d, u ) && DamageAtDistance( *d, u ) >= 1 && DamageAtDistance( *d, u ) <= 15;
+	Check( mono, "Serbu damage: never increases with distance between 590 and 1969 u" );
+
+	// carry: the M3's, on the shared 12-gauge pool
+	const tf_ammo::AmmoType *a = tf_ammo::ByName( SERBU_AMMO );
+	Check( a && a->maxCarry == 64 && DefaultCarryFor( WEAPON_SERBU ) == 32 && SERBU_DEFAULT_CARRY == M3_DEFAULT_CARRY && DefaultCarryFor( WEAPON_SERBU ) == DefaultCarryFor( WEAPON_M3 ), "Serbu: DefaultCarry 32 = the M3's, the 12gauge limit 64" );
+	Grant g = ForNewWeapon( SERBU_MAX_CLIP, DefaultCarryFor( WEAPON_SERBU ), 0, 64 );
+	Check( g.loaded == 3 && g.reserveAdded == 32, "ForNewWeapon Serbu: 3 + 32" );
+	g = ForNewWeapon( SERBU_MAX_CLIP, DefaultCarryFor( WEAPON_SERBU ), 50, 64 );
+	Check( g.loaded == 3 && g.reserveAdded == 14, "ForNewWeapon Serbu with 50 shells already carried (an M3 first): 3 + 14, never above 64" );
+
+	// item info and the context
+	{
+		CWeaponPredictingContext::PlayerState st = CWeaponPredictingContext::PlayerState();
+		CSerbuWeaponContext sb( std::make_unique<CClientWeaponLayerImpl>( st ));
+		ItemInfo ii = {};
+		sb.GetItemInfo( &ii );
+		Check( ii.iSlot == 1 && ii.iPosition == 7 && ii.iPosition < MAX_WEAPON_POSITIONS && ii.iMaxClip == 3 && ii.iId == WEAPON_SERBU && ii.iWeight == 5 && sb.iItemSlot() == 2 && !strcmp( ii.pszAmmo1, "12gauge" ) && ii.iMaxAmmo1 == 64
+			&& ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0, "Serbu ItemInfo: Secondary (slot 1), position 7, clip 3, id 47, weight 5, 12gauge max 64, select-on-empty" );
+		Check( sb.UsesShotgunAnims() && !strcmp( sb.PlayerWeaponModel(), SERBU_P_MODEL ) && !strcmp( sb.EmptySound(), "weapons/serbu-shotty/dryfire_serbu-shotty.wav" ) && sb.m_iDefaultAmmo == 3 && !sb.CanChamberRound()
+			&& sb.IsGun() && sb.MagazineSize() == 3 && sb.FullLoad() == 3 && Near( sb.WeightKg(), 2.2f ), "Serbu context: shotgun set, p_ model, dry-fire sound, holds 3, no chamber (full load 3), a gun" );
+		Check( sb.m_iId == WEAPON_SERBU && m3::FromEmptyOf( m3::PackNetExtra( 1, 1 )) == 1 && m3::InterruptOf( m3::PackNetExtra( 0, 1 )) == 0, "Serbu: the net extra uses the M3 packing" );
+	}
+
+	// the catalogue, the VIP rule, the muzzle flash
+	const tf_loadout_choice::Choice *c = tf_loadout_choice::FindByClassname( "weapon_serbu" );
+	Check( c && c == tf_loadout_choice::FindByToken( "serbu" ) && c->slot == tf_loadout_choice::Slot::Secondary && c->cost == 5 && !strcmp( c->displayName, "Serbu Super-Shorty" ), "Serbu catalogue: Secondary, token serbu, 5 points, display name" );
+	Check( c && !tf_vip_rules::BannedChoice( *c ) && e && !tf_vip_rules::BannedWeapon( e->weaponClass, false ), "Serbu: not banned on as_ maps" );
+	Check( Near( tf_muzzle_flash::ScaleForWeapon( WEAPON_SERBU ), 0.40f ) && tf_muzzle_flash::ScaleForWeapon( WEAPON_SERBU ) > tf_muzzle_flash::ScaleForWeapon( WEAPON_HKUSP ) && tf_occlusion::MuzzleFlashType( WEAPON_SERBU ) == 50,
+		"Serbu muzzle flash: the shotgun size (0.40, above the Pistol class 0.20) and the shotgun occlusion flash (50)" );
+	bool armoury = false;
+	for( int i = 0; i < tf_armoury::Count(); i++ )
+		armoury = armoury || ( tf_armoury::At( i ).classname && !strcmp( tf_armoury::At( i ).classname, "weapon_serbu" ));
+	Check( !armoury, "Serbu: no armoury item gives it (CS has none)" );
+	Check( Near( tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( SERBU_WEIGHT_KG )), tf_speed::SpeedFromPenalty( tf_speed::PenaltyFromWeight( 2.2f )), 0.01f ), "speed: 2.2 kg weight" );
 }
 
 // P14m, P15bw.1: the Glock 18 (weapon id 27, 9mm ammo id 24, armoury item 24)
@@ -3288,6 +3358,7 @@ static void TestBackModelSingleSource( void )
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
+	CSerbuWeaponContext serbu( L() );	// P15ca.9
 	CGlock18WeaponContext glock( L() );
 	CAK47WeaponContext ak( L() );
 	CMac10WeaponContext mac( L() );
@@ -3304,7 +3375,7 @@ static void TestBackModelSingleSource( void )
 	CPlayerMeleeKnife kn( L() );	// P15as
 	CDevMeleeWeaponContext dm( L() );	// P15as
 	CBallisticShieldWeaponContext bsh( L() );	// P15az.5
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &fs7, &bm9, &gal, &ump, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm, &bsh };
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &fs7, &bm9, &gal, &ump, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm, &bsh, &serbu };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P13m source: one context per registry weapon (a new weapon must be added here)" );
 	bool rows = true, same = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
@@ -3336,7 +3407,7 @@ static void TestBackModelSingleSource( void )
 	Check( probe.PlayerWeaponModel() == nullptr, "P13m source: the base context has no p_ model (nullptr)" );
 }
 
-// P15v: the chamber rule. Every weapon chambers a round except the M3, the XM1014, the Colt Python (and the C4, which has no magazine reload).
+// P15v: the chamber rule. Every weapon chambers a round except the M3, the XM1014, the Colt Python, the Serbu (and the C4, which has no magazine reload).
 static void TestChamberRule( void )
 {
 	typedef CWeaponPredictingContext::PlayerState State;
@@ -3360,6 +3431,7 @@ static void TestChamberRule( void )
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
+	CSerbuWeaponContext serbu( L() );	// P15ca.9
 	CGlock18WeaponContext glock( L() );
 	CAK47WeaponContext ak( L() );
 	CMac10WeaponContext mac( L() );
@@ -3376,18 +3448,18 @@ static void TestChamberRule( void )
 	CPlayerMeleeKnife kn( L() );	// P15as
 	CDevMeleeWeaponContext dm( L() );	// P15as
 	CBallisticShieldWeaponContext bsh( L() );	// P15az.5
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &fs7, &bm9, &gal, &ump, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm, &bsh };
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &fs7, &bm9, &gal, &ump, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm, &bsh, &serbu };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P15v chamber rule: one context per registry weapon (a new weapon must be added here)" );
 	bool ok = true;
 	int noChamber = 0;
 	for( CBaseWeaponContext *c : all )
 	{
-		const bool exception = c->m_iId == WEAPON_M3 || c->m_iId == WEAPON_XM1014 || c->m_iId == WEAPON_COLTPYTHON || c->m_iId == WEAPON_C4 || tf_grenade::DefFor( c->m_iId ) != nullptr || tf_melee::DefFor( c->m_iId ) != nullptr || c->IsShield();	// P15ac: every grenade has no magazine; P15as: nor has a melee weapon (the knife and the dev melee)
+		const bool exception = c->m_iId == WEAPON_M3 || c->m_iId == WEAPON_XM1014 || c->m_iId == WEAPON_SERBU || c->m_iId == WEAPON_COLTPYTHON || c->m_iId == WEAPON_C4 || tf_grenade::DefFor( c->m_iId ) != nullptr || tf_melee::DefFor( c->m_iId ) != nullptr || c->IsShield();	// P15ac: every grenade has no magazine; P15as: nor has a melee weapon (the knife and the dev melee)
 		if( !c->CanChamberRound() ) noChamber++;
 		ok = ok && ( c->CanChamberRound() == !exception );
 	}
-	Check( ok && noChamber == 12, "P15v chamber rule: every weapon chambers a round except M3, XM1014, Colt Python, the C4, every grenade (P15ac: the M61 and the three dev grenades; P15ag: the flashbang), every melee weapon (P15as: the knife and the dev melee) and every shield (P15az.5: the ballistic shield)" );
-	Check( !M3_CHAMBER && !XM1014_CHAMBER && !COLTPYTHON_CHAMBER && AWP_CHAMBER && HKUSP_CHAMBER && DRAGUNOV_CHAMBER, "P15v chamber rule: the three exception macros are false, the AWP, USP and Dragunov macros true" );
+	Check( ok && noChamber == 13, "P15v chamber rule: every weapon chambers a round except M3, XM1014, Colt Python, the Serbu Super-Shorty (P15ca.9, human 2026-12-18), the C4, every grenade (P15ac: the M61 and the three dev grenades; P15ag: the flashbang), every melee weapon (P15as: the knife and the dev melee) and every shield (P15az.5: the ballistic shield)" );
+	Check( !M3_CHAMBER && !XM1014_CHAMBER && !COLTPYTHON_CHAMBER && !SERBU_CHAMBER && AWP_CHAMBER && HKUSP_CHAMBER && DRAGUNOV_CHAMBER, "P15v chamber rule: the four exception macros are false, the AWP, USP and Dragunov macros true" );
 	struct Probe : CBasePlayerGun { Probe( std::unique_ptr<IWeaponLayer> &&l ) : CBasePlayerGun( std::move( l ), tf_reload::kDefaultCanChamberRound, tf_shells::kDefaultEjectsShells, tf_trigger::kLegacyAuto ) {} };
 	Probe probe( L() );
 	Check( probe.CanChamberRound(), "P15v chamber rule: a context built with the defaults chambers a round" );
@@ -3419,6 +3491,7 @@ static void TestGunBase( void )
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
+	CSerbuWeaponContext serbu( L() );	// P15ca.9
 	CGlock18WeaponContext glock( L() );
 	CAK47WeaponContext ak( L() );
 	CMac10WeaponContext mac( L() );
@@ -3435,7 +3508,7 @@ static void TestGunBase( void )
 	CPlayerMeleeKnife kn( L() );
 	CDevMeleeWeaponContext dm( L() );
 	CBallisticShieldWeaponContext bsh( L() );	// P15az.5: a shield is not a gun
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &fs7, &bm9, &gal, &ump, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm, &bsh };
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &fs7, &bm9, &gal, &ump, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm, &bsh, &serbu };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P15au.1 gun base: one context per registry weapon (a new weapon must be added here)" );
 
 	bool agree = true, identity = true, constIdentity = true, nonGunNull = true, burstOk = true, supportsOk = true;
@@ -3466,7 +3539,7 @@ static void TestGunBase( void )
 		}
 	}
 	Check( agree, "P15au.1 gun base: IsGun() equals the registry weapon class (pistol, submachine gun, rifle, shotgun, sniper, marksman, plus the meter)" );
-	Check( guns == 25, "P15au.1 gun base: 25 registry guns (Beretta M9 (P15ca.8), Five-seveN (P15bl.1), UMP-45 (P15bf.1), USP, Colt Python, Glock 18, Desert Eagle (P15ay.1), Galil (P15ay.2), AWP, M3, FAMAS G2, AUG A3, AR-10, MP7, MP5, TMP (P15aw), P90, Dragunov, XM1014, AK-47, MAC-10, SG 552, M4A1, Scout, meter)" );
+	Check( guns == 26, "P15au.1 gun base: 26 registry guns (Serbu Super-Shorty (P15ca.9), Beretta M9 (P15ca.8), Five-seveN (P15bl.1), UMP-45 (P15bf.1), USP, Colt Python, Glock 18, Desert Eagle (P15ay.1), Galil (P15ay.2), AWP, M3, FAMAS G2, AUG A3, AR-10, MP7, MP5, TMP (P15aw), P90, Dragunov, XM1014, AK-47, MAC-10, SG 552, M4A1, Scout, meter)" );
 	Check( identity && constIdentity, "P15au.1 gun base: AsGun() of a gun is the gun itself, const and non-const" );
 	Check( nonGunNull, "P15au.1 gun base: the knife, the dev melee, every grenade, the C4 and the ballistic shield (P15az.5) are not guns (AsGun() is nullptr, both overloads)" );
 	Check( burstOk && supportsOk && burstGuns == 3, "P15au.1 gun base: BurstRounds() is 3 for the FAMAS G2 and the SG 552, 2 for the MP5 (P15au.2) and 0 for every other gun; SupportsBurst() agrees" );
@@ -3521,6 +3594,7 @@ static void TestGunProperties( void )
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
+	CSerbuWeaponContext serbu( L() );	// P15ca.9
 	CGlock18WeaponContext glock( L() );
 	CAK47WeaponContext ak( L() );
 	CMac10WeaponContext mac( L() );
@@ -3528,7 +3602,7 @@ static void TestGunProperties( void )
 	CScoutWeaponContext sc( L() );
 	CSG552WeaponContext sg( L() );
 	CMeterWeaponContext mtr( L() );
-	CBasePlayerGun *guns[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &fs7, &bm9, &gal, &ump, &p90, &dr, &xm, &glock, &ak, &mac, &m4, &sc, &sg };
+	CBasePlayerGun *guns[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &fs7, &bm9, &gal, &ump, &p90, &dr, &xm, &glock, &ak, &mac, &m4, &sc, &sg, &serbu };
 
 	std::vector<std::string> names;	// ammo name -> index (1-based; 0 is "none")
 	auto ammoIndex = [&]( const char *name ) -> int {
@@ -3549,7 +3623,7 @@ static void TestGunProperties( void )
 		memset( &ii, 0, sizeof( ii ));
 		g->GetItemInfo( &ii );
 		CBaseWeaponContext::ItemInfoArray[g->m_iId] = ii;
-		const bool noChamber = g->m_iId == WEAPON_M3 || g->m_iId == WEAPON_XM1014 || g->m_iId == WEAPON_COLTPYTHON;
+		const bool noChamber = g->m_iId == WEAPON_M3 || g->m_iId == WEAPON_XM1014 || g->m_iId == WEAPON_COLTPYTHON || g->m_iId == WEAPON_SERBU;
 		const int mag = ii.iMaxClip > 0 ? ii.iMaxClip : 0;
 		const int full = ( mag > 0 && !noChamber ) ? mag + 1 : mag;
 		g->m_iPrimaryAmmoType = ii.pszAmmo1 ? ammoIndex( ii.pszAmmo1 ) : 0;
@@ -3622,7 +3696,7 @@ static void TestGunProperties( void )
 		hasOk = hasOk && g->ReserveAmmo() == 11;
 	}
 	Check( magOk, "P15az.4 gun properties: MagazineSize() is the item info max clip for every gun" );
-	Check( fullOk, "P15az.4 gun properties: FullLoad() is the magazine + 1 for the chambered guns and the magazine for the M3, XM1014 and Colt Python" );
+	Check( fullOk, "P15az.4 gun properties: FullLoad() is the magazine + 1 for the chambered guns and the magazine for the M3, XM1014, Colt Python and Serbu" );
 	Check( clipClampOk, "P15az.4 gun properties: SetClip() clamps to 0..FullLoad()" );
 	Check( clipReadOk && emptyOk, "P15az.4 gun properties: Clip() reads and SetClip() writes the generic item field; IsClipEmpty()" );
 	Check( reserveReadOk, "P15az.4 gun properties: ReserveAmmo() reads the player's ammo of the gun's type; HasReserveAmmo()" );
@@ -3699,6 +3773,7 @@ static void TestRateOfFireTable( void )
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
+	CSerbuWeaponContext serbu( L() );	// P15ca.9
 	CGlock18WeaponContext glock( L() );
 	CAK47WeaponContext ak( L() );
 	CMac10WeaponContext mac( L() );
@@ -3715,7 +3790,7 @@ static void TestRateOfFireTable( void )
 	CPlayerMeleeKnife kn( L() );	// P15as
 	CDevMeleeWeaponContext dm( L() );	// P15as
 	CBallisticShieldWeaponContext bsh( L() );	// P15az.5
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &fs7, &bm9, &gal, &ump, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm, &bsh };
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &fs7, &bm9, &gal, &ump, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm, &bsh, &serbu };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P15x rate of fire table: one context per registry weapon (a new weapon must be added here)" );
 	bool match = true, unpicked = true;
 	int defined = 0;
@@ -4486,7 +4561,7 @@ static void TestMuzzleFlash( void )
 	// the option of each v_ model event 5001 and the sprite it gives (a model swap that changes the option shows here)
 	struct Row { int weaponId; int option; int sprite; };
 	const Row rows[] = { { WEAPON_HKUSP, 24, 1 }, { WEAPON_COLTPYTHON, 33, 0 }, { WEAPON_M3, 15, 2 }, { WEAPON_MP7, 11, 1 }, { WEAPON_P90, 22, 2 },
-		{ WEAPON_FAMASG2, 11, 1 }, { WEAPON_AUGA3, 51, 1 }, { WEAPON_AR10, 22, 2 }, { WEAPON_AWP, 51, 1 }, { WEAPON_DRAGUNOV, 22, 2 }, { WEAPON_TMP, 11, 1 }, { WEAPON_DEAGLE, 21, 1 }, { WEAPON_GALIL, 22, 2 }, { WEAPON_UMP45, 11, 1 }, { WEAPON_FIVESEVEN, 11, 1 }, { WEAPON_BERETTAM9, 11, 1 }, { WEAPON_GLOCK18, 11, 1 } };	// P15aw: the TMP (option 11 of the human's model); P15ay.1: the Desert Eagle (option 21); P15ay.2: the Galil (option 22, sprite 2)
+		{ WEAPON_FAMASG2, 11, 1 }, { WEAPON_AUGA3, 51, 1 }, { WEAPON_AR10, 22, 2 }, { WEAPON_AWP, 51, 1 }, { WEAPON_DRAGUNOV, 22, 2 }, { WEAPON_TMP, 11, 1 }, { WEAPON_DEAGLE, 21, 1 }, { WEAPON_GALIL, 22, 2 }, { WEAPON_UMP45, 11, 1 }, { WEAPON_FIVESEVEN, 11, 1 }, { WEAPON_BERETTAM9, 11, 1 }, { WEAPON_GLOCK18, 11, 1 }, { WEAPON_SERBU, 21, 1 } };	// P15aw: the TMP (option 11 of the human's model); P15ay.1: the Desert Eagle (option 21); P15ay.2: the Galil (option 22, sprite 2)
 	bool table = true;
 	for( const Row &r : rows ) table = table && SpriteIndex( r.option ) == r.sprite && tf_weapon_registry::FindById( r.weaponId ) != nullptr;
 	Check( table, "P13t the 10 weapons: option -> sprite as the v_ models fire them, every weapon is in the registry" );
@@ -4521,7 +4596,7 @@ static void TestMuzzleFlash( void )
 	Check( SuppressedZoomed( true, true ) && !SuppressedZoomed( true, false ) && !SuppressedZoomed( false, true ) && !SuppressedZoomed( false, false ), "P13u SuppressedZoomed: only the local view model while zoomed is suppressed (another shooter keeps his flash)" );
 	bool paths = true;
 	for( int i = 0; i < kSpriteCount; i++ ) paths = paths && !strncmp( kSprites[i], "sprites/weapons/muzzleflash", 27 ) && strstr( kSprites[i], ".spr" );
-	Check( paths && kWeaponScales[0].weaponId == 0, "P13t the sprite paths are sprites/weapons/muzzleflashN.spr and the override table is empty" );
+	Check( paths && kWeaponScales[0].weaponId == WEAPON_SERBU && kWeaponScales[1].weaponId == 0, "P13t the sprite paths are sprites/weapons/muzzleflashN.spr and the override table holds only the Serbu row (P15ca.9)" );
 }
 
 // P14p: the slot key rule (no weapon menu), the shared "may the weapon in hand be put away" rule, and the empty-weapon flag
@@ -4612,6 +4687,7 @@ static void TestSelectOnEmptyFlag( void )
 	CP90WeaponContext p90( L() );
 	CDragunovWeaponContext dr( L() );
 	CXM1014WeaponContext xm( L() );
+	CSerbuWeaponContext serbu( L() );	// P15ca.9
 	CGlock18WeaponContext glock( L() );
 	CAK47WeaponContext ak( L() );
 	CMac10WeaponContext mac( L() );
@@ -4628,7 +4704,7 @@ static void TestSelectOnEmptyFlag( void )
 	CPlayerMeleeKnife kn( L() );	// P15as
 	CDevMeleeWeaponContext dm( L() );	// P15as
 	CBallisticShieldWeaponContext bsh( L() );	// P15az.5
-	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &fs7, &bm9, &gal, &ump, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm, &bsh };
+	CBaseWeaponContext *all[] = { &usp, &colt, &awp, &m3, &fa, &aug, &ar, &mp7, &mp5n, &tmpw, &deag, &fs7, &bm9, &gal, &ump, &p90, &dr, &xm, &glock, &ak, &mac, &c4, &sg, &m4, &sc, &m61, &fb, &dg1, &dg2, &dg3, &mtr, &kn, &dm, &bsh, &serbu };
 	Check( (int)( sizeof( all ) / sizeof( all[0] )) == tf_weapon_registry::Count(), "P14p empty: one context per registry weapon (a new weapon must be added here)" );
 	bool flagged = true;
 	for( CBaseWeaponContext *c : all )
@@ -4794,6 +4870,7 @@ static void WeaponsSelfTest_f( void )
 	TestM3Data();
 	TestM3Damage();
 	TestXM1014();
+	TestSerbu();	// P15ca.9
 	TestGlock18();
 	TestAK47();	// P14v
 	TestMac10();	// P14w
