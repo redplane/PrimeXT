@@ -2,7 +2,7 @@
 serbu.h - Tactical Force P15ca.9: the Serbu Super-Shorty weapon context (a 3-shell pump shotgun, Secondary slot, key 2)
 Human 2026-12-18: "a secondary weapon, 3 rounds. The back pack ammo will be the same as m3. It has 5 points in the loadout. Damage will be the same as m3."
 Damage, pellets, distance, cone, kick and cycle are the M3's (m3.h); 3 shells, no chambered round (the fourth tube-fed exception); 12-gauge ammo shared with the
-M3 and XM1014; the 14-animation shotgun set from the human's v_ model (asset code serbu-shotty, class weapon_serbu).
+M3 and XM1014; the 14-animation shotgun set from the human's v_ model (asset code serbu-shorty, class weapon_serbu).
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -15,7 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <memory>
 
 #define WEAPON_SERBU			47	// the next free id after the Beretta M9's 46
-#define SERBU_CODE			"serbu-shotty"	// models/weapons/serbu-shotty/{v,p}_serbu-shotty.mdl; class weapon_serbu (the aug-a3 / weapon_aug precedent)
+#define SERBU_CODE			"serbu-shorty"	// models/weapons/serbu-shorty/{v,p}_serbu-shorty.mdl; class weapon_serbu (the aug-a3 / weapon_aug precedent)
 #define SERBU_CLASSNAME			weapon_serbu
 #define SERBU_V_MODEL			TF_WEAPON_MODEL( SERBU_CODE, "v" )
 #define SERBU_P_MODEL			TF_WEAPON_MODEL( SERBU_CODE, "p" )	// the one source of the p_ model (also the world model)
@@ -46,7 +46,7 @@ the Free Software Foundation, either version 3 of the License, or
 static_assert( tf_trigger::IsValidDef( SERBU_TRIGGER_MODES ), "P15ca.9: the default mode is in the supported mask" );
 #define SERBU_NAMED_ANIMS		false
 #define SERBU_SHOTGUN_ANIMS		true
-// fallbacks = v_serbu-shotty.qc (frames, fps), used only when the model cannot be read
+// fallbacks = v_serbu-shorty.qc (frames, fps), used only when the model cannot be read
 #define SERBU_DRAW_ANIM_TIME			tf_shoot_anim::FrameLength( 31, 35.0f )	// 0.8571, also draw_empty
 #define SERBU_DRAW_INITIAL_ANIM_TIME		tf_shoot_anim::FrameLength( 41, 35.0f )	// 1.1429
 #define SERBU_SHOOT_ANIM_TIME			tf_shoot_anim::FrameLength( 36, 29.0f )	// 1.2069
