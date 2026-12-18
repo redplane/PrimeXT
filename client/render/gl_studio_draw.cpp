@@ -1600,6 +1600,11 @@ void CStudioModelRenderer :: StudioCalcAttachments( matrix3x4 bones[] )
 			Vector anchor = att[0].origin;
 			if( StudioViewModelTip( anchor ))
 				TF_VmFlash_Retarget( anchor );
+			if( gEngfuncs.pfnGetCvarFloat( "tf_muzzle_debug" ) >= 3.0f )
+			{
+				const Vector dd = anchor - GetVieworg();
+				ALERT( at_aiconsole, "TFMUZZLEPASS rf=%d pass=%d seq=%d anim=%.2f tiprel=(%.1f %.1f %.1f)\n", tr.realframecount, m_iDrawModelType, RI->currententity->curstate.sequence, RI->currententity->curstate.frame, DotProduct( dd, GetVForward()), DotProduct( dd, GetVRight()), DotProduct( dd, GetVUp()));
+			}
 			if( gEngfuncs.pfnGetCvarFloat( "tf_muzzle_debug" ) >= 3.0f && RI->currentmodel )
 				ALERT( at_aiconsole, "TFMUZZLEFRAME %s seq=%d frame=%.1f att0-tip=%.1f\n", RI->currentmodel->name, RI->currententity->curstate.sequence, RI->currententity->curstate.frame, ( anchor - att[0].origin ).Length());
 		}
@@ -1661,7 +1666,7 @@ barrel or its flash hider; the arms are behind). The vertices are skinned with t
 projection like the attachments.
 ====================
 */
-bool CStudioModelRenderer :: StudioViewModelTip( Vector &tip )
+bool CStudioModelRenderer :: StudioViewModelTip( Vector &tip, bool pick )
 {
 	static float verts[60000 * 3];
 
@@ -1674,6 +1679,19 @@ bool CStudioModelRenderer :: StudioViewModelTip( Vector &tip )
 	const int n = tf_back_fit::SkinFrame( m_pStudioHeader, m_pModelInstance->m_pbones, f, verts, 60000, -1, nullptr, m_pModelInstance->m_pModel ? m_pModelInstance->m_pModel->poseToBone : nullptr );
 	if( n <= 0 )
 		return false;
+
+	// P15ca.12: the muzzle is followed as the SAME vertices from the frame of the shot: re-picking the farthest vertex every frame jumped to other geometry in the Serbu's recoil
+	// (the retracted barrel is no longer the farthest point along the view, the pump area is: the flash jumped 14 u down to the hand). The vertices are picked at the event
+	// (`pick`) or at the first frame a flash is alive, and kept until the flash ends.
+	if( !pick && !m_tipVerts.empty() && m_tipVertsCount == n )
+	{
+		Vector s = g_vecZero;
+		for( int i : m_tipVerts ) s += Vector( verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2] );
+		Vector c = s * ( 1.0f / (float)m_tipVerts.size());
+		StudioFormatAttachment( c );
+		tip = c;
+		return true;
+	}
 
 	const Vector org = GetVieworg(), fwd = GetVForward();
 	float best = -1e30f;
@@ -1694,6 +1712,16 @@ bool CStudioModelRenderer :: StudioViewModelTip( Vector &tip )
 	}
 	if( count > 0 )
 		bestPoint = sum * ( 1.0f / (float)count );
+	if( pick || m_trackTip )
+	{
+		m_tipVerts.clear();
+		m_tipVertsCount = n;
+		for( int i = 0; i < n && m_tipVerts.size() < 256; i++ )
+		{
+			const Vector p( verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2] );
+			if( DotProduct( p - org, fwd ) >= best - 0.6f ) m_tipVerts.push_back( i );
+		}
+	}
 	StudioFormatAttachment( bestPoint );
 	tip = bestPoint;
 	return true;
