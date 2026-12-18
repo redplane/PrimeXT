@@ -388,6 +388,8 @@ void W_Precache(void)
 	UTIL_PrecacheOtherWeapon( "weapon_deagle" );
 	// Tactical Force (P15bl.1): the Five-seveN (CS Five-SeveN, class weapon_fiveseven); it shares the 5.7x28 mm ammo with the P90
 	UTIL_PrecacheOtherWeapon( "weapon_fiveseven" );
+	// Tactical Force (P15ca.8): the Beretta M9 (class weapon_elite, kept from CS); it shares the 9 mm ammo with the Glock 18, MP5 and TMP
+	UTIL_PrecacheOtherWeapon( "weapon_elite" );
 	UTIL_PrecacheOther( "ammo_50ae" );
 	// Tactical Force (P15ay.2): the Galil (CS Galil, class weapon_galil); it shares the 5.56 NATO ammo
 	UTIL_PrecacheOtherWeapon( "weapon_galil" );

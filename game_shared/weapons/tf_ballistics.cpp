@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/galil.h"
 #include "weapons/ump45.h"
 #include "weapons/fiveseven.h"
+#include "weapons/beretta_m9.h"
 #include "weapons/hk_usp.h"
 #include "weapons/colt_python.h"
 #include "weapons/awp.h"
@@ -89,6 +90,8 @@ const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_45ACP_UMP45, UMP45_DAMAGE, UMP45_RANGE_MODIFIER, UMP45_DISTANCE, "UMP-45 .45 ACP" },
 	// Five-seveN 5.7x28 mm (P15bl.1): [RGD] weapons.h:1867-1868 FIVESEVEN_DAMAGE 20, FIVESEVEN_RANGE_MODIFER 0.885, wpn_fiveseven.cpp:160 FireBullets3 distance 4096 (penetration 1 is not modelled)
 	{ BULLET_PLAYER_57MM_FIVESEVEN, FIVESEVEN_DAMAGE, FIVESEVEN_RANGE_MODIFIER, FIVESEVEN_DISTANCE, "Five-seveN 5.7x28" },
+	// Beretta M9 9x19 mm (P15ca.8): [human] CS ELITE_DAMAGE 36 ([RGD] weapons.h:1810) x 1.1 = 40, ELITE_RANGE_MODIFER 0.75 ([RGD] weapons.h:1811), wpn_elite.cpp:179 distance 8192
+	{ BULLET_PLAYER_9MM_BERETTAM9, BERETTAM9_DAMAGE, BERETTAM9_RANGE_MODIFIER, BERETTAM9_DISTANCE, "Beretta M9 9x19mm" },
 };
 }
 
@@ -118,6 +121,7 @@ bool BulletForWeapon( int weaponId, int &bulletType, int &pellets )
 		{ WEAPON_TMP, BULLET_PLAYER_9MM_TMP, 1 },
 		{ WEAPON_UMP45, BULLET_PLAYER_45ACP_UMP45, 1 },	// P15bf.1
 		{ WEAPON_FIVESEVEN, BULLET_PLAYER_57MM_FIVESEVEN, 1 },	// P15bl.1
+		{ WEAPON_BERETTAM9, BULLET_PLAYER_9MM_BERETTAM9, 1 },	// P15ca.8
 		{ WEAPON_P90, BULLET_PLAYER_57MM, 1 },
 		{ WEAPON_DRAGUNOV, BULLET_PLAYER_762NATO_DRAGUNOV, 1 },
 		{ WEAPON_XM1014, BULLET_PLAYER_12GAUGE_XM1014, XM1014_PELLETS },

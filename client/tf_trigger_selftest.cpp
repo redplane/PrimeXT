@@ -49,6 +49,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tmp.h"
 #include "weapons/deagle.h"
 #include "weapons/fiveseven.h"
+#include "weapons/beretta_m9.h"
 #include "weapons/galil.h"
 #include "weapons/ump45.h"
 #include "weapons/p90.h"
@@ -235,7 +236,7 @@ void TestModeTable( void )
 		else
 			semiOk = semiOk && e.triggerModes.supported == kSemi && e.triggerModes.defaultMode == kSemi;
 	}
-	Check( rowsOk && tf_weapon_registry::Count() == 33, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (18 rows; P15q: the SG 552 is the sixteenth, P15ao: the M4A1 the seventeenth, P15ap: the Scout the eighteenth, Semi only)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
+	Check( rowsOk && tf_weapon_registry::Count() == 34, "registry: every TF weapon row has a non-empty, known, valid mode mask that contains its default (18 rows; P15q: the SG 552 is the sixteenth, P15ao: the M4A1 the seventeenth, P15ap: the Scout the eighteenth, Semi only)" );	// P15d: the C4 is the fifteenth (Semi only)	// P13b / P13c / P13d (approved, D 8.1 row 1): the MP7 is the eighth row, the P90 the ninth, the Dragunov the tenth (Semi only); P12s: the AR-10 was the seventh
 	Check( semiOk && famasRows == 1 && augRows == 1 && mp7Rows == 8 && mp5Rows == 1 && galilRows == 1, "registry: HK USP, Colt Python, AWP, M3 and AR-10 support exactly Semi and default to Semi (P15ap: and the Scout; the FAMAS, AUG, MP7, P90, AK-47, MAC-10, SG 552 and M4A1 rows are separate)" );	// P12s (approved, D 8.1 row 1): the AR-10 joins the Semi-only rows
 	Check( tf_weapon_registry::FindById( WEAPON_AWP ) == tf_weapon_registry::FindByCode( "awp" ) && tf_weapon_registry::FindById( 5 ) == nullptr
 		&& tf_weapon_registry::FindById( WEAPON_M3 ) == tf_weapon_registry::FindByCode( "m-3" ), "registry: FindById finds the AWP and the M3 and returns nullptr for id 5" );
@@ -2561,7 +2562,7 @@ void TestLastShotRegistry( void )
 			gEngfuncs.Con_Printf( "  last-shot registry mismatch: %s\n", r.what );
 		ok = ok && good;
 	}
-	Check( ok && tf_weapon_registry::Count() == 33, "last shot registry: USP, Glock 18 and SG 552 -1 (named set), every row -1 (P15av: the Colt joins the named set), the others (the C4 included) -1 (no last-shot sequence)" );
+	Check( ok && tf_weapon_registry::Count() == 34, "last shot registry: USP, Glock 18 and SG 552 -1 (named set), every row -1 (P15av: the Colt joins the named set), the others (the C4 included) -1 (no last-shot sequence)" );
 	Check( HKUSP_LAST_SHOT_ANIM == -1 && COLTPYTHON_LAST_SHOT_ANIM == -1, "last shot registry: the Colt and the USP declare none (P15p / P15av: the named set owns its last shot)" );
 	{
 		State st = State();
@@ -3648,6 +3649,152 @@ void TestFiveSevenContext( void )
 	CBaseWeaponContext::ItemInfoArray[WEAPON_FIVESEVEN] = saved;
 }
 
+struct BerettaM9Sim
+{
+	State state;
+	std::unique_ptr<CBerettaM9WeaponContext> w;
+	float dt;
+	int frame;
+	int lastClip;
+	std::vector<int> shotFrames;	// the frame of every round (the clip dropped)
+
+	BerettaM9Sim( float frameTime, int clip, int reserve ) : state(), dt( frameTime ), frame( 0 ), lastClip( clip )
+	{
+		state.runfuncs = false;
+		state.time = 0.0;
+		state.flags = FL_ONGROUND;
+		state.randomSeed = 7531;
+		w = std::make_unique<CBerettaM9WeaponContext>( std::make_unique<CClientWeaponLayerImpl>( state ));
+		w->m_iClip = clip;
+		w->m_iPrimaryAmmoType = 0;
+		state.ammo[0] = reserve;
+	}
+	void Frame( int buttons )
+	{
+		state.buttons = buttons;
+		state.randomSeed += 19;	// a new seed per command, as the game
+		w->TriggerSwitchFrame();
+		if( state.nextAttack <= 0.0f )	// the game gate: no ItemPostFrame while the player next attack is pending
+			w->ItemPostFrame();
+		for( int n = w->m_iClip; n < lastClip; n++ ) shotFrames.push_back( frame );
+		lastClip = w->m_iClip;
+		w->m_flNextPrimaryAttack -= dt; if( w->m_flNextPrimaryAttack < -1.0f ) w->m_flNextPrimaryAttack = -1.0f;
+		w->m_flNextSecondaryAttack -= dt; if( w->m_flNextSecondaryAttack < -0.001f ) w->m_flNextSecondaryAttack = -0.001f;
+		w->m_flTimeWeaponIdle -= dt; if( w->m_flTimeWeaponIdle < -0.001f ) w->m_flTimeWeaponIdle = -0.001f;
+		w->m_flShootAnimEnd -= dt; if( w->m_flShootAnimEnd < -0.001f ) w->m_flShootAnimEnd = -0.001f;
+		state.nextAttack -= dt; if( state.nextAttack < -0.001f ) state.nextAttack = -0.001f;
+		frame++;
+	}
+	void Run( int frames, int buttons ) { for( int i = 0; i < frames; i++ ) Frame( buttons ); }
+	bool Gaps( float cycle ) const
+	{
+		for( size_t i = 1; i < shotFrames.size(); i++ )
+			if(( shotFrames[i] - shotFrames[i - 1] ) * dt < cycle - 0.0101f ) return false;
+		return true;
+	}
+};
+
+void TestBerettaM9Context( void )
+{
+	ItemInfo saved = CBaseWeaponContext::ItemInfoArray[WEAPON_BERETTAM9];
+	{
+		State st = State();
+		CBerettaM9WeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_BERETTAM9] );
+		ItemInfo &ii = CBaseWeaponContext::ItemInfoArray[WEAPON_BERETTAM9];
+		Check( ii.iId == WEAPON_BERETTAM9 && ii.iSlot == 1 && ii.iPosition == 6 && ii.iMaxClip == 15 && ii.iWeight == 5 && !strcmp( ii.pszAmmo1, "9mm" ) && ii.iMaxAmmo1 == 90 && ( ii.iFlags & ITEM_FLAG_SELECTONEMPTY ) != 0,
+			"Beretta M9 ItemInfo: id 46, slot 1 (secondary, key 2), position 6, clip 15, weight 5, 9mm, max 90, select-on-empty" );
+		Check( probe.GetTriggerMode() == kSemi && probe.SupportedTriggerModes() == kSemi && probe.DefaultTriggerMode() == kSemi && probe.IsSemiAuto() && !probe.SupportsBurst() && probe.BurstRounds() == 0 && probe.IsGun()
+			&& Near( probe.GetSpeedPenalty(), 1.1f * tf_speed::kPenaltyPerKg, 0.01f ), "Beretta M9: Semi only (no Burst), a gun with no burst, speed penalty from 1.1 kg (real speeds)" );
+		Check( probe.m_iId == WEAPON_BERETTAM9 && probe.iItemSlot() == 2 && !strcmp( probe.EmptySound(), "weapons/beretta-m9/dryfire_beretta-m9.wav" ) && !strcmp( probe.PlayerWeaponModel(), BERETTAM9_P_MODEL ) && probe.m_iDefaultAmmo == 15,
+			"Beretta M9: weapon id 46, server item slot 2, the dry-fire click path, the p_ model, 15 rounds in a new weapon" );
+		Check( probe.m_flMinAccuracy == tf_accuracy::kDefaultMinAccuracy && probe.m_flAccuracyDrop == tf_accuracy::kDefaultAccuracyDrop && probe.m_flAccuracyStableTime == tf_accuracy::kDefaultAccuracyStableTime, "Beretta M9 sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no override" );
+		const tf_accuracy::Sustained reg = tf_accuracy::SustainedFor( WEAPON_BERETTAM9 ), got = probe.GetSustained();
+		Check( reg.drop == got.drop && reg.minAccuracy == got.minAccuracy && reg.stableTime == got.stableTime && reg.drop == 1.0f, "Beretta M9 sustained fire: the HUD registry agrees with the context" );
+		using tf_weapon_anim::Role;
+		Check( probe.UsesNamedAnims() && Near( probe.FallbackAnimLength( Role::Shoot ), 18.0f / 25.0f ) && Near( probe.FallbackAnimLength( Role::ShootEmpty ), 18.0f / 30.0f ) && Near( probe.FallbackAnimLength( Role::Draw ), 20.0f / 30.0f ),
+			"Beretta M9: named set, the fallback shoot length 0.72 s, shoot_empty 0.6 s" );
+	}
+	// Semi: Fire held 3 s -> one round; a pull after the cycle fires again; a pull before it does not
+	{
+		BerettaM9Sim s( 0.01f, 15, 90 );
+		s.Run( 300, IN_ATTACK );
+		Check( s.shotFrames.size() == 1, "Beretta M9 Semi: Fire held 3 s gives exactly 1 round" );
+		s.Run( 1, 0 ); s.Run( 1, IN_ATTACK );
+		Check( s.shotFrames.size() == 2, "Beretta M9 Semi: releasing and pressing again fires the next round" );
+		BerettaM9Sim c( 0.01f, 15, 90 );
+		for( int i = 0; i < 50; i++ ) { c.Run( 1, IN_ATTACK ); c.Run( 1, 0 ); }
+		Check( c.shotFrames.size() >= 6 && c.shotFrames.size() <= 7 && c.Gaps( BERETTAM9_CYCLE_TIME ), "Beretta M9 Semi: a click every 0.02 s for 1 s fires 6 or 7 rounds, never closer than 0.15 s" );
+		BerettaM9Sim t( 0.01f, 15, 90 );
+		Check( !t.w->SetTriggerMode( kFullAuto ) && !t.w->SetTriggerMode( kBurst ) && !t.w->SetTriggerMode( 0 ) && t.w->GetTriggerMode() == kSemi, "Beretta M9: the fire-mode key is refused (Semi only)" );
+		t.Run( 1, IN_ALT1 ); t.Run( 1, 0 );
+		Check( t.w->GetTriggerMode() == kSemi, "Beretta M9: the switch_fire_mode button changes nothing" );
+		Check( tf_trigger::ArmouryMode( BERETTAM9_TRIGGER_MODES ) == kSemi, "Beretta M9: a new weapon from an armoury is Semi" );
+	}
+	// the dry click: one per press, 0.2 s
+	{
+		BerettaM9Sim s( 0.01f, 0, 0 );
+		s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.empty() && s.w->m_fTriggerLatched == 1, "Beretta M9 empty: no round fires, the dry click latches until the trigger is released" );
+	}
+	// the last round empties the magazine; the next press gives one dry click (no round) and the trigger latches
+	{
+		BerettaM9Sim s( 0.01f, 1, 0 );
+		s.Run( 1, IN_ATTACK );
+		Check( s.shotFrames.size() == 1 && s.w->m_iClip == 0, "Beretta M9: the last round empties the magazine" );
+		s.Run( 1, 0 ); s.Run( 30, 0 ); s.Run( 100, IN_ATTACK );
+		Check( s.shotFrames.size() == 1 && s.w->m_fTriggerLatched == 1, "Beretta M9 empty: the next press fires nothing (one dry click, latched)" );
+	}
+	// the CS kick: 2 degrees up per round (server and prediction)
+	{
+		BerettaM9Sim s( 0.01f, 15, 90 );
+		s.Run( 1, IN_ATTACK );
+		Check( Near( s.state.punchAngle.x, -2.0f ), "Beretta M9: a round kicks the view up 2 degrees (CS punchangle.x -= 2)" );
+		s.Run( 1, 0 ); s.Run( 30, 0 ); s.Run( 1, IN_ATTACK );
+		Check( s.shotFrames.size() == 2 && Near( s.state.punchAngle.x, -4.0f ), "Beretta M9: the second round adds another 2 degrees" );
+	}
+	// chambered round: a reload with rounds left -> 16, from empty -> 15, 16 refused, with little reserve
+	{
+		BerettaM9Sim r( 0.01f, 8, 90 );
+		r.Run( 1, IN_RELOAD );
+		Check( r.w->m_fInReload, "Beretta M9 reload with rounds missing: the reload starts" );
+		r.Run( 600, 0 );
+		Check( r.w->m_iClip == 16 && r.state.ammo[0] == 82, "Beretta M9 reload with 8 left: clip 8 -> 16 (chambered round), reserve 90 -> 82" );
+		BerettaM9Sim f( 0.01f, 15, 90 );
+		f.Run( 1, IN_RELOAD ); f.Run( 600, 0 );
+		Check( f.w->m_iClip == 16 && f.state.ammo[0] == 89, "Beretta M9 reload at 15: clip 16, reserve 90 -> 89" );
+		BerettaM9Sim g( 0.01f, 16, 90 );
+		g.Run( 1, IN_RELOAD ); g.Run( 50, 0 );
+		Check( !g.w->m_fInReload && g.w->m_iClip == 16 && g.state.ammo[0] == 90, "Beretta M9: no reload at 16 (full with the chamber)" );
+		BerettaM9Sim e( 0.01f, 0, 90 );
+		e.Run( 1, IN_RELOAD ); e.Run( 600, 0 );
+		Check( e.w->m_iClip == 15 && e.state.ammo[0] == 75, "Beretta M9 empty reload: clip 0 -> 15 (no chambered round from empty), reserve 90 -> 75" );
+		BerettaM9Sim n( 0.01f, 10, 0 );
+		n.Run( 1, IN_RELOAD ); n.Run( 50, 0 );
+		Check( !n.w->m_fInReload && n.w->m_iClip == 10, "Beretta M9: no reload without a reserve" );
+		BerettaM9Sim p( 0.01f, 10, 1 );
+		p.Run( 1, IN_RELOAD ); p.Run( 600, 0 );
+		Check( p.w->m_iClip == 11 && p.state.ammo[0] == 0, "Beretta M9: clip 10, reserve 1 -> 11" );
+	}
+	// the first Deploy waits draw_initial, a later one draw; a shot sets the shoot-animation end; the reload waits for it (P12i)
+	{
+		BerettaM9Sim d( 0.01f, 15, 90 );
+		d.w->Deploy();
+		const float first = d.state.nextAttack;
+		d.state.nextAttack = 0.0f;
+		d.w->Deploy();
+		Check( Near( first, BERETTAM9_DRAW_INITIAL_ANIM_TIME, 0.015f ) && Near( d.state.nextAttack, BERETTAM9_DRAW_ANIM_TIME, 0.015f ), "Beretta M9: the first Deploy waits draw_initial (1.067 s), a second one draw (0.667 s)" );
+		BerettaM9Sim sh( 0.01f, 15, 90 );
+		sh.Run( 1, IN_ATTACK );
+		Check( sh.shotFrames.size() == 1 && Near( sh.w->m_flShootAnimEnd, BERETTAM9_SHOOT_ANIM_TIME, 0.015f ), "Beretta M9: a shot sets the shoot-animation end to the shoot length (the reload waits for it)" );
+		sh.Run( 1, IN_RELOAD );
+		Check( !sh.w->m_fInReload, "Beretta M9: R during the shoot animation does not start the reload at once (queued)" );
+		sh.Run( 120, 0 );
+		Check( sh.w->m_iClip == 16 || sh.w->m_fInReload, "Beretta M9: the queued R starts when the shoot animation ends" );
+	}
+	CBaseWeaponContext::ItemInfoArray[WEAPON_BERETTAM9] = saved;
+}
+
 
 // =====================================================================================================================
 // P15ay.2 / P15ay.4: the real Galil context (the registry row, Semi and Full-Auto, the 0.0875 s cycle, the CS kick, the chambered round, the default sustained fire)
@@ -4440,6 +4587,7 @@ void TriggerSelfTest_f( void )
 	TestTMPChamberReload();	// P15aw
 	TestDeagleContext();	// P15ay.1
 	TestFiveSevenContext();	// P15bl.1
+	TestBerettaM9Context();	// P15ca.8
 	TestGalilContext();	// P15ay.2
 	TestGalilSemiMode();	// P15ay.4
 	TestUMP45Context();	// P15bf.1

@@ -28,6 +28,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tmp.h"
 #include "weapons/ump45.h"
 #include "weapons/fiveseven.h"
+#include "weapons/beretta_m9.h"
 #include "weapons/deagle.h"
 #include "weapons/galil.h"
 #include "weapons/ballistic_shield.h"
@@ -69,6 +70,7 @@ const ItemMap kItems[] = {
 	{ BALLISTICSHIELD_ARMOURY_ITEM, "weapon_ballisticshield", "Tactical Shield" },	// P15az.5: [RGD] weapons.h ARMOURY_SHIELD = 19 (a ReGameDLL item, the Counter-Strike tactical shield); appended so At( 0..22 ) keep their indices
 	{ 23, "weapon_ump45",         "UMP45" },	// P15bf.1: [RGD] weapons.h:104 ARMOURY_UMP45 = 23 (a ReGameDLL item, like the FAMAS 20, SG550 21, Galil 22); appended so At( 0..23 ) keep their indices
 	{ 27, "weapon_fiveseven",    "Five-SeveN" },	// P15bl.1: [RGD] weapons.h:108 ARMOURY_FIVESEVEN = 27 (a retail CS 1.6 item); appended so At( 0..24 ) keep their indices
+	{ 26, "weapon_elite",         "Elites" },	// P15ca.8: [RGD] weapons.h:107 ARMOURY_ELITE = 26 gives the Beretta M9 (human); appended so At( 0..25 ) keep their indices
 };
 constexpr int kItemCount = (int)( sizeof( kItems ) / sizeof( kItems[0] ));
 Tally g_mapTally;

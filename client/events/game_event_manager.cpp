@@ -40,6 +40,7 @@ GNU General Public License for more details.
 #include "ump45_fire_event.h"
 #include "deagle_fire_event.h"
 #include "fiveseven_fire_event.h"
+#include "berettam9_fire_event.h"
 #include "galil_fire_event.h"
 #include "m4a1_fire_event.h"
 #include "scout_fire_event.h"
@@ -60,6 +61,7 @@ CGameEventManager::CGameEventManager()
 	RegisterGlock18Events();
 	RegisterDeagleEvents();
 	RegisterFiveSevenEvents();
+	RegisterBerettaM9Events();
 	RegisterGalilEvents();
 	RegisterAK47Events();
 	RegisterMac10Events();
@@ -196,6 +198,14 @@ void CGameEventManager::RegisterFiveSevenEvents()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("fiveseven"), [](event_args_s *args) {
 		CFiveSevenFireEvent event(args);
+		event.Execute();
+	});
+}
+
+void CGameEventManager::RegisterBerettaM9Events()
+{
+	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("berettam9"), [](event_args_s *args) {
+		CBerettaM9FireEvent event(args);
 		event.Execute();
 	});
 }

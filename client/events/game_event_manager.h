@@ -35,6 +35,7 @@ private:
 	void RegisterGlock18Events();
 	void RegisterDeagleEvents();
 	void RegisterFiveSevenEvents();
+	void RegisterBerettaM9Events();
 	void RegisterGalilEvents();
 	void RegisterAK47Events();
 	void RegisterMac10Events();

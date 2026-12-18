@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/glock18.h"
 #include "weapons/deagle.h"
 #include "weapons/fiveseven.h"
+#include "weapons/beretta_m9.h"
 #include "weapons/galil.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
@@ -94,6 +95,18 @@ constexpr Profile kFiveSeven = {
 	FIVESEVEN_ACC_MIN, FIVESEVEN_ACC_MAX, FIVESEVEN_ACC_WINDOW, FIVESEVEN_ACC_RATE,	// accMin accMax window rate
 	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
 	"Five-seveN"
+};
+
+// Beretta M9 (P15ca.8). Pistol archetype with the CS Elites values of ONE gun, one bullet mode (the secondary tier equals the primary).
+// [RGD] wpn_elite.cpp:76-91 PrimaryAttack: air 1.3, moving 0.175, ducking 0.08, standing 0.1 (each * (1 - accuracy));
+// accuracy 0.88 at rest, -= ( 0.325 - dt ) * 0.275 per shot, clamp [0.55, 0.88]; reset to 0.88 on deploy and reload. The default sustained-fire rule applies (no SustainedFor row).
+constexpr Profile kBerettaM9 = {
+	ProfileKind::Pistol,
+	{ 1.3f, 0.175f, 0.08f, 0.1f },	// primary: air, moving, ducking, standing
+	{ 1.3f, 0.175f, 0.08f, 0.1f },	// secondary = primary (no burst)
+	BERETTAM9_ACC_MIN, BERETTAM9_ACC_MAX, BERETTAM9_ACC_WINDOW, BERETTAM9_ACC_RATE,	// accMin accMax window rate
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
+	"Beretta M9"
 };
 
 // Colt Python: the REST cone is Half-Life weapon_357's VECTOR_CONE_1DEGREES = 0.00873 (python.cpp PrimaryAttack; git a56747f^ before P11a
@@ -391,6 +404,7 @@ constexpr RegistryEntry kRegistry[] = {
 	{ WEAPON_GALIL, &kGalil },	// P15ay.2
 	{ WEAPON_UMP45, &kUMP45 },	// P15bf.1
 	{ WEAPON_FIVESEVEN, &kFiveSeven },	// P15bl.1
+	{ WEAPON_BERETTAM9, &kBerettaM9 },	// P15ca.8
 	{ WEAPON_AWP, &kAWP },
 	{ WEAPON_M3, &kM3 },
 	{ WEAPON_XM1014, &kXM1014 },
