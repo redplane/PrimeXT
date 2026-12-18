@@ -4596,7 +4596,7 @@ static void TestMuzzleFlash( void )
 	Check( SuppressedZoomed( true, true ) && !SuppressedZoomed( true, false ) && !SuppressedZoomed( false, true ) && !SuppressedZoomed( false, false ), "P13u SuppressedZoomed: only the local view model while zoomed is suppressed (another shooter keeps his flash)" );
 	bool paths = true;
 	for( int i = 0; i < kSpriteCount; i++ ) paths = paths && !strncmp( kSprites[i], "sprites/weapons/muzzleflash", 27 ) && strstr( kSprites[i], ".spr" );
-	Check( paths && kWeaponScales[0].weaponId == WEAPON_SERBU && kWeaponScales[1].weaponId == 0, "P13t the sprite paths are sprites/weapons/muzzleflashN.spr and the override table holds only the Serbu row (P15ca.9)" );
+	Check( paths && kWeaponScales[0].weaponId == WEAPON_BERETTAM9 && kWeaponScales[1].weaponId == WEAPON_SERBU && kWeaponScales[2].weaponId == 0 && Near( ScaleForWeapon( WEAPON_BERETTAM9 ), 0.19f ) && ScaleForWeapon( WEAPON_BERETTAM9 ) < ScaleForWeapon( WEAPON_HKUSP ), "P13t the sprite paths are sprites/weapons/muzzleflashN.spr and the override table holds the Beretta M9 (P15ca.10) and Serbu (P15ca.9) rows" );
 }
 
 // P14p: the slot key rule (no weapon menu), the shared "may the weapon in hand be put away" rule, and the empty-weapon flag
