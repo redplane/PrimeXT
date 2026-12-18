@@ -32,6 +32,7 @@ private:
 	void RegisterAWPEvents();
 	void RegisterM3Events();
 	void RegisterXM1014Events();
+	void RegisterSerbuEvents();
 	void RegisterGlock18Events();
 	void RegisterDeagleEvents();
 	void RegisterFiveSevenEvents();

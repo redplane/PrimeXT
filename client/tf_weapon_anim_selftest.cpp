@@ -54,6 +54,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/famas_g2.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
+#include "weapons/serbu.h"
 #include "weapons/tf_dev_meter.h"
 #include <math.h>
 #include <stdlib.h>
@@ -1118,9 +1119,9 @@ void TestShotgunModelsComplete( void )
 		snprintf( name, sizeof( name ), "P15ai shotgun model: %s v_ model has all 14 animations (missing gun: %s, shotgun: %s)", e.code, l1, l2 );
 		Check( mask == 0 && smask == 0, name );
 	}
-	Check( twoSets == 0 && rows == 2 && tf_weapon_registry::FindById( WEAPON_M3 ) && tf_weapon_registry::FindById( WEAPON_M3 )->shotgunAnims
+	Check( twoSets == 0 && rows == 3 && tf_weapon_registry::FindById( WEAPON_SERBU ) && tf_weapon_registry::FindById( WEAPON_SERBU )->shotgunAnims && tf_weapon_registry::FindById( WEAPON_M3 ) && tf_weapon_registry::FindById( WEAPON_M3 )->shotgunAnims
 		&& tf_weapon_registry::FindById( WEAPON_XM1014 ) && tf_weapon_registry::FindById( WEAPON_XM1014 )->shotgunAnims,
-		"P15ai/P15ak registry: no row sets two animation sets; exactly the M3 and the XM1014 rows run on the shotgun set" );
+		"P15ai/P15ak registry: no row sets two animation sets; exactly the M3, the XM1014 and the Serbu (P15ca.9) rows run on the shotgun set" );
 }
 
 template<class Ctx>
@@ -1174,6 +1175,7 @@ struct ShotgunSim
 };
 using M3Sim = ShotgunSim<CM3WeaponContext>;
 using XMSim = ShotgunSim<CXM1014WeaponContext>;	// P15ak
+using SerbuSim = ShotgunSim<CSerbuWeaponContext>;	// P15ca.9
 
 bool M3ModelInstalled( void )
 {
@@ -1552,6 +1554,203 @@ void TestXM1014NamedSim( void )
 	}
 }
 
+// ---- P15ca.9: the Serbu Super-Shorty
+bool SerbuModelInstalled( void )
+{
+	int idx = 0;
+	gEngfuncs.CL_LoadModel( SERBU_V_MODEL, &idx );
+	return idx > 0 && TF_ClientStudioHeader( idx ) != nullptr;
+}
+
+void TestSerbuShotgunSim( void )
+{
+	{
+		State st = State();
+		CSerbuWeaponContext probe( std::make_unique<CClientWeaponLayerImpl>( st ));
+		probe.GetItemInfo( &CBaseWeaponContext::ItemInfoArray[WEAPON_SERBU] );
+	}
+	char name[300];
+	if( !SerbuModelInstalled() )
+	{
+		gEngfuncs.Con_Printf( "SKIP TestSerbuShotgunSim (model part): the Serbu v_ model is not installed (run scripts\\import-dev-assets.bat)\n" );
+	}
+	else
+	{
+		// draw
+		SerbuSim d( 3, 32 );
+		d.w->Deploy();
+		const int sDI = d.Seq( "draw_initial" ), sD = d.Seq( "draw" ), sDE = d.Seq( "draw_empty" ), sIdle = d.Seq( "idle" ), sIE = d.Seq( "idle_empty" ), sShoot = d.Seq( "shoot" ), sSE = d.Seq( "shoot_empty" );
+		const int sSR = d.Seq( "start_reload" ), sSRE = d.Seq( "start_reload_empty" ), sIns = d.Seq( "insert" ), sER = d.Seq( "end_reload" ), sERE = d.Seq( "end_reload_empty" ), sH = d.Seq( "holster" ), sHE = d.Seq( "holster_empty" );
+		Check( d.state.weaponanim == sDI && Near( d.state.nextAttack, d.Len( "draw_initial" )) && d.w->m_fDrawnBefore == 1, "P15ca.9 Serbu: a fresh weapon draws draw_initial, its length gates the first shot" );
+		d.state.weaponanim = -99;
+		d.w->Deploy();
+		Check( d.state.weaponanim == sD, "P15ca.9 Serbu: a later draw plays draw" );
+		SerbuSim de( 0, 32 );
+		de.w->Deploy();
+		Check( de.state.weaponanim == sDE, "P15ca.9 Serbu: an empty Serbu draws draw_empty" );
+
+		// shoot: 2 shells -> shoot, shoot_empty; idle_empty follows
+		SerbuSim s( 2, 0 );
+		s.w->Deploy();
+		s.Run( 250, 0 );
+		s.Clear();
+		s.Pull();
+		Check( !s.seqs.empty() && s.seqs[0] == sShoot && s.w->m_iClip == 1 && Near( s.w->m_flNextPrimaryAttack, SERBU_CYCLE_TIME - 0.01f, 0.03 ), "P15ca.9 Serbu: the shot plays shoot, cycle time 0.875 s is kept" );
+		s.Run( 100, 0 );
+		s.Clear();
+		s.Pull();
+		Check( !s.seqs.empty() && s.seqs[0] == sSE && s.w->m_iClip == 0, "P15ca.9 Serbu: the last shell plays shoot_empty" );
+		s.Clear();
+		s.Run( s.Frames( s.Len( "shoot_empty" ) ), 0 );
+		Check( !s.seqs.empty() && s.seqs.back() == sIE, "P15ca.9 Serbu: after shoot_empty the idle_empty plays" );
+
+		// reload from empty: start_reload_empty, 3 inserts, end_reload_empty, idle
+		SerbuSim r( 0, 32 );
+		r.w->Deploy();
+		r.Run( 250, 0 );
+		r.Clear();
+		r.Frame( IN_RELOAD );
+		const bool latched = r.w->m_fReloadFromEmpty == 1;
+		r.Run( 1000, 0 );
+		bool order = r.seqs.size() >= 5 && r.seqs[0] == sSRE && r.seqs[4] == sERE;
+		for( int i = 1; i <= 3 && order; i++ ) order = r.seqs[i] == sIns;
+		snprintf( name, sizeof( name ), "P15ca.9 Serbu: reload from empty plays start_reload_empty, 3 inserts, end_reload_empty, idle (got %d stages), clip %d reserve %d", (int)r.seqs.size(), r.w->m_iClip, r.state.ammo[0] );
+		Check( latched && order && r.w->m_iClip == 3 && r.state.ammo[0] == 29 && r.w->m_fReloadFromEmpty == 0 && r.seqs.size() >= 6 && r.seqs[5] == sIdle, name );
+		bool timing = r.frameOf.size() >= 5;
+		for( int i = 0; i < 4 && timing; i++ )
+			timing = fabs( ( r.frameOf[i + 1] - r.frameOf[i] ) * r.dt - ( i == 0 ? r.Len( "start_reload_empty" ) : r.Len( "insert" ))) <= 0.025f;
+		Check( timing, "P15ca.9 Serbu: each reload stage starts when the previous stage's length is over" );
+
+		// top-up from 1: start_reload, 2 inserts, end_reload
+		SerbuSim t( 1, 32 );
+		t.w->Deploy();
+		t.Run( 250, 0 );
+		t.Clear();
+		t.Frame( IN_RELOAD );
+		t.Run( 800, 0 );
+		Check( t.seqs.size() >= 4 && t.seqs[0] == sSR && t.seqs[1] == sIns && t.seqs[2] == sIns && t.seqs[3] == sER && t.w->m_iClip == 3 && t.state.ammo[0] == 30 && t.w->m_iClip <= SERBU_MAX_CLIP, "P15ca.9 Serbu: a top-up from 1 plays start_reload, 2 inserts, end_reload" );
+
+		// a pull during insert 2 from empty: it finishes, end_reload_empty (latched), no shot; the next press fires
+		SerbuSim p( 0, 32 );
+		p.w->Deploy();
+		p.Run( 250, 0 );
+		p.Clear();
+		p.Frame( IN_RELOAD );
+		for( int i = 0; i < 1000 && p.Count( sIns ) < 2; i++ ) p.Frame( 0 );
+		p.Frame( IN_ATTACK );
+		p.Run( 1000, 0 );
+		snprintf( name, sizeof( name ), "P15ca.9 Serbu: a pull during insert 2 (from empty) lets it finish, 2 shells, end_reload_empty, no shot (clip %d, inserts %d)", p.w->m_iClip, p.Count( sIns ) );
+		Check( p.w->m_iClip == 2 && p.Count( sIns ) == 2 && p.Count( sERE ) == 1 && p.Count( sShoot ) == 0 && p.Count( sSE ) == 0, name );
+		p.Clear();
+		p.Pull();
+		Check( !p.seqs.empty() && p.seqs[0] == sShoot && p.w->m_iClip == 1, "P15ca.9 Serbu: after the reload ends, the next press fires" );
+
+		// a pull during start_reload_empty: the start runs to its end (the shotgun-set rule), then end_reload_empty, no shell
+		SerbuSim q( 0, 32 );
+		q.w->Deploy();
+		q.Run( 250, 0 );
+		q.Clear();
+		q.Frame( IN_RELOAD );
+		q.Run( 20, 0 );
+		q.Frame( IN_ATTACK );
+		q.Run( 1000, 0 );
+		const bool startRan = q.frameOf.size() >= 2 && q.seqs[0] == sSRE && q.seqs[1] == sERE && fabs( ( q.frameOf[1] - q.frameOf[0] ) * q.dt - q.Len( "start_reload_empty" )) <= 0.03f;
+		Check( startRan && q.w->m_iClip == 0 && q.Count( sIns ) == 0 && q.Count( sShoot ) == 0, "P15ca.9 Serbu: a pull during start_reload_empty: the start runs to its end, then end_reload_empty, no shell, no shot" );
+
+		// full tube / no reserve: nothing starts
+		SerbuSim f( 3, 32 );
+		f.w->Deploy();
+		f.Run( 250, 0 );
+		f.Clear();
+		f.Frame( IN_RELOAD );
+		f.Run( 20, 0 );
+		SerbuSim n( 1, 0 );
+		n.w->Deploy();
+		n.Run( 250, 0 );
+		n.Clear();
+		n.Frame( IN_RELOAD );
+		n.Run( 20, 0 );
+		Check( f.seqs.empty() && f.w->m_fInSpecialReload == 0 && n.seqs.empty() && n.w->m_fInSpecialReload == 0, "P15ca.9 Serbu: a full tube or no spare shells starts nothing" );
+
+		// holster mid-reload
+		SerbuSim h( 2, 32 );
+		h.w->Deploy();
+		h.Run( 250, 0 );
+		h.Frame( IN_RELOAD );
+		h.Run( 100, 0 );
+		const bool running = h.w->m_fInSpecialReload != 0;
+		h.state.weaponanim = -99;
+		const bool started = h.w->StartHolster();
+		Check( running && started && h.state.weaponanim == sH && h.w->m_fInSpecialReload == 0 && h.w->m_fReloadInterrupt == 0 && h.w->m_fReloadFromEmpty == 0,
+			"P15ca.9 Serbu: a switch mid-reload ends the reload, flags cleared, holster by the current count" );
+		SerbuSim he( 0, 32 );
+		he.w->Deploy();
+		he.Run( 250, 0 );
+		he.Frame( IN_RELOAD );
+		he.Run( 30, 0 );
+		he.state.weaponanim = -99;
+		Check( he.w->StartHolster() && he.state.weaponanim == sHE && he.w->m_fReloadFromEmpty == 0, "P15ca.9 Serbu: an empty Serbu mid-reload holsters with holster_empty" );
+	}
+
+
+	// no chamber: a reload from 1 or 2 shells fills to 3, never 4; a full tube starts nothing; one spare shell from empty gives one insert and end_reload_empty
+	if( SerbuModelInstalled() )
+	{
+		SerbuSim o( 2, 32 );
+		o.w->Deploy();
+		o.Run( 250, 0 );
+		o.Clear();
+		o.Frame( IN_RELOAD );
+		o.Run( 800, 0 );
+		const int sIns = o.Seq( "insert" ), sSR = o.Seq( "start_reload" ), sER = o.Seq( "end_reload" );
+		Check( o.w->m_iClip == 3 && o.state.ammo[0] == 31 && o.Count( sIns ) == 1 && !o.seqs.empty() && o.seqs[0] == sSR && o.Count( sER ) == 1, "P15ca.9 Serbu: a reload from 2 shells inserts one shell, clip 3 (never 4), reserve 31" );
+		SerbuSim one( 0, 1 );
+		one.w->Deploy();
+		one.Run( 250, 0 );
+		one.Clear();
+		one.Frame( IN_RELOAD );
+		one.Run( 800, 0 );
+		Check( one.w->m_iClip == 1 && one.state.ammo[0] == 0 && one.Count( one.Seq( "insert" )) == 1 && one.Count( one.Seq( "end_reload_empty" )) == 1, "P15ca.9 Serbu: one spare shell from empty gives one insert and end_reload_empty" );
+	}
+
+	// net round trip (no model needed)
+	{
+		State st = State();
+		CSerbuWeaponContext a( std::make_unique<CClientWeaponLayerImpl>( st ));
+		CSerbuWeaponContext b( std::make_unique<CClientWeaponLayerImpl>( st ));
+		bool ok = true;
+		for( int i = 0; i < 4; i++ )
+		{
+			a.m_fReloadInterrupt = i & 1;
+			a.m_fReloadFromEmpty = ( i >> 1 ) & 1;
+			WeaponNetExtra ex;
+			a.WriteNetExtra( ex );
+			b.m_fReloadInterrupt = 7;
+			b.m_fReloadFromEmpty = 7;
+			b.ReadNetExtra( ex );
+			ok = ok && b.m_fReloadInterrupt == a.m_fReloadInterrupt && b.m_fReloadFromEmpty == a.m_fReloadFromEmpty && ex.iuser3 == i;
+		}
+		Check( ok, "P15ca.9 Serbu: iuser3 round trip for the 4 flag combinations (bit 0 interrupt, bit 1 fromEmpty)" );
+	}
+
+	// unreadable model: the fallback constants, and a reload still completes
+	{
+		SerbuSim u( 0, 32 );
+		u.w->Deploy();
+		u.Run( 250, 0 );
+		u.state.viewmodel = 0;
+		using tf_weapon_anim::ShotgunRole;
+		Check( Near( u.w->ShotgunAnimLength( ShotgunRole::StartReload ), SERBU_START_RELOAD_ANIM_TIME ) && Near( u.w->ShotgunAnimLength( ShotgunRole::StartReloadEmpty ), SERBU_START_RELOAD_EMPTY_ANIM_TIME )
+			&& Near( u.w->ShotgunAnimLength( ShotgunRole::Insert ), SERBU_INSERT_ANIM_TIME ) && Near( u.w->ShotgunAnimLength( ShotgunRole::EndReload ), SERBU_END_RELOAD_ANIM_TIME )
+			&& Near( u.w->ShotgunAnimLength( ShotgunRole::EndReloadEmpty ), SERBU_END_RELOAD_EMPTY_ANIM_TIME ) && Near( u.w->NamedAnimLength( Role::Shoot ), SERBU_SHOOT_ANIM_TIME )
+			&& Near( u.w->NamedAnimLength( Role::Draw ), SERBU_DRAW_ANIM_TIME ) && Near( u.w->NamedAnimLength( Role::DrawInitial ), SERBU_DRAW_INITIAL_ANIM_TIME ),
+			"P15ca.9 Serbu fallback: an unreadable model uses the constants" );
+		u.Frame( IN_RELOAD );
+		u.Run( 1000, 0 );
+		Check( u.w->m_iClip == 3 && u.state.ammo[0] == 29, "P15ca.9 Serbu fallback: a reload from empty still completes (3 shells)" );
+	}
+}
+
 void WeaponAnimSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1568,6 +1767,7 @@ void WeaponAnimSelfTest_f( void )
 	TestShotgunModelsComplete();
 	TestM3NamedSim();
 	TestXM1014NamedSim();
+	TestSerbuShotgunSim();	// P15ca.9
 	TestM4A1NamedSet();	// P15ao
 	TestScoutNamedSet();	// P15ap
 	TestDragunovNamedSet();	// P15ar

@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/scout.h"
 #include "weapons/m3.h"
 #include "weapons/xm1014.h"
+#include "weapons/serbu.h"
 #include "weapons/glock18.h"
 #include "weapons/deagle.h"
 #include "weapons/fiveseven.h"
@@ -903,6 +904,25 @@ static void TestXM1014Profile( void )
 	const Movement WALK = { true, false, 0.0f };
 	State st; ResetState( *x, st );
 	Check( Near( NextSpread( *x, FireMode::Primary, st, WALK ), c, 1e-6f ), "XM1014 spread standing still: 0.0725" );
+}
+
+// P15ca.9: the Serbu profile (the M3's Fixed archetype: cone 0.0675 in every tier, the M3 range crosshair, default sustained-fire rule)
+static void TestSerbuProfile( void )
+{
+	const Profile *x = GetProfile( WEAPON_SERBU ), *m3 = GetProfile( WEAPON_M3 );
+	Check( x && m3 && x->kind == ProfileKind::Fixed && !strcmp( x->csName, "Serbu" ), "GetProfile 47 -> the Serbu, Fixed archetype" );
+	if( !x || !m3 )
+		return;
+	const float c = 0.0675f;
+	const Tier &p = x->primary, &sc = x->secondary;
+	Check( Near( p.stand, c, 1e-6f ) && Near( p.duck, c * 0.5f, 1e-6f ) && Near( p.move, c * 1.5f, 1e-6f ) && Near( p.air, c * 2.0f, 1e-6f ) && Near( sc.stand, p.stand, 1e-6f ), "Serbu tiers (the M3's): stand 0.0675, duck x0.5, move x1.5, air x2, secondary = primary" );
+	Check( x->crosshair.gap == CrosshairGap::Range && x->crosshair.gap == m3->crosshair.gap && Near( x->crosshair.restRange, m3->crosshair.restRange ) && Near( x->crosshair.shotRange, m3->crosshair.shotRange )
+		&& Near( x->crosshair.anchorGap, m3->crosshair.anchorGap ) && Near( x->crosshair.maxGap, m3->crosshair.maxGap ), "Serbu crosshair: the M3 range model and numbers" );
+	const Sustained s = SustainedFor( WEAPON_SERBU );
+	Check( Near( s.minAccuracy, 70.0f ) && Near( s.drop, 1.0f ) && Near( s.stableTime, 1.5f ), "Serbu sustained fire: the defaults (min 70, drop 1, stable 1.5 s), no SustainedFor row" );
+	const Movement WALK = { true, false, 0.0f };
+	State st; ResetState( *x, st );
+	Check( Near( NextSpread( *x, FireMode::Primary, st, WALK ), c, 1e-6f ), "Serbu spread standing still: 0.0675" );
 }
 
 // P14m: the Glock 18 profile (CS Glock 18 semi values: air 1.0, moving 0.165, ducking 0.075, standing 0.1; accuracy 0.6..0.9, default sustained-fire rule)
@@ -2039,6 +2059,7 @@ static void AccuracySelfTest_f( void )
 	TestScoutSustained();	// P15ap
 	TestM3Profile();
 	TestXM1014Profile();
+	TestSerbuProfile();	// P15ca.9
 	TestGlock18Profile();
 	TestDeagleProfile();	// P15ay.1
 	TestFiveSevenProfile();	// P15bl.1

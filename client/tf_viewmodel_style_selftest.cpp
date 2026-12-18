@@ -293,7 +293,7 @@ bool NearestDepth( const Loaded &m, const Profile &prof, const int *seqs, int nS
 
 void TestInstalledViewModelProfiles( void )
 {
-	static const struct { const char *code; float fov; float znear; } pinned[] = { { "galil", 74.0f, 1.0f }, { "glock-18", 74.0f, 1.0f }, { "five-seven", 74.0f, 1.0f }, { "aug-a3", 74.0f, 1.0f }, { "beretta-m9", 74.0f, 1.0f } };	// the models that carry the block; a new converted model adds its row
+	static const struct { const char *code; float fov; float znear; } pinned[] = { { "galil", 74.0f, 1.0f }, { "glock-18", 74.0f, 1.0f }, { "five-seven", 74.0f, 1.0f }, { "aug-a3", 74.0f, 1.0f }, { "beretta-m9", 74.0f, 1.0f }, { "serbu-shotty", 74.0f, 1.0f } };	// the models that carry the block; a new converted model adds its row
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
 		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
@@ -320,13 +320,20 @@ void TestInstalledViewModelProfiles( void )
 			Check( r == ParseResult::NoBlock, name );
 		}
 
-		// the sequences of the named set (a gun), else sequence 0 only
-		int seqs[tf_weapon_anim::kRoleCount];
+		// the sequences of the named set (a gun) or of the 14-animation shotgun set (P15ca.9: all 14), else sequence 0 only
+		int seqs[tf_weapon_anim::kRoleCount + tf_weapon_anim::kShotgunRoleCount];
 		int nSeq = 0;
 		if( e.namedAnims )
 		{
 			const tf_weapon_anim::AnimSet set = tf_weapon_anim::Resolve( m.hdr );
 			for( int k = 0; k < tf_weapon_anim::kRoleCount; k++ ) if( set.seq[k] >= 0 ) seqs[nSeq++] = set.seq[k];
+		}
+		else if( e.shotgunAnims )
+		{
+			const tf_weapon_anim::AnimSet set = tf_weapon_anim::Resolve( m.hdr );
+			for( int k = 0; k < tf_weapon_anim::kRoleCount; k++ ) if( set.seq[k] >= 0 ) seqs[nSeq++] = set.seq[k];
+			const tf_weapon_anim::ShotgunAnimSet sg = tf_weapon_anim::ResolveShotgun( m.hdr );
+			for( int k = 0; k < tf_weapon_anim::kShotgunRoleCount; k++ ) if( sg.seq[k] >= 0 ) seqs[nSeq++] = sg.seq[k];
 		}
 		else seqs[nSeq++] = 0;
 

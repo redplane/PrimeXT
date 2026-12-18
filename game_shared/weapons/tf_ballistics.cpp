@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "weapons/tf_ballistics.h"
 #include "weapons/xm1014.h"
+#include "weapons/serbu.h"
 #include "weapons/glock18.h"
 #include "weapons/ak47.h"
 #include "weapons/mac10.h"
@@ -46,7 +47,7 @@ const BulletDef kDefs[] = {
 	{ BULLET_PLAYER_357MAG, 54, 0.81f, 4096.0f, "Colt Python .357" },
 	// AWP .338 Lapua Magnum: [RGD] weapons.h AWP_DAMAGE 115, AWP_RANGE_MODIFER 0.99, wpn_awp.cpp FireBullets3 distance 8192 (penetration 3 is not modelled)
 	{ BULLET_PLAYER_338MAG, 115, 0.99f, 8192.0f, "AWP .338" },
-	// M3 12-gauge pellet (P12d, human 2026-11-29): 15 HP up to 15 m (590 u = 15 x 39.37), linear to 1 HP at 50 m (1969 u), 1 HP to the
+	// M3 12-gauge pellet (P12d; also the Serbu Super-Shorty's, P15ca.9; human 2026-11-29): 15 HP up to 15 m (590 u = 15 x 39.37), linear to 1 HP at 50 m (1969 u), 1 HP to the
 	// trace length 3000 u ([RGD] wpn_m3.cpp:132), nothing beyond. Head and limb multipliers apply on top (PlayerHitgroupMultiplier).
 	// FAMAS 5.56 NATO (P12o-B): [RGD] weapons.h:2084 FAMAS_DAMAGE 30, :2086 FAMAS_RANGE_MODIFER 0.96, wpn_famas.cpp:165-166 distance 8192
 	// (penetration 2 is not modelled). Burst: [RGD] weapons.h:2085 FAMAS_DAMAGE_BURST 34; [human] OQ-2: every burst round does 34
@@ -125,6 +126,7 @@ bool BulletForWeapon( int weaponId, int &bulletType, int &pellets )
 		{ WEAPON_P90, BULLET_PLAYER_57MM, 1 },
 		{ WEAPON_DRAGUNOV, BULLET_PLAYER_762NATO_DRAGUNOV, 1 },
 		{ WEAPON_XM1014, BULLET_PLAYER_12GAUGE_XM1014, XM1014_PELLETS },
+		{ WEAPON_SERBU, BULLET_PLAYER_12GAUGE, SERBU_PELLETS },	// P15ca.9: the M3 bullet type (same damage)
 		{ WEAPON_GLOCK18, BULLET_PLAYER_9MM_GLOCK18, 1 },
 		{ WEAPON_GALIL, BULLET_PLAYER_556_GALIL, 1 },
 		{ WEAPON_DEAGLE, BULLET_PLAYER_50AE_DEAGLE, 1 },
