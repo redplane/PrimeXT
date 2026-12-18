@@ -14,6 +14,7 @@
 #ifdef TF_DEV_TESTS
 extern void TF_HudStyle_RegisterSelfTest( void );
 extern void TF_Occlusion_RegisterSelfTest( void );	// P13q
+extern void TF_Killcam_RegisterSelfTest( void );	// P15ca.14
 extern void TF_Nav_RegisterSelfTest( void );	// P14b
 extern void TF_Bot_RegisterSelfTest( void );	// P15o
 extern void TF_Grenade_RegisterSelfTest( void );	// P15ac
@@ -98,6 +99,7 @@ void CHud :: Init( void )
 #ifdef TF_DEV_TESTS
 	TF_HudStyle_RegisterSelfTest();
 	TF_Occlusion_RegisterSelfTest();	// P13q
+	TF_Killcam_RegisterSelfTest();	// P15ca.14
 	TF_Nav_RegisterSelfTest();	// P14b
 	TF_Bot_RegisterSelfTest();	// P15o
 	TF_Grenade_RegisterSelfTest();	// P15ac
