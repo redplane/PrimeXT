@@ -20,6 +20,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_occlusion.h"
 #include "tf_killcam.h"
 #include "tf_teams.h"
+#ifdef TF_DEV_TESTS
+namespace tf_respawn_protect { extern bool g_devNoBlock; }
+#endif
 #include <string.h>
 #include <stdio.h>
 #include <vector>
@@ -517,7 +520,7 @@ void OnKilled( CBasePlayer *victim, entvars_s *pevAttacker, entvars_s *pevInflic
 		ALERT( at_console, "TFKILLCAM skip-none why=%s\n", SkipName( why ));
 
 	// TDM / FFA: the kill that reaches the limit is the final one
-	if( f.enabled && f.multiplayer && killer && killer != victim && !npc && !bomb && history >= kMinWindow && g_pGameRules->Mode()->IsMatchWinningKill( killer ))
+	if( f.enabled && f.multiplayer && killer && killer != victim && !npc && !bomb && history >= kMinWindow && !g_finalActive && g_pGameRules->Mode()->IsMatchWinningKill( killer ))
 	{
 		bool anyHuman = false;
 		for( int i = 1; i <= gpGlobals->maxClients; i++ ) if( IsHuman( PlayerAt( i ))) anyHuman = true;
@@ -703,6 +706,7 @@ void Frame( void )
 			const float remaining = std::min( b.length(), v.endAt - now );
 			if( remaining <= 0.05f ) { StopViewer( i, "end", true ); continue; }
 			SendPlay( p, remaining, final );
+			ClientPrint( p->pev, HUD_PRINTCENTER, " " );	// a clean replay: any centre text goes
 			if( final ) TFKC_COUNT( finalPlay ); else TFKC_COUNT( play );
 			ALERT( at_console, final ? "TFKILLCAM final play viewer=%d\n" : "TFKILLCAM play victim=%d\n", i );
 		}
@@ -769,6 +773,73 @@ void Cmd_Test_f( void )
 			}
 			else
 				Kill( b, h );
+		}
+	}
+	else if( !strcmp( stage, "near" ))
+	{
+		// the host is put 250 u in front of an enemy bot, facing it: the bot's own gunfire then kills him (a real shot path)
+		CBasePlayer *h = FirstHuman();
+		CBasePlayer *b = EnemyBot( h );
+		if( !h || !b ) { ok = false; what = "needs an alive human and an alive bot"; }
+		else
+		{
+			g_cnt = Counters();
+			UTIL_MakeVectors( b->pev->v_angle );
+			const Vector at = b->pev->origin + Vector( gpGlobals->v_forward.x, gpGlobals->v_forward.y, 0 ).Normalize() * 250.0f;
+			UTIL_SetOrigin( h, at );
+			const Vector d = ( b->pev->origin - at );
+			h->pev->angles = h->pev->v_angle = Vector( 0, UTIL_VecToYaw( d ), 0 );
+			h->pev->fixangle = 1;
+			h->pev->takedamage = DAMAGE_NO;	// he lives until the staged kill
+		}
+	}
+	else if( !strcmp( stage, "finalhost" ))
+	{
+		// the human kills every living enemy: the final killcam shows the human's own view with the enemy in front of him
+		CBasePlayer *h = FirstHuman();
+		if( !h ) { ok = false; what = "needs an alive human"; }
+		else
+		{
+			g_cnt = Counters();
+			h->pev->takedamage = DAMAGE_AIM;
+			for( int i = 1; i <= gpGlobals->maxClients; i++ )
+			{
+				CBasePlayer *p = PlayerAt( i );
+				if( p && p != h && p->IsAlive() && !tf_teams::SameTeam( p->m_tfTeam, h->m_tfTeam )) Kill( h, p );
+			}
+		}
+	}
+	else if( !strcmp( stage, "suicide" ) || !strcmp( stage, "fall" ))
+	{
+		// no killcam for a suicide (the player is his own killer) or a fall (the world kills): a skip-none line, no start
+		CBasePlayer *h = FirstHuman();
+		if( !h ) { ok = false; what = "needs an alive human"; }
+		else
+		{
+			g_cnt = Counters();
+			if( !strcmp( stage, "suicide" )) h->TakeDamage( h->pev, h->pev, 1000.0f, DMG_GENERIC );
+			else h->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 1000.0f, DMG_FALL );
+			if( g_cnt.start != 0 ) { ok = false; what = "a killcam started"; }
+		}
+	}
+	else if( !strcmp( stage, "matchwin" ))
+	{
+		// one bot kills another (respawned each time) until the kill limit is reached: the match-winning kill (set mp_tdm_killlimit 50 / mp_ffa_fraglimit 10 first)
+		CBasePlayer *b = EnemyBot( nullptr );
+		CBasePlayer *v = b ? EnemyBot( b ) : nullptr;
+		if( !b || !v ) { ok = false; what = "needs two enemy bots"; }
+		else
+		{
+			g_cnt = Counters();
+			tf_respawn_protect::g_devNoBlock = true;
+			int n = 0;
+			for( ; n < 200 && !g_finalActive; n++ )
+			{
+				v->pev->health = 100; v->pev->deadflag = DEAD_NO; v->pev->takedamage = DAMAGE_AIM; v->Spawn();
+				Kill( b, v );
+			}
+			tf_respawn_protect::g_devNoBlock = false;
+			ALERT( at_console, "TFKILLCAMTEST matchwin kills=%d\n", n );
 		}
 	}
 	else if( !strcmp( stage, "final" ))

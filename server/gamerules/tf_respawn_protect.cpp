@@ -10,6 +10,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "tf_killcam_server.h"
 #include "player.h"
 #include "tf_respawn_protect.h"
 #include "tf_tdm_rules.h"
@@ -164,7 +165,7 @@ void Tracker::Update( float now, float protectSeconds, bool (*inMatch)( CBasePla
 		if(!( p->pev->flags & FL_FAKECLIENT ))
 		{
 			const int n = rules::RespawnCountdown( dead );
-			if( n > 0 && n != m_countdown[i] )
+			if( n > 0 && n != m_countdown[i] && !tf_killcam_server::Holds( p ))	// P15ca.14: a clean replay: no text while a killcam streams or plays
 			{
 				m_countdown[i] = n;
 				ClientPrint( p->pev, HUD_PRINTCENTER, UTIL_VarArgs( "Respawning in %d", n ));
@@ -173,8 +174,15 @@ void Tracker::Update( float now, float protectSeconds, bool (*inMatch)( CBasePla
 	}
 }
 
+#ifdef TF_DEV_TESTS
+bool g_devNoBlock = false;	// P15ca.14: tf_test_killcam matchwin kills respawned victims at once
+#endif
 bool Tracker::BlockDamage( CBasePlayer *victim, CBaseEntity *attacker, bool matchEnded )
 {
+#ifdef TF_DEV_TESTS
+	if( g_devNoBlock )
+		return false;
+#endif
 	const bool byPlayer = attacker && attacker->IsPlayer();
 	const rules::Block b = rules::DamageBlock( byPlayer, IsProtected( victim ), matchEnded );
 	if( b == rules::Block::None )

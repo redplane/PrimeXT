@@ -44,11 +44,18 @@ float g_remaining = 0.0f;
 bool g_puppetAdd = false;
 bool g_loggedPuppet = false;
 int g_bytes = 0;
+#ifdef TF_DEV_TESTS
+float g_savedNotify = 3.0f;
+bool g_notifyHeld = false;
+#endif
 
 float PlayTime( void ) { return (float)( gEngfuncs.GetClientTime() - g_clockStart ); }
 
 void Clear( void )
 {
+#ifdef TF_DEV_TESTS
+	if( g_notifyHeld ) { gEngfuncs.Cvar_SetValue( "con_notifytime", g_savedNotify ); g_notifyHeld = false; }
+#endif
 	for( Track &t : g_tr ) { t.samples.clear(); t.shots.clear(); t.shotNext = 0; }
 	g_hdr = Header();
 	g_have = g_complete = g_playing = g_final = false;
@@ -116,6 +123,11 @@ int Message( const char *pszName, int iSize, void *pbuf )
 			g_final = ( b[3] & 1 ) != 0;
 			g_clockStart = gEngfuncs.GetClientTime();
 			g_playing = true;
+#ifdef TF_DEV_TESTS
+			g_savedNotify = gEngfuncs.pfnGetCvarFloat( "con_notifytime" );	// test build: the on-screen console lines are off during the replay
+			gEngfuncs.Cvar_SetValue( "con_notifytime", 0.0f );
+			g_notifyHeld = true;
+#endif
 			for( Track &t : g_tr ) t.shotNext = 0;
 			gEngfuncs.Con_DPrintf( "TFKILLCAM client play remaining=%.2f final=%d\n", g_remaining, g_final ? 1 : 0 );
 		}
@@ -223,12 +235,6 @@ void CalcRefdef( struct ref_params_s *pparams )
 	view->curstate.framerate = 0.0f;
 	view->curstate.frame = vm ? FrameFor( vm, s.weaponAnim, t - s.weaponAnimStart ) : 0.0f;
 	view->curstate.body = 0;
-	static double s_lastLog = 0.0;
-	if( gEngfuncs.GetClientTime() - s_lastLog > 1.0 )
-	{
-		s_lastLog = gEngfuncs.GetClientTime();
-		gEngfuncs.Con_DPrintf( "TFKILLCAM client view t=%.2f vm=%d %s anim=%d frame=%.0f weaponmodel=%d\n", t, (int)s.viewModel, vm ? vm->name : "-", (int)s.weaponAnim, view->curstate.frame, (int)s.weaponModel );
-	}
 }
 
 void CreateEntities( void )
