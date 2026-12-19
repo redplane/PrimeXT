@@ -177,8 +177,8 @@ bool DecodeHeader( const unsigned char *in, int len, Header &h )
 	return true;
 }
 
-// sample: ms(2) origin(9) pitch(2) yaw(2) viewHeight(2) seq(2) gait(2) frame(2) rate(2) gaitframe(2) wmodel(2) vmodel(2) anim(1) animStartMs(2) flags(1) team(1) = 36
-static const int kSampleBytes = 36;
+// sample: ms(2) origin(9) pitch(2) yaw(2) viewHeight(2) seq(2) gait(2) frame(2) rate(2) gaitframe(2) wmodel(2) vmodel(2) anim(1) animStartMs(2) flags(1) team(1) bodyYaw(2) blending(2) controller(4) = 44
+static const int kSampleBytes = 44;
 static const int kTrackHead = 1 + 1 + 2;
 
 int EncodeTrackChunk( int slot, const Sample *s, int count, float windowStart, unsigned char *out, int cap, int &written )
@@ -200,6 +200,9 @@ int EncodeTrackChunk( int slot, const Sample *s, int count, float windowStart, u
 		PutU16( p, a.weaponModel ); PutU16( p, a.viewModel );
 		PutU8( p, a.weaponAnim ); PutU16( p, QMsSigned( a.weaponAnimStart - windowStart ));
 		PutU8( p, ( a.alive ? 1 : 0 ) | ( a.ducking ? 2 : 0 )); PutU8( p, a.team );
+		PutU16( p, QAng( a.bodyYaw ));
+		for( int k = 0; k < 2; k++ ) PutU8( p, a.blending[k] );
+		for( int k = 0; k < 4; k++ ) PutU8( p, a.controller[k] );
 	}
 	written = fit;
 	return (int)( p - out );
@@ -224,6 +227,10 @@ bool DecodeTrackChunk( const unsigned char *in, int len, float windowStart, int 
 		a.weaponAnim = (unsigned char)GetU8( p ); a.weaponAnimStart = windowStart + (short)GetU16( p ) / 1000.0f;
 		int fl = GetU8( p ); a.alive = ( fl & 1 ) != 0; a.ducking = ( fl & 2 ) != 0;
 		a.team = (unsigned char)GetU8( p );
+		a.bodyYaw = DAng( GetU16( p ));
+		for( int k = 0; k < 2; k++ ) a.blending[k] = (unsigned char)GetU8( p );
+		for( int k = 0; k < 4; k++ ) a.controller[k] = (unsigned char)GetU8( p );
+		a.animTime = a.time;
 		appendTo.push_back( a );
 	}
 	return true;
@@ -270,6 +277,29 @@ float LerpGaitFrame( float a, float b, float f, float gaitFrames )
 	return v >= gaitFrames ? v - gaitFrames : v;
 }
 
+float LerpBodyYaw( float a, float b, float f )
+{
+	float d = WrapDeg( b - a );
+	if( fabsf( d ) > kBodyYawSnapDeg ) return a;
+	return WrapDeg( a + d * f );
+}
+
+BodyPose PuppetBodyPose( const Sample &s, bool viewYawCompat )
+{
+	BodyPose bp;
+	if( viewYawCompat )
+	{
+		bp.yaw = s.yaw;
+		bp.blending[0] = bp.blending[1] = 127;
+		for( int k = 0; k < 4; k++ ) bp.controller[k] = 127;
+		return bp;
+	}
+	bp.yaw = s.bodyYaw;
+	for( int k = 0; k < 2; k++ ) bp.blending[k] = s.blending[k];
+	for( int k = 0; k < 4; k++ ) bp.controller[k] = s.controller[k];
+	return bp;
+}
+
 bool SampleAt( const std::vector<Sample> &track, float t, Sample &out, float gaitFrames )
 {
 	if( track.empty() || t < track.front().time || t > track.back().time ) return false;
@@ -277,16 +307,24 @@ bool SampleAt( const std::vector<Sample> &track, float t, Sample &out, float gai
 	while( i + 1 < track.size() && track[i + 1].time <= t ) i++;
 	const Sample &a = track[i];
 	out = a;
+	out.animTime = a.time;
 	if( i + 1 >= track.size() ) return true;
 	const Sample &b = track[i + 1];
 	float span = b.time - a.time;
 	if( span <= 0.0f ) return true;
 	float f = ( t - a.time ) / span;
 	out.time = t;
+	out.animTime = a.time;
 	for( int k = 0; k < 3; k++ ) out.origin[k] = a.origin[k] + ( b.origin[k] - a.origin[k] ) * f;
 	out.pitch = a.pitch + WrapDeg( b.pitch - a.pitch ) * f;
 	out.yaw = WrapDeg( a.yaw + WrapDeg( b.yaw - a.yaw ) * f );
 	out.viewHeight = a.viewHeight + ( b.viewHeight - a.viewHeight ) * f;
+	if( fabsf( WrapDeg( b.bodyYaw - a.bodyYaw )) <= kBodyYawSnapDeg )	// no gait flip: the body pose is interpolated, else it is the earlier sample's (they flip together)
+	{
+		out.bodyYaw = LerpBodyYaw( a.bodyYaw, b.bodyYaw, f );
+		for( int k = 0; k < 2; k++ ) out.blending[k] = (unsigned char)( a.blending[k] + ( b.blending[k] - a.blending[k] ) * f + 0.5f );
+		for( int k = 0; k < 4; k++ ) out.controller[k] = (unsigned char)( a.controller[k] + ( b.controller[k] - a.controller[k] ) * f + 0.5f );
+	}
 	if( a.gaitSequence == b.gaitSequence ) out.gaitFrame = LerpGaitFrame( a.gaitFrame, b.gaitFrame, f, gaitFrames );
 	return true;
 }

@@ -32,6 +32,10 @@ struct Sample
 	float weaponAnimStart;
 	bool alive, ducking;
 	unsigned char team;
+	float bodyYaw;			// P15ca.18.5: pev->angles.y as the server sent it (the gait yaw), degrees
+	unsigned char blending[2];	// pev->blending: 0 aim pitch, 1 torso yaw
+	unsigned char controller[4];	// pev->controller
+	float animTime;			// not on the wire: the time the frame / animtime clock runs from (SampleAt: the earlier sample's time)
 };
 struct Shot { float time; unsigned char weaponId; };
 struct Interval { float from, to; };
@@ -84,6 +88,12 @@ bool DecodeShots( const unsigned char *in, int len, float windowStart, int &slot
 // with gaitFrames known, a drop from a high frame to a low one is a wrap of the looping cycle and is interpolated through it
 bool SampleAt( const std::vector<Sample> &track, float t, Sample &out, float gaitFrames = 0.0f );
 float LerpGaitFrame( float a, float b, float f, float gaitFrames );
+
+// P15ca.18.5: the puppet's body is posed as the live game sent it (hips along the movement, torso twisted back to the aim), not turned to the view yaw
+constexpr float kBodyYawSnapDeg = 90.0f;
+float LerpBodyYaw( float a, float b, float f );	// the server's 180 degree gait flip between two samples is not interpolated (it would spin the hips through sideways): a is kept
+struct BodyPose { float yaw; unsigned char blending[2]; unsigned char controller[4]; };
+BodyPose PuppetBodyPose( const Sample &s, bool viewYawCompat );	// compat (test-build A/B): the old pose, view yaw and centred blending / controllers
 
 // P15ca.18: the victim marker (a tag "YOU" / the victim's name over his body, pinned to the screen edge with an arrow when he is off screen)
 constexpr float kMarkerHeadStanding = 44.0f, kMarkerHeadDucking = 26.0f, kMarkerHeadDead = 6.0f;	// units above the origin (hull centre) where the tag's triangle points
