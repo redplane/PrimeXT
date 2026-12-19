@@ -53,6 +53,25 @@ bool g_loggedPuppet = false;
 struct Held { int passedEvents = 0, passedTentDraws = 0, passedTentSounds = 0; int events = 0, tentDraws = 0, tentSounds = 0, replaySounds = 0, replayFlashes = 0, replayTentDraws = 0; };
 Held g_held;
 int g_bytes = 0;
+// P15ca.18.4: the map's brush entities as recorded (doors, lifts, breakables ...), posed from the recording during the replay
+struct BrushTrack
+{
+	int key = 0, index = 0, modelIndex = 0, sndNext = 0;
+	BrushClass cls = BrushClass::None;
+	std::vector<BrushSample> s;
+	std::vector<BrushSound> snd;
+	cl_entity_t ent;
+};
+BrushTrack g_bt[kMaxBrushRecords + 8];
+int g_nBt = 0;
+struct PlayedSound { int index, channel; std::string name; };
+std::vector<PlayedSound> g_played;
+int g_brushPosed = 0, g_brushHidden = 0, g_brushSounds = 0, g_silenced = 0;
+bool g_wasActive = false;	// the client's own end of the replay is reported to the server once (tf_killcam_over)
+#ifdef TF_DEV_TESTS
+cvar_t *g_pAckDelay = nullptr;	// test build: tf_dev_killcam_ackdelay <seconds>: the client reports the end of its replay that much later (a laggy client)
+double g_ackDue = 0.0;
+#endif
 #ifdef TF_DEV_TESTS
 float g_savedNotify = 3.0f;
 bool g_notifyHeld = false;
@@ -60,8 +79,33 @@ bool g_notifyHeld = false;
 
 float PlayTime( void ) { return (float)( gEngfuncs.GetClientTime() - g_clockStart ); }
 
+void StopBrushSounds( void )
+{
+	for( const PlayedSound &p : g_played ) gEngfuncs.pEventAPI->EV_StopSound( p.index, p.channel, p.name.c_str());
+	g_played.clear();
+}
+
+// the replay is over on this client (its clock ran out, or the server's Stop arrived): the server may let the live game back to him
+void ReportOver( void )
+{
+	if( !g_wasActive ) return;
+	g_wasActive = false;
+#ifdef TF_DEV_TESTS
+	if( g_pAckDelay && g_pAckDelay->value > 0.0f ) { g_ackDue = gEngfuncs.GetClientTime() + g_pAckDelay->value; gEngfuncs.Con_DPrintf( "TFKILLCAM client over, reported in %.1f s (tf_dev_killcam_ackdelay)\n", g_pAckDelay->value ); return; }
+#endif
+	gEngfuncs.pfnServerCmd( "tf_killcam_over" );
+	gEngfuncs.Con_DPrintf( "TFKILLCAM client over (the replay ended here)\n" );
+}
+
 void Clear( void )
 {
+	if( g_playing )
+		gEngfuncs.Con_DPrintf( "TFKILLCAM client brush entities: posed-frames=%d live-hidden=%d sounds-replayed=%d | static sounds silenced=%d\n", g_brushPosed, g_brushHidden, g_brushSounds, g_silenced );
+	StopBrushSounds();
+	ReportOver();
+	for( int i = 0; i < g_nBt; i++ ) { g_bt[i].s.clear(); g_bt[i].snd.clear(); g_bt[i].sndNext = 0; }
+	g_nBt = 0;
+	g_brushPosed = g_brushHidden = g_brushSounds = g_silenced = 0;
 	if( g_playing )
 		gEngfuncs.Con_DPrintf( "TFKILLCAM client held back from the live game: events=%d temp-entity-draws=%d temp-entity-sounds=%d | replay itself: shot-sounds=%d muzzle-flashes=%d replay-temp-entity-draws=%d | live let through (tf_dev_killcam_present): events=%d temp-entity-draws=%d temp-entity-sounds=%d\n",
 			g_held.events, g_held.tentDraws, g_held.tentSounds, g_held.replaySounds, g_held.replayFlashes, g_held.replayTentDraws, g_held.passedEvents, g_held.passedTentDraws, g_held.passedTentSounds );
@@ -122,11 +166,51 @@ int Message( const char *pszName, int iSize, void *pbuf )
 		}
 		break;
 	}
+	case MsgType::Brush:
+	{
+		int key = 0, index = 0, model = 0;
+		BrushClass cls = BrushClass::None;
+		std::vector<BrushSample> got;
+		if( g_have && DecodeBrushChunk( b, iSize, 0.0f, key, index, model, cls, got ))
+		{
+			BrushTrack *t = nullptr;
+			for( int i = 0; i < g_nBt; i++ ) if( g_bt[i].key == key ) t = &g_bt[i];
+			if( !t && g_nBt < kMaxBrushRecords + 8 )
+			{
+				t = &g_bt[g_nBt++];
+				t->key = key; t->index = index; t->modelIndex = model; t->cls = cls; t->sndNext = 0;
+				t->s.clear(); t->snd.clear();
+				memset( &t->ent, 0, sizeof( t->ent ));
+			}
+			if( t ) t->s.insert( t->s.end(), got.begin(), got.end());
+		}
+		break;
+	}
+	case MsgType::BrushSound:
+	{
+		int key = 0;
+		BrushSound snd;
+		if( g_have && DecodeBrushSound( b, iSize, 0.0f, key, snd ))
+			for( int i = 0; i < g_nBt; i++ ) if( g_bt[i].key == key ) g_bt[i].snd.push_back( snd );
+		break;
+	}
+	case MsgType::SilenceStatic:
+	{
+		int ent = 0, chan = 0;
+		std::string sample;
+		if( DecodeSilence( b, iSize, ent, chan, sample ))
+		{
+			gEngfuncs.pEventAPI->EV_StopSound( ent, chan, sample.c_str());
+			g_silenced++;
+			gEngfuncs.Con_DPrintf( "TFKILLCAM client silenced a live static sound ent=%d chan=%d %s\n", ent, chan, sample.c_str());
+		}
+		break;
+	}
 	case MsgType::End:
 		if( g_have )
 		{
 			g_complete = true;
-			gEngfuncs.pfnClientCmd( "tf_killcam_ready" );
+			gEngfuncs.pfnServerCmd( "tf_killcam_ready" );
 		}
 		break;
 	case MsgType::Play:
@@ -247,6 +331,7 @@ void Init( void )
 	g_pSmooth = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_smooth", "0", 0 );	// P15ca.18.1: 1 = the old behaviour (stair smoothing of the puppets), to compare before and after
 	g_pNoGait = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_nogait", "0", 0 );	// P15ca.18.2: 1 = leave the puppets' gait frame alone (the behaviour before the fix), 2 = from 2.5 s into the replay on, to compare in one replay
 	g_pTarget = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_target", "0", 0 );	// P15ca.18.1: the slot the side camera follows (0 = the victim)
+	g_pAckDelay = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_ackdelay", "0", 0 );	// P15ca.18.4
 	g_pSideCam = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_side", "0", 0 );	// P15ca.18.1: > 0 views the victim from his side at this distance (a negative value from the other side), 0 = the killer's eyes
 #endif
 	gEngfuncs.pfnHookUserMsg( "TFKillcam", Message );
@@ -254,7 +339,16 @@ void Init( void )
 
 void Reset( void ) { Clear(); }
 
-bool Active( void ) { return g_playing && !Done(); }
+bool Active( void )
+{
+	const bool a = g_playing && !Done();
+#ifdef TF_DEV_TESTS
+	if( g_ackDue > 0.0 && gEngfuncs.GetClientTime() >= g_ackDue ) { g_ackDue = 0.0; gEngfuncs.pfnServerCmd( "tf_killcam_over" ); gEngfuncs.Con_DPrintf( "TFKILLCAM client over reported (delayed)\n" ); }
+#endif
+	if( a ) g_wasActive = true;
+	else ReportOver();	// P15ca.18.4: the replay's own clock ran out before the server's Stop arrived
+	return a;
+}
 bool HidesHud( void ) { return Active(); }
 
 void CalcRefdef( struct ref_params_s *pparams )
@@ -298,6 +392,58 @@ void CalcRefdef( struct ref_params_s *pparams )
 	view->curstate.body = 0;
 }
 
+// P15ca.18.4: every recorded brush entity is drawn as it was at this moment of the window (the live one is hidden in SuppressEntity), the sounds it made then are played again
+void PoseBrushEntities( float t )
+{
+	for( int i = 0; i < g_nBt; i++ )
+	{
+		BrushTrack &bt = g_bt[i];
+		BrushSample s;
+		if( !BrushAt( bt.s, t, s )) continue;
+		model_t *m = IEngineStudio.GetModelByIndex( bt.modelIndex );
+		if( !m ) continue;
+		while( bt.sndNext < (int)bt.snd.size() && bt.snd[bt.sndNext].time <= t )
+		{
+			const BrushSound &sn = bt.snd[bt.sndNext++];
+			if( !BrushSoundReplayable( sn.name.c_str())) continue;
+			Vector at( s.origin[0] + ( m->mins[0] + m->maxs[0] ) * 0.5f, s.origin[1] + ( m->mins[1] + m->maxs[1] ) * 0.5f, s.origin[2] + ( m->mins[2] + m->maxs[2] ) * 0.5f );
+			const int ch = BrushSoundChannel( sn.channel );
+			gEngfuncs.pEventAPI->EV_PlaySound( bt.index, at, ch, sn.name.c_str(), sn.volume / 255.0f, sn.attenuation / 64.0f, 0, PITCH_NORM );
+			PlayedSound ps = { bt.index, ch, sn.name };
+			g_played.push_back( ps );
+			g_brushSounds++;
+			gEngfuncs.Con_DPrintf( "TFKILLCAM client brush sound t=%.2f ent=%d %s\n", t, bt.index, sn.name.c_str());
+		}
+		if( !( s.flags & kBrushExists ) || !( s.flags & kBrushVisible )) continue;	// not there yet / broken: nothing is drawn (the live one is hidden too)
+		cl_entity_t *e = &bt.ent;
+		e->index = bt.index;
+		e->player = 0;
+		e->model = m;
+		e->curstate.number = bt.index;
+		e->curstate.modelindex = bt.modelIndex;
+		e->curstate.entityType = ENTITY_NORMAL;
+		e->curstate.movetype = MOVETYPE_PUSH;
+		e->curstate.solid = ( s.flags & kBrushSolid ) ? SOLID_BSP : SOLID_NOT;
+		e->origin = Vector( s.origin[0], s.origin[1], s.origin[2] );
+		e->angles = Vector( s.angles[0], s.angles[1], s.angles[2] );
+		e->curstate.origin = e->origin; e->curstate.angles = e->angles;
+		e->latched.prevorigin = e->origin; e->latched.prevangles = e->angles;
+		e->curstate.effects = 0;
+		e->curstate.rendermode = s.renderMode;
+		e->curstate.renderamt = s.renderMode == kRenderNormal ? 255 : s.renderAmt;
+		e->curstate.renderfx = 0;
+		e->curstate.rendercolor.r = e->curstate.rendercolor.g = e->curstate.rendercolor.b = 255;
+		e->curstate.frame = 0; e->curstate.sequence = 0; e->curstate.skin = 0; e->curstate.body = 0;
+		e->curstate.scale = 0.0f;
+		e->curstate.messagenum = r_currentMessageNum;
+		VectorCopy( e->origin, e->attachment[0] );
+		g_puppetAdd = true;
+		gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, e );
+		g_puppetAdd = false;
+		g_brushPosed++;
+	}
+}
+
 void CreateEntities( void )
 {
 	if( !Active()) return;
@@ -306,6 +452,7 @@ void CreateEntities( void )
 	const bool haveKiller = KillerSample( t, ks );
 	if( haveKiller ) ShotEffects( g_hdr.killer, t, true, ks );
 	const double now = gEngfuncs.GetClientTime();
+	if( !LiveShown()) PoseBrushEntities( t );
 	for( int slot = 1; slot < kSlots; slot++ )
 	{
 		if( !Puppeted( slot, g_hdr.killer, (int)g_tr[slot].samples.size())) continue;	// P15ca.18: the victim is puppeted too, even when he is the local player
@@ -390,6 +537,17 @@ bool SuppressEntity( int type, const struct cl_entity_s *ent )
 		const bool hide = !ClientDrawsTempEntity( true, ent ? (unsigned short)ent->curstate.iuser4 : 0 );
 		if( hide ) g_held.tentDraws++; else g_held.replayTentDraws++;
 		return hide;
+	}
+	if( type == ET_NORMAL && ent && ent->model && ent->model->type == mod_brush && !LiveShown())
+	{
+		// P15ca.18.4: a live brush entity that the recording holds is drawn from the recording instead (its state of that time)
+		for( int i = 0; i < g_nBt; i++ )
+			if( g_bt[i].index == ent->index && g_bt[i].modelIndex == ent->curstate.modelindex )
+			{
+				g_brushHidden++;
+				return BrushSuppressLive( true, true );
+			}
+		return false;
 	}
 	return type == ET_PLAYER || ( ent && ent->player );
 }

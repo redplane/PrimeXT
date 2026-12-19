@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #pragma once
 #include <vector>
+#include <string>
 
 namespace tf_killcam
 {
@@ -69,7 +70,7 @@ enum class Phase : unsigned char { None = 0, Hold, Streaming, Playing, Done };
 Phase PhaseAt( float now, float killTime, bool streamDone, bool clientReady, float playStart, float length );
 float PlayStartAt( float now, float killTime, bool streamDone, bool clientReady );	// the time playback may begin (0 = not yet)
 
-enum class MsgType : unsigned char { Begin = 1, Track = 2, Shots = 3, Play = 4, Stop = 5, End = 6 };
+enum class MsgType : unsigned char { Begin = 1, Track = 2, Shots = 3, Play = 4, Stop = 5, End = 6, Brush = 7, BrushSound = 8, SilenceStatic = 9 };	// P15ca.18.4: 7 a map brush entity track, 8 a sound a brush entity made, 9 stop a live static sound
 struct Header { unsigned char killer, victim, weaponId, killerTeam, flags; float windowLength, killOffset; unsigned short tracks, shots; };	// flags: 1 final, 2 match
 int EncodeHeader( const Header &h, unsigned char *out, int cap );
 bool DecodeHeader( const unsigned char *in, int len, Header &h );
@@ -118,4 +119,51 @@ bool LiveEntityReachesWatcher( const LiveEntityFacts &f );	// false = do not sen
 bool TempEntityNeedsSplit( bool broadcastDest, int msgType, bool anyWatcher );
 bool ClientDrawsTempEntity( bool killcamActive, unsigned short mark );	// client: a live temp entity is not drawn during a replay, the replay's own is
 bool ClientRunsLiveEvent( bool killcamActive );				// client: a gunfire / impact event of the live game is dropped during a replay
+
+// ---- P15ca.18.4: the remaining present leaks ----
+// (1) map brush entities: doors, lifts, trains, rotating things, pushables and breakables are recorded where they changed and posed from the recording during the replay
+enum class BrushClass : unsigned char { None = 0, Door, Lift, Train, Rotating, Pushable, Breakable, Button };
+BrushClass BrushClassOf( const char *classname );		// None = not tracked
+constexpr unsigned char kBrushExists = 1, kBrushVisible = 2, kBrushSolid = 4;
+constexpr float kBrushMinGap = 1.0f / 15.0f, kBrushHistory = 14.0f;	// a moving one is recorded at most 15 times a second; the history outlives the longest build + replay
+constexpr int kMaxBrushRecords = 96, kMaxBrushSounds = 64;
+struct BrushSample { float time; float origin[3]; float angles[3]; unsigned char flags, renderMode, renderAmt; };	// flags: kBrush*
+struct BrushSound { float time; unsigned char channel, volume, attenuation; std::string name; };	// volume 0..255, attenuation x 64
+bool BrushStateDiffers( const BrushSample &a, const BrushSample &b );	// origin 0.05 u, angles 0.05 deg, flags and render fields
+bool BrushRecordDue( const BrushSample &last, const BrushSample &cur, float minGap );	// differs, and a flag change at once, a mere move at most every minGap
+void BrushPrune( std::vector<BrushSample> &s, float cutoff );		// drops the samples older than cutoff, keeps the last older one (the state that holds into the history)
+bool BrushNeedsSending( const std::vector<BrushSample> &s, float from );	// it changed since the window start (a sample at or after it): the present may differ from the past
+// the replay's samples: the state at `from` (carried forward, or absent / the first seen state when nothing older is known) and every sample in (from, to]
+void BrushWindow( const std::vector<BrushSample> &s, bool existedBefore, float from, float to, std::vector<BrushSample> &out );
+bool BrushAt( const std::vector<BrushSample> &s, float t, BrushSample &out );	// interpolated origin and angles, the flags of the earlier sample; false when empty
+int EncodeBrushChunk( int key, int index, int modelIndex, BrushClass cls, const BrushSample *s, int count, float windowStart, unsigned char *out, int cap, int &written );
+bool DecodeBrushChunk( const unsigned char *in, int len, float windowStart, int &key, int &index, int &modelIndex, BrushClass &cls, std::vector<BrushSample> &appendTo );
+int EncodeBrushSound( int key, const BrushSound &s, float windowStart, unsigned char *out, int cap );
+bool DecodeBrushSound( const unsigned char *in, int len, float windowStart, int &key, BrushSound &out );
+bool BrushSuppressLive( bool killcamActive, bool recorded );		// client: the live brush entity is not drawn when the replay poses its recorded state
+bool BrushSoundReplayable( const char *name );				// a sound a brush entity made is replayed (not a sentence or a stream)
+int BrushSoundChannel( int channel );				// the replay plays a static-channel sound on the body channel: the client stops it when the replay ends
+
+// (2) a live static or looping sound (CHAN_STATIC, ambient) goes to everybody (MSG_ALL): the watcher gets a message that stops it again at once
+constexpr int kChanStatic = 6, kSndStop = 1 << 5, kSndChangeVol = 1 << 6, kSndChangePitch = 1 << 7;
+bool StaticSoundNeedsSilencing( int channel, int soundFlags );	// a start of a static sound (not a stop or a volume / pitch change of one already playing)
+int EncodeSilence( int entIndex, int channel, const char *sample, unsigned char *out, int cap );
+bool DecodeSilence( const unsigned char *in, int len, int &entIndex, int &channel, std::string &sample );
+
+// (3) user messages that show the live world: held back from a watcher, or kept and sent when his replay is over
+enum class LiveMsg : unsigned char { Other = 0, TempEntity, Shake, Fade, Flash, Particle, BombSound, MusicFade, Decal, PostFx };
+enum class LiveMsgAction : unsigned char { Pass = 0, Drop, Defer };
+LiveMsgAction LiveMessageAction( LiveMsg k );	// Drop: an effect of the moment; Defer: persistent world state (decals, post effects), sent once the replay is over; Pass: HUD text, scores, round state
+bool MessageNeedsSplit( bool broadcastDest, LiveMsgAction action, bool anyWatcher );	// sent to everybody: one message per client that does not watch
+bool MessageHeldForWatcher( bool destIsOneClient, bool thatClientWatches, LiveMsgAction action );	// sent to one client who watches: swallowed
+
+// (4) skip timing: the gate stays on after the replay ended on the server until the client says it ended too (or a timeout)
+constexpr float kGraceMax = 1.5f;
+bool GateOn( bool playing, bool skipped, bool graceOn, float graceUntil, float now );
+
+// (5) a fire event with an invoker that is not global is filtered by the position of each client's entity: parked, it never reaches a watcher
+bool EventParkable( bool globalEvent, bool hasInvoker );
+
+// (6) voice: a watcher hears nobody but himself for the length of the replay
+bool VoiceListens( bool listenerWatches, int listener, int talker );
 }

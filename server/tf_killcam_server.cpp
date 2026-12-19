@@ -56,6 +56,23 @@ struct Ring
 };
 Ring g_ring[kMaxSlots];
 float g_nextRecord = 0.0f;
+
+// P15ca.18.4: the map's brush entities (doors, lifts, trains, rotating things, pushables, breakables), recorded where they change; the replay poses them from the recording
+struct BrushRec
+{
+	int key = 0, index = 0, serial = 0, modelIndex = 0;
+	BrushClass cls = BrushClass::None;
+	bool alive = false, existedBefore = false;
+	std::vector<BrushSample> s;
+	std::vector<BrushSound> snd;
+};
+std::vector<BrushRec> g_brush;
+std::vector<int> g_brushOf;		// edict index -> position in g_brush (-1 none)
+int g_nextBrushKey = 1;
+float g_brushStart = 0.0f, g_nextBrushPrune = 0.0f;
+// P15ca.18.4: the live game stays held back from a watcher after his replay ended on the server until his client says it ended too (kGraceMax at most)
+struct Grace { bool on = false; float until = 0.0f; };
+Grace g_grace[33];
 int g_tracesThisFrame = 0;
 
 struct Found { int slot; std::vector<Sample> samples; std::vector<Shot> shots; };
@@ -67,6 +84,9 @@ struct Build
 	int killer = 0, victim = 0, weaponId = 0, killerTeam = 0;
 	float killTime = 0.0f, from = 0.0f, to = 0.0f;
 	std::vector<std::vector<unsigned char>> chunks;
+	std::vector<std::vector<unsigned char>> late;	// P15ca.18.4: brush entities that changed after the build (their window state), sent to the viewers as they come
+	std::vector<int> brushSent;			// the keys of the brush records in chunks or late
+	int brushSamples = 0, brushSounds = 0;
 	std::vector<Sample> killerTrack;
 	// building
 	std::vector<Found> found;
@@ -84,6 +104,7 @@ struct Viewer
 {
 	int build = -1;		// index into g_build
 	int next = 0;		// next chunk to send
+	int nextLate = 0;	// next late brush chunk to send
 	bool began = false, ready = false, playing = false, skipped = false;
 	float playStart = 0.0f, endAt = 0.0f, readyBy = 0.0f;
 };
@@ -100,6 +121,11 @@ struct Counters { int start = 0, build = 0, play = 0, stopEnd = 0, stopSkip = 0,
 Counters g_cnt;
 struct Burst { bool active = false; int killer = 0, victim = 0; float until = 0, nextShot = 0; } g_burst;
 // P15ca.18.3: a bot fires real shots at the spot where the human was killed, while his killcam plays (evidence: none of it may reach him)
+// P15ca.18.4: the staged scene: the killer bot and the human are held at their places and the bot looks at the target (the bots' own AI would turn him away)
+struct Scene { bool valid = false; int bot = 0, human = 0; Vector botPos, humanPos; float yaw = 0, until = 0; } g_scene;
+struct Delayed { float at; std::string cmd; };
+std::vector<Delayed> g_delayed;
+void RunDelayed( const std::string &cmd );
 struct LiveFire { bool active = false, always = false; int bot = 0, human = 0; Vector at; float yaw = 0, until = 0, nextShot = 0; int shots = 0, shotsWatched = 0; } g_live;
 #define TFKC_COUNT( f ) ( g_cnt.f++ )
 #else
@@ -212,6 +238,144 @@ void ShotsOf( int i, float from, float to, std::vector<Shot> &out )
 
 void BuildReset( Build &b ) { b = Build(); }
 
+// ---- P15ca.18.4: brush entity history ----
+BrushSample MakeBrushSample( const edict_t *e, float now )
+{
+	BrushSample s = {};
+	s.time = now;
+	s.origin[0] = e->v.origin.x; s.origin[1] = e->v.origin.y; s.origin[2] = e->v.origin.z;
+	s.angles[0] = e->v.angles.x; s.angles[1] = e->v.angles.y; s.angles[2] = e->v.angles.z;
+	s.flags = (unsigned char)( kBrushExists | ( ( e->v.effects & EF_NODRAW ) ? 0 : kBrushVisible ) | ( e->v.solid != SOLID_NOT ? kBrushSolid : 0 ));
+	s.renderMode = (unsigned char)e->v.rendermode;
+	s.renderAmt = (unsigned char)( e->v.renderamt < 0.0f ? 0 : ( e->v.renderamt > 255.0f ? 255 : (int)e->v.renderamt ));
+	return s;
+}
+
+const BrushRec *FindBrush( int key )
+{
+	for( const BrushRec &r : g_brush ) if( r.key == key ) return &r;
+	return nullptr;
+}
+
+// the chunks of one record for the window [from, to]: its states, then the sounds it made
+void AppendBrush( std::vector<std::vector<unsigned char>> &out, const BrushRec &r, float from, float to, int &samples, int &sounds )
+{
+	std::vector<BrushSample> w;
+	BrushWindow( r.s, r.existedBefore, from, to, w );
+	int pos = 0;
+	while( pos < (int)w.size())
+	{
+		std::vector<unsigned char> c( kChunkBytes );
+		int written = 0;
+		const int n = EncodeBrushChunk( r.key, r.index, r.modelIndex, r.cls, &w[pos], (int)w.size() - pos, from, &c[0], kChunkBytes, written );
+		if( n <= 0 || written <= 0 ) break;
+		c.resize( n );
+		out.push_back( c );
+		pos += written;
+	}
+	samples += (int)w.size();
+	for( const BrushSound &s : r.snd )
+	{
+		if( s.time < from || s.time > to ) continue;
+		std::vector<unsigned char> c( 80 );
+		const int n = EncodeBrushSound( r.key, s, from, &c[0], (int)c.size());
+		if( n <= 0 ) continue;
+		c.resize( n );
+		out.push_back( c );
+		sounds++;
+	}
+}
+
+// a record changed: a build that is already encoded and has a viewer needs its window state if it did not carry this entity (the live change must not show in the replay)
+void OnBrushChanged( const BrushRec &r )
+{
+	for( int bi = 0; bi <= kMaxSlots; bi++ )
+	{
+		Build &b = g_build[bi];
+		if( !b.used || !b.built ) continue;
+		if( std::find( b.brushSent.begin(), b.brushSent.end(), r.key ) != b.brushSent.end()) continue;
+		bool any = false;
+		for( int i = 1; i < kMaxSlots; i++ ) if( g_view[i].build == bi ) any = true;
+		if( !any || (int)b.brushSent.size() >= kMaxBrushRecords ) continue;
+		AppendBrush( b.late, r, b.from, b.to, b.brushSamples, b.brushSounds );
+		b.brushSent.push_back( r.key );
+		ALERT( at_console, "TFKCBRUSH late build=%d key=%d ent=%d class=%d samples=%d\n", bi, r.key, r.index, (int)r.cls, (int)r.s.size());
+	}
+}
+
+void RecordBrushes( float now )
+{
+	const int maxEnt = gpGlobals->maxEntities;
+	if( (int)g_brushOf.size() < maxEnt ) g_brushOf.resize( maxEnt, -1 );
+	for( int i = gpGlobals->maxClients + 1; i < maxEnt; i++ )
+	{
+		edict_t *e = INDEXENT( i );
+		BrushClass cls = BrushClass::None;
+		if( e && !e->free && e->pvPrivateData && e->v.modelindex && e->v.model && STRING( e->v.model )[0] == '*' )
+			cls = BrushClassOf( STRING( e->v.classname ));
+		const bool tracked = cls != BrushClass::None;
+		int pos = g_brushOf[i];
+		if( pos >= 0 && g_brush[pos].alive && ( !tracked || g_brush[pos].serial != e->serialnumber ))
+		{
+			// gone (a breakable removed, the slot reused): its last state, not existing
+			BrushRec &r = g_brush[pos];
+			BrushSample g = r.s.back();
+			g.time = now; g.flags = 0;
+			r.s.push_back( g );
+			r.alive = false;
+			OnBrushChanged( r );
+			pos = -1;
+		}
+		if( !tracked ) continue;
+		if( pos >= 0 && g_brush[pos].alive )
+		{
+			BrushRec &r = g_brush[pos];
+			const BrushSample cur = MakeBrushSample( e, now );
+			if( BrushRecordDue( r.s.back(), cur, kBrushMinGap ))
+			{
+				r.s.push_back( cur );
+				OnBrushChanged( r );
+			}
+			continue;
+		}
+		BrushRec n;
+		n.key = g_nextBrushKey++; n.index = i; n.serial = e->serialnumber; n.modelIndex = e->v.modelindex; n.cls = cls;
+		n.alive = true; n.existedBefore = now < g_brushStart + 1.0f;
+		n.s.push_back( MakeBrushSample( e, now ));
+		g_brush.push_back( n );
+		g_brushOf[i] = (int)g_brush.size() - 1;
+		if( !n.existedBefore ) OnBrushChanged( g_brush.back());
+	}
+	if( now >= g_nextBrushPrune )
+	{
+		g_nextBrushPrune = now + 2.0f;
+		const float cutoff = now - kBrushHistory;
+		for( BrushRec &r : g_brush )
+		{
+			BrushPrune( r.s, cutoff );
+			while( !r.snd.empty() && r.snd.front().time < cutoff ) r.snd.erase( r.snd.begin());
+		}
+		// records that are gone for longer than the history are dropped
+		bool dropped = false;
+		for( size_t k = 0; k < g_brush.size(); )
+			if( !g_brush[k].alive && g_brush[k].s.back().time < cutoff ) { g_brush.erase( g_brush.begin() + k ); dropped = true; }
+			else k++;
+		if( dropped )
+		{
+			std::fill( g_brushOf.begin(), g_brushOf.end(), -1 );
+			for( size_t k = 0; k < g_brush.size(); k++ ) if( g_brush[k].alive ) g_brushOf[g_brush[k].index] = (int)k;
+		}
+	}
+}
+
+void BeginGrace( int i )
+{
+	CBasePlayer *p = PlayerAt( i );
+	if( !p || !Connected( p ) || ( p->pev->flags & FL_FAKECLIENT )) return;
+	g_grace[i].on = true;
+	g_grace[i].until = gpGlobals->time + kGraceMax;
+}
+
 void Encode( Build &b )
 {
 	b.chunks.clear();
@@ -252,6 +416,37 @@ void Encode( Build &b )
 			pos += written;
 		}
 	}
+	// P15ca.18.4: the brush entities that changed since the window start (or are gone): the replay poses them from the recording
+	b.brushSent.clear(); b.late.clear(); b.brushSamples = b.brushSounds = 0;
+	for( const BrushRec &r : g_brush )
+	{
+		if( (int)b.brushSent.size() >= kMaxBrushRecords ) break;
+		if( !BrushNeedsSending( r.s, b.from )) continue;
+		AppendBrush( b.chunks, r, b.from, b.to, b.brushSamples, b.brushSounds );
+		b.brushSent.push_back( r.key );
+	}
+	// the ones that did not change get their (single) state too, nearest to the killer first, up to the cap: the server sees a change one frame after the engine moved the entity, so
+	// a changed entity of the replay that the client does not know yet would show its live state for that frame
+	if( (int)b.brushSent.size() < kMaxBrushRecords && !b.killerTrack.empty())
+	{
+		const Sample &ks = b.killerTrack.back();
+		const Vector at( ks.origin[0], ks.origin[1], ks.origin[2] );
+		std::vector<std::pair<float, const BrushRec *>> rest;
+		for( const BrushRec &r : g_brush )
+		{
+			if( !r.alive || std::find( b.brushSent.begin(), b.brushSent.end(), r.key ) != b.brushSent.end()) continue;
+			edict_t *e = INDEXENT( r.index );
+			const Vector c = ( e && !e->free ) ? ( e->v.absmin + e->v.absmax ) * 0.5f : at;
+			rest.push_back( std::make_pair(( c - at ).Length(), &r ));
+		}
+		std::sort( rest.begin(), rest.end(), []( const std::pair<float, const BrushRec *> &a, const std::pair<float, const BrushRec *> &b2 ) { return a.first < b2.first; });
+		for( const auto &pr : rest )
+		{
+			if( (int)b.brushSent.size() >= kMaxBrushRecords ) break;
+			AppendBrush( b.chunks, *pr.second, b.from, b.to, b.brushSamples, b.brushSounds );
+			b.brushSent.push_back( pr.second->key );
+		}
+	}
 	b.chunks.push_back( std::vector<unsigned char>( 1, (unsigned char)MsgType::End ));
 	b.bytes = 0;
 	for( const auto &c : b.chunks ) b.bytes += (int)c.size();
@@ -276,6 +471,7 @@ void FinishBuild( Build &b, int bi )
 	for( const Found &f : b.found )
 		ALERT( at_console, "TFKILLCAM track slot=%d samples=%d shots=%d\n", f.slot, (int)f.samples.size(), (int)f.shots.size());
 	TFKC_COUNT( build );
+	ALERT( at_console, "TFKCBRUSH build records=%d samples=%d sounds=%d of %d tracked\n", (int)b.brushSent.size(), b.brushSamples, b.brushSounds, (int)g_brush.size());
 	ALERT( at_console, "TFKILLCAM build players=%d sent=%s hidden=%s samples=%d shots=%d bytes=%d chunks=%d traces=%d frames=%d\n", (int)b.found.size(), List( b.sentSlots ).c_str(),
 		List( b.hiddenSlots ).c_str(), samples, shots, b.bytes, (int)b.chunks.size(), b.traces, g_frame - b.startFrame );
 	if( b.final )
@@ -376,8 +572,12 @@ void StopViewer( int i, const char *why, bool notify )
 	const bool final = v.build == 0;
 	if( !strcmp( why, "end" )) TFKC_COUNT( stopEnd );
 	if( !strcmp( why, "skip" )) TFKC_COUNT( stopSkip );
-	ALERT( at_console, "TFKILLCAM %sstop %s=%d why=%s\n", final ? "final " : "", final ? "viewer" : "victim", i, why );
-	if( p && notify && Connected( p ) && !( p->pev->flags & FL_FAKECLIENT )) SendStop( p, WhyCode( why ));
+	ALERT( at_console, "TFKILLCAM %sstop %s=%d why=%s t=%.2f\n", final ? "final " : "", final ? "viewer" : "victim", i, why, gpGlobals->time );
+	if( p && notify && Connected( p ) && !( p->pev->flags & FL_FAKECLIENT ))
+	{
+		SendStop( p, WhyCode( why ));
+		if( v.playing && !v.skipped ) BeginGrace( i );	// P15ca.18.4: the live game stays held back until his client says the replay ended
+	}
 	const int bi = v.build;
 	v = Viewer();
 	if( bi > 0 ) BuildReset( g_build[bi] );
@@ -451,7 +651,12 @@ void RegisterCvars( void ) { CVAR_REGISTER( &tf_killcam_cvar ); }
 
 void Reset( void )
 {
-	for( int i = 0; i < kMaxSlots; i++ ) { g_ring[i].Clear( 0.0f ); g_view[i] = Viewer(); }
+	for( int i = 0; i < kMaxSlots; i++ ) { g_ring[i].Clear( 0.0f ); g_view[i] = Viewer(); g_grace[i] = Grace(); }
+	tf_killcam_gate::Reset();
+#ifdef TF_DEV_TESTS
+	g_scene.valid = false; g_delayed.clear();
+#endif
+	g_brush.clear(); g_brushOf.clear(); g_nextBrushKey = 1; g_brushStart = gpGlobals->time; g_nextBrushPrune = 0.0f;
 	for( Build &b : g_build ) BuildReset( b );
 	g_last = LastKill();
 	g_finalHold = g_finalEnd = 0.0f; g_finalActive = false;
@@ -526,7 +731,7 @@ void OnKilled( CBasePlayer *victim, entvars_s *pevAttacker, entvars_s *pevInflic
 		StartBuild( b, ki, vi, weaponId, now, g_ring[ki].spawnTime, false, false );
 		StartViewer( vi, vi );
 		TFKC_COUNT( start );
-		ALERT( at_console, "TFKILLCAM start victim=%d killer=%d bot=%d weapon=%d window=%.1f\n", vi, ki, ( killer->pev->flags & FL_FAKECLIENT ) ? 1 : 0, weaponId, b.length());
+		ALERT( at_console, "TFKILLCAM start victim=%d killer=%d bot=%d weapon=%d window=%.1f t=%.2f\n", vi, ki, ( killer->pev->flags & FL_FAKECLIENT ) ? 1 : 0, weaponId, b.length(), now );
 	}
 	else if( f.enabled )
 		ALERT( at_console, "TFKILLCAM skip-none why=%s\n", SkipName( why ));
@@ -546,18 +751,24 @@ bool Holds( const CBasePlayer *pl )
 	return i > 0 && i < kMaxSlots && g_view[i].build >= 0;
 }
 
+static bool GateOnFor( int i )
+{
+	const Viewer &v = g_view[i];
+	const bool live = v.build >= 0 && g_build[v.build].used;
+	return GateOn( live && v.playing, v.skipped, g_grace[i].on, g_grace[i].until, gpGlobals->time );
+}
+
 bool InKillcam( const edict_s *host )
 {
 	const int i = ENTINDEX( const_cast<edict_t *>( host ));
-	return i > 0 && i < kMaxSlots && g_view[i].build >= 0 && g_build[g_view[i].build].used;
+	if( i <= 0 || i >= kMaxSlots ) return false;
+	return ( g_view[i].build >= 0 && g_build[g_view[i].build].used ) || ( g_grace[i].on && gpGlobals->time < g_grace[i].until );
 }
 
 bool Watching( const edict_s *host )
 {
 	const int i = ENTINDEX( const_cast<edict_t *>( host ));
-	if( i < 1 || i >= kMaxSlots ) return false;
-	const Viewer &v = g_view[i];
-	return v.build >= 0 && v.playing && !v.skipped && g_build[v.build].used;
+	return i >= 1 && i < kMaxSlots && GateOnFor( i );
 }
 
 int WatcherEdicts( edict_s **out, int cap )
@@ -565,12 +776,36 @@ int WatcherEdicts( edict_s **out, int cap )
 	int n = 0;
 	for( int i = 1; i < kMaxSlots && i <= gpGlobals->maxClients && n < cap; i++ )
 	{
-		const Viewer &v = g_view[i];
-		if( v.build < 0 || !v.playing || v.skipped || !g_build[v.build].used ) continue;
+		if( !GateOnFor( i )) continue;
 		edict_t *e = INDEXENT( i );
 		if( e && !e->free ) out[n++] = e;
 	}
 	return n;
+}
+
+void ClientOver( CBasePlayer *pl )
+{
+	const int i = Idx( pl );
+	if( i < 1 || i >= kMaxSlots ) return;
+	ALERT( at_console, "TFKILLCAM client over viewer=%d grace=%d grace-left=%.2f\n", i, g_grace[i].on ? 1 : 0, g_grace[i].until - gpGlobals->time );
+	if( !g_grace[i].on ) return;
+	g_grace[i].on = false;
+}
+
+void OnBrushSound( const edict_s *ent, int chan, const char *sample, float vol, float attn, int flags )
+{
+	if( !ent || !sample || ( flags & kSndStop )) return;
+	const int i = ENTINDEX( const_cast<edict_t *>( ent ));
+	if( i <= gpGlobals->maxClients || i >= (int)g_brushOf.size() || g_brushOf[i] < 0 ) return;
+	BrushRec &r = g_brush[g_brushOf[i]];
+	if( !r.alive || !BrushSoundReplayable( sample )) return;
+	BrushSound s;
+	s.time = gpGlobals->time; s.channel = (unsigned char)chan;
+	s.volume = (unsigned char)( vol < 0.0f ? 0 : ( vol > 1.0f ? 255 : (int)( vol * 255.0f )));
+	s.attenuation = (unsigned char)( attn < 0.0f ? 0 : ( attn > 3.9f ? 249 : (int)( attn * 64.0f )));
+	s.name = sample;
+	r.snd.push_back( s );
+	if( (int)r.snd.size() > kMaxBrushSounds ) r.snd.erase( r.snd.begin());
 }
 
 bool CameraOrigin( const edict_s *host, Vector &out )
@@ -598,6 +833,7 @@ void OnButtons( CBasePlayer *pl )
 	if( v.build == 0 )
 	{
 		v.skipped = true;
+		BeginGrace( i );	// P15ca.18.4
 		ALERT( at_console, "TFKILLCAM final stop viewer=%d why=skip\n", i );
 		SendStop( pl, 1 );
 	}
@@ -670,6 +906,27 @@ void Frame( void )
 	g_frame++;
 	g_tracesThisFrame = 0;
 	const float now = gpGlobals->time;
+#ifdef TF_DEV_TESTS
+	if( g_scene.valid )
+	{
+		CBasePlayer *sb = PlayerAt( g_scene.bot ), *sh = PlayerAt( g_scene.human );
+		if( now > g_scene.until || !sb || !sb->IsAlive()) g_scene.valid = false;
+		else
+		{
+			UTIL_SetOrigin( sb, g_scene.botPos );
+			sb->pev->velocity = Vector( 0, 0, 0 );
+			sb->pev->angles = sb->pev->v_angle = Vector( 0, g_scene.yaw, 0 );
+			sb->pev->fixangle = 1;
+			if( sh && sh->IsAlive())
+			{
+				UTIL_SetOrigin( sh, g_scene.humanPos );
+				sh->pev->velocity = Vector( 0, 0, 0 );
+				sh->pev->angles = sh->pev->v_angle = Vector( 0, g_scene.yaw + 180.0f, 0 );
+				sh->pev->fixangle = 1;
+			}
+		}
+	}
+#endif
 	if( now >= g_nextRecord )
 	{
 		g_nextRecord = now + 1.0f / kRecordHz;
@@ -678,6 +935,7 @@ void Frame( void )
 			CBasePlayer *p = PlayerAt( i );
 			if( p && Connected( p ) && p->pev->modelindex ) Record( p, i, now );
 		}
+		if( Mp()) RecordBrushes( now );	// P15ca.18.4: the killcam exists only in multiplayer
 	}
 
 #ifdef TF_DEV_TESTS
@@ -689,6 +947,7 @@ void Frame( void )
 		{
 			g_burst.active = false;
 			vb->pev->takedamage = DAMAGE_AIM;	// P15ca.18: `near` made him immune until this staged kill
+			vb->pev->flags &= ~FL_GODMODE;
 			vb->m_LastHitGroup = 2; vb->m_iTfDamageHitgroup = 2;
 			vb->TakeDamage( kb->pev, kb->pev, 1000.0f, DMG_BULLET );
 		}
@@ -740,6 +999,18 @@ void Frame( void )
 	}
 #endif
 
+#ifdef TF_DEV_TESTS
+	for( size_t k = 0; k < g_delayed.size(); )
+		if( now >= g_delayed[k].at )
+		{
+			const std::string c = g_delayed[k].cmd;
+			g_delayed.erase( g_delayed.begin() + k );
+			ALERT( at_console, "TFKILLCAMTEST later runs t=%.2f: %s\n", now, c.c_str());
+			RunDelayed( c );
+		}
+		else k++;
+#endif
+
 	// builds start at kill time + kAfter (the after part is recorded by then)
 	for( int bi = 0; bi <= kMaxSlots; bi++ )
 	{
@@ -770,6 +1041,11 @@ void Frame( void )
 			v.next++;
 		}
 		const bool streamDone = v.next >= (int)b.chunks.size();
+		for( int c = 0; streamDone && c < kMaxChunksPerFrame && v.nextLate < (int)b.late.size(); c++ )	// P15ca.18.4: brush entities that changed after the build
+		{
+			SendBytes( p, &b.late[v.nextLate][0], (int)b.late[v.nextLate].size());
+			v.nextLate++;
+		}
 		if( streamDone && v.readyBy == 0.0f ) v.readyBy = now + 0.5f;
 		const float playAt = b.killTime + ( final ? kFinalDelay : kDeathHold );
 		if( !v.playing && streamDone && now >= playAt && ( v.ready || now >= v.readyBy ))
@@ -782,15 +1058,21 @@ void Frame( void )
 			SendPlay( p, remaining, final );
 			ClientPrint( p->pev, HUD_PRINTCENTER, " " );	// a clean replay: any centre text goes
 			if( final ) TFKC_COUNT( finalPlay ); else TFKC_COUNT( play );
-			ALERT( at_console, final ? "TFKILLCAM final play viewer=%d\n" : "TFKILLCAM play victim=%d\n", i );
+			ALERT( at_console, final ? "TFKILLCAM final play viewer=%d t=%.2f\n" : "TFKILLCAM play victim=%d t=%.2f\n", i, now );
 		}
 		if( v.playing && now >= v.endAt )
 		{
-			if( final ) { if( !v.skipped ) { ALERT( at_console, "TFKILLCAM final stop viewer=%d why=end\n", i ); SendStop( p, 0 ); } v.skipped = true; }
+			if( final ) { if( !v.skipped ) { ALERT( at_console, "TFKILLCAM final stop viewer=%d why=end\n", i ); SendStop( p, 0 ); BeginGrace( i ); } v.skipped = true; }
 			else StopViewer( i, "end", true );
 		}
 	}
 
+	for( int i = 1; i < kMaxSlots; i++ )
+		if( g_grace[i].on && now >= g_grace[i].until )
+		{
+			g_grace[i].on = false;
+			ALERT( at_console, "TFKILLCAM grace timeout viewer=%d (the client never said its replay ended)\n", i );
+		}
 	tf_killcam_gate::Frame();	// P15ca.18.3: voice and the summary line
 
 	if( g_finalActive && now >= g_finalEnd )
@@ -824,27 +1106,65 @@ CBasePlayer *EnemyBot( CBasePlayer *of )
 	}
 	return any;
 }
+// the arguments of tf_test_killcam: the console's, or the tokens of a delayed stage (`later`): the engine's command buffer would run it only after the rest of an evidence run's cfg file
+std::vector<std::string> g_argv;
+bool g_argvOverride = false;
+int ArgC( void ) { return g_argvOverride ? (int)g_argv.size() : CMD_ARGC(); }
+const char *ArgV( int i ) { return g_argvOverride ? ( i < (int)g_argv.size() ? g_argv[i].c_str() : "" ) : CMD_ARGV( i ); }
+void Cmd_Test_f( void );
+void RunDelayed( const std::string &cmd )
+{
+	g_argv.clear();
+	g_argv.push_back( "tf_test_killcam" );
+	size_t p = 0;
+	while( p < cmd.size())
+	{
+		const size_t e = cmd.find( ' ', p );
+		g_argv.push_back( cmd.substr( p, e == std::string::npos ? std::string::npos : e - p ));
+		if( e == std::string::npos ) break;
+		p = e + 1;
+	}
+	g_argvOverride = true;
+	Cmd_Test_f();
+	g_argvOverride = false;
+}
+// a brush entity by edict index, by targetname, or by class name (the first tracked one alive)
+edict_t *ResolveBrush( const char *arg )
+{
+	if( !arg || !arg[0] ) return nullptr;
+	if( arg[0] >= '0' && arg[0] <= '9' ) return INDEXENT( atoi( arg ));
+	edict_t *e = FIND_ENTITY_BY_TARGETNAME( nullptr, arg );
+	if( e && !FNullEnt( e )) return e;
+	for( const BrushRec &r : g_brush )
+	{
+		edict_t *x = INDEXENT( r.index );
+		if( r.alive && x && !x->free && !strcmp( STRING( x->v.classname ), arg )) return x;
+	}
+	return nullptr;
+}
 void Kill( CBasePlayer *killer, CBasePlayer *victim )
 {
 	victim->pev->takedamage = DAMAGE_AIM;
+	victim->pev->flags &= ~FL_GODMODE;	// an evidence run keeps the host alive with `god` until the staged kill
 	victim->m_LastHitGroup = HITGROUP_CHEST;
 	victim->m_iTfDamageHitgroup = HITGROUP_CHEST;
 	victim->TakeDamage( killer->pev, killer->pev, 1000.0f, DMG_BULLET );
 }
 void Cmd_Test_f( void )
 {
-	const char *stage = CMD_ARGC() > 1 ? CMD_ARGV( 1 ) : "";
+	const char *stage = ArgC() > 1 ? ArgV( 1 ) : "";
 	bool ok = true;
 	const char *what = "";
 	if( !strcmp( stage, "kill" ))
 	{
 		CBasePlayer *h = FirstHuman();
-		CBasePlayer *b = EnemyBot( h );
+		CBasePlayer *b = g_scene.valid ? PlayerAt( g_scene.bot ) : EnemyBot( h );
+		if( b && !b->IsAlive()) b = EnemyBot( h );
 		if( !h || !b ) { ok = false; what = "needs an alive human and an alive bot"; }
 		else
 		{
 			g_cnt = Counters();
-			if( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "burst" ))
+			if( ArgC() > 2 && !strcmp( ArgV( 2 ), "burst" ))
 			{
 				g_burst.active = true; g_burst.killer = Idx( b ); g_burst.victim = Idx( h ); g_burst.until = gpGlobals->time + 2.5f; g_burst.nextShot = 0.0f;
 			}
@@ -862,7 +1182,7 @@ void Cmd_Test_f( void )
 		else
 		{
 			g_live = LiveFire();
-			g_live.active = true; g_live.always = CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "always" );
+			g_live.active = true; g_live.always = ArgC() > 2 && !strcmp( ArgV( 2 ), "always" );
 			g_live.bot = Idx( b ); g_live.human = Idx( h );
 			g_live.at = h->pev->origin + Vector( 0, 0, 8 );
 			g_live.yaw = h->pev->v_angle.y;
@@ -874,6 +1194,144 @@ void Cmd_Test_f( void )
 				ghost->pev->movetype = MOVETYPE_TOSS; ghost->pev->solid = SOLID_NOT; ghost->pev->owner = b->edict(); ghost->pev->sequence = 0;
 			}
 			ALERT( at_console, "TFKCLIVE start bot=%d human=%d at=(%.0f %.0f %.0f) always=%d\n", g_live.bot, g_live.human, g_live.at.x, g_live.at.y, g_live.at.z, g_live.always ? 1 : 0 );
+		}
+	}
+	else if( !strcmp( stage, "brushlist" ))
+	{
+		// tf_test_killcam brushlist: the tracked brush entities, nearest to the human first (his own origin; 0 when there is none)
+		CBasePlayer *h = FirstHuman();
+		const Vector me = h ? h->pev->origin : Vector( 0, 0, 0 );
+		int shown = 0;
+		for( const BrushRec &r : g_brush )
+		{
+			edict_t *e = INDEXENT( r.index );
+			const Vector c = ( e && !e->free ) ? ( e->v.absmin + e->v.absmax ) * 0.5f : Vector( 0, 0, 0 );
+			ALERT( at_console, "TFKCBRUSH list key=%d ent=%d class=%s(%d) alive=%d samples=%d sounds=%d center=(%.0f %.0f %.0f) dist=%.0f\n", r.key, r.index, e ? STRING( e->v.classname ) : "?", (int)r.cls, r.alive ? 1 : 0, (int)r.s.size(), (int)r.snd.size(), c.x, c.y, c.z, ( c - me ).Length());
+			if( ++shown >= 60 ) break;
+		}
+		ALERT( at_console, "TFKCBRUSH list total=%d\n", (int)g_brush.size());
+	}
+	else if( !strcmp( stage, "scene" ) && ArgC() > 2 )
+	{
+		// tf_test_killcam scene <ent>: the enemy bot stands 300 to 520 u in front of that brush entity looking at it, the human 170 u in front of the bot (the killer sees him with the entity behind him)
+		CBasePlayer *h = FirstHuman();
+		CBasePlayer *b = EnemyBot( h );
+		edict_t *be = ResolveBrush( ArgV( 2 ));
+		if( !h || !b || !be || be->free ) { ok = false; what = "needs an alive human, an alive bot and a brush entity"; }
+		else
+		{
+			const Vector c = ( be->v.absmin + be->v.absmax ) * 0.5f;
+			bool placed = false;
+			const float dists[3] = { 520.0f, 400.0f, 300.0f };
+			for( int di = 0; di < 3 && !placed; di++ )
+				for( int k = 0; k < 8 && !placed; k++ )
+				{
+					const float yaw = k * 45.0f;
+					const Vector d( cosf( yaw * 3.14159265f / 180.0f ), sinf( yaw * 3.14159265f / 180.0f ), 0 );
+					Vector pos[2];
+					bool good = true;
+					const float along[2] = { dists[di], dists[di] - 170.0f };	// the bot, the human
+					for( int w = 0; w < 2 && good; w++ )
+					{
+						Vector p = c - d * along[w];
+						TraceResult tr;
+						UTIL_TraceLine( Vector( p.x, p.y, c.z + 48.0f ), Vector( p.x, p.y, c.z - 500.0f ), ignore_monsters, nullptr, &tr );
+						if( tr.flFraction >= 1.0f || tr.fStartSolid ) { good = false; break; }
+						p.z = tr.vecEndPos.z + 37.0f;
+						UTIL_TraceHull( p, p, ignore_monsters, human_hull, nullptr, &tr );
+						if( tr.fStartSolid || tr.fAllSolid ) { good = false; break; }
+						pos[w] = p;
+					}
+					if( !good ) continue;
+					TraceResult tr;
+					const Vector eye = pos[0] + Vector( 0, 0, 17 );
+					UTIL_TraceLine( eye, pos[1], ignore_monsters, nullptr, &tr );
+					if( tr.flFraction < 0.99f ) continue;
+					UTIL_TraceLine( eye, c, ignore_monsters, nullptr, &tr );
+					if( tr.flFraction < 0.99f && tr.pHit != be ) continue;
+					g_cnt = Counters();
+					UTIL_SetOrigin( b, pos[0] );
+					UTIL_SetOrigin( h, pos[1] );
+					b->pev->velocity = h->pev->velocity = Vector( 0, 0, 0 );
+					b->pev->angles = b->pev->v_angle = Vector( 0, yaw, 0 );
+					b->pev->fixangle = 1;
+					h->pev->angles = h->pev->v_angle = Vector( 0, yaw + 180.0f, 0 );
+					h->pev->fixangle = 1;
+					h->pev->takedamage = DAMAGE_NO;
+					b->pev->takedamage = DAMAGE_NO;	// the killer lives until the staged kill (the other bots shoot at him)
+					b->RemoveAllItems( FALSE );	// a plain rifle: a shield would hide the view of the replay
+					b->GiveNamedItem( "weapon_ak47" );
+					b->SelectItem( "weapon_ak47", tf_weapon_switch::How::Instant );
+					g_scene.valid = true; g_scene.bot = Idx( b ); g_scene.human = Idx( h ); g_scene.botPos = pos[0]; g_scene.humanPos = pos[1]; g_scene.yaw = yaw; g_scene.until = gpGlobals->time + 16.0f;
+					placed = true;
+					ALERT( at_console, "TFKCBRUSH scene t=%.2f ent=%d class=%s yaw=%.0f bot=(%.0f %.0f %.0f) human=(%.0f %.0f %.0f) target=(%.0f %.0f %.0f)\n", gpGlobals->time, ENTINDEX( be ), STRING( be->v.classname ), yaw, pos[0].x, pos[0].y, pos[0].z, pos[1].x, pos[1].y, pos[1].z, c.x, c.y, c.z );
+				}
+			if( !placed ) { ok = false; what = "no clear place in front of that entity"; }
+		}
+	}
+	else if(( !strcmp( stage, "brushuse" ) || !strcmp( stage, "brushbreak" )) && ArgC() > 2 )
+	{
+		// tf_test_killcam brushuse <ent>: toggle a door or lift now; brushbreak <ent>: break a breakable now (both are live changes of the present)
+		CBasePlayer *h = nullptr;
+		for( int i = 1; i <= gpGlobals->maxClients && !h; i++ ) { CBasePlayer *p = PlayerAt( i ); if( IsHuman( p ) && Connected( p )) h = p; }
+		edict_t *be = ResolveBrush( ArgV( 2 ));
+		CBaseEntity *pe = ( be && !be->free ) ? CBaseEntity::Instance( be ) : nullptr;
+		if( !h || !pe ) { ok = false; what = "needs a human and a brush entity"; }
+		else
+		{
+			ALERT( at_console, "TFKCBRUSH %s ent=%d class=%s t=%.2f origin=(%.0f %.0f %.0f)\n", stage, ENTINDEX( be ), STRING( be->v.classname ), gpGlobals->time, be->v.origin.x, be->v.origin.y, be->v.origin.z );
+			pe->Use( h, h, USE_TOGGLE, 1.0f );
+		}
+	}
+	else if( !strcmp( stage, "immune" ))
+	{
+		// the first human takes no damage until the staged kill (the bots of an evidence run would shoot him first)
+		CBasePlayer *h = FirstHuman();
+		if( !h ) { ok = false; what = "needs an alive human"; }
+		else h->pev->takedamage = DAMAGE_NO;
+	}
+	else if( !strcmp( stage, "later" ) && ArgC() > 3 )
+	{
+		// tf_test_killcam later <seconds> <stage and arguments>: the stage runs that many server seconds from now (evidence runs: a live change at a known moment of the replay)
+		std::string rest;
+		for( int a = 3; a < ArgC(); a++ ) { if( a > 3 ) rest += " "; rest += ArgV( a ); }
+		Delayed d; d.at = gpGlobals->time + (float)atof( ArgV( 2 )); d.cmd = rest;
+		g_delayed.push_back( d );
+		ALERT( at_console, "TFKILLCAMTEST later queued for t=%.2f (now %.2f): %s\n", d.at, gpGlobals->time, rest.c_str());
+	}
+	else if( !strcmp( stage, "skip" ))
+	{
+		// the first human presses jump now (the skip key of a replay)
+		CBasePlayer *h = nullptr;
+		for( int i = 1; i <= gpGlobals->maxClients && !h; i++ ) { CBasePlayer *p = PlayerAt( i ); if( IsHuman( p ) && Connected( p )) h = p; }
+		if( !h ) { ok = false; what = "needs a human"; }
+		else { h->m_afButtonPressed |= IN_JUMP; ALERT( at_console, "TFKILLCAM test skip t=%.2f\n", gpGlobals->time ); OnButtons( h ); h->m_afButtonPressed &= ~IN_JUMP; }
+	}
+	else if( !strcmp( stage, "static" ) && ArgC() > 2 )
+	{
+		// tf_test_killcam static <sample> [ambient]: a static-channel sound (the live game starting a loop or an ambient) at the bot, now
+		CBasePlayer *b = EnemyBot( nullptr );
+		if( !b ) { ok = false; what = "needs an alive bot"; }
+		else if( ArgC() > 3 && !strcmp( ArgV( 3 ), "ambient" ))
+			EMIT_AMBIENT_SOUND( b->edict(), b->pev->origin, ArgV( 2 ), 1.0f, ATTN_NORM, 0, PITCH_NORM );
+		else
+			EMIT_SOUND( b->edict(), CHAN_STATIC, ArgV( 2 ), 1.0f, ATTN_NORM );
+	}
+	else if( !strcmp( stage, "voice" ))
+	{
+		// every human's listening state: who he hears (the engine's own voice routing reads it), and whether the gate holds him
+		for( int r = 1; r <= gpGlobals->maxClients; r++ )
+		{
+			CBasePlayer *p = PlayerAt( r );
+			if( !IsHuman( p )) continue;
+			int hears = 0, total = 0;
+			for( int t = 1; t <= gpGlobals->maxClients; t++ )
+			{
+				if( t == r || !PlayerAt( t )) continue;
+				total++;
+				if( g_engfuncs.pfnVoice_GetClientListening( r, t )) hears++;
+			}
+			ALERT( at_console, "TFKCVOICE listener=%d watching=%d hears=%d of %d others\n", r, Watching( p->edict()) ? 1 : 0, hears, total );
 		}
 	}
 	else if( !strcmp( stage, "near" ))
