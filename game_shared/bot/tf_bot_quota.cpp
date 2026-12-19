@@ -51,7 +51,13 @@ QuotaStep Decide( const QuotaInput &in )
 	{
 		s.remove = in.bots - want;
 		if( in.teams )
-			s.removeTeam = in.botsRebel > in.botsSf ? 1 : ( in.botsSf > in.botsRebel ? 2 : 0 );
+			{
+				// P15ca.16: the team with more players (humans counted) loses the bot, so a human joining a side keeps the teams even; a tie keeps the bot-count rule
+				if( in.playersRebel + in.playersSf > 0 && in.playersRebel != in.playersSf )
+					s.removeTeam = in.playersRebel > in.playersSf ? 1 : 2;
+				else
+					s.removeTeam = in.botsRebel > in.botsSf ? 1 : ( in.botsSf > in.botsRebel ? 2 : 0 );
+			}
 	}
 	return s;
 }

@@ -28,6 +28,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_handshake_client.h"
 #include "tf_join_server_menu.h"
 #include "tf_menu_dropdown.h"
+#include "tf_team_choice.h"
 #include <algorithm>
 #include <chrono>
 #include <string>
@@ -91,6 +92,9 @@ public:
 	void JoinClicked( void ) { Join(); }
 	void SetModeFilter( const char *mode );
 	void OnModeChanged( void ) { m_dirty = true; }
+	void OnTeamChanged( void );	// P15ca.16: the choice is remembered (shared with Create server)
+	void ApplyTeamRow( void );	// P15ca.16: active when the selected server answered and plays a team game
+	bool SetTeam( const char *name );
 	void SetSort( int column, bool ascend );
 	bool Select( const char *address );
 	void OnSelectionChanged( void );
@@ -121,11 +125,11 @@ public:
 	void OnJoinHandshake( netadr_t adr, const CTFHandshakeQueue::Result &r );
 	void OnAddHandshake( netadr_t adr, const CTFHandshakeQueue::Result &r );
 
-	CMenuAction title, note, modeLabel;
+	CMenuAction title, note, modeLabel, teamLabel;
 	CMenuSwitch tabs;
 	CMenuTable table;
 	CTFJoinModel model;
-	CTFDropDownStr modeFilter;
+	CTFDropDownStr modeFilter, teamChoice;
 	CTFDropDownGroup m_drops;	// P15bt.1
 	CMenuPicButton *joinBtn, *infoBtn, *favBtn, *refreshBtn;
 	CMenuYesNoMessageBox leaveBox, changeBox, askPassword, addBox;
@@ -144,6 +148,8 @@ private:
 	void AddAddressRow( int tab, const std::string &address );
 	void RemoveFromLists( const std::string &address );
 	void Connect( bool now = true );
+	tf_team_choice::Choice CurrentTeam( void ) { tf_team_choice::Choice c; tf_team_choice::FromSaved( teamChoice.GetItem(), c ); return c; }
+	bool TeamRowActive( void ) { return m_teamActive; }
 	void SetNote( const std::string &s ) { m_note = s; note.szName = m_note.c_str(); }
 	std::vector<ListEntry> &ListOf( int tab ) { return tab == TAB_FAVORITES ? m_favorites : m_history; }
 	bool IsFavorite( const std::string &address );
@@ -158,6 +164,7 @@ private:
 	bool m_sortAsc = true, m_dirty = true, m_joining = false, m_refreshing = false, m_leaveAsked = false, m_inSetTab = false, m_fromConsole = false;
 	double m_refreshStart = 0.0, m_tabStart = 0.0;	// when the list was asked (the ping of an answer is measured from it)
 	int m_removedNote = 0;
+	bool m_teamActive = false;
 	char m_cell[160];
 };
 
@@ -244,6 +251,39 @@ void CTFJoinServerMenu::Rebuild( void )
 	if( !sel.empty())
 		for( int i = 0; i < (int)m_view.size(); i++ )
 			if( md.At( m_view[i] ).address == sel ) { table.SetCurrentIndex( i ); break; }
+	ApplyTeamRow();
+}
+
+void CTFJoinServerMenu::OnTeamChanged( void )
+{
+	EngFuncs::CvarSetString( tf_team_choice::kSavedCvar, tf_team_choice::UserInfoValue( CurrentTeam()));
+}
+
+bool CTFJoinServerMenu::SetTeam( const char *name )
+{
+	tf_team_choice::Choice c;
+	if( !tf_team_choice::FromSaved( name, c ))
+		return false;
+	teamChoice.SelectItem( (int)c, false );
+	OnTeamChanged();
+	return true;
+}
+
+// P15ca.16: greyed like Bot difficulty in Create server: the text turns grey and the list cannot be opened
+void CTFJoinServerMenu::ApplyTeamRow( void )
+{
+	const int i = table.GetCurrentIndex();
+	bool on = false;
+	if( i >= 0 && i < (int)m_view.size())
+	{
+		const sl::Row &r = m_model[m_tab].At( m_view[i] );
+		on = tf_team_choice::RowActiveForJoin( r.state != sl::RowState::Pending, r.answer.gameplay );
+	}
+	m_teamActive = on;
+	teamChoice.SetGrayed( !on );
+	if( on ) teamChoice.iFlags &= ~QMF_INACTIVE; else { teamChoice.MenuClose(); teamChoice.iFlags |= QMF_INACTIVE; }
+	teamChoice.iBgTextColor = on ? uiPromptTextColor : 0xFF707070u;
+	teamChoice.iFgTextColor = on ? uiInputFgColor : 0xFF707070u;
 }
 
 void CTFJoinServerMenu::_Init( void )
@@ -278,6 +318,14 @@ void CTFJoinServerMenu::_Init( void )
 	for( const char *m : kModes )
 		modeFilter.AddItem( m, m );
 	modeFilter.onChanged = VoidCb( &CTFJoinServerMenu::OnModeChanged );
+	teamLabel.szName = "Team";
+	teamLabel.iFlags |= QMF_INACTIVE;
+	teamLabel.eTextAlignment = QM_LEFT;
+	for( int c = 0; c < (int)tf_team_choice::Choice::Count; c++ )
+		teamChoice.AddItem( tf_team_choice::Name( (tf_team_choice::Choice)c ), tf_team_choice::Name( (tf_team_choice::Choice)c ));
+	teamChoice.onChanged = VoidCb( &CTFJoinServerMenu::OnTeamChanged );
+	EngFuncs::CvarRegister( tf_team_choice::kSavedCvar, "0", FCVAR_ARCHIVE );
+	EngFuncs::CvarRegister( tf_team_choice::kUserInfoKey, "0", FCVAR_USERINFO );
 
 	table.SetCharSize( QM_SMALLFONT );
 	table.SetupColumn( COL_LOCK, nullptr, 32.0f, true );
@@ -338,7 +386,10 @@ void CTFJoinServerMenu::_Init( void )
 	AddItem( table );
 	AddItem( note );
 	AddItem( modeFilter );
+	AddItem( teamLabel );
+	AddItem( teamChoice );
 	m_drops.Add( modeFilter, "filter" );
+	m_drops.Add( teamChoice, "team" );
 }
 
 void CTFJoinServerMenu::_VidInit( void )
@@ -346,6 +397,8 @@ void CTFJoinServerMenu::_VidInit( void )
 	tabs.SetRect( 290, 215, 720, 32 );
 	modeLabel.SetRect( 290, 255, 80, 28 );
 	modeFilter.SetRect( 370, 255, 240, 28 );
+	teamLabel.SetRect( 640, 255, 70, 28 );
+	teamChoice.SetRect( 715, 255, 220, 28 );
 	table.SetRect( 290, 295, 720, 380 );
 	note.SetRect( 290, 685, 720, 28 );
 }
@@ -356,6 +409,11 @@ void CTFJoinServerMenu::Show( void )
 	ModHooks::SetServerListSink( SinkThunk );
 	CMenuFramework::Show();
 	m_drops.CloseAll();	// P15bt.1: never a list left open
+	{
+		tf_team_choice::Choice tc;
+		tf_team_choice::FromSaved( EngFuncs::GetCvarString( tf_team_choice::kSavedCvar ), tc );	// P15ca.16: the choice of Create server, or of the last Join
+		teamChoice.SelectItem( (int)tc, false );
+	}
 	LoadLists();
 	m_model[TAB_SERVERS].Clear();
 	m_tab = TAB_SERVERS;
@@ -574,6 +632,7 @@ void CTFJoinServerMenu::OnSelectionChanged( void )
 	Rebuild();
 	const int i = table.GetCurrentIndex();
 	const bool sel = i >= 0 && i < (int)m_view.size();
+	ApplyTeamRow();
 	joinBtn->SetGrayed( !sel );
 	infoBtn->SetGrayed( !sel );
 	favBtn->SetGrayed( !sel );
@@ -772,7 +831,7 @@ void CTFJoinServerMenu::JoinProceed( void )
 		askPassword.Show();
 		return;
 	}
-	Connect();
+	Connect( !m_fromConsole );	// P15ca.16: m_fromConsole is only set by the test build (tf_dev_joinserver console 1): the connect is queued behind the rest of the script
 }
 
 void CTFJoinServerMenu::PasswordEntered( void )
@@ -806,6 +865,13 @@ void CTFJoinServerMenu::Connect( bool now )
 			m_history.erase( m_history.begin());
 		m_history.push_back( { m_joinAddress, "49" } );
 		SaveLists();
+	}
+	{
+		// P15ca.16: the team the server sees: the choice when the joined server is a team game, else Auto
+		const bool active = m_joinListed.valid && m_joinListed.row.address == m_joinAddress && tf_team_choice::RowActiveForJoin( m_joinListed.row.state != sl::RowState::Pending, m_joinListed.row.answer.gameplay );
+		const tf_team_choice::Choice tc = active ? CurrentTeam() : tf_team_choice::Choice::Auto;
+		EngFuncs::CvarSetString( tf_team_choice::kUserInfoKey, tf_team_choice::UserInfoValue( tc ));
+		Con_DPrintf( "TFJOIN team=%s active=%d\n", tf_team_choice::LogName( tc ), active ? 1 : 0 );
 	}
 	Con_DPrintf( "TFJOIN connect %s" "\n", m_joinAddress.c_str());
 	EngFuncs::ClientCmdF( now, "connect \"%s\" \"49\"\n", m_joinAddress.c_str());
@@ -861,8 +927,8 @@ std::string CTFJoinServerMenu::State( void )
 	Rebuild();
 	std::string out;
 	char buf[512];
-	snprintf( buf, sizeof( buf ), "TFJOINSTATE tab=%d rows=%d shown=%d pending=%d removed=%d note=%s%s%s open=%s", m_tab, m_model[m_tab].Count(), (int)m_view.size(), m_model[m_tab].Pending(),
-		m_model[m_tab].Removed(), m_note.empty() ? "none" : "\"", m_note.c_str(), m_note.empty() ? "" : "\"", m_drops.OpenName());
+	snprintf( buf, sizeof( buf ), "TFJOINSTATE tab=%d rows=%d shown=%d pending=%d removed=%d note=%s%s%s open=%s team=%s", m_tab, m_model[m_tab].Count(), (int)m_view.size(), m_model[m_tab].Pending(),
+		m_model[m_tab].Removed(), m_note.empty() ? "none" : "\"", m_note.c_str(), m_note.empty() ? "" : "\"", m_drops.OpenName(), m_teamActive ? tf_team_choice::LogName( CurrentTeam()) : "grey");
 	out = buf;
 	for( int i = 0; i < (int)m_view.size(); i++ )
 	{
@@ -905,10 +971,12 @@ std::string tf_join_server_menu::Dev( const char *action, const char *a, const c
 			if( va == names[i] ) { m->SetSort( i, vb != "desc" ); return "ok"; }
 		return "refused unknown-column";
 	}
+	if( act == "team" ) return m->SetTeam( va.c_str()) ? "ok" : "refused bad-team";
 	if( act == "select" ) return m->Select( va.c_str()) ? "ok" : "refused not-listed";	// an address, or "first" for the first row shown
 	if( act == "join" ) return m->Join() ? "ok" : "refused";
 	if( act == "connect" ) return m->RawConnect( va.c_str()) ? "ok" : "refused no-address";
 	if( act == "password" ) { m->m_fromConsole = true; m->password.SetBuffer( va.c_str()); m->PasswordEntered(); m->m_fromConsole = false; return "ok"; }
+	if( act == "console" ) { m->m_fromConsole = va == "1"; return "ok"; }	// P15ca.16: 1 = the connect of Join is queued, not immediate (an evidence script keeps running)
 	if( act == "confirm" ) { m->JoinProceed(); return "ok"; }
 	if( act == "add" )
 	{
@@ -920,7 +988,7 @@ std::string tf_join_server_menu::Dev( const char *action, const char *a, const c
 	if( act == "click" || act == "escape" )	// P15bt.1: the real dispatch path (cursor move, KeyDown, KeyUp); click <filter|table|empty>
 	{
 		if( act == "escape" ) { m->KeyDown( K_ESCAPE ); m->KeyUp( K_ESCAPE ); return "ok"; }
-		CMenuBaseItem *item = va == "filter" ? (CMenuBaseItem *)&m->modeFilter : ( va == "table" ? (CMenuBaseItem *)&m->table : nullptr );
+		CMenuBaseItem *item = va == "filter" ? (CMenuBaseItem *)&m->modeFilter : ( va == "table" ? (CMenuBaseItem *)&m->table : ( va == "team" ? (CMenuBaseItem *)&m->teamChoice : nullptr ));
 		int x, y;
 		if( item ) { Point p = item->GetRenderPosition(); Size sz = item->GetRenderSize(); x = p.x + ( va == "table" ? sz.w / 2 : sz.w / 3 ); y = p.y + ( va == "table" ? sz.h / 2 : sz.h / 2 ); }
 		else if( va == "empty" ) { x = (int)ScreenWidth - 40; y = (int)ScreenHeight - 40; }

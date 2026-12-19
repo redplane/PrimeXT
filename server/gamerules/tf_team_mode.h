@@ -16,6 +16,9 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_team_mode
 {
 const char *LogName( tf_teams::Team t );	// "rebel", "sf", "none"
+#ifdef TF_DEV_TESTS
+void RegisterDev( void );	// P15ca.16: tf_dev_team_change, tf_test_teamchoice
+#endif
 tf_teams::Team TeamOf( CBaseEntity *e );	// the player team of an entity; Unassigned for a non-player
 }
 extern cvar_t mp_friendlyfire_cvar;	// P15c Q-C3 (tf_mode.cpp)

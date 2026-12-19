@@ -23,6 +23,7 @@ void RegisterCvars( void );		// GameDLLInit: the tf_bot_* settings and commands 
 void LevelStart( void );		// ServerActivate, after tf_nav_world::LevelInit: forget the controllers (the engine dropped the fake clients), load the names
 void LevelEnd( void );			// ServerDeactivate
 void Frame( void );				// StartFrame, after the rules' Think
+void TeamPlayers( int &rebel, int &sf );	// P15ca.16: humans + bots per team as the quota counts them (a kicked bot is not counted)
 void OnDisconnect( edict_t *e );	// ClientDisconnect, first
 bool Add( tf_bot::TeamArg team, tf_bot::Difficulty d, const char *name, const char *why, int botClass = -1 );	// false and one "TFBOT add refused" line when it cannot
 int Kick( const char *selector, const char *why );	// name, #userid, all, t, ct (rebel, sf): how many

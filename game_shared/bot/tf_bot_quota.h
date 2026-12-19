@@ -14,7 +14,8 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_bot
 {
 // multiplayerRules: false under the single-player rules class (also coop 1): bots are multiplayer only (human decision 2026-12-03), nothing is added or removed
-struct QuotaInput { int quota; QuotaMode mode; int humans, bots, maxPlayers, keepSlot, botsRebel, botsSf; bool teams; bool multiplayerRules; };
+struct QuotaInput { int quota; QuotaMode mode; int humans, bots, maxPlayers, keepSlot, botsRebel, botsSf; bool teams; bool multiplayerRules;
+						int playersRebel, playersSf; };	// P15ca.16: humans + bots per team; removeTeam uses them when their sum is above 0 (0 / 0: the bot counts decide)
 // add / remove: how many bots to add or remove in this step (never both); removeTeam: which team the first removal is taken from (0 any / the last added, 1 Rebel, 2 Special Force)
 struct QuotaStep { int add; int remove; int removeTeam; };
 QuotaStep Decide( const QuotaInput &in );		// maxPlayers <= 1 or !multiplayerRules -> nothing (a single-slot server has no room for a bot)
