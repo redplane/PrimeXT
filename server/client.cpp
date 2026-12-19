@@ -50,6 +50,7 @@
 #include "usercmd.h"
 #include "netadr.h"
 #include "user_messages.h"
+#include "tf_killcam_server.h"
 #include "tf_radar.h"
 #include "weapons/tf_map_filter.h"
 #include "gamerules/tf_mode.h"
@@ -140,6 +141,7 @@ void ClientDisconnect( edict_t *pEdict )
 	tf_bot_manager::OnDisconnect( pEdict );	// P15o: the controller of a bot goes first
 	tf_spectate::OnDisconnect( dynamic_cast<CBasePlayer *>( CBaseEntity::Instance( pEdict )));	// P15ca.15
 	TFRadar_OnPlayerDisconnect( pEdict );	// P15by.1: the reveal records of this player (as hearer and as shooter)
+	{ CBaseEntity *pDc = CBaseEntity::Instance( pEdict ); if( pDc && pDc->IsPlayer()) tf_killcam_server::OnDisconnect( (CBasePlayer *)pDc ); }	// P15ca.14
 	if (g_fGameOver)
 		return;
 
@@ -424,6 +426,10 @@ void ClientCommand( edict_t *pEntity )
 	else if ( tf_loadout_server::ClientCommand( GetClassPtr((CBasePlayer *)pev), pcmd ) )
 	{
 		// P15aq.3: tf_loadout_apply <wire> / tf_loadout_status (handled in tf_loadout_server)
+	}
+	else if ( FStrEq(pcmd, "tf_killcam_ready" ) )
+	{
+		tf_killcam_server::ClientReady( GetClassPtr((CBasePlayer *)pev) );	// P15ca.14
 	}
 	else if ( FStrEq(pcmd, "fullupdate" ) )
 	{
@@ -813,6 +819,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 
 	g_TFRadar.Reset();
 	TF_Occlusion_Reset( clientMax, gpGlobals->maxEntities );	// P13q
+	tf_killcam_server::Reset();	// P15ca.14
 
 	// Every call to ServerActivate should be matched by a call to ServerDeactivate
 	g_serveractive = 1;
@@ -962,6 +969,7 @@ void StartFrame( void )
 	// Tactical Force: minimap radar data (teammates and spotted enemies)
 	g_TFRadar.Think();
 	TF_Occlusion_StartFrame();	// P13q: the per frame trace budget and the TFVIS summary
+	tf_killcam_server::Frame();	// P15ca.14: record every player, advance the killcam builds and streams
 	tf_nav_world::StartFrame();	// P14b: the search budget (test build: the debug drawing)
 #ifdef TF_DEV_TESTS
 	tf_shield_server::StartFrame();	// P15az.6: tf_dev_shield_draw
@@ -1325,8 +1333,13 @@ void SetupVisibility( edict_t *pViewEntity, edict_t *pClient, unsigned char **pv
 		}
 	}
 
+	*pas = ENGINE_SET_PAS ( (float *)&org );	// P15ca.14: the sound stays at the victim's own position
+	{
+		Vector cam;
+		if( tf_killcam_server::CameraOrigin( pClient, cam ))
+			org = cam;	// P15ca.14: a killcam sends what lies near the replay eye
+	}
 	*pvs = ENGINE_SET_PVS ( (float *)&org );
-	*pas = ENGINE_SET_PAS ( (float *)&org );
 
 	if( !( pView->v.effects & EF_MERGE_VISIBILITY ))
 		TF_Occlusion_SetView( pClient, pViewEntity, org );	// P13q: the view of this packet (the portal pass does not overwrite it)
@@ -1410,6 +1423,10 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 			return 0;
 	}
 	
+	// P15ca.14: while a killcam streams or plays no live player, item or bomb is sent to this client (the replay carries only what the killer saw)
+	if ( ent != host && pEntity->TF_OcclusionClass() != 0 && tf_killcam_server::InKillcam( host ))
+		return 0;
+
 	// P13q: a player or an item lying in the world that the client cannot see is not sent (anti-wallhack); a hidden player whose shadow falls in sight is sent shadow-only
 	const tf_occlusion::Decision occlusion = TF_Occlusion_Decide( ent, pEntity, host, hostflags, pSet );
 	if ( occlusion == tf_occlusion::Decision::Culled )

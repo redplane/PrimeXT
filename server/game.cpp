@@ -21,6 +21,7 @@
 #include "cbase.h"
 #include "client.h"
 #include "user_messages.h"
+#include "tf_killcam_server.h"
 #include "sv_materials.h"
 #include "tf_radar.h"
 #include "tf_occlusion.h"
@@ -2807,6 +2808,7 @@ void GameDLLInit( void )
 	TF_Gore_RegisterTest();	// P15bp.1: tf_test_gore
 	TF_Armour_RegisterTest();	// P15bv.3: tf_test_armour_hit
 	tf_kill_mark_server::RegisterTest();	// P15ca.6: tf_test_killmark
+	tf_killcam_server::RegisterDevCommands();	// P15ca.14: tf_test_killcam, tf_dev_killcam_dump
 	TF_DroppedItems_RegisterTest();	// P15bd.1: tf_test_dropclean, tf_dev_edicts
 	TF_Locked_RegisterTest();	// P15ax.3: tf_test_locked
 	TF_Handshake_RegisterTest();	// P15ax.5: tf_test_handshake
@@ -2828,6 +2830,7 @@ void GameDLLInit( void )
 
 	TFRadar_RegisterCvars();
 	TF_Occlusion_RegisterCvars();	// P13q
+	tf_killcam_server::RegisterCvars();	// P15ca.14
 	tf_bot_manager::RegisterCvars();	// P15o: tf_bot_* settings and commands
 	tf_nav_world::RegisterCvars();	// P14b: test build only registers the tf_nav cvars and commands
 	tf_npc_spawner::RegisterCvars();	// P14c: tf_npc* settings (test build adds the commands and tf_npc_debug)

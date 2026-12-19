@@ -16,6 +16,8 @@
 // multiplay_gamerules.cpp
 //
 #include "tf_intermission_server.h"
+#include "tf_killcam_server.h"
+#include <algorithm>
 #include	"extdll.h"
 #include	"util.h"
 #include	"cbase.h"
@@ -186,6 +188,8 @@ void CHalfLifeMultiplay :: Think ( void )
 			CVAR_SET_STRING( "mp_chattime", UTIL_dtos1( MAX_INTERMISSION_TIME ) );
 
 		m_flIntermissionEndTime = g_flIntermissionStartTime + mp_chattime.value;
+		if( tf_killcam_server::FinalHoldUntil() > 0.0f )	// P15ca.14: the level does not change while the final killcam plays (the map vote of P15ca.17 holds itself)
+			m_flIntermissionEndTime = std::max( m_flIntermissionEndTime, tf_killcam_server::FinalHoldUntil() + mp_chattime.value );
 
 		// check to see if we should change levels now
 		// P15ax.3: the server moves on by itself when mp_chattime is over (the stock rules also waited for a key press or 120 s: a server with

@@ -1,0 +1,44 @@
+/*
+tf_killcam_server.h - Tactical Force P15ca.14: the killcam (server side)
+Every player is recorded at 30 Hz (6 s). When another player kills a human, the server builds the window (4.5 s before the kill, 0.5 s after) seen from the killer's
+eyes, filtered to the players the killer could see (the P13q line test), streams it to the victim (TFKillcam message) and the client plays it. The kill that ends a round or
+a match is replayed to every human (the final killcam) and the round restart and the end-of-match vote wait for it.
+Design: plans/2026-12-14_2026-12-18/p15ca14-killcam/architecture-design.md. Pure rules: game_shared/tf_killcam.*.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+
+class CBasePlayer;
+class Vector;
+struct entvars_s;
+struct edict_s;
+
+namespace tf_killcam_server
+{
+void RegisterCvars( void );				// tf_killcam (FCVAR_SERVER, "1")
+void Reset( void );					// ServerActivate: a new level
+void Frame( void );					// StartFrame: record every player, advance builds and streams
+void OnSpawn( CBasePlayer *pl );			// clears the ring; ends a killcam of this player
+void OnDisconnect( CBasePlayer *pl );
+void OnShot( CBasePlayer *pl, int weaponId );		// a gun shot or a knife slash
+void OnWeaponAnim( CBasePlayer *pl, int anim );		// the view model animation started now
+void OnKilled( CBasePlayer *victim, entvars_s *pevAttacker, entvars_s *pevInflictor );
+bool Holds( const CBasePlayer *pl );			// a killcam of this player is streaming or playing: PlayerDeathThink waits
+bool InKillcam( const edict_s *host );			// AddToFullPack: no live player, item or bomb is sent to this client
+bool CameraOrigin( const edict_s *host, Vector &out );	// the replay eye at the server's playback time
+void OnButtons( CBasePlayer *pl );			// skip on IN_JUMP pressed
+void ClientReady( CBasePlayer *pl );			// client command tf_killcam_ready
+void Stop( CBasePlayer *pl, const char *why );
+float EndTime( const CBasePlayer *pl );			// 0 when none; the common end for a final-killcam viewer
+void OnRoundEnd( int roundEndWhy, float now );		// CTeamRoundModeBase::EndRound, before the restart time is set
+float FinalHoldUntil( void );				// round restart and vote hold; 0 = none
+bool FreezesPlayers( void );				// alive players are frozen while a final killcam plays
+bool IsFinalViewer( const CBasePlayer *pl );
+#ifdef TF_DEV_TESTS
+void RegisterDevCommands( void );			// tf_test_killcam, tf_dev_killcam_dump
+#endif
+}

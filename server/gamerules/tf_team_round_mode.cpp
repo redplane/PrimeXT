@@ -8,6 +8,8 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "extdll.h"
+#include "tf_killcam_server.h"
+#include "tf_killcam.h"
 #include "util.h"
 #include "cbase.h"
 #include "player.h"
@@ -214,6 +216,12 @@ void CTeamRoundModeBase::EndRound( const tf_round_rules::Decision &d, const char
 	g_roundFrozen = false;
 	m_winner = d.winner;
 	m_phaseEnd = gpGlobals->time + tf_round_rules::ClampRestartDelay( mp_round_restart_delay_cvar.value );
+	tf_killcam_server::OnRoundEnd( (int)d.why, gpGlobals->time );	// P15ca.14: the kill that ends the round is replayed to every human
+	if( tf_killcam_server::FinalHoldUntil() > 0.0f )
+	{
+		m_phaseEnd = tf_killcam::RestartAt( m_phaseEnd, tf_killcam_server::FinalHoldUntil());
+		ALERT( at_console, "TFROUND restart-wait final=%.1f\n", m_phaseEnd - gpGlobals->time );
+	}
 	if( d.winner == Winner::Rebel )
 		m_score[(int)Team::Rebel]++;
 	else if( d.winner == Winner::SpecialForce )

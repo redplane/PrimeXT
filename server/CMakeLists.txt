@@ -64,6 +64,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_intermission_server.cpp"
 	"tf_kill_mark_server.cpp"
 	"tf_spectate.cpp"	# P15ca.15
+	"tf_killcam_server.cpp"
 	"tf_intermission_join.cpp"
 	"tf_player_grenade.cpp"
 	"tf_player_melee.cpp"
@@ -120,6 +121,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_spawn_file.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_radar_order.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_radar_rules.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_killcam.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_eye_height.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_eye_model.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/vector.cpp"

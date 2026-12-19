@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 
 #include "extdll.h"
+#include "tf_killcam_server.h"
 #include "util.h"
 #include "cbase.h"
 #include "monsters.h"
@@ -169,6 +170,7 @@ void ResetRecords() { g_recordTotal = 0; }
 
 tf_melee::SlashResult Slash( CBasePlayer *pl, const tf_melee::Def &d, const char *weaponCode )
 {
+	if( pl->m_pActiveItem ) tf_killcam_server::OnShot( pl, pl->m_pActiveItem->iWeaponID());	// P15ca.14: the slash sound in a killcam
 	TraceResult tr;
 	Hit h;
 	const bool touched = TraceMelee( pl, d.slashReach, tr, h );
