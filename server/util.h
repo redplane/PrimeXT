@@ -36,6 +36,9 @@
 // uncomment this to enable custom string pool
 #define HAVE_STRINGPOOL
 
+#ifdef TF_DEV_TESTS
+namespace tf_name_tags_server { void NoteMessage( int msgType ); }	// P15ca.20
+#endif
 inline void MESSAGE_BEGIN( int msg_dest, int msg_type, const float *pOrigin, entvars_t *ent );  // implementation later in this file
 
 extern globalvars_t	*gpGlobals;
@@ -185,6 +188,9 @@ inline entvars_t* VARS(EOFFSET eoffset)				{ return VARS(ENT(eoffset)); }
 inline int	  ENTINDEX(edict_t *pEdict)			{ return (*g_engfuncs.pfnIndexOfEdict)(pEdict); }
 inline edict_t* INDEXENT( int iEdictNum )		{ return (*g_engfuncs.pfnPEntityOfEntIndexAllEntities)(iEdictNum); }
 inline void MESSAGE_BEGIN( int msg_dest, int msg_type, const float *pOrigin, entvars_t *ent ) {
+#ifdef TF_DEV_TESTS
+	tf_name_tags_server::NoteMessage( msg_type );
+#endif
 	(*g_engfuncs.pfnMessageBegin)(msg_dest, msg_type, pOrigin, ENT(ent));
 }
 

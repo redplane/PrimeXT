@@ -51,6 +51,7 @@
 #include "netadr.h"
 #include "user_messages.h"
 #include "tf_killcam_server.h"
+#include "tf_name_tags_server.h"	// P15ca.20
 #include "tf_killcam_gate.h"
 #include "tf_radar.h"
 #include "weapons/tf_map_filter.h"
@@ -145,6 +146,7 @@ void ClientDisconnect( edict_t *pEdict )
 	tf_spectate::OnDisconnect( dynamic_cast<CBasePlayer *>( CBaseEntity::Instance( pEdict )));	// P15ca.15
 	TFRadar_OnPlayerDisconnect( pEdict );	// P15by.1: the reveal records of this player (as hearer and as shooter)
 	{ CBaseEntity *pDc = CBaseEntity::Instance( pEdict ); if( pDc && pDc->IsPlayer()) tf_killcam_server::OnDisconnect( (CBasePlayer *)pDc ); }	// P15ca.14
+	tf_name_tags_server::OnDisconnect( ENTINDEX( pEdict ));	// P15ca.20: his tag leaves every list at once
 	tf_map_vote_server::OnDisconnect( pEdict && pEdict->pvPrivateData ? GetClassPtr((CBasePlayer *)&pEdict->v ) : nullptr );	// P15ca.17: his vote goes (before the game-over return below)
 	if (g_fGameOver)
 		return;
@@ -249,6 +251,7 @@ void ClientPutInServer( edict_t *pEntity )
 
 	// Reset interpolation during first frame
 	pPlayer->pev->effects |= EF_NOINTERP;
+	tf_name_tags_server::OnPutInServer( ENTINDEX( pEntity ));	// P15ca.20: a full TFTags send
 }
 
 //// HOST_SAY
@@ -832,6 +835,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 	g_TFRadar.Reset();
 	TF_Occlusion_Reset( clientMax, gpGlobals->maxEntities );	// P13q
 	tf_killcam_server::Reset();	// P15ca.14
+	tf_name_tags_server::Reset();	// P15ca.20
 
 	// Every call to ServerActivate should be matched by a call to ServerDeactivate
 	g_serveractive = 1;
@@ -982,6 +986,7 @@ void StartFrame( void )
 	g_TFRadar.Think();
 	TF_Occlusion_StartFrame();	// P13q: the per frame trace budget and the TFVIS summary
 	tf_killcam_server::Frame();	// P15ca.14: record every player, advance the killcam builds and streams
+	tf_name_tags_server::Frame();	// P15ca.20: the TFTags message (the overhead teammate names)
 	tf_nav_world::StartFrame();	// P14b: the search budget (test build: the debug drawing)
 #ifdef TF_DEV_TESTS
 	tf_shield_server::StartFrame();	// P15az.6: tf_dev_shield_draw

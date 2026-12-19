@@ -337,6 +337,8 @@ bool TF_ScopeHidesViewModel( void )
 	return hide;
 }
 
+bool HUD_SniperScopeActive( void ) { return g_s.active; }	// P15ca.20
+
 void CHudSniperScope::DrawOverlay( float flTime )
 {
 	if( !g_s.active || ScreenWidth <= 0 || ScreenHeight <= 0 )

@@ -30,6 +30,7 @@ extern void TF_Melee_RegisterSelfTest( void );	// P15as
 extern void TF_Shield_RegisterSelfTest( void );	// P15az.5
 #endif
 #include "tf_flash_effect.h"	// P15ag
+#include "tf_name_tags_client.h"	// P15ca.20
 
 // Tactical Force P12o: one-time bind migration. T becomes switch_fire_mode; if T was the spray logo (impulse 201, the HL default),
 // the spray moves to J. config.cfg runs after the first VidInit, so the migration runs on the first redraw (CHud::Redraw); the engine writes config.cfg on quit.
@@ -224,6 +225,7 @@ void CHud :: VidInit( void )
 	TF_Loadout_VidInit();	// P15aq.3
 	TF_MapVote_VidInit();	// P15ca.17
 	TF_FlashEffect_Reset();	// P15ag
+	tf_name_tags_client::Reset();	// P15ca.20: a new map shows no name from before
 	m_tfBombState = 0;	// P15e
 	m_tfBombElapsed = 0.0f;
 	m_tfBombTimer = 0;

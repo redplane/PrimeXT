@@ -23,6 +23,7 @@
 #include "client.h"
 #include "user_messages.h"
 #include "tf_killcam_server.h"
+#include "tf_name_tags_server.h"	// P15ca.20
 #include "sv_materials.h"
 #include "tf_radar.h"
 #include "tf_occlusion.h"
@@ -2845,6 +2846,7 @@ void GameDLLInit( void )
 #ifdef TF_DEV_TESTS
 	tf_intermission_server::RegisterDevCommands();	// P15be.1
 	tf_map_vote_server::RegisterDevCommands();	// P15ca.17
+	tf_name_tags_server::RegisterDevCommands();	// P15ca.20: tf_test_nametags
 	tf_spawn_file_server::RegisterCommands();	// P15bk.1
 #endif
 	tf_bomb::RegisterCvars();	// P15e: mp_c4timer (test build: tf_test_bomb)
