@@ -100,4 +100,22 @@ MarkerLayout MarkerLayoutFor( int screenW, int screenH, int labelW, int labelH )
 struct Marker { bool arrow; float x, y; float arrowX, arrowY, arrowDirX, arrowDirY; };	// x, y: the centre of the tag; arrow*: the arrow centre and its unit direction (arrow only)
 // px, py: the projected head point in pixels (utils.cpp WorldToScreen: also valid, with the right sign, for a point behind the camera); behind: it is behind the camera
 Marker PlaceMarker( const MarkerLayout &l, float px, float py, bool behind );
+
+// P15ca.18.3: a killcam shows only the past. While it plays, nothing of the live game reaches the watcher
+constexpr unsigned short kReplayMark = 0x4B43;		// curstate.iuser4 of a temp entity the replay itself made (its muzzle flashes): the only temp entities drawn during a replay
+constexpr int kSvcTempEntity = 23;				// the engine's svc_temp_entity (the first byte of every TE message)
+// what the server knows about an entity it is about to send to a watcher
+struct LiveEntityFacts
+{
+	bool isHost;		// the watcher's own entity (the client needs it for its fields)
+	bool isPlayerOrNpc;	// FL_CLIENT, FL_FAKECLIENT, FL_MONSTER or a player class
+	bool isBrushModel;	// a "*N" model: the map's doors, lifts, buttons
+	bool hasOwner;		// pev->owner is set: a thrown grenade, a projectile, a shell, an effect of someone
+	bool movesFreely;	// movetype toss, bounce, fly, bounce-missile, fly-missile, step or walk
+};
+bool LiveEntityReachesWatcher( const LiveEntityFacts &f );	// false = do not send it to this watcher
+// a temp entity message sent to everybody (MSG_BROADCAST, MSG_ALL) is split per client while somebody watches a killcam, so the watcher is skipped
+bool TempEntityNeedsSplit( bool broadcastDest, int msgType, bool anyWatcher );
+bool ClientDrawsTempEntity( bool killcamActive, unsigned short mark );	// client: a live temp entity is not drawn during a replay, the replay's own is
+bool ClientRunsLiveEvent( bool killcamActive );				// client: a gunfire / impact event of the live game is dropped during a replay
 }

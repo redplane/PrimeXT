@@ -51,6 +51,7 @@
 #include "netadr.h"
 #include "user_messages.h"
 #include "tf_killcam_server.h"
+#include "tf_killcam_gate.h"
 #include "tf_radar.h"
 #include "weapons/tf_map_filter.h"
 #include "gamerules/tf_mode.h"
@@ -1433,6 +1434,9 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	
 	// P15ca.14: while a killcam streams or plays no live player, item or bomb is sent to this client (the replay carries only what the killer saw)
 	if ( ent != host && pEntity->TF_OcclusionClass() != 0 && tf_killcam_server::InKillcam( host ))
+		return 0;
+	// P15ca.18.3: a killcam shows only the past: no live NPC, grenade, projectile or effect entity either
+	if ( ent != host && tf_killcam_gate::DropsEntity( ent, host ))
 		return 0;
 
 	// P13q: a player or an item lying in the world that the client cannot see is not sent (anti-wallhack); a hidden player whose shadow falls in sight is sent shadow-only

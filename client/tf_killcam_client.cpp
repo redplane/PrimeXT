@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "pmtrace.h"
 #include "pm_defs.h"
 #include "entity_types.h"
+#include "r_efx.h"
 #include "tf_killcam.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_occlusion.h"
@@ -48,6 +49,9 @@ bool g_puppetAdd = false;
 float g_dbgZ[kSlots];
 #endif
 bool g_loggedPuppet = false;
+// P15ca.18.3: what a replay held back from the live game, and what it played itself (one TFKILLCAM line at its end)
+struct Held { int passedEvents = 0, passedTentDraws = 0, passedTentSounds = 0; int events = 0, tentDraws = 0, tentSounds = 0, replaySounds = 0, replayFlashes = 0, replayTentDraws = 0; };
+Held g_held;
 int g_bytes = 0;
 #ifdef TF_DEV_TESTS
 float g_savedNotify = 3.0f;
@@ -58,6 +62,10 @@ float PlayTime( void ) { return (float)( gEngfuncs.GetClientTime() - g_clockStar
 
 void Clear( void )
 {
+	if( g_playing )
+		gEngfuncs.Con_DPrintf( "TFKILLCAM client held back from the live game: events=%d temp-entity-draws=%d temp-entity-sounds=%d | replay itself: shot-sounds=%d muzzle-flashes=%d replay-temp-entity-draws=%d | live let through (tf_dev_killcam_present): events=%d temp-entity-draws=%d temp-entity-sounds=%d\n",
+			g_held.events, g_held.tentDraws, g_held.tentSounds, g_held.replaySounds, g_held.replayFlashes, g_held.replayTentDraws, g_held.passedEvents, g_held.passedTentDraws, g_held.passedTentSounds );
+	g_held = Held();
 #ifdef TF_DEV_TESTS
 	if( g_notifyHeld ) { gEngfuncs.Cvar_SetValue( "con_notifytime", g_savedNotify ); g_notifyHeld = false; }
 #endif
@@ -147,6 +155,18 @@ int Message( const char *pszName, int iSize, void *pbuf )
 	return 1;
 }
 
+// P15ca.18.3: test build: tf_dev_killcam_present 1 lets the live game through (the old behaviour), to compare in one run
+bool LiveShown( void )
+{
+#ifdef TF_DEV_TESTS
+	static cvar_t *p = nullptr;
+	if( !p ) p = gEngfuncs.pfnGetCvarPointer( "tf_dev_killcam_present" );
+	return p && p->value != 0.0f;
+#else
+	return false;
+#endif
+}
+
 bool Done( void ) { return !g_playing || PlayTime() >= g_remaining; }
 
 const studiohdr_t *HeaderOf( model_t *m ) { return m ? (const studiohdr_t *)IEngineStudio.Mod_Extradata( m ) : nullptr; }
@@ -197,12 +217,15 @@ void ShotEffects( int slot, float t, bool isKiller, const Sample &s )
 			char path[128];
 			snprintf( path, sizeof( path ), "weapons/%s/%s.wav", w->code, w->code );
 			gEngfuncs.pEventAPI->EV_PlaySound( slot, org, CHAN_WEAPON, path, 1.0f, ATTN_NORM, 0, PITCH_NORM );
+			g_held.replaySounds++;
+			gEngfuncs.Con_DPrintf( "TFKILLCAM client replay sound slot=%d %s\n", slot, path );
 		}
 		if( w->weaponClass == tf_weapon_registry::WeaponClass::Melee || w->weaponClass == tf_weapon_registry::WeaponClass::Grenade )
 			continue;
 		Vector ang( s.pitch, s.yaw, 0 ), fwd, right, up;
 		AngleVectors( ang, fwd, right, up );
 		const int type = tf_occlusion::MuzzleFlashType( sh.weaponId );
+		g_held.replayFlashes++;
 		if( isKiller )
 			HUD_MuzzleFlash( gEngfuncs.GetViewModel(), org + fwd * 24.0f, fwd, type, sh.weaponId );
 		else
@@ -361,7 +384,38 @@ float DebugSampleZ( int slot ) { return slot > 0 && slot < kSlots ? g_dbgZ[slot]
 bool SuppressEntity( int type, const struct cl_entity_s *ent )
 {
 	if( g_puppetAdd || !Active()) return false;
+	if( type == ET_TEMPENTITY && LiveShown()) { if( !ClientDrawsTempEntity( true, ent ? (unsigned short)ent->curstate.iuser4 : 0 )) g_held.passedTentDraws++; return false; }
+	if( type == ET_TEMPENTITY )	// P15ca.18.3: the live temp entities (gibs, sprites, shells, sparks) are hidden, the replay's own muzzle flashes are not
+	{
+		const bool hide = !ClientDrawsTempEntity( true, ent ? (unsigned short)ent->curstate.iuser4 : 0 );
+		if( hide ) g_held.tentDraws++; else g_held.replayTentDraws++;
+		return hide;
+	}
 	return type == ET_PLAYER || ( ent && ent->player );
+}
+
+void MarkReplayTempEntity( struct tempent_s *pTemp )
+{
+	if( pTemp && Active()) pTemp->entity.curstate.iuser4 = kReplayMark;
+}
+
+bool MuteLive( void ) { return Active() && !LiveShown(); }
+
+bool MuteTempSound( void )
+{
+	if( !Active()) return false;
+	if( LiveShown()) { g_held.passedTentSounds++; return false; }
+	g_held.tentSounds++;
+	return true;
+}
+
+bool DropLiveEvent( void )
+{
+	if( Active() && LiveShown()) { g_held.passedEvents++; return false; }
+	if( ClientRunsLiveEvent( Active())) return false;
+	g_held.events++;
+	gEngfuncs.Con_DPrintf( "TFKILLCAM client dropped a live event\n" );
+	return true;
 }
 
 namespace

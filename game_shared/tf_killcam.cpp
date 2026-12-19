@@ -348,4 +348,28 @@ Marker PlaceMarker( const MarkerLayout &l, float px, float py, bool behind )
 	m.arrowY = m.y + dy * ( ext + kMarkerArrowGap );
 	return m;
 }
+
+bool LiveEntityReachesWatcher( const LiveEntityFacts &f )
+{
+	if( f.isHost ) return true;
+	if( f.isPlayerOrNpc ) return false;
+	if( f.isBrushModel ) return !f.hasOwner;
+	if( f.movesFreely ) return false;
+	return !f.hasOwner;
+}
+
+bool TempEntityNeedsSplit( bool broadcastDest, int msgType, bool anyWatcher )
+{
+	return anyWatcher && broadcastDest && msgType == kSvcTempEntity;
+}
+
+bool ClientDrawsTempEntity( bool killcamActive, unsigned short mark )
+{
+	return !killcamActive || mark == kReplayMark;
+}
+
+bool ClientRunsLiveEvent( bool killcamActive )
+{
+	return !killcamActive;
+}
 }

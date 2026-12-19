@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_killcam_server.h"
+#include "tf_killcam_gate.h"
 #include "tf_occlusion.h"
 #include "tf_killcam.h"
 #include "tf_teams.h"
@@ -98,6 +99,8 @@ bool g_finalActive = false;
 struct Counters { int start = 0, build = 0, play = 0, stopEnd = 0, stopSkip = 0, finalStart = 0, finalPlay = 0, finalNone = 0, skipNone = 0; };
 Counters g_cnt;
 struct Burst { bool active = false; int killer = 0, victim = 0; float until = 0, nextShot = 0; } g_burst;
+// P15ca.18.3: a bot fires real shots at the spot where the human was killed, while his killcam plays (evidence: none of it may reach him)
+struct LiveFire { bool active = false, always = false; int bot = 0, human = 0; Vector at; float yaw = 0, until = 0, nextShot = 0; int shots = 0, shotsWatched = 0; } g_live;
 #define TFKC_COUNT( f ) ( g_cnt.f++ )
 #else
 #define TFKC_COUNT( f ) ((void)0)
@@ -549,6 +552,27 @@ bool InKillcam( const edict_s *host )
 	return i > 0 && i < kMaxSlots && g_view[i].build >= 0 && g_build[g_view[i].build].used;
 }
 
+bool Watching( const edict_s *host )
+{
+	const int i = ENTINDEX( const_cast<edict_t *>( host ));
+	if( i < 1 || i >= kMaxSlots ) return false;
+	const Viewer &v = g_view[i];
+	return v.build >= 0 && v.playing && !v.skipped && g_build[v.build].used;
+}
+
+int WatcherEdicts( edict_s **out, int cap )
+{
+	int n = 0;
+	for( int i = 1; i < kMaxSlots && i <= gpGlobals->maxClients && n < cap; i++ )
+	{
+		const Viewer &v = g_view[i];
+		if( v.build < 0 || !v.playing || v.skipped || !g_build[v.build].used ) continue;
+		edict_t *e = INDEXENT( i );
+		if( e && !e->free ) out[n++] = e;
+	}
+	return n;
+}
+
 bool CameraOrigin( const edict_s *host, Vector &out )
 {
 	const int i = ENTINDEX( const_cast<edict_t *>( host ));
@@ -676,6 +700,46 @@ void Frame( void )
 	}
 #endif
 
+#ifdef TF_DEV_TESTS
+	if( g_live.active )
+	{
+		CBasePlayer *b = PlayerAt( g_live.bot ), *h = PlayerAt( g_live.human );
+		edict_t *he = h ? h->edict() : nullptr;
+		const bool watching = he && Watching( he );
+		if( !b || !b->IsAlive() || now >= g_live.until ) { ALERT( at_console, "TFKCLIVE end shots=%d shotsWhileWatching=%d\n", g_live.shots, g_live.shotsWatched ); g_live.active = false; }
+		else if( now >= g_live.nextShot && ( watching || g_live.always ))
+		{
+			g_live.nextShot = now + 0.15f;
+			UTIL_SetOrigin( b, g_live.at );
+			b->pev->angles = b->pev->v_angle = Vector( 0, g_live.yaw, 0 );
+			b->pev->fixangle = 1;
+			CBasePlayerWeapon *w = b->m_pActiveItem ? dynamic_cast<CBasePlayerWeapon *>( b->m_pActiveItem ) : nullptr;
+			CBaseWeaponContext *mc = w ? w->m_pWeaponContext.get() : nullptr;
+			if( mc )
+			{
+				if( mc->m_iClip < 5 ) mc->m_iClip = 30;
+				mc->m_flNextPrimaryAttack = 0.0f;
+				mc->PrimaryAttack();
+				g_live.shots++;
+				if( watching ) g_live.shotsWatched++;
+				// the live world also makes server sounds and temp entities at that spot: a step sound, sparks to the PVS, an explosion to everybody
+				EMIT_SOUND( b->edict(), CHAN_BODY, "player/pl_step1.wav", 1.0f, ATTN_NORM );
+				MESSAGE_BEGIN( MSG_PVS, SVC_TEMPENTITY, g_live.at );
+					WRITE_BYTE( TE_SPARKS ); WRITE_COORD( g_live.at.x ); WRITE_COORD( g_live.at.y ); WRITE_COORD( g_live.at.z );
+				MESSAGE_END();
+				if( g_live.shots % 5 == 1 )
+				{
+					MESSAGE_BEGIN( MSG_BROADCAST, SVC_TEMPENTITY );
+						WRITE_BYTE( TE_EXPLOSION ); WRITE_COORD( g_live.at.x ); WRITE_COORD( g_live.at.y ); WRITE_COORD( g_live.at.z + 20.0f );
+						WRITE_SHORT( g_sModelIndexFireball ); WRITE_BYTE( 20 ); WRITE_BYTE( 15 ); WRITE_BYTE( TE_EXPLFLAG_NONE );
+					MESSAGE_END();
+				}
+				ALERT( at_console, "TFKCLIVE shot %d watching=%d bot=%d at=(%.0f %.0f %.0f) t=%.2f\n", g_live.shots, watching ? 1 : 0, g_live.bot, g_live.at.x, g_live.at.y, g_live.at.z, now );
+			}
+		}
+	}
+#endif
+
 	// builds start at kill time + kAfter (the after part is recorded by then)
 	for( int bi = 0; bi <= kMaxSlots; bi++ )
 	{
@@ -726,6 +790,8 @@ void Frame( void )
 			else StopViewer( i, "end", true );
 		}
 	}
+
+	tf_killcam_gate::Frame();	// P15ca.18.3: voice and the summary line
 
 	if( g_finalActive && now >= g_finalEnd )
 	{
@@ -784,6 +850,30 @@ void Cmd_Test_f( void )
 			}
 			else
 				Kill( b, h );
+		}
+	}
+	else if( !strcmp( stage, "live" ))
+	{
+		// tf_test_killcam live [always]: the killer bot stands where the human lies and fires, from now on while his killcam plays (always: also before and after)
+		CBasePlayer *h = nullptr, *b = nullptr;
+		for( int i = 1; i <= gpGlobals->maxClients; i++ ) { CBasePlayer *p = PlayerAt( i ); if( IsHuman( p ) && Connected( p )) { h = p; break; } }
+		b = EnemyBot( nullptr );
+		if( !h || !b ) { ok = false; what = "needs a human and an alive bot"; }
+		else
+		{
+			g_live = LiveFire();
+			g_live.active = true; g_live.always = CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "always" );
+			g_live.bot = Idx( b ); g_live.human = Idx( h );
+			g_live.at = h->pev->origin + Vector( 0, 0, 8 );
+			g_live.yaw = h->pev->v_angle.y;
+			g_live.until = gpGlobals->time + 14.0f;
+			CBaseEntity *ghost = CBaseEntity::Create( "info_target", g_live.at + Vector( 0, 0, 20 ), Vector( 0, 0, 0 ), b->edict());	// a live entity with an owner, in the killer's view of the spot
+			if( ghost )
+			{
+				SET_MODEL( ghost->edict(), STRING( b->pev->model ));
+				ghost->pev->movetype = MOVETYPE_TOSS; ghost->pev->solid = SOLID_NOT; ghost->pev->owner = b->edict(); ghost->pev->sequence = 0;
+			}
+			ALERT( at_console, "TFKCLIVE start bot=%d human=%d at=(%.0f %.0f %.0f) always=%d\n", g_live.bot, g_live.human, g_live.at.x, g_live.at.y, g_live.at.z, g_live.always ? 1 : 0 );
 		}
 	}
 	else if( !strcmp( stage, "near" ))
@@ -900,6 +990,7 @@ void Cmd_Dump_f( void )
 }
 void RegisterDevCommands( void )
 {
+	tf_killcam_gate::RegisterDev();	// P15ca.18.3: tf_dev_killcam_present
 	g_engfuncs.pfnAddServerCommand( "tf_test_killcam", Cmd_Test_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_killcam_dump", Cmd_Dump_f );
 }
