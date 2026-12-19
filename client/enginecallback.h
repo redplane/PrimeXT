@@ -150,10 +150,12 @@ inline void GL_Bind(int32_t tmu, TextureHandle texnum)
 	(*gRenderfuncs.GL_Bind)(tmu, texnum.ToInt());
 }
 
-inline void FREE_TEXTURE(TextureHandle texHandle)
+// P15ca.19: takes the caller's handle by reference and empties it. It took the handle by value, so `texHandle = 0` cleared a copy and the caller's
+// handle kept a slot the engine reuses: the next free of that stale handle deleted another texture.
+inline void FREE_TEXTURE(TextureHandle &texHandle)
 {
 	(*gRenderfuncs.GL_FreeTexture)(texHandle.ToInt());
-	texHandle = 0;
+	texHandle = TextureHandle::Null();
 }
 	
 inline const uint8_t *GET_TEXTURE_DATA(TextureHandle texHandle)

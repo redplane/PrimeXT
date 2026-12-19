@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 int TF_MsgFlash( const char *pszName, int iSize, void *pbuf );	// the TFFlash user message
 void TF_FlashEffect_Frame( double time );			// once per redraw: the ring volume steps
+void TF_FlashFrame_Release( void );				// P15ca.19: frees the captured-frame texture if the flash still owns it (render/gl_flash.cpp)
 void TF_FlashEffect_Reset( void );				// ResetHUD / InitHUD / VidInit / death: nothing runs any more
 
 void TF_FlashEffect_Render( void );			// client/render/gl_flash.cpp: called after the scene, before the HUD

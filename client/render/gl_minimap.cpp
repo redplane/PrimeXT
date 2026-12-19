@@ -18,6 +18,7 @@ GNU General Public License for more details.
 #include "gl_cvars.h"
 #include "gl_debug.h"
 #include "gl_minimap.h"
+#include "tf_owned_texture.h"
 #include "minimap_markers.h"
 #include <stringlib.h>
 
@@ -80,8 +81,10 @@ bool CMinimapTarget::Init( const char *name, int width, int height )
 	m_width = width;
 	m_height = height;
 
-	m_color = CREATE_TEXTURE( va( "*minimap_%s_color", name ), width, height, NULL, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
-	m_depth = CREATE_TEXTURE( va( "*minimap_%s_depth", name ), width, height, NULL, TF_RT_DEPTH | TF_CLAMP );
+	Q_snprintf( m_colorName, sizeof( m_colorName ), "*minimap_%s_color", name );
+	Q_snprintf( m_depthName, sizeof( m_depthName ), "*minimap_%s_depth", name );
+	m_color = CREATE_TEXTURE( m_colorName, width, height, NULL, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
+	m_depth = CREATE_TEXTURE( m_depthName, width, height, NULL, TF_RT_DEPTH | TF_CLAMP );
 
 	if( !m_color.Initialized() || !m_depth.Initialized( ))
 	{
@@ -128,13 +131,9 @@ void CMinimapTarget::Free( void )
 		m_fbo = 0;
 	}
 
-	if( m_color.Initialized( ))
-		FREE_TEXTURE( m_color );
-	if( m_depth.Initialized( ))
-		FREE_TEXTURE( m_depth );
-
-	m_color = TextureHandle::Null();
-	m_depth = TextureHandle::Null();
+	// P15ca.19: only textures this target still owns
+	tf_tex::Release( m_color, m_colorName, "minimap_target" );
+	tf_tex::Release( m_depth, m_depthName, "minimap_target" );
 	m_width = m_height = 0;
 }
 
@@ -533,10 +532,11 @@ void CMinimapBaker::Compose( MinimapSlice &slice, const CMinimapTarget &bandTarg
 
 	const int w = m_frame.width, h = m_frame.height;
 
-	if( !slice.texture.Initialized( ))
+	if( !tf_tex::Valid( slice.texture, slice.texName, "minimap_slice" ))
 	{
 		static int sliceCounter = 0;
-		slice.texture = CREATE_TEXTURE( va( "*minimap_slice_%i", sliceCounter++ ), w, h, NULL, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
+		Q_snprintf( slice.texName, sizeof( slice.texName ), "*minimap_slice_%i", sliceCounter++ );
+		slice.texture = CREATE_TEXTURE( slice.texName, w, h, NULL, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
 		if( !slice.texture.Initialized( ))
 		{
 			ALERT( at_warning, "Minimap: failed to create a slice texture\n" );
@@ -663,9 +663,7 @@ void CMinimapBaker::FreeSlices( void )
 {
 	for( int i = 0; i < MINIMAP_MAX_SLICES; i++ )
 	{
-		if( m_slices[i].texture.Initialized( ))
-			FREE_TEXTURE( m_slices[i].texture );
-		m_slices[i].texture = TextureHandle::Null();
+		tf_tex::Release( m_slices[i].texture, m_slices[i].texName, "minimap_slice" );
 		m_slices[i].used = false;
 	}
 
@@ -737,7 +735,7 @@ void CMinimapBaker::BakeBand( int band )
 	if( timed )
 		pglEndQueryARB( 0x88BF );
 
-	if( !slice->texture.Initialized( ))
+	if( !tf_tex::Valid( slice->texture, slice->texName, "minimap_slice" ))
 		return;
 
 	slice->used = true;
@@ -950,7 +948,7 @@ void CMinimapBaker::Dump( void )
 	WriteTga( m_full, path );
 
 	// the current slice: read the composed texture through the compose FBO
-	if( m_lastGood && m_lastGood->texture.Initialized( ) && m_composeFBO )
+	if( m_lastGood && tf_tex::Valid( const_cast<MinimapSlice *>( m_lastGood )->texture, m_lastGood->texName, "minimap_slice" ) && m_composeFBO )
 	{
 		const int w = m_frame.width, h = m_frame.height;
 		byte *file = (byte *)malloc( w * h * 4 + 18 );

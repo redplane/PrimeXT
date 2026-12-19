@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "hud_sniper_scope.h"
 #include "render/gl_local.h"
+#include "tf_owned_texture.h"
 #include <math.h>
 #include <string.h>
 
@@ -184,14 +185,33 @@ static const float kClearU = 0.25f;	// texture alpha 0
 static TextureHandle g_hAlphaTex[kAlphaLevels];
 static int g_iBakedBaseAlpha = -1;	// the alpha setting the textures were baked for
 
+static void AlphaName( int i, char *name, size_t size )
+{
+	Q_snprintf( name, size, "*tfcross_a%d", i );
+}
+
+// P15ca.19: frees only a texture the crosshair still owns (a map change frees them in the engine and the slots are reused), nulls every handle
 static void FreeAlphaTextures( void )
 {
 	for( int i = 0; i < kAlphaLevels; i++ )
 	{
-		if( g_hAlphaTex[i].Initialized( ))
-			FREE_TEXTURE( g_hAlphaTex[i] );
+		char name[32];
+		AlphaName( i, name, sizeof( name ));
+		tf_tex::Release( g_hAlphaTex[i], name, "crosshair" );
 	}
 	g_iBakedBaseAlpha = -1;
+}
+
+static bool AlphaTexturesLive( void )
+{
+	bool ok = true;
+	for( int i = 0; i < kAlphaLevels; i++ )
+	{
+		char name[32];
+		AlphaName( i, name, sizeof( name ));
+		ok = tf_tex::Valid( g_hAlphaTex[i], name, "crosshair" ) && ok;
+	}
+	return ok;
 }
 
 static void BakeAlphaTextures( int baseAlpha )
@@ -202,7 +222,7 @@ static void BakeAlphaTextures( int baseAlpha )
 		const byte a = (byte)AlphaLevelByte( i, (float)baseAlpha );
 		const byte tex[8] = { 255, 255, 255, 0, 255, 255, 255, a };
 		char name[32];
-		Q_snprintf( name, sizeof( name ), "*tfcross_a%d", i );
+		AlphaName( i, name, sizeof( name ));
 		g_hAlphaTex[i] = CREATE_TEXTURE( name, 2, 1, tex, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
 	}
 	g_iBakedBaseAlpha = baseAlpha;
@@ -451,7 +471,7 @@ int CHudCrosshair::DrawBody( float flTime )
 
 	// textures: baked for the alpha setting, rebuilt only when it changes
 	const int baseAlpha = (int)( st.alpha + 0.5f );
-	if( g_iBakedBaseAlpha != baseAlpha )
+	if( g_iBakedBaseAlpha != baseAlpha || !AlphaTexturesLive( ))
 		BakeAlphaTextures( baseAlpha );
 	BindAlpha( fo.alphaLevel );
 
@@ -503,3 +523,37 @@ int CHudCrosshair::Draw( float flTime )
 	}
 	return result;
 }
+
+#ifdef TF_DEV_TESTS
+// P15ca.19: test-build hooks of tf_hud_texture_selftest (the crosshair's textures live in this file)
+void TF_Crosshair_TestBake( int baseAlpha ) { BakeAlphaTextures( baseAlpha ); }
+void TF_Crosshair_TestVidInit( void ) { FreeAlphaTextures(); }	// what CHudCrosshair::VidInit does to the textures
+int TF_Crosshair_TestSlot( int i ) { return i >= 0 && i < kAlphaLevels ? (int)g_hAlphaTex[i].ToInt() : 0; }
+// the crosshair handles that are set but whose slot carries another name
+int TF_Crosshair_TestAudit( void )
+{
+	int bad = 0;
+	for( int i = 0; i < kAlphaLevels; i++ )
+	{
+		if( !g_hAlphaTex[i].Initialized( )) continue;
+		char want[32];
+		Q_snprintf( want, sizeof( want ), "*tfcross_a%d", i );
+		if( strcmp( GET_TEXTURE_NAME( (unsigned int)g_hAlphaTex[i].ToInt( )), want )) bad++;
+	}
+	return bad;
+}
+#endif
+
+#ifdef TF_DEV_TESTS
+void TF_Crosshair_TestEnsure( void ) { if( g_iBakedBaseAlpha != 130 || !AlphaTexturesLive( )) BakeAlphaTextures( 130 ); }
+void TF_Crosshair_TestEngineFree( int *slots, int maxSlots, int *count )
+{
+	for( int i = 0; i < kAlphaLevels; i++ )
+	{
+		if( !g_hAlphaTex[i].Initialized( )) continue;
+		if( *count < maxSlots ) slots[( *count )++] = (int)g_hAlphaTex[i].ToInt();
+		TextureHandle copy = g_hAlphaTex[i];
+		FREE_TEXTURE( copy );
+	}
+}
+#endif

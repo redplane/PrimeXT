@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_scope.h"
 #include "weapons/tf_weapon_registry.h"
 #include "render/gl_local.h"
+#include "tf_owned_texture.h"
 #include <math.h>
 #include <string.h>
 
@@ -47,6 +48,7 @@ struct ReticleSet
 	float tap = -1.0f;
 	unsigned lastUse = 0;
 	TextureHandle h[scope_math::kBlurLevels];
+	bool made = false;		// P15ca.19: a reticle texture was created (a missing sprite leaves none)
 };
 
 struct ScopeState
@@ -71,21 +73,64 @@ struct ScopeState
 
 ScopeState g_s;
 
-void FreeTex( TextureHandle &h )
+// P15ca.19: frees only a texture the scope still owns (`name` is the name it was made under)
+void FreeTex( TextureHandle &h, const char *name )
 {
-	if( h.Initialized( ))
-		FREE_TEXTURE( h );
-	h = TextureHandle::Null();
+	tf_tex::Release( h, name, "scope" );
+}
+
+void MaskName( int level, char *name, size_t size )
+{
+	Q_snprintf( name, size, "*tfscope_mask%d", level );
+}
+
+void ReticleName( int weaponId, int level, char *name, size_t size )
+{
+	Q_snprintf( name, size, "*tfscope_cross%d_%d", weaponId, level );
+}
+
+bool MasksLive( void )
+{
+	bool ok = true;
+	for( int i = 0; i < scope_math::kBlurLevels; i++ )
+	{
+		char name[32];
+		MaskName( i, name, sizeof( name ));
+		ok = tf_tex::Valid( g_s.hMask[i], name, "scope" ) && ok;
+	}
+	return ok;
+}
+
+void FreeReticle( ReticleSet &r )
+{
+	for( int i = 0; i < scope_math::kBlurLevels; i++ )
+	{
+		char name[40];
+		ReticleName( r.weaponId, i, name, sizeof( name ));
+		FreeTex( r.h[i], name );
+	}
+	r.made = false;
+}
+
+bool ReticleLive( ReticleSet &r )
+{
+	char name[40];
+	const int lv = scope_math::ReticleLevel( 0 );
+	ReticleName( r.weaponId, lv, name, sizeof( name ));
+	return tf_tex::Valid( r.h[lv], name, "scope" );
 }
 
 void FreeAllTex( void )
 {
 	for( int i = 0; i < scope_math::kBlurLevels; i++ )
-		FreeTex( g_s.hMask[i] );
+	{
+		char name[32];
+		MaskName( i, name, sizeof( name ));
+		FreeTex( g_s.hMask[i], name );
+	}
 	for( ReticleSet &r : g_s.reticle )
 	{
-		for( int i = 0; i < scope_math::kBlurLevels; i++ )
-			FreeTex( r.h[i] );
+		FreeReticle( r );
 		r.weaponId = 0;
 		r.tap = -1.0f;
 	}
@@ -134,7 +179,7 @@ void BakeMask( float tapPx )
 			}
 		}
 		char name[32];
-		Q_snprintf( name, sizeof( name ), "*tfscope_mask%d", level );
+		MaskName( level, name, sizeof( name ));
 		g_s.hMask[level] = CREATE_TEXTURE( name, kMaskSize, kMaskSize, mask, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
 	}
 	g_s.minMask = minMask;
@@ -155,11 +200,10 @@ ReticleSet &EnsureReticle( const tf_scope::ScopeDef *scope, float tapPx )
 	}
 	ReticleSet &r = g_s.reticle[scope_math::PickReticleSlot( ids, last, kMaxReticles, scope->weaponId )];
 	r.lastUse = g_s.drawCounter;
-	if( r.weaponId == scope->weaponId && r.tap == tapPx )
+	if( r.weaponId == scope->weaponId && r.tap == tapPx && ( !r.made || ReticleLive( r )))
 		return r;
 
-	for( int i = 0; i < scope_math::kBlurLevels; i++ )
-		FreeTex( r.h[i] );
+	FreeReticle( r );
 	r.weaponId = scope->weaponId;
 	r.tap = tapPx;
 
@@ -188,8 +232,9 @@ ReticleSet &EnsureReticle( const tf_scope::ScopeDef *scope, float tapPx )
 					minReticle = rgba[i * 4 + 3];
 			}
 			char name[40];
-			Q_snprintf( name, sizeof( name ), "*tfscope_cross%d_%d", scope->weaponId, scope_math::ReticleLevel( 0 ));
+			ReticleName( scope->weaponId, scope_math::ReticleLevel( 0 ), name, sizeof( name ));
 			r.h[scope_math::ReticleLevel( 0 )] = CREATE_TEXTURE( name, w, h, rgba, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
+			r.made = r.h[scope_math::ReticleLevel( 0 )].Initialized();
 		}
 		else
 			ALERT( at_aiconsole, "TFSCOPE reticle sprite %s could not be decoded\n", scope->reticleSprite );
@@ -299,7 +344,7 @@ void CHudSniperScope::DrawOverlay( float flTime )
 
 	const float tap = TapPx( g_s.scope );
 	g_s.drawCounter++;
-	if( !g_s.texturesBuilt || tap != g_s.bakedTap )
+	if( !g_s.texturesBuilt || tap != g_s.bakedTap || !MasksLive( ))
 		BakeMask( tap );
 	ReticleSet &reticle = EnsureReticle( g_s.scope, tap );
 
@@ -358,3 +403,35 @@ void CHudSniperScope::DrawOverlay( float flTime )
 		gEngfuncs.pTriAPI->End();
 	}
 }
+
+#ifdef TF_DEV_TESTS
+// P15ca.19: test-build hooks of tf_hud_texture_selftest
+void TF_Scope_TestEnsure( void )
+{
+	if( !g_s.texturesBuilt || !MasksLive( ))
+		BakeMask( g_s.bakedTap > 0.0f ? g_s.bakedTap : scope_math::kReferenceTapPx );
+}
+void TF_Scope_TestEngineFree( int *slots, int maxSlots, int *count )
+{
+	for( int i = 0; i < scope_math::kBlurLevels; i++ )
+	{
+		if( !g_s.hMask[i].Initialized( )) continue;
+		if( *count < maxSlots ) slots[( *count )++] = (int)g_s.hMask[i].ToInt();
+		TextureHandle copy = g_s.hMask[i];
+		FREE_TEXTURE( copy );
+	}
+}
+int TF_Scope_TestAudit( int *live )
+{
+	int bad = 0, ok = 0;
+	for( int i = 0; i < scope_math::kBlurLevels; i++ )
+	{
+		if( !g_s.hMask[i].Initialized( )) continue;
+		char name[32];
+		MaskName( i, name, sizeof( name ));
+		if( !strcmp( tf_tex::SlotName( g_s.hMask[i] ), name )) ok++; else bad++;
+	}
+	if( live ) *live = ok;
+	return bad;
+}
+#endif

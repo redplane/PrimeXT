@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "gl_local.h"
 #include "gl_debug_scope.h"
+#include "tf_owned_texture.h"
 #include "tf_flash_effect.h"
 #include "weapons/tf_flashbang.h"
 
@@ -27,6 +28,13 @@ void DrawFrame( float a )
 	pglColor4f( 1.0f, 1.0f, 1.0f, a );
 	RenderFSQ( glState.width, glState.height );
 }
+}
+
+// P15ca.19: from TF_FlashEffect_Reset (every VidInit): the frame is made again by the next capture
+void TF_FlashFrame_Release( void )
+{
+	tf_tex::Release( g_frameTex, "*tfflashframe", "flash" );
+	g_frameW = g_frameH = 0;
 }
 
 void TF_FlashEffect_Render( void )
@@ -49,10 +57,9 @@ void TF_FlashEffect_Render( void )
 
 	if( d.needCapture )
 	{
-		if( !g_frameTex.Initialized() || g_frameW != glState.width || g_frameH != glState.height )
+		if( !tf_tex::Valid( g_frameTex, "*tfflashframe", "flash" ) || g_frameW != glState.width || g_frameH != glState.height )
 		{
-			if( g_frameTex.Initialized() )
-				FREE_TEXTURE( g_frameTex );
+			tf_tex::Release( g_frameTex, "*tfflashframe", "flash" );	// P15ca.19: only while the slot still holds the frame
 			g_frameTex = CREATE_TEXTURE( "*tfflashframe", glState.width, glState.height, NULL, TF_COLORBUFFER );
 			g_frameW = glState.width;
 			g_frameH = glState.height;
@@ -63,7 +70,7 @@ void TF_FlashEffect_Render( void )
 	}
 
 	GL_Blend( GL_TRUE );
-	if( g_frameTex.Initialized() && d.captured && d.frame > 0.0f )
+	if( tf_tex::Valid( g_frameTex, "*tfflashframe", "flash" ) && d.captured && d.frame > 0.0f )
 	{
 		pglBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
 		DrawFrame( d.frame );

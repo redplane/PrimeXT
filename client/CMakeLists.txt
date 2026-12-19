@@ -56,6 +56,8 @@ list(APPEND CLDLL_SOURCES
 	"tf_shield_selftest.cpp"
 	"tf_view_frame.cpp"
 	"tf_flash_effect.cpp"
+	"tf_owned_texture.cpp"
+	"tf_hud_texture_selftest.cpp"
 	"tf_occlusion_selftest.cpp"
 	"tf_nav_selftest.cpp"
 	"tf_bot_selftest.cpp"

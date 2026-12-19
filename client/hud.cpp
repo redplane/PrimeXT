@@ -15,6 +15,7 @@
 
 #ifdef TF_DEV_TESTS
 extern void TF_HudStyle_RegisterSelfTest( void );
+extern void TF_HudTexture_RegisterSelfTest( void );	// P15ca.19
 extern void TF_Occlusion_RegisterSelfTest( void );	// P13q
 extern void TF_Killcam_RegisterSelfTest( void );	// P15ca.14
 extern void TF_Nav_RegisterSelfTest( void );	// P14b
@@ -101,6 +102,7 @@ void CHud :: Init( void )
 	gEngfuncs.pfnAddCommand( "-tfdrop", TfDropUp_f );
 #ifdef TF_DEV_TESTS
 	TF_HudStyle_RegisterSelfTest();
+	TF_HudTexture_RegisterSelfTest();	// P15ca.19
 	TF_Occlusion_RegisterSelfTest();	// P13q
 	TF_Killcam_RegisterSelfTest();	// P15ca.14
 	TF_Nav_RegisterSelfTest();	// P14b
