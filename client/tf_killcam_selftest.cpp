@@ -236,6 +236,58 @@ static void TestFinal( void )
 	Check( Near( RestartAt( 15.0f, 17.0f ), 17.0f ) && Near( RestartAt( 18.0f, 17.0f ), 18.0f ) && Near( RestartAt( 15.0f, 0.0f ), 15.0f ), "RestartAt" );
 }
 
+static void TestMarker( void )
+{
+	// P15ca.18
+	Check( Near( MarkerHeadHeight( true, false ), kMarkerHeadStanding ) && Near( MarkerHeadHeight( true, true ), kMarkerHeadDucking ) && Near( MarkerHeadHeight( false, false ), kMarkerHeadDead ) && Near( MarkerHeadHeight( false, true ), kMarkerHeadDead ), "MarkerHeadHeight" );
+	Check( Puppeted( 3, 5, 10 ), "Puppeted victim slot (the local player's slot too)" );
+	Check( !Puppeted( 5, 5, 10 ), "Puppeted killer is the camera, no puppet" );
+	Check( !Puppeted( 3, 5, 0 ), "Puppeted no samples" );
+	Check( !Puppeted( 0, 5, 10 ), "Puppeted slot 0" );
+
+	const MarkerLayout l = MarkerLayoutFor( 1600, 900, 60, 28 );
+	Check( l.top > 900 / 12 + 20 + 16 && l.bottom < 900 - 900 / 8 - 24, "MarkerLayout band clears the banner and the skip line" );
+
+	// on screen: the tag sits right over the head point
+	Marker m = PlaceMarker( l, 800.0f, 450.0f, false );
+	Check( !m.arrow && Near( m.x, 800.0f ) && Near( m.y, 450.0f - 14.0f ), "Marker on screen: over the head" );
+	// on screen but under the banner: pushed down into the band, no arrow
+	m = PlaceMarker( l, 800.0f, 20.0f, false );
+	Check( !m.arrow && m.y - 14.0f >= l.top - 0.01f, "Marker on screen under the banner: kept below it" );
+	// on screen near the skip line: pulled up
+	m = PlaceMarker( l, 800.0f, 880.0f, false );
+	Check( !m.arrow && m.y + 14.0f <= l.bottom + 0.01f, "Marker on screen at the bottom: kept above the skip line" );
+	// on screen at the left edge: the tag stays whole on screen
+	m = PlaceMarker( l, 2.0f, 450.0f, false );
+	Check( !m.arrow && m.x - 30.0f >= l.margin - 0.01f, "Marker at the left edge stays on screen" );
+	m = PlaceMarker( l, 1599.0f, 450.0f, false );
+	Check( !m.arrow && m.x + 30.0f <= 1600 - l.margin + 0.01f, "Marker at the right edge stays on screen" );
+
+	// off each edge: an arrow, pointing toward him, tag and arrow inside the band
+	struct { float px, py; const char *name; } off[] = { { -400.0f, 450.0f, "left" }, { 2000.0f, 450.0f, "right" }, { 800.0f, -300.0f, "top" }, { 800.0f, 1300.0f, "bottom" }, { -400.0f, -300.0f, "top-left" }, { 2000.0f, 1300.0f, "bottom-right" } };
+	for( int i = 0; i < 6; i++ )
+	{
+		m = PlaceMarker( l, off[i].px, off[i].py, false );
+		const float dx = off[i].px - 800.0f, dy = off[i].py - 450.0f;
+		const bool dirOk = m.arrow && ( m.arrowDirX * dx + m.arrowDirY * dy ) > 0.0f && Near( m.arrowDirX * m.arrowDirX + m.arrowDirY * m.arrowDirY, 1.0f, 0.001f );
+		const bool inside = m.x - 30.0f >= l.margin - 0.01f && m.x + 30.0f <= 1600 - l.margin + 0.01f && m.y - 14.0f >= l.top - 0.01f && m.y + 14.0f <= l.bottom + 0.01f
+			&& m.arrowX - kMarkerArrowSize >= l.margin - 0.01f && m.arrowX + kMarkerArrowSize <= 1600 - l.margin + 0.01f && m.arrowY - kMarkerArrowSize >= l.top - 0.01f && m.arrowY + kMarkerArrowSize <= l.bottom + 0.01f;
+		char name[64];
+		snprintf( name, sizeof( name ), "Marker off screen %s: arrow toward him, inside the band", off[i].name );
+		Check( dirOk && inside, name );
+	}
+	// the arrow is on the outside of the tag (farther from the centre than the tag)
+	m = PlaceMarker( l, -400.0f, 450.0f, false );
+	Check( m.arrowX < m.x - 30.0f && Near( m.arrowY, m.y, 0.5f ), "Marker left: arrow left of the tag" );
+	// behind the camera: the pixel carries the sign of the side, the marker pins to that side; a point on screen but behind is not "on screen"
+	m = PlaceMarker( l, 800.0f, 450.0f, true );
+	Check( m.arrow, "Marker behind the camera, centre pixel: arrow" );
+	m = PlaceMarker( l, 1400.0f + 5000.0f, 460.0f, true );
+	Check( m.arrow && m.x > 800.0f && m.arrowDirX > 0.9f, "Marker behind, to the right: pinned right" );
+	m = PlaceMarker( l, 800.0f, 450.0f, false );
+	Check( !m.arrow, "Marker dead centre: on screen" );
+}
+
 static void KillcamSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -247,6 +299,7 @@ static void KillcamSelfTest_f( void )
 	TestWire();
 	TestSampleAt();
 	TestFinal();
+	TestMarker();
 	gEngfuncs.Con_Printf( "tf_killcam_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

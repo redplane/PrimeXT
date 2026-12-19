@@ -655,6 +655,7 @@ void Frame( void )
 		else if( now >= g_burst.until )
 		{
 			g_burst.active = false;
+			vb->pev->takedamage = DAMAGE_AIM;	// P15ca.18: `near` made him immune until this staged kill
 			vb->m_LastHitGroup = 2; vb->m_iTfDamageHitgroup = 2;
 			vb->TakeDamage( kb->pev, kb->pev, 1000.0f, DMG_BULLET );
 		}
@@ -750,6 +751,7 @@ CBasePlayer *EnemyBot( CBasePlayer *of )
 }
 void Kill( CBasePlayer *killer, CBasePlayer *victim )
 {
+	victim->pev->takedamage = DAMAGE_AIM;
 	victim->m_LastHitGroup = HITGROUP_CHEST;
 	victim->m_iTfDamageHitgroup = HITGROUP_CHEST;
 	victim->TakeDamage( killer->pev, killer->pev, 1000.0f, DMG_BULLET );

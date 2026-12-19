@@ -247,9 +247,14 @@ void CreateEntities( void )
 	const double now = gEngfuncs.GetClientTime();
 	for( int slot = 1; slot < kSlots; slot++ )
 	{
-		if( slot == g_hdr.killer || g_tr[slot].samples.empty()) continue;
+		if( !Puppeted( slot, g_hdr.killer, (int)g_tr[slot].samples.size())) continue;	// P15ca.18: the victim is puppeted too, even when he is the local player
 		Sample s;
-		if( !SampleAt( g_tr[slot].samples, t, s )) continue;
+		if( !SampleAt( g_tr[slot].samples, t, s ))
+		{
+			// P15ca.18: the victim's body stays (his last recorded frame) until the replay ends
+			if( slot != g_hdr.victim || t <= g_tr[slot].samples.back().time ) continue;
+			s = g_tr[slot].samples.back();
+		}
 		cl_entity_t *e = gEngfuncs.GetEntityByIndex( slot );
 		if( !e || !e->model ) continue;
 		ShotEffects( slot, t, false, s );
@@ -292,6 +297,81 @@ bool SuppressEntity( int type, const struct cl_entity_s *ent )
 	return type == ET_PLAYER || ( ent && ent->player );
 }
 
+namespace
+{
+// P15ca.18: a filled triangle, one FillRGBA row per scan line (the victim marker: the pointer under the tag, the edge arrow)
+void FillTriangle( float x0, float y0, float x1, float y1, float x2, float y2, int r, int g, int b, int a )
+{
+	const float xs[3] = { x0, x1, x2 }, ys[3] = { y0, y1, y2 };
+	int top = (int)floorf( Q_min( ys[0], Q_min( ys[1], ys[2] )) ), bot = (int)ceilf( Q_max( ys[0], Q_max( ys[1], ys[2] )) );
+	for( int y = top; y <= bot; y++ )
+	{
+		const float fy = y + 0.5f;
+		float lo = 1.0e9f, hi = -1.0e9f;
+		for( int e = 0; e < 3; e++ )
+		{
+			const int n = ( e + 1 ) % 3;
+			const float ya = ys[e], yb = ys[n];
+			if(( fy < ya && fy < yb ) || ( fy > ya && fy > yb ) || ya == yb ) continue;
+			const float x = xs[e] + ( xs[n] - xs[e] ) * ( fy - ya ) / ( yb - ya );
+			lo = Q_min( lo, x ); hi = Q_max( hi, x );
+		}
+		if( hi >= lo ) FillRGBA( (int)floorf( lo ), y, Q_max( 1, (int)ceilf( hi - lo )), 1, r, g, b, a );
+	}
+}
+
+void DrawMarker( float t )
+{
+	const int v = g_hdr.victim;
+	if( v <= 0 || v >= kSlots || g_tr[v].samples.empty()) return;
+	// over the body until the replay ends: the last recorded sample holds after the track's end
+	Sample s;
+	const std::vector<Sample> &tr = g_tr[v].samples;
+	if( !SampleAt( tr, t, s )) s = t < tr.front().time ? tr.front() : tr.back();
+
+	char name[64] = "";
+	cl_entity_t *lp = gEngfuncs.GetLocalPlayer();
+	if( lp && lp->index == v ) snprintf( name, sizeof( name ), "YOU" );
+	else
+	{
+		gHUD.m_Scoreboard.GetAllPlayersInfo();
+		const char *n = g_PlayerInfoList[v].name;
+		snprintf( name, sizeof( name ), "%s", n && n[0] ? n : "PLAYER" );
+	}
+	const int textW = ConsoleStringLen( name ), boxH = 20, triH = 11;
+	const MarkerLayout lay = MarkerLayoutFor( ScreenWidth, ScreenHeight, textW + 16, boxH + 3 + triH );
+	Vector head( s.origin[0], s.origin[1], s.origin[2] + MarkerHeadHeight( s.alive, s.ducking )), scr;
+	const bool behind = WorldToScreen( head, scr ) != 0;
+	const Marker m = PlaceMarker( lay, scr[0], scr[1], behind );
+
+	// a dark box with a yellow rim behind the text (readable on any wall), the yellow triangle under it (or the edge arrow)
+	const int boxX = (int)m.x - lay.labelW / 2, boxY = (int)m.y - lay.labelH / 2;
+	FillRGBA( boxX, boxY, lay.labelW, boxH, 0, 0, 0, 170 );
+	FillRGBA( boxX, boxY, lay.labelW, 1, 255, 220, 0, 255 );
+	FillRGBA( boxX, boxY + boxH - 1, lay.labelW, 1, 255, 220, 0, 255 );
+	FillRGBA( boxX, boxY, 1, boxH, 255, 220, 0, 255 );
+	FillRGBA( boxX + lay.labelW - 1, boxY, 1, boxH, 255, 220, 0, 255 );
+	const int tx = (int)m.x - textW / 2, ty = boxY + 3;
+	const float triX = m.x, triY = (float)( boxY + boxH + 3 );
+	for( int pass = 0; pass < 2; pass++ )
+	{
+		const int o = pass == 0 ? 1 : 0;		// pass 0: the dark shadow, pass 1: the bright yellow
+		const int r = pass == 0 ? 0 : 255, g = pass == 0 ? 0 : 220, b = 0;
+		gEngfuncs.pfnDrawSetTextColor( r / 255.0f, g / 255.0f, b / 255.0f );
+		DrawConsoleString( tx + o, ty + o, name );
+		if( pass == 1 ) DrawConsoleString( tx + 1, ty, name );	// a second pass one pixel right: heavier letters
+		if( !m.arrow )
+			FillTriangle( triX - 9 + o, triY + o, triX + 9 + o, triY + o, triX + o, triY + triH + o, r, g, b, 255 );
+		else
+		{
+			const float dx = m.arrowDirX, dy = m.arrowDirY, nx = -dy, ny = dx, L = kMarkerArrowSize;
+			const float ax = m.arrowX + o, ay = m.arrowY + o;
+			FillTriangle( ax + dx * L, ay + dy * L, ax - dx * L * 0.6f + nx * L * 0.8f, ay - dy * L * 0.6f + ny * L * 0.8f, ax - dx * L * 0.6f - nx * L * 0.8f, ay - dy * L * 0.6f - ny * L * 0.8f, r, g, b, 255 );
+		}
+	}
+}
+}
+
 void DrawBanner( void )
 {
 	if( !Active()) return;
@@ -327,5 +407,7 @@ void DrawBanner( void )
 	if( f > 1.0f ) f = 1.0f;
 	FillRGBA( bx, by, bw, bh, 255, 255, 255, 60 );
 	FillRGBA( bx, by, (int)( bw * f ), bh, 255, 255, 255, 220 );
+
+	DrawMarker( t );	// P15ca.18: which body was the victim
 }
 }

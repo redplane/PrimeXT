@@ -418,7 +418,7 @@ void CStudioModelRenderer :: StudioSetUpTransform( void )
 		// P13h: a duck / unduck moves the origin by the hull difference (18 units); that is not a stair
 		{
 			int hull = e->curstate.usehull;
-			if( e->index == gEngfuncs.GetLocalPlayer()->index && e->player )
+			if( e->index == gEngfuncs.GetLocalPlayer()->index && e->player && !tf_killcam_client::Active())
 				hull = gEngfuncs.pEventAPI->EV_LocalPlayerDucking() ? 1 : 0;
 			if( tf_stair::ShouldReset( m_pModelInstance->lerp.stairhull, hull, FBitSet( e->curstate.effects, EF_NOINTERP ) != 0, e->curstate.onground != -1, e->curstate.movetype ))
 				disable_smooth = true;

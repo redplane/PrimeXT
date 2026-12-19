@@ -278,4 +278,62 @@ bool SampleAt( const std::vector<Sample> &track, float t, Sample &out )
 	out.viewHeight = a.viewHeight + ( b.viewHeight - a.viewHeight ) * f;
 	return true;
 }
+float MarkerHeadHeight( bool alive, bool ducking )
+{
+	if( !alive ) return kMarkerHeadDead;
+	return ducking ? kMarkerHeadDucking : kMarkerHeadStanding;
+}
+
+MarkerLayout MarkerLayoutFor( int screenW, int screenH, int labelW, int labelH )
+{
+	MarkerLayout l;
+	l.screenW = screenW; l.screenH = screenH; l.labelW = labelW; l.labelH = labelH;
+	l.top = screenH / 12 + 48;			// under the two banner lines (DrawBanner: top = H / 12, second line at top + 20)
+	l.bottom = screenH - screenH / 8 - 32;		// over "SPACE: skip" (H - H / 8 - 24) and the progress bar
+	l.margin = 8;
+	return l;
+}
+
+bool Puppeted( int slot, int killerSlot, int sampleCount )
+{
+	return slot > 0 && slot != killerSlot && sampleCount > 0;
+}
+
+static float ClampF( float v, float lo, float hi ) { return v < lo ? lo : ( v > hi ? hi : v ); }
+
+Marker PlaceMarker( const MarkerLayout &l, float px, float py, bool behind )
+{
+	Marker m = {};
+	const float hw = l.labelW * 0.5f, hh = l.labelH * 0.5f;
+	if( !behind && px >= 0.0f && px <= l.screenW && py >= 0.0f && py <= l.screenH )
+	{
+		// on screen: the tag sits right over the head point, kept inside the safe band
+		m.x = ClampF( px, l.margin + hw, l.screenW - l.margin - hw );
+		m.y = ClampF( py - hh, l.top + hh, l.bottom - hh );
+		return m;
+	}
+	// off screen or behind the camera: pinned on the border of the safe band, an arrow outside the tag pointing to him
+	float dx = px - l.screenW * 0.5f, dy = py - l.screenH * 0.5f;
+	float len = sqrtf( dx * dx + dy * dy );
+	if( len < 0.001f ) { dx = 1.0f; dy = 0.0f; len = 1.0f; }
+	dx /= len; dy /= len;
+	const float pad = kMarkerArrowGap + kMarkerArrowSize * 2.0f;
+	const float left = l.margin + hw + pad, right = l.screenW - l.margin - hw - pad;
+	const float up = l.top + hh + pad, down = l.bottom - hh - pad;
+	const float cx = ( left + right ) * 0.5f, cy = ( up + down ) * 0.5f, rw = ( right - left ) * 0.5f, rh = ( down - up ) * 0.5f;
+	float t = 1.0e9f;
+	if( fabsf( dx ) > 1.0e-4f ) t = rw / fabsf( dx );
+	if( fabsf( dy ) > 1.0e-4f && rh / fabsf( dy ) < t ) t = rh / fabsf( dy );
+	m.arrow = true;
+	m.x = cx + dx * t;
+	m.y = cy + dy * t;
+	// the arrow sits just outside the tag along the direction (the distance from the tag centre to its box edge along the ray)
+	float ext = 1.0e9f;
+	if( fabsf( dx ) > 1.0e-4f ) ext = hw / fabsf( dx );
+	if( fabsf( dy ) > 1.0e-4f && hh / fabsf( dy ) < ext ) ext = hh / fabsf( dy );
+	m.arrowDirX = dx; m.arrowDirY = dy;
+	m.arrowX = m.x + dx * ( ext + kMarkerArrowGap );
+	m.arrowY = m.y + dy * ( ext + kMarkerArrowGap );
+	return m;
+}
 }
