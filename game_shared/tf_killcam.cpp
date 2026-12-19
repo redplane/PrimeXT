@@ -149,6 +149,9 @@ static int QMs( float t ) { return Clamp( (int)floorf( t * 1000.0f + 0.5f ), 0, 
 static int QMsSigned( float t ) { return Clamp( (int)floorf( t * 1000.0f + 0.5f ), -32768, 32767 ) & 0xFFFF; }	// a time that may lie before the window start
 static int QFixed( float v ) { return Clamp( (int)floorf( v * 256.0f + 0.5f ), -32768, 32767 ) & 0xFFFF; }	// 8.8
 static float DFixed( int q ) { return (float)(short)q / 256.0f; }
+// P15ca.18.2: unsigned 10.6 for a frame (the 0..255 studio frame needs the full range: 8.8 signed clamped it at 128; a gait frame is 0..numframes)
+static int QFrame( float v ) { return Clamp( (int)floorf( v * 64.0f + 0.5f ), 0, 65535 ); }
+static float DFrame( int q ) { return (float)q / 64.0f; }
 
 static const int kHeaderBytes = 1 + 5 + 4 + 2 + 2 + 2;
 
@@ -174,8 +177,8 @@ bool DecodeHeader( const unsigned char *in, int len, Header &h )
 	return true;
 }
 
-// sample: ms(2) origin(9) pitch(2) yaw(2) viewHeight(2) seq(2) gait(2) frame(2) rate(2) wmodel(2) vmodel(2) anim(1) animStartMs(2) flags(1) team(1) = 34
-static const int kSampleBytes = 34;
+// sample: ms(2) origin(9) pitch(2) yaw(2) viewHeight(2) seq(2) gait(2) frame(2) rate(2) gaitframe(2) wmodel(2) vmodel(2) anim(1) animStartMs(2) flags(1) team(1) = 36
+static const int kSampleBytes = 36;
 static const int kTrackHead = 1 + 1 + 2;
 
 int EncodeTrackChunk( int slot, const Sample *s, int count, float windowStart, unsigned char *out, int cap, int &written )
@@ -193,7 +196,7 @@ int EncodeTrackChunk( int slot, const Sample *s, int count, float windowStart, u
 		PutU24( p, QPos( a.origin[0] )); PutU24( p, QPos( a.origin[1] )); PutU24( p, QPos( a.origin[2] ));
 		PutU16( p, QAng( a.pitch )); PutU16( p, QAng( a.yaw )); PutU16( p, QFixed( a.viewHeight ));
 		PutU16( p, a.sequence ); PutU16( p, a.gaitSequence );
-		PutU16( p, QFixed( a.frame )); PutU16( p, QFixed( a.framerate ));
+		PutU16( p, QFrame( a.frame )); PutU16( p, QFixed( a.framerate )); PutU16( p, QFrame( a.gaitFrame ));
 		PutU16( p, a.weaponModel ); PutU16( p, a.viewModel );
 		PutU8( p, a.weaponAnim ); PutU16( p, QMsSigned( a.weaponAnimStart - windowStart ));
 		PutU8( p, ( a.alive ? 1 : 0 ) | ( a.ducking ? 2 : 0 )); PutU8( p, a.team );
@@ -216,7 +219,7 @@ bool DecodeTrackChunk( const unsigned char *in, int len, float windowStart, int 
 		a.origin[0] = DPos( GetU24( p )); a.origin[1] = DPos( GetU24( p )); a.origin[2] = DPos( GetU24( p ));
 		a.pitch = DAng( GetU16( p )); a.yaw = DAng( GetU16( p )); a.viewHeight = DFixed( GetU16( p ));
 		a.sequence = (short)GetU16( p ); a.gaitSequence = (short)GetU16( p );
-		a.frame = DFixed( GetU16( p )); a.framerate = DFixed( GetU16( p ));
+		a.frame = DFrame( GetU16( p )); a.framerate = DFixed( GetU16( p )); a.gaitFrame = DFrame( GetU16( p ));
 		a.weaponModel = (short)GetU16( p ); a.viewModel = (short)GetU16( p );
 		a.weaponAnim = (unsigned char)GetU8( p ); a.weaponAnimStart = windowStart + (short)GetU16( p ) / 1000.0f;
 		int fl = GetU8( p ); a.alive = ( fl & 1 ) != 0; a.ducking = ( fl & 2 ) != 0;
@@ -259,7 +262,15 @@ bool DecodeShots( const unsigned char *in, int len, float windowStart, int &slot
 	return true;
 }
 
-bool SampleAt( const std::vector<Sample> &track, float t, Sample &out )
+float LerpGaitFrame( float a, float b, float f, float gaitFrames )
+{
+	if( b >= a ) return a + ( b - a ) * f;
+	if( gaitFrames <= 0.0f || a - b < gaitFrames * 0.5f ) return a + ( b - a ) * f;	// unknown length, or a small step back: no wrap
+	float v = a + ( b + gaitFrames - a ) * f;
+	return v >= gaitFrames ? v - gaitFrames : v;
+}
+
+bool SampleAt( const std::vector<Sample> &track, float t, Sample &out, float gaitFrames )
 {
 	if( track.empty() || t < track.front().time || t > track.back().time ) return false;
 	size_t i = 0;
@@ -276,6 +287,7 @@ bool SampleAt( const std::vector<Sample> &track, float t, Sample &out )
 	out.pitch = a.pitch + WrapDeg( b.pitch - a.pitch ) * f;
 	out.yaw = WrapDeg( a.yaw + WrapDeg( b.yaw - a.yaw ) * f );
 	out.viewHeight = a.viewHeight + ( b.viewHeight - a.viewHeight ) * f;
+	if( a.gaitSequence == b.gaitSequence ) out.gaitFrame = LerpGaitFrame( a.gaitFrame, b.gaitFrame, f, gaitFrames );
 	return true;
 }
 float MarkerHeadHeight( bool alive, bool ducking )
