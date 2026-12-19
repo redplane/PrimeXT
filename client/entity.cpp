@@ -414,6 +414,7 @@ static void TF_VmFlash_Spawn( const Vector &pos )
 		return;
 	pTemp->entity.curstate.rendermode = kRenderTransAdd;
 	pTemp->entity.curstate.renderamt = 255;
+	tf_killcam_client::MarkReplayTempEntity( pTemp );	// P15ca.18.3
 	pTemp->entity.curstate.framerate = 0;
 	pTemp->entity.curstate.frame = g_vmFlash.frame;
 	pTemp->entity.curstate.renderfx = 0;
@@ -506,6 +507,7 @@ void HUD_MuzzleFlash( const cl_entity_t *e, const Vector &pos, const Vector &fwd
 	const float scale = tf_muzzle_flash::Scale( weaponId, viewModel );
 	VectorAngles( -fwd, flash_angles );
 
+	tf_killcam_client::MarkReplayTempEntity( pTemp );	// P15ca.18.3
 	pTemp->entity.curstate.rendermode = kRenderTransAdd;
 	pTemp->entity.curstate.renderamt = 255;
 	pTemp->entity.curstate.framerate = 0;
@@ -790,6 +792,11 @@ void DLLEXPORT HUD_TempEntUpdate (
 {
 	static int gTempEntFrame = 0;
 	TEMPENTITY *pTemp, *pnext, *pprev;
+	// P15ca.18.3: a killcam plays no sound of a live temp entity (a bouncing shell, a gib); the entities themselves are hidden in HUD_AddEntity
+	static void (*s_playSound)( TEMPENTITY *, float ) = nullptr;
+	s_playSound = Callback_TempEntPlaySound;
+	struct Gate { static void Sound( TEMPENTITY *t, float damp ) { if( !tf_killcam_client::MuteTempSound() && s_playSound ) s_playSound( t, damp ); } };
+	Callback_TempEntPlaySound = Gate::Sound;
 	float freq, gravity, gravitySlow, life, fastFreq;
 
 	// P15j: the round restart cleaned the map: every temporary entity ends now

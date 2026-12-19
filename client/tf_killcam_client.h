@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 struct ref_params_s;
 struct cl_entity_s;
+struct tempent_s;
 
 namespace tf_killcam_client
 {
@@ -22,7 +23,12 @@ bool HidesHud( void );					// the normal HUD is replaced by the banner
 void CalcRefdef( struct ref_params_s *pparams );	// the eye and the view model of the killer
 void CreateEntities( void );				// HUD_CreateEntities: puppets and shot effects
 bool SuppressEntity( int type, const struct cl_entity_s *ent );	// HUD_AddEntity: true = do not draw (the live players)
-void DrawBanner( void );				// instead of the HUD
+void DrawBanner( void );
+void MarkReplayTempEntity( struct tempent_s *pTemp );	// P15ca.18.3: a temp entity the replay itself made (its muzzle flash) stays drawn while the live ones are hidden
+bool DropLiveEvent( void );				// P15ca.18.3: a live gunfire / impact event while a replay plays: true = drop it (counted)
+bool MuteTempSound( void );				// P15ca.18.3: a live temp entity wants to play a sound (a shell bounce): true = mute it (counted)
+bool MuteLive( void );					// P15ca.18.3: a replay is playing: no live temp entity sound, beam, particle, tracer or engine light
+				// instead of the HUD
 #ifdef TF_DEV_TESTS
 bool DebugSmooth( void );	// test build: tf_dev_killcam_smooth 1 brings the old stair smoothing back
 float DebugSampleZ( int slot );	// P15ca.18.1: the recorded origin z the puppet of this slot was given this frame

@@ -48,6 +48,8 @@ GNU General Public License for more details.
 #include "scout_fire_event.h"
 #include "firemode_event.h"
 #include "game_event_utils.h"
+#include "tf_killcam.h"
+#include "tf_killcam_client.h"
 #include "weapons/tf_weapon_assets.h"
 
 // P11a: every Half-Life weapon fire event handler was removed with the weapons. Tactical Force weapons
@@ -88,6 +90,7 @@ CGameEventManager::CGameEventManager()
 void CGameEventManager::RegisterColtPythonEvents()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("coltpython"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CColtPythonFireEvent event(args);
 		event.Execute();
 	});
@@ -96,6 +99,7 @@ void CGameEventManager::RegisterColtPythonEvents()
 void CGameEventManager::RegisterFamasG2Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("famasg2"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CFamasG2FireEvent event(args);
 		event.Execute();
 	});
@@ -104,6 +108,7 @@ void CGameEventManager::RegisterFamasG2Events()
 void CGameEventManager::RegisterAugA3Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("aug"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CAugA3FireEvent event(args);
 		event.Execute();
 	});
@@ -112,6 +117,7 @@ void CGameEventManager::RegisterAugA3Events()
 void CGameEventManager::RegisterAR10Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("ar10"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CAR10FireEvent event(args);
 		event.Execute();
 	});
@@ -120,6 +126,7 @@ void CGameEventManager::RegisterAR10Events()
 void CGameEventManager::RegisterMP7Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("mp7"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CMP7FireEvent event(args);
 		event.Execute();
 	});
@@ -128,6 +135,7 @@ void CGameEventManager::RegisterMP7Events()
 void CGameEventManager::RegisterP90Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("p90"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CP90FireEvent event(args);
 		event.Execute();
 	});
@@ -136,6 +144,7 @@ void CGameEventManager::RegisterP90Events()
 void CGameEventManager::RegisterDragunovEvents()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("dragunov"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CDragunovFireEvent event(args);
 		event.Execute();
 	});
@@ -144,6 +153,7 @@ void CGameEventManager::RegisterDragunovEvents()
 void CGameEventManager::RegisterHKUSPEvents()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("hkusp"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CHKUSPFireEvent event(args);
 		event.Execute();
 	});
@@ -152,6 +162,7 @@ void CGameEventManager::RegisterHKUSPEvents()
 void CGameEventManager::RegisterAWPEvents()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("awp"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CAWPFireEvent event(args);
 		event.Execute();
 	});
@@ -161,6 +172,7 @@ void CGameEventManager::RegisterScopeEvents()
 {
 	// P12q: the zoom click of every scoped weapon (iparam1 = weapon id, the sound comes from its tf_scope row)
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("scopezoom"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CScopeZoomEvent event(args);
 		event.Execute();
 	});
@@ -169,6 +181,7 @@ void CGameEventManager::RegisterScopeEvents()
 void CGameEventManager::RegisterM3Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("m3"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CM3FireEvent event(args);
 		event.Execute();
 	});
@@ -177,6 +190,7 @@ void CGameEventManager::RegisterM3Events()
 void CGameEventManager::RegisterXM1014Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("xm1014"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CXM1014FireEvent event(args);
 		event.Execute();
 	});
@@ -185,6 +199,7 @@ void CGameEventManager::RegisterXM1014Events()
 void CGameEventManager::RegisterSerbuEvents()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("serbu"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CSerbuFireEvent event(args);
 		event.Execute();
 	});
@@ -193,6 +208,7 @@ void CGameEventManager::RegisterSerbuEvents()
 void CGameEventManager::RegisterGlock18Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("glock18"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CGlock18FireEvent event(args);
 		event.Execute();
 	});
@@ -201,6 +217,7 @@ void CGameEventManager::RegisterGlock18Events()
 void CGameEventManager::RegisterDeagleEvents()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("deagle"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CDeagleFireEvent event(args);
 		event.Execute();
 	});
@@ -209,6 +226,7 @@ void CGameEventManager::RegisterDeagleEvents()
 void CGameEventManager::RegisterFiveSevenEvents()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("fiveseven"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CFiveSevenFireEvent event(args);
 		event.Execute();
 	});
@@ -217,6 +235,7 @@ void CGameEventManager::RegisterFiveSevenEvents()
 void CGameEventManager::RegisterBerettaM9Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("berettam9"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CBerettaM9FireEvent event(args);
 		event.Execute();
 	});
@@ -225,6 +244,7 @@ void CGameEventManager::RegisterBerettaM9Events()
 void CGameEventManager::RegisterP228Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("p228"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CP228FireEvent event(args);
 		event.Execute();
 	});
@@ -233,6 +253,7 @@ void CGameEventManager::RegisterP228Events()
 void CGameEventManager::RegisterGalilEvents()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("galil"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CGalilFireEvent event(args);
 		event.Execute();
 	});
@@ -241,6 +262,7 @@ void CGameEventManager::RegisterGalilEvents()
 void CGameEventManager::RegisterAK47Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("ak47"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CAK47FireEvent event(args);
 		event.Execute();
 	});
@@ -249,6 +271,7 @@ void CGameEventManager::RegisterAK47Events()
 void CGameEventManager::RegisterMac10Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("mac10"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CMac10FireEvent event(args);
 		event.Execute();
 	});
@@ -257,6 +280,7 @@ void CGameEventManager::RegisterMac10Events()
 void CGameEventManager::RegisterSG552Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("sg552"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CSG552FireEvent event(args);
 		event.Execute();
 	});
@@ -265,6 +289,7 @@ void CGameEventManager::RegisterSG552Events()
 void CGameEventManager::RegisterMP5Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("mp5"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CMP5FireEvent event(args);
 		event.Execute();
 	});
@@ -273,6 +298,7 @@ void CGameEventManager::RegisterMP5Events()
 void CGameEventManager::RegisterTMPEvents()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("tmp"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CTMPFireEvent event(args);
 		event.Execute();
 	});
@@ -281,6 +307,7 @@ void CGameEventManager::RegisterTMPEvents()
 void CGameEventManager::RegisterUMP45Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("ump45"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CUMP45FireEvent event(args);
 		event.Execute();
 	});
@@ -289,6 +316,7 @@ void CGameEventManager::RegisterUMP45Events()
 void CGameEventManager::RegisterM4A1Events()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("m4a1"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CM4A1FireEvent event(args);
 		event.Execute();
 	});
@@ -297,6 +325,7 @@ void CGameEventManager::RegisterM4A1Events()
 void CGameEventManager::RegisterScoutEvents()
 {
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("scout"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CScoutFireEvent event(args);
 		event.Execute();
 	});
@@ -306,6 +335,7 @@ void CGameEventManager::RegisterFireModeEvents()
 {
 	// P12o: the switch_fire_mode click, shared by every weapon
 	gEngfuncs.pfnHookEvent(TF_WEAPON_EVENT("firemode"), [](event_args_s *args) {
+		if( tf_killcam_client::DropLiveEvent()) return;	// P15ca.18.3: a killcam shows only the past
 		CFireModeEvent event(args);
 		event.Execute();
 	});

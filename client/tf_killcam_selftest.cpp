@@ -236,6 +236,35 @@ static FinalFacts GoodFinal( void )
 	return f;
 }
 
+static void TestNoPresent( void )
+{
+	LiveEntityFacts f = {};
+	Check( LiveEntityReachesWatcher( f ), "NoPresent plain static entity reaches" );
+	f = {}; f.isHost = true; f.isPlayerOrNpc = true; f.hasOwner = true;
+	Check( LiveEntityReachesWatcher( f ), "NoPresent host reaches" );
+	f = {}; f.isPlayerOrNpc = true;
+	Check( !LiveEntityReachesWatcher( f ), "NoPresent player or npc dropped" );
+	f = {}; f.isPlayerOrNpc = true; f.isBrushModel = true;
+	Check( !LiveEntityReachesWatcher( f ), "NoPresent npc beats brush" );
+	f = {}; f.isBrushModel = true;
+	Check( LiveEntityReachesWatcher( f ), "NoPresent brush (door) reaches" );
+	f = {}; f.isBrushModel = true; f.hasOwner = true;
+	Check( !LiveEntityReachesWatcher( f ), "NoPresent owned brush dropped" );
+	f = {}; f.movesFreely = true;
+	Check( !LiveEntityReachesWatcher( f ), "NoPresent grenade or projectile dropped" );
+	f = {}; f.hasOwner = true;
+	Check( !LiveEntityReachesWatcher( f ), "NoPresent owned effect dropped" );
+	Check( TempEntityNeedsSplit( true, kSvcTempEntity, true ), "NoPresent broadcast TE split with a watcher" );
+	Check( !TempEntityNeedsSplit( true, kSvcTempEntity, false ), "NoPresent broadcast TE untouched with no watcher" );
+	Check( !TempEntityNeedsSplit( false, kSvcTempEntity, true ), "NoPresent PVS TE not split" );
+	Check( !TempEntityNeedsSplit( true, 9, true ), "NoPresent other broadcast message not split" );
+	Check( ClientDrawsTempEntity( false, 0 ), "NoPresent live tent drawn outside a replay" );
+	Check( !ClientDrawsTempEntity( true, 0 ), "NoPresent live tent hidden in a replay" );
+	Check( !ClientDrawsTempEntity( true, 0x1234 ), "NoPresent wrong mark hidden" );
+	Check( ClientDrawsTempEntity( true, kReplayMark ), "NoPresent replay tent drawn" );
+	Check( ClientRunsLiveEvent( false ) && !ClientRunsLiveEvent( true ), "NoPresent live events dropped in a replay" );
+}
+
 static void TestFinal( void )
 {
 	using W = tf_round_rules::Why;
@@ -330,6 +359,7 @@ static void KillcamSelfTest_f( void )
 	TestSampleAt();
 	TestFinal();
 	TestMarker();
+	TestNoPresent();
 	gEngfuncs.Con_Printf( "tf_killcam_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

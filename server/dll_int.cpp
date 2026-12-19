@@ -32,6 +32,7 @@
 #include	"weapons/tf_map_filter.h"
 #include	"entities/tf_removed_item.h"
 #include	"filesystem_utils.h"
+#include	"tf_killcam_gate.h"
 
 // Holds engine functionality callbacks
 enginefuncs_t g_engfuncs;
@@ -53,6 +54,7 @@ extern "C"
 		if (g_iXashEngineBuildNumber <= 0)
 			g_iXashEngineBuildNumber = (int)CVAR_GET_FLOAT("buildnum");
 		gpGlobals = pGlobals;
+		tf_killcam_gate::Install();	// P15ca.18.3: a killcam shows only the past (sounds and temp entities held back from its watcher)
 
 		if (!fs::Initialize()) {
 			g_engfuncs.pfnAlertMessage(at_error, "Failed to initialize filesystem interface in server library\n");
@@ -105,7 +107,7 @@ static DLL_FUNCTIONS gFunctionTable =
 
 	Sys_Error,		// pfnSys_Error             Called when engine has encountered an error
 
-	PM_Move,			// pfnPM_Move
+	tf_killcam_gate::PmMove,			// pfnPM_Move (P15ca.18.3: PM_Move, its sounds held back from a killcam watcher)
 	PM_Init,			// pfnPM_Init               Server version of player movement initialization
 	nullptr,		// pfnPM_FindTextureType
 	

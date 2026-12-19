@@ -65,6 +65,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_kill_mark_server.cpp"
 	"tf_spectate.cpp"	# P15ca.15
 	"tf_killcam_server.cpp"
+	"tf_killcam_gate.cpp"	# P15ca.18.3
 	"tf_intermission_join.cpp"
 	"tf_player_grenade.cpp"
 	"tf_player_melee.cpp"

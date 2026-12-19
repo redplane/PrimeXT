@@ -19,6 +19,7 @@ GNU General Public License for more details.
 #include "pm_defs.h"
 #include "event_api.h"
 #include "gl_local.h"
+#include "tf_killcam_client.h"
 #include "gl_studio.h"
 #include "gl_world.h"
 #include "gl_grass.h"
@@ -491,7 +492,7 @@ void R_SetupDynamicLights( void )
 		// NOTE: here we copies dlight settings 'as-is'
 		// without reallocating by key because key may
 		// be set indirectly without call CL_AllocDlight
-		if( dl->die < GET_CLIENT_TIME() || !dl->radius )
+		if( dl->die < GET_CLIENT_TIME() || !dl->radius || tf_killcam_client::MuteLive())	// P15ca.18.3: the engine's lights (explosions, flashes) are the live game's
 		{
 			// light is expired. Clear it
 			memset( pl, 0, sizeof( *pl ));

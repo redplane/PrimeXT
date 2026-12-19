@@ -17,6 +17,7 @@ GNU General Public License for more details.
 #include "utils.h"
 #include "entity_types.h"
 #include "gl_local.h"
+#include "tf_killcam_client.h"
 #include <mathlib.h>
 #include "gl_aurora.h"
 #include "gl_rpart.h"
@@ -872,6 +873,9 @@ void R_DrawParticles( qboolean trans )
 
 	if( FBitSet( RI->params, ( RP_ENVVIEW|RP_SKYVIEW )))
 		return;
+
+	if( tf_killcam_client::MuteLive())
+		return;	// P15ca.18.3: the engine's beams, particles and tracers are the live game's: a killcam shows only the past
 
 	GL_DEBUG_SCOPE();
 	RI->view.port.WriteToArray(rvp.viewport);

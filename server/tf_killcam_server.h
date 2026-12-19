@@ -29,6 +29,8 @@ void OnWeaponAnim( CBasePlayer *pl, int anim );		// the view model animation sta
 void OnKilled( CBasePlayer *victim, entvars_s *pevAttacker, entvars_s *pevInflictor );
 bool Holds( const CBasePlayer *pl );			// a killcam of this player is streaming or playing: PlayerDeathThink waits
 bool InKillcam( const edict_s *host );			// AddToFullPack: no live player, item or bomb is sent to this client
+bool Watching( const edict_s *host );			// P15ca.18.3: the replay is playing for this client (not streaming, not skipped)
+int WatcherEdicts( edict_s **out, int cap );		// P15ca.18.3: the clients a replay is playing for; returns how many
 bool CameraOrigin( const edict_s *host, Vector &out );	// the replay eye at the server's playback time
 void OnButtons( CBasePlayer *pl );			// skip on IN_JUMP pressed
 void ClientReady( CBasePlayer *pl );			// client command tf_killcam_ready
