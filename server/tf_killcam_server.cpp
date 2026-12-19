@@ -173,6 +173,14 @@ void Record( CBasePlayer *p, int i, float now )
 	s.alive = p->IsAlive() != 0;
 	s.ducking = ( p->pev->flags & FL_DUCKING ) != 0;
 	s.team = (unsigned char)(int)p->m_tfTeam;
+#ifdef TF_DEV_TESTS
+	if( !s.alive )
+	{
+		TraceResult tr;
+		UTIL_TraceHull( p->pev->origin, p->pev->origin - Vector( 0, 0, 120 ), ignore_monsters, human_hull, p->edict(), &tr );
+		ALERT( at_console, "TFKCREC alive=%d slot=%d t=%.2f z=%.1f hullfloor=%.1f gap=%.1f minsz=%.1f flags=0x%x movetype=%d seq=%d velz=%.0f\n", s.alive ? 1 : 0, i, now, p->pev->origin.z, tr.vecEndPos.z, p->pev->origin.z - tr.vecEndPos.z, p->pev->mins.z, p->pev->flags, p->pev->movetype, p->pev->sequence, p->pev->velocity.z );
+	}
+#endif
 	r.head = ( r.head + 1 ) % kRing;
 	if( r.count < kRing ) r.count++;
 }

@@ -23,4 +23,8 @@ void CalcRefdef( struct ref_params_s *pparams );	// the eye and the view model o
 void CreateEntities( void );				// HUD_CreateEntities: puppets and shot effects
 bool SuppressEntity( int type, const struct cl_entity_s *ent );	// HUD_AddEntity: true = do not draw (the live players)
 void DrawBanner( void );				// instead of the HUD
+#ifdef TF_DEV_TESTS
+bool DebugSmooth( void );	// test build: tf_dev_killcam_smooth 1 brings the old stair smoothing back
+float DebugSampleZ( int slot );	// P15ca.18.1: the recorded origin z the puppet of this slot was given this frame
+#endif
 }
