@@ -23,6 +23,7 @@ GNU General Public License for more details.
 #include "gl_minimap.h"
 #include "minimap_markers.h"
 #include "hud_font_metrics.h"
+#include "tf_owned_texture.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -207,17 +208,16 @@ static TextureHandle MakeWedge( const char *name, float halfDeg )
 	return CREATE_TEXTURE( name, S, S, pixels, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
 }
 
-static void FreeMask( TextureHandle &h )
+// P15ca.19: frees only a texture the minimap still owns (`name` is the name it was made under)
+static void FreeMask( TextureHandle &h, const char *name )
 {
-	if( h.Initialized( ))
-		FREE_TEXTURE( h );
-	h = TextureHandle::Null();
+	tf_tex::Release( h, name, "minimap" );
 }
 
 static void BuildMasks( void )
 {
-	FreeMask( g_hCircleS ); FreeMask( g_hCircleL ); FreeMask( g_hDiamond ); FreeMask( g_hArrow );
-	FreeMask( g_hTriangle ); FreeMask( g_hBorder ); FreeMask( g_hWedge ); FreeMask( g_hSkirt );
+	FreeMask( g_hCircleS, "*minimap_circle_s" ); FreeMask( g_hCircleL, "*minimap_circle_l" ); FreeMask( g_hDiamond, "*minimap_diamond" ); FreeMask( g_hArrow, "*minimap_arrow" );
+	FreeMask( g_hTriangle, "*minimap_triangle" ); FreeMask( g_hBorder, "*minimap_ring" ); FreeMask( g_hWedge, "*minimap_wedge" ); FreeMask( g_hSkirt, "*minimap_skirt" );
 	g_iBorderPx = -1;
 	g_iBorderAlpha = -1;
 
@@ -229,6 +229,33 @@ static void BuildMasks( void )
 	g_hSkirt = MakeSkirt( "*minimap_skirt" );
 	g_hWedge = MakeWedge( "*minimap_wedge", 45.0f );	// the default FOV (90); rebuilt on a FOV change
 	g_iWedgeFov = 90;
+}
+
+// P15ca.19: the masks (the ring and the wedge are rebuilt where they are drawn) and the white texture a map change freed or another texture took
+static bool MasksLive( void )
+{
+	bool ok = tf_tex::Valid( g_hCircleS, "*minimap_circle_s", "minimap" );
+	ok = tf_tex::Valid( g_hCircleL, "*minimap_circle_l", "minimap" ) && ok;
+	ok = tf_tex::Valid( g_hDiamond, "*minimap_diamond", "minimap" ) && ok;
+	ok = tf_tex::Valid( g_hArrow, "*minimap_arrow", "minimap" ) && ok;
+	ok = tf_tex::Valid( g_hTriangle, "*minimap_triangle", "minimap" ) && ok;
+	ok = tf_tex::Valid( g_hSkirt, "*minimap_skirt", "minimap" ) && ok;
+	return ok;
+}
+
+static void MakeWhite( void )
+{
+	const byte white[4] = { 255, 255, 255, 255 };
+	FreeMask( g_hWhite, "*minimap_white" );
+	g_hWhite = CREATE_TEXTURE( "*minimap_white", 1, 1, white, TF_NOMIPMAP | TF_NEAREST | TF_CLAMP | TF_HAS_ALPHA );
+}
+
+static void EnsureMinimapTextures( void )
+{
+	if( !tf_tex::Valid( g_hWhite, "*minimap_white", "minimap" ))
+		MakeWhite();
+	if( !MasksLive( ))
+		BuildMasks();
 }
 
 /*
@@ -330,9 +357,9 @@ static void Tri_GradientRing( const MinimapMath::RadarLayout &L, const hud_style
 {
 	BuildRimTable();
 	const int alphaByte = (int)( bound( 0.0f, opacity, 1.0f ) * 255.0f + 0.5f );
-	if( L.borderPx != g_iBorderPx || alphaByte != g_iBorderAlpha || !g_hBorder.Initialized( ))
+	if( L.borderPx != g_iBorderPx || alphaByte != g_iBorderAlpha || !tf_tex::Valid( g_hBorder, "*minimap_ring", "minimap" ))
 	{
-		FreeMask( g_hBorder );
+		FreeMask( g_hBorder, "*minimap_ring" );
 		g_hBorder = MakeRingProfile( "*minimap_ring", L.borderPx, opacity );
 		g_iBorderPx = L.borderPx;
 		g_iBorderAlpha = alphaByte;
@@ -432,11 +459,7 @@ int CHudMinimap::Init( void )
 
 int CHudMinimap::VidInit( void )
 {
-	if( g_hWhite.Initialized( ))
-		FREE_TEXTURE( g_hWhite );
-
-	const byte white[4] = { 255, 255, 255, 255 };
-	g_hWhite = CREATE_TEXTURE( "*minimap_white", 1, 1, white, TF_NOMIPMAP | TF_NEAREST | TF_CLAMP | TF_HAS_ALPHA );
+	MakeWhite();
 	BuildMasks();
 	hud_font::g_InkCache.Reset();	// P14t: the engine reloads the HUD font on a video restart
 	return 1;
@@ -451,7 +474,10 @@ static int Minimap_DrawImpl( void )
 	if( !tf_minimap || tf_minimap->value == 0.0f || gHUD.m_iIntermission )
 		return 1;
 
-	if( !g_Minimap.HasWorld() || !g_Minimap.HasFullPass( ) || !g_hWhite.Initialized( ))
+	if( !g_Minimap.HasWorld() || !g_Minimap.HasFullPass( ))
+		return 1;
+	EnsureMinimapTextures();
+	if( !g_hWhite.Initialized( ))
 		return 1;
 
 	cl_entity_t *player = gEngfuncs.GetLocalPlayer();
@@ -461,7 +487,7 @@ static int Minimap_DrawImpl( void )
 	// the feet: origin minus the half hull height (not sent yet means a standing player)
 	float feetZ = player->origin.z + ( player->curstate.mins.z != 0.0f ? player->curstate.mins.z : -36.0f );
 	const MinimapSlice *slice = g_Minimap.AcquireSlice( feetZ );
-	if( !slice || !slice->texture.Initialized( ))
+	if( !slice || !slice->texture.Initialized( ) || !tf_tex::Valid( const_cast<MinimapSlice *>( slice )->texture, slice->texName, "minimap_slice" ))
 		return 1;
 
 	// layout (P14s): diameter, border width, ring radii and centre come from the pure MinimapMath functions
@@ -553,9 +579,9 @@ static int Minimap_DrawImpl( void )
 	{
 		int fov = gHUD.m_iFOV ? gHUD.m_iFOV : 90;
 		fov = bound( 10, fov, 160 );
-		if( fov != g_iWedgeFov || !g_hWedge.Initialized( ))
+		if( fov != g_iWedgeFov || !tf_tex::Valid( g_hWedge, "*minimap_wedge", "minimap" ))
 		{
-			FreeMask( g_hWedge );
+			FreeMask( g_hWedge, "*minimap_wedge" );
 			g_hWedge = MakeWedge( "*minimap_wedge", fov * 0.5f );
 			g_iWedgeFov = fov;
 			if( tf_minimap_debug && tf_minimap_debug->value >= 1.0f )
@@ -691,3 +717,40 @@ int CHudMinimap::MsgFunc_TFRadar( const char *pszName, int iSize, void *pbuf )
 {
 	return g_MinimapMarkers.MsgFunc_TFRadar( pszName, iSize, pbuf );
 }
+
+#ifdef TF_DEV_TESTS
+// P15ca.19: test-build hooks of tf_hud_texture_selftest
+static void MinimapTable( TextureHandle *&h, const char *&name, int i )
+{
+	static TextureHandle *const hs[] = { &g_hWhite, &g_hCircleS, &g_hCircleL, &g_hDiamond, &g_hArrow, &g_hTriangle, &g_hSkirt };
+	static const char *const ns[] = { "*minimap_white", "*minimap_circle_s", "*minimap_circle_l", "*minimap_diamond", "*minimap_arrow", "*minimap_triangle", "*minimap_skirt" };
+	h = hs[i];
+	name = ns[i];
+}
+void TF_Minimap_TestEnsure( void ) { EnsureMinimapTextures(); }
+void TF_Minimap_TestEngineFree( int *slots, int maxSlots, int *count )
+{
+	for( int i = 0; i < 7; i++ )
+	{
+		TextureHandle *h; const char *n;
+		MinimapTable( h, n, i );
+		if( !h->Initialized( )) continue;
+		if( *count < maxSlots ) slots[( *count )++] = (int)h->ToInt();
+		TextureHandle copy = *h;
+		FREE_TEXTURE( copy );
+	}
+}
+int TF_Minimap_TestAudit( int *live )
+{
+	int bad = 0, ok = 0;
+	for( int i = 0; i < 7; i++ )
+	{
+		TextureHandle *h; const char *n;
+		MinimapTable( h, n, i );
+		if( !h->Initialized( )) continue;
+		if( !strcmp( tf_tex::SlotName( *h ), n )) ok++; else bad++;
+	}
+	if( live ) *live = ok;
+	return bad;
+}
+#endif

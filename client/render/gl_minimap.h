@@ -37,6 +37,7 @@ struct MinimapFrame
 struct MinimapSlice
 {
 	TextureHandle	texture;
+	char		texName[32] = "";	// P15ca.19: the name the texture was made under (it owns the slot only while the slot carries it)
 	int		band = 0;
 	float		zTop = 0.0f, zBottom = 0.0f, refZ = 0.0f;
 	unsigned int	lastUsed = 0;
@@ -59,6 +60,7 @@ private:
 	GLuint		m_fbo = 0;
 	TextureHandle	m_color;
 	TextureHandle	m_depth;
+	char		m_colorName[48] = "", m_depthName[48] = "";	// P15ca.19: the names the textures were made under
 	int		m_width = 0, m_height = 0;
 };
 

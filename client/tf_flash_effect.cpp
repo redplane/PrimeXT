@@ -115,6 +115,7 @@ void TF_FlashEffect_Reset( void )
 	g_screen = Running();
 	g_ring = Running();
 	g_needCapture = g_captured = false;
+	TF_FlashFrame_Release();
 }
 
 TFFlashDraw TF_FlashEffect_Query( double time )

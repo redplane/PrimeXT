@@ -30,7 +30,7 @@ public:
 	friend void CIN_UPLOAD_FRAME(TextureHandle texture, int cols, int rows, int width, int height, const byte *data);
 	friend void GL_Bind(int32_t tmu, TextureHandle texnum);
 	friend void GL_UpdateTexSize(TextureHandle texture, int width, int height, int depth);
-	friend void FREE_TEXTURE(TextureHandle texHandle);
+	friend void FREE_TEXTURE(TextureHandle &texHandle);
 
 	TextureHandle() = default;
 	~TextureHandle() = default;

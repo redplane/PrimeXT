@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "tf_owned_texture.h"
 #include <vector>
 
 namespace
@@ -65,11 +66,11 @@ void BombNotify_f( void )
 void FreeTextures( void )
 {
 	for( int i = 0; i < kLevels; i++ )
-		if( g_img.tex[i].Initialized( ))
-		{
-			FREE_TEXTURE( g_img.tex[i] );
-			g_img.tex[i] = TextureHandle::Null();
-		}
+	{
+		char name[32];
+		snprintf( name, sizeof( name ), "*tfbombnotify_%d", i );
+		tf_tex::Release( g_img.tex[i], name, "bomb_notify" );	// P15ca.19: only a texture this element still owns
+	}
 }
 
 bool LoadImage( void )
@@ -104,13 +105,13 @@ bool LoadImage( void )
 // the image with its alpha scaled to level / ( kLevels - 1 ), made when first used
 TextureHandle LevelTexture( int level )
 {
-	if( g_img.tex[level].Initialized( ))
+	char name[32];
+	snprintf( name, sizeof( name ), "*tfbombnotify_%d", level );
+	if( tf_tex::Valid( g_img.tex[level], name, "bomb_notify" ))
 		return g_img.tex[level];
 	std::vector<unsigned char> px( g_img.rgba );
 	for( size_t i = 3; i < px.size(); i += 4 )
 		px[i] = (unsigned char)( ( px[i] * level + ( kLevels - 1 ) / 2 ) / ( kLevels - 1 ));
-	char name[32];
-	snprintf( name, sizeof( name ), "*tfbombnotify_%d", level );
 	g_img.tex[level] = CREATE_TEXTURE( name, g_img.w, g_img.h, px.data(), TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
 	return g_img.tex[level];
 }

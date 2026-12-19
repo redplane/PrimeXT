@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_tdm_rules.h"
 #include "tf_score_panel.h"
 #include "weapons/tf_trigger_mode.h"
+#include "tf_owned_texture.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -28,7 +29,7 @@ using hud_style::Rect;
 
 namespace
 {
-struct BakedGlyph { TextureHandle tex; int w = 0, h = 0; };
+struct BakedGlyph { TextureHandle tex; int w = 0, h = 0; char name[32] = ""; };	// P15ca.19: the name the texture was made under (it owns the slot only while the slot carries it)
 
 BakedGlyph s_hDigit[10], s_aDigit[10], s_slash, s_cross, s_suit, s_white;	// health digits, ammo digits
 BakedGlyph s_bullet, s_colon, s_clockIcon;	// P12o: the fire-mode indicator bullet
@@ -61,10 +62,21 @@ bool LoadRgb( const char *path )
 	return ok;
 }
 
+// P15ca.19: the glyph owns its texture: false when it was never made, was freed by the engine (map change) or its slot now holds another texture
+bool Live( BakedGlyph &g )
+{
+	return tf_tex::Valid( g.tex, g.name, "hud_panels" );
+}
+bool AllLive( BakedGlyph *set, int n )
+{
+	bool ok = true;
+	for( int i = 0; i < n; i++ ) ok = Live( set[i] ) && ok;
+	return ok;
+}
+
 void FreeGlyph( BakedGlyph &g )
 {
-	if( g.tex.Initialized( )) FREE_TEXTURE( g.tex );
-	g.tex = TextureHandle::Null();
+	tf_tex::Release( g.tex, g.name, "hud_panels" );
 	g.w = g.h = 0;
 }
 
@@ -73,6 +85,7 @@ bool MakeTexture( BakedGlyph &g, const char *name, int w, int h, const byte *rgb
 	FreeGlyph( g );
 	g.tex = CREATE_TEXTURE( name, w, h, rgba, TF_NEAREST | TF_NOMIPMAP | TF_CLAMP );
 	if( !g.tex.Initialized( )) return false;
+	Q_strncpy( g.name, name, sizeof( g.name ));
 	g.w = w;
 	g.h = h;
 	return true;
@@ -95,9 +108,9 @@ void Vertex( float x, float y, float u, float v )
 int Clamp255( int v ) { return v < 0 ? 0 : ( v > 255 ? 255 : v ); }
 
 // one textured quad of exactly the texture size at integer real pixels; additive, tinted
-void DrawGlyph( const BakedGlyph &g, int x, int y, int r, int gr, int b )
+void DrawGlyph( BakedGlyph &g, int x, int y, int r, int gr, int b )
 {
-	if( !g.tex.Initialized( ) || g.w <= 0 ) return;
+	if( !Live( g ) || g.w <= 0 ) return;
 	GL_Bind( 0, g.tex );
 	SetMode( kRenderTransAdd );
 	gEngfuncs.pTriAPI->CullFace( TRI_NONE );
@@ -149,16 +162,28 @@ bool BakeDigits( BakedGlyph *set, const char *prefix, int dw, int dh )
 }
 }
 
-void HUD_PanelsVidInit( void )
+// the box alpha comes from this ramp texture (texel i has alpha i): the engine TriAPI ignores the vertex alpha of Color4ub
+static void MakeAlphaRamp( void )
 {
-	FreeAllGlyphs();
-	// the box alpha comes from this ramp texture (texel i has alpha i): the engine TriAPI ignores the vertex alpha of Color4ub
 	static byte ramp[256 * 4];
 	for( int i = 0; i < 256; i++ ) { ramp[i * 4] = ramp[i * 4 + 1] = ramp[i * 4 + 2] = 255; ramp[i * 4 + 3] = (byte)i; }
 	FreeGlyph( s_white );
 	s_white.tex = CREATE_TEXTURE( "*tfhud_alpharamp", 256, 1, ramp, TF_NOMIPMAP | TF_NEAREST | TF_CLAMP | TF_HAS_ALPHA );
+	Q_strncpy( s_white.name, "*tfhud_alpharamp", sizeof( s_white.name ));
 	s_white.w = 256;
 	s_white.h = 1;
+}
+
+// P15ca.19: rebuilt when the engine freed it (a map change) or another texture took its slot
+static void EnsureAlphaRamp( void )
+{
+	if( !Live( s_white )) MakeAlphaRamp();
+}
+
+void HUD_PanelsVidInit( void )
+{
+	FreeAllGlyphs();
+	MakeAlphaRamp();
 	s_rgbPath[0] = 0;
 }
 
@@ -175,7 +200,7 @@ Metrics HUD_PanelMetrics( void )
 static void EnsureHealthBaked( const HealthLayout &L )
 {
 	const HKey key = { L.digitW, L.digitH, L.acIcon.w };
-	if( !memcmp( &key, &s_hKey, sizeof( key )) && s_hDigit[0].tex.Initialized( )) return;
+	if( !memcmp( &key, &s_hKey, sizeof( key )) && AllLive( s_hDigit, 10 ) && Live( s_cross ) && Live( s_suit )) return;
 	s_hKey = key;
 	const bool ok = BakeDigits( s_hDigit, "hd", L.digitW, L.digitH );
 	if( L.hpIcon.w <= 256 && L.hpIcon.h <= 256 )
@@ -194,7 +219,7 @@ static void EnsureHealthBaked( const HealthLayout &L )
 static void EnsureAmmoBaked( const AmmoLayout &L )
 {
 	const AKey key = { L.digitW, L.digitH, L.slashW, L.slashH };
-	if( !memcmp( &key, &s_aKey, sizeof( key )) && s_aDigit[0].tex.Initialized( ) && s_slash.tex.Initialized( )) return;
+	if( !memcmp( &key, &s_aKey, sizeof( key )) && AllLive( s_aDigit, 10 ) && Live( s_slash )) return;
 	s_aKey = key;
 	const bool ok = BakeDigits( s_aDigit, "ad", L.digitW, L.digitH );
 	if( L.slashW <= 256 && L.slashH <= 256 )
@@ -217,14 +242,14 @@ void HUD_PanelEnsureBaked( void )
 
 bool HUD_PanelTexInfo( int which, int &w, int &h, int &engineW, int &engineH )
 {
-	const BakedGlyph *g = nullptr;
+	BakedGlyph *g = nullptr;
 	if( which >= 0 && which < 10 ) g = &s_hDigit[which];
 	else if( which == 10 ) g = &s_slash;
 	else if( which == 11 ) g = &s_cross;
 	else if( which == 12 ) g = &s_suit;
 	else if( which >= 20 && which < 30 ) g = &s_aDigit[which - 20];
 	w = h = engineW = engineH = 0;
-	if( !g || !g->tex.Initialized( )) return false;
+	if( !g || !Live( *g )) return false;
 	w = g->w;
 	h = g->h;
 	engineW = (int)g->tex.GetWidth();
@@ -243,6 +268,7 @@ void HUD_DrawPanelBox( const hud_style::Rect &box, const char *name, int radius 
 	if( hud_box_log::ShouldLog( name, { box.x, box.y, box.w, box.h }, screenW, screenH ))	// P15bz.1: once per box and screen size
 		gEngfuncs.Con_DPrintf( "TFHUD box %s x=%d y=%d w=%d h=%d radius=%d screen=%dx%d\n", name, box.x, box.y, box.w, box.h, radius, screenW, screenH );
 
+	EnsureAlphaRamp();
 	GL_Bind( 0, s_white.tex );
 	SetMode( kRenderTransTexture );
 	gEngfuncs.pTriAPI->CullFace( TRI_NONE );
@@ -302,7 +328,7 @@ int HUD_PanelJitterCount( void ) { return 0; }
 #endif
 
 // the digits of DisplayValue( value ); a value of 0 draws a single "0"
-static void DrawNumber( const BakedGlyph *set, const hud_style::Rect &field, int dw, int value, bool rightAlign, int r, int g, int b, bool clip = false )
+static void DrawNumber( BakedGlyph *set, const hud_style::Rect &field, int dw, int value, bool rightAlign, int r, int g, int b, bool clip = false )
 {
 	if( field.w <= 0 || field.h <= 0 ) return;
 	const int v = clip ? DisplayClip( value ) : DisplayValue( value );
@@ -392,7 +418,7 @@ static void HUD_DrawFireModeIndicator( const WEAPON *pw, const AmmoLayout &L, in
 	const int mode = HUD_FireModeFor( pw->iId );
 	const FireModeLayout fm = LayoutFireMode( HUD_PanelMetrics( ), L, mode );
 	if( fm.bullets <= 0 || fm.bulletW > 256 || fm.bulletH > 256 ) return;
-	if( !s_bullet.tex.Initialized( ) || s_bullet.w != fm.bulletW || s_bullet.h != fm.bulletH )
+	if( !Live( s_bullet ) || s_bullet.w != fm.bulletW || s_bullet.h != fm.bulletH )
 	{
 		hud_bake::BakeBullet( s_rgba, fm.bulletW, fm.bulletH );
 		MakeTexture( s_bullet, "*tfhud_bullet", fm.bulletW, fm.bulletH, s_rgba );
@@ -416,12 +442,12 @@ void HUD_DrawClockPanel( const char *text, int r, int g, int b )
 	memset( &in, 0, sizeof( in ));
 	in.hasClip = true;
 	EnsureAmmoBaked( LayoutAmmo( m, in ));	// the digits of the ammo row (same size as the clock's)
-	if( ( !s_colon.tex.Initialized( ) || s_colon.w != L.colonW || s_colon.h != L.digitH ) && L.colonW <= 256 && L.digitH <= 256 )
+	if( ( !Live( s_colon ) || s_colon.w != L.colonW || s_colon.h != L.digitH ) && L.colonW <= 256 && L.digitH <= 256 )
 	{
 		hud_bake::BakeColon( s_rgba, L.colonW, L.digitH );
 		MakeTexture( s_colon, "*tfhud_colon", L.colonW, L.digitH, s_rgba );
 	}
-	if( ( !s_clockIcon.tex.Initialized( ) || s_clockIcon.w != L.icon.w ) && L.icon.w <= 256 )
+	if( ( !Live( s_clockIcon ) || s_clockIcon.w != L.icon.w ) && L.icon.w <= 256 )
 	{
 		hud_bake::BakeClockIcon( s_rgba, L.icon.w );
 		MakeTexture( s_clockIcon, "*tfhud_clockicon", L.icon.w, L.icon.h, s_rgba );
@@ -443,6 +469,7 @@ void HUD_DrawClockPanel( const char *text, int r, int g, int b )
 static void DrawCodeText( int x, int y, int scale, const char *text, int r, int g, int b )
 {
 	if( !text || scale <= 0 ) return;
+	EnsureAlphaRamp();
 	GL_Bind( 0, s_white.tex );
 	SetMode( kRenderTransTexture );
 	gEngfuncs.pTriAPI->CullFace( TRI_NONE );
@@ -603,7 +630,7 @@ void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int 
 	if( L.icon.w > 0 && hasIcon )
 	{
 		BakedGlyph &t = s_ammoTex[pw->iId];
-		if( !t.tex.Initialized( ) || t.w != L.icon.w || t.h != L.icon.h )
+		if( !Live( t ) || t.w != L.icon.w || t.h != L.icon.h )
 		{
 			FreeGlyph( t );
 			char tn[24];
@@ -613,7 +640,7 @@ void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int 
 			if( L.icon.w <= 256 && L.icon.h <= 256 && LoadRgb( path ) && hud_bake::ResampleSmooth( s_rgb, s_rgbW, icon->crop, s_rgba, L.icon.w, L.icon.h ))
 				MakeTexture( t, tn, L.icon.w, L.icon.h, s_rgba );
 		}
-		iconDrawn = t.tex.Initialized();
+		iconDrawn = Live( t );
 	}
 
 	static char s_lastName[MAX_WEAPON_NAME];
@@ -665,3 +692,38 @@ bool HUD_PanelExitModes( int &health, int &ammo )
 	ammo = s_exitMode[1];
 	return health >= 0 || ammo >= 0;
 }
+
+#ifdef TF_DEV_TESTS
+// P15ca.19: test-build hooks of tf_hud_texture_selftest
+static void ForEachGlyph( void (*fn)( BakedGlyph &, void * ), void *arg )
+{
+	for( int i = 0; i < 10; i++ ) { fn( s_hDigit[i], arg ); fn( s_aDigit[i], arg ); }
+	fn( s_slash, arg ); fn( s_cross, arg ); fn( s_suit, arg ); fn( s_white, arg ); fn( s_bullet, arg ); fn( s_colon, arg ); fn( s_clockIcon, arg );
+	for( int i = 0; i < MAX_WEAPONS; i++ ) fn( s_ammoTex[i], arg );
+}
+void TF_HudPanels_TestEnsure( void ) { HUD_PanelEnsureBaked(); EnsureAlphaRamp(); }
+// what a map change does: the engine frees the texture, the HUD keeps its handle
+void TF_HudPanels_TestEngineFree( int *slots, int maxSlots, int *count )
+{
+	struct A { int *slots, max, *count; } a = { slots, maxSlots, count };
+	ForEachGlyph( []( BakedGlyph &g, void *p ) {
+		A &a = *(A *)p;
+		if( !g.tex.Initialized( )) return;
+		if( *a.count < a.max ) a.slots[( *a.count )++] = (int)g.tex.ToInt();
+		TextureHandle copy = g.tex;
+		FREE_TEXTURE( copy );
+	}, &a );
+}
+// the glyph handles that are set but whose slot carries another name; *live counts the valid ones
+int TF_HudPanels_TestAudit( int *live )
+{
+	struct A { int bad, live; } a = { 0, 0 };
+	ForEachGlyph( []( BakedGlyph &g, void *p ) {
+		A &a = *(A *)p;
+		if( !g.tex.Initialized( )) return;
+		if( !strcmp( tf_tex::SlotName( g.tex ), g.name )) a.live++; else a.bad++;
+	}, &a );
+	if( live ) *live = a.live;
+	return a.bad;
+}
+#endif
