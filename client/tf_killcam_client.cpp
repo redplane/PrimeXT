@@ -14,6 +14,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "com_model.h"
 #include "studio.h"
 #include "event_api.h"
+#include "pmtrace.h"
+#include "pm_defs.h"
 #include "entity_types.h"
 #include "tf_killcam.h"
 #include "weapons/tf_weapon_registry.h"
@@ -42,6 +44,9 @@ bool g_have = false, g_complete = false, g_playing = false, g_final = false;
 double g_clockStart = 0.0;
 float g_remaining = 0.0f;
 bool g_puppetAdd = false;
+#ifdef TF_DEV_TESTS
+float g_dbgZ[kSlots];
+#endif
 bool g_loggedPuppet = false;
 int g_bytes = 0;
 #ifdef TF_DEV_TESTS
@@ -201,8 +206,17 @@ void ShotEffects( int slot, float t, bool isKiller, const Sample &s )
 }
 }
 
+#ifdef TF_DEV_TESTS
+static cvar_t *g_pSideCam = nullptr, *g_pSmooth = nullptr, *g_pTarget = nullptr;
+#endif
+
 void Init( void )
 {
+#ifdef TF_DEV_TESTS
+	g_pSmooth = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_smooth", "0", 0 );	// P15ca.18.1: 1 = the old behaviour (stair smoothing of the puppets), to compare before and after
+	g_pTarget = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_target", "0", 0 );	// P15ca.18.1: the slot the side camera follows (0 = the victim)
+	g_pSideCam = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_side", "0", 0 );	// P15ca.18.1: > 0 views the victim from his side at this distance (a negative value from the other side), 0 = the killer's eyes
+#endif
 	gEngfuncs.pfnHookUserMsg( "TFKillcam", Message );
 }
 
@@ -219,6 +233,21 @@ void CalcRefdef( struct ref_params_s *pparams )
 		return;
 	pparams->vieworg = Vector( s.origin[0], s.origin[1], s.origin[2] + s.viewHeight );
 	pparams->viewangles = Vector( s.pitch, s.yaw, 0.0f );
+#ifdef TF_DEV_TESTS
+	const int camSlot = ( g_pTarget && g_pTarget->value > 0.0f ) ? (int)g_pTarget->value : g_hdr.victim;
+	if( g_pSideCam && g_pSideCam->value != 0.0f && camSlot > 0 && camSlot < kSlots && !g_tr[camSlot].samples.empty())
+	{
+		Sample v;
+		const std::vector<Sample> &vt = g_tr[camSlot].samples;
+		if( !SampleAt( vt, t, v )) v = t < vt.front().time ? vt.front() : vt.back();
+		Vector ang( 0, v.yaw, 0 ), fwd, right, up;
+		AngleVectors( ang, fwd, right, up );
+		const float d = g_pSideCam->value;
+		const Vector at( v.origin[0], v.origin[1], v.origin[2] - 30.0f );
+		pparams->vieworg = at + right * d + Vector( 0, 0, g_pSideCam->value > 0 ? 6.0f : 6.0f );
+		pparams->viewangles = Vector( 0.0f, v.yaw + ( d > 0 ? 90.0f : -90.0f ), 0.0f );
+	}
+#endif
 	pparams->punchangle = Vector( 0, 0, 0 );
 	pparams->simorg = pparams->vieworg;
 	AngleVectors( pparams->viewangles, pparams->forward, pparams->right, pparams->up );
@@ -258,6 +287,21 @@ void CreateEntities( void )
 		cl_entity_t *e = gEngfuncs.GetEntityByIndex( slot );
 		if( !e || !e->model ) continue;
 		ShotEffects( slot, t, false, s );
+#ifdef TF_DEV_TESTS
+		g_dbgZ[slot] = s.origin[2];
+		if( slot == g_hdr.victim )
+		{
+			pmtrace_t tr;
+			Vector a( s.origin[0], s.origin[1], s.origin[2] ), b( s.origin[0], s.origin[1], s.origin[2] - 200.0f );
+			gEngfuncs.pEventAPI->EV_SetUpPlayerPrediction( false, true );
+			gEngfuncs.pEventAPI->EV_PushPMStates();
+			gEngfuncs.pEventAPI->EV_SetSolidPlayers( -1 );
+			gEngfuncs.pEventAPI->EV_SetTraceHull( 2 );
+			gEngfuncs.pEventAPI->EV_PlayerTrace( a, b, PM_WORLD_ONLY, -1, &tr );
+			gEngfuncs.pEventAPI->EV_PopPMStates();
+			gEngfuncs.Con_DPrintf( "TFKCGROUND t=%.2f sampleZ=%.1f floorZ=%.1f above=%.1f hull=%d seq=%d alive=%d ducking=%d live onground=%d movetype=%d\n", t, s.origin[2], tr.endpos[2], s.origin[2] - tr.endpos[2], s.ducking ? 1 : 0, s.sequence, s.alive ? 1 : 0, s.ducking ? 1 : 0, e->curstate.onground, e->curstate.movetype );
+		}
+#endif
 		e->player = 1;
 		e->index = slot;
 		e->curstate.number = slot;
@@ -290,6 +334,11 @@ void CreateEntities( void )
 		g_puppetAdd = false;
 	}
 }
+
+#ifdef TF_DEV_TESTS
+bool DebugSmooth( void ) { return g_pSmooth && g_pSmooth->value != 0.0f; }
+float DebugSampleZ( int slot ) { return slot > 0 && slot < kSlots ? g_dbgZ[slot] : 0.0f; }
+#endif
 
 bool SuppressEntity( int type, const struct cl_entity_s *ent )
 {

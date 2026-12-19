@@ -405,6 +405,15 @@ void CStudioModelRenderer :: StudioSetUpTransform( void )
 		if( e->curstate.onground == -1 || FBitSet( e->curstate.effects, EF_NOINTERP ))
 			disable_smooth = true;
 
+		// P15ca.18.1: a killcam puppet is placed from the recording, never smoothed: the model instance of the local player (never drawn in the first person view) and of a player
+		// whose live entity was hidden holds a stale z, and the live state of the real entity (walking, on the ground) would pull the replayed body up to a step (18 u) below its recorded origin
+		if( tf_killcam_client::Active()
+#ifdef TF_DEV_TESTS
+			&& !tf_killcam_client::DebugSmooth()
+#endif
+			)
+			disable_smooth = true;
+
 		if( e->curstate.movetype != MOVETYPE_STEP && e->curstate.movetype != MOVETYPE_WALK )
 			disable_smooth = true;
 
@@ -438,6 +447,10 @@ void CStudioModelRenderer :: StudioSetUpTransform( void )
 			step = CalcStairSmoothValue( m_pModelInstance->lerp.stairoldz, e->origin[2], smoothtime, STAIR_INTERP_TIME );
 			if( step ) m_pModelInstance->lerp.stairoldz = e->origin[2] = step;
 		}
+#ifdef TF_DEV_TESTS
+		if( tf_killcam_client::Active() && e->player )
+			gEngfuncs.Con_DPrintf( "TFKCGROUND stair ent=%d in=%.1f out=%.1f disable=%d hull=%d onground=%d movetype=%d\n", e->index, m_flTfStairIn, e->origin[2], disable_smooth ? 1 : 0, e->curstate.usehull, e->curstate.onground, e->curstate.movetype );
+#endif
 		e = RI->currententity;
 	}
 
@@ -2929,6 +2942,23 @@ void CStudioModelRenderer :: AddStudioModelToDrawList( cl_entity_t *e, bool upda
 		}
 		else StudioSetupBones( );
 
+#ifdef TF_DEV_TESTS
+		if( tf_killcam_client::Active() && RI->currententity->player && RI->currentmodel && RP_NORMALPASS( ))
+		{
+			float low = 9999.0f, foot = 9999.0f;
+			mstudiobone_t *pbn = (mstudiobone_t *)((byte *)m_pStudioHeader + m_pStudioHeader->boneindex);
+			for( int bi = 0; bi < m_pStudioHeader->numbones; bi++ )
+			{
+				const float z = m_pModelInstance->m_pbones[bi].GetOrigin().z;
+				low = Q_min( low, z );
+				if( !Q_stricmp( pbn[bi].name, "Bip01 L Foot" ) || !Q_stricmp( pbn[bi].name, "Bip01 R Foot" )) foot = Q_min( foot, z );
+			}
+			const float drift = RI->currententity->origin[2] - tf_killcam_client::DebugSampleZ( RI->currententity->index );
+			const float dev = low - ( RI->currententity->origin[2] - ( RI->currententity->curstate.usehull ? 18.0f : 36.0f ));
+			if( dev > 4.0f || dev < -4.0f || drift > 1.0f || drift < -1.0f )
+			gEngfuncs.Con_DPrintf( "TFKCGROUND draw drift=%.1f dev=%.1f ent=%d z=%.1f lowbone=%.1f footbone=%.1f (floor expected %.1f) seq=%d frame=%.1f hull=%d renderfx=%d\n", drift, dev, RI->currententity->index, RI->currententity->origin[2], low, foot, RI->currententity->origin[2] - ( RI->currententity->curstate.usehull ? 18.0f : 36.0f ), RI->currententity->curstate.sequence, RI->currententity->curstate.frame, RI->currententity->curstate.usehull, RI->currententity->curstate.renderfx );
+		}
+#endif
 		// P13h: tf_anim_debug 1: one line per drawn player frame (the crouch-to-stand regression instrument)
 		if( RI->currententity->player && RI->currentmodel && gEngfuncs.pfnGetCvarFloat( "tf_anim_debug" ) >= 1.0f )
 			TF_AnimDebugLine( m_pStudioHeader, m_pModelInstance->m_pbones, RI->currententity, m_flTfStairIn, m_pModelInstance->m_seqblend, &m_pModelInstance->lerp, (int)gEngfuncs.pfnGetCvarFloat( "tf_anim_debug" ), true );
