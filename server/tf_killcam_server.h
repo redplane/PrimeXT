@@ -31,6 +31,8 @@ bool Holds( const CBasePlayer *pl );			// a killcam of this player is streaming 
 bool InKillcam( const edict_s *host );			// AddToFullPack: no live player, item or bomb is sent to this client
 bool Watching( const edict_s *host );			// P15ca.18.3: the replay is playing for this client (not streaming, not skipped)
 int WatcherEdicts( edict_s **out, int cap );		// P15ca.18.3: the clients a replay is playing for; returns how many
+void ClientOver( CBasePlayer *pl );			// P15ca.18.4: client command tf_killcam_over: the replay really ended on the client, the live game may return
+void OnBrushSound( const edict_s *ent, int chan, const char *sample, float vol, float attn, int flags );	// P15ca.18.4: a brush entity made a sound (EMIT_SOUND): kept for the replay
 bool CameraOrigin( const edict_s *host, Vector &out );	// the replay eye at the server's playback time
 void OnButtons( CBasePlayer *pl );			// skip on IN_JUMP pressed
 void ClientReady( CBasePlayer *pl );			// client command tf_killcam_ready

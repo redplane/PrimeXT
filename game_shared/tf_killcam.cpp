@@ -372,4 +372,232 @@ bool ClientRunsLiveEvent( bool killcamActive )
 {
 	return !killcamActive;
 }
+
+// ---- P15ca.18.4 ----
+BrushClass BrushClassOf( const char *c )
+{
+	if( !c ) return BrushClass::None;
+	if( !strcmp( c, "func_door" ) || !strcmp( c, "func_door_rotating" ) || !strcmp( c, "momentary_door" )) return BrushClass::Door;
+	if( !strcmp( c, "func_plat" ) || !strcmp( c, "func_platrot" ) || !strcmp( c, "func_trackchange" )) return BrushClass::Lift;
+	if( !strcmp( c, "func_train" ) || !strcmp( c, "func_tracktrain" )) return BrushClass::Train;
+	if( !strcmp( c, "func_rotating" )) return BrushClass::Rotating;
+	if( !strcmp( c, "func_pushable" )) return BrushClass::Pushable;
+	if( !strcmp( c, "func_breakable" )) return BrushClass::Breakable;
+	if( !strcmp( c, "func_button" ) || !strcmp( c, "func_rot_button" )) return BrushClass::Button;
+	return BrushClass::None;
+}
+
+bool BrushStateDiffers( const BrushSample &a, const BrushSample &b )
+{
+	if( a.flags != b.flags || a.renderMode != b.renderMode || a.renderAmt != b.renderAmt ) return true;
+	for( int k = 0; k < 3; k++ )
+	{
+		if( fabsf( a.origin[k] - b.origin[k] ) > 0.05f ) return true;
+		if( fabsf( WrapDeg( a.angles[k] - b.angles[k] )) > 0.05f ) return true;
+	}
+	return false;
+}
+
+bool BrushRecordDue( const BrushSample &last, const BrushSample &cur, float minGap )
+{
+	if( !BrushStateDiffers( last, cur )) return false;
+	if( last.flags != cur.flags || last.renderMode != cur.renderMode || last.renderAmt != cur.renderAmt ) return true;	// appears, breaks, turns solid: at once
+	return cur.time - last.time >= minGap;
+}
+
+void BrushPrune( std::vector<BrushSample> &s, float cutoff )
+{
+	size_t keep = 0;	// the index of the last sample older than the cutoff
+	for( size_t i = 0; i < s.size(); i++ ) if( s[i].time < cutoff ) keep = i;
+	if( keep > 0 ) s.erase( s.begin(), s.begin() + keep );
+}
+
+bool BrushNeedsSending( const std::vector<BrushSample> &s, float from )
+{
+	for( const BrushSample &x : s ) if( x.time >= from ) return true;
+	return false;
+}
+
+void BrushWindow( const std::vector<BrushSample> &s, bool existedBefore, float from, float to, std::vector<BrushSample> &out )
+{
+	out.clear();
+	if( s.empty()) return;
+	int carry = -1;
+	for( size_t i = 0; i < s.size(); i++ ) if( s[i].time <= from ) carry = (int)i;
+	BrushSample lead;
+	if( carry >= 0 ) lead = s[carry];
+	else
+	{
+		lead = s[0];
+		if( !existedBefore ) lead.flags = 0;	// created inside the history: nothing there before its first sample
+	}
+	lead.time = from;
+	out.push_back( lead );
+	for( size_t i = 0; i < s.size(); i++ )
+		if( s[i].time > from && s[i].time <= to ) out.push_back( s[i] );
+}
+
+bool BrushAt( const std::vector<BrushSample> &s, float t, BrushSample &out )
+{
+	if( s.empty()) return false;
+	if( t <= s.front().time ) { out = s.front(); return true; }
+	size_t i = 0;
+	while( i + 1 < s.size() && s[i + 1].time <= t ) i++;
+	out = s[i];
+	if( i + 1 >= s.size()) return true;
+	const BrushSample &a = s[i], &b = s[i + 1];
+	const float span = b.time - a.time;
+	if( span <= 0.0f || !( a.flags & kBrushExists ) || !( b.flags & kBrushExists )) return true;
+	const float f = ( t - a.time ) / span;
+	for( int k = 0; k < 3; k++ )
+	{
+		out.origin[k] = a.origin[k] + ( b.origin[k] - a.origin[k] ) * f;
+		out.angles[k] = WrapDeg( a.angles[k] + WrapDeg( b.angles[k] - a.angles[k] ) * f );
+	}
+	out.time = t;
+	return true;
+}
+
+// chunk: type(1) key(2) index(2) model(2) class(1) n(2), then per sample ms(2) origin(3 x 3) angles(3 x 2) flags(1) rendermode(1) renderamt(1) = 20
+static const int kBrushHead = 1 + 2 + 2 + 2 + 1 + 2, kBrushBytes = 20;
+
+int EncodeBrushChunk( int key, int index, int modelIndex, BrushClass cls, const BrushSample *s, int count, float windowStart, unsigned char *out, int cap, int &written )
+{
+	written = 0;
+	int fit = ( cap - kBrushHead ) / kBrushBytes;
+	if( fit > count ) fit = count;
+	if( fit <= 0 ) return 0;
+	unsigned char *p = out;
+	PutU8( p, (int)MsgType::Brush ); PutU16( p, key ); PutU16( p, index ); PutU16( p, modelIndex ); PutU8( p, (int)cls ); PutU16( p, fit );
+	for( int i = 0; i < fit; i++ )
+	{
+		const BrushSample &a = s[i];
+		PutU16( p, QMs( a.time - windowStart ));
+		PutU24( p, QPos( a.origin[0] )); PutU24( p, QPos( a.origin[1] )); PutU24( p, QPos( a.origin[2] ));
+		PutU16( p, QAng( a.angles[0] )); PutU16( p, QAng( a.angles[1] )); PutU16( p, QAng( a.angles[2] ));
+		PutU8( p, a.flags ); PutU8( p, a.renderMode ); PutU8( p, a.renderAmt );
+	}
+	written = fit;
+	return (int)( p - out );
+}
+
+bool DecodeBrushChunk( const unsigned char *in, int len, float windowStart, int &key, int &index, int &modelIndex, BrushClass &cls, std::vector<BrushSample> &appendTo )
+{
+	if( len < kBrushHead || in[0] != (unsigned char)MsgType::Brush ) return false;
+	const unsigned char *p = in + 1;
+	key = GetU16( p ); index = GetU16( p ); modelIndex = GetU16( p ); cls = (BrushClass)GetU8( p );
+	const int n = GetU16( p );
+	if( len < kBrushHead + n * kBrushBytes ) return false;
+	for( int i = 0; i < n; i++ )
+	{
+		BrushSample a = {};
+		a.time = windowStart + GetU16( p ) / 1000.0f;
+		a.origin[0] = DPos( GetU24( p )); a.origin[1] = DPos( GetU24( p )); a.origin[2] = DPos( GetU24( p ));
+		a.angles[0] = DAng( GetU16( p )); a.angles[1] = DAng( GetU16( p )); a.angles[2] = DAng( GetU16( p ));
+		a.flags = (unsigned char)GetU8( p ); a.renderMode = (unsigned char)GetU8( p ); a.renderAmt = (unsigned char)GetU8( p );
+		appendTo.push_back( a );
+	}
+	return true;
+}
+
+// sound: type(1) key(2) ms(2) channel(1) volume(1) attenuation(1) len(1) name
+int EncodeBrushSound( int key, const BrushSound &s, float windowStart, unsigned char *out, int cap )
+{
+	const int len = (int)s.name.size() > 60 ? 60 : (int)s.name.size();
+	if( cap < 9 + len ) return 0;
+	unsigned char *p = out;
+	PutU8( p, (int)MsgType::BrushSound ); PutU16( p, key ); PutU16( p, QMs( s.time - windowStart ));
+	PutU8( p, s.channel ); PutU8( p, s.volume ); PutU8( p, s.attenuation ); PutU8( p, len );
+	for( int i = 0; i < len; i++ ) PutU8( p, (unsigned char)s.name[i] );
+	return (int)( p - out );
+}
+
+bool DecodeBrushSound( const unsigned char *in, int len, float windowStart, int &key, BrushSound &out )
+{
+	if( len < 9 || in[0] != (unsigned char)MsgType::BrushSound ) return false;
+	const unsigned char *p = in + 1;
+	key = GetU16( p );
+	out.time = windowStart + GetU16( p ) / 1000.0f;
+	out.channel = (unsigned char)GetU8( p ); out.volume = (unsigned char)GetU8( p ); out.attenuation = (unsigned char)GetU8( p );
+	const int n = GetU8( p );
+	if( len < 9 + n ) return false;
+	out.name.assign( (const char *)p, n );
+	return true;
+}
+
+bool BrushSuppressLive( bool killcamActive, bool recorded ) { return killcamActive && recorded; }
+
+bool BrushSoundReplayable( const char *name )
+{
+	return name && name[0] && name[0] != '!' && name[0] != '#' && name[0] != '*';	// not a sentence or a stream
+}
+
+int BrushSoundChannel( int channel ) { return channel == kChanStatic ? 4 : channel; }	// CHAN_BODY
+
+bool StaticSoundNeedsSilencing( int channel, int soundFlags )
+{
+	return channel == kChanStatic && !( soundFlags & ( kSndStop | kSndChangeVol | kSndChangePitch ));
+}
+
+// silence: type(1) entity(2) channel(1) len(1) name
+int EncodeSilence( int entIndex, int channel, const char *sample, unsigned char *out, int cap )
+{
+	const int len = sample ? (int)strlen( sample ) : 0;
+	const int n = len > 80 ? 80 : len;
+	if( n == 0 || cap < 5 + n ) return 0;
+	unsigned char *p = out;
+	PutU8( p, (int)MsgType::SilenceStatic ); PutU16( p, entIndex ); PutU8( p, channel ); PutU8( p, n );
+	for( int i = 0; i < n; i++ ) PutU8( p, (unsigned char)sample[i] );
+	return (int)( p - out );
+}
+
+bool DecodeSilence( const unsigned char *in, int len, int &entIndex, int &channel, std::string &sample )
+{
+	if( len < 5 || in[0] != (unsigned char)MsgType::SilenceStatic ) return false;
+	const unsigned char *p = in + 1;
+	entIndex = GetU16( p ); channel = GetU8( p );
+	const int n = GetU8( p );
+	if( len < 5 + n ) return false;
+	sample.assign( (const char *)p, n );
+	return true;
+}
+
+LiveMsgAction LiveMessageAction( LiveMsg k )
+{
+	switch( k )
+	{
+	case LiveMsg::TempEntity: case LiveMsg::Shake: case LiveMsg::Fade: case LiveMsg::Flash: case LiveMsg::Particle: case LiveMsg::BombSound: case LiveMsg::MusicFade:
+		return LiveMsgAction::Drop;
+	case LiveMsg::Decal: case LiveMsg::PostFx:
+		return LiveMsgAction::Defer;
+	default:
+		return LiveMsgAction::Pass;
+	}
+}
+
+bool MessageNeedsSplit( bool broadcastDest, LiveMsgAction action, bool anyWatcher )
+{
+	return anyWatcher && broadcastDest && action != LiveMsgAction::Pass;
+}
+
+bool MessageHeldForWatcher( bool destIsOneClient, bool thatClientWatches, LiveMsgAction action )
+{
+	return destIsOneClient && thatClientWatches && action != LiveMsgAction::Pass;
+}
+
+bool GateOn( bool playing, bool skipped, bool graceOn, float graceUntil, float now )
+{
+	if( playing && !skipped ) return true;
+	return graceOn && now < graceUntil;
+}
+
+bool EventParkable( bool globalEvent, bool hasInvoker )
+{
+	return hasInvoker && !globalEvent;
+}
+
+bool VoiceListens( bool listenerWatches, int listener, int talker )
+{
+	return !listenerWatches || listener == talker;
+}
 }

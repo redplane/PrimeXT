@@ -20,6 +20,7 @@ namespace tf_killcam_gate
 void Install( void );					// GiveFnptrsToDll: wrap the engine functions in g_engfuncs
 bool DropsEntity( const edict_s *ent, const edict_s *host );	// AddToFullPack: true = this live entity is not sent to this client (a killcam is running for him)
 void PmMove( struct playermove_s *ppmove, int server );	// pfnPM_Move: PM_Move with the movement sounds held back from a watcher
+void Reset( void );					// a new level: the deferred messages are dropped
 void Frame( void );
 #ifdef TF_DEV_TESTS
 void RegisterDev( void );					// tf_dev_killcam_present

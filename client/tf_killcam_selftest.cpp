@@ -25,6 +25,7 @@ static void Check( bool ok, const char *name )
 	else { g_failed++; gEngfuncs.Con_Printf( "FAIL %s\n", name ); }
 }
 static bool Near( float a, float b, float eps = 0.001f ) { return fabsf( a - b ) <= eps; }
+static float Wrap180( float a ) { while( a > 180.0f ) a -= 360.0f; while( a <= -180.0f ) a += 360.0f; return a; }
 
 static KillFacts Good( void )
 {
@@ -265,6 +266,141 @@ static void TestNoPresent( void )
 	Check( ClientRunsLiveEvent( false ) && !ClientRunsLiveEvent( true ), "NoPresent live events dropped in a replay" );
 }
 
+static BrushSample BS( float t, float x, float yaw, unsigned char flags = kBrushExists | kBrushVisible | kBrushSolid )
+{
+	BrushSample s = {};
+	s.time = t; s.origin[0] = x; s.angles[1] = yaw; s.flags = flags; s.renderMode = 0; s.renderAmt = 255;
+	return s;
+}
+
+// P15ca.18.4: brush entities, static sounds, world-state messages, the grace, events, voice
+static void TestLeaks( void )
+{
+	// which entities are tracked
+	Check( BrushClassOf( "func_door" ) == BrushClass::Door && BrushClassOf( "func_door_rotating" ) == BrushClass::Door && BrushClassOf( "momentary_door" ) == BrushClass::Door, "Leaks class door" );
+	Check( BrushClassOf( "func_plat" ) == BrushClass::Lift && BrushClassOf( "func_platrot" ) == BrushClass::Lift, "Leaks class lift" );
+	Check( BrushClassOf( "func_train" ) == BrushClass::Train && BrushClassOf( "func_tracktrain" ) == BrushClass::Train, "Leaks class train" );
+	Check( BrushClassOf( "func_rotating" ) == BrushClass::Rotating && BrushClassOf( "func_pushable" ) == BrushClass::Pushable && BrushClassOf( "func_breakable" ) == BrushClass::Breakable, "Leaks class rotating, pushable, breakable" );
+	Check( BrushClassOf( "func_button" ) == BrushClass::Button && BrushClassOf( "func_wall" ) == BrushClass::None && BrushClassOf( "trigger_multiple" ) == BrushClass::None && BrushClassOf( nullptr ) == BrushClass::None, "Leaks class button, untracked, null" );
+
+	// what counts as a change
+	BrushSample a = BS( 1.0f, 100.0f, 10.0f ), b = a;
+	Check( !BrushStateDiffers( a, b ), "Leaks same state" );
+	b.origin[2] += 0.04f; Check( !BrushStateDiffers( a, b ), "Leaks tiny move is no change" );
+	b.origin[2] += 0.2f; Check( BrushStateDiffers( a, b ), "Leaks move is a change" );
+	b = a; b.angles[1] = 10.2f; Check( BrushStateDiffers( a, b ), "Leaks turn is a change" );
+	BrushSample w1 = BS( 1.0f, 0, 359.99f ), w2 = BS( 1.0f, 0, 0.0f );
+	Check( !BrushStateDiffers( w1, w2 ), "Leaks angle wrap is no change" );
+	b = a; b.flags &= ~kBrushVisible; Check( BrushStateDiffers( a, b ), "Leaks flag change" );
+	b = a; b.renderAmt = 100; Check( BrushStateDiffers( a, b ), "Leaks render change" );
+	b = a; b.renderMode = 2; Check( BrushStateDiffers( a, b ), "Leaks render mode change" );
+	b = a; b.time = 1.01f; b.origin[0] += 5.0f;
+	Check( !BrushRecordDue( a, b, kBrushMinGap ), "Leaks move inside the gap waits" );
+	b.time = 1.0f + kBrushMinGap + 0.001f; Check( BrushRecordDue( a, b, kBrushMinGap ), "Leaks move after the gap is recorded" );
+	b = a; b.time = 1.005f; b.flags &= ~kBrushVisible; Check( BrushRecordDue( a, b, kBrushMinGap ), "Leaks a flag change is recorded at once" );
+	b = a; b.time = 5.0f; Check( !BrushRecordDue( a, b, kBrushMinGap ), "Leaks nothing changed is not recorded" );
+
+	// history, selection, window
+	std::vector<BrushSample> h = { BS( 1, 0, 0 ), BS( 3, 10, 0 ), BS( 5, 20, 0 ), BS( 7, 30, 0 ) };
+	BrushPrune( h, 4.0f );
+	Check( h.size() == 3 && Near( h[0].time, 3.0f ), "Leaks prune keeps the last sample older than the cutoff" );
+	BrushPrune( h, 0.0f ); Check( h.size() == 3, "Leaks prune with nothing old" );
+	std::vector<BrushSample> one = { BS( 1, 0, 0 ) };
+	BrushPrune( one, 50.0f ); Check( one.size() == 1, "Leaks prune never empties a record" );
+	Check( BrushNeedsSending( h, 6.0f ) && !BrushNeedsSending( h, 7.5f ), "Leaks selected only when it changed since the window start" );
+	Check( !BrushNeedsSending( std::vector<BrushSample>(), 0.0f ), "Leaks empty record not selected" );
+	std::vector<BrushSample> out;
+	std::vector<BrushSample> door = { BS( 0, 0, 0 ), BS( 12.0f, 40, 0 ), BS( 12.5f, 80, 0 ), BS( 14.0f, 120, 0 ) };	// window 10..15.. : closed, opens at 12 to 12.5
+	BrushWindow( door, true, 11.0f, 13.0f, out );
+	Check( out.size() == 3 && Near( out[0].time, 11.0f ) && Near( out[0].origin[0], 0.0f ) && Near( out[1].time, 12.0f ) && Near( out[2].origin[0], 80.0f ), "Leaks window: the state at the start, then the changes inside" );
+	BrushWindow( door, true, 14.5f, 16.0f, out );
+	Check( out.size() == 1 && Near( out[0].origin[0], 120.0f ), "Leaks window after the last change holds it" );
+	std::vector<BrushSample> born = { BS( 12.0f, 5, 0 ) };
+	BrushWindow( born, false, 10.0f, 15.0f, out );
+	Check( out.size() == 2 && out[0].flags == 0 && Near( out[1].time, 12.0f ), "Leaks window: created later is absent before" );
+	BrushWindow( born, true, 10.0f, 15.0f, out );
+	Check( out.size() == 2 && ( out[0].flags & kBrushExists ), "Leaks window: existed before takes its first state back" );
+	std::vector<BrushSample> gone = { BS( 0, 0, 0 ), BS( 13.0f, 0, 0, 0 ) };	// a window broken at 13
+	BrushWindow( gone, true, 10.0f, 15.0f, out );
+	Check( out.size() == 2 && ( out[0].flags & kBrushVisible ) && out[1].flags == 0, "Leaks window: a breakable is whole at the start, gone later" );
+	BrushWindow( std::vector<BrushSample>(), true, 0, 1, out ); Check( out.empty(), "Leaks window of nothing" );
+
+	// pose at a time
+	BrushSample at;
+	std::vector<BrushSample> mv = { BS( 0, 0, 350.0f ), BS( 2.0f, 100, 10.0f ) };
+	Check( BrushAt( mv, 1.0f, at ) && Near( at.origin[0], 50.0f, 0.01f ) && Near( Wrap180( at.angles[1] ), 0.0f, 0.01f ), "Leaks pose interpolates the origin and turns the short way" );
+	Check( BrushAt( mv, -1.0f, at ) && Near( at.origin[0], 0.0f ), "Leaks pose before the first sample" );
+	Check( BrushAt( mv, 9.0f, at ) && Near( at.origin[0], 100.0f ), "Leaks pose after the last sample holds" );
+	std::vector<BrushSample> brk = { BS( 0, 7, 0 ), BS( 2.0f, 7, 0, kBrushExists ) };
+	Check( BrushAt( brk, 1.0f, at ) && ( at.flags & kBrushVisible ), "Leaks pose keeps the earlier flags until the change" );
+	Check( BrushAt( brk, 2.0f, at ) && !( at.flags & kBrushVisible ), "Leaks pose at the change takes the new flags" );
+	Check( !BrushAt( std::vector<BrushSample>(), 0.0f, at ), "Leaks pose of nothing" );
+
+	// wire
+	std::vector<BrushSample> src = { BS( 0.0f, 123.5f, 90.0f ), BS( 0.5f, -400.25f, 270.0f ), BS( 1.5f, 8000.0f, 1.0f, kBrushExists ) };
+	src[1].origin[2] = -3000.125f; src[2].renderMode = 4; src[2].renderAmt = 120;
+	unsigned char buf[1000];
+	int written = 0;
+	int n = EncodeBrushChunk( 513, 77, 40, BrushClass::Breakable, &src[0], 3, 0.0f, buf, sizeof( buf ), written );
+	int key = 0, index = 0, model = 0;
+	BrushClass cls = BrushClass::None;
+	std::vector<BrushSample> dec;
+	Check( n > 0 && written == 3 && DecodeBrushChunk( buf, n, 0.0f, key, index, model, cls, dec ), "Leaks wire chunk round trip decodes" );
+	Check( key == 513 && index == 77 && model == 40 && cls == BrushClass::Breakable && dec.size() == 3, "Leaks wire header fields" );
+	Check( Near( dec[0].origin[0], 123.5f ) && Near( dec[1].origin[0], -400.25f ) && Near( dec[1].origin[2], -3000.125f ) && Near( dec[2].origin[0], 8000.0f ), "Leaks wire origins" );
+	Check( Near( Wrap180( dec[0].angles[1] ), 90.0f, 0.01f ) && Near( Wrap180( dec[1].angles[1] ), -90.0f, 0.01f ) && Near( dec[1].time, 0.5f ), "Leaks wire angles and times" );
+	Check( dec[2].flags == kBrushExists && dec[2].renderMode == 4 && dec[2].renderAmt == 120 && dec[0].flags == ( kBrushExists | kBrushVisible | kBrushSolid ), "Leaks wire flags and render fields" );
+	Check( EncodeBrushChunk( 1, 1, 1, BrushClass::Door, &src[0], 3, 0.0f, buf, 25, written ) == 0 && written == 0, "Leaks wire chunk too small" );
+	n = EncodeBrushChunk( 1, 1, 1, BrushClass::Door, &src[0], 3, 0.0f, buf, 45, written );
+	Check( n > 0 && written == 1, "Leaks wire chunk fits what it can" );
+	dec.clear(); Check( !DecodeBrushChunk( buf, 5, 0.0f, key, index, model, cls, dec ) && !DecodeBrushChunk( buf, n - 1, 0.0f, key, index, model, cls, dec ), "Leaks wire chunk short is refused" );
+	unsigned char wrong[40] = { (unsigned char)MsgType::Track };
+	Check( !DecodeBrushChunk( wrong, sizeof( wrong ), 0.0f, key, index, model, cls, dec ), "Leaks wire chunk of another type is refused" );
+	BrushSound snd; snd.time = 2.5f; snd.channel = 6; snd.volume = 255; snd.attenuation = 80; snd.name = "doors/doormove1.wav";
+	n = EncodeBrushSound( 9, snd, 0.5f, buf, sizeof( buf ));
+	BrushSound got;
+	Check( n > 0 && DecodeBrushSound( buf, n, 0.5f, key, got ) && key == 9 && got.name == snd.name && Near( got.time, 2.5f ) && got.channel == 6 && got.attenuation == 80, "Leaks wire sound round trip" );
+	Check( EncodeBrushSound( 9, snd, 0.0f, buf, 8 ) == 0 && !DecodeBrushSound( buf, 4, 0.0f, key, got ), "Leaks wire sound too small / short" );
+	Check( BrushSuppressLive( true, true ) && !BrushSuppressLive( false, true ) && !BrushSuppressLive( true, false ), "Leaks the live brush entity is hidden only when the replay poses it" );
+	Check( BrushSoundReplayable( "doors/doormove1.wav" ) && !BrushSoundReplayable( "!HG_ALERT" ) && !BrushSoundReplayable( "*stream" ) && !BrushSoundReplayable( "" ) && !BrushSoundReplayable( nullptr ), "Leaks which brush sounds are replayed" );
+	Check( BrushSoundChannel( kChanStatic ) == 4 && BrushSoundChannel( 2 ) == 2, "Leaks static brush sound is replayed on the body channel" );
+
+	// static sounds
+	Check( StaticSoundNeedsSilencing( kChanStatic, 0 ), "Leaks a static start is silenced" );
+	Check( !StaticSoundNeedsSilencing( kChanStatic, kSndStop ) && !StaticSoundNeedsSilencing( kChanStatic, kSndChangeVol ) && !StaticSoundNeedsSilencing( kChanStatic, kSndChangePitch ), "Leaks a stop or a change of a static sound is not" );
+	Check( !StaticSoundNeedsSilencing( 2, 0 ) && !StaticSoundNeedsSilencing( 0, 0 ), "Leaks other channels are parked, not silenced" );
+	n = EncodeSilence( 300, kChanStatic, "ambience/wind1.wav", buf, sizeof( buf ));
+	int ent = 0, chan = 0; std::string sample;
+	Check( n > 0 && DecodeSilence( buf, n, ent, chan, sample ) && ent == 300 && chan == kChanStatic && sample == "ambience/wind1.wav", "Leaks silence message round trip" );
+	Check( EncodeSilence( 1, 6, "", buf, sizeof( buf )) == 0 && EncodeSilence( 1, 6, nullptr, buf, sizeof( buf )) == 0 && EncodeSilence( 1, 6, "abc", buf, 4 ) == 0, "Leaks silence message empty or too small" );
+	n = EncodeSilence( 1, 6, "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789", buf, sizeof( buf ));
+	Check( n == 5 + 80 && DecodeSilence( buf, n, ent, chan, sample ) && sample.size() == 80, "Leaks silence name is cut to 80" );
+	Check( !DecodeSilence( buf, 3, ent, chan, sample ) && !DecodeSilence( buf, n - 1, ent, chan, sample ), "Leaks silence message short is refused" );
+
+	// world messages
+	Check( LiveMessageAction( LiveMsg::TempEntity ) == LiveMsgAction::Drop && LiveMessageAction( LiveMsg::Shake ) == LiveMsgAction::Drop && LiveMessageAction( LiveMsg::Fade ) == LiveMsgAction::Drop, "Leaks temp entity, shake and fade are dropped" );
+	Check( LiveMessageAction( LiveMsg::Flash ) == LiveMsgAction::Drop && LiveMessageAction( LiveMsg::Particle ) == LiveMsgAction::Drop && LiveMessageAction( LiveMsg::BombSound ) == LiveMsgAction::Drop && LiveMessageAction( LiveMsg::MusicFade ) == LiveMsgAction::Drop, "Leaks flash, particle, bomb sound, music fade are dropped" );
+	Check( LiveMessageAction( LiveMsg::Decal ) == LiveMsgAction::Defer && LiveMessageAction( LiveMsg::PostFx ) == LiveMsgAction::Defer, "Leaks decals and post effects are kept until the replay is over" );
+	Check( LiveMessageAction( LiveMsg::Other ) == LiveMsgAction::Pass, "Leaks HUD text, scores and the kill feed pass" );
+	Check( MessageNeedsSplit( true, LiveMsgAction::Drop, true ) && MessageNeedsSplit( true, LiveMsgAction::Defer, true ), "Leaks a broadcast effect is split" );
+	Check( !MessageNeedsSplit( true, LiveMsgAction::Pass, true ) && !MessageNeedsSplit( true, LiveMsgAction::Drop, false ) && !MessageNeedsSplit( false, LiveMsgAction::Drop, true ), "Leaks split not needed: HUD text, nobody watching, not a broadcast" );
+	Check( MessageHeldForWatcher( true, true, LiveMsgAction::Drop ) && MessageHeldForWatcher( true, true, LiveMsgAction::Defer ), "Leaks an effect sent to the watcher is held" );
+	Check( !MessageHeldForWatcher( true, true, LiveMsgAction::Pass ) && !MessageHeldForWatcher( true, false, LiveMsgAction::Drop ) && !MessageHeldForWatcher( false, true, LiveMsgAction::Drop ), "Leaks held not needed: HUD text, another client, not to one client" );
+
+	// the gate until the client's replay ended
+	Check( GateOn( true, false, false, 0.0f, 5.0f ), "Leaks gate on while playing" );
+	Check( !GateOn( false, false, false, 0.0f, 5.0f ), "Leaks gate off before playing" );
+	Check( !GateOn( true, true, false, 0.0f, 5.0f ), "Leaks gate off after a skip with no grace" );
+	Check( GateOn( true, true, true, 6.0f, 5.0f ), "Leaks gate stays on in the grace after a skip" );
+	Check( !GateOn( true, true, true, 6.0f, 6.0f ) && !GateOn( false, false, true, 6.0f, 7.0f ), "Leaks gate off when the grace ran out" );
+	Check( GateOn( false, false, true, 6.0f, 5.0f ), "Leaks gate on in the grace after the stop" );
+	Check( kGraceMax > 0.5f && kGraceMax < 3.0f, "Leaks grace is short" );
+
+	// events, voice
+	Check( EventParkable( false, true ) && !EventParkable( true, true ) && !EventParkable( false, false ), "Leaks a fire event is parked only with an invoker and not global" );
+	Check( !VoiceListens( true, 3, 5 ) && VoiceListens( true, 3, 3 ) && VoiceListens( false, 3, 5 ), "Leaks a watcher hears nobody but himself, others hear everyone" );
+}
+
 static void TestFinal( void )
 {
 	using W = tf_round_rules::Why;
@@ -360,6 +496,7 @@ static void KillcamSelfTest_f( void )
 	TestFinal();
 	TestMarker();
 	TestNoPresent();
+	TestLeaks();
 	gEngfuncs.Con_Printf( "tf_killcam_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

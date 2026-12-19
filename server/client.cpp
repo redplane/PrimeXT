@@ -431,6 +431,10 @@ void ClientCommand( edict_t *pEntity )
 	{
 		// P15aq.3: tf_loadout_apply <wire> / tf_loadout_status (handled in tf_loadout_server)
 	}
+	else if ( FStrEq(pcmd, "tf_killcam_over" ) )
+	{
+		tf_killcam_server::ClientOver( GetClassPtr((CBasePlayer *)pev) );	// P15ca.18.4: the replay ended on his client: the live game may return
+	}
 	else if ( FStrEq(pcmd, "tf_killcam_ready" ) )
 	{
 		tf_killcam_server::ClientReady( GetClassPtr((CBasePlayer *)pev) );	// P15ca.14
