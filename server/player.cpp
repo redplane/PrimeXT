@@ -1221,7 +1221,7 @@ void CBasePlayer::PlayerDeathThink(void)
 	// P15ca.15: a dead human who cannot respawn (a team round) watches the round; the spectator state replaces every dead-body rule below
 	if( tf_spectate::IsSpectating( this ))
 		return;
-	if( pev->deadflag == DEAD_DEAD && tf_spectate::MayStart( this, 0.0f ))	// holdUntil: the killcam end (P15ca.14)
+	if( pev->deadflag == DEAD_DEAD && tf_spectate::MayStart( this, tf_killcam_server::EndTime( this )))	// holdUntil: the killcam end (P15ca.14)
 	{
 		tf_spectate::Start( this );
 		return;
@@ -2599,7 +2599,8 @@ void CBasePlayer::PostThink()
 
 	if( tf_spectate::IsSpectating( this ))
 	{
-		tf_spectate::Think( this );	// P15ca.15
+		if( !tf_killcam_server::IsFinalViewer( this ))	// P15ca.14: the observer state is kept, but its camera and target logic pause while a final killcam plays
+			tf_spectate::Think( this );	// P15ca.15
 		m_afButtonLast = pev->button;	// the early return skips the end of PostThink, which keeps the debounce of the next frame
 		return;
 	}
