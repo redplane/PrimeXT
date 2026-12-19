@@ -140,7 +140,9 @@ inline RefParams operator|(RefParams a, RefParams b)
 #define RF_HASDYNLIGHTS	BIT( 1 )	// pass have dynlights
 
 #define RP_NONVIEWERREF	(RP_MIRRORVIEW|RP_PORTALVIEW|RP_SCREENVIEW|RP_ENVVIEW|RP_SHADOWVIEW|RP_SKYVIEW|RP_MINIMAPVIEW)
-#define RP_LOCALCLIENT( e )	(gEngfuncs.GetLocalPlayer() && ((e)->index == gEngfuncs.GetLocalPlayer()->index && e->curstate.entityType == ET_PLAYER ))
+// P15ca.18: while a killcam plays the local player is a puppet like any other player (his own body is part of the replay), so the renderer does not treat him as the local client
+namespace tf_killcam_client { bool Active( void ); }
+#define RP_LOCALCLIENT( e )	(gEngfuncs.GetLocalPlayer() && ((e)->index == gEngfuncs.GetLocalPlayer()->index && e->curstate.entityType == ET_PLAYER ) && !tf_killcam_client::Active())
 #define RP_NORMALPASS()	( FBitSet( RI->params, RP_NONVIEWERREF ) == 0 )
 #define RP_CUBEPASS()	( FBitSet( RI->params, RP_SKYVIEW|RP_ENVVIEW ))
 

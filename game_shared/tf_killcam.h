@@ -79,4 +79,21 @@ int EncodeShots( int slot, const Shot *shots, int count, float windowStart, unsi
 bool DecodeShots( const unsigned char *in, int len, float windowStart, int &slot, std::vector<Shot> &appendTo );
 
 bool SampleAt( const std::vector<Sample> &track, float t, Sample &out );
+
+// P15ca.18: the victim marker (a tag "YOU" / the victim's name over his body, pinned to the screen edge with an arrow when he is off screen)
+constexpr float kMarkerHeadStanding = 44.0f, kMarkerHeadDucking = 26.0f, kMarkerHeadDead = 6.0f;	// units above the origin (hull centre) where the tag's triangle points
+constexpr float kMarkerArrowGap = 14.0f, kMarkerArrowSize = 14.0f;					// pixels: label edge to arrow centre, arrow half length
+float MarkerHeadHeight( bool alive, bool ducking );
+// does the client draw a puppet for this slot? Every recorded player but the killer (his eye is the camera): the victim too, whoever he is (the local player included)
+bool Puppeted( int slot, int killerSlot, int sampleCount );
+struct MarkerLayout
+{
+	int screenW, screenH;
+	int labelW, labelH;		// the tag (text plus triangle) in pixels
+	int top, bottom, margin;	// the safe band: below the top banner, above the "SPACE: skip" line, in from the left and right
+};
+MarkerLayout MarkerLayoutFor( int screenW, int screenH, int labelW, int labelH );	// the banner / footer rows of tf_killcam_client::DrawBanner
+struct Marker { bool arrow; float x, y; float arrowX, arrowY, arrowDirX, arrowDirY; };	// x, y: the centre of the tag; arrow*: the arrow centre and its unit direction (arrow only)
+// px, py: the projected head point in pixels (utils.cpp WorldToScreen: also valid, with the right sign, for a point behind the camera); behind: it is behind the camera
+Marker PlaceMarker( const MarkerLayout &l, float px, float py, bool behind );
 }
