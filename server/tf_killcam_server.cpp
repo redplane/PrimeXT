@@ -167,6 +167,7 @@ void Record( CBasePlayer *p, int i, float now )
 	s.viewHeight = p->pev->view_ofs.z;
 	s.sequence = (short)p->pev->sequence; s.gaitSequence = (short)p->pev->gaitsequence;
 	s.frame = p->pev->frame; s.framerate = p->pev->framerate;
+	s.gaitFrame = p->pev->fuser1;
 	s.weaponModel = (short)ModelIndexCached( r.weaponKey, r.weaponIndex, p->pev->weaponmodel );
 	s.viewModel = (short)ModelIndexCached( r.viewKey, r.viewIndex, p->pev->viewmodel );
 	s.weaponAnim = (unsigned char)r.anim; s.weaponAnimStart = r.animStart;

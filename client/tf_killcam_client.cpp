@@ -165,6 +165,14 @@ float FrameFor( model_t *m, int seq, float elapsed )
 	return f / last * 255.0f;
 }
 
+// the numframes of the gait sequence in the model (0 = unknown), so SampleAt can interpolate the leg cycle through its wrap
+float GaitFrames( model_t *m, int seq )
+{
+	const studiohdr_t *h = HeaderOf( m );
+	if( !h || seq < 0 || seq >= h->numseq ) return 0.0f;
+	return (float)( (const mstudioseqdesc_t *)( (const byte *)h + h->seqindex ) + seq )->numframes;
+}
+
 bool KillerSample( float t, Sample &s )
 {
 	if( g_hdr.killer <= 0 || g_hdr.killer >= kSlots ) return false;
@@ -207,13 +215,14 @@ void ShotEffects( int slot, float t, bool isKiller, const Sample &s )
 }
 
 #ifdef TF_DEV_TESTS
-static cvar_t *g_pSideCam = nullptr, *g_pSmooth = nullptr, *g_pTarget = nullptr;
+static cvar_t *g_pSideCam = nullptr, *g_pSmooth = nullptr, *g_pTarget = nullptr, *g_pNoGait = nullptr;
 #endif
 
 void Init( void )
 {
 #ifdef TF_DEV_TESTS
 	g_pSmooth = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_smooth", "0", 0 );	// P15ca.18.1: 1 = the old behaviour (stair smoothing of the puppets), to compare before and after
+	g_pNoGait = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_nogait", "0", 0 );	// P15ca.18.2: 1 = leave the puppets' gait frame alone (the behaviour before the fix), 2 = from 2.5 s into the replay on, to compare in one replay
 	g_pTarget = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_target", "0", 0 );	// P15ca.18.1: the slot the side camera follows (0 = the victim)
 	g_pSideCam = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_side", "0", 0 );	// P15ca.18.1: > 0 views the victim from his side at this distance (a negative value from the other side), 0 = the killer's eyes
 #endif
@@ -278,7 +287,12 @@ void CreateEntities( void )
 	{
 		if( !Puppeted( slot, g_hdr.killer, (int)g_tr[slot].samples.size())) continue;	// P15ca.18: the victim is puppeted too, even when he is the local player
 		Sample s;
-		if( !SampleAt( g_tr[slot].samples, t, s ))
+		cl_entity_t *pe = gEngfuncs.GetEntityByIndex( slot );
+		const std::vector<Sample> &trk = g_tr[slot].samples;
+		size_t gi = 0;
+		while( gi + 1 < trk.size() && trk[gi + 1].time <= t ) gi++;
+		const float gaitFrames = pe ? GaitFrames( pe->model, trk[gi].gaitSequence ) : 0.0f;
+		if( !SampleAt( trk, t, s, gaitFrames ))
 		{
 			// P15ca.18: the victim's body stays (his last recorded frame) until the replay ends
 			if( slot != g_hdr.victim || t <= g_tr[slot].samples.back().time ) continue;
@@ -313,6 +327,10 @@ void CreateEntities( void )
 		e->curstate.gaitsequence = s.gaitSequence;
 		e->curstate.frame = s.frame;
 		e->curstate.framerate = s.framerate;
+#ifdef TF_DEV_TESTS
+		if( !( g_pNoGait && ( g_pNoGait->value == 1.0f || ( g_pNoGait->value == 2.0f && t >= 2.5f ))))
+#endif
+		e->curstate.fuser1 = s.gaitFrame;
 		e->curstate.animtime = (float)( now - ( t - s.time ));
 		e->curstate.weaponmodel = s.weaponModel;
 		e->curstate.usehull = s.ducking ? 1 : 0;

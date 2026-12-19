@@ -25,6 +25,7 @@ struct Sample
 	float viewHeight;
 	short sequence, gaitSequence;
 	float frame, framerate;
+	float gaitFrame;		// P15ca.18.2: pev->fuser1, the server's leg cycle frame (0 .. gait numframes)
 	short weaponModel, viewModel;
 	unsigned char weaponAnim;
 	float weaponAnimStart;
@@ -78,7 +79,10 @@ bool DecodeTrackChunk( const unsigned char *in, int len, float windowStart, int 
 int EncodeShots( int slot, const Shot *shots, int count, float windowStart, unsigned char *out, int cap, int &written );
 bool DecodeShots( const unsigned char *in, int len, float windowStart, int &slot, std::vector<Shot> &appendTo );
 
-bool SampleAt( const std::vector<Sample> &track, float t, Sample &out );
+// gaitFrames: the numframes of the gait sequence (0 = unknown). The gait frame is interpolated between two samples with the same gait sequence;
+// with gaitFrames known, a drop from a high frame to a low one is a wrap of the looping cycle and is interpolated through it
+bool SampleAt( const std::vector<Sample> &track, float t, Sample &out, float gaitFrames = 0.0f );
+float LerpGaitFrame( float a, float b, float f, float gaitFrames );
 
 // P15ca.18: the victim marker (a tag "YOU" / the victim's name over his body, pinned to the screen edge with an arrow when he is off screen)
 constexpr float kMarkerHeadStanding = 44.0f, kMarkerHeadDucking = 26.0f, kMarkerHeadDead = 6.0f;	// units above the origin (hull centre) where the tag's triangle points

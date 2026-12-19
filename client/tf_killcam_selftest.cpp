@@ -119,7 +119,7 @@ static Sample MakeSample( float t, float x, float yaw )
 	memset( &s, 0, sizeof( s ) );
 	s.time = t; s.origin[0] = x; s.origin[1] = -x * 0.5f; s.origin[2] = 36.125f;
 	s.pitch = -12.5f; s.yaw = yaw; s.viewHeight = 28.0f; s.sequence = 7; s.gaitSequence = 3;
-	s.frame = 12.5f; s.framerate = 1.0f; s.weaponModel = 321; s.viewModel = 322; s.weaponAnim = 4;
+	s.frame = 12.5f; s.framerate = 1.0f; s.gaitFrame = 20.25f + x * 0.01f; s.weaponModel = 321; s.viewModel = 322; s.weaponAnim = 4;
 	s.weaponAnimStart = t - 0.2f; s.alive = true; s.ducking = true; s.team = 2;
 	return s;
 }
@@ -159,9 +159,22 @@ static void TestWire( void )
 		ok = Near( out[i].time, in[i].time, 0.001f ) && Near( out[i].origin[0], in[i].origin[0], 0.125f ) && Near( out[i].origin[1], in[i].origin[1], 0.125f )
 			&& Near( out[i].origin[2], in[i].origin[2], 0.125f ) && Near( out[i].yaw, in[i].yaw, 0.01f ) && Near( out[i].pitch, in[i].pitch, 0.01f )
 			&& out[i].sequence == 7 && out[i].weaponModel == 321 && out[i].viewModel == 322 && out[i].weaponAnim == 4 && out[i].alive && out[i].ducking
-			&& out[i].team == 2 && Near( out[i].frame, 12.5f, 0.01f ) && Near( out[i].weaponAnimStart, in[i].weaponAnimStart, 0.001f );
+			&& out[i].team == 2 && Near( out[i].frame, 12.5f, 0.01f ) && Near( out[i].gaitFrame, in[i].gaitFrame, 0.02f ) && Near( out[i].weaponAnimStart, in[i].weaponAnimStart, 0.001f );
 	}
 	Check( ok, "track samples keep order and precision" );
+	{
+		// P15ca.18.2: a studio frame runs 0..255 (a death sequence ends high), a gait frame 0..numframes: both survive the wire
+		Sample hi = MakeSample( 10.5f, 0.0f, 0.0f );
+		hi.frame = 250.5f; hi.gaitFrame = 0.0f;
+		Sample lo = hi; lo.frame = 3.0f; lo.gaitFrame = 71.5f;
+		Sample two[2] = { hi, lo };
+		unsigned char chunk[kChunkBytes];
+		int written = 0, sl = 0;
+		int bytes = EncodeTrackChunk( 5, two, 2, ws, chunk, sizeof( chunk ), written );
+		std::vector<Sample> back;
+		Check( bytes > 0 && DecodeTrackChunk( chunk, bytes, ws, sl, back ) && back.size() == 2 && Near( back[0].frame, 250.5f, 0.02f ) && Near( back[0].gaitFrame, 0.0f, 0.02f )
+			&& Near( back[1].frame, 3.0f, 0.02f ) && Near( back[1].gaitFrame, 71.5f, 0.02f ), "frame above 128 and gait frame round trip" );
+	}
 	{
 		unsigned char chunk[kChunkBytes];
 		int written = 0;
@@ -196,6 +209,23 @@ static void TestSampleAt( void )
 	Check( SampleAt( tr, 2.0f, o ) && Near( o.origin[0], 100.0f ), "SampleAt at last" );
 	std::vector<Sample> empty;
 	Check( !SampleAt( empty, 1.0f, o ), "SampleAt empty" );
+
+	// P15ca.18.2: the gait frame
+	std::vector<Sample> g;
+	g.push_back( MakeSample( 1.0f, 0.0f, 0.0f ));
+	g.push_back( MakeSample( 2.0f, 100.0f, 0.0f ));
+	g[0].gaitFrame = 10.0f; g[1].gaitFrame = 20.0f;
+	Check( SampleAt( g, 1.5f, o ) && Near( o.gaitFrame, 15.0f ), "gait frame interpolates" );
+	g[0].gaitFrame = 38.0f; g[1].gaitFrame = 2.0f;		// a 40 frame cycle wrapped
+	Check( SampleAt( g, 1.25f, o, 40.0f ) && Near( o.gaitFrame, 39.0f ), "gait frame wraps forward before the wrap point" );
+	Check( SampleAt( g, 1.75f, o, 40.0f ) && Near( o.gaitFrame, 1.0f ), "gait frame wraps forward after the wrap point" );
+	Check( SampleAt( g, 1.5f, o, 40.0f ) && ( Near( o.gaitFrame, 0.0f ) || Near( o.gaitFrame, 40.0f )), "gait frame at the wrap point" );
+	Check( SampleAt( g, 1.5f, o ) && Near( o.gaitFrame, 20.0f ), "gait frame, wrap with unknown length falls back to linear" );
+	g[0].gaitFrame = 12.0f; g[1].gaitFrame = 10.0f;
+	Check( SampleAt( g, 1.5f, o, 40.0f ) && Near( o.gaitFrame, 11.0f ), "a small step back is no wrap" );
+	g[1].gaitSequence = 4; g[1].gaitFrame = 30.0f;
+	Check( SampleAt( g, 1.5f, o, 40.0f ) && Near( o.gaitFrame, 12.0f ) && o.gaitSequence == 3, "gait frame not interpolated across two gait sequences" );
+	Check( Near( LerpGaitFrame( 39.5f, 0.5f, 0.5f, 40.0f ), 0.0f ) || Near( LerpGaitFrame( 39.5f, 0.5f, 0.5f, 40.0f ), 40.0f ), "LerpGaitFrame wrap" );
 }
 
 static FinalFacts GoodFinal( void )
