@@ -93,7 +93,7 @@ void MenuDump_f( void )
 	Con_Printf( "TFMENUITEMS menu=%s focus=%s items=%s\n", w->szName ? w->szName : "", focus && focus->szName ? focus->szName : "", items );
 }
 
-// tf_dev_createserver <action> [value]: open, room, play <label>, mode (alias of play: Default, Team Deathmatch, Free for all), map, target, players, roundtime <text>, kills <n>, time <n>, bots 0|1, botdiff <name|0..3>, password, opendrop play|map|botdiff, closedrop, click play|map|botdiff|room|bots|empty|mapitem<N>, escape, nomap, ok, loadouts, cancel, state
+// tf_dev_createserver <action> [value]: open, room, play <label>, mode (alias of play: Default, Team Deathmatch, Free for all), map, target, players, roundtime <text>, kills <n>, time <n>, bots 0|1, botdiff <name|0..3>, team <Auto|Rebel|Special Force|0..2>, password, opendrop play|map|team|botdiff, closedrop, click play|map|team|botdiff|room|bots|empty|mapitem<N>, escape, nomap, ok, loadouts, cancel, state
 void CreateServerDev_f( void )
 {
 	const char *action = EngFuncs::CmdArgc() > 1 ? EngFuncs::CmdArgv( 1 ) : "";
@@ -102,7 +102,7 @@ void CreateServerDev_f( void )
 	Con_Printf( "TFCREATE %s %s\n", action, r.c_str());
 }
 
-// tf_dev_joinserver <action> [a] [b]: open, refresh, tab, filter, sort, select, join, connect, password, confirm, add, favorite, click filter|table|empty, escape, state, done
+// tf_dev_joinserver <action> [a] [b]: open, refresh, tab, filter, team <name|0..2>, sort, select, join, connect, password, confirm, add, favorite, click filter|team|table|empty, escape, state, done
 void JoinServerDev_f( void )
 {
 	const std::string action = EngFuncs::CmdArgc() > 1 ? EngFuncs::CmdArgv( 1 ) : "";

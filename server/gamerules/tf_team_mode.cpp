@@ -16,6 +16,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "weapons.h"
 #include "tf_bomb.h"
+#include "tf_team_choice.h"
+#include "bot/tf_bot_manager.h"
 #include <math.h>
 #include <string.h>
 
@@ -35,6 +37,11 @@ Team TeamOf( CBaseEntity *e )
 	return Team::Unassigned;
 }
 }
+
+#ifdef TF_DEV_TESTS
+static cvar_t tf_dev_team_change = { "tf_dev_team_change", "0", FCVAR_SERVER };	// P15ca.16, test build only: 1 lets a human change team with jointeam again
+static int g_refusedJoins = 0;	// jointeam refusals since the map started (tf_test_teamchoice)
+#endif
 
 CTeamModeBase::CTeamModeBase()
 {
@@ -66,7 +73,16 @@ void CTeamModeBase::AssignTeam( CBasePlayer *pl )
 		return;
 	int counts[3] = { 0, 0, 0 };
 	CountTeams( pl, counts );
-	ApplyTeam( pl, tf_teams::AutoAssign( counts[1], counts[2] ), "auto", false );
+	// P15ca.16: a human's chosen team (the hidden user-info key _tfteam, set by Create server / Join server); Auto, no key or a bot: today's balance
+	const bool human = !FBitSet( pl->pev->flags, FL_FAKECLIENT );
+	const char *raw = human ? g_engfuncs.pfnInfoKeyValue( g_engfuncs.pfnGetInfoKeyBuffer( pl->edict()), tf_team_choice::kUserInfoKey ) : nullptr;
+	const tf_team_choice::Choice pref = tf_team_choice::FromUserInfo( raw );
+	Team team = tf_teams::AutoAssign( counts[1], counts[2] );
+	const char *why = "auto";
+	if( pref == tf_team_choice::Choice::Rebel ) { team = Team::Rebel; why = "choice"; }
+	else if( pref == tf_team_choice::Choice::SpecialForce ) { team = Team::SpecialForce; why = "choice"; }
+	ALERT( at_console, "TFTEAM assign player=%d team=%s why=%s pref=%s\n", pl->entindex(), tf_team_mode::LogName( team ), why, human && raw && raw[0] ? ( pref == tf_team_choice::Choice::Auto ? "0" : tf_team_choice::UserInfoValue( pref )) : "none" );
+	ApplyTeam( pl, team, why, false );
 	if( pl->entindex() > 0 && pl->entindex() < 33 )
 		m_joined[pl->entindex()] = true;	// P15f: a late joiner is looked at in the next Think
 }
@@ -80,6 +96,20 @@ bool CTeamModeBase::ClientCommand( CBasePlayer *pl, const char *cmd )
 	if( !tf_teams::FromJoinArg( CMD_ARGC() > 1 ? CMD_ARGV( 1 ) : nullptr, want, autoPick ))
 	{
 		ClientPrint( pl->pev, HUD_PRINTCONSOLE, "jointeam: use 0 (auto), 1 (Rebel) or 2 (Special Force)\n" );
+		return true;
+	}
+	// P15ca.16: no team change in game for a human who has a team (a future task allows it); a human who never spawned yet may still pick one
+	bool dev = false;
+#ifdef TF_DEV_TESTS
+	dev = tf_dev_team_change.value != 0.0f;
+#endif
+	if( !tf_team_choice::JoinTeamAllowed( FBitSet( pl->pev->flags, FL_FAKECLIENT ) != 0, pl->m_tfTeam != Team::Unassigned, dev ))
+	{
+		ClientPrint( pl->pev, HUD_PRINTCONSOLE, "jointeam: changing team is not allowed\n" );
+		ALERT( at_console, "TFTEAM refuse cmd=jointeam player=%d\n", pl->entindex());
+#ifdef TF_DEV_TESTS
+		g_refusedJoins++;
+#endif
 		return true;
 	}
 	return RequestTeam( pl, autoPick ? 0 : (int)want, "command" );
@@ -320,3 +350,63 @@ void CTeamModeBase::SendAllTeamInfo( CBasePlayer *to )
 			SendTeamInfo( p, to );
 	}
 }
+
+#ifdef TF_DEV_TESTS
+// tf_test_teamchoice <pref|jointeam|quota> [client#]: P15ca.16 evidence stages, print "TFTEAMCHOICETEST <stage>: ok|FAIL <what>"
+//   pref [n]: the client's _tfteam and team (a chosen team must be the one he is on)
+//   jointeam [n] snap: records team, frags, deaths and the refusal count, then makes the client run "jointeam <the other team>"
+//   jointeam [n] check: the refusal count went up by one and team, frags, deaths did not change
+//   quota: the teams of all players (humans and bots) differ by at most one
+static void Cmd_TestTeamChoice_f( void )
+{
+	static float s_frags = 0; static int s_deaths = 0, s_refused = 0; static Team s_team = Team::Unassigned;
+	const char *stage = CMD_ARGC() > 1 ? CMD_ARGV( 1 ) : "";
+	const int idx = CMD_ARGC() > 2 && isdigit( (unsigned char)CMD_ARGV( 2 )[0] ) ? atoi( CMD_ARGV( 2 )) : 1;
+	CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( idx );
+	if( !strcmp( stage, "quota" ))
+	{
+		int c[3] = { 0, 0, 0 };
+		tf_bot_manager::TeamPlayers( c[1], c[2] );	// the counts the bot quota uses (humans + bots; a kicked bot is gone)
+		const int d = c[1] > c[2] ? c[1] - c[2] : c[2] - c[1];
+		ALERT( at_console, "TFTEAMCHOICETEST quota: %s rebel=%d sf=%d unassigned=%d\n", d <= 1 ? "ok" : "FAIL difference", c[1], c[2], c[0] );
+		return;
+	}
+	if( !pl || !pl->IsPlayer())
+	{
+		ALERT( at_console, "TFTEAMCHOICETEST %s: FAIL no-client\n", stage );
+		return;
+	}
+	if( !strcmp( stage, "pref" ))
+	{
+		const char *raw = g_engfuncs.pfnInfoKeyValue( g_engfuncs.pfnGetInfoKeyBuffer( pl->edict()), tf_team_choice::kUserInfoKey );
+		const tf_team_choice::Choice pref = tf_team_choice::FromUserInfo( raw );
+		const bool ok = pl->m_tfTeam != Team::Unassigned && ( pref == tf_team_choice::Choice::Auto || (int)pl->m_tfTeam == (int)pref );
+		ALERT( at_console, "TFTEAMCHOICETEST userinfo player=%d buf=%s\n", idx, g_engfuncs.pfnGetInfoKeyBuffer( pl->edict()));
+		ALERT( at_console, "TFTEAMCHOICETEST pref: %s player=%d pref=%s team=%s\n", ok ? "ok" : "FAIL mismatch", idx, tf_team_choice::LogName( pref ), tf_team_mode::LogName( pl->m_tfTeam ));
+		return;
+	}
+	if( !strcmp( stage, "jointeam" ))
+	{
+		const char *sub = CMD_ARGC() > 3 ? CMD_ARGV( 3 ) : ( CMD_ARGC() > 2 && !isdigit( (unsigned char)CMD_ARGV( 2 )[0] ) ? CMD_ARGV( 2 ) : "" );
+		if( !strcmp( sub, "snap" ))
+		{
+			s_team = pl->m_tfTeam; s_frags = pl->pev->frags; s_deaths = pl->m_iDeaths; s_refused = g_refusedJoins;
+			CLIENT_COMMAND( pl->edict(), UTIL_VarArgs( "jointeam %d\n", s_team == Team::Rebel ? 2 : 1 ));
+			ALERT( at_console, "TFTEAMCHOICETEST jointeam: snap team=%s frags=%g deaths=%d\n", tf_team_mode::LogName( s_team ), s_frags, s_deaths );
+		}
+		else
+		{
+			const bool ok = g_refusedJoins == s_refused + 1 && pl->m_tfTeam == s_team && pl->pev->frags == s_frags && pl->m_iDeaths == s_deaths;
+			ALERT( at_console, "TFTEAMCHOICETEST jointeam: %s refused=%d team=%s frags=%g deaths=%d\n", ok ? "ok" : "FAIL changed-or-not-refused", g_refusedJoins - s_refused, tf_team_mode::LogName( pl->m_tfTeam ), pl->pev->frags, pl->m_iDeaths );
+		}
+		return;
+	}
+	ALERT( at_console, "usage: tf_test_teamchoice <pref|jointeam|quota> [client#] [snap|check]\n" );
+}
+
+void tf_team_mode::RegisterDev( void )
+{
+	CVAR_REGISTER( &tf_dev_team_change );
+	g_engfuncs.pfnAddServerCommand( "tf_test_teamchoice", Cmd_TestTeamChoice_f );
+}
+#endif

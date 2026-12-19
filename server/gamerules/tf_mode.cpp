@@ -634,6 +634,7 @@ void RegisterCvars( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_round", Cmd_TestRound_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_armouries", Cmd_Armouries_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_round_when", Cmd_RoundWhen_f );
+	tf_team_mode::RegisterDev();	// P15ca.16
 #endif
 	CVAR_REGISTER( &tf_mode_cvar );
 	CVAR_REGISTER( &mp_friendlyfire_cvar );

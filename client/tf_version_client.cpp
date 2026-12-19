@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_build.h"
 #include "tf_version_client.h"
 #include "tf_handshake.h"
+#include "tf_team_choice.h"
 #include <string.h>
 
 #ifdef TF_DEV_TESTS
@@ -38,6 +39,7 @@ void TF_Version_Init( void )
 	g_devClientVersion = gEngfuncs.pfnRegisterVariable( "tf_dev_client_version", "", 0 );	// test build only; "" = the build's own version
 #endif
 	gEngfuncs.pfnRegisterVariable( tf_handshake::kUserinfoKey, "", FCVAR_USERINFO );	// P15ax.5: the version a server checks at connect
+	gEngfuncs.pfnRegisterVariable( tf_team_choice::kUserInfoKey, "0", FCVAR_USERINFO );	// P15ca.16: the team a player chose in Create server / Join server (hidden: a key starting with _)
 	TF_Version_Frame();
 }
 

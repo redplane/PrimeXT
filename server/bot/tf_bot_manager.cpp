@@ -242,11 +242,11 @@ int MaxClients( void ) { return gpGlobals->maxClients; }
 bool IsHuman( CBaseEntity *e ) { return e && e->IsPlayer() && !FBitSet( e->pev->flags, FL_FAKECLIENT ); }
 
 
-struct Counts { int humans, bots, rebel, sf; };
+struct Counts { int humans, bots, rebel, sf, humansRebel, humansSf; };
 
 Counts Count( void )
 {
-	Counts c = { 0, 0, 0, 0 };
+	Counts c = { 0, 0, 0, 0, 0, 0 };
 	for( int i = 1; i <= MaxClients(); i++ )
 	{
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
@@ -262,7 +262,11 @@ Counts Count( void )
 			else if( p->m_tfTeam == tf_teams::Team::SpecialForce ) c.sf++;
 		}
 		else if( !FBitSet( p->pev->flags, FL_FAKECLIENT ))
+		{
 			c.humans++;
+			if( p->m_tfTeam == tf_teams::Team::Rebel ) c.humansRebel++;
+			else if( p->m_tfTeam == tf_teams::Team::SpecialForce ) c.humansSf++;
+		}
 	}
 	return c;
 }
@@ -279,6 +283,8 @@ tf_bot::QuotaInput Input( void )
 	in.keepSlot = (int)tf_bot_keep_slot.value;
 	in.botsRebel = c.rebel;
 	in.botsSf = c.sf;
+	in.playersRebel = c.humansRebel + c.rebel;	// P15ca.16: humans counted
+	in.playersSf = c.humansSf + c.sf;
 	in.teams = g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->HasTeams();
 	in.multiplayerRules = g_pGameRules && g_pGameRules->IsMultiplayer();
 	return in;
@@ -350,7 +356,7 @@ void KickOne( int idx, const char *why )
 	if( !g_bots[idx] || !p )
 		return;
 	g_bots[idx]->SetKicking();
-	ALERT( at_console, "TFBOT kick slot=%d name=%s why=%s\n", idx, STRING( p->pev->netname ), why );
+	ALERT( at_console, "TFBOT kick slot=%d name=%s why=%s team=%s\n", idx, STRING( p->pev->netname ), why, p->m_tfTeam == tf_teams::Team::Rebel ? "rebel" : ( p->m_tfTeam == tf_teams::Team::SpecialForce ? "sf" : "none" ));
 	SERVER_COMMAND( UTIL_VarArgs( "kick #%d\n", GETPLAYERUSERID( p->edict())));
 }
 
@@ -1266,13 +1272,14 @@ void tf_bot_manager::Frame( void )
 		{
 			ALERT( at_console, "TFBOT quota want=%d have=%d humans=%d mode=%s\n", tf_bot::Wanted( in ), in.bots, in.humans, in.mode == tf_bot::QuotaMode::Fill ? "fill" : "normal" );
 			int pick = 0;
-			for( int i = MaxClients(); i >= 1 && !pick; i-- )		// the last added slot first, from the larger team when there are teams
+			for( int pass = 0; pass < 2 && !pick; pass++ )	// P15ca.16: the larger team may hold only humans: then any bot goes (second pass)
+				for( int i = MaxClients(); i >= 1 && !pick; i-- )		// the last added slot first, from the larger team when there are teams
 			{
 				CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
 				if( !g_bots[i] || !p || g_bots[i]->Kicking())
 					continue;
-				if( st.removeTeam == 1 && p->m_tfTeam != tf_teams::Team::Rebel ) continue;
-				if( st.removeTeam == 2 && p->m_tfTeam != tf_teams::Team::SpecialForce ) continue;
+				if( pass == 0 && st.removeTeam == 1 && p->m_tfTeam != tf_teams::Team::Rebel ) continue;
+				if( pass == 0 && st.removeTeam == 2 && p->m_tfTeam != tf_teams::Team::SpecialForce ) continue;
 				pick = i;
 			}
 			if( !pick )
@@ -1295,6 +1302,13 @@ void tf_bot_manager::OnShotHeard( int botIndex, int shooterIndex, const Vector &
 		ALERT( at_console, "TFBOT shot-heard slot=%d shooter=%d dist=%.1fm via=team:%d action=%s\n", botIndex, shooterIndex, dist / 39.37f, viaHearer, b->ShotNewsAction());
 	else
 		ALERT( at_console, "TFBOT shot-heard slot=%d shooter=%d dist=%.1fm via=heard action=%s\n", botIndex, shooterIndex, dist / 39.37f, b->ShotNewsAction());
+}
+
+void tf_bot_manager::TeamPlayers( int &rebel, int &sf )
+{
+	const tf_bot::QuotaInput in = Input();
+	rebel = in.playersRebel;
+	sf = in.playersSf;
 }
 
 bool tf_bot_manager::IsFlashedBot( int botIndex, float now )
