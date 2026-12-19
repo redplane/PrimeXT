@@ -36,6 +36,7 @@
 #include "bot/tf_bot_manager.h"
 #include "tf_locked_rules.h"
 #include "tf_next_map.h"
+#include "tf_map_vote_server.h"
 #include "physcallback.h"
 #include "tf_kill_mark_server.h"
 #include <string>
@@ -59,6 +60,7 @@ CHalfLifeMultiplay :: CHalfLifeMultiplay()
 {
 	RefreshSkillData();
 	m_flIntermissionEndTime = 0;
+	tf_map_vote_server::Reset();	// P15ca.17: a new level starts with no vote
 	g_flIntermissionStartTime = 0;
 	
 	// 11/8/98
@@ -187,9 +189,16 @@ void CHalfLifeMultiplay :: Think ( void )
 		else if ( time > MAX_INTERMISSION_TIME )
 			CVAR_SET_STRING( "mp_chattime", UTIL_dtos1( MAX_INTERMISSION_TIME ) );
 
-		m_flIntermissionEndTime = g_flIntermissionStartTime + mp_chattime.value;
-		if( tf_killcam_server::FinalHoldUntil() > 0.0f )	// P15ca.14: the level does not change while the final killcam plays (the map vote of P15ca.17 holds itself)
-			m_flIntermissionEndTime = std::max( m_flIntermissionEndTime, tf_killcam_server::FinalHoldUntil() + mp_chattime.value );
+		// P15ca.17: the end-of-match vote runs the intermission while it lasts; it changes the level itself
+		if( tf_map_vote_server::Running())
+		{
+			tf_map_vote_server::Outcome out;
+			if( tf_map_vote_server::Frame( gpGlobals->time, out ) == tf_map_vote_server::FrameResult::Finished )
+				ChangeLevel( out.map.c_str(), out.setMode ? out.tfMode.c_str() : nullptr );
+			return;
+		}
+
+		m_flIntermissionEndTime = ( tf_killcam_server::FinalHoldUntil() > g_flIntermissionStartTime ? tf_killcam_server::FinalHoldUntil() : g_flIntermissionStartTime ) + mp_chattime.value;
 
 		// check to see if we should change levels now
 		// P15ax.3: the server moves on by itself when mp_chattime is over (the stock rules also waited for a key press or 120 s: a server with
@@ -311,6 +320,7 @@ void CHalfLifeMultiplay :: InitHUD( CBasePlayer *pl )
 
 	UpdateGameMode( pl );
 	Mode()->InitHUD( pl );	// P15b: TFMode message
+	tf_map_vote_server::SendState( pl );	// P15ca.17: a client who arrives during the vote gets the screen
 
 	// sending just one score makes the hud scoreboard active;  otherwise
 	// it is just disabled for single play
@@ -945,6 +955,8 @@ void CHalfLifeMultiplay :: GoToIntermission( void )
 	g_fGameOver = TRUE;
 	m_iEndIntermissionButtonHit = FALSE;
 	tf_intermission_server::LogBegin();	// P15be.1
+	// P15ca.17: the vote (game play, then map) replaces the mp_chattime wait; its result stage starts when the final killcam of P15ca.14 has ended
+	tf_map_vote_server::Begin( gpGlobals->time, tf_killcam_server::FinalHoldUntil());
 }
 
 #define MAX_RULE_BUFFER 1024
@@ -1213,7 +1225,7 @@ static bool NextMapValid( const char *map, void * )
 	return IS_MAP_VALID( (char *)map ) != 0;
 }
 
-void CHalfLifeMultiplay :: ChangeLevel( void )
+void CHalfLifeMultiplay :: ChangeLevel( const char *chosenMap, const char *tfMode )
 {
 	std::vector<std::string> installed;
 	int num = 0;
@@ -1228,12 +1240,19 @@ void CHalfLifeMultiplay :: ChangeLevel( void )
 	const std::string kind = tf_next_map::Kind( current );
 
 	char szNextMap[64];
-	strncpy( szNextMap, pick.next.c_str(), sizeof( szNextMap ) - 1 );
+	// P15ca.17: the voted map when it is installed; else (and with no vote) the random pick
+	const bool voted = chosenMap && chosenMap[0] && IS_MAP_VALID( (char *)chosenMap );
+	strncpy( szNextMap, voted ? chosenMap : pick.next.c_str(), sizeof( szNextMap ) - 1 );
 	szNextMap[sizeof( szNextMap ) - 1] = '\0';
 	if( !szNextMap[0] || !IS_MAP_VALID( szNextMap ))	// never leave the server without a map
 		strncpy( szNextMap, current, sizeof( szNextMap ) - 1 );
 
-	ALERT( at_console, "TFNEXTMAP current=%s kind=%s candidates=%d skipped=%d next=%s why=%s\n", current, kind.c_str(), pick.candidates, pick.skipped, szNextMap, pick.sameMap ? "same-map" : "random" );
+	if( voted && tfMode )
+	{
+		CVAR_SET_STRING( "tf_mode", tfMode );	// the voted game play, before the map loads
+		ALERT( at_console, "TFVOTE mode tf_mode=\"%s\"\n", tfMode );
+	}
+	ALERT( at_console, "TFNEXTMAP current=%s kind=%s candidates=%d skipped=%d next=%s why=%s\n", current, kind.c_str(), pick.candidates, pick.skipped, szNextMap, voted ? "vote" : ( pick.sameMap ? "same-map" : "random" ));
 
 	g_fGameOver = TRUE;
 

@@ -10,6 +10,7 @@
 #include "hud_panels.h"
 #include "hud_firemode.h"
 #include "tf_loadout_client.h"
+#include "tf_map_vote_client.h"
 #include "tf_version_client.h"
 
 #ifdef TF_DEV_TESTS
@@ -94,6 +95,7 @@ void CHud :: Init( void )
 {
 	InitHUDMessages();
 	TF_Loadout_Init();	// P15aq.1: the profile file, the _tfl userinfo key
+	TF_MapVote_Init();	// P15ca.17
 	TF_Version_Init();	// P15ax.1: TFVERSION client log line, tf_version command
 	gEngfuncs.pfnAddCommand( "+tfdrop", TfDropDown_f );
 	gEngfuncs.pfnAddCommand( "-tfdrop", TfDropUp_f );
@@ -218,6 +220,7 @@ const client_sprite_t *CHud :: FindListSprite( const char *name, int res ) const
 void CHud :: VidInit( void )
 {
 	TF_Loadout_VidInit();	// P15aq.3
+	TF_MapVote_VidInit();	// P15ca.17
 	TF_FlashEffect_Reset();	// P15ag
 	m_tfBombState = 0;	// P15e
 	m_tfBombElapsed = 0.0f;

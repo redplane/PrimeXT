@@ -69,6 +69,7 @@ int gmsgStatusIcon = 0;
 int gmsgSetupBones = 0;
 int gmsgPostFxSettings = 0;
 int gmsgTFLoadout = 0;
+int gmsgTFVote = 0;
 
 void LinkUserMessages()
 {
@@ -111,6 +112,7 @@ void LinkUserMessages()
 	gmsgTFKillcam = REG_USER_MSG("TFKillcam", -1);	// P15ca.14: byte MsgType, then the body of game_shared/tf_killcam.h
 	gmsgTFKillMark = REG_USER_MSG("TFKillMark", 1);	// P15ca.6: byte tf_kill_mark::Mark (the kill mark image of the killer, the planter or the defuser)
 	gmsgTFLoadout = REG_USER_MSG("TFLoadout", 4);	// P15aq.3: byte verdict (tf_loadout_choice::Verdict), byte event (Status, Applied, Refused), short tag of the wire in use (0 = none)
+	gmsgTFVote = REG_USER_MSG("TFVote", -1);	// P15ca.17: see game_shared/tf_map_vote.h (byte stage, byte seconds x 4, byte my vote, byte winner, byte N, N counts, [strings])
 	gmsgMOTD = REG_USER_MSG("MOTD", -1);
 	gmsgServerName = REG_USER_MSG("ServerName", -1);
 	gmsgAmmoPickup = REG_USER_MSG("AmmoPickup", 2);

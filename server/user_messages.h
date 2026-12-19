@@ -65,5 +65,6 @@ extern int gmsgStatusIcon;
 extern int gmsgSetupBones;
 extern int gmsgPostFxSettings;
 extern int gmsgTFLoadout;
+extern int gmsgTFVote;	// P15ca.17: the end-of-match vote (tf_map_vote.h)
 
 void LinkUserMessages();

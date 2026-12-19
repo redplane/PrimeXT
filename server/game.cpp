@@ -13,6 +13,7 @@
 *
 ****/
 #include "tf_intermission_server.h"
+#include "tf_map_vote_server.h"
 #include "tf_spawn_file_server.h"
 #include "extdll.h"
 #include "eiface.h"
@@ -2840,8 +2841,10 @@ void GameDLLInit( void )
 	CVAR_REGISTER (&tf_hl_allow);
 	tf_mode::RegisterCvars();	// P15b: tf_mode
 	tf_spectate::RegisterCvars();	// P15ca.15: tf_spectate_mode (the test build adds tf_test_spectate)
+	tf_map_vote_server::RegisterCvars();	// P15ca.17: tf_map_vote
 #ifdef TF_DEV_TESTS
 	tf_intermission_server::RegisterDevCommands();	// P15be.1
+	tf_map_vote_server::RegisterDevCommands();	// P15ca.17
 	tf_spawn_file_server::RegisterCommands();	// P15bk.1
 #endif
 	tf_bomb::RegisterCvars();	// P15e: mp_c4timer (test build: tf_test_bomb)
