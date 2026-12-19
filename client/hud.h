@@ -546,6 +546,7 @@ public:
 	void Think( void );
 	void DrawOverlay( float flTime );
 };
+bool HUD_SniperScopeActive( void );	// P15ca.20: the scope overlay is up (the overhead names hide)
 
 //
 //-----------------------------------------------------

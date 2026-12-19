@@ -75,17 +75,6 @@ const char *TF_PlayerModelPath( CBasePlayer *pl );	// P15c: the model the player
 BOOL IsSpawnPointValid( CBaseEntity *pPlayer, CBaseEntity *pSpot );
 extern const char *g_pszTfPlayerModel;	// P12z: the model every player uses (terror.mdl, or models/player.mdl when it is not installed)
 
-#define MAX_ID_RANGE 2048
-#define SBAR_STRING_SIZE 128
-
-enum sbar_data
-{
-	SBAR_ID_TARGETNAME = 1,
-	SBAR_ID_TARGETHEALTH,
-	SBAR_ID_TARGETARMOR,
-	SBAR_END,
-};
-
 class CRope;
 
 #define CHAT_INTERVAL 1.0f
@@ -447,15 +436,6 @@ public:
 	void PickHoldableItem( CBaseEntity *pObject );
 	void DropHoldableItem( void );
 
-	//Player ID
-	void InitStatusBar( void );
-	void UpdateStatusBar( void );
-	int m_izSBarState[ SBAR_END ];
-	float m_flNextSBarUpdateTime;
-	float m_flStatusBarDisappearDelay;
-	char m_SbarString0[ SBAR_STRING_SIZE ];
-	char m_SbarString1[ SBAR_STRING_SIZE ];
-	
 	float m_flNextChatTime;
 	int m_iStartMessage;	
 	int	m_iSndRoomtype;	// last roomtype set by sound entity

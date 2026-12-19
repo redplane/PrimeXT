@@ -25,6 +25,7 @@
 #include "gl_studio.h"
 #include "postfx_controller.h"
 #include "tf_flash_effect.h"
+#include "tf_name_tags_client.h"	// P15ca.20
 #include "tf_vip_rules.h"
 
 // CHud message handlers
@@ -78,6 +79,7 @@ int CHud :: InitHUDMessages( void )
 	HOOK_MESSAGE( SetupBones );
 	HOOK_MESSAGE( PostFxSettings );
 	gEngfuncs.pfnHookUserMsg( "TFFlash", TF_MsgFlash );	// P15ag
+	gEngfuncs.pfnHookUserMsg( "TFTags", tf_name_tags_client::MsgTFTags );	// P15ca.20: the overhead teammate names
 
 	m_iFOV = 0;
 	
