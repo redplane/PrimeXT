@@ -197,6 +197,10 @@ void Record( CBasePlayer *p, int i, float now )
 	s.sequence = (short)p->pev->sequence; s.gaitSequence = (short)p->pev->gaitsequence;
 	s.frame = p->pev->frame; s.framerate = p->pev->framerate;
 	s.gaitFrame = p->pev->fuser1;
+	s.bodyYaw = p->pev->angles.y;		// P15ca.18.5: the body pose the live game sends (AddToFullPack): hips along the movement, torso twisted back to the aim
+	for( int k = 0; k < 2; k++ ) s.blending[k] = p->pev->blending[k];
+	for( int k = 0; k < 4; k++ ) s.controller[k] = p->pev->controller[k];
+	s.animTime = now;
 	s.weaponModel = (short)ModelIndexCached( r.weaponKey, r.weaponIndex, p->pev->weaponmodel );
 	s.viewModel = (short)ModelIndexCached( r.viewKey, r.viewIndex, p->pev->viewmodel );
 	s.weaponAnim = (unsigned char)r.anim; s.weaponAnimStart = r.animStart;

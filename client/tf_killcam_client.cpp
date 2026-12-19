@@ -322,14 +322,26 @@ void ShotEffects( int slot, float t, bool isKiller, const Sample &s )
 }
 
 #ifdef TF_DEV_TESTS
-static cvar_t *g_pSideCam = nullptr, *g_pSmooth = nullptr, *g_pTarget = nullptr, *g_pNoGait = nullptr;
+static cvar_t *g_pSideCam = nullptr, *g_pSmooth = nullptr, *g_pTarget = nullptr, *g_pNoGait = nullptr, *g_pViewYaw = nullptr;
 #endif
+
+// P15ca.18.5: the puppet is posed as the live game sent him; the test build can show the old view-yaw pose (1 = whole replay, 2 = from 2.5 s on)
+static bool ViewYawCompat( float t )
+{
+#ifdef TF_DEV_TESTS
+	return g_pViewYaw && ( g_pViewYaw->value == 1.0f || ( g_pViewYaw->value == 2.0f && t >= 2.5f ));
+#else
+	( void )t;
+	return false;
+#endif
+}
 
 void Init( void )
 {
 #ifdef TF_DEV_TESTS
 	g_pSmooth = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_smooth", "0", 0 );	// P15ca.18.1: 1 = the old behaviour (stair smoothing of the puppets), to compare before and after
 	g_pNoGait = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_nogait", "0", 0 );	// P15ca.18.2: 1 = leave the puppets' gait frame alone (the behaviour before the fix), 2 = from 2.5 s into the replay on, to compare in one replay
+	g_pViewYaw = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_viewyaw", "0", 0 );	// P15ca.18.5: 1 = the old puppet pose (the view yaw, no recorded blending / controllers), 2 = from 2.5 s into the replay on
 	g_pTarget = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_target", "0", 0 );	// P15ca.18.1: the slot the side camera follows (0 = the victim)
 	g_pAckDelay = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_ackdelay", "0", 0 );	// P15ca.18.4
 	g_pSideCam = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_side", "0", 0 );	// P15ca.18.1: > 0 views the victim from his side at this distance (a negative value from the other side), 0 = the killer's eyes
@@ -491,8 +503,11 @@ void CreateEntities( void )
 		e->curstate.number = slot;
 		e->origin = Vector( s.origin[0], s.origin[1], s.origin[2] );
 		e->curstate.origin = e->origin;
-		e->angles = Vector( s.pitch / -3.0f, s.yaw, 0.0f );
+		const BodyPose bp = PuppetBodyPose( s, ViewYawCompat( t ));
+		e->angles = Vector( ViewYawCompat( t ) ? s.pitch / -3.0f : 0.0f, bp.yaw, 0.0f );
 		e->curstate.angles = e->angles;
+		for( int k = 0; k < 2; k++ ) e->curstate.blending[k] = e->latched.prevblending[k] = bp.blending[k];
+		for( int k = 0; k < 4; k++ ) e->curstate.controller[k] = e->latched.prevcontroller[k] = bp.controller[k];
 		e->curstate.sequence = s.sequence;
 		e->curstate.gaitsequence = s.gaitSequence;
 		e->curstate.frame = s.frame;
@@ -501,7 +516,7 @@ void CreateEntities( void )
 		if( !( g_pNoGait && ( g_pNoGait->value == 1.0f || ( g_pNoGait->value == 2.0f && t >= 2.5f ))))
 #endif
 		e->curstate.fuser1 = s.gaitFrame;
-		e->curstate.animtime = (float)( now - ( t - s.time ));
+		e->curstate.animtime = (float)( now - ( t - s.animTime ));
 		e->curstate.weaponmodel = s.weaponModel;
 		e->curstate.usehull = s.ducking ? 1 : 0;
 		e->curstate.effects &= ~EF_NODRAW;

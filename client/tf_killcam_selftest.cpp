@@ -401,6 +401,61 @@ static void TestLeaks( void )
 	Check( !VoiceListens( true, 3, 5 ) && VoiceListens( true, 3, 3 ) && VoiceListens( false, 3, 5 ), "Leaks a watcher hears nobody but himself, others hear everyone" );
 }
 
+static void TestBodyPose( void )
+{
+	// wire
+	std::vector<Sample> in, out;
+	const float yaws[4] = { -179.5f, 0.0f, 90.25f, 179.5f };
+	for( int i = 0; i < 4; i++ )
+	{
+		Sample s = MakeSample( 5.0f + i * 0.1f, 10.0f, 30.0f );
+		s.bodyYaw = yaws[i]; s.blending[0] = i == 0 ? 0 : 255; s.blending[1] = 17; s.controller[0] = 0; s.controller[1] = 64; s.controller[2] = 128; s.controller[3] = 255;
+		in.push_back( s );
+	}
+	unsigned char buf[kChunkBytes];
+	int written = 0, slot = 0;
+	int n = EncodeTrackChunk( 3, in.data(), 4, 5.0f, buf, sizeof( buf ), written );
+	Check( n == 4 + 4 * 44 && written == 4, "bodypose wire size 44 per sample" );
+	Check( DecodeTrackChunk( buf, n, 5.0f, slot, out ) && out.size() == 4, "bodypose wire decodes" );
+	bool ok = out.size() == 4;
+	for( size_t i = 0; ok && i < 4; i++ )
+		ok = Near( Wrap180( out[i].bodyYaw - yaws[i] ), 0.0f, 0.01f ) && out[i].blending[0] == in[i].blending[0] && out[i].blending[1] == 17
+			&& out[i].controller[0] == 0 && out[i].controller[1] == 64 && out[i].controller[2] == 128 && out[i].controller[3] == 255
+			&& Near( out[i].yaw, 30.0f, 0.01f ) && Near( out[i].pitch, -12.5f, 0.01f ) && Near( out[i].animTime, out[i].time );
+	Check( ok, "bodypose wire round trip, view yaw independent" );
+	std::vector<Sample> sink;
+	Check( !DecodeTrackChunk( buf, n - 1, 5.0f, slot, sink ), "bodypose truncated chunk rejected" );
+	Check( EncodeTrackChunk( 1, in.data(), 4, 5.0f, buf, 48, written ) == 48 && written == 1, "bodypose 48 bytes fit one sample" );
+	Check( EncodeTrackChunk( 1, in.data(), 4, 5.0f, buf, 47, written ) == 0 && written == 0, "bodypose 47 bytes fit none" );
+	// LerpBodyYaw
+	Check( Near( LerpBodyYaw( 10.0f, 50.0f, 0.25f ), 20.0f ), "lerpbody linear" );
+	Check( Near( fabsf( LerpBodyYaw( 170.0f, -170.0f, 0.5f )), 180.0f ), "lerpbody across the wrap" );
+	Check( Near( LerpBodyYaw( 0.0f, 90.0f, 0.5f ), 45.0f ), "lerpbody step of exactly 90 interpolates" );
+	Check( Near( LerpBodyYaw( 0.0f, 90.5f, 0.1f ), 0.0f ) && Near( LerpBodyYaw( 0.0f, 90.5f, 0.5f ), 0.0f ) && Near( LerpBodyYaw( 0.0f, 90.5f, 0.99f ), 0.0f ), "lerpbody step of 90.5 snaps" );
+	Check( Near( LerpBodyYaw( 20.0f, 200.0f, 0.5f ), 20.0f ), "lerpbody flip of 180 snaps" );
+	// SampleAt
+	std::vector<Sample> tr;
+	Sample a = MakeSample( 1.0f, 0.0f, 0.0f ), b = MakeSample( 2.0f, 0.0f, 80.0f );
+	a.bodyYaw = 10.0f; b.bodyYaw = 50.0f; a.blending[0] = 100; b.blending[0] = 200; a.controller[0] = 0; b.controller[0] = 255;
+	tr.push_back( a ); tr.push_back( b );
+	Sample r;
+	Check( SampleAt( tr, 1.5f, r ) && Near( r.bodyYaw, 30.0f ) && r.blending[0] == 150 && ( r.controller[0] == 127 || r.controller[0] == 128 ), "sampleat body pose interpolated" );
+	Check( r.controller[0] == 128, "sampleat controller rounds 127.5 up" );
+	Check( Near( r.animTime, 1.0f ) && Near( r.time, 1.5f ), "sampleat animTime is the earlier sample's time" );
+	Check( SampleAt( tr, 1.0f, r ) && Near( r.animTime, 1.0f ), "sampleat animTime at an exact sample time" );
+	Check( SampleAt( tr, 2.0f, r ) && Near( r.animTime, 2.0f ), "sampleat animTime at the last sample" );
+	b.bodyYaw = 200.0f; b.blending[0] = 10; b.controller[0] = 9; tr[1] = b;
+	Check( SampleAt( tr, 1.5f, r ) && Near( r.bodyYaw, 10.0f ) && r.blending[0] == 100 && r.controller[0] == 0, "sampleat flip keeps the earlier body pose" );
+	Check( Near( r.yaw, 40.0f ), "sampleat view yaw interpolates through a body flip" );
+	// PuppetBodyPose
+	Sample st = MakeSample( 1.0f, 0.0f, 0.0f );
+	st.bodyYaw = 90.0f; st.blending[1] = 30; st.controller[2] = 77;
+	BodyPose bp = PuppetBodyPose( st, false );
+	Check( Near( bp.yaw, 90.0f ) && bp.blending[1] == 30 && bp.controller[2] == 77, "puppetpose recorded body pose" );
+	bp = PuppetBodyPose( st, true );
+	Check( Near( bp.yaw, 0.0f ) && bp.blending[0] == 127 && bp.blending[1] == 127 && bp.controller[0] == 127 && bp.controller[3] == 127, "puppetpose compat is the view yaw" );
+}
+
 static void TestFinal( void )
 {
 	using W = tf_round_rules::Why;
@@ -493,6 +548,7 @@ static void KillcamSelfTest_f( void )
 	TestPhase();
 	TestWire();
 	TestSampleAt();
+	TestBodyPose();
 	TestFinal();
 	TestMarker();
 	TestNoPresent();
