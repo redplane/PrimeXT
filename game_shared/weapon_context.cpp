@@ -21,6 +21,9 @@ GNU General Public License for more details.
 #include "weapons/tf_player_anim.h"
 #include "weapons/tf_empty_weapon.h"
 #include "weapons/tf_gun_weapon.h"
+#ifndef CLIENT_DLL
+#include "tf_spectate.h"	// P15ca.15
+#endif
 #include <cmath>
 #include <utility>
 
@@ -480,6 +483,7 @@ void CBaseWeaponContext::SendWeaponAnim( int iAnim, int body )
 	}
 #else
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
+	tf_spectate::MirrorWeaponAnim( player, iAnim, m_pLayer->GetWeaponBodygroup() );	// P15ca.15: his first-person spectators play it too
 
 	if ( UsePredicting() && ENGINE_CANSKIP( player->edict() ) )
 	{

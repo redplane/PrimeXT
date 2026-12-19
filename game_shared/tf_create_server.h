@@ -80,10 +80,17 @@ constexpr int kDefaultBotDifficulty = 1;
 const char *BotDifficultyName( int d );	// "Easy", "Normal", "Hard", "Expert"; "" out of range
 int BotDifficultyFromSaved( const char *saved );	// "0".."3", else 1
 
+// P15ca.15: what a dead player may watch in a team round (the server setting tf_spectate_mode): the Spectate drop-down
+enum class Spectate : unsigned char { TeamLocked = 0, InterTeamLocked, FreeLook, Count };
+constexpr Spectate kDefaultSpectate = Spectate::TeamLocked;
+const char *SpectateName( Spectate s );	// "Team locked", "Inter-team locked", "Free look"; "" for Count
+const char *SpectateSetting( Spectate s );	// the tf_spectate_mode value: "team", "all", "free"
+Spectate SpectateFromSaved( const char *saved );	// a name or a setting, case-insensitive; anything else (also nullptr) is Team locked
+
 struct GameForm { std::string room; GamePlay play; std::string map; int target; int players; std::string password;
-	std::string roundTime; int kills; int matchMinutes; bool fillBots; int botDifficulty; };
+	std::string roundTime; int kills; int matchMinutes; bool fillBots; int botDifficulty; Spectate spectate = kDefaultSpectate; };
 struct Setting { std::string name, value; };
-struct GamePlan { StartPlan base; GamePlay play; int roundSeconds; int kills; int matchMinutes; bool fillBots; int botDifficulty; std::vector<Setting> settings; };
+struct GamePlan { StartPlan base; GamePlay play; int roundSeconds; int kills; int matchMinutes; bool fillBots; int botDifficulty; Spectate spectate; std::vector<Setting> settings; };
 // NoMap, MapNotForPlay, BadPassword, BadRoundTime (round game plays only); Ok fills `out`: `base` (as Plan) and `settings`, the server cvars to set, in order, after the listen-server config
 StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out );
 }

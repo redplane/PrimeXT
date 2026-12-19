@@ -631,7 +631,7 @@ void CHudScoreboard :: UserCmd_HideScores( void )
 
 bool CHudScoreboard::IsVisible() const
 {
-	if (m_iShowscoresHeld || gHUD.m_Health.m_iHealth <= 0 || gHUD.m_iIntermission)
+	if (m_iShowscoresHeld || ( gHUD.m_Health.m_iHealth <= 0 && gHUD.m_iObserverMode == 0 ) || gHUD.m_iIntermission)
 		return true;
 	else
 		return false;

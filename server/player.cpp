@@ -56,6 +56,7 @@
 #include "weapons/tf_weapon_pose.h"
 #include "weapons/tf_player_anim.h"
 #include "tf_kill_mark_server.h"
+#include "tf_spectate.h"	// P15ca.15
 #include "tf_corpse_rules.h"	// P15bm.1
 #include "tf_gore.h"	// P15bp.1
 #include "tf_game_mode.h"
@@ -696,6 +697,10 @@ void CBasePlayer::Killed( entvars_t *pevAttacker, int iGib )
 	CSound *pSound;
 
 	m_flTfDiedAt = gpGlobals->time;	// P15bm.1
+	{	// P15ca.15: who killed him (the spectator's first target)
+		CBaseEntity *k = pevAttacker ? CBaseEntity::Instance( pevAttacker ) : nullptr;
+		m_iTfKillerIndex = ( k && k->IsPlayer() && k != this ) ? k->entindex() : 0;
+	}
 	TF_CancelPendingSwitch( "death", false );	// P15p: no holster on death
 	TF_DropKeyCancel( "death" );	// P15t
 
@@ -1210,6 +1215,15 @@ BOOL CBasePlayer::IsOnLadder( void )
 void CBasePlayer::PlayerDeathThink(void)
 {
 	float flForward;
+
+	// P15ca.15: a dead human who cannot respawn (a team round) watches the round; the spectator state replaces every dead-body rule below
+	if( tf_spectate::IsSpectating( this ))
+		return;
+	if( pev->deadflag == DEAD_DEAD && tf_spectate::MayStart( this, 0.0f ))	// holdUntil: the killcam end (P15ca.14)
+	{
+		tf_spectate::Start( this );
+		return;
+	}
 
 	if (FBitSet(pev->flags, FL_ONGROUND))
 	{
@@ -2576,6 +2590,13 @@ void CBasePlayer::PostThink()
 
 	tf_loadout_server::ThinkStatus( this );	// P15aq.3: the loadout screen learns the verdict of the B change (also when the player died)
 
+	if( tf_spectate::IsSpectating( this ))
+	{
+		tf_spectate::Think( this );	// P15ca.15
+		m_afButtonLast = pev->button;	// the early return skips the end of PostThink, which keeps the debounce of the next frame
+		return;
+	}
+
 	if (!IsAlive())
 		return;
 
@@ -2888,6 +2909,7 @@ void CBasePlayer::Spawn( void )
 	m_flTfFlashImg = 0.0f;
 	m_flTfFlashT = 0.0f;
 	TFRadar_OnPlayerSpawn( this );
+	tf_spectate::Stop( this, "spawn" );	// P15ca.15: a respawn of any kind ends the spectator view
 	pev->classname		= MAKE_STRING("player");
 	pev->health		= 100;
 	pev->armorvalue		= 0;

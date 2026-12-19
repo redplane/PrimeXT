@@ -11,6 +11,7 @@
 
 #include "hud.h"
 #include "utils.h"
+#include "tf_spectate_client.h"
 #include "const.h"
 #include "entity_types.h"
 #include "r_efx.h"
@@ -51,6 +52,8 @@ HUD_AddEntity
 */
 int DLLEXPORT HUD_AddEntity(int type, struct cl_entity_s *ent, const char *modelname)
 {
+	if( type == ET_PLAYER && tf_spectate_client::WatchesInEye( ent->index ))
+		return 0;	// P15ca.15: his own body would block the camera in first person
 	TF_NetModel_LogPlayer( ent );	// P13n
 	TF_GroundWeapon_Prepare( ent );	// P13p: the automatic ground row of a weapon lying in the world
 	TF_NpcGroundDraw_Apply( type, ent, modelname );	// P14n: draw-only grounding of an NPC on stairs and slopes

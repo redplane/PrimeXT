@@ -542,7 +542,8 @@ Returns 1 if health is <= 0
 */
 int CL_IsDead( void )
 {
-	return ( gHUD.m_Health.m_iHealth <= 0 ) ? 1 : 0;
+	// P15ca.15: a spectator is no longer "dead" for the view and the input: the free camera is steered by the mouse, the first-person view model is drawn
+	return ( gHUD.m_Health.m_iHealth <= 0 && gHUD.m_iObserverMode == 0 ) ? 1 : 0;
 }
 
 /*

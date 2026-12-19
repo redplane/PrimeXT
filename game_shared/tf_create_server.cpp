@@ -360,6 +360,31 @@ int BotDifficultyFromSaved( const char *saved )
 	return kDefaultBotDifficulty;
 }
 
+const char *SpectateName( Spectate s )
+{
+	static const char *const names[(int)Spectate::Count] = { "Team locked", "Inter-team locked", "Free look" };
+	return (int)s >= 0 && s < Spectate::Count ? names[(int)s] : "";
+}
+
+const char *SpectateSetting( Spectate s )
+{
+	static const char *const values[(int)Spectate::Count] = { "team", "all", "free" };
+	return (int)s >= 0 && s < Spectate::Count ? values[(int)s] : "team";
+}
+
+Spectate SpectateFromSaved( const char *saved )
+{
+	if( !saved )
+		return kDefaultSpectate;
+	for( int i = 0; i < (int)Spectate::Count; i++ )
+	{
+		const Spectate s = (Spectate)i;
+		if( SameLabel( saved, SpectateName( s )) || SameLabel( saved, SpectateSetting( s )))
+			return s;
+	}
+	return kDefaultSpectate;
+}
+
 StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out )
 {
 	if( f.map.empty() || !mapInstalled )
@@ -385,6 +410,7 @@ StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out )
 	if( f.play == GamePlay::FreeForAll ) out.kills = FfaKillsFromSaved( std::to_string( f.kills ).c_str());
 	out.fillBots = f.fillBots;
 	out.botDifficulty = BotDifficultyFromSaved( std::to_string( f.botDifficulty ).c_str());
+	out.spectate = (int)f.spectate >= 0 && f.spectate < Spectate::Count ? f.spectate : kDefaultSpectate;
 
 	out.settings.clear();
 	out.settings.push_back( { "tf_mode", sp.modeSetting } );
@@ -406,6 +432,7 @@ StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out )
 	out.settings.push_back( { "tf_bot_quota_mode", f.fillBots ? "fill" : "normal" } );
 	out.settings.push_back( { "tf_bot_quota", f.fillBots ? std::to_string( sp.players ) : std::string( "0" ) } );
 	out.settings.push_back( { "tf_bot_difficulty", std::to_string( out.botDifficulty ) } );
+	out.settings.push_back( { "tf_spectate_mode", SpectateSetting( out.spectate ) } );	// P15ca.15: always the last one
 	return StartCheck::Ok;
 }
 }

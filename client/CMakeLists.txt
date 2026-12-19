@@ -84,11 +84,14 @@ list(APPEND CLDLL_SOURCES
 	"tf_version_client.cpp"
 	"tf_debug_cvars.cpp"
 	"hud_round_clock.cpp"
+	"hud_spectate.cpp"	# P15ca.15
+	"tf_spectate_client.cpp"
 	"hud_bomb_notify.cpp"
 	"tf_bomb_notify.cpp"
 	"hud_mission_result.cpp"
 	"hud_kill_mark.cpp"
 	"tf_kill_mark_selftest.cpp"
+	"tf_spectate_selftest.cpp"	# P15ca.15
 	"tf_bomb_selftest.cpp"
 	"hud_progress_bar.cpp"
 	"minimap_markers.cpp"
@@ -153,6 +156,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_round_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_mission_result.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_kill_mark.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_spectate_rules.cpp"	# P15ca.15
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_tdm_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_corpse_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_gore.cpp"

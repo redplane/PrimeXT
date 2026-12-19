@@ -26,6 +26,7 @@
 #include "extdll.h"
 #include "util.h"
 #include "cbase.h"
+#include "tf_spectate.h"	// P15ca.15
 #include "saverestore.h"
 #include "player.h"
 #include "tf_dropped_items_server.h"
@@ -137,6 +138,7 @@ GLOBALS ASSUMED SET:  g_fGameOver
 void ClientDisconnect( edict_t *pEdict )
 {
 	tf_bot_manager::OnDisconnect( pEdict );	// P15o: the controller of a bot goes first
+	tf_spectate::OnDisconnect( dynamic_cast<CBasePlayer *>( CBaseEntity::Instance( pEdict )));	// P15ca.15
 	TFRadar_OnPlayerDisconnect( pEdict );	// P15by.1: the reveal records of this player (as hearer and as shooter)
 	if (g_fGameOver)
 		return;
@@ -1358,7 +1360,8 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 		return 0;
 
 	// Ignore ents without valid / visible models
-	if ( !ent->v.modelindex || !STRING( ent->v.model ) )
+	// P15ca.15: a spectator has no model (his body is in the body queue) but his own entity must still reach him: the packet carries his observer fields to the client (HUD_TxferLocalOverrides)
+	if ( ( !ent->v.modelindex || !STRING( ent->v.model ) ) && !( ent == host && tf_spectate::IsSpectating( dynamic_cast<CBasePlayer *>( CBaseEntity::Instance( ent )))))
 		return 0;
 
 	// Don't send spectators to other players
@@ -2074,6 +2077,7 @@ void UpdateClientData ( const struct edict_s *ent, int sendweapons, struct clien
 	cd->fov				= pev->fov;
 	cd->weaponanim		= pev->weaponanim;
 	cd->pushmsec		= pev->pushmsec;
+	tf_spectate::FillClientData( player, cd );	// P15ca.15: the spectator's iuser1 / iuser2 and, in first person, the watched player's view model
 
 	if (sendweapons && player)
 	{

@@ -20,6 +20,7 @@ GNU General Public License for more details.
 #include "event_args.h"
 #include "game_event_utils.h"
 #include "weapons/tf_shells.h"
+#include "tf_spectate_client.h"
 
 CBaseGameEvent::CBaseGameEvent(event_args_s *args) :
 	m_arguments(args)
@@ -28,7 +29,7 @@ CBaseGameEvent::CBaseGameEvent(event_args_s *args) :
 
 bool CBaseGameEvent::IsEventLocal() const
 {
-	return gEngfuncs.pEventAPI->EV_IsLocal(m_arguments->entindex - 1) != 0;
+	return gEngfuncs.pEventAPI->EV_IsLocal(m_arguments->entindex - 1) != 0 || tf_spectate_client::WatchesInEye( m_arguments->entindex );	// P15ca.15: the watched player's shots are the first-person ones
 }
 
 bool CBaseGameEvent::IsEntityPlayer() const

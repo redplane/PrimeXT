@@ -253,9 +253,9 @@ void TestPlanGame( void )
 {
 	GameForm f = { "My room", GamePlay::Default, "de_dust2_cz", 7, 8, "", "2:20", 100, 10, true, 2 };
 	GamePlan p;
-	bool ok = PlanGame( f, true, p ) == StartCheck::Ok && p.settings.size() == 6 && p.roundSeconds == 140;
-	const char *const names[6] = { "tf_mode", "tf_rounds_target", "mp_roundtime", "tf_bot_quota_mode", "tf_bot_quota", "tf_bot_difficulty" };
-	for( size_t i = 0; ok && i < 6; i++ ) ok = p.settings[i].name == names[i];
+	bool ok = PlanGame( f, true, p ) == StartCheck::Ok && p.settings.size() == 7 && p.roundSeconds == 140;
+	const char *const names[7] = { "tf_mode", "tf_rounds_target", "mp_roundtime", "tf_bot_quota_mode", "tf_bot_quota", "tf_bot_difficulty", "tf_spectate_mode" };
+	for( size_t i = 0; ok && i < 7; i++ ) ok = p.settings[i].name == names[i];
 	Check( ok && Is( p, "tf_mode", "" ) && Is( p, "tf_rounds_target", "7" ) && fabs( atof( p.settings[2].value.c_str()) * 60.0 - 140.0 ) < 0.01 && Is( p, "tf_bot_quota_mode", "fill" ) && Is( p, "tf_bot_quota", "8" ) && Is( p, "tf_bot_difficulty", "2" )
 		&& !Find( p, "mp_tdm_killlimit" ) && !Find( p, "mp_ffa_fraglimit" ), "PlanGame: Default settings in order, no limits" );
 	StartPlan base;
@@ -295,6 +295,35 @@ void TestPlanGame( void )
 	}
 }
 
+// P15ca.15: the Spectate drop-down
+void TestSpectate( void )
+{
+	Check( !strcmp( SpectateName( Spectate::TeamLocked ), "Team locked" ) && !strcmp( SpectateName( Spectate::InterTeamLocked ), "Inter-team locked" ) && !strcmp( SpectateName( Spectate::FreeLook ), "Free look" ) && !strcmp( SpectateName( Spectate::Count ), "" ), "SpectateName: the three labels, Count is empty" );
+	Check( !strcmp( SpectateSetting( Spectate::TeamLocked ), "team" ) && !strcmp( SpectateSetting( Spectate::InterTeamLocked ), "all" ) && !strcmp( SpectateSetting( Spectate::FreeLook ), "free" ) && !strcmp( SpectateSetting( Spectate::Count ), "team" ), "SpectateSetting: team, all, free; Count is team" );
+	Check( kDefaultSpectate == Spectate::TeamLocked, "the default is Team locked" );
+	Check( SpectateFromSaved( "Free look" ) == Spectate::FreeLook && SpectateFromSaved( "inter-team locked" ) == Spectate::InterTeamLocked && SpectateFromSaved( "TEAM LOCKED" ) == Spectate::TeamLocked, "SpectateFromSaved: names, any case" );
+	Check( SpectateFromSaved( "free" ) == Spectate::FreeLook && SpectateFromSaved( "ALL" ) == Spectate::InterTeamLocked && SpectateFromSaved( "team" ) == Spectate::TeamLocked, "SpectateFromSaved: settings, any case" );
+	Check( SpectateFromSaved( "" ) == Spectate::TeamLocked && SpectateFromSaved( nullptr ) == Spectate::TeamLocked && SpectateFromSaved( "roam" ) == Spectate::TeamLocked && SpectateFromSaved( "Free  look" ) == Spectate::TeamLocked, "SpectateFromSaved: empty, null and junk are Team locked" );
+	const GamePlay plays[3] = { GamePlay::Default, GamePlay::TeamDeathmatch, GamePlay::FreeForAll };
+	const char *const maps[3] = { "de_dust2_cz", "fy_x", "fy_x" };
+	const Spectate all[3] = { Spectate::TeamLocked, Spectate::InterTeamLocked, Spectate::FreeLook };
+	bool ok = true;
+	for( int g = 0; g < 3; g++ )
+		for( int s = 0; s < 3; s++ )
+		{
+			GameForm f = { "r", plays[g], maps[g], 5, 8, "", "2:30", 100, 10, false, 1 };
+			f.spectate = all[s];
+			GamePlan p;
+			ok = ok && PlanGame( f, true, p ) == StartCheck::Ok && !p.settings.empty() && p.settings.back().name == "tf_spectate_mode" && p.settings.back().value == SpectateSetting( all[s] ) && p.spectate == all[s];
+		}
+	Check( ok, "PlanGame: every game play carries tf_spectate_mode with the chosen value as its last setting" );
+	GameForm f = { "r", GamePlay::Default, "de_dust2_cz", 5, 8, "", "2:30", 100, 10, false, 1 };
+	GamePlan p;
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && Is( p, "tf_spectate_mode", "team" ), "PlanGame: the default form sets team" );
+	f.spectate = Spectate::Count;
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && Is( p, "tf_spectate_mode", "team" ) && p.spectate == Spectate::TeamLocked, "PlanGame: an out-of-range choice is Team locked" );
+}
+
 void CreateServerSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -310,6 +339,7 @@ void CreateServerSelfTest_f( void )
 	TestRoundTime();
 	TestLimitsAndBots();
 	TestPlanGame();
+	TestSpectate();
 	gEngfuncs.Con_Printf( "tf_create_server_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

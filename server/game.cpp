@@ -25,6 +25,7 @@
 #include "tf_radar.h"
 #include "tf_occlusion.h"
 #include "tf_build.h"
+#include "tf_spectate.h"	// P15ca.15
 #include "tf_version.h"
 #include "tf_locked_server.h"
 #include "tf_handshake_server.h"
@@ -2835,6 +2836,7 @@ void GameDLLInit( void )
 #endif
 	CVAR_REGISTER (&tf_hl_allow);
 	tf_mode::RegisterCvars();	// P15b: tf_mode
+	tf_spectate::RegisterCvars();	// P15ca.15: tf_spectate_mode (the test build adds tf_test_spectate)
 #ifdef TF_DEV_TESTS
 	tf_intermission_server::RegisterDevCommands();	// P15be.1
 	tf_spawn_file_server::RegisterCommands();	// P15bk.1
