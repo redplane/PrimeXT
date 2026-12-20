@@ -584,9 +584,10 @@ void CBaseNpcPlayer::Launch( const Steer &s )
 	float gravity = CVAR_GET_FLOAT( "sv_gravity" );
 	if( !( gravity > 100.0f )) gravity = 800.0f;
 	Vector vel;
-	if( s.style == MoveStyle::Jump )
+	if( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump )
 	{
-		float need = sqrtf( 2.0f * gravity * fmaxf( dz + 12.0f, 20.0f ));
+		const bool cj = s.style == MoveStyle::CrouchJump;		// P15cb.6: no duck for a flying NPC: a higher launch, a slower run-up, then AirSteer takes it over the edge
+		float need = sqrtf( 2.0f * gravity * fmaxf( dz + ( cj ? 24.0f : 12.0f ), 20.0f ));
 		need = need < 268.0f ? 268.0f : ( need > 420.0f ? 420.0f : need );
 		const Vector jv = tf_nav_world::ToVector( s.jumpVelocity );
 		const bool linkOk = jv.x == jv.x && jv.y == jv.y && jv.z == jv.z && jv.z >= need * 0.95f && jv.z <= 600.0f;
@@ -595,6 +596,8 @@ void CBaseNpcPlayer::Launch( const Steer &s )
 		const float t = ( vz + sqrtf( disc > 0.0f ? disc : 0.0f )) / gravity;
 		float hs = t > 0.05f ? d / t : run;
 		hs = hs < 60.0f ? 60.0f : ( hs > run ? run : hs );
+		if( cj )
+			hs = run * 0.6f;
 		vel = Vector( dir.x * hs, dir.y * hs, vz );
 	}
 	else
@@ -608,7 +611,7 @@ void CBaseNpcPlayer::Launch( const Steer &s )
 	pev->velocity = vel;
 	m_bTfAir = 1;
 	if( tf_npc_spawner::DebugLevel() >= 1 )
-		ALERT( at_console, "TFNPC %s idx=%d from=%.0f %.0f %.0f to=%.0f %.0f %.0f vel=%.0f %.0f %.0f\n", s.style == MoveStyle::Jump ? "jump" : "drop", entindex(), feet.x, feet.y, feet.z,
+		ALERT( at_console, "TFNPC %s idx=%d from=%.0f %.0f %.0f to=%.0f %.0f %.0f vel=%.0f %.0f %.0f\n", ( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump ) ? "jump" : "drop", entindex(), feet.x, feet.y, feet.z,
 			target.x, target.y, target.z, vel.x, vel.y, vel.z );
 }
 
@@ -664,7 +667,7 @@ bool CBaseNpcPlayer::ExecuteStyle( const Steer &s, float interval )
 	// a player hops onto a step that is too high to walk (the waypoint file counts it as walkable): a node 18 to 46 u above the feet and close is jumped onto
 	Steer launch = s;
 	bool hop = false;
-	if( s.style != MoveStyle::Jump && s.style != MoveStyle::Drop && !m_bTfDucked && HasAbility( kAbilityJump ))
+	if( s.style != MoveStyle::Jump && s.style != MoveStyle::CrouchJump && s.style != MoveStyle::Drop && !m_bTfDucked && HasAbility( kAbilityJump ))
 	{
 		Vector flat = target - FeetPos();
 		const float dz = flat.z;
@@ -676,7 +679,12 @@ bool CBaseNpcPlayer::ExecuteStyle( const Steer &s, float interval )
 			launch.jumpVelocity = tf_nav::MakeVec3( 0.0f, 0.0f, 0.0f );
 		}
 	}
-	if( s.style == MoveStyle::Jump || s.style == MoveStyle::Drop || hop )
+	if(( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump ) && !tf_nav_world::TakeoffReady( edict(), FeetPos(), target, s.style == MoveStyle::CrouchJump ))
+	{
+		WalkToward( target, interval );		// P15cb.6: not at the ledge yet: walk on, the launch comes at the ledge
+		return true;
+	}
+	if( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump || s.style == MoveStyle::Drop || hop )
 	{
 		if( s.node == m_iTfLaunchNode && gpGlobals->time - m_flTfLastLaunch < 3.0f )
 			m_iTfLaunches++;

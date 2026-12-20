@@ -50,10 +50,11 @@ enum NodeFlag : uint32_t
 	kNodeDoubleJump = 1u << 9, kNodeZmHmCamp = 1u << 10, kNodeSniper = 1u << 28,
 	kNodeTerrorist = 1u << 29, kNodeCounter = 1u << 30
 };
-enum LinkFlag : uint16_t { kLinkJump = 1u << 0, kLinkDouble = 1u << 1 };
+// kLinkCrouchJump (P15cb.6) is always set together with kLinkJump: a jump whose ledge is above the standing jump, taken with a duck in the air
+enum LinkFlag : uint16_t { kLinkJump = 1u << 0, kLinkDouble = 1u << 1, kLinkCrouchJump = 1u << 2 };
 enum DerivedFlag : uint8_t { kDerivedInWater = 1u << 0, kDerivedNoFloor = 1u << 1 };
 enum LinkDerived : uint8_t { kLinkDerivedDrop = 1u << 0 };
-enum class MoveStyle : uint8_t { Walk, Run, Crouch, Jump, Ladder, Swim, Drop };
+enum class MoveStyle : uint8_t { Walk, Run, Crouch, Jump, Ladder, Swim, Drop, CrouchJump };
 
 constexpr int kMaxNodes = 1024, kMaxLinks = 8;
 constexpr float kStepHeight = 18.0f, kStandOffset = 36.0f, kCrouchOffset = 18.0f;

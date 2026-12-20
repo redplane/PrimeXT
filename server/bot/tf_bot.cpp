@@ -282,8 +282,28 @@ int CTfBot::RoamGoal( void ) const
 	return m_goalNode;
 }
 
+#ifdef TF_DEV_TESTS
+void CTfBot::DevGoto( int node )
+{
+	m_devGoal = node;
+	m_follower.Clear();
+	m_goalNode = -1;
+	m_state = Roam::NeedGoal;
+	m_retryAt = 0.0f;
+}
+#endif
+
 bool CTfBot::PickGoal( CBasePlayer *pl )
 {
+	if( m_devGoal >= 0 )
+	{
+		const tf_nav::Graph &dg = tf_nav_world::Graph();
+		const Vector f0 = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+		if( !dg.Valid( m_devGoal ) || ( tf_nav_world::ToVector( dg.At( m_devGoal ).floor ) - f0 ).Length() < 48.0f )
+			m_devGoal = -1;			// arrived (or not a node): the roam goes on
+		else
+			return PlanTo( pl, m_devGoal );
+	}
 	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
 	const int from = tf_nav_world::NearestReachableNode( feet, tf_bot_nav::kMask, m_edict );
 	if( from < 0 )
@@ -505,7 +525,7 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 	if( (int)s.style != m_lastStyle )
 	{
 		m_lastStyle = (int)s.style;
-		static const char *const styles[] = { "walk", "run", "crouch", "jump", "ladder", "swim", "drop" };
+		static const char *const styles[] = { "walk", "run", "crouch", "jump", "ladder", "swim", "drop", "crouchjump" };
 		if( s.style != MoveStyle::Walk && s.style != MoveStyle::Run && BotDebug() >= 1 )
 			ALERT( at_console, "TFBOT link slot=%d style=%s node=%d origin=(%.0f %.0f %.0f)\n", m_index, styles[(int)s.style], s.node, feet.x, feet.y, feet.z );
 	}
@@ -554,7 +574,11 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 	float up = 0.0f;
 	if( s.style == MoveStyle::Swim )
 		up = delta.z > 8.0f ? speed : ( delta.z < -8.0f ? -speed : 0.0f );
-	unsigned short buttons = tf_bot::ButtonsFor( (int)s.style, FBitSet( pl->pev->flags, FL_ONGROUND ) != 0, false, false, false, false );
+	int navStyle = (int)s.style;
+	const bool onGround = FBitSet( pl->pev->flags, FL_ONGROUND ) != 0;
+	if(( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump ) && onGround && !tf_nav_world::TakeoffReady( pl->edict(), feet, target, s.style == MoveStyle::CrouchJump ))
+		navStyle = (int)MoveStyle::Walk;		// P15cb.6: not at the ledge yet: walk on, the jump comes at the ledge
+	unsigned short buttons = tf_bot::ButtonsFor( navStyle, onGround, false, false, false, false );
 	if( gpGlobals->time - m_jumpAt < 0.1f && FBitSet( pl->pev->flags, FL_ONGROUND ))
 		buttons |= tf_bot::kBtnJump;
 	Send( pl, fwd, side, up, buttons, dt );

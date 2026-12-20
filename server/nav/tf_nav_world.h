@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_follow.h"
 #include "nav/tf_nav_blockers.h"
 #include "nav/tf_nav_source.h"
+#include "nav/tf_nav_takeoff.h"
 #include "nav/tf_navmesh_types.h"
 #include "nav/tf_navmesh_compile.h"
 
@@ -53,6 +54,8 @@ int BlockedCount( tf_nav::AbilityMask m );
 // P14r fix: an NPC died at pos: every learned failure on a link from or to a node within radius is forgotten (every ability set). The nodes are returned
 // (up to maxNodes) so each NPC can drop them from its own blacklist too. Returns how many links were cleared.
 int ForgetNear( const Vector &pos, float radius, int *nodes, int maxNodes, int &nodeCount );
+// P15cb.6: the agent stands at the ledge of a jump link (see tf_nav_takeoff.h): two standing-hull probes 20 u ahead, or within 40 u of the target
+bool TakeoffReady( edict_t *agent, const Vector &feet, const Vector &target, bool crouchJump );
 const tf_nav::IReachProbe &HullProbe( edict_t *agent );				// step-aware human-hull trace between two feet points
 Vector ToVector( const tf_nav::Vec3 &v );
 tf_nav::Vec3 FromVector( const Vector &v );

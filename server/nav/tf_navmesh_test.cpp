@@ -28,7 +28,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <stdio.h>
 #include <math.h>
 
-extern cvar_t tf_dev_navmesh, tf_dev_navmesh_ignore_pwf, tf_dev_navmesh_show, tf_dev_navmesh_budget_ms, tf_dev_navmesh_load_ms;
+extern cvar_t tf_dev_navmesh, tf_dev_navmesh_ignore_pwf, tf_dev_navmesh_show, tf_dev_navmesh_budget_ms, tf_dev_navmesh_load_ms, tf_dev_navmesh_ignore_cjump;
 
 using namespace tf_navmesh;
 
@@ -162,11 +162,17 @@ void Components_f( void )
 			if( comp[to] >= 0 && comp[to] != comp[i] ) { outs[comp[i]]++; ins[comp[to]]++; }
 		}
 	}
-	std::vector<int> order( n );
-	for( int i = 0; i < n; i++ ) order[i] = i;
+	// the take-off and portal nodes of a mesh are not places: a part that holds none of the area nodes is not counted
+	const std::vector<int> &areaOf = tf_nav_world::MeshReport().areaOfNode;
+	std::vector<char> hasArea( n, areaOf.empty() ? 1 : 0 );
+	for( int i = 0; i < g.Count() && !areaOf.empty(); i++ )
+		if( comp[i] >= 0 && i < (int)areaOf.size() && areaOf[i] >= 0 ) hasArea[comp[i]] = 1;
+	std::vector<int> order;
+	for( int i = 0; i < n; i++ )
+		if( hasArea[i] ) order.push_back( i );
 	std::sort( order.begin(), order.end(), [&]( int a, int b ) { return size[a] != size[b] ? size[a] > size[b] : a < b; } );
-	ALERT( at_console, "TFNAV components count=%d nodes=%d\n", n, g.Count());
-	for( int k = 0; k < n && k < 12; k++ )
+	ALERT( at_console, "TFNAV components count=%d all=%d nodes=%d\n", (int)order.size(), n, g.Count());
+	for( int k = 0; k < (int)order.size() && k < 12; k++ )
 	{
 		const int c = order[k];
 		const tf_nav::Node &f = g.At( first[c] );
@@ -364,6 +370,7 @@ void tf_navmesh_world::RegisterCvars( void )
 	CVAR_REGISTER( &tf_dev_navmesh_show );
 	CVAR_REGISTER( &tf_dev_navmesh_budget_ms );
 	CVAR_REGISTER( &tf_dev_navmesh_load_ms );
+	CVAR_REGISTER( &tf_dev_navmesh_ignore_cjump );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_info", Info_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_rebuild", Rebuild_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_spoil", Spoil_f );

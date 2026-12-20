@@ -46,6 +46,9 @@ public:
 	int GoalNode( void ) const { return m_goalNode; }
 	void OnNavChanged( void );		// P15cb.4: a new graph: the path, the goal and the claimed nodes belong to the old one
 	bool InHold( void ) const { return m_state == Roam::Hold; }
+#ifdef TF_DEV_TESTS
+	void DevGoto( int node );		// P15cb.6 test: walk to this node now (the roam picks nothing else until it is there)
+#endif
 	bool RoamWalking( void ) const;		// P15bc.2 tests: the Normal task walks to its roam destination
 	int RoamGoal( void ) const;		// P15bc.2 (D5): the destination of the roam walk or pause (Normal task, walking or pausing), -1 otherwise
 
@@ -260,6 +263,7 @@ private:
 	float m_viewYaw = 0.0f, m_viewPitch = 0.0f;
 	bool m_viewInit = false;
 	int m_goalNode = -1;
+	int m_devGoal = -1;						// P15cb.6 test: a node the evidence sends this bot to
 	int m_stuckSteps = 0;
 	float m_jumpAt = 0.0f;
 	float m_strafeUntil = 0.0f, m_strafeDir = 1.0f;

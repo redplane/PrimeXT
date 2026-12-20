@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_names.h"
 #include "bot/tf_bot_quota.h"
 #include "bot/tf_bot_steer.h"
+#include "nav/tf_nav_takeoff.h"
 #include "bot/tf_bot_goals.h"
 #include "bot/tf_bot_roam.h"
 #include "bot/tf_bot_knowledge.h"
@@ -3306,6 +3307,25 @@ void TestBotFollowSlot( void )
 	Check( Near( s.x, 4.0f ), "follow slot: the loose slot is 96 u behind" );
 }
 
+void TestBotCrouchJump( void )
+{
+	Check( ButtonsFor( 7, true, false, false, false, false ) == kBtnJump, "crouchjump: on the ground -> jump, no duck" );
+	Check( ButtonsFor( 7, false, false, false, false, false ) == kBtnDuck, "crouchjump: in the air -> duck, no jump" );
+	Check( ButtonsFor( 3, false, false, false, false, false ) == 0 && ButtonsFor( 3, true, false, false, false, false ) == kBtnJump, "crouchjump: a plain jump still never ducks" );
+	Check( tf_nav::TakeoffNow( 300.0f, false, false ) == false && tf_nav::TakeoffNow( 300.0f, true, false ) == false && tf_nav::TakeoffNow( 300.0f, false, true ) == false, "takeoff: far from the node, no ledge seen -> walk on" );
+	Check( tf_nav::TakeoffNow( 300.0f, true, true ), "takeoff: a ledge face ahead with room above -> jump" );
+	Check( tf_nav::TakeoffNow( 40.0f, false, false ) && tf_nav::TakeoffNow( 12.0f, false, false ) && !tf_nav::TakeoffNow( 40.5f, false, false ), "takeoff: within 40 u of the node -> jump whatever the probes say" );
+}
+
+void TestTakeoffDistance( void )
+{
+	const float d41 = tf_nav::TakeoffProbeDistance( 41.0f, false, 800.0f, 147.5f ), d48 = tf_nav::TakeoffProbeDistance( 48.0f, true, 800.0f, 147.5f ), d59 = tf_nav::TakeoffProbeDistance( 59.0f, true, 800.0f, 147.5f );
+	Check( d41 > 49.0f && d41 < 53.0f, "takeoff distance: a 41 u ledge is looked for 49 to 53 u ahead" );
+	Check( d48 > 36.0f && d48 < 41.0f && d59 > d48 && d59 < 56.0f, "takeoff distance: a crouch-jumped 48 u ledge 36 to 41 u, a 59 u one farther" );
+	Check( tf_nav::TakeoffProbeDistance( 18.0f, true, 800.0f, 147.5f ) == tf_nav::kTakeoffProbe && tf_nav::TakeoffProbeDistance( 0.0f, false, 800.0f, 147.5f ) == tf_nav::kTakeoffProbe, "takeoff distance: no rise needed -> the 20 u probe" );
+	Check( tf_nav::TakeoffProbeDistance( 41.0f, false, 400.0f, 147.5f ) < d41 && tf_nav::TakeoffProbeDistance( 500.0f, false, 800.0f, 147.5f ) <= 72.0f, "takeoff distance: lower gravity needs less run-up, the distance is capped at 72 u" );
+}
+
 void TestBotNavStatus( void )
 {
 	using tf_bot::NavStatus;
@@ -3494,6 +3514,8 @@ void BotSelfTest_f( void )
 	TestBotShieldPickup();
 	TestBotShieldRoles();
 	TestBotNavStatus();	// P15cb.4
+	TestBotCrouchJump();	// P15cb.6
+	TestTakeoffDistance();
 	TestShotNewsMemory();	// P15by.1
 	TestFreshShotNews();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );

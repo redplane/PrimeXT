@@ -171,7 +171,7 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 	const int ladderNodes = 2 * (int)ladderIdx.size();
 	int anchorWant = 0;
 	for( const Connection &c : m.conns )
-		if( c.hasPos && c.kind != ConnKind::Walk && c.kind != ConnKind::Ladder )
+		if( c.hasPos && c.kind != ConnKind::Walk && c.kind != ConnKind::Ladder ) // jumps, crouch-jumps and drops
 			anchorWant++;
 	const int reserve = std::min( anchorWant, maxNodes / 4 );		// room for the take-off nodes; they are only added while the budget allows
 	while( alive + ladderNodes + reserve > maxNodes )
@@ -274,7 +274,7 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 	std::map<std::pair<int, int>, DirLink> dir;
 	for( const Connection &c : m.conns )
 	{
-		if( c.kind == ConnKind::Ladder || c.from >= (uint32_t)N || c.to >= (uint32_t)N || (uint8_t)c.kind > (uint8_t)ConnKind::Ladder )
+		if( c.kind == ConnKind::Ladder || c.from >= (uint32_t)N || c.to >= (uint32_t)N || (uint8_t)c.kind > (uint8_t)ConnKind::CrouchJump )
 			continue;
 		const int a = Find( (int)c.from ), b = Find( (int)c.to );
 		if( a == b || nodeOfGroup[a] < 0 || nodeOfGroup[b] < 0 )
@@ -317,7 +317,8 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 		if( dl.kind == ConnKind::Walk || !dl.hasPos )
 			continue;
 		const Node &na = out.At( nodeOfGroup[e.first.first] ), &nb = out.At( nodeOfGroup[e.first.second] );
-		const bool jump = dl.kind == ConnKind::JumpUp;
+		const bool jump = dl.kind == ConnKind::JumpUp || dl.kind == ConnKind::CrouchJump;
+		const bool cjump = dl.kind == ConnKind::CrouchJump;
 		if( !jump && !( probe && !probe->Direct( na.floor, nb.floor )))
 			continue;					// a drop that is a straight walk off the edge needs no node
 		Node tn = {};
@@ -333,7 +334,7 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 		rep.areaOfNode.push_back( -1 );
 		rep.anchors++;
 		anchorOf[e.first] = id;
-		AnchorInfo ai = { id, nodeOfGroup[e.first.second], jump ? (uint16_t)kLinkJump : (uint16_t)0, jump ? (uint8_t)0 : (uint8_t)kLinkDerivedDrop };
+		AnchorInfo ai = { id, nodeOfGroup[e.first.second], cjump ? (uint16_t)( kLinkJump | kLinkCrouchJump ) : ( jump ? (uint16_t)kLinkJump : (uint16_t)0 ), jump ? (uint8_t)0 : (uint8_t)kLinkDerivedDrop };
 		anchors.push_back( ai );
 	}
 
@@ -401,7 +402,7 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 		std::map<std::pair<int, int>, int>::const_iterator r = redirect.find( e.first );
 		if( r != redirect.end() )
 			toNode = r->second;
-		const uint16_t fl = e.second.kind == ConnKind::JumpUp ? (uint16_t)kLinkJump : (uint16_t)0;
+		const uint16_t fl = e.second.kind == ConnKind::CrouchJump ? (uint16_t)( kLinkJump | kLinkCrouchJump ) : ( e.second.kind == ConnKind::JumpUp ? (uint16_t)kLinkJump : (uint16_t)0 );
 		const uint8_t dv = e.second.kind == ConnKind::Drop ? (uint8_t)kLinkDerivedDrop : (uint8_t)0;
 		std::map<std::pair<int, int>, int>::const_iterator an = anchorOf.find( e.first );
 		if( an != anchorOf.end() )

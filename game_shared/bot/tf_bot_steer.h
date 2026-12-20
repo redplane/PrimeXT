@@ -18,7 +18,7 @@ enum : unsigned short { kBtnAttack = 1u << 0, kBtnJump = 1u << 1, kBtnDuck = 1u 
 float NormalizeAngle( float a );										// -180..180
 float TurnToward( float current, float wanted, float rate, float dt );	// degrees, the shortest way, never overshoots, rate in deg/s
 void MoveFromDirection( float viewYaw, float moveYaw, float speed, float &forward, float &side );	// HL: forward +, side + = right
-// navStyle = tf_nav::MoveStyle value (0 Walk 1 Run 2 Crouch 3 Jump 4 Ladder 5 Swim 6 Drop)
+// navStyle = tf_nav::MoveStyle value (0 Walk 1 Run 2 Crouch 3 Jump 4 Ladder 5 Swim 6 Drop 7 CrouchJump)
 unsigned short ButtonsFor( int navStyle, bool onGround, bool attack, bool attack2, bool use, bool duck );
 // P15cb.4: what the bots see of the navigation graph: Ready (loaded), Building (a mesh is being built), None
 enum class NavStatus : unsigned char { Ready, Building, None };

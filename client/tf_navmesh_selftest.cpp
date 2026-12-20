@@ -389,14 +389,14 @@ void TestNavMeshKey( void )
 	Params q = p;
 	CheckT( tf_navmesh_file::ParamsHash( p ) == tf_navmesh_file::ParamsHash( q ), "NavMeshKey: equal params, equal hash" );
 	int changed = 0;
-	for( int f = 0; f < 9; f++ )
+	for( int f = 0; f < 10; f++ )
 	{
 		q = p;
 		float *fl = &q.sampleStep;
-		if( f < 8 ) fl[f] += 1.0f; else q.maxAreaSamples += 1;
+		if( f < 8 ) fl[f] += 1.0f; else if( f == 8 ) q.maxAreaSamples += 1; else q.crouchJumpUp += 1.0f;
 		if( tf_navmesh_file::ParamsHash( q ) != tf_navmesh_file::ParamsHash( p )) changed++;
 	}
-	CheckT( changed == 9, "NavMeshKey: each of the 9 params fields changes the hash" );
+	CheckT( changed == 10, "NavMeshKey: each of the 10 params fields changes the hash" );
 }
 
 // ---- compiler ----
@@ -817,8 +817,9 @@ void TestNavMeshParams( void )
 	Params p = ParamsFromMovevars( 18.0f, 800.0f );
 	CheckT( Near( p.stepHeight, 18 ) && Near( p.jumpUp, 41 ) && Near( p.maxDrop, 200 ) && Near( p.sampleStep, 24 ) && p.maxAreaSamples == 16
 		&& Near( p.minNormalZ, 0.7f ) && Near( p.standHeight, 72 ) && Near( p.crouchHeight, 36 ) && Near( p.halfWidth, 16 ), "NavMeshParams: gravity 800 -> 18 / 41 / 200" );
+	CheckT( Near( p.crouchJumpUp, 59 ), "NavMeshParams: gravity 800 -> crouchJumpUp 59 (jumpUp + 18)" );
 	p = ParamsFromMovevars( 18.0f, 400.0f );
-	CheckT( Near( p.jumpUp, 86 ) && Near( p.maxDrop, 410 ), "NavMeshParams: gravity 400 -> jumpUp 86, maxDrop 410" );
+	CheckT( Near( p.jumpUp, 86 ) && Near( p.maxDrop, 410 ) && Near( p.crouchJumpUp, 104 ), "NavMeshParams: gravity 400 -> jumpUp 86, maxDrop 410, crouchJumpUp 104" );
 	p = ParamsFromMovevars( 16.0f, 800.0f );
 	CheckT( Near( p.stepHeight, 16 ), "NavMeshParams: stepsize 16 -> step 16" );
 	p = ParamsFromMovevars( 0.0f, 0.0f );
@@ -861,7 +862,7 @@ void TestNavMeshGenStep( void )
 		bool ok;
 		if( i == 0 ) ok = up == (int)ConnKind::Walk && down == (int)ConnKind::Walk;
 		else if( i == 1 || i == 2 ) ok = up == (int)ConnKind::JumpUp && down == (int)ConnKind::Drop;
-		else if( i == 3 ) ok = up == -1 && down == (int)ConnKind::Drop;
+		else if( i == 3 ) ok = up == (int)ConnKind::CrouchJump && down == (int)ConnKind::Drop;
 		else ok = up == -1 && down == -1;
 		snprintf( name, sizeof( name ), "NavMeshGenStep: %.0f u step (areas %d / %d, up %d, down %d)", h, lo, hi, up, down );
 		CheckT( lo >= 0 && hi >= 0 && ok, name );
@@ -1136,9 +1137,86 @@ void TestNavMeshGenCrossing( void )
 		if( (int)c.from == hi && (int)c.to == lo ) down = &c;
 	}
 	CheckT( up && down && up->hasPos && down->hasPos, "NavMeshGenCrossing: jump and drop connections carry their crossing points" );
-	CheckT( up && Near( up->outPos.z, 0 ) && Near( up->inPos.z, 41 ) && Near( tf_nav::Dist2( up->outPos, up->inPos ), 24.0f ), "NavMeshGenCrossing: the jump crosses at floor 0 -> 41, one sample step apart" );
+	CheckT( up && Near( up->outPos.z, 0 ) && Near( up->inPos.z, 41 ) && Near( tf_nav::Dist2( up->outPos, up->inPos ), 72.0f ), "NavMeshGenCrossing: the jump takes off at floor 0 two samples back and lands at 41, 72 u apart" );
 	CheckT( down && Near( down->outPos.z, 41 ) && Near( down->inPos.z, 0 ), "NavMeshGenCrossing: the drop leaves the ledge top and lands on the floor" );
-	CheckT( up && up->outPos.x >= 260 && up->outPos.x <= 300 && down && down->outPos.x >= 290, "NavMeshGenCrossing: the points are at the ledge (x 300)" );
+	CheckT( up && up->outPos.x >= 210 && up->outPos.x <= 262 && down && down->outPos.x >= 290, "NavMeshGenCrossing: the take-off is 48 u before the ledge (x 300), the drop leaves from its edge" );
+}
+
+// ledges between the standing jump (41) and the crouch-jump limit (59), a ceiling above the lower floor
+BoxWorld CJumpWorld( float h, float ceiling )
+{
+	BoxWorld w = NewWorld();
+	w.Room( 0, 0, 600, 300, ceiling );
+	w.Solid( 300, 0, 0, 600, 300, h );
+	w.Seed( 100, 100, 36 );
+	w.Seed( 450, 100, 36 + h );
+	return w;
+}
+
+void TestNavMeshGenCrouchJump( void )
+{
+	const float heights[7] = { 41, 42, 48, 59, 60, 62, 63 };
+	for( int i = 0; i < 7; i++ )
+	{
+		const float h = heights[i];
+		GenRun r = Generate( CJumpWorld( h, h + 240.0f ));
+		const int lo = AreaAtZ( r.mesh, 100, 100, 0 ), hi = AreaAtZ( r.mesh, 450, 100, h );
+		const int up = KindBetween( r.mesh, lo, hi ), down = KindBetween( r.mesh, hi, lo );
+		bool ok;
+		if( h <= 41 ) ok = up == (int)ConnKind::JumpUp && down == (int)ConnKind::Drop;
+		else if( h <= 59 ) ok = up == (int)ConnKind::CrouchJump && down == (int)ConnKind::Drop;
+		else ok = up == -1 && down == (int)ConnKind::Drop;
+		char name[128];
+		snprintf( name, sizeof( name ), "NavMeshGenCrouchJump: %.0f u ledge (up %d, down %d)", h, up, down );
+		CheckT( lo >= 0 && hi >= 0 && ok, name );
+	}
+	// a low ceiling over the lower floor: the standing hull cannot rise (dz - 18) clear
+	GenRun low = Generate( CJumpWorld( 48.0f, 100.0f ));
+	CheckT( KindBetween( low.mesh, AreaAtZ( low.mesh, 100, 100, 0 ), AreaAtZ( low.mesh, 450, 100, 48 )) == -1, "NavMeshGenCrouchJump: a 48 u ledge under a 100 u ceiling has no up link" );
+	GenRun high = Generate( CJumpWorld( 48.0f, 200.0f ));
+	CheckT( KindBetween( high.mesh, AreaAtZ( high.mesh, 100, 100, 0 ), AreaAtZ( high.mesh, 450, 100, 48 )) == (int)ConnKind::CrouchJump, "NavMeshGenCrouchJump: under a 200 u ceiling it has" );
+	// switched off (crouchJumpUp = jumpUp): the generator as before
+	Params off = ParamsFromMovevars( 18.0f, 800.0f );
+	off.crouchJumpUp = off.jumpUp;
+	GenRun none = Generate( CJumpWorld( 48.0f, 288.0f ), off );
+	CheckT( KindBetween( none.mesh, AreaAtZ( none.mesh, 100, 100, 0 ), AreaAtZ( none.mesh, 450, 100, 48 )) == -1 && none.mesh.stats.crouchJumps == 0, "NavMeshGenCrouchJump: crouchJumpUp = jumpUp turns the links off" );
+	CheckT( high.mesh.stats.crouchJumps == 1, "NavMeshGenCrouchJump: the stats count the link" );
+}
+
+void TestNavMeshCompileCrouchJump( void )
+{
+	tf_nav::Graph g;
+	CompileReport r;
+	Mesh m;
+	AddArea( m, 0, 0, 200, 200, 0 ); AddArea( m, 200, 0, 400, 200, 50 );
+	Conn( m, 0, 1, ConnKind::CrouchJump, 50 );
+	Build( m, g, r );
+	const tf_nav::Link *l = FindLink( g, 0, 1 );
+	CheckT( l && ( l->flags & tf_nav::kLinkJump ) && ( l->flags & tf_nav::kLinkCrouchJump ), "NavMeshCompileCrouchJump: CrouchJump -> kLinkJump | kLinkCrouchJump" );
+	CheckT( tf_nav::StyleFor( g, 0, 0, tf_nav::kAbilityPlayerLike ) == tf_nav::MoveStyle::CrouchJump, "NavMeshCompileCrouchJump: StyleFor = CrouchJump" );
+	CheckT( g.LinkAllowed( 0, 0, tf_nav::kAbilityPlayerLike ) && !g.LinkAllowed( 0, 0, tf_nav::kAbilityFootOnly ), "NavMeshCompileCrouchJump: a player-like agent may, a foot-only one may not" );
+	CheckT( !g.LinkAllowed( 0, 0, tf_nav::kAbilityFootOnly | tf_nav::kAbilityJump ) && g.LinkAllowed( 0, 0, tf_nav::kAbilityFootOnly | tf_nav::kAbilityJump | tf_nav::kAbilityCrouchMove ), "NavMeshCompileCrouchJump: jump alone is not enough, it needs the crouch ability" );
+	CheckT( g.Analyse( tf_nav::kAbilityPlayerLike ).components == 2 && g.Analyse( tf_nav::kAbilityFootOnly ).components == 2, "NavMeshCompileCrouchJump: a one-way climb is not a connection" );
+	m.conns.back().outPos = tf_nav::MakeVec3( 176, 100, 0 ); m.conns.back().inPos = tf_nav::MakeVec3( 224, 100, 50 ); m.conns.back().hasPos = 1;
+	Build( m, g, r );
+	const tf_nav::Link *t = g.Count() == 3 ? FindLink( g, 2, 1 ) : NULL;
+	CheckT( t && ( t->flags & tf_nav::kLinkCrouchJump ) && r.anchors == 1, "NavMeshCompileCrouchJump: the take-off node keeps the crouch-jump flag" );
+}
+
+void TestNavMeshGenCrouchJumpToGraph( void )
+{
+	const GenRun r = Generate( CJumpWorld( 48.0f, 288.0f ));
+	tf_nav::Graph g;
+	CompileReport rep;
+	CheckT( r.st == Status::Done && tf_navmesh_compile::Compile( r.mesh, CompileParams(), NULL, g, rep ), "NavMeshGenCrouchJumpToGraph: the 48 u ledge world compiles" );
+	const int lo = rep.nodeOfArea[AreaAtZ( r.mesh, 100, 100, 0 )], hi = rep.nodeOfArea[AreaAtZ( r.mesh, 450, 100, 48 )];
+	tf_nav::SearchScratch *sc = tf_nav::CreateScratch();
+	tf_nav::Path *p = new tf_nav::Path();
+	CheckT( tf_nav::FindPath( g, lo, hi, tf_nav::kAbilityPlayerLike, NULL, *sc, *p ) == tf_nav::SearchResult::Found, "NavMeshGenCrouchJumpToGraph: a player-like agent finds the way up the 48 u ledge" );
+	CheckT( tf_nav::FindPath( g, lo, hi, tf_nav::kAbilityFootOnly | tf_nav::kAbilityJump, NULL, *sc, *p ) != tf_nav::SearchResult::Found, "NavMeshGenCrouchJumpToGraph: an agent that cannot crouch does not" );
+	CheckT( g.Analyse( tf_nav::kAbilityPlayerLike ).components == 1, "NavMeshGenCrouchJumpToGraph: climb and drop make one strongly connected part" );
+	delete p;
+	tf_nav::DestroyScratch( sc );
 }
 
 void NavMeshSelfTest_f( void )
@@ -1163,6 +1241,9 @@ void NavMeshSelfTest_f( void )
 	TestNavMeshGenToGraph();
 	TestNavMeshCompileAnchors();	// P15cb.4
 	TestNavMeshGenCrossing();
+	TestNavMeshGenCrouchJump();	// P15cb.6
+	TestNavMeshCompileCrouchJump();
+	TestNavMeshGenCrouchJumpToGraph();
 	gEngfuncs.Con_Printf( "tf_navmesh_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
