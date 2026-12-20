@@ -143,7 +143,6 @@ void CHud :: Init( void )
 #endif
 	m_Message.Init();
 	m_Scoreboard.Init();
-	m_StatusBar.Init();
 	m_DeathNotice.Init();
 	m_AmmoSecondary.Init();
 	m_TextMessage.Init();
@@ -346,7 +345,6 @@ void CHud :: VidInit( void )
 	m_MOTD.VidInit();
 	m_Message.VidInit();
 	m_Scoreboard.VidInit();
-	m_StatusBar.VidInit();
 	m_DeathNotice.VidInit();
 	m_SayText.VidInit();
 	m_Menu.VidInit();

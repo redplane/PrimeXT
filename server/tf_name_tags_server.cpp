@@ -111,15 +111,9 @@ void OnDisconnect( int index )
 	// the subject leaves every list this frame: the next Frame() sees FL_CLIENT cleared / the player gone and sends the Set change at once
 }
 
-#ifdef TF_DEV_TESTS
-static void DevFrame( void );
-#endif
 void Frame( void )
 {
 	if( !g_pGameRules ) return;
-#ifdef TF_DEV_TESTS
-	DevFrame();
-#endif
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )
 	{
 		CBasePlayer *pl = PlayerAt( i );
@@ -137,10 +131,6 @@ void Frame( void )
 #ifdef TF_DEV_TESTS
 namespace
 {
-int g_statusMessages = 0;
-float g_noCrossUntil = 0.0f;
-int g_noCrossStart = 0, g_noCrossClient = 0;
-
 void Result( const char *name, bool pass, const char *what )
 {
 	ALERT( at_console, "TFTAGSTEST %s %s %s\n", name, pass ? "PASS" : "FAIL", what );
@@ -160,50 +150,10 @@ int CountTeammates( int rx, CBasePlayer *viewer, bool everyone )
 	return n;
 }
 
-void CheckNoCrosshair( void )
-{
-	if( g_noCrossUntil <= 0.0f || gpGlobals->time < g_noCrossUntil ) return;
-	g_noCrossUntil = 0.0f;
-	// what was in front of the receiver's crosshair (a player or an NPC), so the log shows the case was real
-	CBasePlayer *pl = PlayerAt( g_noCrossClient );
-	char front[96];
-	snprintf( front, sizeof( front ), "nothing" );
-	if( pl )
-	{
-		// the nearest player or NPC the aim ray passes through (within 24 u of his centre) and whether the world is in between
-		UTIL_MakeVectors( pl->pev->v_angle + pl->pev->punchangle );
-		const Vector eye = pl->EyePosition(), fwd = gpGlobals->v_forward;
-		TraceResult wall;
-		UTIL_TraceLine( eye, eye + fwd * 2048.0f, ignore_monsters, pl->edict(), &wall );
-		float best = 1.0e9f;
-		for( int e = 1; e < gpGlobals->maxEntities; e++ )
-		{
-			edict_t *ent = INDEXENT( e );
-			if( FNullEnt( ent ) || ent == pl->edict() || ent->v.deadflag != DEAD_NO || !( ( ent->v.flags & ( FL_CLIENT | FL_MONSTER )) || !strncmp( STRING( ent->v.classname ), "npc_", 4 ))) continue;
-			const Vector to = ( ent->v.origin + Vector( 0, 0, 10 )) - eye;
-			const float along = DotProduct( to, fwd );
-			if( along <= 0.0f || along > 2048.0f || ( to - fwd * along ).Length() > 24.0f || along > best ) continue;
-			best = along;
-			snprintf( front, sizeof( front ), "%s #%d at %.0f u (world %s)", STRING( ent->v.classname ), e, along, along < wall.flFraction * 2048.0f + 8.0f ? "not in between" : "in between" );
-		}
-	}
-	char msg[160];
-	snprintf( msg, sizeof( msg ), "status messages in 0.5 s: %d, in front of the crosshair: %s", g_statusMessages - g_noCrossStart, front );
-	Result( "nocrosshair", g_statusMessages == g_noCrossStart, msg );
-}
-
 void Cmd_TestNameTags_f( void )
 {
 	const char *what = CMD_ARGV( 1 );
 	const int rx = atoi( CMD_ARGV( 2 ));
-	if( !strcmp( what, "nocrosshair" ))
-	{
-		g_noCrossStart = g_statusMessages;
-		g_noCrossClient = rx;
-		g_noCrossUntil = gpGlobals->time + 0.5f;
-		ALERT( at_console, "tf_test_nametags: nocrosshair armed, result in 0.5 s\n" );
-		return;
-	}
 	if( !strcmp( what, "place" ))
 	{
 		// place <viewer#> <subject#> <distance u> [side u] [up u]: the subject stands that far in front of the viewer's view (horizontally), for the evidence screenshots
@@ -290,7 +240,7 @@ void Cmd_TestNameTags_f( void )
 		return;
 	}
 	CBasePlayer *pl = PlayerAt( rx );
-	if( !pl ) { ALERT( at_console, "usage: tf_test_nametags <list|spectator|modes|nocrosshair> <client#>\n" ); return; }
+	if( !pl ) { ALERT( at_console, "usage: tf_test_nametags <list|spectator|modes> <client#>\n" ); return; }
 	if( !strcmp( what, "list" ) || !strcmp( what, "modes" ))
 	{
 		List l;
@@ -327,18 +277,12 @@ void Cmd_TestNameTags_f( void )
 		Result( "spectator", ( g_pGameRules->Mode()->Kind() == tf_game_mode::Mode::Classic ) || ( v == Viewer::Everyone && l.n == CountTeammates( rx, pl, true )), msg );
 	}
 	else
-		ALERT( at_console, "usage: tf_test_nametags <list|spectator|modes|nocrosshair> <client#>\n" );
+		ALERT( at_console, "usage: tf_test_nametags <list|spectator|modes> <client#>\n" );
 }
 }
 
 namespace tf_name_tags_server
 {
-static void DevFrame( void ) { CheckNoCrosshair(); }
-void NoteMessage( int msgType )
-{
-	if( msgType == gmsgStatusText || msgType == gmsgStatusValue ) g_statusMessages++;
-}
-
 void RegisterDevCommands( void )
 {
 	g_engfuncs.pfnAddServerCommand( "tf_test_nametags", Cmd_TestNameTags_f );
