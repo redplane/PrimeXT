@@ -15,6 +15,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_search.h"
 #include "nav/tf_nav_follow.h"
 #include "nav/tf_nav_blockers.h"
+#include "nav/tf_nav_source.h"
+#include "nav/tf_navmesh_types.h"
+#include "nav/tf_navmesh_compile.h"
 
 namespace tf_nav_world
 {
@@ -23,6 +26,16 @@ void LevelInit( void );			// ServerActivate: load + derive, one TFNAV line
 void LevelShutdown( void );
 void StartFrame( void );		// search budget reset (and, in the test build, the debug drawing)
 bool Loaded( void );
+// P15cb.2: where the graph came from (R1: waypoints always win), whether a mesh is still being built, and a counter raised every time a graph becomes available
+tf_nav_source::Source Source( void );
+bool Building( void );
+int Generation( void );
+// compile a mesh into the graph (+ Derive + ScanBreakables, Generation() + 1); false for an empty mesh (the graph stays empty)
+bool LoadFromMesh( const tf_navmesh::Mesh &m );
+const tf_navmesh_compile::CompileReport &MeshReport( void );
+#ifdef TF_DEV_TESTS
+void RebuildNow( void );		// tf_dev_navmesh_rebuild: ignore the waypoint file and the cache, build synchronously with progress lines, rewrite the cache
+#endif
 const tf_nav::Graph &Graph( void );
 int NearestReachableNode( const Vector &feet, tf_nav::AbilityMask m, edict_t *agent );		// -1 if none
 // cost == nullptr: the links blocked by a destroyable entity are closed (P14g); a per-agent ILinkCost may open them

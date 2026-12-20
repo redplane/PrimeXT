@@ -24,7 +24,7 @@ struct CompileReport
 	std::vector<int> nodeOfArea;		// per original area: the node that stands for it (its merge target's node)
 };
 
-// probe may be null (pure tests): no portal insertion. Returns false (graph cleared) for an empty mesh.
+// probe may be null (pure tests): no portal insertion. The probe is asked about node floor points (feet), like tf_nav::IReachProbe elsewhere. Returns false (graph cleared) for an empty mesh.
 // A Connection of kind Ladder adds nothing: ladders come from Mesh::ladders (bottom / top floors; node origin = floor + kStandOffset).
 bool Compile( const tf_navmesh::Mesh &m, const CompileParams &p, const tf_nav::IReachProbe *probe, tf_nav::Graph &out, CompileReport &rep );
 }

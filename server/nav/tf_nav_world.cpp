@@ -17,6 +17,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_world.h"
 #include "nav/tf_nav_pwf.h"
 #include "nav/tf_nav_debug.h"
+#include "nav/tf_navmesh_world.h"
+#include "nav/tf_navmesh_debug.h"
+#include <chrono>
 #include "npc/tf_npc_break_server.h"
 #include "npc/tf_npc_spawner.h"
 #include <map>
@@ -43,6 +46,10 @@ float g_nextBlockerCheck = 0.0f;
 bool g_loaded = false;
 SearchScratch *g_scratch = nullptr;
 int g_searches = 0;
+bool g_building = false;
+int g_generation = 0;
+tf_nav_source::Source g_source = tf_nav_source::Source::None;
+tf_navmesh_compile::CompileReport g_report;
 std::map<AbilityMask, std::vector<uint8_t>> g_learned;		// per ability mask: failures per from * kMaxLinks + slot
 
 tf_nav::Vec3 V( const Vector &v ) { return MakeVec3( v.x, v.y, v.z ); }
@@ -209,9 +216,14 @@ const tf_nav::IReachProbe &HullProbe( edict_t *agent )
 
 void LevelShutdown( void )
 {
+	tf_navmesh_world::Abort();			// P15cb.2: a map change during a build drops the job; nothing is written
+	tf_navmesh_world::ClearCurrentMesh();
 	g_graph.Clear();
 	g_blockers.Clear();
 	g_loaded = false;
+	g_building = false;
+	g_source = tf_nav_source::Source::None;
+	g_report = tf_navmesh_compile::CompileReport();
 	g_learned.clear();
 	if( g_scratch )
 	{
@@ -220,35 +232,190 @@ void LevelShutdown( void )
 	}
 }
 
-void LevelInit( void )
+tf_nav_source::Source Source( void ) { return g_source; }
+bool Building( void ) { return g_building; }
+int Generation( void ) { return g_generation; }
+const tf_navmesh_compile::CompileReport &MeshReport( void ) { return g_report; }
+
+// the graph is ready: derive what needs the engine, scan the breakables, tell the world
+static void GraphReady( void )
 {
-	LevelShutdown();
-	g_searches = 0;
-	const char *map = STRING( gpGlobals->mapname );
-	char path[128];
-	snprintf( path, sizeof( path ), "maps/%s.pwf", map );
-	std::vector<uint8_t> buf;
-	if( !fs::LoadFileToBuffer( path, buf ) || buf.empty())
-	{
-		ALERT( at_console, "TFNAV load map=%s result=missing\n", map );
-		return;
-	}
-	tf_nav_pwf::Header h = {};
-	const tf_nav_pwf::LoadError err = tf_nav_pwf::Parse( buf.data(), buf.size(), map, g_graph, &h );
-	if( err != tf_nav_pwf::LoadError::None )
-	{
-		ALERT( at_console, "TFNAV load map=%s result=%s\n", map, tf_nav_pwf::LoadErrorName( err ));
-		g_graph.Clear();
-		return;
-	}
 	Derive();
 	g_scratch = CreateScratch();
 	g_loaded = true;
 	tf_nav_world::ScanBreakables();
-	const LoadReport r = g_graph.Report();
-	ALERT( at_console, "TFNAV load map=%s nodes=%d links=%d jump=%d crouch=%d ladder=%d lift=%d water=%d noFloor=%d ignored=%d drop=%d author=\"%s\"\n",
-		map, r.nodes, r.links, r.jump, r.crouch, r.ladder, r.lift, r.water, r.noFloor, r.ignoredLinks, DropCount(), h.author );
+	g_generation++;
 }
+
+bool LoadFromMesh( const tf_navmesh::Mesh &m )
+{
+	tf_navmesh_compile::CompileParams cp;
+	if( !tf_navmesh_compile::Compile( m, cp, &tf_nav_world::HullProbe( nullptr ), g_graph, g_report ))
+	{
+		g_graph.Clear();
+		return false;
+	}
+	if( g_scratch )
+	{
+		DestroyScratch( g_scratch );
+		g_scratch = nullptr;
+	}
+	tf_navmesh_world::SetCurrentMesh( m );
+	GraphReady();
+	return true;
+}
+
+static void LogMeshReady( const char *map, const char *what, const tf_navmesh::Mesh &m, const char *cache, double seconds, double worstMs )
+{
+	const tf_navmesh_compile::CompileReport &r = g_report;
+	const LoadReport lr = g_graph.Report();
+	ALERT( at_console, "TFNAV mesh %s map=%s areas=%d nodes=%d links=%d jump=%d drop=%d ladder=%d crouch=%d water=%d spots=%d samples=%d truncated=%d coarsened=%d portals=%d droppedLinks=%d seconds=%.3f worstStepMs=%.2f cache=%s\n",
+		what, map, (int)m.areas.size(), r.nodes, r.links, m.stats.jumpUp, m.stats.drops, (int)m.ladders.size(), m.stats.crouch, m.stats.water, (int)m.spots.size(),
+		m.stats.samples, m.stats.truncated, r.coarsened, r.portals, r.droppedLinks, seconds, worstMs, cache );
+	(void)lr;
+}
+
+// the build ended (Done or Failed): compile, save the cache, log
+static void FinishBuild( const char *map )
+{
+	g_building = false;
+	if( !tf_navmesh_world::BuildSucceeded())
+	{
+		const tf_navmesh_gen::FailWhy why = tf_navmesh_world::BuildFailure();
+		ALERT( at_console, "TFNAV mesh failed map=%s reason=%s\n", map, why == tf_navmesh_gen::FailWhy::NoSeed ? "no-seed" : ( why == tf_navmesh_gen::FailWhy::Empty ? "empty" : "aborted" ));
+		tf_navmesh_world::Abort();
+		return;
+	}
+	tf_navmesh::Mesh mesh = tf_navmesh_world::BuildResult();
+	mesh.stats.seconds = (float)tf_navmesh_world::BuildSeconds();
+	const double secs = tf_navmesh_world::BuildSeconds(), worst = tf_navmesh_world::WorstStepMs();
+	tf_navmesh_world::Abort();
+	if( !LoadFromMesh( mesh ))
+	{
+		ALERT( at_console, "TFNAV mesh failed map=%s reason=empty-graph\n", map );
+		return;
+	}
+	const bool wrote = tf_navmesh_world::WriteCache( map, mesh );
+	LogMeshReady( map, "ready", mesh, wrote ? "written" : "write-failed", secs, worst );
+}
+
+static const char *PwfText( tf_nav_source::PwfState s, bool ignored, const char *err, char *buf, int size )
+{
+	if( ignored ) return "ignored";
+	if( s == tf_nav_source::PwfState::Invalid ) { snprintf( buf, size, "invalid:%s", err ); return buf; }
+	return tf_nav_source::PwfName( s );
+}
+
+static void InitLevel( bool forceGenerate )
+{
+	LevelShutdown();
+	g_searches = 0;
+	const char *map = STRING( gpGlobals->mapname );
+	using namespace tf_nav_source;
+
+	// 1. the waypoint file, exactly as before
+	char path[128];
+	snprintf( path, sizeof( path ), "maps/%s.pwf", map );
+	std::vector<uint8_t> buf;
+	PwfState pwf = PwfState::Missing;
+	tf_nav_pwf::Header h = {};
+	tf_nav_pwf::LoadError err = tf_nav_pwf::LoadError::None;
+	if( fs::LoadFileToBuffer( path, buf ) && !buf.empty())
+	{
+		err = tf_nav_pwf::Parse( buf.data(), buf.size(), map, g_graph, &h );
+		if( err == tf_nav_pwf::LoadError::None )
+			pwf = PwfState::Valid;
+		else
+		{
+			pwf = PwfState::Invalid;
+			g_graph.Clear();
+		}
+	}
+	const bool ignorePwf = ( tf_navmesh_world::IgnorePwf() || forceGenerate ) && pwf == PwfState::Valid;
+	const bool meshAllowed = Enabled() && ( tf_navmesh_world::MeshEnabled() || forceGenerate );
+
+	// 2. the cache, only when the choice needs it (D2: a map with waypoints never touches its .tfnav)
+	CacheState cache = CacheState::NotRead;
+	tf_navmesh::Mesh cached;
+	tf_navmesh_file::Why why = tf_navmesh_file::Why::None;
+	bool bspOk = true;
+	if( NeedsCache( pwf, meshAllowed, ignorePwf ))
+	{
+		bspOk = tf_navmesh_world::PrepareKey( map );
+		cache = ( bspOk && !forceGenerate ) ? tf_navmesh_world::ReadCache( map, cached, &why ) : CacheState::Missing;
+	}
+	Inputs in = { pwf, cache, meshAllowed && bspOk, ignorePwf };
+	if( forceGenerate && cache == CacheState::Valid )
+		in.cache = CacheState::Missing;
+	g_source = Choose( in );
+
+	char pwfBuf[64], cacheBuf[64];
+	const char *cacheText = CacheName( cache );
+	if( cache == CacheState::Stale || cache == CacheState::Corrupt )
+	{
+		snprintf( cacheBuf, sizeof( cacheBuf ), "%s:%s", CacheName( cache ), tf_navmesh_file::WhyName( why ));
+		cacheText = cacheBuf;
+	}
+	ALERT( at_console, "TFNAV source=%s map=%s pwf=%s cache=%s%s\n", Name( g_source ), map,
+		PwfText( pwf, ignorePwf, tf_nav_pwf::LoadErrorName( err ), pwfBuf, sizeof( pwfBuf )), cacheText, bspOk ? "" : " bsp=unreadable" );
+
+	switch( g_source )
+	{
+	case Source::Waypoints:
+	{
+		GraphReady();
+		const LoadReport r = g_graph.Report();
+		ALERT( at_console, "TFNAV load map=%s nodes=%d links=%d jump=%d crouch=%d ladder=%d lift=%d water=%d noFloor=%d ignored=%d drop=%d author=\"%s\"\n",
+			map, r.nodes, r.links, r.jump, r.crouch, r.ladder, r.lift, r.water, r.noFloor, r.ignoredLinks, DropCount(), h.author );
+		break;
+	}
+	case Source::MeshCache:
+	{
+		g_graph.Clear();
+		const double t0 = std::chrono::duration<double>( std::chrono::steady_clock::now().time_since_epoch()).count();
+		if( !LoadFromMesh( cached ))
+		{
+			ALERT( at_console, "TFNAV mesh failed map=%s reason=empty-graph\n", map );
+			g_source = Source::None;
+			break;
+		}
+		const double t1 = std::chrono::duration<double>( std::chrono::steady_clock::now().time_since_epoch()).count();
+		LogMeshReady( map, "loaded", cached, "valid", t1 - t0, 0.0 );
+		break;
+	}
+	case Source::MeshGenerate:
+	{
+		g_graph.Clear();
+		const char *reason = forceGenerate ? "forced" : ( cache == CacheState::Stale ? "stale" : ( cache == CacheState::Corrupt ? "corrupt" : "no-cache" ));
+		tf_navmesh_world::BeginBuild( map, reason );
+		g_building = tf_navmesh_world::Building();
+		if( !g_building )
+		{
+			FinishBuild( map );			// it failed at once (no seed): one failed line
+			break;
+		}
+		const double inlineBudget = forceGenerate ? 1.0e9 : tf_navmesh_world::LoadBudgetSeconds();
+		if( tf_navmesh_world::StepBuild( inlineBudget ))
+			FinishBuild( map );
+		else
+			ALERT( at_console, "TFNAV mesh building map=%s phase=%s (continues in the background)\n", map, tf_navmesh_gen::PhaseName( tf_navmesh_world::BuildPhase()));
+		break;
+	}
+	case Source::None:
+		if( pwf == PwfState::Invalid )
+			ALERT( at_console, "TFNAV load map=%s result=%s\n", map, tf_nav_pwf::LoadErrorName( err ));
+		else if( pwf == PwfState::Missing )
+			ALERT( at_console, "TFNAV load map=%s result=missing\n", map );
+		g_graph.Clear();
+		break;
+	}
+}
+
+void LevelInit( void ) { InitLevel( false ); }
+
+#ifdef TF_DEV_TESTS
+void RebuildNow( void ) { InitLevel( true ); }
+#endif
 
 int NearestReachableNode( const Vector &feet, tf_nav::AbilityMask m, edict_t *agent )
 {
@@ -463,6 +630,12 @@ bool LinkBreakable( int from, int to, tf_nav::Blocker &out )
 void StartFrame( void )
 {
 	g_searches = 0;
+	if( g_building )
+	{
+		// P15cb.2: the background build, a few milliseconds per frame
+		if( tf_navmesh_world::StepBuild( tf_navmesh_world::BudgetSeconds()))
+			FinishBuild( STRING( gpGlobals->mapname ));
+	}
 	if( g_blockers.Count() > 0 && gpGlobals->time >= g_nextBlockerCheck )
 	{
 		g_nextBlockerCheck = gpGlobals->time + 0.5f;		// P14g: a destroyed breakable opens its links for every agent
@@ -483,6 +656,7 @@ void StartFrame( void )
 	}
 #ifdef TF_DEV_TESTS
 	tf_nav_draw::Frame();
+	tf_navmesh_draw::Frame();
 	tf_npc_spawner::TrialFrame();
 #endif
 }
@@ -630,6 +804,7 @@ void tf_nav_world::RegisterCvars( void )
 	CVAR_REGISTER( &tf_nav_show );
 	CVAR_REGISTER( &tf_nav_show_radius );
 	CVAR_REGISTER( &tf_nav_debug );
+	tf_navmesh_world::RegisterCvars();		// P15cb.2
 	g_engfuncs.pfnAddServerCommand( "tf_nav_info", Info_f );
 	g_engfuncs.pfnAddServerCommand( "tf_nav_nearest", Nearest_f );
 	g_engfuncs.pfnAddServerCommand( "tf_nav_path", Path_f );
