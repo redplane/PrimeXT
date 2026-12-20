@@ -88,9 +88,11 @@ const char *SpectateSetting( Spectate s );	// the tf_spectate_mode value: "team"
 Spectate SpectateFromSaved( const char *saved );	// a name or a setting, case-insensitive; anything else (also nullptr) is Team locked
 
 struct GameForm { std::string room; GamePlay play; std::string map; int target; int players; std::string password;
-	std::string roundTime; int kills; int matchMinutes; bool fillBots; int botDifficulty; Spectate spectate = kDefaultSpectate; };
+	std::string roundTime; int kills; int matchMinutes; bool fillBots; int botDifficulty; Spectate spectate = kDefaultSpectate;
+	bool autoKickBots = true; };	// P15ca.21: tf_bot_auto_kick; only meaningful with fillBots
 struct Setting { std::string name, value; };
-struct GamePlan { StartPlan base; GamePlay play; int roundSeconds; int kills; int matchMinutes; bool fillBots; int botDifficulty; Spectate spectate; std::vector<Setting> settings; };
+struct GamePlan { StartPlan base; GamePlay play; int roundSeconds; int kills; int matchMinutes; bool fillBots; int botDifficulty; Spectate spectate; std::vector<Setting> settings;
+	bool autoKickBots; };	// P15ca.21: true whenever fillBots is false (the setting is always sent)
 // NoMap, MapNotForPlay, BadPassword, BadRoundTime (round game plays only); Ok fills `out`: `base` (as Plan) and `settings`, the server cvars to set, in order, after the listen-server config
 StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out );
 }

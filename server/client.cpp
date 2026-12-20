@@ -127,7 +127,10 @@ BOOL ClientConnect( edict_t *pEntity, const char *pszName, const char *pszAddres
 	tf_intermission_server::OnClientConnect( pEntity );	// P15bi.2: tf_dev_intermission_on_connect
 	tf_map_vote_server::DevOnConnect( pEntity );	// P15ca.17: tf_test_mapvote on_connect
 #endif
-	return g_pGameRules->ClientConnected( pEntity, pszName, pszAddress, szRejectReason );
+	if( !g_pGameRules->ClientConnected( pEntity, pszName, pszAddress, szRejectReason ))
+		return FALSE;
+	tf_bot_manager::OnClientConnect( pEntity );	// P15ca.21: a connecting human counts for the bot quota (a bot is ignored)
+	return TRUE;
 }
 
 
@@ -239,6 +242,8 @@ called each time a player is spawned
 void ClientPutInServer( edict_t *pEntity )
 {
 	CBasePlayer *pPlayer;
+
+	tf_bot_manager::OnPutInServer( pEntity );	// P15ca.21
 
 	entvars_t *pev = &pEntity->v;
 

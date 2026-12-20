@@ -25,6 +25,8 @@ void LevelEnd( void );			// ServerDeactivate
 void Frame( void );				// StartFrame, after the rules' Think
 void TeamPlayers( int &rebel, int &sf );	// P15ca.16: humans + bots per team as the quota counts them (a kicked bot is not counted)
 void OnDisconnect( edict_t *e );	// ClientDisconnect, first
+void OnClientConnect( edict_t *e );	// P15ca.21: ClientConnect, after the rules accepted: a human starts counting for the quota
+void OnPutInServer( edict_t *e );	// P15ca.21: ClientPutInServer, first
 bool Add( tf_bot::TeamArg team, tf_bot::Difficulty d, const char *name, const char *why, int botClass = -1 );	// false and one "TFBOT add refused" line when it cannot
 int Kick( const char *selector, const char *why );	// name, #userid, all, t, ct (rebel, sf): how many
 bool IsBot( const CBasePlayer *pl );

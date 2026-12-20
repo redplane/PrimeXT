@@ -2,7 +2,7 @@
 tf_create_server_menu.cpp - Tactical Force P15ax.4: the Create server form
 
 P15bs.1: the game play comes first (P15bs.2: Default, Team Deathmatch or Free For All; Default = the round play, the mission found from the map prefix). Rows (label on the left, control on the right): Room name, Game play, Map (only the maps of the game play, by name),
-Team (Default and Team Deathmatch; P15ca.16), Round time + Rounds (Default) or Kill limit + Time limit (Team Deathmatch, Free For All), Fill with bots, Bot difficulty, Players, Password; buttons OK, Cancel
+Team (Default and Team Deathmatch; P15ca.16), Round time + Rounds (Default) or Kill limit + Time limit (Team Deathmatch, Free For All), Fill with bots, Auto kick bot when real player joins (only with Fill with bots; P15ca.21), Bot difficulty, Players, Password; buttons OK, Cancel
 (P15bg.1: Loadouts moved to the Multiplayer screen).
 OK starts a listen server like the stock create-game screen did: exec the listen server config, then the form's values win over the config.
 
@@ -44,7 +44,7 @@ namespace cs = tf_create_server;
 
 namespace
 {
-const int kRowX = 290, kCtlX = 500, kCtlW = 500, kRowH = 48, kFirstY = 210;
+const int kRowX = 290, kCtlX = 500, kCtlW = 500, kRowH = 44, kFirstY = 210;
 
 bool IEqual( const std::string &a, const std::string &b )
 {
@@ -77,6 +77,7 @@ public:
 	// handlers: the widgets and tf_dev_createserver call exactly these. true = done, false = refused (reason in m_reason)
 	void OnGamePlay( void );
 	void OnBots( void );
+	void ApplyBotRows( void );	// P15ca.21: show / hide the auto-kick box and place Bot difficulty, Players, Password below it
 	void ApplyTeamRow( void );	// P15ca.16: the Team row is active for Default and Team Deathmatch, greyed for Free For All
 	bool Start( bool confirmed );
 	bool SetGamePlay( const char *name );
@@ -87,6 +88,7 @@ public:
 	bool SetKills( int k );
 	bool SetMatchMinutes( int m );
 	void SetBots( bool on );
+	void SetBotKick( bool on );	// P15ca.21: test build hook and LoadSaved; works while the box is hidden
 	bool SetBotDifficulty( const char *name );
 	bool SetSpectate( const char *name );	// P15ca.15
 	bool SetTeam( const char *name );	// P15ca.16: a Name, 0, 1 or 2
@@ -94,6 +96,7 @@ public:
 	void DevNoMaps( void );	// test build: the form as on an install without a map
 	std::string DevClick( const char *target );	// test build (P15bt.1): a left click at the centre of a control, through KeyDown / KeyUp
 	std::string State( void );
+	const char *BotKickName( void ) { return !bots.bChecked ? "hidden" : ( botKick.bChecked ? "on" : "off" ); }
 
 	std::string m_reason;
 #ifdef TF_DEV_TESTS
@@ -104,7 +107,7 @@ public:
 	CMenuField room, password, roundTime;
 	CTFDropDownStr play, map, botDiff, team, spectate;
 	CTFDropDownGroup m_drops;	// P15bt.1: at most one of the three lists is open
-	CMenuCheckBox bots;
+	CMenuCheckBox bots, botKick;	// botKick: P15ca.21, hidden while bots is off
 	CMenuSwitch target, tdmKills, ffaKills, matchTime, players;
 	CMenuPicButton *ok;
 	CMenuYesNoMessageBox confirm;
@@ -156,6 +159,7 @@ void CTFCreateServerMenu::_Init( void )
 	EngFuncs::CvarRegister( "ui_tf_cs_ffa_kills", "30", FCVAR_ARCHIVE );
 	EngFuncs::CvarRegister( "ui_tf_cs_time", "10", FCVAR_ARCHIVE );
 	EngFuncs::CvarRegister( "ui_tf_cs_bots", "0", FCVAR_ARCHIVE );
+	EngFuncs::CvarRegister( "ui_tf_cs_botkick", "1", FCVAR_ARCHIVE );	// P15ca.21
 	EngFuncs::CvarRegister( "ui_tf_cs_botdiff", "1", FCVAR_ARCHIVE );
 	EngFuncs::CvarRegister( "ui_tf_cs_spectate", cs::SpectateName( cs::kDefaultSpectate ), FCVAR_ARCHIVE );	// P15ca.15
 	EngFuncs::CvarRegister( tf_team_choice::kSavedCvar, "0", FCVAR_ARCHIVE );
@@ -196,6 +200,8 @@ void CTFCreateServerMenu::_Init( void )
 	bots.szName = "Fill with bots";
 	bots.bChecked = false;
 	bots.onChanged = CbBots;
+	botKick.szName = "Auto kick bot when real player joins";	// P15ca.21
+	botKick.bChecked = true;
 
 	for( int t : cs::kTargets )
 	{
@@ -238,6 +244,7 @@ void CTFCreateServerMenu::_Init( void )
 	AddItem( target );
 	AddItem( matchTime );
 	AddItem( bots );
+	AddItem( botKick );	// P15ca.21: after bots, so the Spectate list (row 6) draws over it
 	AddItem( players );
 	AddItem( password );
 	AddItem( botDiff );
@@ -255,7 +262,7 @@ void CTFCreateServerMenu::_Init( void )
 void CTFCreateServerMenu::_VidInit( void )
 {
 	CMenuAction *labels[] = { &lblRoom, &lblPlay, &lblMap, &lblTeam, &lblA, &lblB, &lblSpectate, &lblBots, &lblDiff, &lblPlayers, &lblPassword };
-	for( int i = 0; i < 11; i++ )
+	for( int i = 0; i < 8; i++ )
 		labels[i]->SetRect( kRowX, kFirstY + i * kRowH, 200, 36 );
 	auto at = [&]( CMenuBaseItem &it, int row ) { it.SetRect( kCtlX, kFirstY + row * kRowH, kCtlW, 36 ); };
 	at( room, 0 ); at( play, 1 ); at( map, 2 );
@@ -263,8 +270,9 @@ void CTFCreateServerMenu::_VidInit( void )
 	at( roundTime, 4 ); at( tdmKills, 4 ); at( ffaKills, 4 );	// shared slot A
 	at( target, 5 ); at( matchTime, 5 );	// shared slot B
 	at( spectate, 6 );	// P15ca.15
-	at( botDiff, 8 ); at( players, 9 ); at( password, 10 );
 	bots.SetRect( kCtlX, kFirstY + 7 * kRowH, 36, 36 );	// the box is square; its text "Fill with bots" follows it
+	botKick.SetRect( kCtlX, kFirstY + 8 * kRowH, 36, 36 );	// P15ca.21: row 8, hidden while Fill is off
+	ApplyBotRows();	// Bot difficulty, Players, Password and their labels: rows 9-11, or 8-10 with the box hidden
 	title.SetRect( 72, 90, 700, 70 );
 }
 
@@ -345,6 +353,24 @@ void CTFCreateServerMenu::ApplyRows( void )
 	}
 }
 
+// P15ca.21: the auto-kick box sits under Fill with bots; with Fill off it is hidden and the three rows below move up one
+void CTFCreateServerMenu::ApplyBotRows( void )
+{
+	const bool on = bots.bChecked;
+	if( on ) botKick.iFlags &= ~QMF_HIDDEN; else botKick.iFlags |= QMF_HIDDEN;
+	const int below = on ? 9 : 8;
+	botDiff.MenuClose();	// a list open while the row moves would stay at the old place
+	auto place = [&]( CMenuBaseItem &it, int row, int w ) { it.SetRect( kCtlX, kFirstY + row * kRowH, w, 36 ); it.VidInit(); };
+	place( botDiff, below, kCtlW ); place( players, below + 1, kCtlW ); place( password, below + 2, kCtlW );
+	CMenuAction *labels[] = { &lblDiff, &lblPlayers, &lblPassword };
+	for( int i = 0; i < 3; i++ )
+	{
+		labels[i]->SetRect( kRowX, kFirstY + ( below + i ) * kRowH, 200, 36 );
+		labels[i]->VidInit();
+	}
+	botKick.VidInit();
+}
+
 void CTFCreateServerMenu::OnBots( void )
 {
 	// greyed while the box is off: a drop-down draws no grey of its own, so the text turns grey and the list cannot be opened (inactive)
@@ -353,6 +379,7 @@ void CTFCreateServerMenu::OnBots( void )
 	if( on ) botDiff.iFlags &= ~QMF_INACTIVE; else { botDiff.MenuClose(); botDiff.iFlags |= QMF_INACTIVE; }
 	botDiff.iBgTextColor = on ? uiPromptTextColor : 0xFF707070u;
 	botDiff.iFgTextColor = on ? uiInputFgColor : 0xFF707070u;
+	ApplyBotRows();
 }
 
 // P15ca.16: greyed like Bot difficulty with the box off: a drop-down draws no grey of its own, so the text turns grey and the list cannot be opened
@@ -401,6 +428,7 @@ void CTFCreateServerMenu::LoadSaved( void )
 	for( int i = 0; i < cs::kTimeChoiceCount; i++ )
 		if( cs::kMatchMinutes[i] == mm ) matchTime.SetState( i );
 	bots.bChecked = atoi( EngFuncs::GetCvarString( "ui_tf_cs_bots" )) != 0;
+	botKick.bChecked = atoi( EngFuncs::GetCvarString( "ui_tf_cs_botkick" )) != 0;	// P15ca.21
 	botDiff.SelectItem( cs::BotDifficultyFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_botdiff" )), false );
 	spectate.SelectItem( (int)cs::SpectateFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_spectate" )), false );	// P15ca.15
 	tf_team_choice::Choice tc;
@@ -422,6 +450,7 @@ void CTFCreateServerMenu::SaveChoices( void )
 	EngFuncs::CvarSetString( "ui_tf_cs_ffa_kills", std::to_string( cs::kFfaKills[ffaKills.GetState()] ).c_str());
 	EngFuncs::CvarSetString( "ui_tf_cs_time", std::to_string( cs::kMatchMinutes[matchTime.GetState()] ).c_str());
 	EngFuncs::CvarSetString( "ui_tf_cs_bots", bots.bChecked ? "1" : "0" );
+	EngFuncs::CvarSetString( "ui_tf_cs_botkick", botKick.bChecked ? "1" : "0" );	// P15ca.21
 	EngFuncs::CvarSetString( "ui_tf_cs_botdiff", std::to_string( CurrentBotDiff()).c_str());
 	EngFuncs::CvarSetString( "ui_tf_cs_spectate", cs::SpectateName( CurrentSpectate()));	// P15ca.15
 	// P15ca.16: the team the host spawns on (Auto when the row is greyed: Free For All has no teams)
@@ -543,6 +572,11 @@ void CTFCreateServerMenu::SetBots( bool on )
 	OnBots();
 }
 
+void CTFCreateServerMenu::SetBotKick( bool on )
+{
+	botKick.bChecked = on;
+}
+
 bool CTFCreateServerMenu::SetSpectate( const char *name )
 {
 	for( int i = 0; i < (int)cs::Spectate::Count; i++ )
@@ -607,10 +641,11 @@ std::string CTFCreateServerMenu::DevClick( const char *target )
 	int x = 0, y = 0;
 	if( t == "play" ) item = &play; else if( t == "map" ) item = &map; else if( t == "botdiff" ) item = &botDiff; else if( t == "team" ) item = &team; else if( t == "spectate" ) item = &spectate;
 	else if( t == "room" ) item = &room; else if( t == "bots" ) item = &bots;
+	else if( t == "botkick" ) { if( !bots.bChecked ) return "refused hidden"; item = &botKick; }	// P15ca.21: a hidden box cannot be reached by a click
 	if( item )
 	{
 		Point p = item->GetRenderPosition(); Size sz = item->GetRenderSize();
-		x = p.x + ( t == "bots" ? sz.w / 2 : sz.w / 3 ); y = p.y + sz.h / 2;	// a drop-down is clicked on its text part
+		x = p.x + ( ( t == "bots" || t == "botkick" ) ? sz.w / 2 : sz.w / 3 ); y = p.y + sz.h / 2;	// a drop-down is clicked on its text part
 	}
 	else if( t == "empty" ) { x = (int)ScreenWidth - 40; y = (int)ScreenHeight - 40; }
 	else if( t.compare( 0, 7, "mapitem" ) == 0 )
@@ -636,11 +671,11 @@ std::string CTFCreateServerMenu::State( void )
 	const cs::GamePlay g = CurrentPlay();
 	const bool rounds = cs::IsRoundBased( g );
 	const char *setting = cs::ModeSetting( cs::ModeFor( g ));
-	snprintf( buf, sizeof( buf ), "TFCREATESTATE room=\"%s\" play=\"%s\" mode=%s map=%s maps=%d rows=%s roundtime=%s target=%s kills=%s time=%s bots=%s botdiff=%s spectate=%s players=%d password=%s team=%s open=%s openCount=%d",
+	snprintf( buf, sizeof( buf ), "TFCREATESTATE room=\"%s\" play=\"%s\" mode=%s map=%s maps=%d rows=%s roundtime=%s target=%s kills=%s time=%s bots=%s botkick=%s botdiffrow=%d botdiff=%s spectate=%s players=%d password=%s team=%s open=%s openCount=%d",
 		room.GetBuffer(), cs::GamePlayName( g ), setting[0] ? setting : "default", CurrentMap(), (int)m_shown.size(), rounds ? "round" : ( g == cs::GamePlay::TeamDeathmatch ? "tdm" : "ffa" ),
 		rounds ? roundTime.GetBuffer() : "-", rounds ? std::to_string( cs::kTargets[target.GetState()] ).c_str() : "-",
 		rounds ? "-" : std::to_string( CurrentKills()).c_str(), rounds ? "-" : std::to_string( cs::kMatchMinutes[matchTime.GetState()] ).c_str(),
-		bots.bChecked ? "fill" : "off", bots.bChecked ? cs::BotDifficultyName( CurrentBotDiff()) : "grey", cs::SpectateSetting( CurrentSpectate()),
+		bots.bChecked ? "fill" : "off", BotKickName(), ( botDiff.pos.y - kFirstY ) / kRowH, bots.bChecked ? cs::BotDifficultyName( CurrentBotDiff()) : "grey", cs::SpectateSetting( CurrentSpectate()),
 		cs::kPlayers[players.GetState()], password.GetBuffer()[0] ? "set" : "empty", tf_team_choice::RowActiveForCreate( g ) ? tf_team_choice::LogName( CurrentTeam()) : "grey", m_drops.OpenName(), m_drops.OpenCount());
 	return buf;
 }
@@ -658,6 +693,7 @@ bool CTFCreateServerMenu::Start( bool confirmed )
 	f.kills = CurrentKills();
 	f.matchMinutes = cs::kMatchMinutes[matchTime.GetState()];
 	f.fillBots = bots.bChecked;
+	f.autoKickBots = botKick.bChecked;	// P15ca.21: the remembered tick (PlanGame sends 1 when Fill is off)
 	f.botDifficulty = CurrentBotDiff();
 	f.spectate = CurrentSpectate();	// P15ca.15
 	cs::GamePlan plan;
@@ -722,11 +758,11 @@ bool CTFCreateServerMenu::Start( bool confirmed )
 	EngFuncs::CvarSetValue( "maxplayers", (float)plan.base.players );
 
 	const bool rounds = cs::IsRoundBased( plan.play );
-	Con_DPrintf( "TFCREATE start team=%s map=%s play=\"%s\" mode=%s target=%s roundtime=%s kills=%s time=%s bots=%s botdiff=%s spectate=%s players=%d room=\"%s\" password=%s\n", tf_team_choice::LogName( tf_team_choice::RowActiveForCreate( plan.play ) ? CurrentTeam() : tf_team_choice::Choice::Auto ), plan.base.map.c_str(),
+	Con_DPrintf( "TFCREATE start team=%s map=%s play=\"%s\" mode=%s target=%s roundtime=%s kills=%s time=%s bots=%s botkick=%s botdiff=%s spectate=%s players=%d room=\"%s\" password=%s\n", tf_team_choice::LogName( tf_team_choice::RowActiveForCreate( plan.play ) ? CurrentTeam() : tf_team_choice::Choice::Auto ), plan.base.map.c_str(),
 		cs::GamePlayName( plan.play ), plan.base.modeSetting.empty() ? "default" : plan.base.modeSetting.c_str(),
 		rounds ? std::to_string( plan.base.target ).c_str() : "-", rounds ? cs::FormatRoundTime( plan.roundSeconds ).c_str() : "-",
 		plan.kills ? std::to_string( plan.kills ).c_str() : "-", rounds ? "-" : std::to_string( plan.matchMinutes ).c_str(),
-		plan.fillBots ? "fill" : "off", tolower_name( cs::BotDifficultyName( plan.botDifficulty )).c_str(), cs::SpectateSetting( plan.spectate ), plan.base.players, plan.base.hostname.c_str(), plan.base.password.empty() ? "empty" : "set" );
+		plan.fillBots ? "fill" : "off", plan.fillBots ? ( plan.autoKickBots ? "on" : "off" ) : "hidden", tolower_name( cs::BotDifficultyName( plan.botDifficulty )).c_str(), cs::SpectateSetting( plan.spectate ), plan.base.players, plan.base.hostname.c_str(), plan.base.password.empty() ? "empty" : "set" );
 
 	// hack as the stock screen: wait three frames so the old server shuts down, reapply maxplayers and start the map
 	char mapEsc[256];
@@ -774,6 +810,7 @@ std::string tf_create_server_menu::Dev( const char *action, const char *value )
 	if( a == "kills" ) return m->SetKills( atoi( v.c_str())) ? "ok" : "refused bad-kills";
 	if( a == "time" ) return m->SetMatchMinutes( atoi( v.c_str())) ? "ok" : "refused bad-time";
 	if( a == "bots" ) { m->SetBots( atoi( v.c_str()) != 0 ); return "ok"; }
+	if( a == "botkick" ) { m->SetBotKick( atoi( v.c_str()) != 0 ); return "ok"; }	// P15ca.21: also while hidden
 	if( a == "spectate" ) return m->SetSpectate( v.c_str()) ? "ok" : "refused bad-spectate";
 	if( a == "team" ) return m->SetTeam( v.c_str()) ? "ok" : "refused bad-team";
 	if( a == "botdiff" ) return m->SetBotDifficulty( v.c_str()) ? "ok" : "refused bad-botdiff";
