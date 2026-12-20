@@ -78,6 +78,7 @@ uint64_t ParamsHash( const Params &p )
 	PutF( b, p.sampleStep ); PutF( b, p.stepHeight ); PutF( b, p.jumpUp ); PutF( b, p.maxDrop );
 	PutF( b, p.minNormalZ ); PutF( b, p.standHeight ); PutF( b, p.crouchHeight ); PutF( b, p.halfWidth );
 	PutU32( b, (uint32_t)p.maxAreaSamples );
+	PutF( b, p.crouchJumpUp );
 	return Fnv1a64( b.data(), b.size() );
 }
 
@@ -211,7 +212,7 @@ Check Parse( const uint8_t *data, size_t size, const Key &expected, Mesh &out, W
 	}
 	for( const Connection &cn : m.conns )
 	{
-		if( cn.from >= na || cn.to >= na || (uint8_t)cn.kind > (uint8_t)ConnKind::Ladder )
+		if( cn.from >= na || cn.to >= na || (uint8_t)cn.kind > (uint8_t)ConnKind::CrouchJump )
 			return Fail( why, Why::Index, Check::Corrupt );
 	}
 	for( const Ladder &l : m.ladders )

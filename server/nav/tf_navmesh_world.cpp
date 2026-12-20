@@ -27,6 +27,7 @@ cvar_t tf_dev_navmesh = { "tf_dev_navmesh", "1", FCVAR_SERVER };					// 0 = neve
 cvar_t tf_dev_navmesh_ignore_pwf = { "tf_dev_navmesh_ignore_pwf", "0", FCVAR_SERVER };	// 1 = the waypoint file counts as missing
 cvar_t tf_dev_navmesh_show = { "tf_dev_navmesh_show", "0", FCVAR_SERVER };			// 1 areas, 2 + connections
 cvar_t tf_dev_navmesh_budget_ms = { "tf_dev_navmesh_budget_ms", "4", FCVAR_SERVER };	// per-frame build budget, 1 .. 50
+cvar_t tf_dev_navmesh_ignore_cjump = { "tf_dev_navmesh_ignore_cjump", "0", FCVAR_SERVER };	// 1 = no crouch-jump links (the generator as before P15cb.6, for before / after comparisons)
 cvar_t tf_dev_navmesh_load_ms = { "tf_dev_navmesh_load_ms", "2000", FCVAR_SERVER };	// how long a build may run inside the level start (0 = go to the background at once)
 
 namespace
@@ -179,7 +180,10 @@ double LoadBudgetSeconds( void )
 
 tf_navmesh::Params CurrentParams( void )
 {
-	return ParamsFromMovevars( CVAR_GET_FLOAT( "sv_stepsize" ), CVAR_GET_FLOAT( "sv_gravity" ));
+	tf_navmesh::Params p = ParamsFromMovevars( CVAR_GET_FLOAT( "sv_stepsize" ), CVAR_GET_FLOAT( "sv_gravity" ));
+	if( tf_build::kTestBuild && tf_dev_navmesh_ignore_cjump.value != 0.0f )
+		p.crouchJumpUp = p.jumpUp;
+	return p;
 }
 
 void CachePath( const char *map, char *out, int size )

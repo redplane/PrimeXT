@@ -52,6 +52,7 @@ Params ParamsFromMovevars( float stepsize, float gravity )
 	p.crouchHeight = 36.0f;
 	p.halfWidth = 16.0f;
 	p.maxAreaSamples = 16;
+	p.crouchJumpUp = p.jumpUp + ( p.standHeight - p.crouchHeight ) * 0.5f;		// a duck in the air lifts the feet by the difference of the two hull centres: 18 u
 	return p;
 }
 
@@ -303,7 +304,8 @@ void Job::UnitSample( void )
 	}
 	const int si = (int)m_head++;
 	SetProgress( 0.02f, 0.58f, (float)m_head / (float)m_samples.size());
-	const float lifts[3] = { m_p.jumpUp + 2.0f, m_p.stepHeight + 2.0f, 1.0f };
+	const float maxUp = m_p.crouchJumpUp > m_p.jumpUp ? m_p.crouchJumpUp : m_p.jumpUp;
+	const float lifts[4] = { maxUp + 2.0f, m_p.jumpUp + 2.0f, m_p.stepHeight + 2.0f, 1.0f };
 	const float slopeMax = m_p.sampleStep * sqrtf( std::max( 0.0f, 1.0f - m_p.minNormalZ * m_p.minNormalZ )) / m_p.minNormalZ * 1.05f;
 	for( int d = 0; d < 4; d++ )
 	{
@@ -311,10 +313,10 @@ void Job::UnitSample( void )
 		const int nix = s.ix + kDx[d], niy = s.iy + kDy[d];
 		const float sx = CellX( s.ix ), sy = CellY( s.iy ), nx = CellX( nix ), ny = CellY( niy );
 		Floor f;
-		if( !FindFloor( nx, ny, s.z, s.z - m_p.maxDrop, lifts, 3, f ))
+		if( !FindFloor( nx, ny, s.z, s.z - m_p.maxDrop, lifts, 4, f ))
 			continue;
 		const float dz = f.z - s.z;
-		if( dz > m_p.jumpUp + 0.01f )
+		if( dz > maxUp + 0.01f )
 			continue;
 		const bool crouch = ( s.flags & kSCrouch ) || ( f.flags & kSCrouch );
 		const float zHi = std::max( s.z, f.z ) + 2.0f;
@@ -342,7 +344,19 @@ void Job::UnitSample( void )
 			}
 			if( !ok )
 			{
-				if( dz > 0.0f )
+				if( dz > m_p.jumpUp + 0.01f )
+				{
+					// P15cb.6: a crouch-jump: the stand hull rises (dz - 18) clear, the duck then lifts the feet 18 u, and the crouched hull crosses at the ledge height
+					if( !crouch )
+					{
+						const float c = Centre( false );
+						const float rise = dz - ( m_p.standHeight - m_p.crouchHeight ) * 0.5f;
+						const HullTrace up = m_w->Trace( MakeVec3( sx, sy, s.z + 2.0f + c ), MakeVec3( sx, sy, s.z + 2.0f + rise + c ), Hull::Stand );
+						ok = !up.startSolid && !up.allSolid && up.fraction >= 1.0f && MoveClear( sx, sy, nx, ny, f.z + 2.0f, true );
+						kind = ConnKind::CrouchJump;
+					}
+				}
+				else if( dz > 0.0f )
 				{
 					// jump up: the stand hull rises clear from the sample to the new floor, then crosses
 					if( !crouch )
@@ -490,7 +504,20 @@ void Job::UnitConnect( void )
 			if( it == best.end() || s.kind[d] < it->second.kind )
 			{
 				const Sample &t = m_samples[s.to[d]];
-				Best nb = { s.kind[d], MakeVec3( CellX( s.ix ), CellY( s.iy ), s.z ), MakeVec3( CellX( t.ix ), CellY( t.iy ), t.z ) };
+				// a jump needs a run-up: the take-off point is two samples (48 u) back along the walk, on the same floor, when the floor continues
+				const Sample *from = &s;
+				if( s.kind[d] == (uint8_t)ConnKind::JumpUp || s.kind[d] == (uint8_t)ConnKind::CrouchJump )
+				{
+					const int back = ( d + 2 ) & 3;
+					for( int step = 0; step < 2; step++ )
+					{
+						const int bi = from->to[back];
+						if( bi < 0 || from->kind[back] != (uint8_t)ConnKind::Walk )
+							break;
+						from = &m_samples[bi];
+					}
+				}
+				Best nb = { s.kind[d], MakeVec3( CellX( from->ix ), CellY( from->iy ), from->z ), MakeVec3( CellX( t.ix ), CellY( t.iy ), t.z ) };
 				best[b] = nb;
 			}
 		}
@@ -588,6 +615,7 @@ void Job::Finish( void )
 	for( const Connection &c : m_mesh.conns )
 	{
 		if( c.kind == ConnKind::JumpUp ) st.jumpUp++;
+		else if( c.kind == ConnKind::CrouchJump ) st.crouchJumps++;
 		else if( c.kind == ConnKind::Drop ) st.drops++;
 	}
 	st.ladders = (int)m_mesh.ladders.size();

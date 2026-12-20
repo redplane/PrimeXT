@@ -1,0 +1,25 @@
+/*
+tf_nav_takeoff.h - Tactical Force P15cb.6: when an agent on a jump link leaves the ground (engine-free)
+A mesh node is an area centre, up to 384 u from the ledge a jump link climbs. Jumping at once would hop across the whole room, so an agent walks on
+until it stands at the ledge: the standing hull is blocked 20 u ahead at step height and clear 20 u ahead at the height of the target, or it is
+within 40 u of the target.
+Original Tactical Force code.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+
+namespace tf_nav
+{
+constexpr float kTakeoffNear = 40.0f;		// u (horizontal): this close to the target an agent jumps whatever the probes say
+constexpr float kTakeoffProbe = 20.0f;		// u ahead of the feet that the two hull probes look
+// horizDist: horizontal distance from the feet to the link's target; wallAhead: the standing hull is blocked kTakeoffProbe ahead at step height (a ledge face);
+// clearAbove: it is clear kTakeoffProbe ahead at the target's height (the top of the ledge is there to land on)
+bool TakeoffNow( float horizDist, bool wallAhead, bool clearAbove );
+// How far ahead of the feet the ledge face is looked for: the hull front (16 u) reaches the face after the run-up that the jump needs to be high enough
+// (rise; a crouch-jump needs 18 u less from the legs: the duck lifts the feet). Real units at sv_gravity 800: 51 u for a 41 u ledge, 38 u for 48 u crouch-jumped.
+float TakeoffProbeDistance( float rise, bool crouchJump, float gravity, float runSpeed );
+}

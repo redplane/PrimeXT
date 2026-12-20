@@ -105,6 +105,8 @@ bool Graph::LinkAllowed( int from, int slot, AbilityMask m ) const
 		return false;
 	if(( l.flags & ( kLinkJump | kLinkDouble )) && !( m & kAbilityJump ))
 		return false;
+	if(( l.flags & kLinkCrouchJump ) && !( m & kAbilityCrouchMove ))
+		return false;		// P15cb.6: the duck in the air needs a crouching agent
 	if(( l.derived & kLinkDerivedDrop ) && !( m & kAbilityDrop ))
 		return false;
 	return true;
@@ -254,6 +256,8 @@ MoveStyle StyleFor( const Graph &g, int from, int slot, AbilityMask m )
 	if( !g.Valid( l.to ))
 		return plain;
 	const Node &b = g.At( l.to );
+	if( l.flags & kLinkCrouchJump )
+		return MoveStyle::CrouchJump;
 	if( l.flags & ( kLinkJump | kLinkDouble ))
 		return MoveStyle::Jump;
 	if( l.derived & kLinkDerivedDrop )

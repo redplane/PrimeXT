@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_debug.h"
 #include "nav/tf_navmesh_world.h"
 #include "nav/tf_navmesh_debug.h"
+#include "weapons/tf_speed.h"
 #include <chrono>
 #include "npc/tf_npc_break_server.h"
 #include "npc/tf_npc_spawner.h"
@@ -214,6 +215,26 @@ const tf_nav::IReachProbe &HullProbe( edict_t *agent )
 	return g_probe;
 }
 
+bool TakeoffReady( edict_t *agent, const Vector &feet, const Vector &target, bool crouchJump )
+{
+	Vector d( target.x - feet.x, target.y - feet.y, 0.0f );
+	const float dist = d.Length();
+	if( dist < 1.0f )
+		return true;
+	d = d * ( 1.0f / dist );
+	const float rise = target.z > feet.z ? target.z - feet.z : 0.0f;
+	TraceResult tr;
+	const Vector a0( feet.x, feet.y, feet.z + kStepHeight + 1.0f + kStandOffset );
+	const float rise0 = target.z > feet.z ? target.z - feet.z : 0.0f;
+	const float look = tf_nav::TakeoffProbeDistance( rise0, crouchJump, CVAR_GET_FLOAT( "sv_gravity" ), tf_speed::kBaseMaxSpeed );
+	UTIL_TraceHull( a0, a0 + d * look, ignore_monsters, human_hull, agent, &tr );
+	const bool wall = tr.fStartSolid || tr.flFraction < 1.0f;
+	const Vector b0( feet.x, feet.y, feet.z + rise + 2.0f + kStandOffset );
+	UTIL_TraceHull( b0, b0 + d * tf_nav::kTakeoffProbe, ignore_monsters, human_hull, agent, &tr );
+	const bool clear = !tr.fStartSolid && !tr.fAllSolid && tr.flFraction >= 1.0f;
+	return tf_nav::TakeoffNow( dist, wall, clear );
+}
+
 void LevelShutdown( void )
 {
 	tf_navmesh_world::Abort();			// P15cb.2: a map change during a build drops the job; nothing is written
@@ -268,11 +289,21 @@ bool LoadFromMesh( const tf_navmesh::Mesh &m )
 static void LogMeshReady( const char *map, const char *what, const tf_navmesh::Mesh &m, const char *cache, double seconds, double worstMs )
 {
 	const tf_navmesh_compile::CompileReport &r = g_report;
-	const LoadReport lr = g_graph.Report();
-	ALERT( at_console, "TFNAV mesh %s map=%s areas=%d nodes=%d links=%d jump=%d drop=%d ladder=%d crouch=%d water=%d spots=%d samples=%d truncated=%d coarsened=%d portals=%d droppedLinks=%d seconds=%.3f worstStepMs=%.2f cache=%s\n",
-		what, map, (int)m.areas.size(), r.nodes, r.links, m.stats.jumpUp, m.stats.drops, (int)m.ladders.size(), m.stats.crouch, m.stats.water, (int)m.spots.size(),
-		m.stats.samples, m.stats.truncated, r.coarsened, r.portals, r.droppedLinks, seconds, worstMs, cache );
-	(void)lr;
+	int jump = 0, drop = 0, cjump = 0, crouch = 0, water = 0;
+	for( const tf_navmesh::Connection &c : m.conns )
+	{
+		if( c.kind == tf_navmesh::ConnKind::JumpUp ) jump++;
+		else if( c.kind == tf_navmesh::ConnKind::Drop ) drop++;
+		else if( c.kind == tf_navmesh::ConnKind::CrouchJump ) cjump++;
+	}
+	for( const tf_navmesh::Area &a : m.areas )
+	{
+		if( a.attrs & tf_navmesh::kAreaCrouch ) crouch++;
+		if( a.attrs & tf_navmesh::kAreaWater ) water++;
+	}
+	ALERT( at_console, "TFNAV mesh %s map=%s areas=%d nodes=%d links=%d jump=%d cjump=%d drop=%d ladder=%d crouch=%d water=%d spots=%d samples=%d truncated=%d coarsened=%d portals=%d anchors=%d anchorsSkipped=%d droppedLinks=%d seconds=%.3f worstStepMs=%.2f cache=%s\n",
+		what, map, (int)m.areas.size(), r.nodes, r.links, jump, cjump, drop, (int)m.ladders.size(), crouch, water, (int)m.spots.size(),
+		m.stats.samples, m.stats.truncated, r.coarsened, r.portals, r.anchors, r.anchorsSkipped, r.droppedLinks, seconds, worstMs, cache );
 }
 
 // the build ended (Done or Failed): compile, save the cache, log

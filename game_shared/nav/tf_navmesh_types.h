@@ -15,7 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_navmesh
 {
 constexpr int kFileVersion = 2;						// 2 (P15cb.4): a connection carries its crossing points
-constexpr int kGeneratorVersion = 2;				// bump when the generator's output changes (P15cb.2, P15cb.3)
+constexpr int kGeneratorVersion = 3;				// bump when the generator's output changes (P15cb.2, P15cb.3)
 constexpr int kMaxAreas = 65535, kMaxConnections = 1048576, kMaxLadders = 1024, kMaxSpots = 65535;
 constexpr uint32_t kMaxFileBytes = 32u * 1024u * 1024u;
 
@@ -24,7 +24,7 @@ enum AreaAttr : uint16_t
 	kAreaCrouch = 1u << 0, kAreaWater = 1u << 1, kAreaBombSite = 1u << 2, kAreaVipZone = 1u << 3,
 	kAreaRescue = 1u << 4, kAreaSpawnT = 1u << 5, kAreaSpawnCT = 1u << 6
 };
-enum class ConnKind : uint8_t { Walk = 0, JumpUp = 1, Drop = 2, Ladder = 3 };
+enum class ConnKind : uint8_t { Walk = 0, JumpUp = 1, Drop = 2, Ladder = 3, CrouchJump = 4 };	// CrouchJump (P15cb.6): a ledge above the standing jump, up to jump + 18 (a duck in the air lifts the feet)
 enum SpotFlag : uint8_t { kSpotCover = 1u << 0, kSpotSniper = 1u << 1, kSpotIdealSniper = 1u << 2, kSpotExposed = 1u << 3 };
 
 // z: corner floor heights nw, ne, se, sw. The index of an area in Mesh::areas is its id.
@@ -33,8 +33,8 @@ struct Area { tf_nav::Vec3 lo, hi; float z[4]; uint16_t attrs; uint32_t firstCon
 struct Connection { uint32_t from, to; ConnKind kind; float dz; tf_nav::Vec3 outPos, inPos; uint8_t hasPos; };
 struct Ladder { tf_nav::Vec3 bottom, top; uint32_t bottomArea, topArea; };
 struct Spot { tf_nav::Vec3 pos; uint8_t flags; uint32_t area; };
-struct Params { float sampleStep, stepHeight, jumpUp, maxDrop, minNormalZ, standHeight, crouchHeight, halfWidth; int maxAreaSamples; };
-struct GenStats { int samples, areas, connections, jumpUp, drops, ladders, crouch, water, spots, seeds, truncated; float seconds; };
+struct Params { float sampleStep, stepHeight, jumpUp, maxDrop, minNormalZ, standHeight, crouchHeight, halfWidth; int maxAreaSamples; float crouchJumpUp; };
+struct GenStats { int samples, areas, connections, jumpUp, drops, ladders, crouch, water, spots, seeds, truncated, crouchJumps; float seconds; };
 
 struct Mesh
 {

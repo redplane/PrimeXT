@@ -49,6 +49,8 @@ unsigned short ButtonsFor( int navStyle, bool onGround, bool attack, bool attack
 		b |= kBtnDuck;
 	if( navStyle == 3 && onGround )
 		b |= kBtnJump;
+	if( navStyle == 7 )
+		b |= onGround ? kBtnJump : kBtnDuck;		// P15cb.6: a crouch-jump: jump from the ground, duck in the air (the duck lifts the feet 18 u)
 	return b;
 }
 

@@ -117,6 +117,7 @@ void Build( edict_t *host, int level, float radius )
 			if( c.kind == ConnKind::JumpUp ) { lr = 255; lg = 0; lb = 0; }
 			else if( c.kind == ConnKind::Drop ) { lr = 200; lg = 0; lb = 255; }
 			else if( c.kind == ConnKind::Ladder ) { lr = 0; lg = 255; lb = 255; }
+			else if( c.kind == ConnKind::CrouchJump ) { lr = 255; lg = 128; lb = 0; }
 			const Vector from( ca.x, ca.y, ca.z + 10.0f );
 			Vector to( co.x, co.y, co.z + 10.0f );
 			if( c.kind != ConnKind::Walk )
