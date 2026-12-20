@@ -1,0 +1,369 @@
+/*
+tf_navmesh_test.cpp - Tactical Force P15cb.2: tf_dev_navmesh_* cvars and commands and tf_test_navmesh (test build only)
+  tf_dev_navmesh_info           the source, the cache, the mesh counts and the compile report
+  tf_dev_navmesh_rebuild        throw the mesh and the cache away and build now (synchronously, a progress line per phase)
+  tf_dev_navmesh_spoil <bsp-hash|generator|checksum>   rewrite the current map's cache with one field wrong
+  tf_test_navmesh               live invariant checks, TFTEST navmesh ... passed N failed M
+Original Tactical Force code.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#ifdef TF_DEV_TESTS
+
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "game.h"
+#include "filesystem_utils.h"
+#include "nav/tf_nav_world.h"
+#include "nav/tf_nav_pwf.h"
+#include "nav/tf_navmesh_world.h"
+#include "nav/tf_navmesh_file.h"
+#include <vector>
+#include <algorithm>
+#include <string.h>
+#include <stdio.h>
+#include <math.h>
+
+extern cvar_t tf_dev_navmesh, tf_dev_navmesh_ignore_pwf, tf_dev_navmesh_show, tf_dev_navmesh_budget_ms, tf_dev_navmesh_load_ms;
+
+using namespace tf_navmesh;
+
+namespace
+{
+int g_pass, g_fail;
+
+void Result( bool ok, const char *name, const char *detail )
+{
+	if( ok ) g_pass++; else g_fail++;
+	ALERT( at_console, "TFTEST navmesh %s %s %s\n", name, ok ? "pass" : "fail", detail );
+}
+
+void Info_f( void )
+{
+	const char *map = STRING( gpGlobals->mapname );
+	char path[128];
+	tf_navmesh_world::CachePath( map, path, sizeof( path ));
+	std::vector<uint8_t> buf;
+	const bool cache = fs::LoadFileToBuffer( path, buf ) && !buf.empty();
+	const Mesh &m = tf_navmesh_world::CurrentMesh();
+	const tf_navmesh_compile::CompileReport &r = tf_nav_world::MeshReport();
+	ALERT( at_console, "TFNAV mesh info: source=%s building=%d generation=%d cacheFile=%s(%d bytes) areas=%d conns=%d ladders=%d samples=%d nodes=%d links=%d portals=%d coarsened=%d droppedLinks=%d\n",
+		tf_nav_source::Name( tf_nav_world::Source()), tf_nav_world::Building() ? 1 : 0, tf_nav_world::Generation(), cache ? "present" : "absent", (int)buf.size(),
+		(int)m.areas.size(), (int)m.conns.size(), (int)m.ladders.size(), m.stats.samples, r.nodes, r.links, r.portals, r.coarsened, r.droppedLinks );
+}
+
+void Rebuild_f( void ) { tf_nav_world::RebuildNow(); }
+
+// tf_dev_navmesh_bounds: the box of the mesh and the player spawns (to pick screenshot points)
+void Bounds_f( void )
+{
+	const Mesh &m = tf_navmesh_world::CurrentMesh();
+	if( m.areas.empty())
+	{
+		ALERT( at_console, "TFNAV bounds: no mesh\n" );
+		return;
+	}
+	float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
+	for( const Area &a : m.areas )
+	{
+		lo[0] = std::min( lo[0], a.lo.x ); lo[1] = std::min( lo[1], a.lo.y ); lo[2] = std::min( lo[2], a.lo.z );
+		hi[0] = std::max( hi[0], a.hi.x ); hi[1] = std::max( hi[1], a.hi.y ); hi[2] = std::max( hi[2], a.hi.z );
+	}
+	ALERT( at_console, "TFNAV bounds: x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f\n", lo[0], hi[0], lo[1], hi[1], lo[2], hi[2] );
+	for( size_t i = 0; i < m.ladders.size(); i++ )
+	{
+		const Ladder &l = m.ladders[i];
+		ALERT( at_console, "TFNAV ladder #%d bottom (%.0f %.0f %.0f) area %u  top (%.0f %.0f %.0f) area %u\n", (int)i, l.bottom.x, l.bottom.y, l.bottom.z, l.bottomArea, l.top.x, l.top.y, l.top.z, l.topArea );
+	}
+	for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, "func_ladder" )) != nullptr; )
+		ALERT( at_console, "TFNAV func_ladder box (%.0f %.0f %.0f) .. (%.0f %.0f %.0f)\n", e->pev->absmin.x, e->pev->absmin.y, e->pev->absmin.z, e->pev->absmax.x, e->pev->absmax.y, e->pev->absmax.z );
+	static const char *const kZoneCls[] = { "func_bomb_target", "info_bomb_target", "func_vip_safetyzone" };
+	for( const char *cls : kZoneCls )
+		for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, cls )) != nullptr; )
+			ALERT( at_console, "TFNAV zone %s box (%.0f %.0f %.0f) .. (%.0f %.0f %.0f) origin (%.0f %.0f %.0f)\n", cls, e->pev->absmin.x, e->pev->absmin.y, e->pev->absmin.z,
+				e->pev->absmax.x, e->pev->absmax.y, e->pev->absmax.z, e->pev->origin.x, e->pev->origin.y, e->pev->origin.z );
+	int shown = 0;
+	static const char *const kCls[] = { "info_player_start", "info_player_deathmatch" };
+	for( const char *cls : kCls )
+		for( CBaseEntity *e = nullptr; shown < 8 && ( e = UTIL_FindEntityByClassname( e, cls )) != nullptr; shown++ )
+			ALERT( at_console, "TFNAV spawn %s at (%.0f %.0f %.0f)\n", cls, e->pev->origin.x, e->pev->origin.y, e->pev->origin.z );
+}
+
+// the cache file with one field wrong; the checksum is recomputed where the damage should read as stale and left wrong for "checksum"
+void Spoil_f( void )
+{
+	const char *what = CMD_ARGV( 1 );
+	if( !what || !*what )
+	{
+		ALERT( at_console, "usage: tf_dev_navmesh_spoil <bsp-hash|generator|checksum>\n" );
+		return;
+	}
+	const char *map = STRING( gpGlobals->mapname );
+	char path[128];
+	tf_navmesh_world::CachePath( map, path, sizeof( path ));
+	std::vector<uint8_t> b;
+	if( !fs::LoadFileToBuffer( path, b ) || b.size() < tf_navmesh_file::kHeaderBytes + tf_navmesh_file::kChecksumBytes )
+	{
+		ALERT( at_console, "TFNAV mesh spoil: no cache file %s\n", path );
+		return;
+	}
+	auto fix = [&]() {
+		const uint64_t h = tf_navmesh_file::Fnv1a64( b.data(), b.size() - tf_navmesh_file::kChecksumBytes );
+		for( int i = 0; i < 8; i++ ) b[b.size() - 8 + i] = (uint8_t)( h >> ( 8 * i ));
+	};
+	if( !strcmp( what, "bsp-hash" )) { b[52] ^= 0x01; fix(); }
+	else if( !strcmp( what, "generator" )) { b[12] = (uint8_t)( b[12] + 1 ); fix(); }
+	else if( !strcmp( what, "checksum" )) { b[b.size() - 1] ^= 0x01; }
+	else
+	{
+		ALERT( at_console, "usage: tf_dev_navmesh_spoil <bsp-hash|generator|checksum>\n" );
+		return;
+	}
+	fs::File f( path, "wb" );
+	if( !f.IsOpen() || f.Write( b.data(), (int32_t)b.size()) != (int32_t)b.size())
+	{
+		ALERT( at_console, "TFNAV mesh spoil: cannot write %s\n", path );
+		return;
+	}
+	f.Close();
+	ALERT( at_console, "TFNAV mesh spoil: %s damaged (%s); run tf_nav_reload\n", path, what );
+}
+
+// tf_dev_navmesh_components: the strongly connected parts of the graph (player-like abilities), the 12 biggest, and how each touches the rest:
+// "out" = a link leaves the part (it can be left: a drop into a pit), "in" = a link enters it from elsewhere; neither = an island
+void Components_f( void )
+{
+	if( !tf_nav_world::Loaded())
+	{
+		ALERT( at_console, "TFNAV components: not loaded\n" );
+		return;
+	}
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	std::vector<int> comp;
+	const int n = g.Components( tf_nav::kAbilityPlayerLike, comp );
+	std::vector<int> size( n, 0 ), outs( n, 0 ), ins( n, 0 ), first( n, -1 );
+	for( int i = 0; i < g.Count(); i++ )
+	{
+		if( comp[i] < 0 ) continue;
+		size[comp[i]]++;
+		if( first[comp[i]] < 0 ) first[comp[i]] = i;
+		for( int s = 0; s < g.At( i ).linkCount; s++ )
+		{
+			const int to = g.At( i ).links[s].to;
+			if( comp[to] >= 0 && comp[to] != comp[i] ) { outs[comp[i]]++; ins[comp[to]]++; }
+		}
+	}
+	std::vector<int> order( n );
+	for( int i = 0; i < n; i++ ) order[i] = i;
+	std::sort( order.begin(), order.end(), [&]( int a, int b ) { return size[a] != size[b] ? size[a] > size[b] : a < b; } );
+	ALERT( at_console, "TFNAV components count=%d nodes=%d\n", n, g.Count());
+	for( int k = 0; k < n && k < 12; k++ )
+	{
+		const int c = order[k];
+		const tf_nav::Node &f = g.At( first[c] );
+		ALERT( at_console, "TFNAV component #%d size=%d out=%d in=%d at=(%.0f %.0f %.0f)\n", k, size[c], outs[c], ins[c], f.floor.x, f.floor.y, f.floor.z );
+	}
+}
+
+// tf_dev_navmesh_goto <x> <y> <z> [pitch yaw]: put the listen-server host at a point, flying, looking in a direction (screenshot evidence)
+void Goto_f( void )
+{
+	edict_t *e = INDEXENT( 1 );
+	if( FNullEnt( e ) || !( e->v.flags & FL_CLIENT ) || CMD_ARGC() < 4 )
+	{
+		ALERT( at_console, "usage: tf_dev_navmesh_goto <x> <y> <z> [pitch yaw]\n" );
+		return;
+	}
+	CBaseEntity *host = CBaseEntity::Instance( e );
+	if( !host )
+		return;
+	UTIL_SetOrigin( host, Vector( (float)atof( CMD_ARGV( 1 )), (float)atof( CMD_ARGV( 2 )), (float)atof( CMD_ARGV( 3 ))));
+	host->pev->velocity = g_vecZero;
+	host->pev->movetype = MOVETYPE_NOCLIP;
+	host->pev->takedamage = DAMAGE_NO;
+	if( CMD_ARGC() >= 6 )
+	{
+		const Vector a( (float)atof( CMD_ARGV( 4 )), (float)atof( CMD_ARGV( 5 )), 0.0f );
+		host->pev->angles = a;
+		host->pev->v_angle = a;
+		host->pev->fixangle = 1;
+	}
+}
+
+bool MeshSame( const Mesh &a, const Mesh &b )
+{
+	if( a.areas.size() != b.areas.size() || a.conns.size() != b.conns.size() || a.ladders.size() != b.ladders.size() || a.spots.size() != b.spots.size())
+		return false;
+	for( size_t i = 0; i < a.areas.size(); i++ )
+	{
+		const Area &x = a.areas[i], &y = b.areas[i];
+		if( x.lo.x != y.lo.x || x.lo.y != y.lo.y || x.hi.x != y.hi.x || x.hi.y != y.hi.y || x.attrs != y.attrs || x.firstConn != y.firstConn || x.connCount != y.connCount )
+			return false;
+		for( int k = 0; k < 4; k++ ) if( x.z[k] != y.z[k] ) return false;
+	}
+	for( size_t i = 0; i < a.conns.size(); i++ )
+		if( a.conns[i].from != b.conns[i].from || a.conns[i].to != b.conns[i].to || a.conns[i].kind != b.conns[i].kind || a.conns[i].dz != b.conns[i].dz )
+			return false;
+	for( size_t i = 0; i < a.ladders.size(); i++ )
+		if( a.ladders[i].bottomArea != b.ladders[i].bottomArea || a.ladders[i].topArea != b.ladders[i].topArea )
+			return false;
+	return true;
+}
+
+// the area under a floor point (within 16 u around it and 32 u of height), or -1
+int AreaUnder( const Mesh &m, float x, float y, float feetZ )
+{
+	for( size_t i = 0; i < m.areas.size(); i++ )
+	{
+		const Area &a = m.areas[i];
+		if( x < a.lo.x - 16.0f || x > a.hi.x + 16.0f || y < a.lo.y - 16.0f || y > a.hi.y + 16.0f )
+			continue;
+		if( fabsf( AreaFloorZ( a, x, y ) - feetZ ) <= 32.0f )
+			return (int)i;
+	}
+	return -1;
+}
+
+void Test_f( void )
+{
+	g_pass = g_fail = 0;
+	char d[256];
+	const char *map = STRING( gpGlobals->mapname );
+	if( tf_nav_world::Building())
+	{
+		ALERT( at_console, "TFTEST navmesh not ready: the mesh is still building, run again\n" );
+		return;
+	}
+
+	// 1. R1: the source agrees with the files present
+	{
+		char path[128];
+		snprintf( path, sizeof( path ), "maps/%s.pwf", map );
+		std::vector<uint8_t> buf;
+		bool pwfValid = false;
+		if( fs::LoadFileToBuffer( path, buf ) && !buf.empty())
+		{
+			tf_nav::Graph g;
+			pwfValid = tf_nav_pwf::Parse( buf.data(), buf.size(), map, g, nullptr ) == tf_nav_pwf::LoadError::None;
+		}
+		const bool meshAllowed = tf_dev_navmesh.value != 0.0f;
+		const bool ignored = tf_dev_navmesh_ignore_pwf.value != 0.0f;
+		const tf_nav_source::Source src = tf_nav_world::Source();
+		bool ok;
+		if( pwfValid && !ignored ) ok = src == tf_nav_source::Source::Waypoints;
+		else if( !meshAllowed ) ok = src == tf_nav_source::Source::None;
+		else ok = src == tf_nav_source::Source::MeshCache || src == tf_nav_source::Source::MeshGenerate;
+		snprintf( d, sizeof( d ), "source=%s pwfValid=%d ignored=%d meshAllowed=%d", tf_nav_source::Name( src ), pwfValid, ignored, meshAllowed );
+		Result( ok, "r1-source", d );
+	}
+
+	const bool mesh = tf_nav_world::Source() == tf_nav_source::Source::MeshCache || tf_nav_world::Source() == tf_nav_source::Source::MeshGenerate;
+	if( !mesh || !tf_nav_world::Loaded())
+	{
+		ALERT( at_console, "TFTEST navmesh skip mesh checks (source=%s loaded=%d)\n", tf_nav_source::Name( tf_nav_world::Source()), tf_nav_world::Loaded() ? 1 : 0 );
+		ALERT( at_console, "TFTEST navmesh passed %d failed %d\n", g_pass, g_fail );
+		return;
+	}
+	const Mesh &m = tf_navmesh_world::CurrentMesh();
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+
+	// spawns: every class a player can start on
+	std::vector<Vector> spawns;
+	static const char *const kSpawnClasses[] = { "info_player_start", "info_player_deathmatch" };
+	for( const char *cls : kSpawnClasses )
+		for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, cls )) != nullptr; )
+			spawns.push_back( Vector( e->pev->origin.x, e->pev->origin.y, e->pev->origin.z - 36.0f ));
+
+	// 2. every spawn has an area under it
+	{
+		int under = 0;
+		for( const Vector &s : spawns )
+			if( AreaUnder( m, s.x, s.y, s.z ) >= 0 ) under++;
+		snprintf( d, sizeof( d ), "%d of %d spawns have an area", under, (int)spawns.size());
+		Result( under == (int)spawns.size(), "spawn-area", d );
+	}
+
+	// 3. the largest strongly connected part holds at least 90 % of the spawns
+	{
+		std::vector<int> comp;
+		g.Components( tf_nav::kAbilityPlayerLike, comp );
+		std::vector<int> count( g.Count() + 1, 0 );
+		int best = 0;
+		for( const Vector &s : spawns )
+		{
+			// the node of the area under the spawn (an area is up to 384 u wide: its node can be farther than any fixed radius)
+			const int area = AreaUnder( m, s.x, s.y, s.z );
+			const std::vector<int> &nodeOfArea = tf_nav_world::MeshReport().nodeOfArea;
+			if( area < 0 || area >= (int)nodeOfArea.size() || nodeOfArea[area] < 0 ) continue;
+			const int c = comp[nodeOfArea[area]];
+			if( c >= 0 && c <= g.Count() && ++count[c] > best ) best = count[c];
+		}
+		snprintf( d, sizeof( d ), "%d of %d spawns in the largest part", best, (int)spawns.size());
+		Result( spawns.empty() || best * 10 >= (int)spawns.size() * 9, "spawn-connected", d );
+	}
+
+	// 4. every bomb target and VIP zone has a goal node
+	{
+		int zones = 0, missing = 0;
+		static const char *const kZoneClasses[] = { "func_bomb_target", "func_vip_safetyzone", "info_bomb_target" };
+		for( const char *cls : kZoneClasses )
+			for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, cls )) != nullptr; )
+			{
+				Vector mn = e->pev->absmin, mx = e->pev->absmax;
+				if( !strcmp( cls, "info_bomb_target" )) { mn = e->pev->origin - Vector( 256, 256, 256 ); mx = e->pev->origin + Vector( 256, 256, 256 ); }
+				zones++;
+				bool found = false;
+				for( int i = 0; i < g.Count() && !found; i++ )
+				{
+					const tf_nav::Node &n = g.At( i );
+					found = ( n.flags & tf_nav::kNodeGoal ) && n.floor.x >= mn.x - 32 && n.floor.x <= mx.x + 32 && n.floor.y >= mn.y - 32 && n.floor.y <= mx.y + 32
+						&& n.floor.z >= mn.z - 64 && n.floor.z <= mx.z + 64;
+				}
+				if( !found ) missing++;
+			}
+		snprintf( d, sizeof( d ), "%d zones, %d without a goal node", zones, missing );
+		Result( missing == 0, "zone-goals", d );
+	}
+
+	// 5. the cache read back equals the mesh in memory
+	{
+		Mesh back;
+		tf_navmesh_file::Why why = tf_navmesh_file::Why::None;
+		const bool keyOk = tf_navmesh_world::PrepareKey( map );
+		const tf_nav_source::CacheState cs = keyOk ? tf_navmesh_world::ReadCache( map, back, &why ) : tf_nav_source::CacheState::Missing;
+		snprintf( d, sizeof( d ), "cache=%s areas=%d", tf_nav_source::CacheName( cs ), (int)back.areas.size());
+		Result( cs == tf_nav_source::CacheState::Valid && MeshSame( m, back ), "cache-roundtrip", d );
+	}
+
+	// 6. the compile report fits the graph limits
+	{
+		const tf_navmesh_compile::CompileReport &r = tf_nav_world::MeshReport();
+		snprintf( d, sizeof( d ), "nodes=%d links=%d graph=%d", r.nodes, r.links, g.Count());
+		Result( r.nodes <= tf_nav::kMaxNodes && r.nodes == g.Count(), "node-limit", d );
+	}
+
+	ALERT( at_console, "TFTEST navmesh passed %d failed %d\n", g_pass, g_fail );
+}
+}
+
+void tf_navmesh_world::RegisterCvars( void )
+{
+	CVAR_REGISTER( &tf_dev_navmesh );
+	CVAR_REGISTER( &tf_dev_navmesh_ignore_pwf );
+	CVAR_REGISTER( &tf_dev_navmesh_show );
+	CVAR_REGISTER( &tf_dev_navmesh_budget_ms );
+	CVAR_REGISTER( &tf_dev_navmesh_load_ms );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_info", Info_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_rebuild", Rebuild_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_spoil", Spoil_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_components", Components_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_goto", Goto_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_bounds", Bounds_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_navmesh", Test_f );
+}
+
+#endif

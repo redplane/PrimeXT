@@ -314,7 +314,7 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 			std::map<std::pair<int, int>, ConnKind>::const_iterator iab = dir.find( std::make_pair( a, b )), iba = dir.find( std::make_pair( b, a ));
 			const bool ab = iab != dir.end() && iab->second == ConnKind::Walk, ba = iba != dir.end() && iba->second == ConnKind::Walk;
 			const Node &na = out.At( nodeOfGroup[a] ), &nb = out.At( nodeOfGroup[b] );
-			const bool ok = ( !ab || probe->Direct( na.origin, nb.origin )) && ( !ba || probe->Direct( nb.origin, na.origin ));
+			const bool ok = ( !ab || probe->Direct( na.floor, nb.floor )) && ( !ba || probe->Direct( nb.floor, na.floor ));
 			if( ok )
 				continue;
 			Vec3 floor = MakeVec3(( na.floor.x + nb.floor.x ) * 0.5f, ( na.floor.y + nb.floor.y ) * 0.5f, ( na.floor.z + nb.floor.z ) * 0.5f );

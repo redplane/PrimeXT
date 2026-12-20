@@ -16,8 +16,11 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_source.h"
 #include "nav/tf_navmesh_file.h"
 #include "nav/tf_navmesh_compile.h"
+#include "nav/tf_navmesh_gen.h"
+#include "nav/tf_nav_search.h"
 #include <string.h>
 #include <math.h>
+#include <algorithm>
 #include <limits>
 #include <vector>
 
@@ -604,6 +607,481 @@ void TestNavMeshCompileBudget( void )
 	CheckT( !Build( m, g, r ) && g.Count() == 0 && r.nodes == 0, "NavMeshCompileBudget: an empty mesh gives false and an empty graph" );
 }
 
+// ---- generator: a box world, the engine double of the self-tests ----
+using namespace tf_navmesh_gen;
+
+class BoxWorld : public IWorldQuery
+{
+public:
+	struct SolidBox { float lo[3], hi[3]; };
+	struct ContentsBox { Box box; Contents c; };
+	struct Ramp { float x0, y0, x1, y1, nx, nz, d; };		// solid below the plane nx * x + nz * z = d inside the rectangle
+	std::vector<SolidBox> solids;
+	std::vector<ContentsBox> contents;
+	std::vector<Box> hazards, ladders;
+	std::vector<Zone> zones;
+	std::vector<tf_nav::Vec3> seeds;
+	std::vector<Ramp> ramps;
+
+	void Solid( float x0, float y0, float z0, float x1, float y1, float z1 )
+	{
+		SolidBox b = { { x0, y0, z0 }, { x1, y1, z1 } };
+		solids.push_back( b );
+	}
+	void Room( float x0, float y0, float x1, float y1, float h = 240.0f )
+	{
+		Solid( x0 - 32, y0 - 32, 0, x0, y1 + 32, h ); Solid( x1, y0 - 32, 0, x1 + 32, y1 + 32, h );
+		Solid( x0, y0 - 32, 0, x1, y0, h ); Solid( x0, y1, 0, x1, y1 + 32, h );
+		Solid( x0 - 32, y0 - 32, h, x1 + 32, y1 + 32, h + 32 );
+	}
+	void Seed( float x, float y, float z ) { seeds.push_back( tf_nav::MakeVec3( x, y, z )); }
+
+	static void Half( Hull h, float out[3] ) { out[0] = out[1] = 16.0f; out[2] = h == Hull::Stand ? 36.0f : 18.0f; }
+
+	static float RampF( const Ramp &r, const float p[3], const float half[3] )
+	{
+		return r.nx * p[0] + r.nz * p[2] - r.d - ( fabsf( r.nx ) * half[0] + fabsf( r.nz ) * half[2] );
+	}
+	static bool InRect( const Ramp &r, const float p[3], const float half[3] )
+	{
+		return p[0] > r.x0 - half[0] && p[0] < r.x1 + half[0] && p[1] > r.y0 - half[1] && p[1] < r.y1 + half[1];
+	}
+
+	bool InsideAt( const float p[3], const float half[3] ) const
+	{
+		const float eps = 1e-3f;
+		for( const SolidBox &b : solids )
+		{
+			bool in = true;
+			for( int i = 0; i < 3 && in; i++ )
+				in = p[i] > b.lo[i] - half[i] + eps && p[i] < b.hi[i] + half[i] - eps;
+			if( in ) return true;
+		}
+		for( const Ramp &r : ramps )
+			if( RampF( r, p, half ) < -eps && InRect( r, p, half )) return true;
+		return false;
+	}
+
+	HullTrace Trace( const tf_nav::Vec3 &start, const tf_nav::Vec3 &end, Hull h ) const override
+	{
+		float half[3], s[3] = { start.x, start.y, start.z }, e[3] = { end.x, end.y, end.z }, d[3];
+		Half( h, half );
+		for( int i = 0; i < 3; i++ ) d[i] = e[i] - s[i];
+		HullTrace out = {};
+		out.fraction = 1.0f;
+		out.end = end;
+		if( InsideAt( s, half ))
+		{
+			out.fraction = 0.0f;
+			out.end = start;
+			out.startSolid = true;
+			out.allSolid = InsideAt( e, half );
+			return out;
+		}
+		const float eps = 1e-3f;
+		float best = 1.0f;
+		float normal[3] = { 0, 0, 0 };
+		for( const SolidBox &b : solids )
+		{
+			float tmin = -1e9f, tmax = 1e9f;
+			bool miss = false;
+			int axis = -1;
+			for( int i = 0; i < 3 && !miss; i++ )
+			{
+				const float lo = b.lo[i] - half[i], hi = b.hi[i] + half[i];
+				if( fabsf( d[i] ) < 1e-9f )
+				{
+					if( !( s[i] > lo + eps && s[i] < hi - eps )) miss = true;
+					continue;
+				}
+				const float t1 = ( lo - s[i] ) / d[i], t2 = ( hi - s[i] ) / d[i];
+				const float tn = std::min( t1, t2 ), tf = std::max( t1, t2 );
+				if( tn > tmin ) { tmin = tn; axis = i; }
+				if( tf < tmax ) tmax = tf;
+			}
+			if( miss || axis < 0 || tmin >= tmax || tmin < 0.0f || tmin >= best ) continue;
+			best = tmin;
+			normal[0] = normal[1] = normal[2] = 0.0f;
+			normal[axis] = d[axis] > 0.0f ? -1.0f : 1.0f;
+		}
+		for( const Ramp &r : ramps )
+		{
+			const float f0 = RampF( r, s, half ), f1 = RampF( r, e, half );
+			if( f0 < 0.0f || f1 >= 0.0f ) continue;
+			const float t = f0 / ( f0 - f1 );
+			const float p[3] = { s[0] + d[0] * t, s[1] + d[1] * t, s[2] + d[2] * t };
+			if( t < best && InRect( r, p, half ))
+			{
+				best = t;
+				normal[0] = r.nx; normal[1] = 0.0f; normal[2] = r.nz;
+			}
+		}
+		out.fraction = best;
+		out.end = tf_nav::MakeVec3( s[0] + d[0] * best, s[1] + d[1] * best, s[2] + d[2] * best );
+		out.normal = tf_nav::MakeVec3( normal[0], normal[1], normal[2] );
+		return out;
+	}
+
+	Contents PointContents( const tf_nav::Vec3 &p ) const override
+	{
+		for( const ContentsBox &c : contents )
+			if( p.x >= c.box.mins.x && p.x <= c.box.maxs.x && p.y >= c.box.mins.y && p.y <= c.box.maxs.y && p.z >= c.box.mins.z && p.z <= c.box.maxs.z )
+				return c.c;
+		const float q[3] = { p.x, p.y, p.z }, zero[3] = { 0, 0, 0 };
+		return InsideAt( q, zero ) ? Contents::Solid : Contents::Empty;
+	}
+	int Hazards( Box *out, int max ) const override { int n = std::min( max, (int)hazards.size()); for( int i = 0; i < n; i++ ) out[i] = hazards[i]; return n; }
+	int Ladders( Box *out, int max ) const override { int n = std::min( max, (int)ladders.size()); for( int i = 0; i < n; i++ ) out[i] = ladders[i]; return n; }
+	int Zones( Zone *out, int max ) const override { int n = std::min( max, (int)zones.size()); for( int i = 0; i < n; i++ ) out[i] = zones[i]; return n; }
+	int Seeds( tf_nav::Vec3 *out, int max ) const override { int n = std::min( max, (int)seeds.size()); for( int i = 0; i < n; i++ ) out[i] = seeds[i]; return n; }
+};
+
+class FakeClock : public IClock
+{
+public:
+	mutable double t;
+	double advance;
+	FakeClock( double adv = 0.0 ) : t( 0.0 ), advance( adv ) {}
+	double Seconds( void ) const override { t += advance; return t; }
+};
+
+BoxWorld NewWorld( void )
+{
+	BoxWorld w;
+	w.Solid( -4000, -4000, -100, 8000, 8000, 0 );		// the ground
+	return w;
+}
+
+struct GenRun { Status st; FailWhy why; Mesh mesh; };
+
+GenRun Generate( const BoxWorld &w, const tf_navmesh::Params &p )
+{
+	FakeClock clock;
+	Job job;
+	job.Begin( p, w, clock );
+	GenRun r;
+	r.st = job.Step( 1.0e9 );
+	r.why = job.Why();
+	r.mesh = job.Result();
+	return r;
+}
+
+GenRun Generate( const BoxWorld &w ) { return Generate( w, ParamsFromMovevars( 18.0f, 800.0f )); }
+
+int AreaAtZ( const Mesh &m, float x, float y, float z )
+{
+	for( size_t i = 0; i < m.areas.size(); i++ )
+	{
+		const Area &a = m.areas[i];
+		if( x >= a.lo.x && x <= a.hi.x && y >= a.lo.y && y <= a.hi.y && fabsf( AreaFloorZ( a, x, y ) - z ) <= 9.0f ) return (int)i;
+	}
+	return -1;
+}
+
+int KindBetween( const Mesh &m, int a, int b )		// -1 none, else the ConnKind
+{
+	if( a < 0 || b < 0 ) return -1;
+	for( const Connection &c : m.conns )
+		if( (int)c.from == a && (int)c.to == b ) return (int)c.kind;
+	return -1;
+}
+
+int CountAreas( const Mesh &m, float x0, float x1, float z, float tol = 9.0f )		// areas whose centre is in x0..x1 at height z
+{
+	int n = 0;
+	for( const Area &a : m.areas )
+	{
+		const tf_nav::Vec3 c = AreaCentre( a );
+		if( c.x >= x0 && c.x <= x1 && fabsf( c.z - z ) <= tol ) n++;
+	}
+	return n;
+}
+
+// a 600 x 300 room with a box of height h on its right half; seeds on both floors
+BoxWorld StepWorld( float h )
+{
+	BoxWorld w = NewWorld();
+	w.Room( 0, 0, 600, 300, h + 240.0f );
+	w.Solid( 300, 0, 0, 600, 300, h );
+	w.Seed( 100, 100, 36 );
+	w.Seed( 450, 100, 36 + h );
+	return w;
+}
+
+void TestNavMeshParams( void )
+{
+	Params p = ParamsFromMovevars( 18.0f, 800.0f );
+	CheckT( Near( p.stepHeight, 18 ) && Near( p.jumpUp, 41 ) && Near( p.maxDrop, 200 ) && Near( p.sampleStep, 24 ) && p.maxAreaSamples == 16
+		&& Near( p.minNormalZ, 0.7f ) && Near( p.standHeight, 72 ) && Near( p.crouchHeight, 36 ) && Near( p.halfWidth, 16 ), "NavMeshParams: gravity 800 -> 18 / 41 / 200" );
+	p = ParamsFromMovevars( 18.0f, 400.0f );
+	CheckT( Near( p.jumpUp, 86 ) && Near( p.maxDrop, 410 ), "NavMeshParams: gravity 400 -> jumpUp 86, maxDrop 410" );
+	p = ParamsFromMovevars( 16.0f, 800.0f );
+	CheckT( Near( p.stepHeight, 16 ), "NavMeshParams: stepsize 16 -> step 16" );
+	p = ParamsFromMovevars( 0.0f, 0.0f );
+	CheckT( Near( p.stepHeight, 18 ) && Near( p.jumpUp, 41 ), "NavMeshParams: unusable values fall back to 18 / 800" );
+	CheckT( !strcmp( PhaseName( Phase::Seed ), "seed" ) && !strcmp( PhaseName( Phase::Sample ), "sample" ) && !strcmp( PhaseName( Phase::Merge ), "merge" )
+		&& !strcmp( PhaseName( Phase::Connect ), "connect" ) && !strcmp( PhaseName( Phase::Ladders ), "ladders" ) && !strcmp( PhaseName( Phase::Zones ), "zones" )
+		&& !strcmp( PhaseName( Phase::Spots ), "spots" ) && !strcmp( PhaseName( Phase::Done ), "done" ) && !strcmp( PhaseName( Phase::Failed ), "failed" )
+		&& !strcmp( PhaseName( (Phase)99 ), "?" ), "NavMeshParams: PhaseName" );
+}
+
+void TestNavMeshGenFlat( void )
+{
+	BoxWorld w = NewWorld();
+	w.Room( 0, 0, 384, 384 );
+	w.Seed( 192, 192, 36 );
+	GenRun r = Generate( w );
+	CheckT( r.st == Status::Done && r.mesh.areas.size() == 1 && r.mesh.conns.empty() && r.mesh.stats.samples == 225, "NavMeshGenFlat: a 384 x 384 room is one area of 15 x 15 samples" );
+	const Area &a = r.mesh.areas[0];
+	CheckT( Near( AreaCentre( a ).z, 0 ) && Near( a.hi.x - a.lo.x, 360 ) && a.attrs == 0, "NavMeshGenFlat: flat at floor level, 360 u wide, no attributes" );
+
+	w = NewWorld();
+	w.Room( 0, 0, 768, 384 );
+	w.Seed( 192, 192, 36 );
+	r = Generate( w );
+	CheckT( r.st == Status::Done && r.mesh.areas.size() == 2, "NavMeshGenFlat: a 768 x 384 room is two areas" );
+	CheckT( r.mesh.conns.size() == 2 && KindBetween( r.mesh, 0, 1 ) == (int)ConnKind::Walk && KindBetween( r.mesh, 1, 0 ) == (int)ConnKind::Walk, "NavMeshGenFlat: the two areas are linked both ways by Walk" );
+	CheckT( r.mesh.areas[0].connCount == 1 && r.mesh.areas[1].connCount == 1 && r.mesh.areas[1].firstConn == 1, "NavMeshGenFlat: connection ranges" );
+}
+
+void TestNavMeshGenStep( void )
+{
+	const float heights[5] = { 18, 19, 41, 42, 201 };
+	for( int i = 0; i < 5; i++ )
+	{
+		const float h = heights[i];
+		GenRun r = Generate( StepWorld( h ));
+		const int lo = AreaAtZ( r.mesh, 100, 100, 0 ), hi = AreaAtZ( r.mesh, 450, 100, h );
+		const int up = KindBetween( r.mesh, lo, hi ), down = KindBetween( r.mesh, hi, lo );
+		char name[128];
+		bool ok;
+		if( i == 0 ) ok = up == (int)ConnKind::Walk && down == (int)ConnKind::Walk;
+		else if( i == 1 || i == 2 ) ok = up == (int)ConnKind::JumpUp && down == (int)ConnKind::Drop;
+		else if( i == 3 ) ok = up == -1 && down == (int)ConnKind::Drop;
+		else ok = up == -1 && down == -1;
+		snprintf( name, sizeof( name ), "NavMeshGenStep: %.0f u step (areas %d / %d, up %d, down %d)", h, lo, hi, up, down );
+		CheckT( lo >= 0 && hi >= 0 && ok, name );
+	}
+}
+
+void TestNavMeshGenCrouch( void )
+{
+	BoxWorld w = NewWorld();
+	w.Room( 0, 0, 600, 300 );
+	w.Solid( 300, 0, 40, 500, 300, 240 );			// a ceiling bar: 40 u of headroom under it
+	w.Seed( 100, 100, 36 );
+	GenRun r = Generate( w );
+	int crouch = 0, stand = 0;
+	for( const Area &a : r.mesh.areas ) { if( a.attrs & kAreaCrouch ) crouch++; else stand++; }
+	bool linked = false;
+	for( const Connection &c : r.mesh.conns )
+		if( c.kind == ConnKind::Walk && (( r.mesh.areas[c.from].attrs ^ r.mesh.areas[c.to].attrs ) & kAreaCrouch )) linked = true;
+	CheckT( r.st == Status::Done && crouch > 0 && stand > 0 && linked, "NavMeshGenCrouch: a 40 u tunnel gives crouch areas linked to the standing ones" );
+	CheckT( CountAreas( r.mesh, 330, 470, 0 ) > 0 && CountAreas( r.mesh, 530, 590, 0 ) > 0, "NavMeshGenCrouch: the way continues under the bar and out the other side" );
+
+	w = NewWorld();
+	w.Room( 0, 0, 600, 300 );
+	w.Solid( 300, 0, 30, 500, 300, 240 );			// a 30 u gap: even the crouched hull does not fit
+	w.Seed( 100, 100, 36 );
+	r = Generate( w );
+	CheckT( r.st == Status::Done && CountAreas( r.mesh, 320, 600, 0 ) == 0, "NavMeshGenCrouch: a 30 u gap is not walkable" );
+}
+
+void TestNavMeshGenSlope( void )
+{
+	for( int k = 0; k < 2; k++ )
+	{
+		const float nz = k == 0 ? 0.75f : 0.65f, nx = -sqrtf( 1.0f - nz * nz );
+		BoxWorld w = NewWorld();
+		w.Room( 0, 0, 500, 300 );
+		BoxWorld::Ramp ramp = { 200, 0, 300, 300, nx, nz, nx * 200.0f };		// z = 0 at x = 200, rising to the right
+		w.ramps.push_back( ramp );
+		w.Seed( 100, 100, 36 );
+		GenRun r = Generate( w );
+		bool onRamp = false;
+		for( const Area &a : r.mesh.areas )
+		{
+			const tf_nav::Vec3 c = AreaCentre( a );
+			if( c.x > 215 && c.x < 290 && c.z > 15 ) onRamp = true;
+		}
+		char name[96];
+		snprintf( name, sizeof( name ), "NavMeshGenSlope: normal z %.2f is %s", nz, k == 0 ? "walkable" : "not walkable" );
+		CheckT( r.st == Status::Done && onRamp == ( k == 0 ), name );
+	}
+}
+
+void TestNavMeshGenHazard( void )
+{
+	BoxWorld w = NewWorld();
+	w.Room( 0, 0, 600, 300 );
+	BoxWorld::ContentsBox lava = { { tf_nav::MakeVec3( 200, 0, -50 ), tf_nav::MakeVec3( 260, 300, 50 ) }, Contents::Lava };
+	w.contents.push_back( lava );
+	Box hurt = { tf_nav::MakeVec3( 340, 0, -10 ), tf_nav::MakeVec3( 400, 300, 100 ) };
+	w.hazards.push_back( hurt );
+	BoxWorld::ContentsBox water = { { tf_nav::MakeVec3( 440, 0, 0 ), tf_nav::MakeVec3( 600, 300, 30 ) }, Contents::Water };
+	w.contents.push_back( water );
+	w.Seed( 100, 100, 36 );
+	w.Seed( 300, 100, 36 );
+	w.Seed( 500, 100, 36 );
+	GenRun r = Generate( w );
+	bool inLava = false, inHurt = false, waterOk = false, dryOk = false;
+	for( const Area &a : r.mesh.areas )
+	{
+		const tf_nav::Vec3 c = AreaCentre( a );
+		if( c.x >= 200 && c.x <= 260 ) inLava = true;
+		if( c.x >= 340 && c.x <= 400 ) inHurt = true;
+		if( a.attrs & kAreaWater ) waterOk = true;
+		if( !( a.attrs & kAreaWater ) && c.x < 200 ) dryOk = true;
+	}
+	CheckT( r.st == Status::Done && !inLava && !inHurt, "NavMeshGenHazard: no area in lava or in a damaging trigger_hurt box" );
+	CheckT( waterOk && dryOk && r.mesh.stats.water > 0, "NavMeshGenHazard: water gives kAreaWater, dry floor does not" );
+}
+
+void TestNavMeshGenLadder( void )
+{
+	BoxWorld w = NewWorld();
+	w.Room( 0, 0, 600, 300, 400.0f );
+	w.Solid( 400, 0, 0, 600, 300, 250 );			// a 250 u platform: no jump, no drop
+	Box lad = { tf_nav::MakeVec3( 380, 140, 0 ), tf_nav::MakeVec3( 396, 164, 250 ) };
+	w.ladders.push_back( lad );
+	w.Seed( 100, 100, 36 );
+	w.Seed( 500, 100, 36 + 250 );
+	GenRun r = Generate( w );
+	bool ok = r.mesh.ladders.size() == 1;
+	char det[200] = "";
+	if( ok )
+	{
+		const Ladder &l = r.mesh.ladders[0];
+		snprintf( det, sizeof( det ), " bottom z %.1f top z %.1f bottomArea %u (lo.x %.0f) topArea %u (lo.x %.0f) kinds %d %d", l.bottom.z, l.top.z, l.bottomArea, r.mesh.areas[l.bottomArea].lo.x,
+			l.topArea, r.mesh.areas[l.topArea].lo.x, KindBetween( r.mesh, (int)l.bottomArea, (int)l.topArea ), KindBetween( r.mesh, (int)l.topArea, (int)l.bottomArea ));
+		ok = Near( l.bottom.z, 0, 1.0f ) && Near( l.top.z, 250, 1.0f ) && r.mesh.areas[l.bottomArea].lo.x < 380 && r.mesh.areas[l.topArea].lo.x >= 360
+			&& KindBetween( r.mesh, (int)l.bottomArea, (int)l.topArea ) == (int)ConnKind::Ladder && KindBetween( r.mesh, (int)l.topArea, (int)l.bottomArea ) == (int)ConnKind::Ladder;
+	}
+	{ char nm[360]; snprintf( nm, sizeof( nm ), "NavMeshGenLadder: one ladder between the floor and the platform, a Ladder connection pair (st %d ladders %d areas %d)%s", (int)r.st, (int)r.mesh.ladders.size(), (int)r.mesh.areas.size(), det ); CheckT( r.st == Status::Done && ok && r.mesh.stats.ladders == 1, nm ); }
+	// the connections stay grouped by area after the ladder rows were added
+	bool grouped = true;
+	for( size_t i = 0; i < r.mesh.areas.size(); i++ )
+		for( uint32_t k = 0; k < r.mesh.areas[i].connCount; k++ )
+			if( r.mesh.conns[r.mesh.areas[i].firstConn + k].from != i ) grouped = false;
+	CheckT( grouped, "NavMeshGenLadder: connection ranges still match their areas" );
+}
+
+void TestNavMeshGenZones( void )
+{
+	BoxWorld w = NewWorld();
+	w.Room( 0, 0, 768, 384 );
+	w.Seed( 192, 192, 36 );
+	Zone vip = { { tf_nav::MakeVec3( 50, 50, -10 ), tf_nav::MakeVec3( 100, 100, 100 ) }, ZoneKind::VipZone };
+	Zone bomb = { { tf_nav::MakeVec3( 500, 50, -10 ), tf_nav::MakeVec3( 600, 100, 100 ) }, ZoneKind::BombSite };
+	Zone rescue = { { tf_nav::MakeVec3( 100, 100, 1000 ), tf_nav::MakeVec3( 200, 200, 1100 ) }, ZoneKind::Rescue };
+	Zone spawnT = { { tf_nav::MakeVec3( 76, 76, -10 ), tf_nav::MakeVec3( 124, 124, 100 ) }, ZoneKind::SpawnT };
+	Zone spawnCT = { { tf_nav::MakeVec3( 676, 276, -10 ), tf_nav::MakeVec3( 724, 324, 100 ) }, ZoneKind::SpawnCT };
+	w.zones.push_back( vip ); w.zones.push_back( bomb ); w.zones.push_back( rescue ); w.zones.push_back( spawnT ); w.zones.push_back( spawnCT );
+	GenRun r = Generate( w );
+	CheckT( r.st == Status::Done && r.mesh.areas.size() == 2, "NavMeshGenZones: two areas" );
+	CheckT( r.mesh.areas.size() == 2 && r.mesh.areas[0].attrs == ( kAreaVipZone | kAreaSpawnT ), "NavMeshGenZones: the first area gets the VIP zone and the T spawn only" );
+	CheckT( r.mesh.areas.size() == 2 && r.mesh.areas[1].attrs == ( kAreaBombSite | kAreaSpawnCT ), "NavMeshGenZones: the second area gets the bomb site and the CT spawn only (the rescue box is far above)" );
+}
+
+void TestNavMeshGenSeeds( void )
+{
+	BoxWorld w = NewWorld();
+	w.Room( 0, 0, 384, 384 );
+	GenRun r = Generate( w );
+	CheckT( r.st == Status::Failed && r.why == FailWhy::NoSeed && r.mesh.areas.empty(), "NavMeshGenSeeds: no seed -> Failed / NoSeed" );
+
+	w.Seed( 192, 192, -20 );									// inside the ground: the hull cannot stand there
+	r = Generate( w );
+	CheckT( r.st == Status::Failed && r.why == FailWhy::NoSeed, "NavMeshGenSeeds: a seed that is not on a floor is skipped, no other seed -> NoSeed" );
+	w.Seed( 100, 100, 1000 );									// too high above the floor to be dropped
+	w.Seed( 192, 192, 136 );									// 100 u above the floor: dropped onto it
+	r = Generate( w );
+	CheckT( r.st == Status::Done && r.mesh.areas.size() == 1 && r.mesh.stats.seeds == 1, "NavMeshGenSeeds: a seed 100 u above the floor is dropped onto it, the others are skipped" );
+
+	for( int k = 0; k < 2; k++ )
+	{
+		const float gap = k == 0 ? 32.0f : 31.0f;
+		w = NewWorld();
+		w.Room( 0, 0, 632, 300 );
+		w.Solid( 300, 0, 0, 332, 150 - gap * 0.5f, 240 );		// the wall between the rooms with a doorway of `gap` u at y = 150
+		w.Solid( 300, 150 + gap * 0.5f, 0, 332, 300, 240 );
+		w.Seed( 100, 150, 36 );
+		r = Generate( w );
+		const bool reached = CountAreas( r.mesh, 350, 640, 0 ) > 0;
+		char name[96];
+		snprintf( name, sizeof( name ), "NavMeshGenSeeds: a %.0f u doorway is %s", gap, k == 0 ? "passed (one mesh)" : "not passed" );
+		CheckT( r.st == Status::Done && reached == ( k == 0 ), name );
+		if( k == 1 )
+		{
+			w.Seed( 500, 150, 36 );
+			r = Generate( w );
+			bool joined = false;
+			for( const Connection &c : r.mesh.conns )
+				if( r.mesh.areas[c.from].hi.x <= 300 && AreaCentre( r.mesh.areas[c.to] ).x > 332 ) joined = true;
+			CheckT( CountAreas( r.mesh, 350, 640, 0 ) > 0 && !joined, "NavMeshGenSeeds: with both rooms seeded the 31 u doorway still has no link" );
+		}
+	}
+}
+
+void TestNavMeshGenBudget( void )
+{
+	const BoxWorld w = StepWorld( 30.0f );
+	const GenRun whole = Generate( w );
+	FakeClock clock( 0.001 );
+	Job job;
+	job.Begin( ParamsFromMovevars( 18.0f, 800.0f ), w, clock );
+	float last = 0.0f;
+	bool mono = true;
+	int steps = 0;
+	Status st = Status::Running;
+	while( st == Status::Running && steps < 1000000 )
+	{
+		st = job.Step( 0.001 );
+		steps++;
+		if( job.Progress() < last ) mono = false;
+		last = job.Progress();
+	}
+	CheckT( st == Status::Done && steps > 50, "NavMeshGenBudget: a 1 ms budget needs many steps and finishes" );
+	CheckT( MeshEq( job.Result(), whole.mesh ) && job.Result().stats.samples == whole.mesh.stats.samples, "NavMeshGenBudget: the sliced build gives the same mesh as one big step" );
+	CheckT( mono && Near( job.Progress(), 1.0f ), "NavMeshGenBudget: Progress never decreases and ends at 1" );
+
+	FakeClock c2( 0.001 );
+	Job j2;
+	j2.Begin( ParamsFromMovevars( 18.0f, 800.0f ), w, c2 );
+	CheckT( j2.Step( 0.0 ) == Status::Running && j2.Progress() >= 0.0f, "NavMeshGenBudget: a zero budget still advances one unit" );
+	for( int i = 0; i < 40; i++ ) j2.Step( 0.0 );
+	j2.Abort();
+	CheckT( j2.Result().areas.empty() && j2.Step( 1.0 ) == Status::Failed && j2.CurrentPhase() == Phase::Failed, "NavMeshGenBudget: Abort leaves an empty result and a failed job" );
+	j2.Begin( ParamsFromMovevars( 18.0f, 800.0f ), w, c2 );
+	CheckT( j2.Step( 1.0e9 ) == Status::Done && MeshEq( j2.Result(), whole.mesh ), "NavMeshGenBudget: Begin again resets the job" );
+
+	BoxWorld big = NewWorld();
+	big.Solid( -20000, -20000, -100, 20000, 20000, 0 );
+	big.Seed( 0, 0, 36 );
+	const GenRun r = Generate( big );
+	{ char nm[160]; snprintf( nm, sizeof( nm ), "NavMeshGenBudget: a world larger than kMaxSamples is truncated and still Done (st %d samples %d truncated %d areas %d)", (int)r.st, r.mesh.stats.samples, r.mesh.stats.truncated, (int)r.mesh.areas.size()); CheckT( r.st == Status::Done && r.mesh.stats.truncated > 0 && r.mesh.stats.samples == kMaxSamples, nm ); }
+
+	const GenRun again = Generate( w );
+	CheckT( MeshEq( again.mesh, whole.mesh ), "NavMeshGenBudget: two runs give the same mesh (stable area order)" );
+}
+
+void TestNavMeshGenToGraph( void )
+{
+	const GenRun r = Generate( StepWorld( 41.0f ));
+	tf_nav::Graph g;
+	CompileReport rep;
+	CheckT( r.st == Status::Done && tf_navmesh_compile::Compile( r.mesh, CompileParams(), NULL, g, rep ), "NavMeshGenToGraph: the 41 u ledge world compiles" );
+	const int lo = rep.nodeOfArea[AreaAtZ( r.mesh, 100, 100, 0 )], hi = rep.nodeOfArea[AreaAtZ( r.mesh, 450, 100, 41 )];
+	tf_nav::SearchScratch *sc = tf_nav::CreateScratch();
+	tf_nav::Path *p = new tf_nav::Path();
+	CheckT( tf_nav::FindPath( g, lo, hi, tf_nav::kAbilityPlayerLike, NULL, *sc, *p ) == tf_nav::SearchResult::Found, "NavMeshGenToGraph: a player-like agent finds the way up the ledge" );
+	CheckT( tf_nav::FindPath( g, hi, lo, tf_nav::kAbilityPlayerLike, NULL, *sc, *p ) == tf_nav::SearchResult::Found, "NavMeshGenToGraph: and the way down" );
+	CheckT( tf_nav::FindPath( g, lo, hi, tf_nav::kAbilityFootOnly, NULL, *sc, *p ) != tf_nav::SearchResult::Found, "NavMeshGenToGraph: a foot-only agent does not climb" );
+	CheckT( tf_nav::FindPath( g, hi, lo, tf_nav::kAbilityFootOnly, NULL, *sc, *p ) != tf_nav::SearchResult::Found, "NavMeshGenToGraph: and does not take the drop" );
+	delete p;
+	tf_nav::DestroyScratch( sc );
+}
+
 void NavMeshSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -613,6 +1091,17 @@ void NavMeshSelfTest_f( void )
 	TestNavMeshKey();
 	TestNavMeshCompile();
 	TestNavMeshCompileBudget();
+	TestNavMeshParams();
+	TestNavMeshGenFlat();
+	TestNavMeshGenStep();
+	TestNavMeshGenCrouch();
+	TestNavMeshGenSlope();
+	TestNavMeshGenHazard();
+	TestNavMeshGenLadder();
+	TestNavMeshGenZones();
+	TestNavMeshGenSeeds();
+	TestNavMeshGenBudget();
+	TestNavMeshGenToGraph();
 	gEngfuncs.Con_Printf( "tf_navmesh_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
