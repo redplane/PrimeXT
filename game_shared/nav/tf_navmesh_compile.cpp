@@ -169,7 +169,12 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 
 	int alive = N;
 	const int ladderNodes = 2 * (int)ladderIdx.size();
-	while( alive + ladderNodes > maxNodes )
+	int anchorWant = 0;
+	for( const Connection &c : m.conns )
+		if( c.hasPos && c.kind != ConnKind::Walk && c.kind != ConnKind::Ladder )
+			anchorWant++;
+	const int reserve = std::min( anchorWant, maxNodes / 4 );		// room for the take-off nodes; they are only added while the budget allows
+	while( alive + ladderNodes + reserve > maxNodes )
 	{
 		int src = -1, dst = -1;
 		for( int g = 0; g < N; g++ )
@@ -265,7 +270,8 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 	const int groupNodes = out.Count();
 
 	// ---- directed group links (best kind per pair: Walk, then JumpUp, then Drop) ----
-	std::map<std::pair<int, int>, ConnKind> dir;
+	struct DirLink { ConnKind kind; Vec3 out; bool hasPos; };
+	std::map<std::pair<int, int>, DirLink> dir;
 	for( const Connection &c : m.conns )
 	{
 		if( c.kind == ConnKind::Ladder || c.from >= (uint32_t)N || c.to >= (uint32_t)N || (uint8_t)c.kind > (uint8_t)ConnKind::Ladder )
@@ -274,9 +280,12 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 		if( a == b || nodeOfGroup[a] < 0 || nodeOfGroup[b] < 0 )
 			continue;
 		const std::pair<int, int> key = std::make_pair( a, b );
-		std::map<std::pair<int, int>, ConnKind>::iterator it = dir.find( key );
-		if( it == dir.end() || (uint8_t)c.kind < (uint8_t)it->second )
-			dir[key] = c.kind;
+		std::map<std::pair<int, int>, DirLink>::iterator it = dir.find( key );
+		if( it == dir.end() || (uint8_t)c.kind < (uint8_t)it->second.kind )
+		{
+			DirLink dl = { c.kind, c.outPos, c.hasPos != 0 };
+			dir[key] = dl;
+		}
 	}
 
 	// ---- ladder nodes ----
@@ -298,6 +307,36 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 		lad.push_back( ln );
 	}
 
+	// ---- take-off nodes: where a jump or a drop really starts ----
+	std::map<std::pair<int, int>, int> anchorOf;
+	struct AnchorInfo { int node, toNode; uint16_t flags; uint8_t derived; };
+	std::vector<AnchorInfo> anchors;
+	for( const std::pair<const std::pair<int, int>, DirLink> &e : dir )
+	{
+		const DirLink &dl = e.second;
+		if( dl.kind == ConnKind::Walk || !dl.hasPos )
+			continue;
+		const Node &na = out.At( nodeOfGroup[e.first.first] ), &nb = out.At( nodeOfGroup[e.first.second] );
+		const bool jump = dl.kind == ConnKind::JumpUp;
+		if( !jump && !( probe && !probe->Direct( na.floor, nb.floor )))
+			continue;					// a drop that is a straight walk off the edge needs no node
+		Node tn = {};
+		tn.floor = dl.out;
+		tn.origin = MakeVec3( dl.out.x, dl.out.y, dl.out.z + kStandOffset );
+		tn.radius = p.minRadius;
+		const int id = out.Count() < maxNodes ? out.AddNode( tn ) : -1;
+		if( id < 0 )
+		{
+			rep.anchorsSkipped++;
+			continue;
+		}
+		rep.areaOfNode.push_back( -1 );
+		rep.anchors++;
+		anchorOf[e.first] = id;
+		AnchorInfo ai = { id, nodeOfGroup[e.first.second], jump ? (uint16_t)kLinkJump : (uint16_t)0, jump ? (uint8_t)0 : (uint8_t)kLinkDerivedDrop };
+		anchors.push_back( ai );
+	}
+
 	// ---- portal nodes (only with a probe) ----
 	std::map<std::pair<int, int>, int> redirect;		// directed group link -> portal node it goes through
 	struct PortalInfo { int node, a, b; bool ab, ba; };
@@ -305,14 +344,14 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 	if( probe )
 	{
 		std::set<std::pair<int, int>> pairs;
-		for( const std::pair<const std::pair<int, int>, ConnKind> &e : dir )
-			if( e.second == ConnKind::Walk )
+		for( const std::pair<const std::pair<int, int>, DirLink> &e : dir )
+			if( e.second.kind == ConnKind::Walk )
 				pairs.insert( std::make_pair( std::min( e.first.first, e.first.second ), std::max( e.first.first, e.first.second )));
 		for( const std::pair<int, int> &pr : pairs )
 		{
 			const int a = pr.first, b = pr.second;
-			std::map<std::pair<int, int>, ConnKind>::const_iterator iab = dir.find( std::make_pair( a, b )), iba = dir.find( std::make_pair( b, a ));
-			const bool ab = iab != dir.end() && iab->second == ConnKind::Walk, ba = iba != dir.end() && iba->second == ConnKind::Walk;
+			std::map<std::pair<int, int>, DirLink>::const_iterator iab = dir.find( std::make_pair( a, b )), iba = dir.find( std::make_pair( b, a ));
+			const bool ab = iab != dir.end() && iab->second.kind == ConnKind::Walk, ba = iba != dir.end() && iba->second.kind == ConnKind::Walk;
 			const Node &na = out.At( nodeOfGroup[a] ), &nb = out.At( nodeOfGroup[b] );
 			const bool ok = ( !ab || probe->Direct( na.floor, nb.floor )) && ( !ba || probe->Direct( nb.floor, na.floor ));
 			if( ok )
@@ -355,16 +394,20 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 		Cand c = { toNode, flags, derived, Dist3( out.At( fromNode ).floor, out.At( toNode ).floor ) };
 		return c;
 	};
-	for( const std::pair<const std::pair<int, int>, ConnKind> &e : dir )
+	for( const std::pair<const std::pair<int, int>, DirLink> &e : dir )
 	{
 		const int fromNode = nodeOfGroup[e.first.first];
 		int toNode = nodeOfGroup[e.first.second];
 		std::map<std::pair<int, int>, int>::const_iterator r = redirect.find( e.first );
 		if( r != redirect.end() )
 			toNode = r->second;
-		const uint16_t fl = e.second == ConnKind::JumpUp ? (uint16_t)kLinkJump : (uint16_t)0;
-		const uint8_t dv = e.second == ConnKind::Drop ? (uint8_t)kLinkDerivedDrop : (uint8_t)0;
-		normal[fromNode].push_back( MakeCand( fromNode, toNode, fl, dv ));
+		const uint16_t fl = e.second.kind == ConnKind::JumpUp ? (uint16_t)kLinkJump : (uint16_t)0;
+		const uint8_t dv = e.second.kind == ConnKind::Drop ? (uint8_t)kLinkDerivedDrop : (uint8_t)0;
+		std::map<std::pair<int, int>, int>::const_iterator an = anchorOf.find( e.first );
+		if( an != anchorOf.end() )
+			normal[fromNode].push_back( MakeCand( fromNode, an->second, 0, 0 ));		// the take-off node is reached by a plain walk
+		else
+			normal[fromNode].push_back( MakeCand( fromNode, toNode, fl, dv ));
 	}
 	for( const LadderNodes &ln : lad )
 	{
@@ -394,6 +437,8 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 		for( const Cand &c : kept )
 			Add( n, c.to, c.flags, c.derived );
 	}
+	for( const AnchorInfo &ai : anchors )
+		Add( ai.node, ai.toNode, ai.flags, ai.derived );
 	for( const PortalInfo &pi : portals )
 	{
 		if( pi.ab ) Add( pi.node, nodeOfGroup[pi.b], 0, 0 );

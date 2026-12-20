@@ -44,6 +44,8 @@ public:
 	tf_bot::Personality Personality( void ) const { return m_personality; }
 	const char *TaskName( void ) const;
 	int GoalNode( void ) const { return m_goalNode; }
+	void OnNavChanged( void );		// P15cb.4: a new graph: the path, the goal and the claimed nodes belong to the old one
+	bool InHold( void ) const { return m_state == Roam::Hold; }
 	bool RoamWalking( void ) const;		// P15bc.2 tests: the Normal task walks to its roam destination
 	int RoamGoal( void ) const;		// P15bc.2 (D5): the destination of the roam walk or pause (Normal task, walking or pausing), -1 otherwise
 

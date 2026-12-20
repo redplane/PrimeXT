@@ -798,6 +798,8 @@ int g_tfFriendlyPair[33][33] = {};		// [attacker][victim]		// P15bb.7: friendly-
 void TF_Bot_SpacingStatsFrame( void );
 cvar_t tf_dev_bot_spacing_cvar = { "tf_dev_bot_spacing", "1", 0 };		// P15bb.5: 0 = the spacing rule is off (the baseline of the evidence)
 void TF_Bot_RegisterShieldCarryTest( void );
+void TF_Bot_RegisterNavMeshTest( void );	// P15cb.4
+void TF_Bot_NavMeshTestFrame( float now );
 void TF_Bot_ShieldCarryNoteRound( const int count[3], const bool *carrier );
 #endif
 
@@ -837,6 +839,7 @@ void tf_bot_manager::RegisterCvars( void )
 	TF_Bot_RegisterSpacingTest();
 	TF_Bot_RegisterCoverTest();
 	TF_Bot_RegisterRoamTest();
+	TF_Bot_RegisterNavMeshTest();	// P15cb.4
 	CVAR_REGISTER( &tf_dev_flash_spare_cvar );
 	TF_Bot_RegisterBlindTest();
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_pause", Cmd_DevPause_f );
@@ -858,11 +861,16 @@ void tf_bot_manager::RegisterCvars( void )
 #endif
 }
 
+static int g_navGeneration = -1;		// P15cb.4: the navigation generation the bots last saw
+static bool g_wasBuilding = false;
+
 void tf_bot_manager::LevelStart( void )
 {
 	for( int i = 0; i < 33; i++ )
 		Remove( i );		// the engine dropped every fake client with the map change
 	LoadNames();
+	g_wasBuilding = tf_nav_world::Building();
+	g_navGeneration = tf_nav_world::Generation();		// P15cb.4: the graph of the level start (waypoints, cache or the first part of a build) is the one seen here
 	tf_bot_nav::LevelInit();
 	tf_bot_map::LevelInit();		// phase C: the bomb sites of the map
 	tf_bot_team::Reset();
@@ -1261,13 +1269,43 @@ int tf_bot_manager::Kick( const char *selector, const char *why )
 	return n;
 }
 
+
+int tf_bot_manager::NavGeneration( void ) { return g_navGeneration; }
+
+void tf_bot_manager::OnNavChanged( void )
+{
+	g_navGeneration = tf_nav_world::Generation();
+	tf_bot_nav::LevelInit();		// the parts of the graph, one TFBOT nav line
+	tf_bot_map::LevelInit();		// the bomb sites and VIP zones from the new graph
+	tf_bot_cover::Reset();
+	tf_bot_team::OnNavReady();
+	int woken = 0;
+	for( int i = 1; i <= MaxClients(); i++ )
+		if( g_bots[i] )
+		{
+			g_bots[i]->OnNavChanged();
+			woken++;
+		}
+	ALERT( at_console, "TFBOT nav changed generation=%d bots=%d sites=%d vipzones=%d\n", g_navGeneration, woken, tf_bot_map::SiteCount(), tf_bot_map::VipZoneCount());
+}
+
 void tf_bot_manager::Frame( void )
 {
+	if( tf_nav_world::Generation() != g_navGeneration )
+		tf_bot_manager::OnNavChanged();		// P15cb.4: before the bots think in this frame
+	else if( tf_nav_world::Building() != g_wasBuilding )
+	{
+		g_wasBuilding = tf_nav_world::Building();
+		if( g_wasBuilding )
+			tf_bot_nav::LevelInit();		// one "TFBOT nav=building" line when a build starts mid-map
+	}
+	g_wasBuilding = tf_nav_world::Building();
 	tf_bot_team::Update();		// phase C: the team board, once per 0.5 s, before the bots run
 	tf_bot_cover::Update( gpGlobals->time );		// P15bb.7: shield cover: a follower for every shield holder
 #ifdef TF_DEV_TESTS
 	TF_Bot_SpacingStatsFrame();
 	TF_Bot_RoamTestFrame( gpGlobals->time );
+	TF_Bot_NavMeshTestFrame( gpGlobals->time );	// P15cb.4
 #endif
 	for( int i = 1; i <= MaxClients(); i++ )
 	{

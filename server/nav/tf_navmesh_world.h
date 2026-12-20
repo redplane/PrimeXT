@@ -45,5 +45,8 @@ double WorstStepMs( void );
 // the mesh the graph was compiled from (debug drawing, tf_test_navmesh, P15cb.3)
 void SetCurrentMesh( const tf_navmesh::Mesh &m );
 void ClearCurrentMesh( void );
+#ifdef TF_DEV_TESTS
+bool SpoilCache( const char *map, const char *what );		// rewrite the cache with one field wrong: "bsp-hash", "generator" or "checksum"; false when there is no cache or the word is unknown
+#endif
 const tf_navmesh::Mesh &CurrentMesh( void );
 }

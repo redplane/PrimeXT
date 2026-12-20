@@ -108,6 +108,7 @@ Mesh MakeFullMesh( void )
 	AddArea( m, 0, 64, 64, 128, 40, 0 );
 	m.areas[0].z[1] = 3.5f; m.areas[0].z[2] = -2.0f;
 	Conn( m, 0, 1, ConnKind::Walk, 10 );
+	m.conns.back().outPos = tf_nav::MakeVec3( 60, 30, 0 ); m.conns.back().inPos = tf_nav::MakeVec3( 84, 30, 10 ); m.conns.back().hasPos = 1;
 	Conn( m, 1, 0, ConnKind::Walk, -10 );
 	Conn( m, 1, 2, ConnKind::JumpUp, 30 );
 	Conn( m, 2, 1, ConnKind::Drop, -30 );
@@ -141,7 +142,8 @@ bool MeshEq( const Mesh &a, const Mesh &b )
 		for( int k = 0; k < 4; k++ ) if( x.z[k] != y.z[k] ) return false;
 	}
 	for( size_t i = 0; i < a.conns.size(); i++ )
-		if( a.conns[i].from != b.conns[i].from || a.conns[i].to != b.conns[i].to || a.conns[i].kind != b.conns[i].kind || a.conns[i].dz != b.conns[i].dz )
+		if( a.conns[i].from != b.conns[i].from || a.conns[i].to != b.conns[i].to || a.conns[i].kind != b.conns[i].kind || a.conns[i].dz != b.conns[i].dz
+			|| a.conns[i].hasPos != b.conns[i].hasPos || !VecEq( a.conns[i].outPos, b.conns[i].outPos ) || !VecEq( a.conns[i].inPos, b.conns[i].inPos ))
 			return false;
 	for( size_t i = 0; i < a.ladders.size(); i++ )
 		if( !VecEq( a.ladders[i].bottom, b.ladders[i].bottom ) || !VecEq( a.ladders[i].top, b.ladders[i].top )
@@ -286,8 +288,10 @@ void TestNavMeshFileRejects( void )
 	std::vector<uint8_t> b = good;
 	b[0] = 'X';
 	Expect( b, k, Check::Corrupt, Why::Magic, "NavMeshFile reject: wrong magic" );
-	b = good; PutU32At( b, 8, 2 ); Refix( b );
-	Expect( b, k, Check::Corrupt, Why::FileVersion, "NavMeshFile reject: file version 2" );
+	b = good; PutU32At( b, 8, 3 ); Refix( b );
+	Expect( b, k, Check::Corrupt, Why::FileVersion, "NavMeshFile reject: file version 3" );
+	b = good; PutU32At( b, 8, 1 ); Refix( b );
+	Expect( b, k, Check::Corrupt, Why::FileVersion, "NavMeshFile reject: the old file version 1" );
 	b = good; PutU32At( b, 12, kGeneratorVersion + 1 ); Refix( b );
 	Expect( b, k, Check::Stale, Why::GeneratorVersion, "NavMeshFile reject: generator version + 1 is stale" );
 
@@ -1082,6 +1086,61 @@ void TestNavMeshGenToGraph( void )
 	tf_nav::DestroyScratch( sc );
 }
 
+void TestNavMeshCompileAnchors( void )
+{
+	tf_nav::Graph g;
+	CompileReport r;
+	Mesh m;
+	auto setPos = [&]( const tf_nav::Vec3 &o, const tf_nav::Vec3 &i ) { m.conns.back().outPos = o; m.conns.back().inPos = i; m.conns.back().hasPos = 1; };
+
+	AddArea( m, 0, 0, 200, 200, 0 ); AddArea( m, 200, 0, 400, 200, 30 );
+	Conn( m, 0, 1, ConnKind::JumpUp, 30 );
+	setPos( tf_nav::MakeVec3( 176, 100, 0 ), tf_nav::MakeVec3( 224, 100, 30 ));
+	Build( m, g, r );
+	CheckT( g.Count() == 3 && r.anchors == 1 && r.anchorsSkipped == 0 && r.areaOfNode.size() == 3 && r.areaOfNode[2] == -1, "NavMeshCompileAnchors: a jump with crossing points gets a take-off node" );
+	CheckT( Near( g.At( 2 ).floor.x, 176 ) && Near( g.At( 2 ).floor.z, 0 ) && Near( g.At( 2 ).origin.z, 36 ), "NavMeshCompileAnchors: the node stands at the take-off point" );
+	const tf_nav::Link *toT = FindLink( g, 0, 2 ), *jump = FindLink( g, 2, 1 );
+	CheckT( toT && toT->flags == 0 && toT->derived == 0 && jump && ( jump->flags & tf_nav::kLinkJump ) && !HasLink( g, 0, 1 ), "NavMeshCompileAnchors: area -> take-off by a walk, take-off -> target by the jump, no direct link" );
+
+	m.conns.back().hasPos = 0;
+	Build( m, g, r );
+	CheckT( g.Count() == 2 && r.anchors == 0 && FindLink( g, 0, 1 ) && ( FindLink( g, 0, 1 )->flags & tf_nav::kLinkJump ), "NavMeshCompileAnchors: without crossing points the jump stays a direct link" );
+
+	m.Clear();
+	AddArea( m, 0, 0, 200, 200, 30 ); AddArea( m, 200, 0, 400, 200, 0 );
+	Conn( m, 0, 1, ConnKind::Drop, -30 );
+	setPos( tf_nav::MakeVec3( 176, 100, 30 ), tf_nav::MakeVec3( 224, 100, 0 ));
+	FakeProbe reject( true ), accept( false );
+	Build( m, g, r, NULL );
+	CheckT( g.Count() == 2 && r.anchors == 0, "NavMeshCompileAnchors: a drop without a probe stays direct" );
+	Build( m, g, r, &accept );
+	CheckT( g.Count() == 2 && r.anchors == 0 && FindLink( g, 0, 1 ) && ( FindLink( g, 0, 1 )->derived & tf_nav::kLinkDerivedDrop ), "NavMeshCompileAnchors: a drop the probe calls a straight walk stays direct" );
+	Build( m, g, r, &reject );
+	const tf_nav::Link *dl = g.Count() == 3 ? FindLink( g, 2, 1 ) : NULL;
+	CheckT( g.Count() == 3 && r.anchors == 1 && dl && ( dl->derived & tf_nav::kLinkDerivedDrop ) && FindLink( g, 0, 2 ) && !HasLink( g, 0, 1 ), "NavMeshCompileAnchors: a drop the probe rejects goes through a take-off node" );
+
+	CompileParams cp;
+	cp.maxNodes = 2;
+	Build( m, g, r, &reject, cp );
+	CheckT( g.Count() == 2 && r.anchors == 0 && r.anchorsSkipped == 1 && HasLink( g, 0, 1 ), "NavMeshCompileAnchors: no room, no node: the direct link stays and the skip is counted" );
+}
+
+void TestNavMeshGenCrossing( void )
+{
+	GenRun r = Generate( StepWorld( 41.0f ));
+	const int lo = AreaAtZ( r.mesh, 100, 100, 0 ), hi = AreaAtZ( r.mesh, 450, 100, 41 );
+	const Connection *up = NULL, *down = NULL;
+	for( const Connection &c : r.mesh.conns )
+	{
+		if( (int)c.from == lo && (int)c.to == hi ) up = &c;
+		if( (int)c.from == hi && (int)c.to == lo ) down = &c;
+	}
+	CheckT( up && down && up->hasPos && down->hasPos, "NavMeshGenCrossing: jump and drop connections carry their crossing points" );
+	CheckT( up && Near( up->outPos.z, 0 ) && Near( up->inPos.z, 41 ) && Near( tf_nav::Dist2( up->outPos, up->inPos ), 24.0f ), "NavMeshGenCrossing: the jump crosses at floor 0 -> 41, one sample step apart" );
+	CheckT( down && Near( down->outPos.z, 41 ) && Near( down->inPos.z, 0 ), "NavMeshGenCrossing: the drop leaves the ledge top and lands on the floor" );
+	CheckT( up && up->outPos.x >= 260 && up->outPos.x <= 300 && down && down->outPos.x >= 290, "NavMeshGenCrossing: the points are at the ledge (x 300)" );
+}
+
 void NavMeshSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1102,6 +1161,8 @@ void NavMeshSelfTest_f( void )
 	TestNavMeshGenSeeds();
 	TestNavMeshGenBudget();
 	TestNavMeshGenToGraph();
+	TestNavMeshCompileAnchors();	// P15cb.4
+	TestNavMeshGenCrossing();
 	gEngfuncs.Con_Printf( "tf_navmesh_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

@@ -113,6 +113,7 @@ void Serialize( const Mesh &m, const Key &k, std::vector<uint8_t> &out )
 	for( const Connection &c : m.conns )
 	{
 		PutU32( out, c.from ); PutU32( out, c.to ); PutU8( out, (uint8_t)c.kind ); PutF( out, c.dz );
+		PutV( out, c.outPos ); PutV( out, c.inPos ); PutU8( out, c.hasPos );
 	}
 	for( const Ladder &l : m.ladders )
 	{
@@ -188,7 +189,8 @@ Check Parse( const uint8_t *data, size_t size, const Key &expected, Mesh &out, W
 	for( Connection &cn : m.conns )
 	{
 		cn.from = r.U32(); cn.to = r.U32(); cn.kind = (ConnKind)r.U8(); cn.dz = r.F();
-		finite = finite && Finite( cn.dz );
+		cn.outPos = r.V(); cn.inPos = r.V(); cn.hasPos = r.U8();
+		finite = finite && Finite( cn.dz ) && Finite( cn.outPos ) && Finite( cn.inPos );
 	}
 	for( Ladder &l : m.ladders )
 	{

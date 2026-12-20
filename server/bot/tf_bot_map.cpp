@@ -240,7 +240,7 @@ void tf_bot_map::LevelInit( void )
 	int usable = 0;
 	for( int s = 0; s < g_count && len < (int)sizeof( line ) - 40; s++ )
 	{
-		len += snprintf( line + len, sizeof( line ) - len, " %s=%d (%s%s)", g_name[s], g_nodes[s].count, g_nodes[s].source == tf_bot::SiteSource::Pwf ? "pwf" : ( g_nodes[s].source == tf_bot::SiteSource::Derived ? "derived" : "none" ), g_nodes[s].straight ? ", straight" : "" );
+		len += snprintf( line + len, sizeof( line ) - len, " %s=%d (%s%s)", g_name[s], g_nodes[s].count, g_nodes[s].source == tf_bot::SiteSource::Pwf ? "graph" : ( g_nodes[s].source == tf_bot::SiteSource::Derived ? "derived" : "none" ), g_nodes[s].straight ? ", straight" : "" );
 		if( g_nodes[s].count > 0 )
 			usable++;
 	}

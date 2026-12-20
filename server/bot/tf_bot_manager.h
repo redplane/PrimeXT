@@ -22,6 +22,8 @@ namespace tf_bot_manager
 void RegisterCvars( void );		// GameDLLInit: the tf_bot_* settings and commands (the test build adds the tf_dev_bot_* commands)
 void LevelStart( void );		// ServerActivate, after tf_nav_world::LevelInit: forget the controllers (the engine dropped the fake clients), load the names
 void LevelEnd( void );			// ServerDeactivate
+void OnNavChanged( void );			// P15cb.4: the navigation graph changed (a mesh finished, tf_nav_reload): rebuild the per-map caches, wake the bots
+int NavGeneration( void );			// the generation the bots last saw
 void Frame( void );				// StartFrame, after the rules' Think
 void TeamPlayers( int &rebel, int &sf );	// P15ca.16: humans + bots per team as the quota counts them (a kicked bot is not counted)
 void OnDisconnect( edict_t *e );	// ClientDisconnect, first

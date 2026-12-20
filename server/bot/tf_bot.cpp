@@ -226,6 +226,20 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 }
 
 // no waypoint file: stay, look around (design 6.8; turning to heard positions is phase B)
+void CTfBot::OnNavChanged( void )
+{
+	m_follower.Clear();
+	m_blacklist.Clear();
+	m_goalNode = -1;
+	m_campNode = -1;
+	m_avoidGoal = -1;
+	m_avoidUntil = 0.0f;
+	m_stuckSteps = 0;
+	m_retryAt = 0.0f;
+	if( m_state != Roam::Dead && m_tasks.Current().id == tf_bot::TaskId::Normal )
+		m_state = tf_bot_nav::Available() ? Roam::NeedGoal : Roam::Hold;
+}
+
 void CTfBot::RunHold( CBasePlayer *pl, float dt )
 {
 	m_state = Roam::Hold;
