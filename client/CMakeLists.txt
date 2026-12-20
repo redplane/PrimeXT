@@ -115,7 +115,6 @@ list(APPEND CLDLL_SOURCES
 	"saytext.cpp"
 	"scoreboard.cpp"
 	"status_icons.cpp"
-	"statusbar.cpp"
 	"text_message.cpp"
 	"train.cpp"
 	"utils.cpp"

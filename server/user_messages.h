@@ -51,8 +51,6 @@ extern int gmsgSetFOV;
 extern int gmsgShowMenu;
 extern int gmsgGeigerRange;
 extern int gmsgTeamNames;
-extern int gmsgStatusText;
-extern int gmsgStatusValue;
 
 // g-cont. begin custom Xash messages
 extern int gmsgParticle;

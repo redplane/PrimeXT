@@ -72,13 +72,7 @@ extern enginefuncs_t g_engfuncs;
 #define GETPLAYERAUTHID	(*g_engfuncs.pfnGetPlayerAuthId)
 #define Sys_DoubleTime	(*g_engfuncs.pfnTime)
 
-#ifdef TF_DEV_TESTS
-namespace tf_name_tags_server { void NoteMessage( int msgType ); }	// P15ca.20: the test build counts StatusText / StatusValue sends
-#endif
 inline void MESSAGE_BEGIN( int msg_dest, int msg_type, const float *pOrigin = NULL, edict_t *ed = NULL ) {
-#ifdef TF_DEV_TESTS
-	tf_name_tags_server::NoteMessage( msg_type );
-#endif
 	(*g_engfuncs.pfnMessageBegin)(msg_dest, msg_type, pOrigin, ed);
 }
 #define MESSAGE_END		(*g_engfuncs.pfnMessageEnd)
