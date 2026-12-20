@@ -191,6 +191,12 @@ bool tf_bot_team::CampNear( const Vector &floor, int byIdx, float radius )
 	return false;
 }
 
+void tf_bot_team::OnNavReady( void )
+{
+	g_skipWhy[0] = 0;		// the "skipped" latch; an undecided round decides on the next Update (the plans return early without deciding while no site or zone exists)
+	g.next = 0.0f;
+}
+
 void tf_bot_team::Reset( void )
 {
 	g_recent[0] = g_recent[1] = -1;

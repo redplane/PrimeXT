@@ -14,8 +14,8 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_navmesh
 {
-constexpr int kFileVersion = 1;
-constexpr int kGeneratorVersion = 1;				// bump when the generator's output changes (P15cb.2, P15cb.3)
+constexpr int kFileVersion = 2;						// 2 (P15cb.4): a connection carries its crossing points
+constexpr int kGeneratorVersion = 2;				// bump when the generator's output changes (P15cb.2, P15cb.3)
 constexpr int kMaxAreas = 65535, kMaxConnections = 1048576, kMaxLadders = 1024, kMaxSpots = 65535;
 constexpr uint32_t kMaxFileBytes = 32u * 1024u * 1024u;
 
@@ -29,7 +29,8 @@ enum SpotFlag : uint8_t { kSpotCover = 1u << 0, kSpotSniper = 1u << 1, kSpotIdea
 
 // z: corner floor heights nw, ne, se, sw. The index of an area in Mesh::areas is its id.
 struct Area { tf_nav::Vec3 lo, hi; float z[4]; uint16_t attrs; uint32_t firstConn, connCount, firstSpot, spotCount; };
-struct Connection { uint32_t from, to; ConnKind kind; float dz; };
+// outPos / inPos (when hasPos): the feet of the sample pair the link was found at, on the floor of `from` and of `to`: where a jump or a drop really starts
+struct Connection { uint32_t from, to; ConnKind kind; float dz; tf_nav::Vec3 outPos, inPos; uint8_t hasPos; };
 struct Ladder { tf_nav::Vec3 bottom, top; uint32_t bottomArea, topArea; };
 struct Spot { tf_nav::Vec3 pos; uint8_t flags; uint32_t area; };
 struct Params { float sampleStep, stepHeight, jumpUp, maxDrop, minNormalZ, standHeight, crouchHeight, halfWidth; int maxAreaSamples; };

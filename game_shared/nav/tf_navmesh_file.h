@@ -21,7 +21,7 @@ uint64_t ParamsHash( const tf_navmesh::Params &p );		// FNV-1a 64 over each floa
 enum class Check : uint8_t { Valid, Stale, Corrupt };
 enum class Why : uint8_t { None, Magic, FileVersion, GeneratorVersion, MapName, BspSize, BspHash, Params, Counts, Truncated, Index, NonFinite, Checksum, TooBig };
 
-constexpr size_t kHeaderBytes = 84, kChecksumBytes = 8, kAreaBytes = 58, kConnBytes = 13, kLadderBytes = 32, kSpotBytes = 17;
+constexpr size_t kHeaderBytes = 84, kChecksumBytes = 8, kAreaBytes = 58, kConnBytes = 38, kLadderBytes = 32, kSpotBytes = 17;
 
 void Serialize( const tf_navmesh::Mesh &m, const Key &k, std::vector<uint8_t> &out );
 // fills out only when the result is Valid; why gets the first failed check (None when Valid). Never reads outside data[0..size).

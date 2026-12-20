@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #include "bot/tf_bot_nav.h"
 #include "nav/tf_nav_world.h"
+#include "bot/tf_bot_steer.h"
 #include <vector>
 
 namespace
@@ -18,8 +19,9 @@ bool g_compValid = false;
 void Build( void )
 {
 	g_comp.clear();
-	if( tf_nav_world::Loaded())
-		tf_nav_world::Graph().Components( tf_bot_nav::kMask, g_comp );
+	if( !tf_nav_world::Loaded())
+		return;			// P15cb.4: not an empty answer cached as valid: the parts are built when a graph exists
+	tf_nav_world::Graph().Components( tf_bot_nav::kMask, g_comp );
 	g_compValid = true;
 }
 }
@@ -28,8 +30,18 @@ void tf_bot_nav::LevelInit( void )
 {
 	g_comp.clear();
 	g_compValid = false;
-	if( !Available())
+	switch( tf_bot::NavStatusFor( Available(), tf_nav_world::Building()))
+	{
+	case tf_bot::NavStatus::Ready:
+		ALERT( at_console, "TFBOT nav=ready map=%s source=%s nodes=%d\n", STRING( gpGlobals->mapname ), tf_nav_source::Name( tf_nav_world::Source()), tf_nav_world::Graph().Count());
+		break;
+	case tf_bot::NavStatus::Building:
+		ALERT( at_console, "TFBOT nav=building map=%s (bots hold until the mesh is ready)\n", STRING( gpGlobals->mapname ));
+		break;
+	case tf_bot::NavStatus::None:
 		ALERT( at_console, "TFBOT nav=none map=%s (bots hold position)\n", STRING( gpGlobals->mapname ));
+		break;
+	}
 }
 
 bool tf_bot_nav::Available( void )

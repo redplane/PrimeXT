@@ -38,6 +38,7 @@ int DevAttackSite( int idx );					// the second site of a Rebel of the split gro
 bool CampUsed( int node, int byIdx );
 bool CampNear( const Vector &floor, int byIdx, float radius );	// P15bb.5: a node another bot claimed within `radius` of this floor point
 void ClaimCamp( int node, int idx );
+void OnNavReady( void );		// P15cb.4: a graph became available mid-map: a plan skipped for "no-waypoints" is tried again
 void Reset( void );				// a map start: the attack-site history and the board
 bool BombKnown( void );				// the planted bomb is known to the Special Force team (Q-B12: as soon as it is planted)
 }

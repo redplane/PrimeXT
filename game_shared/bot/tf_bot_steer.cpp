@@ -52,6 +52,22 @@ unsigned short ButtonsFor( int navStyle, bool onGround, bool attack, bool attack
 	return b;
 }
 
+NavStatus NavStatusFor( bool graphLoaded, bool building )
+{
+	return graphLoaded ? NavStatus::Ready : ( building ? NavStatus::Building : NavStatus::None );
+}
+
+const char *NavStatusName( NavStatus s )
+{
+	switch( s )
+	{
+	case NavStatus::Ready: return "ready";
+	case NavStatus::Building: return "building";
+	case NavStatus::None: return "none";
+	}
+	return "";
+}
+
 unsigned char Msec( float frametime )
 {
 	if( frametime != frametime || frametime < 0.0f )

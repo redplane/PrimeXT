@@ -18,13 +18,15 @@ struct CompileParams { int maxNodes = tf_nav::kMaxNodes; float minRadius = 16.0f
 
 struct CompileReport
 {
-	int nodes = 0, links = 0, portals = 0, droppedLinks = 0, coarsened = 0, ladderNodes = 0;
+	int nodes = 0, links = 0, portals = 0, anchors = 0, anchorsSkipped = 0, droppedLinks = 0, coarsened = 0, ladderNodes = 0;
 	int goalNodes = 0, rescueNodes = 0, campNodes = 0, sniperNodes = 0;
 	std::vector<int> areaOfNode;		// per node: the surviving area index; -1 for portal and ladder nodes
 	std::vector<int> nodeOfArea;		// per original area: the node that stands for it (its merge target's node)
 };
 
 // probe may be null (pure tests): no portal insertion. The probe is asked about node floor points (feet), like tf_nav::IReachProbe elsewhere. Returns false (graph cleared) for an empty mesh.
+// A jump (and a drop the reach probe says is not a straight walk) whose connection carries its crossing points gets a take-off node on the lower floor
+// next to the edge: area node -> take-off node (walk) -> target area node (jump / drop), so an agent leaves from the real edge and not from far away.
 // A Connection of kind Ladder adds nothing: ladders come from Mesh::ladders (bottom / top floors; node origin = floor + kStandOffset).
 bool Compile( const tf_navmesh::Mesh &m, const CompileParams &p, const tf_nav::IReachProbe *probe, tf_nav::Graph &out, CompileReport &rep );
 }

@@ -94,22 +94,15 @@ void Bounds_f( void )
 }
 
 // the cache file with one field wrong; the checksum is recomputed where the damage should read as stale and left wrong for "checksum"
-void Spoil_f( void )
+bool SpoilImpl( const char *map, const char *what )
 {
-	const char *what = CMD_ARGV( 1 );
-	if( !what || !*what )
-	{
-		ALERT( at_console, "usage: tf_dev_navmesh_spoil <bsp-hash|generator|checksum>\n" );
-		return;
-	}
-	const char *map = STRING( gpGlobals->mapname );
 	char path[128];
 	tf_navmesh_world::CachePath( map, path, sizeof( path ));
 	std::vector<uint8_t> b;
 	if( !fs::LoadFileToBuffer( path, b ) || b.size() < tf_navmesh_file::kHeaderBytes + tf_navmesh_file::kChecksumBytes )
 	{
 		ALERT( at_console, "TFNAV mesh spoil: no cache file %s\n", path );
-		return;
+		return false;
 	}
 	auto fix = [&]() {
 		const uint64_t h = tf_navmesh_file::Fnv1a64( b.data(), b.size() - tf_navmesh_file::kChecksumBytes );
@@ -121,16 +114,28 @@ void Spoil_f( void )
 	else
 	{
 		ALERT( at_console, "usage: tf_dev_navmesh_spoil <bsp-hash|generator|checksum>\n" );
-		return;
+		return false;
 	}
 	fs::File f( path, "wb" );
 	if( !f.IsOpen() || f.Write( b.data(), (int32_t)b.size()) != (int32_t)b.size())
 	{
 		ALERT( at_console, "TFNAV mesh spoil: cannot write %s\n", path );
-		return;
+		return false;
 	}
 	f.Close();
 	ALERT( at_console, "TFNAV mesh spoil: %s damaged (%s); run tf_nav_reload\n", path, what );
+	return true;
+}
+
+void Spoil_f( void )
+{
+	const char *what = CMD_ARGV( 1 );
+	if( !what || !*what )
+	{
+		ALERT( at_console, "usage: tf_dev_navmesh_spoil <bsp-hash|generator|checksum>\n" );
+		return;
+	}
+	SpoilImpl( STRING( gpGlobals->mapname ), what );
 }
 
 // tf_dev_navmesh_components: the strongly connected parts of the graph (player-like abilities), the 12 biggest, and how each touches the rest:
@@ -349,6 +354,8 @@ void Test_f( void )
 	ALERT( at_console, "TFTEST navmesh passed %d failed %d\n", g_pass, g_fail );
 }
 }
+
+bool tf_navmesh_world::SpoilCache( const char *map, const char *what ) { return SpoilImpl( map, what ); }
 
 void tf_navmesh_world::RegisterCvars( void )
 {

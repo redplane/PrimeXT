@@ -3306,6 +3306,16 @@ void TestBotFollowSlot( void )
 	Check( Near( s.x, 4.0f ), "follow slot: the loose slot is 96 u behind" );
 }
 
+void TestBotNavStatus( void )
+{
+	using tf_bot::NavStatus;
+	Check( NavStatusFor( true, false ) == NavStatus::Ready && NavStatusFor( true, true ) == NavStatus::Ready, "navstatus: a loaded graph is Ready, building or not" );
+	Check( NavStatusFor( false, true ) == NavStatus::Building, "navstatus: not loaded and building -> Building" );
+	Check( NavStatusFor( false, false ) == NavStatus::None, "navstatus: neither -> None" );
+	Check( !strcmp( NavStatusName( NavStatus::Ready ), "ready" ) && !strcmp( NavStatusName( NavStatus::Building ), "building" )
+		&& !strcmp( NavStatusName( NavStatus::None ), "none" ) && !strcmp( NavStatusName( (NavStatus)9 ), "" ), "navstatus: names, out of range -> empty" );
+}
+
 void TestBotFollowCheck( void )
 {
 	Check( FollowCheck( true, true, 300.0f, true, true, false ) == FollowEnd::None, "follow check: all fine -> none" );
@@ -3483,6 +3493,7 @@ void BotSelfTest_f( void )
 	TestBotShieldSpawnRule();
 	TestBotShieldPickup();
 	TestBotShieldRoles();
+	TestBotNavStatus();	// P15cb.4
 	TestShotNewsMemory();	// P15by.1
 	TestFreshShotNews();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );

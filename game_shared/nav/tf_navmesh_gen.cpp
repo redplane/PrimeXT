@@ -476,7 +476,8 @@ void Job::UnitConnect( void )
 	}
 	const int a = (int)m_cursor++;
 	SetProgress( 0.72f, 0.12f, (float)m_cursor / (float)m_mesh.areas.size());
-	std::map<int, uint8_t> best;
+	struct Best { uint8_t kind; Vec3 out, in; };
+	std::map<int, Best> best;
 	for( uint32_t k = 0; k < m_areaCount[a]; k++ )
 	{
 		const Sample &s = m_samples[m_areaCells[m_areaFirst[a] + k]];
@@ -485,17 +486,22 @@ void Job::UnitConnect( void )
 			if( s.to[d] < 0 ) continue;
 			const int b = m_samples[s.to[d]].area;
 			if( b < 0 || b == a ) continue;
-			std::map<int, uint8_t>::iterator it = best.find( b );
-			if( it == best.end() || s.kind[d] < it->second ) best[b] = s.kind[d];
+			std::map<int, Best>::iterator it = best.find( b );
+			if( it == best.end() || s.kind[d] < it->second.kind )
+			{
+				const Sample &t = m_samples[s.to[d]];
+				Best nb = { s.kind[d], MakeVec3( CellX( s.ix ), CellY( s.iy ), s.z ), MakeVec3( CellX( t.ix ), CellY( t.iy ), t.z ) };
+				best[b] = nb;
+			}
 		}
 	}
 	Area &ar = m_mesh.areas[a];
 	ar.firstConn = (uint32_t)m_mesh.conns.size();
 	const tf_nav::Vec3 ca = AreaCentre( ar );
-	for( const std::pair<const int, uint8_t> &e : best )
+	for( const std::pair<const int, Best> &e : best )
 	{
 		if( (int)m_mesh.conns.size() >= kMaxConnections ) { m_truncated++; break; }
-		Connection c = { (uint32_t)a, (uint32_t)e.first, (ConnKind)e.second, AreaCentre( m_mesh.areas[e.first] ).z - ca.z };
+		Connection c = { (uint32_t)a, (uint32_t)e.first, (ConnKind)e.second.kind, AreaCentre( m_mesh.areas[e.first] ).z - ca.z, e.second.out, e.second.in, 1 };
 		m_mesh.conns.push_back( c );
 	}
 	ar.connCount = (uint32_t)m_mesh.conns.size() - ar.firstConn;

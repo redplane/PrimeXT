@@ -20,5 +20,9 @@ float TurnToward( float current, float wanted, float rate, float dt );	// degree
 void MoveFromDirection( float viewYaw, float moveYaw, float speed, float &forward, float &side );	// HL: forward +, side + = right
 // navStyle = tf_nav::MoveStyle value (0 Walk 1 Run 2 Crouch 3 Jump 4 Ladder 5 Swim 6 Drop)
 unsigned short ButtonsFor( int navStyle, bool onGround, bool attack, bool attack2, bool use, bool duck );
+// P15cb.4: what the bots see of the navigation graph: Ready (loaded), Building (a mesh is being built), None
+enum class NavStatus : unsigned char { Ready, Building, None };
+NavStatus NavStatusFor( bool graphLoaded, bool building );
+const char *NavStatusName( NavStatus s );									// "ready", "building", "none"; "" out of range
 unsigned char Msec( float frametime );									// frametime in seconds -> 1..100
 }
