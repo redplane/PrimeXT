@@ -19,6 +19,5 @@ void OnDisconnect( int index );	// ClientDisconnect: the receiver's cache goes, 
 void Frame( void );	// StartFrame: build, compare, send TFTags; logs TFTAGS
 #ifdef TF_DEV_TESTS
 void RegisterDevCommands( void );	// tf_test_nametags
-void NoteMessage( int msgType );	// MESSAGE_BEGIN hook of the test build: counts StatusText / StatusValue (the removed crosshair readout)
 #endif
 }
