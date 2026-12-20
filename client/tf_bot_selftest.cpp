@@ -176,6 +176,83 @@ QuotaInput Q( int quota, QuotaMode mode, int humans, int bots, int maxp, int kee
 	return in;
 }
 
+// P15ca.21: tf_bot_auto_kick 0 (noAutoKick) and the connecting-human count
+QuotaInput QK( int quota, QuotaMode mode, int humans, int bots, int maxp, int keep, bool noAutoKick, int reb = 0, int sf = 0, bool teams = false, bool mp = true )
+{
+	QuotaInput in = Q( quota, mode, humans, bots, maxp, keep, reb, sf, teams, mp );
+	in.noAutoKick = noAutoKick;
+	return in;
+}
+
+void TestBotQuotaAutoKick( void )
+{
+	QuotaStep s = Decide( QK( 8, QuotaMode::Fill, 1, 6, 8, 1, false ));
+	QuotaStep u = Decide( QK( 8, QuotaMode::Fill, 1, 6, 8, 1, true ));
+	Check( s.add == 0 && s.remove == 0 && s.held == 0 && u.add == 0 && u.remove == 0 && u.held == 0, "autokick: 1 human 6 bots fill 8 -> nothing in both settings" );
+	s = Decide( QK( 8, QuotaMode::Fill, 2, 6, 8, 1, false ));
+	u = Decide( QK( 8, QuotaMode::Fill, 2, 6, 8, 1, true ));
+	Check( s.remove == 1 && s.held == 0, "autokick: checked, a second human pushes one bot out" );
+	Check( u.add == 0 && u.remove == 0 && u.held == 1, "autokick: unchecked, the second human removes nothing (held 1)" );
+	s = Decide( QK( 8, QuotaMode::Fill, 1, 5, 8, 1, false ));
+	u = Decide( QK( 8, QuotaMode::Fill, 1, 5, 8, 1, true ));
+	Check( s.add == 1 && u.add == 1 && s.remove == 0 && u.remove == 0, "autokick: a free slot beyond the kept one is filled in both settings" );
+	u = Decide( QK( 8, QuotaMode::Fill, 1, 6, 8, 1, true ));
+	Check( u.add == 0 && u.remove == 0 && u.held == 0, "autokick: unchecked, a human left -> no bot added into the kept slot" );
+	u = Decide( QK( 0, QuotaMode::Normal, 1, 4, 8, 1, true ));
+	Check( u.remove == 4 && u.held == 0, "autokick: unchecked, quota 0 still removes every bot" );
+	u = Decide( QK( 3, QuotaMode::Normal, 1, 6, 8, 1, true ));
+	Check( u.remove == 3 && u.held == 0, "autokick: unchecked, a lowered quota removes down to it" );
+	u = Decide( QK( 6, QuotaMode::Normal, 1, 6, 4, 1, true ));
+	Check( u.remove == 3 && u.held == 1, "autokick: unchecked, a smaller server removes bots down to maxPlayers - keep" );
+	u = Decide( QK( 8, QuotaMode::Fill, 2, 6, 8, 1, true ));
+	Check( u.add == 0 && FreeSlots( QK( 8, QuotaMode::Fill, 2, 6, 8, 1, true )) == 0, "autokick: a full server adds nothing" );
+	s = Decide( QK( 8, QuotaMode::Fill, 2, 6, 8, 1, false, 4, 2, true ));
+	u = Decide( QK( 8, QuotaMode::Fill, 2, 6, 8, 1, true, 4, 2, true ));
+	Check( s.remove == 1 && s.removeTeam == 1 && u.remove == 0 && u.removeTeam == 0, "autokick: removeTeam only when something is removed; the P15ca.16 team rule is unchanged" );
+	u = Decide( QK( 0, QuotaMode::Normal, 1, 4, 8, 1, true, 3, 1, true ));
+	Check( u.remove == 4 && u.removeTeam == 1, "autokick: unchecked removal by the quota still takes the larger team" );
+	Check( Kept( QK( -3, QuotaMode::Normal, 1, 0, 8, 1, false )) == 0 && Kept( QK( 20, QuotaMode::Normal, 1, 0, 8, 1, false )) == 7 && Kept( QK( 5, QuotaMode::Normal, 1, 0, 8, 1, false )) == 5, "Kept: negative quota 0, clamped to maxPlayers - keep" );
+	Check( Kept( QK( 20, QuotaMode::Fill, 1, 0, 8, 9, false )) == 4 && Kept( QK( 5, QuotaMode::Fill, 1, 0, 8, -2, false )) == 5, "Kept: keepSlot clamped 0..4, both modes" );
+	Check( Kept( QK( 5, QuotaMode::Normal, 1, 0, 8, 1, false, 0, 0, false, false )) == 0 && Kept( QK( 5, QuotaMode::Normal, 1, 0, 1, 1, false )) == 0, "Kept: single-player rules and maxPlayers 1 -> 0" );
+	bool quiet = true;
+	for( int q = -1; q <= 9; q++ )
+		for( int m = 0; m < 2; m++ )
+			for( int h = 0; h <= 3; h++ )
+				for( int b = 0; b <= 9; b++ )
+					for( int nk = 0; nk < 2; nk++ )
+					{
+						const QuotaStep t = Decide( QK( q, m ? QuotaMode::Fill : QuotaMode::Normal, h, b, 8, 1, nk != 0, 0, 0, false, false ));
+						quiet = quiet && t.add == 0 && t.remove == 0 && t.held == 0;
+					}
+	Check( quiet, "autokick: single-player rules do nothing in either setting" );
+	Check( HumansForQuota( 2, 1, 0, 100.0f ) == 3 && HumansForQuota( 4, 0, 3, 10.0f ) == 4 && HumansForQuota( 0, 0, 2, 0.0f ) == 2, "HumansForQuota: spawned + connecting, the floor never lowers it" );
+	Check( HumansForQuota( 1, 0, 3, 59.9f ) == 3 && HumansForQuota( 1, 0, 3, 60.0f ) == 1 && HumansForQuota( 1, 0, 3, 600.0f ) == 1, "HumansForQuota: the return window floor ends at 60 s" );
+}
+
+void TestPendingHumans( void )
+{
+	PendingHumans ph = {};
+	Check( ph.Count( 10.0f ) == 0, "pending: empty" );
+	ph.Connect( 3, 10.0f );
+	ph.Connect( 5, 12.0f );
+	Check( ph.Count( 13.0f ) == 2, "pending: two connecting" );
+	ph.Done( 3 );
+	Check( ph.Count( 13.0f ) == 1, "pending: Done removes one" );
+	Check( ph.Count( 12.0f + kPendingHumanTimeout ) == 1 && ph.Count( 12.5f + kPendingHumanTimeout ) == 0, "pending: counted up to exactly the timeout, not after" );
+	ph.Connect( 5, 200.0f );
+	Check( ph.Count( 500.0f ) == 1 && ph.Count( 500.5f ) == 0, "pending: a reconnect refreshes the time" );
+	ph.Connect( 0, 1.0f );
+	ph.Connect( 33, 1.0f );
+	ph.Connect( -1, 1.0f );
+	ph.Done( 0 );
+	ph.Done( 33 );
+	Check( ph.Count( 2.0f ) == 1, "pending: slots 0, 33 and -1 are ignored" );
+	ph.Connect( 7, 0.0f );
+	Check( ph.Count( 1.0f ) == 2, "pending: a connect at time 0 still counts" );
+	ph.Clear();
+	Check( ph.Count( 2.0f ) == 0, "pending: Clear" );
+}
+
 void TestBotQuota( void )
 {
 	QuotaStep s = Decide( Q( 4, QuotaMode::Normal, 1, 0, 8, 1 ));
@@ -3327,6 +3404,8 @@ void BotSelfTest_f( void )
 	TestBotProfile();
 	TestBotNames();
 	TestBotQuota();
+	TestBotQuotaAutoKick();
+	TestPendingHumans();
 	TestBotSteer();
 	TestBotGoalsRoam();
 	TestBotRoamModes();

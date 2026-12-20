@@ -409,6 +409,7 @@ StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out )
 	if( f.play == GamePlay::TeamDeathmatch ) out.kills = TdmKillsFromSaved( std::to_string( f.kills ).c_str());
 	if( f.play == GamePlay::FreeForAll ) out.kills = FfaKillsFromSaved( std::to_string( f.kills ).c_str());
 	out.fillBots = f.fillBots;
+	out.autoKickBots = f.fillBots ? f.autoKickBots : true;	// P15ca.21: a hidden box has no effect
 	out.botDifficulty = BotDifficultyFromSaved( std::to_string( f.botDifficulty ).c_str());
 	out.spectate = (int)f.spectate >= 0 && f.spectate < Spectate::Count ? f.spectate : kDefaultSpectate;
 
@@ -431,6 +432,7 @@ StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out )
 	}
 	out.settings.push_back( { "tf_bot_quota_mode", f.fillBots ? "fill" : "normal" } );
 	out.settings.push_back( { "tf_bot_quota", f.fillBots ? std::to_string( sp.players ) : std::string( "0" ) } );
+	out.settings.push_back( { "tf_bot_auto_kick", out.autoKickBots ? "1" : "0" } );	// P15ca.21
 	out.settings.push_back( { "tf_bot_difficulty", std::to_string( out.botDifficulty ) } );
 	out.settings.push_back( { "tf_spectate_mode", SpectateSetting( out.spectate ) } );	// P15ca.15: always the last one
 	return StartCheck::Ok;

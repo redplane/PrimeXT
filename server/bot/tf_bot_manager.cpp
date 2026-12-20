@@ -51,6 +51,7 @@ namespace
 cvar_t tf_bot_quota = { "tf_bot_quota", "0", FCVAR_SERVER };
 cvar_t tf_bot_quota_mode = { "tf_bot_quota_mode", "normal", FCVAR_SERVER };
 cvar_t tf_bot_keep_slot = { "tf_bot_keep_slot", "1", FCVAR_SERVER };
+cvar_t tf_bot_auto_kick = { "tf_bot_auto_kick", "1", FCVAR_SERVER };	// P15ca.21: 0 = a joining human never makes a bot leave
 cvar_t tf_bot_difficulty = { "tf_bot_difficulty", "1", FCVAR_SERVER };
 cvar_t tf_bot_join_team = { "tf_bot_join_team", "any", FCVAR_SERVER };
 cvar_t tf_bot_class_chance_min = { "tf_bot_class_chance_min", "40", FCVAR_SERVER };
@@ -236,21 +237,24 @@ char g_names[tf_bot::kMaxNames][tf_bot::kNameLen];
 int g_nameCount = 0;
 float g_quotaAt = 0.0f;		// the next quota check
 float g_levelAt = 0.0f;		// when the level started
+tf_bot::PendingHumans g_pending = {};		// P15ca.21: humans who hold an engine slot but have not spawned yet
+bool g_gone[33] = {};		// P15ca.21: the client of this slot disconnected (its edict stays and ClientDisconnect clears its flags, so it would look like a human): not counted until the slot is connected again
+int g_expectedBack = 0;		// P15ca.21: the humans (spawned + connecting) the last level ended with
 
 int MaxClients( void ) { return gpGlobals->maxClients; }
 
 bool IsHuman( CBaseEntity *e ) { return e && e->IsPlayer() && !FBitSet( e->pev->flags, FL_FAKECLIENT ); }
 
 
-struct Counts { int humans, bots, rebel, sf, humansRebel, humansSf; };
+struct Counts { int humans, bots, rebel, sf, humansRebel, humansSf, pendingHumans; };
 
 Counts Count( void )
 {
-	Counts c = { 0, 0, 0, 0, 0, 0 };
+	Counts c = { 0, 0, 0, 0, 0, 0, 0 };
 	for( int i = 1; i <= MaxClients(); i++ )
 	{
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
-		if( !p || !p->IsPlayer())
+		if( !p || !p->IsPlayer() || g_gone[i] )
 			continue;
 		CTfBot *b = g_bots[i];
 		if( b )
@@ -268,7 +272,14 @@ Counts Count( void )
 			else if( p->m_tfTeam == tf_teams::Team::SpecialForce ) c.humansSf++;
 		}
 	}
+	c.pendingHumans = g_pending.Count( gpGlobals->time );
 	return c;
+}
+
+// P15ca.21: the humans the quota counts (spawned + connecting, and the humans of the last level during the return window)
+int QuotaHumans( const Counts &c )
+{
+	return tf_bot::HumansForQuota( c.humans, c.pendingHumans, g_expectedBack, gpGlobals->time - g_levelAt );
 }
 
 tf_bot::QuotaInput Input( void )
@@ -277,7 +288,7 @@ tf_bot::QuotaInput Input( void )
 	tf_bot::QuotaInput in = {};
 	in.quota = (int)tf_bot_quota.value;
 	in.mode = _stricmp( tf_bot_quota_mode.string, "fill" ) == 0 ? tf_bot::QuotaMode::Fill : tf_bot::QuotaMode::Normal;
-	in.humans = c.humans;
+	in.humans = QuotaHumans( c );
 	in.bots = c.bots;
 	in.maxPlayers = MaxClients();
 	in.keepSlot = (int)tf_bot_keep_slot.value;
@@ -287,6 +298,7 @@ tf_bot::QuotaInput Input( void )
 	in.playersSf = c.humansSf + c.sf;
 	in.teams = g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->HasTeams();
 	in.multiplayerRules = g_pGameRules && g_pGameRules->IsMultiplayer();
+	in.noAutoKick = tf_bot_auto_kick.value == 0.0f;
 	return in;
 }
 
@@ -295,7 +307,7 @@ void SyncQuota( void )
 {
 	const Counts c = Count();
 	const bool fill = _stricmp( tf_bot_quota_mode.string, "fill" ) == 0;
-	CVAR_SET_FLOAT( "tf_bot_quota", (float)( fill ? c.humans + c.bots : c.bots ));
+	CVAR_SET_FLOAT( "tf_bot_quota", (float)( fill ? QuotaHumans( c ) + c.bots : c.bots ));
 }
 
 void LoadNames( void )
@@ -794,6 +806,7 @@ void tf_bot_manager::RegisterCvars( void )
 	CVAR_REGISTER( &tf_bot_quota );
 	CVAR_REGISTER( &tf_bot_quota_mode );
 	CVAR_REGISTER( &tf_bot_keep_slot );
+	CVAR_REGISTER( &tf_bot_auto_kick );
 	CVAR_REGISTER( &tf_bot_difficulty );
 	CVAR_REGISTER( &tf_bot_join_team );
 	CVAR_REGISTER( &tf_bot_class_chance_min );
@@ -861,19 +874,55 @@ void tf_bot_manager::LevelStart( void )
 	g_shieldCheckAt = 0.0f;
 	memset( g_roundCarrier, 0, sizeof( g_roundCarrier ));
 	g_shieldSkipKey = -1;
+	memset( g_gone, 0, sizeof( g_gone ));
 	g_levelAt = gpGlobals->time;
 	g_quotaAt = gpGlobals->time + 2.0f;		// the host is in by then
+	if( g_expectedBack > 0 )
+		ALERT( at_console, "TFBOT quota expect-back humans=%d window=%d\n", g_expectedBack, (int)tf_bot::kReturnWindow );
 }
 
 void tf_bot_manager::LevelEnd( void )
 {
 	for( int i = 0; i < 33; i++ )
 		Remove( i );
+	// P15ca.21: the humans of this level are expected back; the pending list is cleared here (not at the next start) so the ClientConnect the engine makes for each returning client survives
+	const Counts c = ::Count();
+	g_expectedBack = c.humans + c.pendingHumans;
+	g_pending.Clear();
+}
+
+void tf_bot_manager::OnClientConnect( edict_t *e )
+{
+	if( !e || FBitSet( e->v.flags, FL_FAKECLIENT ))
+		return;
+	const int idx = ENTINDEX( e );
+	if( idx < 1 || idx > 32 )
+		return;
+	g_pending.Connect( idx, gpGlobals->time );
+	ALERT( at_console, "TFBOT pending connect slot=%d\n", idx );
+}
+
+void tf_bot_manager::OnPutInServer( edict_t *e )
+{
+	const int idx = e ? ENTINDEX( e ) : 0;
+	if( idx >= 1 && idx < 33 )
+		g_gone[idx] = false;	// the slot holds a spawned client again (a connecting human in a reused slot is counted as pending, not as the old occupant)
+	if( idx < 1 || idx > 32 || g_pending.since[idx] <= 0.0f )
+		return;
+	g_pending.Done( idx );
+	ALERT( at_console, "TFBOT pending done slot=%d why=spawn\n", idx );
 }
 
 void tf_bot_manager::OnDisconnect( edict_t *e )
 {
 	const int idx = e ? ENTINDEX( e ) : 0;
+	if( idx >= 1 && idx < 33 )
+		g_gone[idx] = true;
+	if( idx >= 1 && idx < 33 && g_pending.since[idx] > 0.0f )
+	{
+		g_pending.Done( idx );
+		ALERT( at_console, "TFBOT pending done slot=%d why=drop\n", idx );
+	}
 	if( idx >= 1 && idx < 33 && g_bots[idx] )
 	{
 		ALERT( at_console, "TFBOT disconnect slot=%d\n", idx );
@@ -1262,7 +1311,7 @@ void tf_bot_manager::Frame( void )
 		const tf_bot::QuotaStep st = tf_bot::Decide( in );
 		if( st.add > 0 )
 		{
-			ALERT( at_console, "TFBOT quota want=%d have=%d humans=%d mode=%s\n", tf_bot::Wanted( in ), in.bots, in.humans, in.mode == tf_bot::QuotaMode::Fill ? "fill" : "normal" );
+			ALERT( at_console, "TFBOT quota want=%d have=%d humans=%d mode=%s autokick=%d\n", tf_bot::Wanted( in ), in.bots, in.humans, in.mode == tf_bot::QuotaMode::Fill ? "fill" : "normal", in.noAutoKick ? 0 : 1 );
 			tf_bot::TeamArg team = tf_bot::TeamArg::Auto;
 			tf_bot::ParseTeamArg( tf_bot_join_team.string, team );
 			if( !Add( team, tf_bot::ClampDifficulty( tf_bot_difficulty.value ), nullptr, "quota" ))
@@ -1270,7 +1319,7 @@ void tf_bot_manager::Frame( void )
 		}
 		else if( st.remove > 0 )
 		{
-			ALERT( at_console, "TFBOT quota want=%d have=%d humans=%d mode=%s\n", tf_bot::Wanted( in ), in.bots, in.humans, in.mode == tf_bot::QuotaMode::Fill ? "fill" : "normal" );
+			ALERT( at_console, "TFBOT quota want=%d have=%d humans=%d mode=%s autokick=%d\n", tf_bot::Wanted( in ), in.bots, in.humans, in.mode == tf_bot::QuotaMode::Fill ? "fill" : "normal", in.noAutoKick ? 0 : 1 );
 			int pick = 0;
 			for( int pass = 0; pass < 2 && !pick; pass++ )	// P15ca.16: the larger team may hold only humans: then any bot goes (second pass)
 				for( int i = MaxClients(); i >= 1 && !pick; i-- )		// the last added slot first, from the larger team when there are teams
@@ -1287,7 +1336,19 @@ void tf_bot_manager::Frame( void )
 			KickOne( pick, "quota" );
 		}
 		else
+		{
+			if( st.held > 0 )
+			{
+				static int s_holdHumans = -1, s_holdBots = -1;
+				if( s_holdHumans != in.humans || s_holdBots != in.bots )
+				{
+					s_holdHumans = in.humans;
+					s_holdBots = in.bots;
+					ALERT( at_console, "TFBOT quota hold bots=%d humans=%d want=%d kept=%d why=autokick-off\n", in.bots, in.humans, tf_bot::Wanted( in ), tf_bot::Kept( in ));
+				}
+			}
 			break;
+		}
 	}
 }
 

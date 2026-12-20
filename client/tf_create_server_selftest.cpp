@@ -253,9 +253,9 @@ void TestPlanGame( void )
 {
 	GameForm f = { "My room", GamePlay::Default, "de_dust2_cz", 7, 8, "", "2:20", 100, 10, true, 2 };
 	GamePlan p;
-	bool ok = PlanGame( f, true, p ) == StartCheck::Ok && p.settings.size() == 7 && p.roundSeconds == 140;
-	const char *const names[7] = { "tf_mode", "tf_rounds_target", "mp_roundtime", "tf_bot_quota_mode", "tf_bot_quota", "tf_bot_difficulty", "tf_spectate_mode" };
-	for( size_t i = 0; ok && i < 7; i++ ) ok = p.settings[i].name == names[i];
+	bool ok = PlanGame( f, true, p ) == StartCheck::Ok && p.settings.size() == 8 && p.roundSeconds == 140;
+	const char *const names[8] = { "tf_mode", "tf_rounds_target", "mp_roundtime", "tf_bot_quota_mode", "tf_bot_quota", "tf_bot_auto_kick", "tf_bot_difficulty", "tf_spectate_mode" };
+	for( size_t i = 0; ok && i < 8; i++ ) ok = p.settings[i].name == names[i];
 	Check( ok && Is( p, "tf_mode", "" ) && Is( p, "tf_rounds_target", "7" ) && fabs( atof( p.settings[2].value.c_str()) * 60.0 - 140.0 ) < 0.01 && Is( p, "tf_bot_quota_mode", "fill" ) && Is( p, "tf_bot_quota", "8" ) && Is( p, "tf_bot_difficulty", "2" )
 		&& !Find( p, "mp_tdm_killlimit" ) && !Find( p, "mp_ffa_fraglimit" ), "PlanGame: Default settings in order, no limits" );
 	StartPlan base;
@@ -324,6 +324,36 @@ void TestSpectate( void )
 	Check( PlanGame( f, true, p ) == StartCheck::Ok && Is( p, "tf_spectate_mode", "team" ) && p.spectate == Spectate::TeamLocked, "PlanGame: an out-of-range choice is Team locked" );
 }
 
+// P15ca.21: the "Auto kick bot when real player joins" box becomes tf_bot_auto_kick
+void TestAutoKickSetting( void )
+{
+	GameForm f = { "r", GamePlay::Default, "de_dust2_cz", 5, 8, "", "2:30", 100, 10, true, 1 };
+	GamePlan p;
+	Check( f.autoKickBots == true, "AutoKick: a form built without the field has it on" );
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && Is( p, "tf_bot_auto_kick", "1" ) && p.autoKickBots, "AutoKick: fill on, box on -> 1" );
+	f.autoKickBots = false;
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && Is( p, "tf_bot_auto_kick", "0" ) && !p.autoKickBots, "AutoKick: fill on, box off -> 0" );
+	f.fillBots = false;
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && Is( p, "tf_bot_auto_kick", "1" ) && p.autoKickBots, "AutoKick: fill off, hidden box off -> 1" );
+	f.autoKickBots = true;
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && Is( p, "tf_bot_auto_kick", "1" ) && p.autoKickBots, "AutoKick: fill off, hidden box on -> 1" );
+	const GamePlay plays[3] = { GamePlay::Default, GamePlay::TeamDeathmatch, GamePlay::FreeForAll };
+	const char *const maps[3] = { "de_dust2_cz", "fy_x", "fy_x" };
+	bool ok = true;
+	for( int g = 0; g < 3; g++ )
+	{
+		GameForm h = { "r", plays[g], maps[g], 5, 8, "", "2:30", 100, 10, true, 1 };
+		GamePlan q;
+		ok = ok && PlanGame( h, true, q ) == StartCheck::Ok && q.settings.size() >= 4;
+		if( !ok ) break;
+		size_t k = 0;
+		while( k < q.settings.size() && q.settings[k].name != "tf_bot_quota" ) k++;
+		ok = ok && k + 2 < q.settings.size()
+			&& q.settings[k + 1].name == "tf_bot_auto_kick" && q.settings[k + 2].name == "tf_bot_difficulty" && q.settings.back().name == "tf_spectate_mode";
+	}
+	Check( ok, "AutoKick: after tf_bot_quota and before tf_bot_difficulty in every game play, spectate still last" );
+}
+
 void CreateServerSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -340,6 +370,7 @@ void CreateServerSelfTest_f( void )
 	TestLimitsAndBots();
 	TestPlanGame();
 	TestSpectate();
+	TestAutoKickSetting();
 	gEngfuncs.Con_Printf( "tf_create_server_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
