@@ -1,0 +1,30 @@
+/*
+tf_navmesh_compile.h - Tactical Force P15cb.1: navigation mesh -> waypoint graph compiler (engine-free)
+Original Tactical Force code.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "tf_navmesh_types.h"
+#include "tf_nav_graph.h"
+#include "tf_nav_follow.h"
+
+namespace tf_navmesh_compile
+{
+struct CompileParams { int maxNodes = tf_nav::kMaxNodes; float minRadius = 16.0f, maxRadius = 96.0f; };
+
+struct CompileReport
+{
+	int nodes = 0, links = 0, portals = 0, droppedLinks = 0, coarsened = 0, ladderNodes = 0;
+	int goalNodes = 0, rescueNodes = 0, campNodes = 0, sniperNodes = 0;
+	std::vector<int> areaOfNode;		// per node: the surviving area index; -1 for portal and ladder nodes
+	std::vector<int> nodeOfArea;		// per original area: the node that stands for it (its merge target's node)
+};
+
+// probe may be null (pure tests): no portal insertion. Returns false (graph cleared) for an empty mesh.
+// A Connection of kind Ladder adds nothing: ladders come from Mesh::ladders (bottom / top floors; node origin = floor + kStandOffset).
+bool Compile( const tf_navmesh::Mesh &m, const CompileParams &p, const tf_nav::IReachProbe *probe, tf_nav::Graph &out, CompileReport &rep );
+}
