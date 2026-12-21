@@ -173,7 +173,8 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 	for( const Connection &c : m.conns )
 		if( c.hasPos && c.kind != ConnKind::Walk && c.kind != ConnKind::Ladder ) // jumps, crouch-jumps and drops
 			anchorWant++;
-	const int reserve = std::min( anchorWant, maxNodes / 4 );		// room for the take-off nodes; they are only added while the budget allows
+	const int portalWant = probe ? N / 5 : 0;			// portals: about one per five areas on the measured maps (15 to 21 %)
+	const int reserve = std::min( anchorWant + portalWant, maxNodes / 2 );		// room for the take-off nodes and the portals; they are only added while the budget allows
 	while( alive + ladderNodes + reserve > maxNodes )
 	{
 		int src = -1, dst = -1;
@@ -250,7 +251,8 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 		if( a.attrs & kAreaRescue ) n.flags |= kNodeRescue;
 		if( a.attrs & kAreaSpawnT ) n.flags |= kNodeTerrorist;
 		if( a.attrs & kAreaSpawnCT ) n.flags |= kNodeCounter;
-		const int id = out.AddNode( n );
+		const int id = out.AddNode( n );			// an area node is never held back by maxNodes (the coarsening aims at it); only the graph limit refuses it
+		if( id < 0 ) rep.nodesSkipped++;
 		nodeOfGroup[g] = id;
 		if( id >= 0 )
 			rep.areaOfNode.push_back( g );
@@ -302,6 +304,8 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 		nb.radius = nt.radius = p.minRadius;
 		ln.bottom = out.AddNode( nb );
 		ln.top = out.AddNode( nt );
+		if( ln.bottom < 0 ) rep.nodesSkipped++;
+		if( ln.top < 0 ) rep.nodesSkipped++;
 		if( ln.bottom >= 0 ) { rep.areaOfNode.push_back( -1 ); rep.ladderNodes++; }
 		if( ln.top >= 0 ) { rep.areaOfNode.push_back( -1 ); rep.ladderNodes++; }
 		lad.push_back( ln );
@@ -368,9 +372,12 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 			pn.floor = floor;
 			pn.origin = MakeVec3( floor.x, floor.y, floor.z + kStandOffset );
 			pn.radius = p.minRadius;
-			const int id = out.AddNode( pn );
+			const int id = out.Count() < maxNodes ? out.AddNode( pn ) : -1;
 			if( id < 0 )
-				continue;					// no room: the direct link stays
+			{
+				rep.portalsSkipped++;		// no room: the direct link stays, and it is counted and logged
+				continue;
+			}
 			rep.areaOfNode.push_back( -1 );
 			rep.portals++;
 			PortalInfo pi = { id, a, b, ab, ba };
@@ -447,6 +454,7 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 	}
 
 	rep.nodes = out.Count();
+	rep.wanted = rep.nodes + rep.nodesSkipped + rep.anchorsSkipped + rep.portalsSkipped;
 	for( int i = 0; i < out.Count(); i++ )
 	{
 		const uint32_t f = out.At( i ).flags;

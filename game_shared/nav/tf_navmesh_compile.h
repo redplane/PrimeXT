@@ -18,7 +18,7 @@ struct CompileParams { int maxNodes = tf_nav::kMaxNodes; float minRadius = 16.0f
 
 struct CompileReport
 {
-	int nodes = 0, links = 0, portals = 0, anchors = 0, anchorsSkipped = 0, droppedLinks = 0, coarsened = 0, ladderNodes = 0;
+	int nodes = 0, links = 0, portals = 0, anchors = 0, anchorsSkipped = 0, portalsSkipped = 0, nodesSkipped = 0, wanted = 0, droppedLinks = 0, coarsened = 0, ladderNodes = 0;
 	int goalNodes = 0, rescueNodes = 0, campNodes = 0, sniperNodes = 0;
 	std::vector<int> areaOfNode;		// per node: the surviving area index; -1 for portal and ladder nodes
 	std::vector<int> nodeOfArea;		// per original area: the node that stands for it (its merge target's node)

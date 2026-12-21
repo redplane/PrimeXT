@@ -56,6 +56,10 @@ enum DerivedFlag : uint8_t { kDerivedInWater = 1u << 0, kDerivedNoFloor = 1u << 
 enum LinkDerived : uint8_t { kLinkDerivedDrop = 1u << 0 };
 enum class MoveStyle : uint8_t { Walk, Run, Crouch, Jump, Ladder, Swim, Drop, CrouchJump };
 
-constexpr int kMaxNodes = 1024, kMaxLinks = 8;
+// P15cb.7: kMaxNodes is the limit of a graph (a mesh compiled from the map); kMaxPwfNodes is the limit of the SyPB .pwf format (its MAX_WAYPOINTS),
+// which the parser keeps, so every existing waypoint file loads exactly as before.
+constexpr int kMaxNodes = 4096, kMaxPwfNodes = 1024, kMaxLinks = 8;
+static_assert( kMaxNodes <= 32767, "Link::to is an int16_t" );
+static_assert( kMaxPwfNodes <= kMaxNodes, "a waypoint graph must fit a graph" );
 constexpr float kStepHeight = 18.0f, kStandOffset = 36.0f, kCrouchOffset = 18.0f;
 }

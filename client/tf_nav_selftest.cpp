@@ -283,7 +283,7 @@ void TestSearch( void )
 			if( x + 1 < 32 ) Bi( grid, y * 32 + x, y * 32 + x + 1, 0, 10 );
 			if( y + 1 < 32 ) Bi( grid, y * 32 + x, ( y + 1 ) * 32 + x, 0, 10 );
 		}
-	Check( grid.Count() == kMaxNodes && AddN( grid, 0, 0, 0 ) == -1, "P14b Graph: a 1 024-node graph is full" );
+	Check( grid.Count() == 1024, "P14b Graph: the 32 x 32 grid has 1 024 nodes" );		// P15cb.7: the graph limit is 4 096 now, the fullness check is TestNavLimits
 	Check( FindPath( grid, 0, 1023, foot, nullptr, *sc, *p ) == SearchResult::Found && p->count == 63 && Near( p->cost, 620.0f ), "P14b FindPath: the 1 024-node grid corner to corner is 63 nodes, cost 620" );
 	const float firstCost = p->cost;
 	FindPath( j, j0, j1, foot, nullptr, *sc, *p );		// reuse the scratch for something else, then repeat
@@ -660,6 +660,47 @@ void TestFindPathLinkCost( void )
 	DestroyScratch( sc );
 }
 
+// P15cb.7: the graph limit is 4 096, the .pwf format limit stays 1 024
+void TestNavLimits( void )
+{
+	Check( kMaxNodes == 4096 && kMaxPwfNodes == 1024 && kMaxNodes <= 32767, "P15cb.7 limits: graph 4 096, waypoint file 1 024, link targets fit an int16" );
+	Graph full;
+	for( int i = 0; i < kMaxNodes; i++ ) AddN( full, (float)( i % 64 ), (float)( i / 64 ), 0 );
+	Check( full.Count() == kMaxNodes && AddN( full, 0, 0, 0 ) == -1, "P15cb.7 Graph: a 4 096-node graph is full" );
+	Lnk( full, 0, kMaxNodes - 1, 0, 5.0f );
+	Check( full.At( 0 ).linkCount == 1 && full.At( 0 ).links[0].to == kMaxNodes - 1, "P15cb.7 Graph: a link to node 4 095 round-trips" );
+
+	Graph grid;
+	for( int y = 0; y < 64; y++ )
+		for( int x = 0; x < 64; x++ )
+			AddN( grid, (float)( x * 10 ), (float)( y * 10 ), 0 );
+	for( int y = 0; y < 64; y++ )
+		for( int x = 0; x < 64; x++ )
+		{
+			if( x + 1 < 64 ) Bi( grid, y * 64 + x, y * 64 + x + 1, 0, 10 );
+			if( y + 1 < 64 ) Bi( grid, y * 64 + x, ( y + 1 ) * 64 + x, 0, 10 );
+		}
+	SearchScratch *sc = CreateScratch();
+	Path *p = new Path();
+	Check( grid.Count() == kMaxNodes && FindPath( grid, 0, 4095, kAbilityFootOnly, nullptr, *sc, *p ) == SearchResult::Found && p->count == 127 && Near( p->cost, 1260.0f ),
+		"P15cb.7 FindPath: the 4 096-node grid corner to corner is 127 nodes, cost 1 260" );
+	const float first = p->cost;
+	FindPath( grid, 0, 1, kAbilityFootOnly, nullptr, *sc, *p );
+	FindPath( grid, 4095, 0, kAbilityFootOnly, nullptr, *sc, *p );
+	Check( p->count == 127 && Near( p->cost, first ), "P15cb.7 FindPath: the scratch is reusable on the big graph" );
+	const Graph::Coverage cov = grid.Analyse( kAbilityFootOnly );
+	Check( cov.components == 1 && cov.largest == kMaxNodes, "P15cb.7 Analyse: the big grid is one part" );
+	delete p;
+	DestroyScratch( sc );
+}
+
+void TestPwfLimit( void )
+{
+	Graph g;
+	Check( Parse( MakePwf( 1024 ), "testmap", g ) == tf_nav_pwf::LoadError::None && g.Count() == 1024, "P15cb.7 Parse: a 1 024-node waypoint file still loads" );
+	Check( Parse( MakePwf( 1025 ), "testmap", g ) == tf_nav_pwf::LoadError::BadCount && g.Count() == 0, "P15cb.7 Parse: a 1 025-node waypoint file is still BadCount (the format limit)" );
+}
+
 void TestRealFile( void )
 {
 	std::vector<uint8_t> buf;
@@ -690,6 +731,8 @@ void NavSelfTest_f( void )
 	TestBlacklist();
 	TestLinkBlockers();
 	TestFindPathLinkCost();
+	TestNavLimits();	// P15cb.7
+	TestPwfLimit();
 	TestRealFile();
 	gEngfuncs.Con_Printf( "tf_nav_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
