@@ -272,6 +272,7 @@ bool LoadFromMesh( const tf_navmesh::Mesh &m )
 {
 	tf_navmesh_compile::CompileParams cp;
 	cp.maxNodes = tf_navmesh_world::MaxNodes();
+	cp.spotNodes = true;			// P15cb.3: a cover or sniper spot is its own camp / sniper node
 	if( !tf_navmesh_compile::Compile( m, cp, &tf_nav_world::HullProbe( nullptr ), g_graph, g_report ))
 	{
 		g_graph.Clear();
@@ -302,10 +303,10 @@ static void LogMeshReady( const char *map, const char *what, const tf_navmesh::M
 		if( a.attrs & tf_navmesh::kAreaCrouch ) crouch++;
 		if( a.attrs & tf_navmesh::kAreaWater ) water++;
 	}
-	ALERT( at_console, "TFNAV mesh %s map=%s areas=%d nodes=%d links=%d jump=%d cjump=%d drop=%d ladder=%d crouch=%d water=%d spots=%d samples=%d truncated=%d coarsened=%d portals=%d anchors=%d anchorsSkipped=%d portalsSkipped=%d nodesSkipped=%d droppedLinks=%d seconds=%.3f worstStepMs=%.2f cache=%s\n",
+	ALERT( at_console, "TFNAV mesh %s map=%s areas=%d nodes=%d links=%d jump=%d cjump=%d drop=%d ladder=%d crouch=%d water=%d spots=%d samples=%d truncated=%d coarsened=%d portals=%d anchors=%d anchorsSkipped=%d portalsSkipped=%d nodesSkipped=%d spotNodes=%d spotNodesSkipped=%d camp=%d sniper=%d droppedLinks=%d seconds=%.3f worstStepMs=%.2f cache=%s\n",
 		what, map, (int)m.areas.size(), r.nodes, r.links, jump, cjump, drop, (int)m.ladders.size(), crouch, water, (int)m.spots.size(),
-		m.stats.samples, m.stats.truncated, r.coarsened, r.portals, r.anchors, r.anchorsSkipped, r.portalsSkipped, r.nodesSkipped, r.droppedLinks, seconds, worstMs, cache );
-	if( r.nodesSkipped > 0 || r.anchorsSkipped > 0 || r.portalsSkipped > 0 )
+		m.stats.samples, m.stats.truncated, r.coarsened, r.portals, r.anchors, r.anchorsSkipped, r.portalsSkipped, r.nodesSkipped, r.spotNodes, r.spotNodesSkipped, r.campNodes, r.sniperNodes, r.droppedLinks, seconds, m.stats.spotSeconds, worstMs, cache );
+	if( r.nodesSkipped > 0 || r.anchorsSkipped > 0 || r.portalsSkipped > 0 || r.spotNodesSkipped > 0 )
 		ALERT( at_console, "TFNAV mesh limit map=%s limit=%d wanted=%d nodes=%d nodesSkipped=%d anchorsSkipped=%d portalsSkipped=%d\n", map, tf_navmesh_world::MaxNodes(), r.wanted, r.nodes, r.nodesSkipped, r.anchorsSkipped, r.portalsSkipped );
 }
 

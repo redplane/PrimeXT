@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_navmesh_types.h"
 #include <vector>
 #include <unordered_map>
+#include <memory>
 
 namespace tf_navmesh_gen
 {
@@ -36,6 +37,8 @@ public:
 	virtual int Ladders( Box *out, int max ) const = 0;		// func_ladder boxes
 	virtual int Zones( Zone *out, int max ) const = 0;
 	virtual int Seeds( tf_nav::Vec3 *out, int max ) const = 0;	// spawn / armoury origins (hull centres, not yet dropped to the floor)
+	// P15cb.3: a point trace (a line, no hull): the distance from `from` along the unit vector `dir` to the first solid, or maxLen when nothing is hit
+	virtual float LineLength( const tf_nav::Vec3 &from, const tf_nav::Vec3 &dir, float maxLen ) const = 0;
 };
 
 class IClock { public: virtual ~IClock() {} virtual double Seconds( void ) const = 0; };
@@ -82,6 +85,7 @@ private:
 	void UnitConnect( void );
 	void UnitLadders( void );
 	void UnitZones( void );
+	void UnitSpots( void );
 	void Finish( void );
 	int Walk2( int a, int dir ) const;		// the sample reached by a walk link both ways, or -1
 
@@ -105,5 +109,8 @@ private:
 	std::vector<uint32_t> m_areaFirst, m_areaCount;
 	int m_seedsUsed, m_truncated;
 	tf_navmesh::Mesh m_mesh;
+	struct SpotState;
+	double m_spotSeconds;			// how long the Spots phase took (GenStats::spotSeconds)
+	std::shared_ptr<SpotState> m_spot;			// the Spots phase's working state (the candidates of the current area, the spacing hash)
 };
 }

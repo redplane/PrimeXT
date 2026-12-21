@@ -55,6 +55,7 @@ void Info_f( void )
 	ALERT( at_console, "TFNAV mesh info: source=%s building=%d generation=%d cacheFile=%s(%d bytes) areas=%d conns=%d ladders=%d samples=%d nodes=%d links=%d portals=%d coarsened=%d droppedLinks=%d\n",
 		tf_nav_source::Name( tf_nav_world::Source()), tf_nav_world::Building() ? 1 : 0, tf_nav_world::Generation(), cache ? "present" : "absent", (int)buf.size(),
 		(int)m.areas.size(), (int)m.conns.size(), (int)m.ladders.size(), m.stats.samples, r.nodes, r.links, r.portals, r.coarsened, r.droppedLinks );
+	ALERT( at_console, "TFNAV mesh info: spots=%d spotNodes=%d spotNodesSkipped=%d camp=%d sniper=%d generation=%.3f s of which the spots phase %.3f s\n", (int)m.spots.size(), r.spotNodes, r.spotNodesSkipped, r.campNodes, r.sniperNodes, m.stats.seconds, m.stats.spotSeconds );
 }
 
 void Rebuild_f( void ) { tf_nav_world::RebuildNow(); }
@@ -262,6 +263,9 @@ bool MeshSame( const Mesh &a, const Mesh &b )
 	for( size_t i = 0; i < a.conns.size(); i++ )
 		if( a.conns[i].from != b.conns[i].from || a.conns[i].to != b.conns[i].to || a.conns[i].kind != b.conns[i].kind || a.conns[i].dz != b.conns[i].dz )
 			return false;
+	for( size_t i = 0; i < a.spots.size(); i++ )
+		if( a.spots[i].flags != b.spots[i].flags || a.spots[i].area != b.spots[i].area || a.spots[i].pos.x != b.spots[i].pos.x || a.spots[i].pos.y != b.spots[i].pos.y )
+			return false;
 	for( size_t i = 0; i < a.ladders.size(); i++ )
 		if( a.ladders[i].bottomArea != b.ladders[i].bottomArea || a.ladders[i].topArea != b.ladders[i].topArea )
 			return false;
@@ -403,6 +407,48 @@ void Test_f( void )
 		const tf_navmesh_compile::CompileReport &r = tf_nav_world::MeshReport();
 		snprintf( d, sizeof( d ), "nodes=%d links=%d graph=%d wanted=%d skipped nodes=%d take-offs=%d portals=%d", r.nodes, r.links, g.Count(), r.wanted, r.nodesSkipped, r.anchorsSkipped, r.portalsSkipped );
 		Result( r.nodes <= tf_nav::kMaxNodes && r.nodes == g.Count() && r.nodesSkipped == 0 && r.anchorsSkipped == 0 && r.portalsSkipped == 0, "node-limit", d );
+	}
+
+	// 7. P15cb.3: a map with bomb sites has camp nodes near every site (at least 2 camp or sniper nodes within 1 024 u of a goal node)
+	{
+		const tf_navmesh_compile::CompileReport &r = tf_nav_world::MeshReport();
+		int goals = 0, worst = 1 << 30;
+		for( int gi = 0; gi < g.Count(); gi++ )
+		{
+			if( !( g.At( gi ).flags & tf_nav::kNodeGoal )) continue;
+			goals++;
+			int camps = 0;
+			for( int i = 0; i < g.Count(); i++ )
+			{
+				if( !( g.At( i ).flags & ( tf_nav::kNodeCamp | tf_nav::kNodeSniper ))) continue;
+				const tf_nav::Vec3 &a = g.At( gi ).floor, &b = g.At( i ).floor;
+				const float dx = a.x - b.x, dy = a.y - b.y;
+				if( sqrtf( dx * dx + dy * dy ) <= 1024.0f && fabsf( a.z - b.z ) <= 512.0f ) camps++;
+			}
+			worst = std::min( worst, camps );
+		}
+		snprintf( d, sizeof( d ), "%d goal nodes, fewest camp/sniper nodes within 1024 u of one: %d, spot nodes=%d (skipped %d) camp=%d sniper=%d", goals, goals ? worst : 0, r.spotNodes, r.spotNodesSkipped, r.campNodes, r.sniperNodes );
+		Result( goals == 0 || ( worst >= 2 && r.spotNodesSkipped == 0 ), "camp-near-sites", d );
+	}
+
+	// 8. P15cb.3: the spot ranges of the areas cover the spot list exactly and every spot lies inside its area
+	{
+		size_t next = 0;
+		int bad = 0;
+		for( size_t i = 0; i < m.areas.size(); i++ )
+		{
+			const Area &a = m.areas[i];
+			if( a.spotCount == 0 ) continue;
+			if( a.firstSpot != next ) bad++;
+			next = a.firstSpot + a.spotCount;
+			for( uint32_t k = 0; k < a.spotCount && a.firstSpot + k < m.spots.size(); k++ )
+			{
+				const Spot &sp = m.spots[a.firstSpot + k];
+				if( sp.area != i || sp.pos.x < a.lo.x - 0.1f || sp.pos.x > a.hi.x + 0.1f || sp.pos.y < a.lo.y - 0.1f || sp.pos.y > a.hi.y + 0.1f ) bad++;
+			}
+		}
+		snprintf( d, sizeof( d ), "%d spots in the mesh, %d inconsistencies", (int)m.spots.size(), bad );
+		Result( bad == 0 && next == m.spots.size(), "spot-ranges", d );
 	}
 
 	ALERT( at_console, "TFTEST navmesh passed %d failed %d\n", g_pass, g_fail );

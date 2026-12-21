@@ -57,6 +57,14 @@ public:
 		return out;
 	}
 
+	float LineLength( const tf_nav::Vec3 &from, const tf_nav::Vec3 &dir, float maxLen ) const override
+	{
+		TraceResult tr;
+		const Vector a( from.x, from.y, from.z );
+		UTIL_TraceLine( a, a + Vector( dir.x, dir.y, dir.z ) * maxLen, ignore_monsters, nullptr, &tr );
+		return tr.fStartSolid ? 0.0f : tr.flFraction * maxLen;
+	}
+
 	Contents PointContents( const tf_nav::Vec3 &p ) const override
 	{
 		const int c = UTIL_PointContents( Vector( p.x, p.y, p.z ));
