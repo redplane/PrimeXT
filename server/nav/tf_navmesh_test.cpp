@@ -334,7 +334,14 @@ void Test_f( void )
 	static const char *const kSpawnClasses[] = { "info_player_start", "info_player_deathmatch" };
 	for( const char *cls : kSpawnClasses )
 		for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, cls )) != nullptr; )
-			spawns.push_back( Vector( e->pev->origin.x, e->pev->origin.y, e->pev->origin.z - 36.0f ));
+		{
+			// P15cb.8: a spawn point hovers above the floor on many maps (de_crossfire: up to 76 u; the game drops the player on spawn), so the check
+			// takes the feet where the standing hull comes to rest under the point, not the point minus 36 u
+			TraceResult tr;
+			UTIL_TraceHull( e->pev->origin, e->pev->origin - Vector( 0, 0, 300.0f ), ignore_monsters, human_hull, nullptr, &tr );
+			const float feetZ = ( tr.fStartSolid || tr.flFraction >= 1.0f ) ? e->pev->origin.z - 36.0f : tr.vecEndPos.z - 36.0f;
+			spawns.push_back( Vector( e->pev->origin.x, e->pev->origin.y, feetZ ));
+		}
 
 	// 2. every spawn has an area under it
 	{
@@ -343,8 +350,26 @@ void Test_f( void )
 		for( const Vector &s : spawns )
 		{
 			if( AreaUnder( m, s.x, s.y, s.z ) >= 0 ) under++;
-			else if( shown++ < 4 )
+			else if( shown++ < 16 )
+			{
 				ALERT( at_console, "TFTEST navmesh spawn without an area at (%.0f %.0f %.0f) contents=%d\n", s.x, s.y, s.z, UTIL_PointContents( s + Vector( 0, 0, 36 )));
+			if( shown <= 16 )
+			{
+				TraceResult t1, t2;
+				const Vector o = s + Vector( 0, 0, 36 );
+				UTIL_TraceHull( o, o - Vector( 0, 0, 300 ), ignore_monsters, head_hull, nullptr, &t1 );
+				UTIL_TraceHull( o, o, ignore_monsters, human_hull, nullptr, &t2 );
+				ALERT( at_console, "TFTEST navmesh   crouch-hull drop: frac=%.3f startsolid=%d endz=%.0f normalz=%.2f; standing hull at the point: startsolid=%d allsolid=%d\n", t1.flFraction, (int)t1.fStartSolid, t1.vecEndPos.z, t1.vecPlaneNormal.z, (int)t2.fStartSolid, (int)t2.fAllSolid );
+				int nearN = 0;
+				for( size_t i = 0; i < m.areas.size() && nearN < 3; i++ )
+				{
+					const Area &a2 = m.areas[i];
+					if( s.x < a2.lo.x - 48 || s.x > a2.hi.x + 48 || s.y < a2.lo.y - 48 || s.y > a2.hi.y + 48 ) continue;
+					ALERT( at_console, "TFTEST navmesh   near area %d lo=(%.0f %.0f) hi=(%.0f %.0f) floorz=%.0f attrs=%d\n", (int)i, a2.lo.x, a2.lo.y, a2.hi.x, a2.hi.y, AreaFloorZ( a2, s.x, s.y ), (int)a2.attrs );
+					nearN++;
+				}
+			}
+			}
 		}
 		snprintf( d, sizeof( d ), "%d of %d spawns have an area", under, (int)spawns.size());
 		Result( under == (int)spawns.size(), "spawn-area", d );
