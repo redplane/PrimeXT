@@ -67,7 +67,7 @@ LoadError Parse( const uint8_t *data, size_t size, const char *expectedMap, Grap
 	if( version != kVersion )
 		return LoadError::BadVersion;
 	const int count = I32( data + 12 );
-	if( count < 1 || count > kMaxNodes )
+	if( count < 1 || count > kMaxPwfNodes )
 		return LoadError::BadCount;
 	if( size != (size_t)kHeaderSize + (size_t)count * kRecordSize )
 		return LoadError::SizeMismatch;

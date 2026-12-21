@@ -21,6 +21,7 @@ namespace tf_navmesh_world
 void RegisterCvars( void );			// GameDLLInit: test build only registers the tf_dev_navmesh* cvars and commands
 bool MeshEnabled( void );			// real build: always; test build: tf_dev_navmesh != 0
 bool IgnorePwf( void );				// test build: tf_dev_navmesh_ignore_pwf != 0 (the waypoint file counts as missing); real build: false
+int MaxNodes( void );				// the graph limit the compiler honours: tf_nav::kMaxNodes (test build: tf_dev_navmesh_maxnodes when above 0)
 double BudgetSeconds( void );		// the per-frame build budget: real build 4 ms, test build tf_dev_navmesh_budget_ms
 double LoadBudgetSeconds( void );	// how long a build runs inside the level start: real build 2 s, test build tf_dev_navmesh_load_ms
 tf_navmesh::Params CurrentParams( void );		// from the live sv_stepsize and sv_gravity

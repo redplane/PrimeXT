@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "filesystem_utils.h"
 #include "nav/tf_navmesh_world.h"
 #include <chrono>
+#include <algorithm>
 #include <string.h>
 #include <stdio.h>
 #include <memory>
@@ -28,6 +29,7 @@ cvar_t tf_dev_navmesh_ignore_pwf = { "tf_dev_navmesh_ignore_pwf", "0", FCVAR_SER
 cvar_t tf_dev_navmesh_show = { "tf_dev_navmesh_show", "0", FCVAR_SERVER };			// 1 areas, 2 + connections
 cvar_t tf_dev_navmesh_budget_ms = { "tf_dev_navmesh_budget_ms", "4", FCVAR_SERVER };	// per-frame build budget, 1 .. 50
 cvar_t tf_dev_navmesh_ignore_cjump = { "tf_dev_navmesh_ignore_cjump", "0", FCVAR_SERVER };	// 1 = no crouch-jump links (the generator as before P15cb.6, for before / after comparisons)
+cvar_t tf_dev_navmesh_maxnodes = { "tf_dev_navmesh_maxnodes", "0", FCVAR_SERVER };	// test build: a smaller graph limit than kMaxNodes (0 = the real limit), to see the TFNAV mesh limit line
 cvar_t tf_dev_navmesh_load_ms = { "tf_dev_navmesh_load_ms", "2000", FCVAR_SERVER };	// how long a build may run inside the level start (0 = go to the background at once)
 
 namespace
@@ -159,6 +161,13 @@ namespace tf_navmesh_world
 {
 bool MeshEnabled( void ) { return !tf_build::kTestBuild || tf_dev_navmesh.value != 0.0f; }
 bool IgnorePwf( void ) { return tf_build::kTestBuild && tf_dev_navmesh_ignore_pwf.value != 0.0f; }
+
+int MaxNodes( void )
+{
+	if( tf_build::kTestBuild && tf_dev_navmesh_maxnodes.value >= 1.0f )
+		return std::min( (int)tf_dev_navmesh_maxnodes.value, tf_nav::kMaxNodes );
+	return tf_nav::kMaxNodes;
+}
 
 double BudgetSeconds( void )
 {

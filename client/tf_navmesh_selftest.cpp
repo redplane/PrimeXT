@@ -569,8 +569,10 @@ void TestNavMeshCompileBudget( void )
 	tf_nav::Graph g;
 	CompileReport r;
 	Mesh m;
+	CompileParams lim;
+	lim.maxNodes = 1024;			// P15cb.7: the graph limit is 4 096 now; these cases keep testing the coarsening at 1 024
 	MakeGrid( m, 40 );
-	CheckT( Build( m, g, r ) && g.Count() <= tf_nav::kMaxNodes && r.nodes == g.Count(), "NavMeshCompileBudget: 1 600 areas fit 1 024 nodes" );
+	CheckT( Build( m, g, r, NULL, lim ) && g.Count() <= 1024 && r.nodes == g.Count(), "NavMeshCompileBudget: 1 600 areas fit 1 024 nodes" );
 	CheckT( r.coarsened == 1600 - g.Count() && r.coarsened > 0, "NavMeshCompileBudget: coarsened is reported" );
 	const tf_nav::Graph::Coverage cov = g.Analyse( tf_nav::kAbilityPlayerLike );
 	CheckT( cov.components == 1 && cov.largest == g.Count(), "NavMeshCompileBudget: one strongly connected component" );
@@ -583,7 +585,7 @@ void TestNavMeshCompileBudget( void )
 	CheckT( linksOk, "NavMeshCompileBudget: at most 8 links per node" );
 
 	MakeGrid( m, 40, 20 );
-	Build( m, g, r );
+	Build( m, g, r, NULL, lim );
 	bool attrs = r.coarsened > 0 && mapped;
 	for( int j = 0; j < 40; j++ )
 		for( int i = 0; i < 40; i++ )
@@ -1219,6 +1221,56 @@ void TestNavMeshGenCrouchJumpToGraph( void )
 	tf_nav::DestroyScratch( sc );
 }
 
+void TestNavMeshCompileLimit( void )
+{
+	tf_nav::Graph g;
+	CompileReport r;
+	Mesh m;
+	MakeGrid( m, 60 );		// 3 600 areas: over the old limit of 1 024, under the graph limit
+	CheckT( Build( m, g, r ) && g.Count() == 3600 && r.coarsened == 0 && r.nodesSkipped == 0 && r.wanted == 3600, "NavMeshCompileLimit: 3 600 areas fit the 4 096 graph limit with no coarsening" );
+	const tf_nav::Graph::Coverage cov = g.Analyse( tf_nav::kAbilityPlayerLike );
+	CheckT( cov.components == 1 && cov.largest == 3600, "NavMeshCompileLimit: and stay one strongly connected part" );
+
+	// skipped counters: area nodes over the graph limit (65 x 65 = 4 225 areas, coarsening cannot help a mesh with a different attribute everywhere)
+	m.Clear();
+	for( int j = 0; j < 65; j++ )
+		for( int i = 0; i < 65; i++ )
+			AddArea( m, i * 32.0f, j * 32.0f, i * 32.0f + 32.0f, j * 32.0f + 32.0f, 0.0f, (uint16_t)(( i + j ) & 1 ? kAreaCrouch : 0 ));
+	for( int j = 0; j < 65; j++ )
+		for( int i = 0; i < 65; i++ )
+		{
+			if( i + 1 < 65 ) Bi( m, j * 65 + i, j * 65 + i + 1 );
+			if( j + 1 < 65 ) Bi( m, j * 65 + i, ( j + 1 ) * 65 + i );
+		}
+	Build( m, g, r );
+	CheckT( g.Count() == tf_nav::kMaxNodes && r.nodesSkipped == 4225 - tf_nav::kMaxNodes && r.wanted == 4225, "NavMeshCompileLimit: area nodes over the graph limit are counted, not silently lost" );
+
+	// portals over the limit: two areas, the probe rejects the walk, no room for the portal node
+	m.Clear(); AddArea( m, 0, 0, 64, 64, 0 ); AddArea( m, 64, 0, 128, 64, 0 ); Bi( m, 0, 1 );
+	FakeProbe reject( true );
+	CompileParams cp;
+	cp.maxNodes = 2;
+	Build( m, g, r, &reject, cp );
+	CheckT( g.Count() == 2 && r.portals == 0 && r.portalsSkipped == 1 && r.wanted == 3, "NavMeshCompileLimit: a portal that does not fit is counted (portalsSkipped)" );
+	cp.maxNodes = 3;
+	Build( m, g, r, &reject, cp );
+	CheckT( g.Count() == 3 && r.portals == 1 && r.portalsSkipped == 0 && r.wanted == 3, "NavMeshCompileLimit: the same portal fits when there is room" );
+
+	// the take-off skip is counted as before and in wanted
+	m.Clear(); AddArea( m, 0, 0, 200, 200, 0 ); AddArea( m, 200, 0, 400, 200, 30 );
+	Conn( m, 0, 1, ConnKind::JumpUp, 30 );
+	m.conns.back().outPos = tf_nav::MakeVec3( 176, 100, 0 ); m.conns.back().inPos = tf_nav::MakeVec3( 224, 100, 30 ); m.conns.back().hasPos = 1;
+	cp.maxNodes = 2;
+	Build( m, g, r, NULL, cp );
+	CheckT( r.anchorsSkipped == 1 && r.wanted == 3, "NavMeshCompileLimit: a skipped take-off node is counted in wanted" );
+
+	// the coarsening reserve counts the portals: a probe makes a tight map coarsen rather than lose its portals
+	MakeGrid( m, 10 );
+	cp.maxNodes = 110;
+	Build( m, g, r, &reject, cp );
+	CheckT( r.coarsened >= 10, "NavMeshCompileLimit: with a probe the reserve (one portal per five areas) makes a tight map coarsen first" );
+}
+
 void NavMeshSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1243,6 +1295,7 @@ void NavMeshSelfTest_f( void )
 	TestNavMeshGenCrossing();
 	TestNavMeshGenCrouchJump();	// P15cb.6
 	TestNavMeshCompileCrouchJump();
+	TestNavMeshCompileLimit();	// P15cb.7
 	TestNavMeshGenCrouchJumpToGraph();
 	gEngfuncs.Con_Printf( "tf_navmesh_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }

@@ -24,11 +24,12 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_navmesh_file.h"
 #include <vector>
 #include <algorithm>
+#include <chrono>
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
 
-extern cvar_t tf_dev_navmesh, tf_dev_navmesh_ignore_pwf, tf_dev_navmesh_show, tf_dev_navmesh_budget_ms, tf_dev_navmesh_load_ms, tf_dev_navmesh_ignore_cjump;
+extern cvar_t tf_dev_navmesh, tf_dev_navmesh_ignore_pwf, tf_dev_navmesh_show, tf_dev_navmesh_budget_ms, tf_dev_navmesh_load_ms, tf_dev_navmesh_ignore_cjump, tf_dev_navmesh_maxnodes;
 
 using namespace tf_navmesh;
 
@@ -57,6 +58,48 @@ void Info_f( void )
 }
 
 void Rebuild_f( void ) { tf_nav_world::RebuildNow(); }
+
+// tf_test_navperf [searches]: P15cb.7 cost check on the live graph: timed A* searches between far node pairs (player-like abilities), the worst single search, the worst
+// batch of 8 (the per-frame cap of tf_nav_world), the parts cache build; limits: one search 2 ms, a batch of 8 8 ms
+void NavPerf_f( void )
+{
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	if( !tf_nav_world::Loaded() || g.Count() < 2 )
+	{
+		ALERT( at_console, "TFTEST navperf not loaded\n" );
+		return;
+	}
+	const int n = CMD_ARGC() > 1 ? std::max( 8, atoi( CMD_ARGV( 1 )) ) : 400;
+	tf_nav::SearchScratch *sc = tf_nav::CreateScratch();
+	tf_nav::Path *p = new tf_nav::Path();
+	unsigned seed = 12345u;
+	auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return (int)( seed >> 8 ); };
+	using Clock = std::chrono::steady_clock;
+	double total = 0.0, worst = 0.0, batch = 0.0, worstBatch = 0.0;
+	int found = 0, inBatch = 0, visitedNodes = 0;
+	for( int i = 0; i < n; i++ )
+	{
+		const int a = rnd() % g.Count(), b = rnd() % g.Count();
+		const Clock::time_point t0 = Clock::now();
+		const tf_nav::SearchResult r = tf_nav::FindPath( g, a, b, tf_nav::kAbilityPlayerLike, nullptr, *sc, *p );
+		const double ms = std::chrono::duration<double, std::milli>( Clock::now() - t0 ).count();
+		total += ms;
+		worst = std::max( worst, ms );
+		batch += ms;
+		if( ++inBatch == 8 ) { worstBatch = std::max( worstBatch, batch ); batch = 0.0; inBatch = 0; }
+		if( r == tf_nav::SearchResult::Found ) { found++; visitedNodes += p->count; }
+	}
+	std::vector<int> comp;
+	const Clock::time_point t1 = Clock::now();
+	const int parts = g.Components( tf_nav::kAbilityPlayerLike, comp );
+	const double partsMs = std::chrono::duration<double, std::milli>( Clock::now() - t1 ).count();
+	char d[240];
+	snprintf( d, sizeof( d ), "nodes=%d searches=%d found=%d meanPathNodes=%.0f mean=%.3f ms worst=%.3f ms worstBatchOf8=%.3f ms partsBuild=%.3f ms (%d parts)",
+		g.Count(), n, found, found ? (float)visitedNodes / found : 0.0f, total / n, worst, worstBatch, partsMs, parts );
+	ALERT( at_console, "TFTEST navperf %s %s\n", ( worst <= 2.0 && worstBatch <= 8.0 ) ? "pass" : "fail", d );
+	delete p;
+	tf_nav::DestroyScratch( sc );
+}
 
 // tf_dev_navmesh_bounds: the box of the mesh and the player spawns (to pick screenshot points)
 void Bounds_f( void )
@@ -292,8 +335,13 @@ void Test_f( void )
 	// 2. every spawn has an area under it
 	{
 		int under = 0;
+		int shown = 0;
 		for( const Vector &s : spawns )
+		{
 			if( AreaUnder( m, s.x, s.y, s.z ) >= 0 ) under++;
+			else if( shown++ < 4 )
+				ALERT( at_console, "TFTEST navmesh spawn without an area at (%.0f %.0f %.0f) contents=%d\n", s.x, s.y, s.z, UTIL_PointContents( s + Vector( 0, 0, 36 )));
+		}
 		snprintf( d, sizeof( d ), "%d of %d spawns have an area", under, (int)spawns.size());
 		Result( under == (int)spawns.size(), "spawn-area", d );
 	}
@@ -353,8 +401,8 @@ void Test_f( void )
 	// 6. the compile report fits the graph limits
 	{
 		const tf_navmesh_compile::CompileReport &r = tf_nav_world::MeshReport();
-		snprintf( d, sizeof( d ), "nodes=%d links=%d graph=%d", r.nodes, r.links, g.Count());
-		Result( r.nodes <= tf_nav::kMaxNodes && r.nodes == g.Count(), "node-limit", d );
+		snprintf( d, sizeof( d ), "nodes=%d links=%d graph=%d wanted=%d skipped nodes=%d take-offs=%d portals=%d", r.nodes, r.links, g.Count(), r.wanted, r.nodesSkipped, r.anchorsSkipped, r.portalsSkipped );
+		Result( r.nodes <= tf_nav::kMaxNodes && r.nodes == g.Count() && r.nodesSkipped == 0 && r.anchorsSkipped == 0 && r.portalsSkipped == 0, "node-limit", d );
 	}
 
 	ALERT( at_console, "TFTEST navmesh passed %d failed %d\n", g_pass, g_fail );
@@ -370,9 +418,11 @@ void tf_navmesh_world::RegisterCvars( void )
 	CVAR_REGISTER( &tf_dev_navmesh_show );
 	CVAR_REGISTER( &tf_dev_navmesh_budget_ms );
 	CVAR_REGISTER( &tf_dev_navmesh_load_ms );
+	CVAR_REGISTER( &tf_dev_navmesh_maxnodes );
 	CVAR_REGISTER( &tf_dev_navmesh_ignore_cjump );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_info", Info_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_rebuild", Rebuild_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_navperf", NavPerf_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_spoil", Spoil_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_components", Components_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_navmesh_goto", Goto_f );
