@@ -259,7 +259,7 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 	}
 	for( const Spot &s : m.spots )
 	{
-		if( s.area >= (uint32_t)N )
+		if( p.spotNodes || s.area >= (uint32_t)N )
 			continue;
 		const int id = nodeOfGroup[Find( (int)s.area )];
 		if( id < 0 )
@@ -387,6 +387,42 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 		}
 	}
 
+	// ---- spot nodes (P15cb.3): a leaf node at each cover or sniper spot, only while the budget allows ----
+	std::vector<std::vector<int>> spotsOf( groupNodes );
+	if( p.spotNodes )
+	{
+		for( const Spot &s : m.spots )
+		{
+			if( s.area >= (uint32_t)N || !( s.flags & ( kSpotCover | kSpotSniper | kSpotIdealSniper )))
+				continue;
+			const int an = nodeOfGroup[Find( (int)s.area )];
+			if( an < 0 )
+				continue;
+			if( out.Count() >= maxNodes )
+			{
+				rep.spotNodesSkipped++;
+				continue;
+			}
+			const bool crouch = ( m.areas[s.area].attrs & kAreaCrouch ) != 0;
+			Node sn = {};
+			sn.floor = s.pos;
+			sn.origin = MakeVec3( s.pos.x, s.pos.y, s.pos.z + ( crouch ? kCrouchOffset : kStandOffset ));
+			sn.radius = p.minRadius;
+			if( crouch ) sn.flags |= kNodeCrouch;
+			if( s.flags & kSpotCover ) sn.flags |= kNodeCamp;
+			if( s.flags & ( kSpotSniper | kSpotIdealSniper )) sn.flags |= kNodeSniper;
+			const int id = out.AddNode( sn );
+			if( id < 0 )
+			{
+				rep.spotNodesSkipped++;
+				continue;
+			}
+			rep.areaOfNode.push_back( -1 );
+			rep.spotNodes++;
+			spotsOf[an].push_back( id );
+		}
+	}
+
 	// ---- links ----
 	auto Add = [&]( int from, int to, uint16_t flags, uint8_t derived ) {
 		Link l = {};
@@ -432,7 +468,7 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 	for( int n = 0; n < groupNodes; n++ )
 	{
 		std::vector<Cand> &mand = mandatory[n];
-		int slots = kMaxLinks;
+		int slots = kMaxLinks - (int)spotsOf[n].size();		// room for the links to the spot nodes
 		for( size_t i = 0; i < mand.size(); i++ )
 		{
 			if( slots > 0 ) { Add( n, mand[i].to, mand[i].flags, mand[i].derived ); slots--; }
@@ -444,6 +480,11 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 		std::sort( kept.begin(), kept.end(), []( const Cand &a, const Cand &b ) { return a.to < b.to; } );
 		for( const Cand &c : kept )
 			Add( n, c.to, c.flags, c.derived );
+		for( int sid : spotsOf[n] )
+		{
+			Add( n, sid, 0, 0 );
+			Add( sid, n, 0, 0 );
+		}
 	}
 	for( const AnchorInfo &ai : anchors )
 		Add( ai.node, ai.toNode, ai.flags, ai.derived );
@@ -454,7 +495,7 @@ bool Compile( const Mesh &m, const CompileParams &p, const IReachProbe *probe, G
 	}
 
 	rep.nodes = out.Count();
-	rep.wanted = rep.nodes + rep.nodesSkipped + rep.anchorsSkipped + rep.portalsSkipped;
+	rep.wanted = rep.nodes + rep.nodesSkipped + rep.anchorsSkipped + rep.portalsSkipped + rep.spotNodesSkipped;
 	for( int i = 0; i < out.Count(); i++ )
 	{
 		const uint32_t f = out.At( i ).flags;

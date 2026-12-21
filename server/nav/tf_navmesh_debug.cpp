@@ -1,7 +1,7 @@
 /*
 tf_navmesh_debug.cpp - Tactical Force P15cb.2: tf_dev_navmesh_show (test build only)
 tf_dev_navmesh_show 1 draws the area outlines near the listen-server host (green walk, yellow crouch, blue water, red bomb site, orange VIP zone,
-white rescue), 2 adds the connections (jump-up red, drop purple, ladder cyan). The compiled graph is still shown by tf_nav_show.
+white rescue), 2 adds the connections (jump-up red, drop purple, ladder cyan), 3 the outlines and the spots (cover green, sniper blue, ideal sniper cyan, exposed grey). The compiled graph is still shown by tf_nav_show.
 Original Tactical Force code.
 
 This program is free software: you can redistribute it and/or modify
@@ -103,7 +103,23 @@ void Build( edict_t *host, int level, float radius )
 		g_segs.push_back( { ne, se, r, g, b, 8 } );
 		g_segs.push_back( { se, sw, r, g, b, 8 } );
 		g_segs.push_back( { sw, nw, r, g, b, 8 } );
-		if( level < 2 )
+		if( level == 3 )
+		{
+			// P15cb.3: the spots of the area: a post and a cross; cover green, sniper blue, ideal sniper cyan, exposed grey
+			for( uint32_t k = 0; k < a.spotCount; k++ )
+			{
+				const Spot &sp = m.spots[a.firstSpot + k];
+				int sr = 0, sg = 255, sb = 0;
+				if( sp.flags & kSpotIdealSniper ) { sr = 0; sg = 255; sb = 255; }
+				else if( sp.flags & kSpotSniper ) { sr = 0; sg = 64; sb = 255; }
+				else if( !( sp.flags & kSpotCover )) { sr = 128; sg = 128; sb = 128; }
+				const Vector f( sp.pos.x, sp.pos.y, sp.pos.z + 2.0f );
+				g_segs.push_back( { f, f + Vector( 0, 0, 72 ), sr, sg, sb, 12 } );
+				g_segs.push_back( { f + Vector( -20, 0, 4 ), f + Vector( 20, 0, 4 ), sr, sg, sb, 12 } );
+				g_segs.push_back( { f + Vector( 0, -20, 4 ), f + Vector( 0, 20, 4 ), sr, sg, sb, 12 } );
+			}
+		}
+		if( level != 2 )
 			continue;
 		const tf_nav::Vec3 ca = AreaCentre( a );
 		for( uint32_t k = 0; k < a.connCount; k++ )

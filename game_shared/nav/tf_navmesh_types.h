@@ -15,7 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_navmesh
 {
 constexpr int kFileVersion = 2;						// 2 (P15cb.4): a connection carries its crossing points
-constexpr int kGeneratorVersion = 3;				// bump when the generator's output changes (P15cb.2, P15cb.3)
+constexpr int kGeneratorVersion = 4;				// bump when the generator's output changes (P15cb.2, P15cb.3: 4 = tactical spots)
 constexpr int kMaxAreas = 65535, kMaxConnections = 1048576, kMaxLadders = 1024, kMaxSpots = 65535;
 constexpr uint32_t kMaxFileBytes = 32u * 1024u * 1024u;
 
@@ -34,7 +34,7 @@ struct Connection { uint32_t from, to; ConnKind kind; float dz; tf_nav::Vec3 out
 struct Ladder { tf_nav::Vec3 bottom, top; uint32_t bottomArea, topArea; };
 struct Spot { tf_nav::Vec3 pos; uint8_t flags; uint32_t area; };
 struct Params { float sampleStep, stepHeight, jumpUp, maxDrop, minNormalZ, standHeight, crouchHeight, halfWidth; int maxAreaSamples; float crouchJumpUp; };
-struct GenStats { int samples, areas, connections, jumpUp, drops, ladders, crouch, water, spots, seeds, truncated, crouchJumps; float seconds; };
+struct GenStats { int samples, areas, connections, jumpUp, drops, ladders, crouch, water, spots, seeds, truncated, crouchJumps; float seconds; float spotSeconds; };
 
 struct Mesh
 {

@@ -14,13 +14,15 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_navmesh_compile
 {
-struct CompileParams { int maxNodes = tf_nav::kMaxNodes; float minRadius = 16.0f, maxRadius = 96.0f; };
+// spotNodes (P15cb.3): each cover or sniper spot of the mesh becomes its own leaf node at the spot, flagged camp / sniper, linked both ways to its area's node
+// (the area node is not flagged); false (the default): the flags go on the area's node, as before.
+struct CompileParams { int maxNodes = tf_nav::kMaxNodes; float minRadius = 16.0f, maxRadius = 96.0f; bool spotNodes = false; };
 
 struct CompileReport
 {
 	int nodes = 0, links = 0, portals = 0, anchors = 0, anchorsSkipped = 0, portalsSkipped = 0, nodesSkipped = 0, wanted = 0, droppedLinks = 0, coarsened = 0, ladderNodes = 0;
-	int goalNodes = 0, rescueNodes = 0, campNodes = 0, sniperNodes = 0;
-	std::vector<int> areaOfNode;		// per node: the surviving area index; -1 for portal and ladder nodes
+	int goalNodes = 0, rescueNodes = 0, campNodes = 0, sniperNodes = 0, spotNodes = 0, spotNodesSkipped = 0;
+	std::vector<int> areaOfNode;		// per node: the surviving area index; -1 for portal, ladder, take-off and spot nodes
 	std::vector<int> nodeOfArea;		// per original area: the node that stands for it (its merge target's node)
 };
 

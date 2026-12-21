@@ -516,6 +516,13 @@ int CTfBot::PickCamp( CBasePlayer *pl, const Vector &centre )
 	if( node < 0 )
 		node = tf_nav_world::NearestReachableNode( centre, tf_bot_nav::kMask, m_edict );
 	tf_bot_team::ClaimCamp( node, m_index );
+	if( node >= 0 )
+	{
+		bool camp, sniper, tT, tCt;
+		tf_bot_map::NodeFlags( node, camp, sniper, tT, tCt );
+		const Vector f = tf_bot_map::Floor( node );
+		ALERT( at_console, "TFBOT camp pick slot=%d node=%d camp=%d sniper=%d floor=(%.0f %.0f %.0f) fromSite=%.0f candidates=%d\n", m_index, node, camp ? 1 : 0, sniper ? 1 : 0, f.x, f.y, f.z, ( f - centre ).Length2D(), n );
+	}
 	return node;
 }
 
@@ -540,6 +547,11 @@ void CTfBot::CampStep( CBasePlayer *pl, float dt )
 		{
 			WalkTo( pl, node, dt, false );
 			return;
+		}
+		if( m_campArrived != m_campNode )
+		{
+			m_campArrived = m_campNode;
+			ALERT( at_console, "TFBOT camp arrived slot=%d node=%d dist=%.0f origin=(%.0f %.0f %.0f)\n", m_index, m_campNode, ( node - Feet( pl )).Length2D(), pl->pev->origin.x, pl->pev->origin.y, pl->pev->origin.z );
 		}
 	}
 	// P15bb.5 D6: standing on a node a teammate is too close to: take another one (at most once per 5 s; the pick skips nodes by teammates)

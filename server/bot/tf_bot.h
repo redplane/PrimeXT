@@ -44,6 +44,7 @@ public:
 	tf_bot::Personality Personality( void ) const { return m_personality; }
 	const char *TaskName( void ) const;
 	int GoalNode( void ) const { return m_goalNode; }
+	int CampArrivedNode( void ) const { return ( m_campNode >= 0 && m_campArrived == m_campNode ) ? m_campNode : -1; }		// P15cb.3: the camp node the bot stands at, or -1
 	void OnNavChanged( void );		// P15cb.4: a new graph: the path, the goal and the claimed nodes belong to the old one
 	bool InHold( void ) const { return m_state == Roam::Hold; }
 #ifdef TF_DEV_TESTS
@@ -313,6 +314,7 @@ private:
 	int m_missionSite = -1;
 	bool m_wantC4 = false;
 	int m_campNode = -1;
+	int m_campArrived = -1;			// P15cb.3: the camp node the "TFBOT camp arrived" line was last logged for
 	float m_campUntil = 0.0f, m_scanAt = 0.0f, m_scanYaw = 0.0f;
 	Vector m_campLook = Vector( 0, 0, 0 );
 	int m_searchK = 0, m_escapeNode = -1;

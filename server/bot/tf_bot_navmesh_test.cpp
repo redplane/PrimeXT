@@ -276,6 +276,47 @@ void Cam_f( void )
 	}
 }
 
+// tf_test_bot_campcam [slot]: P15cb.3: the host flies behind a bot that stands at its camp node (the first one, or the slot), looks at it, and the line says
+// which node it is, whether the mesh flagged it camp / sniper, and how far from the node the bot stands (screenshot evidence); prints "none" when no bot camps yet
+void CampCam_f( void )
+{
+	edict_t *he = INDEXENT( 1 );
+	CBaseEntity *host = ( !FNullEnt( he ) && ( he->v.flags & FL_CLIENT )) ? CBaseEntity::Instance( he ) : nullptr;
+	if( !host )
+		return;
+	const int want = CMD_ARGC() > 1 ? atoi( CMD_ARGV( 1 )) : 0;
+	for( int i = 2; i <= gpGlobals->maxClients; i++ )
+	{
+		CTfBot *b = tf_bot_manager::Find( i );
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !b || !p || !p->IsAlive() || ( want > 0 && i != want ) || b->CampArrivedNode() < 0 )
+			continue;
+		bool camp, sniper, tT, tCt;
+		tf_bot_map::NodeFlags( b->CampArrivedNode(), camp, sniper, tT, tCt );
+		const Vector node = tf_bot_map::Floor( b->CampArrivedNode());
+		if(( node - Vector( p->pev->origin.x, p->pev->origin.y, node.z )).Length2D() > 60.0f )
+			continue;				// it camped there and has left again
+		const float yaw = p->pev->v_angle.y * 3.14159265f / 180.0f;
+		const Vector back( -cosf( yaw ), -sinf( yaw ), 0.0f );
+		Vector at = p->pev->origin + back * 130.0f + Vector( 0, 0, 55 );
+		for( int k = 0; k < 6 && POINT_CONTENTS( at ) == CONTENTS_SOLID; k++ )
+			at = p->pev->origin + back * ( 100.0f - 18.0f * k ) + Vector( 0, 0, 55 );
+		UTIL_SetOrigin( host, at );
+		host->pev->velocity = g_vecZero;
+		host->pev->movetype = MOVETYPE_NOCLIP;
+		host->pev->takedamage = DAMAGE_NO;
+		const Vector d = p->pev->origin + Vector( 0, 0, 20 ) - at;
+		const float hd = sqrtf( d.x * d.x + d.y * d.y );
+		host->pev->v_angle = Vector( -atan2f( d.z, hd > 1.0f ? hd : 1.0f ) * ( 180.0f / 3.14159265f ), atan2f( d.y, d.x ) * ( 180.0f / 3.14159265f ), 0.0f );
+		host->pev->angles = Vector( 0, host->pev->v_angle.y, 0 );
+		host->pev->fixangle = 1;
+		ALERT( at_console, "TFTEST campcam slot=%d node=%d camp=%d sniper=%d dist=%.0f floor=(%.0f %.0f %.0f) bot=(%.0f %.0f %.0f) yaw=%.0f\n", i, b->CampArrivedNode(), camp ? 1 : 0, sniper ? 1 : 0,
+			( node - Vector( p->pev->origin.x, p->pev->origin.y, node.z )).Length2D(), node.x, node.y, node.z, p->pev->origin.x, p->pev->origin.y, p->pev->origin.z, p->pev->v_angle.y );
+		return;
+	}
+	ALERT( at_console, "TFTEST campcam none (no bot stands at a camp node yet)\n" );
+}
+
 void Cmd_f( void )
 {
 	g_pass = g_fail = 0;
@@ -415,6 +456,7 @@ void TF_Bot_RegisterNavMeshTest( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_bot_navmesh", Cmd_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_bot_trace", Trace_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_bot_cam", Cam_f );
+	g_engfuncs.pfnAddServerCommand( "tf_test_bot_campcam", CampCam_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_bot_height", Height_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_cjump_list", CjList_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_cjump", Cj_f );

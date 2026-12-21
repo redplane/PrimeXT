@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_navmesh_gen.h"
+#include "tf_navmesh_spots.h"
 #include <algorithm>
 #include <map>
 #include <math.h>
@@ -74,7 +75,7 @@ const char *PhaseName( Phase p )
 }
 
 Job::Job() : m_p(), m_w( nullptr ), m_clock( nullptr ), m_phase( Phase::Failed ), m_why( FailWhy::None ), m_progress( 0.0f ), m_cursor( 0 ),
-	m_entered( false ), m_ox( 0.0f ), m_oy( 0.0f ), m_head( 0 ), m_seedsUsed( 0 ), m_truncated( 0 )
+	m_entered( false ), m_ox( 0.0f ), m_oy( 0.0f ), m_head( 0 ), m_seedsUsed( 0 ), m_truncated( 0 ), m_spotSeconds( 0.0 )
 {
 }
 
@@ -108,6 +109,8 @@ void Job::Begin( const Params &p, const IWorldQuery &w, const IClock &c )
 	m_areaCount.clear();
 	m_head = 0;
 	m_seedsUsed = m_truncated = 0;
+	m_spot.reset();
+	m_spotSeconds = 0.0;
 	m_mesh.Clear();
 
 	m_seeds.resize( kMaxSeeds );
@@ -137,6 +140,7 @@ void Job::Abort( void )
 	m_areaCells.clear();
 	m_areaFirst.clear();
 	m_areaCount.clear();
+	m_spot.reset();
 	m_mesh.Clear();
 	m_why = FailWhy::None;
 	SetPhase( Phase::Failed );
@@ -166,7 +170,7 @@ void Job::Unit( void )
 	case Phase::Connect: UnitConnect(); break;
 	case Phase::Ladders: UnitLadders(); break;
 	case Phase::Zones: UnitZones(); break;
-	case Phase::Spots: SetPhase( Phase::Done ); Finish(); break;		// P15cb.3 inserts its work here
+	case Phase::Spots: UnitSpots(); break;
 	default: break;
 	}
 }
@@ -579,7 +583,7 @@ void Job::UnitZones( void )
 		return;
 	}
 	Area &a = m_mesh.areas[m_cursor++];
-	SetProgress( 0.86f, 0.14f, (float)m_cursor / (float)m_mesh.areas.size());
+	SetProgress( 0.86f, 0.04f, (float)m_cursor / (float)m_mesh.areas.size());
 	const float zLo = a.lo.z, zHi = a.hi.z + m_p.standHeight;
 	for( const Zone &z : m_zones )
 	{
@@ -596,11 +600,66 @@ void Job::UnitZones( void )
 	}
 }
 
+// P15cb.3: one candidate (one hull test and 8 line traces) per unit, so the clock is read between them; an area's spots are chosen after its last candidate
+struct Job::SpotState
+{
+	tf_navmesh_spots::SpotParams params;
+	tf_navmesh_spots::Spacing taken;
+	double start;
+	tf_nav::Vec3 pts[tf_navmesh_spots::kMaxCandidates];
+	tf_navmesh_spots::Scored scored[tf_navmesh_spots::kMaxCandidates];
+	int nPts, nScored, next;
+	bool open;				// the cursor's area has its candidates
+	SpotState() : params(), start( 0.0 ), nPts( 0 ), nScored( 0 ), next( 0 ), open( false ) {}
+};
+
+void Job::UnitSpots( void )
+{
+	if( !m_spot )
+	{
+		m_spot = std::make_shared<SpotState>();
+		m_spot->start = m_clock->Seconds();
+	}
+	SpotState &st = *m_spot;
+	if( m_cursor >= m_mesh.areas.size())
+	{
+		m_spotSeconds = m_clock->Seconds() - st.start;
+		SetPhase( Phase::Done );
+		m_spot.reset();
+		Finish();
+		return;
+	}
+	Area &a = m_mesh.areas[m_cursor];
+	if( !st.open )
+	{
+		a.firstSpot = (uint32_t)m_mesh.spots.size();
+		a.spotCount = 0;
+		st.nPts = ( a.attrs & kAreaWater ) ? 0 : tf_navmesh_spots::Candidates( a, st.pts, tf_navmesh_spots::kMaxCandidates, st.params );
+		st.nScored = 0;
+		st.next = 0;
+		st.open = true;
+	}
+	if( st.next < st.nPts )
+	{
+		if( tf_navmesh_spots::Evaluate( st.pts[st.next], ( a.attrs & kAreaCrouch ) != 0, *m_w, st.params, st.scored[st.nScored] )) st.nScored++;
+		st.next++;
+		SetProgress( 0.90f, 0.10f, ( (float)m_cursor + (float)st.next / (float)( st.nPts + 1 )) / (float)m_mesh.areas.size());
+		if( st.next < st.nPts )
+			return;
+	}
+	if( m_mesh.spots.size() + tf_navmesh_spots::kMaxCandidates < (size_t)kMaxSpots )		// the file format holds kMaxSpots; the last areas of a huge map get none
+		tf_navmesh_spots::Select( st.scored, st.nScored, st.params, st.taken, (uint32_t)m_cursor, m_mesh.spots );
+	a.spotCount = (uint32_t)m_mesh.spots.size() - a.firstSpot;
+	st.open = false;
+	m_cursor++;
+	SetProgress( 0.90f, 0.10f, (float)m_cursor / (float)m_mesh.areas.size());
+}
+
 void Job::Finish( void )
 {
 	// ladders added connections out of order: group every area's connections again
 	std::stable_sort( m_mesh.conns.begin(), m_mesh.conns.end(), []( const Connection &a, const Connection &b ) { return a.from < b.from; } );
-	for( Area &a : m_mesh.areas ) { a.firstConn = 0; a.connCount = 0; a.firstSpot = 0; a.spotCount = 0; }
+	for( Area &a : m_mesh.areas ) { a.firstConn = 0; a.connCount = 0; }
 	for( size_t i = 0; i < m_mesh.conns.size(); i++ )
 	{
 		Area &a = m_mesh.areas[m_mesh.conns[i].from];
@@ -624,6 +683,8 @@ void Job::Finish( void )
 		if( a.attrs & kAreaCrouch ) st.crouch++;
 		if( a.attrs & kAreaWater ) st.water++;
 	}
+	st.spots = (int)m_mesh.spots.size();
+	st.spotSeconds = (float)m_spotSeconds;
 	st.seeds = m_seedsUsed;
 	st.truncated = m_truncated;
 	m_progress = 1.0f;

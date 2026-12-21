@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_navmesh_file.h"
 #include "nav/tf_navmesh_compile.h"
 #include "nav/tf_navmesh_gen.h"
+#include "nav/tf_navmesh_spots.h"
 #include "nav/tf_nav_search.h"
 #include <string.h>
 #include <math.h>
@@ -740,6 +741,42 @@ public:
 	int Ladders( Box *out, int max ) const override { int n = std::min( max, (int)ladders.size()); for( int i = 0; i < n; i++ ) out[i] = ladders[i]; return n; }
 	int Zones( Zone *out, int max ) const override { int n = std::min( max, (int)zones.size()); for( int i = 0; i < n; i++ ) out[i] = zones[i]; return n; }
 	int Seeds( tf_nav::Vec3 *out, int max ) const override { int n = std::min( max, (int)seeds.size()); for( int i = 0; i < n; i++ ) out[i] = seeds[i]; return n; }
+
+	// P15cb.3: a point trace (a ray against the solid boxes and ramps)
+	float LineLength( const tf_nav::Vec3 &from, const tf_nav::Vec3 &dir, float maxLen ) const override
+	{
+		const float s[3] = { from.x, from.y, from.z }, d[3] = { dir.x * maxLen, dir.y * maxLen, dir.z * maxLen };
+		float best = 1.0f;
+		for( const SolidBox &b : solids )
+		{
+			float tmin = 0.0f, tmax = 1.0f;
+			bool miss = false;
+			for( int i = 0; i < 3 && !miss; i++ )
+			{
+				if( fabsf( d[i] ) < 1e-9f )
+				{
+					if( !( s[i] > b.lo[i] && s[i] < b.hi[i] )) miss = true;
+					continue;
+				}
+				const float t1 = ( b.lo[i] - s[i] ) / d[i], t2 = ( b.hi[i] - s[i] ) / d[i];
+				tmin = std::max( tmin, std::min( t1, t2 ));
+				tmax = std::min( tmax, std::max( t1, t2 ));
+			}
+			if( !miss && tmin < tmax && tmin < best ) best = tmin;
+		}
+		const float zero[3] = { 0, 0, 0 };
+		for( const Ramp &r : ramps )
+		{
+			const float e[3] = { s[0] + d[0], s[1] + d[1], s[2] + d[2] };
+			const float f0 = RampF( r, s, zero ), f1 = RampF( r, e, zero );
+			if( f0 < 0.0f ) { best = 0.0f; continue; }
+			if( f1 >= 0.0f ) continue;
+			const float t = f0 / ( f0 - f1 );
+			const float p[3] = { s[0] + d[0] * t, s[1] + d[1] * t, s[2] + d[2] * t };
+			if( t < best && InRect( r, p, zero )) best = t;
+		}
+		return best * maxLen;
+	}
 };
 
 class FakeClock : public IClock
@@ -1051,6 +1088,7 @@ void TestNavMeshGenBudget( void )
 	CheckT( st == Status::Done && steps > 50, "NavMeshGenBudget: a 1 ms budget needs many steps and finishes" );
 	CheckT( MeshEq( job.Result(), whole.mesh ) && job.Result().stats.samples == whole.mesh.stats.samples, "NavMeshGenBudget: the sliced build gives the same mesh as one big step" );
 	CheckT( mono && Near( job.Progress(), 1.0f ), "NavMeshGenBudget: Progress never decreases and ends at 1" );
+	CheckT( !whole.mesh.spots.empty() && whole.mesh.stats.spots == (int)whole.mesh.spots.size(), "NavMeshGenBudget: the Spots phase ran (spots found), and the sliced build above gives the same spots" );		// P15cb.3
 
 	FakeClock c2( 0.001 );
 	Job j2;
@@ -1271,6 +1309,245 @@ void TestNavMeshCompileLimit( void )
 	CheckT( r.coarsened >= 10, "NavMeshCompileLimit: with a probe the reserve (one portal per five areas) makes a tight map coarsen first" );
 }
 
+// ---- P15cb.3: tactical spots ----
+void FillView( float *v, float value ) { for( int i = 0; i < 8; i++ ) v[i] = value; }
+
+float Dist2D( const tf_nav::Vec3 &a, const tf_nav::Vec3 &b ) { return sqrtf(( a.x - b.x ) * ( a.x - b.x ) + ( a.y - b.y ) * ( a.y - b.y )); }
+
+void TestNavMeshSpotsCandidates( void )
+{
+	Mesh m;
+	AddArea( m, 0, 0, 384, 384, 0 );
+	tf_nav::Vec3 pts[tf_navmesh_spots::kMaxCandidates];
+	int n = tf_navmesh_spots::Candidates( m.areas[0], pts, tf_navmesh_spots::kMaxCandidates );
+	bool inside = true, centre = false, corner = false;
+	for( int i = 0; i < n; i++ )
+	{
+		if( pts[i].x < 16.0f - 0.01f || pts[i].x > 368.0f + 0.01f || pts[i].y < 16.0f - 0.01f || pts[i].y > 368.0f + 0.01f ) inside = false;
+		if( Near( pts[i].x, 192 ) && Near( pts[i].y, 192 )) centre = true;
+		if( Near( pts[i].x, 16 ) && Near( pts[i].y, 16 )) corner = true;
+	}
+	CheckT( n == 9 && inside && centre && corner, "NavMeshSpotsCandidates: a 384 x 384 area gives 4 corners + 4 midpoints + the centre, each 16 u inside" );
+	m.Clear();
+	AddArea( m, 0, 0, 96, 96, 0 );
+	n = tf_navmesh_spots::Candidates( m.areas[0], pts, tf_navmesh_spots::kMaxCandidates );
+	centre = false;
+	for( int i = 0; i < n; i++ ) if( Near( pts[i].x, 48 ) && Near( pts[i].y, 48 )) centre = true;
+	CheckT( n == 8 && !centre, "NavMeshSpotsCandidates: a 96 x 96 area gives 8 and no centre" );
+	m.Clear();
+	AddArea( m, 0, 0, 24, 24, 0 );
+	CheckT( tf_navmesh_spots::Candidates( m.areas[0], pts, tf_navmesh_spots::kMaxCandidates ) == 1, "NavMeshSpotsCandidates: a 24 x 24 area collapses to one point" );
+	m.Clear();
+	AddArea( m, 0, 0, 384, 384, 0 );
+	m.areas[0].z[0] = m.areas[0].z[1] = 40.0f;		// the north edge 40 u higher
+	n = tf_navmesh_spots::Candidates( m.areas[0], pts, 3 );
+	CheckT( n == 3 && pts[0].z < 5.0f && pts[2].z > 30.0f, "NavMeshSpotsCandidates: the max argument limits the count and the floor follows the corners" );
+	const tf_nav::Vec3 e = tf_navmesh_spots::Direction( 0 ), nn = tf_navmesh_spots::Direction( 2 ), d = tf_navmesh_spots::Direction( 5 );
+	CheckT( Near( e.x, 1 ) && Near( e.y, 0 ) && Near( nn.x, 0 ) && Near( nn.y, 1 ) && Near( d.x * d.x + d.y * d.y, 1.0f ) && d.x < 0 && d.y < 0, "NavMeshSpotsCandidates: the 8 directions are unit vectors, counter-clockwise from +x" );
+}
+
+void TestNavMeshSpotsClassify( void )
+{
+	using namespace tf_navmesh_spots;
+	float v[8];
+	FillView( v, 300.0f );
+	for( int i = 3; i <= 7; i++ ) v[i] = 30.0f;		// a corner: NW, W, SW, S, SE blocked
+	Look l = Classify( v );
+	CheckT( l.flags == kSpotCover && l.blocked == 5, "NavMeshSpotsClassify: a corner (5 adjacent blocked, short views) is cover only" );
+	v[0] = 1500.0f;
+	l = Classify( v );
+	CheckT( l.flags == ( kSpotCover | kSpotSniper ) && Near( l.longest, 1500 ), "NavMeshSpotsClassify: a corner with one 1 500 u view is cover + sniper" );
+	v[2] = 1100.0f;
+	l = Classify( v );
+	CheckT( l.flags == ( kSpotCover | kSpotSniper | kSpotIdealSniper ), "NavMeshSpotsClassify: two views over 1 024 u make an ideal sniper spot" );
+	v[2] = 300.0f; v[0] = 2100.0f;
+	l = Classify( v );
+	CheckT( l.flags == ( kSpotCover | kSpotSniper | kSpotIdealSniper ), "NavMeshSpotsClassify: one 2 100 u view makes an ideal sniper spot" );
+	v[0] = 1023.0f;
+	CheckT( Classify( v ).flags == kSpotCover, "NavMeshSpotsClassify: a 1 023 u view is not a sniper view" );
+	FillView( v, 300.0f );
+	v[3] = v[4] = v[5] = 30.0f;
+	CheckT( Classify( v ).flags == 0, "NavMeshSpotsClassify: a plain wall (3 blocked) is nothing" );
+	FillView( v, 300.0f );
+	v[0] = v[2] = v[4] = v[6] = 30.0f;
+	CheckT( Classify( v ).flags == 0 && Classify( v ).blocked == 4, "NavMeshSpotsClassify: 4 blocked with none adjacent is not cover" );
+	FillView( v, 300.0f );
+	CheckT( Classify( v ).flags == 0, "NavMeshSpotsClassify: open floor with short views is nothing" );
+	FillView( v, 1500.0f );
+	CheckT( Classify( v ).flags == kSpotExposed, "NavMeshSpotsClassify: open floor with a long view is exposed" );
+	v[3] = 30.0f;
+	CheckT( Classify( v ).flags == kSpotExposed, "NavMeshSpotsClassify: one blocked direction is still exposed" );
+	v[4] = 30.0f;
+	CheckT( Classify( v ).flags == 0, "NavMeshSpotsClassify: two blocked directions that are not cover are nothing" );
+	SpotParams p;
+	p.minBlocked = 3;
+	FillView( v, 300.0f );
+	v[3] = v[4] = v[5] = 30.0f;
+	CheckT( Classify( v, p ).flags == kSpotCover, "NavMeshSpotsClassify: the parameters are honoured (3 blocked)" );
+}
+
+void TestNavMeshSpotsWorld( void )
+{
+	using namespace tf_navmesh_spots;
+	SpotParams p;
+	// a long corridor: the corners at both ends see the whole length
+	BoxWorld w = NewWorld();
+	w.Room( 0, 0, 2200, 200 );
+	Mesh m;
+	AddArea( m, 12, 12, 2188, 188, 0 );
+	int n = SpotsForArea( m, 0, w, p );
+	CheckT( n == 2 && m.areas[0].firstSpot == 0 && m.areas[0].spotCount == 2 && m.spots.size() == 2, "NavMeshSpotsWorld: a corridor area keeps 2 spots (the cap), and its range is set" );
+	CheckT( ( m.spots[0].flags & kSpotIdealSniper ) && ( m.spots[1].flags & kSpotIdealSniper ) && ( m.spots[0].flags & kSpotCover ), "NavMeshSpotsWorld: the corridor ends are ideal sniper spots (a 2 172 u view)" );
+	CheckT( Near( m.spots[0].pos.x, 28 ) && Near( m.spots[0].pos.y, 28 ) && Near( m.spots[1].pos.x, 2172 ) && Near( m.spots[1].pos.y, 28 ) && m.spots[0].area == 0, "NavMeshSpotsWorld: at the south corners, 16 u inside the area" );
+
+	// a 384 room with a pillar: 4 corners are cover, the cap keeps 2, 64 u apart at least; the centre candidate lies inside the pillar and is dropped
+	w = NewWorld();
+	w.Room( 0, 0, 384, 384 );
+	w.Solid( 160, 160, 0, 224, 224, 240 );
+	m.Clear();
+	AddArea( m, 12, 12, 372, 372, 0 );
+	Scored sc;
+	CheckT( !Evaluate( tf_nav::MakeVec3( 192, 192, 0 ), false, w, p, sc ), "NavMeshSpotsWorld: a candidate inside the pillar fails the hull test" );
+	CheckT( Evaluate( tf_nav::MakeVec3( 28, 28, 0 ), false, w, p, sc ) && ( sc.look.flags & kSpotCover ) && sc.look.blocked == 5, "NavMeshSpotsWorld: the room corner is cover with 5 blocked directions" );
+	n = SpotsForArea( m, 0, w, p );
+	CheckT( n == 2 && Dist2D( m.spots[0].pos, m.spots[1].pos ) >= 64.0f && !( m.spots[0].flags & kSpotSniper ), "NavMeshSpotsWorld: 2 cover spots (the cap) at least 64 u apart, no sniper views in a small room" );
+
+	// the standing hull does not fit under a low ceiling; the crouched hull does and the eye is lower
+	w = NewWorld();
+	w.Room( 0, 0, 384, 384, 50.0f );
+	m.Clear();
+	AddArea( m, 12, 12, 372, 372, 0 );
+	CheckT( SpotsForArea( m, 0, w, p ) == 0, "NavMeshSpotsWorld: under a 50 u ceiling a standing area has no spots (the hull does not fit)" );
+	m.Clear();
+	AddArea( m, 12, 12, 372, 372, 0, kAreaCrouch );
+	n = SpotsForArea( m, 0, w, p );
+	CheckT( n == 2 && ( m.spots[0].flags & kSpotCover ), "NavMeshSpotsWorld: a crouch area uses the crouched hull and eye and finds its corners" );
+
+	// water gets none; an open floor gets one exposed spot with the longest view
+	const BoxWorld open = NewWorld();
+	m.Clear();
+	AddArea( m, 12, 12, 372, 372, 0, kAreaWater );
+	CheckT( SpotsForArea( m, 0, open, p ) == 0, "NavMeshSpotsWorld: a water area gets no spots" );
+	m.Clear();
+	AddArea( m, 12, 12, 372, 372, 0 );
+	n = SpotsForArea( m, 0, open, p );
+	CheckT( n == 1 && m.spots[0].flags == kSpotExposed, "NavMeshSpotsWorld: an open floor gets one exposed spot and no cover" );
+
+	// the spacing: a second area over the same corner gets no cover spot within 64 u of the first one's
+	w = NewWorld();
+	w.Room( 0, 0, 384, 384 );
+	m.Clear();
+	AddArea( m, 12, 12, 60, 60, 0 );
+	AddArea( m, 12, 12, 70, 70, 0 );
+	SpotsForArea( m, 0, w, p );
+	const size_t first = m.spots.size();
+	SpotsForArea( m, 1, w, p );
+	Mesh alone;
+	AddArea( alone, 12, 12, 70, 70, 0 );
+	CheckT( first == 1 && m.areas[1].firstSpot == first && m.areas[1].spotCount == 0 && SpotsForArea( alone, 0, w, p ) == 1, "NavMeshSpotsWorld: a corner within 64 u of a taken spot is refused (the same area alone keeps it)" );
+	Spacing sp;
+	sp.Add( tf_nav::MakeVec3( 0, 0, 0 ));
+	CheckT( sp.Near( tf_nav::MakeVec3( 40, 0, 0 ), 64.0f ) && !sp.Near( tf_nav::MakeVec3( 70, 0, 0 ), 64.0f ) && !sp.Near( tf_nav::MakeVec3( 40, 0, 200 ), 64.0f ) && sp.Near( tf_nav::MakeVec3( -40, -30, 10 ), 64.0f ), "NavMeshSpotsWorld: Spacing finds near points across cells and ignores another floor" );
+	sp.Clear();
+	CheckT( !sp.Near( tf_nav::MakeVec3( 0, 0, 0 ), 64.0f ), "NavMeshSpotsWorld: Spacing.Clear" );
+}
+
+// the generator runs the spots phase: a room with a pillar
+void TestNavMeshGenSpots( void )
+{
+	BoxWorld w = NewWorld();
+	w.Room( 0, 0, 768, 384 );
+	w.Solid( 320, 160, 0, 384, 224, 240 );
+	w.Seed( 100, 100, 36 );
+	const GenRun r = Generate( w );
+	const Mesh &m = r.mesh;
+	bool ranges = true, inside = true, cap = true;
+	size_t next = 0;
+	for( size_t i = 0; i < m.areas.size(); i++ )
+	{
+		const Area &a = m.areas[i];
+		if( a.spotCount > 3 ) cap = false;
+		if( a.spotCount == 0 ) continue;
+		if( a.firstSpot != next ) ranges = false;
+		next = a.firstSpot + a.spotCount;
+		for( uint32_t k = 0; k < a.spotCount; k++ )
+		{
+			const Spot &s = m.spots[a.firstSpot + k];
+			if( s.area != i || s.pos.x < a.lo.x || s.pos.x > a.hi.x || s.pos.y < a.lo.y || s.pos.y > a.hi.y ) inside = false;
+		}
+	}
+	int cover = 0;
+	for( const Spot &s : m.spots ) if( s.flags & kSpotCover ) cover++;
+	CheckT( r.st == Status::Done && !m.spots.empty() && cover >= 2 && (int)m.spots.size() == m.stats.spots, "NavMeshGenSpots: the generator finds cover spots in a room with a pillar and counts them in the stats" );
+	CheckT( ranges && inside && cap && next == m.spots.size(), "NavMeshGenSpots: the spot ranges cover the list in area order, spots lie in their areas, at most 2 cover + 1 per area" );
+	std::vector<uint8_t> bytes;
+	const tf_navmesh_file::Key k = MakeKey( "fy_spots" );
+	tf_navmesh_file::Serialize( m, k, bytes );
+	Mesh back;
+	Why why = Why::Magic;
+	CheckT( tf_navmesh_file::Parse( bytes.data(), bytes.size(), k, back, &why ) == Check::Valid && MeshEq( m, back ), "NavMeshGenSpots: a generated mesh with spots round-trips through the cache file" );
+	CheckT( tf_navmesh::kGeneratorVersion == 4, "NavMeshGenSpots: the generator version is 4 (older caches are rebuilt)" );
+}
+
+void TestNavMeshSpotsCompile( void )
+{
+	Mesh m;
+	AddArea( m, 0, 0, 200, 200, 0 );
+	AddArea( m, 200, 0, 400, 200, 0 );
+	AddArea( m, 400, 0, 600, 200, 0, kAreaCrouch );
+	Bi( m, 0, 1 ); Bi( m, 1, 2 );
+	Spot s0 = { tf_nav::MakeVec3( 16, 16, 0 ), kSpotCover, 0 };
+	Spot s1 = { tf_nav::MakeVec3( 384, 16, 0 ), kSpotCover | kSpotSniper, 1 };
+	Spot s2 = { tf_nav::MakeVec3( 584, 184, 0 ), kSpotExposed, 2 };
+	Spot s3 = { tf_nav::MakeVec3( 416, 16, 0 ), kSpotCover | kSpotSniper | kSpotIdealSniper, 2 };
+	m.spots.push_back( s0 ); m.spots.push_back( s1 ); m.spots.push_back( s2 ); m.spots.push_back( s3 );
+	tf_nav::Graph g, g0;
+	CompileReport r, r0;
+	Build( m, g0, r0 );
+	CompileParams cp;
+	cp.spotNodes = true;
+	CheckT( Build( m, g, r, NULL, cp ) && g.Count() == 6 && r.spotNodes == 3 && r.spotNodesSkipped == 0 && r.nodes == 6, "NavMeshSpotsCompile: 3 areas + 3 spot nodes (cover, cover + sniper, ideal sniper; the exposed spot adds none)" );
+	CheckT( g.At( 0 ).flags == 0 && g.At( 1 ).flags == 0 && g.At( 2 ).flags == tf_nav::kNodeCrouch, "NavMeshSpotsCompile: the area nodes carry no camp or sniper flag" );
+	CheckT( g.At( 3 ).flags == tf_nav::kNodeCamp && g.At( 4 ).flags == ( tf_nav::kNodeCamp | tf_nav::kNodeSniper ) && g.At( 5 ).flags == ( tf_nav::kNodeCamp | tf_nav::kNodeSniper | tf_nav::kNodeCrouch ), "NavMeshSpotsCompile: camp, camp + sniper, and a crouch area's spot node is crouch" );
+	CheckT( Near( g.At( 3 ).floor.x, 16 ) && Near( g.At( 3 ).floor.y, 16 ) && Near( g.At( 4 ).floor.x, 384 ) && r.campNodes == 3 && r.sniperNodes == 2, "NavMeshSpotsCompile: a spot node stands on the spot; the report counts camp 3 and sniper 2" );
+	auto linked = [&]( int a, int b ) {
+		for( int k = 0; k < g.At( a ).linkCount; k++ ) if( g.At( a ).links[k].to == b ) return true;
+		return false;
+	};
+	CheckT( linked( 3, 0 ) && linked( 0, 3 ) && linked( 4, 1 ) && linked( 1, 4 ) && linked( 5, 2 ) && linked( 2, 5 ) && g.At( 3 ).linkCount == 1, "NavMeshSpotsCompile: a spot node is a leaf linked both ways to its area node" );
+	CheckT( g.Analyse( tf_nav::kAbilityPlayerLike ).components == g0.Analyse( tf_nav::kAbilityPlayerLike ).components && r.areaOfNode.size() == 6 && r.areaOfNode[3] == -1, "NavMeshSpotsCompile: the strongly connected parts are unchanged, spot nodes have no area" );
+	tf_nav::SearchScratch *sc = tf_nav::CreateScratch();
+	tf_nav::Path *path = new tf_nav::Path();
+	CheckT( tf_nav::FindPath( g, 3, 5, tf_nav::kAbilityPlayerLike, nullptr, *sc, *path ) == tf_nav::SearchResult::Found && path->count >= 4, "NavMeshSpotsCompile: a path runs from one spot node to another through the area nodes" );
+	delete path;
+	tf_nav::DestroyScratch( sc );
+
+	CompileParams tight;
+	tight.spotNodes = true;
+	tight.maxNodes = 4;
+	CheckT( Build( m, g, r, NULL, tight ) && g.Count() == 4 && r.spotNodes == 1 && r.spotNodesSkipped == 2 && r.wanted == 6, "NavMeshSpotsCompile: spot nodes over maxNodes are counted, not silently lost (wanted counts them)" );
+	CompileParams off;
+	Build( m, g, r, NULL, off );
+	CheckT( g.Count() == 3 && r.spotNodes == 0 && g.At( 0 ).flags == tf_nav::kNodeCamp && g.At( 1 ).flags == ( tf_nav::kNodeCamp | tf_nav::kNodeSniper ), "NavMeshSpotsCompile: with spotNodes off the flags go on the area nodes as before" );
+
+	// an area with 8 neighbours keeps a slot for its spot node
+	m.Clear();
+	AddArea( m, 100, 100, 200, 200, 0 );
+	for( int i = 0; i < 8; i++ )
+	{
+		const float a2 = (float)i * 0.785398f;
+		const float cx = 150.0f + 400.0f * cosf( a2 ), cy = 150.0f + 400.0f * sinf( a2 );
+		AddArea( m, cx - 50, cy - 50, cx + 50, cy + 50, 0 );
+		Bi( m, 0, i + 1 );
+	}
+	Spot sc0 = { tf_nav::MakeVec3( 116, 116, 0 ), kSpotCover, 0 };
+	m.spots.push_back( sc0 );
+	Build( m, g, r, NULL, off );
+	CheckT( g.Count() == 9 && g.At( 0 ).linkCount == 8, "NavMeshSpotsCompile: (control) 8 neighbours fill the area node without spot nodes" );
+	Build( m, g, r, NULL, cp );
+	CheckT( g.Count() == 10 && g.At( 0 ).linkCount == 8 && linked( 0, 9 ) && r.droppedLinks == 1, "NavMeshSpotsCompile: with a spot node the area node still has 8 links, one for the spot; the surplus neighbour link is counted as dropped" );
+}
+
 void NavMeshSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -1296,6 +1573,11 @@ void NavMeshSelfTest_f( void )
 	TestNavMeshGenCrouchJump();	// P15cb.6
 	TestNavMeshCompileCrouchJump();
 	TestNavMeshCompileLimit();	// P15cb.7
+	TestNavMeshSpotsCandidates();	// P15cb.3
+	TestNavMeshSpotsClassify();
+	TestNavMeshSpotsWorld();
+	TestNavMeshGenSpots();
+	TestNavMeshSpotsCompile();
 	TestNavMeshGenCrouchJumpToGraph();
 	gEngfuncs.Con_Printf( "tf_navmesh_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
