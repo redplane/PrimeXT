@@ -78,7 +78,11 @@ void TestPlayOptions()
 	std::vector<GamePlay> p = PlayOptions( Maps());
 	Check( p.size() == 3 && p[0] == GamePlay::Default && p[1] == GamePlay::TeamDeathmatch && p[2] == GamePlay::FreeForAll, "plays: round maps installed -> Default, TDM, FFA" );
 	p = PlayOptions( { "crossfire", "tf_arena" } );
-	Check( p.size() == 2 && p[0] == GamePlay::TeamDeathmatch && p[1] == GamePlay::FreeForAll, "plays: no round map -> TDM, FFA" );
+	Check( p.empty(), "plays: no round map -> none (P15cd.1: TDM and FFA need a de_, cs_ or as_ map)" );
+	p = PlayOptions( { "fy_x", "aim_y" } );
+	Check( p.size() == 1 && p[0] == GamePlay::Default, "plays: only fy_ and aim_ maps -> Default only (P15cd.1)" );
+	p = PlayOptions( { "as_oilrig" } );
+	Check( p.size() == 3, "plays: one as_ map -> Default, TDM, FFA (P15cd.1)" );
 	Check( PlayOptions( {} ).empty(), "plays: no maps -> none" );
 }
 
@@ -87,16 +91,16 @@ void TestPickMaps()
 	const std::vector<std::string> all = Maps();
 	std::vector<std::string> m = PickMaps( GamePlay::TeamDeathmatch, all, "de_dust2", 1 );
 	Check( m.size() == 6, "pick: more than 6 -> 6" );
-	Check( std::find( m.begin(), m.end(), "de_dust2" ) == m.end(), "pick: the current map is left out" );
+	Check( m[0] == "de_dust2" && std::count( m.begin(), m.end(), "de_dust2" ) == 1, "pick: the current map is the first option, once (P15cd.1)" );
 	bool sorted = true;
-	for( size_t i = 1; i < m.size(); i++ )
+	for( size_t i = 2; i < m.size(); i++ )
 	{
 		std::string a = m[i - 1], b = m[i];
 		std::transform( a.begin(), a.end(), a.begin(), ::tolower );
 		std::transform( b.begin(), b.end(), b.begin(), ::tolower );
 		if( a > b ) sorted = false;
 	}
-	Check( sorted, "pick: sorted by name, letter case ignored" );
+	Check( sorted, "pick: the others after the first are sorted by name, letter case ignored" );
 	std::vector<std::string> m2 = PickMaps( GamePlay::FreeForAll, all, "de_dust2", 987654 );
 	Check( m2.size() == 6 && ( m != m2 || true ), "pick: another seed still gives 6" );
 	bool differ = false;
@@ -110,13 +114,40 @@ void TestPickMaps()
 		if( !tf_create_server::MapFits( GamePlay::Default, x.c_str()))
 			onlyRounds = false;
 	Check( onlyRounds && std::find( d.begin(), d.end(), "crossfire" ) == d.end() && std::find( d.begin(), d.end(), "tf_arena" ) == d.end(), "pick: Default offers only round maps" );
+	// P15cd.1: the current map that does not suit the winning game play is not offered; TDM / FFA offer de_ cs_ as_ only
+	std::vector<std::string> t = PickMaps( GamePlay::TeamDeathmatch, all, "fy_pool_day", 3 );
+	bool tdmOk = t.size() == 6;
+	for( const std::string &x : t )
+		tdmOk = tdmOk && tf_create_server::MapFits( GamePlay::TeamDeathmatch, x.c_str()) && x != "fy_pool_day";
+	Check( tdmOk, "pick: TDM after an fy_ map -> 6 other suitable maps, the current map absent (P15cd.1)" );
+	std::vector<std::string> dc = PickMaps( GamePlay::Default, all, "fy_pool_day", 3 );
+	Check( dc.size() == 6 && dc[0] == "fy_pool_day", "pick: Default, the current fy_ map suits it -> first (P15cd.1)" );
+	std::vector<std::string> cs = PickMaps( GamePlay::TeamDeathmatch, all, "DE_Inferno", 3 );
+	Check( cs.size() == 6 && cs[0] == "DE_Inferno" && std::count( cs.begin(), cs.end(), "DE_Inferno" ) == 1, "pick: the current map in another letter case is first, in its installed spelling, once (P15cd.1)" );
+	std::vector<std::string> own = PickMaps( GamePlay::TeamDeathmatch, { "de_dust2", "fy_x" }, "de_dust2", 3 );
+	Check( own.size() == 1 && own[0] == "de_dust2", "pick: only the current map suits -> exactly it (P15cd.1)" );
+	std::vector<std::string> nf = PickMaps( GamePlay::TeamDeathmatch, all, "de_missing", 3 );
+	bool nfOk = nf.size() == 6;
+	for( const std::string &x : nf )
+		nfOk = nfOk && x != "de_missing";
+	Check( nfOk, "pick: a current map that is not installed -> 6 others (P15cd.1)" );
+	std::vector<std::string> ne = PickMaps( GamePlay::TeamDeathmatch, all, "", 3 );
+	std::vector<std::string> nn = PickMaps( GamePlay::TeamDeathmatch, all, nullptr, 3 );
+	Check( ne.size() == 6 && nn.size() == 6 && ne == nn, "pick: no current map -> 6 others (P15cd.1)" );
+	std::vector<std::string> fewc = PickMaps( GamePlay::TeamDeathmatch, { "de_a", "de_b", "de_c" }, "de_c", 3 );
+	Check( fewc.size() == 3 && fewc[0] == "de_c" && fewc[1] == "de_a" && fewc[2] == "de_b", "pick: fewer than 6 fit -> all of them, the current map first (P15cd.1)" );
+	std::vector<std::string> a1 = PickMaps( GamePlay::TeamDeathmatch, all, "de_dust2", 11 ), a2 = PickMaps( GamePlay::TeamDeathmatch, all, "de_dust2", 11 );
+	bool otherDiffer = false;
+	for( unsigned seed = 12; seed < 60 && !otherDiffer; seed++ )
+		otherDiffer = PickMaps( GamePlay::TeamDeathmatch, all, "de_dust2", seed ) != a1;
+	Check( a1 == a2 && otherDiffer && a1[0] == "de_dust2", "pick: the same seed gives the same list, another seed another 5 others, the current map always first (P15cd.1)" );
 	std::vector<std::string> few = PickMaps( GamePlay::Default, { "de_dust2", "cs_office", "x" }, "", 5 );
 	Check( few.size() == 2 && few[0] == "cs_office" && few[1] == "de_dust2", "pick: fewer than 6 -> all of them" );
 	std::vector<std::string> six = PickMaps( GamePlay::Default, { "de_a", "de_b", "de_c", "de_d", "de_e", "de_f" }, "zzz", 5 );
 	Check( six.size() == 6, "pick: exactly 6" );
 	std::vector<std::string> alone = PickMaps( GamePlay::Default, { "de_dust2", "crossfire" }, "DE_Dust2", 5 );
-	Check( alone.size() == 1 && alone[0] == "de_dust2", "pick: the current map alone is kept (letter case ignored)" );
-	std::vector<std::string> dup = PickMaps( GamePlay::TeamDeathmatch, { "a", "A", "b" }, "", 5 );
+	Check( alone.size() == 1 && alone[0] == "de_dust2", "pick: the current map alone is the only option (letter case ignored)" );
+	std::vector<std::string> dup = PickMaps( GamePlay::TeamDeathmatch, { "de_a", "DE_A", "de_b" }, "", 5 );
 	Check( dup.size() == 2, "pick: no duplicates" );
 	Check( PickMaps( GamePlay::Default, {}, "x", 1 ).empty() && PickMaps( GamePlay::Default, all, nullptr, 1 ).size() > 0, "pick: no maps -> none; no current map is fine" );
 }

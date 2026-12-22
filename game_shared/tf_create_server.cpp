@@ -268,7 +268,12 @@ bool MapFits( GamePlay g, const char *map )
 	{
 	case GamePlay::Default: return DefaultPlayFor( map ) != DefaultPlay::Deathmatch;
 	case GamePlay::TeamDeathmatch:
-	case GamePlay::FreeForAll: return true;
+	case GamePlay::FreeForAll:
+	{
+		// P15cd.1 (human 2026-12-22): TDM and FFA play only de_, cs_ and as_ maps (letter case of the prefix ignored)
+		const DefaultPlay p = DefaultPlayFor( map );
+		return p == DefaultPlay::BombDefuse || p == DefaultPlay::TeamRounds || p == DefaultPlay::VipRounds;
+	}
 	default: break;
 	}
 	return false;

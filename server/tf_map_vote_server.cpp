@@ -216,7 +216,11 @@ void EnterMap( float now )
 	g.context = tf_create_server::GamePlayName( g.winnerPlay );
 	g.winner = -1;
 	ClearVotes();
-	ALERT( at_console, "TFVOTE stage=map options=%s seconds=%.0f\n", Names( g.options ).c_str(), g.tl.mapEnd - now );
+	// P15cd.1: current=shown when the map just played (it fits the winning game play) is the first option, absent when it does not suit the game play
+	std::string curLower = STRING( gpGlobals->mapname ), firstLower = maps.empty() ? "" : maps[0];
+	for( char &c : curLower ) c = (char)tolower( (unsigned char)c );
+	for( char &c : firstLower ) c = (char)tolower( (unsigned char)c );
+	ALERT( at_console, "TFVOTE stage=map options=%s seconds=%.0f current=%s\n", Names( g.options ).c_str(), g.tl.mapEnd - now, !firstLower.empty() && firstLower == curLower ? "shown" : "absent" );
 	Broadcast( Stage::Map, now, true );
 }
 

@@ -37,6 +37,7 @@ float EarlyClose( float end, float now, int humans, int voted );	// min( end, no
 
 std::vector<tf_create_server::GamePlay> PlayOptions( const std::vector<std::string> &installedMaps );	// plays with at least one fitting map, enum order
 // up to kMaxMapOptions maps that fit g, at random (seed), the current map left out unless nothing else fits, sorted by name (letter case ignored), no duplicates
+// P15cd.1: up to kMaxMapOptions maps that fit g: the current map FIRST when it fits (installed spelling), then others at random (seed) sorted by name (letter case ignored); no duplicates
 std::vector<std::string> PickMaps( tf_create_server::GamePlay g, const std::vector<std::string> &installedMaps, const char *currentMap, unsigned seed );
 tf_create_server::GamePlay CurrentPlay( const char *tfModeSetting );	// "tdm" -> Team Deathmatch, "ffa" -> Free For All, anything else (including "" and a round setting) Default
 

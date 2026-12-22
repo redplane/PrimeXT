@@ -171,14 +171,14 @@ void TestMapFits( void )
 	struct Row { const char *map; bool fits[3]; };
 	const Row rows[] = {
 		{ "de_dust2_cz", { true, true, true } }, { "DE_Nuke", { true, true, true } },
-		{ "cs_office", { true, true, true } }, { "fy_dust_c11", { true, true, true } }, { "AIM_map", { true, true, true } },
-		{ "as_oilrig", { true, true, true } }, { "crossfire", { false, true, true } }, { "es_x", { false, true, true } },
+		{ "cs_office", { true, true, true } }, { "fy_dust_c11", { true, false, false } }, { "AIM_map", { true, false, false } },
+		{ "as_oilrig", { true, true, true } }, { "crossfire", { false, false, false } }, { "es_x", { false, false, false } }, { "tf_arena", { false, false, false } },
 		{ "", { false, false, false } }, { nullptr, { false, false, false } } };
 	bool ok = true;
 	for( const Row &r : rows )
 		for( int i = 0; i < 3; i++ )
 			ok = ok && MapFits( all[i], r.map ) == r.fits[i];
-	Check( ok, "MapFits: Default de_ as_ cs_ fy_ aim_ only, TDM and FFA every map, empty and nullptr none" );
+	Check( ok, "MapFits: Default de_ as_ cs_ fy_ aim_ only, TDM and FFA de_ cs_ as_ only (P15cd.1), empty and nullptr none" );
 	Check( !MapFits( GamePlay::Count, "de_x" ), "MapFits: out of range game play fits nothing" );
 }
 
@@ -262,7 +262,7 @@ void TestPlanGame( void )
 	Form bf = { f.room, Mode::Default, f.map, f.target, f.players, f.password };
 	Check( Plan( bf, true, base ) == StartCheck::Ok && p.base.hostname == base.hostname && p.base.map == base.map && p.base.players == base.players && p.base.target == base.target && p.base.modeSetting == base.modeSetting, "PlanGame: base equals Plan of ModeFor( play )" );
 
-	f.play = GamePlay::TeamDeathmatch; f.map = "fy_x"; f.kills = 150; f.matchMinutes = 15; f.fillBots = false; f.roundTime = "abc";
+	f.play = GamePlay::TeamDeathmatch; f.map = "de_x"; f.kills = 150; f.matchMinutes = 15; f.fillBots = false; f.roundTime = "abc";
 	ok = PlanGame( f, true, p ) == StartCheck::Ok;
 	Check( ok && Is( p, "tf_mode", "tdm" ) && Is( p, "mp_tdm_killlimit", "150" ) && Is( p, "mp_tdm_timelimit", "15" ) && Is( p, "tf_bot_quota", "0" ) && Is( p, "tf_bot_quota_mode", "normal" )
 		&& !Find( p, "mp_roundtime" ) && !Find( p, "tf_rounds_target" ) && !Find( p, "mp_ffa_fraglimit" ), "PlanGame: TDM settings, bots off, a bad round time ignored" );
@@ -272,6 +272,14 @@ void TestPlanGame( void )
 	Check( PlanGame( f, true, p ) == StartCheck::Ok && Is( p, "mp_ffa_fraglimit", "30" ) && Is( p, "mp_ffa_timelimit", "10" ), "PlanGame: FFA kills and minutes outside their lists fall back to 30 and 10" );
 	f.play = GamePlay::TeamDeathmatch; f.kills = 30;
 	Check( PlanGame( f, true, p ) == StartCheck::Ok && Is( p, "mp_tdm_killlimit", "100" ), "PlanGame: TDM kills outside its list fall back to 100" );
+	{
+		GameForm bad = f;	// P15cd.1: Team Deathmatch and Free For All refuse an fy_ / aim_ / other map
+		bad.map = "fy_x";
+		const bool tdmRefused = PlanGame( bad, true, p ) == StartCheck::MapNotForPlay;
+		bad.play = GamePlay::FreeForAll;
+		bad.map = "aim_y";
+		Check( tdmRefused && PlanGame( bad, true, p ) == StartCheck::MapNotForPlay, "PlanGame: TDM on fy_x and FFA on aim_y are MapNotForPlay (P15cd.1)" );
+	}
 
 	f = { "r", GamePlay::Default, "de_x", 9, 8, "", "", 100, 10, false, 9 };
 	Check( PlanGame( f, true, p ) == StartCheck::Ok && p.roundSeconds == 150 && Is( p, "mp_roundtime", "2.5" ) && Is( p, "tf_bot_difficulty", "1" ), "PlanGame: an empty round time is 2:30, a difficulty outside the list is Normal" );
@@ -305,7 +313,7 @@ void TestSpectate( void )
 	Check( SpectateFromSaved( "free" ) == Spectate::FreeLook && SpectateFromSaved( "ALL" ) == Spectate::InterTeamLocked && SpectateFromSaved( "team" ) == Spectate::TeamLocked, "SpectateFromSaved: settings, any case" );
 	Check( SpectateFromSaved( "" ) == Spectate::TeamLocked && SpectateFromSaved( nullptr ) == Spectate::TeamLocked && SpectateFromSaved( "roam" ) == Spectate::TeamLocked && SpectateFromSaved( "Free  look" ) == Spectate::TeamLocked, "SpectateFromSaved: empty, null and junk are Team locked" );
 	const GamePlay plays[3] = { GamePlay::Default, GamePlay::TeamDeathmatch, GamePlay::FreeForAll };
-	const char *const maps[3] = { "de_dust2_cz", "fy_x", "fy_x" };
+	const char *const maps[3] = { "de_dust2_cz", "de_x", "de_x" };
 	const Spectate all[3] = { Spectate::TeamLocked, Spectate::InterTeamLocked, Spectate::FreeLook };
 	bool ok = true;
 	for( int g = 0; g < 3; g++ )
@@ -338,7 +346,7 @@ void TestAutoKickSetting( void )
 	f.autoKickBots = true;
 	Check( PlanGame( f, true, p ) == StartCheck::Ok && Is( p, "tf_bot_auto_kick", "1" ) && p.autoKickBots, "AutoKick: fill off, hidden box on -> 1" );
 	const GamePlay plays[3] = { GamePlay::Default, GamePlay::TeamDeathmatch, GamePlay::FreeForAll };
-	const char *const maps[3] = { "de_dust2_cz", "fy_x", "fy_x" };
+	const char *const maps[3] = { "de_dust2_cz", "de_x", "de_x" };
 	bool ok = true;
 	for( int g = 0; g < 3; g++ )
 	{
