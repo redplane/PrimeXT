@@ -211,7 +211,7 @@ void GrenadeStages( CBasePlayer *v, bool frag, bool flash )
 
 void RunStage( const char *stage, CBasePlayer *v )
 {
-	Hit head, chest, stomach, arm, leg, blast, fall, drown, generic, explosion, concussion;
+	Hit head, chest, stomach, arm, leg, blast, fall, drown, generic, explosion, concussion, slash, stab;
 	head.group = 1;
 	chest.group = 2;
 	stomach.group = 3;
@@ -225,6 +225,8 @@ void RunStage( const char *stage, CBasePlayer *v )
 	generic.mode = Mode::Direct; generic.base = 40.0f; generic.bits = DMG_GENERIC;
 	explosion.mode = Mode::Direct; explosion.base = 100.0f; explosion.bits = DMG_BLAST;
 	concussion.mode = Mode::Direct; concussion.base = 15.0f; concussion.bits = DMG_CONCUSSION;
+	slash.mode = Mode::Direct; slash.base = 35.0f; slash.bits = DMG_SLASH | DMG_NEVERGIB;	// P15ce.6: the knife slash
+	stab.mode = Mode::Direct; stab.base = 80.0f; stab.bits = DMG_SLASH | DMG_NEVERGIB;	// the knife stab at full extension
 	const bool all = !strcmp( stage, "all" );
 	auto is = [&]( const char *s ) { return all || !strcmp( stage, s ); };
 	if( is( "head-kevlar" ))	Stage( "head-kevlar", v, head, 100, ArmorKind::Kevlar, "head not protected", false );
@@ -238,6 +240,13 @@ void RunStage( const char *stage, CBasePlayer *v )
 	if( is( "explosion-helmet" ))	Stage( "explosion-helmet", v, explosion, 100, ArmorKind::KevlarHelmet, "explosion: health 98, helmet kept", true );
 	if( is( "concussion-kevlar" ))	Stage( "concussion-kevlar", v, concussion, 100, ArmorKind::Kevlar, "concussion: not absorbed, no wear", false );
 	if( is( "concussion-helmet" ))	Stage( "concussion-helmet", v, concussion, 100, ArmorKind::KevlarHelmet, "concussion: not absorbed, no wear", false );
+	if( is( "melee" ))
+	{
+		Stage( "melee-slash-kevlar", v, slash, 100, ArmorKind::Kevlar, "melee: armour absorbs 10 %", true );
+		Stage( "melee-slash-helmet", v, slash, 100, ArmorKind::KevlarHelmet, "melee: armour absorbs 10 %, helmet kept", true );
+		Stage( "melee-stab-kevlar", v, stab, 100, ArmorKind::Kevlar, "melee: armour absorbs 10 %", true );
+		Stage( "melee-stab-helmet", v, stab, 100, ArmorKind::KevlarHelmet, "melee: armour absorbs 10 %, helmet kept", true );
+	}
 	if( is( "grenade-frag" ) || is( "grenade-flash" ))
 		GrenadeStages( v, is( "grenade-frag" ), is( "grenade-flash" ));
 	if( is( "fall" ))		Stage( "fall", v, fall, 100, ArmorKind::KevlarHelmet, "fall never reduced", false );
@@ -290,7 +299,7 @@ void Cmd_f( void )
 {
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_armour_hit <client#> <all|head-kevlar|head-helmet|chest|stomach|arm|leg|blast|explosion-kevlar|explosion-helmet|concussion-kevlar|concussion-helmet|grenade-frag|grenade-flash|fall|drown|generic|no-kind|run-out|multipellet|penetration|bot-kevlar|bot-helmet|bot-spawn|vip-helmet> [bot]\n" );
+		ALERT( at_console, "usage: tf_test_armour_hit <client#> <all|head-kevlar|head-helmet|chest|stomach|arm|leg|blast|explosion-kevlar|explosion-helmet|concussion-kevlar|concussion-helmet|melee|grenade-frag|grenade-flash|fall|drown|generic|no-kind|run-out|multipellet|penetration|bot-kevlar|bot-helmet|bot-spawn|vip-helmet> [bot]\n" );
 		return;
 	}
 	edict_t *pent = INDEXENT( atoi( CMD_ARGV( 1 )));

@@ -29,6 +29,8 @@ float HealthShare( tf_damage_kind::Kind k, float penetration )
 		return kExplosionHealthShare;
 	if( k == tf_damage_kind::Kind::Concussion )
 		return 1.0f;
+	if( k == tf_damage_kind::Kind::Melee )
+		return kMeleeHealthShare;	// P15ce.6
 	if( !( penetration > 0.0f ))
 		penetration = 1.0f;
 	const float ratio = kRatio * penetration;
