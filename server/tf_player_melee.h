@@ -44,12 +44,17 @@ tf_melee::SlashResult Slash( CBasePlayer *pl, const tf_melee::Def &d, const char
 // resolved (it hit a player, an NPC, a breakable or the world); false = nothing in reach yet, try the next command. Damage = StabDamage( the distance, the progress of the thrust when the blade
 // first reached that distance ); the stab sound on flesh, the wall sound and a decal on a wall; logs one TFMELEE stab line.
 bool Stab( CBasePlayer *pl, const tf_melee::Def &d, float elapsed, float prevElapsed, float fps, const char *weaponCode );
+// P15ce.4: the swing of every stab, hit or miss: the slash whoosh (CHAN_WEAPON, the Def's slash sounds, pitch 94 to 109) when the thrust starts, and the kill cam shot record as a slash has;
+// logs TFMELEE stab swing (aiconsole). The impact sounds of a stab that hits are the stab / wall sounds on CHAN_ITEM (ApplyMeleeDamage), so they never cut the swing.
+void StabSwing( CBasePlayer *pl, const tf_melee::Def &d, const char *weaponCode );
 // the hit window passed with nothing touched: logs the miss (no hit sound)
 void StabMiss( CBasePlayer *pl, const tf_melee::Def &d, const char *weaponCode, float elapsed );
 
 #ifdef TF_DEV_TESTS
 // test build: the record of the stabs (tf_test_melee reads it); result Miss = the window passed with nothing in reach
 struct StabRecord { int player; tf_melee::SlashResult result; int target; int dealt; float dist, reach, elapsed, progress, time, hpBefore, hpAfter; };
+int StabSwingTotal();			// swings since the last ResetStabRecords
+float StabSwingTime( int n );		// server time of the n-th swing (0 = the first), 0 when out of range
 int StabRecordTotal();
 const StabRecord *StabRecordAt( int n );
 void ResetStabRecords();

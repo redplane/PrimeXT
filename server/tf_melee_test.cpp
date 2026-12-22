@@ -18,6 +18,7 @@ P15as.2, the stab (the input is REAL: +attack2 / -attack2 in the cfg, so the cli
   stabreset                    forget the stabs and the slashes so far, remember the target's health
   stabexpect <flesh|wall|miss|none> [damage|formula] [progress%]   the last stab: its result (none = no stab was resolved since stabreset), the damage it dealt (formula = what the rules give for the distance it touched), the progress of the thrust (+-1 %)
   stabstate <idle|windup|hold|reverse|thrust>   the stage of the knife in hand (the reverse length and the time left are printed)
+  stabswings <n>               P15ce.4: the swing sound of n stabs was played since stabreset (one per stab, each before its result)
   stabslashes <n>              the slashes made since stabreset
   stabreq <defer|now>          the number key for the AK-47 with the knife in hand: queued (defer) or the holster starts at once (now)
   stabrep <ak47|knife> [hit]   the weapon in hand, no switch pending, the knife in Idle, the target untouched (unless hit)
@@ -651,6 +652,20 @@ void StageStab( CBasePlayer *pl, const char *stage, const char *a3 )
 		sprintf_s( why, sizeof( why ), "knife stage %s (want %s), phase left %.3f, reverse length %.3f, attack2 latched %d, busy %.3f, deferred %d", tf_melee::StateName( k->MeleeState()), a3, k->PhaseLeft(), k->ReverseLen(),
 			k->AttackLatched() ? 1 : 0, k->BusyAnimLeft(), k->SwitchDeferred() ? 1 : 0 );
 		Line( "stabstate", !strcmp( tf_melee::StateName( k->MeleeState()), a3 ), why );
+	}
+	else if( !strcmp( stage, "stabswings" ))
+	{
+		// P15ce.4: stabswings <n>: the whoosh of n stabs was played since stabreset (one per stab), each logged before that stab's result record
+		const int n = tf_player_melee::StabSwingTotal();
+		const int stabs = tf_player_melee::StabRecordTotal();
+		bool order = true;
+		for( int i = 0; i < stabs && i < n; i++ )
+		{
+			const tf_player_melee::StabRecord *r = tf_player_melee::StabRecordAt( i );
+			order = order && r && tf_player_melee::StabSwingTime( i ) <= r->time;
+		}
+		sprintf_s( why, sizeof( why ), "%d swing(s) and %d stab result(s) since stabreset (want %s swings, one per stab, each before its result: %s)", n, stabs, a3, order ? "yes" : "NO" );
+		Line( "stabswings", n == atoi( a3 ) && stabs == n && order, why );
 	}
 	else if( !strcmp( stage, "stabslashes" ))
 	{
