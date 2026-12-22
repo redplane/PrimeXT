@@ -101,6 +101,16 @@ constexpr float kMarkerArrowGap = 14.0f, kMarkerArrowSize = 14.0f;					// pixels
 float MarkerHeadHeight( bool alive, bool ducking );
 // does the client draw a puppet for this slot? Every recorded player but the killer (his eye is the camera): the victim too, whoever he is (the local player included)
 bool Puppeted( int slot, int killerSlot, int sampleCount );
+
+// P15cc.5: a replayed shot is a positioned WORLD sound (entity 0) at the shooter's recorded eye, never the shooter's own entity: the engine plays the
+// listener's own entity as the view entity (full volume, at the camera: the victim's own gun sounded "inside the killer's head"), and a slot entity that
+// is in the live packet takes its live origin. Entity 0 is static, played at the given origin and spatialised against the replay camera. It is played on
+// CHAN_AUTO (0): on entity 0 a CHAN_WEAPON sound would cut the previous shot of every other shooter.
+constexpr int kShotEntity = 0, kShotChannel = 0;
+constexpr float kShotVolume = 1.0f, kShotAttenuation = 0.8f;	// the live fire events: VOL_NORM, ATTN_NORM
+constexpr int kShotPitchBase = 94, kShotPitchRandom = 15;		// the live fire events: 94 + random( 0 .. 15 )
+int ReplaySoundEntity( int slot );					// kShotEntity for every slot
+float ReplaySoundGain( float distance, float attenuation );		// the engine's distance factor: max( 0, 1 - distance * attenuation / 1000 )
 struct MarkerLayout
 {
 	int screenW, screenH;

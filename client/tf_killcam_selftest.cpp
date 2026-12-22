@@ -555,6 +555,20 @@ static void TestMarker( void )
 	Check( !m.arrow, "Marker dead centre: on screen" );
 }
 
+// P15cc.5: a replayed shot is a world sound (entity 0) at the shooter's recorded eye, with the live fire event's values
+static void TestReplaySound( void )
+{
+	bool allWorld = true;
+	for( int slot = -1; slot <= 40; slot++ ) if( ReplaySoundEntity( slot ) != 0 ) allWorld = false;
+	Check( allWorld, "ReplaySoundEntity: every slot (local, killer, other, out of range) is world entity 0" );
+	Check( kShotChannel == 0, "ReplaySound: CHAN_AUTO, so shots of different shooters on entity 0 never cut each other" );
+	Check( Near( kShotVolume, 1.0f, 0.0001f ) && Near( kShotAttenuation, 0.8f, 0.0001f ) && kShotPitchBase == 94 && kShotPitchRandom == 15, "ReplaySound: the live fire event values (1.0, 0.8, 94 + 0..15)" );
+	Check( Near( ReplaySoundGain( 0.0f, 0.8f ), 1.0f, 0.0001f ), "ReplaySoundGain: at the camera full" );
+	Check( Near( ReplaySoundGain( 400.0f, 0.8f ), 0.68f, 0.0001f ), "ReplaySoundGain: 400 u -> 0.68" );
+	Check( Near( ReplaySoundGain( 1000.0f, 0.8f ), 0.2f, 0.0001f ), "ReplaySoundGain: 1000 u -> 0.2 (quieter than a near one)" );
+	Check( ReplaySoundGain( 5000.0f, 0.8f ) == 0.0f, "ReplaySoundGain: far away clamps to 0" );
+}
+
 static void KillcamSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -571,6 +585,7 @@ static void KillcamSelfTest_f( void )
 	TestNoPresent();
 	TestLeaks();
 	TestHidesLive();
+	TestReplaySound();
 	gEngfuncs.Con_Printf( "tf_killcam_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

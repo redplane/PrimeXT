@@ -302,9 +302,17 @@ void ShotEffects( int slot, float t, bool isKiller, const Sample &s )
 		{
 			char path[128];
 			snprintf( path, sizeof( path ), "weapons/%s/%s.wav", w->code, w->code );
-			gEngfuncs.pEventAPI->EV_PlaySound( slot, org, CHAN_WEAPON, path, 1.0f, ATTN_NORM, 0, PITCH_NORM );
+			// P15cc.5: a world sound at the shooter's recorded eye, with the live event's volume, attenuation and pitch (see tf_killcam.h)
+			const int ent = ReplaySoundEntity( slot );
+			gEngfuncs.pEventAPI->EV_PlaySound( ent, org, kShotChannel, path, kShotVolume, kShotAttenuation, 0, kShotPitchBase + gEngfuncs.pfnRandomLong( 0, kShotPitchRandom ));
+			PlayedSound ps = { ent, kShotChannel, path };
+			g_played.push_back( ps );
 			g_held.replaySounds++;
-			gEngfuncs.Con_DPrintf( "TFKILLCAM client replay sound slot=%d %s\n", slot, path );
+			Sample cs;
+			const Vector cam = KillerSample( t, cs ) ? Vector( cs.origin[0], cs.origin[1], cs.origin[2] + cs.viewHeight ) : org;
+			const float dist = ( org - cam ).Length();
+			gEngfuncs.Con_DPrintf( "TFKILLCAM client replay sound t=%.2f slot=%d ent=%d path=%s at=(%.0f %.0f %.0f) cam=(%.0f %.0f %.0f) dist=%.0f gain=%.2f\n",
+				t, slot, ent, path, org.x, org.y, org.z, cam.x, cam.y, cam.z, dist, ReplaySoundGain( dist, kShotAttenuation ));
 		}
 		if( w->weaponClass == tf_weapon_registry::WeaponClass::Melee || w->weaponClass == tf_weapon_registry::WeaponClass::Grenade )
 			continue;
