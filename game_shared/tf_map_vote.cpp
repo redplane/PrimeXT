@@ -133,12 +133,12 @@ std::vector<std::string> PickMaps( tf_create_server::GamePlay g, const std::vect
 		}
 		fit.push_back( m );
 	}
-	if( fit.empty() && !currentName.empty())
-		fit.push_back( currentName );
+	// P15cd.1: the current map (when it fits the game play) is the first option, then up to kMaxMapOptions - 1 others
+	const size_t room = currentName.empty() ? (size_t)kMaxMapOptions : (size_t)kMaxMapOptions - 1;
 	// a partial Fisher-Yates shuffle with a small deterministic generator (the same seed gives the same maps)
 	unsigned state = seed ? seed : 0x9e3779b9u;
 	auto next = [&state]() { state = state * 1664525u + 1013904223u; return state >> 8; };
-	const size_t take = fit.size() < (size_t)kMaxMapOptions ? fit.size() : (size_t)kMaxMapOptions;
+	const size_t take = fit.size() < room ? fit.size() : room;
 	for( size_t i = 0; i < take; i++ )
 	{
 		const size_t j = i + next() % ( fit.size() - i );
@@ -146,6 +146,8 @@ std::vector<std::string> PickMaps( tf_create_server::GamePlay g, const std::vect
 	}
 	fit.resize( take );
 	std::sort( fit.begin(), fit.end(), []( const std::string &a, const std::string &b ) { return Lower( a ) < Lower( b ); } );
+	if( !currentName.empty())
+		fit.insert( fit.begin(), currentName );
 	return fit;
 }
 

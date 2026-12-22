@@ -55,7 +55,7 @@ GamePlay GamePlayFromOld( const char *savedMode );	// the P15ax.4 ui_tf_cs_mode 
 constexpr GamePlay kDefaultGamePlay = GamePlay::Default;
 bool IsRoundBased( GamePlay g );	// Default only (the server detects the mission from the map prefix)
 Mode ModeFor( GamePlay g );	// Default -> Mode::Default (the map prefix decides), TDM -> TeamDeathmatch, FFA -> FreeForAll
-bool MapFits( GamePlay g, const char *map );	// Default: de_ as_ cs_ fy_ aim_ maps; TDM / FFA: every map (letter case of the prefix ignored); nullptr and "" fit nothing
+bool MapFits( GamePlay g, const char *map );	// Default: de_ as_ cs_ fy_ aim_ maps; TDM / FFA: de_ cs_ as_ maps only (P15cd.1; letter case of the prefix ignored); nullptr and "" fit nothing
 
 constexpr int kKillChoiceCount = 3, kTimeChoiceCount = 3;
 constexpr int kTdmKills[kKillChoiceCount] = { 50, 100, 150 };
