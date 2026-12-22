@@ -438,6 +438,28 @@ void TestLateJoin()
 	Check( CanLateSpawn( -1.0f ), "late join: a negative time (a clock jump) spawns" );
 }
 
+// P15ce.1: a human who joins after the late-spawn window restarts the round while at most one human takes part in it
+void TestRestartForJoiner()
+{
+	JoinFacts f = { true, 25.0f, true, 1 };
+	Check( RestartForJoiner( f ), "restart for joiner: a human at 25 s with one human in the round -> restart" );
+	f.humansInRound = 0;
+	Check( RestartForJoiner( f ), "restart for joiner: the only human taking part left (0 humans in the round, bots only) -> restart" );
+	f.humansInRound = 2;
+	Check( !RestartForJoiner( f ), "restart for joiner: two humans already play -> the third waits" );
+	f.humansInRound = 1; f.human = false;
+	Check( !RestartForJoiner( f ), "restart for joiner: a bot never restarts the round" );
+	f.human = true; f.secondsIntoLive = 19.9f;
+	Check( !RestartForJoiner( f ), "restart for joiner: 19.9 s into the round he spawns (no restart)" );
+	f.secondsIntoLive = 20.0f;
+	Check( RestartForJoiner( f ), "restart for joiner: 20.0 s is already too late to spawn -> restart" );
+	f.secondsIntoLive = -1.0f;
+	Check( !RestartForJoiner( f ), "restart for joiner: a negative time (a clock jump) spawns him, no restart" );
+	f.secondsIntoLive = 150.0f; f.live = false;
+	Check( !RestartForJoiner( f ), "restart for joiner: not Live (Freeze, Ended, Idle) -> no restart" );
+	Check( kVoidRestartDelay == 3.0f && kVoidRestartDelay >= 1.0f && kVoidRestartDelay < kDefaultRestartDelay, "restart for joiner: the void delay is 3 s, shorter than the end-of-round delay" );
+}
+
 void TestPickC4Carrier()
 {
 	Check( PickC4Carrier( 0, 7 ) == -1 && PickC4Carrier( -2, 7 ) == -1, "c4: no Rebel -> nobody carries it" );
@@ -799,6 +821,7 @@ void TestBombSelfTest_f( void )
 	TestRoundDecideElimination();	// P15az.7
 	TestRoundSettings();
 	TestLateJoin();
+	TestRestartForJoiner();
 	TestPickC4Carrier();
 	TestMissionResultFor();
 	TestMissionVisible();

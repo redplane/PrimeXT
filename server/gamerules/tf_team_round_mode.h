@@ -54,6 +54,8 @@ private:
 	void GoIdle( void );
 	void GoLive( void );
 	void HandleJoiners( void );
+	int HumansInRound( int exceptIndex ) const;	// P15ce.1: humans with m_inRound true (a bot is not one), the player exceptIndex excluded
+	void VoidRound( int joiner );			// P15ce.1: the round is called off (no winner, not counted), "Game commencing", the next round starts after kVoidRestartDelay
 	void EndRound( const tf_round_rules::Decision &d, const char *whyName );
 	void RespawnSurvivor( CBasePlayer *p );
 	void LatchTarget( void );

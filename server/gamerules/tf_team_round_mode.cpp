@@ -188,6 +188,13 @@ void CTeamRoundModeBase::HandleJoiners( void )
 			ALERT( at_console, "TFROUND late-join player=%d into=%.1f spawn=1\n", i, into );
 			continue;
 		}
+		// P15ce.1: the second human of a round played by one human (with or without bots) restarts it instead of waiting for the clock; the restart takes every other joiner in
+		const tf_round_rules::JoinFacts facts = { !FBitSet( p->pev->flags, FL_FAKECLIENT ), into, m_phase == Phase::Live, HumansInRound( i ) };
+		if( tf_round_rules::RestartForJoiner( facts ))
+		{
+			VoidRound( i );
+			return;
+		}
 		m_inRound[i] = false;
 		ALERT( at_console, "TFROUND late-join player=%d into=%.1f spawn=0 (waits for the next round)\n", i, into );
 		if( p->IsAlive())
@@ -200,6 +207,39 @@ void CTeamRoundModeBase::HandleJoiners( void )
 			p->m_iDeaths = deaths;
 		}
 	}
+}
+
+// P15ce.1: humans taking part in the round (a bot never counts), the player exceptIndex left out
+int CTeamRoundModeBase::HumansInRound( int exceptIndex ) const
+{
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		if( i == exceptIndex || !m_inRound[i] )
+			continue;
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && p->m_tfTeam != Team::Unassigned && !FBitSet( p->pev->flags, FL_FAKECLIENT ))
+			n++;
+	}
+	return n;
+}
+
+// P15ce.1: the round is called off, not decided: no winner, no score, no mission image, no kill cam, no bot-team experience; the round number is given back so the next
+// StartRound reuses it (the match target counts only played rounds). The Ended branch of RoundThink starts the new round when the delay is over, which respawns everybody on a team.
+void CTeamRoundModeBase::VoidRound( int joiner )
+{
+	const float into = gpGlobals->time - m_liveStart;
+	ALERT( at_console, "TFROUND void why=joiner player=%d humans=%d into=%.1f round=%d\n", joiner, HumansInRound( joiner ) + 1, into, m_round );
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		m_joined[i] = false;	// the restart takes every waiting joiner in
+	m_phase = Phase::Ended;
+	g_roundFrozen = false;
+	m_winner = Winner::None;
+	if( m_round > 0 )
+		m_round--;
+	m_phaseEnd = gpGlobals->time + tf_round_rules::kVoidRestartDelay;
+	UTIL_ClientPrintAll( HUD_PRINTCENTER, "Game commencing" );
+	SendRound( nullptr );
 }
 
 // P15bb.4: where a player died, for the experience of the bot team split (humans count: the team lost them there)
