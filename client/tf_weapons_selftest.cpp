@@ -1863,6 +1863,25 @@ static void TestSpeed( void )
 		Check( top < kRunThreshold && top < kMinMaxSpeed, "tf_speed: the crouch speed 49.1 is below the run threshold 75 (footsteps not louder)" );
 	}
 
+	// P15ce.7: the walk key caps a diagonal at the straight walk, and walking is silent in single-player and multiplayer alike
+	{
+		const float walk = 400.0f * 0.171875f;	// cl_forwardspeed x cl_movespeedkey = 68.75
+		const float diag = sqrtf( walk * walk + walk * walk );	// forward + side, each scaled by the walk key: 97.2
+		Check( Near( diag, 97.23f, 0.01f ) && diag > kRunThreshold, "tf_speed: an uncapped diagonal walk (97.2 u/s) is above the run threshold" );
+		Check( WalkCommandScale( walk, walk ) == 1.0f && WalkCommandScale( walk - 0.01f, walk ) == 1.0f, "tf_speed: a straight walk (68.75) is not scaled" );
+		Check( Near( WalkCommandScale( diag, walk ), 0.70711f, 0.0001f ) && Near( diag * WalkCommandScale( diag, walk ), walk, 0.001f ), "tf_speed: a diagonal walk 97.2 is scaled by 0.7071 to the straight walk 68.75" );
+		Check( WalkCommandScale( 30.0f, walk ) == 1.0f && WalkCommandScale( 68.0f, walk ) == 1.0f, "tf_speed: partial analog input (30, 68) is not scaled" );
+		Check( WalkCommandScale( 0.0f, walk ) == 1.0f && WalkCommandScale( -1.0f, walk ) == 1.0f && WalkCommandScale( nan, walk ) == 1.0f && WalkCommandScale( inf, walk ) == 1.0f, "tf_speed: no input (0, negative, NaN, +inf) gives 1" );
+		Check( WalkCommandScale( diag, 0.0f ) == 1.0f && WalkCommandScale( diag, -5.0f ) == 1.0f && WalkCommandScale( diag, nan ) == 1.0f && WalkCommandScale( diag, inf ) == 1.0f, "tf_speed: a walk top of 0, negative, NaN or +inf gives 1" );
+		Check( walk * 0.7071f < kRunThreshold && diag * WalkCommandScale( diag, walk ) <= kRunThreshold, "tf_speed: a capped diagonal walk is below the run threshold (silent)" );
+		// FootstepHeard
+		Check( FootstepHeard( true, 0.0f ) && FootstepHeard( true, 68.75f ), "tf_speed: a ladder step is always heard" );
+		Check( !FootstepHeard( false, 75.0f ) && FootstepHeard( false, 75.1f ), "tf_speed: the footstep split is at 75 (75 silent, 75.1 heard)" );
+		Check( !FootstepHeard( false, 68.75f ) && !FootstepHeard( false, 49.1f ) && !FootstepHeard( false, 0.0f ), "tf_speed: the walk 68.75 and the crouch 49.1 are silent" );
+		Check( FootstepHeard( false, 81.9f ) && FootstepHeard( false, 147.5f ), "tf_speed: the slowest run (scoped AWP 81.9) and the full run are heard" );
+		Check( !FootstepHeard( false, nan ), "tf_speed: a NaN speed is silent" );
+	}
+
 	bool inRange = true;
 	for( int p = -1000; p <= 1000; p += 7 )
 	{

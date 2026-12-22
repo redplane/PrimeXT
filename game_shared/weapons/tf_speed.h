@@ -69,6 +69,14 @@ float CrouchMoveScale( float maxspeed );
 constexpr float kCrouchFullInput = 0.95f;
 float CrouchCommandScale( float maxspeed, float inputMagnitude );
 
+// P15ce.7 (human, 2026-12-22): a diagonal walk is as slow as a straight walk. The walk key scales each axis of the command separately (cl_movespeedkey), so forward + side gave
+// sqrt( 2 ) x 68.75 = 97.2 u/s, above kRunThreshold: heard as a run and 41 % faster than the walk. The client input caps the horizontal command at the straight walk, keeping its direction:
+// walkTop / inputMagnitude when the input is longer than walkTop, else 1 (no input, NaN, infinite or non-positive values: 1). Returns the factor for forwardmove and sidemove.
+float WalkCommandScale( float inputMagnitude, float walkTop );
+
+// P15ce.7 (human, Q7.1): a player's footstep is heard on a ladder or above the walk / run split, in single-player and multiplayer alike (walking is silent in both). NaN: false.
+bool FootstepHeard( bool onLadder, float speed2d );
+
 static_assert( kMinMaxSpeed > 0.0f && kMinMaxSpeed < kBaseMaxSpeed, "the floor is a real, slower speed" );
 static_assert( kMinCrouchSpeed < kMinMaxSpeed, "the crouch floor is slower than the walking floor" );
 static_assert( kRunThreshold > kMinMaxSpeed && kRunThreshold < kBaseMaxSpeed - kAwpCalibrationPenalty - kScopeZoomExtraPenalty, "walk < run threshold < slowest run" );

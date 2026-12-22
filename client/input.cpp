@@ -25,6 +25,7 @@
 #include "keydefs.h"
 #include <mathlib.h>
 #include "gl_local.h"
+#include "weapons/tf_speed.h"
 
 #define BUTTON_DOWN		1
 #define IMPULSE_DOWN	2
@@ -595,6 +596,11 @@ void CL_CreateMove( float frametime, usercmd_t *cmd, int active )
 			cmd->forwardmove *= cl_movespeedkey->value;
 			cmd->sidemove *= cl_movespeedkey->value;
 			cmd->upmove *= cl_movespeedkey->value;
+
+			// P15ce.7: a diagonal walk is capped at the straight walk (68.75 u/s with the defaults), keeping its direction
+			const float walkScale = tf_speed::WalkCommandScale( sqrt(( cmd->forwardmove * cmd->forwardmove ) + ( cmd->sidemove * cmd->sidemove )), cl_forwardspeed->value * cl_movespeedkey->value );
+			cmd->forwardmove *= walkScale;
+			cmd->sidemove *= walkScale;
 		}
 
 		// clip to maxspeed

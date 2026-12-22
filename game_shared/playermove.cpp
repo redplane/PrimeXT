@@ -194,7 +194,14 @@ void PM_PlayStepSound(int step, float fvol)
 	Vector hvel = pmove->velocity;
 	hvel.z = 0.0f;
 
-	if (pmove->multiplayer && (!g_onladder && hvel.Length() <= tf_speed::kRunThreshold))	// 2026-12-05: running is heard, walking is silent (was 220, above every armed run speed)
+	// 2026-12-05: running is heard, walking is silent (was 220, above every armed run speed); P15ce.7: in single-player too (tf_speed::FootstepHeard)
+	const bool heard = tf_speed::FootstepHeard( g_onladder != 0, hvel.Length());
+#ifdef TF_DEV_TESTS
+	if( pmove->server )
+		pmove->Con_DPrintf( "TFSTEP p=%d speed=%.1f played=%d fm=%.1f sm=%.1f cmd=%.1f ground=%d vz=%.1f base=%.1f\n", pmove->player_index + 1, hvel.Length(), heard ? 1 : 0, pmove->cmd.forwardmove, pmove->cmd.sidemove,
+			sqrtf( pmove->cmd.forwardmove * pmove->cmd.forwardmove + pmove->cmd.sidemove * pmove->cmd.sidemove ), pmove->onground != -1 ? 1 : 0, pmove->velocity.z, sqrtf( pmove->basevelocity.x * pmove->basevelocity.x + pmove->basevelocity.y * pmove->basevelocity.y ));
+#endif
+	if( !heard )
 		return;
 
 	// irand - 0,1 for right foot, 2,3 for left foot

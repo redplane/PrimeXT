@@ -44,6 +44,20 @@ float CrouchMoveScale( float maxspeed )
 	return scale > kCrouchFactor ? scale : kCrouchFactor;
 }
 
+float WalkCommandScale( float inputMagnitude, float walkTop )
+{
+	if( !( walkTop > 0.0f ) || walkTop > 3.0e38f )	// NaN, zero, negative, +inf: no cap to apply
+		return 1.0f;
+	if( !( inputMagnitude > walkTop ) || inputMagnitude > 3.0e38f )	// no input, NaN, within the walk, +inf: nothing to normalise
+		return 1.0f;
+	return walkTop / inputMagnitude;
+}
+
+bool FootstepHeard( bool onLadder, float speed2d )
+{
+	return onLadder || speed2d > kRunThreshold;	// NaN compares false
+}
+
 float CrouchCommandScale( float maxspeed, float inputMagnitude )
 {
 	const float plain = CrouchMoveScale( maxspeed );
