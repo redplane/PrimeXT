@@ -30,6 +30,7 @@ public:
 	bool IsAimingScoped() const override;	// P12z: IsZoomed() || m_fResumeZoom: the shouldered pose stays through the bolt cycle
 	bool IsZoomed() const;				// tf_scope::IsZoomedFov( player FOV )
 	void Holster() override;			// zoom 0 (logged when zoomed), resume 0, then CBaseWeaponContext::Holster()
+	void OnHolsterStart() override;		// P15ce.5: the holster animation starts: zoomed -> FOV 0 (TFSCOPE "zoom=0 (holster start)"), resume 0, so the holster is seen
 	void SecondaryAttack() override;		// one zoom level toggle, resume 0, the scopezoom event, next secondary + tf_scope::kToggleDelay
 	void ItemPostFrameBegin() override;		// the zoom resume rule (tf_scope::DecideZoomResume)
 	void WriteNetExtra( WeaponNetExtra &out ) const override { out.iuser3 = m_fResumeZoom; }
