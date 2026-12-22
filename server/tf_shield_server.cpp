@@ -604,7 +604,7 @@ float FilterDamage( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attack
 {
 	if( damage <= 0.0f || !victim || !victim->pev )
 		return damage;
-	tf_shield::Kind kind = tf_shield::HookKind( bitsDamageType, DMG_BLAST );
+	tf_shield::Kind kind = tf_shield::HookKind( bitsDamageType, DMG_BLAST | DMG_CONCUSSION );
 	Vector src;
 	if( kind == tf_shield::Kind::Blast )
 	{

@@ -19,6 +19,11 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons.h"
 #include "gamerules.h"
 #include "tf_armour.h"
+#include "tf_damage_bits.h"
+#include "tf_player_grenade.h"
+#include "weapons/tf_grenade.h"
+#include "weapons/m61.h"
+#include "weapons/flashbang.h"
 #include "tf_loadout_server.h"
 #include "tf_vip_server.h"
 #include "weapons/tf_ballistics.h"
@@ -117,7 +122,7 @@ bool Apply( CBasePlayer *v, const Hit &h, float armour, ArmorKind kind, float &h
 	arLeft = v->pev->armorvalue;
 	kindLeft = (ArmorKind)v->m_iTfArmorKind;
 	const bool noArm = ( h.bits & ( DMG_FALL | DMG_DROWN )) != 0;
-	const tf_armour::Result r = tf_armour::Absorb( dmg, armour, effGroup, ( armour > 0 && kind == ArmorKind::None ) ? ArmorKind::Kevlar : kind, noArm, tf_armour::PenetrationFor( 0 ));
+	const tf_armour::Result r = tf_armour::Absorb( dmg, armour, effGroup, ( armour > 0 && kind == ArmorKind::None ) ? ArmorKind::Kevlar : kind, noArm, tf_armour::PenetrationFor( 0 ), tf_damage_kind::FromBits( h.bits, TF_DamageMasks()));
 	expHp = (float)(int)r.healthDamage;
 	expAr = r.armourLeft;
 	expKind = ( armour > 0 && r.armourLeft <= 0.0f ) ? ArmorKind::None : ( armour <= 0 ? kind : ( kind == ArmorKind::None ? ArmorKind::None : r.kindLeft ));
@@ -137,9 +142,76 @@ void Stage( const char *name, CBasePlayer *v, const Hit &h, float armour, ArmorK
 	v->pev->health = 1000;
 }
 
+// P15cd.2: a real grenade of the type explodes 1 m from the victim (the victim is its owner); the health lost with armour and without
+float GrenadeLoss( CBasePlayer *v, int weaponId, float armour, ArmorKind kind )
+{
+	const tf_grenade::Def *def = tf_grenade::DefFor( weaponId );
+	if( !def )
+		return -1.0f;
+	v->pev->health = 1000;
+	v->pev->armorvalue = armour;
+	v->m_iTfArmorKind = (int)kind;
+	v->m_iTfDamageHitgroup = 0;
+	v->SetAbsVelocity( g_vecZero );
+	UTIL_MakeVectors( Vector( 0, v->pev->angles.y, 0 ));
+	const Vector at = v->pev->origin + gpGlobals->v_forward * 39.37f + Vector( 0, 0, 20 );
+	CPlayerGrenade *g = CPlayerGrenade::Throw( v, *def, at, g_vecZero, 60.0f, "armourtest" );
+	if( !g )
+		return -1.0f;
+	g->pev->movetype = MOVETYPE_NONE;
+	TraceResult tr;
+	memset( &tr, 0, sizeof( tr ));
+	tr.flFraction = 1.0f;
+	tr.vecEndPos = at;
+	// the other players near the victim (bots, a second human) must not die of the test blast: god mode for the moment of the explosion
+	int godBits[33] = {};
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBaseEntity *o = UTIL_PlayerByIndex( i );
+		if( o && o->pev && o != v )
+		{
+			godBits[i] = FBitSet( o->pev->flags, FL_GODMODE ) ? 1 : 0;
+			SetBits( o->pev->flags, FL_GODMODE );
+		}
+	}
+	g->Explode( &tr, DMG_BLAST );
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBaseEntity *o = UTIL_PlayerByIndex( i );
+		if( o && o->pev && o != v && !godBits[i] )
+			ClearBits( o->pev->flags, FL_GODMODE );
+	}
+	return 1000.0f - v->pev->health;
+}
+
+void GrenadeStages( CBasePlayer *v, bool frag, bool flash )
+{
+	const float hp0 = v->pev->health, ar0 = v->pev->armorvalue;
+	const int k0 = v->m_iTfArmorKind;
+	for( int pass = 0; pass < 2; pass++ )
+	{
+		const bool isFrag = pass == 0;
+		if(( isFrag && !frag ) || ( !isFrag && !flash ))
+			continue;
+		const int id = isFrag ? WEAPON_M61 : WEAPON_FLASHBANG;
+		const float bare = GrenadeLoss( v, id, 0, ArmorKind::None );
+		const float kev = GrenadeLoss( v, id, 100, ArmorKind::Kevlar );
+		const float hel = GrenadeLoss( v, id, 100, ArmorKind::KevlarHelmet );
+		const float arAfter = v->pev->armorvalue;
+		// frag: the armoured loss is at least 97 % of the bare loss; flash: equal, and the armour is untouched
+		bool ok = bare > 0.0f && kev >= bare * 0.97f - 1.0f && hel >= bare * 0.97f - 1.0f;
+		if( !isFrag )
+			ok = ok && fabsf( kev - bare ) < 1.0f && fabsf( hel - bare ) < 1.0f && arAfter >= 99.9f;
+		Line( isFrag ? "grenade-frag" : "grenade-flash", v, ok, "%s 1 m away: health lost bare %.0f, Kevlar %.0f, Kevlar + Helmet %.0f (armour after %.1f)", isFrag ? "M61" : "flashbang", bare, kev, hel, arAfter );
+	}
+	v->pev->health = hp0 > 0 ? hp0 : 100;
+	v->pev->armorvalue = ar0;
+	v->m_iTfArmorKind = k0;
+}
+
 void RunStage( const char *stage, CBasePlayer *v )
 {
-	Hit head, chest, stomach, arm, leg, blast, fall, drown, generic;
+	Hit head, chest, stomach, arm, leg, blast, fall, drown, generic, explosion, concussion;
 	head.group = 1;
 	chest.group = 2;
 	stomach.group = 3;
@@ -151,6 +223,8 @@ void RunStage( const char *stage, CBasePlayer *v )
 	fall.mode = Mode::Direct; fall.base = 50.0f; fall.bits = DMG_FALL;
 	drown.mode = Mode::Direct; drown.base = 20.0f; drown.bits = DMG_DROWN;
 	generic.mode = Mode::Direct; generic.base = 40.0f; generic.bits = DMG_GENERIC;
+	explosion.mode = Mode::Direct; explosion.base = 100.0f; explosion.bits = DMG_BLAST;
+	concussion.mode = Mode::Direct; concussion.base = 15.0f; concussion.bits = DMG_CONCUSSION;
 	const bool all = !strcmp( stage, "all" );
 	auto is = [&]( const char *s ) { return all || !strcmp( stage, s ); };
 	if( is( "head-kevlar" ))	Stage( "head-kevlar", v, head, 100, ArmorKind::Kevlar, "head not protected", false );
@@ -159,7 +233,13 @@ void RunStage( const char *stage, CBasePlayer *v )
 	if( is( "stomach" ))		Stage( "stomach", v, stomach, 100, ArmorKind::KevlarHelmet, "protected", true );
 	if( is( "arm" ))		Stage( "arm", v, arm, 100, ArmorKind::Kevlar, "protected", true );
 	if( is( "leg" ))		Stage( "leg", v, leg, 100, ArmorKind::KevlarHelmet, "legs not protected", false );
-	if( is( "blast" ))		Stage( "blast", v, blast, 100, ArmorKind::Kevlar, "generic, protected, same in SP and MP", true );
+	if( is( "blast" ))		Stage( "blast", v, blast, 100, ArmorKind::Kevlar, "explosion: armour absorbs 2 %", true );
+	if( is( "explosion-kevlar" ))	Stage( "explosion-kevlar", v, explosion, 100, ArmorKind::Kevlar, "explosion: health 98", true );
+	if( is( "explosion-helmet" ))	Stage( "explosion-helmet", v, explosion, 100, ArmorKind::KevlarHelmet, "explosion: health 98, helmet kept", true );
+	if( is( "concussion-kevlar" ))	Stage( "concussion-kevlar", v, concussion, 100, ArmorKind::Kevlar, "concussion: not absorbed, no wear", false );
+	if( is( "concussion-helmet" ))	Stage( "concussion-helmet", v, concussion, 100, ArmorKind::KevlarHelmet, "concussion: not absorbed, no wear", false );
+	if( is( "grenade-frag" ) || is( "grenade-flash" ))
+		GrenadeStages( v, is( "grenade-frag" ), is( "grenade-flash" ));
 	if( is( "fall" ))		Stage( "fall", v, fall, 100, ArmorKind::KevlarHelmet, "fall never reduced", false );
 	if( is( "drown" ))		Stage( "drown", v, drown, 100, ArmorKind::KevlarHelmet, "drowning never reduced", false );
 	if( is( "generic" ))		Stage( "generic", v, generic, 100, ArmorKind::Kevlar, "no TraceAttack: generic, protected", true );
@@ -210,7 +290,7 @@ void Cmd_f( void )
 {
 	if( CMD_ARGC() < 3 )
 	{
-		ALERT( at_console, "usage: tf_test_armour_hit <client#> <all|head-kevlar|head-helmet|chest|stomach|arm|leg|blast|fall|drown|generic|no-kind|run-out|multipellet|penetration|bot-kevlar|bot-helmet|bot-spawn|vip-helmet> [bot]\n" );
+		ALERT( at_console, "usage: tf_test_armour_hit <client#> <all|head-kevlar|head-helmet|chest|stomach|arm|leg|blast|explosion-kevlar|explosion-helmet|concussion-kevlar|concussion-helmet|grenade-frag|grenade-flash|fall|drown|generic|no-kind|run-out|multipellet|penetration|bot-kevlar|bot-helmet|bot-spawn|vip-helmet> [bot]\n" );
 		return;
 	}
 	edict_t *pent = INDEXENT( atoi( CMD_ARGV( 1 )));

@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapon_predicting_context.h"
 #include "weapons/tf_grenade.h"
 #include "weapons/m61.h"
+#include "weapons/flashbang.h"
 #include "weapons/hk_usp.h"
 #include "weapons/tf_dev_grenade.h"
 #include "weapons/tf_weapon_anim.h"
@@ -603,6 +604,21 @@ void TestGrenadeRegistry( void )
 	Check( dev, "P15ac registry: the three dev grenades are grenade slots 1, 2, 3 with ammo ids 31, 30, 29 (test build only)" );
 }
 
+void TestGrenadeDamageKind( void )
+{
+	using tf_damage_kind::Kind;
+	Check( DamageKindFor( BlastKind::Frag ) == Kind::Explosion && DamageKindFor( BlastKind::Flash ) == Kind::Concussion && DamageKindFor( BlastKind::Count ) == Kind::Other, "P15cd.2 DamageKindFor: Frag -> explosion, Flash -> concussion, Count -> other" );
+	bool all = true;
+	for( int i = 0; i < Count(); i++ )
+	{
+		const Kind k = DamageKindFor( At( i ).blastKind );
+		all = all && ( k == Kind::Explosion || k == Kind::Concussion );
+	}
+	Check( all, "P15cd.2 table: every grenade row (dev rows included in the test build) deals explosion or concussion damage" );
+	const Def *m61 = DefFor( WEAPON_M61 ), *fb = DefFor( WEAPON_FLASHBANG );
+	Check( m61 && fb && DamageKindFor( m61->blastKind ) == Kind::Explosion && DamageKindFor( fb->blastKind ) == Kind::Concussion, "P15cd.2 table: the M61 row is explosion damage, the flashbang row concussion damage" );
+}
+
 void TestGrenadePose( void )
 {
 	int idx = 0;
@@ -660,6 +676,7 @@ void GrenadeSelfTest_f( void )
 	TestGrenadeRegistry();
 	TestGrenadeModelsComplete();
 	TestGrenadePose();
+	TestGrenadeDamageKind();
 	TF_Flashbang_SelfTest( &g_passed, &g_failed );	// P15ag
 	gEngfuncs.Con_Printf( "tf_grenade_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }

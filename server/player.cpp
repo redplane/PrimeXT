@@ -62,6 +62,7 @@
 #include "tf_corpse_rules.h"	// P15bm.1
 #include "tf_gore.h"	// P15bp.1
 #include "tf_knockback.h"	// P15cd.3
+#include "tf_damage_bits.h"	// P15cd.2
 #include "tf_game_mode.h"
 #include "tf_armour.h"	// P15bv.3
 #include "weapons/tf_ammo.h"
@@ -371,7 +372,7 @@ int CBasePlayer :: TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, 
 	}
 
 	// P15az.6: melee and blast damage that crosses the shield (held in front, or on the back) loses the shield's damage reduction; a bullet was reduced in the bullet loop
-	if ( tf_shield::HookReduces( bitsDamageType, DMG_BULLET, DMG_SLASH, DMG_CLUB, DMG_BLAST ) )
+	if ( tf_shield::HookReduces( bitsDamageType, DMG_BULLET, DMG_SLASH, DMG_CLUB, DMG_BLAST | DMG_CONCUSSION ) )
 	{
 		flDamage = tf_shield_server::FilterDamage( this, pevInflictor, pevAttacker, flDamage, bitsDamageType );
 		if ( flDamage < 1.0f )
@@ -391,15 +392,16 @@ int CBasePlayer :: TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, 
 		if ( pWho && pWho->IsPlayer() && ((CBasePlayer *)pWho)->m_pActiveItem )
 			weaponId = ((CBasePlayer *)pWho)->m_pActiveItem->iWeaponID();
 		const float flBefore = flDamage, armourBefore = pev->armorvalue;
+		const tf_damage_kind::Kind dmgKind = tf_damage_kind::FromBits( bitsDamageType, TF_DamageMasks());	// P15cd.2: explosion 2 %, concussion nothing
 		const tf_armour::Result res = tf_armour::Absorb( flDamage, pev->armorvalue, iHitgroup, kind == ArmorKind::None ? ArmorKind::Kevlar : kind,
-			( bitsDamageType & ( DMG_FALL | DMG_DROWN )) != 0, tf_armour::PenetrationFor( weaponId ));
+			( bitsDamageType & ( DMG_FALL | DMG_DROWN )) != 0, tf_armour::PenetrationFor( weaponId ), dmgKind );
 		flDamage = res.healthDamage;
 		pev->armorvalue = res.armourLeft;
 		if ( pev->armorvalue <= 0 )
 			m_iTfArmorKind = (int)ArmorKind::None;	// the helmet is gone with the armour
 #ifdef TF_DEV_TESTS
 		if ( flBefore != flDamage || armourBefore != pev->armorvalue )
-			ALERT( at_console, "TFARMOUR hit p=%d group=%d kind=%s dmg=%.1f health-%.1f armour-%.1f left=%.1f%s", entindex(), iHitgroup, tf_loadout_choice::ArmorKindName( kind ), flBefore, flDamage, armourBefore - pev->armorvalue, pev->armorvalue, "\n" );
+			ALERT( at_console, "TFARMOUR hit p=%d group=%d kind=%s dmgkind=%s dmg=%.1f health-%.1f armour-%.1f left=%.1f%s", entindex(), iHitgroup, tf_loadout_choice::ArmorKindName( kind ), tf_damage_kind::Name( dmgKind ), flBefore, flDamage, armourBefore - pev->armorvalue, pev->armorvalue, "\n" );
 #else
 		(void)flBefore; (void)armourBefore;
 #endif
