@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_manager.h"
 #include "weapons/tf_speed.h"
 #include "server_weapon_layer_impl.h"
+#include "tf_killcam_server.h"
 
 namespace
 {
@@ -84,6 +85,7 @@ CPlayerGrenade *CPlayerGrenade::Throw( CBasePlayer *owner, const tf_grenade::Def
 	g->SetLocalAngles( UTIL_VecToAngles( velocity ));
 	g->pev->owner = owner ? owner->edict() : NULL;
 	g->m_vecReleaseOrigin = origin;
+	tf_killcam_server::OnGrenadeThrown( g, def.weaponId );	// P15cc.1: the kill cam records its path
 
 	float fuse = fuseLeft;
 	const float override = CVAR_GET_FLOAT( "tf_dev_grenade_fuse" );	// test build: 0 = the type's fuse
@@ -145,6 +147,7 @@ void CPlayerGrenade::GrenadeTouch( CBaseEntity *pOther )
 void CPlayerGrenade::BounceSound( void )
 {
 	const tf_grenade::Def *def = tf_grenade::DefFor( m_iWeaponId );
+	tf_killcam_server::OnGrenadeEvent( this, tf_killcam::GrenadeEventKind::Bounce );	// P15cc.1
 	EMIT_SOUND( edict(), CHAN_VOICE, def ? def->bounceSound : M61_BOUNCE_SOUND, 0.5, ATTN_NORM );
 }
 
@@ -373,6 +376,7 @@ void CPlayerGrenade::Explode( TraceResult *pTrace, int bitsDamageType )
 	ALERT( at_aiconsole, "TFGREN explode ent=%d w=%d fuse=%.2f radius=%.1f dmg=%.1f hits=%d owner=%d kind=%s at=(%.0f %.0f %.0f)\n", entindex(), m_iWeaponId, m_flFuse, radius, damage, hits, pevOwner ? ENTINDEX( ENT( pevOwner )) : 0,
 		def ? tf_grenade::BlastKindName( def->blastKind ) : "frag", absOrigin.x, absOrigin.y, absOrigin.z );
 
+	tf_killcam_server::OnGrenadeEvent( this, tf_killcam::GrenadeEventKind::Explode );	// P15cc.1: before the blast handler: a kill by it finds the event
 	if( def )
 		kBlastFns[(int)def->blastKind]( *this, *def, absOrigin, pevOwner, pTrace, bitsDamageType );
 	else

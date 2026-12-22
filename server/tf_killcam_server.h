@@ -11,6 +11,9 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #pragma once
+#include "tf_killcam.h"
+
+class CBaseEntity;
 
 class CBasePlayer;
 class Vector;
@@ -34,6 +37,8 @@ void NotePlayer( const edict_s *host, const edict_s *ent, PlayerNote what );	// 
 bool Watching( const edict_s *host );			// P15ca.18.3: the replay is playing for this client (not streaming, not skipped)
 int WatcherEdicts( edict_s **out, int cap );		// P15ca.18.3: the clients a replay is playing for; returns how many
 void ClientOver( CBasePlayer *pl );			// P15ca.18.4: client command tf_killcam_over: the replay really ended on the client, the live game may return
+void OnGrenadeThrown( CBaseEntity *grenade, int weaponId );	// P15cc.1: CPlayerGrenade::Throw: a new record, its first sample at the release point
+void OnGrenadeEvent( CBaseEntity *grenade, tf_killcam::GrenadeEventKind kind );	// P15cc.1: a bounce sound played, or the blast (before the blast handler, so a kill finds it)
 void OnBrushSound( const edict_s *ent, int chan, const char *sample, float vol, float attn, int flags );	// P15ca.18.4: a brush entity made a sound (EMIT_SOUND): kept for the replay
 bool CameraOrigin( const edict_s *host, Vector &out );	// the replay eye at the server's playback time
 void OnButtons( CBasePlayer *pl );			// skip on IN_JUMP pressed

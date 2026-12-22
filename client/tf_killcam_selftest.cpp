@@ -637,6 +637,120 @@ static void TestWireZoom( void )
 	Check( SampleAt( tr, 10.1f, m ) && m.fov == 0 && m.weaponId == 22 && !m.onGround, "WireZoom: SampleAt at the later sample gives its own" );
 }
 
+// ---- P15cc.1: the kill cam shows the grenade ----
+static BrushSample GSample( float t, float x, float yaw, unsigned char flags = kBrushExists | kBrushVisible )
+{
+	BrushSample s = {};
+	s.time = t; s.origin[0] = x; s.origin[1] = -x * 0.5f; s.origin[2] = 40.0f + t; s.angles[0] = 10.0f; s.angles[1] = yaw; s.angles[2] = -170.0f; s.flags = flags;
+	return s;
+}
+
+static void TestGrenadeWire( void )
+{
+	std::vector<BrushSample> in, out;
+	for( int i = 0; i < 120; i++ ) in.push_back( GSample( 4.0f + i / 30.0f, -1234.56f + i * 7.3f, -179.0f + i * 3.0f ));
+	unsigned char buf[kChunkBytes];
+	int written = 0;
+	int n = EncodeGrenadeChunk( 77, 34, 301, 5, kGrenadeKilling, &in[0], 120, 4.0f, buf, sizeof( buf ), written );
+	Check( n > 0 && n <= kChunkBytes && written > 0 && written < 120, "GrenadeWire: a long track fills a chunk and not more" );
+	int key = 0, weapon = 0, model = 0, seq = 0;
+	unsigned char flags = 0;
+	Check( DecodeGrenadeChunk( buf, n, 4.0f, key, weapon, model, seq, flags, out ), "GrenadeWire: the chunk decodes" );
+	Check( key == 77 && weapon == 34 && model == 301 && seq == 5 && flags == kGrenadeKilling && (int)out.size() == written, "GrenadeWire: key, weapon, model, sequence, flags, count" );
+	bool close = true;
+	for( size_t i = 0; i < out.size(); i++ )
+	{
+		close = close && Near( out[i].time, in[i].time, 0.0011f ) && Near( out[i].origin[0], in[i].origin[0], 0.13f ) && Near( out[i].origin[1], in[i].origin[1], 0.13f ) && Near( out[i].origin[2], in[i].origin[2], 0.13f );
+		close = close && fabsf( Wrap180( out[i].angles[1] - in[i].angles[1] )) < 0.01f && fabsf( Wrap180( out[i].angles[2] - in[i].angles[2] )) < 0.01f && out[i].flags == in[i].flags;
+	}
+	Check( close, "GrenadeWire: time within 1 ms, origin within 1/8 u, angles within 0.01 deg, flags" );
+	// the rest goes into more chunks; decoded in order they are the whole track
+	std::vector<BrushSample> all = out;
+	int pos = written, chunks = 1;
+	while( pos < 120 )
+	{
+		n = EncodeGrenadeChunk( 77, 34, 301, 5, 0, &in[pos], 120 - pos, 4.0f, buf, sizeof( buf ), written );
+		if( n <= 0 || written <= 0 || !DecodeGrenadeChunk( buf, n, 4.0f, key, weapon, model, seq, flags, all )) break;
+		pos += written; chunks++;
+	}
+	Check( pos == 120 && (int)all.size() == 120 && chunks >= 2 && Near( all[119].time, in[119].time, 0.0011f ) && all[60].time < all[61].time, "GrenadeWire: a track split over chunks keeps its order" );
+	n = EncodeGrenadeChunk( 77, 34, 301, 5, 0, &in[0], 3, 4.0f, buf, sizeof( buf ), written );
+	std::vector<BrushSample> none;
+	Check( !DecodeGrenadeChunk( buf, n - 1, 4.0f, key, weapon, model, seq, flags, none ) && none.empty(), "GrenadeWire: a truncated chunk is rejected, nothing appended" );
+	buf[0] = (unsigned char)MsgType::Brush;
+	Check( !DecodeGrenadeChunk( buf, n, 4.0f, key, weapon, model, seq, flags, none ), "GrenadeWire: a wrong message type is rejected" );
+	Check( EncodeGrenadeChunk( 1, 34, 1, 0, 0, &in[0], 0, 4.0f, buf, sizeof( buf ), written ) == 0 && written == 0, "GrenadeWire: no samples encodes nothing" );
+
+	GrenadeEvent ev[2] = { { 5.25f, GrenadeEventKind::Bounce, { 100.5f, -200.25f, 30.0f } }, { 6.5f, GrenadeEventKind::Explode, { -1.0f, 2.0f, 3.125f } } };
+	std::vector<GrenadeEvent> eo;
+	n = EncodeGrenadeEvents( 9, ev, 2, 4.0f, buf, sizeof( buf ), written );
+	Check( n > 0 && written == 2 && DecodeGrenadeEvents( buf, n, 4.0f, key, eo ) && key == 9 && eo.size() == 2, "GrenadeWire: events round trip" );
+	Check( eo.size() == 2 && eo[0].kind == GrenadeEventKind::Bounce && eo[1].kind == GrenadeEventKind::Explode && Near( eo[0].time, 5.25f, 0.0011f ) && Near( eo[1].time, 6.5f, 0.0011f ), "GrenadeWire: event kind and time" );
+	Check( eo.size() == 2 && Near( eo[0].origin[0], 100.5f, 0.13f ) && Near( eo[0].origin[1], -200.25f, 0.13f ) && Near( eo[1].origin[2], 3.125f, 0.13f ), "GrenadeWire: event origin within 1/8 u" );
+	std::vector<GrenadeEvent> bad;
+	Check( !DecodeGrenadeEvents( buf, n - 1, 4.0f, key, bad ) && bad.empty(), "GrenadeWire: truncated events rejected" );
+	buf[0] = (unsigned char)MsgType::Grenade;
+	Check( !DecodeGrenadeEvents( buf, n, 4.0f, key, bad ), "GrenadeWire: events with a wrong message type rejected" );
+	Check( EncodeGrenadeEvents( 9, ev, 0, 4.0f, buf, sizeof( buf ), written ) == 0, "GrenadeWire: no events encodes nothing" );
+	Check( (int)MsgType::Grenade == 10 && (int)MsgType::GrenadeEvents == 11 && (int)MsgType::SilenceStatic == 9, "GrenadeWire: message types 10 and 11 after the existing ones" );
+}
+
+static void TestGrenadeSelection( void )
+{
+	std::vector<Interval> none, iv;
+	Interval a = { 5.0f, 6.0f };
+	iv.push_back( a );
+	Check( GrenadeSampleSent( true, none, 1.0f ) && GrenadeSampleSent( true, iv, 5.5f ) && GrenadeSampleSent( true, iv, 9.0f ), "GrenadeSelection: the killing grenade at every time" );
+	Check( GrenadeSampleSent( false, iv, 5.5f ) && GrenadeSampleSent( false, iv, 5.0f ) && GrenadeSampleSent( false, iv, 6.0f ), "GrenadeSelection: another one inside an interval, borders included" );
+	Check( !GrenadeSampleSent( false, iv, 4.99f ) && !GrenadeSampleSent( false, iv, 6.01f ) && !GrenadeSampleSent( false, none, 5.5f ), "GrenadeSelection: another one outside every interval, or with none" );
+	// the gate: a hidden run is closed by "not there" markers
+	std::vector<BrushSample> w, g;
+	for( int i = 0; i < 10; i++ ) w.push_back( GSample( 1.0f + i * 0.1f, i * 10.0f, 0.0f ));
+	std::vector<Interval> mid;
+	Interval b = { 1.25f, 1.55f };
+	mid.push_back( b );
+	GrenadeGate( w, true, none, g );
+	Check( g.size() == w.size(), "GrenadeSelection: the gate keeps every sample of the killing grenade, no marker" );
+	GrenadeGate( w, false, mid, g );
+	int visible = 0, markers = 0;
+	for( const BrushSample &s : g ) { if( s.flags & kBrushVisible ) visible++; else markers++; }
+	Check( visible == 3 && markers == 2, "GrenadeSelection: a run of 3 samples is bracketed by 2 markers (before and after)" );
+	BrushSample at;
+	Check( BrushAt( g, 1.1f, at ) && !( at.flags & kBrushVisible ), "GrenadeSelection: the grenade is not drawn before its run" );
+	Check( BrushAt( g, 1.4f, at ) && ( at.flags & kBrushVisible ), "GrenadeSelection: it is drawn inside its run" );
+	Check( BrushAt( g, 1.9f, at ) && !( at.flags & kBrushVisible ), "GrenadeSelection: it is gone after its run, not interpolated on to the next sample" );
+	std::vector<Interval> e2;
+	GrenadeGate( w, false, e2, g );
+	Check( g.empty(), "GrenadeSelection: nothing is sent of a grenade that was never seen" );
+}
+
+static void TestGrenadeWindow( void )
+{
+	std::vector<BrushSample> s, w;
+	for( int i = 0; i <= 40; i++ ) s.push_back( GSample( 2.0f + i * 0.1f, i * 5.0f, i * 4.0f ));	// thrown at 2.0, last sample at 6.0
+	s.push_back( GSample( 6.05f, 200.0f, 0.0f, kBrushExists ));	// the blast: gone from here on
+	BrushWindow( s, false, 3.0f, 6.5f, w );
+	Check( !w.empty() && Near( w[0].time, 3.0f ) && Near( w[0].origin[0], 50.0f, 0.01f ) && ( w[0].flags & kBrushVisible ), "GrenadeWindow: thrown before the window: its state at the window start comes first" );
+	Check( !( w.back().flags & kBrushVisible ), "GrenadeWindow: an exploded grenade ends with a not-visible sample" );
+	BrushWindow( s, false, 7.0f, 9.0f, w );
+	Check( w.size() == 1 && !( w[0].flags & kBrushVisible ), "GrenadeWindow: after its end, only a not-visible state" );
+	BrushWindow( s, false, 0.5f, 1.5f, w );
+	Check( w.size() == 1 && !( w[0].flags & kBrushExists ), "GrenadeWindow: a grenade thrown after the window yields nothing visible" );
+	BrushSample a;
+	std::vector<BrushSample> two;
+	two.push_back( GSample( 1.0f, 0.0f, 170.0f ));
+	two.push_back( GSample( 2.0f, 100.0f, -170.0f ));
+	Check( BrushAt( two, 1.5f, a ) && Near( a.origin[0], 50.0f, 0.01f ) && Near( fabsf( Wrap180( a.angles[1] )), 180.0f, 0.01f ), "GrenadeWindow: the angle is interpolated by the shortest arc" );
+}
+
+static void TestGrenadeBannerWeapon( void )
+{
+	Check( BannerWeapon( 34, 11 ) == 34, "GrenadeBanner: an M61 kill names the M61, not the rifle in hand" );
+	Check( BannerWeapon( 35, 11 ) == 35, "GrenadeBanner: a flashbang kill names the flashbang" );
+	Check( BannerWeapon( 0, 11 ) == 11, "GrenadeBanner: a kill that is not a grenade names the weapon in hand" );
+	Check( BannerWeapon( 0, 0 ) == 0, "GrenadeBanner: nothing in hand, no grenade: 0" );
+}
+
 static void KillcamSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -656,6 +770,10 @@ static void KillcamSelfTest_f( void )
 	TestReplaySound();
 	TestReplayScope();
 	TestWireZoom();
+	TestGrenadeWire();
+	TestGrenadeSelection();
+	TestGrenadeWindow();
+	TestGrenadeBannerWeapon();
 	gEngfuncs.Con_Printf( "tf_killcam_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 
