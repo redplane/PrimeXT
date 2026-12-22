@@ -53,6 +53,10 @@ bool g_puppetAdd = false;
 float g_dbgZ[kSlots];
 #endif
 bool g_loggedPuppet = false;
+#ifdef TF_DEV_TESTS
+int g_puppetDrawn[kSlots];	// P15ce.3: frames each recorded slot was handed to the engine and kept (the final-spectate evidence reads the victim's)
+bool g_noModelLogged[kSlots];
+#endif
 // P15ca.18.3: what a replay held back from the live game, and what it played itself (one TFKILLCAM line at its end)
 struct Held { int passedEvents = 0, passedTentDraws = 0, passedTentSounds = 0; int events = 0, tentDraws = 0, tentSounds = 0, replaySounds = 0, replayFlashes = 0, replayTentDraws = 0; };
 Held g_held;
@@ -114,8 +118,23 @@ void ReportOver( void )
 	gEngfuncs.Con_DPrintf( "TFKILLCAM client over (the replay ended here)\n" );
 }
 
+#ifdef TF_DEV_TESTS
+// P15ce.3: one line per drawn puppet slot at the end of a replay (the victim's is the one the final-spectate stage expects > 0)
+void ReportPuppets( void )
+{
+	for( int i = 1; i < kSlots; i++ )
+		if( g_puppetDrawn[i] > 0 )
+			gEngfuncs.Con_DPrintf( "TFKILLCAM client puppet slot=%d drawn=%d victim=%d\n", i, g_puppetDrawn[i], i == g_hdr.victim ? 1 : 0 );
+	memset( g_puppetDrawn, 0, sizeof( g_puppetDrawn ));
+	memset( g_noModelLogged, 0, sizeof( g_noModelLogged ));
+}
+#endif
+
 void Clear( void )
 {
+#ifdef TF_DEV_TESTS
+	if( g_playing ) ReportPuppets();
+#endif
 	if( g_playing )
 		gEngfuncs.Con_DPrintf( "TFKILLCAM client brush entities: posed-frames=%d live-hidden=%d sounds-replayed=%d | static sounds silenced=%d\n", g_brushPosed, g_brushHidden, g_brushSounds, g_silenced );
 	StopBrushSounds();
@@ -675,7 +694,13 @@ void CreateEntities( void )
 			s = g_tr[slot].samples.back();
 		}
 		cl_entity_t *e = gEngfuncs.GetEntityByIndex( slot );
-		if( !e || !e->model ) continue;
+		if( !e || !e->model )
+		{
+#ifdef TF_DEV_TESTS
+			if( !g_noModelLogged[slot] ) { g_noModelLogged[slot] = true; gEngfuncs.Con_DPrintf( "TFKILLCAM client puppet-skip slot=%d why=no-model\n", slot ); }
+#endif
+			continue;
+		}
 		ShotEffects( slot, t, false, s );
 #ifdef TF_DEV_TESTS
 		g_dbgZ[slot] = s.origin[2];
@@ -733,6 +758,10 @@ void CreateEntities( void )
 }
 
 #ifdef TF_DEV_TESTS
+void NotePuppetPassed( int type, const struct cl_entity_s *ent )
+{
+	if( g_puppetAdd && type == ET_PLAYER && ent && ent->index > 0 && ent->index < kSlots ) g_puppetDrawn[ent->index]++;
+}
 bool DebugSmooth( void ) { return g_pSmooth && g_pSmooth->value != 0.0f; }
 float DebugSampleZ( int slot ) { return slot > 0 && slot < kSlots ? g_dbgZ[slot] : 0.0f; }
 #endif

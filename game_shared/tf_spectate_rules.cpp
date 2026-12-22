@@ -177,6 +177,11 @@ int NextTarget( Setting s, int spectatorTeam, const Candidate *c, int n, int cur
 	return ok[( at + step + count ) % count]->index;
 }
 
+bool HideWatchedBody( bool watchesInEye, bool killcamActive )
+{
+	return watchesInEye && !killcamActive;	// a kill cam (personal or final) owns the picture: the watched slot is just another puppet
+}
+
 bool SwitchAfterDeath( float now, float targetDiedAt )
 {
 	return now >= targetDiedAt + kDeadTargetHold;
