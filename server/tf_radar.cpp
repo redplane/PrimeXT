@@ -221,14 +221,14 @@ static tf_radar_rules::Member MakeMember( CBasePlayer *p, float now )
 	return m;
 }
 
-void CTFRadar::LogPolicy( bool teammates, bool enemies, bool monsters )
+void CTFRadar::LogPolicy( bool teammates, bool enemies, bool monsters, bool everyone )
 {
-	const int bits = ( teammates ? 1 : 0 ) | ( enemies ? 2 : 0 ) | ( monsters ? 4 : 0 );
+	const int bits = ( teammates ? 1 : 0 ) | ( enemies ? 2 : 0 ) | ( monsters ? 4 : 0 ) | ( everyone ? 8 : 0 );
 	if( bits == m_lastPolicy )
 		return;
 	m_lastPolicy = bits;
 	ITfGameMode *mode = tf_mode::Active();
-	ALERT( at_aiconsole, "TFRADARPOLICY mode=%s teammates=%d enemies=%d monsters=%d\n", mode ? tf_game_mode::Name( mode->Kind()) : "none", teammates ? 1 : 0, enemies ? 1 : 0, monsters ? 1 : 0 );
+	ALERT( at_aiconsole, "TFRADARPOLICY mode=%s teammates=%d enemies=%d monsters=%d everyone=%d\n", mode ? tf_game_mode::Name( mode->Kind()) : "none", teammates ? 1 : 0, enemies ? 1 : 0, monsters ? 1 : 0, everyone ? 1 : 0 );
 }
 
 // the records of a player go (spawn, disconnect): log each heard pair that ends
@@ -298,7 +298,7 @@ void CTFRadar::OnShot( CBasePlayer *shooter, bool suppressed )
 	const float pos[3] = { shooter->pev->origin.x, shooter->pev->origin.y, shooter->pev->origin.z };
 	const float rangeU = tf_radar_rules::HearRangeUnits( bound( tf_radar_shot_hear_range_m.value, 0.0f, 200.0f ));
 
-	m_book.NoteShot( shooterIdx, shooterTeam, pos, now, members, n, rangeU, suppressed, results );
+	m_book.NoteShot( shooterIdx, shooterTeam, pos, now, members, n, rangeU, suppressed, results, pol.everyoneEnemy );
 
 	for( int i = 0; i < n; i++ )
 	{
@@ -469,7 +469,7 @@ void CTFRadar::Think( void )
 
 	const float now = gpGlobals->time;
 	const tf_radar_rules::Policy pol = CurrentPolicy();
-	LogPolicy( pol.teammates, pol.heardEnemies, pol.monsters );
+	LogPolicy( pol.teammates, pol.heardEnemies, pol.monsters, pol.everyoneEnemy );
 	const float hold = bound( tf_radar_reveal_hold.value, 0.0f, 10.0f );
 
 	std::vector<CBaseEntity *> monsters;
@@ -561,12 +561,12 @@ void CTFRadar::Think( void )
 
 		// P15by.1: the enemies this receiver heard firing within the hold (a living receiver of a team game play only)
 		bool wantHeard[TFRADAR_MAX_PLAYERS + 1] = { false };
-		if( pol.heardEnemies && alive && teamed && ci <= TFRADAR_MAX_PLAYERS )
+		if( pol.heardEnemies && alive && ( teamed || pol.everyoneEnemy ) && ci <= TFRADAR_MAX_PLAYERS )
 		{
 			for( int i = 0; i < numMembers; i++ )
 			{
 				const int ei = members[i]->entindex();
-				if( ei > TFRADAR_MAX_PLAYERS || !members[i]->IsAlive() || tf_radar_rules::RelationOf( team, (int)members[i]->m_tfTeam ) != tf_radar_rules::Relation::Enemy )
+				if( ei > TFRADAR_MAX_PLAYERS || !members[i]->IsAlive() || tf_radar_rules::RelationIn( pol, ci, team, ei, (int)members[i]->m_tfTeam ) != tf_radar_rules::Relation::Enemy )
 					continue;
 				float p[3];
 				if( m_book.Classify( ci, ei, now, hold, p ) == tf_radar_rules::EnemyState::Heard )
@@ -787,13 +787,13 @@ static void Cmd_TestRadarAudit_f( void )
 				const bool heardThen = g_TFRadar.Book().Classify( ri, e.entindex, at, hold, p ) == tf_radar_rules::EnemyState::Heard || g_TFRadar.Book().Classify( ri, e.entindex, gpGlobals->time, hold, p ) == tf_radar_rules::EnemyState::Heard;
 				const bool heard = ( e.flags & TFRADAR_FLAG_LASTKNOWN ) && heardThen
 					&& fabsf( p[0] - e.origin.x ) < 1.0f && fabsf( p[1] - e.origin.y ) < 1.0f && fabsf( p[2] - e.origin.z ) < 1.0f;
-				if( !heard || !t || tf_radar_rules::RelationOf( team, (int)t->m_tfTeam ) != tf_radar_rules::Relation::Enemy
+				if( !heard || !t || tf_radar_rules::RelationIn( pol, ri, team, e.entindex, (int)t->m_tfTeam ) != tf_radar_rules::Relation::Enemy
 					|| !tr.valid || !( tr.dist <= tr.rangeU ) || !tr.alive || tr.flashed )
 					okEnemies = false;
 			}
 		}
 		check( pol.heardEnemies || pol.teammates || playerEntries == 0, ri, "no player entry in a mode without teams" );
-		check( teamed || playerEntries == 0, ri, "no player entry for an unassigned receiver" );
+		check( teamed || pol.everyoneEnemy || playerEntries == 0, ri, "no player entry for an unassigned receiver (unless the policy is everyone-enemy)" );
 		if( g_lastSentAt[ri] > 0.0f && !rc->IsAlive())
 			okAlive = playerEntries == 0;
 		check( okAlive, ri, "no player entry for a dead receiver" );
@@ -837,7 +837,7 @@ static void Cmd_TestBotShotNews_f( void )
 	const float now = gpGlobals->time;
 	const tf_radar_rules::Member m = MakeMember( bot, now );
 	const float pos[3] = { shooter->pev->origin.x, shooter->pev->origin.y, shooter->pev->origin.z };
-	const tf_radar_rules::HearResult r = tf_radar_rules::Hears( m, shooter->entindex(), (int)shooter->m_tfTeam, pos, tf_radar_rules::HearRangeUnits( bound( tf_radar_shot_hear_range_m.value, 0.0f, 200.0f )), false );
+	const tf_radar_rules::HearResult r = tf_radar_rules::Hears( m, shooter->entindex(), (int)shooter->m_tfTeam, pos, tf_radar_rules::HearRangeUnits( bound( tf_radar_shot_hear_range_m.value, 0.0f, 200.0f )), false, CurrentPolicy().everyoneEnemy );
 	const bool heard = tf_radar_rules::BotGetsShotNews( CurrentPolicy(), r );
 	const tf_bot::Entry *e = ctl->Mem().LastKnown( shooter->entindex());
 	const bool has = e && e->src == tf_bot::KnowSource::Radar && now - e->time <= tf_bot::kRadarShotFresh + 0.25f;

@@ -593,15 +593,26 @@ using namespace tf_radar_rules;
 static void TestRadarPolicy( void )
 {
 	Policy p = PolicyFor( true, true, false );
-	Check( p.teammates && p.heardEnemies && !p.monsters, "TestRadarPolicy: MP with teams -> teammates and heard enemies, no monsters" );
+	Check( p.teammates && p.heardEnemies && !p.monsters && !p.everyoneEnemy, "TestRadarPolicy: MP with teams -> teammates and heard enemies, no monsters, not everyone-enemy" );
 	p = PolicyFor( true, false, false );
-	Check( !p.teammates && !p.heardEnemies && !p.monsters, "TestRadarPolicy: MP without teams (FFA, classic) -> nothing" );
+	Check( !p.teammates && p.heardEnemies && !p.monsters && p.everyoneEnemy, "TestRadarPolicy: MP without teams (FFA, classic) -> heard enemies and everyone-enemy, no teammates, no monsters (P15cd.4)" );
 	p = PolicyFor( false, false, false );
-	Check( !p.teammates && !p.heardEnemies && p.monsters, "TestRadarPolicy: SP -> monsters only" );
+	Check( !p.teammates && !p.heardEnemies && p.monsters && !p.everyoneEnemy, "TestRadarPolicy: SP -> monsters only" );
 	p = PolicyFor( true, false, true );
-	Check( !p.teammates && !p.heardEnemies && p.monsters, "TestRadarPolicy: coop without teams -> monsters only" );
+	Check( !p.teammates && !p.heardEnemies && p.monsters && !p.everyoneEnemy, "TestRadarPolicy: coop without teams -> monsters only, not everyone-enemy" );
 	p = PolicyFor( true, true, true );
-	Check( p.teammates && p.heardEnemies && p.monsters, "TestRadarPolicy: coop with teams -> all three" );
+	Check( p.teammates && p.heardEnemies && p.monsters && !p.everyoneEnemy, "TestRadarPolicy: coop with teams -> all three, not everyone-enemy" );
+}
+
+// P15cd.4: the relation under the everyone-enemy policy and the team policy
+static void TestRelationIn( void )
+{
+	const Policy ffa = PolicyFor( true, false, false ), team = PolicyFor( true, true, false );
+	Check( RelationIn( ffa, 1, 0, 2, 0 ) == Relation::Enemy && RelationIn( ffa, 2, 0, 1, 0 ) == Relation::Enemy, "TestRelationIn: everyone-enemy: two unassigned players are enemies" );
+	Check( RelationIn( ffa, 1, 0, 1, 0 ) == Relation::None, "TestRelationIn: everyone-enemy: the same player is nobody's enemy" );
+	Check( RelationIn( ffa, 0, 0, 1, 0 ) == Relation::None && RelationIn( ffa, 1, 0, 33, 0 ) == Relation::None && RelationIn( ffa, -1, 0, 2, 0 ) == Relation::None, "TestRelationIn: everyone-enemy: index 0, 33 or negative is None" );
+	Check( RelationIn( ffa, 1, 1, 2, 1 ) == Relation::Enemy, "TestRelationIn: everyone-enemy ignores the teams" );
+	Check( RelationIn( team, 1, 1, 2, 1 ) == Relation::Teammate && RelationIn( team, 1, 1, 2, 2 ) == Relation::Enemy && RelationIn( team, 1, 0, 2, 1 ) == Relation::None, "TestRelationIn: the team policy falls back to RelationOf (1/1 teammate, 1/2 enemy, 0/1 none)" );
 }
 
 static void TestRadarRelation( void )
@@ -767,7 +778,40 @@ static void TestBotShotNews( void )
 	const Policy team = PolicyFor( true, true, false ), ffa = PolicyFor( true, false, false ), sp = PolicyFor( false, false, false );
 	Check( BotGetsShotNews( team, res[0] ) && !BotGetsShotNews( team, res[1] ) && !BotGetsShotNews( team, res[2] ) && !BotGetsShotNews( team, res[3] ) && !BotGetsShotNews( team, res[4] ),
 		"TestBotShotNews: only the bot at 20 m gets the news (30 m far, flashed, dead, the shooter's teammate)" );
-	Check( !BotGetsShotNews( ffa, HearResult::Heard ) && !BotGetsShotNews( sp, HearResult::Heard ), "TestBotShotNews: no news under the FFA / classic and SP policies" );
+	Check( BotGetsShotNews( ffa, HearResult::Heard ) && !BotGetsShotNews( ffa, HearResult::Far ) && !BotGetsShotNews( ffa, HearResult::Flashed ) && !BotGetsShotNews( sp, HearResult::Heard ), "TestBotShotNews: news under the FFA / classic policy when heard (P15cd.4, Q4.2), none under SP" );
+}
+
+// P15cd.4: unassigned members, shooter 1 at the origin
+static void TestHearsEveryoneEnemy( void )
+{
+	const float k = kInchesPerMeter, range = HearRangeUnits( 25.0f );
+	const float origin[3] = { 0, 0, 0 };
+	Check( Hears( Mk( 2, 0, 20 * k, 0, 0 ), 1, 0, origin, range, false, true ) == HearResult::Heard, "TestHearsEveryoneEnemy: an unassigned hearer at 20 m hears" );
+	Check( Hears( Mk( 2, 0, 30 * k, 0, 0 ), 1, 0, origin, range, false, true ) == HearResult::Far, "TestHearsEveryoneEnemy: 30 m is Far" );
+	Check( Hears( Mk( 2, 0, 20 * k, 0, 0, true, true ), 1, 0, origin, range, false, true ) == HearResult::Flashed, "TestHearsEveryoneEnemy: a flashed hearer hears nothing" );
+	Check( Hears( Mk( 2, 0, 20 * k, 0, 0, false ), 1, 0, origin, range, false, true ) == HearResult::Dead, "TestHearsEveryoneEnemy: a dead hearer hears nothing" );
+	Check( Hears( Mk( 1, 0, 0, 0, 0 ), 1, 0, origin, range, false, true ) == HearResult::Self, "TestHearsEveryoneEnemy: the shooter never hears himself" );
+	Check( Hears( Mk( 2, 0, 20 * k, 0, 0 ), 1, 0, origin, range, true, true ) == HearResult::Suppressed, "TestHearsEveryoneEnemy: a suppressed shot is not heard" );
+	Check( Hears( Mk( 2, 1, 20 * k, 0, 0 ), 1, 1, origin, range, false, true ) == HearResult::Heard, "TestHearsEveryoneEnemy: the teams are ignored (same team still hears)" );
+	Check( Hears( Mk( 2, 0, 20 * k, 0, 0 ), 1, 0, origin, range, false ) == HearResult::Unassigned && Hears( Mk( 2, 0, 20 * k, 0, 0 ), 1, 0, origin, range, false, false ) == HearResult::Unassigned, "TestHearsEveryoneEnemy: without the flag the same members are Unassigned (team policies keep today's behaviour)" );
+	Check( Hears( Mk( 2, 1, 20 * k, 0, 0 ), 1, 1, origin, range, false ) == HearResult::Teammate, "TestHearsEveryoneEnemy: without the flag a teammate is still Teammate" );
+}
+
+// P15cd.4: the reveal book with the flag
+static void TestRevealBookFfa( void )
+{
+	const float k = kInchesPerMeter, range = HearRangeUnits( 25.0f );
+	const float pos[3] = { 100, 200, 0 };
+	Member m[3] = { Mk( 1, 0, 100, 200, 0 ), Mk( 2, 0, 100 + 20 * k, 200, 0 ), Mk( 3, 0, 100 + 30 * k, 200, 0 ) };
+	HearResult res[3];
+	RevealBook b;
+	const int heard = b.NoteShot( 1, 0, pos, 10.0f, m, 3, range, false, res, true );
+	Check( heard == 1 && res[0] == HearResult::Self && res[1] == HearResult::Heard && res[2] == HearResult::Far, "TestRevealBookFfa: the 20 m hearer is recorded, the 30 m one is not" );
+	float p[3] = { 0, 0, 0 };
+	Check( b.Classify( 2, 1, 12.0f, 3.0f, p ) == EnemyState::Heard && p[0] == 100 && p[1] == 200, "TestRevealBookFfa: Heard within 3 s at the firing position" );
+	Check( b.Classify( 2, 1, 14.0f, 3.0f, p ) == EnemyState::Hidden && b.Classify( 3, 1, 11.0f, 3.0f, p ) == EnemyState::Hidden, "TestRevealBookFfa: Hidden after the hold, and for the 30 m hearer" );
+	RevealBook b2;
+	Check( b2.NoteShot( 1, 0, pos, 10.0f, m, 3, range, false, res ) == 0, "TestRevealBookFfa: without the flag nothing is recorded for unassigned members" );
 }
 
 static void TestShareShotNews( void )
@@ -809,6 +853,18 @@ static void TestShareShotNews( void )
 
 	m[1] = Mk( 2, 0, 20 * k, 0, 0 ); m[2] = Mk( 3, 2, 10 * k, 0, 0 ); m[3] = Mk( 4, 0, 60 * k, 0, 0 );
 	Check( run( 4 ) == 1 && !told[1] && told[2] && !told[3], "TestShareShotNews: an Unassigned bot is never told" );
+
+	// P15cd.4: Free For All: nobody is a teammate, so only the bots that hear the shot are told, nobody else
+	for( int i = 0; i < 4; i++ )
+		m[i].team = 0;
+	m[0] = Mk( 1, 0, 0, 0, 0 ); m[1] = Mk( 2, 0, 20 * k, 0, 0 ); m[2] = Mk( 3, 0, 40 * k, 0, 0 ); m[3] = Mk( 4, 0, 60 * k, 0, 0 );
+	bots[0] = bots[1] = bots[2] = bots[3] = true;
+	{
+		RevealBook b;
+		b.NoteShot( 1, 0, pos, 1.0f, m, 4, range, false, res, true );
+		const int n = ShareShotNews( m, 4, res, bots, told );
+		Check( n == 1 && told[1] && !told[0] && !told[2] && !told[3], "TestShareShotNews: FFA: only the bot that hears is told, the far bots are not (no teammates)" );
+	}
 }
 
 static void Minimap_SelfTest_f( void )
@@ -828,10 +884,13 @@ static void Minimap_SelfTest_f( void )
 	TestGlyphCentre();
 	TestBadgeLiveFont();
 	TestRadarPolicy();	// P15by.1
+	TestRelationIn();	// P15cd.4
 	TestRadarRelation();
 	TestHearRange();
 	TestHears();
+	TestHearsEveryoneEnemy();	// P15cd.4
 	TestRevealBookShot();
+	TestRevealBookFfa();	// P15cd.4
 	TestRevealBookHold();
 	TestParseRadarLastKnown();
 	TestMarkerColours();

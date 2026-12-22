@@ -13,7 +13,7 @@ namespace tf_radar_rules
 {
 Policy PolicyFor( bool multiplayer, bool hasTeams, bool coop )
 {
-	Policy p = { false, false, false };
+	Policy p = { false, false, false, false };
 	if( !multiplayer )
 	{
 		p.monsters = true;
@@ -22,6 +22,11 @@ Policy PolicyFor( bool multiplayer, bool hasTeams, bool coop )
 	p.teammates = hasTeams;
 	p.heardEnemies = hasTeams;
 	p.monsters = coop;
+	if( !hasTeams && !coop )
+	{
+		p.heardEnemies = true;	// P15cd.4: Free For All and classic reveal a heard shooter too
+		p.everyoneEnemy = true;
+	}
 	return p;
 }
 
@@ -30,6 +35,17 @@ Relation RelationOf( int teamA, int teamB )
 	if( teamA < 1 || teamA > 2 || teamB < 1 || teamB > 2 )
 		return Relation::None;
 	return teamA == teamB ? Relation::Teammate : Relation::Enemy;
+}
+
+Relation RelationIn( const Policy &p, int indexA, int teamA, int indexB, int teamB )
+{
+	if( p.everyoneEnemy )
+	{
+		if( indexA < 1 || indexA > kMaxPlayers || indexB < 1 || indexB > kMaxPlayers || indexA == indexB )
+			return Relation::None;
+		return Relation::Enemy;
+	}
+	return RelationOf( teamA, teamB );
 }
 
 float HearRangeUnits( float metres )
@@ -57,15 +73,15 @@ const char *HearResultName( HearResult r )
 	return "?";
 }
 
-HearResult Hears( const Member &h, int shooter, int shooterTeam, const float shotPos[3], float rangeU, bool suppressed )
+HearResult Hears( const Member &h, int shooter, int shooterTeam, const float shotPos[3], float rangeU, bool suppressed, bool everyoneEnemy )
 {
 	if( h.index == shooter )
 		return HearResult::Self;
-	if( RelationOf( h.team, shooterTeam ) == Relation::None )
+	if( !everyoneEnemy && RelationOf( h.team, shooterTeam ) == Relation::None )
 		return HearResult::Unassigned;
 	if( !h.alive )
 		return HearResult::Dead;
-	if( RelationOf( h.team, shooterTeam ) == Relation::Teammate )
+	if( !everyoneEnemy && RelationOf( h.team, shooterTeam ) == Relation::Teammate )
 		return HearResult::Teammate;
 	if( !ShotIsHeard( suppressed ))
 		return HearResult::Suppressed;
@@ -104,12 +120,12 @@ void RevealBook::Forget( int player )
 	}
 }
 
-int RevealBook::NoteShot( int shooter, int shooterTeam, const float pos[3], float now, const Member *members, int n, float rangeU, bool suppressed, HearResult *results )
+int RevealBook::NoteShot( int shooter, int shooterTeam, const float pos[3], float now, const Member *members, int n, float rangeU, bool suppressed, HearResult *results, bool everyoneEnemy )
 {
 	int heard = 0;
 	for( int i = 0; i < n; i++ )
 	{
-		const HearResult r = Hears( members[i], shooter, shooterTeam, pos, rangeU, suppressed );
+		const HearResult r = Hears( members[i], shooter, shooterTeam, pos, rangeU, suppressed, everyoneEnemy );
 		if( results )
 			results[i] = r;
 		if( r != HearResult::Heard )
