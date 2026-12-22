@@ -29,6 +29,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_vip_rules.h"
 #include "tf_menu_dropdown.h"
 #include "tf_team_choice.h"
+#include "tf_map_capacity.h"
+#include "tf_spawn_file.h"
+#include <map>
 
 void UI_TFLoadout_Create( void );	// tf_loadout_menu.cpp (command menu_tfloadout_create)
 #include <algorithm>
@@ -44,7 +47,7 @@ namespace cs = tf_create_server;
 
 namespace
 {
-const int kRowX = 290, kCtlX = 500, kCtlW = 500, kRowH = 44, kFirstY = 210;
+const int kRowX = 290, kCtlX = 500, kCtlW = 500, kRowH = 44, kFirstY = 210, kPlayersW = 270;
 
 bool IEqual( const std::string &a, const std::string &b )
 {
@@ -77,6 +80,11 @@ public:
 	// handlers: the widgets and tf_dev_createserver call exactly these. true = done, false = refused (reason in m_reason)
 	void OnGamePlay( void );
 	void OnBots( void );
+	void Draw() override;	// P15ce.9: the Players row hides while another list is open (it is the topmost control, its list opens upward)
+	void ApplyPlayers( void );	// P15ce.9: the Players list for the chosen map and game play (every even count up to the capacity, the capacity when odd); keeps the wanted count when offered
+	int CurrentPlayers( void );
+	int CurrentCapacity( void );	// what the chosen map holds for the chosen game play, 2 to 32
+	void OnPlayers( void );
 	void ApplyBotRows( void );	// P15ca.21: show / hide the auto-kick box and place Bot difficulty, Players, Password below it
 	void ApplyTeamRow( void );	// P15ca.16: the Team row is active for Default and Team Deathmatch, greyed for Free For All
 	bool Start( bool confirmed );
@@ -103,12 +111,13 @@ public:
 	std::string m_startExec;	// P15ca.16: tf_dev_createserver okexec <cfg> runs this config right after the map command, so an evidence script continues once the map has started
 #endif
 
-	CMenuAction title, lblRoom, lblPlay, lblMap, lblTeam, lblA, lblB, lblSpectate, lblBots, lblDiff, lblPlayers, lblPassword;
+	CMenuAction title, lblRoom, lblPlay, lblMap, lblTeam, lblA, lblB, lblSpectate, lblBots, lblDiff, lblPlayers, lblPassword, lblCap;
 	CMenuField room, password, roundTime;
 	CTFDropDownStr play, map, botDiff, team, spectate;
 	CTFDropDownGroup m_drops;	// P15bt.1: at most one of the three lists is open
 	CMenuCheckBox bots, botKick;	// botKick: P15ca.21, hidden while bots is off
-	CMenuSwitch target, tdmKills, ffaKills, matchTime, players;
+	CMenuSwitch target, tdmKills, ffaKills, matchTime;
+	CTFDropDownStr players;	// P15ce.9: a drop-down of 2 to 32, up (it sits low on the screen)
 	CMenuPicButton *ok;
 	CMenuYesNoMessageBox confirm;
 
@@ -131,6 +140,13 @@ private:
 	std::deque<std::string> m_names;	// the drop-down keeps pointers to its texts: a deque never moves its strings
 	std::vector<std::string> m_maps;	// the installed maps, sorted
 	std::vector<std::string> m_shown;	// the maps of the chosen game play (the Map list)
+	// P15ce.9: what each map holds, read once per visit of the screen
+	struct MapFacts { tf_map_capacity::SpawnCounts counts; int filePoints; };
+	std::map<std::string, MapFacts> m_facts;
+	const MapFacts &FactsFor( const std::string &mapName );
+	std::string m_countNames[tf_map_capacity::kMaxPlayers + 1];	// "2" .. "32": the list keeps pointers to its texts
+	int m_playersWanted = 8;	// what the human chose or the saved value: kept while the map or the game play changes the offer
+	int m_capacity = tf_map_capacity::kMaxPlayers;
 };
 
 static CTFCreateServerMenu *Me( CMenuBaseItem *item ) { return static_cast<CTFCreateServerMenu *>( item->Parent()); }
@@ -138,6 +154,8 @@ static void CbOk( CMenuBaseItem *s, void * ) { Me( s )->Start( false ); }
 static void CbPlay( CMenuBaseItem *s, void * ) { Me( s )->OnGamePlay(); }
 static void CbBots( CMenuBaseItem *s, void * ) { Me( s )->OnBots(); }
 static void CbConfirmed( CMenuBaseItem *s, void * ) { Me( s )->Start( true ); }
+static void CbMap( CMenuBaseItem *s, void * ) { Me( s )->ApplyPlayers(); }	// P15ce.9: another map holds another number of players
+static void CbPlayers( CMenuBaseItem *s, void * ) { Me( s )->OnPlayers(); }
 
 void CTFCreateServerMenu::_Init( void )
 {
@@ -177,6 +195,13 @@ void CTFCreateServerMenu::_Init( void )
 		labels[i]->eTextAlignment = QM_LEFT;
 		AddItem( labels[i] );
 	}
+	lblCap.szName = "";	// P15ce.9: "max N on this map" right of the Players row
+	lblCap.iFlags |= QMF_INACTIVE;
+	lblCap.eTextAlignment = QM_LEFT;
+	lblCap.SetCharSize( QM_SMALLFONT );
+	AddItem( lblCap );
+	for( int n = tf_map_capacity::kMinPlayers; n <= tf_map_capacity::kMaxPlayers; n++ )
+		m_countNames[n] = std::to_string( n );
 
 	room.szName = "";
 	room.iMaxLength = cs::kNameMaxBytes;
@@ -223,14 +248,12 @@ void CTFCreateServerMenu::_Init( void )
 		m_names.push_back( std::to_string( m ) + " min" );
 		matchTime.AddSwitch( m_names.back().c_str());
 	}
-	for( int p : cs::kPlayers )
-	{
-		m_names.push_back( std::to_string( p ));
-		players.AddSwitch( m_names.back().c_str());
-	}
+	players.bDropUp = true;	// P15ce.9
+	players.onChanged = CbPlayers;
+	map.onChanged = CbMap;
 
 	// P15ce.8: a click on a value selects that value (mainui's default cycles to the next value on any click on the row); equal segments, so the short labels are as easy to hit
-	CMenuSwitch *const segmented[] = { &target, &tdmKills, &ffaKills, &matchTime, &players };
+	CMenuSwitch *const segmented[] = { &target, &tdmKills, &ffaKills, &matchTime };
 	for( CMenuSwitch *sw : segmented )
 	{
 		sw->bMouseToggle = false;
@@ -253,14 +276,15 @@ void CTFCreateServerMenu::_Init( void )
 	AddItem( matchTime );
 	AddItem( bots );
 	AddItem( botKick );	// P15ca.21: after bots, so the Spectate list (row 6) draws over it
-	AddItem( players );
 	AddItem( password );
 	AddItem( botDiff );
 	AddItem( spectate );	// P15ca.15: its list opens over Bots and Bot difficulty
 	AddItem( team );
 	AddItem( map );
 	AddItem( play );
+	AddItem( players );	// P15ce.9: the last control, so its list (it opens upward over the rows above) is drawn and clicked first; Draw hides the closed row while another list is open
 	m_drops.Add( play, "play" );
+	m_drops.Add( players, "players" );
 	m_drops.Add( team, "team" );
 	m_drops.Add( map, "map" );
 	m_drops.Add( botDiff, "botdiff" );
@@ -340,6 +364,100 @@ void CTFCreateServerMenu::RefreshMaps( const char *selectMapIn )
 	map.SelectItem( sel, false );
 }
 
+// P15ce.9: what a map holds: the spawn classes of its entity lump and the points of its CSDM spawn file, read once per visit of the screen
+const CTFCreateServerMenu::MapFacts &CTFCreateServerMenu::FactsFor( const std::string &mapName )
+{
+	const std::string key = tolower_name( mapName.c_str());
+	auto it = m_facts.find( key );
+	if( it != m_facts.end())
+		return it->second;
+	MapFacts facts = { { 0, 0, 0, false }, 0 };
+	if( !key.empty())
+	{
+		int len = 0;
+		byte *bsp = EngFuncs::COM_LoadFile( ( "maps/" + mapName + ".bsp" ).c_str(), &len );
+		if( bsp )
+		{
+			tf_map_capacity::CountSpawns( (const unsigned char *)bsp, len, facts.counts );
+			EngFuncs::COM_FreeFile( bsp );
+		}
+		char file[tf_spawn_file::kMaxMapName + 32];
+		if( tf_spawn_file::FileName( mapName.c_str(), file, sizeof( file )))
+		{
+			byte *text = EngFuncs::COM_LoadFile( file, &len );
+			if( text )
+			{
+				if( len > 0 && len <= tf_spawn_file::kMaxFileBytes )
+				{
+					tf_spawn_file::Point pts[tf_spawn_file::kMaxPoints];
+					tf_spawn_file::ParseStats st;
+					facts.filePoints = tf_spawn_file::Parse( (const char *)text, len, pts, tf_spawn_file::kMaxPoints, st );
+				}
+				EngFuncs::COM_FreeFile( text );
+			}
+		}
+		Con_DPrintf( "TFCREATE mapfacts map=%s read=%d rebel=%d sf=%d vip=%d filepoints=%d\n", mapName.c_str(), facts.counts.read ? 1 : 0, facts.counts.rebel, facts.counts.sf, facts.counts.vip, facts.filePoints );
+	}
+	return m_facts.insert( std::make_pair( key, facts )).first->second;
+}
+
+int CTFCreateServerMenu::CurrentCapacity( void )
+{
+	const std::string m = CurrentMap();
+	if( m.empty() || m_shown.empty())
+		return tf_map_capacity::kMaxPlayers;
+	const MapFacts &f = FactsFor( m );
+	return tf_map_capacity::Capacity( CurrentPlay(), f.counts, f.filePoints );
+}
+
+int CTFCreateServerMenu::CurrentPlayers( void )
+{
+	const char *s = players.GetItem();
+	const int n = s ? atoi( s ) : 0;
+	return n >= tf_map_capacity::kMinPlayers && n <= tf_map_capacity::kMaxPlayers ? n : cs::kDefaultPlayers;
+}
+
+// the offered counts: every even number from 2 up to the capacity, and the capacity itself when it is odd; the wanted count stays when offered, else the largest offered below it
+// (above the capacity: the capacity, the map's maximum)
+void CTFCreateServerMenu::ApplyPlayers( void )
+{
+	m_capacity = CurrentCapacity();
+	players.MenuClose();
+	players.Clear();
+	int sel = 0, count = 0;
+	auto offer = [&]( int n )
+	{
+		players.AddItem( m_countNames[n].c_str(), m_countNames[n].c_str());
+		if( n <= m_playersWanted )
+			sel = count;
+		count++;
+	};
+	for( int n = tf_map_capacity::kMinPlayers; n <= m_capacity; n += 2 )
+		offer( n );
+	if(( m_capacity & 1 ) != 0 )
+		offer( m_capacity );
+	if( m_playersWanted > m_capacity )
+		sel = count - 1;
+	players.SelectItem( sel, false );
+	lblCap.szName = m_capacity < tf_map_capacity::kMaxPlayers ? ( m_names.push_back( "max " + std::to_string( m_capacity ) + " on this map" ), m_names.back().c_str()) : "";
+	lblCap.VidInit();
+	Con_DPrintf( "TFCREATE players offered=%d cap=%d wanted=%d shown=%d\n", count, m_capacity, m_playersWanted, CurrentPlayers());
+}
+
+// the human picked a count: it is what he wants from now on, whatever map he looks at
+void CTFCreateServerMenu::OnPlayers( void )
+{
+	m_playersWanted = CurrentPlayers();
+}
+
+// the Players row is the topmost control; while another list is open it must not cover that list (and take its clicks)
+void CTFCreateServerMenu::Draw()
+{
+	const CTFDropDownStr *open = m_drops.OpenList();
+	if( open && open != &players ) players.iFlags |= QMF_HIDDEN; else players.iFlags &= ~QMF_HIDDEN;
+	CMenuFramework::Draw();
+}
+
 // slot A / B: round game plays show Round time + Rounds; Team Deathmatch Kill limit + Time limit; Free For All Kill limit + Time limit
 void CTFCreateServerMenu::ApplyRows( void )
 {
@@ -368,8 +486,13 @@ void CTFCreateServerMenu::ApplyBotRows( void )
 	if( on ) botKick.iFlags &= ~QMF_HIDDEN; else botKick.iFlags |= QMF_HIDDEN;
 	const int below = on ? 9 : 8;
 	botDiff.MenuClose();	// a list open while the row moves would stay at the old place
+	players.MenuClose();
 	auto place = [&]( CMenuBaseItem &it, int row, int w ) { it.SetRect( kCtlX, kFirstY + row * kRowH, w, 36 ); it.VidInit(); };
-	place( botDiff, below, kCtlW ); place( players, below + 1, kCtlW ); place( password, below + 2, kCtlW );
+	place( botDiff, below, kCtlW ); place( password, below + 2, kCtlW );
+	players.SetRect( kCtlX, kFirstY + ( below + 1 ) * kRowH + 2, kPlayersW, 32 );	// P15ce.9: 32 high so that 17 rows fit above it at 1024x768; room on the right for the hint
+	players.VidInit();
+	lblCap.SetRect( kCtlX + kPlayersW + 12, kFirstY + ( below + 1 ) * kRowH, kCtlW - kPlayersW - 12, 36 );
+	lblCap.VidInit();
 	CMenuAction *labels[] = { &lblDiff, &lblPlayers, &lblPassword };
 	for( int i = 0; i < 3; i++ )
 	{
@@ -420,9 +543,7 @@ void CTFCreateServerMenu::LoadSaved( void )
 	const int t = cs::TargetFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_target" ));
 	for( int i = 0; i < cs::kTargetCount; i++ )
 		if( cs::kTargets[i] == t ) target.SetState( i );
-	const int p = cs::PlayersFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_players" ));
-	for( int i = 0; i < cs::kPlayerCount; i++ )
-		if( cs::kPlayers[i] == p ) players.SetState( i );
+	m_playersWanted = cs::PlayersWanted( EngFuncs::GetCvarString( "ui_tf_cs_players" ));	// P15ce.9: shown once the map's capacity is known (ApplyPlayers below)
 	int secs;
 	const char *rt = EngFuncs::GetCvarString( "ui_tf_cs_roundtime" );
 	roundTime.SetBuffer( cs::ParseRoundTime( rt, secs ) == cs::RoundTimeCheck::Ok ? rt : cs::FormatRoundTime( cs::kDefaultRoundSeconds ).c_str());
@@ -442,6 +563,7 @@ void CTFCreateServerMenu::LoadSaved( void )
 	tf_team_choice::Choice tc;
 	tf_team_choice::FromSaved( EngFuncs::GetCvarString( tf_team_choice::kSavedCvar ), tc );	// P15ca.16: a bad value is Auto
 	team.SelectItem( (int)tc, false );
+	ApplyPlayers();	// P15ce.9
 }
 
 void CTFCreateServerMenu::SaveChoices( void )
@@ -450,7 +572,7 @@ void CTFCreateServerMenu::SaveChoices( void )
 	EngFuncs::CvarSetString( "ui_tf_cs_play", cs::GamePlayName( CurrentPlay()));
 	EngFuncs::CvarSetString( "ui_tf_cs_map", CurrentMap());
 	EngFuncs::CvarSetString( "ui_tf_cs_target", std::to_string( cs::kTargets[target.GetState()] ).c_str());
-	EngFuncs::CvarSetString( "ui_tf_cs_players", std::to_string( cs::kPlayers[players.GetState()] ).c_str());
+	EngFuncs::CvarSetString( "ui_tf_cs_players", std::to_string( CurrentPlayers()).c_str());
 	int secs;
 	if( cs::ParseRoundTime( roundTime.GetBuffer(), secs ) == cs::RoundTimeCheck::Ok )
 		EngFuncs::CvarSetString( "ui_tf_cs_roundtime", cs::FormatRoundTime( secs ).c_str());
@@ -510,6 +632,7 @@ void CTFCreateServerMenu::OnGamePlay( void )
 	RefreshMaps( CurrentMap());
 	ApplyRows();
 	ApplyTeamRow();
+	ApplyPlayers();	// P15ce.9: the capacity depends on the game play (the spawn file counts for Team Deathmatch and Free For All)
 }
 
 bool CTFCreateServerMenu::SetGamePlay( const char *name )
@@ -528,6 +651,7 @@ bool CTFCreateServerMenu::SetMap( const char *name )
 		if( IEqual( m_shown[i], name ? name : "" ))
 		{
 			map.SelectItem( (int)i, false );
+			ApplyPlayers();
 			return true;
 		}
 	return false;
@@ -542,8 +666,22 @@ bool CTFCreateServerMenu::SetTarget( int t )
 
 bool CTFCreateServerMenu::SetPlayers( int p )
 {
-	for( int i = 0; i < cs::kPlayerCount; i++ )
-		if( cs::kPlayers[i] == p ) { players.SetState( i ); return true; }
+	if( p > m_capacity && p >= tf_map_capacity::kMinPlayers && p <= tf_map_capacity::kMaxPlayers )
+	{
+		m_reason = "over-capacity";
+		return false;
+	}
+	for( int i = 0; i < players.GetCount(); i++ )
+	{
+		const char *s = players.GetItem( i );
+		if( s && atoi( s ) == p )
+		{
+			players.SelectItem( i, false );
+			m_playersWanted = p;
+			return true;
+		}
+	}
+	m_reason = "bad-players";
 	return false;
 }
 
@@ -654,7 +792,27 @@ std::string CTFCreateServerMenu::DevClick( const char *target )
 		CMenuSwitch *sw = nullptr;
 		const int *values = nullptr;
 		int count = 0;
-		if( row == "players" ) { sw = &players; values = cs::kPlayers; count = cs::kPlayerCount; }
+		if( row == "players" )
+		{
+			// P15ce.9: the drop-down: open it with a click on its closed button, then click the row of that value (the list opens upward: the rows start at the control's top)
+			int at = -1;
+			for( int i = 0; i < players.GetCount(); i++ ) { const char *s = players.GetItem( i ); if( s && atoi( s ) == value ) at = i; }
+			if( at < 0 ) return "refused unknown-value";
+			if( !players.IsOpen())
+			{
+				Point p0 = players.GetRenderPosition(); Size s0 = players.GetRenderSize();
+				UI_MouseMove( p0.x + s0.w / 3, p0.y + s0.h / 2 );
+				KeyDown( K_MOUSE1 );
+				KeyUp( K_MOUSE1 );
+				if( !players.IsOpen()) return "refused not-opened";
+			}
+			Point p = players.GetRenderPosition(); Size sz = players.GetRenderSize();
+			const int rowH = sz.h / ( players.GetCount() + 1 );
+			UI_MouseMove( p.x + sz.w / 3, p.y + rowH * at + rowH / 2 );
+			KeyDown( K_MOUSE1 );
+			KeyUp( K_MOUSE1 );
+			return "ok";
+		}
 		else if( row == "target" ) { sw = &this->target; values = cs::kTargets; count = cs::kTargetCount; }
 		else if( row == "tdmkills" ) { sw = &tdmKills; values = cs::kTdmKills; count = cs::kKillChoiceCount; }
 		else if( row == "ffakills" ) { sw = &ffaKills; values = cs::kFfaKills; count = cs::kKillChoiceCount; }
@@ -673,7 +831,7 @@ std::string CTFCreateServerMenu::DevClick( const char *target )
 	CMenuBaseItem *item = nullptr;
 	int x = 0, y = 0;
 	if( t == "play" ) item = &play; else if( t == "map" ) item = &map; else if( t == "botdiff" ) item = &botDiff; else if( t == "team" ) item = &team; else if( t == "spectate" ) item = &spectate;
-	else if( t == "room" ) item = &room; else if( t == "bots" ) item = &bots;
+	else if( t == "room" ) item = &room; else if( t == "bots" ) item = &bots; else if( t == "players" ) item = &players;	// P15ce.9: the closed button; playersitem<k>: row k of the open list
 	else if( t == "botkick" ) { if( !bots.bChecked ) return "refused hidden"; item = &botKick; }	// P15ca.21: a hidden box cannot be reached by a click
 	if( item )
 	{
@@ -681,6 +839,15 @@ std::string CTFCreateServerMenu::DevClick( const char *target )
 		x = p.x + ( ( t == "bots" || t == "botkick" ) ? sz.w / 2 : sz.w / 3 ); y = p.y + sz.h / 2;	// a drop-down is clicked on its text part
 	}
 	else if( t == "empty" ) { x = (int)ScreenWidth - 40; y = (int)ScreenHeight - 40; }
+	else if( t.compare( 0, 11, "playersitem" ) == 0 )
+	{
+		const int row = atoi( t.c_str() + 11 );
+		const int rows = players.GetCount();
+		if( !players.IsOpen() || row < 0 || row >= rows ) return "refused no-open-list";
+		Point p = players.GetRenderPosition(); Size sz = players.GetRenderSize();
+		const int rowH = sz.h / ( rows + 1 );
+		x = p.x + sz.w / 3; y = p.y + rowH * row + rowH / 2;
+	}
 	else if( t.compare( 0, 7, "mapitem" ) == 0 )
 	{
 		const int row = atoi( t.c_str() + 7 );
@@ -704,12 +871,12 @@ std::string CTFCreateServerMenu::State( void )
 	const cs::GamePlay g = CurrentPlay();
 	const bool rounds = cs::IsRoundBased( g );
 	const char *setting = cs::ModeSetting( cs::ModeFor( g ));
-	snprintf( buf, sizeof( buf ), "TFCREATESTATE room=\"%s\" play=\"%s\" mode=%s map=%s maps=%d rows=%s roundtime=%s target=%s kills=%s time=%s bots=%s botkick=%s botdiffrow=%d botdiff=%s spectate=%s players=%d password=%s team=%s open=%s openCount=%d",
+	snprintf( buf, sizeof( buf ), "TFCREATESTATE room=\"%s\" play=\"%s\" mode=%s map=%s maps=%d rows=%s roundtime=%s target=%s kills=%s time=%s bots=%s botkick=%s botdiffrow=%d botdiff=%s spectate=%s players=%d password=%s team=%s open=%s openCount=%d cap=%d",
 		room.GetBuffer(), cs::GamePlayName( g ), setting[0] ? setting : "default", CurrentMap(), (int)m_shown.size(), rounds ? "round" : ( g == cs::GamePlay::TeamDeathmatch ? "tdm" : "ffa" ),
 		rounds ? roundTime.GetBuffer() : "-", rounds ? std::to_string( cs::kTargets[target.GetState()] ).c_str() : "-",
 		rounds ? "-" : std::to_string( CurrentKills()).c_str(), rounds ? "-" : std::to_string( cs::kMatchMinutes[matchTime.GetState()] ).c_str(),
 		bots.bChecked ? "fill" : "off", BotKickName(), ( botDiff.pos.y - kFirstY ) / kRowH, bots.bChecked ? cs::BotDifficultyName( CurrentBotDiff()) : "grey", cs::SpectateSetting( CurrentSpectate()),
-		cs::kPlayers[players.GetState()], password.GetBuffer()[0] ? "set" : "empty", tf_team_choice::RowActiveForCreate( g ) ? tf_team_choice::LogName( CurrentTeam()) : "grey", m_drops.OpenName(), m_drops.OpenCount());
+		CurrentPlayers(), password.GetBuffer()[0] ? "set" : "empty", tf_team_choice::RowActiveForCreate( g ) ? tf_team_choice::LogName( CurrentTeam()) : "grey", m_drops.OpenName(), m_drops.OpenCount(), m_capacity );
 	return buf;
 }
 
@@ -720,7 +887,8 @@ bool CTFCreateServerMenu::Start( bool confirmed )
 	f.play = CurrentPlay();
 	f.map = CurrentMap();
 	f.target = cs::kTargets[target.GetState()];
-	f.players = cs::kPlayers[players.GetState()];
+	f.players = CurrentPlayers();
+	f.capacity = m_capacity;	// P15ce.9
 	f.password = password.GetBuffer();
 	f.roundTime = roundTime.GetBuffer();
 	f.kills = CurrentKills();
@@ -791,11 +959,11 @@ bool CTFCreateServerMenu::Start( bool confirmed )
 	EngFuncs::CvarSetValue( "maxplayers", (float)plan.base.players );
 
 	const bool rounds = cs::IsRoundBased( plan.play );
-	Con_DPrintf( "TFCREATE start team=%s map=%s play=\"%s\" mode=%s target=%s roundtime=%s kills=%s time=%s bots=%s botkick=%s botdiff=%s spectate=%s players=%d room=\"%s\" password=%s\n", tf_team_choice::LogName( tf_team_choice::RowActiveForCreate( plan.play ) ? CurrentTeam() : tf_team_choice::Choice::Auto ), plan.base.map.c_str(),
+	Con_DPrintf( "TFCREATE start team=%s map=%s play=\"%s\" mode=%s target=%s roundtime=%s kills=%s time=%s bots=%s botkick=%s botdiff=%s spectate=%s players=%d cap=%d room=\"%s\" password=%s\n", tf_team_choice::LogName( tf_team_choice::RowActiveForCreate( plan.play ) ? CurrentTeam() : tf_team_choice::Choice::Auto ), plan.base.map.c_str(),
 		cs::GamePlayName( plan.play ), plan.base.modeSetting.empty() ? "default" : plan.base.modeSetting.c_str(),
 		rounds ? std::to_string( plan.base.target ).c_str() : "-", rounds ? cs::FormatRoundTime( plan.roundSeconds ).c_str() : "-",
 		plan.kills ? std::to_string( plan.kills ).c_str() : "-", rounds ? "-" : std::to_string( plan.matchMinutes ).c_str(),
-		plan.fillBots ? "fill" : "off", plan.fillBots ? ( plan.autoKickBots ? "on" : "off" ) : "hidden", tolower_name( cs::BotDifficultyName( plan.botDifficulty )).c_str(), cs::SpectateSetting( plan.spectate ), plan.base.players, plan.base.hostname.c_str(), plan.base.password.empty() ? "empty" : "set" );
+		plan.fillBots ? "fill" : "off", plan.fillBots ? ( plan.autoKickBots ? "on" : "off" ) : "hidden", tolower_name( cs::BotDifficultyName( plan.botDifficulty )).c_str(), cs::SpectateSetting( plan.spectate ), plan.base.players, m_capacity, plan.base.hostname.c_str(), plan.base.password.empty() ? "empty" : "set" );
 
 	// hack as the stock screen: wait three frames so the old server shuts down, reapply maxplayers and start the map
 	char mapEsc[256];
@@ -838,7 +1006,7 @@ std::string tf_create_server_menu::Dev( const char *action, const char *value )
 	}
 	if( a == "map" ) return m->SetMap( v.c_str()) ? "ok" : "refused unknown-map";
 	if( a == "target" ) return m->SetTarget( atoi( v.c_str())) ? "ok" : "refused bad-target";
-	if( a == "players" ) return m->SetPlayers( atoi( v.c_str())) ? "ok" : "refused bad-players";
+	if( a == "players" ) return m->SetPlayers( atoi( v.c_str())) ? "ok" : "refused " + m->m_reason;	// P15ce.9: over-capacity or bad-players
 	if( a == "roundtime" ) return m->SetRoundTime( v.c_str()) ? "ok" : "refused bad-roundtime";
 	if( a == "kills" ) return m->SetKills( atoi( v.c_str())) ? "ok" : "refused bad-kills";
 	if( a == "time" ) return m->SetMatchMinutes( atoi( v.c_str())) ? "ok" : "refused bad-time";

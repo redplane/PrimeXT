@@ -77,9 +77,46 @@ void TestSaved( void )
 		"TargetFromSaved: 5 7 9 11 13 kept; 8, 3, empty, abc, 9x, nullptr -> 9" );
 	all = true;
 	for( int p : kPlayers ) all = all && PlayersFromSaved( std::to_string( p ).c_str()) == p;
-	Check( all && PlayersFromSaved( "3" ) == 8 && PlayersFromSaved( "18" ) == 8 && PlayersFromSaved( "" ) == 8 && PlayersFromSaved( "abc" ) == 8 && PlayersFromSaved( nullptr ) == 8,
-		"PlayersFromSaved: 2..16 even kept; 3, 18, empty, abc, nullptr -> 8" );
+	Check( all && PlayersFromSaved( "3" ) == 8 && PlayersFromSaved( "34" ) == 8 && PlayersFromSaved( "" ) == 8 && PlayersFromSaved( "abc" ) == 8 && PlayersFromSaved( nullptr ) == 8,
+		"PlayersFromSaved: 2..32 even kept; 3, 34, empty, abc, nullptr -> 8" );
 	Check( kDefaultTarget == 9 && kDefaultPlayers == 8, "defaults: target 9, players 8" );
+}
+
+// P15ce.9: up to 32 players, never more than the map holds
+void TestPlayers32( void )
+{
+	bool even = kPlayerCount == 16 && kPlayers[0] == 2 && kPlayers[kPlayerCount - 1] == 32;
+	for( int i = 0; i < kPlayerCount; i++ ) even = even && kPlayers[i] == 2 * ( i + 1 );
+	Check( even && kMinPlayers == 2 && kMaxPlayers == 32 && kDefaultPlayers == 8, "kPlayers: every even count 2 to 32 (16 values), default 8" );
+	Check( PlayersFromSaved( "18" ) == 18 && PlayersFromSaved( "32" ) == 32 && PlayersFromSaved( "34" ) == 8 && PlayersFromSaved( "3" ) == 8 && PlayersFromSaved( "19" ) == 8, "PlayersFromSaved: 18 and 32 kept; 34, 3 and 19 -> 8" );
+	Check( PlayersWanted( "19" ) == 19 && PlayersWanted( "2" ) == 2 && PlayersWanted( "32" ) == 32 && PlayersWanted( "1" ) == 8 && PlayersWanted( "33" ) == 8 && PlayersWanted( "x" ) == 8 && PlayersWanted( nullptr ) == 8 && PlayersWanted( "" ) == 8,
+		"PlayersWanted: any whole 2..32 (an odd map maximum saved earlier), else 8" );
+	Check( PlayersFor( 32, 20 ) == 20 && PlayersFor( 32, 19 ) == 19 && PlayersFor( 8, 20 ) == 8 && PlayersFor( 16, 2 ) == 2 && PlayersFor( 20, 20 ) == 20, "PlayersFor: min( wanted, capacity )" );
+	Form f = { "r", Mode::Default, "de_dust2", 9, 18, "" };
+	StartPlan p;
+	Check( Plan( f, true, p ) == StartCheck::Ok && p.players == 18, "Plan: 18 players are kept" );
+	f.players = 3; f.capacity = 0;
+	Check( Plan( f, true, p ) == StartCheck::Ok && p.players == 8, "Plan: 3 players with no capacity known falls back to 8 (unchanged)" );
+	f.players = 32; f.capacity = 20;
+	Check( Plan( f, true, p ) == StartCheck::Ok && p.players == 20, "Plan: 32 players on a map that holds 20 become 20" );
+	f.players = 19; f.capacity = 19;
+	Check( Plan( f, true, p ) == StartCheck::Ok && p.players == 19, "Plan: the odd capacity 19 is a valid count when it is the map's capacity" );
+	f.players = 19; f.capacity = 0;
+	Check( Plan( f, true, p ) == StartCheck::Ok && p.players == 8, "Plan: 19 with no capacity is not a count of the list: 8" );
+	f.players = 12; f.capacity = 19;
+	Check( Plan( f, true, p ) == StartCheck::Ok && p.players == 12, "Plan: 12 on a map that holds 19 stays 12" );
+	f.players = 5; f.capacity = 19;
+	Check( Plan( f, true, p ) == StartCheck::Ok && p.players == 8, "Plan: 5 (not the capacity, not in the list) falls back to 8" );
+	GameForm g;
+	g.room = "r"; g.play = GamePlay::Default; g.map = "de_dust2"; g.target = 9; g.players = 24; g.password = ""; g.roundTime = "2:30"; g.kills = 0; g.matchMinutes = 10; g.fillBots = true; g.botDifficulty = 1;
+	g.capacity = 18;
+	GamePlan gp;
+	bool ok = PlanGame( g, true, gp ) == StartCheck::Ok && gp.base.players == 18;
+	std::string quota;
+	for( const Setting &s : gp.settings ) if( s.name == "tf_bot_quota" ) quota = s.value;
+	Check( ok && quota == "18", "PlanGame: 24 players on a map of 18 -> maxplayers 18 and tf_bot_quota 18 with Fill" );
+	g.capacity = 0; g.players = 32;
+	Check( PlanGame( g, true, gp ) == StartCheck::Ok && gp.base.players == 32, "PlanGame: 32 players kept when no capacity is known" );
 }
 
 void TestRoomName( void )
@@ -368,6 +405,7 @@ void CreateServerSelfTest_f( void )
 	TestModes();
 	TestDefaultPlay();
 	TestSaved();
+	TestPlayers32();
 	TestRoomName();
 	TestPassword();
 	TestPlan();

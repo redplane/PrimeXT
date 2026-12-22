@@ -30,6 +30,7 @@ extern void TF_Vip_RegisterSelfTest( void );
 extern void TF_Version_RegisterSelfTest( void );
 extern void TF_Locked_RegisterSelfTest( void );
 extern void TF_CreateServer_RegisterSelfTest( void );
+extern void TF_MapCapacity_RegisterSelfTest( void );	// P15ce.9
 extern void TF_Dropdown_RegisterSelfTest( void );
 extern void TF_TeamChoice_RegisterSelfTest( void );
 extern void TF_Handshake_RegisterSelfTest( void );
@@ -63,6 +64,7 @@ int CHudSpreadDebug::Init( void )
 	TF_Version_RegisterSelfTest();	// P15ax.1
 	TF_Locked_RegisterSelfTest();	// P15ax.3
 	TF_CreateServer_RegisterSelfTest();	// P15ax.4
+	TF_MapCapacity_RegisterSelfTest();	// P15ce.9
 	TF_Dropdown_RegisterSelfTest();	// P15bt.1
 	TF_TeamChoice_RegisterSelfTest();	// P15ca.16
 	TF_Handshake_RegisterSelfTest();	// P15ax.5
