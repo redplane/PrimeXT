@@ -27,6 +27,7 @@ GNU General Public License for more details.
 #define DMG_CLUB			(1 << 7)	// crowbar, punch, headbutt
 #define DMG_SHOCK			(1 << 8)	// electric shock
 #define DMG_SONIC			(1 << 9)	// sound pulse shockwave
+#define DMG_CONCUSSION		DMG_SONIC	// P15cd.2: concussion damage (the flashbang); the name the Tactical Force code uses
 #define DMG_ENERGYBEAM		(1 << 10)	// laser or other high energy beam
 #define DMG_NEVERGIB		(1 << 12)	// with this bit OR'd in, no damage type will be able to gib victims upon death
 #define DMG_ALWAYSGIB		(1 << 13)	// with this bit OR'd in, any damage type can be made to gib victims upon death.
