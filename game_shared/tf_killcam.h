@@ -170,6 +170,9 @@ bool MessageHeldForWatcher( bool destIsOneClient, bool thatClientWatches, LiveMs
 // (4) skip timing: the gate stays on after the replay ended on the server until the client says it ended too (or a timeout)
 constexpr float kGraceMax = 1.5f;
 bool GateOn( bool playing, bool skipped, bool graceOn, float graceUntil, float now );
+// P15cc.2: does the server hold the live entities (players, items, bomb, NPCs, grenades, effects) back from this client now? A personal killcam: only while it plays (not skipped), then in the grace after it (P15ca.18.4).
+// A final killcam viewer: from his play start to his stop, a skip included (F7). Never during the death hold, the stream or the final killcam's pre-roll: a death never hides a visible player.
+bool HidesLiveEntities( bool hasView, bool final, bool playing, bool skipped, bool graceOn, float graceUntil, float now );
 
 // (5) a fire event with an invoker that is not global is filtered by the position of each client's entity: parked, it never reaches a watcher
 bool EventParkable( bool globalEvent, bool hasInvoker );
