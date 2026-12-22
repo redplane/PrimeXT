@@ -306,6 +306,8 @@ float tf_nav_learn::NodeRisk( int node, int team )
 
 float tf_nav_learn::LinkExtra( int from, int slot, int team )
 {
+	if( team == kNoDanger )
+		return 0.0f;
 	const tf_nav::Graph &g = tf_nav_world::Graph();
 	if( !g.Valid( from ) || slot < 0 || slot >= g.At( from ).linkCount )
 		return 0.0f;

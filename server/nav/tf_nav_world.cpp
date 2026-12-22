@@ -526,7 +526,7 @@ tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf
 	g_filter.now = now;
 	const tf_nav::ILinkCost *base = cost ? cost : &g_clearOnly;
 	const DangerCost danger( base, dangerTeam );
-	const SearchResult r = tf_nav::FindPath( g_graph, from, to, m, &g_filter, tf_nav_learn::CostEnabled() ? &danger : base, *g_scratch, out );
+	const SearchResult r = tf_nav::FindPath( g_graph, from, to, m, &g_filter, tf_nav_learn::CostEnabled() && dangerTeam != tf_nav_danger::kNoDanger ? &danger : base, *g_scratch, out );
 	if( DebugLvl() >= 1 )
 	{
 		char abil[64];
