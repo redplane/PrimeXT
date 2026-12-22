@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #pragma once
+#include "tf_damage_kind.h"
 
 namespace tf_grenade
 {
@@ -29,6 +30,7 @@ constexpr float kBounceSoundMinSpeed = 40.0f, kBounceSoundGap = 0.1f;
 
 enum class BlastKind : unsigned char { Frag = 0, Flash, Count };	// P15ag: what the explosion does (a handler per kind in server/tf_player_grenade.cpp)
 const char *BlastKindName( BlastKind k );	// "frag" / "flash"
+tf_damage_kind::Kind DamageKindFor( BlastKind k );	// P15cd.2: Frag -> Explosion, Flash -> Concussion (the blast kind decides, so a new grenade type cannot get it wrong); Count -> Other
 
 struct Def
 {

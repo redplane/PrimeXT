@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_speed.h"
 #include "server_weapon_layer_impl.h"
 #include "tf_killcam_server.h"
+#include "tf_damage_bits.h"	// P15cd.2
 
 namespace
 {
@@ -378,7 +379,7 @@ void CPlayerGrenade::Explode( TraceResult *pTrace, int bitsDamageType )
 
 	tf_killcam_server::OnGrenadeEvent( this, tf_killcam::GrenadeEventKind::Explode );	// P15cc.1: before the blast handler: a kill by it finds the event
 	if( def )
-		kBlastFns[(int)def->blastKind]( *this, *def, absOrigin, pevOwner, pTrace, bitsDamageType );
+		kBlastFns[(int)def->blastKind]( *this, *def, absOrigin, pevOwner, pTrace, TF_DamageBitsFor( tf_grenade::DamageKindFor( def->blastKind )));	// P15cd.2: the kind of the blast decides the damage bits (frag DMG_BLAST, flash DMG_CONCUSSION)
 	else
 		::RadiusDamage( absOrigin, pev, pevOwner, damage, radius, CLASS_NONE, bitsDamageType | DMG_NEVERGIB );
 

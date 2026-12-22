@@ -23,21 +23,33 @@ bool Protects( int hitgroup, ArmorKind kind )
 	}
 }
 
-Result Absorb( float damage, float armour, int hitgroup, ArmorKind kind, bool noArmourDamage, float penetration )
+float HealthShare( tf_damage_kind::Kind k, float penetration )
+{
+	if( k == tf_damage_kind::Kind::Explosion )
+		return kExplosionHealthShare;
+	if( k == tf_damage_kind::Kind::Concussion )
+		return 1.0f;
+	if( !( penetration > 0.0f ))
+		penetration = 1.0f;
+	const float ratio = kRatio * penetration;
+	return ratio > 1.0f ? 1.0f : ratio;		// health never takes more than the whole damage
+}
+
+bool Wears( tf_damage_kind::Kind k )
+{
+	return k != tf_damage_kind::Kind::Concussion;
+}
+
+Result Absorb( float damage, float armour, int hitgroup, ArmorKind kind, bool noArmourDamage, float penetration, tf_damage_kind::Kind damageKind )
 {
 	if( !( damage > 0.0f ))
 		damage = 0.0f;				// negative or NaN
 	if( !( armour > 0.0f ))
 		armour = 0.0f;
 	Result r = { damage, armour, kind };
-	if( armour <= 0.0f || damage <= 0.0f || noArmourDamage || !Protects( hitgroup, kind ))
+	if( armour <= 0.0f || damage <= 0.0f || noArmourDamage || !Wears( damageKind ) || !Protects( hitgroup, kind ))
 		return r;
-	if( !( penetration > 0.0f ))
-		penetration = 1.0f;
-	float ratio = kRatio * penetration;
-	if( ratio > 1.0f )
-		ratio = 1.0f;				// health never takes more than the whole damage
-	float health = damage * ratio;
+	float health = damage * HealthShare( damageKind, penetration );
 	float soaked = ( damage - health ) * kBonus;
 	if( soaked > armour )				// the armour runs out
 	{

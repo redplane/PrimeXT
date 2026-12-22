@@ -100,12 +100,41 @@ void TestArmourPenetration( void )
 	Check( all, "P15bv.3 PenetrationFor: 1.0 for every registry weapon and any other id (Q-PEN, the hook stays)" );
 }
 
+void TestArmourDamageKind( void )
+{
+	using tf_damage_kind::Kind;
+	Check( Near( HealthShare( Kind::Explosion, 1.0f ), 0.98f ) && Near( HealthShare( Kind::Explosion, 5.0f ), 0.98f ) && Near( HealthShare( Kind::Explosion, 0.0f ), 0.98f ), "P15cd.2 HealthShare: explosion 0.98 whatever the penetration" );
+	Check( Near( HealthShare( Kind::Concussion, 1.0f ), 1.0f ) && Near( HealthShare( Kind::Concussion, 0.3f ), 1.0f ), "P15cd.2 HealthShare: concussion 1.0" );
+	Check( Near( HealthShare( Kind::Bullet, 1.0f ), 0.5f ) && Near( HealthShare( Kind::Melee, 1.0f ), 0.5f ) && Near( HealthShare( Kind::Other, 1.0f ), 0.5f ) && Near( HealthShare( Kind::Bullet, 1.55f ), 0.775f )
+		&& Near( HealthShare( Kind::Bullet, 100.0f ), 1.0f ) && Near( HealthShare( Kind::Bullet, 0.0f ), 0.5f ) && Near( HealthShare( Kind::Bullet, -1.0f ), 0.5f ), "P15cd.2 HealthShare: bullet, melee, other keep the CS ratio (penetration 1.55 -> 0.775, huge -> 1, none -> 0.5)" );
+	Check( Wears( Kind::Bullet ) && Wears( Kind::Explosion ) && Wears( Kind::Other ) && Wears( Kind::Melee ) && !Wears( Kind::Concussion ), "P15cd.2 Wears: everything but concussion" );
+	Result r = Absorb( 150.0f, 100.0f, 0, ArmorKind::Kevlar, false, 1.0f, Kind::Explosion );
+	Check( Near( r.healthDamage, 147.0f ) && Near( r.armourLeft, 98.5f ) && r.kindLeft == ArmorKind::Kevlar, "P15cd.2 Absorb: 150 explosion on Kevlar 100 -> health 147, armour 98.5" );
+	r = Absorb( 150.0f, 100.0f, 0, ArmorKind::KevlarHelmet, false, 1.0f, Kind::Explosion );
+	Check( Near( r.healthDamage, 147.0f ) && Near( r.armourLeft, 98.5f ) && r.kindLeft == ArmorKind::KevlarHelmet, "P15cd.2 Absorb: the same with the helmet -> the same numbers, helmet kept" );
+	r = Absorb( 15.0f, 100.0f, 0, ArmorKind::KevlarHelmet, false, 1.0f, Kind::Concussion );
+	Check( Near( r.healthDamage, 15.0f ) && Near( r.armourLeft, 100.0f ) && r.kindLeft == ArmorKind::KevlarHelmet, "P15cd.2 Absorb: 15 concussion on Kevlar + Helmet -> health 15, armour 100, helmet kept" );
+	r = Absorb( 150.0f, 1.0f, 0, ArmorKind::Kevlar, false, 1.0f, Kind::Explosion );
+	Check( Near( r.healthDamage, 148.0f ) && Near( r.armourLeft, 0.0f ) && r.kindLeft == ArmorKind::None, "P15cd.2 Absorb: 150 explosion on armour 1 -> the armour runs out (health 148, armour 0, kind none)" );
+	r = Absorb( 15.0f, 0.0f, 0, ArmorKind::Kevlar, false, 1.0f, Kind::Concussion );
+	Check( Near( r.healthDamage, 15.0f ), "P15cd.2 Absorb: concussion with no armour -> 15" );
+	r = Absorb( 150.0f, 100.0f, 7, ArmorKind::Kevlar, false, 1.0f, Kind::Explosion );
+	Check( Near( r.healthDamage, 150.0f ) && Near( r.armourLeft, 100.0f ), "P15cd.2 Absorb: an explosion on the legs group (7) is not protected: the hit-group rule still applies" );
+	r = Absorb( 100.0f, 100.0f, 0, ArmorKind::Kevlar, false, 1.0f, Kind::Explosion );
+	Check( Near( r.healthDamage, 98.0f ) && Near( r.armourLeft, 99.0f ), "P15cd.2 Absorb: 100 explosion on Kevlar 100 -> health 98, armour 99" );
+	r = Absorb( 40.0f, 100.0f, 2, ArmorKind::Kevlar, false, 1.0f );
+	Check( Near( r.healthDamage, 20.0f ) && Near( r.armourLeft, 90.0f ), "P15cd.2 Absorb: the default damage kind keeps today's CS numbers" );
+	r = Absorb( 40.0f, 100.0f, 2, ArmorKind::Kevlar, false, 1.0f, Kind::Bullet );
+	Check( Near( r.healthDamage, 20.0f ) && Near( r.armourLeft, 90.0f ), "P15cd.2 Absorb: a bullet keeps the CS ratio" );
+}
+
 void ArmourSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
 	TestArmourProtects();
 	TestArmourAbsorb();
 	TestArmourPenetration();
+	TestArmourDamageKind();
 	gEngfuncs.Con_Printf( "tf_armour_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

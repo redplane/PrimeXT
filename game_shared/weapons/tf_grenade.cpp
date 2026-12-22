@@ -69,6 +69,16 @@ const char *BlastKindName( BlastKind k )
 	}
 }
 
+tf_damage_kind::Kind DamageKindFor( BlastKind k )
+{
+	switch( k )
+	{
+	case BlastKind::Frag: return tf_damage_kind::Kind::Explosion;
+	case BlastKind::Flash: return tf_damage_kind::Kind::Concussion;
+	default: return tf_damage_kind::Kind::Other;
+	}
+}
+
 int HudPosition( const Def &d, int orderInSlot ) { return ( d.grenadeSlot - 1 ) * 4 + orderInSlot; }
 
 float LaunchPitch( float viewPitch )
