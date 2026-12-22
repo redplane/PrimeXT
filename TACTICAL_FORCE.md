@@ -232,6 +232,15 @@ The HK USP sets `HKUSP_EJECTS_SHELLS` = true. A weapon that ejects no shell (a r
 - The model events 5006/5009/5010 in `client/entity.cpp` are dead code. If a task enables them, it must check the
   weapon's `EjectsShells()` first.
 
+**No casing from an undrawn shooter (P15cc.3).** A casing is made only by a weapon the client draws firing (`tf_shells::CasingAllowed`): the local
+player (his view model) always; a remote shooter only while his entity is in the current packet, not shadow-only (P13q), alive and, for a delayed casing,
+still holding the weapon that fired (`tf_delayed_shells::RemoteShooterAllowsCasing`, the weapon key is his `curstate.weaponmodel` at the shot). The
+engine sends a gunfire event to every client in the shooter's PHS, drawn or not; before P15cc.3 the AWP / Scout / M3 / Serbu / XM1014 casing was placed at
+the shooter's last known entity origin (stale when he was not in the packet: the "casing from nowhere" in live play) and the other guns ejected at his
+real eye. His sound and muzzle flash are unchanged. A remote shooter's view pitch is `tf_shells::RemoteViewPitch( angles[0] )` = -3 x the networked
+pitch (the engine stores -v_angle / 3). The delayed queue is cleared at every kill cam start and end. Log lines: `TFSHELL make ... dist=` (every casing made,
+dist = casing to the shooter's eye, under 40 u), `TFSHELL skip|due ... why=gone|not-drawn|shadow|dead|switched`.
+
 ## Colt Python and the .357 Magnum ammo (P11i)
 
 `weapon_coltpython` (code `colt-python`, id `WEAPON_COLTPYTHON` 26, files `game_shared/weapons/colt_python.{h,cpp}`,

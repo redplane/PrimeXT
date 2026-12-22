@@ -40,7 +40,7 @@ void CScoutFireEvent::Execute()
 	const bool eject = ShouldEjectShell() && scout::QueuesShell( lastRound );
 	ALERT(at_aiconsole, "TFSHELL %s ent=%d t=%.3f\n", eject ? "queue" : ( lastRound ? "skip-last" : "skip" ), m_arguments->entindex, gEngfuncs.GetClientTime());
 	if (eject)
-		tf_delayed_shells::Queue( m_arguments->entindex, gEngfuncs.GetClientTime(), SCOUT_SHELL_DELAY, TF_AMMO_SHELL( SCOUT_AMMO ), TE_BOUNCE_SHELL );
+		tf_delayed_shells::Queue( m_arguments->entindex, gEngfuncs.GetClientTime(), SCOUT_SHELL_DELAY, TF_AMMO_SHELL( SCOUT_AMMO ), TE_BOUNCE_SHELL, tf_delayed_shells::ShooterWeaponKey( gEngfuncs.GetEntityByIndex( m_arguments->entindex )) );
 
 	GameEventUtils::FireBullet(m_arguments->entindex, IsEventLocal(), cameraMatrix, GetOrigin(), GetShootDirection(cameraMatrix), 1);
 	ALERT( at_aiconsole, "TFSOUND %s ent=%d\n", TF_WEAPON_FIRE_SOUND( SCOUT_CODE ), m_arguments->entindex );

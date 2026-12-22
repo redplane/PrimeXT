@@ -1747,6 +1747,30 @@ static void TestShells( void )
 	Check( DecodeEventFlag( 2 ) && DecodeEventFlag( -1 ), "tf_shells: decode 2 and -1 -> ejects (any non-zero)" );
 	Check( DecodeEventFlag( EncodeEventFlag( true ) ) == true && DecodeEventFlag( EncodeEventFlag( false ) ) == false, "tf_shells: decode(encode(b)) == b for both values" );
 
+	// P15cc.3: CasingAllowed and RemoteViewPitch
+	{
+		auto V = []( bool l, bool p, bool sh, bool a, bool sw ) { ShooterView v = { l, p, sh, a, sw }; return v; };
+		Check( CasingAllowed( V( true, false, false, true, true )), "P15cc.3 casing: local alive same weapon -> allowed (his view model, packet flags ignored)" );
+		Check( !CasingAllowed( V( true, false, false, false, true )), "P15cc.3 casing: local dead -> none" );
+		Check( !CasingAllowed( V( true, false, false, true, false )), "P15cc.3 casing: local switched -> none" );
+		Check( CasingAllowed( V( false, true, false, true, true )), "P15cc.3 casing: remote in packet, alive, same weapon -> allowed" );
+		Check( !CasingAllowed( V( false, false, false, true, true )), "P15cc.3 casing: remote not in the packet -> none" );
+		Check( !CasingAllowed( V( false, true, true, true, true )), "P15cc.3 casing: remote shadow-only -> none" );
+		Check( !CasingAllowed( V( false, true, false, false, true )), "P15cc.3 casing: remote dead -> none" );
+		Check( !CasingAllowed( V( false, true, false, true, false )), "P15cc.3 casing: remote switched -> none" );
+		bool all = true;
+		for( int m = 0; m < 32; m++ )
+		{
+			ShooterView v = V( ( m & 1 ) != 0, ( m & 2 ) != 0, ( m & 4 ) != 0, ( m & 8 ) != 0, ( m & 16 ) != 0 );
+			const bool want = v.alive && v.sameWeapon && ( v.local || ( v.inPacket && !v.shadowOnly ));
+			if( CasingAllowed( v ) != want ) all = false;
+		}
+		Check( all, "P15cc.3 casing: all 32 input combinations follow the rule" );
+		Check( RemoteViewPitch( -15.0f ) == 45.0f && RemoteViewPitch( 0.0f ) == 0.0f, "P15cc.3 RemoteViewPitch: -15 -> 45, 0 -> 0" );
+		Check( fabsf( RemoteViewPitch( 29.67f ) + 89.01f ) < 0.01f, "P15cc.3 RemoteViewPitch: 29.67 -> -89 (looking up)" );
+		Check( RemoteViewPitch( -10.0f ) > 0.0f, "P15cc.3 RemoteViewPitch: a remote player looking down gives a positive view pitch" );
+	}
+
 	// the base context's constructor default is kDefaultEjectsShells (CBaseWeaponContext cannot be built without a weapon layer here)
 	static_assert( tf_shells::kDefaultEjectsShells, "a weapon that says nothing ejects shells" );
 	Check( kDefaultEjectsShells == true, "tf_shells: the default for a weapon that says nothing is ejects shells" );

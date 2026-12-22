@@ -16,6 +16,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "matrix.h"
 #include "events/game_event_utils.h"
 #include "weapon_predicting_context.h"
+#include "weapons/tf_shells.h"
+#include "weapons/tf_occlusion.h"
 
 namespace tf_delayed_shells
 {
@@ -25,7 +27,7 @@ Pending g_queue[kCapacity];
 int g_count = 0;
 }
 
-void Queue( int entindex, double now, float delay, const char *model, int soundType )
+void Queue( int entindex, double now, float delay, const char *model, int soundType, int weaponKey )
 {
 	if( g_count == kCapacity )
 	{
@@ -37,6 +39,7 @@ void Queue( int entindex, double now, float delay, const char *model, int soundT
 	g_queue[g_count].due = now + ( delay > 0.0f ? (double)delay : 0.0 );
 	g_queue[g_count].model = model;
 	g_queue[g_count].soundType = soundType;
+	g_queue[g_count].weaponKey = weaponKey;
 	g_count++;
 }
 
@@ -58,6 +61,30 @@ int Count( void ) { return g_count; }
 
 void Clear( void ) { g_count = 0; }
 
+int ShooterWeaponKey( const cl_entity_t *ent )
+{
+	return ent ? ent->curstate.weaponmodel : 0;
+}
+
+bool RemoteShooterAllowsCasing( const cl_entity_t *ent, int weaponKey, const char **why )
+{
+	const char *reason = NULL;
+	tf_shells::ShooterView v = { false, false, false, true, true };
+	if( !ent || !ent->player )
+		reason = "gone";
+	else
+	{
+		v.inPacket = ent->curstate.messagenum == r_currentMessageNum;
+		v.shadowOnly = ent->curstate.renderfx == tf_occlusion::kRenderFxTfShadowOnly;
+		v.alive = weaponKey == 0 || ent->curstate.weaponmodel != 0;	// a killed player's weapon model is cleared (CBasePlayer::Killed holsters it)
+		v.sameWeapon = weaponKey == 0 || ent->curstate.weaponmodel == weaponKey;
+		if( !tf_shells::CasingAllowed( v ))
+			reason = !v.inPacket ? "not-drawn" : v.shadowOnly ? "shadow" : !v.alive ? "dead" : "switched";
+	}
+	if( why ) *why = reason;
+	return reason == NULL;
+}
+
 void Process( double now )
 {
 	if( g_count == 0 )
@@ -72,10 +99,19 @@ void Process( double now )
 		cl_entity_t *localPlayer = gEngfuncs.GetLocalPlayer();
 		const bool local = localPlayer && idx == localPlayer->index;
 
-		// the shooter is gone or dead: no shell
-		if( !ent || !ent->player || ( local && CL_IsDead( )))
+		// P15cc.3: only a weapon the client draws firing makes a casing. The local player is always drawn (his view model); a remote shooter
+		// must still be in the current packet, not shadow-only, alive and holding the weapon that fired.
+		const char *why = NULL;
+		if( local )
 		{
-			ALERT( at_aiconsole, "TFSHELL due ent=%d skipped (gone or dead)\n", idx );
+			if( !ent || !ent->player || CL_IsDead( ))
+				why = "gone";
+		}
+		else
+			RemoteShooterAllowsCasing( ent, due[i].weaponKey, &why );
+		if( why )
+		{
+			ALERT( at_aiconsole, "TFSHELL due ent=%d skipped why=%s\n", idx, why );
 			continue;
 		}
 
@@ -93,7 +129,7 @@ void Process( double now )
 		else
 		{
 			origin = Vector( ent->origin ) + Vector( 0, 0, ent->curstate.usehull == 1 ? 12.0f : 17.0f );
-			angles = Vector( ent->angles[0] * 3.0f, ent->angles[1], ent->angles[2] );	// player models store a third of the pitch
+			angles = Vector( tf_shells::RemoteViewPitch( ent->angles[0] ), ent->angles[1], ent->angles[2] );	// networked pitch is -v_angle / 3 (P15cc.3 sign fix)
 			velocity = Vector( ent->curstate.velocity );
 		}
 
@@ -106,6 +142,7 @@ void Process( double now )
 
 		const int modelIndex = gEngfuncs.pEventAPI->EV_FindModelIndex( due[i].model );
 		ALERT( at_aiconsole, "TFSHELL eject ent=%d t=%.3f late=%.3f\n", idx, (float)now, (float)( now - due[i].due ));
+		ALERT( at_aiconsole, "TFSHELL make ent=%d local=%d at=(%.0f %.0f %.0f) shooter=(%.0f %.0f %.0f) dist=%.0f\n", idx, local ? 1 : 0, shellOrigin.x, shellOrigin.y, shellOrigin.z, origin.x, origin.y, origin.z, ( shellOrigin - origin ).Length());
 		GameEventUtils::EjectBrass( shellOrigin, angles, shellVelocity, modelIndex, due[i].soundType );
 	}
 }

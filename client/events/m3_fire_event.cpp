@@ -37,7 +37,7 @@ void CM3FireEvent::Execute()
 	const bool eject = ShouldEjectShell();
 	ALERT(at_aiconsole, "TFSHELL %s ent=%d t=%.3f\n", eject ? "queue" : "skip", m_arguments->entindex, gEngfuncs.GetClientTime());
 	if (eject)
-		tf_delayed_shells::Queue( m_arguments->entindex, gEngfuncs.GetClientTime(), M3_SHELL_DELAY, TF_AMMO_SHELL( "12gauge" ), TE_BOUNCE_SHOTSHELL );
+		tf_delayed_shells::Queue( m_arguments->entindex, gEngfuncs.GetClientTime(), M3_SHELL_DELAY, TF_AMMO_SHELL( "12gauge" ), TE_BOUNCE_SHOTSHELL, tf_delayed_shells::ShooterWeaponKey( gEngfuncs.GetEntityByIndex( m_arguments->entindex )) );
 
 	ALERT( at_aiconsole, "TFSOUND %s ent=%d\n", TF_WEAPON_FIRE_SOUND( M3_CODE ), m_arguments->entindex );
 	gEngfuncs.pEventAPI->EV_PlaySound( GetEntityIndex(), GetOrigin(), CHAN_WEAPON, TF_WEAPON_FIRE_SOUND( M3_CODE ), VOL_NORM, ATTN_NORM, 0, 94 + gEngfuncs.pfnRandomLong(0, 15));

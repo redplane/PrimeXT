@@ -21,6 +21,7 @@ GNU General Public License for more details.
 #include "game_event_utils.h"
 #include "weapons/tf_shells.h"
 #include "tf_spectate_client.h"
+#include "tf_delayed_shells.h"
 
 CBaseGameEvent::CBaseGameEvent(event_args_s *args) :
 	m_arguments(args)
@@ -48,6 +49,19 @@ void CBaseGameEvent::EjectShell(const Vector &origin, const Vector &angles, cons
 	ALERT(at_aiconsole, "TFSHELL %s ent=%d\n", eject ? "eject" : "skip", m_arguments->entindex);
 	if (!eject)
 		return;
+	// P15cc.3: a remote shooter the client does not draw (not in the packet, shadow-only) makes no casing; his sound and flash stay (D3.1).
+	// The local player and the watched player (in-eye spectating) shoot from the view model and are always drawn.
+	if (IsEntityPlayer() && !IsEventLocal())
+	{
+		const char *why = NULL;
+		if (!tf_delayed_shells::RemoteShooterAllowsCasing(gEngfuncs.GetEntityByIndex(m_arguments->entindex), 0, &why))
+		{
+			ALERT(at_aiconsole, "TFSHELL skip ent=%d why=%s\n", m_arguments->entindex, why);
+			return;
+		}
+	}
+	ALERT(at_aiconsole, "TFSHELL make ent=%d local=%d at=(%.0f %.0f %.0f) shooter=(%.0f %.0f %.0f) dist=%.0f\n", m_arguments->entindex, IsEventLocal() ? 1 : 0,
+		origin.x, origin.y, origin.z, GetOrigin().x, GetOrigin().y, GetOrigin().z, (origin - GetOrigin()).Length());
 	int modelIndex = gEngfuncs.pEventAPI->EV_FindModelIndex(modelName);
 	GameEventUtils::EjectBrass(origin, angles, velocity, modelIndex, soundType);
 }

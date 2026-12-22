@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 
+#include "tf_delayed_shells.h"
 #include "hud.h"
 #include "utils.h"
 #include "ref_params.h"
@@ -102,6 +103,7 @@ void Clear( void )
 	if( g_playing )
 		gEngfuncs.Con_DPrintf( "TFKILLCAM client brush entities: posed-frames=%d live-hidden=%d sounds-replayed=%d | static sounds silenced=%d\n", g_brushPosed, g_brushHidden, g_brushSounds, g_silenced );
 	StopBrushSounds();
+	tf_delayed_shells::Clear();	// P15cc.3: no casing queued before or during a replay appears after it
 	ReportOver();
 	for( int i = 0; i < g_nBt; i++ ) { g_bt[i].s.clear(); g_bt[i].snd.clear(); g_bt[i].sndNext = 0; }
 	g_nBt = 0;
