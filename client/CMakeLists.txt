@@ -61,6 +61,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_occlusion_selftest.cpp"
 	"tf_nav_selftest.cpp"
 	"tf_navmesh_selftest.cpp"
+	"tf_nav_danger_selftest.cpp"
 	"tf_bot_selftest.cpp"
 	"tf_corpse_selftest.cpp"
 	"tf_gore_selftest.cpp"

@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_combat.h"
 #include "nav/tf_nav_world.h"
+#include "nav/tf_nav_learn.h"
 #ifdef TF_DEV_TESTS
 #include "nav/tf_nav_debug.h"
 #include "weapons/tf_speed.h"
@@ -363,7 +364,7 @@ bool CTfBot::PlanTo( CBasePlayer *pl, int goal )
 		return false;
 	Path *path = new Path();
 	static const BotBreakCost s_breakCost;
-	const SearchResult r = tf_nav_world::FindPath( from, goal, tf_bot_nav::kMask, &m_blacklist, gpGlobals->time, *path, &s_breakCost );
+	const SearchResult r = tf_nav_world::FindPath( from, goal, tf_bot_nav::kMask, &m_blacklist, gpGlobals->time, *path, &s_breakCost, (int)pl->m_tfTeam );		// P15cb.5: the learned danger of the bot's own team
 	bool ok = false;
 	if( r == SearchResult::Found && path->count > 0 )
 	{
@@ -372,6 +373,7 @@ bool CTfBot::PlanTo( CBasePlayer *pl, int goal )
 		m_state = Roam::Walking;
 		m_stuckSteps = 0;
 		ok = true;
+		tf_nav_learn::LogPlan( m_index, (int)pl->m_tfTeam, *path );		// P15cb.5: the exposure of the route (the experiment's metric)
 		if( BotDebug() >= 1 )
 			ALERT( at_console, "TFBOT task slot=%d task=roam goal=%d from=%d nodes=%d\n", m_index, goal, from, path->count );
 #ifdef TF_DEV_TESTS

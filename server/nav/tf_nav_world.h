@@ -40,7 +40,11 @@ void RebuildNow( void );		// tf_dev_navmesh_rebuild: ignore the waypoint file an
 const tf_nav::Graph &Graph( void );
 int NearestReachableNode( const Vector &feet, tf_nav::AbilityMask m, edict_t *agent );		// -1 if none
 // cost == nullptr: the links blocked by a destroyable entity are closed (P14g); a per-agent ILinkCost may open them
-tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out, const tf_nav::ILinkCost *cost = nullptr );
+// P15cb.5: dangerTeam: the agent's team (0 unassigned, 1 Rebel, 2 Special Force) for the learned danger cost; -1 = every team's heat (NPCs and estimates)
+tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out, const tf_nav::ILinkCost *cost = nullptr, int dangerTeam = -1 );
+#ifdef TF_DEV_TESTS
+void ResetSearchBudget( void );		// tests: more than the per-frame number of searches in one command
+#endif
 // true when the link is blocked only by a destroyable entity (recorded as such: it does not count as a walkability failure)
 bool ReportStuck( tf_nav::AbilityMask m, int from, int to );
 // P14g: links blocked only by a breakable (scanned at level start, learned when an agent gets stuck, opened when the entity is gone)

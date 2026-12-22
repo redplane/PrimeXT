@@ -23,7 +23,8 @@ int PickRoamNode( const RoamCandidate *c, int n, int current, Personality p, flo
 float PauseTime( bool camp, Personality p, float roll );
 
 // ---- phase C: the mission picks (SyPB FindGoal DE branch, FindDefendWaypoint, ChooseBombWaypoint without a position) ----
-struct Candidate { int node; float pathDist; bool campFlag, sniperFlag, teamT, teamCt, used, lineToTarget; };
+// favour (P15cb.5, >= 0): what the node is worth from learned danger; the pick weighs a candidate 1 + favour (0 for all = the uniform pick of before)
+struct Candidate { int node; float pathDist; bool campFlag, sniperFlag, teamT, teamCt, used, lineToTarget; float favour = 0.0f; };
 // The site a Rebel team attacks (Q-B12 revision): weight 1 / path distance, Rusher x2 on the nearest, Careful x2 on the site with fewer Special Force (sfNear may be null),
 // a site in `recent` (the last two planted sites, -1 = none; may be null) x0.5, every reachable site at least 30 %, then the seeded roll. pathDistToSite < 0 = unreachable.
 // -1 when none is reachable. weightsOut (optional, `sites` floats) gets the final weights.
