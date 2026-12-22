@@ -113,11 +113,22 @@ int PickFrom( const Candidate *c, int n, Team team, bool scoped, bool wantLine, 
 		if( count == 0 )
 			continue;
 		if( !( roll == roll ) || roll < 0.0f ) roll = 0.0f;
-		int pick = (int)( roll * count );
-		if( pick >= count ) pick = count - 1;
+		float total = 0.0f;
 		for( int i = 0; i < n; i++ )
-			if( Eligible( c[i], team, scoped, wantLine, anyLine ) && ( pass == 1 || c[i].campFlag ) && pick-- == 0 )
-				return c[i].node;
+			if( Eligible( c[i], team, scoped, wantLine, anyLine ) && ( pass == 1 || c[i].campFlag ))
+				total += 1.0f + ( c[i].favour > 0.0f ? c[i].favour : 0.0f );
+		const float x = roll * total;
+		float acc = 0.0f;
+		int last = -1;
+		for( int i = 0; i < n; i++ )
+			if( Eligible( c[i], team, scoped, wantLine, anyLine ) && ( pass == 1 || c[i].campFlag ))
+			{
+				acc += 1.0f + ( c[i].favour > 0.0f ? c[i].favour : 0.0f );
+				last = c[i].node;
+				if( x < acc )
+					return c[i].node;
+			}
+		return last;
 	}
 	return -1;
 }

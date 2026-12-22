@@ -32,6 +32,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_mission.h"
 #include "bot/tf_bot_goals.h"
 #include "bot/tf_bot_vip.h"
+#include "nav/tf_nav_learn.h"
 #include "nav/tf_nav_world.h"
 #include "weapons/tf_speed.h"
 #include <math.h>
@@ -509,7 +510,7 @@ int CTfBot::PickCamp( CBasePlayer *pl, const Vector &centre )
 		tf_bot_map::NodeFlags( cands[i], camp, sniper, tT, tCt );
 		const Vector floor = tf_bot_map::Floor( cands[i] );
 		const bool apart = SpacingNodeTaken( pl, floor ) || ( m_spacingBase && tf_bot_team::CampNear( floor, m_index, kSpacingDist ));		// P15bb.5 D6
-		c[i] = Candidate{ cands[i], 0.0f, camp, sniper, tT, tCt, tf_bot_team::CampUsed( cands[i], m_index ) || apart, true };
+		c[i] = Candidate{ cands[i], 0.0f, camp, sniper, tT, tCt, tf_bot_team::CampUsed( cands[i], m_index ) || apart, true, tf_nav_learn::CampFavour( floor, (int)pl->m_tfTeam ) };		// P15cb.5: a spot that sees learned danger is favoured
 	}
 	const Team team = pl->m_tfTeam == tf_teams::Team::Rebel ? Team::Rebel : Team::SpecialForce;
 	int node = PickDefendNode( c, n, team, false, RANDOM_FLOAT( 0.0f, 0.9999f ));

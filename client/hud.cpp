@@ -20,6 +20,7 @@ extern void TF_Occlusion_RegisterSelfTest( void );	// P13q
 extern void TF_Killcam_RegisterSelfTest( void );	// P15ca.14
 extern void TF_Nav_RegisterSelfTest( void );	// P14b
 extern void TF_NavMesh_RegisterSelfTest( void );	// P15cb.1
+extern void TF_NavDanger_RegisterSelfTest( void );	// P15cb.5
 extern void TF_Bot_RegisterSelfTest( void );	// P15o
 extern void TF_Grenade_RegisterSelfTest( void );	// P15ac
 extern void TF_Corpse_RegisterSelfTest( void );	// P15o B
@@ -109,6 +110,7 @@ void CHud :: Init( void )
 	TF_Killcam_RegisterSelfTest();	// P15ca.14
 	TF_Nav_RegisterSelfTest();	// P14b
 	TF_NavMesh_RegisterSelfTest();	// P15cb.1
+	TF_NavDanger_RegisterSelfTest();	// P15cb.5
 	TF_Bot_RegisterSelfTest();	// P15o
 	TF_Grenade_RegisterSelfTest();	// P15ac
 	TF_Corpse_RegisterSelfTest();	// P15o B

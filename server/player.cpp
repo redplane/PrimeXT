@@ -57,6 +57,7 @@
 #include "weapons/tf_weapon_pose.h"
 #include "weapons/tf_player_anim.h"
 #include "tf_kill_mark_server.h"
+#include "nav/tf_nav_learn.h"	// P15cb.5
 #include "tf_spectate.h"	// P15ca.15
 #include "tf_corpse_rules.h"	// P15bm.1
 #include "tf_gore.h"	// P15bp.1
@@ -405,7 +406,10 @@ int CBasePlayer :: TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, 
 
 	// this cast to INT is critical!!! If a player ends up with 0.5 health, the engine will get that
 	// as an int (zero) and think the player is dead! (this will incite a clientside screentilt, etc)
+	const float tfHealthBefore = pev->health;		// P15cb.5
 	fTookDamage = CBaseMonster::TakeDamage(pevInflictor, pevAttacker, (int)flDamage, bitsDamageType);
+	if( fTookDamage && pev->health < tfHealthBefore )
+		tf_nav_learn::OnHurt( this, pevAttacker, tfHealthBefore - pev->health );		// P15cb.5
 
 	// reset damage time countdown for each type of time based damage player just sustained
 
@@ -712,6 +716,7 @@ void CBasePlayer::Killed( entvars_t *pevAttacker, int iGib )
 	if ( m_pActiveItem )
 		m_pActiveItem->Holster( );
 
+	tf_nav_learn::OnKilled( this, pevAttacker );	// P15cb.5: runtime learning of danger (single-player and multiplayer alike)
 	g_pGameRules->PlayerKilled( this, pevAttacker, g_pevLastInflictor );
 	tf_killcam_server::OnKilled( this, pevAttacker, g_pevLastInflictor );	// P15ca.14: the killcam (the scores are updated)
 

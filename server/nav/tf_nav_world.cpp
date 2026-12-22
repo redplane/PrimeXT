@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_debug.h"
 #include "nav/tf_navmesh_world.h"
 #include "nav/tf_navmesh_debug.h"
+#include "nav/tf_nav_learn.h"
 #include "weapons/tf_speed.h"
 #include <chrono>
 #include "npc/tf_npc_break_server.h"
@@ -237,6 +238,7 @@ bool TakeoffReady( edict_t *agent, const Vector &feet, const Vector &target, boo
 
 void LevelShutdown( void )
 {
+	tf_nav_learn::LevelShutdown();		// P15cb.5: saves what was learned
 	tf_navmesh_world::Abort();			// P15cb.2: a map change during a build drops the job; nothing is written
 	tf_navmesh_world::ClearCurrentMesh();
 	g_graph.Clear();
@@ -446,7 +448,11 @@ static void InitLevel( bool forceGenerate )
 	}
 }
 
-void LevelInit( void ) { InitLevel( false ); }
+void LevelInit( void )
+{
+	InitLevel( false );
+	tf_nav_learn::LevelInit( STRING( gpGlobals->mapname ));		// P15cb.5
+}
 
 #ifdef TF_DEV_TESTS
 void RebuildNow( void ) { InitLevel( true ); }
@@ -487,7 +493,26 @@ int NearestReachableNode( const Vector &feet, tf_nav::AbilityMask m, edict_t *ag
 	return -1;
 }
 
-tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out, const tf_nav::ILinkCost *cost )
+namespace
+{
+// P15cb.5: the caller's link cost plus the learned danger of the agent's team
+class DangerCost : public tf_nav::ILinkCost
+{
+public:
+	DangerCost( const tf_nav::ILinkCost *inner, int team ) : m_inner( inner ), m_team( team ) {}
+	bool Allowed( int from, int slot ) const override { return m_inner->Allowed( from, slot ); }
+	float ExtraCost( int from, int slot ) const override { return m_inner->ExtraCost( from, slot ) + tf_nav_learn::LinkExtra( from, slot, m_team ); }
+private:
+	const tf_nav::ILinkCost *m_inner;
+	int m_team;
+};
+}
+
+#ifdef TF_DEV_TESTS
+void ResetSearchBudget( void ) { g_searches = 0; }
+#endif
+
+tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out, const tf_nav::ILinkCost *cost, int dangerTeam )
 {
 	out.count = 0;
 	out.cost = 0.0f;
@@ -499,7 +524,9 @@ tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf
 	g_filter.mask = m;
 	g_filter.own = own;
 	g_filter.now = now;
-	const SearchResult r = tf_nav::FindPath( g_graph, from, to, m, &g_filter, cost ? cost : &g_clearOnly, *g_scratch, out );
+	const tf_nav::ILinkCost *base = cost ? cost : &g_clearOnly;
+	const DangerCost danger( base, dangerTeam );
+	const SearchResult r = tf_nav::FindPath( g_graph, from, to, m, &g_filter, tf_nav_learn::CostEnabled() ? &danger : base, *g_scratch, out );
 	if( DebugLvl() >= 1 )
 	{
 		char abil[64];
@@ -665,6 +692,7 @@ bool LinkBreakable( int from, int to, tf_nav::Blocker &out )
 void StartFrame( void )
 {
 	g_searches = 0;
+	tf_nav_learn::StartFrame();			// P15cb.5
 	if( g_building )
 	{
 		// P15cb.2: the background build, a few milliseconds per frame
@@ -840,6 +868,7 @@ void tf_nav_world::RegisterCvars( void )
 	CVAR_REGISTER( &tf_nav_show_radius );
 	CVAR_REGISTER( &tf_nav_debug );
 	tf_navmesh_world::RegisterCvars();		// P15cb.2
+	tf_nav_learn::RegisterCvars();			// P15cb.5
 	g_engfuncs.pfnAddServerCommand( "tf_nav_info", Info_f );
 	g_engfuncs.pfnAddServerCommand( "tf_nav_nearest", Nearest_f );
 	g_engfuncs.pfnAddServerCommand( "tf_nav_path", Path_f );
