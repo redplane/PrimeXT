@@ -22,6 +22,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_killcam.h"
 #include "tf_teams.h"
 #include "weapons/awp.h"
+#include "tf_player_grenade.h"
+#include "weapons/m61.h"
+#include "weapons/flashbang.h"
 #ifdef TF_DEV_TESTS
 namespace tf_respawn_protect { extern bool g_devNoBlock; }
 #endif
@@ -71,6 +74,16 @@ std::vector<BrushRec> g_brush;
 std::vector<int> g_brushOf;		// edict index -> position in g_brush (-1 none)
 int g_nextBrushKey = 1;
 float g_brushStart = 0.0f, g_nextBrushPrune = 0.0f;
+// P15cc.1: every thrown player grenade: its path (a BrushSample each frame), its bounces and its blast; the build picks the ones the replay shows
+struct GrenadeRec
+{
+	int key = 0, index = 0, serial = 0, weaponId = 0, modelIndex = 0, sequence = 0;
+	bool alive = false;
+	std::vector<BrushSample> s;
+	std::vector<GrenadeEvent> ev;
+};
+std::vector<GrenadeRec> g_gren;
+int g_nextGrenKey = 1;
 // P15ca.18.4: the live game stays held back from a watcher after his replay ended on the server until his client says it ended too (kGraceMax at most)
 struct Grace { bool on = false; float until = 0.0f; };
 Grace g_grace[33];
@@ -89,6 +102,13 @@ struct Build
 	std::vector<int> brushSent;			// the keys of the brush records in chunks or late
 	int brushSamples = 0, brushSounds = 0;
 	std::vector<Sample> killerTrack;
+	// P15cc.1: the grenades of the replay
+	int killingGrenade = 0, gi = 0, gstep = 1;
+	bool gStarted = false;
+	std::vector<int> gkeys, grenSent, grenHidden;
+	std::vector<float> gvis;
+	struct GFound { int key, weaponId, modelIndex, sequence; bool killing; std::vector<BrushSample> samples; std::vector<GrenadeEvent> events; };
+	std::vector<GFound> gfound;
 	// building
 	std::vector<Found> found;
 	std::vector<int> sentSlots, hiddenSlots;
@@ -112,7 +132,7 @@ struct Viewer
 Viewer g_view[kMaxSlots];
 
 // the last player kill of the level (the round end asks for it)
-struct LastKill { bool valid = false; float time = 0; int killer = 0, victim = 0; bool killerIsPlayer = false, killerIsVictim = false, killerIsNpc = false, bomb = false; float history = 0; int weaponId = 0; };
+struct LastKill { int grenadeKey = 0; bool valid = false; float time = 0; int killer = 0, victim = 0; bool killerIsPlayer = false, killerIsVictim = false, killerIsNpc = false, bomb = false; float history = 0; int weaponId = 0; };
 LastKill g_last;
 float g_finalHold = 0.0f, g_finalEnd = 0.0f;
 bool g_finalActive = false;
@@ -131,6 +151,11 @@ struct SoundTest { bool active = false; int human = 0, bot = 0, farIdx = 0; floa
 // P15cc.4: the `scoped` stages: the killer bot holds the AWP and zooms to 40 on a schedule (plain: from 1 s; toggle: in 1 to 2 s, out 2 to 3 s, in from 3 s), then kills the human;
 // the recording tally (seen: 1 = zoomed samples, 2 = then unzoomed, 3 = then zoomed again) is what `check` asserts
 struct ScopedTest { bool active = false, requested = false, toggle = false, killed = false, wholeTeam = false; int bot = 0, human = 0, zoomSamples = 0, seen = 0; float start = 0.0f; } g_scoped;
+// P15cc.1: the `grenade` stage: the enemy bot, 300 u from the host, throws a grenade that lands at his feet (and, with `extra`, two more: one in the killer's view, one behind him);
+// `away`: the killer turns his back for part of the flight; `long`: the fuse is 5.5 s, so the grenade was thrown before the replay window; `final`: the round-winning kill.
+// The last build's grenade tally is what `check` asserts.
+struct GrenTest { bool active = false, requested = false, flash = false, away = false, extra = false, wholeTeam = false, lng = false, thrown = false, armed = false, flipped = false, back = false; int bot = 0, human = 0; float throwAt = 0, fuse = 0; } g_gt;
+struct GrenTally { bool valid = false; int build = 0, weaponId = 0, killing = 0, killingSent = 0, sent = 0, hidden = 0, explodes = 0, bounces = 0, firstSampleAtFrom = 0; } g_gtally;
 void Kill( CBasePlayer *killer, CBasePlayer *victim );
 struct Delayed { float at; std::string cmd; };
 std::vector<Delayed> g_delayed;
@@ -397,6 +422,48 @@ void RecordBrushes( float now )
 	}
 }
 
+// ---- P15cc.1: grenade history ----
+GrenadeRec *FindGrenadeByEdict( const edict_t *e )
+{
+	if( !e ) return nullptr;
+	const int idx = ENTINDEX( const_cast<edict_t *>( e ));
+	for( GrenadeRec &r : g_gren ) if( r.alive && r.index == idx && r.serial == e->serialnumber ) return &r;
+	return nullptr;
+}
+GrenadeRec *FindGrenade( int key )
+{
+	for( GrenadeRec &r : g_gren ) if( r.key == key ) return &r;
+	return nullptr;
+}
+void RecordGrenades( float now )
+{
+	for( GrenadeRec &r : g_gren )
+	{
+		if( !r.alive ) continue;
+		edict_t *e = INDEXENT( r.index );
+		if( !e || e->free || e->serialnumber != r.serial )
+		{
+			BrushSample g = r.s.back();
+			g.time = now; g.flags = 0;
+			r.s.push_back( g );
+			r.alive = false;
+			continue;
+		}
+		const BrushSample cur = MakeBrushSample( e, now );
+		BrushSample c = cur;
+		c.flags = (unsigned char)( ( cur.flags & kBrushVisible ) | kBrushExists );
+		r.s.push_back( c );
+	}
+	const float cutoff = now - kBrushHistory;
+	for( size_t k = 0; k < g_gren.size(); )
+	{
+		GrenadeRec &r = g_gren[k];
+		BrushPrune( r.s, cutoff );
+		while( !r.ev.empty() && r.ev.front().time < cutoff ) r.ev.erase( r.ev.begin());
+		if( !r.alive && r.s.back().time < cutoff ) g_gren.erase( g_gren.begin() + k ); else k++;
+	}
+}
+
 void BeginGrace( int i )
 {
 	CBasePlayer *p = PlayerAt( i );
@@ -476,6 +543,32 @@ void Encode( Build &b )
 			b.brushSent.push_back( pr.second->key );
 		}
 	}
+	// P15cc.1: the grenades (the killing one and the ones the killer could see)
+	for( const Build::GFound &g : b.gfound )
+	{
+		int pos = 0;
+		while( pos < (int)g.samples.size())
+		{
+			std::vector<unsigned char> c( kChunkBytes );
+			int written = 0;
+			const int n = EncodeGrenadeChunk( g.key, g.weaponId, g.modelIndex, g.sequence, g.killing ? kGrenadeKilling : 0, &g.samples[pos], (int)g.samples.size() - pos, b.from, &c[0], kChunkBytes, written );
+			if( n <= 0 || written <= 0 ) break;
+			c.resize( n );
+			b.chunks.push_back( c );
+			pos += written;
+		}
+		pos = 0;
+		while( pos < (int)g.events.size())
+		{
+			std::vector<unsigned char> c( kChunkBytes );
+			int written = 0;
+			const int n = EncodeGrenadeEvents( g.key, &g.events[pos], (int)g.events.size() - pos, b.from, &c[0], kChunkBytes, written );
+			if( n <= 0 || written <= 0 ) break;
+			c.resize( n );
+			b.chunks.push_back( c );
+			pos += written;
+		}
+	}
 	b.chunks.push_back( std::vector<unsigned char>( 1, (unsigned char)MsgType::End ));
 	b.bytes = 0;
 	for( const auto &c : b.chunks ) b.bytes += (int)c.size();
@@ -503,10 +596,89 @@ void FinishBuild( Build &b, int bi )
 	ALERT( at_console, "TFKCBRUSH build records=%d samples=%d sounds=%d of %d tracked\n", (int)b.brushSent.size(), b.brushSamples, b.brushSounds, (int)g_brush.size());
 	ALERT( at_console, "TFKILLCAM build players=%d sent=%s hidden=%s samples=%d shots=%d bytes=%d chunks=%d traces=%d frames=%d\n", (int)b.found.size(), List( b.sentSlots ).c_str(),
 		List( b.hiddenSlots ).c_str(), samples, shots, b.bytes, (int)b.chunks.size(), b.traces, g_frame - b.startFrame );
+#ifdef TF_DEV_TESTS
+	if( b.killingGrenade || g_gt.requested )
+	{
+		g_gtally = GrenTally(); g_gtally.valid = true; g_gtally.build = bi; g_gtally.weaponId = b.weaponId; g_gtally.killing = b.killingGrenade;
+		g_gtally.sent = (int)b.grenSent.size(); g_gtally.hidden = (int)b.grenHidden.size();
+		for( const Build::GFound &g : b.gfound )
+			if( g.killing )
+			{
+				g_gtally.killingSent = 1;
+				for( const GrenadeEvent &e : g.events ) { if( e.kind == GrenadeEventKind::Explode ) g_gtally.explodes++; else g_gtally.bounces++; }
+				g_gtally.firstSampleAtFrom = !g.samples.empty() && g.samples.front().time <= b.from + 0.001f && ( g.samples.front().flags & kBrushVisible ) ? 1 : 0;
+			}
+	}
+#endif
+	{
+		int gs = 0, ge = 0;
+		for( const Build::GFound &g : b.gfound ) { gs += (int)g.samples.size(); ge += (int)g.events.size(); }
+		ALERT( at_console, "TFKILLCAM grenades sent=%s hidden=%s killingGrenade=%d samples=%d events=%d\n", List( b.grenSent ).c_str(), List( b.grenHidden ).c_str(), b.killingGrenade, gs, ge );
+	}
 	if( b.final )
 		TFKC_COUNT( finalStart );
 	if( b.final )
 		ALERT( at_console, "TFKILLCAM final start killer=%d victim=%d why=%s viewers=%d bytes=%d\n", b.killer, b.victim, b.match ? "match" : "round", viewers, b.bytes );
+}
+
+// P15cc.1: the grenade step of a build: the killing grenade whole, any other only while the killer could see it; false = out of trace budget, continue next frame
+bool AdvanceGrenades( Build &b, CBasePlayer *killer )
+{
+	if( !b.gStarted )
+	{
+		b.gStarted = true; b.gi = 0; b.gstep = 1; b.gvis.clear();
+		for( const GrenadeRec &r : g_gren )
+		{
+			if( r.s.empty() || (int)b.gkeys.size() >= kMaxGrenadeRecords ) continue;
+			if( r.key == b.killingGrenade ) { b.gkeys.insert( b.gkeys.begin(), r.key ); continue; }
+			if( r.s.front().time > b.to || ( !r.alive && r.s.back().time < b.from )) continue;
+			b.gkeys.push_back( r.key );
+		}
+	}
+	while( b.gi < (int)b.gkeys.size())
+	{
+		const GrenadeRec *r = FindGrenade( b.gkeys[b.gi] );
+		if( !r ) { b.gi++; b.gstep = 1; b.gvis.clear(); continue; }
+		const bool killing = r->key == b.killingGrenade;
+		std::vector<BrushSample> w;
+		BrushWindow( r->s, false, b.from, b.to, w );
+		std::vector<Interval> iv;
+		if( !killing )
+		{
+			const int steps = (int)( b.length() * kVisHz ) + 1;
+			while( b.gstep <= steps )
+			{
+				const float t = b.from + ( b.gstep - 1 ) / kVisHz;
+				BrushSample gs;
+				Sample ks;
+				bool seen = false;
+				if( BrushAt( w, t, gs ) && ( gs.flags & kBrushVisible ) && SampleAt( b.killerTrack, t, ks ))
+				{
+					const float eye[3] = { ks.origin[0], ks.origin[1], ks.origin[2] + ks.viewHeight };
+					if( InViewCone( ks.yaw, eye, gs.origin, kViewConeDeg ))
+					{
+						if( g_tracesThisFrame >= kMaxTracesPerFrame ) return false;
+						const Vector o( gs.origin[0], gs.origin[1], gs.origin[2] );
+						int used = 0;
+						seen = TF_Occlusion_ClearLine( Vector( eye[0], eye[1], eye[2] ), o - Vector( 4, 4, 4 ), o + Vector( 4, 4, 4 ), o, killer ? killer->edict() : nullptr, &used );
+						g_tracesThisFrame += used; b.traces += used;
+					}
+				}
+				if( seen ) b.gvis.push_back( t );
+				b.gstep++;
+			}
+			iv = MergeIntervals( b.gvis, kLinger, b.from, b.to );
+		}
+		Build::GFound f = { r->key, r->weaponId, r->modelIndex, r->sequence, killing, std::vector<BrushSample>(), std::vector<GrenadeEvent>() };
+		GrenadeGate( w, killing, iv, f.samples );
+		bool any = false;
+		for( const BrushSample &x : f.samples ) if( x.flags & kBrushVisible ) any = true;
+		for( const GrenadeEvent &e : r->ev ) if( e.time >= b.from && e.time <= b.to && GrenadeSampleSent( killing, iv, e.time )) f.events.push_back( e );
+		if( killing || any ) { b.gfound.push_back( f ); b.grenSent.push_back( r->key ); }
+		else b.grenHidden.push_back( r->key );
+		b.gi++; b.gstep = 1; b.gvis.clear();
+	}
+	return true;
 }
 
 // advance a build within the trace budget; true when finished
@@ -589,6 +761,7 @@ bool Advance( Build &b, int bi )
 		b.vis.clear();
 		b.step = 1;
 	}
+	if( !AdvanceGrenades( b, killer )) return false;
 	FinishBuild( b, bi );
 	return true;
 }
@@ -632,17 +805,21 @@ void StopPersonal( const char *why )
 		if( g_view[i].build > 0 ) StopViewer( i, why, true );
 }
 
+// P15cc.1 (Q1.1): a grenade kill names the grenade, not the weapon in the killer's hand
 float WeaponOf( CBasePlayer *killer, entvars_s *inflictor, int &id )
 {
 	id = 0;
 	if( killer && killer->m_pActiveItem ) id = killer->m_pActiveItem->iWeaponID();
-	(void)inflictor;
+	CBaseEntity *inf = inflictor ? CBaseEntity::Instance( inflictor ) : nullptr;
+	CPlayerGrenade *g = inf ? dynamic_cast<CPlayerGrenade *>( inf ) : nullptr;
+	id = BannerWeapon( g ? g->m_iWeaponId : 0, id );
 	return 0.0f;
 }
 
-void StartBuild( Build &b, int killer, int victim, int weaponId, float killTime, float spawn, bool final, bool match )
+void StartBuild( Build &b, int killer, int victim, int weaponId, float killTime, float spawn, bool final, bool match, int killingGrenade = 0 )
 {
 	BuildReset( b );
+	b.killingGrenade = killingGrenade;
 	b.used = true; b.final = final; b.match = match;
 	b.killer = killer; b.victim = victim; b.weaponId = weaponId;
 	CBasePlayer *k = PlayerAt( killer );
@@ -652,13 +829,13 @@ void StartBuild( Build &b, int killer, int victim, int weaponId, float killTime,
 	b.startFrame = g_frame;
 }
 
-void StartFinalFor( int killer, int victim, int weaponId, float killTime, bool match )
+void StartFinalFor( int killer, int victim, int weaponId, float killTime, bool match, int killingGrenade = 0 )
 {
 	StopPersonal( "final" );
 	// a previous final one is replaced
 	for( int i = 1; i < kMaxSlots; i++ ) if( g_view[i].build == 0 ) StopViewer( i, "round", false );
 	Build &b = g_build[0];
-	StartBuild( b, killer, victim, weaponId, killTime, g_ring[killer].spawnTime, true, match );
+	StartBuild( b, killer, victim, weaponId, killTime, g_ring[killer].spawnTime, true, match, killingGrenade );
 	g_finalEnd = FinalEnd( killTime, b.length());
 	g_finalHold = tf_killcam::FinalHoldUntil( g_finalEnd );
 	g_finalActive = true;
@@ -685,6 +862,7 @@ void Reset( void )
 #ifdef TF_DEV_TESTS
 	g_scene.valid = false; g_scene.hidden = 0; g_hold = HoldTest(); g_delayed.clear();
 #endif
+	g_gren.clear(); g_nextGrenKey = 1;
 	g_brush.clear(); g_brushOf.clear(); g_nextBrushKey = 1; g_brushStart = gpGlobals->time; g_nextBrushPrune = 0.0f;
 	for( Build &b : g_build ) BuildReset( b );
 	g_last = LastKill();
@@ -746,6 +924,10 @@ void OnKilled( CBasePlayer *victim, entvars_s *pevAttacker, entvars_s *pevInflic
 	g_last.valid = true; g_last.time = now; g_last.killer = ki; g_last.victim = vi;
 	g_last.killerIsPlayer = killer != nullptr; g_last.killerIsVictim = killer == victim; g_last.killerIsNpc = npc; g_last.bomb = bomb;
 	g_last.history = history; g_last.weaponId = weaponId;
+	int killingGrenade = 0;
+	if( CPlayerGrenade *pg = inf ? dynamic_cast<CPlayerGrenade *>( inf ) : nullptr )
+		if( GrenadeRec *gr = FindGrenadeByEdict( pg->edict())) killingGrenade = gr->key;
+	g_last.grenadeKey = killingGrenade;
 
 	KillFacts f = {};
 	f.enabled = Enabled(); f.multiplayer = Mp(); f.victimIsBot = ( victim->pev->flags & FL_FAKECLIENT ) != 0;
@@ -757,7 +939,7 @@ void OnKilled( CBasePlayer *victim, entvars_s *pevAttacker, entvars_s *pevInflic
 		// a still running personal killcam of this victim ends (he died again)
 		if( g_view[vi].build >= 0 ) StopViewer( vi, "respawn", false );
 		Build &b = g_build[vi];
-		StartBuild( b, ki, vi, weaponId, now, g_ring[ki].spawnTime, false, false );
+		StartBuild( b, ki, vi, weaponId, now, g_ring[ki].spawnTime, false, false, killingGrenade );
 		StartViewer( vi, vi );
 		TFKC_COUNT( start );
 		ALERT( at_console, "TFKILLCAM start victim=%d killer=%d bot=%d weapon=%d window=%.1f t=%.2f\n", vi, ki, ( killer->pev->flags & FL_FAKECLIENT ) ? 1 : 0, weaponId, b.length(), now );
@@ -770,8 +952,42 @@ void OnKilled( CBasePlayer *victim, entvars_s *pevAttacker, entvars_s *pevInflic
 	{
 		bool anyHuman = false;
 		for( int i = 1; i <= gpGlobals->maxClients; i++ ) if( IsHuman( PlayerAt( i ))) anyHuman = true;
-		if( anyHuman ) StartFinalFor( ki, vi, weaponId, now, true );
+		if( anyHuman ) StartFinalFor( ki, vi, weaponId, now, true, killingGrenade );
 	}
+}
+
+void OnGrenadeThrown( CBaseEntity *grenade, int weaponId )
+{
+	if( !grenade || !Mp() || !Enabled()) return;
+	edict_t *e = grenade->edict();
+	if( !e ) return;
+	GrenadeRec r;
+	r.key = g_nextGrenKey++; r.index = ENTINDEX( e ); r.serial = e->serialnumber; r.weaponId = weaponId; r.modelIndex = e->v.modelindex; r.sequence = e->v.sequence;
+	r.alive = true;
+	BrushSample s = MakeBrushSample( e, gpGlobals->time );
+	s.flags = kBrushExists | kBrushVisible;
+	r.s.push_back( s );
+	if( (int)g_gren.size() >= kMaxGrenadeRecords ) g_gren.erase( g_gren.begin());
+	g_gren.push_back( r );
+}
+
+void OnGrenadeEvent( CBaseEntity *grenade, GrenadeEventKind kind )
+{
+	if( !grenade || !Mp() || !Enabled()) return;
+	GrenadeRec *r = FindGrenadeByEdict( grenade->edict());
+	if( !r ) return;
+	GrenadeEvent e = {};
+	e.time = gpGlobals->time; e.kind = kind;
+	e.origin[0] = grenade->pev->origin.x; e.origin[1] = grenade->pev->origin.y; e.origin[2] = grenade->pev->origin.z;
+	r->ev.push_back( e );
+	if( (int)r->ev.size() > kMaxGrenadeEvents ) r->ev.erase( r->ev.begin());
+	if( kind == GrenadeEventKind::Explode )
+	{
+		BrushSample s = MakeBrushSample( grenade->edict(), gpGlobals->time );	// the blast centre; the grenade is gone from here on
+		s.flags = kBrushExists;
+		r->s.push_back( s );
+	}
+	ALERT( at_console, "TFKCGREN event key=%d kind=%d t=%.2f at=(%.0f %.0f %.0f)\n", r->key, (int)kind, e.time, e.origin[0], e.origin[1], e.origin[2] );
 }
 
 bool Holds( const CBasePlayer *pl )
@@ -962,7 +1178,7 @@ void OnRoundEnd( int roundEndWhy, float now )
 		ALERT( at_console, "TFKILLCAM final-none why=%s\n", ( roundEndWhy == 0 || FinalEligible( f ) == FinalKind::None ) ? why : "other" );
 		return;
 	}
-	StartFinalFor( g_last.killer, g_last.victim, g_last.weaponId, g_last.time, false );
+	StartFinalFor( g_last.killer, g_last.victim, g_last.weaponId, g_last.time, false, g_last.grenadeKey );
 }
 
 void Frame( void )
@@ -1033,7 +1249,7 @@ void Frame( void )
 			CBasePlayer *p = PlayerAt( i );
 			if( p && Connected( p ) && p->pev->modelindex ) Record( p, i, now );
 		}
-		if( Mp()) RecordBrushes( now );	// P15ca.18.4: the killcam exists only in multiplayer
+		if( Mp()) { RecordBrushes( now ); RecordGrenades( now ); }	// P15ca.18.4: the killcam exists only in multiplayer
 	}
 
 #ifdef TF_DEV_TESTS
@@ -1052,6 +1268,51 @@ void Frame( void )
 			}
 		}
 	}
+	if( g_gt.active )
+		{
+			CBasePlayer *kb = PlayerAt( g_gt.bot ), *hb = PlayerAt( g_gt.human );
+			if( !kb || !hb || !kb->IsAlive() || !hb->IsAlive()) g_gt.active = false;
+			else
+			{
+				if( !g_gt.thrown && now >= g_gt.throwAt )
+				{
+					g_gt.thrown = true;
+					const tf_grenade::Def *def = tf_grenade::DefFor( g_gt.flash ? WEAPON_FLASHBANG : WEAPON_M61 );
+					UTIL_MakeVectors( Vector( 0, g_scene.yaw, 0 ));
+					const Vector fwd = gpGlobals->v_forward, right = gpGlobals->v_right;
+					const Vector start = kb->pev->origin + Vector( 0, 0, 17 ) + fwd * 16.0f;
+					const float T = 0.9f;
+					const Vector target = hb->pev->origin - Vector( 0, 0, 30 );
+					const Vector vel = ( target - start ) * ( 1.0f / T ) + Vector( 0, 0, 0.5f * tf_grenade::kRealGravity * T );
+					if( def ) CPlayerGrenade::Throw( kb, *def, start, vel, g_gt.fuse, "tf_test_killcam grenade" );
+					if( g_gt.extra && def )
+					{
+						const tf_grenade::Def *d2 = tf_grenade::DefFor( g_gt.flash ? WEAPON_M61 : WEAPON_FLASHBANG );
+						if( d2 ) CPlayerGrenade::Throw( kb, *d2, start + right * 40.0f + fwd * 20.0f, fwd * 150.0f + Vector( 0, 0, 120 ), g_gt.fuse + 0.2f, "tf_test_killcam grenade (visible)" );
+						if( d2 ) CPlayerGrenade::Throw( kb, *d2, kb->pev->origin - fwd * 150.0f + Vector( 0, 0, 20 ), -fwd * 80.0f + Vector( 0, 0, 100 ), g_gt.fuse + 0.2f, "tf_test_killcam grenade (behind)" );
+					}
+					if( g_gt.wholeTeam )
+						for( int i = 1; i <= gpGlobals->maxClients; i++ )
+						{
+							CBasePlayer *p = PlayerAt( i );
+							if( p && p != hb && p != kb && p->IsAlive() && !tf_teams::SameTeam( p->m_tfTeam, kb->m_tfTeam )) Kill( kb, p );
+						}
+					ALERT( at_console, "TFKCGRENTEST thrown weapon=%d fuse=%.2f extra=%d away=%d t=%.2f\n", def ? def->weaponId : 0, g_gt.fuse, g_gt.extra ? 1 : 0, g_gt.away ? 1 : 0, now );
+				}
+				if( g_gt.thrown && g_gt.away )
+				{
+					const float el = now - g_gt.throwAt;
+					const bool back = el >= 0.25f && el < 0.95f;	// the killer looks away while the grenade flies and bounces, then back
+					if( back != g_gt.back ) { g_gt.back = back; g_scene.yaw += 180.0f; }
+				}
+				if( g_gt.thrown && !g_gt.armed && now >= g_gt.throwAt + g_gt.fuse - 0.05f )
+				{
+					g_gt.armed = true;
+					hb->pev->takedamage = DAMAGE_AIM; hb->pev->flags &= ~FL_GODMODE; hb->pev->health = 1.0f;
+				}
+				if( g_gt.armed && now >= g_gt.throwAt + g_gt.fuse + 1.0f ) g_gt.active = false;
+			}
+		}
 	if( g_scoped.active )
 	{
 		CBasePlayer *kb = PlayerAt( g_scoped.bot ), *hb = PlayerAt( g_scoped.human );
@@ -1312,6 +1573,56 @@ void Cmd_Test_f( void )
 			}
 			else
 				Kill( b, h );
+		}
+	}
+	else if( !strcmp( stage, "grenade" ))
+	{
+		// tf_test_killcam grenade [flash] [away] [extra] [long] [final]: the enemy bot throws a grenade at the host's feet from 300 u and kills him with it (see GrenTest)
+		CBasePlayer *h = FirstHuman();
+		CBasePlayer *b = EnemyBot( h );
+		bool placed = false;
+		if( !h || !b ) { ok = false; what = "needs an alive human and an alive bot"; }
+		else
+		{
+			for( int k = 0; k < 16 && !placed; k++ )
+			{
+				const float yaw = k * 22.5f;
+				const Vector d( cosf( yaw * 3.14159265f / 180.0f ), sinf( yaw * 3.14159265f / 180.0f ), 0 );
+				const Vector hp = h->pev->origin, bp = hp + d * 300.0f;
+				TraceResult tr;
+				UTIL_TraceHull( bp, bp, ignore_monsters, human_hull, nullptr, &tr );
+				if( tr.fStartSolid || tr.fAllSolid ) continue;
+				UTIL_TraceLine( hp + Vector( 0, 0, 17 ), bp + Vector( 0, 0, 17 ), ignore_monsters, nullptr, &tr );
+				if( tr.flFraction < 0.99f ) continue;
+				UTIL_TraceLine( hp + Vector( 0, 0, 17 ), hp + Vector( 0, 0, 120 ), ignore_monsters, nullptr, &tr );	// room for the arc
+				if( tr.flFraction < 0.99f ) continue;
+				g_cnt = Counters();
+				g_gt = GrenTest(); g_gtally = GrenTally();
+				g_gt.active = g_gt.requested = true; g_gt.bot = Idx( b ); g_gt.human = Idx( h );
+				for( int a = 2; a < ArgC(); a++ )
+				{
+					if( !strcmp( ArgV( a ), "flash" )) g_gt.flash = true;
+					if( !strcmp( ArgV( a ), "away" )) g_gt.away = true;
+					if( !strcmp( ArgV( a ), "extra" )) g_gt.extra = true;
+					if( !strcmp( ArgV( a ), "long" )) g_gt.lng = true;
+					if( !strcmp( ArgV( a ), "final" )) g_gt.wholeTeam = true;
+				}
+				g_gt.fuse = g_gt.lng ? 5.5f : 1.4f;
+				g_gt.throwAt = gpGlobals->time + 1.5f;
+				UTIL_SetOrigin( b, bp );
+				b->pev->velocity = h->pev->velocity = Vector( 0, 0, 0 );
+				b->pev->angles = b->pev->v_angle = Vector( 0, yaw + 180.0f, 0 ); b->pev->fixangle = 1;
+				h->pev->angles = h->pev->v_angle = Vector( 0, yaw, 0 ); h->pev->fixangle = 1;
+				b->pev->flags |= FL_GODMODE; h->pev->flags |= FL_GODMODE;
+				b->pev->takedamage = DAMAGE_NO; h->pev->takedamage = DAMAGE_NO;
+				b->RemoveAllItems( FALSE );	// only the knife: the grenade must be what kills the host, not the bot's rifle in the 0.1 s before the blast
+				b->GiveNamedItem( "weapon_knife" );
+				g_scene.valid = true; g_scene.bot = Idx( b ); g_scene.human = Idx( h ); g_scene.botPos = bp; g_scene.humanPos = hp; g_scene.yaw = yaw + 180.0f; g_scene.until = gpGlobals->time + 20.0f;
+				g_scene.hidden = 0;
+				ALERT( at_console, "TFKCGRENTEST staged bot=%d human=%d yaw=%.1f flash=%d away=%d extra=%d long=%d final=%d t=%.2f\n", g_gt.bot, g_gt.human, yaw, g_gt.flash ? 1 : 0, g_gt.away ? 1 : 0, g_gt.extra ? 1 : 0, g_gt.lng ? 1 : 0, g_gt.wholeTeam ? 1 : 0, gpGlobals->time );
+				placed = true;
+			}
+			if( !placed ) { ok = false; what = "no clear place 300 u from the human"; }
 		}
 	}
 	else if( !strcmp( stage, "scoped" ))
@@ -1748,7 +2059,14 @@ void Cmd_Test_f( void )
 		else if( g_cnt.build < 1 ) { ok = false; what = "no killcam built"; }
 		else if( g_cnt.play < 1 ) { ok = false; what = "no killcam played"; }
 		else if( g_cnt.stopEnd + g_cnt.stopSkip < 1 ) { ok = false; what = "no killcam stopped"; }
+		else if( g_gt.requested && !g_gtally.valid ) { ok = false; what = "the grenade build is missing"; }
+		else if( g_gt.requested && g_gtally.weaponId != ( g_gt.flash ? WEAPON_FLASHBANG : WEAPON_M61 )) { ok = false; what = "the banner weapon is not the grenade"; }
+		else if( g_gt.requested && ( !g_gtally.killing || !g_gtally.killingSent )) { ok = false; what = "the killing grenade was not sent"; }
+		else if( g_gt.requested && g_gtally.explodes != 1 ) { ok = false; what = "the killing grenade has not exactly one Explode event"; }
+		else if( g_gt.requested && g_gt.lng && !g_gtally.firstSampleAtFrom ) { ok = false; what = "a grenade thrown before the window is not sent from the window start"; }
+		else if( g_gt.requested && g_gt.extra && ( g_gtally.sent < 2 || g_gtally.hidden < 1 )) { ok = false; what = "the visible extra grenade is not sent or the one behind the killer is not hidden"; }
 		else if( g_scoped.requested && g_scoped.seen < ( g_scoped.toggle ? 3 : 1 )) { ok = false; what = "the killer track lacks the scoped samples (fov 40, AWP)"; }
+		if( g_gt.requested ) ALERT( at_console, "TFKCGRENTEST check weapon=%d killing=%d killingSent=%d sent=%d hidden=%d explodes=%d bounces=%d fromStart=%d\n", g_gtally.weaponId, g_gtally.killing, g_gtally.killingSent, g_gtally.sent, g_gtally.hidden, g_gtally.explodes, g_gtally.bounces, g_gtally.firstSampleAtFrom );
 		if( g_scoped.requested ) ALERT( at_console, "TFKCSCOPED check zoomSamples=%d order=%d killed=%d\n", g_scoped.zoomSamples, g_scoped.seen, g_scoped.killed ? 1 : 0 );
 	}
 	else if( !strcmp( stage, "checkfinal" ))
@@ -1761,7 +2079,7 @@ void Cmd_Test_f( void )
 		if( g_cnt.start != 0 || g_cnt.finalStart != 0 ) { ok = false; what = "a killcam started"; }
 	}
 	else if( !strcmp( stage, "reset" )) g_cnt = Counters();
-	else { ok = false; what = "usage: tf_test_killcam <kill|scoped|final|check|checkfinal|checknone|reset>"; }
+	else { ok = false; what = "usage: tf_test_killcam <kill|grenade|scoped|final|check|checkfinal|checknone|reset>"; }
 	ALERT( at_console, "TFKILLCAMTEST %s: %s%s start=%d build=%d play=%d end=%d skip=%d finalStart=%d finalPlay=%d finalNone=%d skipNone=%d\n", stage, ok ? "ok" : "FAIL ", what,
 		g_cnt.start, g_cnt.build, g_cnt.play, g_cnt.stopEnd, g_cnt.stopSkip, g_cnt.finalStart, g_cnt.finalPlay, g_cnt.finalNone, g_cnt.skipNone );
 }

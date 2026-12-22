@@ -79,7 +79,7 @@ enum class Phase : unsigned char { None = 0, Hold, Streaming, Playing, Done };
 Phase PhaseAt( float now, float killTime, bool streamDone, bool clientReady, float playStart, float length );
 float PlayStartAt( float now, float killTime, bool streamDone, bool clientReady );	// the time playback may begin (0 = not yet)
 
-enum class MsgType : unsigned char { Begin = 1, Track = 2, Shots = 3, Play = 4, Stop = 5, End = 6, Brush = 7, BrushSound = 8, SilenceStatic = 9 };	// P15ca.18.4: 7 a map brush entity track, 8 a sound a brush entity made, 9 stop a live static sound
+enum class MsgType : unsigned char { Begin = 1, Track = 2, Shots = 3, Play = 4, Stop = 5, End = 6, Brush = 7, BrushSound = 8, SilenceStatic = 9, Grenade = 10, GrenadeEvents = 11 };	// P15ca.18.4: 7 a map brush entity track, 8 a sound a brush entity made, 9 stop a live static sound
 struct Header { unsigned char killer, victim, weaponId, killerTeam, flags; float windowLength, killOffset; unsigned short tracks, shots; };	// flags: 1 final, 2 match
 int EncodeHeader( const Header &h, unsigned char *out, int cap );
 bool DecodeHeader( const unsigned char *in, int len, Header &h );
@@ -194,4 +194,22 @@ bool EventParkable( bool globalEvent, bool hasInvoker );
 
 // (6) voice: a watcher hears nobody but himself for the length of the replay
 bool VoiceListens( bool listenerWatches, int listener, int talker );
+
+// ---- P15cc.1: the kill cam shows the grenade ----
+// a thrown grenade is recorded like a brush entity (BrushSample: origin, angles, kBrushExists | kBrushVisible) plus its bounces and its blast; the replay draws it and plays them again
+enum class GrenadeEventKind : unsigned char { Bounce = 1, Explode = 2 };
+struct GrenadeEvent { float time; GrenadeEventKind kind; float origin[3]; };
+constexpr int kMaxGrenadeRecords = 48, kMaxGrenadeEvents = 32;
+constexpr unsigned char kGrenadeKilling = 1;	// chunk flag: the grenade that made this kill
+int EncodeGrenadeChunk( int key, int weaponId, int modelIndex, int sequence, unsigned char flags, const BrushSample *s, int count, float windowStart, unsigned char *out, int cap, int &written );
+bool DecodeGrenadeChunk( const unsigned char *in, int len, float windowStart, int &key, int &weaponId, int &modelIndex, int &sequence, unsigned char &flags, std::vector<BrushSample> &appendTo );
+int EncodeGrenadeEvents( int key, const GrenadeEvent *e, int count, float windowStart, unsigned char *out, int cap, int &written );
+bool DecodeGrenadeEvents( const unsigned char *in, int len, float windowStart, int &key, std::vector<GrenadeEvent> &appendTo );
+// which grenade samples go into a build: the killing one always (it is the cause of death), another only inside the killer's visible intervals
+bool GrenadeSampleSent( bool killing, const std::vector<Interval> &visible, float t );
+// the banner weapon of a kill: the grenade that killed (its weapon id, 0 = not a grenade kill) else the killer's weapon in hand
+int BannerWeapon( int inflictorGrenadeId, int activeWeaponId );
+// the samples of a window as a build sends them: every one for the killing grenade; for another only those inside the visible intervals, a gap between two kept runs is closed by
+// "not there" markers (flags 0) so the client neither draws nor interpolates the grenade across it
+void GrenadeGate( const std::vector<BrushSample> &window, bool killing, const std::vector<Interval> &visible, std::vector<BrushSample> &out );
 }

@@ -664,4 +664,119 @@ bool VoiceListens( bool listenerWatches, int listener, int talker )
 {
 	return !listenerWatches || listener == talker;
 }
+
+// ---- P15cc.1: grenades ----
+// chunk: type(1) key(2) weapon(1) model(2) sequence(2) flags(1) n(2), then per sample ms(2) origin(3 x 3) angles(3 x 2) flags(1) = 18
+static const int kGrenHead = 1 + 2 + 1 + 2 + 2 + 1 + 2, kGrenBytes = 18;
+// events: type(1) key(2) n(1), then per event ms(2) kind(1) origin(3 x 3) = 12
+static const int kGrenEvHead = 1 + 2 + 1, kGrenEvBytes = 12;
+
+int EncodeGrenadeChunk( int key, int weaponId, int modelIndex, int sequence, unsigned char flags, const BrushSample *s, int count, float windowStart, unsigned char *out, int cap, int &written )
+{
+	written = 0;
+	int fit = ( cap - kGrenHead ) / kGrenBytes;
+	if( fit > count ) fit = count;
+	if( fit <= 0 ) return 0;
+	unsigned char *p = out;
+	PutU8( p, (int)MsgType::Grenade ); PutU16( p, key ); PutU8( p, weaponId ); PutU16( p, modelIndex ); PutU16( p, sequence ); PutU8( p, flags ); PutU16( p, fit );
+	for( int i = 0; i < fit; i++ )
+	{
+		const BrushSample &a = s[i];
+		PutU16( p, QMs( a.time - windowStart ));
+		PutU24( p, QPos( a.origin[0] )); PutU24( p, QPos( a.origin[1] )); PutU24( p, QPos( a.origin[2] ));
+		PutU16( p, QAng( a.angles[0] )); PutU16( p, QAng( a.angles[1] )); PutU16( p, QAng( a.angles[2] ));
+		PutU8( p, a.flags );
+	}
+	written = fit;
+	return (int)( p - out );
+}
+
+bool DecodeGrenadeChunk( const unsigned char *in, int len, float windowStart, int &key, int &weaponId, int &modelIndex, int &sequence, unsigned char &flags, std::vector<BrushSample> &appendTo )
+{
+	if( len < kGrenHead || in[0] != (unsigned char)MsgType::Grenade ) return false;
+	const unsigned char *p = in + 1;
+	key = GetU16( p ); weaponId = GetU8( p ); modelIndex = GetU16( p ); sequence = GetU16( p ); flags = (unsigned char)GetU8( p );
+	const int n = GetU16( p );
+	if( len < kGrenHead + n * kGrenBytes ) return false;
+	for( int i = 0; i < n; i++ )
+	{
+		BrushSample a = {};
+		a.time = windowStart + GetU16( p ) / 1000.0f;
+		a.origin[0] = DPos( GetU24( p )); a.origin[1] = DPos( GetU24( p )); a.origin[2] = DPos( GetU24( p ));
+		a.angles[0] = DAng( GetU16( p )); a.angles[1] = DAng( GetU16( p )); a.angles[2] = DAng( GetU16( p ));
+		a.flags = (unsigned char)GetU8( p );
+		appendTo.push_back( a );
+	}
+	return true;
+}
+
+int EncodeGrenadeEvents( int key, const GrenadeEvent *e, int count, float windowStart, unsigned char *out, int cap, int &written )
+{
+	written = 0;
+	int fit = ( cap - kGrenEvHead ) / kGrenEvBytes;
+	if( fit > count ) fit = count;
+	if( fit > 255 ) fit = 255;
+	if( fit <= 0 ) return 0;
+	unsigned char *p = out;
+	PutU8( p, (int)MsgType::GrenadeEvents ); PutU16( p, key ); PutU8( p, fit );
+	for( int i = 0; i < fit; i++ )
+	{
+		PutU16( p, QMs( e[i].time - windowStart )); PutU8( p, (int)e[i].kind );
+		PutU24( p, QPos( e[i].origin[0] )); PutU24( p, QPos( e[i].origin[1] )); PutU24( p, QPos( e[i].origin[2] ));
+	}
+	written = fit;
+	return (int)( p - out );
+}
+
+bool DecodeGrenadeEvents( const unsigned char *in, int len, float windowStart, int &key, std::vector<GrenadeEvent> &appendTo )
+{
+	if( len < kGrenEvHead || in[0] != (unsigned char)MsgType::GrenadeEvents ) return false;
+	const unsigned char *p = in + 1;
+	key = GetU16( p );
+	const int n = GetU8( p );
+	if( len < kGrenEvHead + n * kGrenEvBytes ) return false;
+	for( int i = 0; i < n; i++ )
+	{
+		GrenadeEvent e = {};
+		e.time = windowStart + GetU16( p ) / 1000.0f;
+		e.kind = (GrenadeEventKind)GetU8( p );
+		e.origin[0] = DPos( GetU24( p )); e.origin[1] = DPos( GetU24( p )); e.origin[2] = DPos( GetU24( p ));
+		appendTo.push_back( e );
+	}
+	return true;
+}
+
+bool GrenadeSampleSent( bool killing, const std::vector<Interval> &visible, float t )
+{
+	return killing || InIntervals( visible, t );
+}
+
+void GrenadeGate( const std::vector<BrushSample> &w, bool killing, const std::vector<Interval> &visible, std::vector<BrushSample> &out )
+{
+	out.clear();
+	bool prevIn = false;
+	for( size_t i = 0; i < w.size(); i++ )
+	{
+		const bool in = GrenadeSampleSent( killing, visible, w[i].time );
+		if( in && !prevIn && i > 0 )
+		{
+			BrushSample m = w[i];	// the run starts: not there until its first sample
+			m.flags = 0; m.time = w[i].time - 0.001f;
+			if( out.empty() || m.time > out.back().time ) out.push_back( m );
+		}
+		if( !in && prevIn && !out.empty())
+		{
+			BrushSample m = out.back();	// the run ended: it stays where it was seen, then is gone
+			m.flags = 0; m.time = w[i].time;
+			out.push_back( m );
+		}
+		if( in ) out.push_back( w[i] );
+		prevIn = in;
+	}
+}
+
+int BannerWeapon( int inflictorGrenadeId, int activeWeaponId )
+{
+	return inflictorGrenadeId > 0 ? inflictorGrenadeId : activeWeaponId;
+}
 }

@@ -321,6 +321,15 @@ void DlightFlash( const Vector &origin, int index )
 	pl->die = GET_CLIENT_TIME() + 0.06f;
 }
 
+// P15cc.1: the light of a replayed grenade blast (the engine's own lights are muted during a replay: tf_killcam_client::MuteLive)
+void TF_ReplayBlastLight( int key, const Vector &origin, float radius, const Vector &color, float life )
+{
+	CDynLight *pl = CL_AllocDlight( key );
+	R_SetupLightParams( pl, origin, g_vecZero, radius, 0.0f, LIGHT_OMNI, DLF_NOSHADOWS );
+	pl->color = color;
+	pl->die = GET_CLIENT_TIME() + life;
+}
+
 /*
 ==============
 TF_RemoteMuzzleFlash

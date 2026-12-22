@@ -22,6 +22,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_killcam.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_occlusion.h"
+#include "weapons/tf_grenade.h"
+#include "weapons/tf_ground_weapon.h"
 #include "tf_killcam_client.h"
 #include <string.h>
 #include <math.h>
@@ -29,6 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 extern float *GetClientColor( int clientIndex );
 extern int r_currentMessageNum;
+void TF_ReplayBlastLight( int key, const Vector &origin, float radius, const Vector &color, float life );
 void HUD_MuzzleFlash( const cl_entity_t *e, const Vector &pos, const Vector &fwd, int type, int weaponId );
 extern engine_studio_api_t IEngineStudio;
 
@@ -65,6 +68,18 @@ struct BrushTrack
 };
 BrushTrack g_bt[kMaxBrushRecords + 8];
 int g_nBt = 0;
+// P15cc.1: the grenades of the replay (the killing one and the ones the killer saw), posed from the recording with their bounce and blast events
+struct GrenadeTrack
+{
+	int key = 0, weaponId = 0, modelIndex = 0, sequence = 0, eventNext = 0;
+	bool killing = false, logged = false;
+	std::vector<BrushSample> s;
+	std::vector<GrenadeEvent> ev;
+	cl_entity_t ent;
+};
+GrenadeTrack g_gt[kMaxGrenadeRecords];
+int g_nGt = 0;
+int g_grenPosed = 0, g_grenEvents = 0;
 struct PlayedSound { int index, channel; std::string name; };
 std::vector<PlayedSound> g_played;
 int g_brushPosed = 0, g_brushHidden = 0, g_brushSounds = 0, g_silenced = 0;
@@ -108,6 +123,10 @@ void Clear( void )
 	ReportOver();
 	for( int i = 0; i < g_nBt; i++ ) { g_bt[i].s.clear(); g_bt[i].snd.clear(); g_bt[i].sndNext = 0; }
 	g_nBt = 0;
+	if( g_playing && g_nGt > 0 )
+		gEngfuncs.Con_DPrintf( "TFKILLCAM client grenades: tracks=%d posed-frames=%d events-replayed=%d\n", g_nGt, g_grenPosed, g_grenEvents );
+	for( int i = 0; i < g_nGt; i++ ) { g_gt[i].s.clear(); g_gt[i].ev.clear(); g_gt[i].eventNext = 0; g_gt[i].logged = false; }
+	g_nGt = 0; g_grenPosed = g_grenEvents = 0;
 	g_brushPosed = g_brushHidden = g_brushSounds = g_silenced = 0;
 	if( g_playing )
 		gEngfuncs.Con_DPrintf( "TFKILLCAM client held back from the live game: events=%d temp-entity-draws=%d temp-entity-sounds=%d | replay itself: shot-sounds=%d muzzle-flashes=%d replay-temp-entity-draws=%d | live let through (tf_dev_killcam_present): events=%d temp-entity-draws=%d temp-entity-sounds=%d\n",
@@ -195,6 +214,34 @@ int Message( const char *pszName, int iSize, void *pbuf )
 		BrushSound snd;
 		if( g_have && DecodeBrushSound( b, iSize, 0.0f, key, snd ))
 			for( int i = 0; i < g_nBt; i++ ) if( g_bt[i].key == key ) g_bt[i].snd.push_back( snd );
+		break;
+	}
+	case MsgType::Grenade:
+	{
+		int key = 0, weapon = 0, model = 0, seq = 0;
+		unsigned char flags = 0;
+		std::vector<BrushSample> got;
+		if( g_have && DecodeGrenadeChunk( b, iSize, 0.0f, key, weapon, model, seq, flags, got ))
+		{
+			GrenadeTrack *t = nullptr;
+			for( int i = 0; i < g_nGt; i++ ) if( g_gt[i].key == key ) t = &g_gt[i];
+			if( !t && g_nGt < kMaxGrenadeRecords )
+			{
+				t = &g_gt[g_nGt++];
+				t->key = key; t->weaponId = weapon; t->modelIndex = model; t->sequence = seq; t->killing = ( flags & kGrenadeKilling ) != 0; t->eventNext = 0; t->logged = false;
+				t->s.clear(); t->ev.clear();
+				memset( &t->ent, 0, sizeof( t->ent ));
+			}
+			if( t ) t->s.insert( t->s.end(), got.begin(), got.end());
+		}
+		break;
+	}
+	case MsgType::GrenadeEvents:
+	{
+		int key = 0;
+		std::vector<GrenadeEvent> got;
+		if( g_have && DecodeGrenadeEvents( b, iSize, 0.0f, key, got ))
+			for( int i = 0; i < g_nGt; i++ ) if( g_gt[i].key == key ) g_gt[i].ev.insert( g_gt[i].ev.end(), got.begin(), got.end());
 		break;
 	}
 	case MsgType::SilenceStatic:
@@ -510,6 +557,98 @@ void PoseBrushEntities( float t )
 	}
 }
 
+// P15cc.1: a replayed grenade event: the sound where it happened, and for a blast the fireball (frag) or the white light (flashbang). Never a scorch, a shake or the flash HUD effect
+void PlayGrenadeEvent( const GrenadeTrack &g, const GrenadeEvent &e, float t )
+{
+	const tf_grenade::Def *def = tf_grenade::DefFor( g.weaponId );
+	Vector at( e.origin[0], e.origin[1], e.origin[2] );
+	g_grenEvents++;
+	gEngfuncs.Con_DPrintf( "TFKILLCAM client grenade event key=%d kind=%s t=%.2f at=(%.0f %.0f %.0f)\n", g.key, e.kind == GrenadeEventKind::Explode ? "explode" : "bounce", t, at.x, at.y, at.z );
+	if( !def ) return;
+	const bool explode = e.kind == GrenadeEventKind::Explode;
+	const char *snd = explode ? def->explodeSound : def->bounceSound;
+	const float vol = explode ? def->explodeVolume : 0.5f, attn = explode ? def->explodeAttn : 0.8f;
+	if( snd && snd[0] )
+	{
+		const int ent = ReplaySoundEntity( g.key );	// a world sound at the event, never the grenade's own (stopped) entity (P15cc.5)
+		gEngfuncs.pEventAPI->EV_PlaySound( ent, at, kShotChannel, snd, vol, attn, 0, PITCH_NORM );
+		PlayedSound ps = { ent, kShotChannel, snd };
+		g_played.push_back( ps );
+		Sample cs;
+		const Vector cam = KillerSample( t, cs ) ? Vector( cs.origin[0], cs.origin[1], cs.origin[2] + cs.viewHeight ) : at;
+		const float dist = ( at - cam ).Length();
+		gEngfuncs.Con_DPrintf( "TFKILLCAM client grenade sound key=%d %s at=(%.0f %.0f %.0f) dist=%.0f vol=%.2f gain=%.2f\n", g.key, snd, at.x, at.y, at.z, dist, vol, ReplaySoundGain( dist, attn ));
+	}
+	if( !explode ) return;
+	const bool flash = def->blastKind == tf_grenade::BlastKind::Flash;
+	if( !flash )
+	{
+		const int model = gEngfuncs.pEventAPI->EV_FindModelIndex( "sprites/zerogxplode.spr" );	// the live TE_EXPLOSION: scale 80 / 10, 15 fps
+		if( model > 0 )
+		{
+			Vector none( 0, 0, 0 ), pos = at;
+			TEMPENTITY *sp = gEngfuncs.pEfxAPI->R_TempSprite( pos, none, 8.0f, model, kRenderTransAdd, kRenderFxNone, 1.0f, 1.5f, FTENT_SPRANIMATE );
+			if( sp ) { sp->entity.curstate.framerate = 15.0f; MarkReplayTempEntity( sp ); }
+		}
+		TF_ReplayBlastLight( 0x4B470000 + g.key, at, 250.0f, Vector( 2.2f, 1.3f, 0.5f ), 0.3f );
+	}
+	else
+	{
+		TF_ReplayBlastLight( 0x4B470000 + g.key, at, def->blastRadius, Vector( 3.0f, 3.0f, 3.0f ), 0.3f );	// the live TE_DLIGHT, white; no HUD flash, no tinnitus: the watcher is not blinded
+		const int model = gEngfuncs.pEventAPI->EV_FindModelIndex( "sprites/zerogxplode.spr" );
+		if( model > 0 )
+		{
+			Vector none( 0, 0, 0 ), pos = at;
+			TEMPENTITY *sp = gEngfuncs.pEfxAPI->R_TempSprite( pos, none, 3.0f, model, kRenderTransAdd, kRenderFxNone, 1.0f, 0.4f, FTENT_SPRANIMATE );
+			if( sp ) { sp->entity.curstate.framerate = 30.0f; sp->entity.curstate.rendercolor.r = sp->entity.curstate.rendercolor.g = sp->entity.curstate.rendercolor.b = 255; MarkReplayTempEntity( sp ); }
+		}
+	}
+}
+
+void PoseGrenades( float t )
+{
+	for( int i = 0; i < g_nGt; i++ )
+	{
+		GrenadeTrack &g = g_gt[i];
+		if( !g.logged )
+		{
+			g.logged = true;
+			gEngfuncs.Con_DPrintf( "TFKILLCAM client grenade key=%d weapon=%d killing=%d samples=%d events=%d\n", g.key, g.weaponId, g.killing ? 1 : 0, (int)g.s.size(), (int)g.ev.size());
+		}
+		while( g.eventNext < (int)g.ev.size() && g.ev[g.eventNext].time <= t ) PlayGrenadeEvent( g, g.ev[g.eventNext++], t );
+		BrushSample s;
+		if( g.s.empty() || t < g.s.front().time || !BrushAt( g.s, t, s )) continue;
+		if( !( s.flags & kBrushExists ) || !( s.flags & kBrushVisible )) continue;
+		model_t *m = IEngineStudio.GetModelByIndex( g.modelIndex );
+		if( !m ) continue;
+		cl_entity_t *e = &g.ent;
+		e->index = 1000 + i;	// a pseudo entity number: no live entity has it in the replay
+		e->player = 0;
+		e->model = m;
+		e->curstate.number = e->index;
+		e->curstate.modelindex = g.modelIndex;
+		e->curstate.entityType = ENTITY_NORMAL;
+		e->curstate.movetype = MOVETYPE_BOUNCE;
+		e->curstate.solid = SOLID_NOT;
+		e->origin = Vector( s.origin[0], s.origin[1], s.origin[2] );
+		e->angles = Vector( s.angles[0], s.angles[1], s.angles[2] );
+		e->curstate.origin = e->origin; e->curstate.angles = e->angles;
+		e->latched.prevorigin = e->origin; e->latched.prevangles = e->angles;
+		e->curstate.effects = 0;
+		e->curstate.rendermode = kRenderNormal; e->curstate.renderamt = 255; e->curstate.renderfx = 0;
+		e->curstate.rendercolor.r = e->curstate.rendercolor.g = e->curstate.rendercolor.b = 255;
+		e->curstate.frame = 0; e->curstate.framerate = 0; e->curstate.sequence = g.sequence; e->curstate.skin = 0; e->curstate.body = 0;
+		e->curstate.scale = 0.0f;
+		e->curstate.iuser2 = tf_ground_weapon::MakeTag( g.weaponId );	// the live grenade's tag: drawn through the weapon's ground row, as live
+		e->curstate.messagenum = r_currentMessageNum;
+		VectorCopy( e->origin, e->attachment[0] );
+		g_puppetAdd = true;
+		gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, e );
+		g_puppetAdd = false;
+		g_grenPosed++;
+	}
+}
+
 void CreateEntities( void )
 {
 	if( !Active()) return;
@@ -519,6 +658,7 @@ void CreateEntities( void )
 	if( haveKiller ) ShotEffects( g_hdr.killer, t, true, ks );
 	const double now = gEngfuncs.GetClientTime();
 	if( !LiveShown()) PoseBrushEntities( t );
+	PoseGrenades( t );	// P15cc.1
 	for( int slot = 1; slot < kSlots; slot++ )
 	{
 		if( !Puppeted( slot, g_hdr.killer, (int)g_tr[slot].samples.size())) continue;	// P15ca.18: the victim is puppeted too, even when he is the local player
