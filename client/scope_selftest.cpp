@@ -784,6 +784,29 @@ static void TestCrosshairSprite( void )
 	Check( !DecodeSpriteAlpha( t2, (int)sizeof( t2 ), a, 16, w, h ), "DecodeSpriteAlpha: a frame group instead of a single frame -> false" );
 }
 
+// P15cc.3: the queue keeps the shooter's weapon key; a cleared queue (replay start / end) returns nothing
+static void TestDelayedShellKeys( void )
+{
+	using namespace tf_delayed_shells;
+	Pending out[kCapacity];
+	Clear();
+	Queue( 4, 0.0, 0.5f, "a.mdl", 1, 77 );
+	Queue( 5, 0.0, 0.5f, "b.mdl", 1 );
+	int n = TakeDue( 0.6, out, kCapacity );
+	Check( n == 2 && out[0].weaponKey == 77 && out[1].weaponKey == 0, "P15cc.3 tf_delayed_shells: the weapon key is kept (default 0 = unknown)" );
+	Queue( 6, 0.0, 0.5f, "a.mdl", 1, 9 );
+	Clear();
+	Check( Count() == 0 && TakeDue( 99.0, out, kCapacity ) == 0, "P15cc.3 tf_delayed_shells: a queue cleared at a replay start / end returns nothing later" );
+	for( int i = 0; i < kCapacity + 1; i++ )
+		Queue( i + 1, 0.0, 1.0f, "m.mdl", 0, 100 + i );
+	n = TakeDue( 5.0, out, kCapacity );
+	Check( n == kCapacity && out[0].weaponKey == 101 && out[kCapacity - 1].weaponKey == 100 + kCapacity, "P15cc.3 tf_delayed_shells: capacity drops the oldest, the survivors keep their keys" );
+	Check( ShooterWeaponKey( NULL ) == 0, "P15cc.3 ShooterWeaponKey: no entity -> 0" );
+	const char *why = "x";
+	Check( !RemoteShooterAllowsCasing( NULL, 5, &why ) && !strcmp( why, "gone" ), "P15cc.3 RemoteShooterAllowsCasing: no entity -> refused, why=gone" );
+	Clear();
+}
+
 static void TestDelayedShells( void )
 {
 	using namespace tf_delayed_shells;
@@ -838,11 +861,25 @@ static void ScopeSelfTest_f( void )
 	TestScopeMath();
 	TestCrosshairSprite();
 	TestDelayedShells();
+	TestDelayedShellKeys();
 	gEngfuncs.Con_Printf( "tf_scope_selftest: %d passed, %d failed\n", g_passed, g_failed );
+}
+
+// P15cc.3 evidence: tf_dev_shell_queue <ent> [delay]: queues a delayed AWP casing for that player entity with his current weapon key, as an AWP shot would
+// (the delayed path is otherwise rare in a bot match). The due casing then makes a "TFSHELL make" or a "TFSHELL due ... skipped why=..." line.
+static void DevShellQueue_f( void )
+{
+	if( gEngfuncs.Cmd_Argc() < 2 )
+		return;
+	const int ent = atoi( gEngfuncs.Cmd_Argv( 1 ));
+	const float delay = gEngfuncs.Cmd_Argc() > 2 ? (float)atof( gEngfuncs.Cmd_Argv( 2 )) : 0.55f;
+	tf_delayed_shells::Queue( ent, gEngfuncs.GetClientTime(), delay, "models/ammo/338mag/shell_338mag.mdl", TE_BOUNCE_SHELL, tf_delayed_shells::ShooterWeaponKey( gEngfuncs.GetEntityByIndex( ent )));
+	gEngfuncs.Con_Printf( "TFSHELL devqueue ent=%d delay=%.2f key=%d\n", ent, delay, tf_delayed_shells::ShooterWeaponKey( gEngfuncs.GetEntityByIndex( ent )));
 }
 
 void TF_Scope_RegisterSelfTest( void )
 {
+	gEngfuncs.pfnAddCommand( "tf_dev_shell_queue", DevShellQueue_f );
 	gEngfuncs.pfnAddCommand( "tf_scope_selftest", ScopeSelfTest_f );
 }
 

@@ -15,11 +15,15 @@ namespace tf_delayed_shells
 {
 constexpr int kCapacity = 16;	// the oldest entry is dropped when full
 
-struct Pending { int entindex; double due; const char *model; int soundType; };
+struct Pending { int entindex; double due; const char *model; int soundType; int weaponKey; };
 
-void Queue( int entindex, double now, float delay, const char *model, int soundType );	// a negative delay is due at once
+void Queue( int entindex, double now, float delay, const char *model, int soundType, int weaponKey = 0 );	// weaponKey: the shooter's curstate.weaponmodel at the shot (P15cc.3); a negative delay is due at once
 int  TakeDue( double now, Pending *out, int maxOut );	// due entries in queue order, removed from the queue; returns the count
 int  Count( void );
+// P15cc.3: what the client knows of a remote shooter now (his entity), as the pure rule's input. weaponKey 0 = unknown (no comparison).
+// why (optional, static string) names the reason a casing is refused: "gone", "not-drawn", "shadow", "dead", "switched"; NULL when allowed.
+bool RemoteShooterAllowsCasing( const struct cl_entity_s *ent, int weaponKey, const char **why );
+int  ShooterWeaponKey( const struct cl_entity_s *ent );	// the shooter's curstate.weaponmodel (0 when none)
 void Clear( void );					// map change / VidInit
 void Process( double now );				// per client frame: spawn the shell of every due entry (TE_BOUNCE_SHELL)
 }

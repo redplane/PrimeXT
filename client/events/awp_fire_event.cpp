@@ -38,7 +38,7 @@ void CAWPFireEvent::Execute()
 	const bool eject = ShouldEjectShell();
 	ALERT(at_aiconsole, "TFSHELL %s ent=%d t=%.3f\n", eject ? "queue" : "skip", m_arguments->entindex, gEngfuncs.GetClientTime());
 	if (eject)
-		tf_delayed_shells::Queue( m_arguments->entindex, gEngfuncs.GetClientTime(), AWP_SHELL_DELAY, TF_AMMO_SHELL( "338mag" ), TE_BOUNCE_SHELL );
+		tf_delayed_shells::Queue( m_arguments->entindex, gEngfuncs.GetClientTime(), AWP_SHELL_DELAY, TF_AMMO_SHELL( "338mag" ), TE_BOUNCE_SHELL, tf_delayed_shells::ShooterWeaponKey( gEngfuncs.GetEntityByIndex( m_arguments->entindex )) );
 
 	GameEventUtils::FireBullet(m_arguments->entindex, IsEventLocal(), cameraMatrix, GetOrigin(), GetShootDirection(cameraMatrix), 1);
 	ALERT( at_aiconsole, "TFSOUND %s ent=%d\n", TF_WEAPON_FIRE_SOUND( AWP_CODE ), m_arguments->entindex );

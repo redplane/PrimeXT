@@ -28,4 +28,28 @@ inline bool DecodeEventFlag( int bparam2 )
 	return bparam2 != 0;
 }
 
+// P15cc.3: a casing is only made by a weapon the client draws firing. A shooter the client does not draw (absent from the current packet,
+// sent shadow-only by P13q, dead, or no longer holding the weapon that fired) makes none; his sound and muzzle flash are unchanged.
+struct ShooterView
+{
+	bool local;		// the local player's own shot (his view model)
+	bool inPacket;		// remote: the shooter's entity is in the current packet (curstate.messagenum == r_currentMessageNum)
+	bool shadowOnly;	// remote: sent shadow-only by P13q (renderfx kRenderFxTfShadowOnly)
+	bool alive;		// the shooter is alive
+	bool sameWeapon;	// delayed casing only: the weapon he holds is the one that fired (true for an immediate casing)
+};
+
+inline bool CasingAllowed( const ShooterView &v )
+{
+	if( !v.alive || !v.sameWeapon )
+		return false;
+	return v.local || ( v.inPacket && !v.shadowOnly );
+}
+
+// The view pitch (positive = looking down) of a remote player from his networked entity angle: the engine stores -v_angle.x / 3 (sv_pmove.c)
+inline float RemoteViewPitch( float entityPitch )
+{
+	return -3.0f * entityPitch;
+}
+
 }
