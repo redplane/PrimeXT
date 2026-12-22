@@ -179,6 +179,19 @@ PasswordCheck CheckPassword( const char *typed )
 	return n > kPasswordMaxChars ? PasswordCheck::TooLong : PasswordCheck::Ok;
 }
 
+int PlayersWanted( const char *saved )
+{
+	int v;
+	if( WholeNumber( saved, v ) && v >= kMinPlayers && v <= kMaxPlayers )
+		return v;
+	return kDefaultPlayers;
+}
+
+int PlayersFor( int wanted, int capacity )
+{
+	return wanted <= capacity ? wanted : capacity;
+}
+
 StartCheck Plan( const Form &f, bool mapInstalled, StartPlan &out )
 {
 	if( f.map.empty() || !mapInstalled )
@@ -190,7 +203,12 @@ StartCheck Plan( const Form &f, bool mapInstalled, StartPlan &out )
 	out.modeSetting = ModeSetting( f.mode );
 	out.map = f.map;
 	out.target = TargetFromSaved( std::to_string( f.target ).c_str());
-	out.players = PlayersFromSaved( std::to_string( f.players ).c_str());
+	int players = f.players;
+	const bool capKnown = f.capacity >= kMinPlayers && f.capacity <= kMaxPlayers;
+	if( capKnown )
+		players = PlayersFor( players, f.capacity );	// never more than the map holds
+	// a count of the list, or (P15ce.9) the map's own maximum when it is odd (the list offers it as an extra item); anything else falls back to the default
+	out.players = ( capKnown && players == f.capacity ) ? players : PlayersFromSaved( std::to_string( players ).c_str());
 	return StartCheck::Ok;
 }
 // ---- P15bs.1: game play first; P15bs.2: only three game plays ----
@@ -403,7 +421,7 @@ StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out )
 	if( rounds && ParseRoundTime( f.roundTime.c_str(), seconds ) != RoundTimeCheck::Ok )
 		return StartCheck::BadRoundTime;
 
-	Form base = { f.room, ModeFor( f.play ), f.map, f.target, f.players, f.password };
+	Form base = { f.room, ModeFor( f.play ), f.map, f.target, f.players, f.password, f.capacity };
 	StartPlan sp;
 	Plan( base, true, sp );
 	out.base = sp;

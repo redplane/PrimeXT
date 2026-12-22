@@ -26,13 +26,16 @@ const char *DefaultPlayLabel( DefaultPlay p );	// "bomb defuse", "deathmatch", "
 int MapEntry( const char *map, char *out, int size );	// "de_dust2: bomb defuse"; returns the length, 0 when it does not fit
 bool RoundsActive( Mode m, const char *map );	// the Type and Target rows are active: Mode Default and a map that plays rounds (de_, fy_, aim_, cs_, as_)
 
-constexpr int kTargetCount = 5, kPlayerCount = 8;
+constexpr int kTargetCount = 5, kPlayerCount = 16;
 constexpr int kTargets[kTargetCount] = { 5, 7, 9, 11, 13 };
 constexpr int kDefaultTarget = 9;
-constexpr int kPlayers[kPlayerCount] = { 2, 4, 6, 8, 10, 12, 14, 16 };
+constexpr int kPlayers[kPlayerCount] = { 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32 };	// P15ce.9: every even count up to the engine limit
+constexpr int kMinPlayers = 2, kMaxPlayers = 32;	// MAX_CLIENTS of the engine
 constexpr int kDefaultPlayers = 8;
 int TargetFromSaved( const char *saved );	// one of kTargets, else kDefaultTarget
 int PlayersFromSaved( const char *saved );	// one of kPlayers, else kDefaultPlayers
+int PlayersWanted( const char *saved );	// P15ce.9: the saved count the form tries to show: any whole number from kMinPlayers to kMaxPlayers (an odd capacity was offered once), else kDefaultPlayers
+int PlayersFor( int wanted, int capacity );	// P15ce.9: min( wanted, capacity ), both already valid: a chosen count above what the map holds becomes the map's maximum
 
 constexpr int kNameMaxBytes = 32, kPasswordMaxChars = 32;
 constexpr const char *kDefaultRoomName = "Tactical Force";
@@ -42,7 +45,8 @@ enum class PasswordCheck : unsigned char { Ok = 0, TooLong, BadChar };
 // up to kPasswordMaxChars printable ASCII characters ('!' to '~') except backslash, quote and semicolon; nullptr and "" are Ok (no password)
 PasswordCheck CheckPassword( const char *typed );
 
-struct Form { std::string room; Mode mode; std::string map; int target; int players; std::string password; };
+struct Form { std::string room; Mode mode; std::string map; int target; int players; std::string password;
+	int capacity = 0; };	// P15ce.9: what the map holds (0 = not known): players above it become it, and an odd capacity is a valid count
 struct StartPlan { std::string hostname, password, modeSetting, map; int target, players; };
 enum class StartCheck : unsigned char { Ok = 0, NoMap, BadPassword, MapNotForPlay, BadRoundTime };	// P15bs.1: the last two are appended
 // NoMap first (no map, or not installed), then BadPassword; Ok fills `out`
@@ -89,7 +93,8 @@ Spectate SpectateFromSaved( const char *saved );	// a name or a setting, case-in
 
 struct GameForm { std::string room; GamePlay play; std::string map; int target; int players; std::string password;
 	std::string roundTime; int kills; int matchMinutes; bool fillBots; int botDifficulty; Spectate spectate = kDefaultSpectate;
-	bool autoKickBots = true; };	// P15ca.21: tf_bot_auto_kick; only meaningful with fillBots
+	bool autoKickBots = true;	// P15ca.21: tf_bot_auto_kick; only meaningful with fillBots
+	int capacity = 0; };	// P15ce.9: what the map holds (0 = not known)
 struct Setting { std::string name, value; };
 struct GamePlan { StartPlan base; GamePlay play; int roundSeconds; int kills; int matchMinutes; bool fillBots; int botDifficulty; Spectate spectate; std::vector<Setting> settings;
 	bool autoKickBots; };	// P15ca.21: true whenever fillBots is false (the setting is always sent)

@@ -159,6 +159,8 @@ if(BUILD_MENU)
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_handshake.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_team_choice.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_create_server.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_map_capacity.cpp"
+		"${CMAKE_SOURCE_DIR}/game_shared/tf_spawn_file.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_map_vote.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_game_mode.cpp"
 		"${CMAKE_SOURCE_DIR}/game_shared/tf_vip_rules.cpp"
