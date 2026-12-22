@@ -19,7 +19,9 @@ namespace tf_killcam_client
 void Init( void );					// HOOK the TFKillcam message
 void Reset( void );					// a new level / connection
 bool Active( void );					// playing now
-bool HidesHud( void );					// the normal HUD is replaced by the banner
+bool HidesHud( void );
+struct ReplayZoom { bool active; int fov; int weaponId; float speed2D; bool ducking, onGround; };	// P15cc.4
+bool CurrentZoom( ReplayZoom &out );			// false when no replay plays; else the killer's recorded zoom at the replay time					// the normal HUD is replaced by the banner
 void CalcRefdef( struct ref_params_s *pparams );	// the eye and the view model of the killer
 void CreateEntities( void );				// HUD_CreateEntities: puppets and shot effects
 bool SuppressEntity( int type, const struct cl_entity_s *ent );	// HUD_AddEntity: true = do not draw (the live players)

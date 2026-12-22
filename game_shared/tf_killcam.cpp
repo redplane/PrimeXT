@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #include "tf_killcam.h"
 #include "tf_round_rules.h"
+#include "weapons/tf_scope.h"
 #include <math.h>
 #include <string.h>
 #include <algorithm>
@@ -184,8 +185,8 @@ bool DecodeHeader( const unsigned char *in, int len, Header &h )
 	return true;
 }
 
-// sample: ms(2) origin(9) pitch(2) yaw(2) viewHeight(2) seq(2) gait(2) frame(2) rate(2) gaitframe(2) wmodel(2) vmodel(2) anim(1) animStartMs(2) flags(1) team(1) bodyYaw(2) blending(2) controller(4) = 44
-static const int kSampleBytes = 44;
+// sample: ms(2) origin(9) pitch(2) yaw(2) viewHeight(2) seq(2) gait(2) frame(2) rate(2) gaitframe(2) wmodel(2) vmodel(2) anim(1) animStartMs(2) flags(1) team(1) bodyYaw(2) blending(2) controller(4) fov(1) weaponId(1) = 46 (P15cc.4; flags bit 2 = on ground)
+static const int kSampleBytes = 46;
 static const int kTrackHead = 1 + 1 + 2;
 
 int EncodeTrackChunk( int slot, const Sample *s, int count, float windowStart, unsigned char *out, int cap, int &written )
@@ -206,10 +207,11 @@ int EncodeTrackChunk( int slot, const Sample *s, int count, float windowStart, u
 		PutU16( p, QFrame( a.frame )); PutU16( p, QFixed( a.framerate )); PutU16( p, QFrame( a.gaitFrame ));
 		PutU16( p, a.weaponModel ); PutU16( p, a.viewModel );
 		PutU8( p, a.weaponAnim ); PutU16( p, QMsSigned( a.weaponAnimStart - windowStart ));
-		PutU8( p, ( a.alive ? 1 : 0 ) | ( a.ducking ? 2 : 0 )); PutU8( p, a.team );
+		PutU8( p, ( a.alive ? 1 : 0 ) | ( a.ducking ? 2 : 0 ) | ( a.onGround ? 4 : 0 )); PutU8( p, a.team );
 		PutU16( p, QAng( a.bodyYaw ));
 		for( int k = 0; k < 2; k++ ) PutU8( p, a.blending[k] );
 		for( int k = 0; k < 4; k++ ) PutU8( p, a.controller[k] );
+		PutU8( p, a.fov ); PutU8( p, a.weaponId );
 	}
 	written = fit;
 	return (int)( p - out );
@@ -232,11 +234,12 @@ bool DecodeTrackChunk( const unsigned char *in, int len, float windowStart, int 
 		a.frame = DFrame( GetU16( p )); a.framerate = DFixed( GetU16( p )); a.gaitFrame = DFrame( GetU16( p ));
 		a.weaponModel = (short)GetU16( p ); a.viewModel = (short)GetU16( p );
 		a.weaponAnim = (unsigned char)GetU8( p ); a.weaponAnimStart = windowStart + (short)GetU16( p ) / 1000.0f;
-		int fl = GetU8( p ); a.alive = ( fl & 1 ) != 0; a.ducking = ( fl & 2 ) != 0;
+		int fl = GetU8( p ); a.alive = ( fl & 1 ) != 0; a.ducking = ( fl & 2 ) != 0; a.onGround = ( fl & 4 ) != 0;
 		a.team = (unsigned char)GetU8( p );
 		a.bodyYaw = DAng( GetU16( p ));
 		for( int k = 0; k < 2; k++ ) a.blending[k] = (unsigned char)GetU8( p );
 		for( int k = 0; k < 4; k++ ) a.controller[k] = (unsigned char)GetU8( p );
+		a.fov = (unsigned char)GetU8( p ); a.weaponId = (unsigned char)GetU8( p );
 		a.animTime = a.time;
 		appendTo.push_back( a );
 	}
@@ -305,6 +308,16 @@ BodyPose PuppetBodyPose( const Sample &s, bool viewYawCompat )
 	for( int k = 0; k < 2; k++ ) bp.blending[k] = s.blending[k];
 	for( int k = 0; k < 4; k++ ) bp.controller[k] = s.controller[k];
 	return bp;
+}
+
+bool ReplayScoped( int weaponId, int fov )
+{
+	return tf_scope::GetScope( weaponId ) != nullptr && tf_scope::IsZoomedFov( (float)fov );
+}
+
+int ReplayFov( int recordedFov, int watcherDefaultFov )
+{
+	return recordedFov > 0 ? recordedFov : watcherDefaultFov;
 }
 
 bool SampleAt( const std::vector<Sample> &track, float t, Sample &out, float gaitFrames )

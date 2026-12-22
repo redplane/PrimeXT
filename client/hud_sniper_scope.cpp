@@ -22,6 +22,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapon_predicting_context.h"
 #include "scope_math.h"
 #include "tf_delayed_shells.h"
+#include "tf_killcam_client.h"
+#include "tf_killcam.h"
 #include "weapons/tf_scope.h"
 #include "weapons/tf_weapon_registry.h"
 #include "render/gl_local.h"
@@ -305,14 +307,26 @@ void CHudSniperScope::Think( void )
 {
 	// the scope state: nothing here reads hud_draw, crosshair, gl_posteffects or any other display setting
 	const bool observing = gHUD.m_fPlayerDead || ( gHUD.m_iLocalFlags & ( FL_SPECTATOR | FL_PROXY )) || gHUD.m_iObserverMode != 0;
-	g_s.scope = tf_scope::GetScope( gHUD.m_iCurWeaponId );
-	g_s.active = g_s.scope && gHUD.m_zoomMode && !observing && !CL_IsDead() && !gHUD.m_iIntermission;
+	tf_killcam_client::ReplayZoom rz = {};
+	const bool replay = tf_killcam_client::CurrentZoom( rz );	// P15cc.4: a kill cam shows the scope state of its killer
+	if( replay )
+	{
+		g_s.scope = tf_scope::GetScope( rz.weaponId );
+		g_s.active = tf_killcam::ReplayScoped( rz.weaponId, rz.fov );
+	}
+	else
+	{
+		g_s.scope = tf_scope::GetScope( gHUD.m_iCurWeaponId );
+		g_s.active = g_s.scope && gHUD.m_zoomMode && !observing && !CL_IsDead() && !gHUD.m_iIntermission;
+	}
 
 	const double now = gEngfuncs.GetClientTime();
 	const float dt = g_s.prevTime > 0.0 ? (float)( now - g_s.prevTime ) : 0.0f;
 	g_s.prevTime = now;
 
-	const bool steady = g_s.active ? CurrentSteady() : true;
+	tf_accuracy::Movement rmv;
+	rmv.onGround = rz.onGround; rmv.ducking = rz.ducking; rmv.speed2D = rz.speed2D;
+	const bool steady = g_s.active ? ( replay ? tf_scope::IsSteady( rmv ) : CurrentSteady()) : true;
 	g_s.blurAmount = scope_math::StepBlurAmount( g_s.blurAmount, g_s.active, steady, dt, tf_scope::kBlurFadeTime );
 
 	if( g_s.active && ( (int)steady != g_s.lastSteady ))

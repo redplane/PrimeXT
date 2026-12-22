@@ -35,9 +35,14 @@ struct Sample
 	float bodyYaw;			// P15ca.18.5: pev->angles.y as the server sent it (the gait yaw), degrees
 	unsigned char blending[2];	// pev->blending: 0 aim pitch, 1 torso yaw
 	unsigned char controller[4];	// pev->controller
+	unsigned char fov, weaponId;	// P15cc.4: pev->fov rounded (0 = not zoomed) and the active weapon's id (0 = none)
+	bool onGround;			// P15cc.4: FL_ONGROUND (the scope blur rule)
 	float animTime;			// not on the wire: the time the frame / animtime clock runs from (SampleAt: the earlier sample's time)
 };
 struct Shot { float time; unsigned char weaponId; };
+// P15cc.4: the scope picture of a replay: shown when the killer's weapon has a scope row and his recorded fov is a zoomed one (tf_scope::IsZoomedFov)
+bool ReplayScoped( int weaponId, int fov );
+int ReplayFov( int recordedFov, int watcherDefaultFov );	// recorded 0 (not zoomed) -> the watcher's default fov; else the recorded one
 struct Interval { float from, to; };
 
 enum class SkipWhy : unsigned char { None = 0, Off, SinglePlayer, BotVictim, Suicide, World, Npc, Bomb, ShortHistory };
