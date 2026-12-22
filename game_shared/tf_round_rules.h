@@ -48,6 +48,12 @@ constexpr int kDefaultMaxRounds = 9;
 constexpr float kLateSpawnWindow = 20.0f;	// [RGD] ROUND_RESPAWN_TIME
 
 bool CanLateSpawn( float secondsIntoLive );	// < 20 s (negative: a clock jump: still true)
+// P15ce.1 (human, 2026-12-22): a human who joins a Live round after the late-spawn window, while at most one human takes part in it, calls the round off instead of waiting for the clock
+// (the host alone with the clock running: the second human would wait up to 2:30). A bot never does. The void round is not counted, has no winner and restarts after kVoidRestartDelay.
+struct JoinFacts { bool human; float secondsIntoLive; bool live; int humansInRound; };	// humansInRound: humans with m_inRound true, the joiner excluded
+bool RestartForJoiner( const JoinFacts &f );	// human && live && !CanLateSpawn( secondsIntoLive ) && humansInRound <= 1
+constexpr float kVoidRestartDelay = 3.0f;	// seconds between the void and the new round (CS: "Game will restart in 3 seconds")
+
 int PickC4Carrier( int rebelCount, unsigned seed );	// an index 0..rebelCount-1, -1 when there is no Rebel
 
 float ClampRoundTime( float minutes );	// 1..9; NaN -> 2.5

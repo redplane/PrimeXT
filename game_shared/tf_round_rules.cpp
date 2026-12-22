@@ -101,6 +101,11 @@ bool CanLateSpawn( float secondsIntoLive )
 	return secondsIntoLive < kLateSpawnWindow;
 }
 
+bool RestartForJoiner( const JoinFacts &f )
+{
+	return f.human && f.live && !CanLateSpawn( f.secondsIntoLive ) && f.humansInRound <= 1;
+}
+
 int PickC4Carrier( int rebelCount, unsigned seed )
 {
 	if( rebelCount <= 0 )
