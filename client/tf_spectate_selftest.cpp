@@ -67,6 +67,14 @@ void TestTiming( void )
 	Check( !SwitchAfterDeath( 101.9f, 100.0f ) && SwitchAfterDeath( 102.0f, 100.0f ) && SwitchAfterDeath( 105.0f, 100.0f ), "SwitchAfterDeath: borders at 2 s" );
 }
 
+// P15ce.3: the first-person spectator hides the body he watches only in the live game, never while a kill cam plays
+void TestHideWatchedBody( void )
+{
+	Check( HideWatchedBody( true, false ), "HideWatchedBody: watching in first person, no kill cam -> hidden" );
+	Check( !HideWatchedBody( true, true ), "HideWatchedBody: watching in first person while a kill cam plays -> drawn (the victim of a final kill cam)" );
+	Check( !HideWatchedBody( false, false ) && !HideWatchedBody( false, true ), "HideWatchedBody: not watching in first person -> never hidden" );
+}
+
 void TestMayWatch( void )
 {
 	const Setting all[3] = { Setting::TeamLocked, Setting::InterTeamLocked, Setting::FreeLook };
@@ -133,6 +141,7 @@ void SpectateSelfTest_f( void )
 	TestSetting();
 	TestViews();
 	TestTiming();
+	TestHideWatchedBody();
 	TestMayWatch();
 	TestFirstTarget();
 	TestNextTarget();

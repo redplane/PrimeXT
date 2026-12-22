@@ -13,6 +13,7 @@
 #include "tf_killcam_client.h"
 #include "utils.h"
 #include "tf_spectate_client.h"
+#include "tf_spectate_rules.h"
 #include "const.h"
 #include "entity_types.h"
 #include "r_efx.h"
@@ -55,8 +56,11 @@ int DLLEXPORT HUD_AddEntity(int type, struct cl_entity_s *ent, const char *model
 {
 	if( tf_killcam_client::SuppressEntity( type, ent ))
 		return 0;	// P15ca.14: the live players are not drawn while a killcam plays (the replay draws its own)
-	if( type == ET_PLAYER && tf_spectate_client::WatchesInEye( ent->index ))
-		return 0;	// P15ca.15: his own body would block the camera in first person
+	if( type == ET_PLAYER && tf_spectate_rules::HideWatchedBody( tf_spectate_client::WatchesInEye( ent->index ), tf_killcam_client::Active()))
+		return 0;	// P15ca.15: his own body would block the camera in first person (P15ce.3: not while a kill cam plays: the replay's victim is drawn)
+#ifdef TF_DEV_TESTS
+	tf_killcam_client::NotePuppetPassed( type, ent );	// P15ce.3: the replay puppets that passed both filters (the final-spectate evidence)
+#endif
 	TF_NetModel_LogPlayer( ent );	// P13n
 	TF_GroundWeapon_Prepare( ent );	// P13p: the automatic ground row of a weapon lying in the world
 	TF_NpcGroundDraw_Apply( type, ent, modelname );	// P14n: draw-only grounding of an NPC on stairs and slopes

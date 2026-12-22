@@ -32,6 +32,7 @@ bool MuteTempSound( void );				// P15ca.18.3: a live temp entity wants to play a
 bool MuteLive( void );					// P15ca.18.3: a replay is playing: no live temp entity sound, beam, particle, tracer or engine light
 				// instead of the HUD
 #ifdef TF_DEV_TESTS
+void NotePuppetPassed( int type, const struct cl_entity_s *ent );	// test build, P15ce.3: HUD_AddEntity let this entity through; counts it when it is a replay puppet
 bool DebugSmooth( void );	// test build: tf_dev_killcam_smooth 1 brings the old stair smoothing back
 float DebugSampleZ( int slot );	// P15ca.18.1: the recorded origin z the puppet of this slot was given this frame
 #endif

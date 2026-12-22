@@ -44,5 +44,6 @@ bool MayWatch( Setting s, int spectatorTeam, const Candidate &c );	// alive and 
 int FirstTarget( Setting s, int spectatorTeam, const Candidate *c, int n );	// the killer if allowed, else the nearest allowed; 0 when none
 // dir +1 next, -1 previous, in scoreboard order (team, then index), wrapping; current may be 0 or not in the list. 0 when no allowed candidate
 int NextTarget( Setting s, int spectatorTeam, const Candidate *c, int n, int current, int dir );
+bool HideWatchedBody( bool watchesInEye, bool killcamActive );	// P15ce.3: watchesInEye && !killcamActive: the first-person spectator hides the body he looks through only in the live game
 bool SwitchAfterDeath( float now, float targetDiedAt );	// now >= targetDiedAt + kDeadTargetHold
 }

@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_occlusion.h"
 #include "tf_killcam.h"
 #include "tf_teams.h"
+#include "tf_spectate.h"
 #include "weapons/awp.h"
 #include "tf_player_grenade.h"
 #include "weapons/m61.h"
@@ -143,6 +144,8 @@ Counters g_cnt;
 struct Burst { bool active = false; int killer = 0, victim = 0; float until = 0, nextShot = 0; } g_burst;
 // P15ca.18.3: a bot fires real shots at the spot where the human was killed, while his killcam plays (evidence: none of it may reach him)
 // P15ca.18.4: the staged scene: the killer bot and the human are held at their places and the bot looks at the target (the bots' own AI would turn him away)
+// P15ce.3: the `finalspec` stage: the killer bot K holds a clear shot at the watched bot V (the scene hold) and kills him, after every other living player, at killAt
+struct FinalSpec { bool pending = false; int killer = 0, victim = 0, human = 0; float killAt = 0; } g_fspec;
 struct Scene { bool valid = false; int bot = 0, human = 0, hidden = 0; Vector botPos, humanPos, hiddenPos; float yaw = 0, until = 0; } g_scene;
 // P15cc.2: the `hold` stage: what the victim was sent of the killer bot (and of a bot behind a wall) from the kill to the replay start
 struct HoldTest { bool active = false; int victim = 0, bot = 0, hidden = 0; int botSent = 0, botCulled = 0, hiddenSent = 0, hiddenShadow = 0, frames = 0; float hiddenFirst = -1.0f, hiddenLast = -1.0f, killAt = 0.0f; int hiddenSentAlive = 0; bool earlyHide = false, lateOpen = false, played = false, expectHidden = false, shots = false; float nextShot = 0.0f; int shotCount = 0; } g_hold;
@@ -1206,6 +1209,22 @@ void Frame( void )
 			}
 		}
 	}
+	if( g_fspec.pending )
+	{
+		CBasePlayer *fk = PlayerAt( g_fspec.killer ), *fv = PlayerAt( g_fspec.victim );
+		if( !fk || !fv || !fk->IsAlive() || !fv->IsAlive()) g_fspec.pending = false;
+		else if( now >= g_fspec.killAt )
+		{
+			g_fspec.pending = false;
+			for( int i = 1; i <= gpGlobals->maxClients; i++ )
+			{
+				CBasePlayer *p = PlayerAt( i );
+				if( p && p != fv && p != fk && p->IsAlive()) Kill( fk, p );
+			}
+			ALERT( at_console, "TFKCSPEC kill human=%d victim=%d killer=%d t=%.2f\n", g_fspec.human, g_fspec.victim, g_fspec.killer, now );
+			Kill( fk, fv );
+		}
+	}
 #endif
 	for( int i = 1; i < kMaxSlots && i <= gpGlobals->maxClients; i++ )	// P15cc.2: the hold log, 4 times a second per waiting victim
 	{
@@ -1875,6 +1894,54 @@ void Cmd_Test_f( void )
 			ALERT( at_console, "TFKILLCAMTEST matchwin kills=%d\n", n );
 		}
 	}
+	else if( !strcmp( stage, "finalspec" ))
+	{
+		// P15ce.3: the dead host spectates a living bot V of his team in first person (the P15ca.15 default view); every other living player dies, then the enemy bot K
+		// kills V: the round-winning kill. The final kill cam must draw V (the client logs TFKILLCAM client puppet slot=<V> drawn=<frames> victim=1 at the end)
+		CBasePlayer *h = nullptr;
+		for( int i = 1; i <= gpGlobals->maxClients && !h; i++ )
+		{
+			CBasePlayer *p = PlayerAt( i );
+			if( IsHuman( p ) && !p->IsAlive() && tf_spectate::IsSpectating( p )) h = p;
+		}
+		CBasePlayer *v = h ? PlayerAt( h->pev->iuser2 ) : nullptr;
+		CBasePlayer *k = v ? EnemyBot( v ) : nullptr;
+		if( !h ) { ok = false; what = "needs a dead human who spectates"; }
+		else if( h->pev->iuser1 != 4 ) { ok = false; what = "the human does not watch in first person (OBS_IN_EYE)"; }
+		else if( !v || !v->IsAlive() || !( v->pev->flags & FL_FAKECLIENT )) { ok = false; what = "the watched player is not a living bot"; }
+		else if( !k || tf_teams::SameTeam( k->m_tfTeam, v->m_tfTeam )) { ok = false; what = "needs a living enemy bot"; }
+		else
+		{
+			// K keeps his place and looks at V, who is put 250 u in front of him (a clear line), both held for 2.5 s, then the kill (so the replay shows V in K's view)
+			bool placed = false;
+			for( int a = 0; a < 8 && !placed; a++ )
+			{
+				const float yaw = a * 45.0f;
+				const Vector d( cosf( yaw * 3.14159265f / 180.0f ), sinf( yaw * 3.14159265f / 180.0f ), 0 );
+				Vector p = k->pev->origin + d * 250.0f;
+				TraceResult tr;
+				UTIL_TraceLine( Vector( p.x, p.y, k->pev->origin.z + 40.0f ), Vector( p.x, p.y, k->pev->origin.z - 200.0f ), ignore_monsters, nullptr, &tr );
+				if( tr.flFraction >= 1.0f || tr.fStartSolid ) continue;
+				p.z = tr.vecEndPos.z + 37.0f;
+				UTIL_TraceHull( p, p, ignore_monsters, human_hull, nullptr, &tr );
+				if( tr.fStartSolid || tr.fAllSolid ) continue;
+				const Vector eye = k->pev->origin + Vector( 0, 0, 17 );
+				UTIL_TraceLine( eye, p, ignore_monsters, nullptr, &tr );
+				if( tr.flFraction < 0.99f ) continue;
+				g_cnt = Counters();
+				v->pev->flags |= FL_GODMODE; k->pev->flags |= FL_GODMODE;	// the other bots must not kill either of them before the staged kill
+				k->RemoveAllItems( FALSE );	// a plain rifle: a shield would hide the view of the replay
+				k->GiveNamedItem( "weapon_knife" );
+				k->GiveNamedItem( "weapon_ak47" );
+				k->SelectItem( "weapon_ak47", tf_weapon_switch::How::Instant );
+				g_scene.valid = true; g_scene.bot = Idx( k ); g_scene.human = Idx( v ); g_scene.botPos = k->pev->origin; g_scene.humanPos = p; g_scene.yaw = yaw; g_scene.until = gpGlobals->time + 12.0f; g_scene.hidden = 0;
+				g_fspec.pending = true; g_fspec.killer = Idx( k ); g_fspec.victim = Idx( v ); g_fspec.human = Idx( h ); g_fspec.killAt = gpGlobals->time + 2.5f;
+				ALERT( at_console, "TFKCSPEC staged human=%d victim=%d killer=%d yaw=%.0f kill at t=%.2f\n", Idx( h ), Idx( v ), Idx( k ), yaw, g_fspec.killAt );
+				placed = true;
+			}
+			if( !placed ) { ok = false; what = "no clear place in front of the killer"; }
+		}
+	}
 	else if( !strcmp( stage, "final" ))
 	{
 		CBasePlayer *b = EnemyBot( nullptr );
@@ -2079,7 +2146,7 @@ void Cmd_Test_f( void )
 		if( g_cnt.start != 0 || g_cnt.finalStart != 0 ) { ok = false; what = "a killcam started"; }
 	}
 	else if( !strcmp( stage, "reset" )) g_cnt = Counters();
-	else { ok = false; what = "usage: tf_test_killcam <kill|grenade|scoped|final|check|checkfinal|checknone|reset>"; }
+	else { ok = false; what = "usage: tf_test_killcam <kill|grenade|scoped|final|finalspec|check|checkfinal|checknone|reset>"; }
 	ALERT( at_console, "TFKILLCAMTEST %s: %s%s start=%d build=%d play=%d end=%d skip=%d finalStart=%d finalPlay=%d finalNone=%d skipNone=%d\n", stage, ok ? "ok" : "FAIL ", what,
 		g_cnt.start, g_cnt.build, g_cnt.play, g_cnt.stopEnd, g_cnt.stopSkip, g_cnt.finalStart, g_cnt.finalPlay, g_cnt.finalNone, g_cnt.skipNone );
 }
