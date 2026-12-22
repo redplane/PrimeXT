@@ -336,7 +336,7 @@ void CBaseNpcPlayer::AnimateStep( void )
 		const Vector d = ( pEnemy->pev->absmin + pEnemy->pev->absmax ) * 0.5f - EyePosition();
 		pitch = tf_npc_aim::PitchToward( d.z, sqrtf( d.x * d.x + d.y * d.y ), 45.0f );
 	}
-	SetBlending( 0, -pitch );
+	pev->blending[0] = tf_player_anim::AimPitchBlend( pitch );	// P15cc.6: pitch is positive down, CS convention
 	pev->blending[1] = tf_player_anim::TorsoYawBlend( 0.0f );
 
 	if( tf_npc_spawner::DebugLevel() >= 2 && now >= m_flTfPanimLog )

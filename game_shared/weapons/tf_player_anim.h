@@ -55,6 +55,12 @@ int GaitActivity( Gait g );	// ACT_IDLE, ACT_WALK, ACT_RUN, ACT_CROUCHIDLE, ACT_
 // yaw = view yaw - gait yaw wrapped to [-180, 180]. NaN -> TorsoYawBlend( 0 ) (128).
 unsigned char TorsoYawBlend( float yaw );
 
+// P15cc.6: the pitch column byte for blending[0]. The CS player models reach their full up / down aim pose at 45 degrees of view pitch
+// (CS client StudioPlayerBlend). viewPitch = v_angle.x in degrees, positive = looking DOWN (GoldSrc). 0 = full up, 255 = full down, 128 level;
+// clamped at +-kAimPitchRangeDeg; NaN -> the level value.
+constexpr float kAimPitchRangeDeg = 45.0f;
+unsigned char AimPitchBlend( float viewPitch );
+
 #ifdef TF_DEV_TESTS
 // P14x (test build only): a one-row override of one weapon's third-person extension, set by tf_dev_hold, to photograph a hold the game does not use.
 struct DevHold { int weaponId; char hip[32]; char scoped[32]; };

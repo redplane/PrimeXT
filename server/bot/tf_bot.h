@@ -103,6 +103,7 @@ public:
 	void SetKicking( void ) { m_kicking = true; }
 	void SetPaused( bool p ) { m_paused = p; }
 	void SetDuck( bool d ) { m_forceDuck = d; }
+	void SetViewPitch( float pitch ) { m_viewPitch = pitch; }	// test build (P15cc.6): the pitch a paused bot looks at
 	void SetView( float yaw ) { m_viewYaw = yaw; m_viewPitch = 0.0f; m_viewInit = true; }	// test build: turn it to this yaw now
 	// phase D: class, preference, the round primary, the unlimited reserve
 	tf_bot::BotClass Class( void ) const { return m_class; }
