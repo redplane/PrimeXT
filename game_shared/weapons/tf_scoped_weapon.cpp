@@ -69,6 +69,17 @@ bool CScopedWeaponContext::IsAimingScoped() const
 	return IsZoomed() || m_fResumeZoom != 0;
 }
 
+void CScopedWeaponContext::OnHolsterStart()
+{
+	// P15ce.5: StartHolster is about to play holster / holster_empty: the zoom goes now (FOV 0, scope overlay and hidden view model with it), not when the wait is over,
+	// and a pending re-zoom after a bolt cycle must not fire during the holster. No zoom click for this drop, as for the holster and reload drops.
+	if( IsZoomed())
+		ScopeLog( m_pLayer->ShouldRunFuncs(), "zoom=0 (holster start)", 0.0f );
+	m_pLayer->SetPlayerFOV( 0.0f );
+	m_fResumeZoom = 0;
+	CBasePlayerGun::OnHolsterStart();
+}
+
 void CScopedWeaponContext::Holster()
 {
 	if( IsZoomed())

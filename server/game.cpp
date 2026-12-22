@@ -47,6 +47,7 @@
 #include "weapons/c4.h"
 #include "weapons/tf_grenade.h"
 #include "weapons/tf_speed.h"
+#include "weapons/tf_scope.h"
 #include "weapons/tf_grenade_weapon.h"
 #include "weapons/tf_weapon_registry.h"
 #include "tf_player_grenade.h"
@@ -1324,6 +1325,37 @@ static void Cmd_TestWeaponAnim_f( void )
 			TestEmptyGive( pPlayer, "weapon_c4", 0, 0 );
 		TestEmptyGive( pPlayer, "weapon_hkusp", clip, 24 );
 		ALERT( at_console, "TFWANIMTEST %s: setup %s, USP in hand clip=%d\n", rules, arg, clip );
+		return;
+	}
+	if ( !strcmp( stage, "scopedgive" ))
+	{
+		// P15ce.5: scopedgive <weapon_class>: strip, give a USP and that scoped weapon (full clip, reserve 30), the scoped weapon in hand
+		if ( strncmp( arg, "weapon_", 7 ))
+		{
+			ALERT( at_console, "usage: tf_test_weaponanim <client#> scopedgive <weapon_class>\n" );
+			return;
+		}
+		pPlayer->RemoveAllItems( FALSE );
+		TestEmptyGive( pPlayer, "weapon_hkusp", 12, 24 );
+		TestEmptyGive( pPlayer, arg, 10, 30 );
+		ALERT( at_console, "TFWANIMTEST %s: scopedgive %s, in hand %s\n", rules, arg, pPlayer->m_pActiveItem ? STRING( pPlayer->m_pActiveItem->pev->classname ) : "(none)" );
+		return;
+	}
+	if ( !strcmp( stage, "scopedzoom" ))
+	{
+		// press the zoom (secondary attack) on the server side once
+		pPlayer->m_iTfDevForceButtons = IN_ATTACK2;
+		pPlayer->m_flTfDevForceUntil = gpGlobals->time + 0.1f;
+		ALERT( at_console, "TFWANIMTEST %s: scopedzoom pressed\n", rules );
+		return;
+	}
+	if ( !strcmp( stage, "scopedcheck" ))
+	{
+		// scopedcheck <0|1> [label]: the player's FOV must be zoomed (1) or not (0) right now
+		const bool expect = atoi( arg ) != 0;
+		const bool zoomed = tf_scope::IsZoomedFov( pPlayer->pev->fov );
+		ALERT( at_console, "TFWANIMTEST %s: scopedcheck %s fov=%.0f zoomed=%d expect=%d active=%s %s\n", rules, CMD_ARGC() > 4 ? CMD_ARGV( 4 ) : "-", pPlayer->pev->fov, zoomed ? 1 : 0, expect ? 1 : 0,
+			pPlayer->m_pActiveItem ? STRING( pPlayer->m_pActiveItem->pev->classname ) : "(none)", zoomed == expect ? "PASS" : "FAIL" );
 		return;
 	}
 	if ( !strcmp( stage, "select" ))
