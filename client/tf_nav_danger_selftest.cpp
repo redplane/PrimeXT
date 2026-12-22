@@ -136,6 +136,9 @@ void TestDangerCost( void )
 	CheckT( Near( s.LinkExtra( 100.0f, 50.0f ), 400.0f ), "DangerCost: capped at 4 x the length" );
 	CheckT( s.LinkExtra( NAN, 1.0f ) == 0.0f && s.LinkExtra( 100.0f, NAN ) == 0.0f && s.LinkExtra( -5.0f, 1.0f ) == 0.0f && s.LinkExtra( 0.0f, 1.0f ) == 0.0f, "DangerCost: NaN and non-positive lengths cost nothing" );
 	(void)a;
+	// P15cb.9: the "no danger" team (NPCs) pays nothing even on a hot link; a real team or -1 pays as before
+	CheckT( kNoDanger == -2 && s.LinkExtraForTeam( kNoDanger, 100.0f, 6.0f ) == 0.0f && s.LinkExtraForTeam( kNoDanger, 100.0f, 1.0f ) == 0.0f, "DangerCost: the no-danger team (-2, NPCs) pays no extra cost even on a hot link" );
+	CheckT( Near( s.LinkExtraForTeam( 1, 100.0f, 1.0f ), 100.0f ) && Near( s.LinkExtraForTeam( -1, 100.0f, 1.0f ), 100.0f ) && Near( s.LinkExtraForTeam( 0, 100.0f, 50.0f ), 400.0f ), "DangerCost: teams 0, 1 and -1 still pay length x heat" );
 }
 
 void TestDangerHottest( void )

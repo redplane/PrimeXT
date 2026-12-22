@@ -225,6 +225,20 @@ void Test_f( void )
 			if( after.nodes[i] == before.nodes[k] ) { shared++; break; }
 	snprintf( d, sizeof( d ), "team 1: cost %.0f -> %.0f, %d -> %d nodes, still through the node: %d, %d of %d nodes shared with the old route", before.cost, after.cost, before.count, after.count, through ? 1 : 0, shared, after.count );
 	Result( r1 == tf_nav::SearchResult::Found && after.cost > before.cost && ( !through || shared == after.count ), "route-shifts", d );
+	// P15cb.9: an NPC (team -2) on the same hot map routes exactly as with the learning off (the path before any heat)
+	{
+		tf_nav::Path npc, off;
+		tf_nav_world::ResetSearchBudget();
+		const tf_nav::SearchResult rn = tf_nav_world::FindPath( a, b, tf_nav::kAbilityPlayerLike, nullptr, gpGlobals->time, npc, nullptr, kNoDanger );
+		tf_nav_learn::SetCostOverride( 0 );
+		tf_nav_world::ResetSearchBudget();
+		const tf_nav::SearchResult ro = tf_nav_world::FindPath( a, b, tf_nav::kAbilityPlayerLike, nullptr, gpGlobals->time, off, nullptr, 1 );
+		tf_nav_learn::SetCostOverride( 1 );
+		bool eq = rn == tf_nav::SearchResult::Found && ro == tf_nav::SearchResult::Found && npc.count == off.count && fabsf( npc.cost - off.cost ) < 0.001f;
+		for( int i = 0; i < npc.count && eq; i++ ) eq = npc.nodes[i] == off.nodes[i];
+		snprintf( d, sizeof( d ), "NPC route on the hot map: %d nodes, cost %.0f; learning off: %d nodes, cost %.0f; the bot route is %d nodes, cost %.0f", npc.count, npc.cost, off.count, off.cost, after.count, after.cost );
+		Result( eq && fabsf( npc.cost - before.cost ) < 0.001f, "npc-ignores-danger", d );
+	}
 	// the other team does not care
 	tf_nav_world::ResetSearchBudget();
 	tf_nav_world::FindPath( a, b, tf_nav::kAbilityPlayerLike, nullptr, gpGlobals->time, other, nullptr, 2 );

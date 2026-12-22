@@ -24,6 +24,7 @@ constexpr float kCellXY = 128.0f, kCellZ = 96.0f;
 constexpr int kMaxCells = 8192;
 constexpr int kFileVersion = 1;
 constexpr uint32_t kMaxFileBytes = 1u << 20;
+constexpr int kNoDanger = -2;						// the "team" of an agent that ignores the learned danger (NPCs, human decision 2026-12-22): its links cost nothing extra
 
 struct Params
 {
@@ -78,6 +79,7 @@ public:
 
 	// the extra cost of a link of `length` u whose ends read `risk`
 	float LinkExtra( float length, float risk ) const;
+	float LinkExtraForTeam( int team, float length, float risk ) const { return team == kNoDanger ? 0.0f : LinkExtra( length, risk ); }
 
 	// ---- the file ----
 	struct Key { char mapName[32]; int32_t bspSize; uint64_t bspHash; };

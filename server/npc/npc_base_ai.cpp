@@ -1012,7 +1012,7 @@ int CNpcBase::TryPickHunt( void )
 		cands[i].inArea = true;				// the list is already limited to the area with Defend
 		if( toNodes[i] < 0 )
 			continue;
-		const SearchResult r = tf_nav_world::FindPath( from, toNodes[i], m_ability, &m_navBlacklist, gpGlobals->time, *path, useBreak ? &bcost : nullptr );
+		const SearchResult r = tf_nav_world::FindPath( from, toNodes[i], m_ability, &m_navBlacklist, gpGlobals->time, *path, useBreak ? &bcost : nullptr, tf_nav_danger::kNoDanger );		// P15cb.9: NPCs ignore the learned danger
 		if( r == SearchResult::Busy )
 		{
 			delete path;

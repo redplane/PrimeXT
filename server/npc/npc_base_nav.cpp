@@ -239,7 +239,7 @@ void CNpcBase::MakeBreakContext( tf_npc_break_server::Context &c ) const
 // walking distance); tf_npc_break::Decide chooses (Q2, Q3, Q9). The roll is kept per (breakable, goal) for 30 s.
 SearchResult CNpcBase::PlanPath( int from, int to, Path &out )
 {
-	SearchResult rc = tf_nav_world::FindPath( from, to, m_ability, &m_navBlacklist, gpGlobals->time, out );
+	SearchResult rc = tf_nav_world::FindPath( from, to, m_ability, &m_navBlacklist, gpGlobals->time, out, nullptr, tf_nav_danger::kNoDanger );		// P15cb.9: NPCs ignore the learned danger
 	if( rc == SearchResult::Busy || !tf_npc_spawner::BreakEnabled() || tf_nav_world::Blockers().Count() == 0 )
 		return rc;
 	tf_npc_break_server::Context ctx;
@@ -248,7 +248,7 @@ SearchResult CNpcBase::PlanPath( int from, int to, Path &out )
 		return rc;
 	const tf_npc_break_server::NpcLinkCost cost( ctx );
 	Path *bp = new Path();
-	const SearchResult rb = tf_nav_world::FindPath( from, to, m_ability, &m_navBlacklist, gpGlobals->time, *bp, &cost );
+	const SearchResult rb = tf_nav_world::FindPath( from, to, m_ability, &m_navBlacklist, gpGlobals->time, *bp, &cost, tf_nav_danger::kNoDanger );
 	Blocker bl = { -1, 0 };
 	int bf = -1, bt = -1;
 	tf_npc_break::SearchOutcome co = { rc == SearchResult::Found, out.cost, false };

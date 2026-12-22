@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "util.h"
 #include "nav/tf_nav_graph.h"
 #include "nav/tf_nav_search.h"
+#include "nav/tf_nav_danger.h"
 #include "nav/tf_nav_follow.h"
 #include "nav/tf_nav_blockers.h"
 #include "nav/tf_nav_source.h"
@@ -40,7 +41,7 @@ void RebuildNow( void );		// tf_dev_navmesh_rebuild: ignore the waypoint file an
 const tf_nav::Graph &Graph( void );
 int NearestReachableNode( const Vector &feet, tf_nav::AbilityMask m, edict_t *agent );		// -1 if none
 // cost == nullptr: the links blocked by a destroyable entity are closed (P14g); a per-agent ILinkCost may open them
-// P15cb.5: dangerTeam: the agent's team (0 unassigned, 1 Rebel, 2 Special Force) for the learned danger cost; -1 = every team's heat (NPCs and estimates)
+// P15cb.5: dangerTeam: the agent's team (0 unassigned, 1 Rebel, 2 Special Force) for the learned danger cost; -1 = every team's heat (estimates), tf_nav_danger::kNoDanger (-2) = none (NPCs: they route as before P15cb.5)
 tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out, const tf_nav::ILinkCost *cost = nullptr, int dangerTeam = -1 );
 #ifdef TF_DEV_TESTS
 void ResetSearchBudget( void );		// tests: more than the per-frame number of searches in one command
