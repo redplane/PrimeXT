@@ -459,6 +459,8 @@ void MirrorWeaponAnim( CBasePlayer *watched, int anim, int body )
 //   setup <setting>  sets tf_spectate_mode and kills the host           check   the host spectates an allowed target, the rules agree with the engine fields
 //   cycle            presses next / previous 8 times, every target allowed targetdeath  kills the host's target; run targetdeath2 2.5 s later
 //   targetdeath2     the view moved off the dead target                   roundend run after the round restart: the host is back
+void TF_PlayerPitch_Hold( int index, float pitch );	// server/tf_player_pitch_test.cpp (P15cc.6)
+
 namespace
 {
 int g_fail = 0;
@@ -565,6 +567,31 @@ void Cmd_TestSpectate_f( void )
 		Result( "targetdeath2", s.active && s.target != g_deadTarget, "the view moved off the dead target" );
 		CBasePlayer *t = PlayerAt( s.target );
 		Result( "targetdeath2", !s.target || ( t && t->IsAlive()), "the new target is alive" );
+	}
+	else if( !strcmp( stage, "pitch" ) && CMD_ARGC() > 2 )
+	{
+		// P15cc.6 evidence: hold the watched player at this view pitch (tf_test_pitch hold)
+		TF_PlayerPitch_Hold( s.target, (float)atof( CMD_ARGV( 2 )));
+		ALERT( at_console, "TFSPECTATETEST pitch target=%d view=%s\n", s.target, ViewName( s.view ));
+	}
+	else if( !strcmp( stage, "roamat" ))
+	{
+		// P15cc.6 evidence: the free camera beside the watched player, looking at him side-on (the target's right side)
+		CBasePlayer *t = PlayerAt( s.target );
+		if( !t || s.view != View::Roam )
+		{
+			Result( "roamat", false, "needs a target and the roam view" );
+			return;
+		}
+		const float dist = CMD_ARGC() > 2 ? (float)atof( CMD_ARGV( 2 )) : 110.0f;
+		Vector fwd, right, up;
+		UTIL_MakeVectorsPrivate( Vector( 0, t->pev->v_angle.y, 0 ), fwd, right, up );
+		const Vector at = t->pev->origin + right * dist + Vector( 0, 0, 20 );
+		UTIL_SetOrigin( host, at );
+		const Vector d = t->pev->origin - at;
+		host->pev->v_angle = host->pev->angles = Vector( 0, UTIL_VecToYaw( d ), 0 );
+		host->pev->fixangle = 1;
+		Result( "roamat", true, "camera placed" );
 	}
 	else if( !strcmp( stage, "roundend" ))
 	{
