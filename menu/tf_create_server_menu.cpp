@@ -229,6 +229,14 @@ void CTFCreateServerMenu::_Init( void )
 		players.AddSwitch( m_names.back().c_str());
 	}
 
+	// P15ce.8: a click on a value selects that value (mainui's default cycles to the next value on any click on the row); equal segments, so the short labels are as easy to hit
+	CMenuSwitch *const segmented[] = { &target, &tdmKills, &ffaKills, &matchTime, &players };
+	for( CMenuSwitch *sw : segmented )
+	{
+		sw->bMouseToggle = false;
+		sw->bKeepToggleWidth = true;
+	}
+
 	confirm.onPositive = CbConfirmed;
 	confirm.SetMessage( "Starting a new game will exit any current game, OK to exit?" );
 	confirm.Link( this );
@@ -634,9 +642,34 @@ void CTFCreateServerMenu::OpenLoadouts( bool now )
 
 #ifdef TF_DEV_TESTS
 // click <play|map|team|spectate|botdiff|room|bots|empty|mapitem N>: the cursor goes to the centre of the control's closed button (empty: a point right of the form, no control; mapitem N: row N of the open Map list)
+// P15ce.8: click <players|target|tdmkills|ffakills|time>:<value>: the cursor goes to the centre of that value's segment of the row (refused unknown-value / hidden row)
 std::string CTFCreateServerMenu::DevClick( const char *target )
 {
 	const std::string t = target ? target : "";
+	const size_t colon = t.find( ':' );
+	if( colon != std::string::npos )
+	{
+		const std::string row = t.substr( 0, colon );
+		const int value = atoi( t.c_str() + colon + 1 );
+		CMenuSwitch *sw = nullptr;
+		const int *values = nullptr;
+		int count = 0;
+		if( row == "players" ) { sw = &players; values = cs::kPlayers; count = cs::kPlayerCount; }
+		else if( row == "target" ) { sw = &this->target; values = cs::kTargets; count = cs::kTargetCount; }
+		else if( row == "tdmkills" ) { sw = &tdmKills; values = cs::kTdmKills; count = cs::kKillChoiceCount; }
+		else if( row == "ffakills" ) { sw = &ffaKills; values = cs::kFfaKills; count = cs::kKillChoiceCount; }
+		else if( row == "time" ) { sw = &matchTime; values = cs::kMatchMinutes; count = cs::kTimeChoiceCount; }
+		else return "refused unknown-target";
+		int at = -1;
+		for( int i = 0; i < count; i++ ) if( values[i] == value ) at = i;
+		if( at < 0 ) return "refused unknown-value";
+		if( sw->iFlags & QMF_HIDDEN ) return "refused hidden";
+		Point p = sw->GetRenderPosition(); Size sz = sw->GetRenderSize();
+		UI_MouseMove( p.x + (int)( sz.w * ( at + 0.5f ) / count ), p.y + sz.h / 2 );
+		KeyDown( K_MOUSE1 );
+		KeyUp( K_MOUSE1 );
+		return "ok";
+	}
 	CMenuBaseItem *item = nullptr;
 	int x = 0, y = 0;
 	if( t == "play" ) item = &play; else if( t == "map" ) item = &map; else if( t == "botdiff" ) item = &botDiff; else if( t == "team" ) item = &team; else if( t == "spectate" ) item = &spectate;
