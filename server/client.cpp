@@ -1453,6 +1453,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	// P15ca.14: while a killcam streams or plays no live player, item or bomb is sent to this client (the replay carries only what the killer saw)
 	if ( ent != host && pEntity->TF_OcclusionClass() != 0 && tf_killcam_server::InKillcam( host ))
 		return 0;
+	const bool tfNotePlayer = ent != host && player != 0;	// P15cc.2: the hold log and the hold test
 	// P15ca.18.3: a killcam shows only the past: no live NPC, grenade, projectile or effect entity either
 	if ( ent != host && tf_killcam_gate::DropsEntity( ent, host ))
 		return 0;
@@ -1460,7 +1461,12 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	// P13q: a player or an item lying in the world that the client cannot see is not sent (anti-wallhack); a hidden player whose shadow falls in sight is sent shadow-only
 	const tf_occlusion::Decision occlusion = TF_Occlusion_Decide( ent, pEntity, host, hostflags, pSet );
 	if ( occlusion == tf_occlusion::Decision::Culled )
+	{
+		if ( tfNotePlayer ) tf_killcam_server::NotePlayer( host, ent, tf_killcam_server::PlayerNote::Culled );
 		return 0;
+	}
+	if ( tfNotePlayer )
+		tf_killcam_server::NotePlayer( host, ent, occlusion == tf_occlusion::Decision::ShadowOnly ? tf_killcam_server::PlayerNote::ShadowOnly : tf_killcam_server::PlayerNote::Sent );
 	if ( ent != host && pEntity->TF_BombKind() == 2 )
 		tf_bomb_vis::NoteSent( ENTINDEX( host ), gpGlobals->time );	// P15e B4: the blink goes only to clients that were sent the planted bomb
 

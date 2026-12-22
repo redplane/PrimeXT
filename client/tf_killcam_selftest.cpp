@@ -401,6 +401,23 @@ static void TestLeaks( void )
 	Check( !VoiceListens( true, 3, 5 ) && VoiceListens( true, 3, 3 ) && VoiceListens( false, 3, 5 ), "Leaks a watcher hears nobody but himself, others hear everyone" );
 }
 
+// P15cc.2: the live entities are held back from the play start, not from the death
+static void TestHidesLive( void )
+{
+	Check( !HidesLiveEntities( false, false, false, false, false, 0.0f, 5.0f ), "HidesLive no view and no grace: nothing held back" );
+	Check( HidesLiveEntities( false, false, false, false, true, 6.0f, 5.0f ), "HidesLive no view, in the grace after the stop: held back" );
+	Check( !HidesLiveEntities( false, false, false, false, true, 6.0f, 6.0f ) && !HidesLiveEntities( false, false, false, false, true, 6.0f, 7.0f ), "HidesLive the grace ran out: not held back" );
+	Check( !HidesLiveEntities( true, false, false, false, false, 0.0f, 5.0f ), "HidesLive personal, death hold or stream (not playing): the live game is shown" );
+	Check( HidesLiveEntities( true, false, true, false, false, 0.0f, 5.0f ), "HidesLive personal and playing: held back" );
+	Check( !HidesLiveEntities( true, false, true, true, false, 0.0f, 5.0f ), "HidesLive personal, skipped, no grace: not held back" );
+	Check( HidesLiveEntities( true, false, true, true, true, 6.0f, 5.0f ), "HidesLive personal, skipped, in the grace: held back" );
+	Check( !HidesLiveEntities( true, false, true, true, true, 6.0f, 6.0f ), "HidesLive personal, skipped, grace ran out: not held back" );
+	Check( !HidesLiveEntities( true, true, false, false, false, 0.0f, 5.0f ), "HidesLive final, pre-roll (not playing): the live game is shown" );
+	Check( HidesLiveEntities( true, true, true, false, false, 0.0f, 5.0f ), "HidesLive final and playing: held back" );
+	Check( HidesLiveEntities( true, true, true, true, false, 0.0f, 5.0f ), "HidesLive final, playing, skipped: still held back until the common end (F7)" );
+	Check( HidesLiveEntities( false, true, true, true, true, 6.0f, 5.0f ) && !HidesLiveEntities( false, true, true, true, true, 6.0f, 6.0f ), "HidesLive final, no view, grace: held back until it runs out" );
+}
+
 static void TestBodyPose( void )
 {
 	// wire
@@ -553,6 +570,7 @@ static void KillcamSelfTest_f( void )
 	TestMarker();
 	TestNoPresent();
 	TestLeaks();
+	TestHidesLive();
 	gEngfuncs.Con_Printf( "tf_killcam_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 

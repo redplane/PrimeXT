@@ -28,7 +28,9 @@ void OnShot( CBasePlayer *pl, int weaponId );		// a gun shot or a knife slash
 void OnWeaponAnim( CBasePlayer *pl, int anim );		// the view model animation started now
 void OnKilled( CBasePlayer *victim, entvars_s *pevAttacker, entvars_s *pevInflictor );
 bool Holds( const CBasePlayer *pl );			// a killcam of this player is streaming or playing: PlayerDeathThink waits
-bool InKillcam( const edict_s *host );			// AddToFullPack: no live player, item or bomb is sent to this client
+bool InKillcam( const edict_s *host );			// AddToFullPack: no live player, item or bomb is sent to this client (P15cc.2: from the replay's play start, not from the death)
+enum class PlayerNote : unsigned char { Sent, ShadowOnly, Culled };
+void NotePlayer( const edict_s *host, const edict_s *ent, PlayerNote what );	// P15cc.2: AddToFullPack's decision for a player while this client waits for his replay (hold log, hold test)
 bool Watching( const edict_s *host );			// P15ca.18.3: the replay is playing for this client (not streaming, not skipped)
 int WatcherEdicts( edict_s **out, int cap );		// P15ca.18.3: the clients a replay is playing for; returns how many
 void ClientOver( CBasePlayer *pl );			// P15ca.18.4: client command tf_killcam_over: the replay really ended on the client, the live game may return

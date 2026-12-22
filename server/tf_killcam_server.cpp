@@ -122,7 +122,9 @@ Counters g_cnt;
 struct Burst { bool active = false; int killer = 0, victim = 0; float until = 0, nextShot = 0; } g_burst;
 // P15ca.18.3: a bot fires real shots at the spot where the human was killed, while his killcam plays (evidence: none of it may reach him)
 // P15ca.18.4: the staged scene: the killer bot and the human are held at their places and the bot looks at the target (the bots' own AI would turn him away)
-struct Scene { bool valid = false; int bot = 0, human = 0; Vector botPos, humanPos; float yaw = 0, until = 0; } g_scene;
+struct Scene { bool valid = false; int bot = 0, human = 0, hidden = 0; Vector botPos, humanPos, hiddenPos; float yaw = 0, until = 0; } g_scene;
+// P15cc.2: the `hold` stage: what the victim was sent of the killer bot (and of a bot behind a wall) from the kill to the replay start
+struct HoldTest { bool active = false; int victim = 0, bot = 0, hidden = 0; int botSent = 0, botCulled = 0, hiddenSent = 0, hiddenShadow = 0, frames = 0; float hiddenFirst = -1.0f, hiddenLast = -1.0f, killAt = 0.0f; int hiddenSentAlive = 0; bool earlyHide = false, lateOpen = false, played = false, expectHidden = false, shots = false; float nextShot = 0.0f; int shotCount = 0; } g_hold;
 struct Delayed { float at; std::string cmd; };
 std::vector<Delayed> g_delayed;
 void RunDelayed( const std::string &cmd );
@@ -658,7 +660,7 @@ void Reset( void )
 	for( int i = 0; i < kMaxSlots; i++ ) { g_ring[i].Clear( 0.0f ); g_view[i] = Viewer(); g_grace[i] = Grace(); }
 	tf_killcam_gate::Reset();
 #ifdef TF_DEV_TESTS
-	g_scene.valid = false; g_delayed.clear();
+	g_scene.valid = false; g_scene.hidden = 0; g_hold = HoldTest(); g_delayed.clear();
 #endif
 	g_brush.clear(); g_brushOf.clear(); g_nextBrushKey = 1; g_brushStart = gpGlobals->time; g_nextBrushPrune = 0.0f;
 	for( Build &b : g_build ) BuildReset( b );
@@ -762,11 +764,46 @@ static bool GateOnFor( int i )
 	return GateOn( live && v.playing, v.skipped, g_grace[i].on, g_grace[i].until, gpGlobals->time );
 }
 
+// P15cc.2: the live entities are held back from a client from the start of his replay, not from his death (the death hold and the stream show the live game)
 bool InKillcam( const edict_s *host )
 {
 	const int i = ENTINDEX( const_cast<edict_t *>( host ));
 	if( i <= 0 || i >= kMaxSlots ) return false;
-	return ( g_view[i].build >= 0 && g_build[g_view[i].build].used ) || ( g_grace[i].on && gpGlobals->time < g_grace[i].until );
+	const Viewer &v = g_view[i];
+	return HidesLiveEntities( v.build >= 0 && g_build[v.build].used, v.build == 0, v.playing, v.skipped, g_grace[i].on, g_grace[i].until, gpGlobals->time );
+}
+
+// P15cc.2: what AddToFullPack decided for a player, while the client waits for his replay (the hold log; the test build's `hold` stage)
+static unsigned g_noteSent[kMaxSlots], g_noteShadow[kMaxSlots], g_noteCulled[kMaxSlots];
+static float g_nextHoldLog[kMaxSlots];
+void NotePlayer( const edict_s *host, const edict_s *ent, PlayerNote what )
+{
+	const int hi = ENTINDEX( const_cast<edict_t *>( host )), ei = ENTINDEX( const_cast<edict_t *>( ent ));
+	if( hi < 1 || hi >= kMaxSlots || ei < 1 || ei > 31 || ei == hi ) return;
+	const Viewer &v = g_view[hi];
+#ifdef TF_DEV_TESTS
+	if( g_hold.active && hi == g_hold.victim && ei == g_hold.hidden && what == PlayerNote::Sent )
+	{
+		if( v.build < 0 ) g_hold.hiddenSentAlive++;
+		else { if( g_hold.hiddenFirst < 0.0f ) g_hold.hiddenFirst = gpGlobals->time; g_hold.hiddenLast = gpGlobals->time; }
+	}
+#endif
+	if( v.build < 0 || v.playing ) return;
+	unsigned *mask = what == PlayerNote::Sent ? g_noteSent : what == PlayerNote::ShadowOnly ? g_noteShadow : g_noteCulled;
+	mask[hi] |= 1u << ei;
+#ifdef TF_DEV_TESTS
+	if( g_hold.active && hi == g_hold.victim )
+	{
+		if( ei == g_hold.bot ) { if( what == PlayerNote::Sent ) g_hold.botSent++; else g_hold.botCulled++; }
+		if( ei == g_hold.hidden ) { if( what == PlayerNote::Sent ) g_hold.hiddenSent++; else if( what == PlayerNote::ShadowOnly ) g_hold.hiddenShadow++; }
+	}
+#endif
+}
+static std::string PlayerList( unsigned mask )
+{
+	std::string s;
+	for( int i = 1; i < 32; i++ ) if( mask & ( 1u << i )) { if( !s.empty()) s += ","; s += std::to_string( i ); }
+	return s.empty() ? "-" : s;
 }
 
 bool Watching( const edict_s *host )
@@ -929,6 +966,40 @@ void Frame( void )
 				sh->pev->fixangle = 1;
 			}
 		}
+	}
+#endif
+	for( int i = 1; i < kMaxSlots && i <= gpGlobals->maxClients; i++ )	// P15cc.2: the hold log, 4 times a second per waiting victim
+	{
+		const Viewer &v = g_view[i];
+		if( v.build < 0 || v.playing || !Enabled()) { g_nextHoldLog[i] = 0.0f; g_noteSent[i] = g_noteShadow[i] = g_noteCulled[i] = 0; continue; }
+		if( now < g_nextHoldLog[i] ) continue;
+		g_nextHoldLog[i] = now + 0.25f;
+		ALERT( at_console, "TFKILLCAM hold-live victim=%d t=%.2f sent=%s shadow=%s culled=%s\n", i, now, PlayerList( g_noteSent[i] ).c_str(), PlayerList( g_noteShadow[i] ).c_str(), PlayerList( g_noteCulled[i] ).c_str());
+		g_noteSent[i] = g_noteShadow[i] = g_noteCulled[i] = 0;
+	}
+#ifdef TF_DEV_TESTS
+	if( g_hold.active )
+	{
+		const edict_t *he = INDEXENT( g_hold.victim );
+		const Viewer &v = g_view[g_hold.victim];
+		if( he && v.build >= 0 )
+		{
+			g_hold.frames++;
+			const bool hides = InKillcam( he );
+			if( !v.playing && hides ) g_hold.earlyHide = true;
+			if( g_hold.shots && now >= g_hold.nextShot && ( !v.playing || now < v.playStart + 0.5f ) && g_hold.shotCount < 40 )	// evidence: the host's own screenshot every 0.25 s of server time, from the kill to just after the play start
+			{
+				g_hold.nextShot = now + 0.25f; g_hold.shotCount++;
+				CLIENT_COMMAND( const_cast<edict_t *>( he ), "screenshot\n" );
+				ALERT( at_console, "TFKILLCAMTEST hold shot=%d t=%.2f playing=%d\n", g_hold.shotCount, now, v.playing ? 1 : 0 );
+			}
+			if( v.playing ) { g_hold.played = true; if( !v.skipped && !hides ) g_hold.lateOpen = true; }
+		}
+	}
+	if( g_scene.valid && g_scene.hidden )
+	{
+		CBasePlayer *hb = PlayerAt( g_scene.hidden );
+		if( hb && hb->IsAlive()) { UTIL_SetOrigin( hb, g_scene.hiddenPos ); hb->pev->velocity = Vector( 0, 0, 0 ); hb->pev->takedamage = DAMAGE_NO; }
 	}
 #endif
 	if( now >= g_nextRecord )
@@ -1418,6 +1489,100 @@ void Cmd_Test_f( void )
 				if( p && p != b && p->IsAlive() && !tf_teams::SameTeam( p->m_tfTeam, b->m_tfTeam )) Kill( b, p );
 			}
 		}
+	}
+	else if( !strcmp( stage, "hold" ))
+	{
+		// tf_test_killcam hold [hidden] [shots] [human]: P15cc.2 (human: the killer is the second human client) (shots: the host takes a screenshot every 0.25 s from the kill to the play start). The enemy bot stands 250 u in front of the human, looking at him, both held in place; 1.5 s later (P13q settles a teleported player's visibility) the bot kills him.
+		// With `hidden` a second bot is held behind a wall (no line from the human's eye). `checkhold` then reads what the victim was sent until his replay played.
+		CBasePlayer *h = FirstHuman();
+		CBasePlayer *b = nullptr;
+		CBasePlayer *hb = nullptr;
+		bool wantHidden = false, wantShots = false, wantHuman = false;
+		for( int a = 2; a < ArgC(); a++ ) { if( !strcmp( ArgV( a ), "hidden" )) wantHidden = true; if( !strcmp( ArgV( a ), "shots" )) wantShots = true; if( !strcmp( ArgV( a ), "human" )) wantHuman = true; }
+		if( wantHuman )	// the killer is the second human client
+		{
+			for( int i = 1; i <= gpGlobals->maxClients && !b; i++ ) { CBasePlayer *p = PlayerAt( i ); if( IsHuman( p ) && Connected( p ) && p != h && p->IsAlive()) b = p; }
+		}
+		else b = EnemyBot( h );
+		if( wantHidden )
+			for( int i = 1; i <= gpGlobals->maxClients; i++ ) { CBasePlayer *p = PlayerAt( i ); if( p && p != b && p != h && ( p->pev->flags & FL_FAKECLIENT ) && p->IsAlive()) { hb = p; break; } }
+		if( !h || !b || ( wantHidden && !hb )) { ok = false; what = "needs an alive human, an alive bot (and a second bot for hidden)"; }
+		else
+		{
+			bool placed = false;
+			for( int k = 0; k < 16 && !placed; k++ )
+			{
+				const float yaw = k * 22.5f;
+				const Vector d( cosf( yaw * 3.14159265f / 180.0f ), sinf( yaw * 3.14159265f / 180.0f ), 0 );
+				Vector hp = h->pev->origin, bp = hp + d * 250.0f;
+				TraceResult tr;
+				UTIL_TraceHull( bp, bp, ignore_monsters, human_hull, nullptr, &tr );
+				if( tr.fStartSolid || tr.fAllSolid ) continue;
+				UTIL_TraceLine( hp + Vector( 0, 0, 17 ), bp + Vector( 0, 0, 17 ), ignore_monsters, nullptr, &tr );
+				if( tr.flFraction < 0.99f ) continue;
+				Vector hidPos = bp;
+				bool hid = !wantHidden;
+				for( int hk = 0; hk < 16 && !hid; hk++ )
+					for( int hd = 0; hd < 3 && !hid; hd++ )
+					{
+						const float hyaw = hk * 22.5f, dist = 120.0f + hd * 140.0f;
+						const Vector p = hp + Vector( cosf( hyaw * 3.14159265f / 180.0f ), sinf( hyaw * 3.14159265f / 180.0f ), 0 ) * dist;
+						TraceResult t2;
+						UTIL_TraceHull( p, p, ignore_monsters, human_hull, nullptr, &t2 );
+						if( t2.fStartSolid || t2.fAllSolid ) continue;
+						bool blocked = true;	// no line from his eye to any of 5 heights x 5 sideways offsets of the box (P13q samples the box and the movement lead)
+						const float dz[5] = { 40.0f, 24.0f, 6.0f, -14.0f, -34.0f };
+						const Vector side( -sinf( hyaw * 3.14159265f / 180.0f ), cosf( hyaw * 3.14159265f / 180.0f ), 0 );
+						const Vector toP = ( p - hp ).Normalize();
+						const Vector eyeSide( -toP.y, toP.x, 0 );	// P13q also looks from points around the eye (its lerp and margin)
+						for( int ex = -1; ex <= 1 && blocked; ex++ )
+							for( int ez = 0; ez < 3 && blocked; ez++ )
+								for( int z = 0; z < 5 && blocked; z++ )
+									for( int sx = -2; sx <= 2 && blocked; sx++ )
+									{
+										const Vector eye = hp + Vector( 0, 0, 17.0f + 12.0f * ( ez - 1 )) + eyeSide * ( 24.0f * ex );
+										UTIL_TraceLine( eye, p + Vector( 0, 0, dz[z] ) + side * ( 14.0f * sx ), ignore_monsters, nullptr, &t2 );
+										if( t2.flFraction >= 0.97f ) blocked = false;
+									}
+						if( blocked ) { hidPos = p; hid = true; }
+					}
+				if( !hid ) continue;
+				g_cnt = Counters();
+				g_hold = HoldTest();
+				g_hold.active = true; g_hold.victim = Idx( h ); g_hold.bot = Idx( b ); g_hold.hidden = hb ? Idx( hb ) : 0; g_hold.expectHidden = wantHidden; g_hold.shots = wantShots;
+				UTIL_SetOrigin( b, bp );
+				b->pev->velocity = h->pev->velocity = Vector( 0, 0, 0 );
+				b->pev->angles = b->pev->v_angle = Vector( 0, yaw + 180.0f, 0 ); b->pev->fixangle = 1;
+				h->pev->angles = h->pev->v_angle = Vector( 0, yaw, 0 ); h->pev->fixangle = 1;
+				h->pev->takedamage = DAMAGE_NO;
+				b->pev->takedamage = DAMAGE_NO;
+				if( !wantHuman )
+				{
+					b->RemoveAllItems( FALSE );
+					b->GiveNamedItem( "weapon_ak47" );
+					b->SelectItem( "weapon_ak47", tf_weapon_switch::How::Instant );
+				}
+				g_scene.valid = true; g_scene.bot = Idx( b ); g_scene.human = Idx( h ); g_scene.botPos = bp; g_scene.humanPos = hp; g_scene.yaw = yaw + 180.0f; g_scene.until = gpGlobals->time + 16.0f;
+				g_scene.hidden = hb ? Idx( hb ) : 0; g_scene.hiddenPos = hidPos;
+				if( hb ) UTIL_SetOrigin( hb, hidPos );
+				Delayed dk; dk.at = gpGlobals->time + 1.5f; dk.cmd = "kill"; g_delayed.push_back( dk );
+				ALERT( at_console, "TFKILLCAMTEST hold staged victim=%d bot=%d hidden=%d t=%.2f\n", g_hold.victim, g_hold.bot, g_hold.hidden, gpGlobals->time );
+				placed = true;
+			}
+			if( !placed ) { ok = false; what = "no clear place around the human"; }
+		}
+	}
+	else if( !strcmp( stage, "checkhold" ))
+	{
+		if( !g_hold.active ) { ok = false; what = "no hold staged"; }
+		else if( g_cnt.start < 1 ) { ok = false; what = "no killcam started"; }
+		else if( !g_hold.played ) { ok = false; what = "the replay never played"; }
+		else if( g_hold.botSent < 1 ) { ok = false; what = "the killer was never sent during the hold"; }
+		else if( g_hold.botCulled > 0 ) { ok = false; what = "the killer was culled during the hold"; }
+		else if( g_hold.earlyHide ) { ok = false; what = "InKillcam was true before the play"; }
+		else if( g_hold.lateOpen ) { ok = false; what = "InKillcam was false while playing"; }
+		else if( g_hold.expectHidden && g_hold.hiddenSent > 0 ) { ok = false; what = "the bot behind the wall was sent"; }
+		ALERT( at_console, "TFKILLCAMTEST hold counts botSent=%d botCulled=%d hiddenSent=%d hiddenShadow=%d hiddenSentAlive=%d hiddenFirst=%.2f hiddenLast=%.2f frames=%d\n", g_hold.botSent, g_hold.botCulled, g_hold.hiddenSent, g_hold.hiddenShadow, g_hold.hiddenSentAlive, g_hold.hiddenFirst, g_hold.hiddenLast, g_hold.frames );
 	}
 	else if( !strcmp( stage, "check" ))
 	{

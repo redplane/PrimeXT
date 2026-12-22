@@ -629,6 +629,12 @@ bool GateOn( bool playing, bool skipped, bool graceOn, float graceUntil, float n
 	return graceOn && now < graceUntil;
 }
 
+bool HidesLiveEntities( bool hasView, bool final, bool playing, bool skipped, bool graceOn, float graceUntil, float now )
+{
+	if( hasView && playing && ( final || !skipped )) return true;
+	return graceOn && now < graceUntil;
+}
+
 bool EventParkable( bool globalEvent, bool hasInvoker )
 {
 	return hasInvoker && !globalEvent;
