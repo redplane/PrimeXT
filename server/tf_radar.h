@@ -42,7 +42,7 @@ private:
 	// P15i: the bomb that exists now (tf_bomb_vis::Current), asked once per tick
 	struct BombNow { bool exists = false; int kind = 0; CBaseEntity *ent = nullptr; CBasePlayer *carrier = nullptr; };	// kind: tf_bomb_rules::BombKind
 	void SendTo( CBasePlayer *client, const std::vector<CBaseEntity *> &teammates, const std::vector<CBaseEntity *> &spotted, const std::vector<int> &heardIdx, const std::vector<float> &heardPos, const BombNow &bomb );
-	void LogPolicy( bool teammates, bool enemies, bool monsters );
+	void LogPolicy( bool teammates, bool enemies, bool monsters, bool everyone );
 	void ForgetLogged( int player, const char *why );
 
 	float m_flNext = 0.0f;

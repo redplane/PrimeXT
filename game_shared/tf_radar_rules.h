@@ -18,11 +18,14 @@ constexpr float kInchesPerMeter = 39.37f;	// = tf_grenade::kInchesPerMeter (stat
 constexpr float kDefaultHearRangeM = 25.0f;	// 984.25 u
 constexpr float kDefaultHold = 3.0f;
 
-struct Policy { bool teammates; bool heardEnemies; bool monsters; };
+// P15cd.4 (human 2026-12-22): everyoneEnemy = multiplayer without teams (Free For All, classic): every other player is an enemy, so a heard shooter shows as in the team game plays
+struct Policy { bool teammates; bool heardEnemies; bool monsters; bool everyoneEnemy = false; };
 Policy PolicyFor( bool multiplayer, bool hasTeams, bool coop );
 
 enum class Relation : unsigned char { None = 0, Teammate, Enemy };
 Relation RelationOf( int teamA, int teamB );	// tf_teams::Team values; Unassigned (0) or out of range on either side -> None
+// everyoneEnemy: two different valid player indices (1..kMaxPlayers) are Enemy, the same index or an invalid one None; else RelationOf( teamA, teamB )
+Relation RelationIn( const Policy &p, int indexA, int teamA, int indexB, int teamB );
 
 float HearRangeUnits( float metres );		// metres x kInchesPerMeter, negative -> 0
 bool ShotIsHeard( bool suppressed );		// !suppressed (the hook for a future silencer)
@@ -32,7 +35,8 @@ enum class HearResult : unsigned char { Heard = 0, Far, Flashed, Dead, Teammate,
 const char *HearResultName( HearResult r );
 
 struct Member { int index; int team; bool alive; bool flashed; float pos[3]; };
-HearResult Hears( const Member &hearer, int shooter, int shooterTeam, const float shotPos[3], float rangeU, bool suppressed );
+// everyoneEnemy (P15cd.4): the team checks (Unassigned, Teammate) are skipped; Self, Dead, Suppressed, Far and Flashed apply as before, in the same order
+HearResult Hears( const Member &hearer, int shooter, int shooterTeam, const float shotPos[3], float rangeU, bool suppressed, bool everyoneEnemy = false );
 
 enum class EnemyState : unsigned char { Hidden = 0, Heard };	// a later spotting feature adds Live
 const char *StateName( EnemyState s );		// "hidden", "heard"
@@ -44,7 +48,7 @@ public:
 	void Reset();					// map change
 	void Forget( int player );			// as hearer and as shooter: spawn, disconnect
 	// every member that Hears() the shot gets a record (hearer, shooter); returns how many; results[] (optional, n entries) gets each member's result
-	int NoteShot( int shooter, int shooterTeam, const float pos[3], float now, const Member *members, int n, float rangeU, bool suppressed, HearResult *results );
+	int NoteShot( int shooter, int shooterTeam, const float pos[3], float now, const Member *members, int n, float rangeU, bool suppressed, HearResult *results, bool everyoneEnemy = false );
 	EnemyState Classify( int hearer, int shooter, float now, float hold, float outPos[3] ) const;
 private:
 	struct Rec { bool valid; float time; float pos[3]; };
