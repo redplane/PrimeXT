@@ -273,7 +273,7 @@ void CTeamRoundModeBase::LatchTarget( void )
 		ALERT( at_console, "TFROUND target invalid=\"%s\" used=%d\n", tf_rounds_target_cvar.string ? tf_rounds_target_cvar.string : "", m_target );
 }
 
-// the 8th byte of TFRound carries N (the HUD shows "Best of N")
+// the 8th byte of TFRound carries N (N rides in the byte; no HUD text since P15ce.2)
 int CTeamRoundModeBase::KillLimitByte( void ) const
 {
 	if( m_target > 0 )

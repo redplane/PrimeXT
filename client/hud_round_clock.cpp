@@ -174,7 +174,6 @@ int CHudRoundClock::Draw( float flTime )
 		r = 150; g = 185; b = 235;
 	}
 	HUD_DrawClockPanel( text, r, g, b );
-	if( gHUD.m_tfKillLimit >= 5 && gHUD.m_tfKillLimit <= 13 )
-		HUD_DrawBestOf( gHUD.m_tfKillLimit );	// P15ax.3: the bomb-defuse round target rides in the limit byte
+	// P15ce.2: no "BEST OF N" text above or under the clock; N still rides in the limit byte (not drawn in the round modes)
 	return 1;
 }

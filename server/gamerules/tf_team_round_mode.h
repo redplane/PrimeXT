@@ -40,7 +40,7 @@ protected:
 	virtual void OnRoundEnded( const tf_round_rules::Decision &d ) {}					// EndRound (bomb: the bomb icon goes away)
 
 	void EndRoundDev( void ) override;
-	int KillLimitByte( void ) const override;	// the 8th byte of TFRound carries the best-of-N target (the HUD shows "Best of N")
+	int KillLimitByte( void ) const override;	// the 8th byte of TFRound carries the best-of-N target (N rides in the byte; no HUD text since P15ce.2)
 
 	bool m_inRound[33] = {};	// takes part in the round (alive, or died in it); a late joiner who waits is not
 

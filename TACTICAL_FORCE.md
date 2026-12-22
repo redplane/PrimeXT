@@ -1973,7 +1973,7 @@ nothing (single-player has no score). The round clock stays at the bottom centre
 
 - A bomb-defuse match is a best of N rounds. The round target is the server cvar `tf_rounds_target` (`FCVAR_SERVER`, 5, 7, 9, 11 or 13, default 9; anything else uses 9 and logs `TFROUND target invalid="<value>" used=9`), latched when the first round starts (`TFROUND target=<N>`). `mp_maxrounds` is retired (no longer registered); P15ax.4's Target row will set `tf_rounds_target`.
 - After each round a team with `N / 2 + 1` wins takes the match at once (`why=majority`); else when N rounds have been played (a drawn round scores for nobody but counts as played) the team with more wins takes it, equal wins is a drawn match (`why=rounds`): `tf_round_rules::CheckMatch`. Log: `TFROUND match end rounds=<r> score=<a>-<b> target=<N> winner=<rebel|sf|draw> why=<majority|rounds>`.
-- HUD: the last byte of `TFRound` carries N in bomb defuse (the kill limit in the other modes); the clock frame shows "BEST OF N" under the clock (`HUD_DrawBestOf`).
+- HUD: the last byte of `TFRound` carries N in bomb defuse (the kill limit in the other modes); the clock shows no target text (P15ce.2: the "BEST OF N" text above or under the clock was removed; the byte is unchanged).
 
 ## Map change at the end of a match (P15ax.3)
 
