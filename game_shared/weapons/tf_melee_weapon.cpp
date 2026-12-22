@@ -261,7 +261,11 @@ void CPlayerBaseMelee::StartThrust()
 #ifndef CLIENT_DLL
 	CBasePlayerWeapon *weapon = m_pLayer->GetWeaponEntity();
 	if( weapon && weapon->m_pPlayer )
+	{
 		weapon->m_pPlayer->SetAnimation( PLAYER_ATTACK1 );	// the third-person thrust (ref_shoot_knife)
+		if( const tf_melee::Def *d = Def())
+			tf_player_melee::StabSwing( weapon->m_pPlayer, *d, WeaponLogName());	// P15ce.4: every stab is heard, hit or miss
+	}
 #endif
 }
 

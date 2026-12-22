@@ -159,10 +159,14 @@ Record g_records[kMaxRecords];
 int g_recordTotal = 0;
 StabRecord g_stabRecords[kMaxRecords];
 int g_stabRecordTotal = 0;
+float g_swingTimes[kMaxRecords];
+int g_swingTotal = 0;
 }
+int StabSwingTotal() { return g_swingTotal; }
+float StabSwingTime( int n ) { return ( n >= 0 && n < g_swingTotal && n >= g_swingTotal - kMaxRecords ) ? g_swingTimes[n % kMaxRecords] : 0.0f; }
 int StabRecordTotal() { return g_stabRecordTotal; }
 const StabRecord *StabRecordAt( int n ) { return ( n >= 0 && n < g_stabRecordTotal && n >= g_stabRecordTotal - kMaxRecords ) ? &g_stabRecords[n % kMaxRecords] : nullptr; }
-void ResetStabRecords() { g_stabRecordTotal = 0; }
+void ResetStabRecords() { g_stabRecordTotal = 0; g_swingTotal = 0; }
 int RecordTotal() { return g_recordTotal; }
 const Record *RecordAt( int n ) { return ( n >= 0 && n < g_recordTotal && n >= g_recordTotal - kMaxRecords ) ? &g_records[n % kMaxRecords] : nullptr; }
 void ResetRecords() { g_recordTotal = 0; }
@@ -236,6 +240,17 @@ void LogStab( CBasePlayer *pl, const char *weaponCode, tf_melee::SlashResult res
 	g_stabRecordTotal++;
 #endif
 }
+}
+
+void StabSwing( CBasePlayer *pl, const tf_melee::Def &d, const char *weaponCode )
+{
+	if( pl->m_pActiveItem ) tf_killcam_server::OnShot( pl, pl->m_pActiveItem->iWeaponID());	// P15ce.4: a stab kill has the same shot record as a slash kill
+	EMIT_SOUND_DYN( ENT( pl->pev ), CHAN_WEAPON, PickOne( d.slashSound, 2 ), 1.0f, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 15 ));	// the whoosh, as a slash that misses
+	ALERT( at_aiconsole, "TFMELEE stab swing p=%d w=%s bot=%d\n", pl->entindex(), weaponCode, FBitSet( pl->pev->flags, FL_FAKECLIENT ) ? 1 : 0 );
+#ifdef TF_DEV_TESTS
+	g_swingTimes[g_swingTotal % kMaxRecords] = gpGlobals->time;
+	g_swingTotal++;
+#endif
 }
 
 bool Stab( CBasePlayer *pl, const tf_melee::Def &d, float elapsed, float prevElapsed, float fps, const char *weaponCode )
