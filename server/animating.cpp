@@ -165,7 +165,11 @@ float CBaseAnimating :: StudioGaitFrameAdvance( void )
 	pev->controller[2] = iTorsoAdjust;
 	pev->controller[3] = iTorsoAdjust;
 
-	SetBlending( 0, (pev->angles[PITCH] * 3.0f));
+	// P15cc.6: the CS player models draw 255 as looking down (SetBlending's Half-Life mapping mirrored the pose)
+	if( IsPlayer( ))
+		pev->blending[0] = tf_player_anim::AimPitchBlend( pev->v_angle.x );
+	else
+		SetBlending( 0, (pev->angles[PITCH] * 3.0f));
 	// P12z: the CS 9-way blend: axis 1 is the torso yaw (view minus gait). SetBlending( 1, ... ) would return early (no blend type on axis 1)
 	if( IsPlayer( ))
 		pev->blending[1] = tf_player_anim::TorsoYawBlend( flYaw );

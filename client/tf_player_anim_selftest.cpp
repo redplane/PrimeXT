@@ -376,6 +376,44 @@ void TestBackAnchor( void )
 	gEngfuncs.COM_FreeFile( file );
 }
 
+// P15cc.6: AimPitchBlend (the pitch column of the CS player models: 255 = down) and a guard on the installed rigs
+void TestAimPitchBlend( void )
+{
+	Check( AimPitchBlend( -89.0f ) == 0 && AimPitchBlend( -45.0f ) == 0, "AimPitchBlend( -89 ) and ( -45 ) = 0 (looking up, full)" );
+	Check( AimPitchBlend( 89.0f ) == 255 && AimPitchBlend( 45.0f ) == 255, "AimPitchBlend( 89 ) and ( 45 ) = 255 (looking down, full)" );
+	Check( Near1( AimPitchBlend( 0.0f ), 127 ), "AimPitchBlend( 0 ) = 127 or 128 (level)" );
+	Check( Near1( AimPitchBlend( 22.5f ), 191 ) && Near1( AimPitchBlend( -22.5f ), 64 ), "AimPitchBlend( 22.5 ) = 191 and ( -22.5 ) = 64 (+-1)" );
+	bool mono = true;
+	for( int d = -90; d < 90; d++ )
+		if( AimPitchBlend( (float)d + 1.0f ) < AimPitchBlend( (float)d )) mono = false;
+	Check( mono, "AimPitchBlend never decreases from -90 to 90 (looking further down never draws further up)" );
+	volatile float zero = 0.0f;
+	float nan = zero / zero;
+	volatile float one = 1.0f;
+	Check( AimPitchBlend( nan ) == AimPitchBlend( 0.0f ), "AimPitchBlend( NaN ) = the level value" );
+	Check( AimPitchBlend( one / zero ) == 255 && AimPitchBlend( -one / zero ) == 0, "AimPitchBlend( +inf ) = 255, ( -inf ) = 0" );
+
+	const char *const paths[] = { "models/player/terror/terror.mdl", "models/player/sas/sas.mdl", "models/player/vip/vip.mdl", "models/npc/zombie/zombie.mdl" };
+	for( const char *path : paths )
+	{
+		int len = 0;
+		byte *file = gEngfuncs.COM_LoadFile( path, 5, &len );
+		if( !file )
+		{
+			g_skipped++;
+			gEngfuncs.Con_Printf( "SKIP TestAimPitchBlend: %s is not installed\n", path );
+			continue;
+		}
+		const studiohdr_t *hdr = (const studiohdr_t *)file;
+		const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( file + hdr->seqindex );
+		const int i = FindSeq( hdr, "ref_aim_carbine" );
+		char msg[128];
+		snprintf( msg, sizeof( msg ), "%s: ref_aim_carbine blend axis 0 is XR -90..90 (the rig AimPitchBlend is made for)", path );
+		Check( i >= 0 && ( seq[i].blendtype[0] & STUDIO_TYPES ) == STUDIO_XR && seq[i].blendstart[0] == -90.0f && seq[i].blendend[0] == 90.0f, msg );
+		gEngfuncs.COM_FreeFile( file );
+	}
+}
+
 void TestModelSequences( void )
 {
 	int len = 0;
@@ -1076,6 +1114,7 @@ void PlayerAnimSelfTest_f( void )
 	TestResolve();
 	TestPickGait();
 	TestTorsoYawBlend();
+	TestAimPitchBlend();	// P15cc.6
 	TestScopedAim();
 	TestSubmachineGunRow();
 	TestDevHold();

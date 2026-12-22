@@ -966,6 +966,9 @@ void ParmsChangeLevel( void )
 //
 // GLOBALS ASSUMED SET:  g_ulFrameCount
 //
+#ifdef TF_DEV_TESTS
+void TF_PlayerPitch_Frame( void );	// server/tf_player_pitch_test.cpp (P15cc.6)
+#endif
 void StartFrame( void )
 {
 	tf_handshake_server::Reassert();	// P15ax.5
@@ -994,6 +997,7 @@ void StartFrame( void )
 	tf_name_tags_server::Frame();	// P15ca.20: the TFTags message (the overhead teammate names)
 	tf_nav_world::StartFrame();	// P14b: the search budget (test build: the debug drawing)
 #ifdef TF_DEV_TESTS
+	TF_PlayerPitch_Frame();	// P15cc.6: tf_test_pitch
 	tf_shield_server::StartFrame();	// P15az.6: tf_dev_shield_draw
 	tf_intermission_server::DevFrame();	// P15bi.2: tf_test_intermission_join
 	tf_map_vote_server::DevFrame();	// P15ca.17

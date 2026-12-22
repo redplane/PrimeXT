@@ -2756,6 +2756,7 @@ static void Cmd_TestMeter_f( void )
 #ifdef TF_DEV_TESTS
 void TF_Loadout_RegisterTest( void );	// server/tf_loadout_test.cpp
 void TF_Melee_RegisterTest( void );	// server/tf_melee_test.cpp (P15as)
+void TF_PlayerPitch_RegisterTest( void );	// server/tf_player_pitch_test.cpp (P15cc.6)
 void TF_Shield_RegisterTest( void );	// server/tf_shield_test.cpp (P15az.6)
 void TF_DroppedItems_RegisterTest( void );	// server/tf_dropped_items_test.cpp (P15bd.1)
 void TF_Corpse_RegisterTest( void );	// server/tf_corpse_test.cpp (P15bm.1)
@@ -2805,6 +2806,7 @@ void GameDLLInit( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_meter", Cmd_TestMeter_f );	// P15ae
 	TF_Loadout_RegisterTest();	// P15aq.1: tf_test_loadout
 	TF_Melee_RegisterTest();	// P15as: tf_test_melee
+	TF_PlayerPitch_RegisterTest();	// P15cc.6: tf_test_pitch
 	TF_Shield_RegisterTest();	// P15az.6: tf_test_shield, tf_dev_shield_draw
 	TF_Corpse_RegisterTest();	// P15bm.1: tf_test_corpse
 	TF_Gore_RegisterTest();	// P15bp.1: tf_test_gore

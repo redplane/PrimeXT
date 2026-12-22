@@ -54,6 +54,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_bullets.cpp"
 	"tf_shield_server.cpp"
 	"tf_shield_test.cpp"
+	"tf_player_pitch_test.cpp"
 	"tf_dropped_items_server.cpp"
 	"tf_dropped_items_test.cpp"
 	"tf_corpse_test.cpp"

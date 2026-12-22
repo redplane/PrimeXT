@@ -180,6 +180,16 @@ unsigned char TorsoYawBlend( float yaw )
 	return (unsigned char)( 255.0f - v );
 }
 
+unsigned char AimPitchBlend( float viewPitch )
+{
+	if( viewPitch != viewPitch )	// NaN
+		viewPitch = 0.0f;
+	float v = ( viewPitch + kAimPitchRangeDeg ) / ( 2.0f * kAimPitchRangeDeg ) * 255.0f;
+	if( v < 0.0f ) v = 0.0f;
+	if( v > 255.0f ) v = 255.0f;
+	return (unsigned char)( v + 0.5f );
+}
+
 #ifdef TF_DEV_TESTS
 namespace
 {
