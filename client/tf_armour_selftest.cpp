@@ -105,8 +105,8 @@ void TestArmourDamageKind( void )
 	using tf_damage_kind::Kind;
 	Check( Near( HealthShare( Kind::Explosion, 1.0f ), 0.98f ) && Near( HealthShare( Kind::Explosion, 5.0f ), 0.98f ) && Near( HealthShare( Kind::Explosion, 0.0f ), 0.98f ), "P15cd.2 HealthShare: explosion 0.98 whatever the penetration" );
 	Check( Near( HealthShare( Kind::Concussion, 1.0f ), 1.0f ) && Near( HealthShare( Kind::Concussion, 0.3f ), 1.0f ), "P15cd.2 HealthShare: concussion 1.0" );
-	Check( Near( HealthShare( Kind::Bullet, 1.0f ), 0.5f ) && Near( HealthShare( Kind::Melee, 1.0f ), 0.5f ) && Near( HealthShare( Kind::Other, 1.0f ), 0.5f ) && Near( HealthShare( Kind::Bullet, 1.55f ), 0.775f )
-		&& Near( HealthShare( Kind::Bullet, 100.0f ), 1.0f ) && Near( HealthShare( Kind::Bullet, 0.0f ), 0.5f ) && Near( HealthShare( Kind::Bullet, -1.0f ), 0.5f ), "P15cd.2 HealthShare: bullet, melee, other keep the CS ratio (penetration 1.55 -> 0.775, huge -> 1, none -> 0.5)" );
+	Check( Near( HealthShare( Kind::Bullet, 1.0f ), 0.5f ) && Near( HealthShare( Kind::Melee, 1.0f ), 0.90f ) && Near( HealthShare( Kind::Other, 1.0f ), 0.5f ) && Near( HealthShare( Kind::Bullet, 1.55f ), 0.775f )
+		&& Near( HealthShare( Kind::Bullet, 100.0f ), 1.0f ) && Near( HealthShare( Kind::Bullet, 0.0f ), 0.5f ) && Near( HealthShare( Kind::Bullet, -1.0f ), 0.5f ), "P15cd.2 HealthShare: bullet and other keep the CS ratio (melee: P15ce.6, 0.90; penetration 1.55 -> 0.775, huge -> 1, none -> 0.5)" );
 	Check( Wears( Kind::Bullet ) && Wears( Kind::Explosion ) && Wears( Kind::Other ) && Wears( Kind::Melee ) && !Wears( Kind::Concussion ), "P15cd.2 Wears: everything but concussion" );
 	Result r = Absorb( 150.0f, 100.0f, 0, ArmorKind::Kevlar, false, 1.0f, Kind::Explosion );
 	Check( Near( r.healthDamage, 147.0f ) && Near( r.armourLeft, 98.5f ) && r.kindLeft == ArmorKind::Kevlar, "P15cd.2 Absorb: 150 explosion on Kevlar 100 -> health 147, armour 98.5" );
@@ -128,6 +128,28 @@ void TestArmourDamageKind( void )
 	Check( Near( r.healthDamage, 20.0f ) && Near( r.armourLeft, 90.0f ), "P15cd.2 Absorb: a bullet keeps the CS ratio" );
 }
 
+// P15ce.6 (human 2026-12-22): armour absorbs only 10 % of melee damage, Kevlar and Kevlar + Helmet alike
+void TestArmourMelee( void )
+{
+	using tf_damage_kind::Kind;
+	Check( Near( HealthShare( Kind::Melee, 1.0f ), 0.90f ) && Near( HealthShare( Kind::Melee, 5.0f ), 0.90f ) && Near( HealthShare( Kind::Melee, 0.0f ), 0.90f ) && Near( kMeleeHealthShare, 0.90f ), "P15ce.6 HealthShare: melee 0.90 whatever the penetration" );
+	Check( Near( HealthShare( Kind::Bullet, 1.0f ), 0.5f ) && Near( HealthShare( Kind::Other, 1.0f ), 0.5f ) && Near( HealthShare( Kind::Explosion, 1.0f ), 0.98f ) && Near( HealthShare( Kind::Concussion, 1.0f ), 1.0f ), "P15ce.6 HealthShare: bullet and other 0.5, explosion 0.98, concussion 1.0 unchanged" );
+	Result r = Absorb( 35.0f, 100.0f, 0, ArmorKind::Kevlar, false, 1.0f, Kind::Melee );
+	Check( Near( r.healthDamage, 31.5f ) && Near( r.armourLeft, 98.25f ) && r.kindLeft == ArmorKind::Kevlar, "P15ce.6 Absorb: a 35 slash on Kevlar 100 -> health 31.5, armour 98.25" );
+	r = Absorb( 35.0f, 100.0f, 0, ArmorKind::KevlarHelmet, false, 1.0f, Kind::Melee );
+	Check( Near( r.healthDamage, 31.5f ) && Near( r.armourLeft, 98.25f ) && r.kindLeft == ArmorKind::KevlarHelmet, "P15ce.6 Absorb: the same with the helmet -> the same numbers, helmet kept" );
+	r = Absorb( 80.0f, 100.0f, 2, ArmorKind::Kevlar, false, 1.0f, Kind::Melee );
+	Check( Near( r.healthDamage, 72.0f ) && Near( r.armourLeft, 96.0f ), "P15ce.6 Absorb: an 80 stab on Kevlar 100 -> health 72, armour 96" );
+	r = Absorb( 35.0f, 100.0f, 1, ArmorKind::Kevlar, false, 1.0f, Kind::Melee );
+	Check( Near( r.healthDamage, 35.0f ) && Near( r.armourLeft, 100.0f ), "P15ce.6 Absorb: a melee hit on the head group with Kevlar is not protected (unchanged path)" );
+	r = Absorb( 80.0f, 1.0f, 0, ArmorKind::KevlarHelmet, false, 1.0f, Kind::Melee );
+	Check( Near( r.healthDamage, 78.0f ) && Near( r.armourLeft, 0.0f ) && r.kindLeft == ArmorKind::None, "P15ce.6 Absorb: an 80 stab on armour 1 -> the armour runs out (health 78, armour 0, kind none)" );
+	r = Absorb( 35.0f, 0.0f, 0, ArmorKind::Kevlar, false, 1.0f, Kind::Melee );
+	Check( Near( r.healthDamage, 35.0f ), "P15ce.6 Absorb: melee with no armour -> 35" );
+	r = Absorb( 40.0f, 100.0f, 2, ArmorKind::Kevlar, false, 1.0f, Kind::Bullet );
+	Check( Near( r.healthDamage, 20.0f ) && Near( r.armourLeft, 90.0f ), "P15ce.6 Absorb: a bullet keeps the CS ratio" );
+}
+
 void ArmourSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -135,6 +157,7 @@ void ArmourSelfTest_f( void )
 	TestArmourAbsorb();
 	TestArmourPenetration();
 	TestArmourDamageKind();
+	TestArmourMelee();
 	gEngfuncs.Con_Printf( "tf_armour_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
