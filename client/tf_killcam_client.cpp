@@ -70,6 +70,7 @@ std::vector<PlayedSound> g_played;
 int g_brushPosed = 0, g_brushHidden = 0, g_brushSounds = 0, g_silenced = 0;
 bool g_wasActive = false;	// the client's own end of the replay is reported to the server once (tf_killcam_over)
 #ifdef TF_DEV_TESTS
+cvar_t *g_pNoScope = nullptr;	// test build: tf_dev_killcam_noscope 1: the replay does not follow the killer's zoom (the behaviour before P15cc.4, evidence comparison)
 cvar_t *g_pAckDelay = nullptr;	// test build: tf_dev_killcam_ackdelay <seconds>: the client reports the end of its replay that much later (a laggy client)
 double g_ackDue = 0.0;
 #endif
@@ -353,6 +354,7 @@ void Init( void )
 	g_pNoGait = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_nogait", "0", 0 );	// P15ca.18.2: 1 = leave the puppets' gait frame alone (the behaviour before the fix), 2 = from 2.5 s into the replay on, to compare in one replay
 	g_pViewYaw = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_viewyaw", "0", 0 );	// P15ca.18.5: 1 = the old puppet pose (the view yaw, no recorded blending / controllers), 2 = from 2.5 s into the replay on
 	g_pTarget = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_target", "0", 0 );	// P15ca.18.1: the slot the side camera follows (0 = the victim)
+	g_pNoScope = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_noscope", "0", 0 );
 	g_pAckDelay = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_ackdelay", "0", 0 );	// P15ca.18.4
 	g_pSideCam = gEngfuncs.pfnRegisterVariable( "tf_dev_killcam_side", "0", 0 );	// P15ca.18.1: > 0 views the victim from his side at this distance (a negative value from the other side), 0 = the killer's eyes
 #endif
@@ -372,6 +374,48 @@ bool Active( void )
 	return a;
 }
 bool HidesHud( void ) { return Active(); }
+
+// P15cc.4: the killer's zoom at the replay time, for the scope overlay, the field of view and the view model (hud_sniper_scope.cpp, hud_update.cpp)
+bool CurrentZoom( ReplayZoom &out )
+{
+	static int s_lastScoped = -1;
+#ifdef TF_DEV_TESTS
+	if( g_pNoScope && g_pNoScope->value != 0.0f ) return false;
+#endif
+	if( !Active())
+	{
+		s_lastScoped = -1;
+		return false;
+	}
+	const float t = PlayTime();
+	Sample s;
+	if( !KillerSample( t, s )) return false;
+	out.active = true;
+	out.fov = s.fov;
+	out.weaponId = s.weaponId;
+	out.ducking = s.ducking;
+	out.onGround = s.onGround;
+	out.speed2D = 0.0f;
+	const std::vector<Sample> &tr = g_tr[g_hdr.killer].samples;	// the speed from the two recorded samples around t
+	for( size_t i = 0; i + 1 < tr.size(); i++ )
+	{
+		if( tr[i + 1].time < t ) continue;
+		const float dt = tr[i + 1].time - tr[i].time;
+		if( dt > 0.0f )
+		{
+			const float dx = tr[i + 1].origin[0] - tr[i].origin[0], dy = tr[i + 1].origin[1] - tr[i].origin[1];
+			out.speed2D = sqrtf( dx * dx + dy * dy ) / dt;
+		}
+		break;
+	}
+	const int scoped = ReplayScoped( s.weaponId, s.fov ) ? 1 : 0;
+	if( scoped != s_lastScoped )
+	{
+		s_lastScoped = scoped;
+		gEngfuncs.Con_DPrintf( "TFKILLCAM client scope %s t=%.2f weapon=%d fov=%d\n", scoped ? "on" : "off", t, (int)s.weaponId, (int)s.fov );
+	}
+	return true;
+}
 
 void CalcRefdef( struct ref_params_s *pparams )
 {

@@ -15,6 +15,8 @@
 
 #include "hud.h"
 #include "utils.h"
+#include "tf_killcam_client.h"
+#include "tf_killcam.h"
 
 int CHud::UpdateClientData(client_data_t *cdata, float time)
 {
@@ -26,6 +28,9 @@ int CHud::UpdateClientData(client_data_t *cdata, float time)
 	Think();
 
 	cdata->fov = m_iFOV;
+	tf_killcam_client::ReplayZoom rz = {};
+	if( tf_killcam_client::CurrentZoom( rz ))	// P15cc.4: a kill cam's field of view is the killer's recorded one, never the watcher's own
+		cdata->fov = tf_killcam::ReplayFov( rz.fov, (int)Q_max( default_fov->value, 90.0f ));
 	v_idlescale = m_iConcussionEffect;
 	CL_ResetButtonBits( m_iKeyBits );
 

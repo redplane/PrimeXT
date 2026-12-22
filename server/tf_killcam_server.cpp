@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_occlusion.h"
 #include "tf_killcam.h"
 #include "tf_teams.h"
+#include "weapons/awp.h"
 #ifdef TF_DEV_TESTS
 namespace tf_respawn_protect { extern bool g_devNoBlock; }
 #endif
@@ -127,6 +128,10 @@ struct Scene { bool valid = false; int bot = 0, human = 0, hidden = 0; Vector bo
 struct HoldTest { bool active = false; int victim = 0, bot = 0, hidden = 0; int botSent = 0, botCulled = 0, hiddenSent = 0, hiddenShadow = 0, frames = 0; float hiddenFirst = -1.0f, hiddenLast = -1.0f, killAt = 0.0f; int hiddenSentAlive = 0; bool earlyHide = false, lateOpen = false, played = false, expectHidden = false, shots = false; float nextShot = 0.0f; int shotCount = 0; } g_hold;
 // P15cc.5: the `sound` stage: the human, the killer bot (400 u away) and a far bot (about 1000 u from the killer) each fire scripted shots (OnShot, as a real shot calls it) before the bot kills the human
 struct SoundTest { bool active = false; int human = 0, bot = 0, farIdx = 0; float until = 0, nextShot = 0, humanBot = 0, farBot = 0, killAt = 0; int shots[3] = { 0, 0, 0 }; } g_sound;
+// P15cc.4: the `scoped` stages: the killer bot holds the AWP and zooms to 40 on a schedule (plain: from 1 s; toggle: in 1 to 2 s, out 2 to 3 s, in from 3 s), then kills the human;
+// the recording tally (seen: 1 = zoomed samples, 2 = then unzoomed, 3 = then zoomed again) is what `check` asserts
+struct ScopedTest { bool active = false, requested = false, toggle = false, killed = false, wholeTeam = false; int bot = 0, human = 0, zoomSamples = 0, seen = 0; float start = 0.0f; } g_scoped;
+void Kill( CBasePlayer *killer, CBasePlayer *victim );
 struct Delayed { float at; std::string cmd; };
 std::vector<Delayed> g_delayed;
 void RunDelayed( const std::string &cmd );
@@ -211,7 +216,23 @@ void Record( CBasePlayer *p, int i, float now )
 	s.alive = p->IsAlive() != 0;
 	s.ducking = ( p->pev->flags & FL_DUCKING ) != 0;
 	s.team = (unsigned char)(int)p->m_tfTeam;
+	{	// P15cc.4: the zoom the live game shows (pev->fov, 0 = none), the weapon in hand and the ground flag (the scope blur rule)
+		const float fv = p->pev->fov;
+		s.fov = (unsigned char)( fv <= 0.0f ? 0 : ( fv >= 255.0f ? 255 : (int)( fv + 0.5f )));
+		s.weaponId = (unsigned char)( p->m_pActiveItem ? p->m_pActiveItem->iWeaponID() : 0 );
+		s.onGround = ( p->pev->flags & FL_ONGROUND ) != 0;
+	}
 #ifdef TF_DEV_TESTS
+	if( g_scoped.active && i == g_scoped.bot )
+	{
+		if( s.fov == 40 && s.weaponId == WEAPON_AWP )
+		{
+			if( g_scoped.seen == 0 || g_scoped.seen == 2 ) g_scoped.seen++;
+			g_scoped.zoomSamples++;
+		}
+		else if( s.fov == 0 && g_scoped.seen == 1 ) g_scoped.seen++;
+		if( g_scoped.seen >= 3 ) g_scoped.seen = 3;
+	}
 	if( !s.alive )
 	{
 		TraceResult tr;
@@ -1031,6 +1052,35 @@ void Frame( void )
 			}
 		}
 	}
+	if( g_scoped.active )
+	{
+		CBasePlayer *kb = PlayerAt( g_scoped.bot ), *hb = PlayerAt( g_scoped.human );
+		if( !kb || !hb || !kb->IsAlive() || !hb->IsAlive()) g_scoped.active = false;
+		else
+		{
+			const float el = now - g_scoped.start;
+			if( !kb->m_pActiveItem || kb->m_pActiveItem->iWeaponID() != WEAPON_AWP ) kb->SelectItem( "weapon_awp", tf_weapon_switch::How::Instant );
+			const bool zoom = g_scoped.toggle ? ( ( el >= 1.0f && el < 2.0f ) || el >= 3.0f ) : el >= 1.0f;
+			const float fov = zoom ? 40.0f : 0.0f;
+			{ static float lastLog = 0.0f; if( now - lastLog > 0.5f ) { lastLog = now; ALERT( at_console, "TFKCSCOPED bot weapon=%d fov=%.0f want=%.0f t=%.2f\n", kb->m_pActiveItem ? kb->m_pActiveItem->iWeaponID() : -1, kb->pev->fov, fov, el ); } }
+			if( kb->m_pActiveItem && kb->m_pActiveItem->iWeaponID() == WEAPON_AWP ) { kb->pev->fov = fov; kb->m_iFOV = (int)fov; }
+			if( el >= ( g_scoped.toggle ? 4.0f : 2.5f ))
+			{
+				g_scoped.active = false;
+				hb->pev->takedamage = DAMAGE_AIM;
+				hb->pev->flags &= ~FL_GODMODE;
+				hb->m_LastHitGroup = 2; hb->m_iTfDamageHitgroup = 2;
+				if( g_scoped.wholeTeam )	// `scoped final`: every other living enemy of the bot first, the human last, so the round ends on his kill (the final killcam)
+					for( int i = 1; i <= gpGlobals->maxClients; i++ )
+					{
+						CBasePlayer *p = PlayerAt( i );
+						if( p && p != hb && p != kb && p->IsAlive() && !tf_teams::SameTeam( p->m_tfTeam, kb->m_tfTeam )) Kill( kb, p );
+					}
+				hb->TakeDamage( kb->pev, kb->pev, 1000.0f, DMG_BULLET );
+				g_scoped.killed = true;
+			}
+		}
+	}
 	if( g_burst.active )
 	{
 		CBasePlayer *kb = PlayerAt( g_burst.killer ), *vb = PlayerAt( g_burst.victim );
@@ -1264,6 +1314,26 @@ void Cmd_Test_f( void )
 				Kill( b, h );
 		}
 	}
+	else if( !strcmp( stage, "scoped" ))
+	{
+		// tf_test_killcam scoped [toggle] [final]: the enemy bot gets the AWP, zooms (see ScopedTest) and kills the first human
+		CBasePlayer *h = FirstHuman();
+		CBasePlayer *b = EnemyBot( h );
+		if( !h || !b ) { ok = false; what = "needs an alive human and an alive bot"; }
+		else
+		{
+			g_cnt = Counters();
+			g_scoped = ScopedTest();
+			g_scoped.active = g_scoped.requested = true; for( int a = 2; a < ArgC(); a++ ) { if( !strcmp( ArgV( a ), "toggle" )) g_scoped.toggle = true; if( !strcmp( ArgV( a ), "final" )) g_scoped.wholeTeam = true; }
+			g_scoped.bot = Idx( b ); g_scoped.human = Idx( h ); g_scoped.start = gpGlobals->time;
+			b->pev->flags |= FL_GODMODE; h->pev->flags |= FL_GODMODE;	// the other bots must not kill either of them before the staged kill
+			b->RemoveAllItems( FALSE );	// a bot carries a primary already, a second one is refused
+			b->GiveNamedItem( "weapon_knife" );
+			b->GiveNamedItem( "weapon_awp" );
+			b->SelectItem( "weapon_awp", tf_weapon_switch::How::Instant );
+			ALERT( at_console, "TFKCSCOPED start bot=%d human=%d toggle=%d\n", g_scoped.bot, g_scoped.human, g_scoped.toggle ? 1 : 0 );
+		}
+	}
 	else if( !strcmp( stage, "live" ))
 	{
 		// tf_test_killcam live [always]: the killer bot stands where the human lies and fires, from now on while his killcam plays (always: also before and after)
@@ -1351,7 +1421,8 @@ void Cmd_Test_f( void )
 					h->pev->fixangle = 1;
 					h->pev->takedamage = DAMAGE_NO;
 					b->pev->takedamage = DAMAGE_NO;	// the killer lives until the staged kill (the other bots shoot at him)
-					b->RemoveAllItems( FALSE );	// a plain rifle: a shield would hide the view of the replay
+					b->pev->flags |= FL_GODMODE; h->pev->flags |= FL_GODMODE;	// the other bots must not kill either of them before the staged kill
+			b->RemoveAllItems( FALSE );	// a plain rifle: a shield would hide the view of the replay
 					b->GiveNamedItem( "weapon_ak47" );
 					b->SelectItem( "weapon_ak47", tf_weapon_switch::How::Instant );
 					g_scene.valid = true; g_scene.bot = Idx( b ); g_scene.human = Idx( h ); g_scene.botPos = pos[0]; g_scene.humanPos = pos[1]; g_scene.yaw = yaw; g_scene.until = gpGlobals->time + 16.0f;
@@ -1575,7 +1646,8 @@ void Cmd_Test_f( void )
 				b->pev->takedamage = DAMAGE_NO;
 				if( !wantHuman )
 				{
-					b->RemoveAllItems( FALSE );
+					b->pev->flags |= FL_GODMODE; h->pev->flags |= FL_GODMODE;	// the other bots must not kill either of them before the staged kill
+			b->RemoveAllItems( FALSE );
 					b->GiveNamedItem( "weapon_ak47" );
 					b->SelectItem( "weapon_ak47", tf_weapon_switch::How::Instant );
 				}
@@ -1676,6 +1748,8 @@ void Cmd_Test_f( void )
 		else if( g_cnt.build < 1 ) { ok = false; what = "no killcam built"; }
 		else if( g_cnt.play < 1 ) { ok = false; what = "no killcam played"; }
 		else if( g_cnt.stopEnd + g_cnt.stopSkip < 1 ) { ok = false; what = "no killcam stopped"; }
+		else if( g_scoped.requested && g_scoped.seen < ( g_scoped.toggle ? 3 : 1 )) { ok = false; what = "the killer track lacks the scoped samples (fov 40, AWP)"; }
+		if( g_scoped.requested ) ALERT( at_console, "TFKCSCOPED check zoomSamples=%d order=%d killed=%d\n", g_scoped.zoomSamples, g_scoped.seen, g_scoped.killed ? 1 : 0 );
 	}
 	else if( !strcmp( stage, "checkfinal" ))
 	{
@@ -1687,7 +1761,7 @@ void Cmd_Test_f( void )
 		if( g_cnt.start != 0 || g_cnt.finalStart != 0 ) { ok = false; what = "a killcam started"; }
 	}
 	else if( !strcmp( stage, "reset" )) g_cnt = Counters();
-	else { ok = false; what = "usage: tf_test_killcam <kill|final|check|checkfinal|checknone|reset>"; }
+	else { ok = false; what = "usage: tf_test_killcam <kill|scoped|final|check|checkfinal|checknone|reset>"; }
 	ALERT( at_console, "TFKILLCAMTEST %s: %s%s start=%d build=%d play=%d end=%d skip=%d finalStart=%d finalPlay=%d finalNone=%d skipNone=%d\n", stage, ok ? "ok" : "FAIL ", what,
 		g_cnt.start, g_cnt.build, g_cnt.play, g_cnt.stopEnd, g_cnt.stopSkip, g_cnt.finalStart, g_cnt.finalPlay, g_cnt.finalNone, g_cnt.skipNone );
 }

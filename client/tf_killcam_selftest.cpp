@@ -13,6 +13,11 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud.h"
 #include "tf_killcam.h"
 #include "tf_round_rules.h"
+#include "weapons/tf_scope.h"
+#include "weapons/awp.h"
+#include "weapons/ak47.h"
+#include "weapons/mp7.h"
+#include "weapons/hk_usp.h"
 #include <math.h>
 #include <string.h>
 
@@ -432,7 +437,7 @@ static void TestBodyPose( void )
 	unsigned char buf[kChunkBytes];
 	int written = 0, slot = 0;
 	int n = EncodeTrackChunk( 3, in.data(), 4, 5.0f, buf, sizeof( buf ), written );
-	Check( n == 4 + 4 * 44 && written == 4, "bodypose wire size 44 per sample" );
+	Check( n == 4 + 4 * 46 && written == 4, "bodypose wire size 46 per sample" );
 	Check( DecodeTrackChunk( buf, n, 5.0f, slot, out ) && out.size() == 4, "bodypose wire decodes" );
 	bool ok = out.size() == 4;
 	for( size_t i = 0; ok && i < 4; i++ )
@@ -442,7 +447,7 @@ static void TestBodyPose( void )
 	Check( ok, "bodypose wire round trip, view yaw independent" );
 	std::vector<Sample> sink;
 	Check( !DecodeTrackChunk( buf, n - 1, 5.0f, slot, sink ), "bodypose truncated chunk rejected" );
-	Check( EncodeTrackChunk( 1, in.data(), 4, 5.0f, buf, 48, written ) == 48 && written == 1, "bodypose 48 bytes fit one sample" );
+	Check( EncodeTrackChunk( 1, in.data(), 4, 5.0f, buf, 50, written ) == 50 && written == 1, "bodypose 50 bytes fit one sample" );
 	Check( EncodeTrackChunk( 1, in.data(), 4, 5.0f, buf, 47, written ) == 0 && written == 0, "bodypose 47 bytes fit none" );
 	// LerpBodyYaw
 	Check( Near( LerpBodyYaw( 10.0f, 50.0f, 0.25f ), 20.0f ), "lerpbody linear" );
@@ -569,6 +574,69 @@ static void TestReplaySound( void )
 	Check( ReplaySoundGain( 5000.0f, 0.8f ) == 0.0f, "ReplaySoundGain: far away clamps to 0" );
 }
 
+// P15cc.4: the scope picture of a replay, for every weapon that has a scope row
+static void TestReplayScope( void )
+{
+	Check( tf_scope::Count() >= 5, "ReplayScope: at least the five scoped weapons have a row" );
+	for( int r = 0; r < tf_scope::Count(); r++ )	// every weapon that has a scope row
+	{
+		const tf_scope::ScopeDef &row = tf_scope::At( r );
+		char name[96];
+		snprintf( name, sizeof( name ), "ReplayScoped: weapon %d at its zoom fov %d -> true", row.weaponId, row.zoomFov );
+		Check( ReplayScoped( row.weaponId, row.zoomFov ), name );
+		snprintf( name, sizeof( name ), "ReplayScoped: weapon %d at fov 0 and 90 -> false", row.weaponId );
+		Check( !ReplayScoped( row.weaponId, 0 ) && !ReplayScoped( row.weaponId, 90 ), name );
+	}
+	Check( ReplayScoped( WEAPON_AWP, 40 ) && ReplayScoped( WEAPON_AWP, 15 ), "ReplayScoped: AWP at 40 and 15" );
+	Check( !ReplayScoped( WEAPON_AWP, 0 ) && !ReplayScoped( WEAPON_AWP, 90 ), "ReplayScoped: AWP at 0 and 90 false" );
+	Check( !ReplayScoped( WEAPON_MP7, 40 ) && !ReplayScoped( WEAPON_HKUSP, 40 ) && !ReplayScoped( WEAPON_AK47, 40 ), "ReplayScoped: a weapon without a scope row at 40 -> false" );
+	Check( !ReplayScoped( 0, 40 ) && !ReplayScoped( -1, 40 ) && !ReplayScoped( 255, 40 ), "ReplayScoped: weapon 0, -1, 255 -> false" );
+	Check( ReplayFov( 0, 90 ) == 90 && ReplayFov( 40, 90 ) == 40 && ReplayFov( 0, 100 ) == 100 && ReplayFov( 15, 100 ) == 15, "ReplayFov: recorded 0 -> the watcher's default, else the recorded" );
+}
+
+// P15cc.4: fov, weapon id and the ground flag survive the wire
+static void TestWireZoom( void )
+{
+	std::vector<Sample> in;
+	for( int i = 0; i < 40; i++ )
+	{
+		Sample s = MakeSample( 10.0f + i / 30.0f, 100.0f + i, 0.0f );
+		s.fov = (unsigned char)( i % 3 == 0 ? 40 : ( i % 3 == 1 ? 0 : 15 ));
+		s.weaponId = (unsigned char)( 18 + i % 4 );
+		s.onGround = ( i % 2 ) == 0; s.ducking = ( i % 2 ) == 1; s.alive = ( i % 5 ) != 0;
+		in.push_back( s );
+	}
+	std::vector<Sample> out;
+	int pos = 0, chunks = 0, slot = 0;
+	while( pos < (int)in.size())
+	{
+		unsigned char chunk[kChunkBytes];
+		int written = 0;
+		const int bytes = EncodeTrackChunk( 2, &in[pos], (int)in.size() - pos, 10.0f, chunk, sizeof( chunk ), written );
+		if( bytes <= 0 || !DecodeTrackChunk( chunk, bytes, 10.0f, slot, out )) break;
+		pos += written; chunks++;
+	}
+	bool ok = chunks >= 2 && out.size() == in.size();
+	for( size_t i = 0; ok && i < in.size(); i++ )
+		ok = out[i].fov == in[i].fov && out[i].weaponId == in[i].weaponId && out[i].onGround == in[i].onGround && out[i].ducking == in[i].ducking && out[i].alive == in[i].alive;
+	Check( ok, "WireZoom: fov, weaponId, onGround, ducking, alive round trip over two chunks" );
+
+	Sample a = MakeSample( 10.0f, 0.0f, 0.0f ), b = MakeSample( 10.1f, 10.0f, 0.0f );
+	a.fov = 40; a.weaponId = 18; a.onGround = true; b.fov = 0; b.weaponId = 22; b.onGround = false;
+	unsigned char buf[kChunkBytes];
+	Sample two[2] = { a, b };
+	int written = 0;
+	const int bytes = EncodeTrackChunk( 1, two, 2, 10.0f, buf, sizeof( buf ), written );
+	std::vector<Sample> d;
+	Check( bytes > 0 && DecodeTrackChunk( buf, bytes, 10.0f, slot, d ) && d.size() == 2, "WireZoom: two samples decode" );
+	Check( !DecodeTrackChunk( buf, bytes - 1, 10.0f, slot, d ), "WireZoom: a truncated 46-byte sample is rejected" );
+	Sample m;
+	std::vector<Sample> tr = { a, b };
+	Check( SampleAt( tr, 10.05f, m ) && m.fov == 40 && m.weaponId == 18 && m.onGround, "WireZoom: SampleAt in the middle gives the earlier sample's fov, weapon, ground" );
+	Check( SampleAt( tr, 10.099f, m ) && m.fov == 40 && m.weaponId == 18 && m.onGround, "WireZoom: SampleAt just before the later sample still the earlier one's" );
+	Check( SampleAt( tr, 10.1f, m ) && m.fov == 0 && m.weaponId == 22 && !m.onGround, "WireZoom: SampleAt at the later sample gives its own" );
+}
+
 static void KillcamSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -586,6 +654,8 @@ static void KillcamSelfTest_f( void )
 	TestLeaks();
 	TestHidesLive();
 	TestReplaySound();
+	TestReplayScope();
+	TestWireZoom();
 	gEngfuncs.Con_Printf( "tf_killcam_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 
