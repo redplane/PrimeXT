@@ -14,6 +14,13 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_killcam
 {
+int ReplaySoundEntity( int ) { return kShotEntity; }
+float ReplaySoundGain( float distance, float attenuation )
+{
+	const float g = 1.0f - distance * attenuation / 1000.0f;
+	return g > 0.0f ? g : 0.0f;
+}
+
 SkipWhy Eligible( const KillFacts &f )
 {
 	if( !f.enabled ) return SkipWhy::Off;

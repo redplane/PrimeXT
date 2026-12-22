@@ -125,6 +125,8 @@ struct Burst { bool active = false; int killer = 0, victim = 0; float until = 0,
 struct Scene { bool valid = false; int bot = 0, human = 0, hidden = 0; Vector botPos, humanPos, hiddenPos; float yaw = 0, until = 0; } g_scene;
 // P15cc.2: the `hold` stage: what the victim was sent of the killer bot (and of a bot behind a wall) from the kill to the replay start
 struct HoldTest { bool active = false; int victim = 0, bot = 0, hidden = 0; int botSent = 0, botCulled = 0, hiddenSent = 0, hiddenShadow = 0, frames = 0; float hiddenFirst = -1.0f, hiddenLast = -1.0f, killAt = 0.0f; int hiddenSentAlive = 0; bool earlyHide = false, lateOpen = false, played = false, expectHidden = false, shots = false; float nextShot = 0.0f; int shotCount = 0; } g_hold;
+// P15cc.5: the `sound` stage: the human, the killer bot (400 u away) and a far bot (about 1000 u from the killer) each fire scripted shots (OnShot, as a real shot calls it) before the bot kills the human
+struct SoundTest { bool active = false; int human = 0, bot = 0, farIdx = 0; float until = 0, nextShot = 0, humanBot = 0, farBot = 0, killAt = 0; int shots[3] = { 0, 0, 0 }; } g_sound;
 struct Delayed { float at; std::string cmd; };
 std::vector<Delayed> g_delayed;
 void RunDelayed( const std::string &cmd );
@@ -1014,6 +1016,21 @@ void Frame( void )
 	}
 
 #ifdef TF_DEV_TESTS
+	if( g_sound.active )
+	{
+		CBasePlayer *hp = PlayerAt( g_sound.human ), *bp = PlayerAt( g_sound.bot ), *fp = PlayerAt( g_sound.farIdx );
+		if( now >= g_sound.until || !hp || !bp || !fp ) g_sound.active = false;
+		else if( now >= g_sound.nextShot )
+		{
+			g_sound.nextShot = now + 0.2f;
+			CBasePlayer *who[3] = { hp, bp, fp };
+			for( int k = 0; k < 3; k++ )
+			{
+				OnShot( who[k], who[k]->m_pActiveItem ? who[k]->m_pActiveItem->iWeaponID() : 0 );
+				g_sound.shots[k]++;
+			}
+		}
+	}
 	if( g_burst.active )
 	{
 		CBasePlayer *kb = PlayerAt( g_burst.killer ), *vb = PlayerAt( g_burst.victim );
@@ -1571,6 +1588,75 @@ void Cmd_Test_f( void )
 			}
 			if( !placed ) { ok = false; what = "no clear place around the human"; }
 		}
+	}
+	else if( !strcmp( stage, "sound" ))
+	{
+		// tf_test_killcam sound: P15cc.5. The enemy bot stands 400 u in front of the human, looking at him; a second enemy bot stands about 1000 u from the bot, to his side
+		// and in his view of the human. All three are held, each fires a scripted shot every 0.2 s for 2.5 s, then the bot kills the human. `checksound` prints the true distances.
+		CBasePlayer *h = FirstHuman();
+		CBasePlayer *b = EnemyBot( h );
+		CBasePlayer *fb = nullptr;
+		for( int i = 1; i <= gpGlobals->maxClients; i++ ) { CBasePlayer *p = PlayerAt( i ); if( p && p != b && p != h && ( p->pev->flags & FL_FAKECLIENT ) && p->IsAlive()) { fb = p; break; } }
+		if( !h || !b || !fb ) { ok = false; what = "needs an alive human and two alive bots"; }
+		else
+		{
+			bool placed = false;
+			for( int k = 0; k < 16 && !placed; k++ )
+			{
+				const float yaw = k * 22.5f, rad = yaw * 3.14159265f / 180.0f;
+				const Vector d( cosf( rad ), sinf( rad ), 0 );
+				const Vector hp = h->pev->origin, bp = hp + d * 400.0f;
+				TraceResult tr;
+				UTIL_TraceHull( bp, bp, ignore_monsters, human_hull, nullptr, &tr );
+				if( tr.fStartSolid || tr.fAllSolid ) continue;
+				UTIL_TraceLine( hp + Vector( 0, 0, 17 ), bp + Vector( 0, 0, 17 ), ignore_monsters, nullptr, &tr );
+				if( tr.flFraction < 0.99f ) continue;
+				const float farDists[4] = { 1000.0f, 850.0f, 700.0f, 600.0f };
+				for( int fk = 0; fk < 48 && !placed; fk++ )
+				{
+					// a direction within 80 degrees of the way from the bot to the human, the farther the better
+					const float fyaw = yaw + 180.0f + ( fk % 2 ? 1 : -1 ) * ( 20.0f + 10.0f * ( ( fk / 2 ) % 6 )), frad = fyaw * 3.14159265f / 180.0f;
+					const Vector fp = bp + Vector( cosf( frad ), sinf( frad ), 0 ) * farDists[fk / 12];
+					UTIL_TraceHull( fp, fp, ignore_monsters, human_hull, nullptr, &tr );
+					if( tr.fStartSolid || tr.fAllSolid ) continue;
+					UTIL_TraceLine( bp + Vector( 0, 0, 17 ), fp + Vector( 0, 0, 17 ), ignore_monsters, nullptr, &tr );
+					if( tr.flFraction < 0.99f ) continue;
+					UTIL_TraceLine( hp + Vector( 0, 0, 17 ), fp + Vector( 0, 0, 17 ), ignore_monsters, nullptr, &tr );
+					if( tr.flFraction < 0.99f ) continue;
+					g_cnt = Counters();
+					UTIL_SetOrigin( b, bp );
+					UTIL_SetOrigin( fb, fp );
+					b->pev->velocity = h->pev->velocity = fb->pev->velocity = Vector( 0, 0, 0 );
+					b->pev->angles = b->pev->v_angle = Vector( 0, yaw + 180.0f, 0 ); b->pev->fixangle = 1;
+					h->pev->angles = h->pev->v_angle = Vector( 0, yaw, 0 ); h->pev->fixangle = 1;
+					fb->pev->angles = fb->pev->v_angle = Vector( 0, UTIL_VecToYaw( hp - fp ), 0 ); fb->pev->fixangle = 1;
+					h->pev->takedamage = b->pev->takedamage = fb->pev->takedamage = DAMAGE_NO;
+					CBasePlayer *armed[3] = { h, b, fb };
+					for( int a = 0; a < 3; a++ )
+					{
+						armed[a]->RemoveAllItems( FALSE );
+						armed[a]->GiveNamedItem( "weapon_ak47" );
+						armed[a]->SelectItem( "weapon_ak47", tf_weapon_switch::How::Instant );
+					}
+					g_scene.valid = true; g_scene.bot = Idx( b ); g_scene.human = Idx( h ); g_scene.botPos = bp; g_scene.humanPos = hp; g_scene.yaw = yaw + 180.0f; g_scene.until = gpGlobals->time + 16.0f;
+					g_scene.hidden = Idx( fb ); g_scene.hiddenPos = fp;
+					g_sound = SoundTest();
+					g_sound.active = true; g_sound.human = Idx( h ); g_sound.bot = Idx( b ); g_sound.farIdx = Idx( fb );
+					g_sound.nextShot = gpGlobals->time + 1.5f; g_sound.until = gpGlobals->time + 4.0f;
+					g_sound.humanBot = ( bp - hp ).Length(); g_sound.farBot = ( fp - bp ).Length();
+					Delayed dk; dk.at = gpGlobals->time + 4.2f; dk.cmd = "kill"; g_delayed.push_back( dk );
+					ALERT( at_console, "TFKCSOUND staged t=%.2f human=(%.0f %.0f %.0f) bot=(%.0f %.0f %.0f) far=(%.0f %.0f %.0f) humanToBot=%.0f farToBot=%.0f shots from t=%.2f to %.2f\n", gpGlobals->time, hp.x, hp.y, hp.z, bp.x, bp.y, bp.z, fp.x, fp.y, fp.z, g_sound.humanBot, g_sound.farBot, g_sound.nextShot, g_sound.until );
+					placed = true;
+				}
+			}
+			if( !placed ) { ok = false; what = "no clear place for the human, the bot and the far bot"; }
+		}
+	}
+	else if( !strcmp( stage, "checksound" ))
+	{
+		if( g_cnt.start < 1 ) { ok = false; what = "no killcam started"; }
+		else if( g_sound.shots[0] < 3 || g_sound.shots[1] < 3 || g_sound.shots[2] < 3 ) { ok = false; what = "too few scripted shots"; }
+		ALERT( at_console, "TFKCSOUND counts human=%d bot=%d far=%d humanToBot=%.0f farToBot=%.0f\n", g_sound.shots[0], g_sound.shots[1], g_sound.shots[2], g_sound.humanBot, g_sound.farBot );
 	}
 	else if( !strcmp( stage, "checkhold" ))
 	{
