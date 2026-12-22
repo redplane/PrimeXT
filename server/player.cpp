@@ -61,6 +61,7 @@
 #include "tf_spectate.h"	// P15ca.15
 #include "tf_corpse_rules.h"	// P15bm.1
 #include "tf_gore.h"	// P15bp.1
+#include "tf_knockback.h"	// P15cd.3
 #include "tf_game_mode.h"
 #include "tf_armour.h"	// P15bv.3
 #include "weapons/tf_ammo.h"
@@ -755,7 +756,7 @@ void CBasePlayer::Killed( entvars_t *pevAttacker, int iGib )
 	pev->deadflag		= DEAD_DYING;
 	pev->movetype		= MOVETYPE_TOSS;
 	ClearBits( pev->flags, FL_ONGROUND );
-	if (GetAbsVelocity().z < 10)
+	if( tf_knockback::kDeathToss && GetAbsVelocity().z < 10 )	// P15cd.3 (Q3.2): the stock random upward toss of the body is gone
 		ApplyAbsVelocityImpulse( Vector( 0, 0, RANDOM_FLOAT(0,300)));
 
 

@@ -2581,3 +2581,20 @@ Create server has a checkbox "Auto kick bot when real player joins" directly und
 - `0`: a joining human never makes a bot leave (`tf_bot::QuotaInput::noAutoKick`, `tf_bot::Kept`). He takes the free slot; once the server is full the engine refuses the next human; a leaving human's slot stays free (no bot is added into it); no bot is moved to balance the teams. A bot still leaves when the quota itself asks for fewer (`tf_bot_quota` lowered or 0, `maxplayers` smaller). Log: `TFBOT quota hold bots=<n> humans=<n> want=<n> kept=<n> why=autokick-off`.
 - Connecting humans count for the quota in both settings (`tf_bot::HumansForQuota`, `tf_bot::PendingHumans`): a human counts from `ClientConnect` (`tf_bot_manager::OnClientConnect`), not from his first spawn, so his bot goes while he loads; a connecting human who never spawns stops counting after `kPendingHumanTimeout` 300 s. After a map change the humans the last level ended with are expected back for `kReturnWindow` 60 s (`TFBOT quota expect-back`), so bots are not added and kicked again. Logs: `TFBOT pending connect|done`, and `autokick=<0|1>` at the end of the `TFBOT quota want=` lines.
 - Bots are multiplayer only; single-player is unchanged.
+
+## A hit pushes a player only a little (P15cd.3, human 2026-12-22)
+
+Stock Half-Life pushed a player 5 u/s per damage point (`CBaseMonster::DamageForce`, cap 1000 u/s): an AK-47 body hit 180 u/s, an AWP body hit 575 u/s, more than the 147.5 u/s run. In real life a bullet passes through the body, so the push is small. One pure rule, `game_shared/tf_knockback.{h,cpp}`, in real units (1 u = 1 inch, 39.37 u/m), used by `CBaseMonster::TakeDamage` (`server/combat.cpp`) for every player, human or bot, in single-player and multiplayer (NPCs are `MOVETYPE_STEP` and are never pushed):
+
+| Damage kind (`game_shared/tf_damage_kind`, from the `DMG_` bits) | Push |
+|---|---|
+| Bullet, melee (`DMG_BULLET`, `DMG_SLASH`, `DMG_CLUB`) | at most 0.25 m/s (9.84 u/s), reached at 100 damage, linear below (0.0984 u/s per point) |
+| Explosion (`DMG_BLAST`: explosive grenade, planted C4, map blasts) | at most 1.5 m/s (59.06 u/s), reached at 100 damage, linear below (0.591 u/s per point) |
+| Concussion (`DMG_CONCUSSION` = `DMG_SONIC`, P15cd.2: the flashbang) | none |
+| Anything else (crush, burn, map triggers) | the Half-Life `DamageForce`, unchanged |
+
+- Basis: a man with gear is about 85 kg; a 5.56 round stopped fully in the body moves him 0.044 m/s, a .338 round 0.17 m/s, a 12-gauge pull 0.15 m/s, and most rounds pass through, so no hit moves a man more than about 0.2 m/s; 0.25 m/s is the cap. A frag at a survivable distance moves a man about 1 m/s: 1.5 m/s is the cap, below the 68.75 u/s walk.
+- The push points away from the damage source, as before. The damage used is what reaches the player (after armour and the hit group). A shotgun pull is one `TakeDamage`, one push.
+- **The death toss is gone (Q3.2):** `CBasePlayer::Killed` no longer adds the random 0 to 300 u/s upward speed to a killed player's body (`tf_knockback::kDeathToss = false`); the body keeps its velocity (the small push of the killing hit) and falls under gravity.
+- Log (`at_aiconsole`, developer 2): `TFKNOCK p=<index> kind=<name> dmg=<d> push=<u/s> (<m/s>)`.
+- Tests: `tf_damage_kind_selftest` (test build, client) and `tf_test_knockback <client#> <all|bullet|melee|explosion|concussion|other|death> [bot]` (server).

@@ -30,6 +30,8 @@
 #include "weapons.h"
 #include "func_break.h"
 #include "tf_gore.h"
+#include "tf_damage_bits.h"	// P15cd.3
+#include "tf_knockback.h"	// P15cd.3
 #include "tf_kill_mark_server.h"
 
 // P15bp.1: tf_gore mirrors the GIB_* values (cbase.h)
@@ -949,7 +951,14 @@ int CBaseMonster :: TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker,
 	// if this is a player, move him around!
 	if ( ( !FNullEnt( pevInflictor ) ) && (pev->movetype == MOVETYPE_WALK) && (!pevAttacker || pevAttacker->solid != SOLID_TRIGGER) )
 	{
-		SetAbsVelocity( GetAbsVelocity() + vecDir * -DamageForce( flDamage ));
+		{
+		// P15cd.3: a hit pushes a player only a little, in real units (tf_knockback); other damage keeps the Half-Life force
+		const tf_damage_kind::Kind pushKind = tf_damage_kind::FromBits( bitsDamageType, TF_DamageMasks());
+		const float push = tf_knockback::PushSpeed( pushKind, flDamage, DamageForce( flDamage ));
+		SetAbsVelocity( GetAbsVelocity() + vecDir * -push );
+		if( IsPlayer() )
+			ALERT( at_aiconsole, "TFKNOCK p=%d kind=%s dmg=%.1f push=%.2f (%.3f m/s)\n", ENTINDEX( edict()), tf_damage_kind::Name( pushKind ), flDamage, push, push / tf_knockback::kInchesPerMeter );
+	}
 	}
 
 	// do the damage
