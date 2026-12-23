@@ -568,7 +568,19 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 
 	// ---- the opportunity ----
 	Opp o;
-	if( haveSeen && m_pc.seenCount >= 2 )
+	if( m_gr.on && m_gr.chargeWant && now < m_gr.flashWaitUntil && m_gr.atkTarget > 0 )
+	{
+		// P15cf.10 (D10.7): a charge is about to start on a target that is aware or has a teammate near: a flash first (the same landing search, safety, chance and cooldown;
+		// it comes before the Group check: a Rebel ghost bot carries no frag, and a group of two Special Force players is exactly the case)
+		CBasePlayer *tp = (CBasePlayer *)UTIL_PlayerByIndex( m_gr.atkTarget );
+		if( tp && tp->IsPlayer() && tp->IsAlive())
+		{
+			o.kind = Opportunity::GhostCharge;
+			o.pos = tp->pev->origin;
+			o.ent = m_gr.atkTarget;
+		}
+	}
+	if( o.kind == Opportunity::None && haveSeen && m_pc.seenCount >= 2 )
 	{
 		for( int i = 0; i < m_pc.seenCount && o.kind == Opportunity::None; i++ )
 		{
@@ -592,17 +604,6 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 				o.pos = c * ( 1.0f / (float)cnt );
 				o.ent = m_pc.seen[i].ent;
 			}
-		}
-	}
-	if( o.kind == Opportunity::None && m_gr.on && m_gr.chargeWant && now < m_gr.flashWaitUntil && m_gr.atkTarget > 0 )
-	{
-		// P15cf.10 (D10.7): a charge is about to start on a target that is aware or has a teammate near: a flash first (the same landing search, safety, chance and cooldown)
-		CBasePlayer *tp = (CBasePlayer *)UTIL_PlayerByIndex( m_gr.atkTarget );
-		if( tp && tp->IsPlayer() && tp->IsAlive())
-		{
-			o.kind = Opportunity::GhostCharge;
-			o.pos = tp->pev->origin;
-			o.ent = m_gr.atkTarget;
 		}
 	}
 	if( o.kind == Opportunity::None && !haveSeen )

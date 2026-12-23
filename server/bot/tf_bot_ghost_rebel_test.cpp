@@ -4,12 +4,14 @@ tf_test_ghostrebel <rebel bot#> <sf#> <stage> [args] in a Ghost match (tf_mode g
 The Rebel bot is the one under test (it plays freely, health 1000, god mode off); the Special Force player (a bot, paused, only a knife, standing at its yaw) is the dummy.
   setup <m> <front|back|side>   the dummy stands m metres from the Rebel bot on a clear line and looks at it (front), away from it (back) or across (side); the other bots wait 90 m away; the
                                 tracker (the Rebel's top speed, whether it ever stood still, the dummy's health) restarts. The first seconds of a round are the freeze time: wait for them first.
+  pair <sf2#>                   a second Special Force bot stands 3.8 m beside the dummy looking the same way (the charge then plans a flash first)
   goal <m>                      the Rebel bot is sent to a roam goal about m metres away (it keeps walking, so its speed can be read)
   hurt <health>                 the dummy hits the Rebel bot through the real TakeDamage (the hit note) and its health is set to <health>
   evict                         the dummy is moved 90 m away (no more sight, no more noise)
   look <front|back|side>        the dummy turns to face the Rebel bot, away from it or across
   check walk | run              the Rebel's top speed since setup is <= 75 u/s (the walk 68.75: silent below the run threshold 75) / >= 150 u/s (run)
   check charge | nocharge       a safe attack began (ghost-attack) and the dummy was struck / no attack began and the dummy is untouched
+  check flash                   a flashbang was thrown for the charge (ghost-flash)
   check still                   the Rebel bot stood still at some moment since setup (IsStill)
   check flee                    a flee began (the spot, its path above 15 m)
   check spot                    the Rebel bot reached the spot (still), the spot is not visible from the dummy's eye and its path was above 15 m
@@ -49,7 +51,8 @@ namespace
 {
 constexpr float kRad2Deg = 180.0f / 3.14159265f;
 int g_pass = 0, g_fail = 0;
-struct Track { bool on = false; int rebel = 0, sf = 0; float maxSpeed = 0.0f, setupAt = 0.0f, sfHealth = 1000.0f; bool stillSeen = false; int chargesBase = 0, fleesBase = 0, resumesBase = 0; float fleeSense = 0.0f; };
+struct Track { bool on = false; int rebel = 0, sf = 0; float maxSpeed = 0.0f, maxWalkSpeed = 0.0f, walkSecs = 0.0f, capOnSince = -1.0f, setupAt = 0.0f, sfHealth = 1000.0f; bool stillSeen = false; int chargesBase = 0, fleesBase = 0, resumesBase = 0; float fleeSense = 0.0f;
+	bool spotCaptured = false, spotVisible = true; float spotFlat = 0.0f, spotAt = 0.0f, spotSpeed = 0.0f; int spotNode = -1; };
 Track g_t;
 struct Cam { bool on = false; int host = 1, rebel = 0, sf = 0; float back = 130.0f, up = 50.0f, side = 40.0f; };
 Cam g_cam;
@@ -132,6 +135,25 @@ void Cmd_TestGhostRebel_f( void )
 	CTfBot *rb = reb ? tf_bot_manager::Find( reb->entindex()) : nullptr;
 	CTfBot *sb = sf ? tf_bot_manager::Find( sf->entindex()) : nullptr;
 	const char *stage = CMD_ARGV( 3 );
+	if( CMD_ARGC() >= 5 && !strcmp( stage, "check" ) && !strcmp( CMD_ARGV( 4 ), "rush" ))
+	{
+			// the carrier is whichever Rebel bot holds the C4: every Rebel bot is asked
+			bool ok = false;
+			char who[120] = "";
+			for( int i = 1; i <= gpGlobals->maxClients; i++ )
+			{
+				CTfBot *ob = tf_bot_manager::Find( i );
+				CBasePlayer *op = ob ? (CBasePlayer *)UTIL_PlayerByIndex( i ) : nullptr;
+				if( !ob || !op || !op->IsAlive() || op->m_tfTeam != tf_teams::Team::Rebel )
+					continue;
+				const bool carrier = ob->MissionRole() == Role::Carry || ob->MissionRole() == Role::Rush;
+				if( carrier && ob->RebelNow().rush && ob->MoveCapNow() == 0.0f )
+					ok = true;
+				snprintf( who + strlen( who ), sizeof( who ) - strlen( who ), " bot%d(role=%s rush=%d cap=%.1f)", i, ob->RoleLogName(), ob->RebelNow().rush ? 1 : 0, ob->MoveCapNow());
+			}
+			Line( "rush", ok, "carrier runs:%s", who );
+			return;
+	}
 	if( !rb || !sb || !reb->IsAlive() || !sf->IsAlive() || reb == sf )
 	{
 		Line( "args", false, "no living Rebel bot %s or Special Force bot %s", CMD_ARGV( 1 ), CMD_ARGV( 2 ));
@@ -220,6 +242,50 @@ void Cmd_TestGhostRebel_f( void )
 		g_t.fleesBase = g.fleesTotal;
 		g_t.resumesBase = g.resumesTotal;
 		Line( "setup", true, "rebel=%d sf=%d dist=%.2fm where=%s sf-yaw=%.0f", reb->entindex(), sf->entindex(), ( sf->pev->origin - reb->pev->origin ).Length() / kUnitsPerMeter, where, face );
+		return;
+	}
+	if( !strcmp( stage, "pair" ) && CMD_ARGC() >= 5 )
+	{
+		// a second Special Force dummy stands 150 u to the side of the first one, looking the same way (a charge on the first has another Special Force player within 20 m of him: a flash first, D10.7)
+		CBasePlayer *sf2 = (CBasePlayer *)UTIL_PlayerByIndex( atoi( CMD_ARGV( 4 )));
+		CTfBot *sb2 = sf2 ? tf_bot_manager::Find( sf2->entindex()) : nullptr;
+		if( !sb2 || !sf2->IsAlive() || sf2 == sf || sf2 == reb || sf2->m_tfTeam != tf_teams::Team::SpecialForce )
+		{
+			Line( "pair", false, "no living Special Force bot %s", CMD_ARGV( 4 ));
+			return;
+		}
+		UTIL_MakeVectors( sf->pev->v_angle );
+		Vector org;
+		bool placed = false;
+		const float offs[6] = { 150.0f, -150.0f, 110.0f, -110.0f, 200.0f, -200.0f };
+		for( int k = 0; k < 6 && !placed; k++ )
+		{
+			// a spot beside him that the Rebel bot can also see (a clear line from its eye)
+			TraceResult tr;
+			if( !FloorSpot( sf->pev->origin + gpGlobals->v_right * offs[k] - Vector( 0, 0, 36 ), sf2, org ))
+				continue;
+			UTIL_TraceLine( reb->pev->origin + reb->pev->view_ofs, org + Vector( 0, 0, 28 ), ignore_monsters, reb->edict(), &tr );
+			placed = tr.flFraction >= 1.0f;
+		}
+		if( !placed )
+		{
+			Line( "pair", false, "no floor beside the dummy" );
+			return;
+		}
+		sf2->RemoveAllItems( FALSE );
+		if( const tf_weapon_registry::WeaponEntry *kn = tf_weapon_registry::FindByCode( "knife" ))
+		{
+			sf2->TF_GiveWeapon( *kn );
+			sf2->SelectItem( kn->classname, tf_weapon_switch::How::Instant );
+		}
+		UTIL_SetOrigin( sf2, org );
+		sf2->pev->velocity = g_vecZero;
+		sf2->pev->flags &= ~( FL_NOTARGET | FL_GODMODE );
+		sb2->ClearKnowledge();
+		sb2->SetPaused( true );
+		sb2->SetStand( true );
+		Face( sf2, sb2, sf->pev->v_angle.y );
+		Line( "pair", true, "second dummy %d is %.1f m from the first", sf2->entindex(), ( sf2->pev->origin - sf->pev->origin ).Length() / kUnitsPerMeter );
 		return;
 	}
 	if( !strcmp( stage, "goal" ) && CMD_ARGC() >= 5 )
@@ -313,7 +379,7 @@ void Cmd_TestGhostRebel_f( void )
 		const char *what = CMD_ARGV( 4 );
 		if( !strcmp( what, "walk" ))
 		{
-			Line( "walk", g_t.maxSpeed > 20.0f && g_t.maxSpeed <= 75.0f, "top-speed=%.1f u/s (walk 68.75, silent up to 75, and moving) nearest-sf=%.1fm", g_t.maxSpeed, g.nearestU > 1e8f ? -1.0f : g.nearestU / kUnitsPerMeter );
+			Line( "walk", g_t.walkSecs > 1.0f && g_t.maxWalkSpeed > 20.0f && g_t.maxWalkSpeed <= 75.0f, "top-speed-while-walk-cap-on=%.1f u/s over %.1f s (walk 68.75, silent up to 75, and moving) nearest-sf=%.1fm", g_t.maxWalkSpeed, g_t.walkSecs, g.nearestU > 1e8f ? -1.0f : g.nearestU / kUnitsPerMeter );
 			return;
 		}
 		if( !strcmp( what, "run" ))
@@ -331,6 +397,11 @@ void Cmd_TestGhostRebel_f( void )
 			Line( "nocharge", g.chargesTotal == g_t.chargesBase && sf->pev->health >= g_t.sfHealth, "attacks=%d dummy-health=%.0f dist=%.2fm top-speed=%.1f", g.chargesTotal - g_t.chargesBase, sf->pev->health, distM, g_t.maxSpeed );
 			return;
 		}
+		if( !strcmp( what, "flash" ))
+		{
+			Line( "flash", g.flashesTotal > 0, "flashes=%d charges=%d", g.flashesTotal, g.chargesTotal - g_t.chargesBase );
+			return;
+		}
 		if( !strcmp( what, "still" ))
 		{
 			Line( "still", g_t.stillSeen, "stood-still=%d isghost=%d", g_t.stillSeen ? 1 : 0, tf_ghost_server::IsGhost( reb ) ? 1 : 0 );
@@ -343,42 +414,13 @@ void Cmd_TestGhostRebel_f( void )
 		}
 		if( !strcmp( what, "spot" ))
 		{
-			bool visible = true;
-			Vector floor = reb->pev->origin;
-			if( g.fleeNode >= 0 )
-			{
-				floor = tf_nav_world::ToVector( tf_nav_world::Graph().At( g.fleeNode ).floor );
-				TraceResult tr;
-				UTIL_TraceLine( sf->EyePosition(), floor + Vector( 0, 0, 36 ), ignore_monsters, nullptr, &tr );
-				visible = tr.flFraction >= 1.0f;
-			}
-			const Vector feet = reb->pev->origin + Vector( 0, 0, reb->pev->mins.z );
-			const float flat = sqrtf(( floor.x - feet.x ) * ( floor.x - feet.x ) + ( floor.y - feet.y ) * ( floor.y - feet.y ));
-			Line( "spot", g.flee == 2 && !visible && flat < 56.0f && g.fleePathU > 15.0f * kUnitsPerMeter, "flee-state=%d node=%d at-spot=%.0fu visible-from-dummy=%d path=%.1fm", g.flee, g.fleeNode, flat, visible ? 1 : 0, g.fleePathU / kUnitsPerMeter );
+			// captured by the per-frame tracker the moment the bot reached the spot (it waits there only until the quiet is over, the time it takes to get there varies with walking or running)
+			Line( "spot", g_t.spotCaptured && !g_t.spotVisible && g_t.spotFlat < 56.0f && g_t.spotSpeed < 5.0f && g.fleePathU > 15.0f * kUnitsPerMeter, "reached=%d node=%d at-spot=%.0fu speed-1s-later=%.1f visible-from-dummy=%d path=%.1fm", g_t.spotCaptured ? 1 : 0, g_t.spotNode, g_t.spotFlat, g_t.spotSpeed, g_t.spotVisible ? 1 : 0, g.fleePathU / kUnitsPerMeter );
 			return;
 		}
 		if( !strcmp( what, "resume" ))
 		{
 			Line( "resume", g.resumesTotal > g_t.resumesBase && g.flee == 0 && fabsf( g.lastQuiet - 10.0f ) < 1.5f, "resumes=%d quiet=%.1fs flee-state=%d", g.resumesTotal - g_t.resumesBase, g.lastQuiet, g.flee );
-			return;
-		}
-		if( !strcmp( what, "rush" ))
-		{
-			// the carrier is whichever Rebel bot holds the C4: every Rebel bot is asked
-			bool ok = false;
-			char who[120] = "";
-			for( int i = 1; i <= gpGlobals->maxClients; i++ )
-			{
-				CTfBot *ob = tf_bot_manager::Find( i );
-				CBasePlayer *op = ob ? (CBasePlayer *)UTIL_PlayerByIndex( i ) : nullptr;
-				if( !ob || !op || !op->IsAlive() || op->m_tfTeam != tf_teams::Team::Rebel )
-					continue;
-				const bool carrier = ob->MissionRole() == Role::Carry || ob->MissionRole() == Role::Rush;
-				if( carrier && ob->RebelNow().rush && ob->MoveCapNow() == 0.0f )
-					ok = true;
-				snprintf( who + strlen( who ), sizeof( who ) - strlen( who ), " bot%d(role=%s rush=%d cap=%.1f)", i, ob->RoleLogName(), ob->RebelNow().rush ? 1 : 0, ob->MoveCapNow());
-			}
-			Line( "rush", ok, "carrier runs:%s", who );
 			return;
 		}
 	}
@@ -417,8 +459,51 @@ void TF_GhostRebel_TestFrame( void )
 		g_t.on = false;
 		return;
 	}
+	if( CTfBot *rb = tf_bot_manager::Find( g_t.rebel ))
+	{
+		const CTfBot::GhostRebel &g = rb->RebelNow();
+		if( g.flee == 2 && !g_t.spotCaptured && g.fleeNode >= 0 )
+		{
+			// the moment the bot waits at the spot: is the spot out of the dummy's sight, how near is the bot to it
+			CBasePlayer *sf = (CBasePlayer *)UTIL_PlayerByIndex( g_t.sf );
+			const Vector floor = tf_nav_world::ToVector( tf_nav_world::Graph().At( g.fleeNode ).floor );
+			if( sf )
+			{
+				TraceResult tr;
+				UTIL_TraceLine( sf->EyePosition(), floor + Vector( 0, 0, 36 ), ignore_monsters, nullptr, &tr );
+				g_t.spotVisible = tr.flFraction >= 1.0f;
+			}
+			const Vector feet = reb->pev->origin + Vector( 0, 0, reb->pev->mins.z );
+			g_t.spotFlat = sqrtf(( floor.x - feet.x ) * ( floor.x - feet.x ) + ( floor.y - feet.y ) * ( floor.y - feet.y ));
+			g_t.spotNode = g.fleeNode;
+			g_t.spotAt = gpGlobals->time;
+			g_t.spotSpeed = 999.0f;
+			g_t.spotCaptured = true;
+		}
+		if( g_t.spotCaptured && g_t.spotSpeed > 998.0f && gpGlobals->time - g_t.spotAt >= 1.0f )
+			g_t.spotSpeed = sqrtf( reb->pev->velocity.x * reb->pev->velocity.x + reb->pev->velocity.y * reb->pev->velocity.y );
+	}
 	const float sp = sqrtf( reb->pev->velocity.x * reb->pev->velocity.x + reb->pev->velocity.y * reb->pev->velocity.y );
-	if( sp > g_t.maxSpeed && gpGlobals->time - g_t.setupAt > 1.0f )		// the first second is the teleport and the first look round
+	if( gpGlobals->time - g_t.setupAt > 1.0f )
+	{
+		CTfBot *wb = tf_bot_manager::Find( g_t.rebel );
+		if( !wb || wb->MoveCapNow() <= 0.0f )
+			g_t.capOnSince = -1.0f;
+		else
+		{
+			// the speed while the walk cap is on (a Special Force player known within 20 m or in a known view): the Rebel bot may run only when it is safe;
+			// the first 0.7 s after the cap comes on are the braking from the run (friction)
+			if( g_t.capOnSince < 0.0f )
+				g_t.capOnSince = gpGlobals->time;
+			if( gpGlobals->time - g_t.capOnSince > 0.7f )
+			{
+				g_t.walkSecs += gpGlobals->frametime;
+				if( sp > g_t.maxWalkSpeed )
+					g_t.maxWalkSpeed = sp;
+			}
+		}
+	}
+	if( sp > g_t.maxSpeed && gpGlobals->time - g_t.setupAt > 2.0f )		// the first two seconds are the teleport and the first look round (it runs until it has seen the dummy)
 		g_t.maxSpeed = sp;
 	if( gpGlobals->time - g_t.setupAt > 0.5f && tf_ghost_server::IsStill( reb ))
 		g_t.stillSeen = true;

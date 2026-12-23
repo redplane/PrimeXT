@@ -239,6 +239,9 @@ public:
 		bool stalking = false;
 		int fleesTotal = 0, resumesTotal = 0, chargesTotal = 0, flashesTotal = 0, noSpotTotal = 0;
 		float lastResumeAt = -100.0f, lastFleeAt = -100.0f, lastQuiet = 0.0f, arrivedAt = -100.0f;
+		int rejected[8] = {}, nRejected = 0;		// flee spots the bot could not get nearer to (a link it cannot pass): not picked again this life
+		float bestSpotU = 1e9f, bestSpotAt = 0.0f, repickUntil = 0.0f, chargeStartAt = -100.0f, flashNextAt = 0.0f, fleeSkipAt = 0.0f;
+		int fleeSkip = 0;		// the candidates of the spot search already searched (the path budget of a frame is small)		// the nearest the bot has been to the spot and when
 	};
 	const GhostRebel &RebelNow( void ) const { return m_gr; }
 	float MoveCapNow( void ) const { return m_moveCap; }
@@ -287,6 +290,7 @@ private:
 	// P15cf.10 (tf_bot_ghost_run.cpp)
 	GhostRebel m_gr;
 	float m_moveCap = 0.0f;		// > 0: Send caps the horizontal command (D10.3: the walk)
+	bool m_capFree = false;		// this command is a jump, a ladder or a swim step: no cap
 	int PickFleeSpot( CBasePlayer *pl );		// D10.8: 1 chosen (m_gr.fleeNode), 0 none, -1 the path budget of this frame is spent (ask again)
 	void GhostRebelResume( float now, const char *why );
 	bool GhostAttackFire( CBasePlayer *pl, float dt, float now );	// D9.8: the fight at the attack point

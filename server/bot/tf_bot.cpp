@@ -103,7 +103,7 @@ void CTfBot::Send( CBasePlayer *pl, float forward, float side, float up, unsigne
 		yaw = m_fireYaw;
 		m_hasFire = false;
 	}
-	if( m_moveCap > 0.0f )
+	if( m_moveCap > 0.0f && !m_capFree )
 	{
 		// P15cf.10 (D10.3): a Rebel ghost bot walks unless it is safe to run: one cap turns every run of every step into the silent walk
 		const float h = sqrtf( forward * forward + side * side );
@@ -113,6 +113,7 @@ void CTfBot::Send( CBasePlayer *pl, float forward, float side, float up, unsigne
 			side *= m_moveCap / h;
 		}
 	}
+	m_capFree = false;
 	buttons |= m_extraButtons;		// P15ba.9: the blind burst of the Retreat task
 	m_extraButtons = 0;
 	if( m_wantReload )
@@ -607,6 +608,7 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 	unsigned short buttons = tf_bot::ButtonsFor( navStyle, onGround, false, false, false, false );
 	if( gpGlobals->time - m_jumpAt < 0.1f && FBitSet( pl->pev->flags, FL_ONGROUND ))
 		buttons |= tf_bot::kBtnJump;
+	m_capFree = s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump || s.style == MoveStyle::Ladder || s.style == MoveStyle::Swim;		// P15cf.10: a jump, a ladder and a swim need their own speed (the walk cap is for ground steps)
 	Send( pl, fwd, side, up, buttons, dt );
 }
 

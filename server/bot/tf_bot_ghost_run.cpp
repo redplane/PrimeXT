@@ -379,6 +379,7 @@ namespace
 constexpr float kHumanSeeGhostM = 30.0f;		// a human Special Force player sees a moving ghost's faint shimmer this far (his view cone and a clear line)
 constexpr float kCarrierBlockU = 118.0f;		// 3 m: the carrier fights only a target this near (he blocks the way), else it walks on and hides
 constexpr float kMeleeLatchU = 100.0f;			// within knife reach the fight goes on whatever the test says
+constexpr float kFlashDecide = 0.7f;			// s after a charge starts in which a flash can still be decided
 constexpr float kAtkLatch = 1.0f;			// a charge, once started, is kept this long (no dithering at the test's edge)
 constexpr float kFleeGiveUp = 40.0f;			// s: a flee that has not reached the spot hides where it stands
 constexpr float kRouteFactor = 1.3f;			// straight line -> path length to the bomb site (the risky-plant estimate)
@@ -475,6 +476,11 @@ int CTfBot::PickFleeSpot( CBasePlayer *pl )
 	{
 		if( i == from || !gr.NodeAllowed( i, tf_bot_nav::kMask ))
 			continue;
+		bool bad = false;
+		for( int k = 0; k < m_gr.nRejected; k++ )
+			bad = bad || m_gr.rejected[k] == i;
+		if( bad )
+			continue;
 		const Vector floor = tf_nav_world::ToVector( gr.At( i ).floor );
 		const float d = ( floor - feet ).Length();
 		if( d > kFleeSearchU || d < 150.0f )
@@ -501,13 +507,20 @@ int CTfBot::PickFleeSpot( CBasePlayer *pl )
 		cand[pos] = i;
 	}
 	static tf_nav::Path path;
+	// the path budget of a frame is small (8 searches): a candidate that was searched and found unusable is skipped on the next asks (m_gr.fleeSkip), so a long list is worked through over a few ticks
+	if( now - m_gr.fleeSkipAt > 3.0f )
+		m_gr.fleeSkip = 0;
 	int searches = 0;
-	for( int c = 0; c < nc && searches < 10; c++ )
+	for( int c = m_gr.fleeSkip; c < nc; c++ )
 	{
+		if( searches >= 5 )
+			return -1;
 		const tf_nav::SearchResult r = tf_nav_world::FindPath( from, cand[c], tf_bot_nav::kMask, &m_blacklist, now, path );
 		if( r == tf_nav::SearchResult::Busy )
 			return -1;
 		searches++;
+		m_gr.fleeSkip = c + 1;
+		m_gr.fleeSkipAt = now;
 		if( r != tf_nav::SearchResult::Found || path.count <= 0 )
 			continue;
 		float len = ( tf_nav_world::ToVector( gr.At( path.nodes[0] ).floor ) - feet ).Length();
@@ -535,8 +548,10 @@ int CTfBot::PickFleeSpot( CBasePlayer *pl )
 			continue;
 		m_gr.fleeNode = cand[c];
 		m_gr.fleePathU = len;
+		m_gr.fleeSkip = 0;
 		return 1;
 	}
+	m_gr.fleeSkip = 0;
 	return 0;
 }
 
@@ -618,13 +633,21 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 	// ---- D10.8: the flee ----
 	const int seen = tf_ghost_bot::SfSeenBy( me, now ) + ( hitRecently ? 1 : 0 );
 	const int aware = tf_ghost_bot::SfAware( me, now );
-	if( g.flee == 0 && now >= g.noSpotUntil && ShouldFlee( pl->pev->health, seen, aware, now - g.lastResume ))
+	if( g.flee == 0 && now >= g.noSpotUntil && ( now < g.repickUntil || ShouldFlee( pl->pev->health, seen, aware, now - g.lastResume )))
 	{
 		const int r = PickFleeSpot( pl );
+		if( r < 0 && now >= g.fleeLogAt )
+		{
+			g.fleeLogAt = now + 1.0f;
+			ALERT( at_aiconsole, "TFBOT ghost-flee slot=%d pick busy (the path budget of this frame is spent, asked again next tick)\n", m_index );
+		}
 		if( r == 1 )
 		{
 			g.flee = 1;
 			g.fleeStartAt = now;
+			g.bestSpotU = 1e9f;
+			g.bestSpotAt = now;
+			g.repickUntil = 0.0f;
 			g.lastFleeAt = now;
 			g.lastSenseAt = fmaxf( g.lastSenseAt, now );
 			g.fleesTotal++;
@@ -690,25 +713,21 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 					g.chargesTotal++;
 					const int vip = tf_mode::Active() ? tf_mode::Active()->VipIndex() : 0;
 					const char *w = ( vip > 0 && m_targetEnt == vip ) ? "vip" : ( !inHis ? ( off > 120.0f ? "behind" : "side" ) : ( g.fightBack ? "fight-back" : "busy" ));
-					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=%s dist=%.1f\n", m_index, m_targetEnt, w, dist / kUnitsPerMeter );
-					// D10.7: a target that is aware (a busy one in view), or has another Special Force player within 20 m: a flash before the charge
-					const bool needFlash = ( inHis || nearTarget ) && !g.fightBack;
-					if( needFlash && GrenadeCount( pl, GrenadeKind::Flash ) > 0 )
-					{
-						g.chargeWant = true;
-						g.flashWaitUntil = now + kFlashWaitMax;
-						g.thrownBase = ThrownTotal();
-					}
+					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=%s dist=%.1f known=%d near=%d\n", m_index, m_targetEnt, w, dist / kUnitsPerMeter, nk, nearTarget ? 1 : 0 );
+					g.chargeStartAt = now;
+				}
+				// D10.7: a target that is aware (a busy one in view), or has another Special Force player within 20 m of him (one that comes into view in the first
+				// kFlashDecide seconds of the charge counts too): a flash before the charge
+				if( now - g.chargeStartAt < kFlashDecide && !g.chargeWant && !g.fightBack && ( inHis || nearTarget ) && GrenadeCount( pl, GrenadeKind::Flash ) > 0 && now >= g.flashNextAt )
+				{
+					g.chargeWant = true;
+					g.flashWaitUntil = now + kFlashWaitMax;
+					g.flashNextAt = now + 6.0f;
+					g.thrownBase = ThrownTotal();
 				}
 				g.atkLatchUntil = now + kAtkLatch;
 			}
 			g.atkSafe = go || was;
-			if( g.chargeWant && ThrownTotal() > g.thrownBase )
-			{
-				g.flashesTotal++;
-				g.thrownBase = ThrownTotal();
-				ALERT( at_console, "TFBOT ghost-flash slot=%d target=%d\n", m_index, m_targetEnt );
-			}
 			// the carrier prefers walking and hiding over fighting: it fights only a target that blocks the way
 			const bool carrier = m_role == Role::Carry || m_role == Role::Rush;
 			if( carrier && !g.fightBack && dist > kCarrierBlockU )
@@ -719,7 +738,16 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 			}
 		}
 	}
-	if( g.atkTarget == 0 )
+	if( g.chargeWant && m_throw.active )
+		g.flashWaitUntil = fmaxf( g.flashWaitUntil, now + 0.5f );		// the throw in progress keeps the charge waiting
+	if( g.chargeWant && ThrownTotal() > g.thrownBase )
+	{
+		g.flashesTotal++;
+		g.thrownBase = ThrownTotal();
+		g.chargeWant = false;		// thrown: the charge goes on
+		ALERT( at_console, "TFBOT ghost-flash slot=%d target=%d\n", m_index, g.atkTarget );
+	}
+	if( g.atkTarget == 0 && !m_throw.active )
 		g.chargeWant = false;
 	if( g.chargeWant && ( now >= g.flashWaitUntil ))
 		g.chargeWant = false;
@@ -765,7 +793,26 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 			m_follower.Clear();
 			ALERT( at_console, "TFBOT ghost-flee slot=%d arrived spot=%d\n", m_index, g.fleeNode );
 		}
-		else
+		else if( flat < g.bestSpotU - 24.0f )
+		{
+			g.bestSpotU = flat;
+			g.bestSpotAt = now;
+		}
+		if( g.flee == 1 && flat >= 56.0f && now - g.bestSpotAt > 5.0f )
+		{
+			// no nearer to the spot for 5 s (a link it cannot pass): this spot is dropped and the next brain tick picks another one
+			if( g.nRejected < 8 )
+				g.rejected[g.nRejected++] = g.fleeNode;
+			ALERT( at_console, "TFBOT ghost-flee slot=%d spot=%d unreachable best=%.0f\n", m_index, g.fleeNode, g.bestSpotU );
+			g.flee = 0;
+			g.fleeNode = -1;
+			g.noSpotUntil = 0.0f;
+			g.repickUntil = now + 8.0f;		// the reason to flee is still there: the next tick picks another spot without asking again
+			m_follower.Clear();
+			m_goalNode = -1;
+			return false;
+		}
+		if( g.flee == 1 )
 		{
 			const bool done = WalkTo( pl, spot, dt, false );
 			if( now >= g.fleeLogAt )
