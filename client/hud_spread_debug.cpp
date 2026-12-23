@@ -26,6 +26,7 @@ extern void TF_Trigger_RegisterSelfTest( void );
 extern void TF_PlayerAnim_RegisterSelfTest( void );
 extern void TF_Mode_RegisterSelfTest( void );
 extern void TF_Ghost_RegisterSelfTest( void );
+extern void TF_ViewModelOpacity_RegisterSelfTest( void );	// P15cg.3
 extern void TF_Intermission_RegisterSelfTest( void );
 extern void TF_Vip_RegisterSelfTest( void );
 extern void TF_Version_RegisterSelfTest( void );
@@ -61,6 +62,7 @@ int CHudSpreadDebug::Init( void )
 	TF_PlayerAnim_RegisterSelfTest();
 	TF_Mode_RegisterSelfTest();	// P15b
 	TF_Ghost_RegisterSelfTest();	// P15cf.2
+	TF_ViewModelOpacity_RegisterSelfTest();	// P15cg.3
 	TF_Intermission_RegisterSelfTest();	// P15be.1
 	TF_Vip_RegisterSelfTest();	// P15ba.1
 	TF_Version_RegisterSelfTest();	// P15ax.1

@@ -342,6 +342,22 @@ SendDecision Decide( const edict_t *host, const edict_t *ent, int &renderAmt )
 	return SendDecision::Faded;
 }
 
+int ViewModelAmt( const CBasePlayer *pl )
+{
+	if( !pl || !IsGhost( pl ))
+		return -1;
+	const int idx = const_cast<CBasePlayer *>( pl )->entindex();
+	if( idx <= 0 || idx >= kMaxP )
+		return -1;
+	const int reveal = RevealMode();
+	if( reveal == 1 || reveal == 3 )
+		return 255;
+	tf_ghost_rules::GhostLook look = LookOf( const_cast<CBasePlayer *>( pl ), idx );
+	if( reveal == 2 )
+		look.still = false;
+	return tf_ghost_rules::ViewModelAmt( look );
+}
+
 int KillcamAmt( const CBasePlayer *pl )
 {
 	if( !pl || !IsGhost( pl ))

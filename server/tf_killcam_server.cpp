@@ -497,7 +497,7 @@ void EncodeTracks( const Build &b, tf_ghost_rules::View view, std::vector<std::v
 				if( view == tf_ghost_rules::View::Enemy ) { if( x.renderAmt == tf_ghost_rules::kRenderAmtStill ) continue; }
 				else y.renderAmt = (unsigned char)tf_ghost_rules::RenderAmt( tf_ghost_rules::kTeammateOpacity );
 			}
-			if( f.slot == b.killer ) y.renderAmt = 0;
+			// P15cg.3 (D3.6): the killer keeps his own recorded view model amount (0 opaque, 255 not drawn, 13 - 26 faded); he is never cut
 			samples.push_back( y );
 		}
 		if( f.slot != b.killer && samples.size() != f.samples.size())

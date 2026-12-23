@@ -45,6 +45,8 @@ struct GhostLook { bool still, ducking, onGround; float speed2d; float sinceStri
 float EnemyOpacity( const GhostLook &g );
 // P15cf.11 (D11.4): the sv_maxspeed a Ghost match needs: kGhostRunSpeed when matchOn and current < kGhostRunSpeed (NaN counts as too low), else 0 (leave it)
 float MaxSpeedCvarRaise( bool matchOn, float current );
+// P15cg.3 (D3.2): the ghost's own view model amount: 0 (not drawn) when EnemyOpacity < 0 (still), else RenderAmt( EnemyOpacity( g )): the Special Force view of him
+int ViewModelAmt( const GhostLook &g );
 int RenderAmt( float opacity );	// round( 255 x opacity ), clamped 0..255
 int RenderAmtFor( View v, const GhostLook &g );	// -1 = not sent; else the renderamt (Teammate 102, whatever the ghost does)
 }

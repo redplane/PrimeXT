@@ -2,6 +2,7 @@
 tf_ghost_test.cpp - Tactical Force P15cf.6: tf_test_ghost (test build only)
   tf_test_ghost equip [client#]   the equipment of every living player (or one): Rebel human / Rebel bot / Special Force
   tf_test_ghost view              (P15cf.7) a still ghost is not sent to Special Force, the opacity per state, the Rebel view, no shadow, the radar
+  tf_test_ghost viewmodel         (P15cg.3) the view model code of a ghost (still 1, walk 14, run 27, strike 27) and a Special Force player (0)
   tf_test_ghost speed             (P15cf.8) maxspeed and the tfgh key of every player against the ghost speed rule
   tf_test_ghost pickup <client#>  a Rebel touches a dropped AK-47, a weaponbox, an armoury AWP, an M61, a flashbang, a shield and the C4 (each pick-up is the real touch path)
 P15cf.7 and P15cf.8 add sub-commands. Lines: TFGHOSTTEST ok|FAIL <what>, and "tf_test_ghost: n passed, m failed".
@@ -27,6 +28,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/flashbang.h"
 #include "tf_radar.h"
 #include "weapons/tf_speed.h"
+#include "tf_viewmodel_opacity.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -344,6 +346,51 @@ void CmdView( void )
 	gv->flags = oldFlags;
 }
 
+// tf_test_ghost viewmodel (P15cg.3): the view model code of UpdateClientData for a ghost in every state, for a Special Force player, and for a dead ghost. The ghost's movement is set by the test and restored.
+void CmdViewModel( void )
+{
+	CBasePlayer *ghost = nullptr, *sf = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( !p ) continue;
+		if( tf_ghost_server::IsGhost( p )) { if( !ghost ) ghost = p; }
+		else if( p->m_tfTeam == tf_teams::Team::SpecialForce && p->IsAlive() && !sf ) sf = p;
+	}
+	if( !ghost || !sf )
+	{
+		ALERT( at_console, "TFGHOSTTEST FAIL viewmodel needs a living Rebel ghost and a living Special Force player (ghost=%d sf=%d)\n", ghost ? 1 : 0, sf ? 1 : 0 );
+		return;
+	}
+	entvars_t *gv = ghost->pev;
+	const Vector oldVel = gv->velocity;
+	const int oldFlags = gv->flags;
+	auto code = [&]( CBasePlayer *p ) { return tf_viewmodel_opacity::EncodeCode( tf_viewmodel_opacity::SelfAmt( tf_ghost_server::ViewModelAmt( p ), p->pev->rendermode, p->pev->renderamt )); };
+	auto set = [&]( float speed, bool ground, bool duck ) { gv->velocity = Vector( speed, 0, 0 ); gv->flags = ( oldFlags & ~( FL_ONGROUND | FL_DUCKING )) | ( ground ? FL_ONGROUND : 0 ) | ( duck ? FL_DUCKING : 0 ); gv->groundentity = nullptr; };
+	const float now = gpGlobals->time;
+	Check( code( sf ) == 0 && tf_ghost_server::ViewModelAmt( sf ) == -1, "a Special Force player's view model code is 0 (opaque)" );
+	set( 0, true, false );
+	tf_ghost_server::DevSetState( ghost, true, -1.0f );
+	Check( code( ghost ) == 1, "a still ghost: code 1 (not drawn) (code=%d)", code( ghost ));
+	tf_ghost_server::DevSetState( ghost, false, -1.0f );
+	set( 68.75f, true, false );
+	Check( code( ghost ) == 14, "a ghost at 68.75 u/s: code 14 (13) (code=%d)", code( ghost ));
+	set( 250.0f, true, false );
+	Check( code( ghost ) == 27, "a ghost at 250 u/s: code 27 (26) (code=%d)", code( ghost ));
+	set( 140, true, true );
+	Check( code( ghost ) == 14, "a crouch-moving ghost: code 14 (code=%d)", code( ghost ));
+	set( 0, true, false );
+	tf_ghost_server::DevSetState( ghost, true, -1.0f );
+	tf_ghost_server::OnStrike( ghost );
+	tf_ghost_server::DevSetState( ghost, true, now );
+	Check( code( ghost ) == 27, "a still ghost just after a strike: code 27 (code=%d)", code( ghost ));
+	tf_ghost_server::DevSetState( ghost, true, now - 1.5f );
+	Check( code( ghost ) == 1, "1.5 s after the strike a still ghost is code 1 again (code=%d)", code( ghost ));
+	tf_ghost_server::DevSetState( ghost, false, -1.0f );
+	gv->velocity = oldVel;
+	gv->flags = oldFlags;
+}
+
 // tf_test_ghost speed (P15cf.8): every player's real maxspeed and physics key against the rule: a living ghost has the key "1" and the ghost run factor x the Special Force speed under the same weapon
 // penalty (P15cf.11: 250 with the knife, the shield's speed x 250 / 147.5 = 199.15); everybody else has "0" (or no key) and today's speed; a dead player has maxspeed 0 and "0". Run it again after a kill, a team
 // change or a shield pick-up to see the key follow. Not valid during the round freeze or a plant (maxspeed 1).
@@ -391,9 +438,11 @@ void Cmd_TestGhost_f( void )
 		CmdView();
 	else if( !strcmp( what, "speed" ))
 		CmdSpeed();
+	else if( !strcmp( what, "viewmodel" ))
+		CmdViewModel();
 	else
 	{
-		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup, view, speed)\n", what );
+		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup, view, speed, viewmodel)\n", what );
 		return;
 	}
 	ALERT( at_console, "tf_test_ghost %s: %d passed, %d failed\n", what, g_passed, g_failed );

@@ -11,6 +11,7 @@
 
 #include "hud.h"
 #include "tf_killcam_client.h"
+#include "tf_viewmodel_opacity_client.h"
 #include "utils.h"
 #include "tf_spectate_client.h"
 #include "tf_spectate_rules.h"
@@ -120,6 +121,8 @@ void DLLEXPORT HUD_TxferLocalOverrides( struct entity_state_s *state, const stru
 	gHUD.m_iViewModelIndex = client->viewmodel;
 	TF_NoteServerPendingSwitch( (int)client->vuser3.x );	// P15p: the weapon being switched to during a holster
 	TF_NetModel_LogView( client->viewmodel );	// P13n
+
+	tf_viewmodel_opacity_client::NoteServer( (int)client->vuser2.x );	// P15cg.3: the view model takes the player's opacity
 
 	// Spectator
 	state->iuser1 = client->iuser1;

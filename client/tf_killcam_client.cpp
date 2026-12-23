@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "r_efx.h"
 #include "tf_killcam.h"
 #include "tf_ghost_rules.h"
+#include "tf_viewmodel_opacity.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/tf_grenade.h"
@@ -482,6 +483,20 @@ bool CurrentZoom( ReplayZoom &out )
 		gEngfuncs.Con_DPrintf( "TFKILLCAM client scope %s t=%.2f weapon=%d fov=%d\n", scoped ? "on" : "off", t, (int)s.weaponId, (int)s.fov );
 	}
 	return true;
+}
+
+bool KillerViewAmt( float t, int &amt )
+{
+	Sample s;
+	if( !KillerSample( t, s ))
+		return false;
+	amt = tf_viewmodel_opacity::FromKillcamSample( (int)s.renderAmt );
+	return true;
+}
+
+bool KillerViewAmtNow( int &amt )
+{
+	return Active() && KillerViewAmt( PlayTime(), amt );
 }
 
 void CalcRefdef( struct ref_params_s *pparams )
