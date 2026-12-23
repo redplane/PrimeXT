@@ -20,6 +20,7 @@ GNU General Public License for more details.
 #include "r_studioint.h"
 #include "pm_movevars.h"
 #include "gl_studio.h"
+#include "tf_instance_handle.h"
 #include "gl_sprite.h"
 #include "event_api.h"
 #include <mathlib.h>
@@ -266,6 +267,16 @@ bool CStudioModelRenderer :: StudioSetupInstance( void )
 		// hotfix for bug when worldspawn == RI->currententity but why???
 		return false; 
 	}
+	// P15cg.8: a handle that is stale (kept across a map change by an entity of the game DLL), zero (a zeroed cl_entity_t names the first slot) or that names a slot now owned by another
+	// entity is never used: the entity gets an instance of its own (two entities sharing one instance freed or reallocated its materials under each other)
+	if( RI->currententity->modelhandle != INVALID_HANDLE )
+	{
+		const int h = RI->currententity->modelhandle;
+		const bool live = m_ModelInstances.IsValidIndex( h );
+		if( !tf_instance_handle::Owns( h, live, live ? (const void *)m_ModelInstances[h].m_pEntity : nullptr, RI->currententity ))
+			RI->currententity->modelhandle = INVALID_HANDLE;
+	}
+
 	if( RI->currententity->modelhandle == INVALID_HANDLE )
 	{
 		RI->currententity->modelhandle = m_ModelInstances.AddToTail();
@@ -363,7 +374,8 @@ void CStudioModelRenderer :: DestroyAllModelInstances( void )
 	m_fShootDecal = false;
 
 	// NOTE: should destroy in reverse-order because it's linked list not array!
-	for( int i = m_ModelInstances.Count(); --i >= 0; )
+	// P15cg.8: the indices of the list are sparse after removals: sweep to MaxElementIndex (a live instance at an index >= Count() was never destroyed and kept a stale entity and its materials across the map change)
+	for( int i = tf_instance_handle::SweepEnd( m_ModelInstances.Count(), m_ModelInstances.MaxElementIndex()); --i >= 0; )
 		DestroyInstance( i );
 }
 

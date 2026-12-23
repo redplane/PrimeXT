@@ -18,6 +18,7 @@ namespace tf_killcam_client
 {
 void Init( void );					// HOOK the TFKillcam message
 void Reset( void );					// a new level / connection
+void InvalidateModelHandles( void );	// P15cg.8: Mod_PrepareModelInstances: the replay entities (brush, grenade) forget their renderer instance handles
 bool Active( void );					// playing now
 bool HidesHud( void );
 struct ReplayZoom { bool active; int fov; int weaponId; float speed2D; bool ducking, onGround; };	// P15cc.4

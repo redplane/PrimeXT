@@ -29,6 +29,8 @@ GNU General Public License for more details.
 #include "vertex_fmt.h"
 #include "brush_material.h"
 #include "tf_load_entity.h"
+#include "../tf_back_weapon_draw.h"
+#include "../tf_killcam_client.h"
 
 static gl_world_t	worlddata;
 gl_world_t *world = &worlddata;
@@ -1976,6 +1978,9 @@ void Mod_PrepareModelInstances( void )
 	}
 
 	GET_VIEWMODEL()->modelhandle = INVALID_HANDLE;
+	// P15cg.8: the entities of the game DLL that live across a map change (the back weapons, the kill cam replay) were not in the engine array above: their handles would name destroyed slots
+	TF_BackWeapon_InvalidateModelHandles();
+	tf_killcam_client::InvalidateModelHandles();
 	memset( tr.draw_entities, 0, sizeof( tr.draw_entities ));
 }
 
