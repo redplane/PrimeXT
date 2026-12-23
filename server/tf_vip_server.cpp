@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_vip_server.h"
 #include "tf_vip_rules.h"
 #include "tf_ghost_server.h"
+#include "tf_ghost_rules.h"
 #include "tf_loadout_server.h"
 #include "tf_mode.h"
 #include "weapons/tf_weapon_registry.h"
@@ -93,7 +94,7 @@ bool RefusesBanned( CBasePlayer *pl, int weaponId, const char *classname )
 {
 	if( !Banned( pl, weaponId ))
 		return false;
-	if( tf_ghost_server::IsGhostTeam( pl ))	// P15cf.6 (D6.3): a Ghost Rebel's refusal has its own line
+	if( tf_ghost_server::WeaponBanned( pl, weaponId ))	// P15cf.6 (D6.3), P15cg.4 (D4.4): a refusal by the Ghost rule has its own line
 	{
 		tf_ghost_server::LogPickupRefused( pl, classname );
 		return true;
@@ -164,11 +165,17 @@ void EquipKit( CBasePlayer *pl, const char *why )
 	tf_loadout_server::Strip( pl, why ? why : "spawn" );
 
 	char given[256] = "";
+	const char *shieldSkipped = nullptr;
 	{
 		GrantScope grant;
 		for( int i = 0; i < tf_vip_rules::KitCount(); i++ )
 		{
 			const tf_vip_rules::KitItem &k = tf_vip_rules::KitAt( i );
+			if( !tf_ghost_rules::VipKitRowKept( k.classname, tf_ghost_server::MatchOn()))	// P15cg.4 (D4.6): no shield in the VIP kit of a Ghost match
+			{
+				shieldSkipped = k.classname;
+				continue;
+			}
 			if( !pl->TF_GiveNewItem( k.classname, false, k.grenadeCount ) && !Holds( pl, k.classname ))
 			{
 				ALERT( at_console, "TFVIP kit give-failed player=%d weapon=%s\n", pl->entindex(), k.classname );
@@ -186,6 +193,8 @@ void EquipKit( CBasePlayer *pl, const char *why )
 	pl->pev->armorvalue = (float)tf_vip_rules::kVipArmour;
 	pl->m_iTfArmorKind = (int)tf_loadout_choice::ArmorKind::KevlarHelmet;	// P15bv.3 (Q-VIP, human 2026-12-16): the VIP's 200 armour includes a helmet
 
+	if( shieldSkipped )
+		ALERT( at_console, "TFGHOST equip player=%d team=sf kept=%s removed=%s why=vip-kit\n", pl->entindex(), given, shieldSkipped );
 	ALERT( at_console, "TFVIP kit player=%d why=%s given=%s deagle-reserve=%d m61=%d flashbang=%d armour=%d active=%s profile-ignored=%d\n", pl->entindex(), why ? why : "spawn", given,
 		ReserveOf( pl, "weapon_deagle" ), ReserveOf( pl, "weapon_m61" ), ReserveOf( pl, "weapon_flashbang" ), (int)pl->pev->armorvalue,
 		pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none", profileIgnored ? 1 : 0 );

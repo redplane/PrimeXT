@@ -406,7 +406,20 @@ DevGrantScope::~DevGrantScope() { if( g_devGrant > 0 ) g_devGrant--; }
 bool ApplyLoadout( CBasePlayer *pl, tf_loadout_choice::Loadout &l )
 {
 	if( !IsGhostTeam( pl ))
+	{
+		// P15cg.4 (D4.3): a Special Force player of a Ghost match spawns without a shield; nothing else changes
+		if( !pl || !MatchOn())
+			return false;
+		const tf_loadout_choice::Choice *shield = l.slot[(int)tf_loadout_choice::Slot::Primary];
+		if( tf_ghost_rules::FilterSpecialForceLoadout( l ) == 0 )
+			return false;
+		char kept[256] = "";
+		for( int s = 0; s < tf_loadout_choice::kSlotCount; s++ )
+			if( l.slot[s] )
+				AppendClass( kept, 256, l.slot[s]->classname );
+		ALERT( at_console, "TFGHOST equip player=%d team=sf kept=%s removed=%s\n", pl->entindex(), kept[0] ? kept : "none", shield ? shield->classname : "" );
 		return false;
+	}
 	char before[tf_loadout_choice::kSlotCount][32];
 	for( int s = 0; s < tf_loadout_choice::kSlotCount; s++ )
 		snprintf( before[s], sizeof( before[s] ), "%s", l.slot[s] ? l.slot[s]->classname : "" );
@@ -428,11 +441,13 @@ bool WeaponBanned( const CBasePlayer *pl, int weaponId )
 	if( g_devGrant > 0 )
 		return false;
 #endif
-	if( !IsGhostTeam( pl ))
+	if( !pl || !MatchOn())
 		return false;
 	const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( weaponId );
 	if( !we )
 		return false;
+	if( !IsGhostTeam( pl ))
+		return !tf_ghost_rules::SpecialForceMayCarry( (int)we->weaponClass );	// P15cg.4 (D4.2): the Special Force never use a shield in a Ghost match
 	const tf_grenade::Def *gd = tf_grenade::DefFor( weaponId );
 	return !tf_ghost_rules::GhostMayCarry( (int)we->weaponClass, gd && gd->blastKind == tf_grenade::BlastKind::Frag, ShieldAllowed());
 }
