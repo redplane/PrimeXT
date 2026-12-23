@@ -167,17 +167,17 @@ SearchResult FindPath( const Graph &g, int start, int goal, AbilityMask m, const
 void EdgeBlacklist::Add( int from, int to, float until )
 {
 	int slot = -1;
-	for( int i = 0; i < 4; i++ )
+	for( int i = 0; i < m_cap; i++ )
 		if( m_e[i].used && m_e[i].from == from && m_e[i].to == to )
 			slot = i;						// refresh the same link
 	if( slot < 0 )
-		for( int i = 0; i < 4 && slot < 0; i++ )
+		for( int i = 0; i < m_cap && slot < 0; i++ )
 			if( !m_e[i].used )
 				slot = i;
 	if( slot < 0 )
 	{
 		slot = 0;							// full: replace the oldest
-		for( int i = 1; i < 4; i++ )
+		for( int i = 1; i < m_cap; i++ )
 			if( m_e[i].serial < m_e[slot].serial )
 				slot = i;
 	}
@@ -190,7 +190,7 @@ void EdgeBlacklist::Add( int from, int to, float until )
 
 bool EdgeBlacklist::Blocked( int from, int to, float now ) const
 {
-	for( int i = 0; i < 4; i++ )
+	for( int i = 0; i < m_cap; i++ )
 		if( m_e[i].used && m_e[i].from == from && m_e[i].to == to && now < m_e[i].until )
 			return true;
 	return false;
@@ -201,7 +201,7 @@ int EdgeBlacklist::ForgetTouching( const int *nodes, int count )
 	int n = 0;
 	if( !nodes || count <= 0 )
 		return 0;
-	for( int i = 0; i < 4; i++ )
+	for( int i = 0; i < m_cap; i++ )
 	{
 		if( !m_e[i].used )
 			continue;
@@ -216,9 +216,16 @@ int EdgeBlacklist::ForgetTouching( const int *nodes, int count )
 	return n;
 }
 
+void EdgeBlacklist::Remove( int from, int to )
+{
+	for( int i = 0; i < m_cap; i++ )
+		if( m_e[i].used && m_e[i].from == from && m_e[i].to == to )
+			m_e[i].used = false;
+}
+
 void EdgeBlacklist::Clear( void )
 {
-	for( int i = 0; i < 4; i++ )
+	for( int i = 0; i < m_cap; i++ )
 		m_e[i].used = false;
 	m_serial = 0;
 }

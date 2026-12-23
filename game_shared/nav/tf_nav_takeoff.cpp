@@ -34,4 +34,24 @@ bool TakeoffNow( float horizDist, bool wallAhead, bool clearAbove )
 		return true;
 	return wallAhead && clearAbove;
 }
+
+int LedgeHeights( float nodeRise, bool crouchJump, float *out, int maxOut )
+{
+	const float reach = crouchJump ? kJumpReachCrouch : kJumpReachStand;
+	int n = 0;
+	for( float h = ( nodeRise > 0.0f ? nodeRise : 0.0f ) + 2.0f; h <= reach + 0.001f && n < maxOut; h += kLedgeStep )
+		if( out )
+			out[n++] = h;
+		else
+			n++;
+	return n;
+}
+
+bool TakeoffAtLedge( float gap, float trueRise, bool crouchJump, float gravity, float runSpeed )
+{
+	const float reach = crouchJump ? kJumpReachCrouch : kJumpReachStand;
+	if( trueRise > reach )
+		return false;
+	return gap < TakeoffProbeDistance( trueRise, crouchJump, gravity, runSpeed );
+}
 }

@@ -18,6 +18,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_nav_search.h"
 #include "nav/tf_nav_follow.h"
 #include "nav/tf_nav_blockers.h"
+#include "nav/tf_nav_noprogress.h"
+#include "nav/tf_nav_takeoff.h"
 #include <string.h>
 #include <math.h>
 #include <vector>
@@ -719,6 +721,131 @@ void TestRealFile( void )
 	Check( c.allowedNodes == 442 && c.largest == 419, "P14b RealFile: foot-only usable 442 nodes, largest component 419" );
 }
 
+// ---- P15cg.1: the follower's remaining length, Resume, the 16-entry blacklist, the no-progress ledger, the ledge takeoff ----
+void TestFollowerRemaining( void )
+{
+	SearchScratch *sc = CreateScratch();
+	Path *p = new Path();
+	Graph *g = Line( 4 );		// x = 0, 100, 200, 300
+	FindPath( *g, 0, 3, kAbilityFootOnly, nullptr, *sc, *p );
+	FakeProbe probe;
+	probe.Set( false );
+	PathFollower f;
+	Check( Near( f.RemainingLength( *g, MakeVec3( 0, 0, 0 )), 0.0f ), "P15cg.1 Remaining: an inactive follower has 0 left" );
+	f.Start( *g, *p, kAbilityFootOnly, MakeVec3( 320, 0, 0 ), 0.0f, 1 );
+	f.Update( *g, At( 0, 50, 0, 0 ), &probe );
+	// feet (0,50): to node 0 = 50, then 100 + 100 + 100, then 20 to the final goal
+	Check( Near( f.RemainingLength( *g, MakeVec3( 0, 50, 0 )), 50.0f + 300.0f + 20.0f, 0.5f ), "P15cg.1 Remaining: feet to the target plus the links plus the final goal offset" );
+	f.Update( *g, At( 0, 0, 0, 0.1f ), &probe );		// node 0 reached: heads for node 1
+	Check( Near( f.RemainingLength( *g, MakeVec3( 0, 0, 0 )), 100.0f + 200.0f + 20.0f, 0.5f ), "P15cg.1 Remaining: after node 0 the first link has dropped out" );
+	int a = -1, b = -1;
+	Check( f.CurrentLink( a, b ) && a == 0 && b == 1, "P15cg.1 CurrentLink: the link being walked" );
+	f.Start( *g, *p, kAbilityFootOnly, MakeVec3( 320, 0, 0 ), 0.0f, 1 );
+	Check( !f.CurrentLink( a, b ), "P15cg.1 CurrentLink: none while heading for the first node" );
+	delete g;
+	delete p;
+	DestroyScratch( sc );
+}
+
+void TestFollowerResume( void )
+{
+	SearchScratch *sc = CreateScratch();
+	Path *p = new Path();
+	Graph *g = Line( 3 );
+	FindPath( *g, 0, 2, kAbilityFootOnly, nullptr, *sc, *p );
+	FakeProbe probe;
+	probe.Set( false );
+	PathFollower f;
+	f.Resume( 0.0f );
+	Check( !f.Active(), "P15cg.1 Resume: an empty follower stays inactive" );
+	f.Start( *g, *p, kAbilityFootOnly, MakeVec3( 200, 0, 0 ), 0.0f, 1 );
+	f.Update( *g, At( 500, 0, 0, 0.0f ), &probe );
+	Steer s = f.Update( *g, At( 500, 0, 0, 1.0f ), &probe );
+	Check( s.status == Steer::Status::Stuck && !f.Active(), "P15cg.1 Resume: a stuck follower is switched off" );
+	const int blockedTo = s.blockedTo;
+	f.Resume( 1.0f );
+	Check( f.Active() && f.CurrentNode() == blockedTo, "P15cg.1 Resume: active again on the same node" );
+	f.Update( *g, At( 500, 0, 0, 1.0f ), &probe );
+	s = f.Update( *g, At( 500, 0, 0, 2.0f ), &probe );
+	Check( s.status == Steer::Status::Stuck && s.blockedTo == blockedTo, "P15cg.1 Resume: a second stuck on the link reaches the report again" );
+	delete g;
+	delete p;
+	DestroyScratch( sc );
+}
+
+void TestFollowerReachBelow( void )
+{
+	SearchScratch *sc = CreateScratch();
+	Path *p = new Path();
+	Graph *g = Line( 3 );
+	FindPath( *g, 0, 2, kAbilityFootOnly, nullptr, *sc, *p );
+	FakeProbe probe;
+	probe.Set( false );
+	PathFollower f;
+	f.Start( *g, *p, kAbilityFootOnly, MakeVec3( 200, 0, 0 ), 0.0f, 1 );
+	Steer s = f.Update( *g, At( 0, 0, 64, 0.0f ), &probe );
+	Check( s.node == 0, "P15cg.1 ReachBelow: standing 64 u above a node is not reaching it (default)" );
+	FollowParams prm;
+	prm.reachBelow = true;
+	s = f.Update( *g, At( 0, 0, 64, 0.1f ), &probe, prm );
+	Check( s.node == 1, "P15cg.1 ReachBelow: over a node far below, a bot passes it" );
+	f.Start( *g, *p, kAbilityFootOnly, MakeVec3( 200, 0, 0 ), 0.0f, 1 );
+	s = f.Update( *g, At( 0, 0, -64, 0.0f ), &probe, prm );
+	Check( s.node == 0, "P15cg.1 ReachBelow: a node far above the feet is still not reached" );
+	f.Start( *g, *p, kAbilityFootOnly, MakeVec3( 200, 0, 0 ), 0.0f, 1 );
+	s = f.Update( *g, At( 60, 0, 64, 0.0f ), &probe, prm );
+	Check( s.node == 0, "P15cg.1 ReachBelow: not over the node (60 u away): not reached" );
+	delete g;
+	delete p;
+	DestroyScratch( sc );
+}
+
+void TestBlacklistCapacity( void )
+{
+	EdgeBlacklist b( 16 );
+	for( int i = 0; i < 16; i++ )
+		b.Add( i, i + 100, 1000.0f );
+	bool all = true;
+	for( int i = 0; i < 16; i++ )
+		all = all && b.Blocked( i, i + 100, 1.0f );
+	Check( all && b.Capacity() == 16, "P15cg.1 Blacklist: a 16-entry list holds 16" );
+	b.Add( 50, 51, 1000.0f );
+	Check( !b.Blocked( 0, 100, 1.0f ) && b.Blocked( 50, 51, 1.0f ) && b.Blocked( 1, 101, 1.0f ), "P15cg.1 Blacklist: the 17th replaces the oldest" );
+	b.Remove( 2, 102 );
+	Check( !b.Blocked( 2, 102, 1.0f ) && b.Blocked( 3, 103, 1.0f ), "P15cg.1 Blacklist: Remove drops one entry and leaves the rest" );
+	EdgeBlacklist lo( 0 ), hi( 40 );
+	Check( lo.Capacity() == 1 && hi.Capacity() == kMaxBlacklist, "P15cg.1 Blacklist: the capacity is clamped to 1..16" );
+	EdgeBlacklist def;
+	Check( def.Capacity() == 4, "P15cg.1 Blacklist: the default capacity stays 4" );
+}
+
+void TestNoProgressLedger( void )
+{
+	NoProgressLedger l;
+	Check( l.Report( 1, 2, 5 ) == 1 && l.Report( 1, 2, 5 ) == 1, "P15cg.1 Ledger: one reporter twice counts once" );
+	Check( l.Report( 1, 2, 7 ) == 2, "P15cg.1 Ledger: a second reporter makes two" );
+	Check( l.Report( 2, 1, 5 ) == 1, "P15cg.1 Ledger: the other direction is another link" );
+	int who[4] = {};
+	Check( l.Reporters( 1, 2, who, 4 ) == 2 && who[0] == 5 && who[1] == 7 && l.Reporters( 9, 9, who, 4 ) == 0, "P15cg.1 Ledger: Reporters lists the distinct players" );
+	Check( l.Report( -1, 2, 5 ) == 0 && l.Report( 1, 2, 0 ) == 0 && l.Report( 1, 2, 65 ) == 0, "P15cg.1 Ledger: bad arguments report 0" );
+	l.Clear();
+	Check( l.Report( 1, 2, 5 ) == 1 && l.Count() == 1, "P15cg.1 Ledger: Clear forgets everything" );
+}
+
+void TestTakeoffLedge( void )
+{
+	const float g = 800.0f;
+	Check( TakeoffAtLedge( 38.0f, 32.0f, false, g, 147.5f ) && !TakeoffAtLedge( 40.0f, 32.0f, false, g, 147.5f ), "P15cg.1 Ledge: a 32 u lip at 147.5 u/s jumps from 38 u, not from 40 u" );
+	Check( Near( TakeoffProbeDistance( 14.0f, false, g, 147.5f ), 24.4f, 0.3f ) && TakeoffAtLedge( 20.0f, 14.0f, false, g, 147.5f ) && !TakeoffAtLedge( 26.0f, 14.0f, false, g, 147.5f ), "P15cg.1 Ledge: the rise of the node (14 u) gives the old, short distance" );
+	Check( !TakeoffAtLedge( 0.0f, 50.0f, false, g, 147.5f ), "P15cg.1 Ledge: 50 u standing is above the 44 u reach: never" );
+	Check( TakeoffAtLedge( 10.0f, 50.0f, true, g, 147.5f ) && !TakeoffAtLedge( 80.0f, 50.0f, true, g, 147.5f ), "P15cg.1 Ledge: 50 u crouch-jumped is within the 62 u reach and its distance" );
+	Check( TakeoffProbeDistance( 32.0f, false, g, 68.75f ) < TakeoffProbeDistance( 32.0f, false, g, 147.5f ), "P15cg.1 Ledge: a slower bot jumps closer to the lip" );
+	float h[16];
+	const int n = LedgeHeights( 14.0f, false, h, 16 );
+	Check( n == 8 && Near( h[0], 16.0f ) && Near( h[1], 20.0f ) && Near( h[7], 44.0f ), "P15cg.1 Ledge: the clear-probe heights are 16, 20 ... 44" );
+	Check( LedgeHeights( 50.0f, false, h, 16 ) == 0 && LedgeHeights( 50.0f, true, h, 16 ) == 3, "P15cg.1 Ledge: no heights above the reach, a crouch-jump goes up to 62 (52, 56, 60)" );
+}
+
 void NavSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -729,6 +856,12 @@ void NavSelfTest_f( void )
 	TestNearest();
 	TestFollower();
 	TestBlacklist();
+	TestFollowerRemaining();		// P15cg.1
+	TestFollowerResume();
+	TestFollowerReachBelow();
+	TestBlacklistCapacity();
+	TestNoProgressLedger();
+	TestTakeoffLedge();
 	TestLinkBlockers();
 	TestFindPathLinkCost();
 	TestNavLimits();	// P15cb.7

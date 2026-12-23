@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "nav/tf_navmesh_world.h"
 #include "nav/tf_navmesh_debug.h"
 #include "nav/tf_nav_learn.h"
+#include "nav/tf_nav_noprogress.h"
 #include "weapons/tf_speed.h"
 #include <chrono>
 #include "npc/tf_npc_break_server.h"
@@ -52,6 +53,8 @@ bool g_building = false;
 int g_generation = 0;
 tf_nav_source::Source g_source = tf_nav_source::Source::None;
 tf_navmesh_compile::CompileReport g_report;
+tf_nav::NoProgressLedger g_noProgress;		// P15cg.1: the bots that made no progress on a link (two different bots close it for the map)
+tf_nav::NoProgressLedger g_stuckBots;		// P15cg.1: the bots that reported a link stuck (the short rule): two different bots count as two failures
 std::map<AbilityMask, std::vector<uint8_t>> g_learned;		// per ability mask: failures per from * kMaxLinks + slot
 
 tf_nav::Vec3 V( const Vector &v ) { return MakeVec3( v.x, v.y, v.z ); }
@@ -84,9 +87,10 @@ public:
 	AbilityMask mask = 0;
 	const EdgeBlacklist *own = nullptr;
 	float now = 0.0f;
+	bool ignoreLearned = false;		// P15cg.1: a fresh attempt ignores the map-wide blocks
 	bool Allowed( int from, int slot ) const override
 	{
-		if( tf_nav_world::LinkBlocked( mask, from, slot ))
+		if( !ignoreLearned && tf_nav_world::LinkBlocked( mask, from, slot ))
 			return false;
 		if( own && own->Blocked( from, g_graph.At( from ).links[slot].to, now ))
 			return false;
@@ -216,7 +220,7 @@ const tf_nav::IReachProbe &HullProbe( edict_t *agent )
 	return g_probe;
 }
 
-bool TakeoffReady( edict_t *agent, const Vector &feet, const Vector &target, bool crouchJump )
+bool TakeoffReady( edict_t *agent, const Vector &feet, const Vector &target, bool crouchJump, bool findLedgeTop, float runSpeed )
 {
 	Vector d( target.x - feet.x, target.y - feet.y, 0.0f );
 	const float dist = d.Length();
@@ -227,6 +231,31 @@ bool TakeoffReady( edict_t *agent, const Vector &feet, const Vector &target, boo
 	TraceResult tr;
 	const Vector a0( feet.x, feet.y, feet.z + kStepHeight + 1.0f + kStandOffset );
 	const float rise0 = target.z > feet.z ? target.z - feet.z : 0.0f;
+	if( findLedgeTop && dist > tf_nav::kTakeoffNear )
+	{
+		// P15cg.1: look for the real top of the ledge (the node may hang in the air over a lip higher than its floor says)
+		const float reach = crouchJump ? tf_nav::kJumpReachCrouch : tf_nav::kJumpReachStand;
+		if( rise0 + 2.0f <= reach )
+		{
+			const float gravity = CVAR_GET_FLOAT( "sv_gravity" );
+			const float speed = runSpeed > tf_speed::kMinMaxSpeed ? runSpeed : tf_speed::kMinMaxSpeed;
+			UTIL_TraceHull( a0, a0 + d * tf_nav::kLedgeLookMax, ignore_monsters, human_hull, agent, &tr );
+			const bool hit = tr.fStartSolid || tr.flFraction < 1.0f;
+			if( !hit )
+				return false;							// no ledge face within reach yet: walk on
+			const float gap = tr.fStartSolid ? 0.0f : tr.flFraction * tf_nav::kLedgeLookMax;
+			float heights[16];
+			const int nH = tf_nav::LedgeHeights( rise0, crouchJump, heights, 16 );
+			for( int i = 0; i < nH; i++ )
+			{
+				const Vector c( feet.x, feet.y, feet.z + heights[i] + kStandOffset );
+				UTIL_TraceHull( c, c + d * ( gap + tf_nav::kTakeoffProbe ), ignore_monsters, human_hull, agent, &tr );
+				if( !tr.fStartSolid && !tr.fAllSolid && tr.flFraction >= 1.0f )
+					return tf_nav::TakeoffAtLedge( gap, heights[i] - 2.0f, crouchJump, gravity, speed );
+			}
+			// nothing clear up to the reach: the old rule decides
+		}
+	}
 	const float look = tf_nav::TakeoffProbeDistance( rise0, crouchJump, CVAR_GET_FLOAT( "sv_gravity" ), tf_speed::kBaseMaxSpeed );
 	UTIL_TraceHull( a0, a0 + d * look, ignore_monsters, human_hull, agent, &tr );
 	const bool wall = tr.fStartSolid || tr.flFraction < 1.0f;
@@ -248,6 +277,8 @@ void LevelShutdown( void )
 	g_source = tf_nav_source::Source::None;
 	g_report = tf_navmesh_compile::CompileReport();
 	g_learned.clear();
+	g_noProgress.Clear();
+	g_stuckBots.Clear();
 	if( g_scratch )
 	{
 		DestroyScratch( g_scratch );
@@ -512,7 +543,7 @@ private:
 void ResetSearchBudget( void ) { g_searches = 0; }
 #endif
 
-tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out, const tf_nav::ILinkCost *cost, int dangerTeam )
+tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf_nav::EdgeBlacklist *own, float now, tf_nav::Path &out, const tf_nav::ILinkCost *cost, int dangerTeam, bool ignoreLearned )
 {
 	out.count = 0;
 	out.cost = 0.0f;
@@ -524,6 +555,7 @@ tf_nav::SearchResult FindPath( int from, int to, tf_nav::AbilityMask m, const tf
 	g_filter.mask = m;
 	g_filter.own = own;
 	g_filter.now = now;
+	g_filter.ignoreLearned = ignoreLearned;
 	const tf_nav::ILinkCost *base = cost ? cost : &g_clearOnly;
 	const DangerCost danger( base, dangerTeam );
 	const SearchResult r = tf_nav::FindPath( g_graph, from, to, m, &g_filter, tf_nav_learn::CostEnabled() && dangerTeam != tf_nav_danger::kNoDanger ? &danger : base, *g_scratch, out );
@@ -609,7 +641,7 @@ int BlockedCount( tf_nav::AbilityMask m )
 	return c;
 }
 
-bool ReportStuck( tf_nav::AbilityMask m, int from, int to )
+bool ReportStuck( tf_nav::AbilityMask m, int from, int to, int reporter )
 {
 	if( !g_loaded || !g_graph.Valid( from ))
 		return false;
@@ -632,12 +664,59 @@ bool ReportStuck( tf_nav::AbilityMask m, int from, int to )
 		if( t.empty())
 			t.assign( (size_t)g_graph.Count() * kMaxLinks, 0 );
 		uint8_t &f = t[(size_t)from * kMaxLinks + s];
-		if( f < 255 )
+		if( reporter > 0 )
+		{
+			// P15cg.1: a bot's failure counts once per bot: the same bot twice never closes a link for the map
+			const int distinct = g_stuckBots.Report( from, to, reporter );
+			if( distinct > (int)f )
+				f = (uint8_t)distinct;
+		}
+		else if( f < 255 )
 			f++;
 		char abil[64];
 		FormatAbilities( m, abil, sizeof( abil ));
 		ALERT( at_console, "TFNAV stuck from=%d to=%d abilities=%s failures=%d%s\n", from, to, abil, f, f >= kLearnFailures ? " blocked" : "" );
 		return false;
+	}
+	return false;
+}
+
+bool ReportNoProgress( tf_nav::AbilityMask m, int from, int to, int reporter )
+{
+	if( !g_loaded || !g_graph.Valid( from ))
+		return false;
+	const Node &n = g_graph.At( from );
+	for( int s = 0; s < n.linkCount; s++ )
+	{
+		if( n.links[s].to != to )
+			continue;
+		const int distinct = g_noProgress.Report( from, to, reporter );
+		if( distinct <= 0 )
+			return false;
+		int who[8];
+		const int nWho = g_noProgress.Reporters( from, to, who, 8 );
+		char list[48] = "";
+		for( int i = 0; i < nWho && i < 8; i++ )
+			sprintf( list + strlen( list ), "%s%d", i ? "," : "", who[i] );
+		const Vec3 a = g_graph.At( from ).floor, b = g_graph.At( to ).floor;
+		const bool block = distinct >= tf_nav::NoProgressLedger::kBlockReporters;
+		bool newly = false;
+		if( block )
+		{
+			std::vector<uint8_t> &t = g_learned[m];
+			if( t.empty())
+				t.assign( (size_t)g_graph.Count() * kMaxLinks, 0 );
+			uint8_t &f = t[(size_t)from * kMaxLinks + s];
+			if( f < kLearnFailures )
+			{
+				f = (uint8_t)kLearnFailures;
+				newly = true;
+			}
+		}
+		// both builds: a waypoint author finds the spot from this line
+		ALERT( at_console, "TFNAV no-progress from=%d to=%d at=(%.0f %.0f %.0f)->(%.0f %.0f %.0f) bots=%s source=%s %s\n", from, to, a.x, a.y, a.z, b.x, b.y, b.z, list,
+			tf_nav_source::Name( g_source ), block ? "blocked" : "reports=1" );
+		return newly;
 	}
 	return false;
 }

@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_combat.h"
 #include "bot/tf_bot_weapon_tactics.h"
 #include "bot/tf_bot_ghost.h"
+#include "bot/tf_bot_reroute.h"
 #include "weapons/tf_trigger_mode.h"
 #include "bot/tf_bot_sites.h"
 #include "bot/tf_bot_mission.h"
@@ -3967,6 +3968,119 @@ void TestCarrierMustRush( void )
 	Check( !strcmp( OpportunityName( Opportunity::GhostCharge ), "ghost-charge" ), "ghost charge: the opportunity name" );
 }
 
+// ---- P15cg.1: the no-progress rule, the failed stretch, the ladder ----
+void TestNoProgressWatch( void )
+{
+	using namespace tf_bot_reroute;
+	const LinkRef L1 = { 1, 2 };
+	Watch w;
+	bool hit = false;
+	float t = 0.0f;
+	Note( w, 7, 500.0f, L1, true, 0.0f );
+	for( int i = 0; i < 79; i++ ) { hit = hit || Note( w, 7, 480.0f, L1, true, 0.1f ); t += 0.1f; }
+	Check( !hit, "no-progress: 7.9 s counted with the route 20 u shorter (under 1 m) -> not yet" );
+	Check( Note( w, 7, 480.0f, L1, true, 0.1f ), "no-progress: 8.0 s counted -> no progress" );
+	Check( w.counted == 0.0f && w.best == 480.0f, "no-progress: the watch restarts after the report" );
+	Note( w, 7, 480.0f, { 5, 6 }, true, 0.1f );
+	Check( w.atBest.from == 5 && w.now.from == 5, "no-progress: after a report the old failed links are not kept (the link of the best is re-based)" );
+	Reset( w );
+	Note( w, 7, 500.0f, L1, true, 0.0f );
+	for( int i = 0; i < 7; i++ ) Note( w, 7, 500.0f, L1, true, 1.0f );
+	Note( w, 7, 460.0f, { 2, 3 }, true, 0.0f );
+	hit = false;
+	for( int i = 0; i < 7; i++ ) hit = hit || Note( w, 7, 460.0f, { 2, 3 }, true, 1.0f );
+	Check( !hit && w.atBest.from == 2, "no-progress: a 40 u drop at 7 s restarts the clock (nothing at 8 s)" );
+	Check( Note( w, 7, 460.0f, { 2, 3 }, true, 1.0f ), "no-progress: 8 s after the drop -> triggers" );
+	Reset( w );
+	Note( w, 7, 500.0f, L1, true, 0.0f );
+	hit = false;
+	for( int i = 0; i < 20; i++ ) hit = hit || Note( w, 7, 500.0f, L1, false, 1.0f );
+	Check( !hit && w.counted == 0.0f, "no-progress: 20 s that do not count (hold, fight, wait, lift) -> nothing" );
+	for( int i = 0; i < 5; i++ ) Note( w, 7, 500.0f, L1, true, 1.0f );
+	for( int i = 0; i < 10; i++ ) Note( w, 7, 500.0f, L1, false, 1.0f );
+	Check( Near( w.counted, 5.0f ) && Note( w, 7, 500.0f, L1, true, 3.0f ), "no-progress: the counted time is kept while paused (5 + 3 s triggers)" );
+	Reset( w );
+	Note( w, 7, 500.0f, L1, true, 0.0f );
+	for( int i = 0; i < 7; i++ ) Note( w, 7, 500.0f, L1, true, 1.0f );
+	hit = Note( w, 8, 500.0f, L1, true, 1.0f );
+	Check( !hit && w.goal == 8 && w.counted == 0.0f, "no-progress: a goal change at 7 s restarts the watch" );
+	Reset( w );
+	Note( w, 7, 500.0f, L1, true, 0.0f );
+	for( int i = 0; i < 4; i++ ) Note( w, 7, 500.0f, L1, true, 1.0f );
+	Rebase( w, 900.0f );
+	hit = false;
+	for( int i = 0; i < 3; i++ ) hit = hit || Note( w, 7, 900.0f, L1, true, 1.0f );
+	Check( !hit && Note( w, 7, 900.0f, L1, true, 1.0f ), "no-progress: a re-plan to a longer route keeps the counted time (triggers at 8 s total)" );
+	Reset( w );
+	Note( w, 7, 500.0f, L1, true, 0.0f );
+	Note( w, 7, 500.0f, L1, true, 4.0f );
+	Note( w, 7, std::numeric_limits<float>::quiet_NaN(), L1, true, 4.0f );
+	Check( Near( w.counted, 4.0f ) && w.best == 500.0f, "no-progress: a NaN remaining changes nothing" );
+	Reset( w );
+	float rem = 1000.0f;
+	hit = false;
+	Note( w, 7, rem, L1, true, 0.0f );
+	for( int i = 0; i < 100; i++ ) { rem -= 5.0f; hit = hit || Note( w, 7, rem, L1, true, 0.1f ); }
+	Check( !hit, "no-progress: a bot falling or climbing toward the goal (50 u/s) never triggers" );
+}
+
+void TestFailedStretch( void )
+{
+	using namespace tf_bot_reroute;
+	LinkRef out[kMaxFailedLinks];
+	Watch w;
+	w.atBest = w.now = { 3, 4 };
+	Check( FailedStretch( w, out ) == 1 && out[0].from == 3 && out[0].to == 4, "failed stretch: the same link at best and now -> 1 link" );
+	w.now = { 4, 5 };
+	Check( FailedStretch( w, out ) == 2 && out[1].from == 4, "failed stretch: two links -> 2" );
+	w.atBest = { -1, 3 };
+	Check( FailedStretch( w, out ) == 1 && out[0].from == 4, "failed stretch: a link with no start node is dropped" );
+	w.now = { -1, -1 };
+	Check( FailedStretch( w, out ) == 0, "failed stretch: no link -> 0" );
+}
+
+void TestLadder( void )
+{
+	using namespace tf_bot_reroute;
+	Ladder l;
+	Facts f = { false, true, true };
+	Check( Next( l, 5, f, 10.0f ) == Step::Reroute, "ladder: a route that avoids the failed links -> Reroute" );
+	f = { false, false, true };
+	Check( Next( l, 5, f, 10.0f ) == Step::OtherTarget, "ladder: no such route, another target of the mission -> OtherTarget" );
+	f = { false, false, false };
+	Check( Next( l, 5, f, 10.0f ) == Step::Retry && l.retried, "ladder: no route, no other target -> Retry once" );
+	f = { true, false, false };
+	Check( Next( l, 5, f, 11.0f ) == Step::None && l.retried, "ladder: a busy search decides nothing and changes nothing" );
+	f = { false, false, false };
+	Check( Next( l, 5, f, 20.0f ) == Step::Wait && Near( l.waitUntil, 25.0f ) && Waiting( l, 24.9f ) && !Waiting( l, 25.0f ), "ladder: after the retry -> Wait 5 s" );
+	f = { false, true, false };
+	Check( Next( l, 5, f, 26.0f ) == Step::Reroute, "ladder: the cycle starts over after the wait" );
+	f = { false, false, false };
+	Next( l, 5, f, 30.0f );
+	Check( l.retried && Next( l, 6, f, 31.0f ) == Step::Retry && l.goal == 6, "ladder: a goal change resets the ladder (a new Retry)" );
+	LinkRef links[6] = { { 1, 2 }, { 2, 3 }, { 3, 4 }, { 4, 5 }, { 5, 6 }, { -1, 7 } };
+	Ladder k;
+	AddLinks( k, links, 6 );
+	Check( k.nLinks == kMaxLadderLinks && k.links[0].from == 2 && k.links[3].from == 5, "ladder: AddLinks keeps at most 4, the oldest dropped, a link with no start never kept" );
+	AddLinks( k, links + 4, 1 );
+	Check( k.nLinks == kMaxLadderLinks, "ladder: a link already kept is not added twice" );
+}
+
+void TestWalkKindNames( void )
+{
+	using namespace tf_bot_reroute;
+	bool ok = true;
+	for( int a = 0; a < (int)WalkKind::Count; a++ )
+	{
+		const char *na = WalkKindName( (WalkKind)a );
+		ok = ok && na && na[0] && strcmp( na, "?" );
+		for( int b = a + 1; b < (int)WalkKind::Count; b++ )
+			ok = ok && strcmp( na, WalkKindName( (WalkKind)b ));
+	}
+	Check( ok, "walk kinds: every kind has a distinct name" );
+	Check( !strcmp( StepName( Step::Reroute ), "reroute" ) && !strcmp( StepName( Step::OtherTarget ), "other-target" ) && !strcmp( StepName( Step::Wait ), "wait" ), "walk kinds: the step names" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -4085,6 +4199,10 @@ void BotSelfTest_f( void )
 	TestFleeSpotAndResume();
 	TestCarrierMustRush();
 	TestGhostStepRuns();
+	TestNoProgressWatch();		// P15cg.1
+	TestFailedStretch();
+	TestLadder();
+	TestWalkKindNames();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

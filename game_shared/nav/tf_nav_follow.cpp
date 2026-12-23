@@ -53,6 +53,42 @@ void PathFollower::NoteReplan( bool succeeded )
 		m_failedReplans++;
 }
 
+void PathFollower::Resume( float now )
+{
+	if( m_count <= 0 || m_idx >= m_count )
+		return;
+	m_active = true;
+	m_progressInit = false;
+	m_progressTime = now;
+}
+
+float PathFollower::RemainingLength( const Graph &g, const Vec3 &feet ) const
+{
+	if( !m_active || m_idx >= m_count || !g.Valid( m_nodes[m_idx] ))
+		return 0.0f;
+	const Vec3 head = m_targetSet ? m_target : g.At( m_nodes[m_idx] ).floor;
+	float len = Dist3( feet, head );
+	Vec3 at = g.At( m_nodes[m_idx] ).floor;
+	for( int i = m_idx + 1; i < m_count; i++ )
+	{
+		if( !g.Valid( m_nodes[i] ))
+			break;
+		const Vec3 nx = g.At( m_nodes[i] ).floor;
+		len += Dist3( at, nx );
+		at = nx;
+	}
+	return len + Dist3( at, m_finalGoal );
+}
+
+bool PathFollower::CurrentLink( int &from, int &to ) const
+{
+	if( !m_active || m_idx <= 0 || m_idx >= m_count )
+		return false;
+	from = m_nodes[m_idx - 1];
+	to = m_nodes[m_idx];
+	return true;
+}
+
 int PathFollower::RemainingWindow( int *nodes, int maxNodes ) const
 {
 	if( !m_active || !nodes || maxNodes <= 0 )
@@ -171,7 +207,7 @@ Steer PathFollower::Update( const Graph &g, const AgentState &a, const IReachPro
 	if( reach < prm.minReach )
 		reach = prm.minReach;
 	const float dz = a.feet.z - cur.floor.z;
-	if( Dist2( a.feet, cur.floor ) <= reach && ( dz < 0 ? -dz : dz ) <= prm.reachZ )
+	if( Dist2( a.feet, cur.floor ) <= reach && ( ( dz < 0 ? -dz : dz ) <= prm.reachZ || ( prm.reachBelow && dz > prm.reachZ )))
 	{
 		if( m_idx + 1 >= m_count )
 		{

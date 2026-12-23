@@ -810,6 +810,7 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 		}
 		if( g.flee == 1 )
 		{
+			m_walkKind = tf_bot_reroute::WalkKind::Flee;
 			const bool done = WalkTo( pl, spot, dt, false );
 			if( now >= g.fleeLogAt )
 			{

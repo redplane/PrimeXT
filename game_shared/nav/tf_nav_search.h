@@ -28,17 +28,22 @@ SearchResult FindPath( const Graph &g, int start, int goal, AbilityMask m, const
 // P14g: the same with a per-agent link view: a link the cost does not allow is skipped, its ExtraCost is added to the link length (nullptr = no change)
 SearchResult FindPath( const Graph &g, int start, int goal, AbilityMask m, const IEdgeFilter *filter, const ILinkCost *cost, SearchScratch &scratch, Path &out );
 
-// A short list of links an agent avoids until a time (capacity 4; the oldest entry is replaced when full)
+// A short list of links an agent avoids until a time (capacity 4 by default, up to kMaxBlacklist; the oldest entry is replaced when full)
+constexpr int kMaxBlacklist = 16;
 class EdgeBlacklist
 {
 public:
+	explicit EdgeBlacklist( int capacity = 4 ) : m_cap( capacity < 1 ? 1 : ( capacity > kMaxBlacklist ? kMaxBlacklist : capacity )) {}
+	void Remove( int from, int to );						// P15cg.1: drops one link
+	int Capacity( void ) const { return m_cap; }
 	void Add( int from, int to, float until );
 	bool Blocked( int from, int to, float now ) const;
 	void Clear( void );
 	int ForgetTouching( const int *nodes, int count );	// drops every entry whose from or to is one of the nodes (an NPC died there: the spot is free); returns how many
 private:
 	struct Entry { int from, to; float until; int serial; bool used; };
-	Entry m_e[4] = {};
+	Entry m_e[kMaxBlacklist] = {};
+	int m_cap = 4;
 	int m_serial = 0;
 };
 }

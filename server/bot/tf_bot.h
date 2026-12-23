@@ -31,6 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_cover.h"
 #include "bot/tf_bot_weapon_tactics.h"
 #include "bot/tf_bot_ghost.h"
+#include "bot/tf_bot_reroute.h"
 #include "nav/tf_nav_blockers.h"
 
 class CBasePlayer;
@@ -261,6 +262,23 @@ private:
 	void RunAlive( CBasePlayer *pl, float dt );
 	void RunHold( CBasePlayer *pl, float dt );
 	bool PlanTo( CBasePlayer *pl, int goal );
+	// P15cg.1: the same search, its result returned; Found starts the follower. ignoreLearned = a fresh attempt past the map-wide blocks (the Retry step)
+	tf_nav::SearchResult PlanToResult( CBasePlayer *pl, int goal, bool ignoreLearned );
+	// P15cg.1: no progress on a walk (tf_bot_reroute.h): the watch is fed by StepWalk, the failed stretch is avoided for the round, then the ladder
+	void NoteWalkProgress( CBasePlayer *pl, const tf_nav::Steer &s, float fwd, float side );
+	tf_bot_reroute::LinkRef m_rrFail[2];
+	int m_rrNFail = 0;
+	tf_bot_reroute::WalkKind m_rrKind = tf_bot_reroute::WalkKind::Roam;
+	void OnNoProgress( CBasePlayer *pl, bool again );
+	tf_bot_reroute::WalkKind CurrentWalkKind( void ) const;
+	bool OtherTarget( tf_bot_reroute::WalkKind k, bool apply );	// the D1.6 table: another target of the same mission (apply = take it); false = none
+	bool OtherSite( bool apply );
+	bool OtherVipZone( bool apply );
+	bool OtherRoam( bool apply );
+	bool OtherEscape( bool apply );
+	bool OtherFlee( bool apply );
+	void ClearRerouteRound( void );		// a new round, a spawn, a new graph: the round's avoids, the vetoes and the watch are gone
+	bool RerouteWaiting( void ) const { return tf_bot_reroute::Waiting( m_rrLadder, gpGlobals->time ); }
 	bool PickGoal( CBasePlayer *pl );
 	bool Replan( CBasePlayer *pl );
 	void HandleStuck( CBasePlayer *pl, const tf_nav::Steer &s );
@@ -380,7 +398,28 @@ private:
 	float m_strafeUntil = 0.0f, m_strafeDir = 1.0f;
 	float m_lastFrameTime = 0.0f;
 	tf_nav::PathFollower m_follower;
-	tf_nav::EdgeBlacklist m_blacklist;
+	tf_nav::EdgeBlacklist m_blacklist{ tf_nav::kMaxBlacklist };		// P15cg.1: 16 entries: the 30 s ones of the short stuck rule and the round's no-progress avoids
+	// P15cg.1: the no-progress rule
+	tf_bot_reroute::Watch m_rrWatch;
+	tf_bot_reroute::Ladder m_rrLadder;
+	float m_rrNextTick = 0.0f, m_rrLastAt = 0.0f, m_stuckAt = -100.0f;
+	bool m_rrPending = false;			// a no-progress decision waits for a free search slot
+	bool m_rrWaitActive = false;		// the 5 s wait of the ladder runs
+	tf_bot_reroute::WalkKind m_walkKind = tf_bot_reroute::WalkKind::Count;		// set by a walker just before WalkTo; Count = derive from the task
+	int m_walkSite = -1;				// the site the Site walk of this frame goes to
+	unsigned m_siteVeto = 0, m_vipZoneVeto = 0;		// the sites / VIP escape zones given up for the round (a bit each)
+#ifdef TF_DEV_TESTS
+	bool m_rrHeld = false;				// tf_dev_bot_hold_move: this frame's walk command is dropped
+public:
+	int RerouteCount( int what ) const;		// tests: 0 no-progress events, 1 reroute, 2 other-target, 3 retry, 4 wait
+	const tf_nav::EdgeBlacklist &Blacklist( void ) const { return m_blacklist; }
+	const tf_bot_reroute::Ladder &RerouteLadder( void ) const { return m_rrLadder; }
+	unsigned SiteVeto( void ) const { return m_siteVeto; }
+	int FollowNode( void ) const { return m_follower.CurrentNode(); }
+	int FollowPrev( void ) const { return m_follower.PrevNode(); }
+private:
+	int m_rrCount[5] = {};
+#endif
 	// phase B
 	tf_bot::Memory m_mem;
 	tf_bot::TaskStack m_tasks;

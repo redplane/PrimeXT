@@ -114,6 +114,13 @@ void CTfBot::Send( CBasePlayer *pl, float forward, float side, float up, unsigne
 		}
 	}
 	m_capFree = false;
+#ifdef TF_DEV_TESTS
+	if( m_rrHeld )
+	{
+		forward = side = up = 0.0f;		// tf_dev_bot_hold_move: the walk still means to move, the command is dropped
+		m_rrHeld = false;
+	}
+#endif
 	buttons |= m_extraButtons;		// P15ba.9: the blind burst of the Retreat task
 	m_extraButtons = 0;
 	if( m_wantReload )
@@ -167,7 +174,7 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 		m_viewPitch = 0.0f;
 		m_viewInit = true;
 		m_follower.Clear();
-		m_blacklist.Clear();
+		ClearRerouteRound();		// P15cg.1: the round's avoids end with the life (and, in the round modes, with the round)
 		m_goalNode = -1;
 		m_stuckSteps = 0;
 		m_state = tf_bot_nav::Available() ? Roam::NeedGoal : Roam::Hold;
@@ -241,12 +248,7 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 	}
 	if( m_state == Roam::Walking )
 	{
-		// P15bc.2: a roam walk that stays within 64 u of one spot for 15 s is abandoned (the stuck path follower does not always see a blocked link)
-		if( tf_bot_roam_server::Active() && m_roamProgress.Note( tf_bot::Vec3{ pl->pev->origin.x, pl->pev->origin.y, pl->pev->origin.z }, gpGlobals->time ))
-		{
-			AbandonRoamGoal( "no-progress" );
-			return;
-		}
+		// P15cg.1: the roam walk is watched by the no-progress rule of StepWalk like every walk (it replaces the P15bc.2 64 u / 15 s rule)
 		StepWalk( pl, dt );
 		return;
 	}
@@ -258,7 +260,7 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 void CTfBot::OnNavChanged( void )
 {
 	m_follower.Clear();
-	m_blacklist.Clear();
+	ClearRerouteRound();
 	m_goalNode = -1;
 	m_campNode = -1;
 	m_avoidGoal = -1;
@@ -386,13 +388,18 @@ bool CTfBot::PickGoal( CBasePlayer *pl )
 
 bool CTfBot::PlanTo( CBasePlayer *pl, int goal )
 {
+	return PlanToResult( pl, goal, false ) == SearchResult::Found;
+}
+
+SearchResult CTfBot::PlanToResult( CBasePlayer *pl, int goal, bool ignoreLearned )
+{
 	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
 	const int from = tf_nav_world::NearestReachableNode( feet, tf_bot_nav::kMask, m_edict );
 	if( from < 0 || !tf_nav_world::Graph().Valid( goal ))
-		return false;
+		return from < 0 ? SearchResult::BadStart : SearchResult::BadGoal;
 	Path *path = new Path();
 	static const BotBreakCost s_breakCost;
-	const SearchResult r = tf_nav_world::FindPath( from, goal, tf_bot_nav::kMask, &m_blacklist, gpGlobals->time, *path, &s_breakCost, (int)pl->m_tfTeam );		// P15cb.5: the learned danger of the bot's own team
+	const SearchResult r = tf_nav_world::FindPath( from, goal, tf_bot_nav::kMask, &m_blacklist, gpGlobals->time, *path, &s_breakCost, (int)pl->m_tfTeam, ignoreLearned );		// P15cb.5: the learned danger of the bot's own team
 	bool ok = false;
 	if( r == SearchResult::Found && path->count > 0 )
 	{
@@ -401,6 +408,7 @@ bool CTfBot::PlanTo( CBasePlayer *pl, int goal )
 		m_state = Roam::Walking;
 		m_stuckSteps = 0;
 		ok = true;
+		tf_bot_reroute::Rebase( m_rrWatch, m_follower.RemainingLength( tf_nav_world::Graph(), tf_nav_world::FromVector( feet )));		// P15cg.1: a re-plan to the same goal keeps the counted time (a goal change restarts the watch)
 		tf_nav_learn::LogPlan( m_index, (int)pl->m_tfTeam, *path );		// P15cb.5: the exposure of the route (the experiment's metric)
 		if( BotDebug() >= 1 )
 			ALERT( at_console, "TFBOT task slot=%d task=roam goal=%d from=%d nodes=%d\n", m_index, goal, from, path->count );
@@ -412,7 +420,9 @@ bool CTfBot::PlanTo( CBasePlayer *pl, int goal )
 	else if( BotDebug() >= 1 )
 		ALERT( at_console, "TFBOT task slot=%d task=roam goal=%d result=%s\n", m_index, goal, SearchResultName( r ));
 	delete path;
-	return ok;
+	if( r == SearchResult::Found && !ok )
+		return SearchResult::NoPath;
+	return r;
 }
 
 bool CTfBot::OrderGoto( int node )
@@ -438,10 +448,14 @@ bool CTfBot::Replan( CBasePlayer *pl )
 
 void CTfBot::HandleStuck( CBasePlayer *pl, const Steer &s )
 {
+	if( m_stuckSteps == 1 && gpGlobals->time - m_stuckAt > 4.0f )
+		m_stuckSteps = 0;		// P15cg.1: the first stuck of this link was a while ago: it is a new stuck
 	if( m_stuckSteps == 0 )
 	{
 		// SyPB CheckTerrain: jump once and strafe aside for a moment before giving up on the link
 		m_stuckSteps = 1;
+		m_stuckAt = gpGlobals->time;
+		m_follower.Resume( gpGlobals->time );		// P15cg.1: the follower stays on its path (a switched-off follower read as an arrival and the re-plan reset this counter)
 		m_strafeUntil = gpGlobals->time + 0.5f;
 		m_strafeDir = RANDOM_LONG( 0, 1 ) ? 1.0f : -1.0f;
 		m_jumpAt = gpGlobals->time;
@@ -457,7 +471,7 @@ void CTfBot::HandleStuck( CBasePlayer *pl, const Steer &s )
 	}
 	if( s.blockedFrom >= 0 && s.blockedTo >= 0 )
 	{
-		tf_nav_world::ReportStuck( tf_bot_nav::kMask, s.blockedFrom, s.blockedTo );
+		tf_nav_world::ReportStuck( tf_bot_nav::kMask, s.blockedFrom, s.blockedTo, pl->entindex());		// P15cg.1: two different bots close a link for the map
 		m_blacklist.Add( s.blockedFrom, s.blockedTo, gpGlobals->time + 30.0f );
 	}
 	if( BotDebug() >= 1 )
@@ -505,14 +519,33 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 	const AgentState as = { tf_nav_world::FromVector( feet ), tf_nav_world::FromVector( pl->pev->velocity ), FBitSet( pl->pev->flags, FL_ONGROUND ) != 0, gpGlobals->time };
 	FollowParams prm;
 	prm.blockers = &tf_nav_world::Blockers();
+	prm.reachBelow = true;		// P15cg.1: standing over a node far below (the lip over de_dust2_cz node 396): it is passed, not hopped over
 	if( gpGlobals->time - m_spaceHoldAt < 2.5f )
 		prm.stuckWindow = 3.0f;		// P15bb.5: a wait for a teammate is no sign of a blocked link
+	m_rrKind = m_walkKind != tf_bot_reroute::WalkKind::Count ? m_walkKind : CurrentWalkKind();
+	m_walkKind = tf_bot_reroute::WalkKind::Count;
+	if( m_rrWaitActive )
+	{
+		// P15cg.1: the 5 s wait of the ladder (the bot stands, a fight still goes on in the task above); then a fresh attempt past the map-wide blocks
+		if( RerouteWaiting())
+		{
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+			return;
+		}
+		m_rrWaitActive = false;
+		for( int i = 0; i < m_rrLadder.nLinks; i++ )
+			m_blacklist.Remove( m_rrLadder.links[i].from, m_rrLadder.links[i].to );
+		if( m_follower.GoalNode() >= 0 && PlanToResult( pl, m_follower.GoalNode(), true ) != SearchResult::Found )
+			m_follower.Resume( gpGlobals->time );
+	}
 	const Steer s = m_follower.Update( tf_nav_world::Graph(), as, &tf_nav_world::HullProbe( m_edict ), prm );
 	switch( s.status )
 	{
 	case Steer::Status::Idle:
 	case Steer::Status::Arrived:
 	{
+		m_rrWatch = tf_bot_reroute::Watch();		// P15cg.1: an arrival ends the watch and the ladder of that goal
+		m_rrLadder = tf_bot_reroute::Ladder();
 		if( m_tasks.Current().id != tf_bot::TaskId::Normal )
 		{
 			m_arrived = true;		// a task's walk is over (hunt, cover, pickup): the task decides what next
@@ -606,11 +639,12 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 		up = delta.z > 8.0f ? speed : ( delta.z < -8.0f ? -speed : 0.0f );
 	int navStyle = (int)s.style;
 	const bool onGround = FBitSet( pl->pev->flags, FL_ONGROUND ) != 0;
-	if(( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump ) && onGround && !tf_nav_world::TakeoffReady( pl->edict(), feet, target, s.style == MoveStyle::CrouchJump ))
+	if(( s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump ) && onGround && !tf_nav_world::TakeoffReady( pl->edict(), feet, target, s.style == MoveStyle::CrouchJump, true, pl->pev->velocity.Length2D()))
 		navStyle = (int)MoveStyle::Walk;		// P15cb.6: not at the ledge yet: walk on, the jump comes at the ledge
 	unsigned short buttons = tf_bot::ButtonsFor( navStyle, onGround, false, false, false, false );
 	if( gpGlobals->time - m_jumpAt < 0.1f && FBitSet( pl->pev->flags, FL_ONGROUND ))
 		buttons |= tf_bot::kBtnJump;
+	NoteWalkProgress( pl, s, fwd, side );		// P15cg.1: the remaining route must shrink by 1 m in 8 s of counted time
 	m_capFree = s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump || s.style == MoveStyle::Ladder || s.style == MoveStyle::Swim;		// P15cf.10: a jump, a ladder and a swim need their own speed (the walk cap is for ground steps)
 	Send( pl, fwd, side, up, buttons, dt );
 }
