@@ -39,19 +39,26 @@ static float SafeFactor( float f )
 	return ( f > 0.0f && f < 3.0e38f ) ? f : 1.0f;	// NaN, zero, negative, +inf count as 1
 }
 
-float GhostFactorFromKey( const char *value )
+SpeedFactors FactorsFromKey( const char *value )
 {
-	return ( value && value[0] == '1' && value[1] == '\0' ) ? kGhostSpeedFactor : 1.0f;
+	return ( value && value[0] == '1' && value[1] == '\0' ) ? kGhostFactors : kPlainFactors;
 }
 
-float CrouchMoveScale( float maxspeed, float speedFactor )
+float GhostFactorFromKey( const char *value )
+{
+	return FactorsFromKey( value ).run;
+}
+
+float CrouchMoveScale( float maxspeed, SpeedFactors f )
 {
 	if( !( maxspeed > 0.0f ) || IsFrozenSpeed( maxspeed ))	// no limit, NaN, negative, or the plant / defuse freeze
 		return kCrouchFactor;
-	const float scale = kMinCrouchSpeed * SafeFactor( speedFactor ) / maxspeed;
+	const float run = SafeFactor( f.run ), crouch = SafeFactor( f.crouch );
+	const float scale = kMinCrouchSpeed * crouch / maxspeed;
 	if( scale >= 1.0f )
 		return 1.0f;
-	return scale > kCrouchFactor ? scale : kCrouchFactor;
+	const float floorScale = kCrouchFactor * crouch / run;	// the plain 0.333 for plain factors (bit-identical)
+	return scale > floorScale ? scale : floorScale;
 }
 
 float WalkCommandScale( float inputMagnitude, float walkTop )
@@ -68,9 +75,9 @@ bool FootstepHeard( bool onLadder, float speed2d )
 	return onLadder || speed2d > kRunThreshold;	// NaN compares false
 }
 
-float CrouchCommandScale( float maxspeed, float inputMagnitude, float speedFactor )
+float CrouchCommandScale( float maxspeed, float inputMagnitude, SpeedFactors f )
 {
-	const float plain = CrouchMoveScale( maxspeed, speedFactor );
+	const float plain = CrouchMoveScale( maxspeed, f );
 	if( !( maxspeed > 0.0f ) || maxspeed > 3.0e38f || IsFrozenSpeed( maxspeed ))	// no limit, NaN, negative, +inf, or the plant / defuse freeze
 		return plain;
 	if( !( inputMagnitude > 0.0f ) || inputMagnitude > 3.0e38f )	// no input, NaN, negative, +inf: nothing to normalise

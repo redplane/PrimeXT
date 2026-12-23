@@ -231,6 +231,19 @@ void Frame( void )
 		s_init = true;
 		for( int i = 0; i < kMaxP; i++ ) g_lastStrike[i] = -1.0f;
 	}
+	// P15cf.11 (D11.4): a server that set sv_maxspeed below the ghost run (250) would hold the ghost down (PM_CheckParamters takes the lower of it and the client's speed): raise it, once a second, only in a match
+	static float s_nextCapCheck = 0.0f;
+	if( gpGlobals->time >= s_nextCapCheck )
+	{
+		s_nextCapCheck = gpGlobals->time + 1.0f;
+		const float cur = CVAR_GET_FLOAT( "sv_maxspeed" );
+		const float raise = tf_ghost_rules::MaxSpeedCvarRaise( MatchOn(), cur );
+		if( raise > 0.0f )
+		{
+			CVAR_SET_FLOAT( "sv_maxspeed", raise );
+			ALERT( at_console, "TFGHOST maxspeed raised from=%g to=%g\n", cur, raise );
+		}
+	}
 	for( int i = 1; i <= gpGlobals->maxClients && i < kMaxP; i++ )
 	{
 		CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );

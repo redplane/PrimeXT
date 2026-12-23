@@ -606,8 +606,7 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 	const bool safeRun = SafeToRun( nearest, anyView );
 	if( !safeRun )
 		g.walkUntil = now + kRunHold;
-	bool run = safeRun && now >= g.walkUntil;
-	const char *why = safeRun ? "safe" : ( nearest < kSafeRunM * kUnitsPerMeter ? "sf-near" : "in-view" );
+	const char *walkWhy = safeRun ? "safe" : ( nearest < kSafeRunM * kUnitsPerMeter ? "sf-near" : "in-view" );	// the words of a walking step
 	// ---- D10.9: the carrier runs when walking would not reach the site and plant in time ----
 	g.rush = false;
 	if(( m_role == Role::Carry || m_role == Role::Rush ) && HasC4( pl ) && tf_mode::Active())
@@ -625,8 +624,6 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 			if( pathU < 1e8f && CarrierMustRush( f.roundLeft, pathU ))
 			{
 				g.rush = true;
-				run = true;
-				why = "rush-plant";
 			}
 		}
 	}
@@ -751,12 +748,11 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		g.chargeWant = false;
 	if( g.chargeWant && ( now >= g.flashWaitUntil ))
 		g.chargeWant = false;
-	// ---- the speed of this step ----
-	if( g.atkSafe && ( !g.chargeWant ))
-	{
-		run = true;
-		why = "attack";
-	}
+	// ---- the speed of this step (P15cf.11 D30: Flee > Attack > Rush > Safe > Walk; a fleeing bot is never walk-capped) ----
+	const GhostStepIn stepIn = { g.flee == 1, safeRun, now >= g.walkUntil, g.rush, g.atkSafe && !g.chargeWant };
+	const GhostRunWhy runWhy = GhostStepRuns( stepIn );
+	const bool run = Runs( runWhy );
+	const char *why = run ? GhostRunWhyName( runWhy ) : walkWhy;
 	g.runNow = run;
 	m_moveCap = run ? 0.0f : tf_speed::kMinMaxSpeed;
 	// ---- the log: on a change only ----
@@ -818,7 +814,7 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 			if( now >= g.fleeLogAt )
 			{
 				g.fleeLogAt = now + 1.0f;
-				ALERT( at_aiconsole, "TFBOT ghost-flee-walk slot=%d spot-dist=%.0f done=%d follower=%d speed=%.1f\n", m_index, flat, done ? 1 : 0, m_follower.Active() ? 1 : 0, pl->pev->velocity.Length2D());
+				ALERT( at_aiconsole, "TFBOT ghost-flee-walk slot=%d spot-dist=%.0f done=%d follower=%d speed=%.1f cap=%d\n", m_index, flat, done ? 1 : 0, m_follower.Active() ? 1 : 0, pl->pev->velocity.Length2D(), ( m_moveCap > 0.0f && !m_capFree ) ? 1 : 0);
 			}
 			if( !done )
 				return true;

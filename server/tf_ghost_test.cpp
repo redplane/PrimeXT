@@ -314,10 +314,12 @@ void CmdView( void )
 	set( 60, true, false );
 	{ const bool d = tf_ghost_server::Decide( se, he, amt ) == SendDecision::Faded; Check( d && amt == 13, "a walking ghost (60 u/s) is sent at 13 (5 %%) (amt=%d)", amt ); }
 	Check( tf_ghost_server::KillcamAmt( ghost ) == 13, "the kill cam records the walking ghost as 13" );
-	set( 162.25f, true, false );
-	{ const bool d = tf_ghost_server::Decide( se, he, amt ) == SendDecision::Faded; Check( d && amt == 26, "a running ghost (162.25 u/s) is sent at 26 (10 %%) (amt=%d)", amt ); }
-	set( 115.5f, true, false );
-	{ const bool d = tf_ghost_server::Decide( se, he, amt ) == SendDecision::Faded; Check( d && amt >= 19 && amt <= 20, "half way (115.5 u/s) is 7.5 %% (amt=%d)", amt ); }
+	set( 250.0f, true, false );
+	{ const bool d = tf_ghost_server::Decide( se, he, amt ) == SendDecision::Faded; Check( d && amt == 26, "a running ghost (250 u/s) is sent at 26 (10 %%) (amt=%d)", amt ); }
+	set( 199.15f, true, false );
+	{ const bool d = tf_ghost_server::Decide( se, he, amt ) == SendDecision::Faded; Check( d && amt == 22, "a shield ghost at full run (199.15 u/s) is sent at 22 (8.6 %%) (amt=%d)", amt ); }
+	set( 159.375f, true, false );
+	{ const bool d = tf_ghost_server::Decide( se, he, amt ) == SendDecision::Faded; Check( d && amt >= 19 && amt <= 20, "half way (159.375 u/s) is 7.5 %% (amt=%d)", amt ); }
 	set( 140, true, true );
 	{ const bool d = tf_ghost_server::Decide( se, he, amt ) == SendDecision::Faded; Check( d && amt == 13, "a crouch-moving ghost is 13 (5 %%) (amt=%d)", amt ); }
 	set( 0, false, false );
@@ -332,7 +334,7 @@ void CmdView( void )
 	Check( tf_ghost_server::Decide( se, he, amt ) == SendDecision::Faded && amt == 26, "OnStrike shows the still ghost at 26" );
 	if( rebel2 )
 	{
-		set( 162.25f, true, false );
+		set( 250.0f, true, false );
 		Check( tf_ghost_server::Decide( rebel2->edict(), he, amt ) == SendDecision::Faded && amt == 102, "a Rebel teammate gets the running ghost at 102 too" );
 	}
 	Check( !TFRadar_IsSpottedBy( sf, ghost ), "a ghost is never spotted by a Special Force player (minimap, bots)" );
@@ -342,8 +344,8 @@ void CmdView( void )
 	gv->flags = oldFlags;
 }
 
-// tf_test_ghost speed (P15cf.8): every player's real maxspeed and physics key against the rule: a living ghost has the key "1" and 1.1 x the Special Force speed under the same weapon
-// penalty (162.25 with the knife, the shield's speed x 1.1); everybody else has "0" (or no key) and today's speed; a dead player has maxspeed 0 and "0". Run it again after a kill, a team
+// tf_test_ghost speed (P15cf.8): every player's real maxspeed and physics key against the rule: a living ghost has the key "1" and the ghost run factor x the Special Force speed under the same weapon
+// penalty (P15cf.11: 250 with the knife, the shield's speed x 250 / 147.5 = 199.15); everybody else has "0" (or no key) and today's speed; a dead player has maxspeed 0 and "0". Run it again after a kill, a team
 // change or a shield pick-up to see the key follow. Not valid during the round freeze or a plant (maxspeed 1).
 void CmdSpeed( void )
 {
@@ -363,6 +365,8 @@ void CmdSpeed( void )
 		const bool keyOne = key && !strcmp( key, "1" );
 		if( alive )	// a dead player's maxspeed is not updated (his PostThink does not run it), only the key matters
 		Check( fabsf( p->pev->maxspeed - want ) < 0.01f, "player %d (%s, weapon %d, penalty %.1f) maxspeed %.2f expected %.2f", i, ghost ? "ghost" : alive ? "special force" : "dead", weaponId, penalty, p->pev->maxspeed, want );
+		if( alive && ghost && tf_ghost_server::MatchOn())
+			Check( CVAR_GET_FLOAT( "sv_maxspeed" ) >= tf_speed::kGhostRunSpeed, "sv_maxspeed %.1f is at least the ghost run %.1f", CVAR_GET_FLOAT( "sv_maxspeed" ), tf_speed::kGhostRunSpeed );
 		Check( keyOne == ghost, "player %d key tfgh=\"%s\" matches ghost=%d", i, key ? key : "", ghost ? 1 : 0 );
 		if( ghost ) ghosts++; else others++;
 	}

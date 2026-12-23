@@ -41,7 +41,10 @@ struct StillTrack { float belowSince = -1.0f; bool still = false; };
 bool UpdateStill( StillTrack &t, float relSpeed2d, bool onGround, float now, float lastStrike );
 struct GhostLook { bool still, ducking, onGround; float speed2d; float sinceStrike; };
 // D7.3: the Special Force view's opacity 0.05 - 0.10; < 0 = not sent (still). A NaN speed counts as 0.
+// P15cf.11 (D29): 5 % at the walk (68.75) or below, linear to 10 % at the full run kGhostRunSpeed (250 u/s), capped above (half way 159.375 u/s = 7.5 %).
 float EnemyOpacity( const GhostLook &g );
+// P15cf.11 (D11.4): the sv_maxspeed a Ghost match needs: kGhostRunSpeed when matchOn and current < kGhostRunSpeed (NaN counts as too low), else 0 (leave it)
+float MaxSpeedCvarRaise( bool matchOn, float current );
 int RenderAmt( float opacity );	// round( 255 x opacity ), clamped 0..255
 int RenderAmtFor( View v, const GhostLook &g );	// -1 = not sent; else the renderamt (Teammate 102, whatever the ghost does)
 }

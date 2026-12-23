@@ -159,6 +159,31 @@ void Tick( CheckState &s, float now )
 	}
 }
 
+GhostRunWhy GhostStepRuns( const GhostStepIn &in )
+{
+	if( in.fleeing )
+		return GhostRunWhy::Flee;		// D30: the flee overrides "walk unless safe to run"
+	if( in.attackRun )
+		return GhostRunWhy::Attack;
+	if( in.rush )
+		return GhostRunWhy::Rush;
+	if( in.safeRun && in.runHoldOver )
+		return GhostRunWhy::Safe;
+	return GhostRunWhy::Walk;
+}
+
+const char *GhostRunWhyName( GhostRunWhy w )
+{
+	switch( w )
+	{
+	case GhostRunWhy::Safe: return "safe";
+	case GhostRunWhy::Rush: return "rush-plant";
+	case GhostRunWhy::Attack: return "attack";
+	case GhostRunWhy::Flee: return "flee";
+	default: return "walk";
+	}
+}
+
 const char *CheckPhaseName( CheckPhase p )
 {
 	return p == CheckPhase::Check ? "check" : ( p == CheckPhase::Attack ? "attack" : "listen" );

@@ -2586,7 +2586,7 @@ void CBasePlayer::PostThink()
 		tf_bomb::PostThink( this );	// P15e: an arming that lost its C4 or its player ends here
 		const float maxspeed = tf_speed::EffectiveMaxSpeed( IsAlive(), ( m_afPhysicsFlags & PFLAG_OBSERVER ) != 0,
 			m_pActiveItem != NULL, penalty, tf_bomb::IsFrozen( this ) || tf_mode::RoundFrozen(),
-			tf_ghost_server::IsGhost( this ) ? tf_speed::kGhostSpeedFactor : 1.0f );	// P15cf.8: a ghost runs 10 % faster, after the weapon penalty	// P15e: 1 u/s while planting or defusing; P15f: and in the freeze time
+			tf_ghost_server::IsGhost( this ) ? tf_speed::kGhostSpeedFactor : 1.0f );	// P15cf.8 / P15cf.11: the ghost run factor (250 u/s with the knife), after the weapon penalty	// P15e: 1 u/s while planting or defusing; P15f: and in the freeze time
 		tf_ghost_server::SyncPhysKey( this );	// P15cf.8: the prediction and PM_Duck read the ghost flag from the physics info
 		if ( maxspeed != pev->maxspeed )
 		{

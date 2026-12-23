@@ -122,6 +122,13 @@ float EnemyOpacity( const GhostLook &g )
 	return kEnemyMinOpacity + ( kEnemyMaxOpacity - kEnemyMinOpacity ) * ( v - lo ) / ( hi - lo );
 }
 
+float MaxSpeedCvarRaise( bool matchOn, float current )
+{
+	if( !matchOn )
+		return 0.0f;
+	return current >= tf_speed::kGhostRunSpeed ? 0.0f : tf_speed::kGhostRunSpeed;	// NaN compares false: too low
+}
+
 int RenderAmt( float opacity )
 {
 	int a = (int)( opacity * 255.0f + 0.5f );

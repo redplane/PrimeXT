@@ -134,6 +134,9 @@ void CTfBot::RunDead( CBasePlayer *pl, float dt )
 	if( m_state != Roam::Dead )
 	{
 		m_state = Roam::Dead;
+		// P15cf.11 (D11.8): the evidence counts the Rebel bots that die while fleeing (still on the way, or hiding at the spot)
+		if( m_gr.flee != 0 )
+			ALERT( at_console, "TFBOT ghost-flee slot=%d died state=%s since=%.1f\n", m_index, m_gr.flee == 1 ? "fleeing" : "hiding", gpGlobals->time - m_gr.fleeStartAt );
 		m_follower.Clear();
 		ClearKnowledge();		// what it knew dies with it
 		ResetLife();
