@@ -29,6 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_aim.h"
 #include "bot/tf_bot_spacing.h"
 #include "bot/tf_bot_cover.h"
+#include "bot/tf_bot_weapon_tactics.h"
 #include "nav/tf_nav_blockers.h"
 
 class CBasePlayer;
@@ -169,6 +170,21 @@ public:
 	void TestNoteTeamEnemy( int ent, const Vector &pos ) { m_mem.Note( ent, tf_bot::KnowSource::Team, tf_bot::Vec3{ pos.x, pos.y, pos.z }, gpGlobals->time ); }	// test build: a team report of an enemy
 #endif
 	float SpacingRadiusNow( void ) const { return m_spaceRadius; }
+	// P15cf.4: bots fight by the weapon they hold (tf_bot_tactics_run.cpp); the tests read it
+	struct TacticsNow
+	{
+		tf_bot::WeaponKind kind = tf_bot::WeaponKind::Other;
+		tf_bot::Band band = tf_bot::Band::None;
+		tf_bot::Approach move = tf_bot::Approach::None;
+		const char *moveName = "hold";		// hold | cover | rush | stuck
+		int wantMode = 0, curMode = 0, zoomWant = -1, shortBurst = 0, presses = 0, switches = 0, gaveUp = 0, hops = 0, rushTicks = 0, coverTicks = 0, stuckEnts = 0;
+		float distM = 0.0f, at = -100.0f;
+		int fires = 0, firesZoomed = 0, firesUnzoomed = 0, firesSemi = 0, firesAuto = 0, firesBurst = 0;		// attack decisions by the state at the time (the tests count them)
+	};
+	const TacticsNow &Tactics( void ) const { return m_tac; }
+#ifdef TF_DEV_TESTS
+	void TestResetTactics( void ) { m_tac = TacticsNow(); m_tacKey = -1; m_stuckEnt = -1; m_closing = false; m_hopNode = -1; m_bestCloseAt = 0.0f; m_modeActive = false; m_modeCooldownUntil = 0.0f; }
+#endif
 	void SetStand( bool s ) { m_stand = s; }	// test build: it sees, aims and fires but never walks	// test build: stand or crouch while paused
 
 private:
@@ -191,6 +207,11 @@ private:
 	void ReactAnswerLog( float now, int target );		// the first aimed shot at the attacker
 	void RunTask( CBasePlayer *pl, float dt );
 	void FightStep( CBasePlayer *pl, float dt );
+	// P15cf.4 (tf_bot_tactics_run.cpp)
+	bool WantTriggerMode( CBasePlayer *pl, int mode, float now );		// D4.4: true when the weapon is in that mode (or the switch was given up): fire allowed
+	bool CloseInStep( CBasePlayer *pl, const tf_bot::Entry &te, float dist, float dt, unsigned short buttons );	// D4.6: true when it moved this tick
+	int PickCoverHop( CBasePlayer *pl, const Vector &enemyEye, float distToEnemy );
+	void TacticsLog( CBasePlayer *pl, float now );
 	// P15bb.3: the aimed shot's direction: the accuracy of the difficulty and the weapon in hand as a hit share at 20 m (tf_bot_aim.h); acc and cone are returned for the log
 	tf_bot::Vec3 AimShot( CBasePlayer *pl, int targetEnt, const tf_bot::Vec3 &axis, float timeOnTarget, float rollA, float rollB, float &acc, float &cone );
 	void MeleeFightStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt );		// P15as.4: the knife in hand: approach into reach, then slash (never stab)
@@ -389,6 +410,14 @@ private:
 	float m_fbWaitAt = 0.0f, m_fbShotAt = -100.0f;
 	float m_burstPhaseAt = 0.0f, m_burstPause = 0.0f;
 	unsigned short m_extraButtons = 0;
+	// P15cf.4
+	TacticsNow m_tac;
+	tf_bot::Band m_band = tf_bot::Band::None;
+	int m_tacKey = -1, m_bandEnt = -1, m_stuckEnt = -1, m_hopNode = -1, m_modeFrom = 0, m_modePresses = 0;
+	bool m_closing = false, m_modeActive = false;
+	float m_modeStart = 0.0f, m_modeLastPress = -100.0f, m_modeCooldownUntil = 0.0f, m_hopPauseUntil = 0.0f, m_bestCloseDist = 99999.0f, m_bestCloseAt = 0.0f, m_shortRoll = 0.3f, m_tacLogAt = 0.0f, m_hopPickAt = 0.0f, m_hopStart = 0.0f;
+	int m_modeWid = 0, m_hopBad[8] = {}, m_nHopBad = 0;
+	void WalkAtEnemy( CBasePlayer *pl, const Vector &enemy, float dt );
 	char m_retreatEnd[8] = "";
 public:
 	// P15ba.10: what the bot knows about the enemies, the throw in progress and the push after it

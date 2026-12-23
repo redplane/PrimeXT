@@ -24,6 +24,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_knowledge.h"
 #include "bot/tf_bot_tasks.h"
 #include "bot/tf_bot_combat.h"
+#include "bot/tf_bot_weapon_tactics.h"
+#include "weapons/tf_trigger_mode.h"
 #include "bot/tf_bot_sites.h"
 #include "bot/tf_bot_mission.h"
 #include "bot/tf_bot_loadout.h"
@@ -3452,6 +3454,116 @@ void TestDropGuardCount( void )
 	Check( DropGuardCount( 3, 2 ) == 1 && DropGuardCount( 4, 2 ) == 2 && DropGuardCount( 2, 5 ) == 1 && DropGuardCount( 32, 31 ) == 2, "drop guard count: the 3 / 4 edge and a big team" );
 }
 
+// ---- P15cf.4: bots fight by the weapon they hold ----
+void TestRangeBands( void )
+{
+	const float m = kUnitsPerMeter;
+	Check( BandFor( 7.9f * m, Band::None ) == Band::Close && BandFor( 8.0f * m, Band::None ) == Band::Medium, "range bands: 7.9 m close, 8.0 m medium (no previous band)" );
+	Check( BandFor( 30.0f * m, Band::None ) == Band::Medium && BandFor( 30.1f * m, Band::None ) == Band::Long, "range bands: 30.0 m medium, 30.1 m long (no previous band)" );
+	Check( BandFor( 0.0f, Band::None ) == Band::Close, "range bands: 0 m close" );
+	Check( BandFor( 8.4f * m, Band::Close ) == Band::Close && BandFor( 8.5f * m, Band::Close ) == Band::Medium, "range bands: from close the band moves out only at 8.5 m" );
+	Check( BandFor( 7.6f * m, Band::Medium ) == Band::Medium && BandFor( 7.4f * m, Band::Medium ) == Band::Close, "range bands: from medium the band moves in only below 7.5 m" );
+	Check( BandFor( 30.4f * m, Band::Medium ) == Band::Medium && BandFor( 30.5f * m, Band::Medium ) == Band::Long, "range bands: from medium the band moves out only at 30.5 m" );
+	Check( BandFor( 29.6f * m, Band::Long ) == Band::Long && BandFor( 29.4f * m, Band::Long ) == Band::Medium, "range bands: from long the band moves in only below 29.5 m" );
+	Check( BandFor( 50.0f * m, Band::Close ) == Band::Long && BandFor( 2.0f * m, Band::Long ) == Band::Close, "range bands: a jump across the medium band lands on the far band" );
+	Check( BandFor( NAN, Band::Medium ) == Band::Medium && BandFor( NAN, Band::None ) == Band::Close && BandFor( -5.0f, Band::Long ) == Band::Long, "range bands: NaN or negative keeps the previous band (none -> close)" );
+	Check( !strcmp( BandName( Band::Close ), "close" ) && !strcmp( BandName( Band::Medium ), "medium" ) && !strcmp( BandName( Band::Long ), "long" ) && !strcmp( BandName( Band::None ), "none" ), "range bands: the names" );
+}
+
+void TestWeaponKinds( void )
+{
+	using tf_weapon_registry::WeaponClass;
+	bool all = true;
+	int shotguns = 0, smgs = 0, rifles = 0, marksmen = 0, snipers = 0, pistols = 0;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		const WeaponKind k = KindOf( (int)e.weaponClass );
+		const WeaponKind want = e.weaponClass == WeaponClass::Pistol ? WeaponKind::Pistol : e.weaponClass == WeaponClass::Shotgun ? WeaponKind::Shotgun
+			: e.weaponClass == WeaponClass::SubmachineGun ? WeaponKind::Smg : e.weaponClass == WeaponClass::Rifle ? WeaponKind::Rifle
+			: e.weaponClass == WeaponClass::MarksmanRifle ? WeaponKind::Marksman : e.weaponClass == WeaponClass::SniperRifle ? WeaponKind::Sniper : WeaponKind::Other;
+		if( k != want )
+			all = false;
+		shotguns += k == WeaponKind::Shotgun; smgs += k == WeaponKind::Smg; rifles += k == WeaponKind::Rifle; marksmen += k == WeaponKind::Marksman; snipers += k == WeaponKind::Sniper; pistols += k == WeaponKind::Pistol;
+	}
+	Check( all, "weapon kinds: every registry row maps to its kind" );
+	auto kindOf = []( const char *code ) { const tf_weapon_registry::WeaponEntry *e = tf_weapon_registry::FindByCode( code ); return e ? KindOf( (int)e->weaponClass ) : WeaponKind::Other; };
+	Check( kindOf( "awp" ) == WeaponKind::Sniper && kindOf( "scout" ) == WeaponKind::Sniper && kindOf( "ar-10" ) == WeaponKind::Sniper && kindOf( "dragunov" ) == WeaponKind::Sniper, "weapon kinds: AWP, Scout, AR-10, Dragunov are snipers" );
+	Check( kindOf( "aug-a3" ) == WeaponKind::Marksman, "weapon kinds: the AUG A3 is a marksman rifle" );
+	Check( kindOf( "mp5-navy" ) == WeaponKind::Smg && kindOf( "mp-7" ) == WeaponKind::Smg && kindOf( "p-90" ) == WeaponKind::Smg && kindOf( "ump-45" ) == WeaponKind::Smg && kindOf( "mac-10" ) == WeaponKind::Smg, "weapon kinds: the five SMGs" );
+	Check( kindOf( "m-3" ) == WeaponKind::Shotgun && kindOf( "xm-1014" ) == WeaponKind::Shotgun, "weapon kinds: M3 and XM1014 are shotguns" );
+	Check( kindOf( "ak-47" ) == WeaponKind::Rifle && kindOf( "m4a1" ) == WeaponKind::Rifle && kindOf( "famas-g2" ) == WeaponKind::Rifle && kindOf( "galil" ) == WeaponKind::Rifle && kindOf( "sg-552" ) == WeaponKind::Rifle, "weapon kinds: the assault rifles" );
+	Check( kindOf( "hk-usp" ) == WeaponKind::Pistol && kindOf( "tmp" ) == WeaponKind::Pistol && kindOf( "serbu-shorty" ) == WeaponKind::Pistol, "weapon kinds: pistols, the TMP and the Serbu are pistols" );
+	Check( kindOf( "knife" ) == WeaponKind::Other && kindOf( "ballistic-shield" ) == WeaponKind::Other && KindOf( 7 ) == WeaponKind::Other && KindOf( 6 ) == WeaponKind::Other && KindOf( -1 ) == WeaponKind::Other, "weapon kinds: knife, shield, grenade, C4 and no weapon are other" );
+	Check( shotguns >= 2 && smgs >= 5 && rifles >= 5 && marksmen >= 1 && snipers >= 4 && pistols >= 1, "weapon kinds: the registry holds every kind" );
+}
+
+void TestWantedMode( void )
+{
+	using namespace tf_trigger;
+	const int famas = kSemi | kFullAuto | kBurst, m4 = kSemi | kFullAuto;
+	Check( WantedMode( WeaponKind::Rifle, Band::Close, famas, 0.1f ).mode == kFullAuto && WantedMode( WeaponKind::Rifle, Band::Medium, famas, 0.1f ).mode == kBurst && WantedMode( WeaponKind::Rifle, Band::Long, famas, 0.1f ).mode == kBurst, "wanted mode: FAMAS close auto, medium and long burst" );
+	Check( WantedMode( WeaponKind::Rifle, Band::Medium, m4, 0.1f ).mode == kSemi && WantedMode( WeaponKind::Rifle, Band::Close, m4, 0.1f ).mode == kFullAuto && WantedMode( WeaponKind::Rifle, Band::Long, m4, 0.9f ).mode == kSemi, "wanted mode: M4A1 close auto, medium and long semi" );
+	const ModeWant a2 = WantedMode( WeaponKind::Rifle, Band::Medium, kFullAuto, 0.2f ), a3 = WantedMode( WeaponKind::Rifle, Band::Long, kFullAuto, 0.7f ), ac = WantedMode( WeaponKind::Rifle, Band::Close, kFullAuto, 0.2f );
+	Check( a2.mode == kFullAuto && a2.shortBurst == 2 && a3.mode == kFullAuto && a3.shortBurst == 3, "wanted mode: an auto-only rifle at medium and long fires short bursts of 2 (roll 0.2) or 3 (roll 0.7)" );
+	Check( ac.mode == kFullAuto && ac.shortBurst == 0, "wanted mode: an auto-only rifle at close range fires auto with no short burst" );
+	Check( WantedMode( WeaponKind::Rifle, Band::Close, kSemi, 0.5f ).mode == kSemi && WantedMode( WeaponKind::Rifle, Band::Medium, kSemi, 0.5f ).mode == kSemi, "wanted mode: a semi-only rifle never asks for an unsupported mode" );
+	Check( WantedMode( WeaponKind::Rifle, Band::Medium, famas, NAN ).mode == kBurst && WantedMode( WeaponKind::Rifle, Band::Medium, kFullAuto, NAN ).shortBurst == 3, "wanted mode: a NaN roll gives 3 rounds" );
+	Check( WantedMode( WeaponKind::Smg, Band::Medium, famas, 0.1f ).mode == 0 && WantedMode( WeaponKind::Pistol, Band::Close, m4, 0.1f ).mode == 0 && WantedMode( WeaponKind::Shotgun, Band::Close, m4, 0.1f ).mode == 0 && WantedMode( WeaponKind::Sniper, Band::Medium, m4, 0.1f ).mode == 0 && WantedMode( WeaponKind::Other, Band::Medium, m4, 0.1f ).mode == 0, "wanted mode: SMG, pistol, shotgun, sniper and other leave the mode as it is" );
+	Check( WantedMode( WeaponKind::Marksman, Band::Medium, m4, 0.1f ).mode == kSemi && WantedMode( WeaponKind::Marksman, Band::Close, m4, 0.1f ).mode == kFullAuto, "wanted mode: AUG medium semi, close auto" );
+	Check( WantedMode( WeaponKind::Rifle, Band::None, m4, 0.1f ).mode == 0 && WantedMode( WeaponKind::Rifle, Band::Close, 0, 0.1f ).mode == 0, "wanted mode: no band or no supported mode asks nothing" );
+}
+
+void TestZoomWant( void )
+{
+	Check( ZoomWant( WeaponKind::Sniper, Band::Close ) == 0 && ZoomWant( WeaponKind::Sniper, Band::Medium ) == 1 && ZoomWant( WeaponKind::Sniper, Band::Long ) == 1, "zoom want: a sniper rifle unzoomed close, zoomed medium and long" );
+	Check( ZoomWant( WeaponKind::Marksman, Band::Close ) == 0 && ZoomWant( WeaponKind::Marksman, Band::Medium ) == 1 && ZoomWant( WeaponKind::Marksman, Band::Long ) == 1, "zoom want: a marksman rifle unzoomed close, zoomed medium and long" );
+	Check( ZoomWant( WeaponKind::Rifle, Band::Medium ) == -1 && ZoomWant( WeaponKind::Pistol, Band::Close ) == -1 && ZoomWant( WeaponKind::Sniper, Band::None ) == -1, "zoom want: other kinds and no band keep the old rule (-1)" );
+	FireInput in = {};
+	in.canAim = true; in.inCone = true; in.semi = true; in.scoped = true; in.zoomed = false; in.dist = 400.0f; in.weaponAccuracy = 100.0f; in.zoomWant = 1;
+	FireOutput o = DecideFire( in );
+	Check( o.attack2 && !o.attack, "zoom want: zoom 1 at 400 u unzoomed -> zoom first, no shot" );
+	in.zoomed = true; in.dist = 1500.0f; in.zoomWant = 0;
+	o = DecideFire( in );
+	Check( o.attack2 && o.attack, "zoom want: zoom 0 at 1500 u zoomed -> unzoom and fire" );
+	in.zoomed = false; in.dist = 400.0f; in.zoomWant = 0;
+	o = DecideFire( in );
+	Check( !o.attack2 && o.attack, "zoom want: zoom 0 unzoomed -> fires from the hip" );
+	in.zoomed = true; in.zoomWant = 1;
+	o = DecideFire( in );
+	Check( !o.attack2 && o.attack, "zoom want: zoom 1 zoomed -> fires scoped" );
+	in.zoomWant = -1; in.dist = 900.0f; in.zoomed = false;
+	o = DecideFire( in );
+	Check( o.attack2 && !o.attack, "zoom want: -1 keeps the 800 u rule (900 u unzoomed -> zoom)" );
+	in.dist = 700.0f; in.zoomed = true;
+	o = DecideFire( in );
+	Check( o.attack2, "zoom want: -1 keeps the 800 u rule (700 u zoomed -> unzoom)" );
+}
+
+void TestCloseIn( void )
+{
+	const float m = kUnitsPerMeter;
+	Check( fabsf( CloseInTargetU( WeaponKind::Shotgun ) - 5.0f * m ) < 0.01f && fabsf( CloseInTargetU( WeaponKind::Smg ) - 10.0f * m ) < 0.01f, "close in: shotgun 5 m (197 u), SMG 10 m (394 u)" );
+	Check( CloseInTargetU( WeaponKind::Rifle ) == 0.0f && CloseInTargetU( WeaponKind::Sniper ) == 0.0f && CloseInTargetU( WeaponKind::Pistol ) == 0.0f && CloseInTargetU( WeaponKind::Marksman ) == 0.0f && CloseInTargetU( WeaponKind::Other ) == 0.0f, "close in: rifle, sniper, marksman, pistol and other do not close in" );
+	Check( ApproachFor( WeaponKind::Shotgun, 20.0f * m, false ) == Approach::Cover && ApproachFor( WeaponKind::Shotgun, 20.0f * m, true ) == Approach::Cover, "close in: a shotgun at 20 m hops cover to cover" );
+	Check( ApproachFor( WeaponKind::Shotgun, 8.5f * m, false ) == Approach::Rush && ApproachFor( WeaponKind::Shotgun, 9.0f * m, true ) == Approach::Rush && ApproachFor( WeaponKind::Shotgun, 9.1f * m, true ) == Approach::Cover, "close in: a shotgun rushes within 9 m (target + 4 m)" );
+	Check( ApproachFor( WeaponKind::Shotgun, 4.9f * m, false ) == Approach::Hold && ApproachFor( WeaponKind::Shotgun, 4.9f * m, true ) == Approach::Hold, "close in: a shotgun at 4.9 m holds" );
+	Check( ApproachFor( WeaponKind::Shotgun, 6.9f * m, false ) == Approach::Hold && ApproachFor( WeaponKind::Shotgun, 7.1f * m, false ) == Approach::Rush, "close in: a holding shotgun resumes only past 7 m" );
+	Check( ApproachFor( WeaponKind::Shotgun, 6.0f * m, true ) == Approach::Rush, "close in: a closing shotgun keeps going until 5 m" );
+	Check( ApproachFor( WeaponKind::Smg, 13.0f * m, false ) == Approach::Rush && ApproachFor( WeaponKind::Smg, 15.0f * m, false ) == Approach::Cover && ApproachFor( WeaponKind::Smg, 30.0f * m, false ) == Approach::Cover && ApproachFor( WeaponKind::Smg, 9.0f * m, false ) == Approach::Hold, "close in: SMG 13 m rush, 15 m and 30 m cover, 9 m hold" );
+	Check( ApproachFor( WeaponKind::Smg, 11.5f * m, false ) == Approach::Hold && ApproachFor( WeaponKind::Smg, 12.5f * m, false ) == Approach::Rush, "close in: a holding SMG resumes past 12 m" );
+	Check( ApproachFor( WeaponKind::Rifle, 20.0f * m, false ) == Approach::None && ApproachFor( WeaponKind::Rifle, 2.0f * m, true ) == Approach::None && ApproachFor( WeaponKind::Shotgun, NAN, false ) == Approach::None, "close in: a rifle has no approach, a NaN distance none" );
+	Check( !strcmp( ApproachName( Approach::Hold ), "hold" ) && !strcmp( ApproachName( Approach::Cover ), "cover" ) && !strcmp( ApproachName( Approach::Rush ), "rush" ), "close in: the names" );
+}
+
+void TestFireWhileClosing( void )
+{
+	const float m = kUnitsPerMeter;
+	Check( FireWhileClosing( WeaponKind::Shotgun, 14.9f * m ) && !FireWhileClosing( WeaponKind::Shotgun, 15.1f * m ), "fire while closing: a shotgun fires within 15 m only" );
+	Check( FireWhileClosing( WeaponKind::Smg, 29.9f * m ) && !FireWhileClosing( WeaponKind::Smg, 30.1f * m ), "fire while closing: an SMG fires within 30 m only" );
+	Check( FireWhileClosing( WeaponKind::Rifle, 90.0f * m ) && FireWhileClosing( WeaponKind::Sniper, 90.0f * m ) && FireWhileClosing( WeaponKind::Pistol, 90.0f * m ) && FireWhileClosing( WeaponKind::Other, 90.0f * m ), "fire while closing: other kinds always" );
+}
+
 void TestFetchGiveUp( void )
 {
 	Check( ShouldGiveUpFetch( true, 0.0f, 0.0f ) == FetchGiveUp::Unreachable && ShouldGiveUpFetch( true, 20.0f, 100.0f ) == FetchGiveUp::Unreachable, "fetch give-up: unreachable at any time" );
@@ -3657,6 +3769,12 @@ void BotSelfTest_f( void )
 	TestPickNearest();
 	TestGuardSpotScore();
 	TestMissionDropEscort();
+	TestRangeBands();	// P15cf.4
+	TestWeaponKinds();
+	TestWantedMode();
+	TestZoomWant();
+	TestCloseIn();
+	TestFireWhileClosing();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

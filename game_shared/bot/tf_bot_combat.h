@@ -37,7 +37,8 @@ int PickTarget( const TargetInfo *t, int n );
 
 constexpr float kBurstMaxPause = 1.0f;		// P15bb.3a: s; a bot never waits longer than this for the weapon's sustained accuracy (it recovers only while the bot stands still)
 // P15bb.3a: burst control of a full-auto, non-scoped gun: burstLimit rounds (0 = off), roundsInBurst fired in this run, resumeAccuracy percent, waiting / waited = the pause in progress
-struct FireInput { bool canAim, inCone, friendInLine, frozen, semi, burst, scoped, zoomed; float dist, weaponAccuracy, tapAccuracy; bool triggerWasDown; int burstLimit = 0, roundsInBurst = 0; float resumeAccuracy = 0.0f; bool waiting = false; float waited = 0.0f; };
+struct FireInput { bool canAim, inCone, friendInLine, frozen, semi, burst, scoped, zoomed; float dist, weaponAccuracy, tapAccuracy; bool triggerWasDown; int burstLimit = 0, roundsInBurst = 0; float resumeAccuracy = 0.0f; bool waiting = false; float waited = 0.0f;
+	signed char zoomWant = -1; };	// P15cf.4: -1 the kZoomDist rule (today), 0 a scoped weapon fires unzoomed, 1 it zooms first
 // wait: no shot because of burst control (the caller keeps / ends the pause); startWait: the burst is over, start the pause now
 struct FireOutput { bool attack, attack2; bool wait = false, startWait = false; };
 // weaponAccuracy and tapAccuracy are percent. attack2 toggles the zoom of a scoped weapon (above kZoomDist it wants to be zoomed, below not).

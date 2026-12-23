@@ -53,7 +53,7 @@ int PickTarget( const TargetInfo *t, int n )
 FireOutput DecideFire( const FireInput &in )
 {
 	FireOutput o = { false, false };
-	const bool wantZoom = in.scoped && in.dist > kZoomDist;
+	const bool wantZoom = in.zoomWant < 0 ? ( in.scoped && in.dist > kZoomDist ) : ( in.scoped && in.zoomWant == 1 );		// P15cf.4: the band rule when the caller gives one
 	if( in.scoped && in.canAim && wantZoom != in.zoomed )
 		o.attack2 = true;
 	if( !in.canAim || !in.inCone || in.friendInLine || in.frozen )
