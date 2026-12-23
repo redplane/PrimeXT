@@ -33,6 +33,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_speed.h"
 #include "weapons/tf_melee.h"
 #include "npc/tf_npc_melee.h"
+#include "tf_ghost_server.h"
 #include <math.h>
 
 using namespace tf_bot;
@@ -79,6 +80,9 @@ void CTfBot::ClearKnowledge( void )
 	m_retreat = RetreatState();		// P15ba.9: a new life / round starts unblinded
 	m_face = Face();
 	m_react = HitReact();		// P15bb.2: no reaction survives a death or a round
+	if( m_ghs.check.phase == CheckPhase::Attack )
+		GhostEndAttack( "dead", gpGlobals->time );
+	m_ghs = GhostSense();		// P15cf.9: no cue, hit or notice survives a death or a round
 	m_crouchOn = false;		// P15cf.5
 	m_crouchSeen = false;
 	m_crouchLos = true;
@@ -475,6 +479,13 @@ tf_bot::Vec3 CTfBot::AimShot( CBasePlayer *pl, int targetEnt, const tf_bot::Vec3
 	edict_t *tgt = ( targetEnt > 0 && targetEnt <= gpGlobals->maxEntities ) ? INDEXENT( targetEnt ) : nullptr;
 	const bool crouched = tgt && !FNullEnt( tgt ) && ( tgt->v.flags & FL_DUCKING );
 	acc = BotAimAccuracy( m_difficulty, wid, timeOnTarget );
+	// P15cf.9 (D9.4): a ghost's shimmer is far harder to hold the sight on: half the hit share
+	if( tf_ghost_server::MatchOn() && tgt && !FNullEnt( tgt ) && tgt->v.flags & FL_CLIENT )
+	{
+		CBaseEntity *tp = CBaseEntity::Instance( tgt );
+		if( tp && tp->IsPlayer() && tf_ghost_server::IsGhost( (CBasePlayer *)tp ))
+			acc = GhostAimAccuracy( acc );
+	}
 	cone = BotAimConeDeg( acc, crouched );
 	return BotAimDirection( axis, acc, crouched, rollA, rollB );
 }
@@ -744,7 +755,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 			m_shotLogAt = now + 0.3f;
 			const AccuracyRange rng = BotAccuracyRange( m_difficulty, pl->m_pActiveItem ? pl->m_pActiveItem->iWeaponID() : 0 );
 			const float err = acosf( bound( -1.0f, d.x * axis.x + d.y * axis.y + d.z * axis.z, 1.0f )) * kRad2Deg;
-			ALERT( at_console, "TFBOT aim slot=%d dist=%.0f accuracy=%.0f%% cone=%.2fdeg range=%.0f-%.0f error=%.1fdeg view-error=%.1fdeg\n", m_index, dist, acc, cone, rng.low, rng.high, err, acosf( bound( -1.0f, cosAng, 1.0f )) * kRad2Deg );
+			ALERT( at_console, "TFBOT aim slot=%d dist=%.0f accuracy=%.0f%% cone=%.2fdeg range=%.0f-%.0f error=%.1fdeg view-error=%.1fdeg ghost=%d\n", m_index, dist, acc, cone, rng.low, rng.high, err, acosf( bound( -1.0f, cosAng, 1.0f )) * kRad2Deg, ( tf_ghost_server::MatchOn() && m_targetEnt > 0 && m_targetEnt < 33 && tf_ghost_server::IsGhost( (CBasePlayer *)UTIL_PlayerByIndex( m_targetEnt ))) ? 1 : 0 );
 		}
 #endif
 	}

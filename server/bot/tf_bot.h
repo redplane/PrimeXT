@@ -30,6 +30,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_spacing.h"
 #include "bot/tf_bot_cover.h"
 #include "bot/tf_bot_weapon_tactics.h"
+#include "bot/tf_bot_ghost.h"
 #include "nav/tf_nav_blockers.h"
 
 class CBasePlayer;
@@ -185,6 +186,45 @@ public:
 #ifdef TF_DEV_TESTS
 	void TestResetTactics( void ) { m_tac = TacticsNow(); m_tacKey = -1; m_stuckEnt = -1; m_closing = false; m_hopNode = -1; m_bestCloseAt = 0.0f; m_modeActive = false; m_modeCooldownUntil = 0.0f; }
 #endif
+	// P15cf.9: Special Force bots hunt ghosts by shooting to check (tf_bot_ghost_run.cpp; the pure rules are in game_shared/bot/tf_bot_ghost.h)
+	struct GhostSense
+	{
+		tf_bot::CheckState check;
+		tf_bot::Cue cues[6];
+		int cueCount = 0;
+		float cueAt[33], hitAt[33], noticedAt[33], noticeLogAt[33], hitPosX[33], hitPosY[33], hitPosZ[33];
+		bool hitCued[33];
+		int clip = -1, shotsTotal = 0, shotsDone = 0;
+		float pressAt = -100.0f, checkStart = 0.0f, aimLogAt = 0.0f, shotRoll = 0.0f;
+		bool pressed = false;
+		GhostSense()
+		{
+			for( int i = 0; i < 33; i++ )
+			{
+				cueAt[i] = hitAt[i] = noticedAt[i] = noticeLogAt[i] = -100.0f;
+				hitPosX[i] = hitPosY[i] = hitPosZ[i] = 0.0f;
+				hitCued[i] = true;
+			}
+		}
+	};
+	bool GhostCheckStep( CBasePlayer *pl, float dt );	// D9.7 / D9.8: true when the check or the attack took this frame's command
+	void NoteGhostCue( const tf_bot::Cue &c );		// D9.5: a ghost's footsteps heard
+	void NoteGhostHitBy( int ghost, const Vector &at, float now );	// D9.3 / D9.6: a ghost hit this bot (the attacker's position at the hit)
+	float SinceHitByGhost( int ghost, float now ) const;	// seconds since that ghost hit this bot, -1 never
+	void NoteGhostNoticed( int ghost, float now, tf_bot::NoticeWhy why, float distU );	// D9.3: perception noticed him this tick (logs the change)
+	bool GhostNoticed( int ghost, float now ) const;		// noticed within the last perception ticks (D9.10)
+	void OnGhostDamaged( int ghost, const Vector &at, float now );	// D9.8: this bot's bullet hurt that ghost
+	const GhostSense &GhostNow( void ) const { return m_ghs; }
+#ifdef TF_DEV_TESTS
+	void TestGhostReset( void ) { m_ghs = GhostSense(); m_gsShotsTotal = m_gsChecks = m_gsAttacks = m_gsModes = 0; m_gsLastUntil = 0.0f; m_gsLastHitAt = m_gsLastEnd = -100.0f; }
+	int GhostShotsFired( void ) const { return m_gsShotsTotal; }
+	int GhostChecksStarted( void ) const { return m_gsChecks; }
+	int GhostAttacksStarted( void ) const { return m_gsAttacks; }
+	float GhostLastAttackUntil( void ) const { return m_gsLastUntil; }
+	float GhostLastHitAt( void ) const { return m_gsLastHitAt; }
+	float GhostLastAttackEnd( void ) const { return m_gsLastEnd; }
+	int GhostModeMask( void ) const { return m_gsModes; }
+#endif
 	void SetStand( bool s ) { m_stand = s; }	// test build: it sees, aims and fires but never walks	// test build: stand or crouch while paused
 
 private:
@@ -216,6 +256,12 @@ private:
 	bool CrouchWanted( CBasePlayer *pl, const Vector &aimPoint, bool firing, bool reloading, tf_bot::WeaponKind kind, tf_bot::Approach ap, float now );	// the final stand-and-shoot Send: true = hold the duck button
 	void CrouchSet( bool on, const char *why );
 	bool CheckOutmatched( CBasePlayer *pl, float now );	// a crouched bot hit by its target: true = it stood up and began the retreat (this tick is spent)
+	// P15cf.9 (tf_bot_ghost_run.cpp)
+	GhostSense m_ghs;
+	int m_gsShotsTotal = 0, m_gsChecks = 0, m_gsAttacks = 0, m_gsModes = 0;
+	float m_gsLastUntil = 0.0f, m_gsLastHitAt = -100.0f, m_gsLastEnd = -100.0f;
+	void GhostEndAttack( const char *why, float now );
+	bool GhostAttackFire( CBasePlayer *pl, float dt, float now );	// D9.8: the fight at the attack point
 	// P15bb.3: the aimed shot's direction: the accuracy of the difficulty and the weapon in hand as a hit share at 20 m (tf_bot_aim.h); acc and cone are returned for the log
 	tf_bot::Vec3 AimShot( CBasePlayer *pl, int targetEnt, const tf_bot::Vec3 &axis, float timeOnTarget, float rollA, float rollB, float &acc, float &cone );
 	void MeleeFightStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt );		// P15as.4: the knife in hand: approach into reach, then slash (never stab)

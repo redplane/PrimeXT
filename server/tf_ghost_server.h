@@ -39,11 +39,17 @@ SendDecision Decide( const edict_t *host, const edict_t *ent, int &renderAmt );
 bool NoShadow( const edict_t *ent );
 int KillcamAmt( const CBasePlayer *pl );	// D7.8: 0 not a ghost, 255 (kRenderAmtStill) still, else the Special Force view's renderamt
 bool IsGhostEdict( const edict_t *ent );	// D7.9 / D7.10 helper: ent is a living ghost
+// P15cf.9: what a Special Force bot may sense of a ghost. IsStill: the P15cf.7 still flag (no strike in the last second, below 5 u/s for 0.3 s); StepsHeard: his footsteps make noise now
+// (tf_speed::FootstepHeard: on the ground above the run threshold, or moving on a ladder; a walking ghost is silent)
+bool IsStill( const CBasePlayer *pl );
+bool StepsHeard( const CBasePlayer *pl );
 #ifdef TF_DEV_TESTS
 // D6.6 (test build only): the give and tf_test_give commands open this so evidence runs can still give a Rebel anything; the real game has no bypass
 struct DevGrantScope { DevGrantScope(); ~DevGrantScope(); };
 // P15cf.7 (tf_test_ghost view): force the still flag and the last strike time of a ghost (the next Frame recomputes the flag from his real movement)
 void DevSetState( CBasePlayer *pl, bool still, float lastStrike );
+// P15cf.9 (tf_test_ghostsf): the tf_dev_ghost_drive facility for code: the ghost moves at this horizontal speed along this yaw (degrees) from the next Frame on; speed 0 stops it
+void DevSetDrive( int player, float speed, float yawDeg );
 #endif
 }
 
