@@ -34,6 +34,7 @@ int gmsgTFVip = 0;
 int gmsgTFFlash = 0;
 int gmsgTFTags = 0;
 int gmsgTFMarks = 0;
+int gmsgTFTagPos = 0;
 int gmsgTFBarTime = 0;
 int gmsgTFBomb = 0;
 int gmsgTFBombSnd = 0;
@@ -102,6 +103,7 @@ void LinkUserMessages()
 	gmsgTFFlash = REG_USER_MSG("TFFlash", -1);	// P15ag: byte afterimage, byte tinnitus, short effect time (cs), coord x3 blast point
 	gmsgTFTags = REG_USER_MSG("TFTags", -1);	// P15ca.20: byte n, n x ( byte index, byte health %, byte armour % )
 	gmsgTFMarks = REG_USER_MSG("TFMarks", -1);	// P15cg.1: byte n, n x ( byte index, byte flags: team bits 0-1, alive bit 2 ), in place order
+	gmsgTFTagPos = REG_USER_MSG("TFTagPos", -1);	// P15cg.2: byte n, n x ( byte index, byte flags (bit 0 ducking), short x, short y, short z ): hidden ghost teammates, Rebel clients only
 	gmsgTFMode = REG_USER_MSG("TFMode", 1);	// P15b: byte = tf_game_mode::Mode
 	gmsgTFVip = REG_USER_MSG("TFVip", 1);	// P15ba.5: byte = the VIP's player index (0 = none)
 	gmsgTFBarTime = REG_USER_MSG("TFBarTime", 2);	// P15e: short seconds (0 = hide)

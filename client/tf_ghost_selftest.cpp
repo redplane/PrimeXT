@@ -20,6 +20,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_grenade.h"
 #include "weapons/tf_speed.h"
+#include "bot/tf_bot_shieldcarry.h"
+#include "tf_vip_rules.h"
 #include <string.h>
 #include <math.h>
 
@@ -128,6 +130,91 @@ void TestFilterLoadout( void )
 	Check( tf_ghost_rules::ShieldAllowedOn( "de_dust2_cz" ) && tf_ghost_rules::ShieldAllowedOn( "CS_Italy" ) && !tf_ghost_rules::ShieldAllowedOn( "as_oilrig" ) && !tf_ghost_rules::ShieldAllowedOn( "AS_Tundra" ), "ShieldAllowedOn: de_ and cs_ yes, as_ no (any case)" );
 }
 
+// P15cg.4: only the Rebels use a shield in a Ghost match
+void TestSpecialForceMayCarry( void )
+{
+	using WC = tf_weapon_registry::WeaponClass;
+	bool shields = true, others = true, sawShield = false, sawOther = false;
+	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
+	{
+		const tf_weapon_registry::WeaponEntry &e = tf_weapon_registry::At( i );
+		if( e.weaponClass == WC::Shield ) { sawShield = true; shields = shields && !tf_ghost_rules::SpecialForceMayCarry( (int)e.weaponClass ); }
+		else { sawOther = true; others = others && tf_ghost_rules::SpecialForceMayCarry( (int)e.weaponClass ); }
+	}
+	Check( sawShield && shields, "SpecialForceMayCarry: every shield row of the registry no" );
+	Check( sawOther && others, "SpecialForceMayCarry: every other registry row (guns, grenades, melee, C4, tools) yes" );
+}
+
+void TestFilterSpecialForceLoadout( void )
+{
+	using namespace tf_loadout_choice;
+	auto mk = [&]( const char *primary ) {
+		Loadout l;
+		memset( &l, 0, sizeof( l ));
+		l.slot[(int)Slot::Primary] = primary ? Row( primary ) : nullptr;
+		l.slot[(int)Slot::Secondary] = Row( "weapon_hkusp" );
+		l.slot[(int)Slot::Melee] = Row( "weapon_knife" );
+		l.slot[(int)Slot::Explosive] = Row( "weapon_m61" );
+		l.slot[(int)Slot::Flash] = Row( "weapon_flashbang" );
+		l.slot[(int)Slot::Armor] = Row( "item_assaultsuit" );
+		for( int s = 0; s < kSlotCount; s++ )
+			l.count[s] = l.slot[s] ? 1 : 0;
+		l.count[(int)Slot::Explosive] = 2;
+		l.count[(int)Slot::Flash] = 3;
+		return l;
+	};
+	Loadout l = mk( "weapon_ballisticshield" );
+	const int n = tf_ghost_rules::FilterSpecialForceLoadout( l );
+	Check( n == 1 && !l.slot[(int)Slot::Primary] && l.count[(int)Slot::Primary] == 0, "FilterSpecialForceLoadout: a shield Primary is cleared (slot and count), returns 1" );
+	Check( l.slot[(int)Slot::Secondary] && l.slot[(int)Slot::Melee] && l.slot[(int)Slot::Explosive] && l.count[(int)Slot::Explosive] == 2 && l.slot[(int)Slot::Flash] && l.count[(int)Slot::Flash] == 3 && l.slot[(int)Slot::Armor], "FilterSpecialForceLoadout: pistol, knife, M61 x2, flashbang x3 and armour are kept" );
+	l = mk( "weapon_ak47" );
+	Check( tf_ghost_rules::FilterSpecialForceLoadout( l ) == 0 && l.slot[(int)Slot::Primary] && l.slot[(int)Slot::Armor], "FilterSpecialForceLoadout: an AK-47 profile is unchanged (0)" );
+	l = mk( nullptr );
+	Check( tf_ghost_rules::FilterSpecialForceLoadout( l ) == 0 && !l.slot[(int)Slot::Primary] && l.slot[(int)Slot::Secondary], "FilterSpecialForceLoadout: an empty Primary is unchanged (0)" );
+	Loadout e;
+	memset( &e, 0, sizeof( e ));
+	Check( tf_ghost_rules::FilterSpecialForceLoadout( e ) == 0 && !e.slot[(int)Slot::Melee], "FilterSpecialForceLoadout: an empty loadout stays empty (0)" );
+}
+
+void TestShieldPickupPerTeam( void )
+{
+	using WC = tf_weapon_registry::WeaponClass;
+	Check( !tf_ghost_rules::SpecialForceMayCarry( (int)WC::Shield ), "shield pick-up: the Special Force are refused it (the rule has no map input: de_, cs_, as_ alike)" );
+	auto rebel = []( const char *map ) { return tf_ghost_rules::GhostMayCarry( (int)WC::Shield, false, tf_ghost_rules::ShieldAllowedOn( map )); };
+	Check( rebel( "de_dust2" ) && rebel( "cs_office" ) && rebel( "DE_X" ), "shield pick-up: a Rebel takes it on de_ and cs_ (P15cf.6 unchanged)" );
+	Check( !rebel( "as_oilrig" ) && !rebel( "AS_X" ), "shield pick-up: a Rebel is refused it on as_ (P15cf.6 unchanged)" );
+}
+
+void TestVipKitInGhost( void )
+{
+	int keptGhost = 0, keptNormal = 0;
+	bool shieldDropped = true, inHandKept = false;
+	for( int i = 0; i < tf_vip_rules::KitCount(); i++ )
+	{
+		const char *cn = tf_vip_rules::KitAt( i ).classname;
+		if( tf_ghost_rules::VipKitRowKept( cn, true ))
+		{
+			keptGhost++;
+			if( !strcmp( cn, tf_vip_rules::kKitInHand )) inHandKept = true;
+		}
+		else if( strcmp( cn, "weapon_ballisticshield" ))
+			shieldDropped = false;
+		if( tf_ghost_rules::VipKitRowKept( cn, false )) keptNormal++;
+	}
+	Check( keptGhost == tf_vip_rules::KitCount() - 1 && shieldDropped, "VipKitRowKept: in a Ghost match exactly the shield row is dropped" );
+	Check( inHandKept, "VipKitRowKept: the Deagle (in hand) stays" );
+	Check( keptNormal == tf_vip_rules::KitCount() && keptNormal == 5, "VipKitRowKept: outside Ghost all 5 rows stay" );
+	Check( tf_ghost_rules::VipKitRowKept( nullptr, true ) && tf_ghost_rules::VipKitRowKept( "", true ) && tf_ghost_rules::VipKitRowKept( "weapon_nosuchthing", true ), "VipKitRowKept: nullptr, empty and unknown class stay" );
+}
+
+void TestShieldBotsInGhost( void )
+{
+	using namespace tf_bot;
+	Check( !ShieldBotsAllowed( ShieldMapRule::Normal, false, true ) && !ShieldBotsAllowed( ShieldMapRule::Normal, true, true ) && !ShieldBotsAllowed( ShieldMapRule::MeleeOnly, false, true ), "ShieldBotsAllowed: a Ghost match -> none" );
+	Check( ShieldBotsAllowed( ShieldMapRule::Normal, false, false ) && ShieldBotsAllowed( ShieldMapRule::Normal, false ), "ShieldBotsAllowed: outside Ghost unchanged (allowed)" );
+	Check( !ShieldBotsAllowed( ShieldMapRule::Normal, true ) && !ShieldBotsAllowed( ShieldMapRule::MeleeOnly, false ), "ShieldBotsAllowed: the 2-argument forms are unchanged" );
+}
+
 // ---- P15cf.7: the visibility rules ----
 void TestStill( void )
 {
@@ -178,10 +265,31 @@ void TestRenderAmt( void )
 	using namespace tf_ghost_rules;
 	Check( RenderAmt( 0.05f ) == 13 && RenderAmt( 0.10f ) == 26 && RenderAmt( 0.40f ) == 102 && RenderAmt( -1.0f ) == 0 && RenderAmt( 2.0f ) == 255, "TestRenderAmt: 5 % -> 13, 10 % -> 26, 40 % -> 102, clamped to 0..255" );
 	GhostLook still = { true, false, true, 0.0f, 1000.0f }, run = { false, false, true, 250.0f, 1000.0f }, shieldRun = { false, false, true, 199.15f, 1000.0f }, walk = { false, false, true, 60.0f, 1000.0f }, slash = { true, false, true, 0.0f, 0.2f };
-	Check( RenderAmtFor( View::Teammate, still ) == 102 && RenderAmtFor( View::Teammate, run ) == 102 && RenderAmtFor( View::Teammate, slash ) == 102, "TestRenderAmt: a Rebel teammate sees 102 still, running and slashing" );
+	Check( RenderAmtFor( View::Teammate, still ) == -1 && RenderAmtFor( View::Teammate, run ) == 26 && RenderAmtFor( View::Teammate, slash ) == 26 && RenderAmtFor( View::Teammate, walk ) == 13, "TestRenderAmt: a Rebel teammate sees what the Special Force see: still -1, running 26, slashing 26, walking 13 (P15cg.2, human 2026-12-24; was 102)" );
+	Check( RenderAmtFor( View::Teammate, shieldRun ) == RenderAmtFor( View::Enemy, shieldRun ) && RenderAmtFor( View::Teammate, still ) == RenderAmtFor( View::Enemy, still ), "TestRenderAmt: the Teammate view equals the Enemy view" );
 	Check( RenderAmtFor( View::Enemy, still ) == -1, "TestRenderAmt: Enemy view of a still ghost is not sent" );
 	Check( RenderAmtFor( View::Enemy, walk ) == 13 && RenderAmtFor( View::Enemy, run ) == 26 && RenderAmtFor( View::Enemy, slash ) == 26, "TestRenderAmt: Enemy walking 13, running 26, slashing 26" );
 	Check( RenderAmtFor( View::Enemy, shieldRun ) == 22, "TestRenderAmt: Enemy view of a shield ghost at full run (199.15 u/s, 8.6 %) is 22" );
+}
+
+void TestSendFor( void )
+{
+	using namespace tf_ghost_rules;
+	GhostLook still = { true, false, true, 0.0f, 1000.0f }, run = { false, false, true, 250.0f, 1000.0f }, walk = { false, false, true, 60.0f, 1000.0f }, slash = { true, false, true, 0.0f, 0.2f };
+	int amt = 77;
+	Check( SendFor( View::Teammate, still, false, amt ) == Send::NotSent && amt == 77, "TestSendFor: a Rebel not watching a still ghost is sent nothing (the Special Force rule)" );
+	Check( SendFor( View::Teammate, run, false, amt ) == Send::Faded && amt == 26 && SendFor( View::Teammate, walk, false, amt ) == Send::Faded && amt == 13 && SendFor( View::Teammate, slash, false, amt ) == Send::Faded && amt == 26, "TestSendFor: a Rebel gets the Special Force amounts: running 26, walking 13, striking 26" );
+	amt = 77;
+	Check( SendFor( View::Teammate, still, true, amt ) == Send::CameraOnly && amt == 77, "TestSendFor: the Rebel spectator watching a still ghost gets the camera-only entity (amount untouched)" );
+	Check( SendFor( View::Teammate, run, true, amt ) == Send::Faded && amt == 26, "TestSendFor: the Rebel spectator watching a moving ghost gets him faded like everybody" );
+	amt = 77;
+	Check( SendFor( View::Enemy, still, false, amt ) == Send::NotSent && amt == 77, "TestSendFor: Enemy, still -> not sent" );
+	Check( SendFor( View::Enemy, run, false, amt ) == Send::Faded && amt == 26, "TestSendFor: Enemy, running at 250 -> Faded 26" );
+	Check( SendFor( View::Enemy, walk, false, amt ) == Send::Faded && amt == 13, "TestSendFor: Enemy, walking -> Faded 13" );
+	Check( SendFor( View::Enemy, slash, false, amt ) == Send::Faded && amt == 26, "TestSendFor: Enemy, striking while still -> Faded 26" );
+	amt = 5;
+	Check( SendFor( View::Enemy, still, true, amt ) == Send::NotSent && amt == 5, "TestSendFor: a Special Force spectator watching a still ghost gets nothing (D7.7 kept)" );
+	Check( SendFor( View::Enemy, run, true, amt ) == Send::Faded && amt == 26, "TestSendFor: a Special Force spectator watching a running ghost gets 26" );
 }
 
 void TestViewOf( void )
@@ -267,6 +375,21 @@ void TestGhostSpeed( void )
 	Check( EffectiveMaxSpeed( true, false, true, 0.0f ) == 147.5f && closeTo( EffectiveMaxSpeed( true, false, true, 30.0f ), 117.5f ) && kBaseMaxSpeed == 147.5f && kMinMaxSpeed == 68.75f && closeTo( kMinCrouchSpeed, 49.1175f, 0.001f ), "TestGhostSpeed: Special Force speeds are unchanged (147.5, shield 117.5, walk 68.75, crouch 49.12)" );
 }
 
+// P15cg.3 (D3.2): the ghost's own view model amount: 0 when still, else the Special Force opacity as a renderamt
+void TestViewModelAmt( void )
+{
+	using namespace tf_ghost_rules;
+	auto amt = []( bool still, bool duck, bool ground, float sp, float since ) { GhostLook l; l.still = still; l.ducking = duck; l.onGround = ground; l.speed2d = sp; l.sinceStrike = since; return ViewModelAmt( l ); };
+	Check( amt( true, false, true, 0.0f, 1000.0f ) == 0, "TestViewModelAmt: still -> 0 (not drawn)" );
+	Check( amt( false, false, true, 0.0f, 1000.0f ) == 13 && amt( false, false, true, 30.0f, 1000.0f ) == 13 && amt( false, false, true, 68.75f, 1000.0f ) == 13, "TestViewModelAmt: 0, 30, 68.75 u/s -> 13" );
+	Check( amt( false, false, true, 159.375f, 1000.0f ) == 19, "TestViewModelAmt: 159.375 u/s -> 19" );
+	Check( amt( false, false, true, 250.0f, 1000.0f ) == 26 && amt( false, false, true, 300.0f, 1000.0f ) == 26, "TestViewModelAmt: 250 and 300 u/s -> 26" );
+	Check( amt( false, true, true, 54.0f, 1000.0f ) == 13, "TestViewModelAmt: crouched at 54 u/s -> 13" );
+	Check( amt( false, false, false, 0.0f, 1000.0f ) == 13, "TestViewModelAmt: in the air at 0 u/s -> 13" );
+	Check( amt( true, false, true, 0.0f, 0.5f ) == 26 && amt( true, false, true, 0.0f, 1.5f ) == 0, "TestViewModelAmt: a strike shows 26 for 1 s while still, then 0" );
+	Check( amt( false, false, true, NAN, 1000.0f ) == 13, "TestViewModelAmt: NaN speed -> 13" );
+}
+
 void TestMaxSpeedCvarRaise( void )
 {
 	using namespace tf_ghost_rules;
@@ -296,12 +419,19 @@ void GhostSelfTest_f( void )
 	TestMissions();
 	TestGhostMayCarry();
 	TestFilterLoadout();
+	TestSpecialForceMayCarry();	// P15cg.4
+	TestFilterSpecialForceLoadout();
+	TestShieldPickupPerTeam();
+	TestVipKitInGhost();
+	TestShieldBotsInGhost();
 	TestStill();
 	TestEnemyOpacity();
 	TestRenderAmt();
+	TestSendFor();
 	TestViewOf();
 	TestGhostSpeed();
 	TestMaxSpeedCvarRaise();
+	TestViewModelAmt();	// P15cg.3
 	gEngfuncs.Con_Printf( "tf_ghost_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

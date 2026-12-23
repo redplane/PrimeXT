@@ -113,6 +113,87 @@ bool Decode( const unsigned char *in, int size, List &out )
 	return true;
 }
 
+static int RoundI16( float v )
+{
+	if( !( v == v )) return 0;
+	if( v >= 32767.0f ) return 32767;
+	if( v <= -32767.0f ) return -32767;
+	return (int)floorf( v + 0.5f );
+}
+
+int EncodePos( const PosList &l, unsigned char *out, int outSize )
+{
+	if( !out || outSize < 1 ) return 0;
+	int n = l.n < 0 ? 0 : ( l.n > kMaxPos ? kMaxPos : l.n );
+	if( 1 + kPosBytes * n > outSize ) n = ( outSize - 1 ) / kPosBytes;
+	out[0] = (unsigned char)n;
+	for( int i = 0; i < n; i++ )
+	{
+		unsigned char *o = out + 1 + kPosBytes * i;
+		const Pos &p = l.p[i];
+		const int v[3] = { RoundI16( p.x ), RoundI16( p.y ), RoundI16( p.z ) };
+		o[0] = p.index; o[1] = p.ducking ? 1 : 0;
+		for( int k = 0; k < 3; k++ )
+		{
+			const unsigned short u = (unsigned short)(short)v[k];
+			o[2 + 2 * k] = (unsigned char)( u & 0xFF );
+			o[3 + 2 * k] = (unsigned char)( u >> 8 );
+		}
+	}
+	return 1 + kPosBytes * n;
+}
+
+bool DecodePos( const unsigned char *in, int size, PosList &out )
+{
+	out.n = 0;
+	if( !in || size < 1 ) return false;
+	const int n = in[0];
+	if( n > kMaxPos || size != 1 + kPosBytes * n ) return false;
+	for( int i = 0; i < n; i++ )
+	{
+		const unsigned char *o = in + 1 + kPosBytes * i;
+		if( o[0] < 1 || o[0] > kMaxSubjects ) return false;
+		float v[3];
+		for( int k = 0; k < 3; k++ )
+			v[k] = (float)(short)(unsigned short)( o[2 + 2 * k] | ( o[3 + 2 * k] << 8 ));
+		out.p[i].index = o[0]; out.p[i].ducking = ( o[1] & 1 ) != 0;
+		out.p[i].x = v[0]; out.p[i].y = v[1]; out.p[i].z = v[2];
+	}
+	out.n = n;
+	return true;
+}
+
+bool HiddenPosFor( bool matchOn, bool viewerRebel, bool viewerIsBot, bool subjectGhost, bool inTagList, bool isSelf, bool isWatched, float dist )
+{
+	if( !matchOn || !viewerRebel || viewerIsBot || !subjectGhost || !inTagList || isSelf || isWatched ) return false;
+	return !IsNaN( dist ) && dist <= kMaxRangeU + kPosMarginU;
+}
+
+void PushPos( PosTrack &t, const Pos &p, float now )
+{
+	if( t.hasB ) { t.a = t.b; t.tA = t.tB; t.hasA = true; }
+	t.b = p; t.tB = now; t.hasB = true;
+}
+
+bool PosAt( const PosTrack &t, float now, float out[3], bool &ducking )
+{
+	if( !t.hasB || IsNaN( now ) || now - t.tB > kPosStale ) return false;
+	ducking = t.b.ducking;
+	const float q = now - kPosDelay;
+	float f = 1.0f;
+	if( t.hasA )
+	{
+		const float span = t.tB - t.tA;
+		f = span > 0.0f ? ( q - t.tA ) / span : 1.0f;
+		f = f < 0.0f ? 0.0f : ( f > 1.0f ? 1.0f : f );
+	}
+	const Pos &a = t.hasA ? t.a : t.b;
+	out[0] = a.x + ( t.b.x - a.x ) * f;
+	out[1] = a.y + ( t.b.y - a.y ) * f;
+	out[2] = a.z + ( t.b.z - a.z ) * f;
+	return true;
+}
+
 const char *SkipName( Skip s )
 {
 	switch( s )
@@ -136,6 +217,7 @@ const char *SkipName( Skip s )
 Skip Classify( const Candidate &c )
 {
 	if( c.index == c.localIndex ) return Skip::Self;
+	if( c.cameraOnly ) return Skip::Watched;	// P15cg.2: the hidden ghost this spectator's camera follows: the spectator bar names him, no tag over the camera
 	if( c.watchedIndex > 0 && c.index == c.watchedIndex ) return Skip::Watched;
 	if( !c.inPacket ) return Skip::NotInPacket;
 	if( c.noDraw ) return Skip::NoDraw;

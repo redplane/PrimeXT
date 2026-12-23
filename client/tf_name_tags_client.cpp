@@ -28,6 +28,8 @@ namespace
 struct Subject { bool present; int health, armour; };
 Subject g_sub[kMaxSubjects + 1];
 int g_count = 0;
+PosTrack g_pos[kMaxSubjects + 1];	// P15cg.2: the position stream of a hidden ghost teammate
+int g_posCount = 0;
 
 int MeasureName( const char *s ) { return ConsoleStringLen( s ); }
 
@@ -83,10 +85,38 @@ int MsgTFTags( const char *pszName, int iSize, void *pbuf )
 	return 1;
 }
 
+int MsgTFTagPos( const char *pszName, int iSize, void *pbuf )
+{
+	PosList l;
+	const bool ok = DecodePos( (const unsigned char *)pbuf, iSize, l );	// a bad message counts as an empty one: no hidden position
+	const float now = (float)gEngfuncs.GetClientTime();
+	bool listed[kMaxSubjects + 1] = {};
+	for( int i = 0; i < l.n; i++ )
+	{
+		PushPos( g_pos[l.p[i].index], l.p[i], now );
+		listed[l.p[i].index] = true;
+	}
+	for( int i = 1; i <= kMaxSubjects; i++ )
+		if( !listed[i] ) g_pos[i] = PosTrack();	// an index not in the message is dropped at once
+	if( !ok ) l.n = 0;
+	if( l.n != g_posCount )
+		gEngfuncs.Con_DPrintf( "TFTAGS pos n=%d\n", l.n );
+	g_posCount = l.n;
+	return 1;
+}
+
+bool HiddenPos( int index, float now, float out[3], bool &ducking )
+{
+	if( index < 1 || index > kMaxSubjects ) return false;
+	return PosAt( g_pos[index], now, out, ducking );
+}
+
 void Reset( void )
 {
 	memset( g_sub, 0, sizeof( g_sub ));
 	g_count = 0;
+	for( PosTrack &t : g_pos ) t = PosTrack();
+	g_posCount = 0;
 }
 
 bool HasSubject( int index, int &health, int &armour )
@@ -132,6 +162,8 @@ void Draw( float flTime )
 		if( !g_sub[i].present ) continue;
 		cl_entity_t *ent = gEngfuncs.GetEntityByIndex( i );
 		tf_tdm_rules::Rgb col = { 0, 0, 0 };
+		float trackPos[3] = { 0.0f, 0.0f, 0.0f };
+		bool trackDuck = false, usingTrack = false;
 		Candidate c;
 		memset( &c, 0, sizeof( c ));
 		c.index = i; c.localIndex = localIndex;
@@ -144,15 +176,24 @@ void Draw( float flTime )
 			c.noDraw = ( ent->curstate.effects & EF_NODRAW ) != 0;
 			c.shadowOnly = ent->curstate.renderfx == 73;
 			c.spectator = ent->curstate.spectator != 0;
+			c.cameraOnly = c.inPacket && ent->curstate.renderfx == 74;	// P15cg.2 (D2.4): the hidden ghost this spectator's camera follows
+			if( !c.inPacket && HiddenPos( i, flTime, trackPos, trackDuck ))
+			{
+				// P15cg.2 (D2.4): a hidden ghost teammate is not in the packet: his tag stands at the position the Rebel-only stream gives (delayed 0.1 s, smoothed)
+				usingTrack = true;
+				c.inPacket = true;
+				c.noDraw = c.shadowOnly = c.spectator = false;
+			}
 		}
 		c.hasTeamColour = tf_tdm_rules::HudColourForTeamName( g_PlayerExtraInfo[i].teamname, col );
 		Drawn d;
 		memset( &d, 0, sizeof( d ));
 		if( ent )
 		{
-			const bool duck = ent->curstate.usehull == 1;
-			const Vector head( ent->origin.x, ent->origin.y, ent->origin.z + HeadHeight( duck ));
-			const Vector anchor( ent->origin.x, ent->origin.y, ent->origin.z + AnchorHeight( duck ));
+			const bool duck = usingTrack ? trackDuck : ent->curstate.usehull == 1;
+			const Vector org = usingTrack ? Vector( trackPos[0], trackPos[1], trackPos[2] ) : Vector( ent->origin.x, ent->origin.y, ent->origin.z );
+			const Vector head( org.x, org.y, org.z + HeadHeight( duck ));
+			const Vector anchor( org.x, org.y, org.z + AnchorHeight( duck ));
 			CleanName( g_PlayerInfoList[i].name, d.name, sizeof( d.name ), kMaxNamePx, MeasureName );
 			Vector scr;
 			c.behindCamera = WorldToScreen( anchor, scr ) != 0;

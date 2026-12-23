@@ -22,6 +22,8 @@ bool Active( void );					// playing now
 bool HidesHud( void );
 struct ReplayZoom { bool active; int fov; int weaponId; float speed2D; bool ducking, onGround; };	// P15cc.4
 bool CurrentZoom( ReplayZoom &out );			// false when no replay plays; else the killer's recorded zoom at the replay time					// the normal HUD is replaced by the banner
+bool KillerViewAmt( float t, int &amt );		// P15cg.3: the killer's view model amount at replay time t (0 not drawn .. 255 opaque); false = no killer sample
+bool KillerViewAmtNow( int &amt );			// P15cg.3: while a replay plays, the killer's view model amount now
 void CalcRefdef( struct ref_params_s *pparams );	// the eye and the view model of the killer
 void CreateEntities( void );				// HUD_CreateEntities: puppets and shot effects
 bool SuppressEntity( int type, const struct cl_entity_s *ent );	// HUD_AddEntity: true = do not draw (the live players)

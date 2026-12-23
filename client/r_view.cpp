@@ -5,6 +5,7 @@
 
 #include "hud.h"
 #include "tf_killcam_client.h"
+#include "tf_viewmodel_opacity_client.h"
 #include "utils.h"
 #include "r_view.h"
 #include "ref_params.h"
@@ -1224,6 +1225,8 @@ void V_CalcRefdef( struct ref_params_s *pparams )
 		V_CalcFirstPersonRefdef( pparams );
 		TF_ApplyViewFrameOverride( GET_VIEWMODEL());	// P15as.2: the stab's reverse draws stab_start backwards
 	}
+
+	tf_viewmodel_opacity_client::Apply( GET_VIEWMODEL());	// P15cg.3: the view model's opacity of this frame
 
 	if( !pparams->intermission )
 		g_drewPlayFrame = true;		// P15bi.2 (D5)

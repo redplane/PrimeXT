@@ -83,6 +83,33 @@ int FilterLoadout( tf_loadout_choice::Loadout &l, bool shieldAllowed )
 	return cleared;
 }
 
+bool SpecialForceMayCarry( int weaponClass )
+{
+	return (tf_weapon_registry::WeaponClass)weaponClass != tf_weapon_registry::WeaponClass::Shield;
+}
+
+int FilterSpecialForceLoadout( tf_loadout_choice::Loadout &l )
+{
+	const int p = (int)tf_loadout_choice::Slot::Primary;
+	const tf_loadout_choice::Choice *c = l.slot[p];
+	if( !c )
+		return 0;
+	const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindByClassname( c->classname );
+	if( !we || SpecialForceMayCarry( (int)we->weaponClass ))
+		return 0;
+	l.slot[p] = nullptr;
+	l.count[p] = 0;
+	return 1;
+}
+
+bool VipKitRowKept( const char *classname, bool ghostMatch )
+{
+	if( !ghostMatch || !classname || !classname[0] )
+		return true;
+	const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindByClassname( classname );
+	return !we || SpecialForceMayCarry( (int)we->weaponClass );
+}
+
 View ViewOf( int viewerTeam )
 {
 	return viewerTeam == (int)tf_teams::Team::Rebel ? View::Teammate : View::Enemy;
@@ -135,11 +162,25 @@ int RenderAmt( float opacity )
 	return a < 0 ? 0 : ( a > 255 ? 255 : a );
 }
 
+int ViewModelAmt( const GhostLook &g )
+{
+	const float o = EnemyOpacity( g );
+	return o < 0.0f ? 0 : RenderAmt( o );
+}
+
 int RenderAmtFor( View v, const GhostLook &g )
 {
-	if( v == View::Teammate )
-		return RenderAmt( kTeammateOpacity );
+	(void)v;	// P15cg.2 (human 2026-12-24): a Rebel teammate sees a ghost exactly as the Special Force do (the P15cf.7 40 % teammate view is gone)
 	const float o = EnemyOpacity( g );
 	return o < 0.0f ? -1 : RenderAmt( o );
+}
+
+Send SendFor( View v, const GhostLook &g, bool hostWatchesThisGhost, int &renderAmt )
+{
+	const int a = RenderAmtFor( v, g );
+	if( a < 0 )
+		return ( v == View::Teammate && hostWatchesThisGhost ) ? Send::CameraOnly : Send::NotSent;	// only a Rebel spectator's camera needs the (undrawn) entity of a still ghost; the Special Force rule (D7.7) is kept
+	renderAmt = a;
+	return Send::Faded;
 }
 }

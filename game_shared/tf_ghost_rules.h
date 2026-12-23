@@ -26,11 +26,18 @@ bool ShieldAllowedOn( const char *map );	// the shield is allowed on every map b
 // Primary and the Armor slot (the fy_ melee-only rule gives no armour either). Returns how many filled slots it cleared. Nothing is added in the place of a cleared slot.
 int FilterLoadout( tf_loadout_choice::Loadout &l, bool shieldAllowed );
 
+// ---- P15cg.4 (D4.1, D4.3, D4.6): in a Ghost match only the Rebels may use a shield; every other player (the Special Force, bots, the VIP) never carries one ----
+bool SpecialForceMayCarry( int weaponClass );	// D4.1: false only for WeaponClass::Shield
+// D4.3: clears a shield in the Primary slot (slot and count); Secondary, Explosive, Flash, Melee and Armor are kept. Returns the number of slots cleared (0 or 1).
+int FilterSpecialForceLoadout( tf_loadout_choice::Loadout &l );
+// D4.6: does a row of the VIP kit stay in a Ghost match? !ghostMatch, or the registry class of the row may be carried by the Special Force; nullptr, "" and an unknown class stay.
+bool VipKitRowKept( const char *classname, bool ghostMatch );
+
 // ---- P15cf.7: the ghost's visibility (D7.1 - D7.3, decisions 19 - 22). Pure; the server applies it per (viewer, ghost) in AddToFullPack and in the kill cam stream ----
 constexpr float kStillSpeed = 5.0f;		// u/s: horizontal speed (relative to the ground he stands on) below this is "still"
 constexpr float kStillHold = 0.3f;		// s: below kStillSpeed this long before he counts as still (no flicker); leaving it, he is not still at once
 constexpr float kStrikeShowSeconds = 1.0f;	// s: a knife slash or stab shows him at the strike opacity for this long, even when still
-constexpr float kEnemyMinOpacity = 0.05f, kEnemyMaxOpacity = 0.10f, kTeammateOpacity = 0.40f;
+constexpr float kEnemyMinOpacity = 0.05f, kEnemyMaxOpacity = 0.10f;	// P15cg.2 (human 2026-12-24): no teammate opacity; every viewer, a Rebel too, gets the Special Force view
 constexpr int kRenderAmtStill = 255;		// kill-cam marker: a still ghost, not drawn (not sent) for an enemy watcher
 constexpr float kGhostGapSeconds = 0.2f;	// kill cam: two recorded samples of a ghost further apart than this have a cut between them (the puppet is not drawn across it)
 enum class View : unsigned char { Enemy = 0, Teammate };
@@ -45,6 +52,12 @@ struct GhostLook { bool still, ducking, onGround; float speed2d; float sinceStri
 float EnemyOpacity( const GhostLook &g );
 // P15cf.11 (D11.4): the sv_maxspeed a Ghost match needs: kGhostRunSpeed when matchOn and current < kGhostRunSpeed (NaN counts as too low), else 0 (leave it)
 float MaxSpeedCvarRaise( bool matchOn, float current );
+// P15cg.3 (D3.2): the ghost's own view model amount: 0 (not drawn) when EnemyOpacity < 0 (still), else RenderAmt( EnemyOpacity( g )): the Special Force view of him
+int ViewModelAmt( const GhostLook &g );
 int RenderAmt( float opacity );	// round( 255 x opacity ), clamped 0..255
-int RenderAmtFor( View v, const GhostLook &g );	// -1 = not sent; else the renderamt (Teammate 102, whatever the ghost does)
+int RenderAmtFor( View v, const GhostLook &g );	// -1 = not sent; else the renderamt (13 - 26, still -1; P15cg.2: the Teammate view is the same as the Enemy view)
+// P15cg.2 (D2.1, D2.2): what a viewer is sent of a living ghost: NotSent (still) or Faded with the renderamt (13 - 26), the same for the Teammate and the Enemy view. The one difference: a Rebel
+// spectator whose camera watches a still ghost gets CameraOnly (an entity nobody draws; the stock camera needs it, and the Rebel spectators watch their teammates all the time). Enemy: D7.7 kept.
+enum class Send : unsigned char { NotSent = 0, Faded, CameraOnly };
+Send SendFor( View v, const GhostLook &g, bool hostWatchesThisGhost, int &renderAmt );
 }

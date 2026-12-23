@@ -108,6 +108,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/stringlib.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_game_mode.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_ghost_rules.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_viewmodel_opacity.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_vip_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_locked_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_handshake.cpp"

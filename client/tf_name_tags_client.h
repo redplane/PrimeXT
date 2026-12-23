@@ -13,6 +13,8 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_name_tags_client
 {
 int MsgTFTags( const char *pszName, int iSize, void *pbuf );	// the TFTags user message
+int MsgTFTagPos( const char *pszName, int iSize, void *pbuf );	// P15cg.2: the TFTagPos user message (the position of a hidden ghost teammate, Rebel clients only)
+bool HiddenPos( int index, float now, float out[3], bool &ducking );	// P15cg.2: the delayed, smoothed position of a hidden ghost; false when there is none or it is stale
 void Reset( void );	// InitHUD, ResetHUD, VidInit: no subject
 void Draw( float flTime );	// CHud::Redraw
 bool HasSubject( int index, int &health, int &armour );	// the self-test and the dev dump

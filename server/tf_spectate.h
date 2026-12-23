@@ -21,6 +21,7 @@ void Start( CBasePlayer *pl );	// the first target by the killer / nearest rule
 void Think( CBasePlayer *pl );	// PostThink of a spectator: buttons, target death, follow
 void Stop( CBasePlayer *pl, const char *why );	// Spawn, disconnect
 bool IsSpectating( const CBasePlayer *pl );
+int WatchedPlayer( const CBasePlayer *pl );	// P15cg.2: the target index while spectating in the in-eye or chase view, else 0
 void FillClientData( const CBasePlayer *pl, struct clientdata_s *cd );	// UpdateClientData: iuser1 / iuser2 and, in first person, the target's view model, animation and fov
 void MirrorWeaponAnim( CBasePlayer *watched, int anim, int body );	// the watched player's view model animation also plays on his first-person spectators
 void OnDisconnect( CBasePlayer *pl );

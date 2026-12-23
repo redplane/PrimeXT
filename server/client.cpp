@@ -79,6 +79,7 @@
 #include "tf_eye_server.h"
 #include "tf_vip_server.h"
 #include "tf_ghost_server.h"
+#include "tf_viewmodel_opacity.h"
 #include "tf_intermission_server.h"
 #include "tf_map_vote_server.h"
 #include "weapons/tf_weapon_pose.h"
@@ -1470,14 +1471,15 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 
 	// P13q: a player or an item lying in the world that the client cannot see is not sent (anti-wallhack); a hidden player whose shadow falls in sight is sent shadow-only
 	const tf_occlusion::Decision occlusion = TF_Occlusion_Decide( ent, pEntity, host, hostflags, pSet );
-	if ( occlusion == tf_occlusion::Decision::Culled )
+	// P15cf.7 (D7.4): a still ghost is not sent to a Special Force (or no-team) client at all; a moving one is sent faded (the shadow-only send is dropped: a ghost has no shadow)
+	// P15cg.2 (D2.1, D2.2): a ghost is never sent to a Rebel client, except as the camera-only entity of the spectator who watches him (sent whatever the occlusion says)
+	int tfGhostAmt = 0;
+	const tf_ghost_server::SendDecision tfGhost = ent != host && player != 0 ? tf_ghost_server::Decide( host, ent, tfGhostAmt ) : tf_ghost_server::SendDecision::NotGhost;
+	if ( occlusion == tf_occlusion::Decision::Culled && tfGhost != tf_ghost_server::SendDecision::CameraOnly )
 	{
 		if ( tfNotePlayer ) tf_killcam_server::NotePlayer( host, ent, tf_killcam_server::PlayerNote::Culled );
 		return 0;
 	}
-	// P15cf.7 (D7.4): a still ghost is not sent to a Special Force (or no-team) client at all; a moving one is sent faded (the shadow-only send is dropped: a ghost has no shadow)
-	int tfGhostAmt = 0;
-	const tf_ghost_server::SendDecision tfGhost = ent != host && player != 0 ? tf_ghost_server::Decide( host, ent, tfGhostAmt ) : tf_ghost_server::SendDecision::NotGhost;
 	if ( tfGhost == tf_ghost_server::SendDecision::NotSent || ( tfGhost == tf_ghost_server::SendDecision::Faded && occlusion == tf_occlusion::Decision::ShadowOnly ))
 	{
 		if ( tfNotePlayer ) tf_killcam_server::NotePlayer( host, ent, tf_killcam_server::PlayerNote::Culled );
@@ -1679,6 +1681,19 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 
 	state->weaponmodel  = MODEL_INDEX( STRING( ent->v.weaponmodel ) );
 	state->team	= ent->v.team;
+
+	if ( tfGhost == tf_ghost_server::SendDecision::CameraOnly )
+	{
+		// P15cg.2 (D2.2): the entity of a hidden ghost for the camera of the Rebel spectator who watches him: nothing of him can be drawn (no weapon in hand, no back weapon, renderamt 0)
+		state->renderfx = tf_occlusion::kRenderFxTfCameraOnly;
+		state->rendermode = kRenderTransTexture;
+		state->renderamt = 0;
+		state->effects |= EF_NOSHADOW;
+		state->weaponmodel = 0;
+		state->weaponanim = 0;
+		state->playerclass = tf_weapon_pose::PackPlayerClass( 0, tf_weapon_pose::PoseBitsOf( state->playerclass ));
+		return 1;
+	}
 
 	if ( occlusion == tf_occlusion::Decision::ShadowOnly )
 		state->renderfx = tf_occlusion::kRenderFxTfShadowOnly;	// P13q: the client draws only his shadow
@@ -2159,6 +2174,7 @@ void UpdateClientData ( const struct edict_s *ent, int sendweapons, struct clien
 	cd->fov				= pev->fov;
 	cd->weaponanim		= pev->weaponanim;
 	cd->pushmsec		= pev->pushmsec;
+	cd->vuser2.x = player ? (float)tf_viewmodel_opacity::EncodeCode( tf_viewmodel_opacity::SelfAmt( tf_ghost_server::ViewModelAmt( player ), pev->rendermode, pev->renderamt )) : 0.0f;	// P15cg.3: the view model takes the player's own opacity (0 = opaque)
 	tf_spectate::FillClientData( player, cd );	// P15ca.15: the spectator's iuser1 / iuser2 and, in first person, the watched player's view model
 
 	if (sendweapons && player)

@@ -11,6 +11,7 @@
 
 #include "hud.h"
 #include "tf_killcam_client.h"
+#include "tf_viewmodel_opacity_client.h"
 #include "utils.h"
 #include "tf_spectate_client.h"
 #include "tf_spectate_rules.h"
@@ -58,6 +59,8 @@ int DLLEXPORT HUD_AddEntity(int type, struct cl_entity_s *ent, const char *model
 		return 0;	// P15ca.14: the live players are not drawn while a killcam plays (the replay draws its own)
 	if( type == ET_PLAYER && tf_spectate_rules::HideWatchedBody( tf_spectate_client::WatchesInEye( ent->index ), tf_killcam_client::Active()))
 		return 0;	// P15ca.15: his own body would block the camera in first person (P15ce.3: not while a kill cam plays: the replay's victim is drawn)
+	if( type == ET_PLAYER && ent->curstate.renderfx == tf_occlusion::kRenderFxTfCameraOnly )
+		return 0;	// P15cg.2 (D2.2): a hidden ghost is sent to the Rebel spectator who watches him only for the camera (origin and angles); nothing of him is drawn
 #ifdef TF_DEV_TESTS
 	tf_killcam_client::NotePuppetPassed( type, ent );	// P15ce.3: the replay puppets that passed both filters (the final-spectate evidence)
 #endif
@@ -120,6 +123,8 @@ void DLLEXPORT HUD_TxferLocalOverrides( struct entity_state_s *state, const stru
 	gHUD.m_iViewModelIndex = client->viewmodel;
 	TF_NoteServerPendingSwitch( (int)client->vuser3.x );	// P15p: the weapon being switched to during a holster
 	TF_NetModel_LogView( client->viewmodel );	// P13n
+
+	tf_viewmodel_opacity_client::NoteServer( (int)client->vuser2.x );	// P15cg.3: the view model takes the player's opacity
 
 	// Spectator
 	state->iuser1 = client->iuser1;
