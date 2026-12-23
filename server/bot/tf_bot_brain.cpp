@@ -20,6 +20,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_trigger_mode.h"
+#include "bot/tf_bot_weapon_tactics.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_roam.h"
@@ -541,6 +543,47 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	in.weaponAccuracy = gunCtx ? gunCtx->m_accuracy.sustained : 100.0f;
 	in.tapAccuracy = row.tapAccuracy;
 	in.triggerWasDown = m_triggerDown;
+	// P15cf.4: the range band, the weapon kind, the fire mode and the zoom this weapon wants at this range
+	const WeaponKind kind = KindOf( wclass );
+	if( m_bandEnt != m_targetEnt )
+	{
+		m_band = Band::None;		// a new target: plain band boundaries, no hysteresis memory, a fresh approach
+		m_bandEnt = m_targetEnt;
+		m_bestCloseAt = 0.0f;
+		m_closing = false;
+		m_hopNode = -1;
+		m_nHopBad = 0;
+	}
+	if( m_stuckEnt != m_targetEnt )
+		m_stuckEnt = -1;
+	m_band = BandFor( dist, m_band );
+	m_tac.kind = kind;
+	m_tac.band = m_band;
+	m_tac.distM = dist / kUnitsPerMeter;
+	m_tac.move = Approach::None;
+	m_tac.moveName = "hold";
+	m_tac.at = now;
+	ModeWant want = { 0, 0 };
+	bool modeOk = true;
+	m_tac.wantMode = 0;
+	m_tac.shortBurst = 0;
+	if( gunCtx )
+		m_tac.curMode = (int)gunCtx->GetTriggerMode();
+	if(( kind == WeaponKind::Rifle || kind == WeaponKind::Marksman ) && gunCtx )
+	{
+		want = WantedMode( kind, m_band, gunCtx->TriggerModeDef().supported, m_shortRoll );
+		in.semi = gunCtx->GetTriggerMode() == tf_trigger::kSemi;		// the shot rules follow the mode the weapon is really in
+		in.burst = gunCtx->GetTriggerMode() == tf_trigger::kBurst;
+		m_tac.shortBurst = want.shortBurst;
+		modeOk = WantTriggerMode( pl, want.mode, now );
+	}
+	else if( m_modeActive )
+		WantTriggerMode( pl, 0, now );		// not a rifle any more: a switch in progress ends
+	in.zoomWant = (signed char)ZoomWant( kind, m_band );
+	m_tac.zoomWant = in.zoomWant;
+	// close in: a shotgun / SMG bot on a Seen target (the shield tactics, the VIP, a follower and the mission roles that must stand keep their own movement)
+	const bool closeEligible = ( kind == WeaponKind::Shotgun || kind == WeaponKind::Smg ) && vsTactic == ShieldTactic::None && !m_isVip && !m_followHolder && !m_stand
+		&& !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard || m_role == Role::DropGuard );
 	// P15bb.3a: burst control of a full-auto gun (rounds counted from the clip)
 	if( gunCtx )
 	{
@@ -553,18 +596,27 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		m_fbClip = clip;
 		if( !m_fbWait && now - m_fbShotAt > 0.5f )
 			m_fbRounds = 0;		// a new run
-		in.burstLimit = (int)row.burstRounds;
+		in.burstLimit = want.shortBurst > 0 ? want.shortBurst : (int)row.burstRounds;		// P15cf.4: an automatic-only rifle fires short bursts of 2 or 3 at medium and long range
 		in.roundsInBurst = m_fbRounds;
 		in.resumeAccuracy = row.burstResume;
 		in.waiting = m_fbWait;
 		in.waited = now - m_fbWaitAt;
 	}
-	const FireOutput out = DecideFire( in );
+	FireOutput out = DecideFire( in );
+	if( !modeOk )
+		out.attack = false;		// P15cf.4: the fire mode is being switched: hold fire until the weapon is in it (or the switch is given up)
+	if( closeEligible && m_stuckEnt != m_targetEnt )
+	{
+		const Approach ap = ApproachFor( kind, dist, m_closing );
+		if(( ap == Approach::Cover || ap == Approach::Rush ) && !FireWhileClosing( kind, dist ))
+			out.attack = false;		// D4.7: beyond its useful range a closing bot does not spray
+	}
 	if( out.startWait )
 	{
 		m_fbWait = true;
 		m_fbWaitAt = now;
 		m_fbBursts++;
+		m_shortRoll = RANDOM_FLOAT( 0.0f, 1.0f );		// P15cf.4: the next short burst is 2 or 3 rounds
 		ALERT( at_aiconsole, "TFBOT burst slot=%d rounds=%d accuracy=%.0f resume=%.0f\n", m_index, m_fbRounds, in.weaponAccuracy, in.resumeAccuracy );
 		m_fbRounds = 0;
 	}
@@ -640,6 +692,15 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	}
 	m_triggerDown = out.attack;
 	if( out.attack )
+	{
+		m_tac.fires++;
+		( in.zoomed ? m_tac.firesZoomed : m_tac.firesUnzoomed )++;
+		const int fm = gunCtx ? (int)gunCtx->GetTriggerMode() : 0;
+		if( fm == tf_trigger::kSemi ) m_tac.firesSemi++;
+		else if( fm == tf_trigger::kFullAuto ) m_tac.firesAuto++;
+		else if( fm == tf_trigger::kBurst ) m_tac.firesBurst++;
+	}
+	if( out.attack )
 		ReactAnswerLog( now, m_targetEnt );		// P15bb.2
 	if( out.attack && m_firedFor != m_targetEnt )
 	{
@@ -666,6 +727,13 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 			ALERT( at_console, "TFBOT aim slot=%d dist=%.0f accuracy=%.0f%% cone=%.2fdeg range=%.0f-%.0f error=%.1fdeg view-error=%.1fdeg\n", m_index, dist, acc, cone, rng.low, rng.high, err, acosf( bound( -1.0f, cosAng, 1.0f )) * kRad2Deg );
 		}
 #endif
+	}
+	// P15cf.4: a shotgun / SMG bot closes in (cover to cover, then a rush); the log line follows the decision
+	{
+		const bool closed = closeEligible && CloseInStep( pl, *te, dist, dt, buttons );
+		TacticsLog( pl, now );
+		if( closed )
+			return;
 	}
 	// a duel that does not end (6 s on the same target, still far): advance on him in turns of 2 s (P15bb.7: never a shield follower, it keeps its slot) (shots through a grate or an equal fight decide nothing)
 	if( !m_followHolder && vsTactic == ShieldTactic::None && now - m_targetSince > 6.0f && dist > 250.0f && fmodf( now - m_targetSince - 6.0f, 4.0f ) < 2.0f && !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard ))
