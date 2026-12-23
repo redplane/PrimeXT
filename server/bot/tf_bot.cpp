@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_combat.h"
 #include "nav/tf_nav_world.h"
 #include "nav/tf_nav_learn.h"
+#include "weapons/awp.h"
 #ifdef TF_DEV_TESTS
 #include "nav/tf_nav_debug.h"
 #include "weapons/tf_speed.h"
@@ -157,6 +158,14 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 		m_stuckSteps = 0;
 		m_state = tf_bot_nav::Available() ? Roam::NeedGoal : Roam::Hold;
 		m_retryAt = 0.0f;
+		{
+			// P15cf.3 (D3.4): the accuracy range this bot aims with, once per spawn
+			const tf_bot::AccuracyRange acc = tf_bot::BotAccuracyRange( m_difficulty, 0 ), accB = tf_bot::BotAccuracyRange( m_difficulty, WEAPON_AWP );
+			char bolt[16] = "-";
+			if( accB.high != acc.high )
+				sprintf( bolt, "%.0f", accB.high );
+			ALERT( at_console, "TFBOT accuracy slot=%d difficulty=%s range=%.0f-%.0f bolt-expert=%s\n", m_index, tf_bot::Name( m_difficulty ), acc.low, acc.high, bolt );
+		}
 	}
 	if( m_paused || tf_mode::RoundFrozen() || tf_intermission_server::IsHeld( pl ))	// P15bi.2 (D4): a bot held during the intermission waits for the map change
 	{

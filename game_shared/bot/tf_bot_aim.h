@@ -25,10 +25,11 @@ constexpr float kBodyHalfWidth = 10.0f, kBodyHalfHeight = 28.0f, kBodyHalfHeight
 // (a crouched player has seams between his leg hit boxes at the aim point: even a perfect aim lands about 9 rays in 10 on him)
 constexpr float kBodyCoreRadius = 7.0f, kBodyCoreRadiusCrouched = 6.0f;
 constexpr float kPerfectFrom = 90.0f;		// from here to 100 % the radius runs linearly down to the core radius
+constexpr float kBoltActionExpertHigh = 75.0f;	// P15cf.3: was 100 (P15bb.3); the human's value, today's x 0.75
 
 struct AccuracyRange { float low, high; };
 bool IsBoltAction( int weaponId );					// the AWP and the Scout
-AccuracyRange BotAccuracyRange( Difficulty d, int weaponId );		// the difficulty row; expert with a bolt-action rifle 85 / 100
+AccuracyRange BotAccuracyRange( Difficulty d, int weaponId );		// the difficulty row; expert with a bolt-action rifle 64 / 75 (P15cf.3)
 float BotAimAccuracy( Difficulty d, int weaponId, float timeOnTarget );	// low -> high over the row's aimIn
 // share (0..1) of a uniform disc of `radius` centred in the rectangle |x| <= halfW, |y| <= halfH; 1 for radius <= min( halfW, halfH ) or non-positive / NaN radius
 float DiscInRectShare( float radius, float halfW, float halfH );

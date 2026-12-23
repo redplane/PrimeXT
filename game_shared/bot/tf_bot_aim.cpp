@@ -40,7 +40,7 @@ AccuracyRange BotAccuracyRange( Difficulty d, int weaponId )
 	const DifficultyRow &row = RowFor( d );
 	AccuracyRange r = { row.aimMin, row.aimMax };
 	if( d == Difficulty::Expert && IsBoltAction( weaponId ))
-		r.high = 100.0f;
+		r.high = kBoltActionExpertHigh;
 	return r;
 }
 

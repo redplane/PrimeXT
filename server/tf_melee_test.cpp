@@ -26,7 +26,7 @@ P15as.2, the stab (the input is REAL: +attack2 / -attack2 in the cfg, so the cli
   stabedge <strip|stripgive|kill>   the player is stripped / stripped and given a new knife / killed: no damage after it, a new knife starts in Idle
 P15as.4, bots slash (multiplayer only; in single-player each stage prints "skip: bots are multiplayer only"):
   botknife                     (client = a bot) strip the bot to the knife and put it in hand
-  dslash <victim#|npc> [dist]  one forced slash by the client through the real server code on a client placed dist u (30) ahead, or on a new idle NPC: 49 when the attacker is a bot and the victim a human
+  dslash <victim#|npc> [dist]  one forced slash by the client through the real server code on a client placed dist u (30) ahead, or on a new idle NPC: 42 when the attacker is a bot and the victim a human
                                player, else 35 (armour 0)
   botduel <b#>                 the client (a bot) is placed 3 m from client b, facing it; the records start; the brains fight
   botreport <b#> <damage>      the client's slashes since botduel: hits on b, the damage per hit, the gaps against the cycle, and no stab at all
@@ -811,7 +811,7 @@ void StageBot( CBasePlayer *pl, const char *stage, const char *a3 )
 	else if( !strcmp( stage, "dslash" ))
 	{
 		// dslash <attacker#> <victim#|npc> [dist]: the victim (a client, or a new idle NPC) is placed dist u (default 30) in front of the attacker, who slashes once; the damage must be
-		// 49 for a bot on a human player and 35 for every other pair, armour 0 (the rule of the human 2026-12-09)
+		// 42 for a bot on a human player and 35 for every other pair, armour 0 (the rule of the human 2026-12-09)
 		const float dist = CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 30.0f;
 		CBasePlayer *victim = nullptr;
 		if( !strcmp( a3, "npc" ))
@@ -839,7 +839,7 @@ void StageBot( CBasePlayer *pl, const char *stage, const char *a3 )
 		PlaceFacing( victim, pl, dist );
 		victim->pev->health = 400;
 		victim->pev->armorvalue = 0;
-		const int want = ( IsBotClient( pl ) && !IsBotClient( victim )) ? 49 : 35;
+		const int want = ( IsBotClient( pl ) && !IsBotClient( victim )) ? 42 : 35;
 		const float before = victim->pev->health;
 		const tf_melee::SlashResult r = tf_player_melee::Slash( pl, *tf_melee::DefFor( WEAPON_KNIFE ), "knife" );
 		const int dealt = (int)( before - victim->pev->health + 0.5f );
@@ -849,7 +849,7 @@ void StageBot( CBasePlayer *pl, const char *stage, const char *a3 )
 	}
 	else if( !strcmp( stage, "dslasharmour" ))
 	{
-		// dslasharmour <attacker#> <victim#> [armour]: P15as.5 check: the victim has 100 health and the given armour (default 100); one slash must do LESS than the 49 / 35 the rule sets
+		// dslasharmour <attacker#> <victim#> [armour]: P15as.5 check: the victim has 100 health and the given armour (default 100); one slash must do LESS than the 42 / 35 the rule sets
 		// when armour soaks it (armour 0 gives the full damage, the same rule as dslash); the armour value drops by the share it absorbed
 		CBasePlayer *victim = ClientArg( 3 );
 		if( !victim )
@@ -859,7 +859,7 @@ void StageBot( CBasePlayer *pl, const char *stage, const char *a3 )
 		PlaceFacing( victim, pl, 30.0f );
 		victim->pev->health = 100;
 		victim->pev->armorvalue = armour;
-		const int rule = ( IsBotClient( pl ) && !IsBotClient( victim )) ? 49 : 35;
+		const int rule = ( IsBotClient( pl ) && !IsBotClient( victim )) ? 42 : 35;
 		const float hp0 = victim->pev->health, ar0 = victim->pev->armorvalue;
 		const tf_melee::SlashResult r = tf_player_melee::Slash( pl, *tf_melee::DefFor( WEAPON_KNIFE ), "knife" );
 		const float hpLost = hp0 - victim->pev->health, arLost = ar0 - victim->pev->armorvalue;

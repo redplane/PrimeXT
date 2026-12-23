@@ -76,10 +76,10 @@ void TestBotProfile( void )
 	const float nan = NAN;
 	const struct { Difficulty d; float r[10]; } rows[4] =
 	{
-		{ Difficulty::Easy,   { 0.50f, 150.0f, 40.0f, 60.0f, 1.6f,  5.0f, 85.0f, 0.6f, 5.0f, 95.0f } },
-		{ Difficulty::Normal, { 0.35f, 240.0f, 60.0f, 70.0f, 1.1f, 15.0f, 80.0f, 0.8f, 4.0f, 96.0f } },
-		{ Difficulty::Hard,   { 0.22f, 360.0f, 70.0f, 85.0f, 0.7f, 30.0f, 75.0f, 1.0f, 3.0f, 98.0f } },
-		{ Difficulty::Expert, { 0.12f, 540.0f, 85.0f, 90.0f, 0.4f, 45.0f, 72.0f, 1.0f, 3.0f, 99.0f } },
+		{ Difficulty::Easy,   { 0.50f, 150.0f, 30.0f, 45.0f, 1.6f,  5.0f, 85.0f, 0.6f, 5.0f, 95.0f } },
+		{ Difficulty::Normal, { 0.35f, 240.0f, 45.0f, 53.0f, 1.1f, 15.0f, 80.0f, 0.8f, 4.0f, 96.0f } },
+		{ Difficulty::Hard,   { 0.22f, 360.0f, 53.0f, 64.0f, 0.7f, 30.0f, 75.0f, 1.0f, 3.0f, 98.0f } },
+		{ Difficulty::Expert, { 0.12f, 540.0f, 64.0f, 68.0f, 0.4f, 45.0f, 72.0f, 1.0f, 3.0f, 99.0f } },
 	};
 	bool all = true;
 	for( int i = 0; i < 4; i++ )
@@ -2351,21 +2351,33 @@ float GridShare( float acc, bool crouched, float range )
 void TestBotAccuracyTable( void )
 {
 	const Difficulty ds[4] = { Difficulty::Easy, Difficulty::Normal, Difficulty::Hard, Difficulty::Expert };
-	const float lo[4] = { 40, 60, 70, 85 }, hi[4] = { 60, 70, 85, 90 };
+	const float lo[4] = { 30, 45, 53, 64 }, hi[4] = { 45, 53, 64, 68 };
 	bool rifle = true;
 	for( int i = 0; i < 4; i++ )
 	{
 		const AccuracyRange r = BotAccuracyRange( ds[i], WEAPON_AK47 );
 		rifle = rifle && Near( r.low, lo[i] ) && Near( r.high, hi[i] );
 	}
-	Check( rifle, "accuracy table: a rifle reads 40-60, 60-70, 70-85, 85-90 for easy, normal, hard, expert" );
+	Check( rifle, "accuracy table: a rifle reads 30-45, 45-53, 53-64, 64-68 for easy, normal, hard, expert" );
 	const AccuracyRange awpE = BotAccuracyRange( Difficulty::Expert, WEAPON_AWP ), scE = BotAccuracyRange( Difficulty::Expert, WEAPON_SCOUT );
-	Check( Near( awpE.low, 85 ) && Near( awpE.high, 100 ) && Near( scE.low, 85 ) && Near( scE.high, 100 ), "accuracy table: expert with the AWP or the Scout goes 85 -> 100" );
+	Check( Near( awpE.low, 64 ) && Near( awpE.high, 75 ) && Near( scE.low, 64 ) && Near( scE.high, 75 ), "accuracy table: expert with the AWP or the Scout goes 64 -> 75" );
 	const AccuracyRange awpH = BotAccuracyRange( Difficulty::Hard, WEAPON_AWP ), awpN = BotAccuracyRange( Difficulty::Normal, WEAPON_SCOUT );
-	Check( Near( awpH.low, 70 ) && Near( awpH.high, 85 ) && Near( awpN.low, 60 ) && Near( awpN.high, 70 ), "accuracy table: the bolt-action bonus is expert only" );
+	Check( Near( awpH.low, 53 ) && Near( awpH.high, 64 ) && Near( awpN.low, 45 ) && Near( awpN.high, 53 ), "accuracy table: the bolt-action bonus is expert only" );
 	const AccuracyRange ar10 = BotAccuracyRange( Difficulty::Expert, WEAPON_AR10 ), dra = BotAccuracyRange( Difficulty::Expert, WEAPON_DRAGUNOV ), m3 = BotAccuracyRange( Difficulty::Expert, WEAPON_M3 );
-	Check( Near( ar10.high, 90 ) && Near( dra.high, 90 ) && Near( m3.high, 90 ) && Near( BotAccuracyRange( Difficulty::Expert, 0 ).high, 90 ) && Near( BotAccuracyRange( Difficulty::Expert, -1 ).high, 90 ), "accuracy table: every other gun (AR-10, Dragunov, shotgun, unknown id) is capped at 90" );
-	Check( BotAccuracyRange( (Difficulty)9, WEAPON_AK47 ).low == 60.0f, "accuracy table: an unknown difficulty reads the normal row" );
+	Check( Near( ar10.high, 68 ) && Near( dra.high, 68 ) && Near( m3.high, 68 ) && Near( BotAccuracyRange( Difficulty::Expert, 0 ).high, 68 ) && Near( BotAccuracyRange( Difficulty::Expert, -1 ).high, 68 ), "accuracy table: every other gun (AR-10, Dragunov, shotgun, unknown id) is capped at 68" );
+	Check( BotAccuracyRange( (Difficulty)9, WEAPON_AK47 ).low == 45.0f, "accuracy table: an unknown difficulty reads the normal row" );
+	{
+		// P15cf.3: every value is round( the P15bb.3 value x 0.75 ), so one changed without the other fails visibly
+		const float oldLo[4] = { 40, 60, 70, 85 }, oldHi[4] = { 60, 70, 85, 90 };
+		bool scaled = true;
+		for( int i = 0; i < 4; i++ )
+		{
+			const AccuracyRange r = BotAccuracyRange( ds[i], WEAPON_AK47 );
+			scaled = scaled && Near( r.low, floorf( oldLo[i] * 0.75f + 0.5f )) && Near( r.high, floorf( oldHi[i] * 0.75f + 0.5f ));
+		}
+		scaled = scaled && Near( kBoltActionExpertHigh, floorf( 100.0f * 0.75f + 0.5f ));
+		Check( scaled, "accuracy table: every low / high and the bolt-action expert high equal round( the P15bb.3 value x 0.75 )" );
+	}
 	bool boltOk = true;
 	for( int i = 0; i < tf_weapon_registry::Count(); i++ )
 	{
@@ -2375,8 +2387,8 @@ void TestBotAccuracyTable( void )
 	}
 	Check( boltOk, "accuracy table: IsBoltAction is true exactly for weapon_awp and weapon_scout over the whole registry" );
 	const float aimIn = RowFor( Difficulty::Hard ).aimIn;
-	Check( Near( BotAimAccuracy( Difficulty::Hard, WEAPON_AK47, 0.0f ), 70.0f ) && Near( BotAimAccuracy( Difficulty::Hard, WEAPON_AK47, aimIn ), 85.0f ) && Near( BotAimAccuracy( Difficulty::Hard, WEAPON_AK47, aimIn * 0.5f ), 77.5f ) && Near( BotAimAccuracy( Difficulty::Hard, WEAPON_AK47, 99.0f ), 85.0f ), "accuracy table: BotAimAccuracy runs low -> middle -> high over aimIn and stays high" );
-	Check( Near( BotAimAccuracy( Difficulty::Expert, WEAPON_AWP, 5.0f ), 100.0f ) && Near( BotAimAccuracy( Difficulty::Expert, WEAPON_AWP, 0.0f ), 85.0f ), "accuracy table: the AWP expert accuracy settles at 100" );
+	Check( Near( BotAimAccuracy( Difficulty::Hard, WEAPON_AK47, 0.0f ), 53.0f ) && Near( BotAimAccuracy( Difficulty::Hard, WEAPON_AK47, aimIn ), 64.0f ) && Near( BotAimAccuracy( Difficulty::Hard, WEAPON_AK47, aimIn * 0.5f ), 58.5f ) && Near( BotAimAccuracy( Difficulty::Hard, WEAPON_AK47, 99.0f ), 64.0f ), "accuracy table: BotAimAccuracy runs low -> middle -> high over aimIn and stays high" );
+	Check( Near( BotAimAccuracy( Difficulty::Expert, WEAPON_AWP, 5.0f ), 75.0f ) && Near( BotAimAccuracy( Difficulty::Expert, WEAPON_AWP, 0.0f ), 64.0f ), "accuracy table: the AWP expert accuracy settles at 75" );
 }
 
 void TestBotAimShare( void )
