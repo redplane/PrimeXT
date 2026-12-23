@@ -15,6 +15,7 @@ The Rebel bot is the one under test (it plays freely, health 1000, god mode off)
   check still                   the Rebel bot stood still at some moment since setup (IsStill)
   check flee                    a flee began (the spot, its path above 15 m)
   check spot                    the Rebel bot reached the spot (still), the spot is not visible from the dummy's eye and its path was above 15 m
+  check fleerun                 (P15cf.11) while fleeing (flee state 1) the top speed was >= 200 u/s (the ghost run is 250) and the walk cap was never on
   check resume                  the flee ended 10 s after the last sighting (+-1.5 s)
   check rush                    the C4 carrier runs (the risky plant: tf_dev_round_time 30 first; every Rebel bot is asked, the arguments are not used)
   cam [back] [up] [side] | cam off  the host (slot 1, noclip) follows the Rebel bot from behind, looking between it and the dummy (screenshots)
@@ -52,7 +53,8 @@ namespace
 constexpr float kRad2Deg = 180.0f / 3.14159265f;
 int g_pass = 0, g_fail = 0;
 struct Track { bool on = false; int rebel = 0, sf = 0; float maxSpeed = 0.0f, maxWalkSpeed = 0.0f, walkSecs = 0.0f, capOnSince = -1.0f, setupAt = 0.0f, sfHealth = 1000.0f; bool stillSeen = false; int chargesBase = 0, fleesBase = 0, resumesBase = 0; float fleeSense = 0.0f;
-	bool spotCaptured = false, spotVisible = true; float spotFlat = 0.0f, spotAt = 0.0f, spotSpeed = 0.0f; int spotNode = -1; };
+	bool spotCaptured = false, spotVisible = true; float spotFlat = 0.0f, spotAt = 0.0f, spotSpeed = 0.0f; int spotNode = -1;
+	float atkTop = 0.0f, fleeTop = 0.0f; int fleeFrames = 0, fleeCapFrames = 0; };		// P15cf.11: the top speed while g.flee == 1 and the frames of it with the walk cap on
 Track g_t;
 struct Cam { bool on = false; int host = 1, rebel = 0, sf = 0; float back = 130.0f, up = 50.0f, side = 40.0f; };
 Cam g_cam;
@@ -389,7 +391,7 @@ void Cmd_TestGhostRebel_f( void )
 		}
 		if( !strcmp( what, "charge" ))
 		{
-			Line( "charge", g.chargesTotal > g_t.chargesBase && sf->pev->health < g_t.sfHealth && g_t.maxSpeed >= 150.0f, "attacks=%d dummy-health=%.0f->%.0f top-speed=%.1f", g.chargesTotal - g_t.chargesBase, g_t.sfHealth, sf->pev->health, g_t.maxSpeed );
+			Line( "charge", g.chargesTotal > g_t.chargesBase && sf->pev->health < g_t.sfHealth && fmaxf( g_t.maxSpeed, g_t.atkTop ) >= 150.0f, "attacks=%d dummy-health=%.0f->%.0f top-speed=%.1f", g.chargesTotal - g_t.chargesBase, g_t.sfHealth, sf->pev->health, fmaxf( g_t.maxSpeed, g_t.atkTop ));
 			return;
 		}
 		if( !strcmp( what, "nocharge" ))
@@ -416,6 +418,11 @@ void Cmd_TestGhostRebel_f( void )
 		{
 			// captured by the per-frame tracker the moment the bot reached the spot (it waits there only until the quiet is over, the time it takes to get there varies with walking or running)
 			Line( "spot", g_t.spotCaptured && !g_t.spotVisible && g_t.spotFlat < 56.0f && g_t.spotSpeed < 5.0f && g.fleePathU > 15.0f * kUnitsPerMeter, "reached=%d node=%d at-spot=%.0fu speed-1s-later=%.1f visible-from-dummy=%d path=%.1fm", g_t.spotCaptured ? 1 : 0, g_t.spotNode, g_t.spotFlat, g_t.spotSpeed, g_t.spotVisible ? 1 : 0, g.fleePathU / kUnitsPerMeter );
+			return;
+		}
+		if( !strcmp( what, "fleerun" ))
+		{
+			Line( "fleerun", g_t.fleeFrames > 0 && g_t.fleeTop >= 200.0f && g_t.fleeCapFrames == 0, "flee-frames=%d top-speed-while-fleeing=%.1f u/s (>= 200) walk-capped-frames=%d (0)", g_t.fleeFrames, g_t.fleeTop, g_t.fleeCapFrames );
 			return;
 		}
 		if( !strcmp( what, "resume" ))
@@ -462,6 +469,23 @@ void TF_GhostRebel_TestFrame( void )
 	if( CTfBot *rb = tf_bot_manager::Find( g_t.rebel ))
 	{
 		const CTfBot::GhostRebel &g = rb->RebelNow();
+		if( g.atkSafe )
+		{
+			// P15cf.11: at 250 u/s a charge from 8 m is over within the first two seconds (the window of maxSpeed): its own top speed
+			const float asp = sqrtf( reb->pev->velocity.x * reb->pev->velocity.x + reb->pev->velocity.y * reb->pev->velocity.y );
+			if( asp > g_t.atkTop )
+				g_t.atkTop = asp;
+		}
+		if( g.flee == 1 )
+		{
+			// P15cf.11 (D30): a fleeing bot is never walk-capped; its top speed on the way to the spot
+			const float fsp = sqrtf( reb->pev->velocity.x * reb->pev->velocity.x + reb->pev->velocity.y * reb->pev->velocity.y );
+			g_t.fleeFrames++;
+			if( rb->MoveCapNow() > 0.0f )
+				g_t.fleeCapFrames++;
+			if( fsp > g_t.fleeTop )
+				g_t.fleeTop = fsp;
+		}
 		if( g.flee == 2 && !g_t.spotCaptured && g.fleeNode >= 0 )
 		{
 			// the moment the bot waits at the spot: is the spot out of the dummy's sight, how near is the bot to it

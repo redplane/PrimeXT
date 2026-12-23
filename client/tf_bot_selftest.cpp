@@ -3934,6 +3934,28 @@ void TestFleeSpotAndResume( void )
 	Check( !ShouldResume( 9.9f ) && ShouldResume( 10.0f ), "resume: 9.9 s of quiet -> wait, 10.0 s -> resume" );
 }
 
+void TestGhostStepRuns( void )
+{
+	// P15cf.11 (D30): a fleeing bot is never walk-capped; a non-fleeing bot keeps D10.3 / D10.6 / D10.9
+	Check( GhostStepRuns( { true, false, false, false, false } ) == GhostRunWhy::Flee && Runs( GhostStepRuns( { true, false, false, false, false } )), "ghost step: fleeing with nothing else asking runs (never walk-capped)" );
+	Check( GhostStepRuns( { true, false, false, true, false } ) == GhostRunWhy::Flee && GhostStepRuns( { true, true, true, false, false } ) == GhostRunWhy::Flee && GhostStepRuns( { true, true, true, true, true } ) == GhostRunWhy::Flee, "ghost step: fleeing beats rush, safe and attack" );
+	Check( GhostStepRuns( { false, false, false, false, false } ) == GhostRunWhy::Walk && !Runs( GhostRunWhy::Walk ), "ghost step: nothing asks for a run: walk" );
+	Check( GhostStepRuns( { false, true, false, false, false } ) == GhostRunWhy::Walk, "ghost step: safe but the 1 s hold is not over: walk" );
+	Check( GhostStepRuns( { false, true, true, false, false } ) == GhostRunWhy::Safe, "ghost step: safe and the hold over: run (safe)" );
+	Check( GhostStepRuns( { false, false, true, false, false } ) == GhostRunWhy::Walk, "ghost step: hold over but not safe: walk" );
+	Check( GhostStepRuns( { false, false, false, true, false } ) == GhostRunWhy::Rush && GhostStepRuns( { false, false, false, false, true } ) == GhostRunWhy::Attack, "ghost step: rush runs, a safe attack runs" );
+	Check( GhostStepRuns( { false, true, true, true, true } ) == GhostRunWhy::Attack && GhostStepRuns( { false, true, true, true, false } ) == GhostRunWhy::Rush, "ghost step: attack beats rush and safe, rush beats safe" );
+	bool same = true;
+	for( int m = 0; m < 16; m++ )
+	{
+		const bool safe = ( m & 1 ) != 0, hold = ( m & 2 ) != 0, rush = ( m & 4 ) != 0, atk = ( m & 8 ) != 0;
+		same = same && Runs( GhostStepRuns( { false, safe, hold, rush, atk } )) == (( safe && hold ) || rush || atk );
+	}
+	Check( same, "ghost step: a non-fleeing bot keeps decision 26: the 16 combinations equal ( safe && hold ) || rush || attack" );
+	Check( !strcmp( GhostRunWhyName( GhostRunWhy::Walk ), "walk" ) && !strcmp( GhostRunWhyName( GhostRunWhy::Safe ), "safe" ) && !strcmp( GhostRunWhyName( GhostRunWhy::Rush ), "rush-plant" )
+		&& !strcmp( GhostRunWhyName( GhostRunWhy::Attack ), "attack" ) && !strcmp( GhostRunWhyName( GhostRunWhy::Flee ), "flee" ), "ghost step: the five reason words" );
+}
+
 void TestCarrierMustRush( void )
 {
 	Check( CarrierMustRush( 44.0f, 200.0f ), "carrier rush: 44 s left, a short path -> rush" );
@@ -4062,6 +4084,7 @@ void BotSelfTest_f( void )
 	TestShouldFlee();
 	TestFleeSpotAndResume();
 	TestCarrierMustRush();
+	TestGhostStepRuns();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

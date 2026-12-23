@@ -48,4 +48,11 @@ bool ShouldFlee( float health, int sfSeenMe, int sfAware, float sinceLastResume 
 bool FleeSpotOk( float pathU, bool visibleFromAnyAware );			// D10.8: the path is more than kFleeMinPathM and no aware player sees the spot
 bool ShouldResume( float quietSeconds );					// D10.8: >= kResumeQuiet
 bool CarrierMustRush( float roundLeft, float pathToSiteU );			// D10.9: roundLeft < max( kGhostRushLeft, path / walk speed + kPlantSlack )
+
+// ---- P15cf.11 (D30): the speed of a Rebel ghost bot's step. Precedence Flee > Attack > Rush > Safe > Walk ----
+enum class GhostRunWhy : unsigned char { Walk = 0, Safe, Rush, Attack, Flee };
+struct GhostStepIn { bool fleeing; bool safeRun; bool runHoldOver; bool rush; bool attackRun; };	// fleeing = on the way to the spot; attackRun = atkSafe && !chargeWant
+GhostRunWhy GhostStepRuns( const GhostStepIn &in );		// a fleeing bot always runs; otherwise D10.3 (safeRun && runHoldOver), D10.9 (rush) or D10.6 (attackRun) runs, else Walk
+const char *GhostRunWhyName( GhostRunWhy w );			// "walk" "safe" "rush-plant" "attack" "flee"
+inline bool Runs( GhostRunWhy w ) { return w != GhostRunWhy::Walk; }
 }

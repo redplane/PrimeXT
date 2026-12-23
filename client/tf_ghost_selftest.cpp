@@ -162,9 +162,10 @@ void TestEnemyOpacity( void )
 	const float nan = nanf( "" );
 	Check( EnemyOpacity( look( true, false, true, 0.0f, 1000.0f )) < 0.0f, "TestEnemyOpacity: still is not sent" );
 	Check( EnemyOpacity( look( false, false, true, 0.0f, 1000.0f )) == 0.05f && EnemyOpacity( look( false, false, true, 30.0f, 1000.0f )) == 0.05f && EnemyOpacity( look( false, false, true, 68.75f, 1000.0f )) == 0.05f, "TestEnemyOpacity: 0, 30 and 68.75 u/s are 5 %" );
-	const float half = ( 68.75f + 162.25f ) * 0.5f;
-	Check( fabsf( EnemyOpacity( look( false, false, true, half, 1000.0f )) - 0.075f ) < 0.0005f, "TestEnemyOpacity: half way (115.5 u/s) is 7.5 %" );
-	Check( fabsf( EnemyOpacity( look( false, false, true, 162.25f, 1000.0f )) - 0.10f ) < 0.0001f && EnemyOpacity( look( false, false, true, 300.0f, 1000.0f )) == 0.10f, "TestEnemyOpacity: 162.25 and 300 u/s are 10 %" );
+	const float half = ( 68.75f + 250.0f ) * 0.5f;
+	Check( fabsf( EnemyOpacity( look( false, false, true, half, 1000.0f )) - 0.075f ) < 0.0005f, "TestEnemyOpacity: half way (159.375 u/s) is 7.5 %" );
+	Check( fabsf( EnemyOpacity( look( false, false, true, 162.25f, 1000.0f )) - 0.0758f ) < 0.0005f && EnemyOpacity( look( false, false, true, 162.25f, 1000.0f )) < 0.10f, "TestEnemyOpacity: 162.25 u/s (the old full run) is about 7.58 %, no longer full" );
+	Check( fabsf( EnemyOpacity( look( false, false, true, 250.0f, 1000.0f )) - 0.10f ) < 0.0001f && EnemyOpacity( look( false, false, true, 300.0f, 1000.0f )) == 0.10f, "TestEnemyOpacity: 250 and 300 u/s are 10 %" );
 	Check( EnemyOpacity( look( false, true, true, 54.0f, 1000.0f )) == 0.05f && EnemyOpacity( look( false, true, true, 140.0f, 1000.0f )) == 0.05f, "TestEnemyOpacity: crouched and moving is 5 %" );
 	Check( EnemyOpacity( look( false, false, false, 0.0f, 1000.0f )) == 0.05f, "TestEnemyOpacity: in the air at 0 u/s is 5 %" );
 	Check( EnemyOpacity( look( false, false, true, 0.0f, 0.5f )) == 0.10f && EnemyOpacity( look( true, true, true, 0.0f, 0.5f )) == 0.10f && EnemyOpacity( look( false, true, true, 0.0f, 0.99f )) == 0.10f, "TestEnemyOpacity: the strike window is 10 %, still or crouched too" );
@@ -176,10 +177,11 @@ void TestRenderAmt( void )
 {
 	using namespace tf_ghost_rules;
 	Check( RenderAmt( 0.05f ) == 13 && RenderAmt( 0.10f ) == 26 && RenderAmt( 0.40f ) == 102 && RenderAmt( -1.0f ) == 0 && RenderAmt( 2.0f ) == 255, "TestRenderAmt: 5 % -> 13, 10 % -> 26, 40 % -> 102, clamped to 0..255" );
-	GhostLook still = { true, false, true, 0.0f, 1000.0f }, run = { false, false, true, 162.25f, 1000.0f }, walk = { false, false, true, 60.0f, 1000.0f }, slash = { true, false, true, 0.0f, 0.2f };
+	GhostLook still = { true, false, true, 0.0f, 1000.0f }, run = { false, false, true, 250.0f, 1000.0f }, shieldRun = { false, false, true, 199.15f, 1000.0f }, walk = { false, false, true, 60.0f, 1000.0f }, slash = { true, false, true, 0.0f, 0.2f };
 	Check( RenderAmtFor( View::Teammate, still ) == 102 && RenderAmtFor( View::Teammate, run ) == 102 && RenderAmtFor( View::Teammate, slash ) == 102, "TestRenderAmt: a Rebel teammate sees 102 still, running and slashing" );
 	Check( RenderAmtFor( View::Enemy, still ) == -1, "TestRenderAmt: Enemy view of a still ghost is not sent" );
 	Check( RenderAmtFor( View::Enemy, walk ) == 13 && RenderAmtFor( View::Enemy, run ) == 26 && RenderAmtFor( View::Enemy, slash ) == 26, "TestRenderAmt: Enemy walking 13, running 26, slashing 26" );
+	Check( RenderAmtFor( View::Enemy, shieldRun ) == 22, "TestRenderAmt: Enemy view of a shield ghost at full run (199.15 u/s, 8.6 %) is 22" );
 }
 
 void TestViewOf( void )
@@ -191,17 +193,18 @@ void TestViewOf( void )
 
 void TestGhostSpeed( void )
 {
-	Check( fabsf( tf_speed::kGhostRunSpeed - 162.25f ) < 0.001f, "kGhostRunSpeed is 162.25 u/s (147.5 x 1.1)" );
 	using namespace tf_speed;
-	const float gf = kGhostSpeedFactor;
 	auto closeTo = []( float x, float y, float e = 0.01f ) { return fabsf( x - y ) <= e; };
-	const float nan = NAN;
-	Check( closeTo( EffectiveMaxSpeed( true, false, true, 0.0f, false, gf ), 162.25f ) && closeTo( EffectiveMaxSpeed( true, false, false, 0.0f, false, gf ), 162.25f ), "TestGhostSpeed: a ghost with the knife (or no weapon) runs at 162.25" );
+	const float nan = NAN, inf = INFINITY;
+	const float gf = kGhostSpeedFactor;
+	Check( kGhostRunSpeed == 250.0f && closeTo( kBaseMaxSpeed * gf, 250.0f, 0.001f ), "TestGhostSpeed: kGhostRunSpeed is 250 u/s and kBaseMaxSpeed x kGhostSpeedFactor is 250" );
+	Check( closeTo( EffectiveMaxSpeed( true, false, true, 0.0f, false, gf ), 250.0f ) && closeTo( EffectiveMaxSpeed( true, false, false, 0.0f, false, gf ), 250.0f ), "TestGhostSpeed: a ghost with the knife (or no weapon) runs at 250" );
 	{
 		const float shield = EffectiveMaxSpeed( true, false, true, 30.0f );	// the ballistic shield, 117.5 u/s
-		Check( closeTo( shield, 117.5f ) && closeTo( EffectiveMaxSpeed( true, false, true, 30.0f, false, gf ), shield * gf ), "TestGhostSpeed: the +10 % multiplies after the shield penalty (117.5 -> 129.25)" );
+		Check( closeTo( shield, 117.5f ) && closeTo( EffectiveMaxSpeed( true, false, true, 30.0f, false, gf ), 199.15f ) && closeTo( EffectiveMaxSpeed( true, false, true, 30.0f, false, gf ), shield * gf ),
+			"TestGhostSpeed: the run factor multiplies after the shield penalty (117.5 -> 199.15)" );
 	}
-	Check( EffectiveMaxSpeed( true, false, true, 0.0f, true, gf ) == kFrozenSpeed && EffectiveMaxSpeed( false, false, true, 0.0f, false, gf ) == 0.0f && EffectiveMaxSpeed( true, true, true, 0.0f, false, gf ) == 0.0f, "TestGhostSpeed: frozen stays 1 (not 1.1), dead and observing stay 0" );
+	Check( EffectiveMaxSpeed( true, false, true, 0.0f, true, gf ) == kFrozenSpeed && EffectiveMaxSpeed( false, false, true, 0.0f, false, gf ) == 0.0f && EffectiveMaxSpeed( true, true, true, 0.0f, false, gf ) == 0.0f, "TestGhostSpeed: frozen stays 1 (not x factor), dead and observing stay 0" );
 	{
 		bool same = true;
 		for( int p = -10; p <= 600; p += 5 )
@@ -209,31 +212,67 @@ void TestGhostSpeed( void )
 			same = same && EffectiveMaxSpeed( true, false, true, (float)p ) == EffectiveMaxSpeed( true, false, true, (float)p, false, 1.0f ) && EffectiveMaxSpeed( true, false, true, (float)p ) == SpeedFromPenalty( (float)p );
 			same = same && closeTo( EffectiveMaxSpeed( true, false, true, (float)p, false, gf ), SpeedFromPenalty( (float)p ) * gf, 0.001f );
 		}
-		Check( same, "TestGhostSpeed: factor 1 (the default) is today's speed for every penalty; factor 1.1 is exactly x 1.1" );
+		Check( same, "TestGhostSpeed: factor 1 (the default) is today's speed for every penalty; the ghost is exactly x kGhostSpeedFactor" );
 	}
 	Check( EffectiveMaxSpeed( true, false, true, 0.0f, false, nan ) == kBaseMaxSpeed && EffectiveMaxSpeed( true, false, true, 0.0f, false, 0.0f ) == kBaseMaxSpeed && EffectiveMaxSpeed( true, false, true, 0.0f, false, -2.0f ) == kBaseMaxSpeed, "TestGhostSpeed: a NaN, zero or negative factor counts as 1" );
-	Check( closeTo( GhostFactorFromKey( "1" ), gf ) && GhostFactorFromKey( "0" ) == 1.0f && GhostFactorFromKey( "" ) == 1.0f && GhostFactorFromKey( nullptr ) == 1.0f && GhostFactorFromKey( "yes" ) == 1.0f && GhostFactorFromKey( "11" ) == 1.0f, "TestGhostSpeed: GhostFactorFromKey: only \"1\" is the ghost" );
+	{
+		const SpeedFactors on = FactorsFromKey( "1" );
+		Check( closeTo( on.run, 1.6949f, 0.0001f ) && on.crouch == 1.1f && closeTo( GhostFactorFromKey( "1" ), FactorsFromKey( "1" ).run, 0.0f ), "TestGhostSpeed: FactorsFromKey( \"1\" ) is { 1.6949, 1.1 }" );
+		bool plain = true;
+		const char *others[] = { "0", "", nullptr, "yes", "11" };
+		for( const char *k : others )
+		{
+			const SpeedFactors f = FactorsFromKey( k );
+			plain = plain && f.run == 1.0f && f.crouch == 1.0f && GhostFactorFromKey( k ) == 1.0f;
+		}
+		Check( plain, "TestGhostSpeed: FactorsFromKey: only \"1\" is the ghost; \"0\", \"\", nullptr, \"yes\", \"11\" are { 1, 1 }" );
+	}
 	Check( !strcmp( kGhostPhysKey, "tfgh" ), "TestGhostSpeed: the physics key is tfgh" );
-	{	// crouch: 10 % faster under the same load
-		const float ghostTop = kGhostRunSpeed * CrouchMoveScale( kGhostRunSpeed, gf );
-		Check( closeTo( ghostTop, 54.03f, 0.02f ) && closeTo( ghostTop, kMinCrouchSpeed * gf, 0.05f ), "TestGhostSpeed: a crouched ghost with the knife runs at 54.0 (Special Force 49.1)" );
+	{	// crouch: +10 % under the same load, never the run factor
+		const SpeedFactors gfs = kGhostFactors;
+		const float ghostTop = kGhostRunSpeed * CrouchMoveScale( kGhostRunSpeed, gfs );
+		Check( closeTo( ghostTop, 54.03f, 0.02f ) && closeTo( ghostTop, kGhostCrouchSpeed, 0.02f ) && closeTo( kGhostCrouchSpeed, kMinCrouchSpeed * 1.1f, 0.001f ), "TestGhostSpeed: a crouched ghost with the knife moves at 54.0 (Special Force 49.1)" );
 		bool ok = true;
 		for( int p = 0; p <= 80; p += 5 )
 		{
 			const float sf = EffectiveMaxSpeed( true, false, true, (float)p ), gh = EffectiveMaxSpeed( true, false, true, (float)p, false, gf );
-			ok = ok && closeTo( gh * CrouchMoveScale( gh, gf ), 1.1f * sf * CrouchMoveScale( sf ), 0.05f );
+			const float ghTop = gh * CrouchMoveScale( gh, gfs );
+			ok = ok && closeTo( ghTop, 1.1f * sf * CrouchMoveScale( sf ), 0.05f ) && ghTop < kRunThreshold;
 		}
-		Check( ok, "TestGhostSpeed: under every load (the shield included) a crouched ghost is 1.1 x the Special Force crouch speed" );
+		Check( ok, "TestGhostSpeed: under every load (the shield included) a crouched ghost is 1.1 x the Special Force crouch speed and below 75" );
 		const float sh = EffectiveMaxSpeed( true, false, true, 30.0f ), gsh = EffectiveMaxSpeed( true, false, true, 30.0f, false, gf );
-		Check( closeTo( sh * CrouchMoveScale( sh ), 49.1175f ) && closeTo( gsh * CrouchMoveScale( gsh, gf ), 54.03f, 0.02f ), "TestGhostSpeed: the shield crouched: Special Force 49.1, ghost 54.0 (the floor scales)" );
+		Check( closeTo( sh * CrouchMoveScale( sh ), 49.1175f ) && closeTo( gsh * CrouchMoveScale( gsh, gfs ), 54.03f, 0.02f ), "TestGhostSpeed: the shield crouched: Special Force 49.1, ghost 54.0" );
 		bool same = true;
 		for( int m = 1; m <= 400; m += 40 )
-			same = same && CrouchMoveScale( (float)m ) == CrouchMoveScale( (float)m, 1.0f ) && CrouchCommandScale( (float)m, 68.75f ) == CrouchCommandScale( (float)m, 68.75f, 1.0f );
-		Check( same, "TestGhostSpeed: factor 1 crouch scales equal today's" );
-		Check( closeTo( kMinMaxSpeed * CrouchCommandScale( kGhostRunSpeed, kMinMaxSpeed, gf ), ghostTop, 0.05f ) && closeTo( 400.0f * CrouchCommandScale( kGhostRunSpeed, 400.0f, gf ), ghostTop, 0.05f ), "TestGhostSpeed: crouch + full input gives the ghost crouch top speed" );
-		Check( CrouchMoveScale( kFrozenSpeed, gf ) == kCrouchFactor && CrouchMoveScale( 0.0f, gf ) == kCrouchFactor, "TestGhostSpeed: a frozen speed or maxspeed 0 keeps the plain crouch factor" );
+		{
+			const float fm = (float)m;
+			same = same && CrouchMoveScale( fm ) == CrouchMoveScale( fm, kPlainFactors ) && CrouchCommandScale( fm, 68.75f ) == CrouchCommandScale( fm, 68.75f, kPlainFactors );
+			float want = kMinCrouchSpeed / fm > kCrouchFactor ? kMinCrouchSpeed / fm : kCrouchFactor;
+			if( want > 1.0f ) want = 1.0f;
+			if( IsFrozenSpeed( fm ))	// m = 1 is the plant / defuse freeze: the plain factor
+				want = kCrouchFactor;
+			same = same && CrouchMoveScale( fm, kPlainFactors ) == want;
+		}
+		Check( same, "TestGhostSpeed: plain factors crouch exactly as today: max( kCrouchFactor, kMinCrouchSpeed / maxspeed ), at most 1" );
+		const SpeedFactors bad1 = { nan, 0.0f }, bad2 = { -1.0f, inf };
+		bool guard = true;
+		for( int m = 20; m <= 300; m += 40 )
+			guard = guard && CrouchMoveScale( (float)m, bad1 ) == CrouchMoveScale( (float)m ) && CrouchMoveScale( (float)m, bad2 ) == CrouchMoveScale( (float)m );
+		Check( guard, "TestGhostSpeed: NaN / zero / negative / +inf factors crouch exactly as plain" );
+		Check( closeTo( kMinMaxSpeed * CrouchCommandScale( kGhostRunSpeed, kMinMaxSpeed, gfs ), kGhostCrouchSpeed, 0.05f ) && closeTo( 400.0f * CrouchCommandScale( kGhostRunSpeed, 400.0f, gfs ), kGhostCrouchSpeed, 0.05f ), "TestGhostSpeed: crouch + full input gives the ghost crouch top speed 54.03 (the walk key and 400)" );
+		Check( CrouchMoveScale( kFrozenSpeed, gfs ) == kCrouchFactor && CrouchMoveScale( 0.0f, gfs ) == kCrouchFactor, "TestGhostSpeed: a frozen speed or maxspeed 0 keeps the plain crouch factor" );
 	}
-	Check( closeTo( WalkCommandScale( 97.2f, kMinMaxSpeed ) * 97.2f, kMinMaxSpeed ) && kMinMaxSpeed < kRunThreshold && kGhostRunSpeed > kRunThreshold && !FootstepHeard( false, kMinMaxSpeed ) && FootstepHeard( false, kGhostRunSpeed ), "TestGhostSpeed: the walk stays 68.75 and silent; the ghost run is heard" );
+	Check( closeTo( WalkCommandScale( 97.2f, kMinMaxSpeed ) * 97.2f, kMinMaxSpeed ) && kMinMaxSpeed < kRunThreshold && kGhostRunSpeed > kRunThreshold && !FootstepHeard( false, kMinMaxSpeed ) && !FootstepHeard( false, kGhostCrouchSpeed )
+		&& FootstepHeard( false, kGhostRunSpeed ) && FootstepHeard( false, 199.15f ), "TestGhostSpeed: the walk (68.75) and the ghost crouch are silent; the ghost run, the shield included, is heard" );
+	Check( EffectiveMaxSpeed( true, false, true, 0.0f ) == 147.5f && closeTo( EffectiveMaxSpeed( true, false, true, 30.0f ), 117.5f ) && kBaseMaxSpeed == 147.5f && kMinMaxSpeed == 68.75f && closeTo( kMinCrouchSpeed, 49.1175f, 0.001f ), "TestGhostSpeed: Special Force speeds are unchanged (147.5, shield 117.5, walk 68.75, crouch 49.12)" );
+}
+
+void TestMaxSpeedCvarRaise( void )
+{
+	using namespace tf_ghost_rules;
+	Check( MaxSpeedCvarRaise( true, 320.0f ) == 0.0f && MaxSpeedCvarRaise( true, 250.0f ) == 0.0f, "TestMaxSpeedCvarRaise: sv_maxspeed 320 or 250 is left alone" );
+	Check( MaxSpeedCvarRaise( true, 200.0f ) == 250.0f && MaxSpeedCvarRaise( true, 0.0f ) == 250.0f && MaxSpeedCvarRaise( true, NAN ) == 250.0f, "TestMaxSpeedCvarRaise: 200, 0 and NaN are raised to 250" );
+	Check( MaxSpeedCvarRaise( false, 100.0f ) == 0.0f, "TestMaxSpeedCvarRaise: outside a Ghost match nothing is raised" );
 }
 
 // tf_ghost_clientdump: what this client received of every other player (P15cf.7 evidence): the shadow flag (the shadow pass skips EF_NOSHADOW, gl_shadows.cpp) and the fade
@@ -262,6 +301,7 @@ void GhostSelfTest_f( void )
 	TestRenderAmt();
 	TestViewOf();
 	TestGhostSpeed();
+	TestMaxSpeedCvarRaise();
 	gEngfuncs.Con_Printf( "tf_ghost_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
