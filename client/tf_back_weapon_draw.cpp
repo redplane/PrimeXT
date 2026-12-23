@@ -517,6 +517,17 @@ void TF_BackWeapon_CreateEntities( void )
 			e->curstate.renderamt = pl->curstate.renderamt;
 			e->curstate.renderfx = pl->curstate.renderfx;
 			e->curstate.rendercolor = pl->curstate.rendercolor;
+#ifdef TF_DEV_TESTS
+			if( g_pBackWeaponDebug && BoolCvar( g_pBackWeaponDebug, false ) && i != local->index )
+			{
+				static double s_lastLog = 0.0;
+				if( gEngfuncs.GetClientTime() - s_lastLog > 0.5 )
+				{
+					s_lastLog = gEngfuncs.GetClientTime();
+					ALERT( at_console, "TFBACK ent player=%d slot=%d id=%d rendermode=%d renderamt=%d renderfx=%d effects=0x%x\n", i, slot, id, e->curstate.rendermode, e->curstate.renderamt, e->curstate.renderfx, e->curstate.effects );
+				}
+			}
+#endif
 			e->origin = pl->origin;		// only for culling and lighting: the renderer places the model on the parent's bone
 			e->angles = g_vecZero;
 			e->curstate.origin = pl->origin;
