@@ -22,4 +22,11 @@ bool TakeoffNow( float horizDist, bool wallAhead, bool clearAbove );
 // How far ahead of the feet the ledge face is looked for: the hull front (16 u) reaches the face after the run-up that the jump needs to be high enough
 // (rise; a crouch-jump needs 18 u less from the legs: the duck lifts the feet). Real units at sv_gravity 800: 51 u for a 41 u ledge, 38 u for 48 u crouch-jumped.
 float TakeoffProbeDistance( float rise, bool crouchJump, float gravity, float runSpeed );
+
+// P15cg.1: the ledge a mesh or waypoint node lies behind is not always as high as the node's floor says (de_dust2_cz node 396: a mid-air waypoint over a 32 u lip).
+// A bot looks for the real top of the ledge: the heights (hull bottom above the feet) at which the clear probe is repeated, nodeRise + 2 upward in kLedgeStep up to the jump reach.
+constexpr float kJumpReachStand = 44.0f, kJumpReachCrouch = 62.0f, kLedgeStep = 4.0f, kLedgeLookMax = 72.0f;
+int LedgeHeights( float nodeRise, bool crouchJump, float *out, int maxOut );
+// gap: the hull front to the ledge face (u); trueRise: the real ledge height. True when the agent should leave the ground now; a ledge above the reach is never jumped.
+bool TakeoffAtLedge( float gap, float trueRise, bool crouchJump, float gravity, float runSpeed );
 }

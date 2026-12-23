@@ -827,6 +827,8 @@ cvar_t tf_dev_bot_spacing_cvar = { "tf_dev_bot_spacing", "1", 0 };		// P15bb.5: 
 void TF_Bot_RegisterShieldCarryTest( void );
 void TF_Bot_RegisterNavMeshTest( void );	// P15cb.4
 void TF_Bot_NavMeshTestFrame( float now );
+void TF_Bot_RegisterRerouteTest( void );	// P15cg.1
+void TF_Bot_RerouteTestFrame( float now );
 void TF_Bot_ShieldCarryNoteRound( const int count[3], const bool *carrier );
 #endif
 
@@ -873,6 +875,7 @@ void tf_bot_manager::RegisterCvars( void )
 	TF_Bot_RegisterCrouchTest();
 	TF_Bot_RegisterRoamTest();
 	TF_Bot_RegisterNavMeshTest();	// P15cb.4
+	TF_Bot_RegisterRerouteTest();	// P15cg.1
 	CVAR_REGISTER( &tf_dev_flash_spare_cvar );
 	TF_Bot_RegisterBlindTest();
 	g_engfuncs.pfnAddServerCommand( "tf_dev_bot_pause", Cmd_DevPause_f );
@@ -1352,6 +1355,7 @@ void tf_bot_manager::Frame( void )
 	TF_Bot_SpacingStatsFrame();
 	TF_Bot_RoamTestFrame( gpGlobals->time );
 	TF_Bot_NavMeshTestFrame( gpGlobals->time );	// P15cb.4
+	TF_Bot_RerouteTestFrame( gpGlobals->time );	// P15cg.1
 	TF_GhostSf_TestFrame();	// P15cf.9
 	TF_GhostRebel_TestFrame();	// P15cf.10
 #endif

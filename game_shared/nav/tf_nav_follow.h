@@ -26,6 +26,7 @@ struct FollowParams
 	float minReach = 24.0f, reachZ = 40.0f, stuckWindow = 1.0f, stuckDistance = 8.0f;
 	int maxReplans = 3;
 	float wayzoneMinRadius = 32.0f;
+	bool reachBelow = false;			// P15cg.1: a node more than reachZ below the feet counts as reached once the agent stands over it (bots: a mid-air waypoint over a ledge lip is only reached by falling past it)
 	const LinkBlockers *blockers = nullptr;		// P14g: the links blocked by a destroyable entity; the follower stops in front of one (Status::Obstacle)
 };
 
@@ -54,6 +55,12 @@ public:
 	int PrevNode( void ) const { return m_idx > 0 && m_idx <= m_count ? m_nodes[m_idx - 1] : -1; }	// P14r: the node it came from (the start of the link it is on)
 	const Vec3 &FinalGoal( void ) const { return m_finalGoal; }
 	void NoteReplan( bool succeeded );
+	// P15cg.1: active again on the same path and node, the progress clock restarted (a stuck report switched the follower off; the bot nudges and goes on). No-op for an empty path.
+	void Resume( float now );
+	// P15cg.1: the length of the route left: feet to the node being approached (its target point), the links to the end, the last node to the final goal (3D). 0 when inactive.
+	float RemainingLength( const Graph &g, const Vec3 &feet ) const;
+	// P15cg.1: the link being walked (PrevNode -> CurrentNode); false while heading for the first node
+	bool CurrentLink( int &from, int &to ) const;
 
 private:
 	float Rand01( void );

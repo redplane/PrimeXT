@@ -151,6 +151,7 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 		// a new round: what the bot knew and planned dies (SyPB Bot::NewRound)
 		m_round = f.round;
 		ClearKnowledge();
+		ClearRerouteRound();		// P15cg.1: the round's avoids and vetoes end with the round
 		m_role = Role::None;
 		m_wantC4 = false;
 		m_campNode = -1;
@@ -238,6 +239,22 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 	m_role = o.role;
 	m_toBomb = o.toBomb;
 	m_missionSite = o.site >= 0 ? o.site : t.planSite;
+	if( m_missionSite >= 0 && m_missionSite < 32 && ( m_siteVeto & ( 1u << m_missionSite )))
+	{
+		// P15cg.1: a site this bot made no progress toward is given up for the round: the nearest site not given up (all given up: the vetoes end, the plan site stays)
+		int free = -1;
+		float bd = 1e9f;
+		for( int s = 0; s < sites && s < 32; s++ )
+			if( !( m_siteVeto & ( 1u << s )) && ( tf_bot_map::Centre( s ) - pl->pev->origin ).Length() < bd )
+			{
+				bd = ( tf_bot_map::Centre( s ) - pl->pev->origin ).Length();
+				free = s;
+			}
+		if( free >= 0 )
+			m_missionSite = free;
+		else
+			m_siteVeto = 0;
+	}
 	m_wantC4 = o.wantC4;
 	if( o.role == Role::Hunt )
 	{
@@ -286,6 +303,7 @@ void CTfBot::VipMissionStep( CBasePlayer *pl, float now, const MissionFacts &f )
 		// a new round: what the bot knew and planned dies
 		m_round = f.round;
 		ClearKnowledge();
+		ClearRerouteRound();
 		m_role = Role::None;
 		m_wantC4 = false;
 		m_campNode = -1;
@@ -437,7 +455,7 @@ void CTfBot::VipMoveStep( CBasePlayer *pl, float dt )
 		return;
 	}
 	// VipRoute: along the route toward the zone and on to the zone node (an escort never stands still ahead of the VIP: in a corridor he would block him)
-	const int node = tf_bot_map::NearestVipZoneNode( feet );
+	const int node = tf_bot_map::NearestVipZoneNodeExcept( feet, m_vipZoneVeto );
 	if( node < 0 )
 	{
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
@@ -453,6 +471,7 @@ void CTfBot::VipMoveStep( CBasePlayer *pl, float dt )
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );		// in the zone: the VIP has escaped (the mode ends the round), anybody else just holds
 		return;
 	}
+	m_walkKind = tf_bot_reroute::WalkKind::VipZone;
 	if( WalkTo( pl, tf_bot_map::Floor( node ), dt, false ) && m_isVip )
 		m_directUntil = now + 4.0f;
 }
@@ -475,6 +494,7 @@ void CTfBot::MoveStep( CBasePlayer *pl, float dt )
 			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 			return;
 		}
+		m_walkKind = tf_bot_reroute::WalkKind::Bomb;
 		WalkTo( pl, m_bombPos, dt, false, true );
 		return;
 	}
@@ -484,6 +504,8 @@ void CTfBot::MoveStep( CBasePlayer *pl, float dt )
 		float bd = 1e9f;
 		for( int s = 0; s < tf_bot_map::SiteCount(); s++ )
 		{
+			if( s < 32 && ( m_siteVeto & ( 1u << s )))
+				continue;		// P15cg.1: a site given up for the round
 			const float d = ( tf_bot_map::Centre( s ) - feet ).Length();
 			if( d < bd ) { bd = d; site = s; }
 		}
@@ -515,6 +537,8 @@ void CTfBot::MoveStep( CBasePlayer *pl, float dt )
 		target = tf_bot_map::Floor( sn.nodes[m_relocK % sn.count] );		// three aborted plants at one spot: another node of the site
 	else if( sn.count > 0 )
 		target = tf_bot_map::Floor( tf_bot_map::NodeNear( site, feet ));
+	m_walkKind = tf_bot_reroute::WalkKind::Site;
+	m_walkSite = site;
 	if( WalkTo( pl, target, dt, false ))
 	{
 		if( m_relocate )
@@ -841,6 +865,7 @@ void CTfBot::EscapeStep( CBasePlayer *pl, float dt )
 		if( m_escapeNode >= 0 )
 			ALERT( at_aiconsole, "TFBOT escape slot=%d node=%d\n", m_index, m_escapeNode );
 	}
+	m_walkKind = tf_bot_reroute::WalkKind::Escape;
 	if( m_escapeNode < 0 || WalkTo( pl, tf_bot_map::Floor( m_escapeNode ), dt, false ))
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 }

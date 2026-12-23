@@ -147,6 +147,30 @@ int tf_bot_map::NearestVipZoneNode( const Vector &from )
 	return best;
 }
 
+int tf_bot_map::NearestVipZoneNodeExcept( const Vector &from, unsigned zoneVeto )
+{
+	BuildVipNodes();
+	int best = -1;
+	float bd = 1e9f;
+	for( int k = 0; k < g_vipCount; k++ )
+	{
+		if( k < 32 && ( zoneVeto & ( 1u << k )))
+			continue;
+		const float d = ( Floor( g_vipNodes[k] ) - from ).Length();
+		if( d < bd ) { bd = d; best = g_vipNodes[k]; }
+	}
+	return best >= 0 ? best : NearestVipZoneNode( from );
+}
+
+int tf_bot_map::VipZoneIndexOfNode( int node )
+{
+	BuildVipNodes();
+	for( int k = 0; k < g_vipCount; k++ )
+		if( g_vipNodes[k] == node )
+			return k;
+	return -1;
+}
+
 bool tf_bot_map::InVipZone( const Vector &p )
 {
 	for( int z = 0; z < tf_vip_zone::Count(); z++ )
