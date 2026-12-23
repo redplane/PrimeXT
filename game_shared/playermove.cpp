@@ -1812,10 +1812,12 @@ void PM_Duck( void )
 	if ( pmove->flags & FL_DUCKING )
 	{
 		// P15az.11: x kCrouchFactor, but never below the empty-handed crouch run (kMinCrouchSpeed): a heavy weapon (the shield) keeps it
-		const float crouchScale = tf_speed::CrouchMoveScale( pmove->maxspeed );
+		// P15cf.8: a ghost's crouch is 10 % faster: the physics key tfgh ("1" for a living ghost) scales the floor, the same on the server and in the prediction
+		const float ghostFactor = tf_speed::GhostFactorFromKey( pmove->PM_Info_ValueForKey( pmove->physinfo, tf_speed::kGhostPhysKey ));
+		const float crouchScale = tf_speed::CrouchMoveScale( pmove->maxspeed, ghostFactor );
 		// P15az.12: the walk key has no effect crouched: the horizontal input is normalised to the crouch top speed (a walk-shrunk command would stall in friction)
 		const float moveScale = tf_speed::CrouchCommandScale( pmove->maxspeed,
-			sqrtf( pmove->cmd.forwardmove * pmove->cmd.forwardmove + pmove->cmd.sidemove * pmove->cmd.sidemove ));
+			sqrtf( pmove->cmd.forwardmove * pmove->cmd.forwardmove + pmove->cmd.sidemove * pmove->cmd.sidemove ), ghostFactor );
 		pmove->cmd.forwardmove *= moveScale;
 		pmove->cmd.sidemove    *= moveScale;
 		pmove->cmd.upmove      *= crouchScale;

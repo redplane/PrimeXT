@@ -26,6 +26,10 @@ constexpr float kRealScale = kBaseMaxSpeed / kP14cBaseMaxSpeed;	// 0.6556
 // P15cf.7 / P15cf.8: a ghost (a Rebel of a Ghost match) runs 10 % faster than a Special Force player: 162.25 u/s (4.12 m/s). Visibility fades by this speed (tf_ghost_rules).
 constexpr float kGhostSpeedFactor = 1.1f;
 constexpr float kGhostRunSpeed = kBaseMaxSpeed * kGhostSpeedFactor;
+// P15cf.8: the physics info key both sides read: the server sets it to "1" for a living ghost and "0" otherwise; the client prediction and PM_Duck read it (pmove->physinfo)
+constexpr const char *kGhostPhysKey = "tfgh";
+// "1" -> kGhostSpeedFactor; nullptr, "", "0" or anything else -> 1
+float GhostFactorFromKey( const char *value );
 
 // P14c (human, 2026-12-01): a weapon's speed penalty comes from its weight. Calibrated on the AWP: its unscoped penalty (40 at the base 225,
 // scaled to the real base: 26.2) at its weight (7.0 kg) gives the penalty per kilogram; every other weapon's penalty is its weight times that.
@@ -45,8 +49,9 @@ float PenaltyFromWeight( float kg );
 float SpeedFromPenalty( float penalty );
 
 // dead or observing -> 0 (no clamp: pev->maxspeed 0 means "no limit");
-// no active weapon -> SpeedFromPenalty( 0 ); otherwise SpeedFromPenalty( weaponPenalty )
-float EffectiveMaxSpeed( bool alive, bool observing, bool hasActiveWeapon, float weaponPenalty, bool frozen = false );
+// no active weapon -> SpeedFromPenalty( 0 ); otherwise SpeedFromPenalty( weaponPenalty ).
+// P15cf.8: a living, unfrozen player's speed is multiplied by speedFactor (kGhostSpeedFactor for a ghost, after the weapon penalty; 1 for everybody else); a frozen, dead or observing one is never multiplied
+float EffectiveMaxSpeed( bool alive, bool observing, bool hasActiveWeapon, float weaponPenalty, bool frozen = false, float speedFactor = 1.0f );
 
 // P15e (CS SET_CLIENT_MAXSPEED( 1 )): while a player plants or defuses the bomb the top speed is 1 u/s. The server sets it; the client prediction reads it back
 // from the server's value (a maxspeed in (0, kFrozenReadLimit] is a freeze), so both agree one command later.
@@ -60,7 +65,8 @@ constexpr float kCrouchFactor = 0.333f;
 constexpr float kMinCrouchSpeed = kBaseMaxSpeed * kCrouchFactor;
 // The factor PM_Duck applies to the (already maxspeed-clipped) command of a crouched player: max( kCrouchFactor, kMinCrouchSpeed / maxspeed ), never above 1 (never faster than maxspeed).
 // The walk key scales by the same factor, so it stays proportional. A frozen speed (the plant / defuse freeze), a maxspeed of 0 (no limit), a negative or NaN one keep the plain kCrouchFactor.
-float CrouchMoveScale( float maxspeed );
+// P15cf.8: the floor is kMinCrouchSpeed x speedFactor (a ghost's crouch is 10 % faster under the same load); a NaN, zero or negative factor counts as 1
+float CrouchMoveScale( float maxspeed, float speedFactor = 1.0f );
 
 // P15az.12 (human, 2026-12-13: "Crouch-walking: Fix it, player cannot walk while crouching"): the walk key has no effect while crouched. The walk key shrinks the command to a
 // wish speed of 23 to 29 u/s, below what friction allows (sv_stopspeed 100 x sv_friction 4, sv_accelerate 10: anything under about 40 u/s stalls at 2 to 3 u/s), so a crouched player
@@ -70,7 +76,7 @@ float CrouchMoveScale( float maxspeed );
 // (partial) input gives the same share of it (proportional), keeping the direction. A frozen speed, a maxspeed of 0 (no limit), a negative, NaN or infinite one, and a zero
 // or NaN input keep the plain CrouchMoveScale (nothing to normalise). Returns the factor for forwardmove and sidemove.
 constexpr float kCrouchFullInput = 0.95f;
-float CrouchCommandScale( float maxspeed, float inputMagnitude );
+float CrouchCommandScale( float maxspeed, float inputMagnitude, float speedFactor = 1.0f );	// P15cf.8: the crouch top speed is maxspeed x CrouchMoveScale( maxspeed, speedFactor )
 
 // P15ce.7 (human, 2026-12-22): a diagonal walk is as slow as a straight walk. The walk key scales each axis of the command separately (cl_movespeedkey), so forward + side gave
 // sqrt( 2 ) x 68.75 = 97.2 u/s, above kRunThreshold: heard as a run and 41 % faster than the walk. The client input caps the horizontal command at the straight walk, keeping its direction:
@@ -82,5 +88,6 @@ bool FootstepHeard( bool onLadder, float speed2d );
 
 static_assert( kMinMaxSpeed > 0.0f && kMinMaxSpeed < kBaseMaxSpeed, "the floor is a real, slower speed" );
 static_assert( kMinCrouchSpeed < kMinMaxSpeed, "the crouch floor is slower than the walking floor" );
+static_assert( kBaseMaxSpeed * kGhostSpeedFactor > kRunThreshold && kMinMaxSpeed < kRunThreshold, "a ghost run is heard, his walk is not" );
 static_assert( kRunThreshold > kMinMaxSpeed && kRunThreshold < kBaseMaxSpeed - kAwpCalibrationPenalty - kScopeZoomExtraPenalty, "walk < run threshold < slowest run" );
 }

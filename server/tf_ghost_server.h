@@ -15,7 +15,10 @@ void BeginMap( const tf_game_mode::Resolution &res );	// InstallGameRules, once 
 bool MatchOn( void );	// a Ghost match is running (multiplayer, tf_mode ghost, a de_ / cs_ / as_ map): the one question every Ghost rule asks
 bool IsGhostTeam( const CBasePlayer *pl );	// MatchOn and the player is a Rebel
 bool IsGhost( const CBasePlayer *pl );	// IsGhostTeam, alive and not an observer
-const char *GameDescription( void );	// "Tactical Force - Ghost"
+const char *GameDescription( void );
+// P15cf.8 (D8.2): sets the physics info key tfgh to "1" for a living ghost and "0" otherwise, only when the value changes (called every frame from PostThink: covers spawn, death, team change,
+// map start). The client prediction and PM_Duck read it so the ghost's +10 % speed matches the server. Logs "TFGHOST speedkey player=<n> value=<0|1>" on a change.
+void SyncPhysKey( CBasePlayer *pl );
 
 // P15cf.6 (D6.2): Equip: a Rebel of a Ghost match gets the filtered loadout (tf_ghost_rules::FilterLoadout: melee, flashbangs, a shield where the map allows it, no armour);
 // logs "TFGHOST equip player=<n> kept=<classes> removed=<classes> armour=0". False (loadout untouched, no log) for anybody else.
