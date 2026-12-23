@@ -1,5 +1,5 @@
 /*
-tf_player_marks_selftest.cpp - tf_playermarks_selftest console command (Tactical Force P15cg.1)
+tf_player_marks_selftest.cpp - tf_playermarks_selftest console command (Tactical Force P15ch.1)
 Compiled only when TF_DEV_TESTS is defined. Prints PASS or FAIL per case and a summary line.
 Exercises the pure rules of the player marks and the DEAD tag (game_shared/tf_player_marks.h), the mark layout and art (hud_panels) and the client store of TFMarks.
 

@@ -1,5 +1,5 @@
 /*
-hud_player_marks.cpp - Tactical Force P15cg.1: the player marks under the top-centre team score display
+hud_player_marks.cpp - Tactical Force P15ch.1: the player marks under the top-centre team score display
 TFMarks (byte n, then n x ( byte player index, byte flags: team bits 0-1, alive bit 2 ), in place order) is decoded into a list; the marks are drawn exactly when the
 score display is the team frames (tf_player_marks::Shown). The Tab scoreboard reads the same list for its DEAD tag.
 

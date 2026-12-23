@@ -414,7 +414,7 @@ int CHudScoreboard :: DrawPlayers( int xpos_rel, float list_slot, int nameoffset
 		// draw their name (left to right)
 		gHUD.DrawHudString( xpos + nameoffset, ypos, NAME_RANGE_MAX + xpos_rel, pl_info->name, r, g, b );
 
-		// P15ba.5: the VIP marker, right-aligned just left of the kills column; P15cg.1: and DEAD for a dead player (nearest the frags; VIP left of it)
+		// P15ba.5: the VIP marker, right-aligned just left of the kills column; P15ch.1: and DEAD for a dead player (nearest the frags; VIP left of it)
 		{
 			tf_player_marks::Tag tags[2];
 			const int nTags = tf_player_marks::RowTags( tf_vip_rules::ShowsVipMarker( gHUD.m_tfMode, gHUD.m_tfVipIndex, best_player ),

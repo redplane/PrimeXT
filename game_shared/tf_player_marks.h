@@ -1,5 +1,5 @@
 /*
-tf_player_marks.h - Tactical Force P15cg.1: the player marks under the top-centre team score display and the DEAD tag of the Tab scoreboard
+tf_player_marks.h - Tactical Force P15ch.1: the player marks under the top-centre team score display and the DEAD tag of the Tab scoreboard
 Pure rules (no engine calls), compiled into the client and the server DLL: who is listed (every connected human or bot on a team), the TFMarks wire format,
 the stable place of every player in his team's row (join order, the gap closes when a player leaves), the split per team, and the scoreboard tags.
 

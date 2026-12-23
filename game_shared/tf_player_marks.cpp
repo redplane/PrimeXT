@@ -1,5 +1,5 @@
 /*
-tf_player_marks.cpp - Tactical Force P15cg.1: the pure rules of the player marks and the DEAD tag (see tf_player_marks.h)
+tf_player_marks.cpp - Tactical Force P15ch.1: the pure rules of the player marks and the DEAD tag (see tf_player_marks.h)
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by

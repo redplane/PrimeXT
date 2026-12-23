@@ -2672,7 +2672,7 @@ Bots exist only in multiplayer (single-player NPCs are unchanged). The human: "F
 - **Logs (both builds, on change, `at_console`):** `TFBOT crouch slot= state=on|off why=band|close|moving|no-los|outmatched|reload|fight-end` and `TFBOT outmatched slot= target= above= his-seen= my-seen=`; the existing `TFBOT throw-roll` line now prints the chance (`will=`).
 - **Tests:** `tf_bot_selftest` (`TestThrowChance`, `TestCrouchToFire`, `TestOutmatched`) and the in-game (test build) `tf_test_botcrouch <bot#> <target#> reset | hit | status | check crouch|stand|never|closing|outmatched` on top of `tf_test_bottactics setup`. Waypoints always win: nothing here touches the navigation source (`TestNavSourcePriority` unchanged).
 
-## Player marks and the DEAD tag (P15cg.1, human 2026-12-23)
+## Player marks and the DEAD tag (P15ch.1, human 2026-12-23)
 
 - **What:** under the top-centre team score frames (SF | limit | REB) one plain square per player of each team, and a red `DEAD` tag on the Tab scoreboard row of every dead player. Alive = a square in the team colour (`tf_tdm_rules::HudColour`; gold for the VIP), dead = a grey square with a red X. Both teams are shown to every viewer; there is no own-square highlight and no player setting. The art is drawn in code (`hud_panels::MarkCoverage`, baked into two alpha textures), no image file.
 - **When:** exactly when the score display is the team frames (`tf_player_marks::Shown( PanelFor(...) )`): Default team rounds (de_, cs_, as_, fy_, aim_), Team Deathmatch and Ghost. Free For All, the classic mode, single-player, an idle round and the intermission show no squares and no DEAD tag (the list is empty there).

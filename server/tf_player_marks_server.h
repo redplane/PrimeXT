@@ -1,5 +1,5 @@
 /*
-tf_player_marks_server.h - Tactical Force P15cg.1: the server side of the player marks (TFMarks) and the Tab scoreboard DEAD tag
+tf_player_marks_server.h - Tactical Force P15ch.1: the server side of the player marks (TFMarks) and the Tab scoreboard DEAD tag
 Every frame the server keeps the stable place of every team player (tf_player_marks::Places), builds the list of the players on team 1 / 2 in place order with
 their alive flag, and sends it to every human client when it changed (and once to a new client). Only team and alive flag travel: nothing a client may not know.
 

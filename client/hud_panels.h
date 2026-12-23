@@ -154,7 +154,7 @@ Rect ScoreHudBounds( const Metrics &m );
 // scoreboard starts below it. The y of the scoreboard's first row: kScoreboardTop (HL: 15) when no score display is shown, else the bottom of the score display + Margin( H ).
 constexpr int kScoreboardTop = 15;
 int ScoreboardTop( const Metrics &m, bool scoreHudShown );
-// ---- P15cg.1: the player marks under the top-centre team score frames (plain squares, one per player, a fixed place per player) ----
+// ---- P15ch.1: the player marks under the top-centre team score frames (plain squares, one per player, a fixed place per player) ----
 enum class MarkShape : unsigned char { Square = 0, Cross };
 int MarkCoverage( int px, int py, int side, MarkShape s );	// 0..255 of pixel (px,py) of a side x side mark; side <= 0 -> 0
 // human 2026-12-24: "Square must be smaller, by 75%": the square side is 25 % of the first design (0.50 of the score frame height), the gap scales with it (min 2 px) so the rows stay tidy
@@ -214,7 +214,7 @@ void HUD_DrawTdmScorePanel( int sfScore, int rebelScore, int killLimit );	// P15
 void HUD_DrawFfaScorePanel( int ownFrags, int topFrags, int fragLimit, bool localLeads );	// P15y: YOU | frag limit | TOP at the top centre; the own number is gold while the local player leads
 int HUD_ScoreboardTop( void );	// P15y: the y of the first Tab scoreboard row (15, or below the top-centre score display in team deathmatch and free-for-all)
 int HUD_DeathNoticeTop( void );	// P15y: the y of the first death notice (32, or below the top-centre score frames when they would meet)
-void HUD_DrawPlayerMarks( const tf_player_marks::List &list, int vipIndex );	// P15cg.1: the squares under the team frames (hud_panels::LayoutMarks)
+void HUD_DrawPlayerMarks( const tf_player_marks::List &list, int vipIndex );	// P15ch.1: the squares under the team frames (hud_panels::LayoutMarks)
 void HUD_DrawBombCircle( const hud_style::Rect &circle );	// P15k: the bomb circle, the HP / AMMO box drawing with a corner radius of half the size
 void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int a );
 

@@ -401,7 +401,7 @@ int ScoreboardTop( const Metrics &m, bool scoreHudShown )
 	return below > kScoreboardTop ? below : kScoreboardTop;
 }
 
-// ---- P15cg.1: the player marks ----
+// ---- P15ch.1: the player marks ----
 int MarkCoverage( int px, int py, int side, MarkShape s )
 {
 	if( side <= 0 || px < 0 || py < 0 || px >= side || py >= side ) return 0;

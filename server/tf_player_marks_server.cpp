@@ -1,5 +1,5 @@
 /*
-tf_player_marks_server.cpp - Tactical Force P15cg.1: the server side of the player marks (see the header and TACTICAL_FORCE.md "Player marks and the DEAD tag (P15cg.1)")
+tf_player_marks_server.cpp - Tactical Force P15ch.1: the server side of the player marks (see the header and TACTICAL_FORCE.md "Player marks and the DEAD tag (P15ch.1)")
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by

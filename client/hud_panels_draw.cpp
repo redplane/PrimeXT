@@ -556,7 +556,7 @@ void HUD_DrawFfaScorePanel( int ownFrags, int topFrags, int fragLimit, bool loca
 	SetMode( kRenderNormal );
 }
 
-// P15cg.1: the player marks: a filled square per player under the team frames; the dead one is grey with a red X (both baked from hud_panels::MarkCoverage, white with alpha, tinted)
+// P15ch.1: the player marks: a filled square per player under the team frames; the dead one is grey with a red X (both baked from hud_panels::MarkCoverage, white with alpha, tinted)
 static BakedGlyph s_markSquare, s_markCross;
 static int s_markSide = 0;
 
@@ -654,7 +654,7 @@ static Rect MarksBoundsNow( void )
 	return LayoutMarks( HUD_PanelMetrics(), sf.n, reb.n, CurrentMarkSize()).bounds;
 }
 
-// P15y: the Tab scoreboard starts below the score display in team deathmatch and free-for-all (the display is shown while Live and Ended); P15cg.1: and below the player marks
+// P15y: the Tab scoreboard starts below the score display in team deathmatch and free-for-all (the display is shown while Live and Ended); P15ch.1: and below the player marks
 int HUD_ScoreboardTop( void )
 {
 	const bool shown = tf_score_panel::PanelFor( gHUD.m_tfMode, gHUD.m_tfRoundPhase, gEngfuncs.GetMaxClients() > 1, gHUD.m_iIntermission != 0 ) != tf_score_panel::Panel::None;
@@ -667,7 +667,7 @@ int HUD_ScoreboardTop( void )
 	return ScoreboardTopFor( m, MatchHudBounds( m, L ));
 }
 
-// P15y: the death notices start at y = 32 as in HL, or below the top-centre score frames when the two would meet (a narrow screen); P15cg.1: the marks count as part of the frames
+// P15y: the death notices start at y = 32 as in HL, or below the top-centre score frames when the two would meet (a narrow screen); P15ch.1: the marks count as part of the frames
 int HUD_DeathNoticeTop( void )
 {
 	if( tf_score_panel::PanelFor( gHUD.m_tfMode, gHUD.m_tfRoundPhase, gEngfuncs.GetMaxClients() > 1, gHUD.m_iIntermission != 0 ) == tf_score_panel::Panel::None )
