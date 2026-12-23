@@ -816,6 +816,8 @@ void TF_Bot_RegisterBombDropTest( void );	// P15cf.1
 void TF_Bot_RegisterTacticsTest( void );	// P15cf.4
 void TF_Bot_RegisterGhostSfTest( void );	// P15cf.9
 void TF_GhostSf_TestFrame( void );	// P15cf.9
+void TF_Bot_RegisterGhostRebelTest( void );	// P15cf.10
+void TF_GhostRebel_TestFrame( void );	// P15cf.10
 void TF_Bot_RegisterCrouchTest( void );	// P15cf.5
 cvar_t tf_dev_bot_tactics_log_cvar = { "tf_dev_bot_tactics_log", "0", 0 };		// P15cf.4: 1 = one tactics line per second per fighting bot
 int g_tfFriendlyVictim[33] = {};
@@ -867,6 +869,7 @@ void tf_bot_manager::RegisterCvars( void )
 	CVAR_REGISTER( &tf_dev_bot_tactics_log_cvar );
 	TF_Bot_RegisterTacticsTest();
 	TF_Bot_RegisterGhostSfTest();
+	TF_Bot_RegisterGhostRebelTest();	// P15cf.10
 	TF_Bot_RegisterCrouchTest();
 	TF_Bot_RegisterRoamTest();
 	TF_Bot_RegisterNavMeshTest();	// P15cb.4
@@ -1350,6 +1353,7 @@ void tf_bot_manager::Frame( void )
 	TF_Bot_RoamTestFrame( gpGlobals->time );
 	TF_Bot_NavMeshTestFrame( gpGlobals->time );	// P15cb.4
 	TF_GhostSf_TestFrame();	// P15cf.9
+	TF_GhostRebel_TestFrame();	// P15cf.10
 #endif
 	for( int i = 1; i <= MaxClients(); i++ )
 	{

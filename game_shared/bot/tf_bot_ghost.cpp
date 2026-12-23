@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_bot_ghost.h"
+#include "weapons/tf_speed.h"
 
 namespace tf_bot
 {
@@ -21,6 +22,54 @@ NoticeWhy NoticesGhost( bool still, float distU, bool sees, float sinceHitByHim 
 	if( sees && distU <= kGhostSightM * kUnitsPerMeter )
 		return NoticeWhy::Sight;
 	return NoticeWhy::None;
+}
+
+bool InSfView( float angleOffAimDeg, bool clearTrace )
+{
+	return clearTrace && angleOffAimDeg == angleOffAimDeg && angleOffAimDeg <= kSfViewHalfDeg;
+}
+
+bool SafeToRun( float nearestKnownSfU, bool inAnyKnownSfView )
+{
+	if( !( nearestKnownSfU == nearestKnownSfU ))
+		return false;
+	return nearestKnownSfU >= kSafeRunM * kUnitsPerMeter && !inAnyKnownSfView;
+}
+
+bool GhostAttackSafe( const GhostAttackIn &in )
+{
+	if( !( in.distU == in.distU ) || in.distU > kChargeM * kUnitsPerMeter || in.otherSfSeesMe )
+		return false;
+	if( !in.inHisView )
+		return true;		// from behind or the side
+	if( in.reloading || in.plantingOrDefusing || in.blinded )
+		return true;		// busy
+	return in.firingElsewhere && in.aimOffDeg > kBusyOffDeg;
+}
+
+bool ShouldFlee( float health, int sfSeenMe, int sfAware, float sinceLastResume )
+{
+	if( !( health == health ) || sinceLastResume < kFleeCooldown )
+		return false;
+	return ( health < kFleeHealth && sfSeenMe >= 1 ) || sfAware >= 2;
+}
+
+bool FleeSpotOk( float pathU, bool visibleFromAnyAware )
+{
+	return pathU > kFleeMinPathM * kUnitsPerMeter && !visibleFromAnyAware;
+}
+
+bool ShouldResume( float quietSeconds )
+{
+	return quietSeconds >= kResumeQuiet;
+}
+
+bool CarrierMustRush( float roundLeft, float pathToSiteU )
+{
+	if( !( roundLeft == roundLeft ) || !( pathToSiteU == pathToSiteU ))
+		return false;
+	const float need = pathToSiteU / tf_speed::kMinMaxSpeed + kPlantSlack;		// the walk speed (1.75 m/s)
+	return roundLeft < ( need > kGhostRushLeft ? need : kGhostRushLeft );
 }
 
 const char *NoticeWhyName( NoticeWhy w )

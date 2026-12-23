@@ -34,4 +34,18 @@ void OnShotFired( CheckState &s, float now );		// Check: one shot less, the next
 void OnHitGhost( CheckState &s, int ghost, const Vec3 &at, float now );	// any phase -> Attack, attackUntil = now + kAttackWindow (a new hit restarts it)
 void Tick( CheckState &s, float now );			// Attack past attackUntil -> Listen (lastCheckEnd = now)
 const char *CheckPhaseName( CheckPhase p );		// "listen" "check" "attack"
+
+// ---- P15cf.10: Rebel bots play as ghosts (D10.3 - D10.9) ----
+constexpr float kSfFresh = 3.0f, kSafeRunM = 20.0f, kSfViewHalfDeg = 50.0f, kRunHold = 1.0f;				// D10.2, D10.3
+constexpr float kChargeM = 10.0f, kBusyOffDeg = 30.0f, kCircleSeconds = 2.0f, kStalkBackU = 128.0f, kFlashWaitMax = 2.0f;	// D10.6, D10.7
+constexpr float kFleeHealth = 40.0f, kFleeMinPathM = 15.0f, kFleeSearchU = 2400.0f, kResumeQuiet = 10.0f, kFleeCooldown = 12.0f;	// D10.8
+constexpr float kGhostRushLeft = 45.0f, kPlantSlack = 10.0f;								// D10.9
+bool InSfView( float angleOffAimDeg, bool clearTrace );			// D10.3: angle <= kSfViewHalfDeg and a clear trace from his eye to the bot's chest
+bool SafeToRun( float nearestKnownSfU, bool inAnyKnownSfView );		// D10.3: nothing known within kSafeRunM and not in any known view (no known SF: pass +inf); NaN -> false
+struct GhostAttackIn { float distU; bool inHisView, reloading, plantingOrDefusing, blinded, firingElsewhere; float aimOffDeg; bool otherSfSeesMe; };
+bool GhostAttackSafe( const GhostAttackIn &in );					// D10.6: within kChargeM, nobody else sees the bot, and the target is unaware (not in his view) or busy
+bool ShouldFlee( float health, int sfSeenMe, int sfAware, float sinceLastResume );	// D10.8: health < kFleeHealth and seen, or 2+ aware; never within kFleeCooldown of the last resume
+bool FleeSpotOk( float pathU, bool visibleFromAnyAware );			// D10.8: the path is more than kFleeMinPathM and no aware player sees the spot
+bool ShouldResume( float quietSeconds );					// D10.8: >= kResumeQuiet
+bool CarrierMustRush( float roundLeft, float pathToSiteU );			// D10.9: roundLeft < max( kGhostRushLeft, path / walk speed + kPlantSlack )
 }

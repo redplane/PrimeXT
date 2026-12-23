@@ -3868,6 +3868,83 @@ void TestCheckState( void )
 	Check( !strcmp( CheckPhaseName( CheckPhase::Listen ), "listen" ) && !strcmp( CheckPhaseName( CheckPhase::Check ), "check" ) && !strcmp( CheckPhaseName( CheckPhase::Attack ), "attack" ), "check state: the phase names" );
 }
 
+// P15cf.10 (D10.3): the Rebel bot walks unless it is safe to run
+void TestSafeToRun( void )
+{
+	const float m = 39.37f, inf = std::numeric_limits<float>::infinity();
+	Check( !SafeToRun( 19.9f * m, false ), "safe to run: a known Special Force player 19.9 m away -> walk" );
+	Check( SafeToRun( 20.1f * m, false ), "safe to run: 20.1 m and not in view -> run" );
+	Check( !SafeToRun( 50.0f * m, true ), "safe to run: 50 m but in a known view -> walk" );
+	Check( SafeToRun( inf, false ), "safe to run: no known Special Force player -> run" );
+	Check( !SafeToRun( inf, true ), "safe to run: none near but in a known view -> walk" );
+	Check( !SafeToRun( std::numeric_limits<float>::quiet_NaN(), false ), "safe to run: a NaN distance -> walk" );
+	Check( SafeToRun( 20.0f * m, false ), "safe to run: exactly 20 m -> run" );
+}
+
+void TestInSfView( void )
+{
+	Check( InSfView( 49.0f, true ), "sf view: 49 degrees off his aim and clear -> in view" );
+	Check( !InSfView( 51.0f, true ), "sf view: 51 degrees -> out of view" );
+	Check( !InSfView( 10.0f, false ), "sf view: 10 degrees but the line is blocked -> out of view" );
+	Check( InSfView( 50.0f, true ) && !InSfView( std::numeric_limits<float>::quiet_NaN(), true ), "sf view: exactly 50 degrees in, NaN out" );
+}
+
+void TestGhostAttackSafe( void )
+{
+	const float m = 39.37f;
+	GhostAttackIn a = { 9.0f * m, false, false, false, false, false, 0.0f, false };
+	Check( GhostAttackSafe( a ), "attack safe: 9 m, behind him (not in his view), nobody else -> safe" );
+	a.distU = 11.0f * m;
+	Check( !GhostAttackSafe( a ), "attack safe: 11 m -> not safe (stalk first)" );
+	a = GhostAttackIn{ 5.0f * m, true, false, false, false, false, 0.0f, false };
+	Check( !GhostAttackSafe( a ), "attack safe: in his view and he is not busy -> not safe" );
+	a.reloading = true;
+	Check( GhostAttackSafe( a ), "attack safe: in his view but he reloads -> safe" );
+	a.reloading = false; a.plantingOrDefusing = true;
+	Check( GhostAttackSafe( a ), "attack safe: in his view but he plants or defuses -> safe" );
+	a.plantingOrDefusing = false; a.blinded = true;
+	Check( GhostAttackSafe( a ), "attack safe: in his view but he is blinded -> safe" );
+	a.blinded = false; a.firingElsewhere = true; a.aimOffDeg = 31.0f;
+	Check( GhostAttackSafe( a ), "attack safe: firing elsewhere 31 degrees off -> safe" );
+	a.aimOffDeg = 29.0f;
+	Check( !GhostAttackSafe( a ), "attack safe: firing elsewhere 29 degrees off -> not safe" );
+	a = GhostAttackIn{ 5.0f * m, false, false, false, false, false, 0.0f, true };
+	Check( !GhostAttackSafe( a ), "attack safe: another Special Force player sees the bot -> not safe" );
+	a = GhostAttackIn{ std::numeric_limits<float>::quiet_NaN(), false, false, false, false, false, 0.0f, false };
+	Check( !GhostAttackSafe( a ), "attack safe: a NaN distance -> not safe" );
+}
+
+void TestShouldFlee( void )
+{
+	Check( ShouldFlee( 39.0f, 1, 0, 100.0f ), "flee: health 39 and seen by 1 -> flee" );
+	Check( !ShouldFlee( 40.0f, 1, 0, 100.0f ), "flee: health 40 and seen -> no" );
+	Check( ShouldFlee( 100.0f, 0, 2, 100.0f ), "flee: health 100 and 2 aware -> flee" );
+	Check( !ShouldFlee( 100.0f, 0, 1, 100.0f ), "flee: health 100 and 1 aware -> no" );
+	Check( !ShouldFlee( 10.0f, 0, 0, 100.0f ), "flee: health 10, seen by none and no one aware -> no" );
+	Check( !ShouldFlee( 10.0f, 3, 3, 11.9f ), "flee: a flee condition 11.9 s after a resume -> no" );
+	Check( ShouldFlee( 10.0f, 3, 3, 12.0f ), "flee: the same 12 s after a resume -> yes" );
+	Check( !ShouldFlee( std::numeric_limits<float>::quiet_NaN(), 3, 0, 100.0f ), "flee: a NaN health -> no" );
+}
+
+void TestFleeSpotAndResume( void )
+{
+	Check( !FleeSpotOk( 590.0f, false ), "flee spot: a path of 590 u (14.99 m) -> no" );
+	Check( FleeSpotOk( 592.0f, false ), "flee spot: 592 u and out of sight -> yes" );
+	Check( !FleeSpotOk( 592.0f, true ), "flee spot: 592 u but visible from an aware player -> no" );
+	Check( !ShouldResume( 9.9f ) && ShouldResume( 10.0f ), "resume: 9.9 s of quiet -> wait, 10.0 s -> resume" );
+}
+
+void TestCarrierMustRush( void )
+{
+	Check( CarrierMustRush( 44.0f, 200.0f ), "carrier rush: 44 s left, a short path -> rush" );
+	Check( !CarrierMustRush( 60.0f, 1650.0f ), "carrier rush: 60 s left, 1650 u (24 s walk + 10) -> walk" );
+	Check( CarrierMustRush( 30.0f, 200.0f ), "carrier rush: 30 s left -> rush" );
+	Check( CarrierMustRush( 50.0f, 3000.0f ), "carrier rush: 3000 u at 50 s (43.6 + 10 = 53.6 > 50) -> rush" );
+	Check( !CarrierMustRush( 45.0f, 100.0f ), "carrier rush: exactly 45 s with a short path -> walk" );
+	Check( !CarrierMustRush( std::numeric_limits<float>::quiet_NaN(), 100.0f ), "carrier rush: a NaN time -> walk" );
+	Check( !strcmp( OpportunityName( Opportunity::GhostCharge ), "ghost-charge" ), "ghost charge: the opportunity name" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -3979,6 +4056,12 @@ void BotSelfTest_f( void )
 	TestCheckMode();
 	TestPickCue();
 	TestCheckState();
+	TestSafeToRun();	// P15cf.10
+	TestInSfView();
+	TestGhostAttackSafe();
+	TestShouldFlee();
+	TestFleeSpotAndResume();
+	TestCarrierMustRush();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

@@ -225,6 +225,32 @@ public:
 	float GhostLastAttackEnd( void ) const { return m_gsLastEnd; }
 	int GhostModeMask( void ) const { return m_gsModes; }
 #endif
+	// P15cf.10: Rebel bots play as ghosts: walk unless safe, stalk, strike when safe, flee a lost fight (tf_bot_ghost_run.cpp; the pure rules are in game_shared/bot/tf_bot_ghost.h)
+	struct GhostRebel
+	{
+		bool on = false, stillNow = false, atkSafe = false, fightBack = false, chargeWant = false, inView = false, runNow = false, rush = false;
+		int mode = -1, flee = 0;		// mode: the last logged one (0 walk, 1 run, 2 still); flee: 0 none, 1 on the way to the spot, 2 at the spot
+		char why[16] = "";
+		float walkUntil = 0.0f, lastSenseAt = -100.0f, lastResume = -100.0f, nearestU = 1e9f;
+		int fleeNode = -1, knownCount = 0, fleeTries = 0;
+		float fleeStartAt = 0.0f, fleePathU = 0.0f, noSpotUntil = 0.0f, fleeLogAt = -100.0f;
+		int atkTarget = 0, circleDir = 1, thrownBase = 0;
+		float atkLatchUntil = 0.0f, circleUntil = 0.0f, circleWaitUntil = 0.0f, flashWaitUntil = 0.0f, atkDist = 0.0f, atkLogAt = -100.0f;
+		bool stalking = false;
+		int fleesTotal = 0, resumesTotal = 0, chargesTotal = 0, flashesTotal = 0, noSpotTotal = 0;
+		float lastResumeAt = -100.0f, lastFleeAt = -100.0f, lastQuiet = 0.0f, arrivedAt = -100.0f;
+		int rejected[8] = {}, nRejected = 0;		// flee spots the bot could not get nearer to (a link it cannot pass): not picked again this life
+		float bestSpotU = 1e9f, bestSpotAt = 0.0f, repickUntil = 0.0f, chargeStartAt = -100.0f, flashNextAt = 0.0f, fleeSkipAt = 0.0f;
+		int fleeSkip = 0;		// the candidates of the spot search already searched (the path budget of a frame is small)		// the nearest the bot has been to the spot and when
+	};
+	const GhostRebel &RebelNow( void ) const { return m_gr; }
+	float MoveCapNow( void ) const { return m_moveCap; }
+	void GhostRebelStep( CBasePlayer *pl, float now );		// D10.3 - D10.9, 10 Hz (after the brain): run / walk / still, the attack test, the flee state
+	bool GhostRebelMove( CBasePlayer *pl, float dt );		// every frame: true when the flee, the wait, the circle or the stalk took this frame's command
+#ifdef TF_DEV_TESTS
+	void TestRebelReset( void ) { m_gr = GhostRebel(); m_moveCap = 0.0f; }
+	void TestRebelSetResume( float t ) { m_gr.lastResume = t; }
+#endif
 	void SetStand( bool s ) { m_stand = s; }	// test build: it sees, aims and fires but never walks	// test build: stand or crouch while paused
 
 private:
@@ -261,6 +287,12 @@ private:
 	int m_gsShotsTotal = 0, m_gsChecks = 0, m_gsAttacks = 0, m_gsModes = 0;
 	float m_gsLastUntil = 0.0f, m_gsLastHitAt = -100.0f, m_gsLastEnd = -100.0f;
 	void GhostEndAttack( const char *why, float now );
+	// P15cf.10 (tf_bot_ghost_run.cpp)
+	GhostRebel m_gr;
+	float m_moveCap = 0.0f;		// > 0: Send caps the horizontal command (D10.3: the walk)
+	bool m_capFree = false;		// this command is a jump, a ladder or a swim step: no cap
+	int PickFleeSpot( CBasePlayer *pl );		// D10.8: 1 chosen (m_gr.fleeNode), 0 none, -1 the path budget of this frame is spent (ask again)
+	void GhostRebelResume( float now, const char *why );
 	bool GhostAttackFire( CBasePlayer *pl, float dt, float now );	// D9.8: the fight at the attack point
 	// P15bb.3: the aimed shot's direction: the accuracy of the difficulty and the weapon in hand as a hit share at 20 m (tf_bot_aim.h); acc and cone are returned for the log
 	tf_bot::Vec3 AimShot( CBasePlayer *pl, int targetEnt, const tf_bot::Vec3 &axis, float timeOnTarget, float rollA, float rollB, float &acc, float &cone );
@@ -527,7 +559,7 @@ private:
 	bool m_oppWon = false;
 public:
 	// P15ba.11: where the opportunities die (counts since the last round give, logged by GiveRoundGrenades)
-	struct GrenStats { int evals = 0, seen = 0, huntTask = 0, huntKnown = 0, missionMove = 0, routeKnown = 0, duel = 0, formed[7] = {}, visibleOut = 0, rollWon = 0, rollLost = 0, failWait = 0, cooldown = 0, fragOk = 0, fragNo = 0, flashOk = 0, flashNo = 0, planned = 0, knownAny = 0;
+	struct GrenStats { int evals = 0, seen = 0, huntTask = 0, huntKnown = 0, missionMove = 0, routeKnown = 0, duel = 0, formed[8] = {}, visibleOut = 0, rollWon = 0, rollLost = 0, failWait = 0, cooldown = 0, fragOk = 0, fragNo = 0, flashOk = 0, flashNo = 0, planned = 0, knownAny = 0;
 		int fr[8] = {}, fl[10] = {}, sa[8] = {}; };		// sa: SolveAim failures (range no-impact not-flat entity error)		// fr: frag rejects (water self-blast team-blast no-aim no-blast-line blocked-roll short-impact), fl: flash candidates rejected (unreach enemy-blind team bot-sees aim impact roll)
 	GrenStats m_gs;
 private:
