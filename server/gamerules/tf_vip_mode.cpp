@@ -90,6 +90,8 @@ public:
 	// P15ba.4 (D3): everybody but the VIP may not carry a shield, a sniper rifle or an explosive grenade
 	bool WeaponBanned( const CBasePlayer *pl, int weaponId ) const override
 	{
+		if( CTeamRoundModeBase::WeaponBanned( pl, weaponId ))	// P15cf.6 (D6.3): a Ghost Rebel's own rule (the VIP is Special Force: never banned by it)
+			return true;
 		if( IsVip( pl ))
 			return false;
 		const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( weaponId );

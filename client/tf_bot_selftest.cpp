@@ -2028,6 +2028,20 @@ void TestBotGrenadeGive( void )
 	Check( c.frag == 0 && c.flash == 0, "grenade give: banned on a melee-only map: nothing" );
 }
 
+// P15cf.6 (D6.4): a Rebel bot of a Ghost match gets no frag and exactly 1 flashbang
+void TestBotGrenadeCountsGhost( void )
+{
+	const int none[2] = { 0, 0 }, two[2] = { 2, 2 }, max[2] = { 2, 2 };
+	GrenadeCounts c = BotGrenadeCounts( true, false, false, none, max, true );
+	Check( c.frag == 0 && c.flash == 1, "ghost bot grenades: no M61, exactly 1 flashbang (held 0)" );
+	c = BotGrenadeCounts( true, false, false, two, max, true );
+	Check( c.frag == 0 && c.flash == 1, "ghost bot grenades: the target is 1 flashbang whatever it held (held 2 + 2)" );
+	c = BotGrenadeCounts( false, false, false, none, max, false );
+	Check( c.frag == 2 && c.flash == 2, "ghost bot grenades: ghostRebel false keeps today's 2 + 2" );
+	c = BotGrenadeCounts( false, false, false, none, max );
+	Check( c.frag == 2 && c.flash == 2, "ghost bot grenades: the default argument is false" );
+}
+
 // P15bv.4 (human 2026-12-16): the grenade carry is 5 for a human, a bot never holds more than 2 of a type
 void TestBotGrenadeCarry( void )
 {
@@ -3798,6 +3812,7 @@ void BotSelfTest_f( void )
 	TestBotThrowWill();
 	TestBotSpotTaken();
 	TestBotGrenadeGive();
+	TestBotGrenadeCountsGhost();
 	TestBotGrenadeCarry();
 	TestBotShieldParts();
 	TestBotShieldThroughWeapons();

@@ -24,6 +24,7 @@ public:
 	bool FPlayerCanRespawn( CBasePlayer *pl, bool defaultAnswer ) override;
 	bool SkipSpawnLoadout( CBasePlayer *pl ) override;	// P15aq.1 (NQ-5): bots only; a human survivor is stripped and re-equipped at every round start
 	void ClientDisconnected( CBasePlayer *pl ) override;
+	bool WeaponBanned( const CBasePlayer *pl, int weaponId ) const override;	// P15cf.6 (D6.3): a Ghost Rebel may carry only melee, the flashbang, the C4 and (not on as_) the shield
 	void PlayerKilled( CBasePlayer *victim, entvars_t *killer ) override;	// P15bb.4: the bot team split's death experience
 
 protected:

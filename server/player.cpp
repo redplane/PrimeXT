@@ -52,6 +52,7 @@
 #include "weapons/tf_loadout.h"
 #include "tf_loadout_server.h"
 #include "tf_vip_server.h"
+#include "tf_ghost_server.h"
 #include "tf_vip_rules.h"
 #include "weapons/tf_back_weapon.h"
 #include "weapons/tf_weapon_pose.h"
@@ -3718,6 +3719,8 @@ void TF_GiveDefaultLoadout( CBasePlayer *pPlayer )
 		const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindByClassname( items[i].classname );
 		if( !tf_map_loadout::BotItemGiven( mapRule, we && we->weaponClass == tf_weapon_registry::WeaponClass::Melee ))
 			continue;
+		if( tf_ghost_server::IsGhostTeam( pPlayer ) && !( we && we->weaponClass == tf_weapon_registry::WeaponClass::Melee ))
+			continue;	// P15cf.6 (D6.4): a Rebel bot of a Ghost match carries the knife only (its flashbang comes with the round grenades)
 		if( !pPlayer->HasNamedPlayerItem( items[i].classname ))
 			pPlayer->GiveNamedItem( items[i].classname );
 

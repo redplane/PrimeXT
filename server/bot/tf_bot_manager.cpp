@@ -32,6 +32,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/ballistic_shield.h"
 #include "tf_loadout_server.h"
 #include "tf_vip_server.h"
+#include "tf_ghost_server.h"
 #include "tf_bomb_vis.h"
 #include "nav/tf_nav_world.h"
 #include "bot/tf_bot_roam_run.h"
@@ -192,6 +193,12 @@ void GiveBotArmour( CTfBot *b, CBasePlayer *pl, const char *why )
 {
 	if( !pl || !pl->IsAlive() || ( g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->IsVip( pl )))
 		return;
+	if( tf_ghost_server::IsGhostTeam( pl ))		// P15cf.6 (D6.4): a Rebel bot of a Ghost match has no armour
+	{
+		tf_loadout_server::ApplyArmour( pl, tf_loadout_choice::ArmorKind::None );
+		ALERT( at_console, "TFBOT armor slot=%d difficulty=%s kind=none armour=0 why=%s ghost=1\n", pl->entindex(), tf_bot::Name( b->Difficulty()), why ? why : "" );
+		return;
+	}
 	const tf_loadout_choice::ArmorKind kind = tf_bot::RollBotArmor( b->Difficulty(), RANDOM_FLOAT( 0.0f, 0.9999f ), RANDOM_FLOAT( 0.0f, 0.9999f ));
 	tf_loadout_server::ApplyArmour( pl, kind );
 	ALERT( at_console, "TFBOT armor slot=%d difficulty=%s kind=%s armour=%d why=%s\n", pl->entindex(), tf_bot::Name( b->Difficulty()), tf_loadout_choice::ArmorKindName( kind ), (int)pl->pev->armorvalue, why ? why : "" );
@@ -204,6 +211,11 @@ void GiveBotKit( CTfBot *b, CBasePlayer *pl, const char *why )
 	b->GiveRolledSecondary( pl, why );		// P15bn.1: the HK USP or, one in four, the TMP; before the shield / primary branch so a shield carrier is covered too
 	bool shield = false;
 	const char *skip = nullptr;
+	if( tf_ghost_server::IsGhostTeam( pl ))		// P15cf.6 (D6.4): a Rebel bot of a Ghost match never carries the shield (decision 17), on de_ and cs_ too
+	{
+		b->GiveRolledPrimary( pl, why );	// logs "skipped why=ghost"
+		return;
+	}
 	if( ShieldsOn( &skip ))
 	{
 		const int idx = pl->entindex();
@@ -1088,7 +1100,7 @@ static void AssignShieldCarriers( void )
 			cands[n].ent = i;
 			cands[n].alive = p->IsAlive();
 			cands[n].kicking = g_bots[i]->Kicking();
-			cands[n].isVip = tf_mode::Active() && tf_mode::Active()->IsVip( p );
+			cands[n].isVip = ( tf_mode::Active() && tf_mode::Active()->IsVip( p )) || tf_ghost_server::IsGhostTeam( p );	// P15cf.6: a Ghost Rebel bot is never a shield carrier
 			cands[n].carriesC4 = HoldsC4( p );
 			n++;
 		}
@@ -1152,7 +1164,7 @@ bool tf_bot_manager::ShieldPickupOk( CBasePlayer *pl, bool enemySeen )
 	in.primaryFree = pl->TF_CountItemsInSlot( 0, nullptr, 0 ) == 0;		// HUD slot 1 (iSlot 0), not the item list 0
 	in.enemySeen = enemySeen;
 	in.isVip = tf_mode::Active() && tf_mode::Active()->IsVip( pl );
-	in.banned = tf_vip_server::Banned( pl, WEAPON_BALLISTICSHIELD );
+	in.banned = tf_vip_server::Banned( pl, WEAPON_BALLISTICSHIELD ) || tf_ghost_server::IsGhostTeam( pl );	// P15cf.6: a Ghost Rebel bot takes no shield
 	in.livingCarriers = in.allowed ? LivingBotCarriers( group, pl ) : 0;
 	in.count = in.allowed ? ShieldCountFor( group ) : 0;
 	return tf_bot::MayPickUpShield( in );

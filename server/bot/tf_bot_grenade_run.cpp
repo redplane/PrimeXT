@@ -17,6 +17,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_vip_server.h"
+#include "tf_ghost_server.h"
+#include "tf_ghost_rules.h"
 #include "tf_loadout_server.h"
 #include "tf_flash_trace.h"
 #include "weapons/tf_weapon_registry.h"
@@ -116,7 +118,8 @@ void CTfBot::GiveRoundGrenades( CBasePlayer *pl, const char *why )
 	const bool banned = tf_vip_server::Banned( pl, WEAPON_M61 );
 	const int held[2] = { GrenadeCount( pl, GrenadeKind::Frag ), GrenadeCount( pl, GrenadeKind::Flash ) };
 	const int maxCarry[2] = { GrenadeCarryFor( true, DefOfKind( GrenadeKind::Frag ).maxCarry ), GrenadeCarryFor( true, DefOfKind( GrenadeKind::Flash ).maxCarry ) };	// P15bv.4: a bot carries 2
-	const GrenadeCounts want = BotGrenadeCounts( banned, meleeOnly, vip, held, maxCarry );
+	const bool ghostRebel = tf_ghost_server::IsGhostTeam( pl );	// P15cf.6 (D6.4): the knife and exactly 1 flashbang, no frag
+	const GrenadeCounts want = BotGrenadeCounts( banned, meleeOnly, vip, held, maxCarry, ghostRebel );
 	const GrenadeKind kinds[2] = { GrenadeKind::Frag, GrenadeKind::Flash };
 	const int target[2] = { want.frag, want.flash };
 	for( int i = 0; i < 2; i++ )
@@ -130,6 +133,12 @@ void CTfBot::GiveRoundGrenades( CBasePlayer *pl, const char *why )
 		const int have = GrenadeCount( pl, kinds[i] );
 		if( have < target[i] )
 			pl->GiveAmmo( target[i] - have, (char *)DefOfKind( kinds[i] ).ammoName, target[i] );
+	}
+	if( ghostRebel )
+	{
+		const int fi = CBasePlayer::GetAmmoIndex( DefOfKind( GrenadeKind::Flash ).ammoName );
+		if( fi >= 0 && pl->m_rgAmmo[fi] > tf_ghost_rules::kGhostBotFlashbangs )
+			pl->m_rgAmmo[fi] = tf_ghost_rules::kGhostBotFlashbangs;	// a bot that carried more keeps exactly 1
 	}
 	ALERT( at_console, "TFBOT grenades slot=%d m61=%d flashbang=%d why=%s banned=%d\n", m_index, GrenadeCount( pl, GrenadeKind::Frag ), GrenadeCount( pl, GrenadeKind::Flash ), why ? why : "", banned ? 1 : 0 );
 	{
