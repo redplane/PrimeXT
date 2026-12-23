@@ -414,10 +414,22 @@ int CHudScoreboard :: DrawPlayers( int xpos_rel, float list_slot, int nameoffset
 		// draw their name (left to right)
 		gHUD.DrawHudString( xpos + nameoffset, ypos, NAME_RANGE_MAX + xpos_rel, pl_info->name, r, g, b );
 
-		// P15ba.5: the VIP marker, right-aligned just left of the kills column
-		if( tf_vip_rules::ShowsVipMarker( gHUD.m_tfMode, gHUD.m_tfVipIndex, best_player ))
+		// P15ba.5: the VIP marker, right-aligned just left of the kills column; P15ch.1: and DEAD for a dead player (nearest the frags; VIP left of it)
 		{
-			gHUD.DrawHudStringReverse( KILLS_RANGE_MIN + xpos_rel - 8, ypos, KILLS_RANGE_MIN + xpos_rel - 8 - 40, "VIP", 255, 160, 0 );	// amber (the stock RGB_YELLOWISH, 255 160 0)
+			tf_player_marks::Tag tags[2];
+			const int nTags = tf_player_marks::RowTags( tf_vip_rules::ShowsVipMarker( gHUD.m_tfMode, gHUD.m_tfVipIndex, best_player ),
+				tf_player_marks::ShowsDeadTag( gHUD.m_PlayerMarks.Marks(), best_player ), tags );
+			int tagRight = KILLS_RANGE_MIN + xpos_rel - 8;
+			for( int t = 0; t < nTags; t++ )
+			{
+				const bool dead = tags[t] == tf_player_marks::Tag::Dead;
+				char *text = dead ? (char *)"DEAD" : (char *)"VIP";
+				int width = 0;
+				for( const unsigned char *c = (const unsigned char *)text; *c; c++ ) width += gHUD.m_scrinfo.charWidths[*c];
+				if( dead ) gHUD.DrawHudStringReverse( tagRight, ypos, tagRight - 60, text, 200, 60, 60 );	// dim red
+				else gHUD.DrawHudStringReverse( tagRight, ypos, tagRight - 40, text, 255, 160, 0 );	// amber (the stock RGB_YELLOWISH, 255 160 0)
+				tagRight -= width + 4;
+			}
 		}
 
 		// draw kills (right to left)

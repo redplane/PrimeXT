@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "hud_style.h"
 #include "weapons/tf_trigger_mode.h"
+#include "tf_player_marks.h"
 
 namespace hud_panels
 {
@@ -153,6 +154,23 @@ Rect ScoreHudBounds( const Metrics &m );
 // scoreboard starts below it. The y of the scoreboard's first row: kScoreboardTop (HL: 15) when no score display is shown, else the bottom of the score display + Margin( H ).
 constexpr int kScoreboardTop = 15;
 int ScoreboardTop( const Metrics &m, bool scoreHudShown );
+// ---- P15ch.1: the player marks under the top-centre team score frames (plain squares, one per player, a fixed place per player) ----
+enum class MarkShape : unsigned char { Square = 0, Cross };
+int MarkCoverage( int px, int py, int side, MarkShape s );	// 0..255 of pixel (px,py) of a side x side mark; side <= 0 -> 0
+// human 2026-12-24: "Square must be smaller, by 75%": the square side is 25 % of the first design (0.50 of the score frame height), the gap scales with it (min 2 px) so the rows stay tidy
+constexpr float kMarkSideOfFrame = 0.125f;	// the square side / the score frame height
+constexpr float kMarkGapOfSide = 0.35f;	// the gap between squares and rows / the side (at least 2 px)
+struct MarkSize { float sideOfFrame = kMarkSideOfFrame, gapOfSide = kMarkGapOfSide; };	// D9: the test build's tf_dev_playermarks_size overrides it
+struct MarksLayout
+{
+	Rect sf[tf_player_marks::kMaxSubjects], rebel[tf_player_marks::kMaxSubjects];	// by place (place 0 is the innermost)
+	int sfCount, rebelCount, side, gap;
+	Rect bounds;	// union of every mark; empty when both counts are 0
+};
+MarksLayout LayoutMarks( const Metrics &m, int sfCount, int rebelCount, const MarkSize &size = MarkSize() );
+Rect MatchHudBounds( const Metrics &m, const MarksLayout &marks );	// ScoreHudBounds( m ) united with the marks
+int ScoreboardTopFor( const Metrics &m, const Rect &matchHud );	// kScoreboardTop when matchHud is empty, else its bottom + Margin( H ); never below kScoreboardTop
+
 // the top-right screen corner the death notices (right aligned from the screen edge, from y = 32, 4 lines of 20 px) and the test build tag use
 Rect TopRightReserve( const Metrics &m );
 // where the death notices start: 32 (HL), or below the top score frames (their bottom + Margin) when those meet TopRightReserve; an empty rect means no score frames
@@ -196,6 +214,7 @@ void HUD_DrawTdmScorePanel( int sfScore, int rebelScore, int killLimit );	// P15
 void HUD_DrawFfaScorePanel( int ownFrags, int topFrags, int fragLimit, bool localLeads );	// P15y: YOU | frag limit | TOP at the top centre; the own number is gold while the local player leads
 int HUD_ScoreboardTop( void );	// P15y: the y of the first Tab scoreboard row (15, or below the top-centre score display in team deathmatch and free-for-all)
 int HUD_DeathNoticeTop( void );	// P15y: the y of the first death notice (32, or below the top-centre score frames when they would meet)
+void HUD_DrawPlayerMarks( const tf_player_marks::List &list, int vipIndex );	// P15ch.1: the squares under the team frames (hud_panels::LayoutMarks)
 void HUD_DrawBombCircle( const hud_style::Rect &circle );	// P15k: the bomb circle, the HP / AMMO box drawing with a corner radius of half the size
 void HUD_DrawAmmoPanel( const WEAPON *pw, int reserve, int r, int g, int b, int a );
 

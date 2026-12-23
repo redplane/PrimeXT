@@ -40,6 +40,7 @@ extern void TF_ServerList_RegisterSelfTest( void );
 extern void TF_Bomb_RegisterSelfTest( void );
 extern void TF_KillMark_RegisterSelfTest( void );
 extern void TF_NameTags_RegisterSelfTest( void );	// P15ca.20
+extern void TF_PlayerMarks_RegisterSelfTest( void );	// P15ch.1
 extern void TF_Spectate_RegisterSelfTest( void );	// P15ca.15
 extern void TF_MapVote_RegisterSelfTest( void );
 extern void TF_WeaponAnim_RegisterSelfTest( void );
@@ -76,6 +77,7 @@ int CHudSpreadDebug::Init( void )
 	TF_Bomb_RegisterSelfTest();	// P15e
 	TF_KillMark_RegisterSelfTest();	// P15ca.6
 	TF_NameTags_RegisterSelfTest();	// P15ca.20
+	TF_PlayerMarks_RegisterSelfTest();	// P15ch.1
 	TF_Spectate_RegisterSelfTest();	// P15ca.15
 	TF_MapVote_RegisterSelfTest();	// P15ca.17
 	TF_WeaponAnim_RegisterSelfTest();	// P15p

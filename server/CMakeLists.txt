@@ -66,6 +66,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_kill_mark_server.cpp"
 	"tf_spectate.cpp"	# P15ca.15
 	"tf_name_tags_server.cpp"	# P15ca.20
+	"tf_player_marks_server.cpp"	# P15ch.1
 	"tf_killcam_server.cpp"
 	"tf_killcam_gate.cpp"	# P15ca.18.3
 	"tf_intermission_join.cpp"
@@ -130,6 +131,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_spectate_rules.cpp"	# P15ca.15
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_tdm_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_name_tags.cpp"	# P15ca.20
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_player_marks.cpp"	# P15ch.1
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_corpse_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_gore.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_ffa_rules.cpp"

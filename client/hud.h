@@ -416,6 +416,23 @@ public:
 	int MsgFunc_TFMapReset( const char *pszName, int iSize, void *pbuf );	// P15j
 };
 
+// Tactical Force P15ch.1: the player marks under the top-centre team score display (hud_player_marks.cpp)
+class CHudPlayerMarks: public CHudBase
+{
+public:
+	int Init( void );
+	int VidInit( void );
+	int Draw( float flTime );
+	int MsgFunc_TFMarks( const char *pszName, int iSize, void *pbuf );
+	const tf_player_marks::List &Marks( void ) const { return m_list; }	// what the server sent (the Tab scoreboard DEAD tag reads it)
+	const tf_player_marks::List &Effective( void );	// Marks(), or the test build's tf_dev_playermarks_fake list
+	void Size( float &sideOfFrame, float &gapOfSide );	// 0.50 / 0.18, or the test build's tf_dev_playermarks_size
+	bool ShownNow( void );	// the marks are drawn this frame: not hidden and the score display is the team frames
+private:
+	tf_player_marks::List m_list;
+	tf_player_marks::List m_fake;
+};
+
 //
 //-----------------------------------------------------
 //
@@ -700,6 +717,7 @@ public:
 	CHudSpreadDebug	m_SpreadDebug;
 	CHudProgressBar	m_ProgressBar;	// P15e
 	CHudRoundClock	m_RoundClock;	// P15f
+	CHudPlayerMarks	m_PlayerMarks;	// P15ch.1
 	CHudSpectate	m_Spectate;	// P15ca.15
 	CHudBombNotify	m_BombNotify;	// P15g
 	CHudMissionResult	m_MissionResult;	// P15h
