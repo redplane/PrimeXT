@@ -2,6 +2,7 @@
 tf_ghost_test.cpp - Tactical Force P15cf.6: tf_test_ghost (test build only)
   tf_test_ghost equip [client#]   the equipment of every living player (or one): Rebel human / Rebel bot / Special Force
   tf_test_ghost view              (P15cf.7) a still ghost is not sent to Special Force, the opacity per state, the Rebel view, no shadow, the radar
+  tf_test_ghost speed             (P15cf.8) maxspeed and the tfgh key of every player against the ghost speed rule
   tf_test_ghost pickup <client#>  a Rebel touches a dropped AK-47, a weaponbox, an armoury AWP, an M61, a flashbang, a shield and the C4 (each pick-up is the real touch path)
 P15cf.7 and P15cf.8 add sub-commands. Lines: TFGHOSTTEST ok|FAIL <what>, and "tf_test_ghost: n passed, m failed".
 
@@ -25,6 +26,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_grenade.h"
 #include "weapons/flashbang.h"
 #include "tf_radar.h"
+#include "weapons/tf_speed.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -339,6 +342,34 @@ void CmdView( void )
 	gv->flags = oldFlags;
 }
 
+// tf_test_ghost speed (P15cf.8): every player's real maxspeed and physics key against the rule: a living ghost has the key "1" and 1.1 x the Special Force speed under the same weapon
+// penalty (162.25 with the knife, the shield's speed x 1.1); everybody else has "0" (or no key) and today's speed; a dead player has maxspeed 0 and "0". Run it again after a kill, a team
+// change or a shield pick-up to see the key follow. Not valid during the round freeze or a plant (maxspeed 1).
+void CmdSpeed( void )
+{
+	int ghosts = 0, others = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( !p ) continue;
+		const bool ghost = tf_ghost_server::IsGhost( p );
+		const bool alive = p->IsAlive() && !( p->m_afPhysicsFlags & PFLAG_OBSERVER );
+		float penalty = 0.0f;
+		int weaponId = 0;
+		CBasePlayerWeapon *w = p->m_pActiveItem ? (CBasePlayerWeapon *)p->m_pActiveItem->GetWeaponPtr() : nullptr;
+		if( w && w->m_pWeaponContext ) { penalty = w->m_pWeaponContext->GetSpeedPenalty(); weaponId = w->m_pWeaponContext->m_iId; }
+		const float want = tf_speed::EffectiveMaxSpeed( alive, false, p->m_pActiveItem != nullptr, penalty, tf_speed::IsFrozenSpeed( p->pev->maxspeed ), ghost ? tf_speed::kGhostSpeedFactor : 1.0f );
+		const char *key = g_engfuncs.pfnInfoKeyValue( (char *)g_engfuncs.pfnGetPhysicsInfoString( p->edict()), tf_speed::kGhostPhysKey );
+		const bool keyOne = key && !strcmp( key, "1" );
+		if( alive )	// a dead player's maxspeed is not updated (his PostThink does not run it), only the key matters
+		Check( fabsf( p->pev->maxspeed - want ) < 0.01f, "player %d (%s, weapon %d, penalty %.1f) maxspeed %.2f expected %.2f", i, ghost ? "ghost" : alive ? "special force" : "dead", weaponId, penalty, p->pev->maxspeed, want );
+		Check( keyOne == ghost, "player %d key tfgh=\"%s\" matches ghost=%d", i, key ? key : "", ghost ? 1 : 0 );
+		if( ghost ) ghosts++; else others++;
+	}
+	if( !ghosts || !others )
+		ALERT( at_console, "TFGHOSTTEST note speed saw %d ghosts and %d others (both are needed for the full comparison)\n", ghosts, others );
+}
+
 void Cmd_TestGhost_f( void )
 {
 	g_passed = g_failed = 0;
@@ -354,9 +385,11 @@ void Cmd_TestGhost_f( void )
 		CmdPickup();
 	else if( !strcmp( what, "view" ))
 		CmdView();
+	else if( !strcmp( what, "speed" ))
+		CmdSpeed();
 	else
 	{
-		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup, view)\n", what );
+		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup, view, speed)\n", what );
 		return;
 	}
 	ALERT( at_console, "tf_test_ghost %s: %d passed, %d failed\n", what, g_passed, g_failed );

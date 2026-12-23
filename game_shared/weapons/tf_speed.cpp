@@ -34,11 +34,21 @@ bool IsFrozenSpeed( float v )
 	return v > 0.0f && v <= kFrozenReadLimit;
 }
 
-float CrouchMoveScale( float maxspeed )
+static float SafeFactor( float f )
+{
+	return ( f > 0.0f && f < 3.0e38f ) ? f : 1.0f;	// NaN, zero, negative, +inf count as 1
+}
+
+float GhostFactorFromKey( const char *value )
+{
+	return ( value && value[0] == '1' && value[1] == '\0' ) ? kGhostSpeedFactor : 1.0f;
+}
+
+float CrouchMoveScale( float maxspeed, float speedFactor )
 {
 	if( !( maxspeed > 0.0f ) || IsFrozenSpeed( maxspeed ))	// no limit, NaN, negative, or the plant / defuse freeze
 		return kCrouchFactor;
-	const float scale = kMinCrouchSpeed / maxspeed;
+	const float scale = kMinCrouchSpeed * SafeFactor( speedFactor ) / maxspeed;
 	if( scale >= 1.0f )
 		return 1.0f;
 	return scale > kCrouchFactor ? scale : kCrouchFactor;
@@ -58,9 +68,9 @@ bool FootstepHeard( bool onLadder, float speed2d )
 	return onLadder || speed2d > kRunThreshold;	// NaN compares false
 }
 
-float CrouchCommandScale( float maxspeed, float inputMagnitude )
+float CrouchCommandScale( float maxspeed, float inputMagnitude, float speedFactor )
 {
-	const float plain = CrouchMoveScale( maxspeed );
+	const float plain = CrouchMoveScale( maxspeed, speedFactor );
 	if( !( maxspeed > 0.0f ) || maxspeed > 3.0e38f || IsFrozenSpeed( maxspeed ))	// no limit, NaN, negative, +inf, or the plant / defuse freeze
 		return plain;
 	if( !( inputMagnitude > 0.0f ) || inputMagnitude > 3.0e38f )	// no input, NaN, negative, +inf: nothing to normalise
@@ -72,13 +82,13 @@ float CrouchCommandScale( float maxspeed, float inputMagnitude )
 	return target / inputMagnitude;
 }
 
-float EffectiveMaxSpeed( bool alive, bool observing, bool hasActiveWeapon, float weaponPenalty, bool frozen )
+float EffectiveMaxSpeed( bool alive, bool observing, bool hasActiveWeapon, float weaponPenalty, bool frozen, float speedFactor )
 {
 	if( !alive || observing )
 		return 0.0f;
 	if( frozen )
 		return kFrozenSpeed;
-	return SpeedFromPenalty( hasActiveWeapon ? weaponPenalty : 0.0f );
+	return SpeedFromPenalty( hasActiveWeapon ? weaponPenalty : 0.0f ) * SafeFactor( speedFactor );
 }
 
 }

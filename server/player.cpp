@@ -757,6 +757,7 @@ void CBasePlayer::Killed( entvars_t *pevAttacker, int iGib )
 	pev->modelindex = m_iTfModelIndex ? m_iTfModelIndex : g_ulModelIndexPlayer;    // don't use eyes (P15c: this player's own model)
 
 	pev->deadflag		= DEAD_DYING;
+	tf_ghost_server::SyncPhysKey( this );	// P15cf.8: a dead ghost is no ghost: the key goes back to 0 (a dead player's PostThink does not run it)
 	pev->movetype		= MOVETYPE_TOSS;
 	ClearBits( pev->flags, FL_ONGROUND );
 	if( tf_knockback::kDeathToss && GetAbsVelocity().z < 10 )	// P15cd.3 (Q3.2): the stock random upward toss of the body is gone
@@ -2582,7 +2583,9 @@ void CBasePlayer::PostThink()
 		}
 		tf_bomb::PostThink( this );	// P15e: an arming that lost its C4 or its player ends here
 		const float maxspeed = tf_speed::EffectiveMaxSpeed( IsAlive(), ( m_afPhysicsFlags & PFLAG_OBSERVER ) != 0,
-			m_pActiveItem != NULL, penalty, tf_bomb::IsFrozen( this ) || tf_mode::RoundFrozen());	// P15e: 1 u/s while planting or defusing; P15f: and in the freeze time
+			m_pActiveItem != NULL, penalty, tf_bomb::IsFrozen( this ) || tf_mode::RoundFrozen(),
+			tf_ghost_server::IsGhost( this ) ? tf_speed::kGhostSpeedFactor : 1.0f );	// P15cf.8: a ghost runs 10 % faster, after the weapon penalty	// P15e: 1 u/s while planting or defusing; P15f: and in the freeze time
+		tf_ghost_server::SyncPhysKey( this );	// P15cf.8: the prediction and PM_Duck read the ghost flag from the physics info
 		if ( maxspeed != pev->maxspeed )
 		{
 			g_engfuncs.pfnSetClientMaxspeed( edict(), maxspeed );
@@ -2597,8 +2600,8 @@ void CBasePlayer::PostThink()
 		{
 			m_flTfSpeedLogAt = gpGlobals->time + ( tf_dev_speed_log.value > 0.0f && tf_dev_speed_log.value < 1.0f ? tf_dev_speed_log.value : 0.5f );	// P15az.11: a value under 1 is the interval in seconds
 			const float v2 = pev->velocity.Length2D();
-			ALERT( at_console, "TFSPEEDLOG v=%.1f u/s (%.2f m/s, %.1f km/h) max=%g weapon=%d duck=%d ground=%d t=%.2f\n", v2, v2 * 0.0254f, v2 * 0.0254f * 3.6f, pev->maxspeed, weaponId,
-				( pev->flags & FL_DUCKING ) ? 1 : 0, ( pev->flags & FL_ONGROUND ) ? 1 : 0, gpGlobals->time );
+			ALERT( at_console, "TFSPEEDLOG player=%d v=%.1f u/s (%.2f m/s, %.1f km/h) max=%g weapon=%d duck=%d ground=%d ghost=%d t=%.2f\n", entindex(), v2, v2 * 0.0254f, v2 * 0.0254f * 3.6f, pev->maxspeed, weaponId,
+				( pev->flags & FL_DUCKING ) ? 1 : 0, ( pev->flags & FL_ONGROUND ) ? 1 : 0, tf_ghost_server::IsGhost( this ) ? 1 : 0, gpGlobals->time );
 		}
 #endif
 	}

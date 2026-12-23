@@ -65,6 +65,22 @@ bool IsGhost( const CBasePlayer *pl )
 	return p->IsAlive() && !( p->m_afPhysicsFlags & PFLAG_OBSERVER ) && !tf_spectate::IsSpectating( pl );
 }
 
+void SyncPhysKey( CBasePlayer *pl )
+{
+	if( !pl || !pl->edict())
+		return;
+	const char *want = IsGhost( pl ) ? "1" : "0";
+	char *info = (char *)g_engfuncs.pfnGetPhysicsInfoString( pl->edict());
+	const char *have = info ? g_engfuncs.pfnInfoKeyValue( info, tf_speed::kGhostPhysKey ) : "";
+	if( have && !strcmp( have, want ))
+		return;
+	if( want[0] == '0' && ( !have || !have[0] ))	// never set: reads as "0" already
+		return;
+	g_engfuncs.pfnSetPhysicsKeyValue( pl->edict(), tf_speed::kGhostPhysKey, want );
+	if( MatchOn())
+		ALERT( at_console, "TFGHOST speedkey player=%d value=%s\n", pl->entindex(), want );
+}
+
 // ---- P15cf.7: visibility ----
 namespace
 {
