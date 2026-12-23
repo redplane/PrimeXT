@@ -33,6 +33,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_loadout_server.h"
 #include "tf_vip_server.h"
 #include "tf_ghost_server.h"
+#include "bot/tf_bot_ghost_server.h"
 #include "tf_bomb_vis.h"
 #include "nav/tf_nav_world.h"
 #include "bot/tf_bot_roam_run.h"
@@ -813,6 +814,8 @@ void TF_Bot_RegisterSpacingTest( void );
 void TF_Bot_RegisterCoverTest( void );
 void TF_Bot_RegisterBombDropTest( void );	// P15cf.1
 void TF_Bot_RegisterTacticsTest( void );	// P15cf.4
+void TF_Bot_RegisterGhostSfTest( void );	// P15cf.9
+void TF_GhostSf_TestFrame( void );	// P15cf.9
 void TF_Bot_RegisterCrouchTest( void );	// P15cf.5
 cvar_t tf_dev_bot_tactics_log_cvar = { "tf_dev_bot_tactics_log", "0", 0 };		// P15cf.4: 1 = one tactics line per second per fighting bot
 int g_tfFriendlyVictim[33] = {};
@@ -863,6 +866,7 @@ void tf_bot_manager::RegisterCvars( void )
 	TF_Bot_RegisterBombDropTest();
 	CVAR_REGISTER( &tf_dev_bot_tactics_log_cvar );
 	TF_Bot_RegisterTacticsTest();
+	TF_Bot_RegisterGhostSfTest();
 	TF_Bot_RegisterCrouchTest();
 	TF_Bot_RegisterRoamTest();
 	TF_Bot_RegisterNavMeshTest();	// P15cb.4
@@ -970,6 +974,16 @@ bool tf_bot_manager::IsBot( const CBasePlayer *pl )
 	return idx >= 1 && idx < 33 && g_bots[idx] != nullptr;
 }
 
+void tf_bot_manager::OnDamageDealt( CBasePlayer *attacker, CBasePlayer *victim, float damage )
+{
+	if( !( damage > 0.0f ) || !attacker || !victim || attacker == victim || !tf_ghost_server::MatchOn())
+		return;
+	CTfBot *b = Find( attacker->entindex());
+	if( !b || attacker->m_tfTeam != tf_teams::Team::SpecialForce || !tf_ghost_server::IsGhost( victim ))
+		return;
+	b->OnGhostDamaged( victim->entindex(), victim->pev->origin, gpGlobals->time );
+}
+
 void tf_bot_manager::OnDamaged( CBasePlayer *victim, entvars_t *inflictor, entvars_t *attacker, float damage )
 {
 	CTfBot *b = victim ? Find( victim->entindex()) : nullptr;
@@ -996,6 +1010,8 @@ void tf_bot_manager::OnDamaged( CBasePlayer *victim, entvars_t *inflictor, entva
 			f.attackerKnown = k && ( k->src == tf_bot::KnowSource::Seen || k->src == tf_bot::KnowSource::LastSeen );
 		}
 		const tf_bot::HitKind kind = tf_bot::AttributeHit( f );
+		if( kind != tf_bot::HitKind::None && f.attackerIsPlayer && victim->m_tfTeam == tf_teams::Team::SpecialForce && tf_ghost_server::IsGhost( (CBasePlayer *)a ))
+			b->NoteGhostHitBy( a->entindex(), a->pev->origin, now );		// P15cf.9 (D9.3): a ghost hit this bot: he is noticed for 1.5 s, then his position is a cue
 		if( kind != tf_bot::HitKind::None )
 		{
 			const Vector eye = ((CBasePlayer *)a )->EyePosition();
@@ -1327,11 +1343,13 @@ void tf_bot_manager::Frame( void )
 	}
 	g_wasBuilding = tf_nav_world::Building();
 	tf_bot_team::Update();		// phase C: the team board, once per 0.5 s, before the bots run
+	tf_ghost_bot::Frame();		// P15cf.9 (D9.5): the footstep cues of running ghosts
 	tf_bot_cover::Update( gpGlobals->time );		// P15bb.7: shield cover: a follower for every shield holder
 #ifdef TF_DEV_TESTS
 	TF_Bot_SpacingStatsFrame();
 	TF_Bot_RoamTestFrame( gpGlobals->time );
 	TF_Bot_NavMeshTestFrame( gpGlobals->time );	// P15cb.4
+	TF_GhostSf_TestFrame();	// P15cf.9
 #endif
 	for( int i = 1; i <= MaxClients(); i++ )
 	{

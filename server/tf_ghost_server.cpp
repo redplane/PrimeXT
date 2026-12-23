@@ -150,6 +150,18 @@ void ApplyDrive( CBasePlayer *pl, int i )
 	if( g_drive[i].duck ) pl->pev->flags |= FL_DUCKING;
 }
 
+}
+void DevSetDrive( int player, float speed, float yawDeg )
+{
+	if( player <= 0 || player >= kMaxP )
+		return;
+	g_drive[player].on = speed > 0.0f;
+	g_drive[player].speed = speed;
+	g_drive[player].yaw = yawDeg;
+	g_drive[player].duck = false;
+}
+namespace
+{
 void Cmd_Drive_f( void )
 {
 	const int i = atoi( CMD_ARGV( 1 ));
@@ -261,6 +273,21 @@ bool IsGhostEdict( const edict_t *ent )
 {
 	CBasePlayer *p = AsPlayer( ent );
 	return p && IsGhost( p );
+}
+
+bool IsStill( const CBasePlayer *pl )
+{
+	const int i = pl ? const_cast<CBasePlayer *>( pl )->entindex() : 0;
+	return i > 0 && i < kMaxP && g_still[i].still;
+}
+
+bool StepsHeard( const CBasePlayer *pl )
+{
+	if( !pl )
+		return false;
+	const float sp = RelativeSpeed2D( pl );
+	const bool ladder = pl->pev->movetype == MOVETYPE_FLY && sp + fabsf( pl->pev->velocity.z ) > 20.0f;
+	return ((( pl->pev->flags & FL_ONGROUND ) != 0 ) || ladder ) && tf_speed::FootstepHeard( ladder, sp );
 }
 
 bool NoShadow( const edict_t *ent )

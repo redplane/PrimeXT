@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_radar.h"
 #include "tf_bomb_drop.h"
 #include "tf_bomb_vis.h"
+#include "tf_ghost_server.h"
 #include "weapons/tf_weapon_registry.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_perception.h"
@@ -321,6 +322,8 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 	// ---- Seen: candidates in a sphere, admitted only through the cone and trace gate ----
 	// P15ba.9: a bot under a flashbang's white screen sees nothing new (it keeps what it remembered); the afterimage only slows its reaction (the brain)
 	const bool blind = bot.SightNow( now ) == tf_bot::Sight::Blind;
+	// P15cf.9 (D9.1 / D9.2): in a Ghost match a Special Force bot knows a ghost only by the notice rule (still never, 3 m, 10 m in sight, a hit): no Server note and no pre-aim for him
+	const bool sfGhostBot = tf_ghost_server::MatchOn() && pl->m_tfTeam == tf_teams::Team::SpecialForce;
 	CBaseEntity *e = nullptr;
 	while( !blind && ( e = UTIL_FindEntityInSphere( e, eye, 2500.0f )) != nullptr && pc.seenCount < 8 )
 	{
@@ -328,7 +331,18 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 			continue;
 		if( !IsHostilePlayer( pl, e ) && !IsHostileMonster( pl, e ))
 			continue;
-		if( !Sees( pl, e ))
+		if( sfGhostBot && e->IsPlayer() && tf_ghost_server::IsGhost( (CBasePlayer *)e ))
+		{
+			// D9.3: hit by him within 1.5 s, else (moving) within 3 m, else in sight within 10 m; a still ghost is never noticed
+			CBasePlayer *gh = (CBasePlayer *)e;
+			const float gd = ( gh->pev->origin - pl->pev->origin ).Length();
+			const bool inView = Sees( pl, e );
+			const tf_bot::NoticeWhy why = tf_bot::NoticesGhost( tf_ghost_server::IsStill( gh ), gd, inView, bot.SinceHitByGhost( e->entindex(), now ));
+			if( why == tf_bot::NoticeWhy::None )
+				continue;
+			bot.NoteGhostNoticed( e->entindex(), now, why, gd );
+		}
+		else if( !Sees( pl, e ))
 			continue;
 		const Vector chest = e->pev->origin + ( e->pev->mins + e->pev->maxs ) * 0.5f;
 		const float dist = ( chest - eye ).Length();
@@ -430,6 +444,8 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 		CBasePlayer *enemy = (CBasePlayer *)UTIL_PlayerByIndex( i );
 		if( !enemy || enemy == pl || !enemy->IsPlayer() || !enemy->IsAlive() || !IsHostilePlayer( pl, enemy ) || ( enemy->pev->flags & FL_NOTARGET ))
 			continue;
+		if( sfGhostBot && tf_ghost_server::IsGhost( enemy ))
+			continue;		// P15cf.9 (D9.2): no cheating knowledge of an invisible enemy
 		cand[nCand] = enemy;
 		candDist[nCand++] = ( enemy->pev->origin - pl->pev->origin ).Length();
 	}

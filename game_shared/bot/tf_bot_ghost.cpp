@@ -1,0 +1,117 @@
+/*
+tf_bot_ghost.cpp - Tactical Force P15cf.9: Special Force bots hunt ghosts by "shooting to check" (see tf_bot_ghost.h)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#include "tf_bot_ghost.h"
+
+namespace tf_bot
+{
+NoticeWhy NoticesGhost( bool still, float distU, bool sees, float sinceHitByHim )
+{
+	if( sinceHitByHim >= 0.0f && sinceHitByHim <= kHitNoticeSeconds )
+		return NoticeWhy::Hit;
+	if( still || !( distU == distU ) || distU < 0.0f )
+		return NoticeWhy::None;
+	if( distU < kGhostTouchM * kUnitsPerMeter )
+		return NoticeWhy::Touch;
+	if( sees && distU <= kGhostSightM * kUnitsPerMeter )
+		return NoticeWhy::Sight;
+	return NoticeWhy::None;
+}
+
+const char *NoticeWhyName( NoticeWhy w )
+{
+	return w == NoticeWhy::Hit ? "hit" : ( w == NoticeWhy::Touch ? "touch" : ( w == NoticeWhy::Sight ? "sight" : "none" ));
+}
+
+float GhostAimAccuracy( float accuracyPct )
+{
+	if( !( accuracyPct == accuracyPct ))
+		return 0.0f;
+	const float a = accuracyPct * kGhostAimFactor;
+	return a < 0.0f ? 0.0f : ( a > 100.0f ? 100.0f : a );
+}
+
+int CheckShots( WeaponKind k, float roll )
+{
+	if( k == WeaponKind::Shotgun )
+		return 1;
+	return roll >= 0.5f ? 3 : 2;
+}
+
+CheckMode CheckModeFor( WeaponKind k, bool hasSemi )
+{
+	return k == WeaponKind::Shotgun ? CheckMode::Shotgun : ( hasSemi ? CheckMode::Semi : CheckMode::Tap );
+}
+
+const char *CheckModeName( CheckMode m )
+{
+	return m == CheckMode::Shotgun ? "shotgun" : ( m == CheckMode::Tap ? "tap" : "semi" );
+}
+
+int PickCue( const Cue *c, int n, float now )
+{
+	int best = -1;
+	for( int i = 0; c && i < n; i++ )
+	{
+		const float age = now - c[i].time;
+		if( !( age == age ) || age > kCueMaxAge )
+			continue;
+		if( best < 0 || c[i].time > c[best].time || ( c[i].time == c[best].time && c[i].dist < c[best].dist ))
+			best = i;
+	}
+	return best;
+}
+
+void OnCue( CheckState &s, const Cue &c, int shots, float now, bool fighting, bool blind )
+{
+	if( s.phase != CheckPhase::Listen || fighting || blind || shots <= 0 || now - s.lastCheckEnd < kCheckRearm )
+		return;
+	s.phase = CheckPhase::Check;
+	s.ghost = c.ghost;
+	s.point = c.pos;
+	s.shotsLeft = shots;
+	s.nextShotAt = now;
+}
+
+void OnShotFired( CheckState &s, float now )
+{
+	if( s.phase != CheckPhase::Check )
+		return;
+	s.shotsLeft--;
+	s.nextShotAt = now + kCheckShotGap;
+	if( s.shotsLeft <= 0 )
+	{
+		s.shotsLeft = 0;
+		s.phase = CheckPhase::Listen;
+		s.lastCheckEnd = now;
+	}
+}
+
+void OnHitGhost( CheckState &s, int ghost, const Vec3 &at, float now )
+{
+	s.phase = CheckPhase::Attack;
+	s.ghost = ghost;
+	s.point = at;
+	s.shotsLeft = 0;
+	s.attackUntil = now + kAttackWindow;
+}
+
+void Tick( CheckState &s, float now )
+{
+	if( s.phase == CheckPhase::Attack && now > s.attackUntil )
+	{
+		s.phase = CheckPhase::Listen;
+		s.lastCheckEnd = now;
+	}
+}
+
+const char *CheckPhaseName( CheckPhase p )
+{
+	return p == CheckPhase::Check ? "check" : ( p == CheckPhase::Attack ? "attack" : "listen" );
+}
+}

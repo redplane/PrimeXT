@@ -180,6 +180,8 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 		tf_bot_perception::Update( *this, now );
 		BrainDecide( pl, now );
 	}
+	if( GhostCheckStep( pl, dt ))		// P15cf.9: a Special Force bot in a Ghost match shoots to check a noise, or attacks around a hit point (the mission roles stay under it)
+		return;
 	const tf_bot::TaskId cur = m_tasks.Current().id;
 	if( (int)cur != m_lastTask )
 	{

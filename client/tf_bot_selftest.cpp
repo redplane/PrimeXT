@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_tasks.h"
 #include "bot/tf_bot_combat.h"
 #include "bot/tf_bot_weapon_tactics.h"
+#include "bot/tf_bot_ghost.h"
 #include "weapons/tf_trigger_mode.h"
 #include "bot/tf_bot_sites.h"
 #include "bot/tf_bot_mission.h"
@@ -3769,6 +3770,104 @@ void TestMissionDropEscort( void )
 	Check( ShouldFetch( 100.0f, 200.0f, false ) && kEscortBombRadius == 400.0f && kFetchHysteresis == kGuardHysteresis, "drop escort: the old fetch rule and the constants are unchanged" );
 }
 
+// ---- P15cf.9: Special Force bots hunt ghosts by shooting to check ----
+void TestNoticesGhost( void )
+{
+	const float m = kUnitsPerMeter;
+	Check( NoticesGhost( true, 1.0f * m, true, -1.0f ) == NoticeWhy::None, "ghost notice: a still ghost at 1 m, seen, is not noticed" );
+	Check( NoticesGhost( true, 1.0f * m, true, 1.0f ) == NoticeWhy::Hit, "ghost notice: still, he hit the bot 1.0 s ago -> Hit" );
+	Check( NoticesGhost( true, 1.0f * m, true, 1.5f ) == NoticeWhy::Hit && NoticesGhost( true, 1.0f * m, true, 1.51f ) == NoticeWhy::None, "ghost notice: the hit counts for 1.5 s" );
+	Check( NoticesGhost( true, 50.0f * m, false, 1.6f ) == NoticeWhy::None, "ghost notice: hit 1.6 s ago and still -> None" );
+	Check( NoticesGhost( false, 2.9f * m, false, -1.0f ) == NoticeWhy::Touch, "ghost notice: moving at 2.9 m unseen -> Touch" );
+	Check( NoticesGhost( false, 3.1f * m, false, -1.0f ) == NoticeWhy::None, "ghost notice: moving at 3.1 m unseen -> None" );
+	Check( NoticesGhost( false, 9.9f * m, true, -1.0f ) == NoticeWhy::Sight, "ghost notice: moving, seen at 9.9 m -> Sight" );
+	Check( NoticesGhost( false, 10.1f * m, true, -1.0f ) == NoticeWhy::None, "ghost notice: moving, seen at 10.1 m -> None" );
+	Check( NoticesGhost( false, 9.9f * m, false, -1.0f ) == NoticeWhy::None, "ghost notice: moving at 9.9 m but not in view -> None" );
+	Check( NoticesGhost( false, 2.0f * m, true, -1.0f ) == NoticeWhy::Touch, "ghost notice: within 3 m the touch rule comes before the sight rule" );
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	Check( NoticesGhost( false, nan, true, -1.0f ) == NoticeWhy::None && NoticesGhost( false, -5.0f, true, -1.0f ) == NoticeWhy::None, "ghost notice: a NaN or negative distance -> None" );
+	Check( NoticesGhost( false, 5.0f * m, true, nan ) == NoticeWhy::Sight, "ghost notice: a NaN hit time counts as never hit" );
+	Check( !strcmp( NoticeWhyName( NoticeWhy::Hit ), "hit" ) && !strcmp( NoticeWhyName( NoticeWhy::Touch ), "touch" ) && !strcmp( NoticeWhyName( NoticeWhy::Sight ), "sight" ) && !strcmp( NoticeWhyName( NoticeWhy::None ), "none" ), "ghost notice: the names" );
+}
+
+void TestGhostAim( void )
+{
+	Check( fabsf( GhostAimAccuracy( 64.0f ) - 32.0f ) < 0.001f && fabsf( GhostAimAccuracy( 68.0f ) - 34.0f ) < 0.001f, "ghost aim: 64 -> 32, 68 -> 34 (half the hit share)" );
+	Check( GhostAimAccuracy( 0.0f ) == 0.0f && fabsf( GhostAimAccuracy( 100.0f ) - 50.0f ) < 0.001f, "ghost aim: 0 -> 0, 100 -> 50" );
+	Check( fabsf( GhostAimAccuracy( 150.0f ) - 75.0f ) < 0.001f && GhostAimAccuracy( 1000.0f ) == 100.0f, "ghost aim: 150 -> 75, the result is clamped to 100" );
+	Check( GhostAimAccuracy( -20.0f ) == 0.0f && GhostAimAccuracy( std::numeric_limits<float>::quiet_NaN()) == 0.0f, "ghost aim: negative and NaN -> 0" );
+}
+
+void TestCheckShots( void )
+{
+	Check( CheckShots( WeaponKind::Shotgun, 0.0f ) == 1 && CheckShots( WeaponKind::Shotgun, 0.49f ) == 1 && CheckShots( WeaponKind::Shotgun, 0.99f ) == 1, "check shots: a shotgun fires one shot, whatever the roll" );
+	Check( CheckShots( WeaponKind::Rifle, 0.2f ) == 2 && CheckShots( WeaponKind::Rifle, 0.8f ) == 3, "check shots: a rifle 2 (roll 0.2) or 3 (roll 0.8)" );
+	Check( CheckShots( WeaponKind::Smg, 0.2f ) == 2 && CheckShots( WeaponKind::Smg, 0.8f ) == 3 && CheckShots( WeaponKind::Sniper, 0.2f ) == 2 && CheckShots( WeaponKind::Sniper, 0.8f ) == 3, "check shots: an SMG and a sniper rifle the same as a rifle" );
+	Check( CheckShots( WeaponKind::Pistol, 0.5f ) == 3 && CheckShots( WeaponKind::Pistol, 0.4999f ) == 2, "check shots: the roll boundary is 0.5" );
+}
+
+void TestCheckMode( void )
+{
+	Check( CheckModeFor( WeaponKind::Shotgun, false ) == CheckMode::Shotgun && CheckModeFor( WeaponKind::Shotgun, true ) == CheckMode::Shotgun, "check mode: a shotgun fires its one shot" );
+	Check( CheckModeFor( WeaponKind::Rifle, true ) == CheckMode::Semi && CheckModeFor( WeaponKind::Smg, true ) == CheckMode::Semi && CheckModeFor( WeaponKind::Pistol, true ) == CheckMode::Semi, "check mode: a weapon with a semi-auto mode uses it" );
+	Check( CheckModeFor( WeaponKind::Rifle, false ) == CheckMode::Tap && CheckModeFor( WeaponKind::Smg, false ) == CheckMode::Tap, "check mode: an auto-only weapon taps single shots" );
+	Check( !strcmp( CheckModeName( CheckMode::Semi ), "semi" ) && !strcmp( CheckModeName( CheckMode::Tap ), "tap" ) && !strcmp( CheckModeName( CheckMode::Shotgun ), "shotgun" ), "check mode: the names" );
+}
+
+void TestPickCue( void )
+{
+	Cue c[3] = { { 1, Vec3{ 0, 0, 0 }, 10.0f, 300.0f }, { 2, Vec3{ 0, 0, 0 }, 10.5f, 500.0f }, { 3, Vec3{ 0, 0, 0 }, 10.5f, 200.0f } };
+	Check( PickCue( c, 3, 11.0f ) == 2, "pick cue: the freshest wins, a tie goes to the nearest" );
+	Check( PickCue( c, 1, 11.0f ) == 0 && PickCue( c, 2, 11.0f ) == 1, "pick cue: the freshest of a shorter list" );
+	Check( PickCue( c, 3, 12.6f ) == -1, "pick cue: every cue older than 1.5 s is ignored" );
+	Check( PickCue( c, 3, 11.9f ) == 2 && PickCue( c, 3, 12.0f ) == 2, "pick cue: 1.5 s old is still fresh" );
+	Check( PickCue( c, 3, 11.6f ) == 2, "pick cue: the old one (10.0) is out, the fresh ones stay" );
+	Check( PickCue( c, 0, 11.0f ) == -1 && PickCue( nullptr, 0, 11.0f ) == -1, "pick cue: no cue -> -1" );
+}
+
+void TestCheckState( void )
+{
+	const Cue cue = { 4, Vec3{ 100, 200, 30 }, 5.0f, 250.0f };
+	CheckState s;
+	OnCue( s, cue, 3, 5.0f, false, false );
+	Check( s.phase == CheckPhase::Check && s.ghost == 4 && s.shotsLeft == 3 && s.point.x == 100.0f && s.nextShotAt == 5.0f, "check state: Listen + a cue -> Check with its shots and its point" );
+	CheckState f;
+	OnCue( f, cue, 2, 5.0f, true, false );
+	Check( f.phase == CheckPhase::Listen, "check state: a bot in a fight does not check" );
+	OnCue( f, cue, 2, 5.0f, false, true );
+	Check( f.phase == CheckPhase::Listen, "check state: a blind bot does not check" );
+	OnCue( f, cue, 0, 5.0f, false, false );
+	Check( f.phase == CheckPhase::Listen, "check state: no shots, no check" );
+	// shots counted down
+	OnShotFired( s, 5.2f );
+	Check( s.phase == CheckPhase::Check && s.shotsLeft == 2 && fabsf( s.nextShotAt - ( 5.2f + kCheckShotGap )) < 0.001f, "check state: a shot fired -> one less, the next one 0.35 s later" );
+	OnShotFired( s, 5.6f );
+	OnShotFired( s, 6.0f );
+	Check( s.phase == CheckPhase::Listen && s.shotsLeft == 0 && s.lastCheckEnd == 6.0f, "check state: the last shot -> Listen (no spray)" );
+	// the re-arm
+	OnCue( s, cue, 2, 6.5f, false, false );
+	Check( s.phase == CheckPhase::Listen, "check state: a check 0.5 s after the last one is blocked" );
+	OnCue( s, cue, 2, 7.01f, false, false );
+	Check( s.phase == CheckPhase::Check, "check state: 1.0 s after the last one a new check starts" );
+	// a hit during Check -> Attack until +3, a second hit restarts it
+	OnHitGhost( s, 4, Vec3{ 10, 20, 30 }, 7.2f );
+	Check( s.phase == CheckPhase::Attack && fabsf( s.attackUntil - 10.2f ) < 0.001f && s.point.x == 10.0f && s.shotsLeft == 0, "check state: a hit during a check -> Attack until +3 s at the hit point" );
+	OnHitGhost( s, 4, Vec3{ 11, 21, 31 }, 9.2f );
+	Check( s.phase == CheckPhase::Attack && fabsf( s.attackUntil - 12.2f ) < 0.001f && s.point.x == 11.0f, "check state: a second hit at +2 s -> until +5 s, the point moves" );
+	Tick( s, 12.1f );
+	Check( s.phase == CheckPhase::Attack, "check state: the window not yet over" );
+	Tick( s, 12.21f );
+	Check( s.phase == CheckPhase::Listen && s.lastCheckEnd == 12.21f, "check state: Tick past +5 s -> Listen" );
+	CheckState l;
+	OnHitGhost( l, 7, Vec3{ 1, 2, 3 }, 20.0f );
+	Check( l.phase == CheckPhase::Attack && l.ghost == 7 && fabsf( l.attackUntil - 23.0f ) < 0.001f, "check state: a hit in Listen -> Attack" );
+	OnShotFired( l, 21.0f );
+	Check( l.phase == CheckPhase::Attack, "check state: a shot fired in Attack changes nothing" );
+	OnCue( l, cue, 2, 21.0f, false, false );
+	Check( l.phase == CheckPhase::Attack, "check state: a cue in Attack does not start a check" );
+	Check( !strcmp( CheckPhaseName( CheckPhase::Listen ), "listen" ) && !strcmp( CheckPhaseName( CheckPhase::Check ), "check" ) && !strcmp( CheckPhaseName( CheckPhase::Attack ), "attack" ), "check state: the phase names" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -3874,6 +3973,12 @@ void BotSelfTest_f( void )
 	TestThrowChance();
 	TestCrouchToFire();
 	TestOutmatched();
+	TestNoticesGhost();	// P15cf.9
+	TestGhostAim();
+	TestCheckShots();
+	TestCheckMode();
+	TestPickCue();
+	TestCheckState();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

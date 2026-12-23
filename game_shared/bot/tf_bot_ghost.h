@@ -1,0 +1,37 @@
+/*
+tf_bot_ghost.h - Tactical Force P15cf.9: Special Force bots hunt ghosts by "shooting to check" (engine-free, both DLLs)
+What a Special Force bot may notice of a ghost (decision 20), the worse aim against him, the checking cues and the Listen -> Check -> Attack state of one bot (decision 24).
+Server side: server/bot/tf_bot_ghost_server.h and tf_bot_ghost_run.cpp. See TACTICAL_FORCE.md "Special Force bots in a Ghost match (P15cf.9)".
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+#include "tf_bot_types.h"
+#include "tf_bot_weapon_tactics.h"
+
+namespace tf_bot
+{
+constexpr float kGhostSightM = 10.0f, kGhostTouchM = 3.0f, kHitNoticeSeconds = 1.5f, kGhostAimFactor = 0.5f;				// D9.3, D9.4
+constexpr float kFootstepReachU = 400.0f, kCueGap = 0.5f, kCueMaxAge = 1.5f, kCheckRearm = 1.0f, kCheckShotGap = 0.35f, kAttackWindow = 3.0f;	// D9.5, D9.7, D9.8
+enum class NoticeWhy : unsigned char { None = 0, Hit, Touch, Sight };
+// D9.3: sinceHitByHim < 0 = never hit by him. A hit within kHitNoticeSeconds wins (even when still), then still -> None, then touch (< 3 m, no trace), then sight (< 10 m with a clear view). NaN -> None.
+NoticeWhy NoticesGhost( bool still, float distU, bool sees, float sinceHitByHim );
+const char *NoticeWhyName( NoticeWhy w );		// "none" "hit" "touch" "sight"
+float GhostAimAccuracy( float accuracyPct );		// D9.4: x kGhostAimFactor, clamped 0..100, NaN -> 0
+int CheckShots( WeaponKind k, float roll );		// D9.7: a shotgun 1, else 2 (roll < 0.5) or 3
+enum class CheckMode : unsigned char { Semi = 0, Tap, Shotgun };
+CheckMode CheckModeFor( WeaponKind k, bool hasSemi );	// D9.7: a shotgun fires its one shot; a weapon with a semi-auto mode uses it; an auto-only weapon taps single shots (one command each)
+const char *CheckModeName( CheckMode m );			// "semi" "tap" "shotgun"
+struct Cue { int ghost; Vec3 pos; float time; float dist; };
+int PickCue( const Cue *c, int n, float now );		// D9.7: the freshest cue not older than kCueMaxAge (ties: the nearest); -1 none
+enum class CheckPhase : unsigned char { Listen = 0, Check, Attack };
+struct CheckState { CheckPhase phase = CheckPhase::Listen; int ghost = 0; Vec3 point = {}; int shotsLeft = 0; float nextShotAt = 0.0f, attackUntil = 0.0f, lastCheckEnd = -100.0f; };
+void OnCue( CheckState &s, const Cue &c, int shots, float now, bool fighting, bool blind );	// Listen -> Check, unless fighting, blind, no shots or checked less than kCheckRearm ago
+void OnShotFired( CheckState &s, float now );		// Check: one shot less, the next one kCheckShotGap later; none left -> Listen (lastCheckEnd = now)
+void OnHitGhost( CheckState &s, int ghost, const Vec3 &at, float now );	// any phase -> Attack, attackUntil = now + kAttackWindow (a new hit restarts it)
+void Tick( CheckState &s, float now );			// Attack past attackUntil -> Listen (lastCheckEnd = now)
+const char *CheckPhaseName( CheckPhase p );		// "listen" "check" "attack"
+}
