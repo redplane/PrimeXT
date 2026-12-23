@@ -4659,8 +4659,10 @@ void CStudioModelRenderer :: RenderDebugStudioList( bool bViewModel )
 
 void CStudioModelRenderer :: ClearLightCache( void )
 {
-	for (int i = 0; i < m_ModelInstances.Count(); i++)
+	for (int i = 0; i < m_ModelInstances.MaxElementIndex(); i++)
 	{
+		if( !m_ModelInstances.IsValidIndex( i ))
+			continue;	// P15cg.8: a freed index of the sparse list
 		ModelInstance_t *instance = &m_ModelInstances[i];
 		instance->light_update = true;
 	}

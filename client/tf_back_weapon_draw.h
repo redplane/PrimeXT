@@ -18,6 +18,7 @@ struct cl_entity_s;
 
 void TF_BackWeapon_Init( void );		// cvars (HUD_Init)
 void TF_BackWeapon_VidInit( void );		// clear the slots and the model cache (HUD_VidInit, after R_VidInit)
+void TF_BackWeapon_InvalidateModelHandles( void );	// P15cg.8: Mod_PrepareModelInstances: the back-weapon entities forget their renderer instance handles (they survive a map change)
 void TF_BackWeapon_CreateEntities( void );	// from HUD_CreateEntities
 bool TF_BackWeapon_IsBackEntity( const struct cl_entity_s *e );
 void TF_BackWeapon_GetPlacement( const struct cl_entity_s *e, float origin[3], float angles[3] );	// the row of the entity's weapon (a dev override when set)

@@ -11,6 +11,7 @@ and, when installed, the texture flags of models/npc/blackops/blackops.mdl.
 #include "studio.h"
 #include "tf_studio_blend.h"
 #include "render/tf_load_entity.h"
+#include "render/tf_instance_handle.h"
 #include <string.h>
 
 using tf_studio_blend::DrawClass;
@@ -121,12 +122,27 @@ static void TestLoadEntityFallback( void )
 	gEngfuncs.Cvar_SetValue( "tf_dev_load_fallback", saved );
 }
 
+static void TestInstanceHandle( void )
+{
+	using namespace tf_instance_handle;
+	int a = 0, b = 0;
+	Check( Owns( 3, true, &a, &a ), "P15cg.8 a live slot set up for this entity is owned" );
+	Check( !Owns( kInvalid, true, &a, &a ), "P15cg.8 the invalid handle owns nothing" );
+	Check( !Owns( 3, false, &a, &a ), "P15cg.8 a handle kept across a map change (the slot is gone) is stale" );
+	Check( !Owns( 0, true, &b, &a ), "P15cg.8 a zeroed cl_entity_t (handle 0) does not own the first slot, which belongs to another entity" );
+	Check( !Owns( 3, true, nullptr, &a ), "P15cg.8 a slot with no entity is not owned" );
+	Check( !Owns( -1, true, &a, &a ), "P15cg.8 a negative handle owns nothing" );
+	// sparse list: 3 live elements out of indices {0, 5, 9} -> Count() 3, MaxElementIndex() 10: a sweep to Count() reaches only index 0 .. 2 and misses 5 and 9
+	Check( SweepEnd( 3, 10 ) == 10 && SweepEnd( 0, 0 ) == 0 && SweepEnd( 4, 4 ) == 4 && SweepEnd( 5, 3 ) == 5, "P15cg.8 the sweep reaches the highest live index of a sparse list (never less than Count())" );
+}
+
 static void StudioBlendSelfTest_f( void )
 {
 	g_passed = g_failed = g_skipped = 0;
 	TestStudioBlendClassify();
 	TestStudioBlendBlackops();
 	TestLoadEntityFallback();
+	TestInstanceHandle();
 	gEngfuncs.Con_Printf( "tf_studio_blend_selftest: %d passed, %d failed, %d skipped\n", g_passed, g_failed, g_skipped );
 }
 

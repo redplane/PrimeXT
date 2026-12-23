@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 
 #include "tf_delayed_shells.h"
+#include "render/tf_instance_handle.h"
 #include "hud.h"
 #include "utils.h"
 #include "ref_params.h"
@@ -224,6 +225,7 @@ int Message( const char *pszName, int iSize, void *pbuf )
 				t->key = key; t->index = index; t->modelIndex = model; t->cls = cls; t->sndNext = 0;
 				t->s.clear(); t->snd.clear();
 				memset( &t->ent, 0, sizeof( t->ent ));
+				t->ent.modelhandle = tf_instance_handle::kInvalid;	// P15cg.8: a zeroed cl_entity_t has handle 0 = the first renderer instance, which is somebody else's
 			}
 			if( t ) t->s.insert( t->s.end(), got.begin(), got.end());
 		}
@@ -252,6 +254,7 @@ int Message( const char *pszName, int iSize, void *pbuf )
 				t->key = key; t->weaponId = weapon; t->modelIndex = model; t->sequence = seq; t->killing = ( flags & kGrenadeKilling ) != 0; t->eventNext = 0; t->logged = false;
 				t->s.clear(); t->ev.clear();
 				memset( &t->ent, 0, sizeof( t->ent ));
+				t->ent.modelhandle = tf_instance_handle::kInvalid;	// P15cg.8: a zeroed cl_entity_t has handle 0 = the first renderer instance, which is somebody else's
 			}
 			if( t ) t->s.insert( t->s.end(), got.begin(), got.end());
 		}
@@ -430,6 +433,13 @@ void Init( void )
 }
 
 void Reset( void ) { Clear(); }
+
+// P15cg.8: the renderer destroyed every model instance (map change): the replay entities of the game DLL forget their handles
+void InvalidateModelHandles( void )
+{
+	for( int i = 0; i < kMaxBrushRecords + 8; i++ ) g_bt[i].ent.modelhandle = tf_instance_handle::kInvalid;
+	for( int i = 0; i < kMaxGrenadeRecords; i++ ) g_gt[i].ent.modelhandle = tf_instance_handle::kInvalid;
+}
 
 bool Active( void )
 {

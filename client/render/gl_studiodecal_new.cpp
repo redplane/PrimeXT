@@ -146,8 +146,11 @@ void CStudioModelRenderer :: StudioClearDecals( void )
 {
 	if( !g_fRenderInitialized ) return;
 
-	for( int i = 0; i < m_ModelInstances.Count(); i++ )
-		PurgeDecals( &m_ModelInstances[i] );
+	for( int i = 0; i < m_ModelInstances.MaxElementIndex(); i++ )
+	{
+		if( m_ModelInstances.IsValidIndex( i ))	// P15cg.8: a freed index of the sparse list
+			PurgeDecals( &m_ModelInstances[i] );
+	}
 
 	// clear BSP-decals too
 	ClearDecals();
@@ -180,8 +183,10 @@ int CStudioModelRenderer :: StudioDecalList( decallist_t *pBaseList, int count )
 	cl_entity_t *pEntity = NULL;
 	int total = 0;
 
-	for( int i = 0; i < m_ModelInstances.Count(); i++ )
+	for( int i = 0; i < m_ModelInstances.MaxElementIndex(); i++ )
           {
+		if( !m_ModelInstances.IsValidIndex( i ))
+			continue;	// P15cg.8: a freed index of the sparse list
 		ModelInstance_t *inst = &m_ModelInstances[i];
 
 		if( !inst->m_DecalList.Count( ))

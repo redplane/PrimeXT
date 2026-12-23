@@ -387,6 +387,14 @@ void TF_BackWeapon_Init( void )
 static int g_terrorBombState = 0;	// 0 = not read yet, 1 = read, -1 = terror.mdl missing or without the bones
 static matrix3x4 g_terrorBombLocal;
 
+void TF_BackWeapon_InvalidateModelHandles( void )
+{
+	for( int i = 0; i <= kMaxSlot; i++ )
+		for( int slot = 0; slot < tf_back_weapon::kBackSlots; slot++ )
+			for( int id = 0; id <= tf_back_weapon::kMaxId; id++ )
+				g_backEnts[i][slot][id].modelhandle = INVALID_HANDLE;
+}
+
 void TF_BackWeapon_VidInit( void )
 {
 	g_terrorBombState = 0;	// P15c: read terror.mdl's Bomb transform and the player-model corrections again
