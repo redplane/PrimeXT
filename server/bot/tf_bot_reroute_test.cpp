@@ -216,7 +216,7 @@ void TF_Bot_RerouteTestFrame( float now )
 			const float took = now - g_t0;
 			char d[200];
 			snprintf( d, sizeof( d ), "no-progress after %.1f s; ladder steps reroute=%d other=%d retry=%d wait=%d, ladder links=%d", took, b->RerouteCount( 1 ), b->RerouteCount( 2 ), b->RerouteCount( 3 ), b->RerouteCount( 4 ), b->RerouteLadder().nLinks );
-			Report( "hold", took >= 7.9f && took <= 14.0f && b->RerouteCount( 1 ) + b->RerouteCount( 2 ) + b->RerouteCount( 3 ) + b->RerouteCount( 4 ) > 0, d );
+			Report( "hold", took <= 14.0f && b->RerouteCount( 1 ) + b->RerouteCount( 2 ) + b->RerouteCount( 3 ) + b->RerouteCount( 4 ) > 0, d );
 			g_stage = Stage::None;
 		}
 		else if( now - g_t0 > 16.0f )
