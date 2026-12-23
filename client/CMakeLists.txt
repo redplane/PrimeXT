@@ -110,6 +110,8 @@ list(APPEND CLDLL_SOURCES
 	"tf_killcam_client.cpp"
 	"tf_name_tags_client.cpp"	# P15ca.20
 	"tf_name_tags_selftest.cpp"
+	"hud_player_marks.cpp"	# P15cg.1
+	"tf_player_marks_selftest.cpp"
 	"input.cpp"
 	"input_xash3d.cpp"
 	"input_mouse.cpp"
@@ -176,6 +178,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_spectate_rules.cpp"	# P15ca.15
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_tdm_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_name_tags.cpp"	# P15ca.20
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_player_marks.cpp"	# P15cg.1
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_corpse_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_gore.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_ffa_rules.cpp"

@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud_panels.h"
 #include <math.h>
 #include <stddef.h>
+#include <string.h>
 
 namespace hud_panels
 {
@@ -397,6 +398,67 @@ int ScoreboardTop( const Metrics &m, bool scoreHudShown )
 		return kScoreboardTop;
 	const Rect r = ScoreHudBounds( m );
 	const int below = r.y + r.h + Margin( m.screenH );
+	return below > kScoreboardTop ? below : kScoreboardTop;
+}
+
+// ---- P15cg.1: the player marks ----
+int MarkCoverage( int px, int py, int side, MarkShape s )
+{
+	if( side <= 0 || px < 0 || py < 0 || px >= side || py >= side ) return 0;
+	if( s == MarkShape::Square )
+	{
+		const bool edge = px == 0 || py == 0 || px == side - 1 || py == side - 1;
+		return edge && side > 2 ? 170 : 255;	// a 1 px soft edge
+	}
+	const int inset = side >= 12 ? RoundI( 0.20f * (float)side ) : ( side >= 8 ? 1 : 0 );	// a small mark (human 2026-12-24: 25 % squares) keeps its X readable: no inset under 8 px
+	if( px < inset || py < inset || px >= side - inset || py >= side - inset ) return 0;
+	const float t = 0.16f * (float)side > 1.6f ? (float)MaxI( 1, RoundI( 0.16f * (float)side )) : 1.6f;	// arm thickness: at least 1.6 px so the arms stay solid on a small mark
+	const float d1 = fabsf( (float)( px - py )) * 0.70710678f, d2 = fabsf( (float)( px + py - ( side - 1 ))) * 0.70710678f;
+	const float d = d1 < d2 ? d1 : d2;
+	const float c = ( t * 0.5f + 0.5f - d ) * 255.0f;
+	return c <= 0.0f ? 0 : ( c >= 255.0f ? 255 : (int)c );
+}
+
+MarksLayout LayoutMarks( const Metrics &m, int sfCount, int rebelCount, const MarkSize &size )
+{
+	MarksLayout L;
+	memset( &L, 0, sizeof( L ));
+	sfCount = sfCount < 0 ? 0 : ( sfCount > tf_player_marks::kMaxSubjects ? tf_player_marks::kMaxSubjects : sfCount );
+	rebelCount = rebelCount < 0 ? 0 : ( rebelCount > tf_player_marks::kMaxSubjects ? tf_player_marks::kMaxSubjects : rebelCount );
+	L.sfCount = sfCount;
+	L.rebelCount = rebelCount;
+	const ClockLayout a = ScoreAnchor( m );
+	const TdmLayout t = LayoutTdm( m, a, 0 );
+	L.side = MaxI( 2, RoundI( size.sideOfFrame * (float)t.sf.h ));
+	L.gap = MaxI( 2, RoundI( size.gapOfSide * (float)L.side ));
+	const int pitch = L.side + L.gap;
+	const int top = t.sf.y + t.sf.h + RowPad( m.screenH );
+	Rect b = Rect{ 0, 0, 0, 0 };
+	for( int k = 0; k < sfCount; k++ )
+	{
+		const int row = k / tf_player_marks::kPerRow, col = k % tf_player_marks::kPerRow;
+		L.sf[k] = Rect{ t.sf.x + t.sf.w - L.side - col * pitch, top + row * pitch, L.side, L.side };
+		b = UnionOf( b, L.sf[k] );
+	}
+	for( int k = 0; k < rebelCount; k++ )
+	{
+		const int row = k / tf_player_marks::kPerRow, col = k % tf_player_marks::kPerRow;
+		L.rebel[k] = Rect{ t.rebel.x + col * pitch, top + row * pitch, L.side, L.side };
+		b = UnionOf( b, L.rebel[k] );
+	}
+	L.bounds = b;
+	return L;
+}
+
+Rect MatchHudBounds( const Metrics &m, const MarksLayout &marks )
+{
+	return UnionOf( ScoreHudBounds( m ), marks.bounds );
+}
+
+int ScoreboardTopFor( const Metrics &m, const Rect &matchHud )
+{
+	if( matchHud.w <= 0 || matchHud.h <= 0 ) return kScoreboardTop;
+	const int below = matchHud.y + matchHud.h + Margin( m.screenH );
 	return below > kScoreboardTop ? below : kScoreboardTop;
 }
 

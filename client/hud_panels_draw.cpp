@@ -556,19 +556,127 @@ void HUD_DrawFfaScorePanel( int ownFrags, int topFrags, int fragLimit, bool loca
 	SetMode( kRenderNormal );
 }
 
-// P15y: the Tab scoreboard starts below the score display in team deathmatch and free-for-all (the display is shown while Live and Ended)
+// P15cg.1: the player marks: a filled square per player under the team frames; the dead one is grey with a red X (both baked from hud_panels::MarkCoverage, white with alpha, tinted)
+static BakedGlyph s_markSquare, s_markCross;
+static int s_markSide = 0;
+
+static bool MakeAlphaTexture( BakedGlyph &g, const char *name, int w, int h, const byte *rgba )
+{
+	FreeGlyph( g );
+	g.tex = CREATE_TEXTURE( name, w, h, rgba, TF_NEAREST | TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
+	if( !g.tex.Initialized( )) return false;
+	Q_strncpy( g.name, name, sizeof( g.name ));
+	g.w = w;
+	g.h = h;
+	return true;
+}
+
+static void EnsureMarksBaked( int side )
+{
+	if( side > 256 ) side = 256;
+	if( side == s_markSide && Live( s_markSquare ) && Live( s_markCross )) return;
+	s_markSide = side;
+	for( int shape = 0; shape < 2; shape++ )
+	{
+		for( int y = 0; y < side; y++ )
+			for( int x = 0; x < side; x++ )
+			{
+				byte *p = s_rgba + ( y * side + x ) * 4;
+				p[0] = p[1] = p[2] = 255;
+				p[3] = (byte)MarkCoverage( x, y, side, shape ? MarkShape::Cross : MarkShape::Square );
+			}
+		MakeAlphaTexture( shape ? s_markCross : s_markSquare, shape ? "*tfhud_markx" : "*tfhud_marksq", side, side, s_rgba );
+	}
+}
+
+static void DrawMarkQuad( BakedGlyph &g, const Rect &r, int cr, int cg, int cb )
+{
+	if( !Live( g )) return;
+	GL_Bind( 0, g.tex );
+	SetMode( kRenderTransTexture );
+	gEngfuncs.pTriAPI->CullFace( TRI_NONE );
+	gEngfuncs.pTriAPI->Color4ub( (byte)Clamp255( cr ), (byte)Clamp255( cg ), (byte)Clamp255( cb ), 255 );
+	gEngfuncs.pTriAPI->Begin( TRI_QUADS );
+	Vertex( (float)r.x, (float)r.y, 0.0f, 0.0f );
+	Vertex( (float)( r.x + r.w ), (float)r.y, 1.0f, 0.0f );
+	Vertex( (float)( r.x + r.w ), (float)( r.y + r.h ), 1.0f, 1.0f );
+	Vertex( (float)r.x, (float)( r.y + r.h ), 0.0f, 1.0f );
+	gEngfuncs.pTriAPI->End();
+}
+
+static MarkSize CurrentMarkSize( void )
+{
+	MarkSize sz;
+	gHUD.m_PlayerMarks.Size( sz.sideOfFrame, sz.gapOfSide );
+	return sz;
+}
+
+void HUD_DrawPlayerMarks( const tf_player_marks::List &list, int vipIndex )
+{
+	tf_player_marks::Side sf, reb;
+	tf_player_marks::Split( list, sf, reb );
+	if( sf.n + reb.n == 0 ) return;
+	const Metrics m = HUD_PanelMetrics();
+	const MarksLayout L = LayoutMarks( m, sf.n, reb.n, CurrentMarkSize());
+	EnsureMarksBaked( L.side );
+	EnsureAlphaRamp();
+	tf_tdm_rules::Rgb csf = { 110, 165, 255 }, creb = { 255, 110, 90 };
+	tf_tdm_rules::HudColour( tf_teams::Team::SpecialForce, csf );
+	tf_tdm_rules::HudColour( tf_teams::Team::Rebel, creb );
+	for( int team = 0; team < 2; team++ )
+	{
+		const tf_player_marks::Side &s = team ? reb : sf;
+		const tf_tdm_rules::Rgb &c = team ? creb : csf;
+		for( int k = 0; k < s.n; k++ )
+		{
+			const Rect &r = team ? L.rebel[k] : L.sf[k];
+			if( s.e[k].alive )
+			{
+				if( s.e[k].index == vipIndex ) DrawMarkQuad( s_markSquare, r, 255, 200, 60 );	// the VIP: gold
+				else DrawMarkQuad( s_markSquare, r, c.r, c.g, c.b );
+			}
+			else
+			{
+				DrawMarkQuad( s_markSquare, r, 110, 110, 110 );
+				DrawMarkQuad( s_markCross, r, 230, 40, 40 );
+			}
+		}
+	}
+	SetMode( kRenderNormal );
+}
+
+// the rect of the marks as drawn now (empty when the marks are not shown): the neighbours start below it
+static Rect MarksBoundsNow( void )
+{
+	if( !gHUD.m_PlayerMarks.ShownNow()) return Rect{ 0, 0, 0, 0 };
+	tf_player_marks::Side sf, reb;
+	tf_player_marks::Split( gHUD.m_PlayerMarks.Effective(), sf, reb );
+	return LayoutMarks( HUD_PanelMetrics(), sf.n, reb.n, CurrentMarkSize()).bounds;
+}
+
+// P15y: the Tab scoreboard starts below the score display in team deathmatch and free-for-all (the display is shown while Live and Ended); P15cg.1: and below the player marks
 int HUD_ScoreboardTop( void )
 {
 	const bool shown = tf_score_panel::PanelFor( gHUD.m_tfMode, gHUD.m_tfRoundPhase, gEngfuncs.GetMaxClients() > 1, gHUD.m_iIntermission != 0 ) != tf_score_panel::Panel::None;
-	return ScoreboardTop( HUD_PanelMetrics(), shown );
+	const Metrics m = HUD_PanelMetrics();
+	const Rect marks = MarksBoundsNow();
+	if( marks.w <= 0 ) return ScoreboardTop( m, shown );
+	MarksLayout L;
+	memset( &L, 0, sizeof( L ));
+	L.bounds = marks;
+	return ScoreboardTopFor( m, MatchHudBounds( m, L ));
 }
 
-// P15y: the death notices start at y = 32 as in HL, or below the top-centre score frames when the two would meet (a narrow screen)
+// P15y: the death notices start at y = 32 as in HL, or below the top-centre score frames when the two would meet (a narrow screen); P15cg.1: the marks count as part of the frames
 int HUD_DeathNoticeTop( void )
 {
 	if( tf_score_panel::PanelFor( gHUD.m_tfMode, gHUD.m_tfRoundPhase, gEngfuncs.GetMaxClients() > 1, gHUD.m_iIntermission != 0 ) == tf_score_panel::Panel::None )
 		return 32;
-	return DeathNoticeTop( HUD_PanelMetrics(), ScoreHudBounds( HUD_PanelMetrics()));
+	const Metrics m = HUD_PanelMetrics();
+	MarksLayout L;
+	memset( &L, 0, sizeof( L ));
+	L.bounds = MarksBoundsNow();
+	return DeathNoticeTop( m, MatchHudBounds( m, L ));
 }
 
 // P15k: the bomb circle: the box of the HP / AMMO panels (same gradient grey, alpha ramp and rounded-row drawing) with a corner radius of half its size
