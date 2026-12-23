@@ -91,6 +91,7 @@ const char *OpportunityName( Opportunity o )
 	case Opportunity::Group: return "group";
 	case Opportunity::Shield: return "shield";
 	case Opportunity::Entry: return "entry";
+	case Opportunity::GhostCharge: return "ghost-charge";
 	default: return "none";
 	}
 }

@@ -49,10 +49,10 @@ float ThrowMultiplier( Difficulty d );		// 1, 1, 1.5, 2 (an unknown difficulty: 
 float ThrowChance( Difficulty d );			// ThrowWill for Easy / Normal, min( 1, ThrowWill( Normal ) x ThrowMultiplier ) for Hard / Expert
 float ThrowCooldownFor( Difficulty d );		// kThrowCooldown / ThrowMultiplier
 float EntryRollGapFor( Difficulty d );		// kEntryRollGap / ThrowMultiplier
-enum class Opportunity : unsigned char { None = 0, Hunt, Route, Duel, Group, Shield, Entry };
+enum class Opportunity : unsigned char { None = 0, Hunt, Route, Duel, Group, Shield, Entry, GhostCharge };
 struct GunVsGrenadeIn { Opportunity opp; bool gunTargetInView; bool shootingGroupMember = false; };	// P15bb.1a: the bot is already firing at a gun target of the group
 bool GrenadeOverGun( const GunVsGrenadeIn &in );	// P15bb.1 D4 (P15bb.1a: a Group is refused while the bot is already shooting a gun target): true: opp == Group, or (opp != None and no gun target in view); false otherwise
-const char *OpportunityName( Opportunity o );	// "none" "hunt" "route" "duel" "group" "shield" "entry"
+const char *OpportunityName( Opportunity o );	// "none" "hunt" "route" "duel" "group" "shield" "entry" "ghost-charge"
 enum class GrenadeKind : unsigned char { None = 0, Frag, Flash };
 const char *GrenadeKindName( GrenadeKind k );	// "none" "frag" "flash"
 

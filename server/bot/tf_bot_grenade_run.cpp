@@ -594,6 +594,17 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 			}
 		}
 	}
+	if( o.kind == Opportunity::None && m_gr.on && m_gr.chargeWant && now < m_gr.flashWaitUntil && m_gr.atkTarget > 0 )
+	{
+		// P15cf.10 (D10.7): a charge is about to start on a target that is aware or has a teammate near: a flash first (the same landing search, safety, chance and cooldown)
+		CBasePlayer *tp = (CBasePlayer *)UTIL_PlayerByIndex( m_gr.atkTarget );
+		if( tp && tp->IsPlayer() && tp->IsAlive())
+		{
+			o.kind = Opportunity::GhostCharge;
+			o.pos = tp->pev->origin;
+			o.ent = m_gr.atkTarget;
+		}
+	}
 	if( o.kind == Opportunity::None && !haveSeen )
 	{
 		// the enemy is not in view now: a duel that does not end (c), a hunt (a), a route past him (b)

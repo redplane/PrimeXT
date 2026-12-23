@@ -103,6 +103,16 @@ void CTfBot::Send( CBasePlayer *pl, float forward, float side, float up, unsigne
 		yaw = m_fireYaw;
 		m_hasFire = false;
 	}
+	if( m_moveCap > 0.0f )
+	{
+		// P15cf.10 (D10.3): a Rebel ghost bot walks unless it is safe to run: one cap turns every run of every step into the silent walk
+		const float h = sqrtf( forward * forward + side * side );
+		if( h > m_moveCap )
+		{
+			forward *= m_moveCap / h;
+			side *= m_moveCap / h;
+		}
+	}
 	buttons |= m_extraButtons;		// P15ba.9: the blind burst of the Retreat task
 	m_extraButtons = 0;
 	if( m_wantReload )
@@ -179,7 +189,10 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 		m_nextBrain = now + ( ReactActive() ? tf_bot::kAnswerTick : 0.1f + 0.002f * m_index );		// P15bb.2: 20 Hz while a reaction runs
 		tf_bot_perception::Update( *this, now );
 		BrainDecide( pl, now );
+		GhostRebelStep( pl, now );		// P15cf.10: a Rebel bot of a Ghost match walks, stalks, strikes or flees
 	}
+	if( GhostRebelMove( pl, dt ))		// P15cf.10: the flee, the wait at the spot, the circle and the stalk take the command first
+		return;
 	if( GhostCheckStep( pl, dt ))		// P15cf.9: a Special Force bot in a Ghost match shoots to check a noise, or attacks around a hit point (the mission roles stay under it)
 		return;
 	const tf_bot::TaskId cur = m_tasks.Current().id;

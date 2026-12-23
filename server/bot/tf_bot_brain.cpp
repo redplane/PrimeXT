@@ -82,6 +82,8 @@ void CTfBot::ClearKnowledge( void )
 	m_react = HitReact();		// P15bb.2: no reaction survives a death or a round
 	if( m_ghs.check.phase == CheckPhase::Attack )
 		GhostEndAttack( "dead", gpGlobals->time );
+	m_gr = GhostRebel();		// P15cf.10: no flee, wait or charge survives a death or a round
+	m_moveCap = 0.0f;
 	m_ghs = GhostSense();		// P15cf.9: no cue, hit or notice survives a death or a round
 	m_crouchOn = false;		// P15cf.5
 	m_crouchSeen = false;
