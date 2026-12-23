@@ -88,9 +88,10 @@ bool ShieldsOn( const char **why )
 	ITfGameMode *mode = tf_mode::Active();
 	const bool vipRound = mode && mode->Kind() == tf_game_mode::Mode::VipAssassination;
 	const tf_bot::ShieldMapRule rule = tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly ? tf_bot::ShieldMapRule::MeleeOnly : tf_bot::ShieldMapRule::Normal;
+	const bool ghostMatch = tf_ghost_server::MatchOn();	// P15cg.4 (D4.5): no Special Force bot carries a shield in a Ghost match
 	if( why )
-		*why = rule == tf_bot::ShieldMapRule::MeleeOnly ? "melee-only" : "vip-round";
-	return mode && tf_bot::ShieldBotsAllowed( rule, vipRound );
+		*why = ghostMatch ? "ghost" : rule == tf_bot::ShieldMapRule::MeleeOnly ? "melee-only" : "vip-round";
+	return mode && tf_bot::ShieldBotsAllowed( rule, vipRound, ghostMatch );
 }
 void NoteShieldSkip( const char *why, int key )
 {

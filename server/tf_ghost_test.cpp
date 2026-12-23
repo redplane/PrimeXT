@@ -21,6 +21,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_ghost_server.h"
+#include "tf_vip_rules.h"
+#include "tf_vip_server.h"
+#include "bot/tf_bot_manager.h"
 #include "tf_spectate.h"
 #include "tf_ghost_rules.h"
 #include "tf_teams.h"
@@ -121,11 +124,24 @@ void EquipOne( CBasePlayer *pl )
 			Check( c.shield == 0 || shieldOk, "%s %d: a shield only where the map allows it (shield=%d, allowed=%d)", kind, n, c.shield, shieldOk ? 1 : 0 );
 	}
 	else
+	{
 		Check( c.guns >= 1 || c.shield >= 1, "%s %d keeps his normal loadout (guns=%d shield=%d)", kind, n, c.guns, c.shield );
+		if( tf_ghost_server::MatchOn())	// P15cg.4 (D4.3, D4.5): the Special Force carry no shield in a Ghost match
+		{
+			Check( c.shield == 0, "%s %d carries no shield in a Ghost match (shield=%d)", kind, n, c.shield );
+			if( !bot )
+				Check( (int)pl->pev->armorvalue > 0, "%s %d keeps his armour (%d)", kind, n, (int)pl->pev->armorvalue );
+		}
+	}
 }
 
 void CmdEquip( void )
 {
+	if( CMD_ARGC() <= 2 )	// P15cg.4 (D4.5): no Special Force bot carries a shield in a Ghost match
+	{
+		int eligible = 0;
+		Check( tf_bot_manager::ShieldCarriersOf( 2, &eligible ) == 0 && tf_bot_manager::ShieldCountOf( 2 ) == 0, "no Special Force bot is a shield carrier in a Ghost match (eligible bots %d)", eligible );
+	}
 	if( CMD_ARGC() > 2 )
 	{
 		CBasePlayer *p = PlayerAt( atoi( CMD_ARGV( 2 )));
@@ -185,6 +201,66 @@ void CmdPickup( void )
 		RemoveClass( pl, "weapon_ak47" );
 		Check( Touch( pl, "weapon_ak47" ), "special force player %d picks up a gun as before", n );
 		RemoveClass( pl, "weapon_ak47" );
+		// P15cg.4 (D4.2): a shield is refused on every map: lying on the ground, in an armoury (item 19), in a weaponbox
+		RemoveClass( pl, "weapon_ballisticshield" );
+		Check( !Touch( pl, "weapon_ballisticshield" ), "special force player %d touching a dropped shield keeps nothing", n );
+		{
+			bool kept = true;
+			CBaseEntity *ar = CreateEntityByName( "armoury_entity" );
+			edict_t *ed = ar ? ar->edict() : nullptr;
+			if( !FNullEnt( ed ))
+			{
+				char cn[] = "armoury_entity", k[] = "item", v[] = "19";
+				KeyValueData kv = { cn, k, v, 0 };
+				DispatchKeyValue( ed, &kv );
+				ar->SetAbsOrigin( pl->GetAbsOrigin());
+				DispatchSpawn( ed );
+				CBaseEntity::Instance( ed )->Touch( pl );
+				kept = pl->HasNamedPlayerItem( "weapon_ballisticshield" ) ? true : false;
+				UTIL_Remove( CBaseEntity::Instance( ed ));
+			}
+			Check( !FNullEnt( ed ) && !kept, "special force player %d touching an armoury shield keeps nothing", n );
+		}
+		{
+			CBasePlayer *giver = nullptr;
+			for( int i = 1; i <= gpGlobals->maxClients && !giver; i++ )
+			{
+				CBasePlayer *o = PlayerAt( i );
+				if( o && o != pl && o->IsAlive() && tf_ghost_server::IsGhostTeam( o ))
+					giver = o;
+			}
+			CWeaponBox *box = nullptr;
+			if( giver )
+			{
+				{
+					tf_ghost_server::DevGrantScope grant;
+					tf_vip_server::GrantScope botGrant;	// a bot refuses a shield outside a grant (CanHavePlayerItemDefault)
+					RemoveClass( giver, "weapon_ballisticshield" );
+					giver->GiveNamedItem( "weapon_ballisticshield" );
+				}
+				CBasePlayerItem *it = nullptr;
+				for( int t = 0; t < MAX_ITEM_TYPES && !it; t++ )
+					for( CBasePlayerItem *i2 = giver->m_rgpPlayerItems[t]; i2 && !it; i2 = i2->m_pNext )
+						if( !strcmp( STRING( i2->pev->classname ), "weapon_ballisticshield" ))
+							it = i2;
+				if( it && giver->TF_DropItem( it, false ))
+					for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, "weaponbox" )) != nullptr; )
+						if( e->pev->owner == giver->edict())
+							box = (CWeaponBox *)e;
+			}
+			if( box )
+			{
+				box->SetAbsOrigin( pl->GetAbsOrigin());
+				box->SetAbsVelocity( g_vecZero );
+				box->m_flDropperNoTakeUntil = 0.0f;
+				box->pev->flags |= FL_ONGROUND;
+				DispatchTouch( box->edict(), pl->edict());
+				Check( !pl->HasNamedPlayerItem( "weapon_ballisticshield" ), "special force player %d touching a weaponbox with a shield keeps nothing", n );
+				UTIL_Remove( box );
+			}
+			else
+				ALERT( at_console, "TFGHOSTTEST skip shield weaponbox (no living rebel to drop one)\n" );
+		}
 		return;
 	}
 	Check( !Touch( pl, "weapon_ak47" ), "rebel %d touching a dropped AK-47 keeps nothing", n );
@@ -438,6 +514,32 @@ void CmdSpeed( void )
 		ALERT( at_console, "TFGHOSTTEST note speed saw %d ghosts and %d others (both are needed for the full comparison)\n", ghosts, others );
 }
 
+// tf_test_ghost vipkit (P15cg.4, D4.6; an as_ map): the living VIP carries his kit without the shield, the Deagle in hand, armour 200, and a shield touch is refused
+void CmdVipKit( void )
+{
+	CBasePlayer *vip = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients && !vip; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( p && p->IsAlive() && tf_mode::Active() && tf_mode::Active()->IsVip( p ))
+			vip = p;
+	}
+	if( !vip )
+	{
+		Check( false, "vipkit needs a living VIP (an as_ map)" );
+		return;
+	}
+	int items = 0;
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		for( CBasePlayerItem *it = vip->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+			items++;
+	Check( !vip->HasNamedPlayerItem( "weapon_ballisticshield" ), "the VIP %d carries no shield in a Ghost match", vip->entindex());
+	Check( items == tf_vip_rules::KitCount() - 1, "the VIP carries the kit minus the shield (%d of %d)", items, tf_vip_rules::KitCount() - 1 );
+	Check( vip->m_pActiveItem && !strcmp( STRING( vip->m_pActiveItem->pev->classname ), tf_vip_rules::kKitInHand ), "the VIP holds the Deagle" );
+	Check( (int)vip->pev->armorvalue == tf_vip_rules::kVipArmour, "the VIP has armour %d", (int)vip->pev->armorvalue );
+	Check( !Touch( vip, "weapon_ballisticshield" ), "the VIP touching a shield keeps nothing" );
+}
+
 void Cmd_TestGhost_f( void )
 {
 	g_passed = g_failed = 0;
@@ -451,6 +553,8 @@ void Cmd_TestGhost_f( void )
 		CmdEquip();
 	else if( !strcmp( what, "pickup" ))
 		CmdPickup();
+	else if( !strcmp( what, "vipkit" ))
+		CmdVipKit();
 	else if( !strcmp( what, "view" ))
 		CmdView();
 	else if( !strcmp( what, "speed" ))
@@ -459,7 +563,7 @@ void Cmd_TestGhost_f( void )
 		CmdViewModel();
 	else
 	{
-		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup, view, speed, viewmodel)\n", what );
+		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup, vipkit, view, speed, viewmodel)\n", what );
 		return;
 	}
 	ALERT( at_console, "tf_test_ghost %s: %d passed, %d failed\n", what, g_passed, g_failed );

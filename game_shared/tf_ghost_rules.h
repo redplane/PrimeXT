@@ -26,6 +26,13 @@ bool ShieldAllowedOn( const char *map );	// the shield is allowed on every map b
 // Primary and the Armor slot (the fy_ melee-only rule gives no armour either). Returns how many filled slots it cleared. Nothing is added in the place of a cleared slot.
 int FilterLoadout( tf_loadout_choice::Loadout &l, bool shieldAllowed );
 
+// ---- P15cg.4 (D4.1, D4.3, D4.6): in a Ghost match only the Rebels may use a shield; every other player (the Special Force, bots, the VIP) never carries one ----
+bool SpecialForceMayCarry( int weaponClass );	// D4.1: false only for WeaponClass::Shield
+// D4.3: clears a shield in the Primary slot (slot and count); Secondary, Explosive, Flash, Melee and Armor are kept. Returns the number of slots cleared (0 or 1).
+int FilterSpecialForceLoadout( tf_loadout_choice::Loadout &l );
+// D4.6: does a row of the VIP kit stay in a Ghost match? !ghostMatch, or the registry class of the row may be carried by the Special Force; nullptr, "" and an unknown class stay.
+bool VipKitRowKept( const char *classname, bool ghostMatch );
+
 // ---- P15cf.7: the ghost's visibility (D7.1 - D7.3, decisions 19 - 22). Pure; the server applies it per (viewer, ghost) in AddToFullPack and in the kill cam stream ----
 constexpr float kStillSpeed = 5.0f;		// u/s: horizontal speed (relative to the ground he stands on) below this is "still"
 constexpr float kStillHold = 0.3f;		// s: below kStillSpeed this long before he counts as still (no flicker); leaving it, he is not still at once

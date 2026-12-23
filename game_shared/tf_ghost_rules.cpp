@@ -83,6 +83,33 @@ int FilterLoadout( tf_loadout_choice::Loadout &l, bool shieldAllowed )
 	return cleared;
 }
 
+bool SpecialForceMayCarry( int weaponClass )
+{
+	return (tf_weapon_registry::WeaponClass)weaponClass != tf_weapon_registry::WeaponClass::Shield;
+}
+
+int FilterSpecialForceLoadout( tf_loadout_choice::Loadout &l )
+{
+	const int p = (int)tf_loadout_choice::Slot::Primary;
+	const tf_loadout_choice::Choice *c = l.slot[p];
+	if( !c )
+		return 0;
+	const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindByClassname( c->classname );
+	if( !we || SpecialForceMayCarry( (int)we->weaponClass ))
+		return 0;
+	l.slot[p] = nullptr;
+	l.count[p] = 0;
+	return 1;
+}
+
+bool VipKitRowKept( const char *classname, bool ghostMatch )
+{
+	if( !ghostMatch || !classname || !classname[0] )
+		return true;
+	const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindByClassname( classname );
+	return !we || SpecialForceMayCarry( (int)we->weaponClass );
+}
+
 View ViewOf( int viewerTeam )
 {
 	return viewerTeam == (int)tf_teams::Team::Rebel ? View::Teammate : View::Enemy;
