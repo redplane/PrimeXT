@@ -374,7 +374,14 @@ void CTeamRoundModeBase::StartRound( void )
 
 	tf_bot_manager::OnRoundStart();		// P15o-D: after the respawns and the C4 give: a new primary for every living bot
 	OnRoundBegun();
-	ALERT( at_console, "TFROUND start round=%d players=%d rebels=%d t=%.1f\n", m_round, nPlayers, nRebels, gpGlobals->time );
+	int nAlive = 0;	// P15cg.5: the players living after every respawn: a spawn kills nobody, so alive == players
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && m_inRound[i] && p->IsAlive())
+			nAlive++;
+	}
+	ALERT( at_console, "TFROUND start round=%d players=%d rebels=%d alive=%d t=%.1f\n", m_round, nPlayers, nRebels, nAlive, gpGlobals->time );
 
 	const float freeze = tf_round_rules::ClampFreeze( mp_freezetime_cvar.value );
 	if( freeze > 0.0f )

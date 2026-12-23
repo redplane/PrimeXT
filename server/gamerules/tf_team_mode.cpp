@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "player.h"
 #include "user_messages.h"
 #include "tf_team_mode.h"
+#include "tf_spawn_pick.h"
 #include "gamerules.h"
 #include "weapons.h"
 #include "tf_bomb.h"
@@ -273,39 +274,45 @@ void CTeamModeBase::CountTeams( CBasePlayer *except, int counts[3] )
 	}
 }
 
-// a free spot of the class, round-robin; null when the map has none. When every spot is occupied the next one is taken and the occupant killed (the classic telefrag rule)
+// a free spot of the class, round-robin; null when the map has none. P15cg.5: a spot is taken only while a living other player is within
+// tf_spawn_pick::kTakenRadius (dead players never block); every spot taken: the least crowded one, nobody is ever damaged (the engine's player-stuck push separates them)
 CBaseEntity *CTeamModeBase::PickSpot( CBasePlayer *pl, Team team, const char *cls )
 {
 	if( !cls )
 		return nullptr;
 	CBaseEntity *spots[64];
+	float nearest[64];
 	int n = 0;
 	CBaseEntity *e = nullptr;
 	while( n < 64 && ( e = UTIL_FindEntityByClassname( e, cls )) != nullptr )
 	{
 		if( e->GetAbsOrigin() == g_vecZero )
 			continue;
+		float d = tf_spawn_pick::kNoPlayer;
+		if( pl && !e->IsTriggered( pl ))
+			d = 0.0f;	// a spot a trigger switched off is taken
+		else
+			for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+			{
+				CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+				if( !p || !p->IsPlayer() || p == pl || !p->IsAlive())
+					continue;
+				const float dist = ( p->GetAbsOrigin() - e->GetAbsOrigin()).Length();
+				if( dist < d )
+					d = dist;
+			}
+		nearest[n] = d;
 		spots[n++] = e;
 	}
 	if( n == 0 )
 		return nullptr;
-	const int start = m_cursor[(int)team] % n;
-	for( int k = 0; k < n; k++ )
-	{
-		CBaseEntity *s = spots[( start + k ) % n];
-		if( IsSpawnPointValid( pl, s ))
-		{
-			m_cursor[(int)team] = ( start + k + 1 ) % n;
-			return s;
-		}
-	}
-	CBaseEntity *s = spots[start];
-	m_cursor[(int)team] = ( start + 1 ) % n;
-	CBaseEntity *ent = nullptr;
-	while(( ent = UTIL_FindEntityInSphere( ent, s->GetAbsOrigin(), 128 )) != nullptr )
-		if( ent->IsPlayer() && ent != pl )
-			ent->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 300, DMG_GENERIC );
-	return s;
+	bool fallback = false;
+	const int pick = tf_spawn_pick::Pick( nearest, n, m_cursor[(int)team] % n, fallback );
+	m_cursor[(int)team] = ( pick + 1 ) % n;
+	if( fallback )
+		ALERT( at_console, "TFTEAM spawn crowded player=%d team=%s class=%s spots=%d nearest=%.0f (least crowded spot, nobody damaged)\n", pl ? pl->entindex() : 0,
+			tf_team_mode::LogName( team ), cls, n, nearest[pick] );
+	return spots[pick];
 }
 
 void CTeamModeBase::ApplyTeam( CBasePlayer *pl, Team team, const char *reason, bool killed )

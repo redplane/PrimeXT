@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_teams.h"
 #include "tf_tdm_rules.h"
 #include "tf_ffa_rules.h"
+#include "tf_spawn_pick.h"
 #include "tf_corpse_rules.h"
 #include "tf_spawn_file.h"
 #include "tf_mission_result.h"
@@ -406,6 +407,57 @@ void TestFfaDecide( void )
 	Check( !strcmp( WhyName( Why::FragLimit ), "frag-limit" ) && !strcmp( WhyName( Why::TimeScore ), "time-score" ) && !strcmp( WhyName( Why::TimeFirstReach ), "time-first-reach" )
 		&& !strcmp( WhyName( Why::TimeDraw ), "time-draw" ) && !strcmp( WhyName( Why::None ), "" ) && !strcmp( WhyName( (Why)9 ), "" ), "FFA WhyName: exact strings, None and out of range are empty" );
 	Check( !strcmp( tf_round_rules::WinnerName( tf_round_rules::Winner::Player ), "player" ) && (int)tf_round_rules::Winner::Player == 4, "Winner::Player is 4, named player" );
+}
+
+// P15cg.5: the team spawn-spot choice: only a living player within 64 u takes a spot, dead players never do, a full map damages nobody
+void TestSpawnPick( void )
+{
+	using namespace tf_spawn_pick;
+	bool fb = true;
+	Check( Pick( nullptr, 3, 0, fb ) == -1 && !fb && Pick( nullptr, 0, 0, fb ) == -1, "SpawnPick: no spots -> -1, no fallback" );
+	Check( Taken( 0.0f ) && Taken( 63.9f ) && !Taken( 64.0f ) && !Taken( kNoPlayer ), "SpawnPick: taken below 64 u, free at 64 u and beyond" );
+	{ const float d[] = { 10.0f, kNoPlayer, kNoPlayer };
+	  Check( Pick( d, 3, 0, fb ) == 1 && !fb, "SpawnPick: a taken spot is skipped" );
+	  Check( Pick( d, 3, 2, fb ) == 2 && !fb, "SpawnPick: the start spot is used when free" );
+	  Check( Pick( d, 3, 5, fb ) == 2 && Pick( d, 3, -4, fb ) == 1, "SpawnPick: start is reduced modulo n, negative is 0" ); }
+	{ const float d[] = { 10.0f, 30.0f, 20.0f };
+	  Check( Pick( d, 3, 0, fb ) == 1 && fb, "SpawnPick: every spot taken: the least crowded one, fallback" );
+	  const float t[] = { 5.0f, 5.0f, 5.0f };
+	  Check( Pick( t, 3, 1, fb ) == 1 && fb, "SpawnPick: a tie takes the first from start" ); }
+	// the de_dust2_cz grid: 20 spots 96 u apart (a row of 20), the greedy round-robin fill; dead players are ignored (distance kNoPlayer)
+	{ const int N = 20;
+	  float nearest[N];
+	  bool occupied[N] = {};
+	  int cursor = 0, fallbacks = 0, placed = 0;
+	  for( int pl = 0; pl < 16; pl++ )
+	  {
+		for( int i = 0; i < N; i++ )
+		{
+			float dmin = kNoPlayer;
+			for( int j = 0; j < N; j++ )
+				if( occupied[j] && j != i )
+				{
+					const float d = (float)( ( j > i ? j - i : i - j ) * 96 );
+					if( d < dmin ) dmin = d;
+				}
+			if( occupied[i] ) dmin = 0.0f;
+			nearest[i] = dmin;
+		}
+		const int pick = Pick( nearest, N, cursor, fb );
+		if( fb ) fallbacks++;
+		if( pick >= 0 && !occupied[pick] ) { occupied[pick] = true; placed++; }
+		cursor = ( pick + 1 ) % N;
+	  }
+	  Check( placed == 16 && fallbacks == 0, "SpawnPick: 16 players on a 20-spot 96 u grid all fit, no fallback" ); }
+	{ float all[20];
+	  for( int i = 0; i < 20; i++ ) all[i] = kNoPlayer;
+	  int c = 0; bool ok = true;
+	  for( int k = 0; k < 40; k++ ) { const int p = Pick( all, 20, c, fb ); ok = ok && p == c % 20 && !fb; c = ( p + 1 ) % 20; }
+	  Check( ok, "SpawnPick: dead players leave every distance unbounded: every spot is free, the round robin walks them all" ); }
+	{ float full[20];
+	  for( int i = 0; i < 20; i++ ) full[i] = 20.0f + (float)i;
+	  const int p = Pick( full, 20, 7, fb );
+	  Check( fb && p == 19, "SpawnPick: 20 of 20 spots held by a living player: the least crowded spot, fallback logged, no kill" ); }
 }
 
 void TestFfaPickSpawn( void )
@@ -863,6 +915,7 @@ void TestModeSelfTest_f( void )
 	TestFfaFragDelta();
 	TestFfaDecide();
 	TestFfaPickSpawn();
+	TestSpawnPick();	// P15cg.5
 	TestFfaModel();
 	TestFfaMission();
 	TestBombSiteFilterList();

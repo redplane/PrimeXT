@@ -523,13 +523,8 @@ private:
 		if( pick < 0 )
 			return false;
 		spot = spots[pick];
-		if( telefrag && pl )	// every spot taken: the classic rule, the occupants die
-		{
-			CBaseEntity *ent = nullptr;
-			while(( ent = UTIL_FindEntityInSphere( ent, spot->GetAbsOrigin(), rules::kSpawnClearRadius )) != nullptr )
-				if( ent->IsPlayer() && ent != pl )
-					ent->TakeDamage( VARS( INDEXENT( 0 )), VARS( INDEXENT( 0 )), 300, DMG_GENERIC );
-		}
+		if( telefrag && pl )	// P15cg.5: every spot taken: the least crowded one (the farthest from the nearest living player); nobody is ever damaged by a spawn
+			ALERT( at_console, "TFFFA spawn crowded player=%d class=%s nearest=%.0f spots=%d (least crowded spot, nobody damaged)\n", pl->entindex(), STRING( spot->pev->classname ), cand[pick].nearestEnemy, n );
 		if( telefragOut )
 			*telefragOut = telefrag;
 		if( classOut )
