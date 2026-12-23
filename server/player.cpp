@@ -26,6 +26,7 @@
 
 #include "cbase.h"
 #include "player.h"
+#include "tf_spawn_pick.h"
 #include "tf_dropped_items_server.h"
 #include "trains.h"
 #include "nodes.h"
@@ -2697,8 +2698,8 @@ BOOL IsSpawnPointValid( CBaseEntity *pPlayer, CBaseEntity *pSpot )
 
 	while(( ent = UTIL_FindEntityInSphere( ent, pSpot->GetAbsOrigin(), 128 )) != NULL )
 	{
-		// if ent is a client, don't spawn on 'em
-		if( ent->IsPlayer() && ent != pPlayer )
+		// if ent is a living client, don't spawn on 'em (P15cg.5: a dead player or a body never blocks a spot)
+		if( ent->IsPlayer() && ent != pPlayer && ent->IsAlive())
 			return FALSE;
 	}
 
@@ -2766,17 +2767,37 @@ edict_t *EntSelectSpawnPoint( CBaseEntity *pPlayer )
 			pSpot = UTIL_FindEntityByClassname( pSpot, "info_player_deathmatch" );
 		} while ( pSpot != pFirstSpot ); // loop if we're not back to the start
 
-		// we haven't found a place to spawn yet,  so kill any guy at the first spawn point and spawn there
-		if ( !FNullEnt( pSpot ) )
+		// P15cg.5: no spot is free: the least crowded one (the nearest living player the farthest away); nobody is killed, the engine's stuck push separates the players
 		{
-			CBaseEntity *ent = NULL;
-			while(( ent = UTIL_FindEntityInSphere( ent, pSpot->GetAbsOrigin(), 128 )) != NULL )
+			CBaseEntity *crowd[128];
+			float nearest[128];
+			int n = 0;
+			CBaseEntity *e = NULL;
+			while( n < 128 && ( e = UTIL_FindEntityByClassname( e, "info_player_deathmatch" )) != NULL )
 			{
-				// if ent is a client, kill em (unless they are ourselves)
-				if ( ent->IsPlayer() && !(ent->edict() == player) )
-					ent->TakeDamage( VARS(INDEXENT(0)), VARS(INDEXENT(0)), 300, DMG_GENERIC );
+				if( e->GetAbsOrigin() == g_vecZero )
+					continue;
+				float d = tf_spawn_pick::kNoPlayer;
+				for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+				{
+					CBaseEntity *p = UTIL_PlayerByIndex( i );
+					if( !p || !p->IsPlayer() || p == pPlayer || !p->IsAlive())
+						continue;
+					const float dist = ( p->GetAbsOrigin() - e->GetAbsOrigin()).Length();
+					if( dist < d )
+						d = dist;
+				}
+				nearest[n] = d;
+				crowd[n++] = e;
 			}
-			goto ReturnSpot;
+			if( n > 0 )
+			{
+				bool fallback = false;
+				const int pick = tf_spawn_pick::Pick( nearest, n, 0, fallback );
+				pSpot = crowd[pick];
+				ALERT( at_console, "TFSPAWN crowded player=%d spots=%d nearest=%.0f (least crowded spot, nobody damaged)\n", pPlayer->entindex(), n, nearest[pick] );
+				goto ReturnSpot;
+			}
 		}
 	}
 
