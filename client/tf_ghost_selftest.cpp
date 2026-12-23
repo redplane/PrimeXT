@@ -292,6 +292,22 @@ void TestSendFor( void )
 	Check( SendFor( View::Enemy, run, true, amt ) == Send::Faded && amt == 26, "TestSendFor: a Special Force spectator watching a running ghost gets 26" );
 }
 
+void TestMeleeOneHit( void )
+{
+	using namespace tf_ghost_rules;
+	const int rebel = 1, sf = 2;
+	Check( MeleeOneHitKills( true, rebel, sf ), "TestMeleeOneHit: a ghost (Rebel) hitting a Special Force player in a Ghost match kills at once" );
+	Check( !MeleeOneHitKills( false, rebel, sf ), "TestMeleeOneHit: outside a Ghost match the knife is unchanged" );
+	Check( !MeleeOneHitKills( true, sf, rebel ) && !MeleeOneHitKills( true, sf, sf ), "TestMeleeOneHit: the Special Force knife is unchanged (against a Rebel or a teammate)" );
+	Check( !MeleeOneHitKills( true, rebel, rebel ), "TestMeleeOneHit: a ghost never one-hits a Rebel teammate" );
+	Check( !MeleeOneHitKills( true, 0, sf ), "TestMeleeOneHit: an attacker who is not a living ghost (team 0) never does" );
+	Check( !MeleeOneHitKills( true, rebel, 0 ) && !MeleeOneHitKills( true, rebel, 3 ) && !MeleeOneHitKills( true, rebel, -1 ), "TestMeleeOneHit: an unassigned or unknown victim team is never one-hit" );
+	Check( MeleeHitDamage( 35, true ) == kOneHitDamage && MeleeHitDamage( 42, true ) == kOneHitDamage && MeleeHitDamage( 2000, true ) == 2000, "TestMeleeOneHit: the one-hit damage is kOneHitDamage, never below the knife damage" );
+	Check( MeleeHitDamage( 35, false ) == 35 && MeleeHitDamage( 42, false ) == 42, "TestMeleeOneHit: without a one-hit the damage is the knife damage" );
+	// through the melee armour share (0.90 to health): 100 HP, 100 armour, Kevlar + Helmet: the health damage is still above 100
+	Check( (float)kOneHitDamage * 0.90f >= 100.0f * 5.0f, "TestMeleeOneHit: even at a 90 % health share the hit is many times a full health bar" );
+}
+
 void TestViewOf( void )
 {
 	using namespace tf_ghost_rules;
@@ -429,6 +445,7 @@ void GhostSelfTest_f( void )
 	TestRenderAmt();
 	TestSendFor();
 	TestViewOf();
+	TestMeleeOneHit();	// P15cg.7
 	TestGhostSpeed();
 	TestMaxSpeedCvarRaise();
 	TestViewModelAmt();	// P15cg.3

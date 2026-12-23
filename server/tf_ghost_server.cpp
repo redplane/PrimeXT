@@ -214,6 +214,15 @@ void Cmd_Light_f( void )
 	ALERT( at_console, "tf_dev_ghost_light radius=%.0f%s", radius, "\n" );
 }
 
+void Cmd_Armour_f( void )
+{
+	// tf_dev_ghost_armour <player#> <none|kevlar|helmet>: the armour kind of a player (100 armour; P15cg.7 evidence: Kevlar + Helmet victims)
+	CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( atoi( CMD_ARGV( 1 )));
+	const char *k = CMD_ARGV( 2 );
+	if( pl && pl->IsPlayer())
+		tf_loadout_server::ApplyArmour( pl, !strcmp( k, "helmet" ) ? tf_loadout_choice::ArmorKind::KevlarHelmet : !strcmp( k, "kevlar" ) ? tf_loadout_choice::ArmorKind::Kevlar : tf_loadout_choice::ArmorKind::None );
+}
+
 void Cmd_Strike_f( void )
 {
 	CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( atoi( CMD_ARGV( 1 )));
@@ -268,6 +277,14 @@ void OnStrike( CBasePlayer *pl )
 	const int i = pl ? pl->entindex() : 0;
 	if( i > 0 && i < kMaxP )
 		g_lastStrike[i] = gpGlobals->time;
+}
+
+bool MeleeKillsAtOnce( const CBasePlayer *attacker, const CBaseEntity *target )
+{
+	if( !target || !const_cast<CBaseEntity *>( target )->IsPlayer())
+		return false;
+	const int attackerTeam = IsGhost( attacker ) ? (int)attacker->m_tfTeam : 0;
+	return tf_ghost_rules::MeleeOneHitKills( MatchOn(), attackerTeam, (int)static_cast<const CBasePlayer *>( target )->m_tfTeam );
 }
 
 #ifdef TF_DEV_TESTS
@@ -506,6 +523,7 @@ void TF_Ghost_RegisterTest( void )
 	CVAR_REGISTER( &tf_dev_ghost_reveal );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_ghost_drive", tf_ghost_server::Cmd_Drive_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_ghost_strike", tf_ghost_server::Cmd_Strike_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_ghost_armour", tf_ghost_server::Cmd_Armour_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_ghost_light", tf_ghost_server::Cmd_Light_f );
 	TF_GhostEquip_RegisterTest();	// P15cf.6: tf_test_ghost
 	g_engfuncs.pfnAddServerCommand( "tf_test_ghostmatch", Cmd_TestGhostMatch_f );

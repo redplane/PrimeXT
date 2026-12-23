@@ -60,4 +60,12 @@ int RenderAmtFor( View v, const GhostLook &g );	// -1 = not sent; else the rende
 // spectator whose camera watches a still ghost gets CameraOnly (an entity nobody draws; the stock camera needs it, and the Rebel spectators watch their teammates all the time). Enemy: D7.7 kept.
 enum class Send : unsigned char { NotSent = 0, Faded, CameraOnly };
 Send SendFor( View v, const GhostLook &g, bool hostWatchesThisGhost, int &renderAmt );
+
+// ---- P15cg.7 (human 2026-12-24: "I want ghost to 1 hit one kill because game is unbalance"): a living ghost's melee hit kills the Special Force player it hits ----
+constexpr int kOneHitDamage = 1000;	// far above health (100) divided by the melee health share of any armour (0.90: Kevlar and Kevlar + Helmet alike): the hit kills through the armour
+// D8.1: ghostMatch (a Ghost match is on), attackerTeam = the team of the attacker when he is a living ghost, 0 when he is not (tf_teams::Team as an int: Rebel 1, Special Force 2), victimTeam
+// the team of the player hit. True only for a ghost (Rebel) against a Special Force player: a Rebel teammate, an unassigned victim and the Special Force's own knife never are.
+bool MeleeOneHitKills( bool ghostMatch, int attackerTeam, int victimTeam );
+// D8.2: the damage the melee hit carries: kOneHitDamage when oneHit (never less than the knife's own damage), else the knife's damage unchanged.
+int MeleeHitDamage( int knifeDamage, bool oneHit );
 }
