@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_radar_rules.h"
 #include "tf_teams.h"
 #include "tf_game_mode.h"
+#include "tf_ghost_server.h"
 #include "gamerules/tf_mode.h"
 #include "weapons/tf_flashbang.h"
 #include "bot/tf_bot_blind.h"
@@ -124,6 +125,9 @@ the target's eye, or to its centre if the first line is blocked
 */
 static bool SpottedBy( CBaseEntity *viewer, CBaseEntity *target, int &traces )
 {
+	// P15cf.7 (D7.9): a ghost is never spotted by a Special Force (or no-team) player: not on his minimap, not as the bomb carrier, not for the bots that read the radar
+	if( target->IsPlayer() && tf_ghost_server::IsGhost( (CBasePlayer *)target ) && ( !viewer->IsPlayer() || ((CBasePlayer *)viewer)->m_tfTeam != tf_teams::Team::Rebel ))
+		return false;
 	Vector eye = viewer->EyePosition();
 	Vector toTarget = target->Center() - eye;
 	float dist = toTarget.Length();

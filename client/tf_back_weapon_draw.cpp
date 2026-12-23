@@ -511,7 +511,7 @@ void TF_BackWeapon_CreateEntities( void )
 			e->curstate.movetype = MOVETYPE_FOLLOW;
 			e->curstate.aiment = i;
 			e->curstate.iuser4 = tf_back_weapon::MakeTag( id, slot );
-			e->curstate.effects = 0;
+			e->curstate.effects = pl->curstate.effects & EF_NOSHADOW;	// P15cf.7 (D7.5): a ghost's gear casts no shadow either
 			e->curstate.rendermode = pl->curstate.rendermode;
 			e->curstate.renderamt = pl->curstate.renderamt;
 			e->curstate.renderfx = pl->curstate.renderfx;

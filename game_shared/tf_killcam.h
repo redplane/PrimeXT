@@ -37,8 +37,12 @@ struct Sample
 	unsigned char controller[4];	// pev->controller
 	unsigned char fov, weaponId;	// P15cc.4: pev->fov rounded (0 = not zoomed) and the active weapon's id (0 = none)
 	bool onGround;			// P15cc.4: FL_ONGROUND (the scope blur rule)
+	unsigned char renderAmt;	// P15cf.7: a ghost's look for the watcher: 0 = not a ghost (drawn normally), 13 - 26 the Special Force view, 102 the Rebel view, 255 = not drawn (a cut)
 	float animTime;			// not on the wire: the time the frame / animtime clock runs from (SampleAt: the earlier sample's time)
 };
+// P15cf.7: renderAmt rides in the free bits 3 - 7 of the sample's flags byte (the sample stays 46 bytes): 0 none, 1 - 29 the amount, 30 the teammate view (102), 31 not drawn (255)
+int PackRenderAmt( int renderAmt );
+int UnpackRenderAmt( int code );
 struct Shot { float time; unsigned char weaponId; };
 // P15cc.4: the scope picture of a replay: shown when the killer's weapon has a scope row and his recorded fov is a zoomed one (tf_scope::IsZoomedFov)
 bool ReplayScoped( int weaponId, int fov );

@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "entity_types.h"
 #include "r_efx.h"
 #include "tf_killcam.h"
+#include "tf_ghost_rules.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_occlusion.h"
 #include "weapons/tf_grenade.h"
@@ -693,6 +694,7 @@ void CreateEntities( void )
 			if( slot != g_hdr.victim || t <= g_tr[slot].samples.back().time ) continue;
 			s = g_tr[slot].samples.back();
 		}
+		if( s.renderAmt == tf_ghost_rules::kRenderAmtStill ) continue;	// P15cf.7: a ghost's samples are cut here (a still ghost): not drawn
 		cl_entity_t *e = gEngfuncs.GetEntityByIndex( slot );
 		if( !e || !e->model )
 		{
@@ -738,10 +740,16 @@ void CreateEntities( void )
 		e->curstate.animtime = (float)( now - ( t - s.animTime ));
 		e->curstate.weaponmodel = s.weaponModel;
 		e->curstate.usehull = s.ducking ? 1 : 0;
-		e->curstate.effects &= ~EF_NODRAW;
+		e->curstate.effects &= ~( EF_NODRAW | EF_NOSHADOW );
 		e->curstate.renderfx = 0;
 		e->curstate.rendermode = kRenderNormal;
 		e->curstate.renderamt = 255;
+		if( s.renderAmt != 0 )	// P15cf.7 (D7.8): a ghost is drawn at the watcher's view of him (5 - 10 % or 40 %) and casts no shadow
+		{
+			e->curstate.rendermode = kRenderTransTexture;
+			e->curstate.renderamt = s.renderAmt;
+			e->curstate.effects |= EF_NOSHADOW;
+		}
 		e->curstate.spectator = 0;
 		e->curstate.messagenum = r_currentMessageNum;
 		e->latched.prevorigin = e->origin;

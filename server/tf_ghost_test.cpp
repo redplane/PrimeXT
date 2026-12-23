@@ -1,6 +1,7 @@
 /*
 tf_ghost_test.cpp - Tactical Force P15cf.6: tf_test_ghost (test build only)
   tf_test_ghost equip [client#]   the equipment of every living player (or one): Rebel human / Rebel bot / Special Force
+  tf_test_ghost view              (P15cf.7) a still ghost is not sent to Special Force, the opacity per state, the Rebel view, no shadow, the radar
   tf_test_ghost pickup <client#>  a Rebel touches a dropped AK-47, a weaponbox, an armoury AWP, an M61, a flashbang, a shield and the C4 (each pick-up is the real touch path)
 P15cf.7 and P15cf.8 add sub-commands. Lines: TFGHOSTTEST ok|FAIL <what>, and "tf_test_ghost: n passed, m failed".
 
@@ -23,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_grenade.h"
 #include "weapons/flashbang.h"
+#include "tf_radar.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -265,6 +267,78 @@ void CmdPickup( void )
 	}
 }
 
+// tf_test_ghost view: the visibility rules of P15cf.7 on the real server objects (Decide, NoShadow, KillcamAmt, the radar). The ghost's movement flags are set by the test and restored.
+void CmdView( void )
+{
+	using tf_ghost_server::SendDecision;
+	CBasePlayer *ghost = nullptr, *sf = nullptr, *rebel2 = nullptr;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( !p ) continue;
+		if( tf_ghost_server::IsGhost( p ))
+		{
+			if( !ghost ) ghost = p; else if( !rebel2 ) rebel2 = p;
+		}
+		else if( p->m_tfTeam == tf_teams::Team::SpecialForce && p->IsAlive() && !sf ) sf = p;
+	}
+	if( !ghost || !sf )
+	{
+		ALERT( at_console, "TFGHOSTTEST FAIL view needs a living Rebel ghost and a living Special Force player (ghost=%d sf=%d)\n", ghost ? 1 : 0, sf ? 1 : 0 );
+		return;
+	}
+	entvars_t *gv = ghost->pev;
+	const Vector oldVel = gv->velocity;
+	const int oldFlags = gv->flags;
+	const edict_t *he = ghost->edict(), *se = sf->edict();
+	int amt = 0;
+	auto set = [&]( float speed, bool ground, bool duck ) { gv->velocity = Vector( speed, 0, 0 ); gv->flags = ( oldFlags & ~( FL_ONGROUND | FL_DUCKING )) | ( ground ? FL_ONGROUND : 0 ) | ( duck ? FL_DUCKING : 0 ); gv->groundentity = nullptr; };
+	const float now = gpGlobals->time;
+
+	set( 0, true, false );
+	tf_ghost_server::DevSetState( ghost, true, -1.0f );
+	Check( tf_ghost_server::Decide( se, he, amt ) == SendDecision::NotSent, "a still ghost is NOT SENT to a Special Force client" );
+	Check( tf_ghost_server::KillcamAmt( ghost ) == 255, "the kill cam records a still ghost as 255" );
+	if( rebel2 )
+	{
+		amt = 0;
+		Check( tf_ghost_server::Decide( rebel2->edict(), he, amt ) == SendDecision::Faded && amt == 102, "a Rebel teammate gets the still ghost at 102 (40 %%)" );
+	}
+	Check( tf_ghost_server::Decide( he, he, amt ) == SendDecision::NotGhost, "the ghost's own client is untouched" );
+	Check( tf_ghost_server::NoShadow( he ), "a still ghost casts no shadow" );
+
+	tf_ghost_server::DevSetState( ghost, false, -1.0f );
+	set( 60, true, false );
+	{ const bool d = tf_ghost_server::Decide( se, he, amt ) == SendDecision::Faded; Check( d && amt == 13, "a walking ghost (60 u/s) is sent at 13 (5 %%) (amt=%d)", amt ); }
+	Check( tf_ghost_server::KillcamAmt( ghost ) == 13, "the kill cam records the walking ghost as 13" );
+	set( 162.25f, true, false );
+	{ const bool d = tf_ghost_server::Decide( se, he, amt ) == SendDecision::Faded; Check( d && amt == 26, "a running ghost (162.25 u/s) is sent at 26 (10 %%) (amt=%d)", amt ); }
+	set( 115.5f, true, false );
+	{ const bool d = tf_ghost_server::Decide( se, he, amt ) == SendDecision::Faded; Check( d && amt >= 19 && amt <= 20, "half way (115.5 u/s) is 7.5 %% (amt=%d)", amt ); }
+	set( 140, true, true );
+	{ const bool d = tf_ghost_server::Decide( se, he, amt ) == SendDecision::Faded; Check( d && amt == 13, "a crouch-moving ghost is 13 (5 %%) (amt=%d)", amt ); }
+	set( 0, false, false );
+	{ const bool d = tf_ghost_server::Decide( se, he, amt ) == SendDecision::Faded; Check( d && amt == 13, "a ghost in the air at 0 u/s is moving: 13 (amt=%d)", amt ); }
+	set( 0, true, false );
+	tf_ghost_server::DevSetState( ghost, false, now - 0.2f );
+	{ const bool d = tf_ghost_server::Decide( se, he, amt ) == SendDecision::Faded; Check( d && amt == 26, "a still ghost 0.2 s after a slash is sent at 26 (10 %%) (amt=%d)", amt ); }
+	tf_ghost_server::DevSetState( ghost, true, now - 1.5f );
+	Check( tf_ghost_server::Decide( se, he, amt ) == SendDecision::NotSent, "1.5 s after the slash a still ghost is not sent again" );
+	tf_ghost_server::OnStrike( ghost );
+	tf_ghost_server::DevSetState( ghost, true, now );
+	Check( tf_ghost_server::Decide( se, he, amt ) == SendDecision::Faded && amt == 26, "OnStrike shows the still ghost at 26" );
+	if( rebel2 )
+	{
+		set( 162.25f, true, false );
+		Check( tf_ghost_server::Decide( rebel2->edict(), he, amt ) == SendDecision::Faded && amt == 102, "a Rebel teammate gets the running ghost at 102 too" );
+	}
+	Check( !TFRadar_IsSpottedBy( sf, ghost ), "a ghost is never spotted by a Special Force player (minimap, bots)" );
+	Check( !tf_ghost_server::IsGhostEdict( sf->edict()), "a Special Force player is not a ghost" );
+	tf_ghost_server::DevSetState( ghost, false, -1.0f );
+	gv->velocity = oldVel;
+	gv->flags = oldFlags;
+}
+
 void Cmd_TestGhost_f( void )
 {
 	g_passed = g_failed = 0;
@@ -278,9 +352,11 @@ void Cmd_TestGhost_f( void )
 		CmdEquip();
 	else if( !strcmp( what, "pickup" ))
 		CmdPickup();
+	else if( !strcmp( what, "view" ))
+		CmdView();
 	else
 	{
-		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup)\n", what );
+		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup, view)\n", what );
 		return;
 	}
 	ALERT( at_console, "tf_test_ghost %s: %d passed, %d failed\n", what, g_passed, g_failed );

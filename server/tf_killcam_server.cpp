@@ -25,6 +25,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/awp.h"
 #include "tf_player_grenade.h"
 #include "weapons/m61.h"
+#include "tf_ghost_server.h"
+#include "tf_ghost_rules.h"
 #include "weapons/flashbang.h"
 #ifdef TF_DEV_TESTS
 namespace tf_respawn_protect { extern bool g_devNoBlock; }
@@ -98,7 +100,9 @@ struct Build
 	bool used = false, final = false, match = false, built = false;
 	int killer = 0, victim = 0, weaponId = 0, killerTeam = 0;
 	float killTime = 0.0f, from = 0.0f, to = 0.0f;
-	std::vector<std::vector<unsigned char>> chunks;
+	std::vector<std::vector<unsigned char>> chunks;		// the stream as a Special Force (or no-team) watcher gets it (P15cf.7: a still ghost is cut out)
+	std::vector<std::vector<unsigned char>> chunksTeam;	// P15cf.7: the same stream as a Rebel watcher gets it (every ghost at 40 %)
+	size_t tracksEnd = 1;				// chunks[1 .. tracksEnd) are the track and shot chunks
 	std::vector<std::vector<unsigned char>> late;	// P15ca.18.4: brush entities that changed after the build (their window state), sent to the viewers as they come
 	std::vector<int> brushSent;			// the keys of the brush records in chunks or late
 	int brushSamples = 0, brushSounds = 0;
@@ -127,6 +131,7 @@ struct Viewer
 	int build = -1;		// index into g_build
 	int next = 0;		// next chunk to send
 	int nextLate = 0;	// next late brush chunk to send
+	bool rebelView = false;	// P15cf.7: the stream goes out in the Rebel view (Build::chunksTeam)
 	bool began = false, ready = false, playing = false, skipped = false;
 	float playStart = 0.0f, endAt = 0.0f, readyBy = 0.0f;
 };
@@ -244,6 +249,7 @@ void Record( CBasePlayer *p, int i, float now )
 	s.alive = p->IsAlive() != 0;
 	s.ducking = ( p->pev->flags & FL_DUCKING ) != 0;
 	s.team = (unsigned char)(int)p->m_tfTeam;
+	s.renderAmt = (unsigned char)tf_ghost_server::KillcamAmt( p );	// P15cf.7: 0 not a ghost, 255 a still ghost, else his 5 - 10 % amount
 	{	// P15cc.4: the zoom the live game shows (pev->fov, 0 = none), the weapon in hand and the ground flag (the scope blur rule)
 		const float fv = p->pev->fov;
 		s.fov = (unsigned char)( fv <= 0.0f ? 0 : ( fv >= 255.0f ? 255 : (int)( fv + 0.5f )));
@@ -475,6 +481,52 @@ void BeginGrace( int i )
 	g_grace[i].until = gpGlobals->time + kGraceMax;
 }
 
+// P15cf.7 (D7.8): the track and shot chunks for a watcher of this view. The killer's track (the camera) is never cut. Enemy view: the samples of a still ghost (renderAmt 255) are left out and
+// a moving ghost keeps its 5 - 10 %; Teammate view: every ghost sample is at 40 %.
+void EncodeTracks( const Build &b, tf_ghost_rules::View view, std::vector<std::vector<unsigned char>> &out )
+{
+	for( const Found &f : b.found )
+	{
+		std::vector<Sample> samples;
+		samples.reserve( f.samples.size());
+		for( const Sample &x : f.samples )
+		{
+			Sample y = x;
+			if( f.slot != b.killer && x.renderAmt != 0 )
+			{
+				if( view == tf_ghost_rules::View::Enemy ) { if( x.renderAmt == tf_ghost_rules::kRenderAmtStill ) continue; }
+				else y.renderAmt = (unsigned char)tf_ghost_rules::RenderAmt( tf_ghost_rules::kTeammateOpacity );
+			}
+			if( f.slot == b.killer ) y.renderAmt = 0;
+			samples.push_back( y );
+		}
+		if( f.slot != b.killer && samples.size() != f.samples.size())
+			ALERT( at_console, "TFGHOST killcam view=%s slot=%d kept=%d cut=%d\n", view == tf_ghost_rules::View::Enemy ? "enemy" : "teammate", f.slot, (int)samples.size(), (int)( f.samples.size() - samples.size()));
+		int pos = 0;
+		while( pos < (int)samples.size())
+		{
+			std::vector<unsigned char> c( kChunkBytes );
+			int written = 0;
+			int bytes = EncodeTrackChunk( f.slot, &samples[pos], (int)samples.size() - pos, b.from, &c[0], kChunkBytes, written );
+			if( bytes <= 0 || written <= 0 ) break;
+			c.resize( bytes );
+			out.push_back( c );
+			pos += written;
+		}
+		pos = 0;
+		while( pos < (int)f.shots.size())
+		{
+			std::vector<unsigned char> c( kChunkBytes );
+			int written = 0;
+			int bytes = EncodeShots( f.slot, &f.shots[pos], (int)f.shots.size() - pos, b.from, &c[0], kChunkBytes, written );
+			if( bytes <= 0 || written <= 0 ) break;
+			c.resize( bytes );
+			out.push_back( c );
+			pos += written;
+		}
+	}
+}
+
 void Encode( Build &b )
 {
 	b.chunks.clear();
@@ -490,31 +542,8 @@ void Encode( Build &b )
 	int n = EncodeHeader( h, &buf[0], (int)buf.size());
 	buf.resize( n );
 	b.chunks.push_back( buf );
-	for( const Found &f : b.found )
-	{
-		int pos = 0;
-		while( pos < (int)f.samples.size())
-		{
-			std::vector<unsigned char> c( kChunkBytes );
-			int written = 0;
-			int bytes = EncodeTrackChunk( f.slot, &f.samples[pos], (int)f.samples.size() - pos, b.from, &c[0], kChunkBytes, written );
-			if( bytes <= 0 || written <= 0 ) break;
-			c.resize( bytes );
-			b.chunks.push_back( c );
-			pos += written;
-		}
-		pos = 0;
-		while( pos < (int)f.shots.size())
-		{
-			std::vector<unsigned char> c( kChunkBytes );
-			int written = 0;
-			int bytes = EncodeShots( f.slot, &f.shots[pos], (int)f.shots.size() - pos, b.from, &c[0], kChunkBytes, written );
-			if( bytes <= 0 || written <= 0 ) break;
-			c.resize( bytes );
-			b.chunks.push_back( c );
-			pos += written;
-		}
-	}
+	EncodeTracks( b, tf_ghost_rules::View::Enemy, b.chunks );
+	b.tracksEnd = b.chunks.size();
 	// P15ca.18.4: the brush entities that changed since the window start (or are gone): the replay poses them from the recording
 	b.brushSent.clear(); b.late.clear(); b.brushSamples = b.brushSounds = 0;
 	for( const BrushRec &r : g_brush )
@@ -573,6 +602,11 @@ void Encode( Build &b )
 		}
 	}
 	b.chunks.push_back( std::vector<unsigned char>( 1, (unsigned char)MsgType::End ));
+	// P15cf.7 (D7.8): the Rebel watcher's stream: the same header, the tracks with every ghost at 40 %, and the rest as it is
+	b.chunksTeam.clear();
+	b.chunksTeam.push_back( b.chunks[0] );
+	EncodeTracks( b, tf_ghost_rules::View::Teammate, b.chunksTeam );
+	for( size_t i = b.tracksEnd; i < b.chunks.size(); i++ ) b.chunksTeam.push_back( b.chunks[i] );
 	b.bytes = 0;
 	for( const auto &c : b.chunks ) b.bytes += (int)c.size();
 	b.built = true;
@@ -1457,12 +1491,15 @@ void Frame( void )
 		const bool final = v.build == 0;
 		if( p->pev->flags & FL_FAKECLIENT ) { StopViewer( i, "end", false ); continue; }
 		if( !b.built ) continue;
-		for( int c = 0; c < kMaxChunksPerFrame && v.next < (int)b.chunks.size(); c++ )
+		// P15cf.7 (D7.8): the stream is the watcher's team view, fixed when its first chunk goes out
+		if( v.next == 0 ) v.rebelView = tf_ghost_rules::ViewOf( (int)p->m_tfTeam ) == tf_ghost_rules::View::Teammate;
+		const std::vector<std::vector<unsigned char>> &chunks = v.rebelView ? b.chunksTeam : b.chunks;
+		for( int c = 0; c < kMaxChunksPerFrame && v.next < (int)chunks.size(); c++ )
 		{
-			SendBytes( p, &b.chunks[v.next][0], (int)b.chunks[v.next].size());
+			SendBytes( p, &chunks[v.next][0], (int)chunks[v.next].size());
 			v.next++;
 		}
-		const bool streamDone = v.next >= (int)b.chunks.size();
+		const bool streamDone = v.next >= (int)chunks.size();
 		for( int c = 0; streamDone && c < kMaxChunksPerFrame && v.nextLate < (int)b.late.size(); c++ )	// P15ca.18.4: brush entities that changed after the build
 		{
 			SendBytes( p, &b.late[v.nextLate][0], (int)b.late[v.nextLate].size());

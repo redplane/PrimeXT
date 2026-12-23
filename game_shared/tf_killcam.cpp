@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_killcam.h"
 #include "tf_round_rules.h"
 #include "weapons/tf_scope.h"
+#include "tf_ghost_rules.h"
 #include <math.h>
 #include <string.h>
 #include <algorithm>
@@ -189,6 +190,19 @@ bool DecodeHeader( const unsigned char *in, int len, Header &h )
 static const int kSampleBytes = 46;
 static const int kTrackHead = 1 + 1 + 2;
 
+int PackRenderAmt( int a )
+{
+	if( a <= 0 ) return 0;
+	if( a >= 255 ) return 31;
+	if( a == 102 ) return 30;
+	return a > 29 ? 29 : a;
+}
+int UnpackRenderAmt( int code )
+{
+	code &= 31;
+	return code == 31 ? 255 : ( code == 30 ? 102 : code );
+}
+
 int EncodeTrackChunk( int slot, const Sample *s, int count, float windowStart, unsigned char *out, int cap, int &written )
 {
 	written = 0;
@@ -207,7 +221,7 @@ int EncodeTrackChunk( int slot, const Sample *s, int count, float windowStart, u
 		PutU16( p, QFrame( a.frame )); PutU16( p, QFixed( a.framerate )); PutU16( p, QFrame( a.gaitFrame ));
 		PutU16( p, a.weaponModel ); PutU16( p, a.viewModel );
 		PutU8( p, a.weaponAnim ); PutU16( p, QMsSigned( a.weaponAnimStart - windowStart ));
-		PutU8( p, ( a.alive ? 1 : 0 ) | ( a.ducking ? 2 : 0 ) | ( a.onGround ? 4 : 0 )); PutU8( p, a.team );
+		PutU8( p, ( a.alive ? 1 : 0 ) | ( a.ducking ? 2 : 0 ) | ( a.onGround ? 4 : 0 ) | ( PackRenderAmt( a.renderAmt ) << 3 )); PutU8( p, a.team );
 		PutU16( p, QAng( a.bodyYaw ));
 		for( int k = 0; k < 2; k++ ) PutU8( p, a.blending[k] );
 		for( int k = 0; k < 4; k++ ) PutU8( p, a.controller[k] );
@@ -234,7 +248,7 @@ bool DecodeTrackChunk( const unsigned char *in, int len, float windowStart, int 
 		a.frame = DFrame( GetU16( p )); a.framerate = DFixed( GetU16( p )); a.gaitFrame = DFrame( GetU16( p ));
 		a.weaponModel = (short)GetU16( p ); a.viewModel = (short)GetU16( p );
 		a.weaponAnim = (unsigned char)GetU8( p ); a.weaponAnimStart = windowStart + (short)GetU16( p ) / 1000.0f;
-		int fl = GetU8( p ); a.alive = ( fl & 1 ) != 0; a.ducking = ( fl & 2 ) != 0; a.onGround = ( fl & 4 ) != 0;
+		int fl = GetU8( p ); a.alive = ( fl & 1 ) != 0; a.ducking = ( fl & 2 ) != 0; a.onGround = ( fl & 4 ) != 0; a.renderAmt = (unsigned char)UnpackRenderAmt( fl >> 3 );
 		a.team = (unsigned char)GetU8( p );
 		a.bodyYaw = DAng( GetU16( p ));
 		for( int k = 0; k < 2; k++ ) a.blending[k] = (unsigned char)GetU8( p );
@@ -332,6 +346,11 @@ bool SampleAt( const std::vector<Sample> &track, float t, Sample &out, float gai
 	const Sample &b = track[i + 1];
 	float span = b.time - a.time;
 	if( span <= 0.0f ) return true;
+	if( a.renderAmt != 0 && span > tf_ghost_rules::kGhostGapSeconds )	// P15cf.7: a ghost's samples were cut between these two (the watcher may not see him there): not drawn across the cut (tf_ghost_rules::kGhostGapSeconds)
+	{
+		out.renderAmt = 255;
+		return true;
+	}
 	float f = ( t - a.time ) / span;
 	out.time = t;
 	out.animTime = a.time;

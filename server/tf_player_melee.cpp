@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "basemonster.h"
 #include "tf_player_melee.h"
+#include "tf_ghost_server.h"
 #include <stdio.h>
 
 namespace tf_player_melee
@@ -174,6 +175,7 @@ void ResetRecords() { g_recordTotal = 0; }
 
 tf_melee::SlashResult Slash( CBasePlayer *pl, const tf_melee::Def &d, const char *weaponCode )
 {
+	tf_ghost_server::OnStrike( pl );	// P15cf.7: a ghost that slashes is seen at 10 % for 1 s
 	if( pl->m_pActiveItem ) tf_killcam_server::OnShot( pl, pl->m_pActiveItem->iWeaponID());	// P15ca.14: the slash sound in a killcam
 	TraceResult tr;
 	Hit h;
@@ -244,6 +246,7 @@ void LogStab( CBasePlayer *pl, const char *weaponCode, tf_melee::SlashResult res
 
 void StabSwing( CBasePlayer *pl, const tf_melee::Def &d, const char *weaponCode )
 {
+	tf_ghost_server::OnStrike( pl );	// P15cf.7: a ghost that stabs is seen at 10 % for 1 s
 	if( pl->m_pActiveItem ) tf_killcam_server::OnShot( pl, pl->m_pActiveItem->iWeaponID());	// P15ce.4: a stab kill has the same shot record as a slash kill
 	EMIT_SOUND_DYN( ENT( pl->pev ), CHAN_WEAPON, PickOne( d.slashSound, 2 ), 1.0f, ATTN_NORM, 0, 94 + RANDOM_LONG( 0, 15 ));	// the whoosh, as a slash that misses
 	ALERT( at_aiconsole, "TFMELEE stab swing p=%d w=%s bot=%d\n", pl->entindex(), weaponCode, FBitSet( pl->pev->flags, FL_FAKECLIENT ) ? 1 : 0 );

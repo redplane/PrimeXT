@@ -25,9 +25,22 @@ bool ApplyLoadout( CBasePlayer *pl, tf_loadout_choice::Loadout &l );
 bool WeaponBanned( const CBasePlayer *pl, int weaponId );
 // the pick-up guard's log: "TFGHOST pickup refused player=<n> weapon=<classname>" at most once a second
 void LogPickupRefused( const CBasePlayer *pl, const char *classname );
+// ---- P15cf.7: the ghost's visibility (D7.1 - D7.10). Pure rules: game_shared/tf_ghost_rules ----
+void Frame( void );	// StartFrame: the "still" tracking of every living ghost (D7.1); logs "TFGHOST still player=<n> on|off speed=<u/s>"
+void OnStrike( CBasePlayer *pl );	// tf_player_melee: a slash or a stab started (the ghost is shown at 10 % for 1 s)
+enum class SendDecision : unsigned char { NotGhost = 0, NotSent, Faded };
+// D7.4: what a client gets of this entity: NotGhost (not a living ghost, or the ghost's own client: nothing changes), NotSent (a still ghost for a Special Force / no-team viewer: the entity is
+// not in the packet at all) or Faded (renderAmt: 13 - 26 for the Special Force view, 102 for a Rebel viewer; the caller sets rendermode kRenderTransTexture and EF_NOSHADOW)
+SendDecision Decide( const edict_t *host, const edict_t *ent, int &renderAmt );
+// D7.5: a living ghost casts no shadow for any viewer, a ghost's own client included (the caller sets EF_NOSHADOW whatever Decide says)
+bool NoShadow( const edict_t *ent );
+int KillcamAmt( const CBasePlayer *pl );	// D7.8: 0 not a ghost, 255 (kRenderAmtStill) still, else the Special Force view's renderamt
+bool IsGhostEdict( const edict_t *ent );	// D7.9 / D7.10 helper: ent is a living ghost
 #ifdef TF_DEV_TESTS
 // D6.6 (test build only): the give and tf_test_give commands open this so evidence runs can still give a Rebel anything; the real game has no bypass
 struct DevGrantScope { DevGrantScope(); ~DevGrantScope(); };
+// P15cf.7 (tf_test_ghost view): force the still flag and the last strike time of a ghost (the next Frame recomputes the flag from his real movement)
+void DevSetState( CBasePlayer *pl, bool still, float lastStrike );
 #endif
 }
 

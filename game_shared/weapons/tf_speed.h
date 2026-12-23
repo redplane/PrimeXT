@@ -23,6 +23,9 @@ constexpr float kMinMaxSpeed = 68.75f;
 // so a weapon or a threshold keeps the same share of the top speed it had
 constexpr float kP14cBaseMaxSpeed = 225.0f;
 constexpr float kRealScale = kBaseMaxSpeed / kP14cBaseMaxSpeed;	// 0.6556
+// P15cf.7 / P15cf.8: a ghost (a Rebel of a Ghost match) runs 10 % faster than a Special Force player: 162.25 u/s (4.12 m/s). Visibility fades by this speed (tf_ghost_rules).
+constexpr float kGhostSpeedFactor = 1.1f;
+constexpr float kGhostRunSpeed = kBaseMaxSpeed * kGhostSpeedFactor;
 
 // P14c (human, 2026-12-01): a weapon's speed penalty comes from its weight. Calibrated on the AWP: its unscoped penalty (40 at the base 225,
 // scaled to the real base: 26.2) at its weight (7.0 kg) gives the penalty per kilogram; every other weapon's penalty is its weight times that.

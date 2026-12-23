@@ -9,6 +9,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_ghost_rules.h"
 #include "tf_vip_rules.h"
 #include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_speed.h"
+#include "tf_teams.h"
+#include "tf_teams.h"
 
 namespace tf_ghost_rules
 {
@@ -78,5 +81,58 @@ int FilterLoadout( tf_loadout_choice::Loadout &l, bool shieldAllowed )
 		cleared++;
 	}
 	return cleared;
+}
+
+View ViewOf( int viewerTeam )
+{
+	return viewerTeam == (int)tf_teams::Team::Rebel ? View::Teammate : View::Enemy;
+}
+
+bool UpdateStill( StillTrack &t, float relSpeed2d, bool onGround, float now, float lastStrike )
+{
+	const bool slow = relSpeed2d == relSpeed2d && relSpeed2d < kStillSpeed;	// NaN: not slow
+	const bool striking = lastStrike >= 0.0f && now - lastStrike < kStrikeShowSeconds;
+	if( !slow || !onGround || striking )
+	{
+		t.belowSince = -1.0f;
+		t.still = false;
+		return false;
+	}
+	if( t.belowSince < 0.0f )
+		t.belowSince = now;
+	if( now - t.belowSince >= kStillHold )
+		t.still = true;
+	return t.still;
+}
+
+float EnemyOpacity( const GhostLook &g )
+{
+	if( g.sinceStrike >= 0.0f && g.sinceStrike < kStrikeShowSeconds )
+		return kEnemyMaxOpacity;
+	if( g.still )
+		return -1.0f;
+	if( g.ducking )
+		return kEnemyMinOpacity;
+	const float lo = tf_speed::kMinMaxSpeed, hi = tf_speed::kGhostRunSpeed;
+	float v = g.speed2d;
+	if( !( v == v ) || v <= lo )
+		return kEnemyMinOpacity;
+	if( v >= hi )
+		return kEnemyMaxOpacity;
+	return kEnemyMinOpacity + ( kEnemyMaxOpacity - kEnemyMinOpacity ) * ( v - lo ) / ( hi - lo );
+}
+
+int RenderAmt( float opacity )
+{
+	int a = (int)( opacity * 255.0f + 0.5f );
+	return a < 0 ? 0 : ( a > 255 ? 255 : a );
+}
+
+int RenderAmtFor( View v, const GhostLook &g )
+{
+	if( v == View::Teammate )
+		return RenderAmt( kTeammateOpacity );
+	const float o = EnemyOpacity( g );
+	return o < 0.0f ? -1 : RenderAmt( o );
 }
 }
