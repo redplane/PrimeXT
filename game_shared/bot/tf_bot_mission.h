@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 #pragma once
 #include "tf_bot_types.h"
+#include "tf_bot_dropped_bomb.h"
 
 namespace tf_bot
 {
@@ -47,10 +48,12 @@ struct TeamState
 	bool carrierIsBot;
 	bool iAmDefuser;		// SF: the nearest living SF bot by path (the first defuser); the second covers and takes over when he dies
 	float travelToBomb;		// SF: seconds to walk to the bomb
+	bool iAmDropGuard = false;	// P15cf.1: SF: one of the guards of a dropped C4 the team knows (tf_bot_team picks them)
+	bool dropGivenUp = false;	// P15cf.1: Rebel: the fetch of a dropped C4 was abandoned (unreachable, no progress, too long): the Rebels play their normal roles
 };
 
 // task: the task to push (TaskId::Normal = nothing); desire 0 = the default of the task. site = the site the task concerns (-1 none).
-struct Order { Role role; TaskId task; int site; float desire; bool pressAttack, pressUse, wantC4; };
+struct Order { Role role; TaskId task; int site; float desire; bool pressAttack, pressUse, wantC4; bool toBomb = false; };	// P15cf.1: toBomb = an Escort that walks to the dropped C4, not to the plan site
 
 // The one decision. knownBomb / bombPosKnown come from the bot's own knowledge (the visibility rule), bombLeft from the public clock.
 // No mission order in Freeze, Ended, Idle or without a mission; a Special Force bot never wants the C4.

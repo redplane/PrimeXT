@@ -352,6 +352,12 @@ CTfBot *Resolve( const char *s )	// "<index>" or a name
 		for( int i = 1; i <= MaxClients(); i++ )
 			if( g_bots[i] && tf_bot_team::IsDefuser( i ))
 				return g_bots[i];
+	if( !_stricmp( s, "fetcher" ) && tf_bot_team::Fetcher() >= 1 && tf_bot_team::Fetcher() <= MaxClients())		// P15cf.1: the Rebel fetching a dropped C4 (evidence cameras)
+		return g_bots[tf_bot_team::Fetcher()];
+	if( !_stricmp( s, "dropguard" ))		// P15cf.1: the first Special Force drop guard
+		for( int i = 1; i <= MaxClients(); i++ )
+			if( g_bots[i] && tf_bot_team::IsDropGuard( i ))
+				return g_bots[i];
 #endif
 	for( int i = 1; i <= MaxClients(); i++ )
 	{
@@ -793,6 +799,7 @@ void TF_Bot_RegisterAimTest( void );
 void TF_Bot_RegisterSplitTest( void );
 void TF_Bot_RegisterSpacingTest( void );
 void TF_Bot_RegisterCoverTest( void );
+void TF_Bot_RegisterBombDropTest( void );	// P15cf.1
 int g_tfFriendlyVictim[33] = {};
 int g_tfFriendlyPair[33][33] = {};		// [attacker][victim]		// P15bb.7: friendly-damage lines by victim (the shield cover evidence)
 void TF_Bot_SpacingStatsFrame( void );
@@ -838,6 +845,7 @@ void tf_bot_manager::RegisterCvars( void )
 	tf_bot_roam_server::RegisterCvars();
 	TF_Bot_RegisterSpacingTest();
 	TF_Bot_RegisterCoverTest();
+	TF_Bot_RegisterBombDropTest();
 	TF_Bot_RegisterRoamTest();
 	TF_Bot_RegisterNavMeshTest();	// P15cb.4
 	CVAR_REGISTER( &tf_dev_flash_spare_cvar );

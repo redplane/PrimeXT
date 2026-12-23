@@ -20,6 +20,7 @@ enum class Kind : int { Carried = 0, Dropped = 1, Planted = 2 };	// Dropped / Pl
 void Reset( void );			// map start
 void Update( void );			// every frame; the answers are recomputed at most every 0.1 s
 bool SpecialForceSees( Kind k );	// a living Special Force player sees a bomb of that kind (the last computed answer)
+int SeenBy( Kind k );			// P15cf.1: the entity index of the first living Special Force player who sees it (bot or human), 0 = nobody
 // may this client know the position of a bomb of that kind? Classic mode (no teams): always true (the anti-wallhack rule of P13q decides alone)
 bool AllowsClient( CBasePlayer *client, Kind k );
 // P15i (the radar): the bomb that exists right now, in bomb defuse only. Planted (not yet blown) wins over dropped, dropped over carried.

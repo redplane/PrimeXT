@@ -27,6 +27,7 @@ bool g_sfSees[3] = { false, false, false };	// by Kind
 bool g_sfDefusing = false;
 bool g_loggedSees[3] = { false, false, false };
 bool g_loggedDefusing = false;
+int g_seer[3] = { 0, 0, 0 };		// P15cf.1: the first living Special Force player who saw a bomb of that Kind (the last computed answer; 0 = nobody)
 float g_lastSent[33];
 int g_lastAllowed[33][3];	// per client and Kind: -1 unknown, 0 refused, 1 allowed (the log of 'who is sent the entity')
 
@@ -45,14 +46,19 @@ bool CarriesBomb( CBasePlayer *p )
 }
 
 // the bomb or a dropped C4 lies on the floor: the line goes to the point 4 u above its origin (design 3.9)
+int g_lastSeerFound = 0;
 bool AnySpecialForceSees( CBaseEntity *target, bool isPlayer = false )
 {
+	g_lastSeerFound = 0;
 	const Vector point = target->pev->origin + Vector( 0, 0, 4 );
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )
 	{
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
 		if( p && p->IsPlayer() && p->IsAlive() && p->m_tfTeam == tf_teams::Team::SpecialForce && ( isPlayer ? TFRadar_IsSpottedBy( p, target ) : TFRadar_IsPointSpottedBy( p, point, target )))
+		{
+			g_lastSeerFound = i;
 			return true;
+		}
 	}
 	return false;
 }
@@ -75,7 +81,10 @@ void Reset( void )
 {
 	g_nextUpdate = 0.0f;
 	for( int k = 0; k < 3; k++ )
+	{
 		g_sfSees[k] = g_loggedSees[k] = false;
+		g_seer[k] = 0;
+	}
 	g_sfDefusing = g_loggedDefusing = false;
 	for( float &t : g_lastSent )
 		t = -100.0f;
@@ -91,6 +100,7 @@ void Update( void )
 	g_nextUpdate = gpGlobals->time + 0.1f;
 
 	bool sees[3] = { false, false, false };
+	int seer[3] = { 0, 0, 0 };
 	Vector at[3] = { g_vecZero, g_vecZero, g_vecZero };	// for the log only
 
 	// the planted bomb
@@ -99,6 +109,7 @@ void Update( void )
 	if( planted && planted->GetState() != CPlantedC4::Exploded )	// armed or defused (the dead model obeys the same rule); a blown bomb is gone
 	{
 		sees[(int)Kind::Planted] = AnySpecialForceSees( planted );
+		seer[(int)Kind::Planted] = sees[(int)Kind::Planted] ? g_lastSeerFound : 0;
 		at[(int)Kind::Planted] = planted->pev->origin;
 	}
 
@@ -111,13 +122,17 @@ void Update( void )
 			if( AnySpecialForceSees( e ))
 			{
 				sees[(int)Kind::Dropped] = true;
+				seer[(int)Kind::Dropped] = g_lastSeerFound;
 				break;
 			}
 		}
 	e = nullptr;
 	while( !sees[(int)Kind::Dropped] && ( e = UTIL_FindEntityByClassname( e, "weapon_c4" )) != nullptr )
 		if( e->TF_BombKind() == 1 && AnySpecialForceSees( e ))
+		{
 			sees[(int)Kind::Dropped] = true;
+			seer[(int)Kind::Dropped] = g_lastSeerFound;
+		}
 
 	// a carried C4: the carrier (a Rebel player) is in a Special Force player's sight
 	for( int i = 1; i <= gpGlobals->maxClients && !sees[(int)Kind::Carried]; i++ )
@@ -126,12 +141,16 @@ void Update( void )
 		if( !p || !p->IsPlayer() || !p->IsAlive() || p->m_tfTeam != tf_teams::Team::Rebel )
 			continue;
 		if( CarriesBomb( p ) && AnySpecialForceSees( p, true ))
+		{
 			sees[(int)Kind::Carried] = true;
+			seer[(int)Kind::Carried] = g_lastSeerFound;
+		}
 	}
 
 	for( int k = 0; k < 3; k++ )
 	{
 		g_sfSees[k] = sees[k];
+		g_seer[k] = seer[k];
 		const bool d = k == (int)Kind::Planted && defusing;
 		if(( sees[k] != g_loggedSees[k] ) || ( k == (int)Kind::Planted && d != g_loggedDefusing ))
 		{
@@ -193,6 +212,11 @@ bool Current( CBaseEntity *&ent, Kind &kind, CBasePlayer *&carrier )
 bool SpecialForceSees( Kind k )
 {
 	return g_sfSees[(int)k];
+}
+
+int SeenBy( Kind k )
+{
+	return g_sfSees[(int)k] ? g_seer[(int)k] : 0;
 }
 
 bool AllowsClient( CBasePlayer *client, Kind k )

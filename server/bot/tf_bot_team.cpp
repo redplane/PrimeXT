@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "entities/tf_planted_c4.h"
 #include "tf_bomb.h"
 #include "tf_bomb_vis.h"
+#include "tf_bomb_drop.h"
 #include "bot/tf_bot_team.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_manager.h"
@@ -26,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_goals.h"
 #include "bot/tf_bot_split.h"
 #include "bot/tf_bot_mission.h"
+#include "bot/tf_bot_dropped_bomb.h"
 #include "nav/tf_nav_world.h"
 #include "weapons/tf_speed.h"
 
@@ -56,6 +58,14 @@ struct Board
 	int guardZone[33];		// VIP round Rebel: the zone he guards, -1 hunts
 	int plantedSite = -1;
 	float pendDeaths[2][tf_bot::kMaxSites] = {};	// the round's deaths per team and target, added at the round end after the decay
+	// P15cf.1: the dropped C4
+	int dropSeq = 0;			// the drop the fields below belong to (tf_bomb_drop's seq)
+	float fetchBest = -1.0f;		// the shortest distance the fetcher had to the bomb so far (-1 none)
+	float fetchBestAt = 0.0f;		// when it last shrank by kFetchProgressU (or the fetcher walked kFetchMovedU)
+	Vector fetchPos = Vector( 0, 0, 0 );	// where the fetcher stood at that time
+	int fetchSource = -1;			// 0 path, 1 straight, 2 kept: the last logged one
+	int guardOf[2] = { 0, 0 };		// the Special Force bots guarding the bomb (entity indexes), sticky
+	bool guard[33] = {};
 };
 Board g;
 tf_bot::TargetExperience g_exp;
@@ -143,6 +153,30 @@ float PathDist( const Vector &from, int toNode )
 	return d;
 }
 
+// P15cf.1: as PathDist, and `busy` is true when the per-frame search budget was spent (the answer is then -1 but not "no path")
+float PathDistEx( const Vector &from, int toNode, bool &busy )
+{
+	busy = false;
+	if( toNode < 0 )
+		return -1.0f;
+	const int a = tf_nav_world::NearestReachableNode( from, tf_bot_nav::kMask, nullptr );
+	if( a < 0 )
+		return -1.0f;
+	tf_nav::Path *p = new tf_nav::Path();
+	const tf_nav::SearchResult r = tf_nav_world::FindPath( a, toNode, tf_bot_nav::kMask, nullptr, gpGlobals->time, *p );
+	busy = r == tf_nav::SearchResult::Busy;
+	const float d = ( r == tf_nav::SearchResult::Found ) ? p->cost : -1.0f;
+	delete p;
+	return d;
+}
+
+// P15cf.1: the graph node a bot walks to for a dropped C4 (tf_bot_nav::NodeNearPoint): -1 = off the graph (the fetch is unreachable)
+constexpr float kBombNodeSlackU = 300.0f;
+int BombNode( const Vector &at )
+{
+	return tf_bot_nav::NodeNearPoint( at, kBombNodeSlackU, nullptr );
+}
+
 CBasePlayer *BotPlayer( int i, tf_teams::Team team )
 {
 	CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
@@ -168,6 +202,8 @@ int tf_bot_team::PlanSiteFor( int idx, bool carriesC4 )
 	return g.planSite;
 }
 bool tf_bot_team::BombKnown( void ) { return g.bombKnown; }
+bool tf_bot_team::IsDropGuard( int idx ) { return idx > 0 && idx < 33 && g.guard[idx]; }
+bool tf_bot_team::DropGivenUp( void ) { return tf_bomb_drop::Current().active && tf_bomb_drop::Current().gaveUp; }
 
 bool tf_bot_team::CampUsed( int node, int byIdx )
 {
@@ -447,24 +483,70 @@ void tf_bot_team::Update( void )
 	if( planted )
 		g.carrier = 0;
 	g.fetcher = 0;
-	if( haveBomb && kind == tf_bomb_vis::Kind::Dropped && bombEnt && nr > 0 )
+	const tf_bomb_drop::Drop &drop = tf_bomb_drop::Current();
+	const bool bombDropped = haveBomb && kind == tf_bomb_vis::Kind::Dropped && bombEnt && drop.active;
+	if( bombDropped && g.dropSeq != drop.seq )
 	{
-		float dist[33];
-		int best = -1;
+		// a new drop (the carrier died, the bomb moved): the fetch starts over
+		g.dropSeq = drop.seq;
+		g.lastFetcher = 0;
+		g.fetchBest = -1.0f;
+		g.fetchBestAt = gpGlobals->time;
+		g.fetchSource = -1;
+		g.guardOf[0] = g.guardOf[1] = 0;
+	}
+	// P15cf.1 (D1.3, D1.5): every Rebel bot already knows where the C4 lies (Q-B12). One of them fetches it: the shortest path; a bot whose search was refused (the per-frame
+	// budget) counts by its straight line x 1.4, never as "no path"; when no bot has a path at all the straight-line nearest fetches. The fetch is given up when the bomb
+	// cannot be reached, the fetcher makes no progress, or it takes too long; the others then play their normal roles.
+	if( bombDropped && nr > 0 && !drop.gaveUp )
+	{
+		const int bombNode = BombNode( bombEnt->pev->origin );
+		float dist[33], straight[33];
+		bool real[33];
+		int keep = -1, anyPath = 0;
 		for( int i = 0; i < nr; i++ )
 		{
-			dist[i] = PathDist( rebels[i]->pev->origin, tf_nav_world::NearestReachableNode( bombEnt->pev->origin, tf_bot_nav::kMask, nullptr ));
-			if( dist[i] >= 0.0f && ( best < 0 || dist[i] < dist[best] ))
-				best = i;
+			bool busy = false;
+			straight[i] = ( rebels[i]->pev->origin - bombEnt->pev->origin ).Length();
+			dist[i] = PathDistEx( rebels[i]->pev->origin, bombNode, busy );
+			real[i] = dist[i] >= 0.0f;
+			if( busy || ( dist[i] < 0.0f && rebels[i]->entindex() == g.lastFetcher ))
+				dist[i] = straight[i] * 1.4f;		// a refused search, or the fetcher who has no path this moment (he keeps his task)
+			if( real[i] )
+				anyPath++;
+			if( rebels[i]->entindex() == g.lastFetcher )
+				keep = i;
 		}
-		int pick = best;
-		for( int i = 0; i < nr && best >= 0; i++ )
-			if( rebels[i]->entindex() == g.lastFetcher && dist[i] >= 0.0f && tf_bot::ShouldFetch( dist[i], dist[best], true ))
-				pick = i;		// the last fetcher keeps it unless another is nearer by 25 %
+		bool usedStraight = false;
+		const int pick = tf_bot::PickNearest( dist, straight, nr, keep, tf_bot::kFetchHysteresis, usedStraight );
+		// a fetcher who sees an enemy is fighting, not stuck: the no-progress clock does not run then (the 45 s limit still holds)
 		if( pick >= 0 )
 		{
-			g.fetcher = rebels[pick]->entindex();
-			g.lastFetcher = g.fetcher;		// the hysteresis
+			CTfBot *fb = tf_bot_manager::Find( rebels[pick]->entindex());
+			if( fb && fb->Pc().seenCount > 0 )
+				g.fetchBestAt = gpGlobals->time;
+		}
+		const tf_bot::FetchGiveUp why = tf_bot::ShouldGiveUpFetch( bombNode < 0 && anyPath == 0, pick >= 0 ? gpGlobals->time - g.fetchBestAt : 0.0f, gpGlobals->time - drop.since );
+		if( why != tf_bot::FetchGiveUp::None )
+			tf_bomb_drop::GiveUp( tf_bot::FetchGiveUpName( why ));
+		else if( pick >= 0 )
+		{
+			const int idx = rebels[pick]->entindex();
+			const float d = usedStraight ? straight[pick] : dist[pick];
+			g.fetcher = idx;
+			// progress: a new fetcher starts the clock; the same one restarts it when the path distance shrank by 64 u, or when he walked kFetchMovedU from where the clock last
+			// started (the learned-danger cost of a route can rise while he walks, so a distance that does not shrink alone is no sign of a stuck bot)
+			if( idx != g.lastFetcher || g.fetchBest < 0.0f || d < g.fetchBest - tf_bot::kFetchProgressU || ( rebels[pick]->pev->origin - g.fetchPos ).Length() >= tf_bot::kFetchMovedU )
+			{
+				g.fetchBest = d;
+				g.fetchBestAt = gpGlobals->time;
+				g.fetchPos = rebels[pick]->pev->origin;
+			}
+			const int src = usedStraight ? 1 : ( idx == g.lastFetcher ? 2 : 0 );
+			if( idx != g.lastFetcher || ( src != g.fetchSource && src != 2 ))
+				ALERT( at_console, "TFBOMBDROP fetch seq=%d fetcher=%d dist=%.0f source=%s rebels=%d paths=%d\n", drop.seq, idx, d, usedStraight ? "straight" : "path", nr, anyPath );
+			g.fetchSource = src;
+			g.lastFetcher = idx;		// the hysteresis
 		}
 	}
 
@@ -538,6 +620,65 @@ void tf_bot_team::Update( void )
 			tf_bot::SetPresence( g_exp, share, sites );
 		}
 	}
+	// P15cf.1 (D1.6, D1.7): once a Special Force player has seen the dropped C4, up to 2 Special Force bots (1 when the team has 3 players or fewer) guard it: the nearest
+	// ones by path (a refused search counts by the straight line x 1.4), sticky, a dead guard is replaced at the next update. A shield carrier never guards.
+	for( int i = 0; i < 33; i++ )
+		g.guard[i] = false;
+	if( bombDropped && drop.sfKnows && !planted && ns > 0 )
+	{
+		int sfPlayers = 0;
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( p && p->IsPlayer() && p->IsAlive() && p->m_tfTeam == tf_teams::Team::SpecialForce )
+				sfPlayers++;
+		}
+		CBasePlayer *pool[33];
+		int np = 0;
+		for( int i = 0; i < ns; i++ )
+		{
+			CTfBot *b = tf_bot_manager::Find( sf[i]->entindex());
+			if( b && !b->ShieldCarrier())
+				pool[np++] = sf[i];
+		}
+		const int count = tf_bot::DropGuardCount( sfPlayers, np );
+		const int bombNode = BombNode( bombEnt->pev->origin );
+		float dist[33], straight[33];
+		for( int i = 0; i < np; i++ )
+		{
+			bool busy = false;
+			straight[i] = ( pool[i]->pev->origin - bombEnt->pev->origin ).Length();
+			dist[i] = PathDistEx( pool[i]->pev->origin, bombNode, busy );
+			if( busy || ( dist[i] < 0.0f && ( pool[i]->entindex() == g.guardOf[0] || pool[i]->entindex() == g.guardOf[1] )))
+				dist[i] = straight[i] * 1.4f;		// a refused search, or a guard with no path this moment (he keeps his post)
+		}
+		for( int slot = 0; slot < count; slot++ )
+		{
+			int keep = -1;
+			for( int i = 0; i < np; i++ )
+				if( pool[i]->entindex() == g.guardOf[slot] )
+					keep = i;
+			bool usedStraight = false;
+			const int pick = tf_bot::PickNearest( dist, straight, np, keep, tf_bot::kGuardHysteresis, usedStraight );
+			if( pick < 0 )
+			{
+				g.guardOf[slot] = 0;
+				continue;
+			}
+			const int idx = pool[pick]->entindex();
+			if( idx != g.guardOf[slot] )
+				ALERT( at_console, "TFBOMBDROP guard seq=%d slot=%d guard=%d dist=%.0f source=%s count=%d sf=%d\n", drop.seq, slot, idx, usedStraight ? straight[pick] : dist[pick], usedStraight ? "straight" : "path", count, sfPlayers );
+			g.guardOf[slot] = idx;
+			g.guard[idx] = true;
+			dist[pick] = -1.0f;		// the next slot picks another bot
+			straight[pick] = -1.0f;
+		}
+		for( int slot = count; slot < 2; slot++ )
+			g.guardOf[slot] = 0;
+	}
+	else
+		g.guardOf[0] = g.guardOf[1] = 0;
+
 	// Q-B12: the bomb's position is always known: the team knows it as soon as it is planted
 	g.bombKnown = planted;
 	if( planted && bombEnt )
@@ -581,7 +722,7 @@ void tf_bot_team::Update( void )
 			g.defuser[i] = false;
 
 	// S1 rotation: the carrier (carried or dropped C4) comes within 1500 u of a site: half the defenders of the other sites move to it
-	if( !planted && haveBomb && sites > 1 )
+	if( !planted && haveBomb && sites > 1 && !( kind == tf_bomb_vis::Kind::Dropped && !drop.sfKnows ))		// P15cf.1: a dropped C4 the Special Force has not seen rotates nobody
 	{
 		const Vector at = ( kind == tf_bomb_vis::Kind::Carried && carrier ) ? carrier->pev->origin : ( bombEnt ? bombEnt->pev->origin : g_vecZero );
 		for( int s = 0; s < sites; s++ )
