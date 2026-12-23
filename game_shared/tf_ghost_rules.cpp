@@ -135,6 +135,12 @@ int RenderAmt( float opacity )
 	return a < 0 ? 0 : ( a > 255 ? 255 : a );
 }
 
+int ViewModelAmt( const GhostLook &g )
+{
+	const float o = EnemyOpacity( g );
+	return o < 0.0f ? 0 : RenderAmt( o );
+}
+
 int RenderAmtFor( View v, const GhostLook &g )
 {
 	if( v == View::Teammate )

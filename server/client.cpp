@@ -78,6 +78,7 @@
 #include "tf_eye_server.h"
 #include "tf_vip_server.h"
 #include "tf_ghost_server.h"
+#include "tf_viewmodel_opacity.h"
 #include "tf_intermission_server.h"
 #include "tf_map_vote_server.h"
 #include "weapons/tf_weapon_pose.h"
@@ -2154,6 +2155,7 @@ void UpdateClientData ( const struct edict_s *ent, int sendweapons, struct clien
 	cd->fov				= pev->fov;
 	cd->weaponanim		= pev->weaponanim;
 	cd->pushmsec		= pev->pushmsec;
+	cd->vuser2.x = player ? (float)tf_viewmodel_opacity::EncodeCode( tf_viewmodel_opacity::SelfAmt( tf_ghost_server::ViewModelAmt( player ), pev->rendermode, pev->renderamt )) : 0.0f;	// P15cg.3: the view model takes the player's own opacity (0 = opaque)
 	tf_spectate::FillClientData( player, cd );	// P15ca.15: the spectator's iuser1 / iuser2 and, in first person, the watched player's view model
 
 	if (sendweapons && player)

@@ -267,6 +267,21 @@ void TestGhostSpeed( void )
 	Check( EffectiveMaxSpeed( true, false, true, 0.0f ) == 147.5f && closeTo( EffectiveMaxSpeed( true, false, true, 30.0f ), 117.5f ) && kBaseMaxSpeed == 147.5f && kMinMaxSpeed == 68.75f && closeTo( kMinCrouchSpeed, 49.1175f, 0.001f ), "TestGhostSpeed: Special Force speeds are unchanged (147.5, shield 117.5, walk 68.75, crouch 49.12)" );
 }
 
+// P15cg.3 (D3.2): the ghost's own view model amount: 0 when still, else the Special Force opacity as a renderamt
+void TestViewModelAmt( void )
+{
+	using namespace tf_ghost_rules;
+	auto amt = []( bool still, bool duck, bool ground, float sp, float since ) { GhostLook l; l.still = still; l.ducking = duck; l.onGround = ground; l.speed2d = sp; l.sinceStrike = since; return ViewModelAmt( l ); };
+	Check( amt( true, false, true, 0.0f, 1000.0f ) == 0, "TestViewModelAmt: still -> 0 (not drawn)" );
+	Check( amt( false, false, true, 0.0f, 1000.0f ) == 13 && amt( false, false, true, 30.0f, 1000.0f ) == 13 && amt( false, false, true, 68.75f, 1000.0f ) == 13, "TestViewModelAmt: 0, 30, 68.75 u/s -> 13" );
+	Check( amt( false, false, true, 159.375f, 1000.0f ) == 19, "TestViewModelAmt: 159.375 u/s -> 19" );
+	Check( amt( false, false, true, 250.0f, 1000.0f ) == 26 && amt( false, false, true, 300.0f, 1000.0f ) == 26, "TestViewModelAmt: 250 and 300 u/s -> 26" );
+	Check( amt( false, true, true, 54.0f, 1000.0f ) == 13, "TestViewModelAmt: crouched at 54 u/s -> 13" );
+	Check( amt( false, false, false, 0.0f, 1000.0f ) == 13, "TestViewModelAmt: in the air at 0 u/s -> 13" );
+	Check( amt( true, false, true, 0.0f, 0.5f ) == 26 && amt( true, false, true, 0.0f, 1.5f ) == 0, "TestViewModelAmt: a strike shows 26 for 1 s while still, then 0" );
+	Check( amt( false, false, true, NAN, 1000.0f ) == 13, "TestViewModelAmt: NaN speed -> 13" );
+}
+
 void TestMaxSpeedCvarRaise( void )
 {
 	using namespace tf_ghost_rules;
@@ -302,6 +317,7 @@ void GhostSelfTest_f( void )
 	TestViewOf();
 	TestGhostSpeed();
 	TestMaxSpeedCvarRaise();
+	TestViewModelAmt();	// P15cg.3
 	gEngfuncs.Con_Printf( "tf_ghost_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

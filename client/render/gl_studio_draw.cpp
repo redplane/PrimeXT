@@ -48,6 +48,7 @@ GNU General Public License for more details.
 void TF_VmFlash_Retarget( const Vector &pos );	// entity.cpp (P15ca.11)
 #include "tf_viewmodel_style.h"
 #include "tf_killcam_client.h"
+#include "tf_viewmodel_opacity_client.h"
 #include <set>
 #include <string>
 #include "tf_load_entity.h"
@@ -3344,7 +3345,9 @@ void CStudioModelRenderer :: DrawViewModel( void )
 
 	// we can't draw head shield and viewmodel for once call
 	// because water blur separates them
-	AddStudioModelToDrawList( view );
+	// P15cg.3: a view model at 0 % (a still ghost) is not drawn; its events and animation still run (RunViewModelEvents)
+	if( tf_viewmodel_opacity_client::DrawnThisFrame( ))
+		AddStudioModelToDrawList( view );
 
 	RenderSolidStudioList();
 	R_RenderTransList();

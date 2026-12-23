@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud.h"
 #include "tf_killcam.h"
 #include "tf_round_rules.h"
+#include "tf_viewmodel_opacity.h"
 #include "weapons/tf_scope.h"
 #include "weapons/awp.h"
 #include "weapons/ak47.h"
@@ -423,6 +424,28 @@ static void TestHidesLive( void )
 	Check( HidesLiveEntities( false, true, true, true, true, 6.0f, 5.0f ) && !HidesLiveEntities( false, true, true, true, true, 6.0f, 6.0f ), "HidesLive final, no view, grace: held back until it runs out" );
 }
 
+// P15cg.3 (D3.6): the killer's recorded view model amount (0 opaque, 13 - 26 faded, 255 not drawn) survives the wire and maps to the view model amount
+static void TestKillerViewAmt( void )
+{
+	const unsigned char amts[4] = { 0, 13, 26, 255 };
+	const int want[4] = { 255, 13, 26, 0 };
+	std::vector<Sample> in, out;
+	for( int i = 0; i < 4; i++ )
+	{
+		Sample s = MakeSample( 5.0f + i * 0.1f, 10.0f, 30.0f );
+		s.renderAmt = amts[i];
+		in.push_back( s );
+	}
+	unsigned char buf[kChunkBytes];
+	int written = 0, slot = 0;
+	const int n = EncodeTrackChunk( 3, in.data(), 4, 5.0f, buf, sizeof( buf ), written );
+	Check( n == 4 + 4 * 46 && written == 4 && DecodeTrackChunk( buf, n, 5.0f, slot, out ) && out.size() == 4, "killer view amt: 46 bytes a sample, decodes" );
+	bool ok = out.size() == 4;
+	for( size_t i = 0; ok && i < 4; i++ )
+		ok = out[i].renderAmt == amts[i] && tf_viewmodel_opacity::FromKillcamSample( out[i].renderAmt ) == want[i];
+	Check( ok, "killer view amt: 0 255 13 26 survive the wire and map to opaque, 0, 13, 26" );
+}
+
 static void TestBodyPose( void )
 {
 	// wire
@@ -798,6 +821,7 @@ static void KillcamSelfTest_f( void )
 	TestWire();
 	TestSampleAt();
 	TestBodyPose();
+	TestKillerViewAmt();	// P15cg.3
 	TestFinal();
 	TestMarker();
 	TestNoPresent();

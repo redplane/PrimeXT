@@ -37,6 +37,8 @@ enum class SendDecision : unsigned char { NotGhost = 0, NotSent, Faded };
 SendDecision Decide( const edict_t *host, const edict_t *ent, int &renderAmt );
 // D7.5: a living ghost casts no shadow for any viewer, a ghost's own client included (the caller sets EF_NOSHADOW whatever Decide says)
 bool NoShadow( const edict_t *ent );
+// P15cg.3 (D3.2): -1 not a living ghost (outside a match too); else his own view model amount (0 = not drawn, 13 - 26), the test-build reveal overrides applied
+int ViewModelAmt( const CBasePlayer *pl );
 int KillcamAmt( const CBasePlayer *pl );	// D7.8: 0 not a ghost, 255 (kRenderAmtStill) still, else the Special Force view's renderamt
 bool IsGhostEdict( const edict_t *ent );	// D7.9 / D7.10 helper: ent is a living ghost
 // P15cf.9: what a Special Force bot may sense of a ghost. IsStill: the P15cf.7 still flag (no strike in the last second, below 5 u/s for 0.3 s); StepsHeard: his footsteps make noise now
