@@ -18,6 +18,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_spectate.h"
 #include "tf_teams.h"
 #include "tf_handshake.h"
+#include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_grenade.h"
+#include <stdio.h>
 #include <string.h>
 
 namespace tf_ghost_server
@@ -61,6 +64,74 @@ const char *GameDescription( void )
 {
 	return "Tactical Force - Ghost";
 }
+
+namespace
+{
+#ifdef TF_DEV_TESTS
+int g_devGrant = 0;
+#endif
+
+bool ShieldAllowed( void )
+{
+	return tf_ghost_rules::ShieldAllowedOn( STRING( gpGlobals->mapname ));
+}
+
+void AppendClass( char *out, int size, const char *classname )
+{
+	if( out[0] )
+		strncat( out, ",", size - strlen( out ) - 1 );
+	strncat( out, classname, size - strlen( out ) - 1 );
+}
+}
+
+#ifdef TF_DEV_TESTS
+DevGrantScope::DevGrantScope() { g_devGrant++; }
+DevGrantScope::~DevGrantScope() { if( g_devGrant > 0 ) g_devGrant--; }
+#endif
+
+bool ApplyLoadout( CBasePlayer *pl, tf_loadout_choice::Loadout &l )
+{
+	if( !IsGhostTeam( pl ))
+		return false;
+	char before[tf_loadout_choice::kSlotCount][32];
+	for( int s = 0; s < tf_loadout_choice::kSlotCount; s++ )
+		snprintf( before[s], sizeof( before[s] ), "%s", l.slot[s] ? l.slot[s]->classname : "" );
+	tf_ghost_rules::FilterLoadout( l, ShieldAllowed());
+	char kept[256] = "", removed[256] = "";
+	for( int s = 0; s < tf_loadout_choice::kSlotCount; s++ )
+	{
+		if( !before[s][0] )
+			continue;
+		AppendClass( l.slot[s] ? kept : removed, 256, before[s] );
+	}
+	ALERT( at_console, "TFGHOST equip player=%d kept=%s removed=%s armour=0\n", pl->entindex(), kept[0] ? kept : "none", removed[0] ? removed : "none" );
+	return true;
+}
+
+bool WeaponBanned( const CBasePlayer *pl, int weaponId )
+{
+#ifdef TF_DEV_TESTS
+	if( g_devGrant > 0 )
+		return false;
+#endif
+	if( !IsGhostTeam( pl ))
+		return false;
+	const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( weaponId );
+	if( !we )
+		return false;
+	const tf_grenade::Def *gd = tf_grenade::DefFor( weaponId );
+	return !tf_ghost_rules::GhostMayCarry( (int)we->weaponClass, gd && gd->blastKind == tf_grenade::BlastKind::Frag, ShieldAllowed());
+}
+
+void LogPickupRefused( const CBasePlayer *pl, const char *classname )
+{
+	static float s_next = 0.0f;
+	if( gpGlobals->time >= s_next || gpGlobals->time < s_next - 5.0f )
+	{
+		s_next = gpGlobals->time + 1.0f;
+		ALERT( at_console, "TFGHOST pickup refused player=%d weapon=%s\n", pl ? const_cast<CBasePlayer *>( pl )->entindex() : 0, classname ? classname : "" );
+	}
+}
 }
 
 #ifdef TF_DEV_TESTS
@@ -99,8 +170,11 @@ void Cmd_TestGhostMatch_f( void )
 }
 }
 
+void TF_GhostEquip_RegisterTest( void );	// server/tf_ghost_test.cpp
+
 void TF_Ghost_RegisterTest( void )
 {
+	TF_GhostEquip_RegisterTest();	// P15cf.6: tf_test_ghost
 	g_engfuncs.pfnAddServerCommand( "tf_test_ghostmatch", Cmd_TestGhostMatch_f );
 }
 #endif // TF_DEV_TESTS

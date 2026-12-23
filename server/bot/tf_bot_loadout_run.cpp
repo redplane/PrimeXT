@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons.h"
 #include "gamerules.h"
 #include "tf_vip_server.h"
+#include "tf_ghost_server.h"
 #include "tf_mode.h"
 #include "weapons/tf_weapon_registry.h"
 #include "tf_loadout_server.h"
@@ -59,6 +60,11 @@ void BuildPool( PrimaryPool &pool, CBasePlayer *pl, int &banned )
 
 void CTfBot::GiveRolledPrimary( CBasePlayer *pl, const char *why )
 {
+	if( tf_ghost_server::IsGhostTeam( pl ))	// P15cf.6 (D6.4): a Rebel bot of a Ghost match carries no gun
+	{
+		ALERT( at_console, "TFBOT loadout slot=%d skipped why=ghost\n", m_index );
+		return;
+	}
 	PrimaryPool pool;
 	int banned = 0;
 	BuildPool( pool, pl, banned );
@@ -130,6 +136,11 @@ void CTfBot::GiveRolledSecondary( CBasePlayer *pl, const char *why )
 	if( !pl || !pl->IsAlive())
 	{
 		ALERT( at_console, "TFBOT loadout-secondary slot=%d skipped why=dead\n", m_index );
+		return;
+	}
+	if( tf_ghost_server::IsGhostTeam( pl ))		// P15cf.6 (D6.4): a Rebel bot of a Ghost match carries no gun
+	{
+		ALERT( at_console, "TFBOT loadout-secondary slot=%d skipped why=ghost\n", m_index );
 		return;
 	}
 	if( g_pGameRules && g_pGameRules->Mode() && g_pGameRules->Mode()->IsVip( pl ))		// the VIP kit is fixed (P15ba.3)

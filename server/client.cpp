@@ -77,6 +77,7 @@
 #include "weapons/tf_player_anim.h"
 #include "tf_eye_server.h"
 #include "tf_vip_server.h"
+#include "tf_ghost_server.h"
 #include "tf_intermission_server.h"
 #include "tf_map_vote_server.h"
 #include "weapons/tf_weapon_pose.h"
@@ -472,6 +473,9 @@ void ClientCommand( edict_t *pEntity )
 		if ( TF_CheatsAllowed() )
 		{
 			CBasePlayer *pPlayer = GetClassPtr((CBasePlayer *)pev);
+#ifdef TF_DEV_TESTS
+			tf_ghost_server::DevGrantScope devGrant;	// P15cf.6 (D6.6): an evidence run may give a Ghost Rebel anything (test build only)
+#endif
 			if ( CMD_ARGC() < 2 )
 			{
 				ClientPrint( pev, HUD_PRINTCONSOLE, "usage: give <weapon-code or classname>\n" );

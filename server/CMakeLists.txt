@@ -87,6 +87,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_locked_server.cpp"
 	"tf_handshake_server.cpp"
 	"tf_ghost_server.cpp"
+	"tf_ghost_test.cpp"
 	"tf_map_vote_server.cpp"
 	"tf_handshake_test.cpp"
 	"tf_locked_test.cpp"

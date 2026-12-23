@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_loadout.h"
 #include "bot/tf_bot_manager.h"
 #include "tf_vip_server.h"
+#include "tf_ghost_server.h"
 #include "tf_server_switch.h"
 #include <string.h>
 #include <stdio.h>
@@ -465,6 +466,7 @@ void Equip( CBasePlayer *pl, const char *why )
 	}
 	const tf_map_loadout::MapRule mapRule = CurrentMapRule();
 	tf_map_loadout::Apply( mapRule, eff );		// P15as.5: fy_ / aim_ maps give only the melee weapon (the strip already cleared every ammo count)
+	const bool ghost = tf_ghost_server::ApplyLoadout( pl, eff );	// P15cf.6 (D6.2): a Ghost Rebel keeps only melee, flashbangs and (not on as_) the shield, no armour
 	tf_vip_server::ApplyBan( pl, eff );		// P15ba.4: a VIP round bans shields, sniper rifles and explosive grenades (the slot stays empty)
 	Give( pl, eff, why );
 	const ArmorKind armor = ArmorOf( eff );		// P15bv.2: a spawn and the B change set the armour the same way (100 with an item, else 0)
@@ -505,9 +507,9 @@ void Equip( CBasePlayer *pl, const char *why )
 	snprintf( st.equipped, sizeof( st.equipped ), "%s", st.raw );
 	st.hasEquipped = true;
 	g_equipLines++;
-	ALERT( at_console, "TFLOADOUT equip player=%d why=%s%s stripped=%d kept-c4=%d map-equip=%d given=%s armor=%s armour=%d active=%s mode=%s sp=%d map-rule=%s\n", pl->entindex(), why, round, stripped,
+	ALERT( at_console, "TFLOADOUT equip player=%d why=%s%s stripped=%d kept-c4=%d map-equip=%d given=%s armor=%s armour=%d active=%s mode=%s sp=%d map-rule=%s ghost=%d\n", pl->entindex(), why, round, stripped,
 		hadBomb ? 1 : 0, mapEquip, given[0] ? given : "none", ArmorKindName( armor ), (int)pl->pev->armorvalue, pl->m_pActiveItem ? STRING( pl->m_pActiveItem->pev->classname ) : "none",
-		tf_game_mode::Name( g_pGameRules->Mode()->Kind()), g_pGameRules->IsMultiplayer() ? 0 : 1, tf_map_loadout::RuleName( mapRule ));
+		tf_game_mode::Name( g_pGameRules->Mode()->Kind()), g_pGameRules->IsMultiplayer() ? 0 : 1, tf_map_loadout::RuleName( mapRule ), ghost ? 1 : 0 );
 	PrintNotices( pl );
 }
 

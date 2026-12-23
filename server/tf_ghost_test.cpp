@@ -1,0 +1,294 @@
+/*
+tf_ghost_test.cpp - Tactical Force P15cf.6: tf_test_ghost (test build only)
+  tf_test_ghost equip [client#]   the equipment of every living player (or one): Rebel human / Rebel bot / Special Force
+  tf_test_ghost pickup <client#>  a Rebel touches a dropped AK-47, a weaponbox, an armoury AWP, an M61, a flashbang, a shield and the C4 (each pick-up is the real touch path)
+P15cf.7 and P15cf.8 add sub-commands. Lines: TFGHOSTTEST ok|FAIL <what>, and "tf_test_ghost: n passed, m failed".
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#ifdef TF_DEV_TESTS
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "player.h"
+#include "weapons.h"
+#include "gamerules/gamerules.h"
+#include "gamerules/tf_mode.h"
+#include "tf_ghost_server.h"
+#include "tf_ghost_rules.h"
+#include "tf_teams.h"
+#include "weapons/tf_weapon_registry.h"
+#include "weapons/tf_grenade.h"
+#include "weapons/flashbang.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+namespace
+{
+int g_passed, g_failed;
+
+void Check( bool ok, const char *fmt, ... )
+{
+	char buf[256];
+	va_list ap;
+	va_start( ap, fmt );
+	vsnprintf( buf, sizeof( buf ), fmt, ap );
+	va_end( ap );
+	if( ok ) g_passed++; else g_failed++;
+	ALERT( at_console, "TFGHOSTTEST %s %s\n", ok ? "ok" : "FAIL", buf );
+}
+
+CBasePlayer *PlayerAt( int i )
+{
+	CBasePlayer *p = i > 0 ? (CBasePlayer *)UTIL_PlayerByIndex( i ) : nullptr;
+	return p && p->IsPlayer() ? p : nullptr;
+}
+
+bool IsGun( tf_weapon_registry::WeaponClass c )
+{
+	using WC = tf_weapon_registry::WeaponClass;
+	return c == WC::Pistol || c == WC::Shotgun || c == WC::Rifle || c == WC::MarksmanRifle || c == WC::SniperRifle || c == WC::SubmachineGun;
+}
+
+struct Carry { int guns, frags, flash, shield, knife, c4, others; char list[256]; };
+
+Carry Inventory( CBasePlayer *pl )
+{
+	Carry c = {};
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+		{
+			const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( it->iWeaponID());
+			const char *name = STRING( it->pev->classname );
+			if( c.list[0] )
+				strncat( c.list, ",", sizeof( c.list ) - strlen( c.list ) - 1 );
+			strncat( c.list, name, sizeof( c.list ) - strlen( c.list ) - 1 );
+			using WC = tf_weapon_registry::WeaponClass;
+			if( !we ) { c.others++; continue; }
+			const tf_grenade::Def *gd = tf_grenade::DefFor( we->weaponId );
+			if( IsGun( we->weaponClass )) c.guns++;
+			else if( we->weaponClass == WC::Grenade && gd && gd->blastKind == tf_grenade::BlastKind::Frag ) c.frags++;
+			else if( we->weaponClass == WC::Grenade ) c.flash++;
+			else if( we->weaponClass == WC::Shield ) c.shield++;
+			else if( we->weaponClass == WC::Melee ) c.knife++;
+			else if( we->weaponClass == WC::Equipment ) c.c4++;
+			else c.others++;
+		}
+	return c;
+}
+
+int FlashCount( CBasePlayer *pl )
+{
+	const tf_grenade::Def *d = tf_grenade::DefFor( WEAPON_FLASHBANG );
+	const int idx = d ? CBasePlayer::GetAmmoIndex( d->ammoName ) : -1;
+	return idx >= 0 ? pl->AmmoInventory( idx ) : 0;
+}
+
+bool IsBot( CBasePlayer *pl ) { return ( pl->pev->flags & FL_FAKECLIENT ) != 0; }
+
+void EquipOne( CBasePlayer *pl )
+{
+	const bool ghostTeam = tf_ghost_server::IsGhostTeam( pl );
+	const bool bot = IsBot( pl );
+	const bool shieldOk = tf_ghost_rules::ShieldAllowedOn( STRING( gpGlobals->mapname ));
+	const Carry c = Inventory( pl );
+	const int n = pl->entindex();
+	const char *kind = ghostTeam ? ( bot ? "rebel-bot" : "rebel-human" ) : ( bot ? "special-force-bot" : "special-force-human" );
+	ALERT( at_console, "TFGHOSTTEST equip player=%d kind=%s guns=%d frags=%d flash=%d flashAmmo=%d shield=%d knife=%d c4=%d armour=%d items=%s\n", n, kind, c.guns, c.frags, c.flash, FlashCount( pl ), c.shield, c.knife, c.c4,
+		(int)pl->pev->armorvalue, c.list );
+	if( !pl->IsAlive())
+		return;
+	if( ghostTeam )
+	{
+		Check( c.guns == 0 && c.frags == 0 && c.others == 0, "%s %d carries no gun, no explosive grenade, no tool", kind, n );
+		Check( c.knife >= 1, "%s %d carries the knife", kind, n );
+		Check( (int)pl->pev->armorvalue == 0, "%s %d has no armour (%d)", kind, n, (int)pl->pev->armorvalue );
+		if( bot )
+			Check( c.shield == 0 && FlashCount( pl ) == tf_ghost_rules::kGhostBotFlashbangs && c.flash == 1, "%s %d carries exactly %d flashbang and no shield (flash=%d shield=%d)", kind, n, tf_ghost_rules::kGhostBotFlashbangs, FlashCount( pl ), c.shield );
+		else
+			Check( c.shield == 0 || shieldOk, "%s %d: a shield only where the map allows it (shield=%d, allowed=%d)", kind, n, c.shield, shieldOk ? 1 : 0 );
+	}
+	else
+		Check( c.guns >= 1 || c.shield >= 1, "%s %d keeps his normal loadout (guns=%d shield=%d)", kind, n, c.guns, c.shield );
+}
+
+void CmdEquip( void )
+{
+	if( CMD_ARGC() > 2 )
+	{
+		CBasePlayer *p = PlayerAt( atoi( CMD_ARGV( 2 )));
+		if( !p ) { Check( false, "no such client" ); return; }
+		EquipOne( p );
+		return;
+	}
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		if( CBasePlayer *p = PlayerAt( i ))
+			EquipOne( p );
+}
+
+// give by the real touch path (GiveNamedItem spawns the item at the player and touches it), return whether he carries it afterwards
+bool Touch( CBasePlayer *pl, const char *classname )
+{
+	if( pl->HasNamedPlayerItem( classname ))
+		return false;	// the caller removes it first
+	pl->GiveNamedItem( classname );
+	const bool got = pl->HasNamedPlayerItem( classname ) ? true : false;
+	// a refused item stays on the floor at his feet: clear it
+	for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, classname )) != nullptr; )
+		if( !e->pev->owner )
+			UTIL_Remove( e );
+	return got;
+}
+
+void RemoveClass( CBasePlayer *pl, const char *classname )
+{
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t], *next = nullptr; it; it = next )
+		{
+			next = it->m_pNext;
+			if( !strcmp( STRING( it->pev->classname ), classname ))
+			{
+				if( pl->m_pActiveItem == it && g_pGameRules )
+					g_pGameRules->GetNextBestWeapon( pl, it );
+				pl->RemovePlayerItem( it );
+				it->Kill();
+			}
+		}
+}
+
+void CmdPickup( void )
+{
+	CBasePlayer *pl = PlayerAt( CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 1 );
+	if( !pl || !pl->IsAlive())
+	{
+		Check( false, "pickup needs a living client" );
+		return;
+	}
+	const bool ghostTeam = tf_ghost_server::IsGhostTeam( pl );
+	const bool shieldOk = tf_ghost_rules::ShieldAllowedOn( STRING( gpGlobals->mapname ));
+	const int n = pl->entindex();
+	ALERT( at_console, "TFGHOSTTEST pickup player=%d ghostTeam=%d shieldAllowed=%d\n", n, ghostTeam ? 1 : 0, shieldOk ? 1 : 0 );
+	if( !ghostTeam )
+	{
+		RemoveClass( pl, "weapon_ak47" );
+		Check( Touch( pl, "weapon_ak47" ), "special force player %d picks up a gun as before", n );
+		RemoveClass( pl, "weapon_ak47" );
+		return;
+	}
+	Check( !Touch( pl, "weapon_ak47" ), "rebel %d touching a dropped AK-47 keeps nothing", n );
+	Check( !Touch( pl, "weapon_awp" ), "rebel %d touching a dropped AWP keeps nothing", n );
+	Check( !Touch( pl, "weapon_hkusp" ), "rebel %d touching a dropped pistol keeps nothing", n );
+	RemoveClass( pl, "weapon_m61" );
+	Check( !Touch( pl, "weapon_m61" ), "rebel %d touching an M61 (explosive grenade) refuses it", n );
+
+	// an armoury AWP (item 10)
+	{
+		bool kept = false;
+		CBaseEntity *ar = CreateEntityByName( "armoury_entity" );
+		edict_t *ed = ar ? ar->edict() : nullptr;
+		if( !FNullEnt( ed ))
+		{
+			char cn[] = "armoury_entity", k[] = "item", v[] = "10";
+			KeyValueData kv = { cn, k, v, 0 };
+			DispatchKeyValue( ed, &kv );
+			ar->SetAbsOrigin( pl->GetAbsOrigin());
+			DispatchSpawn( ed );
+			CBaseEntity::Instance( ed )->Touch( pl );
+			kept = pl->HasNamedPlayerItem( "weapon_awp" ) ? true : false;
+			UTIL_Remove( CBaseEntity::Instance( ed ));
+		}
+		Check( !FNullEnt( ed ) && !kept, "rebel %d touching an armoury AWP keeps nothing", n );
+	}
+
+	// a weaponbox that another player dropped (the real drop path)
+	{
+		CBasePlayer *dropper = nullptr;
+		for( int i = 1; i <= gpGlobals->maxClients && !dropper; i++ )
+		{
+			CBasePlayer *o = PlayerAt( i );
+			if( o && o != pl && o->IsAlive() && !tf_ghost_server::IsGhostTeam( o ) && o->TF_CountItemsInSlot( 0, nullptr, 0 ) > 0 )
+				dropper = o;
+		}
+		CWeaponBox *box = nullptr;
+		if( dropper )
+		{
+			for( int t = 0; t < MAX_ITEM_TYPES && !box; t++ )
+				for( CBasePlayerItem *it = dropper->m_rgpPlayerItems[t]; it && !box; it = it->m_pNext )
+				{
+					const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( it->iWeaponID());
+					if( we && IsGun( we->weaponClass ) && dropper->TF_DropItem( it, false ))
+					{
+						for( CBaseEntity *e = nullptr; ( e = UTIL_FindEntityByClassname( e, "weaponbox" )) != nullptr; )
+							if( e->pev->owner == dropper->edict())
+								box = (CWeaponBox *)e;
+						break;
+					}
+				}
+		}
+		if( box )
+		{
+			const Carry before = Inventory( pl );
+			box->SetAbsOrigin( pl->GetAbsOrigin());
+			box->SetAbsVelocity( g_vecZero );
+			box->m_flDropperNoTakeUntil = 0.0f;
+			box->pev->flags |= FL_ONGROUND;
+			DispatchTouch( box->edict(), pl->edict());
+			const Carry after = Inventory( pl );
+			Check( after.guns == before.guns, "rebel %d touching a weaponbox of player %d keeps no gun (guns %d -> %d)", n, dropper->entindex(), before.guns, after.guns );
+			UTIL_Remove( box );
+		}
+		else
+			ALERT( at_console, "TFGHOSTTEST skip weaponbox (no other living player with a gun to drop)\n" );
+	}
+
+	// the flashbang is taken (when he already carries one it stays, within the carry limit)
+	{
+		RemoveClass( pl, "weapon_flashbang" );
+		Check( Touch( pl, "weapon_flashbang" ), "rebel %d picks up a flashbang", n );
+	}
+	// the shield: taken on de_ / cs_, refused on as_
+	{
+		RemoveClass( pl, "weapon_ballisticshield" );
+		const bool got = Touch( pl, "weapon_ballisticshield" );
+		Check( got == shieldOk, "rebel %d %s a shield (map allows=%d)", n, got ? "picks up" : "refuses", shieldOk ? 1 : 0 );
+	}
+	// the C4
+	{
+		const bool had = pl->HasNamedPlayerItem( "weapon_c4" ) ? true : false;
+		RemoveClass( pl, "weapon_c4" );
+		const bool got = Touch( pl, "weapon_c4" );
+		Check( got, "rebel %d picks up and carries the C4 (had it before=%d)", n, had ? 1 : 0 );
+	}
+}
+
+void Cmd_TestGhost_f( void )
+{
+	g_passed = g_failed = 0;
+	const char *what = CMD_ARGC() > 1 ? CMD_ARGV( 1 ) : "equip";
+	if( !g_pGameRules || !tf_ghost_server::MatchOn())
+	{
+		ALERT( at_console, "TFGHOSTTEST FAIL no Ghost match (tf_mode ghost on a de_ / cs_ / as_ map, multiplayer)\n" );
+		return;
+	}
+	if( !strcmp( what, "equip" ))
+		CmdEquip();
+	else if( !strcmp( what, "pickup" ))
+		CmdPickup();
+	else
+	{
+		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup)\n", what );
+		return;
+	}
+	ALERT( at_console, "tf_test_ghost %s: %d passed, %d failed\n", what, g_passed, g_failed );
+}
+}
+
+void TF_GhostEquip_RegisterTest( void )
+{
+	g_engfuncs.pfnAddServerCommand( "tf_test_ghost", Cmd_TestGhost_f );
+}
+#endif // TF_DEV_TESTS

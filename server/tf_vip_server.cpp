@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "tf_vip_server.h"
 #include "tf_vip_rules.h"
+#include "tf_ghost_server.h"
 #include "tf_loadout_server.h"
 #include "tf_mode.h"
 #include "weapons/tf_weapon_registry.h"
@@ -92,6 +93,11 @@ bool RefusesBanned( CBasePlayer *pl, int weaponId, const char *classname )
 {
 	if( !Banned( pl, weaponId ))
 		return false;
+	if( tf_ghost_server::IsGhostTeam( pl ))	// P15cf.6 (D6.3): a Ghost Rebel's refusal has its own line
+	{
+		tf_ghost_server::LogPickupRefused( pl, classname );
+		return true;
+	}
 	static float s_next = 0.0f;
 	if( gpGlobals->time >= s_next || gpGlobals->time < s_next - 5.0f )
 	{

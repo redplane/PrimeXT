@@ -754,7 +754,10 @@ static void Cmd_TestGive_f( void )
 		return;
 	CBasePlayer *pPlayer = TestClientArg( 1 );
 	if ( pPlayer )
+	{
+		tf_ghost_server::DevGrantScope devGrant;	// P15cf.6 (D6.6): evidence runs may give a Ghost Rebel anything (test build only)
 		pPlayer->GiveNamedItem( CMD_ARGV( 2 ));
+	}
 }
 
 // tf_test_gunprops <client#>: P15az.4, logs the magazine and reserve properties of the gun the client holds

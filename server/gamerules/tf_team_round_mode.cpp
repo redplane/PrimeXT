@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_team.h"
 #include "tf_locked_server.h"
+#include "tf_ghost_server.h"
 
 extern cvar_t mp_roundtime_cvar, mp_freezetime_cvar, tf_rounds_target_cvar, mp_round_restart_delay_cvar;	// tf_mode.cpp (P15f round settings)
 extern void respawn( CBaseEntity *pClient, BOOL fCopyCorpse );
@@ -49,6 +50,11 @@ bool CTeamRoundModeBase::Frozen( void )
 bool CTeamRoundModeBase::FPlayerCanRespawn( CBasePlayer *pl, bool defaultAnswer )
 {
 	return m_phase == Phase::Idle ? defaultAnswer : false;
+}
+
+bool CTeamRoundModeBase::WeaponBanned( const CBasePlayer *pl, int weaponId ) const
+{
+	return tf_ghost_server::WeaponBanned( pl, weaponId );	// P15cf.6 (D6.3): false outside a Ghost match and for the Special Force
 }
 
 bool CTeamRoundModeBase::SkipSpawnLoadout( CBasePlayer *pl )
