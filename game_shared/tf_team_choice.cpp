@@ -63,7 +63,7 @@ Choice FromUserInfo( const char *value )
 
 bool RowActiveForCreate( tf_create_server::GamePlay g )
 {
-	return g == tf_create_server::GamePlay::Default || g == tf_create_server::GamePlay::TeamDeathmatch;
+	return g == tf_create_server::GamePlay::Default || g == tf_create_server::GamePlay::TeamDeathmatch || g == tf_create_server::GamePlay::Ghost;	// P15cf.2
 }
 
 bool RowActiveForJoin( bool answered, tf_handshake::Gameplay g )

@@ -23,6 +23,7 @@ const char *ModeName( Mode m )
 	case Mode::Default: return "Default";
 	case Mode::TeamDeathmatch: return "Team Deathmatch";
 	case Mode::FreeForAll: return "Free for all";
+	case Mode::Ghost: return "Ghost";
 	}
 	return "";
 }
@@ -33,6 +34,7 @@ const char *ModeSetting( Mode m )
 	{
 	case Mode::TeamDeathmatch: return "tdm";
 	case Mode::FreeForAll: return "ffa";
+	case Mode::Ghost: return "ghost";
 	default: return "";
 	}
 }
@@ -42,7 +44,7 @@ bool ModeFromSaved( const char *saved, Mode &out )
 	out = Mode::Default;
 	if( !saved )
 		return false;
-	for( Mode m : { Mode::Default, Mode::TeamDeathmatch, Mode::FreeForAll } )
+	for( Mode m : { Mode::Default, Mode::TeamDeathmatch, Mode::FreeForAll, Mode::Ghost } )
 		if( !strcmp( saved, ModeName( m )))
 		{
 			out = m;
@@ -95,6 +97,8 @@ int MapEntry( const char *map, char *out, int size )
 
 bool RoundsActive( Mode m, const char *map )
 {
+	if( m == Mode::Ghost )
+		return MapFits( GamePlay::Ghost, map );	// P15cf.2: de_, cs_, as_ only
 	return m == Mode::Default && DefaultPlayFor( map ) != DefaultPlay::Deathmatch;
 }
 
@@ -211,7 +215,7 @@ StartCheck Plan( const Form &f, bool mapInstalled, StartPlan &out )
 	out.players = ( capKnown && players == f.capacity ) ? players : PlayersFromSaved( std::to_string( players ).c_str());
 	return StartCheck::Ok;
 }
-// ---- P15bs.1: game play first; P15bs.2: only three game plays ----
+// ---- P15bs.1: game play first; P15cf.2: four game plays ----
 const char *GamePlayName( GamePlay g )
 {
 	switch( g )
@@ -219,6 +223,7 @@ const char *GamePlayName( GamePlay g )
 	case GamePlay::Default: return "Default";
 	case GamePlay::TeamDeathmatch: return "Team Deathmatch";
 	case GamePlay::FreeForAll: return "Free For All";
+	case GamePlay::Ghost: return "Ghost";
 	default: break;
 	}
 	return "";
@@ -266,7 +271,7 @@ GamePlay GamePlayFromOld( const char *savedMode )
 
 bool IsRoundBased( GamePlay g )
 {
-	return g == GamePlay::Default;
+	return g == GamePlay::Default || g == GamePlay::Ghost;	// P15cf.2
 }
 
 Mode ModeFor( GamePlay g )
@@ -275,6 +280,8 @@ Mode ModeFor( GamePlay g )
 		return Mode::TeamDeathmatch;
 	if( g == GamePlay::FreeForAll )
 		return Mode::FreeForAll;
+	if( g == GamePlay::Ghost )
+		return Mode::Ghost;
 	return Mode::Default;
 }
 
@@ -287,6 +294,7 @@ bool MapFits( GamePlay g, const char *map )
 	case GamePlay::Default: return DefaultPlayFor( map ) != DefaultPlay::Deathmatch;
 	case GamePlay::TeamDeathmatch:
 	case GamePlay::FreeForAll:
+	case GamePlay::Ghost:	// P15cf.2: the same map rule
 	{
 		// P15cd.1 (human 2026-12-22): TDM and FFA play only de_, cs_ and as_ maps (letter case of the prefix ignored)
 		const DefaultPlay p = DefaultPlayFor( map );

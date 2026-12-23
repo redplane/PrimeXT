@@ -769,7 +769,7 @@ void CTFCreateServerMenu::DevNoMaps( void )
 
 void CTFCreateServerMenu::OpenLoadouts( bool now )
 {
-	const char *ctx = tf_vip_rules::BanContextForCreate( cs::ModeFor( CurrentPlay()) == cs::Mode::Default, CurrentMap());	// P15ba.4: banned weapons are marked for an as_ map
+	const char *ctx = tf_vip_rules::BanContextForCreate( cs::ModeFor( CurrentPlay()) == cs::Mode::Default || cs::ModeFor( CurrentPlay()) == cs::Mode::Ghost, CurrentMap());	// P15cf.2: Ghost plays the Default missions	// P15ba.4: banned weapons are marked for an as_ map
 	EngFuncs::CvarSetString( tf_vip_rules::kBanCvar, ctx );
 	Con_DPrintf( "TFCREATE loadouts ban=%s\n", ctx[0] ? ctx : "none" );
 	if( now )

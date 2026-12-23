@@ -44,7 +44,7 @@ namespace
 {
 enum { COL_LOCK = 0, COL_FAV, COL_NAME, COL_MODE, COL_MAP, COL_VERSION, COL_PLAYERS, COL_PING, COL_COUNT };
 enum { TAB_SERVERS = 0, TAB_FAVORITES, TAB_HISTORY, TAB_COUNT };
-const char *const kModes[] = { "All", "Bomb defuse", "Deathmatch", "Team Deathmatch", "Free for all", "Team rounds" };
+const char *const kModes[] = { "All", "Bomb defuse", "Deathmatch", "Team Deathmatch", "Free for all", "Team rounds", "Ghost" };
 const char *const kTabFile[] = { "", "favorite_servers.lst", "history_servers.lst" };
 const int kHistoryMax = 20;
 
@@ -200,7 +200,7 @@ const char *CTFJoinServerMenu::Cell( int line, int column )
 	case COL_LOCK: return r.password ? "gfx/shell/lock" : nullptr;
 	case COL_FAV: return r.favorite ? "gfx/shell/favorite" : nullptr;
 	case COL_NAME: snprintf( m_cell, sizeof( m_cell ), "%s%s", r.name.c_str(), r.lan ? "  (LAN)" : "" ); return m_cell;
-	case COL_MODE: return pending ? "..." : tf_handshake::GameplayName( r.answer.gameplay );
+	case COL_MODE: return pending ? "..." : tf_handshake::DisplayName( r.answer );
 	case COL_MAP: return r.map.c_str();
 	case COL_VERSION:
 		if( pending ) return "...";
@@ -238,7 +238,7 @@ void CTFJoinServerMenu::Rebuild( void )
 			switch( col )
 			{
 			case COL_NAME: c = _stricmp( x.name.c_str(), y.name.c_str()); break;
-			case COL_MODE: c = _stricmp( x.state == sl::RowState::Pending ? "~" : tf_handshake::GameplayName( x.answer.gameplay ), y.state == sl::RowState::Pending ? "~" : tf_handshake::GameplayName( y.answer.gameplay )); break;
+			case COL_MODE: c = _stricmp( x.state == sl::RowState::Pending ? "~" : tf_handshake::DisplayName( x.answer ), y.state == sl::RowState::Pending ? "~" : tf_handshake::DisplayName( y.answer )); break;
 			case COL_MAP: c = _stricmp( x.map.c_str(), y.map.c_str()); break;
 			case COL_VERSION: c = tf_version::Compare( x.answer.version, y.answer.version ); break;
 			case COL_PLAYERS: c = x.players - y.players; break;
@@ -937,7 +937,7 @@ std::string CTFJoinServerMenu::State( void )
 		if( r.state != sl::RowState::Pending )
 			tf_version::Format( r.answer.version, ver, sizeof( ver ));
 		snprintf( buf, sizeof( buf ), "\nTFJOINROW addr=%s name=\"%s\" mode=\"%s\" map=%s version=%s players=%d/%d ping=%d state=%s lan=%d lock=%d fav=%d", r.address.c_str(), r.name.c_str(),
-			r.state == sl::RowState::Pending ? "..." : tf_handshake::GameplayName( r.answer.gameplay ), r.map.c_str(), ver, r.players, r.maxPlayers, r.ping,
+			r.state == sl::RowState::Pending ? "..." : tf_handshake::DisplayName( r.answer ), r.map.c_str(), ver, r.players, r.maxPlayers, r.ping,
 			r.state == sl::RowState::Pending ? "pending" : ( r.state == sl::RowState::Ok ? "ok" : "greyed" ), r.lan ? 1 : 0, r.password ? 1 : 0, r.favorite ? 1 : 0 );
 		out += buf;
 	}
@@ -960,7 +960,7 @@ std::string tf_join_server_menu::Dev( const char *action, const char *a, const c
 	if( act == "filter" )
 	{
 		// the mode name, or an alias without spaces (an evidence config cannot nest quotes): all, bomb, dm, tdm, ffa
-		const char *mode = va == "bomb" ? "Bomb defuse" : ( va == "dm" ? "Deathmatch" : ( va == "rounds" ? "Team rounds" : va == "tdm" ? "Team Deathmatch" : ( va == "ffa" ? "Free for all" : ( va == "all" ? "All" : va.c_str()))));
+		const char *mode = va == "bomb" ? "Bomb defuse" : ( va == "dm" ? "Deathmatch" : ( va == "rounds" ? "Team rounds" : va == "tdm" ? "Team Deathmatch" : ( va == "ffa" ? "Free for all" : ( va == "ghost" ? "Ghost" : ( va == "all" ? "All" : va.c_str())))));
 		m->SetModeFilter( mode );
 		return "ok";
 	}

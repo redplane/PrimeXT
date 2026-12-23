@@ -8,6 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 */
 
 #include "tf_map_vote.h"
+#include "tf_game_mode.h"
 #include <algorithm>
 #include <stdio.h>
 #include <stdlib.h>
@@ -157,6 +158,7 @@ tf_create_server::GamePlay CurrentPlay( const char *tfModeSetting )
 	{
 		if( !strcmp( tfModeSetting, "tdm" )) return tf_create_server::GamePlay::TeamDeathmatch;
 		if( !strcmp( tfModeSetting, "ffa" )) return tf_create_server::GamePlay::FreeForAll;
+		if( tf_game_mode::IsGhostSetting( tfModeSetting )) return tf_create_server::GamePlay::Ghost;	// P15cf.2
 	}
 	return tf_create_server::GamePlay::Default;
 }

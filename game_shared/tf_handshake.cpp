@@ -54,6 +54,11 @@ Gameplay GameplayFor( tf_game_mode::Mode m )
 	}
 }
 
+const char *DisplayName( const Answer &a )
+{
+	return a.ghost ? "Ghost" : GameplayName( a.gameplay );
+}
+
 int TriesAllowed( bool knownAlive )
 {
 	return knownAlive ? kTriesKnownAlive : kTries;
@@ -125,6 +130,8 @@ bool ParseAnswer( const char *info, Answer &out )
 		return false;
 	if( !GameplayFromName( gp, a.gameplay ) || !HexId( id ))
 		return false;
+	char gh[8];
+	a.ghost = InfoValue( info, kGhostKey, gh, sizeof( gh )) && !strcmp( gh, "1" );	// P15cf.2: optional
 	memcpy( a.id, id, 16 );
 	a.id[16] = '\0';
 	out = a;

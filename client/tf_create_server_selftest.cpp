@@ -167,8 +167,8 @@ void TestPlan( void )
 void TestGamePlays( void )
 {
 	Check( !strcmp( GamePlayName( GamePlay::Default ), "Default" ) && !strcmp( GamePlayName( GamePlay::TeamDeathmatch ), "Team Deathmatch" ) && !strcmp( GamePlayName( GamePlay::FreeForAll ), "Free For All" )
-		&& !strcmp( GamePlayName( GamePlay::Count ), "" ) && !strcmp( GamePlayName( (GamePlay)9 ), "" ) && (int)GamePlay::Count == 3,
-		"GamePlayName: the three labels, empty out of range" );
+		&& !strcmp( GamePlayName( GamePlay::Ghost ), "Ghost" ) && !strcmp( GamePlayName( GamePlay::Count ), "" ) && !strcmp( GamePlayName( (GamePlay)9 ), "" ) && (int)GamePlay::Count == 4,
+		"GamePlayName: the four labels (P15cf.2: Ghost), empty out of range" );
 	bool ok = true;
 	for( int i = 0; i < (int)GamePlay::Count; i++ )
 	{
@@ -193,6 +193,44 @@ void TestGamePlays( void )
 	Check( IsRoundBased( GamePlay::Default ) && !IsRoundBased( GamePlay::TeamDeathmatch ) && !IsRoundBased( GamePlay::FreeForAll ), "IsRoundBased: only Default" );
 	Check( ModeFor( GamePlay::Default ) == Mode::Default && ModeFor( GamePlay::TeamDeathmatch ) == Mode::TeamDeathmatch && ModeFor( GamePlay::FreeForAll ) == Mode::FreeForAll && kDefaultGamePlay == GamePlay::Default,
 		"ModeFor: Default, TDM, FFA; default game play Default" );
+}
+
+// P15cf.2: the fourth game play
+const Setting *Find( const GamePlan &p, const char *name );
+bool Is( const GamePlan &p, const char *name, const char *value );
+void TestGhostPlay( void )
+{
+	GamePlay g = GamePlay::Default;
+	Check( GamePlayFromSaved( "ghost", g ) && g == GamePlay::Ghost && GamePlayFromSaved( "GHOST", g ) && g == GamePlay::Ghost && GamePlayFromSaved( "Ghost", g ) && g == GamePlay::Ghost,
+		"Ghost: GamePlayFromSaved reads the saved label in any case" );
+	g = GamePlay::Ghost;
+	Check( GamePlayFromSaved( "Default", g ) && g == GamePlay::Default && GamePlayFromSaved( "Team Deathmatch", g ) && g == GamePlay::TeamDeathmatch && GamePlayFromSaved( "Free For All", g ) && g == GamePlay::FreeForAll,
+		"Ghost: the three old saved values load as before" );
+	Check( !strcmp( ModeName( Mode::Ghost ), "Ghost" ) && !strcmp( ModeSetting( Mode::Ghost ), "ghost" ) && ModeFor( GamePlay::Ghost ) == Mode::Ghost, "Ghost: mode name, setting ghost, ModeFor" );
+	Mode m = Mode::Default;
+	Check( ModeFromSaved( "Ghost", m ) && m == Mode::Ghost, "Ghost: ModeFromSaved" );
+	Check( IsRoundBased( GamePlay::Ghost ), "Ghost: round based" );
+	Check( RoundsActive( Mode::Ghost, "de_x" ) && RoundsActive( Mode::Ghost, "CS_office" ) && RoundsActive( Mode::Ghost, "as_oilrig" ) && !RoundsActive( Mode::Ghost, "fy_x" )
+		&& !RoundsActive( Mode::Ghost, "aim_x" ) && !RoundsActive( Mode::Ghost, "crossfire" ) && !RoundsActive( Mode::Ghost, nullptr ) && RoundsActive( Mode::Default, "fy_x" ), "Ghost: RoundsActive de_ cs_ as_ only" );
+	const char *const fit[] = { "de_dust2_cz", "CS_office", "as_oilrig", "DE_Nuke" };
+	const char *const nofit[] = { "fy_iceworld", "aim_map", "crossfire", "tf_arena", "es_x", "", nullptr };
+	bool ok = true;
+	for( const char *m2 : fit ) ok = ok && MapFits( GamePlay::Ghost, m2 );
+	for( const char *m2 : nofit ) ok = ok && !MapFits( GamePlay::Ghost, m2 );
+	Check( ok, "Ghost: MapFits de_ cs_ as_ (any case) yes; fy_ aim_ others empty nullptr no" );
+	GameForm f = { "Ghosts", GamePlay::Ghost, "de_dust2_cz", 7, 8, "", "2:20", 100, 10, true, 2 };
+	GamePlan p;
+	ok = PlanGame( f, true, p ) == StartCheck::Ok && p.settings.size() == 8 && p.roundSeconds == 140 && p.play == GamePlay::Ghost;
+	const char *const names[8] = { "tf_mode", "tf_rounds_target", "mp_roundtime", "tf_bot_quota_mode", "tf_bot_quota", "tf_bot_auto_kick", "tf_bot_difficulty", "tf_spectate_mode" };
+	for( size_t i = 0; ok && i < 8; i++ ) ok = p.settings[i].name == names[i];
+	Check( ok && Is( p, "tf_mode", "ghost" ) && Is( p, "tf_rounds_target", "7" ) && fabs( atof( p.settings[2].value.c_str()) * 60.0 - 140.0 ) < 0.01 && p.base.modeSetting == "ghost"
+		&& !Find( p, "mp_tdm_killlimit" ) && !Find( p, "mp_ffa_fraglimit" ), "Ghost: PlanGame sends tf_mode ghost and the Default round settings" );
+	f.roundTime = "9:01";
+	Check( PlanGame( f, true, p ) == StartCheck::BadRoundTime, "Ghost: PlanGame checks the round time" );
+	f.roundTime = "2:30"; f.map = "fy_x";
+	Check( PlanGame( f, true, p ) == StartCheck::MapNotForPlay, "Ghost: PlanGame on an fy_ map is MapNotForPlay" );
+	f.map = "cs_office";
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && Is( p, "tf_mode", "ghost" ), "Ghost: PlanGame on a cs_ map is Ok" );
 }
 
 void TestGamePlayFromOld( void )
@@ -411,6 +449,7 @@ void CreateServerSelfTest_f( void )
 	TestPlan();
 	TestGamePlays();
 	TestGamePlayFromOld();
+	TestGhostPlay();	// P15cf.2
 	TestMapFits();
 	TestRoundTime();
 	TestLimitsAndBots();

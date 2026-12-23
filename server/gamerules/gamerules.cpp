@@ -35,6 +35,7 @@
 #include "weapons/tf_carry.h"
 #include "tf_locked_server.h"
 #include "tf_handshake_server.h"
+#include "tf_ghost_server.h"
 #include "weapons/tf_grenade.h"
 #include "weapons/tf_weapon_registry.h"
 
@@ -439,6 +440,8 @@ BOOL CGameRules::IsTeamplay( void )
 
 const char *CGameRules::GetGameDescription( void )
 {
+	if( tf_ghost_server::MatchOn())
+		return tf_ghost_server::GameDescription();	// P15cf.2
 	return Mode()->GetGameDescription();
 }
 
@@ -475,6 +478,7 @@ CGameRules *InstallGameRules( void )
 
 	CGameRules *pRules = bMultiplayer ? (CGameRules *)new CHalfLifeMultiplay : (CGameRules *)new CHalfLifeRules;
 	pRules->SetMode( tf_mode::Create( res.mode ));
+	tf_ghost_server::BeginMap( res );	// P15cf.2: Ghost is an overlay on the mission mode
 	tf_handshake_server::Publish( res );	// P15ax.5: the handshake answer follows every map change
 
 	ALERT( at_console, "TFGAMERULES rules=%s deathmatch=%d mode=%s source=%s map=%s setting=\"%s\"\n",

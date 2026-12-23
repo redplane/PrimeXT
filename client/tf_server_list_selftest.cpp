@@ -125,6 +125,12 @@ void TestPasses( void )
 	Check( Model::Passes( a, "" ) && Model::Passes( b, "All" ) && Model::Passes( b, nullptr ), "Passes: empty, All and nullptr pass every row" );
 	Check( Model::Passes( a, "Bomb defuse" ) && !Model::Passes( b, "Bomb defuse" ) && Model::Passes( b, "Team Deathmatch" ) && !Model::Passes( a, "Free for all" ), "Passes: a mode passes only its rows" );
 	Check( Model::Passes( c, "Bomb defuse" ) && Model::Passes( c, "Free for all" ), "Passes: a Pending row passes every filter until its answer arrives" );
+	m.Found( "g:1", Info( "tactical-force" ), false, 1 );
+	Answer ga = Ans( Gameplay::BombDefuse, "0000000000000a03" );
+	ga.ghost = true;	// P15cf.2
+	m.Handshake( "g:1", true, ga, Verdict::Accepted );
+	const Row &gr = *m.Find( "g:1" );
+	Check( Model::Passes( gr, "Ghost" ) && !Model::Passes( gr, "Bomb defuse" ) && !Model::Passes( a, "Ghost" ), "Passes: a Ghost row passes the Ghost filter only (P15cf.2)" );
 }
 
 void TestJoin( void )

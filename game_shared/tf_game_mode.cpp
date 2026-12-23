@@ -110,12 +110,34 @@ bool HasTeams( Mode m ) { return m == Mode::BombDefuse || m == Mode::TeamDeathma
 
 bool PlaysTeamRounds( Mode m ) { return m == Mode::BombDefuse || m == Mode::Elimination || m == Mode::VipAssassination; }
 
+bool IsGhostSetting( const char *value )
+{
+	if( !value )
+		return false;
+	const char *b = value;
+	while( *b && IsSpace( *b ))
+		b++;
+	const char *e = b;
+	while( *e )
+		e++;
+	while( e > b && IsSpace( e[-1] ))
+		e--;
+	return WordIs( b, e, "ghost" );
+}
+
 Resolution Resolve( const char *setting, const char *map, bool multiplayer )
 {
 	Resolution r = { Mode::Classic, Source::Default, Missing::None, false, Mode::Classic };
 	Mode m;
 	bool known;
-	if( FromSetting( setting, m, known ))
+	const bool ghostSetting = IsGhostSetting( setting );
+	if( ghostSetting )
+	{
+		// P15cf.2: Ghost plays the map's Default mission (the prefix rows); the setting itself is a known one
+		r.mode = FromMapName( map, r.missing );
+		r.source = Source::Setting;
+	}
+	else if( FromSetting( setting, m, known ))
 	{
 		r.mode = m;
 		r.source = known ? Source::Setting : Source::SettingUnknown;
@@ -131,6 +153,12 @@ Resolution Resolve( const char *setting, const char *map, bool multiplayer )
 	{
 		r.mode = Mode::Classic;
 		r.spDowngraded = true;
+	}
+	if( ghostSetting && multiplayer )
+	{
+		const bool fits = map && ( PrefixIs( map, "de_" ) || PrefixIs( map, "cs_" ) || PrefixIs( map, "as_" ));
+		r.ghost = fits;
+		r.ghostRefused = !fits;
 	}
 	return r;
 }
