@@ -59,6 +59,8 @@ int DLLEXPORT HUD_AddEntity(int type, struct cl_entity_s *ent, const char *model
 		return 0;	// P15ca.14: the live players are not drawn while a killcam plays (the replay draws its own)
 	if( type == ET_PLAYER && tf_spectate_rules::HideWatchedBody( tf_spectate_client::WatchesInEye( ent->index ), tf_killcam_client::Active()))
 		return 0;	// P15ca.15: his own body would block the camera in first person (P15ce.3: not while a kill cam plays: the replay's victim is drawn)
+	if( type == ET_PLAYER && ent->curstate.renderfx == tf_occlusion::kRenderFxTfCameraOnly )
+		return 0;	// P15cg.2 (D2.2): a hidden ghost is sent to the Rebel spectator who watches him only for the camera (origin and angles); nothing of him is drawn
 #ifdef TF_DEV_TESTS
 	tf_killcam_client::NotePuppetPassed( type, ent );	// P15ce.3: the replay puppets that passed both filters (the final-spectate evidence)
 #endif

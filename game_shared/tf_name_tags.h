@@ -38,6 +38,21 @@ bool SendDue( Change c, float now, float lastSent );	// Set: at once; Values: no
 int Encode( const List &l, unsigned char *out, int outSize );	// the TFTags body: byte n, then n x ( index, health %, armour % ); returns the bytes written (0 when outSize < 1)
 bool Decode( const unsigned char *in, int size, List &out );	// false and out.n = 0 on a short or bad message
 
+// ---- P15cg.2 (D2.3, D2.4): the position of a hidden ghost, sent to Rebel human clients only (the TFTagPos message) so his tag can be drawn at his head ----
+constexpr float kPosGap = 0.05f, kPosMarginU = 256.0f, kPosDelay = 0.1f, kPosStale = 0.5f;
+constexpr int kMaxPos = 20, kPosBytes = 8;
+struct Pos { unsigned char index; bool ducking; float x, y, z; };
+struct PosList { int n; Pos p[kMaxPos]; };
+int EncodePos( const PosList &l, unsigned char *out, int outSize );	// byte n, then n x ( byte index, byte flags (bit 0 ducking), int16 x, y, z ); returns the bytes written (0 when outSize < 1); n clamped to what fits
+bool DecodePos( const unsigned char *in, int size, PosList &out );	// false and out.n = 0 on a short or bad message (n > kMaxPos, size != 1 + n x 8, index outside 1..kMaxSubjects)
+// does this receiver get the position of this subject? viewerRebel: the receiver's team is Rebel; subjectGhost: a living ghost; inTagList: the subject is in the receiver's TFTags list;
+// dist: from the receiver's view origin to the subject's origin (NaN false)
+bool HiddenPosFor( bool matchOn, bool viewerRebel, bool viewerIsBot, bool subjectGhost, bool inTagList, bool isSelf, bool isWatched, float dist );
+struct PosTrack { bool hasA = false, hasB = false; float tA = 0.0f, tB = 0.0f; Pos a = {}, b = {}; };
+void PushPos( PosTrack &t, const Pos &p, float now );	// B becomes A, p becomes B
+// the position at now - kPosDelay, linear between A and B (clamped to them, no extrapolation); false when there is no sample or B is older than kPosStale
+bool PosAt( const PosTrack &t, float now, float out[3], bool &ducking );
+
 enum class Skip : unsigned char { None = 0, Self, Watched, NotInPacket, NoDraw, ShadowOnly, Spectator, NoTeam, BehindCamera, OffScreen, TooFar, Blocked };
 const char *SkipName( Skip s );
 struct Candidate
@@ -46,6 +61,7 @@ struct Candidate
 	bool inPacket, noDraw, shadowOnly, spectator, hasTeamColour, behindCamera, labelOnScreen;
 	float distance;
 	bool traceClear;
+	bool cameraOnly = false;	// P15cg.2 (D2.4): the entity is the camera-only one of a hidden ghost: the player this spectator watches
 };
 Skip Classify( const Candidate &c );	// the first failing check, in the order of Skip; distance > kMaxRangeU -> TooFar
 // true when the tags may be drawn this frame

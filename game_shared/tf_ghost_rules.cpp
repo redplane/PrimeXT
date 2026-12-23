@@ -143,9 +143,17 @@ int ViewModelAmt( const GhostLook &g )
 
 int RenderAmtFor( View v, const GhostLook &g )
 {
-	if( v == View::Teammate )
-		return RenderAmt( kTeammateOpacity );
+	(void)v;	// P15cg.2 (human 2026-12-24): a Rebel teammate sees a ghost exactly as the Special Force do (the P15cf.7 40 % teammate view is gone)
 	const float o = EnemyOpacity( g );
 	return o < 0.0f ? -1 : RenderAmt( o );
+}
+
+Send SendFor( View v, const GhostLook &g, bool hostWatchesThisGhost, int &renderAmt )
+{
+	const int a = RenderAmtFor( v, g );
+	if( a < 0 )
+		return ( v == View::Teammate && hostWatchesThisGhost ) ? Send::CameraOnly : Send::NotSent;	// only a Rebel spectator's camera needs the (undrawn) entity of a still ghost; the Special Force rule (D7.7) is kept
+	renderAmt = a;
+	return Send::Faded;
 }
 }

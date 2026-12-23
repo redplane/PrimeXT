@@ -329,14 +329,19 @@ SendDecision Decide( const edict_t *host, const edict_t *ent, int &renderAmt )
 	tf_ghost_rules::GhostLook look = LookOf( pl, idx );
 	if( reveal == 2 )
 		look.still = false;
-	const int amt = tf_ghost_rules::RenderAmtFor( view, look );
-	const char *state = look.still ? "still" : ( look.sinceStrike < tf_ghost_rules::kStrikeShowSeconds ? "strike" : "faded" );
+	int amt = 0;
+	const bool watches = view == tf_ghost_rules::View::Teammate && hostIdx > 0 && tf_spectate::WatchedPlayer( AsPlayer( host )) == idx;
+	const tf_ghost_rules::Send send = tf_ghost_rules::SendFor( view, look, watches, amt );
+	const char *state = send == tf_ghost_rules::Send::CameraOnly ? "camera"
+		: look.still ? "still" : ( look.sinceStrike < tf_ghost_rules::kStrikeShowSeconds ? "strike" : "faded" );
 	if( hostIdx > 0 && hostIdx < kMaxP && ( gpGlobals->time >= g_lastViewLog[idx][hostIdx] + 1.0f || gpGlobals->time < g_lastViewLog[idx][hostIdx] ))
 	{
 		g_lastViewLog[idx][hostIdx] = gpGlobals->time;
 		ALERT( at_console, "TFGHOST view ghost=%d client=%d view=%s state=%s amt=%d\n", idx, hostIdx, view == tf_ghost_rules::View::Enemy ? "enemy" : "teammate", state, amt < 0 ? 0 : amt );
 	}
-	if( amt < 0 )
+	if( send == tf_ghost_rules::Send::CameraOnly )
+		return SendDecision::CameraOnly;
+	if( send == tf_ghost_rules::Send::NotSent )
 		return SendDecision::NotSent;
 	renderAmt = amt;
 	return SendDecision::Faded;

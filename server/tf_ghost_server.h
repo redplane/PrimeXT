@@ -31,9 +31,10 @@ void LogPickupRefused( const CBasePlayer *pl, const char *classname );
 // ---- P15cf.7: the ghost's visibility (D7.1 - D7.10). Pure rules: game_shared/tf_ghost_rules ----
 void Frame( void );	// StartFrame: the "still" tracking of every living ghost (D7.1); logs "TFGHOST still player=<n> on|off speed=<u/s>"
 void OnStrike( CBasePlayer *pl );	// tf_player_melee: a slash or a stab started (the ghost is shown at 10 % for 1 s)
-enum class SendDecision : unsigned char { NotGhost = 0, NotSent, Faded };
+enum class SendDecision : unsigned char { NotGhost = 0, NotSent, Faded, CameraOnly };	// P15cg.2 (D2.2): CameraOnly appended
 // D7.4: what a client gets of this entity: NotGhost (not a living ghost, or the ghost's own client: nothing changes), NotSent (a still ghost for a Special Force / no-team viewer: the entity is
-// not in the packet at all) or Faded (renderAmt: 13 - 26 for the Special Force view, 102 for a Rebel viewer; the caller sets rendermode kRenderTransTexture and EF_NOSHADOW)
+// not in the packet at all), Faded (renderAmt 13 - 26; P15cg.2: the same for a Rebel viewer; the caller sets rendermode kRenderTransTexture and EF_NOSHADOW) or
+// CameraOnly (a Rebel spectator whose camera watches this still ghost: sent with renderfx 74, renderamt 0 and no gear, never drawn; the stock spectator camera needs the entity)
 SendDecision Decide( const edict_t *host, const edict_t *ent, int &renderAmt );
 // D7.5: a living ghost casts no shadow for any viewer, a ghost's own client included (the caller sets EF_NOSHADOW whatever Decide says)
 bool NoShadow( const edict_t *ent );

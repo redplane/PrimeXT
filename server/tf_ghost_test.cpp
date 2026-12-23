@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_ghost_server.h"
+#include "tf_spectate.h"
 #include "tf_ghost_rules.h"
 #include "tf_teams.h"
 #include "weapons/tf_weapon_registry.h"
@@ -307,7 +308,7 @@ void CmdView( void )
 	if( rebel2 )
 	{
 		amt = 0;
-		Check( tf_ghost_server::Decide( rebel2->edict(), he, amt ) == SendDecision::Faded && amt == 102, "a Rebel teammate gets the still ghost at 102 (40 %%)" );
+		Check( tf_ghost_server::Decide( rebel2->edict(), he, amt ) == SendDecision::NotSent, "a Rebel teammate does not get the still ghost either (the Special Force rule, P15cg.2)" );
 	}
 	Check( tf_ghost_server::Decide( he, he, amt ) == SendDecision::NotGhost, "the ghost's own client is untouched" );
 	Check( tf_ghost_server::NoShadow( he ), "a still ghost casts no shadow" );
@@ -337,7 +338,23 @@ void CmdView( void )
 	if( rebel2 )
 	{
 		set( 250.0f, true, false );
-		Check( tf_ghost_server::Decide( rebel2->edict(), he, amt ) == SendDecision::Faded && amt == 102, "a Rebel teammate gets the running ghost at 102 too" );
+		{ const bool d = tf_ghost_server::Decide( rebel2->edict(), he, amt ) == SendDecision::Faded; Check( d && amt == 26, "a Rebel teammate gets the running ghost at 26, as the Special Force (amt=%d)", amt ); }
+		set( 0, true, false );
+		tf_ghost_server::OnStrike( ghost );
+		tf_ghost_server::DevSetState( ghost, true, now );
+		{ const bool d = tf_ghost_server::Decide( rebel2->edict(), he, amt ) == SendDecision::Faded; Check( d && amt == 26, "a Rebel teammate gets the striking still ghost at 26 (amt=%d)", amt ); }
+	}
+	// P15cg.2: every other Rebel host (alive, dead or spectating) gets what the Special Force host gets; a Rebel spectator whose camera watches a still ghost gets the camera-only entity
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *h = PlayerAt( i );
+		if( !h || h == ghost || h->m_tfTeam != tf_teams::Team::Rebel ) continue;
+		const bool watches = tf_spectate::WatchedPlayer( h ) == ghost->entindex();
+		int sfAmt = 0, hAmt = 0;
+		const SendDecision sfd = tf_ghost_server::Decide( se, he, sfAmt );
+		const SendDecision d = tf_ghost_server::Decide( h->edict(), he, hAmt );
+		const SendDecision want = watches && sfd == SendDecision::NotSent ? SendDecision::CameraOnly : sfd;
+		Check( d == want && ( d != SendDecision::Faded || hAmt == sfAmt ), "Rebel host %d (alive=%d spectating=%d watches this ghost=%d) gets what Special Force gets (%d, amt %d)", i, h->IsAlive() ? 1 : 0, tf_spectate::IsSpectating( h ) ? 1 : 0, watches ? 1 : 0, (int)d, hAmt );
 	}
 	Check( !TFRadar_IsSpottedBy( sf, ghost ), "a ghost is never spotted by a Special Force player (minimap, bots)" );
 	Check( !tf_ghost_server::IsGhostEdict( sf->edict()), "a Special Force player is not a ghost" );

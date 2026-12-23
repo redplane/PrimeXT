@@ -482,7 +482,7 @@ void BeginGrace( int i )
 }
 
 // P15cf.7 (D7.8): the track and shot chunks for a watcher of this view. The killer's track (the camera) is never cut. Enemy view: the samples of a still ghost (renderAmt 255) are left out and
-// a moving ghost keeps its 5 - 10 %; Teammate view: every ghost sample is at 40 %.
+// a moving ghost keeps its 5 - 10 %; P15cg.2 (human 2026-12-24): the Rebel (Teammate) stream is the same as the Enemy one.
 void EncodeTracks( const Build &b, tf_ghost_rules::View view, std::vector<std::vector<unsigned char>> &out )
 {
 	for( const Found &f : b.found )
@@ -494,8 +494,7 @@ void EncodeTracks( const Build &b, tf_ghost_rules::View view, std::vector<std::v
 			Sample y = x;
 			if( f.slot != b.killer && x.renderAmt != 0 )
 			{
-				if( view == tf_ghost_rules::View::Enemy ) { if( x.renderAmt == tf_ghost_rules::kRenderAmtStill ) continue; }
-				else y.renderAmt = (unsigned char)tf_ghost_rules::RenderAmt( tf_ghost_rules::kTeammateOpacity );
+				if( x.renderAmt == tf_ghost_rules::kRenderAmtStill ) continue;
 			}
 			// P15cg.3 (D3.6): the killer keeps his own recorded view model amount (0 opaque, 255 not drawn, 13 - 26 faded); he is never cut
 			samples.push_back( y );

@@ -30,7 +30,7 @@ int FilterLoadout( tf_loadout_choice::Loadout &l, bool shieldAllowed );
 constexpr float kStillSpeed = 5.0f;		// u/s: horizontal speed (relative to the ground he stands on) below this is "still"
 constexpr float kStillHold = 0.3f;		// s: below kStillSpeed this long before he counts as still (no flicker); leaving it, he is not still at once
 constexpr float kStrikeShowSeconds = 1.0f;	// s: a knife slash or stab shows him at the strike opacity for this long, even when still
-constexpr float kEnemyMinOpacity = 0.05f, kEnemyMaxOpacity = 0.10f, kTeammateOpacity = 0.40f;
+constexpr float kEnemyMinOpacity = 0.05f, kEnemyMaxOpacity = 0.10f;	// P15cg.2 (human 2026-12-24): no teammate opacity; every viewer, a Rebel too, gets the Special Force view
 constexpr int kRenderAmtStill = 255;		// kill-cam marker: a still ghost, not drawn (not sent) for an enemy watcher
 constexpr float kGhostGapSeconds = 0.2f;	// kill cam: two recorded samples of a ghost further apart than this have a cut between them (the puppet is not drawn across it)
 enum class View : unsigned char { Enemy = 0, Teammate };
@@ -48,5 +48,9 @@ float MaxSpeedCvarRaise( bool matchOn, float current );
 // P15cg.3 (D3.2): the ghost's own view model amount: 0 (not drawn) when EnemyOpacity < 0 (still), else RenderAmt( EnemyOpacity( g )): the Special Force view of him
 int ViewModelAmt( const GhostLook &g );
 int RenderAmt( float opacity );	// round( 255 x opacity ), clamped 0..255
-int RenderAmtFor( View v, const GhostLook &g );	// -1 = not sent; else the renderamt (Teammate 102, whatever the ghost does)
+int RenderAmtFor( View v, const GhostLook &g );	// -1 = not sent; else the renderamt (13 - 26, still -1; P15cg.2: the Teammate view is the same as the Enemy view)
+// P15cg.2 (D2.1, D2.2): what a viewer is sent of a living ghost: NotSent (still) or Faded with the renderamt (13 - 26), the same for the Teammate and the Enemy view. The one difference: a Rebel
+// spectator whose camera watches a still ghost gets CameraOnly (an entity nobody draws; the stock camera needs it, and the Rebel spectators watch their teammates all the time). Enemy: D7.7 kept.
+enum class Send : unsigned char { NotSent = 0, Faded, CameraOnly };
+Send SendFor( View v, const GhostLook &g, bool hostWatchesThisGhost, int &renderAmt );
 }

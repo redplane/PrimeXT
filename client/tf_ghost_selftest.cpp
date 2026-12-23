@@ -178,10 +178,31 @@ void TestRenderAmt( void )
 	using namespace tf_ghost_rules;
 	Check( RenderAmt( 0.05f ) == 13 && RenderAmt( 0.10f ) == 26 && RenderAmt( 0.40f ) == 102 && RenderAmt( -1.0f ) == 0 && RenderAmt( 2.0f ) == 255, "TestRenderAmt: 5 % -> 13, 10 % -> 26, 40 % -> 102, clamped to 0..255" );
 	GhostLook still = { true, false, true, 0.0f, 1000.0f }, run = { false, false, true, 250.0f, 1000.0f }, shieldRun = { false, false, true, 199.15f, 1000.0f }, walk = { false, false, true, 60.0f, 1000.0f }, slash = { true, false, true, 0.0f, 0.2f };
-	Check( RenderAmtFor( View::Teammate, still ) == 102 && RenderAmtFor( View::Teammate, run ) == 102 && RenderAmtFor( View::Teammate, slash ) == 102, "TestRenderAmt: a Rebel teammate sees 102 still, running and slashing" );
+	Check( RenderAmtFor( View::Teammate, still ) == -1 && RenderAmtFor( View::Teammate, run ) == 26 && RenderAmtFor( View::Teammate, slash ) == 26 && RenderAmtFor( View::Teammate, walk ) == 13, "TestRenderAmt: a Rebel teammate sees what the Special Force see: still -1, running 26, slashing 26, walking 13 (P15cg.2, human 2026-12-24; was 102)" );
+	Check( RenderAmtFor( View::Teammate, shieldRun ) == RenderAmtFor( View::Enemy, shieldRun ) && RenderAmtFor( View::Teammate, still ) == RenderAmtFor( View::Enemy, still ), "TestRenderAmt: the Teammate view equals the Enemy view" );
 	Check( RenderAmtFor( View::Enemy, still ) == -1, "TestRenderAmt: Enemy view of a still ghost is not sent" );
 	Check( RenderAmtFor( View::Enemy, walk ) == 13 && RenderAmtFor( View::Enemy, run ) == 26 && RenderAmtFor( View::Enemy, slash ) == 26, "TestRenderAmt: Enemy walking 13, running 26, slashing 26" );
 	Check( RenderAmtFor( View::Enemy, shieldRun ) == 22, "TestRenderAmt: Enemy view of a shield ghost at full run (199.15 u/s, 8.6 %) is 22" );
+}
+
+void TestSendFor( void )
+{
+	using namespace tf_ghost_rules;
+	GhostLook still = { true, false, true, 0.0f, 1000.0f }, run = { false, false, true, 250.0f, 1000.0f }, walk = { false, false, true, 60.0f, 1000.0f }, slash = { true, false, true, 0.0f, 0.2f };
+	int amt = 77;
+	Check( SendFor( View::Teammate, still, false, amt ) == Send::NotSent && amt == 77, "TestSendFor: a Rebel not watching a still ghost is sent nothing (the Special Force rule)" );
+	Check( SendFor( View::Teammate, run, false, amt ) == Send::Faded && amt == 26 && SendFor( View::Teammate, walk, false, amt ) == Send::Faded && amt == 13 && SendFor( View::Teammate, slash, false, amt ) == Send::Faded && amt == 26, "TestSendFor: a Rebel gets the Special Force amounts: running 26, walking 13, striking 26" );
+	amt = 77;
+	Check( SendFor( View::Teammate, still, true, amt ) == Send::CameraOnly && amt == 77, "TestSendFor: the Rebel spectator watching a still ghost gets the camera-only entity (amount untouched)" );
+	Check( SendFor( View::Teammate, run, true, amt ) == Send::Faded && amt == 26, "TestSendFor: the Rebel spectator watching a moving ghost gets him faded like everybody" );
+	amt = 77;
+	Check( SendFor( View::Enemy, still, false, amt ) == Send::NotSent && amt == 77, "TestSendFor: Enemy, still -> not sent" );
+	Check( SendFor( View::Enemy, run, false, amt ) == Send::Faded && amt == 26, "TestSendFor: Enemy, running at 250 -> Faded 26" );
+	Check( SendFor( View::Enemy, walk, false, amt ) == Send::Faded && amt == 13, "TestSendFor: Enemy, walking -> Faded 13" );
+	Check( SendFor( View::Enemy, slash, false, amt ) == Send::Faded && amt == 26, "TestSendFor: Enemy, striking while still -> Faded 26" );
+	amt = 5;
+	Check( SendFor( View::Enemy, still, true, amt ) == Send::NotSent && amt == 5, "TestSendFor: a Special Force spectator watching a still ghost gets nothing (D7.7 kept)" );
+	Check( SendFor( View::Enemy, run, true, amt ) == Send::Faded && amt == 26, "TestSendFor: a Special Force spectator watching a running ghost gets 26" );
 }
 
 void TestViewOf( void )
@@ -314,6 +335,7 @@ void GhostSelfTest_f( void )
 	TestStill();
 	TestEnemyOpacity();
 	TestRenderAmt();
+	TestSendFor();
 	TestViewOf();
 	TestGhostSpeed();
 	TestMaxSpeedCvarRaise();

@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_assets.h"
 #include <string.h>
 #include "weapons/tf_weapon_pose.h"
+#include "weapons/tf_occlusion.h"
 #include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -452,7 +453,7 @@ void TF_BackWeapon_CreateEntities( void )
 		// the player is in this frame's packet, is a player and shows a weapon (the id is entity_state_t::playerclass, its p_ model's server index is entity_state_t::weaponanim, see tf_back_weapon.h)
 		int networked = 0, networkedModel = 0, poseBits = 0;
 		if( pl && pl->player && pl->model && pl->curstate.messagenum == local->curstate.messagenum
-			&& !FBitSet( pl->curstate.effects, EF_NODRAW ) && !pl->curstate.spectator )
+			&& !FBitSet( pl->curstate.effects, EF_NODRAW ) && !pl->curstate.spectator && pl->curstate.renderfx != tf_occlusion::kRenderFxTfCameraOnly )
 		{
 			networked = tf_weapon_pose::BackIdOf( pl->curstate.playerclass );	// P15p B / P15q: bits 0-5 the back weapon id, bits 6-7 the pose bits
 			poseBits = tf_weapon_pose::PoseBitsOf( pl->curstate.playerclass );
