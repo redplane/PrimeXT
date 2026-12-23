@@ -213,6 +213,14 @@ bool IsSpectating( const CBasePlayer *pl )
 	return i >= 1 && i < 33 && g_state[i].active;
 }
 
+int WatchedPlayer( const CBasePlayer *pl )
+{
+	if( !IsSpectating( pl ))
+		return 0;
+	const State &s = g_state[const_cast<CBasePlayer *>( pl )->entindex()];
+	return ( s.view == View::InEye || s.view == View::Chase ) ? s.target : 0;
+}
+
 bool MayStart( CBasePlayer *pl, float holdUntil )
 {
 	if( !pl || IsSpectating( pl ) || !IsHuman( pl ) || !g_pGameRules || !g_pGameRules->IsMultiplayer() )

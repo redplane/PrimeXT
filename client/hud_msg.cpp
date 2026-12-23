@@ -80,6 +80,7 @@ int CHud :: InitHUDMessages( void )
 	HOOK_MESSAGE( PostFxSettings );
 	gEngfuncs.pfnHookUserMsg( "TFFlash", TF_MsgFlash );	// P15ag
 	gEngfuncs.pfnHookUserMsg( "TFTags", tf_name_tags_client::MsgTFTags );	// P15ca.20: the overhead teammate names
+	gEngfuncs.pfnHookUserMsg( "TFTagPos", tf_name_tags_client::MsgTFTagPos );	// P15cg.2: the position of a hidden ghost teammate
 
 	m_iFOV = 0;
 	

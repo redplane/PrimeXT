@@ -33,6 +33,7 @@ extern int gmsgTFBomb;	// P15e: the bomb state (no position)
 extern int gmsgTFMapReset;	// P15j: the round restart cleaned the map
 extern int gmsgTFMission;	// P15h: the mission-result image (0 clear, 1 success, 2 failed)
 extern int gmsgTFSpec;	// P15ca.15: the spectator view: byte view (OBS_*), byte target, byte setting, byte target health
+extern int gmsgTFTagPos;	// P15cg.2: the position of a hidden ghost teammate for his tag (Rebel clients only): byte n, then n x ( byte index, byte flags, short x, y, z )
 extern int gmsgTFTags;	// P15ca.20: the overhead teammate names: byte n, then n x ( byte index, byte health %, byte armour % )
 extern int gmsgTFKillcam;	// P15ca.14: the killcam replay stream (size -1)
 extern int gmsgTFKillMark;	// P15ca.6: the kill mark image (byte tf_kill_mark::Mark)

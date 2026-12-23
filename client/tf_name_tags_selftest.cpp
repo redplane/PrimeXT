@@ -273,6 +273,128 @@ void TestClientStore( void )
 	Reset();
 }
 
+// ---- P15cg.2: the position stream of a hidden ghost teammate ----
+static bool SamePos( const tf_name_tags::Pos &a, unsigned char idx, bool duck, float x, float y, float z )
+{
+	return a.index == idx && a.ducking == duck && a.x == x && a.y == y && a.z == z;
+}
+
+void TestPosWire( void )
+{
+	PosList l, d;
+	unsigned char buf[1 + kPosBytes * kMaxPos + 8];
+	l.n = 0;
+	Check( EncodePos( l, buf, sizeof( buf )) == 1 && DecodePos( buf, 1, d ) && d.n == 0, "PosWire: 0 entries -> 1 byte, decodes to n 0" );
+	l.n = 1; l.p[0] = { 5, true, 100.4f, -2047.6f, 40000.0f };
+	int len = EncodePos( l, buf, sizeof( buf ));
+	Check( len == 9 && DecodePos( buf, len, d ) && d.n == 1 && SamePos( d.p[0], 5, true, 100.0f, -2048.0f, 32767.0f ), "PosWire: 1 entry, rounded and clamped (100.4 -> 100, -2047.6 -> -2048, 40000 -> 32767)" );
+	l.p[0] = { 32, false, -40000.0f, 0.0f, -0.4f };
+	len = EncodePos( l, buf, sizeof( buf ));
+	Check( DecodePos( buf, len, d ) && SamePos( d.p[0], 32, false, -32767.0f, 0.0f, 0.0f ), "PosWire: -40000 -> -32767, the duck flag off" );
+	l.n = kMaxPos;
+	for( int i = 0; i < kMaxPos; i++ ) l.p[i] = { (unsigned char)( i + 1 ), ( i & 1 ) != 0, (float)( i * 10 ), (float)( -i * 10 ), (float)( i * 3 ) };
+	len = EncodePos( l, buf, sizeof( buf ));
+	bool ok = len == 1 + kPosBytes * kMaxPos && DecodePos( buf, len, d ) && d.n == kMaxPos;
+	for( int i = 0; ok && i < kMaxPos; i++ ) ok = SamePos( d.p[i], (unsigned char)( i + 1 ), ( i & 1 ) != 0, (float)( i * 10 ), (float)( -i * 10 ), (float)( i * 3 ));
+	Check( ok && len <= 192, "PosWire: 20 entries survive and fit a user message (161 bytes)" );
+	Check( !DecodePos( buf, len - 1, d ) && d.n == 0, "PosWire: a truncated message -> false, n 0" );
+	buf[0] = kMaxPos + 1;
+	Check( !DecodePos( buf, len, d ) && d.n == 0, "PosWire: n = 21 -> false" );
+	buf[0] = 2;
+	Check( !DecodePos( buf, len, d ) && d.n == 0, "PosWire: a size mismatch (too long) -> false" );
+	Check( !DecodePos( nullptr, 5, d ) && !DecodePos( buf, 0, d ), "PosWire: null or empty -> false" );
+	unsigned char bad[9] = { 1, 0, 0, 0, 0, 0, 0, 0, 0 };
+	Check( !DecodePos( bad, 9, d ), "PosWire: index 0 -> false" );
+	l.n = kMaxPos;
+	len = EncodePos( l, buf, 1 + kPosBytes * 3 + 5 );
+	Check( len == 1 + kPosBytes * 3 && buf[0] == 3, "PosWire: a small buffer holds fewer entries" );
+	Check( EncodePos( l, buf, 0 ) == 0 && EncodePos( l, nullptr, 10 ) == 0, "PosWire: no room -> 0 bytes" );
+	l.n = 0;
+	l.p[0] = { 1, false, NAN, 0.0f, 0.0f };
+	l.n = 1;
+	len = EncodePos( l, buf, sizeof( buf ));
+	Check( DecodePos( buf, len, d ) && d.p[0].x == 0.0f, "PosWire: a NaN coordinate is sent as 0" );
+}
+
+void TestHiddenPosFor( void )
+{
+	const float inRange = kMaxRangeU + kPosMarginU;
+	Check( HiddenPosFor( true, true, false, true, true, false, false, 500.0f ), "HiddenPosFor: match, Rebel human, living ghost in the list, not self, not watched, near -> true" );
+	Check( HiddenPosFor( true, true, false, true, true, false, false, inRange ) && !HiddenPosFor( true, true, false, true, true, false, false, inRange + 0.1f ), "HiddenPosFor: 2304 u inclusive, 2304.1 no" );
+	Check( !HiddenPosFor( false, true, false, true, true, false, false, 500.0f ), "HiddenPosFor: no match -> false" );
+	Check( !HiddenPosFor( true, false, false, true, true, false, false, 500.0f ), "HiddenPosFor: a Special Force (or no-team) receiver never gets it" );
+	Check( !HiddenPosFor( true, true, true, true, true, false, false, 500.0f ), "HiddenPosFor: a bot receiver -> false" );
+	Check( !HiddenPosFor( true, true, false, false, true, false, false, 500.0f ), "HiddenPosFor: a dead ghost (not a living ghost) -> false" );
+	Check( !HiddenPosFor( true, true, false, true, false, false, false, 500.0f ), "HiddenPosFor: not in the tag list -> false" );
+	Check( !HiddenPosFor( true, true, false, true, true, true, false, 500.0f ), "HiddenPosFor: oneself -> false" );
+	Check( !HiddenPosFor( true, true, false, true, true, false, true, 500.0f ), "HiddenPosFor: the watched player (camera-only entity is sent instead) -> false" );
+	Check( !HiddenPosFor( true, true, false, true, true, false, false, NAN ), "HiddenPosFor: NaN distance -> false" );
+}
+
+void TestPosTrack()
+{
+	PosTrack t;
+	float o[3] = { 0, 0, 0 };
+	bool duck = false;
+	Check( !PosAt( t, 1.0f, o, duck ), "PosTrack: no sample -> false" );
+	PushPos( t, { 4, false, 10.0f, 20.0f, 30.0f }, 1.0f );
+	Check( PosAt( t, 1.05f, o, duck ) && o[0] == 10.0f && o[1] == 20.0f && o[2] == 30.0f && !duck, "PosTrack: one sample -> that position" );
+	PushPos( t, { 4, true, 20.0f, 20.0f, 30.0f }, 1.05f );
+	Check( PosAt( t, 1.075f, o, duck ) && o[0] == 10.0f && o[1] == 20.0f && duck, "PosTrack: two samples 0.05 s apart: the delayed time 0.975 s is before A -> A (clamped), the duck flag of B" );
+	Check( PosAt( t, 1.125f, o, duck ) && fabsf( o[0] - 15.0f ) < 0.001f, "PosTrack: the midpoint at now - 0.1 = 1.025 (half way)" );
+	Check( PosAt( t, 1.2f, o, duck ) && o[0] == 20.0f && duck, "PosTrack: after B -> B (no extrapolation), the duck flag of B" );
+	Check( PosAt( t, 1.54f, o, duck ), "PosTrack: B 0.49 s old is still present" );
+	Check( !PosAt( t, 1.56f, o, duck ), "PosTrack: B older than 0.5 s -> false" );
+	Check( !PosAt( t, NAN, o, duck ), "PosTrack: NaN now -> false" );
+	PushPos( t, { 4, false, 40.0f, 20.0f, 30.0f }, 2.0f );
+	Check( PosAt( t, 2.1f, o, duck ) && o[0] == 40.0f && !duck, "PosTrack: a new push replaces B" );
+	Check( PosAt( t, 2.05f, o, duck ) && o[0] > 20.0f && o[0] < 40.0f, "PosTrack: the old B became A (a position between them)" );
+}
+
+void TestClassifyCameraOnly( void )
+{
+	Candidate c;
+	memset( &c, 0, sizeof( c ));
+	c.index = 4; c.localIndex = 1; c.inPacket = true; c.hasTeamColour = true; c.labelOnScreen = true; c.distance = 100.0f; c.traceClear = true;
+	Check( Classify( c ) == Skip::None, "ClassifyCameraOnly: the plain candidate is drawn" );
+	c.cameraOnly = true;
+	Check( Classify( c ) == Skip::Watched, "ClassifyCameraOnly: a camera-only entity -> Watched" );
+	c.index = 1;
+	Check( Classify( c ) == Skip::Self, "ClassifyCameraOnly: Self wins over it" );
+}
+
+void TestPosStore( void )
+{
+	using namespace tf_name_tags_client;
+	Reset();
+	const float now = (float)gEngfuncs.GetClientTime();
+	PosList l;
+	l.n = 2;
+	l.p[0] = { 3, false, 100.0f, 200.0f, 300.0f };
+	l.p[1] = { 7, true, -50.0f, 60.0f, 70.0f };
+	unsigned char buf[1 + kPosBytes * kMaxPos];
+	int len = EncodePos( l, buf, sizeof( buf ));
+	MsgTFTagPos( "TFTagPos", len, buf );
+	float o[3];
+	bool duck = false;
+	Check( HiddenPos( 3, now, o, duck ) && o[0] == 100.0f && !duck && HiddenPos( 7, now, o, duck ) && duck && o[0] == -50.0f && !HiddenPos( 4, now, o, duck ), "PosStore: two entries stored, others absent" );
+	l.n = 1;
+	len = EncodePos( l, buf, sizeof( buf ));
+	MsgTFTagPos( "TFTagPos", len, buf );
+	Check( HiddenPos( 3, now, o, duck ) && !HiddenPos( 7, now, o, duck ), "PosStore: the index not in the next message is dropped at once" );
+	buf[0] = 0;
+	MsgTFTagPos( "TFTagPos", 1, buf );
+	Check( !HiddenPos( 3, now, o, duck ) && !HiddenPos( 0, now, o, duck ) && !HiddenPos( 99, now, o, duck ), "PosStore: an empty message clears all; a bad index is absent" );
+	l.n = 1;
+	len = EncodePos( l, buf, sizeof( buf ));
+	MsgTFTagPos( "TFTagPos", len, buf );
+	MsgTFTagPos( "TFTagPos", 3, buf );
+	Check( !HiddenPos( 3, now, o, duck ), "PosStore: a malformed message clears" );
+	MsgTFTagPos( "TFTagPos", len, buf );
+	Reset();
+	Check( !HiddenPos( 3, now, o, duck ), "PosStore: Reset clears" );
+}
+
 void TestNameTagsSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -284,6 +406,11 @@ void TestNameTagsSelfTest_f( void )
 	TestPlace();
 	TestCleanName();
 	TestClientStore();
+	TestPosWire();
+	TestHiddenPosFor();
+	TestPosTrack();
+	TestClassifyCameraOnly();
+	TestPosStore();
 	gEngfuncs.Con_Printf( "tf_nametags_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
