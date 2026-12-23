@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "basemonster.h"
 #include "tf_player_melee.h"
 #include "tf_ghost_server.h"
+#include "tf_ghost_rules.h"
 #include <stdio.h>
 
 namespace tf_player_melee
@@ -121,6 +122,12 @@ int ApplyMeleeDamage( CBasePlayer *pl, const tf_melee::Def &d, const Hit &h, int
 	const Vector dir = gpGlobals->v_forward;
 	int dealt = 0;
 	damage = tf_melee::BotBonusDamage( damage, FBitSet( pl->pev->flags, FL_FAKECLIENT ) != 0, BotBonusApplies( pl, target ));
+	const int bloodDamage = damage;	// the blood of a one-hit kill is the blood of the knife's own damage
+	// P15cg.7: a living ghost's hit kills the Special Force player it touches, health and armour aside (a slash and a stab alike, a human or a bot ghost)
+	const bool oneHit = tf_ghost_server::MeleeKillsAtOnce( pl, target );
+	damage = tf_ghost_rules::MeleeHitDamage( damage, oneHit );
+	if( oneHit && h.kind == tf_melee::SlashResult::Flesh && target->pev->takedamage != DAMAGE_NO && target->IsAlive())
+		ALERT( at_console, "TFGHOST onehit attacker=%d victim=%d hp=%.0f armour=%.0f dmg=%d\n", pl->entindex(), target->entindex(), target->pev->health, target->pev->armorvalue, damage );
 
 	if( h.kind == tf_melee::SlashResult::Flesh )
 	{
@@ -139,8 +146,8 @@ int ApplyMeleeDamage( CBasePlayer *pl, const tf_melee::Def &d, const Hit &h, int
 		if( h.kind == tf_melee::SlashResult::Flesh )
 		{
 			g_vecAttackDir = dir;
-			SpawnBlood( tr.vecEndPos, target->BloodColor(), (float)damage );
-			target->TraceBleed( (float)damage, dir, &tr, DMG_SLASH | DMG_NEVERGIB );
+			SpawnBlood( tr.vecEndPos, target->BloodColor(), (float)bloodDamage );
+			target->TraceBleed( (float)bloodDamage, dir, &tr, DMG_SLASH | DMG_NEVERGIB );
 			if( target->IsMonster() || target->IsPlayer())
 				static_cast<CBaseMonster *>( target )->m_LastHitGroup = HITGROUP_GENERIC;	// no head or limb: a slash does the same everywhere
 		}

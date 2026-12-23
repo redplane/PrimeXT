@@ -162,6 +162,16 @@ int RenderAmt( float opacity )
 	return a < 0 ? 0 : ( a > 255 ? 255 : a );
 }
 
+bool MeleeOneHitKills( bool ghostMatch, int attackerTeam, int victimTeam )
+{
+	return ghostMatch && attackerTeam == (int)tf_teams::Team::Rebel && victimTeam == (int)tf_teams::Team::SpecialForce;
+}
+
+int MeleeHitDamage( int knifeDamage, bool oneHit )
+{
+	return oneHit && knifeDamage < kOneHitDamage ? kOneHitDamage : knifeDamage;
+}
+
 int ViewModelAmt( const GhostLook &g )
 {
 	const float o = EnemyOpacity( g );
