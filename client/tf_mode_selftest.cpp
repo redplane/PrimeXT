@@ -298,6 +298,33 @@ void TestModeFfaSetting( void )
 	Check( Setting( "classic", Mode::Classic, true ) && Setting( "dm", Mode::Classic, true ), "FromSetting: classic and dm stay Classic (known)" );
 }
 
+// P15cf.2: the Ghost overlay
+void TestModeGhost( void )
+{
+	Check( IsGhostSetting( "ghost" ) && IsGhostSetting( "GHOST" ) && IsGhostSetting( "  Ghost\t" ) && !IsGhostSetting( "ghosts" ) && !IsGhostSetting( "gho st" ) && !IsGhostSetting( "" ) && !IsGhostSetting( nullptr ) && !IsGhostSetting( "ffa" ),
+		"IsGhostSetting: the word ghost, spaces and case ignored" );
+	Resolution r = Resolve( "ghost", "de_x", true );
+	Check( r.mode == Mode::BombDefuse && r.ghost && !r.ghostRefused && r.source == Source::Setting && !r.spDowngraded, "Resolve ghost on de_x -> BombDefuse, ghost" );
+	r = Resolve( "ghost", "as_x", true );
+	Check( r.mode == Mode::VipAssassination && r.ghost, "Resolve ghost on as_x -> VipAssassination, ghost" );
+	r = Resolve( " Ghost ", "CS_x", true );
+	Check( r.mode == Mode::Elimination && r.ghost && r.missing == Missing::Hostage, "Resolve ghost on CS_x -> Elimination, ghost" );
+	r = Resolve( "ghost", "fy_x", true );
+	Check( r.mode == Mode::Elimination && !r.ghost && r.ghostRefused, "Resolve ghost on fy_x -> Elimination, no ghost, refused" );
+	r = Resolve( "ghost", "aim_x", true );
+	Check( !r.ghost && r.ghostRefused, "Resolve ghost on aim_x -> refused" );
+	r = Resolve( "ghost", "crossfire", true );
+	Check( r.mode == Mode::Classic && !r.ghost && r.ghostRefused, "Resolve ghost on crossfire -> Classic, refused" );
+	r = Resolve( "ghost", nullptr, true );
+	Check( !r.ghost && r.ghostRefused, "Resolve ghost, no map -> refused" );
+	r = Resolve( "ghost", "de_x", false );
+	Check( r.mode == Mode::Classic && !r.ghost && !r.ghostRefused && r.spDowngraded, "Resolve ghost in single-player -> Classic, no ghost (single-player unchanged)" );
+	r = Resolve( "tdm", "de_x", true );
+	Check( !r.ghost && !r.ghostRefused && r.mode == Mode::TeamDeathmatch, "Resolve tdm -> no ghost" );
+	r = Resolve( "", "de_x", true );
+	Check( !r.ghost && !r.ghostRefused, "Resolve with no setting -> no ghost" );
+}
+
 void TestModeFfaResolve( void )
 {
 	Check( Res( "ffa", "de_x", true, Mode::FreeForAll, Source::Setting, Missing::None, false ) && Res( "ffa", "fy_x", true, Mode::FreeForAll, Source::Setting, Missing::None, false )
@@ -831,6 +858,7 @@ void TestModeSelfTest_f( void )
 	TestTdmColours();
 	TestModeFfaSetting();	// P15y
 	TestModeFfaResolve();
+	TestModeGhost();	// P15cf.2
 	TestFfaClamps();
 	TestFfaFragDelta();
 	TestFfaDecide();

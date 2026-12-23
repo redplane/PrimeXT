@@ -95,6 +95,18 @@ void TestParse( void )
 	Check( !ParseAnswer( With( kVersionKey, "1.2.3\\1.2.4" ).c_str(), a ), "ParseAnswer: a key repeated by a malformed value does not fool the parser" );
 }
 
+// P15cf.2: the optional sv_tf_ghost key
+void TestGhostKey( void )
+{
+	Answer a;
+	Check( ParseAnswer( kFull, a ) && !a.ghost && !strcmp( DisplayName( a ), "Bomb defuse" ), "ParseAnswer: no sv_tf_ghost key parses (an older server), ghost false" );
+	const std::string one = std::string( kFull ) + "\\sv_tf_ghost\\1";
+	Check( ParseAnswer( one.c_str(), a ) && a.ghost && !strcmp( DisplayName( a ), "Ghost" ) && a.gameplay == Gameplay::BombDefuse, "ParseAnswer: sv_tf_ghost 1 -> ghost, DisplayName Ghost" );
+	const std::string zero = std::string( kFull ) + "\\sv_tf_ghost\\0", x = std::string( kFull ) + "\\sv_tf_ghost\\x", empty = std::string( kFull ) + "\\sv_tf_ghost\\";
+	Check( ParseAnswer( zero.c_str(), a ) && !a.ghost && ParseAnswer( x.c_str(), a ) && !a.ghost && ParseAnswer( empty.c_str(), a ) && !a.ghost, "ParseAnswer: sv_tf_ghost 0, x or empty -> ghost false" );
+	Check( !strcmp( kGhostKey, "sv_tf_ghost" ), "the key name" );
+}
+
 void TestId( void )
 {
 	char buf[32];
@@ -135,6 +147,7 @@ void HandshakeSelfTest_f( void )
 	g_passed = g_failed = 0;
 	TestGameplay();
 	TestParse();
+	TestGhostKey();	// P15cf.2
 	TestId();
 	TestCheckClient();
 	gEngfuncs.Con_Printf( "tf_handshake_selftest: %d passed, %d failed\n", g_passed, g_failed );

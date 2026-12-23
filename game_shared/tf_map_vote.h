@@ -19,7 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_map_vote
 {
 constexpr float kResultSeconds = 4.0f, kPlaySeconds = 10.0f, kMapSeconds = 12.0f, kShowSeconds = 3.0f, kEarlyCloseSeconds = 1.0f;
-constexpr int kMaxMapOptions = 6, kMaxPlayOptions = 3, kMaxVoters = 32;
+constexpr int kMaxMapOptions = 6, kMaxPlayOptions = 4, kMaxVoters = 32;
 constexpr int kMaxOptions = kMaxMapOptions;	// the most options of any stage
 constexpr int kMaxNameChars = 23;	// a map name longer than this is not offered (the message holds at most 192 bytes: 6 names, the context and the counts fit)
 enum class Stage : unsigned char { None = 0, Result, Play, Map, Show, Finished };
@@ -39,7 +39,7 @@ std::vector<tf_create_server::GamePlay> PlayOptions( const std::vector<std::stri
 // up to kMaxMapOptions maps that fit g, at random (seed), the current map left out unless nothing else fits, sorted by name (letter case ignored), no duplicates
 // P15cd.1: up to kMaxMapOptions maps that fit g: the current map FIRST when it fits (installed spelling), then others at random (seed) sorted by name (letter case ignored); no duplicates
 std::vector<std::string> PickMaps( tf_create_server::GamePlay g, const std::vector<std::string> &installedMaps, const char *currentMap, unsigned seed );
-tf_create_server::GamePlay CurrentPlay( const char *tfModeSetting );	// "tdm" -> Team Deathmatch, "ffa" -> Free For All, anything else (including "" and a round setting) Default
+tf_create_server::GamePlay CurrentPlay( const char *tfModeSetting );	// "tdm" -> Team Deathmatch, "ffa" -> Free For All, "ghost" -> Ghost (P15cf.2; spaces and letter case ignored), anything else (including "" and a round setting) Default
 
 enum class TallyWhy : unsigned char { Votes = 0, TieCurrent, TieRandom, NoneCurrent, NoneRandom };
 struct TallyResult { int winner; TallyWhy why; };	// winner = option index (0-based), -1 when there are no options

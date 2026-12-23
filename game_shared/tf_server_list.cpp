@@ -140,7 +140,7 @@ bool Model::Passes( const Row &r, const char *modeFilter )
 {
 	if( !modeFilter || !modeFilter[0] || !strcmp( modeFilter, "All" ) || r.state == RowState::Pending )
 		return true;
-	return !strcmp( tf_handshake::GameplayName( r.answer.gameplay ), modeFilter );
+	return !strcmp( tf_handshake::DisplayName( r.answer ), modeFilter );	// P15cf.2: a Ghost match is "Ghost"
 }
 
 JoinCheck CheckJoin( const Row &listed, bool answered, const tf_handshake::Answer &now, tf_version::Verdict v )
@@ -151,7 +151,7 @@ JoinCheck CheckJoin( const Row &listed, bool answered, const tf_handshake::Answe
 		return JoinCheck::NotAccepted;
 	if( listed.state != RowState::Pending )
 	{
-		if( now.gameplay != listed.answer.gameplay || tf_version::Compare( now.version, listed.answer.version ) != 0 )
+		if( now.gameplay != listed.answer.gameplay || now.ghost != listed.answer.ghost || tf_version::Compare( now.version, listed.answer.version ) != 0 )
 			return JoinCheck::Changed;
 	}
 	return JoinCheck::Join;
@@ -162,7 +162,7 @@ int ChangeText( const Row &listed, const tf_handshake::Answer &now, char *out, i
 	if( !out || size <= 0 )
 		return 0;
 	out[0] = '\0';
-	const bool gp = listed.state != RowState::Pending && now.gameplay != listed.answer.gameplay;
+	const bool gp = listed.state != RowState::Pending && ( now.gameplay != listed.answer.gameplay || now.ghost != listed.answer.ghost );
 	const bool ver = listed.state != RowState::Pending && tf_version::Compare( now.version, listed.answer.version ) != 0;
 	if( !gp && !ver )
 		return 0;
@@ -171,7 +171,7 @@ int ChangeText( const Row &listed, const tf_handshake::Answer &now, char *out, i
 	tf_version::Format( listed.answer.version, ov, sizeof( ov ));
 	char gpText[96] = "", verText[96] = "";
 	if( gp )
-		snprintf( gpText, sizeof( gpText ), "now plays %s (was %s)", tf_handshake::GameplayName( now.gameplay ), tf_handshake::GameplayName( listed.answer.gameplay ));
+		snprintf( gpText, sizeof( gpText ), "now plays %s (was %s)", tf_handshake::DisplayName( now ), tf_handshake::DisplayName( listed.answer ));
 	if( ver )
 		snprintf( verText, sizeof( verText ), "%s Tactical Force %s (was %s)", gp ? "runs" : "now runs", nv, ov );
 	const int n = snprintf( out, size, "This server %s%s%s. Join anyway?", gp ? gpText : "", ( gp && ver ) ? " and " : "", ver ? verText : "" );

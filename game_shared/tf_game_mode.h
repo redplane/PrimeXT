@@ -42,8 +42,11 @@ struct Resolution
 	Missing missing;
 	bool spDowngraded;	// BombDefuse, TeamDeathmatch, FreeForAll, Elimination or VipAssassination turned into Classic because the server is single-player
 	Mode requested;		// P15s: the mode before the single-player downgrade (== mode when not downgraded)
+	bool ghost = false;		// P15cf.2: multiplayer, setting ghost and a de_ / cs_ / as_ map: the Rebels are the ghosts (the mission is the prefix one, as Default)
+	bool ghostRefused = false;	// P15cf.2: multiplayer, setting ghost but the map does not allow it: plays that map's Default mode
 };
 Resolution Resolve( const char *setting, const char *map, bool multiplayer );
+bool IsGhostSetting( const char *value );	// P15cf.2: the word "ghost", spaces around and letter case ignored
 
 const char *Name( Mode m );		// "classic", "bomb-defuse", "team-deathmatch", "free-for-all", "elimination", "vip-assassination"; "" out of range
 const char *SourceName( Source s );	// "default", "prefix", "setting", "setting-unknown"

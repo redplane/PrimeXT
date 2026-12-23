@@ -1,6 +1,6 @@
 /*
 tf_vote_menu.cpp - Tactical Force P15ca.17: the end-of-match vote screen (menu_amd64.dll, command menu_tfvote_ingame)
-Stage 1: three big tiles (Default, Team Deathmatch, Free For All). Stage 2: up to six map tiles with the levelshot when the engine has one. After the vote: the winning map.
+Stage 1: up to four big tiles (Default, Team Deathmatch, Free For All, Ghost). Stage 2: up to six map tiles with the levelshot when the engine has one. After the vote: the winning map.
 The screen reads the client cvars tf_vote_state / tf_vote_options (client/tf_map_vote_client.cpp bridges the user message TFVote) and clicks send "tf_vote <n>".
 Escape hides the screen; the vote goes on and the next stage reopens it (or tf_vote_menu). It opens only while a game runs. Virtual 1024 x 768 layout like every TF screen.
 
@@ -35,7 +35,7 @@ using tf_map_vote::Stage;
 namespace
 {
 constexpr int kTiles = tf_map_vote::kMaxMapOptions;
-constexpr int kPlayW = 280, kPlayH = 290, kPlayGap = 22, kPlayY = 296;	// below the intermission scoreboard (the top 150 units)
+constexpr int kPlayW = 280, kPlayH = 290, kPlayGap = 22, kPlayY = 296, kPlayWNarrow = 232, kPlayGapNarrow = 18;	// below the intermission scoreboard (the top 150 units)
 constexpr int kMapW = 280, kMapH = 206, kMapGapX = 22, kMapGapY = 14, kMapY = 296;
 constexpr int kBarX = 112, kBarY = 250, kBarW = 800, kBarH = 14;
 
@@ -48,6 +48,7 @@ const char *Describe( int play )
 	case tf_create_server::GamePlay::Default: return "Rounds: the mission comes from the map";
 	case tf_create_server::GamePlay::TeamDeathmatch: return "Two teams, first to the kill limit";
 	case tf_create_server::GamePlay::FreeForAll: return "Everyone for himself";
+	case tf_create_server::GamePlay::Ghost: return "Rounds: the Rebels are ghosts";
 	default: return "";
 	}
 }
@@ -283,9 +284,11 @@ void CTFVoteMenu::Layout( void )
 		int x = 0, y = 0, w = 0, h = 0;
 		if( play )
 		{
-			w = kPlayW; h = kPlayH;
-			const int total = n * kPlayW + ( n - 1 ) * kPlayGap;
-			x = ( 1024 - total ) / 2 + i * ( kPlayW + kPlayGap );
+			const int pw = n > 3 ? kPlayWNarrow : kPlayW;	// P15cf.2: four tiles must fit the 1024 units
+			const int gap = n > 3 ? kPlayGapNarrow : kPlayGap;
+			w = pw; h = kPlayH;
+			const int total = n * pw + ( n - 1 ) * gap;
+			x = ( 1024 - total ) / 2 + i * ( pw + gap );
 			y = kPlayY;
 		}
 		else if( show )
@@ -352,7 +355,7 @@ void CTFVoteMenu::Refresh( void )
 		}
 		else
 		{
-			if( PlayIndex( m_ctx ) == (int)tf_create_server::GamePlay::Default )
+			if( PlayIndex( m_ctx ) == (int)tf_create_server::GamePlay::Default || PlayIndex( m_ctx ) == (int)tf_create_server::GamePlay::Ghost )	// P15cf.2: Ghost plays the same missions
 				snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", tf_create_server::DefaultPlayLabel( tf_create_server::DefaultPlayFor( m_options[i].c_str())));
 			else
 				snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", m_ctx.c_str());
