@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #pragma once
+#include "tf_bot_types.h"
 
 namespace tf_bot
 {
@@ -33,5 +34,11 @@ float CloseInTargetU( WeaponKind k );				// D4.6: 5 m / 10 m in units, 0 = this 
 enum class Approach : unsigned char { None = 0, Hold, Cover, Rush };
 Approach ApproachFor( WeaponKind k, float distU, bool closing );	// D4.6 with the 2 m resume hysteresis (closing = it was closing in last tick)
 bool FireWhileClosing( WeaponKind k, float distU );		// D4.7
+// P15cf.5: hard and expert bots crouch to fire at medium and long range, and stand up and take cover when hit from a better position
+constexpr float kHighGroundU = 48.0f, kCrouchRetryAfter = 4.0f, kCrouchLosRecheck = 0.5f;
+struct CrouchIn { Difficulty d; Band band; WeaponKind kind; Approach approach; bool standingStill, firing, reloading, crouchLosClear; float sinceOutmatched; };
+bool CrouchToFire( const CrouchIn &in );			// D5.1 / D5.2
+struct OutmatchIn { bool hitByTarget; float targetEyeAboveU; int myPointsSeenByHim; int hisPointsSeenByMe; };
+bool Outmatched( const OutmatchIn &in );			// D5.3: hit && ( above >= kHighGroundU || ( hisSeen <= 1 && mySeen >= 2 ))
 const char *ApproachName( Approach a );				// "hold" "cover" "rush" ("none")
 }

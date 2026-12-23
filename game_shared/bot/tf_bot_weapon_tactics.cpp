@@ -136,4 +136,31 @@ const char *ApproachName( Approach a )
 {
 	return a == Approach::Hold ? "hold" : a == Approach::Cover ? "cover" : a == Approach::Rush ? "rush" : "none";
 }
+
+// P15cf.5 D5.1 / D5.2: hard and expert, a gun in hand, medium or long band, standing still and firing, not reloading, not closing in, the crouched line of sight clear,
+// and not within kCrouchRetryAfter of an outmatched stand-up
+bool CrouchToFire( const CrouchIn &in )
+{
+	if( in.d != Difficulty::Hard && in.d != Difficulty::Expert )
+		return false;
+	if( in.band != Band::Medium && in.band != Band::Long )
+		return false;
+	if( in.kind == WeaponKind::Other )
+		return false;
+	if( in.approach == Approach::Cover || in.approach == Approach::Rush )
+		return false;
+	if( !in.standingStill || !in.firing || in.reloading || !in.crouchLosClear )
+		return false;
+	return in.sinceOutmatched >= kCrouchRetryAfter;
+}
+
+// D5.3: hit by its target, and he is a crate or a stair flight higher, or he is in cover (at most 1 of his 3 points seen) while the bot is exposed (2 or more of its 3 seen)
+bool Outmatched( const OutmatchIn &in )
+{
+	if( !in.hitByTarget )
+		return false;
+	if( in.targetEyeAboveU >= kHighGroundU )
+		return true;
+	return in.hisPointsSeenByMe <= 1 && in.myPointsSeenByHim >= 2;
+}
 }

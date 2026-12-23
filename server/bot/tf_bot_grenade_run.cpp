@@ -643,8 +643,8 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 			// P15ba.11: the entry flash: no known enemy, a believed one in the room / choke ahead: the first path node 150 to 500 u ahead that the bot's eye cannot see; one roll per kEntryRollGap
 			if( now >= m_entryNextAt )
 			{
-				m_entryNextAt = now + kEntryRollGap;
-				m_entryWon = RANDOM_FLOAT( 0.0f, 0.9999f ) < ThrowWill( m_difficulty ) * kEntryWill;
+				m_entryNextAt = now + EntryRollGapFor( m_difficulty );
+				m_entryWon = RANDOM_FLOAT( 0.0f, 0.9999f ) < ThrowChance( m_difficulty ) * kEntryWill;
 #ifdef TF_DEV_TESTS
 				if( tf_dev_bot_throwwill_cvar.value >= 0.0f )
 					m_entryWon = tf_dev_bot_throwwill_cvar.value > 0.0f;
@@ -711,7 +711,7 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 	if( key != m_oppKey || now - m_oppAt > 3.0f )
 	{
 		m_oppKey = key;
-		float p = o.kind == Opportunity::Entry ? 1.0f : ThrowWill( m_difficulty );		// an entry was rolled when it was found
+		float p = o.kind == Opportunity::Entry ? 1.0f : ThrowChance( m_difficulty );		// an entry was rolled when it was found
 		bool won = RANDOM_FLOAT( 0.0f, 0.9999f ) < p;
 #ifdef TF_DEV_TESTS
 		if( tf_dev_bot_throwwill_cvar.value >= 0.0f )
@@ -733,8 +733,8 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 
 	// ---- the landings ----
 	const bool spotTaken = tf_bot_manager::SpotTaken( pl, o.pos, now );		// D7: a teammate grenade is on its way to this spot
-	in.fragCooldown = spotTaken || now - m_throwAt[0] < kThrowCooldown;
-	in.flashCooldown = spotTaken || now - m_throwAt[1] < kThrowCooldown;
+	in.fragCooldown = spotTaken || now - m_throwAt[0] < ThrowCooldownFor( m_difficulty );
+	in.flashCooldown = spotTaken || now - m_throwAt[1] < ThrowCooldownFor( m_difficulty );
 	Vector fragLand = FloorOf( o.pos ), flashLand = fragLand;
 	if( in.hasFrag && !in.fragCooldown && o.kind != Opportunity::Entry )
 	{
@@ -830,7 +830,7 @@ void CTfBot::AbortThrow( const char *why )
 	m_throw.active = false;
 	m_tasks.Remove( TaskId::ThrowGrenade );
 	m_triggerDown = false;
-	m_throwAt[m_throw.kind == GrenadeKind::Flash ? 1 : 0] = gpGlobals->time - kThrowCooldown * 0.5f;		// an aborted throw cools down for half the time
+	m_throwAt[m_throw.kind == GrenadeKind::Flash ? 1 : 0] = gpGlobals->time - ThrowCooldownFor( m_difficulty ) * 0.5f;		// an aborted throw cools down for half the time
 	m_nextWeapon = 0.0f;
 	m_lastSwitch = -100.0f;
 	if( pl && pl->IsAlive())

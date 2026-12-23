@@ -48,6 +48,8 @@ void CTfBot::LogHitIgnored( const char *why, float now )
 void CTfBot::OnHit( int attacker, HitKind k, const Vector &point, float dmg, float now )
 {
 	HitReact &r = m_react;
+	m_lastHitAt = now;		// P15cf.5: the outmatched check reads the latest hit by the target
+	m_lastHitEnt = attacker;
 	// the recent damage per attacker (4 slots, the oldest is replaced)
 	int slot = -1, oldest = 0;
 	for( int i = 0; i < 4; i++ )
