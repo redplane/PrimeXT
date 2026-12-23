@@ -212,6 +212,10 @@ private:
 	bool CloseInStep( CBasePlayer *pl, const tf_bot::Entry &te, float dist, float dt, unsigned short buttons );	// D4.6: true when it moved this tick
 	int PickCoverHop( CBasePlayer *pl, const Vector &enemyEye, float distToEnemy );
 	void TacticsLog( CBasePlayer *pl, float now );
+	// P15cf.5 (tf_bot_tactics_run.cpp): hard / expert bots crouch to fire at medium and long range and stand up and take cover when outmatched
+	bool CrouchWanted( CBasePlayer *pl, const Vector &aimPoint, bool firing, bool reloading, tf_bot::WeaponKind kind, tf_bot::Approach ap, float now );	// the final stand-and-shoot Send: true = hold the duck button
+	void CrouchSet( bool on, const char *why );
+	bool CheckOutmatched( CBasePlayer *pl, float now );	// a crouched bot hit by its target: true = it stood up and began the retreat (this tick is spent)
 	// P15bb.3: the aimed shot's direction: the accuracy of the difficulty and the weapon in hand as a hit share at 20 m (tf_bot_aim.h); acc and cone are returned for the log
 	tf_bot::Vec3 AimShot( CBasePlayer *pl, int targetEnt, const tf_bot::Vec3 &axis, float timeOnTarget, float rollA, float rollB, float &acc, float &cone );
 	void MeleeFightStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt );		// P15as.4: the knife in hand: approach into reach, then slash (never stab)
@@ -419,6 +423,22 @@ private:
 	int m_modeWid = 0, m_hopBad[8] = {}, m_nHopBad = 0;
 	void WalkAtEnemy( CBasePlayer *pl, const Vector &enemy, float dt );
 	char m_retreatEnd[8] = "";
+	// P15cf.5
+	bool m_crouchOn = false, m_crouchSeen = false, m_crouchLos = true;
+	const char *m_crouchWhy = "band";
+	float m_crouchLosAt = -100.0f, m_outmatchedAt = -100.0f, m_lastHitAt = -100.0f, m_outChecked = -100.0f;
+	int m_lastHitEnt = -1;
+public:
+	bool Crouching( void ) const { return m_crouchOn; }
+	float OutmatchedAt( void ) const { return m_outmatchedAt; }
+	int CrouchCount( void ) const { return m_crouchCount; }
+	int OutmatchedCount( void ) const { return m_outmatchedCount; }
+#ifdef TF_DEV_TESTS
+	void TestResetCrouch( void ) { m_crouchCount = 0; m_outmatchedCount = 0; m_crouchTicks = 0; }
+	int CrouchTicks( void ) const { return m_crouchTicks; }
+#endif
+private:
+	int m_crouchCount = 0, m_outmatchedCount = 0, m_crouchTicks = 0;
 public:
 	// P15ba.10: what the bot knows about the enemies, the throw in progress and the push after it
 	struct KnownEnemy { int ent = 0; tf_bot::KnowSource src = tf_bot::KnowSource::Seen; Vector pos = Vector( 0, 0, 0 ); float time = -100.0f; };

@@ -3564,6 +3564,87 @@ void TestFireWhileClosing( void )
 	Check( FireWhileClosing( WeaponKind::Rifle, 90.0f * m ) && FireWhileClosing( WeaponKind::Sniper, 90.0f * m ) && FireWhileClosing( WeaponKind::Pistol, 90.0f * m ) && FireWhileClosing( WeaponKind::Other, 90.0f * m ), "fire while closing: other kinds always" );
 }
 
+void TestThrowChance( void )
+{
+	Check( Near( ThrowMultiplier( Difficulty::Easy ), 1.0f ) && Near( ThrowMultiplier( Difficulty::Normal ), 1.0f ) && Near( ThrowMultiplier( Difficulty::Hard ), 1.5f ) && Near( ThrowMultiplier( Difficulty::Expert ), 2.0f ), "throw multiplier (P15cf.5): 1, 1, 1.5, 2" );
+	Check( Near( ThrowMultiplier( (Difficulty)9 ), 1.0f ), "throw multiplier: an unknown difficulty reads 1" );
+	Check( Near( ThrowChance( Difficulty::Easy ), 0.4f ) && Near( ThrowChance( Difficulty::Normal ), 0.75f ), "throw chance: easy and normal keep their willingness (0.4, 0.75)" );
+	Check( Near( ThrowChance( Difficulty::Hard ), 1.0f ) && Near( ThrowChance( Difficulty::Expert ), 1.0f ), "throw chance: hard 0.75 x 1.5 and expert 0.75 x 2 are capped at 100 %" );
+	for( int d = 0; d < 4; d++ )
+		Check( ThrowChance( (Difficulty)d ) <= 1.0f && ThrowChance( (Difficulty)d ) > 0.0f, "throw chance: always in ( 0, 1 ]" );
+	Check( Near( ThrowCooldownFor( Difficulty::Easy ), 8.0f ) && Near( ThrowCooldownFor( Difficulty::Normal ), 8.0f ) && Near( ThrowCooldownFor( Difficulty::Hard ), 5.333f, 0.01f ) && Near( ThrowCooldownFor( Difficulty::Expert ), 4.0f ), "throw cooldown: 8, 8, 5.33, 4 s" );
+	Check( Near( EntryRollGapFor( Difficulty::Easy ), 4.0f ) && Near( EntryRollGapFor( Difficulty::Normal ), 4.0f ) && Near( EntryRollGapFor( Difficulty::Hard ), 2.667f, 0.01f ) && Near( EntryRollGapFor( Difficulty::Expert ), 2.0f ), "entry roll gap: 4, 4, 2.67, 2 s" );
+	Check( kBotGrenadeCarry == 2, "the carry cap stays 2 grenades per bot" );
+	Check( Near( ThrowWill( Difficulty::Hard ), 0.9f ) && Near( ThrowWill( Difficulty::Expert ), 1.0f ), "ThrowWill itself is unchanged" );
+}
+
+void TestCrouchToFire( void )
+{
+	CrouchIn in = {};
+	in.d = Difficulty::Hard;
+	in.band = Band::Medium;
+	in.kind = WeaponKind::Rifle;
+	in.approach = Approach::None;
+	in.standingStill = true;
+	in.firing = true;
+	in.reloading = false;
+	in.crouchLosClear = true;
+	in.sinceOutmatched = 100.0f;
+	Check( CrouchToFire( in ), "crouch: hard, medium, still, firing, line clear -> crouch" );
+	CrouchIn x = in;
+	x.d = Difficulty::Expert;
+	Check( CrouchToFire( x ), "crouch: expert -> crouch" );
+	x.band = Band::Long;
+	Check( CrouchToFire( x ), "crouch: expert at long range -> crouch" );
+	x = in; x.band = Band::Close;
+	Check( !CrouchToFire( x ), "crouch: close band -> stand" );
+	x.band = Band::None;
+	Check( !CrouchToFire( x ), "crouch: no band -> stand" );
+	x = in; x.d = Difficulty::Easy;
+	Check( !CrouchToFire( x ), "crouch: easy -> unchanged (stand)" );
+	x.d = Difficulty::Normal;
+	Check( !CrouchToFire( x ), "crouch: normal -> unchanged (stand)" );
+	x = in; x.kind = WeaponKind::Smg; x.approach = Approach::Cover;
+	Check( !CrouchToFire( x ), "crouch: an SMG bot closing in (cover) -> stand" );
+	x.approach = Approach::Rush;
+	Check( !CrouchToFire( x ), "crouch: an SMG bot rushing -> stand" );
+	x.approach = Approach::Hold;
+	Check( CrouchToFire( x ), "crouch: an SMG bot holding at its distance -> crouch" );
+	x = in; x.kind = WeaponKind::Other;
+	Check( !CrouchToFire( x ), "crouch: a non-gun -> stand" );
+	x = in; x.standingStill = false;
+	Check( !CrouchToFire( x ), "crouch: moving -> stand" );
+	x = in; x.reloading = true;
+	Check( !CrouchToFire( x ), "crouch: reloading -> stand" );
+	x = in; x.firing = false;
+	Check( !CrouchToFire( x ), "crouch: not firing -> stand" );
+	x = in; x.crouchLosClear = false;
+	Check( !CrouchToFire( x ), "crouch: the crouched line is blocked -> fires standing" );
+	x = in; x.sinceOutmatched = 3.9f;
+	Check( !CrouchToFire( x ), "crouch: 3.9 s after an outmatched stand-up -> stand" );
+	x.sinceOutmatched = 4.0f;
+	Check( CrouchToFire( x ), "crouch: 4.0 s after an outmatched stand-up -> crouch again" );
+}
+
+void TestOutmatched( void )
+{
+	OutmatchIn in = { false, 100.0f, 3, 0 };
+	Check( !Outmatched( in ), "outmatched: not hit by the target -> no" );
+	in = { true, 48.0f, 3, 3 };
+	Check( Outmatched( in ), "outmatched: the target's eye 48 u above -> yes" );
+	in = { true, 47.0f, 2, 3 };
+	Check( !Outmatched( in ), "outmatched: 47 u above, he is seen in full -> no" );
+	in = { true, 47.0f, 2, 1 };
+	Check( Outmatched( in ), "outmatched: 47 u above, 1 of his points seen, 2 of mine -> yes (he is in cover)" );
+	in = { true, 0.0f, 3, 0 };
+	Check( Outmatched( in ), "outmatched: none of his points seen, all of mine -> yes" );
+	in = { true, 0.0f, 2, 2 };
+	Check( !Outmatched( in ), "outmatched: 2 of his points seen -> no" );
+	in = { true, 0.0f, 1, 1 };
+	Check( !Outmatched( in ), "outmatched: only 1 of my points seen (I am in cover too) -> no" );
+	Check( kHighGroundU == 48.0f && kCrouchRetryAfter == 4.0f && kCrouchLosRecheck == 0.5f, "outmatched: constants 48 u, 4 s, 0.5 s" );
+}
+
 void TestFetchGiveUp( void )
 {
 	Check( ShouldGiveUpFetch( true, 0.0f, 0.0f ) == FetchGiveUp::Unreachable && ShouldGiveUpFetch( true, 20.0f, 100.0f ) == FetchGiveUp::Unreachable, "fetch give-up: unreachable at any time" );
@@ -3775,6 +3856,9 @@ void BotSelfTest_f( void )
 	TestZoomWant();
 	TestCloseIn();
 	TestFireWhileClosing();
+	TestThrowChance();
+	TestCrouchToFire();
+	TestOutmatched();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

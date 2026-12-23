@@ -53,6 +53,34 @@ float ThrowWill( Difficulty d )
 	}
 }
 
+float ThrowMultiplier( Difficulty d )
+{
+	switch( d )
+	{
+	case Difficulty::Hard: return 1.5f;
+	case Difficulty::Expert: return 2.0f;
+	default: return 1.0f;
+	}
+}
+
+float ThrowChance( Difficulty d )
+{
+	if( d != Difficulty::Hard && d != Difficulty::Expert )
+		return ThrowWill( d );
+	const float c = ThrowWill( Difficulty::Normal ) * ThrowMultiplier( d );
+	return c > 1.0f ? 1.0f : c;
+}
+
+float ThrowCooldownFor( Difficulty d )
+{
+	return kThrowCooldown / ThrowMultiplier( d );
+}
+
+float EntryRollGapFor( Difficulty d )
+{
+	return kEntryRollGap / ThrowMultiplier( d );
+}
+
 const char *OpportunityName( Opportunity o )
 {
 	switch( o )

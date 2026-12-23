@@ -43,6 +43,12 @@ constexpr float kPlanSpotHold = 3.0f;		// a planned throw holds its spot this lo
 constexpr float kGrenadeLostGrace = 0.6f;	// s: a Duel / Hunt opportunity needs the enemy unseen this long (a one-tick loss of sight never starts a throw)
 constexpr float kGunTargetRange = 2500.0f;	// u: a gun target is within this (the perception sphere)
 float ThrowWill( Difficulty d );		// Easy 0.4, Normal 0.75, Hard 0.9, Expert 1.0 (P15ba.11; was 0.3 / 0.6 / 0.85 / 1.0)
+// P15cf.5 (human 2026-12-23: hard and expert bots throw grenades more often): the chance is 1.5 (hard) and 2 (expert) times a normal bot's, capped at 100 %; the waits
+// between rolls and throws are divided by the same multiplier (the chance alone caps equal for both). The carry cap (kBotGrenadeCarry) is unchanged.
+float ThrowMultiplier( Difficulty d );		// 1, 1, 1.5, 2 (an unknown difficulty: 1)
+float ThrowChance( Difficulty d );			// ThrowWill for Easy / Normal, min( 1, ThrowWill( Normal ) x ThrowMultiplier ) for Hard / Expert
+float ThrowCooldownFor( Difficulty d );		// kThrowCooldown / ThrowMultiplier
+float EntryRollGapFor( Difficulty d );		// kEntryRollGap / ThrowMultiplier
 enum class Opportunity : unsigned char { None = 0, Hunt, Route, Duel, Group, Shield, Entry };
 struct GunVsGrenadeIn { Opportunity opp; bool gunTargetInView; bool shootingGroupMember = false; };	// P15bb.1a: the bot is already firing at a gun target of the group
 bool GrenadeOverGun( const GunVsGrenadeIn &in );	// P15bb.1 D4 (P15bb.1a: a Group is refused while the bot is already shooting a gun target): true: opp == Group, or (opp != None and no gun target in view); false otherwise

@@ -189,7 +189,7 @@ void CTfBot::ShieldGrenadeCheck( CBasePlayer *pl, float now, const ShieldView &s
 		return;
 	const bool hasFrag = GrenadeCount( pl, GrenadeKind::Frag ) > 0 && FindById( pl, WEAPON_M61 ) != nullptr;
 	const bool hasFlash = GrenadeCount( pl, GrenadeKind::Flash ) > 0 && FindById( pl, WEAPON_FLASHBANG ) != nullptr;
-	if( hasFrag && now - LastThrowAt( GrenadeKind::Frag ) >= kThrowCooldown )
+	if( hasFrag && now - LastThrowAt( GrenadeKind::Frag ) >= ThrowCooldownFor( m_difficulty ))
 	{
 		const Vec3 landing3 = GrenadeLandingPoint( V3( holderFeet ), V3( holderPos ), V3( sv.boxCentre ));
 		const Vector landing = FloorUnder( Vector( landing3.x, landing3.y, holderFeet.z + 8.0f ));
@@ -206,7 +206,7 @@ void CTfBot::ShieldGrenadeCheck( CBasePlayer *pl, float now, const ShieldView &s
 		else if( !why[0] )
 			m_shTooFar = true;		// the thrown flight cannot reach the landing: only the reach fails
 	}
-	if( hasFlash && now - LastThrowAt( GrenadeKind::Flash ) >= kThrowCooldown && !tf_bot_manager::SpotTaken( pl, holderPos, now ))
+	if( hasFlash && now - LastThrowAt( GrenadeKind::Flash ) >= ThrowCooldownFor( m_difficulty ) && !tf_bot_manager::SpotTaken( pl, holderPos, now ))
 	{
 		int nc = 0;
 		Vector land;

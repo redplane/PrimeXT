@@ -79,6 +79,14 @@ void CTfBot::ClearKnowledge( void )
 	m_retreat = RetreatState();		// P15ba.9: a new life / round starts unblinded
 	m_face = Face();
 	m_react = HitReact();		// P15bb.2: no reaction survives a death or a round
+	m_crouchOn = false;		// P15cf.5
+	m_crouchSeen = false;
+	m_crouchLos = true;
+	m_crouchLosAt = -100.0f;
+	m_outmatchedAt = -100.0f;
+	m_lastHitAt = -100.0f;
+	m_outChecked = -100.0f;
+	m_lastHitEnt = -1;
 	m_flashAt = -100.0f;
 	m_flashImg = 0.0f;
 	m_muffleEnd = 0.0f;
@@ -431,9 +439,16 @@ void CTfBot::WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist
 // ---- the task being run this frame ----
 void CTfBot::RunTask( CBasePlayer *pl, float dt )
 {
+	if( m_crouchOn && m_tasks.Current().id != TaskId::FightEnemy )
+		CrouchSet( false, "fight-end" );		// P15cf.5
 	switch( m_tasks.Current().id )
 	{
-	case TaskId::FightEnemy: FightStep( pl, dt ); break;
+	case TaskId::FightEnemy:
+		m_crouchSeen = false;
+		FightStep( pl, dt );
+		if( m_crouchOn && !m_crouchSeen )
+			CrouchSet( false, "moving" );		// P15cf.5: any fight branch that is not the stand-and-shoot one stands
+		break;
 	case TaskId::HuntEnemy: HuntStep( pl, dt ); break;
 	case TaskId::SeekCover: CoverStep( pl, dt ); break;
 	case TaskId::PickupItem: PickupStep( pl, dt ); break;
@@ -478,6 +493,11 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 			Look( pl, m_huntPos, dt, 1.0f );
 		m_triggerDown = false;
 		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	if( m_crouchOn && CheckOutmatched( pl, now ))
+	{
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );		// P15cf.5: stood up, the retreat to cover runs from the next tick
 		return;
 	}
 	// P15ba.8: the tactic against a shield holder this tick (the target must be the holder it was decided for)
@@ -764,6 +784,17 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	}
 	else if( SpacingSlideStep( pl, axis, out.attack, m_fbWait, dt ))		// P15bb.5: a teammate too close: slide apart between shots
 		return;
+	// P15cf.5: a hard or expert bot standing still at medium or long range crouches while it fires (the crouched accuracy and its faster recovery)
+	{
+		const bool reloading = gunCtx && w->m_pWeaponContext->m_fInReload;
+		const Approach ap = ( closeEligible && m_stuckEnt != m_targetEnt ) ? ApproachFor( kind, dist, m_closing ) : Approach::None;
+		if( m_difficulty == Difficulty::Hard || m_difficulty == Difficulty::Expert )
+		{
+			m_crouchSeen = true;
+			if( CrouchWanted( pl, point, in.canAim && vsTactic == ShieldTactic::None, reloading, kind, ap, now ))
+				buttons |= kBtnDuck;
+		}
+	}
 	Send( pl, 0.0f, 0.0f, 0.0f, buttons, dt );
 }
 

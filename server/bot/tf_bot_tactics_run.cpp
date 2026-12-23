@@ -21,6 +21,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_weapon_tactics.h"
 #include "nav/tf_nav_world.h"
+#include "tf_eye_height.h"
+#include "bot/tf_bot_steer.h"
 #include <math.h>
 #include <string.h>
 
@@ -291,4 +293,97 @@ void CTfBot::TacticsLog( CBasePlayer *pl, float now )
 	m_tacLogAt = now + 1.0f;
 	const tf_weapon_registry::WeaponEntry *we = pl->m_pActiveItem ? tf_weapon_registry::FindById( pl->m_pActiveItem->iWeaponID()) : nullptr;
 	ALERT( at_console, "TFBOT tactics slot=%d weapon=%s kind=%s band=%s mode=%s zoom=%d move=%s dist=%.1f\n", m_index, we ? we->classname : "none", KindName( m_tac.kind ), BandName( m_tac.band ), ModeLog( m_tac.curMode ), zoomed ? 1 : 0, m_tac.moveName, m_tac.distM );
+}
+
+// ---- P15cf.5: hard and expert bots crouch to fire (the crouched accuracy, the faster recovery) and take cover when outmatched ----
+void CTfBot::CrouchSet( bool on, const char *why )
+{
+	m_crouchWhy = why;
+	if( on == m_crouchOn )
+		return;
+	m_crouchOn = on;
+	if( on )
+		m_crouchCount++;
+	ALERT( at_console, "TFBOT crouch slot=%d state=%s why=%s\n", m_index, on ? "on" : "off", why );
+}
+
+// D5.1 / D5.2: called by the stand-and-shoot branch of the fight (the bot stands still there); true = hold the duck button this tick
+bool CTfBot::CrouchWanted( CBasePlayer *pl, const Vector &aimPoint, bool firing, bool reloading, WeaponKind kind, Approach ap, float now )
+{
+	if( now - m_crouchLosAt >= kCrouchLosRecheck )
+	{
+		// the line from the crouched eye (the standing hull's origin is 18 u above the crouched one)
+		m_crouchLosAt = now;
+		const Vector eye = ( pl->pev->flags & FL_DUCKING ) ? pl->EyePosition() : Vector( pl->pev->origin.x, pl->pev->origin.y, pl->pev->origin.z + pl->pev->mins.z + 18.0f + tf_eye::kStockDuck );
+		TraceResult tr;
+		UTIL_TraceLine( eye, aimPoint, ignore_monsters, pl->edict(), &tr );
+		m_crouchLos = tr.flFraction >= 1.0f;
+	}
+	CrouchIn in = {};
+	in.d = m_difficulty;
+	in.band = m_band;
+	in.kind = kind;
+	in.approach = ap;
+	in.standingStill = true;
+	in.firing = firing;
+	in.reloading = reloading;
+	in.crouchLosClear = m_crouchLos;
+	in.sinceOutmatched = now - m_outmatchedAt;
+	const bool want = CrouchToFire( in );
+	const char *why = "band";
+	if( !want )
+	{
+		if( reloading ) why = "reload";
+		else if( !firing ) why = "fight-end";
+		else if( kind == WeaponKind::Other || m_band == Band::Close || m_band == Band::None || ap == Approach::Cover || ap == Approach::Rush ) why = "close";
+		else if( !m_crouchLos ) why = "no-los";
+		else if( in.sinceOutmatched < kCrouchRetryAfter ) why = "outmatched";
+		else why = "moving";
+	}
+	CrouchSet( want, why );
+	if( want )
+		m_crouchTicks++;
+	return want;
+}
+
+// D5.3: the latest hit on a crouched bot came from its target, who has the better position
+bool CTfBot::CheckOutmatched( CBasePlayer *pl, float now )
+{
+	if( m_lastHitAt <= m_outChecked || m_lastHitEnt != m_targetEnt )
+		return false;
+	m_outChecked = m_lastHitAt;
+	if( now - m_lastHitAt > 1.0f )
+		return false;
+	CBaseEntity *tgt = m_targetEnt > 0 ? CBaseEntity::Instance( INDEXENT( m_targetEnt )) : nullptr;
+	if( !tgt || !tgt->IsPlayer() || !tgt->IsAlive())
+		return false;
+	const float feetZ = pl->pev->origin.z + pl->pev->mins.z;
+	const Vector tEye = ((CBasePlayer *)tgt )->EyePosition();
+	OutmatchIn in = {};
+	in.hitByTarget = true;
+	in.targetEyeAboveU = tEye.z - ( feetZ + 36.0f + tf_eye::kStockStand );
+	if( in.targetEyeAboveU < kHighGroundU )
+	{
+		// three points each (eye, middle, feet), world only: the player boxes are ignored
+		const Vector bMe[3] = { pl->EyePosition(), pl->pev->origin, Vector( pl->pev->origin.x, pl->pev->origin.y, feetZ + 4.0f ) };
+		const Vector bHim[3] = { tEye, tgt->pev->origin, Vector( tgt->pev->origin.x, tgt->pev->origin.y, tgt->pev->origin.z + tgt->pev->mins.z + 4.0f ) };
+		for( int i = 0; i < 3; i++ )
+		{
+			TraceResult a, b;
+			UTIL_TraceLine( bMe[0], bHim[i], ignore_monsters, pl->edict(), &a );
+			UTIL_TraceLine( tEye, bMe[i], ignore_monsters, tgt->edict(), &b );
+			if( a.flFraction >= 1.0f )
+				in.hisPointsSeenByMe++;
+			if( b.flFraction >= 1.0f )
+				in.myPointsSeenByHim++;
+		}
+	}
+	if( !Outmatched( in ))
+		return false;
+	m_outmatchedAt = now;
+	m_outmatchedCount++;
+	ALERT( at_console, "TFBOT outmatched slot=%d target=%d above=%.0f his-seen=%d my-seen=%d\n", m_index, m_targetEnt, in.targetEyeAboveU, in.hisPointsSeenByMe, in.myPointsSeenByHim );
+	CrouchSet( false, "outmatched" );
+	BeginRetreat( pl, tEye, m_targetEnt, "outmatched" );
+	return true;
 }

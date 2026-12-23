@@ -801,6 +801,7 @@ void TF_Bot_RegisterSpacingTest( void );
 void TF_Bot_RegisterCoverTest( void );
 void TF_Bot_RegisterBombDropTest( void );	// P15cf.1
 void TF_Bot_RegisterTacticsTest( void );	// P15cf.4
+void TF_Bot_RegisterCrouchTest( void );	// P15cf.5
 cvar_t tf_dev_bot_tactics_log_cvar = { "tf_dev_bot_tactics_log", "0", 0 };		// P15cf.4: 1 = one tactics line per second per fighting bot
 int g_tfFriendlyVictim[33] = {};
 int g_tfFriendlyPair[33][33] = {};		// [attacker][victim]		// P15bb.7: friendly-damage lines by victim (the shield cover evidence)
@@ -850,6 +851,7 @@ void tf_bot_manager::RegisterCvars( void )
 	TF_Bot_RegisterBombDropTest();
 	CVAR_REGISTER( &tf_dev_bot_tactics_log_cvar );
 	TF_Bot_RegisterTacticsTest();
+	TF_Bot_RegisterCrouchTest();
 	TF_Bot_RegisterRoamTest();
 	TF_Bot_RegisterNavMeshTest();	// P15cb.4
 	CVAR_REGISTER( &tf_dev_flash_spare_cvar );
