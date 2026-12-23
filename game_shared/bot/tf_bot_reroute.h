@@ -31,6 +31,7 @@ struct Watch
 	int goal = -1;
 	float best = 0.0f, counted = 0.0f;
 	bool started = false;
+	bool stale = false;			// a no-progress was just reported: the next note re-bases the link of the best (the failed links are read once, never again)
 	LinkRef atBest, now;		// the link when the best was set, the link now
 };
 

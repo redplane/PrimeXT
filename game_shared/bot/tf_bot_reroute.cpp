@@ -68,6 +68,11 @@ bool Note( Watch &w, int goal, float remaining, LinkRef link, bool counts, float
 		w.atBest = w.now = link;
 		return false;
 	}
+	if( w.stale )
+	{
+		w.atBest = link;
+		w.stale = false;
+	}
 	w.now = link;
 	if( remaining <= w.best - kNoProgressDistance )
 	{
@@ -83,6 +88,7 @@ bool Note( Watch &w, int goal, float remaining, LinkRef link, bool counts, float
 	{
 		w.counted = 0.0f;
 		w.best = remaining;
+		w.stale = true;
 		return true;
 	}
 	return false;

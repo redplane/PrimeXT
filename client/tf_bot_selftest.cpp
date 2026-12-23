@@ -3981,6 +3981,8 @@ void TestNoProgressWatch( void )
 	Check( !hit, "no-progress: 7.9 s counted with the route 20 u shorter (under 1 m) -> not yet" );
 	Check( Note( w, 7, 480.0f, L1, true, 0.1f ), "no-progress: 8.0 s counted -> no progress" );
 	Check( w.counted == 0.0f && w.best == 480.0f, "no-progress: the watch restarts after the report" );
+	Note( w, 7, 480.0f, { 5, 6 }, true, 0.1f );
+	Check( w.atBest.from == 5 && w.now.from == 5, "no-progress: after a report the old failed links are not kept (the link of the best is re-based)" );
 	Reset( w );
 	Note( w, 7, 500.0f, L1, true, 0.0f );
 	for( int i = 0; i < 7; i++ ) Note( w, 7, 500.0f, L1, true, 1.0f );

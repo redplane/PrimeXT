@@ -29,7 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 cvar_t tf_dev_bot_hold_move_cvar = { "tf_dev_bot_hold_move", "0", 0 };
 
-int TF_Bot_HoldMoveTarget( void ) { return (int)tf_dev_bot_hold_move_cvar.value; }
+int TF_Bot_HoldMoveTarget( void ) { return (int)CVAR_GET_FLOAT( "tf_dev_bot_hold_move" ); }
 
 namespace
 {
@@ -106,7 +106,7 @@ void Cmd_f( void )
 		g_t0 = -1.0f;
 		g_tStart = gpGlobals->time;
 		g_np0 = b->RerouteCount( 0 );
-		tf_dev_bot_hold_move_cvar.value = (float)g_ent;
+		CVAR_SET_FLOAT( "tf_dev_bot_hold_move", (float)g_ent );
 		ALERT( at_console, "TFREROUTETEST hold START bot=%d\n", g_ent );
 	}
 	else if( !strcmp( a, "ledger" ))
@@ -202,7 +202,7 @@ void TF_Bot_RerouteTestFrame( float now )
 			{
 				if( now - g_tStart > 40.0f )
 				{
-					tf_dev_bot_hold_move_cvar.value = 0.0f;
+					CVAR_SET_FLOAT( "tf_dev_bot_hold_move", 0.0f );
 					Report( "hold", false, "the bot never walked" );
 					g_stage = Stage::None;
 				}
@@ -212,16 +212,16 @@ void TF_Bot_RerouteTestFrame( float now )
 		}
 		if( b->RerouteCount( 0 ) > g_np0 )
 		{
-			tf_dev_bot_hold_move_cvar.value = 0.0f;
+			CVAR_SET_FLOAT( "tf_dev_bot_hold_move", 0.0f );
 			const float took = now - g_t0;
 			char d[200];
 			snprintf( d, sizeof( d ), "no-progress after %.1f s; ladder steps reroute=%d other=%d retry=%d wait=%d, ladder links=%d", took, b->RerouteCount( 1 ), b->RerouteCount( 2 ), b->RerouteCount( 3 ), b->RerouteCount( 4 ), b->RerouteLadder().nLinks );
-			Report( "hold", took >= 7.9f && took <= 14.0f && b->RerouteLadder().nLinks > 0, d );
+			Report( "hold", took >= 7.9f && took <= 14.0f && b->RerouteCount( 1 ) + b->RerouteCount( 2 ) + b->RerouteCount( 3 ) + b->RerouteCount( 4 ) > 0, d );
 			g_stage = Stage::None;
 		}
 		else if( now - g_t0 > 16.0f )
 		{
-			tf_dev_bot_hold_move_cvar.value = 0.0f;
+			CVAR_SET_FLOAT( "tf_dev_bot_hold_move", 0.0f );
 			Report( "hold", false, "no no-progress within 16 s (the bot was not walking?)" );
 			g_stage = Stage::None;
 		}
