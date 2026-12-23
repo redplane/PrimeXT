@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_spectate.h"
 #include "tf_name_tags.h"
 #include "tf_build.h"
+#include "tf_ghost_server.h"
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -64,6 +65,7 @@ Viewer BuildList( int rx, CBasePlayer *viewer, List &out )
 		CBasePlayer *s = PlayerAt( j );
 		if( !s ) continue;
 		const bool observer = tf_spectate::IsSpectating( s ) || s->pev->iuser1 != 0;
+		if( tf_ghost_server::IsGhost( s ) && viewer->m_tfTeam != tf_teams::Team::Rebel ) continue;	// P15cf.7 (D7.10): a ghost is never a tag subject for a Special Force (or no-team) viewer
 		if( !SubjectOf( v, rx, TeamOf( viewer, rx ), j, TeamOf( s, j ), s->IsAlive(), observer )) continue;
 		Entry &e = out.e[out.n++];
 		e.index = (unsigned char)j;

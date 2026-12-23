@@ -22,6 +22,11 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_grenade.h"
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
+
+#ifdef TF_DEV_TESTS
+cvar_t tf_dev_ghost_reveal = { "tf_dev_ghost_reveal", "0", FCVAR_SERVER };	// P15cf.7 test build: 1 send ghosts at 100 % to everyone, 2 at the enemy opacity also when still
+#endif
 
 namespace tf_ghost_server
 {
@@ -58,6 +63,238 @@ bool IsGhost( const CBasePlayer *pl )
 		return false;
 	CBasePlayer *p = const_cast<CBasePlayer *>( pl );
 	return p->IsAlive() && !( p->m_afPhysicsFlags & PFLAG_OBSERVER ) && !tf_spectate::IsSpectating( pl );
+}
+
+// ---- P15cf.7: visibility ----
+namespace
+{
+constexpr int kMaxP = 33;
+tf_ghost_rules::StillTrack g_still[kMaxP];
+float g_lastStrike[kMaxP];
+float g_lastViewLog[kMaxP][kMaxP];
+int RevealMode( void )
+{
+#ifdef TF_DEV_TESTS
+	return (int)tf_dev_ghost_reveal.value;
+#else
+	return 0;
+#endif
+}
+
+CBasePlayer *AsPlayer( const edict_t *e )
+{
+	if( !e || e->free )
+		return nullptr;
+	CBaseEntity *b = CBaseEntity::Instance( const_cast<edict_t *>( e ));
+	return b && b->IsPlayer() ? (CBasePlayer *)b : nullptr;
+}
+
+// horizontal speed relative to the ground entity (a lift or a train under his feet is not his movement)
+float RelativeSpeed2D( const CBasePlayer *pl )
+{
+	Vector v = pl->pev->velocity;
+	const edict_t *g = pl->pev->groundentity;
+	if(( pl->pev->flags & FL_ONGROUND ) && g && !g->free && g != INDEXENT( 0 ))
+		v = v - g->v.velocity;
+	return sqrtf( v.x * v.x + v.y * v.y );
+}
+
+tf_ghost_rules::GhostLook LookOf( CBasePlayer *pl, int idx )
+{
+	tf_ghost_rules::GhostLook l;
+	l.still = g_still[idx].still;
+	l.ducking = ( pl->pev->flags & FL_DUCKING ) != 0;
+	l.onGround = ( pl->pev->flags & FL_ONGROUND ) != 0;
+	l.speed2d = RelativeSpeed2D( pl );
+	l.sinceStrike = g_lastStrike[idx] >= 0.0f ? gpGlobals->time - g_lastStrike[idx] : 1000.0f;
+	return l;
+}
+
+int ViewTeam( const edict_t *host )
+{
+	CBasePlayer *h = AsPlayer( host );
+	return h ? (int)h->m_tfTeam : 0;
+}
+}
+
+#ifdef TF_DEV_TESTS
+namespace
+{
+// test build: tf_dev_ghost_drive <player#> <speed> [yaw] [duck] moves a (paused bot) ghost at a fixed horizontal speed for the evidence screenshots; speed 0 stops it
+struct Drive { bool on; float speed, yaw; bool duck; };
+Drive g_drive[kMaxP];
+
+void ApplyDrive( CBasePlayer *pl, int i )
+{
+	if( !g_drive[i].on )
+		return;
+	const float r = g_drive[i].yaw * 3.14159265f / 180.0f;
+	pl->pev->velocity.x = cosf( r ) * g_drive[i].speed;
+	pl->pev->velocity.y = sinf( r ) * g_drive[i].speed;
+	if( g_drive[i].duck ) pl->pev->flags |= FL_DUCKING;
+}
+
+void Cmd_Drive_f( void )
+{
+	const int i = atoi( CMD_ARGV( 1 ));
+	if( CMD_ARGC() < 3 || i <= 0 || i >= kMaxP )
+	{
+		ALERT( at_console, "usage: tf_dev_ghost_drive <player#> <speed u/s, 0 = stop> [yaw] [duck 0|1]%s", "\n" );
+		return;
+	}
+	g_drive[i].on = atof( CMD_ARGV( 2 )) > 0.0;
+	g_drive[i].speed = (float)atof( CMD_ARGV( 2 ));
+	g_drive[i].yaw = CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 0.0f;
+	g_drive[i].duck = CMD_ARGC() > 4 && atoi( CMD_ARGV( 4 )) != 0;
+	ALERT( at_console, "tf_dev_ghost_drive player=%d speed=%.1f yaw=%.0f duck=%d%s", i, g_drive[i].speed, g_drive[i].yaw, g_drive[i].duck ? 1 : 0, "\n" );
+}
+
+// test build: tf_dev_ghost_light <x> <y> <z> [radius] spawns a white omni env_dynlight with shadows (PrimeXT dynamic light) for the "no shadow" screenshots; tf_dev_ghost_light off removes them
+void Cmd_Light_f( void )
+{
+	if( CMD_ARGC() > 1 && !strcmp( CMD_ARGV( 1 ), "off" ))
+	{
+		edict_t *e = nullptr;
+		while( !FNullEnt( e = FIND_ENTITY_BY_CLASSNAME( e, "env_dynlight" )))
+			e->v.flags |= FL_KILLME;
+		return;
+	}
+	if( CMD_ARGC() < 4 )
+	{
+		ALERT( at_console, "usage: tf_dev_ghost_light <x> <y> <z> [radius [fov pitch [yaw]]] | off%s", "\n" );
+		return;
+	}
+	const float radius = CMD_ARGC() > 4 ? (float)atof( CMD_ARGV( 4 )) : 220.0f;
+	// what env_dynlight (server/lights.cpp) does, on an info_target: the client builds the PrimeXT dynamic light from renderfx kRenderFxDynamicLight, rendercolor and renderamt (radius / 8)
+	CBaseEntity *l = CBaseEntity::Create( "info_target", Vector( (float)atof( CMD_ARGV( 1 )), (float)atof( CMD_ARGV( 2 )), (float)atof( CMD_ARGV( 3 ))), g_vecZero, nullptr );
+	if( !l )
+		return;
+	l->pev->classname = MAKE_STRING( "env_dynlight" );
+	l->pev->solid = SOLID_NOT;
+	l->pev->movetype = MOVETYPE_NONE;
+	SET_MODEL( l->edict(), "sprites/null.spr" );
+	l->pev->renderfx = kRenderFxDynamicLight;
+	l->pev->rendercolor = Vector( 255, 255, 230 );
+	l->pev->renderamt = radius / 8.0f;
+	l->pev->framerate = 4.0f;	// the brightness (env_dynlight m_flBrightness)
+	if( CMD_ARGC() > 6 )	// a spotlight: fov and pitch (90 = straight down)
+	{
+		l->pev->scale = (float)atof( CMD_ARGV( 5 ));
+		l->pev->angles = Vector( (float)atof( CMD_ARGV( 6 )), CMD_ARGC() > 7 ? (float)atof( CMD_ARGV( 7 )) : 0.0f, 0 );
+	}
+	UTIL_SetSize( l->pev, Vector( -radius / 2, -radius / 2, -radius / 2 ), Vector( radius / 2, radius / 2, radius / 2 ));
+	ALERT( at_console, "tf_dev_ghost_light radius=%.0f%s", radius, "\n" );
+}
+
+void Cmd_Strike_f( void )
+{
+	CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( atoi( CMD_ARGV( 1 )));
+	if( pl && pl->IsPlayer())
+		OnStrike( pl );
+}
+}
+#endif
+
+void Frame( void )
+{
+	static bool s_init = false;
+	if( !s_init )
+	{
+		s_init = true;
+		for( int i = 0; i < kMaxP; i++ ) g_lastStrike[i] = -1.0f;
+	}
+	for( int i = 1; i <= gpGlobals->maxClients && i < kMaxP; i++ )
+	{
+		CBasePlayer *pl = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !pl || !pl->IsPlayer() || !IsGhost( pl ))
+		{
+			g_still[i] = tf_ghost_rules::StillTrack();
+			continue;
+		}
+#ifdef TF_DEV_TESTS
+		ApplyDrive( pl, i );
+#endif
+		const bool was = g_still[i].still;
+		const float sp = RelativeSpeed2D( pl );
+		const bool now = tf_ghost_rules::UpdateStill( g_still[i], sp, ( pl->pev->flags & FL_ONGROUND ) != 0, gpGlobals->time, g_lastStrike[i] );
+		if( now != was )
+			ALERT( at_console, "TFGHOST still player=%d %s speed=%.1f\n", i, now ? "on" : "off", sp );
+	}
+}
+
+void OnStrike( CBasePlayer *pl )
+{
+	const int i = pl ? pl->entindex() : 0;
+	if( i > 0 && i < kMaxP )
+		g_lastStrike[i] = gpGlobals->time;
+}
+
+#ifdef TF_DEV_TESTS
+void DevSetState( CBasePlayer *pl, bool still, float lastStrike )
+{
+	const int i = pl ? pl->entindex() : 0;
+	if( i <= 0 || i >= kMaxP )
+		return;
+	g_still[i].still = still;
+	g_still[i].belowSince = still ? gpGlobals->time - 1.0f : -1.0f;
+	g_lastStrike[i] = lastStrike;
+}
+#endif
+
+bool IsGhostEdict( const edict_t *ent )
+{
+	CBasePlayer *p = AsPlayer( ent );
+	return p && IsGhost( p );
+}
+
+bool NoShadow( const edict_t *ent )
+{
+	return IsGhostEdict( ent );
+}
+
+SendDecision Decide( const edict_t *host, const edict_t *ent, int &renderAmt )
+{
+	CBasePlayer *pl = AsPlayer( ent );
+	if( host == ent || !pl || !IsGhost( pl ))
+		return SendDecision::NotGhost;
+	const int idx = pl->entindex();
+	if( idx <= 0 || idx >= kMaxP )
+		return SendDecision::NotGhost;
+	const int hostIdx = host ? ENTINDEX( const_cast<edict_t *>( host )) : 0;
+	const int reveal = RevealMode();
+	if( reveal == 1 )
+	{
+		renderAmt = 255;
+		return SendDecision::Faded;
+	}
+	if( reveal == 3 )
+		return SendDecision::NotGhost;	// debugging: the ghost as any player (the caller still sets EF_NOSHADOW)
+	const tf_ghost_rules::View view = tf_ghost_rules::ViewOf( ViewTeam( host ));
+	tf_ghost_rules::GhostLook look = LookOf( pl, idx );
+	if( reveal == 2 )
+		look.still = false;
+	const int amt = tf_ghost_rules::RenderAmtFor( view, look );
+	const char *state = look.still ? "still" : ( look.sinceStrike < tf_ghost_rules::kStrikeShowSeconds ? "strike" : "faded" );
+	if( hostIdx > 0 && hostIdx < kMaxP && ( gpGlobals->time >= g_lastViewLog[idx][hostIdx] + 1.0f || gpGlobals->time < g_lastViewLog[idx][hostIdx] ))
+	{
+		g_lastViewLog[idx][hostIdx] = gpGlobals->time;
+		ALERT( at_console, "TFGHOST view ghost=%d client=%d view=%s state=%s amt=%d\n", idx, hostIdx, view == tf_ghost_rules::View::Enemy ? "enemy" : "teammate", state, amt < 0 ? 0 : amt );
+	}
+	if( amt < 0 )
+		return SendDecision::NotSent;
+	renderAmt = amt;
+	return SendDecision::Faded;
+}
+
+int KillcamAmt( const CBasePlayer *pl )
+{
+	if( !pl || !IsGhost( pl ))
+		return 0;
+	const int idx = const_cast<CBasePlayer *>( pl )->entindex();
+	if( idx <= 0 || idx >= kMaxP )
+		return 0;
+	const int amt = tf_ghost_rules::RenderAmtFor( tf_ghost_rules::View::Enemy, LookOf( const_cast<CBasePlayer *>( pl ), idx ));
+	return amt < 0 ? tf_ghost_rules::kRenderAmtStill : amt;
 }
 
 const char *GameDescription( void )
@@ -174,6 +411,10 @@ void TF_GhostEquip_RegisterTest( void );	// server/tf_ghost_test.cpp
 
 void TF_Ghost_RegisterTest( void )
 {
+	CVAR_REGISTER( &tf_dev_ghost_reveal );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_ghost_drive", tf_ghost_server::Cmd_Drive_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_ghost_strike", tf_ghost_server::Cmd_Strike_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_ghost_light", tf_ghost_server::Cmd_Light_f );
 	TF_GhostEquip_RegisterTest();	// P15cf.6: tf_test_ghost
 	g_engfuncs.pfnAddServerCommand( "tf_test_ghostmatch", Cmd_TestGhostMatch_f );
 }

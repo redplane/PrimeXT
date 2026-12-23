@@ -179,7 +179,7 @@ entity_state_player_t gamedll Player_Encode
 	DEFINE_DELTA( weaponanim, DT_INTEGER, 12, 1.0 ),	// P13m: the back weapon's p_ model index in the server precache list (0 = none)
 	DEFINE_DELTA( owner, DT_INTEGER, 5, 1.0 ),
 	DEFINE_DELTA( onground, DT_INTEGER, 10, 1.0 ),
-	DEFINE_DELTA( effects, DT_INTEGER, 8, 1.0 ),
+	DEFINE_DELTA( effects, DT_INTEGER, 32, 1.0 ),	// P15cf.7: 32 bits (was 8): a ghost carries EF_NOSHADOW (1 << 28); an 8 bit field clamped it to 255 and the player was not drawn (EF_NODRAW)
 	DEFINE_DELTA( angles[2], DT_ANGLE, 16, 1.0 ),
 	DEFINE_DELTA( colormap, DT_INTEGER, 16, 1.0 ),
 	DEFINE_DELTA( framerate, DT_SIGNED | DT_FLOAT, 31, 256.0 ),	// P13g: 1/256 steps (was 64), for the scaled reload gesture

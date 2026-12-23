@@ -19,7 +19,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_loadout_choice.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_grenade.h"
+#include "weapons/tf_speed.h"
 #include <string.h>
+#include <math.h>
 
 namespace {
 
@@ -126,6 +128,86 @@ void TestFilterLoadout( void )
 	Check( tf_ghost_rules::ShieldAllowedOn( "de_dust2_cz" ) && tf_ghost_rules::ShieldAllowedOn( "CS_Italy" ) && !tf_ghost_rules::ShieldAllowedOn( "as_oilrig" ) && !tf_ghost_rules::ShieldAllowedOn( "AS_Tundra" ), "ShieldAllowedOn: de_ and cs_ yes, as_ no (any case)" );
 }
 
+// ---- P15cf.7: the visibility rules ----
+void TestStill( void )
+{
+	using namespace tf_ghost_rules;
+	StillTrack t;
+	bool r = UpdateStill( t, 4.9f, true, 10.0f, -1.0f );
+	r = r || UpdateStill( t, 4.9f, true, 10.29f, -1.0f );
+	Check( !r, "TestStill: 4.9 u/s on the ground for 0.29 s is not still yet" );
+	Check( UpdateStill( t, 4.9f, true, 10.35f, -1.0f ), "TestStill: ... still after 0.3 s" );
+	Check( !UpdateStill( t, 5.0f, true, 10.36f, -1.0f ) && !t.still, "TestStill: 5.0 u/s is not still at once" );
+	Check( !UpdateStill( t, 4.0f, true, 10.37f, -1.0f ), "TestStill: back under 5 u/s the hold starts over (no flicker)" );
+	StillTrack a;
+	UpdateStill( a, 0.0f, true, 20.0f, -1.0f );
+	Check( UpdateStill( a, 0.0f, true, 20.5f, -1.0f ) && !UpdateStill( a, 0.0f, false, 20.51f, -1.0f ), "TestStill: leaving the ground is not still at once" );
+	StillTrack s;
+	UpdateStill( s, 0.0f, true, 30.0f, -1.0f );
+	Check( !UpdateStill( s, 0.0f, true, 31.0f, 30.5f ) && !s.still, "TestStill: a strike 0.5 s ago is not still" );
+	Check( !UpdateStill( s, 0.0f, true, 31.6f, 30.5f ), "TestStill: 1.1 s after the strike the hold starts" );
+	Check( UpdateStill( s, 0.0f, true, 31.95f, 30.5f ), "TestStill: ... and he is still 0.3 s later" );
+	StillTrack n;
+	Check( !UpdateStill( n, nanf( "" ), true, 40.0f, -1.0f ) && !UpdateStill( n, nanf( "" ), true, 41.0f, -1.0f ), "TestStill: a NaN speed is moving" );
+	// riding a lift: the caller passes the speed relative to the ground entity, 0 while the absolute speed is 200
+	StillTrack lift;
+	UpdateStill( lift, 0.0f, true, 50.0f, -1.0f );
+	Check( UpdateStill( lift, 0.0f, true, 50.5f, -1.0f ), "TestStill: riding a lift (relative speed 0) is still" );
+}
+
+void TestEnemyOpacity( void )
+{
+	using namespace tf_ghost_rules;
+	auto look = []( bool still, bool duck, bool ground, float sp, float since ) { GhostLook l; l.still = still; l.ducking = duck; l.onGround = ground; l.speed2d = sp; l.sinceStrike = since; return l; };
+	const float nan = nanf( "" );
+	Check( EnemyOpacity( look( true, false, true, 0.0f, 1000.0f )) < 0.0f, "TestEnemyOpacity: still is not sent" );
+	Check( EnemyOpacity( look( false, false, true, 0.0f, 1000.0f )) == 0.05f && EnemyOpacity( look( false, false, true, 30.0f, 1000.0f )) == 0.05f && EnemyOpacity( look( false, false, true, 68.75f, 1000.0f )) == 0.05f, "TestEnemyOpacity: 0, 30 and 68.75 u/s are 5 %" );
+	const float half = ( 68.75f + 162.25f ) * 0.5f;
+	Check( fabsf( EnemyOpacity( look( false, false, true, half, 1000.0f )) - 0.075f ) < 0.0005f, "TestEnemyOpacity: half way (115.5 u/s) is 7.5 %" );
+	Check( fabsf( EnemyOpacity( look( false, false, true, 162.25f, 1000.0f )) - 0.10f ) < 0.0001f && EnemyOpacity( look( false, false, true, 300.0f, 1000.0f )) == 0.10f, "TestEnemyOpacity: 162.25 and 300 u/s are 10 %" );
+	Check( EnemyOpacity( look( false, true, true, 54.0f, 1000.0f )) == 0.05f && EnemyOpacity( look( false, true, true, 140.0f, 1000.0f )) == 0.05f, "TestEnemyOpacity: crouched and moving is 5 %" );
+	Check( EnemyOpacity( look( false, false, false, 0.0f, 1000.0f )) == 0.05f, "TestEnemyOpacity: in the air at 0 u/s is 5 %" );
+	Check( EnemyOpacity( look( false, false, true, 0.0f, 0.5f )) == 0.10f && EnemyOpacity( look( true, true, true, 0.0f, 0.5f )) == 0.10f && EnemyOpacity( look( false, true, true, 0.0f, 0.99f )) == 0.10f, "TestEnemyOpacity: the strike window is 10 %, still or crouched too" );
+	Check( EnemyOpacity( look( false, false, true, 0.0f, 1.0f )) == 0.05f, "TestEnemyOpacity: 1 s after the strike the window is over" );
+	Check( EnemyOpacity( look( false, false, true, nan, 1000.0f )) == 0.05f, "TestEnemyOpacity: a NaN speed is 5 %" );
+}
+
+void TestRenderAmt( void )
+{
+	using namespace tf_ghost_rules;
+	Check( RenderAmt( 0.05f ) == 13 && RenderAmt( 0.10f ) == 26 && RenderAmt( 0.40f ) == 102 && RenderAmt( -1.0f ) == 0 && RenderAmt( 2.0f ) == 255, "TestRenderAmt: 5 % -> 13, 10 % -> 26, 40 % -> 102, clamped to 0..255" );
+	GhostLook still = { true, false, true, 0.0f, 1000.0f }, run = { false, false, true, 162.25f, 1000.0f }, walk = { false, false, true, 60.0f, 1000.0f }, slash = { true, false, true, 0.0f, 0.2f };
+	Check( RenderAmtFor( View::Teammate, still ) == 102 && RenderAmtFor( View::Teammate, run ) == 102 && RenderAmtFor( View::Teammate, slash ) == 102, "TestRenderAmt: a Rebel teammate sees 102 still, running and slashing" );
+	Check( RenderAmtFor( View::Enemy, still ) == -1, "TestRenderAmt: Enemy view of a still ghost is not sent" );
+	Check( RenderAmtFor( View::Enemy, walk ) == 13 && RenderAmtFor( View::Enemy, run ) == 26 && RenderAmtFor( View::Enemy, slash ) == 26, "TestRenderAmt: Enemy walking 13, running 26, slashing 26" );
+}
+
+void TestViewOf( void )
+{
+	using namespace tf_ghost_rules;
+	Check( ViewOf( 1 ) == View::Teammate, "TestViewOf: Rebel is a Teammate view" );
+	Check( ViewOf( 2 ) == View::Enemy && ViewOf( 0 ) == View::Enemy && ViewOf( 99 ) == View::Enemy && ViewOf( -1 ) == View::Enemy, "TestViewOf: Special Force, no team and an unknown number are the Enemy view" );
+}
+
+void TestGhostSpeed( void )
+{
+	Check( fabsf( tf_speed::kGhostRunSpeed - 162.25f ) < 0.001f, "kGhostRunSpeed is 162.25 u/s (147.5 x 1.1)" );
+}
+
+// tf_ghost_clientdump: what this client received of every other player (P15cf.7 evidence): the shadow flag (the shadow pass skips EF_NOSHADOW, gl_shadows.cpp) and the fade
+void GhostClientDump_f( void )
+{
+	cl_entity_s *me = gEngfuncs.GetLocalPlayer();
+	for( int i = 1; i <= gEngfuncs.GetMaxClients(); i++ )
+	{
+		cl_entity_s *e = gEngfuncs.GetEntityByIndex( i );
+		if( !e || !e->player || !e->model || e == me )
+			continue;
+		gEngfuncs.Con_Printf( "TFGHOSTCL ent=%d team=%d noshadow=%d rendermode=%d renderamt=%d effects=0x%x drawn=%d\n", i, e->curstate.team, ( e->curstate.effects & EF_NOSHADOW ) ? 1 : 0,
+			e->curstate.rendermode, e->curstate.renderamt, e->curstate.effects, e->curstate.messagenum == gEngfuncs.GetLocalPlayer()->curstate.messagenum ? 1 : 0 );
+	}
+}
+
 void GhostSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -133,6 +215,11 @@ void GhostSelfTest_f( void )
 	TestMissions();
 	TestGhostMayCarry();
 	TestFilterLoadout();
+	TestStill();
+	TestEnemyOpacity();
+	TestRenderAmt();
+	TestViewOf();
+	TestGhostSpeed();
 	gEngfuncs.Con_Printf( "tf_ghost_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
@@ -140,6 +227,7 @@ void GhostSelfTest_f( void )
 void TF_Ghost_RegisterSelfTest( void )
 {
 	gEngfuncs.pfnAddCommand( "tf_ghost_selftest", GhostSelfTest_f );
+	gEngfuncs.pfnAddCommand( "tf_ghost_clientdump", GhostClientDump_f );
 }
 
 #endif // TF_DEV_TESTS

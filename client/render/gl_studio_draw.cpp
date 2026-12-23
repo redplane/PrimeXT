@@ -3976,6 +3976,11 @@ void CStudioModelRenderer :: DrawSingleMesh( CSolidEntry *entry, bool force, boo
 				GL_AlphaTest(GL_FALSE);
 				GL_Blend(GL_FALSE);
 			}
+
+			// P15cf.7: a studio model in kRenderTransTexture (the ghost seen at 5 - 40 %) blends by its renderamt (the shader writes alpha = texture alpha x renderamt);
+			// the translucent pass (RenderTransMesh) has set GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA
+			if( e->curstate.rendermode == kRenderTransTexture && !screenCopyRequired )
+				GL_Blend( GL_TRUE );
 		}
 		else 
 		{

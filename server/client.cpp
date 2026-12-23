@@ -997,6 +997,7 @@ void StartFrame( void )
 	// Tactical Force: minimap radar data (teammates and spotted enemies)
 	g_TFRadar.Think();
 	TF_Occlusion_StartFrame();	// P13q: the per frame trace budget and the TFVIS summary
+	tf_ghost_server::Frame();	// P15cf.7: the still tracking of every ghost (before the kill cam records)
 	tf_killcam_server::Frame();	// P15ca.14: record every player, advance the killcam builds and streams
 	tf_name_tags_server::Frame();	// P15ca.20: the TFTags message (the overhead teammate names)
 	tf_nav_world::StartFrame();	// P14b: the search budget (test build: the debug drawing)
@@ -1469,6 +1470,14 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 		if ( tfNotePlayer ) tf_killcam_server::NotePlayer( host, ent, tf_killcam_server::PlayerNote::Culled );
 		return 0;
 	}
+	// P15cf.7 (D7.4): a still ghost is not sent to a Special Force (or no-team) client at all; a moving one is sent faded (the shadow-only send is dropped: a ghost has no shadow)
+	int tfGhostAmt = 0;
+	const tf_ghost_server::SendDecision tfGhost = ent != host && player != 0 ? tf_ghost_server::Decide( host, ent, tfGhostAmt ) : tf_ghost_server::SendDecision::NotGhost;
+	if ( tfGhost == tf_ghost_server::SendDecision::NotSent || ( tfGhost == tf_ghost_server::SendDecision::Faded && occlusion == tf_occlusion::Decision::ShadowOnly ))
+	{
+		if ( tfNotePlayer ) tf_killcam_server::NotePlayer( host, ent, tf_killcam_server::PlayerNote::Culled );
+		return 0;
+	}
 	if ( tfNotePlayer )
 		tf_killcam_server::NotePlayer( host, ent, occlusion == tf_occlusion::Decision::ShadowOnly ? tf_killcam_server::PlayerNote::ShadowOnly : tf_killcam_server::PlayerNote::Sent );
 	if ( ent != host && pEntity->TF_BombKind() == 2 )
@@ -1668,6 +1677,17 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 
 	if ( occlusion == tf_occlusion::Decision::ShadowOnly )
 		state->renderfx = tf_occlusion::kRenderFxTfShadowOnly;	// P13q: the client draws only his shadow
+
+	// P15cf.7 (D7.4, D7.5): a living ghost casts no shadow for anybody; to an enemy he is faded to 5 - 10 %, to a Rebel 40 %
+	if ( player && tf_ghost_server::NoShadow( ent ))
+	{
+		state->effects |= EF_NOSHADOW;
+		if ( tfGhost == tf_ghost_server::SendDecision::Faded )
+		{
+			state->rendermode = kRenderTransTexture;
+			state->renderamt = tfGhostAmt;
+		}
+	}
 
 	return 1;
 }

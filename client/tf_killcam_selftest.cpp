@@ -751,6 +751,42 @@ static void TestGrenadeBannerWeapon( void )
 	Check( BannerWeapon( 0, 0 ) == 0, "GrenadeBanner: nothing in hand, no grenade: 0" );
 }
 
+// ---- P15cf.7: a ghost's look in the kill cam ----
+static void TestGhostWire( void )
+{
+	const unsigned char amts[] = { 0, 13, 20, 26, 102, 255 };
+	std::vector<Sample> in;
+	for( int i = 0; i < 6; i++ )
+	{
+		Sample s = MakeSample( 10.0f + i / 30.0f, 100.0f + i, 0.0f );
+		s.renderAmt = amts[i]; s.alive = true; s.ducking = ( i % 2 ) == 1; s.onGround = ( i % 3 ) == 0;
+		in.push_back( s );
+	}
+	unsigned char buf[kChunkBytes];
+	int written = 0, slot = 0;
+	const int bytes = EncodeTrackChunk( 2, in.data(), 6, 10.0f, buf, sizeof( buf ), written );
+	std::vector<Sample> out;
+	bool ok = bytes > 0 && written == 6 && DecodeTrackChunk( buf, bytes, 10.0f, slot, out ) && out.size() == 6;
+	for( int i = 0; ok && i < 6; i++ )
+		ok = out[i].renderAmt == amts[i] && out[i].alive == in[i].alive && out[i].ducking == in[i].ducking && out[i].onGround == in[i].onGround;
+	Check( ok, "GhostWire: renderAmt 0, 13, 20, 26, 102, 255 survive encode and decode, with the alive, ducking and ground flags" );
+	Check( bytes == 4 + 6 * 46, "GhostWire: the sample is still 46 bytes (renderAmt rides in the flags byte)" );
+	Check( PackRenderAmt( 0 ) == 0 && PackRenderAmt( 13 ) == 13 && PackRenderAmt( 26 ) == 26 && PackRenderAmt( 102 ) == 30 && PackRenderAmt( 255 ) == 31 && PackRenderAmt( 40 ) == 29 && PackRenderAmt( -3 ) == 0, "GhostWire: PackRenderAmt codes" );
+	Check( UnpackRenderAmt( 0 ) == 0 && UnpackRenderAmt( 29 ) == 29 && UnpackRenderAmt( 30 ) == 102 && UnpackRenderAmt( 31 ) == 255, "GhostWire: UnpackRenderAmt codes" );
+	// a cut between two ghost samples: the puppet is not drawn across it; a normal player is interpolated as ever
+	Sample a = MakeSample( 10.0f, 0.0f, 0.0f ), b = MakeSample( 10.5f, 50.0f, 0.0f ), m;
+	a.renderAmt = 13; b.renderAmt = 13;
+	std::vector<Sample> gap = { a, b };
+	Check( SampleAt( gap, 10.25f, m ) && m.renderAmt == 255, "GhostWire: a 0.5 s hole between two ghost samples is not drawn (renderAmt 255)" );
+	Check( SampleAt( gap, 10.5f, m ) && m.renderAmt == 13, "GhostWire: at the sample after the hole he is drawn again" );
+	b.time = 10.1f;
+	std::vector<Sample> near2 = { a, b };
+	Check( SampleAt( near2, 10.05f, m ) && m.renderAmt == 13, "GhostWire: two neighbouring ghost samples are interpolated and keep their amount" );
+	a.renderAmt = 0; b.renderAmt = 0; b.time = 10.5f;
+	std::vector<Sample> plain = { a, b };
+	Check( SampleAt( plain, 10.25f, m ) && m.renderAmt == 0, "GhostWire: a hole between two normal samples is interpolated as before" );
+}
+
 static void KillcamSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -774,6 +810,7 @@ static void KillcamSelfTest_f( void )
 	TestGrenadeSelection();
 	TestGrenadeWindow();
 	TestGrenadeBannerWeapon();
+	TestGhostWire();
 	gEngfuncs.Con_Printf( "tf_killcam_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 
