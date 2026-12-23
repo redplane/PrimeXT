@@ -111,7 +111,7 @@ void CTfBot::Look( CBasePlayer *pl, const Vector &point, float dt, float rateSca
 }
 
 // ---- walk to a point: the waypoint path to the nearest reachable node, or straight when `direct` (the last steps to an item) ----
-bool CTfBot::WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct )
+bool CTfBot::WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct, bool loose )
 {
 	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
 	if( direct || !tf_bot_nav::Available())
@@ -141,7 +141,7 @@ bool CTfBot::WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct
 			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 			return false;
 		}
-		const int node = tf_nav_world::NearestReachableNode( point, tf_bot_nav::kMask, m_edict );
+		const int node = loose ? tf_bot_nav::NodeNearPoint( point, 300.0f, m_edict ) : tf_nav_world::NearestReachableNode( point, tf_bot_nav::kMask, m_edict );
 		if( node < 0 || !PlanTo( pl, node ))
 		{
 			m_replanAt = gpGlobals->time + 1.0f;
@@ -926,7 +926,10 @@ void CTfBot::PickupStep( CBasePlayer *pl, float dt )
 		Send( pl, fwd, side, 0.0f, 0, dt );
 		return;
 	}
-	if( WalkTo( pl, m_itemPos, dt, dist < 150.0f ) && dist >= 150.0f )
+	// P15cf.1: a bot fetching the dropped C4 walks the graph to the node nearest it (also when the straight hull probe from the C4 reaches none) and the last 320 u straight
+	const bool fetching = m_role == Role::Fetch;
+	const float directNear = fetching ? 320.0f : 150.0f;
+	if( WalkTo( pl, m_itemPos, dt, dist < directNear, fetching ) && dist >= directNear )
 		m_tasks.Remove( TaskId::PickupItem );
 }
 

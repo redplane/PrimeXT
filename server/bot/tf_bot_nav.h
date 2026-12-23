@@ -18,6 +18,9 @@ namespace tf_bot_nav
 constexpr tf_nav::AbilityMask kMask = tf_nav::kAbilityPlayerLike;
 void LevelInit( void );				// after tf_nav_world::LevelInit: forget the cached parts; one "TFBOT nav=none" line when the map has no waypoint file
 bool Available( void );				// the map has a loaded graph with at least one node
+// P15cf.1: the graph node a bot walks to for a spot the straight hull probe does not reach (a dropped C4 on a crate or a ledge edge): the nearest one the probe reaches,
+// else the nearest allowed node within `slack` u of the point (no probe); -1 = off the graph
+int NodeNearPoint( const Vector &at, float slack, edict_t *agent );
 int Component( int node );			// the strongly connected part of the node for kMask, -1 = none
 // the nodes in the same part as `from`, with their distance from `feet` (at most max); returns the count
 int Gather( int from, const Vector &feet, tf_bot::RoamCandidate *out, int max );

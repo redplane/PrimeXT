@@ -3428,6 +3428,128 @@ void TestFreshShotNews( void )
 	Check( e && e->ent == 5, "fresh shot news: an entry newer than after is returned" );
 }
 
+// ---- P15cf.1: the dropped C4 ----
+void TestDropGuardCount( void )
+{
+	Check( DropGuardCount( 1, 1 ) == 1, "drop guard count: 1 Special Force player, 1 bot -> 1" );
+	Check( DropGuardCount( 3, 3 ) == 1, "drop guard count: a team of 3 sends 1" );
+	Check( DropGuardCount( 4, 4 ) == 2, "drop guard count: a team of 4 sends 2" );
+	Check( DropGuardCount( 8, 1 ) == 1, "drop guard count: the living bots cap it (8 players, 1 bot -> 1)" );
+	Check( DropGuardCount( 5, 0 ) == 0, "drop guard count: no bot -> 0" );
+	Check( DropGuardCount( 0, 2 ) == 0 && DropGuardCount( -1, 2 ) == 0 && DropGuardCount( 4, -3 ) == 0, "drop guard count: no players or a negative number -> 0" );
+	Check( DropGuardCount( 3, 2 ) == 1 && DropGuardCount( 4, 2 ) == 2 && DropGuardCount( 2, 5 ) == 1 && DropGuardCount( 32, 31 ) == 2, "drop guard count: the 3 / 4 edge and a big team" );
+}
+
+void TestFetchGiveUp( void )
+{
+	Check( ShouldGiveUpFetch( true, 0.0f, 0.0f ) == FetchGiveUp::Unreachable && ShouldGiveUpFetch( true, 20.0f, 100.0f ) == FetchGiveUp::Unreachable, "fetch give-up: unreachable at any time" );
+	Check( ShouldGiveUpFetch( false, 9.9f, 20.0f ) == FetchGiveUp::None, "fetch give-up: 9.9 s without progress -> none" );
+	Check( ShouldGiveUpFetch( false, 10.0f, 20.0f ) == FetchGiveUp::NoProgress && ShouldGiveUpFetch( false, 30.0f, 20.0f ) == FetchGiveUp::NoProgress, "fetch give-up: 10 s without progress -> no-progress" );
+	Check( ShouldGiveUpFetch( false, 1.0f, 44.9f ) == FetchGiveUp::None, "fetch give-up: 44.9 s since the drop -> none" );
+	Check( ShouldGiveUpFetch( false, 1.0f, 45.0f ) == FetchGiveUp::TooLong && ShouldGiveUpFetch( false, 1.0f, 300.0f ) == FetchGiveUp::TooLong, "fetch give-up: 45 s since the drop -> too-long" );
+	Check( ShouldGiveUpFetch( false, 10.0f, 45.0f ) == FetchGiveUp::NoProgress, "fetch give-up: both late -> no-progress is named first" );
+	Check( ShouldGiveUpFetch( false, NAN, NAN ) == FetchGiveUp::None && ShouldGiveUpFetch( false, NAN, 1.0f ) == FetchGiveUp::None && ShouldGiveUpFetch( false, 1.0f, NAN ) == FetchGiveUp::None, "fetch give-up: NaN inputs never give up" );
+	Check( !strcmp( FetchGiveUpName( FetchGiveUp::None ), "none" ) && !strcmp( FetchGiveUpName( FetchGiveUp::Unreachable ), "unreachable" ) && !strcmp( FetchGiveUpName( FetchGiveUp::NoProgress ), "no-progress" )
+		&& !strcmp( FetchGiveUpName( FetchGiveUp::TooLong ), "too-long" ), "fetch give-up: the names" );
+}
+
+void TestPickNearest( void )
+{
+	bool used = true;
+	const float d[3] = { 900.0f, 400.0f, 700.0f };
+	Check( PickNearest( d, nullptr, 3, -1, 0.75f, used ) == 1 && !used, "pick nearest: the shortest path wins, no straight fallback" );
+	Check( PickNearest( d, nullptr, 3, 2, 0.75f, used ) == 1, "pick nearest: a keeper 700 against 400 (400 < 525) is replaced" );
+	const float d2[3] = { 900.0f, 600.0f, 700.0f };
+	Check( PickNearest( d2, nullptr, 3, 2, 0.75f, used ) == 2, "pick nearest: a keeper 700 against 600 (600 >= 525) stays" );
+	Check( PickNearest( d2, nullptr, 3, 0, 0.75f, used ) == 1, "pick nearest: a keeper 900 against 600 (600 < 675) is replaced" );
+	Check( PickNearest( d2, nullptr, 3, 7, 0.75f, used ) == 1 && PickNearest( d2, nullptr, 3, -5, 0.75f, used ) == 1, "pick nearest: an out-of-range keeper is ignored" );
+	const float none[3] = { -1.0f, -1.0f, -1.0f };
+	const float s[3] = { 800.0f, 300.0f, 500.0f };
+	used = false;
+	Check( PickNearest( none, s, 3, -1, 0.75f, used ) == 1 && used, "pick nearest: no path anywhere -> the straight-line nearest, usedStraight" );
+	used = false;
+	Check( PickNearest( none, s, 3, 2, 0.75f, used ) == 1 && used, "pick nearest: the straight keeper 500 against 300 (300 < 375) is replaced" );
+	const float s2[3] = { 800.0f, 400.0f, 500.0f };
+	used = false;
+	Check( PickNearest( none, s2, 3, 2, 0.75f, used ) == 2 && used, "pick nearest: the straight keeper 500 against 400 (400 >= 375) stays" );
+	const float sn[3] = { NAN, 500.0f, NAN };
+	used = false;
+	Check( PickNearest( none, sn, 3, -1, 0.75f, used ) == 1 && used, "pick nearest: a NaN straight distance is ignored" );
+	const float mixed[3] = { -1.0f, 900.0f, -1.0f };
+	used = true;
+	Check( PickNearest( mixed, s, 3, -1, 0.75f, used ) == 1 && !used, "pick nearest: one bot with a path beats the straight line of the others" );
+	const float nan3[3] = { NAN, NAN, NAN };
+	used = true;
+	Check( PickNearest( nan3, nan3, 3, -1, 0.75f, used ) == -1 && !used, "pick nearest: all NaN -> -1" );
+	Check( PickNearest( d, s, 0, -1, 0.75f, used ) == -1 && PickNearest( nullptr, s, 3, -1, 0.75f, used ) == -1 && PickNearest( none, nullptr, 3, -1, 0.75f, used ) == -1, "pick nearest: n 0, no array, no path and no straight -> -1" );
+	Check( PickNearest( d, nullptr, 1, 0, 0.75f, used ) == 0, "pick nearest: one candidate" );
+}
+
+void TestGuardSpotScore( void )
+{
+	GuardSpotIn a = { false, true, 600.0f, false };
+	Check( GuardSpotScore( a ) == kGuardNotCandidate, "guard spot: no line of sight is not a candidate" );
+	GuardSpotIn cov = { true, true, 600.0f, false }, open = { true, false, 600.0f, false };
+	Check( GuardSpotScore( cov ) > GuardSpotScore( open ) && Near( GuardSpotScore( cov ), 150.0f ) && Near( GuardSpotScore( open ), 50.0f ), "guard spot: cover beats no cover at the same distance (150 against 50 at 600 u)" );
+	GuardSpotIn near300 = { true, false, 300.0f, false }, far1100 = { true, false, 1100.0f, false };
+	Check( GuardSpotScore( open ) > GuardSpotScore( near300 ) && GuardSpotScore( open ) > GuardSpotScore( far1100 ) && Near( GuardSpotScore( near300 ), 25.0f ), "guard spot: 600 u beats 300 u and 1100 u" );
+	GuardSpotIn out = { true, false, 1500.0f, false };
+	Check( Near( GuardSpotScore( out ), 0.0f ), "guard spot: the distance term is clamped at 0 beyond 1200 u" );
+	GuardSpotIn claimed = { true, true, 600.0f, true };
+	Check( Near( GuardSpotScore( claimed ), -850.0f ) && GuardSpotScore( claimed ) < GuardSpotScore( open ), "guard spot: a spot a teammate holds costs 1000" );
+	GuardSpotIn nan = { true, true, NAN, false };
+	Check( Near( GuardSpotScore( nan ), 100.0f ), "guard spot: a NaN distance scores the cover only" );
+}
+
+void TestMissionDropEscort( void )
+{
+	TeamState t = Ts();
+	t.c4Dropped = true;
+	Order o = Decide( LiveFacts(), Rebel(), t, BombKind::Dropped, true, 0.0f, 10.0f );
+	Check( o.role == Role::Escort && o.task == TaskId::MoveToPosition && o.toBomb && o.site == -1 && !o.wantC4, "drop escort: a Rebel who is not the fetcher goes to the bomb, not to a site" );
+	o = Decide( LiveFacts( 0, 30.0f ), Rebel(), t, BombKind::Dropped, true, 0.0f, 10.0f );
+	Check( o.role == Role::Escort && o.toBomb, "drop escort: also under 40 s (nobody carries: the bomb must be picked up)" );
+	t.iAmFetcher = true;
+	o = Decide( LiveFacts(), Rebel(), t, BombKind::Dropped, true, 0.0f, 10.0f );
+	Check( o.role == Role::Fetch && o.task == TaskId::PickupItem && o.wantC4 && !o.toBomb, "drop escort: the fetcher fetches as before" );
+	t.dropGivenUp = true;
+	o = Decide( LiveFacts(), Rebel(), t, BombKind::Dropped, true, 0.0f, 10.0f );
+	Check( o.role == Role::Escort && o.task == TaskId::MoveToPosition && o.site == 1 && !o.toBomb, "drop escort: given up -> the fetcher escorts to the plan site" );
+	t.iAmFetcher = false;
+	o = Decide( LiveFacts(), Rebel(), t, BombKind::Dropped, true, 0.0f, 10.0f );
+	Check( o.role == Role::Escort && o.site == 1 && !o.toBomb, "drop escort: given up -> the others play their normal roles (escort to the plan site)" );
+	o = Decide( LiveFacts( 0, 30.0f ), Rebel(), t, BombKind::Dropped, true, 0.0f, 10.0f );
+	Check( o.role == Role::None, "drop escort: given up -> the under-40-s escort stop is back" );
+	o = Decide( LiveFacts(), Rebel( true, false ), t, BombKind::None, false, 0.0f, 10.0f );
+	Check( o.role == Role::Carry && !o.toBomb, "drop escort: a carrier is a carrier" );
+	TeamState t2 = Ts();
+	t2.c4Dropped = true;
+	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), Rebel(), t2, BombKind::Planted, true, 40.0f, 10.0f );
+	Check( o.role == Role::Guard && !o.toBomb, "drop escort: after the plant the Rebels guard as before" );
+	// Special Force
+	TeamState g = Ts();
+	g.iAmDropGuard = true;
+	o = Decide( LiveFacts(), Sf( 0 ), g, BombKind::Dropped, true, 0.0f, 10.0f );
+	Check( o.role == Role::DropGuard && o.task == TaskId::Camp && Near( o.desire, kDropGuardDesire ) && !o.toBomb, "drop guard: a guard with a known position guards" );
+	o = Decide( LiveFacts(), Sf( 0 ), g, BombKind::Dropped, false, 0.0f, 10.0f );
+	Check( o.role == Role::Defend, "drop guard: without the position -> today's Defend" );
+	o = Decide( LiveFacts(), Sf( -1 ), g, BombKind::Dropped, false, 0.0f, 10.0f );
+	Check( o.role == Role::Hunt, "drop guard: without the position and no defended site -> today's Hunt" );
+	o = Decide( LiveFacts(), Sf( 0 ), g, BombKind::Carried, true, 0.0f, 10.0f );
+	Check( o.role == Role::Defend, "drop guard: a carried C4 is no guard order" );
+	TeamState nog = Ts();
+	o = Decide( LiveFacts(), Sf( 0 ), nog, BombKind::Dropped, true, 0.0f, 10.0f );
+	Check( o.role == Role::Defend, "drop guard: a bot that is not a guard keeps defending" );
+	o = Decide( LiveFacts( 1, 100.0f, 40.0f ), Sf( 0 ), g, BombKind::Planted, true, 40.0f, 10.0f );
+	Check( o.role == Role::Cover, "drop guard: after the plant today's rows (cover)" );
+	SelfState shield = Sf( 0 );
+	shield.shieldCarrier = true;
+	o = Decide( LiveFacts(), shield, g, BombKind::Dropped, true, 0.0f, 10.0f );
+	Check( o.role == Role::Hunt, "drop guard: a shield carrier never guards (hunts)" );
+	Check( !strcmp( RoleName( Role::DropGuard ), "drop-guard" ) && !strcmp( RoleName( Role::VipEscape ), "vip-escape" ), "drop guard: the role name" );
+	Check( ShouldFetch( 100.0f, 200.0f, false ) && kEscortBombRadius == 400.0f && kFetchHysteresis == kGuardHysteresis, "drop escort: the old fetch rule and the constants are unchanged" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -3518,6 +3640,11 @@ void BotSelfTest_f( void )
 	TestTakeoffDistance();
 	TestShotNewsMemory();	// P15by.1
 	TestFreshShotNews();
+	TestDropGuardCount();	// P15cf.1
+	TestFetchGiveUp();
+	TestPickNearest();
+	TestGuardSpotScore();
+	TestMissionDropEscort();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

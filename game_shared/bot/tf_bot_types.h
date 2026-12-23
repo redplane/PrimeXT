@@ -27,7 +27,7 @@ using Vec3 = tf_nav::Vec3;
 // P15o phase C: the mission (design 6.3). The facts are public ones (the HUD clock, the centre print): never a bomb position.
 enum class Phase : unsigned char { NoMission = 0, Idle, Freeze, Live, Ended };
 enum class Team : unsigned char { None = 0, Rebel, SpecialForce };	// the tf_teams::Team numbers
-enum class Role : unsigned char { None = 0, Carry, Rush, Fetch, Escort, Guard, Escape, Defend, Hunt, Defuse, Cover, Search, VipEscape };	// P15ba.6: VipEscape appended (the bot VIP walking to the escape zone)
+enum class Role : unsigned char { None = 0, Carry, Rush, Fetch, Escort, Guard, Escape, Defend, Hunt, Defuse, Cover, Search, VipEscape, DropGuard };	// P15ba.6: VipEscape appended (the bot VIP walking to the escape zone); P15cf.1: DropGuard (a Special Force bot guarding a dropped C4)
 struct MissionFacts
 {
 	bool hasMission;		// bomb defuse (false in classic: the bots only fight and roam)

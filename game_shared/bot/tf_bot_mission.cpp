@@ -95,10 +95,17 @@ static Order DecideBase( const MissionFacts &f, const SelfState &s, const TeamSt
 			}
 			return o;
 		}
-		if( t.c4Dropped && t.iAmFetcher )
+		if( t.c4Dropped && t.iAmFetcher && !t.dropGivenUp )
 		{
 			Order o = Make( Role::Fetch, TaskId::PickupItem );
 			o.wantC4 = true;
+			return o;
+		}
+		if( t.c4Dropped && !t.dropGivenUp )
+		{
+			// P15cf.1: the C4 lies on the ground and nobody carries it: the others go to it with the fetcher, never to a site without the bomb
+			Order o = Make( Role::Escort, TaskId::MoveToPosition );
+			o.toBomb = true;
 			return o;
 		}
 		if( f.roundLeft > 0.0f && f.roundLeft < kRushLeft )
@@ -130,6 +137,8 @@ static Order DecideBase( const MissionFacts &f, const SelfState &s, const TeamSt
 			// Q-B12: the planted bomb's position is always known; a bot without it (cannot happen) just covers
 			return Make( Role::Cover, TaskId::Camp );
 		}
+		if( t.iAmDropGuard && knownBomb == BombKind::Dropped && bombPosKnown )
+			return Make( Role::DropGuard, TaskId::Camp, -1, kDropGuardDesire );		// P15cf.1: the team knows where the C4 lies: guard it from cover
 		if( s.defendSite >= 0 && s.pers != Personality::Rusher )
 			return Make( Role::Defend, TaskId::Camp, s.defendSite );
 		return Make( Role::Hunt, TaskId::HuntEnemy );
@@ -145,6 +154,8 @@ Order Decide( const MissionFacts &f, const SelfState &s, const TeamState &t, Bom
 		return o;
 	if( o.role == Role::Guard )
 		return f.bombState == 1 && bombLeft <= escapeTime ? Make( Role::Escape, TaskId::EscapeFromBomb ) : Make( Role::Escort, TaskId::MoveToPosition, t.planSite );
+	if( o.role == Role::DropGuard )
+		return Make( Role::Hunt, TaskId::HuntEnemy );		// P15cf.1: a shield carrier never guards or camps
 	if( o.role == Role::Defend || o.role == Role::Cover )
 		return f.bombState == 1 && bombLeft <= escapeTime ? Make( Role::Escape, TaskId::EscapeFromBomb ) : Make( Role::Hunt, TaskId::HuntEnemy );
 	return o;

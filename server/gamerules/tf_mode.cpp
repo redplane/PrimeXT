@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons.h"
 #include "tf_bomb.h"
 #include "tf_bomb_vis.h"
+#include "tf_bomb_drop.h"
 #include "entities/tf_planted_c4.h"
 #include "tf_map_reset.h"
 #include "entities/armoury_entity.h"
@@ -101,6 +102,7 @@ public:
 	CBombDefuseMode()
 	{
 		tf_bomb::ResetMap();	// the radius, the planted bomb and the visibility answers start fresh with every map
+		tf_bomb_drop::Reset();
 	}
 
 	// P15e (design 3.1 S5): the bomb sites of the map
@@ -164,6 +166,7 @@ public:
 	void Think() override
 	{
 		tf_bomb_vis::Update();	// P15e: who may know the bomb (every 0.1 s)
+		tf_bomb_drop::Think();	// P15cf.1: the dropped C4 as one event (the Rebel text, the Special Force latch)
 		CTeamModeBase::Think();
 	}
 
@@ -212,6 +215,7 @@ protected:
 	{
 		m_bombExploded = m_bombDefused = false;
 		m_bombState = tf_bomb::StateNone;
+		tf_bomb_drop::Reset();	// P15cf.1: the drop, the Special Force latch, the fetch and the guards of the last round
 	}
 
 	// R3: the map back to a fresh round (Q-F5): the planted bomb goes (the shared clean-up does the rest)

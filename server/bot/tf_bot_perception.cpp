@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_vip_server.h"
 #include "tf_shield_server.h"
 #include "tf_radar.h"
+#include "tf_bomb_drop.h"
 #include "tf_bomb_vis.h"
 #include "weapons/tf_weapon_registry.h"
 #include "bot/tf_bot.h"
@@ -501,7 +502,9 @@ void tf_bot_perception::Update( CTfBot &bot, float now )
 			const Vector bp = ( kind == tf_bomb_vis::Kind::Carried && carrier ) ? carrier->pev->origin : ( be ? be->pev->origin : pl->pev->origin );
 			const tf_bot::BombKind bk = kind == tf_bomb_vis::Kind::Carried ? tf_bot::BombKind::Carried : ( kind == tf_bomb_vis::Kind::Dropped ? tf_bot::BombKind::Dropped : tf_bot::BombKind::Planted );
 			tf_bot::Vec3 p = { bp.x, bp.y, bp.z };
-			mem.NoteBomb( bk, &p, true, now );
+			// P15cf.1 (D1.6): a Special Force bot learns where a DROPPED C4 lies only once a Special Force player (bot or human) has seen it; until then it knows only that it is on the floor
+			const bool sfBlind = kind == tf_bomb_vis::Kind::Dropped && pl->m_tfTeam == tf_teams::Team::SpecialForce && !tf_bomb_drop::SpecialForceKnows();
+			mem.NoteBomb( bk, &p, !sfBlind, now );
 			const int src = ( carrier == pl ) ? 2 : 4;		// carrier / server
 			if( src != bot.BombSource() )
 			{

@@ -41,4 +41,6 @@ void ClaimCamp( int node, int idx );
 void OnNavReady( void );		// P15cb.4: a graph became available mid-map: a plan skipped for "no-waypoints" is tried again
 void Reset( void );				// a map start: the attack-site history and the board
 bool BombKnown( void );				// the planted bomb is known to the Special Force team (Q-B12: as soon as it is planted)
+bool IsDropGuard( int idx );			// P15cf.1: a Special Force bot guarding the dropped C4 the team has seen (up to 2, 1 when the team has 3 players or fewer)
+bool DropGivenUp( void );			// P15cf.1: the Rebel fetch of the dropped C4 was abandoned (unreachable, no progress, too long): the Rebels play their normal roles
 }

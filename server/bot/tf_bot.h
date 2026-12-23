@@ -118,6 +118,10 @@ public:
 	int AmmoActionNow( void ) const { return (int)m_ammoAction; }
 	bool IsVipBot( void ) const { return m_isVip; }		// P15ba.6: this bot is the VIP of the round (no pickups; P15ba.8: he raises the shield while he moves and lowers it to fight)
 	const char *RoleLogName( void ) const { return tf_bot::RoleName( m_role ); }
+	tf_bot::Role MissionRole( void ) const { return m_role; }		// P15cf.1: the tests read it
+	bool ToBomb( void ) const { return m_toBomb; }
+	int GuardNode( void ) const { return m_guardNode; }
+	bool GuardArrived( void ) const { return m_guardNode >= 0 && m_guardArrived == m_guardNode; }
 	// P15ba.9: flashbang blindness and the retreat (tf_bot_blind.cpp)
 	void OnFlashed( float img, float tin, float effectTime, const Vector &blast );	// the server's strength for this bot (the human rule); a longer flash replaces a running one
 	tf_bot::Sight SightNow( float now ) const;	// Blind: no new sightings; Dazzled: reaction x 2; Clear
@@ -215,6 +219,8 @@ private:
 	void RemoveMissionTasks( void );
 	void MoveStep( CBasePlayer *pl, float dt );
 	void CampStep( CBasePlayer *pl, float dt );
+	void DropGuardStep( CBasePlayer *pl, float dt );		// P15cf.1: stand in cover with a line of sight to the dropped C4 (tf_bot_mission_run.cpp)
+	int PickGuardSpot( CBasePlayer *pl, const Vector &bomb, bool &los, bool &cover, int &traced );
 	void PlantStep( CBasePlayer *pl, float dt );
 	void DefuseStep( CBasePlayer *pl, float dt );
 	void EscapeStep( CBasePlayer *pl, float dt );
@@ -224,7 +230,7 @@ private:
 	bool HasC4( CBasePlayer *pl );
 	bool SelectC4( CBasePlayer *pl );
 	void Look( CBasePlayer *pl, const Vector &point, float dt, float rateScale = 1.0f );
-	bool WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct );
+	bool WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct, bool loose = false );		// loose (P15cf.1): a point the hull probe does not reach walks to the nearest node within 300 u
 	void Send( CBasePlayer *pl, float forward, float side, float up, unsigned short buttons, float dt );
 	float Avoid( CBasePlayer *pl, float moveYaw ) const;
 	int SpacingMates( CBasePlayer *pl, tf_bot::Mate *out, int max ) const;		// P15bb.5: the living teammates (humans included) as spacing mates
@@ -313,6 +319,9 @@ private:
 	int m_round = -1;
 	tf_bot::Role m_role = tf_bot::Role::None;
 	int m_missionSite = -1;
+	bool m_toBomb = false;			// P15cf.1: the Escort order goes to the dropped C4, not to the plan site
+	int m_guardNode = -1, m_guardSeq = -1, m_guardArrived = -1;	// P15cf.1: the drop guard's spot, the drop it was picked for, the node the "arrived" line was logged for
+	float m_guardRepickAt = 0.0f;
 	bool m_wantC4 = false;
 	int m_campNode = -1;
 	int m_campArrived = -1;			// P15cb.3: the camp node the "TFBOT camp arrived" line was last logged for

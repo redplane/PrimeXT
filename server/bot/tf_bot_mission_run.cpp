@@ -30,6 +30,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_mission.h"
+#include "bot/tf_bot_dropped_bomb.h"
+#include "tf_bomb_drop.h"
+#include "tf_bomb_vis.h"
+#include "nav/tf_navmesh_spots.h"
 #include "bot/tf_bot_goals.h"
 #include "bot/tf_bot_vip.h"
 #include "nav/tf_nav_learn.h"
@@ -156,6 +160,8 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 		m_plantLogged = m_defuseLogged = false;
 		m_follower.Clear();
 		m_goalNode = -1;
+		m_guardNode = m_guardSeq = m_guardArrived = -1;
+		m_toBomb = false;
 	}
 	SelfState s = {};
 	s.team = pl->m_tfTeam == tf_teams::Team::Rebel ? Team::Rebel : ( pl->m_tfTeam == tf_teams::Team::SpecialForce ? Team::SpecialForce : Team::None );
@@ -188,6 +194,8 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 	t.iAmFetcher = tf_bot_team::Fetcher() == m_index;
 	t.carrierIsBot = tf_bot_team::CarrierIsBot();
 	t.iAmDefuser = tf_bot_team::IsDefuser( m_index );
+	t.iAmDropGuard = tf_bot_team::IsDropGuard( m_index );		// P15cf.1
+	t.dropGivenUp = tf_bot_team::DropGivenUp();
 	t.travelToBomb = tf_bot_team::TravelToBomb( m_index );
 	// a defuse in progress is not given up while it can still finish before the blast
 	if( m_defuseLogged && m_role == Role::Defuse )
@@ -219,7 +227,16 @@ void CTfBot::MissionStep( CBasePlayer *pl, float now )
 		oo.pressAttack = false;
 	}
 	RemoveMissionTasks();
+	if( m_role == Role::DropGuard && o.role != Role::DropGuard )
+	{
+		ALERT( at_console, "TFBOMBDROP guard-end slot=%d role=%s\n", m_index, tf_bot::RoleName( o.role ));
+		tf_bot_team::ClaimCamp( -1, m_index );		// the post is free again
+		m_guardNode = m_guardSeq = m_guardArrived = -1;
+	}
+	if( o.toBomb != m_toBomb || ( o.role == Role::Fetch && m_role != Role::Fetch ) || ( o.role == Role::DropGuard && m_role != Role::DropGuard ))
+		m_follower.Clear();		// P15cf.1: the walk to the plan site is over: plan the walk to the C4 (a follower still on the old path would run on to the site)
 	m_role = o.role;
+	m_toBomb = o.toBomb;
 	m_missionSite = o.site >= 0 ? o.site : t.planSite;
 	m_wantC4 = o.wantC4;
 	if( o.role == Role::Hunt )
@@ -450,6 +467,17 @@ void CTfBot::MoveStep( CBasePlayer *pl, float dt )
 		return;
 	}
 	const Vector feet = Feet( pl );
+	if( m_role == Role::Escort && m_toBomb )
+	{
+		// P15cf.1: the C4 lies on the ground and nobody carries it: walk to it (the fetcher picks it up) and stop within kEscortBombRadius; never on to a site without the bomb
+		if( m_mem.Bomb() != BombKind::Dropped || ( m_bombPos - feet ).Length() < tf_bot::kEscortBombRadius )
+		{
+			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+			return;
+		}
+		WalkTo( pl, m_bombPos, dt, false, true );
+		return;
+	}
 	int site = m_missionSite;
 	if( m_role == Role::Rush && !tf_bomb::InZone( pl, nullptr ))
 	{
@@ -530,6 +558,11 @@ int CTfBot::PickCamp( CBasePlayer *pl, const Vector &centre )
 // ---- stand on a camp node and watch the site / the bomb ----
 void CTfBot::CampStep( CBasePlayer *pl, float dt )
 {
+	if( m_role == Role::DropGuard )
+	{
+		DropGuardStep( pl, dt );
+		return;
+	}
 	const float now = gpGlobals->time;
 	Vector centre = m_missionSite >= 0 ? tf_bot_map::Centre( m_missionSite ) : pl->pev->origin;
 	if(( m_role == Role::Guard || m_role == Role::Cover ) && m_mem.Bomb() == BombKind::Planted )
@@ -575,6 +608,146 @@ void CTfBot::CampStep( CBasePlayer *pl, float dt )
 	const float pitch = atan2f( -d.z, sqrtf( d.x * d.x + d.y * d.y ) + 1.0f ) * kRad2Deg;
 	m_viewYaw = TurnToward( m_viewYaw, yaw, RowFor( m_difficulty ).turnRate * 0.5f, dt );
 	m_viewPitch = TurnToward( m_viewPitch, pitch * 0.5f, RowFor( m_difficulty ).turnRate * 0.5f, dt );
+	Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+}
+
+// ---- P15cf.1 D1.8: the spot a Special Force guard watches a dropped C4 from ----
+// A graph node 256 to 1180 u from the bomb with a clear eye-height line to it, scored by tf_bot::GuardSpotScore: cover (the waypoint camp flag, or the nav-mesh cover rule on 8 eye
+// traces of 128 u) + a distance near 15 m - a spot a teammate already holds. Nodes are traced in batches of kGuardCandidates (the ones nearest the ideal distance), a next batch only while no free spot with a line of sight is found. No spot with a
+// line of sight: the reachable node nearest the bomb (los = false).
+int CTfBot::PickGuardSpot( CBasePlayer *pl, const Vector &bomb, bool &los, bool &cover, int &traced )
+{
+	los = cover = false;
+	traced = 0;
+	CBaseEntity *be = nullptr;
+	tf_bomb_vis::Kind kind;
+	CBasePlayer *carrier = nullptr;
+	tf_bomb_vis::Current( be, kind, carrier );
+	int cand[64];
+	const int n = tf_nav_world::Graph().NearestCandidates( tf_nav_world::FromVector( bomb ), tf_bot_nav::kMask, tf_bot::kGuardSearchU, cand, 64 );
+	struct Pick { int node; float d, key; };
+	Pick list[64];
+	int m = 0;
+	for( int i = 0; i < n; i++ )
+	{
+		const float d = ( tf_bot_map::Floor( cand[i] ) - bomb ).Length();
+		if( d < tf_bot::kGuardMinU || d > tf_bot::kGuardSearchU )
+			continue;
+		list[m++] = Pick{ cand[i], d, fabsf( d - tf_bot::kGuardIdealU ) };
+	}
+	for( int i = 1; i < m; i++ )		// by closeness to the ideal distance (insertion sort, at most 64)
+		for( int j = i; j > 0 && list[j].key < list[j - 1].key; j-- )
+		{
+			const Pick t = list[j];
+			list[j] = list[j - 1];
+			list[j - 1] = t;
+		}
+	int best = -1;
+	float bestScore = tf_bot::kGuardNotCandidate;
+	bool bestCover = false;
+	const Vector target = bomb + Vector( 0, 0, 8 );
+	// batches of kGuardCandidates nodes (nearest the ideal distance first); a next batch (at most 3 in all) is traced only while no spot with a line of sight that a teammate
+	// does not already hold has been found, so a second guard looks beyond the first one's spot
+	for( int i = 0; i < m && i < 3 * tf_bot::kGuardCandidates; i++ )
+	{
+		if( i > 0 && i % tf_bot::kGuardCandidates == 0 && bestScore >= 0.0f )
+			break;
+		const Vector floor = tf_bot_map::Floor( list[i].node );
+		const Vector eye = floor + Vector( 0, 0, 64 );
+		TraceResult tr;
+		UTIL_TraceLine( eye, target, ignore_monsters, be ? be->edict() : nullptr, &tr );
+		traced++;
+		tf_bot::GuardSpotIn in = {};
+		in.los = tr.flFraction >= 0.999f;
+		in.distToBomb = list[i].d;
+		in.claimedNear = tf_bot_team::CampNear( floor, m_index, 128.0f );
+		if( in.los )
+		{
+			bool camp, sniper, tT, tCt;
+			tf_bot_map::NodeFlags( list[i].node, camp, sniper, tT, tCt );
+			in.cover = camp;
+			if( !in.cover )
+			{
+				float len[tf_navmesh_spots::kDirs];
+				for( int k = 0; k < tf_navmesh_spots::kDirs; k++ )
+				{
+					const tf_nav::Vec3 dir = tf_navmesh_spots::Direction( k );
+					TraceResult tc;
+					UTIL_TraceLine( eye, eye + Vector( dir.x, dir.y, 0 ) * 128.0f, ignore_monsters, pl->edict(), &tc );
+					len[k] = tc.flFraction * 128.0f;
+				}
+				in.cover = ( tf_navmesh_spots::Classify( len ).flags & tf_navmesh::kSpotCover ) != 0;
+			}
+		}
+		const float score = tf_bot::GuardSpotScore( in );
+		if( score > bestScore )
+		{
+			bestScore = score;
+			best = list[i].node;
+			bestCover = in.cover;
+		}
+	}
+	if( best >= 0 )
+	{
+		los = true;
+		cover = bestCover;
+		return best;
+	}
+	return tf_nav_world::NearestReachableNode( bomb, tf_bot_nav::kMask, m_edict );
+}
+
+// a drop guard: walk to the spot, then stand there facing the bomb and sweep a little; the Camp task's low desire lets the fight (FightEnemy) win when a Rebel comes
+void CTfBot::DropGuardStep( CBasePlayer *pl, float dt )
+{
+	const float now = gpGlobals->time;
+	const tf_bomb_drop::Drop &drop = tf_bomb_drop::Current();
+	if( !drop.active || m_mem.Bomb() != BombKind::Dropped )
+	{
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		return;
+	}
+	m_bombPos = drop.pos;		// the team knows it (the latch): the guard keeps up with a bomb that settles
+	if( m_guardSeq != drop.seq || ( m_guardNode < 0 && now >= m_guardRepickAt ))
+	{
+		bool los, cover;
+		int traced;
+		m_guardNode = PickGuardSpot( pl, m_bombPos, los, cover, traced );
+		m_guardSeq = drop.seq;
+		m_guardRepickAt = now + 2.0f;
+		m_guardArrived = -1;
+		m_follower.Clear();
+		tf_bot_team::ClaimCamp( m_guardNode, m_index );
+		if( m_guardNode >= 0 )
+		{
+			const Vector f = tf_bot_map::Floor( m_guardNode );
+			ALERT( at_console, "TFBOMBDROP guard-spot slot=%d seq=%d node=%d dist=%.0f cover=%d los=%d traced=%d floor=(%.0f %.0f %.0f)\n", m_index, drop.seq, m_guardNode, ( f - m_bombPos ).Length(), cover ? 1 : 0, los ? 1 : 0, traced, f.x, f.y, f.z );
+		}
+	}
+	m_campLook = m_bombPos + Vector( 0, 0, 8 );
+	if( m_guardNode >= 0 )
+	{
+		const Vector node = tf_bot_map::Floor( m_guardNode );
+		if(( node - Feet( pl )).Length2D() > 48.0f )
+		{
+			WalkTo( pl, node, dt, false );
+			return;
+		}
+		if( m_guardArrived != m_guardNode )
+		{
+			m_guardArrived = m_guardNode;
+			ALERT( at_console, "TFBOMBDROP guard-arrived slot=%d seq=%d node=%d origin=(%.0f %.0f %.0f)\n", m_index, drop.seq, m_guardNode, pl->pev->origin.x, pl->pev->origin.y, pl->pev->origin.z );
+		}
+	}
+	if( now >= m_scanAt )
+	{
+		m_scanAt = now + RANDOM_FLOAT( 1.5f, 3.5f );
+		m_scanYaw = RANDOM_FLOAT( -20.0f, 20.0f );
+	}
+	Vector d = m_campLook - pl->EyePosition();
+	const float yaw = atan2f( d.y, d.x ) * kRad2Deg + m_scanYaw;
+	const float pitch = atan2f( -d.z, sqrtf( d.x * d.x + d.y * d.y ) + 1.0f ) * kRad2Deg;
+	m_viewYaw = TurnToward( m_viewYaw, yaw, RowFor( m_difficulty ).turnRate * 0.5f, dt );
+	m_viewPitch = TurnToward( m_viewPitch, pitch, RowFor( m_difficulty ).turnRate * 0.5f, dt );
 	Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 }
 

@@ -73,6 +73,7 @@ list(APPEND SVDLL_SOURCES
 	"tf_player_melee.cpp"
 	"tf_flash_trace.cpp"
 	"tf_bomb_vis.cpp"
+	"tf_bomb_drop.cpp"	# P15cf.1
 	"tf_map_reset.cpp"
 	"tf_corpse_support.cpp"
 	"tf_eye_server.cpp"

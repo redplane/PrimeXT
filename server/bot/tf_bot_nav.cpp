@@ -26,6 +26,15 @@ void Build( void )
 }
 }
 
+int tf_bot_nav::NodeNearPoint( const Vector &at, float slack, edict_t *agent )
+{
+	const int n = tf_nav_world::NearestReachableNode( at, kMask, agent );
+	if( n >= 0 )
+		return n;
+	int cand[1];
+	return tf_nav_world::Graph().NearestCandidates( tf_nav_world::FromVector( at ), kMask, slack, cand, 1 ) > 0 ? cand[0] : -1;
+}
+
 void tf_bot_nav::LevelInit( void )
 {
 	g_comp.clear();
