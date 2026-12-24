@@ -20,6 +20,7 @@ GNU General Public License for more details.
 #include "gl_minimap.h"
 #include "tf_owned_texture.h"
 #include "minimap_markers.h"
+#include "tf_weather_light.h"
 #include <stringlib.h>
 
 #define MINIMAP_MARGIN		64.0f	// world units around the world bounds
@@ -365,7 +366,11 @@ void CMinimapBaker::RenderPass( CMinimapTarget &target, float zTop, float zBotto
 	rvp.fov_x = rvp.fov_y = 90.0f;
 
 	RefParams passParams = RP_DRAW_WORLD | RP_DRAW_OVERVIEW | RP_MINIMAPVIEW | RP_NOSHADOWS | RP_NOGRASS | RP_FORCE_NOPLAYER;
+	// P15ck.4: the radar image is baked at the normal light of the map, whatever the weather's time of day
+	const float savedStyle0 = tr.lightstyle[0];
+	tr.lightstyle[0] = tr.lightstyleBase[0] * tf_weather_light::MinimapStyleScale();
 	R_RenderScene( &rvp, passParams );
+	tr.lightstyle[0] = savedStyle0;
 
 	m_bBaking = false;
 	R_PopRefState();

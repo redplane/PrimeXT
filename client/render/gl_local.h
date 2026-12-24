@@ -588,6 +588,7 @@ typedef struct
 	float		gravity;			// particles used
 
 	float		lightstyle[MAX_LIGHTSTYLES]; // value in range [0.0; 550.0]
+	float		lightstyleBase[MAX_LIGHTSTYLES]; // P15ck.4: the styles as the map set them; lightstyle[0] = base[0] x the weather factor (the minimap bake uses the base)
 	gl_movie_t	cinematics[MAX_MOVIES];	// precached cinematics
 
 	movevars_t	*movevars;
@@ -843,6 +844,7 @@ void R_SetupLightTexture( CDynLight *pl, TextureHandle texture );
 void R_SetupDynamicLights( void );
 void CL_ClearDlights( void );
 void R_AnimateLight( void );
+void R_ApplyWeatherLight( void );	// P15ck.4: tr.lightstyle = tr.lightstyleBase with style 0 x the weather factor
 int HasDynamicLights( void );
 int HasStaticLights( void );
 void CL_DecayLights( void );
