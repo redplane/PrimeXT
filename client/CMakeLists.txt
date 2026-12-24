@@ -114,6 +114,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_killcam_client.cpp"
 	"tf_name_tags_client.cpp"	# P15ca.20
 	"tf_zombie_hud.cpp"	# P15ci.2
+	"tf_scaled_text.cpp"	# P15ci.6
 	"tf_name_tags_selftest.cpp"
 	"hud_player_marks.cpp"	# P15ch.1
 	"tf_player_marks_selftest.cpp"

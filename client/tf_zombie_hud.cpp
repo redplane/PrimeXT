@@ -12,7 +12,12 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_zombie_hud.h"
 #include "tf_zombie_rules.h"
 #include "tf_zombie_class.h"
+#include "tf_scaled_text.h"
+#include "tf_owned_texture.h"
+#include "triangleapi.h"
+#include "enginecallback.h"
 #include <stdio.h>
+#include <string.h>
 
 namespace tf_zombie_hud
 {
@@ -24,6 +29,107 @@ int g_skillState = 0;
 float g_skillEnd = 0.0f;	// client time at which the Active or Cooldown state ends
 int g_cue = 0;
 float g_cueUntil = 0.0f;
+
+// P15ci.6: the countdown text, baked from the console font at 1.25 times the engine size, white
+TextureHandle g_cdTex;
+const char kCdTexName[] = "*tfzm_countdown";
+int g_cdW = 0, g_cdH = 0;		// the bitmap size in real pixels
+char g_cdKey[160] = "";		// what the bitmap was made for: text, font, scale, screen size
+byte g_cdRgba[tf_scaled_text::kMaxBakeW * tf_scaled_text::kMaxBakeH * 4];
+
+int RealParm( int parm, int fallback )
+{
+	const int v = RENDER_GET_PARM( parm, 0 );
+	return v > 0 ? v : fallback;
+}
+
+// the console font file the engine draws pfnDrawConsoleString with (cl_font.c / console.c): font<con_fontsize>_<con_charset>.fnt
+// true only when its metrics reproduce the engine's own width and height of this very string, so a font we cannot match is never drawn wrong
+bool LoadEngineFont( byte *&file, hud_font::QFontView &view, float &fontScale, const char *text )
+{
+	file = nullptr;
+	float scale = CVAR_GET_FLOAT( "con_fontscale" );
+	if( scale < 1.0f )
+		scale = 1.0f;
+	int num = (int)CVAR_GET_FLOAT( "con_fontsize" );
+	num = num < 0 ? 0 : ( num > 2 ? 2 : num );
+	const char *charset = CVAR_GET_STRING( "con_charset" );
+	char path[96];
+	snprintf( path, sizeof( path ), "font%d_%s.fnt", num, ( charset && charset[0] ) ? charset : "cp1252" );
+	int len = 0;
+	file = LOAD_FILE( path, &len );
+	if( !file )
+		return false;
+	int ew = 0, eh = 0;
+	GetConsoleStringSize( text, &ew, &eh );
+	if( hud_font::ParseQFont( file, len, view ) && tf_scaled_text::EngineWidth( view, text, scale ) == ew && tf_scaled_text::EngineHeight( view, scale ) == eh )
+	{
+		fontScale = scale;
+		return true;
+	}
+	gEngfuncs.Con_DPrintf( "TFZOMBIE countdown font %s does not match the engine (%d x %d): drawn at the engine size\n", path, ew, eh );
+	FREE_FILE( file );
+	file = nullptr;
+	return false;
+}
+
+// makes (or keeps) the bitmap of this text; false when it cannot be made
+bool EnsureCountdownBitmap( const char *text, float hudScale )
+{
+	char key[160];
+	snprintf( key, sizeof( key ), "%s|%d|%d|%d|%d|%d", text, (int)( hudScale * 1000.0f ), (int)CVAR_GET_FLOAT( "con_fontsize" ), (int)( CVAR_GET_FLOAT( "con_fontscale" ) * 100.0f ), ScreenWidth, ScreenHeight );
+	if( tf_tex::Valid( g_cdTex, kCdTexName, "zombie_countdown" ) && !strcmp( key, g_cdKey ))
+		return true;
+	tf_tex::Release( g_cdTex, kCdTexName, "zombie_countdown" );
+	g_cdKey[0] = 0;
+	byte *file = nullptr;
+	hud_font::QFontView view;
+	float fontScale = 1.0f;
+	if( !LoadEngineFont( file, view, fontScale, text ))
+		return false;
+	const bool baked = tf_scaled_text::Bake( view, text, fontScale, tf_scaled_text::kCountdownScale * hudScale, tf_scaled_text::kCountdownR, tf_scaled_text::kCountdownG, tf_scaled_text::kCountdownB, g_cdRgba, tf_scaled_text::kMaxBakeW, tf_scaled_text::kMaxBakeH, g_cdW, g_cdH );
+	FREE_FILE( file );
+	if( !baked )
+		return false;
+	g_cdTex = CREATE_TEXTURE( kCdTexName, g_cdW, g_cdH, g_cdRgba, TF_NEAREST | TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
+	if( !g_cdTex.Initialized())
+		return false;
+	snprintf( g_cdKey, sizeof( g_cdKey ), "%s", key );
+	gEngfuncs.Con_DPrintf( "TFZOMBIE countdown text \"%s\" bitmap %dx%d (engine size x%.2f x hud scale %.2f)\n", text, g_cdW, g_cdH, tf_scaled_text::kCountdownScale, hudScale );
+	return true;
+}
+
+void QuadAt( int x, int y, int w, int h, int r, int g, int b )
+{
+	gEngfuncs.pTriAPI->Color4ub( (byte)r, (byte)g, (byte)b, 255 );
+	gEngfuncs.pTriAPI->Begin( TRI_QUADS );
+	gEngfuncs.pTriAPI->TexCoord2f( 0.0f, 0.0f ); gEngfuncs.pTriAPI->Vertex3f( (float)x, (float)y, 0.0f );
+	gEngfuncs.pTriAPI->TexCoord2f( 1.0f, 0.0f ); gEngfuncs.pTriAPI->Vertex3f( (float)( x + w ), (float)y, 0.0f );
+	gEngfuncs.pTriAPI->TexCoord2f( 1.0f, 1.0f ); gEngfuncs.pTriAPI->Vertex3f( (float)( x + w ), (float)( y + h ), 0.0f );
+	gEngfuncs.pTriAPI->TexCoord2f( 0.0f, 1.0f ); gEngfuncs.pTriAPI->Vertex3f( (float)x, (float)( y + h ), 0.0f );
+	gEngfuncs.pTriAPI->End();
+}
+
+// P15ci.6: the countdown "Zombies appear in N": 25 % bigger than the console font, white, centred, on its dark panel; false when the bitmap cannot be made (the caller draws the old small text, still white)
+bool DrawCountdownBig( const char *text )
+{
+	const int realW = RealParm( PARM_SCREEN_WIDTH, ScreenWidth ), realH = RealParm( PARM_SCREEN_HEIGHT, ScreenHeight );
+	const float hs = ScreenHeight > 0 ? (float)realH / (float)ScreenHeight : 1.0f;
+	if( !EnsureCountdownBitmap( text, hs ))
+		return false;
+	const int x = ( realW - g_cdW ) / 2, y = (int)( (float)( ScreenHeight / 4 ) * hs + 0.5f );
+	const int padX = (int)( 12.0f * hs + 0.5f ), padY = (int)( 6.0f * hs + 0.5f );
+	// the panel in HUD units (FillRGBA), the text in real pixels (TriAPI)
+	FillRGBA( (int)( (float)( x - padX ) / hs + 0.5f ), (int)( (float)( y - padY ) / hs + 0.5f ), (int)( (float)( g_cdW + 2 * padX ) / hs + 0.5f ), (int)( (float)( g_cdH + 2 * padY ) / hs + 0.5f ), 0, 0, 0, 120 );
+	GL_Bind( 0, g_cdTex );
+	gEngfuncs.pTriAPI->RenderMode( kRenderTransTexture );
+	gEngfuncs.pTriAPI->CullFace( TRI_NONE );
+	const int shadow = hs >= 1.5f ? 2 : 1;
+	QuadAt( x + shadow, y + shadow, g_cdW, g_cdH, 0, 0, 0 );
+	QuadAt( x, y, g_cdW, g_cdH, tf_scaled_text::kCountdownR, tf_scaled_text::kCountdownG, tf_scaled_text::kCountdownB );
+	gEngfuncs.pTriAPI->RenderMode( kRenderNormal );
+	return true;
+}
 }
 
 int MsgTFZombie( const char *pszName, int iSize, void *pbuf )
@@ -160,12 +266,18 @@ void DrawCentreText( void )
 	}
 	if( tf_zombie_rules::CentreText( g_phase, g_left, text, sizeof( text )) <= 0 )
 		return;
+	const bool countdown = g_phase == 1;	// P15ci.6: only the countdown is big and white; "Waiting for players" keeps the small yellow text
+	if( countdown && DrawCountdownBig( text ))
+		return;
 	const int len = ConsoleStringLen( text );
 	const int x = ( ScreenWidth - len ) / 2, y = ScreenHeight / 4;
 	FillRGBA( x - 12, y - 6, len + 24, 26, 0, 0, 0, 120 );
 	gEngfuncs.pfnDrawSetTextColor( 0.0f, 0.0f, 0.0f );
 	DrawConsoleString( x + 1, y + 1, text );
-	gEngfuncs.pfnDrawSetTextColor( 1.0f, 0.85f, 0.2f );
+	if( countdown )	// the bitmap could not be made: the small text, but white
+		gEngfuncs.pfnDrawSetTextColor( tf_scaled_text::kCountdownR / 255.0f, tf_scaled_text::kCountdownG / 255.0f, tf_scaled_text::kCountdownB / 255.0f );
+	else
+		gEngfuncs.pfnDrawSetTextColor( 1.0f, 0.85f, 0.2f );
 	DrawConsoleString( x, y, text );
 }
 
