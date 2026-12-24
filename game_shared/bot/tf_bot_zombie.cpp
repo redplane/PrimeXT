@@ -141,6 +141,96 @@ int MakeGroups( const GroupPos *p, int n, int *group )
 	return groups;
 }
 
+float SpotBudgetU( float runSpeed, float left )
+{
+	if( !( runSpeed == runSpeed ) || !( left == left ) || runSpeed <= 0.0f || left <= kSpotStartupS )
+		return 0.0f;
+	return runSpeed * kSpotTravelShare * ( left - kSpotStartupS );
+}
+
+bool ArrivedAtPlace( float distU, float speedU, float blockedForS, float arriveU )
+{
+	if( !( distU == distU ) || distU < 0.0f )
+		return false;
+	if( distU <= arriveU )
+		return true;
+	return speedU == speedU && blockedForS == blockedForS && distU <= kBlockedArriveM * kUnitsPerMeter && speedU < kBlockedSpeedU && blockedForS >= kBlockedArriveS;
+}
+
+int AssignSpots( const float *cost, int nBots, int nCands, const GroupPos *cand, const float *score, const float *budget, int maxPerSpot, float sep, const GroupPos *taken, int nTaken, int *spotOf )
+{
+	if( !cost || !cand || !score || !budget || !spotOf || nBots <= 0 || nCands <= 0 || maxPerSpot <= 0 || nBots > 64 || nCands > 1024 )
+		return 0;
+	enum { kMaxUsed = 128 };
+	GroupPos used[kMaxUsed];
+	int nUsed = 0;
+	for( int i = 0; taken && i < nTaken && nUsed < kMaxUsed; i++ )
+		used[nUsed++] = taken[i];
+	bool candUsed[1024];
+	for( int c = 0; c < nCands; c++ )
+		candUsed[c] = false;
+	for( int b = 0; b < nBots; b++ )
+		if( spotOf[b] >= 0 && spotOf[b] < nCands )
+			candUsed[spotOf[b]] = true;
+	int assigned = 0;
+	for( ;; )
+	{
+		int best = -1, bestN = 0;
+		for( int c = 0; c < nCands; c++ )
+		{
+			if( candUsed[c] || !( score[c] == score[c] ) || score[c] < 0.0f )
+				continue;
+			bool near = false;
+			for( int u = 0; u < nUsed && !near; u++ )
+			{
+				const float dx = cand[c].x - used[u].x, dy = cand[c].y - used[u].y, dz = cand[c].z - used[u].z;
+				near = dx * dx + dy * dy + dz * dz < sep * sep;
+			}
+			if( near )
+				continue;
+			int n = 0;
+			for( int b = 0; b < nBots; b++ )
+			{
+				const float k = cost[b * nCands + c];
+				if( spotOf[b] < 0 && k == k && k >= 0.0f && k <= budget[b] )
+					n++;
+			}
+			if( n > maxPerSpot )
+				n = maxPerSpot;
+			if( n > bestN || ( n == bestN && n > 0 && score[c] > score[best] ))
+			{
+				best = c;
+				bestN = n;
+			}
+		}
+		if( best < 0 )
+			break;
+		// the cheapest routes first
+		for( int k = 0; k < bestN; k++ )
+		{
+			int pick = -1;
+			float pickCost = 0.0f;
+			for( int b = 0; b < nBots; b++ )
+			{
+				const float v = cost[b * nCands + best];
+				if( spotOf[b] < 0 && v == v && v >= 0.0f && v <= budget[b] && ( pick < 0 || v < pickCost ))
+				{
+					pick = b;
+					pickCost = v;
+				}
+			}
+			if( pick < 0 )
+				break;
+			spotOf[pick] = best;
+			assigned++;
+		}
+		candUsed[best] = true;
+		if( nUsed < kMaxUsed )
+			used[nUsed++] = cand[best];
+	}
+	return assigned;
+}
+
 // ---- P15ci.6 ----
 ZombiePhase ZombiePhaseFor( int zombiesAlive, int livingPlayers, ZombiePhase previous )
 {

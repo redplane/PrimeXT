@@ -40,6 +40,19 @@ bool GrenadeHumanGuard( const float *humanDistU, int n, float radiusU );	// true
 struct GroupPos { float x, y, z; };
 int MakeGroups( const GroupPos *p, int n, int *group );
 
+// P15ci.5b (gap 2): the groups were made first (by straight-line nearness) and the spot was judged on ONE member's route, so the rest of a group often had 40 to 70 m to go (arrival
+// 40 to 50 % in the 20 s countdown, most of the late ones still running at full speed at 0). Now the spot is chosen first and every bot is assigned to a spot it can reach:
+// a bot's budget is the route it really covers in the countdown (its run speed x kSpotTravelShare, after kSpotStartupS of the build, the first plan and the stagger), the cost of a bot to a spot
+// is its own route, and a group is the bots a spot takes (at most kGroupMax, the cheapest routes first), the most bots first, then the better spot.
+constexpr float kSpotStartupS = 2.0f, kSpotTravelShare = 0.8f;
+constexpr float kBlockedArriveM = 2.5f, kBlockedArriveS = 1.0f;	// a bot held up by its mates within this of its place (speed under kBlockedSpeedU) for this long is at its place
+constexpr float kBlockedSpeedU = 20.0f;
+float SpotBudgetU( float runSpeed, float countdownLeftS );	// runSpeed x kSpotTravelShare x ( countdownLeft - kSpotStartupS ), 0 when unusable (NaN, no speed, no time)
+bool ArrivedAtPlace( float distU, float speedU, float blockedForS, float arriveU );	// within arriveU of the place, or within kBlockedArriveM and held up for kBlockedArriveS
+// costU[b * nCands + c]: the route of bot b to spot c in units (< 0 or NaN: no route); budgetU[b]: the bot's budget; score[c] the spot's own score (higher is better); cand / taken: positions
+// (a spot is never within separationU of another group's spot); spotOf[b] must be -1 on entry for a bot to assign (a value >= 0 is kept and its spot is not offered again). Returns the bots newly assigned.
+int AssignSpots( const float *costU, int nBots, int nCands, const GroupPos *cand, const float *score, const float *budgetU, int maxPerSpot, float separationU, const GroupPos *taken, int nTaken, int *spotOf );
+
 // ---- P15ci.6: the zombie bots (D6.1 - D6.6). Server side: server/bot/tf_bot_zombie_team.cpp (the team) and tf_bot_zombie_ai_run.cpp (one bot) ----
 constexpr float kSwarmShare = 0.40f, kStalkWalkM = 20.0f, kZombieRushM = 5.0f, kSprintRushM = 15.0f;		// Z31, D6.2, D6.6 (kRushM is the weapon tactics' own)
 constexpr float kFleeShare = 0.30f, kHealResumeShare = 0.80f, kNoFleePassM = 5.0f, kCorneredM = 3.0f, kGatherMaxSeconds = 10.0f, kHealInterruptM = 10.0f;	// Z32, D6.4, D6.5, D6.3

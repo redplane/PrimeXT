@@ -35,6 +35,8 @@ const Group *GroupById( int id );
 int GroupOf( int entIndex );		// -1 = none (no spot, or a bot that joined late)
 int MemberSlot( int entIndex );		// 0..3 within its group, -1 none
 Vector MemberPos( int entIndex );		// where this bot holds (the spot node floor, or a place abreast of it)
+void NoteBadSpot( int node );		// P15ci.5b: a member could not plan to this node: not offered as a spot again on this map
+float MemberCostU( int entIndex );	// P15ci.5b: the route of this bot to its place in the build (units; 0 none)
 int MemberNode( int entIndex );		// the node this bot holds in the group's spot (-1 none)
 int LivingMates( int group, int exceptEnt );	// living human members of the group other than exceptEnt
 int GroupSize( int group );		// members at the build
