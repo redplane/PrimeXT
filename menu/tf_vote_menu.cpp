@@ -34,9 +34,11 @@ using tf_map_vote::Stage;
 
 namespace
 {
-constexpr int kTiles = tf_map_vote::kMaxMapOptions;
+constexpr int kTiles = tf_map_vote::kMaxMapOptions;	// the tiles of the game play and map stages
+constexpr int kSlots = tf_map_vote::kMaxWeatherOptions;	// P15ck.9: the Weather stage has two rows (up to 5 + 6 tiles); the widgets are made for the most
 constexpr int kPlayW = 280, kPlayH = 290, kPlayGap = 22, kPlayY = 296, kPlayWNarrow = 232, kPlayGapNarrow = 18, kPlayWFive = 196, kPlayGapFive = 8;	// below the intermission scoreboard (the top 150 units)
 constexpr int kMapW = 280, kMapH = 206, kMapGapX = 22, kMapGapY = 14, kMapY = 296;
+constexpr int kWeatherW = 152, kWeatherH = 138, kWeatherGap = 10, kWeatherRowY0 = 312, kWeatherRowY1 = 506;	// P15ck.9: two rows of tiles, each under its label
 constexpr int kBarX = 112, kBarY = 250, kBarW = 800, kBarH = 14;
 
 bool InGameNow( void ) { return CL_IsActive() != 0; }
@@ -82,13 +84,14 @@ private:
 	void _VidInit() override;
 	void Layout( void );				// tiles for the current stage and options
 	void Refresh( void );				// texts, frames, bar
+	void RefreshWeather( int timeCount );		// P15ck.9: the tiles of the Weather stage (the first timeCount are the Time of day row)
 	CMenuAction &Mk( CMenuAction &a, const char *text, int x, int y, int w, int h, unsigned int color = 0, unsigned int focus = 0, bool inactive = true, EFontSizes font = QM_SMALLFONT );
 	void RestoreRenderWorld( void );
 	void Place( CMenuAction &a, int x, int y, int w, int h ) { a.SetRect( x + m_shift, y, w, h ); a.CalcPosition(); a.CalcSizes(); }
 	static void CbTile( CMenuBaseItem *s, void *ex );
 
 	CMenuAction m_title, m_context, m_barTrack, m_barFill, m_barText, m_hint;
-	CMenuAction m_tile[kTiles], m_pic[kTiles], m_name[kTiles], m_line[kTiles], m_count[kTiles];
+	CMenuAction m_tile[kSlots], m_pic[kSlots], m_name[kSlots], m_line[kSlots], m_count[kSlots], m_rowLabel[2];
 	tf_map_vote::State m_state = { 0, Stage::None, 0.0f, 0, 0, {} };
 	int m_seq = -1;
 	int m_stateTime = 0;				// uiStatic.realTime when the state arrived
@@ -102,9 +105,9 @@ private:
 	HFont m_nameFont = 0, m_nameFontSmall = 0;	// P15ci.1: the small one names the tiles when five game plays are offered
 	int m_nameFontTall = 0, m_nameFontSmallTall = 0;
 	char m_titleText[96] = "", m_ctxText[96] = "", m_barLabel[32] = "";
-	char m_nameText[kTiles][40] = {}, m_lineText[kTiles][64] = {}, m_countText[kTiles][24] = {};
-	char m_picPath[kTiles][96] = {};
-	bool m_hasPic[kTiles] = {};
+	char m_nameText[kSlots][40] = {}, m_lineText[kSlots][64] = {}, m_countText[kSlots][24] = {};
+	char m_picPath[kSlots][96] = {};
+	bool m_hasPic[kSlots] = {};
 	bool m_hadStage = false;
 };
 
@@ -141,7 +144,7 @@ void CTFVoteMenu::_Init()
 	m_barText.eTextAlignment = QM_LEFT;
 	Mk( m_hint, "Click a tile to vote; you can change it until the time is up. Esc hides this screen.", 62, 732, 900, 30, 0, 0, true );
 	m_hint.colorBase = st::Dim();
-	for( int i = 0; i < kTiles; i++ )
+	for( int i = 0; i < kSlots; i++ )
 	{
 		Mk( m_tile[i], "", 0, 0, kMapW, kMapH, st::Cell(), st::CellFocus(), false );
 		m_tile[i].onReleased = CbTile;
@@ -153,8 +156,15 @@ void CTFVoteMenu::_Init()
 		Mk( m_count[i], m_countText[i], 0, 0, 100, 30 );
 		m_count[i].colorBase = st::Amber();
 	}
-	AddItem( m_title ); AddItem( m_context ); AddItem( m_barTrack ); AddItem( m_barFill ); AddItem( m_barText ); AddItem( m_hint );
-	for( int i = 0; i < kTiles; i++ )
+	for( int r = 0; r < 2; r++ )
+	{
+		Mk( m_rowLabel[r], r ? "Weather" : "Time of day", 0, 0, 400, 26 );
+		m_rowLabel[r].eTextAlignment = QM_LEFT;
+		m_rowLabel[r].colorBase = st::Amber();
+		m_rowLabel[r].SetVisibility( false );
+	}
+	AddItem( m_title ); AddItem( m_context ); AddItem( m_barTrack ); AddItem( m_barFill ); AddItem( m_barText ); AddItem( m_hint ); AddItem( m_rowLabel[0] ); AddItem( m_rowLabel[1] );
+	for( int i = 0; i < kSlots; i++ )
 	{
 		AddItem( m_tile[i] ); AddItem( m_pic[i] ); AddItem( m_name[i] ); AddItem( m_line[i] ); AddItem( m_count[i] );
 	}
@@ -183,7 +193,7 @@ void CTFVoteMenu::_VidInit()
 		m_nameFontSmall = CFontBuilder( "Trebuchet MS", small, 500 ).Create();
 		m_nameFontSmallTall = small;
 	}
-	for( int i = 0; i < kTiles; i++ )
+	for( int i = 0; i < kSlots; i++ )
 	{
 		m_name[i].font = m_nameFont;
 		m_name[i].charSize = 27;
@@ -241,7 +251,7 @@ bool CTFVoteMenu::KeyDown( int key )
 
 bool CTFVoteMenu::OnClick( int option )
 {
-	if(( m_state.stage != Stage::Play && m_state.stage != Stage::Map ) || option < 1 || option > (int)m_options.size())
+	if(( m_state.stage != Stage::Play && m_state.stage != Stage::Map && m_state.stage != Stage::Weather ) || option < 1 || option > (int)m_options.size())
 		return false;
 	Con_DPrintf( "TFVOTEMENU click option=%d\n", option );
 	char cmd[32];
@@ -258,7 +268,7 @@ void CTFVoteMenu::Poll( void )
 	if( s.seq == m_seq )
 		return;
 	m_seq = s.seq;
-	if( s.stage != Stage::Play && s.stage != Stage::Map && s.stage != Stage::Show )
+	if( s.stage != Stage::Play && s.stage != Stage::Map && s.stage != Stage::Weather && s.stage != Stage::Show )
 	{
 		m_state = s;
 		if( IsVisible())
@@ -281,18 +291,41 @@ void CTFVoteMenu::Poll( void )
 
 void CTFVoteMenu::Layout( void )
 {
-	const int n = std::min( (int)m_options.size(), kTiles );
+	const bool weather = m_state.stage == Stage::Weather;
+	const int n = std::min( (int)m_options.size(), weather ? kSlots : kTiles );
 	m_shown = n;
 	const bool play = m_state.stage == Stage::Play;
 	const bool show = m_state.stage == Stage::Show;
-	const bool five = play && n > 4;	// P15ci.1: five tiles of 196 units: "Team Deathmatch" needs the smaller font
-	for( int i = 0; i < kTiles; i++ )
+	const bool five = ( play && n > 4 ) || weather;	// P15ci.1: five tiles of 196 units: "Team Deathmatch" needs the smaller font; P15ck.9: "Thunderstorm" in a 152 unit tile too
+	std::string wmap;
+	int timeCount = 0;
+	if( weather && !tf_map_vote::ParseWeatherContext( m_ctx, wmap, timeCount ))
+		timeCount = std::min( 1, n );	// a bad context: everything in one row
+	timeCount = std::min( timeCount, n );
+	for( int r = 0; r < 2; r++ )
+	{
+		const int rowY = r ? kWeatherRowY1 : kWeatherRowY0;
+		Place( m_rowLabel[r], 40, rowY - 30, 400, 26 );
+		m_rowLabel[r].SetVisibility( weather && ( r == 0 ? timeCount > 0 : n > timeCount ));
+	}
+	for( int i = 0; i < kSlots; i++ )
 	{
 		m_name[i].font = five ? m_nameFontSmall : m_nameFont;
 		m_name[i].charSize = five ? 21 : 27;
 		const bool on = i < n;
 		int x = 0, y = 0, w = 0, h = 0;
-		if( play )
+		if( weather )
+		{
+			// two rows: Time of day (the first timeCount options), then Weather; the tiles of a row are centred
+			const int row = i < timeCount ? 0 : 1;
+			const int inRow = row ? n - timeCount : timeCount;
+			const int col = row ? i - timeCount : i;
+			w = kWeatherW; h = kWeatherH;
+			const int total = std::max( inRow, 1 ) * kWeatherW + ( std::max( inRow, 1 ) - 1 ) * kWeatherGap;
+			x = ( 1024 - total ) / 2 + col * ( kWeatherW + kWeatherGap );
+			y = row ? kWeatherRowY1 : kWeatherRowY0;
+		}
+		else if( play )
 		{
 			const int pw = n > 4 ? kPlayWFive : ( n > 3 ? kPlayWNarrow : kPlayW );	// P15cf.2: four tiles must fit the 1024 units; P15ci.1: and five
 			const int gap = n > 4 ? kPlayGapFive : ( n > 3 ? kPlayGapNarrow : kPlayGap );
@@ -316,8 +349,8 @@ void CTFVoteMenu::Layout( void )
 			y = kMapY + ( i / 3 ) * ( kMapH + kMapGapY );
 		}
 		const bool visible = on && ( !show || i == m_state.winner - 1 );
-		const int picH = play ? 0 : ( show ? 190 : 90 );
-		const int nameY = y + ( play ? 56 : ( show ? 206 : 100 ));
+		const int picH = ( play || weather ) ? 0 : ( show ? 190 : 90 );
+		const int nameY = y + ( weather ? 40 : play ? 56 : ( show ? 206 : 100 ));
 		const int lineY = nameY + ( play ? 66 : ( show ? 46 : 40 ));
 		Place( m_tile[i], x, y, w, h );
 		Place( m_pic[i], x + 8, y + 6, w - 16, picH );
@@ -327,7 +360,7 @@ void CTFVoteMenu::Layout( void )
 		m_tile[i].SetVisibility( visible );
 		m_pic[i].SetVisibility( visible && picH > 0 && m_hasPic[i] );
 		m_name[i].SetVisibility( visible );
-		m_line[i].SetVisibility( visible );
+		m_line[i].SetVisibility( visible && !weather );
 		m_count[i].SetVisibility( visible );
 	}
 }
@@ -336,10 +369,30 @@ void CTFVoteMenu::Refresh( void )
 {
 	const bool play = m_state.stage == Stage::Play;
 	const bool show = m_state.stage == Stage::Show;
+	const bool weather = m_state.stage == Stage::Weather;
+	std::string showMap, showTime, showKind;
+	const bool showWeather = show && tf_map_vote::ParseWeatherShowContext( m_ctx, showMap, showTime, showKind );	// P15ck.9: the result shows the map and the weather together
+	if( weather )
+	{
+		std::string map;
+		int timeCount = 0;
+		tf_map_vote::ParseWeatherContext( m_ctx, map, timeCount );
+		snprintf( m_titleText, sizeof( m_titleText ), "Vote: weather" );
+		snprintf( m_ctxText, sizeof( m_ctxText ), "Time of day and weather on %s", map.c_str());
+		RefreshWeather( timeCount );
+		Layout();
+		return;
+	}
 	if( play )
 	{
 		snprintf( m_titleText, sizeof( m_titleText ), "Vote: next game play" );
 		snprintf( m_ctxText, sizeof( m_ctxText ), "What do we play next?" );
+	}
+	else if( showWeather )
+	{
+		const int w = m_state.winner - 1;
+		snprintf( m_titleText, sizeof( m_titleText ), "Next: %s", w >= 0 && w < (int)m_options.size() ? m_options[w].c_str() : "?" );
+		snprintf( m_ctxText, sizeof( m_ctxText ), "Time of day: %s   Weather: %s", showTime.c_str(), showKind.c_str());
 	}
 	else if( show )
 	{
@@ -365,7 +418,9 @@ void CTFVoteMenu::Refresh( void )
 		}
 		else
 		{
-			if( PlayIndex( m_ctx ) == (int)tf_create_server::GamePlay::Default || PlayIndex( m_ctx ) == (int)tf_create_server::GamePlay::Ghost )	// P15cf.2: Ghost plays the same missions
+			if( showWeather )
+				snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s, %s", showTime.c_str(), showKind.c_str());
+			else if( PlayIndex( m_ctx ) == (int)tf_create_server::GamePlay::Default || PlayIndex( m_ctx ) == (int)tf_create_server::GamePlay::Ghost )	// P15cf.2: Ghost plays the same missions
 				snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", tf_create_server::DefaultPlayLabel( tf_create_server::DefaultPlayFor( m_options[i].c_str())));
 			else
 				snprintf( m_lineText[i], sizeof( m_lineText[i] ), "%s", m_ctx.c_str());
@@ -402,6 +457,30 @@ void CTFVoteMenu::Refresh( void )
 	Layout();	// the pictures are known now
 }
 
+void CTFVoteMenu::RefreshWeather( int timeCount )
+{
+	int timePick = 0, kindPick = 0;
+	tf_map_vote::UnpackWeatherVote( (unsigned char)m_state.myVote, timePick, kindPick );
+	timeCount = std::max( 0, std::min( timeCount, m_shown ));
+	for( int i = 0; i < m_shown; i++ )
+	{
+		const int count = i < (int)m_state.counts.size() ? m_state.counts[i] : 0;
+		const bool timeRow = i < timeCount;
+		const int idx = timeRow ? i : i - timeCount;	// the tile's place in its row
+		const int pick = timeRow ? timePick : kindPick;	// 0 = none yet: Random (the first tile) is highlighted then
+		const bool mine = pick == 0 ? idx == 0 : pick == idx + 1;
+		snprintf( m_nameText[i], sizeof( m_nameText[i] ), "%s", m_options[i].c_str());
+		m_lineText[i][0] = '\0';
+		m_hasPic[i] = false;
+		snprintf( m_countText[i], sizeof( m_countText[i] ), "%d vote%s", count, count == 1 ? "" : "s" );
+		m_tile[i].bDrawStroke = mine;
+		m_tile[i].colorStroke = st::Amber();
+		m_tile[i].iStrokeWidth = mine ? 4 : 0;
+		m_tile[i].SetBackground( mine ? st::CellInLoadout() : st::Cell(), mine ? st::CellInLoadout() : st::CellFocus());
+		m_tile[i].iFlags &= ~QMF_INACTIVE;
+	}
+}
+
 void CTFVoteMenu::Draw()
 {
 	if( m_renderWorldOwned && !InGameNow())
@@ -413,7 +492,7 @@ void CTFVoteMenu::Draw()
 	// the countdown: the seconds left when the state arrived minus the time since
 	float left = m_state.secondsLeft - ( uiStatic.realTime - m_stateTime ) / 1000.0f;
 	if( left < 0.0f ) left = 0.0f;
-	const float len = m_state.stage == Stage::Play ? tf_map_vote::kPlaySeconds : ( m_state.stage == Stage::Map ? tf_map_vote::kMapSeconds : tf_map_vote::kShowSeconds );
+	const float len = m_state.stage == Stage::Play ? tf_map_vote::kPlaySeconds : ( m_state.stage == Stage::Map ? tf_map_vote::kMapSeconds : ( m_state.stage == Stage::Weather ? tf_map_vote::kWeatherSeconds : tf_map_vote::kShowSeconds ));
 	float f = left / len;
 	if( f > 1.0f ) f = 1.0f;
 	int w = (int)( kBarW * f );

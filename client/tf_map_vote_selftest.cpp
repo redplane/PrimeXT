@@ -253,9 +253,188 @@ void TestStateText()
 	Check( SplitOptions( "" ).empty() && SplitOptions( nullptr ).empty() && SplitOptions( "a;" ).size() == 2, "split options: empty, null, trailing separator" );
 }
 
+// ---- P15ck.9: the Weather stage ----
+namespace wch = tf_weather_choice;
+
+std::string TimeWords( const WeatherChoices &c )
+{
+	std::string s;
+	for( size_t i = 0; i < c.times.size(); i++ ) s += ( i ? "," : "" ) + std::string( wch::SettingWord( c.times[i] ));
+	return s;
+}
+
+std::string KindWords( const WeatherChoices &c )
+{
+	std::string s;
+	for( size_t i = 0; i < c.kinds.size(); i++ ) s += ( i ? "," : "" ) + std::string( wch::SettingWord( c.kinds[i] ));
+	return s;
+}
+
+void TestWeatherTimeline()
+{
+	const Timeline t = MakeTimeline( 100.0f, 0.0f, true );
+	Check( Near( t.begin, 100.0f ) && Near( t.playEnd, 114.0f ) && Near( t.mapEnd, 126.0f ) && Near( t.weatherEnd, 136.0f ) && Near( t.showEnd, 139.0f ), "weather timeline: 4 + 10 + 12 + 10 + 3 s" );
+	Check( StageAt( t, 125.9f ) == Stage::Map && StageAt( t, 126.0f ) == Stage::Weather && StageAt( t, 135.9f ) == Stage::Weather && StageAt( t, 136.0f ) == Stage::Show && StageAt( t, 138.9f ) == Stage::Show && StageAt( t, 139.0f ) == Stage::Finished, "weather timeline: StageAt returns Weather from the map end for 10 s" );
+	const Timeline off = MakeTimeline( 100.0f, 0.0f, false ), two = MakeTimeline( 100.0f, 0.0f );
+	Check( Near( off.weatherEnd, off.mapEnd ) && Near( off.showEnd, 129.0f ) && Near( two.showEnd, 129.0f ) && Near( two.weatherEnd, two.mapEnd ) && StageAt( off, 126.0f ) == Stage::Show, "weather timeline: no weather stage = the two-argument timeline, Weather is never reached" );
+	Timeline c = t;
+	CloseStage( c, Stage::Weather, 130.0f );
+	Check( Near( c.weatherEnd, 130.0f ) && Near( c.showEnd, 133.0f ) && Near( c.mapEnd, 126.0f ), "weather timeline: closing Weather moves the show up" );
+	CloseStage( c, Stage::Weather, 500.0f );
+	Check( Near( c.weatherEnd, 130.0f ), "weather timeline: a close is never later" );
+	c = t;
+	CloseStage( c, Stage::Map, 120.0f );
+	Check( Near( c.mapEnd, 120.0f ) && Near( c.weatherEnd, 130.0f ) && Near( c.showEnd, 133.0f ), "weather timeline: closing the map moves Weather and the show up, Weather keeps its 10 s" );
+	c = t;
+	CloseStage( c, Stage::Play, 104.0f + 3.0f );
+	Check( Near( c.playEnd, 107.0f ) && Near( c.mapEnd, 119.0f ) && Near( c.weatherEnd, 129.0f ) && Near( c.showEnd, 132.0f ), "weather timeline: closing play moves every later stage up" );
+	Check( Near( EarlyClose( 136.0f, 128.0f, 2, 2 ), 129.0f ) && Near( EarlyClose( 136.0f, 128.0f, 2, 1 ), 136.0f ), "weather timeline: the early close is 1 s after every human has voted" );
+	Check( !strcmp( StageName( Stage::Weather ), "weather" ) && (int)Stage::Weather == 6 && (int)Stage::Show == 4 && (int)Stage::Finished == 5, "weather stage: name; the old wire values keep their numbers" );
+	Check( Order( Stage::None ) < Order( Stage::Result ) && Order( Stage::Result ) < Order( Stage::Play ) && Order( Stage::Play ) < Order( Stage::Map ) && Order( Stage::Map ) < Order( Stage::Weather )
+		&& Order( Stage::Weather ) < Order( Stage::Show ) && Order( Stage::Show ) < Order( Stage::Finished ), "weather stage: Order is chronological although the value 6 is not" );
+	Check( KnownStage( 0 ) && KnownStage( 6 ) && !KnownStage( 7 ) && !KnownStage( 77 ) && !KnownStage( -1 ) && MaxOptionsFor( Stage::Weather ) == 11 && MaxOptionsFor( Stage::Map ) == 6 && MaxOptionsFor( Stage::Play ) == 6, "weather stage: known stage bytes and option limits" );
+}
+
+void TestWeatherOptions()
+{
+	wch::Bans none;
+	WeatherChoices d = WeatherOptions( GamePlay::Default, none );
+	Check( TimeWords( d ) == "random,original,dawn,dusk,night" && KindWords( d ) == "random,clear,rain,snow,fog,storm", "weather options: Default offers every time and kind, Random first, no Off" );
+	WeatherChoices tdm = WeatherOptions( GamePlay::TeamDeathmatch, none ), ffa = WeatherOptions( GamePlay::FreeForAll, none );
+	Check( TimeWords( tdm ) == TimeWords( d ) && KindWords( ffa ) == KindWords( d ), "weather options: Team Deathmatch and Free For All are as Default" );
+	WeatherChoices g = WeatherOptions( GamePlay::Ghost, none ), z = WeatherOptions( GamePlay::Zombie, none );
+	Check( TimeWords( g ) == "random,dusk,night" && KindWords( g ) == "random,clear,rain,fog,storm" && TimeWords( z ) == TimeWords( g ) && KindWords( z ) == KindWords( g ), "weather options: Ghost and Zombie offer no Original, Dawn or Snow" );
+	wch::Bans snow; snow.snow = true;
+	Check( KindWords( WeatherOptions( GamePlay::Default, snow )) == "random,clear,rain,fog,storm" && TimeWords( WeatherOptions( GamePlay::Default, snow )) == TimeWords( d ), "weather options: a map that bans snow does not offer it" );
+	wch::Bans rain; rain.rain = true;
+	Check( KindWords( WeatherOptions( GamePlay::Default, rain )) == "random,clear,snow,fog", "weather options: a map that bans rain hides Rain and Thunderstorm" );
+	wch::Bans storm; storm.storm = true;
+	Check( KindWords( WeatherOptions( GamePlay::Default, storm )) == "random,clear,rain,snow,fog", "weather options: a map that bans only the storm hides Thunderstorm" );
+	wch::Bans fog; fog.fog = true;
+	Check( KindWords( WeatherOptions( GamePlay::Default, fog )) == "random,clear,rain,snow,storm", "weather options: a map that bans fog does not offer it" );
+	wch::Bans precip; precip.rain = precip.snow = true;
+	Check( KindWords( WeatherOptions( GamePlay::Default, precip )) == "random,clear,fog", "weather options: every precipitation banned -> Random, Clear, Fog" );
+	Check( KindWords( WeatherOptions( GamePlay::Ghost, precip )) == "random,clear,fog", "weather options: Ghost with every precipitation banned -> Random, Clear, Fog" );
+	wch::Bans all; all.rain = all.snow = all.fog = all.storm = true;
+	Check( KindWords( WeatherOptions( GamePlay::Default, all )) == "random,clear", "weather options: everything banned -> Random, Clear" );
+	Check( (int)d.times.size() <= kMaxWeatherTimes && (int)d.kinds.size() <= kMaxWeatherKinds && kMaxWeatherOptions == 11, "weather options: the lists fit the wire limits" );
+	// the picks of a voter, packed in one byte
+	unsigned char b = PackWeatherVote( 5, 6 );
+	int tp = -1, kp = -1;
+	UnpackWeatherVote( b, tp, kp );
+	Check( b == 0x65 && tp == 5 && kp == 6, "weather vote: two picks pack into one byte and back" );
+	UnpackWeatherVote( PackWeatherVote( 0, 0 ), tp, kp );
+	Check( tp == 0 && kp == 0, "weather vote: no picks" );
+	UnpackWeatherVote( PackWeatherVote( 3, 0 ), tp, kp );
+	Check( tp == 3 && kp == 0, "weather vote: one row only" );
+	UnpackWeatherVote( PackWeatherVote( -4, 99 ), tp, kp );
+	Check( tp == 0 && kp == 0, "weather vote: a pick out of range packs as none" );
+	UnpackWeatherVote( PackWeatherVote( 15, 15 ), tp, kp );
+	Check( tp == 15 && kp == 15, "weather vote: the largest picks round-trip" );
+	// the contexts
+	std::string map, tl, kl;
+	int tc = -1;
+	Check( WeatherContext( "de_dust2", 5 ) == "de_dust2|5" && ParseWeatherContext( "de_dust2|5", map, tc ) && map == "de_dust2" && tc == 5 && ParseWeatherContext( "de_x|3", map, tc ) && tc == 3, "weather context: <map>|<time options> round-trips" );
+	Check( !ParseWeatherContext( "de_dust2", map, tc ) && !ParseWeatherContext( "de_dust2|", map, tc ) && !ParseWeatherContext( "de_dust2|x", map, tc ) && !ParseWeatherContext( "de_dust2|6", map, tc )
+		&& !ParseWeatherContext( "de_dust2|123", map, tc ) && !ParseWeatherContext( "", map, tc ) && tc == 0 && map.empty(), "weather context: junk is refused and clears the outputs" );
+	Check( WeatherShowContext( "de_dust2", "Night", "Rain" ) == "de_dust2|Night|Rain" && ParseWeatherShowContext( "de_dust2|Night|Rain", map, tl, kl ) && map == "de_dust2" && tl == "Night" && kl == "Rain", "weather show context: <map>|<time>|<kind> round-trips" );
+	Check( !ParseWeatherShowContext( "de_dust2|Night", map, tl, kl ) && !ParseWeatherShowContext( "a|b|c|d", map, tl, kl ) && !ParseWeatherShowContext( "Default", map, tl, kl ) && map.empty(), "weather show context: not exactly two separators is refused" );
+}
+
+void TestWeatherTally()
+{
+	WeatherChoices c = WeatherOptions( GamePlay::Default, wch::Bans());	// times: random original dawn dusk night (0..4); kinds: random clear rain snow fog storm (0..5)
+	int tv[4] = { 4, 4, 3, -1 }, kv[4] = { 2, 2, 2, -1 };
+	WeatherTally r = TallyWeather( c, tv, kv, 4, 0.0f, 0.0f );
+	Check( r.time == wch::HostTime::Night && r.timeVoted && r.whyTime == WeatherWhy::Votes && r.kind == wch::HostKind::Rain && r.kindVoted && r.whyKind == WeatherWhy::Votes, "weather tally: a clear winner in each row (Night, Rain)" );
+	int tt[4] = { 2, 3, -1, -1 };
+	r = TallyWeather( c, tt, kv, 4, 0.0f, 0.0f );
+	Check( r.time == wch::HostTime::Dawn && r.timeVoted && r.whyTime == WeatherWhy::TieRandom, "weather tally: a tie is broken at random among the tied (roll 0 -> the first, Dawn)" );
+	r = TallyWeather( c, tt, kv, 4, 0.99f, 0.0f );
+	Check( r.time == wch::HostTime::Dusk && r.whyTime == WeatherWhy::TieRandom, "weather tally: roll 0.99 -> the last tied (Dusk)" );
+	int tn[4] = { -1, -1, -1, -1 };
+	r = TallyWeather( c, tn, tn, 4, 0.5f, 0.5f );
+	Check( !r.timeVoted && !r.kindVoted && r.time == wch::HostTime::Random && r.kind == wch::HostKind::Random && r.whyTime == WeatherWhy::NoneRandom && r.whyKind == WeatherWhy::NoneRandom, "weather tally: no votes -> both rows random (none-random)" );
+	r = TallyWeather( c, nullptr, nullptr, 0, 0.5f, 0.5f );
+	Check( !r.timeVoted && !r.kindVoted && r.whyTime == WeatherWhy::NoneRandom, "weather tally: no voters at all" );
+	int tr[3] = { 0, 0, 3 }, kr[3] = { 0, 0, 0 };
+	r = TallyWeather( c, tr, kr, 3, 0.0f, 0.0f );
+	Check( !r.timeVoted && r.time == wch::HostTime::Random && r.whyTime == WeatherWhy::RandomTile && !r.kindVoted && r.kind == wch::HostKind::Random && r.whyKind == WeatherWhy::RandomTile, "weather tally: the Random tile winning makes the row random (random-tile)" );
+	int tonly[2] = { 4, -1 }, konly[2] = { -1, -1 };
+	r = TallyWeather( c, tonly, konly, 2, 0.0f, 0.0f );
+	Check( r.timeVoted && r.time == wch::HostTime::Night && !r.kindVoted && r.kind == wch::HostKind::Random && r.whyKind == WeatherWhy::NoneRandom, "weather tally: one row voted and the other not -> that row is chosen, the other random" );
+	int tbad[2] = { 9, -3 };
+	r = TallyWeather( c, tbad, tbad, 2, 0.0f, 0.0f );
+	Check( !r.timeVoted && !r.kindVoted && r.whyTime == WeatherWhy::NoneRandom, "weather tally: picks out of range are no votes" );
+	int tmix[3] = { 0, 4, 4 };
+	r = TallyWeather( c, tmix, kv, 3, 0.0f, 0.0f );
+	Check( r.timeVoted && r.time == wch::HostTime::Night && r.whyTime == WeatherWhy::Votes, "weather tally: Night beats one Random vote" );
+	WeatherChoices gh = WeatherOptions( GamePlay::Ghost, wch::Bans());	// times random dusk night; kinds random clear rain fog storm
+	int gt[2] = { 2, 2 }, gk[2] = { 4, 4 };
+	r = TallyWeather( gh, gt, gk, 2, 0.0f, 0.0f );
+	Check( r.time == wch::HostTime::Night && r.kind == wch::HostKind::Storm, "weather tally: Ghost rows index their own (shorter) lists" );
+	WeatherChoices empty;
+	r = TallyWeather( empty, tv, kv, 4, 0.0f, 0.0f );
+	Check( !r.timeVoted && !r.kindVoted && r.whyTime == WeatherWhy::NoneRandom, "weather tally: no options -> random" );
+	Check( !strcmp( WeatherWhyName( WeatherWhy::Votes ), "votes" ) && !strcmp( WeatherWhyName( WeatherWhy::TieRandom ), "tie-random" ) && !strcmp( WeatherWhyName( WeatherWhy::NoneRandom ), "none-random" )
+		&& !strcmp( WeatherWhyName( WeatherWhy::RandomTile ), "random-tile" ) && !strcmp( WeatherWhyName( (WeatherWhy)99 ), "" ), "weather tally: why names" );
+	// the handoff text the next map load reads (P15ck.2 ParseVote)
+	char buf[48];
+	r = TallyWeather( c, tv, kv, 4, 0.0f, 0.0f );
+	wch::FormatVote( r.time, r.kind, buf, sizeof( buf ));
+	Check( !strcmp( buf, "night rain" ), "weather tally: the handoff text of Night + Rain is 'night rain'" );
+	r = TallyWeather( c, tn, tn, 4, 0.0f, 0.0f );
+	wch::FormatVote( r.time, r.kind, buf, sizeof( buf ));
+	Check( !strcmp( buf, "random random" ), "weather tally: the handoff text of no votes is 'random random'" );
+}
+
+void TestWeatherWire()
+{
+	unsigned char buf[192];
+	WeatherChoices c = WeatherOptions( GamePlay::Default, wch::Bans());
+	std::vector<std::string> opts;
+	for( wch::HostTime t : c.times ) opts.push_back( wch::Label( t ));
+	for( wch::HostKind k : c.kinds ) opts.push_back( wch::Label( k ));
+	int counts[11];
+	for( int i = 0; i < 11; i++ ) counts[i] = i;
+	const std::string ctx = WeatherContext( "de_dust2_cz", (int)c.times.size());
+	int len = Encode( Stage::Weather, 9.5f, PackWeatherVote( 5, 3 ), 0, counts, 11, &ctx, &opts, buf, sizeof( buf ));
+	Stage s; float secs; int my, win; std::vector<int> cnt; bool strs; std::string cx; std::vector<std::string> o;
+	Check( len > 0 && len <= 192 && Decode( buf, len, s, secs, my, win, cnt, strs, cx, o ), "weather wire: a Weather stage with 11 options and strings encodes and decodes in 192 bytes" );
+	int tp = 0, kp = 0;
+	UnpackWeatherVote( (unsigned char)my, tp, kp );
+	Check( s == Stage::Weather && Near( secs, 9.5f ) && tp == 5 && kp == 3 && cnt.size() == 11 && cnt[10] == 10 && cx == ctx && o == opts && o[5] == "Random" && o[10] == "Thunderstorm", "weather wire: stage, packed votes, counts, context and labels round-trip" );
+	len = Encode( Stage::Weather, 4.0f, 0, 0, counts, 11, nullptr, nullptr, buf, sizeof( buf ));
+	Check( len == 16 && Decode( buf, len, s, secs, my, win, cnt, strs, cx, o ) && s == Stage::Weather && !strs && cnt.size() == 11, "weather wire: counts only (the refresh without strings)" );
+	Check( Encode( Stage::Map, 1.0f, 0, 0, counts, 11, nullptr, nullptr, buf, sizeof( buf )) < 0 && Encode( Stage::Weather, 1.0f, 0, 0, counts, 12, nullptr, nullptr, buf, sizeof( buf )) < 0, "weather wire: 11 options only for the Weather stage; 12 is refused" );
+	unsigned char n12[5 + 12] = { 6, 0, 0, 0, 12 };
+	Check( !Decode( n12, sizeof( n12 ), s, secs, my, win, cnt, strs, cx, o ), "weather wire: Decode refuses N = 12" );
+	unsigned char n9map[5 + 9] = { 3, 0, 0, 0, 9 };
+	Check( !Decode( n9map, sizeof( n9map ), s, secs, my, win, cnt, strs, cx, o ), "weather wire: Decode refuses 9 options in the map stage" );
+	unsigned char badStage[5] = { 77, 0, 0, 0, 0 }, s7[5] = { 7, 0, 0, 0, 0 }, s6[5] = { 6, 0, 0, 0, 0 };
+	Check( !Decode( badStage, 5, s, secs, my, win, cnt, strs, cx, o ) && !Decode( s7, 5, s, secs, my, win, cnt, strs, cx, o ) && Decode( s6, 5, s, secs, my, win, cnt, strs, cx, o ) && s == Stage::Weather, "weather wire: Decode refuses unknown stage bytes (77, 7) and takes 6" );
+	// the Show stage after the weather: the map and the context with the weather
+	const std::vector<std::string> one = { "de_dust2_cz" };
+	const std::string showCtx = WeatherShowContext( "de_dust2_cz", "Night", "Rain" );
+	const int zero[1] = { 0 };
+	len = Encode( Stage::Show, 3.0f, 0, 1, zero, 1, &showCtx, &one, buf, sizeof( buf ));
+	std::string m2, t2, k2;
+	Check( len > 0 && Decode( buf, len, s, secs, my, win, cnt, strs, cx, o ) && s == Stage::Show && win == 1 && o == one && ParseWeatherShowContext( cx, m2, t2, k2 ) && m2 == "de_dust2_cz" && t2 == "Night" && k2 == "Rain", "weather wire: the Show stage carries the map and the weather" );
+	// the cvar bridge
+	State st = { 9, Stage::Weather, 8.0f, PackWeatherVote( 2, 4 ), 0, { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 } };
+	State back;
+	const std::string text = StateText( st );
+	Check( ParseStateText( text.c_str(), back ) && back.stage == Stage::Weather && back.counts.size() == 11 && back.myVote == 0x42 && back.counts[10] == 11, "weather state text: 11 counts round-trip in the Weather stage" );
+	Check( !ParseStateText( "1 3 3 0 0 1 1 1 1 1 1 1", back ) && !ParseStateText( "1 6 3 0 0 1 1 1 1 1 1 1 1 1 1 1 1", back ) && ParseStateText( "1 6 3 0 0 1 1 1 1 1 1 1 1 1 1 1", back ) && !ParseStateText( "1 7 3 0 0", back ), "weather state text: 7 counts refused in the map stage, 12 in the Weather stage, stage 7 refused" );
+}
+
 void TestMapVoteSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
+	TestWeatherTimeline();
+	TestWeatherOptions();
+	TestWeatherTally();
+	TestWeatherWire();
 	TestTimeline();
 	TestEarlyClose();
 	TestPlayOptions();

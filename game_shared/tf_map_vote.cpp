@@ -27,18 +27,50 @@ const char *StageName( Stage s )
 	case Stage::Map: return "map";
 	case Stage::Show: return "show";
 	case Stage::Finished: return "finished";
+	case Stage::Weather: return "weather";
 	}
 	return "";
 }
 
-Timeline MakeTimeline( float now, float holdUntil )
+bool KnownStage( int value )
+{
+	return value >= (int)Stage::None && value <= (int)Stage::Weather;
+}
+
+int Order( Stage s )
+{
+	switch( s )
+	{
+	case Stage::None: return 0;
+	case Stage::Result: return 1;
+	case Stage::Play: return 2;
+	case Stage::Map: return 3;
+	case Stage::Weather: return 4;
+	case Stage::Show: return 5;
+	case Stage::Finished: return 6;
+	}
+	return 0;
+}
+
+int MaxOptionsFor( Stage s )
+{
+	return s == Stage::Weather ? kMaxWeatherOptions : kMaxOptions;
+}
+
+Timeline MakeTimeline( float now, float holdUntil, bool weatherStage )
 {
 	Timeline t;
 	t.begin = holdUntil > now ? holdUntil : now;
 	t.playEnd = t.begin + kResultSeconds + kPlaySeconds;
 	t.mapEnd = t.playEnd + kMapSeconds;
-	t.showEnd = t.mapEnd + kShowSeconds;
+	t.weatherEnd = t.mapEnd + ( weatherStage ? kWeatherSeconds : 0.0f );
+	t.showEnd = t.weatherEnd + kShowSeconds;
 	return t;
+}
+
+Timeline MakeTimeline( float now, float holdUntil )
+{
+	return MakeTimeline( now, holdUntil, false );
 }
 
 float ResultEnd( const Timeline &t )
@@ -52,6 +84,7 @@ Stage StageAt( const Timeline &t, float now )
 	if( now < ResultEnd( t )) return Stage::Result;
 	if( now < t.playEnd ) return Stage::Play;
 	if( now < t.mapEnd ) return Stage::Map;
+	if( now < t.weatherEnd ) return Stage::Weather;
 	if( now < t.showEnd ) return Stage::Show;
 	return Stage::Finished;
 }
@@ -61,21 +94,17 @@ void CloseStage( Timeline &t, Stage s, float newEnd )
 	float *end = nullptr;
 	if( s == Stage::Play ) end = &t.playEnd;
 	else if( s == Stage::Map ) end = &t.mapEnd;
+	else if( s == Stage::Weather ) end = &t.weatherEnd;
 	else return;
 	if( newEnd >= *end )
 		return;
 	const float d = *end - newEnd;
 	if( s == Stage::Play )
-	{
 		t.playEnd -= d;
+	if( s == Stage::Play || s == Stage::Map )
 		t.mapEnd -= d;
-		t.showEnd -= d;
-	}
-	else
-	{
-		t.mapEnd -= d;
-		t.showEnd -= d;
-	}
+	t.weatherEnd -= d;
+	t.showEnd -= d;
 }
 
 float EarlyClose( float end, float now, int humans, int voted )
@@ -216,9 +245,127 @@ const char *TallyWhyName( TallyWhy w )
 	return "";
 }
 
+WeatherChoices WeatherOptions( tf_create_server::GamePlay g, const tf_weather_choice::Bans &bans )
+{
+	using tf_weather_choice::HostKind;
+	WeatherChoices c;
+	c.times = tf_create_server::WeatherTimesFor( g );	// Random first; Ghost and Zombie: Random, Dusk, Night
+	for( HostKind k : tf_create_server::WeatherKindsFor( g ))	// Random first; Snow already left out for Ghost and Zombie
+	{
+		if( k == HostKind::Off )
+			continue;	// a vote never switches the weather off
+		if(( k == HostKind::Rain && bans.rain ) || ( k == HostKind::Snow && bans.snow ) || ( k == HostKind::Fog && bans.fog ) || ( k == HostKind::Storm && ( bans.storm || bans.rain )))
+			continue;
+		c.kinds.push_back( k );
+	}
+	return c;
+}
+
+unsigned char PackWeatherVote( int timePick, int kindPick )
+{
+	const int t = ( timePick < 0 || timePick > 15 ) ? 0 : timePick;
+	const int k = ( kindPick < 0 || kindPick > 15 ) ? 0 : kindPick;
+	return (unsigned char)( t | ( k << 4 ));
+}
+
+void UnpackWeatherVote( unsigned char v, int &timePick, int &kindPick )
+{
+	timePick = v & 0x0f;
+	kindPick = ( v >> 4 ) & 0x0f;
+}
+
+std::string WeatherContext( const std::string &map, int timeCount )
+{
+	return map + "|" + std::to_string( timeCount );
+}
+
+bool ParseWeatherContext( const std::string &ctx, std::string &map, int &timeCount )
+{
+	map.clear();
+	timeCount = 0;
+	const size_t bar = ctx.find( '|' );
+	if( bar == std::string::npos || bar + 1 >= ctx.size() || ctx.size() - bar - 1 > 2 )
+		return false;
+	for( size_t i = bar + 1; i < ctx.size(); i++ )
+		if( ctx[i] < '0' || ctx[i] > '9' )
+			return false;
+	const int n = atoi( ctx.c_str() + bar + 1 );
+	if( n > kMaxWeatherTimes )
+		return false;
+	map = ctx.substr( 0, bar );
+	timeCount = n;
+	return true;
+}
+
+std::string WeatherShowContext( const std::string &map, const std::string &timeLabel, const std::string &kindLabel )
+{
+	return map + "|" + timeLabel + "|" + kindLabel;
+}
+
+bool ParseWeatherShowContext( const std::string &ctx, std::string &map, std::string &timeLabel, std::string &kindLabel )
+{
+	map.clear();
+	timeLabel.clear();
+	kindLabel.clear();
+	const size_t a = ctx.find( '|' );
+	const size_t b = a == std::string::npos ? std::string::npos : ctx.find( '|', a + 1 );
+	if( b == std::string::npos || ctx.find( '|', b + 1 ) != std::string::npos )
+		return false;
+	map = ctx.substr( 0, a );
+	timeLabel = ctx.substr( a + 1, b - a - 1 );
+	kindLabel = ctx.substr( b + 1 );
+	return true;
+}
+
+const char *WeatherWhyName( WeatherWhy w )
+{
+	switch( w )
+	{
+	case WeatherWhy::Votes: return "votes";
+	case WeatherWhy::TieRandom: return "tie-random";
+	case WeatherWhy::NoneRandom: return "none-random";
+	case WeatherWhy::RandomTile: return "random-tile";
+	}
+	return "";
+}
+
+namespace
+{
+// one row (HostTime::Random and HostKind::Random are both 0): the winning value, voted = a real choice won
+template<typename T>
+T TallyRow( const std::vector<T> &opts, const int *votes, int voters, float roll, bool &voted, WeatherWhy &why )
+{
+	voted = false;
+	why = WeatherWhy::NoneRandom;
+	const T random = (T)0;
+	if( opts.empty())
+		return random;
+	const TallyResult r = Tally( votes, voters, (int)opts.size(), -1, roll );
+	if( r.winner < 0 || r.why == TallyWhy::NoneRandom )
+		return random;	// nobody voted: the P15ck.2 rules decide
+	const T w = opts[r.winner];
+	if( w == random )
+	{
+		why = WeatherWhy::RandomTile;
+		return random;
+	}
+	voted = true;
+	why = r.why == TallyWhy::Votes ? WeatherWhy::Votes : WeatherWhy::TieRandom;
+	return w;
+}
+}
+
+WeatherTally TallyWeather( const WeatherChoices &c, const int *timeVotes, const int *kindVotes, int voters, float rollTime, float rollKind )
+{
+	WeatherTally t;
+	t.time = TallyRow( c.times, timeVotes, voters, rollTime, t.timeVoted, t.whyTime );
+	t.kind = TallyRow( c.kinds, kindVotes, voters, rollKind, t.kindVoted, t.whyKind );
+	return t;
+}
+
 int Encode( Stage s, float secondsLeft, int myVote, int winner, const int *counts, int n, const std::string *context, const std::vector<std::string> *options, unsigned char *out, int cap )
 {
-	if( !out || n < 0 || n > kMaxOptions || (int)s > (int)Stage::Finished )
+	if( !out || n < 0 || !KnownStage( (int)s ) || n > MaxOptionsFor( s ))
 		return -1;
 	const bool strings = context && options && (int)options->size() == n;
 	int len = 5 + n;
@@ -265,10 +412,10 @@ bool Decode( const unsigned char *in, int len, Stage &s, float &secondsLeft, int
 	if( !in || len < 5 )
 		return false;
 	const int st = in[0] & ~kStringsFlag;
-	if( st > (int)Stage::Finished )
+	if( !KnownStage( st ))
 		return false;
 	const int n = in[4];
-	if( n > kMaxOptions || len < 5 + n )
+	if( n > MaxOptionsFor( (Stage)st ) || len < 5 + n )
 		return false;
 	s = (Stage)st;
 	hasStrings = ( in[0] & kStringsFlag ) != 0;
@@ -323,7 +470,7 @@ bool ParseStateText( const char *text, State &out )
 	out = State{ 0, Stage::None, 0.0f, 0, 0, {} };
 	if( !text )
 		return false;
-	int v[5 + kMaxOptions];
+	int v[5 + kMaxWeatherOptions];
 	int n = 0;
 	const char *p = text;
 	while( *p )
@@ -334,12 +481,12 @@ bool ParseStateText( const char *text, State &out )
 			break;
 		char *end = nullptr;
 		const long x = strtol( p, &end, 10 );
-		if( end == p || ( *end && *end != ' ' ) || n >= 5 + kMaxOptions )
+		if( end == p || ( *end && *end != ' ' ) || n >= 5 + kMaxWeatherOptions )
 			return false;
 		v[n++] = (int)x;
 		p = end;
 	}
-	if( n < 5 || v[1] < 0 || v[1] > (int)Stage::Finished || v[2] < 0 )
+	if( n < 5 || !KnownStage( v[1] ) || v[2] < 0 || n - 5 > MaxOptionsFor( (Stage)v[1] ))
 		return false;
 	out.seq = v[0];
 	out.stage = (Stage)v[1];

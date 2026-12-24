@@ -194,7 +194,7 @@ void CHalfLifeMultiplay :: Think ( void )
 		{
 			tf_map_vote_server::Outcome out;
 			if( tf_map_vote_server::Frame( gpGlobals->time, out ) == tf_map_vote_server::FrameResult::Finished )
-				ChangeLevel( out.map.c_str(), out.setMode ? out.tfMode.c_str() : nullptr );
+				ChangeLevel( out.map.c_str(), out.setMode ? out.tfMode.c_str() : nullptr, out.weatherVote.c_str());
 			return;
 		}
 
@@ -1225,7 +1225,7 @@ static bool NextMapValid( const char *map, void * )
 	return IS_MAP_VALID( (char *)map ) != 0;
 }
 
-void CHalfLifeMultiplay :: ChangeLevel( const char *chosenMap, const char *tfMode )
+void CHalfLifeMultiplay :: ChangeLevel( const char *chosenMap, const char *tfMode, const char *weatherVote )
 {
 	std::vector<std::string> installed;
 	int num = 0;
@@ -1251,6 +1251,12 @@ void CHalfLifeMultiplay :: ChangeLevel( const char *chosenMap, const char *tfMod
 	{
 		CVAR_SET_STRING( "tf_mode", tfMode );	// the voted game play, before the map loads
 		ALERT( at_console, "TFVOTE mode tf_mode=\"%s\"\n", tfMode );
+	}
+	if( voted && weatherVote && weatherVote[0] )
+	{
+		// P15ck.9: the vote's weather for the next map only: tf_weather_server::BeginMap reads and clears it at the next map load
+		CVAR_SET_STRING( "tf_weather_vote", weatherVote );
+		ALERT( at_console, "TFVOTE weather tf_weather_vote=\"%s\"\n", weatherVote );
 	}
 	ALERT( at_console, "TFNEXTMAP current=%s kind=%s candidates=%d skipped=%d next=%s why=%s\n", current, kind.c_str(), pick.candidates, pick.skipped, szNextMap, voted ? "vote" : ( pick.sameMap ? "same-map" : "random" ));
 
