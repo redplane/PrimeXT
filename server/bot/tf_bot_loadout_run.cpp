@@ -243,6 +243,63 @@ void CTfBot::GiveShieldKit( CBasePlayer *pl, const char *why )
 	ALERT( at_console, "TFBOT loadout slot=%d class=%s shield=1 stripped=%s why=%s\n", m_index, ClassName( m_class ), stripped, why ? why : "" );
 }
 
+// P15cj.1 (D6): a ghost bot carries the ballistic shield on its back: given inside the bot grant (the Rebel shield rule allows it where the map does), never left selected: the knife stays in hand
+void CTfBot::GiveGhostShieldKit( CBasePlayer *pl, const char *why )
+{
+	if( !pl || !pl->IsAlive())
+		return;
+	if( !pl->HasNamedPlayerItem( "weapon_ballisticshield" ))
+	{
+		tf_vip_server::GrantScope grant;
+		pl->GiveNamedItem( "weapon_ballisticshield" );
+	}
+	m_hadShield = true;
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+		{
+			const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( it->iWeaponID());
+			if( we && we->weaponClass == tf_weapon_registry::WeaponClass::Melee )
+			{
+				pl->SelectItem( STRING( it->pev->classname ), tf_weapon_switch::How::Instant );
+				ALERT( at_console, "TFBOT loadout slot=%d class=%s shield=1 ghost=1 why=%s\n", m_index, ClassName( m_class ), why ? why : "" );
+				return;
+			}
+		}
+}
+
+void CTfBot::RemoveGhostShield( CBasePlayer *pl, const char *why )
+{
+	if( !pl || !pl->IsAlive() || !pl->HasNamedPlayerItem( "weapon_ballisticshield" ))
+		return;
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+	{
+		CBasePlayerItem *next = nullptr;
+		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = next )
+		{
+			next = it->m_pNext;
+			if( strcmp( STRING( it->pev->classname ), "weapon_ballisticshield" ))
+				continue;
+			if( pl->m_pActiveItem == it && g_pGameRules )
+				g_pGameRules->GetNextBestWeapon( pl, it );
+			pl->RemovePlayerItem( it );
+			it->Kill();
+		}
+	}
+	m_hadShield = false;
+	m_shieldUp = false;
+	ALERT( at_console, "TFBOT loadout slot=%d class=%s shield=0 ghost=1 why=%s note=not-drawn\n", m_index, ClassName( m_class ), why ? why : "" );
+}
+
+void CTfBot::LogGhostEquip( CBasePlayer *pl, const char *why )
+{
+	if( !pl )
+		return;
+	const bool shield = pl->HasNamedPlayerItem( "weapon_ballisticshield" ) ? true : false;
+	const tf_bot::GhostShieldStyle style = tf_bot::GhostShieldStyleFor( shield, m_personality );
+	ALERT( at_console, "TFGHOST bot-equip slot=%d shield=%d flash=%d trait=%s style=%s why=%s\n", m_index, shield ? 1 : 0, GrenadeCount( pl, tf_bot::GrenadeKind::Flash ), tf_bot::TraitName( m_personality ),
+		tf_bot::GhostShieldStyleName( style ), why ? why : "" );
+}
+
 bool CTfBot::ShieldCarrier( void ) const
 {
 	CBasePlayer *pl = Player();

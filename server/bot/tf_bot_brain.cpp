@@ -147,7 +147,7 @@ bool CTfBot::WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct
 			return true;
 		}
 		const float moveYaw = atan2f( d.y, d.x ) * kRad2Deg;
-		const float lookYaw = FacedLookYaw( m_face.on, true, atan2f( m_face.pos.y - pl->pev->origin.y, m_face.pos.x - pl->pev->origin.x ) * kRad2Deg, moveYaw );		// P15ba.9 (D4)
+		const float lookYaw = FacedLookYaw( m_face.on, true, atan2f( m_face.pos.y - pl->pev->origin.y, m_face.pos.x - pl->pev->origin.x ) * kRad2Deg + ( m_face.away ? 180.0f : 0.0f ), moveYaw );		// P15ba.9 (D4); P15cj.1 (D10): away
 		m_viewYaw = TurnToward( m_viewYaw, lookYaw, RowFor( m_difficulty ).turnRate * 1.5f, dt );
 		m_viewPitch = TurnToward( m_viewPitch, 0.0f, RowFor( m_difficulty ).turnRate, dt );
 		float fwd, side;
@@ -543,7 +543,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 // ---- weapon: the best class for the distance, reload when idle ----
 void CTfBot::WeaponStep( CBasePlayer *pl, float now, bool enemyKnown, float dist )
 {
-	if( now >= m_nextWeapon && !m_wantC4 && !m_throw.active && !m_shieldUp && m_vs.tactic != ShieldTactic::ShootThrough )		// a bot that is about to plant keeps the C4 in hand; a throw keeps the grenade in hand; P15ba.8: a raised shield and a shoot-through gun stay in hand
+	if( now >= m_nextWeapon && !m_wantC4 && !m_throw.active && !m_shieldUp && m_vs.tactic != ShieldTactic::ShootThrough && !( tf_ghost_server::IsGhost( pl ) && ShieldCarrier()))		// P15cj.1: a ghost bot with the shield has its own weapon step (the approach owns the shield and the knife)		// a bot that is about to plant keeps the C4 in hand; a throw keeps the grenade in hand; P15ba.8: a raised shield and a shoot-through gun stay in hand
 	{
 		m_nextWeapon = now + 0.5f;
 		CBasePlayerItem *active = pl->m_pActiveItem;

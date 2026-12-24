@@ -61,6 +61,14 @@ int RenderAmtFor( View v, const GhostLook &g );	// -1 = not sent; else the rende
 enum class Send : unsigned char { NotSent = 0, Faded, CameraOnly };
 Send SendFor( View v, const GhostLook &g, bool hostWatchesThisGhost, int &renderAmt );
 
+// ---- P15cj.1 (human 2026-12-24): a living ghost is immune to concussion (the flashbang's damage kind): no damage, no blinding ----
+// D1: true only for a living ghost and the Concussion kind (damageKind = (int)tf_damage_kind::Kind, as tf_damage_kind::FromBits gives it: a blast that also carries DMG_CONCUSSION stays an Explosion)
+bool ConcussionImmune( bool livingGhost, int damageKind );
+// D4 (human 2026-12-24: "70% ghost will carry shield"): the share of the Rebel bots of a Ghost round that carry the ballistic shield
+constexpr float kGhostShieldShare = 0.70f;
+// D4: how many of rebelBots carry it: round( 0.70 x rebelBots ) (1 -> 1, 2 -> 1, 3 -> 2, 4 -> 3, 5 -> 4, 10 -> 7); 0 when the map bans the shield (an as_ map); never negative, never above rebelBots
+int GhostShieldCount( int rebelBots, bool shieldAllowed );
+
 // ---- P15cg.7 (human 2026-12-24: "I want ghost to 1 hit one kill because game is unbalance"): a living ghost's melee hit kills the Special Force player it hits ----
 constexpr int kOneHitDamage = 1000;	// far above health (100) divided by the melee health share of any armour (0.90: Kevlar and Kevlar + Helmet alike): the hit kills through the armour
 // D8.1: ghostMatch (a Ghost match is on), attackerTeam = the team of the attacker when he is a living ghost, 0 when he is not (tf_teams::Team as an int: Rebel 1, Special Force 2), victimTeam

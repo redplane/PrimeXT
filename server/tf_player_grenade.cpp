@@ -27,6 +27,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_killcam_server.h"
 #include "tf_damage_bits.h"	// P15cd.2
 #include "tf_zombie_server.h"	// P15ci.5b: the zombie-hit log of a frag
+#include "tf_ghost_server.h"	// P15cj.1: a living ghost is never flashed
 
 namespace
 {
@@ -341,6 +342,11 @@ static void TF_FlashBlast( CPlayerGrenade &g, const tf_grenade::Def &def, const 
 		const float dist = ( eye - src ).Length();
 		if( !( dist < R ))
 			continue;
+		if( tf_ghost_server::IsGhost( pl ))		// P15cj.1 (human 2026-12-24): a living ghost is never blinded or deafened (no white flash, no tinnitus, not "flashed" on the minimap, a ghost bot keeps its sight)
+		{
+			ALERT( at_aiconsole, "TFFLASH immune ent=%d why=ghost d=%.2f\n", pl->entindex(), dist / tf_grenade::kInchesPerMeter );
+			continue;
+		}
 		const FlashPath path = TF_FlashPath( src, eye, g.edict(), pl->edict());
 		UTIL_MakeVectors( pl->pev->v_angle );
 		const Vector fwd = gpGlobals->v_forward, toBlast = src - eye;

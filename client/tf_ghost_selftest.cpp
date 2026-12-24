@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_grenade.h"
 #include "weapons/tf_speed.h"
 #include "bot/tf_bot_shieldcarry.h"
+#include "tf_damage_kind.h"
 #include "tf_vip_rules.h"
 #include <string.h>
 #include <math.h>
@@ -308,6 +309,48 @@ void TestMeleeOneHit( void )
 	Check( (float)kOneHitDamage * 0.90f >= 100.0f * 5.0f, "TestMeleeOneHit: even at a 90 % health share the hit is many times a full health bar" );
 }
 
+// P15cj.1 (D1): a living ghost takes no concussion (flashbang) damage; nobody else is protected, no other kind is stopped
+void TestConcussionImmune( void )
+{
+	using namespace tf_ghost_rules;
+	using tf_damage_kind::Kind;
+	const int conc = (int)Kind::Concussion;
+	Check( ConcussionImmune( true, conc ), "TestConcussionImmune: a living ghost is immune to concussion" );
+	Check( !ConcussionImmune( true, (int)Kind::Bullet ) && !ConcussionImmune( true, (int)Kind::Melee ) && !ConcussionImmune( true, (int)Kind::Explosion ) && !ConcussionImmune( true, (int)Kind::Other ),
+		"TestConcussionImmune: a bullet, a knife, an explosion and any other damage still hurt him" );
+	Check( !ConcussionImmune( false, conc ), "TestConcussionImmune: a player who is not a living ghost (Special Force, dead, spectator, no Ghost match) is not immune" );
+	Check( !ConcussionImmune( true, -1 ) && !ConcussionImmune( true, (int)Kind::Count ) && !ConcussionImmune( true, 99 ) && !ConcussionImmune( false, 99 ), "TestConcussionImmune: an out-of-range kind is never immune" );
+	// the flashbang's bits map to concussion through the one kind rule; the frag's bits do not
+	const tf_damage_kind::Masks m = { 1, 2, 4, 8, 16 };
+	const Kind flashKind = tf_grenade::DamageKindFor( tf_grenade::BlastKind::Flash ), fragKind = tf_grenade::DamageKindFor( tf_grenade::BlastKind::Frag );
+	Check( flashKind == Kind::Concussion && ConcussionImmune( true, (int)tf_damage_kind::FromBits( m.concussion, m )), "TestConcussionImmune: the flashbang's damage is concussion and a ghost is immune to it" );
+	Check( fragKind == Kind::Explosion && !ConcussionImmune( true, (int)tf_damage_kind::FromBits( m.blast, m )), "TestConcussionImmune: the frag's damage is an explosion and a ghost is not immune to it" );
+	Check( ConcussionImmune( true, (int)tf_damage_kind::FromBits( m.blast | m.concussion, m )), "TestConcussionImmune: a blast that also carries the concussion bit is concussion (FromBits' precedence)" );
+}
+
+// P15cj.1 (D4): the 70 % of the Rebel bots that carry the shield
+void TestGhostShieldCount( void )
+{
+	using namespace tf_ghost_rules;
+	Check( fabsf( kGhostShieldShare - 0.70f ) < 1e-6f, "TestGhostShieldCount: the share is 70 %" );
+	const int in[] = { 0, 1, 2, 3, 4, 5, 6, 10, 32 };
+	const int want[] = { 0, 1, 1, 2, 3, 4, 4, 7, 22 };
+	bool all = true;
+	for( int i = 0; i < 9; i++ )
+		all = all && GhostShieldCount( in[i], true ) == want[i];
+	Check( all, "TestGhostShieldCount: 0 1 2 3 4 5 6 10 32 Rebel bots -> 0 1 1 2 3 4 4 7 22 carriers (rounded to the nearest)" );
+	bool none = true;
+	for( int i = 0; i < 9; i++ )
+		none = none && GhostShieldCount( in[i], false ) == 0;
+	Check( none, "TestGhostShieldCount: on a map that bans the shield (as_) nobody carries one" );
+	Check( GhostShieldCount( -1, true ) == 0 && GhostShieldCount( -100, true ) == 0, "TestGhostShieldCount: a negative bot count is 0" );
+	bool bound = true;
+	for( int n = 0; n <= 40; n++ )
+		bound = bound && GhostShieldCount( n, true ) >= 0 && GhostShieldCount( n, true ) <= n;
+	Check( bound, "TestGhostShieldCount: never above the number of bots, never negative" );
+	Check( GhostShieldCount( 1, true ) == 1, "TestGhostShieldCount: a lone Rebel bot carries the shield (0.7 rounds to 1)" );
+}
+
 void TestViewOf( void )
 {
 	using namespace tf_ghost_rules;
@@ -446,6 +489,8 @@ void GhostSelfTest_f( void )
 	TestSendFor();
 	TestViewOf();
 	TestMeleeOneHit();	// P15cg.7
+	TestConcussionImmune();	// P15cj.1
+	TestGhostShieldCount();	// P15cj.1
 	TestGhostSpeed();
 	TestMaxSpeedCvarRaise();
 	TestViewModelAmt();	// P15cg.3

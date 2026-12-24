@@ -7,19 +7,14 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_bot_zombie.h"
+#include "tf_bot_profile.h"
 #include "weapons/tf_trigger_mode.h"
 
 namespace tf_bot
 {
 const char *ZombieTraitName( Personality p )
 {
-	switch( p )
-	{
-	case Personality::Normal: return "neutral";
-	case Personality::Rusher: return "aggressive";
-	case Personality::Careful: return "defensive";
-	}
-	return "?";
+	return TraitName( p );		// P15cj.1: the one trait naming lives in tf_bot_profile
 }
 
 const char *HumanRoleName( HumanRole r )

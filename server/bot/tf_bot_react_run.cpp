@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/tf_mode.h"
 #include "tf_bomb_rules.h"
 #include "bot/tf_bot.h"
+#include "tf_ghost_server.h"
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_react.h"
 #include <math.h>
@@ -211,7 +212,8 @@ void CTfBot::ReactTick( CBasePlayer *pl, float now, bool haveSeen )
 	if(( out.phase != r.phase && wasIdle ) || switched )
 		ALERT( at_console, "TFBOT hit-react slot=%d attacker=%d kind=%s angle=%.0f seen=%d phase=%s\n", m_index, r.attacker, r.kindBlast ? "blast" : "bullet", viewErr, seen ? 1 : 0, ReactPhaseName( out.phase ));
 	r.phase = out.phase;
-	if( out.pushAnswer )
+	// P15cj.1 (D11): a ghost bot in its flash throw (the flash before the charge) finishes the throw under fire: the hit answer waits (the flee at low health still ends it)
+	if( out.pushAnswer && !( m_throw.active && m_gr.flashAsk && tf_ghost_server::IsGhost( pl )))
 		m_tasks.Push( TaskStack::Make( TaskId::AnswerHit, r.attacker ));
 	if( out.pushFight )
 		m_tasks.Remove( TaskId::AnswerHit );

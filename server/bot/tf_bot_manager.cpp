@@ -29,6 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_team.h"
 #include "bot/tf_bot_cover_board.h"
 #include "bot/tf_bot_shieldcarry.h"
+#include "tf_ghost_rules.h"
 #include "weapons/ballistic_shield.h"
 #include "tf_loadout_server.h"
 #include "tf_vip_server.h"
@@ -168,6 +169,7 @@ int ShieldCountFor( int group )	// the count of a group in a respawn mode (drawn
 	g_shieldCountDrawn[group] = true;
 	return DrawShieldCount( group, ShieldRoundMode() ? "round" : "map", mf.round );
 }
+bool g_ghostCarrier[33] = {};		// P15cj.1 (D5): the Rebel bots the Ghost round start picked to carry the shield (round modes; the Special Force table g_roundCarrier stays empty in a Ghost match)
 bool HoldsC4( CBasePlayer *p )
 {
 	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
@@ -216,9 +218,23 @@ void GiveBotKit( CTfBot *b, CBasePlayer *pl, const char *why )
 	b->GiveRolledSecondary( pl, why );		// P15bn.1: the HK USP or, one in four, the TMP; before the shield / primary branch so a shield carrier is covered too
 	bool shield = false;
 	const char *skip = nullptr;
-	if( tf_ghost_server::IsGhostTeam( pl ))		// P15cf.6 (D6.4): a Rebel bot of a Ghost match never carries the shield (decision 17), on de_ and cs_ too
+	if( tf_ghost_server::IsGhostTeam( pl ))		// P15cf.6 (D6.4): a Rebel bot of a Ghost match carries no gun; P15cj.1 (D5, D6): 70 % of them (the round start's draw) carry the shield on the back
 	{
 		b->GiveRolledPrimary( pl, why );	// logs "skipped why=ghost"
+		bool ghostShield = false;
+		if( tf_ghost_server::ShieldAllowed())
+		{
+			const int idx = pl->entindex();
+			if( !strcmp( why ? why : "", "round" ))
+				ghostShield = idx >= 0 && idx < 33 && g_ghostCarrier[idx];
+			else
+				ghostShield = tf_bot::SpawnTakesShield( LivingBotCarriers( 1, pl ), tf_bot_manager::GhostShieldCountNow());
+		}
+		if( ghostShield )
+			b->GiveGhostShieldKit( pl, why );
+		else
+			b->RemoveGhostShield( pl, why );
+		b->LogGhostEquip( pl, why );
 		return;
 	}
 	if( ShieldsOn( &skip ))
@@ -1151,9 +1167,51 @@ static void AssignShieldCarriers( void )
 #endif
 }
 
+// P15cj.1 (D4, D5): a Ghost round start draws 70 % of the living Rebel bots (round( 0.70 x n ), 0 on an as_ map) to carry the shield; the C4 carrier is not excluded (a ghost plants with it on his back)
+static void AssignGhostShieldCarriers( void )
+{
+	memset( g_ghostCarrier, 0, sizeof( g_ghostCarrier ));
+	if( !tf_ghost_server::MatchOn())
+		return;
+	tf_bot::MissionFacts mf = { false, tf_bot::Phase::NoMission, 0, 0.0f, 0, 0.0f };
+	if( tf_mode::Active())
+		tf_mode::Active()->GetMissionFacts( mf );
+	tf_bot::CarrierCand cands[33];
+	int n = 0, eligible = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = PlayerOf( i );
+		if( !g_bots[i] || !p || !tf_ghost_server::IsGhostTeam( p ))
+			continue;
+		cands[n].ent = i;
+		cands[n].alive = p->IsAlive();
+		cands[n].kicking = g_bots[i]->Kicking();
+		cands[n].isVip = false;
+		cands[n].carriesC4 = false;
+		if( cands[n].alive && !cands[n].kicking )
+			eligible++;
+		n++;
+	}
+	const bool allowed = tf_ghost_server::ShieldAllowed();
+	const int count = tf_ghost_rules::GhostShieldCount( eligible, allowed );
+	float rolls[33];
+	for( int k = 0; k < 33; k++ )
+		rolls[k] = RANDOM_FLOAT( 0.0f, 0.9999f );
+	int out[33];
+	const int got = tf_bot::PickCarriers( cands, n, count, rolls, out );
+	char list[160] = "";
+	for( int k = 0; k < got; k++ )
+	{
+		g_ghostCarrier[out[k]] = true;
+		snprintf( list + strlen( list ), sizeof( list ) - strlen( list ), "%s%d", k ? "," : "", out[k] );
+	}
+	ALERT( at_console, "TFGHOST bot-shield round=%d rebels=%d count=%d carriers=%s allowed=%d\n", mf.round, eligible, got, got ? list : "none", allowed ? 1 : 0 );
+}
+
 void tf_bot_manager::OnRoundStart( void )
 {
 	g_inRoundStart = false;
+	AssignGhostShieldCarriers();
 	AssignShieldCarriers();
 	for( int i = 1; i <= MaxClients(); i++ )
 	{
@@ -1185,10 +1243,50 @@ int tf_bot_manager::ShieldCarriersOf( int group, int *eligibleBots )
 }
 #endif
 
+int tf_bot_manager::GhostShieldCountNow( void )
+{
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+	{
+		CBasePlayer *p = PlayerOf( i );
+		if( g_bots[i] && p && p->IsAlive() && !g_bots[i]->Kicking() && tf_ghost_server::IsGhostTeam( p ))
+			n++;
+	}
+	return tf_ghost_rules::GhostShieldCount( n, tf_ghost_server::ShieldAllowed());
+}
+
+int tf_bot_manager::GhostShieldCarriers( int *eligible )
+{
+	if( eligible )
+	{
+		*eligible = 0;
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		{
+			CBasePlayer *p = PlayerOf( i );
+			if( g_bots[i] && p && p->IsAlive() && !g_bots[i]->Kicking() && tf_ghost_server::IsGhostTeam( p ))
+				( *eligible )++;
+		}
+	}
+	return LivingBotCarriers( 1, nullptr );
+}
+
 bool tf_bot_manager::ShieldPickupOk( CBasePlayer *pl, bool enemySeen )
 {
 	if( !pl || !pl->IsAlive() || !FBitSet( pl->pev->flags, FL_FAKECLIENT ))
 		return false;
+	if( tf_ghost_server::IsGhostTeam( pl ))		// P15cj.1 (D5): a Rebel bot of a Ghost match may take a dropped shield while the living ghost carriers are fewer than the 70 % count (never on an as_ map)
+	{
+		tf_bot::ShieldPickupIn gin = {};
+		gin.allowed = tf_ghost_server::ShieldAllowed();
+		gin.itemIsShield = true;
+		gin.primaryFree = pl->TF_CountItemsInSlot( 0, nullptr, 0 ) == 0;
+		gin.enemySeen = enemySeen;
+		gin.isVip = false;
+		gin.banned = tf_vip_server::Banned( pl, WEAPON_BALLISTICSHIELD );
+		gin.livingCarriers = gin.allowed ? LivingBotCarriers( 1, pl ) : 0;
+		gin.count = gin.allowed ? GhostShieldCountNow() : 0;
+		return tf_bot::MayPickUpShield( gin );
+	}
 	const int group = ShieldGroupOf( pl );
 	tf_bot::ShieldPickupIn in = {};
 	in.allowed = ShieldsOn( nullptr );

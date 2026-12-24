@@ -83,7 +83,10 @@ bool FragSafe( float botToLanding, float blastRadius, const float *teammateToLan
 
 // D3: a flash landing, the traces done by the caller
 struct FlashCand { bool botEyeBlocked; float botEyeDist; bool enemyEyeClear; bool teammateClearWithin; bool reachable; float toEnemy; };
-int PickFlashLanding( const FlashCand *c, int n, float flashRadius );	// -1 none; the valid one nearest the enemy
+// -1 none; the valid one nearest the enemy. P15cj.1 (D11): throwerImmune (a living ghost is immune to the flash, so are his teammates) skips the thrower's-own-eye and the teammates'-eye tests
+int PickFlashLanding( const FlashCand *c, int n, float flashRadius, bool throwerImmune = false );
+// P15cj.1 (D9): a flashbang at a target that is immune to it (a living ghost) is wasted
+bool FlashUseful( bool targetImmune );
 
 // D5: the real throw's flight. eyeHeight = the eye above the feet (the release point is eye + 16 u along the launch direction); view pitch: engine sign (negative = up)
 bool GrenadeViewPitch( int grenadeWeaponId, float eyeHeight, float horiz, float dz, float &pitchOut, bool lob = false );	// the low arc (lob: the high arc, P15ba.11: over a wall or a crate) to a point horiz away (flat) and dz above the eye; false beyond reach

@@ -117,6 +117,9 @@ public:
 	void GiveRolledPrimary( CBasePlayer *pl, const char *why );	// strip the old primary, roll a new one by class and preference, give and select it (tf_bot_loadout_run.cpp)
 	void GiveRolledSecondary( CBasePlayer *pl, const char *why );	// P15bn.1: roll the secondary ({ HK USP, TMP }, the TMP 25 %), swap the HUD-slot-2 item without a drop when it differs, active weapon unchanged (tf_bot_loadout_run.cpp)
 	void GiveShieldKit( CBasePlayer *pl, const char *why );		// P15bb.6: this bot carries the ballistic shield instead of a rolled primary (tf_bot_loadout_run.cpp)
+	void GiveGhostShieldKit( CBasePlayer *pl, const char *why );	// P15cj.1 (D6): a ghost bot carries the shield (on its back, the knife in hand): given, never selected (tf_bot_loadout_run.cpp)
+	void LogGhostEquip( CBasePlayer *pl, const char *why );		// P15cj.1: "TFGHOST bot-equip slot= shield= flash= trait= style= why="
+	void RemoveGhostShield( CBasePlayer *pl, const char *why );	// P15cj.1: a ghost bot that the round start did not draw as a carrier gives up the shield it spawned with (the knife is selected)
 	bool ShieldCarrier( void ) const;				// P15bb.6: the bot holds a ballistic shield now (in hand or on its back): the mission leads with it, the shield posture applies
 	void RefillReserve( bool enabled );	// P15t, after pfnRunPlayerMove: 1 or 2 magazines of reserve at spawn and each time a reserve reaches 0 (tf_bot_unlimited_ammo); replaces the P15o top-up
 	void ResetLife( void );			// death: the per-life ammo and last-seen state
@@ -245,14 +248,24 @@ public:
 		int rejected[8] = {}, nRejected = 0;		// flee spots the bot could not get nearer to (a link it cannot pass): not picked again this life
 		float bestSpotU = 1e9f, bestSpotAt = 0.0f, repickUntil = 0.0f, chargeStartAt = -100.0f, flashNextAt = 0.0f, fleeSkipAt = 0.0f;
 		int fleeSkip = 0;		// the candidates of the spot search already searched (the path budget of a frame is small)		// the nearest the bot has been to the spot and when
+		// P15cj.1 (D8, D11): the approach with the shield and the forced flashbang
+		tf_bot::GhostShieldStyle style = tf_bot::GhostShieldStyle::None;
+		tf_bot::GhostApproachStep step = tf_bot::GhostApproachStep::Stalk;
+		bool flashDone = false, flashAsk = false, faceSet = false;	// flashDone: thrown (or given up) for this target; flashAsk: the planner is asked for a forced throw; faceSet: this brain set m_face
+		float flashAskAt = 0.0f, stepLogAt = -100.0f, backUntil = 0.0f, backLatchUntil = 0.0f;	// backLatchUntil: the back approach keeps its back to him a moment after he stops being aware of it (the path curves out of his view)	// flashAskAt: when the ask began; backUntil: the back-style approach keeps its target (it cannot see him with its back turned)
+		int flashTarget = 0, backTarget = 0, loggedTarget = 0;
+		bool backHeld = false;		// the target is held (not seen: the back-style bot has its back to him)
+		tf_bot::GhostApproachStep loggedStep = tf_bot::GhostApproachStep::Stalk;
 	};
 	const GhostRebel &RebelNow( void ) const { return m_gr; }
 	float MoveCapNow( void ) const { return m_moveCap; }
 	void GhostRebelStep( CBasePlayer *pl, float now );		// D10.3 - D10.9, 10 Hz (after the brain): run / walk / still, the attack test, the flee state
+	void GhostWeaponStep( CBasePlayer *pl, float now );		// P15cj.1 (D8): a ghost bot with the shield: the shield in hand for the front approach, else the knife (the shield on its back)
 	bool GhostRebelMove( CBasePlayer *pl, float dt );		// every frame: true when the flee, the wait, the circle or the stalk took this frame's command
 #ifdef TF_DEV_TESTS
 	void TestRebelReset( void ) { m_gr = GhostRebel(); m_moveCap = 0.0f; }
 	void TestRebelSetResume( float t ) { m_gr.lastResume = t; }
+	void TestSetPersonality( tf_bot::Personality p ) { m_personality = p; }		// P15cj.1 (tf_test_ghostrebel trait)
 #endif
 	// P15ci.5: the human-side bots of a Zombie match (tf_bot_zombie_run.cpp; the pure rules are game_shared/bot/tf_bot_zombie.h): groups and camp spots in the countdown, hunt or hold, back away, fire mode
 	bool ZombieHuman( void ) const;		// a Zombie match is on and this bot is on the Human side (an infected bot is no longer one: P15ci.6 drives it)
@@ -673,7 +686,7 @@ private:
 public:
 	// P15ba.11: where the opportunities die (counts since the last round give, logged by GiveRoundGrenades)
 	struct GrenStats { int evals = 0, seen = 0, huntTask = 0, huntKnown = 0, missionMove = 0, routeKnown = 0, duel = 0, formed[9] = {}, visibleOut = 0, rollWon = 0, rollLost = 0, failWait = 0, cooldown = 0, fragOk = 0, fragNo = 0, flashOk = 0, flashNo = 0, planned = 0, knownAny = 0;
-		int fr[8] = {}, fl[10] = {}, sa[8] = {}; };		// sa: SolveAim failures (range no-impact not-flat entity error)		// fr: frag rejects (water self-blast team-blast no-aim no-blast-line blocked-roll short-impact), fl: flash candidates rejected (unreach enemy-blind team bot-sees aim impact roll)
+		int fr[8] = {}, fl[10] = {}, sa[8] = {}, immune = 0, ghostForced = 0; };		// P15cj.1: immune = a flash not thrown because the target is a living ghost; ghostForced = forced ghost-charge throws planned		// sa: SolveAim failures (range no-impact not-flat entity error)		// fr: frag rejects (water self-blast team-blast no-aim no-blast-line blocked-roll short-impact), fl: flash candidates rejected (unreach enemy-blind team bot-sees aim impact roll)
 	GrenStats m_gs;
 private:
 	struct AimCache { bool valid = false; tf_bot::GrenadeKind kind = tf_bot::GrenadeKind::None; Vector land = Vector( 0, 0, 0 ); float yaw = 0.0f, pitch = 0.0f, err = 0.0f, at = -100.0f; Vector impact = Vector( 0, 0, 0 ); };
@@ -687,7 +700,7 @@ private:
 	void StartPush( CBasePlayer *pl, float now );
 public:
 	bool FragLandingAt( CBasePlayer *pl, const Vector &enemyPos, const Vector &landing, const char *&why );	// P15ba.8: FragLandingFor with the landing chosen by the caller
-	struct Face { bool on = false; int ent = 0; Vector pos = Vector( 0, 0, 0 ); };	// the view stays on this point while the path drives the walk (D4)
+	struct Face { bool on = false; int ent = 0; Vector pos = Vector( 0, 0, 0 ); bool away = false; };	// the view stays on this point while the path drives the walk (D4); P15cj.1 (D10): away = the back to it (yaw + 180)
 	struct RetreatState
 	{
 		bool active = false, planned = false, arrived = false, cover = false, backing = false;
@@ -697,7 +710,7 @@ public:
 		char why[16] = "";
 	};
 	const Face &FaceNow( void ) const { return m_face; }
-	void SetFace( bool on, int ent, const Vector &pos ) { m_face.on = on; m_face.ent = ent; m_face.pos = pos; }
+	void SetFace( bool on, int ent, const Vector &pos, bool away = false ) { m_face.on = on; m_face.ent = ent; m_face.pos = pos; m_face.away = on && away; }
 	const RetreatState &RetreatNow( void ) const { return m_retreat; }
 private:
 	Face m_face;
