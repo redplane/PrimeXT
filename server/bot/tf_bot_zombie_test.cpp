@@ -14,6 +14,23 @@ tf_test_botzombie human <stage> [args], every result a line "TFBOTZTEST stage=<s
   drift <bot>          counts two infected rounds on the bot (the infection path), applies the round-start drift: a neutral bot is defensive, any other trait unchanged
   infect <bot>         the first living zombie infects the bot now (the real Infect path; needs a Live round)
 
+tf_test_botzombie zombie <stage> [args] (P15ci.6, the zombie bots):
+  status               one line per living zombie bot: state, target, health, nearest human, sprints, flees, last stands
+  phase [surprise|swarm]   the team phase and the counts; with an argument ok when it is that phase (and the rule agrees with the counts)
+  force <-1|0|1>       the phase by hand (-1 the rules, 0 surprise, 1 swarm) for the live scenes
+  hurt <bot> <percent> sets the zombie's health to that share of its start health
+  state <bot> <name>   ok when the bot is in that state (roam stalk gather rush flee heal laststand)
+  rushspread           ok when every swarm-rushing bot started its rush within 0.5 s of the others
+  healed <bot> <from>  ok when the bot's health is above <from> HP (the heal worked), and it stood still while healing
+  surround <bot>       puts every living human 2.5 m around the zombie (frozen): every way out passes within 5 m of one
+  frag <bot> <thrower> <metres>   a live frag of the thrower's, 3 s fuse, that far from the bot
+  fragcheck <bot>      ok when the bot is outside the last frag's blast radius (or the frag is gone and the bot stepped out)
+  hide <bot>           puts the zombie bot on the waypoint node farthest from every living human that none of them sees (a quiet place for a scene)
+  freeze <bot>|unfreeze <bot>   a zombie bot stands still (it sees and fights, never walks) / walks again
+  freezehumans         every human bot stands where it is (it sees, aims and fires, it never walks): a still scene
+  stalk <bot>          ok when the bot stalked within 20 m and its fastest step there stayed at the walk (68.75 u/s, a crouch is slower)
+  skill <bot>          ok when the bot's sprint ran or is running (sprints > 0)
+
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
@@ -31,6 +48,12 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_zombie.h"
 #include "bot/tf_bot_zombie_server.h"
+#include "bot/tf_bot_nav.h"
+#include "nav/tf_nav_world.h"
+#include "tf_player_grenade.h"
+#include "weapons/tf_grenade.h"
+#include "weapons/m61.h"
+#include "weapons/tf_speed.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_trigger_mode.h"
 #include <string.h>
@@ -349,11 +372,363 @@ void InfectNow( int bi )
 	Line( "infect", r, "attacker=%d victim=%d", z->entindex(), bi );
 }
 
+// ================= P15ci.6: the zombie bots =================
+int g_fragEnt = 0, g_fragBot = 0;
+float g_fragRadius = 0.0f, g_healFromHp = 0.0f;
+Vector g_fragPos = Vector( 0, 0, 0 );
+
+CTfBot *ZombieBotOf( int bi, CBasePlayer *&p )
+{
+	p = PlayerAt( bi );
+	CTfBot *b = p ? tf_bot_manager::Find( bi ) : nullptr;
+	return ( b && p->IsAlive() && tf_zombie_server::IsZombie( p )) ? b : nullptr;
+}
+
+void ZStatus( void )
+{
+	namespace zs = tf_bot_zombie_server;
+	ALERT( at_console, "TFBOTZTEST zstatus phase=%s zombies=%d living=%d swarm-active=%d go=%d at-gather=%d target-humans=%d\n", tf_bot::ZombiePhaseName( zs::TeamPhase()), zs::ZombiesAlive(), zs::LivingPlayers(), zs::SwarmNow().active ? 1 : 0,
+		zs::SwarmNow().go ? 1 : 0, zs::SwarmNow().atGather, zs::SwarmNow().nTarget );
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p;
+		CTfBot *b = ZombieBotOf( i, p );
+		if( !b )
+			continue;
+		const CTfBot::ZombieAi &a = b->ZombieNow();
+		CBasePlayer *tp = a.target > 0 ? PlayerAt( a.target ) : nullptr;
+		ALERT( at_console, "TFBOTZTEST zbot=%d why=%s state=%s since=%.1f target=%d target-dist=%.1fm health=%d/%d nearest-human=%.1fm seen=%d sprints=%d flees=%d heals=%d resumes=%d laststands=%d rushes=%d dodges=%d speed=%.0f comp=%d tpos=%.0f,%.0f,%.0f pos=%.0f,%.0f,%.0f\n", i, a.why2, tf_bot::ZombieStateName( a.state ),
+			gpGlobals->time - a.since, a.target, a.targetU / tf_bot::kUnitsPerMeter, (int)p->pev->health, (int)p->pev->max_health, a.nearestU / tf_bot::kUnitsPerMeter, a.seenAny ? 1 : 0, a.sprints, a.flees, a.heals, a.resumes, a.lastStands, a.rushes, a.dodges,
+			p->pev->velocity.Length2D(), a.comp, tp ? tp->pev->origin.x : 0.0f, tp ? tp->pev->origin.y : 0.0f, tp ? tp->pev->origin.z : 0.0f, p->pev->origin.x, p->pev->origin.y, p->pev->origin.z );
+	}
+}
+
+void ZPhase( const char *want )
+{
+	namespace zs = tf_bot_zombie_server;
+	const tf_bot::ZombiePhase now = zs::TeamPhase();
+	const bool rule = tf_bot::ZombiePhaseFor( zs::ZombiesAlive(), zs::LivingPlayers(), now ) == now;
+	const bool ok = rule && ( !want || !strcmp( want, tf_bot::ZombiePhaseName( now )));
+	Line( "phase", ok, "phase=%s zombies=%d living=%d share=%.0f%% the-rule-agrees=%d%s%s", tf_bot::ZombiePhaseName( now ), zs::ZombiesAlive(), zs::LivingPlayers(), zs::LivingPlayers() ? 100.0f * (float)zs::ZombiesAlive() / (float)zs::LivingPlayers() : 0.0f, rule ? 1 : 0, want ? " expected=" : "", want ? want : "" );
+}
+
+void ZHurt( int bi, int pct )
+{
+	CBasePlayer *p;
+	CTfBot *b = ZombieBotOf( bi, p );
+	if( !b )
+	{
+		Line( "hurt", false, "no living zombie bot %d", bi );
+		return;
+	}
+	p->pev->health = floorf( p->pev->max_health * (float)pct / 100.0f );
+	g_healFromHp = p->pev->health;
+	tf_zombie_server::DevResetHeal( p );
+	Line( "hurt", true, "bot=%d health=%d/%d (%d%%)", bi, (int)p->pev->health, (int)p->pev->max_health, pct );
+}
+
+void ZState( int bi, const char *name )
+{
+	CBasePlayer *p;
+	CTfBot *b = ZombieBotOf( bi, p );
+	if( !b )
+	{
+		Line( "state", false, "no living zombie bot %d", bi );
+		return;
+	}
+	const char *now = tf_bot::ZombieStateName( b->ZombieNow().state );
+	bool ok = !strcmp( now, name );
+	for( const char *q = name; !ok && q && *q; )		// "stalk|rush": any of the names
+	{
+		const char *e = strchr( q, '|' );
+		const size_t n = e ? (size_t)( e - q ) : strlen( q );
+		ok = strlen( now ) == n && !strncmp( now, q, n );
+		q = e ? e + 1 : nullptr;
+	}
+	Line( "state", ok, "bot=%d state=%s expected=%s health=%d/%d", bi, now, name, (int)p->pev->health, (int)p->pev->max_health );
+}
+
+void ZRushSpread( void )
+{
+	float lo = 1e9f, hi = -1e9f;
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p;
+		CTfBot *b = ZombieBotOf( i, p );
+		if( !b || b->ZombieNow().state != tf_bot::ZombieState::Rush || !b->ZombieNow().swarmRush || strcmp( b->ZombieNow().why2, "swarm-go" ) || b->ZombieNow().prev != tf_bot::ZombieState::Gather )
+			continue;
+		n++;
+		lo = fminf( lo, b->ZombieNow().since );
+		hi = fmaxf( hi, b->ZombieNow().since );
+	}
+	Line( "rushspread", n >= 2 && hi - lo <= 0.5f, "swarm-rushers-from-the-gather=%d first-rush-start-spread=%.2fs", n, n ? hi - lo : 0.0f );
+}
+
+void ZHealed( int bi, int from )
+{
+	CBasePlayer *p;
+	CTfBot *b = ZombieBotOf( bi, p );
+	if( !b )
+	{
+		Line( "healed", false, "no living zombie bot %d", bi );
+		return;
+	}
+	Line( "healed", p->pev->health > (float)from && tf_zombie_server::DevHealCount( p ) > 0, "bot=%d health=%d/%d from=%d heals=%d state=%s", bi, (int)p->pev->health, (int)p->pev->max_health, from, tf_zombie_server::DevHealCount( p ), tf_bot::ZombieStateName( b->ZombieNow().state ));
+}
+
+void ZSurround( int bi )
+{
+	CBasePlayer *z;
+	CTfBot *b = ZombieBotOf( bi, z );
+	if( !b )
+	{
+		Line( "surround", false, "no living zombie bot %d", bi );
+		return;
+	}
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *h = PlayerAt( i );
+		if( h && h->IsAlive() && tf_zombie_server::IsHuman( h ))
+			n++;
+	}
+	int k = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *h = PlayerAt( i );
+		if( !h || !h->IsAlive() || !tf_zombie_server::IsHuman( h ))
+			continue;
+		const float a = ( 360.0f * (float)k / (float)( n ? n : 1 )) / ( 180.0f / 3.14159265f );
+		Vector at = z->pev->origin + Vector( cosf( a ), sinf( a ), 0.0f ) * ( 2.5f * tf_bot::kUnitsPerMeter );
+		TraceResult tr;
+		UTIL_TraceHull( z->pev->origin, at, ignore_monsters, human_hull, z->edict(), &tr );
+		at = tr.vecEndPos;
+		UTIL_SetOrigin( h, at );
+		h->pev->velocity = g_vecZero;
+		if( CTfBot *hb = tf_bot_manager::Find( i ))
+			hb->SetStand( true );
+		k++;
+	}
+	Line( "surround", n > 0, "zombie=%d humans-around=%d at 2.5 m (frozen, they see and aim and never walk)", bi, n );
+}
+
+void ZFrag( int bi, int ti, float metres )
+{
+	for( int i = 1; i <= gpGlobals->maxClients && ( bi == 0 || ti == 0 ); i++ )		// 0 = the first living zombie bot not in a fight / the first living human
+	{
+		CBasePlayer *p = PlayerAt( i );
+		CTfBot *pb = p ? tf_bot_manager::Find( i ) : nullptr;
+		if( bi == 0 && pb && p->IsAlive() && tf_zombie_server::IsZombie( p ) && pb->ZombieNow().targetU > 6.0f * tf_bot::kUnitsPerMeter && pb->ZombieNow().state != tf_bot::ZombieState::LastStand )
+			bi = i;		// a zombie in a fight would be exempt (within 2 m of its target)
+		else if( ti == 0 && p && p->IsAlive() && tf_zombie_server::IsHuman( p ))
+			ti = i;
+	}
+	for( int i = 1; i <= gpGlobals->maxClients && ti == 0; i++ )		// no human left: any living player owns the grenade (the step-out does not care)
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( p && p->IsAlive() && i != bi )
+			ti = i;
+	}
+	g_fragBot = bi;
+	CBasePlayer *z;
+	CTfBot *b = ZombieBotOf( bi, z );
+	CBasePlayer *th = PlayerAt( ti );
+	const tf_grenade::Def *def = tf_grenade::DefFor( WEAPON_M61 );
+	if( !b || !th || !def )
+	{
+		Line( "frag", false, "needs a living zombie bot %d, a thrower %d and the M61 row", bi, ti );
+		return;
+	}
+	const Vector at = z->pev->origin + Vector( cosf( z->pev->v_angle.y / 57.2958f ), sinf( z->pev->v_angle.y / 57.2958f ), 0.0f ) * ( metres * tf_bot::kUnitsPerMeter ) + Vector( 0, 0, 8.0f );
+	CPlayerGrenade *g = CPlayerGrenade::Throw( th, *def, at, g_vecZero, 4.0f, "test" );
+	g_fragEnt = g ? g->entindex() : 0;
+	g_fragPos = at;
+	g_fragRadius = def->blastRadius;
+	Line( "frag", g != nullptr, "grenade=%d thrower=%d %.1f m from bot %d, radius %.1f m, fuse 4 s", g_fragEnt, ti, metres, bi, def->blastRadius / tf_bot::kUnitsPerMeter );
+}
+
+void ZFragCheck( int bi )
+{
+	if( bi == 0 )
+		bi = g_fragBot;
+	CBasePlayer *z;
+	CTfBot *b = ZombieBotOf( bi, z );
+	if( !b )
+	{
+		Line( "fragcheck", false, "no living zombie bot %d", bi );
+		return;
+	}
+	CBaseEntity *e = g_fragEnt > 0 ? CBaseEntity::Instance( INDEXENT( g_fragEnt )) : nullptr;
+	const Vector at = ( e && !strcmp( STRING( e->pev->classname ), "grenade" )) ? e->pev->origin : g_fragPos;
+	const float d = ( z->pev->origin - at ).Length();
+	Line( "fragcheck", d > g_fragRadius && b->ZombieNow().dodges > 0, "bot=%d dist=%.1fm radius=%.1fm dodges=%d health=%d/%d", bi, d / tf_bot::kUnitsPerMeter, g_fragRadius / tf_bot::kUnitsPerMeter, b->ZombieNow().dodges, (int)z->pev->health, (int)z->pev->max_health );
+}
+
+void ZFreezeHumans( void )
+{
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		CTfBot *b = p ? tf_bot_manager::Find( i ) : nullptr;
+		if( b && p->IsAlive() && tf_zombie_server::IsHuman( p ))
+		{
+			b->SetStand( true );
+			n++;
+		}
+	}
+	Line( "freezehumans", true, "human bots frozen=%d (they see, aim and fire, they never walk)", n );
+}
+
+void ZHide( int bi )
+{
+	CBasePlayer *z;
+	CTfBot *b = ZombieBotOf( bi, z );
+	if( !b || !tf_bot_nav::Available())
+	{
+		Line( "hide", false, "no living zombie bot %d or no graph", bi );
+		return;
+	}
+	const tf_nav::Graph &gr = tf_nav_world::Graph();
+	const int own = tf_bot_nav::Component( tf_nav_world::NearestReachableNode( z->pev->origin + Vector( 0, 0, z->pev->mins.z ), tf_bot_nav::kMask, z->edict()));
+	int best = -1;
+	float bestD = 0.0f;
+	for( int i = 0; i < gr.Count(); i++ )
+	{
+		if( !gr.NodeAllowed( i, tf_bot_nav::kMask ) || ( own >= 0 && tf_bot_nav::Component( i ) != own ))
+			continue;
+		const Vector f = tf_nav_world::ToVector( gr.At( i ).floor );
+		float dmin = 1e9f;
+		bool seen = false;
+		for( int h = 1; h <= gpGlobals->maxClients && !seen; h++ )
+		{
+			CBasePlayer *p = PlayerAt( h );
+			if( !p || !p->IsAlive() || !tf_zombie_server::IsHuman( p ))
+				continue;
+			dmin = fminf( dmin, ( p->pev->origin - f ).Length());
+			TraceResult tr;
+			UTIL_TraceLine( p->EyePosition(), f + Vector( 0, 0, 36.0f ), ignore_monsters, p->edict(), &tr );
+			seen = tr.flFraction >= 1.0f;
+		}
+		if( !seen && dmin > bestD )
+		{
+			bestD = dmin;
+			best = i;
+		}
+	}
+	if( best < 0 )
+	{
+		Line( "hide", false, "no node out of every human's sight for zombie bot %d", bi );
+		return;
+	}
+	UTIL_SetOrigin( z, tf_nav_world::ToVector( gr.At( best ).floor ) + Vector( 0, 0, 36.0f ));
+	z->pev->velocity = g_vecZero;
+	Line( "hide", true, "zombie bot %d on node %d, %.1f m from the nearest human, out of every human's sight", bi, best, bestD / tf_bot::kUnitsPerMeter );
+}
+
+void ZFreeze( int bi, bool on )
+{
+	CBasePlayer *p;
+	CTfBot *b = ZombieBotOf( bi, p );
+	if( !b )
+	{
+		Line( on ? "freeze" : "unfreeze", false, "no living zombie bot %d", bi );
+		return;
+	}
+	b->SetStand( on );
+	Line( on ? "freeze" : "unfreeze", true, "zombie bot %d %s", bi, on ? "stands still" : "walks again" );
+}
+
+void ZStalk( int bi )
+{
+	CBasePlayer *p = nullptr;
+	CTfBot *b = nullptr;
+	for( int i = ( bi ? bi : 1 ); i <= ( bi ? bi : gpGlobals->maxClients ) && !b; i++ )
+	{
+		CBasePlayer *q;
+		CTfBot *qb = ZombieBotOf( i, q );
+		if( qb && qb->ZombieNow().stalkFrames20 > 0 )
+		{
+			b = qb;
+			p = q;
+			bi = i;
+		}
+	}
+	if( !b )
+	{
+		Line( "stalk", false, "no zombie bot has stalked within 20 m yet (%d)", bi );
+		return;
+	}
+	const float cap = tf_speed::kMinMaxSpeed * 1.15f;		// the walk, with the slope and step speed the physics adds
+	Line( "stalk", b->ZombieNow().stalkMaxSpeed20 <= cap, "bot=%d frames-within-20m=%d fastest-step=%.1f u/s (walk %.2f)", bi, b->ZombieNow().stalkFrames20, b->ZombieNow().stalkMaxSpeed20, tf_speed::kMinMaxSpeed );
+	( void )p;
+}
+
+void ZSkill( int bi )
+{
+	if( bi == 0 )		// any zombie bot that has sprinted
+	{
+		int n = 0, sum = 0;
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *q;
+			CTfBot *qb = ZombieBotOf( i, q );
+			if( qb && qb->ZombieNow().sprints > 0 )
+			{
+				n++;
+				sum += qb->ZombieNow().sprints;
+			}
+		}
+		Line( "skill", n > 0, "zombie bots that sprinted=%d sprints=%d", n, sum );
+		return;
+	}
+	CBasePlayer *p;
+	CTfBot *b = ZombieBotOf( bi, p );
+	if( !b )
+	{
+		Line( "skill", false, "no living zombie bot %d", bi );
+		return;
+	}
+	Line( "skill", b->ZombieNow().sprints > 0, "bot=%d sprints=%d active=%d health=%d/%d", bi, b->ZombieNow().sprints, tf_zombie_server::SkillActive( p ) ? 1 : 0, (int)p->pev->health, (int)p->pev->max_health );
+}
+
+void ZombieStages( void )
+{
+	const char *s = CMD_ARGV( 2 );
+	const int a = CMD_ARGC() > 3 ? atoi( CMD_ARGV( 3 )) : 0, b = CMD_ARGC() > 4 ? atoi( CMD_ARGV( 4 )) : 0;
+	if( !strcmp( s, "status" )) ZStatus();
+	else if( !strcmp( s, "phase" )) ZPhase( CMD_ARGC() > 3 ? CMD_ARGV( 3 ) : nullptr );
+	else if( !strcmp( s, "force" ) && CMD_ARGC() >= 4 ) { tf_bot_zombie_server::TestSetPhase( a ); Line( "force", true, "phase forced=%d (-1 the rules)", a ); }
+	else if( !strcmp( s, "hurt" ) && CMD_ARGC() >= 5 ) ZHurt( a, b );
+	else if( !strcmp( s, "state" ) && CMD_ARGC() >= 5 ) ZState( a, CMD_ARGV( 4 ));
+	else if( !strcmp( s, "rushspread" )) ZRushSpread();
+	else if( !strcmp( s, "healed" ) && CMD_ARGC() >= 5 ) ZHealed( a, b );
+	else if( !strcmp( s, "surround" ) && CMD_ARGC() >= 4 ) ZSurround( a );
+	else if( !strcmp( s, "frag" ) && CMD_ARGC() >= 6 ) ZFrag( a, b, (float)atof( CMD_ARGV( 5 )));
+	else if( !strcmp( s, "fragcheck" ) && CMD_ARGC() >= 4 ) ZFragCheck( a );
+	else if( !strcmp( s, "skill" ) && CMD_ARGC() >= 4 ) ZSkill( a );
+	else if( !strcmp( s, "freezehumans" )) ZFreezeHumans();
+	else if( !strcmp( s, "hide" ) && CMD_ARGC() >= 4 ) ZHide( a );
+	else if( !strcmp( s, "freeze" ) && CMD_ARGC() >= 4 ) ZFreeze( a, true );
+	else if( !strcmp( s, "unfreeze" ) && CMD_ARGC() >= 4 ) ZFreeze( a, false );
+	else if( !strcmp( s, "stalk" ) && CMD_ARGC() >= 4 ) ZStalk( a );
+	else ALERT( at_console, "tf_test_botzombie zombie: unknown stage %s\n", s );
+}
+
 void Cmd_TestBotZombie_f( void )
 {
+	if( CMD_ARGC() >= 3 && !strcmp( CMD_ARGV( 1 ), "zombie" ))
+	{
+		if( !tf_zombie_server::MatchOn())
+			Line( "match", false, "no Zombie match (tf_mode zombie on a de_ / cs_ / as_ map, multiplayer)" );
+		else
+			ZombieStages();
+		return;
+	}
 	if( CMD_ARGC() < 3 || strcmp( CMD_ARGV( 1 ), "human" ))
 	{
-		ALERT( at_console, "usage: tf_test_botzombie human status|groups|arrived|roles|place <bot> <zombie> <m>|huddle <bot> <mate> <mate>|beside <player> <ref> <m>|backaway <bot> <zombie>|mode <bot>|drift <bot>|infect <bot>\n" );
+		ALERT( at_console, "usage: tf_test_botzombie zombie status|phase|force|hurt|state|rushspread|healed|surround|frag|fragcheck|skill (P15ci.6); tf_test_botzombie human status|groups|arrived|roles|place <bot> <zombie> <m>|huddle <bot> <mate> <mate>|beside <player> <ref> <m>|backaway <bot> <zombie>|mode <bot>|drift <bot>|infect <bot>\n" );
 		return;
 	}
 	if( !tf_zombie_server::MatchOn())

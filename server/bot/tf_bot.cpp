@@ -207,6 +207,8 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 		return;
 	if( GhostCheckStep( pl, dt ))		// P15cf.9: a Special Force bot in a Ghost match shoots to check a noise, or attacks around a hit point (the mission roles stay under it)
 		return;
+	if( ZombieMove( pl, dt ))		// P15ci.6: a zombie bot dodges a frag, flees, heals, gathers or stalks
+		return;
 	if( ZombieHumanMove( pl, dt ))		// P15ci.5: a human bot of a Zombie match walks to its camp spot, or holds it
 		return;
 	const tf_bot::TaskId cur = m_tasks.Current().id;
@@ -402,7 +404,7 @@ SearchResult CTfBot::PlanToResult( CBasePlayer *pl, int goal, bool ignoreLearned
 		return from < 0 ? SearchResult::BadStart : SearchResult::BadGoal;
 	Path *path = new Path();
 	static const BotBreakCost s_breakCost;
-	const SearchResult r = tf_nav_world::FindPath( from, goal, tf_bot_nav::kMask, &m_blacklist, gpGlobals->time, *path, &s_breakCost, (int)pl->m_tfTeam, ignoreLearned );		// P15cb.5: the learned danger of the bot's own team
+	const SearchResult r = tf_nav_world::FindPath( from, goal, tf_bot_nav::kMask, &m_blacklist, gpGlobals->time, *path, m_planCost ? m_planCost : &s_breakCost, (int)pl->m_tfTeam, ignoreLearned );		// P15cb.5: the learned danger of the bot's own team
 	bool ok = false;
 	if( r == SearchResult::Found && path->count > 0 )
 	{

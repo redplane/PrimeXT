@@ -140,4 +140,125 @@ int MakeGroups( const GroupPos *p, int n, int *group )
 	}
 	return groups;
 }
+
+// ---- P15ci.6 ----
+ZombiePhase ZombiePhaseFor( int zombiesAlive, int livingPlayers, ZombiePhase previous )
+{
+	const int z = zombiesAlive < 0 ? 0 : zombiesAlive, n = livingPlayers < 0 ? 0 : livingPlayers;
+	if( n <= 0 )
+		return ZombiePhase::Surprise;
+	const float line = kSwarmShare * (float)n;
+	if( previous == ZombiePhase::Swarm )
+		return (float)z < line - 1.0f ? ZombiePhase::Surprise : ZombiePhase::Swarm;
+	return (float)z >= line ? ZombiePhase::Swarm : ZombiePhase::Surprise;
+}
+
+const char *ZombiePhaseName( ZombiePhase p )
+{
+	return p == ZombiePhase::Swarm ? "swarm" : "surprise";
+}
+
+const char *ZombieStateName( ZombieState s )
+{
+	switch( s )
+	{
+	case ZombieState::Roam: return "roam";
+	case ZombieState::Stalk: return "stalk";
+	case ZombieState::Gather: return "gather";
+	case ZombieState::Rush: return "rush";
+	case ZombieState::Flee: return "flee";
+	case ZombieState::Heal: return "heal";
+	case ZombieState::LastStand: return "laststand";
+	}
+	return "?";
+}
+
+namespace
+{
+float PathKey( float p )
+{
+	return ( p == p && p >= 0.0f ) ? p : 1e30f;
+}
+}
+
+int PickIsolatedHuman( const HumanSeen *h, int n )
+{
+	int best = -1;
+	for( int i = 0; h && i < n; i++ )
+	{
+		if( best < 0 || h[i].matesWithin6m < h[best].matesWithin6m || ( h[i].matesWithin6m == h[best].matesWithin6m && PathKey( h[i].pathU ) < PathKey( h[best].pathU )))
+			best = i;
+	}
+	return best < 0 ? -1 : h[best].id;
+}
+
+int PickSwarmTarget( const GroupSeen *g, int n )
+{
+	int best = -1;
+	for( int i = 0; g && i < n; i++ )
+	{
+		if( g[i].humans < 1 )
+			continue;
+		if( best < 0 || g[i].humans < g[best].humans || ( g[i].humans == g[best].humans && PathKey( g[i].summedPathU ) < PathKey( g[best].summedPathU )))
+			best = i;
+	}
+	return best < 0 ? -1 : g[best].id;
+}
+
+bool SwarmGo( int zombiesAtGather, float sinceFirstArrived )
+{
+	if( zombiesAtGather <= 0 || !( sinceFirstArrived == sinceFirstArrived ) || sinceFirstArrived < 0.0f )
+		return false;
+	return zombiesAtGather >= kSwarmMinAtGather || sinceFirstArrived >= kGatherMaxSeconds;
+}
+
+bool ZombieShouldFlee( int health, int startHealth )
+{
+	return startHealth > 0 && health > 0 && (long long)health * 100 < (long long)kFleePercent * startHealth;		// whole percent: no float edge at exactly 30 %
+}
+
+bool ZombieResume( int health, int startHealth, float nearestHumanU )
+{
+	if( !( nearestHumanU == nearestHumanU ) || nearestHumanU < kHealInterruptM * kUnitsPerMeter )
+		return true;
+	return startHealth > 0 && (long long)health * 100 >= (long long)kHealResumePercent * startHealth;
+}
+
+LastStandWhy LastStand( bool fleeSpotFound, float pathPassesNearHumanU, float nearestHumanU, bool wayOutBlocked )
+{
+	if( !fleeSpotFound )
+		return LastStandWhy::NoSpot;
+	if( pathPassesNearHumanU == pathPassesNearHumanU && pathPassesNearHumanU < kNoFleePassM * kUnitsPerMeter )
+		return LastStandWhy::Path;
+	if( wayOutBlocked && nearestHumanU == nearestHumanU && nearestHumanU < kCorneredM * kUnitsPerMeter )
+		return LastStandWhy::Cornered;
+	return LastStandWhy::None;
+}
+
+const char *LastStandWhyName( LastStandWhy w )
+{
+	switch( w )
+	{
+	case LastStandWhy::NoSpot: return "nospot";
+	case LastStandWhy::Path: return "path";
+	case LastStandWhy::Cornered: return "cornered";
+	default: return "none";
+	}
+}
+
+bool SkillUseFor( int skillKind, ZombieState s, bool swarmRush, float distToTargetU, int health, int startHealth, int cost, bool ready )
+{
+	if( skillKind != 1 || !ready || startHealth <= 0 || cost < 0 )
+		return false;
+	const int after = health - cost;
+	if( s == ZombieState::Flee )
+		return after >= 1;
+	if( (long long)after * 100 < (long long)kFleePercent * startHealth )
+		return false;
+	if( s != ZombieState::Rush )
+		return false;
+	if( swarmRush )
+		return true;
+	return distToTargetU == distToTargetU && distToTargetU <= kSprintRushM * kUnitsPerMeter;
+}
 }

@@ -84,6 +84,8 @@ void CTfBot::ClearKnowledge( void )
 	if( m_ghs.check.phase == CheckPhase::Attack )
 		GhostEndAttack( "dead", gpGlobals->time );
 	m_gr = GhostRebel();		// P15cf.10: no flee, wait or charge survives a death or a round
+	m_za = ZombieAi();		// P15ci.6
+	m_planCost = nullptr;
 	m_moveCap = 0.0f;
 	m_ghs = GhostSense();		// P15cf.9: no cue, hit or notice survives a death or a round
 	m_crouchOn = false;		// P15cf.5
@@ -178,6 +180,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 	MissionStep( pl, now );		// phase C: the bomb-defuse mission (nothing in classic or outside a live round)
 	SpacingTick( pl, now );		// P15bb.5: hard and expert bots keep apart in a fight (state and radius)
 	ZombieHumanThink( pl, now );		// P15ci.5: the human bots of a Zombie match: the round sync, the role, the hunt
+	ZombieThink( pl, now );		// P15ci.6: the zombie bots of a Zombie match: the phase plan, the flee, the last stand, the skill
 	FollowTick( pl, now );		// P15bb.7: the end checks of a shield follower and its task
 	const DifficultyRow &row = RowFor( m_difficulty );
 

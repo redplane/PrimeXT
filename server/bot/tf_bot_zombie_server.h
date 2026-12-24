@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 #pragma once
 #include "extdll.h"
 #include "util.h"
+#include "bot/tf_bot_zombie.h"
 
 class CBasePlayer;
 
@@ -39,4 +40,28 @@ int LivingMates( int group, int exceptEnt );	// living human members of the grou
 int GroupSize( int group );		// members at the build
 void OnInfected( CBasePlayer *victim );	// tf_zombie_server::Infect: the victim bot (if it is one) counts one infected round
 void Note( CBasePlayer *pl );		// test build: nothing; kept so the manager has one call
+
+// ---- P15ci.6: the team of the zombie bots (tf_bot_zombie_team.cpp): the phase, the swarm's target group and gather point ----
+struct Swarm
+{
+	bool active = false;		// a target group is chosen
+	bool go = false;		// the rush is on (3 at the gather point, or 10 s since the first arrived, or no gather point)
+	bool haveGather = false, tallied = false;
+	int cycle = 0, nTarget = 0, target[4] = { 0, 0, 0, 0 }, gatherNode = -1, atGather = 0;
+	Vector centre = Vector( 0, 0, 0 ), gatherPos = Vector( 0, 0, 0 );
+	float goAt = 0.0f, firstArrivedAt = -1.0f;
+	const char *goWhy = "none";
+};
+void TeamFrame( void );		// the bot manager, every server frame (before the bots run): the counts, the phase, the swarm
+void TeamLevelStart( void );
+tf_bot::ZombiePhase TeamPhase( void );		// recomputed twice a second (D6.1: the hysteresis of ZombiePhaseFor)
+int ZombiesAlive( void );
+int LivingPlayers( void );
+const Swarm &SwarmNow( void );
+bool ComponentReaches( int fromComp, int toComp );		// a path leads from the first strongly connected part to the second (a drop out of a spawn leads one way); an unknown part (-1) reaches everything
+int ComponentOf( int entIndex );		// the strongly connected part of the graph a living human stands in (-1 unknown): a zombie never chases a human it has no path to
+bool SeenByHumans( int node );		// the node's floor (at chest height) is in a living human's view within 60 m (a 1.5 s cache per node): the stalk and the gather avoid it
+#ifdef TF_DEV_TESTS
+void TestSetPhase( int forced );		// -1 the rules, 0 surprise, 1 swarm (the live scenes)
+#endif
 }

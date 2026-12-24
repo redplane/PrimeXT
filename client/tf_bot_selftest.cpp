@@ -4200,6 +4200,101 @@ void TestGrenadeHumanGuard( void )
 	Check( !GrenadeHumanGuard( nan, 1, 240.0f ), "grenade guard: an unknown distance blocks" );
 }
 
+// ---- P15ci.6: the zombie bots ----
+void TestZombiePhase( void )
+{
+	Check( ZombiePhaseFor( 1, 10, ZombiePhase::Surprise ) == ZombiePhase::Surprise && ZombiePhaseFor( 1, 10, ZombiePhase::Swarm ) == ZombiePhase::Surprise, "zombie phase: 1 of 10 is surprise (from either side)" );
+	Check( ZombiePhaseFor( 4, 10, ZombiePhase::Surprise ) == ZombiePhase::Swarm, "zombie phase: 4 of 10 (exactly 40 %) is swarm" );
+	Check( ZombiePhaseFor( 3, 10, ZombiePhase::Surprise ) == ZombiePhase::Surprise, "zombie phase: 3 of 10 (30 %) is surprise" );
+	Check( ZombiePhaseFor( 3, 9, ZombiePhase::Surprise ) == ZombiePhase::Surprise && ZombiePhaseFor( 4, 9, ZombiePhase::Surprise ) == ZombiePhase::Swarm, "zombie phase: 3 of 9 surprise, 4 of 9 swarm" );
+	Check( ZombiePhaseFor( 3, 9, ZombiePhase::Swarm ) == ZombiePhase::Swarm, "zombie phase: hysteresis, 3 of 9 stays swarm when it was swarm" );
+	Check( ZombiePhaseFor( 2, 9, ZombiePhase::Swarm ) == ZombiePhase::Surprise, "zombie phase: hysteresis, 2 of 9 (a whole player below) goes back to surprise" );
+	Check( ZombiePhaseFor( 0, 0, ZombiePhase::Swarm ) == ZombiePhase::Surprise && ZombiePhaseFor( 0, 0, ZombiePhase::Surprise ) == ZombiePhase::Surprise, "zombie phase: no living player is surprise" );
+	Check( ZombiePhaseFor( -3, 10, ZombiePhase::Surprise ) == ZombiePhase::Surprise && ZombiePhaseFor( 5, -1, ZombiePhase::Surprise ) == ZombiePhase::Surprise, "zombie phase: negative counts count as 0" );
+	Check( ZombiePhaseFor( 1, 2, ZombiePhase::Surprise ) == ZombiePhase::Swarm, "zombie phase: 1 zombie against 1 human is swarm (50 %)" );
+	Check( kStalkWalkM == kSafeRunM && kSwarmShare == 0.40f && kFleeShare == 0.30f && kHealResumeShare == 0.80f && kFleePercent == 30 && kHealResumePercent == 80 && kSwarmMinAtGather == 3 && kGatherMaxSeconds == 10.0f && kZombieRushM == 5.0f && kSprintRushM == 15.0f, "zombie phase: the design constants (the stalk walk range is the Rebel bot's safe-run range)" );
+	Check( !strcmp( ZombiePhaseName( ZombiePhase::Surprise ), "surprise" ) && !strcmp( ZombiePhaseName( ZombiePhase::Swarm ), "swarm" ), "zombie phase: the names" );
+	Check( !strcmp( ZombieStateName( ZombieState::Roam ), "roam" ) && !strcmp( ZombieStateName( ZombieState::Stalk ), "stalk" ) && !strcmp( ZombieStateName( ZombieState::Gather ), "gather" ) && !strcmp( ZombieStateName( ZombieState::Rush ), "rush" )
+		&& !strcmp( ZombieStateName( ZombieState::Flee ), "flee" ) && !strcmp( ZombieStateName( ZombieState::Heal ), "heal" ) && !strcmp( ZombieStateName( ZombieState::LastStand ), "laststand" ) && !strcmp( ZombieStateName( (ZombieState)99 ), "?" ), "zombie state: the names" );
+}
+
+void TestPickIsolatedHuman( void )
+{
+	const HumanSeen a[3] = { { 5, 2, 100.0f }, { 6, 0, 900.0f }, { 7, 1, 50.0f } };
+	Check( PickIsolatedHuman( a, 3 ) == 6, "isolated human: the fewest mates wins even when farther" );
+	const HumanSeen b[3] = { { 5, 1, 900.0f }, { 6, 1, 300.0f }, { 7, 1, 600.0f } };
+	Check( PickIsolatedHuman( b, 3 ) == 6, "isolated human: equal mates, the shortest path wins" );
+	const HumanSeen c[2] = { { 5, 0, NAN }, { 6, 0, 800.0f } };
+	Check( PickIsolatedHuman( c, 2 ) == 6, "isolated human: an unknown path is the longest" );
+	const HumanSeen d[2] = { { 5, 0, -1.0f }, { 6, 0, 800.0f } };
+	Check( PickIsolatedHuman( d, 2 ) == 6, "isolated human: a negative path is the longest" );
+	const HumanSeen e[1] = { { 9, 3, 10.0f } };
+	Check( PickIsolatedHuman( e, 1 ) == 9 && PickIsolatedHuman( e, 0 ) == -1 && PickIsolatedHuman( nullptr, 3 ) == -1, "isolated human: one human is picked, none or no list is -1" );
+	const HumanSeen f[2] = { { 5, 1, 500.0f }, { 6, 1, 500.0f } };
+	Check( PickIsolatedHuman( f, 2 ) == 5, "isolated human: a full tie keeps the first" );
+}
+
+void TestPickSwarmTarget( void )
+{
+	const GroupSeen a[3] = { { 0, 3, 100.0f }, { 1, 1, 900.0f }, { 2, 2, 50.0f } };
+	Check( PickSwarmTarget( a, 3 ) == 1, "swarm target: the group with the fewest humans wins even when farther" );
+	const GroupSeen b[2] = { { 0, 2, 900.0f }, { 1, 2, 300.0f } };
+	Check( PickSwarmTarget( b, 2 ) == 1, "swarm target: equal humans, the smaller summed path wins" );
+	const GroupSeen c[2] = { { 0, 0, 10.0f }, { 1, 2, 300.0f } };
+	Check( PickSwarmTarget( c, 2 ) == 1, "swarm target: an empty group is never a target" );
+	const GroupSeen d[2] = { { 0, 1, NAN }, { 1, 1, 800.0f } };
+	Check( PickSwarmTarget( d, 2 ) == 1 && PickSwarmTarget( d, 0 ) == -1 && PickSwarmTarget( nullptr, 2 ) == -1, "swarm target: NaN path is the longest, none or no list is -1" );
+	const GroupSeen e[1] = { { 4, 0, 1.0f } };
+	Check( PickSwarmTarget( e, 1 ) == -1, "swarm target: only empty groups is -1" );
+}
+
+void TestSwarmGo( void )
+{
+	Check( !SwarmGo( 2, 5.0f ) && SwarmGo( 3, 0.0f ) && SwarmGo( 4, 0.0f ), "swarm go: 2 at the point wait, 3 go" );
+	Check( !SwarmGo( 1, 9.9f ) && SwarmGo( 1, 10.0f ) && SwarmGo( 2, 10.5f ), "swarm go: 9.9 s waits, 10 s goes with whoever is there" );
+	Check( !SwarmGo( 0, 20.0f ) && !SwarmGo( 2, -1.0f ) && !SwarmGo( 2, NAN ) && !SwarmGo( -1, 20.0f ), "swarm go: nobody at the point, nobody arrived yet or NaN never go" );
+}
+
+void TestZombieFleeResume( void )
+{
+	Check( ZombieShouldFlee( 749, 2500 ) && !ZombieShouldFlee( 750, 2500 ) && !ZombieShouldFlee( 751, 2500 ), "zombie flee: below 30 % flees, at 30 % and above does not" );
+	Check( ZombieShouldFlee( 29, 100 ) && !ZombieShouldFlee( 30, 100 ) && !ZombieShouldFlee( 31, 100 ), "zombie flee: 29 / 30 / 31 % of 100" );
+	Check( !ZombieShouldFlee( 0, 2500 ) && !ZombieShouldFlee( -5, 2500 ) && !ZombieShouldFlee( 10, 0 ) && !ZombieShouldFlee( 10, -1 ), "zombie flee: a dead zombie and no start health never flee" );
+	const float farU = 20.0f * kUnitsPerMeter;
+	Check( !ZombieResume( 1999, 2500, farU ) && ZombieResume( 2000, 2500, farU ) && ZombieResume( 2500, 2500, farU ), "zombie resume: at 80 % of the start health" );
+	Check( ZombieResume( 100, 2500, 9.9f * kUnitsPerMeter ) && !ZombieResume( 100, 2500, 10.1f * kUnitsPerMeter ), "zombie resume: a human within 10 m ends the heal at any health" );
+	Check( ZombieResume( 100, 2500, NAN ) && !ZombieResume( 100, 0, farU ), "zombie resume: an unknown distance counts as near, no start health never heals" );
+}
+
+void TestLastStand( void )
+{
+	const float farU = 30.0f * kUnitsPerMeter;
+	Check( LastStand( false, 1e9f, farU, false ) == LastStandWhy::NoSpot, "last stand: no spot -> nospot" );
+	Check( LastStand( true, 4.9f * kUnitsPerMeter, farU, false ) == LastStandWhy::Path && LastStand( true, 5.1f * kUnitsPerMeter, farU, false ) == LastStandWhy::None, "last stand: a way within 5 m of a human -> path, 5.1 m is fine" );
+	Check( LastStand( true, 1e9f, 2.9f * kUnitsPerMeter, true ) == LastStandWhy::Cornered && LastStand( true, 1e9f, 3.1f * kUnitsPerMeter, true ) == LastStandWhy::None, "last stand: a human within 3 m with the way out blocked -> cornered" );
+	Check( LastStand( true, 1e9f, 2.0f * kUnitsPerMeter, false ) == LastStandWhy::None, "last stand: a human within 3 m with the way out open is no last stand" );
+	Check( LastStand( true, NAN, farU, false ) == LastStandWhy::None && LastStand( true, 1e9f, NAN, true ) == LastStandWhy::None, "last stand: NaN inputs decide nothing" );
+	Check( LastStand( false, 1.0f, 1.0f, true ) == LastStandWhy::NoSpot && LastStand( true, 1.0f, 1.0f, true ) == LastStandWhy::Path, "last stand: the first reason wins (nospot, path, cornered)" );
+	Check( !strcmp( LastStandWhyName( LastStandWhy::NoSpot ), "nospot" ) && !strcmp( LastStandWhyName( LastStandWhy::Path ), "path" ) && !strcmp( LastStandWhyName( LastStandWhy::Cornered ), "cornered" ) && !strcmp( LastStandWhyName( LastStandWhy::None ), "none" ), "last stand: the names" );
+}
+
+void TestSkillUseFor( void )
+{
+	const float near14 = 14.0f * kUnitsPerMeter, far16 = 16.0f * kUnitsPerMeter;
+	Check( SkillUseFor( 1, ZombieState::Rush, false, near14, 2500, 2500, 500, true ), "skill use: a ready sprint on a rush within 15 m" );
+	Check( !SkillUseFor( 1, ZombieState::Rush, false, near14, 2500, 2500, 500, false ), "skill use: not ready never" );
+	Check( !SkillUseFor( 1, ZombieState::Rush, false, far16, 2500, 2500, 500, true ), "skill use: a rush at 16 m waits" );
+	Check( SkillUseFor( 1, ZombieState::Rush, true, far16, 2500, 2500, 500, true ), "skill use: a swarm rush sprints at any distance" );
+	Check( SkillUseFor( 1, ZombieState::Rush, false, near14, 1250, 2500, 500, true ) && !SkillUseFor( 1, ZombieState::Rush, false, near14, 1249, 2500, 500, true ), "skill use: the health after the cost must stay at 30 % (750 of 2500)" );
+	Check( SkillUseFor( 1, ZombieState::Flee, false, far16, 501, 2500, 500, true ) && !SkillUseFor( 1, ZombieState::Flee, false, far16, 500, 2500, 500, true ), "skill use: a flee only needs 1 HP after the cost" );
+	Check( !SkillUseFor( 0, ZombieState::Rush, true, near14, 2500, 2500, 500, true ) && !SkillUseFor( 2, ZombieState::Rush, true, near14, 2500, 2500, 500, true ), "skill use: no skill kind never" );
+	Check( !SkillUseFor( 1, ZombieState::Rush, false, NAN, 2500, 2500, 500, true ) && SkillUseFor( 1, ZombieState::Rush, true, NAN, 2500, 2500, 500, true ), "skill use: a NaN distance is no rush range, a swarm rush needs none" );
+	Check( !SkillUseFor( 1, ZombieState::Stalk, false, near14, 2500, 2500, 500, true ) && !SkillUseFor( 1, ZombieState::Gather, true, near14, 2500, 2500, 500, true ) && !SkillUseFor( 1, ZombieState::Heal, false, near14, 2500, 2500, 500, true ) && !SkillUseFor( 1, ZombieState::Roam, false, near14, 2500, 2500, 500, true ),
+		"skill use: stalking, gathering, healing and roaming never sprint" );
+	Check( !SkillUseFor( 1, ZombieState::Rush, false, near14, 2500, 0, 500, true ) && !SkillUseFor( 1, ZombieState::Rush, false, near14, 2500, 2500, -1, true ), "skill use: no start health or a negative cost never" );
+	Check( SkillUseFor( 1, ZombieState::Rush, false, near14, 2500, 2500, 0, true ), "skill use: a free skill is allowed" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -4331,6 +4426,13 @@ void BotSelfTest_f( void )
 	TestZombieModeWant();
 	TestZombieGroups();
 	TestGrenadeHumanGuard();
+	TestZombiePhase();		// P15ci.6
+	TestPickIsolatedHuman();
+	TestPickSwarmTarget();
+	TestSwarmGo();
+	TestZombieFleeResume();
+	TestLastStand();
+	TestSkillUseFor();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

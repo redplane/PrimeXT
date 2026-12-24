@@ -268,6 +268,29 @@ public:
 	bool ZombieArrived( void ) const { return m_zArrived; }
 	tf_bot::Personality BasePersonality( void ) const { return m_basePersonality; }
 	float ZombieHoldDistM( CBasePlayer *pl ) const;		// metres from the hold position (0 = none)
+	// P15ci.6: the zombie bots (tf_bot_zombie_ai_run.cpp; the pure rules game_shared/bot/tf_bot_zombie.h, the team tf_bot_zombie_team.cpp)
+	struct ZombieAi
+	{
+		bool on = false, arrivedFlee = false, pathRejected = false, searching = false, swarmRush = false, wayBlocked = false, lsLogged = false, blocked = false;
+		tf_bot::ZombieState state = tf_bot::ZombieState::Roam, prev = tf_bot::ZombieState::Roam;
+		tf_bot::LastStandWhy why = tf_bot::LastStandWhy::None;
+		int target = 0, planFails = 0, dodgeGren = 0, sprints = 0, fleeTries = 0;
+		Vector planPos = Vector( 0, 0, 0 );
+		float since = 0.0f, targetAt = -100.0f, huntAt = -100.0f, nearestU = 1e9f, targetU = 1e9f, fleeRetryAt = 0.0f, spotCheckAt = 0.0f, planAt = -100.0f, stuckSince = -1.0f;
+		float dodgeUntil = 0.0f, dodgeYaw = 0.0f, logAt = -100.0f, blockedAt = 0.0f, healStartAt = 0.0f, fleeStartAt = 0.0f;
+		bool seenAny = false, seenByTarget = false, runNow = false, rushSwarm = false, allBlocked = false;
+		int comp = -1, stalkFrames20 = 0;
+		float compAt = -100.0f, stalkMaxSpeed20 = 0.0f, stalkLogAt = -100.0f, walkSince = -1.0f, gatherSkipUntil = 0.0f;
+		char why2[16] = "";		// the words of the last state change
+		int stateChanges = 0, rushes = 0, flees = 0, heals = 0, resumes = 0, lastStands = 0, dodges = 0;
+	};
+	const ZombieAi &ZombieNow( void ) const { return m_za; }
+	void ZombieThink( CBasePlayer *pl, float now );		// 10 Hz in BrainDecide: the state of a zombie bot (D6.7: last stand > flee / heal > rush > gather / stalk > roam) and the skill
+	bool ZombieMove( CBasePlayer *pl, float dt );		// every frame: true when the dodge, the flee, the heal, the gather or the stalk took this frame's command
+#ifdef TF_DEV_TESTS
+	void TestZombieAiReset( void ) { m_za = ZombieAi(); m_gr = GhostRebel(); }
+	void TestZombieForceState( tf_bot::ZombieState s ) { m_za.state = s; m_za.since = gpGlobals->time; }
+#endif
 #ifdef TF_DEV_TESTS
 	void TestZombieReset( void ) { m_zBackSteps = 0; }
 	void TestZombieApplyDrift( int serial );		// the round-start drift for the infected rounds counted so far
@@ -402,6 +425,11 @@ private:
 	float m_zBackLogAt = -100.0f, m_zModeLogAt = -100.0f, m_zHuntLogAt = -100.0f, m_zHuntAt = -100.0f;
 	int m_zLogMode = -1;
 	void ZombieSetHold( CBasePlayer *pl, const Vector &pos, int node );
+	ZombieAi m_za;		// P15ci.6
+	const tf_nav::ILinkCost *m_planCost = nullptr;		// P15ci.6: a plan made now uses this link cost (the stalk's view cost) instead of the break cost
+	void ZombieSetState( tf_bot::ZombieState s, const char *why, float now );
+	void ZombieHunt( CBasePlayer *pl, int ent, float now );		// the HuntEnemy task toward a human (refreshed every half second)
+	bool ZombieDodgeFrag( CBasePlayer *pl, float now, bool exempt );
 	Roam m_state = Roam::Dead;
 	bool m_paused = false;
 	bool m_kicking = false;

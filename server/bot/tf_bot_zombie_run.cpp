@@ -359,6 +359,7 @@ void AssignLate( void )
 
 void LevelStart( void )
 {
+	TeamLevelStart();
 	g_nGroups = 0;
 	g_serial = 0;
 	g_inCd = g_over = g_built = false;
@@ -368,6 +369,7 @@ void LevelStart( void )
 
 void Frame( void )
 {
+	TeamFrame();		// P15ci.6
 	if( !tf_zombie_server::MatchOn())
 	{
 		g_inCd = false;
