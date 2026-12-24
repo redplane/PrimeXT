@@ -21,5 +21,9 @@ int DisplayArmour( int stockArmour );	// 0 while a zombie, else the stock one
 // P15ci.3: the round state the server sends: the wire phase (0 no live round, 1 countdown, 2 waiting for players, 3 selected) and the whole seconds of countdown left
 int WirePhase( void );
 int CountdownLeft( void );
-void DrawCentreText( void );	// "Zombies appear in N" / "Waiting for players" in the centre of the screen
+void DrawCentreText( void );	// "Zombies appear in N" / "Waiting for players" in the centre of the screen; P15ci.4: and the short skill refusal under it
+// P15ci.4: the skill: the wire state (0 Ready, 1 Active, 2 Cooldown) and the seconds left, counted down on the client's own clock from the tenths the server sent
+int SkillState( void );
+float SkillLeft( void );
+void DrawSkillBar( int x, int y, int w );	// the bar and its label ("SPRINT 7.3" / "READY IN 12" / "READY") just above the health panel box (x, y, w); nothing unless he is a zombie
 }

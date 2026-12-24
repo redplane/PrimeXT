@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_zombie_class.h"
 #include "weapons/tf_speed.h"
 #include <string.h>
+#include <stdio.h>
 
 namespace tf_zombie_class
 {
@@ -30,6 +31,7 @@ const Def g_table[] =
 		{ "npc/zombie/zombie_pain1.wav", "npc/zombie/zombie_pain2.wav", "npc/zombie/zombie_pain3.wav", "npc/zombie/zombie_pain4.wav", "npc/zombie/zombie_pain5.wav" },
 		{ "npc/zombie/zombie_die1.wav", "npc/zombie/zombie_die2.wav", "npc/zombie/zombie_die3.wav", "npc/zombie/zombie_die4.wav", "npc/zombie/zombie_die5.wav" },
 		ZC_SOUND( "regain" ),
+		ZC_SOUND( "skill" ),
 	},
 };
 }
@@ -69,5 +71,74 @@ const char *HandModelFor( const char *physKeyValue )
 	bool skill;
 	const Def *d = FromPhysKey( physKeyValue, skill );
 	return d ? d->handModel : nullptr;
+}
+
+SkillResult SkillTry( SkillClock &c, float now, int health, const SkillRow &row )
+{
+	if( row.kind == SkillKind::None )
+		return SkillResult::NoSkill;
+	if( !( now == now ))	// NaN
+		return SkillResult::NotReady;
+	SkillTick( c, now, row );
+	if( c.state != SkillState::Ready )
+		return SkillResult::NotReady;
+	if( health <= row.healthCost )
+		return SkillResult::NoHealth;
+	c.state = SkillState::Active;
+	c.until = now + row.duration;
+	return SkillResult::Started;
+}
+
+void SkillTick( SkillClock &c, float now, const SkillRow &row )
+{
+	if( c.state == SkillState::Active && now >= c.until )
+	{
+		c.state = SkillState::Cooldown;
+		c.until += row.cooldown;
+	}
+	if( c.state == SkillState::Cooldown && now >= c.until )
+	{
+		c.state = SkillState::Ready;
+		c.until = 0.0f;
+	}
+}
+
+void SkillReset( SkillClock &c )
+{
+	c = SkillClock();
+}
+
+float SkillTimeLeft( const SkillClock &c, float now )
+{
+	if( c.state == SkillState::Ready )
+		return 0.0f;
+	const float left = c.until - now;
+	return left > 0.0f ? left : 0.0f;
+}
+
+bool SkillActiveAt( const SkillClock &c, float now )
+{
+	return c.state == SkillState::Active && now < c.until;
+}
+
+int SkillText( int wireState, int tenthsLeft, char *buf, int bufSize )
+{
+	if( !buf || bufSize < 1 )
+		return 0;
+	if( tenthsLeft < 0 )
+		tenthsLeft = 0;
+	if( wireState == (int)SkillState::Active )
+		snprintf( buf, bufSize, "SPRINT %d.%d", tenthsLeft / 10, tenthsLeft % 10 );
+	else if( wireState == (int)SkillState::Cooldown )
+		snprintf( buf, bufSize, "READY IN %d", ( tenthsLeft + 9 ) / 10 );
+	else
+		snprintf( buf, bufSize, "READY" );
+	buf[bufSize - 1] = 0;
+	return (int)strlen( buf );
+}
+
+const char *SkillCueText( int cue )
+{
+	return cue == 1 ? "SKILL NOT READY" : ( cue == 2 ? "NOT ENOUGH HEALTH" : nullptr );
 }
 }

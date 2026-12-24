@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_game_mode.h"
 #include "weapons/tf_trigger_mode.h"
 #include "tf_owned_texture.h"
+#include "tf_zombie_hud.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -380,6 +381,7 @@ void HUD_DrawHealthPanel( int health, int armour, int hpR, int hpG, int hpB )
 	DrawNumber( s_hDigit, L.acField, L.digitW, shownAc, true, ar, ag, ab );
 	DrawGlyph( s_cross, L.hpIcon.x, L.hpIcon.y, hpR, hpG, hpB );
 	DrawNumber( s_hDigit, L.hpField, L.digitW, health, true, hpR, hpG, hpB, false, kMaxHealthDisplay );	// P15ci.2: a zombie's health is up to 8191
+	tf_zombie_hud::DrawSkillBar( L.box.x, L.box.y, L.box.w );	// P15ci.4: the skill bar above the panel (a zombie only)
 	SetMode( kRenderNormal );
 	s_exitMode[0] = s_mode;
 }

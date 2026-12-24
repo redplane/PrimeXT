@@ -9,6 +9,9 @@ tf_zombie_test.cpp - Tactical Force P15ci.1: tf_test_zombie (test build only)
   tf_test_zombie infect armoured|plain|stab [zombie [human]]: (P15ci.3) a zombie's hand hits a human through the real slash / stab code: infected at once, armour untouched before, +1 frag, no death
   tf_test_zombie damage:      (P15ci.3) the damage between the sides (same side never, human on zombie yes, zombie on human only through the infection, self yes, whatever mp_friendlyfire)
   tf_test_zombie flash|frag [zombie [thrower]]: (P15ci.3) a human's grenade at 2 m of a zombie: the damage, armour, push, blind; a human 2 m from the blast takes none
+  tf_test_zombie skill arm|check|low [n]: (P15ci.4) arm presses the skill of a Ready zombie (Started, 500 HP paid); check (any time later) reads the clock against the time since: Active and 275 u/s up to 10 s,
+                           250 u/s and a refused press in the cooldown, Ready from 30 s; low refuses a press at 500 HP and below (nothing paid)
+  tf_dev_zombie_skill <n>: (P15ci.4) the skill press of a zombie bot or a player, as the key (and P15ci.6) would
   tf_dev_zombie_countdown <s> (cvar): the countdown length of the next round (0 = 20); tf_dev_zombie_pick <player> (cvar): this player is the first zombie (0 = random)
   tf_dev_zombie_make <n> [health] / tf_dev_zombie_human <n>: turn a player into the Classic zombie / back to a human (evidence runs)
 Prints "TFZOMBIETEST ok|FAIL <what>" lines and a summary.
@@ -84,12 +87,17 @@ void TestLook( void )
 		Check( false, "look: not a Zombie match" );
 		return;
 	}
-	int humans = 0, rebelLook = 0, sfLook = 0;
+	int humans = 0, rebelLook = 0, sfLook = 0, zombies = 0;
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )
 	{
 		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
 		if( !p || !p->IsPlayer() || p->m_tfTeam == tf_teams::Team::Unassigned )
 			continue;
+		if( tf_zombie_server::IsZombie( p ))	// P15ci.4: once the first zombies are picked, a zombie is on the Zombie side with the zombie model: the look checks are for humans
+		{
+			zombies++;
+			continue;
+		}
 		humans++;
 		const tf_teams::Team look = tf_zombie_server::LookTeam( p );
 		( look == tf_teams::Team::Rebel ? rebelLook : sfLook )++;
@@ -107,7 +115,7 @@ void TestLook( void )
 		Check( spotted && ( tf_spawn_file_server::Active() ? tf_spawn_file_server::IsFilePoint( spot ) : !strcmp( STRING( spot->pev->classname ), wantClass )), "the spawn spot is a file point (map with a spawn file) or of his look's class (no file)" );
 		Check( !strcmp( p->m_szTeamName, "Human" ), "the team name is Human" );
 	}
-	ALERT( at_console, "TFZOMBIETEST looks humans=%d rebel-look=%d sf-look=%d\n", humans, rebelLook, sfLook );
+	ALERT( at_console, "TFZOMBIETEST looks humans=%d rebel-look=%d sf-look=%d zombies-skipped=%d\n", humans, rebelLook, sfLook, zombies );
 }
 
 CBasePlayer *Target( int argIndex )
@@ -242,12 +250,13 @@ void TestSpeed( void )
 		float penalty = 0.0f;
 		CBasePlayerWeapon *w = p->m_pActiveItem ? (CBasePlayerWeapon *)p->m_pActiveItem->GetWeaponPtr() : nullptr;
 		if( w && w->m_pWeaponContext ) penalty = w->m_pWeaponContext->GetSpeedPenalty();
-		const float want = tf_speed::EffectiveMaxSpeed( true, false, p->m_pActiveItem != nullptr, penalty, tf_speed::IsFrozenSpeed( p->pev->maxspeed ), z ? 250.0f / tf_speed::kBaseMaxSpeed : 1.0f );
+		const bool skill = z && tf_zombie_server::SkillActive( p );	// P15ci.4: 275 while the sprint runs
+		const float want = tf_speed::EffectiveMaxSpeed( true, false, p->m_pActiveItem != nullptr, penalty, tf_speed::IsFrozenSpeed( p->pev->maxspeed ), z ? ( skill ? 275.0f : 250.0f ) / tf_speed::kBaseMaxSpeed : 1.0f );
 		const char *key = PhysValue( p, tf_speed::kZombiePhysKey );
 		ALERT( at_console, "TFZOMBIETEST speed player=%d zombie=%d maxspeed=%.2f want=%.2f key=%s\n", i, z ? 1 : 0, p->pev->maxspeed, want, key ? key : "" );
 		Check( fabsf( p->pev->maxspeed - want ) < 0.01f, "player maxspeed matches the rule" );
-		Check( !z || fabsf( p->pev->maxspeed - 250.0f ) < 0.01f, "a Classic zombie with the knife has a top speed of exactly 250 u/s" );
-		Check( z == ( key && !strcmp( key, "1" )), "the key tfzm is 1 exactly for a zombie" );
+		Check( !z || fabsf( p->pev->maxspeed - ( skill ? 275.0f : 250.0f )) < 0.01f, "a Classic zombie with the knife has a top speed of exactly 250 u/s (275 while his sprint runs)" );
+		Check( z == ( key && ( !strcmp( key, "1" ) || !strcmp( key, "1s" ))) && ( !z || !strcmp( key, skill ? "1s" : "1" )), "the key tfzm is 1 (1s during the sprint) exactly for a zombie" );
 		( z ? zombies : others )++;
 	}
 	if( zombies )
@@ -287,6 +296,71 @@ void TestHeal( void )
 	}
 	else
 		ALERT( at_console, "usage: tf_test_zombie heal arm|check [player]%s", "\n" );
+}
+
+// P15ci.4: the skill. arm: a Ready zombie presses the skill; check: the clock against the time since the press; low: the health refusal
+void TestSkill( void )
+{
+	static float s_armedAt = -1.0f;
+	static int s_armedHealth = 0;
+	const char *sub = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "";
+	CBasePlayer *p = Target( 3 );
+	const tf_zombie_class::Def *d = tf_zombie_class::Find( tf_zombie_class::ClassId::Classic );
+	if( !p || !tf_zombie_server::IsZombie( p ) || !p->IsAlive())
+	{
+		Check( false, "skill: the target is no living zombie" );
+		return;
+	}
+	const float top = tf_zombie_server::SkillActive( p ) ? 275.0f : 250.0f;
+	if( !strcmp( sub, "arm" ))
+	{
+		p->pev->health = p->pev->max_health = 2500.0f;
+		Check( tf_zombie_server::SkillReady( p ) && !tf_zombie_server::SkillActive( p ), "skill: the zombie is Ready before the press" );
+		Check( fabsf( p->pev->maxspeed - 250.0f ) < 1.0f && !strcmp( PhysValue( p, tf_speed::kZombiePhysKey ), "1" ), "skill: 250 u/s and the key 1 before the press" );
+		s_armedHealth = (int)p->pev->health;
+		const tf_zombie_class::SkillResult r = tf_zombie_server::TryUseSkill( p );
+		s_armedAt = gpGlobals->time;
+		ALERT( at_console, "TFZOMBIETEST skill armed player=%d result=%d health=%d->%.0f t=%.2f\n", p->entindex(), (int)r, s_armedHealth, p->pev->health, s_armedAt );
+		Check( r == tf_zombie_class::SkillResult::Started, "skill: the press starts the skill" );
+		Check( (int)p->pev->health == s_armedHealth - d->skill.healthCost, "skill: 500 HP were paid" );
+		Check( tf_zombie_server::SkillActive( p ) && !strcmp( PhysValue( p, tf_speed::kZombiePhysKey ), "1s" ), "skill: Active and the key is 1s at once" );
+		Check( tf_zombie_server::TryUseSkill( p ) == tf_zombie_class::SkillResult::NotReady && (int)p->pev->health == s_armedHealth - d->skill.healthCost, "skill: a second press while Active is NotReady and pays nothing" );
+	}
+	else if( !strcmp( sub, "check" ))
+	{
+		const float dt = gpGlobals->time - s_armedAt;
+		const int healthNow = (int)p->pev->health;
+		ALERT( at_console, "TFZOMBIETEST skill check player=%d since=%.2f maxspeed=%.2f key=%s active=%d ready=%d left=%.2f health=%d top=%.0f\n", p->entindex(), dt, p->pev->maxspeed, PhysValue( p, tf_speed::kZombiePhysKey ),
+			tf_zombie_server::SkillActive( p ) ? 1 : 0, tf_zombie_server::SkillReady( p ) ? 1 : 0, tf_zombie_server::DevSkillTimeLeft( p ), healthNow, top );
+		Check( s_armedAt >= 0.0f, "skill: armed first" );
+		if( dt < d->skill.duration - 0.5f )
+		{
+			Check( tf_zombie_server::SkillActive( p ) && fabsf( p->pev->maxspeed - 275.0f ) < 1.0f && !strcmp( PhysValue( p, tf_speed::kZombiePhysKey ), "1s" ), "skill: during the 10 s: Active, 275 u/s, key 1s" );
+		}
+		else if( dt > d->skill.duration + 0.5f && dt < d->skill.duration + d->skill.cooldown - 0.5f )
+		{
+			const int before = healthNow;
+			Check( !tf_zombie_server::SkillActive( p ) && !tf_zombie_server::SkillReady( p ) && fabsf( p->pev->maxspeed - 250.0f ) < 1.0f && !strcmp( PhysValue( p, tf_speed::kZombiePhysKey ), "1" ), "skill: in the cooldown: not Active, not Ready, 250 u/s, key 1" );
+			Check( tf_zombie_server::TryUseSkill( p ) == tf_zombie_class::SkillResult::NotReady && (int)p->pev->health == before, "skill: a press in the cooldown is NotReady and pays nothing" );
+		}
+		else if( dt > d->skill.duration + d->skill.cooldown + 0.5f )
+			Check( tf_zombie_server::SkillReady( p ) && !tf_zombie_server::SkillActive( p ) && fabsf( p->pev->maxspeed - 250.0f ) < 1.0f, "skill: after the cooldown (30 s): Ready again, 250 u/s" );
+		else
+			ALERT( at_console, "TFZOMBIETEST skill check: at a boundary (%.2f s), nothing asserted\n", dt );
+	}
+	else if( !strcmp( sub, "low" ))
+	{
+		Check( tf_zombie_server::SkillReady( p ), "skill low: the zombie is Ready (wait for the cooldown first)" );
+		for( int hp = 500; hp >= 10; hp -= 490 )
+		{
+			p->pev->health = (float)hp;
+			Check( tf_zombie_server::TryUseSkill( p ) == tf_zombie_class::SkillResult::NoHealth && (int)p->pev->health == hp && !tf_zombie_server::SkillActive( p ) && tf_zombie_server::SkillReady( p ),
+				UTIL_VarArgs( "skill low: at %d HP the press is refused, nothing is paid, the skill stays Ready", hp ));
+		}
+		p->pev->health = p->pev->max_health;
+	}
+	else
+		ALERT( at_console, "usage: tf_test_zombie skill arm|check|low [player]%s", "\n" );
 }
 
 int CountSide( bool zombies, bool living )
@@ -543,6 +617,13 @@ void Cmd_DevZombieMake_f( void )
 	ALERT( at_console, "tf_dev_zombie_make player=%d -> %s\n", p ? p->entindex() : 0, p && tf_zombie_server::Zombify( p, tf_zombie_class::ClassId::Classic, hp, "test" ) ? "zombie" : "refused" );
 }
 
+void Cmd_DevZombieSkill_f( void )
+{
+	CBasePlayer *p = Target( 1 );
+	const tf_zombie_class::SkillResult r = p ? tf_zombie_server::TryUseSkill( p ) : tf_zombie_class::SkillResult::NoSkill;
+	ALERT( at_console, "tf_dev_zombie_skill player=%d result=%d\n", p ? p->entindex() : 0, (int)r );
+}
+
 void Cmd_DevZombieHuman_f( void )
 {
 	CBasePlayer *p = Target( 1 );
@@ -574,6 +655,8 @@ void Cmd_TestZombie_f( void )
 		TestRound();
 	else if( !strcmp( stage, "infect" ))
 		TestInfect();
+	else if( !strcmp( stage, "skill" ))
+		TestSkill();
 	else if( !strcmp( stage, "damage" ))
 		TestDamage();
 	else if( !strcmp( stage, "flash" ))
@@ -582,7 +665,7 @@ void Cmd_TestZombie_f( void )
 		TestGrenadeOnZombie( false );
 	else
 	{
-		ALERT( at_console, "usage: tf_test_zombie <match|look|zombify|speed|heal|round|infect|damage|flash|frag>\n" );
+		ALERT( at_console, "usage: tf_test_zombie <match|look|zombify|speed|heal|skill|round|infect|damage|flash|frag>\n" );
 		return;
 	}
 	ALERT( at_console, "tf_test_zombie: %d passed, %d failed\n", g_passed, g_failed );
@@ -599,5 +682,6 @@ void TF_Zombie_RegisterTest( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_zombie", Cmd_TestZombie_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_zombie_make", Cmd_DevZombieMake_f );	// P15ci.2: <player> [health]
 	g_engfuncs.pfnAddServerCommand( "tf_dev_zombie_human", Cmd_DevZombieHuman_f );	// P15ci.2: <player>
+	g_engfuncs.pfnAddServerCommand( "tf_dev_zombie_skill", Cmd_DevZombieSkill_f );	// P15ci.4: <player>
 }
 #endif // TF_DEV_TESTS

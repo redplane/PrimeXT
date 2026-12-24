@@ -47,7 +47,22 @@ struct Def
 	const char *pain[5];		// the player's pain sounds
 	const char *death[5];		// the death sounds
 	const char *regainSound;	// the healing sound
+	const char *skillSound;		// P15ci.4: the sound of the skill starting (heard by everybody near)
 };
+
+// ---- P15ci.4: the skill clock (pure) ----
+// Ready -> (a press, health above the cost) Active for `duration` -> Cooldown for `cooldown` -> Ready. Reset (death, Humanize, the round start) puts it back to Ready.
+enum class SkillState : unsigned char { Ready = 0, Active, Cooldown };
+struct SkillClock { SkillState state = SkillState::Ready; float until = 0.0f; };
+enum class SkillResult : unsigned char { Started = 0, NotReady, NoHealth, NoSkill };
+SkillResult SkillTry( SkillClock &c, float now, int health, const SkillRow &row );	// the press: ticks the clock to `now` first; a NaN `now` changes nothing and is NotReady
+void SkillTick( SkillClock &c, float now, const SkillRow &row );	// Active past its end -> Cooldown (until + cooldown); Cooldown past its end -> Ready; a NaN `now` keeps the state
+void SkillReset( SkillClock &c );
+float SkillTimeLeft( const SkillClock &c, float now );	// seconds left of the Active or Cooldown state; 0 when Ready (or after the end)
+bool SkillActiveAt( const SkillClock &c, float now );	// Active and not past its end
+// the HUD label: "SPRINT 7.3" (Active), "READY IN 12" (Cooldown, whole seconds rounded up), "READY" (Ready); wire state 0 / 1 / 2 and the time left in tenths
+int SkillText( int wireState, int tenthsLeft, char *buf, int bufSize );
+const char *SkillCueText( int cue );	// the short refusal on the screen: 1 "SKILL NOT READY", 2 "NOT ENOUGH HEALTH"; nullptr otherwise
 
 const Def *Table( int &count );
 const Def *Find( ClassId id );					// nullptr out of range

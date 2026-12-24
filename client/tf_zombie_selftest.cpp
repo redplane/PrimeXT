@@ -353,6 +353,109 @@ void TestHealStep( void )
 		"MaxSpeedCvarRaise: only in a match and only below 275 (the skill speed)" );
 }
 
+void TestSkillClock( void )
+{
+	using namespace tf_zombie_class;
+	const SkillRow row = Find( ClassId::Classic )->skill;	// Sprint, 10 s, 20 s, 500 HP
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	{	// Ready -> Started at 501 HP, Active until +10
+		SkillClock c;
+		Check( c.state == SkillState::Ready && SkillTimeLeft( c, 0.0f ) == 0.0f, "SkillClock: a new clock is Ready, 0 s left" );
+		Check( SkillTry( c, 100.0f, 501, row ) == SkillResult::Started && c.state == SkillState::Active && NearF( c.until, 110.0f ), "SkillTry: Ready and 501 HP starts, Active until +10 s" );
+		Check( SkillActiveAt( c, 109.9f ) && !SkillActiveAt( c, 110.0f ) && NearF( SkillTimeLeft( c, 104.0f ), 6.0f ), "SkillActiveAt / SkillTimeLeft: Active up to the end, 6 s left at +4" );
+		Check( SkillTry( c, 105.0f, 5000, row ) == SkillResult::NotReady && c.state == SkillState::Active && NearF( c.until, 110.0f ), "SkillTry: a press while Active is NotReady and changes nothing" );
+		SkillTick( c, 109.99f, row );
+		Check( c.state == SkillState::Active, "SkillTick: still Active just before the end" );
+		SkillTick( c, 110.0f, row );
+		Check( c.state == SkillState::Cooldown && NearF( c.until, 130.0f ), "SkillTick: Active -> Cooldown at +10, until +30" );
+		Check( SkillTry( c, 115.0f, 5000, row ) == SkillResult::NotReady && c.state == SkillState::Cooldown && NearF( SkillTimeLeft( c, 115.0f ), 15.0f ), "SkillTry: a press in the cooldown is NotReady, 15 s left" );
+		SkillTick( c, 129.99f, row );
+		Check( c.state == SkillState::Cooldown, "SkillTick: still Cooldown just before +30" );
+		SkillTick( c, 130.0f, row );
+		Check( c.state == SkillState::Ready && SkillTimeLeft( c, 130.0f ) == 0.0f, "SkillTick: Cooldown -> Ready at +30 (10 s sprint + 20 s cooldown)" );
+	}
+	{	// a late tick walks through both states: the cooldown counts from the end of the sprint, not from the tick
+		SkillClock c;
+		SkillTry( c, 0.0f, 1000, row );
+		SkillTick( c, 40.0f, row );
+		Check( c.state == SkillState::Ready, "SkillTick: one tick long after both ends goes straight to Ready" );
+		SkillTry( c, 0.0f, 1000, row );
+		SkillTick( c, 12.0f, row );
+		Check( c.state == SkillState::Cooldown && NearF( c.until, 30.0f ), "SkillTick: a tick at +12 leaves the cooldown ending at +30, not +32" );
+	}
+	{	// the press itself ticks the clock: a press at +30 on a clock nobody ticked starts again
+		SkillClock c;
+		SkillTry( c, 0.0f, 1000, row );
+		Check( SkillTry( c, 30.5f, 1000, row ) == SkillResult::Started && NearF( c.until, 40.5f ), "SkillTry: a press after the whole cooldown (clock never ticked) starts again" );
+	}
+	{	// health: strictly above the cost
+		SkillClock c;
+		Check( SkillTry( c, 1.0f, 500, row ) == SkillResult::NoHealth && c.state == SkillState::Ready, "SkillTry: 500 HP is refused (NoHealth), the clock stays Ready" );
+		Check( SkillTry( c, 1.0f, 10, row ) == SkillResult::NoHealth && SkillTry( c, 1.0f, 0, row ) == SkillResult::NoHealth && SkillTry( c, 1.0f, -5, row ) == SkillResult::NoHealth && c.state == SkillState::Ready, "SkillTry: 10, 0 and negative HP are refused" );
+		Check( SkillTry( c, 1.0f, 501, row ) == SkillResult::Started, "SkillTry: 501 HP starts (he keeps 1)" );
+	}
+	{	// NotReady comes before NoHealth (a cooldown with low health is NotReady)
+		SkillClock c;
+		SkillTry( c, 0.0f, 1000, row );
+		Check( SkillTry( c, 1.0f, 10, row ) == SkillResult::NotReady, "SkillTry: Active with 10 HP is NotReady (the clock is asked first)" );
+	}
+	{	// NaN keeps the state
+		SkillClock c;
+		Check( SkillTry( c, nan, 1000, row ) == SkillResult::NotReady && c.state == SkillState::Ready, "SkillTry: a NaN time is NotReady and starts nothing" );
+		SkillTry( c, 0.0f, 1000, row );
+		SkillTick( c, nan, row );
+		Check( c.state == SkillState::Active && NearF( c.until, 10.0f ) && !SkillActiveAt( c, nan ), "SkillTick: a NaN time keeps Active; SkillActiveAt(NaN) is false" );
+		SkillTick( c, 10.0f, row );
+		SkillTick( c, nan, row );
+		Check( c.state == SkillState::Cooldown, "SkillTick: a NaN time keeps Cooldown" );
+	}
+	{	// Reset from each state
+		SkillClock a, b;
+		SkillTry( a, 0.0f, 1000, row );
+		SkillTry( b, 0.0f, 1000, row );
+		SkillTick( b, 10.0f, row );
+		SkillReset( a );
+		SkillReset( b );
+		SkillClock r;
+		SkillReset( r );
+		Check( a.state == SkillState::Ready && b.state == SkillState::Ready && r.state == SkillState::Ready && a.until == 0.0f && b.until == 0.0f, "SkillReset: from Active, Cooldown and Ready back to Ready" );
+		Check( SkillTry( b, 11.0f, 1000, row ) == SkillResult::Started, "SkillReset: the cooldown is gone, a press starts at once" );
+	}
+	{	// no skill
+		SkillClock c;
+		SkillRow none = row;
+		none.kind = SkillKind::None;
+		Check( SkillTry( c, 0.0f, 100000, none ) == SkillResult::NoSkill && c.state == SkillState::Ready, "SkillTry: SkillKind::None is NoSkill" );
+	}
+}
+
+void TestSkillText( void )
+{
+	using namespace tf_zombie_class;
+	char b[48];
+	SkillText( 1, 73, b, sizeof( b ));
+	Check( !strcmp( b, "SPRINT 7.3" ), "SkillText: Active 7.3 s -> SPRINT 7.3" );
+	SkillText( 1, 100, b, sizeof( b ));
+	Check( !strcmp( b, "SPRINT 10.0" ), "SkillText: Active 10 s -> SPRINT 10.0" );
+	SkillText( 1, 5, b, sizeof( b ));
+	Check( !strcmp( b, "SPRINT 0.5" ), "SkillText: Active 0.5 s -> SPRINT 0.5" );
+	SkillText( 2, 120, b, sizeof( b ));
+	Check( !strcmp( b, "READY IN 12" ), "SkillText: Cooldown 12.0 s -> READY IN 12" );
+	SkillText( 2, 121, b, sizeof( b ));
+	Check( !strcmp( b, "READY IN 13" ), "SkillText: Cooldown 12.1 s rounds up -> READY IN 13" );
+	SkillText( 0, 0, b, sizeof( b ));
+	Check( !strcmp( b, "READY" ), "SkillText: Ready -> READY" );
+	SkillText( 2, -5, b, sizeof( b ));
+	Check( !strcmp( b, "READY IN 0" ), "SkillText: a negative time counts as 0" );
+	Check( SkillText( 1, 50, nullptr, 10 ) == 0 && SkillText( 1, 50, b, 0 ) == 0, "SkillText: no buffer, no write" );
+	char small[6];
+	Check( SkillText( 1, 73, small, sizeof( small )) == 5 && !strcmp( small, "SPRIN" ), "SkillText: a small buffer is cut and terminated" );
+	Check( !strcmp( SkillCueText( 1 ), "SKILL NOT READY" ) && !strcmp( SkillCueText( 2 ), "NOT ENOUGH HEALTH" ) && !SkillCueText( 0 ) && !SkillCueText( 3 ), "SkillCueText: cue 1 not ready, 2 not enough health, others none" );
+	const Def *c = Find( ClassId::Classic );
+	Check( c->skillSound && !strcmp( c->skillSound, "zombie/classic/skill.wav" ) && strlen( c->skillSound ) < 64, "class table: the skill sound is zombie/classic/skill.wav" );
+	Check( tf_zombie_hud::SkillState() == 0 && tf_zombie_hud::SkillLeft() == 0.0f, "tf_zombie_hud: no skill state before any message" );
+}
+
 void TestZombieSpeed( void )
 {
 	using namespace tf_speed;
@@ -588,6 +691,8 @@ void ZombieSelfTest_f( void )
 	TestClampHealth();
 	TestHealStep();
 	TestZombieSpeed();
+	TestSkillClock();
+	TestSkillText();
 	TestCountdownSound();
 	TestRoundSounds();
 	TestFirstZombieCount();

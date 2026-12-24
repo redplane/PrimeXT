@@ -2584,6 +2584,8 @@ void CBasePlayer::PostThink()
 	if( tf_mode::RoundFrozen())
 		pev->button &= ~( IN_ATTACK | IN_ATTACK2 );
 
+	tf_zombie_server::OnButtons( this );	// P15ci.4: a zombie's IN_ALT1 (T) press starts his skill
+
 // do weapon stuff
 	ItemPostFrame();
 
