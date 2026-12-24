@@ -294,7 +294,13 @@ void TestClampHealth( void )
 	using tf_zombie_rules::StockHealthByte;
 	Check( StockHealthByte( -1 ) == 0 && StockHealthByte( 0 ) == 0 && StockHealthByte( 100 ) == 100 && StockHealthByte( 255 ) == 255 && StockHealthByte( 256 ) == 255 && StockHealthByte( 2500 ) == 255, "StockHealthByte: never negative, never above 255 (nothing wraps)" );
 	Check( tf_zombie_rules::kMaxWireHealth == 8191 && tf_zombie_rules::kMaxWireHealth == ( 1 << 13 ) - 1, "kMaxWireHealth is the 14 signed bits of delta.lst" );
-	Check( tf_zombie_hud::DisplayHealth( 255 ) == 255 && tf_zombie_hud::DisplayArmour( 100 ) == 100 && !tf_zombie_hud::IsZombie(), "zombie HUD: a client that is told nothing shows the stock health and armour" );
+	{	// P15ci.5: a client that is told nothing: the live state is saved, cleared for the check and put back (a zombie host does not change the result)
+		const tf_zombie_hud::State saved = tf_zombie_hud::Save();
+		tf_zombie_hud::Reset();
+		Check( tf_zombie_hud::DisplayHealth( 255 ) == 255 && tf_zombie_hud::DisplayArmour( 100 ) == 100 && !tf_zombie_hud::IsZombie(), "zombie HUD: a client that is told nothing shows the stock health and armour" );
+		tf_zombie_hud::Restore( saved );
+		Check( tf_zombie_hud::Save().health == saved.health && tf_zombie_hud::Save().phase == saved.phase && tf_zombie_hud::Save().skillState == saved.skillState, "zombie HUD: the live state is put back after the check" );
+	}
 }
 
 void TestHealStep( void )

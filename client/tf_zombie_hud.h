@@ -14,6 +14,10 @@ namespace tf_zombie_hud
 {
 int MsgTFZombie( const char *pszName, int iSize, void *pbuf );	// the TFZombie user message
 void Reset( void );		// a new map: not a zombie
+// P15ci.5: the live HUD state, saved and put back, so a self-test that needs "told nothing" does not depend on (or disturb) what the host client was told (a zombie host)
+struct State { int health, phase, left, skillState, cue; float skillEnd, cueUntil; };
+State Save( void );
+void Restore( const State &s );
 bool IsZombie( void );		// the server says this client is a living zombie
 int Health( void );		// his real health, -1 when not a zombie
 int DisplayHealth( int stockHealth );	// the number the health slot draws: the zombie health while a zombie, else the stock one

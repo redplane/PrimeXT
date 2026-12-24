@@ -53,6 +53,22 @@ int MsgTFZombie( const char *pszName, int iSize, void *pbuf )
 	return 1;
 }
 
+State Save( void )
+{
+	return State{ g_health, g_phase, g_left, g_skillState, g_cue, g_skillEnd, g_cueUntil };
+}
+
+void Restore( const State &s )
+{
+	g_health = s.health;
+	g_phase = s.phase;
+	g_left = s.left;
+	g_skillState = s.skillState;
+	g_cue = s.cue;
+	g_skillEnd = s.skillEnd;
+	g_cueUntil = s.cueUntil;
+}
+
 void Reset( void )
 {
 	g_health = -1;

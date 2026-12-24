@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_combat.h"
 #include "bot/tf_bot_weapon_tactics.h"
 #include "bot/tf_bot_ghost.h"
+#include "bot/tf_bot_zombie.h"
 #include "bot/tf_bot_reroute.h"
 #include "weapons/tf_trigger_mode.h"
 #include "bot/tf_bot_sites.h"
@@ -4081,6 +4082,124 @@ void TestWalkKindNames( void )
 	Check( !strcmp( StepName( Step::Reroute ), "reroute" ) && !strcmp( StepName( Step::OtherTarget ), "other-target" ) && !strcmp( StepName( Step::Wait ), "wait" ), "walk kinds: the step names" );
 }
 
+// ---- P15ci.5: the human bots of a Zombie match ----
+void TestZombieHuntRoll( void )
+{
+	const float eps = 0.0001f;
+	Check( !strcmp( ZombieTraitName( Personality::Normal ), "neutral" ) && !strcmp( ZombieTraitName( Personality::Rusher ), "aggressive" ) && !strcmp( ZombieTraitName( Personality::Careful ), "defensive" ) && !strcmp( ZombieTraitName( (Personality)9 ), "?" ), "zombie traits: neutral, aggressive, defensive (Z26), anything else ?" );
+	Check( Near( HuntChance( Personality::Rusher ), 0.8f ) && Near( HuntChance( Personality::Normal ), 0.5f ) && Near( HuntChance( Personality::Careful ), 0.2f ), "hunt chance: aggressive 80 %, neutral 50 %, defensive 20 % (Z27)" );
+	const Personality all[3] = { Personality::Rusher, Personality::Normal, Personality::Careful };
+	bool ok = true;
+	for( int i = 0; i < 3; i++ )
+	{
+		const float c = HuntChance( all[i] );
+		ok = ok && RollRole( all[i], 0.0f ) == HumanRole::Hunter && RollRole( all[i], c - eps ) == HumanRole::Hunter && RollRole( all[i], c ) == HumanRole::Holder && RollRole( all[i], 0.999f ) == HumanRole::Holder && RollRole( all[i], NAN ) == HumanRole::Holder;
+	}
+	Check( ok, "hunt roll: roll 0 and chance - eps hunt, chance, 0.999 and NaN hold, for every trait" );
+	Check( RollRole( Personality::Rusher, 0.79f ) == HumanRole::Hunter && RollRole( Personality::Normal, 0.79f ) == HumanRole::Holder && RollRole( Personality::Careful, 0.19f ) == HumanRole::Hunter && RollRole( Personality::Careful, 0.21f ) == HumanRole::Holder, "hunt roll: the same roll splits by trait" );
+	Check( RollRole( Personality::Normal, -1.0f ) == HumanRole::Hunter && RollRole( Personality::Normal, 5.0f ) == HumanRole::Holder, "hunt roll: a roll out of range clamps by the comparison" );
+	Check( !strcmp( HumanRoleName( HumanRole::Hunter ), "hunter" ) && !strcmp( HumanRoleName( HumanRole::Holder ), "holder" ) && !strcmp( HumanRoleName( HumanRole::None ), "none" ), "human role names" );
+}
+
+void TestZombieReroll( void )
+{
+	Check( RerollAllowed( HumanRole::Holder, 0, false ), "reroll: a holder whose group is all gone rolls once more" );
+	Check( !RerollAllowed( HumanRole::Holder, 1, false ) && !RerollAllowed( HumanRole::Holder, 3, false ), "reroll: not while a group mate lives" );
+	Check( !RerollAllowed( HumanRole::Holder, 0, true ), "reroll: only once" );
+	Check( !RerollAllowed( HumanRole::Hunter, 0, false ) && !RerollAllowed( HumanRole::None, 0, false ), "reroll: a hunter or a bot with no role does not" );
+	Check( RerollAllowed( HumanRole::Holder, -1, false ), "reroll: a negative mate count counts as none" );
+}
+
+void TestZombieDrift( void )
+{
+	Check( DriftedTrait( Personality::Normal, 0 ) == Personality::Normal && DriftedTrait( Personality::Normal, 1 ) == Personality::Normal, "drift: a neutral bot infected in 0 or 1 round stays neutral" );
+	Check( DriftedTrait( Personality::Normal, 2 ) == Personality::Careful && DriftedTrait( Personality::Normal, 3 ) == Personality::Careful && DriftedTrait( Personality::Normal, 100 ) == Personality::Careful, "drift: neutral -> defensive from 2 infected rounds (Z28)" );
+	Check( DriftedTrait( Personality::Normal, -1 ) == Personality::Normal, "drift: a negative count changes nothing" );
+	bool ok = true;
+	for( int r = 0; r < 6; r++ )
+		ok = ok && DriftedTrait( Personality::Rusher, r ) == Personality::Rusher && DriftedTrait( Personality::Careful, r ) == Personality::Careful;
+	Check( ok, "drift: aggressive and defensive bots never change" );
+	Check( kDriftInfectedRounds == 2, "drift: the threshold is 2 rounds" );
+}
+
+void TestCampSpotScore( void )
+{
+	const float run = 147.5f;
+	const float base = CampSpotScore( 96.0f, 3, 1000.0f, 20.0f, run );
+	Check( base > 0.0f, "camp spot: a reachable spot scores above 0" );
+	Check( CampSpotScore( 192.0f, 3, 1000.0f, 20.0f, run ) > base && CampSpotScore( 0.0f, 3, 1000.0f, 20.0f, run ) < base, "camp spot: higher ground scores better" );
+	Check( CampSpotScore( 96.0f, 1, 1000.0f, 20.0f, run ) > base && CampSpotScore( 96.0f, 6, 1000.0f, 20.0f, run ) < base, "camp spot: fewer ways in score better" );
+	Check( CampSpotScore( 96.0f, 3, 500.0f, 20.0f, run ) > base, "camp spot: a nearer spot scores better" );
+	Check( CampSpotScore( 96.0f, 3, run * 20.0f + 1.0f, 20.0f, run ) < 0.0f && CampSpotScore( 96.0f, 3, run * 20.0f, 20.0f, run ) >= 0.0f, "camp spot: a spot the run cannot reach in the countdown is < 0, exactly reachable is not" );
+	Check( CampSpotScore( 1000.0f, 3, 1000.0f, 20.0f, run ) == CampSpotScore( 384.0f, 3, 1000.0f, 20.0f, run ), "camp spot: the height gain counts up to 8 m" );
+	Check( CampSpotScore( 96.0f, 20, 1000.0f, 20.0f, run ) == CampSpotScore( 96.0f, 8, 1000.0f, 20.0f, run ), "camp spot: at most 8 ways in count" );
+	Check( CampSpotScore( -50.0f, 3, 1000.0f, 20.0f, run ) == CampSpotScore( 0.0f, 3, 1000.0f, 20.0f, run ), "camp spot: a spot below the spawn counts no height" );
+	Check( CampSpotScore( NAN, 3, 1000.0f, 20.0f, run ) < 0.0f && CampSpotScore( 96.0f, 3, NAN, 20.0f, run ) < 0.0f && CampSpotScore( 96.0f, 3, 1000.0f, NAN, run ) < 0.0f && CampSpotScore( 96.0f, 3, 1000.0f, 20.0f, NAN ) < 0.0f, "camp spot: a NaN input is unusable (< 0)" );
+	Check( CampSpotScore( 96.0f, -1, 1000.0f, 20.0f, run ) < 0.0f && CampSpotScore( 96.0f, 3, -5.0f, 20.0f, run ) < 0.0f && CampSpotScore( 96.0f, 3, 1000.0f, 0.0f, run ) < 0.0f && CampSpotScore( 96.0f, 3, 1000.0f, 20.0f, 0.0f ) < 0.0f, "camp spot: negative ways or path, no time or no speed are unusable" );
+}
+
+void TestIsGrouped( void )
+{
+	Check( !IsGrouped( 0 ) && !IsGrouped( 1 ) && IsGrouped( 2 ) && IsGrouped( 3 ) && !IsGrouped( -1 ), "grouped: at least 2 other humans within 6 m" );
+	Check( kGroupRadiusM == 6.0f && kGroupMax == 4 && kGroupedMates == 2, "grouped: the constants are 6 m, groups of 4, 2 mates" );
+}
+
+void TestBackAway( void )
+{
+	const float m = kUnitsPerMeter;
+	Check( BackAway( 7.9f * m, true, false ) && !BackAway( 8.1f * m, true, false ), "back away: 7.9 m yes, 8.1 m no" );
+	Check( !BackAway( 7.9f * m, false, false ), "back away: never when the step behind is not floor" );
+	Check( !BackAway( 7.9f * m, true, true ), "back away: never into another zombie behind" );
+	Check( BackAway( 0.5f * m, true, false ), "back away: a zombie in touch" );
+	Check( !BackAway( NAN, true, false ) && !BackAway( -1.0f, true, false ) && !BackAway( 8.0f * m, true, false ), "back away: NaN, negative and exactly 8 m do not" );
+}
+
+void TestZombieModeWant( void )
+{
+	using namespace tf_trigger;
+	const int famas = kSemi | kFullAuto | kBurst, m4 = kSemi | kFullAuto;
+	Check( ZombieModeWant( WeaponKind::Rifle, false, famas, 0.1f ).mode == kBurst && ZombieModeWant( WeaponKind::Smg, false, famas, 0.1f ).mode == kBurst, "zombie mode: a rifle or SMG with burst, alone, fires burst" );
+	Check( ZombieModeWant( WeaponKind::Rifle, false, m4, 0.1f ).mode == kSemi && ZombieModeWant( WeaponKind::Rifle, false, kSemi, 0.1f ).mode == kSemi, "zombie mode: no burst, alone: semi" );
+	const ModeWant a2 = ZombieModeWant( WeaponKind::Rifle, false, kFullAuto, 0.2f ), a3 = ZombieModeWant( WeaponKind::Rifle, false, kFullAuto, 0.7f ), an = ZombieModeWant( WeaponKind::Rifle, false, kFullAuto, NAN );
+	Check( a2.mode == kFullAuto && a2.shortBurst == 2 && a3.mode == kFullAuto && a3.shortBurst == 3 && an.shortBurst == 3, "zombie mode: auto-only, alone: short bursts of 2 (roll < 0.5), 3 otherwise, NaN 3" );
+	Check( ZombieModeWant( WeaponKind::Rifle, true, famas, 0.1f ).mode == kFullAuto && ZombieModeWant( WeaponKind::Smg, true, m4, 0.1f ).mode == kFullAuto && ZombieModeWant( WeaponKind::Rifle, true, kFullAuto, 0.1f ).shortBurst == 0, "zombie mode: grouped fires full auto, no short burst" );
+	Check( ZombieModeWant( WeaponKind::Rifle, true, kSemi, 0.1f ).mode == 0 && ZombieModeWant( WeaponKind::Rifle, true, kBurst, 0.1f ).mode == 0, "zombie mode: grouped with no full auto leaves the mode" );
+	Check( ZombieModeWant( WeaponKind::Rifle, false, 0, 0.1f ).mode == 0, "zombie mode: no supported mode asks nothing" );
+	bool ok = true;
+	const WeaponKind other[5] = { WeaponKind::Shotgun, WeaponKind::Pistol, WeaponKind::Marksman, WeaponKind::Sniper, WeaponKind::Other };
+	for( int i = 0; i < 5; i++ )
+		ok = ok && ZombieModeWant( other[i], false, famas, 0.1f ).mode == 0 && ZombieModeWant( other[i], true, famas, 0.1f ).mode == 0;
+	Check( ok, "zombie mode: shotgun, pistol, marksman, sniper and other keep today's rules (mode 0)" );
+}
+
+void TestZombieGroups( void )
+{
+	GroupPos p[9];
+	for( int i = 0; i < 9; i++ )
+		p[i] = { (float)( i < 4 ? i * 40 : ( i < 8 ? 5000 + i * 40 : 20000 ) ), 0.0f, 0.0f };
+	int g[9];
+	const int n = MakeGroups( p, 9, g );
+	int count[4] = { 0, 0, 0, 0 };
+	for( int i = 0; i < 9; i++ )
+		count[g[i] < 4 ? g[i] : 3]++;
+	Check( n == 3 && count[0] == 4 && count[1] == 4 && count[2] == 1 && g[0] == g[3] && g[4] == g[7] && g[8] == 2, "groups: 9 bots in 3 clusters make groups of 4, 4 and 1 by nearness" );
+	GroupPos q[6];
+	for( int i = 0; i < 6; i++ )
+		q[i] = { (float)( i * 10 ), 0.0f, 0.0f };
+	int h[6];
+	Check( MakeGroups( q, 6, h ) == 2 && h[0] == 0 && h[3] == 0 && h[4] == 1 && h[5] == 1, "groups: never more than 4 in a group" );
+	Check( MakeGroups( nullptr, 3, h ) == 0 && MakeGroups( q, 0, h ) == 0 && MakeGroups( q, 6, nullptr ) == 0, "groups: no input, no groups" );
+}
+
+void TestGrenadeHumanGuard( void )
+{
+	const float in[2] = { 300.0f, 100.0f }, out[2] = { 300.0f, 400.0f };
+	Check( GrenadeHumanGuard( out, 2, 240.0f ) && !GrenadeHumanGuard( in, 2, 240.0f ), "grenade guard: a human within the radius of the aim point blocks the throw" );
+	Check( !GrenadeHumanGuard( out, 2, 400.0f ) && GrenadeHumanGuard( out, 0, 240.0f ) && GrenadeHumanGuard( nullptr, 2, 240.0f ), "grenade guard: exactly the radius blocks, no humans or no list allow" );
+	const float nan[1] = { NAN };
+	Check( !GrenadeHumanGuard( nan, 1, 240.0f ), "grenade guard: an unknown distance blocks" );
+}
+
 void BotSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -4203,6 +4322,15 @@ void BotSelfTest_f( void )
 	TestFailedStretch();
 	TestLadder();
 	TestWalkKindNames();
+	TestZombieHuntRoll();		// P15ci.5
+	TestZombieReroll();
+	TestZombieDrift();
+	TestCampSpotScore();
+	TestIsGrouped();
+	TestBackAway();
+	TestZombieModeWant();
+	TestZombieGroups();
+	TestGrenadeHumanGuard();
 	gEngfuncs.Con_Printf( "tf_bot_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
