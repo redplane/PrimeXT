@@ -49,10 +49,21 @@ float ThrowMultiplier( Difficulty d );		// 1, 1, 1.5, 2 (an unknown difficulty: 
 float ThrowChance( Difficulty d );			// ThrowWill for Easy / Normal, min( 1, ThrowWill( Normal ) x ThrowMultiplier ) for Hard / Expert
 float ThrowCooldownFor( Difficulty d );		// kThrowCooldown / ThrowMultiplier
 float EntryRollGapFor( Difficulty d );		// kEntryRollGap / ThrowMultiplier
-enum class Opportunity : unsigned char { None = 0, Hunt, Route, Duel, Group, Shield, Entry, GhostCharge };
+enum class Opportunity : unsigned char { None = 0, Hunt, Route, Duel, Group, Shield, Entry, GhostCharge, Zombie };
 struct GunVsGrenadeIn { Opportunity opp; bool gunTargetInView; bool shootingGroupMember = false; };	// P15bb.1a: the bot is already firing at a gun target of the group
 bool GrenadeOverGun( const GunVsGrenadeIn &in );	// P15bb.1 D4 (P15bb.1a: a Group is refused while the bot is already shooting a gun target): true: opp == Group, or (opp != None and no gun target in view); false otherwise
-const char *OpportunityName( Opportunity o );	// "none" "hunt" "route" "duel" "group" "shield" "entry" "ghost-charge"
+const char *OpportunityName( Opportunity o );	// "none" "hunt" "route" "duel" "group" "shield" "entry" "ghost-charge" "zombie"
+
+// P15ci.5b (D5.7a, gap 1): a human bot of a Zombie match throws at a zombie on its way, seen or not. Before this the only opportunities were an unseen enemy (a duel, a hunt, a route: the
+// zombie was 30 to 100 m away and no landing existed) and a group of two in view; a single zombie in plain view is a gun target, so no throw was ever planned. The zombie opportunity needs
+// the zombie between kZombieThrowMinU (the frag's blast radius 315 + the safety margin 32, rounded up: nearer is a self-blast) and kZombieThrowMaxU. A zombie within the throw's reach
+// (kZombieReachU) is the aim point; a farther one is met by a landing kZombieLandU from the thrower on the line to him: the spot he runs through. It is always a frag first, then a flashbang.
+constexpr float kZombieThrowMinU = 360.0f, kZombieReachU = 440.0f, kZombieLandU = 420.0f, kZombieThrowMaxU = 900.0f;
+// A frag takes 4 s to burst: a zombie that runs at the bot is on the bot by then, so a frag is for a zombie that stays about (it gathers, stalks, waits: at most kZombieSlowU u/s, led by
+// kZombieLeadS s along his velocity); a faster one gets the flashbang (1.5 s fuse, 590 u radius: it blinds the zombie who runs through and looks at the burst).
+constexpr float kZombieSlowU = 80.0f, kZombieLeadS = 3.0f;
+bool ZombieFragWorks( float zombieSpeedU );	// speed <= kZombieSlowU (NaN: false)
+float ZombieAimDistU( float zombieDistU );	// the distance from the thrower to the aim point along the line to the zombie; < 0: no throw (too near, too far, NaN)
 enum class GrenadeKind : unsigned char { None = 0, Frag, Flash };
 const char *GrenadeKindName( GrenadeKind k );	// "none" "frag" "flash"
 

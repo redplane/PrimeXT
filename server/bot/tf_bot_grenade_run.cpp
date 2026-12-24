@@ -594,6 +594,7 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 
 	// ---- the opportunity ----
 	Opp o;
+	bool zombieRunner = false;		// P15ci.5b: the zombie of the opportunity runs (a frag would burst behind him): flashbang only
 	if( m_gr.on && m_gr.chargeWant && now < m_gr.flashWaitUntil && m_gr.atkTarget > 0 )
 	{
 		// P15cf.10 (D10.7): a charge is about to start on a target that is aware or has a teammate near: a flash first (the same landing search, safety, chance and cooldown;
@@ -604,6 +605,43 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 			o.kind = Opportunity::GhostCharge;
 			o.pos = tp->pev->origin;
 			o.ent = m_gr.atkTarget;
+		}
+	}
+	if( o.kind == Opportunity::None && tf_zombie_server::MatchOn() && tf_zombie_server::IsHuman( pl ))
+	{
+		// P15ci.5b (D5.7a): the nearest living zombie between the blast margin and kZombieThrowMaxU, seen or not (a human bot knows every zombie): the aim point is on him when he is
+		// within the throw's reach, else on the line to him kZombieLandU out, the way he comes (the bot never pushes into zombies, so there is no push after it)
+		// a zombie that stays about is led by his velocity (the frag bursts 4 s after the throw); a runner is aimed at where he is and gets the flashbang only
+		int best = 0;
+		float bestD = 1e9f;
+		Vector bestAt = Vector( 0, 0, 0 );
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *z = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !z || z == pl || !z->IsPlayer() || !z->IsAlive() || !tf_zombie_server::IsZombie( z ))
+				continue;
+			const bool slow = ZombieFragWorks( z->pev->velocity.Length2D());
+			Vector at = z->pev->origin;
+			if( slow )
+				at = at + Vector( z->pev->velocity.x, z->pev->velocity.y, 0.0f ) * kZombieLeadS;
+			const float d = ( at - eye ).Length();
+			if( ZombieAimDistU( d ) >= 0.0f && d < bestD )
+			{
+				bestD = d;
+				best = i;
+				bestAt = at;
+				zombieRunner = !slow;
+			}
+		}
+		if( best > 0 )
+		{
+			const float a = ZombieAimDistU( bestD );
+			Vector dir = bestAt - eye;
+			dir.z = 0.0f;
+			const float h = dir.Length();
+			o.kind = Opportunity::Zombie;
+			o.ent = best;
+			o.pos = a >= bestD - 1.0f || h < 1.0f ? bestAt : Vector( eye.x + dir.x / h * a, eye.y + dir.y / h * a, bestAt.z );
 		}
 	}
 	if( o.kind == Opportunity::None && haveSeen && m_pc.seenCount >= 2 )
@@ -751,7 +789,7 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 	}
 	m_gs.formed[(int)o.kind]++;
 	in.opp = o.kind;
-	in.willPush = o.kind != Opportunity::Group;
+	in.willPush = o.kind != Opportunity::Group && o.kind != Opportunity::Zombie;
 
 	// ---- the once-per-opportunity roll ----
 	const int key = (int)o.kind * 100000 + ( o.ent > 0 ? o.ent * 1000 : 0 ) + ( o.ent > 0 ? 0 : (int)( o.pos.x / 256.0f ) * 31 + (int)( o.pos.y / 256.0f ));
@@ -783,6 +821,8 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 	in.fragCooldown = spotTaken || now - m_throwAt[0] < ThrowCooldownFor( m_difficulty );
 	in.flashCooldown = spotTaken || now - m_throwAt[1] < ThrowCooldownFor( m_difficulty );
 	Vector fragLand = FloorOf( o.pos ), flashLand = fragLand;
+	if( o.kind == Opportunity::Zombie && zombieRunner )
+		in.hasFrag = false;
 	if( in.hasFrag && !in.fragCooldown && o.kind != Opportunity::Entry )
 	{
 		const char *why = "";
@@ -801,7 +841,7 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 		if( !in.fragLanding && now >= m_skipLogAt )
 			ALERT( at_aiconsole, "TFBOT throw-frag slot=%d why=%s dist=%.0f note=%s\n", m_index, OpportunityName( o.kind ), ( eye - fragLand ).Length(), why[0] ? why : "no-aim" );
 	}
-	if( in.hasFlash && !in.flashCooldown && in.willPush )
+	if( in.hasFlash && !in.flashCooldown && ( in.willPush || o.kind == Opportunity::Zombie ))
 	{
 		int nc = 0;
 		in.flashLanding = FlashLandingFor( pl, o.pos, flashLand, nc );
@@ -946,7 +986,7 @@ void CTfBot::ThrowStep( CBasePlayer *pl, float dt )
 			why = "timeout";
 		else if( now - m_hitAt < 0.5f )
 			why = "hit";
-		else if(( t.why != Opportunity::Group && GunTargetInView( pl, now, 0 )) || ( t.why == Opportunity::Group && ShootingGunTarget( pl, now )))
+		else if(( t.why != Opportunity::Group && t.why != Opportunity::Zombie && GunTargetInView( pl, now, 0 )) || ( t.why == Opportunity::Group && ShootingGunTarget( pl, now )))
 			why = "gun-target";		// P15bb.1 D4: a gun target is in plain view: the pin goes back in and the bot shoots (a Group throw is the exception: it was decided for bunched enemies)
 		else
 			for( int i = 0; i < m_pc.seenCount && !why; i++ )
@@ -1080,9 +1120,9 @@ void CTfBot::ThrowStep( CBasePlayer *pl, float dt )
 		const float h = sqrtf( d.x * d.x + d.y * d.y );
 		m_viewYaw = TurnToward( m_viewYaw, Yaw( eye, t.land ), rate, dt );
 		m_viewPitch = TurnToward( m_viewPitch, bound( -30.0f, atan2f( -d.z, h < 1.0f ? 1.0f : h ) * kRad2Deg, 30.0f ), rate, dt );
-		if( now >= t.burstAt )
+		if( now >= t.burstAt || t.why == Opportunity::Zombie )		// P15ci.5b: a zombie throw ends at the release: the bot is shooting and backing away again at once
 		{
-			if( t.why != Opportunity::Group )
+			if( t.why != Opportunity::Group && t.why != Opportunity::Zombie )
 				StartPush( pl, now );		// a group is a frag on visible enemies: the fight goes on, no push
 			t.active = false;
 			m_tasks.Remove( TaskId::ThrowGrenade );

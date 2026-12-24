@@ -37,9 +37,23 @@ bool GrenadeOverGun( const GunVsGrenadeIn &in )
 {
 	if( in.opp == Opportunity::None )
 		return false;
+	if( in.opp == Opportunity::Zombie )
+		return true;		// P15ci.5b: a zombie in plain view is a gun target, and still worth a grenade: it runs at the bot and a frag is the one weapon that hurts several
 	if( in.opp == Opportunity::Group )
 		return !in.shootingGroupMember;		// P15bb.1a (human 2026-12-15): bunched enemies, but one is a gun target it is already shooting: it keeps shooting
 	return !in.gunTargetInView;
+}
+
+bool ZombieFragWorks( float speedU )
+{
+	return speedU >= 0.0f && speedU <= kZombieSlowU;
+}
+
+float ZombieAimDistU( float d )
+{
+	if( !( d >= kZombieThrowMinU ) || d > kZombieThrowMaxU )
+		return -1.0f;		// NaN, too near, too far
+	return d <= kZombieReachU ? d : kZombieLandU;
 }
 
 float ThrowWill( Difficulty d )
@@ -92,6 +106,7 @@ const char *OpportunityName( Opportunity o )
 	case Opportunity::Shield: return "shield";
 	case Opportunity::Entry: return "entry";
 	case Opportunity::GhostCharge: return "ghost-charge";
+	case Opportunity::Zombie: return "zombie";
 	default: return "none";
 	}
 }
@@ -119,6 +134,8 @@ GrenadeKind DecideGrenade( const GrenadeIn &in )
 	const bool flash = in.hasFlash && in.flashLanding && !in.flashCooldown;
 	if( in.opp == Opportunity::Group )
 		return frag ? GrenadeKind::Frag : GrenadeKind::None;
+	if( in.opp == Opportunity::Zombie )
+		return frag ? GrenadeKind::Frag : flash ? GrenadeKind::Flash : GrenadeKind::None;		// P15ci.5b: no push after it (a human never walks into the zombies): the frag, else the flashbang
 	if( in.willPush && flash )
 		return GrenadeKind::Flash;
 	return frag ? GrenadeKind::Frag : GrenadeKind::None;

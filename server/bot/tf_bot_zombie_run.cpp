@@ -29,6 +29,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 using namespace tf_bot;
 
@@ -40,7 +41,8 @@ constexpr float kArriveU = 32.0f, kLeaveU = 160.0f, kDirectMaxU = 200.0f;		// at
 constexpr float kGroupU = kGroupRadiusM * kUnitsPerMeter;
 constexpr int kMaxP = 33;
 constexpr int kTopSpots = 10;
-constexpr float kTravelShare = 0.8f, kTravelSlack = 0.5f;		// the share of the run speed a bot really makes good on a route (the spot must be reachable at this speed)
+constexpr float kNearShare = 0.65f;		// P15ci.5b: the first pass of a tier offers a bot only the spots within this share of its budget
+constexpr int kMaxTierNodes = 48, kTier2PerBot = 6, kMaxSearches = 700;		// P15ci.5b: the candidate spots of one tier, the tier-2 spots a bot offers, the route searches of one build
 
 Vector FeetOf( CBasePlayer *pl ) { return pl->pev->origin + Vector( 0, 0, pl->pev->mins.z ); }
 
@@ -76,12 +78,14 @@ namespace tf_bot_zombie_server
 {
 namespace
 {
-struct Slot { int serial = -1, group = -1, slot = -1, node = -1; Vector pos = Vector( 0, 0, 0 ); };
+struct Slot { int serial = -1, group = -1, slot = -1, node = -1; Vector pos = Vector( 0, 0, 0 ); float cost = 0.0f; };
 Slot g_slot[kMaxP];
 Group g_group[kMaxGroups];
 int g_nGroups = 0, g_serial = 0;
 bool g_inCd = false, g_over = false, g_built = false;
 float g_cdStart = 0.0f, g_lateAt = 0.0f;
+
+bool g_badSpot[tf_nav::kMaxNodes];		// P15ci.5b: a spot a member's live plan could not reach (the build's own search ignores the learned stuck links): not offered again on this map
 
 float YawOf( const Vector &d ) { return atan2f( d.y, d.x ) * kRad2Deg; }
 
@@ -143,109 +147,295 @@ void Build( void )
 		pos[n] = { p->pev->origin.x, p->pev->origin.y, p->pev->origin.z };
 		n++;
 	}
-	int grp[32];
-	const int ng = MakeGroups( pos, n, grp );
 	static int cands[tf_nav::kMaxNodes];
 	const char *source = "none";
-	const int nc = CampNodes( cands, tf_nav::kMaxNodes, source );
-	const float cdLeft = (float)tf_zombie_server::CountdownLeft() * kTravelSlack;		// the route must fit in 50 % of the countdown left
+	int ncAll = CampNodes( cands, tf_nav::kMaxNodes, source );
+	const float cdLeft = (float)tf_zombie_server::CountdownLeft();
 	const tf_nav::Graph &gr = tf_nav_world::Graph();
 	tf_nav::Path *path = new tf_nav::Path();
-	tf_nav::SearchScratch *scratch = tf_nav::CreateScratch();		// own scratch: the world's search budget per frame is a few paths, this is one pass over the groups once per round
+	tf_nav::SearchScratch *scratch = tf_nav::CreateScratch();		// own scratch: the world's search budget per frame is a few paths, this is one pass over the bots once per round
+	const clock_t t0 = clock();
+
+	// P15ci.5b: every bot, its start node and its budget (the route it covers in the countdown); the spot is chosen first and the bots go to the spot they can reach
+	int startNode[32];
+	float budget[32], meanZ = 0.0f, slowest = tf_speed::kBaseMaxSpeed;
+	Vector feetOf[32];
+	int nodeOfEnt[kMaxP];
+	for( int i = 0; i < kMaxP; i++ )
+		nodeOfEnt[i] = -1;
+	for( int i = 0; i < n; i++ )
+	{
+		CBasePlayer *p = PlayerAt( ents[i] );
+		feetOf[i] = FeetOf( p );
+		meanZ += feetOf[i].z / (float)n;
+		const float speed = p->pev->maxspeed > 1.0f ? p->pev->maxspeed : tf_speed::kBaseMaxSpeed;
+		if( speed < slowest )
+			slowest = speed;
+		budget[i] = SpotBudgetU( speed, cdLeft );
+		startNode[i] = tf_bot_nav::Available() ? tf_nav_world::NearestReachableNode( feetOf[i], tf_bot_nav::kMask, p->edict()) : -1;
+		nodeOfEnt[ents[i]] = startNode[i];
+	}
+	const float runSpeed = slowest * kSpotTravelShare;
+	float costOf[kMaxP];
+	for( int i = 0; i < kMaxP; i++ )
+		costOf[i] = 0.0f;
+	int spotNode[32];
+	float spotCostU[32], spotScore[32];
+	const char *spotSrc[32];
+	for( int i = 0; i < n; i++ )
+	{
+		spotNode[i] = -1;
+		spotCostU[i] = 0.0f;
+		spotScore[i] = 0.0f;
+		spotSrc[i] = "none";
+	}
+	int searches = 0;
+	// one tier of candidate spots: the routes of the bots still without a spot, then the assignment (the spots already given are kept and keep their distance)
+	auto Tier = [&]( const int *nodes, int nNodes, const char *src, float budgetScale )
+	{
+		if( nNodes <= 0 )
+			return;
+		static float ocost[32 * kMaxTierNodes];
+		static GroupPos cpos[kMaxTierNodes];
+		static float cscore[kMaxTierNodes];
+		GroupPos taken[32];
+		int nTaken = 0;
+		for( int i = 0; i < n; i++ )
+			if( spotNode[i] >= 0 )
+			{
+				const Vector f = tf_nav_world::ToVector( gr.At( spotNode[i] ).floor );
+				taken[nTaken++] = { f.x, f.y, f.z };
+			}
+		for( int c = 0; c < nNodes; c++ )
+		{
+			const Vector f = tf_nav_world::ToVector( gr.At( nodes[c] ).floor );
+			cpos[c] = { f.x, f.y, f.z };
+			cscore[c] = CampSpotScore( f.z - meanZ, gr.At( nodes[c] ).linkCount, 0.0f, 20.0f, 100.0f );
+		}
+		int open[32], map[32], nOpen = 0;
+		float obud[32];
+		for( int i = 0; i < n; i++ )
+		{
+			if( spotNode[i] >= 0 || startNode[i] < 0 )
+				continue;
+			for( int c = 0; c < nNodes; c++ )
+			{
+				float v = -1.0f;
+				if( tf_bot_nav::Component( nodes[c] ) == tf_bot_nav::Component( startNode[i] ) && ( tf_nav_world::ToVector( gr.At( nodes[c] ).floor ) - feetOf[i] ).Length() <= budget[i] * budgetScale && searches < kMaxSearches )
+				{
+					searches++;		// the straight line is the shortest route: a spot farther than the budget in a straight line needs no search
+					if( tf_nav::FindPath( gr, startNode[i], nodes[c], tf_bot_nav::kMask, nullptr, *scratch, *path ) == tf_nav::SearchResult::Found )
+						v = path->cost;
+				}
+				ocost[nOpen * nNodes + c] = v;
+			}
+			obud[nOpen] = budget[i] * budgetScale;
+			open[nOpen] = -1;
+			map[nOpen++] = i;
+		}
+		if( nOpen == 0 )
+			return;
+		if( budgetScale >= 1.0f )
+		{
+			// the full-budget pass first fills the groups that have room (a bot that fits within its whole budget joins a spot already given, up to kGroupMax), so the groups are not left at 1 or 2
+			for( int c = 0; c < nNodes; c++ )
+			{
+				int cnt = 0;
+				for( int i = 0; i < n; i++ )
+					if( spotNode[i] == nodes[c] )
+						cnt++;
+				while( cnt > 0 && cnt < kGroupMax )
+				{
+					int pick = -1;
+					for( int k = 0; k < nOpen; k++ )
+					{
+						const float v = ocost[k * nNodes + c];
+						if( open[k] == -1 && v >= 0.0f && v <= obud[k] && ( pick < 0 || v < ocost[pick * nNodes + c] ))
+							pick = k;
+					}
+					if( pick < 0 )
+						break;
+					open[pick] = c;
+					cnt++;
+				}
+			}
+		}
+		AssignSpots( ocost, nOpen, nNodes, cpos, cscore, obud, kGroupMax, kSpotSeparationM * kUnitsPerMeter, taken, nTaken, open );
+		for( int k = 0; k < nOpen; k++ )
+			if( open[k] >= 0 )
+			{
+				const int i = map[k];
+				spotNode[i] = nodes[open[k]];
+				spotCostU[i] = ocost[k * nNodes + open[k]];
+				spotScore[i] = cscore[open[k]];
+				spotSrc[i] = src;
+			}
+	};
+	// tier 1: the camp / sniper / zombie-camp waypoints (the best by their own score when there are more than kMaxTierNodes)
+	int tier1[kMaxTierNodes];
+	int nt1 = 0;
+	for( int c = 0; c < ncAll; c++ )
+		if( g_badSpot[cands[c]] )
+			cands[c--] = cands[--ncAll];		// a spot a plan could not reach before is out
+	if( ncAll <= kMaxTierNodes )
+		for( int c = 0; c < ncAll; c++ )
+			tier1[nt1++] = cands[c];
+	else
+	{
+		static bool pickedC[tf_nav::kMaxNodes];
+		for( int c = 0; c < ncAll; c++ )
+			pickedC[c] = false;
+		while( nt1 < kMaxTierNodes )
+		{
+			int bestC = -1;
+			float bestS = -1.0f;
+			for( int c = 0; c < ncAll; c++ )
+			{
+				const float s = pickedC[c] ? -2.0f : CampSpotScore( tf_nav_world::ToVector( gr.At( cands[c] ).floor ).z - meanZ, gr.At( cands[c] ).linkCount, 0.0f, 20.0f, 100.0f );
+				if( s > bestS )
+				{
+					bestS = s;
+					bestC = c;
+				}
+			}
+			if( bestC < 0 )
+				break;
+			pickedC[bestC] = true;
+			tier1[nt1++] = cands[bestC];
+		}
+	}
+	Tier( tier1, nt1, source, kNearShare );		// the cheap routes first: a bot with slack arrives, a bot at the limit of its budget is a coin flip
+	Tier( tier1, nt1, source, 1.0f );
+	// tier 2: a bot no camp waypoint is within reach of: the best-scoring waypoints within its own budget (high ground, few ways in), so no bot is sent where it cannot arrive
+	int unplaced = 0;
+	for( int i = 0; i < n; i++ )
+		if( spotNode[i] < 0 && startNode[i] >= 0 )
+			unplaced++;
+	int tier2[kMaxTierNodes];
+	int nt2 = 0;
+	if( unplaced > 0 )
+	{
+		for( int i = 0; i < n; i++ )
+		{
+			if( spotNode[i] >= 0 || startNode[i] < 0 )
+				continue;
+			int top[kTier2PerBot];
+			float topS[kTier2PerBot];
+			int nTop = 0;
+			for( int k = 0; k < gr.Count(); k++ )
+			{
+				if( tf_bot_nav::Component( k ) != tf_bot_nav::Component( startNode[i] ))
+					continue;
+				const Vector f = tf_nav_world::ToVector( gr.At( k ).floor );
+				const float d = ( f - feetOf[i] ).Length();
+				if( d > budget[i] * kNearShare || d < 3.0f * kUnitsPerMeter )
+					continue;
+				const float s = CampSpotScore( f.z - meanZ, gr.At( k ).linkCount, 0.0f, 20.0f, 100.0f );
+				if( s < 0.0f || g_badSpot[k] )
+					continue;
+				if( nTop < kTier2PerBot )
+				{
+					top[nTop] = k;
+					topS[nTop++] = s;
+				}
+				else
+				{
+					int w = 0;
+					for( int q = 1; q < kTier2PerBot; q++ )
+						if( topS[q] < topS[w] )
+							w = q;
+					if( s > topS[w] )
+					{
+						top[w] = k;
+						topS[w] = s;
+					}
+				}
+			}
+			for( int q = 0; q < nTop && nt2 < kMaxTierNodes; q++ )
+			{
+				bool dup = false;
+				for( int u = 0; u < nt2; u++ )
+					if( tier2[u] == top[q] )
+						dup = true;
+				if( !dup )
+					tier2[nt2++] = top[q];
+			}
+		}
+		Tier( tier2, nt2, "waypoint-near", kNearShare );
+		Tier( tier2, nt2, "waypoint-near", 1.0f );
+	}
+	// the groups: the bots of one spot (the cheapest route first, at most kGroupMax), then the bots with no spot in groups of their own (they hold where they are)
+	int grp[32], gSpot[32], ng = 0;
+	for( int i = 0; i < n; i++ )
+		grp[i] = -1;
+	for( int i = 0; i < n; i++ )
+	{
+		if( spotNode[i] < 0 || grp[i] >= 0 )
+			continue;
+		grp[i] = ng;
+		gSpot[ng++] = spotNode[i];
+	}
+	GroupPos rest[32];
+	int restIdx[32], nRest = 0;
+	for( int i = 0; i < n; i++ )
+		if( spotNode[i] < 0 )
+		{
+			rest[nRest] = pos[i];
+			restIdx[nRest++] = i;
+		}
+	int restGrp[32];
+	const int nRestGroups = MakeGroups( rest, nRest, restGrp );
+	for( int k = 0; k < nRest; k++ )
+		grp[restIdx[k]] = ng + restGrp[k];
+	for( int k = 0; k < nRestGroups; k++ )
+		gSpot[ng + k] = -1;
+	for( int i = 0; i < n; i++ )
+		if( spotNode[i] >= 0 )
+			for( int g = 0; g < ng; g++ )
+				if( gSpot[g] == spotNode[i] )
+					grp[i] = g;
+	ng += nRestGroups;
+	for( int i = 0; i < n; i++ )
+	{
+		costOf[ents[i]] = spotCostU[i];
+		if( spotNode[i] < 0 )
+			ALERT( at_console, "TFBOTZ nospot bot=%d start-node=%d budget=%.0f pos=%.0f,%.0f,%.0f\n", ents[i], startNode[i], budget[i], pos[i].x, pos[i].y, pos[i].z );
+	}
 	for( int g = 0; g < ng && g < kMaxGroups; g++ )
 	{
 		Group &G = g_group[g_nGroups];
 		G = Group();
 		G.id = g_nGroups;
 		Vector centre( 0, 0, 0 );
-		for( int i = 0; i < n; i++ )
-			if( grp[i] == g && G.n < 4 )
+		// the members, the cheapest route first
+		bool taken[32] = {};
+		while( G.n < 4 )
+		{
+			int pick = -1;
+			for( int i = 0; i < n; i++ )
+				if( grp[i] == g && !taken[i] && ( pick < 0 || spotCostU[i] < spotCostU[pick] ))
+					pick = i;
+			if( pick < 0 )
+				break;
+			taken[pick] = true;
+			G.members[G.n++] = ents[pick];
+			centre = centre + Vector( pos[pick].x, pos[pick].y, pos[pick].z );
+			if( gSpot[g] >= 0 )
 			{
-				G.members[G.n++] = ents[i];
-				centre = centre + Vector( pos[i].x, pos[i].y, pos[i].z );
+				G.score = spotScore[pick];
+				G.source = spotSrc[pick];
+				if( spotCostU[pick] > G.pathU )
+					G.pathU = spotCostU[pick];
 			}
+		}
 		if( G.n == 0 )
 			continue;
 		centre = centre * ( 1.0f / (float)G.n );
-		// the reference member whose way decides the spot: the one farthest from the others' centre first (a spot he can reach, all can), else the nearest one
-		int farM = 0, nearM = 0;
-		float farD = -1.0f, nearD = 1e9f;
-		for( int m = 0; m < G.n; m++ )
-		{
-			CBasePlayer *mp = PlayerAt( G.members[m] );
-			const float d = mp ? ( mp->pev->origin - centre ).Length() : 0.0f;
-			if( d > farD ) { farD = d; farM = m; }
-			if( d < nearD ) { nearD = d; nearM = m; }
-		}
-		// the route is judged at the slowest member's speed (a heavy weapon slows a bot), at a share of it (corners, doors)
-		float slowest = tf_speed::kBaseMaxSpeed;
-		for( int m = 0; m < G.n; m++ )
-		{
-			CBasePlayer *mp = PlayerAt( G.members[m] );
-			if( mp && mp->pev->maxspeed > 1.0f && mp->pev->maxspeed < slowest )
-				slowest = mp->pev->maxspeed;
-		}
-		const float runSpeed = slowest * kTravelShare;
-		G.source = "none";
-		G.node = -1;
-		for( int pass = 0; pass < 3 && G.node < 0 && nc > 0; pass++ )
-		{
-			CBasePlayer *ref = PlayerAt( G.members[pass == 0 ? farM : nearM] );
-			const float timeLeft = pass == 2 ? cdLeft * 3.0f : cdLeft;		// the last pass: the nearest spot whatever the time (the countdown is too short: the group stops where it is at 0)
-			const int fromNode = ref ? tf_nav_world::NearestReachableNode( FeetOf( ref ), tf_bot_nav::kMask, ref->edict()) : -1;
-			if( fromNode < 0 )
-			{
-				ALERT( at_console, "TFBOTZ nospot group=%d pass=%d from-node=-1 (the member stands off the waypoint graph)\n", G.id, pass );
-				continue;
-			}
-			const Vector rp = ref->pev->origin;
-			// the best few by the straight-line score, then the real path of each
-			struct P { int node; float score; };
-			P top[kTopSpots];
-			int nt = 0;
-			for( int c = 0; c < nc; c++ )
-			{
-				const int node = cands[c];
-				const Vector f = tf_nav_world::ToVector( gr.At( node ).floor );
-				bool taken = false;
-				for( int k = 0; k < g_nGroups; k++ )
-					if( g_group[k].node >= 0 && ( g_group[k].spot - f ).Length() < kSpotSeparationM * kUnitsPerMeter )
-						taken = true;
-				if( taken || tf_bot_nav::Component( node ) != tf_bot_nav::Component( fromNode ))
-					continue;
-				const float s = CampSpotScore( f.z - centre.z, gr.At( node ).linkCount, ( f - rp ).Length() * 1.3f, timeLeft, runSpeed );
-				if( s < 0.0f )
-					continue;
-				if( nt < kTopSpots )
-					top[nt++] = { node, s };
-				else
-				{
-					int w = 0;
-					for( int k = 1; k < kTopSpots; k++ )
-						if( top[k].score < top[w].score ) w = k;
-					if( s > top[w].score ) top[w] = { node, s };
-				}
-			}
-			int found = 0;
-			for( int k = 0; k < nt; k++ )
-			{
-				const Vector f = tf_nav_world::ToVector( gr.At( top[k].node ).floor );
-				if( tf_nav::FindPath( gr, fromNode, top[k].node, tf_bot_nav::kMask, nullptr, *scratch, *path ) != tf_nav::SearchResult::Found )
-					continue;
-				const float s = CampSpotScore( f.z - centre.z, gr.At( top[k].node ).linkCount, path->cost, timeLeft, runSpeed );
-				found++;
-				if( s >= 0.0f && ( G.node < 0 || ( pass == 2 ? path->cost < G.pathU : s > G.score )))		// the last pass: the nearest spot by route
-				{
-					G.node = top[k].node;
-					G.score = s;
-					G.pathU = path->cost;
-					G.spot = f;
-					G.source = source;
-				}
-			}
-			if( G.node < 0 )
-				ALERT( at_console, "TFBOTZ nospot group=%d pass=%d from-node=%d prelim=%d paths-found=%d time=%.0fs speed=%.0f\n", G.id, pass, fromNode, nt, found, timeLeft, runSpeed );
-		}
+		G.node = gSpot[g];
+		if( G.node >= 0 )
+			G.spot = tf_nav_world::ToVector( gr.At( G.node ).floor );
+		else
+			G.source = "none";
 		// the members' places: the spot node itself, then the nearest other nodes within 3 m at least 1.5 m apart, else a place abreast of the spot (all within 6 m of each other)
 		G.lookYaw = G.node >= 0 ? OpenYaw( G.spot ) : 0.0f;
 		Vector used[4];
@@ -271,6 +461,11 @@ void Build( void )
 					for( int u = 0; u < nu; u++ )
 						if(( used[u] - f ).Length() < 1.5f * kUnitsPerMeter )
 							tooNear = true;
+					if( g_badSpot[i] )
+						tooNear = true;
+					// P15ci.5b: the member must have a route to the place (a place it cannot walk to was the "unreachable" of the first runs)
+					if( !tooNear && nodeOfEnt[G.members[m]] >= 0 && tf_nav::FindPath( gr, nodeOfEnt[G.members[m]], i, tf_bot_nav::kMask, nullptr, *scratch, *path ) != tf_nav::SearchResult::Found )
+						tooNear = true;
 					if( !tooNear )
 					{
 						bestD = d;
@@ -314,6 +509,7 @@ void Build( void )
 			s.slot = m;
 			s.node = node;
 			s.pos = at;
+			s.cost = costOf[G.members[m]];
 			snprintf( list + strlen( list ), sizeof( list ) - strlen( list ), "%s%d", m ? "," : "", G.members[m] );
 		}
 		g_nGroups++;
@@ -321,7 +517,7 @@ void Build( void )
 	}
 	delete path;
 	tf_nav::DestroyScratch( scratch );
-	ALERT( at_console, "TFBOTZ groups serial=%d bots=%d groups=%d candidates=%d source=%s countdown=%.0f\n", g_serial, n, g_nGroups, nc, source, cdLeft );
+	ALERT( at_console, "TFBOTZ groups serial=%d bots=%d groups=%d candidates=%d source=%s countdown=%.0f searches=%d build-ms=%.1f\n", g_serial, n, g_nGroups, ncAll, source, cdLeft, searches, (float)( clock() - t0 ) * 1000.0f / (float)CLOCKS_PER_SEC );
 }
 
 void AssignLate( void )
@@ -365,6 +561,14 @@ void LevelStart( void )
 	g_inCd = g_over = g_built = false;
 	for( int i = 0; i < kMaxP; i++ )
 		g_slot[i] = Slot();
+	for( int i = 0; i < tf_nav::kMaxNodes; i++ )
+		g_badSpot[i] = false;
+}
+
+void NoteBadSpot( int node )
+{
+	if( node >= 0 && node < tf_nav::kMaxNodes )
+		g_badSpot[node] = true;
 }
 
 void Frame( void )
@@ -393,11 +597,14 @@ void Frame( void )
 	{
 		g_inCd = false;
 		g_over = true;
-		int reached = 0, total = 0, members = 0, membersAt = 0;
+		int reached = 0, total = 0, members = 0, membersAt = 0, strictAt = 0, noSpot = 0;
 		for( int g = 0; g < g_nGroups; g++ )
 		{
 			if( g_group[g].node < 0 )
+			{
+				noSpot += g_group[g].n;
 				continue;
+			}
 			total++;
 			bool all = true;
 			for( int m = 0; m < g_group[g].n; m++ )
@@ -407,16 +614,21 @@ void Frame( void )
 				if( p && p->IsAlive() && b )
 				{
 					members++;
+					if( b->ZombieHoldDistM( p ) <= kArriveU / kUnitsPerMeter )
+						strictAt++;
 					if( b->ZombieArrived())
 						membersAt++;
 					else
+					{
 						all = false;
+						b->ZombieLateLog( p );
+					}
 				}
 			}
 			if( all )
 				reached++;
 		}
-		ALERT( at_console, "TFBOTZ countdown-end serial=%d groups=%d with-spot=%d all-at-spot=%d members=%d members-at-spot=%d\n", g_serial, g_nGroups, total, reached, members, membersAt );
+		ALERT( at_console, "TFBOTZ countdown-end serial=%d groups=%d with-spot=%d all-at-spot=%d members=%d members-at-spot=%d strict-at-place=%d no-spot=%d percent=%d\n", g_serial, g_nGroups, total, reached, members, membersAt, strictAt, noSpot, members > 0 ? membersAt * 100 / members : 0 );
 	}
 	if( g_inCd && !g_built && now >= g_cdStart + 0.5f )
 		Build();
@@ -435,6 +647,7 @@ const Group *GroupById( int id ) { return ( id >= 0 && id < g_nGroups ) ? &g_gro
 int GroupOf( int e ) { return ( e > 0 && e < kMaxP && g_slot[e].serial == g_serial ) ? g_slot[e].group : -1; }
 int MemberSlot( int e ) { return ( e > 0 && e < kMaxP && g_slot[e].serial == g_serial ) ? g_slot[e].slot : -1; }
 Vector MemberPos( int e ) { return ( e > 0 && e < kMaxP && g_slot[e].serial == g_serial ) ? g_slot[e].pos : Vector( 0, 0, 0 ); }
+float MemberCostU( int e ) { return ( e > 0 && e < kMaxP && g_slot[e].serial == g_serial ) ? g_slot[e].cost : 0.0f; }
 int MemberNode( int e ) { return ( e > 0 && e < kMaxP && g_slot[e].serial == g_serial ) ? g_slot[e].node : -1; }
 int GroupSize( int g ) { return ( g >= 0 && g < g_nGroups ) ? g_group[g].n : 0; }
 
@@ -477,6 +690,12 @@ float CTfBot::ZombieHoldDistM( CBasePlayer *pl ) const
 	return ( m_zHoldPos - FeetOf( pl )).Length2D() / kUnitsPerMeter;
 }
 
+void CTfBot::ZombieLateLog( CBasePlayer *pl ) const
+{
+	ALERT( at_console, "TFBOTZ late bot=%d group=%d dist=%.1fm task=%s follower=%d pathdone=%d planfails=%d speed=%.0f maxspeed=%.0f hold-node=%d cost=%.0f\n", m_index, m_zGroup, ZombieHoldDistM( pl ), TaskName(),
+		m_follower.Active() ? 1 : 0, m_zPathDone ? 1 : 0, m_zPlanFails, pl->pev->velocity.Length2D(), pl->pev->maxspeed, m_zHoldNode, tf_bot_zombie_server::MemberCostU( m_index ));
+}
+
 void CTfBot::ZombieSetHold( CBasePlayer *pl, const Vector &pos, int node )
 {
 	m_zHoldPos = pos;
@@ -485,6 +704,7 @@ void CTfBot::ZombieSetHold( CBasePlayer *pl, const Vector &pos, int node )
 	m_zArrived = ( pos - FeetOf( pl )).Length2D() <= kArriveU;
 	m_zPathDone = false;
 	m_zPlanFails = 0;
+	m_zBlockedSince = -1.0f;
 	m_follower.Clear();
 	m_goalNode = -1;
 	m_replanAt = 0.0f;
@@ -666,7 +886,17 @@ bool CTfBot::ZombieHumanMove( CBasePlayer *pl, float dt )
 	}
 	if( !m_zArrived )
 	{
-		bool arrived = d2 <= kArriveU;
+		// P15ci.5b: held up by its mates (slow, within kBlockedArriveM of its place for kBlockedArriveS) is at its place
+		const float speed = pl->pev->velocity.Length2D();
+		if( d2 <= kBlockedArriveM * kUnitsPerMeter && speed < kBlockedSpeedU )
+		{
+			if( m_zBlockedSince < 0.0f )
+				m_zBlockedSince = gpGlobals->time;
+		}
+		else
+			m_zBlockedSince = -1.0f;
+		bool arrived = ArrivedAtPlace( d2, speed, m_zBlockedSince >= 0.0f ? gpGlobals->time - m_zBlockedSince : 0.0f, kArriveU );
+		const bool blockedArrival = arrived && d2 > kArriveU;
 		if( !arrived && !m_zPathDone )
 		{
 			if( !WalkTo( pl, m_zHoldPos, dt, false ))
@@ -681,6 +911,7 @@ bool CTfBot::ZombieHumanMove( CBasePlayer *pl, float dt )
 				m_zPlanFails++;
 				if( m_zPlanFails >= kPlanTries )
 				{
+					tf_bot_zombie_server::NoteBadSpot( m_zHoldNode );
 					ALERT( at_console, "TFBOTZ unreachable bot=%d group=%d node=%d dist=%.1fm tries=%d\n", m_index, m_zGroup, m_zHoldNode, d2 / kUnitsPerMeter, m_zPlanFails );
 					ZombieSetHold( pl, FeetOf( pl ), -1 );
 					m_zArrived = true;
@@ -703,7 +934,7 @@ bool CTfBot::ZombieHumanMove( CBasePlayer *pl, float dt )
 		m_follower.Clear();
 		m_goalNode = -1;
 		m_state = Roam::Hold;
-		ALERT( at_console, "TFBOTZ arrive bot=%d group=%d node=%d dist=%.1fm crouch=%d countdown=%d\n", m_index, m_zGroup, m_zHoldNode, d2 / kUnitsPerMeter, m_zCrouch ? 1 : 0, tf_zombie_server::CountdownLeft());
+		ALERT( at_console, "TFBOTZ arrive bot=%d group=%d node=%d dist=%.1fm crouch=%d countdown=%d blocked=%d cost=%.0f\n", m_index, m_zGroup, m_zHoldNode, d2 / kUnitsPerMeter, m_zCrouch ? 1 : 0, tf_zombie_server::CountdownLeft(), blockedArrival ? 1 : 0, tf_bot_zombie_server::MemberCostU( m_index ));
 	}
 	// at the spot: stand or crouch, look toward the group's open approach and sweep a little
 	const tf_bot_zombie_server::Group *G = tf_bot_zombie_server::GroupById( m_zGroup );

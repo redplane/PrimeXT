@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "server_weapon_layer_impl.h"
 #include "tf_killcam_server.h"
 #include "tf_damage_bits.h"	// P15cd.2
+#include "tf_zombie_server.h"	// P15ci.5b: the zombie-hit log of a frag
 
 namespace
 {
@@ -227,7 +228,26 @@ static void TF_FragBlast( CPlayerGrenade &g, const tf_grenade::Def &def, const V
 		WRITE_BYTE( TE_EXPLFLAG_NOSOUND );	// the type's own explosion sound is played by Explode
 	MESSAGE_END();
 
+	// P15ci.5b: the living zombies in the blast and their health before it (the log line below shows what the frag took from each)
+	int zIdx[32];
+	float zHp[32];
+	int nz = 0;
+	for( int i = 1; i <= gpGlobals->maxClients && nz < 32; i++ )
+	{
+		CBasePlayer *z = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( z && z->IsPlayer() && z->IsAlive() && tf_zombie_server::IsZombie( z ) && ( z->pev->origin - center ).Length() <= def.blastRadius )
+		{
+			zIdx[nz] = i;
+			zHp[nz++] = z->pev->health;
+		}
+	}
 	::RadiusDamage( center, g.pev, owner, def.maxDamage, def.blastRadius, CLASS_NONE, bitsDamageType | DMG_NEVERGIB );
+	for( int k = 0; k < nz; k++ )
+	{
+		CBasePlayer *z = (CBasePlayer *)UTIL_PlayerByIndex( zIdx[k] );
+		if( z )
+			ALERT( at_console, "TFGREN zombie-hit zombie=%d owner=%d dist=%.0f hp=%.0f->%.0f damage=%.0f\n", zIdx[k], owner ? ENTINDEX( ENT( owner )) : 0, ( z->pev->origin - center ).Length(), zHp[k], z->pev->health, zHp[k] - z->pev->health );
+	}
 
 	CBaseEntity *pEntity = CBaseEntity::Instance( pTrace->pHit );
 	if( pEntity && GET_MODEL_PTR( pEntity->edict()))

@@ -4200,6 +4200,89 @@ void TestGrenadeHumanGuard( void )
 	Check( !GrenadeHumanGuard( nan, 1, 240.0f ), "grenade guard: an unknown distance blocks" );
 }
 
+// P15ci.5b (gap 2): the spot is chosen first and every bot is assigned to a spot it can reach in the countdown
+void TestSpotAssignment( void )
+{
+	Check( SpotBudgetU( 133.0f, 20.0f ) == 133.0f * kSpotTravelShare * ( 20.0f - kSpotStartupS ), "spot budget: the run speed, the travel share, the countdown after the start-up" );
+	Check( SpotBudgetU( 133.0f, kSpotStartupS ) == 0.0f && SpotBudgetU( 133.0f, 1.0f ) == 0.0f && SpotBudgetU( 0.0f, 20.0f ) == 0.0f && SpotBudgetU( NAN, 20.0f ) == 0.0f && SpotBudgetU( 133.0f, NAN ) == 0.0f && SpotBudgetU( -5.0f, 20.0f ) == 0.0f, "spot budget: no time, no speed or NaN: 0" );
+	Check( ArrivedAtPlace( 20.0f, 150.0f, 0.0f, 32.0f ) && ArrivedAtPlace( 32.0f, 150.0f, 0.0f, 32.0f ) && !ArrivedAtPlace( 33.0f, 150.0f, 0.0f, 32.0f ), "arrived at the place: within the arrival radius, running or not" );
+	Check( ArrivedAtPlace( 60.0f, 5.0f, kBlockedArriveS, 32.0f ) && !ArrivedAtPlace( 60.0f, 5.0f, kBlockedArriveS - 0.1f, 32.0f ) && !ArrivedAtPlace( 60.0f, 80.0f, 5.0f, 32.0f ), "arrived at the place: held up (slow) near it for a second counts, a runner or a short wait does not" );
+	Check( ArrivedAtPlace( kBlockedArriveM * kUnitsPerMeter, 0.0f, 2.0f, 32.0f ) && !ArrivedAtPlace( kBlockedArriveM * kUnitsPerMeter + 5.0f, 0.0f, 9.0f, 32.0f ), "arrived at the place: held up counts only within kBlockedArriveM" );
+	Check( !ArrivedAtPlace( NAN, 0.0f, 9.0f, 32.0f ) && !ArrivedAtPlace( -1.0f, 0.0f, 9.0f, 32.0f ) && !ArrivedAtPlace( 60.0f, NAN, 9.0f, 32.0f ) && !ArrivedAtPlace( 60.0f, 0.0f, NAN, 32.0f ), "arrived at the place: NaN or a negative distance is not arrived" );
+	// 5 bots, 3 spots: spot 0 is far from everyone but bot 4, spots 1 and 2 are near bots 0..3
+	const GroupPos cand[3] = { { 0, 0, 0 }, { 1000, 0, 0 }, { 2000, 0, 0 } };
+	const float score[3] = { 9.0f, 5.0f, 4.0f };
+	const float bud[5] = { 1500.0f, 1500.0f, 1500.0f, 1500.0f, 1500.0f };
+	const float inf = -1.0f;
+	const float cost[15] = {
+		inf, 400.0f, 1400.0f,		// bot 0
+		inf, 300.0f, 1300.0f,		// bot 1
+		inf, 500.0f, 1000.0f,		// bot 2
+		inf, 600.0f, 1600.0f,		// bot 3 (spot 2 is over its budget)
+		200.0f, inf, inf };		// bot 4
+	int spot[5] = { -1, -1, -1, -1, -1 };
+	int n = AssignSpots( cost, 5, 3, cand, score, bud, kGroupMax, 6.0f * kUnitsPerMeter, nullptr, 0, spot );
+	Check( n == 5 && spot[4] == 0 && spot[0] == 1 && spot[1] == 1 && spot[2] == 1 && spot[3] == 1, "assign spots: the spot with the most reachable bots first, at most 4, the cheapest routes first" );
+	int s2[5] = { -1, -1, -1, -1, -1 };
+	n = AssignSpots( cost, 5, 3, cand, score, bud, 2, 6.0f * kUnitsPerMeter, nullptr, 0, s2 );
+	Check( n == 4 && s2[1] == 1 && s2[0] == 1 && s2[4] == 0 && s2[2] == 2 && s2[3] == -1, "assign spots: a group of 2 at most: the cheapest two take spot 1, the next takes spot 2" );
+	const float tight[5] = { 350.0f, 250.0f, 450.0f, 550.0f, 250.0f };
+	int s3[5] = { -1, -1, -1, -1, -1 };
+	n = AssignSpots( cost, 5, 3, cand, score, tight, 4, 6.0f * kUnitsPerMeter, nullptr, 0, s3 );
+	Check( n == 1 && s3[4] == 0 && s3[0] == -1 && s3[1] == -1 && s3[2] == -1 && s3[3] == -1, "assign spots: a bot never goes to a spot beyond its own budget (the rest keep -1)" );
+	int s4[5] = { -1, -1, -1, -1, -1 };
+	const GroupPos taken[1] = { { 1000, 100, 0 } };
+	n = AssignSpots( cost, 5, 3, cand, score, bud, 4, 6.0f * kUnitsPerMeter, taken, 1, s4 );
+	Check( s4[0] != 1 && s4[1] != 1 && s4[2] == 2 && s4[4] == 0, "assign spots: a spot within the separation of a taken one is not offered" );
+	int s5[5] = { -1, 1, -1, -1, -1 };
+	n = AssignSpots( cost, 5, 3, cand, score, bud, 4, 6.0f * kUnitsPerMeter, nullptr, 0, s5 );
+	Check( s5[1] == 1 && n == 3 && s5[0] == 2 && s5[2] == 2 && s5[3] == -1 && s5[4] == 0, "assign spots: an earlier assignment is kept and its spot not offered again" );
+	int s6[2] = { -1, -1 };
+	Check( AssignSpots( nullptr, 2, 3, cand, score, bud, 4, 100.0f, nullptr, 0, s6 ) == 0 && AssignSpots( cost, 0, 3, cand, score, bud, 4, 100.0f, nullptr, 0, s6 ) == 0 && AssignSpots( cost, 2, 3, cand, score, bud, 0, 100.0f, nullptr, 0, s6 ) == 0 && AssignSpots( cost, 2, 3, cand, score, bud, 4, 100.0f, nullptr, 0, nullptr ) == 0, "assign spots: no input, no bots, no capacity: nothing" );
+	const float nanScore[3] = { NAN, 5.0f, -1.0f };
+	int s7[5] = { -1, -1, -1, -1, -1 };
+	n = AssignSpots( cost, 5, 3, cand, nanScore, bud, 4, 100.0f, nullptr, 0, s7 );
+	Check( n == 4 && s7[4] == -1, "assign spots: a NaN or negative spot score is never used" );
+}
+
+// P15ci.5b: the zombie opportunity of a throw (a human bot of a Zombie match, a zombie in view or not)
+void TestZombieThrow( void )
+{
+	Check( ZombieAimDistU( kZombieThrowMinU - 1.0f ) < 0.0f && ZombieAimDistU( 0.0f ) < 0.0f && ZombieAimDistU( -50.0f ) < 0.0f, "zombie throw: nearer than the blast margin, no throw" );
+	Check( ZombieAimDistU( kZombieThrowMinU ) == kZombieThrowMinU && ZombieAimDistU( 400.0f ) == 400.0f && ZombieAimDistU( kZombieReachU ) == kZombieReachU, "zombie throw: within the reach the aim point is the zombie" );
+	Check( ZombieAimDistU( kZombieReachU + 1.0f ) == kZombieLandU && ZombieAimDistU( kZombieThrowMaxU ) == kZombieLandU, "zombie throw: beyond the reach the aim point is kZombieLandU out on the line to him" );
+	Check( ZombieAimDistU( kZombieThrowMaxU + 1.0f ) < 0.0f && ZombieAimDistU( 5000.0f ) < 0.0f && ZombieAimDistU( NAN ) < 0.0f && ZombieAimDistU( INFINITY ) < 0.0f, "zombie throw: too far, NaN or infinite: no throw" );
+	Check( kZombieThrowMinU >= 315.0f + kFragSafetyMargin && kZombieLandU >= kZombieThrowMinU && kZombieLandU <= kZombieReachU, "zombie throw: the window keeps the frag's blast radius plus the margin, the landing is inside the reach" );
+	Check( GrenadeOverGun( GunVsGrenadeIn{ Opportunity::Zombie, true } ) && GrenadeOverGun( GunVsGrenadeIn{ Opportunity::Zombie, false } ) && GrenadeOverGun( GunVsGrenadeIn{ Opportunity::Zombie, true, true } ), "zombie throw: a grenade beats the gun, in view or not, shooting or not" );
+	Check( !strcmp( OpportunityName( Opportunity::Zombie ), "zombie" ), "zombie throw: the opportunity name" );
+	Check( ZombieFragWorks( 0.0f ) && ZombieFragWorks( 68.75f ) && ZombieFragWorks( kZombieSlowU ) && !ZombieFragWorks( kZombieSlowU + 1.0f ) && !ZombieFragWorks( 250.0f ), "zombie throw: a frag is for a zombie at most kZombieSlowU u/s (a stalking one), a runner gets the flashbang" );
+	Check( !ZombieFragWorks( NAN ) && !ZombieFragWorks( -1.0f ) && kZombieSlowU > 68.75f && kZombieSlowU < 147.5f && kZombieLeadS > 0.0f, "zombie throw: NaN or negative speed: no frag; the slow limit is above a walk and below a run" );
+	GrenadeIn g = {};
+	g.live = true;
+	g.opp = Opportunity::Zombie;
+	g.willRoll = true;
+	g.hasFrag = g.fragLanding = true;
+	g.hasFlash = g.flashLanding = true;
+	g.willPush = false;
+	Check( DecideGrenade( g ) == GrenadeKind::Frag, "zombie throw: a frag first (both ready)" );
+	g.fragCooldown = true;
+	Check( DecideGrenade( g ) == GrenadeKind::Flash, "zombie throw: the frag cooling down, the flashbang" );
+	g.flashLanding = false;
+	Check( DecideGrenade( g ) == GrenadeKind::None, "zombie throw: no flash landing either: none" );
+	g.fragCooldown = false;
+	g.fragLanding = false;
+	g.flashLanding = true;
+	Check( DecideGrenade( g ) == GrenadeKind::Flash, "zombie throw: no frag landing, a flashbang landing: the flashbang" );
+	g.hasFlash = false;
+	Check( DecideGrenade( g ) == GrenadeKind::None, "zombie throw: nothing ready: none" );
+	g.hasFrag = g.fragLanding = true;
+	g.willRoll = false;
+	Check( DecideGrenade( g ) == GrenadeKind::None, "zombie throw: the roll lost: none" );
+	g.willRoll = true;
+	g.frozen = true;
+	Check( DecideGrenade( g ) == GrenadeKind::None, "zombie throw: a frozen round: none" );
+}
+
 // ---- P15ci.6: the zombie bots ----
 void TestZombiePhase( void )
 {
@@ -4426,6 +4509,8 @@ void BotSelfTest_f( void )
 	TestZombieModeWant();
 	TestZombieGroups();
 	TestGrenadeHumanGuard();
+	TestZombieThrow();		// P15ci.5b
+	TestSpotAssignment();
 	TestZombiePhase();		// P15ci.6
 	TestPickIsolatedHuman();
 	TestPickSwarmTarget();

@@ -266,6 +266,7 @@ public:
 	bool ZombieGrouped( void ) const { return m_zGrouped; }
 	int ZombieBackSteps( void ) const { return m_zBackSteps; }
 	bool ZombieArrived( void ) const { return m_zArrived; }
+	void ZombieLateLog( CBasePlayer *pl ) const;		// P15ci.5b: the countdown ended and this member is not at its place: why
 	tf_bot::Personality BasePersonality( void ) const { return m_basePersonality; }
 	float ZombieHoldDistM( CBasePlayer *pl ) const;		// metres from the hold position (0 = none)
 	// P15ci.6: the zombie bots (tf_bot_zombie_ai_run.cpp; the pure rules game_shared/bot/tf_bot_zombie.h, the team tf_bot_zombie_team.cpp)
@@ -420,6 +421,7 @@ private:
 	tf_bot::HumanRole m_zRole = tf_bot::HumanRole::None;
 	int m_zGroup = -1, m_zInfectedRounds = 0, m_zInfectedSerial = -1, m_zSerial = -1, m_zRolledSerial = -1, m_zBackSteps = 0, m_zHoldNode = -1, m_zHuntEnt = 0;
 	int m_zPlanFails = 0;
+	float m_zBlockedSince = -1.0f;		// P15ci.5b: since when this bot has been held up near its place (-1 none)
 	bool m_zPathDone = false, m_zRerolled = false, m_zGrouped = false, m_zArrived = false, m_zHasHold = false, m_zCrouch = false, m_zWasHuman = false;
 	Vector m_zHoldPos = Vector( 0, 0, 0 );
 	float m_zBackLogAt = -100.0f, m_zModeLogAt = -100.0f, m_zHuntLogAt = -100.0f, m_zHuntAt = -100.0f;
@@ -655,7 +657,7 @@ private:
 	bool m_oppWon = false;
 public:
 	// P15ba.11: where the opportunities die (counts since the last round give, logged by GiveRoundGrenades)
-	struct GrenStats { int evals = 0, seen = 0, huntTask = 0, huntKnown = 0, missionMove = 0, routeKnown = 0, duel = 0, formed[8] = {}, visibleOut = 0, rollWon = 0, rollLost = 0, failWait = 0, cooldown = 0, fragOk = 0, fragNo = 0, flashOk = 0, flashNo = 0, planned = 0, knownAny = 0;
+	struct GrenStats { int evals = 0, seen = 0, huntTask = 0, huntKnown = 0, missionMove = 0, routeKnown = 0, duel = 0, formed[9] = {}, visibleOut = 0, rollWon = 0, rollLost = 0, failWait = 0, cooldown = 0, fragOk = 0, fragNo = 0, flashOk = 0, flashNo = 0, planned = 0, knownAny = 0;
 		int fr[8] = {}, fl[10] = {}, sa[8] = {}; };		// sa: SolveAim failures (range no-impact not-flat entity error)		// fr: frag rejects (water self-blast team-blast no-aim no-blast-line blocked-roll short-impact), fl: flash candidates rejected (unreach enemy-blind team bot-sees aim impact roll)
 	GrenStats m_gs;
 private:
