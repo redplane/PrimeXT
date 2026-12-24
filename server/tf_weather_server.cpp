@@ -13,9 +13,12 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "tf_weather_server.h"
 #include "tf_weather_maps.h"
+#include "tf_weather_skies.h"
 #include "user_messages.h"
 #include <string.h>
 #include <stdio.h>
+#include <ctype.h>
+#include <vector>
 
 namespace tf_weather_server
 {
@@ -42,6 +45,15 @@ Family g_modeFamily = Family::Sp;
 bool g_multiplayer = false;
 unsigned short g_devSeed = 0;
 std::string g_mapName;
+
+// P15ck.3: the sky of the plan
+constexpr int kMaxSlots = 32;
+bool g_skyListed = false;
+bool g_installed[kMaxSlots];		// per catalogue slot: all six faces are in gfx/env (listed once per map load)
+bool g_missingLogged[kMaxSlots];	// "sky-missing" is logged once per slot per map
+std::string g_skyName;			// what the plan shows: "tf_dusk2" or "map:<name>"
+bool g_skyFallback = false;		// the pool had candidates and none is installed
+bool g_skyDarkened = false;		// the sky is drawn darker by the time of day (flag kFlagSkyDarkened)
 
 bool LoadMapsFile( void )
 {
@@ -70,9 +82,84 @@ bool LoadMapsFile( void )
 void LogPlan( const Plan &p )
 {
 	const std::string fix = CorrectionsText( p.corrections );
-	ALERT( at_console, "TFWEATHER map=%s family=%s time=%s sky=map:%s precip=%s fog=%s storm=%d seed=%d why=%s%s%s\n",
-		g_mapName.c_str(), FamilyName( p.family ), TimeName( p.time ), g_mapSky.c_str(), PrecipName( p.precip ), FogName( p.fog ),
-		p.storm ? 1 : 0, (int)p.seed, WhyName( p.why ), fix.empty() ? "" : " fix=", fix.c_str() );
+	const std::string sky = g_skyName.empty() ? "map:" + g_mapSky : g_skyName;
+	ALERT( at_console, "TFWEATHER map=%s family=%s time=%s sky=%s precip=%s fog=%s storm=%d seed=%d why=%s%s%s%s\n",
+		g_mapName.c_str(), FamilyName( p.family ), TimeName( p.time ), sky.c_str(), PrecipName( p.precip ), FogName( p.fog ),
+		p.storm ? 1 : 0, (int)p.seed, WhyName( p.why ), g_skyFallback ? " fallback=1" : "", fix.empty() ? "" : " fix=", fix.c_str() );
+}
+
+// D3.5: which slots are installed: the six tf_<slot><side>.tga faces are listed in gfx/env (letter case ignored). Listed once per map load.
+void ListInstalledSkies( void )
+{
+	for( int i = 0; i < kMaxSlots; i++ )
+		g_installed[i] = g_missingLogged[i] = false;
+	std::vector<std::string> names;
+	int num = 0;
+	char **files = GET_FILES_LIST( "gfx/env/tf_*", &num, 0 );
+	for( int i = 0; files && i < num; i++ )
+	{
+		if( !files[i] )
+			continue;
+		std::string n = files[i];
+		const size_t slash = n.find_last_of( "/\\" );
+		if( slash != std::string::npos )
+			n = n.substr( slash + 1 );
+		for( size_t c = 0; c < n.size(); c++ )
+			n[c] = (char)tolower( (unsigned char)n[c] );
+		names.push_back( n );
+	}
+	const int count = tf_weather_skies::SlotCount() < kMaxSlots ? tf_weather_skies::SlotCount() : kMaxSlots;
+	for( int s = 0; s < count; s++ )
+	{
+		bool all = true;
+		for( int side = 0; side < tf_weather_skies::kSideCount && all; side++ )
+		{
+			const std::string want = std::string( tf_weather_skies::SlotAt( s ).name ) + tf_weather_skies::SideName( side ) + ".tga";
+			bool found = false;
+			for( size_t k = 0; k < names.size() && !found; k++ )
+				found = names[k] == want;
+			all = found;
+		}
+		g_installed[s] = all;
+	}
+	g_skyListed = true;
+}
+
+// D3.4: sets sv_skyname to the plan's sky (an installed slot of its pool) or the map's own sky; the engine never gets a name whose faces are missing
+void ApplySky( void )
+{
+	g_skyName.clear();
+	g_skyFallback = false;
+	g_skyDarkened = false;
+	if( !tf_weather_rules::Active( g_plan ))
+		return;
+	if( !g_skyListed )
+		ListInstalledSkies();
+	const std::vector<int> candidates = tf_weather_skies::PoolFor( g_plan, g_bans.urban );
+	std::vector<int> missing;
+	const int slot = tf_weather_skies::Pick( candidates, g_installed, g_plan.seed, &missing, &g_skyFallback );
+	for( size_t i = 0; i < missing.size(); i++ )
+		if( missing[i] < kMaxSlots && !g_missingLogged[missing[i]] )
+		{
+			g_missingLogged[missing[i]] = true;
+			ALERT( at_console, "TFWEATHER sky-missing=%s\n", tf_weather_skies::SlotAt( missing[i] ).name );
+		}
+	const char *cur = CVAR_GET_STRING( "sv_skyname" );
+	if( slot >= 0 )
+	{
+		const tf_weather_skies::Slot &s = tf_weather_skies::SlotAt( slot );
+		g_skyName = s.name;
+		g_skyDarkened = s.darkenByTime;
+		if( !cur || strcmp( cur, s.name ))
+			CVAR_SET_STRING( "sv_skyname", s.name );
+		NoteSkyWritten( s.name );
+		return;
+	}
+	// the map's own sky: restored when an earlier plan of this map (a test command) wrote another one; darkened by the time of day when the plan wants darkness
+	g_skyDarkened = g_skyFallback && g_plan.time != TimeOfDay::Original;
+	if( !g_mapSky.empty() && ( !cur || g_mapSky != cur ))
+		CVAR_SET_STRING( "sv_skyname", g_mapSky.c_str() );
+	NoteSkyWritten( nullptr );
 }
 
 // D2.9: the map's own sky: sv_skyname, unless it still holds what this module wrote for the previous map (a map without a skyname key)
@@ -81,7 +168,11 @@ void RememberMapSky( void )
 	const char *cur = CVAR_GET_STRING( "sv_skyname" );
 	std::string now = cur ? cur : "";
 	if( !g_lastWrittenSky.empty() && now == g_lastWrittenSky )
-		now = g_savedSky;
+	{
+		now = g_savedSky;	// the stale sky of the previous map: put the map's own back (single-player, Off and the map without a skyname key)
+		if( !now.empty() )
+			CVAR_SET_STRING( "sv_skyname", now.c_str() );
+	}
 	g_mapSky = now;
 	g_lastWrittenSky.clear();
 	g_savedSky = now;
@@ -101,6 +192,7 @@ void BeginMap( const tf_game_mode::Resolution &res, bool multiplayer )
 	g_mapName = STRING( gpGlobals->mapname );
 	g_mapFog = 0;
 	g_bans = Bans();
+	g_skyListed = false;
 	RememberMapSky();
 
 	// the vote's one-shot answer is read and cleared on every map load, single-player included
@@ -171,6 +263,7 @@ void BeginMap( const tf_game_mode::Resolution &res, bool multiplayer )
 	if( g_plan.corrections & kBanned )
 		ALERT( at_console, "TFWEATHER ban map=%s kind=%s\n", g_mapName.c_str(), wc::SettingWord( in.kind ));
 
+	ApplySky();
 	LogPlan( g_plan );
 }
 
@@ -190,10 +283,14 @@ void NoteSkyWritten( const char *written )
 	g_lastWrittenSky = written ? written : "";
 }
 
+const std::string &SkyName( void ) { return g_skyName; }
+bool SkyDarkened( void ) { return g_skyDarkened; }
+bool SkyFallback( void ) { return g_skyFallback; }
+
 static void WritePlan( const Plan &p, CBasePlayer *pl )
 {
 	unsigned char b[kWireBytes];
-	Encode( p, 0, b );
+	Encode( p, g_skyDarkened ? kFlagSkyDarkened : 0, b );
 	if( pl )
 		MESSAGE_BEGIN( MSG_ONE, gmsgTFWeather, NULL, pl->edict() );
 	else
@@ -218,9 +315,44 @@ void Broadcast( void )
 }
 
 #ifdef TF_DEV_TESTS
+bool SkyInstalled( int slot )
+{
+	if( !g_skyListed )
+		ListInstalledSkies();
+	return slot >= 0 && slot < kMaxSlots && slot < tf_weather_skies::SlotCount() && g_installed[slot];
+}
+
+// tf_dev_weather_sky: shows one slot (or the map's own sky for -1) whatever the plan says; the plan itself is kept. Returns false for a slot that is not installed.
+bool DevForceSky( int slot )
+{
+	if( slot >= 0 )
+	{
+		if( !SkyInstalled( slot ))
+			return false;
+		const tf_weather_skies::Slot &s = tf_weather_skies::SlotAt( slot );
+		g_skyName = s.name;
+		g_skyDarkened = s.darkenByTime;
+		CVAR_SET_STRING( "sv_skyname", s.name );
+		NoteSkyWritten( s.name );
+	}
+	else
+	{
+		g_skyName.clear();
+		g_skyDarkened = false;
+		if( !g_mapSky.empty() )
+			CVAR_SET_STRING( "sv_skyname", g_mapSky.c_str() );
+		NoteSkyWritten( nullptr );
+	}
+	g_skyFallback = false;
+	LogPlan( g_plan );
+	Broadcast();
+	return true;
+}
+
 void DevApply( const Plan &p )
 {
 	g_plan = p;
+	ApplySky();
 	LogPlan( g_plan );
 	Broadcast();
 }

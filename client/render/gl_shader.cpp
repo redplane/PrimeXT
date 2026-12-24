@@ -311,6 +311,7 @@ static uniformTable_t glsl_uniformTable[] =
 { "u_LightScale",		UT_LIGHTSCALE,		UFL_GLOBAL_PARM },
 { "u_LightThreshold",	UT_LIGHTTHRESHOLD,		UFL_GLOBAL_PARM },
 { "u_NumVisibleModels",	UT_NUMVISIBLEMODELS,	UFL_GLOBAL_PARM },
+{ "u_SkyBrightness",	UT_SKYBRIGHTNESS,	0 },
 { "u_Undefined",		UT_UNDEFINED,		0 },
 };
 
