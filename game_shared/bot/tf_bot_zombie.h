@@ -1,5 +1,6 @@
 /*
-tf_bot_zombie.h - Tactical Force P15ci.5: the human-side bots of a Zombie match (engine-free, both DLLs)
+tf_bot_zombie.h - Tactical Force P15ci.5 / P15ci.6: the bots of a Zombie match (engine-free, both DLLs)
+P15ci.6 (end of the file): the team phase (surprise or swarm), the target choices, the gather and rush, flee and heal, the last stand and the skill rule of the zombie bots.
 The personality names, the hunt-or-hold roll, the drift of a neutral bot that was infected twice, the camp spot score, the groups, "grouped or alone", the back-away rule, the fire mode
 a grouped or lone bot wants and the guard of a grenade against the humans near its aim point. Server side: server/bot/tf_bot_zombie_server.h and tf_bot_zombie_run.cpp.
 See TACTICAL_FORCE.md "Bots in a Zombie match (P15ci.5)".
@@ -38,4 +39,31 @@ bool GrenadeHumanGuard( const float *humanDistU, int n, float radiusU );	// true
 // D5.4: groups of at most kGroupMax: the first unassigned bot and its nearest unassigned bots (the order of the array decides ties). group[i] = 0..; returns the number of groups
 struct GroupPos { float x, y, z; };
 int MakeGroups( const GroupPos *p, int n, int *group );
+
+// ---- P15ci.6: the zombie bots (D6.1 - D6.6). Server side: server/bot/tf_bot_zombie_team.cpp (the team) and tf_bot_zombie_ai_run.cpp (one bot) ----
+constexpr float kSwarmShare = 0.40f, kStalkWalkM = 20.0f, kZombieRushM = 5.0f, kSprintRushM = 15.0f;		// Z31, D6.2, D6.6 (kRushM is the weapon tactics' own)
+constexpr float kFleeShare = 0.30f, kHealResumeShare = 0.80f, kNoFleePassM = 5.0f, kCorneredM = 3.0f, kGatherMaxSeconds = 10.0f, kHealInterruptM = 10.0f;	// Z32, D6.4, D6.5, D6.3
+constexpr int kSwarmMinAtGather = 3, kFleePercent = 30, kHealResumePercent = 80;		// the same shares in whole percent (the rules compare integers)
+constexpr float kGatherNearM = 6.0f, kGatherMinFromGroupM = 10.0f, kGatherMaxFromGroupM = 25.0f, kGrenadeAvoidM = 1.0f, kGrenadeKeepM = 2.0f;	// D6.3, D6.6a (the frag's radius plus a metre; 2 m of the target)
+enum class ZombiePhase : unsigned char { Surprise = 0, Swarm };
+enum class ZombieState : unsigned char { Roam = 0, Stalk, Gather, Rush, Flee, Heal, LastStand };
+// D6.1: Surprise below kSwarmShare of the living players (zombies and humans alive), else Swarm. A 1-player hysteresis: from Swarm back to Surprise only when the zombies are below 40 % of the living
+// minus one player; no living player -> Surprise. A negative count counts as 0.
+ZombiePhase ZombiePhaseFor( int zombiesAlive, int livingPlayers, ZombiePhase previous );
+const char *ZombiePhaseName( ZombiePhase p );			// "surprise" "swarm"
+const char *ZombieStateName( ZombieState s );			// "roam" "stalk" "gather" "rush" "flee" "heal" "laststand"
+struct HumanSeen { int id; int matesWithin6m; float pathU; };
+int PickIsolatedHuman( const HumanSeen *h, int n );		// D6.2: the id of the human with the fewest mates within 6 m, ties by the shortest path (a NaN or negative path is the longest); -1 none
+struct GroupSeen { int id; int humans; float summedPathU; };
+int PickSwarmTarget( const GroupSeen *g, int n );		// D6.3: the id of the group with the fewest humans (at least 1), ties by the smallest summed path; -1 none
+bool SwarmGo( int zombiesAtGather, float sinceFirstArrived );	// D6.3: kSwarmMinAtGather at the point, or one there and kGatherMaxSeconds since the first arrived (negative = nobody yet, NaN -> false)
+bool ZombieShouldFlee( int health, int startHealth );		// Z32: 0 < health < kFleeShare x startHealth
+bool ZombieResume( int health, int startHealth, float nearestHumanU );	// D6.4: the heal ends at kHealResumeShare of the start health, or when a human is within kHealInterruptM (NaN counts as near)
+enum class LastStandWhy : unsigned char { None = 0, NoSpot, Path, Cornered };
+// D6.5: no spot -> NoSpot; a spot whose way passes within kNoFleePassM of a human (pathPassesNearHumanU, the nearest approach on the way) -> Path; a human within kCorneredM and the way out blocked -> Cornered
+LastStandWhy LastStand( bool fleeSpotFound, float pathPassesNearHumanU, float nearestHumanU, bool wayOutBlocked );
+const char *LastStandWhyName( LastStandWhy w );			// "none" "nospot" "path" "cornered"
+// D6.6: the sprint (skillKind 1 = tf_zombie_class::SkillKind::Sprint, 0 = none -> never): ready, health after the cost still above the flee level (a Flee only needs 1 HP left), and a Rush within kSprintRushM
+// of the target, a swarm rush, or a Flee. NaN distance -> false.
+bool SkillUseFor( int skillKind, ZombieState s, bool swarmRush, float distToTargetU, int health, int startHealth, int cost, bool ready );
 }

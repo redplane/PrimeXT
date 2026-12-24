@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_ghost_server.h"
+#include "tf_zombie_server.h"
 #include "tf_teams.h"
 #include "tf_bomb.h"
 #include "tf_radar.h"
@@ -415,6 +416,34 @@ bool Reloading( CBasePlayer *p )
 	CBasePlayerWeapon *w = GunOf( p->m_pActiveItem );
 	return w && w->m_pWeaponContext && w->m_pWeaponContext->m_fInReload != 0;
 }
+
+// P15ci.6 (D6.5): the nearest a flee path comes to a living human it leads toward (a human the path only moves away from does not count): the way out of a zombie, 1e9 = none
+float PathApproachU( const tf_nav::Graph &gr, const tf_nav::Path &path, const Vector &feet )
+{
+	float best = 1e9f;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !SfAlive( p ))
+			continue;
+		const Vector h = p->pev->origin;
+		const float startD = ( h - feet ).Length();
+		Vector a = feet;
+		for( int k = 0; k < path.count; k++ )
+		{
+			const Vector b = tf_nav_world::ToVector( gr.At( path.nodes[k] ).floor );
+			const Vector ab = b - a;
+			const float len2 = DotProduct( ab, ab );
+			float t = len2 > 1.0f ? DotProduct( h - a, ab ) / len2 : 0.0f;
+			t = t < 0.0f ? 0.0f : ( t > 1.0f ? 1.0f : t );
+			const float d = ( h - ( a + ab * t )).Length();
+			if( d < startD - 20.0f && d < best )
+				best = d;
+			a = b;
+		}
+	}
+	return best;
+}
 }
 
 void CTfBot::GhostRebelResume( float now, const char *why )
@@ -543,6 +572,11 @@ int CTfBot::PickFleeSpot( CBasePlayer *pl )
 			for( int sl = 0; sl < nd.linkCount; sl++ )
 				if( nd.links[sl].to == path.nodes[k + 1] && tf_nav::StyleFor( gr, path.nodes[k], sl, tf_bot_nav::kMask ) == tf_nav::MoveStyle::Ladder )
 					usable = false;		// a ladder on the way: never a flee
+		}
+		if( usable && tf_zombie_server::IsZombie( pl ) && PathApproachU( gr, path, feet ) < kNoFleePassM * kUnitsPerMeter )
+		{
+			usable = false;		// P15ci.6 (D6.5): a zombie never flees along a way that passes within 5 m of a human
+			m_za.pathRejected = true;
 		}
 		if( !usable )
 			continue;
