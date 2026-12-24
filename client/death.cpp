@@ -244,6 +244,8 @@ int CHudDeathNotice :: MsgFunc_DeathMsg( const char *pszName, int iSize, void *p
 
 	// Find the sprite in the list
 	int spr = gHUD.GetSpriteIndex( killedwith );
+	if( spr == -1 && !Q_strcmp( killedwith, "d_zombie_infect" ))
+		spr = gHUD.GetSpriteIndex( "d_crowbar" );	// P15ci.3: the infection's hand icon is not in hud.txt: the melee icon stands in for it
 
 	rgDeathNoticeList[i].iId = spr;
 

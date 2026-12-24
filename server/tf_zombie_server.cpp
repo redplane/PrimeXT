@@ -41,6 +41,14 @@ float g_lastHurt[kMaxP];
 int g_sentHealth[kMaxP];
 float g_sentAt[kMaxP];
 char g_modelPath[96] = "";
+// P15ci.3: the round state the mode publishes, the sounds that are installed (precached), what each client was last sent
+bool g_roundLive = false;
+tf_zombie_rules::ZPhase g_phase = tf_zombie_rules::ZPhase::Countdown;
+int g_countdownLeft = 0;
+const char *g_okSounds[64];
+int g_nOkSounds = 0;
+int g_sentPhase[kMaxP];
+int g_sentLeft[kMaxP];
 #ifdef TF_DEV_TESTS
 int g_healCount[kMaxP];
 float g_firstHealAt[kMaxP];
@@ -72,6 +80,51 @@ bool Living( const CBasePlayer *pl )
 	CBasePlayer *p = const_cast<CBasePlayer *>( pl );
 	return p->IsAlive() && !( p->m_afPhysicsFlags & PFLAG_OBSERVER );
 }
+
+// P15ci.3: a round sound is precached and played only when its file is installed (a dev asset); one warning per missing file per map
+void PrecacheRoundSound( const char *snd )
+{
+	char path[128];
+	snprintf( path, sizeof( path ), "sound/%s", snd );
+	if( FileExists( path ))
+	{
+		PRECACHE_SOUND( (char *)snd );
+		if( g_nOkSounds < 64 )
+			g_okSounds[g_nOkSounds++] = snd;
+	}
+	else
+		ALERT( at_console, "TFZOMBIE warning: round sound %s is missing (it is not played)\n", snd );
+}
+
+bool SoundInstalled( const char *snd )
+{
+	for( int i = 0; i < g_nOkSounds; i++ )
+		if( !strcmp( g_okSounds[i], snd ))
+			return true;
+	return false;
+}
+
+// to every client, whatever the distance (the C4 explosion's way): an ambient sound with no attenuation
+bool PlayEverywhere( const char *snd )
+{
+	if( !snd || !SoundInstalled( snd ))
+		return false;
+	Vector at = g_vecZero;
+	EMIT_AMBIENT_SOUND( INDEXENT( 0 ), at, snd, 1.0f, ATTN_NONE, 0, PITCH_NORM );
+	return true;
+}
+
+void PrecacheRoundSounds( void )
+{
+	for( int s = 1; s <= tf_zombie_rules::kCountdownSoundFrom; s++ )
+		PrecacheRoundSound( tf_zombie_rules::CountdownSoundFor( s ));
+	for( int i = 0; i < tf_zombie_rules::kInfectedSoundCount; i++ )
+		PrecacheRoundSound( tf_zombie_rules::InfectedSound( i ));
+	for( int i = 0; i < tf_zombie_rules::kAppearSoundCount; i++ )
+		PrecacheRoundSound( tf_zombie_rules::AppearSound( i ));
+	PrecacheRoundSound( tf_zombie_rules::WinSound( true ));
+	PrecacheRoundSound( tf_zombie_rules::WinSound( false ));
+}
 }
 
 void BeginMap( const tf_game_mode::Resolution &res )
@@ -90,7 +143,13 @@ void BeginMap( const tf_game_mode::Resolution &res )
 		g_lastHurt[i] = -1.0f;
 		g_sentHealth[i] = -2;
 		g_sentAt[i] = -1.0f;
+		g_sentPhase[i] = -1;
+		g_sentLeft[i] = -1;
 	}
+	g_roundLive = false;
+	g_phase = tf_zombie_rules::ZPhase::Countdown;
+	g_countdownLeft = 0;
+	g_nOkSounds = 0;
 	const char *map = STRING( gpGlobals->mapname );
 	ALERT( at_console, "TFZOMBIE match=%s map=%s\n", g_matchOn ? "on" : "off", map );
 }
@@ -211,6 +270,7 @@ void Precache( void )
 		if( !hand || !hurt || !regain )
 			ALERT( at_console, "TFZOMBIE warning: class %s sounds missing (hand=%d pain-death=%d regain=%d): the stock sounds play\n", d.code, hand ? 1 : 0, hurt ? 1 : 0, regain ? 1 : 0 );
 	}
+	PrecacheRoundSounds();
 	ALERT( at_console, "TFZOMBIE precache model=%d hand=%d handsounds=%d painsounds=%d regain=%d\n", g_modelOk ? 1 : 0, g_handOk ? 1 : 0, g_handSoundsOk ? 1 : 0, g_hurtSoundsOk ? 1 : 0, g_regainOk ? 1 : 0 );
 }
 
@@ -385,14 +445,19 @@ void SendState( CBasePlayer *pl, bool force )
 	const int health = ( IsZombie( pl ) && Living( pl )) ? (int)pl->pev->health : -1;
 	const bool fresh = g_sentAt[i] >= 0.0f && gpGlobals->time >= g_sentAt[i];
 	const bool stale = !fresh || gpGlobals->time - g_sentAt[i] > 3.0f;	// a client that joined later gets the state again within 3 s
-	if( !force && !stale && ( health == g_sentHealth[i] || gpGlobals->time - g_sentAt[i] < 0.1f ))
+	const int wirePhase = tf_zombie_rules::WirePhase( RoundLive(), g_phase );
+	const int left = wirePhase == 1 ? ( g_countdownLeft > 255 ? 255 : g_countdownLeft ) : 0;
+	const bool roundChanged = wirePhase != g_sentPhase[i] || left != g_sentLeft[i];
+	if( !force && !stale && !roundChanged && ( health == g_sentHealth[i] || gpGlobals->time - g_sentAt[i] < 0.1f ))
 		return;
 	g_sentHealth[i] = health;
 	g_sentAt[i] = gpGlobals->time;
+	g_sentPhase[i] = wirePhase;
+	g_sentLeft[i] = left;
 	MESSAGE_BEGIN( MSG_ONE, gmsgTFZombie, NULL, pl->pev );
 		WRITE_BYTE( 0 );	// kind: state
-		WRITE_BYTE( 0 );	// phase (P15ci.3)
-		WRITE_BYTE( 0 );	// countdown (P15ci.3)
+		WRITE_BYTE( wirePhase );	// P15ci.3: 0 no live round, 1 countdown, 2 waiting for players, 3 selected
+		WRITE_BYTE( left );	// P15ci.3: the whole seconds of countdown left
 		WRITE_SHORT( health );
 		WRITE_BYTE( 0 );	// skill state (P15ci.4)
 		WRITE_BYTE( 0 );	// skill tenths (P15ci.4)
@@ -448,6 +513,139 @@ void Frame( void )
 		g_prevHealth[i] = (int)pl->pev->health;
 		SendState( pl, false );
 	}
+}
+
+// ---- P15ci.3 ----
+void SetRound( bool live, tf_zombie_rules::ZPhase phase, int countdownLeft )
+{
+	g_roundLive = live;
+	g_phase = phase;
+	g_countdownLeft = countdownLeft < 0 ? 0 : countdownLeft;
+}
+
+bool RoundLive( void )
+{
+	return g_matchOn && g_roundLive && tf_zombie_mode::LivePhase();	// the mode's own phase too: a voided round is not live although nobody published it
+}
+
+tf_zombie_rules::ZPhase Phase( void )
+{
+	return g_phase;
+}
+
+int CountdownLeft( void )
+{
+	return g_phase == tf_zombie_rules::ZPhase::Countdown ? g_countdownLeft : 0;
+}
+
+bool PlayCountdown( int secondsLeft )
+{
+	const char *snd = tf_zombie_rules::CountdownSoundFor( secondsLeft );
+	const bool played = PlayEverywhere( snd );
+	ALERT( at_console, "TFZOMBIE countdown n=%d sound=%s\n", secondsLeft, snd ? ( played ? snd : "missing" ) : "none" );
+	return played;
+}
+
+void PlayAppear( void )
+{
+	const char *snd = tf_zombie_rules::AppearSound( RANDOM_LONG( 0, tf_zombie_rules::kAppearSoundCount - 1 ));
+	const bool played = PlayEverywhere( snd );
+	ALERT( at_console, "TFZOMBIE appear sound=%s\n", played ? snd : "none" );
+}
+
+void PlayWin( bool zombiesWin )
+{
+	const char *snd = tf_zombie_rules::WinSound( zombiesWin );
+	const bool played = PlayEverywhere( snd );
+	ALERT( at_console, "TFZOMBIE win sound=%s\n", played ? snd : "none" );
+}
+
+int SelectFirstZombies( const int *candidates, int n, const int *previous, int nPrevious, int *picked, int maxPicked, int forced )
+{
+	const tf_zombie_class::Def *cls = tf_zombie_class::Find( tf_zombie_class::ClassId::Classic );
+	if( !g_matchOn || !cls || !candidates || !picked || n < tf_zombie_rules::kMinPlayersToStart )
+		return 0;
+	int count = tf_zombie_rules::FirstZombieCount( n );
+	if( count > maxPicked )
+		count = maxPicked;
+	int ids[tf_zombie_rules::kMaxFirstZombies];
+	int k = 0;
+	if( forced > 0 )	// test build (tf_dev_zombie_pick): this player is the first zombie
+		for( int i = 0; i < n && k < 1; i++ )
+			if( candidates[i] == forced )
+				ids[k++] = forced;
+	int rest[64], nRest = 0;
+	for( int i = 0; i < n && nRest < 64; i++ )
+		if( k == 0 || candidates[i] != ids[0] )
+			rest[nRest++] = candidates[i];
+	float rolls[tf_zombie_rules::kMaxFirstZombies];
+	for( int i = 0; i < tf_zombie_rules::kMaxFirstZombies; i++ )
+		rolls[i] = RANDOM_FLOAT( 0.0f, 0.9999f );
+	k += tf_zombie_rules::PickFirstZombies( rest, nRest, count - k, previous, nPrevious, rolls, ids + k );
+	int made = 0;
+	char list[96] = "";
+	for( int j = 0; j < k; j++ )
+	{
+		CBasePlayer *pl = PlayerAt( ids[j] );
+		if( !pl )
+			continue;
+		const int hp = tf_zombie_rules::FirstZombieHealth( cls->health, cls->firstBonusPerPlayer, cls->firstHealthMax, n, j );
+		if( Zombify( pl, tf_zombie_class::ClassId::Classic, hp, "first" ))
+		{
+			picked[made++] = ids[j];
+			size_t len = strlen( list );
+			snprintf( list + len, sizeof( list ) - len, "%s%d", len ? "," : "", ids[j] );
+		}
+	}
+	ALERT( at_console, "TFZOMBIE select living=%d count=%d picked=%s\n", n, count, list );
+	return made;
+}
+
+MeleeHit OnMeleeHit( CBasePlayer *attacker, CBaseEntity *target, bool stab )
+{
+	if( !g_matchOn || !attacker || !target || !target->IsPlayer())
+		return MeleeHit::NotHandled;
+	CBasePlayer *victim = static_cast<CBasePlayer *>( target );
+	const bool live = RoundLive() && g_phase == tf_zombie_rules::ZPhase::Live;
+	if( !tf_zombie_rules::InfectsOnHit( live, IsZombie( attacker ) && Living( attacker ), IsHuman( victim ) && Living( victim )))
+		return MeleeHit::NotHandled;
+	return Infect( attacker, victim, stab ) ? MeleeHit::Handled : MeleeHit::NotHandled;
+}
+
+bool Infect( CBasePlayer *attacker, CBasePlayer *victim, bool stab )
+{
+	const tf_zombie_class::Def *cls = tf_zombie_class::Find( tf_zombie_class::ClassId::Classic );
+	if( !g_matchOn || !attacker || !victim || !cls || !IsHuman( victim ) || !Living( victim ))
+		return false;
+	const float armour = victim->pev->armorvalue;	// Z14: armour never prevents it, and is not touched before
+	if( !Zombify( victim, tf_zombie_class::ClassId::Classic, cls->health, "infect" ))
+		return false;
+	ALERT( at_console, "TFZOMBIE infect attacker=%d victim=%d armour=%.0f kind=%s\n", attacker->entindex(), victim->entindex(), armour, stab ? "stab" : "slash" );
+	// the infected cry is his own voice (the engine plays it at his position: he and everybody near hear it), the appear sound is heard everywhere
+	if( const char *cry = tf_zombie_rules::InfectedSound( RANDOM_LONG( 0, tf_zombie_rules::kInfectedSoundCount - 1 )); cry && SoundInstalled( cry ))
+		EMIT_SOUND( ENT( victim->pev ), CHAN_VOICE, cry, 1.0f, ATTN_NORM );
+	PlayAppear();
+	// the kill feed: infector -> victim with the hand icon, no death
+	MESSAGE_BEGIN( MSG_ALL, gmsgDeathMsg );
+		WRITE_BYTE( attacker->entindex());
+		WRITE_BYTE( victim->entindex());
+		WRITE_STRING( "zombie_infect" );
+	MESSAGE_END();
+	UTIL_LogPrintf( "\"%s<%i><%s><%i>\" infected \"%s<%i><%s><%i>\"\n", STRING( attacker->pev->netname ), GETPLAYERUSERID( attacker->edict()), GETPLAYERAUTHID( attacker->edict()), GETPLAYERUSERID( attacker->edict()),
+		STRING( victim->pev->netname ), GETPLAYERUSERID( victim->edict()), GETPLAYERAUTHID( victim->edict()), GETPLAYERUSERID( victim->edict()));
+	attacker->AddPoints( 1, TRUE );	// Z16: +1 frag, the victim has no death
+	tf_zombie_mode::CheckRound();	// D3.7: the last human infected ends the round in this frame
+	return true;
+}
+
+bool NoteGrenadeDamage( const CBasePlayer *victim, const CBaseEntity *attacker, tf_damage_kind::Kind k, float damage )
+{
+	if( !IsZombie( victim ) || !attacker || !const_cast<CBaseEntity *>( attacker )->IsPlayer() || !IsHuman( static_cast<const CBasePlayer *>( attacker )))
+		return false;
+	if( k != tf_damage_kind::Kind::Explosion && k != tf_damage_kind::Kind::Concussion )
+		return false;
+	ALERT( at_console, "TFZOMBIE grenade victim=%d kind=%s dmg=%.1f\n", const_cast<CBasePlayer *>( victim )->entindex(), k == tf_damage_kind::Kind::Explosion ? "frag" : "flash", damage );
+	return true;
 }
 
 #ifdef TF_DEV_TESTS

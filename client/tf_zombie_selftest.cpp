@@ -30,6 +30,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_zombie_class.h"
 #include "weapons/tf_speed.h"
 #include "tf_zombie_hud.h"
+#include "tf_mission_result.h"
+#include "tf_damage_kind.h"
 #include <math.h>
 #include <limits>
 #include <string.h>
@@ -378,6 +380,197 @@ void TestZombieSpeed( void )
 	Check( !FootstepHeard( false, 68.75f ) && !FootstepHeard( false, 54.03f ) && FootstepHeard( false, 250.0f ), "footsteps: the walk and the crouch are silent, the 250 run is heard" );
 }
 
+// ---- P15ci.3 ----
+void TestCountdownSound( void )
+{
+	using namespace tf_zombie_rules;
+	bool none = true, paths = true;
+	for( int n = 20; n >= 11; n-- )
+		none = none && CountdownSoundFor( n ) == nullptr;
+	for( int n = 10; n >= 1; n-- )
+	{
+		char want[64];
+		snprintf( want, sizeof( want ), "zombie/countdown/%d.wav", n );
+		const char *got = CountdownSoundFor( n );
+		paths = paths && got && !strcmp( got, want );
+	}
+	Check( none, "CountdownSoundFor: 20 to 11 have no sound" );
+	Check( paths, "CountdownSoundFor: 10 to 1 are zombie/countdown/<n>.wav" );
+	Check( CountdownSoundFor( 0 ) == nullptr && CountdownSoundFor( -1 ) == nullptr && CountdownSoundFor( 1000 ) == nullptr, "CountdownSoundFor: 0, -1 and 1000 have none" );
+	int playing = 0;
+	for( int n = kCountdownSeconds; n >= 0; n-- )
+		playing += CountdownSoundFor( n ) ? 1 : 0;
+	Check( playing == 10 && kCountdownSoundFrom == 10 && kCountdownSeconds == 20, "the countdown is 20 s and exactly 10 of its seconds play a sound (10 to 1)" );
+}
+
+void TestRoundSounds( void )
+{
+	using namespace tf_zombie_rules;
+	bool ok = true;
+	for( int i = 0; i < kInfectedSoundCount; i++ ) ok = ok && InfectedSound( i ) && strlen( InfectedSound( i )) < 60;
+	for( int i = 0; i < kAppearSoundCount; i++ ) ok = ok && AppearSound( i ) && strlen( AppearSound( i )) < 60;
+	Check( ok && !InfectedSound( -1 ) && !InfectedSound( kInfectedSoundCount ) && !AppearSound( -1 ) && !AppearSound( kAppearSoundCount ), "the infected (4) and appear (5) sounds: set, short paths, nullptr out of range" );
+	Check( strcmp( WinSound( true ), WinSound( false )) != 0 && !strcmp( WinSound( true ), "zombie/win_zombie.wav" ) && !strcmp( WinSound( false ), "zombie/win_human.wav" ), "WinSound: one file per side" );
+	Check( (int)tf_mission_result::Result::ZombieWin == 3 && (int)tf_mission_result::Result::HumanWin == 4 && (int)tf_mission_result::Result::Failed == 2, "the winner images are the wire values 3 (zombie_win) and 4 (human_win), after the P15h ones" );
+}
+
+void TestFirstZombieCount( void )
+{
+	using tf_zombie_rules::FirstZombieCount;
+	const int in[] = { -1, 0, 1, 2, 8, 9, 15, 16, 29, 30, 32 };
+	const int want[] = { 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4 };
+	bool ok = true;
+	for( size_t i = 0; i < sizeof( in ) / sizeof( in[0] ); i++ )
+		ok = ok && FirstZombieCount( in[i] ) == want[i];
+	Check( ok, "FirstZombieCount: -1, 0, 1 -> 0; 2, 8 -> 1; 9, 15 -> 2; 16, 29 -> 3; 30, 32 -> 4" );
+}
+
+void TestPickFirstZombies( void )
+{
+	using tf_zombie_rules::PickFirstZombies;
+	const int cand[] = { 1, 2, 3, 4, 5, 6 };
+	const float rolls[] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	int out[4] = {};
+	// no repeats, always from the candidates
+	{
+		bool ok = true;
+		for( int a = 0; a < 6; a++ )
+			for( int b = 0; b < 5; b++ )
+			{
+				const float r[] = { a / 6.0f + 0.01f, b / 5.0f + 0.01f, 0.5f, 0.5f };
+				const int n = PickFirstZombies( cand, 6, 3, nullptr, 0, r, out );
+				ok = ok && n == 3 && out[0] != out[1] && out[0] != out[2] && out[1] != out[2];
+				for( int k = 0; k < n; k++ )
+					ok = ok && out[k] >= 1 && out[k] <= 6;
+			}
+		Check( ok, "PickFirstZombies: 3 distinct picks from the candidates, for every pair of rolls" );
+	}
+	// the previous round's first zombies are skipped while enough others remain
+	{
+		const int prev[] = { 1, 2 };
+		bool ok = true;
+		for( int a = 0; a < 10; a++ )
+		{
+			const float r[] = { a / 10.0f, ( 9 - a ) / 10.0f, 0.3f, 0.3f };
+			const int n = PickFirstZombies( cand, 6, 2, prev, 2, r, out );
+			ok = ok && n == 2 && out[0] > 2 && out[1] > 2;
+		}
+		Check( ok, "PickFirstZombies: the previous first zombies (1, 2) are skipped while 4 others remain" );
+	}
+	// the pool of others is too small: it is used up, then the previous ones fill in
+	{
+		const int prev[] = { 1, 2, 3, 4 };
+		const int n = PickFirstZombies( cand, 6, 4, prev, 4, rolls, out );
+		int others = 0;
+		for( int k = 0; k < n; k++ ) others += ( out[k] == 5 || out[k] == 6 ) ? 1 : 0;
+		Check( n == 4 && others == 2 && out[0] > 4 && out[1] > 4, "PickFirstZombies: 2 others first (5, 6), then 2 of the previous ones when 4 are needed" );
+	}
+	{
+		const int prev[] = { 1, 2, 3 };
+		const int three[] = { 1, 2, 3 };
+		const int n = PickFirstZombies( three, 3, 2, prev, 3, rolls, out );
+		Check( n == 2 && out[0] != out[1], "PickFirstZombies: every candidate was first last round: it still picks (2 distinct)" );
+	}
+	// clamps
+	Check( PickFirstZombies( cand, 6, 9, nullptr, 0, rolls, out ) == 4, "PickFirstZombies: a count above 4 is clamped to 4" );
+	Check( PickFirstZombies( cand, 2, 3, nullptr, 0, rolls, out ) == 2, "PickFirstZombies: a count above the candidates is clamped to them" );
+	Check( PickFirstZombies( cand, 0, 1, nullptr, 0, rolls, out ) == 0 && PickFirstZombies( cand, 6, 0, nullptr, 0, rolls, out ) == 0 && PickFirstZombies( nullptr, 6, 1, nullptr, 0, rolls, out ) == 0, "PickFirstZombies: nothing to pick, count 0 or no candidates -> 0" );
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	const float bad[] = { nan, 5.0f, -1.0f, 2.0f };
+	const int n = PickFirstZombies( cand, 6, 3, nullptr, 0, bad, out );
+	bool inRange = n == 3 && out[0] != out[1] && out[1] != out[2] && out[0] != out[2];
+	for( int k = 0; k < n; k++ ) inRange = inRange && out[k] >= 1 && out[k] <= 6;
+	Check( inRange, "PickFirstZombies: a NaN, negative or above-1 roll still picks distinct candidates" );
+	// a fair spread: 6000 rolls over 6 candidates, each about a sixth
+	int hist[7] = {};
+	for( int k = 0; k < 6000; k++ )
+	{
+		const float r[] = { ( k % 1000 ) / 1000.0f + 0.0005f, 0.0f, 0.0f, 0.0f };
+		PickFirstZombies( cand, 6, 1, nullptr, 0, r, out );
+		hist[out[0]]++;
+	}
+	bool even = true;
+	for( int c = 1; c <= 6; c++ ) even = even && hist[c] > 900 && hist[c] < 1100;
+	Check( even, "PickFirstZombies: an even roll gives every candidate about a sixth of the picks" );
+}
+
+void TestFirstZombieHealth( void )
+{
+	using tf_zombie_rules::FirstZombieHealth;
+	const tf_zombie_class::Def *d = tf_zombie_class::Find( tf_zombie_class::ClassId::Classic );
+	const int base = d->health, bonus = d->firstBonusPerPlayer, cap = d->firstHealthMax;
+	Check( FirstZombieHealth( base, bonus, cap, 2, 0 ) == 3500, "FirstZombieHealth: 2 players: 2500 + 1000 = 3500" );
+	Check( FirstZombieHealth( base, bonus, cap, 10, 0 ) == 8000, "FirstZombieHealth: 10 players: 2500 + 9000 is capped at 8000" );
+	Check( FirstZombieHealth( base, bonus, cap, 6, 0 ) == 7500 && FirstZombieHealth( base, bonus, cap, 7, 0 ) == 8000, "FirstZombieHealth: 6 players 7500, 7 players 8000 (the cap)" );
+	Check( FirstZombieHealth( base, bonus, cap, 10, 1 ) == 8000 && FirstZombieHealth( base, bonus, cap, 6, 1 ) == 6500, "FirstZombieHealth: picked-so-far lowers it by 1000 each (the 2nd of 6: 6500)" );
+	Check( FirstZombieHealth( base, bonus, cap, 1, 0 ) == base && FirstZombieHealth( base, bonus, cap, 0, 0 ) == base && FirstZombieHealth( base, bonus, cap, 3, 5 ) == base, "FirstZombieHealth: never below the class health" );
+	Check( FirstZombieHealth( base, bonus, cap, 2000000000, 0 ) == cap, "FirstZombieHealth: a huge player count does not overflow (the cap)" );
+	Check( cap <= tf_zombie_rules::kMaxWireHealth, "FirstZombieHealth: the cap fits the wire" );
+}
+
+void TestInfectsOnHit( void )
+{
+	using tf_zombie_rules::InfectsOnHit;
+	int infects = 0;
+	bool onlyAllTrue = true;
+	for( int m = 0; m < 8; m++ )
+	{
+		const bool a = ( m & 1 ) != 0, b = ( m & 2 ) != 0, c = ( m & 4 ) != 0;
+		const bool r = InfectsOnHit( a, b, c );
+		infects += r ? 1 : 0;
+		onlyAllTrue = onlyAllTrue && ( r == ( a && b && c ));
+	}
+	Check( infects == 1 && onlyAllTrue, "InfectsOnHit: of the 8 combinations of the three inputs only all-true infects (armour and hit group are not inputs)" );
+}
+
+void TestHumanDamageHurtsZombie( void )
+{
+	using tf_damage_kind::Kind;
+	using tf_zombie_rules::HumanDamageHurtsZombie;
+	Check( HumanDamageHurtsZombie( Kind::Bullet ) && HumanDamageHurtsZombie( Kind::Melee ) && HumanDamageHurtsZombie( Kind::Explosion ) && HumanDamageHurtsZombie( Kind::Concussion ), "HumanDamageHurtsZombie: bullet, melee, explosion (the frag) and concussion (the flashbang) hurt" );
+	Check( HumanDamageHurtsZombie( Kind::Other ) && !HumanDamageHurtsZombie( Kind::Count ) && !HumanDamageHurtsZombie( (Kind)200 ), "HumanDamageHurtsZombie: another kind keeps the default (hurts), a value outside the enum does not" );
+}
+
+void TestSidesMayHurt( void )
+{
+	using tf_zombie_rules::SidesMayHurt;
+	const int Z = tf_zombie_rules::kZombieTeam, H = tf_zombie_rules::kHumanTeam;
+	Check( !SidesMayHurt( H, H, false ) && !SidesMayHurt( Z, Z, false ), "SidesMayHurt: the same side never (human on human, zombie on zombie)" );
+	Check( SidesMayHurt( H, Z, false ), "SidesMayHurt: a human on a zombie" );
+	Check( !SidesMayHurt( Z, H, false ), "SidesMayHurt: a zombie on a human is refused (the infection is not damage)" );
+	Check( SidesMayHurt( H, H, true ) && SidesMayHurt( Z, Z, true ), "SidesMayHurt: self damage is allowed" );
+	Check( SidesMayHurt( 0, H, false ) && SidesMayHurt( Z, 0, false ) && SidesMayHurt( 3, 4, false ), "SidesMayHurt: a player with no side keeps the default answer" );
+}
+
+void TestCentreText( void )
+{
+	using tf_zombie_rules::CentreText;
+	char b[64];
+	Check( CentreText( 1, 20, b, sizeof( b )) > 0 && !strcmp( b, "Zombies appear in 20" ) && CentreText( 1, 1, b, sizeof( b )) > 0 && !strcmp( b, "Zombies appear in 1" ), "CentreText: countdown 20 and 1: Zombies appear in N" );
+	Check( CentreText( 1, 0, b, sizeof( b )) == 0 && !b[0] && CentreText( 1, -3, b, sizeof( b )) == 0, "CentreText: no text at 0 seconds or below" );
+	Check( CentreText( 2, 0, b, sizeof( b )) > 0 && !strcmp( b, "Waiting for players" ), "CentreText: waiting for players" );
+	Check( CentreText( 0, 5, b, sizeof( b )) == 0 && CentreText( 3, 5, b, sizeof( b )) == 0 && CentreText( 9, 5, b, sizeof( b )) == 0, "CentreText: no live round, selected, or an unknown phase: nothing" );
+	char tiny[6];
+	CentreText( 1, 12, tiny, sizeof( tiny ));
+	Check( strlen( tiny ) == 5 && CentreText( 1, 5, nullptr, 8 ) == 0 && CentreText( 1, 5, b, 0 ) == 0, "CentreText: a small buffer is cut and terminated, a null buffer or size 0 gives 0" );
+	using tf_zombie_rules::WirePhase;
+	using tf_zombie_rules::ZPhase;
+	Check( WirePhase( false, ZPhase::Live ) == 0 && WirePhase( true, ZPhase::Countdown ) == 1 && WirePhase( true, ZPhase::Waiting ) == 2 && WirePhase( true, ZPhase::Live ) == 3, "WirePhase: 0 no round, 1 countdown, 2 waiting, 3 selected" );
+}
+
+void TestRoundDecisions( void )
+{
+	using tf_zombie_rules::DecideZombie;
+	// the last human infected: the Zombie side wins in that frame, even when the clock ends in the same frame (the infection is checked first)
+	Check( Is( DecideZombie( { 5, 0, 5, 5, true }, true ), Winner::Rebel, Why::HumansInfected ) && Is( DecideZombie( { 5, 0, 5, 5, true }, false ), Winner::Rebel, Why::HumansInfected ), "decide: the last human infected wins for the zombies, clock or not" );
+	// the last zombie dead after the selection: the humans, with the clock still running
+	Check( Is( DecideZombie( { 5, 5, 1, 0, true }, false ), Winner::SpecialForce, Why::ZombiesEliminated ), "decide: every zombie dead after the selection -> Humans win at once" );
+	// before the selection nobody counts as eliminated
+	Check( Is( DecideZombie( { 5, 5, 0, 0, false }, false ), Winner::None, Why::None ), "decide: no zombie yet (the countdown or waiting): the round goes on" );
+	Check( Is( DecideZombie( { 5, 5, 0, 0, false }, true ), Winner::SpecialForce, Why::TimeUp ), "decide: the clock runs out before the selection with humans alive -> Humans win" );
+	Check( Is( DecideZombie( { 1, 1, 0, 0, false }, false ), Winner::None, Why::None ), "decide: one human alone waits (fewer than 2)" );
+}
+
 void ZombieSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -395,6 +588,16 @@ void ZombieSelfTest_f( void )
 	TestClampHealth();
 	TestHealStep();
 	TestZombieSpeed();
+	TestCountdownSound();
+	TestRoundSounds();
+	TestFirstZombieCount();
+	TestPickFirstZombies();
+	TestFirstZombieHealth();
+	TestInfectsOnHit();
+	TestHumanDamageHurtsZombie();
+	TestSidesMayHurt();
+	TestCentreText();
+	TestRoundDecisions();
 	gEngfuncs.Con_Printf( "tf_zombie_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

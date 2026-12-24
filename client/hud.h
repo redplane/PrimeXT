@@ -446,8 +446,8 @@ public:
 	int MsgFunc_TFMission( const char *pszName, int iSize, void *pbuf );
 	void Show( int result );	// 0 clears; 1 success, 2 failed (also the test build's tf_dev_mission)
 private:
-	TextureHandle m_tex[3];	// [1] mission_success, [2] mission_failed
-	bool m_missingLogged[3];
+	TextureHandle m_tex[5];	// [1] mission_success, [2] mission_failed, [3] zombie_win, [4] human_win (P15ci.3)
+	bool m_missingLogged[5];
 	int m_result;
 	double m_shownAt;
 	bool m_shotPending;

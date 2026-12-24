@@ -54,7 +54,7 @@ protected:
 	virtual int KillLimitByte( void ) const { return 0; }		// the 8th byte of TFRound (team deathmatch: the kill limit)
 	void RoundBytes( int &b5, int &b6, int &b7 ) const override;	// Rebel score, Special Force score, KillLimitByte()
 
-	void SendMissionResults( int round, Winner w );	// the P15h image per player + the TFMISSION line
+	virtual void SendMissionResults( int round, Winner w );	// the P15h image per player + the TFMISSION line (P15ci.3: virtual, the Zombie round shows the winning side to everybody)
 	int PlayersOnTeams( void );
 	void CountTeams( CBasePlayer *except, int counts[3] );
 	void ApplyTeam( CBasePlayer *pl, Team team, const char *reason, bool killed );

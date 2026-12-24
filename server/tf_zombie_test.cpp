@@ -5,6 +5,11 @@ tf_zombie_test.cpp - Tactical Force P15ci.1: tf_test_zombie (test build only)
   tf_test_zombie zombify [n]: (P15ci.2) player n (default the first living one) with a rifle, armour and a grenade becomes the Classic zombie in place; Humanize puts it all back
   tf_test_zombie speed [n]:   (P15ci.2) the zombie's maxspeed, key and sv_maxspeed against the rule; every other player against the plain rule
   tf_test_zombie heal arm|check [n]: (P15ci.2) arm hurts a zombie to 2000 of 2500 and starts the count; check (3 s or more later) reads the healing events
+  tf_test_zombie round:       (P15ci.3) the round's state: phase, countdown, the zombies and humans; every invariant of the phase (nobody is a zombie before the selection, the count after it)
+  tf_test_zombie infect armoured|plain|stab [zombie [human]]: (P15ci.3) a zombie's hand hits a human through the real slash / stab code: infected at once, armour untouched before, +1 frag, no death
+  tf_test_zombie damage:      (P15ci.3) the damage between the sides (same side never, human on zombie yes, zombie on human only through the infection, self yes, whatever mp_friendlyfire)
+  tf_test_zombie flash|frag [zombie [thrower]]: (P15ci.3) a human's grenade at 2 m of a zombie: the damage, armour, push, blind; a human 2 m from the blast takes none
+  tf_dev_zombie_countdown <s> (cvar): the countdown length of the next round (0 = 20); tf_dev_zombie_pick <player> (cvar): this player is the first zombie (0 = random)
   tf_dev_zombie_make <n> [health] / tf_dev_zombie_human <n>: turn a player into the Classic zombie / back to a human (evidence runs)
 Prints "TFZOMBIETEST ok|FAIL <what>" lines and a summary.
 
@@ -33,6 +38,15 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/knife.h"
 #include "weapons/ak47.h"
 #include "tf_zombie_class.h"
+#include "tf_player_melee.h"
+#include "tf_player_grenade.h"
+#include "weapons/tf_melee.h"
+#include "weapons/tf_grenade.h"
+#include "weapons/m61.h"
+#include "weapons/flashbang.h"
+#include "tf_loadout_server.h"
+#include "tf_round_rules.h"
+#include "tf_knockback.h"
 #include <string.h>
 #include <math.h>
 
@@ -275,6 +289,235 @@ void TestHeal( void )
 		ALERT( at_console, "usage: tf_test_zombie heal arm|check [player]%s", "\n" );
 }
 
+int CountSide( bool zombies, bool living )
+{
+	int n = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer() || p->m_tfTeam == tf_teams::Team::Unassigned )
+			continue;
+		if( living && ( !p->IsAlive() || ( p->m_afPhysicsFlags & PFLAG_OBSERVER )))
+			continue;
+		if( zombies ? tf_zombie_server::IsZombie( p ) : tf_zombie_server::IsHuman( p ))
+			n++;
+	}
+	return n;
+}
+
+void TestRound( void )
+{
+	if( !tf_zombie_server::MatchOn())
+	{
+		Check( false, "round: not a Zombie match" );
+		return;
+	}
+	const tf_zombie_rules::ZPhase ph = tf_zombie_server::Phase();
+	const int left = tf_zombie_server::CountdownLeft();
+	const int zombies = CountSide( true, false ), humans = CountSide( false, false ), zLive = CountSide( true, true ), hLive = CountSide( false, true );
+	ALERT( at_console, "TFZOMBIETEST round live=%d phase=%d left=%d humans=%d zombies=%d living-humans=%d living-zombies=%d time=%.2f\n", tf_zombie_server::RoundLive() ? 1 : 0, (int)ph, left, humans, zombies, hLive, zLive, gpGlobals->time );
+	if( !tf_zombie_server::RoundLive())
+		return;
+	if( ph == tf_zombie_rules::ZPhase::Countdown )
+	{
+		Check( zombies == 0, "countdown: nobody is a zombie yet" );
+		Check( left >= 1 && left <= tf_zombie_rules::kCountdownSeconds, "countdown: 1 to 20 seconds left" );
+	}
+	else if( ph == tf_zombie_rules::ZPhase::Waiting )
+	{
+		Check( zombies == 0 && hLive < tf_zombie_rules::kMinPlayersToStart, "waiting: nobody is a zombie and fewer than 2 living players" );
+		Check( left == 0, "waiting: no countdown" );
+	}
+	else
+	{
+		const int total = humans + zombies;
+		const int want = tf_zombie_rules::FirstZombieCount( total );
+		ALERT( at_console, "TFZOMBIETEST round total=%d want-first-zombies=%d zombies=%d\n", total, want, zombies );
+		Check( zombies >= 1 && left == 0, "selected: at least one zombie, no countdown" );
+		Check( zombies >= want || zLive < zombies || humans + zombies != total, "selected: the zombies number at least the first-zombie count (infections add more)" );
+		const tf_zombie_class::Def *cls = tf_zombie_class::Find( tf_zombie_class::ClassId::Classic );
+		for( int i = 1; i <= gpGlobals->maxClients; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !p || !p->IsPlayer() || !tf_zombie_server::IsZombie( p ))
+				continue;
+			ALERT( at_console, "TFZOMBIETEST round zombie=%d health=%.0f max=%.0f\n", i, p->pev->health, p->pev->max_health );
+			Check( p->pev->max_health >= (float)cls->health && p->pev->max_health <= (float)cls->firstHealthMax, "a zombie's start health is between the class health and the first-zombie cap" );
+		}
+	}
+}
+
+CBasePlayer *Human( CBasePlayer *not1, CBasePlayer *not2 )
+{
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && p != not1 && p != not2 && p->IsAlive() && tf_zombie_server::IsHuman( p ))
+			return p;
+	}
+	return nullptr;
+}
+
+CBasePlayer *ZombieOf( CBasePlayer *not1 )
+{
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( p && p->IsPlayer() && p != not1 && p->IsAlive() && tf_zombie_server::IsZombie( p ))
+			return p;
+	}
+	return nullptr;
+}
+
+// the victim stands 40 u in front of the attacker, both level, facing each other
+void Face( CBasePlayer *a, CBasePlayer *v )
+{
+	const float yaw = a->pev->v_angle.y;
+	UTIL_MakeVectors( Vector( 0, yaw, 0 ));
+	const Vector at = a->pev->origin + gpGlobals->v_forward * 40.0f;
+	UTIL_SetOrigin( v, at );
+	v->pev->velocity = g_vecZero;
+	v->pev->angles = Vector( 0, yaw + 180.0f, 0 );
+	v->pev->v_angle = v->pev->angles;
+	v->pev->fixangle = 1;
+	a->pev->v_angle.x = 0.0f;
+	a->pev->angles = a->pev->v_angle;
+	a->pev->fixangle = 1;
+}
+
+void TestInfect( void )
+{
+	if( !tf_zombie_server::MatchOn() || tf_zombie_server::Phase() != tf_zombie_rules::ZPhase::Live || !tf_zombie_server::RoundLive())
+	{
+		Check( false, "infect: needs a Live Zombie round with the first zombies picked" );
+		return;
+	}
+	const char *how = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "armoured";
+	CBasePlayer *z = Target( 3 );
+	if( !z || !tf_zombie_server::IsZombie( z ))
+		z = ZombieOf( nullptr );
+	CBasePlayer *v = CMD_ARGC() > 4 && Target( 4 ) ? Target( 4 ) : Human( z, nullptr );
+	if( !z || !v || !tf_zombie_server::IsHuman( v ))
+	{
+		Check( false, "infect: needs a living zombie and a living human" );
+		return;
+	}
+	const bool armoured = strcmp( how, "plain" ) != 0;
+	const bool stab = !strcmp( how, "stab" );
+	tf_loadout_server::ApplyArmour( v, armoured ? tf_loadout_choice::ArmorKind::KevlarHelmet : tf_loadout_choice::ArmorKind::None );
+	v->pev->health = 100.0f;
+	const float armourBefore = v->pev->armorvalue;
+	const float fragsBefore = z->pev->frags;
+	const int deathsBefore = v->m_iDeaths;
+	Face( z, v );
+	const tf_melee::Def *d = tf_melee::DefFor( WEAPON_KNIFE );
+	Check( d && z->m_pActiveItem && z->m_pActiveItem->iWeaponID() == WEAPON_KNIFE, "infect: the zombie holds the knife (his hand)" );
+	Check( armoured ? armourBefore >= 99.0f : armourBefore == 0.0f, armoured ? "infect: the human wears Kevlar + Helmet (armour 100) before the hit" : "infect: the human has no armour before the hit" );
+	bool resolved = true;
+	if( stab )
+		resolved = tf_player_melee::Stab( z, *d, 1.0f, 0.9f, d->stabFps, "knife" );
+	else
+		tf_player_melee::Slash( z, *d, "knife" );
+	ALERT( at_console, "TFZOMBIETEST infect how=%s zombie=%d human=%d armour-before=%.0f after: zombie=%d health=%.0f armour=%.0f frags %.0f->%.0f deaths %d->%d\n", how, z->entindex(), v->entindex(), armourBefore, tf_zombie_server::IsZombie( v ) ? 1 : 0,
+		v->pev->health, v->pev->armorvalue, fragsBefore, z->pev->frags, deathsBefore, v->m_iDeaths );
+	Check( resolved, "infect: the swing touched the human" );
+	Check( tf_zombie_server::IsZombie( v ) && v->IsAlive(), "infect: the human is a living zombie after one hit" );
+	Check( v->pev->health == 2500.0f && v->pev->armorvalue == 0.0f, "infect: Classic health 2500, armour 0" );
+	Check( v->m_iDeaths == deathsBefore, "infect: the victim has no death" );
+	Check( z->pev->frags == fragsBefore + 1.0f, "infect: the infector has +1 frag" );
+	Check( CountItems( v ) == 1 && v->HasNamedPlayerItem( "weapon_knife" ), "infect: his weapons are removed, only the hand is left" );
+}
+
+void TestDamage( void )
+{
+	if( !tf_zombie_server::MatchOn())
+	{
+		Check( false, "damage: not a Zombie match" );
+		return;
+	}
+	CBasePlayer *h1 = Human( nullptr, nullptr ), *h2 = Human( h1, nullptr );
+	CBasePlayer *z1 = ZombieOf( nullptr ), *z2 = ZombieOf( z1 );
+	if( !h1 || !h2 || !z1 || !z2 )
+	{
+		Check( false, "damage: needs 2 living humans and 2 living zombies (tf_dev_zombie_make)" );
+		return;
+	}
+	const float ff = CVAR_GET_FLOAT( "mp_friendlyfire" );
+	for( int pass = 0; pass < 2; pass++ )
+	{
+		CVAR_SET_FLOAT( "mp_friendlyfire", pass ? 1.0f : 0.0f );
+		const char *tag = pass ? "mp_friendlyfire 1" : "mp_friendlyfire 0";
+		Check( !g_pGameRules->FPlayerCanTakeDamage( h2, h1 ), UTIL_VarArgs( "damage (%s): a human never hurts a human", tag ));
+		Check( !g_pGameRules->FPlayerCanTakeDamage( z2, z1 ), UTIL_VarArgs( "damage (%s): a zombie never hurts a zombie", tag ));
+		Check( g_pGameRules->FPlayerCanTakeDamage( z1, h1 ), UTIL_VarArgs( "damage (%s): a human hurts a zombie (bullets, the knife, every grenade)", tag ));
+		Check( !g_pGameRules->FPlayerCanTakeDamage( h1, z1 ), UTIL_VarArgs( "damage (%s): a zombie hurts a human only through the infection", tag ));
+		Check( g_pGameRules->FPlayerCanTakeDamage( h1, h1 ) && g_pGameRules->FPlayerCanTakeDamage( z1, z1 ), UTIL_VarArgs( "damage (%s): self damage is allowed", tag ));
+		Check( g_pGameRules->FPlayerCanTakeDamage( h1, CBaseEntity::Instance( INDEXENT( 0 ))), UTIL_VarArgs( "damage (%s): the world hurts anybody", tag ));
+	}
+	CVAR_SET_FLOAT( "mp_friendlyfire", ff );
+}
+
+// a human's grenade of `code` goes off 2 m from a zombie (and from a second human): the damage, the armour, the push, the blind
+void TestGrenadeOnZombie( bool flash )
+{
+	if( !tf_zombie_server::MatchOn())
+	{
+		Check( false, "grenade: not a Zombie match" );
+		return;
+	}
+	CBasePlayer *z = Target( 2 );
+	if( !z || !tf_zombie_server::IsZombie( z ))
+		z = ZombieOf( nullptr );
+	CBasePlayer *thrower = Target( 3 ) ? Target( 3 ) : Human( nullptr, nullptr );
+	CBasePlayer *other = Human( thrower, nullptr );
+	if( !z || !thrower || !tf_zombie_server::IsHuman( thrower ))
+	{
+		Check( false, "grenade: needs a living zombie and a living human thrower" );
+		return;
+	}
+	const tf_grenade::Def *def = tf_grenade::DefFor( flash ? WEAPON_FLASHBANG : WEAPON_M61 );
+	if( !def )
+	{
+		Check( false, "grenade: no such grenade def" );
+		return;
+	}
+	const float two = 2.0f * tf_grenade::kInchesPerMeter;
+	const Vector blast = z->pev->origin + Vector( two, 0, 0 );
+	z->pev->health = z->pev->max_health = 2500.0f;
+	z->pev->velocity = g_vecZero;
+	const float armourBefore = z->pev->armorvalue;
+	// a second human 2 m on the other side (the human's grenade never hurts him)
+	float otherBefore = 0.0f;
+	if( other )
+	{
+		UTIL_SetOrigin( other, z->pev->origin + Vector( 2.0f * two, 0, 0 ));
+		other->pev->velocity = g_vecZero;
+		other->pev->health = 100.0f;
+		otherBefore = other->pev->health;
+	}
+	const Vector velBefore = z->pev->velocity;
+	CPlayerGrenade *g = CPlayerGrenade::Throw( thrower, *def, blast, g_vecZero, 1.5f, "test" );
+	g->pev->movetype = MOVETYPE_NONE;
+	g->Detonate();
+	const float lost = 2500.0f - z->pev->health;
+	const float push = ( z->pev->velocity - velBefore ).Length();
+	ALERT( at_console, "TFZOMBIETEST grenade kind=%s zombie=%d thrower=%d dist=2m lost=%.1f armour=%.0f->%.0f push=%.2f other-human-health=%.0f->%.0f\n", flash ? "flash" : "frag", z->entindex(), thrower->entindex(), lost, armourBefore, z->pev->armorvalue, push,
+		otherBefore, other ? other->pev->health : 0.0f );
+	if( flash )
+	{
+		Check( lost >= 11.0f && lost <= 15.1f, "flashbang at 2 m: the zombie loses 13 +- 2 HP (the existing concussion damage, up to 15)" );
+		Check( push < 0.5f, "flashbang: no push (concussion has no knock-back)" );
+	}
+	else
+	{
+		Check( lost >= 60.0f && lost <= 150.1f, "frag at 2 m: the zombie loses the explosion damage (up to 150)" );
+		Check( push <= tf_knockback::kInchesPerMeter * 1.5f + 1.0f, "frag: the push stays within the real-unit explosion limit (1.5 m/s)" );
+	}
+	Check( z->pev->armorvalue == armourBefore, "the zombie's armour is untouched" );
+	if( other )
+		Check( other->pev->health == otherBefore, "a human 2 m from the blast takes no damage (humans never hurt humans)" );
+}
+
 void Cmd_DevZombieMake_f( void )
 {
 	CBasePlayer *p = Target( 1 );
@@ -309,17 +552,32 @@ void Cmd_TestZombie_f( void )
 		TestSpeed();
 	else if( !strcmp( stage, "heal" ))
 		TestHeal();
+	else if( !strcmp( stage, "round" ))
+		TestRound();
+	else if( !strcmp( stage, "infect" ))
+		TestInfect();
+	else if( !strcmp( stage, "damage" ))
+		TestDamage();
+	else if( !strcmp( stage, "flash" ))
+		TestGrenadeOnZombie( true );
+	else if( !strcmp( stage, "frag" ))
+		TestGrenadeOnZombie( false );
 	else
 	{
-		ALERT( at_console, "usage: tf_test_zombie <match|look|zombify|speed|heal>\n" );
+		ALERT( at_console, "usage: tf_test_zombie <match|look|zombify|speed|heal|round|infect|damage|flash|frag>\n" );
 		return;
 	}
 	ALERT( at_console, "tf_test_zombie: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
 
+static cvar_t tf_dev_zombie_countdown = { "tf_dev_zombie_countdown", "0", 0 };	// P15ci.3 test build: > 0 = the countdown of the next round in seconds (0 = 20)
+static cvar_t tf_dev_zombie_pick = { "tf_dev_zombie_pick", "0", 0 };		// P15ci.3 test build: a player index = that player is the first zombie (0 = random)
+
 void TF_Zombie_RegisterTest( void )
 {
+	CVAR_REGISTER( &tf_dev_zombie_countdown );
+	CVAR_REGISTER( &tf_dev_zombie_pick );
 	g_engfuncs.pfnAddServerCommand( "tf_test_zombie", Cmd_TestZombie_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_zombie_make", Cmd_DevZombieMake_f );	// P15ci.2: <player> [health]
 	g_engfuncs.pfnAddServerCommand( "tf_dev_zombie_human", Cmd_DevZombieHuman_f );	// P15ci.2: <player>

@@ -17,6 +17,7 @@
 #include "tf_killcam_client.h"
 #include "tf_flash_effect.h"
 #include "tf_name_tags_client.h"	// P15ca.20
+#include "tf_zombie_hud.h"	// P15ci.3
 #include "tf_map_vote_client.h"
 #include "utils.h"
 
@@ -137,6 +138,7 @@ int CHud :: Redraw( float flTime, int intermission )
 		tf_killcam_client::DrawBanner();
 		return 1;
 	}
+	tf_zombie_hud::DrawCentreText();	// P15ci.3: "Zombies appear in N" / "Waiting for players"
 	tf_name_tags_client::Draw( flTime );	// P15ca.20: teammates' names above their heads, under every other HUD element (it checks hud_draw, the scope, the flash itself)
 	m_SniperScope.DrawOverlay( flTime );	// P11o: always drawn, before the hud_draw check (OQ-W17); the rest of the HUD still obeys hud_draw
 	m_Crosshair.UpdateStock();	// P10b: the one owner of the stock crosshair, before the element loop

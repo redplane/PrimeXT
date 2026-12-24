@@ -40,6 +40,9 @@ protected:
 	virtual void OnRoundBegun( void ) {}									// after the bots' round start (bomb: the bomb state goes to every client)
 	virtual void OnRoundLive( void ) {}									// P15ba.5: end of GoLive (VIP: the "is the VIP" print again when the freeze was long)
 	virtual void OnRoundEnded( const tf_round_rules::Decision &d ) {}					// EndRound (bomb: the bomb icon goes away)
+	virtual void OnRoundTick( void ) {}									// P15ci.3: every frame of a Live round, after the joiners and before the decision (Zombie: the countdown and the selection)
+	virtual bool JoinsLateRound( float secondsIntoLive ) const;						// P15ci.3: a player put on a team in a Live round spawns at once (default: the first 20 s; Zombie: until the first zombies are picked)
+	void CheckRoundNow( void );										// P15ci.3: decide the Live round now (an infection ends it in its own frame); no effect outside a Live round
 
 	void EndRoundDev( void ) override;
 	int KillLimitByte( void ) const override;	// the 8th byte of TFRound carries the best-of-N target (N rides in the byte; no HUD text since P15ce.2)

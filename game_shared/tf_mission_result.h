@@ -13,7 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_mission_result
 {
-enum class Result : unsigned char { None = 0, Success = 1, Failed = 2 };	// the wire value of TFMission (0 clears the image)
+enum class Result : unsigned char { None = 0, Success = 1, Failed = 2, ZombieWin = 3, HumanWin = 4 };	// the wire value of TFMission (0 clears the image); P15ci.3: the Zombie round's winner images (zombie_win, human_win), shown to everybody
 
 constexpr float kHoldSeconds = 5.0f;	// MMCL_DrawTGA hold 5.0, fade in 0, fade out 0
 

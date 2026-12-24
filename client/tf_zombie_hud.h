@@ -18,4 +18,8 @@ bool IsZombie( void );		// the server says this client is a living zombie
 int Health( void );		// his real health, -1 when not a zombie
 int DisplayHealth( int stockHealth );	// the number the health slot draws: the zombie health while a zombie, else the stock one
 int DisplayArmour( int stockArmour );	// 0 while a zombie, else the stock one
+// P15ci.3: the round state the server sends: the wire phase (0 no live round, 1 countdown, 2 waiting for players, 3 selected) and the whole seconds of countdown left
+int WirePhase( void );
+int CountdownLeft( void );
+void DrawCentreText( void );	// "Zombies appear in N" / "Waiting for players" in the centre of the screen
 }

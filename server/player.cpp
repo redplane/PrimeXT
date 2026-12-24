@@ -381,6 +381,10 @@ int CBasePlayer :: TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, 
 		return 0;
 	}
 
+	// P15ci.3 (D3.6a, Z17): a human's grenade on a living zombie is noted in the log (a Zombie match only)
+	if ( flDamage > 0 && tf_zombie_server::MatchOn())
+		tf_zombie_server::NoteGrenadeDamage( this, pAttacker, tf_damage_kind::FromBits( bitsDamageType, TF_DamageMasks()), flDamage );
+
 	// P15az.6: melee and blast damage that crosses the shield (held in front, or on the back) loses the shield's damage reduction; a bullet was reduced in the bullet loop
 	if ( tf_shield::HookReduces( bitsDamageType, DMG_BULLET, DMG_SLASH, DMG_CLUB, DMG_BLAST | DMG_CONCUSSION ) )
 	{

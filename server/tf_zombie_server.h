@@ -14,9 +14,12 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_loadout_choice.h"
 #include "tf_teams.h"
 #include "tf_zombie_class.h"
+#include "tf_zombie_rules.h"
+#include "tf_damage_kind.h"
 #include "weapons/tf_melee.h"
 
 class CBasePlayer;
+class CBaseEntity;
 
 namespace tf_zombie_server
 {
@@ -60,6 +63,29 @@ bool DeathSound( CBasePlayer *pl );
 bool RefusesPickup( const CBasePlayer *pl, const char *what );
 // D2.8: a zombie may carry only melee
 bool WeaponBanned( const CBasePlayer *pl, int weaponId );
+// ---- P15ci.3: the countdown, the first zombies, the infection (D3.1 - D3.10) ----
+// the round mode (CZombieMode) publishes the state of the round each frame: live = a Live round (not frozen, ended or idle), the sub-phase and the whole seconds of countdown left (0 once it ended)
+void SetRound( bool live, tf_zombie_rules::ZPhase phase, int countdownLeft );
+bool RoundLive( void );
+tf_zombie_rules::ZPhase Phase( void );
+int CountdownLeft( void );
+// D3.2: the sound of the whole second `secondsLeft` of the countdown, to every client (only 10..1 have one); logs "TFZOMBIE countdown n=<n> sound=<path|none>". Returns whether a sound was played.
+bool PlayCountdown( int secondsLeft );
+// D3.3: an appear sound to every client; "TFZOMBIE appear sound=<path|none>"
+void PlayAppear( void );
+// D3.7: the win sound of a side, to every client
+void PlayWin( bool zombiesWin );
+// D3.3: the selection of the first zombies, called by the mode at the end of the countdown with the living candidates (player indices) and the previous round's first zombies; picks, zombifies, logs
+// "TFZOMBIE select living=<n> count=<k> picked=<ids>". Returns the number made zombies (0 = nobody: fewer than kMinPlayersToStart candidates). `forced` (test build, tf_dev_zombie_pick) is the player index that must be first, 0 none.
+int SelectFirstZombies( const int *candidates, int n, const int *previous, int nPrevious, int *picked, int maxPicked, int forced );
+// D3.4: MeleeHit::Handled = the zombie's hand infected the human: the hit does no damage (the caller still plays its sound and blood). `stab` only names the kind in the log.
+enum class MeleeHit : unsigned char { NotHandled = 0, Handled };
+MeleeHit OnMeleeHit( CBasePlayer *attacker, CBaseEntity *target, bool stab );
+// D3.5: the infection: the victim becomes a Classic zombie in place (Zombify, "infect"), hears the infected cry, everybody an appear sound; the kill feed shows attacker -> victim with the hand icon
+// ("zombie_infect"), the attacker +1 frag, the victim no death; logs "TFZOMBIE infect attacker=<a> victim=<v> armour=<before> kind=<slash|stab>"; the round is decided at once. False when nothing happened.
+bool Infect( CBasePlayer *attacker, CBasePlayer *victim, bool stab );
+// D3.6a: a human's grenade (explosion or concussion) on a living zombie: logs "TFZOMBIE grenade victim=<v> kind=<frag|flash> dmg=<d>" (called from CBasePlayer::TakeDamage); false for a damage that is not one
+bool NoteGrenadeDamage( const CBasePlayer *victim, const CBaseEntity *attacker, tf_damage_kind::Kind k, float damage );
 #ifdef TF_DEV_TESTS
 // test build: the healing events of a zombie since he was zombified (count, and the time of the first one, -1 none), for tf_test_zombie heal
 int DevHealCount( const CBasePlayer *pl );

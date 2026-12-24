@@ -152,6 +152,9 @@ int ApplyMeleeDamage( CBasePlayer *pl, const tf_melee::Def &d, const Hit &h, int
 			if( target->IsMonster() || target->IsPlayer())
 				static_cast<CBaseMonster *>( target )->m_LastHitGroup = HITGROUP_GENERIC;	// no head or limb: a slash does the same everywhere
 		}
+		// P15ci.3 (Z14): a zombie's hand on a living human infects him at once, armour and hit group ignored: the hit does no damage (the blood and the sound above played)
+		if( h.kind == tf_melee::SlashResult::Flesh && tf_zombie_server::OnMeleeHit( pl, target, fleshSound != nullptr ) == tf_zombie_server::MeleeHit::Handled )
+			return 0;
 		target->TakeDamage( pl->pev, pl->pev, (float)damage, DMG_SLASH | DMG_NEVERGIB );
 		const float after = target->pev->health;
 		dealt = (int)( before - after + 0.5f );

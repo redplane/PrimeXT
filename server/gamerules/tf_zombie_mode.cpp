@@ -27,6 +27,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_spawn_pick.h"
 #include "tf_spawn_file_server.h"
 #include "weapons/tf_weapon_registry.h"
+#include "tf_mission_result.h"
+#include <math.h>
 #include <string.h>
 #include <stdio.h>
 
@@ -185,6 +187,27 @@ public:
 		return we && we->weaponClass == tf_weapon_registry::WeaponClass::Shield;
 	}
 
+	// D3.6 (Z17, Z18): the same side never hurts itself (whatever mp_friendlyfire), a human hurts a zombie with anything (bullets, the knife, every grenade), a zombie hurts a human only through the
+	// infection (OnMeleeHit); the world, the falls and the NPCs keep the default answer
+	bool FPlayerCanTakeDamage( CBasePlayer *pl, CBaseEntity *attacker, bool defaultAnswer ) override
+	{
+		if( !defaultAnswer || !pl || !attacker || !attacker->IsPlayer())
+			return defaultAnswer;
+		const bool ok = tf_zombie_rules::SidesMayHurt( (int)static_cast<CBasePlayer *>( attacker )->m_tfTeam, (int)pl->m_tfTeam, attacker == pl );
+		if( !ok )
+			ALERT( at_aiconsole, "TFZOMBIE damage blocked attacker=%d victim=%d side=%s\n", attacker->entindex(), pl->entindex(), tf_zombie_rules::SideName( (int)pl->m_tfTeam ));
+		return ok;
+	}
+
+	// the late joiners (Z8): a player who joins before the first zombies are picked (the countdown, or the wait for players) spawns as a human, later he waits for the next round
+	bool JoinsLateRound( float secondsIntoLive ) const override
+	{
+		return m_roundActive && m_zphase != tf_zombie_rules::ZPhase::Live;
+	}
+
+	void CheckRound( void ) { CheckRoundNow(); }
+	bool LivePhaseNow( void ) const { return m_phase == Phase::Live; }
+
 protected:
 	const char *SideName( Team t ) const override
 	{
@@ -197,8 +220,8 @@ protected:
 
 	tf_round_rules::Decision DecideRound( const tf_round_rules::Counts &c, bool clockExpired ) override
 	{
-		// the Zombie side is the Rebel slot, the Human side the Special Force slot; nobody is a zombie before P15ci.2, so `selected` stays false
-		const tf_zombie_rules::ZombieCounts z = { c.sf, c.sfAlive, c.rebels, c.rebelsAlive, false };
+		// the Zombie side is the Rebel slot, the Human side the Special Force slot; `selected` = the first zombies were picked (P15ci.3)
+		const tf_zombie_rules::ZombieCounts z = { c.sf, c.sfAlive, c.rebels, c.rebelsAlive, m_roundActive && m_zphase == tf_zombie_rules::ZPhase::Live };
 		return tf_zombie_rules::DecideZombie( z, clockExpired );
 	}
 	const char *MatchKind( void ) const override { return "zombie"; }
@@ -209,14 +232,131 @@ protected:
 		tf_zombie_server::Humanize( p, "round" );	// P15ci.2: a zombie is a human again (side, class, key, look model); the respawn gives the loadout
 	}
 
+	// P15ci.3: a new round: the last round's first zombies are remembered (they are skipped when the others suffice), the round state is cleared
+	void OnRoundReset( void ) override
+	{
+		m_roundActive = false;
+		m_zphase = tf_zombie_rules::ZPhase::Countdown;
+		if( m_nCurFirst > 0 )
+		{
+			memcpy( m_prevFirst, m_curFirst, sizeof( m_prevFirst ));
+			m_nPrevFirst = m_nCurFirst;
+			m_nCurFirst = 0;
+		}
+		tf_zombie_server::SetRound( false, m_zphase, 0 );
+	}
+
+	// D3.1: the round is Live: the countdown of the first 20 s of the round clock starts (Z5: the clock includes it)
+	void OnRoundLive( void ) override
+	{
+		m_roundActive = true;
+		m_zphase = tf_zombie_rules::ZPhase::Countdown;
+		m_lastSecond = -1;
+		m_waitLogged = false;
+		m_countdownEnd = m_liveStart + CountdownSeconds();
+		ALERT( at_console, "TFZOMBIE countdown start round=%d seconds=%.0f\n", m_round, m_countdownEnd - m_liveStart );
+		OnRoundTick();
+	}
+
+	// D3.1 - D3.3: the countdown (a sound per whole second from 10), then the selection of the first zombies; fewer than 2 living players wait (Z11)
+	void OnRoundTick( void ) override
+	{
+		if( !m_roundActive )
+			return;
+		const float now = gpGlobals->time;
+		if( m_zphase == tf_zombie_rules::ZPhase::Countdown && now < m_countdownEnd )
+		{
+			const int left = (int)ceilf( m_countdownEnd - now - 0.001f );
+			if( left != m_lastSecond )
+			{
+				m_lastSecond = left;
+				if( left <= tf_zombie_rules::kCountdownSoundFrom )
+					tf_zombie_server::PlayCountdown( left );
+				else
+					ALERT( at_console, "TFZOMBIE countdown n=%d sound=none\n", left );
+			}
+			tf_zombie_server::SetRound( true, m_zphase, left );
+			return;
+		}
+		if( m_zphase == tf_zombie_rules::ZPhase::Live )
+		{
+			tf_zombie_server::SetRound( true, m_zphase, 0 );
+			return;
+		}
+		// the countdown is over: the selection among the living humans (humans and bots alike)
+		int candidates[33], n = 0;
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( p && p->IsPlayer() && m_inRound[i] && p->IsAlive() && !( p->m_afPhysicsFlags & PFLAG_OBSERVER ) && tf_zombie_server::IsHuman( p ))
+				candidates[n++] = i;
+		}
+		if( n < tf_zombie_rules::kMinPlayersToStart )
+		{
+			if( !m_waitLogged )
+				ALERT( at_console, "TFZOMBIE waiting living=%d need=%d\n", n, tf_zombie_rules::kMinPlayersToStart );
+			m_waitLogged = true;
+			m_zphase = tf_zombie_rules::ZPhase::Waiting;
+			tf_zombie_server::SetRound( true, m_zphase, 0 );
+			return;
+		}
+		int forced = 0;
+#ifdef TF_DEV_TESTS
+		forced = (int)CVAR_GET_FLOAT( "tf_dev_zombie_pick" );
+#endif
+		m_nCurFirst = tf_zombie_server::SelectFirstZombies( candidates, n, m_prevFirst, m_nPrevFirst, m_curFirst, 4, forced );
+		m_zphase = tf_zombie_rules::ZPhase::Live;
+		tf_zombie_server::SetRound( true, m_zphase, 0 );
+		tf_zombie_server::PlayAppear();
+	}
+
+	// D3.7: the winning side's sound (everybody hears it) and the log line; the winner image goes in SendMissionResults
 	void OnRoundEnded( const tf_round_rules::Decision &d ) override
 	{
-		ALERT( at_console, "TFZOMBIE round-end winner=%s why=%s\n", d.winner == tf_round_rules::Winner::SpecialForce ? "human" : ( d.winner == tf_round_rules::Winner::Rebel ? "zombie" : "draw" ),
-			tf_round_rules::WhyName( d.why ));
+		const bool zombies = d.winner == tf_round_rules::Winner::Rebel;
+		ALERT( at_console, "TFZOMBIE round-end winner=%s why=%s\n", d.winner == tf_round_rules::Winner::SpecialForce ? "human" : ( zombies ? "zombie" : "draw" ), tf_round_rules::WhyName( d.why ));
+		if( d.winner == tf_round_rules::Winner::Rebel || d.winner == tf_round_rules::Winner::SpecialForce )
+			tf_zombie_server::PlayWin( zombies );
+		m_roundActive = false;
+		tf_zombie_server::SetRound( false, m_zphase, 0 );
+	}
+
+	// Z34: the winning side's image (zombie_win / human_win) to every human client, whatever his side; a draw shows none
+	void SendMissionResults( int round, Winner w ) override
+	{
+		if( w != Winner::Rebel && w != Winner::SpecialForce )
+			return;
+		const tf_mission_result::Result r = w == Winner::Rebel ? tf_mission_result::Result::ZombieWin : tf_mission_result::Result::HumanWin;
+		int sent = 0;
+		for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
+		{
+			CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+			if( !p || !p->IsPlayer() || ( p->pev->flags & FL_FAKECLIENT ))
+				continue;
+			SendMission( p, r );
+			sent++;
+		}
+		ALERT( at_console, "TFMISSION round=%d winner=%s image=%s sent=%d\n", round, w == Winner::Rebel ? "zombie" : "human", w == Winner::Rebel ? "zombie_win" : "human_win", sent );
 	}
 
 private:
 	bool m_spawnFallbackLogged[3] = { false, false, false };
+	// P15ci.3: the round's own state
+	bool m_roundActive = false, m_waitLogged = false;
+	tf_zombie_rules::ZPhase m_zphase = tf_zombie_rules::ZPhase::Countdown;
+	float m_countdownEnd = 0.0f;
+	int m_lastSecond = -1;
+	int m_curFirst[4] = { 0, 0, 0, 0 }, m_prevFirst[4] = { 0, 0, 0, 0 }, m_nCurFirst = 0, m_nPrevFirst = 0;
+
+	static float CountdownSeconds( void )
+	{
+#ifdef TF_DEV_TESTS
+		const float dev = CVAR_GET_FLOAT( "tf_dev_zombie_countdown" );
+		if( dev > 0.0f )
+			return dev;
+#endif
+		return (float)tf_zombie_rules::kCountdownSeconds;
+	}
 
 	// the look of a player: his chosen one, else (not chosen yet) the Rebel look
 	static Team LookOf( const CBasePlayer *pl )
@@ -244,6 +384,21 @@ namespace tf_zombie_mode
 ITfGameMode *Create( void )
 {
 	return new CZombieMode;
+}
+
+bool CheckRound( void )
+{
+	CZombieMode *m = dynamic_cast<CZombieMode *>( tf_mode::Active());
+	if( !m )
+		return false;
+	m->CheckRound();
+	return true;
+}
+
+bool LivePhase( void )
+{
+	CZombieMode *m = dynamic_cast<CZombieMode *>( tf_mode::Active());
+	return m && m->LivePhaseNow();
 }
 
 bool MoveToSide( CBasePlayer *pl, int team, const char *why )
