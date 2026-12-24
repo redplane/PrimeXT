@@ -21,6 +21,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_bomb_drop.h"
 #include "tf_bomb_vis.h"
 #include "tf_ghost_server.h"
+#include "tf_weather_server.h"	// P15ck.6
+#include "tf_weather_fog.h"
 #include "weapons/tf_weapon_registry.h"
 #include "bot/tf_bot.h"
 #include "bot/tf_bot_perception.h"
@@ -199,6 +201,21 @@ bool tf_bot_perception::Sees( CBasePlayer *viewer, CBaseEntity *target )
 	const float dist = to.Length();
 	if( dist < 1.0f )
 		return true;
+	// P15ck.6 (D6.5): weather fog caps what a bot sees at the distance where the fog is 90 % opaque (hearing, the radar and the server's position notes are unchanged; no fog, no cap: night alone changes nothing)
+	const int fogByte = tf_weather_server::WeatherFogByte();
+	if( tf_weather_fog::BotSightBlocked( fogByte, dist ))
+	{
+#ifdef TF_DEV_TESTS
+		static float s_loggedAt[33][1025];
+		const int bi = viewer->entindex(), ti = target->entindex();
+		if( bi > 0 && bi < 33 && ti >= 0 && ti < 1025 && gpGlobals->time - s_loggedAt[bi][ti] >= 1.0f )
+		{
+			s_loggedAt[bi][ti] = gpGlobals->time;
+			ALERT( at_console, "TFBOTFOG bot=%d target=%d dist=%.0f cap=%.0f seen=0\n", bi, ti, dist, tf_weather_fog::BotSightDistance( fogByte ));
+		}
+#endif
+		return false;
+	}
 	UTIL_MakeVectors( viewer->pev->v_angle );
 	const float cosHalf = cosf( Fov() * 0.5f * 3.14159265f / 180.0f );
 	if( DotProduct( gpGlobals->v_forward, to * ( 1.0f / dist )) < cosHalf )

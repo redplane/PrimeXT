@@ -15,6 +15,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_weather_maps.h"
 #include "tf_weather_skies.h"
 #include "tf_weather_storm.h"
+#include "tf_weather_fog.h"
+#include "tf_occlusion.h"
 #include "user_messages.h"
 #include <string.h>
 #include <stdio.h>
@@ -294,6 +296,59 @@ const Plan &CurrentPlan( void ) { return g_plan; }
 bool Active( void ) { return tf_weather_rules::Active( g_plan ); }
 const std::string &MapSky( void ) { return g_mapSky; }
 int MapFog( void ) { return g_mapFog; }
+
+int WeatherFogByte( void )
+{
+	if( !tf_weather_rules::Active( g_plan ))
+		return 0;
+	return tf_weather_fog::DensityByteFor( g_plan.fog );
+}
+
+int PackedFog( int mapPackedFog )
+{
+	if( WeatherFogByte() == 0 )
+		return mapPackedFog;
+	return (int)tf_weather_fog::WeatherFog( g_plan.fog, g_plan.time );
+}
+
+bool FogCullsAt( edict_t *host, const Vector &viewOrigin, edict_t *ent, int player, int hostflags, bool havePvs, float &dist, float &cullDist )
+{
+	dist = cullDist = 0.0f;
+	const int byte = WeatherFogByte();
+	if( byte == 0 || !host || !ent || host == ent || !havePvs || ( hostflags & TF_HOSTFLAG_MERGE_VISIBILITY ))
+		return false;
+	if( host->v.flags & FL_FAKECLIENT )
+		return false;	// a bot is exempt from the cull (its sight is capped in tf_bot_perception::Sees)
+	if( !player && !( ent->v.flags & FL_MONSTER ))
+		return false;	// items keep P13q only
+	dist = ( ent->v.origin - viewOrigin ).Length();
+	cullDist = tf_weather_fog::CullDistance( byte );
+	return tf_weather_fog::CullsAt( byte, dist );
+}
+
+bool FogCulls( edict_t *host, edict_t *ent, int player, int hostflags, bool havePvs )
+{
+	if( WeatherFogByte() == 0 || !host || !ent )
+		return false;
+	Vector view;
+	if( !TF_Occlusion_ViewOrigin( host, view ))
+		return false;
+	float dist, cullDist;
+	const bool culls = FogCullsAt( host, view, ent, player, hostflags, havePvs, dist, cullDist );
+#ifdef TF_DEV_TESTS
+	if( FogCullLogOn() && cullDist > 0.0f )
+	{
+		static float s_at[33][1025];
+		const int h = ENTINDEX( host ), e = ENTINDEX( ent );
+		if( h >= 1 && h < 33 && e >= 0 && e < 1025 && gpGlobals->time - s_at[h][e] >= 1.0f )
+		{
+			s_at[h][e] = gpGlobals->time;
+			ALERT( at_console, "TFFOGCULL host=%d ent=%d dist=%.0f cull=%d cap=%.0f\n", h, e, dist, culls ? 1 : 0, cullDist );
+		}
+	}
+#endif
+	return culls;
+}
 const Bans &MapBans( void ) { return g_bans; }
 
 Bans BansFor( const char *mapBaseName )
@@ -429,6 +484,8 @@ void DevApply( const Plan &p )
 	g_plan = p;
 	ApplySky();
 	LogPlan( g_plan );
+	// P15ck.6: the fog follows the plan at once (the map's own packed fog when the plan has none)
+	UPDATE_PACKED_FOG( PackedFog( g_mapFog ));
 	Broadcast();
 }
 

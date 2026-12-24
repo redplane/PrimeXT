@@ -42,6 +42,7 @@
 #include "tf_spawn_file_server.h"
 #include "tf_item_push_server.h"
 #include "tf_occlusion.h"
+#include "tf_weather_server.h"	// P15ck.6
 #include "nav/tf_nav_world.h"
 #include "tf_shield_server.h"
 #include "customentity.h"
@@ -1487,6 +1488,13 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 		return 0;
 	}
 	if ( tfGhost == tf_ghost_server::SendDecision::NotSent || ( tfGhost == tf_ghost_server::SendDecision::Faded && occlusion == tf_occlusion::Decision::ShadowOnly ))
+	{
+		if ( tfNotePlayer ) tf_killcam_server::NotePlayer( host, ent, tf_killcam_server::PlayerNote::Culled );
+		return 0;
+	}
+	// P15ck.6 (D6.4): in weather fog a player or NPC beyond the fog's almost-opaque distance is not sent to a human viewer (anti-wallhack: the fog hides him from everyone equally; a bot is exempt,
+	// its sight is capped in tf_bot_perception::Sees). Applied last: it only turns a sent entity into a culled one; the ghost camera-only send for a spectator keeps its own rule.
+	if ( tfGhost != tf_ghost_server::SendDecision::CameraOnly && ent != host && tf_weather_server::FogCulls( host, ent, player, hostflags, pSet != NULL ))
 	{
 		if ( tfNotePlayer ) tf_killcam_server::NotePlayer( host, ent, tf_killcam_server::PlayerNote::Culled );
 		return 0;

@@ -24,6 +24,8 @@ void TF_Occlusion_Shutdown( void );				// ServerDeactivate
 void TF_Occlusion_StartFrame( void );				// StartFrame: the trace counter, the debug summary
 // SetupVisibility: the view of a client for this packet (main pass only, not the portal pass)
 void TF_Occlusion_SetView( struct edict_s *pClient, struct edict_s *pViewEntity, const Vector &viewOrigin );
+// P15ck.6: the view origin SetView recorded for this client's packet (the fog cull measures from it); false before the first packet
+bool TF_Occlusion_ViewOrigin( struct edict_s *host, Vector &out );
 tf_occlusion::Decision TF_Occlusion_Decide( struct edict_s *ent, CBaseEntity *pEntity, struct edict_s *host, int hostflags, const unsigned char *pSet );
 // P15ca.14: the P13q line test between a recorded eye and a recorded player box, for the killcam build; `traces` (optional) receives the number of traces made
 bool TF_Occlusion_ClearLine( const Vector &eye, const Vector &absmin, const Vector &absmax, const Vector &head, edict_t *ignore, int *traces = nullptr );
