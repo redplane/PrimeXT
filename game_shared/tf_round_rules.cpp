@@ -222,6 +222,8 @@ const char *WhyName( Why w )
 	case Why::VipEscaped: return "vip-escaped";
 	case Why::VipAssassinated: return "vip-assassinated";
 	case Why::VipNotEscaped: return "vip-not-escaped";
+	case Why::HumansInfected: return "humans-infected";
+	case Why::ZombiesEliminated: return "zombies-eliminated";
 	default: return "";
 	}
 }

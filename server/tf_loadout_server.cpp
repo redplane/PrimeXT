@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_manager.h"
 #include "tf_vip_server.h"
 #include "tf_ghost_server.h"
+#include "tf_zombie_server.h"
 #include "tf_server_switch.h"
 #include <string.h>
 #include <stdio.h>
@@ -467,6 +468,7 @@ void Equip( CBasePlayer *pl, const char *why )
 	const tf_map_loadout::MapRule mapRule = CurrentMapRule();
 	tf_map_loadout::Apply( mapRule, eff );		// P15as.5: fy_ / aim_ maps give only the melee weapon (the strip already cleared every ammo count)
 	const bool ghost = tf_ghost_server::ApplyLoadout( pl, eff );	// P15cf.6 (D6.2): a Ghost Rebel keeps only melee, flashbangs and (not on as_) the shield, no armour
+	tf_zombie_server::ApplyLoadout( pl, eff );	// P15ci.1 (Z25): no shield in a Zombie match
 	tf_vip_server::ApplyBan( pl, eff );		// P15ba.4: a VIP round bans shields, sniper rifles and explosive grenades (the slot stays empty)
 	Give( pl, eff, why );
 	const ArmorKind armor = ArmorOf( eff );		// P15bv.2: a spawn and the B change set the armour the same way (100 with an item, else 0)

@@ -14,9 +14,9 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_create_server
 {
-enum class Mode : unsigned char { Default = 0, TeamDeathmatch, FreeForAll, Ghost };	// P15cf.2: Ghost appended
-const char *ModeName( Mode m );	// "Default", "Team Deathmatch", "Free for all", "Ghost"; "" out of range
-const char *ModeSetting( Mode m );	// the server cvar tf_mode: "", "tdm", "ffa", "ghost"
+enum class Mode : unsigned char { Default = 0, TeamDeathmatch, FreeForAll, Ghost, Zombie };	// P15cf.2: Ghost appended; P15ci.1: Zombie appended
+const char *ModeName( Mode m );	// "Default", "Team Deathmatch", "Free for all", "Ghost", "Zombie"; "" out of range
+const char *ModeSetting( Mode m );	// the server cvar tf_mode: "", "tdm", "ffa", "ghost", "zombie"
 bool ModeFromSaved( const char *saved, Mode &out );	// the ui_tf_cs_mode text (a ModeName); false (and Default) for anything else
 
 // what the mode Default plays on a map (P15az.7): a de_ map bomb defuse, fy_ / aim_ team rounds with the melee-only spawn, a cs_ map team rounds, an as_ map VIP assassination rounds (P15ba.1), every other map deathmatch (letter case ignored)
@@ -24,7 +24,7 @@ enum class DefaultPlay : unsigned char { BombDefuse = 0, Deathmatch, MeleeTeamRo
 DefaultPlay DefaultPlayFor( const char *map );
 const char *DefaultPlayLabel( DefaultPlay p );	// "bomb defuse", "deathmatch", "team rounds, melee only", "team rounds", "VIP assassination"
 int MapEntry( const char *map, char *out, int size );	// "de_dust2: bomb defuse"; returns the length, 0 when it does not fit
-bool RoundsActive( Mode m, const char *map );	// the Type and Target rows are active: Mode Default and a map that plays rounds (de_, fy_, aim_, cs_, as_), or (P15cf.2) Mode Ghost and a de_, cs_ or as_ map
+bool RoundsActive( Mode m, const char *map );	// the Type and Target rows are active: Mode Default and a map that plays rounds (de_, fy_, aim_, cs_, as_), or (P15cf.2) Mode Ghost and a de_, cs_ or as_ map, or (P15ci.1) Mode Zombie and a de_, cs_, as_ or zm_ map
 
 constexpr int kTargetCount = 5, kPlayerCount = 16;
 constexpr int kTargets[kTargetCount] = { 5, 7, 9, 11, 13 };
@@ -52,14 +52,14 @@ enum class StartCheck : unsigned char { Ok = 0, NoMap, BadPassword, MapNotForPla
 // NoMap first (no map, or not installed), then BadPassword; Ok fills `out`
 StartCheck Plan( const Form &f, bool mapInstalled, StartPlan &out );
 // ---- P15bs.1: game play first ----
-enum class GamePlay : unsigned char { Default = 0, TeamDeathmatch, FreeForAll, Ghost, Count };	// P15cf.2: four (reverses P15bs.2 "only three"; decision 13)
-const char *GamePlayName( GamePlay g );	// "Default", "Team Deathmatch", "Free For All", "Ghost"; "" out of range
+enum class GamePlay : unsigned char { Default = 0, TeamDeathmatch, FreeForAll, Ghost, Zombie, Count };	// P15cf.2: four (reverses P15bs.2 "only three"; decision 13); P15ci.1: five (Zombie)
+const char *GamePlayName( GamePlay g );	// "Default", "Team Deathmatch", "Free For All", "Ghost", "Zombie"; "" out of range
 bool GamePlayFromSaved( const char *saved, GamePlay &out );	// a GamePlayName or a P15bs.1 round label ("Bomb Defuse", "Team Rounds", "VIP Assassination" -> Default), case-insensitive; false and Default otherwise
 GamePlay GamePlayFromOld( const char *savedMode );	// the P15ax.4 ui_tf_cs_mode translated: Team Deathmatch, Free for all, anything else Default
 constexpr GamePlay kDefaultGamePlay = GamePlay::Default;
-bool IsRoundBased( GamePlay g );	// Default and Ghost (the server detects the mission from the map prefix)
-Mode ModeFor( GamePlay g );	// Default -> Mode::Default (the map prefix decides), TDM -> TeamDeathmatch, FFA -> FreeForAll, Ghost -> Ghost
-bool MapFits( GamePlay g, const char *map );	// Default: de_ as_ cs_ fy_ aim_ maps; TDM / FFA / Ghost (P15cf.2): de_ cs_ as_ maps only (P15cd.1; letter case of the prefix ignored); nullptr and "" fit nothing
+bool IsRoundBased( GamePlay g );	// Default, Ghost and Zombie (the server detects the mission from the map prefix)
+Mode ModeFor( GamePlay g );	// Default -> Mode::Default (the map prefix decides), TDM -> TeamDeathmatch, FFA -> FreeForAll, Ghost -> Ghost, Zombie -> Zombie
+bool MapFits( GamePlay g, const char *map );	// Default: de_ as_ cs_ fy_ aim_ maps; TDM / FFA / Ghost (P15cf.2): de_ cs_ as_ maps only (P15cd.1; letter case of the prefix ignored); Zombie (P15ci.1, Z2): de_ cs_ as_ zm_; nullptr and "" fit nothing
 
 constexpr int kKillChoiceCount = 3, kTimeChoiceCount = 3;
 constexpr int kTdmKills[kKillChoiceCount] = { 50, 100, 150 };
@@ -73,6 +73,8 @@ int FfaKillsFromSaved( const char *saved );
 int MatchMinutesFromSaved( const char *saved );
 
 constexpr int kDefaultRoundSeconds = 150, kMinRoundSeconds = 60, kMaxRoundSeconds = 540;
+constexpr int kDefaultZombieRoundSeconds = 180;	// P15ci.1 (Z5): a Zombie round lasts 3:00 unless the host types another time
+int DefaultRoundSeconds( GamePlay g );	// the round-time field's default: Zombie kDefaultZombieRoundSeconds, every other game play kDefaultRoundSeconds
 enum class RoundTimeCheck : unsigned char { Ok = 0, BadFormat, OutOfRange };
 // "m:ss" (ss two digits 00-59) or "m"; spaces at both ends ignored; 1:00 to 9:00; empty and nullptr give 150. `seconds` is set only on Ok
 RoundTimeCheck ParseRoundTime( const char *typed, int &seconds );

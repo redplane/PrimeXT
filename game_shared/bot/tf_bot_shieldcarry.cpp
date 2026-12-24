@@ -10,9 +10,9 @@ the Free Software Foundation, either version 3 of the License, or
 
 namespace tf_bot
 {
-bool ShieldBotsAllowed( ShieldMapRule rule, bool vipRound, bool ghostMatch )
+bool ShieldBotsAllowed( ShieldMapRule rule, bool vipRound, bool ghostMatch, bool zombieMatch )
 {
-	return rule != ShieldMapRule::MeleeOnly && !vipRound && !ghostMatch;
+	return rule != ShieldMapRule::MeleeOnly && !vipRound && !ghostMatch && !zombieMatch;
 }
 
 int ShieldCapRow( int people )

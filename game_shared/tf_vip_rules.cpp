@@ -132,6 +132,8 @@ int ClearBanned( tf_loadout_choice::Loadout &l, bool active )
 
 const char *BanContextForMode( int tfMode )
 {
+	if( tfMode == 6 )
+		return kBanZombie;	// 6 = tf_game_mode::Mode::Zombie (P15ci.1)
 	return tfMode == 5 ? kBanVip : "";	// 5 = tf_game_mode::Mode::VipAssassination
 }
 
@@ -143,6 +145,27 @@ const char *BanContextForCreate( bool defaultMode, const char *map )
 bool BanContextIsVip( const char *context )
 {
 	return context && !strcmp( context, kBanVip );
+}
+
+bool BanContextIsZombie( const char *context )
+{
+	return context && !strcmp( context, kBanZombie );
+}
+
+const char *const kShieldClasses[] = { "weapon_ballisticshield" };
+const int kShieldClassCount = (int)( sizeof( kShieldClasses ) / sizeof( kShieldClasses[0] ));
+
+bool BannedChoiceIn( const char *context, const tf_loadout_choice::Choice &c )
+{
+	if( BanContextIsVip( context ))
+		return BannedChoice( c );
+	if( BanContextIsZombie( context ))
+	{
+		for( int i = 0; i < kShieldClassCount; i++ )
+			if( c.classname && !strcmp( c.classname, kShieldClasses[i] ))
+				return true;
+	}
+	return false;
 }
 
 bool IsVipMapName( const char *map )

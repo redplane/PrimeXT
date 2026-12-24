@@ -48,7 +48,12 @@ bool BannedChoice( const tf_loadout_choice::Choice &c );	// Slot::Explosive, or 
 int ClearBanned( tf_loadout_choice::Loadout &l, bool active );
 constexpr const char *kBanCvar = "tf_loadout_ban";	// the menu's map context (client + menu cvar, not archived)
 constexpr const char *kBanVip = "vip";
-const char *BanContextForMode( int tfMode );	// 5 (VipAssassination) -> "vip", anything else ""
+constexpr const char *kBanZombie = "zombie";	// P15ci.1 (Z25): a Zombie match bans only the shield (no sniper or grenade ban)
+const char *BanContextForMode( int tfMode );	// 5 (VipAssassination) -> "vip", 6 (Zombie) -> "zombie", anything else ""
 const char *BanContextForCreate( bool defaultMode, const char *map );	// the Create server screen: the Default mode on an as_ map -> "vip", else ""
 bool BanContextIsVip( const char *context );	// the cvar text is "vip" (nullptr is false)
+bool BanContextIsZombie( const char *context );	// P15ci.1: the cvar text is "zombie" (nullptr is false)
+extern const char *const kShieldClasses[];	// P15ci.1: the catalogue class names of the shields (a subset of kBannedPrimaries): weapon_ballisticshield
+extern const int kShieldClassCount;
+bool BannedChoiceIn( const char *context, const tf_loadout_choice::Choice &c );	// "vip": BannedChoice; "zombie": a shield Primary only; any other context: false
 }

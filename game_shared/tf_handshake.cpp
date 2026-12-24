@@ -50,13 +50,14 @@ Gameplay GameplayFor( tf_game_mode::Mode m )
 	case tf_game_mode::Mode::FreeForAll: return Gameplay::FreeForAll;
 	case tf_game_mode::Mode::Elimination: return Gameplay::TeamRounds;
 	case tf_game_mode::Mode::VipAssassination: return Gameplay::TeamRounds;	// P15ba.1
+	case tf_game_mode::Mode::Zombie: return Gameplay::TeamRounds;	// P15ci.1: an older menu lists the server as team rounds; sv_tf_zombie says Zombie
 	default: return Gameplay::Deathmatch;
 	}
 }
 
 const char *DisplayName( const Answer &a )
 {
-	return a.ghost ? "Ghost" : GameplayName( a.gameplay );
+	return a.ghost ? "Ghost" : ( a.zombie ? "Zombie" : GameplayName( a.gameplay ));
 }
 
 int TriesAllowed( bool knownAlive )
@@ -132,6 +133,8 @@ bool ParseAnswer( const char *info, Answer &out )
 		return false;
 	char gh[8];
 	a.ghost = InfoValue( info, kGhostKey, gh, sizeof( gh )) && !strcmp( gh, "1" );	// P15cf.2: optional
+	char zm[8];
+	a.zombie = InfoValue( info, kZombieKey, zm, sizeof( zm )) && !strcmp( zm, "1" );	// P15ci.1: optional
 	memcpy( a.id, id, 16 );
 	a.id[16] = '\0';
 	out = a;

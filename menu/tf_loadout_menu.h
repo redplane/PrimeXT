@@ -133,6 +133,7 @@ private:
 		m_kindText[tf_menu_style::kVisibleCards][24] = {}, m_confirmText[96] = "", m_alertText[260] = "", m_statusText[200] = "", m_editMsgText[64] = "", m_noProfileText[96] = "",
 		m_inUseText[48] = "", m_stateText[120] = "", m_hintText[200] = "";
 	const char *m_cardClass[tf_menu_style::kVisibleCards] = {};
+	bool m_banZombie = false;				// P15ci.1: the context is "zombie": only the shield is not available
 	bool m_banVip = false;					// P15ba.4: the context cvar tf_loadout_ban is "vip": shields, sniper rifles and explosive grenades are not available (VIP rounds on as_ maps)
 	bool m_cardBanned[tf_menu_style::kVisibleCards] = {};
 	bool m_rowBanned[tf_loadout_choice::kSlotCount] = {};

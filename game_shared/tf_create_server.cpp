@@ -24,6 +24,7 @@ const char *ModeName( Mode m )
 	case Mode::TeamDeathmatch: return "Team Deathmatch";
 	case Mode::FreeForAll: return "Free for all";
 	case Mode::Ghost: return "Ghost";
+	case Mode::Zombie: return "Zombie";
 	}
 	return "";
 }
@@ -35,6 +36,7 @@ const char *ModeSetting( Mode m )
 	case Mode::TeamDeathmatch: return "tdm";
 	case Mode::FreeForAll: return "ffa";
 	case Mode::Ghost: return "ghost";
+	case Mode::Zombie: return "zombie";
 	default: return "";
 	}
 }
@@ -44,7 +46,7 @@ bool ModeFromSaved( const char *saved, Mode &out )
 	out = Mode::Default;
 	if( !saved )
 		return false;
-	for( Mode m : { Mode::Default, Mode::TeamDeathmatch, Mode::FreeForAll, Mode::Ghost } )
+	for( Mode m : { Mode::Default, Mode::TeamDeathmatch, Mode::FreeForAll, Mode::Ghost, Mode::Zombie } )
 		if( !strcmp( saved, ModeName( m )))
 		{
 			out = m;
@@ -99,6 +101,8 @@ bool RoundsActive( Mode m, const char *map )
 {
 	if( m == Mode::Ghost )
 		return MapFits( GamePlay::Ghost, map );	// P15cf.2: de_, cs_, as_ only
+	if( m == Mode::Zombie )
+		return MapFits( GamePlay::Zombie, map );	// P15ci.1: de_, cs_, as_, zm_
 	return m == Mode::Default && DefaultPlayFor( map ) != DefaultPlay::Deathmatch;
 }
 
@@ -224,6 +228,7 @@ const char *GamePlayName( GamePlay g )
 	case GamePlay::TeamDeathmatch: return "Team Deathmatch";
 	case GamePlay::FreeForAll: return "Free For All";
 	case GamePlay::Ghost: return "Ghost";
+	case GamePlay::Zombie: return "Zombie";
 	default: break;
 	}
 	return "";
@@ -271,7 +276,7 @@ GamePlay GamePlayFromOld( const char *savedMode )
 
 bool IsRoundBased( GamePlay g )
 {
-	return g == GamePlay::Default || g == GamePlay::Ghost;	// P15cf.2
+	return g == GamePlay::Default || g == GamePlay::Ghost || g == GamePlay::Zombie;	// P15cf.2, P15ci.1
 }
 
 Mode ModeFor( GamePlay g )
@@ -282,6 +287,8 @@ Mode ModeFor( GamePlay g )
 		return Mode::FreeForAll;
 	if( g == GamePlay::Ghost )
 		return Mode::Ghost;
+	if( g == GamePlay::Zombie )
+		return Mode::Zombie;
 	return Mode::Default;
 }
 
@@ -300,9 +307,16 @@ bool MapFits( GamePlay g, const char *map )
 		const DefaultPlay p = DefaultPlayFor( map );
 		return p == DefaultPlay::BombDefuse || p == DefaultPlay::TeamRounds || p == DefaultPlay::VipRounds;
 	}
+	case GamePlay::Zombie:
+		return tf_game_mode::MapAllowsZombie( map );	// P15ci.1 (Z2): de_, cs_, as_, zm_ (a zm_ map has no Default play)
 	default: break;
 	}
 	return false;
+}
+
+int DefaultRoundSeconds( GamePlay g )
+{
+	return g == GamePlay::Zombie ? kDefaultZombieRoundSeconds : kDefaultRoundSeconds;
 }
 
 namespace

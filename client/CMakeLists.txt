@@ -77,6 +77,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_player_anim_selftest.cpp"
 	"tf_mode_selftest.cpp"
 	"tf_ghost_selftest.cpp"
+	"tf_zombie_selftest.cpp"	# P15ci.1
 	"tf_viewmodel_opacity_client.cpp"
 	"tf_viewmodel_opacity_selftest.cpp"
 	"tf_intermission_view.cpp"
@@ -153,6 +154,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/stringlib.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_game_mode.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_ghost_rules.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_rules.cpp"	# P15ci.1
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_viewmodel_opacity.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_vip_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_create_server.cpp"

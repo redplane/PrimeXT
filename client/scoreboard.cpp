@@ -29,6 +29,13 @@
 
 // P15s: both team modes (bomb defuse, team deathmatch) use the two fixed team rows and the team colours
 static bool TeamMode( void ) { return tf_game_mode::HasTeams( (tf_game_mode::Mode)gHUD.m_tfMode ); }
+// P15ci.1: the two team rows in the order they are listed (the Special Force slot first); a Zombie match names its sides Human (the Special Force slot) and Zombie (the Rebel slot)
+static const char *const *TeamRowNames( void )
+{
+	static const char *const normal[] = { "Special Force", "Rebel" };
+	static const char *const zombie[] = { "Human", "Zombie" };
+	return gHUD.m_tfMode == (int)tf_game_mode::Mode::Zombie ? zombie : normal;
+}
 
 hud_player_info_t		g_PlayerInfoList[MAX_PLAYERS+1];	// player info from the engine
 extra_player_info_t		g_PlayerExtraInfo[MAX_PLAYERS+1];	// additional player info sent directly to the client dll
@@ -143,7 +150,7 @@ int CHudScoreboard :: Draw( float fTime )
 	// P15h: bomb defuse always lists both teams (an empty team still shows its wins), where HL hides a team with no player: make sure both rows exist
 	if( TeamMode() )
 	{
-		static const char *const names[] = { "Special Force", "Rebel" };
+		const char *const *names = TeamRowNames();
 		for( int n = 0; n < 2; n++ )
 		{
 			int slot = 0, freeSlot = 0;
@@ -245,7 +252,7 @@ int CHudScoreboard :: Draw( float fTime )
 		// P15c: bomb defuse lists Special Force first, then Rebel (by name, whatever their frags)
 		if( TeamMode() )
 		{
-			static const char *const order[] = { "Special Force", "Rebel" };
+			const char *const *order = TeamRowNames();
 			best_team = 0;
 			for( int o = 0; o < 2 && !best_team; o++ )
 				for( i = 1; i <= m_iNumTeams; i++ )
@@ -320,7 +327,7 @@ int CHudScoreboard :: Draw( float fTime )
 		// P15f: a team row of bomb defuse shows the round wins of the team in the ping column (the team's average ping is of no use there)
 		if( tf_game_mode::PlaysTeamRounds( (tf_game_mode::Mode)gHUD.m_tfMode ))	// P15az.7: bomb defuse and team rounds
 		{
-			const int t = !Q_stricmp( team_info->name, "Rebel" ) ? 1 : ( !Q_stricmp( team_info->name, "Special Force" ) ? 2 : 0 );
+			const int t = (int)tf_teams::FromDisplayName( team_info->name );	// P15ci.1: Zombie is the Rebel slot, Human the Special Force slot
 			if( t )
 			{
 				Q_snprintf( buf, sizeof( buf ), "%d %s", gHUD.m_tfWins[t], gHUD.m_tfWins[t] == 1 ? "win" : "wins" );

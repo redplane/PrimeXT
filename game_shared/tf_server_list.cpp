@@ -151,7 +151,7 @@ JoinCheck CheckJoin( const Row &listed, bool answered, const tf_handshake::Answe
 		return JoinCheck::NotAccepted;
 	if( listed.state != RowState::Pending )
 	{
-		if( now.gameplay != listed.answer.gameplay || now.ghost != listed.answer.ghost || tf_version::Compare( now.version, listed.answer.version ) != 0 )
+		if( now.gameplay != listed.answer.gameplay || now.ghost != listed.answer.ghost || now.zombie != listed.answer.zombie || tf_version::Compare( now.version, listed.answer.version ) != 0 )
 			return JoinCheck::Changed;
 	}
 	return JoinCheck::Join;
@@ -162,7 +162,7 @@ int ChangeText( const Row &listed, const tf_handshake::Answer &now, char *out, i
 	if( !out || size <= 0 )
 		return 0;
 	out[0] = '\0';
-	const bool gp = listed.state != RowState::Pending && ( now.gameplay != listed.answer.gameplay || now.ghost != listed.answer.ghost );
+	const bool gp = listed.state != RowState::Pending && ( now.gameplay != listed.answer.gameplay || now.ghost != listed.answer.ghost || now.zombie != listed.answer.zombie );
 	const bool ver = listed.state != RowState::Pending && tf_version::Compare( now.version, listed.answer.version ) != 0;
 	if( !gp && !ver )
 		return 0;

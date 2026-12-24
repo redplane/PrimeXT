@@ -319,7 +319,7 @@ void CTeamModeBase::ApplyTeam( CBasePlayer *pl, Team team, const char *reason, b
 {
 	const Team from = pl->m_tfTeam;
 	pl->m_tfTeam = team;
-	strncpy( pl->m_szTeamName, tf_teams::DisplayName( team ), TEAM_NAME_LENGTH - 1 );
+	strncpy( pl->m_szTeamName, SideName( team ), TEAM_NAME_LENGTH - 1 );
 	pl->m_szTeamName[TEAM_NAME_LENGTH - 1] = 0;
 	pl->pev->team = (int)team;
 	if( from == Team::Unassigned )

@@ -756,16 +756,21 @@ void CTFLoadoutMenu::Refresh( void )
 		m_filterBtn[f].SetBackground( Look( on ? st::TabOn() : st::Button()), Look( on ? st::TabOn() : st::ButtonFocus()));
 		m_filterBtn[f].colorBase = on ? PackRGBA( 20, 20, 20, 255 ) : st::Text();
 	}
-	m_banVip = tf_vip_rules::BanContextIsVip( EngFuncs::GetCvarString( tf_vip_rules::kBanCvar ));
+	const char *banCtx = EngFuncs::GetCvarString( tf_vip_rules::kBanCvar );
+	m_banZombie = tf_vip_rules::BanContextIsZombie( banCtx );	// P15ci.1: a Zombie match bans the shield only
+	m_banVip = tf_vip_rules::BanContextIsVip( banCtx ) || m_banZombie;
 	for( int s = 0; s < kSlotCount; s++ )
 	{
 		const std::string &stored = p ? p->loadouts[p->selectedLoadout].slot[s] : std::string();
 		const Choice *c = stored.empty() ? nullptr : FindByClassname( stored.c_str());
-		m_rowBanned[s] = m_banVip && c && tf_vip_rules::BannedChoice( *c );
+		m_rowBanned[s] = m_banVip && c && tf_vip_rules::BannedChoiceIn( banCtx, *c );
 		if( m_rowBanned[s] )	// P15ba.4: the row shows what the server will not give on an as_ map
 		{
 			char b[80];
-			snprintf( b, sizeof( b ), "%s - not on as_%s", c->displayName, s < 3 ? " maps" : "" );
+			if( m_banZombie )
+				snprintf( b, sizeof( b ), "%s - not in Zombie", c->displayName );
+			else
+				snprintf( b, sizeof( b ), "%s - not on as_%s", c->displayName, s < 3 ? " maps" : "" );
 			FitText( b, s < 3 ? 34 : s == (int)Slot::Armor ? 16 : 17, m_rowText[s], sizeof( m_rowText[s] ));
 			m_rowName[s].colorBase = st::Warn();
 		}
@@ -804,9 +809,9 @@ void CTFLoadoutMenu::Refresh( void )
 					first = false;
 				}
 		}
-		m_cardBanned[k] = m_banVip && tf_vip_rules::BannedChoice( c );
+		m_cardBanned[k] = m_banVip && tf_vip_rules::BannedChoiceIn( banCtx, c );
 		if( m_cardBanned[k] )
-			snprintf( m_markText[k], sizeof( m_markText[k] ), "Not on as_ maps" );	// P15ba.4: a banned weapon cannot be chosen for an as_ map
+			snprintf( m_markText[k], sizeof( m_markText[k] ), "%s", m_banZombie ? "Not in Zombie" : "Not on as_ maps" );	// P15ba.4: a banned weapon cannot be chosen for an as_ map
 		m_cardMark[k].colorBase = m_cardBanned[k] ? st::Warn() : st::Amber();
 		const bool inSelected = p && ( marks & ( 1u << p->selectedLoadout ));
 		m_card[k].SetBackground( Look( inSelected ? st::CellInLoadout() : st::Cell()), Look( st::CellFocus()));
@@ -907,9 +912,9 @@ bool CTFLoadoutMenu::OnCard( const char *classname )
 		return false;
 	}
 	if( const Choice *banned = FindByClassname( classname ))
-		if( tf_vip_rules::BanContextIsVip( EngFuncs::GetCvarString( tf_vip_rules::kBanCvar )) && tf_vip_rules::BannedChoice( *banned ))
+		if( tf_vip_rules::BannedChoiceIn( EngFuncs::GetCvarString( tf_vip_rules::kBanCvar ), *banned ))
 		{
-			SetStatus( "Not available on as_ maps (VIP rounds)", true );	// P15ba.4: the server would not give it; refused before joining
+			SetStatus( tf_vip_rules::BanContextIsZombie( EngFuncs::GetCvarString( tf_vip_rules::kBanCvar )) ? "Not available in Zombie matches" : "Not available on as_ maps (VIP rounds)", true );	// P15ba.4: the server would not give it; refused before joining
 			return false;
 		}
 	Slot placed;
@@ -1212,7 +1217,7 @@ std::string CTFLoadoutMenu::StateLine( void ) const
 		for( int i = 0; i < kSlotCount; i++ )
 			s += m_rowRemove[i].IsVisible() ? "1" : "0";
 	}
-	s += " ban=" + std::string( m_banVip ? tf_vip_rules::kBanVip : "none" );
+	s += " ban=" + std::string( m_banZombie ? tf_vip_rules::kBanZombie : m_banVip ? tf_vip_rules::kBanVip : "none" );
 	for( int i = 0; i < kSlotCount; i++ )
 		if( m_rowBanned[i] )
 			s += " row-" + std::string( SlotName( (Slot)i )) + "[banned]";
@@ -1222,7 +1227,7 @@ std::string CTFLoadoutMenu::StateLine( void ) const
 	{
 		const Choice &c = At( idx );
 		const unsigned marks = p ? LoadoutMarks( *p, c.classname ) : 0;
-		if( m_banVip && tf_vip_rules::BannedChoice( c ))
+		if( m_banVip && tf_vip_rules::BannedChoiceIn( EngFuncs::GetCvarString( tf_vip_rules::kBanCvar ), c ))
 			s += std::string( " " ) + c.classname + "[banned]";
 		else if( marks )
 		{

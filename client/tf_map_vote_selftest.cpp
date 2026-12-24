@@ -76,13 +76,13 @@ void TestEarlyClose()
 void TestPlayOptions()
 {
 	std::vector<GamePlay> p = PlayOptions( Maps());
-	Check( p.size() == 4 && p[0] == GamePlay::Default && p[1] == GamePlay::TeamDeathmatch && p[2] == GamePlay::FreeForAll && p[3] == GamePlay::Ghost, "plays: round maps installed -> Default, TDM, FFA, Ghost (P15cf.2)" );
+	Check( p.size() == 5 && p[0] == GamePlay::Default && p[1] == GamePlay::TeamDeathmatch && p[2] == GamePlay::FreeForAll && p[3] == GamePlay::Ghost && p[4] == GamePlay::Zombie, "plays: round maps installed -> Default, TDM, FFA, Ghost, Zombie (P15cf.2, P15ci.1)" );
 	p = PlayOptions( { "crossfire", "tf_arena" } );
 	Check( p.empty(), "plays: no round map -> none (P15cd.1: TDM and FFA need a de_, cs_ or as_ map)" );
 	p = PlayOptions( { "fy_x", "aim_y" } );
 	Check( p.size() == 1 && p[0] == GamePlay::Default, "plays: only fy_ and aim_ maps -> Default only (P15cd.1)" );
 	p = PlayOptions( { "as_oilrig" } );
-	Check( p.size() == 4, "plays: one as_ map -> Default, TDM, FFA, Ghost (P15cd.1, P15cf.2)" );
+	Check( p.size() == 5, "plays: one as_ map -> Default, TDM, FFA, Ghost, Zombie (P15cd.1, P15cf.2, P15ci.1)" );
 	Check( PlayOptions( {} ).empty(), "plays: no maps -> none" );
 }
 
@@ -158,7 +158,7 @@ void TestCurrentPlay()
 	Check( CurrentPlay( "tdm" ) == GamePlay::TeamDeathmatch && CurrentPlay( "ffa" ) == GamePlay::FreeForAll, "current play: tdm, ffa" );
 	Check( CurrentPlay( "junk" ) == GamePlay::Default && CurrentPlay( nullptr ) == GamePlay::Default, "current play: junk and null -> Default" );
 	Check( CurrentPlay( "ghost" ) == GamePlay::Ghost && CurrentPlay( "GHOST" ) == GamePlay::Ghost && CurrentPlay( " ghost " ) == GamePlay::Ghost && CurrentPlay( "ghosts" ) == GamePlay::Default, "current play: ghost (any case, spaces ignored) -> Ghost (P15cf.2)" );
-	Check( kMaxPlayOptions == 4 && PlayOptions( { "fy_x", "aim_y" } ).size() == 1 && PlayOptions( { "de_x" } ).back() == GamePlay::Ghost, "vote: four play options at most; Ghost needs a de_ cs_ or as_ map (P15cf.2)" );
+	Check( kMaxPlayOptions == 5 && PlayOptions( { "fy_x", "aim_y" } ).size() == 1 && PlayOptions( { "de_x" } ).back() == GamePlay::Zombie, "vote: five play options at most; Ghost and Zombie need a de_ cs_ or as_ map (P15cf.2, P15ci.1)" );
 	{
 		const std::vector<std::string> inst = { "fy_pool_day", "de_dust2", "cs_office", "as_oilrig", "aim_x" };
 		const std::vector<std::string> g = PickMaps( GamePlay::Ghost, inst, "fy_pool_day", 1 );

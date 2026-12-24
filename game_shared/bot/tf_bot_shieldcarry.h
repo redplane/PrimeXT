@@ -20,7 +20,7 @@ constexpr int kShieldRowCount = 5;
 constexpr float kShieldSmallTeamChance = 0.30f;	// row 0 (1-3 people): 1 shield bot with this chance, else none
 constexpr float kShieldPickupRange = 600.0f;	// a shield lying in view within this distance is a pick-up target (the weapon scan's range)
 
-bool ShieldBotsAllowed( ShieldMapRule rule, bool vipRound, bool ghostMatch = false );	// D1: false on a melee-only map and in a VIP round; P15cg.4 (D4.5): and in a Ghost match
+bool ShieldBotsAllowed( ShieldMapRule rule, bool vipRound, bool ghostMatch = false, bool zombieMatch = false );	// D1: false on a melee-only map and in a VIP round; P15cg.4 (D4.5): and in a Ghost match; P15ci.1 (Z25): and in a Zombie match
 int ShieldCapRow( int people );				// D1: 0 (<= 3), 1 (4-8), 2 (9-16), 3 (17-24), 4 (>= 25)
 int ShieldCapOfRow( int row );				// D1: 1, 1, 2, 3, 4; a row outside 0..4 is clamped
 const char *ShieldRowName( int row );			// D1: "1-3", "4-8", "9-16", "17-24", "25+"

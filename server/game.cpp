@@ -34,6 +34,7 @@
 #include "tf_locked_server.h"
 #include "tf_handshake_server.h"
 #include "tf_ghost_server.h"
+#include "tf_zombie_server.h"
 #include "nav/tf_nav_world.h"
 #include "npc/tf_npc_spawner.h"
 #include "bot/tf_bot_manager.h"
@@ -2856,6 +2857,7 @@ void GameDLLInit( void )
 	TF_Locked_RegisterTest();	// P15ax.3: tf_test_locked
 	TF_Handshake_RegisterTest();	// P15ax.5: tf_test_handshake
 	TF_Ghost_RegisterTest();	// P15cf.2: tf_test_ghostmatch
+	TF_Zombie_RegisterTest();	// P15ci.1: tf_test_zombie
 	CVAR_REGISTER( &tf_dev_grenade_fuse );	// P15ac
 	tf_eye_server::RegisterDev();	// P15z: tf_dev_eye_* cvars
 	g_engfuncs.pfnAddServerCommand( "tf_test_eye", Cmd_TestEye_f );	// P15z

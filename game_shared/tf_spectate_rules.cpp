@@ -85,7 +85,7 @@ View NextView( Setting s, View v )
 
 bool Applies( tf_game_mode::Mode m )
 {
-	return m == tf_game_mode::Mode::BombDefuse || m == tf_game_mode::Mode::Elimination || m == tf_game_mode::Mode::VipAssassination;
+	return m == tf_game_mode::Mode::BombDefuse || m == tf_game_mode::Mode::Elimination || m == tf_game_mode::Mode::VipAssassination || m == tf_game_mode::Mode::Zombie;
 }
 
 bool StartDue( float now, float diedAt, float holdUntil )

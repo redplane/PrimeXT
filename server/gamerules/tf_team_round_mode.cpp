@@ -328,6 +328,11 @@ int CTeamRoundModeBase::KillLimitByte( void ) const
 	return tf_round_rules::RoundTarget( tf_rounds_target_cvar.string, valid );
 }
 
+float CTeamRoundModeBase::FreezeSeconds( void ) const
+{
+	return tf_round_rules::ClampFreeze( mp_freezetime_cvar.value );
+}
+
 // R3: the restart: clean up, bring every player on a team back, count the round
 void CTeamRoundModeBase::StartRound( void )
 {
@@ -383,7 +388,7 @@ void CTeamRoundModeBase::StartRound( void )
 	}
 	ALERT( at_console, "TFROUND start round=%d players=%d rebels=%d alive=%d t=%.1f\n", m_round, nPlayers, nRebels, nAlive, gpGlobals->time );
 
-	const float freeze = tf_round_rules::ClampFreeze( mp_freezetime_cvar.value );
+	const float freeze = FreezeSeconds();
 	if( freeze > 0.0f )
 	{
 		m_phase = Phase::Freeze;

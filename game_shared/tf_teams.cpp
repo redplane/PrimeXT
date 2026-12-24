@@ -73,6 +73,9 @@ Team FromDisplayName( const char *name )
 		return Team::Unassigned;
 	if( EqualsNoCase( name, "Rebel" )) return Team::Rebel;
 	if( EqualsNoCase( name, "Special Force" )) return Team::SpecialForce;
+	// P15ci.1: the two sides of a Zombie match ride on the same two team numbers (Zombie = Rebel slot, Human = Special Force slot), so every reader keyed on the name keeps working
+	if( EqualsNoCase( name, "Zombie" )) return Team::Rebel;
+	if( EqualsNoCase( name, "Human" )) return Team::SpecialForce;
 	return Team::Unassigned;
 }
 
