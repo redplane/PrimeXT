@@ -1039,9 +1039,18 @@ void CTfBot::MeleeFightStep( CBasePlayer *pl, const Entry &te, float dt )
 		const Vector tFeet( point.x, point.y, ( tgt && !FNullEnt( tgt ) ) ? tgt->v.origin.z + tgt->v.mins.z : point.z - 36.0f );
 		const float rise = tFeet.z - feetNow.z, flat = ( tFeet - feetNow ).Length2D();
 		const tf_bot_climb::ClimbKind ck = ( m_za.on && !tf_bot_climb::Legacy()) ? tf_bot_climb::ClimbFor( flat, rise ) : tf_bot_climb::ClimbKind::None;
-		if(( ck == tf_bot_climb::ClimbKind::Jump || ck == tf_bot_climb::ClimbKind::CrouchJump ) && ClimbStep( pl, tFeet, ck == tf_bot_climb::ClimbKind::CrouchJump, dt ))
+		// italy-balcony-waypoints: the climbs straight at the target (the last leg, the next ledge) are for a zombie whose waypoint path ends here (the node it would walk to is the one under it, or
+		// the target is within 2.5 m across); a zombie on a planned path, or with a path still to walk to a node elsewhere, follows the path (its jump and crouch-jump links included). The
+		// climb straight at the target pulled it off the route on cs_italy_cz (along the facade ledge, over its end; under the balcony) each time, and it started the whole route again.
+		bool pathEndsHere = !m_follower.Active();
+		if( pathEndsHere && ck != tf_bot_climb::ClimbKind::None && flat >= 100.0f && tf_bot_nav::Available())
+		{
+			const int goal = ApproachNode( point, false ), here = tf_nav_world::NearestReachableNode( feetNow, tf_bot_nav::kMask, m_edict );
+			pathEndsHere = goal < 0 || goal == here;
+		}
+		if( pathEndsHere && ( ck == tf_bot_climb::ClimbKind::Jump || ck == tf_bot_climb::ClimbKind::CrouchJump ) && ClimbStep( pl, tFeet, ck == tf_bot_climb::ClimbKind::CrouchJump, dt ))
 			return;
-		if( ck == tf_bot_climb::ClimbKind::TooHigh && !m_follower.Active() && now >= m_climbOffUntil )
+		if( ck == tf_bot_climb::ClimbKind::TooHigh && pathEndsHere && now >= m_climbOffUntil )
 		{
 			Vector ledge;
 			if( FindLedge( pl, tFeet, ledge ))
@@ -1073,6 +1082,14 @@ void CTfBot::MeleeFightStep( CBasePlayer *pl, const Entry &te, float dt )
 			TraceResult tr;
 			UTIL_TraceLine( eye, point, dont_ignore_monsters, pl->edict(), &tr );
 			clear = tr.flFraction >= 1.0f || ( tgt && tr.pHit == tgt );
+			if( clear && m_za.on && !tf_bot_climb::Legacy() && tf_bot_nav::Available())
+			{
+				// italy-balcony-waypoints: a clear line is not an open way: a railing or a low wall between the zombie and a target at his level stopped him against it (the waypoint path hops it)
+				TraceResult hw;
+				UTIL_TraceHull( pl->pev->origin, Vector( point.x, point.y, pl->pev->origin.z ), ignore_monsters, human_hull, pl->edict(), &hw );
+				const float flat2 = ( Vector( point.x, point.y, 0 ) - Vector( pl->pev->origin.x, pl->pev->origin.y, 0 )).Length();
+				clear = hw.flFraction >= 1.0f || hw.flFraction * flat2 >= flat2 - 48.0f;
+			}
 		}
 		WalkTo( pl, point, dt, clear );
 		return;

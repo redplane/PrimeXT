@@ -24,6 +24,7 @@ constexpr float kClimbCrouchMaxU = 62.0f;			// u: the crouch-jump reach (tf_nav:
 constexpr float kClimbTryU = 66.0f;				// u: a ledge up to this is still tried with a crouch-jump (a rounded height); higher is out of reach
 constexpr float kClimbGiveUpS = 4.0f, kClimbPauseS = 6.0f;	// s: a climb that gains nothing for this long is dropped for kClimbPauseS
 constexpr float kClimbGainU = 8.0f;				// u: the height that counts as progress
+constexpr float kLedgeApproachU = 120.0f, kLedgeApproachSpeed = 90.0f;	// italy-balcony-waypoints: the last 120 u of a crouch-jump link on the ground a zombie walks at most this fast (u/s): at 250 u/s it overshot the ledge along the wall
 constexpr float kApproachMaxU = 900.0f;				// u: a goal node is looked for within this of the target
 #ifdef TF_DEV_TESTS
 void SetLegacy( bool on );		// evidence only (tf_test_zreach legacy 1): the chase as it was before P15cj
