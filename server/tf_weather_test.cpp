@@ -1,0 +1,548 @@
+/*
+tf_weather_test.cpp - Tactical Force P15ck.2: the weather test commands (test build only)
+  tf_test_weather:           the self-test of the pure weather rules (chances, Dark family, fairness, host choices, vote text, per-map bans, single-player, wire, the shipped data file)
+  tf_dev_weather <time> <kind> [none|light|dense]: applies a plan now (time original|dawn|dusk|night|random; kind random|clear|rain|snow|fog|storm), re-sends TFWeather to every player
+  tf_dev_weather_seed <n|now>: the next map load uses this seed; "now" re-picks the plan of this map with a fresh seed
+  tf_dev_weather_info:       prints the current plan, the family, the map's row of the data file and the map's own sky and fog
+Every command refuses in single-player ("TFWEATHER refuse cmd=<cmd> why=singleplayer"). Prints "TFWEATHERTEST ok|FAIL <what>" lines and a summary.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#ifdef TF_DEV_TESTS
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "player.h"
+#include "gamerules.h"
+#include "tf_weather_server.h"
+#include "tf_weather_maps.h"
+#include "tf_weather_rules.h"
+#include <string.h>
+#include <math.h>
+#include <string>
+
+namespace
+{
+using namespace tf_weather_rules;
+namespace wc = tf_weather_choice;
+
+int g_passed, g_failed;
+
+void Check( bool ok, const char *name )
+{
+	if( ok ) { g_passed++; ALERT( at_console, "TFWEATHERTEST ok %s\n", name ); }
+	else { g_failed++; ALERT( at_console, "TFWEATHERTEST FAIL %s\n", name ); }
+}
+
+Plan PickSeed( Family f, unsigned short seed, wc::HostTime t = wc::HostTime::Random, wc::HostKind k = wc::HostKind::Random, Bans b = Bans(), bool fair = true )
+{
+	PickInput in;
+	in.family = f;
+	in.seed = seed;
+	in.time = t;
+	in.kind = k;
+	in.bans = b;
+	in.applyFairness = fair;
+	return Pick( in );
+}
+
+bool Near( double got, int want ) { return fabs( got - want ) <= 2.0; }
+
+void TestChances( void )
+{
+	const Chances &o = ChancesFor( Family::Open ), &d = ChancesFor( Family::Dark );
+	const int ot[4] = { 40, 20, 20, 20 }, op[3] = { 70, 18, 12 }, of[3] = { 80, 15, 5 };
+	const int dt[4] = { 0, 0, 50, 50 }, dp[3] = { 55, 45, 0 }, df[3] = { 60, 30, 10 };
+	bool same = o.storm == 30 && d.storm == 35;
+	for( int i = 0; i < 4; i++ ) same = same && o.time[i] == ot[i] && d.time[i] == dt[i];
+	for( int i = 0; i < 3; i++ ) same = same && o.precip[i] == op[i] && d.precip[i] == dp[i] && o.fog[i] == of[i] && d.fog[i] == df[i];
+	Check( same, "chance table: Open and Dark rows are the human's numbers" );
+
+	for( int pass = 0; pass < 2; pass++ )
+	{
+		const Family fam = pass ? Family::Dark : Family::Open;
+		const Chances &c = pass ? d : o;
+		const char *fn = FamilyName( fam );
+		int t[4] = {}, p[3] = {}, f[3] = {}, rainy = 0, storms = 0;
+		for( int seed = 1; seed <= 10000; seed++ )
+		{
+			const Plan pl = PickSeed( fam, (unsigned short)seed, wc::HostTime::Random, wc::HostKind::Random, Bans(), false );
+			t[(int)pl.time]++;
+			p[(int)pl.precip]++;
+			f[(int)pl.fog]++;
+			if( pl.precip == Precip::Rain ) { rainy++; storms += pl.storm ? 1 : 0; }
+		}
+		bool ok = true;
+		for( int i = 0; i < 4; i++ ) ok = ok && Near( t[i] / 100.0, c.time[i] );
+		Check( ok, ( std::string( fn ) + ": time of day within 2 points of the table over 10000 seeds" ).c_str() );
+		ok = true;
+		for( int i = 0; i < 3; i++ ) ok = ok && Near( p[i] / 100.0, c.precip[i] );
+		Check( ok, ( std::string( fn ) + ": precipitation within 2 points of the table" ).c_str() );
+		ok = true;
+		for( int i = 0; i < 3; i++ ) ok = ok && Near( f[i] / 100.0, c.fog[i] );
+		Check( ok, ( std::string( fn ) + ": fog within 2 points of the table" ).c_str() );
+		Check( rainy > 0 && Near( storms * 100.0 / rainy, c.storm ), ( std::string( fn ) + ": thunderstorm share of the rainy plans within 2 points" ).c_str() );
+
+		// the fairness limits move a few plans: Snow + Original -> Dawn, Night + Dense -> Light (independent draws, so the shift is computable)
+		int t2[4] = {}, f2[3] = {};
+		for( int seed = 1; seed <= 10000; seed++ )
+		{
+			const Plan pl = PickSeed( fam, (unsigned short)seed );
+			t2[(int)pl.time]++;
+			f2[(int)pl.fog]++;
+		}
+		const double snow = c.precip[2] / 100.0, night = c.time[3] / 100.0;
+		ok = Near( t2[0] / 100.0, (int)floor( c.time[0] * ( 1.0 - snow ) + 0.5 )) && Near( t2[1] / 100.0, (int)floor( c.time[1] + c.time[0] * snow + 0.5 ));
+		Check( ok, ( std::string( fn ) + ": after the fairness limits Original and Dawn follow the table shifted by Snow + Original" ).c_str() );
+		ok = Near( f2[2] / 100.0, (int)floor( c.fog[2] * ( 1.0 - night ) + 0.5 )) && Near( f2[1] / 100.0, (int)floor( c.fog[1] + c.fog[2] * night + 0.5 ));
+		Check( ok, ( std::string( fn ) + ": after the fairness limits Light and Dense follow the table shifted by Night + Dense" ).c_str() );
+	}
+}
+
+void TestDark( void )
+{
+	bool never = true, refusedAll = true, snowNever = true;
+	for( int seed = 1; seed <= 10000; seed++ )
+	{
+		const Plan p = PickSeed( Family::Dark, (unsigned short)seed );
+		never = never && p.time != TimeOfDay::Original && p.time != TimeOfDay::Dawn && p.precip != Precip::Snow && p.family == Family::Dark;
+	}
+	Check( never, "Dark: never Original, Dawn or snow (10000 seeds)" );
+	for( int seed = 1; seed <= 500; seed++ )
+	{
+		const Plan s = PickSeed( Family::Dark, (unsigned short)seed, wc::HostTime::Random, wc::HostKind::Snow );
+		const Plan o = PickSeed( Family::Dark, (unsigned short)seed, wc::HostTime::Original );
+		const Plan w = PickSeed( Family::Dark, (unsigned short)seed, wc::HostTime::Dawn );
+		refusedAll = refusedAll && ( s.corrections & kRefusedFamily ) && ( o.corrections & kRefusedFamily ) && ( w.corrections & kRefusedFamily )
+			&& ( o.time == TimeOfDay::Dusk || o.time == TimeOfDay::Night ) && ( w.time == TimeOfDay::Dusk || w.time == TimeOfDay::Night );
+		snowNever = snowNever && s.precip != Precip::Snow && s.why == Why::Forced;
+	}
+	Check( refusedAll, "Dark: forced snow, Original and Dawn are refused (RefusedFamily) and re-drawn" );
+	Check( snowNever && PickSeed( Family::Dark, 7, wc::HostTime::Night ).time == TimeOfDay::Night
+		&& !( PickSeed( Family::Dark, 7, wc::HostTime::Night ).corrections & kRefusedFamily ), "Dark: a forced snow is never snow; a forced Night is kept without a refusal" );
+	Check( PickSeed( Family::Open, 9, wc::HostTime::Original ).time == TimeOfDay::Original && PickSeed( Family::Open, 9, wc::HostTime::Dawn ).time == TimeOfDay::Dawn,
+		"Open: Original and Dawn are used when forced" );
+}
+
+void TestFairness( void )
+{
+	unsigned short seed = 0;
+	for( int s = 1; s <= 10000 && !seed; s++ )
+	{
+		const Plan raw = PickSeed( Family::Dark, (unsigned short)s, wc::HostTime::Random, wc::HostKind::Random, Bans(), false );
+		if( raw.time == TimeOfDay::Night && raw.fog == Fog::Dense )
+			seed = (unsigned short)s;
+	}
+	Check( seed != 0, "fairness: a seed with Night + Dense exists" );
+	const Plan fixed = PickSeed( Family::Dark, seed );
+	Check( fixed.time == TimeOfDay::Night && fixed.fog == Fog::Light && ( fixed.corrections & kNightDenseToLight ), "fairness: Night + Dense fog becomes Light fog (bit set)" );
+	const Plan forcedNight = PickSeed( Family::Open, seed, wc::HostTime::Night );
+	Check( !( forcedNight.fog == Fog::Dense ), "fairness: a forced Night never has Dense fog" );
+
+	const Plan snow = PickSeed( Family::Open, 5, wc::HostTime::Original, wc::HostKind::Snow );
+	Check( snow.precip == Precip::Snow && snow.time == TimeOfDay::Dawn && ( snow.corrections & kSnowOriginalToDawn ), "fairness: Snow + Original becomes Dawn (bit set)" );
+	const Plan storm = PickSeed( Family::Open, 5, wc::HostTime::Random, wc::HostKind::Storm );
+	Check( storm.storm && storm.precip == Precip::Rain, "fairness: a thunderstorm always has rain" );
+
+	bool inv = true;
+	for( int s = 1; s <= 2000; s++ )
+		for( int k = 0; k < (int)wc::HostKind::Count; k++ )
+			for( int t = 0; t < (int)wc::HostTime::Count; t++ )
+				for( int f = 0; f < 2; f++ )
+				{
+					const Plan p = PickSeed( f ? Family::Dark : Family::Open, (unsigned short)s, (wc::HostTime)t, (wc::HostKind)k );
+					if( !Active( p ))
+						continue;
+					inv = inv && ( !p.storm || p.precip == Precip::Rain ) && !( p.time == TimeOfDay::Night && p.fog == Fog::Dense )
+						&& !( p.precip == Precip::Snow && p.time == TimeOfDay::Original );
+				}
+	Check( inv, "fairness: no plan, random, forced or voted, breaks a limit (2000 seeds x every choice x both families)" );
+}
+
+void TestHostChoices( void )
+{
+	bool clear = true, rain = true, snow = true, fog = true, storm = true;
+	for( int s = 1; s <= 500; s++ )
+	{
+		const Plan c = PickSeed( Family::Open, (unsigned short)s, wc::HostTime::Random, wc::HostKind::Clear );
+		clear = clear && c.precip == Precip::None && c.fog == Fog::None && !c.storm;
+		const Plan r = PickSeed( Family::Open, (unsigned short)s, wc::HostTime::Random, wc::HostKind::Rain );
+		rain = rain && r.precip == Precip::Rain && !r.storm;
+		const Plan sn = PickSeed( Family::Open, (unsigned short)s, wc::HostTime::Random, wc::HostKind::Snow );
+		snow = snow && sn.precip == Precip::Snow && !sn.storm;
+		const Plan f = PickSeed( Family::Open, (unsigned short)s, wc::HostTime::Random, wc::HostKind::Fog );
+		fog = fog && f.precip == Precip::None && !f.storm && f.fog != Fog::None;
+		const Plan st = PickSeed( Family::Open, (unsigned short)s, wc::HostTime::Random, wc::HostKind::Storm );
+		storm = storm && st.precip == Precip::Rain && st.storm;
+	}
+	Check( clear, "host: Clear = no precipitation, no fog, no storm" );
+	Check( rain, "host: Rain = rain without a storm" );
+	Check( snow, "host: Snow = snow without a storm (Open)" );
+	Check( fog, "host: Fog = no precipitation, fog present" );
+	Check( storm, "host: Thunderstorm = rain + storm" );
+
+	const Plan off = PickSeed( Family::Open, 3, wc::HostTime::Night, wc::HostKind::Off );
+	Check( off.family == Family::Off && !Active( off ) && off.why == Why::Off && off.time == TimeOfDay::Original && off.precip == Precip::None && off.fog == Fog::None && !off.storm,
+		"host: Off = family Off, no plan" );
+	const Plan offFam = PickSeed( Family::Off, 3 );
+	Check( offFam.family == Family::Off && !Active( offFam ) && offFam.why == Why::Off, "rules: family Off gives no plan" );
+	Check( PickSeed( Family::Open, 3 ).why == Why::Random && PickSeed( Family::Open, 3, wc::HostTime::Dusk ).why == Why::Forced
+		&& PickSeed( Family::Open, 3, wc::HostTime::Random, wc::HostKind::Rain ).why == Why::Forced, "host: why is random without a setting, forced with one" );
+
+	wc::HostKind k = wc::HostKind::Snow;
+	wc::HostTime t = wc::HostTime::Night;
+	Check( !wc::FromSetting( "blizzard", k ) && k == wc::HostKind::Random, "host: an unknown kind word is unknown and Random" );
+	Check( !wc::FromSetting( "midnight", t ) && t == wc::HostTime::Random, "host: an unknown time word is unknown and Random" );
+	Check( wc::FromSetting( "  StOrM ", k ) && k == wc::HostKind::Storm && wc::FromSetting( "NIGHT", t ) && t == wc::HostTime::Night, "host: words ignore spaces and letter case" );
+	Check( wc::FromSetting( "", k ) && k == wc::HostKind::Random && wc::FromSetting( nullptr, t ) && t == wc::HostTime::Random, "host: an empty or missing word is Random" );
+	bool words = true;
+	for( int i = 0; i < (int)wc::HostKind::Count; i++ )
+	{
+		wc::HostKind r;
+		words = words && wc::FromSetting( wc::SettingWord( (wc::HostKind)i ), r ) && (int)r == i && *wc::Label( (wc::HostKind)i );
+	}
+	for( int i = 0; i < (int)wc::HostTime::Count; i++ )
+	{
+		wc::HostTime r;
+		words = words && wc::FromSetting( wc::SettingWord( (wc::HostTime)i ), r ) && (int)r == i && *wc::Label( (wc::HostTime)i );
+	}
+	Check( words && !strcmp( wc::Label( wc::HostKind::Storm ), "Thunderstorm" ), "host: every word round-trips; the storm label is Thunderstorm" );
+	Check( !wc::OfferedInDark( wc::HostKind::Snow ) && !wc::OfferedInDark( wc::HostTime::Original ) && !wc::OfferedInDark( wc::HostTime::Dawn )
+		&& wc::OfferedInDark( wc::HostKind::Storm ) && wc::OfferedInDark( wc::HostTime::Night ), "host: Dark offers neither Snow, Original nor Dawn" );
+}
+
+void TestVoted( void )
+{
+	wc::HostTime t;
+	wc::HostKind k;
+	wc::ParseVote( "night rain", t, k );
+	Check( t == wc::HostTime::Night && k == wc::HostKind::Rain, "vote: both rows" );
+	wc::ParseVote( "random storm", t, k );
+	Check( t == wc::HostTime::Random && k == wc::HostKind::Storm, "vote: the time row random" );
+	wc::ParseVote( "dusk random", t, k );
+	Check( t == wc::HostTime::Dusk && k == wc::HostKind::Random, "vote: the kind row random" );
+	wc::ParseVote( "banana split", t, k );
+	Check( t == wc::HostTime::Random && k == wc::HostKind::Random, "vote: junk is random" );
+	wc::ParseVote( "", t, k );
+	Check( t == wc::HostTime::Random && k == wc::HostKind::Random, "vote: empty is random" );
+	wc::ParseVote( nullptr, t, k );
+	Check( t == wc::HostTime::Random && k == wc::HostKind::Random, "vote: null is random" );
+	wc::ParseVote( "  dawn   snow  extra", t, k );
+	Check( t == wc::HostTime::Dawn && k == wc::HostKind::Snow, "vote: extra spaces and words" );
+	char buf[32];
+	wc::FormatVote( wc::HostTime::Night, wc::HostKind::Storm, buf, sizeof( buf ));
+	Check( !strcmp( buf, "night storm" ), "vote: FormatVote" );
+	wc::FormatVote( wc::HostTime::Random, wc::HostKind::Random, buf, sizeof( buf ));
+	wc::ParseVote( buf, t, k );
+	Check( !strcmp( buf, "random random" ) && t == wc::HostTime::Random && k == wc::HostKind::Random, "vote: random random round-trips" );
+	PickInput in;
+	in.family = Family::Open;
+	in.seed = 11;
+	in.time = wc::HostTime::Night;
+	in.timeVoted = true;
+	Check( Pick( in ).why == Why::Voted, "vote: a voted row gives why = Voted" );
+	in.time = wc::HostTime::Random;
+	in.kind = wc::HostKind::Rain;
+	in.kindVoted = true;
+	Check( Pick( in ).why == Why::Voted, "vote: a voted kind gives why = Voted" );
+	in.kind = wc::HostKind::Random;
+	Check( Pick( in ).why == Why::Random, "vote: a voted flag on a random row is not a vote" );
+	// the fairness limits apply to a voted plan
+	in.family = Family::Open;
+	in.time = wc::HostTime::Original;
+	in.kind = wc::HostKind::Snow;
+	in.timeVoted = in.kindVoted = true;
+	const Plan p = Pick( in );
+	Check( p.why == Why::Voted && p.time == TimeOfDay::Dawn && p.precip == Precip::Snow, "vote: a voted Snow + Original becomes Dawn" );
+}
+
+const char *kGoodJson = "{ \"version\": 1, \"maps\": [ "
+	"{ \"match\": [\"de_dust*\", \"De_Aztec\"], \"ban\": [\"snow\"], \"urban\": false, \"note\": \"desert\" },"
+	"{ \"match\": [\"de_dust2\"], \"ban\": [\"rain\", \"unknownword\"], \"urban\": true },"
+	"{ \"match\": [\"cs_city\"], \"ban\": [\"fog\", \"storm\"] } ] }";
+
+void TestMapsFile( void )
+{
+	tf_weather_maps::File f;
+	std::string err;
+	Check( tf_weather_maps::Parse( kGoodJson, strlen( kGoodJson ), f, err ) && f.rows.size() == 3, "maps: good JSON parses" );
+	Bans b = tf_weather_maps::Lookup( f, "de_dust" );
+	Check( b.snow && !b.rain && !b.fog && !b.storm && !b.urban, "maps: a prefix row matches de_dust" );
+	b = tf_weather_maps::Lookup( f, "DE_DUST2_CZ" );
+	Check( b.snow && !b.rain && !b.urban, "maps: prefix match ignores letter case and matches the _cz name" );
+	b = tf_weather_maps::Lookup( f, "de_dust2" );
+	Check( b.snow && b.rain && b.storm && b.urban, "maps: several rows are united; rain bans the storm; urban is true if any row says so" );
+	b = tf_weather_maps::Lookup( f, "de_aztec" );
+	Check( b.snow && !b.rain, "maps: an exact row (stored in mixed case) matches" );
+	b = tf_weather_maps::Lookup( f, "de_aztec_cz" );
+	Check( !b.snow, "maps: an exact row does not match a longer name" );
+	b = tf_weather_maps::Lookup( f, "cs_city" );
+	Check( b.fog && b.storm && !b.rain && !b.snow, "maps: fog and storm bans" );
+	b = tf_weather_maps::Lookup( f, "cs_havana" );
+	Check( !b.rain && !b.snow && !b.fog && !b.storm && !b.urban, "maps: a map missing from the file has no ban" );
+	b = tf_weather_maps::Lookup( f, "" );
+	Check( !b.snow, "maps: an empty name matches nothing" );
+	b = tf_weather_maps::Lookup( f, nullptr );
+	Check( !b.snow, "maps: a null name matches nothing" );
+	b = tf_weather_maps::Lookup( f, "de_dus" );
+	Check( !b.snow, "maps: a prefix longer than the name does not match" );
+
+	tf_weather_maps::File g;
+	Check( !tf_weather_maps::Parse( "", strlen( "" ), g, err ) && err == "empty" && g.rows.empty(), "maps: an empty file is refused" );
+	Check( !tf_weather_maps::Parse( "{ not json", strlen( "{ not json" ), g, err ) && !err.empty(), "maps: broken JSON is refused with a reason" );
+	Check( !tf_weather_maps::Parse( "[1]", strlen( "[1]" ), g, err ), "maps: a non-object is refused" );
+	Check( !tf_weather_maps::Parse( "{\"version\":2,\"maps\":[]}", strlen( "{\"version\":2,\"maps\":[]}" ), g, err ), "maps: a wrong version is refused" );
+	Check( !tf_weather_maps::Parse( "{\"maps\":[]}", strlen( "{\"maps\":[]}" ), g, err ), "maps: a missing version is refused" );
+	Check( !tf_weather_maps::Parse( "{\"version\":1}", strlen( "{\"version\":1}" ), g, err ), "maps: a missing maps array is refused" );
+	Check( !tf_weather_maps::Parse( "{\"version\":1,\"maps\":[{\"ban\":[\"snow\"]}]}", strlen( "{\"version\":1,\"maps\":[{\"ban\":[\"snow\"]}]}" ), g, err ), "maps: a row without match is refused" );
+	Check( !tf_weather_maps::Parse( "{\"version\":1,\"maps\":[{\"match\":[3]}]}", strlen( "{\"version\":1,\"maps\":[{\"match\":[3]}]}" ), g, err ), "maps: a non-string match is refused" );
+	Check( tf_weather_maps::Parse( "{\"version\":1,\"maps\":[]}", strlen( "{\"version\":1,\"maps\":[]}" ), g, err ) && g.rows.empty(), "maps: an empty list is fine (no bans)" );
+
+	// a map whose file bans every precipitation still gets a time of day and fog; a forced banned kind is re-drawn
+	Bans all;
+	all.rain = all.snow = all.storm = true;
+	bool precipNone = true, fogSeen = false, timeSeen[4] = {};
+	for( int s = 1; s <= 2000; s++ )
+	{
+		const Plan p = PickSeed( Family::Open, (unsigned short)s, wc::HostTime::Random, wc::HostKind::Random, all );
+		precipNone = precipNone && p.precip == Precip::None && !p.storm && Active( p );
+		fogSeen = fogSeen || p.fog != Fog::None;
+		timeSeen[(int)p.time] = true;
+	}
+	Check( precipNone && fogSeen && timeSeen[0] && timeSeen[1] && timeSeen[2] && timeSeen[3], "bans: rain and snow banned still gives every time of day and fog" );
+	Bans snowBan;
+	snowBan.snow = true;
+	bool noSnow = true, banned = true;
+	for( int s = 1; s <= 2000; s++ )
+	{
+		noSnow = noSnow && PickSeed( Family::Open, (unsigned short)s, wc::HostTime::Random, wc::HostKind::Random, snowBan ).precip != Precip::Snow;
+		const Plan p = PickSeed( Family::Open, (unsigned short)s, wc::HostTime::Random, wc::HostKind::Snow, snowBan );
+		banned = banned && ( p.corrections & kBanned ) && p.precip != Precip::Snow;
+	}
+	Check( noSnow, "bans: a random plan never picks a banned snow" );
+	Check( banned, "bans: a forced banned snow is re-drawn (Banned)" );
+	Bans rainBan;
+	rainBan.rain = rainBan.storm = true;
+	Check( ( PickSeed( Family::Open, 4, wc::HostTime::Random, wc::HostKind::Rain, rainBan ).corrections & kBanned ) && ( PickSeed( Family::Open, 4, wc::HostTime::Random, wc::HostKind::Storm, rainBan ).corrections & kBanned ),
+		"bans: a banned rain also bans a forced storm" );
+	Bans stormBan;
+	stormBan.storm = true;
+	bool noStorm = true;
+	for( int s = 1; s <= 2000; s++ )
+		noStorm = noStorm && !PickSeed( Family::Open, (unsigned short)s, wc::HostTime::Random, wc::HostKind::Random, stormBan ).storm;
+	Check( noStorm && ( PickSeed( Family::Open, 4, wc::HostTime::Random, wc::HostKind::Storm, stormBan ).corrections & kBanned ), "bans: a banned storm is never picked, forced or random; rain stays possible" );
+	Bans fogBan;
+	fogBan.fog = true;
+	bool noFog = true;
+	for( int s = 1; s <= 2000; s++ )
+		noFog = noFog && PickSeed( Family::Open, (unsigned short)s, wc::HostTime::Random, wc::HostKind::Random, fogBan ).fog == Fog::None;
+	const Plan fb = PickSeed( Family::Open, 4, wc::HostTime::Random, wc::HostKind::Fog, fogBan );
+	Check( noFog && ( fb.corrections & kBanned ) && fb.fog == Fog::None, "bans: banned fog is never picked; a forced banned Fog is re-drawn" );
+	Check( ( PickSeed( Family::Open, 4, wc::HostTime::Random, wc::HostKind::Rain, rainBan ).why == Why::Forced ), "bans: the plan still says forced" );
+	Check( CorrectionsText( kBanned | kNightDenseToLight ) == "banned,night-dense-to-light" && CorrectionsText( 0 ).empty(), "bans: CorrectionsText" );
+}
+
+void TestSingleplayer( void )
+{
+	const Plan p = PickSeed( Family::Sp, 123, wc::HostTime::Night, wc::HostKind::Storm );
+	Check( !Active( p ) && p.family == Family::Sp && p.why == Why::Sp && p.time == TimeOfDay::Original && p.precip == Precip::None && p.fog == Fog::None && !p.storm,
+		"singleplayer: family Sp gives no plan, whatever the settings" );
+	unsigned char b[kWireBytes];
+	Encode( p, 0, b );
+	Check( !( b[4] & kFlagActive ), "singleplayer: the wire marks the plan inactive" );
+	if( !tf_weather_server::Multiplayer() )
+		Check( tf_weather_server::CurrentPlan().family == Family::Sp && !tf_weather_server::Active(), "singleplayer: this map has no plan and nothing is sent" );
+	else
+		Check( tf_weather_server::ModeFamily() != Family::Sp, "multiplayer: this map's game play family is Open or Dark" );
+}
+
+void TestWire( void )
+{
+	bool ok = true;
+	for( int t = 0; t < 4; t++ )
+		for( int pr = 0; pr < 3; pr++ )
+			for( int f = 0; f < 3; f++ )
+				for( int fam = 0; fam < 4; fam++ )
+					for( int st = 0; st < 2; st++ )
+					{
+						Plan p;
+						p.time = (TimeOfDay)t;
+						p.precip = (Precip)pr;
+						p.fog = (Fog)f;
+						p.family = (Family)fam;
+						p.storm = st != 0;
+						p.seed = (unsigned short)( 0x1234 + t * 7 + pr );
+						p.windX = (signed char)( -100 + t * 10 );
+						p.windY = (signed char)( 100 - f * 30 );
+						unsigned char b[kWireBytes], flags = 99;
+						Encode( p, kFlagSkyDarkened, b );
+						Plan q;
+						ok = ok && Decode( b, kWireBytes, q, flags ) && q.time == p.time && q.precip == p.precip && q.fog == p.fog && q.storm == p.storm && q.seed == p.seed
+							&& q.windX == p.windX && q.windY == p.windY && q.family == p.family
+							&& ( flags & kFlagSkyDarkened ) && ( ( flags & kFlagStorm ) != 0 ) == p.storm && ( ( flags & kFlagActive ) != 0 ) == Active( p );
+					}
+	Check( ok, "wire: Encode / Decode round-trips every time, precipitation, fog, family and storm value" );
+	Check( kWireBytes == 10, "wire: 10 bytes" );
+	Plan p = PickSeed( Family::Open, 4242 ), q;
+	unsigned char b[kWireBytes], flags;
+	Encode( p, 0, b );
+	Check( Decode( b, kWireBytes, q, flags ) && q.seed == 4242 && !( flags & kFlagSkyDarkened ), "wire: a picked plan round-trips, the sky flag is clear" );
+	Check( !Decode( b, kWireBytes - 1, q, flags ) && !Decode( b, kWireBytes + 1, q, flags ) && !Decode( nullptr, kWireBytes, q, flags ), "wire: a wrong length or null is refused" );
+	unsigned char bad[kWireBytes];
+	memcpy( bad, b, sizeof( bad ));
+	bad[0] = 0;
+	Check( !Decode( bad, kWireBytes, q, flags ), "wire: version 0 is refused" );
+	memcpy( bad, b, sizeof( bad ));
+	bad[0] = 2;
+	Check( !Decode( bad, kWireBytes, q, flags ), "wire: another version is refused" );
+	bool rejects = true;
+	for( int i = 1; i <= 3; i++ )
+	{
+		memcpy( bad, b, sizeof( bad ));
+		bad[i] = 9;
+		rejects = rejects && !Decode( bad, kWireBytes, q, flags );
+	}
+	memcpy( bad, b, sizeof( bad ));
+	bad[9] = 4;
+	rejects = rejects && !Decode( bad, kWireBytes, q, flags );
+	memcpy( bad, b, sizeof( bad ));
+	bad[4] = 0x80;
+	rejects = rejects && !Decode( bad, kWireBytes, q, flags );
+	Check( rejects, "wire: an out-of-range time, precipitation, fog, family or flag is refused" );
+}
+
+void TestShippedFile( void )
+{
+	int length = 0;
+	char *data = (char *)LOAD_FILE( (char *)"data/weather/maps.json", &length );
+	Check( data && length > 0, "shipped: data/weather/maps.json is installed" );
+	if( !data )
+		return;
+	tf_weather_maps::File f;
+	std::string err;
+	const bool ok = tf_weather_maps::Parse( data, (size_t)length, f, err );
+	FREE_FILE( data );
+	Check( ok, "shipped: the file parses" );
+	if( !ok )
+	{
+		ALERT( at_console, "TFWEATHERTEST error %s\n", err.c_str() );
+		return;
+	}
+	Check( tf_weather_maps::Lookup( f, "de_dust2" ).snow && tf_weather_maps::Lookup( f, "de_dust2_cz" ).snow && tf_weather_maps::Lookup( f, "de_dust" ).snow
+		&& tf_weather_maps::Lookup( f, "de_dust_cz" ).snow, "shipped: snow is banned on every de_dust* map" );
+	Check( !tf_weather_maps::Lookup( f, "de_inferno" ).snow && !tf_weather_maps::Lookup( f, "de_inferno" ).rain, "shipped: de_inferno has no ban" );
+	Check( tf_weather_maps::Lookup( f, "cs_assault" ).urban && !tf_weather_maps::Lookup( f, "de_dust2" ).urban, "shipped: urban maps are marked" );
+}
+
+void Cmd_TestWeather_f( void )
+{
+	g_passed = g_failed = 0;
+	TestChances();
+	TestDark();
+	TestFairness();
+	TestHostChoices();
+	TestVoted();
+	TestMapsFile();
+	TestSingleplayer();
+	TestWire();
+	TestShippedFile();
+	ALERT( at_console, "tf_test_weather: %d passed, %d failed\n", g_passed, g_failed );
+}
+
+bool RefuseInSingleplayer( const char *cmd )
+{
+	if( tf_weather_server::Multiplayer() )
+		return false;
+	ALERT( at_console, "TFWEATHER refuse cmd=%s why=singleplayer\n", cmd );
+	return true;
+}
+
+void Cmd_DevWeather_f( void )
+{
+	if( RefuseInSingleplayer( "tf_dev_weather" ))
+		return;
+	if( CMD_ARGC() < 3 )
+	{
+		ALERT( at_console, "usage: tf_dev_weather <random|original|dawn|dusk|night> <random|clear|rain|snow|fog|storm> [none|light|dense]\n" );
+		return;
+	}
+	wc::HostTime t;
+	wc::HostKind k;
+	if( !wc::FromSetting( CMD_ARGV( 1 ), t ) || !wc::FromSetting( CMD_ARGV( 2 ), k ) || k == wc::HostKind::Off )
+	{
+		ALERT( at_console, "TFWEATHER refuse cmd=tf_dev_weather why=unknown\n" );
+		return;
+	}
+	PickInput in;
+	in.family = tf_weather_server::ModeFamily();
+	in.seed = (unsigned short)RANDOM_LONG( 1, 0xFFFF );
+	in.time = t;
+	in.kind = k;
+	in.bans = tf_weather_server::MapBans();
+	Plan p = Pick( in );
+	if( CMD_ARGC() > 3 )
+	{
+		const char *f = CMD_ARGV( 3 );
+		if( !strcmp( f, "none" )) p.fog = Fog::None;
+		else if( !strcmp( f, "light" )) p.fog = Fog::Light;
+		else if( !strcmp( f, "dense" )) p.fog = Fog::Dense;
+		if( p.time == TimeOfDay::Night && p.fog == Fog::Dense ) { p.fog = Fog::Light; p.corrections |= kNightDenseToLight; }
+	}
+	tf_weather_server::DevApply( p );
+}
+
+void Cmd_DevWeatherSeed_f( void )
+{
+	if( RefuseInSingleplayer( "tf_dev_weather_seed" ))
+		return;
+	if( CMD_ARGC() < 2 )
+	{
+		ALERT( at_console, "usage: tf_dev_weather_seed <1-65535|now>\n" );
+		return;
+	}
+	if( !strcmp( CMD_ARGV( 1 ), "now" ))
+	{
+		PickInput in;
+		in.family = tf_weather_server::ModeFamily();
+		in.seed = tf_weather_server::DevSeed() ? tf_weather_server::DevSeed() : (unsigned short)RANDOM_LONG( 1, 0xFFFF );
+		in.bans = tf_weather_server::MapBans();
+		tf_weather_server::DevApply( Pick( in ));
+		return;
+	}
+	const int n = atoi( CMD_ARGV( 1 ));
+	if( n < 1 || n > 0xFFFF )
+	{
+		ALERT( at_console, "TFWEATHER refuse cmd=tf_dev_weather_seed why=range\n" );
+		return;
+	}
+	tf_weather_server::SetDevSeed( (unsigned short)n );
+	ALERT( at_console, "TFWEATHER seed next=%d\n", n );
+}
+
+void Cmd_DevWeatherInfo_f( void )
+{
+	if( RefuseInSingleplayer( "tf_dev_weather_info" ))
+		return;
+	const Plan &p = tf_weather_server::CurrentPlan();
+	const Bans &b = tf_weather_server::MapBans();
+	ALERT( at_console, "TFWEATHERINFO family=%s modefamily=%s time=%s precip=%s fog=%s storm=%d seed=%d wind=%d,%d why=%s active=%d mapsky=%s mapfog=%d bans=rain:%d,snow:%d,fog:%d,storm:%d urban=%d\n",
+		FamilyName( p.family ), FamilyName( tf_weather_server::ModeFamily() ), TimeName( p.time ), PrecipName( p.precip ), FogName( p.fog ), p.storm ? 1 : 0, (int)p.seed,
+		(int)p.windX, (int)p.windY, WhyName( p.why ), tf_weather_server::Active() ? 1 : 0, tf_weather_server::MapSky().c_str(), tf_weather_server::MapFog(),
+		b.rain ? 1 : 0, b.snow ? 1 : 0, b.fog ? 1 : 0, b.storm ? 1 : 0, b.urban ? 1 : 0 );
+}
+}
+
+namespace tf_weather_server
+{
+void RegisterDevCommands( void )
+{
+	g_engfuncs.pfnAddServerCommand( "tf_test_weather", Cmd_TestWeather_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_weather", Cmd_DevWeather_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_weather_seed", Cmd_DevWeatherSeed_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_weather_info", Cmd_DevWeatherInfo_f );
+}
+}
+#endif // TF_DEV_TESTS

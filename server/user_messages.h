@@ -26,6 +26,7 @@ extern int gmsgTFTrigger;
 extern int gmsgTeamScore;
 extern int gmsgGameMode;
 extern int gmsgTFMode;
+extern int gmsgTFWeather;	// P15ck.2: the weather plan, 10 bytes (tf_weather_rules::Encode)
 extern int gmsgTFVip;	// P15ba.5
 extern int gmsgTFFlash;
 extern int gmsgTFBarTime;	// P15e: a progress bar (seconds, 0 = hide)

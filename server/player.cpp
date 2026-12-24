@@ -34,6 +34,7 @@
 #include "tf_corpse_support.h"
 #include "info_intermission.h"
 #include "tf_intermission_server.h"
+#include "tf_weather_server.h"
 #include "bot/tf_bot_manager.h"
 #include "soundent.h"
 #include "monsters.h"
@@ -4363,6 +4364,7 @@ void CBasePlayer :: SendInitHUD( bool fireMapTargets )
 			MESSAGE_END();
 
 			g_pGameRules->InitHUD( this );
+			tf_weather_server::SendTo( this );	// P15ck.2: the weather plan of this map (nothing in single-player)
 			m_fGameHUDInitialized = TRUE;
 			if ( fireMapTargets && g_pGameRules->IsMultiplayer() )
 			{

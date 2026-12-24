@@ -91,6 +91,8 @@ list(APPEND SVDLL_SOURCES
 	"tf_ghost_test.cpp"
 	"tf_zombie_server.cpp"	# P15ci.1
 	"tf_zombie_test.cpp"
+	"tf_weather_server.cpp"	# P15ck.2
+	"tf_weather_test.cpp"
 	"tf_map_vote_server.cpp"
 	"tf_handshake_test.cpp"
 	"tf_locked_test.cpp"
@@ -111,6 +113,9 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_game_mode.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_ghost_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_rules.cpp"	# P15ci.1
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_rules.cpp"	# P15ck.2
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_choice.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_maps.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_class.cpp"	# P15ci.2
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_viewmodel_opacity.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_vip_rules.cpp"
