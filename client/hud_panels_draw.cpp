@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud_firemode.h"
 #include "tf_tdm_rules.h"
 #include "tf_score_panel.h"
+#include "tf_game_mode.h"
 #include "weapons/tf_trigger_mode.h"
 #include "tf_owned_texture.h"
 #include <string.h>
@@ -524,8 +525,9 @@ void HUD_DrawTdmScorePanel( int sfScore, int rebelScore, int killLimit )
 	tf_tdm_rules::HudColour( tf_teams::Team::Rebel, reb );
 	HUD_DrawPanelBox( T.sf, "tdm", CL.radius );
 	HUD_DrawPanelBox( T.rebel, "tdm", CL.radius );
-	DrawCodeText( T.sfLabel.x, T.sfLabel.y, T.labelScale, "SF", sf.r, sf.g, sf.b );
-	DrawCodeText( T.rebelLabel.x, T.rebelLabel.y, T.labelScale, "REB", reb.r, reb.g, reb.b );
+	const bool zombieMatch = gHUD.m_tfMode == (int)tf_game_mode::Mode::Zombie;	// P15ci.1: the two sides are Human (the Special Force slot) and Zombie (the Rebel slot)
+	DrawCodeText( T.sfLabel.x, T.sfLabel.y, T.labelScale, zombieMatch ? "HUM" : "SF", sf.r, sf.g, sf.b );
+	DrawCodeText( T.rebelLabel.x, T.rebelLabel.y, T.labelScale, zombieMatch ? "ZOM" : "REB", reb.r, reb.g, reb.b );
 	DrawNumber( s_aDigit, T.sfField, CL.digitW, sfScore, true, sf.r, sf.g, sf.b );
 	DrawNumber( s_aDigit, T.rebelField, CL.digitW, rebelScore, true, reb.r, reb.g, reb.b );
 	DrawLimitFrame( CL, killLimit, gHUD.m_color.r, gHUD.m_color.g, gHUD.m_color.b );

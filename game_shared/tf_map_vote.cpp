@@ -159,6 +159,7 @@ tf_create_server::GamePlay CurrentPlay( const char *tfModeSetting )
 		if( !strcmp( tfModeSetting, "tdm" )) return tf_create_server::GamePlay::TeamDeathmatch;
 		if( !strcmp( tfModeSetting, "ffa" )) return tf_create_server::GamePlay::FreeForAll;
 		if( tf_game_mode::IsGhostSetting( tfModeSetting )) return tf_create_server::GamePlay::Ghost;	// P15cf.2
+		if( tf_game_mode::IsZombieSetting( tfModeSetting )) return tf_create_server::GamePlay::Zombie;	// P15ci.1
 	}
 	return tf_create_server::GamePlay::Default;
 }

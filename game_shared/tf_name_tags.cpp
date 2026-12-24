@@ -236,7 +236,7 @@ bool HudAllows( bool hudDraw, bool hideAll, bool intermission, bool killcam, boo
 	if( !hudDraw || hideAll || intermission || killcam || scope ) return false;
 	if( flashWhite > 0.0f ) return false;
 	if( maxClients <= 1 ) return false;
-	if( mode < 0 || mode > (int)tf_game_mode::Mode::VipAssassination ) return false;
+	if( mode < 0 || mode > (int)tf_game_mode::Mode::Zombie ) return false;
 	return tf_game_mode::HasTeams( (tf_game_mode::Mode)mode );
 }
 

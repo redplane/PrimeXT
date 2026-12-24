@@ -36,6 +36,7 @@
 #include "tf_locked_server.h"
 #include "tf_handshake_server.h"
 #include "tf_ghost_server.h"
+#include "tf_zombie_server.h"
 #include "weapons/tf_grenade.h"
 #include "weapons/tf_weapon_registry.h"
 
@@ -479,6 +480,7 @@ CGameRules *InstallGameRules( void )
 	CGameRules *pRules = bMultiplayer ? (CGameRules *)new CHalfLifeMultiplay : (CGameRules *)new CHalfLifeRules;
 	pRules->SetMode( tf_mode::Create( res.mode ));
 	tf_ghost_server::BeginMap( res );	// P15cf.2: Ghost is an overlay on the mission mode
+	tf_zombie_server::BeginMap( res );	// P15ci.1: Zombie is a mode of its own
 	tf_handshake_server::Publish( res );	// P15ax.5: the handshake answer follows every map change
 
 	ALERT( at_console, "TFGAMERULES rules=%s deathmatch=%d mode=%s source=%s map=%s setting=\"%s\"\n",
@@ -489,6 +491,8 @@ CGameRules *InstallGameRules( void )
 		const char *pszPrefix = res.missing == tf_game_mode::Missing::Hostage ? "cs_" : "es_";	// P15ba.1: as_ plays VIP assassination, Missing::Vip is never produced
 		ALERT( at_console, "TFMODE prefix=%s mode=%s not implemented, using %s\n", pszPrefix, tf_game_mode::MissingName( res.missing ), tf_game_mode::Name( res.mode ));	// P15az.7: cs_ plays team rounds without the hostages
 	}
+	if ( res.zombieRefused )
+		ALERT( at_console, "TFMODE zombie refused map=%s reason=prefix\n", pszMap );
 	if ( res.spDowngraded )
 		ALERT( at_console, "TFMODE singleplayer: %s is multiplayer only, using classic map=%s source=%s\n", tf_game_mode::Name( res.requested ), pszMap, tf_game_mode::SourceName( res.source ));
 	return pRules;

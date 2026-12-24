@@ -33,6 +33,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_loadout_server.h"
 #include "tf_vip_server.h"
 #include "tf_ghost_server.h"
+#include "tf_zombie_server.h"
 #include "bot/tf_bot_ghost_server.h"
 #include "tf_bomb_vis.h"
 #include "nav/tf_nav_world.h"
@@ -89,9 +90,10 @@ bool ShieldsOn( const char **why )
 	const bool vipRound = mode && mode->Kind() == tf_game_mode::Mode::VipAssassination;
 	const tf_bot::ShieldMapRule rule = tf_loadout_server::CurrentMapRule() == tf_map_loadout::MapRule::MeleeOnly ? tf_bot::ShieldMapRule::MeleeOnly : tf_bot::ShieldMapRule::Normal;
 	const bool ghostMatch = tf_ghost_server::MatchOn();	// P15cg.4 (D4.5): no Special Force bot carries a shield in a Ghost match
+	const bool zombieMatch = tf_zombie_server::MatchOn();	// P15ci.1 (Z25): nor in a Zombie match
 	if( why )
-		*why = ghostMatch ? "ghost" : rule == tf_bot::ShieldMapRule::MeleeOnly ? "melee-only" : "vip-round";
-	return mode && tf_bot::ShieldBotsAllowed( rule, vipRound, ghostMatch );
+		*why = zombieMatch ? "zombie" : ghostMatch ? "ghost" : rule == tf_bot::ShieldMapRule::MeleeOnly ? "melee-only" : "vip-round";
+	return mode && tf_bot::ShieldBotsAllowed( rule, vipRound, ghostMatch, zombieMatch );
 }
 void NoteShieldSkip( const char *why, int key )
 {

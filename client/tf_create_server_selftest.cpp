@@ -167,8 +167,8 @@ void TestPlan( void )
 void TestGamePlays( void )
 {
 	Check( !strcmp( GamePlayName( GamePlay::Default ), "Default" ) && !strcmp( GamePlayName( GamePlay::TeamDeathmatch ), "Team Deathmatch" ) && !strcmp( GamePlayName( GamePlay::FreeForAll ), "Free For All" )
-		&& !strcmp( GamePlayName( GamePlay::Ghost ), "Ghost" ) && !strcmp( GamePlayName( GamePlay::Count ), "" ) && !strcmp( GamePlayName( (GamePlay)9 ), "" ) && (int)GamePlay::Count == 4,
-		"GamePlayName: the four labels (P15cf.2: Ghost), empty out of range" );
+		&& !strcmp( GamePlayName( GamePlay::Ghost ), "Ghost" ) && !strcmp( GamePlayName( GamePlay::Zombie ), "Zombie" ) && !strcmp( GamePlayName( GamePlay::Count ), "" ) && !strcmp( GamePlayName( (GamePlay)9 ), "" ) && (int)GamePlay::Count == 5,
+		"GamePlayName: the five labels (P15cf.2: Ghost, P15ci.1: Zombie), empty out of range" );
 	bool ok = true;
 	for( int i = 0; i < (int)GamePlay::Count; i++ )
 	{

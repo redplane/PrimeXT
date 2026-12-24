@@ -20,7 +20,7 @@ const char *ModelKey( Team t );		// "terror", "sas"; nullptr otherwise
 const char *ModelPath( Team t );	// "models/player/terror/terror.mdl", "models/player/sas/sas.mdl"; nullptr otherwise
 const char *SpawnClass( Team t );	// "info_player_deathmatch", "info_player_start"; nullptr otherwise
 Team FromInt( int value );		// 1 / 2 -> the team, anything else -> Unassigned
-Team FromDisplayName( const char *name );	// case-insensitive; "" / unknown / nullptr -> Unassigned
+Team FromDisplayName( const char *name );	// case-insensitive; "" / unknown / nullptr -> Unassigned; P15ci.1: "Zombie" is the Rebel slot, "Human" the Special Force slot (a Zombie match)
 Team AutoAssign( int rebels, int specialForce );	// the smaller team; a tie goes to Rebel (negative counts are 0)
 bool FromJoinArg( const char *arg, Team &out, bool &autoPick );	// "0" auto, "1" Rebel, "2" Special Force; false = invalid (out untouched)
 bool SameTeam( Team a, Team b );	// false when either is Unassigned

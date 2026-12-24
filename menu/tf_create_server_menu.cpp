@@ -85,6 +85,7 @@ public:
 	int CurrentPlayers( void );
 	int CurrentCapacity( void );	// what the chosen map holds for the chosen game play, 2 to 32
 	void OnPlayers( void );
+	void ApplyRoundTimeDefault( void );	// P15ci.1
 	void ApplyBotRows( void );	// P15ca.21: show / hide the auto-kick box and place Bot difficulty, Players, Password below it
 	void ApplyTeamRow( void );	// P15ca.16: the Team row is active for Default and Team Deathmatch, greyed for Free For All
 	bool Start( bool confirmed );
@@ -147,6 +148,7 @@ private:
 	std::string m_countNames[tf_map_capacity::kMaxPlayers + 1];	// "2" .. "32": the list keeps pointers to its texts
 	int m_playersWanted = 8;	// what the human chose or the saved value: kept while the map or the game play changes the offer
 	int m_capacity = tf_map_capacity::kMaxPlayers;
+	cs::GamePlay m_lastPlay = cs::kDefaultGamePlay;	// P15ci.1: the game play the round-time field was last set for (Zombie defaults to 3:00)
 };
 
 static CTFCreateServerMenu *Me( CMenuBaseItem *item ) { return static_cast<CTFCreateServerMenu *>( item->Parent()); }
@@ -463,6 +465,7 @@ void CTFCreateServerMenu::ApplyRows( void )
 {
 	const cs::GamePlay g = CurrentPlay();
 	const bool rounds = cs::IsRoundBased( g );
+	lblTeam.szName = g == cs::GamePlay::Zombie ? "Look" : "Team";	// P15ci.1: in a Zombie match the choice is the look (Rebel or Special Force)
 	roundTime.iFlags &= ~QMF_HIDDEN; target.iFlags &= ~QMF_HIDDEN; tdmKills.iFlags &= ~QMF_HIDDEN; ffaKills.iFlags &= ~QMF_HIDDEN; matchTime.iFlags &= ~QMF_HIDDEN;
 	if( rounds )
 	{
@@ -538,6 +541,7 @@ void CTFCreateServerMenu::LoadSaved( void )
 	if( !cs::GamePlayFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_play" ), g ))
 		g = cs::GamePlayFromOld( EngFuncs::GetCvarString( "ui_tf_cs_mode" ));	// a host of the P15ax.4 form
 	play.SelectItem( (int)g, false );
+	m_lastPlay = g;
 	m_maps.clear();
 	RefreshMaps( EngFuncs::GetCvarString( "ui_tf_cs_map" ));
 	const int t = cs::TargetFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_target" ));
@@ -546,7 +550,7 @@ void CTFCreateServerMenu::LoadSaved( void )
 	m_playersWanted = cs::PlayersWanted( EngFuncs::GetCvarString( "ui_tf_cs_players" ));	// P15ce.9: shown once the map's capacity is known (ApplyPlayers below)
 	int secs;
 	const char *rt = EngFuncs::GetCvarString( "ui_tf_cs_roundtime" );
-	roundTime.SetBuffer( cs::ParseRoundTime( rt, secs ) == cs::RoundTimeCheck::Ok ? rt : cs::FormatRoundTime( cs::kDefaultRoundSeconds ).c_str());
+	roundTime.SetBuffer( ( rt && rt[0] && cs::ParseRoundTime( rt, secs ) == cs::RoundTimeCheck::Ok ) ? rt : cs::FormatRoundTime( cs::DefaultRoundSeconds( g )).c_str());	// P15ci.1: nothing saved: the game play's own default (Zombie 3:00)
 	const int tk = cs::TdmKillsFromSaved( EngFuncs::GetCvarString( "ui_tf_cs_tdm_kills" ));
 	for( int i = 0; i < cs::kKillChoiceCount; i++ )
 		if( cs::kTdmKills[i] == tk ) tdmKills.SetState( i );
@@ -626,10 +630,24 @@ bool CTFCreateServerMenu::KeyUp( int key )
 	return r;
 }
 
+// P15ci.1 (Z5): picking Zombie puts 3:00 in the round-time field, and leaving it puts the usual time back, unless the host typed another time (a typed time wins)
+void CTFCreateServerMenu::ApplyRoundTimeDefault( void )
+{
+	const cs::GamePlay g = CurrentPlay();
+	if( g == m_lastPlay )
+		return;
+	int secs = 0;
+	const bool untouched = cs::ParseRoundTime( roundTime.GetBuffer(), secs ) == cs::RoundTimeCheck::Ok && ( !roundTime.GetBuffer()[0] || secs == cs::DefaultRoundSeconds( m_lastPlay ));
+	if( untouched )
+		roundTime.SetBuffer( cs::FormatRoundTime( cs::DefaultRoundSeconds( g )).c_str());
+	m_lastPlay = g;
+}
+
 // the game play changed: the Map list is rebuilt (the chosen map stays when it fits), the rows are swapped
 void CTFCreateServerMenu::OnGamePlay( void )
 {
 	RefreshMaps( CurrentMap());
+	ApplyRoundTimeDefault();
 	ApplyRows();
 	ApplyTeamRow();
 	ApplyPlayers();	// P15ce.9: the capacity depends on the game play (the spawn file counts for Team Deathmatch and Free For All)
@@ -769,7 +787,7 @@ void CTFCreateServerMenu::DevNoMaps( void )
 
 void CTFCreateServerMenu::OpenLoadouts( bool now )
 {
-	const char *ctx = tf_vip_rules::BanContextForCreate( cs::ModeFor( CurrentPlay()) == cs::Mode::Default || cs::ModeFor( CurrentPlay()) == cs::Mode::Ghost, CurrentMap());	// P15cf.2: Ghost plays the Default missions	// P15ba.4: banned weapons are marked for an as_ map
+	const char *ctx = cs::ModeFor( CurrentPlay()) == cs::Mode::Zombie ? tf_vip_rules::kBanZombie : tf_vip_rules::BanContextForCreate( cs::ModeFor( CurrentPlay()) == cs::Mode::Default || cs::ModeFor( CurrentPlay()) == cs::Mode::Ghost, CurrentMap());	// P15ci.1: Zombie bans the shield only	// P15cf.2: Ghost plays the Default missions	// P15ba.4: banned weapons are marked for an as_ map
 	EngFuncs::CvarSetString( tf_vip_rules::kBanCvar, ctx );
 	Con_DPrintf( "TFCREATE loadouts ban=%s\n", ctx[0] ? ctx : "none" );
 	if( now )

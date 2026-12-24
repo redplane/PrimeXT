@@ -106,9 +106,29 @@ Mode FromMapName( const char *map, Missing &missing )
 
 bool KeepsBombSites( Mode m ) { return m == Mode::BombDefuse; }
 
-bool HasTeams( Mode m ) { return m == Mode::BombDefuse || m == Mode::TeamDeathmatch || m == Mode::Elimination || m == Mode::VipAssassination; }
+bool HasTeams( Mode m ) { return m == Mode::BombDefuse || m == Mode::TeamDeathmatch || m == Mode::Elimination || m == Mode::VipAssassination || m == Mode::Zombie; }
 
-bool PlaysTeamRounds( Mode m ) { return m == Mode::BombDefuse || m == Mode::Elimination || m == Mode::VipAssassination; }
+bool PlaysTeamRounds( Mode m ) { return m == Mode::BombDefuse || m == Mode::Elimination || m == Mode::VipAssassination || m == Mode::Zombie; }
+
+bool MapAllowsZombie( const char *map )
+{
+	return map && ( PrefixIs( map, "de_" ) || PrefixIs( map, "cs_" ) || PrefixIs( map, "as_" ) || PrefixIs( map, "zm_" ));
+}
+
+bool IsZombieSetting( const char *value )
+{
+	if( !value )
+		return false;
+	const char *b = value;
+	while( *b && IsSpace( *b ))
+		b++;
+	const char *e = b;
+	while( *e )
+		e++;
+	while( e > b && IsSpace( e[-1] ))
+		e--;
+	return WordIs( b, e, "zombie" );
+}
 
 bool IsGhostSetting( const char *value )
 {
@@ -131,7 +151,23 @@ Resolution Resolve( const char *setting, const char *map, bool multiplayer )
 	Mode m;
 	bool known;
 	const bool ghostSetting = IsGhostSetting( setting );
-	if( ghostSetting )
+	const bool zombieSetting = IsZombieSetting( setting );
+	if( zombieSetting && multiplayer && MapAllowsZombie( map ))
+	{
+		// P15ci.1: Zombie is a mode of its own (the setting only, never a prefix)
+		r.mode = Mode::Zombie;
+		r.source = Source::Setting;
+	}
+	else if( zombieSetting )
+	{
+		// a map that does not fit (or single-player): the prefix resolution, the setting itself is a known one
+		r.mode = FromMapName( map, r.missing );
+		r.source = Source::Setting;
+		r.zombieRefused = multiplayer;
+		if( !multiplayer )
+			r.mode = Mode::Zombie;	// downgraded below: spDowngraded, requested Zombie
+	}
+	else if( ghostSetting )
 	{
 		// P15cf.2: Ghost plays the map's Default mission (the prefix rows); the setting itself is a known one
 		r.mode = FromMapName( map, r.missing );
@@ -149,7 +185,7 @@ Resolution Resolve( const char *setting, const char *map, bool multiplayer )
 		r.source = isPrefix ? Source::Prefix : Source::Default;
 	}
 	r.requested = r.mode;
-	if( !multiplayer && ( r.mode == Mode::BombDefuse || r.mode == Mode::TeamDeathmatch || r.mode == Mode::FreeForAll || r.mode == Mode::Elimination || r.mode == Mode::VipAssassination ))
+	if( !multiplayer && ( r.mode == Mode::BombDefuse || r.mode == Mode::TeamDeathmatch || r.mode == Mode::FreeForAll || r.mode == Mode::Elimination || r.mode == Mode::VipAssassination || r.mode == Mode::Zombie ))
 	{
 		r.mode = Mode::Classic;
 		r.spDowngraded = true;
@@ -173,6 +209,7 @@ const char *Name( Mode m )
 	case Mode::FreeForAll: return "free-for-all";
 	case Mode::Elimination: return "elimination";
 	case Mode::VipAssassination: return "vip-assassination";
+	case Mode::Zombie: return "zombie";
 	}
 	return "";
 }

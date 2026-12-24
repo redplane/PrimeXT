@@ -1,6 +1,6 @@
 /*
 tf_vote_menu.cpp - Tactical Force P15ca.17: the end-of-match vote screen (menu_amd64.dll, command menu_tfvote_ingame)
-Stage 1: up to four big tiles (Default, Team Deathmatch, Free For All, Ghost). Stage 2: up to six map tiles with the levelshot when the engine has one. After the vote: the winning map.
+Stage 1: up to five big tiles (Default, Team Deathmatch, Free For All, Ghost, Zombie). Stage 2: up to six map tiles with the levelshot when the engine has one. After the vote: the winning map.
 The screen reads the client cvars tf_vote_state / tf_vote_options (client/tf_map_vote_client.cpp bridges the user message TFVote) and clicks send "tf_vote <n>".
 Escape hides the screen; the vote goes on and the next stage reopens it (or tf_vote_menu). It opens only while a game runs. Virtual 1024 x 768 layout like every TF screen.
 
@@ -35,7 +35,7 @@ using tf_map_vote::Stage;
 namespace
 {
 constexpr int kTiles = tf_map_vote::kMaxMapOptions;
-constexpr int kPlayW = 280, kPlayH = 290, kPlayGap = 22, kPlayY = 296, kPlayWNarrow = 232, kPlayGapNarrow = 18;	// below the intermission scoreboard (the top 150 units)
+constexpr int kPlayW = 280, kPlayH = 290, kPlayGap = 22, kPlayY = 296, kPlayWNarrow = 232, kPlayGapNarrow = 18, kPlayWFive = 196, kPlayGapFive = 8;	// below the intermission scoreboard (the top 150 units)
 constexpr int kMapW = 280, kMapH = 206, kMapGapX = 22, kMapGapY = 14, kMapY = 296;
 constexpr int kBarX = 112, kBarY = 250, kBarW = 800, kBarH = 14;
 
@@ -45,10 +45,11 @@ const char *Describe( int play )
 {
 	switch( (tf_create_server::GamePlay)play )
 	{
-	case tf_create_server::GamePlay::Default: return "Rounds: the mission comes from the map";
+	case tf_create_server::GamePlay::Default: return "Rounds: the map sets the mission";
 	case tf_create_server::GamePlay::TeamDeathmatch: return "Two teams, first to the kill limit";
 	case tf_create_server::GamePlay::FreeForAll: return "Everyone for himself";
 	case tf_create_server::GamePlay::Ghost: return "Rounds: the Rebels are ghosts";
+	case tf_create_server::GamePlay::Zombie: return "Rounds: survive the zombies";	// P15ci.1
 	default: return "";
 	}
 }
@@ -98,8 +99,8 @@ private:
 	bool m_renderWorldOwned = false;
 	char m_renderWorldSaved[16] = "";
 	int m_shift = 0;
-	HFont m_nameFont = 0;
-	int m_nameFontTall = 0;
+	HFont m_nameFont = 0, m_nameFontSmall = 0;	// P15ci.1: the small one names the tiles when five game plays are offered
+	int m_nameFontTall = 0, m_nameFontSmallTall = 0;
 	char m_titleText[96] = "", m_ctxText[96] = "", m_barLabel[32] = "";
 	char m_nameText[kTiles][40] = {}, m_lineText[kTiles][64] = {}, m_countText[kTiles][24] = {};
 	char m_picPath[kTiles][96] = {};
@@ -175,6 +176,12 @@ void CTFVoteMenu::_VidInit()
 	{
 		m_nameFont = CFontBuilder( "Trebuchet MS", tall, 500 ).Create();
 		m_nameFontTall = tall;
+	}
+	const int small = (int)( 21 * uiStatic.scaleY );
+	if( !g_FontMgr->GetIFontFromHandle( m_nameFontSmall ) || m_nameFontSmallTall != small )
+	{
+		m_nameFontSmall = CFontBuilder( "Trebuchet MS", small, 500 ).Create();
+		m_nameFontSmallTall = small;
 	}
 	for( int i = 0; i < kTiles; i++ )
 	{
@@ -278,14 +285,17 @@ void CTFVoteMenu::Layout( void )
 	m_shown = n;
 	const bool play = m_state.stage == Stage::Play;
 	const bool show = m_state.stage == Stage::Show;
+	const bool five = play && n > 4;	// P15ci.1: five tiles of 196 units: "Team Deathmatch" needs the smaller font
 	for( int i = 0; i < kTiles; i++ )
 	{
+		m_name[i].font = five ? m_nameFontSmall : m_nameFont;
+		m_name[i].charSize = five ? 21 : 27;
 		const bool on = i < n;
 		int x = 0, y = 0, w = 0, h = 0;
 		if( play )
 		{
-			const int pw = n > 3 ? kPlayWNarrow : kPlayW;	// P15cf.2: four tiles must fit the 1024 units
-			const int gap = n > 3 ? kPlayGapNarrow : kPlayGap;
+			const int pw = n > 4 ? kPlayWFive : ( n > 3 ? kPlayWNarrow : kPlayW );	// P15cf.2: four tiles must fit the 1024 units; P15ci.1: and five
+			const int gap = n > 4 ? kPlayGapFive : ( n > 3 ? kPlayGapNarrow : kPlayGap );
 			w = pw; h = kPlayH;
 			const int total = n * pw + ( n - 1 ) * gap;
 			x = ( 1024 - total ) / 2 + i * ( pw + gap );

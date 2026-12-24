@@ -122,6 +122,7 @@ extern CGraph	WorldGraph;
 BEGIN_DATADESC( CBasePlayer )
 
 	DEFINE_FIELD( m_tfTeam, FIELD_INTEGER ),
+	DEFINE_FIELD( m_tfLookTeam, FIELD_INTEGER ),
 	DEFINE_FIELD( m_iTfArmorKind, FIELD_INTEGER ),
 	DEFINE_FIELD( m_afButtonLast, FIELD_INTEGER ),
 	DEFINE_FIELD( m_afButtonPressed, FIELD_INTEGER ),

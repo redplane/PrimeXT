@@ -49,6 +49,7 @@ protected:
 	int m_score[3] = { 0, 0, 0 };	// by tf_teams::Team: bomb defuse = round wins, team deathmatch = team kills
 	bool m_joined[33] = {};		// was put on a team since the last check
 
+	virtual const char *SideName( Team t ) const { return tf_teams::DisplayName( t ); }	// P15ci.1: the name written to m_szTeamName and the TeamInfo message (a Zombie match: Human / Zombie)
 	virtual bool TeamDamageExempt( void ) const { return false; }	// bomb defuse: the blast hurts everyone
 	virtual int KillLimitByte( void ) const { return 0; }		// the 8th byte of TFRound (team deathmatch: the kill limit)
 	void RoundBytes( int &b5, int &b6, int &b7 ) const override;	// Rebel score, Special Force score, KillLimitByte()
@@ -57,13 +58,13 @@ protected:
 	int PlayersOnTeams( void );
 	void CountTeams( CBasePlayer *except, int counts[3] );
 	void ApplyTeam( CBasePlayer *pl, Team team, const char *reason, bool killed );
+	CBaseEntity *PickSpot( CBasePlayer *pl, Team team, const char *cls );	// a free spot of the class (P15ci.1: protected, the Zombie mode picks by the look team)
 
 private:
 	float m_nextTeamInfo = 0.0f;
 	bool m_fallbackLogged[3] = { false, false, false };
 	int m_cursor[3] = { 0, 0, 0 };
 
-	CBaseEntity *PickSpot( CBasePlayer *pl, Team team, const char *cls );
 	static void SendTeamInfo( CBasePlayer *p, CBasePlayer *to );
 	static void SendAllTeamInfo( CBasePlayer *to );
 };

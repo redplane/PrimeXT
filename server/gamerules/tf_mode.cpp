@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_tdm_mode.h"
 #include "tf_vip_mode.h"
 #include "tf_ffa_mode.h"
+#include "tf_zombie_mode.h"
 #include "tf_match_mode.h"
 #include "gamerules.h"
 #include "weapons.h"
@@ -335,6 +336,8 @@ ITfGameMode *Create( tf_game_mode::Mode m )
 		return tf_tdm_mode::Create();	// P15s
 	if( m == tf_game_mode::Mode::FreeForAll )
 		return tf_ffa_mode::Create();	// P15y
+	if( m == tf_game_mode::Mode::Zombie )
+		return tf_zombie_mode::Create();	// P15ci.1
 	return new CClassicMode;
 }
 

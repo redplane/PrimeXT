@@ -19,7 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 namespace tf_handshake
 {
 constexpr const char *kFormatKey = "sv_tf_handshake", *kVersionKey = "sv_tf_version", *kMinKey = "sv_tf_client_min", *kBelowKey = "sv_tf_client_below",
-	*kGameplayKey = "sv_tf_gameplay", *kGhostKey = "sv_tf_ghost", *kIdKey = "sv_tf_id", *kUserinfoKey = "_tfver";
+	*kGameplayKey = "sv_tf_gameplay", *kGhostKey = "sv_tf_ghost", *kZombieKey = "sv_tf_zombie", *kIdKey = "sv_tf_id", *kUserinfoKey = "_tfver";
 constexpr int kFormat = 1;	// raised when the fields change; a newer format is "no answer" to an older client
 constexpr float kTryTimeout = 2.0f;	// seconds per try, the challenge round trip included
 constexpr int kTries = 2;	// one try and one retry
@@ -48,13 +48,14 @@ struct Answer
 	Gameplay gameplay;
 	char id[17];	// 16 hex digits, one per server process
 	bool ghost = false;	// P15cf.2: the optional key sv_tf_ghost is "1" (a Ghost match); missing or anything else: false
+	bool zombie = false;	// P15ci.1: the optional key sv_tf_zombie is "1" (a Zombie match; sv_tf_gameplay then says "Team rounds", so an older menu still lists the server); missing or anything else: false
 };
 
 // The rules string of a Tactical Force server: sv_tf_handshake = kFormat and the five other keys, each valid (the three versions parse and
 // min <= version < below, the game play is one of the four names, the id is 16 hex digits). Anything else (nullptr, empty, another game's rules,
 // a missing or bad field, another format) is false: "no answer". Unknown extra keys are ignored.
 bool ParseAnswer( const char *infoString, Answer &out );
-const char *DisplayName( const Answer &a );	// P15cf.2: "Ghost" in a Ghost match, else GameplayName( a.gameplay ) (the server list column, sort and filter)
+const char *DisplayName( const Answer &a );	// P15cf.2: "Ghost" in a Ghost match, "Zombie" in a Zombie match, else GameplayName( a.gameplay ) (the server list column, sort and filter)
 int FormatId( unsigned long long value, char *out, int size );	// 16 lower-case hex digits; returns 16, 0 when it does not fit (size < 17)
 
 // the server's connect check: the userinfo _tfver of the client against the server's accepted range

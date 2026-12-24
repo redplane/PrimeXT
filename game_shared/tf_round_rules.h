@@ -16,7 +16,7 @@ namespace tf_round_rules
 enum class Phase : unsigned char { Idle = 0, Freeze, Live, Ended };
 enum class Winner : unsigned char { None = 0, Rebel, SpecialForce, Draw, Player };	// Player: P15y free-for-all, the winner's slot is in TFRound byte 6
 enum class Why : unsigned char { None = 0, TargetBombed, BombDefused, SfEliminated, RebelsEliminated, AllDead, TargetSaved, TimeUp,
-	VipEscaped, VipAssassinated, VipNotEscaped };	// P15az.7: TimeUp (a team-round draw by the clock); P15ba.2: the three VIP reasons (appended)
+	VipEscaped, VipAssassinated, VipNotEscaped, HumansInfected, ZombiesEliminated };	// P15az.7: TimeUp (a team-round draw by the clock); P15ba.2: the three VIP reasons (appended); P15ci.1: HumansInfected, ZombiesEliminated (appended)
 enum class VipState : unsigned char { None = 0, Alive, Escaped, Dead };	// P15ba.2: None = no VIP this round
 
 // the players who take part in the round (a player who joined late and waits for the next round is not counted)
