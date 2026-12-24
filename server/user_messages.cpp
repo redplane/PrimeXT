@@ -30,6 +30,7 @@ int gmsgTFTrigger = 0;
 int gmsgTeamScore = 0;
 int gmsgGameMode = 0;
 int gmsgTFMode = 0;
+int gmsgTFWeather = 0;
 int gmsgTFVip = 0;
 int gmsgTFFlash = 0;
 int gmsgTFTags = 0;
@@ -107,6 +108,7 @@ void LinkUserMessages()
 	gmsgTFMarks = REG_USER_MSG("TFMarks", -1);	// P15ch.1: byte n, n x ( byte index, byte flags: team bits 0-1, alive bit 2 ), in place order
 	gmsgTFTagPos = REG_USER_MSG("TFTagPos", -1);	// P15cg.2: byte n, n x ( byte index, byte flags (bit 0 ducking), short x, short y, short z ): hidden ghost teammates, Rebel clients only
 	gmsgTFMode = REG_USER_MSG("TFMode", 1);	// P15b: byte = tf_game_mode::Mode
+	gmsgTFWeather = REG_USER_MSG("TFWeather", 10);	// P15ck.2: the weather plan (tf_weather_rules::Encode): byte version, time, precip, fog, flags, short seed, char wind x y, byte family
 	gmsgTFVip = REG_USER_MSG("TFVip", 1);	// P15ba.5: byte = the VIP's player index (0 = none)
 	gmsgTFBarTime = REG_USER_MSG("TFBarTime", 2);	// P15e: short seconds (0 = hide)
 	gmsgTFBomb = REG_USER_MSG("TFBomb", 4);	// P15e: byte state, short tenths since the plant, byte timer seconds

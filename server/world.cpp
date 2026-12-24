@@ -33,6 +33,7 @@
 #include "tf_corpse_support.h"
 #include "gamerules/tf_mode.h"	// P15bm.1
 #include "tf_game_mode.h"
+#include "tf_weather_server.h"
 #include "weapons.h"
 #include "gamerules.h"
 #include "physcallback.h"
@@ -867,6 +868,7 @@ void CWorld :: Precache( void )
 	
 	// g-cont. moved here so cheats will working on restore level
 	g_flWeaponCheat = CVAR_GET_FLOAT( "sv_cheats" );  // Is the impulse 101 command allowed?
+	tf_weather_server::NoteMapFog( pev->impulse );	// P15ck.2: the map's own fog (P15ck.6 changes the next line)
 	UPDATE_PACKED_FOG( pev->impulse );
 }
 
