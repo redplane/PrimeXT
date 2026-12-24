@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_roam_run.h"
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_unstuck.h"
+#include "bot/tf_bot_replan.h"
 #include "bot/tf_bot_goals.h"
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_combat.h"
@@ -393,7 +394,7 @@ bool CTfBot::PickGoal( CBasePlayer *pl )
 #endif
 	tf_bot::RoamPickInfo info = { 0, 1e9f };
 	const int goal = roam ? tf_bot::PickRoamNodeSpread( cand, n, from, m_personality, roll, taken, nTaken, &info ) : tf_bot::PickRoamNode( cand, n, from, m_personality, roll );
-	if( goal < 0 )
+	if( !tf_bot::RoamGoalOk( goal, from ))		// bot-roam-loop-fix: never the node it stands on
 		return false;
 	m_roamStuck.Reset();
 	m_roamProgress.Reset();

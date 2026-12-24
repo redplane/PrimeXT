@@ -26,6 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_nav.h"
 #include "bot/tf_bot_roam.h"
 #include "bot/tf_bot_roam_run.h"
+#include "bot/tf_bot_replan.h"
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_combat.h"
 #include "bot/tf_bot_perception.h"
@@ -161,6 +162,11 @@ bool CTfBot::WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct
 			return false;
 		}
 		const int node = loose ? tf_bot_nav::NodeNearPoint( point, 300.0f, m_edict ) : tf_nav_world::NearestReachableNode( point, tf_bot_nav::kMask, m_edict );
+		// bot-roam-loop-fix: the goal node is the one under the bot (or was searched a moment ago): no search, straight at the point (a one-node path ends at once and the bot stood still, re-planning every frame)
+		if( node >= 0 && tf_bot::PlanForWalk( tf_nav_world::NearestReachableNode( feet, tf_bot_nav::kMask, m_edict ), node, m_lastWalkGoal, m_lastWalkAt, gpGlobals->time ) == tf_bot::WalkPlan::Straight )
+			return WalkTo( pl, point, dt, true );
+		m_lastWalkGoal = node;
+		m_lastWalkAt = gpGlobals->time;
 		if( node < 0 || !PlanTo( pl, node ))
 		{
 			m_replanAt = gpGlobals->time + 1.0f;

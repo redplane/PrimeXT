@@ -499,6 +499,8 @@ private:
 	float m_itemUntil = 0.0f;
 	float m_coverUntil = 0.0f;
 	float m_replanAt = 0.0f;
+	int m_lastWalkGoal = -1;		// bot-roam-loop-fix: the goal node of the last WalkTo search and its time (tf_bot_replan.h)
+	float m_lastWalkAt = -100.0f;
 	float m_aimRollAt = 0.0f, m_aimRollA = 0.5f, m_aimRollB = 0.0f;
 	int m_lastTask = -1;
 	int m_firedFor = -1;
