@@ -803,11 +803,11 @@ void TestRealFile( void )
 	Check( e == tf_nav_pwf::LoadError::None, "P14b RealFile: de_dust2_cz.pwf loads" );
 	const LoadReport r = g.Report();
 	// dust2cz-waypoint-climbs (2026-12-24): the file is the SyPB original (477 nodes, 2708 links, 22 jump, foot-only 442 / 419) edited by scripts/assets/dust2cz_climbs.py:
-	// +3 nodes (a west lane and a south run-up to the 36 x 36 crate), 172 -> 461 replaced by two jump links, 10 walk links added
-	Check( r.nodes == 480 && r.links == 2719 && r.ignoredLinks == 1 && r.jump == 23 && r.crouch == 35 && r.ladder == 0 && r.lift == 0, "P14b RealFile: 480 nodes, 2719 links (+1 ignored self-link), 23 jump, 35 crouch, no ladder, no lift (the edited file)" );
+	// +4 nodes (a run-up to the ramp ledge, a west lane and a south run-up to the 36 x 36 crate), 431 -> 429 and 172 -> 461 replaced by three jump links, 12 walk links added
+	Check( r.nodes == 481 && r.links == 2721 && r.ignoredLinks == 1 && r.jump == 23 && r.crouch == 35 && r.ladder == 0 && r.lift == 0, "P14b RealFile: 481 nodes, 2721 links (+1 ignored self-link), 23 jump, 35 crouch, no ladder, no lift (the edited file)" );
 	const Graph::Coverage c = g.Analyse( kAbilityFootOnly );
 	gEngfuncs.Con_Printf( "P14b RealFile: foot-only allowed=%d components=%d largest=%d ignored=%d badPath=%d\n", c.allowedNodes, c.components, c.largest, r.ignoredLinks, r.badPathNumber );
-	Check( c.allowedNodes == 445 && c.largest == 422, "P14b RealFile: foot-only usable 445 nodes, largest component 422" );
+	Check( c.allowedNodes == 446 && c.largest == 423, "P14b RealFile: foot-only usable 446 nodes, largest component 423" );
 }
 
 // ---- P15cg.1: the follower's remaining length, Resume, the 16-entry blacklist, the no-progress ledger, the ledge takeoff ----
