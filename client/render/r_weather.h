@@ -27,6 +27,8 @@ GNU General Public License for more details.
 #define MAXDRIPS			40000	// max raindrops
 #define MAXFX			20000	// max effects
 
+#include "tf_weather_precip.h"	// RainParams (P15ck.5)
+
 #define MODE_RAIN			0
 #define MODE_SNOW			1
 
@@ -38,6 +40,7 @@ GNU General Public License for more details.
 typedef struct cl_drip
 {
 	float		birthTime;
+	float		startZ;		// the height it was created at (the snow fade-in starts there; P15ck.5)
 	float		minHeight;	// minimal height to kill raindrop
 	Vector		origin;
 	float		alpha;
@@ -59,5 +62,22 @@ void R_InitWeather( void );
 void R_ResetWeather( void );
 void R_DrawWeather( void );
 void R_ParseRainMessage( void );
+
+// P15ck.5: the weather plan's rain and snow. A non-null p takes over the rain system (the map's own env_rain values are kept aside), nullptr gives control back to RainData / the rain file.
+void R_SetWeatherParams( const RainParams *p );
+// One drop candidate at (x, y): false when no drop is made there (a Closed or not yet resolved column, a start inside a solid, a water error). Every trace is world-only (PM_WORLD_ONLY): no entity stops a drop.
+// tf: the plan's columns decide where drops may start (and from what height); not tf: the map's env_rain, from Rain.globalHeight.
+bool R_WeatherDropFrom( float x, float y, float viewZ, bool tf, float xDelta, float yDelta, Vector &start, float &deathHeight, bool &inWater );
+bool R_WeatherTfActive( void );
+
+#ifdef TF_DEV_TESTS
+struct WeatherStats
+{
+	int dripsAlive, fxAlive, spawnedLastSecond, droppedLastSecond, mode, dripsPerSecond;
+	bool tfActive;
+};
+void R_WeatherGetStats( WeatherStats &out );
+void R_WeatherFpsBegin( float seconds );	// logs TFWEATHERFPS (frames, seconds, fps) after that many seconds of client time
+#endif
 
 #endif//R_WEATHER_H

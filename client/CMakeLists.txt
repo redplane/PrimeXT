@@ -79,6 +79,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_ghost_selftest.cpp"
 	"tf_zombie_selftest.cpp"	# P15ci.1
 	"tf_weather_client.cpp"	# P15ck.2
+	"tf_weather_sound.cpp"	# P15ck.5
 	"tf_weather_selftest.cpp"
 	"tf_viewmodel_opacity_client.cpp"
 	"tf_viewmodel_opacity_selftest.cpp"
