@@ -30,6 +30,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_zombie_class.h"
 #include "weapons/tf_speed.h"
 #include "tf_zombie_hud.h"
+#include "tf_scaled_text.h"
 #include "tf_mission_result.h"
 #include "tf_damage_kind.h"
 #include <math.h>
@@ -667,6 +668,89 @@ void TestCentreText( void )
 	Check( WirePhase( false, ZPhase::Live ) == 0 && WirePhase( true, ZPhase::Countdown ) == 1 && WirePhase( true, ZPhase::Waiting ) == 2 && WirePhase( true, ZPhase::Live ) == 3, "WirePhase: 0 no round, 1 countdown, 2 waiting, 3 selected" );
 }
 
+void TestCountdownText( void )
+{
+	using namespace tf_scaled_text;
+	// P15ci.6: the countdown is 25 % bigger and pure white
+	Check( kCountdownScale == 1.25f && kCountdownR == 255 && kCountdownG == 255 && kCountdownB == 255, "countdown style: 1.25 times the engine size, white 255 255 255" );
+	Check( kCountdownScale < 1.3f && kCountdownScale > 1.2f, "countdown style: the scale is the human's 25 % (not 1.0, not 1.5)" );
+
+	// a synthetic font: 'A' 4 wide and solid white, 'B' 4 wide and fully transparent, ' ' 3 wide, row height 8
+	static unsigned char pixels[64 * 8];
+	static unsigned char palette[768];
+	memset( pixels, 255, sizeof( pixels ));
+	memset( palette, 0, sizeof( palette ));
+	palette[0] = palette[1] = palette[2] = 255;	// index 0: white
+	palette[3] = 100; palette[4] = 50; palette[5] = 0;	// index 1: dim orange (coverage 100)
+	hud_font::QFontView f;
+	memset( &f, 0, sizeof( f ));
+	f.texW = 64; f.texH = 8; f.rowHeight = 8; f.pixels = pixels; f.palette = palette;
+	f.charWidth['A'] = 4; f.cellLeft['A'] = 0; f.cellTop['A'] = 0;
+	f.charWidth['B'] = 4; f.cellLeft['B'] = 4; f.cellTop['B'] = 0;
+	f.charWidth[' '] = 3; f.cellLeft[' '] = 8; f.cellTop[' '] = 0;
+	f.charWidth['C'] = 4; f.cellLeft['C'] = 12; f.cellTop['C'] = 0;
+	for( int y = 0; y < 8; y++ )
+		for( int x = 0; x < 4; x++ )
+		{
+			pixels[y * 64 + x] = 0;		// A: white
+			pixels[y * 64 + 12 + x] = 1;	// C: coverage 100
+		}
+
+	Check( EngineAdvance( 4, 1.0f ) == 4 && EngineAdvance( 4, 1.5f ) == 6 && EngineAdvance( 3, 1.5f ) == 5 && EngineAdvance( 0, 2.0f ) == 0 && EngineAdvance( -2, 2.0f ) == 0, "EngineAdvance: Q_rint( width * scale ), nothing for no glyph" );
+	Check( EngineWidth( f, "AB A", 1.0f ) == 15 && EngineWidth( f, "", 1.0f ) == 0 && EngineWidth( f, nullptr, 1.0f ) == 0 && EngineHeight( f, 1.0f ) == 8 && EngineHeight( f, 1.5f ) == 12, "EngineWidth / EngineHeight: the engine's own sums" );
+	Check( EngineWidth( f, "A\nA", 1.0f ) == 8, "EngineWidth: a control character has no advance" );
+
+	int w = 0, h = 0;
+	Check( BakedSize( f, "AB A", 1.0f, kCountdownScale, w, h ) && w == 19 && h == 10, "BakedSize: 15 x 8 engine pixels at 1.25 is 19 x 10 (15 * 1.25 = 18.75 rounds to 19)" );
+	Check( BakedSize( f, "AB A", 1.0f, 1.0f, w, h ) && w == 15 && h == 8, "BakedSize: times 1 is the engine size" );
+	Check( BakedSize( f, "AAAA", 1.0f, 2.0f * kCountdownScale, w, h ) && w == 40 && h == 20, "BakedSize: the HUD scale multiplies in (x 2 x 1.25)" );
+	Check( !BakedSize( f, "", 1.0f, 1.25f, w, h ) && w == 0 && h == 0, "BakedSize: an empty string is nothing" );
+	Check( !BakedSize( f, nullptr, 1.0f, 1.25f, w, h ) && !BakedSize( f, "A", 0.0f, 1.25f, w, h ) && !BakedSize( f, "A", 1.0f, 0.0f, w, h ), "BakedSize: no text, a zero font scale or a zero multiplier is nothing" );
+	Check( !BakedSize( f, "Z", 1.0f, 1.25f, w, h ), "BakedSize: a string of glyphs the font lacks has no width" );
+	Check( !BakedSize( f, "AAAA", 1.0f, 200.0f, w, h ) && !BakedSize( f, "A", 1.0f, 100.0f, w, h ), "BakedSize: a bitmap over the limit (width or height) is refused" );
+
+	static unsigned char out[64 * 16 * 4];
+	Check( Bake( f, "A", 1.0f, 2.0f, 255, 255, 255, out, 64, 16, w, h ) && w == 8 && h == 16, "Bake: A at x2 is 8 x 16" );
+	bool allWhite = true, allOpaque = true;
+	for( int i = 0; i < w * h; i++ )
+	{
+		allWhite = allWhite && out[i * 4] == 255 && out[i * 4 + 1] == 255 && out[i * 4 + 2] == 255;
+		allOpaque = allOpaque && out[i * 4 + 3] == 255;
+	}
+	Check( allWhite && allOpaque, "Bake: a solid white glyph gives pure white (255 255 255) at full alpha on every texel" );
+	Check( Bake( f, "B", 1.0f, 1.25f, 10, 20, 30, out, 64, 16, w, h ) && w == 5 && h == 10 && out[3] == 0, "Bake: a transparent glyph has alpha 0" );
+	bool clear = true;
+	for( int i = 0; i < w * h; i++ )
+		clear = clear && out[i * 4 + 3] == 0;
+	Check( clear, "Bake: a fully transparent glyph leaves every alpha at 0" );
+	Check( Bake( f, "C", 1.0f, 3.0f, 255, 255, 255, out, 64, 24, w, h ) && out[3] == 255 && out[0] == 100 && out[2] == 100 && out[( 12 * w + 6 ) * 4] == 100, "Bake: an opaque texel keeps its palette grey (100 of the font's brightest 255)" );
+	// a font like the engine console font: ink grey 192, outline grey 32, rest transparent
+	static unsigned char pix2[16 * 8];
+	static unsigned char pal2[768];
+	memset( pix2, 255, sizeof( pix2 ));
+	memset( pal2, 0, sizeof( pal2 ));
+	pal2[0] = pal2[1] = pal2[2] = 192; pal2[3] = pal2[4] = pal2[5] = 32;
+	hud_font::QFontView g;
+	memset( &g, 0, sizeof( g ));
+	g.texW = 16; g.texH = 8; g.rowHeight = 8; g.pixels = pix2; g.palette = pal2;
+	g.charWidth['D'] = 4; g.cellLeft['D'] = 0; g.cellTop['D'] = 0;
+	for( int y = 0; y < 8; y++ )
+		for( int x = 0; x < 4; x++ )
+			pix2[y * 16 + x] = x < 2 ? 0 : 1;	// left half ink (192), right half outline (32)
+	Check( Bake( g, "D", 1.0f, 1.0f, 255, 255, 255, out, 64, 16, w, h ) && w == 4 && h == 8, "Bake: a font of ink 192 and outline 32 bakes at its own size" );
+	Check( out[( 3 * w + 0 ) * 4] == 255 && out[( 3 * w + 0 ) * 4 + 1] == 255 && out[( 3 * w + 0 ) * 4 + 2] == 255 && out[( 3 * w + 0 ) * 4 + 3] == 255, "Bake: the ink (grey 192, the font's brightest) is pure white 255 255 255, not 75 % grey" );
+	Check( out[( 3 * w + 3 ) * 4] == 43 && out[( 3 * w + 3 ) * 4 + 3] == 255, "Bake: the outline (grey 32) stays dark, 32 / 192 of white = 43" );
+	Check( Bake( g, "D", 1.0f, 1.0f, 255, 255, 0, out, 64, 16, w, h ) && out[( 3 * w ) * 4] == 255 && out[( 3 * w ) * 4 + 1] == 255 && out[( 3 * w ) * 4 + 2] == 0, "Bake: another asked colour tints the ink the same way (yellow stays yellow)" );
+	Check( Bake( f, "A A", 1.0f, 2.0f, 255, 255, 255, out, 64, 16, w, h ) && w == 22 && out[( 0 * w + 0 ) * 4 + 3] == 255 && out[( 4 * w + 8 ) * 4 + 3] == 0 && out[( 4 * w + 13 ) * 4 + 3] == 0 && out[( 4 * w + 14 ) * 4 + 3] == 255, "Bake: a space leaves a gap of its advance (3 x 2 = 6 px) between two glyphs" );
+	Check( !Bake( f, "AAAA", 1.0f, 2.0f, 255, 255, 255, out, 16, 16, w, h ) && w == 0 && h == 0, "Bake: a bitmap larger than the buffer is refused" );
+	Check( !Bake( f, "A", 1.0f, 2.0f, 255, 255, 255, nullptr, 64, 16, w, h ) && !Bake( f, "", 1.0f, 2.0f, 255, 255, 255, out, 64, 16, w, h ), "Bake: no buffer or no text is refused" );
+
+	// the 25 % rule on a longer string: the baked width is the engine width x 1.25 within a pixel
+	BakedSize( f, "A A A A A A A A A A", 1.0f, kCountdownScale, w, h );
+	const int ew = EngineWidth( f, "A A A A A A A A A A", 1.0f );
+	Check( fabsf( (float)w - (float)ew * 1.25f ) <= 0.5f && fabsf( (float)h - 8.0f * 1.25f ) <= 0.5f, "BakedSize: width and height are 1.25 times the engine's (within half a pixel)" );
+}
+
 void TestRoundDecisions( void )
 {
 	using tf_zombie_rules::DecideZombie;
@@ -708,6 +792,7 @@ void ZombieSelfTest_f( void )
 	TestHumanDamageHurtsZombie();
 	TestSidesMayHurt();
 	TestCentreText();
+	TestCountdownText();
 	TestRoundDecisions();
 	gEngfuncs.Con_Printf( "tf_zombie_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
