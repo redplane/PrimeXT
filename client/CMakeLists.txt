@@ -84,6 +84,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_intermission_selftest.cpp"
 	"tf_vip_selftest.cpp"
 	"tf_version_selftest.cpp"
+	"tf_player_body_selftest.cpp"
 	"tf_locked_rules_selftest.cpp"
 	"tf_create_server_selftest.cpp"
 	"tf_map_capacity_selftest.cpp"
