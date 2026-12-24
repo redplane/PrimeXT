@@ -21,7 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 DECLARE_MESSAGE( m_MissionResult, TFMission )
 
 namespace {
-const char *const kPath[3] = { "", "gfx/icons/missions/mission_success.tga", "gfx/icons/missions/mission_failed.tga" };
+const char *const kPath[5] = { "", "gfx/icons/missions/mission_success.tga", "gfx/icons/missions/mission_failed.tga", "gfx/icons/missions/zombie_win.tga", "gfx/icons/missions/human_win.tga" };
 
 // The TriAPI never touches GL_ALPHA_TEST (see hud_minimap.cpp P14u): a stale GREATER 0.5 would cut the soft edges of the image. Only GL_SetRenderMode,
 // reached through a sprite call, switches it; a one-pixel sprite far off screen is the way in (no engine change).
@@ -48,10 +48,14 @@ void DevMission_f( void )
 		gHUD.m_MissionResult.Show( 1 );
 	else if( !Q_stricmp( a, "failed" ))
 		gHUD.m_MissionResult.Show( 2 );
+	else if( !Q_stricmp( a, "zombie" ))
+		gHUD.m_MissionResult.Show( 3 );
+	else if( !Q_stricmp( a, "human" ))
+		gHUD.m_MissionResult.Show( 4 );
 	else if( !Q_stricmp( a, "off" ))
 		gHUD.m_MissionResult.Show( 0 );
 	else
-		gEngfuncs.Con_Printf( "usage: tf_dev_mission <success|failed|off>\n" );
+		gEngfuncs.Con_Printf( "usage: tf_dev_mission <success|failed|zombie|human|off>\n" );
 }
 
 void DevMissionShot_f( void )
@@ -70,7 +74,8 @@ int CHudMissionResult::Init( void )
 	m_shownAt = 0.0;
 	m_shotPending = false;
 	memset( m_missingLogged, 0, sizeof( m_missingLogged ));
-	m_tex[0] = m_tex[1] = m_tex[2] = TextureHandle::Null();
+	for( int i = 0; i < 5; i++ )
+		m_tex[i] = TextureHandle::Null();
 	gHUD.AddHudElem( this );
 #ifdef TF_DEV_TESTS
 	gEngfuncs.pfnAddCommand( "tf_dev_mission", DevMission_f );
@@ -83,14 +88,14 @@ int CHudMissionResult::VidInit( void )
 {
 	m_result = 0;		// a new level / connection: no image
 	m_shotPending = false;
-	for( int i = 1; i <= 2; i++ )
+	for( int i = 1; i <= 4; i++ )
 		m_tex[i] = LOAD_TEXTURE( kPath[i], NULL, 0, TF_NOMIPMAP | TF_CLAMP );
 	return 1;
 }
 
 void CHudMissionResult::Show( int result )
 {
-	m_result = ( result == 1 || result == 2 ) ? result : 0;
+	m_result = ( result >= 1 && result <= 4 ) ? result : 0;
 	m_shownAt = gEngfuncs.GetClientTime();
 #ifdef TF_DEV_TESTS
 	m_shotPending = m_result != 0 && g_shotDelay > 0.0f;

@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_zombie_rules.h"
 #include "tf_game_mode.h"
 #include "tf_ghost_rules.h"
+#include <stdio.h>
 
 namespace tf_zombie_rules
 {
@@ -100,5 +101,140 @@ float MaxSpeedCvarRaise( bool matchOn, float current )
 		top = t[i].skill.speed > top ? t[i].skill.speed : top;
 	}
 	return current >= top ? 0.0f : top;	// NaN compares false: too low
+}
+
+const char *InfectedSound( int i )
+{
+	static const char *const kPath[kInfectedSoundCount] = { "zombie/infected_male_1.wav", "zombie/infected_male_2.wav", "zombie/infected_female_1.wav", "zombie/infected_female_2.wav" };
+	return ( i >= 0 && i < kInfectedSoundCount ) ? kPath[i] : nullptr;
+}
+
+const char *AppearSound( int i )
+{
+	static const char *const kPath[kAppearSoundCount] = { "zombie/appear_1.wav", "zombie/appear_2.wav", "zombie/appear_3.wav", "zombie/appear_4.wav", "zombie/appear_5.wav" };
+	return ( i >= 0 && i < kAppearSoundCount ) ? kPath[i] : nullptr;
+}
+
+const char *WinSound( bool zombiesWin )
+{
+	return zombiesWin ? "zombie/win_zombie.wav" : "zombie/win_human.wav";
+}
+
+int WirePhase( bool roundLive, ZPhase p )
+{
+	if( !roundLive )
+		return 0;
+	return p == ZPhase::Countdown ? 1 : ( p == ZPhase::Waiting ? 2 : 3 );
+}
+
+const char *CountdownSoundFor( int secondsLeft )
+{
+	static const char *const kPath[kCountdownSoundFrom] = { "zombie/countdown/1.wav", "zombie/countdown/2.wav", "zombie/countdown/3.wav", "zombie/countdown/4.wav", "zombie/countdown/5.wav",
+		"zombie/countdown/6.wav", "zombie/countdown/7.wav", "zombie/countdown/8.wav", "zombie/countdown/9.wav", "zombie/countdown/10.wav" };
+	return ( secondsLeft >= 1 && secondsLeft <= kCountdownSoundFrom ) ? kPath[secondsLeft - 1] : nullptr;
+}
+
+int CentreText( int wirePhase, int left, char *buf, int bufSize )
+{
+	if( !buf || bufSize < 1 )
+		return 0;
+	buf[0] = 0;
+	if( wirePhase == 1 && left >= 1 )
+		snprintf( buf, bufSize, "Zombies appear in %d", left );
+	else if( wirePhase == 2 )
+		snprintf( buf, bufSize, "Waiting for players" );
+	buf[bufSize - 1] = 0;
+	int n = 0;
+	while( buf[n] )
+		n++;
+	return n;
+}
+
+int FirstZombieCount( int living )
+{
+	if( living < kMinPlayersToStart )
+		return 0;
+	if( living <= 8 )
+		return 1;
+	if( living <= 15 )
+		return 2;
+	if( living <= 29 )
+		return 3;
+	return kMaxFirstZombies;
+}
+
+int PickFirstZombies( const int *candidates, int n, int count, const int *previous, int nPrevious, const float *rolls, int *out )
+{
+	if( !candidates || !rolls || !out || n <= 0 || count <= 0 )
+		return 0;
+	if( count > kMaxFirstZombies )
+		count = kMaxFirstZombies;
+	if( count > n )
+		count = n;
+	// two pools: the candidates the last round did not pick, then the ones it did (used only when the first pool runs out)
+	int fresh[64], again[64];
+	int nFresh = 0, nAgain = 0;
+	for( int i = 0; i < n && i < 64; i++ )
+	{
+		bool was = false;
+		for( int k = 0; previous && k < nPrevious; k++ )
+			was = was || previous[k] == candidates[i];
+		( was ? again[nAgain++] : fresh[nFresh++] ) = candidates[i];
+	}
+	int picked = 0;
+	for( int k = 0; k < count; k++ )
+	{
+		int *pool = nFresh > 0 ? fresh : again;
+		int &size = nFresh > 0 ? nFresh : nAgain;
+		if( size <= 0 )
+			break;
+		float r = rolls[k];
+		if( !( r >= 0.0f ))
+			r = 0.0f;	// NaN or negative
+		int idx = (int)( r * (float)size );
+		if( idx >= size )
+			idx = size - 1;
+		out[picked++] = pool[idx];
+		pool[idx] = pool[size - 1];	// no repeat
+		size--;
+	}
+	return picked;
+}
+
+int FirstZombieHealth( int classHealth, int bonusPerPlayer, int healthMax, int livingPlayers, int pickedSoFar )
+{
+	int others = livingPlayers - 1 - pickedSoFar;
+	if( others < 0 )
+		others = 0;
+	long long h = (long long)classHealth + (long long)bonusPerPlayer * others;
+	if( h > healthMax )
+		h = healthMax;
+	if( h < classHealth )
+		h = classHealth;
+	return (int)h;
+}
+
+bool InfectsOnHit( bool phaseLive, bool attackerZombie, bool targetLivingHuman )
+{
+	return phaseLive && attackerZombie && targetLivingHuman;
+}
+
+bool HumanDamageHurtsZombie( tf_damage_kind::Kind k )
+{
+	// bullet, melee, explosion and concussion hurt (Z17); any other known kind keeps the Half-Life default (damage allowed); a value outside the enum is no damage
+	return (unsigned char)k < (unsigned char)tf_damage_kind::Kind::Count;
+}
+
+bool SidesMayHurt( int attackerTeam, int victimTeam, bool self )
+{
+	if( self )
+		return true;
+	const bool aKnown = attackerTeam == kZombieTeam || attackerTeam == kHumanTeam;
+	const bool vKnown = victimTeam == kZombieTeam || victimTeam == kHumanTeam;
+	if( !aKnown || !vKnown )
+		return true;
+	if( attackerTeam == victimTeam )
+		return false;
+	return attackerTeam == kHumanTeam;	// a human on a zombie: yes; a zombie on a human: only through the infection
 }
 }

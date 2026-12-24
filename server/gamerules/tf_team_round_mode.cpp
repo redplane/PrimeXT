@@ -130,6 +130,8 @@ void CTeamRoundModeBase::RoundThink( void )
 			break;
 		}
 		HandleJoiners();
+		if( m_phase == Phase::Live )
+			OnRoundTick();
 		const tf_round_rules::Decision d = DecideRound( CountRound(), now >= m_liveEnd );
 		if( d.winner != Winner::None )
 			EndRound( d, tf_round_rules::WhyName( d.why ));
@@ -152,6 +154,20 @@ void CTeamRoundModeBase::RoundThink( void )
 			GoIdle();
 		break;
 	}
+}
+
+bool CTeamRoundModeBase::JoinsLateRound( float secondsIntoLive ) const
+{
+	return tf_round_rules::CanLateSpawn( secondsIntoLive );
+}
+
+void CTeamRoundModeBase::CheckRoundNow( void )
+{
+	if( m_phase != Phase::Live )
+		return;
+	const tf_round_rules::Decision d = DecideRound( CountRound(), gpGlobals->time >= m_liveEnd );
+	if( d.winner != Winner::None )
+		EndRound( d, tf_round_rules::WhyName( d.why ));
 }
 
 void CTeamRoundModeBase::GoIdle( void )
@@ -188,7 +204,7 @@ void CTeamRoundModeBase::HandleJoiners( void )
 		if( !p || !p->IsPlayer() || p->m_tfTeam == Team::Unassigned )
 			continue;
 		const float into = gpGlobals->time - m_liveStart;
-		if( tf_round_rules::CanLateSpawn( into ))
+		if( JoinsLateRound( into ))
 		{
 			m_inRound[i] = true;
 			ALERT( at_console, "TFROUND late-join player=%d into=%.1f spawn=1\n", i, into );

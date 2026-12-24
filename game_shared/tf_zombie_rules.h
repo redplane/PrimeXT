@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_round_rules.h"
 #include "tf_loadout_choice.h"
 #include "tf_zombie_class.h"
+#include "tf_damage_kind.h"
 
 namespace tf_zombie_rules
 {
@@ -49,4 +50,35 @@ struct HealClock { float quietSince = -1.0f; float lastTick = -1.0f; };
 int HealStep( HealClock &c, float now, float lastHurt, bool still, int health, int maxHealth, const tf_zombie_class::HealRow &row );
 // the sv_maxspeed a Zombie match needs: the fastest class speed (the skill's 275) when matchOn and current is below it (NaN counts as too low), else 0 (leave it)
 float MaxSpeedCvarRaise( bool matchOn, float current );
+
+// ---- P15ci.3: the countdown, the first zombies, the infection ----
+// D3.1: the sub-phase of a Live Zombie round. Countdown (the first kCountdownSeconds of the round clock), Waiting (the countdown ended with fewer than kMinPlayersToStart living players), Live (the first zombies are picked).
+enum class ZPhase : unsigned char { Countdown = 0, Waiting, Live };
+constexpr int kCountdownSeconds = 20, kCountdownSoundFrom = 10, kMinPlayersToStart = 2;
+constexpr int kMaxFirstZombies = 4;
+// Z16 / Z34: the sounds of the round (paths under sound/, the files are imported dev assets): the infected cry (heard by the victim), the appear sound (everybody), the win sound of a side
+constexpr int kInfectedSoundCount = 4, kAppearSoundCount = 5;
+const char *InfectedSound( int i );	// 0..3, nullptr out of range
+const char *AppearSound( int i );	// 0..4, nullptr out of range
+const char *WinSound( bool zombiesWin );	// "zombie/win_zombie.wav" / "zombie/win_human.wav"
+// the TFZombie phase byte: 0 no live round, 1 countdown, 2 waiting for players, 3 selected
+int WirePhase( bool roundLive, ZPhase p );
+// Z10: the countdown sound of the whole second `secondsLeft` (a path under sound/): 10..1 -> "zombie/countdown/<n>.wav", else nullptr
+const char *CountdownSoundFor( int secondsLeft );
+// the centre text of the HUD: wire phase 1 with left >= 1 -> "Zombies appear in <left>", wire phase 2 -> "Waiting for players", else "" (returns the length; buf is always terminated)
+int CentreText( int wirePhase, int left, char *buf, int bufSize );
+// Z12: the number of first zombies for `living` players: 0 below kMinPlayersToStart, 1 up to 8, 2 for 9-15, 3 for 16-29, 4 from 30
+int FirstZombieCount( int living );
+// Z12: picks `count` (at most kMaxFirstZombies, at most n) of the n candidates (player indices) without repeats; a candidate named in previous[] (the last round's first zombies) is skipped while enough others remain.
+// rolls[k] in [0, 1) picks the k-th one from what is left (out of range clamps). Writes the picks to out and returns how many.
+int PickFirstZombies( const int *candidates, int n, int count, const int *previous, int nPrevious, const float *rolls, int *out );
+// Z13: min( classHealth + bonusPerPlayer x ( livingPlayers - 1 - pickedSoFar ), healthMax ), never below classHealth
+int FirstZombieHealth( int classHealth, int bonusPerPlayer, int healthMax, int livingPlayers, int pickedSoFar );
+// Z14 (human 2026-12-24): every hit of a zombie's hand on a living human infects, whatever the armour, the helmet or the hit group; true only when all three hold
+bool InfectsOnHit( bool phaseLive, bool attackerZombie, bool targetLivingHuman );
+// Z17 (human 2026-12-24): may this damage of a human hurt a zombie? bullet, melee, explosion (the frag grenade) and concussion (the flashbang) hurt; any other known kind keeps the Half-Life default (also true); a value outside the enum false
+bool HumanDamageHurtsZombie( tf_damage_kind::Kind k );
+// D3.6: may this attacker's damage hurt this victim? sides are the player team numbers. Self damage: yes; the same side: never (whatever mp_friendlyfire); a human on a zombie: yes (Z17);
+// a zombie on a human: no here (an infection is not damage: OnMeleeHit handles the hand); a player with no side: yes (the Half-Life default)
+bool SidesMayHurt( int attackerTeam, int victimTeam, bool self );
 }
