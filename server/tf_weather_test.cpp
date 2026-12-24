@@ -261,6 +261,19 @@ void TestVoted( void )
 	in.timeVoted = in.kindVoted = true;
 	const Plan p = Pick( in );
 	Check( p.why == Why::Voted && p.time == TimeOfDay::Dawn && p.precip == Precip::Snow, "vote: a voted Snow + Original becomes Dawn" );
+	Check(( p.corrections & kSnowOriginalToDawn ) != 0, "vote: the Snow + Original correction is reported (fix=snow-original-to-dawn)" );
+	// P15ck.9: a voted kind the map bans is re-drawn and reported; the vote's Night stays
+	in.time = wc::HostTime::Night;
+	in.kind = wc::HostKind::Snow;
+	in.bans.snow = true;
+	bool redrawn = true;
+	for( unsigned short seed = 1; seed < 200 && redrawn; seed++ )
+	{
+		in.seed = seed;
+		const Plan b = Pick( in );
+		redrawn = ( b.corrections & kBanned ) != 0 && b.precip != Precip::Snow && b.time == TimeOfDay::Night;
+	}
+	Check( redrawn, "vote: a voted Snow on a map that bans snow is re-drawn (fix=banned), Night kept (200 seeds)" );
 }
 
 const char *kGoodJson = "{ \"version\": 1, \"maps\": [ "

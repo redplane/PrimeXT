@@ -58,7 +58,7 @@ int TF_MsgVote( const char *pszName, int iSize, void *pbuf )
 		g_scriptT0 = gEngfuncs.GetClientTime();
 #endif
 	SetState( s, secs, myVote, winner, counts );
-	g_running = s == tf_map_vote::Stage::Play || s == tf_map_vote::Stage::Map || s == tf_map_vote::Stage::Show;
+	g_running = s == tf_map_vote::Stage::Play || s == tf_map_vote::Stage::Map || s == tf_map_vote::Stage::Weather || s == tf_map_vote::Stage::Show;
 	gEngfuncs.Con_DPrintf( "TFVOTE client stage=%s options=%d strings=%d seconds=%.1f myVote=%d winner=%d\n", tf_map_vote::StageName( s ), (int)counts.size(), strings ? 1 : 0, secs, myVote, winner );
 	if( strings && g_running )
 	{
