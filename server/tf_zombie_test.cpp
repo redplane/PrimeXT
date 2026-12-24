@@ -347,6 +347,12 @@ void TestRound( void )
 	}
 }
 
+// the player named by argument `i`, nullptr when the command has no such argument (Target() would fall back to the first living player)
+CBasePlayer *ArgPlayer( int i )
+{
+	return CMD_ARGC() > i ? Target( i ) : nullptr;
+}
+
 CBasePlayer *Human( CBasePlayer *not1, CBasePlayer *not2 )
 {
 	for( int i = 1; i <= gpGlobals->maxClients; i++ )
@@ -372,7 +378,9 @@ CBasePlayer *ZombieOf( CBasePlayer *not1 )
 // the victim stands 40 u in front of the attacker, both level, facing each other
 void Face( CBasePlayer *a, CBasePlayer *v )
 {
-	const float yaw = a->pev->v_angle.y;
+	static int s_turn = 0;	// each call faces another way: the zombie made by the last call stands where the last victim did
+	const float yaw = a->pev->v_angle.y + 90.0f * (float)( s_turn++ % 4 );
+	a->pev->v_angle.y = yaw;
 	UTIL_MakeVectors( Vector( 0, yaw, 0 ));
 	const Vector at = a->pev->origin + gpGlobals->v_forward * 40.0f;
 	UTIL_SetOrigin( v, at );
@@ -383,6 +391,16 @@ void Face( CBasePlayer *a, CBasePlayer *v )
 	a->pev->v_angle.x = 0.0f;
 	a->pev->angles = a->pev->v_angle;
 	a->pev->fixangle = 1;
+	// every other living player steps 500 u away behind the attacker: nobody else stands in the swing (test only)
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *o = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( o && o->IsPlayer() && o != a && o != v && o->IsAlive())
+		{
+			UTIL_SetOrigin( o, a->pev->origin - gpGlobals->v_forward * 500.0f + Vector( 0, 0, 2.0f * (float)i ));
+			o->pev->velocity = g_vecZero;
+		}
+	}
 }
 
 void TestInfect( void )
@@ -393,10 +411,10 @@ void TestInfect( void )
 		return;
 	}
 	const char *how = CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "armoured";
-	CBasePlayer *z = Target( 3 );
+	CBasePlayer *z = ArgPlayer( 3 );
 	if( !z || !tf_zombie_server::IsZombie( z ))
 		z = ZombieOf( nullptr );
-	CBasePlayer *v = CMD_ARGC() > 4 && Target( 4 ) ? Target( 4 ) : Human( z, nullptr );
+	CBasePlayer *v = ArgPlayer( 4 ) ? ArgPlayer( 4 ) : Human( z, nullptr );
 	if( !z || !v || !tf_zombie_server::IsHuman( v ))
 	{
 		Check( false, "infect: needs a living zombie and a living human" );
@@ -465,10 +483,10 @@ void TestGrenadeOnZombie( bool flash )
 		Check( false, "grenade: not a Zombie match" );
 		return;
 	}
-	CBasePlayer *z = Target( 2 );
+	CBasePlayer *z = ArgPlayer( 2 );
 	if( !z || !tf_zombie_server::IsZombie( z ))
 		z = ZombieOf( nullptr );
-	CBasePlayer *thrower = Target( 3 ) ? Target( 3 ) : Human( nullptr, nullptr );
+	CBasePlayer *thrower = ArgPlayer( 3 ) ? ArgPlayer( 3 ) : Human( nullptr, nullptr );
 	CBasePlayer *other = Human( thrower, nullptr );
 	if( !z || !thrower || !tf_zombie_server::IsHuman( thrower ))
 	{
