@@ -5,6 +5,7 @@ tf_weather_test.cpp - Tactical Force P15ck.2: the weather test commands (test bu
   tf_dev_weather_seed <n|now>: the next map load uses this seed; "now" re-picks the plan of this map with a fresh seed
   tf_dev_weather_sky <slot|map>: shows one sky slot (tf_dusk1 or dusk1) or the map's own sky now (P15ck.3; the plan is kept)
   tf_dev_weather_info:       prints the current plan, the family, the map's row of the data file and the map's own sky and fog
+  tf_dev_fogcull 1:          logs "TFFOGCULL host=<n> ent=<n> dist=<d> cull=<0|1> cap=<u>" for every player or NPC the fog cull judges (P15ck.6; bot side: "TFBOTFOG" and tf_test_bot_vision)
 Every command refuses in single-player ("TFWEATHER refuse cmd=<cmd> why=singleplayer"). Prints "TFWEATHERTEST ok|FAIL <what>" lines and a summary.
 
 This program is free software: you can redistribute it and/or modify
@@ -22,6 +23,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_weather_maps.h"
 #include "tf_weather_rules.h"
 #include "tf_weather_skies.h"
+#include "tf_weather_fog.h"
+#include "tf_occlusion.h"
+#include <cmath>
 #include <vector>
 #include <stdio.h>
 #include <string.h>
@@ -573,6 +577,102 @@ void TestSkyInstalled( void )
 		Check( name.empty() && !tf_weather_server::SkyDarkened(), "installed: no plan, no sky change (single-player and Off keep the map's own sky)" );
 }
 
+// P15ck.6: the pure fog rules (pack / unpack, the colour bug, distances, colours)
+void TestFogRules( void )
+{
+	namespace wf = tf_weather_fog;
+	const int cases[4][4] = { { 255, 0, 0, 36 }, { 0, 255, 0, 1 }, { 0, 0, 255, 255 }, { 128, 128, 132, 16 } };
+	bool roundTrip = true;
+	for( int i = 0; i < 4; i++ )
+	{
+		int r, g, b, d;
+		wf::Unpack( wf::Pack( cases[i][0], cases[i][1], cases[i][2], cases[i][3] ), r, g, b, d );
+		roundTrip = roundTrip && r == cases[i][0] && g == cases[i][1] && b == cases[i][2] && d == cases[i][3];
+	}
+	Check( roundTrip, "fog: Pack / Unpack round-trip (255,0,0,36) (0,255,0,1) (0,0,255,255) (128,128,132,16)" );
+	{
+		int r, g, b, d;
+		const unsigned p = wf::Pack( 255, 0, 0, 36 );
+		const unsigned oldBuggy = p & 0xFF000000u >> 24;	// the renderer's old expression: the shift binds first, so it read the density byte
+		wf::Unpack( p, r, g, b, d );
+		Check( oldBuggy == 36u && r == 255 && g == 0 && b == 0 && d == 36, "fog: the old unpack read the density byte as red (36); the fixed unpack reads red 255" );
+	}
+	Check( fabs( wf::Density( 36 ) - 0.0018 ) < 1e-6 && fabs( wf::Density( 16 ) - 0.0008 ) < 1e-6 && wf::Density( 0 ) == 0.0f, "fog: density is byte x 0.00005 (Dense 0.0018, Light 0.0008, none 0)" );
+	Check( fabs( wf::VisibleShare( wf::kDenseByte, 555.0f ) - 0.5 ) < 0.01 && fabs( wf::VisibleShare( wf::kLightByte, 1250.0f ) - 0.5 ) < 0.01 && wf::VisibleShare( 0, 5000.0f ) == 1.0f && wf::VisibleShare( 36, 0.0f ) == 1.0f,
+		"fog: Dense is half visible at about 555 u, Light at about 1250 u, no fog is always 1" );
+	auto within = []( float got, float want ) { return fabsf( got - want ) <= want * 0.01f; };
+	Check( within( wf::CullDistance( wf::kLightByte ), 7050.0f ) && within( wf::CullDistance( wf::kDenseByte ), 3135.0f ), "fog: the cull distance (98 % opaque) is about 7050 u for Light and 3135 u for Dense" );
+	Check( within( wf::BotSightDistance( wf::kLightByte ), 4150.0f ) && within( wf::BotSightDistance( wf::kDenseByte ), 1845.0f ), "fog: the bot sight cap (90 % opaque) is about 4150 u for Light and 1845 u for Dense" );
+	Check( wf::BotSightDistance( wf::kLightByte ) < wf::CullDistance( wf::kLightByte ) && wf::BotSightDistance( wf::kDenseByte ) < wf::CullDistance( wf::kDenseByte ), "fog: a bot's sight cap is nearer than the cull distance" );
+	Check( std::isinf( wf::CullDistance( 0 )) && std::isinf( wf::BotSightDistance( 0 )) && !wf::CullsAt( 0, 1e9f ) && !wf::BotSightBlocked( 0, 1e9f ), "fog: no fog never culls and never caps the sight" );
+	const float cd = wf::CullDistance( wf::kDenseByte ), bd = wf::BotSightDistance( wf::kDenseByte );
+	Check( !wf::CullsAt( wf::kDenseByte, cd - 5.0f ) && wf::CullsAt( wf::kDenseByte, cd + 5.0f ) && !wf::BotSightBlocked( wf::kDenseByte, bd - 5.0f ) && wf::BotSightBlocked( wf::kDenseByte, bd + 5.0f ), "fog: the cull and the bot cap switch at their distance (just under / over)" );
+	// the bot runtime example of the design: 1500 u is seen, 2500 u is not (Dense)
+	Check( !wf::BotSightBlocked( wf::kDenseByte, 1500.0f ) && wf::BotSightBlocked( wf::kDenseByte, 2500.0f ) && !wf::CullsAt( wf::kDenseByte, 2500.0f ), "fog: in Dense fog a bot sees 1500 u but not 2500 u, and a human is still sent a player at 2500 u" );
+	const wf::Colour day = wf::ColourFor( TimeOfDay::Original ), dawn = wf::ColourFor( TimeOfDay::Dawn ), dusk = wf::ColourFor( TimeOfDay::Dusk ), night = wf::ColourFor( TimeOfDay::Night );
+	Check( day.r == 128 && day.g == 128 && day.b == 132 && dawn.r == 140 && dusk.r == 132 && dusk.g == 112 && dusk.b == 98 && night.r == 40 && night.g == 46 && night.b == 60, "fog: the colours are day grey, dawn, dusk grey-orange and night dark blue-grey" );
+	Check( dusk.r > dusk.b && night.b > night.r && night.r + night.g + night.b < dusk.r + dusk.g + dusk.b && night.r < day.r, "fog: dusk is warm, night is blue and darker than dusk and day" );
+	Check( wf::WeatherFog( Fog::None, TimeOfDay::Night ) == 0u && wf::DensityByteFor( Fog::None ) == 0 && wf::DensityByteFor( Fog::Light ) == 16 && wf::DensityByteFor( Fog::Dense ) == 36, "fog: no fog packs to 0, Light is byte 16 and Dense byte 36" );
+	{
+		int r, g, b, d;
+		wf::Unpack( wf::WeatherFog( Fog::Dense, TimeOfDay::Dusk ), r, g, b, d );
+		Check( r == 132 && g == 112 && b == 98 && d == 36, "fog: Dense at dusk packs the dusk colour and byte 36" );
+	}
+}
+
+// P15ck.6: the server side (PackedFog, the cull decision, bots exempt) on a temporary plan; the running plan is restored at the end
+void TestFogServer( void )
+{
+	namespace wf = tf_weather_fog;
+	if( !tf_weather_server::Active())
+	{
+		Check( tf_weather_server::WeatherFogByte() == 0 && tf_weather_server::PackedFog( 0x11223344 ) == 0x11223344, "fog server: with no active plan (single-player, Off) the map's own fog passes through and nothing is culled" );
+		return;
+	}
+	static edict_t human, bot, farEnt, other, item;
+	memset( &human, 0, sizeof( human ));
+	human.v.flags = FL_CLIENT;
+	bot = human;
+	bot.v.flags = FL_CLIENT | FL_FAKECLIENT;
+	farEnt = human;
+	other = human;
+	other.v.flags = FL_MONSTER;
+	item = human;
+	item.v.flags = 0;
+	const Plan saved = tf_weather_server::CurrentPlan();
+	Plan p = saved;
+	p.fog = Fog::None;
+	tf_weather_server::DevApply( p );
+	Check( tf_weather_server::WeatherFogByte() == 0 && tf_weather_server::PackedFog( 0x11223344 ) == 0x11223344, "fog server: a plan with no fog passes the map's own fog through" );
+	const Vector view( 0, 0, 0 );
+	float dist, cull;
+	farEnt.v.origin = Vector( 9000, 0, 0 );
+	Check( !tf_weather_server::FogCullsAt( &human, view, &farEnt, 1, 0, true, dist, cull ), "fog server: no weather fog, no cull (even at 9000 u)" );
+	p.fog = Fog::Dense;
+	p.time = TimeOfDay::Dusk;
+	tf_weather_server::DevApply( p );
+	Check( tf_weather_server::WeatherFogByte() == wf::kDenseByte && (unsigned)tf_weather_server::PackedFog( 0x11223344 ) == wf::WeatherFog( Fog::Dense, TimeOfDay::Dusk ), "fog server: a Dense plan sends the Dense dusk fog instead of the map's" );
+	farEnt.v.origin = Vector( 4000, 0, 0 );
+	Check( tf_weather_server::FogCullsAt( &human, view, &farEnt, 1, 0, true, dist, cull ) && fabsf( dist - 4000.0f ) < 1.0f && fabsf( cull - 3135.0f ) < 32.0f, "fog server: Dense: a human is not sent a player at 4000 u (cull distance about 3135 u)" );
+	farEnt.v.origin = Vector( 3000, 0, 0 );
+	Check( !tf_weather_server::FogCullsAt( &human, view, &farEnt, 1, 0, true, dist, cull ), "fog server: Dense: a player at 3000 u is still sent" );
+	farEnt.v.origin = Vector( 4000, 0, 0 );
+	Check( !tf_weather_server::FogCullsAt( &bot, view, &farEnt, 1, 0, true, dist, cull ), "fog server: a bot (fake client) is exempt from the cull" );
+	Check( !tf_weather_server::FogCullsAt( &human, view, &human, 1, 0, true, dist, cull ), "fog server: the viewer himself is never culled" );
+	other.v.origin = Vector( 4000, 0, 0 );
+	item.v.origin = Vector( 4000, 0, 0 );
+	Check( tf_weather_server::FogCullsAt( &human, view, &other, 0, 0, true, dist, cull ) && !tf_weather_server::FogCullsAt( &human, view, &item, 0, 0, true, dist, cull ), "fog server: an NPC (monster) is culled, an item keeps P13q only" );
+	Check( !tf_weather_server::FogCullsAt( &human, view, &farEnt, 1, TF_HOSTFLAG_MERGE_VISIBILITY, true, dist, cull ) && !tf_weather_server::FogCullsAt( &human, view, &farEnt, 1, 0, false, dist, cull ), "fog server: the portal pass and a packet without a PVS set are not culled" );
+	p.fog = Fog::Light;
+	tf_weather_server::DevApply( p );
+	farEnt.v.origin = Vector( 5000, 0, 0 );
+	const bool lightNear = tf_weather_server::FogCullsAt( &human, view, &farEnt, 1, 0, true, dist, cull );
+	farEnt.v.origin = Vector( 8000, 0, 0 );
+	const bool lightFar = tf_weather_server::FogCullsAt( &human, view, &farEnt, 1, 0, true, dist, cull );
+	Check( !lightNear && lightFar && tf_weather_server::WeatherFogByte() == wf::kLightByte, "fog server: Light: 5000 u is sent, 8000 u is not (cull distance about 7050 u)" );
+	tf_weather_server::DevApply( saved );
+}
+
 void Cmd_TestWeather_f( void )
 {
 	g_passed = g_failed = 0;
@@ -588,6 +688,8 @@ void Cmd_TestWeather_f( void )
 	TestSkyPools();
 	TestSkyPick();
 	TestSkyInstalled();
+	TestFogRules();
+	TestFogServer();
 	ALERT( at_console, "tf_test_weather: %d passed, %d failed\n", g_passed, g_failed );
 }
 
@@ -705,8 +807,12 @@ void Cmd_DevWeatherInfo_f( void )
 
 namespace tf_weather_server
 {
+static cvar_t tf_dev_fogcull = { "tf_dev_fogcull", "0", 0 };	// P15ck.6: 1 logs TFFOGCULL (one line per host / entity pair per second)
+bool FogCullLogOn( void ) { return tf_dev_fogcull.value != 0.0f; }
+
 void RegisterDevCommands( void )
 {
+	CVAR_REGISTER( &tf_dev_fogcull );
 	g_engfuncs.pfnAddServerCommand( "tf_test_weather", Cmd_TestWeather_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_weather", Cmd_DevWeather_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_weather_seed", Cmd_DevWeatherSeed_f );

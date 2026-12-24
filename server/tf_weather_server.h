@@ -16,6 +16,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <string>
 
 class CBasePlayer;
+class Vector;
 
 namespace tf_weather_server
 {
@@ -28,6 +29,13 @@ const tf_weather_rules::Plan &CurrentPlan( void );
 bool Active( void );	// the plan is Open or Dark (never in single-player or Off)
 const std::string &MapSky( void );	// the map's own sky name (never our override, D2.9); "" until BeginMap
 int MapFog( void );	// the map's own packed fog
+// P15ck.6: what CWorld::Precache sends to UPDATE_PACKED_FOG: the weather fog (time-of-day colour) when the active plan has fog, else the map's own packed fog (single-player and Off always pass it through)
+int PackedFog( int mapPackedFog );
+int WeatherFogByte( void );	// the density byte of the active plan's fog (tf_weather_fog::kLightByte / kDenseByte), 0 = no weather fog (the fog cull and the bot sight cap read it)
+// P15ck.6 (D6.4): AddToFullPack, after the P13q decision: a player or NPC farther from the human viewer's view origin than the fog cull distance is not sent (true = do not send).
+// Never for a bot (a fake client), the host himself, a non-player non-monster, a plan without fog, the portal pass or a packet without a PVS set; zoom does not matter.
+bool FogCulls( struct edict_s *host, struct edict_s *ent, int player, int hostflags, bool havePvs );
+bool FogCullsAt( struct edict_s *host, const Vector &viewOrigin, struct edict_s *ent, int player, int hostflags, bool havePvs, float &dist, float &cullDist );	// the pure part (the test build probes it)
 const tf_weather_rules::Bans &MapBans( void );	// the per-map data file result for this map (urban for P15ck.3)
 // D2.9 for P15ck.3: tell the module which sky it wrote into sv_skyname, so the next map without a skyname key does not take it for its own
 void NoteSkyWritten( const char *written );
@@ -40,7 +48,8 @@ void Broadcast( void );	// every human (a test-build command changed the plan)
 
 #ifdef TF_DEV_TESTS
 // test build only (server/tf_weather_test.cpp)
-void RegisterDevCommands( void );	// tf_dev_weather, tf_dev_weather_seed, tf_dev_weather_info, tf_test_weather
+void RegisterDevCommands( void );	// tf_dev_weather, tf_dev_weather_seed, tf_dev_weather_info, tf_test_weather, tf_dev_fogcull
+bool FogCullLogOn( void );	// tf_dev_fogcull 1: one TFFOGCULL line per (host, entity) pair per second
 // applies a plan now (the test commands): replaces the plan, logs it and broadcasts it
 void DevApply( const tf_weather_rules::Plan &p );
 tf_weather_rules::Family ModeFamily( void );	// Open or Dark by the game play of this map (also when the host setting is Off); Sp in single-player

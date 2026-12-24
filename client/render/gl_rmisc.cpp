@@ -31,6 +31,7 @@ GNU General Public License for more details.
 #include "gl_debug_visualizer_backend.h"
 #include "gl_debug_overlay_2d.h"
 #include "r_weather.h"
+#include "tf_weather_fog.h"	// P15ck.6
 
 #define DEFAULT_SMOOTHNESS			0.0f
 #define FILTER_SIZE					2
@@ -1007,9 +1008,12 @@ void R_UpdateFogParameters()
 	{
 		// enable global exponential color fog
 		// apply gamma-correction because user sets color in sRGB space
-		tr.fogColor[0] = pow((tr.movevars->fog_settings & 0xFF000000 >> 24) / 255.0f, 1.f / 2.2f);
-		tr.fogColor[1] = pow((tr.movevars->fog_settings & 0xFF0000 >> 16) / 255.0f, 1.f / 2.2f);
-		tr.fogColor[2] = pow((tr.movevars->fog_settings & 0xFF00 >> 8) / 255.0f, 1.f / 2.2f);
+		// P15ck.6: the old expressions `fog_settings & 0xFF000000 >> 24` shifted the mask first and read the density byte for all three colours (every map fog had the wrong colour)
+		int fogR, fogG, fogB, fogByte;
+		tf_weather_fog::Unpack((unsigned)tr.movevars->fog_settings, fogR, fogG, fogB, fogByte);
+		tr.fogColor[0] = pow(fogR / 255.0f, 1.f / 2.2f);
+		tr.fogColor[1] = pow(fogG / 255.0f, 1.f / 2.2f);
+		tr.fogColor[2] = pow(fogB / 255.0f, 1.f / 2.2f);
 
 		const float skyScaleMultiplier = FBitSet(RI->params, RP_SKYPORTALVIEW) ? tr.sky_camera->curstate.scale : 1.0f;
 		tr.fogDensity = (tr.movevars->fog_settings & 0xFF) * SKY_FOG_DENSITY_FACTOR * skyScaleMultiplier;

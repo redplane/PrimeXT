@@ -869,7 +869,7 @@ void CWorld :: Precache( void )
 	// g-cont. moved here so cheats will working on restore level
 	g_flWeaponCheat = CVAR_GET_FLOAT( "sv_cheats" );  // Is the impulse 101 command allowed?
 	tf_weather_server::NoteMapFog( pev->impulse );	// P15ck.2: the map's own fog (P15ck.6 changes the next line)
-	UPDATE_PACKED_FOG( pev->impulse );
+	UPDATE_PACKED_FOG( tf_weather_server::PackedFog( pev->impulse ));	// P15ck.6: the weather fog when the plan has one, else the map's own
 }
 
 
