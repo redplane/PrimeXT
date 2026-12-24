@@ -889,6 +889,71 @@ void TestFollowerReachBelow( void )
 	DestroyScratch( sc );
 }
 
+void TestFollowerCrouchJumpLanding( void )
+{
+	// italy-balcony-waypoints: the node at the end of a crouch-jump link (a 50 u ledge) is reached only on the ground (landJumps), never in the air under the ledge
+	SearchScratch *sc = CreateScratch();
+	Path *p = new Path();
+	Graph g;
+	const int a = AddN( g, 0, 0, 0 ), b = AddN( g, 30, 0, 50 ), c = AddN( g, 200, 0, 50 ), d = AddN( g, 30, 0, 20 );
+	Lnk( g, a, b, kLinkJump );
+	Bi( g, b, c );
+	Lnk( g, a, d, kLinkJump );
+	FakeProbe probe;
+	probe.Set( false );
+	FollowParams prm;
+	PathFollower f;
+	FindPath( g, a, c, kAbilityPlayerLike, nullptr, *sc, *p );
+	f.Start( g, *p, kAbilityPlayerLike, MakeVec3( 200, 0, 50 ), 0.0f, 1 );
+	Steer s = f.Update( g, At( 0, 0, 0, 0.0f ), &probe, prm );		// the start node is reached, the target is b
+	Check( s.node == 1 && s.style == MoveStyle::CrouchJump, "italy-balcony-waypoints: a 50 u link is a crouch-jump" );
+	s = f.Update( g, At( 30, 0, 20, 0.2f, false ), &probe, prm );
+	Check( s.node == 2, "italy-balcony-waypoints: default parameters: the node is reached in the air (as before)" );
+	f.Start( g, *p, kAbilityPlayerLike, MakeVec3( 200, 0, 50 ), 0.0f, 1 );
+	prm.landJumps = true;
+	f.Update( g, At( 0, 0, 0, 0.0f ), &probe, prm );
+	s = f.Update( g, At( 30, 0, 20, 0.1f, false ), &probe, prm );
+	Check( s.node == 1 && s.style == MoveStyle::CrouchJump, "italy-balcony-waypoints: in the air under the ledge the crouch-jump node is not reached" );
+	s = f.Update( g, At( 30, 0, 50, 0.2f, false ), &probe, prm );
+	Check( s.node == 1, "italy-balcony-waypoints: still in the air (even at its height): not reached" );
+	s = f.Update( g, At( 60, 0, 20, 0.3f, true ), &probe, prm );
+	Check( s.node == 1, "italy-balcony-waypoints: on the ground 30 u away and 30 u below: not reached" );
+	s = f.Update( g, At( 30, 0, 50, 0.4f, true ), &probe, prm );
+	Check( s.node == 2, "italy-balcony-waypoints: landed on the ledge: reached, the path goes on" );
+	// a plain jump link (a 20 u ledge): reached in the air by default, on the ground only with landJumps
+	Path *p2 = new Path();
+	Graph g2;
+	const int a2 = AddN( g2, 0, 0, 0 ), b2 = AddN( g2, 30, 0, 20 ), c2 = AddN( g2, 200, 0, 20 );
+	Lnk( g2, a2, b2, kLinkJump );
+	Bi( g2, b2, c2 );
+	FindPath( g2, a2, c2, kAbilityPlayerLike, nullptr, *sc, *p2 );
+	FollowParams def;
+	f.Start( g2, *p2, kAbilityPlayerLike, MakeVec3( 200, 0, 20 ), 0.0f, 1 );
+	f.Update( g2, At( 0, 0, 0, 0.0f ), &probe, def );
+	s = f.Update( g2, At( 30, 0, 20, 0.1f, false ), &probe, def );
+	Check( s.node == 2, "italy-balcony-waypoints: a plain jump node is reached in the air by default" );
+	f.Start( g2, *p2, kAbilityPlayerLike, MakeVec3( 200, 0, 20 ), 0.0f, 1 );
+	f.Update( g2, At( 0, 0, 0, 0.0f ), &probe, prm );
+	s = f.Update( g2, At( 30, 0, 20, 0.1f, false ), &probe, prm );
+	Check( s.node == 1 && s.style == MoveStyle::Jump, "italy-balcony-waypoints: with landJumps a plain jump node is not reached in the air" );
+	s = f.Update( g2, At( 30, 0, 20, 0.2f, true ), &probe, prm );
+	Check( s.node == 2, "italy-balcony-waypoints: with landJumps a plain jump node is reached on the ground" );
+	// a walk link and the start node: never affected
+	Graph *w = Line( 3 );
+	Path *p3 = new Path();
+	FindPath( *w, 0, 2, kAbilityFootOnly, nullptr, *sc, *p3 );
+	f.Start( *w, *p3, kAbilityFootOnly, MakeVec3( 200, 0, 0 ), 0.0f, 1 );
+	s = f.Update( *w, At( 0, 0, 0, 0.0f, false ), &probe, prm );
+	Check( s.node == 1, "italy-balcony-waypoints: the first node (no link into it) is reached in the air as before" );
+	delete w;
+	delete p3;
+	delete p2;
+	delete p;
+	(void)c;
+	(void)d;
+	DestroyScratch( sc );
+}
+
 void TestBlacklistCapacity( void )
 {
 	EdgeBlacklist b( 16 );
@@ -950,6 +1015,7 @@ void NavSelfTest_f( void )
 	TestFollowerRemaining();		// P15cg.1
 	TestFollowerResume();
 	TestFollowerReachBelow();
+	TestFollowerCrouchJumpLanding();		// italy-balcony-waypoints
 	TestBlacklistCapacity();
 	TestNoProgressLedger();
 	TestTakeoffLedge();
