@@ -44,6 +44,8 @@ bool IsFlashedBot( int botIndex, float now );		// P15by.1: this bot is Blind or 
 void MarkSpot( CBasePlayer *thrower, const Vector &pos, float now, float hold = tf_bot::kTeamSpotTime );	// P15ba.10 (D7): a throw to this spot is on its way: no teammate throws within 300 u of it for 4 s
 bool SpotTaken( CBasePlayer *thrower, const Vector &pos, float now );
 bool ShieldPickupOk( CBasePlayer *pl, bool enemySeen );	// P15bb.6 (D7): this bot may walk to and take a ballistic shield now (free Primary slot, team under its count, not the VIP, not banned)
+int GhostShieldCountNow( void );			// P15cj.1 (D5): tf_ghost_rules::GhostShieldCount( the living Rebel bots, the map allows the shield )
+int GhostShieldCarriers( int *eligible = nullptr );	// P15cj.1 (D5): the living Rebel bots holding a shield now; eligible (optional) = the living Rebel bots
 #ifdef TF_DEV_TESTS
 int ShieldCountOf( int group );			// P15bb.6 tests: the drawn count of a group (0 = none drawn), group 0 = the no-team group
 int ShieldRowOf( int group );			// P15bc.1 tests: the table row (0..4) the group's count was drawn for, -1 = none

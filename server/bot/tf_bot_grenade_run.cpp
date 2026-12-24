@@ -144,9 +144,9 @@ void CTfBot::GiveRoundGrenades( CBasePlayer *pl, const char *why )
 	ALERT( at_console, "TFBOT grenades slot=%d m61=%d flashbang=%d why=%s banned=%d\n", m_index, GrenadeCount( pl, GrenadeKind::Frag ), GrenadeCount( pl, GrenadeKind::Flash ), why ? why : "", banned ? 1 : 0 );
 	{
 		const GrenStats &g = m_gs;
-		ALERT( at_aiconsole, "TFBOT grenade-stats slot=%d evals=%d seen=%d known=%d hunt-task=%d mission-move=%d visible-out=%d formed=hunt:%d,route:%d,duel:%d,group:%d,shield:%d,entry:%d roll=%d/%d fail-wait=%d cooldown=%d frag=%d/%d flash=%d/%d planned=%d thrown=%d frag-no=water:%d,self:%d,team:%d,aim:%d,blastline:%d,roll:%d,short:%d flash-cand=slope:%d,unreach:%d,enemy-blind:%d,team:%d,bot-sees:%d,valid:%d flash-try=aim:%d,first-seen:%d,roll:%d solve-no=range:%d,no-impact:%d,not-flat:%d,entity:%d,error:%d\n", m_index, g.evals, g.seen, g.knownAny, g.huntTask, g.missionMove, g.visibleOut,
+		ALERT( at_aiconsole, "TFBOT grenade-stats slot=%d evals=%d seen=%d known=%d hunt-task=%d mission-move=%d visible-out=%d formed=hunt:%d,route:%d,duel:%d,group:%d,shield:%d,entry:%d roll=%d/%d fail-wait=%d cooldown=%d frag=%d/%d flash=%d/%d planned=%d thrown=%d frag-no=water:%d,self:%d,team:%d,aim:%d,blastline:%d,roll:%d,short:%d flash-cand=slope:%d,unreach:%d,enemy-blind:%d,team:%d,bot-sees:%d,valid:%d flash-try=aim:%d,first-seen:%d,roll:%d solve-no=range:%d,no-impact:%d,not-flat:%d,entity:%d,error:%d flash-no=immune:%d ghost-forced=%d\n", m_index, g.evals, g.seen, g.knownAny, g.huntTask, g.missionMove, g.visibleOut,
 			g.formed[1], g.formed[2], g.formed[3], g.formed[4], g.formed[5], g.formed[6], g.rollWon, g.rollLost, g.failWait, g.cooldown, g.fragOk, g.fragNo, g.flashOk, g.flashNo, g.planned, m_thrown,
-			g.fr[0], g.fr[1], g.fr[2], g.fr[3], g.fr[4], g.fr[5], g.fr[6], g.fl[8], g.fl[0], g.fl[1], g.fl[2], g.fl[3], g.fl[4], g.fl[5], g.fl[6], g.fl[7], g.sa[0], g.sa[1], g.sa[2], g.sa[3], g.sa[4] );
+			g.fr[0], g.fr[1], g.fr[2], g.fr[3], g.fr[4], g.fr[5], g.fr[6], g.fl[8], g.fl[0], g.fl[1], g.fl[2], g.fl[3], g.fl[4], g.fl[5], g.fl[6], g.fl[7], g.sa[0], g.sa[1], g.sa[2], g.sa[3], g.sa[4], g.immune, g.ghostForced );
 		m_gs = GrenStats();
 	}
 }
@@ -334,6 +334,8 @@ bool CTfBot::ThrowSafe( CBasePlayer *pl, GrenadeKind k, const Vector &landing, c
 		why = ok ? "" : ( ( eye - landing ).Length() < d.blastRadius + kFragSafetyMargin ? "self-blast" : "team-blast" );
 		return ok;
 	}
+	if( tf_ghost_server::IsGhost( pl ))
+		return true;		// P15cj.1 (D11): a living ghost and his teammates (ghosts) are immune to the flash: no self-flash and no team-flash test
 	const Vector burst = landing + Vector( 0, 0, 16 );
 	const float dist = ( eye - burst ).Length();
 	if( dist <= d.blastRadius && !TF_FlashPath( eye, burst, pl->edict(), nullptr ).blocked )
@@ -436,6 +438,7 @@ bool CTfBot::FlashLandingFor( CBasePlayer *pl, const Vector &enemyPos, Vector &l
 	const tf_grenade::Def &flashDef = DefOfKind( GrenadeKind::Flash );
 	const Vector eye = pl->GetGunPosition();
 	const Vector enemyEye = enemyPos + Vector( 0, 0, 24 );
+	const bool immune = tf_ghost_server::IsGhost( pl );		// P15cj.1 (D11): a living ghost and his teammates (ghosts too) are immune to the flash: only the enemy's eye and the reach count
 	FlashCand cand[kFlashMaxCand];
 	Vector spot[kFlashMaxCand];
 	int nc = 0, nFar = 0;
@@ -498,7 +501,7 @@ bool CTfBot::FlashLandingFor( CBasePlayer *pl, const Vector &enemyPos, Vector &l
 	}
 	for( int tries = 0; tries < 16; tries++ )
 	{
-		const int pick = PickFlashLanding( cand, nc, flashDef.blastRadius );
+		const int pick = PickFlashLanding( cand, nc, flashDef.blastRadius, immune );
 		if( pick < 0 )
 			return false;
 		float yaw = 0.0f, pitch = 0.0f, err = 0.0f;
@@ -510,7 +513,7 @@ bool CTfBot::FlashLandingFor( CBasePlayer *pl, const Vector &enemyPos, Vector &l
 			TraceResult tr;
 			UTIL_TraceLine( impact + Vector( 0, 0, 8 ), spot[pick] + Vector( 0, 0, 8 ), ignore_monsters, nullptr, &tr );
 			const Vector ib = impact + Vector( 0, 0, 16 );
-			const bool impactSafe = ( eye - ib ).Length() > flashDef.blastRadius || TF_FlashPath( eye, ib, pl->edict(), nullptr ).blocked;
+			const bool impactSafe = immune || ( eye - ib ).Length() > flashDef.blastRadius || TF_FlashPath( eye, ib, pl->edict(), nullptr ).blocked;
 			if( tr.flFraction >= 1.0f && impactSafe )
 			{
 				landing = spot[pick];
@@ -595,7 +598,7 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 	// ---- the opportunity ----
 	Opp o;
 	bool zombieRunner = false;		// P15ci.5b: the zombie of the opportunity runs (a frag would burst behind him): flashbang only
-	if( m_gr.on && m_gr.chargeWant && now < m_gr.flashWaitUntil && m_gr.atkTarget > 0 )
+	if( m_gr.on && m_gr.chargeWant && m_gr.flashAsk && now < m_gr.flashWaitUntil && m_gr.atkTarget > 0 )
 	{
 		// P15cf.10 (D10.7): a charge is about to start on a target that is aware or has a teammate near: a flash first (the same landing search, safety, chance and cooldown;
 		// it comes before the Group check: a Rebel ghost bot carries no frag, and a group of two Special Force players is exactly the case)
@@ -777,8 +780,24 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 			m_oppKey = -1;
 		return;
 	}
+	// P15cj.1 (D9, D11): a living ghost's flashbang is for the approach (the forced GhostCharge throw), never spent on a hunt or a route; a flashbang at a target that is immune to it (a living ghost) is wasted
+	const bool ghostThrower = tf_ghost_server::IsGhost( pl );
+	const bool forced = ghostThrower && o.kind == Opportunity::GhostCharge;
+	if( ghostThrower && !forced )
+		in.hasFlash = false;
+	if( in.hasFlash && o.ent > 0 && o.ent <= gpGlobals->maxClients )
+	{
+		CBasePlayer *tgtPl = (CBasePlayer *)UTIL_PlayerByIndex( o.ent );
+		if( tgtPl && tgtPl->IsPlayer() && !FlashUseful( tf_ghost_server::IsGhost( tgtPl )))
+		{
+			in.hasFlash = false;
+			m_gs.immune++;
+		}
+	}
+	if( !in.hasFrag && !in.hasFlash )
+		return;
 	// P15bb.1 D4 (Q18): a gun target in plain view is shot, not grenaded: only a Group, or no gun target in view (the enemy is behind cover)
-	if( !GrenadeOverGun( GunVsGrenadeIn{ o.kind, GunTargetInView( pl, now, 0 ), ShootingGunTarget( pl, now ) } ))
+	if( !forced && !GrenadeOverGun( GunVsGrenadeIn{ o.kind, GunTargetInView( pl, now, 0 ), ShootingGunTarget( pl, now ) } ))
 	{
 		if( now >= m_gunSkipLogAt )
 		{
@@ -796,12 +815,14 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 	if( key != m_oppKey || now - m_oppAt > 3.0f )
 	{
 		m_oppKey = key;
-		float p = o.kind == Opportunity::Entry ? 1.0f : ThrowChance( m_difficulty );		// an entry was rolled when it was found
+		float p = ( o.kind == Opportunity::Entry || forced ) ? 1.0f : ThrowChance( m_difficulty );		// an entry was rolled when it was found; P15cj.1: the ghost's flash before a charge has no roll
 		bool won = RANDOM_FLOAT( 0.0f, 0.9999f ) < p;
 #ifdef TF_DEV_TESTS
 		if( tf_dev_bot_throwwill_cvar.value >= 0.0f )
 			won = tf_dev_bot_throwwill_cvar.value > 0.0f;
 #endif
+		if( forced )
+			won = true;		// P15cj.1: no roll for the ghost's flash, whatever the test cvar says
 		m_oppWon = won;
 		( won ? m_gs.rollWon : m_gs.rollLost )++;
 		m_grenFailUntil = 0.0f;
@@ -809,7 +830,7 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 	}
 	m_oppAt = now;
 	in.willRoll = m_oppWon;
-	if( !in.willRoll || now < m_grenFailUntil )
+	if( !in.willRoll || ( !forced && now < m_grenFailUntil ))
 	{
 		if( in.willRoll )
 			m_gs.failWait++;
@@ -819,7 +840,7 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 	// ---- the landings ----
 	const bool spotTaken = tf_bot_manager::SpotTaken( pl, o.pos, now );		// D7: a teammate grenade is on its way to this spot
 	in.fragCooldown = spotTaken || now - m_throwAt[0] < ThrowCooldownFor( m_difficulty );
-	in.flashCooldown = spotTaken || now - m_throwAt[1] < ThrowCooldownFor( m_difficulty );
+	in.flashCooldown = !forced && ( spotTaken || now - m_throwAt[1] < ThrowCooldownFor( m_difficulty ));		// P15cj.1: no cooldown for the ghost's forced flash
 	Vector fragLand = FloorOf( o.pos ), flashLand = fragLand;
 	if( o.kind == Opportunity::Zombie && zombieRunner )
 		in.hasFrag = false;
@@ -863,7 +884,11 @@ void CTfBot::GrenadeStep( CBasePlayer *pl, float now, bool haveSeen )
 		return;
 	}
 	if( PlanThrow( pl, kind, kind == GrenadeKind::Frag ? fragLand : flashLand, o.ent, o.kind ))
+	{
 		m_gs.planned++;
+		if( forced )
+			m_gs.ghostForced++;
+	}
 	m_throw.enemyPos = o.pos;
 }
 
@@ -984,13 +1009,13 @@ void CTfBot::ThrowStep( CBasePlayer *pl, float dt )
 		const char *why = nullptr;
 		if( now - t.startAt > kThrowTimeout + holdT )
 			why = "timeout";
-		else if( now - m_hitAt < 0.5f )
-			why = "hit";
+		else if( now - m_hitAt < 0.5f && !( m_gr.flashAsk && tf_ghost_server::IsGhost( pl )))
+			why = "hit";		// P15cj.1: a ghost's flash before the charge goes on under fire
 		else if(( t.why != Opportunity::Group && t.why != Opportunity::Zombie && GunTargetInView( pl, now, 0 )) || ( t.why == Opportunity::Group && ShootingGunTarget( pl, now )))
 			why = "gun-target";		// P15bb.1 D4: a gun target is in plain view: the pin goes back in and the bot shoots (a Group throw is the exception: it was decided for bunched enemies)
 		else
 			for( int i = 0; i < m_pc.seenCount && !why; i++ )
-				if( m_pc.seen[i].ent != t.targetEnt && m_pc.seen[i].dist < kThrowAbortSeenDist )
+				if( m_pc.seen[i].ent != t.targetEnt && m_pc.seen[i].dist < kThrowAbortSeenDist && !( m_gr.flashAsk && tf_ghost_server::IsGhost( pl )))
 					why = "enemy-near";
 		if( why )
 		{
@@ -1067,7 +1092,7 @@ void CTfBot::ThrowStep( CBasePlayer *pl, float dt )
 			{
 				const tf_grenade::Def &d = DefOfKind( t.kind );
 				const Vector ib = impact + Vector( 0, 0, 16 );
-				const bool flashOk = ( eye - ib ).Length() > d.blastRadius || TF_FlashPath( eye, ib, pl->edict(), nullptr ).blocked;
+				const bool flashOk = tf_ghost_server::IsGhost( pl ) || ( eye - ib ).Length() > d.blastRadius || TF_FlashPath( eye, ib, pl->edict(), nullptr ).blocked;		// P15cj.1: a ghost is immune
 				const bool fragOk = ( eye - impact ).Length() >= kImpactSafeFraction * d.blastRadius;
 				if( t.kind == GrenadeKind::Flash ? !flashOk : !fragOk )
 				{

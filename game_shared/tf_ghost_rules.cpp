@@ -11,7 +11,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_speed.h"
 #include "tf_teams.h"
-#include "tf_teams.h"
+#include "tf_damage_kind.h"
+#include <math.h>
 
 namespace tf_ghost_rules
 {
@@ -170,6 +171,21 @@ bool MeleeOneHitKills( bool ghostMatch, int attackerTeam, int victimTeam )
 int MeleeHitDamage( int knifeDamage, bool oneHit )
 {
 	return oneHit && knifeDamage < kOneHitDamage ? kOneHitDamage : knifeDamage;
+}
+
+bool ConcussionImmune( bool livingGhost, int damageKind )
+{
+	return livingGhost && damageKind == (int)tf_damage_kind::Kind::Concussion;
+}
+
+int GhostShieldCount( int rebelBots, bool shieldAllowed )
+{
+	if( !shieldAllowed || rebelBots <= 0 )
+		return 0;
+	int n = (int)floorf( kGhostShieldShare * (float)rebelBots + 0.5f );
+	if( n > rebelBots )
+		n = rebelBots;
+	return n < 0 ? 0 : n;
 }
 
 int ViewModelAmt( const GhostLook &g )

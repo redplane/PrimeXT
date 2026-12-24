@@ -364,6 +364,10 @@ int CBasePlayer :: TakeDamage( entvars_t *pevInflictor, entvars_t *pevAttacker, 
 	const int iHitgroup = m_iTfDamageHitgroup;
 	m_iTfDamageHitgroup = tf_ballistics::kHitGeneric;
 
+	// P15cj.1 (human 2026-12-24): a living ghost is immune to concussion (the flashbang): nothing happens, a ghost bot does not even note a hit
+	if ( flDamage > 0 && tf_ghost_server::ImmuneToDamage( this, bitsDamageType, flDamage ))
+		return 0;
+
 	if ( flDamage > 0 && FBitSet( pev->flags, FL_FAKECLIENT ))
 		tf_bot_manager::OnDamaged( this, pevInflictor, pevAttacker, flDamage );	// P15o phase B: the Hit knowledge of a bot
 

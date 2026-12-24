@@ -184,6 +184,49 @@ const char *GhostRunWhyName( GhostRunWhy w )
 	}
 }
 
+GhostShieldStyle GhostShieldStyleFor( bool carriesShield, Personality p )
+{
+	if( !carriesShield )
+		return GhostShieldStyle::None;
+	return p == Personality::Rusher ? GhostShieldStyle::Back : GhostShieldStyle::Front;
+}
+
+const char *GhostShieldStyleName( GhostShieldStyle s )
+{
+	return s == GhostShieldStyle::Back ? "back" : ( s == GhostShieldStyle::Front ? "front" : "none" );
+}
+
+GhostApproachStep NextGhostApproach( const GhostApproachIn &in )
+{
+	if( !( in.distU == in.distU ))
+		return GhostApproachStep::Stalk;
+	if( in.flashWaiting )
+		return GhostApproachStep::Flash;
+	if( in.distU > kGhostApproachM * kUnitsPerMeter )
+		return GhostApproachStep::Stalk;
+	if( in.hasFlash && !in.flashDone && in.distU <= kGhostFlashM * kUnitsPerMeter )
+		return GhostApproachStep::Flash;
+	if( in.attackSafe && ( in.flashDone || !in.hasFlash ))
+		return GhostApproachStep::Charge;
+	if( in.style == GhostShieldStyle::Front )
+		return in.distU > kGhostShieldDropM * kUnitsPerMeter ? GhostApproachStep::ShieldFront : GhostApproachStep::Charge;
+	if( in.style == GhostShieldStyle::Back && in.targetAware )
+		return GhostApproachStep::ShieldBack;
+	return GhostApproachStep::Stalk;
+}
+
+const char *GhostApproachStepName( GhostApproachStep s )
+{
+	switch( s )
+	{
+	case GhostApproachStep::ShieldFront: return "shield-front";
+	case GhostApproachStep::ShieldBack: return "shield-back";
+	case GhostApproachStep::Flash: return "flash";
+	case GhostApproachStep::Charge: return "charge";
+	default: return "stalk";
+	}
+}
+
 const char *CheckPhaseName( CheckPhase p )
 {
 	return p == CheckPhase::Check ? "check" : ( p == CheckPhase::Attack ? "attack" : "listen" );

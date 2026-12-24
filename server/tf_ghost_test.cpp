@@ -24,6 +24,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_vip_rules.h"
 #include "tf_vip_server.h"
 #include "bot/tf_bot_manager.h"
+#include "bot/tf_bot.h"
+#include "tf_player_grenade.h"
+#include "weapons/flashbang.h"
 #include "tf_spectate.h"
 #include "tf_ghost_rules.h"
 #include "tf_teams.h"
@@ -118,8 +121,8 @@ void EquipOne( CBasePlayer *pl )
 		Check( c.guns == 0 && c.frags == 0 && c.others == 0, "%s %d carries no gun, no explosive grenade, no tool", kind, n );
 		Check( c.knife >= 1, "%s %d carries the knife", kind, n );
 		Check( (int)pl->pev->armorvalue == 0, "%s %d has no armour (%d)", kind, n, (int)pl->pev->armorvalue );
-		if( bot )
-			Check( c.shield == 0 && FlashCount( pl ) == tf_ghost_rules::kGhostBotFlashbangs && c.flash == 1, "%s %d carries exactly %d flashbang and no shield (flash=%d shield=%d)", kind, n, tf_ghost_rules::kGhostBotFlashbangs, FlashCount( pl ), c.shield );
+		if( bot )	// P15cj.1: a drawn carrier (70 % of the Rebel bots of a round) has the shield on its back, never on an as_ map; a bot with none carries the knife and its flashbang only
+			Check(( c.shield == 0 || ( shieldOk && c.shield == 1 )) && FlashCount( pl ) == tf_ghost_rules::kGhostBotFlashbangs && c.flash == 1, "%s %d carries exactly %d flashbang and a shield only as a drawn carrier, never on as_ (flash=%d shield=%d allowed=%d)", kind, n, tf_ghost_rules::kGhostBotFlashbangs, FlashCount( pl ), c.shield, shieldOk ? 1 : 0 );
 		else
 			Check( c.shield == 0 || shieldOk, "%s %d: a shield only where the map allows it (shield=%d, allowed=%d)", kind, n, c.shield, shieldOk ? 1 : 0 );
 	}
@@ -540,6 +543,116 @@ void CmdVipKit( void )
 	Check( !Touch( vip, "weapon_ballisticshield" ), "the VIP touching a shield keeps nothing" );
 }
 
+// P15cj.1 (D1 - D3): tf_test_ghost immune <ghost#> [<sf#>]: a living ghost takes no concussion damage; a flashbang bursting in front of his eyes leaves him unflashed while a Special Force player beside him is flashed.
+// The burst comes 0.1 s after the throw: run "tf_test_ghost immune <ghost#> [<sf#>] result" a second later.
+struct ImmuneRun { bool on = false; int ghost = 0, sf = 0; bool ghostSentBefore = false; int gImg = 0, gTin = 0; };
+ImmuneRun g_imm;
+
+void CmdImmune( void )
+{
+	CBasePlayer *gh = PlayerAt( CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 0 );
+	if( !gh || !tf_ghost_server::IsGhost( gh ))
+	{
+		Check( false, "immune: client %s is not a living ghost", CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "?" );
+		return;
+	}
+	const bool result = CMD_ARGC() > 3 && !strcmp( CMD_ARGV( CMD_ARGC() - 1 ), "result" );
+	CBasePlayer *sf = ( CMD_ARGC() > 3 && !result ) || ( CMD_ARGC() > 4 && result ) ? PlayerAt( atoi( CMD_ARGV( 3 ))) : nullptr;
+	if( result )
+	{
+		if( !g_imm.on || g_imm.ghost != gh->entindex())
+		{
+			Check( false, "immune result: no run started for client %d", gh->entindex());
+			return;
+		}
+		int img = 0, tin = 0;
+		const bool sent = TF_LastFlashSent( gh->entindex(), &img, &tin );
+		Check( !sent, "the ghost %d got no flash message from the burst (sent=%d img=%d tin=%d)", gh->entindex(), sent ? 1 : 0, img, tin );
+		CTfBot *gb = tf_bot_manager::Find( gh->entindex());
+		if( gb )
+			Check( gb->SightNow( gpGlobals->time ) == tf_bot::Sight::Clear, "the ghost bot %d is not blind after the burst", gh->entindex());
+		if( g_imm.sf > 0 )
+		{
+			CBasePlayer *s = PlayerAt( g_imm.sf );
+			CTfBot *sb = s ? tf_bot_manager::Find( s->entindex()) : nullptr;
+			int simg = 0, stin = 0;
+			const bool ssent = s && TF_LastFlashSent( s->entindex(), &simg, &stin );
+			const bool flashed = sb ? sb->SightNow( gpGlobals->time ) != tf_bot::Sight::Clear : ( ssent && simg >= 0 );
+			Check( flashed, "the Special Force player %d beside him is flashed by the same burst (message=%d img=%d bot=%d)", g_imm.sf, ssent ? 1 : 0, simg, sb ? 1 : 0 );
+		}
+		g_imm.on = false;
+		return;
+	}
+	// the damage: concussion does nothing, a bullet still hurts
+	const float h0 = gh->pev->health, a0 = gh->pev->armorvalue;
+	const int r = gh->TakeDamage( gh->pev, gh->pev, 15.0f, DMG_CONCUSSION | DMG_NEVERGIB );
+	Check( r == 0 && gh->pev->health == h0 && gh->pev->armorvalue == a0, "immune: concussion 15 on ghost %d leaves health %.0f and armour %.0f (returned %d)", gh->entindex(), h0, a0, r );
+	const int r2 = gh->TakeDamage( gh->pev, gh->pev, 20.0f, DMG_BLAST | DMG_CONCUSSION | DMG_NEVERGIB );
+	Check( r2 == 0 && gh->pev->health == h0, "immune: a blast carrying the concussion bit is concussion: nothing (returned %d)", r2 );
+	gh->pev->health = h0 + 100.0f;
+	const float h1 = gh->pev->health;
+	gh->TakeDamage( gh->pev, gh->pev, 1.0f, DMG_BULLET | DMG_NEVERGIB );
+	Check( gh->pev->health < h1, "immune: a bullet of 1 still hurts him (%.0f -> %.0f)", h1, gh->pev->health );
+	gh->pev->health = h0;
+	// the burst: 80 u ahead of his eyes; a Special Force player beside him looks the same way
+	TF_ClearFlashLog();
+	CBasePlayer *owner = sf ? sf : gh;
+	UTIL_MakeVectors( gh->pev->v_angle );
+	const Vector burst = gh->EyePosition() + gpGlobals->v_forward * 80.0f;
+	if( sf )
+	{
+		const Vector at = gh->pev->origin + gpGlobals->v_right * 70.0f;
+		UTIL_SetOrigin( sf, at );
+		sf->pev->angles = gh->pev->angles;
+		sf->pev->v_angle = gh->pev->v_angle;
+		sf->pev->fixangle = 1;
+		if( CTfBot *sb = tf_bot_manager::Find( sf->entindex()))
+			sb->SetView( gh->pev->v_angle.y );
+	}
+	const tf_grenade::Def *fd = tf_grenade::DefFor( WEAPON_FLASHBANG );
+	if( !fd )
+	{
+		Check( false, "immune: no flashbang definition" );
+		return;
+	}
+	CPlayerGrenade::Throw( owner, *fd, burst, Vector( 0, 0, 0 ), 0.1f, "test" );
+	g_imm = ImmuneRun();
+	g_imm.on = true;
+	g_imm.ghost = gh->entindex();
+	g_imm.sf = sf ? sf->entindex() : 0;
+	Check( true, "immune: a flashbang thrown 80 u ahead of ghost %d (fuse 0.1 s): read the result a second later", gh->entindex());
+}
+
+// P15cj.1 (D5, D6): tf_test_ghost botshield, right after a Ghost round start: the Rebel bots that carry the shield are the drawn 70 % (none on an as_ map), each with the knife in hand, no Special Force bot has one
+void CmdBotShield( void )
+{
+	int eligible = 0;
+	const int carriers = tf_bot_manager::GhostShieldCarriers( &eligible );
+	const bool allowed = tf_ghost_server::ShieldAllowed();
+	const int want = tf_ghost_rules::GhostShieldCount( eligible, allowed );
+	ALERT( at_console, "TFGHOSTTEST botshield map=%s rebel-bots=%d carriers=%d want=%d allowed=%d\n", STRING( gpGlobals->mapname ), eligible, carriers, want, allowed ? 1 : 0 );
+	Check( eligible > 0, "botshield: there are living Rebel bots (%d)", eligible );
+	Check( carriers == want, "botshield: %d of %d Rebel bots carry the shield (70 %% rounded = %d, allowed=%d)", carriers, eligible, want, allowed ? 1 : 0 );
+	if( !allowed )
+		Check( carriers == 0, "botshield: no ghost bot carries a shield on this map (as_)" );
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( !p || !p->IsAlive() || !IsBot( p ))
+			continue;
+		const bool shield = p->HasNamedPlayerItem( "weapon_ballisticshield" ) ? true : false;
+		if( tf_ghost_server::IsGhostTeam( p ) && shield )
+		{
+			const char *act = p->m_pActiveItem ? STRING( p->m_pActiveItem->pev->classname ) : "";
+			CTfBot *b = tf_bot_manager::Find( i );
+			Check( !strcmp( act, "weapon_knife" ) || ( b && b->RebelNow().step == tf_bot::GhostApproachStep::ShieldFront ), "botshield: carrier %d has the knife in hand, the shield on its back (active %s)", i, act );
+			Check( p->TF_CountItemsInSlot( 0, nullptr, 0 ) == 1, "botshield: carrier %d holds the shield in its Primary slot", i );
+		}
+		else if( !tf_ghost_server::IsGhostTeam( p ))
+			Check( !shield, "botshield: Special Force bot %d carries no shield", i );
+	}
+}
+
 void Cmd_TestGhost_f( void )
 {
 	g_passed = g_failed = 0;
@@ -561,9 +674,13 @@ void Cmd_TestGhost_f( void )
 		CmdSpeed();
 	else if( !strcmp( what, "viewmodel" ))
 		CmdViewModel();
+	else if( !strcmp( what, "immune" ))
+		CmdImmune();
+	else if( !strcmp( what, "botshield" ))
+		CmdBotShield();
 	else
 	{
-		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup, vipkit, view, speed, viewmodel)\n", what );
+		ALERT( at_console, "TFGHOSTTEST FAIL unknown stage %s (equip, pickup, vipkit, view, speed, viewmodel, immune, botshield)\n", what );
 		return;
 	}
 	ALERT( at_console, "tf_test_ghost %s: %d passed, %d failed\n", what, g_passed, g_failed );

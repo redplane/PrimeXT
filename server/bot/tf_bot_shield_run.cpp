@@ -28,6 +28,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_combat.h"
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_perception.h"
+#include "tf_ghost_server.h"
 #include "nav/tf_nav_world.h"
 #include <math.h>
 #include <string.h>
@@ -361,6 +362,8 @@ void CTfBot::VsShieldStep( CBasePlayer *pl, float now )
 // ---- D1 / D2: the posture of a bot that carries a shield ----
 void CTfBot::ShieldPostureStep( CBasePlayer *pl, float now )
 {
+	if( tf_ghost_server::IsGhost( pl ))
+		return;		// P15cj.1 (D8): a ghost bot's shield is raised and lowered by the ghost approach (tf_bot_ghost_run.cpp), never by the Special Force posture rules
 	CBasePlayerItem *shield = FindShield( pl );
 	if( !shield )
 	{

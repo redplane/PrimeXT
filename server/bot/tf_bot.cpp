@@ -659,7 +659,7 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 	if( m_face.on && s.style != MoveStyle::Ladder && s.style != MoveStyle::Swim )
 	{
 		// P15ba.9 (D4): the retreat keeps the view on the threat (no 60 degree limit); the path still drives the walk, MoveFromDirection turns it into backward / side input
-		lookYaw = tf_bot::FacedLookYaw( true, true, atan2f( m_face.pos.y - pl->pev->origin.y, m_face.pos.x - pl->pev->origin.x ) * ( 180.0f / 3.14159265f ), moveYaw );
+		lookYaw = tf_bot::FacedLookYaw( true, true, atan2f( m_face.pos.y - pl->pev->origin.y, m_face.pos.x - pl->pev->origin.x ) * ( 180.0f / 3.14159265f ) + ( m_face.away ? 180.0f : 0.0f ), moveYaw );
 		const Vector dd = m_face.pos - pl->EyePosition();
 		const float hh = sqrtf( dd.x * dd.x + dd.y * dd.y );
 		const float pf = atan2f( -dd.z, hh < 1.0f ? 1.0f : hh ) * ( 180.0f / 3.14159265f );

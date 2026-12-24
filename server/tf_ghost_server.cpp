@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules/tf_mode.h"
 #include "tf_ghost_server.h"
 #include "tf_ghost_rules.h"
+#include "tf_damage_bits.h"
 #include "tf_spectate.h"
 #include "tf_teams.h"
 #include "tf_handshake.h"
@@ -396,16 +397,30 @@ const char *GameDescription( void )
 	return "Tactical Force - Ghost";
 }
 
+bool ShieldAllowed( void )
+{
+	return tf_ghost_rules::ShieldAllowedOn( STRING( gpGlobals->mapname ));
+}
+
+bool ImmuneToDamage( const CBasePlayer *pl, int bitsDamageType, float damage )
+{
+	if( !pl || !tf_ghost_rules::ConcussionImmune( IsGhost( pl ), (int)tf_damage_kind::FromBits( bitsDamageType, TF_DamageMasks())))
+		return false;
+	static float s_next[33];
+	const int n = const_cast<CBasePlayer *>( pl )->entindex();
+	if( n > 0 && n < 33 && ( gpGlobals->time >= s_next[n] || gpGlobals->time < s_next[n] - 5.0f ))
+	{
+		s_next[n] = gpGlobals->time + 1.0f;
+		ALERT( at_console, "TFGHOST immune player=%d kind=concussion dmg=%.1f\n", n, damage );
+	}
+	return true;
+}
+
 namespace
 {
 #ifdef TF_DEV_TESTS
 int g_devGrant = 0;
 #endif
-
-bool ShieldAllowed( void )
-{
-	return tf_ghost_rules::ShieldAllowedOn( STRING( gpGlobals->mapname ));
-}
 
 void AppendClass( char *out, int size, const char *classname )
 {

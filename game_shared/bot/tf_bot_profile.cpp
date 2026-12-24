@@ -63,6 +63,17 @@ const char *Name( Personality p )
 	return n[i < 0 || i > 2 ? 0 : i];
 }
 
+const char *TraitName( Personality p )
+{
+	switch( p )
+	{
+	case Personality::Normal: return "neutral";
+	case Personality::Rusher: return "aggressive";
+	case Personality::Careful: return "defensive";
+	}
+	return "?";
+}
+
 Difficulty ClampDifficulty( float v )
 {
 	if( v != v )

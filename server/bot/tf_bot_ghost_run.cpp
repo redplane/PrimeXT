@@ -43,6 +43,8 @@ constexpr float kRad2Deg = 180.0f / 3.14159265f;
 constexpr float kNoticeFresh = 0.35f;		// s: a notice is "now" for this long (perception runs at 10 Hz)
 constexpr float kCheckGiveUp = 4.0f;		// s: a check that cannot fire (no ammo, a teammate in the line, a weapon that never answers) ends
 constexpr float kPressRetry = 0.6f;		// s: a press that fired no round is repeated
+constexpr float kBackLatch = 1.5f;		// s: the back-shield approach keeps its back toward him this long after he last was aware of it (the path curves; no dithering)
+constexpr float kBackHold = 4.0f;		// s: P15cj.1: the back-shield approach keeps its target this long after the last sight (its back is turned: it cannot see him)
 
 bool IsSf( CBasePlayer *pl )
 {
@@ -705,85 +707,158 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 	}
 	else if( g.flee == 2 && ShouldResume( now - fmaxf( g.lastSenseAt, g.arrivedAt )))		// the quiet is counted at the spot: arrival or the last sighting, whichever is later
 		GhostRebelResume( now, "quiet" );
-	// ---- D10.6: the attack test on the bot's target ----
+	// ---- D10.6 + P15cj.1 (D8): the attack test on the bot's target, and the approach step (stalk, shield front / back, flash, charge) ----
 	g.atkTarget = 0;
 	g.atkSafe = false;
 	g.fightBack = false;
-	if( g.flee == 0 && m_targetEnt > 0 && m_targetEnt <= gpGlobals->maxClients )
+	g.backHeld = false;
+	g.style = GhostShieldStyleFor( ShieldCarrier(), m_personality );
+	g.step = GhostApproachStep::Stalk;
+	const bool hasFlash = GrenadeCount( pl, GrenadeKind::Flash ) > 0 && pl->HasNamedPlayerItem( "weapon_flashbang" );
+	if( g.flashDone && now >= g.flashNextAt )
+		g.flashDone = false;		// a flash given up (no landing) is tried again 6 s later, on this or another target
+	int tgt = 0;
+	bool held = false;
+	if( g.flee == 0 )
 	{
-		CBasePlayer *tp = (CBasePlayer *)UTIL_PlayerByIndex( m_targetEnt );
-		const Entry *te = SfAlive( tp ) ? m_mem.LastKnown( m_targetEnt ) : nullptr;
-		if( te && te->src == KnowSource::Seen && now - te->time < 0.6f )
+		if( m_targetEnt > 0 && m_targetEnt <= gpGlobals->maxClients )
 		{
-			g.atkTarget = m_targetEnt;
-			const float dist = ( tp->pev->origin - chest ).Length();
-			g.atkDist = dist;
-			bool clear;
-			const float off = ViewOffDeg( tp, chest, clear );
-			const bool inHis = InSfView( off, clear );
-			bool others = false, nearTarget = false;
-			for( int k = 0; k < nk; k++ )
-			{
-				if( ks[k].pl == tp )
-					continue;
-				others = others || ks[k].inView;
-				nearTarget = nearTarget || ( ks[k].pl->pev->origin - tp->pev->origin ).Length() <= kSafeRunM * kUnitsPerMeter;
-			}
-			const bool reloading = Reloading( tp ), planting = tf_bomb::IsFrozen( tp ), blind = tf_radar_server::IsFlashed( tp, now );
-			const bool firing = ( tp->pev->button & IN_ATTACK ) != 0;
-			const GhostAttackIn in = { dist, inHis, reloading, planting, blind, firing, off, others };
-			const bool safe = GhostAttackSafe( in );
-			// being hit on the way and close to the target: fight back (no freeze, D10.8)
-			g.fightBack = hitRecently && dist <= kChargeM * kUnitsPerMeter && now - m_hitAt < 1.5f;
-			const bool go = safe || g.fightBack || dist < kMeleeLatchU;
-			const bool was = now < g.atkLatchUntil;
-			if( go )
-			{
-				if( !was )
-				{
-					g.chargesTotal++;
-					const int vip = tf_mode::Active() ? tf_mode::Active()->VipIndex() : 0;
-					const char *w = ( vip > 0 && m_targetEnt == vip ) ? "vip" : ( !inHis ? ( off > 120.0f ? "behind" : "side" ) : ( g.fightBack ? "fight-back" : "busy" ));
-					ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=%s dist=%.1f known=%d near=%d\n", m_index, m_targetEnt, w, dist / kUnitsPerMeter, nk, nearTarget ? 1 : 0 );
-					g.chargeStartAt = now;
-				}
-				// D10.7: a target that is aware (a busy one in view), or has another Special Force player within 20 m of him (one that comes into view in the first
-				// kFlashDecide seconds of the charge counts too): a flash before the charge
-				if( now - g.chargeStartAt < kFlashDecide && !g.chargeWant && !g.fightBack && ( inHis || nearTarget ) && GrenadeCount( pl, GrenadeKind::Flash ) > 0 && now >= g.flashNextAt )
-				{
-					g.chargeWant = true;
-					g.flashWaitUntil = now + kFlashWaitMax;
-					g.flashNextAt = now + 6.0f;
-					g.thrownBase = ThrownTotal();
-				}
-				g.atkLatchUntil = now + kAtkLatch;
-			}
-			g.atkSafe = go || was;
-			// the carrier prefers walking and hiding over fighting: it fights only a target that blocks the way
-			const bool carrier = m_role == Role::Carry || m_role == Role::Rush;
-			if( carrier && !g.fightBack && dist > kCarrierBlockU )
-			{
-				g.atkSafe = false;
-				g.atkTarget = 0;
-				m_tasks.Remove( TaskId::FightEnemy );
-			}
+			CBasePlayer *tp0 = (CBasePlayer *)UTIL_PlayerByIndex( m_targetEnt );
+			const Entry *te0 = SfAlive( tp0 ) ? m_mem.LastKnown( m_targetEnt ) : nullptr;
+			if( te0 && te0->src == KnowSource::Seen && now - te0->time < 0.6f )
+				tgt = m_targetEnt;
+		}
+		if( tgt > 0 && g.style == GhostShieldStyle::Back )
+		{
+			g.backTarget = tgt;
+			g.backUntil = now + kBackHold;
+		}
+		else if( tgt == 0 && g.style == GhostShieldStyle::Back && g.backTarget > 0 && now < g.backUntil && SfAlive( (CBasePlayer *)UTIL_PlayerByIndex( g.backTarget )))
+		{
+			// the back-shield approach has its back to him and cannot see him: it keeps him for kBackHold after the last sight
+			tgt = g.backTarget;
+			held = true;
 		}
 	}
-	if( g.chargeWant && m_throw.active )
+	if( tgt > 0 )
+	{
+		CBasePlayer *tp = (CBasePlayer *)UTIL_PlayerByIndex( tgt );
+		g.atkTarget = tgt;
+		g.backHeld = held;
+		const float dist = ( tp->pev->origin - chest ).Length();
+		g.atkDist = dist;
+		bool clear;
+		const float off = ViewOffDeg( tp, chest, clear );
+		const bool inHis = InSfView( off, clear );
+		bool others = false, nearTarget = false;
+		for( int k = 0; k < nk; k++ )
+		{
+			if( ks[k].pl == tp )
+				continue;
+			others = others || ks[k].inView;
+			nearTarget = nearTarget || ( ks[k].pl->pev->origin - tp->pev->origin ).Length() <= kSafeRunM * kUnitsPerMeter;
+		}
+		const bool reloading = Reloading( tp ), planting = tf_bomb::IsFrozen( tp ), blind = tf_radar_server::IsFlashed( tp, now );
+		const bool firing = ( tp->pev->button & IN_ATTACK ) != 0;
+		const GhostAttackIn in = { dist, inHis, reloading, planting, blind, firing, off, others };
+		const bool safe = GhostAttackSafe( in );
+		// being hit on the way and close to the target: fight back (no freeze, D10.8)
+		g.fightBack = hitRecently && dist <= kChargeM * kUnitsPerMeter && now - m_hitAt < 1.5f;
+		const bool go = safe || g.fightBack || dist < kMeleeLatchU;
+		const bool was = now < g.atkLatchUntil;
+		const GhostApproachIn ain = { g.style, hasFlash && !g.fightBack, g.flashDone, g.chargeWant && now < g.flashWaitUntil, dist, go, inHis };
+		g.step = NextGhostApproach( ain );
+		if( g.style == GhostShieldStyle::Back && g.step == GhostApproachStep::Stalk && now < g.backLatchUntil && dist <= kGhostApproachM * kUnitsPerMeter )
+			g.step = GhostApproachStep::ShieldBack;		// the back stays toward him for kBackLatch after he last was aware of it
+		if( g.step == GhostApproachStep::ShieldBack )
+			g.backLatchUntil = inHis ? now + kBackLatch : g.backLatchUntil;
+		if( was && g.step != GhostApproachStep::Flash )
+			g.step = GhostApproachStep::Charge;		// a charge that began goes on (kAtkLatch)
+		if( g.step == GhostApproachStep::Charge )
+		{
+			if( !was )
+			{
+				g.chargesTotal++;
+				const int vip = tf_mode::Active() ? tf_mode::Active()->VipIndex() : 0;
+				const char *w = ( vip > 0 && tgt == vip ) ? "vip" : ( !inHis ? ( off > 120.0f ? "behind" : "side" ) : ( g.fightBack ? "fight-back" : "busy" ));
+				ALERT( at_console, "TFBOT ghost-attack slot=%d target=%d why=%s dist=%.1f known=%d near=%d style=%s flash=%d\n", m_index, tgt, w, dist / kUnitsPerMeter, nk, nearTarget ? 1 : 0, GhostShieldStyleName( g.style ), hasFlash ? 1 : 0 );
+				g.chargeStartAt = now;
+			}
+			g.atkLatchUntil = now + kAtkLatch;
+		}
+		g.atkSafe = g.step == GhostApproachStep::Charge;
+		// the carrier prefers walking and hiding over fighting: it fights only a target that blocks the way
+		const bool carrier = m_role == Role::Carry || m_role == Role::Rush;
+		if( carrier && !g.fightBack && dist > kCarrierBlockU )
+		{
+			g.atkSafe = false;
+			g.atkTarget = 0;
+			g.step = GhostApproachStep::Stalk;
+			m_tasks.Remove( TaskId::FightEnemy );
+		}
+	}
+	// ---- P15cj.1 (D8, D11): the flash goes first. Begin: ask the grenade planner for a forced throw at the target; thrown: wait for the burst; no landing in kGhostFlashSearchS: give it up for 6 s ----
+	if( g.step == GhostApproachStep::Flash && !g.chargeWant && g.atkTarget > 0 && hasFlash )
+	{
+		g.chargeWant = true;
+		g.flashAsk = true;
+		g.flashAskAt = now;
+		g.flashWaitUntil = now + kGhostFlashSearchS;
+		g.thrownBase = ThrownTotal();
+		g.flashTarget = g.atkTarget;
+		ALERT( at_console, "TFBOT ghost-flash slot=%d target=%d ask dist=%.1f style=%s\n", m_index, g.atkTarget, g.atkDist / kUnitsPerMeter, GhostShieldStyleName( g.style ));
+	}
+	if( g.chargeWant && g.flashAsk && m_throw.active )
 		g.flashWaitUntil = fmaxf( g.flashWaitUntil, now + 0.5f );		// the throw in progress keeps the charge waiting
-	if( g.chargeWant && ThrownTotal() > g.thrownBase )
+	if( g.chargeWant && g.flashAsk && ThrownTotal() > g.thrownBase )
 	{
 		g.flashesTotal++;
 		g.thrownBase = ThrownTotal();
-		g.chargeWant = false;		// thrown: the charge goes on
-		ALERT( at_console, "TFBOT ghost-flash slot=%d target=%d\n", m_index, g.atkTarget );
+		g.flashAsk = false;
+		g.flashWaitUntil = now + 1.8f;		// the 1.5 s fuse and the burst: the charge starts when the Special Force player is blind
+		ALERT( at_console, "TFBOT ghost-flash slot=%d target=%d thrown after=%.1f\n", m_index, g.flashTarget, now - g.flashAskAt );
 	}
-	if( g.atkTarget == 0 && !m_throw.active )
+	if( g.chargeWant && g.flashAsk && now >= g.flashWaitUntil && !m_throw.active )
+	{
+		g.flashAsk = false;
 		g.chargeWant = false;
-	if( g.chargeWant && ( now >= g.flashWaitUntil ))
+		g.flashDone = true;
+		g.flashNextAt = now + 6.0f;
+		ALERT( at_console, "TFBOT ghost-flash slot=%d target=%d skipped why=%s\n", m_index, g.flashTarget, hasFlash ? "no-landing" : "no-flash" );
+	}
+	if( g.chargeWant && !g.flashAsk && now >= g.flashWaitUntil )
+		g.chargeWant = false;		// the burst has been waited for
+	if( g.atkTarget == 0 && !m_throw.active && g.chargeWant )
+	{
 		g.chargeWant = false;
+		g.flashAsk = false;
+	}
+	GhostWeaponStep( pl, now );
+	// ---- the face: the shield toward him (front) or the back toward him (back) while the path drives the walk ----
+	if( g.atkTarget > 0 && ( g.step == GhostApproachStep::ShieldFront || g.step == GhostApproachStep::ShieldBack ))
+	{
+		CBasePlayer *fp = (CBasePlayer *)UTIL_PlayerByIndex( g.atkTarget );
+		SetFace( true, g.atkTarget, fp->pev->origin, g.step == GhostApproachStep::ShieldBack );
+		g.faceSet = true;
+	}
+	else if( g.faceSet )
+	{
+		SetFace( false, 0, Vector( 0, 0, 0 ));
+		g.faceSet = false;
+	}
+	if( g.step != g.loggedStep || g.atkTarget != g.loggedTarget )
+	{
+		g.loggedStep = g.step;
+		g.loggedTarget = g.atkTarget;
+		if( g.atkTarget > 0 && now >= g.stepLogAt )
+		{
+			g.stepLogAt = now + 0.5f;
+			ALERT( at_console, "TFBOT ghost-approach slot=%d target=%d step=%s style=%s dist=%.1f\n", m_index, g.atkTarget, GhostApproachStepName( g.step ), GhostShieldStyleName( g.style ), g.atkDist / kUnitsPerMeter );
+		}
+	}
 	// ---- the speed of this step (P15cf.11 D30: Flee > Attack > Rush > Safe > Walk; a fleeing bot is never walk-capped) ----
-	const GhostStepIn stepIn = { g.flee == 1, safeRun, now >= g.walkUntil, g.rush, g.atkSafe && !g.chargeWant };
+	const bool approachRun = g.step == GhostApproachStep::ShieldFront || g.step == GhostApproachStep::ShieldBack;		// P15cj.1: the approach behind the shield runs (the shield is the cover)
+	const GhostStepIn stepIn = { g.flee == 1, safeRun, now >= g.walkUntil, g.rush, ( g.atkSafe && !g.chargeWant ) || approachRun };
 	const GhostRunWhy runWhy = GhostStepRuns( stepIn );
 	const bool run = Runs( runWhy );
 	const char *why = run ? GhostRunWhyName( runWhy ) : walkWhy;
@@ -798,6 +873,42 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		strncpy( g.why, lw, sizeof( g.why ) - 1 );
 		g.why[sizeof( g.why ) - 1] = 0;
 		ALERT( at_console, "TFBOT ghost-move slot=%d mode=%s why=%s nearest=%.1f\n", m_index, mode == 2 ? "still" : ( mode == 1 ? "run" : "walk" ), g.why, nearest > 1e8f ? -1.0f : nearest / kUnitsPerMeter );
+	}
+}
+
+// P15cj.1 (D8): the weapon of a ghost bot that carries the shield: the shield in hand while it closes in behind it (ShieldFront), the knife otherwise (the shield rides on the back); the
+// flashbang throw, the C4 and a hand that holds an empty grenade are left to their own tasks
+void CTfBot::GhostWeaponStep( CBasePlayer *pl, float now )
+{
+	GhostRebel &g = m_gr;
+	if( !ShieldCarrier())
+	{
+		m_shieldUp = false;
+		return;
+	}
+	CBasePlayerItem *shield = nullptr, *knife = nullptr;
+	for( int t = 0; t < MAX_ITEM_TYPES; t++ )
+		for( CBasePlayerItem *it = pl->m_rgpPlayerItems[t]; it; it = it->m_pNext )
+		{
+			const int c = ClassOf( it );
+			if( c == kClassShield && !shield )
+				shield = it;
+			else if( c == kClassMelee && !knife && it->CanDeploy())
+				knife = it;
+		}
+	CBasePlayerItem *act = pl->m_pActiveItem;
+	const int ac = ClassOf( act );
+	const bool hasFlash = GrenadeCount( pl, GrenadeKind::Flash ) > 0;
+	bool wantShield = g.step == GhostApproachStep::ShieldFront;
+	CBasePlayerItem *want = wantShield ? shield : knife;
+	if( m_throw.active || m_wantC4 || ac == kClassEquipment || ( ac == kClassGrenade && hasFlash ) || ( g.step == GhostApproachStep::Flash && hasFlash && g.chargeWant ))
+		want = nullptr;		// a throw, the C4, a flashbang in hand, the wait for the throw: not touched
+	m_shieldUp = wantShield && act == shield;
+	if( want && act != want && now - m_shSwitchAt > 0.8f )
+	{
+		m_shSwitchAt = now;
+		pl->SelectItem( STRING( want->pev->classname ));
+		ALERT( at_console, "TFBOT ghost-weapon slot=%d select=%s step=%s\n", m_index, want == shield ? "shield" : "knife", GhostApproachStepName( g.step ));
 	}
 }
 
@@ -866,25 +977,36 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 		return true;
 	}
 	const TaskId cur = m_tasks.Current().id;
-	if( g.atkTarget <= 0 || cur != TaskId::FightEnemy || m_throw.active )
+	// a held target (the back-shield approach cannot see him) is walked to from any task that is not busy with something else
+	const bool taskOk = cur == TaskId::FightEnemy || ( g.backHeld && cur != TaskId::Retreat && cur != TaskId::AnswerHit && cur != TaskId::ThrowGrenade && cur != TaskId::PlantBomb
+		&& cur != TaskId::DefuseBomb && cur != TaskId::EscapeFromBomb && cur != TaskId::SeekCover );
+	if( g.atkTarget <= 0 || !taskOk || m_throw.active )
 		return false;
 	CBasePlayer *tp = (CBasePlayer *)UTIL_PlayerByIndex( g.atkTarget );
 	if( !SfAlive( tp ))
 		return false;
 	const Vector tpos = tp->pev->origin;
-	if( g.atkSafe )
+	if( g.step == GhostApproachStep::Flash )
 	{
-		if( g.chargeWant && now < g.flashWaitUntil )
-		{
-			// D10.7: the flash goes first: it waits still (the throw task, when planned, takes over from the brain tick)
-			Look( pl, tpos, dt, 1.0f );
-			m_triggerDown = false;
-			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
-			g.stillNow = true;
-			return true;
-		}
-		return false;		// the knife fight (MeleeFightStep) at the run
+		// P15cj.1 (D8, D11): the flash goes first: it waits still, facing him (the throw task, when planned, takes over from the brain tick), then for the burst
+		Look( pl, tpos, dt, 1.0f );
+		m_triggerDown = false;
+		Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
+		g.stillNow = true;
+		return true;
 	}
+	if( g.step == GhostApproachStep::ShieldFront || g.step == GhostApproachStep::ShieldBack )
+	{
+		// P15cj.1 (D8): the shield toward him (front: the face is on him) or the back toward him (back: the face is away); the path drives the walk, the run is the attack run
+		// a clear line to him: straight at him (the graph path may lead away from him first, and the shield must stay toward him); else along the graph
+		TraceResult tr;
+		UTIL_TraceLine( pl->EyePosition(), tpos, dont_ignore_monsters, pl->edict(), &tr );
+		const bool clear = tr.flFraction >= 1.0f || tr.pHit == tp->edict();
+		WalkTo( pl, tpos, dt, clear && g.atkDist < kGhostApproachM * kUnitsPerMeter, true );
+		return true;
+	}
+	if( g.atkSafe )
+		return false;		// the knife fight (MeleeFightStep) at the run
 	if( g.atkDist > kChargeM * kUnitsPerMeter )
 	{
 		// D10.6: too far to charge: it stalks toward his back along the graph, walking

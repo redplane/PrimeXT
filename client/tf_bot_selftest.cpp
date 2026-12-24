@@ -1914,6 +1914,103 @@ void TestBotFlashLanding( void )
 	Check( PickFlashLanding( c, 1, R ) == -1 && PickFlashLanding( c, 0, R ) == -1, "flash landing: a NaN distance and an empty list: none" );
 }
 
+// P15cj.1 (D11): a living ghost and his teammates are immune to the flash, so the self-safety tests (the thrower's own eye, a teammate's eye) are skipped; the enemy's eye and the reach stay
+void TestFlashLandingImmune( void )
+{
+	const float R = 15.0f * 39.37f;
+	FlashCand nearC = { false, 200.0f, true, true, true, 100.0f };		// the bot's eye is open 200 u away (within 590 u) and a teammate's eye is open too
+	FlashCand c[4];
+	c[0] = nearC;
+	Check( PickFlashLanding( c, 1, R ) == -1 && PickFlashLanding( c, 1, R, false ) == -1, "flash landing immune: an open bot eye and an open teammate eye refuse the landing for an ordinary thrower" );
+	Check( PickFlashLanding( c, 1, R, true ) == 0, "flash landing immune: a ghost thrower (immune, immune teammates) takes it" );
+	c[0] = nearC; c[0].enemyEyeClear = false;
+	Check( PickFlashLanding( c, 1, R, true ) == -1 && PickFlashLanding( c, 1, R, false ) == -1, "flash landing immune: the enemy's eye must still see the burst, immune or not" );
+	c[0] = nearC; c[0].reachable = false;
+	Check( PickFlashLanding( c, 1, R, true ) == -1 && PickFlashLanding( c, 1, R, false ) == -1, "flash landing immune: the flight must still reach it, immune or not" );
+	c[0] = nearC; c[0].toEnemy = std::numeric_limits<float>::quiet_NaN();
+	Check( PickFlashLanding( c, 1, R, true ) == -1, "flash landing immune: a NaN distance is never picked" );
+	c[0] = nearC; c[0].toEnemy = 200.0f;
+	c[1] = nearC; c[1].toEnemy = 60.0f;
+	c[2] = nearC; c[2].toEnemy = 30.0f; c[2].reachable = false;
+	c[3] = nearC; c[3].toEnemy = 120.0f;
+	Check( PickFlashLanding( c, 4, R, true ) == 1, "flash landing immune: the nearest valid one to the enemy wins (an unreachable nearer one is skipped)" );
+	Check( PickFlashLanding( c, 0, R, true ) == -1, "flash landing immune: an empty list: none" );
+}
+
+void TestFlashUseful( void )
+{
+	Check( FlashUseful( false ), "flash useful: a flashbang at a target that can be flashed is useful" );
+	Check( !FlashUseful( true ), "flash useful: a flashbang at a target that is immune to it (a living ghost) is wasted" );
+}
+
+// P15cj.1 (D7): the shield style of a ghost bot per personality
+void TestGhostShieldStyle( void )
+{
+	const Personality all[3] = { Personality::Normal, Personality::Rusher, Personality::Careful };
+	bool none = true;
+	for( int i = 0; i < 3; i++ )
+		none = none && GhostShieldStyleFor( false, all[i] ) == GhostShieldStyle::None;
+	Check( none, "ghost shield style: no shield -> None for every personality" );
+	Check( GhostShieldStyleFor( true, Personality::Rusher ) == GhostShieldStyle::Back, "ghost shield style: the aggressive bot (Rusher) keeps the shield on its back" );
+	Check( GhostShieldStyleFor( true, Personality::Normal ) == GhostShieldStyle::Front && GhostShieldStyleFor( true, Personality::Careful ) == GhostShieldStyle::Front,
+		"ghost shield style: the neutral (Normal) and the defensive (Careful) bot hold it in front" );
+	Check( !strcmp( GhostShieldStyleName( GhostShieldStyle::None ), "none" ) && !strcmp( GhostShieldStyleName( GhostShieldStyle::Back ), "back" ) && !strcmp( GhostShieldStyleName( GhostShieldStyle::Front ), "front" ),
+		"ghost shield style: the names" );
+	Check( !strcmp( TraitName( Personality::Normal ), "neutral" ) && !strcmp( TraitName( Personality::Rusher ), "aggressive" ) && !strcmp( TraitName( Personality::Careful ), "defensive" ) && !strcmp( TraitName( (Personality)9 ), "?" ),
+		"ghost shield style: TraitName neutral / aggressive / defensive, anything else ?" );
+	bool same = true;
+	for( int i = 0; i < 3; i++ )
+		same = same && !strcmp( TraitName( all[i] ), ZombieTraitName( all[i] ));
+	Check( same, "ghost shield style: ZombieTraitName and TraitName agree for all three" );
+}
+
+// P15cj.1 (D8): the approach step of a ghost bot, every rule in order
+void TestGhostApproach( void )
+{
+	const float M = kUnitsPerMeter;
+	GhostApproachIn in = { GhostShieldStyle::None, false, false, false, 15.0f * M, false, false };
+	Check( NextGhostApproach( in ) == GhostApproachStep::Stalk, "ghost approach: no shield, no flash, not safe, 15 m -> Stalk (P15cf.10 as before)" );
+	GhostApproachIn w = in; w.flashWaiting = true; w.hasFlash = false;
+	Check( NextGhostApproach( w ) == GhostApproachStep::Flash, "ghost approach: waiting for the throw or the burst -> Flash, at any distance within the wait" );
+	w.distU = 40.0f * M; w.style = GhostShieldStyle::Front; w.attackSafe = true;
+	Check( NextGhostApproach( w ) == GhostApproachStep::Flash, "ghost approach: the wait wins over every other rule (shield, safe, far)" );
+	GhostApproachIn f = in; f.hasFlash = true; f.distU = 12.0f * M;
+	Check( NextGhostApproach( f ) == GhostApproachStep::Flash, "ghost approach: a flashbang not thrown yet at exactly 12 m (inclusive) -> Flash" );
+	f.distU = 12.0f * M + 1.0f;
+	Check( NextGhostApproach( f ) == GhostApproachStep::Stalk, "ghost approach: a flashbang, just beyond 12 m, no shield -> Stalk" );
+	f.style = GhostShieldStyle::Front;
+	Check( NextGhostApproach( f ) == GhostApproachStep::ShieldFront, "ghost approach: a flashbang beyond 12 m, front shield -> ShieldFront" );
+	f.style = GhostShieldStyle::Back; f.targetAware = true;
+	Check( NextGhostApproach( f ) == GhostApproachStep::ShieldBack, "ghost approach: a flashbang beyond 12 m, back shield, the target aware -> ShieldBack" );
+	f.targetAware = false;
+	Check( NextGhostApproach( f ) == GhostApproachStep::Stalk, "ghost approach: back shield, the target not aware -> Stalk (to his back, as P15cf.10)" );
+	GhostApproachIn s = in; s.hasFlash = true; s.attackSafe = true; s.distU = 8.0f * M;
+	Check( NextGhostApproach( s ) == GhostApproachStep::Flash, "ghost approach: safe to charge but the flashbang is not thrown: Flash first" );
+	s.flashDone = true;
+	Check( NextGhostApproach( s ) == GhostApproachStep::Charge, "ghost approach: the flash given up or thrown and safe -> Charge" );
+	s.flashDone = false; s.hasFlash = false;
+	Check( NextGhostApproach( s ) == GhostApproachStep::Charge, "ghost approach: no flashbang and safe -> Charge" );
+	GhostApproachIn fr = in; fr.style = GhostShieldStyle::Front; fr.distU = 4.0f * M + 1.0f;
+	Check( NextGhostApproach( fr ) == GhostApproachStep::ShieldFront, "ghost approach: front shield just beyond 4 m, no flash -> ShieldFront" );
+	fr.distU = 4.0f * M;
+	Check( NextGhostApproach( fr ) == GhostApproachStep::Charge, "ghost approach: front shield at exactly 4 m (inclusive), no flash -> Charge (the knife is drawn)" );
+	fr.distU = 1.0f * M;
+	Check( NextGhostApproach( fr ) == GhostApproachStep::Charge, "ghost approach: front shield within 4 m -> Charge" );
+	fr.distU = 21.0f * M;
+	Check( NextGhostApproach( fr ) == GhostApproachStep::Stalk, "ghost approach: beyond the 20 m approach range, even with a shield -> Stalk" );
+	fr.distU = 20.0f * M;
+	Check( NextGhostApproach( fr ) == GhostApproachStep::ShieldFront, "ghost approach: exactly 20 m, front shield -> ShieldFront" );
+	GhostApproachIn bk = in; bk.style = GhostShieldStyle::Back; bk.targetAware = true; bk.distU = 3.0f * M;
+	Check( NextGhostApproach( bk ) == GhostApproachStep::ShieldBack, "ghost approach: a back-shield bot keeps its back to an aware target all the way in (no 4 m drop)" );
+	bk.attackSafe = true;
+	Check( NextGhostApproach( bk ) == GhostApproachStep::Charge, "ghost approach: a back-shield bot charges when the attack test is safe" );
+	GhostApproachIn nan = in; nan.distU = std::numeric_limits<float>::quiet_NaN(); nan.hasFlash = true; nan.flashWaiting = true; nan.style = GhostShieldStyle::Front;
+	Check( NextGhostApproach( nan ) == GhostApproachStep::Stalk, "ghost approach: a NaN distance -> Stalk" );
+	Check( !strcmp( GhostApproachStepName( GhostApproachStep::Stalk ), "stalk" ) && !strcmp( GhostApproachStepName( GhostApproachStep::ShieldFront ), "shield-front" ) && !strcmp( GhostApproachStepName( GhostApproachStep::ShieldBack ), "shield-back" )
+		&& !strcmp( GhostApproachStepName( GhostApproachStep::Flash ), "flash" ) && !strcmp( GhostApproachStepName( GhostApproachStep::Charge ), "charge" ), "ghost approach: the step names" );
+	Check( kGhostApproachM == kSafeRunM && kGhostFlashM == 12.0f && kGhostShieldDropM == 4.0f && kGhostFlashWaitMax == 3.0f && kGhostFlashSearchS == 2.0f, "ghost approach: the constants (20 m, 12 m, 4 m, 3 s, 2 s)" );
+}
+
 void TestBotGrenadePitch( void )
 {
 	const int ids[2] = { WEAPON_M61, WEAPON_FLASHBANG };
@@ -4474,6 +4571,10 @@ void BotSelfTest_f( void )
 	TestBotGrenadeDecide();
 	TestBotFragSafe();
 	TestBotFlashLanding();
+	TestFlashLandingImmune();	// P15cj.1
+	TestFlashUseful();		// P15cj.1
+	TestGhostShieldStyle();		// P15cj.1
+	TestGhostApproach();		// P15cj.1
 	TestBotGrenadePitch();
 	TestBotThrowWill();
 	TestBotSpotTaken();

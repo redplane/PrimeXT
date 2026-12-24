@@ -15,6 +15,10 @@ void BeginMap( const tf_game_mode::Resolution &res );	// InstallGameRules, once 
 bool MatchOn( void );	// a Ghost match is running (multiplayer, tf_mode ghost, a de_ / cs_ / as_ map): the one question every Ghost rule asks
 bool IsGhostTeam( const CBasePlayer *pl );	// MatchOn and the player is a Rebel
 bool IsGhost( const CBasePlayer *pl );	// IsGhostTeam, alive and not an observer
+bool ShieldAllowed( void );	// P15cj.1: the ghosts may carry the shield on this map (every map but an as_ map)
+// P15cj.1 (D2): a living ghost is immune to concussion (the flashbang's damage kind): CBasePlayer::TakeDamage returns 0 first for it (no health, no armour wear, no pain, no knockback). Logs
+// "TFGHOST immune player=<n> kind=concussion dmg=<d>" at most once a second per player.
+bool ImmuneToDamage( const CBasePlayer *pl, int bitsDamageType, float damage );
 const char *GameDescription( void );
 // P15cf.8 (D8.2): sets the physics info key tfgh to "1" for a living ghost and "0" otherwise, only when the value changes (called every frame from PostThink: covers spawn, death, team change,
 // map start). The client prediction and PM_Duck read it so the ghost's +10 % speed matches the server. Logs "TFGHOST speedkey player=<n> value=<0|1>" on a change.

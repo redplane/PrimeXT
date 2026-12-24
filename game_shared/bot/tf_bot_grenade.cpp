@@ -152,15 +152,20 @@ bool FragSafe( float botToLanding, float blastRadius, const float *teammateToLan
 	return true;
 }
 
-int PickFlashLanding( const FlashCand *c, int n, float flashRadius )
+bool FlashUseful( bool targetImmune )
+{
+	return !targetImmune;
+}
+
+int PickFlashLanding( const FlashCand *c, int n, float flashRadius, bool throwerImmune )
 {
 	int best = -1;
 	for( int i = 0; i < n; i++ )
 	{
 		const FlashCand &k = c[i];
-		if( !k.reachable || !k.enemyEyeClear || k.teammateClearWithin || !( k.toEnemy == k.toEnemy ))
+		if( !k.reachable || !k.enemyEyeClear || !( k.toEnemy == k.toEnemy ))
 			continue;
-		if( !( k.botEyeBlocked || k.botEyeDist > flashRadius ))
+		if( !throwerImmune && ( k.teammateClearWithin || !( k.botEyeBlocked || k.botEyeDist > flashRadius )))
 			continue;
 		if( best < 0 || k.toEnemy < c[best].toEnemy )
 			best = i;

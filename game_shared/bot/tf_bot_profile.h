@@ -21,6 +21,7 @@ const DifficultyRow &RowFor( Difficulty d );
 const PersonalityRow &RowFor( Personality p );
 const char *Name( Difficulty d );
 const char *Name( Personality p );
+const char *TraitName( Personality p );			// P15cj.1 (D7): Normal "neutral", Rusher "aggressive", Careful "defensive"; anything else "?" (the Zombie match's ZombieTraitName forwards here)
 Difficulty ClampDifficulty( float v );				// NaN -> Normal; below 0 -> Easy; above 3 -> Expert; fractions truncate
 bool ParseDifficulty( const char *s, Difficulty &out );	// easy normal hard expert (any case) or 0..3; out is untouched on false
 bool ParseTeamArg( const char *s, TeamArg &out );		// t rebel / ct sf / auto any (any case); out is untouched on false
