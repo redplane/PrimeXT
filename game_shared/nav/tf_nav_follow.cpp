@@ -207,7 +207,14 @@ Steer PathFollower::Update( const Graph &g, const AgentState &a, const IReachPro
 	if( reach < prm.minReach )
 		reach = prm.minReach;
 	const float dz = a.feet.z - cur.floor.z;
-	if( Dist2( a.feet, cur.floor ) <= reach && ( ( dz < 0 ? -dz : dz ) <= prm.reachZ || ( prm.reachBelow && dz > prm.reachZ )))
+	bool atNode = Dist2( a.feet, cur.floor ) <= reach && ( ( dz < 0 ? -dz : dz ) <= prm.reachZ || ( prm.reachBelow && dz > prm.reachZ ));
+	if( atNode && prm.landJumps && !a.onGround && m_idx > 0 )
+	{
+		const MoveStyle in = Make( Steer::Status::Moving, g ).style;
+		if( in == MoveStyle::Jump || in == MoveStyle::CrouchJump )
+			atNode = false;		// italy-balcony-waypoints: a jump is only done when the agent stands on the far side
+	}
+	if( atNode )
 	{
 		if( m_idx + 1 >= m_count )
 		{
