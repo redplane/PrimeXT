@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include <string>
 #include <vector>
+#include "tf_weather_choice.h"
 
 namespace tf_create_server
 {
@@ -96,10 +97,27 @@ Spectate SpectateFromSaved( const char *saved );	// a name or a setting, case-in
 struct GameForm { std::string room; GamePlay play; std::string map; int target; int players; std::string password;
 	std::string roundTime; int kills; int matchMinutes; bool fillBots; int botDifficulty; Spectate spectate = kDefaultSpectate;
 	bool autoKickBots = true;	// P15ca.21: tf_bot_auto_kick; only meaningful with fillBots
-	int capacity = 0; };	// P15ce.9: what the map holds (0 = not known)
+	int capacity = 0;	// P15ce.9: what the map holds (0 = not known)
+	tf_weather_choice::HostKind weather = tf_weather_choice::HostKind::Random;	// P15ck.8: the Weather row
+	tf_weather_choice::HostTime weatherTime = tf_weather_choice::HostTime::Random; };	// P15ck.8: the Time of day row
 struct Setting { std::string name, value; };
 struct GamePlan { StartPlan base; GamePlay play; int roundSeconds; int kills; int matchMinutes; bool fillBots; int botDifficulty; Spectate spectate; std::vector<Setting> settings;
-	bool autoKickBots; };	// P15ca.21: true whenever fillBots is false (the setting is always sent)
+	bool autoKickBots;	// P15ca.21: true whenever fillBots is false (the setting is always sent)
+	std::vector<Setting> weather; };	// P15ck.8: tf_weather and tf_weather_time (always both; Off still sends both), executed after `settings`; kept apart so `settings` (8 names, spectate last) is unchanged
 // NoMap, MapNotForPlay, BadPassword, BadRoundTime (round game plays only); Ok fills `out`: `base` (as Plan) and `settings`, the server cvars to set, in order, after the listen-server config
 StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out );
+
+// ---- P15ck.8: the Weather and Time of day rows ----
+// the ordered lists the rows offer: every choice, except Ghost and Zombie (the dark family) which never offer Snow, Original or Dawn (tf_weather_choice::OfferedInDark)
+std::vector<tf_weather_choice::HostKind> WeatherKindsFor( GamePlay g );
+std::vector<tf_weather_choice::HostTime> WeatherTimesFor( GamePlay g );
+bool WeatherOffered( GamePlay g, tf_weather_choice::HostKind k );
+bool WeatherOffered( GamePlay g, tf_weather_choice::HostTime t );
+// the saved setting word (ui_tf_cs_weather, ui_tf_cs_weather_time), letter case ignored; nullptr, empty or unknown (an older menu saved nothing): Random
+tf_weather_choice::HostKind WeatherKindFromSaved( const char *saved );
+tf_weather_choice::HostTime WeatherTimeFromSaved( const char *saved );
+// a choice the game play does not offer becomes Random (the row shows it); true when one of them changed
+bool FitWeatherToPlay( GamePlay g, tf_weather_choice::HostKind &k, tf_weather_choice::HostTime &t );
+// Time of day is greyed (and keeps its value) while Weather is Off
+bool WeatherTimeActive( tf_weather_choice::HostKind k );
 }
