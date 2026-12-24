@@ -257,8 +257,7 @@ void CTfBot::ZombieThink( CBasePlayer *pl, float now )
 		bool clear;
 		const float off = ViewOff( p, chest, clear );
 		const float d = ( p->pev->origin - chest ).Length();
-		const int hc = zs::ComponentOf( i );
-		hs[nh] = { p, i, d, InSfView( off, clear ) && d <= kSeenRangeU, off, zs::ComponentReaches( a.comp, hc ) };
+		hs[nh] = { p, i, d, InSfView( off, clear ) && d <= kSeenRangeU, off, zs::HumanApproachable( i, a.comp ) };
 		if( hs[nh].sees )
 			a.seenAny = true;
 		if( hs[nh].reach )

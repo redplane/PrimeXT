@@ -360,6 +360,16 @@ private:
 	// P15bb.3: the aimed shot's direction: the accuracy of the difficulty and the weapon in hand as a hit share at 20 m (tf_bot_aim.h); acc and cone are returned for the log
 	tf_bot::Vec3 AimShot( CBasePlayer *pl, int targetEnt, const tf_bot::Vec3 &axis, float timeOnTarget, float rollA, float rollB, float &acc, float &cone );
 	void MeleeFightStep( CBasePlayer *pl, const tf_bot::Entry &te, float dt );		// P15as.4: the knife in hand: approach into reach, then slash (never stab)
+	// P15cj (tf_bot_climb.h): a zombie chases a target on higher ground: the goal node it can walk to, the last leg (a jump or a crouch-jump up a ledge) and the hop under a target out of reach
+	int ApproachNode( const Vector &point, bool loose );
+	bool ClimbStep( CBasePlayer *pl, const Vector &targetFeet, bool crouchJump, float dt );
+	void HopUnderStep( CBasePlayer *pl, const Vector &targetFeet, float dt );
+	bool FindLedge( CBasePlayer *pl, const Vector &targetFeet, Vector &landing );		// the best ledge within 2.4 m to climb toward a target out of reach
+	float m_climbRef = 0.0f, m_climbRefAt = -1.0f, m_climbLastAt = -10.0f, m_climbOffUntil = 0.0f, m_hopAt = 0.0f, m_climbLogAt = 0.0f;
+	int m_climbs = 0, m_climbGiveUps = 0, m_hops = 0, m_ledges = 0;
+	Vector m_ledgeAt = Vector( 0, 0, 0 );
+	float m_ledgeFoundAt = -10.0f;
+	bool m_ledgeOk = false;
 	void HuntStep( CBasePlayer *pl, float dt );
 	void CoverStep( CBasePlayer *pl, float dt );
 	void RetreatStep( CBasePlayer *pl, float dt );		// P15ba.9 (tf_bot_retreat.cpp)

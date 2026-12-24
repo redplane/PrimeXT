@@ -21,6 +21,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_zombie_server.h"
 #include "bot/tf_bot_ghost.h"
+#include "bot/tf_bot_climb.h"
 #include <vector>
 #include <math.h>
 #include <stdio.h>
@@ -48,6 +49,7 @@ tf_bot_zombie_server::Swarm g_swarm;
 struct SeenCache { float at; bool seen; };
 SeenCache g_seen[tf_nav::kMaxNodes];
 int g_comp[33];
+int g_approach[33][4];		// P15cj: the parts of the graph the nodes near a human lie in (the first is g_comp): a zombie may walk to any of them
 // which strongly connected parts of the graph lead to which (one-way drops): a breadth-first search per source part, kept until the graph changes
 std::vector<std::vector<char>> g_reach;
 std::vector<char> g_reachDone;
@@ -154,7 +156,11 @@ void Count( void )
 	}
 	g_living = g_zombies + g_humans;
 	for( int i = 0; i < 33; i++ )
+	{
 		g_comp[i] = -1;
+		for( int k = 0; k < 4; k++ )
+			g_approach[i][k] = -1;
+	}
 	if( !tf_bot_nav::Available())
 		return;
 	for( int i = 1; i <= gpGlobals->maxClients && i < 33; i++ )
@@ -164,6 +170,22 @@ void Count( void )
 			continue;
 		const int n = tf_nav_world::NearestReachableNode( p->pev->origin + Vector( 0, 0, p->pev->mins.z ), tf_bot_nav::kMask, p->edict());
 		g_comp[i] = n >= 0 ? tf_bot_nav::Component( n ) : -1;
+		// P15cj: a human on a ledge or a balcony the waypoint file never linked stands next to a node of a part of its own (an island, even a single node): a zombie that cannot reach that part
+		// still walks to the nearest node it can reach (the parts of the nodes within kApproachMaxU, nearest first)
+		int na = 0;
+		if( g_comp[i] >= 0 )
+			g_approach[i][na++] = g_comp[i];
+		int cand[32];
+		const int nc = tf_nav_world::Graph().NearestCandidates( tf_nav_world::FromVector( p->pev->origin + Vector( 0, 0, p->pev->mins.z )), tf_bot_nav::kMask, tf_bot_climb::kApproachMaxU, cand, 32 );
+		for( int c = 0; c < nc && na < 4; c++ )
+		{
+			const int cc = tf_bot_nav::Component( cand[c] );
+			bool have = cc < 0;
+			for( int k = 0; k < na; k++ )
+				have = have || g_approach[i][k] == cc;
+			if( !have )
+				g_approach[i][na++] = cc;
+		}
 	}
 }
 
@@ -385,6 +407,19 @@ bool ComponentReaches( int fromComp, int toComp )
 }
 
 int ComponentOf( int ent ) { return ( ent > 0 && ent < 33 ) ? g_comp[ent] : -1; }
+
+// P15cj: a zombie in part `fromComp` can walk to a node near the human (his own part or the part of any node within kApproachMaxU); an unknown part reaches everything
+bool HumanApproachable( int ent, int fromComp )
+{
+	if( tf_bot_climb::Legacy())
+		return ComponentReaches( fromComp, ComponentOf( ent ));
+	if( ent <= 0 || ent >= 33 || g_approach[ent][0] < 0 )
+		return true;
+	for( int k = 0; k < 4 && g_approach[ent][k] >= 0; k++ )
+		if( ComponentReaches( fromComp, g_approach[ent][k] ))
+			return true;
+	return false;
+}
 
 bool SeenByHumans( int node )
 {

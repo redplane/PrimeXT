@@ -27,6 +27,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_roam.h"
 #include "bot/tf_bot_roam_run.h"
 #include "bot/tf_bot_replan.h"
+#include "bot/tf_bot_climb.h"
+#include "bot/tf_bot_zombie_server.h"
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_combat.h"
 #include "bot/tf_bot_perception.h"
@@ -161,7 +163,7 @@ bool CTfBot::WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct
 			Send( pl, 0.0f, 0.0f, 0.0f, 0, dt );
 			return false;
 		}
-		const int node = loose ? tf_bot_nav::NodeNearPoint( point, 300.0f, m_edict ) : tf_nav_world::NearestReachableNode( point, tf_bot_nav::kMask, m_edict );
+		const int node = ApproachNode( point, loose );
 		// bot-roam-loop-fix: the goal node is the one under the bot (or was searched a moment ago): no search, straight at the point (a one-node path ends at once and the bot stood still, re-planning every frame)
 		if( node >= 0 && tf_bot::PlanForWalk( tf_nav_world::NearestReachableNode( feet, tf_bot_nav::kMask, m_edict ), node, m_lastWalkGoal, m_lastWalkAt, gpGlobals->time ) == tf_bot::WalkPlan::Straight )
 			return WalkTo( pl, point, dt, true );
@@ -176,6 +178,158 @@ bool CTfBot::WalkTo( CBasePlayer *pl, const Vector &point, float dt, bool direct
 	m_arrived = false;
 	StepWalk( pl, dt );
 	return m_arrived;
+}
+
+// P15cj: the goal node of a walk to `point`. The nearest node the straight probe reaches, as before, unless a zombie cannot use it: it lies in a part of the graph the bot cannot walk to (the island
+// node of a balcony the waypoint file never linked) or far below a target on higher ground; the nearest node the zombie can walk to (and, for higher ground, one within the climb reach below
+// the target) is taken then (tf_bot_climb::PickApproachNode). Other bots keep the old choice.
+int CTfBot::ApproachNode( const Vector &point, bool loose )
+{
+	const int old = loose ? tf_bot_nav::NodeNearPoint( point, 300.0f, m_edict ) : tf_nav_world::NearestReachableNode( point, tf_bot_nav::kMask, m_edict );
+	CBasePlayer *pl = Player();
+	if( !m_za.on || tf_bot_climb::Legacy() || !pl || !tf_bot_nav::Available())
+		return old;
+	const tf_nav::Graph &gr = tf_nav_world::Graph();
+	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+	const int own = tf_bot_nav::Component( tf_nav_world::NearestReachableNode( feet, tf_bot_nav::kMask, m_edict ));
+	const float targetZ = point.z - 36.0f;		// the point is a player's centre (a floor point is 36 u lower than a player's feet there: the window only widens)
+	const bool unwalkable = old < 0 || !tf_bot_zombie_server::ComponentReaches( own, tf_bot_nav::Component( old ));
+	const bool tooLow = old >= 0 && gr.At( old ).floor.z < targetZ - tf_bot_climb::kClimbCrouchMaxU;
+	if( !unwalkable && !tooLow )
+		return old;
+	int cand[32];
+	tf_bot_climb::NodeCand nc[32];
+	const tf_nav::Vec3 at = tf_nav_world::FromVector( Vector( point.x, point.y, targetZ ));
+	const int n = gr.NearestCandidates( at, tf_bot_nav::kMask, tf_bot_climb::kApproachMaxU, cand, 32 );
+	for( int i = 0; i < n; i++ )
+	{
+		const tf_nav::Node &nd = gr.At( cand[i] );
+		nc[i] = { tf_nav::Dist2( at, nd.floor ), nd.floor.z, tf_nav::Dist3( at, nd.floor ), tf_bot_zombie_server::ComponentReaches( own, tf_bot_nav::Component( cand[i] )) };
+	}
+	const int pick = tf_bot_climb::PickApproachNode( nc, n, targetZ );
+	const int node = pick >= 0 ? cand[pick] : old;
+	if( node != old && gpGlobals->time >= m_climbLogAt )
+	{
+		m_climbLogAt = gpGlobals->time + 2.0f;
+		ALERT( at_console, "TFBOTZ approach bot=%d goal=%d old=%d why=%s target-z=%.0f node-z=%.0f\n", m_index, node, old, unwalkable ? "unwalkable-part" : "below-the-target", targetZ, node >= 0 ? gr.At( node ).floor.z : 0.0f );
+	}
+	return node;
+}
+
+// P15cj: the last leg up a ledge: walk straight at the target; at the ledge (tf_nav_world::TakeoffReady, as on a jump link) jump, and duck in the air for a crouch-jump. A climb that has not
+// raised the feet by kClimbGainU in kClimbGiveUpS is dropped for kClimbPauseS (the normal chase goes on).
+bool CTfBot::ClimbStep( CBasePlayer *pl, const Vector &targetFeet, bool crouchJump, float dt )
+{
+	const float now = gpGlobals->time;
+	if( now < m_climbOffUntil )
+		return false;
+	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+	const bool onGround = FBitSet( pl->pev->flags, FL_ONGROUND ) != 0;
+	if( m_climbRefAt < 0.0f || now - m_climbLastAt > 1.0f )
+	{
+		m_climbRef = feet.z;
+		m_climbRefAt = now;
+		m_climbs++;
+		ALERT( at_console, "TFBOTZ climb bot=%d start kind=%s rise=%.0f flat=%.0f\n", m_index, crouchJump ? "crouch-jump" : "jump", targetFeet.z - feet.z, ( targetFeet - feet ).Length2D());
+	}
+	m_climbLastAt = now;
+	if( onGround && feet.z >= m_climbRef + tf_bot_climb::kClimbGainU )
+	{
+		m_climbRef = feet.z;
+		m_climbRefAt = now;
+	}
+	else if( now - m_climbRefAt > tf_bot_climb::kClimbGiveUpS )
+	{
+		m_climbOffUntil = now + tf_bot_climb::kClimbPauseS;
+		m_climbRefAt = -1.0f;
+		m_climbGiveUps++;
+		ALERT( at_console, "TFBOTZ climb bot=%d give-up rise=%.0f flat=%.0f (it chases on the normal way for %.0f s)\n", m_index, targetFeet.z - feet.z, ( targetFeet - feet ).Length2D(), tf_bot_climb::kClimbPauseS );
+		return false;
+	}
+	Vector d = targetFeet - feet;
+	d.z = 0.0f;
+	const float moveYaw = d.Length() > 2.0f ? atan2f( d.y, d.x ) * kRad2Deg : m_viewYaw;
+	float fwd, side;
+	const float speed = pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed;
+	MoveFromDirection( m_viewYaw, moveYaw, speed, fwd, side );
+	int navStyle = crouchJump ? 7 : 3;
+	if( onGround && !tf_nav_world::TakeoffReady( pl->edict(), feet, targetFeet, crouchJump, true, pl->pev->velocity.Length2D()))
+		navStyle = 0;		// not at the ledge yet: walk on, the jump comes at the ledge
+	m_capFree = true;
+	Send( pl, fwd, side, 0.0f, ButtonsFor( navStyle, onGround, false, false, false, false ), dt );
+	return true;
+}
+
+// P15cj: a stack of crates, steps or balconies the waypoint file never linked: the floors 20 to 62 u above the feet within 2.4 m, on the target's side, are probed (a trace down, the standing hull
+// clear on it); the one that brings the zombie nearest the target is the next ledge (tf_bot_climb::PickLedge). Looked for at 5 Hz.
+bool CTfBot::FindLedge( CBasePlayer *pl, const Vector &targetFeet, Vector &landing )
+{
+	const float now = gpGlobals->time;
+	if( now - m_ledgeFoundAt < 0.2f )
+	{
+		landing = m_ledgeAt;
+		return m_ledgeOk;
+	}
+	m_ledgeFoundAt = now;
+	m_ledgeOk = false;
+	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+	const float base = atan2f( targetFeet.y - feet.y, targetFeet.x - feet.x );
+	static const float kOff[] = { 0.0f, 25.0f, -25.0f, 50.0f, -50.0f, 80.0f, -80.0f, 110.0f, -110.0f };
+	static const float kDist[] = { 40.0f, 64.0f, 96.0f };
+	tf_bot_climb::LedgeCand lc[27];
+	Vector at[27];
+	int n = 0;
+	const float cur = ( targetFeet - feet ).Length();
+	for( float off : kOff )
+		for( float d : kDist )
+		{
+			const float a = base + off / kRad2Deg;
+			const Vector p( feet.x + cosf( a ) * d, feet.y + sinf( a ) * d, feet.z );
+			TraceResult tr;
+			UTIL_TraceLine( Vector( p.x, p.y, feet.z + tf_bot_climb::kClimbCrouchMaxU + 8.0f ), Vector( p.x, p.y, feet.z + tf_bot_climb::kClimbMinU - 4.0f ), ignore_monsters, pl->edict(), &tr );
+			if( tr.fStartSolid || tr.flFraction >= 1.0f || tr.vecPlaneNormal.z < 0.7f )
+				continue;
+			const Vector floor = tr.vecEndPos;
+			TraceResult hull;
+			UTIL_TraceHull( floor + Vector( 0, 0, 37.0f ), floor + Vector( 0, 0, 38.0f ), ignore_monsters, human_hull, pl->edict(), &hull );
+			lc[n] = { floor.z - feet.z, ( targetFeet - floor ).Length(), !hull.fStartSolid && !hull.fAllSolid && hull.flFraction >= 1.0f };
+			at[n] = floor;
+			n++;
+		}
+	const int pick = tf_bot_climb::PickLedge( lc, n, cur );
+	if( pick >= 0 )
+	{
+		m_ledgeAt = at[pick];
+		m_ledgeOk = true;
+		landing = at[pick];
+	}
+	return m_ledgeOk;
+}
+
+// P15cj: right under a target higher than any jump reaches and with no way on the graph: the zombie faces it and hops (a rounded ledge height, or a crate the waypoint file never linked), it never stands idle.
+void CTfBot::HopUnderStep( CBasePlayer *pl, const Vector &targetFeet, float dt )
+{
+	const float now = gpGlobals->time;
+	const Vector feet = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+	Vector d = targetFeet - feet;
+	d.z = 0.0f;
+	const float len = d.Length();
+	const float moveYaw = len > 2.0f ? atan2f( d.y, d.x ) * kRad2Deg : m_viewYaw;
+	float fwd = 0.0f, side = 0.0f;
+	if( len > 24.0f )
+		MoveFromDirection( m_viewYaw, moveYaw, pl->pev->maxspeed > 1.0f ? pl->pev->maxspeed : tf_speed::kBaseMaxSpeed, fwd, side );
+	const bool onGround = FBitSet( pl->pev->flags, FL_ONGROUND ) != 0;
+	unsigned short buttons = 0;
+	if( onGround && now - m_hopAt > 1.2f )
+	{
+		m_hopAt = now;
+		m_hops++;
+		buttons |= kBtnJump;
+	}
+	else if( !onGround )
+		buttons |= kBtnDuck;
+	m_capFree = true;
+	Send( pl, fwd, side, 0.0f, buttons, dt );
 }
 
 // ---- the 10 Hz decision: target, tasks, weapon ----
@@ -880,8 +1034,41 @@ void CTfBot::MeleeFightStep( CBasePlayer *pl, const Entry &te, float dt )
 	}
 	if( out.approach && !m_stand )
 	{
+		// P15cj: a target on higher ground is not chased straight (the zombie stood at the foot of the crate or the balcony): the last leg is a climb, else the waypoint path
+		const Vector feetNow = pl->pev->origin + Vector( 0, 0, pl->pev->mins.z );
+		const Vector tFeet( point.x, point.y, ( tgt && !FNullEnt( tgt ) ) ? tgt->v.origin.z + tgt->v.mins.z : point.z - 36.0f );
+		const float rise = tFeet.z - feetNow.z, flat = ( tFeet - feetNow ).Length2D();
+		const tf_bot_climb::ClimbKind ck = ( m_za.on && !tf_bot_climb::Legacy()) ? tf_bot_climb::ClimbFor( flat, rise ) : tf_bot_climb::ClimbKind::None;
+		if(( ck == tf_bot_climb::ClimbKind::Jump || ck == tf_bot_climb::ClimbKind::CrouchJump ) && ClimbStep( pl, tFeet, ck == tf_bot_climb::ClimbKind::CrouchJump, dt ))
+			return;
+		if( ck == tf_bot_climb::ClimbKind::TooHigh && !m_follower.Active() && now >= m_climbOffUntil )
+		{
+			Vector ledge;
+			if( FindLedge( pl, tFeet, ledge ))
+			{
+				// the next ledge toward him (a stack of crates, a stair of balconies): climbed like the last leg, then the next one is looked for
+				const float lr = ledge.z - feetNow.z;
+				if( now >= m_climbLogAt )
+				{
+					m_climbLogAt = now + 1.0f;
+					m_ledges++;
+					ALERT( at_console, "TFBOTZ ledge bot=%d rise=%.0f to-target=%.0f (his rise %.0f, across %.0f)\n", m_index, lr, ( tFeet - ledge ).Length(), rise, flat );
+				}
+				if( ClimbStep( pl, ledge, lr > tf_bot_climb::kStandJumpU, dt ))
+					return;
+			}
+		}
+		if( ck == tf_bot_climb::ClimbKind::TooHigh && !m_follower.Active() && tf_bot_nav::Available())
+		{
+			const int goal = ApproachNode( point, false ), here = tf_nav_world::NearestReachableNode( feetNow, tf_bot_nav::kMask, m_edict );
+			if( goal < 0 || goal == here || flat < 100.0f )
+			{
+				HopUnderStep( pl, tFeet, dt );		// the way ends under him: no standing idle
+				return;
+			}
+		}
 		bool clear = false;
-		if( dist < kMeleeChaseDirect )
+		if( dist < kMeleeChaseDirect && ( !m_za.on || tf_bot_climb::Legacy() || tf_bot_climb::ChaseDirectOk( rise )))
 		{
 			TraceResult tr;
 			UTIL_TraceLine( eye, point, dont_ignore_monsters, pl->edict(), &tr );
