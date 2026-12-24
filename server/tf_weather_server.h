@@ -37,6 +37,9 @@ int WeatherFogByte( void );	// the density byte of the active plan's fog (tf_wea
 bool FogCulls( struct edict_s *host, struct edict_s *ent, int player, int hostflags, bool havePvs );
 bool FogCullsAt( struct edict_s *host, const Vector &viewOrigin, struct edict_s *ent, int player, int hostflags, bool havePvs, float &dist, float &cullDist );	// the pure part (the test build probes it)
 const tf_weather_rules::Bans &MapBans( void );	// the per-map data file result for this map (urban for P15ck.3)
+// P15ck.9: the bans of ANY map (the end-of-match vote offers the winning map's rows): the same data file, loaded when it is not yet; no bans for an unknown map or a missing file
+tf_weather_choice::Bans BansFor( const char *mapBaseName );
+bool HostWeatherOff( void );	// the host's tf_weather is Off (the vote has no Weather stage then)
 // D2.9 for P15ck.3: tell the module which sky it wrote into sv_skyname, so the next map without a skyname key does not take it for its own
 void NoteSkyWritten( const char *written );
 // P15ck.3: the sky the plan shows (tf_weather_skies): the installed slot name, or "" for the map's own sky

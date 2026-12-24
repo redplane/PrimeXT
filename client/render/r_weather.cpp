@@ -26,19 +26,42 @@ GNU General Public License for more details.
 #include "gl_debug.h"
 #include "matrix.h"
 #include <mathlib.h>
+#include "r_efx.h"
+#include "tf_weather_client.h"
+#include "tf_weather_columns.h"
+#include "tf_weather_sound.h"
+#ifdef TF_DEV_TESTS
+#include <chrono>
+#endif
 
 void WaterLandingEffect( cl_drip *drip );
 void ParseRainFile( void );
 
-struct
+struct RainSettings
 {
 	int	dripsPerSecond;
 	float	distFromPlayer;
 	float	windX, windY;
 	float	randX, randY;
-	int	weatherMode;	// 0 - snow, 1 - rain
+	int	weatherMode;	// 0 - rain, 1 - snow (MODE_RAIN, MODE_SNOW)
 	float	globalHeight;
-} Rain;
+};
+
+RainSettings Rain;
+static RainSettings g_mapRain;	// the map's own env_rain / rain file values, kept while the weather plan's precipitation drives Rain (P15ck.5)
+static bool g_tfActive = false;
+static float g_tfSizeScale = 1.0f;	// the plan's snowflake size scale while g_tfActive
+static float g_tfAlphaScale = 1.0f;	// the plan's drop opacity scale while g_tfActive
+static int g_statSpawned = 0, g_statDropped = 0, g_statSpawnedLast = 0, g_statDroppedLast = 0;
+static double g_statNext = 0.0;
+#ifdef TF_DEV_TESTS
+static cvar_t *tf_dev_weather_cells = NULL;
+static double g_fpsStart = 0.0, g_fpsLength = 0.0;
+static int g_fpsFrames = 0;
+static double g_fpsProcessMs = 0.0, g_fpsDrawMs = 0.0;	// CPU time spent in ProcessRain / the draw calls during the measurement
+static cvar_t *tf_dev_weather_size = NULL;
+static cvar_t *tf_dev_weather_drips = NULL, *tf_dev_weather_radius = NULL, *tf_dev_weather_alpha = NULL;	// tuning overrides (0 = the plan's value / 1)
+#endif
 
 MemBlock<cl_drip>	g_dripsArray( MAXDRIPS );
 MemBlock<cl_rainfx>	g_fxArray( MAXFX );
@@ -58,6 +81,219 @@ static byte	m_colorarray[MAX_RAIN_VERTICES][4];
 static Vector2D	m_coordsarray[MAX_RAIN_VERTICES];
 static word	m_indexarray[MAX_RAIN_INDICES];
 static int	m_iNumVerts, m_iNumIndex;
+
+static void ClearDrips( void )
+{
+	g_dripsArray.Clear();
+	dripcounter = 0;
+}
+
+bool R_WeatherTfActive( void ) { return g_tfActive; }
+
+/*
+=================================
+R_SetWeatherParams
+
+P15ck.5: the weather plan's rain or snow takes over (nullptr gives control back to the map's env_rain)
+=================================
+*/
+void R_SetWeatherParams( const RainParams *p )
+{
+	if( p )
+	{
+		if( !g_tfActive )
+		{
+			g_mapRain = Rain;
+			g_tfActive = true;
+			ClearDrips();
+		}
+		else if( p->mode != Rain.weatherMode )
+			ClearDrips();	// rain to snow (a forced plan): no flakes falling as rain
+
+		Rain.dripsPerSecond = p->dripsPerSecond;
+		Rain.distFromPlayer = p->distFromPlayer;
+		Rain.windX = p->windX;
+		Rain.windY = p->windY;
+		Rain.randX = p->randX;
+		Rain.randY = p->randY;
+		Rain.weatherMode = p->mode;
+		g_tfAlphaScale = p->alphaScale;
+		g_tfSizeScale = p->sizeScale;
+		Rain.globalHeight = RI->view.origin.z + tf_weather_precip::kDropHeight;
+	}
+	else if( g_tfActive )
+	{
+		Rain = g_mapRain;
+		g_tfActive = false;
+		ClearDrips();
+	}
+}
+
+/*
+=================================
+R_WeatherDropFrom
+
+One candidate drop. Every trace is world-only: a player, a bot or a ghost never stops a drop.
+=================================
+*/
+bool R_WeatherDropFrom( float x, float y, float viewZ, bool tf, float xDelta, float yDelta, Vector &start, float &deathHeight, bool &inWater )
+{
+	const float speed = ( Rain.weatherMode == MODE_RAIN ) ? DRIPSPEED : SNOWSPEED;
+	const float falltime = 4096.0f / speed;	// the trace follows the drop's own path down 4096 u
+
+	float startZ = Rain.globalHeight;
+	if( tf )
+	{
+		float skyZ = 0.0f;
+		if( tf_weather_columns::Resolve( x, y, viewZ, skyZ ) != tf_weather_columns::Cell::Open )
+			return false;	// a roof, a tunnel, a solid, or a column that waits to be resolved: no drop
+		startZ = Q_min( skyZ, viewZ + tf_weather_precip::kDropHeight );
+	}
+
+	start = Vector( x, y, startZ );
+	Vector vecEnd( falltime * xDelta, falltime * yDelta, -4096.0f );
+
+	pmtrace_t pmtrace;
+
+	// FIXME: use VisTraceLine instead to handle func_water
+	gEngfuncs.pEventAPI->EV_SetTraceHull( 2 );
+	gEngfuncs.pEventAPI->EV_PlayerTrace( start, start + vecEnd, PM_WORLD_ONLY, -1, &pmtrace );
+
+	if( pmtrace.startsolid || pmtrace.allsolid )
+		return false; // drip cannot be placed
+
+	// falling to water?
+	int contents = POINT_CONTENTS( pmtrace.endpos );
+	inWater = false;
+
+	if( contents == CONTENTS_WATER )
+	{
+		int waterEntity = WATER_ENTITY( pmtrace.endpos );
+		if( waterEntity > 0 )
+		{
+			cl_entity_t *pwater = GET_ENTITY( waterEntity );
+
+			if( pwater && ( pwater->model != NULL ))
+			{
+				deathHeight = pwater->curstate.maxs.z - 1.0f;
+				inWater = true;
+
+				if( !Mod_BoxVisible( pwater->curstate.mins, pwater->curstate.maxs, Mod_GetCurrentVis( )))
+					inWater = false; // not error, just water out of PVS
+			}
+			else
+			{
+				ALERT( at_error, "rain: can't get water entity\n");
+				return false;
+			}
+		}
+		else
+		{
+			ALERT( at_error, "rain: water is not func_water entity\n");
+			return false;
+		}
+	}
+	else
+	{
+		deathHeight = pmtrace.endpos.z;
+	}
+
+	// just in case..
+	if( deathHeight > start.z )
+	{
+		ALERT( at_error, "rain: can't create drip in water\n");
+		return false;
+	}
+	return true;
+}
+
+/*
+=================================
+TF_FrameUpdate
+
+P15ck.5, once per frame: the plan's precipitation and the loops follow the server's plan (single-player and an Off server have no plan: the map's env_rain works as before)
+=================================
+*/
+#ifdef TF_DEV_TESTS
+// tf_dev_weather_cells 1: the resolved cells around the viewer as vertical lines, green Open and red Closed (an Unknown cell is not drawn)
+static void TF_DrawCells( void )
+{
+	namespace tc = tf_weather_columns;
+	const tc::Grid &g = tc::GridRef();
+	int index;
+	if( !tc::CellOf( g, RI->view.origin.x, RI->view.origin.y, index ))
+		return;
+	const int cx = index % g.nx, cy = index / g.nx;
+	for( int dy = -8; dy <= 8; dy++ )
+	{
+		for( int dx = -8; dx <= 8; dx++ )
+		{
+			const int xx = cx + dx, yy = cy + dy;
+			if( xx < 0 || yy < 0 || xx >= g.nx || yy >= g.ny )
+				continue;
+			const int i = yy * g.nx + xx;
+			const tc::Cell st = (tc::Cell)g.cells[i];
+			if( st == tc::Cell::Unknown )
+				continue;
+			float x, y;
+			tc::CellCenter( g, i, x, y );
+			const float z0 = RI->view.origin.z - 40.0f;
+			float a[3] = { x, y, z0 }, b[3] = { x, y, z0 + ( st == tc::Cell::Open ? 48.0f : 24.0f ) };
+			gEngfuncs.pEfxAPI->R_ParticleLine( a, b, st == tc::Cell::Open ? 0 : 255, st == tc::Cell::Open ? 255 : 0, 0, 0.05f );
+		}
+	}
+}
+#endif
+
+static void TF_FrameUpdate( void )
+{
+	if( rain_timedelta == 0 )
+		return;	// a second scene pass of the same frame
+
+#ifdef TF_DEV_TESTS
+	if( g_fpsLength > 0.0 )
+	{
+		if( g_fpsFrames == 0 ) g_fpsStart = rain_curtime;
+		g_fpsFrames++;
+		if( rain_curtime - g_fpsStart >= g_fpsLength )
+		{
+			gEngfuncs.Con_Printf( "TFWEATHERFPS frames=%d seconds=%.2f fps=%.1f tf=%d drops=%d weather_cpu_ms_per_frame=%.3f (spawn+update %.3f, draw %.3f) frame_ms=%.3f\n", g_fpsFrames, rain_curtime - g_fpsStart, (double)g_fpsFrames / ( rain_curtime - g_fpsStart ), g_tfActive ? 1 : 0, dripcounter,
+				( g_fpsProcessMs + g_fpsDrawMs ) / g_fpsFrames, g_fpsProcessMs / g_fpsFrames, g_fpsDrawMs / g_fpsFrames, 1000.0 * ( rain_curtime - g_fpsStart ) / g_fpsFrames );
+			g_fpsProcessMs = g_fpsDrawMs = 0.0;
+			g_fpsLength = 0.0;
+			g_fpsFrames = 0;
+		}
+	}
+#endif
+
+	tf_weather_columns::BeginFrame();
+
+	RainParams p;
+	const bool tf = tf_weather_client::Active() && tf_weather_precip::ParamsFor( tf_weather_client::Current(), p );
+#ifdef TF_DEV_TESTS
+	if( tf && tf_dev_weather_drips && tf_dev_weather_drips->value > 0 ) p.dripsPerSecond = (int)tf_dev_weather_drips->value;
+	if( tf && tf_dev_weather_radius && tf_dev_weather_radius->value > 0 ) p.distFromPlayer = tf_dev_weather_radius->value;
+#endif
+	R_SetWeatherParams( tf ? &p : NULL );
+
+	float open = 0.0f;
+	if( tf )
+		open = tf_weather_columns::Openness( RI->view.origin.x, RI->view.origin.y, RI->view.origin.z );
+	const float org[3] = { RI->view.origin.x, RI->view.origin.y, RI->view.origin.z };
+	tf_weather_sound::Frame( tf_weather_client::Current(), tf, open, (float)rain_timedelta, org );
+#ifdef TF_DEV_TESTS
+	if( tf && tf_dev_weather_cells && tf_dev_weather_cells->value )
+		TF_DrawCells();
+#endif
+
+	if( rain_curtime >= g_statNext )
+	{
+		g_statNext = rain_curtime + 1.0;
+		g_statSpawnedLast = g_statSpawned;
+		g_statDroppedLast = g_statDropped;
+		g_statSpawned = g_statDropped = 0;
+	}
+}
 
 /*
 =================================
@@ -80,6 +316,8 @@ void ProcessRain( void )
 		ParseRainFile();
 		return;
 	}
+
+	TF_FrameUpdate();
 
 	if(( !Rain.dripsPerSecond && g_dripsArray.IsClear( )) || rain_timedelta > 0.1f )
 	{
@@ -154,18 +392,11 @@ void ProcessRain( void )
 	}
 
 	int maxDelta; // maximum height randomize distance
-	float falltime;
 
 	if( Rain.weatherMode == MODE_RAIN )
-	{
 		maxDelta = DRIPSPEED * rain_timedelta; // for rain
-		falltime = (Rain.globalHeight + 4096) / DRIPSPEED;
-	}
 	else
-	{
 		maxDelta = SNOWSPEED * rain_timedelta; // for snow
-		falltime = (Rain.globalHeight + 4096) / SNOWSPEED;
-	}
 
 	while( rain_nextspawntime < rain_curtime )
 	{
@@ -177,76 +408,23 @@ void ProcessRain( void )
 		// check for overflow
 		if( dripcounter < MAXDRIPS )
 		{
+			Vector vecStart;
 			float deathHeight = 0.0f;
-			Vector vecStart, vecEnd;
+			bool inWater = false;
 
-			vecStart[0] = RANDOM_FLOAT( RI->view.origin.x - Rain.distFromPlayer, RI->view.origin.x + Rain.distFromPlayer );
-			vecStart[1] = RANDOM_FLOAT( RI->view.origin.y - Rain.distFromPlayer, RI->view.origin.y + Rain.distFromPlayer );
-			vecStart[2] = Rain.globalHeight;
+			const float x = RANDOM_FLOAT( RI->view.origin.x - Rain.distFromPlayer, RI->view.origin.x + Rain.distFromPlayer );
+			const float y = RANDOM_FLOAT( RI->view.origin.y - Rain.distFromPlayer, RI->view.origin.y + Rain.distFromPlayer );
+			const float xDelta = Rain.windX + RANDOM_FLOAT( Rain.randX * -1, Rain.randX );
+			const float yDelta = Rain.windY + RANDOM_FLOAT( Rain.randY * -1, Rain.randY );
 
-			float xDelta = Rain.windX + RANDOM_FLOAT( Rain.randX * -1, Rain.randX );
-			float yDelta = Rain.windY + RANDOM_FLOAT( Rain.randY * -1, Rain.randY );
-
-			// find a point at bottom of map
-			vecEnd[0] = falltime * xDelta;
-			vecEnd[1] = falltime * yDelta;
-			vecEnd[2] = -4096;
-
-			pmtrace_t pmtrace;
-			int contents = CONTENTS_EMPTY;
-
-			// FIXME: use VisTraceLine instead to handle func_water
-			gEngfuncs.pEventAPI->EV_SetTraceHull( 2 );
-			gEngfuncs.pEventAPI->EV_PlayerTrace( vecStart, vecStart + vecEnd, PM_STUDIO_IGNORE, -1, &pmtrace );
-
-			// falling to water?
-			contents = POINT_CONTENTS( pmtrace.endpos );
-
-			if( pmtrace.startsolid || pmtrace.allsolid )
+			if( !R_WeatherDropFrom( x, y, RI->view.origin.z, g_tfActive, xDelta, yDelta, vecStart, deathHeight, inWater ))
 			{
+				g_statDropped++;
 				if( cl_debug_rain->value )
 					debug_dropped++;
-				continue; // drip cannot be placed
-			}
-
-			if( contents == CONTENTS_WATER )
-			{
-				int waterEntity = WATER_ENTITY( pmtrace.endpos );
-				if( waterEntity > 0 )
-				{
-					cl_entity_t *pwater = GET_ENTITY( waterEntity );
-
-					if( pwater && ( pwater->model != NULL ))
-					{
-						deathHeight = pwater->curstate.maxs.z - 1.0f;
-
-						if( !Mod_BoxVisible( pwater->curstate.mins, pwater->curstate.maxs, Mod_GetCurrentVis( )))
-							contents = CONTENTS_EMPTY; // not error, just water out of PVS
-					}
-					else
-					{
-						ALERT( at_error, "rain: can't get water entity\n");
-						continue;
-					}
-				}
-				else
-				{
-					ALERT( at_error, "rain: water is not func_water entity\n");
-					continue;
-				}
-			}
-			else
-			{
-				deathHeight = pmtrace.endpos.z;
-			}
-
-			// just in case..
-			if( deathHeight > vecStart.z )
-			{
-				ALERT( at_error, "rain: can't create drip in water\n");
 				continue;
 			}
-
+			g_statSpawned++;
 
 			cl_drip *newClDrip = g_dripsArray.Allocate();
 
@@ -256,22 +434,23 @@ void ProcessRain( void )
 				ALERT( at_error, "rain: failed to allocate object!\n" );
 				return;
 			}
-			
+
+			newClDrip->startZ = vecStart.z;
 			vecStart.z -= RANDOM_FLOAT( 0, maxDelta ); // randomize a bit
-			
+
 			newClDrip->alpha = RANDOM_FLOAT( 0.12f, 0.2f );
+			if( g_tfActive ) newClDrip->alpha = Q_min( 1.0f, newClDrip->alpha * g_tfAlphaScale );
+#ifdef TF_DEV_TESTS
+			if( tf_dev_weather_alpha && tf_dev_weather_alpha->value > 0.0f && g_tfActive ) newClDrip->alpha = Q_min( 1.0f, newClDrip->alpha * tf_dev_weather_alpha->value );
+#endif
 			newClDrip->origin = vecStart;
-			
+
 			newClDrip->xDelta = xDelta;
 			newClDrip->yDelta = yDelta;
-	
+
 			newClDrip->birthTime = rain_curtime; // store time when it was spawned
 			newClDrip->minHeight = deathHeight;
-
-			if( contents == CONTENTS_WATER )
-				newClDrip->landInWater = 1;
-			else
-				newClDrip->landInWater = 0;
+			newClDrip->landInWater = inWater ? 1 : 0;
 
 			// add to first place in chain
 			dripcounter++;
@@ -380,6 +559,10 @@ void R_ResetWeather( void )
 	dripcounter = 0;
 	fxcounter = 0;
 
+	// P15ck.5: a new map: the column cache is freed and the loops stop
+	tf_weather_columns::Reset();
+	tf_weather_sound::Stop();
+
 	R_InitWeather();
 }
 
@@ -392,7 +575,16 @@ initialze system
 void R_InitWeather( void )
 {
 	cl_debug_rain = CVAR_REGISTER( "cl_debug_rain", "0", 0 ); 
+#ifdef TF_DEV_TESTS
+	tf_dev_weather_cells = CVAR_REGISTER( "tf_dev_weather_cells", "0", 0 );
+	tf_dev_weather_size = CVAR_REGISTER( "tf_dev_weather_size", "0", 0 );
+	tf_dev_weather_drips = CVAR_REGISTER( "tf_dev_weather_drips", "0", 0 );
+	tf_dev_weather_radius = CVAR_REGISTER( "tf_dev_weather_radius", "0", 0 );
+	tf_dev_weather_alpha = CVAR_REGISTER( "tf_dev_weather_alpha", "1", 0 );	// multiplies the plan's own scale
+#endif
 	memset( &Rain, 0, sizeof( Rain ));
+	memset( &g_mapRain, 0, sizeof( g_mapRain ));
+	g_tfActive = false;
 
 	rain_nextspawntime = 0;
 	rain_oldtime = 0;
@@ -500,14 +692,17 @@ R_ParseRainMessage
 */
 void R_ParseRainMessage( void )
 {
-	Rain.dripsPerSecond = READ_SHORT();
-	Rain.distFromPlayer = READ_COORD();
-	Rain.windX = READ_COORD();
-	Rain.windY = READ_COORD();
-	Rain.randX = READ_COORD();
-	Rain.randY = READ_COORD();
-	Rain.weatherMode = READ_SHORT();
-	Rain.globalHeight= READ_COORD();
+	// P15ck.5: while the weather plan's rain or snow is on, the map's message is stored and applied when the plan has no precipitation again
+	RainSettings &dst = g_tfActive ? g_mapRain : Rain;
+
+	dst.dripsPerSecond = READ_SHORT();
+	dst.distFromPlayer = READ_COORD();
+	dst.windX = READ_COORD();
+	dst.windY = READ_COORD();
+	dst.randX = READ_COORD();
+	dst.randY = READ_COORD();
+	dst.weatherMode = READ_SHORT();
+	dst.globalHeight= READ_COORD();
 }
 
 //-----------------------------------------------------
@@ -543,8 +738,6 @@ void DrawRain( void )
 
 	gEngfuncs.pTriAPI->RenderMode( kRenderTransAdd );
 	
-	float visibleHeight = Rain.globalHeight - SNOWFADEDIST;
-
 	m_iNumVerts = m_iNumIndex = 0;
 
 	// go through drips list
@@ -639,12 +832,16 @@ void DrawRain( void )
 	}
 	else if( Rain.weatherMode == MODE_SNOW )
 	{ 
+		float flakeHalf = SNOW_SPRITE_HALFSIZE * ( g_tfActive ? g_tfSizeScale : 1.0f );
+#ifdef TF_DEV_TESTS
+		if( g_tfActive && tf_dev_weather_size && tf_dev_weather_size->value > 0.0f ) flakeHalf = SNOW_SPRITE_HALFSIZE * tf_dev_weather_size->value;
+#endif
 		const Vector up = RI->view.matrix.GetUp();
 		const Vector right = RI->view.matrix.GetRight();
 		while( Drip != NULL )
 		{
 			// cull invisible flakes
-			if( R_CullSphere( Drip->origin, SNOW_SPRITE_HALFSIZE + 1 ))
+			if( R_CullSphere( Drip->origin, flakeHalf + 1 ))
 			{
 				g_dripsArray.MoveNext();
 				Drip = g_dripsArray.GetCurrent();
@@ -665,9 +862,9 @@ void DrawRain( void )
 			// apply start fading effect
 			byte alpha;
 
-			if( Drip->origin.z <= visibleHeight )
+			if( Drip->origin.z <= Drip->startZ - SNOWFADEDIST )
 				alpha = Drip->alpha * 255;
-			else alpha = ((( Rain.globalHeight - Drip->origin.z ) / (float)SNOWFADEDIST ) * Drip->alpha) * 255;
+			else alpha = ((( Drip->startZ - Drip->origin.z ) / (float)SNOWFADEDIST ) * Drip->alpha) * 255;
 
 			// set left bottom corner
 			m_coordsarray[m_iNumVerts].x = 0.0f;
@@ -676,7 +873,7 @@ void DrawRain( void )
 			m_colorarray[m_iNumVerts][1] = 255;
 			m_colorarray[m_iNumVerts][2] = 255;
 			m_colorarray[m_iNumVerts][3] = alpha;
-			m_vertexarray[m_iNumVerts] = Drip->origin + right * SNOW_SPRITE_HALFSIZE + up * -SNOW_SPRITE_HALFSIZE;
+			m_vertexarray[m_iNumVerts] = Drip->origin + right * flakeHalf + up * -flakeHalf;
 			m_indexarray[m_iNumIndex++] = m_iNumVerts++;
 
 			// set left top corner
@@ -686,7 +883,7 @@ void DrawRain( void )
 			m_colorarray[m_iNumVerts][1] = 255;
 			m_colorarray[m_iNumVerts][2] = 255;
 			m_colorarray[m_iNumVerts][3] = alpha;
-			m_vertexarray[m_iNumVerts] = Drip->origin + right * SNOW_SPRITE_HALFSIZE + up * SNOW_SPRITE_HALFSIZE;
+			m_vertexarray[m_iNumVerts] = Drip->origin + right * flakeHalf + up * flakeHalf;
 			m_indexarray[m_iNumIndex++] = m_iNumVerts++;
 
 			// set right top corner
@@ -696,7 +893,7 @@ void DrawRain( void )
 			m_colorarray[m_iNumVerts][1] = 255;
 			m_colorarray[m_iNumVerts][2] = 255;
 			m_colorarray[m_iNumVerts][3] = alpha;
-			m_vertexarray[m_iNumVerts] = Drip->origin + right * -SNOW_SPRITE_HALFSIZE + up * SNOW_SPRITE_HALFSIZE;
+			m_vertexarray[m_iNumVerts] = Drip->origin + right * -flakeHalf + up * flakeHalf;
 			m_indexarray[m_iNumIndex++] = m_iNumVerts++;
 
 			// set right bottom corner
@@ -706,7 +903,7 @@ void DrawRain( void )
 			m_colorarray[m_iNumVerts][1] = 255;
 			m_colorarray[m_iNumVerts][2] = 255;
 			m_colorarray[m_iNumVerts][3] = alpha;
-			m_vertexarray[m_iNumVerts] = Drip->origin + right * -SNOW_SPRITE_HALFSIZE + up * -SNOW_SPRITE_HALFSIZE;
+			m_vertexarray[m_iNumVerts] = Drip->origin + right * -flakeHalf + up * -flakeHalf;
 			m_indexarray[m_iNumIndex++] = m_iNumVerts++;
 
 			g_dripsArray.MoveNext();
@@ -862,8 +1059,43 @@ void R_DrawWeather( void )
 		return;
 
 	GL_DEBUG_SCOPE();
+#ifdef TF_DEV_TESTS
+	if( g_fpsLength > 0.0 )
+	{
+		using clk = std::chrono::steady_clock;
+		const clk::time_point t0 = clk::now();
+		ProcessRain();
+		ProcessFXObjects();
+		const clk::time_point t1 = clk::now();
+		DrawRain();
+		DrawFXObjects();
+		const clk::time_point t2 = clk::now();
+		g_fpsProcessMs += std::chrono::duration<double, std::milli>( t1 - t0 ).count();
+		g_fpsDrawMs += std::chrono::duration<double, std::milli>( t2 - t1 ).count();
+		return;
+	}
+#endif
 	ProcessRain();
 	ProcessFXObjects();
 	DrawRain();
 	DrawFXObjects();
 }
+
+#ifdef TF_DEV_TESTS
+void R_WeatherFpsBegin( float seconds )
+{
+	g_fpsLength = seconds;
+	g_fpsFrames = 0;
+}
+
+void R_WeatherGetStats( WeatherStats &out )
+{
+	out.dripsAlive = dripcounter;
+	out.fxAlive = fxcounter;
+	out.spawnedLastSecond = g_statSpawnedLast;
+	out.droppedLastSecond = g_statDroppedLast;
+	out.mode = Rain.weatherMode;
+	out.dripsPerSecond = Rain.dripsPerSecond;
+	out.tfActive = g_tfActive;
+}
+#endif

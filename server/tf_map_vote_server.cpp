@@ -18,9 +18,12 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_map_vote.h"
 #include "tf_next_map.h"
 #include "tf_create_server.h"
+#include "tf_weather_server.h"
+#include "tf_weather_choice.h"
 #include <algorithm>
 #include <string>
 #include <vector>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -41,8 +44,8 @@ constexpr float kSendGap = 0.25f, kRefreshGap = 1.0f;
 struct State
 {
 	bool running = false;
-	Timeline tl = { 0, 0, 0, 0 };
-	Stage stage = Stage::None;	// the last stage entered
+	Timeline tl = { 0, 0, 0, 0, 0 };
+	Stage stage = Stage::None;	// the last stage entered (compare with Order(), never < or >)
 	std::vector<std::string> installed;
 	std::vector<GamePlay> plays;
 	GamePlay current = GamePlay::Default;
@@ -51,13 +54,20 @@ struct State
 	std::vector<std::string> options;	// of the stage being voted
 	std::string context;
 	int winner = -1;	// the winning option of the stage that just closed (1-based on the wire)
-	int votes[kMaxVoters + 1];	// by entity index: the option index, -1 = none
+	int votes[kMaxVoters + 1];	// by entity index: the option index, -1 = none (the Weather stage: the pick in the Time of day row)
+	int kindVotes[kMaxVoters + 1];	// the Weather stage: the pick in the Weather row (index in the kinds), -1 = none
 	bool gone[kMaxVoters + 1];	// disconnected during the vote
 	float lastSend = 0.0f;
 	bool dirty = false;
-	bool early[2] = { false, false };	// the stage (play, map) closed because every human had voted
+	bool early[3] = { false, false, false };	// the stage (play, map, weather) closed because every human had voted
 	std::string result[2];	// the winners by stage (play, map) for tf_test_mapvote check
 	std::string resultWhy[2];
+	// P15ck.9: the Weather stage (after the map; not run when the host's weather is Off)
+	bool weatherStage = false;
+	bool weatherOptions = false;	// the options being voted are the Weather rows (Time of day, then Weather)
+	WeatherChoices wc;		// the offered rows for the winning game play and map
+	std::string weatherVote;	// the handoff for the next map: "<time word> <kind word>" ("" = no weather stage ran)
+	std::string weatherWhy[2];	// the why of the time row and the kind row, for tf_test_mapvote check weather
 };
 State g;
 #ifdef TF_DEV_TESTS
@@ -68,8 +78,35 @@ float g_devLastNow = 0.0f;
 void ClearVotes( void )
 {
 	for( int i = 0; i <= kMaxVoters; i++ )
-		g.votes[i] = -1;
+		g.votes[i] = g.kindVotes[i] = -1;
 }
+
+bool VoteStage( Stage s ) { return s == Stage::Play || s == Stage::Map || s == Stage::Weather || s == Stage::Show; }	// the stages the players see
+float StageEnd( Stage s )
+{
+	switch( s )
+	{
+	case Stage::Play: return g.tl.playEnd;
+	case Stage::Map: return g.tl.mapEnd;
+	case Stage::Weather: return g.tl.weatherEnd;
+	default: return g.tl.showEnd;
+	}
+}
+Stage NextStage( Stage s )	// chronological (Weather = 6 sits between Map and Show)
+{
+	switch( s )
+	{
+	case Stage::None: return Stage::Result;
+	case Stage::Result: return Stage::Play;
+	case Stage::Play: return Stage::Map;
+	case Stage::Map: return Stage::Weather;
+	case Stage::Weather: return Stage::Show;
+	default: return Stage::Finished;
+	}
+}
+
+bool InWeather( void ) { return g.weatherOptions; }	// the options on screen are the two Weather rows (set while the stage is open, not at the moment the map stage is closed)
+int TimeCount( void ) { return InWeather() ? (int)g.wc.times.size() : 0; }	// the first options of the Weather stage are the Time of day row
 
 bool IsBot( const CBasePlayer *pl ) { return pl && FBitSet( pl->pev->flags, FL_FAKECLIENT ); }
 
@@ -88,7 +125,12 @@ int CountHumans( int *voted )
 		if( IsHuman( i ))
 		{
 			humans++;
-			if( g.votes[i] >= 0 && g.votes[i] < (int)g.options.size())
+			if( InWeather())
+			{
+				if( g.votes[i] >= 0 && g.votes[i] < (int)g.wc.times.size() && g.kindVotes[i] >= 0 && g.kindVotes[i] < (int)g.wc.kinds.size())
+					v++;	// he has picked both rows
+			}
+			else if( g.votes[i] >= 0 && g.votes[i] < (int)g.options.size())
 				v++;
 		}
 	if( voted )
@@ -96,13 +138,26 @@ int CountHumans( int *voted )
 	return humans;
 }
 
+// counts[0..options): the Weather stage lists the Time of day row first, then the Weather row
 void Counts( int *counts )
 {
-	for( size_t k = 0; k < g.options.size() && k < (size_t)kMaxOptions; k++ )
+	for( size_t k = 0; k < g.options.size() && k < (size_t)kMaxWeatherOptions; k++ )
 		counts[k] = 0;
+	const int t = TimeCount();
 	for( int i = 1; i <= gpGlobals->maxClients && i <= kMaxVoters; i++ )
-		if( IsHuman( i ) && g.votes[i] >= 0 && g.votes[i] < (int)g.options.size())
+	{
+		if( !IsHuman( i ))
+			continue;
+		if( InWeather())
+		{
+			if( g.votes[i] >= 0 && g.votes[i] < t )
+				counts[g.votes[i]]++;
+			if( g.kindVotes[i] >= 0 && t + g.kindVotes[i] < (int)g.options.size())
+				counts[t + g.kindVotes[i]]++;
+		}
+		else if( g.votes[i] >= 0 && g.votes[i] < (int)g.options.size())
 			counts[g.votes[i]]++;
+	}
 }
 
 std::string Names( const std::vector<std::string> &v )
@@ -125,13 +180,16 @@ void SendTo( CBasePlayer *pl, Stage s, float now, bool strings )
 {
 	if( !pl || IsBot( pl ))
 		return;
-	int counts[kMaxOptions] = {};
+	int counts[kMaxWeatherOptions] = {};
 	Counts( counts );
 	float end = g.tl.showEnd;
 	if( s == Stage::Play ) end = g.tl.playEnd;
 	else if( s == Stage::Map ) end = g.tl.mapEnd;
+	else if( s == Stage::Weather ) end = g.tl.weatherEnd;
 	const int idx = ENTINDEX( pl->edict());
-	const int mine = ( idx >= 1 && idx <= kMaxVoters && g.votes[idx] >= 0 ) ? g.votes[idx] + 1 : 0;
+	int mine = ( idx >= 1 && idx <= kMaxVoters && g.votes[idx] >= 0 ) ? g.votes[idx] + 1 : 0;
+	if( s == Stage::Weather )	// the two picks in one byte (tf_map_vote::PackWeatherVote)
+		mine = ( idx >= 1 && idx <= kMaxVoters ) ? PackWeatherVote( g.votes[idx] >= 0 ? g.votes[idx] + 1 : 0, g.kindVotes[idx] >= 0 ? g.kindVotes[idx] + 1 : 0 ) : 0;
 	unsigned char buf[192];
 	const int n = (int)g.options.size();
 	const int len = Encode( s, end - now, mine, g.winner >= 0 ? g.winner + 1 : 0, counts, n, strings ? &g.context : nullptr, strings ? &g.options : nullptr, buf, (int)sizeof( buf ));
@@ -224,10 +282,84 @@ void EnterMap( float now )
 	Broadcast( Stage::Map, now, true );
 }
 
-void EnterShow( float now )
+// the map stage is over (the Weather stage or the Show stage follows): the winning map
+void FinishMap( void )
 {
 	Close( 1, Stage::Map, g.early[1] ? "all-voted" : "time" );
 	g.winnerMap = g.winner >= 0 && g.winner < (int)g.options.size() ? g.options[g.winner] : "";
+}
+
+std::vector<std::string> WeatherLabels( void )
+{
+	std::vector<std::string> o;
+	for( tf_weather_choice::HostTime t : g.wc.times )
+		o.push_back( tf_weather_choice::Label( t ));
+	for( tf_weather_choice::HostKind k : g.wc.kinds )
+		o.push_back( tf_weather_choice::Label( k ));
+	return o;
+}
+
+// P15ck.9: the third stage: Time of day and Weather, each with Random, for the winning game play and the winning map
+void EnterWeather( float now )
+{
+	FinishMap();
+	const tf_weather_choice::Bans bans = tf_weather_server::BansFor( g.winnerMap.c_str());
+	g.wc = WeatherOptions( g.winnerPlay, bans );
+	g.options = WeatherLabels();
+	g.context = WeatherContext( g.winnerMap, (int)g.wc.times.size());
+	g.winner = -1;
+	ClearVotes();
+	g.weatherOptions = true;
+	std::string times, kinds;
+	for( size_t i = 0; i < g.wc.times.size(); i++ )
+		times += ( i ? "," : "" ) + std::string( tf_weather_choice::SettingWord( g.wc.times[i] ));
+	for( size_t i = 0; i < g.wc.kinds.size(); i++ )
+		kinds += ( i ? "," : "" ) + std::string( tf_weather_choice::SettingWord( g.wc.kinds[i] ));
+	ALERT( at_console, "TFVOTE stage=weather map=%s play=%s times=%s kinds=%s seconds=%.0f\n", g.winnerMap.c_str(), tf_create_server::GamePlayName( g.winnerPlay ), times.c_str(), kinds.c_str(), g.tl.weatherEnd - now );
+	Broadcast( Stage::Weather, now, true );
+}
+
+// the Weather stage is over: the two rows are tallied separately; the result is the one-shot value the next map load reads (tf_weather_vote)
+void FinishWeather( void )
+{
+	int tv[kMaxVoters], kv[kMaxVoters];
+	for( int i = 0; i < kMaxVoters; i++ )
+	{
+		const bool human = IsHuman( i + 1 );
+		tv[i] = human ? g.votes[i + 1] : -1;
+		kv[i] = human ? g.kindVotes[i + 1] : -1;
+	}
+	int counts[kMaxWeatherOptions] = {};
+	Counts( counts );
+	const WeatherTally r = TallyWeather( g.wc, tv, kv, kMaxVoters, Roll(), Roll());
+	const int t = (int)g.wc.times.size();
+	std::string tc, kc;
+	for( int i = 0; i < t; i++ )
+		tc += ( i ? "," : "" ) + std::to_string( counts[i] );
+	for( int i = 0; i < (int)g.wc.kinds.size(); i++ )
+		kc += ( i ? "," : "" ) + std::to_string( counts[t + i] );
+	char vote[48];
+	tf_weather_choice::FormatVote( r.time, r.kind, vote, sizeof( vote ));
+	g.weatherVote = vote;
+	g.weatherWhy[0] = WeatherWhyName( r.whyTime );
+	g.weatherWhy[1] = WeatherWhyName( r.whyKind );
+	ALERT( at_console, "TFVOTE close stage=weather why=%s\n", g.early[2] ? "all-voted" : "time" );
+	ALERT( at_console, "TFVOTE weather row=time time=%s kind=%s why=%s counts=%s\n", tf_weather_choice::SettingWord( r.time ), tf_weather_choice::SettingWord( r.kind ), WeatherWhyName( r.whyTime ), tc.c_str());
+	ALERT( at_console, "TFVOTE weather row=kind time=%s kind=%s why=%s counts=%s\n", tf_weather_choice::SettingWord( r.time ), tf_weather_choice::SettingWord( r.kind ), WeatherWhyName( r.whyKind ), kc.c_str());
+	// the Show stage shows the map and the weather together
+	g.options = { g.winnerMap };
+	g.context = WeatherShowContext( g.winnerMap, tf_weather_choice::Label( r.time ), tf_weather_choice::Label( r.kind ));
+	g.winner = 0;
+	g.weatherOptions = false;
+	ClearVotes();
+}
+
+void EnterShow( float now )
+{
+	if( g.weatherStage )
+		FinishWeather();
+	else
+		FinishMap();
 	ALERT( at_console, "TFVOTE stage=show options=%s seconds=%.0f\n", g.winnerMap.c_str(), g.tl.showEnd - now );
 	Broadcast( Stage::Show, now, true );
 }
@@ -277,7 +409,11 @@ bool Begin( float now, float holdUntil )
 		return false;
 	}
 	g.current = CurrentPlay( tf_mode::Setting());
-	g.tl = MakeTimeline( now, holdUntil );
+	// P15ck.9: the host's weather Off means no Weather stage (a vote can never switch the weather on again); a server with a bot only never gets here
+	g.weatherStage = !tf_weather_server::HostWeatherOff();
+	if( !g.weatherStage )
+		ALERT( at_console, "TFVOTE stage=weather skipped why=off\n" );
+	g.tl = MakeTimeline( now, holdUntil, g.weatherStage );
 	g.running = true;
 	g.stage = Stage::None;
 	ALERT( at_console, "TFVOTE begin humans=%d plays=%s maps=%d current=%s resultEnd=%.1f\n", humans, Names( PlayNames()).c_str(), (int)g.installed.size(),
@@ -290,50 +426,55 @@ FrameResult Frame( float now, Outcome &out )
 	if( !g.running )
 		return FrameResult::Finished;
 #ifdef TF_DEV_TESTS
-	// tf_test_mapvote freeze: the play stage does not run down (a late joiner needs time to load); release lets it go on
-	if( g_devFreeze && g.stage == Stage::Play )
+	// tf_test_mapvote freeze: the play and weather stages do not run down (a late joiner needs time to load); release lets it go on
+	if( g_devFreeze && ( g.stage == Stage::Play || g.stage == Stage::Weather ))
 	{
 		const float d = now - g_devLastNow;
 		g.tl.playEnd += d;
 		g.tl.mapEnd += d;
+		g.tl.weatherEnd += d;
 		g.tl.showEnd += d;
 	}
 	g_devLastNow = now;
 #endif
 	// an early close: every human has voted
-	if(( g.stage == Stage::Play || g.stage == Stage::Map ) && now < ( g.stage == Stage::Play ? g.tl.playEnd : g.tl.mapEnd ))
+	if( VoteStage( g.stage ) && g.stage != Stage::Show && now < StageEnd( g.stage ))
 	{
 		int voted = 0;
 		const int humans = CountHumans( &voted );
-		const float end = g.stage == Stage::Play ? g.tl.playEnd : g.tl.mapEnd;
+		const float end = StageEnd( g.stage );
 		const float e = EarlyClose( end, now, humans, voted );
 		if( e < end )
 		{
 			CloseStage( g.tl, g.stage, e );
-			g.early[g.stage == Stage::Play ? 0 : 1] = true;
+			g.early[g.stage == Stage::Play ? 0 : ( g.stage == Stage::Map ? 1 : 2 )] = true;
 			Broadcast( g.stage, now, false );	// the new end
 		}
 	}
 	const Stage cur = StageAt( g.tl, now );
-	while( g.stage < cur )
+	while( Order( g.stage ) < Order( cur ))
 	{
-		g.stage = (Stage)( (int)g.stage + 1 );
+		g.stage = NextStage( g.stage );
+		if( g.stage == Stage::Weather && !g.weatherStage )
+			continue;	// no weather stage on this timeline
 		switch( g.stage )
 		{
 		case Stage::Play: EnterPlay( now ); break;
 		case Stage::Map: EnterMap( now ); break;
+		case Stage::Weather: EnterWeather( now ); break;
 		case Stage::Show: EnterShow( now ); break;
 		default: break;
 		}
 	}
-	if(( g.stage == Stage::Play || g.stage == Stage::Map || g.stage == Stage::Show ) && ( ( g.dirty && now >= g.lastSend + kSendGap ) || now >= g.lastSend + kRefreshGap ))
+	if( VoteStage( g.stage ) && ( ( g.dirty && now >= g.lastSend + kSendGap ) || now >= g.lastSend + kRefreshGap ))
 		Broadcast( g.stage, now, false );
 	if( cur != Stage::Finished )
 		return FrameResult::Running;
 	out.map = g.winnerMap;
 	out.setMode = g.winnerPlay != g.current;
 	out.tfMode = tf_create_server::ModeSetting( tf_create_server::ModeFor( g.winnerPlay ));
-	ALERT( at_console, "TFVOTE finished map=%s play=%s\n", out.map.c_str(), tf_create_server::GamePlayName( g.winnerPlay ));
+	out.weatherVote = g.weatherStage ? g.weatherVote : "";
+	ALERT( at_console, "TFVOTE finished map=%s play=%s weather=\"%s\"\n", out.map.c_str(), tf_create_server::GamePlayName( g.winnerPlay ), out.weatherVote.c_str());
 	g.running = false;
 	return FrameResult::Finished;
 }
@@ -342,7 +483,7 @@ FrameResult Frame( float now, Outcome &out )
 bool TryVote( CBasePlayer *pl, int option )
 {
 	const int idx = pl ? ENTINDEX( pl->edict()) : 0;
-	const bool open = g.running && ( g.stage == Stage::Play || g.stage == Stage::Map ) && gpGlobals->time < ( g.stage == Stage::Play ? g.tl.playEnd : g.tl.mapEnd );
+	const bool open = g.running && ( g.stage == Stage::Play || g.stage == Stage::Map || g.stage == Stage::Weather ) && gpGlobals->time < StageEnd( g.stage );
 	const char *why = nullptr;
 	if( !pl || IsBot( pl ))
 		why = "bot";
@@ -355,7 +496,17 @@ bool TryVote( CBasePlayer *pl, int option )
 		ALERT( at_console, "TFVOTE refuse player=%d why=%s\n", idx, why );
 		return false;
 	}
-	g.votes[idx] = option - 1;
+	if( g.stage == Stage::Weather )
+	{
+		// one pick per row; a new pick replaces the old one in that row only
+		const int t = (int)g.wc.times.size();
+		if( option <= t )
+			g.votes[idx] = option - 1;
+		else
+			g.kindVotes[idx] = option - t - 1;
+	}
+	else
+		g.votes[idx] = option - 1;
 	g.dirty = true;
 	ALERT( at_console, "TFVOTE vote player=%d stage=%s option=%d\n", idx, StageName( g.stage ), option );
 	return true;
@@ -376,7 +527,7 @@ void SendState( CBasePlayer *pl )
 	const int idx = ENTINDEX( pl->edict());
 	if( idx >= 1 && idx <= kMaxVoters )
 		g.gone[idx] = false;	// a new client in a slot that was left during the vote
-	if( !g.running || ( g.stage != Stage::Play && g.stage != Stage::Map && g.stage != Stage::Show ))
+	if( !g.running || !VoteStage( g.stage ))
 		return;
 	ALERT( at_console, "TFVOTE state player=%d stage=%s\n", idx, StageName( g.stage ));
 	SendTo( pl, g.stage, gpGlobals->time, true );
@@ -390,9 +541,9 @@ void OnDisconnect( CBasePlayer *pl )
 	if( idx < 1 || idx > kMaxVoters )
 		return;
 	g.gone[idx] = true;
-	if( g.votes[idx] >= 0 )
+	if( g.votes[idx] >= 0 || g.kindVotes[idx] >= 0 )
 	{
-		g.votes[idx] = -1;
+		g.votes[idx] = g.kindVotes[idx] = -1;
 		g.dirty = true;
 	}
 }
@@ -435,6 +586,48 @@ void Cmd_Test_f( void )
 		const bool ok = TryVote( (CBasePlayer *)UTIL_PlayerByIndex( 1 ), CMD_ARGC() > 2 ? atoi( CMD_ARGV( 2 )) : 0 );
 		Report( "vote", ok, "the host votes" );
 	}
+	else if( !strcmp( a, "check" ) && CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "weather" ))
+	{
+		// tf_test_mapvote check weather <time word> <kind word>: the one-shot value the last vote handed to the next map ("" = no weather stage ran: pass "none none")
+		const std::string want = CMD_ARGC() > 4 ? std::string( CMD_ARGV( 3 )) + " " + CMD_ARGV( 4 ) : "";
+		const bool none = want == "none none";
+		Report( "weather", none ? g.weatherVote.empty() : g.weatherVote == want, UTIL_VarArgs( "expected=%s got=\"%s\" whyTime=%s whyKind=%s", want.c_str(), g.weatherVote.c_str(), g.weatherWhy[0].c_str(), g.weatherWhy[1].c_str()));
+	}
+	else if( !strcmp( a, "options" ))
+	{
+		// tf_test_mapvote options <default|tdm|ffa|ghost|zombie> <map>: the Weather rows offered for that game play and map (the map's bans from the data file)
+		const GamePlay p = CurrentPlay( CMD_ARGC() > 2 ? CMD_ARGV( 2 ) : "" );
+		const std::string map = CMD_ARGC() > 3 ? CMD_ARGV( 3 ) : STRING( gpGlobals->mapname );
+		const tf_weather_choice::Bans b = tf_weather_server::BansFor( map.c_str());
+		const WeatherChoices c = WeatherOptions( p, b );
+		std::string t, k;
+		for( size_t i = 0; i < c.times.size(); i++ ) t += ( i ? "," : "" ) + std::string( tf_weather_choice::SettingWord( c.times[i] ));
+		for( size_t i = 0; i < c.kinds.size(); i++ ) k += ( i ? "," : "" ) + std::string( tf_weather_choice::SettingWord( c.kinds[i] ));
+		ALERT( at_console, "TFMAPVOTETEST options play=%s map=%s bans=%d%d%d%d times=%s kinds=%s\n", tf_create_server::GamePlayName( p ), map.c_str(), b.rain, b.snow, b.fog, b.storm, t.c_str(), k.c_str());
+	}
+	else if( !strcmp( a, "timeline" ))
+	{
+		// the stage order with and without the weather stage, walked the way Frame walks it
+		for( int w = 0; w < 2; w++ )
+		{
+			const Timeline t = MakeTimeline( 100.0f, 0.0f, w != 0 );
+			std::string seq;
+			Stage s = Stage::None;
+			for( float now = 99.0f; now < 160.0f; now += 0.5f )
+			{
+				const Stage cur = StageAt( t, now );
+				while( Order( s ) < Order( cur ))
+				{
+					s = NextStage( s );
+					if( s == Stage::Weather && !w )
+						continue;
+					seq += std::string( seq.empty() ? "" : ">" ) + StageName( s );
+				}
+			}
+			const char *want = w ? "result>play>map>weather>show>finished" : "result>play>map>show>finished";
+			Report( "timeline", seq == want && fabsf( t.showEnd - ( w ? 139.0f : 129.0f )) < 0.01f, UTIL_VarArgs( "weather=%d order=%s showEnd=%.1f", w, seq.c_str(), t.showEnd ));
+		}
+	}
 	else if( !strcmp( a, "check" ))
 	{
 		const int slot = ( CMD_ARGC() > 2 && !strcmp( CMD_ARGV( 2 ), "map" )) ? 1 : 0;
@@ -455,7 +648,7 @@ void Cmd_Test_f( void )
 	}
 	else if( !strcmp( a, "status" ))
 	{
-		ALERT( at_console, "TFMAPVOTETEST status running=%d stage=%s options=%s play=%s map=%s\n", g.running ? 1 : 0, StageName( g.stage ), Names( g.options ).c_str(), g.result[0].c_str(), g.result[1].c_str());
+		ALERT( at_console, "TFMAPVOTETEST status running=%d stage=%s options=%s play=%s map=%s weather=\"%s\"\n", g.running ? 1 : 0, StageName( g.stage ), Names( g.options ).c_str(), g.result[0].c_str(), g.result[1].c_str(), g.weatherVote.c_str());
 	}
 	else
 		ALERT( at_console, "tf_test_mapvote <start|vote n|check play|map winner|ties|status>\n" );
