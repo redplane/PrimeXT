@@ -824,6 +824,8 @@ void TF_Bot_RegisterGhostRebelTest( void );	// P15cf.10
 void TF_GhostRebel_TestFrame( void );	// P15cf.10
 void TF_Bot_RegisterCrouchTest( void );	// P15cf.5
 void TF_Bot_RegisterZombieTest( void );	// P15ci.5
+void TF_Bot_RegisterZReachTest( void );	// P15cj
+void TF_Bot_ZReachFrame( float now );
 cvar_t tf_dev_bot_tactics_log_cvar = { "tf_dev_bot_tactics_log", "0", 0 };		// P15cf.4: 1 = one tactics line per second per fighting bot
 int g_tfFriendlyVictim[33] = {};
 int g_tfFriendlyPair[33][33] = {};		// [attacker][victim]		// P15bb.7: friendly-damage lines by victim (the shield cover evidence)
@@ -879,6 +881,7 @@ void tf_bot_manager::RegisterCvars( void )
 	TF_Bot_RegisterGhostRebelTest();	// P15cf.10
 	TF_Bot_RegisterCrouchTest();
 	TF_Bot_RegisterZombieTest();	// P15ci.5
+	TF_Bot_RegisterZReachTest();	// P15cj
 	TF_Bot_RegisterRoamTest();
 	TF_Bot_RegisterNavMeshTest();	// P15cb.4
 	TF_Bot_RegisterRerouteTest();	// P15cg.1
@@ -1363,6 +1366,7 @@ void tf_bot_manager::Frame( void )
 	TF_Bot_SpacingStatsFrame();
 	TF_Bot_RoamTestFrame( gpGlobals->time );
 	TF_Bot_NavMeshTestFrame( gpGlobals->time );	// P15cb.4
+	TF_Bot_ZReachFrame( gpGlobals->time );	// P15cj
 	TF_Bot_RerouteTestFrame( gpGlobals->time );	// P15cg.1
 	TF_GhostSf_TestFrame();	// P15cf.9
 	TF_GhostRebel_TestFrame();	// P15cf.10

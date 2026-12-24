@@ -61,6 +61,7 @@ int ZombiesAlive( void );
 int LivingPlayers( void );
 const Swarm &SwarmNow( void );
 bool ComponentReaches( int fromComp, int toComp );		// a path leads from the first strongly connected part to the second (a drop out of a spawn leads one way); an unknown part (-1) reaches everything
+bool HumanApproachable( int entIndex, int fromComp );		// P15cj: a zombie in part fromComp can walk to a node near the human (his own part, or the part of a node within 22 m): the zombies climb or wait below him, they never leave him
 int ComponentOf( int entIndex );		// the strongly connected part of the graph a living human stands in (-1 unknown): a zombie never chases a human it has no path to
 bool SeenByHumans( int node );		// the node's floor (at chest height) is in a living human's view within 60 m (a 1.5 s cache per node): the stalk and the gather avoid it
 #ifdef TF_DEV_TESTS

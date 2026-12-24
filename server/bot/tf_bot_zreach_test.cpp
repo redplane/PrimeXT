@@ -1,0 +1,315 @@
+/*
+tf_bot_zreach_test.cpp - Tactical Force P15cj: tf_test_zreach, the high-ground reach check of the zombie bots (test build only)
+  tf_test_zreach dump                       one line per node of the loaded graph (position, flags, part) and per link: the waypoint or mesh graph as the bots see it
+  tf_test_zreach run <file> [secs] [zombies] [ring]
+                                            <file> (in the mod folder) holds one floor position per line: "x y z". For every spot the host (a human) is put on it, frozen and
+                                            godded; the living zombie bots are put on graph nodes below it, 15 to 32 m away (ring = 1: any height), and the line says whether a
+                                            zombie reached the human (within 56 u across and 64 u up) in [secs] (default 40)
+  tf_test_zreach stop
+Result lines: TFZREACH spot=<i> ... reached=<0|1> t=<s> best-flat=<m> best-dz=<m>, and a summary TFZREACH summary reached=<n> of=<m>.
+Original Tactical Force code.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#ifdef TF_DEV_TESTS
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "player.h"
+#include "tf_zombie_server.h"
+#include "tf_zombie_class.h"
+#include "bot/tf_bot.h"
+#include "bot/tf_bot_manager.h"
+#include "bot/tf_bot_zombie.h"
+#include "bot/tf_bot_nav.h"
+#include "bot/tf_bot_climb.h"
+#include "npc/tf_npc_melee.h"
+#include "nav/tf_nav_world.h"
+#include "filesystem_utils.h"
+#include <vector>
+#include <string.h>
+#include <stdio.h>
+#include <math.h>
+
+namespace
+{
+struct Spot { float x, y, z; };
+std::vector<Spot> g_spots, g_starts;		// g_starts (optional, one per spot): where the zombies start, instead of the graph nodes below the spot
+int g_idx = -1, g_reached = 0;
+float g_startAt = 0.0f, g_limit = 40.0f, g_nextLog = 0.0f;
+int g_nz = 4;
+bool g_ring = false;
+float g_bestFlat, g_bestDz, g_best3, g_lastNow = 0.0f, g_zfixAt = 0.0f;
+bool g_open = false, g_shots = false, g_shotEnd = false;
+float g_reachAt = -1.0f;
+float g_hitFlat = -1.0f, g_hitDz = 0.0f, g_hitReach = 0.0f;
+
+CBasePlayer *Host( void )
+{
+	CBaseEntity *e = UTIL_PlayerByIndex( 1 );
+	return ( e && e->IsPlayer() && !tf_bot_manager::Find( 1 )) ? (CBasePlayer *)e : nullptr;
+}
+
+void Dump( void )
+{
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	ALERT( at_console, "ZRDUMP source=%d nodes=%d\n", (int)tf_nav_world::Source(), g.Count());
+	for( int i = 0; i < g.Count(); i++ )
+	{
+		const tf_nav::Node &n = g.At( i );
+		ALERT( at_console, "ZRN %d %.0f %.0f %.0f %u part=%d\n", i, n.floor.x, n.floor.y, n.floor.z, (unsigned)n.flags, tf_bot_nav::Component( i ));
+		for( int s = 0; s < n.linkCount; s++ )
+			ALERT( at_console, "ZRL %d %d %u %u\n", i, (int)n.links[s].to, (unsigned)n.links[s].flags, (unsigned)n.links[s].derived );
+	}
+	ALERT( at_console, "ZRDUMP end\n" );
+}
+
+void Load( const char *file, std::vector<Spot> &out )
+{
+	out.clear();
+	std::vector<uint8_t> buf;
+	if( !fs::LoadFileToBuffer( file, buf ) || buf.empty())
+	{
+		ALERT( at_console, "TFZREACH no file %s\n", file );
+		return;
+	}
+	std::string s( (const char *)buf.data(), buf.size());
+	const char *p = s.c_str();
+	float x, y, z;
+	int n;
+	while( sscanf( p, "%f %f %f%n", &x, &y, &z, &n ) == 3 )
+	{
+		out.push_back( { x, y, z } );
+		p += n;
+	}
+}
+
+void Start( float now );
+void Place( float now )
+{
+	CBasePlayer *h = Host();
+	const Spot &sp = g_spots[g_idx];
+	const Vector floor( sp.x, sp.y, sp.z );
+	UTIL_SetOrigin( h, floor + Vector( 0, 0, 37.0f ));
+	h->pev->velocity = g_vecZero;
+	h->pev->flags |= FL_FROZEN;
+	h->pev->takedamage = DAMAGE_NO;
+	{
+		int forgot[8], forgotNodes = 0;
+		tf_nav_world::ForgetNear( floor, 1.0e6f, forgot, 0, forgotNodes );		// every learned blocked link of the map: each spot is a fresh trial
+	}
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	int zs[32], nz = 0;
+	const bool fixedStart = g_idx < (int)g_starts.size();
+	for( int pass = 0; pass < 2 && nz == 0 && !fixedStart; pass++ )
+	{
+		std::vector<int> c;
+		for( int i = 0; i < g.Count(); i++ )
+		{
+			const Vector f = tf_nav_world::ToVector( g.At( i ).floor );
+			const float flat = sqrtf(( f.x - floor.x ) * ( f.x - floor.x ) + ( f.y - floor.y ) * ( f.y - floor.y )) / 39.37f;
+			if( flat < 15.0f || flat > 32.0f || tf_bot_nav::Component( i ) < 0 )
+				continue;
+			if( pass == 0 && !g_ring && f.z > floor.z - 30.0f )
+				continue;
+			c.push_back( i );
+		}
+		for( int k = 0; k < g_nz && !c.empty() && k < 32; k++ )
+			zs[nz++] = c[( c.size() * k ) / g_nz];
+	}
+	int placed = 0;
+	for( int i = 2; i <= gpGlobals->maxClients; i++ )
+	{
+		CBaseEntity *e = UTIL_PlayerByIndex( i );
+		if( !e || !e->IsPlayer() || !tf_bot_manager::Find( i ) || !e->IsAlive() || ( nz == 0 && !fixedStart ))
+			continue;
+		CBasePlayer *z = (CBasePlayer *)e;
+		if( tf_zombie_server::IsHuman( z ))
+			continue;
+		if( fixedStart )
+			UTIL_SetOrigin( z, Vector( g_starts[g_idx].x + 40.0f * ( placed % 4 ), g_starts[g_idx].y, g_starts[g_idx].z + 37.0f ));
+		else
+			UTIL_SetOrigin( z, tf_nav_world::ToVector( g.At( zs[placed % nz] ).floor ) + Vector( 0, 0, 37.0f ));
+		z->pev->velocity = g_vecZero;
+		placed++;
+	}
+	const int hn = tf_nav_world::NearestReachableNode( floor, tf_bot_nav::kMask, h->edict());
+	float nf = -1, nd = 0;
+	if( hn >= 0 )
+	{
+		const Vector f = tf_nav_world::ToVector( g.At( hn ).floor );
+		nf = sqrtf(( f.x - floor.x ) * ( f.x - floor.x ) + ( f.y - floor.y ) * ( f.y - floor.y )) / 39.37f;
+		nd = ( floor.z - f.z ) / 39.37f;
+	}
+	g_startAt = now;
+	g_nextLog = now + 5.0f;
+	g_bestFlat = 1e9f;
+	g_best3 = 1e9f;
+	g_bestDz = 0.0f;
+	g_open = true;
+	g_shotEnd = false;
+	ALERT( at_console, "TFZREACH start spot=%d pos=(%.0f %.0f %.0f) zombies=%d nearest-node=%d part=%d node-flat=%.1fm node-dz=%.1fm\n", g_idx, sp.x, sp.y, sp.z, placed, hn, hn >= 0 ? tf_bot_nav::Component( hn ) : -1, nf, nd );
+}
+
+void Finish( bool reached, float now )
+{
+	ALERT( at_console, "TFZREACH spot=%d pos=(%.0f %.0f %.0f) reached=%d t=%.1f best-flat=%.1fm best-dz=%.1fm hit-flat=%.1fm hit-dz=%.1fm reach=%.0f\n", g_idx, g_spots[g_idx].x, g_spots[g_idx].y, g_spots[g_idx].z, reached ? 1 : 0, now - g_startAt, g_bestFlat / 39.37f, g_bestDz / 39.37f, reached ? g_hitFlat / 39.37f : -1.0f, reached ? g_hitDz / 39.37f : 0.0f, reached ? g_hitReach : -1.0f );
+	g_open = false;
+	if( reached )
+		g_reached++;
+}
+
+void Run_f( void )
+{
+	if( CMD_ARGC() < 3 )
+		return;
+	Load( CMD_ARGV( 2 ), g_spots );
+	g_starts.clear();
+	if( CMD_ARGC() > 6 )
+		Load( CMD_ARGV( 6 ), g_starts );
+	g_limit = CMD_ARGC() > 3 ? (float)atof( CMD_ARGV( 3 )) : 40.0f;
+	g_nz = CMD_ARGC() > 4 ? atoi( CMD_ARGV( 4 )) : 4;
+	g_ring = CMD_ARGC() > 5 && atoi( CMD_ARGV( 5 )) != 0;
+	g_reached = 0;
+	g_idx = g_spots.empty() ? -1 : -2;
+	ALERT( at_console, "TFZREACH run spots=%d limit=%.0fs zombies=%d\n", (int)g_spots.size(), g_limit, g_nz );
+}
+
+void Cmd_f( void )
+{
+	const char *s = CMD_ARGV( 1 );
+	if( !strcmp( s, "dump" )) Dump();
+	else if( !strcmp( s, "run" )) Run_f();
+	else if( !strcmp( s, "stop" )) g_idx = -1;
+	else if( !strcmp( s, "shots" ) && CMD_ARGC() > 2 ) g_shots = atoi( CMD_ARGV( 2 )) != 0;
+	else if( !strcmp( s, "legacy" ) && CMD_ARGC() > 2 ) { tf_bot_climb::SetLegacy( atoi( CMD_ARGV( 2 )) != 0 ); ALERT( at_console, "TFZREACH legacy=%d\n", atoi( CMD_ARGV( 2 )) != 0 ? 1 : 0 ); }
+	else ALERT( at_console, "usage: tf_test_zreach dump|run <file> [secs] [zombies] [ring]|stop\n" );
+}
+}
+
+void TF_Bot_ZReachFrame( float now )
+{
+	if( g_idx == -1 )
+		return;
+	CBasePlayer *h = Host();
+	const float dtFrame = g_lastNow > 0.0f ? now - g_lastNow : 0.0f;
+	g_lastNow = now;
+	if( !h || !h->IsAlive() || !tf_zombie_server::MatchOn() || !tf_zombie_server::RoundLive())
+	{
+		g_startAt += dtFrame;		// a round that ended or has not begun does not count against the spot
+		return;
+	}
+	if( now >= g_zfixAt )
+	{
+		g_zfixAt = now + 1.0f;		// a new round made some bots humans again: every bot is a zombie
+		for( int i = 2; i <= gpGlobals->maxClients; i++ )
+		{
+			CBaseEntity *e = UTIL_PlayerByIndex( i );
+			if( e && e->IsPlayer() && e->IsAlive() && tf_bot_manager::Find( i ) && tf_zombie_server::IsHuman( (CBasePlayer *)e ))
+				tf_zombie_server::Zombify( (CBasePlayer *)e, tf_zombie_class::ClassId::Classic, 2500, "test" );
+		}
+	}
+	if( g_idx == -2 || now - g_startAt >= g_limit )
+	{
+		if( g_idx >= 0 && g_open )
+			Finish( false, now );
+		g_idx = g_idx == -2 ? 0 : g_idx + 1;
+		if( g_idx >= (int)g_spots.size())
+		{
+			ALERT( at_console, "TFZREACH summary reached=%d of=%d\n", g_reached, (int)g_spots.size());
+			g_idx = -1;
+			return;
+		}
+		Place( now );
+		return;
+	}
+	float flat = 1e9f, dzAt = 0.0f;
+	for( int i = 2; i <= gpGlobals->maxClients; i++ )
+	{
+		CBaseEntity *e = UTIL_PlayerByIndex( i );
+		if( !e || !e->IsPlayer() || !e->IsAlive() || !tf_bot_manager::Find( i ) || tf_zombie_server::IsHuman( (CBasePlayer *)e ))
+			continue;
+		const Vector d = e->pev->origin - h->pev->origin;
+		const float f = sqrtf( d.x * d.x + d.y * d.y );
+		if( d.Length() < g_best3 )
+		{
+			g_best3 = d.Length();
+			g_bestFlat = f;
+			g_bestDz = d.z;
+		}
+		if( f < flat )
+		{
+			flat = f;
+			dzAt = d.z;
+		}
+	}
+	bool melee = false;		// a zombie whose eye is within the knife's reach (48 u + 2) of the human's box: it can hit him
+	for( int i = 2; i <= gpGlobals->maxClients && !melee; i++ )
+	{
+		CBaseEntity *e = UTIL_PlayerByIndex( i );
+		if( !e || !e->IsPlayer() || !e->IsAlive() || !tf_bot_manager::Find( i ) || tf_zombie_server::IsHuman( (CBasePlayer *)e ))
+			continue;
+		const Vector eye = ((CBasePlayer *)e)->EyePosition();
+		const float rd = tf_npc_melee::ReachDistance( tf_nav::MakeVec3( eye.x, eye.y, eye.z ), tf_nav::MakeVec3( h->pev->absmin.x, h->pev->absmin.y, h->pev->absmin.z ), tf_nav::MakeVec3( h->pev->absmax.x, h->pev->absmax.y, h->pev->absmax.z ));
+		if( rd <= 50.0f )
+		{
+			melee = true;
+			g_hitReach = rd;
+			g_hitFlat = sqrtf(( e->pev->origin.x - h->pev->origin.x ) * ( e->pev->origin.x - h->pev->origin.x ) + ( e->pev->origin.y - h->pev->origin.y ) * ( e->pev->origin.y - h->pev->origin.y ));
+			g_hitDz = e->pev->origin.z - h->pev->origin.z;
+		}
+	}
+	if( g_shots )
+	{
+		// screenshot evidence: the host looks at the nearest zombie; a picture once the first zombie is within 8 m across, and one 1 s before the end of an unreached spot
+		CBaseEntity *nz = nullptr;
+		float nd = 1e9f;
+		for( int i = 2; i <= gpGlobals->maxClients; i++ )
+		{
+			CBaseEntity *e = UTIL_PlayerByIndex( i );
+			if( !e || !e->IsPlayer() || !e->IsAlive() || !tf_bot_manager::Find( i ) || tf_zombie_server::IsHuman( (CBasePlayer *)e ))
+				continue;
+			if(( e->pev->origin - h->pev->origin ).Length() < nd )
+			{
+				nd = ( e->pev->origin - h->pev->origin ).Length();
+				nz = e;
+			}
+		}
+		if( nz )
+		{
+			const Vector d = nz->pev->origin - h->EyePosition();
+			const Vector a( -atan2f( d.z, sqrtf( d.x * d.x + d.y * d.y )) * 57.2958f, atan2f( d.y, d.x ) * 57.2958f, 0.0f );
+			h->pev->v_angle = a;
+			h->pev->angles = Vector( a.x / -3.0f, a.y, 0.0f );
+			h->pev->fixangle = 1;
+		}
+		if( !g_shotEnd && ( melee || now - g_startAt >= g_limit - 1.0f ))
+		{
+			g_shotEnd = true;
+			if( melee )
+				g_reachAt = now;
+			CLIENT_COMMAND( h->edict(), "screenshot\n" );
+			ALERT( at_console, "TFZREACH shot spot=%d reached=%d t=%.1f\n", g_idx, melee ? 1 : 0, now - g_startAt );
+		}
+	}
+	if( melee && ( !g_shots || now - g_reachAt >= 0.5f ))
+	{
+		g_reachAt = -1.0f;
+		Finish( true, now );
+		g_startAt = now - g_limit;		// the next frame starts the next spot
+	}
+	else if( !melee && now >= g_nextLog )
+	{
+		g_nextLog = now + 5.0f;
+		ALERT( at_console, "TFZREACH poll spot=%d t=%.0f best-flat=%.1fm now-flat=%.1fm dz=%.1fm\n", g_idx, now - g_startAt, g_bestFlat / 39.37f, flat / 39.37f, dzAt / 39.37f );
+	}
+}
+
+void TF_Bot_RegisterZReachTest( void )
+{
+	g_engfuncs.pfnAddServerCommand( "tf_test_zreach", Cmd_f );
+}
+#endif // TF_DEV_TESTS

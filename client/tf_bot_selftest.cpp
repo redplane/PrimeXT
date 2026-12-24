@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_unstuck.h"
 #include "bot/tf_bot_replan.h"
+#include "bot/tf_bot_climb.h"
 #include "nav/tf_nav_takeoff.h"
 #include "bot/tf_bot_goals.h"
 #include "bot/tf_bot_roam.h"
@@ -3414,6 +3415,50 @@ void TestReplanRule( void )
 	Check( never, "replan: two nodes close together: the roam goal is the other one, whatever the roll or personality" );
 }
 
+void TestClimbRule( void )
+{
+	namespace tc = tf_bot_climb;
+	using tc::ClimbKind;
+	// ClimbFor: the last leg up a ledge
+	Check( tc::ClimbFor( 100.0f, 10.0f ) == ClimbKind::None && tc::ClimbFor( 100.0f, 19.9f ) == ClimbKind::None && tc::ClimbFor( 100.0f, -50.0f ) == ClimbKind::None, "climb: a step (under 20 u) or lower ground is no climb" );
+	Check( tc::ClimbFor( 100.0f, tc::kClimbMinU ) == ClimbKind::Jump && tc::ClimbFor( 100.0f, 41.0f ) == ClimbKind::Jump, "climb: 20 to 41 u up is a standing jump" );
+	Check( tc::ClimbFor( 100.0f, 41.1f ) == ClimbKind::CrouchJump && tc::ClimbFor( 100.0f, 62.0f ) == ClimbKind::CrouchJump && tc::ClimbFor( 100.0f, 66.0f ) == ClimbKind::CrouchJump, "climb: 41 to 66 u up is a crouch-jump (the crouch jump reaches 62, a rounded height is tried)" );
+	Check( tc::ClimbFor( 100.0f, 66.1f ) == ClimbKind::TooHigh && tc::ClimbFor( 100.0f, 400.0f ) == ClimbKind::TooHigh, "climb: above 66 u it is out of reach" );
+	Check( tc::ClimbFor( tc::kClimbFlatU, 40.0f ) == ClimbKind::Jump && tc::ClimbFor( tc::kClimbFlatU + 0.1f, 40.0f ) == ClimbKind::None && tc::ClimbFor( tc::kClimbFlatU + 0.1f, 500.0f ) == ClimbKind::None, "climb: the last leg starts within 6 m across, not farther" );
+	Check( tc::ClimbFor( NAN, 40.0f ) == ClimbKind::None && tc::ClimbFor( 100.0f, NAN ) == ClimbKind::None && tc::ClimbFor( -1.0f, 40.0f ) == ClimbKind::None, "climb: NaN or a negative distance is no climb" );
+	Check( !strcmp( tc::ClimbKindName( ClimbKind::None ), "none" ) && !strcmp( tc::ClimbKindName( ClimbKind::Jump ), "jump" ) && !strcmp( tc::ClimbKindName( ClimbKind::CrouchJump ), "crouch-jump" )
+		&& !strcmp( tc::ClimbKindName( ClimbKind::TooHigh ), "too-high" ) && !strcmp( tc::ClimbKindName( (ClimbKind)9 ), "?" ), "climb: the kind names" );
+	// ChaseDirectOk: the straight chase is for a target about level
+	Check( tc::ChaseDirectOk( 0.0f ) && tc::ChaseDirectOk( 24.0f ) && tc::ChaseDirectOk( -100.0f ) && tc::ChaseDirectOk( 8.0f ), "climb: a target level, a step up or up to 100 u down is chased straight" );
+	Check( !tc::ChaseDirectOk( 24.1f ) && !tc::ChaseDirectOk( 64.0f ) && !tc::ChaseDirectOk( 160.0f ) && !tc::ChaseDirectOk( -100.1f ) && !tc::ChaseDirectOk( NAN ), "climb: a target on a crate (64 u), a balcony (160 u), far below or NaN is not chased straight" );
+	// PickApproachNode: the goal node of the walk
+	const tc::NodeCand low[3] = { { 100.0f, -150.0f, 250.0f, true }, { 400.0f, 100.0f, 410.0f, true }, { 600.0f, 90.0f, 620.0f, false } };
+	Check( tc::PickApproachNode( low, 3, 160.0f ) == 1, "approach: the nearest walkable node is far below the target (310 u): the walkable node within the climb reach wins" );
+	Check( tc::PickApproachNode( low, 3, 0.0f ) == 0, "approach: a target at ground level takes the nearest walkable node" );
+	const tc::NodeCand near1[2] = { { 100.0f, 20.0f, 110.0f, true }, { 400.0f, 100.0f, 410.0f, true } };
+	Check( tc::PickApproachNode( near1, 2, 60.0f ) == 0, "approach: the nearest node is within the climb reach below the target (40 u): it stays the goal" );
+	const tc::NodeCand island[2] = { { 50.0f, 160.0f, 50.0f, false }, { 700.0f, -150.0f, 720.0f, true } };
+	Check( tc::PickApproachNode( island, 2, 160.0f ) == 1, "approach: the island node by the target is not walkable: the walkable node (the only one) is taken though it is low" );
+	const tc::NodeCand none[2] = { { 50.0f, 160.0f, 50.0f, false }, { 70.0f, 160.0f, 70.0f, false } };
+	Check( tc::PickApproachNode( none, 2, 160.0f ) == -1 && tc::PickApproachNode( nullptr, 2, 0.0f ) == -1 && tc::PickApproachNode( low, 0, 0.0f ) == -1 && tc::PickApproachNode( low, 3, NAN ) == -1, "approach: no walkable node, no list, no count or a NaN height: -1" );
+	const tc::NodeCand nanc[2] = { { 10.0f, 0.0f, NAN, true }, { 300.0f, -20.0f, 300.0f, true } };
+	Check( tc::PickApproachNode( nanc, 2, 0.0f ) == 1, "approach: a node with a NaN distance is skipped" );
+	// PickLedge: the next ledge toward a target out of reach
+	const tc::LedgeCand lg[4] = { { 36.0f, 150.0f, true }, { 55.0f, 120.0f, true }, { 30.0f, 100.0f, false }, { 10.0f, 80.0f, true } };
+	Check( tc::PickLedge( lg, 4, 200.0f ) == 1, "ledge: the clear ledge of 20 to 62 u that brings the chaser nearest the target wins (the blocked one and the 10 u step are skipped)" );
+	Check( tc::PickLedge( lg, 1, 157.9f ) == -1 && tc::PickLedge( lg, 1, 158.0f ) == 0 && tc::PickLedge( lg + 1, 1, 127.9f ) == -1 && tc::PickLedge( lg + 1, 1, 128.0f ) == 0, "ledge: it must bring the chaser kLedgeGainU (8 u) nearer: 150 u from 157.9 is too little, from 158 enough; 120 from 127.9 / 128" );
+	const tc::LedgeCand tall[2] = { { 62.0f, 50.0f, true }, { 62.1f, 40.0f, true } };
+	Check( tc::PickLedge( tall, 2, 300.0f ) == 0, "ledge: a ledge of 62 u is climbable, 62.1 u is not" );
+	const tc::LedgeCand edge[2] = { { 20.0f, 50.0f, true }, { 19.9f, 40.0f, true } };
+	Check( tc::PickLedge( edge, 2, 300.0f ) == 0, "ledge: 20 u is the lowest ledge, 19.9 u is a step" );
+	const tc::LedgeCand nanl[2] = { { NAN, 10.0f, true }, { 40.0f, NAN, true } };
+	Check( tc::PickLedge( nanl, 2, 300.0f ) == -1 && tc::PickLedge( lg, 4, NAN ) == -1 && tc::PickLedge( nullptr, 4, 100.0f ) == -1 && tc::PickLedge( lg, 0, 100.0f ) == -1, "ledge: NaN entries are skipped; a NaN own distance, no list or no count -> -1" );
+	const tc::LedgeCand tie[2] = { { 40.0f, 90.0f, true }, { 45.0f, 90.0f, true } };
+	Check( tc::PickLedge( tie, 2, 300.0f ) == 0, "ledge: a tie keeps the first" );
+	const tc::NodeCand above[2] = { { 50.0f, 200.0f, 60.0f, true }, { 300.0f, 160.0f, 300.0f, true } };
+	Check( tc::PickApproachNode( above, 2, 160.0f ) == 0, "approach: a node above the target (40 u) counts as within the window when it is the nearest" );
+}
+
 void TestBotNavStatus( void )
 {
 	using tf_bot::NavStatus;
@@ -4525,6 +4570,7 @@ void BotSelfTest_f( void )
 	TestBotCrouchJump();	// P15cb.6
 	TestUnstuckLadder();	// bot-stuck-crouch-jump
 	TestReplanRule();	// bot-roam-loop-fix
+	TestClimbRule();	// P15cj
 	TestTakeoffDistance();
 	TestShotNewsMemory();	// P15by.1
 	TestFreshShotNews();
