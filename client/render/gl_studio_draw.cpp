@@ -3863,6 +3863,13 @@ word CStudioModelRenderer :: ShaderSceneDepth( mstudiomaterial_t *mat, bool bone
 	return shaderNum;
 }
 
+// P15ck.1: true only while RenderTransMesh draws (the translucent pass restores the depth mask after the mesh)
+static bool g_bTransMeshPass = false;
+#ifdef TF_DEV_TESTS
+extern bool TF_GhostDepthLogOn( void );
+extern bool TF_GhostDepthLegacy( void );
+#endif
+
 void CStudioModelRenderer :: DrawSingleMesh( CSolidEntry *entry, bool force, bool specialPass )
 {
 	bool	cache_has_changed = false;
@@ -3984,6 +3991,21 @@ void CStudioModelRenderer :: DrawSingleMesh( CSolidEntry *entry, bool force, boo
 			// the translucent pass (RenderTransMesh) has set GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA
 			if( e->curstate.rendermode == kRenderTransTexture && !screenCopyRequired )
 				GL_Blend( GL_TRUE );
+
+			// P15ck.1: a faded model drawn in the translucent pass tests depth but never writes it: rain, snow and particles behind it show through
+			if( g_bTransMeshPass && !screenCopyRequired )
+			{
+				const bool writes = tf_studio_blend::WritesDepthInTransPass( e->curstate.rendermode, e->curstate.renderamt,
+					tf_studio_blend::Classify( mat->flags, texHasAlpha, texAlphaToCoverage ));
+				if( !writes
+#ifdef TF_DEV_TESTS
+					&& !TF_GhostDepthLegacy( )	// tf_dev_ghostdepth_legacy 1: the pre-P15ck.1 behaviour, for the before / after evidence
+#endif
+					) GL_DepthMask( GL_FALSE );
+#ifdef TF_DEV_TESTS
+				if( TF_GhostDepthLogOn( )) gEngfuncs.Con_Printf( "TFGHOSTDEPTH ent=%d mode=%d amt=%d depthwrite=%d\n", e->index, e->curstate.rendermode, e->curstate.renderamt, writes ? 1 : 0 );
+#endif
+			}
 		}
 		else 
 		{
@@ -4599,7 +4621,9 @@ void CStudioModelRenderer :: RenderTransMesh( CTransEntry *entry )
 	// draw decals behind the glass
 	DrawDecal( entry, GL_BACK );
 
+	g_bTransMeshPass = true;
 	DrawSingleMesh( entry, true, false );
+	g_bTransMeshPass = false;
 	GL_AlphaToCoverage( false );
 	pglBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA ); // P14j: an additive mesh changed it
 	GL_DepthMask( GL_TRUE );

@@ -653,6 +653,32 @@ static void Cmd_TestUserMsg_f( void )
 	ALERT( at_console, "tf_test_usermsg: %s sent to client %s\n", what, CMD_ARGV( 2 ));
 }
 
+// tf_dev_aurora <client#> <aur file> [dx dy dz] [attachment]: P15ck.1 evidence helper, an env_particle with the aurora system at <client origin + offset> (a smoke or spark source for the faded-model depth evidence)
+static void Cmd_DevAurora_f( void )
+{
+	if ( CMD_ARGC() < 3 )
+	{
+		ALERT( at_console, "usage: tf_dev_aurora <client#> <aur file> [dx dy dz] [attachment]\n" );
+		return;
+	}
+	edict_t *pAt = INDEXENT( atoi( CMD_ARGV( 1 )));
+	if ( FNullEnt( pAt ) || !( pAt->v.flags & FL_CLIENT ))
+	{
+		ALERT( at_console, "tf_dev_aurora: not a client\n" );
+		return;
+	}
+	Vector offset( CMD_ARGC() > 3 ? atof( CMD_ARGV( 3 )) : 0.0, CMD_ARGC() > 4 ? atof( CMD_ARGV( 4 )) : 0.0, CMD_ARGC() > 5 ? atof( CMD_ARGV( 5 )) : 0.0 );
+	CBaseEntity *pEnt = CBaseEntity::Create( "env_particle", pAt->v.origin + offset, g_vecZero, NULL );
+	if ( !pEnt )
+	{
+		ALERT( at_console, "tf_dev_aurora: no entity\n" );
+		return;
+	}
+	pEnt->pev->body = 1;
+	UTIL_CreateAuroraSystem( UTIL_PlayerByIndex( 1 ), pEnt, CMD_ARGV( 2 ), CMD_ARGC() > 6 ? atoi( CMD_ARGV( 6 )) : 1 );
+	ALERT( at_console, "tf_dev_aurora: %s at %.0f %.0f %.0f\n", CMD_ARGV( 2 ), pEnt->pev->origin.x, pEnt->pev->origin.y, pEnt->pev->origin.z );
+}
+
 // tf_test_tp <from client#> <to client#> [dx dy dz]: P11d dev helper, moves one player onto another (two players on one box, E14).
 static void Cmd_TestTeleport_f( void )
 {
@@ -2827,6 +2853,7 @@ void GameDLLInit( void )
 #ifdef TF_DEV_TESTS
 	g_engfuncs.pfnAddServerCommand( "tf_test_usermsg", Cmd_TestUserMsg_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_tp", Cmd_TestTeleport_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_aurora", Cmd_DevAurora_f );
 	tf_corpse_support::RegisterCommands();	// P15o phase B: tf_dev_corpse_cam
 	g_engfuncs.pfnAddServerCommand( "tf_test_bombsites", Cmd_TestBombSites_f );
 	g_engfuncs.pfnAddServerCommand( "tf_test_c4", Cmd_TestC4_f );

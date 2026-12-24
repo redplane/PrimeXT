@@ -62,6 +62,39 @@ static bool IsOneOf( const char *name, const char *const *list, int n )
 	return false;
 }
 
+// P15ck.1: a faded model never hides what is behind it; an opaque model and a wall still do
+static void TestWritesDepthInTransPass( void )
+{
+	using tf_studio_blend::WritesDepthInTransPass;
+	static_assert( tf_studio_blend::kRenderTransColor == kRenderTransColor, "const.h kRenderTransColor" );
+	static_assert( tf_studio_blend::kRenderTransTexture == kRenderTransTexture, "const.h kRenderTransTexture" );
+
+	Check( !WritesDepthInTransPass( kRenderTransTexture, 13, DrawClass::Opaque ), "P15ck.1 a ghost at 13 (5 %) writes no depth" );
+	Check( !WritesDepthInTransPass( kRenderTransTexture, 26, DrawClass::AlphaBlend ), "P15ck.1 a ghost at 26, alpha-blended texture, writes no depth" );
+	Check( !WritesDepthInTransPass( kRenderTransTexture, 102, DrawClass::Opaque ), "P15ck.1 a ghost at 102 (40 %) writes no depth" );
+	Check( !WritesDepthInTransPass( kRenderTransTexture, 254, DrawClass::Opaque ), "P15ck.1 254 is still faded" );
+	Check( !WritesDepthInTransPass( kRenderTransColor, 100, DrawClass::Opaque ), "P15ck.1 a faded TransColor model writes no depth" );
+	Check( WritesDepthInTransPass( kRenderTransTexture, 255, DrawClass::Opaque ), "P15ck.1 full opacity behaves as opaque" );
+	Check( WritesDepthInTransPass( kRenderNormal, 255, DrawClass::Opaque ), "P15ck.1 a normal opaque model writes depth" );
+	Check( WritesDepthInTransPass( kRenderNormal, 0, DrawClass::Opaque ), "P15ck.1 renderamt is ignored for kRenderNormal" );
+	Check( WritesDepthInTransPass( kRenderNormal, 0, DrawClass::AlphaBlend ), "P15ck.1 a normal alpha-blended mesh keeps its depth write" );
+	Check( !WritesDepthInTransPass( kRenderNormal, 255, DrawClass::Additive ) && !WritesDepthInTransPass( kRenderTransTexture, 255, DrawClass::Additive )
+		&& !WritesDepthInTransPass( kRenderTransTexture, 10, DrawClass::Additive ), "P15ck.1 additive never writes depth (P14j)" );
+
+	// D1.5: fog changes rgb only, so a ghost in fog keeps its own alpha (no shader change needed)
+	int len = 0;
+	byte *file = gEngfuncs.COM_LoadFile( "glsl/forward/scene_studio_fp.glsl", 5, &len );
+	if( !file )
+	{
+		g_skipped++;
+		gEngfuncs.Con_Printf( "SKIP P15ck.1 fog shader check: glsl/forward/scene_studio_fp.glsl cannot be read\n" );
+		return;
+	}
+	const char *src = (const char *)file;
+	Check( strstr( src, "result.rgb = CalculateFog(" ) != NULL && strstr( src, "result = CalculateFog(" ) == NULL && strstr( src, "result.a = CalculateFog(" ) == NULL, "P15ck.1 fog is applied to result.rgb only (alpha untouched)" );
+	gEngfuncs.COM_FreeFile( file );
+}
+
 static void TestStudioBlendBlackops( void )
 {
 	static const char *kPath = "models/npc/blackops/blackops.mdl";
@@ -140,6 +173,7 @@ static void StudioBlendSelfTest_f( void )
 {
 	g_passed = g_failed = g_skipped = 0;
 	TestStudioBlendClassify();
+	TestWritesDepthInTransPass();
 	TestStudioBlendBlackops();
 	TestLoadEntityFallback();
 	TestInstanceHandle();
