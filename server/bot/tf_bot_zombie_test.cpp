@@ -524,6 +524,12 @@ void ZFrag( int bi, int ti, float metres )
 		else if( ti == 0 && p && p->IsAlive() && tf_zombie_server::IsHuman( p ))
 			ti = i;
 	}
+	for( int i = 1; i <= gpGlobals->maxClients && ti == 0; i++ )		// no human left: any living player owns the grenade (the step-out does not care)
+	{
+		CBasePlayer *p = PlayerAt( i );
+		if( p && p->IsAlive() && i != bi )
+			ti = i;
+	}
 	g_fragBot = bi;
 	CBasePlayer *z;
 	CTfBot *b = ZombieBotOf( bi, z );
