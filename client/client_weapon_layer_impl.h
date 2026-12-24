@@ -56,6 +56,8 @@ public:
 	void SetPlayerVelocity(Vector value) override;
 	void AddPlayerPunchangle(float pitch, float yaw, float roll) override;
 	const studiohdr_t *GetViewModelHeader() override;	// P15p
+	const char *GetOwnerPhysValue( const char *key ) override;	// P15ci.2: gEngfuncs.PhysInfo_ValueForKey
+	bool ModelFileExists( const char *path ) override;	// P15ci.2: the file system, one answer per path
 	float GetViewModelSequenceLength(int seq) override;
 	tf_empty_weapon::Policy GetOwnerEmptyWeaponPolicy() override;
 	Vector GetPlayerPunchangle() override;

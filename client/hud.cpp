@@ -4,6 +4,7 @@
 
 #include "hud.h"
 #include "tf_killcam_client.h"
+#include "tf_zombie_hud.h"
 #include "utils.h"
 #include "parsemsg.h"
 #include "minimap_markers.h"
@@ -232,6 +233,7 @@ void CHud :: VidInit( void )
 	TF_MapVote_VidInit();	// P15ca.17
 	TF_FlashEffect_Reset();	// P15ag
 	tf_name_tags_client::Reset();	// P15ca.20: a new map shows no name from before
+	tf_zombie_hud::Reset();	// P15ci.2
 	m_tfBombState = 0;	// P15e
 	m_tfBombElapsed = 0.0f;
 	m_tfBombTimer = 0;

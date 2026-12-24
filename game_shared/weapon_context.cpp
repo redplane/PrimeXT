@@ -359,7 +359,7 @@ bool CBaseWeaponContext :: DefaultDeploy( char *szViewModel, char *szWeaponModel
 
 #ifndef CLIENT_DLL
 	CBasePlayer *player = m_pLayer->GetWeaponEntity()->m_pPlayer;
-	player->pev->weaponmodel = MAKE_STRING(szWeaponModel);
+	player->pev->weaponmodel = ( szWeaponModel && szWeaponModel[0] ) ? MAKE_STRING(szWeaponModel) : iStringNull;	// P15ci.2: "" = no third-person model (a zombie's hand)
 	strcpy( player->m_szAnimExtention, szAnimExt );
 #endif
 	m_pLayer->SetPlayerViewmodel(szViewModel);

@@ -27,6 +27,11 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_spectate_rules.h"
 #include "tf_loadout_choice.h"
 #include "bot/tf_bot_shieldcarry.h"
+#include "tf_zombie_class.h"
+#include "weapons/tf_speed.h"
+#include "tf_zombie_hud.h"
+#include <math.h>
+#include <limits>
 #include <string.h>
 #include <string>
 #include <vector>
@@ -230,6 +235,149 @@ void TestShields( void )
 	Check( listed, "every shield class of the Zombie ban is also in the VIP ban list" );
 }
 
+bool NearF( float a, float b, float eps = 0.01f ) { return fabsf( a - b ) <= eps; }
+
+// P15ci.2: the class table
+void TestClassTable( void )
+{
+	using namespace tf_zombie_class;
+	int n = 0;
+	const Def *t = Table( n );
+	Check( n == 1 && (int)ClassId::Count == 1 && t, "class table: one row" );
+	const Def *c = Find( ClassId::Classic );
+	Check( c == &t[0] && c->id == ClassId::Classic && !strcmp( c->name, "Classic" ) && !strcmp( c->code, "zombie-classic" ) && !strcmp( c->modelKey, "zombie" ), "class table: the row is Classic, code zombie-classic, model key zombie" );
+	Check( c->health == 2500 && c->firstBonusPerPlayer == 1000 && c->firstHealthMax == 8000, "class table: health 2500, first-zombie bonus 1000 per player capped at 8000 (Z13)" );
+	Check( c->health <= tf_zombie_rules::kMaxWireHealth && c->firstHealthMax <= tf_zombie_rules::kMaxWireHealth, "class table: every health fits the wire" );
+	Check( NearF( c->runSpeed, 250.0f ) && NearF( c->walkSpeed, 68.75f ) && NearF( c->crouchFactor, tf_speed::kGhostCrouchFactor ), "class table: run 250, walk 68.75, crouch the ghost's +10 % (Z22)" );
+	Check( NearF( tf_speed::kMinCrouchSpeed * c->crouchFactor, 54.03f, 0.05f ), "class table: the crouch is 54.03 u/s" );
+	Check( c->heal.delay == 3.0f && c->heal.period == 3.0f && c->heal.amount == 300, "class table: heal 300 HP every 3 s after 3 s still and unhurt (Z23)" );
+	Check( c->skill.kind == SkillKind::Sprint && NearF( c->skill.speed, 275.0f ) && c->skill.duration == 10.0f && c->skill.cooldown == 20.0f && c->skill.healthCost == 500, "class table: the skill row (P15ci.4 uses it): Sprint 275 u/s, 10 s, 20 s cooldown, 500 HP" );
+	Check( !strcmp( c->handModel, "models/weapons/zombie-classic/v_zombie-classic.mdl" ) && !strcmp( c->physKey, "1" ) && !strcmp( c->physKeySkill, "1s" ), "class table: the hand model and the physics keys" );
+	bool sounds = c->handWall && c->handStab && c->handDeploy && c->regainSound;
+	for( int i = 0; i < 2; i++ ) sounds = sounds && c->handSlash[i] && strlen( c->handSlash[i] ) < 64;
+	for( int i = 0; i < 4; i++ ) sounds = sounds && c->handHit[i] && strlen( c->handHit[i] ) < 64;
+	for( int i = 0; i < 5; i++ ) sounds = sounds && c->pain[i] && c->death[i] && strlen( c->pain[i] ) < 64 && strlen( c->death[i] ) < 64;
+	Check( sounds && strlen( c->handWall ) < 64 && strlen( c->handStab ) < 64 && strlen( c->handDeploy ) < 64 && strlen( c->regainSound ) < 64, "class table: every sound path is set and under the engine's 64 characters" );
+	bool unique = true;
+	for( int i = 0; i < n; i++ )
+		for( int j = i + 1; j < n; j++ )
+			unique = unique && strcmp( t[i].code, t[j].code ) && strcmp( t[i].physKey, t[j].physKey );
+	Check( unique, "class table: codes and keys are unique" );
+	Check( !Find( (ClassId)1 ) && !Find( ClassId::Count ) && !Find( (ClassId)255 ), "class table: Find out of range gives nullptr" );
+}
+
+void TestFromPhysKey( void )
+{
+	using namespace tf_zombie_class;
+	bool s = true;
+	const Def *a = FromPhysKey( "1", s );
+	Check( a && a->id == ClassId::Classic && !s, "FromPhysKey \"1\" is Classic, not in skill" );
+	const Def *b = FromPhysKey( "1s", s );
+	Check( b == a && s, "FromPhysKey \"1s\" is Classic in skill" );
+	bool allNull = true;
+	for( const char *v : { (const char *)nullptr, "", "0", "x", "11", "1S", "s" } )
+	{
+		s = true;
+		allNull = allNull && !FromPhysKey( v, s ) && !s;
+	}
+	Check( allNull, "FromPhysKey nullptr, \"\", \"0\", \"x\", \"11\", \"1S\", \"s\" give nullptr and not in skill" );
+	Check( !strcmp( HandModelFor( "1" ), a->handModel ) && !strcmp( HandModelFor( "1s" ), a->handModel ) && !HandModelFor( "0" ) && !HandModelFor( nullptr ), "HandModelFor: the hand of a zombie key, nullptr for anything else" );
+}
+
+void TestClampHealth( void )
+{
+	using tf_zombie_rules::ClampHealth;
+	Check( ClampHealth( 0 ) == 1 && ClampHealth( -5 ) == 1 && ClampHealth( 1 ) == 1 && ClampHealth( 2500 ) == 2500 && ClampHealth( 8191 ) == 8191 && ClampHealth( 8192 ) == 8191 && ClampHealth( 9000 ) == 8191 && ClampHealth( 2000000000 ) == 8191,
+		"ClampHealth: 0, -5 -> 1; 1, 2500, 8191 kept; 8192, 9000, 2e9 -> 8191" );
+	using tf_zombie_rules::StockHealthByte;
+	Check( StockHealthByte( -1 ) == 0 && StockHealthByte( 0 ) == 0 && StockHealthByte( 100 ) == 100 && StockHealthByte( 255 ) == 255 && StockHealthByte( 256 ) == 255 && StockHealthByte( 2500 ) == 255, "StockHealthByte: never negative, never above 255 (nothing wraps)" );
+	Check( tf_zombie_rules::kMaxWireHealth == 8191 && tf_zombie_rules::kMaxWireHealth == ( 1 << 13 ) - 1, "kMaxWireHealth is the 14 signed bits of delta.lst" );
+	Check( tf_zombie_hud::DisplayHealth( 255 ) == 255 && tf_zombie_hud::DisplayArmour( 100 ) == 100 && !tf_zombie_hud::IsZombie(), "zombie HUD: a client that is told nothing shows the stock health and armour" );
+}
+
+void TestHealStep( void )
+{
+	using namespace tf_zombie_rules;
+	const tf_zombie_class::HealRow row = { 3.0f, 3.0f, 300 };
+	{	// still and unhurt for 3 s: +300 at the first tick, the next only 3 s later
+		HealClock c;
+		int sum = 0;
+		bool early = false, first = false;
+		float firstAt = -1.0f, secondAt = -1.0f;
+		int health = 1000;
+		for( float t = 10.0f; t <= 17.0f; t += 0.05f )
+		{
+			const int add = HealStep( c, t, -1.0f, true, health, 2500, row );
+			if( add > 0 )
+			{
+				if( firstAt < 0 ) firstAt = t; else if( secondAt < 0 ) secondAt = t;
+				health += add;
+				sum += add;
+			}
+			early = early || ( t < 12.9f && add > 0 );
+			first = first || add == 300;
+		}
+		Check( !early && first && firstAt >= 12.95f && firstAt <= 13.1f && secondAt >= 15.95f && secondAt <= 16.1f && sum == 600, "HealStep: nothing for the first 3 s, +300 at 3 s, the next +300 3 s later" );
+	}
+	{	// hurt within 3 s: 0; hurt restarts the stretch
+		HealClock c;
+		HealStep( c, 10.0f, -1.0f, true, 1000, 2500, row );
+		const int a = HealStep( c, 13.0f, 12.0f, true, 1000, 2500, row );
+		const int b = HealStep( c, 14.9f, 12.0f, true, 1000, 2500, row );
+		const int d = HealStep( c, 15.0f, 12.0f, true, 1000, 2500, row );
+		Check( a == 0 && b == 0 && d == 300, "HealStep: hurt at 12 s: nothing at 13 s, nothing at 14.9 s, +300 at 15 s (3 s after the hit)" );
+	}
+	{	// moving: 0 and the stretch starts again
+		HealClock c;
+		HealStep( c, 10.0f, -1.0f, true, 1000, 2500, row );
+		Check( HealStep( c, 12.5f, -1.0f, false, 1000, 2500, row ) == 0 && HealStep( c, 13.5f, -1.0f, true, 1000, 2500, row ) == 0 && HealStep( c, 16.4f, -1.0f, true, 1000, 2500, row ) == 0 && HealStep( c, 16.5f, -1.0f, true, 1000, 2500, row ) == 300,
+			"HealStep: moving at 12.5 s: the 3 s start again from the next still frame (13.5 s -> 16.5 s)" );
+	}
+	{	// capped at max; at max 0
+		HealClock c;
+		HealStep( c, 10.0f, -1.0f, true, 2400, 2500, row );
+		Check( HealStep( c, 13.0f, -1.0f, true, 2400, 2500, row ) == 100 && HealStep( c, 16.0f, -1.0f, true, 2500, 2500, row ) == 0 && HealStep( c, 20.0f, -1.0f, true, 2600, 2500, row ) == 0, "HealStep: capped at his start health (+100 from 2400 of 2500), 0 at or above it" );
+	}
+	{	// dead, NaN time, clock reset
+		HealClock c;
+		HealStep( c, 10.0f, -1.0f, true, 1000, 2500, row );
+		const float nan = std::numeric_limits<float>::quiet_NaN();
+		Check( HealStep( c, 14.0f, -1.0f, true, 0, 2500, row ) == 0 && c.quietSince < 0.0f, "HealStep: a dead zombie heals nothing and the clock resets" );
+		HealStep( c, 20.0f, -1.0f, true, 1000, 2500, row );
+		const float q = c.quietSince;
+		Check( HealStep( c, nan, -1.0f, true, 1000, 2500, row ) == 0 && c.quietSince == q, "HealStep: a NaN time gives 0 and leaves the clock alone" );
+	}
+	Check( MaxSpeedCvarRaise( false, 100.0f ) == 0.0f && MaxSpeedCvarRaise( true, 320.0f ) == 0.0f && MaxSpeedCvarRaise( true, 275.0f ) == 0.0f && NearF( MaxSpeedCvarRaise( true, 250.0f ), 275.0f ) && NearF( MaxSpeedCvarRaise( true, 100.0f ), 275.0f ),
+		"MaxSpeedCvarRaise: only in a match and only below 275 (the skill speed)" );
+}
+
+void TestZombieSpeed( void )
+{
+	using namespace tf_speed;
+	const SpeedFactors z = FactorsFromKeys( "", "1" );
+	Check( NearF( z.run * kBaseMaxSpeed, 250.0f, 0.01f ) && NearF( z.crouch, kGhostCrouchFactor ), "FactorsFromKeys( \"\", \"1\" ): run 250 u/s, crouch the ghost's factor" );
+	Check( NearF( FactorsFromKeys( "0", "1s" ).run * kBaseMaxSpeed, 275.0f, 0.01f ) && NearF( FactorsFromKeys( nullptr, "1s" ).crouch, kGhostCrouchFactor ), "FactorsFromKeys: \"1s\" runs 275 u/s" );
+	bool plain = true;
+	for( const char *v : { (const char *)nullptr, "", "0", "x", "2" } )
+	{
+		const SpeedFactors f = FactorsFromKeys( "0", v );
+		plain = plain && f.run == 1.0f && f.crouch == 1.0f;
+	}
+	Check( plain, "FactorsFromKeys: plain keys (nullptr, \"\", \"0\", \"x\", \"2\") leave the factors at 1" );
+	const SpeedFactors g = FactorsFromKeys( "1", "1" );
+	Check( NearF( g.run * kBaseMaxSpeed, kGhostRunSpeed, 0.01f ), "FactorsFromKeys: the ghost key wins (a player is never both)" );
+	const SpeedFactors ghostOnly = FactorsFromKey( "1" );
+	Check( FactorsFromKeys( "1", nullptr ).run == ghostOnly.run && FactorsFromKeys( "0", "0" ).run == 1.0f, "FactorsFromKeys: the ghost-only answers are unchanged" );
+	// the knife has no weight penalty: the factor on the top speed gives exactly 250; crouched 54.03; walk 68.75; both below the run threshold
+	const float top = EffectiveMaxSpeed( true, false, true, 0.0f, false, z.run );
+	Check( NearF( top, 250.0f, 0.01f ), "EffectiveMaxSpeed with the knife and the zombie run factor is 250 u/s" );
+	Check( NearF( top * CrouchMoveScale( top, z ), 54.03f, 0.05f ) && top * CrouchMoveScale( top, z ) < kRunThreshold && kMinMaxSpeed < kRunThreshold, "a crouched zombie runs at 54.03 u/s and a walking one at 68.75 u/s: both silent" );
+	const float skillTop = EffectiveMaxSpeed( true, false, true, 0.0f, false, FactorsFromKeys( "0", "1s" ).run );
+	Check( NearF( skillTop, 275.0f, 0.01f ) && NearF( top * CrouchMoveScale( top, z ), skillTop * CrouchMoveScale( skillTop, FactorsFromKeys( "0", "1s" )), 0.05f ), "the skill's 275 u/s run keeps the same 54.03 u/s crouch" );
+	Check( EffectiveMaxSpeed( true, false, true, 0.0f, true, z.run ) == kFrozenSpeed && EffectiveMaxSpeed( false, false, true, 0.0f, false, z.run ) == 0.0f, "a frozen zombie keeps the 1 u/s freeze and a dead one 0" );
+	Check( !FootstepHeard( false, 68.75f ) && !FootstepHeard( false, 54.03f ) && FootstepHeard( false, 250.0f ), "footsteps: the walk and the crouch are silent, the 250 run is heard" );
+}
+
 void ZombieSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -242,6 +390,11 @@ void ZombieSelfTest_f( void )
 	TestVote();
 	TestHandshake();
 	TestShields();
+	TestClassTable();
+	TestFromPhysKey();
+	TestClampHealth();
+	TestHealStep();
+	TestZombieSpeed();
 	gEngfuncs.Con_Printf( "tf_zombie_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

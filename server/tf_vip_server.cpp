@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_vip_server.h"
 #include "tf_vip_rules.h"
 #include "tf_ghost_server.h"
+#include "tf_zombie_server.h"
 #include "tf_ghost_rules.h"
 #include "tf_loadout_server.h"
 #include "tf_mode.h"
@@ -74,6 +75,8 @@ static bool VipMode( CBasePlayer *pl )
 
 bool RefusesPickup( CBasePlayer *pl, const char *what )
 {
+	if( !GrantActive() && tf_zombie_server::RefusesPickup( pl, what ))
+		return true;	// P15ci.2 (D2.8): a zombie takes nothing from the world
 	if( GrantActive() || !VipMode( pl ) || g_pGameRules->Mode()->AllowsWorldPickup( pl ))
 		return false;
 	static float s_next = 0.0f;

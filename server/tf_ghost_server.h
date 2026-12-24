@@ -51,6 +51,7 @@ bool StepsHeard( const CBasePlayer *pl );
 #ifdef TF_DEV_TESTS
 // D6.6 (test build only): the give and tf_test_give commands open this so evidence runs can still give a Rebel anything; the real game has no bypass
 struct DevGrantScope { DevGrantScope(); ~DevGrantScope(); };
+bool DevGrantActive( void );	// P15ci.2: a DevGrantScope is open (the Zombie weapon ban stands down too)
 // P15cf.7 (tf_test_ghost view): force the still flag and the last strike time of a ghost (the next Frame recomputes the flag from his real movement)
 void DevSetState( CBasePlayer *pl, bool still, float lastStrike );
 // P15cf.9 (tf_test_ghostsf): the tf_dev_ghost_drive facility for code: the ghost moves at this horizontal speed along this yaw (degrees) from the next Frame on; speed 0 stops it

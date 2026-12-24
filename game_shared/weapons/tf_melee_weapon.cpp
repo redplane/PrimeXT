@@ -10,6 +10,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_melee_weapon.h"
 #include "weapons/tf_weapon_registry.h"
 #include "weapons/tf_shoot_anim.h"
+#include "weapons/tf_speed.h"
+#include "tf_zombie_class.h"
 #include <utility>
 #include <stdio.h>
 
@@ -99,7 +101,13 @@ bool CPlayerBaseMelee::Deploy()
 	const tf_melee::Def *d = Def();
 	CBasePlayerWeapon *weapon = m_pLayer->GetWeaponEntity();
 	if( d && weapon && weapon->m_pPlayer )
-		EMIT_SOUND( ENT( weapon->m_pPlayer->pev ), CHAN_ITEM, d->deploySound, 1.0f, ATTN_NORM );
+	{
+		bool inSkill = false;
+		const tf_zombie_class::Def *zd = tf_zombie_class::FromPhysKey( m_pLayer->GetOwnerPhysValue( tf_speed::kZombiePhysKey ), inSkill );	// P15ci.2: a zombie's own draw sound
+		char soundFile[128];
+		snprintf( soundFile, sizeof( soundFile ), "sound/%s", zd ? zd->handDeploy : "" );
+		EMIT_SOUND( ENT( weapon->m_pPlayer->pev ), CHAN_ITEM, ( zd && m_pLayer->ModelFileExists( soundFile )) ? zd->handDeploy : d->deploySound, 1.0f, ATTN_NORM );
+	}
 #endif
 	return true;
 }

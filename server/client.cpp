@@ -79,6 +79,7 @@
 #include "tf_eye_server.h"
 #include "tf_vip_server.h"
 #include "tf_ghost_server.h"
+#include "tf_zombie_server.h"
 #include "tf_viewmodel_opacity.h"
 #include "tf_intermission_server.h"
 #include "tf_map_vote_server.h"
@@ -1003,6 +1004,7 @@ void StartFrame( void )
 	g_TFRadar.Think();
 	TF_Occlusion_StartFrame();	// P13q: the per frame trace budget and the TFVIS summary
 	tf_ghost_server::Frame();	// P15cf.7: the still tracking of every ghost (before the kill cam records)
+	tf_zombie_server::Frame();	// P15ci.2: the healing of every zombie, sv_maxspeed, the TFZombie message
 	tf_killcam_server::Frame();	// P15ca.14: record every player, advance the killcam builds and streams
 	tf_player_marks_server::Frame();	// P15ch.1: the TFMarks message (the player marks and the DEAD tag)
 	tf_name_tags_server::Frame();	// P15ca.20: the TFTags message (the overhead teammate names)
@@ -1150,6 +1152,8 @@ void ClientPrecache( void )
 	}
 	else
 		tf_vip_server::NoteModel( false );
+
+	tf_zombie_server::Precache();	// P15ci.2: the zombie player model, the class hand model and sounds (a Zombie match only)
 
 	// hud sounds
 

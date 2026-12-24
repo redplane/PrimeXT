@@ -7,6 +7,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_speed.h"
+#include "tf_zombie_class.h"
 
 namespace tf_speed
 {
@@ -47,6 +48,19 @@ SpeedFactors FactorsFromKey( const char *value )
 float GhostFactorFromKey( const char *value )
 {
 	return FactorsFromKey( value ).run;
+}
+
+SpeedFactors FactorsFromKeys( const char *ghostValue, const char *zombieValue )
+{
+	const SpeedFactors ghost = FactorsFromKey( ghostValue );
+	if( ghost.run != kPlainFactors.run || ghost.crouch != kPlainFactors.crouch )
+		return ghost;
+	bool inSkill = false;
+	const tf_zombie_class::Def *z = tf_zombie_class::FromPhysKey( zombieValue, inSkill );
+	if( !z )
+		return kPlainFactors;
+	const float speed = ( inSkill && z->skill.speed > z->runSpeed ) ? z->skill.speed : z->runSpeed;
+	return { speed / kBaseMaxSpeed, z->crouchFactor };
 }
 
 float CrouchMoveScale( float maxspeed, SpeedFactors f )

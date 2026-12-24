@@ -35,6 +35,7 @@ extern int gmsgTFMission;	// P15h: the mission-result image (0 clear, 1 success,
 extern int gmsgTFSpec;	// P15ca.15: the spectator view: byte view (OBS_*), byte target, byte setting, byte target health
 extern int gmsgTFMarks;	// P15ch.1: the player marks: byte n, then n x ( byte index, byte flags: team bits 0-1, alive bit 2 ), in place order
 extern int gmsgTFTagPos;	// P15cg.2: the position of a hidden ghost teammate for his tag (Rebel clients only): byte n, then n x ( byte index, byte flags, short x, y, z )
+extern int gmsgTFZombie;	// P15ci.2: the zombie HUD state (see tf_zombie_server::SendState)
 extern int gmsgTFTags;	// P15ca.20: the overhead teammate names: byte n, then n x ( byte index, byte health %, byte armour % )
 extern int gmsgTFKillcam;	// P15ca.14: the killcam replay stream (size -1)
 extern int gmsgTFKillMark;	// P15ca.6: the kill mark image (byte tf_kill_mark::Mark)

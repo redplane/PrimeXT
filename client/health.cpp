@@ -21,6 +21,7 @@
 #include "hud.h"
 #include "utils.h"
 #include "parsemsg.h"
+#include "tf_zombie_hud.h"
 
 DECLARE_MESSAGE( m_Health, Health )
 DECLARE_MESSAGE( m_Health, Battery )
@@ -214,7 +215,7 @@ int CHudHealth::Draw( float flTime )
 	if( m_iHealth > 0 && !gHUD.m_fPlayerDead )
 	{
 		// P12f: one panel with the AC and HP rows. No divider bar is drawn next to HP.
-		HUD_DrawHealthPanel( m_iHealth, m_iArmor, r, g, b );
+		HUD_DrawHealthPanel( tf_zombie_hud::DisplayHealth( m_iHealth ), tf_zombie_hud::DisplayArmour( m_iArmor ), r, g, b );	// P15ci.2: a zombie's real health (the stock byte holds 255 at most), no armour
 	}
 
 	DrawDamage( flTime );

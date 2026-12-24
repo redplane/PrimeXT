@@ -32,6 +32,12 @@ constexpr float kGhostSpeedFactor = kGhostRunSpeed / kBaseMaxSpeed;
 constexpr float kGhostCrouchFactor = 1.1f;
 // P15cf.8: the physics info key both sides read: the server sets it to "1" for a living ghost and "0" otherwise; the client prediction and PM_Duck read it (pmove->physinfo)
 constexpr const char *kGhostPhysKey = "tfgh";
+// P15ci.2 (human, 2026-12-24: "Classic zombie will have the movement speed to 250 (while running) and can be increased to 275 while using skill"): the second human-named exception to "never a CS number".
+// A Classic zombie (a Zombie match) runs at 250 u/s (factor 250 / 147.5 on the knife, which has no weight penalty) and 275 u/s while his skill runs (P15ci.4); his crouch is the ghost's +10 % (kGhostCrouchFactor, 54.03 u/s, silent).
+constexpr float kZombieClassicRunSpeed = 250.0f;
+constexpr float kZombieClassicSkillSpeed = 275.0f;
+// the physics info key both sides read (the ghost's way): the server sets it for a living zombie: "" or "0" plain, "1" a Classic zombie, "1s" a Classic zombie with his skill running (P15ci.4); the prediction, PM_Duck and the knife's hand model read it
+constexpr const char *kZombiePhysKey = "tfzm";
 
 // the two factors of a player: run (the top speed after the weapon penalty) and crouch (the crouch floor). A Special Force player and every non-Ghost player is kPlainFactors.
 struct SpeedFactors { float run; float crouch; };
@@ -41,6 +47,9 @@ constexpr SpeedFactors kGhostFactors = { kGhostSpeedFactor, kGhostCrouchFactor }
 SpeedFactors FactorsFromKey( const char *value );
 // "1" -> kGhostSpeedFactor; nullptr, "", "0" or anything else -> 1 (FactorsFromKey( value ).run)
 float GhostFactorFromKey( const char *value );
+// P15ci.2: the factors of a player from his two physics keys: a ghost key "1" -> the ghost's; else a zombie key ("1", "1s") -> the class's { runSpeed / kBaseMaxSpeed (275 / kBaseMaxSpeed in skill), crouchFactor }; else plain.
+// A player is never both a ghost and a zombie (the two matches never run together): the ghost key wins.
+SpeedFactors FactorsFromKeys( const char *ghostValue, const char *zombieValue );
 
 // P14c (human, 2026-12-01): a weapon's speed penalty comes from its weight. Calibrated on the AWP: its unscoped penalty (40 at the base 225,
 // scaled to the real base: 26.2) at its weight (7.0 kg) gives the penalty per kilogram; every other weapon's penalty is its weight times that.
@@ -102,6 +111,7 @@ bool FootstepHeard( bool onLadder, float speed2d );
 static_assert( kMinMaxSpeed > 0.0f && kMinMaxSpeed < kBaseMaxSpeed, "the floor is a real, slower speed" );
 static_assert( kMinCrouchSpeed < kMinMaxSpeed, "the crouch floor is slower than the walking floor" );
 static_assert( kGhostRunSpeed > kRunThreshold && kGhostCrouchSpeed < kRunThreshold && kMinMaxSpeed < kRunThreshold, "a ghost run is heard; his crouch and walk are not" );
+static_assert( kZombieClassicRunSpeed > kRunThreshold && kZombieClassicSkillSpeed > kZombieClassicRunSpeed, "a Classic zombie run is heard; his skill is faster" );
 static_assert( kGhostCrouchSpeed > kMinCrouchSpeed && kGhostRunSpeed > kBaseMaxSpeed, "a ghost is faster than the Special Force" );
 static_assert( kRunThreshold > kMinMaxSpeed && kRunThreshold < kBaseMaxSpeed - kAwpCalibrationPenalty - kScopeZoomExtraPenalty, "walk < run threshold < slowest run" );
 }

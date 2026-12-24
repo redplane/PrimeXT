@@ -9,8 +9,11 @@ the Free Software Foundation, either version 3 of the License, or
 #pragma once
 
 class ITfGameMode;
+class CBasePlayer;
 
 namespace tf_zombie_mode
 {
 ITfGameMode *Create( void );
+// P15ci.2: moves a player to a side (team 1 Zombie, 2 Human) in place: TeamInfo, ScoreInfo and the log line "TFTEAM change". False when no Zombie mode is active.
+bool MoveToSide( CBasePlayer *pl, int team, const char *why );
 }

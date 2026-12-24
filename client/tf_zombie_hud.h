@@ -1,0 +1,21 @@
+/*
+tf_zombie_hud.h - Tactical Force P15ci.2: the client side of the zombie HUD
+The TFZombie user message (byte kind, byte phase, byte countdown, short health, byte skill state, byte skill tenths) carries a zombie's real health: the stock Health message holds one byte
+(at most 255), a Classic zombie has 2500. While the server says "zombie" (health >= 0) the HUD health slot shows that number and the armour row shows 0. P15ci.3 adds the countdown, P15ci.4 the skill bar.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+*/
+#pragma once
+
+namespace tf_zombie_hud
+{
+int MsgTFZombie( const char *pszName, int iSize, void *pbuf );	// the TFZombie user message
+void Reset( void );		// a new map: not a zombie
+bool IsZombie( void );		// the server says this client is a living zombie
+int Health( void );		// his real health, -1 when not a zombie
+int DisplayHealth( int stockHealth );	// the number the health slot draws: the zombie health while a zombie, else the stock one
+int DisplayArmour( int stockArmour );	// 0 while a zombie, else the stock one
+}

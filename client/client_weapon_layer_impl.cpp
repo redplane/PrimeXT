@@ -14,6 +14,9 @@ GNU General Public License for more details.
 */
 
 #include "client_weapon_layer_impl.h"
+#include <string>
+#include <vector>
+#include <utility>
 #include "weapons/tf_pellets.h"
 #include "weapons/tf_shoot_anim.h"
 #include "hud.h"
@@ -190,6 +193,26 @@ const studiohdr_t *TF_ClientStudioHeader(int modelIndex)
 	if( !mod || mod->type != mod_studio )
 		return nullptr;
 	return (const studiohdr_t *)IEngineStudio.Mod_Extradata( mod );
+}
+
+const char *CClientWeaponLayerImpl::GetOwnerPhysValue( const char *key )
+{
+	return gEngfuncs.PhysInfo_ValueForKey( key );
+}
+
+bool CClientWeaponLayerImpl::ModelFileExists( const char *path )
+{
+	static std::vector<std::pair<std::string, bool>> s_known;
+	for( const auto &k : s_known )
+		if( k.first == path )
+			return k.second;
+	int len = 0;
+	byte *file = gEngfuncs.COM_LoadFile( path, 5, &len );
+	const bool ok = file != nullptr && len > 0;
+	if( file )
+		gEngfuncs.COM_FreeFile( file );
+	s_known.emplace_back( path, ok );
+	return ok;
 }
 
 const studiohdr_t *CClientWeaponLayerImpl::GetViewModelHeader()
