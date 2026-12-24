@@ -483,8 +483,8 @@ void TestM4A1NamedSet( void )
 		return;
 	}
 	const struct { Role role; float len; const char *what; } rows[] = {
-		{ Role::Draw, 0.567f, "draw" }, { Role::DrawInitial, 1.3f, "draw_initial" }, { Role::Shoot, 0.6f, "shoot" },
-		{ Role::Reload, 2.5f, "reload" }, { Role::ReloadEmpty, 3.033f, "reload_empty" }, { Role::Holster, 0.433f, "holster" },
+		{ Role::Draw, 0.9667f, "draw" }, { Role::DrawInitial, 1.3f, "draw_initial" }, { Role::Shoot, 0.8f, "shoot" },
+		{ Role::Reload, 2.0625f, "reload" }, { Role::ReloadEmpty, 2.5938f, "reload_empty" }, { Role::Holster, 0.433f, "holster" },
 	};
 	bool ok = true;
 	for( const auto &r : rows )
@@ -496,7 +496,7 @@ void TestM4A1NamedSet( void )
 			gEngfuncs.Con_Printf( "  M4A1 %s length %.4f, expected %.3f\n", r.what, got, r.len );
 		ok = ok && good;
 	}
-	Check( ok, "P15ao M4A1 installed model: draw 0.567, draw_initial 1.3, shoot 0.6, reload 2.5, reload_empty 3.033, holster 0.433 s (within 1 ms)" );
+	Check( ok, "P15ao M4A1 installed model: draw 0.9667, draw_initial 1.3, shoot 0.8, reload 2.0625, reload_empty 2.5938, holster 0.433 s (the human's CS:S-converted model of 2026-12-19; within 1 ms)" );
 }
 
 // P15ap: the Scout on the human's v_ model: the lengths the named set reads (SKIP when the model is not installed)

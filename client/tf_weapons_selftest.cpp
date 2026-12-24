@@ -1596,11 +1596,11 @@ static void TestWeaponDataFiles( void )
 	// a missing file: the warning, no crash, and the weapon has no row of its own
 	tf_weapon_data::WeaponData wd;
 	char why[160];
-	void ( *saved )( const char *, ... ) = gEngfuncs.Con_Printf;
-	gEngfuncs.Con_Printf = CaptureDataPrintf;
+	void ( *saved )( const char *, ... ) = gEngfuncs.Con_Printf; void ( *savedD )( const char *, ... ) = gEngfuncs.Con_DPrintf;
+	gEngfuncs.Con_Printf = CaptureDataPrintf; gEngfuncs.Con_DPrintf = CaptureDataPrintf;
 	g_dataCapture[0] = 0;
 	const bool loaded = tf_weapon_data::LoadOne( "weapon_p13l_missing", wd, why, sizeof( why ));
-	gEngfuncs.Con_Printf = saved;
+	gEngfuncs.Con_Printf = saved; gEngfuncs.Con_DPrintf = savedD;
 	Check( !loaded && !strcmp( why, "missing" ) && strstr( g_dataCapture, "TFDATA data/weapons/weapon_p13l_missing.json: missing" ) && strstr( g_dataCapture, "is not drawn on the back" ),
 		"P13l a missing file: the warning names the file and the weapon is not drawn" );
 #ifdef TF_DEV_TESTS
@@ -1610,10 +1610,10 @@ static void TestWeaponDataFiles( void )
 	const bool wrote = tf_weapon_data::SaveBackRow( "weapon_p13l_temp", row, path, sizeof( path ));
 	const bool first = wrote && tf_weapon_data::LoadOne( "weapon_p13l_temp", wd, why, sizeof( why ), true );
 	fs::RemoveFile( "data/weapons/weapon_p13l_temp.json" );
-	gEngfuncs.Con_Printf = CaptureDataPrintf;
+	gEngfuncs.Con_Printf = CaptureDataPrintf; gEngfuncs.Con_DPrintf = CaptureDataPrintf;
 	g_dataCapture[0] = 0;
 	const bool second = tf_weapon_data::LoadOne( "weapon_p13l_temp", wd, why, sizeof( why ));
-	gEngfuncs.Con_Printf = saved;
+	gEngfuncs.Con_Printf = saved; gEngfuncs.Con_DPrintf = savedD;
 	Check( first && !second && strstr( g_dataCapture, "weapon_p13l_temp.json: missing" ), "P13l a deleted file warns (missing) and does not crash; the same file loaded before it was deleted" );
 #endif
 	Check( tf_weapon_data::LoadAll( true, nullptr, 0 ) == 0 && tf_back_weapon::HasOwnPlacement( WEAPON_MP7, 0 ), "P13l tf_weapondata_reload: 0 problems and the rows are still there" );
@@ -4554,12 +4554,12 @@ static void TestGroundDataFiles( void )
 		gEngfuncs.Con_Printf( "SKIP P13p missing-file check: %s is not readable\n", rel );
 		return;
 	}
-	void ( *saved )( const char *, ... ) = gEngfuncs.Con_Printf;
+	void ( *saved )( const char *, ... ) = gEngfuncs.Con_Printf; void ( *savedD )( const char *, ... ) = gEngfuncs.Con_DPrintf;
 	fs::RemoveFile( rel );
-	gEngfuncs.Con_Printf = CaptureDataPrintf;
+	gEngfuncs.Con_Printf = CaptureDataPrintf; gEngfuncs.Con_DPrintf = CaptureDataPrintf;
 	g_dataCapture[0] = 0;
 	const int p1 = tf_weapon_data::LoadAllGround( false, nullptr, 0 );
-	gEngfuncs.Con_Printf = saved;
+	gEngfuncs.Con_Printf = saved; gEngfuncs.Con_DPrintf = savedD;
 	Check( p1 == 1 && !tf_ground_weapon::HasOwnRow( WEAPON_COLTPYTHON ) && strstr( g_dataCapture, "weapon_coltpython.json: missing" ) && strstr( g_dataCapture, "lies on the ground with the automatic row" ),
 		"P13p a missing ground file warns (missing, automatic row) and leaves no row" );
 	const char *bad = "{ not json";
@@ -4571,10 +4571,10 @@ static void TestGroundDataFiles( void )
 	tf_weapon_data::LoadAllGround( false, nullptr, 0 );
 	const bool had = tf_ground_weapon::HasOwnRow( WEAPON_COLTPYTHON );
 	if( f.Open( rel, "w" )) { f.Write( (void *)bad, (int32_t)strlen( bad )); f.Close(); }
-	gEngfuncs.Con_Printf = CaptureDataPrintf;
+	gEngfuncs.Con_Printf = CaptureDataPrintf; gEngfuncs.Con_DPrintf = CaptureDataPrintf;
 	g_dataCapture[0] = 0;
 	const int p2 = tf_weapon_data::LoadAllGround( true, nullptr, 0 );
-	gEngfuncs.Con_Printf = saved;
+	gEngfuncs.Con_Printf = saved; gEngfuncs.Con_DPrintf = savedD;
 	Check( had && p2 == 1 && tf_ground_weapon::HasOwnRow( WEAPON_COLTPYTHON ) && strstr( g_dataCapture, "keeps its previous row" ), "P13p a bad reload keeps the previous ground row" );
 	if( f.Open( rel, "w" )) { f.Write( (void *)orig.data(), (int32_t)orig.size()); f.Close(); }
 	Check( tf_weapon_data::LoadAllGround( true, nullptr, 0 ) == 0 && tf_ground_weapon::HasOwnRow( WEAPON_COLTPYTHON ), "P13p the restored file loads again with no problem" );
