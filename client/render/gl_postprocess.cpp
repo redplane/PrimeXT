@@ -13,6 +13,8 @@
 #include "gl_cvars.h"
 #include "gl_debug.h"
 #include "postfx_controller.h"
+#include "tf_weather_client.h"
+#include "tf_weather_light.h"
 
 static CBasePostEffects	post;
 void V_RenderPostEffect(word hProgram);
@@ -243,8 +245,11 @@ TextureHandle CBasePostEffects::RenderExposureStorage()
 			case UT_MIPLOD:
 				u->SetValue(mipCount - 1);
 				break;
-			case UT_TIMEDELTA: 
+			case UT_TIMEDELTA:
 				u->SetValue((float)tr.frametime);
+				break;
+			case UT_WEATHERLIGHT: // P15ck.4: the exposure measures the scene as if the weather had not darkened it
+				u->SetValue(tf_weather_client::LightFactor());
 				break;
 		}
 	}
@@ -689,6 +694,16 @@ void RenderPostprocessing()
 	{
 		// use default values
 		post.fxParameters = CPostFxParameters::Defaults();
+	}
+
+	// P15ck.4: the weather's colour tint, on top of the map's own post effect and applied even with r_postfx_enable 0 (no client setting turns the weather off)
+	if (tf_weather_light::TintApplies(tf_weather_client::Active(), CVAR_TO_BOOL(r_postfx_enable)) && tf_weather_client::TintActive())
+	{
+		const tf_weather_light::Tint tint = tf_weather_client::TintCurrent();
+		post.fxParameters.SetRedLevel(post.fxParameters.GetRedLevel() * tint.r);
+		post.fxParameters.SetGreenLevel(post.fxParameters.GetGreenLevel() * tint.g);
+		post.fxParameters.SetBlueLevel(post.fxParameters.GetBlueLevel() * tint.b);
+		post.fxParameters.SetSaturation(post.fxParameters.GetSaturation() * tint.saturation);
 	}
 
 	GL_Setup2D();

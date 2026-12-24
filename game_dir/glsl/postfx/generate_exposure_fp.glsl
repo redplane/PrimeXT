@@ -19,6 +19,7 @@ uniform sampler2D	u_ScreenMap;	// average luminance
 uniform sampler2D	u_NormalMap;	// last frame exposure storage
 uniform float		u_MipLod;
 uniform float 		u_TimeDelta;
+uniform float		u_WeatherLight;	// P15ck.4: the weather light factor (1.0 = none): the auto exposure must not brighten a night back to day
 
 varying vec2		var_TexCoord;
 
@@ -56,6 +57,7 @@ void main()
 	float avgLuminanceLog = textureLod(u_ScreenMap, vec2(0.5), u_MipLod).r;
 	float prevExposure = texture(u_NormalMap, vec2(0.5)).r;
 	float avgLuminance = avgLuminanceLog / (1.0 - avgLuminanceLog);
+	avgLuminance /= max(u_WeatherLight, 0.01); // P15ck.4: expose for the unweathered light, so a dusk or night stays dark
 	float ev100 = ComputeEV100FromAvgLuminance(avgLuminance);
 	float currentExposure = clamp(ConvertEV100ToExposure(ev100) * exposureScale, exposureMin, exposureMax);
 

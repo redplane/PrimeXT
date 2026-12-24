@@ -170,6 +170,7 @@ typedef enum
 	UT_LIGHTTHRESHOLD,
 	UT_NUMVISIBLEMODELS,
 	UT_SKYBRIGHTNESS,	// P15ck.3: the sky shader brightness factor (weather)
+	UT_WEATHERLIGHT,	// P15ck.4: the weather light factor, so the auto exposure does not undo the darkness
 	UT_UNDEFINED,
 } uniformType_t;
 

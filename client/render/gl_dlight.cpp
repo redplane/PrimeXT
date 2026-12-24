@@ -20,6 +20,7 @@ GNU General Public License for more details.
 #include "event_api.h"
 #include "gl_local.h"
 #include "tf_killcam_client.h"
+#include "tf_weather_client.h"
 #include "gl_studio.h"
 #include "gl_world.h"
 #include "gl_grass.h"
@@ -179,6 +180,15 @@ DYNAMIC LIGHTS
 
 =============================================================================
 */
+// P15ck.4: tr.lightstyleBase holds the styles as the map and the engine set them; tr.lightstyle is what the renderer reads: the same, with the main light style (0, where
+// the sun and the lamps of a GoldSrc / CS map are baked) darkened by the weather plan's time of day. Without a plan (single-player, Off) the two are equal.
+void R_ApplyWeatherLight( void )
+{
+	for( int i = 0; i < MAX_LIGHTSTYLES; i++ )
+		tr.lightstyle[i] = tr.lightstyleBase[i];
+	tr.lightstyle[0] *= tf_weather_client::LightFactor();
+}
+
 /*
 ==================
 R_AnimateLight
@@ -195,7 +205,10 @@ void R_AnimateLight( void )
 	scale = tr.diffuseFactor;
 
 	if( tr.realframecount != 1 && !CVAR_TO_BOOL( r_lightstyles ))
+	{
+		R_ApplyWeatherLight();
 		return;
+	}
 
 	// light animations
 	// 'm' is normal light, 'a' is no light, 'z' is double bright
@@ -205,7 +218,7 @@ void R_AnimateLight( void )
 
 		if( !worldmodel->lightdata )
 		{
-			tr.lightstyle[i] = 256.0f * scale;
+			tr.lightstyleBase[i] = 256.0f * scale;
 			continue;
 		}
 
@@ -216,7 +229,7 @@ void R_AnimateLight( void )
 
 		if( !ls->length )
 		{
-			tr.lightstyle[i] = 256.0f * scale;
+			tr.lightstyleBase[i] = 256.0f * scale;
 			continue;
 		}
 		else if( ls->length == 1 )
@@ -229,12 +242,12 @@ void R_AnimateLight( void )
 			}
 
 			// single length style so don't bother interpolating
-			tr.lightstyle[i] = value * 22.0f * scale;
+			tr.lightstyleBase[i] = value * 22.0f * scale;
 			continue;
 		}
 		else if( !ls->interp )
 		{
-			tr.lightstyle[i] = ls->map[flight%ls->length] * 22.0f * scale;
+			tr.lightstyleBase[i] = ls->map[flight%ls->length] * 22.0f * scale;
 			continue;
 		}
 
@@ -247,8 +260,10 @@ void R_AnimateLight( void )
 		k = ls->map[clight % ls->length];
 		l += (float)( k * 22.0f ) * lerpfrac;
 
-		tr.lightstyle[i] = l * scale;
+		tr.lightstyleBase[i] = l * scale;
 	}
+
+	R_ApplyWeatherLight();
 }
 
 /*
