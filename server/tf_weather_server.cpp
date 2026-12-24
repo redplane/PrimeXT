@@ -200,7 +200,8 @@ void BeginMap( const tf_game_mode::Resolution &res, bool multiplayer )
 	wc::HostTime voteTime = wc::HostTime::Random;
 	wc::HostKind voteKind = wc::HostKind::Random;
 	wc::ParseVote( voteText, voteTime, voteKind );
-	if( *voteText )
+	const bool hadVote = *voteText != 0;
+	if( hadVote )
 		CVAR_SET_STRING( "tf_weather_vote", "" );
 
 	g_modeFamily = !multiplayer ? Family::Sp : ( res.ghost || res.mode == tf_game_mode::Mode::Zombie ) ? Family::Dark : Family::Open;
@@ -244,8 +245,15 @@ void BeginMap( const tf_game_mode::Resolution &res, bool multiplayer )
 		// the vote's rows win over the host's for this map only (D2.8)
 		in.time = setTime;
 		in.kind = setKind;
-		if( voteTime != wc::HostTime::Random ) { in.time = voteTime; in.timeVoted = true; }
-		if( voteKind != wc::HostKind::Random ) { in.kind = voteKind; in.kindVoted = true; }
+		if( hadVote )
+		{
+			// P15ck.9: a vote ran, so both rows are the vote's: a row nobody voted for, or that the Random tile won, is random by the chance table
+			// (not the host's setting); the host's settings apply again from the map after this one
+			in.time = voteTime;
+			in.kind = voteKind;
+			in.timeVoted = voteTime != wc::HostTime::Random;
+			in.kindVoted = voteKind != wc::HostKind::Random;
+		}
 		if( in.kind == wc::HostKind::Off )
 			in.kind = wc::HostKind::Random;	// a vote can never switch the weather off (the stage is skipped on an Off server)
 		in.bans = g_bans;
@@ -263,6 +271,9 @@ void BeginMap( const tf_game_mode::Resolution &res, bool multiplayer )
 	if( g_plan.corrections & kBanned )
 		ALERT( at_console, "TFWEATHER ban map=%s kind=%s\n", g_mapName.c_str(), wc::SettingWord( in.kind ));
 
+	if( hadVote )
+		ALERT( at_console, "TFWEATHER vote time=%s kind=%s\n", wc::SettingWord( voteTime ), wc::SettingWord( voteKind ));	// P15ck.9: a row that is random shows random here
+
 	ApplySky();
 	LogPlan( g_plan );
 }
@@ -277,6 +288,20 @@ bool Active( void ) { return tf_weather_rules::Active( g_plan ); }
 const std::string &MapSky( void ) { return g_mapSky; }
 int MapFog( void ) { return g_mapFog; }
 const Bans &MapBans( void ) { return g_bans; }
+
+Bans BansFor( const char *mapBaseName )
+{
+	if( !g_fileLoaded )
+		LoadMapsFile();	// a server whose map family was Off or Sp when it loaded has not read the file yet
+	return tf_weather_maps::Lookup( g_file, mapBaseName );
+}
+
+bool HostWeatherOff( void )
+{
+	wc::HostKind k = wc::HostKind::Random;
+	wc::FromSetting( tf_weather_cvar.string ? tf_weather_cvar.string : "", k );
+	return k == wc::HostKind::Off;
+}
 
 void NoteSkyWritten( const char *written )
 {

@@ -28,6 +28,7 @@ struct Outcome
 	std::string map;	// the voted map (valid)
 	bool setMode;		// the voted game play differs from the current one: set tf_mode to tfMode before the level changes
 	std::string tfMode;	// "", "tdm", "ffa"
+	std::string weatherVote;	// P15ck.9: "<time word> <kind word>" for the next map only (a word may be "random"); "" = no weather stage ran (skipped when the host's weather is Off)
 };
 enum class FrameResult : unsigned char { Running = 0, Finished };
 FrameResult Frame( float now, Outcome &out );
@@ -38,7 +39,7 @@ void OnDisconnect( CBasePlayer *pl );
 void Reset( void );	// level start
 
 #ifdef TF_DEV_TESTS
-void RegisterDevCommands( void );	// tf_test_mapvote <start|on_connect s|vote n|check play|map winner|ties|status>, tf_dev_mapvote_bots_vote <n>
+void RegisterDevCommands( void );	// tf_test_mapvote <start|on_connect s|vote n|check play|map winner|check weather <time> <kind>|options <play> <map>|timeline|ties|status>, tf_dev_mapvote_bots_vote <n>
 void DevFrame( void );	// StartFrame: tf_test_mapvote on_connect (the match ends s seconds after the next human connects: a late joiner during the vote)
 void DevOnConnect( edict_s *ent );	// ClientConnect
 #endif
