@@ -182,7 +182,7 @@ bool FileName( const char *map, char *out, int outSize )
 
 bool ModeUsesFile( tf_game_mode::Mode m )
 {
-	return m == tf_game_mode::Mode::TeamDeathmatch || m == tf_game_mode::Mode::FreeForAll;
+	return m == tf_game_mode::Mode::TeamDeathmatch || m == tf_game_mode::Mode::FreeForAll || m == tf_game_mode::Mode::Zombie;
 }
 
 bool TeamAllows( tf_teams::Team pointTeam, tf_teams::Team playerTeam, bool modeHasTeams )

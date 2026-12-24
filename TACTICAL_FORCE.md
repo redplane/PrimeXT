@@ -1266,13 +1266,13 @@ behaviour). `CBombDefuseMode` is a skeleton (P15c to P15f fill it): with P15b al
 
 ### Spawn point files (P15bk.1)
 
-In team deathmatch and free-for-all (multiplayer only) a player spawns at a random point of the map's CSDM 2.1.2 spawn file, when the map has a valid one.
+In team deathmatch, free-for-all and the Zombie game play (P15ci.7, replacing the look-team spawns of Z9; multiplayer only; Zombie ignores the team column, so a human and a zombie spawn on any point; no file: the look team's spawns) a player spawns at a random point of the map's CSDM 2.1.2 spawn file, when the map has a valid one.
 Design: `plans/2026-12-14_2026-12-18/p15bk1-csdm-spawn-files/architecture-design.md`; the files are third-party data (CSDM 2.1.2, `<map>.spawns.cfg`), never committed:
 they reach a dev install only through `scripts\import-dev-assets.bat` (`TF_CSDM_SPAWNS_DIR`: the pinned `de_dust2_cz.spawns.cfg` and a bulk copy of the others, never overwriting, files over 64 KiB skipped).
 
 - **File:** `maps/<mapname>.spawns.cfg` (`<mapname>` as the engine gives it, no extension), read with the engine file system (mod folder first), once per map load
   (`tf_spawn_file_server::OnLevelStart`, in `ServerActivate` after the mode's `OnLevelStart`). A map name with `/`, `\`, `:` or `..`, empty, or over 64 characters is not looked up.
-- **Modes (D1, D2):** only `TeamDeathmatch` and `FreeForAll`. Classic, bomb defuse, team rounds and VIP rounds keep the map's spawns (`result=off`, no file read). TDM and FFA are
+- **Modes (D1, D2, P15ci.7):** only `TeamDeathmatch`, `FreeForAll` and `Zombie`. Classic, bomb defuse, team rounds and VIP rounds keep the map's spawns (`result=off`, no file read). TDM and FFA are
   downgraded to classic in single-player, so single-player never reads a file.
 - **Format (D5):** one point per line, **10 numbers** (origin x y z, body angles pitch yaw roll, team, view angles pitch yaw roll) or **6 numbers** (origin, body angles). Blank lines and lines
   starting with `[`, `;`, `#` or `//` are comments; a UTF-8 BOM, CRLF or LF, no final newline, decimals and signs are accepted. Team column: 0 any, 1 Rebel, 2 Special Force.

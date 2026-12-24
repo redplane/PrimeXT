@@ -39,7 +39,7 @@ struct ParseStats
 // text need not be NUL-terminated; length <= kMaxFileBytes is the caller's check. Returns the number of points written (<= maxOut, <= kMaxPoints); the good points beyond are counted in stats.ignored.
 int Parse( const char *text, int length, Point *out, int maxOut, ParseStats &stats );
 bool FileName( const char *map, char *out, int outSize );	// "maps/<map>.spawns.cfg"; false for null / empty / too long / '/', '\\', ':' or ".." / too small a buffer
-bool ModeUsesFile( tf_game_mode::Mode m );	// TeamDeathmatch, FreeForAll
+bool ModeUsesFile( tf_game_mode::Mode m );	// TeamDeathmatch, FreeForAll, Zombie (P15ci.7)
 bool TeamAllows( tf_teams::Team pointTeam, tf_teams::Team playerTeam, bool modeHasTeams );	// FFA: true; TDM: any-point or same team
 float NormalizeAngle( float a );	// (-180, 180]
 

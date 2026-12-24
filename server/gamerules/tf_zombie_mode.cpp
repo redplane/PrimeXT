@@ -25,6 +25,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_zombie_server.h"
 #include "tf_team_choice.h"
 #include "tf_spawn_pick.h"
+#include "tf_spawn_file_server.h"
 #include "weapons/tf_weapon_registry.h"
 #include <string.h>
 #include <stdio.h>
@@ -146,11 +147,17 @@ public:
 		ApplyTeam( pl, side, why ? why : "zombie", false );
 	}
 
-	// D1.7 (Z9): every player spawns on the spawn points of his look team (Rebel: info_player_deathmatch, Special Force: info_player_start), the other class when the map has none
+	// D1.7 (Z9, replaced by P15ci.7 where the map has a CSDM spawn file): every player spawns on the spawn points of his look team (Rebel: info_player_deathmatch, Special Force: info_player_start), the other class when the map has none
 	bool GetPlayerSpawnSpot( CBasePlayer *pl, CBaseEntity *&spot ) override
 	{
 		if( !pl || pl->m_tfTeam == Team::Unassigned )
 			return false;
+		if( CBaseEntity *fp = tf_spawn_file_server::Pick( pl, false ))	// P15ci.7: a random point of the map's CSDM spawn file, any team column (as team deathmatch); no file: the look team's spawns below
+		{
+			spot = fp;
+			ALERT( at_aiconsole, "TFZOMBIE spawn player=%d side=%s file point origin=(%.0f %.0f %.0f)\n", pl->entindex(), tf_zombie_rules::SideName( (int)pl->m_tfTeam ), fp->GetAbsOrigin().x, fp->GetAbsOrigin().y, fp->GetAbsOrigin().z );
+			return true;
+		}
 		const Team look = LookOf( pl );
 		const Team other = look == Team::Rebel ? Team::SpecialForce : Team::Rebel;
 		spot = PickSpot( pl, look, tf_teams::SpawnClass( look ));
