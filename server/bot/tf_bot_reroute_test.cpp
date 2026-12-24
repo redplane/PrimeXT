@@ -23,6 +23,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_manager.h"
 #include "bot/tf_bot_nav.h"
 #include "nav/tf_nav_world.h"
+#include "nav/tf_nav_takeoff.h"
+#include "bot/tf_bot_unstuck.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -39,7 +41,8 @@ int g_ent = 0, g_jumpTo = -1;
 float g_t0 = 0.0f, g_lastNow = 0.0f;
 int g_np0 = 0;
 bool g_wasGround = true;
-int g_attempts = 0;
+int g_attempts = 0, g_airDuck = 0;
+bool g_strict = false;
 float g_apex = 0.0f;
 bool g_stats = false;
 int g_trackNode = -1;
@@ -111,10 +114,15 @@ void Cmd_f( void )
 	}
 	else if( !strcmp( a, "ledger" ))
 		Ledger();
-	else if( !strcmp( a, "jump" ))
+	else if( !strcmp( a, "jump" ) || !strcmp( a, "link" ))
 	{
+		g_strict = !strcmp( a, "link" );		// bot-stuck-crouch-jump: "link" is PASS only when the feet stand on the target floor (within 24 u across, 20 u up) and the bot got there in at most 4 takeoffs
+		g_airDuck = 0;
 		g_ent = atoi( CMD_ARGV( 2 ));
-		const int from = atoi( CMD_ARGV( 3 )), to = atoi( CMD_ARGV( 4 ));
+		int chain[8], nChain = 0;
+		for( int k = 3; k < CMD_ARGC() && nChain < 8; k++ )
+			chain[nChain++] = atoi( CMD_ARGV( k ));		// "link": the whole chain of nodes is the path (from, ..., to)
+		const int from = chain[0], to = g_strict ? chain[nChain - 1] : atoi( CMD_ARGV( 4 ));
 		CTfBot *b = tf_bot_manager::Find( g_ent );
 		const tf_nav::Graph &g = tf_nav_world::Graph();
 		if( !b || !g.Valid( from ) || !g.Valid( to ))
@@ -131,14 +139,59 @@ void Cmd_f( void )
 		g_t0 = gpGlobals->time;
 		g_attempts = 0;
 		g_wasGround = true;
-		b->DevGoto( to );
-		for( int k = 5; k < CMD_ARGC() && k < 12; k++ )
+		if( g_strict )
+			b->DevLink( chain, nChain );
+		else
+			b->DevGoto( to );
+		for( int k = 5; !g_strict && k < CMD_ARGC() && k < 12; k++ )
 		{
 			const int n = atoi( CMD_ARGV( k ));
 			if( g.Valid( n ))
 				ALERT( at_console, "TFBOTJUMP node %d origin=(%.0f %.0f %.0f) floor=(%.0f %.0f %.0f) radius=%.0f\n", n, g.At( n ).origin.x, g.At( n ).origin.y, g.At( n ).origin.z, g.At( n ).floor.x, g.At( n ).floor.y, g.At( n ).floor.z, g.At( n ).radius );
 		}
 		ALERT( at_console, "TFBOTJUMP start bot=%d from=%d to=%d\n", g_ent, from, to );
+	}
+	else if( !strcmp( a, "legacy" ))
+	{
+		// the A / B switch of the bot-stuck-crouch-jump evidence: 1 = the behaviour before it (plain jumps on waypoint links, one jump nudge), 0 = the fix
+		const bool on = atoi( CMD_ARGV( 2 )) != 0;
+		tf_nav::SetLegacyJumpStyle( on );
+		tf_bot::SetLegacyUnstuck( on );
+		ALERT( at_console, "TFREROUTETEST legacy %s\n", on ? "ON" : "OFF" );
+	}
+	else if( !strcmp( a, "cam" ))
+	{
+		// evidence camera: the host player (index 1) is moved to <x y z> looking <pitch yaw>, in noclip, so a screenshot shows a spot
+		CBaseEntity *h = UTIL_PlayerByIndex( 1 );
+		if( !h )
+			return;
+		UTIL_SetOrigin( h, Vector( (float)atof( CMD_ARGV( 2 )), (float)atof( CMD_ARGV( 3 )), (float)atof( CMD_ARGV( 4 ))));
+		h->pev->movetype = MOVETYPE_NOCLIP;
+		h->pev->velocity = g_vecZero;
+		h->pev->angles = Vector( (float)atof( CMD_ARGV( 5 )), (float)atof( CMD_ARGV( 6 )), 0.0f );
+		h->pev->v_angle = h->pev->angles;
+		h->pev->fixangle = 1;
+	}
+	else if( !strcmp( a, "links" ))
+	{
+		// bot-stuck-crouch-jump: every jump link of the live graph with the node origins, the floors the graph traced down and the style a follower gives it
+		const tf_nav::Graph &g = tf_nav_world::Graph();
+		for( int i = 0; i < g.Count(); i++ )
+			for( int s = 0; s < g.At( i ).linkCount; s++ )
+			{
+				const tf_nav::Link &l = g.At( i ).links[s];
+				if( !( l.flags & ( tf_nav::kLinkJump | tf_nav::kLinkDouble | tf_nav::kLinkCrouchJump )))
+					continue;
+				const tf_nav::Node &A = g.At( i ), &B = g.At( l.to );
+				char pre[160] = "";
+				for( int p = 0; p < g.Count(); p++ )		// the nodes that walk (no jump) into the start of the link: where a run-up comes from
+					for( int q = 0; q < g.At( p ).linkCount; q++ )
+						if( g.At( p ).links[q].to == i && !( g.At( p ).links[q].flags & ( tf_nav::kLinkJump | tf_nav::kLinkDouble | tf_nav::kLinkCrouchJump )) && strlen( pre ) < 120 )
+							snprintf( pre + strlen( pre ), sizeof( pre ) - strlen( pre ), " %d(%.0f)", p, ( tf_nav_world::ToVector( g.At( p ).floor ) - tf_nav_world::ToVector( A.floor )).Length());
+				ALERT( at_console, "TFLINK %d -> %d origin=(%.0f %.0f %.0f)->(%.0f %.0f %.0f) floor=(%.0f %.0f %.0f)->(%.0f %.0f %.0f) originDz=%.0f floorDz=%.0f style=%d noFloor=%d,%d pre=%s\n", i, l.to,
+					A.origin.x, A.origin.y, A.origin.z, B.origin.x, B.origin.y, B.origin.z, A.floor.x, A.floor.y, A.floor.z, B.floor.x, B.floor.y, B.floor.z,
+					B.origin.z - A.origin.z, B.floor.z - A.floor.z, (int)tf_nav::StyleFor( g, i, s, tf_nav::kAbilityPlayerLike ), ( A.derived & tf_nav::kDerivedNoFloor ) ? 1 : 0, ( B.derived & tf_nav::kDerivedNoFloor ) ? 1 : 0, pre );
+			}
 	}
 	else if( !strcmp( a, "track" ))
 	{
@@ -245,6 +298,8 @@ void TF_Bot_RerouteTestFrame( float now )
 		}
 		else if( !ground && e->v.origin.z > g_apex )
 			g_apex = e->v.origin.z;
+		if( !ground && ( e->v.flags & FL_DUCKING ))
+			g_airDuck++;
 		else if( !g_wasGround && ground )
 			ALERT( at_console, "TFBOTJUMP landing bot=%d attempt=%d apex=%.0f origin=(%.0f %.0f %.0f)\n", g_ent, g_attempts, g_apex, e->v.origin.x, e->v.origin.y, e->v.origin.z );
 		g_wasGround = ground;
@@ -254,17 +309,24 @@ void TF_Bot_RerouteTestFrame( float now )
 			ALERT( at_console, "TFBOTJUMP tick t=%.2f origin=(%.0f %.0f %.0f) vel=(%.0f %.0f %.0f) ground=%d node=%d prev=%d\n", now - g_t0, e->v.origin.x, e->v.origin.y, e->v.origin.z, e->v.velocity.x, e->v.velocity.y, e->v.velocity.z, ground ? 1 : 0, b->FollowNode(), b->FollowPrev());
 		}
 		const Vector goal = tf_nav_world::ToVector( g.At( g_jumpTo ).floor );
-		const float d = ( goal - ( e->v.origin - Vector( 0, 0, 36 ))).Length();
-		if( d < 48.0f )
+		const Vector feet = e->v.origin - Vector( 0, 0, ( e->v.flags & FL_DUCKING ) ? 18.0f : 36.0f );
+		const float d = ( goal - feet ).Length();
+		const float across = ( Vector( goal.x, goal.y, 0.0f ) - Vector( feet.x, feet.y, 0.0f )).Length();
+		const float up = feet.z - goal.z;
+		const bool arrived = g_strict ? ( across < 24.0f && up > -20.0f && up < 20.0f && ground ) : d < 48.0f;
+		const char *stage = g_strict ? "link" : "jump";
+		if( arrived )
 		{
-			char s[120];
-			snprintf( s, sizeof( s ), "arrived at node %d after %.1f s, %d takeoff(s)", g_jumpTo, now - g_t0, g_attempts );
-			Report( "jump", g_attempts <= 3, s );
+			char s[160];
+			snprintf( s, sizeof( s ), "arrived at node %d after %.1f s, %d takeoff(s), %d airborne duck frame(s)", g_jumpTo, now - g_t0, g_attempts, g_airDuck );
+			Report( stage, g_attempts <= ( g_strict ? 4 : 3 ), s );
 			g_stage = Stage::None;
 		}
-		else if( now - g_t0 > 25.0f )
+		else if( now - g_t0 > ( g_strict ? 15.0f : 25.0f ))
 		{
-			Report( "jump", false, "did not arrive within 25 s" );
+			char s[160];
+			snprintf( s, sizeof( s ), "did not arrive within %.0f s (%d takeoff(s), %d airborne duck frame(s), feet=(%.0f %.0f %.0f))", g_strict ? 15.0f : 25.0f, g_attempts, g_airDuck, feet.x, feet.y, feet.z );
+			Report( stage, false, s );
 			g_stage = Stage::None;
 		}
 	}

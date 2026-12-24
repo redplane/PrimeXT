@@ -234,7 +234,14 @@ Steer PathFollower::Update( const Graph &g, const AgentState &a, const IReachPro
 	}
 
 	// stuck detection: less than stuckDistance travelled in stuckWindow while on the ground
-	if( !a.onGround || Dist3( a.feet, m_progressPos ) >= prm.stuckDistance )
+	bool flat = false;		// bot-stuck-crouch-jump: progress is measured across the floor only (a hop in place changes the height, not the place)
+	if( prm.airborneStuck )
+	{
+		const MoveStyle st = Make( Steer::Status::Moving, g ).style;
+		flat = st != MoveStyle::Ladder && st != MoveStyle::Swim && st != MoveStyle::Drop;
+	}
+	const float moved = flat ? Dist2( a.feet, m_progressPos ) : Dist3( a.feet, m_progressPos );
+	if(( !a.onGround && !flat ) || moved >= prm.stuckDistance )
 	{
 		m_progressPos = a.feet;
 		m_progressTime = a.now;

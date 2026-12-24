@@ -26,6 +26,14 @@ float TakeoffProbeDistance( float rise, bool crouchJump, float gravity, float ru
 // P15cg.1: the ledge a mesh or waypoint node lies behind is not always as high as the node's floor says (de_dust2_cz node 396: a mid-air waypoint over a 32 u lip).
 // A bot looks for the real top of the ledge: the heights (hull bottom above the feet) at which the clear probe is repeated, nodeRise + 2 upward in kLedgeStep up to the jump reach.
 constexpr float kJumpReachStand = 44.0f, kJumpReachCrouch = 62.0f, kLedgeStep = 4.0f, kLedgeLookMax = 72.0f;
+// bot-stuck-crouch-jump: a waypoint (.pwf) jump link carries no crouch-jump flag (only the mesh generator sets one), but a ledge above what a standing jump clears
+// (the apex is 45 u; kStandJumpMax keeps the 4 u margin of the mesh generator) needs the duck in the air (reach 62 u). de_dust2_cz has eight such links (44 to 51 u).
+// rise: the target floor minus the start floor of the link.
+constexpr float kStandJumpMax = 41.0f;
+bool LinkNeedsCrouchJump( float rise );
+#ifdef TF_DEV_TESTS
+void SetLegacyJumpStyle( bool on );		// evidence only (tf_test_botreroute legacy 1): a waypoint jump link is a plain jump again, as before bot-stuck-crouch-jump
+#endif
 int LedgeHeights( float nodeRise, bool crouchJump, float *out, int maxOut );
 // gap: the hull front to the ledge face (u); trueRise: the real ledge height. True when the agent should leave the ground now; a ledge above the reach is never jumped.
 bool TakeoffAtLedge( float gap, float trueRise, bool crouchJump, float gravity, float runSpeed );

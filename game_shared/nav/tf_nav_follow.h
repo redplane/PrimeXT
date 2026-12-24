@@ -27,6 +27,7 @@ struct FollowParams
 	int maxReplans = 3;
 	float wayzoneMinRadius = 32.0f;
 	bool reachBelow = false;			// P15cg.1: a node more than reachZ below the feet counts as reached once the agent stands over it (bots: a mid-air waypoint over a ledge lip is only reached by falling past it)
+	bool airborneStuck = false;			// bot-stuck-crouch-jump: a jump, walk or crouch link on which the agent hops in place (airborne, less than stuckDistance across the floor in stuckWindow) is stuck too; a ladder, a swim and a drop never are
 	const LinkBlockers *blockers = nullptr;		// P14g: the links blocked by a destroyable entity; the follower stops in front of one (Status::Obstacle)
 };
 

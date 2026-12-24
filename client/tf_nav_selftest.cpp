@@ -208,6 +208,25 @@ void TestAbilityRules( void )
 	Check( StyleFor( g, plain, 3, foot ) == MoveStyle::Drop && StyleFor( g, plain, 9, foot ) == MoveStyle::Run && StyleFor( g, -1, 0, kAbilityWalk ) == MoveStyle::Walk, "P14b StyleFor: bad slot or node falls back to Run, or Walk without run" );
 }
 
+void TestCrouchJumpStyle( void )
+{
+	// bot-stuck-crouch-jump: a waypoint jump link whose ledge is above a standing jump is crouch-jumped
+	Check( !LinkNeedsCrouchJump( 0.0f ) && !LinkNeedsCrouchJump( 32.0f ) && !LinkNeedsCrouchJump( 41.0f ) && !LinkNeedsCrouchJump( -80.0f ), "crouchjump rule: up to 41 u (and any drop) is a plain jump" );
+	Check( LinkNeedsCrouchJump( 41.5f ) && LinkNeedsCrouchJump( 44.0f ) && LinkNeedsCrouchJump( 51.0f ) && LinkNeedsCrouchJump( 62.0f ), "crouchjump rule: above 41 u needs the duck in the air" );
+	Graph g;
+	const int a = AddN( g, 0, 0, 0 ), lo = AddN( g, 60, 0, 32 ), hi = AddN( g, 120, 0, 49 ), top = AddN( g, 180, 0, 44 ), down = AddN( g, 240, 0, -60 );
+	Lnk( g, a, lo, kLinkJump );
+	Lnk( g, a, hi, kLinkJump );
+	Lnk( g, a, top, kLinkJump );
+	Lnk( g, a, down, kLinkJump );
+	Check( StyleFor( g, a, 0, kAbilityPlayerLike ) == MoveStyle::Jump, "crouchjump style: a 32 u jump link stays a jump" );
+	Check( StyleFor( g, a, 1, kAbilityPlayerLike ) == MoveStyle::CrouchJump, "crouchjump style: a 49 u waypoint jump link is a crouch-jump (de_dust2_cz 367 -> 368)" );
+	Check( StyleFor( g, a, 2, kAbilityPlayerLike ) == MoveStyle::CrouchJump, "crouchjump style: a 44 u waypoint jump link is a crouch-jump (de_dust2_cz 368 -> 360)" );
+	Check( StyleFor( g, a, 3, kAbilityPlayerLike ) == MoveStyle::Jump, "crouchjump style: a jump down is a jump" );
+	Check( g.LinkAllowed( a, 1, kAbilityFootOnly | kAbilityJump ) && !g.LinkAllowed( a, 1, kAbilityFootOnly ), "crouchjump style: the link needs only jump (a waypoint graph keeps its connectivity)" );
+	Check( g.LinkAllowed( a, 1, kAbilityFootOnly | kAbilityJump | kAbilityCrouchMove ), "crouchjump style: a player-like agent can take it" );
+}
+
 Graph *Line( int n )
 {
 	Graph *g = new Graph();
@@ -376,6 +395,74 @@ public:
 };
 
 AgentState At( float x, float y, float z, float t, bool ground = true ) { AgentState a = {}; a.feet = MakeVec3( x, y, z ); a.onGround = ground; a.now = t; return a; }
+
+void TestAirborneStuck( void )
+{
+	// bot-stuck-crouch-jump: a bot that hops in place under a ledge never touched the progress clock; with airborneStuck it is stuck after the window
+	const AbilityMask pl = kAbilityPlayerLike;
+	SearchScratch *sc = CreateScratch();
+	Path *p = new Path();
+	Graph g;
+	const int a = AddN( g, 0, 0, 0 ), b = AddN( g, 80, 0, 53 ), lad = AddN( g, 160, 0, 0, kNodeLadder ), sw = AddN( g, 240, 0, 0 ), dn = AddN( g, 320, 0, -90 );
+	Lnk( g, a, b, kLinkJump );
+	Lnk( g, b, lad );
+	Lnk( g, a, sw );
+	g.Mutable( sw ).derived |= kDerivedInWater;
+	Lnk( g, a, dn );
+	g.Mutable( a ).links[2].derived |= kLinkDerivedDrop;
+	FakeProbe probe;
+	probe.Set( false );
+	FollowParams prm;
+	prm.airborneStuck = true;
+	FindPath( g, a, b, pl, nullptr, *sc, *p );
+	PathFollower f;
+	f.Start( g, *p, pl, MakeVec3( 80, 0, 53 ), 0.0f, 1 );
+	f.Update( g, At( 0, 0, 0, 0 ), &probe, prm );		// the first node (the start) is reached
+	Steer s = f.Update( g, At( 2, 0, 0, 0.1f ), &probe, prm );
+	Check( s.status == Steer::Status::Moving && s.style == MoveStyle::CrouchJump, "airborne stuck: a 53 u waypoint jump link is walked as a crouch-jump" );
+	s = f.Update( g, At( 2, 0, 30, 0.6f, false ), &probe, prm );
+	Check( s.status == Steer::Status::Moving, "airborne stuck: hopping in place for 0.5 s is not yet stuck" );
+	s = f.Update( g, At( 3, 0, 45, 1.2f, false ), &probe, prm );
+	Check( s.status == Steer::Status::Stuck && s.blockedFrom == a && s.blockedTo == b, "airborne stuck: hopping in place for a whole window is stuck on the link" );
+	// the same hop with the feet alternating between the floor (z 0) and the air: the height change must not reset the clock
+	f.Start( g, *p, pl, MakeVec3( 80, 0, 53 ), 0.0f, 1 );
+	f.Update( g, At( 0, 0, 0, 0 ), &probe, prm );
+	f.Update( g, At( 2, 0, 0, 0.1f ), &probe, prm );
+	f.Update( g, At( 2, 0, 22, 0.4f, false ), &probe, prm );
+	f.Update( g, At( 2, 0, 0, 0.7f ), &probe, prm );
+	s = f.Update( g, At( 2, 0, 22, 1.2f, false ), &probe, prm );
+	Check( s.status == Steer::Status::Stuck, "airborne stuck: hops that land on the same floor again are stuck too (the height is not progress)" );
+	// the old behaviour: airborne frames reset the clock, a hopper is never stuck
+	FollowParams old;
+	f.Start( g, *p, pl, MakeVec3( 80, 0, 53 ), 0.0f, 1 );
+	f.Update( g, At( 0, 0, 0, 0 ), &probe, old );
+	f.Update( g, At( 2, 0, 0, 0.1f ), &probe, old );
+	f.Update( g, At( 2, 0, 30, 0.6f, false ), &probe, old );
+	s = f.Update( g, At( 3, 0, 45, 1.2f, false ), &probe, old );
+	Check( s.status == Steer::Status::Moving, "airborne stuck: off by default (NPCs and the old rule keep resetting the clock in the air)" );
+	// a real jump moves across the floor: not stuck
+	f.Start( g, *p, pl, MakeVec3( 80, 0, 53 ), 0.0f, 1 );
+	f.Update( g, At( 0, 0, 0, 0 ), &probe, prm );
+	f.Update( g, At( 2, 0, 0, 0.1f ), &probe, prm );
+	f.Update( g, At( 20, 0, 30, 0.6f, false ), &probe, prm );
+	s = f.Update( g, At( 45, 0, 45, 1.2f, false ), &probe, prm );
+	Check( s.status == Steer::Status::Moving, "airborne stuck: a jump that covers 8 u or more across the floor is progress" );
+	// a ladder, a swim and a drop are never airborne-stuck
+	const int tos[3] = { lad, sw, dn };
+	const int froms[3] = { b, a, a };
+	for( int k = 0; k < 3; k++ )
+	{
+		FindPath( g, froms[k], tos[k], pl, nullptr, *sc, *p );
+		f.Start( g, *p, pl, g.At( tos[k] ).floor, 0.0f, 1 );
+		f.Update( g, At( g.At( froms[k] ).floor.x, 0, g.At( froms[k] ).floor.z, 0 ), &probe, prm );
+		f.Update( g, At( g.At( froms[k] ).floor.x + 1, 0, g.At( froms[k] ).floor.z, 0.1f ), &probe, prm );
+		f.Update( g, At( g.At( froms[k] ).floor.x + 1, 0, g.At( froms[k] ).floor.z + 20, 0.6f, false ), &probe, prm );
+		s = f.Update( g, At( g.At( froms[k] ).floor.x + 1, 0, g.At( froms[k] ).floor.z + 40, 1.5f, false ), &probe, prm );
+		Check( s.status == Steer::Status::Moving, "airborne stuck: a ladder, a swim and a drop link are never stuck in the air" );
+	}
+	delete p;
+	DestroyScratch( sc );
+}
 
 void TestFollower( void )
 {
@@ -851,6 +938,8 @@ void NavSelfTest_f( void )
 	g_passed = g_failed = 0;
 	TestPwfParse();
 	TestAbilityRules();
+	TestCrouchJumpStyle();	// bot-stuck-crouch-jump
+	TestAirborneStuck();
 	TestSearch();
 	TestCoverage();
 	TestNearest();

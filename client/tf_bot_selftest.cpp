@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_names.h"
 #include "bot/tf_bot_quota.h"
 #include "bot/tf_bot_steer.h"
+#include "bot/tf_bot_unstuck.h"
 #include "nav/tf_nav_takeoff.h"
 #include "bot/tf_bot_goals.h"
 #include "bot/tf_bot_roam.h"
@@ -3357,6 +3358,25 @@ void TestTakeoffDistance( void )
 	Check( tf_nav::TakeoffProbeDistance( 41.0f, false, 400.0f, 147.5f ) < d41 && tf_nav::TakeoffProbeDistance( 500.0f, false, 800.0f, 147.5f ) <= 72.0f, "takeoff distance: lower gravity needs less run-up, the distance is capped at 72 u" );
 }
 
+void TestUnstuckLadder( void )
+{
+	// bot-stuck-crouch-jump: what a stuck bot tries, in order, before the link is given up
+	UnstuckNudge n;
+	Check( kUnstuckSteps == 3, "unstuck: three nudges before the link is avoided" );
+	Check( UnstuckNudgeFor( 0, 1.0f, n ) && n.jump && !n.airDuck && !n.duck && n.strafe == 1.0f && n.seconds > 0.0f, "unstuck: nudge 1 = jump and strafe (the side given)" );
+	Check( UnstuckNudgeFor( 0, -1.0f, n ) && n.jump && n.strafe == -1.0f, "unstuck: nudge 1 strafes to the other side when it is given the other side" );
+	Check( UnstuckNudgeFor( 1, 1.0f, n ) && n.jump && n.airDuck && !n.duck && n.strafe == -1.0f && n.seconds >= 0.8f, "unstuck: nudge 2 = crouch-jump (duck in the air) with the opposite strafe, long enough for the whole jump" );
+	Check( UnstuckNudgeFor( 1, -1.0f, n ) && n.strafe == 1.0f, "unstuck: nudge 2 strafes opposite to nudge 1 on either side" );
+	Check( UnstuckNudgeFor( 2, 1.0f, n ) && !n.jump && !n.airDuck && n.duck && n.strafe == 0.0f && n.seconds > 0.0f, "unstuck: nudge 3 = a crouched walk straight on" );
+	Check( !UnstuckNudgeFor( 3, 1.0f, n ) && !UnstuckNudgeFor( -1, 1.0f, n ) && !UnstuckNudgeFor( 99, 1.0f, n ), "unstuck: past the last nudge (or a bad step) the link is given up" );
+	Check( UnstuckNudgeFor( 0, 0.0f, n ) && n.strafe == 1.0f, "unstuck: a zero side counts as +1" );
+	Check( UnstuckStepAfter( 0, 0.0f, 100.0f ) == 0 && UnstuckStepAfter( 1, 10.0f, 12.0f ) == 1 && UnstuckStepAfter( 2, 10.0f, 12.0f ) == 2, "unstuck: a stuck soon after the last nudge goes on with the ladder" );
+	Check( UnstuckStepAfter( 2, 10.0f, 14.0f ) == 2 && UnstuckStepAfter( 2, 10.0f, 14.5f ) == 0 && UnstuckStepAfter( 1, 10.0f, 30.0f ) == 0, "unstuck: more than 4 s after the last nudge it is a new stuck (the ladder starts again)" );
+	Check( UnstuckStepAfter( -3, 0.0f, 1.0f ) == 0, "unstuck: a bad step restarts the ladder" );
+	// the crouch-jump the nudge makes: jump from the ground, duck only in the air (the same buttons as a crouch-jump link)
+	Check( ButtonsFor( 7, true, false, false, false, false ) == kBtnJump && ButtonsFor( 7, false, false, false, false, false ) == kBtnDuck, "unstuck: a crouch-jump presses jump on the ground and duck in the air" );
+}
+
 void TestBotNavStatus( void )
 {
 	using tf_bot::NavStatus;
@@ -4466,6 +4486,7 @@ void BotSelfTest_f( void )
 	TestBotShieldRoles();
 	TestBotNavStatus();	// P15cb.4
 	TestBotCrouchJump();	// P15cb.6
+	TestUnstuckLadder();	// bot-stuck-crouch-jump
 	TestTakeoffDistance();
 	TestShotNewsMemory();	// P15by.1
 	TestFreshShotNews();

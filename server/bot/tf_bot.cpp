@@ -20,6 +20,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_roam.h"
 #include "bot/tf_bot_roam_run.h"
 #include "bot/tf_bot_steer.h"
+#include "bot/tf_bot_unstuck.h"
 #include "bot/tf_bot_goals.h"
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_combat.h"
@@ -327,6 +328,32 @@ void CTfBot::DevGoto( int node )
 	m_state = Roam::NeedGoal;
 	m_retryAt = 0.0f;
 }
+
+void CTfBot::DevLink( const int *nodes, int count )
+{
+	const tf_nav::Graph &g = tf_nav_world::Graph();
+	if( count < 2 || count > 8 )
+		return;
+	Path *path = new Path();
+	for( int i = 0; i < count; i++ )
+	{
+		if( !g.Valid( nodes[i] ))
+		{
+			delete path;
+			return;
+		}
+		path->nodes[i] = nodes[i];
+	}
+	path->count = count;
+	path->cost = 0.0f;
+	m_devGoal = -1;
+	m_follower.Clear();
+	m_follower.Start( g, *path, tf_bot_nav::kMask, g.At( nodes[count - 1] ).floor, gpGlobals->time, (unsigned)RANDOM_LONG( 1, 0x7fffffff ));
+	m_goalNode = nodes[count - 1];
+	m_state = Roam::Walking;
+	m_stuckSteps = 0;
+	delete path;
+}
 #endif
 
 bool CTfBot::PickGoal( CBasePlayer *pl )
@@ -453,19 +480,24 @@ bool CTfBot::Replan( CBasePlayer *pl )
 
 void CTfBot::HandleStuck( CBasePlayer *pl, const Steer &s )
 {
-	if( m_stuckSteps == 1 && gpGlobals->time - m_stuckAt > 4.0f )
-		m_stuckSteps = 0;		// P15cg.1: the first stuck of this link was a while ago: it is a new stuck
+	m_stuckSteps = tf_bot::UnstuckStepAfter( m_stuckSteps, m_stuckAt, gpGlobals->time );		// P15cg.1: a stuck a while after the last nudge is a new stuck
 	if( m_stuckSteps == 0 )
+		m_unstuckSide = RANDOM_LONG( 0, 1 ) ? 1.0f : -1.0f;
+	tf_bot::UnstuckNudge nudge;
+	if( tf_bot::UnstuckNudgeFor( m_stuckSteps, m_unstuckSide, nudge ))
 	{
-		// SyPB CheckTerrain: jump once and strafe aside for a moment before giving up on the link
-		m_stuckSteps = 1;
+		// bot-stuck-crouch-jump: before giving the link up a bot tries, as a player does, a jump and a strafe (SyPB CheckTerrain), a crouch-jump with the other strafe, a crouched walk
 		m_stuckAt = gpGlobals->time;
 		m_follower.Resume( gpGlobals->time );		// P15cg.1: the follower stays on its path (a switched-off follower read as an arrival and the re-plan reset this counter)
-		m_strafeUntil = gpGlobals->time + 0.5f;
-		m_strafeDir = RANDOM_LONG( 0, 1 ) ? 1.0f : -1.0f;
-		m_jumpAt = gpGlobals->time;
+		m_strafeUntil = gpGlobals->time + nudge.seconds;
+		m_strafeDir = nudge.strafe;
+		m_jumpAt = nudge.jump ? gpGlobals->time : -100.0f;
+		m_nudgeUntil = gpGlobals->time + nudge.seconds;
+		m_nudgeAirDuck = nudge.airDuck;
+		m_nudgeDuck = nudge.duck;
 		if( BotDebug() >= 1 )
-			ALERT( at_console, "TFBOT stuck slot=%d link %d -> %d, jump and strafe\n", m_index, s.blockedFrom, s.blockedTo );
+			ALERT( at_console, "TFBOT stuck slot=%d link %d -> %d pos=(%.0f %.0f %.0f), nudge %d%s\n", m_index, s.blockedFrom, s.blockedTo, pl->pev->origin.x, pl->pev->origin.y, pl->pev->origin.z, m_stuckSteps + 1, nudge.airDuck ? " crouch-jump" : ( nudge.duck ? " crouch" : " jump and strafe" ));
+		m_stuckSteps++;
 		return;
 	}
 	m_stuckSteps = 0;
@@ -524,6 +556,11 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 	const AgentState as = { tf_nav_world::FromVector( feet ), tf_nav_world::FromVector( pl->pev->velocity ), FBitSet( pl->pev->flags, FL_ONGROUND ) != 0, gpGlobals->time };
 	FollowParams prm;
 	prm.blockers = &tf_nav_world::Blockers();
+	prm.airborneStuck = true;		// bot-stuck-crouch-jump: a bot that hops in place under a ledge is stuck (the airborne frames used to reset the clock)
+#ifdef TF_DEV_TESTS
+	if( tf_bot::LegacyUnstuck())
+		prm.airborneStuck = false;		// evidence only: the behaviour before bot-stuck-crouch-jump
+#endif
 	prm.reachBelow = true;		// P15cg.1: standing over a node far below (the lip over de_dust2_cz node 396): it is passed, not hopped over
 	if( gpGlobals->time - m_spaceHoldAt < 2.5f )
 		prm.stuckWindow = 3.0f;		// P15bb.5: a wait for a teammate is no sign of a blocked link
@@ -649,6 +686,8 @@ void CTfBot::StepWalk( CBasePlayer *pl, float dt )
 	unsigned short buttons = tf_bot::ButtonsFor( navStyle, onGround, false, false, false, false );
 	if( gpGlobals->time - m_jumpAt < 0.1f && FBitSet( pl->pev->flags, FL_ONGROUND ))
 		buttons |= tf_bot::kBtnJump;
+	if( gpGlobals->time < m_nudgeUntil && ( m_nudgeDuck || ( m_nudgeAirDuck && !onGround )))
+		buttons |= tf_bot::kBtnDuck;		// bot-stuck-crouch-jump: the duck of the crouch-jump (airborne only) or of the crouched walk
 	NoteWalkProgress( pl, s, fwd, side );		// P15cg.1: the remaining route must shrink by 1 m in 8 s of counted time
 	m_capFree = s.style == MoveStyle::Jump || s.style == MoveStyle::CrouchJump || s.style == MoveStyle::Ladder || s.style == MoveStyle::Swim;		// P15cf.10: a jump, a ladder and a swim need their own speed (the walk cap is for ground steps)
 	Send( pl, fwd, side, up, buttons, dt );

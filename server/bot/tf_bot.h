@@ -52,6 +52,7 @@ public:
 	void OnNavChanged( void );		// P15cb.4: a new graph: the path, the goal and the claimed nodes belong to the old one
 	bool InHold( void ) const { return m_state == Roam::Hold; }
 #ifdef TF_DEV_TESTS
+	void DevLink( const int *nodes, int count );
 	void DevGoto( int node );		// P15cb.6 test: walk to this node now (the roam picks nothing else until it is there)
 #endif
 	bool RoamWalking( void ) const;		// P15bc.2 tests: the Normal task walks to its roam destination
@@ -454,6 +455,8 @@ private:
 	int m_devGoal = -1;						// P15cb.6 test: a node the evidence sends this bot to
 	int m_stuckSteps = 0;
 	float m_jumpAt = 0.0f;
+	float m_unstuckSide = 1.0f, m_nudgeUntil = 0.0f;		// bot-stuck-crouch-jump: the side of the first nudge; the running nudge
+	bool m_nudgeAirDuck = false, m_nudgeDuck = false;
 	float m_strafeUntil = 0.0f, m_strafeDir = 1.0f;
 	float m_lastFrameTime = 0.0f;
 	tf_nav::PathFollower m_follower;
