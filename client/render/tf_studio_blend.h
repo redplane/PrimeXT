@@ -35,4 +35,18 @@ namespace tf_studio_blend
 
 	inline bool CastsShadow( DrawClass c ) { return c != DrawClass::Additive; }
 	inline bool InTransList( DrawClass c ) { return c == DrawClass::AlphaBlend || c == DrawClass::Additive; }
+
+	// P15ck.1: whether a studio mesh drawn in the translucent pass writes depth. A faded model (TransTexture / TransColor below 255, the ghost)
+	// never hides what is behind it (rain, snow, particles); an opaque model, the screen-copy refraction path and everything else keep today's behaviour.
+	// rendermode values: kRenderTransColor 1, kRenderTransTexture 2 (copies of const.h, checked by the self-test).
+	constexpr int kRenderTransColor = 1;
+	constexpr int kRenderTransTexture = 2;
+
+	inline bool WritesDepthInTransPass( int rendermode, int renderamt, DrawClass c )
+	{
+		if( c == DrawClass::Additive ) return false;
+		if( rendermode == kRenderTransTexture || rendermode == kRenderTransColor )
+			return renderamt >= 255;
+		return true;
+	}
 }

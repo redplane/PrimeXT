@@ -498,10 +498,39 @@ void GhostSelfTest_f( void )
 }
 }
 
+// P15ck.1: tf_dev_ghostdepth - for 0.25 s of client time the renderer logs TFGHOSTDEPTH for every studio mesh drawn in the translucent pass
+static double g_ghostDepthUntil = 0.0;
+
+bool TF_GhostDepthLogOn( void )
+{
+	return gEngfuncs.GetClientTime() < g_ghostDepthUntil;
+}
+
+static void GhostDepth_f( void )
+{
+	g_ghostDepthUntil = gEngfuncs.GetClientTime() + 0.25;
+	gEngfuncs.Con_Printf( "tf_dev_ghostdepth: logging TFGHOSTDEPTH lines for the next 0.25 s\n" );
+}
+
+static int g_ghostDepthLegacy = 0;
+
+bool TF_GhostDepthLegacy( void )
+{
+	return g_ghostDepthLegacy != 0;
+}
+
+static void GhostDepthLegacy_f( void )
+{
+	g_ghostDepthLegacy = gEngfuncs.Cmd_Argc() > 1 ? atoi( gEngfuncs.Cmd_Argv( 1 )) : 1;
+	gEngfuncs.Con_Printf( "tf_dev_ghostdepth_legacy: %d (1 = a faded model writes depth again, the pre-P15ck.1 look)\n", g_ghostDepthLegacy );
+}
+
 void TF_Ghost_RegisterSelfTest( void )
 {
 	gEngfuncs.pfnAddCommand( "tf_ghost_selftest", GhostSelfTest_f );
 	gEngfuncs.pfnAddCommand( "tf_ghost_clientdump", GhostClientDump_f );
+	gEngfuncs.pfnAddCommand( "tf_dev_ghostdepth", GhostDepth_f );
+	gEngfuncs.pfnAddCommand( "tf_dev_ghostdepth_legacy", GhostDepthLegacy_f );
 }
 
 #endif // TF_DEV_TESTS
