@@ -31,6 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_perception.h"
 #include "bot/tf_bot_manager.h"
 #include "nav/tf_nav_world.h"
+#include "tf_zombie_server.h"
 #include <math.h>
 #include <string.h>
 
@@ -299,6 +300,31 @@ bool CTfBot::ThrowSafe( CBasePlayer *pl, GrenadeKind k, const Vector &landing, c
 	const Vector eye = pl->GetGunPosition();
 	CBasePlayer *tm[32];
 	const int n = Teammates( pl, tm, 32 );
+	if( tf_zombie_server::MatchOn() && tf_zombie_server::IsHuman( pl ))
+	{
+		// P15ci.5 (D5.7a): in a Zombie match no throw when a human (a bot or a player) stands within the grenade's radius of the aim point (a frag hurts no human, a flashbang still blinds one)
+		float hd[32];
+		int nh = 0, inside = 0;
+		for( int i = 0; i < n; i++ )
+			if( tf_zombie_server::IsHuman( tm[i] ))
+			{
+				hd[nh] = ( tm[i]->pev->origin - landing ).Length();
+				if( hd[nh] <= d.blastRadius )
+					inside++;
+				nh++;
+			}
+		if( !tf_bot::GrenadeHumanGuard( hd, nh, d.blastRadius ))
+		{
+			why = "human-in-radius";
+			static float s_logAt = -100.0f;
+			if( gpGlobals->time - s_logAt >= 1.0f )
+			{
+				s_logAt = gpGlobals->time;
+				ALERT( at_console, "TFBOTZ grenade-guard bot=%d kind=%s humans=%d inside=%d radius=%.0f\n", m_index, k == GrenadeKind::Frag ? "frag" : "flash", nh, inside, d.blastRadius );
+			}
+			return false;
+		}
+	}
 	if( k == GrenadeKind::Frag )
 	{
 		float td[32];

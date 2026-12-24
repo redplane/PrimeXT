@@ -31,6 +31,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_cover.h"
 #include "bot/tf_bot_weapon_tactics.h"
 #include "bot/tf_bot_ghost.h"
+#include "bot/tf_bot_zombie.h"
 #include "bot/tf_bot_reroute.h"
 #include "nav/tf_nav_blockers.h"
 
@@ -252,6 +253,25 @@ public:
 	void TestRebelReset( void ) { m_gr = GhostRebel(); m_moveCap = 0.0f; }
 	void TestRebelSetResume( float t ) { m_gr.lastResume = t; }
 #endif
+	// P15ci.5: the human-side bots of a Zombie match (tf_bot_zombie_run.cpp; the pure rules are game_shared/bot/tf_bot_zombie.h): groups and camp spots in the countdown, hunt or hold, back away, fire mode
+	bool ZombieHuman( void ) const;		// a Zombie match is on and this bot is on the Human side (an infected bot is no longer one: P15ci.6 drives it)
+	bool ZombieHolder( void ) const { return m_zHasHold && m_zRole != tf_bot::HumanRole::Hunter && ZombieHuman(); }		// holds a place: the countdown (no role yet) and a holder
+	void ZombieHumanThink( CBasePlayer *pl, float now );		// 10 Hz, before the brain's tasks: the round sync (drift), the role, the hunt
+	bool ZombieHumanMove( CBasePlayer *pl, float dt );		// every frame: true when the walk to the camp spot or the hold took this frame's command
+	bool ZombieBackAway( CBasePlayer *pl, unsigned short buttons, float dt );	// FightStep: true when the bot stepped back from a zombie closer than 8 m (the buttons, a shot included, are sent)
+	void ZombieNoteInfected( int serial );		// the zombie infection of this bot in round `serial` (counted once per round)
+	tf_bot::HumanRole ZombieRole( void ) const { return m_zRole; }
+	int ZombieGroup( void ) const { return m_zGroup; }
+	int ZombieInfectedRounds( void ) const { return m_zInfectedRounds; }
+	bool ZombieGrouped( void ) const { return m_zGrouped; }
+	int ZombieBackSteps( void ) const { return m_zBackSteps; }
+	bool ZombieArrived( void ) const { return m_zArrived; }
+	tf_bot::Personality BasePersonality( void ) const { return m_basePersonality; }
+	float ZombieHoldDistM( CBasePlayer *pl ) const;		// metres from the hold position (0 = none)
+#ifdef TF_DEV_TESTS
+	void TestZombieReset( void ) { m_zBackSteps = 0; }
+	void TestZombieApplyDrift( int serial );		// the round-start drift for the infected rounds counted so far
+#endif
 	void SetStand( bool s ) { m_stand = s; }	// test build: it sees, aims and fires but never walks	// test build: stand or crouch while paused
 
 private:
@@ -373,6 +393,15 @@ private:
 	int m_index;
 	tf_bot::Difficulty m_difficulty;
 	tf_bot::Personality m_personality;
+	tf_bot::Personality m_basePersonality = tf_bot::Personality::Normal;		// P15ci.5 (D5.3): the trait the bot was made with; m_personality drifts in a Zombie match
+	tf_bot::HumanRole m_zRole = tf_bot::HumanRole::None;
+	int m_zGroup = -1, m_zInfectedRounds = 0, m_zInfectedSerial = -1, m_zSerial = -1, m_zRolledSerial = -1, m_zBackSteps = 0, m_zHoldNode = -1, m_zHuntEnt = 0;
+	int m_zPlanFails = 0;
+	bool m_zPathDone = false, m_zRerolled = false, m_zGrouped = false, m_zArrived = false, m_zHasHold = false, m_zCrouch = false, m_zWasHuman = false;
+	Vector m_zHoldPos = Vector( 0, 0, 0 );
+	float m_zBackLogAt = -100.0f, m_zModeLogAt = -100.0f, m_zHuntLogAt = -100.0f, m_zHuntAt = -100.0f;
+	int m_zLogMode = -1;
+	void ZombieSetHold( CBasePlayer *pl, const Vector &pos, int node );
 	Roam m_state = Roam::Dead;
 	bool m_paused = false;
 	bool m_kicking = false;

@@ -34,6 +34,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_melee.h"
 #include "npc/tf_npc_melee.h"
 #include "tf_ghost_server.h"
+#include "tf_zombie_server.h"
 #include <math.h>
 
 using namespace tf_bot;
@@ -176,6 +177,7 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 	BlindCheck( pl, now );		// P15ba.9: the flash state: the sight edge and the Retreat task
 	MissionStep( pl, now );		// phase C: the bomb-defuse mission (nothing in classic or outside a live round)
 	SpacingTick( pl, now );		// P15bb.5: hard and expert bots keep apart in a fight (state and radius)
+	ZombieHumanThink( pl, now );		// P15ci.5: the human bots of a Zombie match: the round sync, the role, the hunt
 	FollowTick( pl, now );		// P15bb.7: the end checks of a shield follower and its task
 	const DifficultyRow &row = RowFor( m_difficulty );
 
@@ -294,12 +296,13 @@ void CTfBot::BrainDecide( CBasePlayer *pl, float now )
 		if( m_tasks.Has( TaskId::FightEnemy ) && now - m_targetLostAt > fmaxf( row.reaction * 3.0f, LastSeenWindow( m_difficulty )))
 		{
 			m_tasks.Remove( TaskId::FightEnemy );		// lost for 3 x reaction: hunt the last known position
-			if( m_huntUntil > now )
+			if( m_huntUntil > now && !ZombieHolder())		// P15ci.5: a holder returns to its spot
 				m_tasks.Push( TaskStack::Make( TaskId::HuntEnemy ));
 		}
 		// a bot on a mission task does not wander off after every noise (the carrier, the escort, the defuser, the searcher)
 		const bool onMission = m_role == Role::Carry || m_role == Role::Rush || m_role == Role::Fetch || m_role == Role::Escort || m_role == Role::Guard
-			|| m_role == Role::Escape || m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Search || m_role == Role::VipEscape;
+			|| m_role == Role::Escape || m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Search || m_role == Role::VipEscape
+			|| ZombieHolder();		// P15ci.5: a holder of a Zombie match does not wander off after a noise
 		// P15by.1 (D18 b, c): a shot heard within 25 m (the minimap rule) is fresh news: the hunt goes to the firing position, also in the roam modes, with no wait after the
 		// last hunt, and it re-targets a hunt that runs for an older one. A bot on a mission or fighting only turns toward it (the pre-aim in perception).
 		bool shotApplied = false;
@@ -602,9 +605,16 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	m_tac.shortBurst = 0;
 	if( gunCtx )
 		m_tac.curMode = (int)gunCtx->GetTriggerMode();
-	if(( kind == WeaponKind::Rifle || kind == WeaponKind::Marksman ) && gunCtx )
+	const bool zombieKind = ZombieHuman() && ( kind == WeaponKind::Rifle || kind == WeaponKind::Smg );		// P15ci.5 (D5.7): grouped or alone decides, not the range band
+	if(( kind == WeaponKind::Rifle || kind == WeaponKind::Marksman || zombieKind ) && gunCtx )
 	{
-		want = WantedMode( kind, m_band, gunCtx->TriggerModeDef().supported, m_shortRoll );
+		want = zombieKind ? ZombieModeWant( kind, m_zGrouped, gunCtx->TriggerModeDef().supported, m_shortRoll ) : WantedMode( kind, m_band, gunCtx->TriggerModeDef().supported, m_shortRoll );
+		if( zombieKind && ( want.mode != m_zLogMode || now - m_zModeLogAt > 5.0f ))
+		{
+			m_zLogMode = want.mode;
+			m_zModeLogAt = now;
+			ALERT( at_console, "TFBOTZ mode bot=%d weapon=%s grouped=%d want=%d short=%d current=%d role=%s\n", m_index, KindName( kind ), m_zGrouped ? 1 : 0, want.mode, want.shortBurst, (int)gunCtx->GetTriggerMode(), HumanRoleName( m_zRole ));
+		}
 		in.semi = gunCtx->GetTriggerMode() == tf_trigger::kSemi;		// the shot rules follow the mode the weapon is really in
 		in.burst = gunCtx->GetTriggerMode() == tf_trigger::kBurst;
 		m_tac.shortBurst = want.shortBurst;
@@ -615,7 +625,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 	in.zoomWant = (signed char)ZoomWant( kind, m_band );
 	m_tac.zoomWant = in.zoomWant;
 	// close in: a shotgun / SMG bot on a Seen target (the shield tactics, the VIP, a follower and the mission roles that must stand keep their own movement)
-	const bool closeEligible = ( kind == WeaponKind::Shotgun || kind == WeaponKind::Smg ) && vsTactic == ShieldTactic::None && !m_isVip && !m_followHolder && !m_stand
+	const bool closeEligible = ( kind == WeaponKind::Shotgun || kind == WeaponKind::Smg ) && vsTactic == ShieldTactic::None && !m_isVip && !m_followHolder && !m_stand && !ZombieHuman()
 		&& !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard || m_role == Role::DropGuard );
 	// P15bb.3a: burst control of a full-auto gun (rounds counted from the clip)
 	if( gunCtx )
@@ -761,6 +771,9 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		}
 #endif
 	}
+	// P15ci.5 (D5.6): a zombie closer than 8 m: step back while firing (never off a ledge, never into another zombie)
+	if( ZombieBackAway( pl, buttons, dt ))
+		return;
 	// P15cf.4: a shotgun / SMG bot closes in (cover to cover, then a rush); the log line follows the decision
 	{
 		const bool closed = closeEligible && CloseInStep( pl, *te, dist, dt, buttons );
@@ -769,7 +782,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 			return;
 	}
 	// a duel that does not end (6 s on the same target, still far): advance on him in turns of 2 s (P15bb.7: never a shield follower, it keeps its slot) (shots through a grate or an equal fight decide nothing)
-	if( !m_followHolder && vsTactic == ShieldTactic::None && now - m_targetSince > 6.0f && dist > 250.0f && fmodf( now - m_targetSince - 6.0f, 4.0f ) < 2.0f && !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard ))
+	if( !m_followHolder && !ZombieHolder() && vsTactic == ShieldTactic::None && now - m_targetSince > 6.0f && dist > 250.0f && fmodf( now - m_targetSince - 6.0f, 4.0f ) < 2.0f && !( m_role == Role::Defuse || m_role == Role::Cover || m_role == Role::Defend || m_role == Role::Guard ))
 	{
 		m_triggerDown = false;
 		WalkTo( pl, Vector( te->pos.x, te->pos.y, te->pos.z ), dt, false );
@@ -784,7 +797,7 @@ void CTfBot::FightStep( CBasePlayer *pl, float dt )
 		return;
 	}
 	// stand and shoot (standing still keeps the accuracy); a far target is approached
-	if( dist > 1500.0f && !out.attack && !m_stand )
+	if( dist > 1500.0f && !out.attack && !m_stand && !ZombieHolder())
 	{
 		WalkTo( pl, Vector( te->pos.x, te->pos.y, te->pos.z ), dt, false );
 		return;

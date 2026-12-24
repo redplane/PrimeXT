@@ -34,6 +34,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_vip_server.h"
 #include "tf_ghost_server.h"
 #include "tf_zombie_server.h"
+#include "bot/tf_bot_zombie_server.h"
 #include "bot/tf_bot_ghost_server.h"
 #include "tf_bomb_vis.h"
 #include "nav/tf_nav_world.h"
@@ -822,6 +823,7 @@ void TF_GhostSf_TestFrame( void );	// P15cf.9
 void TF_Bot_RegisterGhostRebelTest( void );	// P15cf.10
 void TF_GhostRebel_TestFrame( void );	// P15cf.10
 void TF_Bot_RegisterCrouchTest( void );	// P15cf.5
+void TF_Bot_RegisterZombieTest( void );	// P15ci.5
 cvar_t tf_dev_bot_tactics_log_cvar = { "tf_dev_bot_tactics_log", "0", 0 };		// P15cf.4: 1 = one tactics line per second per fighting bot
 int g_tfFriendlyVictim[33] = {};
 int g_tfFriendlyPair[33][33] = {};		// [attacker][victim]		// P15bb.7: friendly-damage lines by victim (the shield cover evidence)
@@ -876,6 +878,7 @@ void tf_bot_manager::RegisterCvars( void )
 	TF_Bot_RegisterGhostSfTest();
 	TF_Bot_RegisterGhostRebelTest();	// P15cf.10
 	TF_Bot_RegisterCrouchTest();
+	TF_Bot_RegisterZombieTest();	// P15ci.5
 	TF_Bot_RegisterRoamTest();
 	TF_Bot_RegisterNavMeshTest();	// P15cb.4
 	TF_Bot_RegisterRerouteTest();	// P15cg.1
@@ -913,6 +916,7 @@ void tf_bot_manager::LevelStart( void )
 	tf_bot_nav::LevelInit();
 	tf_bot_map::LevelInit();		// phase C: the bomb sites of the map
 	tf_bot_team::Reset();
+	tf_bot_zombie_server::LevelStart();		// P15ci.5
 	tf_bot_cover::Reset();		// P15bb.7
 	memset( g_shieldCount, 0, sizeof( g_shieldCount ));
 	memset( g_shieldCountDrawn, 0, sizeof( g_shieldCountDrawn ));
@@ -1353,6 +1357,7 @@ void tf_bot_manager::Frame( void )
 	g_wasBuilding = tf_nav_world::Building();
 	tf_bot_team::Update();		// phase C: the team board, once per 0.5 s, before the bots run
 	tf_ghost_bot::Frame();		// P15cf.9 (D9.5): the footstep cues of running ghosts
+	tf_bot_zombie_server::Frame();		// P15ci.5: the groups and camp spots of a Zombie countdown
 	tf_bot_cover::Update( gpGlobals->time );		// P15bb.7: shield cover: a follower for every shield holder
 #ifdef TF_DEV_TESTS
 	TF_Bot_SpacingStatsFrame();

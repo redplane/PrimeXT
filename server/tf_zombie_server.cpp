@@ -23,6 +23,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_speed.h"
 #include "weapons/tf_weapon_registry.h"
 #include "user_messages.h"
+#include "bot/tf_bot_zombie_server.h"
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -753,6 +754,7 @@ bool Infect( CBasePlayer *attacker, CBasePlayer *victim, bool stab )
 	if( !Zombify( victim, tf_zombie_class::ClassId::Classic, cls->health, "infect" ))
 		return false;
 	ALERT( at_console, "TFZOMBIE infect attacker=%d victim=%d armour=%.0f kind=%s\n", attacker->entindex(), victim->entindex(), armour, stab ? "stab" : "slash" );
+	tf_bot_zombie_server::OnInfected( victim );	// P15ci.5 (Z28): a bot counts the round it was infected in
 	// the infected cry is his own voice (the engine plays it at his position: he and everybody near hear it), the appear sound is heard everywhere
 	if( const char *cry = tf_zombie_rules::InfectedSound( RANDOM_LONG( 0, tf_zombie_rules::kInfectedSoundCount - 1 )); cry && SoundInstalled( cry ))
 		EMIT_SOUND( ENT( victim->pev ), CHAN_VOICE, cry, 1.0f, ATTN_NORM );

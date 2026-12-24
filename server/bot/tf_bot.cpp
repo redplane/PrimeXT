@@ -49,6 +49,7 @@ public:
 
 CTfBot::CTfBot( edict_t *e, tf_bot::Difficulty d, tf_bot::Personality p ) : m_edict( e ), m_index( e ? ENTINDEX( e ) : 0 ), m_difficulty( d ), m_personality( p )
 {
+	m_basePersonality = p;		// P15ci.5
 	m_holdTurnAt = 0.0f;
 }
 
@@ -205,6 +206,8 @@ void CTfBot::RunAlive( CBasePlayer *pl, float dt )
 	if( GhostRebelMove( pl, dt ))		// P15cf.10: the flee, the wait at the spot, the circle and the stalk take the command first
 		return;
 	if( GhostCheckStep( pl, dt ))		// P15cf.9: a Special Force bot in a Ghost match shoots to check a noise, or attacks around a hit point (the mission roles stay under it)
+		return;
+	if( ZombieHumanMove( pl, dt ))		// P15ci.5: a human bot of a Zombie match walks to its camp spot, or holds it
 		return;
 	const tf_bot::TaskId cur = m_tasks.Current().id;
 	if( (int)cur != m_lastTask )
