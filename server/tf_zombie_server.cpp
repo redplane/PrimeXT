@@ -49,6 +49,13 @@ const char *g_okSounds[64];
 int g_nOkSounds = 0;
 int g_sentPhase[kMaxP];
 int g_sentLeft[kMaxP];
+// P15ci.4: the skill clock of each player, the IN_ALT1 latch (a held key presses once), what each client was last sent, the last cue
+tf_zombie_class::SkillClock g_skill[kMaxP];
+bool g_altDown[kMaxP];
+bool g_skillWasActive[kMaxP];
+int g_sentSkill[kMaxP];
+float g_cueAt[kMaxP];
+bool g_skillSoundOk = false;
 #ifdef TF_DEV_TESTS
 int g_healCount[kMaxP];
 float g_firstHealAt[kMaxP];
@@ -130,9 +137,14 @@ void PrecacheRoundSounds( void )
 void BeginMap( const tf_game_mode::Resolution &res )
 {
 	g_matchOn = res.mode == tf_game_mode::Mode::Zombie;
-	g_modelOk = g_handOk = g_handSoundsOk = g_hurtSoundsOk = g_regainOk = false;
+	g_modelOk = g_handOk = g_handSoundsOk = g_hurtSoundsOk = g_regainOk = g_skillSoundOk = false;
 	for( int i = 0; i < kMaxP; i++ )
 	{
+		tf_zombie_class::SkillReset( g_skill[i] );
+		g_altDown[i] = false;
+		g_skillWasActive[i] = false;
+		g_sentSkill[i] = -1;
+		g_cueAt[i] = -1.0f;
 		g_heal[i] = tf_zombie_rules::HealClock();
 		g_still[i] = tf_ghost_rules::StillTrack();
 #ifdef TF_DEV_TESTS
@@ -267,6 +279,8 @@ void Precache( void )
 		g_handSoundsOk = g_handSoundsOk && hand;
 		g_hurtSoundsOk = g_hurtSoundsOk && hurt;
 		g_regainOk = g_regainOk && regain;
+		snprintf( path, sizeof( path ), "sound/%s", d.skillSound );	// P15ci.4: one sound, its own flag (the class keeps working without it)
+		if( FileExists( path )) { PRECACHE_SOUND( (char *)d.skillSound ); g_skillSoundOk = true; } else ALERT( at_console, "TFZOMBIE warning: skill sound %s is missing (it is not played)\n", d.skillSound );
 		if( !hand || !hurt || !regain )
 			ALERT( at_console, "TFZOMBIE warning: class %s sounds missing (hand=%d pain-death=%d regain=%d): the stock sounds play\n", d.code, hand ? 1 : 0, hurt ? 1 : 0, regain ? 1 : 0 );
 	}
@@ -279,7 +293,7 @@ void SyncPhysKey( CBasePlayer *pl )
 	if( !pl || !pl->edict())
 		return;
 	const tf_zombie_class::Def *d = ClassOf( pl );
-	const char *want = ( d && Living( pl )) ? d->physKey : "0";
+	const char *want = ( d && Living( pl )) ? ( SkillActive( pl ) ? d->physKeySkill : d->physKey ) : "0";	// P15ci.4: "1s" while the sprint runs
 	char *info = (char *)g_engfuncs.pfnGetPhysicsInfoString( pl->edict());
 	const char *have = info ? g_engfuncs.pfnInfoKeyValue( info, tf_speed::kZombiePhysKey ) : "";
 	if( have && !strcmp( have, want ))
@@ -296,11 +310,23 @@ float SpeedFactor( const CBasePlayer *pl )
 	const tf_zombie_class::Def *d = ClassOf( pl );
 	if( !d || !Living( pl ))
 		return 1.0f;
-	return d->runSpeed / tf_speed::kBaseMaxSpeed;
+	const float speed = ( SkillActive( pl ) && d->skill.speed > d->runSpeed ) ? d->skill.speed : d->runSpeed;	// P15ci.4: 275 while the sprint runs
+	return speed / tf_speed::kBaseMaxSpeed;
 }
 
 namespace
 {
+// P15ci.4: the clock back to Ready (death, Humanize, a new zombie, the map); the end of a running sprint is logged
+void ResetSkill( int i, const char *why )
+{
+	if( i <= 0 || i >= kMaxP )
+		return;
+	if( g_skillWasActive[i] )
+		ALERT( at_console, "TFZOMBIE skill end player=%d why=%s\n", i, why );
+	tf_zombie_class::SkillReset( g_skill[i] );
+	g_skillWasActive[i] = false;
+}
+
 void SetLookModel( CBasePlayer *pl )
 {
 	SET_MODEL( ENT( pl->pev ), TF_PlayerModelPath( pl ));
@@ -348,6 +374,7 @@ bool Zombify( CBasePlayer *pl, tf_zombie_class::ClassId c, int startHealth, cons
 		g_still[i] = tf_ghost_rules::StillTrack();
 		g_prevHealth[i] = hp;
 		g_lastHurt[i] = -1.0f;
+		ResetSkill( i, "zombify" );
 	}
 	ALERT( at_console, "TFZOMBIE zombify player=%d class=%s health=%d why=%s\n", pl->entindex(), d->code, hp, why ? why : "" );
 	SendState( pl, true );
@@ -359,6 +386,8 @@ void Humanize( CBasePlayer *pl, const char *why )
 	if( !g_matchOn || !pl )
 		return;
 	const bool wasZombie = IsZombie( pl );
+	if( wasZombie )
+		ResetSkill( pl->entindex(), "humanize" );
 	pl->m_tfZombieClass = -1;
 	if( (int)pl->m_tfTeam != tf_zombie_rules::kHumanTeam )
 		tf_zombie_mode::MoveToSide( pl, tf_zombie_rules::kHumanTeam, why );
@@ -445,22 +474,34 @@ void SendState( CBasePlayer *pl, bool force )
 	const int health = ( IsZombie( pl ) && Living( pl )) ? (int)pl->pev->health : -1;
 	const bool fresh = g_sentAt[i] >= 0.0f && gpGlobals->time >= g_sentAt[i];
 	const bool stale = !fresh || gpGlobals->time - g_sentAt[i] > 3.0f;	// a client that joined later gets the state again within 3 s
+	int skillState = 0, skillTenths = 0;	// P15ci.4: the wire state (0 Ready, 1 Active, 2 Cooldown) and the tenths of a second left, counted down by the client
+	if( IsZombie( pl ) && Living( pl ))
+	{
+		const tf_zombie_class::Def *zd = ClassOf( pl );
+		tf_zombie_class::SkillTick( g_skill[i], gpGlobals->time, zd->skill );
+		skillState = (int)g_skill[i].state;
+		const float left = tf_zombie_class::SkillTimeLeft( g_skill[i], gpGlobals->time );
+		skillTenths = (int)ceilf( left * 10.0f );
+		skillTenths = skillTenths > 255 ? 255 : ( skillTenths < 0 ? 0 : skillTenths );
+	}
 	const int wirePhase = tf_zombie_rules::WirePhase( RoundLive(), g_phase );
 	const int left = wirePhase == 1 ? ( g_countdownLeft > 255 ? 255 : g_countdownLeft ) : 0;
 	const bool roundChanged = wirePhase != g_sentPhase[i] || left != g_sentLeft[i];
-	if( !force && !stale && !roundChanged && ( health == g_sentHealth[i] || gpGlobals->time - g_sentAt[i] < 0.1f ))
+	const bool skillChanged = skillState != g_sentSkill[i];
+	if( !force && !stale && !roundChanged && !skillChanged && ( health == g_sentHealth[i] || gpGlobals->time - g_sentAt[i] < 0.1f ))
 		return;
 	g_sentHealth[i] = health;
 	g_sentAt[i] = gpGlobals->time;
 	g_sentPhase[i] = wirePhase;
 	g_sentLeft[i] = left;
+	g_sentSkill[i] = skillState;
 	MESSAGE_BEGIN( MSG_ONE, gmsgTFZombie, NULL, pl->pev );
 		WRITE_BYTE( 0 );	// kind: state
 		WRITE_BYTE( wirePhase );	// P15ci.3: 0 no live round, 1 countdown, 2 waiting for players, 3 selected
 		WRITE_BYTE( left );	// P15ci.3: the whole seconds of countdown left
 		WRITE_SHORT( health );
-		WRITE_BYTE( 0 );	// skill state (P15ci.4)
-		WRITE_BYTE( 0 );	// skill tenths (P15ci.4)
+		WRITE_BYTE( skillState );	// P15ci.4: 0 Ready, 1 Active, 2 Cooldown
+		WRITE_BYTE( skillTenths );	// P15ci.4: tenths of a second left of the Active or Cooldown state at this moment
 	MESSAGE_END();
 }
 
@@ -489,6 +530,7 @@ void Frame( void )
 		const tf_zombie_class::Def *d = ClassOf( pl );
 		if( !d || !Living( pl ))
 		{
+			ResetSkill( i, "gone" );	// P15ci.4: death, Humanize and the round start clear the skill and its cooldown
 			g_still[i] = tf_ghost_rules::StillTrack();
 			g_heal[i] = tf_zombie_rules::HealClock();
 			SendState( pl, false );
@@ -511,8 +553,98 @@ void Frame( void )
 			ALERT( at_console, "TFZOMBIE heal player=%d +%d health=%d\n", i, add, (int)pl->pev->health );
 		}
 		g_prevHealth[i] = (int)pl->pev->health;
+		const bool wasActive = g_skillWasActive[i];
+		tf_zombie_class::SkillTick( g_skill[i], gpGlobals->time, d->skill );
+		g_skillWasActive[i] = tf_zombie_class::SkillActiveAt( g_skill[i], gpGlobals->time );
+		if( wasActive && !g_skillWasActive[i] )
+			ALERT( at_console, "TFZOMBIE skill end player=%d why=time\n", i );
 		SendState( pl, false );
 	}
+}
+
+// ---- P15ci.4 ----
+namespace
+{
+const char *ResultName( tf_zombie_class::SkillResult r )
+{
+	switch( r )
+	{
+	case tf_zombie_class::SkillResult::Started: return "started";
+	case tf_zombie_class::SkillResult::NotReady: return "not-ready";
+	case tf_zombie_class::SkillResult::NoHealth: return "no-health";
+	default: return "no-skill";
+	}
+}
+
+// a short refusal on the zombie's screen (and a click on his client): at most twice a second
+void SendCue( CBasePlayer *pl, int cue )
+{
+	const int i = pl->entindex();
+	if( !pl->edict() || ( pl->pev->flags & FL_FAKECLIENT ) || i <= 0 || i >= kMaxP )
+		return;
+	if( g_cueAt[i] >= 0.0f && gpGlobals->time >= g_cueAt[i] && gpGlobals->time - g_cueAt[i] < 0.5f )
+		return;
+	g_cueAt[i] = gpGlobals->time;
+	MESSAGE_BEGIN( MSG_ONE, gmsgTFZombie, NULL, pl->pev );
+		WRITE_BYTE( 1 );	// kind: cue
+		WRITE_BYTE( cue );	// 1 not ready, 2 not enough health
+	MESSAGE_END();
+}
+}
+
+tf_zombie_class::SkillResult TryUseSkill( CBasePlayer *pl )
+{
+	const tf_zombie_class::Def *d = ClassOf( pl );
+	const int i = pl ? pl->entindex() : 0;
+	if( !d || !Living( pl ) || i <= 0 || i >= kMaxP )
+		return tf_zombie_class::SkillResult::NoSkill;
+	const bool live = RoundLive() && g_phase == tf_zombie_rules::ZPhase::Live;	// no skill before the selection or after the round ended
+	const int health = (int)pl->pev->health;
+	const tf_zombie_class::SkillResult r = live ? tf_zombie_class::SkillTry( g_skill[i], gpGlobals->time, health, d->skill ) : tf_zombie_class::SkillResult::NotReady;
+	if( r == tf_zombie_class::SkillResult::Started )
+	{
+		pl->pev->health -= (float)d->skill.healthCost;	// D4.4: paid at once; health was above the cost, so he keeps at least 1
+		g_lastHurt[i] = gpGlobals->time;	// the payment counts as hurt: no healing for 3 s
+		g_prevHealth[i] = (int)pl->pev->health;
+		g_skillWasActive[i] = true;
+		if( g_skillSoundOk )
+			EMIT_SOUND( ENT( pl->pev ), CHAN_BODY, d->skillSound, 1.0f, ATTN_NORM );
+		SyncPhysKey( pl );	// "1s" now, not at the next PostThink
+		SendState( pl, true );
+	}
+	else if( r == tf_zombie_class::SkillResult::NotReady || r == tf_zombie_class::SkillResult::NoHealth )
+		SendCue( pl, r == tf_zombie_class::SkillResult::NotReady ? 1 : 2 );
+	ALERT( at_console, "TFZOMBIE skill player=%d class=%s result=%s health=%d\n", i, d->code, ResultName( r ), (int)pl->pev->health );
+	return r;
+}
+
+bool SkillActive( const CBasePlayer *pl )
+{
+	const int i = pl ? const_cast<CBasePlayer *>( pl )->entindex() : 0;
+	return i > 0 && i < kMaxP && ClassOf( pl ) && Living( pl ) && tf_zombie_class::SkillActiveAt( g_skill[i], gpGlobals->time );
+}
+
+bool SkillReady( const CBasePlayer *pl )
+{
+	const tf_zombie_class::Def *d = ClassOf( pl );
+	const int i = pl ? const_cast<CBasePlayer *>( pl )->entindex() : 0;
+	if( !d || !Living( pl ) || i <= 0 || i >= kMaxP )
+		return false;
+	tf_zombie_class::SkillClock c = g_skill[i];	// a copy ticked to now: asking never changes the clock
+	tf_zombie_class::SkillTick( c, gpGlobals->time, d->skill );
+	return c.state == tf_zombie_class::SkillState::Ready;
+}
+
+void OnButtons( CBasePlayer *pl )
+{
+	const int i = pl ? pl->entindex() : 0;
+	if( !g_matchOn || i <= 0 || i >= kMaxP )
+		return;
+	const bool down = ( pl->pev->button & IN_ALT1 ) != 0;
+	const bool press = down && !g_altDown[i];
+	g_altDown[i] = down;
+	if( press && IsZombie( pl ) && Living( pl ))
+		TryUseSkill( pl );
 }
 
 // ---- P15ci.3 ----
@@ -649,6 +781,12 @@ bool NoteGrenadeDamage( const CBasePlayer *victim, const CBaseEntity *attacker, 
 }
 
 #ifdef TF_DEV_TESTS
+float DevSkillTimeLeft( const CBasePlayer *pl )
+{
+	const int i = pl ? const_cast<CBasePlayer *>( pl )->entindex() : 0;
+	return ( i > 0 && i < kMaxP ) ? tf_zombie_class::SkillTimeLeft( g_skill[i], gpGlobals->time ) : 0.0f;
+}
+
 int DevHealCount( const CBasePlayer *pl )
 {
 	const int i = pl ? const_cast<CBasePlayer *>( pl )->entindex() : 0;

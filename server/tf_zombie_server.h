@@ -86,6 +86,17 @@ MeleeHit OnMeleeHit( CBasePlayer *attacker, CBaseEntity *target, bool stab );
 bool Infect( CBasePlayer *attacker, CBasePlayer *victim, bool stab );
 // D3.6a: a human's grenade (explosion or concussion) on a living zombie: logs "TFZOMBIE grenade victim=<v> kind=<frag|flash> dmg=<d>" (called from CBasePlayer::TakeDamage); false for a damage that is not one
 bool NoteGrenadeDamage( const CBasePlayer *victim, const CBaseEntity *attacker, tf_damage_kind::Kind k, float damage );
+// ---- P15ci.4: the skill (Classic: the sprint, D4.1 - D4.6) ----
+// The press (the fire-mode key T, IN_ALT1, an edge: a held key does not repeat) of a living zombie in a Live round starts the skill when it is Ready and his health is above the cost (500 HP, paid at once, never
+// below 1), else it does nothing but a "not ready" / "not enough health" cue on his screen. P15ci.6 calls it for the bots. Logs "TFZOMBIE skill player=<n> class=<code> result=<started|not-ready|no-health|no-skill> health=<h>".
+// NoSkill for anybody who is no living zombie. A human's IN_ALT1 is never seen here (the fire-mode switch is unchanged).
+tf_zombie_class::SkillResult TryUseSkill( CBasePlayer *pl );
+bool SkillActive( const CBasePlayer *pl );	// a living zombie whose skill is running now (the sprint: 275 u/s)
+bool SkillReady( const CBasePlayer *pl );	// a living zombie whose skill could start now as far as the clock goes (health and the round are not asked)
+void OnButtons( CBasePlayer *pl );	// PostThink: the IN_ALT1 edge of a living zombie calls TryUseSkill
+#ifdef TF_DEV_TESTS
+float DevSkillTimeLeft( const CBasePlayer *pl );	// test build: seconds left of the Active or Cooldown state (0 Ready), for tf_test_zombie skill
+#endif
 #ifdef TF_DEV_TESTS
 // test build: the healing events of a zombie since he was zombified (count, and the time of the first one, -1 none), for tf_test_zombie heal
 int DevHealCount( const CBasePlayer *pl );

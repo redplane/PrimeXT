@@ -11,6 +11,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "parsemsg.h"
 #include "tf_zombie_hud.h"
 #include "tf_zombie_rules.h"
+#include "tf_zombie_class.h"
+#include <stdio.h>
 
 namespace tf_zombie_hud
 {
@@ -18,18 +20,33 @@ namespace
 {
 int g_health = -1;
 int g_phase = 0, g_left = 0;
+int g_skillState = 0;
+float g_skillEnd = 0.0f;	// client time at which the Active or Cooldown state ends
+int g_cue = 0;
+float g_cueUntil = 0.0f;
 }
 
 int MsgTFZombie( const char *pszName, int iSize, void *pbuf )
 {
 	BEGIN_READ( pszName, pbuf, iSize );
-	READ_BYTE();	// kind
+	const int kind = READ_BYTE();
+	if( kind == 1 )	// P15ci.4: a refusal cue: 1 not ready, 2 not enough health
+	{
+		const int cue = READ_BYTE();
+		END_READ();
+		g_cue = cue;
+		g_cueUntil = gEngfuncs.GetClientTime() + 1.5f;
+		gEngfuncs.pfnPlaySoundByName( "common/wpn_denyselect.wav", 0.6f );
+		return 1;
+	}
 	const int phase = READ_BYTE();	// P15ci.3
 	const int left = READ_BYTE();	// P15ci.3
 	const int health = READ_SHORT();
-	READ_BYTE();	// skill state (P15ci.4)
-	READ_BYTE();	// skill tenths (P15ci.4)
+	const int skillState = READ_BYTE();	// P15ci.4
+	const int skillTenths = READ_BYTE();	// P15ci.4
 	END_READ();
+	g_skillState = skillState > 2 ? 0 : skillState;
+	g_skillEnd = gEngfuncs.GetClientTime() + (float)skillTenths * 0.1f;
 	g_phase = phase > 3 ? 0 : phase;
 	g_left = left;
 	g_health = health < 0 ? -1 : ( health > tf_zombie_rules::kMaxWireHealth ? tf_zombie_rules::kMaxWireHealth : health );
@@ -41,6 +58,61 @@ void Reset( void )
 	g_health = -1;
 	g_phase = 0;
 	g_left = 0;
+	g_skillState = 0;
+	g_skillEnd = 0.0f;
+	g_cue = 0;
+	g_cueUntil = 0.0f;
+}
+
+int SkillState( void )
+{
+	return g_skillState;
+}
+
+float SkillLeft( void )
+{
+	if( g_skillState == 0 )
+		return 0.0f;
+	const float left = g_skillEnd - gEngfuncs.GetClientTime();
+	return left > 0.0f ? left : 0.0f;
+}
+
+void DrawSkillBar( int x, int y, int w )
+{
+	if( g_health < 0 || w <= 0 )
+		return;
+	const tf_zombie_class::Def *d = tf_zombie_class::Find( tf_zombie_class::ClassId::Classic );
+	if( !d || d->skill.kind == tf_zombie_class::SkillKind::None )
+		return;
+	const float left = SkillLeft();
+	// the client counts down alone: a state that ran out on this side is shown as the next one until the server's message arrives
+	int state = g_skillState;
+	if( state == 1 && left <= 0.0f )
+		state = 2;
+	char text[32];
+	const int tenths = (int)( left * 10.0f + 0.999f );
+	tf_zombie_class::SkillText( state, tenths, text, sizeof( text ));
+	float frac = 1.0f, r = 0.35f, g = 0.8f, b = 0.35f;	// Ready: full, green
+	if( state == 1 )	// Active: drains over its duration, orange
+	{
+		frac = d->skill.duration > 0.0f ? left / d->skill.duration : 0.0f;
+		r = 1.0f; g = 0.65f; b = 0.15f;
+	}
+	else if( state == 2 )	// Cooldown: fills while it recovers, grey-red
+	{
+		frac = d->skill.cooldown > 0.0f ? 1.0f - left / d->skill.cooldown : 1.0f;
+		r = 0.6f; g = 0.25f; b = 0.25f;
+	}
+	frac = frac < 0.0f ? 0.0f : ( frac > 1.0f ? 1.0f : frac );
+	const int barH = 8, textH = 18, gap = 4;
+	const int barY = y - gap - barH;
+	FillRGBA( x, barY, w, barH, 0, 0, 0, 150 );
+	FillRGBA( x + 1, barY + 1, (int)( (float)( w - 2 ) * frac ), barH - 2, (int)( r * 255.0f ), (int)( g * 255.0f ), (int)( b * 255.0f ), 220 );
+	const int ty = barY - textH;
+	gEngfuncs.pfnDrawSetTextColor( 0.0f, 0.0f, 0.0f );
+	DrawConsoleString( x + 1, ty + 1, text );
+	gEngfuncs.pfnDrawSetTextColor( r + 0.2f > 1.0f ? 1.0f : r + 0.2f, g + 0.2f > 1.0f ? 1.0f : g + 0.2f, b + 0.2f > 1.0f ? 1.0f : b + 0.2f );
+	DrawConsoleString( x, ty, text );
 }
 
 int WirePhase( void )
@@ -56,6 +128,20 @@ int CountdownLeft( void )
 void DrawCentreText( void )
 {
 	char text[64];
+	if( g_cue > 0 && gEngfuncs.GetClientTime() < g_cueUntil )	// P15ci.4: "SKILL NOT READY" / "NOT ENOUGH HEALTH", under the centre text
+	{
+		const char *cue = tf_zombie_class::SkillCueText( g_cue );
+		if( cue )
+		{
+			const int clen = ConsoleStringLen( cue );
+			const int cx = ( ScreenWidth - clen ) / 2, cy = ScreenHeight / 4 + 40;
+			FillRGBA( cx - 12, cy - 6, clen + 24, 26, 0, 0, 0, 120 );
+			gEngfuncs.pfnDrawSetTextColor( 0.0f, 0.0f, 0.0f );
+			DrawConsoleString( cx + 1, cy + 1, cue );
+			gEngfuncs.pfnDrawSetTextColor( 1.0f, 0.4f, 0.3f );
+			DrawConsoleString( cx, cy, cue );
+		}
+	}
 	if( tf_zombie_rules::CentreText( g_phase, g_left, text, sizeof( text )) <= 0 )
 		return;
 	const int len = ConsoleStringLen( text );
