@@ -480,6 +480,77 @@ StartCheck PlanGame( const GameForm &f, bool mapInstalled, GamePlan &out )
 	out.settings.push_back( { "tf_bot_auto_kick", out.autoKickBots ? "1" : "0" } );	// P15ca.21
 	out.settings.push_back( { "tf_bot_difficulty", std::to_string( out.botDifficulty ) } );
 	out.settings.push_back( { "tf_spectate_mode", SpectateSetting( out.spectate ) } );	// P15ca.15: always the last one
+
+	// P15ck.8: the host's weather. A choice the game play does not offer is Random; Off still sends both words
+	tf_weather_choice::HostKind wk = f.weather;
+	tf_weather_choice::HostTime wt = f.weatherTime;
+	FitWeatherToPlay( f.play, wk, wt );
+	out.weather.clear();
+	out.weather.push_back( { "tf_weather", tf_weather_choice::SettingWord( wk ) } );
+	out.weather.push_back( { "tf_weather_time", tf_weather_choice::SettingWord( wt ) } );
 	return StartCheck::Ok;
+}
+
+std::vector<tf_weather_choice::HostKind> WeatherKindsFor( GamePlay g )
+{
+	std::vector<tf_weather_choice::HostKind> v;
+	for( int i = 0; i < (int)tf_weather_choice::HostKind::Count; i++ )
+		if( WeatherOffered( g, (tf_weather_choice::HostKind)i ))
+			v.push_back( (tf_weather_choice::HostKind)i );
+	return v;
+}
+
+std::vector<tf_weather_choice::HostTime> WeatherTimesFor( GamePlay g )
+{
+	std::vector<tf_weather_choice::HostTime> v;
+	for( int i = 0; i < (int)tf_weather_choice::HostTime::Count; i++ )
+		if( WeatherOffered( g, (tf_weather_choice::HostTime)i ))
+			v.push_back( (tf_weather_choice::HostTime)i );
+	return v;
+}
+
+bool WeatherOffered( GamePlay g, tf_weather_choice::HostKind k )
+{
+	return ( g != GamePlay::Ghost && g != GamePlay::Zombie ) || tf_weather_choice::OfferedInDark( k );
+}
+
+bool WeatherOffered( GamePlay g, tf_weather_choice::HostTime t )
+{
+	return ( g != GamePlay::Ghost && g != GamePlay::Zombie ) || tf_weather_choice::OfferedInDark( t );
+}
+
+tf_weather_choice::HostKind WeatherKindFromSaved( const char *saved )
+{
+	tf_weather_choice::HostKind k;
+	tf_weather_choice::FromSetting( saved, k );	// unknown: false and Random
+	return k;
+}
+
+tf_weather_choice::HostTime WeatherTimeFromSaved( const char *saved )
+{
+	tf_weather_choice::HostTime t;
+	tf_weather_choice::FromSetting( saved, t );
+	return t;
+}
+
+bool FitWeatherToPlay( GamePlay g, tf_weather_choice::HostKind &k, tf_weather_choice::HostTime &t )
+{
+	bool changed = false;
+	if( !WeatherOffered( g, k ))
+	{
+		k = tf_weather_choice::HostKind::Random;
+		changed = true;
+	}
+	if( !WeatherOffered( g, t ))
+	{
+		t = tf_weather_choice::HostTime::Random;
+		changed = true;
+	}
+	return changed;
+}
+
+bool WeatherTimeActive( tf_weather_choice::HostKind k )
+{
+	return k != tf_weather_choice::HostKind::Off;
 }
 }
