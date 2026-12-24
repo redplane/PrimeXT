@@ -17,6 +17,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_weather_client.h"
 #include "tf_weather_rules.h"
 #include "tf_weather_skies.h"
+#include "tf_weather_light.h"
+#include "gl_local.h"
 #include <string.h>
 #include <math.h>
 
@@ -105,12 +107,113 @@ void TestSkyBrightness( void )
 	tf_weather_client::Reset();
 }
 
+// P15ck.4: the darkness, the player floor, the tint, the minimap rule and the light the renderer reads
+void TestWeatherLight( void )
+{
+	namespace wl = tf_weather_light;
+	const TimeOfDay times[4] = { TimeOfDay::Original, TimeOfDay::Dawn, TimeOfDay::Dusk, TimeOfDay::Night };
+	const float want[4] = { 1.0f, 0.85f, 0.62f, 0.32f };
+	bool ok = true, gamma = true;
+	for( int i = 0; i < 4; i++ )
+	{
+		ok = ok && wl::StyleFactor( times[i] ) == want[i];
+		gamma = gamma && fabsf( wl::StyleShaderFactor( times[i] ) - powf( want[i], wl::kStyleGamma )) < 0.0001f;
+	}
+	Check( ok, "light: the light level is 1.00 at Original, 0.85 at Dawn, 0.62 at Dusk, 0.32 at Night" );
+	Check( gamma && wl::StyleShaderFactor( TimeOfDay::Original ) == 1.0f && wl::ShaderFactor( 1.0f ) == 1.0f && wl::ShaderFactor( 2.0f ) == 1.0f, "light: the style factor is the perceived level to the power kStyleGamma, Original is exactly 1" );
+
+	const float night = wl::StyleShaderFactor( TimeOfDay::Night ), dawn = wl::StyleShaderFactor( TimeOfDay::Dawn ), fl = wl::PlayerFloorShader();
+	Check( wl::kPlayerFloor == 0.5f && fabsf( fl - powf( 0.5f, wl::kStyleGamma )) < 0.0001f, "light: the player floor is half of the normal light (perceived)" );
+	Check( wl::ModelStyleScale( night, true ) == fl && night < fl, "light: a player at night is lifted to the floor" );
+	Check( wl::ModelStyleScale( dawn, true ) == dawn && dawn > fl, "light: a player at dawn (above the floor) keeps the plain factor" );
+	Check( wl::ModelStyleScale( night, false ) == night, "light: a prop, a floor weapon or an NPC gets the plain factor" );
+	Check( wl::ModelStyleScale( 1.0f, true ) == 1.0f && wl::ModelStyleScale( 1.0f, false ) == 1.0f, "light: Original (factor 1) is exactly 1 for a player and for a prop" );
+	Check( wl::ModelStyleScale( night, true, 0.5f ) == 0.5f && wl::ModelStyleScale( night, true, 0.0f ) == night, "light: the tuning floor override replaces the default floor (0 = no floor)" );
+	Check( wl::MinimapStyleScale() == 1.0f, "light: the minimap is baked at the normal light for every time of day" );
+
+	const wl::Tint o = wl::TintFor( TimeOfDay::Original ), da = wl::TintFor( TimeOfDay::Dawn ), du = wl::TintFor( TimeOfDay::Dusk ), ni = wl::TintFor( TimeOfDay::Night );
+	Check( o.r == 1.0f && o.g == 1.0f && o.b == 1.0f && o.saturation == 1.0f, "light: Original has the identity tint" );
+	Check( da.r > 1.0f && da.b < 1.0f && du.r > da.r && du.b < da.b && du.g < 1.0f && ni.b > 1.0f && ni.r < 1.0f && ni.saturation < du.saturation && du.saturation < 1.0f && da.saturation == 1.0f,
+		"light: dawn is warm pink, dusk orange, night blue and less saturated" );
+	Check( wl::TintApplies( true, false ) && wl::TintApplies( true, true ) && !wl::TintApplies( false, true ) && !wl::TintApplies( false, false ),
+		"light: the tint follows the weather and not r_postfx_enable" );
+
+	// the light the renderer reads: tr.lightstyle[0] = base x the factor, the other styles are untouched
+	const float saveB0 = tr.lightstyleBase[0], saveB40 = tr.lightstyleBase[40], saveS0 = tr.lightstyle[0], saveS40 = tr.lightstyle[40];
+	tr.lightstyleBase[0] = 264.0f;
+	tr.lightstyleBase[40] = 300.0f;
+	PickInput in;
+	in.family = Family::Dark;
+	in.seed = 77;
+	in.time = tf_weather_choice::HostTime::Night;
+	unsigned char b[kWireBytes];
+	tf_weather_client::Reset();
+	Encode( Pick( in ), 0, b );
+	tf_weather_client::Feed( b, kWireBytes );
+	R_ApplyWeatherLight();
+	Check( fabsf( tr.lightstyle[0] - 264.0f * night ) < 264.0f * night * 0.01f && tr.lightstyle[40] == 300.0f, "light: at Night style 0 is the base times the factor (within 1 %), a lamp style keeps full brightness" );
+	Check( fabsf( tf_weather_client::ModelLightFactor( true ) - fl ) < 0.0001f && tf_weather_client::ModelLightFactor( false ) == night && tf_weather_client::TintActive(), "light: the client gives a player the floor, a prop the plain factor, and the tint is on" );
+	tf_weather_client::SetLightFlash( 2.0f );
+	Check( fabsf( tf_weather_client::LightFactor() - 2.0f * night ) < 0.0001f, "light: a lightning flash boost multiplies the style-0 factor (P15ck.7)" );
+	tf_weather_client::Reset();
+	R_ApplyWeatherLight();
+	Check( tr.lightstyle[0] == 264.0f && tf_weather_client::LightFactor() == 1.0f && tf_weather_client::ModelLightFactor( true ) == 1.0f && !tf_weather_client::TintActive(), "light: with no plan (a map change, single-player) everything is the base again" );
+	Encode( Pick( PickInput{ Family::Sp, 3 } ), 0, b );
+	tf_weather_client::Feed( b, kWireBytes );
+	R_ApplyWeatherLight();
+	Check( tr.lightstyle[0] == 264.0f && !tf_weather_client::TintActive(), "light: an inactive (single-player) plan changes nothing" );
+	in.time = tf_weather_choice::HostTime::Dawn;
+	in.family = Family::Open;
+	Encode( Pick( in ), 0, b );
+	tf_weather_client::Feed( b, kWireBytes );
+	tf_weather_client::DevLightOverride( 0.5f, 0.2f );
+	Check( tf_weather_client::DevLightOverridden() && fabsf( tf_weather_client::LightFactor() - powf( 0.5f, wl::kStyleGamma )) < 0.0001f && fabsf( tf_weather_client::ModelLightFactor( true ) - powf( 0.5f, wl::kStyleGamma )) < 0.0001f,
+		"light: the tuning override replaces the factor while a plan is active" );
+	tf_weather_client::DevLightOverride( -1.0f, -1.0f );
+	Check( !tf_weather_client::DevLightOverridden() && tf_weather_client::LightFactor() == dawn, "light: clearing the tuning override restores the plan's factor" );
+
+	tf_weather_client::Reset();
+	tr.lightstyleBase[0] = saveB0;
+	tr.lightstyleBase[40] = saveB40;
+	tr.lightstyle[0] = saveS0;
+	tr.lightstyle[40] = saveS40;
+}
+
+// tf_dev_weather_light <perceived factor> [perceived floor] | off: tune the darkness and the player floor live (test build only)
+void DevWeatherLight_f( void )
+{
+	if( gEngfuncs.Cmd_Argc() < 2 || !strcmp( gEngfuncs.Cmd_Argv( 1 ), "off" ))
+	{
+		tf_weather_client::DevLightOverride( -1.0f, -1.0f );
+		gEngfuncs.Con_Printf( "tf_dev_weather_light: override off\n" );
+		return;
+	}
+	const float factor = (float)atof( gEngfuncs.Cmd_Argv( 1 ));
+	const float floorValue = gEngfuncs.Cmd_Argc() > 2 ? (float)atof( gEngfuncs.Cmd_Argv( 2 )) : -1.0f;
+	tf_weather_client::DevLightOverride( factor, floorValue );
+	gEngfuncs.Con_Printf( "tf_dev_weather_light: perceived factor %.3f (shader %.4f), floor %.3f\n", factor, tf_weather_light::ShaderFactor( factor ), floorValue );
+}
+
+// tf_dev_weather_tint <r> <g> <b> <saturation> | off: tune the scene tint live (test build only)
+void DevWeatherTint_f( void )
+{
+	if( gEngfuncs.Cmd_Argc() < 5 )
+	{
+		tf_weather_client::DevTintOverride( -1.0f, 1.0f, 1.0f, 1.0f );
+		gEngfuncs.Con_Printf( "tf_dev_weather_tint <r> <g> <b> <saturation> | off: override off\n" );
+		return;
+	}
+	tf_weather_client::DevTintOverride( (float)atof( gEngfuncs.Cmd_Argv( 1 )), (float)atof( gEngfuncs.Cmd_Argv( 2 )), (float)atof( gEngfuncs.Cmd_Argv( 3 )), (float)atof( gEngfuncs.Cmd_Argv( 4 )));
+	gEngfuncs.Con_Printf( "tf_dev_weather_tint: %s %s %s sat %s\n", gEngfuncs.Cmd_Argv( 1 ), gEngfuncs.Cmd_Argv( 2 ), gEngfuncs.Cmd_Argv( 3 ), gEngfuncs.Cmd_Argv( 4 ));
+}
+
 void WeatherSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
 	TestDecodePath();
 	TestSameRules();
 	TestSkyBrightness();
+	TestWeatherLight();
 	gEngfuncs.Con_Printf( "tf_weather_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
@@ -118,6 +221,8 @@ void WeatherSelfTest_f( void )
 void TF_Weather_RegisterSelfTest( void )
 {
 	gEngfuncs.pfnAddCommand( "tf_weather_selftest", WeatherSelfTest_f );
+	gEngfuncs.pfnAddCommand( "tf_dev_weather_light", DevWeatherLight_f );	// P15ck.4
+	gEngfuncs.pfnAddCommand( "tf_dev_weather_tint", DevWeatherTint_f );
 }
 
 #endif // TF_DEV_TESTS
