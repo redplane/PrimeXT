@@ -52,10 +52,17 @@ void TF_VmFlash_Retarget( const Vector &pos );	// entity.cpp (P15ca.11)
 #include <set>
 #include <string>
 #include "tf_load_entity.h"
+#include "tf_weather_client.h"
 #include <vector>
 
 #define LIGHT_INTERP_UPDATE	0.1f
 #define LIGHT_INTERP_FACTOR	(1.0f / LIGHT_INTERP_UPDATE)
+
+// P15ck.4: a player or a bot (a fake client is a player entity) keeps the weather light floor; props, floor weapons and NPCs get the plain factor
+static bool TF_StudioIsPlayer( const cl_entity_t *e )
+{
+	return e != NULL && ( e->player || ( e->index >= 1 && e->index <= gEngfuncs.GetMaxClients( )));
+}
 
 /*
 =================
@@ -2038,6 +2045,21 @@ void CStudioModelRenderer :: StudioStaticLight( cl_entity_t *ent, mstudiolight_t
 
 	for( int i = 0; i < 6; i++ )
 		InterpolateOrigin( m_pModelInstance->oldlight.ambient[i], m_pModelInstance->newlight.ambient[i], light->ambient[i], frac );
+
+	// P15ck.4: the world light the model samples is already darkened by the weather (tr.lightstyle); a player or bot is lifted to the light floor (colour only)
+	const float lightFactor = tf_weather_client::LightFactor();
+	if( lightFactor > 0.0f && lightFactor < 1.0f && TF_StudioIsPlayer( ent ))
+	{
+		const float lift = tf_weather_client::ModelLightFactor( true ) / lightFactor;
+		if( lift > 1.0f )
+		{
+			light->diffuse *= lift;
+			light->ambientlight = Q_min( 128, (int)( light->ambientlight * lift ));	// the classic clips
+			light->shadelight = Q_min( 192 - light->ambientlight, (int)( light->shadelight * lift ));
+			for( int i = 0; i < 6; i++ )
+				light->ambient[i] *= lift;
+		}
+	}
 
 	// find worldlights for dynamic lighting
 	if( FBitSet( m_pModelInstance->info_flags, MF_POSITION_CHANGED ) && !staticEntity)
@@ -4197,15 +4219,22 @@ void CStudioModelRenderer :: DrawSingleMesh( CSolidEntry *entry, bool force, boo
 		case UT_LIGHTSTYLES:
 			for( map = 0; map < MAXLIGHTMAPS; map++ )
 			{
-				if( inst->styles[map] != 255 )
+				if( inst->styles[map] == 0 ) // P15ck.4: the main style, darkened by the weather; a player (or bot) keeps the light floor
+					lightstyles[map] = tr.lightstyleBase[0] * tf_weather_client::ModelLightFactor( TF_StudioIsPlayer( e ));
+				else if( inst->styles[map] != 255 )
 					lightstyles[map] = tr.lightstyle[inst->styles[map]];
 				else lightstyles[map] = 0.0f;
 			}
 			u->SetValue( lightstyles.x, lightstyles.y, lightstyles.z, lightstyles.w );
 			break;
 		case UT_LIGHTSTYLEVALUES:
-			u->SetValue( &tr.lightstyle[0], MAX_LIGHTSTYLES );
+		{
+			static float modelStyles[MAX_LIGHTSTYLES];
+			memcpy( modelStyles, &tr.lightstyle[0], sizeof( modelStyles ));
+			modelStyles[0] = tr.lightstyleBase[0] * tf_weather_client::ModelLightFactor( TF_StudioIsPlayer( e )); // P15ck.4
+			u->SetValue( modelStyles, MAX_LIGHTSTYLES );
 			break;
+		}
 		case UT_REALTIME:
 			u->SetValue( (float)tr.time );
 			break;
