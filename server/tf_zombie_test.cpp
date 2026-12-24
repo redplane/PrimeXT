@@ -22,6 +22,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "tf_mode.h"
 #include "tf_zombie_server.h"
+#include "tf_spawn_file_server.h"
 #include "tf_zombie_rules.h"
 #include "tf_teams.h"
 #include "tf_handshake.h"
@@ -88,7 +89,8 @@ void TestLook( void )
 		Check( tf_zombie_server::IsHuman( p ) && (int)p->m_tfTeam == tf_zombie_rules::kHumanTeam, "the player is on the Human side (team 2)" );
 		Check( look != tf_teams::Team::Unassigned, "the player has a look" );
 		Check( model && !strcmp( model, wantModel ), "the player wears the model of his look" );
-		Check( spotted && !strcmp( STRING( spot->pev->classname ), wantClass ), "the spawn spot is of his look's class" );
+		// P15ci.7 replaces Z9 where the map has a CSDM spawn file: then the spot is a random file point, else it is of his look's class
+		Check( spotted && ( tf_spawn_file_server::Active() ? tf_spawn_file_server::IsFilePoint( spot ) : !strcmp( STRING( spot->pev->classname ), wantClass )), "the spawn spot is a file point (map with a spawn file) or of his look's class (no file)" );
 		Check( !strcmp( p->m_szTeamName, "Human" ), "the team name is Human" );
 	}
 	ALERT( at_console, "TFZOMBIETEST looks humans=%d rebel-look=%d sf-look=%d\n", humans, rebelLook, sfLook );

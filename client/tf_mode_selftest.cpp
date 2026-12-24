@@ -727,6 +727,9 @@ void TestSpawnFileModes( void )
 	Check( sf::ModeUsesFile( Mode::TeamDeathmatch ) && sf::ModeUsesFile( Mode::FreeForAll ), "P15bk.1 ModeUsesFile: team deathmatch and free-for-all" );
 	Check( !sf::ModeUsesFile( Mode::Classic ) && !sf::ModeUsesFile( Mode::BombDefuse ) && !sf::ModeUsesFile( Mode::Elimination ) && !sf::ModeUsesFile( Mode::VipAssassination ),
 		"P15bk.1 ModeUsesFile: classic, bomb defuse, team rounds and VIP rounds keep the map spawns" );
+	Check( sf::ModeUsesFile( Mode::Zombie ), "P15ci.7 ModeUsesFile: the Zombie game play reads the file too" );
+	Check( !sf::ModeUsesFile( Resolve( "zombie", "de_x", false ).mode ), "P15ci.7 ModeUsesFile: zombie in single-player resolves to classic, no file" );
+	Check( sf::ModeUsesFile( Resolve( "zombie", "de_x", true ).mode ) && !sf::ModeUsesFile( Resolve( "zombie", "fy_x", true ).mode ), "P15ci.7 ModeUsesFile: zombie on a de_ map in multiplayer reads the file, a refused map (fy_) plays its own mode with none" );
 	Check( !sf::ModeUsesFile( Resolve( "tdm", "de_x", false ).mode ) && !sf::ModeUsesFile( Resolve( "ffa", "de_x", false ).mode ), "P15bk.1 ModeUsesFile: tdm and ffa in single-player resolve to classic, no file" );
 }
 

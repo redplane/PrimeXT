@@ -13,6 +13,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "gamerules.h"
 #include "gamerules/tf_mode.h"
 #include "tf_spawn_file_server.h"
+#include "tf_zombie_rules.h"
 #include "tf_ffa_rules.h"
 #include <math.h>
 #include <string.h>
@@ -504,6 +505,25 @@ void SelfTest( void )
 					distinct++;
 		}
 		Check( filePicks == 32 && distinct >= ( real.used < 4 ? real.used : 4 ), "picks are file points (32 of 32, at least 4 distinct)" );
+		if( kind == tf_game_mode::Mode::Zombie )	// P15ci.7: the Zombie game play spawns a human and a zombie on random file points, whatever the point's team column says
+		{
+			int ruleFile[2] = { 0, 0 }, ruleSeen = 0;
+			const int sides[2] = { tf_zombie_rules::kHumanTeam, tf_zombie_rules::kZombieTeam };
+			for( int sd = 0; sd < 2; sd++ )
+			{
+				host->m_tfTeam = (tf_teams::Team)sides[sd];
+				for( int k = 0; k < 16; k++ )
+				{
+					edict_t *e = g_pGameRules->GetPlayerSpawnSpot( host );
+					CBaseEntity *s = e ? CBaseEntity::Instance( e ) : nullptr;
+					if( IsFilePt( s ))
+						ruleFile[sd]++;
+					ruleSeen++;
+				}
+			}
+			host->m_tfTeam = hostTeam;
+			Check( ruleSeen == 32 && ruleFile[0] == 16 && ruleFile[1] == 16, "P15ci.7 zombie: GetPlayerSpawnSpot gives a file point for a human and for a zombie (16 of 16 each)" );
+		}
 	}
 	else if( fileMode )
 		Skip( "points match the load", "the map has no valid spawn file" );
