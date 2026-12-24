@@ -4,6 +4,7 @@ tf_weather_test.cpp - Tactical Force P15ck.2: the weather test commands (test bu
   tf_dev_weather <time> <kind> [none|light|dense]: applies a plan now (time original|dawn|dusk|night|random; kind random|clear|rain|snow|fog|storm), re-sends TFWeather to every player
   tf_dev_weather_seed <n|now>: the next map load uses this seed; "now" re-picks the plan of this map with a fresh seed
   tf_dev_weather_sky <slot|map>: shows one sky slot (tf_dusk1 or dusk1) or the map's own sky now (P15ck.3; the plan is kept)
+  tf_dev_thunder [seed] / tf_dev_thunder_seed <n>: sends one lightning strike now (P15ck.7; refused without an active storm plan)
   tf_dev_weather_info:       prints the current plan, the family, the map's row of the data file and the map's own sky and fog
 Every command refuses in single-player ("TFWEATHER refuse cmd=<cmd> why=singleplayer"). Prints "TFWEATHERTEST ok|FAIL <what>" lines and a summary.
 
@@ -703,6 +704,21 @@ void Cmd_DevWeatherSky_f( void )
 		ALERT( at_console, "TFWEATHER sky-missing=%s\n", tf_weather_skies::SlotAt( slot ).name );
 }
 
+// tf_dev_thunder [seed]: one lightning strike now (a random seed without an argument); refused in single-player and without an active storm plan
+void Cmd_DevThunder_f( void )
+{
+	if( RefuseInSingleplayer( "tf_dev_thunder" ))
+		return;
+	const int n = CMD_ARGC() >= 2 ? atoi( CMD_ARGV( 1 )) : 0;
+	if( n < 0 || n > 0xFFFF )
+	{
+		ALERT( at_console, "TFWEATHER refuse cmd=tf_dev_thunder why=range\n" );
+		return;
+	}
+	if( !tf_weather_server::DevThunder( (unsigned short)n ))
+		ALERT( at_console, "TFWEATHER refuse cmd=tf_dev_thunder why=nostorm\n" );
+}
+
 void Cmd_DevWeatherInfo_f( void )
 {
 	if( RefuseInSingleplayer( "tf_dev_weather_info" ))
@@ -725,6 +741,8 @@ void RegisterDevCommands( void )
 	g_engfuncs.pfnAddServerCommand( "tf_dev_weather_seed", Cmd_DevWeatherSeed_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_weather_info", Cmd_DevWeatherInfo_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_weather_sky", Cmd_DevWeatherSky_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_thunder", Cmd_DevThunder_f );	// P15ck.7
+	g_engfuncs.pfnAddServerCommand( "tf_dev_thunder_seed", Cmd_DevThunder_f );
 }
 }
 #endif // TF_DEV_TESTS

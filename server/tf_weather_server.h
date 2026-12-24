@@ -40,6 +40,10 @@ bool SkyDarkened( void );	// drawn darker by the time of day (TFWeather flag kFl
 bool SkyFallback( void );	// the plan's pool had candidates and none is installed: the map's own sky is kept
 void SendTo( CBasePlayer *pl );	// InitHUD: a human gets the plan (late joiners and reconnecting players included); nothing for a bot or when no plan is active
 void Broadcast( void );	// every human (a test-build command changed the plan)
+// P15ck.7: the thunderstorm. Called every server frame (StartFrame) with gpGlobals->time: in a storm plan it sends one TFThunder message (a short seed) to every player every 6 to 25 s;
+// single-player, Off and every other plan send nothing. The clients derive the same flash and thunder from the seed (tf_weather_storm). No gameplay effect, bots ignore it.
+void Frame( float now );
+void SendStrike( unsigned short seed );	// one TFThunder message to every player (also the test commands)
 
 #ifdef TF_DEV_TESTS
 // test build only (server/tf_weather_test.cpp)
@@ -52,6 +56,7 @@ unsigned short DevSeed( void );	// the seed the next map load uses (0 = a random
 void SetDevSeed( unsigned short seed );
 bool SkyInstalled( int slot );	// all six faces of the catalogue slot are installed (listed once per map load)
 bool DevForceSky( int slot );	// shows one slot (-1: the map's own sky) whatever the plan says; false when the slot is not installed
+bool DevThunder( unsigned short seed );	// tf_dev_thunder: sends a strike now (0 = a random seed); false when there is no active storm plan (single-player, Off, not a storm)
 void ReloadMapsFile( void );	// re-reads data/weather/maps.json and the current map's row
 #endif
 }

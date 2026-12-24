@@ -21,6 +21,7 @@
 #include "minimap_markers.h"
 #include "tf_zombie_hud.h"
 #include "tf_weather_client.h"	// P15ck.2
+#include "tf_weather_storm_client.h"	// P15ck.7
 #include "gl_local.h"
 #include "r_weather.h"
 #include "r_efx.h"
@@ -81,6 +82,7 @@ int CHud :: InitHUDMessages( void )
 	HOOK_MESSAGE( SetupBones );
 	HOOK_MESSAGE( PostFxSettings );
 	gEngfuncs.pfnHookUserMsg( "TFFlash", TF_MsgFlash );	// P15ag
+	gEngfuncs.pfnHookUserMsg( "TFThunder", tf_weather_storm_client::MsgTFThunder );	// P15ck.7: one lightning strike (a seed)
 	gEngfuncs.pfnHookUserMsg( "TFWeather", tf_weather_client::MsgTFWeather );	// P15ck.2: the weather plan of this map (multiplayer only)
 	gEngfuncs.pfnHookUserMsg( "TFZombie", tf_zombie_hud::MsgTFZombie );	// P15ci.2: a zombie's real health
 	gEngfuncs.pfnHookUserMsg( "TFTags", tf_name_tags_client::MsgTFTags );	// P15ca.20: the overhead teammate names

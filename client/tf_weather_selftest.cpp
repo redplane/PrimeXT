@@ -18,6 +18,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_weather_rules.h"
 #include "tf_weather_skies.h"
 #include "tf_weather_sound.h"
+#include "tf_weather_storm_client.h"
 #include "render/tf_weather_precip.h"
 #include "render/tf_weather_columns.h"
 #include "render/r_weather.h"
@@ -432,6 +433,149 @@ void TestWeatherLight( void )
 }
 
 // tf_dev_weather_light <perceived factor> [perceived floor] | off: tune the darkness and the player floor live (test build only)
+// P15ck.7: the thunderstorm: the wire, the strike rules (ranges, determinism, the flash curve) and the client's light and thunder bookkeeping
+bool SameStrike( const tf_weather_storm::Strike &a, const tf_weather_storm::Strike &b )
+{
+	if( a.pulses != b.pulses || a.worldBoost != b.worldBoost || a.skyBoost != b.skyBoost || a.thunder != b.thunder || a.thunderDelay != b.thunderDelay )
+		return false;
+	for( int i = 0; i < tf_weather_storm::kMaxPulses; i++ )
+		if( a.start[i] != b.start[i] || a.length[i] != b.length[i] )
+			return false;
+	return true;
+}
+
+void TestWeatherStorm( void )
+{
+	namespace ws = tf_weather_storm;
+	bool wire = true;
+	for( int s = 0; s <= 0xFFFF; s++ )
+	{
+		unsigned char b[ws::kWireBytes];
+		unsigned short back = 0;
+		ws::EncodeStrike( (unsigned short)s, b );
+		wire = wire && ws::DecodeStrike( b, ws::kWireBytes, back ) && back == s;
+	}
+	unsigned char two[2] = { 1, 2 };
+	unsigned short keep = 777;
+	Check( wire && ws::kWireBytes == 2, "storm: the TFThunder message (a short seed) round-trips for every seed" );
+	Check( !ws::DecodeStrike( two, 1, keep ) && !ws::DecodeStrike( two, 3, keep ) && !ws::DecodeStrike( two, 0, keep ) && !ws::DecodeStrike( nullptr, 2, keep ) && keep == 777, "storm: a bad length or no data is refused and the seed is untouched" );
+
+	bool ranges = true, gaps = true, same = true, flashOk = true, peak = true;
+	int pulseSeen[4] = {}, thunderSeen[3] = {};
+	for( int s = 1; s <= 10000; s++ )
+	{
+		const ws::Strike k = ws::StrikeFrom( (unsigned short)s );
+		const ws::Strike again = ws::StrikeFrom( (unsigned short)s );
+		same = same && SameStrike( k, again );
+		ranges = ranges && k.pulses >= 1 && k.pulses <= 3 && k.worldBoost >= ws::kMinWorldBoost && k.worldBoost <= ws::kMaxWorldBoost && k.skyBoost >= ws::kMinSkyBoost && k.skyBoost <= ws::kMaxSkyBoost
+			&& k.thunder >= 0 && k.thunder <= 2 && k.thunderDelay >= 0.3f && k.thunderDelay <= 3.0f;
+		if( k.pulses >= 1 && k.pulses <= 3 ) pulseSeen[k.pulses]++;
+		if( k.thunder >= 0 && k.thunder <= 2 ) thunderSeen[k.thunder]++;
+		gaps = gaps && k.start[0] == 0.0f;
+		for( int i = 0; i < 3; i++ )
+		{
+			gaps = gaps && k.length[i] >= ws::kMinPulse && k.length[i] <= ws::kMaxPulse;
+			if( i > 0 )
+			{
+				const float pause = k.start[i] - ( k.start[i - 1] + k.length[i - 1] );
+				gaps = gaps && pause >= ws::kMinPause - 0.0001f && pause <= ws::kMaxPause + 0.0001f;
+			}
+		}
+		const float end = k.start[k.pulses - 1] + k.length[k.pulses - 1];
+		flashOk = flashOk && ws::FlashAt( k, -0.01f ) == 0.0f && ws::FlashAt( k, end ) < 0.001f && ws::FlashAt( k, end + 0.001f ) == 0.0f && ws::FlashAt( k, end + 5.0f ) == 0.0f;
+		float mx = 0.0f;
+		for( float t = -0.05f; t < end + 0.05f; t += 0.001f )
+		{
+			const float f = ws::FlashAt( k, t );
+			flashOk = flashOk && f >= 0.0f && f <= 1.0f;
+			if( f > mx ) mx = f;
+		}
+		peak = peak && mx > 0.97f && ws::FlashAt( k, ws::kRiseTime ) == 1.0f && ws::FlashAt( k, k.start[k.pulses - 1] + ws::kRiseTime + 0.0001f ) > 0.99f;
+		if( k.pulses > 1 )	// the dark pause between two pulses really is dark
+			flashOk = flashOk && ws::FlashAt( k, k.start[1] - 0.001f ) == 0.0f;
+	}
+	Check( ranges, "storm: over 10000 seeds a strike has 1 to 3 pulses, boosts 0.30-0.50 (map) and 2-3 (sky), thunder 0 to 2 and a delay of 0.3 to 3.0 s" );
+	Check( gaps, "storm: every pulse lasts 0.08 to 0.25 s and the pause between two pulses 0.05 to 0.20 s" );
+	Check( same, "storm: the same seed gives the identical strike (pattern, thunder choice and delay) every time" );
+	Check( pulseSeen[1] > 1000 && pulseSeen[2] > 1000 && pulseSeen[3] > 1000 && thunderSeen[0] > 1000 && thunderSeen[1] > 1000 && thunderSeen[2] > 1000, "storm: the seeds use every pulse count and every thunder sound" );
+	Check( !SameStrike( ws::StrikeFrom( 1 ), ws::StrikeFrom( 2 )), "storm: different seeds give different strikes" );
+	Check( flashOk, "storm: the flash is 0 before the first pulse, between pulses and after the last one, and never leaves 0..1" );
+	Check( peak, "storm: a pulse peaks at exactly 1 after its 20 ms rise" );
+	Check( !strcmp( ws::ThunderSample( 0 ), "weather/thunder1.wav" ) && !strcmp( ws::ThunderSample( 1 ), "weather/thunder2.wav" ) && !strcmp( ws::ThunderSample( 2 ), "weather/thunder_clap.wav" ) && !*ws::ThunderSample( 3 ) && !*ws::ThunderSample( -1 ),
+		"storm: the three thunder sounds are thunder1, thunder2 and thunder_clap" );
+
+	unsigned rng = 12345;
+	bool gapOk = true;
+	float lo = 100.0f, hi = 0.0f;
+	for( int i = 0; i < 10000; i++ )
+	{
+		const float g = ws::NextGap( rng );
+		gapOk = gapOk && g >= 6.0f && g <= 25.0f;
+		if( g < lo ) lo = g;
+		if( g > hi ) hi = g;
+	}
+	unsigned zero = 0;
+	Check( gapOk && lo < 7.0f && hi > 24.0f && ws::NextGap( zero ) >= 6.0f && zero != 0, "storm: the gap between strikes is 6 to 25 s over 10000 draws and spreads over the range, a zero state still works" );
+
+	// the client: light and sky return exactly to the time-of-day level after a strike
+	namespace wl = tf_weather_light;
+	PickInput in;
+	in.family = Family::Open;
+	in.seed = 55;
+	in.time = tf_weather_choice::HostTime::Dusk;
+	in.kind = tf_weather_choice::HostKind::Storm;
+	unsigned char b[kWireBytes];
+	tf_weather_client::Reset();
+	Check( !tf_weather_storm_client::OnStrikeAt( 1234, 10.0f ) && !tf_weather_storm_client::StrikeActive() && tf_weather_storm_client::WorldFlashTerm() == 1.0f, "storm: a strike without a plan (single-player, Off) is ignored" );
+	Plan p = Pick( in );
+	Encode( p, 0, b );
+	tf_weather_client::Feed( b, kWireBytes );
+	const float dusk = wl::StyleShaderFactor( TimeOfDay::Dusk );
+	Check( p.storm && tf_weather_client::LightFactor() == dusk, "storm: the storm plan gives the plain dusk factor before a strike" );
+	const ws::Strike k = ws::StrikeFrom( 1234 );
+	Check( tf_weather_storm_client::OnStrikeAt( 1234, 10.0f ) && tf_weather_storm_client::StrikeActive(), "storm: a strike is accepted in a storm plan" );
+	tf_weather_storm_client::Update( 10.0f + ws::kRiseTime + 0.001f, false, nullptr );
+	const float peakFactor = tf_weather_client::LightFactor();
+	Check( fabsf( peakFactor - dusk * ( 1.0f + k.worldBoost )) < 0.01f * dusk && fabsf( tf_weather_storm_client::SkyFlashTerm() - k.skyBoost ) < 0.05f && tf_weather_storm_client::CurrentFlash() > 0.98f,
+		"storm: at the peak the map light is x ( 1 + worldBoost ) and the sky x skyBoost" );
+	Check( tf_weather_storm_client::SkyFlashTerm() > tf_weather_storm_client::WorldFlashTerm() && tf_weather_storm_client::WorldFlashTerm() <= 1.5f, "storm: the sky brightens more than the map and the map by at most half" );
+	const float lastEnd = k.start[k.pulses - 1] + k.length[k.pulses - 1];
+	const float lateEnd = lastEnd > k.thunderDelay ? lastEnd : k.thunderDelay;
+	tf_weather_storm_client::Update( 10.0f + k.thunderDelay - 0.01f, false, nullptr );
+	Check( !tf_weather_storm_client::ThunderPlayed() || k.thunderDelay <= 0.0f, "storm: the thunder is not due before its delay" );
+	tf_weather_storm_client::Update( 10.0f + k.thunderDelay + 0.01f, false, nullptr );
+	Check( tf_weather_storm_client::ThunderPlayed() || !tf_weather_storm_client::StrikeActive(), "storm: the thunder is due at its delay" );
+	tf_weather_storm_client::Update( 10.0f + lateEnd + 0.01f, false, nullptr );
+	Check( !tf_weather_storm_client::StrikeActive() && tf_weather_client::LightFactor() == dusk && tf_weather_storm_client::SkyFlashTerm() == 1.0f && tf_weather_storm_client::WorldFlashTerm() == 1.0f,
+		"storm: after the strike the light and the sky are exactly the time-of-day level again" );
+
+	// a strike in a plan that is not a storm is ignored; a map change drops a strike
+	in.kind = tf_weather_choice::HostKind::Rain;
+	Encode( Pick( in ), 0, b );
+	tf_weather_client::Feed( b, kWireBytes );
+	Check( !tf_weather_storm_client::OnStrikeAt( 99, 50.0f ), "storm: a strike in a rain plan (no storm) is ignored" );
+	in.kind = tf_weather_choice::HostKind::Storm;
+	Encode( Pick( in ), 0, b );
+	tf_weather_client::Feed( b, kWireBytes );
+	tf_weather_storm_client::OnStrikeAt( 99, 50.0f );
+	tf_weather_storm_client::Update( 50.0f + ws::kRiseTime, false, nullptr );
+	Check( tf_weather_client::LightFactor() > dusk, "storm: a strike under way lights the map" );
+	tf_weather_client::Reset();
+	Check( !tf_weather_storm_client::StrikeActive() && tf_weather_client::LightFactor() == 1.0f && tf_weather_storm_client::SkyFlashTerm() == 1.0f, "storm: a map change drops the strike and the flash" );
+	tf_weather_client::Reset();
+}
+
+void DevThunderAt_f( void )
+{
+	if( gEngfuncs.Cmd_Argc() < 2 )
+	{
+		gEngfuncs.Con_Printf( "tf_dev_thunder_at <seconds into the strike> | off: freezes the current strike at that moment (send one with tf_dev_thunder_seed <n>)\n" );
+		return;
+	}
+	const char *a = gEngfuncs.Cmd_Argv( 1 );
+	tf_weather_storm_client::DevHold(( !strcmp( a, "off" ) ? -1.0f : (float)atof( a )));
+}
+
 void DevWeatherLight_f( void )
 {
 	if( gEngfuncs.Cmd_Argc() < 2 || !strcmp( gEngfuncs.Cmd_Argv( 1 ), "off" ))
@@ -469,6 +613,7 @@ void WeatherSelfTest_f( void )
 	TestGridMath();
 	TestWeatherVolumes();
 	TestWeatherLight();
+	TestWeatherStorm();
 	gEngfuncs.Con_Printf( "tf_weather_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
@@ -480,6 +625,7 @@ void TF_Weather_RegisterSelfTest( void )
 	gEngfuncs.pfnAddCommand( "tf_dev_weather_stats", WeatherStats_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_weather_fps", WeatherFps_f );
 	gEngfuncs.pfnAddCommand( "tf_dev_weather_light", DevWeatherLight_f );	// P15ck.4
+	gEngfuncs.pfnAddCommand( "tf_dev_thunder_at", DevThunderAt_f );	// P15ck.7
 	gEngfuncs.pfnAddCommand( "tf_dev_weather_tint", DevWeatherTint_f );
 }
 

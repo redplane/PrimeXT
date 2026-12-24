@@ -10,6 +10,7 @@
 #include "gl_cvars.h"
 #include "gl_debug.h"
 #include "tf_weather_client.h"	// P15ck.3: the plan's sky brightness
+#include "tf_weather_storm_client.h"	// P15ck.7: the lightning flash of the sky
 #include "tf_weather_skies.h"
 
 #define MAX_CLIP_VERTS	128	// skybox clip vertices
@@ -268,7 +269,8 @@ static float GetSkyBrightness( void )
 {
 	if( !tf_weather_client::Active( ))
 		return 1.0f;
-	return tf_weather_skies::SkyShaderFactor( tf_weather_client::Current().time, ( tf_weather_client::Flags() & tf_weather_rules::kFlagSkyDarkened ) != 0 );
+	// P15ck.7: a lightning flash brightens the sky picture strongly (1.0 outside a strike, so the sky returns exactly to the time-of-day level)
+	return tf_weather_skies::SkyShaderFactor( tf_weather_client::Current().time, ( tf_weather_client::Flags() & tf_weather_rules::kFlagSkyDarkened ) != 0 ) * tf_weather_storm_client::SkyFlashTerm();
 }
 
 static void GL_DrawSkySide( word hProgram, int skyside )

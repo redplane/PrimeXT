@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_weather_server.h"
 #include "tf_weather_maps.h"
 #include "tf_weather_skies.h"
+#include "tf_weather_storm.h"
 #include "user_messages.h"
 #include <string.h>
 #include <stdio.h>
@@ -45,6 +46,10 @@ Family g_modeFamily = Family::Sp;
 bool g_multiplayer = false;
 unsigned short g_devSeed = 0;
 std::string g_mapName;
+
+// P15ck.7: the next strike (server time; < 0 = not scheduled yet) and the gap generator
+float g_nextStrike = -1.0f;
+unsigned g_strikeRng = 0;
 
 // P15ck.3: the sky of the plan
 constexpr int kMaxSlots = 32;
@@ -193,6 +198,8 @@ void BeginMap( const tf_game_mode::Resolution &res, bool multiplayer )
 	g_mapFog = 0;
 	g_bans = Bans();
 	g_skyListed = false;
+	g_nextStrike = -1.0f;
+	g_strikeRng = (unsigned)RANDOM_LONG( 1, 0x7FFFFFFF );
 	RememberMapSky();
 
 	// the vote's one-shot answer is read and cleared on every map load, single-player included
@@ -339,7 +346,50 @@ void Broadcast( void )
 	WritePlan( g_plan, nullptr );
 }
 
+void SendStrike( unsigned short seed )
+{
+	unsigned char b[tf_weather_storm::kWireBytes];
+	tf_weather_storm::EncodeStrike( seed, b );
+	MESSAGE_BEGIN( MSG_ALL, gmsgTFThunder );
+	for( int i = 0; i < tf_weather_storm::kWireBytes; i++ )
+		WRITE_BYTE( b[i] );
+	MESSAGE_END();
+}
+
+void Frame( float now )
+{
+	if( !g_multiplayer || !Active() || !g_plan.storm )
+	{
+		g_nextStrike = -1.0f;	// not a storm (or a storm just ended by a test command): the next one is scheduled when a storm starts
+		return;
+	}
+	if( g_nextStrike < 0.0f || now + tf_weather_storm::kMaxGap < g_nextStrike )	// first frame of a storm, or the clock went back
+	{
+		g_nextStrike = now + tf_weather_storm::NextGap( g_strikeRng );
+		return;
+	}
+	if( now < g_nextStrike )
+		return;
+	const unsigned short seed = (unsigned short)RANDOM_LONG( 1, 0xFFFF );
+	SendStrike( seed );
+	g_nextStrike = now + tf_weather_storm::NextGap( g_strikeRng );
 #ifdef TF_DEV_TESTS
+	ALERT( at_console, "TFTHUNDER seed=%d next=%.1f\n", (int)seed, g_nextStrike - now );
+#endif
+}
+
+#ifdef TF_DEV_TESTS
+bool DevThunder( unsigned short seed )
+{
+	if( !g_multiplayer || !Active() || !g_plan.storm )
+		return false;
+	if( !seed )
+		seed = (unsigned short)RANDOM_LONG( 1, 0xFFFF );
+	SendStrike( seed );
+	ALERT( at_console, "TFTHUNDER seed=%d next=dev\n", (int)seed );
+	return true;
+}
+
 bool SkyInstalled( int slot )
 {
 	if( !g_skyListed )

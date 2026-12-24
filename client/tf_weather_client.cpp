@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "parsemsg.h"
 #include "tf_weather_client.h"
 #include "tf_weather_light.h"
+#include "tf_weather_storm_client.h"
 
 namespace tf_weather_client
 {
@@ -34,6 +35,7 @@ void Reset( void )
 	g_plan = tf_weather_rules::Plan();
 	g_flags = 0;
 	g_flash = 1.0f;
+	tf_weather_storm_client::Reset();	// P15ck.7: no strike survives a map change
 }
 
 float LightFactor( void )
