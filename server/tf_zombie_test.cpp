@@ -3,6 +3,7 @@ tf_zombie_test.cpp - Tactical Force P15ci.1: tf_test_zombie (test build only)
   tf_test_zombie match: MatchOn, the resolution, the description and the published key agree with the map and tf_mode
   tf_test_zombie look:  every player is on the Human side (team 2) and wears the model and spawns on the spawn class of his look
   tf_test_zombie zombify [n]: (P15ci.2) player n (default the first living one) with a rifle, armour and a grenade becomes the Classic zombie in place; Humanize puts it all back
+  tf_test_zombie body [n]:    (P15ci.7) a human with the C4 wears the pack (body 1); as a zombie: no C4, only the knife, body 0; every living zombie has body 0
   tf_test_zombie speed [n]:   (P15ci.2) the zombie's maxspeed, key and sv_maxspeed against the rule; every other player against the plain rule
   tf_test_zombie heal arm|check [n]: (P15ci.2) arm hurts a zombie to 2000 of 2500 and starts the count; check (3 s or more later) reads the healing events
   tf_test_zombie round:       (P15ci.3) the round's state: phase, countdown, the zombies and humans; every invariant of the phase (nobody is a zombie before the selection, the count after it)
@@ -632,6 +633,79 @@ void Cmd_DevZombieHuman_f( void )
 	ALERT( at_console, "tf_dev_zombie_human player=%d%s", p ? p->entindex() : 0, "\n" );
 }
 
+void Cmd_DevZombieDump_f( void )
+{
+	if( CMD_ARGC() > 2 )
+	{
+		if( CBasePlayer *t = (CBasePlayer *)UTIL_PlayerByIndex( atoi( CMD_ARGV( 1 )))) t->pev->body = atoi( CMD_ARGV( 2 ));
+	}
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *p = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !p || !p->IsPlayer() || !p->pev )
+			continue;
+		char items[256] = "";
+		for( int s = 0; s < MAX_ITEM_TYPES; s++ )
+			for( CBasePlayerItem *it = p->m_rgpPlayerItems[s]; it; it = it->m_pNext )
+			{
+				strncat( items, STRING( it->pev->classname ), sizeof( items ) - strlen( items ) - 2 );
+				strncat( items, " ", sizeof( items ) - strlen( items ) - 1 );
+			}
+		ALERT( at_console, "TFZOMBIEDUMP player=%d alive=%d zombie=%d body=%d model=%s items=[%s]\n", i, p->IsAlive() ? 1 : 0, tf_zombie_server::IsZombie( p ) ? 1 : 0, p->pev->body,
+			STRING( p->pev->model ), items );
+	}
+}
+
+void TestBody( void )
+{
+	if( !tf_zombie_server::MatchOn())
+	{
+		Check( false, "body: not a Zombie match" );
+		return;
+	}
+	CBasePlayer *p = Target( 2 );
+	if( !p )
+	{
+		Check( false, "body: no such living player" );
+		return;
+	}
+	{
+		tf_ghost_server::DevGrantScope grant;
+		tf_vip_server::GrantScope pick;
+		p->GiveNamedItem( "weapon_ak47" );
+		p->GiveNamedItem( "weapon_c4" );
+	}
+	const bool hasC4 = p->HasNamedPlayerItem( "weapon_c4" );
+	p->TF_UpdateCarrierBody();
+	ALERT( at_console, "TFZOMBIETEST body before player=%d c4=%d body=%d\n", p->entindex(), hasC4 ? 1 : 0, p->pev->body );
+	Check( !hasC4 || p->pev->body == 1 || ( p->m_pActiveItem && p->m_pActiveItem->TF_IsBomb()), "body: a human who carries the C4 out of hand wears the pack (body 1)" );
+	Check( tf_zombie_server::Zombify( p, tf_zombie_class::ClassId::Classic, 2500, "test" ), "body: Zombify returns true" );
+	p->TF_UpdateCarrierBody();
+	bool bomb = false, gun = false;
+	for( int s = 0; s < MAX_ITEM_TYPES; s++ )
+		for( CBasePlayerItem *it = p->m_rgpPlayerItems[s]; it; it = it->m_pNext )
+		{
+			bomb = bomb || it->TF_IsBomb();
+			gun = gun || ( it->iWeaponID() != WEAPON_KNIFE );
+		}
+	Check( !bomb && !p->HasNamedPlayerItem( "weapon_c4" ), "body: a zombie carries no C4" );
+	Check( !gun && CountItems( p ) == 1, "body: a zombie carries only the knife (no back weapon)" );
+	Check( p->pev->body == 0, "body: a zombie's body is 0 (no C4 pack) whichever model he wears" );
+	// every zombie of the match, now (the dump line is the evidence of the other zombies)
+	int zombies = 0, bad = 0;
+	for( int i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CBasePlayer *z = (CBasePlayer *)UTIL_PlayerByIndex( i );
+		if( !z || !z->IsPlayer() || !tf_zombie_server::IsZombie( z ) || !z->IsAlive())
+			continue;
+		z->TF_UpdateCarrierBody();
+		zombies++;
+		bad += z->pev->body != 0 ? 1 : 0;
+	}
+	Check( zombies >= 1 && bad == 0, "body: every living zombie has body 0" );
+	tf_zombie_server::Humanize( p, "test" );
+}
+
 void Cmd_TestZombie_f( void )
 {
 	g_passed = g_failed = 0;
@@ -647,6 +721,8 @@ void Cmd_TestZombie_f( void )
 		TestLook();
 	else if( !strcmp( stage, "zombify" ))
 		TestZombify();
+	else if( !strcmp( stage, "body" ))
+		TestBody();
 	else if( !strcmp( stage, "speed" ))
 		TestSpeed();
 	else if( !strcmp( stage, "heal" ))
@@ -682,6 +758,7 @@ void TF_Zombie_RegisterTest( void )
 	g_engfuncs.pfnAddServerCommand( "tf_test_zombie", Cmd_TestZombie_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_zombie_make", Cmd_DevZombieMake_f );	// P15ci.2: <player> [health]
 	g_engfuncs.pfnAddServerCommand( "tf_dev_zombie_human", Cmd_DevZombieHuman_f );	// P15ci.2: <player>
+	g_engfuncs.pfnAddServerCommand( "tf_dev_zombie_dump", Cmd_DevZombieDump_f );	// P15ci.7: every player's side, body, model and items
 	g_engfuncs.pfnAddServerCommand( "tf_dev_zombie_skill", Cmd_DevZombieSkill_f );	// P15ci.4: <player>
 }
 #endif // TF_DEV_TESTS

@@ -32,6 +32,7 @@ GNU General Public License for more details.
 #include "visualizer/debug_visualizer.h"
 #include "gl_world.h"
 #include "tf_load_entity.h"
+#include "tf_player_body.h"
 #include <cmath>
 #include <vector>
 #include <algorithm>
@@ -198,11 +199,9 @@ bool CStudioModelRenderer :: StudioSetEntity( cl_entity_t *pEnt )
 
 			RI->currentmodel = IEngineStudio.SetupPlayerModel( iPlayerIndex );
 
-			// P12z: the HL helmet hack must not touch terror.mdl (its body 1 is the C4 backpack); P15c: nor sas.mdl (Special Force), nor vip.mdl.
-			// P15bg.3: no high-detail body switch: every player keeps the body it was sent.
-			const bool isTerror = RI->currentmodel && ( !strcmp( RI->currentmodel->name, "models/player/terror/terror.mdl" ) || !strcmp( RI->currentmodel->name, "models/player/sas/sas.mdl" ) || !strcmp( RI->currentmodel->name, "models/player/vip/vip.mdl" ));
-
-			if( !isTerror && !( !developer_level && GET_MAX_CLIENTS() == 1 ) && ( RI->currentmodel == RI->currententity->model ))
+			// P12z / P15ci.7: the HL helmet hack touches only the stock player model (tf_player_body::ForcesHelmet): the body of every Tactical Force player model
+			// (terror, sas, vip, zombie) is the server's (body 1 is the C4 pack). P15bg.3: no high-detail body switch: every player keeps the body it was sent.
+			if( RI->currentmodel && RI->currentmodel == RI->currententity->model && tf_player_body::ForcesHelmet( RI->currentmodel->name ) && !( !developer_level && GET_MAX_CLIENTS() == 1 ))
 				RI->currententity->curstate.body = 1; // force helmet
 		}
 	}
