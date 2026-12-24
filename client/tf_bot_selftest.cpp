@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "bot/tf_bot_quota.h"
 #include "bot/tf_bot_steer.h"
 #include "bot/tf_bot_unstuck.h"
+#include "bot/tf_bot_replan.h"
 #include "nav/tf_nav_takeoff.h"
 #include "bot/tf_bot_goals.h"
 #include "bot/tf_bot_roam.h"
@@ -3377,6 +3378,42 @@ void TestUnstuckLadder( void )
 	Check( ButtonsFor( 7, true, false, false, false, false ) == kBtnJump && ButtonsFor( 7, false, false, false, false, false ) == kBtnDuck, "unstuck: a crouch-jump presses jump on the ground and duck in the air" );
 }
 
+void TestReplanRule( void )
+{
+	// bot-roam-loop-fix: no search for the node the bot stands on, no tight re-plan of one goal
+	Check( PlanForWalk( 191, 191, -1, 0.0f, 10.0f ) == WalkPlan::Straight, "replan: a goal that is the node under the bot is not searched (straight at the point)" );
+	Check( PlanForWalk( 191, 191, 191, 9.99f, 10.0f ) == WalkPlan::Straight, "replan: same node, just searched: still straight" );
+	Check( PlanForWalk( 190, 191, -1, 0.0f, 10.0f ) == WalkPlan::Search, "replan: another node, never searched: search" );
+	Check( PlanForWalk( 190, 191, 255, 9.9f, 10.0f ) == WalkPlan::Search, "replan: another node, the last search was for another goal: search" );
+	Check( PlanForWalk( 190, 191, 191, 9.8f, 10.0f ) == WalkPlan::Straight, "replan: the same goal searched 0.2 s ago: no second search yet" );
+	Check( PlanForWalk( 190, 191, 191, 10.0f - kMinReplanS, 10.0f ) == WalkPlan::Search && PlanForWalk( 190, 191, 191, 9.0f, 10.0f ) == WalkPlan::Search, "replan: the same goal is searched again once kMinReplanS (0.5 s) has passed" );
+	Check( PlanForWalk( 190, 191, 191, 11.0f, 10.0f ) == WalkPlan::Search, "replan: a clock that went back (new map) never blocks a search" );
+	Check( PlanForWalk( -1, 191, -1, 0.0f, 10.0f ) == WalkPlan::Search && PlanForWalk( -1, -1, -1, 0.0f, 10.0f ) == WalkPlan::Search, "replan: no node under the bot, or no goal node: left to the search (it reports the failure)" );
+	// the minimum interval bounds a loop: a bot that asks every frame (60 Hz) for 10 s searches at most 21 times
+	int searches = 0, lastGoal = -1;
+	float lastAt = -100.0f;
+	for( int i = 0; i < 600; i++ )
+	{
+		const float now = i / 60.0f;
+		if( PlanForWalk( 190, 191, lastGoal, lastAt, now ) == WalkPlan::Search )
+		{
+			searches++;
+			lastGoal = 191;
+			lastAt = now;
+		}
+	}
+	Check( searches <= 21 && searches >= 19, "replan: asking every frame for 10 s searches about twice a second at most" );
+	Check( RoamGoalOk( 5, 4 ) && !RoamGoalOk( 5, 5 ) && !RoamGoalOk( -1, 5 ) && RoamGoalOk( 0, -1 ), "replan: a roam goal is a node, never the one under the bot" );
+	// the pick itself never returns the current node, also when it is the only node (a crowded corner)
+	RoamCandidate one[1] = { { 191, 0.0f, false, false } };
+	Check( PickRoamNode( one, 1, 191, Personality::Normal, 0.5f ) == -1, "replan: the only node is the current one: no roam goal (not the current node)" );
+	RoamCandidate two[2] = { { 191, 0.0f, false, false }, { 255, 80.0f, false, false } };
+	bool never = true;
+	for( int i = 0; i < 100; i++ )
+		never = never && PickRoamNode( two, 2, 191, Personality::Normal, i / 100.0f ) == 255 && PickRoamNode( two, 2, 255, Personality::Rusher, i / 100.0f ) == 191;
+	Check( never, "replan: two nodes close together: the roam goal is the other one, whatever the roll or personality" );
+}
+
 void TestBotNavStatus( void )
 {
 	using tf_bot::NavStatus;
@@ -4487,6 +4524,7 @@ void BotSelfTest_f( void )
 	TestBotNavStatus();	// P15cb.4
 	TestBotCrouchJump();	// P15cb.6
 	TestUnstuckLadder();	// bot-stuck-crouch-jump
+	TestReplanRule();	// bot-roam-loop-fix
 	TestTakeoffDistance();
 	TestShotNewsMemory();	// P15by.1
 	TestFreshShotNews();
