@@ -9,6 +9,8 @@
 #include "gl_shader.h"
 #include "gl_cvars.h"
 #include "gl_debug.h"
+#include "tf_weather_client.h"	// P15ck.3: the plan's sky brightness
+#include "tf_weather_skies.h"
 
 #define MAX_CLIP_VERTS	128	// skybox clip vertices
 
@@ -261,13 +263,26 @@ static void GL_DrawSkySide( int skyside )
 	pglEnd();
 }
 
+// P15ck.3: how bright the sky is drawn: 1.0 without a weather plan (single-player, Off, a map without weather), else the plan's time of day when its sky is drawn darker
+static float GetSkyBrightness( void )
+{
+	if( !tf_weather_client::Active( ))
+		return 1.0f;
+	return tf_weather_skies::SkyShaderFactor( tf_weather_client::Current().time, ( tf_weather_client::Flags() & tf_weather_rules::kFlagSkyDarkened ) != 0 );
+}
+
 static void GL_DrawSkySide( word hProgram, int skyside )
 {
 	if( hProgram <= 0 )
 	{
 		GL_BindShader( NULL );
 		GL_Bind( GL_TEXTURE0, tr.skyboxTextures[r_skyTexOrder[skyside]] );
+		const float brightness = GetSkyBrightness();
+		if( brightness != 1.0f )
+			pglColor4f( brightness, brightness, brightness, 1.0f );	// P15ck.3: the old (no shader) sky is darkened by its colour
 		GL_DrawSkySide( skyside );
+		if( brightness != 1.0f )
+			pglColor4f( 1.0f, 1.0f, 1.0f, 1.0f );
 		return; // old method
 	}
 
@@ -307,6 +322,9 @@ static void GL_DrawSkySide( word hProgram, int skyside )
 			break;
 		case UT_FOGPARAMS:
 			u->SetValue( tr.fogColor[0], tr.fogColor[1], tr.fogColor[2], tr.fogDensity * 0.5f );
+			break;
+		case UT_SKYBRIGHTNESS:
+			u->SetValue( GetSkyBrightness( ));
 			break;
 		case UT_ZFAR:
 			u->SetValue( RI->view.farClip );

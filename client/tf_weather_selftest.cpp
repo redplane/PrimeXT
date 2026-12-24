@@ -16,7 +16,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "utils.h"
 #include "tf_weather_client.h"
 #include "tf_weather_rules.h"
+#include "tf_weather_skies.h"
 #include <string.h>
+#include <math.h>
 
 namespace {
 
@@ -78,11 +80,37 @@ void TestSameRules( void )
 		&& d.time[2] == 50 && d.time[3] == 50 && d.precip[1] == 45 && d.precip[2] == 0 && d.fog[1] == 30 && d.fog[2] == 10 && d.storm == 35, "rules: the client has the human's chance table" );
 }
 
+// P15ck.3: the sky brightness the client computes from the plan's time and the sky-darkened flag (the same factors as the server's catalogue), and the wire flag that carries it
+void TestSkyBrightness( void )
+{
+	namespace sk = tf_weather_skies;
+	const TimeOfDay times[4] = { TimeOfDay::Original, TimeOfDay::Dawn, TimeOfDay::Dusk, TimeOfDay::Night };
+	const float want[4] = { 1.0f, 0.85f, 0.60f, 0.32f };
+	bool ok = true, plain = true;
+	for( int i = 0; i < 4; i++ )
+	{
+		ok = ok && sk::SkyBrightness( times[i], true ) == want[i];
+		plain = plain && sk::SkyBrightness( times[i], false ) == 1.0f;
+	}
+	Check( ok, "sky: a darkened sky is 1.00 at Original, 0.85 at Dawn, 0.60 at Dusk, 0.32 at Night" );
+	Check( plain, "sky: a sky that is not darkened is always 1.0" );
+	Check( sk::SkyShaderFactor( TimeOfDay::Original, true ) == 1.0f && sk::SkyShaderFactor( TimeOfDay::Night, false ) == 1.0f && fabsf( sk::SkyShaderFactor( TimeOfDay::Night, true ) - 0.0815f ) < 0.001f
+		&& fabsf( sk::SkyShaderFactor( TimeOfDay::Dusk, true ) - 0.3250f ) < 0.001f && sk::SkyShaderFactor( TimeOfDay::Dawn, true ) < 0.85f, "sky: the shader factor is the perceived brightness to the power 2.2" );
+	Plan p = Pick( PickInput{ Family::Open, 9 } );
+	unsigned char b[kWireBytes];
+	Encode( p, kFlagSkyDarkened, b );
+	tf_weather_client::Reset();
+	Check( tf_weather_client::Feed( b, kWireBytes ) && ( tf_weather_client::Flags() & kFlagSkyDarkened ) && sk::SkyBrightness( tf_weather_client::Current().time, true ) == want[(int)tf_weather_client::Current().time],
+		"sky: the client reads the darkened flag and the time from the plan" );
+	tf_weather_client::Reset();
+}
+
 void WeatherSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
 	TestDecodePath();
 	TestSameRules();
+	TestSkyBrightness();
 	gEngfuncs.Con_Printf( "tf_weather_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

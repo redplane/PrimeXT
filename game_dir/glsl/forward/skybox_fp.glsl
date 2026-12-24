@@ -23,6 +23,7 @@ uniform vec3		u_LightDir;
 uniform vec3		u_LightDiffuse;
 uniform vec3		u_ViewOrigin;
 uniform vec4		u_FogParams;
+uniform float		u_SkyBrightness;	// P15ck.3: the weather darkens a storm or overcast sky by the time of day (1.0 = as painted)
 
 varying vec4		var_Vertex;
 varying vec2		var_TexCoord;
@@ -30,6 +31,7 @@ varying vec2		var_TexCoord;
 void main()
 {
 	vec3 sky_color = colormap2D( u_ColorMap, var_TexCoord ).rgb;
+	sky_color *= u_SkyBrightness;
 	vec3 eye = normalize( u_ViewOrigin - var_Vertex.xyz );
 	vec3 sun = normalize( -u_LightDir );
 		

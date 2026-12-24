@@ -169,6 +169,7 @@ typedef enum
 	UT_LIGHTSCALE,
 	UT_LIGHTTHRESHOLD,
 	UT_NUMVISIBLEMODELS,
+	UT_SKYBRIGHTNESS,	// P15ck.3: the sky shader brightness factor (weather)
 	UT_UNDEFINED,
 } uniformType_t;
 

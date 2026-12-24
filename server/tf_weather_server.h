@@ -31,6 +31,10 @@ int MapFog( void );	// the map's own packed fog
 const tf_weather_rules::Bans &MapBans( void );	// the per-map data file result for this map (urban for P15ck.3)
 // D2.9 for P15ck.3: tell the module which sky it wrote into sv_skyname, so the next map without a skyname key does not take it for its own
 void NoteSkyWritten( const char *written );
+// P15ck.3: the sky the plan shows (tf_weather_skies): the installed slot name, or "" for the map's own sky
+const std::string &SkyName( void );
+bool SkyDarkened( void );	// drawn darker by the time of day (TFWeather flag kFlagSkyDarkened)
+bool SkyFallback( void );	// the plan's pool had candidates and none is installed: the map's own sky is kept
 void SendTo( CBasePlayer *pl );	// InitHUD: a human gets the plan (late joiners and reconnecting players included); nothing for a bot or when no plan is active
 void Broadcast( void );	// every human (a test-build command changed the plan)
 
@@ -43,6 +47,8 @@ tf_weather_rules::Family ModeFamily( void );	// Open or Dark by the game play of
 bool Multiplayer( void );
 unsigned short DevSeed( void );	// the seed the next map load uses (0 = a random one)
 void SetDevSeed( unsigned short seed );
+bool SkyInstalled( int slot );	// all six faces of the catalogue slot are installed (listed once per map load)
+bool DevForceSky( int slot );	// shows one slot (-1: the map's own sky) whatever the plan says; false when the slot is not installed
 void ReloadMapsFile( void );	// re-reads data/weather/maps.json and the current map's row
 #endif
 }

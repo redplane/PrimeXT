@@ -116,6 +116,7 @@ list(APPEND SVDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_rules.cpp"	# P15ck.2
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_choice.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_maps.cpp"
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_skies.cpp"	# P15ck.3
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_class.cpp"	# P15ci.2
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_viewmodel_opacity.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_vip_rules.cpp"

@@ -3,6 +3,7 @@ tf_weather_test.cpp - Tactical Force P15ck.2: the weather test commands (test bu
   tf_test_weather:           the self-test of the pure weather rules (chances, Dark family, fairness, host choices, vote text, per-map bans, single-player, wire, the shipped data file)
   tf_dev_weather <time> <kind> [none|light|dense]: applies a plan now (time original|dawn|dusk|night|random; kind random|clear|rain|snow|fog|storm), re-sends TFWeather to every player
   tf_dev_weather_seed <n|now>: the next map load uses this seed; "now" re-picks the plan of this map with a fresh seed
+  tf_dev_weather_sky <slot|map>: shows one sky slot (tf_dusk1 or dusk1) or the map's own sky now (P15ck.3; the plan is kept)
   tf_dev_weather_info:       prints the current plan, the family, the map's row of the data file and the map's own sky and fog
 Every command refuses in single-player ("TFWEATHER refuse cmd=<cmd> why=singleplayer"). Prints "TFWEATHERTEST ok|FAIL <what>" lines and a summary.
 
@@ -20,6 +21,9 @@ the Free Software Foundation, either version 3 of the License, or
 #include "tf_weather_server.h"
 #include "tf_weather_maps.h"
 #include "tf_weather_rules.h"
+#include "tf_weather_skies.h"
+#include <vector>
+#include <stdio.h>
 #include <string.h>
 #include <math.h>
 #include <string>
@@ -437,6 +441,138 @@ void TestShippedFile( void )
 	Check( tf_weather_maps::Lookup( f, "cs_assault" ).urban && !tf_weather_maps::Lookup( f, "de_dust2" ).urban, "shipped: urban maps are marked" );
 }
 
+// ---- P15ck.3: the sky slots
+
+Plan SkyPlan( TimeOfDay t, Precip pr, Fog f, bool storm )
+{
+	Plan p;
+	p.family = Family::Open;
+	p.why = Why::Forced;
+	p.time = t;
+	p.precip = pr;
+	p.fog = f;
+	p.storm = storm;
+	return p;
+}
+
+std::string Names( const std::vector<int> &v )
+{
+	std::string out;
+	for( size_t i = 0; i < v.size(); i++ )
+		out += std::string( i ? "," : "" ) + ( tf_weather_skies::SlotAt( v[i] ).name + 3 );
+	return out;
+}
+
+void TestSkyPools( void )
+{
+	namespace sk = tf_weather_skies;
+	Check( sk::SlotCount() == 14 && sk::FindSlot( "tf_dusk4" ) == 5 && sk::FindSlot( "TF_Snow3" ) == 13 && sk::FindSlot( "tf_desert" ) == -1 && sk::FindSlot( nullptr ) == -1, "skies: 14 slots, FindSlot ignores letter case and refuses unknown names" );
+	bool sizes = true;
+	for( int i = 0; i < sk::SlotCount(); i++ )
+		sizes = sizes && ( sk::SlotAt( i ).faceSize == 256 || sk::SlotAt( i ).faceSize == 1024 ) && !strncmp( sk::SlotAt( i ).name, "tf_", 3 );
+	Check( sizes && sk::SlotAt( sk::FindSlot( "tf_dusk4" )).faceSize == 1024 && sk::SlotAt( sk::FindSlot( "tf_overcast1" )).faceSize == 1024 && sk::SlotAt( sk::FindSlot( "tf_snow3" )).faceSize == 1024
+		&& sk::SlotAt( sk::FindSlot( "tf_night3" )).urbanOnly && sk::SlotAt( sk::FindSlot( "tf_storm1" )).darkenByTime && sk::SlotAt( sk::FindSlot( "tf_overcast1" )).darkenByTime
+		&& !sk::SlotAt( sk::FindSlot( "tf_night1" )).darkenByTime, "skies: face sizes, the 1024 px slots, urban-only night3, darkened storm1 and overcast1" );
+	Check( Names( sk::PoolFor( SkyPlan( TimeOfDay::Original, Precip::None, Fog::None, false ), false )).empty(), "skies: clear Original keeps the map's own sky (empty pool)" );
+	Check( Names( sk::PoolFor( SkyPlan( TimeOfDay::Dawn, Precip::None, Fog::None, false ), false )) == "dawn1,dawn2", "skies: clear Dawn -> dawn1, dawn2" );
+	Check( Names( sk::PoolFor( SkyPlan( TimeOfDay::Dusk, Precip::None, Fog::Light, false ), false )) == "storm1,overcast1", "skies: fog at Dusk -> storm1, overcast1" );
+	Check( Names( sk::PoolFor( SkyPlan( TimeOfDay::Dusk, Precip::None, Fog::None, false ), false )) == "dusk1,dusk2,dusk3,dusk4", "skies: clear Dusk -> dusk1 to dusk4" );
+	Check( Names( sk::PoolFor( SkyPlan( TimeOfDay::Night, Precip::None, Fog::None, false ), false )) == "night1,night2", "skies: clear Night -> night1, night2 (night3 is urban only)" );
+	Check( Names( sk::PoolFor( SkyPlan( TimeOfDay::Night, Precip::None, Fog::None, false ), true )) == "night1,night2,night3", "skies: clear Night on an urban map adds night3" );
+	Check( Names( sk::PoolFor( SkyPlan( TimeOfDay::Dusk, Precip::None, Fog::None, false ), true )) == "dusk1,dusk2,dusk3,dusk4", "skies: urban changes no other pool" );
+	Check( Names( sk::PoolFor( SkyPlan( TimeOfDay::Original, Precip::Rain, Fog::None, false ), false )) == "overcast1" && Names( sk::PoolFor( SkyPlan( TimeOfDay::Dawn, Precip::Rain, Fog::Dense, false ), false )) == "overcast1", "skies: rain or fog at Original or Dawn -> overcast1" );
+	Check( Names( sk::PoolFor( SkyPlan( TimeOfDay::Dusk, Precip::Rain, Fog::None, false ), false )) == "storm1,overcast1" && Names( sk::PoolFor( SkyPlan( TimeOfDay::Night, Precip::Rain, Fog::None, false ), false )) == "storm1,overcast1", "skies: rain at Dusk or Night -> storm1, overcast1" );
+	Check( Names( sk::PoolFor( SkyPlan( TimeOfDay::Night, Precip::Rain, Fog::None, true ), true )) == "storm1" && Names( sk::PoolFor( SkyPlan( TimeOfDay::Original, Precip::Rain, Fog::None, true ), false )) == "storm1", "skies: a thunderstorm always -> storm1 (urban or not)" );
+	Check( Names( sk::PoolFor( SkyPlan( TimeOfDay::Dawn, Precip::Snow, Fog::None, false ), false )) == "snow2" && Names( sk::PoolFor( SkyPlan( TimeOfDay::Dusk, Precip::Snow, Fog::None, false ), false )) == "snow1,snow3"
+		&& Names( sk::PoolFor( SkyPlan( TimeOfDay::Night, Precip::Snow, Fog::Light, false ), false )) == "snow1", "skies: snow Dawn -> snow2, Dusk -> snow1, snow3, Night -> snow1 (snow with fog is still snow)" );
+	Check( Names( sk::PoolFor( SkyPlan( TimeOfDay::Original, Precip::Snow, Fog::None, false ), false )) == "snow2", "skies: the never-picked Snow + Original is safe (snow2)" );
+	Plan off;
+	Check( sk::PoolFor( off, true ).empty() && sk::PoolFor( PickSeed( Family::Sp, 5 ), true ).empty(), "skies: an inactive plan (Off, single-player) has no pool" );
+	// every plan the rules can make has a pool of valid slots, and an urban-only slot never leaks into a non-urban pool
+	bool valid = true;
+	for( int sd = 1; sd <= 2000; sd++ )
+		for( int fam = 0; fam < 2; fam++ )
+		{
+			const Plan p = PickSeed( fam ? Family::Dark : Family::Open, (unsigned short)sd );
+			const std::vector<int> pool = sk::PoolFor( p, false );
+			for( size_t i = 0; i < pool.size(); i++ )
+				valid = valid && pool[i] >= 0 && pool[i] < sk::SlotCount() && !sk::SlotAt( pool[i] ).urbanOnly;
+			valid = valid && ( pool.empty() == ( p.time == TimeOfDay::Original && p.precip == Precip::None && p.fog == Fog::None && !p.storm ));
+		}
+	Check( valid, "skies: 4000 random plans: valid slots, no urban-only sky off urban maps, empty pool only for clear Original" );
+	Check( sk::SkyBrightness( TimeOfDay::Night, false ) == 1.0f && sk::SkyBrightness( TimeOfDay::Original, true ) == 1.0f && sk::SkyBrightness( TimeOfDay::Dawn, true ) == 0.85f
+		&& sk::SkyBrightness( TimeOfDay::Dusk, true ) == 0.60f && sk::SkyBrightness( TimeOfDay::Night, true ) == 0.32f, "skies: brightness 1.00 / 0.85 / 0.60 / 0.32 by time when darkened, 1.0 when not" );
+}
+
+void TestSkyPick( void )
+{
+	namespace sk = tf_weather_skies;
+	bool all[32], none[32], some[32];
+	for( int i = 0; i < 32; i++ ) { all[i] = true; none[i] = false; some[i] = false; }
+	const std::vector<int> dusk = sk::PoolFor( SkyPlan( TimeOfDay::Dusk, Precip::None, Fog::None, false ), false );	// 2,3,4,5
+	some[2] = some[4] = true;
+	std::vector<int> miss;
+	bool fb = true;
+	Check( sk::Pick( dusk, all, 0, &miss, &fb ) == 2 && sk::Pick( dusk, all, 1, &miss, &fb ) == 3 && sk::Pick( dusk, all, 5, &miss, &fb ) == 3 && miss.empty() && !fb, "pick: seed modulo the installed members, catalogue order" );
+	Check( sk::Pick( dusk, some, 0, &miss, &fb ) == 2 && sk::Pick( dusk, some, 1, &miss, &fb ) == 4 && miss.size() == 2 && miss[0] == 3 && miss[1] == 5 && !fb, "pick: a missing member is never picked and is reported" );
+	bool never = true;
+	for( int sd = 0; sd < 500; sd++ )
+	{
+		const int c = sk::Pick( dusk, some, (unsigned short)sd, nullptr );
+		never = never && ( c == 2 || c == 4 );
+	}
+	Check( never, "pick: 500 seeds never give a slot that is not installed" );
+	Check( sk::Pick( dusk, none, 7, &miss, &fb ) == -1 && fb && miss.size() == 4, "pick: nothing installed -> the map's own sky (-1), fallback set, every candidate reported missing" );
+	Check( sk::Pick( std::vector<int>(), all, 7, &miss, &fb ) == -1 && !fb && miss.empty(), "pick: an empty pool -> the map's own sky, not a fallback" );
+	Check( sk::Pick( dusk, nullptr, 7, nullptr ) == -1, "pick: no installed list -> the map's own sky" );
+	std::vector<int> odd;
+	odd.push_back( -1 );
+	odd.push_back( 99 );
+	odd.push_back( 3 );
+	Check( sk::Pick( odd, all, 0, &miss ) == 3 && miss.empty(), "pick: out-of-range candidates are ignored" );
+}
+
+void TestSkyInstalled( void )
+{
+	namespace sk = tf_weather_skies;
+	int installed = 0;
+	bool faces = true;
+	for( int i = 0; i < sk::SlotCount(); i++ )
+	{
+		if( !tf_weather_server::SkyInstalled( i ))
+		{
+			ALERT( at_console, "TFWEATHERTEST info sky slot %s is not installed\n", sk::SlotAt( i ).name );
+			continue;
+		}
+		installed++;
+		bool slotOk = true;
+		for( int side = 0; side < sk::kSideCount; side++ )
+		{
+			char path[128];
+			sprintf( path, "gfx/env/%s%s.tga", sk::SlotAt( i ).name, sk::SideName( side ));
+			int length = 0;
+			unsigned char *d = (unsigned char *)LOAD_FILE( path, &length );
+			const int size = sk::SlotAt( i ).faceSize;
+			const bool ok = d && length >= 18 + size * size * 3 && d[2] == 2 && d[16] == 24 && ( d[12] | d[13] << 8 ) == size && ( d[14] | d[15] << 8 ) == size;
+			if( d )
+				FREE_FILE( d );
+			slotOk = slotOk && ok;
+		}
+		ALERT( at_console, "TFWEATHERTEST info sky slot %s: six faces %dx%d 24-bit %s\n", sk::SlotAt( i ).name, sk::SlotAt( i ).faceSize, sk::SlotAt( i ).faceSize, slotOk ? "valid" : "INVALID" );
+		faces = faces && slotOk;
+	}
+	Check( faces, "installed: every installed sky slot has six faces of a valid size (24-bit uncompressed TGA)" );
+	ALERT( at_console, "TFWEATHERTEST info %d of %d sky slots installed\n", installed, sk::SlotCount() );
+	// the sky the running plan chose is an installed slot or the map's own
+	const std::string &name = tf_weather_server::SkyName();
+	const int idx = sk::FindSlot( name.c_str() );
+	const char *cur = CVAR_GET_STRING( "sv_skyname" );
+	if( tf_weather_server::Active() )
+		Check( name.empty() || ( idx >= 0 && tf_weather_server::SkyInstalled( idx ) && cur && !strcmp( cur, name.c_str() )), "installed: the running plan's sky is an installed slot or the map's own" );
+	else
+		Check( name.empty() && !tf_weather_server::SkyDarkened(), "installed: no plan, no sky change (single-player and Off keep the map's own sky)" );
+}
+
 void Cmd_TestWeather_f( void )
 {
 	g_passed = g_failed = 0;
@@ -449,6 +585,9 @@ void Cmd_TestWeather_f( void )
 	TestSingleplayer();
 	TestWire();
 	TestShippedFile();
+	TestSkyPools();
+	TestSkyPick();
+	TestSkyInstalled();
 	ALERT( at_console, "tf_test_weather: %d passed, %d failed\n", g_passed, g_failed );
 }
 
@@ -522,15 +661,44 @@ void Cmd_DevWeatherSeed_f( void )
 	ALERT( at_console, "TFWEATHER seed next=%d\n", n );
 }
 
+void Cmd_DevWeatherSky_f( void )
+{
+	if( RefuseInSingleplayer( "tf_dev_weather_sky" ))
+		return;
+	if( CMD_ARGC() < 2 )
+	{
+		ALERT( at_console, "usage: tf_dev_weather_sky <tf_slot|slot|map>   (shows one sky slot or the map's own sky; the plan is kept)\n" );
+		return;
+	}
+	const char *w = CMD_ARGV( 1 );
+	int slot = -1;
+	if( strcmp( w, "map" ))
+	{
+		slot = tf_weather_skies::FindSlot( w );
+		if( slot < 0 )
+		{
+			std::string full = std::string( "tf_" ) + w;
+			slot = tf_weather_skies::FindSlot( full.c_str() );
+		}
+		if( slot < 0 )
+		{
+			ALERT( at_console, "TFWEATHER refuse cmd=tf_dev_weather_sky why=unknown\n" );
+			return;
+		}
+	}
+	if( !tf_weather_server::DevForceSky( slot ))
+		ALERT( at_console, "TFWEATHER sky-missing=%s\n", tf_weather_skies::SlotAt( slot ).name );
+}
+
 void Cmd_DevWeatherInfo_f( void )
 {
 	if( RefuseInSingleplayer( "tf_dev_weather_info" ))
 		return;
 	const Plan &p = tf_weather_server::CurrentPlan();
 	const Bans &b = tf_weather_server::MapBans();
-	ALERT( at_console, "TFWEATHERINFO family=%s modefamily=%s time=%s precip=%s fog=%s storm=%d seed=%d wind=%d,%d why=%s active=%d mapsky=%s mapfog=%d bans=rain:%d,snow:%d,fog:%d,storm:%d urban=%d\n",
+	ALERT( at_console, "TFWEATHERINFO family=%s modefamily=%s time=%s precip=%s fog=%s storm=%d seed=%d wind=%d,%d why=%s active=%d mapsky=%s sky=%s mapfog=%d bans=rain:%d,snow:%d,fog:%d,storm:%d urban=%d\n",
 		FamilyName( p.family ), FamilyName( tf_weather_server::ModeFamily() ), TimeName( p.time ), PrecipName( p.precip ), FogName( p.fog ), p.storm ? 1 : 0, (int)p.seed,
-		(int)p.windX, (int)p.windY, WhyName( p.why ), tf_weather_server::Active() ? 1 : 0, tf_weather_server::MapSky().c_str(), tf_weather_server::MapFog(),
+		(int)p.windX, (int)p.windY, WhyName( p.why ), tf_weather_server::Active() ? 1 : 0, tf_weather_server::MapSky().c_str(), tf_weather_server::SkyName().empty() ? "map" : tf_weather_server::SkyName().c_str(), tf_weather_server::MapFog(),
 		b.rain ? 1 : 0, b.snow ? 1 : 0, b.fog ? 1 : 0, b.storm ? 1 : 0, b.urban ? 1 : 0 );
 }
 }
@@ -543,6 +711,7 @@ void RegisterDevCommands( void )
 	g_engfuncs.pfnAddServerCommand( "tf_dev_weather", Cmd_DevWeather_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_weather_seed", Cmd_DevWeatherSeed_f );
 	g_engfuncs.pfnAddServerCommand( "tf_dev_weather_info", Cmd_DevWeatherInfo_f );
+	g_engfuncs.pfnAddServerCommand( "tf_dev_weather_sky", Cmd_DevWeatherSky_f );
 }
 }
 #endif // TF_DEV_TESTS
