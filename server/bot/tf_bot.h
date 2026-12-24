@@ -254,6 +254,7 @@ public:
 		bool flashDone = false, flashAsk = false, faceSet = false;	// flashDone: thrown (or given up) for this target; flashAsk: the planner is asked for a forced throw; faceSet: this brain set m_face
 		float flashAskAt = 0.0f, stepLogAt = -100.0f, backUntil = 0.0f, backLatchUntil = 0.0f;	// backLatchUntil: the back approach keeps its back to him a moment after he stops being aware of it (the path curves out of his view)	// flashAskAt: when the ask began; backUntil: the back-style approach keeps its target (it cannot see him with its back turned)
 		int flashTarget = 0, backTarget = 0, loggedTarget = 0;
+		float approachBestU = 1e9f, approachBestAt = 0.0f, approachPathUntil = 0.0f;		// the straight approach that makes no headway for 1.5 s goes along the graph for 3 s
 		bool backHeld = false;		// the target is held (not seen: the back-style bot has its back to him)
 		tf_bot::GhostApproachStep loggedStep = tf_bot::GhostApproachStep::Stalk;
 	};

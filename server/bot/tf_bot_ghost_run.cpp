@@ -833,6 +833,11 @@ void CTfBot::GhostRebelStep( CBasePlayer *pl, float now )
 		g.chargeWant = false;
 		g.flashAsk = false;
 	}
+	if( g.step != GhostApproachStep::ShieldFront && g.step != GhostApproachStep::ShieldBack )
+	{
+		g.approachBestU = 1e9f;		// the headway of the shield approach is counted afresh each time it starts
+		g.approachPathUntil = 0.0f;
+	}
 	GhostWeaponStep( pl, now );
 	// ---- the face: the shield toward him (front) or the back toward him (back) while the path drives the walk ----
 	if( g.atkTarget > 0 && ( g.step == GhostApproachStep::ShieldFront || g.step == GhostApproachStep::ShieldBack ))
@@ -998,11 +1003,23 @@ bool CTfBot::GhostRebelMove( CBasePlayer *pl, float dt )
 	if( g.step == GhostApproachStep::ShieldFront || g.step == GhostApproachStep::ShieldBack )
 	{
 		// P15cj.1 (D8): the shield toward him (front: the face is on him) or the back toward him (back: the face is away); the path drives the walk, the run is the attack run
-		// a clear line to him: straight at him (the graph path may lead away from him first, and the shield must stay toward him); else along the graph
+		// a clear way for the body to him: straight at him (the graph path may lead away from him first, and the shield must stay toward him); else along the graph. A straight approach that
+		// makes no headway for 1.5 s (a rail or a crate the line passes over) goes along the graph for 3 s.
 		TraceResult tr;
-		UTIL_TraceLine( pl->EyePosition(), tpos, dont_ignore_monsters, pl->edict(), &tr );
+		UTIL_TraceHull( pl->pev->origin, Vector( tpos.x, tpos.y, pl->pev->origin.z ), dont_ignore_monsters, human_hull, pl->edict(), &tr );
 		const bool clear = tr.flFraction >= 1.0f || tr.pHit == tp->edict();
-		WalkTo( pl, tpos, dt, clear && g.atkDist < kGhostApproachM * kUnitsPerMeter, true );
+		if( g.atkDist < g.approachBestU - 40.0f || g.approachBestU > 1e8f )
+		{
+			g.approachBestU = g.atkDist;
+			g.approachBestAt = now;
+		}
+		else if( now - g.approachBestAt > 1.5f )
+		{
+			g.approachPathUntil = now + 3.0f;
+			g.approachBestU = g.atkDist;
+			g.approachBestAt = now;
+		}
+		WalkTo( pl, tpos, dt, clear && now >= g.approachPathUntil && g.atkDist < kGhostApproachM * kUnitsPerMeter, true );
 		return true;
 	}
 	if( g.atkSafe )
