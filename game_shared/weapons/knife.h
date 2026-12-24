@@ -17,6 +17,8 @@ the Free Software Foundation, either version 3 of the License, or
 #include "weapons/tf_melee_weapon.h"
 #include "weapons/tf_weapon_assets.h"
 #include "weapons/tf_trigger_mode.h"
+#include "weapons/tf_speed.h"
+#include "tf_zombie_class.h"
 
 #define WEAPON_KNIFE		38		// the 6-bit m_iId range (C4 32 ... Scout 37); 38 is the next free id (59-63 are the test-build dev weapons)
 #define KNIFE_CODE		"knife"
@@ -75,9 +77,18 @@ public:
 	const char *PlayerWeaponModel() const override { return KNIFE_P_MODEL; }
 	float WeightKg() const override { return KNIFE_WEIGHT_KG; }
 	float FallbackMeleeAnimLength( tf_weapon_anim::MeleeRole r ) const override;
-	const char *ViewModel() const override { return KNIFE_V_MODEL; }
-	const char *WorldModel() const override { return KNIFE_P_MODEL; }
+	// P15ci.2 (D2.4): a zombie's hand is the knife with the class's hand model and no third-person model; the class comes from the physics key tfzm (server and client read the same one).
+	// A hand model missing on a dev install falls back to the knife's own (the server logs TFZOMBIE once at precache)
+	const char *ViewModel() const override
+	{
+		const char *hand = tf_zombie_class::HandModelFor( OwnerZombieKey() );
+		return ( hand && m_pLayer->ModelFileExists( hand )) ? hand : KNIFE_V_MODEL;
+	}
+	const char *WorldModel() const override { return tf_zombie_class::HandModelFor( OwnerZombieKey()) ? "" : KNIFE_P_MODEL; }
 	const char *HoldExtension() const override { return KNIFE_HOLD_EXT; }
+
+private:
+	const char *OwnerZombieKey() const { return m_pLayer->GetOwnerPhysValue( tf_speed::kZombiePhysKey ); }
 };
 
 template<>

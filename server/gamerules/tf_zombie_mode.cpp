@@ -119,16 +119,31 @@ public:
 		return true;
 	}
 
-	// D1.7: a human wears the model of his look (the zombie model is P15ci.2)
+	// D1.7: a human wears the model of his look; P15ci.2 (D2.1): a zombie wears the class's model when it is installed (else his look)
 	const char *PlayerModelKey( CBasePlayer *pl ) const override
 	{
+		if( const tf_zombie_class::Def *z = tf_zombie_server::ClassOf( pl ))
+			if( tf_zombie_server::PlayerModelInstalled())
+				return z->modelKey;
 		const Team look = LookOf( pl );
 		return ( look == Team::SpecialForce && tf_mode::SpecialForceModelInstalled()) ? tf_teams::ModelKey( Team::SpecialForce ) : nullptr;
 	}
 	const char *PlayerModelPath( CBasePlayer *pl ) const override
 	{
+		if( tf_zombie_server::ClassOf( pl ) && tf_zombie_server::PlayerModelInstalled())
+			return tf_zombie_server::PlayerModelPath();
 		const Team look = LookOf( pl );
 		return ( look == Team::SpecialForce && tf_mode::SpecialForceModelInstalled()) ? tf_teams::ModelPath( Team::SpecialForce ) : nullptr;
+	}
+
+	// D2.8 (Z21): a zombie takes nothing from the world (armouries, weapon boxes, ammo, armour, a dropped C4), carries only his hand and cannot change his loadout
+	bool AllowsWorldPickup( const CBasePlayer *pl ) const override { return !tf_zombie_server::IsZombie( pl ); }
+	bool AllowsLoadoutChange( const CBasePlayer *pl ) const override { return !tf_zombie_server::IsZombie( pl ); }
+
+	// D2.3 / D2.9: the side change in place (TeamInfo and ScoreInfo go to every client)
+	void MoveToSide( CBasePlayer *pl, Team side, const char *why )
+	{
+		ApplyTeam( pl, side, why ? why : "zombie", false );
 	}
 
 	// D1.7 (Z9): every player spawns on the spawn points of his look team (Rebel: info_player_deathmatch, Special Force: info_player_start), the other class when the map has none
@@ -157,7 +172,7 @@ public:
 	// Z25: nobody carries a shield in a Zombie match (the base rule is the Ghost one: false outside a Ghost match)
 	bool WeaponBanned( const CBasePlayer *pl, int weaponId ) const override
 	{
-		if( CTeamRoundModeBase::WeaponBanned( pl, weaponId ))
+		if( CTeamRoundModeBase::WeaponBanned( pl, weaponId ) || tf_zombie_server::WeaponBanned( pl, weaponId ))	// P15ci.2 (D2.8): a zombie carries melee only
 			return true;
 		const tf_weapon_registry::WeaponEntry *we = tf_weapon_registry::FindById( weaponId );
 		return we && we->weaponClass == tf_weapon_registry::WeaponClass::Shield;
@@ -184,11 +199,7 @@ protected:
 	// every player on a side starts the round as a human (P15ci.2 adds Humanize: a zombie's state goes)
 	void OnRoundPlayer( CBasePlayer *p ) override
 	{
-		if( (int)p->m_tfTeam != tf_zombie_rules::kHumanTeam )
-		{
-			ALERT( at_console, "TFZOMBIE humanize player=%d reason=round\n", p->entindex());
-			ApplyTeam( p, (Team)tf_zombie_rules::kHumanTeam, "round", false );
-		}
+		tf_zombie_server::Humanize( p, "round" );	// P15ci.2: a zombie is a human again (side, class, key, look model); the respawn gives the loadout
 	}
 
 	void OnRoundEnded( const tf_round_rules::Decision &d ) override
@@ -226,5 +237,14 @@ namespace tf_zombie_mode
 ITfGameMode *Create( void )
 {
 	return new CZombieMode;
+}
+
+bool MoveToSide( CBasePlayer *pl, int team, const char *why )
+{
+	CZombieMode *m = dynamic_cast<CZombieMode *>( tf_mode::Active());
+	if( !m || !pl || ( team != tf_zombie_rules::kZombieTeam && team != tf_zombie_rules::kHumanTeam ))
+		return false;
+	m->MoveToSide( pl, (tf_teams::Team)team, why );
+	return true;
 }
 }

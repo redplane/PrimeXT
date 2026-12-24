@@ -118,6 +118,9 @@ public:
 	virtual const studiohdr_t *GetViewModelHeader() = 0;	// P15p: the studio header of the current view model, nullptr when unknown
 	virtual float GetViewModelSequenceLength(int seq) = 0;	// P12i: (numframes - 1) / fps of a sequence of the current view model, -1 when unknown
 	virtual tf_empty_weapon::Policy GetOwnerEmptyWeaponPolicy() = 0;	// P15k: what an empty weapon of this owner does by itself (player: nothing, bot: switch and reload)
+	// P15ci.2: the owner's physics info value (tfzm: a zombie's class), nullptr when unknown; and whether a model file exists (a hand model missing on a dev install falls back to the knife's own)
+	virtual const char *GetOwnerPhysValue( const char *key ) { return nullptr; }
+	virtual bool ModelFileExists( const char *path ) { return true; }
 	virtual Vector GetPlayerPunchangle() = 0;		// P12g
 	virtual void SetPlayerPunchangle(Vector value) = 0;	// P12g: replaces the punch (AddPlayerPunchangle adds)
 

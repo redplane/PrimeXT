@@ -398,6 +398,27 @@ void TestMeleeModelsComplete( void )
 				&& Near( tf_shoot_anim::SequenceLength( hdr, set.seq[(int)MeleeRole::Holster] ), 0.433, 0.03 ), "P15as melee model: slash 1.18 s, draw 1.0 s, holster 0.433 s (the fallback lengths are the model's)" );
 		}
 	}
+	// P15ci.2 (D2.4): the hand model of every zombie class holds the same six sequences
+	{
+		int classes = 0;
+		const tf_zombie_class::Def *table = tf_zombie_class::Table( classes );
+		for( int i = 0; i < classes; i++ )
+		{
+			int hidx = 0;
+			gEngfuncs.CL_LoadModel( table[i].handModel, &hidx );
+			const studiohdr_t *hh = hidx > 0 ? TF_ClientStudioHeader( hidx ) : nullptr;
+			if( !hh )
+			{
+				gEngfuncs.Con_Printf( "SKIP TestMeleeModelsComplete: the %s hand model %s is not installed (the knife's own v_ model is used and TFZOMBIE warns once)\n", table[i].name, table[i].handModel );
+				continue;
+			}
+			char list[100], name[240];
+			const uint32_t mask = tf_weapon_anim::MeleeMissingMask( tf_weapon_anim::ResolveMelee( hh ));
+			tf_weapon_anim::MeleeMissingLabels( mask, list, sizeof( list ));
+			snprintf( name, sizeof( name ), "P15ci.2 hand model: the %s hand has all 6 melee animations (missing: %s)", table[i].name, list );
+			Check( mask == 0, name );
+		}
+	}
 	// the p_ model only needs idle
 	int idx = 0;
 	gEngfuncs.CL_LoadModel( KNIFE_P_MODEL, &idx );

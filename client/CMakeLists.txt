@@ -112,6 +112,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_killcam_selftest.cpp"
 	"tf_killcam_client.cpp"
 	"tf_name_tags_client.cpp"	# P15ca.20
+	"tf_zombie_hud.cpp"	# P15ci.2
 	"tf_name_tags_selftest.cpp"
 	"hud_player_marks.cpp"	# P15ch.1
 	"tf_player_marks_selftest.cpp"
@@ -155,6 +156,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_game_mode.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_ghost_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_rules.cpp"	# P15ci.1
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_class.cpp"	# P15ci.2
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_viewmodel_opacity.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_vip_rules.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_create_server.cpp"

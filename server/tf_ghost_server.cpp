@@ -418,6 +418,7 @@ void AppendClass( char *out, int size, const char *classname )
 #ifdef TF_DEV_TESTS
 DevGrantScope::DevGrantScope() { g_devGrant++; }
 DevGrantScope::~DevGrantScope() { if( g_devGrant > 0 ) g_devGrant--; }
+bool DevGrantActive( void ) { return g_devGrant > 0; }
 #endif
 
 bool ApplyLoadout( CBasePlayer *pl, tf_loadout_choice::Loadout &l )

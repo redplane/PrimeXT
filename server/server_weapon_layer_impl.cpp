@@ -254,6 +254,19 @@ const studiohdr_t *TF_ServerStudioHeader( const char *modelPath )
 	return (const studiohdr_t *)mod->cache.data;
 }
 
+const char *CServerWeaponLayerImpl::GetOwnerPhysValue( const char *key )
+{
+	if( !m_pWeapon->m_pPlayer || !m_pWeapon->m_pPlayer->edict())
+		return nullptr;
+	char *info = (char *)g_engfuncs.pfnGetPhysicsInfoString( m_pWeapon->m_pPlayer->edict());
+	return info ? g_engfuncs.pfnInfoKeyValue( info, key ) : nullptr;
+}
+
+bool CServerWeaponLayerImpl::ModelFileExists( const char *path )
+{
+	return g_engfuncs.pfnGetFileSize( (char *)path ) > 0;
+}
+
 const studiohdr_t *CServerWeaponLayerImpl::GetViewModelHeader()
 {
 	if( !m_pWeapon->m_pPlayer || !m_pWeapon->m_pPlayer->pev->viewmodel )

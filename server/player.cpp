@@ -54,6 +54,8 @@
 #include "tf_loadout_server.h"
 #include "tf_vip_server.h"
 #include "tf_ghost_server.h"
+#include "tf_zombie_server.h"
+#include "tf_zombie_rules.h"
 #include "tf_vip_rules.h"
 #include "weapons/tf_back_weapon.h"
 #include "weapons/tf_weapon_pose.h"
@@ -123,6 +125,7 @@ BEGIN_DATADESC( CBasePlayer )
 
 	DEFINE_FIELD( m_tfTeam, FIELD_INTEGER ),
 	DEFINE_FIELD( m_tfLookTeam, FIELD_INTEGER ),
+	DEFINE_FIELD( m_tfZombieClass, FIELD_INTEGER ),	// P15ci.2
 	DEFINE_FIELD( m_iTfArmorKind, FIELD_INTEGER ),
 	DEFINE_FIELD( m_afButtonLast, FIELD_INTEGER ),
 	DEFINE_FIELD( m_afButtonPressed, FIELD_INTEGER ),
@@ -206,6 +209,8 @@ LINK_ENTITY_TO_CLASS( player, CBasePlayer );
 
 void CBasePlayer :: Pain( void )
 {
+	if( tf_zombie_server::PainSound( this ))	// P15ci.2: a zombie's own pain sound
+		return;
 	float	flRndSound;//sound randomizer
 
 	flRndSound = RANDOM_FLOAT ( 0 , 1 ); 
@@ -270,6 +275,8 @@ int TrainSpeed(int iSpeed, int iMax)
 
 void CBasePlayer :: DeathSound( void )
 {
+	if( tf_zombie_server::DeathSound( this ))	// P15ci.2: a zombie's own death sound
+		return;
 	// water death sounds
 	/*
 	if (pev->waterlevel == 3)
@@ -762,6 +769,7 @@ void CBasePlayer::Killed( entvars_t *pevAttacker, int iGib )
 
 	pev->deadflag		= DEAD_DYING;
 	tf_ghost_server::SyncPhysKey( this );	// P15cf.8: a dead ghost is no ghost: the key goes back to 0 (a dead player's PostThink does not run it)
+	tf_zombie_server::SyncPhysKey( this );	// P15ci.2: the same for a dead zombie (tfzm)
 	pev->movetype		= MOVETYPE_TOSS;
 	ClearBits( pev->flags, FL_ONGROUND );
 	if( tf_knockback::kDeathToss && GetAbsVelocity().z < 10 )	// P15cd.3 (Q3.2): the stock random upward toss of the body is gone
@@ -2588,8 +2596,9 @@ void CBasePlayer::PostThink()
 		tf_bomb::PostThink( this );	// P15e: an arming that lost its C4 or its player ends here
 		const float maxspeed = tf_speed::EffectiveMaxSpeed( IsAlive(), ( m_afPhysicsFlags & PFLAG_OBSERVER ) != 0,
 			m_pActiveItem != NULL, penalty, tf_bomb::IsFrozen( this ) || tf_mode::RoundFrozen(),
-			tf_ghost_server::IsGhost( this ) ? tf_speed::kGhostSpeedFactor : 1.0f );	// P15cf.8 / P15cf.11: the ghost run factor (250 u/s with the knife), after the weapon penalty	// P15e: 1 u/s while planting or defusing; P15f: and in the freeze time
+			tf_ghost_server::IsGhost( this ) ? tf_speed::kGhostSpeedFactor : tf_zombie_server::SpeedFactor( this ));	// P15ci.2: a Classic zombie's run factor (250 u/s)  // P15cf.8 / P15cf.11: the ghost run factor (250 u/s with the knife), after the weapon penalty	// P15e: 1 u/s while planting or defusing; P15f: and in the freeze time
 		tf_ghost_server::SyncPhysKey( this );	// P15cf.8: the prediction and PM_Duck read the ghost flag from the physics info
+		tf_zombie_server::SyncPhysKey( this );	// P15ci.2: and the zombie class (tfzm)
 		if ( maxspeed != pev->maxspeed )
 		{
 			g_engfuncs.pfnSetClientMaxspeed( edict(), maxspeed );
@@ -4446,7 +4455,7 @@ void CBasePlayer :: UpdateClientData( void )
 
 	if (pev->health != m_iClientHealth)
 	{
-		int iHealth = Q_max( pev->health, 0 );  // make sure that no negative health values are sent
+		int iHealth = tf_zombie_rules::StockHealthByte( (int)pev->health );  // make sure that no negative health values are sent; P15ci.2: the byte holds at most 255 (a zombie's real health is the TFZombie message)
 
 		// send "health" update message
 		MESSAGE_BEGIN( MSG_ONE, gmsgHealth, NULL, pev );

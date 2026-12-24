@@ -329,10 +329,10 @@ int HUD_PanelJitterCount( void ) { return 0; }
 #endif
 
 // the digits of DisplayValue( value ); a value of 0 draws a single "0"
-static void DrawNumber( BakedGlyph *set, const hud_style::Rect &field, int dw, int value, bool rightAlign, int r, int g, int b, bool clip = false )
+static void DrawNumber( BakedGlyph *set, const hud_style::Rect &field, int dw, int value, bool rightAlign, int r, int g, int b, bool clip = false, int cap = kMaxDisplay )
 {
 	if( field.w <= 0 || field.h <= 0 ) return;
-	const int v = clip ? DisplayClip( value ) : DisplayValue( value );
+	const int v = clip ? DisplayClip( value ) : ( value < 0 ? 0 : ( value > cap ? cap : value ));	// P15ci.2: the cap is 1000 but the HP row's
 	const int n = Digits( v );
 	int div = n == 4 ? 1000 : ( n == 3 ? 100 : ( n == 2 ? 10 : 1 ));
 	for( int i = 0; i < n; i++, div /= 10 )
@@ -379,7 +379,7 @@ void HUD_DrawHealthPanel( int health, int armour, int hpR, int hpG, int hpB )
 #endif
 	DrawNumber( s_hDigit, L.acField, L.digitW, shownAc, true, ar, ag, ab );
 	DrawGlyph( s_cross, L.hpIcon.x, L.hpIcon.y, hpR, hpG, hpB );
-	DrawNumber( s_hDigit, L.hpField, L.digitW, health, true, hpR, hpG, hpB );
+	DrawNumber( s_hDigit, L.hpField, L.digitW, health, true, hpR, hpG, hpB, false, kMaxHealthDisplay );	// P15ci.2: a zombie's health is up to 8191
 	SetMode( kRenderNormal );
 	s_exitMode[0] = s_mode;
 }

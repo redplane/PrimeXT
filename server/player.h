@@ -222,6 +222,7 @@ public:
 	char		m_szTeamName[TEAM_NAME_LENGTH];
 	int		m_iTfDamageHitgroup;	// P15bv.3: the hit group of the damage being applied (generic 0 unless TraceAttack set it); read and reset by TakeDamage, not saved
 	int		m_iTfArmorKind;	// P15bv.2: tf_loadout_choice::ArmorKind of the armour worn (None when armorvalue is 0); P15bv.3 reads it
+	int		m_tfZombieClass = -1;	// P15ci.2: the tf_zombie_class::ClassId of a zombie (a Zombie match), -1 = none
 	tf_teams::Team	m_tfLookTeam;	// P15ci.1: the look (model, spawn points) a player chose in a Zombie match, Rebel or Special Force; Unassigned outside a Zombie match
 	tf_teams::Team	m_tfTeam;		// P15c: Rebel / Special Force in bomb defuse (Unassigned in the classic mode); m_szTeamName holds its display name
 	tf_bomb_rules::PlantState m_tfPlant;	// P15e: the C4 arming of this player (not saved: bomb defuse is multiplayer only)

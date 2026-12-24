@@ -23,6 +23,7 @@ using hud_style::Rect;
 constexpr float kMarginAt1080 = 16.0f;	// panel distance from the screen edges at 1080 lines
 constexpr float kRowPadAt1080 = 4.0f;	// space above and below the tallest item of a strip at 1080 lines
 constexpr int   kMaxDisplay = 1000;	// HP, AC and reserve ammo are shown 0..1000 (4 digits); larger values clamp to 1000
+constexpr int   kMaxHealthDisplay = 9999;	// P15ci.2: the HP row shows a zombie's real health (up to 8191, 4 digits)
 constexpr int   kMaxClip = 999;	// the clip is shown 0..999 (3 digits)
 constexpr int   kHealthCells = 4, kClipCells = 3, kReserveCells = 4;	// fixed digit cells of each field (P12k): nothing shifts as a value changes
 constexpr int   kMinClipCells = 2;	// clip field is at least 2 digit cells (no width jump 10 -> 9)
