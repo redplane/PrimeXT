@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "hud.h"
 #include "utils.h"
 #include "tf_create_server.h"
+#include "tf_weather_choice.h"
 #include "bot/tf_bot_profile.h"
 #include <string.h>
 #include <math.h>
@@ -437,6 +438,103 @@ void TestAutoKickSetting( void )
 	Check( ok, "AutoKick: after tf_bot_quota and before tf_bot_difficulty in every game play, spectate still last" );
 }
 
+// P15ck.8: the Weather and Time of day rows
+using tf_weather_choice::HostKind;
+using tf_weather_choice::HostTime;
+void TestWeatherRows( void )
+{
+	// the lists
+	const GamePlay all[3] = { GamePlay::Default, GamePlay::TeamDeathmatch, GamePlay::FreeForAll };
+	bool ok = true;
+	for( GamePlay g : all )
+	{
+		const std::vector<HostKind> ks = WeatherKindsFor( g );
+		const std::vector<HostTime> ts = WeatherTimesFor( g );
+		ok = ok && ks.size() == 7 && ts.size() == 5
+			&& ks[0] == HostKind::Random && ks[1] == HostKind::Off && ks[2] == HostKind::Clear && ks[3] == HostKind::Rain && ks[4] == HostKind::Snow && ks[5] == HostKind::Fog && ks[6] == HostKind::Storm
+			&& ts[0] == HostTime::Random && ts[1] == HostTime::Original && ts[2] == HostTime::Dawn && ts[3] == HostTime::Dusk && ts[4] == HostTime::Night;
+	}
+	Check( ok, "Weather: Default, Team Deathmatch and Free For All offer 7 kinds (Random, Off, Clear, Rain, Snow, Fog, Thunderstorm) and 5 times (Random, Original, Dawn, Dusk, Night)" );
+	const GamePlay dark[2] = { GamePlay::Ghost, GamePlay::Zombie };
+	ok = true;
+	for( GamePlay g : dark )
+	{
+		const std::vector<HostKind> ks = WeatherKindsFor( g );
+		const std::vector<HostTime> ts = WeatherTimesFor( g );
+		ok = ok && ks.size() == 6 && ks[0] == HostKind::Random && ks[1] == HostKind::Off && ks[2] == HostKind::Clear && ks[3] == HostKind::Rain && ks[4] == HostKind::Fog && ks[5] == HostKind::Storm
+			&& ts.size() == 3 && ts[0] == HostTime::Random && ts[1] == HostTime::Dusk && ts[2] == HostTime::Night
+			&& !WeatherOffered( g, HostKind::Snow ) && !WeatherOffered( g, HostTime::Original ) && !WeatherOffered( g, HostTime::Dawn );
+	}
+	Check( ok, "Weather: Ghost and Zombie offer Random, Off, Clear, Rain, Fog, Thunderstorm and Random, Dusk, Night (no Snow, Original, Dawn)" );
+	Check( !strcmp( tf_weather_choice::Label( HostKind::Storm ), "Thunderstorm" ) && !strcmp( tf_weather_choice::Label( HostTime::Night ), "Night" ), "Weather: the row labels come from tf_weather_choice" );
+
+	// the plan: every combination, settings unchanged
+	GameForm f = { "Weather", GamePlay::Default, "de_dust2_cz", 5, 8, "", "2:30", 100, 10, true, 1 };
+	Check( f.weather == HostKind::Random && f.weatherTime == HostTime::Random, "Weather: a form built without the rows is Random / Random" );
+	GamePlan p;
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && p.weather.size() == 2 && p.weather[0].name == "tf_weather" && p.weather[0].value == "random" && p.weather[1].name == "tf_weather_time" && p.weather[1].value == "random",
+		"Weather: the default form sends tf_weather random and tf_weather_time random, in that order" );
+	Check( p.settings.size() == 8 && p.settings.back().name == "tf_spectate_mode" && !Find( p, "tf_weather" ) && !Find( p, "tf_weather_time" ), "Weather: `settings` keeps its 8 names with tf_spectate_mode last" );
+	ok = true;
+	for( int k = 0; k < (int)HostKind::Count; k++ )
+		for( int t = 0; t < (int)HostTime::Count; t++ )
+		{
+			f.weather = (HostKind)k;
+			f.weatherTime = (HostTime)t;
+			ok = ok && PlanGame( f, true, p ) == StartCheck::Ok && p.weather.size() == 2
+				&& p.weather[0].value == tf_weather_choice::SettingWord( (HostKind)k ) && p.weather[1].value == tf_weather_choice::SettingWord( (HostTime)t ) && p.settings.size() == 8;
+		}
+	Check( ok, "Weather: PlanGame sends the setting word of every kind and every time (Default)" );
+	f.weather = HostKind::Off; f.weatherTime = HostTime::Night;
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && p.weather[0].value == "off" && p.weather[1].value == "night", "Weather: Off still sends both settings (the time is kept)" );
+	f.weather = HostKind::Rain;
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && p.weather[0].value == "rain" && p.weather[1].value == "night", "Weather: Rain + Night -> rain, night" );
+	f.weather = HostKind::Storm;
+	Check( PlanGame( f, true, p ) == StartCheck::Ok && p.weather[0].value == "storm", "Weather: Thunderstorm is the word storm" );
+	// every game play fills the plan
+	ok = true;
+	const GamePlay plays[5] = { GamePlay::Default, GamePlay::TeamDeathmatch, GamePlay::FreeForAll, GamePlay::Ghost, GamePlay::Zombie };
+	for( GamePlay g : plays )
+	{
+		GameForm h = { "r", g, "de_dust2_cz", 5, 8, "", "2:30", 100, 10, true, 1 };
+		h.weather = HostKind::Fog; h.weatherTime = HostTime::Dusk;
+		ok = ok && PlanGame( h, true, p ) == StartCheck::Ok && p.weather.size() == 2 && p.weather[0].value == "fog" && p.weather[1].value == "dusk" && p.settings.size() >= 5;
+	}
+	Check( ok, "Weather: PlanGame fills the weather settings for all five game plays" );
+	// a choice the game play does not offer is sent as Random
+	GameForm gf = { "g", GamePlay::Ghost, "de_dust2_cz", 5, 8, "", "2:30", 100, 10, true, 1 };
+	gf.weather = HostKind::Snow; gf.weatherTime = HostTime::Dawn;
+	Check( PlanGame( gf, true, p ) == StartCheck::Ok && p.weather[0].value == "random" && p.weather[1].value == "random", "Weather: Ghost with Snow and Dawn sends random, random" );
+	gf.play = GamePlay::Zombie; gf.weather = HostKind::Storm; gf.weatherTime = HostTime::Original;
+	Check( PlanGame( gf, true, p ) == StartCheck::Ok && p.weather[0].value == "storm" && p.weather[1].value == "random", "Weather: Zombie keeps Thunderstorm and drops Original" );
+	// the failed plans leave the weather alone
+	f.map = "";
+	Check( PlanGame( f, true, p ) == StartCheck::NoMap, "Weather: a plan with no map is still NoMap" );
+
+	// saved values
+	Check( WeatherKindFromSaved( "rain" ) == HostKind::Rain && WeatherKindFromSaved( "STORM" ) == HostKind::Storm && WeatherKindFromSaved( " snow " ) == HostKind::Snow && WeatherKindFromSaved( "off" ) == HostKind::Off
+		&& WeatherKindFromSaved( "clear" ) == HostKind::Clear && WeatherKindFromSaved( "fog" ) == HostKind::Fog && WeatherKindFromSaved( "random" ) == HostKind::Random, "WeatherKindFromSaved: every word, letter case and spaces" );
+	Check( WeatherTimeFromSaved( "night" ) == HostTime::Night && WeatherTimeFromSaved( "Dusk" ) == HostTime::Dusk && WeatherTimeFromSaved( "dawn" ) == HostTime::Dawn && WeatherTimeFromSaved( "ORIGINAL" ) == HostTime::Original && WeatherTimeFromSaved( "random" ) == HostTime::Random,
+		"WeatherTimeFromSaved: every word and letter case" );
+	Check( WeatherKindFromSaved( "" ) == HostKind::Random && WeatherKindFromSaved( nullptr ) == HostKind::Random && WeatherKindFromSaved( "blizzard" ) == HostKind::Random && WeatherKindFromSaved( "Thunderstorm" ) == HostKind::Random,
+		"WeatherKindFromSaved: empty, nullptr and junk (an older menu) are Random" );
+	Check( WeatherTimeFromSaved( "" ) == HostTime::Random && WeatherTimeFromSaved( nullptr ) == HostTime::Random && WeatherTimeFromSaved( "midnight" ) == HostTime::Random, "WeatherTimeFromSaved: empty, nullptr and junk are Random" );
+
+	// fitting
+	HostKind k = HostKind::Snow;
+	HostTime t = HostTime::Dawn;
+	Check( FitWeatherToPlay( GamePlay::Ghost, k, t ) && k == HostKind::Random && t == HostTime::Random, "FitWeatherToPlay: a saved snow and dawn with Ghost selected fall back to Random" );
+	k = HostKind::Snow; t = HostTime::Original;
+	Check( FitWeatherToPlay( GamePlay::Zombie, k, t ) && k == HostKind::Random && t == HostTime::Random, "FitWeatherToPlay: snow and original with Zombie selected fall back to Random" );
+	k = HostKind::Rain; t = HostTime::Night;
+	Check( !FitWeatherToPlay( GamePlay::Ghost, k, t ) && k == HostKind::Rain && t == HostTime::Night, "FitWeatherToPlay: rain and night stay in Ghost" );
+	k = HostKind::Snow; t = HostTime::Original;
+	Check( !FitWeatherToPlay( GamePlay::Default, k, t ) && k == HostKind::Snow && t == HostTime::Original, "FitWeatherToPlay: nothing changes for Default" );
+	k = HostKind::Snow; t = HostTime::Night;
+	Check( FitWeatherToPlay( GamePlay::Ghost, k, t ) && k == HostKind::Random && t == HostTime::Night, "FitWeatherToPlay: only the row that is not offered changes" );
+	Check( !WeatherTimeActive( HostKind::Off ) && WeatherTimeActive( HostKind::Random ) && WeatherTimeActive( HostKind::Clear ) && WeatherTimeActive( HostKind::Storm ), "WeatherTimeActive: only Off greys Time of day" );
+}
+
 void CreateServerSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -456,6 +554,7 @@ void CreateServerSelfTest_f( void )
 	TestPlanGame();
 	TestSpectate();
 	TestAutoKickSetting();
+	TestWeatherRows();	// P15ck.8
 	gEngfuncs.Con_Printf( "tf_create_server_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }
