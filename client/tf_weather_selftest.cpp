@@ -24,6 +24,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "event_api.h"
 #include "pm_defs.h"
 #include "tf_weather_light.h"
+#include "tf_weather_fog.h"
 #include "gl_local.h"
 #include <string.h>
 #include <math.h>
@@ -459,6 +460,50 @@ void DevWeatherTint_f( void )
 	gEngfuncs.Con_Printf( "tf_dev_weather_tint: %s %s %s sat %s\n", gEngfuncs.Cmd_Argv( 1 ), gEngfuncs.Cmd_Argv( 2 ), gEngfuncs.Cmd_Argv( 3 ), gEngfuncs.Cmd_Argv( 4 ));
 }
 
+// P15ck.6: the fog colour unpack (the colour bug) and the renderer reading it
+void TestWeatherFog( void )
+{
+	namespace wf = tf_weather_fog;
+	const int cases[4][4] = { { 255, 0, 0, 36 }, { 0, 255, 0, 1 }, { 0, 0, 255, 255 }, { 128, 128, 132, 16 } };
+	bool roundTrip = true;
+	for( int i = 0; i < 4; i++ )
+	{
+		int r, g, b, d;
+		wf::Unpack( wf::Pack( cases[i][0], cases[i][1], cases[i][2], cases[i][3] ), r, g, b, d );
+		roundTrip = roundTrip && r == cases[i][0] && g == cases[i][1] && b == cases[i][2] && d == cases[i][3];
+	}
+	Check( roundTrip, "fog: Pack / Unpack round-trip (255,0,0,36) (0,255,0,1) (0,0,255,255) (128,128,132,16)" );
+	{
+		int r, g, b, d;
+		const unsigned p = wf::Pack( 255, 0, 0, 36 );
+		wf::Unpack( p, r, g, b, d );
+		Check( ( p & 0xFF000000u >> 24 ) == 36u && r == 255 && g == 0 && b == 0 && d == 36, "fog: red 255 with density 36 unpacks to red 255 (the old expression gave 36)" );
+	}
+	Check( fabsf( wf::VisibleShare( wf::kDenseByte, 555.0f ) - 0.5f ) < 0.01f && fabsf( wf::VisibleShare( wf::kLightByte, 1250.0f ) - 0.5f ) < 0.01f, "fog: Dense is half visible at about 555 u, Light at about 1250 u" );
+	Check( fabsf( wf::CullDistance( wf::kDenseByte ) - 3135.0f ) < 32.0f && fabsf( wf::BotSightDistance( wf::kDenseByte ) - 1845.0f ) < 19.0f, "fog: the Dense cull distance is about 3135 u and the bot cap about 1845 u" );
+	const wf::Colour day = wf::ColourFor( TimeOfDay::Original ), dusk = wf::ColourFor( TimeOfDay::Dusk ), night = wf::ColourFor( TimeOfDay::Night );
+	Check( day.r == 128 && day.b == 132 && dusk.r > dusk.b && night.b > night.r && night.r < day.r, "fog: day grey, dusk grey-orange, night dark blue-grey" );
+	// the renderer: the packed fog in the movevars gives the right colour and density
+	if( tr.movevars && RI )
+	{
+		const int saveFog = tr.movevars->fog_settings, saveWater = tr.waterlevel;
+		const RefParams saveParams = RI->params;
+		tr.waterlevel = 0;
+		tr.movevars->fog_settings = (int)wf::Pack( 255, 128, 0, 36 );
+		RI->params = static_cast<RefParams>( static_cast<int>( RI->params ) & ~static_cast<int>( RP_SKYPORTALVIEW ));
+		R_UpdateFogParameters();
+		const bool ok = tr.fogEnabled && fabsf( tr.fogColor[0] - 1.0f ) < 0.001f && fabsf( tr.fogColor[1] - powf( 128.0f / 255.0f, 1.0f / 2.2f )) < 0.001f && tr.fogColor[2] == 0.0f && fabsf( tr.fogDensity - 36 * 0.00005f ) < 0.00001f;
+		Check( ok, "fog: the renderer shows the packed fog colour (255,128,0) and density 36 (not the density byte as every channel)" );
+		tr.movevars->fog_settings = 0;
+		R_UpdateFogParameters();
+		Check( !tr.fogEnabled && tr.fogDensity == 0.0f, "fog: no packed fog, no fog" );
+		tr.movevars->fog_settings = saveFog;
+		tr.waterlevel = saveWater;
+		RI->params = saveParams;
+		R_UpdateFogParameters();
+	}
+}
+
 void WeatherSelfTest_f( void )
 {
 	g_passed = g_failed = 0;
@@ -469,6 +514,7 @@ void WeatherSelfTest_f( void )
 	TestGridMath();
 	TestWeatherVolumes();
 	TestWeatherLight();
+	TestWeatherFog();
 	gEngfuncs.Con_Printf( "tf_weather_selftest: %d passed, %d failed\n", g_passed, g_failed );
 }
 }

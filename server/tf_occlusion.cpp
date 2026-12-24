@@ -267,6 +267,15 @@ void TF_Occlusion_SetView( edict_t *pClient, edict_t *pViewEntity, const Vector 
 	v.yaw = pView->v.v_angle.y;
 }
 
+bool TF_Occlusion_ViewOrigin( edict_t *host, Vector &out )
+{
+	const int i = ENTINDEX( host );
+	if( i < 1 || i >= kMaxHosts || !g_view[i].valid )
+		return false;
+	out = Vector( g_view[i].eye.x, g_view[i].eye.y, g_view[i].eye.z );
+	return true;
+}
+
 Decision TF_Occlusion_Decide( edict_t *ent, CBaseEntity *pEntity, edict_t *host, int hostflags, const unsigned char *pSet )
 {
 	const bool multiplayer = g_pGameRules && g_pGameRules->IsMultiplayer();
