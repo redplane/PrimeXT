@@ -35,6 +35,20 @@ bool TakeoffNow( float horizDist, bool wallAhead, bool clearAbove )
 	return wallAhead && clearAbove;
 }
 
+#ifdef TF_DEV_TESTS
+static bool s_legacyJump = false;
+void SetLegacyJumpStyle( bool on ) { s_legacyJump = on; }
+#endif
+
+bool LinkNeedsCrouchJump( float rise )
+{
+#ifdef TF_DEV_TESTS
+	if( s_legacyJump )
+		return false;
+#endif
+	return rise > kStandJumpMax;
+}
+
 int LedgeHeights( float nodeRise, bool crouchJump, float *out, int maxOut )
 {
 	const float reach = crouchJump ? kJumpReachCrouch : kJumpReachStand;

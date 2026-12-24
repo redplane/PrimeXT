@@ -10,6 +10,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 */
 #include "tf_nav_graph.h"
+#include "tf_nav_takeoff.h"
 #include <string.h>
 
 namespace tf_nav
@@ -259,7 +260,7 @@ MoveStyle StyleFor( const Graph &g, int from, int slot, AbilityMask m )
 	if( l.flags & kLinkCrouchJump )
 		return MoveStyle::CrouchJump;
 	if( l.flags & ( kLinkJump | kLinkDouble ))
-		return MoveStyle::Jump;
+		return LinkNeedsCrouchJump( b.floor.z - a.floor.z ) ? MoveStyle::CrouchJump : MoveStyle::Jump;		// a ledge above a standing jump is crouch-jumped, whoever made the link
 	if( l.derived & kLinkDerivedDrop )
 		return MoveStyle::Drop;
 	if(( a.flags | b.flags ) & kNodeLadder )
