@@ -80,6 +80,7 @@ list(APPEND CLDLL_SOURCES
 	"tf_zombie_selftest.cpp"	# P15ci.1
 	"tf_weather_client.cpp"	# P15ck.2
 	"tf_weather_sound.cpp"	# P15ck.5
+	"tf_weather_storm_client.cpp"	# P15ck.7
 	"tf_weather_selftest.cpp"
 	"tf_viewmodel_opacity_client.cpp"
 	"tf_viewmodel_opacity_selftest.cpp"
@@ -166,6 +167,7 @@ list(APPEND CLDLL_SOURCES
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_maps.cpp"
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_skies.cpp"	# P15ck.3
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_light.cpp"	# P15ck.4
+	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_storm.cpp"	# P15ck.7
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_weather_fog.cpp"	# P15ck.6
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_zombie_class.cpp"	# P15ci.2
 	"${CMAKE_SOURCE_DIR}/game_shared/tf_viewmodel_opacity.cpp"

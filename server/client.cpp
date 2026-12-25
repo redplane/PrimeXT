@@ -84,6 +84,7 @@
 #include "tf_viewmodel_opacity.h"
 #include "tf_intermission_server.h"
 #include "tf_map_vote_server.h"
+#include "tf_weather_server.h"	// P15ck.7: the thunderstorm frame
 #include "weapons/tf_weapon_pose.h"
 #include <locale>
 
@@ -1010,6 +1011,7 @@ void StartFrame( void )
 	tf_player_marks_server::Frame();	// P15ch.1: the TFMarks message (the player marks and the DEAD tag)
 	tf_name_tags_server::Frame();	// P15ca.20: the TFTags message (the overhead teammate names)
 	tf_nav_world::StartFrame();	// P14b: the search budget (test build: the debug drawing)
+	tf_weather_server::Frame( gpGlobals->time );	// P15ck.7: the thunderstorm strikes (the TFThunder message)
 #ifdef TF_DEV_TESTS
 	TF_PlayerPitch_Frame();	// P15cc.6: tf_test_pitch
 	tf_shield_server::StartFrame();	// P15az.6: tf_dev_shield_draw

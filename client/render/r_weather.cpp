@@ -30,6 +30,7 @@ GNU General Public License for more details.
 #include "tf_weather_client.h"
 #include "tf_weather_columns.h"
 #include "tf_weather_sound.h"
+#include "tf_weather_storm_client.h"
 #ifdef TF_DEV_TESTS
 #include <chrono>
 #endif
@@ -281,6 +282,7 @@ static void TF_FrameUpdate( void )
 		open = tf_weather_columns::Openness( RI->view.origin.x, RI->view.origin.y, RI->view.origin.z );
 	const float org[3] = { RI->view.origin.x, RI->view.origin.y, RI->view.origin.z };
 	tf_weather_sound::Frame( tf_weather_client::Current(), tf, open, (float)rain_timedelta, org );
+	tf_weather_storm_client::Frame( org );	// P15ck.7: the lightning flash and the thunder of the current strike (nothing outside a strike)
 #ifdef TF_DEV_TESTS
 	if( tf && tf_dev_weather_cells && tf_dev_weather_cells->value )
 		TF_DrawCells();
